@@ -1,6 +1,7 @@
 // 页面上的画法：样式、本局面板的段落、每楼一行、设置表单。依赖酒馆页面的 jQuery（$）；数据见 view.mjs，逻辑在 runtime.mjs。
 // 颜色都取酒馆主题的变量，换主题时随之变化；全量兼容极简 DOM 桩（仅用白名单方法）。
 import {isDynamicOpening} from './opening.mjs';
+import {TREE_CSS} from './tree-ui.mjs';
 import {
   BUILTIN_THEMES, DEFAULT_APPEARANCE, resolveAppearance, buildThemeCss,
   sanitizeCustomCss, enhanceProseNode, clearProseEnhancements,
@@ -78,6 +79,9 @@ const CSS = `
 /* 宽弹窗保护：仅作用于含 .ygg-panel 的宽/大弹窗，不影响不含 .ygg-panel 的普通酒馆弹窗 */
 dialog.popup:is(.wide_dialogue_popup, .large_dialogue_popup):has(.ygg-panel) {
   width: min(880px, calc(100dvw - 32px)) !important;
+}
+dialog.popup:is(.wide_dialogue_popup, .large_dialogue_popup):has(.ygg-panel[data-ygg-mode="tree"]) {
+  width: min(1200px, calc(100dvw - 24px)) !important;
 }
 
 /* 面板容器与精致顶栏 */
@@ -517,7 +521,7 @@ export function installStyle(appearance = null, cardThemes = []) {
       ? appearance
       : resolveAppearance(appearance, cardThemes);
   }
-  const fullCss = `${CSS}\n${buildThemeCss(activeAppearance)}`;
+  const fullCss = `${CSS}\n${TREE_CSS}\n${buildThemeCss(activeAppearance)}`;
   $(`#${STYLE_ID}`).remove();
   $('head').append($('<style>').attr('id', STYLE_ID).text(fullCss));
   $(`#${CUSTOM_STYLE_ID}`).remove();
@@ -646,9 +650,10 @@ export function sectionNode(item) {
   return $('<details>').addClass('ygg-sec').prop('open', item.展开 === true).append(summary, body);
 }
 
-export function panelNode(title, sections = []) {
+export function panelNode(title, sections = [], {worldTree = null} = {}) {
   const list = Array.isArray(sections) ? sections : [];
   const hasNow = list[0]?.标题 === '此刻';
+  const hasWorldTree = typeof worldTree === 'function';
   const rest = hasNow ? list.slice(1) : list;
   const historySections = hasNow ? rest.filter(s => s.标题 === '经历') : [];
   const debugSections = hasNow ? rest.filter(s => DEBUG_TITLES.has(s.标题)) : [];
@@ -665,13 +670,14 @@ export function panelNode(title, sections = []) {
   );
 
   const root = $('<div>').addClass('ygg-panel').attr('data-ygg-theme', activeAppearance.themeId).append(head);
-  if (!hasNow) {
+  if (!hasNow && !hasWorldTree) {
     root.append(list.map(sectionNode));
     return root;
   }
 
-  root.append(heroNode(list[0]));
-  const useTabs = (roleSections.length > 0 && historySections.length > 0) || debugSections.length > 0;
+  const heroEl = hasNow ? heroNode(list[0]) : null;
+  if (heroEl) root.append(heroEl);
+  const useTabs = hasWorldTree || (roleSections.length > 0 && historySections.length > 0) || debugSections.length > 0;
   if (!useTabs) {
     root.append(rest.map(sectionNode));
     return root;
@@ -683,6 +689,7 @@ export function panelNode(title, sections = []) {
     {id: 'all', label: '全部', count: null},
     ...(roleSections.length ? [{id: 'roles', label: '角色', count: roleCount}] : []),
     ...(historySections.length ? [{id: 'history', label: '经历', count: historyCount}] : []),
+    ...(hasWorldTree ? [{id: 'tree', label: '世界树', count: null}] : []),
     ...(debugSections.length ? [{id: 'debug', label: '调试', count: debugSections.length}] : []),
   ];
 
@@ -690,16 +697,31 @@ export function panelNode(title, sections = []) {
   const historyNodes = historySections.map(sectionNode);
   if (roleSections.length) panes.set('roles', $('<div>').addClass('ygg-tab-pane').attr('data-tab', 'roles').attr('data-hidden', 'false').append(roleSections.map(sectionNode)));
   if (historySections.length) panes.set('history', $('<div>').addClass('ygg-tab-pane').attr('data-tab', 'history').attr('data-hidden', 'false').append(historyNodes));
+  const treePane = hasWorldTree
+    ? $('<div>').addClass('ygg-tab-pane').attr('data-tab', 'tree').attr('data-hidden', 'true').prop('hidden', true).hide()
+    : null;
+  if (treePane) panes.set('tree', treePane);
   if (debugSections.length) panes.set('debug', $('<div>').addClass('ygg-tab-pane').attr('data-tab', 'debug').attr('data-hidden', 'false').append(debugSections.map(sectionNode)));
 
+  let treeRendered = false;
   const buttons = new Map();
   function activate(activeId) {
+    const isTree = activeId === 'tree';
+    root.attr('data-ygg-mode', isTree ? 'tree' : null);
+    if (heroEl) {
+      heroEl.toggle(!isTree).attr('data-hidden', isTree ? 'true' : 'false').prop('hidden', isTree);
+    }
     for (const [id, btn] of buttons) {
       const selected = id === activeId;
       btn.attr('aria-selected', selected ? 'true' : 'false').attr('data-active', selected ? 'true' : 'false');
     }
+    if (isTree && treePane && !treeRendered) {
+      treeRendered = true;
+      const content = worldTree();
+      if (content) treePane.append(content);
+    }
     for (const [id, pane] of panes) {
-      const visible = activeId === 'all' || id === activeId;
+      const visible = isTree ? id === 'tree' : (id !== 'tree' && (activeId === 'all' || id === activeId));
       pane.toggle(visible).attr('data-hidden', visible ? 'false' : 'true').prop('hidden', !visible);
     }
     if (activeId === 'history') for (const node of historyNodes) node.prop('open', true);
@@ -881,12 +903,42 @@ export function upgradeNode(upgrade, {onUpgrade = null, onInspect = null} = {}) 
   return $('<details>').addClass('ygg-floor ygg-upgrade').prop('open', true)
     .append($('<summary>').append($('<span>').addClass('ygg-label').append(icon('upgrade'), $('<span>').text('待升级')), $('<span>').text('世界书已增补更新（原有历史 0 冲突）')), body);
 }
+export const REVEAL_CONFIRM_COPY = Object.freeze({
+  title: '确定要窥探仍未抵达的命运吗？',
+  desc: '开启后，世界树将显现尚未触发的事件、隐藏分支与后续角色分期，可能剧透后续剧情。仅影响本地浏览，随时可在设置中关闭。',
+  okButton: '拨开迷雾',
+  cancelButton: '止步于此',
+});
+
+async function defaultConfirmReveal() {
+  const node = $('<div>').addClass('ygg-panel ygg-tree-confirm').attr('data-ygg-theme', activeAppearance.themeId).append(
+    $('<div>').addClass('ygg-tree-confirm-title').text(REVEAL_CONFIRM_COPY.title),
+    $('<div>').addClass('ygg-tree-confirm-desc').text(REVEAL_CONFIRM_COPY.desc),
+  );
+  if (typeof globalThis.SillyTavern?.callGenericPopup === 'function') {
+    const popupType = globalThis.SillyTavern.POPUP_TYPE?.CONFIRM ?? globalThis.SillyTavern.POPUP_TYPE?.TEXT ?? 2;
+    const result = await globalThis.SillyTavern.callGenericPopup(node, popupType, '', {
+      okButton: REVEAL_CONFIRM_COPY.okButton,
+      cancelButton: REVEAL_CONFIRM_COPY.cancelButton,
+      wide: false,
+      large: false,
+    });
+    const affirmative = globalThis.SillyTavern.POPUP_RESULT?.AFFIRMATIVE ?? 1;
+    return result === affirmative || result === true;
+  }
+  if (typeof globalThis.confirm === 'function') {
+    return Boolean(globalThis.confirm(`${REVEAL_CONFIRM_COPY.title}\n${REVEAL_CONFIRM_COPY.desc}`));
+  }
+  return false;
+}
+
 // 设置表单，分区仿 MVU 的额外模型解析：显示、记账（方式、连接、模型与拉取、参数、应答格式、测试）。改动即存。
 // current 为当前设置，save(patch) 存，presets 为酒馆的代理预设名，activeModel 为酒馆当前的模型名；
 // pull(settings) 返回模型列表，test(settings) 返回 {文本}，失败时抛出。
 export function settingsNode({
   current, save, presets = [], activeModel = '', pull, test,
   appearance = null, saveAppearance = null, cardThemes = [], onAppearanceChange = null,
+  confirmReveal = null,
 }) {
   const settings = {...current}, set = patch => {
     Object.assign(settings, patch);
@@ -1073,13 +1125,56 @@ export function settingsNode({
     );
   }
 
+  let confirmingReveal = false;
+  const revealInput = $('<input>').attr({type: 'checkbox', 'data-ygg-setting': 'worldTreeReveal'})
+    .prop('checked', settings.世界树全貌 === true);
+  revealInput.on('change', async event => {
+    const next = Boolean(event?.target?.checked);
+    if (!next) {
+      revealInput.prop('checked', false);
+      set({世界树全貌: false});
+      return;
+    }
+    if (settings.世界树全貌 === true) return;
+    if (confirmingReveal) {
+      revealInput.prop('checked', false);
+      if (event?.target && 'checked' in event.target) event.target.checked = false;
+      return;
+    }
+    confirmingReveal = true;
+    let approved = false;
+    try {
+      const ask = typeof confirmReveal === 'function' ? confirmReveal : defaultConfirmReveal;
+      approved = Boolean(await ask(REVEAL_CONFIRM_COPY));
+    } catch {
+      approved = false;
+    } finally {
+      confirmingReveal = false;
+    }
+    if (!approved) {
+      revealInput.prop('checked', false);
+      if (event?.target && 'checked' in event.target) event.target.checked = false;
+      return;
+    }
+    revealInput.prop('checked', true);
+    set({世界树全貌: true});
+  });
+  const revealCheck = $('<label>').addClass('ygg-check').append(
+    revealInput,
+    $('<span>').append(
+      $('<span>').text('窥探命运全貌'),
+      hint('在世界树视图中拨开迷雾，显现尚未触发的事件、隐藏分支与后续角色分期（含剧透）。仅影响本地浏览，随时可关闭。'),
+    ),
+  );
+
   const form = $('<div>').addClass('ygg-panel ygg-form').attr('data-ygg-theme', activeAppearance.themeId).append(
     $('<div>').addClass('ygg-panel-head').append(
       $('<div>').addClass('ygg-panel-brand').append(icon('sliders', true), $('<h3>').text('世界树：设置')),
     ),
     section('显示', true,
       check('每楼记录', '每楼下方显示这一楼记了什么', '只显示在页面上，不进提示词。'),
-      check('调试', '调试', '本局面板显示全部事件与各楼的记账结果，每楼记录附命令，失败提示写出细节。会看到尚未发生的事件。')),
+      check('调试', '调试', '本局面板显示全部事件与各楼的记账结果，每楼记录附命令，失败提示写出细节。会看到尚未发生的事件。'),
+      revealCheck),
     ...(appearanceSection ? [appearanceSection] : []),
     section('记账', true, field('记账用的模型', mode), sameHint, other, params));
   sync();
@@ -1113,7 +1208,7 @@ function extractFloorScene(state) {
 export function createStatusView({session, injectId, messages, chatId, recordOf, checkRecord, floorOf, keeperSettings,
   openOpening, rekeepFor, repairFor, runUpgrade, getAppearance = () => activeAppearance}) {
   const show = (title, text) => popup(textNode(title, text));
-  const showSections = (title, sections) => popup(panelNode(title, sections));
+  const showSections = (title, sections, options = {}) => popup(panelNode(title, sections, options));
   const showBlocked = () => {
     const sections = [{标题: '世界树', 展开: true, 行: [
       session.integrity.说明,

@@ -16,6 +16,8 @@ import {isMap} from '../core/utils.mjs';
 import {createMemFs, memPath} from './memfs.mjs';
 import {createBookkeeper, customApi, parseJson, runKeeperLoop, buildKeepRecord, repairRecord} from './bookkeeper.mjs';
 import {createView} from './view.mjs';
+import {createWorldTreeView} from './tree-view.mjs';
+import {renderWorldTree} from './tree-ui.mjs';
 import {installStyle, applyProseAppearance, createStatusView, popup, modalPopup, openingNode, repairNode} from './ui.mjs';
 import {
   BUILTIN_THEMES, resolveAppearance, buildThemeCss, validateThemeCss,
@@ -58,10 +60,12 @@ const NARRATOR_RULES = `# 本局\n\n本局的状态由系统另行记录。正�
 const quietRouter = createRouter({catalog, decl, protocol, settings, templates: {...bundle.templates, 变量更新规则: NARRATOR_RULES}});
 const keeper = createBookkeeper({protocol, catalog, decl});
 const view = createView({protocol, catalog, decl, keeper});
+const worldTree = createWorldTreeView({protocol, catalog, decl});
 const history = createHistoryAudit({protocol, manifest});
 
 const bookkeeping = () => keeperSettings().方式 !== '关闭';
 const debugging = () => keeperSettings().调试 === true;
+const worldTreeReveal = () => keeperSettings().世界树全貌 === true;
 
 // ---------- 楼层记录与任务身份 ----------
 const messages = () => getLastMessageId() < 0 ? [] : getChatMessages('0-' + getLastMessageId());
@@ -515,7 +519,7 @@ async function init() {
 }
 
 registerAdapterEvents({
-  INJECT_ID, manifest, bundle, protocol, view, history, session, messages, invalidateTasks, enqueue,
+  INJECT_ID, manifest, bundle, protocol, view, worldTree, worldTreeReveal, renderWorldTree, history, session, messages, invalidateTasks, enqueue,
   checkPermission, isGeneratingOrEmptyTail, stopHostGeneration, isKeeping: () => keeping, bookkeeping, debugging,
   refresh, refreshOpening0, isDynamicOpening, replayFrom, rekeepFloor, openRepair, init, checkCompatRecord,
   openingFlow, status, recordOf, emptyTailAssistant, callKeeper, parseJson, showSettings, cardThemes,
@@ -527,7 +531,8 @@ await init();
 toastr.success(catalog.groups.length + ' 角色组，' + catalog.events.length + ' 事件', '世界树已启动');
 if (typeof globalThis.__YGG_PLAYTEST_HOOK__ === 'function') {
   globalThis.__YGG_PLAYTEST_HOOK__(Object.freeze({
-    bundle, manifest, loaded, decl, catalog, settings, protocol, router, quietRouter, keeper,
+    bundle, manifest, loaded, decl, catalog, settings, protocol, router, quietRouter, keeper, worldTree,
+    createWorldTreeView, renderWorldTree,
     createOpeningDraft, openingNode, runKeeperLoop, buildKeepRecord, repairRecord, callKeeper, generateOpening,
     parseJson, applyCommands, route, renderContext, stringifyYaml, createCalendar, evaluateCondition, conditionReferences, seal,
     cardThemes, BUILTIN_THEMES, resolveAppearance, buildThemeCss, validateThemeCss, validateThemeEntry,

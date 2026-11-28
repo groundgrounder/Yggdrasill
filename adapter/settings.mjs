@@ -12,7 +12,7 @@ const RESERVED_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 // 应答格式取代旧的“结构化输出”开关；没有保存设置时默认走任意 OpenAI 兼容端点都可用的提示词 JSON。
 // 调试关着时，玩家看不到候选、将到与已排除的事件，失败提示也不写细节（细节里可能有将到事件的ID）。
 export const DEFAULTS = {方式: '同一模型', 应答格式: '提示词', 代理预设: '', 地址: '', 密钥: '', 模型: '', 来源: 'openai',
-  温度: 0.2, 最大长度: 0, 尝试次数: 2, 每楼记录: true, 调试: false};
+  温度: 0.2, 最大长度: 0, 尝试次数: 2, 每楼记录: true, 调试: false, 世界树全貌: false};
 
 export const keeperSettings = () => {
   const stored = getVariables({type: 'global'})?.[SETTINGS_KEY] ?? {};
@@ -296,7 +296,7 @@ async function testKeeper(config, {queue, call, parse, refresh}) {
     + (config.方式 === '另设模型' && config.模型 ? '，' + config.模型 : '') + '）'};
 }
 
-export async function showSettings({call, parse, queue, refresh, cardThemes = [], onAppearanceChange = null}) {
+export async function showSettings({call, parse, queue, refresh, cardThemes = [], onAppearanceChange = null, confirmReveal = null}) {
   const current = keeperSettings();
   const appearance = appearanceSettings();
   const names = typeof getProxyPresetNames === 'function' ? getProxyPresetNames() : [];
@@ -305,7 +305,7 @@ export async function showSettings({call, parse, queue, refresh, cardThemes = []
   try { activeModel = SillyTavern.getChatCompletionModel?.() ?? ''; } catch {}
   await popup(settingsNode({current, save: saveSettings, presets, activeModel, pull: pullModels,
     test: config => testKeeper(config, {queue, call, parse, refresh}),
-    appearance, saveAppearance, cardThemes, onAppearanceChange}), {
+    appearance, saveAppearance, cardThemes, onAppearanceChange, confirmReveal}), {
     wide: true, large: false,
     onClosing: async () => {
       try { await flushSettings(); return true; }

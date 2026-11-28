@@ -5,6 +5,9 @@ export function registerAdapterEvents({
   bundle,
   protocol,
   view,
+  worldTree = null,
+  worldTreeReveal = () => false,
+  renderWorldTree = null,
   history,
   session,
   messages,
@@ -244,10 +247,13 @@ export function registerAdapterEvents({
     if (session.integrity) return status.showBlocked();
     if (session.upgrade) return status.showUpgrade();
     const state = session.last?.state ?? seal(protocol, bundle.opening);
-    if (!debugging()) return status.showSections('本局', view.player(state));
+    const treeRenderer = worldTree && typeof renderWorldTree === 'function'
+      ? () => renderWorldTree({treeView: worldTree, state, revealAll: Boolean(worldTreeReveal())})
+      : null;
+    if (!debugging()) return status.showSections('本局', view.player(state), {worldTree: treeRenderer});
     const floors = messages().map(message => ({楼号: message.message_id, 角色: message.role, 记录: recordOf(message)}))
       .filter(item => item.角色 === 'assistant' && checkCompatRecord(item.记录, messages()[item.楼号]).ok);
-    status.showSections('本局（调试）', view.debug(state, floors));
+    status.showSections('本局（调试）', view.debug(state, floors), {worldTree: treeRenderer});
   });
 
   eventOn(getButtonEvent('重新记账'), () => enqueue(async () => {

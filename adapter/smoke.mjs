@@ -71,7 +71,7 @@ assert.equal(digest(manifest.世界书文件), manifest.世界书哈希);
 
 const programPaths = manifest.程序文件.map(item => item.路径);
 assert.deepEqual(programPaths, [...programPaths].sort(compare));
-for (const name of ['runtime', 'events', 'memfs', 'bookkeeper', 'records', 'opening', 'opening-ui', 'settings', 'commands-parser', 'view', 'ui', 'themes', 'upgrade'])
+for (const name of ['runtime', 'events', 'memfs', 'bookkeeper', 'records', 'opening', 'opening-ui', 'settings', 'commands-parser', 'view', 'ui', 'tree-view', 'tree-ui', 'themes', 'upgrade'])
   assert.ok(programPaths.includes(`adapter/${name}.mjs`), name);
 for (const name of ['变量更新规则', '角色通用约束', '扮演准则']) assert.ok(programPaths.includes(`templates/${name}.txt`));
 assert.ok(programPaths.every(file => !/^(?:adapter\/(?:build|smoke|bundle\.generated)|adapter\/dist\/|证据\/|test\/|日志|截图)/.test(file)));
@@ -91,16 +91,23 @@ await assert.rejects(memory.readdir('/项目/缺失'), error => error.code === '
 console.log(`0 清单：${worldPaths.length} 个世界书文件、${programPaths.length} 个程序文件；独立复算 ${manifest.世界书哈希.slice(0, 12)}… / ${manifest.程序指纹.slice(0, 12)}…；路径逃逸、重复与缺失目录均拒绝`);
 
 // ---------- 酒馆与酒馆助手的模拟 ----------
-const chat = [], injected = {}, listeners = new Map(), toasts = [], popups = [], popupNodes = [], keeperCalls = [], keeperReplies = [];
+const chat = [], injected = {}, listeners = new Map(), toasts = [], popups = [], popupNodes = [], popupCalls = [], keeperCalls = [], keeperReplies = [];
 const pendingSeen = [], modelRequests = [];
 // 每楼一行：retrieveDisplayedMessage(id).after(节点) 记在 floors 里，$('#chat .ygg-floor').remove() 清空。
 // $ 的模拟只记树形、文字、类名、取值与事件处理，text() 把各节点的文字按行拼起来。
 const floors = new Map();
 const floorText = id => floors.get(id)?.text() ?? '';
 const node = tag => {
-  const self = {tag, children: [], value: '', classes: [], handlers: {}, field: undefined, properties: {}, shown: true};
+  const self = {tag, children: [], value: '', classes: [], handlers: {}, field: undefined, properties: {}, attrs: {}, shown: true};
   return Object.assign(self, {
-    css: () => self, attr: () => self, remove: () => self,
+    css: () => self,
+    attr: (key, val) => {
+      if (typeof key === 'object' && key !== null) Object.assign(self.attrs, key);
+      else if (val !== undefined) self.attrs[key] = val;
+      else return self.attrs[key];
+      return self;
+    },
+    remove: () => self,
     prop: (key, value) => value === undefined ? self.properties[key] : (self.properties[key] = value, self),
     addClass: names => { self.classes.push(...names.split(' ')); return self; },
     val: value => value === undefined ? self.field : (self.field = value, self),
@@ -114,7 +121,7 @@ const node = tag => {
 const find = (root, test) => test(root) ? root : root.children.map(child => find(child, test)).find(Boolean);
 // 第 1—8 步测旧方式（叙事模型写 <命令>），第 9 步起测记账。
 let globals = {'世界树·记账': {方式: '关闭'}};
-let serverGlobals = clone(globals), settingsPersistDelay = 0, holdPopup = false, closePopup = null;
+let serverGlobals = clone(globals), settingsPersistDelay = 0, holdPopup = false, closePopup = null, nextConfirmResult = 1;
 let activeChatId = 'YG-ADAPTER-04-smoke-chat', stopCalls = 0, messageWrites = 0, openingWrites = 0;
 let failNextMessageWrite = false, keeperThrowOnce = false, holdNextKeeper = false, releaseKeeper = null;
 let emitKeeperGeneration = false, sendingPress = false;
@@ -150,7 +157,7 @@ Object.assign(globalThis, {
     if (type === 'global') {
       globals = clone(variables);
       const saved = clone(variables);
-      settingsWrites.push({调试: saved['世界树·记账']?.调试, 每楼记录: saved['世界树·记账']?.每楼记录});
+      settingsWrites.push({调试: saved['世界树·记账']?.调试, 每楼记录: saved['世界树·记账']?.每楼记录, 世界树全貌: saved['世界树·记账']?.世界树全貌});
       if (settingsPersistDelay) setTimeout(() => { serverGlobals = saved; }, settingsPersistDelay);
       else serverGlobals = saved;
       return;
@@ -200,10 +207,11 @@ Object.assign(globalThis, {
     CHARACTER_MESSAGE_RENDERED: 'character_message_rendered', USER_MESSAGE_RENDERED: 'user_message_rendered'},
   getButtonEvent: name => `button:${name}`,
   toastr: Object.fromEntries(['success', 'warning', 'error', 'info'].map(level => [level, (body, title) => toasts.push({level, title, body})])),
-  SillyTavern: {POPUP_TYPE: {TEXT: 1}, POPUP_RESULT: {AFFIRMATIVE: 1, NEGATIVE: 0, CANCELLED: null},
+  SillyTavern: {POPUP_TYPE: {TEXT: 1, CONFIRM: 2}, POPUP_RESULT: {AFFIRMATIVE: 1, NEGATIVE: 0, CANCELLED: null},
     getRequestHeaders: () => ({}), getContext: () => ({chatId: activeChatId, characters: [cardData()], characterId: 0,
       is_send_press: sendingPress, extensionSettings: {character_allowed_regex: cardState.allowedRegex}}), callGenericPopup: (element, type, input, options = {}) => {
-    popupNodes.push(element); popups.push(element.text());
+    popupNodes.push(element); popups.push(element.text()); popupCalls.push({element, type, input, options});
+    if (type === 2) return Promise.resolve(nextConfirmResult);
     if (!holdPopup) return Promise.resolve(1);
     return new Promise((resolve, reject) => {
       closePopup = async (result = 1) => {
@@ -325,6 +333,8 @@ push(face.开场白, false);
 const greeting = applyCommands(protocol, seal(protocol, face.开局), face.开场命令);
 const initialChat = JSON.stringify(chat);
 holdPopup = true;
+let playtestHook = null;
+globalThis.__YGG_PLAYTEST_HOOK__ = api => { playtestHook = api; };
 const entry = process.argv[2] || (process.env.SMOKE_USE_DIST === '1' ? 'adapter/dist/runtime.js' : null);
 await import(entry ? pathToFileURL(path.resolve(process.cwd(), entry)).href : new URL('./runtime.mjs', import.meta.url).href);
 assert.equal(popupNodes.length, 0, '新聊天不得自动弹出开局界面');
@@ -2866,3 +2876,101 @@ delete globals['世界树·开局预设'];
 serverGlobals = clone(globals);
 await restoreChat();
 console.log('45 YG-OPEN-04：开局预设保存/载入/取消暂存/提交清草稿 + 动态第 0 楼每楼与顶部重记、增量与带说明修补、失败零覆写与级联严格审计全通过');
+
+// ---------- 46. YG-TREE-VIEW-01：酒馆内嵌只读世界树视图（严格懒加载、迷雾零剧透、设置二次确认与全貌状态叠加） ----------
+globals = {'世界树·记账': {方式: '同一模型', 应答格式: '提示词', 尝试次数: 1, 调试: false, 每楼记录: true}};
+serverGlobals = clone(globals);
+// 46a 构造、init、45 段对话/切聊与仅打开「本局」但未点「世界树」页签前，静态图分析与引用索引执行次数必须严格为 0
+assert.ok(playtestHook?.worldTree, '运行时应暴露只读 worldTree 实例供探针核验');
+assert.deepEqual(playtestHook.worldTree.stats(), {loaded: false, analyzeCount: 0, indexCount: 0},
+  '未点击「世界树」页签前，analyzeEventTree 与 buildReferenceIndex 调用次数必须为 0');
+
+// 回到仅确认「秦守讲旧事」而「大雾之夜」仍为候选的对话状态，检验迷雾红线与全貌状态叠加
+chat.splice(5);
+await emit('message_deleted', 5);
+await emit('button:本局');
+const panel46Fog = popupNodes.at(-1);
+assert.deepEqual(playtestHook.worldTree.stats(), {loaded: false, analyzeCount: 0, indexCount: 0},
+  '仅打开「本局」弹窗但未点击「世界树」页签时仍不得触发图分析');
+
+const treeTab46 = find(panel46Fog, item => item.tag === '<button>' && item.attrs?.['data-tab'] === 'tree');
+const allTab46 = find(panel46Fog, item => item.tag === '<button>' && item.attrs?.['data-tab'] === 'all');
+assert.ok(treeTab46, '「本局」顶栏应包含「世界树」页签');
+assert.equal(panel46Fog.attrs?.['data-ygg-mode'] ?? null, null, '默认在「全部」页签时不应设置 data-ygg-mode=tree');
+
+// 46b 首次点击「世界树」页签：按需执行一次静态图分析并缓存；迷雾模式严格零剧透、无一键剧透按钮、底部极淡提示
+treeTab46.handlers.click({preventDefault() {}});
+assert.deepEqual(playtestHook.worldTree.stats(), {loaded: true, analyzeCount: 1, indexCount: 1},
+  '首次点击「世界树」页签应恰好执行一次图分析与引用索引并缓存');
+assert.equal(panel46Fog.attrs?.['data-ygg-mode'], 'tree', '切入世界树页签应设置 data-ygg-mode=tree');
+const treePane46Fog = find(panel46Fog, item => item.classes.includes('ygg-tab-pane') && item.attrs?.['data-tab'] === 'tree');
+const fogText46 = treePane46Fog.text();
+assert.match(fogText46, /迷雾模式/);
+assert.match(fogText46, /秦守讲旧事/);
+assert.match(fogText46, /未至之境隐于迷雾，可在「设置」中开启全貌/);
+assert.doesNotMatch(fogText46, /大雾之夜|北湾大雾|港务署问责|隐秘信息|灯芯被湿冷的海风压灭|候选|已排除/,
+  '迷雾模式下严禁泄露未确认事件 ID/标题/隐秘信息或候选/已排除状态');
+assert.equal(find(treePane46Fog, item => item.tag === '<button>' && /全貌|剧透|拨开迷雾/.test(item.text())), undefined,
+  '迷雾模式下世界树视图内严禁放置任何一键切换全貌或剧透按钮');
+
+// 切回「全部」移除 data-ygg-mode 且隐藏世界树
+allTab46.handlers.click({preventDefault() {}});
+assert.equal(panel46Fog.attrs?.['data-ygg-mode'], null, '切回「全部」时应清除 data-ygg-mode');
+assert.equal(treePane46Fog.shown, false, '切回「全部」时不得把世界树混入全部视图');
+
+// 46c 设置中「窥探命运全貌」二次确认闭环：取消立即回退且零写入；确认保存 true 且与调试独立；取消勾选直接保存 false 不弹窗
+const settingsForm46 = await openKeeperSettings();
+const revealCheckbox46 = find(settingsForm46, item => item.tag === '<input>' && item.attrs?.['data-ygg-setting'] === 'worldTreeReveal');
+assert.ok(revealCheckbox46, '设置「显示」区应包含「窥探命运全貌」复选框');
+assert.equal(revealCheckbox46.prop('checked'), false, '默认 世界树全貌 应为 false');
+
+// 勾选但点取消 -> 回退且零写入
+const writesBeforeCancelReveal = settingsWrites.length;
+const callsBeforeCancelReveal = popupCalls.length;
+nextConfirmResult = 0;
+const cancelTarget = {checked: true};
+await revealCheckbox46.handlers.change({target: cancelTarget});
+assert.equal(popupCalls.length, callsBeforeCancelReveal + 1, '首次勾选窥探命运全貌应弹出二次确认');
+const confirmCall46 = popupCalls.at(-1);
+assert.equal(confirmCall46.type, 2, '二次确认应使用 POPUP_TYPE.CONFIRM');
+assert.match(confirmCall46.element.text(), /确定要窥探仍未抵达的命运吗？/);
+assert.equal(confirmCall46.options.okButton, '拨开迷雾');
+assert.equal(confirmCall46.options.cancelButton, '止步于此');
+assert.equal(revealCheckbox46.prop('checked'), false, '取消确认后复选框必须立即回退未勾选');
+assert.equal(cancelTarget.checked, false, '取消确认后事件目标 checked 必须回退 false');
+assert.equal(settingsWrites.length, writesBeforeCancelReveal, '取消确认时严禁调用 save 写入设置');
+assert.notEqual(globals['世界树·记账']?.世界树全貌, true);
+
+// 勾选并确认 -> 保存 世界树全貌: true，调试保持 false
+nextConfirmResult = 1;
+const confirmTarget = {checked: true};
+await revealCheckbox46.handlers.change({target: confirmTarget});
+await new Promise(resolve => setTimeout(resolve, 10));
+assert.equal(revealCheckbox46.prop('checked'), true);
+assert.equal(globals['世界树·记账']?.世界树全貌, true, '确认拨开迷雾后应持久化 世界树全貌: true');
+assert.equal(globals['世界树·记账']?.调试, false, '开启 世界树全貌 不得联动开启 调试');
+
+// 46d 全貌模式下重开「本局 → 世界树」：复用静态缓存（不重复分析），呈现全貌主树、状态叠加与三大子视图
+await emit('button:本局');
+const panel46Full = popupNodes.at(-1);
+const treeTab46Full = find(panel46Full, item => item.tag === '<button>' && item.attrs?.['data-tab'] === 'tree');
+treeTab46Full.handlers.click({preventDefault() {}});
+assert.deepEqual(playtestHook.worldTree.stats(), {loaded: true, analyzeCount: 1, indexCount: 1},
+  '再次打开世界树应复用静态缓存，不得重复执行图分析');
+const treePane46Full = find(panel46Full, item => item.classes.includes('ygg-tab-pane') && item.attrs?.['data-tab'] === 'tree');
+const fullText46 = treePane46Full.text();
+assert.match(fullText46, /命运全貌/);
+assert.match(fullText46, /大雾之夜/);
+assert.match(fullText46, /候选/);
+assert.match(fullText46, /已发生/);
+assert.doesNotMatch(fullText46, /未至之境隐于迷雾，可在「设置」中开启全貌/);
+
+// 取消勾选（true -> false）不再弹窗直接保存 false
+const callsBeforeUncheck46 = popupCalls.length;
+await revealCheckbox46.handlers.change({target: {checked: false}});
+await new Promise(resolve => setTimeout(resolve, 10));
+assert.equal(popupCalls.length, callsBeforeUncheck46, '取消勾选窥探命运全貌时不得再次弹窗');
+assert.equal(globals['世界树·记账']?.世界树全貌, false);
+
+await restoreChat();
+console.log('46 YG-TREE-VIEW-01：本局→世界树严格懒加载与缓存复用、迷雾零剧透、设置二次确认取消回退/确认持久化与全貌状态叠加全通过');
