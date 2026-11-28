@@ -447,6 +447,7 @@ const STATUS_TONE = {
   未启用: 'dim',
   当前生效: 'ok',
   默认: 'dim',
+  前史: 'dim',
   已探索: 'ok',
 };
 
@@ -663,6 +664,7 @@ export function renderWorldTree({treeView, state = null, revealAll = false} = {}
       : ev.事件标题;
 
     const topBadges = [makeBadge(ev.本局状态)];
+    if (ev.前史 === true) topBadges.push(makeBadge('前史'));
     if (full && ev.动态 !== true && ev.静态可达 === false) topBadges.push(makeBadge('不可达', 'warn'));
     if (ev.动态 === true) topBadges.push(makeBadge('动态', 'info'));
     if (ev.所走分支) topBadges.push($('<span>').addClass('ygg-tag').text(`分支：${ev.所走分支}`));
@@ -767,6 +769,7 @@ export function renderWorldTree({treeView, state = null, revealAll = false} = {}
 
     // 标题头
     const headBadges = [makeBadge(detail.本局状态)];
+    if (detail.前史 === true) headBadges.push(makeBadge('前史'));
     if (detail.动态) headBadges.push(makeBadge('动态事件', 'info'));
     if (full && !detail.动态 && detail.静态可达 === false) headBadges.push(makeBadge('不可达', 'warn'));
 

@@ -2910,6 +2910,14 @@ assert.match(fogText46, /秦守讲旧事/);
 assert.match(fogText46, /未至之境隐于迷雾，可在「设置」中开启全貌/);
 assert.doesNotMatch(fogText46, /大雾之夜|北湾大雾|港务署问责|隐秘信息|灯芯被湿冷的海风压灭|候选|已排除/,
   '迷雾模式下严禁泄露未确认事件 ID/标题/隐秘信息或候选/已排除状态');
+const fogSnap46 = playtestHook.worldTree.snapshot(record(4).本局, {revealAll: false});
+assert.equal(fogSnap46.摘要.已发生数, 1, 'YG-FIX-09 迷雾 1A：自建模式下仅局内事件 秦守讲旧事 可见，封卷前史隐于迷雾');
+assert.equal(playtestHook.worldTree.eventDetail(record(4).本局, '拜师', {revealAll: false}), null,
+  'YG-FIX-09 迷雾 1A：封卷前史 拜师 详情在迷雾模式下必须返回 null');
+assert.equal(playtestHook.worldTree.eventDetail(record(4).本局, '夜间值守', {revealAll: false}), null,
+  'YG-FIX-09 迷雾 1A：封卷前史 夜间值守 详情在迷雾模式下必须返回 null');
+assert.doesNotMatch(floorText(0), /发生 .*灯塔收徒|发生 .*夜间值守/,
+  'YG-FIX-09：第 0 楼记账条不得将封卷前史误报为第 0 楼发生');
 assert.equal(find(treePane46Fog, item => item.tag === '<button>' && /全貌|剧透|拨开迷雾/.test(item.text())), undefined,
   '迷雾模式下世界树视图内严禁放置任何一键切换全貌或剧透按钮');
 
@@ -2963,6 +2971,7 @@ assert.match(fullText46, /命运全貌/);
 assert.match(fullText46, /大雾之夜/);
 assert.match(fullText46, /候选/);
 assert.match(fullText46, /已发生/);
+assert.match(fullText46, /前史/);
 assert.doesNotMatch(fullText46, /未至之境隐于迷雾，可在「设置」中开启全貌/);
 
 // 取消勾选（true -> false）不再弹窗直接保存 false

@@ -11,6 +11,55 @@ const empty = value => value === undefined || value === null || (Array.isArray(v
 const HIDDEN = new Set(['在场', '已初始化', '所在']);
 const BRIEF = 3, FOLD = 6;
 const COLUMNS = ['状态', '事件', '分支', '窗口', '确认', '实际'];
+const TIME_PARTS = /^(.*?)(\d+)年(?:(\d{2})月(\d{2})日)?$/;
+
+export function isSealedPrehistory(calendar, state, record) {
+  if (!calendar || !record || record.状态 !== 1) return false;
+  const openRange = calendar.time(state?.开局?.开局时间);
+  const recRange = calendar.time(record.实际时间);
+  return Boolean(openRange && recRange && recRange[1] <= openRange[0]);
+}
+
+function isActualTimeBeforeOpening(actualTime, openTime) {
+  if (typeof actualTime !== 'string' || typeof openTime !== 'string') return false;
+  const act = TIME_PARTS.exec(actualTime), open = TIME_PARTS.exec(openTime);
+  if (!act || !open) return false;
+  const headA = act[1], headO = open[1];
+  const numA = Number(act[2]), numO = Number(open[2]);
+  let yA, yO;
+  if (headA === `${headO}前`) { yA = -numA; yO = numO; }
+  else if (headO === `${headA}前`) { yA = numA; yO = -numO; }
+  else if (headA === headO) {
+    const neg = headA.endsWith('前');
+    yA = neg ? -numA : numA;
+    yO = neg ? -numO : numO;
+  } else return false;
+  if (yA !== yO) return yA < yO;
+  const hasDayA = Boolean(act[3]), hasDayO = Boolean(open[3]);
+  if (!hasDayA || !hasDayO) return false;
+  const mA = Number(act[3]), dA = Number(act[4]);
+  const mO = Number(open[3]), dO = Number(open[4]);
+  return mA < mO || (mA === mO && dA < dO);
+}
+
+export function floorZeroBaseline(state, calendar = null) {
+  const prehistoryEvents = {};
+  const openTime = state?.开局?.开局时间;
+  for (const [id, rec] of Object.entries(state?.事件 ?? {})) {
+    if (!rec || rec.状态 !== 1 || id.startsWith('初次登场·')) continue;
+    const sealed = calendar
+      ? isSealedPrehistory(calendar, state, rec)
+      : isActualTimeBeforeOpening(rec.实际时间, openTime);
+    if (sealed) prehistoryEvents[id] = rec;
+  }
+  return {
+    世界: {当前时间: state?.世界?.当前时间, 剧情标记: state?.世界?.剧情标记 ?? {}},
+    开局: state?.开局 ?? {},
+    角色: {},
+    事件: prehistoryEvents,
+    待定项: [],
+  };
+}
 
 export function createView({protocol, catalog, decl, keeper}) {
   const calendar = createCalendar(decl.calendar);
@@ -71,22 +120,45 @@ export function createView({protocol, catalog, decl, keeper}) {
       展开: open, 项: items, ...(items.length || children.length ? {} : {行: ['（无记录）']}), 子段: children};
   }
 
-  // 已发生的事件，按实际时间排序：[[时间, 标题]]。
-  function history(state) {
-    return Object.entries(state?.事件 ?? {}).filter(([id, record]) => record?.状态 === 1 && !id.startsWith('初次登场·'))
+  // 已发生的事件，拆分为本局「经历」与「开局前史」，各自按实际时间升序：[[时间, 标题]]。
+  function splitHistory(state) {
+    const roleplayGroup = state?.开局?.玩家?.模式 === '扮演' ? state.开局.玩家.扮演角色组 : null;
+    const confirmed = Object.entries(state?.事件 ?? {})
+      .filter(([id, record]) => record?.状态 === 1 && !id.startsWith('初次登场·'))
       .map(([id, record]) => ({id, record, at: calendar.time(record.实际时间)?.[0] ?? 0}))
-      .sort((a, b) => a.at - b.at)
-      .map(({id, record}) => [short(record.实际时间), `${titleOf(id, record)}${branchOf(id, record.分支)}`]);
+      .sort((a, b) => a.at - b.at);
+    const inGame = [], prehistory = [];
+    let personalPrehistoryCount = 0;
+    for (const {id, record} of confirmed) {
+      const label = `${titleOf(id, record)}${branchOf(id, record.分支)}`;
+      if (isSealedPrehistory(calendar, state, record)) {
+        const personal = Boolean(roleplayGroup && Array.isArray(record.实际参与者) && record.实际参与者.includes(roleplayGroup));
+        if (personal) personalPrehistoryCount += 1;
+        prehistory.push([short(record.实际时间), `${label}${personal ? '〔亲历〕' : ''}`]);
+      } else {
+        inGame.push([short(record.实际时间), label]);
+      }
+    }
+    return {inGame, prehistory, personalPrehistoryCount};
   }
 
   function player(state) {
     const view = protocol.createReadView(state), current = view.state, self = selfOf(current);
-    const present = view.presentIDs().filter(id => id !== self);
+    const allPresent = view.presentIDs();
+    const present = allPresent.filter(id => id !== self);
+    const relevantActors = new Set([self, ...allPresent]);
     const known = [...groups.keys()].filter(id => id !== self && !present.includes(id) && view.enabled(id) && current.角色?.[id]?.已初始化 === true);
-    const lived = chain => (chain.内容?.事件 ?? []).filter(id => current.事件?.[id]?.状态 === 1).map(id => titleOf(id));
+    const occurred = chain => (chain.内容?.事件 ?? []).filter(id => current.事件?.[id]?.状态 === 1).map(id => titleOf(id));
+    const isRelevantOngoing = chain => (chain.内容?.事件 ?? [])
+      .filter(id => current.事件?.[id]?.状态 === 1)
+      .some(id => {
+        const rec = current.事件[id];
+        if (!isSealedPrehistory(calendar, current, rec)) return true;
+        return Array.isArray(rec.实际参与者) && rec.实际参与者.some(pid => relevantActors.has(pid));
+      });
     const chains = catalog.chains.map(chain => ({chain, status: attempt(() => view.chainStatus(chain.id))}));
-    const ongoing = chains.filter(item => item.status === '进行中').map(({chain}) => ({标题: chain.id, 标记: ['进行中'], 展开: true,
-      行: [chain.内容?.概述].filter(Boolean), 项: [['已经历', lived(chain).length ? lived(chain) : '无']]}));
+    const ongoing = chains.filter(item => item.status === '进行中' && isRelevantOngoing(item.chain)).map(({chain}) => ({标题: chain.id, 标记: ['进行中'], 展开: true,
+      行: [chain.内容?.概述].filter(Boolean), 项: [['已发生', occurred(chain).length ? occurred(chain) : '无']]}));
     const ended = chains.filter(item => item.status === '已结束').map(({chain}) => chain.id);
     const now = {标题: '此刻', 展开: true,
       项: [...(current.开局?.世界线 ? [['世界线', current.开局.世界线]] : []),
@@ -95,8 +167,19 @@ export function createView({protocol, catalog, decl, keeper}) {
       子段: ongoing};
     const others = [...present.map(id => card(view, id)),
       ...(known.length ? [{标题: '不在场', 标记: [`${known.length} 人`], 子段: known.map(id => card(view, id))}] : [])];
-    const past = history(current);
-    return [now, card(view, self, {self: true, open: true}), ...others, {标题: '经历', 标记: [`${past.length} 件`], 项: past, ...(past.length ? {} : {行: ['无']})}];
+    const {inGame, prehistory, personalPrehistoryCount} = splitHistory(current);
+    return [
+      now,
+      card(view, self, {self: true, open: true}),
+      ...others,
+      {标题: '经历', 标记: [`${inGame.length} 件`], 项: inGame, ...(inGame.length ? {} : {行: ['无']})},
+      ...(prehistory.length ? [{
+        标题: '开局前史',
+        标记: [`${prehistory.length} 件`, ...(personalPrehistoryCount ? [`亲历 ${personalPrehistoryCount} 件`] : [])],
+        展开: false,
+        项: prehistory,
+      }] : []),
+    ];
   }
 
   // ---------- 调试面板 ----------
@@ -181,7 +264,8 @@ export function createView({protocol, catalog, decl, keeper}) {
     const came = [...now].filter(id => !was.has(id)).map(id => nameOf(after, id)), left = [...was].filter(id => !now.has(id)).map(id => nameOf(after, id));
     if (came.length) add(`来了 ${came.join('、')}`, '来了', came);
     if (left.length) add(`离开 ${left.join('、')}`, '离开', left);
-    const happened = Object.entries(after.事件 ?? {}).filter(([id, item]) => item?.状态 === 1 && before.事件?.[id]?.状态 !== 1 && !id.startsWith('初次登场·'));
+    const happened = Object.entries(after.事件 ?? {}).filter(([id, item]) =>
+      item?.状态 === 1 && before.事件?.[id]?.状态 !== 1 && !id.startsWith('初次登场·') && !isSealedPrehistory(calendar, after, item));
     const preset = happened.filter(([id]) => events.has(id)).map(([id, item]) => `${titleOf(id)}${branchOf(id, item.分支)}`);
     const dynamic = happened.filter(([id]) => !events.has(id)).map(([, item]) => item.摘要);
     if (preset.length) add(`发生 ${preset.join('、')}`, '发生', preset);

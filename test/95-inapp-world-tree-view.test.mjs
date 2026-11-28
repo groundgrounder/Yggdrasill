@@ -550,13 +550,20 @@ test('YG-TREE-VIEW-01-A4：大卡 examples/三国演义（150 事件 / 37 角色
     {写场景: {当前地点: {地标: '涿县', 场景: '城门榜前'}, 在场: {刘备: true, 张飞: true}}},
   ]).state;
 
-  // 1) 迷雾模式：确认事件可见，未确认的后期事件与未登场角色零泄露
+  // 1) 自建开局迷雾模式（1A）：全部他人封卷前史隐藏（已发生数 === 0），未确认事件与未登场角色零泄露
   const fogSnap = treeView.snapshot(afterOpen, {revealAll: false});
   assert.equal(fogSnap.摘要.事件总数, 150);
   assert.equal(fogSnap.摘要.角色总数, 37);
   assert.equal(fogSnap.摘要.条目总数, 80);
-  assert.ok(fogSnap.摘要.已发生数 > 0);
-  assert.ok(fogSnap.摘要.迷雾事件数 > 0);
+  assert.equal(fogSnap.摘要.已发生数, 0, '自建开局未推进时，迷雾模式不应提前显现他人封卷前史');
+  assert.equal(fogSnap.摘要.迷雾事件数, 150);
+  assert.equal(fogSnap.主树.事件串.length, 0);
+  assert.equal(fogSnap.主树.独立事件.length, 0);
+
+  const sealedPrehistoryEvent = catalog.events.find(ev => afterOpen.事件?.[ev.id]?.状态 === 1);
+  assert.ok(sealedPrehistoryEvent, '三国演义榜前长叹应存在封卷前史事件');
+  assert.equal(treeView.eventDetail(afterOpen, sealedPrehistoryEvent.id, {revealAll: false}), null,
+    '自建开局迷雾模式下隐藏的封卷前史详情必须返回 null');
 
   const unconfirmedEvent = catalog.events.find(ev => afterOpen.事件?.[ev.id]?.状态 !== 1);
   assert.ok(unconfirmedEvent, '三国演义应存在尚未发生的后期事件');
@@ -565,15 +572,51 @@ test('YG-TREE-VIEW-01-A4：大卡 examples/三国演义（150 事件 / 37 角色
   const fogDom = renderWorldTree({treeView, state: afterOpen, revealAll: false});
   assert.equal(fogDom.text().includes(unconfirmedEvent.id), false, `三国迷雾 DOM 不得泄露未发生事件 ${unconfirmedEvent.id}`);
 
+  // 1b) 扮演刘备开局：迷雾下仅可见刘备自身参与的前史（附 前史: true），他人前史仍隐藏
+  const rpState = protocol.seal({
+    方案: '榜前长叹',
+    玩家: {模式: '扮演', 扮演角色组: '刘备'},
+  });
+  const rpAfterOpen = applyCommands(protocol, rpState, [
+    {确认初始化: {角色组ID: '刘备'}},
+    {确认初始化: {角色组ID: '张飞'}},
+    {写场景: {当前地点: {地标: '涿县', 场景: '城门榜前'}, 在场: {张飞: true}}},
+  ]).state;
+  const rpFogSnap = treeView.snapshot(rpAfterOpen, {revealAll: false});
+  assert.ok(rpFogSnap.摘要.已发生数 > 0, '扮演刘备时迷雾下应可见刘备自身亲历的前史');
+  const rpFogEvents = [...rpFogSnap.主树.事件串.flatMap(c => c.事件), ...rpFogSnap.主树.独立事件];
+  assert.ok(rpFogEvents.every(ev => ev.前史 === true), '开局未推进时可见的扮演前史均应带 前史: true');
+  assert.ok(rpFogEvents.some(ev => ev.事件ID === '榜行涿县引刘备'));
+  const otherPrehistory = catalog.events.find(ev => rpAfterOpen.事件?.[ev.id]?.状态 === 1
+    && !(rpAfterOpen.事件[ev.id].实际参与者 ?? []).includes('刘备'));
+  assert.ok(otherPrehistory, '应存在刘备未参与的他人封卷前史');
+  assert.equal(treeView.eventDetail(rpAfterOpen, otherPrehistory.id, {revealAll: false}), null,
+    '扮演模式下他人未参与的前史在迷雾模式仍须隐藏');
+
+  // 1c) 自建开局后局内确认「榜前定交」：立即可见于迷雾且 前史 === false
+  const afterConfirm = applyCommands(protocol, afterOpen, [
+    {确认事件: {事件ID: '榜前定交', 分支ID: '定交'}},
+  ]).state;
+  const confirmFogSnap = treeView.snapshot(afterConfirm, {revealAll: false});
+  assert.equal(confirmFogSnap.摘要.已发生数, 1);
+  const confirmFogEvents = [...confirmFogSnap.主树.事件串.flatMap(c => c.事件), ...confirmFogSnap.主树.独立事件];
+  assert.deepEqual(confirmFogEvents.map(ev => ev.事件ID), ['榜前定交']);
+  assert.equal(confirmFogEvents[0].前史, false);
+  const confirmDetail = treeView.eventDetail(afterConfirm, '榜前定交', {revealAll: false});
+  assert.ok(confirmDetail);
+  assert.equal(confirmDetail.前史, false);
+
   // 2) 全貌模式：全部 150 事件、37 角色组、80 条目完整投影并在极简 DOM 桩中无错渲染
   const fullSnap = treeView.snapshot(afterOpen, {revealAll: true});
   const fullEvents = [...fullSnap.主树.事件串.flatMap(c => c.事件), ...fullSnap.主树.独立事件];
   assert.equal(fullEvents.length, 150);
+  assert.ok(fullEvents.some(ev => ev.前史 === true), '全貌模式应对封卷前史标注 前史: true');
   assert.equal(fullSnap.角色图鉴.角色组.length, 37);
   assert.equal(fullSnap.条目图鉴.库.reduce((s, l) => s + l.条目.length, 0), 80);
 
   const fullDom = renderWorldTree({treeView, state: afterOpen, revealAll: true});
   assert.match(fullDom.text(), /命运全貌/);
+  assert.match(fullDom.text(), /前史/);
   assert.ok(find(fullDom, n => n.attrs['data-event-id'] === unconfirmedEvent.id), '全貌模式应渲染全部 150 个事件节点');
 });
 

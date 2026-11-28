@@ -6,6 +6,7 @@ import {buildReferenceIndex} from '../core/references.mjs';
 import {createCalendar} from '../core/calendar.mjs';
 import {stringifyYaml} from '../core/yaml.mjs';
 import {codepointCompare, has, isMap, isText, list, pairs} from '../core/utils.mjs';
+import {isSealedPrehistory} from './view.mjs';
 
 export const FOG_HINT_TEXT = '未至之境隐于迷雾，可在「设置」中开启全貌';
 
@@ -319,13 +320,21 @@ export function createWorldTreeView({
   function makeReadContext(state, cache) {
     const readView = state && protocol?.createReadView ? attempt(() => protocol.createReadView(state), null) : null;
     const rawEvents = isMap(state?.事件) ? state.事件 : {};
+    const roleplayGroup = state?.开局?.玩家?.模式 === '扮演' ? state.开局.玩家.扮演角色组 : null;
     const confirmedPresetIDs = new Set();
+    const sealedPrehistoryIDs = new Set();
+    const fogVisiblePresetIDs = new Set();
     const dynamicEvents = [];
 
     for (const [id, rec] of Object.entries(rawEvents)) {
       if (id.startsWith(DEBUT_PREFIX) || rec?.状态 !== 1) continue;
       if (cache.eventsByID.has(id)) {
         confirmedPresetIDs.add(id);
+        const prehistory = isSealedPrehistory(cache.calendar, state, rec);
+        if (prehistory) sealedPrehistoryIDs.add(id);
+        if (!prehistory || (roleplayGroup && list(rec.实际参与者).includes(roleplayGroup))) {
+          fogVisiblePresetIDs.add(id);
+        }
       } else {
         const at = isText(rec.实际时间) ? rec.实际时间 : '';
         const atNum = cache.calendar && at ? (attempt(() => cache.calendar.time(at), null)?.[0] ?? Infinity) : Infinity;
@@ -339,6 +348,7 @@ export function createWorldTreeView({
           结束事件串: isText(rec.结束事件串) ? rec.结束事件串 : null,
           本局状态: '已发生',
           动态: true,
+          前史: false,
           _sort: atNum,
         });
       }
@@ -346,7 +356,6 @@ export function createWorldTreeView({
     dynamicEvents.sort((a, b) => (a._sort - b._sort) || ORDER(a.事件ID, b.事件ID));
 
     const presentSet = new Set(readView ? attempt(() => readView.presentIDs(), []) : []);
-    const roleplayGroup = state?.开局?.玩家?.模式 === '扮演' ? state.开局.玩家.扮演角色组 : null;
 
     const nameOf = id => {
       if (id === '玩家') return isText(state?.开局?.玩家?.档案?.姓名) ? state.开局.玩家.档案.姓名 : '玩家';
@@ -422,7 +431,7 @@ export function createWorldTreeView({
       };
     };
 
-    return {readView, rawEvents, confirmedPresetIDs, dynamicEvents, presentSet, roleplayGroup, nameOf, eventRuntime};
+    return {readView, rawEvents, confirmedPresetIDs, sealedPrehistoryIDs, fogVisiblePresetIDs, dynamicEvents, presentSet, roleplayGroup, nameOf, eventRuntime};
   }
 
   function eventSummaryFog(event, ctx, cache) {
@@ -446,6 +455,7 @@ export function createWorldTreeView({
       标签: list(content.标签).filter(isText),
       事件串: list(cache.eventChainMap.get(event.id)),
       动态: false,
+      前史: ctx.sealedPrehistoryIDs.has(event.id),
     };
   }
 
@@ -481,6 +491,7 @@ export function createWorldTreeView({
       待登记分支: rt.待登记分支,
       静态可达: rt.静态可达,
       动态: false,
+      前史: ctx.sealedPrehistoryIDs.has(event.id),
     };
   }
 
@@ -546,8 +557,8 @@ export function createWorldTreeView({
       }
     }
 
-    // 4. 已确认事件：事件地点与所走分支关联条目引用（严禁扫门槛或未选分支）
-    for (const eventID of ctx.confirmedPresetIDs) {
+    // 4. 迷雾可见的已确认事件（本局事件 + 扮演角色自身前史）：事件地点与所走分支关联条目引用（严禁扫门槛或未选分支）
+    for (const eventID of ctx.fogVisiblePresetIDs) {
       const event = cache.eventsByID.get(eventID);
       const chosenBranch = ctx.rawEvents[eventID]?.分支 ?? null;
       for (const loc of list(event?.内容?.地点)) markEntry('地点', loc);
@@ -619,7 +630,7 @@ export function createWorldTreeView({
     const pushOrFog = (bucket, targetID, meta) => {
       const targetEvent = cache.eventsByID.get(targetID);
       if (!targetEvent) return;
-      if (!revealAll && !ctx.confirmedPresetIDs.has(targetID)) {
+      if (!revealAll && !ctx.fogVisiblePresetIDs.has(targetID)) {
         hiddenNeighbors.add(`${meta.方向}:${targetID}`);
         return;
       }
@@ -641,7 +652,7 @@ export function createWorldTreeView({
         // 在迷雾模式下跳过来自未选分支的引用
         if (!revealAll && typeof rel.字段 === 'string' && rel.字段.startsWith('分支.')) {
           if (!chosenBranch || !rel.字段.startsWith(`分支.${chosenBranch}.`)) {
-            if (!ctx.confirmedPresetIDs.has(rel.to)) hiddenNeighbors.add(`out:${rel.to}`);
+            if (!ctx.fogVisiblePresetIDs.has(rel.to)) hiddenNeighbors.add(`out:${rel.to}`);
             continue;
           }
         }
@@ -703,25 +714,25 @@ export function createWorldTreeView({
 
     for (const info of cache.chainInfos) {
       const chainStatus = ctx.readView ? attempt(() => ctx.readView.chainStatus(info.id), null) : null;
-      const confirmedMembers = info.orderedMembers.filter(id => ctx.confirmedPresetIDs.has(id));
       if (!full) {
-        const visible = confirmedMembers.length > 0 || chainStatus === '进行中' || chainStatus === '已结束';
-        if (!visible) {
+        const fogVisibleMembers = info.orderedMembers.filter(id => ctx.fogVisiblePresetIDs.has(id));
+        if (!fogVisibleMembers.length) {
           hiddenChainCount += 1;
           continue;
         }
-        const fogCount = Math.max(0, info.orderedMembers.length - confirmedMembers.length);
+        const fogCount = Math.max(0, info.orderedMembers.length - fogVisibleMembers.length);
         chainViews.push({
           事件串ID: info.id,
           概述: info.概述,
-          本局状态: chainStatus ?? (confirmedMembers.length ? '进行中' : '未开始'),
-          已发生数: confirmedMembers.length,
+          本局状态: chainStatus ?? '进行中',
+          已发生数: fogVisibleMembers.length,
           总数: info.orderedMembers.length,
           迷雾成员数: fogCount,
           迷雾占位文本: fogCount > 0 ? `未至之枝（另有 ${fogCount} 件隐于迷雾）` : '',
-          事件: confirmedMembers.map(id => eventSummaryFog(cache.eventsByID.get(id), ctx, cache)),
+          事件: fogVisibleMembers.map(id => eventSummaryFog(cache.eventsByID.get(id), ctx, cache)),
         });
       } else {
+        const confirmedMembers = info.orderedMembers.filter(id => ctx.confirmedPresetIDs.has(id));
         chainViews.push({
           事件串ID: info.id,
           概述: info.概述,
@@ -740,9 +751,9 @@ export function createWorldTreeView({
     let independentViews;
     let fogIndependentCount = 0;
     if (!full) {
-      const confirmedInd = cache.independentEvents.filter(ev => ctx.confirmedPresetIDs.has(ev.id));
-      fogIndependentCount = Math.max(0, cache.independentEvents.length - confirmedInd.length);
-      independentViews = confirmedInd.map(ev => eventSummaryFog(ev, ctx, cache));
+      const visibleInd = cache.independentEvents.filter(ev => ctx.fogVisiblePresetIDs.has(ev.id));
+      fogIndependentCount = Math.max(0, cache.independentEvents.length - visibleInd.length);
+      independentViews = visibleInd.map(ev => eventSummaryFog(ev, ctx, cache));
     } else {
       independentViews = cache.independentEvents.map(ev => eventSummaryFull(ev, ctx, cache));
     }
@@ -869,6 +880,7 @@ export function createWorldTreeView({
       ? `${placeObj.地标}${isText(placeObj.场景) ? `·${placeObj.场景}` : ''}`
       : '';
 
+    const visibleConfirmedCount = full ? ctx.confirmedPresetIDs.size : ctx.fogVisiblePresetIDs.size;
     return {
       全貌: full,
       迷雾提示: full ? '' : FOG_HINT_TEXT,
@@ -877,9 +889,9 @@ export function createWorldTreeView({
       世界线: isText(state?.开局?.世界线) ? state.开局.世界线 : null,
       摘要: {
         事件总数: cache.events.length,
-        已发生数: ctx.confirmedPresetIDs.size,
+        已发生数: visibleConfirmedCount,
         动态事件数: dynamicViews.length,
-        迷雾事件数: Math.max(0, cache.events.length - ctx.confirmedPresetIDs.size),
+        迷雾事件数: Math.max(0, cache.events.length - visibleConfirmedCount),
         事件串总数: cache.chainInfos.length,
         角色总数: cache.groupInfos.length,
         已登场角色数: appearedCount,
@@ -938,9 +950,9 @@ export function createWorldTreeView({
     const content = isMap(event.内容) ? event.内容 : {};
     const rec = ctx.rawEvents[eventID] ?? null;
 
-    // 迷雾红线：未确认事件严禁返回详情
+    // 迷雾红线：未确认事件及隐藏的封卷前史严禁返回详情
     if (!full) {
-      if (rec?.状态 !== 1) return null;
+      if (!ctx.fogVisiblePresetIDs.has(event.id)) return null;
       const chosenBranch = list(content.分支).find(b => isMap(b) && b.分支ID === rec.分支) ?? null;
       const summaryText = isText(chosenBranch?.事件概要) ? chosenBranch.事件概要 : (isText(content.事件概要) ? content.事件概要 : '');
       const impactText = isText(chosenBranch?.影响范围) ? chosenBranch.影响范围 : (isText(content.影响范围) ? content.影响范围 : '');
@@ -951,6 +963,7 @@ export function createWorldTreeView({
       return {
         全貌: false,
         动态: false,
+        前史: ctx.sealedPrehistoryIDs.has(event.id),
         事件ID: event.id,
         事件标题: isText(content.事件标题) ? content.事件标题 : event.id,
         本局状态: '已发生',
@@ -1017,6 +1030,7 @@ export function createWorldTreeView({
     return {
       全貌: true,
       动态: false,
+      前史: ctx.sealedPrehistoryIDs.has(event.id),
       事件ID: event.id,
       事件标题: isText(content.事件标题) ? content.事件标题 : event.id,
       本局状态: rt.本局状态,

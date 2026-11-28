@@ -7,7 +7,7 @@ test('R0：路由只读且结果稳定', async () => {
   const {protocol, router} = await loadRouting();
   const state = R0(protocol), before = structuredClone(state), first = route(router, state, messages), second = route(router, state, messages);
   assert.deepEqual(state, before); assert.deepEqual(first, second);
-  assert.deepEqual(first.context.事件.已确认经历.map(item => item.事件ID), ['拜师', '夜间值守', '大雾之夜', '学徒守灯']);
+  assert.deepEqual(first.context.事件.已确认经历.map(item => item.事件ID), ['拜师', '夜间值守', '学徒守灯']);
   assert.deepEqual(first.context.事件.候选.map(item => item.事件ID), ['出师考核', '秦守讲旧事']);
   assert.deepEqual(first.context.被提及角色, [{角色组ID: '白棠', 显示名: '白棠', 别名: ['棠小姐']}]);
   assert.deepEqual(first.context.条目.技能.map(item => item.技能ID ?? item.说明), ['技能', '雾中视·辨影', '灯语', '灯语·长夜信号']);
@@ -69,16 +69,18 @@ test('R3：待登记作为已发生状态输出但不进入已确认经历', asy
   assert.deepEqual(ids(result.context.事件.待登记), ['大雾之夜', '学徒守灯', '白棠在码头']);
   const source = await read(example, eventFile('大雾之夜')), fog = result.context.事件.待登记[0];
   assert.equal(fog.影响范围, source.影响范围);
-  assert.deepEqual(Object.keys(fog), ['事件ID', '事件标题', '事件概要', '影响范围', '实际时间', '分支结果', '公开信息', '隐秘信息', '已经发生']);
+  assert.deepEqual(Object.keys(fog), ['事件ID', '事件标题', '事件概要', '影响范围', '实际时间', '分支结果', '公开信息', '已经发生']);
   assert.ok(result.context.事件.待登记.slice(1).every(item => !Object.hasOwn(item, '影响范围')));
   assert.ok(result.context.事件.待登记.every(item => item.已经发生 === true && item.角色位置 === undefined));
   assert.equal(result.context.事件.已确认经历, undefined);
   assert.deepEqual(pendingEvents(protocol, U1(protocol)).map(item => item.事件ID), ids(result.context.事件.待登记));
-  assert.deepEqual(result.context.世界状态.进行中事件串.map(item => item.事件串ID), ['学徒修习']);
+  assert.equal(result.context.世界状态.进行中事件串, undefined);
+  const withApprentice = route(router, W(protocol, U1(protocol), {当前地点: {地标: '灯塔', 场景: '值守室'}, 在场: {灯塔学徒: true}}).state, []);
+  assert.deepEqual(withApprentice.context.世界状态.进行中事件串.map(item => item.事件串ID), ['学徒修习']);
 });
 
 test('R4：已确认经历保留源文件的影响范围，未写时省略整键', async () => {
-  const {protocol, router} = await loadRouting(), result = route(router, R0(protocol), messages);
+  const {protocol, router} = await loadRouting(), result = route(router, R0(protocol), ['听说大雾之夜出事了。', ...messages.slice(1)]);
   for (const id of ['大雾之夜', '拜师']) {
     const source = await read(example, eventFile(id)), item = result.context.事件.已确认经历.find(item => item.事件ID === id);
     assert.equal(item.影响范围, source.影响范围);
@@ -135,7 +137,7 @@ test('R9：自建玩家档案、地点链与地点相关经历', async () => {
   const player = result.context.在场角色[0];
   assert.deepEqual(player, {...player, 角色组ID: '玩家', 显示名: '海生', 年龄: 22, 档案: {姓名: '海生', 出生年: '潮历050年'}});
   assert.deepEqual(result.context.条目.地点.map(item => item.地点ID ?? item.说明), ['地点', '码头区', '雾港', '北湾']);
-  assert.deepEqual(ids(result.context.事件.已确认经历), ['大雾之夜', '白棠在码头']);
+  assert.deepEqual(ids(result.context.事件.已确认经历), ['白棠在码头']);
   assert.equal(result.context.事件.候选, undefined);
 });
 
@@ -147,9 +149,10 @@ test('路由边界：消息、状态与未知地点异常', async () => {
   const result = route(router, changed, []); assert.ok(result.audit.异常.some(item => item.类型 === '地点异常'));
 });
 
-test('ROUTE-F04-1：所走分支专属文本覆盖顶层，未声明回退，待登记同口径', async t => {
+test('ROUTE-F04-1：所走分支专属文本覆盖顶层，未声明回退，待登记同口径（有知情参与者在场保留隐秘信息，无人知情时裁剪）', async t => {
   const root = await fixture(t);
   await edit(root, eventFile('大雾之夜'), event => {
+    event.核心参与者 = ['秦守'];
     event.事件概要 = '顶层大事概要。';
     event.影响范围 = '顶层大事范围。';
     event.公开信息 = ['顶层公开消息。'];
@@ -159,10 +162,11 @@ test('ROUTE-F04-1：所走分支专属文本覆盖顶层，未声明回退，待
     event.分支.push({分支ID: '未发生', 分支条件: '雾没有压进港镇。', 分支结果: '灯塔整夜亮着。', 影响范围: '未发生分支范围。', 变化: []});
   });
   const {protocol, router} = await loadRouting(root);
-  const base = W(protocol, S(protocol, '071-04-19'), {当前时间: time('071-04-20')}).state;
+  const baseWithWitness = W(protocol, S(protocol, '071-04-19'),
+    {当前时间: time('071-04-20'), 当前地点: {地标: '灯塔', 场景: '值守室'}, 在场: {秦守: true}}).state;
   const historyItem = state => route(router, state, ['听说大雾之夜出事了。']).context.事件.已确认经历
     .find(item => item.事件ID === '大雾之夜');
-  const occurred = historyItem(C(protocol, base, '大雾之夜', '发生').state);
+  const occurred = historyItem(C(protocol, baseWithWitness, '大雾之夜', '发生').state);
   assert.deepEqual(Object.keys(occurred), ['事件ID', '事件标题', '事件概要', '影响范围', '实际时间', '分支结果', '公开信息', '隐秘信息']);
   assert.equal(occurred.事件概要, '发生分支概要。');
   assert.equal(occurred.影响范围, '发生分支范围。');
@@ -170,19 +174,27 @@ test('ROUTE-F04-1：所走分支专属文本覆盖顶层，未声明回退，待
   assert.deepEqual(occurred.隐秘信息, ['发生分支隐秘。']);
 
   // 未声明专属字段的分支逐项回退顶层，声明了的字段仍覆盖。
-  const skipped = historyItem(C(protocol, base, '大雾之夜', '未发生').state);
+  const skipped = historyItem(C(protocol, baseWithWitness, '大雾之夜', '未发生').state);
   assert.equal(skipped.事件概要, '顶层大事概要。');
   assert.equal(skipped.影响范围, '未发生分支范围。');
   assert.deepEqual(skipped.公开信息, ['顶层公开消息。']);
   assert.deepEqual(skipped.隐秘信息, ['顶层隐秘消息。']);
 
-  const late = structuredClone(base); late.世界.当前时间 = time('071-04-25');
+  const late = structuredClone(baseWithWitness); late.世界.当前时间 = time('071-04-25');
   const pending = route(router, late, []).context.事件.待登记.find(item => item.事件ID === '大雾之夜');
   assert.equal(pending.事件概要, '发生分支概要。');
   assert.equal(pending.影响范围, '发生分支范围。');
   assert.deepEqual(pending.公开信息, ['发生分支公开。']);
   assert.deepEqual(pending.隐秘信息, ['发生分支隐秘。']);
   assert.equal(pending.已经发生, true);
+
+  // 参与者与知情者均不在场时，已确认经历与待登记均省略 隐秘信息
+  const baseNoWitness = W(protocol, S(protocol, '071-04-19'), {当前时间: time('071-04-20')}).state;
+  const occurredHidden = historyItem(C(protocol, baseNoWitness, '大雾之夜', '发生').state);
+  assert.equal(Object.hasOwn(occurredHidden, '隐秘信息'), false);
+  const lateNoWitness = structuredClone(baseNoWitness); lateNoWitness.世界.当前时间 = time('071-04-25');
+  const pendingHidden = route(router, lateNoWitness, []).context.事件.待登记.find(item => item.事件ID === '大雾之夜');
+  assert.equal(Object.hasOwn(pendingHidden, '隐秘信息'), false);
 });
 
 test('ROUTE-F04-2：候选只输出事件顶层文本与分支三字段，绝不泄出分支专属文本', async t => {

@@ -424,7 +424,7 @@ test('YG-FIX-08-A3b：点名与候选前置严格高于近期动态，且无动�
 
   // 2. 不含动态事件的既有世界书路由快照 100% 不变（雾港 R0 与 三国演义 榜前长叹）
   const fogBaseline = route(fogLoaded.router, baseR0, messages);
-  assert.deepEqual(fogBaseline.context.事件.已确认经历.map(item => item.事件ID), ['拜师', '夜间值守', '大雾之夜', '学徒守灯']);
+  assert.deepEqual(fogBaseline.context.事件.已确认经历.map(item => item.事件ID), ['拜师', '夜间值守', '学徒守灯']);
   assert.ok(fogBaseline.audit.经历.选入.every(item => item.理由 !== '近期动态'));
 
   const sanguoRoot = path.join(project, 'examples/三国演义/世界书');

@@ -2,6 +2,7 @@
 // 颜色都取酒馆主题的变量，换主题时随之变化；全量兼容极简 DOM 桩（仅用白名单方法）。
 import {isDynamicOpening} from './opening.mjs';
 import {TREE_CSS} from './tree-ui.mjs';
+import {floorZeroBaseline} from './view.mjs';
 import {
   BUILTIN_THEMES, DEFAULT_APPEARANCE, resolveAppearance, buildThemeCss,
   sanitizeCustomCss, enhanceProseNode, clearProseEnhancements,
@@ -568,6 +569,7 @@ export function applyProseAppearance(resolved = activeAppearance, root = null) {
 }
 
 const TONES = [['已确认', 'ok'], ['进行中', 'hot'], ['候选', 'hot'], ['待登记', 'info'], ['已结束', 'ok'], ['已排除', 'bad'], ['异常', 'bad'], ['不存在', 'bad']];
+const HISTORY_TITLES = new Set(['经历', '开局前史']);
 const DEBUG_TITLES = new Set(['事件', '记账员看到的事件', '各楼', '本局原文']);
 const STAT_ICONS = {世界线: 'compass', 时间: 'clock', 地点: 'pin', 在场: 'users'};
 
@@ -634,7 +636,7 @@ export function sectionNode(item) {
   const body = $('<div>').addClass('ygg-body');
   for (const line of item.行 ?? []) body.append($('<div>').addClass('ygg-line').text(line));
   if (item.项?.length) {
-    if (item.标题 === '经历') body.append(timelineNode(item.项));
+    if (HISTORY_TITLES.has(item.标题)) body.append(timelineNode(item.项));
     else body.append($('<div>').addClass('ygg-items').append(item.项.flatMap(([key, content]) => [$('<span>').addClass('ygg-key').text(key), value(content)])));
   }
   if (item.表?.行.length) {
@@ -655,13 +657,14 @@ export function panelNode(title, sections = [], {worldTree = null} = {}) {
   const hasNow = list[0]?.标题 === '此刻';
   const hasWorldTree = typeof worldTree === 'function';
   const rest = hasNow ? list.slice(1) : list;
-  const historySections = hasNow ? rest.filter(s => s.标题 === '经历') : [];
+  const historySections = hasNow ? rest.filter(s => HISTORY_TITLES.has(s.标题)) : [];
+  const inGameHistorySections = historySections.filter(s => s.标题 === '经历');
   const debugSections = hasNow ? rest.filter(s => DEBUG_TITLES.has(s.标题)) : [];
-  const roleSections = hasNow ? rest.filter(s => s.标题 !== '经历' && !DEBUG_TITLES.has(s.标题)) : [];
+  const roleSections = hasNow ? rest.filter(s => !HISTORY_TITLES.has(s.标题) && !DEBUG_TITLES.has(s.标题)) : [];
+  const historyCount = inGameHistorySections.reduce((sum, s) => sum + (s.项?.length ?? 0), 0);
 
   const metaPills = [];
   if (hasNow && historySections.length) {
-    const historyCount = historySections.reduce((sum, s) => sum + (s.项?.length ?? 0), 0);
     metaPills.push($('<span>').addClass('ygg-head-pill').text(`经历 ${historyCount} 件`));
   }
   const head = $('<div>').addClass('ygg-panel-head').append(
@@ -684,7 +687,6 @@ export function panelNode(title, sections = [], {worldTree = null} = {}) {
   }
 
   const roleCount = roleSections.reduce((sum, s) => sum + (s.标题 === '不在场' ? (s.子段?.length ?? 0) : 1), 0);
-  const historyCount = historySections.reduce((sum, s) => sum + (s.项?.length ?? 0), 0);
   const tabDefs = [
     {id: 'all', label: '全部', count: null},
     ...(roleSections.length ? [{id: 'roles', label: '角色', count: roleCount}] : []),
@@ -724,7 +726,11 @@ export function panelNode(title, sections = [], {worldTree = null} = {}) {
       const visible = isTree ? id === 'tree' : (id !== 'tree' && (activeId === 'all' || id === activeId));
       pane.toggle(visible).attr('data-hidden', visible ? 'false' : 'true').prop('hidden', !visible);
     }
-    if (activeId === 'history') for (const node of historyNodes) node.prop('open', true);
+    if (activeId === 'history') {
+      for (let i = 0; i < historySections.length; i++) {
+        if (historySections[i].标题 === '经历') historyNodes[i].prop('open', true);
+      }
+    }
   }
 
   const tabBar = $('<div>').addClass('ygg-tabs').attr('role', 'tablist').append(
@@ -1311,8 +1317,7 @@ export function createStatusView({session, injectId, messages, chatId, recordOf,
       const record = recordOf(message);
       if (!checkRecord(record, message)) continue;
       try {
-        if (id === 0) before = {世界: {当前时间: record.本局?.世界?.当前时间, 剧情标记: record.本局?.世界?.剧情标记 ?? {}},
-          开局: record.本局?.开局 ?? {}, 角色: {}, 事件: {}, 待定项: []};
+        if (id === 0) before = floorZeroBaseline(record.本局);
         if (before === null) continue;
         const line = floorOf(before, record.本局, record, verbose);
         const editableFloor = id > 0 || (id === 0 && isDynamicOpening(record));

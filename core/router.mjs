@@ -21,6 +21,13 @@ const pick = (value, keys) => Object.fromEntries(keys.filter(key => has(value, k
 const atCompare = (a, b) => a.消息序号 - b.消息序号 || a.字符位置 - b.字符位置;
 const byID = (a, b) => codepointCompare(a.id, b.id);
 
+export function isSealedPrehistory(calendar, state, record) {
+  if (!calendar || !record || record.状态 !== 1) return false;
+  const openRange = calendar.time(state?.开局?.开局时间);
+  const recRange = calendar.time(record.实际时间);
+  return Boolean(openRange && recRange && recRange[1] <= openRange[0]);
+}
+
 function profileFields(value, fields) {
   return Object.fromEntries(pairs(fields).filter(([key]) => has(value, key) && value[key] != null).map(([key, schema]) => {
     const item = value[key];
@@ -190,9 +197,30 @@ function minimalCharacter({full}) {
     ...(has(full, '玩家扮演') ? {玩家扮演: full.玩家扮演} : {}), ...(has(full, '本局状态') ? {本局状态: full.本局状态} : {})};
 }
 
-function worldState(router, view) {
+function worldState(router, view, {present = [], events = {}, mentions = null, messages = []} = {}) {
   const world = pick(view.state?.世界, ['当前时间', '当前地点', '剧情标记', ...Object.keys(router.decl.variables.世界)]);
-  const ongoing = [...router.catalog.chains].sort(byID).filter(chain => view.chainStatus(chain.id) === '进行中').map(chain => {
+  const self = view.state?.开局?.玩家?.模式 === '扮演' ? view.state.开局.玩家.扮演角色组 : '玩家';
+  const relevantActors = new Set([self, ...present]);
+  const activeEventIDs = new Set([
+    ...list(events?.候选).map(item => item.事件ID),
+    ...list(events?.待登记).map(item => item.事件ID),
+  ]);
+  const mentionedEventIDs = new Set(list(mentions?.事件).map(item => item.事件ID));
+  const recentMessages = messages.slice(Math.max(0, messages.length - router.settings.提及窗口));
+  const ongoing = [...router.catalog.chains].sort(byID).filter(chain => {
+    if (view.chainStatus(chain.id) !== '进行中') return false;
+    const memberIDs = list(chain.内容?.事件);
+    const confirmedIDs = memberIDs.filter(id => view.state?.事件?.[id]?.状态 === 1);
+    const hasRelevantActor = confirmedIDs.some(id => list(view.state?.事件?.[id]?.实际参与者).some(pid => relevantActors.has(pid)));
+    const hasInGameEvent = confirmedIDs.some(id => !isSealedPrehistory(router.calendar, view.state, view.state.事件[id]));
+    const hasWorldEvent = confirmedIDs.some(id => {
+      const event = router.events.get(id);
+      return Boolean(event) && list(event.内容?.核心参与者).length === 0;
+    });
+    const hasActiveEvent = memberIDs.some(id => activeEventIDs.has(id));
+    const isMentioned = recentMessages.some(text => text.includes(chain.id)) || memberIDs.some(id => mentionedEventIDs.has(id));
+    return hasRelevantActor || hasInGameEvent || hasWorldEvent || hasActiveEvent || isMentioned;
+  }).map(chain => {
     const confirmed = list(chain.内容?.事件).filter(id => view.state?.事件?.[id]?.状态 === 1)
       .sort((a, b) => router.calendar.time(view.state.事件[a].实际时间)[0] - router.calendar.time(view.state.事件[b].实际时间)[0]
         || codepointCompare(a, b)).map(id => {
@@ -286,13 +314,15 @@ function historyItem(router, view, id, present) {
   if (!event) return {事件ID: id, 摘要: record.摘要, 实际时间: record.实际时间};
   const branch = list(event.内容?.分支).find(item => item.分支ID === record.分支);
   const positions = eventPositions(event, present, [record.分支], true);
+  const hasParticipant = list(record.实际参与者).some(pid => present.includes(pid));
   // 所走分支声明了专属文本时覆盖事件顶层，未声明才回退；不拼接，避免原作主线文本混入 IF 分支。
   const text = key => {
     const value = nonempty(branch?.[key]) ? branch[key] : event.内容?.[key];
     return nonempty(value) ? {[key]: clone(value)} : {};
   };
   return {事件ID: id, 事件标题: event.内容?.事件标题 ?? id, ...text('事件概要'), ...text('影响范围'), 实际时间: record.实际时间,
-    ...pick(branch, ['分支结果']), ...text('公开信息'), ...text('隐秘信息'), ...(positions.length ? {角色位置: positions} : {})};
+    ...pick(branch, ['分支结果']), ...text('公开信息'), ...(hasParticipant || positions.length ? text('隐秘信息') : {}),
+    ...(positions.length ? {角色位置: positions} : {})};
 }
 
 function fitEvents(rows, budget, compact, log) {
@@ -324,6 +354,7 @@ function eventContext(router, view, present, places, mentions, initialization, a
   const here = new Set(present), pendingIDs = new Set(view.pending.map(item => item.事件ID));
   const shared = ids => new Set(list(ids).filter(id => here.has(id))).size;
   const local = event => list(event?.内容?.地点).some(id => places.includes(id));
+  const directLocal = event => Boolean(places[0]) && list(event?.内容?.地点).includes(places[0]);
   const ongoing = new Set(router.catalog.chains.filter(chain => view.chainStatus(chain.id) === '进行中').map(chain => chain.id));
   const candidates = [];
   for (const event of router.events.values()) {
@@ -373,7 +404,7 @@ function eventContext(router, view, present, places, mentions, initialization, a
     if (record.状态 !== 1 || pendingIDs.has(id) || id.startsWith('初次登场·')) continue;
     const event = router.events.get(id), count = shared(record.实际参与者);
     const reasons = [requested.has(id) && '点名', supports.has(id) && '候选前置', recentDynamics.has(id) && '近期动态',
-      local(event) && '当前地点', count >= 2 && '共同经历', count >= 1 && '在场者经历'];
+      directLocal(event) && '当前地点', count >= 2 && '共同经历', count >= 1 && '在场者经历'];
     const priority = reasons.findIndex(Boolean);
     if (priority < 0) { audit.经历.略过.push({事件ID: id, 原因: '无关联'}); continue; }
     histories.push({id, count, priority, reason: reasons[priority], at: router.calendar.time(record.实际时间)[0],
@@ -402,8 +433,9 @@ export function route(router, state, messages) {
   mentions.未启用 = mentions.角色组.filter(item => !view.enabled(item.角色组ID)).map(clone);
   const mentioned = mentions.角色组.filter(item => view.enabled(item.角色组ID) && !present.includes(item.角色组ID))
     .map(item => groupIdentity(router.groups.find(group => group.id === item.角色组ID), view.state));
-  const world = worldState(router, view), entries = entryContext(router, view, present, places, mentions, audit.条目);
+  const entries = entryContext(router, view, present, places, mentions, audit.条目);
   const events = eventContext(router, view, present, places, mentions, initialization, audit);
+  const world = worldState(router, view, {present, events, mentions, messages});
   const overview = worldOverview(router.catalog, view.state?.开局?.世界线 ?? null);
   const context = {协议: router.text, ...(overview ? {世界概况: overview} : {}),
     ...(nonempty(world) ? {世界状态: world} : {}), ...(characters.length ? {在场角色: characters} : {}),
