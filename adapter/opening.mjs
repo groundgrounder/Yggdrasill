@@ -1388,8 +1388,18 @@ export function createOpeningDraft({protocol, catalog, decl, defaults = {}, comm
     return afterChange();
   }
 
+  const failListeners = new Set();
+  function onFail(listener) {
+    if (typeof listener !== 'function') return () => {};
+    failListeners.add(listener);
+    return () => failListeners.delete(listener);
+  }
+
   function fail(value) {
     failure = isMap(value) ? clone(value) : openingError(value);
+    for (const listener of [...failListeners]) {
+      try { listener(clone(failure)); } catch {}
+    }
     return {ok: false, error: clone(failure)};
   }
 
@@ -1732,7 +1742,7 @@ export function createOpeningDraft({protocol, catalog, decl, defaults = {}, comm
     setPlayerMode, setPlayerGroup, setProfileField, setInitialAbility, setInitialEquipment, setProfileText,
     setCustomEquipment, setCustomSkills, addSkill, removeSkill,
     setRoleplayAbility, setRoleplayEquipment, resetRoleplayCustomization,
-    setHistory, setGreetingMode, setGreetingHint, setCustomGreeting, fail,
+    setHistory, setGreetingMode, setGreetingHint, setCustomGreeting, fail, onFail,
     exportPreset, importPreset, resetDefaults,
     isDirty: () => JSON.stringify(exportPreset()) !== cleanBaseline,
     formatYear: value => calendar.format(value),
@@ -1916,18 +1926,77 @@ async function writeOpeningGreeting(greeting, id = 0) {
 export function createOpeningFlow({protocol, catalog, decl, defaults, commands, openingSpec = null, updateOpeningMessage = null,
   generateOpening = null, bookkeepOpening = null, bookkeeping = () => false, openingStorage = null,
   messages, chatId, ownershipOf, recordOf, validateRecord, manifest, store, taskFor, enqueue, refresh, audit, session, status, nodeOf, popup}) {
-  function openingFailure(draft, message, error = null) {
+  function formatFailureText(message, error = null) {
     const detail = error ? (error.说明 ?? error.message ?? String(error)) : '';
-    const failure = {code: error?.code ?? '开局.失败',
-      说明: message && detail ? `${message}（${detail}）` : (message || detail)};
+    return message && detail && detail !== message ? `${message}（${detail}）` : (message || detail);
+  }
+
+  function submittingMessage(submitting) {
+    return submitting?.phase === 'bookkeeping'
+      ? '正在开局记账，请稍候完成后再操作。'
+      : '正在生成开场白，请稍候完成后再操作。';
+  }
+
+  function openingFailure(draft, message, error = null) {
+    const failure = {code: error?.code ?? '开局.失败', 说明: formatFailureText(message, error)};
     draft.fail(failure);
     status.pendingOpening(failure.说明);
     toastr.error(failure.说明, '世界树：无法开局');
     return false;
   }
 
-  // 第 0 楼提交是原子的：先封卷与执行命令（或动态生成+记账），再同步正文，最后写变量；任一步失败都回滚已改的正文与变量。
-  async function commit(draft, origin) {
+  function isSubmitCurrent(token, originChatId) {
+    return session.openingSubmitting?.token === token
+      && session.openingSubmitToken === token
+      && chatId() === originChatId;
+  }
+
+  function isCoverStillValid(origin) {
+    const list = messages(), first = list[0];
+    return Boolean(first && first.role === 'assistant'
+      && ownershipOf(first).正文指纹 === origin.正文指纹
+      && list.length === 1 && recordOf(first) === undefined);
+  }
+
+  function dynamicFailure(token, originChatId, message, error = null) {
+    if (!isSubmitCurrent(token, originChatId)) return false;
+    const text = formatFailureText(message, error);
+    session.openingSubmitting = null;
+    session.openingPending = true;
+    status.pendingOpening(text);
+    toastr.error(text, '世界树：无法开局');
+    return false;
+  }
+
+  function validateBeforeSubmit(draft, origin) {
+    if (chatId() !== origin.聊天ID) return {ok: false, result: openingFailure(draft, '聊天已切换，本次开局草稿已作废')};
+    const list = messages(), first = list[0];
+    if (!first || first.role !== 'assistant') return {ok: false, result: openingFailure(draft, '新聊天缺少开场白，不能在其它楼层上补开局')};
+    if (ownershipOf(first).正文指纹 !== origin.正文指纹) return {ok: false, result: openingFailure(draft, '开场白已改变，本次开局草稿已作废')};
+
+    const existing = recordOf(first);
+    if (existing !== undefined) {
+      const checked = validateRecord(existing, first, manifest);
+      if (!checked.ok) { status.blocked({...checked, 楼号: 0}); return {ok: false, result: false}; }
+      session.openingPending = false;
+      session.integrity = null;
+      refresh();
+      toastr.warning('第 0 楼已经有有效开局记录，本次重复提交未写入。', '世界树：开局已存在');
+      return {ok: false, result: true};
+    }
+    if (list.length !== 1) return {ok: false, result: openingFailure(draft, '新聊天已有其它楼层，不能把开局写进第 0 楼')};
+
+    const prepared = draft.prepare();
+    if (!prepared.ok) return {ok: false, result: openingFailure(draft, prepared.error?.说明 ?? '开局准备失败', prepared.error)};
+
+    if ((prepared.mode === '自动生成' || prepared.mode === '提示扩写') && typeof generateOpening !== 'function') {
+      return {ok: false, result: openingFailure(draft, '当前环境不支持自动生成开场白', {code: '开局.生成失败'})};
+    }
+    return {ok: true, prepared};
+  }
+
+  // 预设开局提交（无模型调用）：保持在 onClosing 内原地原子完成。
+  async function commitPreset(draft, prepared, origin) {
     return enqueue(async () => {
       if (chatId() !== origin.聊天ID) return openingFailure(draft, '聊天已切换，本次开局草稿已作废');
       let list = messages(), first = list[0];
@@ -1946,62 +2015,8 @@ export function createOpeningFlow({protocol, catalog, decl, defaults, commands, 
       }
       if (list.length !== 1) return openingFailure(draft, '新聊天已有其它楼层，不能把开局写进第 0 楼');
 
-      const prepared = draft.prepare();
-      if (!prepared.ok) return openingFailure(draft, prepared.error?.说明 ?? '开局准备失败', prepared.error);
-
-      let greeting = typeof prepared.greeting === 'string' ? prepared.greeting : '';
-      let finalRecord = prepared.record;
-      let taskKind = '开场命令';
-
-      if (prepared.mode && prepared.mode !== '预设') {
-        if (prepared.mode === '自动生成' || prepared.mode === '提示扩写') {
-          if (typeof generateOpening !== 'function') {
-            return openingFailure(draft, '当前环境不支持自动生成开场白', {code: '开局.生成失败'});
-          }
-          try {
-            greeting = await generateOpening({state: prepared.baseState, mode: prepared.mode, hint: prepared.greetingHint});
-          } catch (error) {
-            return openingFailure(draft, '生成开场白失败，原封面与草稿已保留',
-              error?.code ? error : {code: '开局.生成失败', 说明: error?.message ?? String(error)});
-          }
-          if (typeof greeting !== 'string' || !greeting.trim()) {
-            return openingFailure(draft, '叙事模型返回了空开场白，原封面与草稿已保留', {code: '开局.生成失败'});
-          }
-          greeting = greeting.trim();
-        }
-        // 生成后重新核对聊天与封面未被改动。
-        list = messages(); first = list[0];
-        if (chatId() !== origin.聊天ID || !first || first.role !== 'assistant'
-          || ownershipOf(first).正文指纹 !== origin.正文指纹 || list.length !== 1 || recordOf(first) !== undefined) {
-          return openingFailure(draft, '聊天或封面已变化，本次开局草稿已作废');
-        }
-        let keepRecord;
-        try {
-          keepRecord = bookkeeping() && typeof bookkeepOpening === 'function'
-            ? await bookkeepOpening(prepared.baseState, greeting)
-            : fromText(protocol, prepared.baseState, greeting);
-        } catch (error) {
-          return openingFailure(draft, '开场白记账失败，原封面与草稿已保留',
-            error?.code ? error : {code: '记账.调用', 说明: error?.message ?? String(error)});
-        }
-        if (!keepRecord || keepRecord.stale || keepRecord.命令 === null) {
-          const firstErr = keepRecord?.失败?.[0];
-          return openingFailure(draft, '开场白记账未产生有效结果，原封面与草稿已保留',
-            firstErr ? {code: firstErr.错误码 ?? '记账.调用', 说明: firstErr.说明} : {code: '记账.调用', 说明: '记账失败'});
-        }
-        taskKind = prepared.mode === '手写' ? '开场手写' : '开场生成';
-        finalRecord = {
-          本局: keepRecord.本局,
-          命令: [...(prepared.baseCommands ?? []), ...(keepRecord.命令 ?? [])],
-          失败: keepRecord.失败 ?? [],
-          已写入: [...(prepared.baseWritten ?? []), ...(keepRecord.已写入 ?? [])],
-          记账: {
-            ...(keepRecord.记账 ?? {应答格式: '无', 状态: '成功', 尝试次数: 1}),
-            方式: taskKind,
-          },
-        };
-      }
-
+      const greeting = typeof prepared.greeting === 'string' ? prepared.greeting : '';
+      const finalRecord = prepared.record;
       const originalGreeting = first.message ?? '';
       const updateGreeting = typeof updateOpeningMessage === 'function' ? updateOpeningMessage : writeOpeningGreeting;
       let updated = false;
@@ -2018,8 +2033,7 @@ export function createOpeningFlow({protocol, catalog, decl, defaults, commands, 
         || ownershipOf(first).正文指纹 !== expected) return openingFailure(draft, '聊天或开场白已变化，本次开局草稿已作废');
       if (recordOf(first) !== undefined) return openingFailure(draft, '第 0 楼已经出现记录，本次开局草稿已作废');
 
-      // 任务在第 0 楼正文定稿后生成，正文指纹与写入内容一致；后再写入记录。
-      const task = taskFor(0, taskKind);
+      const task = taskFor(0, '开场命令');
       const original = structuredClone(getVariables({type: 'message', message_id: 0}));
       try {
         const written = await store(0, finalRecord, task);
@@ -2044,11 +2058,137 @@ export function createOpeningFlow({protocol, catalog, decl, defaults, commands, 
 
       session.openingPending = false;
       session.integrity = null;
-      await openingStorage?.saveDraft?.(null);
+      try { await openingStorage?.saveDraft?.(null); } catch {}
       refresh();
       toastr.success('第 0 楼已原子写入；开场命令、记录与路由均已就绪。', '世界树：开局完成');
       return true;
     });
+  }
+
+  // 动态开局后台提交：弹窗已立即关闭，第 0 楼展示进度态；任一异步边界凭 token 守卫，失效即静默退出，失败保留封面与草稿。
+  async function commitDynamic({prepared, origin, token}) {
+    if (!isSubmitCurrent(token, origin.聊天ID)) return false;
+    if (!isCoverStillValid(origin)) {
+      session.openingSubmitting = null;
+      status.renderFloors();
+      return false;
+    }
+
+    let greeting = typeof prepared.greeting === 'string' ? prepared.greeting : '';
+    if (prepared.mode === '自动生成' || prepared.mode === '提示扩写') {
+      if (typeof generateOpening !== 'function') {
+        return dynamicFailure(token, origin.聊天ID, '当前环境不支持自动生成开场白', {code: '开局.生成失败'});
+      }
+      try {
+        greeting = await generateOpening({state: prepared.baseState, mode: prepared.mode, hint: prepared.greetingHint});
+      } catch (error) {
+        return dynamicFailure(token, origin.聊天ID, '生成开场白失败，原封面与草稿已保留',
+          error?.code ? error : {code: '开局.生成失败', 说明: error?.message ?? String(error)});
+      }
+      if (!isSubmitCurrent(token, origin.聊天ID)) return false;
+      if (!isCoverStillValid(origin)) {
+        session.openingSubmitting = null;
+        status.renderFloors();
+        return false;
+      }
+      if (typeof greeting !== 'string' || !greeting.trim()) {
+        return dynamicFailure(token, origin.聊天ID, '叙事模型返回了空开场白，原封面与草稿已保留', {code: '开局.生成失败'});
+      }
+      greeting = greeting.trim();
+      session.openingSubmitting = {...session.openingSubmitting, phase: 'bookkeeping'};
+      status.renderFloors();
+    }
+
+    let keepRecord;
+    const checkCurrent = () => isSubmitCurrent(token, origin.聊天ID) && isCoverStillValid(origin);
+    try {
+      keepRecord = bookkeeping() && typeof bookkeepOpening === 'function'
+        ? await bookkeepOpening(prepared.baseState, greeting, {isCurrent: checkCurrent})
+        : fromText(protocol, prepared.baseState, greeting);
+    } catch (error) {
+      return dynamicFailure(token, origin.聊天ID, '开场白记账失败，原封面与草稿已保留',
+        error?.code ? error : {code: '记账.调用', 说明: error?.message ?? String(error)});
+    }
+    if (!isSubmitCurrent(token, origin.聊天ID)) return false;
+    if (!isCoverStillValid(origin) || keepRecord?.stale) {
+      session.openingSubmitting = null;
+      status.renderFloors();
+      return false;
+    }
+    if (!keepRecord || keepRecord.命令 === null) {
+      const firstErr = keepRecord?.失败?.[0];
+      return dynamicFailure(token, origin.聊天ID, '开场白记账未产生有效结果，原封面与草稿已保留',
+        firstErr ? {code: firstErr.错误码 ?? '记账.调用', 说明: firstErr.说明} : {code: '记账.调用', 说明: '记账失败'});
+    }
+
+    const taskKind = prepared.mode === '手写' ? '开场手写' : '开场生成';
+    const finalRecord = {
+      本局: keepRecord.本局,
+      命令: [...(prepared.baseCommands ?? []), ...(keepRecord.命令 ?? [])],
+      失败: keepRecord.失败 ?? [],
+      已写入: [...(prepared.baseWritten ?? []), ...(keepRecord.已写入 ?? [])],
+      记账: {
+        ...(keepRecord.记账 ?? {应答格式: '无', 状态: '成功', 尝试次数: 1}),
+        方式: taskKind,
+      },
+    };
+
+    let list = messages(), first = list[0];
+    const originalGreeting = first.message ?? '';
+    const updateGreeting = typeof updateOpeningMessage === 'function' ? updateOpeningMessage : writeOpeningGreeting;
+    let updated = false;
+    if (greeting && greeting !== originalGreeting) {
+      try { updated = await updateGreeting(greeting, 0) !== false; }
+      catch (error) { return dynamicFailure(token, origin.聊天ID, '同步第 0 楼开场白失败：' + (error?.message ?? error), error); }
+      if (updated && isSubmitCurrent(token, origin.聊天ID)) {
+        session.openingSelfEdit = ownershipOf({message: greeting}).正文指纹;
+      }
+    }
+    if (!isSubmitCurrent(token, origin.聊天ID)) return false;
+
+    list = messages(); first = list[0];
+    const expected = updated ? session.openingSelfEdit : origin.正文指纹;
+    if (chatId() !== origin.聊天ID || !first || first.role !== 'assistant'
+      || ownershipOf(first).正文指纹 !== expected || recordOf(first) !== undefined) {
+      session.openingSubmitting = null;
+      status.renderFloors();
+      return false;
+    }
+
+    const task = taskFor(0, taskKind);
+    const original = structuredClone(getVariables({type: 'message', message_id: 0}));
+    try {
+      const written = await store(0, finalRecord, task);
+      if (!isSubmitCurrent(token, origin.聊天ID)) return false;
+      if (!written) throw new Error('开场记录写入前，聊天或正文已经变化');
+      const checked = validateRecord(recordOf(messages()[0]), messages()[0], manifest);
+      if (!checked.ok) throw new Error('开场记录写入后校验失败：' + checked.说明);
+    } catch (error) {
+      if (!isSubmitCurrent(token, origin.聊天ID)) return false;
+      if (updated) {
+        try {
+          await updateGreeting(originalGreeting, 0);
+          session.openingSelfEdit = origin.正文指纹;
+        } catch (rollbackError) {
+          return dynamicFailure(token, origin.聊天ID, '开局保存失败，且第 0 楼开场白回滚失败：' + rollbackError.message, error);
+        }
+      }
+      try { await replaceVariables(original, {type: 'message', message_id: 0}); }
+      catch (rollbackError) {
+        return dynamicFailure(token, origin.聊天ID, '开局保存失败，且原变量回滚失败：' + rollbackError.message, error);
+      }
+      return dynamicFailure(token, origin.聊天ID, '开局保存失败，原变量已保留：' + error.message, error);
+    }
+
+    if (!isSubmitCurrent(token, origin.聊天ID)) return false;
+    session.openingSubmitting = null;
+    session.openingPending = false;
+    session.integrity = null;
+    try { await openingStorage?.saveDraft?.(null); } catch {}
+    if (chatId() !== origin.聊天ID) return false;
+    refresh();
+    toastr.success('第 0 楼已原子写入；开场命令、记录与路由均已就绪。', '世界树：开局完成');
+    return true;
   }
 
   function modal(node, options) {
@@ -2059,6 +2199,11 @@ export function createOpeningFlow({protocol, catalog, decl, defaults, commands, 
   }
 
   async function open() {
+    if (session.openingSubmitting) {
+      toastr.info(submittingMessage(session.openingSubmitting), '世界树：正在开局');
+      status.renderFloors();
+      return false;
+    }
     const list = messages(), first = list[0];
     if (!first || first.role !== 'assistant') return status.pendingOpening('尚未开局：缺少开场白');
     if (recordOf(first) !== undefined) {
@@ -2095,13 +2240,36 @@ export function createOpeningFlow({protocol, catalog, decl, defaults, commands, 
           const affirmative = SillyTavern.POPUP_RESULT?.AFFIRMATIVE ?? 1;
           if (dialog?.result !== affirmative) {
             if (openingStorage && draft.isDirty()) {
-              await openingStorage.saveDraft(draft.exportPreset());
+              try { await openingStorage.saveDraft(draft.exportPreset()); } catch {}
             }
             status.pendingOpening('已取消，可从“开局”重新打开');
             toastr.info('尚未开局；没有执行开场命令、创建记录或发送叙事请求。', '世界树：已取消开局');
             return true;
           }
-          return commit(draft, origin);
+          if (session.openingSubmitting) {
+            toastr.info(submittingMessage(session.openingSubmitting), '世界树：正在开局');
+            return true;
+          }
+          const check = validateBeforeSubmit(draft, origin);
+          if (!check.ok) return check.result;
+          if (!check.prepared.mode || check.prepared.mode === '预设') {
+            return commitPreset(draft, check.prepared, origin);
+          }
+          const token = (session.openingSubmitToken = (session.openingSubmitToken ?? 0) + 1);
+          session.openingSubmitting = {
+            token,
+            phase: check.prepared.mode === '手写' ? 'bookkeeping' : 'generating',
+            mode: check.prepared.mode,
+            chatId: origin.聊天ID,
+          };
+          session.openingPending = true;
+          session.integrity = null;
+          session.last = null;
+          try { await openingStorage?.saveDraft?.(draft.exportPreset()); } catch {}
+          if (!isSubmitCurrent(token, origin.聊天ID)) return true;
+          status.renderFloors();
+          void enqueue(() => commitDynamic({prepared: check.prepared, origin, token})).catch(() => {});
+          return true;
         },
         onClose: () => {
           session.openingOpen = false;

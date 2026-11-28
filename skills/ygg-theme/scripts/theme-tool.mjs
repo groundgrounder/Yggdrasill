@@ -329,6 +329,26 @@ function stripInlineComment(raw) {
   return raw.trimEnd();
 }
 
+function findClosingQuote(text, quoteChar) {
+  for (let i = 1; i < text.length; i += 1) {
+    const ch = text[i];
+    if (quoteChar === '"') {
+      if (ch === '\\') { i += 1; continue; }
+      if (ch === '"') return i;
+    } else {
+      if (ch === "'" && text[i + 1] === "'") { i += 1; continue; }
+      if (ch === "'") return i;
+    }
+  }
+  return -1;
+}
+
+function hasTrailingUnescapedBackslash(text) {
+  let count = 0;
+  for (let i = text.length - 1; i >= 0 && text[i] === '\\'; i -= 1) count += 1;
+  return count % 2 === 1;
+}
+
 function parseDoubleQuoted(str) {
   if (!str.endsWith('"') || str.length < 2) throw new Error(`双引号字符串未闭合：${str}`);
   let out = '';
@@ -544,6 +564,76 @@ export function parseThemeYaml(text) {
     return {value: content, nextIdx: i};
   }
 
+  function parseQuotedScalar(firstRaw, parentIndent, lineIdx) {
+    const quoteChar = firstRaw[0];
+    const label = quoteChar === '"' ? '双引号' : '单引号';
+    const closeOnFirst = findClosingQuote(firstRaw, quoteChar);
+    if (closeOnFirst !== -1) {
+      const tail = firstRaw.slice(closeOnFirst + 1);
+      if (!/^(?:\s+#.*|\s*)$/.test(tail)) {
+        throw new Error(`第 ${lineIdx + 1} 行${label}字符串后存在无法解析的内容：${tail.trim()}`);
+      }
+      const quoted = firstRaw.slice(0, closeOnFirst + 1);
+      return {
+        value: quoteChar === '"' ? parseDoubleQuoted(quoted) : parseSingleQuoted(quoted),
+        nextIdx: lineIdx + 1,
+      };
+    }
+
+    let escapedBreak = quoteChar === '"' && hasTrailingUnescapedBackslash(firstRaw);
+    let combined = escapedBreak ? firstRaw.slice(0, -1) : firstRaw.trimEnd();
+    let blankCount = 0;
+    let j = lineIdx + 1;
+
+    while (j < lines.length) {
+      const rawLine = lines[j];
+      if (/^\s*$/.test(rawLine)) {
+        blankCount += 1;
+        j += 1;
+        continue;
+      }
+      if (/^\t/.test(rawLine) || /^ *\t/.test(rawLine)) {
+        throw new Error(`第 ${j + 1} 行不允许使用制表符缩进`);
+      }
+      const ind = indentOf(rawLine);
+      if (ind <= parentIndent) {
+        break;
+      }
+      const trimmed = rawLine.slice(ind);
+      if (escapedBreak) {
+        if (blankCount > 0) combined += '\n'.repeat(blankCount);
+      } else {
+        combined += blankCount > 0 ? '\n'.repeat(blankCount) : ' ';
+      }
+      blankCount = 0;
+
+      const nextCandidate = combined + trimmed;
+      const closeIdx = findClosingQuote(nextCandidate, quoteChar);
+      if (closeIdx !== -1) {
+        const tail = nextCandidate.slice(closeIdx + 1);
+        if (!/^(?:\s+#.*|\s*)$/.test(tail)) {
+          throw new Error(`第 ${j + 1} 行${label}字符串后存在无法解析的内容：${tail.trim()}`);
+        }
+        const quoted = nextCandidate.slice(0, closeIdx + 1);
+        return {
+          value: quoteChar === '"' ? parseDoubleQuoted(quoted) : parseSingleQuoted(quoted),
+          nextIdx: j + 1,
+        };
+      }
+
+      if (quoteChar === '"' && hasTrailingUnescapedBackslash(trimmed)) {
+        combined += trimmed.slice(0, -1);
+        escapedBreak = true;
+      } else {
+        combined += trimmed.trimEnd();
+        escapedBreak = false;
+      }
+      j += 1;
+    }
+
+    throw new Error(`${label}字符串未闭合：${firstRaw.trimEnd()}`);
+  }
+
   function parseMapping(startIdx, expectedIndent) {
     const obj = {};
     const seenKeys = new Set();
@@ -570,7 +660,7 @@ export function parseThemeYaml(text) {
         throw new Error(`第 ${i + 1} 行存在重复键：${key}`);
       }
       seenKeys.add(key);
-      const restRaw = content.slice(sep + 1).trim();
+      const restRaw = content.slice(sep + 1).trimStart();
       const restNoComment = stripInlineComment(restRaw).trim();
 
       let parsedVal;
@@ -578,6 +668,10 @@ export function parseThemeYaml(text) {
         const block = parseBlockScalar(restNoComment, ind, i + 1);
         parsedVal = block.value;
         i = block.nextIdx;
+      } else if (restRaw.startsWith("'") || restRaw.startsWith('"')) {
+        const quoted = parseQuotedScalar(restRaw, ind, i);
+        parsedVal = quoted.value;
+        i = quoted.nextIdx;
       } else if (!restNoComment) {
         const peek = nextNonEmpty(i + 1);
         if (peek < lines.length && indentOf(lines[peek]) > ind) {

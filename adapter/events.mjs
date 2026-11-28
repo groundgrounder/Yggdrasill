@@ -44,6 +44,15 @@ export function registerAdapterEvents({
     // 酒馆助手的 generateRaw 在记账中发 GENERATION_AFTER_COMMANDS，参数是空对象；它必须立即返回，避免等自己。
     // 酒馆按钮触发的正常生成参数非空，即使记账仍在进行也要等队列完成。
     if (dryRun || (isKeeping() && options && typeof options === 'object' && Object.keys(options).length === 0)) return;
+    if (session.openingSubmitting) {
+      uninjectPrompts([INJECT_ID]);
+      status.renderFloors();
+      const reason = session.openingSubmitting.phase === 'bookkeeping'
+        ? '正在开局记账，请稍候完成后再发送'
+        : '正在生成开场白，请稍候完成后再发送';
+      await stopHostGeneration(reason);
+      return;
+    }
     await enqueue(() => {});
     const denied = checkPermission();
     if (!denied) {
@@ -185,13 +194,20 @@ export function registerAdapterEvents({
   // 删除事件只带新长度。从第 0 楼起用保留楼层的成功命令重放；只读/待升级态删楼后自动重审，若合法即刻解锁恢复。
   eventOn(tavern_events.MESSAGE_DELETED, () => {
     invalidateTasks();
+    const wasSubmitting = Boolean(session.openingSubmitting);
+    session.openingSubmitting = null;
+    session.openingSubmitToken = (session.openingSubmitToken ?? 0) + 1;
+    if (wasSubmitting && session.keepingFloor === 0) session.keepingFloor = null;
     history.clearCache();
+    if (wasSubmitting) status.renderFloors();
     return enqueue(async () => {
       const wasBlocked = Boolean(session.integrity || session.upgrade);
       session.integrity = null; session.upgrade = null;
       const list = messages();
-      if (!list.length || (list[0]?.role === 'assistant' && !recordOf(list[0]))) await init();
-      else {
+      if (!list.length || (list[0]?.role === 'assistant' && !recordOf(list[0]))) {
+        if (wasSubmitting) session.last = null;
+        await init();
+      } else {
         const end = emptyTailAssistant(list)?.message_id ?? list.length, effective = list.slice(0, end);
         const checked = history.checkRecords(effective, {shifted: true, allowWorldbookDiff: true});
         if (!checked.ok) return status.blocked(checked);
@@ -207,7 +223,11 @@ export function registerAdapterEvents({
 
   eventOn(tavern_events.CHAT_CHANGED, () => {
     invalidateTasks();
+    const wasSubmitting = Boolean(session.openingSubmitting);
+    session.openingSubmitting = null;
+    session.openingSubmitToken = (session.openingSubmitToken ?? 0) + 1;
     history.clearCache();
+    if (wasSubmitting) status.renderFloors();
     return enqueue(async () => {
       for (const key of ['openingPopup', 'repairPopup']) {
         if (!session[key]) continue;
@@ -218,7 +238,7 @@ export function registerAdapterEvents({
       }
       session.integrity = null; session.upgrade = null; session.compatNotified = false; session.permission = null;
       session.last = null; session.keepingFloor = null; session.openingPending = false; session.openingOpen = false;
-      session.openingSelfEdit = null; session.dynamicOpening0 = null;
+      session.openingSelfEdit = null; session.openingSubmitting = null; session.dynamicOpening0 = null;
       await init();
     });
   });
@@ -229,9 +249,14 @@ export function registerAdapterEvents({
     if (tavern_events[type]) eventOn(tavern_events[type], scheduleFloors);
 
   // ---------- 按钮 ----------
+  const submittingHint = (suffix = '请稍候') => session.openingSubmitting?.phase === 'bookkeeping'
+    ? `正在开局记账，${suffix}`
+    : `正在生成开场白，${suffix}`;
+
   eventOn(getButtonEvent('开局'), () => openingFlow.open());
 
   eventOn(getButtonEvent('本轮上下文'), () => {
+    if (session.openingSubmitting) return status.show('正在开局', submittingHint('请稍候完成后再查看本轮上下文。'));
     if (session.openingPending) return status.show('尚未开局', '请先完成开局。确认前不会创建本局或注入叙事上下文。');
     if (session.integrity) return status.showBlocked();
     if (session.upgrade) return status.showUpgrade();
@@ -243,6 +268,7 @@ export function registerAdapterEvents({
   });
 
   eventOn(getButtonEvent('本局'), () => {
+    if (session.openingSubmitting) return status.show('正在开局', submittingHint('请稍候完成后再查看本局状态。'));
     if (session.openingPending) return status.show('尚未开局', '请先完成开局。确认前没有可显示的本局记录。');
     if (session.integrity) return status.showBlocked();
     if (session.upgrade) return status.showUpgrade();
@@ -256,16 +282,23 @@ export function registerAdapterEvents({
     status.showSections('本局（调试）', view.debug(state, floors), {worldTree: treeRenderer});
   });
 
-  eventOn(getButtonEvent('重新记账'), () => enqueue(async () => {
-    if (session.openingPending) return toastr.warning('尚未开局，没有可以记账的楼', '世界树');
-    if (session.integrity || session.upgrade) return status.renderFloors();
-    const list = messages(), busy = isGeneratingOrEmptyTail(list);
-    if (busy) return toastr.warning(busy, '世界树');
-    const id = [...list].reverse().find(message => message.role === 'assistant'
-      && (message.message_id > 0 || isDynamicOpening?.(recordOf(message))))?.message_id;
-    if (id === undefined) return toastr.warning('没有可以记账的楼', '世界树');
-    await rekeepFloor(list, id);
-  }));
+  eventOn(getButtonEvent('重新记账'), () => {
+    if (session.openingSubmitting) {
+      toastr.info(submittingHint('请稍候完成后再操作。'), '世界树');
+      return;
+    }
+    return enqueue(async () => {
+      if (session.openingSubmitting) return toastr.info(submittingHint('请稍候完成后再操作。'), '世界树');
+      if (session.openingPending) return toastr.warning('尚未开局，没有可以记账的楼', '世界树');
+      if (session.integrity || session.upgrade) return status.renderFloors();
+      const list = messages(), busy = isGeneratingOrEmptyTail(list);
+      if (busy) return toastr.warning(busy, '世界树');
+      const id = [...list].reverse().find(message => message.role === 'assistant'
+        && (message.message_id > 0 || isDynamicOpening?.(recordOf(message))))?.message_id;
+      if (id === undefined) return toastr.warning('没有可以记账的楼', '世界树');
+      await rekeepFloor(list, id);
+    });
+  });
 
   eventOn(getButtonEvent('设置'), () => showSettings({
     call: callKeeper, parse: parseJson, queue: enqueue, refresh, cardThemes, onAppearanceChange,

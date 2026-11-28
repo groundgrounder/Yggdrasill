@@ -294,6 +294,23 @@ dialog.popup:is(.wide_dialogue_popup, .large_dialogue_popup):has(.ygg-panel[data
   gap: 8px 12px; margin-top: 8px;
 }
 .ygg-floor .ygg-opening-reason { font-size: 0.92em; color: var(--ygg-muted); min-width: 0; flex: 1 1 180px; }
+.ygg-floor.ygg-opening-failed {
+  border-color: color-mix(in srgb, var(--ygg-bad) 42%, var(--ygg-border));
+  border-left: 3px solid var(--ygg-bad);
+  background: color-mix(in srgb, var(--ygg-bad) 6%, var(--ygg-bg-surface));
+}
+.ygg-floor.ygg-opening-failed .ygg-label {
+  color: color-mix(in srgb, var(--ygg-bad) 84%, var(--ygg-text));
+  background: color-mix(in srgb, var(--ygg-bad) 16%, transparent);
+  border-color: color-mix(in srgb, var(--ygg-bad) 44%, transparent);
+}
+.ygg-floor .ygg-opening-fail-reason {
+  margin: 4px 0 8px; padding: 7px 10px; border-radius: var(--ygg-radius-sub);
+  border: 1px solid color-mix(in srgb, var(--ygg-bad) 36%, transparent);
+  border-left: 3px solid var(--ygg-bad);
+  background: color-mix(in srgb, var(--ygg-bad) 10%, transparent);
+  color: var(--ygg-text); white-space: pre-wrap; word-break: break-word;
+}
 .ygg-floor .menu_button.ygg-btn-primary {
   background: var(--ygg-accent); color: #ffffff;
   border: 1px solid color-mix(in srgb, var(--ygg-accent) 80%, #000);
@@ -758,7 +775,41 @@ export const textNode = (title, text) => $('<div>').addClass('ygg-panel').attr('
 
 export {openingNode} from './opening-ui.mjs';
 
-export function openingStatusNode({open, reason = '尚未开局'}) {
+export function openingStatusNode({open, reason = '尚未开局', submitting = null, failed = false}) {
+  if (submitting) {
+    const isBookkeeping = submitting.phase === 'bookkeeping';
+    const title = isBookkeeping ? '正在开局记账…' : '正在生成开场白…';
+    const detail = isBookkeeping
+      ? '正在为开场白写入初始状态与第 0 楼记录，请稍候完成后再发送消息。'
+      : '正在调用叙事模型生成第 0 楼开场白，随后自动完成开局记账，请稍候…';
+    const body = $('<div>').addClass('ygg-body').append(
+      $('<div>').addClass('ygg-line').text(detail),
+    );
+    return $('<details>').addClass('ygg-floor ygg-pending ygg-opening-guide ygg-opening-submitting')
+      .attr('data-ygg-theme', activeAppearance.themeId).prop('open', true)
+      .append($('<summary>').append(
+        $('<span>').addClass('ygg-label').append(icon('spark'), $('<span>').text('开局中')),
+        $('<span>').addClass('ygg-pulse').attr('aria-hidden', 'true'),
+        $('<span>').text(title),
+      ), body);
+  }
+  if (failed) {
+    const body = $('<div>').addClass('ygg-body').append(
+      $('<div>').addClass('ygg-opening-fail-reason').text(reason),
+      $('<div>').addClass('ygg-opening-status').append(
+        $('<span>').addClass('ygg-opening-reason').text('原封面与上次草稿已保留；点击下方按钮重新打开开局面板即可继续修改或重试。'),
+        $('<button>').attr('type', 'button').addClass('menu_button ygg-btn-primary').text('重新设置开局').on('click', event => {
+          event?.preventDefault?.(); return open();
+        }),
+      ),
+    );
+    return $('<details>').addClass('ygg-floor ygg-warn ygg-pending ygg-opening-guide ygg-opening-failed')
+      .attr('data-ygg-theme', activeAppearance.themeId).prop('open', true)
+      .append($('<summary>').append(
+        $('<span>').addClass('ygg-label').append(icon('warn'), $('<span>').text('开局失败')),
+        $('<span>').text('开局未完成 — 请查看原因并重新设置开局'),
+      ), body);
+  }
   const body = $('<div>').addClass('ygg-body').append(
     $('<div>').addClass('ygg-line').text('尚未开局：确认开局前不会执行开场命令、创建第 0 楼记录、注入叙事上下文或发送叙事请求。'),
     $('<div>').addClass('ygg-opening-status').append(
@@ -1278,8 +1329,18 @@ export function createStatusView({session, injectId, messages, chatId, recordOf,
       return;
     }
     if (session.openingPending) {
-      const id = messages()[0]?.message_id, node = openingStatusNode({open: openOpening,
-        reason: session.last?.error?.startsWith('已取消') ? '上一次开局已取消，选择仍可重新打开。' : '请先打开开局并确认。'});
+      const id = messages()[0]?.message_id;
+      const lastErr = session.last?.code === '开局.未完成' && typeof session.last?.error === 'string'
+        ? session.last.error.trim()
+        : '';
+      const cancelled = lastErr.startsWith('已取消');
+      const defaultPending = !lastErr || lastErr.startsWith('尚未开局');
+      const submitting = session.openingSubmitting ?? null;
+      const failed = !submitting && Boolean(lastErr) && !cancelled && !defaultPending;
+      const reason = cancelled
+        ? '上一次开局已取消，选择仍可重新打开。'
+        : (lastErr || '请先打开开局并确认。');
+      const node = openingStatusNode({open: openOpening, reason, submitting, failed});
       if (Number.isSafeInteger(id)) attachFloor(id, node); else $('#chat').append(node);
       return;
     }

@@ -417,9 +417,10 @@ test('YG-OPEN-02-A6：四模式开场白提交、失败回滚保封面、严格 
     globalThis.toastr = {success() {}, warning() {}, error() {}, info() {}};
     globalThis.SillyTavern = {POPUP_RESULT: {AFFIRMATIVE: 1}};
 
-    const session = {openingPending: true, openingOpen: false, integrity: null, openingSelfEdit: null};
-    const status = {pendingOpening() {}, blocked() {}, renderFloors() {}};
-    let capturedDraft = null, closeResult = null;
+    const session = {openingPending: true, openingOpen: false, integrity: null, openingSelfEdit: null, openingSubmitting: null, openingSubmitToken: 0};
+    let lastPendingReason = '';
+    const status = {pendingOpening(reason) { lastPendingReason = reason ?? ''; }, blocked() {}, renderFloors() {}};
+    let capturedDraft = null, closeResult = null, pendingTask = Promise.resolve();
     const flow = createOpeningFlow({
       protocol, catalog, decl,
       defaults: {世界线: '异闻', 开局时间: '潮历073年'},
@@ -462,7 +463,10 @@ test('YG-OPEN-02-A6：四模式开场白提交、失败回滚保封面、严格 
         return true;
       },
       taskFor: () => ({任务ID: '1'}),
-      enqueue: fn => fn(),
+      enqueue: fn => {
+        pendingTask = Promise.resolve().then(fn);
+        return pendingTask;
+      },
       refresh: () => { refreshed = true; },
       audit: list => history.audit(list),
       session,
@@ -480,7 +484,8 @@ test('YG-OPEN-02-A6：四模式开场白提交、失败回滚保封面、严格 
       },
     });
     await flow.open();
-    return {chat, cover, closeResult, refreshed, lastGenArgs, writeCount, draft: capturedDraft};
+    await pendingTask;
+    return {chat, cover, closeResult, refreshed, lastGenArgs, writeCount, draft: capturedDraft, session, lastPendingReason};
   }
 
   // 1) 自动生成成功并通过 history.audit 严格重放
@@ -508,17 +513,19 @@ test('YG-OPEN-02-A6：四模式开场白提交、失败回滚保封面、严格 
   assert.equal(manual.chat[0].data.世界树.记账.方式, '开场手写');
   assert.equal(history.audit(manual.chat).ok, true);
 
-  // 4) 失败场景：生成报错 / 空正文 / 记账失败均不覆写封面、零变量写入、草稿保留
+  // 4) 失败场景：本地校验通过后立即关窗并在后台失败回退——不覆写封面、零变量写入、保持待开局并记录实际失败原因
   for (const [label, opts] of [
     ['生成报错', {mode: '自动生成', genThrow: true}],
     ['空正文', {mode: '自动生成', genText: '   '}],
     ['记账失败', {mode: '手写', custom: '手写正文。', keepFail: true}],
   ]) {
     const failed = await runDynamicMode(opts);
-    assert.equal(failed.closeResult, false, label);
+    assert.equal(failed.closeResult, true, `${label}：动态开局本地校验通过后应立即返回 true 关窗`);
+    assert.equal(failed.session.openingSubmitting, null, `${label}失败后应清除提交进行态`);
+    assert.equal(failed.session.openingPending, true, `${label}失败后应保持待开局`);
     assert.equal(failed.chat[0].message, failed.cover, `${label}不得覆写第 0 楼封面`);
     assert.equal(failed.writeCount, 0, `${label}不得写入任何楼层变量`);
-    assert.ok(failed.draft.snapshot().错误, `${label}应在草稿保留错误供重试`);
+    assert.ok(failed.lastPendingReason, `${label}应在第 0 楼回退态保留实际失败原因供重试`);
   }
 });
 

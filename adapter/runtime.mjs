@@ -73,7 +73,7 @@ const messages = () => getLastMessageId() < 0 ? [] : getChatMessages('0-' + getL
 // 运行状态集中在一个对象里：状态视图与开局流程只读取这里，不再各自持有副本。
 const session = {integrity: null, upgrade: null, compatNotified: false, permission: null, last: null,
   openingPending: false, openingOpen: false, openingPopup: null, repairPopup: null, openingClosingForChat: false,
-  openingSelfEdit: null, keepingFloor: null, dynamicOpening0: null};
+  openingSelfEdit: null, openingSubmitting: null, openingSubmitToken: 0, keepingFloor: null, dynamicOpening0: null};
 let epoch = 0, taskSequence = 0;
 const latestTask = new Map();
 
@@ -179,9 +179,10 @@ async function callKeeper({prompts, schema}, config) {
   } finally { keeping = false; }
 }
 
-async function keepWith(base, {input, narration}, config, attempts, task) {
+async function keepWith(base, {input, narration}, config, attempts, task, isCurrent = null) {
+  const checkCurrent = typeof isCurrent === 'function' ? isCurrent : () => !task || taskCurrent(task);
   const loop = await runKeeperLoop({keeper, base, input, narration, config, attempts, call: callKeeper,
-    isCurrent: () => !task || taskCurrent(task)});
+    isCurrent: checkCurrent});
   if (loop.stale) return {stale: true};
   return buildKeepRecord({base, loop, config, debugging: debugging()});
 }
@@ -203,12 +204,17 @@ async function generateOpening({state, mode, hint}) {
   } finally { keeping = false; }
 }
 
-async function bookkeepOpening(baseState, greeting) {
+async function bookkeepOpening(baseState, greeting, {isCurrent = null} = {}) {
+  const checkCurrent = typeof isCurrent === 'function' ? isCurrent : () => true;
+  if (!checkCurrent()) return {stale: true};
+  const originChat = chatId();
   const config = keeperSettings(), attempts = Math.min(3, Math.max(1, Math.round(Number(config.尝试次数) || 2)));
   session.keepingFloor = 0;
   status.renderFloors();
-  try { return await keepWith(baseState, {input: '', narration: stripCommands(greeting ?? '')}, config, attempts, null); }
-  finally { session.keepingFloor = null; }
+  try { return await keepWith(baseState, {input: '', narration: stripCommands(greeting ?? '')}, config, attempts, null, checkCurrent); }
+  finally {
+    if (session.keepingFloor === 0 && (checkCurrent() || chatId() === originChat)) session.keepingFloor = null;
+  }
 }
 
 async function bookkeep(list, id, base, task) {
@@ -502,14 +508,17 @@ const openingFlow = createOpeningFlow({protocol, catalog, decl, defaults: bundle
 async function init() {
   if (!checkPermission()) return;
   const list = messages();
-  if (!list.length) { status.pendingOpening('尚未开局：等待开场白'); return; }
+  if (!list.length) { session.keepingFloor = null; status.pendingOpening('尚未开局：等待开场白'); return; }
   const opening = list[0];
   if (opening.role === 'assistant' && !recordOf(opening)) {
     // 新聊天只有开场白时不自动弹窗，先在第 0 楼下方展示待开局引导卡；由玩家点击「打开开局」或「开局」按钮开启，确认并成功写第 0 楼之前不执行开场命令。
     if (list.length !== 1) return status.blocked({code: '记录.缺失', 说明: '第 0 楼缺少正式记录，后面的楼层不能越过缺口', 楼号: 0});
     session.openingPending = true;
+    session.openingSubmitting = null;
+    session.keepingFloor = null;
     session.integrity = null;
     session.upgrade = null;
+    session.last = null;
     uninjectPrompts([INJECT_ID]);
     status.renderFloors();
     return;

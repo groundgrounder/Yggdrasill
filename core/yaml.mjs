@@ -14,4 +14,4 @@ export function parseYaml(text) {
   return value;
 }
 
-export const stringifyYaml = value => stringify(value);
+export const stringifyYaml = (value, options) => stringify(value, options);

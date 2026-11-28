@@ -1005,7 +1005,7 @@ function buildThemeYaml(theme) {
   if (isPlainObject(theme.layout) && Object.keys(theme.layout).length > 0) {
     payload.layout = {...theme.layout};
   }
-  const text = stringifyYaml(payload);
+  const text = stringifyYaml(payload, {lineWidth: 0});
   return text.endsWith('\n') ? text : `${text}\n`;
 }
 

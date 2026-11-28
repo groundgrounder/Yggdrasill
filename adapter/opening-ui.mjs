@@ -800,5 +800,6 @@ export function openingNode(draft, {storage = null, initialNotice = ''} = {}) {
     return root;
   }
 
+  draft.onFail?.(() => render());
   return render();
 }

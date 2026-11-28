@@ -2595,7 +2595,7 @@ assert.equal(longAudit.audit(longChat).ok, true);
 assert.equal(longAudit.cacheStats().cachedFloors, 12);
 console.log(`42 YG-ROUTE-01：12 楼长聊首次重放 ${firstReplay} 层，重复审计新增 0 层，追加仅重放新增尾楼；篡改历史本局报 ${noCache.code} 与无缓存一致；clearCache/invalidateFrom 精确失效通过`);
 
-// ---------- 43. YG-OPEN-02：第 0 楼封面 + 动态开场白（自动生成/提示扩写/手写）+ 重刷/swipe/编辑 ----------
+// ---------- 43. YG-OPEN-02 + YG-FIX-10：第 0 楼封面 + 动态开场白异步提交/进度态/竞态拦截/失败回退 + 重刷/swipe/编辑 ----------
 globals = {'世界树·记账': {方式: '同一模型', 应答格式: '提示词', 尝试次数: 1, 调试: false, 每楼记录: true}};
 serverGlobals = clone(globals);
 holdPopup = true;
@@ -2609,33 +2609,156 @@ assert.match(floorText(0), /打开开局/);
 void emit('button:开局');
 await waitUntil(() => popupNodes.length > open43Before, '段43 打开开局界面');
 let form43 = popupNodes.at(-1);
-// 切换为 提示扩写 并填写一句提示
+// 43a 本地校验失败（提示扩写留空）：同步返回 false 保持弹窗打开，原地刷出 .ygg-opening-error，0 模型调用
 let mode43 = find(form43, item => item.tag === '<select>' && item.children.some(o => o.field === '提示扩写'));
 mode43.handlers.change({target: {value: '提示扩写'}});
 form43 = popupNodes.at(-1);
+const callsBeforeLocalFail43 = keeperCalls.length;
+assert.equal(await closePopup(1), false, '提示扩写未填提示时本地校验应同步返回 false 保持弹窗打开');
+assert.equal(keeperCalls.length, callsBeforeLocalFail43, '本地校验失败不得触发任何模型调用');
+const localErrBox43 = find(form43, item => item.classes.includes('ygg-opening-error'));
+assert.ok(localErrBox43 && /提示/.test(localErrBox43.text()), '本地校验失败应在弹窗 DOM 原地刷出 .ygg-opening-error 红框');
+
+// 填写一句提示后提交：弹窗在生成完成前立即返回 true 关窗，第 0 楼切入生成进度态，提前发言在队前立即拦截
 const hintField43 = find(form43, item => item.classes.includes('ygg-field') && item.text().includes('开场提示'));
 const hintInput43 = find(hintField43, item => item.tag === '<input>');
 hintInput43.handlers.change({target: {value: '黄昏时分在码头边眺望雾海'}});
-// 先模拟生成失败：封面与变量均不动
 keeperThrowOnce = true;
-assert.equal(await closePopup(1), false, '动态开场白生成失败时应保留封面供重试');
+holdNextKeeper = true;
+assert.equal(await closePopup(1), true, '动态开场白本地校验通过后应立即返回 true 关闭弹窗');
+await waitUntil(() => typeof releaseKeeper === 'function', '等待动态开场白生成请求发出');
+assert.match(floorText(0), /正在生成开场白…/, '生成进行中第 0 楼应立即显示正在生成开场白进度态');
+assert.ok(find(floors.get(0), item => item.classes.includes('ygg-pulse')), '进度态应渲染脉冲动效');
+assert.equal(find(floors.get(0), item => item.tag === '<button>' && item.value === '打开开局'), undefined, '提交进行中不得渲染打开开局按钮');
+assert.equal(globals['世界树·开局预设']?.[manifest.卡ID]?.草稿?.数据?.开场提示, '黄昏时分在码头边眺望雾海', '动态提交前应自动暂存草稿');
+
+// 提前发言队前即时拦截（绝不阻塞等待挂起的 generateRaw）+ 重复点开局不重开弹窗
+const stopBefore43 = stopCalls, popupsWhileSubmitting43 = popupNodes.length;
+await emit('GENERATION_AFTER_COMMANDS', 'normal', generationOptions, false);
+assert.equal(stopCalls, stopBefore43 + 1, '提交进行中提前发言应在队前立即调用 stopHostGeneration 拦截');
+await emit('button:开局');
+assert.equal(popupNodes.length, popupsWhileSubmitting43, '提交进行中点击开局不得重开弹窗');
+
+// 放行生成请求使其抛错：清除进度态、保留封面与草稿、第 0 楼展示实际失败原因与「重新设置开局」按钮
+const releaseFail43 = releaseKeeper;
+releaseKeeper = null;
+releaseFail43();
+await waitUntil(() => /开局失败/.test(floorText(0)), '等待动态开场白生成失败回退');
 assert.equal(chat[0].mes, cover43, '生成失败不得覆写第 0 楼封面');
 assert.equal(record(0), undefined, '生成失败不得写入第 0 楼记录');
-// 重试：第一次 generateRaw 为叙事生成开场白，第二次 generateRaw 为记账 JSON
+assert.match(floorText(0), /生成开场白失败/, '第 0 楼失败回退态应展示实际失败原因');
+const retryBtn43 = find(floors.get(0), item => item.tag === '<button>' && item.value === '重新设置开局');
+assert.ok(retryBtn43, '第 0 楼失败回退态应提供重新设置开局按钮');
+
+// 点击「重新设置开局」重开弹窗，自动恢复草稿后提交成功：验证「正在生成开场白…」→「正在开局记账…」阶段切换
+const reopenAfterFail43 = popupNodes.length;
+void retryBtn43.handlers.click({preventDefault() {}});
+await waitUntil(() => popupNodes.length > reopenAfterFail43, '失败后点击重新设置开局应重开弹窗');
+form43 = popupNodes.at(-1);
+assert.match(form43.text(), /已自动恢复上次未提交的开局草稿/, '重开弹窗应自动恢复失败前暂存草稿');
 const genOpening43 = '黄昏的潮气扑上码头，秦守提着铜灯站在栈桥边。';
 keeperReplies.push(
   genOpening43,
   JSON.stringify({时间: {方式: '不变', 日期: '', 事件ID: ''}, 地点: {地标: '', 场景: ''}, 在场: ['秦守'], 发生的事件: [], 新情况: []}),
 );
 const callsBefore43 = keeperCalls.length;
-assert.equal(await closePopup(1), true, '重试后提示扩写开场白应提交成功');
+holdNextKeeper = true;
+assert.equal(await closePopup(1), true, '重试后提示扩写开场白应立即关闭弹窗并在后台推进');
 holdPopup = false;
+await waitUntil(() => typeof releaseKeeper === 'function', '等待重试生成请求挂起');
+assert.match(floorText(0), /正在生成开场白…/);
+holdNextKeeper = true;
+const releaseGen43 = releaseKeeper;
+releaseKeeper = null;
+releaseGen43();
+await waitUntil(() => typeof releaseKeeper === 'function', '等待开局记账请求挂起');
+assert.match(floorText(0), /正在开局记账…/, '生成完成后第 0 楼应切换为正在开局记账进度态');
+const releaseKeep43 = releaseKeeper;
+releaseKeeper = null;
+releaseKeep43();
+await waitUntil(() => Boolean(record(0)), '等待动态开场白后台记账落盘');
 assert.equal(keeperCalls.length, callsBefore43 + 2, '动态开场应依次调用叙事生成与记账');
 assert.match(keeperCalls[callsBefore43].ordered_prompts[1].content, /黄昏时分在码头边眺望雾海/);
 assert.equal(chat[0].mes, genOpening43);
 assert.equal(record(0).记账.方式, '开场生成');
 assert.equal(record(0).本局.角色.秦守.在场, true);
+assert.equal(globals['世界树·开局预设']?.[manifest.卡ID]?.草稿, null, '动态开局成功后应清除暂存草稿');
 assert.equal(createHistoryAudit({protocol, manifest}).audit(getChatMessages('0-0')).ok, true, '动态第 0 楼必须通过严格重放');
+
+// 43b 切聊作废验证：生成在途时触发 CHAT_CHANGED，立即清除进度态，旧任务结束零写入
+const savedChat43 = clone(chat);
+const savedChatId43 = activeChatId;
+activeChatId = 'YG-FIX-10-abort-chat-A';
+chat.splice(0, chat.length);
+push(cover43, false);
+await emit('chat_id_changed');
+holdPopup = true;
+const abortPopupBefore = popupNodes.length;
+void emit('button:开局');
+await waitUntil(() => popupNodes.length > abortPopupBefore, '打开切聊作废测试开局弹窗');
+const abortForm = popupNodes.at(-1);
+find(abortForm, item => item.tag === '<select>' && item.children.some(o => o.field === '自动生成')).handlers.change({target: {value: '自动生成'}});
+keeperReplies.push('将被切聊作废的旧开场白。');
+holdNextKeeper = true;
+assert.equal(await closePopup(1), true);
+holdPopup = false;
+await waitUntil(() => typeof releaseKeeper === 'function', '等待切聊作废用例生成挂起');
+assert.match(floorText(0), /正在生成开场白…/);
+const writesBeforeAbort43 = messageWrites;
+activeChatId = savedChatId43;
+chat.splice(0, chat.length, ...clone(savedChat43));
+const switchChatPromise43 = emit('chat_id_changed');
+assert.doesNotMatch(floorText(0), /正在生成开场白…/, '切聊后应立即清除进度态');
+const releaseAbort43 = releaseKeeper;
+releaseKeeper = null;
+releaseAbort43();
+await switchChatPromise43;
+assert.equal(messageWrites, writesBeforeAbort43, '作废的旧开局任务结束时必须零写入');
+assert.equal(chat[0].mes, genOpening43, '切回原聊后正文与记录不得被作废任务污染');
+
+// 43c 同聊开局记账中止后 keepingFloor 清零实测（真实 runtime.mjs）：封面改动中止手写记账 -> 改用预设开局后第 0/2 楼正常渲染，绝不卡「记账中…」
+const savedChat43c = clone(chat);
+const savedChatId43c = activeChatId;
+activeChatId = 'YG-FIX-10-v2-same-chat-abort';
+chat.splice(0, chat.length);
+push(cover43, false);
+await emit('chat_id_changed');
+holdPopup = true;
+const sameAbortPopupBefore = popupNodes.length;
+void emit('button:开局');
+await waitUntil(() => popupNodes.length > sameAbortPopupBefore, '打开同聊封面改动测试开局弹窗');
+const sameAbortForm = popupNodes.at(-1);
+find(sameAbortForm, item => item.tag === '<select>' && item.children.some(o => o.field === '手写')).handlers.change({target: {value: '手写'}});
+const sameAbortArea = find(sameAbortForm, item => item.classes.includes('ygg-field') && item.text().includes('手写开场白正文'));
+find(sameAbortArea, item => item.tag === '<textarea>').handlers.change({target: {value: '即将被同聊封面改动中止的手写正文。'}});
+keeperReplies.push(JSON.stringify({时间: {方式: '不变', 日期: '', 事件ID: ''}, 地点: {地标: '', 场景: ''}, 在场: [], 发生的事件: [], 新情况: []}));
+holdNextKeeper = true;
+assert.equal(await closePopup(1), true);
+await waitUntil(() => typeof releaseKeeper === 'function', '等待真实 runtime bookkeepOpening 挂起');
+assert.match(floorText(0), /正在开局记账…/);
+// 同聊内修改第 0 楼封面使 checkCurrent() 失效，放行旧记账
+chat[0].mes = chat[0].swipes[0] = '【同聊用户修改后的新封面】';
+const releaseSameAbort43c = releaseKeeper;
+releaseKeeper = null;
+releaseSameAbort43c();
+await waitUntil(() => !/正在开局记账…/.test(floorText(0)), '等待同聊封面改动中止旧记账退出');
+// 改用「预设」模式完成开局，并推一轮对话验证第 0 楼与第 2 楼均正常渲染、无残留 keepingFloor=0
+const presetAfterAbortBefore = popupNodes.length;
+void emit('button:开局');
+await waitUntil(() => popupNodes.length > presetAfterAbortBefore, '打开中止后的预设开局弹窗');
+const presetAfterAbortForm = popupNodes.at(-1);
+find(presetAfterAbortForm, item => item.tag === '<select>' && item.children.some(o => o.field === '预设')).handlers.change({target: {value: '预设'}});
+assert.equal(await closePopup(1), true, '同聊记账中止后改用预设开局应原地成功');
+holdPopup = false;
+assert.ok(record(0), '预设开局应写入第 0 楼记录');
+assert.doesNotMatch(floorText(0), /记账中…/, '真实 runtime 同聊中止后第 0 楼绝不得永久卡记账中');
+keeperReplies.push(JSON.stringify({时间: {方式: '不变', 日期: '', 事件ID: ''}, 地点: {地标: '', 场景: ''}, 在场: ['秦守'], 发生的事件: [], 新情况: []}));
+await send('我抬头看向灯塔。', '雾气在海面上缓缓退开。');
+assert.ok(floors.get(2), '第 0 楼正常后后续第 2 楼卡片必须正常渲染');
+assert.doesNotMatch(floorText(2), /记账中…/);
+activeChatId = savedChatId43c;
+chat.splice(0, chat.length, ...clone(savedChat43c));
+await emit('chat_id_changed');
 
 // 在动态第 0 楼后推一轮普通对话，再编辑第 0 楼正文并验证重记 + 下游重放
 keeperReplies.push(JSON.stringify({时间: {方式: '写日期', 日期: '潮历071年04月02日', 事件ID: ''}, 地点: {地标: '', 场景: ''}, 在场: ['秦守'], 发生的事件: [], 新情况: []}));
@@ -2666,7 +2789,7 @@ await emit('message_received', 0, 'swipe');
 assert.equal(record(0).记账.方式, '开场生成');
 assert.equal(record(0).归属.swipe, 1);
 assert.equal(createHistoryAudit({protocol, manifest}).audit(getChatMessages('0-0')).ok, true, '动态第 0 楼新 swipe 应通过严格审计');
-console.log('43 YG-OPEN-02：第 0 楼封面 + 提示扩写失败保留封面 + 重试生成记账落盘 + 动态第 0 楼编辑重放与 swipe 重刷均通过严格审计');
+console.log('43 YG-OPEN-02/YG-FIX-10：本地校验原地红框 + 动态开局立关进度态/队前拦截/失败草稿回退/切聊作废 + 动态第 0 楼编辑重放与 swipe 重刷全通过');
 
 // ---------- 44. YG-CUST-02：扮演增量定制、唯一装备原主反查与自定义装备记账 ----------
 const customCatalog = clone(router.catalog);
@@ -2780,8 +2903,15 @@ keeperReplies.push(JSON.stringify({
     {事件ID: '开场坏项', 摘要: '触发协议失败。', 实际参与者: [], 结束事件串: '', 变化: [{路径: '角色.秦守.姓名', 操作: '设定', 值: 'x'}]},
   ],
 }));
-assert.equal(await closePopup(1), true, '载入预设后手写开场白提交应成功');
+holdNextKeeper = true;
+assert.equal(await closePopup(1), true, '载入预设后手写开场白应立即关闭弹窗并在后台记账');
 holdPopup = false;
+await waitUntil(() => typeof releaseKeeper === 'function', '等待段45手写开局记账挂起');
+assert.match(floorText(0), /正在开局记账…/, '手写开局后台记账期间第 0 楼应显示正在开局记账进度态');
+const release45 = releaseKeeper;
+releaseKeeper = null;
+release45();
+await waitUntil(() => Boolean(record(0)), '等待段45手写开局后台记账落盘');
 assert.equal(globals['世界树·开局预设']?.[manifest.卡ID]?.草稿, null, '提交成功后应清除未提交草稿');
 assert.ok(globals['世界树·开局预设']?.[manifest.卡ID]?.预设?.['雾港自建档'], '提交成功后命名预设应继续保留');
 assert.equal(record(0).记账.方式, '开场手写');
