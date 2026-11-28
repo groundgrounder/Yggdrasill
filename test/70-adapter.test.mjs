@@ -1,4 +1,5 @@
-import {test, assert, path, project} from './helpers.mjs';
+import {test, assert, fs, path, project, createTempPackRepo} from './helpers.mjs';
+import {packCard} from '../adapter/pack.mjs';
 import {loadProtocol, S} from './protocol-helpers.mjs';
 import {
   assertProgramMatches, collectProgram, importSpecifiers, programInputs, stripComments,
@@ -892,7 +893,7 @@ test('适配-REL-01-A2：repairNode 非调试模式隐藏原始命令与敏感�
 
   const nonDebug = repairNode({id: 4, line, record, commandsText, debug: false}).node.text();
   assert.match(nonDebug, /已记摘要：地点 码头区·栈桥/);
-  assert.match(nonDebug, /有 2 项未能写入；可留空尝试补记、填写修补说明，或在“世界树：设置”开启调试查看细节/);
+  assert.match(nonDebug, /有 2 项未能写入；可留空尝试补记、填写修补说明，或在“设置”开启调试查看细节/);
   assert.doesNotMatch(nonDebug, /写场景|当前地点|记账\.结果|协议\.变化|协议执行|大雾之夜|角色\.秦守\.姓名/);
 
   const withDebug = repairNode({id: 4, line, record, commandsText, debug: true}).node.text();
@@ -1075,4 +1076,26 @@ test('ROUTE-F09b-A4：长聊已验真前缀缓存增量重放、篡改零降级�
   const before = audit.cacheStats();
   assert.equal(audit.audit(ignoredChat, {ignoreOwnership: 3}).ok, true);
   assert.deepEqual(audit.cacheStats(), before);
+});
+
+test('YG-UI-02-A2：打包角色卡的 5 个酒馆操作按钮去掉「世界树：」前缀并保留脚本与正则元数据', async t => {
+  const tmpRepo = await createTempPackRepo(t, 'ygg-ui-02-pack-');
+  const quiet = {write() {}};
+  const projectDir = path.join(project, 'test/fixtures/雾港');
+  const result = await packCard({
+    projectDir,
+    faceFile: path.join(projectDir, '卡面.yaml'),
+    adapterDir: path.join(tmpRepo, 'adapter'),
+    repo: tmpRepo,
+    stdout: quiet,
+    stderr: quiet,
+  });
+  const card = JSON.parse(await fs.readFile(result.cardFile, 'utf8'));
+  const scriptEntry = card.data.extensions.tavern_helper.scripts[0];
+  assert.equal(scriptEntry.name, '世界树');
+  assert.deepEqual(
+    scriptEntry.button.buttons.map(b => b.name),
+    ['开局', '本局', '重新记账', '设置', '本轮上下文'],
+  );
+  assert.equal(card.data.extensions.regex_scripts[0].scriptName, '世界树：隐藏命令');
 });

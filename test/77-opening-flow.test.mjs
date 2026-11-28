@@ -409,7 +409,7 @@ test('YG-OPEN-02-A6：四模式开场白提交、失败回滚保封面、严格 
   });
 
   async function runDynamicMode({mode, hint = '', custom = '', genText = '雾色低垂，灯塔亮起。', genThrow = false, keepFail = false}) {
-    const cover = '【封面】点击世界树：开局开始。';
+    const cover = '【封面】点击「开局」开始。';
     const chat = [{message_id: 0, role: 'assistant', message: cover, swipe_id: 0, data: {}}];
     let vars = {}, refreshed = false, lastGenArgs = null, writeCount = 0;
     globalThis.getVariables = () => structuredClone(vars);

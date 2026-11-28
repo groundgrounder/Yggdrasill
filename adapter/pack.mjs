@@ -369,7 +369,7 @@ export async function packCard({
     type: 'script', enabled: true, name: '世界树', id: permissionIds.脚本ID,
     content: script, info: '世界树酒馆适配：每轮路由注入上下文；每次回复后另调一次模型记账（可在“记账设置”中改用别的模型或关闭）。',
     button: {enabled: true, buttons: ['开局', '本局', '重新记账', '设置', '本轮上下文']
-      .map(name => ({name: `世界树：${name}`, visible: true}))},
+      .map(name => ({name, visible: true}))},
     data: {}, export_with: {data: true, button: true},
   };
   const hideCommands = {

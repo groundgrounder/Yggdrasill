@@ -421,7 +421,7 @@ async function openRepair(id) {
         if (outcome.stale || !taskCurrent(task)) return true;
         if (!outcome.ok) {
           const message = !debugging() && outcome.code === '修补.仍有失败'
-            ? '修补后仍有局部失败，未覆盖原记录；可调整修补说明重试，或在“世界树：设置”开启调试查看细节。'
+            ? '修补后仍有局部失败，未覆盖原记录；可调整修补说明重试，或在“设置”开启调试查看细节。'
             : outcome.说明;
           dialog.setError(message);
           return false;
@@ -501,7 +501,7 @@ async function init() {
   if (!list.length) { status.pendingOpening('尚未开局：等待开场白'); return; }
   const opening = list[0];
   if (opening.role === 'assistant' && !recordOf(opening)) {
-    // 新聊天只有开场白时不自动弹窗，先在第 0 楼下方展示待开局引导卡；由玩家点击「打开开局」或顶栏「世界树：开局」开启，确认并成功写第 0 楼之前不执行开场命令。
+    // 新聊天只有开场白时不自动弹窗，先在第 0 楼下方展示待开局引导卡；由玩家点击「打开开局」或「开局」按钮开启，确认并成功写第 0 楼之前不执行开场命令。
     if (list.length !== 1) return status.blocked({code: '记录.缺失', 说明: '第 0 楼缺少正式记录，后面的楼层不能越过缺口', 楼号: 0});
     session.openingPending = true;
     session.integrity = null;

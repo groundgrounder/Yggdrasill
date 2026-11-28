@@ -2097,7 +2097,7 @@ export function createOpeningFlow({protocol, catalog, decl, defaults, commands, 
             if (openingStorage && draft.isDirty()) {
               await openingStorage.saveDraft(draft.exportPreset());
             }
-            status.pendingOpening('已取消，可从“世界树：开局”重新打开');
+            status.pendingOpening('已取消，可从“开局”重新打开');
             toastr.info('尚未开局；没有执行开场命令、创建记录或发送叙事请求。', '世界树：已取消开局');
             return true;
           }

@@ -455,7 +455,7 @@ test('YG-OPEN-04-A5：动态第 0 楼渲染重记与修补按钮及顶部重记�
     assert.equal(Boolean(find(floor0, n => n.tag === '<button>' && n.value === '修补')), expected, `${mode} 修补按钮边界`);
   }
 
-  // 顶部「世界树：重新记账」按钮边界
+  // 顶部「重新记账」按钮边界
   const listeners = new Map();
   globalThis.eventOn = (type, fn) => listeners.set(type, fn);
   globalThis.getButtonEvent = name => `btn:${name}`;
@@ -498,7 +498,7 @@ test('YG-OPEN-04-A5：动态第 0 楼渲染重记与修补按钮及顶部重记�
     ownershipOf: () => ({}),
   });
 
-  const topRekeep = listeners.get('btn:世界树：重新记账');
+  const topRekeep = listeners.get('btn:重新记账');
   currentList = [makeMsg('开场命令')];
   await topRekeep();
   assert.deepEqual(rekept, [], '静态开场命令第 0 楼不得被顶部重记按钮触发');

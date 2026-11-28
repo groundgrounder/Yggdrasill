@@ -597,7 +597,7 @@ export function openingNode(draft, {storage = null, initialNotice = ''} = {}) {
           $('<h3>').text('世界树：选择开局'),
         ),
       ),
-      $('<div>').addClass('ygg-hint ygg-guide-hint').text('带 * 为必填项，其余均为选填；改动即预演，预演不写聊天变量、不执行开场命令，也不调用叙事或记账模型。取消后可从“世界树：开局”重新打开。'),
+      $('<div>').addClass('ygg-hint ygg-guide-hint').text('带 * 为必填项，其余均为选填；改动即预演，预演不写聊天变量、不执行开场命令，也不调用叙事或记账模型。取消后可从“开局”重新打开。'),
     );
     if (snapshot.错误) root.append($('<div>').addClass('ygg-opening-error')
       .text(`尚未开局：${snapshot.错误.code}\n${snapshot.错误.说明}`));

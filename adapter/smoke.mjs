@@ -350,7 +350,7 @@ await firstOpen;
 await new Promise(resolve => setTimeout(resolve, 10));
 assert.match(floorText(0), /打开开局/);
 assert.equal(JSON.stringify(chat), initialChat, '取消开局不得改变任何聊天变量');
-const reopen = emit('button:世界树：开局');
+const reopen = emit('button:开局');
 await waitUntil(() => popupNodes.length >= 2, '取消后重新打开开局界面');
 let openingForm = popupNodes.at(-1);
 assert.match(openingForm.text(), /潮历071年04月01日/);
@@ -480,7 +480,7 @@ assert.ok(floors.has(0));
 assert.equal(keeperCalls.length, 0, '开局预演和合法提交都不得调用记账模型');
 
 const openingBeforeDuplicate = JSON.stringify(record(0)), writesBeforeDuplicate = messageWrites;
-await emit('button:世界树：开局');
+await emit('button:开局');
 assert.equal(JSON.stringify(record(0)), openingBeforeDuplicate, '重复开局不得覆盖已有第 0 楼记录');
 assert.equal(messageWrites, writesBeforeDuplicate, '重复开局不得再次写楼层变量');
 assert.ok(toasts.some(item => item.title?.includes('开局已存在')));
@@ -592,15 +592,15 @@ await emit('message_deleted', 5);
 assert.doesNotMatch(content(), /^<上一轮命令>/);
 assert.match(content(), /事件ID: 大雾之夜/);
 assert.ok(!floors.has(5) && !floors.has(6));
-await emit('button:世界树：本轮上下文');
-await emit('button:世界树：本局');
+await emit('button:本轮上下文');
+await emit('button:本局');
 let panels = popups.slice(-2);
-assert.match(panels[0], /先在“世界树：设置”中打开调试/);
+assert.match(panels[0], /先在“设置”中打开调试/);
 assert.match(panels[1], /秦守讲旧事（讲述）/);
 assert.doesNotMatch(panels[1], /大雾|候选|将到/);
 globals['世界树·记账'].调试 = true;
-await emit('button:世界树：本轮上下文');
-await emit('button:世界树：本局');
+await emit('button:本轮上下文');
+await emit('button:本局');
 panels = popups.slice(-2);
 assert.match(panels[0], /事件ID: 大雾之夜/);
 assert.match(panels[1], /候选\n北湾大雾〔大雾之夜〕/);
@@ -649,7 +649,7 @@ console.log(`10 切 swipe 重放不调模型；点第 6 楼的“重新记账”
 // 11. 设置：另设模型，拉取模型后从列表选，测试按同样的连接与参数发一次记账请求。代理预设列表不含酒馆的“None”。
 globals['世界树·记账'] = {...globals['世界树·记账'], 方式: '另设模型', 地址: 'https://relay.example/v1', 密钥: 'sk-test', 温度: 0.3, 最大长度: 2048};
 serverGlobals = clone(globals);
-await emit('button:世界树：设置');
+await emit('button:设置');
 const form = popupNodes.at(-1);
 const connection = find(form, item => item.tag === '<select>' && item.children.some(option => option.value === '代理预设：中转'));
 assert.equal(connection.children.length, 2);
@@ -695,7 +695,7 @@ serverGlobals = clone(globals);
 settingsPersistDelay = 60;
 holdPopup = true;
 const writeStart = settingsWrites.length;
-const openingSettings = emit('button:世界树：设置');
+const openingSettings = emit('button:设置');
 const saveForm = popupNodes.at(-1);
 const checkboxes = root => {
   const found = [];
@@ -728,7 +728,7 @@ assert.deepEqual(quickWrites.map(item => item.每楼记录), [true, true, false,
 assert.equal(serverGlobals['世界树·记账'].调试, false);
 assert.equal(serverGlobals['世界树·记账'].每楼记录, true);
 globals = clone(serverGlobals);
-await emit('button:世界树：设置');
+await emit('button:设置');
 const reloadedForm = popupNodes.at(-1);
 const [reloadedFloor, reloadedDebug] = checkboxes(reloadedForm);
 assert.equal(reloadedDebug.properties.checked, false);
@@ -1069,7 +1069,7 @@ console.log('20 编辑前旧链审计发现下游快照失配；保持整条链�
 const formatSelect = form => find(form, item => item.tag === '<select>'
   && item.children.some(option => option.field === '结构化输出')
   && item.children.some(option => option.field === '提示词'));
-const openKeeperSettings = async () => { await emit('button:世界树：设置'); return popupNodes.at(-1); };
+const openKeeperSettings = async () => { await emit('button:设置'); return popupNodes.at(-1); };
 const testKeeperConnection = async form => {
   keeperReplies.push('{"回答": "可以"}');
   await find(form, item => item.tag === '<button>' && item.value === '测试记账连接').handlers.click();
@@ -1672,7 +1672,7 @@ await emit('chat_id_changed');
 assert.equal(popupNodes.length, openingPopupBase, '新聊天不得自动弹出开局界面');
 assert.match(floorText(0), /尚未开局/);
 assert.match(floorText(0), /打开开局/);
-void emit('button:世界树：开局');
+void emit('button:开局');
 await waitUntil(() => popupNodes.length > openingPopupBase, '手动打开开局界面');
 const roleplayMode = find(popupNodes.at(-1), item => item.tag === '<select>'
   && item.children.some(option => option.field === '自建') && item.children.some(option => option.field === '扮演'));
@@ -2105,7 +2105,7 @@ assert.match(cReadOnlyText, /运行清单\.世界书哈希/);
 assert.match(cReadOnlyText, /#2 字段变化：角色\.秦守\.在场（false → true）/);
 await emit('GENERATION_AFTER_COMMANDS', 'normal', generationOptions, false);
 assert.equal(stopCalls, cStopped + 1, 'C 级必须阻止继续生成');
-await emit('button:世界树：本局');
+await emit('button:本局');
 assert.match(popups.at(-1), /冲突差异明细/);
 assert.match(popups.at(-1), /#2 字段变化：角色\.秦守\.在场（false → true）/);
 
@@ -2131,7 +2131,7 @@ const emptyTailWritesBefore = messageWrites, emptyTailCallsBefore = keeperCalls.
 const busyToastText = '当前有回复正在生成或末尾楼层为空，请等待生成完成或删除空楼后再操作。';
 
 let toastMark12 = toasts.length;
-await emit('button:世界树：重新记账');
+await emit('button:重新记账');
 assert.equal(messageWrites, emptyTailWritesBefore, '空尾楼存在时全局重新记账必须 0 写入');
 assert.equal(keeperCalls.length, emptyTailCallsBefore, '空尾楼存在时全局重新记账不得调模型');
 assert.equal(JSON.stringify(chat), emptyTailChatBefore);
@@ -2177,7 +2177,7 @@ await restoreChat();
 sendingPress = true;
 const sendingWrites = messageWrites, sendingCalls = keeperCalls.length;
 for (const action of [
-  () => emit('button:世界树：重新记账'),
+  () => emit('button:重新记账'),
   () => find(floors.get(8), item => item.tag === '<button>' && item.value === '重新记账').handlers.click(),
   () => find(floors.get(8), item => item.tag === '<button>' && item.value === '修补').handlers.click(),
 ]) {
@@ -2242,7 +2242,7 @@ push('请写一段新剧情。', true);
 push('非空正文的尾楼带旧楼复制变量。', false);
 chat[10].variables[0] = clone(chat[8].variables[0]);
 toastCounter = toasts.length;
-await emit('button:世界树：重新记账');
+await emit('button:重新记账');
 assert.ok([...floors.values()].some(node => node.text().includes('存档只读')), '非空错楼号尾楼点击重新记账仍应严格阻断');
 assert.ok(toasts.slice(toastCounter).some(item => item.level === 'error' && item.title?.includes('归属.失配')));
 await restoreChat();
@@ -2367,7 +2367,7 @@ const openIsoOff = find(floors.get(8), item => item.tag === '<button>' && item.v
 await waitUntil(() => popupNodes.at(-1)?.text().includes('修补第 8 楼记账'), '非调试打开修补弹窗');
 const nonDebugText = popupNodes.at(-1).text();
 assert.match(nonDebugText, /已记摘要：地点 码头区·栈桥/);
-assert.match(nonDebugText, /有 2 项未能写入；可留空尝试补记、填写修补说明，或在“世界树：设置”开启调试查看细节/);
+assert.match(nonDebugText, /有 2 项未能写入；可留空尝试补记、填写修补说明，或在“设置”开启调试查看细节/);
 assert.doesNotMatch(nonDebugText, /写场景:|当前地点:|隐秘将来事件_隔离测试|协议\.变化|记账\.结果|协议执行|角色\.秦守\.姓名/);
 // 非调试模式原地校验残留局部失败也不得泄露内部错误码或未发生事件 ID
 find(popupNodes.at(-1), item => item.tag === '<textarea>').handlers.change({target: {value: '尝试修补'}});
@@ -2448,7 +2448,7 @@ await emit('chat_id_changed');
 assert.equal(popupNodes.length, openBefore, '新聊天不得自动弹出开局界面');
 assert.match(floorText(0), /尚未开局/);
 assert.match(floorText(0), /打开开局/);
-void emit('button:世界树：开局');
+void emit('button:开局');
 await waitUntil(() => popupNodes.length > openBefore, '新聊天打开开局界面');
 assert.match(popupNodes.at(-1).text(), /确认开局后使用这段正文作为第 0 楼开场白/);
 assert.equal(await closePopup(1), true, '开场白与选中方案不同时应同步后提交');
@@ -2467,7 +2467,7 @@ await emit('chat_id_changed');
 assert.equal(popupNodes.length, rollbackBefore, '回滚用例新聊天不得自动弹出开局界面');
 assert.match(floorText(0), /尚未开局/);
 assert.match(floorText(0), /打开开局/);
-void emit('button:世界树：开局');
+void emit('button:开局');
 await waitUntil(() => popupNodes.length > rollbackBefore, '回滚用例打开开局界面');
 failNextMessageWrite = true;
 assert.equal(await closePopup(1), false, '记录写入失败时提交必须失败');
@@ -2486,7 +2486,7 @@ await emit('chat_id_changed');
 assert.equal(popupNodes.length, noApiBefore, '无写正文接口用例新聊天不得自动弹出开局界面');
 assert.match(floorText(0), /尚未开局/);
 assert.match(floorText(0), /打开开局/);
-void emit('button:世界树：开局');
+void emit('button:开局');
 await waitUntil(() => popupNodes.length > noApiBefore, '无写正文接口用例打开开局界面');
 const toastBase = toasts.length, savedSetChatMessages = globalThis.setChatMessages;
 delete globalThis.setChatMessages;
@@ -2589,14 +2589,14 @@ console.log(`42 YG-ROUTE-01：12 楼长聊首次重放 ${firstReplay} 层，重�
 globals = {'世界树·记账': {方式: '同一模型', 应答格式: '提示词', 尝试次数: 1, 调试: false, 每楼记录: true}};
 serverGlobals = clone(globals);
 holdPopup = true;
-const open43Before = popupNodes.length, cover43 = '【封面占位】请点击世界树：开局。';
+const open43Before = popupNodes.length, cover43 = '【封面占位】请点击「开局」。';
 chat.splice(0, chat.length);
 push(cover43, false);
 await emit('chat_id_changed');
 assert.equal(popupNodes.length, open43Before, '段43 新聊天不得自动弹出开局界面');
 assert.match(floorText(0), /尚未开局/);
 assert.match(floorText(0), /打开开局/);
-void emit('button:世界树：开局');
+void emit('button:开局');
 await waitUntil(() => popupNodes.length > open43Before, '段43 打开开局界面');
 let form43 = popupNodes.at(-1);
 // 切换为 提示扩写 并填写一句提示
@@ -2707,14 +2707,14 @@ console.log('44 YG-CUST-02：扮演现状基线与增量定制 + 唯一装备原
 globals = {'世界树·记账': {方式: '同一模型', 应答格式: '提示词', 尝试次数: 1, 调试: false, 每楼记录: true}};
 serverGlobals = clone(globals);
 holdPopup = true;
-const open45Before = popupNodes.length, cover45 = '【封面占位】请点击世界树：开局。';
+const open45Before = popupNodes.length, cover45 = '【封面占位】请点击「开局」。';
 chat.splice(0, chat.length);
 push(cover45, false);
 await emit('chat_id_changed');
 assert.equal(popupNodes.length, open45Before, '段45 新聊天不得自动弹出开局界面');
 assert.match(floorText(0), /尚未开局/);
 assert.match(floorText(0), /打开开局/);
-void emit(getButtonEvent('世界树：开局'));
+void emit(getButtonEvent('开局'));
 await waitUntil(() => popupNodes.length > open45Before, '段45 打开开局界面');
 
 // 45a 未修改直接取消不写全局变量
@@ -2724,7 +2724,7 @@ assert.equal(JSON.stringify(globals), globalsBeforeCleanCancel, '未改动取消
 
 // 重新打开：修改自建姓名与手写开场白、保存命名预设、继续修改后取消自动暂存草稿
 const reopen45a = popupNodes.length;
-void emit(getButtonEvent('世界树：开局'));
+void emit(getButtonEvent('开局'));
 await waitUntil(() => popupNodes.length > reopen45a, '段45 重新打开开局界面');
 let form45 = popupNodes.at(-1);
 const nameField45 = find(form45, item => item.classes.includes('ygg-field') && item.text().startsWith('姓名'));
@@ -2750,7 +2750,7 @@ assert.equal(globals['世界树·开局预设']?.[manifest.卡ID]?.草稿?.数�
 
 // 再次重开：自动恢复草稿 -> 载入命名预设 -> 提交开局（带一条局部失败，便于验证第 0 楼留空增量修补）
 const reopen45b = popupNodes.length;
-void emit(getButtonEvent('世界树：开局'));
+void emit(getButtonEvent('开局'));
 await waitUntil(() => popupNodes.length > reopen45b, '段45 再次打开开局界面恢复草稿');
 form45 = popupNodes.at(-1);
 assert.match(form45.text(), /已自动恢复上次未提交的开局草稿/);
@@ -2839,7 +2839,7 @@ assert.equal(record(0).本局.角色.白棠.在场, true);
 assert.equal(record(2).本局.角色.白棠.在场, true, '第 0 楼手动修补后白棠在场应级联重放到第 2 楼');
 assert.equal(createHistoryAudit({protocol, manifest}).audit(getChatMessages('0-2')).ok, true, '第 0 楼手动修补后整聊应通过严格审计');
 
-// 45d 动态第 0 楼每楼「重新记账」与顶部「世界树：重新记账」按钮
+// 45d 动态第 0 楼每楼「重新记账」与顶部「重新记账」按钮
 keeperReplies.push(JSON.stringify({
   时间: {方式: '不变', 日期: '', 事件ID: ''}, 地点: {地标: '', 场景: ''}, 在场: ['白棠'], 发生的事件: [],
   新情况: [{事件ID: '重记晨景', 摘要: '重新记账第 0 楼。', 实际参与者: ['白棠'], 结束事件串: '', 变化: [{路径: '角色.灯塔学徒.知识', 操作: '新增', 值: '第0楼重记生效'}]}],
@@ -2850,14 +2850,14 @@ assert.ok(record(0).命令[0]?.写场景?.当前地点, '重记第 0 楼必须�
 assert.ok(record(2).本局.角色.灯塔学徒.知识.includes('第0楼重记生效'), '第 0 楼重记应级联重放到第 2 楼');
 assert.equal(createHistoryAudit({protocol, manifest}).audit(getChatMessages('0-2')).ok, true, '第 0 楼重记后整聊应通过严格审计');
 
-// 仅含动态第 0 楼时顶部「世界树：重新记账」同样生效
+// 仅含动态第 0 楼时顶部「重新记账」同样生效
 chat.splice(1);
 await emit('message_deleted', 1);
 const callsBeforeTopRekeep0 = keeperCalls.length;
 keeperReplies.push(JSON.stringify({
   时间: {方式: '不变', 日期: '', 事件ID: ''}, 地点: {地标: '', 场景: ''}, 在场: ['秦守'], 发生的事件: [], 新情况: [],
 }));
-await emit(getButtonEvent('世界树：重新记账'));
+await emit(getButtonEvent('重新记账'));
 assert.equal(keeperCalls.length, callsBeforeTopRekeep0 + 1, '仅含动态第 0 楼时顶部重新记账按钮应触发第 0 楼重记');
 assert.equal(record(0).本局.角色.秦守.在场, true);
 assert.equal(createHistoryAudit({protocol, manifest}).audit(getChatMessages('0-0')).ok, true, '顶部重记动态第 0 楼后应通过严格审计');

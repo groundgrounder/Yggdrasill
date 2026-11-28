@@ -226,20 +226,20 @@ export function registerAdapterEvents({
     if (tavern_events[type]) eventOn(tavern_events[type], scheduleFloors);
 
   // ---------- 按钮 ----------
-  eventOn(getButtonEvent('世界树：开局'), () => openingFlow.open());
+  eventOn(getButtonEvent('开局'), () => openingFlow.open());
 
-  eventOn(getButtonEvent('世界树：本轮上下文'), () => {
+  eventOn(getButtonEvent('本轮上下文'), () => {
     if (session.openingPending) return status.show('尚未开局', '请先完成开局。确认前不会创建本局或注入叙事上下文。');
     if (session.integrity) return status.showBlocked();
     if (session.upgrade) return status.showUpgrade();
-    if (!debugging()) return status.show('本轮上下文', '本轮上下文中有尚未发生的事件。要看，先在“世界树：设置”中打开调试。');
+    if (!debugging()) return status.show('本轮上下文', '本轮上下文中有尚未发生的事件。要看，先在“设置”中打开调试。');
     if (!session.last || session.last.error) refresh();
     if (session.last?.error) return status.show('本轮上下文', '路由失败：' + session.last.error);
     status.show('本轮上下文（' + [...session.last.content].length + ' 字符，基于' + session.last.基于 + '）',
       session.last.content + '\n\n===== 审计 =====\n' + stringifyYaml(session.last.audit));
   });
 
-  eventOn(getButtonEvent('世界树：本局'), () => {
+  eventOn(getButtonEvent('本局'), () => {
     if (session.openingPending) return status.show('尚未开局', '请先完成开局。确认前没有可显示的本局记录。');
     if (session.integrity) return status.showBlocked();
     if (session.upgrade) return status.showUpgrade();
@@ -250,7 +250,7 @@ export function registerAdapterEvents({
     status.showSections('本局（调试）', view.debug(state, floors));
   });
 
-  eventOn(getButtonEvent('世界树：重新记账'), () => enqueue(async () => {
+  eventOn(getButtonEvent('重新记账'), () => enqueue(async () => {
     if (session.openingPending) return toastr.warning('尚未开局，没有可以记账的楼', '世界树');
     if (session.integrity || session.upgrade) return status.renderFloors();
     const list = messages(), busy = isGeneratingOrEmptyTail(list);
@@ -261,7 +261,7 @@ export function registerAdapterEvents({
     await rekeepFloor(list, id);
   }));
 
-  eventOn(getButtonEvent('世界树：设置'), () => showSettings({
+  eventOn(getButtonEvent('设置'), () => showSettings({
     call: callKeeper, parse: parseJson, queue: enqueue, refresh, cardThemes, onAppearanceChange,
   }));
 }

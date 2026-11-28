@@ -743,7 +743,7 @@ export function openingStatusNode({open, reason = '尚未开局'}) {
   return $('<details>').addClass('ygg-floor ygg-pending ygg-opening-guide').attr('data-ygg-theme', activeAppearance.themeId).prop('open', true)
     .append($('<summary>').append(
       $('<span>').addClass('ygg-label').append(icon('spark'), $('<span>').text('待开局')),
-      $('<span>').text('等待开局 — 点击下方按钮或顶栏「世界树：开局」开始'),
+      $('<span>').text('等待开局 — 点击下方按钮或「开局」按钮开始'),
     ), body);
 }
 
@@ -813,7 +813,7 @@ export function repairNode({id, line, record, commandsText = '', debug = false})
     failureItems = plainItems.map(item => $('<div>').addClass('ygg-line').text(`${item.命令 ?? '记账'}：${item.说明}`));
     if (hiddenCount > 0) {
       failureItems.push($('<div>').addClass('ygg-line')
-        .text(`有 ${hiddenCount} 项未能写入；可留空尝试补记、填写修补说明，或在“世界树：设置”开启调试查看细节`));
+        .text(`有 ${hiddenCount} 项未能写入；可留空尝试补记、填写修补说明，或在“设置”开启调试查看细节`));
     }
   }
   const textarea = $('<textarea>').addClass('text_pole').attr('rows', 4)
