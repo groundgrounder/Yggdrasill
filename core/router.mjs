@@ -354,19 +354,35 @@ function eventContext(router, view, present, places, mentions, initialization, a
       .flatMap(gate => supportingHistory(gate, view));
   }));
   const requested = new Map(mentions.事件.map(item => [item.事件ID, item.首次出现]));
+  const recentDynamicLimit = Math.min(2, Math.floor((router.settings.经历?.条数 ?? 0) / 2));
+  const recentDynamics = new Set();
+  if (recentDynamicLimit > 0) {
+    const dynamicPool = [];
+    for (const [id, record] of pairs(view.state?.事件)) {
+      if (record.状态 !== 1 || pendingIDs.has(id) || id.startsWith('初次登场·') || router.events.has(id)) continue;
+      if (requested.has(id) || supports.has(id)) continue;
+      const count = shared(record.实际参与者);
+      if (count < 1) continue;
+      dynamicPool.push({id, count, at: router.calendar.time(record.实际时间)[0]});
+    }
+    dynamicPool.sort((a, b) => b.at - a.at || b.count - a.count || byID(a, b));
+    for (const item of dynamicPool.slice(0, recentDynamicLimit)) recentDynamics.add(item.id);
+  }
   const histories = [];
   for (const [id, record] of pairs(view.state?.事件)) {
     if (record.状态 !== 1 || pendingIDs.has(id) || id.startsWith('初次登场·')) continue;
     const event = router.events.get(id), count = shared(record.实际参与者);
-    const reasons = [requested.has(id) && '点名', supports.has(id) && '候选前置', local(event) && '当前地点',
-      count >= 2 && '共同经历', count >= 1 && '在场者经历'];
+    const reasons = [requested.has(id) && '点名', supports.has(id) && '候选前置', recentDynamics.has(id) && '近期动态',
+      local(event) && '当前地点', count >= 2 && '共同经历', count >= 1 && '在场者经历'];
     const priority = reasons.findIndex(Boolean);
     if (priority < 0) { audit.经历.略过.push({事件ID: id, 原因: '无关联'}); continue; }
     histories.push({id, count, priority, reason: reasons[priority], at: router.calendar.time(record.实际时间)[0],
       item: historyItem(router, view, id, present)});
   }
-  histories.sort((a, b) => a.priority - b.priority || (a.priority === 0 ? atCompare(requested.get(a.id), requested.get(b.id)) : 0)
-    || b.count - a.count || b.at - a.at || byID(a, b));
+  histories.sort((a, b) => a.priority - b.priority
+    || (a.priority === 0 ? atCompare(requested.get(a.id), requested.get(b.id)) : 0)
+    || (a.priority === 2 ? (b.at - a.at || b.count - a.count) : (b.count - a.count || b.at - a.at))
+    || byID(a, b));
   const history = fitEvents(histories, router.settings.经历, true, audit.经历).sort((a, b) =>
     router.calendar.time(a.实际时间)[0] - router.calendar.time(b.实际时间)[0] || codepointCompare(a.事件ID, b.事件ID));
   const pending = view.pending.map(item => ({...historyItem(router, view, item.事件ID, present), 已经发生: true}));

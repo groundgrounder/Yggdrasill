@@ -5,7 +5,7 @@ import {applyCommands} from '../core/commands.mjs';
 import {conditionReferences} from '../core/conditions.mjs';
 import {dimensionKeys, resolveDomain} from '../core/fields.mjs';
 import {parseYaml, stringifyYaml} from '../core/yaml.mjs';
-import {codepointCompare, isMap} from '../core/utils.mjs';
+import {codepointCompare, isMap, isText} from '../core/utils.mjs';
 import {fromText} from './commands-parser.mjs';
 
 const has = (value, key) => Object.hasOwn(value ?? {}, key);
@@ -122,7 +122,64 @@ export function adaptOpeningCommands(commands, player, options = {}) {
   return result;
 }
 
-// 汇总当前方案下必须启用的角色组与原因：方案必需角色组、非可选的开场命令涉及角色、生效历史事件的核心参与者、玩家扮演组。
+const CONDITION_COMBINATORS = ['all', 'any', 'none'];
+
+function emptyMandatory() {
+  return {events: new Map(), groups: new Set()};
+}
+
+function mergeEventBranches(map, eventID, branchIDs) {
+  const existing = map.get(eventID);
+  if (!existing) {
+    map.set(eventID, new Set(branchIDs));
+  } else {
+    for (const branchID of branchIDs) existing.add(branchID);
+  }
+}
+
+// 沿用 core/conditions.mjs 的德摩根律规则，提取门槛下必经前置事件（含可选分支ID）与直接必选角色组。
+function extractMandatory(gate, negative = false) {
+  if (!isMap(gate) || Object.keys(gate).length !== 1) return emptyMandatory();
+  const [[type, value]] = Object.entries(gate);
+  if (type === '事件确认') {
+    const out = emptyMandatory();
+    if (!negative && isMap(value) && isText(value.事件ID)) {
+      const branches = isText(value.分支ID) ? [value.分支ID] : [];
+      out.events.set(value.事件ID, new Set(branches));
+    }
+    return out;
+  }
+  if (type === '角色启用') {
+    const out = emptyMandatory();
+    if (!negative && isMap(value) && isText(value.角色组ID)) out.groups.add(value.角色组ID);
+    return out;
+  }
+  if (!CONDITION_COMBINATORS.includes(type) || !Array.isArray(value) || !value.length) return emptyMandatory();
+  const neg = type === 'none' ? !negative : negative;
+  const children = value.map(child => extractMandatory(child, neg));
+  const all = (type === 'all' && !negative) || (type === 'any' && negative) || (type === 'none' && !negative);
+  const out = emptyMandatory();
+  if (all) {
+    for (const child of children) {
+      for (const [eventID, branches] of child.events) mergeEventBranches(out.events, eventID, branches);
+      for (const groupID of child.groups) out.groups.add(groupID);
+    }
+    return out;
+  }
+  const [first, ...rest] = children;
+  for (const [eventID, branches] of first.events) {
+    if (!rest.every(child => child.events.has(eventID))) continue;
+    const sharedBranches = new Set([...branches].filter(branchID =>
+      rest.every(child => child.events.get(eventID).has(branchID))));
+    out.events.set(eventID, sharedBranches);
+  }
+  for (const groupID of first.groups) {
+    if (rest.every(child => child.groups.has(groupID))) out.groups.add(groupID);
+  }
+  return out;
+}
+
+// 汇总当前方案下必须启用的角色组与原因：方案必需角色组、非可选的开场命令涉及角色、生效历史事件及其传递前置门槛依赖、玩家扮演组。
 // 返回 {角色组ID: [原因…]}；原因去重，顺序稳定。非预设开场白模式传 includeStatic: false 时不强加静态方案命令与必需角色组。
 export function requiredOpeningGroups({catalog = {}, planID = null, openingSpec = {}, choiceOverrides = {}, player = null,
   state = null, includeStatic = true} = {}) {
@@ -156,14 +213,59 @@ export function requiredOpeningGroups({catalog = {}, planID = null, openingSpec 
       }
     }
   }
+  const findBranchGate = (event, branchID) => {
+    if (!event || !isText(branchID)) return null;
+    const branches = Array.isArray(event.内容?.分支) ? event.内容.分支 : [];
+    return branches.find(item => item?.分支ID === branchID)?.门槛 ?? null;
+  };
   const plan = planID ? plans.get(planID) : null;
   const base = isMap(state?.开局?.历史选择) ? state.开局.历史选择
     : isMap(plan?.内容?.历史选择) ? plan.内容.历史选择 : {};
   const history = {...base, ...(isMap(choiceOverrides) ? choiceOverrides : {})};
-  for (const [eventID, branch] of Object.entries(history)) {
-    if (!branch || branch === '未发生') continue;
-    const event = events.get(eventID), name = event?.内容?.事件标题 ?? eventID;
-    for (const id of event?.内容?.核心参与者 ?? []) add(id, `前置历史事件「${name}」核心参与者`);
+  for (const [rootEventID, rootBranchID] of Object.entries(history)) {
+    if (!rootBranchID || rootBranchID === '未发生') continue;
+    const rootEvent = events.get(rootEventID), rootName = rootEvent?.内容?.事件标题 ?? rootEventID;
+    for (const id of rootEvent?.内容?.核心参与者 ?? []) add(id, `前置历史事件「${rootName}」核心参与者`);
+    const visitedEvents = new Set([rootEventID]);
+    const visitedBranches = new Set();
+    const queue = [];
+    const enqueue = (eventID, branches) => {
+      if (eventID === rootEventID) return;
+      queue.push({eventID, branches: new Set(branches)});
+    };
+    const rootGates = [rootEvent?.内容?.门槛, findBranchGate(rootEvent, rootBranchID)].filter(Boolean);
+    for (const gate of rootGates) {
+      const extracted = extractMandatory(gate);
+      for (const gid of extracted.groups) add(gid, `前置历史事件「${rootName}」门槛依赖`);
+      for (const [prereqID, branches] of extracted.events) enqueue(prereqID, branches);
+    }
+    while (queue.length) {
+      const {eventID: prereqID, branches} = queue.shift();
+      const prereq = events.get(prereqID), prereqName = prereq?.内容?.事件标题 ?? prereqID;
+      const gatesToCheck = [];
+      if (!visitedEvents.has(prereqID)) {
+        visitedEvents.add(prereqID);
+        for (const id of prereq?.内容?.核心参与者 ?? []) {
+          add(id, `前置历史事件「${rootName}」依赖的「${prereqName}」核心参与者`);
+        }
+        if (prereq?.内容?.门槛) gatesToCheck.push(prereq.内容.门槛);
+      }
+      const branchSet = new Set(branches);
+      const historyBranch = history[prereqID];
+      if (isText(historyBranch) && historyBranch !== '未发生') branchSet.add(historyBranch);
+      for (const branchID of branchSet) {
+        const key = `${prereqID}\0${branchID}`;
+        if (visitedBranches.has(key)) continue;
+        visitedBranches.add(key);
+        const branchGate = findBranchGate(prereq, branchID);
+        if (branchGate) gatesToCheck.push(branchGate);
+      }
+      for (const gate of gatesToCheck) {
+        const extracted = extractMandatory(gate);
+        for (const gid of extracted.groups) add(gid, `前置历史事件「${rootName}」依赖的「${prereqName}」门槛依赖`);
+        for (const [nextID, nextBranches] of extracted.events) enqueue(nextID, nextBranches);
+      }
+    }
   }
   if (player?.模式 === '扮演' && typeof player.扮演角色组 === 'string') add(player.扮演角色组, '玩家扮演角色组');
   return required;

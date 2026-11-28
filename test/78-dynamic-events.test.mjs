@@ -59,7 +59,7 @@ test('YG-DYN-01-A2：实际参与者 Schema 枚举与端到端路由召回（自
   assert.ok(!rpEnum.includes('玩家'), '扮演模式实际参与者不得包含 玩家');
   assert.ok(!rpEnum.includes('周岚'), '扮演模式未启用角色组不得进入实际参与者枚举');
 
-  // 3. 自建模式端到端：keeper.run 记入带 实际参与者 的动态事件，route() 在消息不提事件ID时凭 共同经历 召回
+  // 3. 自建模式端到端：keeper.run 记入带 实际参与者 的动态事件，route() 在消息不提事件ID时凭 近期动态 提权召回
   const selfScene = applyCommands(protocol, selfState, [
     {确认初始化: {角色组ID: '灯塔学徒'}},
     {写场景: {当前地点: {地标: '灯塔', 场景: '灯室'}, 在场: {灯塔学徒: true}}},
@@ -84,9 +84,9 @@ test('YG-DYN-01-A2：实际参与者 Schema 枚举与端到端路由召回（自
     摘要: '学徒与玩家在灯室定下守夜暗号。',
     实际时间: '潮历071年04月01日',
   });
-  assert.equal(selfRouted.audit.经历.选入.find(item => item.事件ID === '灯室立约')?.理由, '共同经历');
+  assert.equal(selfRouted.audit.经历.选入.find(item => item.事件ID === '灯室立约')?.理由, '近期动态');
 
-  // 4. 扮演模式端到端：共同经历（扮演角色组 + 同伴在场）与 在场者经历（仅扮演角色组在场）
+  // 4. 扮演模式端到端：前 1–2 条动态事件凭 近期动态 召回；超出限量（第 3 条更早动态事件）后落回 共同经历 / 在场者经历
   const rpScene = applyCommands(protocol, rpBase, [
     {确认初始化: {角色组ID: '灯塔学徒'}},
     {确认初始化: {角色组ID: '秦守'}},
@@ -107,9 +107,39 @@ test('YG-DYN-01-A2：实际参与者 Schema 枚举与端到端路由召回（自
   assert.ok(rpRoutedShared.context.事件?.已确认经历?.some(
     item => item.事件ID === '校灯夜谈' && item.摘要 === '灯塔学徒与秦守校对灯芯并谈及旧账。' && item.实际时间 === '潮历071年04月01日',
   ));
-  assert.equal(rpRoutedShared.audit.经历.选入.find(item => item.事件ID === '校灯夜谈')?.理由, '共同经历');
+  assert.equal(rpRoutedShared.audit.经历.选入.find(item => item.事件ID === '校灯夜谈')?.理由, '近期动态');
 
-  // 秦守离场后记入仅含扮演角色组的动态事件：凭 在场者经历 召回
+  // 后续再记入 2 条更新的动态事件：最新 2 条走 近期动态，更早的 校灯夜谈 落回 共同经历 仍正常召回
+  const rpRunShared2 = keeper.run(rpRunShared.state, full({
+    时间: {方式: '写日期', 日期: '潮历071年04月02日', 事件ID: ''},
+    在场: ['秦守'],
+    新情况: [{
+      事件ID: '修补灯罩',
+      摘要: '灯塔学徒与秦守加固了灯室防风罩。',
+      实际参与者: ['灯塔学徒', '秦守'],
+      结束事件串: '',
+      变化: [],
+    }],
+  }));
+  assert.deepEqual(rpRunShared2.失败, []);
+  const rpRunShared3 = keeper.run(rpRunShared2.state, full({
+    时间: {方式: '写日期', 日期: '潮历071年04月03日', 事件ID: ''},
+    在场: ['秦守'],
+    新情况: [{
+      事件ID: '重绘海图',
+      摘要: '灯塔学徒与秦守对照潮汐表重绘暗礁标注。',
+      实际参与者: ['灯塔学徒', '秦守'],
+      结束事件串: '',
+      变化: [],
+    }],
+  }));
+  assert.deepEqual(rpRunShared3.失败, []);
+  const rpRoutedSharedOverflow = route(router, rpRunShared3.state, ['海面一片安静。']);
+  assert.equal(rpRoutedSharedOverflow.audit.经历.选入.find(item => item.事件ID === '重绘海图')?.理由, '近期动态');
+  assert.equal(rpRoutedSharedOverflow.audit.经历.选入.find(item => item.事件ID === '修补灯罩')?.理由, '近期动态');
+  assert.equal(rpRoutedSharedOverflow.audit.经历.选入.find(item => item.事件ID === '校灯夜谈')?.理由, '共同经历');
+
+  // 秦守离场后记入仅含扮演角色组的动态事件：前 2 条走 近期动态，超限量后旧动态事件落回 在场者经历
   const rpRunSolo = keeper.run(rpRunShared.state, full({
     在场: [],
     新情况: [{
@@ -125,7 +155,36 @@ test('YG-DYN-01-A2：实际参与者 Schema 枚举与端到端路由召回（自
   assert.ok(rpRoutedSolo.context.事件?.已确认经历?.some(
     item => item.事件ID === '独守孤灯' && item.摘要 === '灯塔学徒独自擦拭镜面并记下潮汐刻度。',
   ));
-  assert.equal(rpRoutedSolo.audit.经历.选入.find(item => item.事件ID === '独守孤灯')?.理由, '在场者经历');
+  assert.equal(rpRoutedSolo.audit.经历.选入.find(item => item.事件ID === '独守孤灯')?.理由, '近期动态');
+
+  const rpRunSolo2 = keeper.run(rpRunSolo.state, full({
+    时间: {方式: '写日期', 日期: '潮历071年04月02日', 事件ID: ''},
+    在场: [],
+    新情况: [{
+      事件ID: '拭灯记事',
+      摘要: '灯塔学徒独自校准镜片焦距。',
+      实际参与者: ['灯塔学徒'],
+      结束事件串: '',
+      变化: [],
+    }],
+  }));
+  assert.deepEqual(rpRunSolo2.失败, []);
+  const rpRunSolo3 = keeper.run(rpRunSolo2.state, full({
+    时间: {方式: '写日期', 日期: '潮历071年04月03日', 事件ID: ''},
+    在场: [],
+    新情况: [{
+      事件ID: '观潮手记',
+      摘要: '灯塔学徒在值守簿记下清晨涨潮高度。',
+      实际参与者: ['灯塔学徒'],
+      结束事件串: '',
+      变化: [],
+    }],
+  }));
+  assert.deepEqual(rpRunSolo3.失败, []);
+  const rpRoutedSoloOverflow = route(router, rpRunSolo3.state, ['晨雾渐散。']);
+  assert.equal(rpRoutedSoloOverflow.audit.经历.选入.find(item => item.事件ID === '观潮手记')?.理由, '近期动态');
+  assert.equal(rpRoutedSoloOverflow.audit.经历.选入.find(item => item.事件ID === '拭灯记事')?.理由, '近期动态');
+  assert.equal(rpRoutedSoloOverflow.audit.经历.选入.find(item => item.事件ID === '独守孤灯')?.理由, '在场者经历');
 
   // 5. 扮演模式拒绝 '玩家' 与未启用角色组（Schema 拒绝 + toCommands 转换层防错）
   for (const [label, badParticipants] of [['扮演模式填玩家', ['玩家']], ['未启用角色组', ['周岚']]]) {
