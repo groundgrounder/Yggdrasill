@@ -3113,3 +3113,95 @@ assert.equal(globals['世界树·记账']?.世界树全貌, false);
 
 await restoreChat();
 console.log('46 YG-TREE-VIEW-01：本局→世界树严格懒加载与缓存复用、迷雾零剧透、设置二次确认取消回退/确认持久化与全貌状态叠加全通过');
+
+// ---------- 47. YG-LIFE-01：角色局内 存亡 生命周期、动态 体貌变化 路由覆写、upcoming 防饿死与唯一装备事实 ----------
+globals = {'世界树·记账': {方式: '同一模型', 应答格式: '提示词', 尝试次数: 1, 调试: false, 每楼记录: true}};
+serverGlobals = clone(globals);
+chat.splice(1);
+await emit('message_deleted', 1);
+// 第 0 楼处于 潮历071年04月01日，秦守讲旧事为候选且核心参与者含秦守与灯塔学徒
+assert.equal(protocol.eventStatus(record(0).本局, '秦守讲旧事').状态, '候选');
+keeperReplies.push(JSON.stringify({
+  时间: {方式: '不变', 日期: '', 事件ID: ''},
+  地点: {地标: '', 场景: ''},
+  在场: ['灯塔学徒', '秦守'],
+  发生的事件: [],
+  新情况: [{
+    事件ID: '灯塔夜变',
+    摘要: '秦守在暗礁事故中身故，灯塔学徒左眉留下一道新疤。',
+    实际参与者: ['灯塔学徒', '秦守'],
+    结束事件串: '',
+    变化: [
+      {路径: '角色.秦守.存亡', 操作: '设定', 值: '已故'},
+      {路径: '角色.灯塔学徒.体貌变化', 操作: '新增', 值: '左眉一道新疤'},
+    ],
+  }],
+}));
+await send('海风卷起巨浪。', '秦守为了护灯坠落礁石身故，灯塔学徒被碎玻璃划伤左眉。');
+const state47Dead = record(2).本局;
+assert.equal(state47Dead.角色.秦守.存亡, '已故');
+assert.equal(state47Dead.角色.秦守.在场, false, '写入存亡已故后必须自动离场');
+assert.equal(state47Dead.角色.秦守.所在, '灯塔', '自动离场应保留离场前地标');
+assert.deepEqual(state47Dead.角色.灯塔学徒.体貌变化, ['左眉一道新疤']);
+assert.match(floorText(2), /存亡 存续→已故/);
+assert.match(floorText(2), /体貌变化 \+左眉一道新疤/);
+assert.deepEqual(protocol.eventStatus(state47Dead, '秦守讲旧事'), {状态: '不适用', 原因: '核心参与者已故或退场'});
+assert.throws(() => protocol.writeScene(state47Dead, {在场: {秦守: true}}), error => error?.code === '协议.场景');
+// 路由上下文透传体貌变化，并包含覆写稳定体貌与已故约束规则
+await emit('GENERATION_AFTER_COMMANDS', 'normal', generationOptions, false);
+assert.match(content(), /体貌变化:\n\s+- 左眉一道新疤/);
+assert.match(content(), /覆写静态档案“稳定体貌”/);
+assert.match(content(), /“存亡”为“已故”或“退场”/);
+// 玩家面板「不在场」包含秦守且带「已故」徽章
+await emit('button:本局');
+const panel47Dead = popupNodes.at(-1).text();
+assert.match(panel47Dead, /不在场/);
+assert.match(panel47Dead, /秦守/);
+assert.match(panel47Dead, /已故/);
+// 显式写回存续后恢复候选且允许再次写入在场
+const revived47 = applyCommands(protocol, state47Dead, [
+  {动态事件: {事件ID: '奇迹生还', 摘要: '秦守被渔船救回。', 实际参与者: ['秦守'], 变化: [{路径: '角色.秦守.存亡', 操作: '设定', 值: '存续'}]}},
+]);
+assert.deepEqual(revived47.失败, []);
+assert.equal(protocol.eventStatus(revived47.state, '秦守讲旧事').状态, '候选');
+assert.equal(protocol.writeScene(revived47.state, {在场: {秦守: true}}).state.角色.秦守.在场, true);
+// 合成内存目录验证 upcoming() 防饿死与世界书唯一装备持有事实
+const synthCat47 = clone(router.catalog);
+synthCat47.entries.装备.push({
+  id: '潮汐号角',
+  内容: {装备ID: '潮汐号角', 名称: '潮汐号角', 唯一: true, 说明: '灯塔传承的唯一铜角。'},
+});
+for (let i = 1; i <= 16; i++) {
+  const id = `阻断测试${String(i).padStart(2, '0')}`;
+  synthCat47.events.push({
+    id,
+    内容: {
+      事件ID: id, 事件概要: `门槛未满足测试 ${i}。`, 主类型: '日常', 标签: ['灯塔'], 事件结果: ['关系变化'],
+      触发时间: {最早: '潮历071年04月01日', 最晚: '潮历071年04月90日'},
+      确认策略: '条件确认', 核心参与者: ['灯塔学徒'],
+      门槛: {事件确认: {事件ID: '出师考核', 分支ID: '通过'}},
+      默认分支: '默认', 分支: [{分支ID: '默认', 分支条件: '触发。', 分支结果: '完成。'}],
+    },
+  });
+}
+const synthProto47 = createProtocol({catalog: synthCat47, decl: router.decl});
+const synthKeeper47 = createBookkeeper({protocol: synthProto47, catalog: synthCat47, decl: router.decl});
+let synthState47 = applyCommands(synthProto47, seal(synthProto47, face.开局), [
+  ...face.开场命令,
+  {动态事件: {事件ID: '获赐号角', 摘要: '秦守获赐潮汐号角。', 实际参与者: ['秦守'], 变化: [
+    {路径: '角色.秦守.装备.潮汐号角', 操作: '新增', 值: {状态: '完好', 位置: '腰间'}},
+  ]}},
+]).state;
+const scope47 = synthKeeper47.upcoming(synthState47);
+assert.ok(scope47.later.some(item => item.event.id === '大雾之夜'), '16 个窗口内不适用事件不得饿死未来未到事件');
+assert.ok(scope47.later.every(item => item.status.状态 === '未到'), 'upcoming.later 必须只含真正未到事件');
+assert.equal(scope47.blocked.length, 8, 'upcoming.blocked 应独立收集窗口内不适用事件并受上限约束');
+const req47 = synthKeeper47.request(synthState47, {narration: '海风平息。'});
+assert.match(req47.prompts[0].content, /窗口内暂不可确认事件:/);
+assert.match(req47.prompts[0].content, /不可直接确认（门槛未满足）/);
+assert.match(req47.prompts[0].content, /当前持有唯一装备:[\s\S]*潮汐号角[\s\S]*秦守/);
+assert.match(req47.prompts[0].content, /角色\.<角色组ID>\.存亡：/);
+assert.match(req47.prompts[0].content, /角色\.<角色组ID>\.体貌变化：/);
+
+await restoreChat();
+console.log('47 YG-LIFE-01：角色存亡自动离场/退候选/拒拉回/复活恢复、体貌变化路由覆写与每楼摘要、upcoming 防饿死与唯一装备事实全通过');

@@ -2,6 +2,7 @@
 // 本文件不依赖酒馆的全局，可在 node 中测试。记账一方能看到未到的事件，它不写正文，不会剧透。
 import {applyCommands} from '../core/commands.mjs';
 import {eventStatus} from '../core/protocol.mjs';
+import {isRoleAlive} from '../core/protocol/history.mjs';
 import {createCalendar} from '../core/calendar.mjs';
 import {resolveDomain} from '../core/fields.mjs';
 import {formatCalendar, writableFields, locationList} from '../core/text.mjs';
@@ -9,7 +10,7 @@ import {stringifyYaml} from '../core/yaml.mjs';
 import {codepointCompare, isMap} from '../core/utils.mjs';
 import {bookkeepingMeta, failure, sameSnapshot, sanitizeRaw, sanitizeText} from './records.mjs';
 
-const UPCOMING = 15;
+const UPCOMING = 15, BLOCKED = 8;
 // 事件与分支是引用而不是封闭枚举：由转换层按所属事件核对，才能把“未知引用”与“JSON 形状/枚举错误”分开。
 const REFERENCE_PATHS = new Set(['时间.事件ID', '发生的事件[].事件ID', '发生的事件[].分支ID']);
 const joinPath = (path, key) => path ? `${path}.${key}` : key;
@@ -50,9 +51,9 @@ const RULES = `你是本局的记账员，不是叙述者。读最新的一段�
 
 - 时间：没有过去时间，方式填“不变”。正文写出了具体日期，或能算出日期，填“写日期”。正文停在某个将到事件开始的那一刻，填“到事件开始”并填事件ID。正文已经越过某个将到事件、写到了它之后，填“越过事件”并填事件ID；跨过好几个事件时，填正文确实写到其后的最远一个。拿不准时宁早勿晚。
 - 地点：地标从地点列表中选，场景是一个短语；没有换场，地标留空。
-- 在场：正文结束时在场的全部角色组，扮演角色组不填。
-- 发生的事件：只填候选、待登记与将到的事件中，正文写明确实发生了的，并选所走的分支。待登记事件只能填协议给出的分支；只被提到、计划要做、还没发生的不填。
-- 新情况：宁缺毋滥，日常寒暄、普通赶路、无后果闲聊一律不记；只记候选与将到事件之外、会留下长期结果、重要约定、冲突、受伤、得失物品、关系转变或影响后续行为的独立事件（每轮通常 0 条）。新情况每项的“事件ID”与“摘要”必填且非空，事件ID须为新拟简短词组，不得与任何预设事件ID重名。“实际参与者”填实际参与该事件的已启用角色组（自建模式含自己时填“玩家”，扮演模式填扮演角色组ID）；“结束事件串”仅在正文使某个“进行中事件串”提前中止或收尾时填其事件串ID，否则填空字符串。“变化”可为空列表（仅在确有长期叙事意义但无对应可写字段时留空）；路径与操作只用可写字段中的，ID 只用已有的、世界书里没有的不瞎编，装备路径可写世界书装备或本局已声明的自定义装备，装备的值写作“状态/位置”（例如“完好/随身”）；移交唯一自定义装备或物品给他人时，须在“变化”中同时移除原持有者并向新持有者新增或设定；若正文已实质改变了某项已声明的剧情标记、角色关系、所在、能力或装备，按正文事实据实填写；将到事件已安排好的成长与结果不要提前另记。
+- 在场：正文结束时在场的全部存活角色组，扮演角色组及已故或退场角色不填。
+- 发生的事件：只填候选、待登记与将到的事件中，正文写明确实发生了的，并选所走的分支。待登记事件只能填协议给出的分支；“窗口内暂不可确认事件”当前门槛未满足或核心参与者已故/退场，除非本轮前置事件同时发生使门槛成立，否则不可填入“发生的事件”；只被提到、计划要做、还没发生的不填。
+- 新情况：宁缺毋滥，日常寒暄、普通赶路、无后果闲聊一律不记；只记候选与将到事件之外、会留下长期结果、重要约定、冲突、受伤、得失物品、关系转变、角色死亡/退场、长期体貌变化或影响后续行为的独立事件（每轮通常 0 条）。新情况每项的“事件ID”与“摘要”必填且非空，事件ID须为新拟简短词组，不得与任何预设事件ID重名。“实际参与者”填实际参与该事件的已启用角色组（自建模式含自己时填“玩家”，扮演模式填扮演角色组ID）；“结束事件串”仅在正文使某个“进行中事件串”提前中止或收尾时填其事件串ID，否则填空字符串。“变化”可为空列表（仅在确有长期叙事意义但无对应可写字段时留空）；路径与操作只用可写字段中的，ID 只用已有的、世界书里没有的不瞎编，装备路径可写世界书装备或本局已声明的自定义装备，装备的值写作“状态/位置”（例如“完好/随身”）；世界书声明唯一（唯一: true）的装备对新持有者执行新增或设定时，协议会自动剥离原持有者（先移除原主再新增亦等价）；本局自定义装备无内建唯一约束，移交唯一自定义装备或物品给他人时，须在“变化”中同时移除原持有者并向新持有者新增或设定；角色在正文内明确死亡或永久退场时设“角色.<角色组ID>.存亡”为“已故”或“退场”（协议自动离场），出现与静态稳定体貌冲突的长期外伤、残缺、易容、变装或重塑时用“角色.<角色组ID>.体貌变化”新增或移除；若正文已实质改变了某项已声明的剧情标记、角色关系、所在、能力或装备，按正文事实据实填写；将到事件已安排好的成长与结果不要提前另记。
 - 没有的项填空列表或空字符串。`;
 
 const EXCLUDED_REF_LIBS = new Set(['地点', '装备', '角色组']);
@@ -93,13 +94,25 @@ export function createBookkeeper({protocol, catalog, decl}) {
     .filter(chain => chainStatusOf(state, chain.id) === '进行中');
   const statusOf = (state, id) => { try { return eventStatus(protocol, state, id); } catch { return {状态: '异常'}; } };
 
-  // 候选全收；未到与不适用按最早的起点取最近的若干个。
+  // 候选全收；未到仅收真正“未到”防被大量不适用事件饿死；窗口内“不适用”拆入 blocked 并标注原因。
   function upcoming(state) {
-    const items = catalog.events.map(event => ({event, status: statusOf(state, event.id)}));
+    let readStatus = id => statusOf(state, id);
+    try {
+      const view = protocol.createReadView(state);
+      readStatus = id => { try { return view.eventStatus(id); } catch { return {状态: '异常'}; } };
+    } catch {}
+    const items = catalog.events.map(event => ({event, status: readStatus(event.id)}));
     const candidates = items.filter(item => item.status.状态 === '候选');
-    const later = items.filter(item => ['未到', '不适用'].includes(item.status.状态) && windowOf(item.event.id))
-      .sort((a, b) => windowOf(a.event.id).start - windowOf(b.event.id).start || codepointCompare(a.event.id, b.event.id)).slice(0, UPCOMING);
-    return {candidates, later};
+    const byStart = (a, b) => windowOf(a.event.id).start - windowOf(b.event.id).start || codepointCompare(a.event.id, b.event.id);
+    const later = items.filter(item => item.status.状态 === '未到' && windowOf(item.event.id))
+      .sort(byStart).slice(0, UPCOMING);
+    const nowInterval = calendar.time(state.世界?.当前时间);
+    const blocked = items.filter(item => {
+      if (item.status.状态 !== '不适用') return false;
+      const win = windowOf(item.event.id);
+      return Boolean(win && nowInterval && nowInterval[1] > win.start);
+    }).sort(byStart).slice(0, BLOCKED);
+    return {candidates, later, blocked};
   }
 
   const itemOf = ({event, status}) => {
@@ -109,6 +122,11 @@ export function createBookkeeper({protocol, catalog, decl}) {
       分支: content.分支.filter(branch => branches.includes(branch.分支ID)).map(branch => ({分支ID: branch.分支ID, 分支条件: branch.分支条件}))};
   };
 
+  const blockedItemOf = item => ({
+    ...itemOf(item),
+    当前状态: `不可直接确认（${item.status?.原因 ?? '门槛未满足'}）`,
+  });
+
   // 待登记事件只带协议已选定的分支；标题与概要取所属事件，供记账员在正文中认出它。
   const pendingItemOf = item => {
     const content = events.get(item.事件ID)?.内容 ?? {};
@@ -117,13 +135,14 @@ export function createBookkeeper({protocol, catalog, decl}) {
       分支: {分支ID: item.分支ID, ...(branch?.分支条件 ? {分支条件: branch.分支条件} : {})}};
   };
 
-  function schema(state, {candidates, later}) {
+  function schema(state, {candidates, later, blocked = []}) {
     // 协议已认定的“待登记”事件不进入 upcoming 的候选/将到视图，但正文写到它们时可以确认；只并入 Schema 的可确认引用。
     const pending = protocol.pendingEvents(state);
-    const ids = [...new Set([...pending.map(item => item.事件ID), ...candidates.map(item => item.event.id), ...later.map(item => item.event.id)])];
+    const ids = [...new Set([...pending.map(item => item.事件ID), ...candidates.map(item => item.event.id),
+      ...later.map(item => item.event.id), ...blocked.map(item => item.event.id)])];
     const branches = [...new Set([...pending.map(item => item.分支ID),
-      ...[...candidates, ...later].flatMap(item => itemOf(item).分支.map(branch => branch.分支ID))])].filter(Boolean);
-    const roleplay = roleplayOf(state), present = enabled(state).filter(id => id !== roleplay);
+      ...[...candidates, ...later, ...blocked].flatMap(item => itemOf(item).分支.map(branch => branch.分支ID))])].filter(Boolean);
+    const roleplay = roleplayOf(state), present = enabled(state).filter(id => id !== roleplay && isRoleAlive(state, id));
     const participants = roleplay ? enabled(state) : [...enabled(state), '玩家'];
     const ongoingChainIDs = ongoingChains(state).map(chain => chain.id);
     const places = catalog.entries?.地点?.map(entry => entry.id) ?? [];
@@ -156,12 +175,14 @@ export function createBookkeeper({protocol, catalog, decl}) {
   const locationField = Array.isArray(catalog.entries?.地点) && catalog.entries.地点.length > 0
     ? '\n角色.<角色组ID>.所在：设定；<地点ID>（仅用于不在场角色位置变更）'
     : '';
+  const lifecycleFields = '\n角色.<角色组ID>.存亡：设定；存续 / 已故 / 退场（角色死亡或永久退场时设为已故或退场并自动离场，复活或回归时可设回存续）'
+    + '\n角色.<角色组ID>.体貌变化：新增、移除；文本（记录与静态稳定体貌冲突的外伤、残缺、易容、变装、重塑等长期外貌变化，恢复时移除）';
 
   // 返回 generateRaw 的 ordered_prompts 与 json_schema。
   function request(state, {input = '', narration, hint = ''}) {
     const scope = upcoming(state), roleplay = roleplayOf(state), pending = protocol.pendingEvents(state);
     const customEquips = Array.isArray(state.开局?.玩家?.自定义装备) ? state.开局.玩家.自定义装备 : [];
-    const customEquipHolders = name => {
+    const equipHoldersOf = name => {
       const roles = state.角色 ?? {};
       const roleIDs = Object.keys(roles).sort((a, b) => a === '玩家' ? -1 : b === '玩家' ? 1 : codepointCompare(a, b));
       const holders = [];
@@ -174,23 +195,35 @@ export function createBookkeeper({protocol, catalog, decl}) {
       }
       return holders;
     };
+    const heldUniqueEquips = (catalog.entries?.装备 ?? [])
+      .filter(entry => entry?.内容?.唯一 === true)
+      .sort((a, b) => codepointCompare(a.id, b.id))
+      .map(entry => ({装备ID: entry.id, 当前持有: equipHoldersOf(entry.id)}))
+      .filter(item => item.当前持有.length > 0);
+    const inactiveRoles = [
+      ...enabled(state).filter(id => !isRoleAlive(state, id)).sort(codepointCompare),
+      ...(!roleplay && !isRoleAlive(state, '玩家') ? ['玩家'] : []),
+    ].map(id => ({角色组ID: id, 存亡: state.角色?.[id]?.存亡}));
     const facts = {
       当前时间: state.世界.当前时间, 当前地点: state.世界.当前地点 ?? '未写',
-      在场: enabled(state).filter(id => id !== roleplay && state.角色?.[id]?.在场 === true), 扮演角色组: roleplay ?? '无（自建玩家）',
+      在场: enabled(state).filter(id => id !== roleplay && isRoleAlive(state, id) && state.角色?.[id]?.在场 === true), 扮演角色组: roleplay ?? '无（自建玩家）',
+      ...(inactiveRoles.length ? {已故或退场角色: inactiveRoles} : {}),
       纪年: formatCalendar(decl.calendar),
       进行中事件串: ongoingChains(state).map(chain => ({事件串ID: chain.id, 概述: chain.内容?.概述 ?? ''})),
       候选事件: scope.candidates.map(itemOf), 待登记事件: pending.map(pendingItemOf),
       将到的事件: scope.later.map(itemOf),
+      ...(scope.blocked.length ? {窗口内暂不可确认事件: scope.blocked.map(blockedItemOf)} : {}),
+      ...(heldUniqueEquips.length ? {当前持有唯一装备: heldUniqueEquips} : {}),
       ...(customEquips.length ? {自定义装备: customEquips.map(item => ({
         名称: item.名称,
         说明: item.说明,
-        当前持有: customEquipHolders(item.名称),
+        当前持有: equipHoldersOf(item.名称),
       }))} : {}),
     };
     const customEquipField = customEquips.length
       ? `\n角色.<角色组ID>.装备.<自定义装备名称>：新增、设定、移除；状态为 ${resolveDomain('词表.装备状态', decl).join(' / ')}，写作“状态/位置”（仅限本局已声明自定义装备：${customEquips.map(item => item.名称).join(' / ')}）`
       : '';
-    const system = `${RULES}\n\n## 本局\n${stringifyYaml(facts)}\n## 地点列表\n${locationList(catalog)}${referenceSection}\n\n## 可写字段\n${writableFields(decl)}${locationField}${customEquipField}`;
+    const system = `${RULES}\n\n## 本局\n${stringifyYaml(facts)}\n## 地点列表\n${locationList(catalog)}${referenceSection}\n\n## 可写字段\n${writableFields(decl)}${locationField}${customEquipField}${lifecycleFields}`;
     const user = `## 玩家的输入\n${input || '（无）'}\n\n## 要记账的正文\n${narration}${hint ? `\n\n## 上一次填写的问题，请改正\n${hint}` : ''}`;
     return {prompts: [{role: 'system', content: system}, {role: 'user', content: user}], schema: {name: '世界树记账', value: schema(state, scope), strict: true}};
   }
@@ -231,9 +264,10 @@ export function createBookkeeper({protocol, catalog, decl}) {
       cursor = day;
     };
     // 在场差异先算：同回合新角色的确认初始化必须先于事件推进，按事件前状态选择档案。
-    const listed = new Set((result?.在场 ?? []).filter(id => groups.has(id) && id !== roleplay));
+    const alive = new Set(enabled(state).filter(id => id !== roleplay && isRoleAlive(state, id)));
+    const listed = new Set((result?.在场 ?? []).filter(id => alive.has(id)));
     const presence = {}, leaving = [];
-    for (const id of enabled(state).filter(id => id !== roleplay)) {
+    for (const id of alive) {
       const was = state.角色?.[id]?.在场 === true;
       if (listed.has(id) !== was) {
         presence[id] = listed.has(id);
@@ -241,7 +275,7 @@ export function createBookkeeper({protocol, catalog, decl}) {
       }
     }
     // 显式确认的角色组在出场前由程序确认初始化。
-    for (const id of [...Object.keys(presence).filter(id => presence[id]), ...(roleplay ? [roleplay] : [])])
+    for (const id of [...Object.keys(presence).filter(id => presence[id]), ...(roleplay && isRoleAlive(state, roleplay) ? [roleplay] : [])])
       if (state.角色?.[id]?.已初始化 !== true && (groups.get(id)?.内容?.初始化方式 ?? '显式确认') === '显式确认')
         commands.push({确认初始化: {角色组ID: id}});
     const occurrences = [];

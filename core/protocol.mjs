@@ -303,6 +303,7 @@ export function createProtocol({catalog: sourceCatalog, decl: sourceDecl, onChec
       if (id !== '玩家' && !groups.has(id)) fail('协议.参数', `在场角色组不存在：${id}`);
       if (typeof value !== 'boolean') fail('协议.参数', `在场须为布尔：${id}`);
       if (!isEnabled(id, draft) || id === roleplay) fail('协议.场景', `在场角色组不合法：${id}`);
+      if (value && !history.isRoleAlive(draft, id)) fail('协议.场景', `已故或退场角色不能写入在场：${id}`);
       const run = getOwn(draft.角色, id) ?? {};
       if (!own(draft.角色, id)) setOwn(draft.角色, id, run);
       if (value && run.在场 !== true && !hasAppeared(draft, id)) {

@@ -1,9 +1,14 @@
 import {conditionReferences, evaluateCondition} from '../conditions.mjs';
+import {ROLE_LIFE_STATES} from '../contract.mjs';
 import {resolveDomain} from '../fields.mjs';
 import {codepointCompare, has, isMap, isText, list, pairs} from '../utils.mjs';
 import {clone, getOwn, own, setOwn} from './changes.mjs';
 
 const DEBUT_PREFIX = '初次登场·';
+
+export function isRoleAlive(state, id) {
+  return !['已故', '退场'].includes(getOwn(state?.角色, id)?.存亡);
+}
 
 export function createHistoryTools({catalog, decl, calendar, groups, events, chains, locations, validation, fail,
   isEnabled, resolveProfile, changeTools}) {
@@ -14,10 +19,14 @@ export function createHistoryTools({catalog, decl, calendar, groups, events, cha
   const dimensions = decl.ability?.维度 ?? {};
 
   function presentIDs(state) {
-    const result = new Set(Object.entries(state?.角色 ?? {}).filter(([, value]) => value?.在场 === true).map(([id]) => id));
+    const result = new Set(Object.entries(state?.角色 ?? {})
+      .filter(([id, value]) => value?.在场 === true && isRoleAlive(state, id))
+      .map(([id]) => id));
     const player = state?.开局?.玩家;
-    if (state?.世界?.当前地点 && player?.模式 === '扮演') result.add(player.扮演角色组);
-    if (state?.世界?.当前地点 && player?.模式 === '自建') result.add('玩家');
+    if (state?.世界?.当前地点 && player?.模式 === '扮演' && isRoleAlive(state, player.扮演角色组))
+      result.add(player.扮演角色组);
+    if (state?.世界?.当前地点 && player?.模式 === '自建' && isRoleAlive(state, '玩家'))
+      result.add('玩家');
     return result;
   }
 
@@ -39,6 +48,7 @@ export function createHistoryTools({catalog, decl, calendar, groups, events, cha
 
   function readRoleField(state, id, field) {
     if (field === '所在') return readLocation(state, id);
+    if (field === '存亡') return getOwn(getOwn(state?.角色, id), '存亡') ?? ROLE_LIFE_STATES[0];
     const parts = field.split('.');
     let schema = getOwn(decl.variables?.角色, parts[0]), value = getOwn(getOwn(state?.角色, id), parts[0]);
     if (!schema) return undefined;
@@ -197,7 +207,7 @@ export function createHistoryTools({catalog, decl, calendar, groups, events, cha
       for (const event of ordered) {
         if (skipped.has(event.id) || solved.has(event.id) || own(draft.事件, event.id)) continue;
         if (event.内容?.确认策略 === '仅作候选'
-          || list(event.内容?.核心参与者).some(id => !isEnabled(id, draft))) continue;
+          || list(event.内容?.核心参与者).some(id => !isEnabled(id, draft) || !isRoleAlive(draft, id))) continue;
         const context = {世界: {当前时间: event.内容.触发时间.最晚}};
         if (event.内容?.门槛 && evaluateOn(draft, event.内容.门槛, context) !== true) continue;
         const forced = getOwn(choices, event.id);
@@ -272,11 +282,13 @@ export function createHistoryTools({catalog, decl, calendar, groups, events, cha
     if (pendingItem) return {状态: '待登记', 分支ID: pendingItem.分支ID};
     const event = events.get(eventID);
     if (!event || !state?.开局?.已封卷 || !calendar.time(state?.世界?.当前时间)) return {状态: '未到'};
-    if (list(event.内容?.核心参与者).some(id => !isEnabled(id, state))) return {状态: '已排除'};
+    const coreParticipants = list(event.内容?.核心参与者);
+    if (coreParticipants.some(id => !isEnabled(id, state))) return {状态: '已排除'};
     const now = calendar.time(state.世界.当前时间), {earliest, latest} = eventRange(event);
-    if (now[1] <= earliest[0]) return {状态: '未到'};
     if (now[0] >= latest[1]) return {状态: '已排除'};
     const effective = preparedEffective ?? effectiveState(state);
+    if (coreParticipants.some(id => !isRoleAlive(effective, id))) return {状态: '不适用', 原因: '核心参与者已故或退场'};
+    if (now[1] <= earliest[0]) return {状态: '未到'};
     const timeContext = clone(effective);
     timeContext.世界.当前时间 = state.世界.当前时间;
     if (event.内容?.门槛 && evaluateOn(effective, event.内容.门槛, timeContext) !== true) return {状态: '不适用'};
@@ -582,7 +594,7 @@ export function createHistoryTools({catalog, decl, calendar, groups, events, cha
     return state;
   }
 
-  return {presentIDs, readLocation, conditionLeaf, evaluateOn, writeRecord, solveHistory, settleState,
+  return {isRoleAlive, presentIDs, readLocation, conditionLeaf, evaluateOn, writeRecord, solveHistory, settleState,
     findPending, effectiveState, chainStatusFromState, branchCondition, statusOn, validateParticipants,
     exclusionCheck, profileSeed, mergeProfileSeed, initialize, automaticInitialize, seal};
 }

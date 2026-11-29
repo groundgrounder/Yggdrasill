@@ -68,7 +68,8 @@ export function createView({protocol, catalog, decl, keeper}) {
   const dimensions = Object.keys(decl.ability?.维度 ?? {}), variables = decl.variables?.角色 ?? {};
   const short = text => String(text ?? '未写').replace(decl.calendar.前缀, '');
   const placeOf = state => { const place = state?.世界?.当前地点; return place ? `${place.地标}${place.场景 ? `·${place.场景}` : ''}` : '未写'; };
-  const presentOf = state => Object.entries(state?.角色 ?? {}).filter(([, run]) => run?.在场 === true).map(([id]) => id);
+  const presentOf = state => Object.entries(state?.角色 ?? {})
+    .filter(([, run]) => run?.在场 === true && !['已故', '退场'].includes(run?.存亡)).map(([id]) => id);
   const selfOf = state => state?.开局?.玩家?.模式 === '扮演' ? state.开局.玩家.扮演角色组 : '玩家';
   const nameOf = (state, id) => {
     if (id === '玩家') return state?.开局?.玩家?.档案?.姓名 ?? '玩家';
@@ -111,12 +112,14 @@ export function createView({protocol, catalog, decl, keeper}) {
         ? `${item.名称}（${item.说明}；限制：${item.限制}）`
         : `${item.名称}（${item.说明}）`)]);
     }
+    const life = run.存亡;
+    const inactive = life === '已故' || life === '退场';
     for (const [key, value] of Object.entries(run)) {
-      if (HIDDEN.has(key) || dimensions.includes(key) || empty(value)) continue;
+      if (HIDDEN.has(key) || key === '存亡' || dimensions.includes(key) || empty(value)) continue;
       if (Array.isArray(value) && value.length > FOLD) children.push({标题: key, 标记: [`${value.length} 条`], 行: value.map(String)});
       else items.push([key, chips(state, value, key)]);
     }
-    return {标题: nameOf(state, id), 标记: [age !== null && `${age} 岁`, profile?.档案ID, self && id !== '玩家' && '玩家扮演'].filter(Boolean),
+    return {标题: nameOf(state, id), 标记: [age !== null && `${age} 岁`, profile?.档案ID, self && id !== '玩家' && '玩家扮演', inactive && life].filter(Boolean),
       展开: open, 项: items, ...(items.length || children.length ? {} : {行: ['（无记录）']}), 子段: children};
   }
 
@@ -147,7 +150,9 @@ export function createView({protocol, catalog, decl, keeper}) {
     const allPresent = view.presentIDs();
     const present = allPresent.filter(id => id !== self);
     const relevantActors = new Set([self, ...allPresent]);
-    const known = [...groups.keys()].filter(id => id !== self && !present.includes(id) && view.enabled(id) && current.角色?.[id]?.已初始化 === true);
+    const isInactive = id => ['已故', '退场'].includes(current.角色?.[id]?.存亡);
+    const known = [...groups.keys()].filter(id => id !== self && !present.includes(id) && view.enabled(id)
+      && (current.角色?.[id]?.已初始化 === true || isInactive(id)));
     const occurred = chain => (chain.内容?.事件 ?? []).filter(id => current.事件?.[id]?.状态 === 1).map(id => titleOf(id));
     const isRelevantOngoing = chain => (chain.内容?.事件 ?? [])
       .filter(id => current.事件?.[id]?.状态 === 1)
@@ -214,7 +219,8 @@ export function createView({protocol, catalog, decl, keeper}) {
       {标题: '事件', 标记: [`${catalog.events.length} 件`], 子段: [...chains, {标题: '不在事件串中', 表: table(view, loose)},
         ...(dynamic.length ? [{标题: '动态事件', 项: dynamic}] : [])]},
       {标题: '记账员看到的事件', 项: [['候选', scope.candidates.length ? scope.candidates.map(item => item.event.id) : '无'],
-        ['将到', scope.later.length ? scope.later.map(item => item.event.id) : '无']]},
+        ['将到', scope.later.length ? scope.later.map(item => item.event.id) : '无'],
+        ...(scope.blocked?.length ? [['暂不可确认', scope.blocked.map(item => item.event.id)]] : [])]},
       {标题: '各楼', 标记: [`${floors.length} 楼`], 子段: floorSections},
       {标题: '本局原文', 原文: stringifyYaml({世界: current.世界, 角色: current.角色, 事件: current.事件})}];
   }
@@ -246,6 +252,12 @@ export function createView({protocol, catalog, decl, keeper}) {
         changes.push([line, line]);
       }
       return changes;
+    }
+    if (key === '存亡') {
+      const from = before ?? '存续', to = after ?? '存续';
+      if (from === to) return [];
+      const line = `存亡 ${from}→${to}`;
+      return [[line, line]];
     }
     const line = `${key} ${before ?? '无'}→${after ?? '无'}`;
     return [[line, line]];

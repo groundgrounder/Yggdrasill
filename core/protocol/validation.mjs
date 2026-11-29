@@ -1,7 +1,7 @@
 import {checkField, resolveDomain} from '../fields.mjs';
 import {checkPendingPath} from '../changes.mjs';
 import {valueProblem, valueText} from '../values.mjs';
-import {PROFILE_FIELDS} from '../contract.mjs';
+import {PROFILE_FIELDS, ROLE_LIFE_STATES} from '../contract.mjs';
 import {isValidId} from '../ids.mjs';
 import {has, isMap, isText, texts, list, pairs} from '../utils.mjs';
 
@@ -202,10 +202,13 @@ export function createStateValidator({catalog, decl, calendar, groups, events, c
     for (const [id, run] of pairs(state.角色)) {
       if (id !== '玩家' && !enabled(state, id)) fail('协议.参数', `本局角色未启用：${id}`);
       if (id === '玩家' && state.开局.玩家.模式 !== '自建') fail('协议.参数', '扮演模式不能保存玩家角色');
-      keys(run, ['在场', '所在', '装备', '能力移除记录', '已初始化', ...Object.keys(decl.ability.维度), ...Object.keys(decl.variables.角色)], `角色“${id}”`);
+      keys(run, ['在场', '所在', '装备', '能力移除记录', '已初始化', '存亡', '体貌变化', ...Object.keys(decl.ability.维度), ...Object.keys(decl.variables.角色)], `角色“${id}”`);
       if (has(run, '在场') && typeof run.在场 !== 'boolean') fail('协议.参数', '在场须为布尔');
       if (has(run, '所在') && !locations.has(run.所在)) fail('协议.参数', '所在须为地点ID');
       if (has(run, '已初始化') && typeof run.已初始化 !== 'boolean') fail('协议.参数', '已初始化须为布尔');
+      if (has(run, '存亡') && !ROLE_LIFE_STATES.includes(run.存亡)) fail('协议.参数', '存亡取值不合法');
+      if (has(run, '体貌变化') && (!Array.isArray(run.体貌变化) || new Set(run.体貌变化).size !== run.体貌变化.length
+        || run.体貌变化.some(item => !isText(item)))) fail('协议.参数', '体貌变化须为无重复非空文本列表');
       if (has(run, '能力移除记录')) {
         if (!Array.isArray(run.能力移除记录) || new Set(run.能力移除记录).size !== run.能力移除记录.length)
           fail('协议.参数', '能力移除记录须为无重复字段路径列表');

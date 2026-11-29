@@ -5,8 +5,9 @@ export const TEXT_CONTAINERS = freeze(['世界概况', '扮演准则']);
 export const RESERVED_IDS = freeze(['玩家', '__proto__', 'constructor', 'prototype']);
 export const DECLARATION_FILES = freeze(['纪年', '等级', '能力', '事件分类', '条目库', '本局变量', '剧情标记', '角色分类', '文本规范']);
 export const REQUIRED_DECLARATIONS = freeze(['纪年', '事件分类', '本局变量']);
+export const ROLE_LIFE_STATES = freeze(['存续', '已故', '退场']);
 export const SKELETON_FIELDS = freeze({
-  角色: ['在场', '所在', '装备', '能力移除记录', '已初始化'],
+  角色: ['在场', '所在', '装备', '能力移除记录', '已初始化', '存亡', '体貌变化'],
   世界: ['当前时间', '当前地点', '剧情标记'],
 });
 export const FIELD_KINDS = freeze(['形态', '取值', '引用', '子字段', '映射', '数值', '集合']);

@@ -131,7 +131,9 @@ function presentCharacters(router, view, present, anomalies, mentions) {
     }
     const birth = id === '玩家' ? profile.出生年 : profile.基本信息.出生年;
     const currentYear = router.calendar.year(state?.世界?.当前时间), birthYear = router.calendar.year(birth);
-    const run = pick(state?.角色?.[id], [...Object.keys(router.decl.variables.角色), '装备']);
+    const roleState = state?.角色?.[id];
+    const run = pick(roleState, [...Object.keys(router.decl.variables.角色), '装备', '体貌变化']);
+    if (roleState?.存亡 && roleState.存亡 !== '存续') run.存亡 = roleState.存亡;
     const heldCustom = Object.keys(state?.角色?.[id]?.装备 ?? {}).filter(key => customEquipMap.has(key))
       .map(名称 => ({名称, 说明: customEquipMap.get(名称)}));
     const isPlayerControlled = (state?.开局?.玩家?.模式 === '自建' && id === '玩家')

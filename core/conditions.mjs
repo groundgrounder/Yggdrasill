@@ -1,5 +1,5 @@
 import {createCalendar} from './calendar.mjs';
-import {CONDITION_COMBINATORS, CONDITION_TYPES, UNSEALABLE_CONDITIONS} from './contract.mjs';
+import {CONDITION_COMBINATORS, CONDITION_TYPES, ROLE_LIFE_STATES, UNSEALABLE_CONDITIONS} from './contract.mjs';
 import {dimensionKeys, resolveDomain} from './fields.mjs';
 import {has, isMap, isText, list, pairs, issue} from './utils.mjs';
 
@@ -172,6 +172,10 @@ export function checkCondition(condition, context = {}, position = '门槛') {
       for (const id of value.属于) if (!locations.has(id)) add('条件.引用', `地点“${id}”不存在`);
       return;
     }
+    if (value.字段 === '存亡') {
+      for (const item of value.属于) if (!ROLE_LIFE_STATES.includes(item)) add('条件.引用', `字段“存亡”没有取值“${item}”`);
+      return;
+    }
     const [root, ...tail] = value.字段.split('.');
     const schema = decl.variables?.角色?.[root];
     let current = schema;
@@ -201,6 +205,7 @@ export function checkCondition(condition, context = {}, position = '门槛') {
       add('条件.取值无来源', `${path}要求的取值“${required.join('、')}”均没有预设事件变化来源`, '提示');
   }
   function stateDomain(field) {
+    if (field === '存亡') return ROLE_LIFE_STATES;
     const [root, ...tail] = String(field).split('.');
     let current = decl.variables?.角色?.[root];
     if (tail.length && isMap(current?.映射) && tail.length === 1) current = current.映射.值;

@@ -1,3 +1,4 @@
+import {ROLE_LIFE_STATES} from './contract.mjs';
 import {checkField, dimensionKeys, referenceExists, resolveDomain} from './fields.mjs';
 import {has, isMap, isText, list, pairs, issue} from './utils.mjs';
 
@@ -66,6 +67,18 @@ export function checkChange(change, context = {}) {
     if (parts.length !== 3) add('变化.路径', '所在只能写到字段本身');
     validateOperation(['设定']); requireValue();
     if (hasValue && (!list(catalog.entries?.地点).some(entry => entry.id === change.值))) add('变化.取值', '所在必须引用地点ID');
+    return issues;
+  }
+  if (fieldName === '存亡') {
+    if (parts.length !== 3) add('变化.路径', '存亡只能写到字段本身');
+    validateOperation(['设定']); requireValue();
+    if (hasValue) validateDomain(change.值, ROLE_LIFE_STATES);
+    return issues;
+  }
+  if (fieldName === '体貌变化') {
+    if (parts.length !== 3) add('变化.路径', '体貌变化只能写到字段本身');
+    validateOperation(['新增', '移除']); requireValue();
+    if (hasValue) validateText(change.值);
     return issues;
   }
   if (fieldName === '装备') {

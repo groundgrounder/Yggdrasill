@@ -110,6 +110,21 @@ export function createChangeTools({catalog, decl, fail, isEnabled}) {
       const dimension = isDimension ? dimensions[parts[2]] : null;
       const run = parts[0] === '角色' ? getOwn(state.角色, parts[1]) : null;
       const relative = parts.slice(2).join('.');
+      if (parts[0] === '角色' && parts[2] === '存亡') {
+        setOwn(parent, key, value);
+        if ((value === '已故' || value === '退场') && run?.在场 === true) {
+          run.在场 = false;
+          if (!own(run, '所在') && state.世界?.当前地点?.地标) run.所在 = state.世界.当前地点.地标;
+        }
+        continue;
+      }
+      if (parts[0] === '角色' && parts[2] === '体貌变化') {
+        const current = Array.isArray(target) ? target : [];
+        const next = op === '新增' ? addMember(current, value) : removeMember(current, value);
+        if (next.length) setOwn(parent, key, next);
+        else if (own(parent, key)) delete parent[key];
+        continue;
+      }
       if (dimension?.类型 === '集合') {
         const current = Array.isArray(target) ? target : [];
         setOwn(parent, key, op === '新增' ? addMember(current, value) : removeMember(current, value));
