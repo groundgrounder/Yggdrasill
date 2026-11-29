@@ -7,6 +7,95 @@ import {bookkeepingMeta, failure} from './records.mjs';
 export const COMMAND_BLOCK = /<命令>\s*\n?([\s\S]*?)<\/命令>/g;
 export const stripCommands = text => text.replace(COMMAND_BLOCK, '').trim();
 
+// 第三方社区预设只读清洗器：仅在内存中剥离常见思维链、选项与辅助块，绝不改写原消息文本或影响楼层指纹。
+const HTML_COMMENT_BLOCK = /<!--[\s\S]*?-->/g;
+const THINK_TAG_PATTERN = 'think|thinking|thought|cot|reasoning|think_[a-z0-9_~-]+|report_[a-z0-9_~-]+|[a-z0-9_-]+_planning[a-z0-9_~-]*';
+const ORPHAN_THINK_TAG_PATTERN = 'think|thinking|thought|cot|reasoning|think_[a-z0-9_~-]+|[a-z0-9_-]+_planning[a-z0-9_~-]*';
+const AUX_TAG_PATTERN = 'options|choices|advice|summary|status|progress|wlog|memory_log|affinity|parallel_line|background|tucao|danmu|draft|current_event|htmlcontent|disclaimer|time|details|style|script|guifan|os|fox|fox_[a-z0-9_]+';
+const PAIRED_THINK_BLOCK = new RegExp(`<(${THINK_TAG_PATTERN})(?:\\s[^>]*)?>[\\s\\S]*?<\\/\\1\\s*>`, 'gi');
+const ORPHAN_THINK_CLOSE = new RegExp(`<\\/(${ORPHAN_THINK_TAG_PATTERN})\\s*>`, 'gi');
+const PAIRED_STORY_NOISE_BLOCK = new RegExp(`<(${THINK_TAG_PATTERN}|${AUX_TAG_PATTERN})(?:\\s[^>]*)?>[\\s\\S]*?<\\/\\1\\s*>`, 'gi');
+const SMALL_BLOCK = /<small(?:\s[^>]*)?>([\s\S]*?)<\/small\s*>/gi;
+const OPTION_SMALL_HINT = /(?:1️⃣|2️⃣|选项|行动|建议|(?:^|\n)\s*1\.\s)/u;
+const STORY_CONTAINER_TAG = /<\/?(?:content|game|story_scene)(?:\s[^>]*)?>/gi;
+const USER_AUX_BLOCK = /<(fox_input|fox_tip|advice|preset_input|style|script)(?:\s[^>]*)?>[\s\S]*?<\/\1\s*>/gi;
+const escapeRegExp = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+function stripFixedPoint(text, pattern, maxPasses = 6) {
+  let cur = text, changed = false;
+  for (let pass = 0; pass < maxPasses; pass++) {
+    const next = cur.replace(pattern, '');
+    if (next === cur) break;
+    cur = next;
+    changed = true;
+  }
+  return {text: cur, changed};
+}
+
+export function extractStoryText(text) {
+  const base = stripCommands(String(text ?? ''));
+  if (!base || !base.includes('<')) return base;
+  let cur = base, changed = false;
+
+  const noComments = cur.replace(HTML_COMMENT_BLOCK, '');
+  if (noComments !== cur) { cur = noComments; changed = true; }
+
+  const pairedThink = stripFixedPoint(cur, PAIRED_THINK_BLOCK, 6);
+  if (pairedThink.changed) { cur = pairedThink.text; changed = true; }
+
+  for (let pass = 0; pass < 4; pass++) {
+    ORPHAN_THINK_CLOSE.lastIndex = 0;
+    let cut = false, match;
+    while ((match = ORPHAN_THINK_CLOSE.exec(cur)) !== null) {
+      const before = cur.slice(0, match.index);
+      const openRe = new RegExp(`<${escapeRegExp(match[1])}(?:\\s[^>]*)?>`, 'i');
+      if (openRe.test(before)) continue;
+      const after = cur.slice(match.index + match[0].length);
+      if (!after.trim()) continue;
+      cur = after;
+      changed = true;
+      cut = true;
+      break;
+    }
+    if (!cut) break;
+  }
+
+  const pairedNoise = stripFixedPoint(cur, PAIRED_STORY_NOISE_BLOCK, 6);
+  if (pairedNoise.changed) { cur = pairedNoise.text; changed = true; }
+
+  const noOptionSmall = cur.replace(SMALL_BLOCK, (full, inner) => {
+    if (OPTION_SMALL_HINT.test(inner)) {
+      changed = true;
+      return '';
+    }
+    return full;
+  });
+  cur = noOptionSmall;
+
+  const unwrapped = cur.replace(STORY_CONTAINER_TAG, '');
+  if (unwrapped !== cur) { cur = unwrapped; changed = true; }
+
+  if (!changed) return base;
+  const cleaned = cur.replace(/(?:\r?\n[ \t]*){3,}/g, '\n\n').trim();
+  return cleaned || base;
+}
+
+export function extractUserText(text) {
+  const base = stripCommands(String(text ?? ''));
+  if (!base || !base.includes('<')) return base;
+  let cur = base, changed = false;
+
+  const noComments = cur.replace(HTML_COMMENT_BLOCK, '');
+  if (noComments !== cur) { cur = noComments; changed = true; }
+
+  const paired = stripFixedPoint(cur, USER_AUX_BLOCK, 4);
+  if (paired.changed) { cur = paired.text; changed = true; }
+
+  if (!changed) return base;
+  const cleaned = cur.replace(/(?:\r?\n[ \t]*){3,}/g, '\n\n').trim();
+  return cleaned || base;
+}
+
 export function parseBlock(body) {
   try {
     const value = parseYaml(body);

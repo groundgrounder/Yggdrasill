@@ -728,7 +728,10 @@ export function buildThemeCss(resolved) {
 }
 
 // ---------- 无损正文对白高亮与还原（纯 DOM，不改写原始消息文本） ----------
-const SKIP_TAGS = new Set(['CODE', 'PRE', 'A', 'SCRIPT', 'STYLE', 'TEXTAREA', 'INPUT']);
+const SKIP_TAGS = new Set([
+  'CODE', 'PRE', 'A', 'SCRIPT', 'STYLE', 'TEXTAREA', 'INPUT',
+  'DETAILS', 'SUMMARY', 'BUTTON', 'SELECT', 'OPTION', 'SVG', 'NOSCRIPT', 'IFRAME',
+]);
 const DIALOGUE_PATTERN = /“[^“”\r\n]+”|「[^「」\r\n]+」|『[^『』\r\n]+』/g;
 
 function shouldSkipTextNode(textNode, rootEl) {
@@ -739,6 +742,9 @@ function shouldSkipTextNode(textNode, rootEl) {
       if (SKIP_TAGS.has(tag)) return true;
       if (cur.classList?.contains?.('ygg-dialogue')) return true;
       if (cur.getAttribute?.('data-ygg-enhanced') === '1') return true;
+      if (String(cur.getAttribute?.('role') ?? '').toLowerCase() === 'button') return true;
+      if (String(cur.getAttribute?.('contenteditable') ?? '').toLowerCase() === 'true') return true;
+      if (cur.getAttribute?.('data-ygg-ignore') != null) return true;
     }
     cur = cur.parentNode;
   }

@@ -29,7 +29,7 @@ import {RECORD_KEY, RECORD_FORMAT, ownershipOf, swipeOf, validateRecord, validat
   recordOf, createHistoryAudit, emptyTailAssistant} from './records.mjs';
 import {createUpgradeFlow} from './upgrade.mjs';
 import {keeperSettings, appearanceSettings, saveAppearance, showSettings, permissionFailure, createOpeningStorage} from './settings.mjs';
-import {stripCommands, fromText} from './commands-parser.mjs';
+import {stripCommands, extractStoryText, extractUserText, fromText} from './commands-parser.mjs';
 import {registerAdapterEvents, createTimeLoopFlow} from './events.mjs';
 import bundle from './bundle.generated.json' with {type: 'json'};
 
@@ -212,15 +212,15 @@ async function bookkeepOpening(baseState, greeting, {isCurrent = null} = {}) {
   const config = keeperSettings(), attempts = Math.min(3, Math.max(1, Math.round(Number(config.尝试次数) || 2)));
   session.keepingFloor = 0;
   status.renderFloors();
-  try { return await keepWith(baseState, {input: '', narration: stripCommands(greeting ?? '')}, config, attempts, null, checkCurrent); }
+  try { return await keepWith(baseState, {input: '', narration: extractStoryText(greeting ?? '')}, config, attempts, null, checkCurrent); }
   finally {
     if (session.keepingFloor === 0 && (checkCurrent() || chatId() === originChat)) session.keepingFloor = null;
   }
 }
 
 async function bookkeep(list, id, base, task) {
-  const input = [...list.slice(0, id)].reverse().find(message => message.role === 'user')?.message ?? '';
-  const narration = stripCommands(list[id].message ?? '');
+  const input = extractUserText([...list.slice(0, id)].reverse().find(message => message.role === 'user')?.message ?? '');
+  const narration = extractStoryText(list[id].message ?? '');
   const config = keeperSettings(), attempts = Math.min(3, Math.max(1, Math.round(Number(config.尝试次数) || 2)));
   session.keepingFloor = id;
   status.renderFloors();
@@ -321,7 +321,7 @@ function refresh({exclude = null} = {}) {
   if (isDynamicOpening(recordOf(all[0]))) session.dynamicOpening0 = structuredClone(recordOf(all[0]));
   try {
     const state = audit.state;
-    const texts = list.filter(message => message.role !== 'system').map(message => stripCommands(message.message ?? ''));
+    const texts = list.filter(message => message.role !== 'system').map(message => message.role === 'user' ? extractUserText(message.message ?? '') : extractStoryText(message.message ?? ''));
     const quiet = bookkeeping();
     const {context, audit: routed} = route(quiet ? quietRouter : router, state, texts);
     const baseMessage = [...all.slice(0, end)].reverse().find(message => message.role === 'assistant');
@@ -426,8 +426,8 @@ async function openRepair(id) {
         let outcome;
         try {
           outcome = await repairRecord({
-            keeper, protocol, base: nowTarget.baseState, record: nowTarget.keeperRecord, input: nowTarget.input,
-            narration: stripCommands(nowMsg.message ?? ''), instruction, config, attempts, debugging: debugging(),
+            keeper, protocol, base: nowTarget.baseState, record: nowTarget.keeperRecord, input: extractUserText(nowTarget.input),
+            narration: extractStoryText(nowMsg.message ?? ''), instruction, config, attempts, debugging: debugging(),
             call: callKeeper, isCurrent: () => taskCurrent(task),
           });
         } finally {

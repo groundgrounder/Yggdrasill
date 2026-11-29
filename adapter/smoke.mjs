@@ -1610,7 +1610,8 @@ assert.doesNotMatch(face.描述, /另行记账/, '卡面不得把独立记账写
 assert.match(face.描述, /本局状态由系统维护/);
 assert.doesNotMatch(presetMain, /不包含标签、YAML 或命令/);
 assert.doesNotMatch(presetMain, /另行记账/);
-assert.match(presetMain, /本局状态由系统维护/);
+assert.match(presetMain, /你是这个世界的叙述者/);
+assert.doesNotMatch(presetMain, /<命令>/);
 assert.doesNotMatch(bundle.templates.角色通用约束, /写成命令/);
 assert.doesNotMatch(bundle.templates.扮演准则, /写场景|确认初始化/);
 assert.match(bundle.templates.变量更新规则, /<命令>/);
