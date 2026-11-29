@@ -12,6 +12,8 @@ export function applyCommands(protocol, state, commands) {
     }],
     ['写场景', params => protocol.writeScene(current, params)],
     ['待定项', params => protocol.writePendingItem(current, params)],
+    ['设立存档点', params => protocol.setCheckpoint(current, params)],
+    ['触发回溯', params => protocol.triggerRollback(current, params)],
   ]);
   let current = state;
   const written = [], failures = [];

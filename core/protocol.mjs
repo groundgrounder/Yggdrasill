@@ -3,10 +3,12 @@ import {checkCondition} from './conditions.mjs';
 import {dimensionKeys, resolveDomain} from './fields.mjs';
 import {isValidId} from './ids.mjs';
 import {has, isMap, isText, list, pairs, freeze} from './utils.mjs';
-import {createStateValidator} from './protocol/validation.mjs';
+import {createStateValidator, createTimeLoopTools, resolveTimeLoopSubjects, expandRetainedPaths, matchesRetainedPath} from './protocol/validation.mjs';
 import {createChangeTools, clone, getOwn, own, setOwn} from './protocol/changes.mjs';
 import {createHistoryTools} from './protocol/history.mjs';
 import {checkChange, checkPendingPath} from './changes.mjs';
+
+export {resolveTimeLoopSubjects, expandRetainedPaths, matchesRetainedPath};
 
 const DEBUT_PREFIX = '初次登场·';
 
@@ -347,6 +349,10 @@ export function createProtocol({catalog: sourceCatalog, decl: sourceDecl, onChec
     return finishWrite(context);
   }
 
+  const {setCheckpoint, triggerRollback} = createTimeLoopTools({
+    decl, calendar, dimensions, changeTools, checkState, writeBase, finishWrite, fail,
+  });
+
   function hasAppeared(state, id) {
     return history.presentIDs(state).has(id) || getOwn(state.角色, id)?.已初始化 === true
       || Object.values(state.事件 ?? {}).some(record => record?.状态 === 1 && list(record.实际参与者).includes(id));
@@ -468,7 +474,7 @@ export function createProtocol({catalog: sourceCatalog, decl: sourceDecl, onChec
     availableSkills, initializationPreview: (state, id) => previewInitialization(state, id),
     roleplayBaseline,
     seal: config => history.seal(config), confirmEvent, confirmPending, confirmDynamicEvent, confirmInitialization,
-    writeScene, writePendingItem, createReadView,
+    writeScene, writePendingItem, setCheckpoint, triggerRollback, createReadView,
   };
   return Object.freeze(protocol);
 }
@@ -489,3 +495,5 @@ export const confirmDynamicEvent = (protocol, state, params) => protocol.confirm
 export const confirmInitialization = (protocol, state, groupID) => protocol.confirmInitialization(state, groupID);
 export const writeScene = (protocol, state, params) => protocol.writeScene(state, params);
 export const writePendingItem = (protocol, state, params) => protocol.writePendingItem(state, params);
+export const setCheckpoint = (protocol, state, params) => protocol.setCheckpoint(state, params);
+export const triggerRollback = (protocol, state, params) => protocol.triggerRollback(state, params);

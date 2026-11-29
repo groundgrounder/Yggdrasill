@@ -83,14 +83,36 @@ export function locationList(catalog) {
   return lines.join('\n') || '无';
 }
 
+function timeLoopSection(timeLoop) {
+  const subjects = list(timeLoop.回溯主体).join('、') || '无';
+  const retained = list(timeLoop.跨周目保留字段);
+  const retainedText = retained.length ? retained.join('、') : '无';
+  const strategy = timeLoop.存档点策略 ?? '单向不可逆前移';
+  const strategyNote = strategy === '单向不可逆前移'
+    ? '新存档点时间不得早于当前存档点时间。'
+    : '可在任意合法时间重新锚定存档点。';
+  return [
+    '## 时间回溯',
+    '',
+    '本卡已启用时间回溯。',
+    `- 回溯主体：${subjects}`,
+    `- 存档点策略：${strategy}（${strategyNote}）`,
+    `- 跨周目保留字段：${retainedText}`,
+    '- 设立存档点：{名称, 说明}（说明可选）：将当前世界、角色、事件与待定项存为当前存档点。',
+    '- 触发回溯：{摘要, 主体, 保留变化}（主体与保留变化可选）：将世界、角色、事件与待定项恢复至当前存档点，自动继承跨周目保留字段，仅允许在保留变化中修改跨周目保留字段白名单内路径，并向私密记忆追加本轮失败周目摘要。',
+    '- 记忆隔离规则：<回溯记忆> 中的内容仅为对应回溯主体单方面保留的失败周目私密记忆；其余角色仅依当前客观时间轴认知，绝不提前知情，不得借其他角色之口提及或猜中。',
+  ].join('\n');
+}
+
 export function protocolText({catalog, decl, templates}) {
   const values = {'纪年格式': formatCalendar(decl.calendar), '单次增减上限': decl.variables.单次增减上限,
     '可写字段': writableFields(decl), '地点列表': locationList(catalog), '本卡扮演准则': containerText(catalog, '扮演准则') || '无'};
-  return ['变量更新规则', '角色通用约束', '扮演准则'].map(name => {
+  const base = ['变量更新规则', '角色通用约束', '扮演准则'].map(name => {
     if (typeof templates?.[name] !== 'string') throw new ProtocolError('协议.参数', `缺少模板“${name}”`);
     return trimNewlines(templates[name]).replace(/\{\{([^{}]*)\}\}/gu, (match, key) => {
       if (!has(values, key)) throw new ProtocolError('模板.占位符', `未知模板占位符“${key}”`);
       return String(values[key]);
     });
   }).join('\n\n');
+  return decl?.timeLoop?.启用 === true ? `${base}\n\n${timeLoopSection(decl.timeLoop)}` : base;
 }

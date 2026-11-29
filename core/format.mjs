@@ -19,6 +19,8 @@ const OUTCOME_FIELDS = freeze(['事件ID', '分支ID']);
 const OPTION_FIELDS = freeze(['事件ID', '问题', '选项']);
 const OPENING_GROUP_FIELDS = freeze(['启用', '版本ID']);
 const BRANCH_DETAIL_FIELDS = freeze(['角色知情', '主观记忆']);
+const TIME_LOOP_FIELDS = freeze(['启用', '回溯主体', '跨周目保留字段', '存档点策略', '私密记忆上限']);
+const TIME_LOOP_LIMIT_FIELDS = freeze(['条数', '字符']);
 const CONDITION_PARAM_FIELDS = freeze({
   角色启用: freeze(['角色组ID']),
   角色版本: freeze(['角色组ID', '版本ID']),
@@ -69,6 +71,7 @@ const CHAIN_SPEC = mapSpec(CHAIN_FIELDS, {结局: seqSpec(mapSpec(OUTCOME_FIELDS
 const WORLDLINE_SPEC = mapSpec(WORLDLINE_FIELDS, {角色组: {values: mapSpec(OPENING_GROUP_FIELDS)}});
 const OPENING_OPTIONS_SPEC = mapSpec(OPENING_OPTION_FIELDS, {选项: seqSpec(mapSpec(OPTION_FIELDS))});
 const OPENING_PLAN_SPEC = mapSpec(OPENING_PLAN_FIELDS, {角色组: {values: mapSpec(OPENING_GROUP_FIELDS)}});
+const TIME_LOOP_SPEC = mapSpec(TIME_LOOP_FIELDS, {私密记忆上限: mapSpec(TIME_LOOP_LIMIT_FIELDS)});
 
 const EXTENSIONS = new Set(['.yaml', '.txt']);
 
@@ -176,6 +179,7 @@ export async function formatWorldbook(root, options = {}) {
 
 function specFor(kind, libraries) {
   switch (kind?.种类) {
+    case '声明': return kind.名称 === '时间回溯' ? TIME_LOOP_SPEC : null;
     case '角色组': return GROUP_SPEC;
     case '事件': return EVENT_SPEC;
     case '角色位置': return POSITION_SPEC;

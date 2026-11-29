@@ -10,7 +10,7 @@ import {codepointCompare, freeze, has, isMap, list, pairs} from './utils.mjs';
 import {fileURLToPath} from 'node:url';
 
 export const DEFAULT_TAGS = freeze({协议: '协议', 世界概况: '世界概况', 世界状态: '世界状态', 在场角色: '在场角色',
-  被提及角色: '被提及角色', 条目: '条目', 事件: '事件'});
+  被提及角色: '被提及角色', 条目: '条目', 事件: '事件', 回溯记忆: '回溯记忆'});
 
 const clone = value => structuredClone(value);
 const chars = value => [...JSON.stringify(value)].length;
@@ -442,6 +442,18 @@ export function route(router, state, messages) {
   const context = {协议: router.text, ...(overview ? {世界概况: overview} : {}),
     ...(nonempty(world) ? {世界状态: world} : {}), ...(characters.length ? {在场角色: characters} : {}),
     ...(mentioned.length ? {被提及角色: mentioned} : {}), ...(nonempty(entries) ? {条目: entries} : {}), ...(nonempty(events) ? {事件: events} : {})};
+  if (router.decl.timeLoop?.启用 === true) {
+    const allMemories = list(view.state?.时间回溯?.私密记忆);
+    const visibleMemories = allMemories.filter(item => present.includes(item.主体));
+    audit.回溯记忆 = {选入: visibleMemories.length, 总计: allMemories.length};
+    if (visibleMemories.length > 0) {
+      context.回溯记忆 = {
+        说明: '以下仅为对应回溯主体单方面保留的失败周目私密记忆；其余角色仅依当前客观时间轴认知，绝不提前知情，不得借其他角色之口提及或猜中。',
+        累计回溯次数: view.state.时间回溯.累计回溯次数,
+        记忆: clone(visibleMemories),
+      };
+    }
+  }
   return {context, audit};
 }
 

@@ -1,9 +1,112 @@
 import {parseYaml} from './yaml.mjs';
 import {createCalendar} from './calendar.mjs';
-import {resolveDomain} from './fields.mjs';
+import {dimensionKeys, referenceExists, resolveDomain} from './fields.mjs';
 import {DECLARATION_FILES, REQUIRED_DECLARATIONS, FIXED_ROOTS, TEXT_CONTAINERS, SKELETON_FIELDS,
-  FIELD_KINDS, SHAPES, PROFILE_FIELDS, LENGTH_BUDGETS, RESERVED_IDS} from './contract.mjs';
+  FIELD_KINDS, SHAPES, PROFILE_FIELDS, LENGTH_BUDGETS, RESERVED_IDS,
+  TIME_LOOP_STRATEGIES, TIME_LOOP_DEFAULT_LIMITS, TIME_LOOP_FORBIDDEN_ROLE_FIELDS} from './contract.mjs';
 import {has, isMap, isText, texts, pairs, list, dict, issue} from './utils.mjs';
+
+const PROTOTYPE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+export function validateRetainedPath(path, decl, catalog = null) {
+  if (!isText(path)) return ['跨周目保留字段路径须为非空文本'];
+  const parts = path.split('.');
+  if (parts.some(part => !isText(part) || PROTOTYPE_KEYS.has(part))) {
+    return [`跨周目保留字段路径“${path}”各段须为合法非空文本`];
+  }
+  const checkCatalog = catalog !== null;
+  if (parts[0] === '世界') {
+    if (parts[1] === '剧情标记') {
+      if (parts.length !== 3 || !has(decl?.marks, parts[2])) {
+        return [`跨周目保留字段“${path}”须引用已声明的剧情标记`];
+      }
+      return [];
+    }
+    if (parts.length < 2 || !has(decl?.variables?.世界, parts[1])) {
+      return [`跨周目保留字段“${path}”引用了未声明的世界字段`];
+    }
+    return validateRetainedVariable(path, parts, decl.variables.世界[parts[1]], decl, catalog, 2, checkCatalog);
+  }
+  if (parts[0] === '角色') {
+    if (parts.length < 3) return [`跨周目保留字段“${path}”缺少角色目标或字段名`];
+    const target = parts[1], fieldName = parts[2];
+    if (target !== '<主体>' && target !== '玩家') {
+      if (checkCatalog && !list(catalog?.groups).some(group => group.id === target)) {
+        return [`跨周目保留字段“${path}”引用了不存在的角色组“${target}”`];
+      }
+    }
+    if (TIME_LOOP_FORBIDDEN_ROLE_FIELDS.includes(fieldName)) {
+      return [`跨周目保留字段“${path}”禁止包含骨架字段“${fieldName}”`];
+    }
+    if (fieldName === '体貌变化') {
+      if (parts.length !== 3) return [`跨周目保留字段“${path}”体貌变化路径深度不合法`];
+      return [];
+    }
+    if (fieldName === '装备') {
+      if (parts.length === 3) return [];
+      if (parts.length === 4) {
+        if (checkCatalog && !referenceExists(parts[3], '装备', catalog, {allowPlayer: false, uniqueEntry: false})) {
+          return [`跨周目保留字段“${path}”引用了不存在的装备“${parts[3]}”`];
+        }
+        return [];
+      }
+      return [`跨周目保留字段“${path}”装备路径深度不合法`];
+    }
+    const dimension = has(decl?.ability?.维度, fieldName) ? decl.ability.维度[fieldName] : null;
+    if (dimension) {
+      if (dimension.类型 === '等级映射') {
+        if (parts.length === 3) return [];
+        if (parts.length === 4 && dimensionKeys(dimension).includes(parts[3])) return [];
+        return [`跨周目保留字段“${path}”能力维度键不存在或路径深度不合法`];
+      }
+      if (parts.length !== 3) return [`跨周目保留字段“${path}”能力维度路径深度不合法`];
+      return [];
+    }
+    if (!has(decl?.variables?.角色, fieldName)) {
+      return [`跨周目保留字段“${path}”引用了未声明的角色字段“${fieldName}”`];
+    }
+    return validateRetainedVariable(path, parts, decl.variables.角色[fieldName], decl, catalog, 3, checkCatalog);
+  }
+  return [`跨周目保留字段“${path}”须以世界或角色开头`];
+}
+
+function validateRetainedVariable(path, parts, schema, decl, catalog, start, checkCatalog) {
+  let current = schema;
+  let index = start;
+  while (index < parts.length) {
+    if (isMap(current?.映射)) {
+      const key = parts[index++];
+      if (index !== parts.length) {
+        return [`跨周目保留字段“${path}”映射路径深度不合法`];
+      }
+      const keySchema = current.映射.键;
+      if (keySchema?.引用) {
+        if (checkCatalog && !referenceExists(key, keySchema.引用, catalog, {allowPlayer: true, uniqueEntry: false})) {
+          return [`跨周目保留字段“${path}”映射键“${key}”不能引用“${keySchema.引用}”`];
+        }
+      } else if (keySchema?.取值) {
+        if (keySchema.取值 === '纪年') {
+          let valid = false;
+          if (decl?.calendar) valid = createCalendar(decl.calendar).time(key) !== null;
+          if (!valid) return [`跨周目保留字段“${path}”映射键“${key}”不是合法纪年`];
+        } else if (!resolveDomain(keySchema.取值, decl).includes(key)) {
+          return [`跨周目保留字段“${path}”映射键“${key}”不在值域内`];
+        }
+      }
+      return [];
+    }
+    if (isMap(current?.子字段)) {
+      const key = parts[index++];
+      if (!has(current.子字段, key)) {
+        return [`跨周目保留字段“${path}”子字段“${key}”不存在`];
+      }
+      current = current.子字段[key];
+      continue;
+    }
+    return [`跨周目保留字段“${path}”路径深度超出字段声明`];
+  }
+  return [];
+}
 
 export async function readDeclarations(root, {fs, path}) {
   const raw = {}, issues = [];
@@ -59,6 +162,7 @@ export function validateDeclarations(input) {
     marks: dict(raw.剧情标记),
     roleClasses: dict(raw.角色分类),
     textRules: dict(raw.文本规范),
+    timeLoop: null,
   };
   const dimensions = decl.ability.维度;
   for (const [name, values] of pairs(decl.ladders)) textList(values, '等级', name);
@@ -262,6 +366,70 @@ export function validateDeclarations(input) {
         if (has(PROFILE_FIELDS[kind], name) || schema?.必填 === true) add('设定.文本规范', '文本规范', `${kind}.${name}必须是新建的可选字段`);
       }
       fields(schemas, '文本规范', kind);
+    }
+  }
+  if (has(raw, '时间回溯')) {
+    const tlRaw = raw.时间回溯;
+    if (keys(tlRaw, ['启用', '回溯主体', '跨周目保留字段', '存档点策略', '私密记忆上限'], ['启用'], '时间回溯', '时间回溯', '设定.时间回溯')) {
+      if (has(tlRaw, '启用') && typeof tlRaw.启用 !== 'boolean') {
+        add('设定.时间回溯', '时间回溯', '启用须为布尔');
+      }
+      const enabled = tlRaw.启用 === true;
+      let subjects = [];
+      if (enabled && !has(tlRaw, '回溯主体')) {
+        add('设定.时间回溯', '时间回溯', '启用时间回溯时必须声明回溯主体');
+      }
+      if (has(tlRaw, '回溯主体')) {
+        if (isText(tlRaw.回溯主体)) subjects = [tlRaw.回溯主体];
+        else if (texts(tlRaw.回溯主体)) subjects = [...tlRaw.回溯主体];
+        else add('设定.时间回溯', '时间回溯', '回溯主体须为非空文本或无重复非空文本列表');
+        for (const id of subjects) {
+          if (id === '<主体>' || PROTOTYPE_KEYS.has(id)) {
+            add('设定.时间回溯', '时间回溯', `回溯主体“${id}”不合法`);
+          }
+        }
+      }
+      let retained = [];
+      if (has(tlRaw, '跨周目保留字段')) {
+        if (!texts(tlRaw.跨周目保留字段, true)) {
+          add('设定.时间回溯', '时间回溯', '跨周目保留字段须为无重复非空文本列表');
+        } else {
+          retained = [...tlRaw.跨周目保留字段];
+          for (const item of retained) {
+            for (const message of validateRetainedPath(item, decl, null)) {
+              add('设定.时间回溯', '时间回溯', message);
+            }
+          }
+        }
+      }
+      let strategy = TIME_LOOP_STRATEGIES[0];
+      if (has(tlRaw, '存档点策略')) {
+        if (!TIME_LOOP_STRATEGIES.includes(tlRaw.存档点策略)) {
+          add('设定.时间回溯', '时间回溯', `存档点策略须为 ${TIME_LOOP_STRATEGIES.join(' 或 ')}`);
+        } else {
+          strategy = tlRaw.存档点策略;
+        }
+      }
+      const limits = {条数: TIME_LOOP_DEFAULT_LIMITS.条数, 字符: TIME_LOOP_DEFAULT_LIMITS.字符};
+      if (has(tlRaw, '私密记忆上限')) {
+        if (keys(tlRaw.私密记忆上限, ['条数', '字符'], [], '时间回溯', '私密记忆上限', '设定.时间回溯')) {
+          for (const key of ['条数', '字符']) {
+            if (has(tlRaw.私密记忆上限, key)) {
+              const value = tlRaw.私密记忆上限[key];
+              if (!Number.isSafeInteger(value) || value <= 0) {
+                add('设定.时间回溯', '时间回溯', `私密记忆上限.${key}须为正整数`);
+              } else {
+                limits[key] = value;
+              }
+            }
+          }
+        }
+      }
+      decl.timeLoop = enabled
+        ? {启用: true, 回溯主体: subjects, 跨周目保留字段: retained, 存档点策略: strategy, 私密记忆上限: limits}
+        : {启用: false};
+    } else {
+      decl.timeLoop = {启用: false};
     }
   }
   return {decl: structuredClone(decl), issues};

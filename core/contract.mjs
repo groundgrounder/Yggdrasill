@@ -3,8 +3,11 @@ import {freeze} from './utils.mjs';
 export const FIXED_ROOTS = freeze(['角色', '历史', '设定']);
 export const TEXT_CONTAINERS = freeze(['世界概况', '扮演准则']);
 export const RESERVED_IDS = freeze(['玩家', '__proto__', 'constructor', 'prototype']);
-export const DECLARATION_FILES = freeze(['纪年', '等级', '能力', '事件分类', '条目库', '本局变量', '剧情标记', '角色分类', '文本规范']);
+export const DECLARATION_FILES = freeze(['纪年', '等级', '能力', '事件分类', '条目库', '本局变量', '剧情标记', '角色分类', '文本规范', '时间回溯']);
 export const REQUIRED_DECLARATIONS = freeze(['纪年', '事件分类', '本局变量']);
+export const TIME_LOOP_STRATEGIES = freeze(['单向不可逆前移', '自由锚定']);
+export const TIME_LOOP_DEFAULT_LIMITS = freeze({条数: 8, 字符: 2400});
+export const TIME_LOOP_FORBIDDEN_ROLE_FIELDS = freeze(['在场', '所在', '已初始化', '能力移除记录', '存亡']);
 export const ROLE_LIFE_STATES = freeze(['存续', '已故', '退场']);
 export const SKELETON_FIELDS = freeze({
   角色: ['在场', '所在', '装备', '能力移除记录', '已初始化', '存亡', '体貌变化'],

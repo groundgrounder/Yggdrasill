@@ -1,9 +1,10 @@
 import {checkField, resolveDomain} from '../fields.mjs';
 import {checkPendingPath} from '../changes.mjs';
 import {valueProblem, valueText} from '../values.mjs';
-import {PROFILE_FIELDS, ROLE_LIFE_STATES} from '../contract.mjs';
+import {PROFILE_FIELDS, ROLE_LIFE_STATES, TIME_LOOP_DEFAULT_LIMITS} from '../contract.mjs';
 import {isValidId} from '../ids.mjs';
 import {has, isMap, isText, texts, list, pairs} from '../utils.mjs';
+import {clone, getOwn, own, setOwn} from './changes.mjs';
 
 const DEBUT_PREFIX = '初次登场·';
 const RESERVED_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
@@ -162,6 +163,35 @@ export function createStateValidator({catalog, decl, calendar, groups, events, c
     const problem = valueProblem(value);
     if (problem) fail(code, problem === 'cycle' ? valueText.cycle : valueText.type);
   }
+  function validateTimeLoop(value, state, options) {
+    keys(value, ['当前存档点', '累计回溯次数', '私密记忆'], '时间回溯');
+    for (const key of ['当前存档点', '累计回溯次数', '私密记忆']) {
+      if (!has(value, key)) fail('协议.参数', `时间回溯缺少“${key}”`);
+    }
+    const checkpoint = value.当前存档点;
+    keys(checkpoint, ['名称', '说明', '时间', '地点', '轮次', '世界', '角色', '事件', '待定项'], '当前存档点');
+    for (const key of ['名称', '时间', '轮次', '世界', '角色', '事件', '待定项']) {
+      if (!has(checkpoint, key)) fail('协议.参数', `当前存档点缺少“${key}”`);
+    }
+    if (!isText(checkpoint.名称)) fail('协议.参数', '当前存档点名称须为非空文本');
+    if (has(checkpoint, '说明') && !isText(checkpoint.说明)) fail('协议.参数', '当前存档点说明须为非空文本');
+    if (!calendar.time(checkpoint.时间)) fail('协议.参数', '当前存档点时间不合法');
+    if (has(checkpoint, '地点')) location(checkpoint.地点, options.allowUnknownLocation === true);
+    if (!Number.isSafeInteger(checkpoint.轮次) || checkpoint.轮次 < 0) fail('协议.参数', '当前存档点轮次须为非负整数');
+    validate({世界: checkpoint.世界, 开局: state.开局, 角色: checkpoint.角色, 事件: checkpoint.事件, 待定项: checkpoint.待定项},
+      true, {...options, skipTimeLoop: true});
+    if (!Number.isSafeInteger(value.累计回溯次数) || value.累计回溯次数 < 0) fail('协议.参数', '累计回溯次数须为非负整数');
+    if (!Array.isArray(value.私密记忆)) fail('协议.参数', '私密记忆须为列表');
+    for (const item of value.私密记忆) {
+      keys(item, ['轮次', '回溯前时间', '主体', '摘要'], '私密记忆项');
+      for (const key of ['轮次', '回溯前时间', '主体', '摘要']) {
+        if (!has(item, key)) fail('协议.参数', `私密记忆项缺少“${key}”`);
+      }
+      if (!Number.isSafeInteger(item.轮次) || item.轮次 < 1) fail('协议.参数', '私密记忆轮次须为正整数');
+      if (!calendar.time(item.回溯前时间)) fail('协议.参数', '私密记忆回溯前时间不合法');
+      if (!isText(item.主体) || !isText(item.摘要)) fail('协议.参数', '私密记忆主体与摘要须为非空文本');
+    }
+  }
   function validate(state, requireSealed = false, options = {}) {
     if (!isMap(state)) fail('协议.参数', '本局变量须为映射');
     serializable(state);
@@ -171,7 +201,8 @@ export function createStateValidator({catalog, decl, calendar, groups, events, c
       if (requireSealed) fail('协议.未封卷', '写入前须先封卷');
       return;
     }
-    keys(state, ['世界', '开局', '角色', '事件', '待定项'], '本局变量');
+    const allowTimeLoop = decl.timeLoop?.启用 === true && options.skipTimeLoop !== true;
+    keys(state, allowTimeLoop ? ['世界', '开局', '角色', '事件', '待定项', '时间回溯'] : ['世界', '开局', '角色', '事件', '待定项'], '本局变量');
     keys(state.世界, ['当前时间', '当前地点', '剧情标记', ...Object.keys(decl.variables.世界)], '世界');
     if (has(state.世界, '当前时间') && !calendar.time(state.世界.当前时间)) fail('协议.参数', '当前时间不合法');
     if (requireSealed && !calendar.time(state.世界.当前时间)) fail('协议.参数', '写入须有当前时间');
@@ -261,6 +292,209 @@ export function createStateValidator({catalog, decl, calendar, groups, events, c
       serializable(item.候选值);
       if (get(state.事件, item.事件ID)?.状态 !== 1) fail('协议.参数', `待定项须引用已确认事件：${item.事件ID}`);
     }
+    if (allowTimeLoop && has(state, '时间回溯')) validateTimeLoop(state.时间回溯, state, options);
   }
   return {validate, player, location, serializable};
+}
+
+function readOwnPath(root, parts) {
+  let current = root;
+  for (const part of parts) {
+    if (!isMap(current) || !own(current, part)) return {found: false, value: undefined};
+    current = getOwn(current, part);
+  }
+  return current === undefined ? {found: false, value: undefined} : {found: true, value: current};
+}
+
+function writeOwnPath(root, parts, value) {
+  let parent = root;
+  for (const part of parts.slice(0, -1)) {
+    if (!isMap(getOwn(parent, part))) setOwn(parent, part, {});
+    parent = getOwn(parent, part);
+  }
+  setOwn(parent, parts.at(-1), value);
+}
+
+export function resolveTimeLoopSubjects(state, decl) {
+  if (decl?.timeLoop?.启用 !== true) return [];
+  const out = [];
+  const player = state?.开局?.玩家;
+  const isGroupEnabled = id => getOwn(state?.开局?.角色组, id)?.启用 === true;
+  for (const item of list(decl.timeLoop.回溯主体)) {
+    if (item === '玩家') {
+      if (player?.模式 === '扮演') {
+        const roleplay = player.扮演角色组;
+        if (isText(roleplay) && isGroupEnabled(roleplay)) out.push(roleplay);
+      } else if (player?.模式 === '自建') {
+        out.push('玩家');
+      }
+    } else if (isText(item) && isGroupEnabled(item)) {
+      out.push(item);
+    }
+  }
+  return [...new Set(out)];
+}
+
+export function expandRetainedPaths(state, decl, subject) {
+  if (decl?.timeLoop?.启用 !== true) return [];
+  const out = [];
+  const playerMode = state?.开局?.玩家?.模式;
+  const isGroupEnabled = id => getOwn(state?.开局?.角色组, id)?.启用 === true;
+  const isValidRoleTarget = id => (id === '玩家' ? playerMode === '自建' : isText(id) && isGroupEnabled(id));
+  const mappingKeyActive = (schema, parts, start) => {
+    let current = schema;
+    for (let index = start; index < parts.length; index++) {
+      if (isMap(current?.映射)) {
+        const key = parts[index];
+        if (current.映射.键?.引用 === '角色组' && !isValidRoleTarget(key)) return false;
+        return true;
+      }
+      if (isMap(current?.子字段)) current = getOwn(current.子字段, parts[index]);
+      else return true;
+    }
+    return true;
+  };
+  for (const template of list(decl.timeLoop.跨周目保留字段)) {
+    if (!isText(template)) continue;
+    const parts = template.split('.');
+    if (parts[0] === '世界') {
+      if (parts[1] !== '剧情标记' && has(decl.variables?.世界, parts[1])
+        && !mappingKeyActive(decl.variables.世界[parts[1]], parts, 2)) continue;
+      out.push(template);
+    } else if (parts[0] === '角色' && parts.length >= 3) {
+      const target = parts[1] === '<主体>' ? subject : parts[1];
+      if (!isValidRoleTarget(target)) continue;
+      const expandedParts = ['角色', target, ...parts.slice(2)];
+      if (has(decl.variables?.角色, expandedParts[2])
+        && !mappingKeyActive(decl.variables.角色[expandedParts[2]], expandedParts, 3)) continue;
+      out.push(expandedParts.join('.'));
+    }
+  }
+  return [...new Set(out)];
+}
+
+export function matchesRetainedPath(changePath, expandedPaths) {
+  if (!isText(changePath) || !Array.isArray(expandedPaths)) return false;
+  const segments = changePath.split('.');
+  if (segments.some(part => !isText(part) || RESERVED_KEYS.has(part))) return false;
+  return expandedPaths.some(pattern => isText(pattern)
+    && (changePath === pattern || changePath.startsWith(`${pattern}.`)));
+}
+
+export function createTimeLoopTools({decl, calendar, dimensions, changeTools, checkState, writeBase, finishWrite, fail}) {
+  function setCheckpoint(state, params) {
+    if (decl.timeLoop?.启用 !== true) fail('协议.参数', '当前世界书未启用时间回溯');
+    checkState(state, true);
+    if (!isMap(params) || Object.keys(params).some(key => !['名称', '说明'].includes(key))
+      || !isText(params.名称) || (has(params, '说明') && !isText(params.说明)))
+      fail('协议.参数', '设立存档点参数不合法');
+    const context = writeBase(state, {checked: true}), {draft} = context;
+    const prev = draft.时间回溯;
+    if (decl.timeLoop.存档点策略 === '单向不可逆前移' && prev?.当前存档点) {
+      if (calendar.time(draft.世界.当前时间)[0] < calendar.time(prev.当前存档点.时间)[0])
+        fail('协议.时间回溯', '单向不可逆策略不允许设立早于当前存档点时间的存档点');
+    }
+    const result = finishWrite(context);
+    const prevCount = prev?.累计回溯次数 ?? 0;
+    const prevMemories = list(prev?.私密记忆);
+    result.state.时间回溯 = {
+      当前存档点: {
+        名称: params.名称,
+        ...(has(params, '说明') ? {说明: params.说明} : {}),
+        时间: result.state.世界.当前时间,
+        ...(has(result.state.世界, '当前地点') ? {地点: clone(result.state.世界.当前地点)} : {}),
+        轮次: prevCount,
+        世界: clone(result.state.世界),
+        角色: clone(result.state.角色),
+        事件: clone(result.state.事件),
+        待定项: clone(result.state.待定项),
+      },
+      累计回溯次数: prevCount,
+      私密记忆: clone(prevMemories),
+    };
+    return result;
+  }
+
+  function triggerRollback(state, params) {
+    if (decl.timeLoop?.启用 !== true) fail('协议.参数', '当前世界书未启用时间回溯');
+    checkState(state, true);
+    if (!state.时间回溯?.当前存档点) fail('协议.时间回溯', '尚未设立存档点，无法触发回溯');
+    if (!isMap(params) || Object.keys(params).some(key => !['摘要', '主体', '保留变化'].includes(key))
+      || !isText(params.摘要) || (has(params, '主体') && !isText(params.主体))
+      || (has(params, '保留变化') && !Array.isArray(params.保留变化)))
+      fail('协议.参数', '触发回溯参数不合法');
+    const subjects = resolveTimeLoopSubjects(state, decl);
+    let subject;
+    if (!has(params, '主体')) {
+      if (!subjects.length) fail('协议.时间回溯', '当前局没有已启用的有效回溯主体');
+      subject = subjects[0];
+    } else {
+      if (!subjects.includes(params.主体)) fail('协议.参数', `回溯主体未启用或未声明：${params.主体}`);
+      subject = params.主体;
+    }
+    const checkpoint = state.时间回溯.当前存档点;
+    const draft = {
+      世界: clone(checkpoint.世界),
+      开局: clone(state.开局),
+      角色: clone(checkpoint.角色),
+      事件: clone(checkpoint.事件),
+      待定项: clone(checkpoint.待定项),
+    };
+    const expandedPaths = expandRetainedPaths(state, decl, subject);
+    for (const retainedPath of expandedPaths) {
+      const parts = retainedPath.split('.');
+      const found = readOwnPath(state, parts);
+      if (!found.found) continue;
+      const copied = clone(found.value);
+      writeOwnPath(draft, parts, copied);
+      if (parts[0] === '角色' && parts[2] === '装备') {
+        if (parts.length === 4 && changeTools.isUniqueEquipment(parts[3])) {
+          changeTools.stripUniqueFromOthers(draft, parts[3], parts[1]);
+        } else if (parts.length === 3 && isMap(copied)) {
+          for (const equipID of Object.keys(copied)) {
+            if (changeTools.isUniqueEquipment(equipID)) changeTools.stripUniqueFromOthers(draft, equipID, parts[1]);
+          }
+        }
+      } else if (parts[0] === '角色' && has(dimensions, parts[2])) {
+        const run = getOwn(draft.角色, parts[1]);
+        if (Array.isArray(run?.能力移除记录)) {
+          if (parts.length === 4) {
+            const rel = `${parts[2]}.${parts[3]}`;
+            run.能力移除记录 = run.能力移除记录.filter(item => item !== rel);
+          } else if (dimensions[parts[2]].类型 === '等级映射' && isMap(copied)) {
+            const keys = new Set(Object.keys(copied).map(key => `${parts[2]}.${key}`));
+            run.能力移除记录 = run.能力移除记录.filter(item => !keys.has(item));
+          } else {
+            run.能力移除记录 = run.能力移除记录.filter(item => item !== parts[2]);
+          }
+          if (!run.能力移除记录.length) delete run.能力移除记录;
+        }
+      }
+    }
+    const retainedChanges = params.保留变化 ?? [];
+    for (const change of retainedChanges) {
+      if (!isMap(change)) fail('协议.变化', '变化项须为映射');
+      if (!isText(change.路径) || !matchesRetainedPath(change.路径, expandedPaths))
+        fail('协议.时间回溯', `保留变化路径不在跨周目保留白名单内：${String(change.路径)}`);
+    }
+    if (retainedChanges.length) changeTools.applyChangesToState(draft, retainedChanges);
+    const nextCount = state.时间回溯.累计回溯次数 + 1;
+    const trimmed = [
+      ...clone(list(state.时间回溯.私密记忆)),
+      {轮次: nextCount, 回溯前时间: state.世界.当前时间, 主体: subject, 摘要: params.摘要},
+    ];
+    const maxCount = decl.timeLoop.私密记忆上限?.条数 ?? TIME_LOOP_DEFAULT_LIMITS.条数;
+    const maxChars = decl.timeLoop.私密记忆上限?.字符 ?? TIME_LOOP_DEFAULT_LIMITS.字符;
+    const totalChars = items => items.reduce((sum, item) => sum + [...JSON.stringify(item)].length, 0);
+    while (trimmed.length > 1 && (trimmed.length > maxCount || totalChars(trimmed) > maxChars)) trimmed.shift();
+    draft.时间回溯 = {
+      当前存档点: clone(checkpoint),
+      累计回溯次数: nextCount,
+      私密记忆: trimmed,
+    };
+    checkState(draft, true);
+    return {state: draft, 已写入: []};
+  }
+
+  return {setCheckpoint, triggerRollback};
 }
