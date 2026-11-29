@@ -6,13 +6,17 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {createHash} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
-import {loadRouter, seal, applyCommands, route, renderContext, parseYaml} from '../core/index.mjs';
+import {loadRouter, compileWorldbook, createRouter, readSettings, seal, applyCommands, route, renderContext, parseYaml, stringifyYaml} from '../core/index.mjs';
 import {createProtocol} from '../core/protocol.mjs';
-import {createMemFs} from './memfs.mjs';
-import {manifestIssue, storedManifest, MANIFEST_FIELDS, createHistoryAudit, ownershipOf, RECORD_FORMAT} from './records.mjs';
-import {createOpeningDraft, adaptOpeningCommands} from './opening.mjs';
-import {openingNode} from './ui.mjs';
+import {createMemFs, memPath} from './memfs.mjs';
+import {manifestIssue, storedManifest, MANIFEST_FIELDS, createHistoryAudit, ownershipOf, RECORD_FORMAT, validateRecord, replayRecord} from './records.mjs';
+import {createOpeningDraft, adaptOpeningCommands, ensureOpeningCheckpoint} from './opening.mjs';
+import {openingNode, panelNode, checkpointDialogNode, rollbackDialogNode, modalPopup} from './ui.mjs';
 import {createBookkeeper, buildKeepRecord, runKeeperLoop} from './bookkeeper.mjs';
+import {createView, floorZeroBaseline} from './view.mjs';
+import {createWorldTreeView} from './tree-view.mjs';
+import {createTimeLoopFlow} from './events.mjs';
+import {assessWorldbookCompat} from './upgrade.mjs';
 import bundle from './bundle.generated.json' with {type: 'json'};
 
 const face = parseYaml(await fs.readFile(new URL('../test/fixtures/雾港/卡面.yaml', import.meta.url), 'utf8'));
@@ -3205,3 +3209,288 @@ assert.match(req47.prompts[0].content, /角色\.<角色组ID>\.体貌变化：/)
 
 await restoreChat();
 console.log('47 YG-LIFE-01：角色存亡自动离场/退候选/拒拉回/复活恢复、体貌变化路由覆写与每楼摘要、upcoming 防饿死与唯一装备事实全通过');
+
+// ---------- 48. YG-LOOP-02：时间回溯酒馆适配闭环（第 0 楼初始存档点、记账器单命令隔离、手动双按钮 0 LLM、迷雾复原与 B 级升级） ----------
+// 48a 未启用时间回溯的雾港主流程：本局面板绝不渲染 .ygg-timeloop-bar
+await emit('button:本局');
+const panel48Off = popupNodes.at(-1);
+assert.equal(find(panel48Off, item => item.classes.includes('ygg-timeloop-bar')), undefined,
+  '未启用时间回溯时本局面板不得渲染 .ygg-timeloop-bar');
+
+// 48b 内存合成启用 设定/时间回溯.yaml 的雾港目录副本
+const loopFiles48 = {
+  ...clone(bundle.files),
+  '/项目/世界书/设定/时间回溯.yaml': stringifyYaml({
+    启用: true,
+    回溯主体: '灯塔学徒',
+    跨周目保留字段: ['角色.<主体>.知识', '世界.剧情标记.灯塔状态'],
+    存档点策略: '单向不可逆前移',
+    私密记忆上限: {条数: 8, 字符: 2400},
+  }),
+};
+const loopFs48 = createMemFs(loopFiles48);
+const loopLoaded48 = await compileWorldbook(bundle.root, {fs: loopFs48, path: memPath});
+assert.deepEqual(loopLoaded48.issues.filter(i => i.级别 === '错误'), []);
+const loopDecl48 = loopLoaded48.compiled.decl;
+const loopCatalog48 = loopLoaded48.catalog;
+const loopSettings48 = await readSettings(memPath.dirname(bundle.root), {fs: loopFs48, path: memPath, decl: loopDecl48});
+const loopProto48 = createProtocol({catalog: loopCatalog48, decl: loopDecl48});
+const loopRouter48 = createRouter({catalog: loopCatalog48, decl: loopDecl48, protocol: loopProto48, settings: loopSettings48, templates: bundle.templates});
+const loopKeeper48 = createBookkeeper({protocol: loopProto48, catalog: loopCatalog48, decl: loopDecl48});
+const loopView48 = createView({protocol: loopProto48, catalog: loopCatalog48, decl: loopDecl48, keeper: loopKeeper48});
+const loopTree48 = createWorldTreeView({protocol: loopProto48, catalog: loopCatalog48, decl: loopDecl48});
+const loopManifest48 = {
+  ...storedManifest(manifest),
+  世界书哈希: sha256(JSON.stringify(Object.keys(loopFiles48).sort(compare).map(p => [p, sha256(Buffer.from(loopFiles48[p], 'utf8'))]))),
+};
+const loopHistory48 = createHistoryAudit({protocol: loopProto48, manifest: loopManifest48});
+
+// 48c 第 0 楼预设模式与动态模式均自动落盘初始存档点并通过严格重放
+const loopDraft48 = createOpeningDraft({protocol: loopProto48, catalog: loopCatalog48, decl: loopDecl48, defaults: face.开局, commands: face.开场命令});
+const loopOpen48 = loopDraft48.prepare();
+assert.equal(loopOpen48.ok, true);
+assert.deepEqual(loopOpen48.record.命令.at(-1), {设立存档点: {名称: '开局存档点'}});
+assert.equal(loopOpen48.record.本局.时间回溯?.当前存档点?.名称, '开局存档点');
+const floor0Line48 = loopView48.floor(floorZeroBaseline(loopOpen48.record.本局), loopOpen48.record.本局, loopOpen48.record);
+assert.match(floor0Line48.摘要, /设立存档点「开局存档点」/);
+
+const dynSealed48 = loopProto48.seal(face.开局);
+const dynEnsured48 = ensureOpeningCheckpoint(loopProto48, loopDecl48, {
+  本局: dynSealed48, 命令: [], 失败: [], 已写入: [], 记账: {方式: '开场手写', 应答格式: '无', 状态: '成功', 尝试次数: 1},
+});
+assert.equal(dynEnsured48.ok, true);
+assert.deepEqual(dynEnsured48.record.命令.at(-1), {设立存档点: {名称: '开局存档点'}});
+
+const loopMessages48 = [];
+const makeStored48 = (id, text, rec, mf = loopManifest48) => ({
+  message_id: id,
+  role: 'assistant',
+  message: text,
+  swipe_id: 0,
+  data: {
+    世界树: {
+      记录格式: RECORD_FORMAT,
+      运行清单: storedManifest(mf),
+      归属: ownershipOf({message_id: id, role: 'assistant', message: text, swipe_id: 0}),
+      本局: rec.本局,
+      命令: rec.命令,
+      失败: rec.失败 ?? [],
+      已写入: rec.已写入 ?? [],
+      记账: rec.记账,
+    },
+  },
+});
+loopMessages48.push(makeStored48(0, face.开场白, loopOpen48.record));
+assert.equal(loopHistory48.audit(loopMessages48).ok, true, '启用时间回溯的第 0 楼应通过严格审计');
+
+// 48d 失败周目：跨日推进至 072-02-01、确认 出师考核: 未通过、秦守身故、灯塔学徒获得新知识
+const failLoopCmds48 = [
+  {写场景: {当前时间: '潮历072年02月01日'}},
+  {确认事件: {事件ID: '出师考核', 分支ID: '未通过'}},
+  {动态事件: {
+    事件ID: '暗礁变故',
+    摘要: '秦守在暗礁事故中身故，学徒发现暗礁水文规律。',
+    实际参与者: ['灯塔学徒', '秦守'],
+    变化: [
+      {路径: '角色.秦守.存亡', 操作: '设定', 值: '已故'},
+      {路径: '角色.灯塔学徒.知识', 操作: '新增', 值: '旧周目暗礁水文'},
+    ],
+  }},
+];
+const failApplied48 = applyCommands(loopProto48, loopOpen48.record.本局, failLoopCmds48);
+assert.deepEqual(failApplied48.失败, []);
+assert.equal(failApplied48.state.事件.出师考核.分支, '未通过');
+assert.equal(failApplied48.state.角色.秦守.存亡, '已故');
+assert.ok(loopTree48.eventDetail(failApplied48.state, '出师考核', {revealAll: false}),
+  '失败周目确认出师考核后迷雾视图应可见该事件');
+loopMessages48.push({message_id: 1, role: 'user', message: '继续推进', swipe_id: 0, data: {}});
+loopMessages48.push(makeStored48(2, '秦守遇难，学徒考核未通过。', {
+  本局: failApplied48.state, 命令: failLoopCmds48, 失败: [], 已写入: failApplied48.已写入,
+  记账: {方式: '同一模型', 应答格式: '提示词', 状态: '成功', 尝试次数: 1},
+}));
+
+// 48e 记账器条件化 Schema/规则与触发回溯单命令隔离
+const loopReq48 = loopKeeper48.request(failApplied48.state, {narration: '灯塔学徒在骤雨中触发时间回溯回到开局。'});
+assert.match(loopReq48.prompts[0].content, /时间回溯：/);
+assert.match(loopReq48.prompts[0].content, /当前存档点:/);
+assert.match(loopReq48.prompts[0].content, /角色\.灯塔学徒\.知识/);
+assert.ok(loopReq48.schema.value.properties.时间回溯, '启用卡记账 Schema 应含 时间回溯');
+const isolated48 = loopKeeper48.toCommands(failApplied48.state, {
+  时间: {方式: '写日期', 日期: '潮历072年02月15日', 事件ID: ''},
+  地点: {地标: '上城', 场景: '钟楼'},
+  在场: ['白棠'],
+  发生的事件: [{事件ID: '大雾之夜', 分支ID: '发生'}],
+  新情况: [{事件ID: '失败周目脏事件', 摘要: '不应写入', 实际参与者: ['灯塔学徒'], 结束事件串: '', 变化: []}],
+  时间回溯: {
+    操作: '触发回溯',
+    名称: '',
+    说明: '',
+    摘要: '考核未通过且秦守遇难，带着水文教训回溯至开局。',
+    主体: '灯塔学徒',
+    保留变化: [
+      {路径: '角色.灯塔学徒.知识', 操作: '新增', 值: '须提前加固护栏'},
+      {路径: '世界.剧情标记.灯塔状态', 操作: '设定', 值: '重燃'},
+    ],
+  },
+});
+assert.deepEqual(isolated48.errors, []);
+assert.equal(isolated48.commands.length, 1, '触发回溯必须实施单命令隔离');
+assert.ok(Object.hasOwn(isolated48.commands[0], '触发回溯'));
+const rbApplied48 = applyCommands(loopProto48, failApplied48.state, isolated48.commands);
+assert.deepEqual(rbApplied48.失败, []);
+assert.equal(rbApplied48.state.世界.当前时间, '潮历071年04月01日', '时间应合法回退至开局存档点');
+assert.equal(rbApplied48.state.事件.出师考核, undefined, '失败周目已确认事件应干净撤销');
+assert.equal(rbApplied48.state.角色.秦守.存亡, undefined, '秦守应随快照恢复存续');
+assert.ok(rbApplied48.state.角色.灯塔学徒.知识.includes('旧周目暗礁水文'), '跨周目保留字段应继承回溯前值');
+assert.ok(rbApplied48.state.角色.灯塔学徒.知识.includes('须提前加固护栏'), '保留变化应合法写入');
+assert.equal(rbApplied48.state.世界.剧情标记.灯塔状态, '重燃');
+assert.equal(rbApplied48.state.时间回溯.累计回溯次数, 1);
+const rbFloorLine48 = loopView48.floor(failApplied48.state, rbApplied48.state, {命令: isolated48.commands, 失败: []});
+assert.match(rbFloorLine48.摘要, /回溯至「开局存档点」（第 1 次）/);
+// 世界树迷雾视图复原：出师考核重新隐于迷雾
+assert.equal(loopTree48.eventDetail(rbApplied48.state, '出师考核', {revealAll: false}), null,
+  '回溯后被撤销事件在世界树迷雾视图中必须恢复未发生/迷雾态');
+// 路由私密 <回溯记忆> 仅对在场主体注入且不暴露存档点（2A）
+const routedPresent48 = route(loopRouter48, rbApplied48.state, []);
+assert.ok(routedPresent48.context.回溯记忆);
+const routedPresentText48 = renderContext(routedPresent48.context);
+assert.match(routedPresentText48, /\n<回溯记忆>\n/);
+assert.match(routedPresentText48, /考核未通过且秦守遇难/);
+assert.doesNotMatch(routedPresentText48, /开局存档点/, '2A：叙事上下文绝不暴露当前存档点');
+const awayState48 = applyCommands(loopProto48, rbApplied48.state, [{写场景: {在场: {灯塔学徒: false}}}]).state;
+const routedAway48 = route(loopRouter48, awayState48, []);
+assert.equal(Object.hasOwn(routedAway48.context, '回溯记忆'), false, '主体离场时 context 不得含 回溯记忆');
+assert.doesNotMatch(renderContext(routedAway48.context), /\n<回溯记忆>\n/, '主体离场时不得注入回溯记忆区块');
+
+loopMessages48.push({message_id: 3, role: 'user', message: '重新来过', swipe_id: 0, data: {}});
+loopMessages48.push(makeStored48(4, '时间倒转回到灯塔值守室。', {
+  本局: rbApplied48.state, 命令: isolated48.commands, 失败: [], 已写入: rbApplied48.已写入,
+  记账: {方式: '同一模型', 应答格式: '提示词', 状态: '成功', 尝试次数: 1},
+}));
+// 48f 新周目改走另一分支（出师考核: 通过）
+const passCmds48 = [
+  {写场景: {当前时间: '潮历072年02月01日'}},
+  {确认事件: {事件ID: '出师考核', 分支ID: '通过'}},
+];
+const passApplied48 = applyCommands(loopProto48, rbApplied48.state, passCmds48);
+assert.deepEqual(passApplied48.失败, []);
+assert.equal(passApplied48.state.事件.出师考核.分支, '通过');
+assert.equal(loopTree48.eventDetail(passApplied48.state, '出师考核', {revealAll: false})?.所走分支, '通过');
+loopMessages48.push({message_id: 5, role: 'user', message: '顺利通过考核', swipe_id: 0, data: {}});
+loopMessages48.push(makeStored48(6, '学徒提前加固护栏，顺利通过出师考核。', {
+  本局: passApplied48.state, 命令: passCmds48, 失败: [], 已写入: passApplied48.已写入,
+  记账: {方式: '同一模型', 应答格式: '提示词', 状态: '成功', 尝试次数: 1},
+}));
+assert.equal(loopHistory48.audit(loopMessages48).ok, true, '含回溯与改走新分支的整聊应通过严格重放');
+
+// 48g 本局面板状态条、回溯记忆分区与手动按钮（3A，0 模型调用本地确定性重放 + 单向不可逆拦截）
+const loopSession48 = {openingPending: false, openingSubmitting: null, integrity: null, upgrade: null, last: {state: passApplied48.state}, timeLoopPopup: null};
+let loopWrites48 = 0;
+const loopFlow48 = createTimeLoopFlow({
+  protocol: loopProto48,
+  decl: loopDecl48,
+  history: loopHistory48,
+  session: loopSession48,
+  messages: () => loopMessages48,
+  recordOf: m => m?.data?.世界树,
+  checkCompatRecord: (r, m) => validateRecord(r, m, loopManifest48, RECORD_FORMAT, {allowWorldbookDiff: true}),
+  isGeneratingOrEmptyTail: () => null,
+  invalidateTasks: () => {},
+  taskFor: id => ({楼号: id}),
+  enqueue: fn => fn(),
+  store: async (id, rec) => {
+    loopMessages48[id] = makeStored48(id, loopMessages48[id].message, rec);
+    loopWrites48 += 1;
+    return true;
+  },
+  refresh: () => {
+    const audited = loopHistory48.audit(loopMessages48);
+    assert.equal(audited.ok, true);
+    loopSession48.last = {state: audited.state};
+  },
+  modalPopup,
+  checkpointDialogNode,
+  rollbackDialogNode,
+});
+const panel48On = panelNode('本局', loopView48.player(passApplied48.state), {timeLoop: loopFlow48.panelProps(passApplied48.state)});
+assert.ok(find(panel48On, item => item.classes.includes('ygg-timeloop-bar')), '启用时间回溯时应渲染 .ygg-timeloop-bar');
+assert.match(panel48On.text(), /当前存档点：开局存档点（潮历071年04月01日 · 灯塔）/);
+assert.match(panel48On.text(), /已回溯 1 次/);
+assert.match(panel48On.text(), /回溯记忆/);
+
+const callsBeforeManual48 = keeperCalls.length;
+const setBtn48 = find(panel48On, item => item.tag === '<button>' && item.attrs?.['data-ygg-action'] === 'set-checkpoint');
+const rbBtn48 = find(panel48On, item => item.tag === '<button>' && item.attrs?.['data-ygg-action'] === 'rollback');
+// 手动设立存档点（当前时间 073-02-01 >= 071-04-01）
+holdPopup = true;
+const openSet48 = setBtn48.handlers.click({preventDefault() {}});
+await waitUntil(() => popupNodes.at(-1)?.text().includes('设立存档点'), '打开手动设立存档点弹窗');
+find(popupNodes.at(-1), item => item.attrs?.['data-ygg-field'] === 'checkpoint-name').handlers.change({target: {value: '出师后锚点'}});
+assert.equal(await closePopup(1), true);
+await openSet48;
+assert.equal(keeperCalls.length, callsBeforeManual48, '手动设立存档点必须为 0 模型调用');
+assert.equal(loopSession48.last.state.时间回溯.当前存档点.名称, '出师后锚点');
+assert.equal(loopHistory48.audit(loopMessages48).ok, true, '手动设立存档点后整聊必须通过严格审计');
+
+// 单向不可逆策略下：时间退回后（若当前存档点晚于当前时间）试图设立更早存档点被拦截且零写入
+const writesBeforeReject48 = loopWrites48;
+const earlierState48 = clone(loopSession48.last.state);
+earlierState48.世界.当前时间 = '潮历071年04月15日';
+const rejectedEarlier48 = applyCommands(loopProto48, earlierState48, [{设立存档点: {名称: '非法回退锚点'}}]);
+assert.equal(rejectedEarlier48.失败[0].错误码, '协议.时间回溯');
+assert.equal(loopWrites48, writesBeforeReject48);
+
+// 推进一楼后手动点击「回溯至存档点」按钮（0 模型调用）
+const postCpCmds48 = [{写场景: {当前时间: '潮历072年03月01日'}}, {动态事件: {事件ID: '临时失误', 摘要: '实验失误', 变化: []}}];
+const postCpApplied48 = applyCommands(loopProto48, loopSession48.last.state, postCpCmds48);
+loopMessages48.push({message_id: 7, role: 'user', message: '继续探索', swipe_id: 0, data: {}});
+loopMessages48.push(makeStored48(8, '三月发生意外失误。', {
+  本局: postCpApplied48.state, 命令: postCpCmds48, 失败: [], 已写入: postCpApplied48.已写入,
+  记账: {方式: '同一模型', 应答格式: '提示词', 状态: '成功', 尝试次数: 1},
+}));
+loopSession48.last = {state: postCpApplied48.state};
+const openRb48 = rbBtn48.handlers.click({preventDefault() {}});
+await waitUntil(() => popupNodes.at(-1)?.text().includes('回溯至存档点'), '打开手动回溯二次确认弹窗');
+find(popupNodes.at(-1), item => item.attrs?.['data-ygg-field'] === 'rollback-summary').handlers.change({target: {value: '手动读档撤回三月失误'}});
+assert.equal(await closePopup(1), true);
+await openRb48;
+holdPopup = false;
+assert.equal(keeperCalls.length, callsBeforeManual48, '手动回溯至存档点必须为 0 模型调用');
+assert.equal(loopSession48.last.state.世界.当前时间, '潮历072年02月01日');
+assert.equal(loopSession48.last.state.事件.临时失误, undefined);
+assert.equal(loopSession48.last.state.时间回溯.累计回溯次数, 2);
+assert.equal(loopHistory48.audit(loopMessages48).ok, true, '手动回溯追加命令后整聊必须通过严格审计');
+
+// 48h B 级世界书升级白名单：含当前存档点的旧存档在新世界书仅增补剧情标记时判 B 级并可无损升级
+const upgradedFiles48 = {
+  ...clone(loopFiles48),
+  '/项目/世界书/设定/剧情标记.yaml': loopFiles48['/项目/世界书/设定/剧情标记.yaml'].trimEnd() + '\n新增回溯标记: [初始, 触发]\n',
+};
+const upgradedFs48 = createMemFs(upgradedFiles48);
+const upgradedLoaded48 = await compileWorldbook(bundle.root, {fs: upgradedFs48, path: memPath});
+assert.deepEqual(upgradedLoaded48.issues.filter(i => i.级别 === '错误'), []);
+const upgradedProto48 = createProtocol({catalog: upgradedLoaded48.catalog, decl: upgradedLoaded48.compiled.decl});
+const upgradedManifest48 = {
+  ...loopManifest48,
+  世界书哈希: sha256(JSON.stringify(Object.keys(upgradedFiles48).sort(compare).map(p => [p, sha256(Buffer.from(upgradedFiles48[p], 'utf8'))]))),
+};
+const compat48 = assessWorldbookCompat({
+  list: loopMessages48,
+  protocol: upgradedProto48,
+  manifest: upgradedManifest48,
+  recordOf: m => m?.data?.世界树,
+  replayRecord,
+  storedManifest,
+  ownershipOf,
+  recordFormat: RECORD_FORMAT,
+});
+assert.equal(compat48.ok, false);
+assert.equal(compat48.级别, 'B', '启用时间回溯且含存档点的旧存档在仅增补剧情标记时必须判 B 级而非 C 级');
+assert.ok(compat48.upgrade.新增剧情标记.includes('新增回溯标记=初始'));
+const upgradedMsgs48 = clone(loopMessages48);
+for (const step of compat48.upgrade.升级计划) upgradedMsgs48[step.楼号].data.世界树 = step.记录;
+const upgradedAudit48 = createHistoryAudit({protocol: upgradedProto48, manifest: upgradedManifest48}).audit(upgradedMsgs48);
+assert.equal(upgradedAudit48.ok, true, 'B 级升级后整聊必须通过严格审计');
+assert.equal(upgradedAudit48.state.世界.剧情标记.新增回溯标记, '初始');
+assert.equal(upgradedAudit48.state.时间回溯.当前存档点.世界.剧情标记.新增回溯标记, '初始');
+console.log('48 YG-LOOP-02：时间回溯第 0 楼初始存档点、记账器单命令隔离、路由私密隔离、迷雾复原、手动双按钮 0 LLM 确定性重放与 B 级升级全通过');

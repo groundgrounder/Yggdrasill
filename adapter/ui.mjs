@@ -143,6 +143,19 @@ dialog.popup:is(.wide_dialogue_popup, .large_dialogue_popup):has(.ygg-panel[data
 }
 .ygg-chain-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-weight: 600; margin-bottom: 4px; }
 
+/* 时间回溯状态条 */
+.ygg-timeloop-bar {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px;
+  background: var(--ygg-bg-surface); border: 1px solid var(--ygg-border); border-left: 3px solid var(--ygg-accent);
+  border-radius: var(--ygg-radius-sub); padding: 8px 12px; margin: 0 0 12px; font-size: 0.9em;
+}
+.ygg-timeloop-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-width: 0; flex: 1 1 220px; }
+.ygg-timeloop-meta .ygg-ico { color: var(--ygg-accent); }
+.ygg-timeloop-info { font-weight: 600; color: var(--ygg-text); word-break: break-word; }
+.ygg-timeloop-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex: 0 0 auto; }
+.ygg-timeloop-actions .menu_button { width: auto; margin: 0; padding: 4px 11px; font-size: 0.9em; border-radius: 6px; }
+.ygg-timeloop-actions .menu_button:disabled { opacity: 0.5; cursor: not-allowed; }
+
 /* 分段标签导航 */
 .ygg-tabs {
   display: flex; align-items: center; gap: 4px; padding: 4px; margin: 0 0 10px;
@@ -586,7 +599,7 @@ export function applyProseAppearance(resolved = activeAppearance, root = null) {
 }
 
 const TONES = [['已确认', 'ok'], ['进行中', 'hot'], ['候选', 'hot'], ['待登记', 'info'], ['已结束', 'ok'], ['已排除', 'bad'], ['异常', 'bad'], ['不存在', 'bad']];
-const HISTORY_TITLES = new Set(['经历', '开局前史']);
+const HISTORY_TITLES = new Set(['经历', '开局前史', '回溯记忆']);
 const DEBUG_TITLES = new Set(['事件', '记账员看到的事件', '各楼', '本局原文']);
 const STAT_ICONS = {世界线: 'compass', 时间: 'clock', 地点: 'pin', 在场: 'users'};
 
@@ -669,10 +682,71 @@ export function sectionNode(item) {
   return $('<details>').addClass('ygg-sec').prop('open', item.展开 === true).append(summary, body);
 }
 
-export function panelNode(title, sections = [], {worldTree = null} = {}) {
+function formatCheckpointText(cp) {
+  if (!cp) return '当前存档点：未设立';
+  const loc = cp.地点?.地标 ? ` · ${cp.地点.地标}` : '';
+  return `当前存档点：${cp.名称}（${cp.时间}${loc}）`;
+}
+
+// 时间回溯存档点状态条：仅在启用时间回溯时渲染，展示当前存档点、累计回溯次数与手动双按钮。
+export function timeLoopBarNode(timeLoop) {
+  const info = $('<span>').addClass('ygg-timeloop-info');
+  const countPill = $('<span>').addClass('ygg-head-pill ygg-timeloop-count');
+  const setBtn = $('<button>').attr({type: 'button', 'data-ygg-action': 'set-checkpoint'}).addClass('menu_button').text('设立存档点');
+  const rollbackBtn = $('<button>').attr({type: 'button', 'data-ygg-action': 'rollback'}).addClass('menu_button').text('回溯至存档点');
+  const current = {
+    checkpoint: timeLoop.checkpoint ?? null,
+    count: Number.isSafeInteger(timeLoop.count) ? timeLoop.count : 0,
+    canRollback: timeLoop.canRollback === true,
+    disabledReason: timeLoop.disabledReason ?? '',
+  };
+  const sync = () => {
+    info.text(formatCheckpointText(current.checkpoint));
+    countPill.text(`已回溯 ${current.count} 次`);
+    rollbackBtn.prop('disabled', !current.canRollback);
+    rollbackBtn.attr('title', !current.canRollback && current.disabledReason ? current.disabledReason : '');
+  };
+  const applyUpdate = result => {
+    if (!result?.ok || !result.state) return;
+    const nextLoop = result.state.时间回溯;
+    current.checkpoint = nextLoop?.当前存档点 ?? null;
+    current.count = nextLoop?.累计回溯次数 ?? 0;
+    current.canRollback = typeof timeLoop.canRollbackFor === 'function'
+      ? Boolean(timeLoop.canRollbackFor(result.state))
+      : Boolean(current.checkpoint);
+    current.disabledReason = !current.checkpoint ? '尚未设立存档点' : (!current.canRollback ? '当前局无有效回溯主体' : '');
+    sync();
+  };
+  setBtn.on('click', async event => {
+    event?.preventDefault?.();
+    const res = await timeLoop.onSetCheckpoint?.();
+    applyUpdate(res);
+    return res;
+  });
+  rollbackBtn.on('click', async event => {
+    event?.preventDefault?.();
+    if (!current.canRollback) {
+      if (typeof globalThis.toastr?.warning === 'function') {
+        globalThis.toastr.warning(current.disabledReason || '当前不可回溯', '世界树');
+      }
+      return {ok: false, 说明: current.disabledReason || '当前不可回溯'};
+    }
+    const res = await timeLoop.onRollback?.();
+    applyUpdate(res);
+    return res;
+  });
+  sync();
+  return $('<div>').addClass('ygg-timeloop-bar').append(
+    $('<div>').addClass('ygg-timeloop-meta').append(icon('clock'), info, countPill),
+    $('<div>').addClass('ygg-timeloop-actions').append(setBtn, rollbackBtn),
+  );
+}
+
+export function panelNode(title, sections = [], {worldTree = null, timeLoop = null} = {}) {
   const list = Array.isArray(sections) ? sections : [];
   const hasNow = list[0]?.标题 === '此刻';
   const hasWorldTree = typeof worldTree === 'function';
+  const timeLoopEl = timeLoop && typeof timeLoop === 'object' ? timeLoopBarNode(timeLoop) : null;
   const rest = hasNow ? list.slice(1) : list;
   const historySections = hasNow ? rest.filter(s => HISTORY_TITLES.has(s.标题)) : [];
   const inGameHistorySections = historySections.filter(s => s.标题 === '经历');
@@ -691,12 +765,14 @@ export function panelNode(title, sections = [], {worldTree = null} = {}) {
 
   const root = $('<div>').addClass('ygg-panel').attr('data-ygg-theme', activeAppearance.themeId).append(head);
   if (!hasNow && !hasWorldTree) {
+    if (timeLoopEl) root.append(timeLoopEl);
     root.append(list.map(sectionNode));
     return root;
   }
 
   const heroEl = hasNow ? heroNode(list[0]) : null;
   if (heroEl) root.append(heroEl);
+  if (timeLoopEl) root.append(timeLoopEl);
   const useTabs = hasWorldTree || (roleSections.length > 0 && historySections.length > 0) || debugSections.length > 0;
   if (!useTabs) {
     root.append(rest.map(sectionNode));
@@ -729,6 +805,9 @@ export function panelNode(title, sections = [], {worldTree = null} = {}) {
     root.attr('data-ygg-mode', isTree ? 'tree' : null);
     if (heroEl) {
       heroEl.toggle(!isTree).attr('data-hidden', isTree ? 'true' : 'false').prop('hidden', isTree);
+    }
+    if (timeLoopEl) {
+      timeLoopEl.toggle(!isTree).attr('data-hidden', isTree ? 'true' : 'false').prop('hidden', isTree);
     }
     for (const [id, btn] of buttons) {
       const selected = id === activeId;
@@ -922,6 +1001,84 @@ export function repairNode({id, line, record, commandsText = '', debug = false})
   return {
     node: root,
     getInstruction: () => state.touched ? state.instruction : String(textarea.val() ?? ''),
+    setError: message => { if (!message) errorBox.text('').hide(); else errorBox.text(String(message)).show(); },
+  };
+}
+
+// 手动设立存档点弹窗：纯本地执行，零 window.prompt 依赖。
+export function checkpointDialogNode({checkpoint = null, strategy = ''} = {}) {
+  const state = {name: '手动存档点', nameTouched: false, desc: '', descTouched: false};
+  const root = $('<div>').addClass('ygg-panel ygg-form ygg-opening').attr('data-ygg-theme', activeAppearance.themeId);
+  const errorBox = $('<div>').addClass('ygg-opening-error').text('').hide();
+  const nameInput = $('<input>').addClass('text_pole')
+    .attr({type: 'text', 'data-ygg-field': 'checkpoint-name', placeholder: '例如：抵达港口 / 商议之前'})
+    .val(state.name)
+    .on('input', event => { state.nameTouched = true; state.name = String(event?.target?.value ?? ''); })
+    .on('change', event => { state.nameTouched = true; state.name = String(event?.target?.value ?? ''); });
+  const descInput = $('<input>').addClass('text_pole')
+    .attr({type: 'text', 'data-ygg-field': 'checkpoint-desc', placeholder: '可选，简述此节点的局势'})
+    .val('')
+    .on('input', event => { state.descTouched = true; state.desc = String(event?.target?.value ?? ''); })
+    .on('change', event => { state.descTouched = true; state.desc = String(event?.target?.value ?? ''); });
+  const hintLines = [
+    formatCheckpointText(checkpoint),
+    ...(strategy ? [`存档点策略：${strategy}`] : []),
+    '确认后将把当前完整状态记录为新存档点并追加至最新助手楼（纯本地执行，不调用模型）。',
+  ];
+  root.append(
+    $('<div>').addClass('ygg-panel-head').append(
+      $('<div>').addClass('ygg-panel-brand').append(icon('clock', true), $('<h3>').text('世界树：设立存档点')),
+    ),
+    $('<div>').addClass('ygg-hint ygg-guide-hint').text(hintLines.join('；')),
+    errorBox,
+    $('<div>').addClass('ygg-field').append($('<label>').text('存档点名称'), nameInput),
+    $('<div>').addClass('ygg-field').append($('<label>').text('存档点说明（可选）'), descInput),
+  );
+  return {
+    node: root,
+    getValues: () => ({
+      名称: state.nameTouched ? state.name : String(nameInput.val() ?? ''),
+      说明: state.descTouched ? state.desc : String(descInput.val() ?? ''),
+    }),
+    setError: message => { if (!message) errorBox.text('').hide(); else errorBox.text(String(message)).show(); },
+  };
+}
+
+// 手动回溯至存档点二次确认弹窗：展示将回退至的存档点信息，纯本地执行，零 window.prompt 依赖。
+export function rollbackDialogNode({checkpoint = null, count = 0} = {}) {
+  const state = {summary: '手动回溯至存档点', touched: false};
+  const root = $('<div>').addClass('ygg-panel ygg-form ygg-opening').attr('data-ygg-theme', activeAppearance.themeId);
+  const errorBox = $('<div>').addClass('ygg-opening-error').text('').hide();
+  const locText = checkpoint?.地点
+    ? `${checkpoint.地点.地标}${checkpoint.地点.场景 ? `·${checkpoint.地点.场景}` : ''}`
+    : '未写';
+  const summaryInput = $('<textarea>').addClass('text_pole')
+    .attr({rows: 3, 'data-ygg-field': 'rollback-summary', placeholder: '简述失败周目的关键经历，供回溯主体在新周目保留记忆'})
+    .val(state.summary)
+    .on('input', event => { state.touched = true; state.summary = String(event?.target?.value ?? ''); })
+    .on('change', event => { state.touched = true; state.summary = String(event?.target?.value ?? ''); });
+  const previewItems = [
+    ['目标存档点', checkpoint?.名称 ?? '未设立'],
+    ['存档点时间', checkpoint?.时间 ?? '未写'],
+    ['存档点地点', locText],
+    ...(checkpoint?.说明 ? [['存档点说明', checkpoint.说明]] : []),
+    ['当前累计回溯', `${count} 次`],
+  ];
+  root.append(
+    $('<div>').addClass('ygg-panel-head').append(
+      $('<div>').addClass('ygg-panel-brand').append(icon('clock', true), $('<h3>').text('世界树：回溯至存档点')),
+    ),
+    $('<div>').addClass('ygg-hint ygg-guide-hint')
+      .text('确认后将把世界、角色与事件状态回退至下列存档点，仅保留跨周目保留字段并新增一条私密回溯记忆；本操作纯本地执行，不调用模型。'),
+    errorBox,
+    $('<div>').addClass('ygg-opening-preview').append(
+      $('<div>').addClass('ygg-items').append(previewItems.flatMap(([key, val]) => [$('<span>').addClass('ygg-key').text(key), value(val)])),
+    ),
+    $('<div>').addClass('ygg-field').append($('<label>').text('本次回溯摘要'), summaryInput),
+  );
+  return {
+    node: root,
+    getValues: () => ({摘要: state.touched ? state.summary : String(summaryInput.val() ?? '')}),
     setError: message => { if (!message) errorBox.text('').hide(); else errorBox.text(String(message)).show(); },
   };
 }

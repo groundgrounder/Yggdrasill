@@ -18,18 +18,19 @@ import {createBookkeeper, customApi, parseJson, runKeeperLoop, buildKeepRecord, 
 import {createView} from './view.mjs';
 import {createWorldTreeView} from './tree-view.mjs';
 import {renderWorldTree} from './tree-ui.mjs';
-import {installStyle, applyProseAppearance, createStatusView, popup, modalPopup, openingNode, repairNode} from './ui.mjs';
+import {installStyle, applyProseAppearance, createStatusView, popup, modalPopup, openingNode, repairNode,
+  panelNode, checkpointDialogNode, rollbackDialogNode} from './ui.mjs';
 import {
   BUILTIN_THEMES, resolveAppearance, buildThemeCss, validateThemeCss,
   validateThemeEntry, sanitizeCustomCss, enhanceProseNode, clearProseEnhancements,
 } from './themes.mjs';
-import {createOpeningDraft, createOpeningFlow, isDynamicOpening, dynamicOpeningBase} from './opening.mjs';
+import {createOpeningDraft, createOpeningFlow, isDynamicOpening, dynamicOpeningBase, ensureOpeningCheckpoint} from './opening.mjs';
 import {RECORD_KEY, RECORD_FORMAT, ownershipOf, swipeOf, validateRecord, validateManifest, storedManifest, sanitizeText,
   recordOf, createHistoryAudit, emptyTailAssistant} from './records.mjs';
 import {createUpgradeFlow} from './upgrade.mjs';
 import {keeperSettings, appearanceSettings, saveAppearance, showSettings, permissionFailure, createOpeningStorage} from './settings.mjs';
 import {stripCommands, fromText} from './commands-parser.mjs';
-import {registerAdapterEvents} from './events.mjs';
+import {registerAdapterEvents, createTimeLoopFlow} from './events.mjs';
 import bundle from './bundle.generated.json' with {type: 'json'};
 
 const KEY = RECORD_KEY, INJECT_ID = 'yggdrasill-context';
@@ -72,7 +73,7 @@ const messages = () => getLastMessageId() < 0 ? [] : getChatMessages('0-' + getL
 
 // 运行状态集中在一个对象里：状态视图与开局流程只读取这里，不再各自持有副本。
 const session = {integrity: null, upgrade: null, compatNotified: false, permission: null, last: null,
-  openingPending: false, openingOpen: false, openingPopup: null, repairPopup: null, openingClosingForChat: false,
+  openingPending: false, openingOpen: false, openingPopup: null, repairPopup: null, timeLoopPopup: null, openingClosingForChat: false,
   openingSelfEdit: null, openingSubmitting: null, openingSubmitToken: 0, keepingFloor: null, dynamicOpening0: null};
 let epoch = 0, taskSequence = 0;
 const latestTask = new Map();
@@ -248,6 +249,11 @@ async function replayFrom(from, base, {fresh = false, kind = '重放', shifted =
           ? {...keep, 本局: baseState, 命令: null, 已写入: baseWritten, 记账: {...keep.记账, 方式: originRecord.记账.方式}}
           : {...keep, 命令: [...baseCommands, ...keep.命令], 已写入: [...baseWritten, ...(keep.已写入 ?? [])],
             记账: {...keep.记账, 方式: originRecord.记账.方式}};
+        if (record.命令 !== null) {
+          const ensured = ensureOpeningCheckpoint(protocol, decl, record);
+          if (!ensured.ok) return status.blocked({code: ensured.error?.code ?? '开场.命令', 说明: ensured.error?.说明 ?? '初始存档点设立失败', 楼号: 0});
+          record = ensured.record;
+        }
       } else {
         record = bookkeeping()
           ? await bookkeep(list, id, state, task)
@@ -436,13 +442,21 @@ async function openRepair(id) {
           dialog.setError(message);
           return false;
         }
-        const finalRecord = id === 0 ? {
+        let finalRecord = id === 0 ? {
           ...outcome.record,
           命令: [...nowTarget.baseCommands, ...(outcome.record.命令 ?? [])],
           已写入: [...nowTarget.baseWritten, ...(outcome.record.已写入 ?? [])],
           失败: [],
           记账: {...outcome.record.记账, 方式: nowTarget.openingMode},
         } : outcome.record;
+        if (id === 0) {
+          const ensured = ensureOpeningCheckpoint(protocol, decl, finalRecord);
+          if (!ensured.ok) {
+            dialog.setError(ensured.error?.说明 ?? '初始存档点设立失败');
+            return false;
+          }
+          finalRecord = ensured.record;
+        }
         try {
           history.invalidateFrom(id);
           if (!(await store(id, finalRecord, task))) return true;
@@ -527,8 +541,16 @@ async function init() {
   refresh();
 }
 
+const timeLoopFlow = createTimeLoopFlow({
+  protocol, decl, history, session, messages, recordOf, checkCompatRecord, isGeneratingOrEmptyTail,
+  invalidateTasks, taskFor, enqueue, store, refresh, modalPopup, checkpointDialogNode, rollbackDialogNode,
+});
+const applyTimeLoopAction = (action, params) => timeLoopFlow.applyTimeLoopAction(action, params);
+
 registerAdapterEvents({
-  INJECT_ID, manifest, bundle, protocol, view, worldTree, worldTreeReveal, renderWorldTree, history, session, messages, invalidateTasks, enqueue,
+  INJECT_ID, manifest, bundle, protocol, view, worldTree, worldTreeReveal, renderWorldTree,
+  timeLoopPanel: state => timeLoopFlow.panelProps(state),
+  history, session, messages, invalidateTasks, enqueue,
   checkPermission, isGeneratingOrEmptyTail, stopHostGeneration, isKeeping: () => keeping, bookkeeping, debugging,
   refresh, refreshOpening0, isDynamicOpening, replayFrom, rekeepFloor, openRepair, init, checkCompatRecord,
   openingFlow, status, recordOf, emptyTailAssistant, callKeeper, parseJson, showSettings, cardThemes,
@@ -540,8 +562,9 @@ await init();
 toastr.success(catalog.groups.length + ' 角色组，' + catalog.events.length + ' 事件', '世界树已启动');
 if (typeof globalThis.__YGG_PLAYTEST_HOOK__ === 'function') {
   globalThis.__YGG_PLAYTEST_HOOK__(Object.freeze({
-    bundle, manifest, loaded, decl, catalog, settings, protocol, router, quietRouter, keeper, worldTree,
-    createWorldTreeView, renderWorldTree,
+    bundle, manifest, loaded, decl, catalog, settings, protocol, router, quietRouter, keeper, worldTree, view,
+    createView, createWorldTreeView, renderWorldTree, applyTimeLoopAction, timeLoopFlow, createTimeLoopFlow,
+    panelNode, checkpointDialogNode, rollbackDialogNode,
     createOpeningDraft, openingNode, runKeeperLoop, buildKeepRecord, repairRecord, callKeeper, generateOpening,
     parseJson, applyCommands, route, renderContext, stringifyYaml, createCalendar, evaluateCondition, conditionReferences, seal,
     cardThemes, BUILTIN_THEMES, resolveAppearance, buildThemeCss, validateThemeCss, validateThemeEntry,

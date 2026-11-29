@@ -54,7 +54,7 @@ function diffWhitelistMap({oldMap, newMap, prefix, missingLabel, addedOut, diffs
   }
 }
 
-// 封闭白名单比对：仅允许 开局.角色组 与 世界.剧情标记 新增键，其余所有字段与原有键必须 100% 一致。
+// 封闭白名单比对：仅允许 开局.角色组、世界.剧情标记 与 时间回溯.当前存档点.世界.剧情标记 新增键，其余所有字段与原有键必须 100% 一致。
 export function diffWorldbookState(saved, replayed, floorId = null) {
   const tag = floorId === null || floorId === undefined ? '' : `#${floorId} `;
   if (sameSnapshot(saved, replayed)) return {级别: 'A', 新增角色组: [], 新增剧情标记: [], 差异: [], 差异总数: 0};
@@ -62,6 +62,9 @@ export function diffWorldbookState(saved, replayed, floorId = null) {
     return {级别: 'C', 新增角色组: [], 新增剧情标记: [], 差异: [`${tag}字段变化：本局（${formatDiffValue(saved)} → ${formatDiffValue(replayed)}）`], 差异总数: 1};
   }
   const addedGroups = [], addedMarks = [], rawDiffs = [];
+  const pushAddedMark = (id, value) => {
+    if (!addedMarks.some(item => item.id === id)) addedMarks.push({id, 初值: value});
+  };
 
   if (!isMap(saved.开局) || !isMap(replayed.开局)) {
     collectFieldDiffs('开局', saved.开局, replayed.开局, rawDiffs);
@@ -80,12 +83,46 @@ export function diffWorldbookState(saved, replayed, floorId = null) {
     const markEntries = [];
     diffWhitelistMap({oldMap: saved.世界.剧情标记, newMap: replayed.世界.剧情标记, prefix: '世界.剧情标记',
       missingLabel: '缺失原剧情标记', addedOut: markEntries, diffs: rawDiffs});
-    for (const [id, value] of markEntries) addedMarks.push({id, 初值: value});
+    for (const [id, value] of markEntries) pushAddedMark(id, value);
     for (const key of [...new Set([...Object.keys(saved.世界), ...Object.keys(replayed.世界)])].filter(k => k !== '剧情标记').sort(codepointCompare))
       collectFieldDiffs(`世界.${key}`, saved.世界[key], replayed.世界[key], rawDiffs);
   }
 
-  for (const key of [...new Set([...Object.keys(saved), ...Object.keys(replayed)])].filter(k => k !== '开局' && k !== '世界').sort(codepointCompare))
+  const bothTimeLoop = isMap(saved.时间回溯) && isMap(replayed.时间回溯);
+  if (bothTimeLoop) {
+    const oldLoop = saved.时间回溯, newLoop = replayed.时间回溯;
+    for (const key of [...new Set([...Object.keys(oldLoop), ...Object.keys(newLoop)])].filter(k => k !== '当前存档点').sort(codepointCompare)) {
+      collectFieldDiffs(`时间回溯.${key}`, oldLoop[key], newLoop[key], rawDiffs);
+    }
+    if (isMap(oldLoop.当前存档点) && isMap(newLoop.当前存档点)) {
+      const oldCp = oldLoop.当前存档点, newCp = newLoop.当前存档点;
+      for (const key of [...new Set([...Object.keys(oldCp), ...Object.keys(newCp)])].filter(k => k !== '世界').sort(codepointCompare)) {
+        collectFieldDiffs(`时间回溯.当前存档点.${key}`, oldCp[key], newCp[key], rawDiffs);
+      }
+      if (isMap(oldCp.世界) && isMap(newCp.世界)) {
+        const cpMarkEntries = [];
+        diffWhitelistMap({
+          oldMap: oldCp.世界.剧情标记,
+          newMap: newCp.世界.剧情标记,
+          prefix: '时间回溯.当前存档点.世界.剧情标记',
+          missingLabel: '缺失原剧情标记',
+          addedOut: cpMarkEntries,
+          diffs: rawDiffs,
+        });
+        for (const [id, value] of cpMarkEntries) pushAddedMark(id, value);
+        for (const key of [...new Set([...Object.keys(oldCp.世界), ...Object.keys(newCp.世界)])].filter(k => k !== '剧情标记').sort(codepointCompare)) {
+          collectFieldDiffs(`时间回溯.当前存档点.世界.${key}`, oldCp.世界[key], newCp.世界[key], rawDiffs);
+        }
+      } else {
+        collectFieldDiffs('时间回溯.当前存档点.世界', oldCp.世界, newCp.世界, rawDiffs);
+      }
+    } else {
+      collectFieldDiffs('时间回溯.当前存档点', oldLoop.当前存档点, newLoop.当前存档点, rawDiffs);
+    }
+  }
+
+  for (const key of [...new Set([...Object.keys(saved), ...Object.keys(replayed)])]
+    .filter(k => k !== '开局' && k !== '世界' && !(k === '时间回溯' && bothTimeLoop)).sort(codepointCompare))
     collectFieldDiffs(key, saved[key], replayed[key], rawDiffs);
 
   if (rawDiffs.length) {

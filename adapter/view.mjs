@@ -173,11 +173,23 @@ export function createView({protocol, catalog, decl, keeper}) {
     const others = [...present.map(id => card(view, id)),
       ...(known.length ? [{标题: '不在场', 标记: [`${known.length} 人`], 子段: known.map(id => card(view, id))}] : [])];
     const {inGame, prehistory, personalPrehistoryCount} = splitHistory(current);
+    const memories = decl?.timeLoop?.启用 === true && Array.isArray(current.时间回溯?.私密记忆)
+      ? current.时间回溯.私密记忆 : [];
+    const loopCount = current.时间回溯?.累计回溯次数 ?? 0;
     return [
       now,
       card(view, self, {self: true, open: true}),
       ...others,
       {标题: '经历', 标记: [`${inGame.length} 件`], 项: inGame, ...(inGame.length ? {} : {行: ['无']})},
+      ...(memories.length ? [{
+        标题: '回溯记忆',
+        标记: [`${memories.length} 条`, `累计 ${loopCount} 次`],
+        展开: false,
+        项: memories.map(item => [
+          `第 ${item.轮次} 次 · ${short(item.回溯前时间)}`,
+          `${nameOf(current, item.主体)}：${item.摘要}`,
+        ]),
+      }] : []),
       ...(prehistory.length ? [{
         标题: '开局前史',
         标记: [`${prehistory.length} 件`, ...(personalPrehistoryCount ? [`亲历 ${personalPrehistoryCount} 件`] : [])],
@@ -222,7 +234,8 @@ export function createView({protocol, catalog, decl, keeper}) {
         ['将到', scope.later.length ? scope.later.map(item => item.event.id) : '无'],
         ...(scope.blocked?.length ? [['暂不可确认', scope.blocked.map(item => item.event.id)]] : [])]},
       {标题: '各楼', 标记: [`${floors.length} 楼`], 子段: floorSections},
-      {标题: '本局原文', 原文: stringifyYaml({世界: current.世界, 角色: current.角色, 事件: current.事件})}];
+      {标题: '本局原文', 原文: stringifyYaml({世界: current.世界, 角色: current.角色, 事件: current.事件,
+        ...(current.时间回溯 ? {时间回溯: current.时间回溯} : {})})}];
   }
 
   // ---------- 每楼一行 ----------
@@ -267,6 +280,18 @@ export function createView({protocol, catalog, decl, keeper}) {
   function floor(before, after, record, {debug: verbose = false} = {}) {
     const segments = [], details = [];
     const add = (brief, key, values) => { segments.push(brief); details.push([key, values]); };
+    const beforeLoopCount = before?.时间回溯?.累计回溯次数 ?? 0;
+    const afterLoopCount = after?.时间回溯?.累计回溯次数 ?? 0;
+    if (afterLoopCount > beforeLoopCount) {
+      const cpName = after.时间回溯?.当前存档点?.名称 ?? '存档点';
+      const latestMem = Array.isArray(after.时间回溯?.私密记忆) ? after.时间回溯.私密记忆.at(-1) : null;
+      const brief = `回溯至「${cpName}」（第 ${afterLoopCount} 次）`;
+      add(brief, '时间回溯', latestMem?.摘要 ? [brief, latestMem.摘要] : [brief]);
+    } else if (after?.时间回溯?.当前存档点 && !same(before?.时间回溯?.当前存档点, after.时间回溯.当前存档点)) {
+      const cp = after.时间回溯.当前存档点;
+      const brief = `设立存档点「${cp.名称}」`;
+      add(brief, '时间回溯', cp.说明 ? [brief, cp.说明] : [brief]);
+    }
     if (before.世界?.当前时间 !== after.世界?.当前时间) {
       const span = `${short(before.世界?.当前时间)} → ${short(after.世界?.当前时间)}`;
       add(`时间 ${span}`, '时间', [span]);

@@ -2,6 +2,7 @@ import * as defaultFs from 'node:fs/promises';
 import defaultPath from 'node:path';
 import {checkWorldbook} from '../checker/index.mjs';
 import {compileWorldbook} from './catalog.mjs';
+import {DECLARATION_FILES, REQUIRED_DECLARATIONS} from './contract.mjs';
 import {parseYaml} from './yaml.mjs';
 import {summarizeQuotes} from './tree-export.mjs';
 import {has, list} from './utils.mjs';
@@ -16,8 +17,6 @@ export class StatusError extends Error {
 
 const LEDGER_FILES = ['世界体系汇总.yaml', '人物总名单与分期方案.yaml', '全书年表与因果事件表.yaml',
   'if分岔与开局提案.yaml', '待作者拍板清单.md'];
-const DECLARATION_FILES = ['纪年', '等级', '能力', '事件分类', '条目库', '本局变量', '剧情标记', '角色分类', '文本规范'];
-const REQUIRED_DECLARATIONS = ['纪年', '事件分类', '本局变量'];
 const STAGE_SKILLS = ['世界树·通读', '世界树·地基', '世界树·条目', '世界树·骨架', '世界树·档案', '世界树·填景', '世界树·打包'];
 
 export async function inspectProjectStatus(target, {fs = defaultFs, path = defaultPath} = {}) {

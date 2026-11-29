@@ -1,7 +1,7 @@
 // 记账：叙事模型只写正文，每轮之后另调一次模型，按程序给出的 JSON schema 填这一轮的变化，由程序转成命令交协议执行。
 // 本文件不依赖酒馆的全局，可在 node 中测试。记账一方能看到未到的事件，它不写正文，不会剧透。
 import {applyCommands} from '../core/commands.mjs';
-import {eventStatus} from '../core/protocol.mjs';
+import {eventStatus, resolveTimeLoopSubjects, expandRetainedPaths} from '../core/protocol.mjs';
 import {isRoleAlive} from '../core/protocol/history.mjs';
 import {createCalendar} from '../core/calendar.mjs';
 import {resolveDomain} from '../core/fields.mjs';
@@ -56,6 +56,9 @@ const RULES = `你是本局的记账员，不是叙述者。读最新的一段�
 - 新情况：宁缺毋滥，日常寒暄、普通赶路、无后果闲聊一律不记；只记候选与将到事件之外、会留下长期结果、重要约定、冲突、受伤、得失物品、关系转变、角色死亡/退场、长期体貌变化或影响后续行为的独立事件（每轮通常 0 条）。新情况每项的“事件ID”与“摘要”必填且非空，事件ID须为新拟简短词组，不得与任何预设事件ID重名。“实际参与者”填实际参与该事件的已启用角色组（自建模式含自己时填“玩家”，扮演模式填扮演角色组ID）；“结束事件串”仅在正文使某个“进行中事件串”提前中止或收尾时填其事件串ID，否则填空字符串。“变化”可为空列表（仅在确有长期叙事意义但无对应可写字段时留空）；路径与操作只用可写字段中的，ID 只用已有的、世界书里没有的不瞎编，装备路径可写世界书装备或本局已声明的自定义装备，装备的值写作“状态/位置”（例如“完好/随身”）；世界书声明唯一（唯一: true）的装备对新持有者执行新增或设定时，协议会自动剥离原持有者（先移除原主再新增亦等价）；本局自定义装备无内建唯一约束，移交唯一自定义装备或物品给他人时，须在“变化”中同时移除原持有者并向新持有者新增或设定；角色在正文内明确死亡或永久退场时设“角色.<角色组ID>.存亡”为“已故”或“退场”（协议自动离场），出现与静态稳定体貌冲突的长期外伤、残缺、易容、变装或重塑时用“角色.<角色组ID>.体貌变化”新增或移除；若正文已实质改变了某项已声明的剧情标记、角色关系、所在、能力或装备，按正文事实据实填写；将到事件已安排好的成长与结果不要提前另记。
 - 没有的项填空列表或空字符串。`;
 
+const TIME_LOOP_RULE = `
+- 时间回溯：正文未涉及设立存档点或触发时间回溯时，“时间回溯.操作”填“无”。正文明确写出回溯主体触发时间回溯（如死亡或触发条件回到存档点）时，“时间回溯.操作”填“触发回溯”，在“摘要”简述失败周目关键经历，在“保留变化”中仅填写“本局.时间回溯.跨周目保留字段”白名单内的新增记忆或状态更新，不要把失败周目发生的临时事件或变化留在“发生的事件”或“新情况”中。正文明确推进至新的安全锚点阶段时，“时间回溯.操作”填“设立存档点”，填写简短“名称”（及可选“说明”）。`;
+
 const EXCLUDED_REF_LIBS = new Set(['地点', '装备', '角色组']);
 
 function referencedLibraries(decl) {
@@ -76,6 +79,7 @@ function referencedLibraries(decl) {
 }
 
 export function createBookkeeper({protocol, catalog, decl}) {
+  const hasTimeLoop = decl?.timeLoop?.启用 === true;
   const calendar = createCalendar(decl.calendar);
   // 日期文本直接取内核日历；越界（年位数不够）返回 null，交给调用方跳过。
   const dayText = day => calendar.formatDay(day);
@@ -148,6 +152,7 @@ export function createBookkeeper({protocol, catalog, decl}) {
     const places = catalog.entries?.地点?.map(entry => entry.id) ?? [];
     const text = {type: 'string'}, list = items => ({type: 'array', items});
     const object = properties => ({type: 'object', properties, required: Object.keys(properties), additionalProperties: false});
+    const loopSubjects = hasTimeLoop ? resolveTimeLoopSubjects(state, decl) : [];
     return object({
       时间: object({方式: {type: 'string', enum: ['不变', '写日期', '到事件开始', '越过事件']}, 日期: text, 事件ID: {type: 'string', enum: ['', ...ids]}}),
       地点: object({地标: {type: 'string', enum: ['', ...places]}, 场景: text}),
@@ -160,6 +165,16 @@ export function createBookkeeper({protocol, catalog, decl}) {
         结束事件串: {type: 'string', enum: ['', ...ongoingChainIDs]},
         变化: list(object({路径: text, 操作: {type: 'string', enum: ['设定', '新增', '移除', '提升', '增加', '减少']}, 值: text})),
       })),
+      ...(hasTimeLoop ? {
+        时间回溯: object({
+          操作: {type: 'string', enum: ['无', '设立存档点', '触发回溯']},
+          名称: text,
+          说明: text,
+          摘要: text,
+          主体: {type: 'string', enum: ['', ...loopSubjects]},
+          保留变化: list(object({路径: text, 操作: {type: 'string', enum: ['设定', '新增', '移除', '提升', '增加', '减少']}, 值: text})),
+        }),
+      } : {}),
     });
   }
 
@@ -204,6 +219,9 @@ export function createBookkeeper({protocol, catalog, decl}) {
       ...enabled(state).filter(id => !isRoleAlive(state, id)).sort(codepointCompare),
       ...(!roleplay && !isRoleAlive(state, '玩家') ? ['玩家'] : []),
     ].map(id => ({角色组ID: id, 存亡: state.角色?.[id]?.存亡}));
+    const loopSubjects = hasTimeLoop ? resolveTimeLoopSubjects(state, decl) : [];
+    const cp = hasTimeLoop ? state.时间回溯?.当前存档点 ?? null : null;
+    const retainedPreview = hasTimeLoop ? expandRetainedPaths(state, decl, loopSubjects[0]) : [];
     const facts = {
       当前时间: state.世界.当前时间, 当前地点: state.世界.当前地点 ?? '未写',
       在场: enabled(state).filter(id => id !== roleplay && isRoleAlive(state, id) && state.角色?.[id]?.在场 === true), 扮演角色组: roleplay ?? '无（自建玩家）',
@@ -219,11 +237,25 @@ export function createBookkeeper({protocol, catalog, decl}) {
         说明: item.说明,
         当前持有: equipHoldersOf(item.名称),
       }))} : {}),
+      ...(hasTimeLoop ? {
+        时间回溯: {
+          当前存档点: cp ? {
+            名称: cp.名称,
+            时间: cp.时间,
+            ...(cp.地点 ? {地点: `${cp.地点.地标}${cp.地点.场景 ? `·${cp.地点.场景}` : ''}`} : {}),
+          } : '未设立',
+          累计回溯次数: state.时间回溯?.累计回溯次数 ?? 0,
+          存档点策略: decl.timeLoop.存档点策略,
+          有效回溯主体: loopSubjects,
+          跨周目保留字段: retainedPreview,
+        },
+      } : {}),
     };
     const customEquipField = customEquips.length
       ? `\n角色.<角色组ID>.装备.<自定义装备名称>：新增、设定、移除；状态为 ${resolveDomain('词表.装备状态', decl).join(' / ')}，写作“状态/位置”（仅限本局已声明自定义装备：${customEquips.map(item => item.名称).join(' / ')}）`
       : '';
-    const system = `${RULES}\n\n## 本局\n${stringifyYaml(facts)}\n## 地点列表\n${locationList(catalog)}${referenceSection}\n\n## 可写字段\n${writableFields(decl)}${locationField}${customEquipField}${lifecycleFields}`;
+    const rulesText = hasTimeLoop ? `${RULES}${TIME_LOOP_RULE}` : RULES;
+    const system = `${rulesText}\n\n## 本局\n${stringifyYaml(facts)}\n## 地点列表\n${locationList(catalog)}${referenceSection}\n\n## 可写字段\n${writableFields(decl)}${locationField}${customEquipField}${lifecycleFields}`;
     const user = `## 玩家的输入\n${input || '（无）'}\n\n## 要记账的正文\n${narration}${hint ? `\n\n## 上一次填写的问题，请改正\n${hint}` : ''}`;
     return {prompts: [{role: 'system', content: system}, {role: 'user', content: user}], schema: {name: '世界树记账', value: schema(state, scope), strict: true}};
   }
@@ -255,6 +287,41 @@ export function createBookkeeper({protocol, catalog, decl}) {
   // 终点时间、地点与在场分别生成写场景，任一项被协议拒绝不拖垮其它合法变化。
   function toCommands(state, result) {
     const commands = [], errors = [], roleplay = roleplayOf(state);
+    // 变化值按声明转类型：只有落点是数值字段时才把整数文本转成数字；其余（文本、词表、引用、剧情标记、等级）保持字符串。
+    const value = (path, text) => {
+      if (equipmentPath(path)) {
+        const parts = typeof text === 'string' ? text.split('/') : [];
+        return parts.length === 2 && parts.every(part => part.trim()) ? {状态: parts[0], 位置: parts[1]} : text;
+      }
+      const schema = schemaOf(path);
+      return isMap(schema) && Array.isArray(schema.数值) && /^-?\d+$/.test(String(text)) ? Number(text) : text;
+    };
+    const convertChange = change => ({
+      路径: change.路径,
+      操作: change.操作,
+      ...(change.操作 === '移除' && !change.值 ? {} : {值: value(change.路径, change.值)}),
+    });
+    const loop = hasTimeLoop && isMap(result?.时间回溯) ? result.时间回溯 : null;
+    // 触发回溯实施单命令隔离：彻底跳过失败周目同轮全部常规命令（确认初始化/确认事件/写场景/动态事件）。
+    if (hasTimeLoop && loop && loop.操作 === '触发回溯') {
+      const summary = typeof loop.摘要 === 'string' ? loop.摘要.trim() : '';
+      if (!summary) {
+        errors.push('触发回溯缺少非空的摘要');
+        return {commands: [], errors};
+      }
+      const subject = typeof loop.主体 === 'string' ? loop.主体.trim() : '';
+      const changes = (Array.isArray(loop.保留变化) ? loop.保留变化 : []).map(convertChange);
+      return {
+        commands: [{
+          触发回溯: {
+            摘要: summary,
+            ...(subject ? {主体: subject} : {}),
+            ...(changes.length ? {保留变化: changes} : {}),
+          },
+        }],
+        errors,
+      };
+    }
     let cursor = now(state);
     const advance = day => {
       if (day <= cursor) return;
@@ -321,15 +388,6 @@ export function createBookkeeper({protocol, catalog, decl}) {
       if (previousLocation) scene.所在 = Object.fromEntries(leaving.map(id => [id, previousLocation]));
       commands.push({写场景: scene});
     }
-    // 变化值按声明转类型：只有落点是数值字段时才把整数文本转成数字；其余（文本、词表、引用、剧情标记、等级）保持字符串。
-    const value = (path, text) => {
-      if (equipmentPath(path)) {
-        const parts = typeof text === 'string' ? text.split('/') : [];
-        return parts.length === 2 && parts.every(part => part.trim()) ? {状态: parts[0], 位置: parts[1]} : text;
-      }
-      const schema = schemaOf(path);
-      return isMap(schema) && Array.isArray(schema.数值) && /^-?\d+$/.test(String(text)) ? Number(text) : text;
-    };
     const enabledSet = new Set(enabled(state));
     const ongoingChainSet = new Set(ongoingChains(state).map(chain => chain.id));
     for (const item of result?.新情况 ?? []) {
@@ -375,12 +433,17 @@ export function createBookkeeper({protocol, catalog, decl}) {
         valid = false;
       }
       if (!valid) continue;
-      const changes = (item?.变化 ?? []).map(change => ({路径: change.路径, 操作: change.操作,
-        ...(change.操作 === '移除' && !change.值 ? {} : {值: value(change.路径, change.值)})}));
+      const changes = (item?.变化 ?? []).map(convertChange);
       const command = {事件ID: id, 摘要: summary, 变化: changes};
       if (participants.length) command.实际参与者 = participants;
       if (endChain) command.结束事件串 = endChain;
       commands.push({动态事件: command});
+    }
+    if (hasTimeLoop && loop && loop.操作 === '设立存档点') {
+      const name = typeof loop.名称 === 'string' ? loop.名称.trim() : '';
+      const desc = typeof loop.说明 === 'string' ? loop.说明.trim() : '';
+      if (!name) errors.push('设立存档点缺少非空的名称');
+      else commands.push({设立存档点: {名称: name, ...(desc ? {说明: desc} : {})}});
     }
     return {commands, errors};
   }
@@ -468,6 +531,8 @@ export function lostEffects(candidate, best, base = null) {
     if (!sameSnapshot(after, before) && sameSnapshot(candPending.get(path), before))
       lost.push(`待定项.${path}退回原状态`);
   }
+  const baseLoop = fieldOf(base, '时间回溯'), bestLoop = fieldOf(best.state, '时间回溯'), candLoop = fieldOf(candidate.state, '时间回溯');
+  if (!sameSnapshot(bestLoop, baseLoop) && sameSnapshot(candLoop, baseLoop)) lost.push('时间回溯退回原状态');
   return lost;
 }
 

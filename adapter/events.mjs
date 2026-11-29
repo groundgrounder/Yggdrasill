@@ -1,4 +1,163 @@
 // 酒馆事件与按钮监听注册：仅负责把宿主生命周期与按钮动作转发给运行时状态与队列。
+import {resolveTimeLoopSubjects} from '../core/protocol.mjs';
+import {appendTimeLoopCommand} from './opening.mjs';
+
+// 纯本地 0 模型调用的时间回溯动作控制器：负责手动「设立存档点 / 回溯至存档点」弹窗确认、本地校验落盘与本局面板参数组装。
+export function createTimeLoopFlow({
+  protocol, decl, history, session, messages, recordOf, checkCompatRecord, isGeneratingOrEmptyTail,
+  invalidateTasks, taskFor, enqueue, store, refresh, modalPopup, checkpointDialogNode, rollbackDialogNode,
+}) {
+  const hasTimeLoop = decl?.timeLoop?.启用 === true;
+
+  function latestState(fallback = null) {
+    if (session?.last?.state) return session.last.state;
+    const list = messages();
+    const last = [...list].reverse().find(item => item?.role === 'assistant' && recordOf(item)?.本局);
+    return last ? recordOf(last).本局 : fallback;
+  }
+
+  async function applyTimeLoopAction(action, params = {}) {
+    return enqueue(async () => {
+      if (!hasTimeLoop) return {ok: false, code: '协议.参数', 说明: '当前世界书未启用时间回溯'};
+      if (session.openingPending || session.openingSubmitting || session.integrity || session.upgrade) {
+        return {ok: false, code: '时间回溯.状态不可用', 说明: '当前处于待开局、开局中、待升级或只读状态，无法执行时间回溯操作'};
+      }
+      const list = messages();
+      const busy = isGeneratingOrEmptyTail(list);
+      if (busy) return {ok: false, code: '时间回溯.忙碌', 说明: busy};
+      const msg = [...list].reverse().find(item => item?.role === 'assistant');
+      if (!msg) return {ok: false, code: '记录.缺失', 说明: '没有可写入的助手楼记录'};
+      const id = msg.message_id;
+      const curRecord = recordOf(msg);
+      const checked = checkCompatRecord(curRecord, msg);
+      if (!checked.ok) return {ok: false, code: checked.code ?? '记录.缺失', 说明: checked.说明 ?? '最新助手楼记录无效'};
+      const audited = history.audit(list);
+      if (!audited.ok) return {ok: false, code: audited.code ?? '校验.失败', 说明: audited.说明 ?? '当前存档校验未通过'};
+      const applied = appendTimeLoopCommand(protocol, decl, curRecord, action, params);
+      if (!applied.ok) return {ok: false, code: applied.code, 说明: applied.说明};
+      invalidateTasks();
+      const task = taskFor(id, action === '设立存档点' ? '手动存档点' : '手动回溯');
+      if (!task) return {ok: false, code: '时间回溯.已过时', 说明: '楼层或聊天已变化，未写入'};
+      history.invalidateFrom(id);
+      try {
+        const written = await store(id, applied.record, task);
+        if (!written) return {ok: false, code: '时间回溯.已过时', 说明: '楼层或聊天已变化，未写入'};
+      } catch (error) {
+        return {ok: false, code: '提交.失败', 说明: String(error?.message ?? error ?? '写入失败')};
+      }
+      refresh();
+      if (typeof globalThis.toastr?.success === 'function') {
+        const cp = applied.state.时间回溯?.当前存档点;
+        if (action === '设立存档点') {
+          globalThis.toastr.success(`已设立存档点「${cp?.名称 ?? params.名称}」（第 ${id} 楼）。`, '世界树：存档点已更新');
+        } else {
+          const count = applied.state.时间回溯?.累计回溯次数 ?? 0;
+          globalThis.toastr.success(`已回溯至「${cp?.名称 ?? '存档点'}」（第 ${count} 次）。`, '世界树：时间回溯完成');
+        }
+      }
+      return {ok: true, id, state: applied.state, record: applied.record, command: applied.command};
+    });
+  }
+
+  const trackPopup = (popupInstance, old) => {
+    if (popupInstance) session.timeLoopPopup = popupInstance;
+    else if (!old || session.timeLoopPopup === old) session.timeLoopPopup = null;
+  };
+
+  async function openSetCheckpoint() {
+    if (!hasTimeLoop) return {ok: false, code: '协议.参数', 说明: '当前世界书未启用时间回溯'};
+    const state = latestState();
+    const dialog = checkpointDialogNode({
+      checkpoint: state?.时间回溯?.当前存档点 ?? null,
+      strategy: decl.timeLoop?.存档点策略 ?? '',
+    });
+    const affirmative = globalThis.SillyTavern?.POPUP_RESULT?.AFFIRMATIVE ?? 1;
+    let handled = false, lastResult = {ok: false, cancelled: true};
+    const popupResult = await modalPopup(dialog.node, {
+      wide: false, large: false, okButton: '设立存档点', cancelButton: '取消',
+      onClosing: async instance => {
+        handled = true;
+        if (session.openingClosingForChat) return true;
+        if (instance?.result !== affirmative) return true;
+        dialog.setError('');
+        const res = await applyTimeLoopAction('设立存档点', dialog.getValues());
+        lastResult = res;
+        if (!res.ok) {
+          dialog.setError(res.说明);
+          if (typeof globalThis.toastr?.error === 'function') globalThis.toastr.error(res.说明, '世界树：设立存档点失败');
+          return false;
+        }
+        return true;
+      },
+    }, trackPopup);
+    if (!handled && (popupResult === affirmative || popupResult === true)) {
+      lastResult = await applyTimeLoopAction('设立存档点', dialog.getValues());
+      if (!lastResult.ok && typeof globalThis.toastr?.error === 'function') {
+        globalThis.toastr.error(lastResult.说明, '世界树：设立存档点失败');
+      }
+    }
+    return lastResult;
+  }
+
+  async function openRollback(fallbackState = null) {
+    if (!hasTimeLoop) return {ok: false, code: '协议.参数', 说明: '当前世界书未启用时间回溯'};
+    const state = latestState(fallbackState);
+    const cp = state?.时间回溯?.当前存档点 ?? null;
+    const subjects = state ? resolveTimeLoopSubjects(state, decl) : [];
+    if (!cp || !subjects.length) {
+      const reason = !cp ? '尚未设立存档点，无法回溯' : '当前局没有已启用的有效回溯主体';
+      if (typeof globalThis.toastr?.warning === 'function') globalThis.toastr.warning(reason, '世界树');
+      return {ok: false, code: '协议.时间回溯', 说明: reason};
+    }
+    const dialog = rollbackDialogNode({checkpoint: cp, count: state?.时间回溯?.累计回溯次数 ?? 0});
+    const affirmative = globalThis.SillyTavern?.POPUP_RESULT?.AFFIRMATIVE ?? 1;
+    let handled = false, lastResult = {ok: false, cancelled: true};
+    const popupResult = await modalPopup(dialog.node, {
+      wide: false, large: false, okButton: '确认回溯', cancelButton: '取消',
+      onClosing: async instance => {
+        handled = true;
+        if (session.openingClosingForChat) return true;
+        if (instance?.result !== affirmative) return true;
+        dialog.setError('');
+        const res = await applyTimeLoopAction('触发回溯', dialog.getValues());
+        lastResult = res;
+        if (!res.ok) {
+          dialog.setError(res.说明);
+          if (typeof globalThis.toastr?.error === 'function') globalThis.toastr.error(res.说明, '世界树：回溯失败');
+          return false;
+        }
+        return true;
+      },
+    }, trackPopup);
+    if (!handled && (popupResult === affirmative || popupResult === true)) {
+      lastResult = await applyTimeLoopAction('触发回溯', dialog.getValues());
+      if (!lastResult.ok && typeof globalThis.toastr?.error === 'function') {
+        globalThis.toastr.error(lastResult.说明, '世界树：回溯失败');
+      }
+    }
+    return lastResult;
+  }
+
+  function panelProps(state) {
+    if (!hasTimeLoop) return null;
+    const cp = state?.时间回溯?.当前存档点 ?? null;
+    const count = state?.时间回溯?.累计回溯次数 ?? 0;
+    const subjects = state ? resolveTimeLoopSubjects(state, decl) : [];
+    const canRollback = Boolean(cp && subjects.length > 0);
+    return {
+      checkpoint: cp,
+      count,
+      canRollback,
+      disabledReason: !cp ? '尚未设立存档点' : (!subjects.length ? '当前局无有效回溯主体' : ''),
+      canRollbackFor: nextState => Boolean(nextState?.时间回溯?.当前存档点 && resolveTimeLoopSubjects(nextState, decl).length > 0),
+      onSetCheckpoint: () => openSetCheckpoint(),
+      onRollback: () => openRollback(state),
+    };
+  }
+
+  return {applyTimeLoopAction, openSetCheckpoint, openRollback, panelProps};
+}
+
 export function registerAdapterEvents({
   INJECT_ID,
   manifest,
@@ -8,6 +167,7 @@ export function registerAdapterEvents({
   worldTree = null,
   worldTreeReveal = () => false,
   renderWorldTree = null,
+  timeLoopPanel = null,
   history,
   session,
   messages,
@@ -229,7 +389,7 @@ export function registerAdapterEvents({
     history.clearCache();
     if (wasSubmitting) status.renderFloors();
     return enqueue(async () => {
-      for (const key of ['openingPopup', 'repairPopup']) {
+      for (const key of ['openingPopup', 'repairPopup', 'timeLoopPopup']) {
         if (!session[key]) continue;
         session.openingClosingForChat = true;
         try { await session[key].completeCancelled(); } catch {}
@@ -276,10 +436,12 @@ export function registerAdapterEvents({
     const treeRenderer = worldTree && typeof renderWorldTree === 'function'
       ? () => renderWorldTree({treeView: worldTree, state, revealAll: Boolean(worldTreeReveal())})
       : null;
-    if (!debugging()) return status.showSections('本局', view.player(state), {worldTree: treeRenderer});
+    const timeLoop = typeof timeLoopPanel === 'function' ? timeLoopPanel(state) : null;
+    const panelOptions = {worldTree: treeRenderer, ...(timeLoop ? {timeLoop} : {})};
+    if (!debugging()) return status.showSections('本局', view.player(state), panelOptions);
     const floors = messages().map(message => ({楼号: message.message_id, 角色: message.role, 记录: recordOf(message)}))
       .filter(item => item.角色 === 'assistant' && checkCompatRecord(item.记录, messages()[item.楼号]).ok);
-    status.showSections('本局（调试）', view.debug(state, floors), {worldTree: treeRenderer});
+    status.showSections('本局（调试）', view.debug(state, floors), panelOptions);
   });
 
   eventOn(getButtonEvent('重新记账'), () => {

@@ -885,7 +885,11 @@ export function createOpeningDraft({protocol, catalog, decl, defaults = {}, comm
     if (!sealed.ok) return {...sealed, error: sealed.error};
     const active = activeNow(), enabledGroups = enabledNow(sealed.state);
     if (greetingMode === '预设') {
-      const prepared = prepareOpeningRecord(protocol, input, active.开场命令,
+      const openCmds = decl?.timeLoop?.启用 === true
+        && !active.开场命令.some(command => isMap(command) && has(command, '设立存档点'))
+        ? [...active.开场命令, clone(INITIAL_CHECKPOINT_CMD)]
+        : active.开场命令;
+      const prepared = prepareOpeningRecord(protocol, input, openCmds,
         {optionalPresent: active.可选在场, enabledGroups});
       if (!prepared.ok) {
         return {ok: false, input: sealed.input, 阶段: prepared.阶段, failures: prepared.failures, error: prepared.error};
@@ -1889,6 +1893,78 @@ export function createOpeningDraft({protocol, catalog, decl, defaults = {}, comm
 
 export const isDynamicOpening = record => record?.记账?.方式 === '开场生成' || record?.记账?.方式 === '开场手写';
 
+export const INITIAL_CHECKPOINT_CMD = Object.freeze({设立存档点: Object.freeze({名称: '开局存档点'})});
+
+// 启用时间回溯时，为尚无当前存档点的开局记录末尾补齐并执行初始存档点命令；未启用卡零改动。
+export function ensureOpeningCheckpoint(protocol, decl, record) {
+  if (decl?.timeLoop?.启用 !== true) return {ok: true, record};
+  if (!isMap(record) || !Array.isArray(record.命令) || !isMap(record.本局)) return {ok: true, record};
+  if (record.本局.时间回溯?.当前存档点) return {ok: true, record};
+  const cmd = clone(INITIAL_CHECKPOINT_CMD);
+  let executed;
+  try { executed = applyCommands(protocol, record.本局, [cmd]); }
+  catch (error) { return {ok: false, error: openingError(error)}; }
+  if (executed.失败?.length) {
+    const first = executed.失败[0];
+    return {
+      ok: false,
+      failures: clone(executed.失败),
+      error: {code: first.错误码 ?? '开场.命令', 说明: `初始存档点设立失败：${first.错误码} ${first.说明}`},
+    };
+  }
+  return {
+    ok: true,
+    record: {
+      ...record,
+      本局: executed.state,
+      命令: [...record.命令, cmd],
+      已写入: [...(record.已写入 ?? []), ...(executed.已写入 ?? [])],
+    },
+  };
+}
+
+// 纯本地 0 LLM 调用追加单条时间回溯命令（设立存档点 / 触发回溯）至当前记录。
+export function appendTimeLoopCommand(protocol, decl, curRecord, action, params = {}) {
+  if (decl?.timeLoop?.启用 !== true) {
+    return {ok: false, code: '协议.参数', 说明: '当前世界书未启用时间回溯'};
+  }
+  if (!isMap(curRecord) || !isMap(curRecord.本局)) {
+    return {ok: false, code: '记录.缺失', 说明: '没有可写入的助手楼记录'};
+  }
+  let cmd;
+  if (action === '设立存档点') {
+    const name = typeof params?.名称 === 'string' ? params.名称.trim() : '';
+    const desc = typeof params?.说明 === 'string' ? params.说明.trim() : '';
+    if (!name) return {ok: false, code: '协议.参数', 说明: '存档点名称不能为空'};
+    cmd = {设立存档点: {名称: name, ...(desc ? {说明: desc} : {})}};
+  } else if (action === '触发回溯') {
+    const summary = typeof params?.摘要 === 'string' ? params.摘要.trim() : '';
+    const subject = typeof params?.主体 === 'string' ? params.主体.trim() : '';
+    if (!summary) return {ok: false, code: '协议.参数', 说明: '回溯摘要不能为空'};
+    cmd = {触发回溯: {摘要: summary, ...(subject ? {主体: subject} : {})}};
+  } else {
+    return {ok: false, code: '协议.参数', 说明: `未知时间回溯操作：${String(action)}`};
+  }
+  let res;
+  try { res = applyCommands(protocol, curRecord.本局, [cmd]); }
+  catch (error) { return {ok: false, code: error?.code ?? '协议.时间回溯', 说明: String(error?.message ?? error ?? '操作失败')}; }
+  if (res.失败?.length) {
+    const first = res.失败[0];
+    return {ok: false, code: first.错误码 ?? '协议.时间回溯', 说明: first.说明 ?? '操作失败', failures: clone(res.失败)};
+  }
+  return {
+    ok: true,
+    command: cmd,
+    state: res.state,
+    record: {
+      ...curRecord,
+      本局: res.state,
+      命令: [...(Array.isArray(curRecord.命令) ? curRecord.命令 : []), cmd],
+      已写入: [...(curRecord.已写入 ?? []), ...(res.已写入 ?? [])],
+    },
+  };
+}
+
 export function dynamicOpeningBase(protocol, originRecord) {
   const opening = originRecord.本局.开局;
   const seeded = protocol.seal({
@@ -2122,7 +2198,7 @@ export function createOpeningFlow({protocol, catalog, decl, defaults, commands, 
     }
 
     const taskKind = prepared.mode === '手写' ? '开场手写' : '开场生成';
-    const finalRecord = {
+    let finalRecord = {
       本局: keepRecord.本局,
       命令: [...(prepared.baseCommands ?? []), ...(keepRecord.命令 ?? [])],
       失败: keepRecord.失败 ?? [],
@@ -2132,6 +2208,11 @@ export function createOpeningFlow({protocol, catalog, decl, defaults, commands, 
         方式: taskKind,
       },
     };
+    const ensured = ensureOpeningCheckpoint(protocol, decl, finalRecord);
+    if (!ensured.ok) {
+      return dynamicFailure(token, origin.聊天ID, ensured.error?.说明 ?? '初始存档点设立失败', ensured.error);
+    }
+    finalRecord = ensured.record;
 
     let list = messages(), first = list[0];
     const originalGreeting = first.message ?? '';
