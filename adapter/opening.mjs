@@ -1776,6 +1776,7 @@ export function createOpeningDraft({protocol, catalog, decl, defaults = {}, comm
       const active = activeNow(), state = stateNow(), required = requiredNow(state);
       const visiblePlans = worldlines.length ? plans.filter(plan => plan.内容?.世界线 === worldlineId) : plans;
       const nowTime = currentEffectiveTime();
+      const nowYear = calendar.year(nowTime);
       const choices = resolvedGroupChoices();
       let cleanState = null, baseline = null;
       if (playerMode === '扮演' && roleGroup && groupMap.has(roleGroup) && choices[roleGroup]?.启用 === true) {
@@ -1785,7 +1786,52 @@ export function createOpeningDraft({protocol, catalog, decl, defaults = {}, comm
         }
       }
       if (!cleanState) cleanState = sealClean({模式: '自建', 档案: {}});
+      let cleanView = null;
+      if (cleanState) {
+        try { cleanView = protocol.createReadView(cleanState); } catch { cleanView = null; }
+      }
       const currentEquipMeta = equipMetaNow(cleanState);
+
+      const emptyBirthMeta = () => ({档案ID: null, 出生年: null, 开局年龄: null, 未出生: false, 出生年差: null, 是否默认档案: false});
+      const groupBirthMeta = new Map();
+      for (const group of catalog.groups) {
+        if (!cleanView || choices[group.id]?.启用 !== true) {
+          groupBirthMeta.set(group.id, emptyBirthMeta());
+          continue;
+        }
+        let resolved = null;
+        try { resolved = cleanView.resolveProfile(group.id); } catch { resolved = null; }
+        if (!resolved || resolved.结果 !== '成立' || !isText(resolved.档案ID)) {
+          groupBirthMeta.set(group.id, emptyBirthMeta());
+          continue;
+        }
+        const profile = (group.档案 ?? []).find(item => item.id === resolved.档案ID);
+        const declProfile = (group.内容?.档案 ?? []).find(item => item?.档案ID === resolved.档案ID);
+        const isDefault = declProfile?.默认 === true;
+        const rawBirth = profile?.基本信息?.出生年;
+        const birthText = isText(rawBirth) ? rawBirth.trim() : null;
+        const birthYear = birthText ? calendar.year(birthText) : null;
+        if (nowYear === null || birthYear === null) {
+          groupBirthMeta.set(group.id, {
+            档案ID: resolved.档案ID,
+            出生年: null,
+            开局年龄: null,
+            未出生: false,
+            出生年差: null,
+            是否默认档案: isDefault,
+          });
+          continue;
+        }
+        const unborn = nowYear < birthYear;
+        groupBirthMeta.set(group.id, {
+          档案ID: resolved.档案ID,
+          出生年: birthText,
+          开局年龄: unborn ? null : nowYear - birthYear,
+          未出生: unborn,
+          出生年差: unborn ? birthYear - nowYear : null,
+          是否默认档案: isDefault,
+        });
+      }
 
       let playerSkills = [];
       if (playerMode === '自建' && state) {
@@ -1819,8 +1865,19 @@ export function createOpeningDraft({protocol, catalog, decl, defaults = {}, comm
           + cleanedExtraEquip.length + rpRemovedEquipments.length
           + extraSkills.length + removedSkills.length
           + customEquipments.length + customSkills.length;
+        const selectedBirth = (roleGroup ? groupBirthMeta.get(roleGroup) : null) ?? emptyBirthMeta();
+        const profileId = selectedBirth.档案ID ?? baseline?.档案ID ?? null;
+        const profileLabel = selectedBirth.是否默认档案 ? '默认档案' : '当前生效档案';
+        const profilePart = profileId ? `（${profileId}）` : '';
+        const unbornNotice = selectedBirth.未出生
+          ? `注意：所选角色当前生效档案${profilePart}的出生年为 ${selectedBirth.出生年}，晚于当前开局时间 ${selectedBirth.出生年差} 年，将以${profileLabel}提前登场；可继续以逆时穿越开局，或改选角色、调晚开局时间。`
+          : null;
         roleplayForm = {
           扮演角色组: roleGroup,
+          出生年: selectedBirth.出生年,
+          开局年龄: selectedBirth.开局年龄,
+          未出生: selectedBirth.未出生,
+          未出生提示: unbornNotice,
           基线: baseline ? clone(baseline) : null,
           有效能力: effAbility ? clone(effAbility) : null,
           有效可用技能: [...effSkills],
@@ -1862,7 +1919,16 @@ export function createOpeningDraft({protocol, catalog, decl, defaults = {}, comm
           const row = groupNow(group.id);
           if (!row) return null;
           const reasons = required[row.id] ?? [];
-          return {...row, 必选: reasons.length > 0, 依赖原因: [...reasons]};
+          const birth = groupBirthMeta.get(row.id) ?? emptyBirthMeta();
+          return {
+            ...row,
+            必选: reasons.length > 0,
+            依赖原因: [...reasons],
+            出生年: birth.出生年,
+            开局年龄: birth.开局年龄,
+            未出生: birth.未出生,
+            出生年差: birth.出生年差,
+          };
         }).filter(Boolean),
         玩家: playerNow(),
         档案文本: profileText,

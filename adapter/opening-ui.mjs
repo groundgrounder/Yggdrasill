@@ -430,6 +430,11 @@ export function openingNode(draft, {storage = null, initialNotice = ''} = {}) {
     const form = snapshot.扮演表单;
     if (!form) return [];
     const nodes = [];
+    if (form.未出生提示) {
+      nodes.push($('<div>').addClass('ygg-opening-warn').append(
+        $('<div>').addClass('ygg-line').text(form.未出生提示),
+      ));
+    }
     const baseline = form.基线;
     const bar = $('<div>').addClass('ygg-rp-bar');
     let hasBar = false;
@@ -646,7 +651,12 @@ export function openingNode(draft, {storage = null, initialNotice = ''} = {}) {
     const player = snapshot.玩家;
     const modeSelect = select([['自建', '自建玩家'], ['扮演', '扮演角色组']])
       .val(player.模式).on('change', event => { draft.setPlayerMode(event.target.value); render(); });
-    const enabledGroups = snapshot.角色组.filter(group => group.启用).map(group => [group.id, group.显示名]);
+    const formatRoleplayOption = group => {
+      if (group.未出生 && group.出生年) return `${group.显示名}（未出生 · 生于${group.出生年}）`;
+      if (Number.isInteger(group.开局年龄)) return `${group.显示名}（${group.开局年龄} 岁）`;
+      return group.显示名;
+    };
+    const enabledGroups = snapshot.角色组.filter(group => group.启用).map(group => [group.id, formatRoleplayOption(group)]);
     const roleGroupSelect = select(enabledGroups).val(player.扮演角色组 ?? '')
       .on('change', event => { draft.setPlayerGroup(event.target.value); render(); });
     const rpGroupName = snapshot.角色组.find(group => group.id === player.扮演角色组)?.显示名 || player.扮演角色组 || '未选择';

@@ -96,7 +96,7 @@ export function createView({protocol, catalog, decl, keeper}) {
     const birth = id === '玩家' ? state.开局?.玩家?.档案?.出生年
       : groups.get(id)?.档案?.find(item => item.id === attempt(() => view.resolveProfile(id))?.档案ID)?.基本信息?.出生年;
     const now = calendar.year(state.世界?.当前时间), born = birth ? calendar.year(birth) : null;
-    return now !== null && born !== null ? now - born : null;
+    return now !== null && born !== null && now >= born ? now - born : null;
   }
 
   function card(view, id, {self = false, open = false} = {}) {
