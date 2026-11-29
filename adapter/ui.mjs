@@ -546,6 +546,27 @@ dialog.popup:is(.wide_dialogue_popup, .large_dialogue_popup):has(.ygg-panel[data
 }
 `;
 
+const PROSE_SELECTOR = '#chat .mes[is_user="false"] .mes_text, .ygg-prose-target';
+const isDocLike = doc => Boolean(doc && typeof doc.querySelectorAll === 'function');
+
+// 酒馆助手脚本运行在隔离 iframe 内：全局 document 指向空 iframe，而注入的 $ 指向宿主主页面。
+// 优先经宿主 DOM 节点反查主页面 document，其次尝试同源 parent.document，最后回退当前 document。
+export function resolveHostDocument() {
+  if (typeof globalThis.$ === 'function') {
+    for (const selector of ['#chat', 'body', 'head']) {
+      try {
+        const doc = globalThis.$(selector)?.[0]?.ownerDocument;
+        if (isDocLike(doc)) return doc;
+      } catch {}
+    }
+  }
+  try {
+    const parentDoc = globalThis.parent && globalThis.parent !== globalThis ? globalThis.parent.document : null;
+    if (isDocLike(parentDoc)) return parentDoc;
+  } catch {}
+  return typeof document !== 'undefined' && isDocLike(document) ? document : null;
+}
+
 export function installStyle(appearance = null, cardThemes = []) {
   if (appearance) {
     activeAppearance = appearance.theme && appearance.themeId
@@ -560,14 +581,13 @@ export function installStyle(appearance = null, cardThemes = []) {
   if (customCss.trim()) {
     $('head').append($('<style>').attr('id', CUSTOM_STYLE_ID).text(customCss));
   }
-  if (typeof document !== 'undefined') {
-    if (typeof document.documentElement?.setAttribute === 'function') {
-      document.documentElement.setAttribute('data-ygg-theme', activeAppearance.themeId);
+  const hostDoc = resolveHostDocument();
+  if (hostDoc) {
+    if (typeof hostDoc.documentElement?.setAttribute === 'function') {
+      hostDoc.documentElement.setAttribute('data-ygg-theme', activeAppearance.themeId);
     }
-    if (typeof document.querySelectorAll === 'function') {
-      for (const el of document.querySelectorAll('.ygg-panel[data-ygg-theme], .ygg-floor[data-ygg-theme]')) {
-        el.setAttribute?.('data-ygg-theme', activeAppearance.themeId);
-      }
+    for (const el of hostDoc.querySelectorAll('.ygg-panel[data-ygg-theme], .ygg-floor[data-ygg-theme]')) {
+      el.setAttribute?.('data-ygg-theme', activeAppearance.themeId);
     }
   }
   return activeAppearance;
@@ -575,10 +595,21 @@ export function installStyle(appearance = null, cardThemes = []) {
 
 // 无损正文美化：仅挂载 CSS 类/属性与可选对白 span（绝不改写 chat[i].mes 原始文本），在极简 DOM 桩中安全空转。
 export function applyProseAppearance(resolved = activeAppearance, root = null) {
-  const targetRoot = root ?? (typeof document !== 'undefined' ? document : null);
-  if (!targetRoot || typeof targetRoot.querySelectorAll !== 'function') return {touched: 0};
+  if (root && typeof root.querySelectorAll !== 'function') return {touched: 0};
+  const targetRoot = root ?? resolveHostDocument();
   const active = resolved && resolved.theme ? resolved : activeAppearance;
-  const hosts = [...targetRoot.querySelectorAll('#chat .mes[is_user="false"] .mes_text, .ygg-prose-target')];
+  let hosts = targetRoot && typeof targetRoot.querySelectorAll === 'function'
+    ? [...targetRoot.querySelectorAll(PROSE_SELECTOR)]
+    : [];
+  if (!root && !hosts.length && typeof globalThis.$ === 'function') {
+    try {
+      const jq = globalThis.$(PROSE_SELECTOR);
+      const raw = typeof jq?.toArray === 'function'
+        ? jq.toArray()
+        : (Number.isInteger(jq?.length) && jq.length > 0 ? Array.from({length: jq.length}, (_, i) => jq[i]) : []);
+      hosts = raw.filter(el => el && typeof el === 'object' && typeof el.setAttribute === 'function');
+    } catch {}
+  }
   for (const el of hosts) {
     if (active.正文美化) {
       el.classList?.add?.('ygg-prose-host');
@@ -1499,12 +1530,14 @@ export function createStatusView({session, injectId, messages, chatId, recordOf,
         : (lastErr || '请先打开开局并确认。');
       const node = openingStatusNode({open: openOpening, reason, submitting, failed});
       if (Number.isSafeInteger(id)) attachFloor(id, node); else $('#chat').append(node);
+      applyProseAppearance(getAppearance?.() ?? activeAppearance);
       return;
     }
     if (session.upgrade) {
       const id = Number.isSafeInteger(session.upgrade.楼号) ? session.upgrade.楼号 : messages().at(-1)?.message_id;
       const node = upgradeNode(session.upgrade, {onUpgrade: runUpgrade, onInspect: showUpgrade});
       if (Number.isSafeInteger(id)) attachFloor(id, node); else $('#chat').append(node);
+      applyProseAppearance(getAppearance?.() ?? activeAppearance);
       return;
     }
     if (session.integrity) {
@@ -1519,6 +1552,7 @@ export function createStatusView({session, injectId, messages, chatId, recordOf,
          '原始楼层变量保持不变；不会自动迁移、补记账、提交命令或继续生成。',
          '继续游玩请新建兼容聊天，或切换到合法的聊天。'].join('\n'));
       if (Number.isSafeInteger(id)) attachFloor(id, node); else $('#chat').append(node);
+      applyProseAppearance(getAppearance?.() ?? activeAppearance);
       return;
     }
     const resolved = getAppearance?.() ?? activeAppearance;
