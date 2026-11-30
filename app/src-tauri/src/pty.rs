@@ -452,7 +452,7 @@ mod tests {
         let mgr = PtyManager::new();
         let profiles = default_profiles();
 
-        // 1. 真实 ConPTY 启动交互式 cmd.exe /Q /K，等待 ConPTY 就绪后 resize 并写入命令触发输出与退出码 7
+        // 1. 真实 ConPTY 启动 cmd.exe /C，响应 ConPTY INHERIT_CURSOR 的 DSR 查询（\x1b[6n -> \x1b[1;1R），验证输出与退出码 7
         let (tx_data, rx_data) = mpsc::channel::<String>();
         let (tx_exit, rx_exit) = mpsc::channel::<i32>();
 
@@ -462,7 +462,11 @@ mod tests {
                     cols: Some(80),
                     rows: Some(24),
                     command: Some("cmd.exe".to_string()),
-                    args: Some(vec!["/Q".to_string(), "/K".to_string()]),
+                    args: Some(vec![
+                        "/Q".to_string(),
+                        "/C".to_string(),
+                        "echo YGG_PTY_WIN_OK & exit 7".to_string(),
+                    ]),
                     cwd: None,
                     profile_id: None,
                 },
@@ -477,35 +481,40 @@ mod tests {
             )
             .expect("spawn cmd.exe");
 
-        // 等待 ConPTY 与 cmd.exe 初始化完成，避免极早写入被丢弃
         let mut output = String::new();
-        if let Ok(first) = rx_data.recv_timeout(Duration::from_secs(3)) {
-            output.push_str(&first);
+        let mut exit_code: Option<i32> = None;
+        let deadline = Instant::now() + Duration::from_secs(15);
+        while Instant::now() < deadline {
+            while let Ok(chunk) = rx_data.try_recv() {
+                if chunk.contains("\x1b[6n") {
+                    let _ = mgr.write(&session.id, "\x1b[1;1R");
+                }
+                output.push_str(&chunk);
+            }
+            if let Ok(code) = rx_exit.try_recv() {
+                exit_code = Some(code);
+                break;
+            }
+            thread::sleep(Duration::from_millis(20));
         }
-        mgr.resize(&session.id, 110, 32).expect("resize");
-        mgr.write(&session.id, "echo YGG_PTY_WIN_OK\r\nexit 7\r\n")
-            .expect("write");
-
-        let exit_code = rx_exit
-            .recv_timeout(Duration::from_secs(15))
-            .expect("should receive exit code");
-        assert_eq!(exit_code, 7);
-
         while let Ok(chunk) = rx_data.try_recv() {
             output.push_str(&chunk);
         }
+
+        assert_eq!(exit_code, Some(7), "应收到退出码 7，已收到输出：{output:?}");
         assert!(
             output.contains("YGG_PTY_WIN_OK"),
             "Windows ConPTY 回读输出应包含标记，实际：{output:?}"
         );
 
-        let deadline = Instant::now() + Duration::from_secs(2);
-        while mgr.active_count() > 0 && Instant::now() < deadline {
+        let clean_deadline = Instant::now() + Duration::from_secs(2);
+        while mgr.active_count() > 0 && Instant::now() < clean_deadline {
             thread::sleep(Duration::from_millis(20));
         }
         assert_eq!(mgr.active_count(), 0);
 
-        // 2. 启动常驻交互式 cmd.exe /Q /K 并验证主动 kill 回收（无残留子进程）
+        // 2. 启动常驻交互式 cmd.exe /Q /K，验证 resize、写入与主动 kill 回收（无残留子进程）
+        let (tx_kill_data, rx_kill_data) = mpsc::channel::<String>();
         let (tx_kill_exit, rx_kill_exit) = mpsc::channel::<i32>();
         let long_session = mgr
             .spawn(
@@ -519,12 +528,23 @@ mod tests {
                 },
                 &profiles,
                 None,
-                |_sid, _chunk| {},
+                move |_sid, chunk| {
+                    let _ = tx_kill_data.send(chunk);
+                },
                 move |_sid, code| {
                     let _ = tx_kill_exit.send(code);
                 },
             )
             .expect("spawn waiting cmd.exe");
+
+        if let Ok(first) = rx_kill_data.recv_timeout(Duration::from_secs(2)) {
+            if first.contains("\x1b[6n") {
+                let _ = mgr.write(&long_session.id, "\x1b[1;1R");
+            }
+        }
+        mgr.resize(&long_session.id, 110, 32).expect("resize");
+        mgr.write(&long_session.id, "echo YGG_INPUT_OK\r\n")
+            .expect("write");
 
         assert_eq!(mgr.active_count(), 1);
         mgr.kill(&long_session.id).expect("kill");
