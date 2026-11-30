@@ -1,10 +1,8 @@
 // 角色卡打包核心流程：校验卡面与世界书、生成构建清单与 bundle.generated.json，并调用本地 esbuild 打成角色卡 JSON。
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import {execFileSync} from 'node:child_process';
-import os from 'node:os';
 import {createHash} from 'node:crypto';
-import {fileURLToPath} from 'node:url';
+import {fileURLToPath, pathToFileURL} from 'node:url';
 import {checkWorldbook} from '../checker/index.mjs';
 import {parseYaml} from '../core/yaml.mjs';
 import {loadRouter} from '../core/router.mjs';
@@ -336,10 +334,14 @@ export async function packCard({
     return {prepareOnly: true, bundleFile, cardFile: null, worldbook, program, manifest};
   }
 
-  // 只用本地安装的 esbuild，不在打包时下载；经 process.execPath 调用 JS 入口以兼容 Windows/macOS/Linux。
-  const esbuild = path.join(repo, 'node_modules', 'esbuild', 'bin', 'esbuild');
-  try { await fs.access(esbuild); }
-  catch {
+  // 只用本地安装的 esbuild JS API，不在打包时下载，兼容 Linux/macOS/Windows。
+  const esbuildEntry = path.join(repo, 'node_modules', 'esbuild', 'lib', 'main.js');
+  let esbuild;
+  try {
+    await fs.access(esbuildEntry);
+    const mod = await import(pathToFileURL(esbuildEntry).href);
+    esbuild = mod.default ?? mod;
+  } catch {
     stderr.write(`缺少 esbuild：在 yggdrasill/ 下执行 npm install --save-dev --save-exact ${ESBUILD}\n`);
     throw new PackError(`缺少 esbuild：${ESBUILD}`, {alreadyPrinted: true});
   }
@@ -348,20 +350,19 @@ export async function packCard({
   await fs.mkdir(dist, {recursive: true});
   const out = path.join(dist, 'runtime.js');
   // 读回 esbuild 的 metafile，核对实际打包的本地模块与清单程序集合严格一致。
-  const metafileDir = await fs.mkdtemp(path.join(os.tmpdir(), 'yggdrasill-metafile-'));
-  try {
-    const metafile = path.join(metafileDir, 'meta.json');
-    const esbuildOut = execFileSync(process.execPath, [
-      esbuild,
-      path.join(adapterDir, 'runtime.mjs'), '--bundle', '--format=esm', '--platform=browser',
-      `--alias:node:url=${path.join(adapterDir, 'node-url-shim.mjs')}`, '--charset=utf8', '--legal-comments=none',
-      `--outfile=${out}`, `--metafile=${metafile}`,
-    ], {cwd: repo, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe']});
-    if (esbuildOut) stdout.write(esbuildOut);
-    assertProgramMatches(program, JSON.parse(await fs.readFile(metafile, 'utf8')).inputs, {repo, cwd: repo});
-  } finally {
-    await fs.rm(metafileDir, {recursive: true, force: true});
-  }
+  const buildResult = await esbuild.build({
+    entryPoints: [path.join(adapterDir, 'runtime.mjs')],
+    bundle: true,
+    format: 'esm',
+    platform: 'browser',
+    alias: {'node:url': path.join(adapterDir, 'node-url-shim.mjs')},
+    charset: 'utf8',
+    legalComments: 'none',
+    outfile: out,
+    metafile: true,
+    absWorkingDir: repo,
+  });
+  assertProgramMatches(program, buildResult.metafile.inputs, {repo, cwd: repo});
 
   // 脚本内容放在 iframe 的 <script type="module"> 中，不能出现 </script。
   const script = (await fs.readFile(out, 'utf8')).replace(/<\/script/gi, '<\\/script');

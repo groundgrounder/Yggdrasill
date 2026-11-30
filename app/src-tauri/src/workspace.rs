@@ -1570,7 +1570,7 @@ mod tests {
 
     #[test]
     fn read_workspace_bundle_collects_user_files_and_skips_git_node_modules_and_symlinks() {
-        let (tmp, project_root, worldbook_path) = setup_temp_project();
+        let (_tmp, project_root, worldbook_path) = setup_temp_project();
         fs::create_dir_all(project_root.join(".git")).expect("mkdir .git");
         fs::write(project_root.join(".git/HEAD"), "ref: refs/heads/main\n").expect("write git");
         fs::create_dir_all(worldbook_path.join("node_modules/pkg")).expect("mkdir nm");
@@ -1585,7 +1585,7 @@ mod tests {
 
         #[cfg(unix)]
         {
-            let outside = tmp.path().join("outside.yaml");
+            let outside = _tmp.path().join("outside.yaml");
             fs::write(&outside, "secret: true\n").expect("write outside");
             std::os::unix::fs::symlink(&outside, worldbook_path.join("设定/link.yaml"))
                 .expect("symlink");
