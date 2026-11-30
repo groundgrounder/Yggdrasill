@@ -27,7 +27,7 @@ jobs:
             platform: linux
             bundles: deb,appimage
           - label: macOS Apple Silicon
-            os: macos-14
+            os: macos-latest
             platform: macos
             bundles: app,dmg
           - label: Windows x64

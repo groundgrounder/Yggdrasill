@@ -452,7 +452,7 @@ mod tests {
         let mgr = PtyManager::new();
         let profiles = default_profiles();
 
-        // 1. 真实 ConPTY 启动 cmd.exe /C，先 resize 再经 stdin 写入触发输出与退出码 7
+        // 1. 真实 ConPTY 启动交互式 cmd.exe /Q /K，等待 ConPTY 就绪后 resize 并写入命令触发输出与退出码 7
         let (tx_data, rx_data) = mpsc::channel::<String>();
         let (tx_exit, rx_exit) = mpsc::channel::<i32>();
 
@@ -462,11 +462,7 @@ mod tests {
                     cols: Some(80),
                     rows: Some(24),
                     command: Some("cmd.exe".to_string()),
-                    args: Some(vec![
-                        "/Q".to_string(),
-                        "/C".to_string(),
-                        "set /p ygg_in= & echo YGG_PTY_WIN_OK & exit 7".to_string(),
-                    ]),
+                    args: Some(vec!["/Q".to_string(), "/K".to_string()]),
                     cwd: None,
                     profile_id: None,
                 },
@@ -481,15 +477,20 @@ mod tests {
             )
             .expect("spawn cmd.exe");
 
+        // 等待 ConPTY 与 cmd.exe 初始化完成，避免极早写入被丢弃
+        let mut output = String::new();
+        if let Ok(first) = rx_data.recv_timeout(Duration::from_secs(3)) {
+            output.push_str(&first);
+        }
         mgr.resize(&session.id, 110, 32).expect("resize");
-        mgr.write(&session.id, "go\r\n").expect("write");
+        mgr.write(&session.id, "echo YGG_PTY_WIN_OK\r\nexit 7\r\n")
+            .expect("write");
 
         let exit_code = rx_exit
-            .recv_timeout(Duration::from_secs(10))
+            .recv_timeout(Duration::from_secs(15))
             .expect("should receive exit code");
         assert_eq!(exit_code, 7);
 
-        let mut output = String::new();
         while let Ok(chunk) = rx_data.try_recv() {
             output.push_str(&chunk);
         }
@@ -504,7 +505,7 @@ mod tests {
         }
         assert_eq!(mgr.active_count(), 0);
 
-        // 2. 启动常驻 cmd.exe /C 并验证主动 kill 回收（无残留子进程）
+        // 2. 启动常驻交互式 cmd.exe /Q /K 并验证主动 kill 回收（无残留子进程）
         let (tx_kill_exit, rx_kill_exit) = mpsc::channel::<i32>();
         let long_session = mgr
             .spawn(
@@ -512,11 +513,7 @@ mod tests {
                     cols: Some(80),
                     rows: Some(24),
                     command: Some("cmd.exe".to_string()),
-                    args: Some(vec![
-                        "/Q".to_string(),
-                        "/C".to_string(),
-                        "set /p ygg_wait=".to_string(),
-                    ]),
+                    args: Some(vec!["/Q".to_string(), "/K".to_string()]),
                     cwd: None,
                     profile_id: None,
                 },

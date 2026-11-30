@@ -21,7 +21,7 @@
   },
   "dependencies": {
     "@noble/hashes": "2.4.0",
-    "@tauri-apps/api": "^2.5.0",
+    "@tauri-apps/api": "~2.12.5",
     "@tauri-apps/plugin-dialog": "^2.2.2",
     "esbuild-wasm": "0.28.2",
     "fflate": "0.8.3",
