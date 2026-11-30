@@ -3,7 +3,7 @@ import {ProtocolError} from './protocol.mjs';
 import {freeze, has, isMap} from './utils.mjs';
 
 export const DEFAULT_SETTINGS = freeze({经历: {条数: 6, 字符: 3000}, 候选: {条数: 4, 字符: 4000},
-  在场角色: {完整人数: 6, 字符: 12000}, 条目字符: {默认: 1500}, 提及窗口: 2});
+  动态伏笔: {条数: 4, 字符: 1500}, 在场角色: {完整人数: 6, 字符: 12000}, 条目字符: {默认: 1500}, 提及窗口: 2});
 
 export function normalizeSettings(input = {}, libraries = {}) {
   const fail = message => { throw new ProtocolError('运行参数.格式', message); };
@@ -13,7 +13,7 @@ export function normalizeSettings(input = {}, libraries = {}) {
   if (!isMap(input)) fail('运行参数须为映射');
   for (const key of Object.keys(input)) if (!has(DEFAULT_SETTINGS, key)) fail(`运行参数含未知键“${key}”`);
   const result = structuredClone(DEFAULT_SETTINGS);
-  for (const key of ['经历', '候选']) if (has(input, key)) {
+  for (const key of ['经历', '候选', '动态伏笔']) if (has(input, key)) {
     if (!isMap(input[key])) fail(`${key}须为映射`);
     for (const [name, value] of Object.entries(input[key])) {
       if (!['条数', '字符'].includes(name)) fail(`${key}含未知键“${name}”`);

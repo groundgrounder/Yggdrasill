@@ -9,6 +9,9 @@ export const TIME_LOOP_STRATEGIES = freeze(['单向不可逆前移', '自由锚�
 export const TIME_LOOP_DEFAULT_LIMITS = freeze({条数: 8, 字符: 2400});
 export const TIME_LOOP_FORBIDDEN_ROLE_FIELDS = freeze(['在场', '所在', '已初始化', '能力移除记录', '存亡']);
 export const ROLE_LIFE_STATES = freeze(['存续', '已故', '退场']);
+export const FORESHADOW_LIMIT = 12;
+export const FORESHADOW_DUE_WINDOW_DAYS = 7;
+export const FORESHADOW_OPS = freeze(['新增', '更新', '完结']);
 export const SKELETON_FIELDS = freeze({
   角色: ['在场', '所在', '装备', '能力移除记录', '已初始化', '存亡', '体貌变化'],
   世界: ['当前时间', '当前地点', '剧情标记'],

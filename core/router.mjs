@@ -1,4 +1,4 @@
-import {PROFILE_FIELDS} from './contract.mjs';
+import {FORESHADOW_DUE_WINDOW_DAYS, PROFILE_FIELDS} from './contract.mjs';
 import {evaluateCondition} from './conditions.mjs';
 import {createCalendar} from './calendar.mjs';
 import {protocolText, containerText, worldOverview, trimNewlines} from './text.mjs';
@@ -57,15 +57,17 @@ export function createRouter({catalog, decl, protocol, settings = {}, templates}
   });
 }
 
+function firstHit(messages, windowSize, terms) {
+  for (let index = Math.max(0, messages.length - windowSize); index < messages.length; index++) {
+    const positions = [...new Set(terms)].filter(term => typeof term === 'string' && term.length)
+      .map(term => messages[index].indexOf(term)).filter(position => position >= 0);
+    if (positions.length) return {消息序号: index + 1, 字符位置: [...messages[index].slice(0, Math.min(...positions))].length + 1};
+  }
+  return null;
+}
+
 function findMentions(router, state, messages) {
-  const first = terms => {
-    for (let index = Math.max(0, messages.length - router.settings.提及窗口); index < messages.length; index++) {
-      const positions = [...new Set(terms)].filter(term => typeof term === 'string' && term.length)
-        .map(term => messages[index].indexOf(term)).filter(position => position >= 0);
-      if (positions.length) return {消息序号: index + 1, 字符位置: [...messages[index].slice(0, Math.min(...positions))].length + 1};
-    }
-    return null;
-  };
+  const first = terms => firstHit(messages, router.settings.提及窗口, terms);
   const roles = router.groups.map(group => {
     const version = list(group.内容?.版本).find(item => item.版本ID === state?.开局?.角色组?.[group.id]?.版本ID);
     const position = first([group.内容?.显示名 ?? group.id, ...list(group.内容?.别名), version?.显示名, ...list(version?.别名)]);
@@ -81,7 +83,7 @@ function findMentions(router, state, messages) {
     return position && {事件ID: event.id, 首次出现: position};
   }).filter(Boolean);
   for (const [id, record] of pairs(state?.事件)) if (!router.events.has(id) && !id.startsWith('初次登场·') && record.状态 === 1) {
-    const position = first([id]);
+    const position = first([id, ...list(record.关键词)]);
     if (position) events.push({事件ID: id, 首次出现: position});
   }
   events.sort((a, b) => atCompare(a.首次出现, b.首次出现) || codepointCompare(a.事件ID, b.事件ID));
@@ -313,7 +315,7 @@ function eventPositions(event, present, branches, confirmed) {
 
 function historyItem(router, view, id, present) {
   const event = router.events.get(id), record = view.state.事件[id];
-  if (!event) return {事件ID: id, 摘要: record.摘要, 实际时间: record.实际时间};
+  if (!event) return {事件ID: id, 摘要: record.摘要, 实际时间: record.实际时间, ...(record.地点 ? {地点: record.地点} : {})};
   const branch = list(event.内容?.分支).find(item => item.分支ID === record.分支);
   const positions = eventPositions(event, present, [record.分支], true);
   const hasParticipant = list(record.实际参与者).some(pid => present.includes(pid));
@@ -327,18 +329,18 @@ function historyItem(router, view, id, present) {
     ...(positions.length ? {角色位置: positions} : {})};
 }
 
-function fitEvents(rows, budget, compact, log) {
+function fitEvents(rows, budget, compact, log, idKey = '事件ID') {
   const output = [];
   for (const row of rows) {
-    if (output.length >= budget.条数) { log.略过.push({事件ID: row.id, 原因: '超出条数'}); continue; }
+    if (output.length >= budget.条数) { log.略过.push({[idKey]: row.id, 原因: '超出条数'}); continue; }
     let item = row.item, form = '完整', size = chars(item);
     if (log.字符 + size > budget.字符 && compact && has(item, '角色位置')) {
       const {角色位置, ...summary} = item;
       item = summary; form = '摘要'; size = chars(item);
     }
-    if (log.字符 + size > budget.字符) { log.略过.push({事件ID: row.id, 原因: '超出字符'}); continue; }
+    if (log.字符 + size > budget.字符) { log.略过.push({[idKey]: row.id, 原因: '超出字符'}); continue; }
     output.push(item); log.字符 += size;
-    log.选入.push({事件ID: row.id, 理由: row.reason, 形式: form, 字符: size});
+    log.选入.push({[idKey]: row.id, 理由: row.reason, 形式: form, 字符: size});
   }
   return output;
 }
@@ -352,11 +354,17 @@ function supportingHistory(gate, view, negative = false) {
   return value.flatMap(child => supportingHistory(child, view, type === 'none' ? !negative : negative));
 }
 
-function eventContext(router, view, present, places, mentions, initialization, audit) {
+function eventContext(router, view, present, places, mentions, initialization, audit, messages) {
   const here = new Set(present), pendingIDs = new Set(view.pending.map(item => item.事件ID));
   const shared = ids => new Set(list(ids).filter(id => here.has(id))).size;
   const local = event => list(event?.内容?.地点).some(id => places.includes(id));
-  const directLocal = event => Boolean(places[0]) && list(event?.内容?.地点).includes(places[0]);
+  const directPlace = places[0] ?? null;
+  const directLocal = (event, record) => Boolean(directPlace)
+    && (event ? list(event.内容?.地点).includes(directPlace) : record?.地点 === directPlace);
+  const mentionedRolePos = new Map(mentions.角色组
+    .filter(item => view.enabled(item.角色组ID) && !here.has(item.角色组ID))
+    .map(item => [item.角色组ID, item.首次出现]));
+  const mentionedOffstage = new Set(mentionedRolePos.keys());
   const ongoing = new Set(router.catalog.chains.filter(chain => view.chainStatus(chain.id) === '进行中').map(chain => chain.id));
   const candidates = [];
   for (const event of router.events.values()) {
@@ -406,7 +414,8 @@ function eventContext(router, view, present, places, mentions, initialization, a
     if (record.状态 !== 1 || pendingIDs.has(id) || id.startsWith('初次登场·')) continue;
     const event = router.events.get(id), count = shared(record.实际参与者);
     const reasons = [requested.has(id) && '点名', supports.has(id) && '候选前置', recentDynamics.has(id) && '近期动态',
-      directLocal(event) && '当前地点', count >= 2 && '共同经历', count >= 1 && '在场者经历'];
+      directLocal(event, record) && '当前地点', count >= 2 && '共同经历', count >= 1 && '在场者经历',
+      !event && list(record.实际参与者).some(pid => mentionedOffstage.has(pid)) && '提及角色经历'];
     const priority = reasons.findIndex(Boolean);
     if (priority < 0) { audit.经历.略过.push({事件ID: id, 原因: '无关联'}); continue; }
     histories.push({id, count, priority, reason: reasons[priority], at: router.calendar.time(record.实际时间)[0],
@@ -419,8 +428,64 @@ function eventContext(router, view, present, places, mentions, initialization, a
   const history = fitEvents(histories, router.settings.经历, true, audit.经历).sort((a, b) =>
     router.calendar.time(a.实际时间)[0] - router.calendar.time(b.实际时间)[0] || codepointCompare(a.事件ID, b.事件ID));
   const pending = view.pending.map(item => ({...historyItem(router, view, item.事件ID, present), 已经发生: true}));
+  const foreshadowSource = list(view.state?.动态伏笔);
+  let foreshadows = [];
+  if (foreshadowSource.length > 0) {
+    audit.动态伏笔 = {选入: [], 略过: [], 字符: 0, 预算: clone(router.settings.动态伏笔)};
+    const nowInterval = router.calendar.time(view.state?.世界?.当前时间);
+    const nowStart = nowInterval ? nowInterval[0] : null;
+    const foreshadowCandidates = [];
+    for (const item of foreshadowSource) {
+      const dueInterval = item.预计时间 ? router.calendar.time(item.预计时间) : null;
+      const inDueWindow = Boolean(dueInterval && nowStart !== null
+        && nowStart >= dueInterval[0] && nowStart < dueInterval[1] + FORESHADOW_DUE_WINDOW_DAYS);
+      const hitPos = firstHit(messages, router.settings.提及窗口, [item.伏笔ID]);
+      const placeMatch = Boolean(directPlace) && list(item.相关地点).includes(directPlace);
+      const presentHits = list(item.相关角色).filter(role => here.has(role)).length;
+      const mentionedPositions = list(item.相关角色).filter(role => mentionedRolePos.has(role))
+        .map(role => mentionedRolePos.get(role)).sort(atCompare);
+      const earliestMentionPos = mentionedPositions[0] ?? null;
+      const reasons = [
+        inDueWindow && '到期窗口',
+        hitPos && '点名',
+        placeMatch && '当前地点',
+        presentHits > 0 && '在场角色',
+        earliestMentionPos && '提及角色',
+      ];
+      const priority = reasons.findIndex(Boolean);
+      if (priority < 0) { audit.动态伏笔.略过.push({伏笔ID: item.伏笔ID, 原因: '无关联'}); continue; }
+      foreshadowCandidates.push({
+        id: item.伏笔ID,
+        priority,
+        reason: reasons[priority],
+        dueStart: dueInterval ? dueInterval[0] : Infinity,
+        hitPos,
+        presentHits,
+        earliestMentionPos,
+        updatedAt: router.calendar.time(item.更新时间)[0],
+        item: {
+          伏笔ID: item.伏笔ID,
+          内容: item.内容,
+          ...(item.相关角色?.length ? {相关角色: clone(item.相关角色)} : {}),
+          ...(item.相关地点?.length ? {相关地点: clone(item.相关地点)} : {}),
+          ...(item.预计时间 ? {预计时间: item.预计时间} : {}),
+          ...(inDueWindow ? {状态: '已到期'} : {}),
+        },
+      });
+    }
+    foreshadowCandidates.sort((a, b) => {
+      if (a.priority !== b.priority) return a.priority - b.priority;
+      if (a.priority === 0) return a.dueStart - b.dueStart || codepointCompare(a.id, b.id);
+      if (a.priority === 1) return atCompare(a.hitPos, b.hitPos) || codepointCompare(a.id, b.id);
+      if (a.priority === 2) return b.updatedAt - a.updatedAt || codepointCompare(a.id, b.id);
+      if (a.priority === 3) return b.presentHits - a.presentHits || b.updatedAt - a.updatedAt || codepointCompare(a.id, b.id);
+      return atCompare(a.earliestMentionPos, b.earliestMentionPos) || b.updatedAt - a.updatedAt || codepointCompare(a.id, b.id);
+    });
+    foreshadows = fitEvents(foreshadowCandidates, router.settings.动态伏笔, false, audit.动态伏笔, '伏笔ID');
+  }
   return {...(history.length ? {已确认经历: history} : {}), ...(pending.length ? {待登记: pending} : {}),
-    ...(selected.length ? {候选: selected} : {}), ...(initialization.length ? {待初始化: initialization} : {})};
+    ...(selected.length ? {候选: selected} : {}), ...(foreshadows.length ? {动态伏笔: foreshadows} : {}),
+    ...(initialization.length ? {待初始化: initialization} : {})};
 }
 
 export function route(router, state, messages) {
@@ -436,7 +501,7 @@ export function route(router, state, messages) {
   const mentioned = mentions.角色组.filter(item => view.enabled(item.角色组ID) && !present.includes(item.角色组ID))
     .map(item => groupIdentity(router.groups.find(group => group.id === item.角色组ID), view.state));
   const entries = entryContext(router, view, present, places, mentions, audit.条目);
-  const events = eventContext(router, view, present, places, mentions, initialization, audit);
+  const events = eventContext(router, view, present, places, mentions, initialization, audit, messages);
   const world = worldState(router, view, {present, events, mentions, messages});
   const overview = worldOverview(router.catalog, view.state?.开局?.世界线 ?? null);
   const context = {协议: router.text, ...(overview ? {世界概况: overview} : {}),

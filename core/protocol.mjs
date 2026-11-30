@@ -2,8 +2,8 @@ import {createCalendar} from './calendar.mjs';
 import {checkCondition} from './conditions.mjs';
 import {dimensionKeys, resolveDomain} from './fields.mjs';
 import {isValidId} from './ids.mjs';
-import {has, isMap, isText, list, pairs, freeze} from './utils.mjs';
-import {createStateValidator, createTimeLoopTools, resolveTimeLoopSubjects, expandRetainedPaths, matchesRetainedPath} from './protocol/validation.mjs';
+import {has, isMap, isText, texts, list, pairs, freeze} from './utils.mjs';
+import {createStateValidator, createTimeLoopTools, createForeshadowTools, resolveTimeLoopSubjects, expandRetainedPaths, matchesRetainedPath} from './protocol/validation.mjs';
 import {createChangeTools, clone, getOwn, own, setOwn} from './protocol/changes.mjs';
 import {createHistoryTools} from './protocol/history.mjs';
 import {checkChange, checkPendingPath} from './changes.mjs';
@@ -233,7 +233,7 @@ export function createProtocol({catalog: sourceCatalog, decl: sourceDecl, onChec
   function confirmDynamicEvent(state, params) {
     checkState(state, true);
     if (!isMap(params) || !isText(params.事件ID) || !isText(params.摘要)
-      || Object.keys(params).some(key => !['事件ID', '摘要', '实际参与者', '变化', '结束事件串'].includes(key)))
+      || Object.keys(params).some(key => !['事件ID', '摘要', '实际参与者', '变化', '结束事件串', '地点', '关键词'].includes(key)))
       fail('协议.参数', '动态事件参数不合法');
     const id = params.事件ID;
     if (!isValidId(id) || id.startsWith(DEBUT_PREFIX))
@@ -241,6 +241,9 @@ export function createProtocol({catalog: sourceCatalog, decl: sourceDecl, onChec
     if (events.has(id)) fail('协议.参数', `动态事件ID与预设事件重复：${id}`);
     if (!Array.isArray(params.变化)) fail('协议.参数', '动态事件变化须为列表');
     if (has(params, '实际参与者') && !Array.isArray(params.实际参与者)) fail('协议.参数', '实际参与者须为列表');
+    if (has(params, '地点') && !isText(params.地点)) fail('协议.参数', '动态事件地点须为非空文本');
+    if (has(params, '关键词') && (!texts(params.关键词) || params.关键词.length > 3))
+      fail('协议.参数', '动态事件关键词须为 1 至 3 个非空无重复文本');
     const context = writeBase(state, {checked: true}), {draft, writeIDs} = context;
     const participants = params.实际参与者 ?? [];
     if (own(state.事件, id)) {
@@ -257,8 +260,12 @@ export function createProtocol({catalog: sourceCatalog, decl: sourceDecl, onChec
         fail('协议.事件状态', `事件串不在进行中：${params.结束事件串}`);
     }
     changeTools.applyChangesToState(draft, params.变化);
-    history.writeRecord(draft, id, '完成', draft.世界.当前时间, participants,
-      {摘要: params.摘要, ...(has(params, '结束事件串') ? {结束事件串: params.结束事件串} : {})});
+    history.writeRecord(draft, id, '完成', draft.世界.当前时间, participants, {
+      摘要: params.摘要,
+      ...(has(params, '结束事件串') ? {结束事件串: params.结束事件串} : {}),
+      ...(has(params, '地点') ? {地点: params.地点} : {}),
+      ...(has(params, '关键词') ? {关键词: [...params.关键词]} : {}),
+    });
     writeIDs.push(id);
     return finishWrite(context, participants);
   }
@@ -352,6 +359,7 @@ export function createProtocol({catalog: sourceCatalog, decl: sourceDecl, onChec
   const {setCheckpoint, triggerRollback} = createTimeLoopTools({
     decl, calendar, dimensions, changeTools, checkState, writeBase, finishWrite, fail,
   });
+  const {writeForeshadowing} = createForeshadowTools({calendar, checkState, writeBase, finishWrite, fail});
 
   function hasAppeared(state, id) {
     return history.presentIDs(state).has(id) || getOwn(state.角色, id)?.已初始化 === true
@@ -474,7 +482,7 @@ export function createProtocol({catalog: sourceCatalog, decl: sourceDecl, onChec
     availableSkills, initializationPreview: (state, id) => previewInitialization(state, id),
     roleplayBaseline,
     seal: config => history.seal(config), confirmEvent, confirmPending, confirmDynamicEvent, confirmInitialization,
-    writeScene, writePendingItem, setCheckpoint, triggerRollback, createReadView,
+    writeScene, writePendingItem, writeForeshadowing, setCheckpoint, triggerRollback, createReadView,
   };
   return Object.freeze(protocol);
 }
@@ -495,5 +503,6 @@ export const confirmDynamicEvent = (protocol, state, params) => protocol.confirm
 export const confirmInitialization = (protocol, state, groupID) => protocol.confirmInitialization(state, groupID);
 export const writeScene = (protocol, state, params) => protocol.writeScene(state, params);
 export const writePendingItem = (protocol, state, params) => protocol.writePendingItem(state, params);
+export const writeForeshadowing = (protocol, state, params) => protocol.writeForeshadowing(state, params);
 export const setCheckpoint = (protocol, state, params) => protocol.setCheckpoint(state, params);
 export const triggerRollback = (protocol, state, params) => protocol.triggerRollback(state, params);

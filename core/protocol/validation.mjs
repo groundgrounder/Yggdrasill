@@ -1,9 +1,9 @@
 import {checkField, resolveDomain} from '../fields.mjs';
 import {checkPendingPath} from '../changes.mjs';
 import {valueProblem, valueText} from '../values.mjs';
-import {PROFILE_FIELDS, ROLE_LIFE_STATES, TIME_LOOP_DEFAULT_LIMITS} from '../contract.mjs';
+import {FORESHADOW_DUE_WINDOW_DAYS, FORESHADOW_LIMIT, FORESHADOW_OPS, PROFILE_FIELDS, ROLE_LIFE_STATES, TIME_LOOP_DEFAULT_LIMITS} from '../contract.mjs';
 import {isValidId} from '../ids.mjs';
-import {has, isMap, isText, texts, list, pairs} from '../utils.mjs';
+import {codepointCompare, has, isMap, isText, texts, list, pairs} from '../utils.mjs';
 import {clone, getOwn, own, setOwn} from './changes.mjs';
 
 const DEBUT_PREFIX = '初次登场·';
@@ -169,7 +169,7 @@ export function createStateValidator({catalog, decl, calendar, groups, events, c
       if (!has(value, key)) fail('协议.参数', `时间回溯缺少“${key}”`);
     }
     const checkpoint = value.当前存档点;
-    keys(checkpoint, ['名称', '说明', '时间', '地点', '轮次', '世界', '角色', '事件', '待定项'], '当前存档点');
+    keys(checkpoint, ['名称', '说明', '时间', '地点', '轮次', '世界', '角色', '事件', '待定项', '动态伏笔'], '当前存档点');
     for (const key of ['名称', '时间', '轮次', '世界', '角色', '事件', '待定项']) {
       if (!has(checkpoint, key)) fail('协议.参数', `当前存档点缺少“${key}”`);
     }
@@ -178,8 +178,10 @@ export function createStateValidator({catalog, decl, calendar, groups, events, c
     if (!calendar.time(checkpoint.时间)) fail('协议.参数', '当前存档点时间不合法');
     if (has(checkpoint, '地点')) location(checkpoint.地点, options.allowUnknownLocation === true);
     if (!Number.isSafeInteger(checkpoint.轮次) || checkpoint.轮次 < 0) fail('协议.参数', '当前存档点轮次须为非负整数');
-    validate({世界: checkpoint.世界, 开局: state.开局, 角色: checkpoint.角色, 事件: checkpoint.事件, 待定项: checkpoint.待定项},
-      true, {...options, skipTimeLoop: true});
+    validate({
+      世界: checkpoint.世界, 开局: state.开局, 角色: checkpoint.角色, 事件: checkpoint.事件, 待定项: checkpoint.待定项,
+      ...(has(checkpoint, '动态伏笔') ? {动态伏笔: checkpoint.动态伏笔} : {}),
+    }, true, {...options, skipTimeLoop: true});
     if (!Number.isSafeInteger(value.累计回溯次数) || value.累计回溯次数 < 0) fail('协议.参数', '累计回溯次数须为非负整数');
     if (!Array.isArray(value.私密记忆)) fail('协议.参数', '私密记忆须为列表');
     for (const item of value.私密记忆) {
@@ -202,7 +204,8 @@ export function createStateValidator({catalog, decl, calendar, groups, events, c
       return;
     }
     const allowTimeLoop = decl.timeLoop?.启用 === true && options.skipTimeLoop !== true;
-    keys(state, allowTimeLoop ? ['世界', '开局', '角色', '事件', '待定项', '时间回溯'] : ['世界', '开局', '角色', '事件', '待定项'], '本局变量');
+    keys(state, allowTimeLoop ? ['世界', '开局', '角色', '事件', '待定项', '动态伏笔', '时间回溯']
+      : ['世界', '开局', '角色', '事件', '待定项', '动态伏笔'], '本局变量');
     keys(state.世界, ['当前时间', '当前地点', '剧情标记', ...Object.keys(decl.variables.世界)], '世界');
     if (has(state.世界, '当前时间') && !calendar.time(state.世界.当前时间)) fail('协议.参数', '当前时间不合法');
     if (requireSealed && !calendar.time(state.世界.当前时间)) fail('协议.参数', '写入须有当前时间');
@@ -265,13 +268,17 @@ export function createStateValidator({catalog, decl, calendar, groups, events, c
     }
     if (!isMap(state.事件)) fail('协议.参数', '事件须为映射');
     for (const [id, record] of pairs(state.事件)) {
-      keys(record, ['状态', '分支', '实际时间', '实际参与者', '摘要', '结束事件串'], `事件“${id}”`);
+      keys(record, ['状态', '分支', '实际时间', '实际参与者', '摘要', '结束事件串', '地点', '关键词'], `事件“${id}”`);
       if (!isText(id) || ![1, 2].includes(record.状态)) fail('协议.参数', '事件ID或状态不合法');
       if (!events.has(id)) {
         if (id.startsWith(DEBUT_PREFIX)) {
           if (!groups.has(id.slice(DEBUT_PREFIX.length))) fail('协议.参数', '首次登场记录引用未知角色组');
         } else if (!isValidId(id)) fail('协议.参数', '动态事件ID不合法');
       }
+      const isDynamic = !events.has(id) && !id.startsWith(DEBUT_PREFIX);
+      if (has(record, '地点') && (!isDynamic || !isText(record.地点))) fail('协议.参数', `事件地点不合法：${id}`);
+      if (has(record, '关键词') && (!isDynamic || !texts(record.关键词) || record.关键词.length > 3))
+        fail('协议.参数', `事件关键词不合法：${id}`);
       if (record.状态 !== 1) continue;
       if (!isText(record.分支) || !calendar.time(record.实际时间) || !Array.isArray(record.实际参与者)) fail('协议.参数', '确认记录不完整');
       if (events.has(id)) {
@@ -291,6 +298,29 @@ export function createStateValidator({catalog, decl, calendar, groups, events, c
       if (!Array.isArray(item.候选值) || !item.候选值.length) fail('协议.参数', '待定项的候选值须为非空列表');
       serializable(item.候选值);
       if (get(state.事件, item.事件ID)?.状态 !== 1) fail('协议.参数', `待定项须引用已确认事件：${item.事件ID}`);
+    }
+    if (has(state, '动态伏笔')) {
+      if (!Array.isArray(state.动态伏笔) || !state.动态伏笔.length || state.动态伏笔.length > FORESHADOW_LIMIT)
+        fail('协议.参数', `动态伏笔须为 1 至 ${FORESHADOW_LIMIT} 条的列表`);
+      const seen = new Set();
+      for (const item of state.动态伏笔) {
+        keys(item, ['伏笔ID', '内容', '创建时间', '更新时间', '相关角色', '相关地点', '预计时间'], '动态伏笔项');
+        if (!isText(item.伏笔ID) || !isValidId(item.伏笔ID)) fail('协议.参数', '动态伏笔ID不合法');
+        if (seen.has(item.伏笔ID)) fail('协议.参数', `动态伏笔ID重复：${item.伏笔ID}`);
+        seen.add(item.伏笔ID);
+        if (!isText(item.内容)) fail('协议.参数', `动态伏笔内容须为非空文本：${item.伏笔ID}`);
+        if (!calendar.time(item.创建时间) || !calendar.time(item.更新时间))
+          fail('协议.参数', `动态伏笔时间不合法：${item.伏笔ID}`);
+        if (has(item, '相关角色')) {
+          if (!texts(item.相关角色)) fail('协议.参数', `动态伏笔相关角色须为非空无重复文本列表：${item.伏笔ID}`);
+          if (state.开局.玩家.模式 === '扮演' && item.相关角色.includes('玩家'))
+            fail('协议.参数', `扮演模式动态伏笔相关角色不能包含“玩家”：${item.伏笔ID}`);
+        }
+        if (has(item, '相关地点') && !texts(item.相关地点))
+          fail('协议.参数', `动态伏笔相关地点须为非空无重复文本列表：${item.伏笔ID}`);
+        if (has(item, '预计时间') && !calendar.time(item.预计时间))
+          fail('协议.参数', `动态伏笔预计时间不合法：${item.伏笔ID}`);
+      }
     }
     if (allowTimeLoop && has(state, '时间回溯')) validateTimeLoop(state.时间回溯, state, options);
   }
@@ -408,6 +438,7 @@ export function createTimeLoopTools({decl, calendar, dimensions, changeTools, ch
         角色: clone(result.state.角色),
         事件: clone(result.state.事件),
         待定项: clone(result.state.待定项),
+        ...(has(result.state, '动态伏笔') ? {动态伏笔: clone(result.state.动态伏笔)} : {}),
       },
       累计回溯次数: prevCount,
       私密记忆: clone(prevMemories),
@@ -439,6 +470,7 @@ export function createTimeLoopTools({decl, calendar, dimensions, changeTools, ch
       角色: clone(checkpoint.角色),
       事件: clone(checkpoint.事件),
       待定项: clone(checkpoint.待定项),
+      ...(has(checkpoint, '动态伏笔') ? {动态伏笔: clone(checkpoint.动态伏笔)} : {}),
     };
     const expandedPaths = expandRetainedPaths(state, decl, subject);
     for (const retainedPath of expandedPaths) {
@@ -497,4 +529,112 @@ export function createTimeLoopTools({decl, calendar, dimensions, changeTools, ch
   }
 
   return {setCheckpoint, triggerRollback};
+}
+
+export function createForeshadowTools({calendar, checkState, writeBase, finishWrite, fail}) {
+  function writeForeshadowing(state, params) {
+    checkState(state, true);
+    const allowed = ['操作', '伏笔ID', '内容', '相关角色', '相关地点', '预计时间', '结果'];
+    if (!isMap(params) || Object.keys(params).some(key => !allowed.includes(key))
+      || !FORESHADOW_OPS.includes(params.操作) || !isText(params.伏笔ID) || !isValidId(params.伏笔ID))
+      fail('协议.参数', '动态伏笔参数不合法');
+    const context = writeBase(state, {checked: true}), {draft, writeIDs} = context;
+    const id = params.伏笔ID, op = params.操作, now = draft.世界.当前时间;
+    const roleplayMode = draft.开局.玩家.模式 === '扮演';
+    if (op === '新增') {
+      if (has(params, '结果')) fail('协议.参数', '新增动态伏笔不能携带结果');
+      if (!isText(params.内容)) fail('协议.参数', '新增动态伏笔须提供非空内容');
+      if (has(params, '相关角色')) {
+        if (!texts(params.相关角色)) fail('协议.参数', '动态伏笔相关角色须为非空无重复文本列表');
+        if (roleplayMode && params.相关角色.includes('玩家'))
+          fail('协议.参数', '扮演模式动态伏笔相关角色不能包含“玩家”');
+      }
+      if (has(params, '相关地点') && !texts(params.相关地点))
+        fail('协议.参数', '动态伏笔相关地点须为非空无重复文本列表');
+      if (has(params, '预计时间') && !calendar.time(params.预计时间))
+        fail('协议.参数', '动态伏笔预计时间不合法');
+      if (list(draft.动态伏笔).some(item => item.伏笔ID === id))
+        fail('协议.参数', `动态伏笔已存在：${id}`);
+      const item = {
+        伏笔ID: id,
+        内容: params.内容,
+        创建时间: now,
+        更新时间: now,
+        ...(has(params, '相关角色') ? {相关角色: [...params.相关角色]} : {}),
+        ...(has(params, '相关地点') ? {相关地点: [...params.相关地点]} : {}),
+        ...(has(params, '预计时间') ? {预计时间: params.预计时间} : {}),
+      };
+      if (!Array.isArray(draft.动态伏笔)) draft.动态伏笔 = [];
+      draft.动态伏笔.push(item);
+      writeIDs.push(`新增伏笔：${id}`);
+      if (draft.动态伏笔.length > FORESHADOW_LIMIT) {
+        const [nowStart] = calendar.time(now);
+        const existing = draft.动态伏笔.slice(0, -1);
+        const isProtected = entry => {
+          if (!has(entry, '预计时间')) return false;
+          const due = calendar.time(entry.预计时间);
+          return Boolean(due && nowStart >= due[0] - FORESHADOW_DUE_WINDOW_DAYS
+            && nowStart < due[1] + FORESHADOW_DUE_WINDOW_DAYS);
+        };
+        const nonProtected = existing.filter(entry => !isProtected(entry));
+        const pool = nonProtected.length ? nonProtected : existing;
+        pool.sort((a, b) => calendar.time(a.更新时间)[0] - calendar.time(b.更新时间)[0]
+          || calendar.time(a.创建时间)[0] - calendar.time(b.创建时间)[0]
+          || codepointCompare(a.伏笔ID, b.伏笔ID));
+        const evicted = pool[0];
+        draft.动态伏笔 = draft.动态伏笔.filter(entry => entry.伏笔ID !== evicted.伏笔ID);
+        writeIDs.push(`自动归档伏笔：${evicted.伏笔ID}`);
+      }
+    } else if (op === '更新') {
+      if (has(params, '结果')) fail('协议.参数', '更新动态伏笔不能携带结果');
+      if (!['内容', '相关角色', '相关地点', '预计时间'].some(key => has(params, key)))
+        fail('协议.参数', '更新动态伏笔须至少提供一个可更新字段');
+      const target = Array.isArray(draft.动态伏笔) ? draft.动态伏笔.find(item => item.伏笔ID === id) : null;
+      if (!target) fail('协议.参数', `动态伏笔不存在：${id}`);
+      if (has(params, '内容')) {
+        if (!isText(params.内容)) fail('协议.参数', '动态伏笔内容须为非空文本');
+        target.内容 = params.内容;
+      }
+      if (has(params, '相关角色')) {
+        if (Array.isArray(params.相关角色) && params.相关角色.length === 0) delete target.相关角色;
+        else {
+          if (!texts(params.相关角色)) fail('协议.参数', '动态伏笔相关角色须为非空无重复文本列表');
+          if (roleplayMode && params.相关角色.includes('玩家'))
+            fail('协议.参数', '扮演模式动态伏笔相关角色不能包含“玩家”');
+          target.相关角色 = [...params.相关角色];
+        }
+      }
+      if (has(params, '相关地点')) {
+        if (Array.isArray(params.相关地点) && params.相关地点.length === 0) delete target.相关地点;
+        else {
+          if (!texts(params.相关地点)) fail('协议.参数', '动态伏笔相关地点须为非空无重复文本列表');
+          target.相关地点 = [...params.相关地点];
+        }
+      }
+      if (has(params, '预计时间')) {
+        if (params.预计时间 === '') delete target.预计时间;
+        else {
+          if (!calendar.time(params.预计时间)) fail('协议.参数', '动态伏笔预计时间不合法');
+          target.预计时间 = params.预计时间;
+        }
+      }
+      target.更新时间 = now;
+      writeIDs.push(`更新伏笔：${id}`);
+    } else {
+      for (const key of ['内容', '相关角色', '相关地点', '预计时间']) {
+        if (has(params, key)) fail('协议.参数', `完结动态伏笔不能携带“${key}”`);
+      }
+      if (has(params, '结果') && !isText(params.结果)) fail('协议.参数', '完结动态伏笔结果须为非空文本');
+      const index = Array.isArray(draft.动态伏笔) ? draft.动态伏笔.findIndex(item => item.伏笔ID === id) : -1;
+      if (index < 0) fail('协议.参数', `动态伏笔不存在：${id}`);
+      draft.动态伏笔.splice(index, 1);
+      if (!draft.动态伏笔.length) delete draft.动态伏笔;
+      writeIDs.push(`完结伏笔：${id}`);
+    }
+    const result = finishWrite(context);
+    checkState(result.state, true);
+    return result;
+  }
+
+  return {writeForeshadowing};
 }
