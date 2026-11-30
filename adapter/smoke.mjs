@@ -3495,3 +3495,201 @@ assert.equal(upgradedAudit48.ok, true, 'B 级升级后整聊必须通过严格�
 assert.equal(upgradedAudit48.state.世界.剧情标记.新增回溯标记, '初始');
 assert.equal(upgradedAudit48.state.时间回溯.当前存档点.世界.剧情标记.新增回溯标记, '初始');
 console.log('48 YG-LOOP-02：时间回溯第 0 楼初始存档点、记账器单命令隔离、路由私密隔离、迷雾复原、手动双按钮 0 LLM 确定性重放与 B 级升级全通过');
+
+// ---------- 49. YG-DYN-02B：动态伏笔与动态事件召回酒馆端闭环（记账/面板/纯本地一键完结/重放/回溯） ----------
+await restoreChat();
+globals = {'世界树·记账': {方式: '同一模型', 应答格式: '提示词', 尝试次数: 1, 调试: false, 每楼记录: true}};
+serverGlobals = clone(globals);
+await emit('chat_id_changed');
+
+// 49a 无伏笔场景：本局面板 0 DOM 变动（无「未竟线索」节与完结按钮），且旧 mock（省略 动态伏笔 与 关键词）100% 兼容
+await emit('button:本局');
+const panel49Empty = popupNodes.at(-1);
+assert.doesNotMatch(panel49Empty.text(), /未竟线索/, '无活跃伏笔时本局面板不得渲染未竟线索节');
+assert.equal(find(panel49Empty, item => item.classes.includes('ygg-foreshadow-card')), undefined);
+assert.equal(find(panel49Empty, item => item.classes.includes('ygg-foreshadow-done')), undefined);
+
+const base49 = clone(record(8).本局);
+keeperReplies.push(keepWithChanges(base49, {
+  新情况: [{事件ID: '旧格式动态', 摘要: '旧格式 mock 未带关键词与动态伏笔。', 实际参与者: ['灯塔学徒'], 结束事件串: '', 变化: []}],
+}));
+await send('我巡视了一圈旧灯室。', '潮声平稳，旧日志仍压在铜镇纸下。');
+const oldMockFloor = chat.length - 1;
+assert.equal(record(oldMockFloor).记账.状态, '成功', '省略 动态伏笔 与 新情况[].关键词 的旧 mock 必须兼容通过');
+assert.equal(record(oldMockFloor).本局.事件.旧格式动态?.地点, base49.世界.当前地点.地标, '旧格式动态事件也应确定性自动填充当前地标');
+
+// 49b 记账生成 新情况（自动落盘 地点 + 关键词截留前 3 词）与 动态伏笔（新增/更新/完结）+ 每楼摘要 + 非法项隔离
+const base49b = clone(record(oldMockFloor).本局);
+keeperReplies.push(keepWithChanges(base49b, {
+  地点: {地标: '码头区', 场景: '货栈'},
+  新情况: [{
+    事件ID: '货栈密谈',
+    摘要: '在码头货栈截获一封盖有铜印的密信。',
+    实际参与者: ['灯塔学徒', '秦守'],
+    结束事件串: '',
+    关键词: ['密信', '铜印', '走私', '多余第四词'],
+    变化: [],
+  }],
+  动态伏笔: [
+    {
+      操作: '新增',
+      伏笔ID: '暗潮之约',
+      内容: '与秦守约定在涨潮前查清码头密信来源。',
+      相关角色: ['秦守'],
+      相关地点: ['码头区'],
+      预计时间: '潮历071年04月20日',
+      结果: '',
+    },
+    {
+      操作: '新增',
+      伏笔ID: '失踪账簿',
+      内容: '白棠托付追查上城失窃的海关账簿。',
+      相关角色: ['白棠'],
+      相关地点: ['上城'],
+      预计时间: '',
+      结果: '',
+    },
+  ],
+}));
+await send('我们去码头货栈查探。', '你在货栈暗格里摸出密信，与秦守立下暗潮之约，又记起白棠嘱托的失踪账簿。');
+const addFloor49 = chat.length - 1;
+assert.equal(record(addFloor49).记账.状态, '成功');
+assert.equal(record(addFloor49).本局.事件.货栈密谈?.地点, '码头区', '动态事件应自动采用本轮合法新地标');
+assert.deepEqual(record(addFloor49).本局.事件.货栈密谈?.关键词, ['密信', '铜印', '走私'], '动态事件关键词应去重截留最多 3 项');
+assert.deepEqual(record(addFloor49).本局.动态伏笔.map(item => item.伏笔ID), ['暗潮之约', '失踪账簿']);
+assert.match(floorText(addFloor49), /新增伏笔「暗潮之约」/);
+assert.match(floorText(addFloor49), /新增伏笔「失踪账簿」/);
+assert.match(content(), /暗潮之约/, '当前地点命中相关地点时路由应立即召回动态伏笔');
+
+// 下一轮验证记账事实注入 活跃动态伏笔，并测试 更新（空字段不误清原值）+ 完结 + 新增第二条供面板一键完结
+const base49c = clone(record(addFloor49).本局);
+keeperReplies.push(keepWithChanges(base49c, {
+  动态伏笔: [
+    {
+      操作: '更新',
+      伏笔ID: '暗潮之约',
+      内容: '已确认密信指向北堤旧仓，约定涨潮前会合。',
+      相关角色: [],
+      相关地点: [],
+      预计时间: '',
+      结果: '',
+    },
+    {
+      操作: '完结',
+      伏笔ID: '失踪账簿',
+      内容: '',
+      相关角色: [],
+      相关地点: [],
+      预计时间: '',
+      结果: '账簿已在货栈暗格找回',
+    },
+    {
+      操作: '新增',
+      伏笔ID: '铜钥去向',
+      内容: '灯塔旧储藏室的备用铜钥下落不明。',
+      相关角色: ['灯塔学徒'],
+      相关地点: ['灯塔'],
+      预计时间: '',
+      结果: '',
+    },
+  ],
+}));
+await send('核对密信内容并归还账簿。', '你追回账簿并锁定北堤旧仓，却发现备用铜钥不见了。');
+const updFloor49 = chat.length - 1;
+const keeperSys49 = keeperCalls.at(-1).ordered_prompts[0].content;
+assert.match(keeperSys49, /活跃动态伏笔:/, '有活跃伏笔时记账请求事实区应注入 活跃动态伏笔');
+assert.match(keeperSys49, /暗潮之约/);
+assert.equal(record(updFloor49).记账.状态, '成功');
+const updatedClue49 = record(updFloor49).本局.动态伏笔.find(item => item.伏笔ID === '暗潮之约');
+assert.equal(updatedClue49.内容, '已确认密信指向北堤旧仓，约定涨潮前会合。');
+assert.deepEqual(updatedClue49.相关角色, ['秦守'], '更新时留空列表不得误清空原相关角色');
+assert.deepEqual(updatedClue49.相关地点, ['码头区'], '更新时留空列表不得误清空原相关地点');
+assert.equal(updatedClue49.预计时间, '潮历071年04月20日', '更新时留空串不得误清空原预计时间');
+assert.equal(record(updFloor49).本局.动态伏笔.some(item => item.伏笔ID === '失踪账簿'), false);
+assert.match(floorText(updFloor49), /更新伏笔「暗潮之约」/);
+assert.match(floorText(updFloor49), /完结伏笔「失踪账簿」/);
+assert.match(floorText(updFloor49), /新增伏笔「铜钥去向」/);
+
+// 严格写入转换校验：非法地标与未启用角色仅报转换错误并跳过该项，不拖垮同轮合法命令
+const smokeKeeper49 = createBookkeeper({protocol, catalog: router.catalog, decl: router.decl});
+const mixedConv49 = smokeKeeper49.toCommands(record(updFloor49).本局, {
+  时间: {方式: '不变', 日期: '', 事件ID: ''},
+  地点: {地标: '', 场景: ''},
+  在场: presentOf(record(updFloor49).本局),
+  发生的事件: [],
+  新情况: [],
+  动态伏笔: [
+    {操作: '新增', 伏笔ID: '非法地标线索', 内容: '测试未知地标。', 相关角色: [], 相关地点: ['不存在之岛'], 预计时间: '', 结果: ''},
+    {操作: '新增', 伏笔ID: '非法角色线索', 内容: '测试未知角色。', 相关角色: ['幽灵路人'], 相关地点: [], 预计时间: '', 结果: ''},
+    {操作: '新增', 伏笔ID: '同轮合法线索', 内容: '合法伏笔应照常落盘。', 相关角色: ['秦守'], 相关地点: ['码头区'], 预计时间: '', 结果: ''},
+  ],
+});
+assert.equal(mixedConv49.errors.length, 2, '两条非法伏笔应各产一条转换错误');
+assert.equal(mixedConv49.commands.length, 1, '同轮合法伏笔不得被非法兄弟项拖垮');
+assert.equal(mixedConv49.commands[0].动态伏笔.伏笔ID, '同轮合法线索');
+
+// 49c 玩家「本局」面板「未竟线索」渲染 + 纯本地一键完结（0 generateRaw）+ 刷新上下文 + 重载重放 100% 一致
+await emit('button:本局');
+const panel49On = popupNodes.at(-1);
+assert.match(panel49On.text(), /未竟线索/);
+assert.match(panel49On.text(), /暗潮之约/);
+assert.match(panel49On.text(), /铜钥去向/);
+const doneBtn49a = find(panel49On, item => item.tag === '<button>' && item.attrs?.['data-foreshadow-id'] === '暗潮之约');
+assert.ok(doneBtn49a, '本局面板应为活跃未竟线索渲染纯本地「完结」按钮');
+
+const callsBeforeComplete49 = keeperCalls.length;
+const completeRes49a = await doneBtn49a.handlers.click({preventDefault() {}});
+assert.equal(completeRes49a.ok, true, '点击「完结」按钮应纯本地成功完结线索');
+assert.equal(keeperCalls.length, callsBeforeComplete49, '一键完结未竟线索必须 0 次 generateRaw 调用');
+assert.equal(record(updFloor49).本局.动态伏笔.some(item => item.伏笔ID === '暗潮之约'), false);
+assert.deepEqual(record(updFloor49).命令.at(-1), {动态伏笔: {操作: '完结', 伏笔ID: '暗潮之约'}});
+assert.doesNotMatch(content(), /暗潮之约/, '完结后刷新上下文应立即移出该伏笔');
+assert.doesNotMatch(panel49On.text(), /暗潮之约/, '面板卡片应实时移除已完结线索');
+assert.match(panel49On.text(), /1 条/, '标题计数徽章应实时递减为 1 条');
+
+const doneBtn49b = find(panel49On, item => item.tag === '<button>' && item.attrs?.['data-foreshadow-id'] === '铜钥去向');
+assert.ok(doneBtn49b);
+const completeRes49b = await doneBtn49b.handlers.click({preventDefault() {}});
+assert.equal(completeRes49b.ok, true);
+assert.equal(keeperCalls.length, callsBeforeComplete49, '连续完结全部线索仍必须 0 模型调用');
+assert.equal(record(updFloor49).本局.动态伏笔, undefined, '全部完结后 state.动态伏笔 键应清空');
+assert.match(panel49On.text(), /已全部完结/, '全部完结后面板应展示「已全部完结」');
+
+await emit('chat_id_changed');
+assert.ok(content().length > 0, '一键完结落盘后重载整聊重放校验必须 100% 通过');
+assert.ok(![...floors.values()].some(item => item.text().includes('存档只读')));
+
+// 49d 时间回溯联动：设立存档点后新增伏笔，触发回溯（同轮含伏笔被单命令隔离跳过）后该伏笔干净撤销
+const loopStateBefore49 = loopOpen48.record.本局;
+const loopWithClue49 = applyCommands(loopProto48, loopStateBefore49, [{
+  动态伏笔: {操作: '新增', 伏笔ID: '失败周目隐患', 内容: '仅在失败周目出现的线索。', 相关地点: ['灯塔']},
+}]).state;
+assert.equal(loopWithClue49.动态伏笔?.length, 1);
+const loopOrder49 = loopKeeper48.toCommands(loopStateBefore49, {
+  时间: {方式: '不变', 日期: '', 事件ID: ''},
+  地点: {地标: '', 场景: ''},
+  在场: ['灯塔学徒', '秦守'],
+  发生的事件: [],
+  新情况: [],
+  动态伏笔: [{操作: '新增', 伏笔ID: '锚点前线索', 内容: '应在设立存档点之前写入。', 相关角色: [], 相关地点: ['灯塔'], 预计时间: '', 结果: ''}],
+  时间回溯: {操作: '设立存档点', 名称: '含伏笔锚点', 说明: '', 摘要: '', 主体: '', 保留变化: []},
+});
+assert.deepEqual(loopOrder49.errors, []);
+assert.equal(Object.keys(loopOrder49.commands[0])[0], '动态伏笔', '动态伏笔必须排在设立存档点之前');
+assert.equal(Object.keys(loopOrder49.commands[1])[0], '设立存档点');
+const loopIsolated49 = loopKeeper48.toCommands(loopWithClue49, {
+  时间: {方式: '不变', 日期: '', 事件ID: ''},
+  地点: {地标: '', 场景: ''},
+  在场: ['灯塔学徒', '秦守'],
+  发生的事件: [],
+  新情况: [],
+  动态伏笔: [{操作: '新增', 伏笔ID: '不应写入伏笔', 内容: '触发回溯时必须跳过。', 相关角色: [], 相关地点: ['灯塔'], 预计时间: '', 结果: ''}],
+  时间回溯: {操作: '触发回溯', 名称: '', 说明: '', 摘要: '撤回失败周目隐患', 主体: '灯塔学徒', 保留变化: []},
+});
+assert.deepEqual(loopIsolated49.errors, []);
+assert.equal(loopIsolated49.commands.length, 1, '触发回溯单命令隔离必须同步跳过同轮动态伏笔');
+const loopAfterRb49 = applyCommands(loopProto48, loopWithClue49, loopIsolated49.commands).state;
+assert.equal(loopAfterRb49.动态伏笔, undefined, '回溯至无伏笔存档点后失败周目新增伏笔必须干净撤销');
+
+await restoreChat();
+console.log('49 YG-DYN-02B：动态伏笔与动态事件地点/关键词记账、每楼摘要、面板「未竟线索」、0 LLM 纯本地一键完结、重放与时间回溯联动全通过');

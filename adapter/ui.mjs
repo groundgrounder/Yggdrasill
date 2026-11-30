@@ -247,6 +247,29 @@ dialog.popup:is(.wide_dialogue_popup, .large_dialogue_popup):has(.ygg-panel[data
 }
 .ygg-timeline-desc { min-width: 0; word-break: break-word; }
 
+/* 「未竟线索」（动态伏笔）条目卡片 */
+.ygg-foreshadow-list { display: flex; flex-direction: column; gap: 8px; margin: 6px 0; }
+.ygg-foreshadow-card {
+  display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px 12px;
+  padding: 9px 11px; border-radius: var(--ygg-radius-sub);
+  border: 1px solid var(--ygg-border); border-left: 3px solid var(--ygg-accent);
+  background: var(--ygg-bg-elevated);
+}
+.ygg-foreshadow-card.ygg-foreshadow-due { border-left-color: var(--ygg-warn); }
+.ygg-foreshadow-main { flex: 1 1 200px; min-width: 0; }
+.ygg-foreshadow-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 4px; }
+.ygg-foreshadow-id { font-weight: 600; color: var(--ygg-text); }
+.ygg-foreshadow-content { margin: 2px 0 6px; color: var(--ygg-text); word-break: break-word; }
+.ygg-foreshadow-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.ygg-foreshadow-actions { flex: 0 0 auto; display: flex; align-items: center; }
+.ygg-foreshadow-done { width: auto; margin: 0; padding: 3px 10px; font-size: 0.86em; border-radius: 6px; }
+.ygg-foreshadow-done:disabled { opacity: 0.5; cursor: not-allowed; }
+.ygg-badge.ygg-due {
+  background: color-mix(in srgb, var(--ygg-warn) 18%, transparent);
+  border-color: color-mix(in srgb, var(--ygg-warn) 44%, transparent);
+  color: color-mix(in srgb, var(--ygg-warn) 84%, var(--ygg-text));
+}
+
 /* 表格与语义状态徽章 */
 .ygg-table-wrap {
   width: 100%; max-width: 100%; overflow-x: auto; margin: 6px 0;
@@ -629,8 +652,8 @@ export function applyProseAppearance(resolved = activeAppearance, root = null) {
   return {touched: hosts.length};
 }
 
-const TONES = [['已确认', 'ok'], ['进行中', 'hot'], ['候选', 'hot'], ['待登记', 'info'], ['已结束', 'ok'], ['已排除', 'bad'], ['异常', 'bad'], ['不存在', 'bad']];
-const HISTORY_TITLES = new Set(['经历', '开局前史', '回溯记忆']);
+const TONES = [['已确认', 'ok'], ['进行中', 'hot'], ['候选', 'hot'], ['待登记', 'info'], ['已结束', 'ok'], ['已排除', 'bad'], ['异常', 'bad'], ['不存在', 'bad'], ['已到期', 'due']];
+const HISTORY_TITLES = new Set(['经历', '未竟线索', '开局前史', '回溯记忆']);
 const DEBUG_TITLES = new Set(['事件', '记账员看到的事件', '各楼', '本局原文']);
 const STAT_ICONS = {世界线: 'compass', 时间: 'clock', 地点: 'pin', 在场: 'users'};
 
@@ -691,12 +714,88 @@ function heroNode(item) {
   return hero;
 }
 
+function foreshadowListNode(clues, {foreshadow = null, countTag = null} = {}) {
+  const remaining = Array.isArray(clues) ? [...clues] : [];
+  const listEl = $('<div>').addClass('ygg-foreshadow-list');
+  const canComplete = typeof foreshadow?.onComplete === 'function';
+
+  function render() {
+    listEl.empty();
+    if (countTag) countTag.text(`${remaining.length} 条`);
+    if (!remaining.length) {
+      listEl.append($('<div>').addClass('ygg-line ygg-foreshadow-empty').text('已全部完结'));
+      return;
+    }
+    for (const entry of remaining) {
+      const head = $('<div>').addClass('ygg-foreshadow-head').append(
+        $('<span>').addClass('ygg-foreshadow-id').text(entry.伏笔ID),
+        ...(entry.已到期 ? [$('<span>').addClass('ygg-badge ygg-due').text('已到期')] : []),
+      );
+      const chips = [
+        ...(Array.isArray(entry.相关角色) ? entry.相关角色.map(name => $('<span>').addClass('ygg-chip').text(name)) : []),
+        ...(Array.isArray(entry.相关地点) ? entry.相关地点.map(place => $('<span>').addClass('ygg-chip').text(place)) : []),
+        ...(entry.预计时间 ? [$('<span>').addClass('ygg-chip').text(`预计 ${entry.预计时间}`)] : []),
+        ...(entry.创建时间 ? [$('<span>').addClass('ygg-chip').text(`立于 ${entry.创建时间}`)] : []),
+      ];
+      const main = $('<div>').addClass('ygg-foreshadow-main').append(
+        head,
+        $('<div>').addClass('ygg-foreshadow-content').text(entry.内容),
+        ...(chips.length ? [$('<div>').addClass('ygg-foreshadow-meta').append(chips)] : []),
+      );
+      const card = $('<div>')
+        .addClass(`ygg-foreshadow-card${entry.已到期 ? ' ygg-foreshadow-due' : ''}`)
+        .attr('data-foreshadow-id', entry.伏笔ID)
+        .append(main);
+      if (canComplete) {
+        let busy = false;
+        const doneBtn = $('<button>')
+          .attr({type: 'button', 'data-ygg-action': 'complete-foreshadow', 'data-foreshadow-id': entry.伏笔ID})
+          .addClass('menu_button ygg-foreshadow-done')
+          .text('完结');
+        doneBtn.on('click', async event => {
+          event?.preventDefault?.();
+          if (busy || doneBtn.prop('disabled')) return {ok: false, code: '伏笔.处理中', 说明: '正在完结该线索'};
+          busy = true;
+          doneBtn.prop('disabled', true).text('完结中…');
+          let res;
+          try {
+            res = await foreshadow.onComplete(entry.伏笔ID);
+          } catch (error) {
+            res = {ok: false, code: '提交.失败', 说明: String(error?.message ?? error ?? '完结线索失败')};
+          }
+          if (res?.ok) {
+            const idx = remaining.findIndex(item => item.伏笔ID === entry.伏笔ID);
+            if (idx >= 0) remaining.splice(idx, 1);
+            render();
+            return res;
+          }
+          busy = false;
+          doneBtn.prop('disabled', false).text('完结');
+          if (typeof globalThis.toastr?.error === 'function') {
+            globalThis.toastr.error(res?.说明 ?? '完结线索失败', '世界树：完结线索失败');
+          }
+          return res;
+        });
+        card.append($('<div>').addClass('ygg-foreshadow-actions').append(doneBtn));
+      }
+      listEl.append(card);
+    }
+  }
+
+  render();
+  return listEl;
+}
+
 // 段落（view.mjs 的形状）→ 可折叠的 <details>。
-export function sectionNode(item) {
-  const summary = $('<summary>').append($('<span>').text(item.标题), (item.标记 ?? []).map(tag => $('<span>').addClass('ygg-tag').text(tag)));
+export function sectionNode(item, {foreshadow = null} = {}) {
+  const isForeshadow = item.标题 === '未竟线索' && Array.isArray(item.线索);
+  const tagNodes = (item.标记 ?? []).map(tag => $('<span>').addClass('ygg-tag').text(tag));
+  const summary = $('<summary>').append($('<span>').text(item.标题), tagNodes);
   const body = $('<div>').addClass('ygg-body');
   for (const line of item.行 ?? []) body.append($('<div>').addClass('ygg-line').text(line));
-  if (item.项?.length) {
+  if (isForeshadow) {
+    body.append(foreshadowListNode(item.线索, {foreshadow, countTag: tagNodes[0] ?? null}));
+  } else if (item.项?.length) {
     if (HISTORY_TITLES.has(item.标题)) body.append(timelineNode(item.项));
     else body.append($('<div>').addClass('ygg-items').append(item.项.flatMap(([key, content]) => [$('<span>').addClass('ygg-key').text(key), value(content)])));
   }
@@ -709,7 +808,7 @@ export function sectionNode(item) {
     ));
   }
   if (item.原文) body.append($('<pre>').addClass('ygg-pre').text(item.原文));
-  for (const child of item.子段 ?? []) body.append(sectionNode(child));
+  for (const child of item.子段 ?? []) body.append(sectionNode(child, {foreshadow}));
   return $('<details>').addClass('ygg-sec').prop('open', item.展开 === true).append(summary, body);
 }
 
@@ -773,7 +872,7 @@ export function timeLoopBarNode(timeLoop) {
   );
 }
 
-export function panelNode(title, sections = [], {worldTree = null, timeLoop = null} = {}) {
+export function panelNode(title, sections = [], {worldTree = null, timeLoop = null, foreshadow = null} = {}) {
   const list = Array.isArray(sections) ? sections : [];
   const hasNow = list[0]?.标题 === '此刻';
   const hasWorldTree = typeof worldTree === 'function';
@@ -795,9 +894,10 @@ export function panelNode(title, sections = [], {worldTree = null, timeLoop = nu
   );
 
   const root = $('<div>').addClass('ygg-panel').attr('data-ygg-theme', activeAppearance.themeId).append(head);
+  const renderSec = s => sectionNode(s, {foreshadow});
   if (!hasNow && !hasWorldTree) {
     if (timeLoopEl) root.append(timeLoopEl);
-    root.append(list.map(sectionNode));
+    root.append(list.map(renderSec));
     return root;
   }
 
@@ -806,7 +906,7 @@ export function panelNode(title, sections = [], {worldTree = null, timeLoop = nu
   if (timeLoopEl) root.append(timeLoopEl);
   const useTabs = hasWorldTree || (roleSections.length > 0 && historySections.length > 0) || debugSections.length > 0;
   if (!useTabs) {
-    root.append(rest.map(sectionNode));
+    root.append(rest.map(renderSec));
     return root;
   }
 
@@ -820,14 +920,14 @@ export function panelNode(title, sections = [], {worldTree = null, timeLoop = nu
   ];
 
   const panes = new Map();
-  const historyNodes = historySections.map(sectionNode);
-  if (roleSections.length) panes.set('roles', $('<div>').addClass('ygg-tab-pane').attr('data-tab', 'roles').attr('data-hidden', 'false').append(roleSections.map(sectionNode)));
+  const historyNodes = historySections.map(renderSec);
+  if (roleSections.length) panes.set('roles', $('<div>').addClass('ygg-tab-pane').attr('data-tab', 'roles').attr('data-hidden', 'false').append(roleSections.map(renderSec)));
   if (historySections.length) panes.set('history', $('<div>').addClass('ygg-tab-pane').attr('data-tab', 'history').attr('data-hidden', 'false').append(historyNodes));
   const treePane = hasWorldTree
     ? $('<div>').addClass('ygg-tab-pane').attr('data-tab', 'tree').attr('data-hidden', 'true').prop('hidden', true).hide()
     : null;
   if (treePane) panes.set('tree', treePane);
-  if (debugSections.length) panes.set('debug', $('<div>').addClass('ygg-tab-pane').attr('data-tab', 'debug').attr('data-hidden', 'false').append(debugSections.map(sectionNode)));
+  if (debugSections.length) panes.set('debug', $('<div>').addClass('ygg-tab-pane').attr('data-tab', 'debug').attr('data-hidden', 'false').append(debugSections.map(renderSec)));
 
   let treeRendered = false;
   const buttons = new Map();

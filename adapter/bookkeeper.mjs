@@ -13,6 +13,8 @@ import {bookkeepingMeta, failure, sameSnapshot, sanitizeRaw, sanitizeText} from 
 const UPCOMING = 15, BLOCKED = 8;
 // 事件与分支是引用而不是封闭枚举：由转换层按所属事件核对，才能把“未知引用”与“JSON 形状/枚举错误”分开。
 const REFERENCE_PATHS = new Set(['时间.事件ID', '发生的事件[].事件ID', '发生的事件[].分支ID']);
+// 向后兼容缺省路径：允许旧 mock JSON 或弱模型在无变动时省略空列表键；若显式提供则仍严格按 Schema 校验。
+const OPTIONAL_COMPAT_PATHS = new Set(['动态伏笔', '新情况[].关键词']);
 const joinPath = (path, key) => path ? `${path}.${key}` : key;
 
 // 按 bookkeeper.schema() 实际使用的 JSON Schema 子集校验：type/required/additionalProperties/enum/items。
@@ -21,7 +23,10 @@ function validateNode(value, node, path, template, issues) {
   const label = path || '根';
   if (node.type === 'object') {
     if (!isMap(value)) { issues.push(`须为映射：${label}`); return; }
-    for (const key of node.required ?? []) if (!Object.hasOwn(value, key)) issues.push(`缺少必填字段：${joinPath(path, key)}`);
+    for (const key of node.required ?? []) {
+      if (!Object.hasOwn(value, key) && !OPTIONAL_COMPAT_PATHS.has(joinPath(template, key)))
+        issues.push(`缺少必填字段：${joinPath(path, key)}`);
+    }
     if (node.additionalProperties === false) {
       for (const key of Object.keys(value)) if (!Object.hasOwn(node.properties ?? {}, key)) issues.push(`表外字段：${joinPath(path, key)}`);
     }
@@ -39,7 +44,7 @@ function validateNode(value, node, path, template, issues) {
     issues.push(`不在允许值内：${label}=${JSON.stringify(value)}`);
 }
 
-function validateSchema(value, schema) {
+export function validateSchema(value, schema) {
   const issues = [];
   validateNode(value, schema, '', '', issues);
   return issues;
@@ -53,7 +58,8 @@ const RULES = `你是本局的记账员，不是叙述者。读最新的一段�
 - 地点：地标从地点列表中选，场景是一个短语；没有换场，地标留空。
 - 在场：正文结束时在场的全部存活角色组，扮演角色组及已故或退场角色不填。
 - 发生的事件：只填候选、待登记与将到的事件中，正文写明确实发生了的，并选所走的分支。待登记事件只能填协议给出的分支；“窗口内暂不可确认事件”当前门槛未满足或核心参与者已故/退场，除非本轮前置事件同时发生使门槛成立，否则不可填入“发生的事件”；只被提到、计划要做、还没发生的不填。
-- 新情况：宁缺毋滥，日常寒暄、普通赶路、无后果闲聊一律不记；只记候选与将到事件之外、会留下长期结果、重要约定、冲突、受伤、得失物品、关系转变、角色死亡/退场、长期体貌变化或影响后续行为的独立事件（每轮通常 0 条）。新情况每项的“事件ID”与“摘要”必填且非空，事件ID须为新拟简短词组，不得与任何预设事件ID重名。“实际参与者”填实际参与该事件的已启用角色组（自建模式含自己时填“玩家”，扮演模式填扮演角色组ID）；“结束事件串”仅在正文使某个“进行中事件串”提前中止或收尾时填其事件串ID，否则填空字符串。“变化”可为空列表（仅在确有长期叙事意义但无对应可写字段时留空）；路径与操作只用可写字段中的，ID 只用已有的、世界书里没有的不瞎编，装备路径可写世界书装备或本局已声明的自定义装备，装备的值写作“状态/位置”（例如“完好/随身”）；世界书声明唯一（唯一: true）的装备对新持有者执行新增或设定时，协议会自动剥离原持有者（先移除原主再新增亦等价）；本局自定义装备无内建唯一约束，移交唯一自定义装备或物品给他人时，须在“变化”中同时移除原持有者并向新持有者新增或设定；角色在正文内明确死亡或永久退场时设“角色.<角色组ID>.存亡”为“已故”或“退场”（协议自动离场），出现与静态稳定体貌冲突的长期外伤、残缺、易容、变装或重塑时用“角色.<角色组ID>.体貌变化”新增或移除；若正文已实质改变了某项已声明的剧情标记、角色关系、所在、能力或装备，按正文事实据实填写；将到事件已安排好的成长与结果不要提前另记。
+- 新情况：宁缺毋滥，日常寒暄、普通赶路、无后果闲聊一律不记；只记候选与将到事件之外、会留下长期结果、冲突、受伤、得失物品、关系转变、角色死亡/退场、长期体貌变化或影响后续行为的独立事件（每轮通常 0 条）。新情况每项的“事件ID”与“摘要”必填且非空，事件ID须为新拟简短词组，不得与任何预设事件ID重名。“实际参与者”填实际参与该事件的已启用角色组（自建模式含自己时填“玩家”，扮演模式填扮演角色组ID）；“结束事件串”仅在正文使某个“进行中事件串”提前中止或收尾时填其事件串ID，否则填空字符串。“变化”可为空列表（仅在确有长期叙事意义但无对应可写字段时留空）；路径与操作只用可写字段中的，ID 只用已有的、世界书里没有的不瞎编，装备路径可写世界书装备或本局已声明的自定义装备，装备的值写作“状态/位置”（例如“完好/随身”）；世界书声明唯一（唯一: true）的装备对新持有者执行新增或设定时，协议会自动剥离原持有者（先移除原主再新增亦等价）；本局自定义装备无内建唯一约束，移交唯一自定义装备或物品给他人时，须在“变化”中同时移除原持有者并向新持有者新增或设定；角色在正文内明确死亡或永久退场时设“角色.<角色组ID>.存亡”为“已故”或“退场”（协议自动离场），出现与静态稳定体貌冲突的长期外伤、残缺、易容、变装或重塑时用“角色.<角色组ID>.体貌变化”新增或移除；若正文已实质改变了某项已声明的剧情标记、角色关系、所在、能力或装备，按正文事实据实填写；将到事件已安排好的成长与结果不要提前另记。单纯口头约定或尚未落地的隐患记入“动态伏笔”而非“新情况”；“关键词”填 0–3 个简短检索词（无则空列表）。
+- 动态伏笔：宁缺毋滥（每轮通常 0 条），仅记正文明确立下的重要约定、潜伏隐患、暗中调查、悬赏追踪或限时倒计时；候选或将到预设事件已涵盖的剧情不要另建伏笔；已有同类活跃伏笔优先“更新”不重复新建，正文已兑现或彻底失效时及时“完结”。“新增”填新拟简短伏笔ID、非空内容及可选相关角色/相关地点/预计时间（结果留空）；“更新”填已有活跃伏笔ID，仅填写确实变化的字段，未变项留空字符串或空列表（结果留空）；“完结”填已有活跃伏笔ID与可选结果（其余留空）。
 - 没有的项填空列表或空字符串。
 - 若待记账文本外仍夹带预设生成的思考过程、行动选项、场外平行线、吐槽留言、时间或状态装饰栏，一律忽略，只按实际发生的剧情正文记账。`;
 
@@ -164,7 +170,17 @@ export function createBookkeeper({protocol, catalog, decl}) {
         摘要: text,
         实际参与者: list({type: 'string', enum: participants.length ? participants : ['']}),
         结束事件串: {type: 'string', enum: ['', ...ongoingChainIDs]},
+        关键词: list(text),
         变化: list(object({路径: text, 操作: {type: 'string', enum: ['设定', '新增', '移除', '提升', '增加', '减少']}, 值: text})),
+      })),
+      动态伏笔: list(object({
+        操作: {type: 'string', enum: ['新增', '更新', '完结']},
+        伏笔ID: text,
+        内容: text,
+        相关角色: list({type: 'string', enum: participants.length ? participants : ['']}),
+        相关地点: list({type: 'string', enum: places.length ? places : ['']}),
+        预计时间: text,
+        结果: text,
       })),
       ...(hasTimeLoop ? {
         时间回溯: object({
@@ -220,6 +236,7 @@ export function createBookkeeper({protocol, catalog, decl}) {
       ...enabled(state).filter(id => !isRoleAlive(state, id)).sort(codepointCompare),
       ...(!roleplay && !isRoleAlive(state, '玩家') ? ['玩家'] : []),
     ].map(id => ({角色组ID: id, 存亡: state.角色?.[id]?.存亡}));
+    const activeForeshadows = Array.isArray(state.动态伏笔) ? state.动态伏笔 : [];
     const loopSubjects = hasTimeLoop ? resolveTimeLoopSubjects(state, decl) : [];
     const cp = hasTimeLoop ? state.时间回溯?.当前存档点 ?? null : null;
     const retainedPreview = hasTimeLoop ? expandRetainedPaths(state, decl, loopSubjects[0]) : [];
@@ -232,6 +249,13 @@ export function createBookkeeper({protocol, catalog, decl}) {
       候选事件: scope.candidates.map(itemOf), 待登记事件: pending.map(pendingItemOf),
       将到的事件: scope.later.map(itemOf),
       ...(scope.blocked.length ? {窗口内暂不可确认事件: scope.blocked.map(blockedItemOf)} : {}),
+      ...(activeForeshadows.length ? {活跃动态伏笔: activeForeshadows.map(item => ({
+        伏笔ID: item.伏笔ID,
+        内容: item.内容,
+        ...(item.相关角色?.length ? {相关角色: item.相关角色} : {}),
+        ...(item.相关地点?.length ? {相关地点: item.相关地点} : {}),
+        ...(item.预计时间 ? {预计时间: item.预计时间} : {}),
+      }))} : {}),
       ...(heldUniqueEquips.length ? {当前持有唯一装备: heldUniqueEquips} : {}),
       ...(customEquips.length ? {自定义装备: customEquips.map(item => ({
         名称: item.名称,
@@ -303,7 +327,7 @@ export function createBookkeeper({protocol, catalog, decl}) {
       ...(change.操作 === '移除' && !change.值 ? {} : {值: value(change.路径, change.值)}),
     });
     const loop = hasTimeLoop && isMap(result?.时间回溯) ? result.时间回溯 : null;
-    // 触发回溯实施单命令隔离：彻底跳过失败周目同轮全部常规命令（确认初始化/确认事件/写场景/动态事件）。
+    // 触发回溯实施单命令隔离：彻底跳过失败周目同轮全部常规命令（确认初始化/确认事件/写场景/动态事件/动态伏笔）。
     if (hasTimeLoop && loop && loop.操作 === '触发回溯') {
       const summary = typeof loop.摘要 === 'string' ? loop.摘要.trim() : '';
       if (!summary) {
@@ -391,6 +415,11 @@ export function createBookkeeper({protocol, catalog, decl}) {
     }
     const enabledSet = new Set(enabled(state));
     const ongoingChainSet = new Set(ongoingChains(state).map(chain => chain.id));
+    const locationSet = new Set((catalog.entries?.地点 ?? []).map(entry => entry.id));
+    const nextLandmark = typeof result?.地点?.地标 === 'string' && locationSet.has(result.地点.地标)
+      ? result.地点.地标 : '';
+    const effectiveLandmark = nextLandmark
+      || (typeof previousLocation === 'string' && previousLocation.trim() ? previousLocation.trim() : '');
     for (const item of result?.新情况 ?? []) {
       const id = typeof item?.事件ID === 'string' ? item.事件ID.trim() : '';
       const summary = typeof item?.摘要 === 'string' ? item.摘要.trim() : '';
@@ -434,11 +463,140 @@ export function createBookkeeper({protocol, catalog, decl}) {
         valid = false;
       }
       if (!valid) continue;
+      const keywords = [];
+      if (Array.isArray(item?.关键词)) {
+        const seenKeywords = new Set();
+        for (const rawKw of item.关键词) {
+          const kw = typeof rawKw === 'string' ? rawKw.trim() : '';
+          if (!kw || seenKeywords.has(kw)) continue;
+          seenKeywords.add(kw);
+          keywords.push(kw);
+          if (keywords.length >= 3) break;
+        }
+      }
       const changes = (item?.变化 ?? []).map(convertChange);
       const command = {事件ID: id, 摘要: summary, 变化: changes};
       if (participants.length) command.实际参与者 = participants;
       if (endChain) command.结束事件串 = endChain;
+      if (effectiveLandmark) command.地点 = effectiveLandmark;
+      if (keywords.length) command.关键词 = keywords;
       commands.push({动态事件: command});
+    }
+    const activeIds = new Set((Array.isArray(state.动态伏笔) ? state.动态伏笔 : []).map(item => item.伏笔ID));
+    for (const item of Array.isArray(result?.动态伏笔) ? result.动态伏笔 : []) {
+      const id = typeof item?.伏笔ID === 'string' ? item.伏笔ID.trim() : '';
+      const op = typeof item?.操作 === 'string' ? item.操作.trim() : '';
+      let valid = true;
+      if (!id) {
+        errors.push('动态伏笔缺少非空的伏笔ID');
+        valid = false;
+      }
+      if (!['新增', '更新', '完结'].includes(op)) {
+        errors.push(`动态伏笔操作不合法：${op || '空'}（伏笔ID：${id || '空'}）`);
+        valid = false;
+      }
+      const roles = [];
+      if (item?.相关角色 !== undefined && !Array.isArray(item.相关角色)) {
+        errors.push(`动态伏笔相关角色须为列表（伏笔ID：${id || '空'}）`);
+        valid = false;
+      } else {
+        const seenRoles = new Set();
+        for (const entry of item?.相关角色 ?? []) {
+          const who = typeof entry === 'string' ? entry.trim() : '';
+          if (!who || seenRoles.has(who)) continue;
+          const allowed = roleplay ? enabledSet.has(who) : (who === '玩家' || enabledSet.has(who));
+          if (!allowed) {
+            errors.push(who === '玩家' && roleplay
+              ? `动态伏笔的相关角色在扮演模式下不能填“玩家”（伏笔ID：${id || '空'}）`
+              : `动态伏笔的相关角色不是已启用角色组：${who}（伏笔ID：${id || '空'}）`);
+            valid = false;
+            continue;
+          }
+          seenRoles.add(who);
+          roles.push(who);
+        }
+      }
+      const places = [];
+      if (item?.相关地点 !== undefined && !Array.isArray(item.相关地点)) {
+        errors.push(`动态伏笔相关地点须为列表（伏笔ID：${id || '空'}）`);
+        valid = false;
+      } else {
+        const seenPlaces = new Set();
+        for (const entry of item?.相关地点 ?? []) {
+          const place = typeof entry === 'string' ? entry.trim() : '';
+          if (!place || seenPlaces.has(place)) continue;
+          if (!locationSet.size || !locationSet.has(place)) {
+            errors.push(locationSet.size
+              ? `动态伏笔的相关地点不在地点库中：${place}（伏笔ID：${id || '空'}）`
+              : `当前世界书未声明地点库，动态伏笔不能填写相关地点：${place}（伏笔ID：${id || '空'}）`);
+            valid = false;
+            continue;
+          }
+          seenPlaces.add(place);
+          places.push(place);
+        }
+      }
+      const due = typeof item?.预计时间 === 'string' ? item.预计时间.trim() : '';
+      if (due && !calendar.time(due)) {
+        errors.push(`动态伏笔预计时间不合法：${due}（伏笔ID：${id || '空'}）`);
+        valid = false;
+      }
+      const content = typeof item?.内容 === 'string' ? item.内容.trim() : '';
+      const outcome = typeof item?.结果 === 'string' ? item.结果.trim() : '';
+      if (!valid) continue;
+      if (op === '新增') {
+        if (!content) {
+          errors.push(`新增动态伏笔缺少非空内容（伏笔ID：${id}）`);
+          continue;
+        }
+        if (activeIds.has(id)) {
+          errors.push(`动态伏笔已存在：${id}（请改用“更新”操作，不要重复新建）`);
+          continue;
+        }
+        commands.push({
+          动态伏笔: {
+            操作: '新增',
+            伏笔ID: id,
+            内容: content,
+            ...(roles.length ? {相关角色: roles} : {}),
+            ...(places.length ? {相关地点: places} : {}),
+            ...(due ? {预计时间: due} : {}),
+          },
+        });
+        activeIds.add(id);
+      } else if (op === '更新') {
+        if (!activeIds.has(id)) {
+          errors.push(`动态伏笔不存在，无法更新：${id}`);
+          continue;
+        }
+        if (!content && !roles.length && !places.length && !due) {
+          errors.push(`更新动态伏笔未提供任何有效修改项（伏笔ID：${id}）`);
+          continue;
+        }
+        commands.push({
+          动态伏笔: {
+            操作: '更新',
+            伏笔ID: id,
+            ...(content ? {内容: content} : {}),
+            ...(roles.length ? {相关角色: roles} : {}),
+            ...(places.length ? {相关地点: places} : {}),
+            ...(due ? {预计时间: due} : {}),
+          },
+        });
+      } else {
+        if (!activeIds.has(id)) {
+          errors.push(`动态伏笔不存在，无法完结：${id}`);
+          continue;
+        }
+        commands.push({
+          动态伏笔: {
+            操作: '完结',
+            伏笔ID: id,
+            ...(outcome ? {结果: outcome} : {}),
+          },
+        });
+        activeIds.delete(id);
+      }
     }
     if (hasTimeLoop && loop && loop.操作 === '设立存档点') {
       const name = typeof loop.名称 === 'string' ? loop.名称.trim() : '';

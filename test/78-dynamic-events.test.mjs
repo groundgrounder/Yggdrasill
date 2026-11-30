@@ -83,6 +83,7 @@ test('YG-DYN-01-A2：实际参与者 Schema 枚举与端到端路由召回（自
     事件ID: '灯室立约',
     摘要: '学徒与玩家在灯室定下守夜暗号。',
     实际时间: '潮历071年04月01日',
+    地点: '灯塔',
   });
   assert.equal(selfRouted.audit.经历.选入.find(item => item.事件ID === '灯室立约')?.理由, '近期动态');
 
@@ -137,7 +138,14 @@ test('YG-DYN-01-A2：实际参与者 Schema 枚举与端到端路由召回（自
   const rpRoutedSharedOverflow = route(router, rpRunShared3.state, ['海面一片安静。']);
   assert.equal(rpRoutedSharedOverflow.audit.经历.选入.find(item => item.事件ID === '重绘海图')?.理由, '近期动态');
   assert.equal(rpRoutedSharedOverflow.audit.经历.选入.find(item => item.事件ID === '修补灯罩')?.理由, '近期动态');
-  assert.equal(rpRoutedSharedOverflow.audit.经历.选入.find(item => item.事件ID === '校灯夜谈')?.理由, '共同经历');
+  assert.equal(rpRoutedSharedOverflow.audit.经历.选入.find(item => item.事件ID === '校灯夜谈')?.理由, '当前地点');
+  const rpSharedMoved = applyCommands(protocol, rpRunShared3.state, [
+    {写场景: {当前地点: {地标: '码头区', 场景: '栈桥'}}},
+  ]).state;
+  const rpRoutedSharedFallback = route(router, rpSharedMoved, ['海面一片安静。']);
+  assert.equal(rpRoutedSharedFallback.audit.经历.选入.find(item => item.事件ID === '重绘海图')?.理由, '近期动态');
+  assert.equal(rpRoutedSharedFallback.audit.经历.选入.find(item => item.事件ID === '修补灯罩')?.理由, '近期动态');
+  assert.equal(rpRoutedSharedFallback.audit.经历.选入.find(item => item.事件ID === '校灯夜谈')?.理由, '共同经历');
 
   // 秦守离场后记入仅含扮演角色组的动态事件：前 2 条走 近期动态，超限量后旧动态事件落回 在场者经历
   const rpRunSolo = keeper.run(rpRunShared.state, full({
@@ -184,7 +192,14 @@ test('YG-DYN-01-A2：实际参与者 Schema 枚举与端到端路由召回（自
   const rpRoutedSoloOverflow = route(router, rpRunSolo3.state, ['晨雾渐散。']);
   assert.equal(rpRoutedSoloOverflow.audit.经历.选入.find(item => item.事件ID === '观潮手记')?.理由, '近期动态');
   assert.equal(rpRoutedSoloOverflow.audit.经历.选入.find(item => item.事件ID === '拭灯记事')?.理由, '近期动态');
-  assert.equal(rpRoutedSoloOverflow.audit.经历.选入.find(item => item.事件ID === '独守孤灯')?.理由, '在场者经历');
+  assert.equal(rpRoutedSoloOverflow.audit.经历.选入.find(item => item.事件ID === '独守孤灯')?.理由, '当前地点');
+  const rpSoloMoved = applyCommands(protocol, rpRunSolo3.state, [
+    {写场景: {当前地点: {地标: '码头区', 场景: '栈桥'}}},
+  ]).state;
+  const rpRoutedSoloFallback = route(router, rpSoloMoved, ['晨雾渐散。']);
+  assert.equal(rpRoutedSoloFallback.audit.经历.选入.find(item => item.事件ID === '观潮手记')?.理由, '近期动态');
+  assert.equal(rpRoutedSoloFallback.audit.经历.选入.find(item => item.事件ID === '拭灯记事')?.理由, '近期动态');
+  assert.equal(rpRoutedSoloFallback.audit.经历.选入.find(item => item.事件ID === '独守孤灯')?.理由, '在场者经历');
 
   // 5. 扮演模式拒绝 '玩家' 与未启用角色组（Schema 拒绝 + toCommands 转换层防错）
   for (const [label, badParticipants] of [['扮演模式填玩家', ['玩家']], ['未启用角色组', ['周岚']]]) {

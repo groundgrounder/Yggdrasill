@@ -2,6 +2,7 @@
 // 玩家看到的只有已经发生的：此刻、在场与认识的人、经历。候选、将到与已排除的事件只在调试面板里。
 // 段落：{标题, 标记: [文本], 展开, 项: [[名, 值]], 行: [文本], 表: {列, 行}, 原文, 子段: [段落]}。值为文本，或文本列表（画成标签）。
 import {createCalendar} from '../core/calendar.mjs';
+import {FORESHADOW_DUE_WINDOW_DAYS} from '../core/contract.mjs';
 import {stringifyYaml} from '../core/yaml.mjs';
 import {isMap} from '../core/utils.mjs';
 
@@ -173,6 +174,37 @@ export function createView({protocol, catalog, decl, keeper}) {
     const others = [...present.map(id => card(view, id)),
       ...(known.length ? [{标题: '不在场', 标记: [`${known.length} 人`], 子段: known.map(id => card(view, id))}] : [])];
     const {inGame, prehistory, personalPrehistoryCount} = splitHistory(current);
+    const foreshadows = Array.isArray(current.动态伏笔) ? current.动态伏笔 : [];
+    const nowInterval = calendar.time(current.世界?.当前时间);
+    const nowStart = nowInterval ? nowInterval[0] : null;
+    const foreshadowEntries = foreshadows.map(item => {
+      const dueInterval = item.预计时间 ? calendar.time(item.预计时间) : null;
+      const isDue = Boolean(dueInterval && nowStart !== null
+        && nowStart >= dueInterval[0] && nowStart < dueInterval[1] + FORESHADOW_DUE_WINDOW_DAYS);
+      const roleNames = Array.isArray(item.相关角色) ? item.相关角色.map(id => nameOf(current, id)) : [];
+      const places = Array.isArray(item.相关地点) ? [...item.相关地点] : [];
+      const dueText = item.预计时间 ? short(item.预计时间) : '';
+      const createdText = short(item.创建时间);
+      const meta = [
+        ...(isDue ? ['已到期'] : []),
+        ...(roleNames.length ? [`人物：${roleNames.join('、')}`] : []),
+        ...(places.length ? [`地点：${places.join('、')}`] : []),
+        ...(dueText ? [`预计：${dueText}`] : []),
+      ];
+      const summaryText = meta.length ? `${item.内容}（${meta.join('；')}）` : item.内容;
+      return {
+        row: [item.伏笔ID, summaryText],
+        clue: {
+          伏笔ID: item.伏笔ID,
+          内容: item.内容,
+          相关角色: roleNames,
+          相关地点: places,
+          预计时间: dueText,
+          创建时间: createdText,
+          已到期: isDue,
+        },
+      };
+    });
     const memories = decl?.timeLoop?.启用 === true && Array.isArray(current.时间回溯?.私密记忆)
       ? current.时间回溯.私密记忆 : [];
     const loopCount = current.时间回溯?.累计回溯次数 ?? 0;
@@ -180,6 +212,13 @@ export function createView({protocol, catalog, decl, keeper}) {
       now,
       card(view, self, {self: true, open: true}),
       ...others,
+      ...(foreshadowEntries.length ? [{
+        标题: '未竟线索',
+        标记: [`${foreshadowEntries.length} 条`],
+        展开: true,
+        项: foreshadowEntries.map(entry => entry.row),
+        线索: foreshadowEntries.map(entry => entry.clue),
+      }] : []),
       {标题: '经历', 标记: [`${inGame.length} 件`], 项: inGame, ...(inGame.length ? {} : {行: ['无']})},
       ...(memories.length ? [{
         标题: '回溯记忆',
@@ -216,7 +255,7 @@ export function createView({protocol, catalog, decl, keeper}) {
     const chains = catalog.chains.map(chain => ({标题: chain.id, 标记: [attempt(() => view.chainStatus(chain.id)) ?? '?'], 表: table(view, chain.内容?.事件 ?? [])}));
     const loose = catalog.events.filter(event => !chained.has(event.id)).map(event => event.id);
     const dynamic = Object.entries(current.事件 ?? {}).filter(([id]) => !events.has(id) && !id.startsWith('初次登场·'))
-      .map(([id, record]) => [short(record.实际时间), `${id}：${record.摘要 ?? ''}`]);
+      .map(([id, record]) => [short(record.实际时间), `${id}${record.地点 ? `〔${record.地点}〕` : ''}：${record.摘要 ?? ''}`]);
     const scope = keeper.upcoming(current);
     const floorSections = floors.map(({楼号, 角色, 记录}) => {
       const keep = 记录.记账 ?? {方式: '缺失', 应答格式: '缺失', 状态: '缺失', 尝试次数: 0};
@@ -235,6 +274,7 @@ export function createView({protocol, catalog, decl, keeper}) {
         ...(scope.blocked?.length ? [['暂不可确认', scope.blocked.map(item => item.event.id)]] : [])]},
       {标题: '各楼', 标记: [`${floors.length} 楼`], 子段: floorSections},
       {标题: '本局原文', 原文: stringifyYaml({世界: current.世界, 角色: current.角色, 事件: current.事件,
+        ...(current.动态伏笔 ? {动态伏笔: current.动态伏笔} : {}),
         ...(current.时间回溯 ? {时间回溯: current.时间回溯} : {})})}];
   }
 
@@ -307,6 +347,33 @@ export function createView({protocol, catalog, decl, keeper}) {
     const dynamic = happened.filter(([id]) => !events.has(id)).map(([, item]) => item.摘要);
     if (preset.length) add(`发生 ${preset.join('、')}`, '发生', preset);
     if (dynamic.length) add(`新情况 ${dynamic.join('；')}`, '新情况', dynamic);
+    const beforeForeshadows = new Map((Array.isArray(before?.动态伏笔) ? before.动态伏笔 : []).map(item => [item.伏笔ID, item]));
+    const afterForeshadows = new Map((Array.isArray(after?.动态伏笔) ? after.动态伏笔 : []).map(item => [item.伏笔ID, item]));
+    const writtenSet = new Set(Array.isArray(record?.已写入) ? record.已写入 : []);
+    const addedForeshadows = [], updatedForeshadows = [], completedForeshadows = [], archivedForeshadows = [];
+    for (const [id, item] of afterForeshadows) {
+      const prev = beforeForeshadows.get(id);
+      if (!prev) addedForeshadows.push(id);
+      else if (!same(prev, item)) updatedForeshadows.push(id);
+    }
+    for (const id of beforeForeshadows.keys()) {
+      if (afterForeshadows.has(id)) continue;
+      if (writtenSet.has(`自动归档伏笔：${id}`)) archivedForeshadows.push(id);
+      else completedForeshadows.push(id);
+    }
+    const foreshadowBriefs = [], foreshadowDetails = [];
+    for (const [prefix, ids] of [
+      ['新增伏笔', addedForeshadows],
+      ['更新伏笔', updatedForeshadows],
+      ['完结伏笔', completedForeshadows],
+      ['自动归档伏笔', archivedForeshadows],
+    ]) {
+      if (!ids.length) continue;
+      const items = ids.map(id => `${prefix}「${id}」`);
+      foreshadowBriefs.push(items.join('、'));
+      foreshadowDetails.push(...items);
+    }
+    if (foreshadowBriefs.length) add(foreshadowBriefs.join(' · '), '动态伏笔', foreshadowDetails);
     for (const id of [...new Set([...Object.keys(before.角色 ?? {}), ...Object.keys(after.角色 ?? {})])]) {
       const old = before.角色?.[id] ?? {}, run = after.角色?.[id] ?? {};
       if (old.已初始化 !== true && run.已初始化 === true) { details.push([nameOf(after, id), ['初次登场']]); continue; }

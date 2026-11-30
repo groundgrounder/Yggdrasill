@@ -2031,6 +2031,41 @@ export function appendTimeLoopCommand(protocol, decl, curRecord, action, params 
   };
 }
 
+// 纯本地 0 LLM 调用追加单条动态伏笔「完结」命令至当前助手楼记录。
+export function appendForeshadowCommand(protocol, curRecord, id, result = '') {
+  if (!isMap(curRecord) || !isMap(curRecord.本局)) {
+    return {ok: false, code: '记录.缺失', 说明: '没有可写入的助手楼记录'};
+  }
+  if (!Array.isArray(curRecord.命令)) {
+    return {ok: false, code: '记录.状态', 说明: '最新助手楼记账失败且无可用命令记录，请先重新记账或修补后再完结线索'};
+  }
+  const trimmedId = typeof id === 'string' ? id.trim() : '';
+  if (!trimmedId) {
+    return {ok: false, code: '协议.参数', 说明: '伏笔ID 不能为空'};
+  }
+  const trimmedResult = typeof result === 'string' ? result.trim() : '';
+  const cmd = {动态伏笔: {操作: '完结', 伏笔ID: trimmedId, ...(trimmedResult ? {结果: trimmedResult} : {})}};
+  let res;
+  try { res = applyCommands(protocol, curRecord.本局, [cmd]); }
+  catch (error) { return {ok: false, code: error?.code ?? '协议.参数', 说明: String(error?.message ?? error ?? '完结线索失败')}; }
+  if (res.失败?.length) {
+    const first = res.失败[0];
+    return {ok: false, code: first.错误码 ?? '协议.参数', 说明: first.说明 ?? '完结线索失败', failures: clone(res.失败)};
+  }
+  return {
+    ok: true,
+    command: cmd,
+    state: res.state,
+    record: {
+      ...curRecord,
+      本局: res.state,
+      命令: [...curRecord.命令, cmd],
+      命令数: curRecord.命令.length + 1,
+      已写入: [...(curRecord.已写入 ?? []), ...(res.已写入 ?? [])],
+    },
+  };
+}
+
 export function dynamicOpeningBase(protocol, originRecord) {
   const opening = originRecord.本局.开局;
   const seeded = protocol.seal({

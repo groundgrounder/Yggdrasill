@@ -30,7 +30,7 @@ import {RECORD_KEY, RECORD_FORMAT, ownershipOf, swipeOf, validateRecord, validat
 import {createUpgradeFlow} from './upgrade.mjs';
 import {keeperSettings, appearanceSettings, saveAppearance, showSettings, permissionFailure, createOpeningStorage} from './settings.mjs';
 import {stripCommands, extractStoryText, extractUserText, fromText} from './commands-parser.mjs';
-import {registerAdapterEvents, createTimeLoopFlow} from './events.mjs';
+import {registerAdapterEvents, createTimeLoopFlow, createForeshadowFlow} from './events.mjs';
 import bundle from './bundle.generated.json' with {type: 'json'};
 
 const KEY = RECORD_KEY, INJECT_ID = 'yggdrasill-context';
@@ -546,10 +546,15 @@ const timeLoopFlow = createTimeLoopFlow({
   invalidateTasks, taskFor, enqueue, store, refresh, modalPopup, checkpointDialogNode, rollbackDialogNode,
 });
 const applyTimeLoopAction = (action, params) => timeLoopFlow.applyTimeLoopAction(action, params);
+const foreshadowFlow = createForeshadowFlow({
+  protocol, history, session, messages, recordOf, checkCompatRecord, isGeneratingOrEmptyTail,
+  invalidateTasks, taskFor, enqueue, store, refresh,
+});
 
 registerAdapterEvents({
   INJECT_ID, manifest, bundle, protocol, view, worldTree, worldTreeReveal, renderWorldTree,
   timeLoopPanel: state => timeLoopFlow.panelProps(state),
+  foreshadowPanel: foreshadowFlow,
   history, session, messages, invalidateTasks, enqueue,
   checkPermission, isGeneratingOrEmptyTail, stopHostGeneration, isKeeping: () => keeping, bookkeeping, debugging,
   refresh, refreshOpening0, isDynamicOpening, replayFrom, rekeepFloor, openRepair, init, checkCompatRecord,
@@ -564,6 +569,7 @@ if (typeof globalThis.__YGG_PLAYTEST_HOOK__ === 'function') {
   globalThis.__YGG_PLAYTEST_HOOK__(Object.freeze({
     bundle, manifest, loaded, decl, catalog, settings, protocol, router, quietRouter, keeper, worldTree, view,
     createView, createWorldTreeView, renderWorldTree, applyTimeLoopAction, timeLoopFlow, createTimeLoopFlow,
+    foreshadowFlow, createForeshadowFlow,
     panelNode, checkpointDialogNode, rollbackDialogNode,
     createOpeningDraft, openingNode, runKeeperLoop, buildKeepRecord, repairRecord, callKeeper, generateOpening,
     parseJson, applyCommands, route, renderContext, stringifyYaml, createCalendar, evaluateCondition, conditionReferences, seal,

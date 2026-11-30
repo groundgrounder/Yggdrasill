@@ -1,6 +1,6 @@
 // 酒馆事件与按钮监听注册：仅负责把宿主生命周期与按钮动作转发给运行时状态与队列。
 import {resolveTimeLoopSubjects} from '../core/protocol.mjs';
-import {appendTimeLoopCommand} from './opening.mjs';
+import {appendTimeLoopCommand, appendForeshadowCommand} from './opening.mjs';
 
 // 纯本地 0 模型调用的时间回溯动作控制器：负责手动「设立存档点 / 回溯至存档点」弹窗确认、本地校验落盘与本局面板参数组装。
 export function createTimeLoopFlow({
@@ -158,6 +158,56 @@ export function createTimeLoopFlow({
   return {applyTimeLoopAction, openSetCheckpoint, openRollback, panelProps};
 }
 
+// 纯本地 0 模型调用的动态伏笔完结控制器：负责本局面板「未竟线索」一键完结、本地校验落盘与上下文刷新。
+export function createForeshadowFlow({
+  protocol, history, session, messages, recordOf, checkCompatRecord, isGeneratingOrEmptyTail,
+  invalidateTasks, taskFor, enqueue, store, refresh,
+}) {
+  async function completeForeshadow(foreshadowId, result = '') {
+    return enqueue(async () => {
+      if (session.openingPending || session.openingSubmitting || session.integrity || session.upgrade) {
+        return {ok: false, code: '伏笔.状态不可用', 说明: '当前处于待开局、开局中、待升级或只读状态，无法完结未竟线索'};
+      }
+      const list = messages();
+      const busy = isGeneratingOrEmptyTail(list);
+      if (busy) return {ok: false, code: '伏笔.忙碌', 说明: busy};
+      const msg = [...list].reverse().find(item => item?.role === 'assistant');
+      if (!msg) return {ok: false, code: '记录.缺失', 说明: '没有可写入的助手楼记录'};
+      const floorId = msg.message_id;
+      const curRecord = recordOf(msg);
+      const checked = checkCompatRecord(curRecord, msg);
+      if (!checked.ok) return {ok: false, code: checked.code ?? '记录.缺失', 说明: checked.说明 ?? '最新助手楼记录无效'};
+      const audited = history.audit(list);
+      if (!audited.ok) return {ok: false, code: audited.code ?? '校验.失败', 说明: audited.说明 ?? '当前存档校验未通过'};
+      const applied = appendForeshadowCommand(protocol, curRecord, foreshadowId, result);
+      if (!applied.ok) return {ok: false, code: applied.code, 说明: applied.说明};
+      invalidateTasks();
+      const task = taskFor(floorId, '手动完结伏笔');
+      if (!task) return {ok: false, code: '伏笔.已过时', 说明: '楼层或聊天已变化，未写入'};
+      history.invalidateFrom(floorId);
+      try {
+        const written = await store(floorId, applied.record, task);
+        if (!written) return {ok: false, code: '伏笔.已过时', 说明: '楼层或聊天已变化，未写入'};
+      } catch (error) {
+        return {ok: false, code: '提交.失败', 说明: String(error?.message ?? error ?? '写入失败')};
+      }
+      refresh();
+      if (typeof globalThis.toastr?.success === 'function') {
+        globalThis.toastr.success(`已完结未竟线索「${String(foreshadowId).trim()}」（第 ${floorId} 楼）。`, '世界树：线索已完结');
+      }
+      return {ok: true, id: floorId, state: applied.state, record: applied.record, command: applied.command};
+    });
+  }
+
+  function panelProps() {
+    return {
+      onComplete: id => completeForeshadow(id),
+    };
+  }
+
+  return {completeForeshadow, panelProps};
+}
+
 export function registerAdapterEvents({
   INJECT_ID,
   manifest,
@@ -168,6 +218,7 @@ export function registerAdapterEvents({
   worldTreeReveal = () => false,
   renderWorldTree = null,
   timeLoopPanel = null,
+  foreshadowPanel = null,
   history,
   session,
   messages,
@@ -437,7 +488,8 @@ export function registerAdapterEvents({
       ? () => renderWorldTree({treeView: worldTree, state, revealAll: Boolean(worldTreeReveal())})
       : null;
     const timeLoop = typeof timeLoopPanel === 'function' ? timeLoopPanel(state) : null;
-    const panelOptions = {worldTree: treeRenderer, ...(timeLoop ? {timeLoop} : {})};
+    const foreshadow = foreshadowPanel?.panelProps?.() ?? null;
+    const panelOptions = {worldTree: treeRenderer, ...(timeLoop ? {timeLoop} : {}), ...(foreshadow ? {foreshadow} : {})};
     if (!debugging()) return status.showSections('本局', view.player(state), panelOptions);
     const floors = messages().map(message => ({楼号: message.message_id, 角色: message.role, 记录: recordOf(message)}))
       .filter(item => item.角色 === 'assistant' && checkCompatRecord(item.记录, messages()[item.楼号]).ok);
