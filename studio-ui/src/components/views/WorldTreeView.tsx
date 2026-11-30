@@ -1,7 +1,26 @@
 import {useMemo, useState} from 'react';
-import {Copy, Download, FileCode2, GitBranch, MessageSquareQuote} from 'lucide-react';
+import {
+  CalendarRange,
+  ChevronDown,
+  ChevronRight,
+  Copy,
+  Download,
+  FileCode2,
+  GitBranch,
+  LayoutGrid,
+  Maximize2,
+  MessageSquareQuote,
+  Minus,
+  Plus,
+} from 'lucide-react';
 import {useStudioBridge} from '../../bridge/context';
 import type {ViewEventItem, ViewSnapshot} from '../../bridge/types';
+import {
+  computeAutoPxPerYear,
+  computeTimelineLayout,
+  TIMELINE_MAX_ZOOM,
+  TIMELINE_MIN_ZOOM,
+} from '../../utils/worldTreeLayout';
 
 export interface WorldTreeViewProps {
   snapshot: ViewSnapshot | null;
@@ -10,8 +29,17 @@ export interface WorldTreeViewProps {
   onNotify: (msg: string, tone?: 'ok' | 'err') => void;
 }
 
+type WorldTreeMode = 'timeline' | 'cards';
+
 function toProjectPath(file: string): string {
   return file.startsWith('世界书/') ? file : `世界书/${file}`;
+}
+
+function formatEventTimeSpan(ev: ViewEventItem): string {
+  const start = ev.触发时间.最早;
+  const end = ev.触发时间.最晚;
+  if (start && end && start !== end) return `${start} ~ ${end}`;
+  return start ?? end ?? '未定位时间';
 }
 
 export function WorldTreeView({
@@ -21,6 +49,7 @@ export function WorldTreeView({
   onNotify,
 }: WorldTreeViewProps) {
   const bridge = useStudioBridge();
+  const [viewMode, setViewMode] = useState<WorldTreeMode>('timeline');
   const [query, setQuery] = useState('');
   const [roleFilter, setRoleFilter] = useState('');
   const [typeFilter, setTypeFilter] = useState('');
@@ -29,6 +58,8 @@ export function WorldTreeView({
   const [showQuotes, setShowQuotes] = useState(false);
   const [exportedMd, setExportedMd] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
+  const [zoomOverride, setZoomOverride] = useState<number | null>(null);
+  const [collapsedLaneIds, setCollapsedLaneIds] = useState<Set<string>>(() => new Set());
 
   const eventById = useMemo(() => {
     const map = new Map<string, ViewEventItem>();
@@ -68,7 +99,56 @@ export function WorldTreeView({
     [filteredEvents, chainMemberSet],
   );
 
+  const autoPxPerYear = useMemo(
+    () => computeAutoPxPerYear(filteredEvents, snapshot?.元数据.日历 ?? null),
+    [filteredEvents, snapshot?.元数据.日历],
+  );
+
+  const pxPerYear = zoomOverride ?? autoPxPerYear;
+
+  const timelineLayout = useMemo(
+    () => computeTimelineLayout(
+      snapshot?.事件串 ?? [],
+      filteredEvents,
+      snapshot?.元数据.日历 ?? null,
+      {
+        pxPerYear,
+        collapsedIds: collapsedLaneIds,
+      },
+    ),
+    [snapshot?.事件串, snapshot?.元数据.日历, filteredEvents, pxPerYear, collapsedLaneIds],
+  );
+
+  const allLanesCollapsed = useMemo(
+    () => timelineLayout.lanes.length > 0 && timelineLayout.lanes.every(lane => lane.collapsed),
+    [timelineLayout.lanes],
+  );
+
   const selectedEvent = selectedEventId ? eventById.get(selectedEventId) ?? null : null;
+
+  const handleToggleLane = (laneId: string) => {
+    setCollapsedLaneIds(prev => {
+      const next = new Set(prev);
+      if (next.has(laneId)) next.delete(laneId);
+      else next.add(laneId);
+      return next;
+    });
+  };
+
+  const handleToggleAllLanes = () => {
+    if (allLanesCollapsed) {
+      setCollapsedLaneIds(new Set());
+    } else {
+      setCollapsedLaneIds(new Set(timelineLayout.lanes.map(lane => lane.id)));
+    }
+  };
+
+  const handleAdjustZoom = (delta: number) => {
+    setZoomOverride(prev => {
+      const current = prev ?? autoPxPerYear;
+      return Math.max(TIMELINE_MIN_ZOOM, Math.min(TIMELINE_MAX_ZOOM, current + delta));
+    });
+  };
 
   const handleExportMarkdown = async () => {
     setExporting(true);
@@ -187,7 +267,29 @@ export function WorldTreeView({
             共 {snapshot.事件.length} 个事件 · {snapshot.事件串.length} 条事件串 · 当前筛选命中 {filteredEvents.length} 项
           </div>
         </div>
-        <div style={{display: 'flex', gap: 6, flexWrap: 'wrap'}}>
+        <div style={{display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center'}}>
+          <div className="segmented-control" role="tablist" aria-label="世界主树视图模式">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={viewMode === 'timeline'}
+              className={viewMode === 'timeline' ? 'segmented-btn active' : 'segmented-btn'}
+              onClick={() => setViewMode('timeline')}
+            >
+              <CalendarRange size={13} />
+              <span>时间轴</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={viewMode === 'cards'}
+              className={viewMode === 'cards' ? 'segmented-btn active' : 'segmented-btn'}
+              onClick={() => setViewMode('cards')}
+            >
+              <LayoutGrid size={13} />
+              <span>卡片</span>
+            </button>
+          </div>
           <button
             type="button"
             className={showQuotes ? 'btn btn-active' : 'btn'}
@@ -254,6 +356,67 @@ export function WorldTreeView({
           <option value="unreachable">仅不可达</option>
         </select>
       </div>
+
+      {viewMode === 'timeline' && (
+        <div className="timeline-controls">
+          <div className="timeline-zoom-group">
+            <span className="muted" style={{fontSize: 12}}>缩放</span>
+            <button
+              type="button"
+              className="btn icon-btn"
+              title="缩小时间轴"
+              aria-label="缩小时间轴"
+              disabled={pxPerYear <= TIMELINE_MIN_ZOOM}
+              onClick={() => handleAdjustZoom(-20)}
+            >
+              <Minus size={13} />
+            </button>
+            <input
+              type="range"
+              className="timeline-zoom-slider"
+              aria-label="时间轴缩放比例"
+              min={TIMELINE_MIN_ZOOM}
+              max={TIMELINE_MAX_ZOOM}
+              step={10}
+              value={pxPerYear}
+              onChange={e => setZoomOverride(Number(e.target.value))}
+            />
+            <button
+              type="button"
+              className="btn icon-btn"
+              title="放大时间轴"
+              aria-label="放大时间轴"
+              disabled={pxPerYear >= TIMELINE_MAX_ZOOM}
+              onClick={() => handleAdjustZoom(20)}
+            >
+              <Plus size={13} />
+            </button>
+            <span className="badge mono">{pxPerYear} px/年</span>
+            <button
+              type="button"
+              className="btn"
+              onClick={() => setZoomOverride(null)}
+              title="复位至按当前筛选跨度自适应的缩放比例"
+            >
+              <Maximize2 size={12} />
+              <span>适配</span>
+            </button>
+          </div>
+          <div className="timeline-control-actions">
+            <span className="badge">
+              纪年：{timelineLayout.calendar.prefix || '默认'} · {timelineLayout.calendar.yearDays} 天/年
+            </span>
+            <button
+              type="button"
+              className="btn"
+              disabled={timelineLayout.lanes.length === 0}
+              onClick={handleToggleAllLanes}
+            >
+              {allLanesCollapsed ? '全部展开' : '全部折叠'}
+            </button>
+          </div>
+        </div>
+      )}
 
       {showQuotes && (
         <div className="card" style={{display: 'flex', flexDirection: 'column', gap: 10}}>
@@ -337,12 +500,12 @@ export function WorldTreeView({
 
       {selectedEvent && (
         <div className="card" style={{borderColor: 'var(--accent)', display: 'flex', flexDirection: 'column', gap: 8}}>
-          <div style={{display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8}}>
+          <div style={{display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap'}}>
             <div>
               <strong>{selectedEvent.事件标题}</strong>
               <span className="muted mono" style={{marginLeft: 8}}>{selectedEvent.事件ID}</span>
             </div>
-            <div style={{display: 'flex', gap: 6}}>
+            <div style={{display: 'flex', gap: 6, flexWrap: 'wrap'}}>
               <button type="button" className="btn" onClick={() => onInspectRelations(selectedEvent.事件ID)}>
                 <GitBranch size={12} />
                 <span>查看局部关系</span>
@@ -387,41 +550,256 @@ export function WorldTreeView({
         </div>
       )}
 
-      {snapshot.事件串.map(chain => {
-        const members = chain.事件
-          .filter(id => filteredIdSet.has(id))
-          .map(id => eventById.get(id))
-          .filter((item): item is ViewEventItem => Boolean(item));
-        if (!members.length) return null;
-        return (
-          <section key={chain.事件串ID} style={{display: 'flex', flexDirection: 'column', gap: 8}}>
-            <div style={{display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8}}>
-              <div style={{display: 'flex', alignItems: 'center', gap: 8}}>
-                <strong>事件串：{chain.事件串ID}</strong>
-                <span className="badge">{members.length} / {chain.事件.length} 事件</span>
-                {chain.概述 && <span className="muted" style={{fontSize: 12}}>{chain.概述}</span>}
+      {filteredEvents.length === 0 ? (
+        <div className="empty-state">没有符合当前筛选条件的事件</div>
+      ) : viewMode === 'timeline' ? (
+        <div className="timeline-shell">
+          <div className="timeline-viewport">
+            <div className="timeline-canvas" style={{width: timelineLayout.totalWidth}}>
+              <div className="timeline-axis">
+                <div
+                  className="timeline-axis-corner"
+                  style={{width: timelineLayout.labelWidth}}
+                >
+                  事件串 / 纪年
+                </div>
+                {timelineLayout.ticks.map(tick => (
+                  <div
+                    key={tick.year}
+                    className="timeline-tick"
+                    style={{left: tick.x}}
+                  >
+                    <span className="timeline-tick-label">{tick.label}</span>
+                  </div>
+                ))}
               </div>
-              <button type="button" className="btn btn-ghost" onClick={() => onOpenFile(toProjectPath(chain.文件))}>
-                <FileCode2 size={12} />
-                <span>打开定义</span>
-              </button>
+
+              <div className="timeline-lanes-body">
+                <div className="timeline-grid-lines" aria-hidden="true">
+                  {timelineLayout.ticks.map(tick => (
+                    <div
+                      key={tick.year}
+                      className="timeline-grid-line"
+                      style={{left: tick.x}}
+                    />
+                  ))}
+                </div>
+
+                {timelineLayout.lanes.map(lane => (
+                  <div
+                    key={lane.id}
+                    className={lane.collapsed ? 'timeline-lane collapsed' : 'timeline-lane'}
+                    style={{height: lane.height}}
+                  >
+                    <div
+                      className="timeline-lane-head"
+                      style={{width: timelineLayout.labelWidth}}
+                    >
+                      <button
+                        type="button"
+                        className="timeline-lane-toggle"
+                        aria-expanded={!lane.collapsed}
+                        onClick={() => handleToggleLane(lane.id)}
+                        title={lane.collapsed ? `展开 ${lane.label}` : `折叠 ${lane.label}`}
+                      >
+                        <span className="timeline-lane-chevron">
+                          {lane.collapsed ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
+                        </span>
+                        <span className="timeline-lane-meta">
+                          <span className="timeline-lane-title">{lane.label}</span>
+                          <span className="timeline-lane-sub">
+                            {lane.subtitle ? `${lane.subtitle} · ` : ''}{lane.totalCount} 事件
+                          </span>
+                        </span>
+                      </button>
+                      {lane.file && (
+                        <button
+                          type="button"
+                          className="btn icon-btn timeline-lane-file-btn"
+                          title={`打开事件串定义：${lane.file}`}
+                          aria-label={`打开事件串 ${lane.label} 定义`}
+                          onClick={() => onOpenFile(toProjectPath(lane.file!))}
+                        >
+                          <FileCode2 size={13} />
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="timeline-lane-track">
+                      {lane.collapsed ? (
+                        lane.hasTimedRange ? (
+                          <div
+                            className="timeline-collapsed-range"
+                            style={{
+                              left: lane.rangeStartX,
+                              width: Math.max(12, lane.rangeWidth),
+                            }}
+                            title={`${lane.label}：${lane.rangeStartLabel ?? '未知'} ~ ${lane.rangeEndLabel ?? '未知'}（共 ${lane.totalCount} 事件）`}
+                          >
+                            <span className="timeline-collapsed-range-label">
+                              {lane.rangeStartLabel ?? '未知'} ~ {lane.rangeEndLabel ?? '未知'}
+                            </span>
+                          </div>
+                        ) : (
+                          <div
+                            className="timeline-lane-untimed-hint"
+                            style={{left: timelineLayout.labelWidth + 20}}
+                          >
+                            无有效定位时间（见下方托盘）
+                          </div>
+                        )
+                      ) : lane.items.length > 0 ? (
+                        lane.items.map(item => {
+                          const ev = item.event;
+                          const isSelected = selectedEventId === ev.事件ID;
+                          const metaLine = [ev.主类型, ...ev.标签].filter(Boolean).join(' · ') || '未分类';
+                          return (
+                            <div key={ev.事件ID}>
+                              <button
+                                type="button"
+                                className={
+                                  isSelected
+                                    ? 'timeline-event-card selected'
+                                    : ev.结构.可达
+                                      ? 'timeline-event-card'
+                                      : 'timeline-event-card unreachable'
+                                }
+                                style={{
+                                  left: item.x,
+                                  top: item.top,
+                                  width: item.cardWidth,
+                                  height: item.cardHeight,
+                                }}
+                                aria-label={`${ev.事件标题}，${formatEventTimeSpan(ev)}`}
+                                onClick={() => setSelectedEventId(ev.事件ID)}
+                              >
+                                <div className="timeline-event-card-head">
+                                  <strong className="timeline-event-title">{ev.事件标题}</strong>
+                                  <span
+                                    className={
+                                      ev.结构.可达
+                                        ? 'badge badge-accent timeline-event-badge'
+                                        : 'badge badge-warn timeline-event-badge'
+                                    }
+                                  >
+                                    {ev.结构.状态}
+                                  </span>
+                                </div>
+                                <div className="timeline-event-time mono">
+                                  {formatEventTimeSpan(ev)}
+                                </div>
+                                <div className="timeline-event-meta">
+                                  {metaLine}
+                                </div>
+                              </button>
+                              <div
+                                className={
+                                  isSelected
+                                    ? 'timeline-event-span selected'
+                                    : ev.结构.可达
+                                      ? 'timeline-event-span'
+                                      : 'timeline-event-span unreachable'
+                                }
+                                style={{
+                                  left: item.x,
+                                  top: item.spanTop,
+                                  width: item.spanWidth,
+                                }}
+                                title={`时间跨度：${formatEventTimeSpan(ev)}`}
+                              />
+                            </div>
+                          );
+                        })
+                      ) : (
+                        <div
+                          className="timeline-lane-untimed-hint"
+                          style={{left: timelineLayout.labelWidth + 20}}
+                        >
+                          本事件串筛选命中事件缺少有效时间，已归入下方「未定位时间的事件」托盘
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
             </div>
-            <div className="card-grid">{members.map(renderEventCard)}</div>
-          </section>
-        );
-      })}
-
-      {independentEvents.length > 0 && (
-        <section style={{display: 'flex', flexDirection: 'column', gap: 8}}>
-          <div style={{display: 'flex', alignItems: 'center', gap: 8}}>
-            <strong>独立事件</strong>
-            <span className="badge">{independentEvents.length}</span>
           </div>
-          <div className="card-grid">{independentEvents.map(renderEventCard)}</div>
-        </section>
-      )}
 
-      {filteredEvents.length === 0 && <div className="empty-state">没有符合当前筛选条件的事件</div>}
+          {timelineLayout.untimedEvents.length > 0 && (
+            <div className="timeline-untimed-tray">
+              <div className="timeline-untimed-head">
+                <strong>未定位时间的事件</strong>
+                <span className="badge badge-warn">{timelineLayout.untimedEvents.length}</span>
+                <span className="muted" style={{fontSize: 12}}>
+                  缺少有效起止时间戳，点击仍可查看详情与跳转源码
+                </span>
+              </div>
+              <div className="timeline-untimed-list">
+                {timelineLayout.untimedEvents.map(ev => {
+                  const active = selectedEventId === ev.事件ID;
+                  return (
+                    <div key={ev.事件ID} className="timeline-untimed-item">
+                      <button
+                        type="button"
+                        className={active ? 'timeline-untimed-chip active' : 'timeline-untimed-chip'}
+                        onClick={() => setSelectedEventId(ev.事件ID)}
+                      >
+                        <span>{ev.事件标题}</span>
+                        <span className="muted mono" style={{fontSize: 11}}>{ev.事件ID}</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="btn icon-btn"
+                        title={`打开 ${ev.事件标题} 源码`}
+                        aria-label={`打开 ${ev.事件标题} 源码`}
+                        onClick={() => onOpenFile(toProjectPath(ev.文件))}
+                      >
+                        <FileCode2 size={12} />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+      ) : (
+        <>
+          {snapshot.事件串.map(chain => {
+            const members = chain.事件
+              .filter(id => filteredIdSet.has(id))
+              .map(id => eventById.get(id))
+              .filter((item): item is ViewEventItem => Boolean(item));
+            if (!members.length) return null;
+            return (
+              <section key={chain.事件串ID} style={{display: 'flex', flexDirection: 'column', gap: 8}}>
+                <div style={{display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8}}>
+                  <div style={{display: 'flex', alignItems: 'center', gap: 8}}>
+                    <strong>事件串：{chain.事件串ID}</strong>
+                    <span className="badge">{members.length} / {chain.事件.length} 事件</span>
+                    {chain.概述 && <span className="muted" style={{fontSize: 12}}>{chain.概述}</span>}
+                  </div>
+                  <button type="button" className="btn btn-ghost" onClick={() => onOpenFile(toProjectPath(chain.文件))}>
+                    <FileCode2 size={12} />
+                    <span>打开定义</span>
+                  </button>
+                </div>
+                <div className="card-grid">{members.map(renderEventCard)}</div>
+              </section>
+            );
+          })}
+
+          {independentEvents.length > 0 && (
+            <section style={{display: 'flex', flexDirection: 'column', gap: 8}}>
+              <div style={{display: 'flex', alignItems: 'center', gap: 8}}>
+                <strong>独立事件</strong>
+                <span className="badge">{independentEvents.length}</span>
+              </div>
+              <div className="card-grid">{independentEvents.map(renderEventCard)}</div>
+            </section>
+          )}
+        </>
+      )}
     </div>
   );
 }
