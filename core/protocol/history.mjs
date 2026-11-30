@@ -46,6 +46,20 @@ export function createHistoryTools({catalog, decl, calendar, groups, events, cha
     return false;
   }
 
+  function matchesEventLocation(curLandmark, eventPlaces) {
+    return eventPlaces.some(loc => loc === curLandmark
+      || isLocationWithin(curLandmark, loc) || isLocationWithin(loc, curLandmark));
+  }
+
+  function hasPresentLocationConflict(state, event) {
+    const eventPlaces = list(event?.内容?.地点);
+    const curLandmark = state?.世界?.当前地点?.地标;
+    if (!eventPlaces.length || !isText(curLandmark)) return false;
+    if (matchesEventLocation(curLandmark, eventPlaces)) return false;
+    const present = presentIDs(state);
+    return list(event?.内容?.核心参与者).some(id => present.has(id));
+  }
+
   function readRoleField(state, id, field) {
     if (field === '所在') return readLocation(state, id);
     if (field === '存亡') return getOwn(getOwn(state?.角色, id), '存亡') ?? ROLE_LIFE_STATES[0];
@@ -208,6 +222,7 @@ export function createHistoryTools({catalog, decl, calendar, groups, events, cha
         if (skipped.has(event.id) || solved.has(event.id) || own(draft.事件, event.id)) continue;
         if (event.内容?.确认策略 === '仅作候选'
           || list(event.内容?.核心参与者).some(id => !isEnabled(id, draft) || !isRoleAlive(draft, id))) continue;
+        if (!seal && hasPresentLocationConflict(draft, event)) continue;
         const context = {世界: {当前时间: event.内容.触发时间.最晚}};
         if (event.内容?.门槛 && evaluateOn(draft, event.内容.门槛, context) !== true) continue;
         const forced = getOwn(choices, event.id);
@@ -289,6 +304,8 @@ export function createHistoryTools({catalog, decl, calendar, groups, events, cha
     const effective = preparedEffective ?? effectiveState(state);
     if (coreParticipants.some(id => !isRoleAlive(effective, id))) return {状态: '不适用', 原因: '核心参与者已故或退场'};
     if (now[1] <= earliest[0]) return {状态: '未到'};
+    if (hasPresentLocationConflict(effective, event))
+      return {状态: '不适用', 原因: '核心参与者正与玩家同行于别处'};
     const timeContext = clone(effective);
     timeContext.世界.当前时间 = state.世界.当前时间;
     if (event.内容?.门槛 && evaluateOn(effective, event.内容.门槛, timeContext) !== true) return {状态: '不适用'};

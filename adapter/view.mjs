@@ -134,7 +134,8 @@ export function createView({protocol, catalog, decl, keeper}) {
     const inGame = [], prehistory = [];
     let personalPrehistoryCount = 0;
     for (const {id, record} of confirmed) {
-      const label = `${titleOf(id, record)}${branchOf(id, record.分支)}`;
+      const placeTag = !events.has(id) && record.地点 ? `〔${record.地点}〕` : '';
+      const label = `${titleOf(id, record)}${branchOf(id, record.分支)}${placeTag}`;
       if (isSealedPrehistory(calendar, state, record)) {
         const personal = Boolean(roleplayGroup && Array.isArray(record.实际参与者) && record.实际参与者.includes(roleplayGroup));
         if (personal) personalPrehistoryCount += 1;
@@ -347,33 +348,35 @@ export function createView({protocol, catalog, decl, keeper}) {
     const dynamic = happened.filter(([id]) => !events.has(id)).map(([, item]) => item.摘要);
     if (preset.length) add(`发生 ${preset.join('、')}`, '发生', preset);
     if (dynamic.length) add(`新情况 ${dynamic.join('；')}`, '新情况', dynamic);
-    const beforeForeshadows = new Map((Array.isArray(before?.动态伏笔) ? before.动态伏笔 : []).map(item => [item.伏笔ID, item]));
-    const afterForeshadows = new Map((Array.isArray(after?.动态伏笔) ? after.动态伏笔 : []).map(item => [item.伏笔ID, item]));
-    const writtenSet = new Set(Array.isArray(record?.已写入) ? record.已写入 : []);
-    const addedForeshadows = [], updatedForeshadows = [], completedForeshadows = [], archivedForeshadows = [];
-    for (const [id, item] of afterForeshadows) {
-      const prev = beforeForeshadows.get(id);
-      if (!prev) addedForeshadows.push(id);
-      else if (!same(prev, item)) updatedForeshadows.push(id);
+    if (afterLoopCount === beforeLoopCount) {
+      const beforeForeshadows = new Map((Array.isArray(before?.动态伏笔) ? before.动态伏笔 : []).map(item => [item.伏笔ID, item]));
+      const afterForeshadows = new Map((Array.isArray(after?.动态伏笔) ? after.动态伏笔 : []).map(item => [item.伏笔ID, item]));
+      const writtenSet = new Set(Array.isArray(record?.已写入) ? record.已写入 : []);
+      const addedForeshadows = [], updatedForeshadows = [], completedForeshadows = [], archivedForeshadows = [];
+      for (const [id, item] of afterForeshadows) {
+        const prev = beforeForeshadows.get(id);
+        if (!prev) addedForeshadows.push(id);
+        else if (!same(prev, item)) updatedForeshadows.push(id);
+      }
+      for (const id of beforeForeshadows.keys()) {
+        if (afterForeshadows.has(id)) continue;
+        if (writtenSet.has(`自动归档伏笔：${id}`)) archivedForeshadows.push(id);
+        else completedForeshadows.push(id);
+      }
+      const foreshadowBriefs = [], foreshadowDetails = [];
+      for (const [prefix, ids] of [
+        ['新增伏笔', addedForeshadows],
+        ['更新伏笔', updatedForeshadows],
+        ['完结伏笔', completedForeshadows],
+        ['自动归档伏笔', archivedForeshadows],
+      ]) {
+        if (!ids.length) continue;
+        const items = ids.map(id => `${prefix}「${id}」`);
+        foreshadowBriefs.push(items.join('、'));
+        foreshadowDetails.push(...items);
+      }
+      if (foreshadowBriefs.length) add(foreshadowBriefs.join(' · '), '动态伏笔', foreshadowDetails);
     }
-    for (const id of beforeForeshadows.keys()) {
-      if (afterForeshadows.has(id)) continue;
-      if (writtenSet.has(`自动归档伏笔：${id}`)) archivedForeshadows.push(id);
-      else completedForeshadows.push(id);
-    }
-    const foreshadowBriefs = [], foreshadowDetails = [];
-    for (const [prefix, ids] of [
-      ['新增伏笔', addedForeshadows],
-      ['更新伏笔', updatedForeshadows],
-      ['完结伏笔', completedForeshadows],
-      ['自动归档伏笔', archivedForeshadows],
-    ]) {
-      if (!ids.length) continue;
-      const items = ids.map(id => `${prefix}「${id}」`);
-      foreshadowBriefs.push(items.join('、'));
-      foreshadowDetails.push(...items);
-    }
-    if (foreshadowBriefs.length) add(foreshadowBriefs.join(' · '), '动态伏笔', foreshadowDetails);
     for (const id of [...new Set([...Object.keys(before.角色 ?? {}), ...Object.keys(after.角色 ?? {})])]) {
       const old = before.角色?.[id] ?? {}, run = after.角色?.[id] ?? {};
       if (old.已初始化 !== true && run.已初始化 === true) { details.push([nameOf(after, id), ['初次登场']]); continue; }

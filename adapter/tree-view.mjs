@@ -346,6 +346,8 @@ export function createWorldTreeView({
           实际时间简写: shortTime(at, cache.calendarPrefix),
           实际参与者: list(rec.实际参与者).filter(isText),
           结束事件串: isText(rec.结束事件串) ? rec.结束事件串 : null,
+          地点: isText(rec.地点) ? rec.地点 : null,
+          关键词: list(rec.关键词).filter(isText),
           本局状态: '已发生',
           动态: true,
           前史: false,
@@ -575,6 +577,11 @@ export function createWorldTreeView({
           markEntry(parts[1], parts.slice(2).join(':'));
         }
       }
+    }
+
+    // 5. 动态事件发生地点
+    for (const dyn of ctx.dynamicEvents) {
+      if (isText(dyn.地点)) markEntry('地点', dyn.地点);
     }
 
     return discovered;
@@ -1110,7 +1117,8 @@ export function filterTreeSnapshot(snap, {
         ...list(ev.核心参与者名),
         ...list(ev.实际参与者),
         ...list(ev.标签),
-        ...list(ev.地点),
+        ...(isText(ev.地点) ? [ev.地点] : list(ev.地点)),
+        ...list(ev.关键词),
       ].filter(Boolean).join('\n').toLowerCase();
       if (!haystack.includes(q)) return false;
     }

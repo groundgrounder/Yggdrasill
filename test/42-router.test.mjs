@@ -105,11 +105,26 @@ for (const [id, date] of [['大雾之夜', '071-04-20'], ['拜师', '071-01-10']
   });
 }
 
-test('路由边界：动态事件仍只输出事件ID、摘要与实际时间', async () => {
+test('路由边界：动态事件输出事件ID、摘要、实际时间及非空实际参与者（无参与者时省略）', async () => {
   const {protocol, router} = await loadRouting();
-  const state = D(protocol, R0(protocol), [], {事件ID: '学徒自省', 摘要: '学徒回想守灯的经历。', 实际参与者: ['灯塔学徒']}).state;
-  const item = route(router, state, []).context.事件.已确认经历.find(item => item.事件ID === '学徒自省');
-  assert.deepEqual(item, {事件ID: '学徒自省', 摘要: '学徒回想守灯的经历。', 实际时间: state.事件.学徒自省.实际时间});
+  const base = R0(protocol);
+  const state = D(protocol, base, [], {事件ID: '学徒自省', 摘要: '学徒回想守灯的经历。', 实际参与者: ['灯塔学徒']}).state;
+  const item = route(router, state, []).context.事件.已确认经历.find(entry => entry.事件ID === '学徒自省');
+  assert.deepEqual(item, {
+    事件ID: '学徒自省',
+    摘要: '学徒回想守灯的经历。',
+    实际时间: state.事件.学徒自省.实际时间,
+    实际参与者: ['灯塔学徒'],
+  });
+
+  const worldState = D(protocol, state, [], {事件ID: '全港宵禁', 摘要: '港署宣布今夜全港宵禁。', 实际参与者: []}).state;
+  const worldItem = route(router, worldState, []).context.事件.已确认经历.find(entry => entry.事件ID === '全港宵禁');
+  assert.deepEqual(worldItem, {
+    事件ID: '全港宵禁',
+    摘要: '港署宣布今夜全港宵禁。',
+    实际时间: worldState.事件.全港宵禁.实际时间,
+  });
+  assert.equal(Object.hasOwn(worldItem, '实际参与者'), false);
 });
 
 test('R6-R7：有效本局缓存、档案异常与显式初始化', async t => {

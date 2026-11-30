@@ -315,7 +315,16 @@ function eventPositions(event, present, branches, confirmed) {
 
 function historyItem(router, view, id, present) {
   const event = router.events.get(id), record = view.state.事件[id];
-  if (!event) return {事件ID: id, 摘要: record.摘要, 实际时间: record.实际时间, ...(record.地点 ? {地点: record.地点} : {})};
+  if (!event) {
+    const participants = list(record.实际参与者);
+    return {
+      事件ID: id,
+      摘要: record.摘要,
+      实际时间: record.实际时间,
+      ...(record.地点 ? {地点: record.地点} : {}),
+      ...(participants.length ? {实际参与者: clone(participants)} : {}),
+    };
+  }
   const branch = list(event.内容?.分支).find(item => item.分支ID === record.分支);
   const positions = eventPositions(event, present, [record.分支], true);
   const hasParticipant = list(record.实际参与者).some(pid => present.includes(pid));
@@ -397,20 +406,29 @@ function eventContext(router, view, present, places, mentions, initialization, a
   const requested = new Map(mentions.事件.map(item => [item.事件ID, item.首次出现]));
   const recentDynamicLimit = Math.min(2, Math.floor((router.settings.经历?.条数 ?? 0) / 2));
   const recentDynamics = new Set();
+  const eventEntries = pairs(view.state?.事件);
   if (recentDynamicLimit > 0) {
     const dynamicPool = [];
-    for (const [id, record] of pairs(view.state?.事件)) {
+    for (let order = 0; order < eventEntries.length; order++) {
+      const [id, record] = eventEntries[order];
       if (record.状态 !== 1 || pendingIDs.has(id) || id.startsWith('初次登场·') || router.events.has(id)) continue;
       if (requested.has(id) || supports.has(id)) continue;
       const count = shared(record.实际参与者);
-      if (count < 1) continue;
-      dynamicPool.push({id, count, at: router.calendar.time(record.实际时间)[0]});
+      const isWorldDynamic = list(record.实际参与者).length === 0
+        && !isSealedPrehistory(router.calendar, view.state, record);
+      if (count < 1 && !isWorldDynamic) continue;
+      dynamicPool.push({id, count, order, at: router.calendar.time(record.实际时间)[0]});
     }
-    dynamicPool.sort((a, b) => b.at - a.at || b.count - a.count || byID(a, b));
+    dynamicPool.sort((a, b) => b.at - a.at
+      || (b.count > 0 ? 1 : 0) - (a.count > 0 ? 1 : 0)
+      || b.order - a.order
+      || b.count - a.count
+      || byID(a, b));
     for (const item of dynamicPool.slice(0, recentDynamicLimit)) recentDynamics.add(item.id);
   }
   const histories = [];
-  for (const [id, record] of pairs(view.state?.事件)) {
+  for (let order = 0; order < eventEntries.length; order++) {
+    const [id, record] = eventEntries[order];
     if (record.状态 !== 1 || pendingIDs.has(id) || id.startsWith('初次登场·')) continue;
     const event = router.events.get(id), count = shared(record.实际参与者);
     const reasons = [requested.has(id) && '点名', supports.has(id) && '候选前置', recentDynamics.has(id) && '近期动态',
@@ -418,12 +436,14 @@ function eventContext(router, view, present, places, mentions, initialization, a
       !event && list(record.实际参与者).some(pid => mentionedOffstage.has(pid)) && '提及角色经历'];
     const priority = reasons.findIndex(Boolean);
     if (priority < 0) { audit.经历.略过.push({事件ID: id, 原因: '无关联'}); continue; }
-    histories.push({id, count, priority, reason: reasons[priority], at: router.calendar.time(record.实际时间)[0],
+    histories.push({id, count, order, priority, reason: reasons[priority], at: router.calendar.time(record.实际时间)[0],
       item: historyItem(router, view, id, present)});
   }
   histories.sort((a, b) => a.priority - b.priority
     || (a.priority === 0 ? atCompare(requested.get(a.id), requested.get(b.id)) : 0)
-    || (a.priority === 2 ? (b.at - a.at || b.count - a.count) : (b.count - a.count || b.at - a.at))
+    || (a.priority === 2
+      ? (b.at - a.at || (b.count > 0 ? 1 : 0) - (a.count > 0 ? 1 : 0) || b.order - a.order || b.count - a.count)
+      : (b.count - a.count || b.at - a.at))
     || byID(a, b));
   const history = fitEvents(histories, router.settings.经历, true, audit.经历).sort((a, b) =>
     router.calendar.time(a.实际时间)[0] - router.calendar.time(b.实际时间)[0] || codepointCompare(a.事件ID, b.事件ID));

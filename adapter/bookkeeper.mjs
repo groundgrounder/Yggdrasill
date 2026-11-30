@@ -55,10 +55,10 @@ const jsonFailure = message => Object.assign(new Error(message), {code: '记账.
 const RULES = `你是本局的记账员，不是叙述者。读最新的一段正文，把其中确实发生的变化填成 JSON。只记正文写明的，不推测，不补写。
 
 - 时间：没有过去时间，方式填“不变”。正文写出了具体日期，或能算出日期，填“写日期”。正文停在某个将到事件开始的那一刻，填“到事件开始”并填事件ID。正文已经越过某个将到事件、写到了它之后，填“越过事件”并填事件ID；跨过好几个事件时，填正文确实写到其后的最远一个。拿不准时宁早勿晚。
-- 地点：地标从地点列表中选，场景是一个短语；没有换场，地标留空。
+- 地点：地标从地点列表中选，场景是一个短语；没有换地标时地标留空；若同一地标内切换具体场景，地标留空或填当前地标、场景填新短语。
 - 在场：正文结束时在场的全部存活角色组，扮演角色组及已故或退场角色不填。
 - 发生的事件：只填候选、待登记与将到的事件中，正文写明确实发生了的，并选所走的分支。待登记事件只能填协议给出的分支；“窗口内暂不可确认事件”当前门槛未满足或核心参与者已故/退场，除非本轮前置事件同时发生使门槛成立，否则不可填入“发生的事件”；只被提到、计划要做、还没发生的不填。
-- 新情况：宁缺毋滥，日常寒暄、普通赶路、无后果闲聊一律不记；只记候选与将到事件之外、会留下长期结果、冲突、受伤、得失物品、关系转变、角色死亡/退场、长期体貌变化或影响后续行为的独立事件（每轮通常 0 条）。新情况每项的“事件ID”与“摘要”必填且非空，事件ID须为新拟简短词组，不得与任何预设事件ID重名。“实际参与者”填实际参与该事件的已启用角色组（自建模式含自己时填“玩家”，扮演模式填扮演角色组ID）；“结束事件串”仅在正文使某个“进行中事件串”提前中止或收尾时填其事件串ID，否则填空字符串。“变化”可为空列表（仅在确有长期叙事意义但无对应可写字段时留空）；路径与操作只用可写字段中的，ID 只用已有的、世界书里没有的不瞎编，装备路径可写世界书装备或本局已声明的自定义装备，装备的值写作“状态/位置”（例如“完好/随身”）；世界书声明唯一（唯一: true）的装备对新持有者执行新增或设定时，协议会自动剥离原持有者（先移除原主再新增亦等价）；本局自定义装备无内建唯一约束，移交唯一自定义装备或物品给他人时，须在“变化”中同时移除原持有者并向新持有者新增或设定；角色在正文内明确死亡或永久退场时设“角色.<角色组ID>.存亡”为“已故”或“退场”（协议自动离场），出现与静态稳定体貌冲突的长期外伤、残缺、易容、变装或重塑时用“角色.<角色组ID>.体貌变化”新增或移除；若正文已实质改变了某项已声明的剧情标记、角色关系、所在、能力或装备，按正文事实据实填写；将到事件已安排好的成长与结果不要提前另记。单纯口头约定或尚未落地的隐患记入“动态伏笔”而非“新情况”；“关键词”填 0–3 个简短检索词（无则空列表）。
+- 新情况：宁缺毋滥，日常寒暄、普通赶路、无后果闲聊一律不记；只记候选与将到事件之外、会留下长期结果、冲突、受伤、得失物品、关系转变、角色死亡/退场、长期体貌变化或影响后续行为的独立事件（每轮通常 0 条）。新情况每项的“事件ID”与“摘要”必填且非空，事件ID须为新拟简短词组，不得与任何预设事件ID重名。“实际参与者”填实际参与该事件的已启用角色组（自建模式含自己时填“玩家”，扮演模式填扮演角色组ID）；“结束事件串”仅在正文使某个“进行中事件串”提前中止或收尾时填其事件串ID，否则填空字符串。“变化”可为空列表（仅在确有长期叙事意义但无对应可写字段时留空）；路径与操作只用可写字段中的，ID 只用已有的、世界书里没有的不瞎编，装备路径可写世界书装备或本局已声明的自定义装备，装备的值写作“状态/位置”（例如“完好/随身”）；世界书声明唯一（唯一: true）的装备对新持有者执行新增或设定时，协议会自动剥离原持有者（先移除原主再新增亦等价）；本局自定义装备无内建唯一约束，移交唯一自定义装备或物品给他人时，须在“变化”中同时移除原持有者并向新持有者新增或设定；角色在正文内明确死亡或永久退场时设“角色.<角色组ID>.存亡”为“已故”或“退场”（协议自动离场），出现与静态稳定体貌冲突的长期外伤、残缺、易容、变装或重塑时用“角色.<角色组ID>.体貌变化”新增或移除；若正文已实质改变了某项已声明的剧情标记、角色关系、所在、能力或装备，按正文事实据实填写；将到事件已安排好的成长与结果不要提前另记。单纯口头约定或尚未落地的隐患记入“动态伏笔”而非“新情况”；“关键词”填 0–3 个简短检索词（无则空列表）；已在“近期动态事件”记录过的同一件事勿重复建新事件或复用旧事件ID；动态伏笔兑现并产生长期后果时，完结该伏笔并可记入“新情况”，若只是取消或无后续影响仅完结伏笔即可。
 - 动态伏笔：宁缺毋滥（每轮通常 0 条），仅记正文明确立下的重要约定、潜伏隐患、暗中调查、悬赏追踪或限时倒计时；候选或将到预设事件已涵盖的剧情不要另建伏笔；已有同类活跃伏笔优先“更新”不重复新建，正文已兑现或彻底失效时及时“完结”。“新增”填新拟简短伏笔ID、非空内容及可选相关角色/相关地点/预计时间（结果留空）；“更新”填已有活跃伏笔ID，仅填写确实变化的字段，未变项留空字符串或空列表（结果留空）；“完结”填已有活跃伏笔ID与可选结果（其余留空）。
 - 没有的项填空列表或空字符串。
 - 若待记账文本外仍夹带预设生成的思考过程、行动选项、场外平行线、吐槽留言、时间或状态装饰栏，一律忽略，只按实际发生的剧情正文记账。`;
@@ -237,6 +237,16 @@ export function createBookkeeper({protocol, catalog, decl}) {
       ...(!roleplay && !isRoleAlive(state, '玩家') ? ['玩家'] : []),
     ].map(id => ({角色组ID: id, 存亡: state.角色?.[id]?.存亡}));
     const activeForeshadows = Array.isArray(state.动态伏笔) ? state.动态伏笔 : [];
+    const recentDynamicFacts = Object.entries(state.事件 ?? {})
+      .filter(([id, rec]) => !events.has(id) && !id.startsWith('初次登场·') && rec?.状态 === 1)
+      .reverse()
+      .slice(0, 8)
+      .map(([id, rec]) => ({
+        事件ID: id,
+        时间: rec.实际时间,
+        摘要: rec.摘要,
+        ...(rec.地点 ? {地点: rec.地点} : {}),
+      }));
     const loopSubjects = hasTimeLoop ? resolveTimeLoopSubjects(state, decl) : [];
     const cp = hasTimeLoop ? state.时间回溯?.当前存档点 ?? null : null;
     const retainedPreview = hasTimeLoop ? expandRetainedPaths(state, decl, loopSubjects[0]) : [];
@@ -249,6 +259,7 @@ export function createBookkeeper({protocol, catalog, decl}) {
       候选事件: scope.candidates.map(itemOf), 待登记事件: pending.map(pendingItemOf),
       将到的事件: scope.later.map(itemOf),
       ...(scope.blocked.length ? {窗口内暂不可确认事件: scope.blocked.map(blockedItemOf)} : {}),
+      ...(recentDynamicFacts.length ? {近期动态事件: recentDynamicFacts} : {}),
       ...(activeForeshadows.length ? {活跃动态伏笔: activeForeshadows.map(item => ({
         伏笔ID: item.伏笔ID,
         内容: item.内容,
@@ -401,11 +412,19 @@ export function createBookkeeper({protocol, catalog, decl}) {
       const text = dayText(target);
       if (text !== null) commands.push({写场景: {当前时间: text}});
     } else if (target !== null && target < cursor) errors.push(`时间早于当前：${targetText}（本局当前 ${dayText(cursor) ?? state.世界.当前时间}）`);
+    const locationSet = new Set((catalog.entries?.地点 ?? []).map(entry => entry.id));
     // 场景取模型给的短语；模型留空时，只有地标没变才继承旧场景，否则用新地标，避免把旧地标的场景带到新地标。
+    // 若地标留空但提供了不同的具体场景且当前地标合法，自动沿用当前地标切换子场景。
     if (result?.地点?.地标) {
       const landmark = result.地点.地标, previous = state.世界.当前地点;
       const scene = result.地点.场景 || (landmark === previous?.地标 ? previous?.场景 : '') || landmark;
       commands.push({写场景: {当前地点: {地标: landmark, 场景: scene}}});
+    } else if (typeof result?.地点?.场景 === 'string') {
+      const trimmedScene = result.地点.场景.trim();
+      if (trimmedScene && previousLocation && locationSet.has(previousLocation)
+        && trimmedScene !== state.世界.当前地点.场景) {
+        commands.push({写场景: {当前地点: {地标: previousLocation, 场景: trimmedScene}}});
+      }
     }
     // 换场先于离场写入；离场者的所在取换场前的地标，显式带上，避免被新地点覆盖。
     if (Object.keys(presence).length) {
@@ -415,7 +434,9 @@ export function createBookkeeper({protocol, catalog, decl}) {
     }
     const enabledSet = new Set(enabled(state));
     const ongoingChainSet = new Set(ongoingChains(state).map(chain => chain.id));
-    const locationSet = new Set((catalog.entries?.地点 ?? []).map(entry => entry.id));
+    const existingDynamicIds = new Set(
+      Object.keys(state.事件 ?? {}).filter(id => !events.has(id) && !id.startsWith('初次登场·')),
+    );
     const nextLandmark = typeof result?.地点?.地标 === 'string' && locationSet.has(result.地点.地标)
       ? result.地点.地标 : '';
     const effectiveLandmark = nextLandmark
@@ -429,6 +450,9 @@ export function createBookkeeper({protocol, catalog, decl}) {
         valid = false;
       } else if (events.has(id)) {
         errors.push(`新情况的事件ID与预设事件重复：${id}（请改用新的动态事件ID，不要复用预设事件ID）`);
+        valid = false;
+      } else if (existingDynamicIds.has(id)) {
+        errors.push(`新情况的事件ID已存在：${id}（请改用新的动态事件ID，不要复用已记录的动态事件ID）`);
         valid = false;
       }
       if (!summary) {
@@ -481,6 +505,7 @@ export function createBookkeeper({protocol, catalog, decl}) {
       if (effectiveLandmark) command.地点 = effectiveLandmark;
       if (keywords.length) command.关键词 = keywords;
       commands.push({动态事件: command});
+      existingDynamicIds.add(id);
     }
     const activeIds = new Set((Array.isArray(state.动态伏笔) ? state.动态伏笔 : []).map(item => item.伏笔ID));
     for (const item of Array.isArray(result?.动态伏笔) ? result.动态伏笔 : []) {
@@ -657,6 +682,30 @@ const fieldOf = (value, ...keys) => {
   return current;
 };
 
+// 递归检查映射/字段是否退回 base 原值（用于捕捉重试时保留事件ID但丢弃 变化 子键的退化）。
+function checkValueReverted(prefix, before, after, now, lost) {
+  if (sameSnapshot(after, before)) return;
+  if (isMap(before) || isMap(after)) {
+    const keys = new Set([...Object.keys(isMap(before) ? before : {}), ...Object.keys(isMap(after) ? after : {})]);
+    let pushed = false;
+    for (const sub of keys) {
+      const bSub = fieldOf(before, sub), aSub = fieldOf(after, sub), cSub = fieldOf(now, sub);
+      if (sameSnapshot(aSub, bSub)) continue;
+      if (sameSnapshot(cSub, bSub)) {
+        lost.push(`${prefix}.${sub}退回原值`);
+        pushed = true;
+      } else if (isMap(bSub) || isMap(aSub)) {
+        const prevLen = lost.length;
+        checkValueReverted(`${prefix}.${sub}`, bSub, aSub, cSub, lost);
+        if (lost.length > prevLen) pushed = true;
+      }
+    }
+    if (!pushed && sameSnapshot(now, before)) lost.push(`${prefix}退回原值`);
+    return;
+  }
+  if (sameSnapshot(now, before)) lost.push(`${prefix}退回原值`);
+}
+
 // 合法效果丢失清单：best 已实现而 candidate 退回 base 原状的部分。已写入无论是否传 base 都核对。
 export function lostEffects(candidate, best, base = null) {
   if (!candidate || !best) return [];
@@ -671,6 +720,13 @@ export function lostEffects(candidate, best, base = null) {
   const baseLocation = fieldOf(base, '世界', '当前地点'), bestLocation = fieldOf(best.state, '世界', '当前地点');
   const candLocation = fieldOf(candidate.state, '世界', '当前地点');
   if (!sameSnapshot(bestLocation, baseLocation) && sameSnapshot(candLocation, baseLocation)) lost.push('当前地点退回原值');
+  const baseWorld = fieldOf(base, '世界') ?? {};
+  const bestWorld = fieldOf(best.state, '世界') ?? {};
+  const candWorld = fieldOf(candidate.state, '世界') ?? {};
+  for (const key of new Set([...Object.keys(baseWorld), ...Object.keys(bestWorld)])) {
+    if (key === '当前时间' || key === '当前地点') continue;
+    checkValueReverted(`世界.${key}`, fieldOf(baseWorld, key), fieldOf(bestWorld, key), fieldOf(candWorld, key), lost);
+  }
   const baseRoles = fieldOf(base, '角色') ?? {};
   const bestRoles = fieldOf(best.state, '角色') ?? {};
   const candRoles = fieldOf(candidate.state, '角色') ?? {};
@@ -678,6 +734,13 @@ export function lostEffects(candidate, best, base = null) {
     for (const key of ['在场', '所在']) {
       const before = fieldOf(baseRoles, id, key), after = fieldOf(bestRoles, id, key), now = fieldOf(candRoles, id, key);
       if (!sameSnapshot(after, before) && sameSnapshot(now, before)) lost.push(`角色.${id}.${key}退回原值`);
+    }
+    const baseRole = isMap(baseRoles[id]) ? baseRoles[id] : {};
+    const bestRole = isMap(bestRoles[id]) ? bestRoles[id] : {};
+    const candRole = isMap(candRoles[id]) ? candRoles[id] : {};
+    for (const key of new Set([...Object.keys(baseRole), ...Object.keys(bestRole)])) {
+      if (key === '在场' || key === '所在') continue;
+      checkValueReverted(`角色.${id}.${key}`, fieldOf(baseRole, key), fieldOf(bestRole, key), fieldOf(candRole, key), lost);
     }
   }
   const pendingOf = state => {
@@ -689,6 +752,33 @@ export function lostEffects(candidate, best, base = null) {
     const before = basePending.get(path), after = bestPending.get(path);
     if (!sameSnapshot(after, before) && sameSnapshot(candPending.get(path), before))
       lost.push(`待定项.${path}退回原状态`);
+  }
+  const baseForeshadows = fieldOf(base, '动态伏笔');
+  const bestForeshadows = fieldOf(best.state, '动态伏笔');
+  const candForeshadows = fieldOf(candidate.state, '动态伏笔');
+  if (!sameSnapshot(bestForeshadows, baseForeshadows) && sameSnapshot(candForeshadows, baseForeshadows)) {
+    lost.push('动态伏笔退回原状态');
+  }
+  const foreshadowMapOf = state => {
+    const items = fieldOf(state, '动态伏笔');
+    return new Map((Array.isArray(items) ? items : []).map(item => [item?.伏笔ID, item]));
+  };
+  const baseFsMap = foreshadowMapOf(base), bestFsMap = foreshadowMapOf(best.state), candFsMap = foreshadowMapOf(candidate.state);
+  for (const id of new Set([...baseFsMap.keys(), ...bestFsMap.keys()])) {
+    const before = baseFsMap.get(id), after = bestFsMap.get(id), now = candFsMap.get(id);
+    if (sameSnapshot(after, before)) continue;
+    if (sameSnapshot(now, before)) {
+      lost.push(`动态伏笔.${id}退回原状态`);
+      continue;
+    }
+    if (isMap(after) && isMap(now)) {
+      const keys = new Set([...Object.keys(isMap(before) ? before : {}), ...Object.keys(after)]);
+      const fieldReverted = [...keys].some(key => {
+        const bVal = fieldOf(before, key), aVal = fieldOf(after, key), cVal = fieldOf(now, key);
+        return !sameSnapshot(aVal, bVal) && sameSnapshot(cVal, bVal);
+      });
+      if (fieldReverted) lost.push(`动态伏笔.${id}退回原状态`);
+    }
   }
   const baseLoop = fieldOf(base, '时间回溯'), bestLoop = fieldOf(best.state, '时间回溯'), candLoop = fieldOf(candidate.state, '时间回溯');
   if (!sameSnapshot(bestLoop, baseLoop) && sameSnapshot(candLoop, baseLoop)) lost.push('时间回溯退回原状态');
@@ -728,15 +818,18 @@ export function formatRepairHint({raw, failures = [], commands = []} = {}) {
   return parts.join('\n\n');
 }
 
-// 留空手动修补是否可走增量补记：须已有成功命令且失败不涉及时间/预设事件重排。
+// 留空手动修补是否可走增量补记：须已有成功命令且失败不涉及时间/预设事件/时间回溯重排。
 export function canIncrementalRepair(record) {
   if (!Array.isArray(record?.命令) || !record.命令.length) return false;
   const failures = record?.失败 ?? [];
   if (!failures.length) return false;
   return !failures.some(item =>
     item.命令 === '确认事件'
+    || item.命令 === '触发回溯'
+    || item.命令 === '设立存档点'
     || (item.命令 === '写场景' && /时间|纪年/.test(item.说明 ?? ''))
-    || (!Number.isSafeInteger(item.序号) && /时间|日期/.test(item.说明 ?? '')));
+    || (!Number.isSafeInteger(item.序号)
+      && /^(?:日期不合法|时间所引的事件不存在|时间早于当前|触发回溯|设立存档点)/.test(item.说明 ?? '')));
 }
 
 export function preservesWritten(beforeWritten = [], afterWritten = []) {
