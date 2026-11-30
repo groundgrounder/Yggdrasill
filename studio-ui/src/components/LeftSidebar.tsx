@@ -1,0 +1,336 @@
+import {useMemo, useState} from 'react';
+import {
+  ChevronDown,
+  ChevronRight,
+  FileText,
+  Folder,
+  FolderTree,
+  Layers,
+  Search,
+} from 'lucide-react';
+import {useStudioBridge} from '../bridge/context';
+import type {
+  CheckIssue,
+  DirectoryNode,
+  FileTreeResult,
+  SearchResult,
+  SemanticItem,
+} from '../bridge/types';
+import type {LeftTabId} from '../types/studio';
+
+export interface LeftSidebarProps {
+  fileTree: FileTreeResult | null;
+  issues: CheckIssue[];
+  activeFilePath: string | null;
+  activeTab: LeftTabId;
+  onChangeTab: (tab: LeftTabId) => void;
+  onOpenFile: (path: string, line?: number) => void;
+}
+
+interface IssueStats {
+  errors: number;
+  hints: number;
+}
+
+function addStats(map: Map<string, IssueStats>, key: string, level: '错误' | '提示') {
+  const cur = map.get(key) ?? {errors: 0, hints: 0};
+  if (level === '错误') cur.errors += 1;
+  else cur.hints += 1;
+  map.set(key, cur);
+}
+
+export function LeftSidebar({
+  fileTree,
+  issues,
+  activeFilePath,
+  activeTab,
+  onChangeTab,
+  onOpenFile,
+}: LeftSidebarProps) {
+  const bridge = useStudioBridge();
+  const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(() => new Set());
+  const [expandedNodes, setExpandedNodes] = useState<Set<string>>(() => new Set(['世界书', '世界书/设定', '世界书/历史']));
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchResult, setSearchResult] = useState<SearchResult | null>(null);
+  const [searching, setSearching] = useState(false);
+
+  const issueByPath = useMemo(() => {
+    const map = new Map<string, IssueStats>();
+    for (const item of issues) {
+      const target = item.项目路径 || (item.文件?.startsWith('世界书/') ? item.文件 : `世界书/${item.文件}`);
+      if (!target) continue;
+      addStats(map, target, item.级别);
+      const parts = target.split('/');
+      for (let i = 1; i < parts.length; i += 1) {
+        addStats(map, parts.slice(0, i).join('/'), item.级别);
+      }
+    }
+    return map;
+  }, [issues]);
+
+  const toggleGroup = (name: string) => {
+    setCollapsedGroups(prev => {
+      const next = new Set(prev);
+      if (next.has(name)) next.delete(name);
+      else next.add(name);
+      return next;
+    });
+  };
+
+  const toggleNode = (id: string) => {
+    setExpandedNodes(prev => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const handleSearch = async (query: string) => {
+    setSearchQuery(query);
+    const trimmed = query.trim();
+    if (!trimmed) {
+      setSearchResult(null);
+      return;
+    }
+    setSearching(true);
+    try {
+      const res = await bridge.searchFiles(trimmed);
+      setSearchResult(res);
+    } catch {
+      setSearchResult({query: trimmed, truncated: false, totalMatches: 0, matches: []});
+    } finally {
+      setSearching(false);
+    }
+  };
+
+  const getSemanticItemStats = (item: SemanticItem): IssueStats => {
+    if (item.path && !item.children) {
+      return issueByPath.get(item.path) ?? {errors: 0, hints: 0};
+    }
+    let errors = 0;
+    let hints = 0;
+    for (const child of item.children ?? []) {
+      const s = getSemanticItemStats(child);
+      errors += s.errors;
+      hints += s.hints;
+    }
+    return {errors, hints};
+  };
+
+  const renderDots = (stats: IssueStats | undefined) => {
+    if (!stats || (!stats.errors && !stats.hints)) return null;
+    return (
+      <span className="dot-indicators" title={`错误 ${stats.errors} · 提示 ${stats.hints}`}>
+        {stats.errors > 0 && <span className="dot-err" />}
+        {stats.hints > 0 && <span className="dot-warn" />}
+      </span>
+    );
+  };
+
+  const renderSemanticItem = (item: SemanticItem, depth = 0) => {
+    const isFolder = item.kind === 'folder' && item.children && item.children.length > 0;
+    const isOpen = expandedNodes.has(item.id);
+    const stats = getSemanticItemStats(item);
+    const isSelected = Boolean(item.path && item.path === activeFilePath);
+
+    return (
+      <div key={item.id}>
+        <button
+          type="button"
+          className={isSelected ? 'tree-row selected' : 'tree-row'}
+          style={{paddingLeft: 8 + depth * 14}}
+          onClick={() => {
+            if (isFolder) toggleNode(item.id);
+            if (item.path) onOpenFile(item.path);
+          }}
+          title={item.path ?? item.label}
+        >
+          <span className="tree-row-main">
+            {isFolder ? (
+              isOpen ? <ChevronDown size={13} /> : <ChevronRight size={13} />
+            ) : (
+              <FileText size={13} className="muted" />
+            )}
+            <span className="tree-label">{item.label}</span>
+          </span>
+          <span className="dot-indicators">
+            {renderDots(stats)}
+            {item.badge && <span className="muted" style={{fontSize: 11}}>{item.badge}</span>}
+          </span>
+        </button>
+        {isFolder && isOpen && item.children?.map(child => renderSemanticItem(child, depth + 1))}
+      </div>
+    );
+  };
+
+  const renderDirectoryNode = (node: DirectoryNode, depth = 0) => {
+    const isDir = node.kind === 'directory';
+    const isOpen = expandedNodes.has(node.path);
+    const stats = issueByPath.get(node.path);
+    const isSelected = !isDir && node.path === activeFilePath;
+
+    return (
+      <div key={node.path}>
+        <button
+          type="button"
+          className={isSelected ? 'tree-row selected' : 'tree-row'}
+          style={{paddingLeft: 8 + depth * 14}}
+          onClick={() => {
+            if (isDir) toggleNode(node.path);
+            else onOpenFile(node.path);
+          }}
+          title={node.path}
+        >
+          <span className="tree-row-main">
+            {isDir ? (
+              <>
+                {isOpen ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+                <Folder size={13} className="muted" />
+              </>
+            ) : (
+              <FileText size={13} className="muted" />
+            )}
+            <span className="tree-label">{node.name}</span>
+          </span>
+          {renderDots(stats)}
+        </button>
+        {isDir && isOpen && node.children?.map(child => renderDirectoryNode(child, depth + 1))}
+      </div>
+    );
+  };
+
+  return (
+    <aside className="studio-sidebar-left">
+      <div className="panel-tabs">
+        <button
+          type="button"
+          className={activeTab === 'semantic' ? 'panel-tab active' : 'panel-tab'}
+          onClick={() => onChangeTab('semantic')}
+        >
+          <Layers size={13} />
+          <span>语义结构</span>
+        </button>
+        <button
+          type="button"
+          className={activeTab === 'directory' ? 'panel-tab active' : 'panel-tab'}
+          onClick={() => onChangeTab('directory')}
+        >
+          <FolderTree size={13} />
+          <span>目录树</span>
+        </button>
+        <button
+          type="button"
+          className={activeTab === 'search' ? 'panel-tab active' : 'panel-tab'}
+          onClick={() => onChangeTab('search')}
+        >
+          <Search size={13} />
+          <span>搜索</span>
+        </button>
+      </div>
+
+      {activeTab === 'semantic' && (
+        <div className="panel-scroll">
+          {!fileTree ? (
+            <div className="empty-state">加载结构中…</div>
+          ) : (
+            fileTree.semantic.map(group => {
+              const collapsed = collapsedGroups.has(group.name);
+              const groupErrors = group.items.reduce((sum, item) => sum + getSemanticItemStats(item).errors, 0);
+              const groupHints = group.items.reduce((sum, item) => sum + getSemanticItemStats(item).hints, 0);
+              return (
+                <div key={group.name} className="tree-group">
+                  <button
+                    type="button"
+                    className="tree-group-header"
+                    onClick={() => toggleGroup(group.name)}
+                  >
+                    <span className="tree-row-main">
+                      {collapsed ? <ChevronRight size={13} /> : <ChevronDown size={13} />}
+                      <span>{group.name}</span>
+                    </span>
+                    <span className="dot-indicators">
+                      {renderDots({errors: groupErrors, hints: groupHints})}
+                      <span className="muted" style={{fontSize: 11}}>{group.count}</span>
+                    </span>
+                  </button>
+                  {!collapsed && group.items.length === 0 && (
+                    <div className="muted" style={{padding: '2px 24px', fontSize: 11.5}}>（空）</div>
+                  )}
+                  {!collapsed && group.items.map(item => renderSemanticItem(item, 0))}
+                </div>
+              );
+            })
+          )}
+        </div>
+      )}
+
+      {activeTab === 'directory' && (
+        <div className="panel-scroll">
+          {!fileTree ? (
+            <div className="empty-state">加载目录中…</div>
+          ) : (
+            fileTree.tree.map(node => renderDirectoryNode(node, 0))
+          )}
+        </div>
+      )}
+
+      {activeTab === 'search' && (
+        <div className="panel-scroll" style={{display: 'flex', flexDirection: 'column', gap: 8}}>
+          <input
+            type="search"
+            className="input"
+            placeholder="输入关键字全文检索…"
+            value={searchQuery}
+            onChange={e => {
+              void handleSearch(e.target.value);
+            }}
+          />
+          {searching && <div className="muted" style={{fontSize: 12}}>检索中…</div>}
+          {!searching && searchResult && (
+            <>
+              <div className="muted" style={{fontSize: 11.5}}>
+                共 {searchResult.totalMatches} 处匹配{searchResult.truncated ? '（已截断前 200 条）' : ''}
+              </div>
+              {searchResult.matches.length === 0 ? (
+                <div className="empty-state">未找到匹配项</div>
+              ) : (
+                <div style={{display: 'flex', flexDirection: 'column', gap: 4}}>
+                  {searchResult.matches.map((hit, idx) => (
+                    <button
+                      key={`${hit.path}:${hit.line}:${hit.column}:${idx}`}
+                      type="button"
+                      className="card"
+                      style={{
+                        textAlign: 'left',
+                        cursor: 'pointer',
+                        padding: '7px 8px',
+                      }}
+                      onClick={() => onOpenFile(hit.path, hit.line)}
+                    >
+                      <div className="mono" style={{fontSize: 11.5, color: 'var(--accent-text)'}}>
+                        {hit.path}:{hit.line}
+                      </div>
+                      <div
+                        className="muted"
+                        style={{
+                          fontSize: 11.5,
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
+                          marginTop: 2,
+                        }}
+                      >
+                        {hit.preview}
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      )}
+    </aside>
+  );
+}

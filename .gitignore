@@ -3,3 +3,7 @@ node_modules/
 # 角色卡打包与冒烟生成的派生产物，只留本地。
 adapter/dist/
 adapter/bundle.generated.json
+
+# 作者工坊前端构建与开发缓存，只留本地。
+studio-ui/dist/
+studio-ui/.vite/

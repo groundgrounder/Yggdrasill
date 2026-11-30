@@ -1,0 +1,250 @@
+import {useMemo, useState} from 'react';
+import {FileCode2} from 'lucide-react';
+import type {ViewSnapshot} from '../../bridge/types';
+
+export interface RolesViewProps {
+  snapshot: ViewSnapshot | null;
+  onOpenFile: (path: string) => void;
+}
+
+function toProjectPath(file: string): string {
+  return file.startsWith('世界书/') ? file : `世界书/${file}`;
+}
+
+export function RolesView({snapshot, onOpenFile}: RolesViewProps) {
+  const [query, setQuery] = useState('');
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+
+  const quoteByGroup = useMemo(() => {
+    const map = new Map<string, ViewSnapshot['台词统计']['按角色组'][number]>();
+    for (const item of snapshot?.台词统计.按角色组 ?? []) map.set(item.角色组ID, item);
+    return map;
+  }, [snapshot]);
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return (snapshot?.角色组 ?? []).filter(g => {
+      if (!q) return true;
+      return (
+        g.角色组ID.toLowerCase().includes(q)
+        || g.显示名.toLowerCase().includes(q)
+        || g.别名.some(a => a.toLowerCase().includes(q))
+        || (g.分类 ?? '').toLowerCase().includes(q)
+      );
+    });
+  }, [snapshot, query]);
+
+  if (!snapshot) return <div className="empty-state">正在加载角色汇总…</div>;
+
+  const selected = filtered.find(g => g.角色组ID === selectedId) ?? filtered[0] ?? null;
+
+  return (
+    <div className="view-container">
+      <div className="view-header">
+        <div>
+          <h2 className="view-title">角色汇总</h2>
+          <div className="muted" style={{fontSize: 12}}>
+            共 {snapshot.角色组.length} 个角色组 · {snapshot.元数据.计数.档案} 份分期档案
+          </div>
+        </div>
+        <input
+          type="search"
+          className="input"
+          style={{maxWidth: 260}}
+          placeholder="搜索角色名 / ID / 别名 / 分类…"
+          value={query}
+          onChange={e => setQuery(e.target.value)}
+        />
+      </div>
+
+      {filtered.length === 0 ? (
+        <div className="empty-state">没有匹配的角色组</div>
+      ) : (
+        <div style={{display: 'grid', gridTemplateColumns: 'minmax(220px, 280px) 1fr', gap: 12, minHeight: 0}}>
+          <div style={{display: 'flex', flexDirection: 'column', gap: 6}}>
+            {filtered.map(group => {
+              const qStats = quoteByGroup.get(group.角色组ID);
+              const isSelected = selected?.角色组ID === group.角色组ID;
+              return (
+                <button
+                  key={group.角色组ID}
+                  type="button"
+                  className="card"
+                  style={{
+                    textAlign: 'left',
+                    cursor: 'pointer',
+                    padding: '9px 10px',
+                    borderColor: isSelected ? 'var(--accent)' : undefined,
+                  }}
+                  onClick={() => setSelectedId(group.角色组ID)}
+                >
+                  <div style={{display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6}}>
+                    <strong>{group.显示名}</strong>
+                    <span className={group.默认启用 ? 'badge badge-accent' : 'badge'}>
+                      {group.默认启用 ? '默认启用' : '默认停用'}
+                    </span>
+                  </div>
+                  <div className="muted" style={{fontSize: 11.5, marginTop: 3}}>
+                    ID：{group.角色组ID} · 档案 {group.档案.length} · 变化 {group.事件变化.length}
+                    {qStats ? ` · 台词 ${qStats.候选台词总数}` : ''}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+
+          {selected && (
+            <div style={{display: 'flex', flexDirection: 'column', gap: 12}}>
+              <div className="card" style={{display: 'flex', flexDirection: 'column', gap: 8}}>
+                <div style={{display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8}}>
+                  <div>
+                    <strong style={{fontSize: 15}}>{selected.显示名}</strong>
+                    <span className="muted mono" style={{marginLeft: 8}}>{selected.角色组ID}</span>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={() => onOpenFile(toProjectPath(selected.文件))}
+                  >
+                    <FileCode2 size={13} />
+                    <span>打开 角色组.yaml</span>
+                  </button>
+                </div>
+                <div className="muted" style={{fontSize: 12}}>
+                  分类：{selected.分类 ?? '未分类'} · 初始所在：{selected.初始所在 ?? '未设'} ·
+                  初始化：{selected.初始化方式 ?? '默认'} · 默认版本：{selected.默认版本}
+                  {selected.别名.length ? ` · 别名：${selected.别名.join('、')}` : ''}
+                </div>
+
+                {selected.版本.length > 0 && (
+                  <div style={{display: 'flex', flexWrap: 'wrap', gap: 6}}>
+                    {selected.版本.map(ver => (
+                      <span key={ver.版本ID} className="badge">
+                        版本：{ver.显示名}（{ver.版本ID}）
+                      </span>
+                    ))}
+                  </div>
+                )}
+
+                {(() => {
+                  const qStats = quoteByGroup.get(selected.角色组ID);
+                  if (!qStats) return null;
+                  return (
+                    <div className="stat-row">
+                      <div className="stat-card">
+                        <div className="stat-label">角色位置</div>
+                        <div className="stat-value">{qStats.角色位置数}</div>
+                      </div>
+                      <div className="stat-card">
+                        <div className="stat-label">候选台词</div>
+                        <div className="stat-value">{qStats.候选台词总数}</div>
+                      </div>
+                      <div className="stat-card">
+                        <div className="stat-label">原台词</div>
+                        <div className="stat-value">
+                          {qStats.原台词数}（{(qStats.原台词占比 * 100).toFixed(1)}%）
+                        </div>
+                      </div>
+                      <div className="stat-card">
+                        <div className="stat-label">作者台词</div>
+                        <div className="stat-value">{qStats.作者台词数}</div>
+                      </div>
+                    </div>
+                  );
+                })()}
+              </div>
+
+              <div className="card" style={{display: 'flex', flexDirection: 'column', gap: 10}}>
+                <strong>分期档案（{selected.档案.length}）</strong>
+                {selected.档案.map(profile => (
+                  <div
+                    key={profile.档案ID}
+                    style={{
+                      padding: 10,
+                      border: '1px solid var(--border)',
+                      borderRadius: 6,
+                      background: 'var(--bg-surface)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 6,
+                    }}
+                  >
+                    <div style={{display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8}}>
+                      <div>
+                        <strong>{profile.档案ID}</strong>
+                        {profile.默认 && <span className="badge badge-accent" style={{marginLeft: 6}}>默认档案</span>}
+                        {profile.前置档案 && <span className="badge" style={{marginLeft: 6}}>前置：{profile.前置档案}</span>}
+                      </div>
+                      <div style={{display: 'flex', gap: 4}}>
+                        {Object.entries(profile.文档).map(([docName, docInfo]) => (
+                          <button
+                            key={docName}
+                            type="button"
+                            className="btn"
+                            onClick={() => onOpenFile(toProjectPath(docInfo.文件))}
+                          >
+                            <FileCode2 size={12} />
+                            <span>{docName}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    {profile.初始能力 && (
+                      <div className="muted mono" style={{fontSize: 11.5}}>
+                        初始能力：{JSON.stringify(profile.初始能力)}
+                      </div>
+                    )}
+                    {profile.初始装备 && profile.初始装备.length > 0 && (
+                      <div className="muted mono" style={{fontSize: 11.5}}>
+                        初始装备：{profile.初始装备.map(eq => String(eq.装备ID ?? JSON.stringify(eq))).join('、')}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+
+              <div className="card" style={{display: 'flex', flexDirection: 'column', gap: 8}}>
+                <strong>事件驱动变化（{selected.事件变化.length}）</strong>
+                {selected.事件变化.length === 0 ? (
+                  <div className="muted" style={{fontSize: 12}}>暂无事件写入此角色的变化</div>
+                ) : (
+                  <table className="table">
+                    <thead>
+                      <tr>
+                        <th>事件</th>
+                        <th>分支</th>
+                        <th>路径</th>
+                        <th>操作</th>
+                        <th>值</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {selected.事件变化.map((row, idx) => (
+                        <tr key={`${row.事件ID}:${row.分支ID}:${row.序号}:${idx}`}>
+                          <td>
+                            <button
+                              type="button"
+                              className="btn btn-ghost"
+                              style={{padding: '1px 4px'}}
+                              onClick={() => onOpenFile(toProjectPath(row.文件))}
+                            >
+                              {row.事件标题}
+                            </button>
+                          </td>
+                          <td className="mono">{row.分支ID}</td>
+                          <td className="mono">{row.路径}</td>
+                          <td>{row.操作 ?? '—'}</td>
+                          <td className="mono">{JSON.stringify(row.值)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
