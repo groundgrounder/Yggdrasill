@@ -109,10 +109,56 @@ test('R1 Linux xdg-portal 文件对话框守卫：Linux 端禁用默认 gtk3 并
     'Linux 端 tauri-plugin-dialog 须启用 xdg-portal 特性',
   );
 
-  // 3. 非 Linux 目标段保留默认 tauri-plugin-dialog = "2"（macOS 原生面板）
+  // 3. 非 Linux 目标段保留默认 tauri-plugin-dialog = "2"（macOS / Windows 原生面板）
   const nonLinuxMatch = cargoToml.match(
     /\[target\.'cfg\(not\(target_os\s*=\s*"linux"\)\)'\.dependencies\]([\s\S]*?)(?:\n\[|$)/,
   );
-  assert.ok(nonLinuxMatch, 'Cargo.toml 须声明非 Linux 依赖段以保留 macOS 原生文件面板');
+  assert.ok(nonLinuxMatch, 'Cargo.toml 须声明非 Linux 依赖段以保留 macOS / Windows 原生文件面板');
   assert.match(nonLinuxMatch[1], /^\s*tauri-plugin-dialog\s*=\s*"2"/m);
+});
+
+test('M3C Windows icon.ico 合法性与 tauri.conf.json 三端打包目标守卫', async () => {
+  // 1. 校验 app/src-tauri/icons/icon.ico 魔数、帧数与 PNG-in-ICO 各尺寸编码
+  const icoPath = path.join(APP_ROOT, 'src-tauri', 'icons', 'icon.ico');
+  const ico = await fs.readFile(icoPath);
+  assert.ok(ico.length >= 6 + 16 * 3, 'icon.ico 体积过小');
+  assert.deepEqual([...ico.subarray(0, 4)], [0x00, 0x00, 0x01, 0x00], 'icon.ico 魔数须为 00 00 01 00');
+
+  const count = ico.readUInt16LE(4);
+  assert.ok(count >= 3, `icon.ico 至少须包含 3 帧（32/128/256），实际 ${count}`);
+
+  const pngMagic = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const decodedSizes = new Set();
+  for (let i = 0; i < count; i += 1) {
+    const base = 6 + i * 16;
+    const rawW = ico.readUInt8(base);
+    const rawH = ico.readUInt8(base + 1);
+    const width = rawW === 0 ? 256 : rawW;
+    const height = rawH === 0 ? 256 : rawH;
+    const bytesInRes = ico.readUInt32LE(base + 8);
+    const imageOffset = ico.readUInt32LE(base + 12);
+
+    assert.ok(bytesInRes > 24, `第 ${i} 帧体积异常：${bytesInRes}`);
+    assert.ok(imageOffset + bytesInRes <= ico.length, `第 ${i} 帧偏移越界`);
+    const payload = ico.subarray(imageOffset, imageOffset + bytesInRes);
+    assert.equal(payload.subarray(0, 8).equals(pngMagic), true, `第 ${i} 帧须为合法 PNG 数据`);
+    assert.equal(payload.readUInt32BE(16), width, `第 ${i} 帧宽度与 PNG IHDR 不一致`);
+    assert.equal(payload.readUInt32BE(20), height, `第 ${i} 帧高度与 PNG IHDR 不一致`);
+    decodedSizes.add(`${width}x${height}`);
+  }
+  assert.equal(decodedSizes.has('32x32'), true, 'icon.ico 须包含 32x32 帧');
+  assert.equal(decodedSizes.has('128x128'), true, 'icon.ico 须包含 128x128 帧');
+  assert.equal(decodedSizes.has('256x256'), true, 'icon.ico 须包含 256x256 帧（宽高字段编码为 0）');
+
+  // 2. 校验 tauri.conf.json 包含 icons/icon.ico 与全部三端目标
+  const tauriConf = JSON.parse(
+    await fs.readFile(path.join(APP_ROOT, 'src-tauri', 'tauri.conf.json'), 'utf8'),
+  );
+  const icons = Array.isArray(tauriConf?.bundle?.icon) ? tauriConf.bundle.icon : [];
+  assert.equal(icons.includes('icons/icon.ico'), true, 'tauri.conf.json bundle.icon 须包含 icons/icon.ico');
+  assert.deepEqual(
+    tauriConf?.bundle?.targets,
+    ['deb', 'appimage', 'dmg', 'app', 'nsis', 'msi'],
+    'tauri.conf.json bundle.targets 须完整覆盖 Linux / macOS / Windows 三端目标',
+  );
 });

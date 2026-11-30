@@ -30,8 +30,17 @@ jobs:
             os: macos-14
             platform: macos
             bundles: app,dmg
+          - label: Windows x64
+            os: windows-latest
+            platform: windows
+            bundles: nsis,msi
 
     steps:
+      - name: Preserve LF line endings on Windows checkout
+        if: matrix.platform == 'windows'
+        shell: bash
+        run: git config --global core.autocrlf false
+
       - name: Checkout repository
         uses: actions/checkout@v4
 
@@ -52,6 +61,7 @@ jobs:
 
       - name: Install Linux Tauri system libraries
         if: matrix.platform == 'linux'
+        shell: bash
         run: |
           sudo apt-get update
           sudo apt-get install -y \
@@ -64,31 +74,37 @@ jobs:
             libsoup-3.0-dev
 
       - name: Install dependencies (root, studio-ui, app)
+        shell: bash
         run: |
           npm ci
           npm --prefix studio-ui ci
           npm --prefix app ci
 
       - name: Verify studio-ui gates
+        shell: bash
         run: |
           npm --prefix studio-ui run typecheck
           npm --prefix studio-ui run build
           npm --prefix studio-ui test
 
       - name: Verify app frontend gates and zero-Node engine tests
+        shell: bash
         run: |
+          npm --prefix app run prepare:assets
           npm --prefix app run typecheck
           npm --prefix app test
           npm --prefix app run build
 
       - name: Verify Rust formatting, clippy, and unit tests
         working-directory: app/src-tauri
+        shell: bash
         run: |
           cargo fmt --check
           cargo clippy --all-targets -- -D warnings
           cargo test
 
       - name: Build Tauri bundles (${{ matrix.bundles }})
+        shell: bash
         env:
           APPIMAGE_EXTRACT_AND_RUN: "1"
         run: npm --prefix app run tauri -- build --bundles ${{ matrix.bundles }}
@@ -102,4 +118,6 @@ jobs:
             app/src-tauri/target/release/bundle/appimage/*.AppImage
             app/src-tauri/target/release/bundle/dmg/*.dmg
             app/src-tauri/target/release/bundle/macos/*.app
+            app/src-tauri/target/release/bundle/nsis/*.exe
+            app/src-tauri/target/release/bundle/msi/*.msi
           if-no-files-found: error

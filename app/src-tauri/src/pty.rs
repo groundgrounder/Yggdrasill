@@ -96,13 +96,18 @@ pub struct PtyManager {
 }
 
 fn fallback_home_dir() -> PathBuf {
-    if let Ok(home) = std::env::var("HOME") {
-        let p = PathBuf::from(home);
-        if p.is_dir() {
-            return p;
+    for key in ["HOME", "USERPROFILE"] {
+        if let Ok(home) = std::env::var(key) {
+            let trimmed = home.trim();
+            if !trimmed.is_empty() {
+                let p = PathBuf::from(trimmed);
+                if p.is_dir() {
+                    return p;
+                }
+            }
         }
     }
-    std::env::current_dir().unwrap_or_else(|_| PathBuf::from("/"))
+    std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))
 }
 
 impl PtyManager {
@@ -198,10 +203,11 @@ impl PtyManager {
         }
 
         let sessions_ref = Arc::clone(&self.sessions);
-        let sid_for_thread = session_id.clone();
+        let sid_for_reader = session_id.clone();
+        let sid_for_waiter = session_id.clone();
 
-        thread::Builder::new()
-            .name(format!("ygg-pty-{}", &session_id[4..12]))
+        let reader_handle = thread::Builder::new()
+            .name(format!("ygg-pty-r-{}", &session_id[4..12]))
             .spawn(move || {
                 let mut decoder = Utf8StreamDecoder::default();
                 let mut buf = [0u8; 4096];
@@ -211,7 +217,7 @@ impl PtyManager {
                         Ok(n) => {
                             let text = decoder.push(&buf[..n]);
                             if !text.is_empty() {
-                                on_data(sid_for_thread.clone(), text);
+                                on_data(sid_for_reader.clone(), text);
                             }
                         }
                         Err(_) => break,
@@ -219,17 +225,8 @@ impl PtyManager {
                 }
                 let tail = decoder.finish();
                 if !tail.is_empty() {
-                    on_data(sid_for_thread.clone(), tail);
+                    on_data(sid_for_reader, tail);
                 }
-
-                let exit_code = match child.wait() {
-                    Ok(status) => status.exit_code() as i32,
-                    Err(_) => -1,
-                };
-                if let Ok(mut guard) = sessions_ref.lock() {
-                    guard.remove(&sid_for_thread);
-                }
-                on_exit(sid_for_thread, exit_code);
             })
             .map_err(|e| {
                 if let Ok(mut guard) = self.sessions.lock() {
@@ -238,6 +235,32 @@ impl PtyManager {
                     }
                 }
                 AppError::internal(format!("启动 PTY 读取线程失败：{e}"), "pty.thread_failed")
+            })?;
+
+        thread::Builder::new()
+            .name(format!("ygg-pty-w-{}", &session_id[4..12]))
+            .spawn(move || {
+                let exit_code = match child.wait() {
+                    Ok(status) => status.exit_code() as i32,
+                    Err(_) => -1,
+                };
+                // 在 Windows ConPTY 下需先释放 master（触发 ClosePseudoConsole）以通知读取管道 EOF；
+                // Unix 下 reader 持有独立 dup fd，释放 master 不影响读完残余输出缓冲。
+                let removed = sessions_ref
+                    .lock()
+                    .ok()
+                    .and_then(|mut guard| guard.remove(&sid_for_waiter));
+                drop(removed);
+                let _ = reader_handle.join();
+                on_exit(sid_for_waiter, exit_code);
+            })
+            .map_err(|e| {
+                if let Ok(mut guard) = self.sessions.lock() {
+                    if let Some(mut handle) = guard.remove(&session_id) {
+                        let _ = handle.killer.kill();
+                    }
+                }
+                AppError::internal(format!("启动 PTY 回收线程失败：{e}"), "pty.thread_failed")
             })?;
 
         Ok(TerminalSession { id: session_id })
@@ -336,6 +359,7 @@ mod tests {
         assert_eq!(rebuilt, sample);
     }
 
+    #[cfg(not(target_os = "windows"))]
     #[test]
     fn real_pty_io_utf8_resize_exit_code_and_kill_cleanup() {
         let mgr = PtyManager::new();
@@ -416,9 +440,101 @@ mod tests {
         mgr.kill(&long_session.id).expect("kill");
         assert_eq!(mgr.active_count(), 0);
 
-        // 读取线程在 child.wait() 回收子进程后触发 exit 回调
+        // 回收线程在 child.wait() 回收子进程后触发 exit 回调
         let _ = rx_kill_exit
             .recv_timeout(Duration::from_secs(5))
+            .expect("killed child should be reaped cleanly");
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn real_pty_io_utf8_resize_exit_code_and_kill_cleanup() {
+        let mgr = PtyManager::new();
+        let profiles = default_profiles();
+
+        // 1. 真实 ConPTY 启动 cmd.exe /C，先 resize 再经 stdin 写入触发输出与退出码 7
+        let (tx_data, rx_data) = mpsc::channel::<String>();
+        let (tx_exit, rx_exit) = mpsc::channel::<i32>();
+
+        let session = mgr
+            .spawn(
+                &PtySpawnOptions {
+                    cols: Some(80),
+                    rows: Some(24),
+                    command: Some("cmd.exe".to_string()),
+                    args: Some(vec![
+                        "/Q".to_string(),
+                        "/C".to_string(),
+                        "set /p ygg_in= & echo YGG_PTY_WIN_OK & exit 7".to_string(),
+                    ]),
+                    cwd: None,
+                    profile_id: None,
+                },
+                &profiles,
+                None,
+                move |_sid, chunk| {
+                    let _ = tx_data.send(chunk);
+                },
+                move |_sid, code| {
+                    let _ = tx_exit.send(code);
+                },
+            )
+            .expect("spawn cmd.exe");
+
+        mgr.resize(&session.id, 110, 32).expect("resize");
+        mgr.write(&session.id, "go\r\n").expect("write");
+
+        let exit_code = rx_exit
+            .recv_timeout(Duration::from_secs(10))
+            .expect("should receive exit code");
+        assert_eq!(exit_code, 7);
+
+        let mut output = String::new();
+        while let Ok(chunk) = rx_data.try_recv() {
+            output.push_str(&chunk);
+        }
+        assert!(
+            output.contains("YGG_PTY_WIN_OK"),
+            "Windows ConPTY 回读输出应包含标记，实际：{output:?}"
+        );
+
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while mgr.active_count() > 0 && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(20));
+        }
+        assert_eq!(mgr.active_count(), 0);
+
+        // 2. 启动常驻 cmd.exe /C 并验证主动 kill 回收（无残留子进程）
+        let (tx_kill_exit, rx_kill_exit) = mpsc::channel::<i32>();
+        let long_session = mgr
+            .spawn(
+                &PtySpawnOptions {
+                    cols: Some(80),
+                    rows: Some(24),
+                    command: Some("cmd.exe".to_string()),
+                    args: Some(vec![
+                        "/Q".to_string(),
+                        "/C".to_string(),
+                        "set /p ygg_wait=".to_string(),
+                    ]),
+                    cwd: None,
+                    profile_id: None,
+                },
+                &profiles,
+                None,
+                |_sid, _chunk| {},
+                move |_sid, code| {
+                    let _ = tx_kill_exit.send(code);
+                },
+            )
+            .expect("spawn waiting cmd.exe");
+
+        assert_eq!(mgr.active_count(), 1);
+        mgr.kill(&long_session.id).expect("kill");
+        assert_eq!(mgr.active_count(), 0);
+
+        let _ = rx_kill_exit
+            .recv_timeout(Duration::from_secs(10))
             .expect("killed child should be reaped cleanly");
     }
 }

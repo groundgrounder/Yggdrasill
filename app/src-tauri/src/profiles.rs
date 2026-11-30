@@ -58,6 +58,35 @@ pub fn default_profiles() -> Vec<TerminalProfile> {
     ]
 }
 
+#[cfg(target_os = "windows")]
+fn find_executable_in_path(exe_name: &str) -> Option<String> {
+    let path_var = std::env::var_os("PATH")?;
+    for dir in std::env::split_paths(&path_var) {
+        let candidate = dir.join(exe_name);
+        if candidate.is_file() {
+            return Some(candidate.to_string_lossy().into_owned());
+        }
+    }
+    None
+}
+
+#[cfg(target_os = "windows")]
+fn default_shell_command() -> String {
+    for candidate in ["pwsh.exe", "powershell.exe"] {
+        if let Some(found) = find_executable_in_path(candidate) {
+            return found;
+        }
+    }
+    if let Ok(comspec) = std::env::var("COMSPEC") {
+        let trimmed = comspec.trim();
+        if !trimmed.is_empty() && Path::new(trimmed).is_file() {
+            return trimmed.to_string();
+        }
+    }
+    "cmd.exe".to_string()
+}
+
+#[cfg(not(target_os = "windows"))]
 fn default_shell_command() -> String {
     if let Ok(shell) = std::env::var("SHELL") {
         let trimmed = shell.trim();

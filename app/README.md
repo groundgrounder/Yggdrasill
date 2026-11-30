@@ -1,11 +1,11 @@
-# Yggdrasill Studio 桌面端（Tauri 2 · macOS / Linux）
+# Yggdrasill Studio 桌面端（Tauri 2 · Windows / macOS / Linux）
 
 Yggdrasill 作者工坊独立桌面应用，采用 **Rust 原生安全 I/O + WebView 内嵌纯 JS 域引擎 + 离线 `esbuild-wasm`** 架构。
 
 ## 零 Node.js 运行说明
 
-- 编译完成后的桌面安装包（Linux `.deb` / `.AppImage`、macOS `.app` / `.dmg`）**不依赖也不探测宿主机 Node.js**，终端用户未安装 Node.js 亦可离线使用全部编辑、实时检查、世界主树/局部关系/如果/上下文预览、外观主题校验、全库快照回滚、一键角色卡打包（`esbuild-wasm`）与成品卡只读/解包能力。
-- Linux 端文件/目录选择对话框经 `xdg-desktop-portal`（纯 Rust `rfd/xdg-portal` D-Bus 门户）调用系统原生门户，不再调用 `gtk_file_chooser_native_new` 也不依赖 `gtk+3` FileChooser GSettings schema（`org.gtk.Settings.FileChooser`），可在 NixOS / Wayland / Niri / KDE / GNOME 下直接运行无崩溃；macOS 端继续使用原生 `NSOpenPanel` / `NSSavePanel`。
+- 编译完成后的桌面安装包（Linux `.deb` / `.AppImage`、macOS `.app` / `.dmg`、Windows `.exe` NSIS / `.msi`）**不依赖也不探测宿主机 Node.js**，终端用户未安装 Node.js 亦可离线使用全部编辑、实时检查、世界主树/局部关系/如果/上下文预览、外观主题校验、全库快照回滚、一键角色卡打包（`esbuild-wasm`）与成品卡只读/解包能力。
+- Linux 端文件/目录选择对话框经 `xdg-desktop-portal`（纯 Rust `rfd/xdg-portal` D-Bus 门户）调用系统原生门户，不再调用 `gtk_file_chooser_native_new` 也不依赖 `gtk+3` FileChooser GSettings schema（`org.gtk.Settings.FileChooser`），可在 NixOS / Wayland / Niri / KDE / GNOME 下直接运行无崩溃；macOS 端继续使用原生 `NSOpenPanel` / `NSSavePanel`；Windows 端使用原生文件对话框（`IFileDialog`）与系统 ConPTY 内置终端（按序探测 `pwsh.exe` / `powershell.exe` / `%COMSPEC%` / `cmd.exe`）。
 - 打包所需的 `esbuild.wasm` 与 40 份程序源文件在构建期通过 `npm run prepare:assets` 本地采集并嵌入应用资源，运行期零外链、零 CDN 访问。
 - 仅在开发或自行源码编译时需要 Node.js >= 20 与 Rust 工具链。
 
@@ -40,6 +40,10 @@ sudo apt-get install -y \
 
 需安装 Xcode Command Line Tools 与 Rust 工具链（`rustup`）。
 
+### Windows
+
+需安装 Visual Studio C++ Build Tools（MSVC）、Microsoft Edge WebView2 Runtime（Windows 11 默认内置）与 Rust 工具链（`rustup`）。
+
 ## 本地开发与验证命令
 
 ```sh
@@ -63,7 +67,7 @@ cargo --manifest-path app/src-tauri/Cargo.toml test
 ## 发布构建命令
 
 ```sh
-# 仅编译独立 Linux/macOS release 二进制（内嵌 app/dist/ 与 esbuild.wasm）
+# 仅编译独立 Windows/macOS/Linux release 二进制（内嵌 app/dist/ 与 esbuild.wasm）
 npm --prefix app run build
 cargo --manifest-path app/src-tauri/Cargo.toml build --release --features tauri/custom-protocol
 
@@ -72,11 +76,20 @@ npm --prefix app run tauri -- build --bundles deb,appimage
 
 # 产出 macOS 安装包（.app / .dmg，无签名本地构建）
 npm --prefix app run tauri -- build --bundles app,dmg
+
+# 产出 Windows x64 安装包（NSIS .exe / WiX .msi）
+npm --prefix app run tauri -- build --bundles nsis,msi
 ```
+
+GitHub Actions 工作流 `.github/workflows/studio-app.yml` 在 `push` 到 `main`、PR 与手动 `workflow_dispatch` 时自动并行构建并归档三端产物：
+
+- `yggdrasill-studio-linux`（`ubuntu-24.04`：`.deb` / `.AppImage`）
+- `yggdrasill-studio-macos`（`macos-14`：`.app` / `.dmg`）
+- `yggdrasill-studio-windows`（`windows-latest`：NSIS `.exe` / WiX `.msi`）
 
 ## 快捷键清单
 
-| 快捷键（Linux / macOS） | 功能 |
+| 快捷键（Windows / Linux / macOS） | 功能 |
 |---|---|
 | `Ctrl+S` / `Cmd+S` | 保存当前编辑器文件并实时触发世界书检查 |
 | `Ctrl+P` / `Cmd+P` | 打开快速文件跳转面板 |

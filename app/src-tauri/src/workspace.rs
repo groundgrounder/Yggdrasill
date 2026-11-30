@@ -177,8 +177,41 @@ pub fn sha256_bytes(data: &[u8]) -> String {
     hex::encode(hasher.finalize())
 }
 
+/// 剥离 Windows `fs::canonicalize()` 产生的逐字路径前缀（`\\?\UNC\` -> `\\`、`\\?\` -> 空串），
+/// 供对外展示与 `recent.json` 持久化使用；普通路径与 Unix 路径原样返回。
+pub fn display_clean_path(path: &Path) -> String {
+    let raw = path.to_string_lossy();
+    if let Some(unc) = raw.strip_prefix(r"\\?\UNC\") {
+        format!(r"\\{unc}")
+    } else if let Some(stripped) = raw.strip_prefix(r"\\?\") {
+        stripped.to_string()
+    } else {
+        raw.into_owned()
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn normalized_compare_components(path: &Path) -> Vec<String> {
+    let cleaned = display_clean_path(path);
+    Path::new(&cleaned)
+        .components()
+        .map(|c| c.as_os_str().to_string_lossy().to_lowercase())
+        .collect()
+}
+
 pub fn is_inside_path(parent: &Path, child: &Path) -> bool {
-    child == parent || child.starts_with(parent)
+    #[cfg(target_os = "windows")]
+    {
+        let parent_comps = normalized_compare_components(parent);
+        let child_comps = normalized_compare_components(child);
+        !parent_comps.is_empty()
+            && child_comps.len() >= parent_comps.len()
+            && child_comps[..parent_comps.len()] == parent_comps[..]
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        child == parent || child.starts_with(parent)
+    }
 }
 
 pub fn canonicalize_with_existing_ancestor(path: &Path) -> PathBuf {
@@ -206,6 +239,30 @@ pub fn canonicalize_with_existing_ancestor(path: &Path) -> PathBuf {
     }
 }
 
+fn rename_replace(tmp_path: &Path, target: &Path) -> std::io::Result<()> {
+    #[cfg(target_os = "windows")]
+    {
+        for attempt in 0..5u8 {
+            match fs::rename(tmp_path, target) {
+                Ok(()) => return Ok(()),
+                Err(err)
+                    if attempt < 4
+                        && (err.kind() == std::io::ErrorKind::PermissionDenied
+                            || matches!(err.raw_os_error(), Some(5 | 32))) =>
+                {
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                }
+                Err(err) => return Err(err),
+            }
+        }
+        fs::rename(tmp_path, target)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        fs::rename(tmp_path, target)
+    }
+}
+
 /// 同目录临时文件 + `sync_all` + `rename` 原子落盘。
 pub fn atomic_write_bytes(target: &Path, data: &[u8]) -> Result<(), AppError> {
     let parent = target
@@ -229,7 +286,7 @@ pub fn atomic_write_bytes(target: &Path, data: &[u8]) -> Result<(), AppError> {
             .map_err(|e| AppError::internal(format!("同步落盘失败：{e}"), "file.tmp_sync"))?;
         drop(file);
 
-        fs::rename(&tmp_path, target)
+        rename_replace(&tmp_path, target)
             .map_err(|e| AppError::internal(format!("原子替换目标文件失败：{e}"), "file.rename"))?;
         Ok(())
     })();
@@ -682,12 +739,13 @@ pub fn record_recent_workspace(
     name: &str,
     mode: &str,
 ) -> Result<Vec<RecentWorkspaceItem>, AppError> {
+    let clean_path = display_clean_path(Path::new(path));
     let mut items = load_recent_workspaces(app_data_dir);
-    items.retain(|item| !(item.path == path && item.mode == mode));
+    items.retain(|item| !(item.path == clean_path && item.mode == mode));
     items.insert(
         0,
         RecentWorkspaceItem {
-            path: path.to_string(),
+            path: clean_path,
             name: name.to_string(),
             mode: mode.to_string(),
             opened_at: Utc::now().to_rfc3339(),
@@ -733,7 +791,7 @@ pub fn workspace_meta_from_state(ws: &WorkspaceState) -> Option<OpenedWorkspaceM
             project_name,
             readonly_reason,
         } => {
-            let path_str = card_path.to_string_lossy().into_owned();
+            let path_str = display_clean_path(card_path);
             Some(OpenedWorkspaceMeta {
                 mode: "card".to_string(),
                 path: path_str.clone(),
@@ -756,8 +814,8 @@ pub fn workspace_meta_from_state(ws: &WorkspaceState) -> Option<OpenedWorkspaceM
             readonly_reason,
         } => {
             let (has_face, has_appearance, has_settings) = detect_workspace_flags(project_root);
-            let root_str = project_root.to_string_lossy().into_owned();
-            let wb_str = worldbook_path.to_string_lossy().into_owned();
+            let root_str = display_clean_path(project_root);
+            let wb_str = display_clean_path(worldbook_path);
             Some(OpenedWorkspaceMeta {
                 mode: "directory".to_string(),
                 path: root_str.clone(),
@@ -837,7 +895,7 @@ pub fn open_workspace_native(
             .to_string();
         let readonly_reason =
             "成品卡只读模式不支持编辑、格式化或快照回滚，请先解包为本地目录".to_string();
-        let recent_path = card_path.to_string_lossy().into_owned();
+        let recent_path = display_clean_path(&card_path);
         let ws = WorkspaceState::Card {
             card_path,
             project_name,
@@ -886,7 +944,7 @@ pub fn open_workspace_native(
         .filter(|s| !s.is_empty())
         .unwrap_or("Yggdrasill")
         .to_string();
-    let recent_path = project_root.to_string_lossy().into_owned();
+    let recent_path = display_clean_path(&project_root);
     let ws = WorkspaceState::Directory {
         project_root,
         worldbook_path,
@@ -943,8 +1001,8 @@ pub fn read_workspace_bundle(
 
     let (has_face, has_appearance, has_settings) = detect_workspace_flags(&real_project);
     Ok(WorkspaceBundle {
-        project_root: real_project.to_string_lossy().into_owned(),
-        worldbook_path: real_worldbook.to_string_lossy().into_owned(),
+        project_root: display_clean_path(&real_project),
+        worldbook_path: display_clean_path(&real_worldbook),
         worldbook_rel_prefix: "世界书".to_string(),
         project_name: project_name.to_string(),
         readonly,
@@ -1016,7 +1074,7 @@ pub fn read_card_bytes(card_path: &str) -> Result<CardBytesResult, AppError> {
         .to_string();
 
     Ok(CardBytesResult {
-        path: real_path.to_string_lossy().into_owned(),
+        path: display_clean_path(&real_path),
         name,
         size,
         sha256,
@@ -1055,7 +1113,7 @@ pub fn write_pack_output(
             return Err(AppError::bad_request(
                 format!(
                     "打包输出路径为目录或符号链接，拒绝覆盖：{}",
-                    target.display()
+                    display_clean_path(&target)
                 ),
                 "pack.invalid_output",
             ));
@@ -1066,7 +1124,7 @@ pub fn write_pack_output(
     atomic_write_bytes(&target, bytes)?;
     let final_path = fs::canonicalize(&target).unwrap_or(target);
     Ok(WritePackOutputResult {
-        output_path: final_path.to_string_lossy().into_owned(),
+        output_path: display_clean_path(&final_path),
         bytes: bytes.len(),
         sha256: sha256_bytes(bytes),
     })
@@ -1214,7 +1272,10 @@ pub fn write_unpacked_files(
         Ok(meta) => {
             if meta.file_type().is_symlink() || !meta.is_dir() {
                 return Err(AppError::bad_request(
-                    format!("输出路径已存在且不是普通目录：{}", resolved_out.display()),
+                    format!(
+                        "输出路径已存在且不是普通目录：{}",
+                        display_clean_path(&resolved_out)
+                    ),
                     "unpack.invalid_output",
                 ));
             }
@@ -1228,7 +1289,7 @@ pub fn write_unpacked_files(
                 return Err(AppError::bad_request(
                     format!(
                         "输出目录非空，未写入任何文件（如需覆盖还原文件请勾选强制覆写）：{}",
-                        resolved_out.display()
+                        display_clean_path(&resolved_out)
                     ),
                     "unpack.exists",
                 ));
@@ -1284,7 +1345,7 @@ pub fn write_unpacked_files(
     written_files.sort();
 
     Ok(WriteUnpackedFilesResult {
-        output_dir: real_out.to_string_lossy().into_owned(),
+        output_dir: display_clean_path(&real_out),
         written_files,
     })
 }
@@ -1669,5 +1730,28 @@ mod tests {
         .expect("forced unpack");
         assert_eq!(forced.written_files.len(), 3);
         assert!(!unpack_dir.join("世界书/stale.yaml").exists());
+    }
+
+    #[test]
+    fn display_clean_path_strips_windows_verbatim_prefixes_and_preserves_unix_paths() {
+        assert_eq!(
+            display_clean_path(Path::new(r"\\?\C:\foo\bar")),
+            r"C:\foo\bar"
+        );
+        assert_eq!(
+            display_clean_path(Path::new(r"\\?\UNC\server\share\世界书")),
+            r"\\server\share\世界书"
+        );
+        assert_eq!(display_clean_path(Path::new(r"C:\foo\bar")), r"C:\foo\bar");
+        assert_eq!(
+            display_clean_path(Path::new("/work/demo/世界书")),
+            "/work/demo/世界书"
+        );
+
+        let dir = TempDir::new().expect("temp");
+        let recorded =
+            record_recent_workspace(dir.path(), r"\\?\C:\work\demo", "demo", "directory")
+                .expect("record recent");
+        assert_eq!(recorded[0].path, r"C:\work\demo");
     }
 }
