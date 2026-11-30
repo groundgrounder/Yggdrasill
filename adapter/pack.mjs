@@ -336,8 +336,8 @@ export async function packCard({
     return {prepareOnly: true, bundleFile, cardFile: null, worldbook, program, manifest};
   }
 
-  // 只用本地安装的 esbuild，不在打包时下载。
-  const esbuild = path.join(repo, 'node_modules', '.bin', 'esbuild');
+  // 只用本地安装的 esbuild，不在打包时下载；经 process.execPath 调用 JS 入口以兼容 Windows/macOS/Linux。
+  const esbuild = path.join(repo, 'node_modules', 'esbuild', 'bin', 'esbuild');
   try { await fs.access(esbuild); }
   catch {
     stderr.write(`缺少 esbuild：在 yggdrasill/ 下执行 npm install --save-dev --save-exact ${ESBUILD}\n`);
@@ -351,7 +351,8 @@ export async function packCard({
   const metafileDir = await fs.mkdtemp(path.join(os.tmpdir(), 'yggdrasill-metafile-'));
   try {
     const metafile = path.join(metafileDir, 'meta.json');
-    const esbuildOut = execFileSync(esbuild, [
+    const esbuildOut = execFileSync(process.execPath, [
+      esbuild,
       path.join(adapterDir, 'runtime.mjs'), '--bundle', '--format=esm', '--platform=browser',
       `--alias:node:url=${path.join(adapterDir, 'node-url-shim.mjs')}`, '--charset=utf8', '--legal-comments=none',
       `--outfile=${out}`, `--metafile=${metafile}`,
