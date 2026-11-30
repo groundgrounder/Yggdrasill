@@ -10,5 +10,7 @@ studio-ui/.vite/
 
 # Tauri 2 桌面端构建产物与缓存，只留本地。
 app/dist/
+app/public/esbuild.wasm
+app/src/engine/program-assets.generated.json
 app/src-tauri/target/
 app/src-tauri/gen/

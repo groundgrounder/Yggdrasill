@@ -1,0 +1,105 @@
+name: Studio App Build
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build (${{ matrix.label }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: Linux x86_64
+            os: ubuntu-24.04
+            platform: linux
+            bundles: deb,appimage
+          - label: macOS Apple Silicon
+            os: macos-14
+            platform: macos
+            bundles: app,dmg
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache Rust build artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app/src-tauri -> target
+
+      - name: Install Linux Tauri system libraries
+        if: matrix.platform == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libappindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            libssl-dev \
+            libgtk-3-dev \
+            libsoup-3.0-dev
+
+      - name: Install dependencies (root, studio-ui, app)
+        run: |
+          npm ci
+          npm --prefix studio-ui ci
+          npm --prefix app ci
+
+      - name: Verify studio-ui gates
+        run: |
+          npm --prefix studio-ui run typecheck
+          npm --prefix studio-ui run build
+          npm --prefix studio-ui test
+
+      - name: Verify app frontend gates and zero-Node engine tests
+        run: |
+          npm --prefix app run typecheck
+          npm --prefix app test
+          npm --prefix app run build
+
+      - name: Verify Rust formatting, clippy, and unit tests
+        working-directory: app/src-tauri
+        run: |
+          cargo fmt --check
+          cargo clippy --all-targets -- -D warnings
+          cargo test
+
+      - name: Build Tauri bundles (${{ matrix.bundles }})
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+        run: npm --prefix app run tauri -- build --bundles ${{ matrix.bundles }}
+
+      - name: Upload release bundles
+        uses: actions/upload-artifact@v4
+        with:
+          name: yggdrasill-studio-${{ matrix.platform }}
+          path: |
+            app/src-tauri/target/release/bundle/deb/*.deb
+            app/src-tauri/target/release/bundle/appimage/*.AppImage
+            app/src-tauri/target/release/bundle/dmg/*.dmg
+            app/src-tauri/target/release/bundle/macos/*.app
+          if-no-files-found: error

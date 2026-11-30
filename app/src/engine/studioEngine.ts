@@ -1,0 +1,1180 @@
+// 零 Node 依赖内嵌纯 JS 域引擎：
+// 基于内存虚拟 FS 与精准浏览器垫片，直接复用根仓 checker/、view/data.mjs、core/、adapter/ 全部能力。
+import {Buffer} from '../shims/buffer';
+import * as posixPath from '../shims/path';
+import {checkWorldbook} from '../../../checker/index.mjs';
+import {whatIf} from '../../../core/what-if.mjs';
+import {previewContext, ContextError} from '../../../core/context-preview.mjs';
+import {exportEventTreeMarkdown} from '../../../core/tree-export.mjs';
+import {formatYamlText, recognizeWorldbookFile} from '../../../core/format.mjs';
+import {parseYaml, stringifyYaml} from '../../../core/yaml.mjs';
+import {codepointCompare, isMap, isText, list} from '../../../core/utils.mjs';
+import {digest, impactOf, loadProject, loadViewData} from '../../../view/data.mjs';
+import {RUNTIME_ROOT} from '../../../adapter/manifest.mjs';
+import {
+  buildFaceYaml,
+  createCardMemFs,
+  inspectCard,
+  UnpackError,
+} from '../../../adapter/unpack.mjs';
+import {
+  StudioBridgeError,
+  type CardInfo,
+  type CheckIssue,
+  type CheckResult,
+  type ContextPreviewParams,
+  type ContextPreviewResult,
+  type DirectoryNode,
+  type FileContent,
+  type FileEntry,
+  type FileTreeResult,
+  type FormatYamlResult,
+  type LocalRelationEdge,
+  type LocalRelationNode,
+  type LocalRelationsResult,
+  type PackCardOptions,
+  type SearchMatch,
+  type SearchResult,
+  type SemanticGroup,
+  type SemanticGroupName,
+  type SemanticItem,
+  type ThemeInspectionResult,
+  type ViewSnapshot,
+  type WhatIfParams,
+  type WhatIfResult,
+  type WorkspaceInfo,
+  type WorkspaceMode,
+} from '../../../studio-ui/src/bridge/types';
+import {loadProtocolTemplates, type ProgramAssetsBundle} from './programAssets';
+import {collectThemesFromFilesMap, toThemeInspectionResult} from './themes';
+import type {WasmPackOutput} from './wasmPack';
+
+const DANGEROUS_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+const MAX_SEARCH_MATCHES = 200;
+const MAX_SEARCH_FILE_BYTES = 1024 * 1024;
+const MAX_WRITE_BYTES = 2 * 1024 * 1024;
+const THEME_ID_PATTERN = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+const SEMANTIC_ORDER: SemanticGroupName[] = [
+  '设定',
+  '角色',
+  '条目',
+  '事件串',
+  '事件',
+  '开局与世界线',
+  '卡面与外观',
+  '其他',
+];
+
+export interface RustBundleFileEntry {
+  path: string;
+  content: string;
+  sha256: string;
+  size: number;
+}
+
+export interface RustWorkspaceBundle {
+  projectRoot: string;
+  worldbookPath: string;
+  worldbookRelPrefix: string;
+  projectName: string;
+  readonly: boolean;
+  readonlyReason?: string | null;
+  hasFace: boolean;
+  hasAppearance: boolean;
+  hasSettings: boolean;
+  files: RustBundleFileEntry[];
+}
+
+export interface UnpackedFileWritePayload {
+  path: string;
+  content: string;
+  base64?: boolean;
+}
+
+export interface PreparedUnpackData {
+  format: string;
+  cardInfo: CardInfo;
+  worldbookFiles: number;
+  hasSettings: boolean;
+  themeCount: number;
+  hasCover: boolean;
+  worldbookHash: string;
+  files: UnpackedFileWritePayload[];
+}
+
+function classifySemanticGroup(relPath: string): SemanticGroupName {
+  if (relPath === '卡面.yaml' || relPath === 'yggdrasill.yaml' || relPath.startsWith('外观/')) {
+    return '卡面与外观';
+  }
+  const sub = relPath.startsWith('世界书/') ? relPath.slice('世界书/'.length) : relPath;
+  if (sub.startsWith('设定/')) return '设定';
+  if (sub.startsWith('角色/')) return '角色';
+  if (sub.startsWith('历史/事件串/')) return '事件串';
+  if (sub.startsWith('历史/事件/')) return '事件';
+  if (
+    sub.startsWith('历史/开局方案/') ||
+    sub.startsWith('历史/世界线/') ||
+    sub === '历史/开局选项.yaml'
+  ) {
+    return '开局与世界线';
+  }
+  if (sub.includes('/')) {
+    const top = sub.split('/')[0];
+    if (top !== '历史' && top !== '设定' && top !== '角色') return '条目';
+  }
+  return '其他';
+}
+
+function buildDirectoryTree(files: FileEntry[]): DirectoryNode[] {
+  interface MutableNode {
+    name: string;
+    path: string;
+    kind: 'directory' | 'file';
+    children?: Map<string, MutableNode>;
+  }
+  const root: {children: Map<string, MutableNode>} = {children: new Map()};
+  for (const entry of files) {
+    const parts = entry.path.split('/');
+    let cur = root;
+    let acc = '';
+    for (let i = 0; i < parts.length; i += 1) {
+      const part = parts[i];
+      acc = acc ? `${acc}/${part}` : part;
+      const isFile = i === parts.length - 1;
+      if (!cur.children.has(part)) {
+        cur.children.set(part, {
+          name: part,
+          path: acc,
+          kind: isFile ? 'file' : 'directory',
+          children: isFile ? undefined : new Map(),
+        });
+      }
+      const next = cur.children.get(part)!;
+      if (!isFile && next.children) {
+        cur = {children: next.children};
+      }
+    }
+  }
+
+  function toArray(map: Map<string, MutableNode>): DirectoryNode[] {
+    const nodes: DirectoryNode[] = [...map.values()].map(node => ({
+      name: node.name,
+      path: node.path,
+      kind: node.kind,
+      ...(node.children ? {children: toArray(node.children)} : {}),
+    }));
+    nodes.sort((a, b) => {
+      if (a.kind !== b.kind) return a.kind === 'directory' ? -1 : 1;
+      return codepointCompare(a.name, b.name);
+    });
+    return nodes;
+  }
+
+  return toArray(root.children);
+}
+
+function buildSemanticTree(files: FileEntry[]): SemanticGroup[] {
+  const buckets = new Map<SemanticGroupName, FileEntry[]>(
+    SEMANTIC_ORDER.map(name => [name, []]),
+  );
+  for (const entry of files) {
+    buckets.get(entry.group)?.push(entry);
+  }
+
+  const semantic: SemanticGroup[] = [];
+  for (const groupName of SEMANTIC_ORDER) {
+    const groupFiles = buckets.get(groupName) ?? [];
+    let items: SemanticItem[];
+
+    if (groupName === '角色') {
+      const byRole = new Map<string, FileEntry[]>();
+      for (const f of groupFiles) {
+        const sub = f.path.replace(/^世界书\/角色\//, '');
+        const roleId = sub.split('/')[0] || f.name;
+        if (!byRole.has(roleId)) byRole.set(roleId, []);
+        byRole.get(roleId)!.push(f);
+      }
+      items = [...byRole.entries()]
+        .sort((a, b) => codepointCompare(a[0], b[0]))
+        .map(([roleId, listFiles]) => ({
+          id: `role:${roleId}`,
+          label: roleId,
+          kind: 'folder' as const,
+          path: listFiles.find(x => x.path.endsWith('/角色组.yaml'))?.path ?? null,
+          badge: `${listFiles.length}`,
+          children: listFiles.map(f => ({
+            id: f.path,
+            label: f.path.replace(`世界书/角色/${roleId}/`, ''),
+            path: f.path,
+            kind: 'file' as const,
+          })),
+        }));
+    } else if (groupName === '事件') {
+      const byEvent = new Map<string, FileEntry[]>();
+      for (const f of groupFiles) {
+        const sub = f.path.replace(/^世界书\/历史\/事件\//, '');
+        const eventId = sub.split('/')[0] || f.name;
+        if (!byEvent.has(eventId)) byEvent.set(eventId, []);
+        byEvent.get(eventId)!.push(f);
+      }
+      items = [...byEvent.entries()]
+        .sort((a, b) => codepointCompare(a[0], b[0]))
+        .map(([eventId, listFiles]) => {
+          const mainFile = listFiles.find(x => x.path.endsWith('/事件.txt'));
+          if (listFiles.length === 1 && mainFile) {
+            return {
+              id: mainFile.path,
+              label: eventId,
+              path: mainFile.path,
+              kind: 'file' as const,
+            };
+          }
+          return {
+            id: `event:${eventId}`,
+            label: eventId,
+            kind: 'folder' as const,
+            path: mainFile?.path ?? null,
+            badge: `${listFiles.length}`,
+            children: listFiles.map(f => ({
+              id: f.path,
+              label: f.path.replace(`世界书/历史/事件/${eventId}/`, ''),
+              path: f.path,
+              kind: 'file' as const,
+            })),
+          };
+        });
+    } else if (groupName === '条目') {
+      const byLib = new Map<string, FileEntry[]>();
+      for (const f of groupFiles) {
+        const sub = f.path.replace(/^世界书\//, '');
+        const lib = sub.split('/')[0] || '其他';
+        if (!byLib.has(lib)) byLib.set(lib, []);
+        byLib.get(lib)!.push(f);
+      }
+      items = [...byLib.entries()]
+        .sort((a, b) => codepointCompare(a[0], b[0]))
+        .map(([lib, listFiles]) => ({
+          id: `lib:${lib}`,
+          label: lib,
+          kind: 'folder' as const,
+          path: null,
+          badge: `${listFiles.length}`,
+          children: listFiles.map(f => ({
+            id: f.path,
+            label: f.path.replace(`世界书/${lib}/`, ''),
+            path: f.path,
+            kind: 'file' as const,
+          })),
+        }));
+    } else {
+      items = groupFiles.map(f => ({
+        id: f.path,
+        label: f.path.replace(/^世界书\//, ''),
+        path: f.path,
+        kind: 'file' as const,
+      }));
+    }
+
+    semantic.push({
+      name: groupName,
+      count: groupFiles.length,
+      items,
+    });
+  }
+
+  return semantic;
+}
+
+function normalizeRelPath(rawPath: string): string {
+  if (typeof rawPath !== 'string' || !rawPath.trim()) {
+    throw new StudioBridgeError('文件路径不能为空', 400, 'path.empty');
+  }
+  if (rawPath.includes('\0') || rawPath.includes('\\')) {
+    throw new StudioBridgeError(`非法文件路径：${rawPath}`, 400, 'path.invalid');
+  }
+  const trimmed = rawPath.trim();
+  if (trimmed.startsWith('/') || /^[a-zA-Z]:/.test(trimmed)) {
+    throw new StudioBridgeError(`禁止使用绝对路径：${rawPath}`, 400, 'path.absolute');
+  }
+  for (const seg of trimmed.split('/')) {
+    if (!seg || seg === '.' || seg === '..' || seg.startsWith('.') || DANGEROUS_KEYS.has(seg)) {
+      throw new StudioBridgeError(`路径包含非法段：${rawPath}`, 400, 'path.traversal');
+    }
+  }
+  if (
+    trimmed === '卡面.yaml' ||
+    trimmed === 'yggdrasill.yaml' ||
+    trimmed.startsWith('外观/') ||
+    trimmed.startsWith('世界书/')
+  ) {
+    return trimmed;
+  }
+  return `世界书/${trimmed}`;
+}
+
+function extractLineNumber(text: unknown): number | null {
+  if (typeof text !== 'string') return null;
+  const patterns = [/at line\s+(\d+)/i, /line\s+(\d+)(?:,\s*col|\s*:)/i, /第\s*(\d+)\s*行/];
+  for (const re of patterns) {
+    const match = re.exec(text);
+    if (match) {
+      const line = Number(match[1]);
+      if (Number.isInteger(line) && line >= 1) return line;
+    }
+  }
+  return null;
+}
+
+function mapIssueToProjectPath(issueFile: unknown): string | null {
+  if (typeof issueFile !== 'string' || !issueFile || issueFile === '.') return null;
+  const clean = issueFile.replace(/\\/g, '/').replace(/^\.\//, '');
+  if (
+    clean === '卡面.yaml' ||
+    clean === 'yggdrasill.yaml' ||
+    clean.startsWith('外观/') ||
+    clean.startsWith('世界书/')
+  ) {
+    return clean;
+  }
+  return `世界书/${clean}`;
+}
+
+function createSingleCardMemFs(cardPath: string, cardBytes: Uint8Array) {
+  const buf = Buffer.from(cardBytes);
+  return {
+    async lstat(target: string) {
+      if (target !== cardPath) {
+        const err = new Error(`ENOENT: ${target}`) as Error & {code?: string};
+        err.code = 'ENOENT';
+        throw err;
+      }
+      return {
+        isSymbolicLink: () => false,
+        isFile: () => true,
+        isDirectory: () => false,
+        size: buf.byteLength,
+      };
+    },
+    async readFile(target: string) {
+      if (target !== cardPath) {
+        const err = new Error(`ENOENT: ${target}`) as Error & {code?: string};
+        err.code = 'ENOENT';
+        throw err;
+      }
+      return buf;
+    },
+  };
+}
+
+function buildThemeYamlText(theme: Record<string, any>): string {
+  const payload: Record<string, unknown> = {
+    id: theme.id,
+    name: theme.name,
+  };
+  if (typeof theme.description === 'string' && theme.description.trim()) {
+    payload.description = theme.description.trim();
+  }
+  if (theme.default === true) {
+    payload.default = true;
+  }
+  payload.base = theme.base || 'modern';
+  if (isMap(theme.tokens) && Object.keys(theme.tokens).length > 0) {
+    const orderedTokens: Record<string, unknown> = {};
+    for (const key of Object.keys(theme.tokens).sort(codepointCompare)) {
+      orderedTokens[key] = theme.tokens[key];
+    }
+    payload.tokens = orderedTokens;
+  }
+  if (isMap(theme.layout) && Object.keys(theme.layout).length > 0) {
+    payload.layout = {...theme.layout};
+  }
+  const text = stringifyYaml(payload, {lineWidth: 0});
+  return text.endsWith('\n') ? text : `${text}\n`;
+}
+
+/**
+ * 纯内存静态解析成品卡（JSON / PNG 含 tEXt / zTXt / iTXt）并组装拟写入文件清单（不触碰磁盘）。
+ */
+export async function prepareUnpackFromCardBytes(
+  cardBytes: Uint8Array,
+  cardPath: string,
+): Promise<PreparedUnpackData> {
+  const singleFs = createSingleCardMemFs(cardPath, cardBytes);
+  let inspected;
+  try {
+    inspected = await inspectCard(cardPath, {fs: singleFs});
+  } catch (error: any) {
+    if (error instanceof UnpackError) {
+      throw new StudioBridgeError(error.message, 400, error.code);
+    }
+    throw new StudioBridgeError(
+      error instanceof Error ? error.message : '无法解析成品卡',
+      400,
+      'unpack.failed',
+    );
+  }
+
+  const faceYaml = buildFaceYaml(inspected.card, inspected.bundle);
+  const files: UnpackedFileWritePayload[] = [];
+  const worldbookPrefix = `${RUNTIME_ROOT}/世界书/`;
+  const settingsVirtualPath = `${RUNTIME_ROOT}/yggdrasill.yaml`;
+  let worldbookFiles = 0;
+  let hasSettings = false;
+
+  const sortedVirtualPaths = Object.keys(inspected.bundle.files).sort(codepointCompare);
+  for (const vPath of sortedVirtualPaths) {
+    const content = inspected.bundle.files[vPath];
+    if (vPath === settingsVirtualPath) {
+      hasSettings = true;
+      files.push({path: 'yggdrasill.yaml', content, base64: false});
+    } else if (vPath.startsWith(worldbookPrefix)) {
+      worldbookFiles += 1;
+      files.push({
+        path: `世界书/${vPath.slice(worldbookPrefix.length)}`,
+        content,
+        base64: false,
+      });
+    }
+  }
+
+  files.push({path: '卡面.yaml', content: faceYaml, base64: false});
+
+  const themes = Array.isArray(inspected.bundle.themes) ? inspected.bundle.themes : [];
+  if (themes.length === 1) {
+    const theme = themes[0];
+    files.push({path: '外观/主题.yaml', content: buildThemeYamlText(theme), base64: false});
+    if (typeof theme.css === 'string' && theme.css.length > 0) {
+      files.push({path: '外观/样式.css', content: theme.css, base64: false});
+    }
+  } else if (themes.length > 1) {
+    const orderedThemes = [...themes].sort((a, b) => codepointCompare(a.id, b.id));
+    for (const theme of orderedThemes) {
+      if (!THEME_ID_PATTERN.test(theme.id)) {
+        throw new StudioBridgeError(`外观主题 ID 非法：${theme.id}`, 400, 'unpack.校验失败');
+      }
+      files.push({
+        path: `外观/${theme.id}/主题.yaml`,
+        content: buildThemeYamlText(theme),
+        base64: false,
+      });
+      if (typeof theme.css === 'string' && theme.css.length > 0) {
+        files.push({path: `外观/${theme.id}/样式.css`, content: theme.css, base64: false});
+      }
+    }
+  }
+
+  const hasCover = Boolean(inspected.pngBuffer);
+  if (inspected.pngBuffer) {
+    files.push({
+      path: '封面.png',
+      content: Buffer.from(inspected.pngBuffer).toString('base64'),
+      base64: true,
+    });
+  }
+
+  return {
+    format: inspected.format,
+    cardInfo: inspected.cardInfo,
+    worldbookFiles,
+    hasSettings,
+    themeCount: themes.length,
+    hasCover,
+    worldbookHash: inspected.manifest.世界书哈希,
+    files,
+  };
+}
+
+interface ActiveWorkspace {
+  mode: WorkspaceMode;
+  projectName: string;
+  projectRootDisk: string;
+  worldbookPathDisk: string;
+  virtualProjectRoot: string;
+  virtualWorldbookPath: string;
+  readonly: boolean;
+  readonlyReason: string | null;
+  hasFace: boolean;
+  hasAppearance: boolean;
+  hasSettings: boolean;
+  cardInfo: CardInfo | null;
+  cardThemes: Array<Record<string, any>>;
+  bundleTemplates: Record<string, string> | null;
+  filesMap: Map<string, string>;
+  shaMap: Map<string, string>;
+  dataFs: any;
+  dataPath: any;
+}
+
+export class StudioEngine {
+  private active: ActiveWorkspace | null = null;
+  private checkCache: CheckResult | null = null;
+  private viewCache: ViewSnapshot | null = null;
+  private projectCache: any | null = null;
+
+  clear(): void {
+    this.active = null;
+    this.invalidateCaches();
+  }
+
+  invalidateCaches(): void {
+    this.checkCache = null;
+    this.viewCache = null;
+    this.projectCache = null;
+  }
+
+  hasWorkspace(): boolean {
+    return this.active !== null;
+  }
+
+  getMode(): WorkspaceMode | null {
+    return this.active?.mode ?? null;
+  }
+
+  getDiskProjectRoot(): string | null {
+    return this.active?.projectRootDisk ?? null;
+  }
+
+  private requireActive(): ActiveWorkspace {
+    if (!this.active) {
+      throw new StudioBridgeError('当前尚未打开工作区', 400, 'workspace.not_open');
+    }
+    return this.active;
+  }
+
+  private assertWritable(actionLabel = '写入'): ActiveWorkspace {
+    const ws = this.requireActive();
+    if (ws.mode === 'card') {
+      throw new StudioBridgeError(
+        ws.readonlyReason ?? '成品卡只读模式不支持编辑、格式化或快照回滚，请先解包为本地目录',
+        403,
+        'studio.readonly_card',
+      );
+    }
+    if (ws.readonly) {
+      throw new StudioBridgeError(
+        ws.readonlyReason ?? `当前工作区只读，禁止${actionLabel}`,
+        403,
+        'studio.readonly',
+      );
+    }
+    return ws;
+  }
+
+  private rebuildDirectoryMemFs(ws: ActiveWorkspace): void {
+    const memFiles: Record<string, string> = {};
+    for (const [relPath, text] of ws.filesMap.entries()) {
+      memFiles[`${RUNTIME_ROOT}/${relPath}`] = text;
+    }
+    const mem = createCardMemFs(memFiles);
+    ws.dataFs = mem.fs;
+    ws.dataPath = mem.path;
+    ws.hasFace = ws.filesMap.has('卡面.yaml');
+    ws.hasSettings = ws.filesMap.has('yggdrasill.yaml');
+    if ([...ws.filesMap.keys()].some(p => p.startsWith('外观/'))) {
+      ws.hasAppearance = true;
+    }
+    this.invalidateCaches();
+  }
+
+  loadDirectoryBundle(bundle: RustWorkspaceBundle): void {
+    const filesMap = new Map<string, string>();
+    const shaMap = new Map<string, string>();
+    for (const entry of bundle.files) {
+      filesMap.set(entry.path, entry.content);
+      shaMap.set(entry.path, entry.sha256);
+    }
+    const ws: ActiveWorkspace = {
+      mode: 'directory',
+      projectName: bundle.projectName,
+      projectRootDisk: bundle.projectRoot,
+      worldbookPathDisk: bundle.worldbookPath,
+      virtualProjectRoot: RUNTIME_ROOT,
+      virtualWorldbookPath: `${RUNTIME_ROOT}/世界书`,
+      readonly: bundle.readonly,
+      readonlyReason: bundle.readonlyReason ?? null,
+      hasFace: bundle.hasFace || filesMap.has('卡面.yaml'),
+      hasAppearance: bundle.hasAppearance || [...filesMap.keys()].some(p => p.startsWith('外观/')),
+      hasSettings: bundle.hasSettings || filesMap.has('yggdrasill.yaml'),
+      cardInfo: null,
+      cardThemes: [],
+      bundleTemplates: null,
+      filesMap,
+      shaMap,
+      dataFs: null,
+      dataPath: null,
+    };
+    this.rebuildDirectoryMemFs(ws);
+    this.active = ws;
+  }
+
+  async loadCardBytes(cardPath: string, cardBytes: Uint8Array): Promise<CardInfo> {
+    const singleFs = createSingleCardMemFs(cardPath, cardBytes);
+    let inspected;
+    try {
+      inspected = await inspectCard(cardPath, {fs: singleFs});
+    } catch (error: any) {
+      throw new StudioBridgeError(
+        error?.message ?? '无法读取成品卡',
+        400,
+        error?.code ?? 'card.invalid',
+      );
+    }
+
+    const mem = createCardMemFs(inspected.bundle.files);
+    const virtualWorldbookPath = inspected.bundle.root;
+    const virtualProjectRoot = mem.path.dirname(virtualWorldbookPath);
+    const cardThemes = Array.isArray(inspected.bundle.themes) ? inspected.bundle.themes : [];
+    const bundleTemplates = isMap(inspected.bundle.templates) ? inspected.bundle.templates : null;
+
+    const filesMap = new Map<string, string>();
+    const shaMap = new Map<string, string>();
+    const worldbookPrefix = `${RUNTIME_ROOT}/世界书/`;
+    const settingsPath = `${RUNTIME_ROOT}/yggdrasill.yaml`;
+
+    for (const [vPath, text] of Object.entries(inspected.bundle.files)) {
+      if (typeof text !== 'string') continue;
+      if (vPath === settingsPath) {
+        filesMap.set('yggdrasill.yaml', text);
+        shaMap.set('yggdrasill.yaml', digest(text));
+      } else if (vPath.startsWith(worldbookPrefix)) {
+        const rel = `世界书/${vPath.slice(worldbookPrefix.length)}`;
+        filesMap.set(rel, text);
+        shaMap.set(rel, digest(text));
+      }
+    }
+
+    try {
+      const faceYaml = buildFaceYaml(inspected.card, inspected.bundle);
+      filesMap.set('卡面.yaml', faceYaml);
+      shaMap.set('卡面.yaml', digest(faceYaml));
+    } catch {
+      // 忽略异常卡面
+    }
+
+    if (cardThemes.length === 1) {
+      const t = cardThemes[0];
+      const themeYaml = buildThemeYamlText(t);
+      filesMap.set('外观/主题.yaml', themeYaml);
+      shaMap.set('外观/主题.yaml', digest(themeYaml));
+      if (typeof t.css === 'string' && t.css.length > 0) {
+        filesMap.set('外观/样式.css', t.css);
+        shaMap.set('外观/样式.css', digest(t.css));
+      }
+    } else if (cardThemes.length > 1) {
+      for (const t of cardThemes) {
+        const themeYaml = buildThemeYamlText(t);
+        filesMap.set(`外观/${t.id}/主题.yaml`, themeYaml);
+        shaMap.set(`外观/${t.id}/主题.yaml`, digest(themeYaml));
+        if (typeof t.css === 'string' && t.css.length > 0) {
+          filesMap.set(`外观/${t.id}/样式.css`, t.css);
+          shaMap.set(`外观/${t.id}/样式.css`, digest(t.css));
+        }
+      }
+    }
+
+    this.active = {
+      mode: 'card',
+      projectName: inspected.cardInfo.名称 || posixPath.basename(cardPath),
+      projectRootDisk: cardPath,
+      worldbookPathDisk: virtualWorldbookPath,
+      virtualProjectRoot,
+      virtualWorldbookPath,
+      readonly: true,
+      readonlyReason: '成品卡只读模式不支持编辑、格式化或快照回滚，请先解包为本地目录',
+      hasFace: filesMap.has('卡面.yaml'),
+      hasAppearance: cardThemes.length > 0,
+      hasSettings: filesMap.has('yggdrasill.yaml'),
+      cardInfo: inspected.cardInfo,
+      cardThemes,
+      bundleTemplates,
+      filesMap,
+      shaMap,
+      dataFs: mem.fs,
+      dataPath: mem.path,
+    };
+    this.invalidateCaches();
+    return inspected.cardInfo;
+  }
+
+  /**
+   * 写入或外部变更后增量更新内存镜像并失效缓存，保证视图与诊断与磁盘严格一致。
+   */
+  applyFileUpdate(relPath: string, content: string, sha256?: string): void {
+    const ws = this.requireActive();
+    if (ws.mode !== 'directory') {
+      throw new StudioBridgeError(
+        ws.readonlyReason ?? '成品卡只读模式不支持编辑或写入，请先解包为本地目录',
+        403,
+        'studio.readonly_card',
+      );
+    }
+    const canonical = normalizeRelPath(relPath);
+    ws.filesMap.set(canonical, content);
+    ws.shaMap.set(canonical, sha256 ?? digest(content));
+    this.rebuildDirectoryMemFs(ws);
+  }
+
+  private async getLoadedProject(): Promise<any> {
+    const ws = this.requireActive();
+    if (!this.projectCache) {
+      this.projectCache = await loadProject(ws.virtualWorldbookPath, {
+        fs: ws.dataFs,
+        path: ws.dataPath,
+      });
+    }
+    return this.projectCache;
+  }
+
+  private async detectYamlErrorLine(
+    ws: ActiveWorkspace,
+    issueItem: {规则?: string; 说明?: string},
+    projectPath: string | null,
+  ): Promise<number | null> {
+    const fromMsg = extractLineNumber(issueItem.说明);
+    if (fromMsg !== null) return fromMsg;
+    if (!projectPath || !String(issueItem.规则 ?? '').includes('YAML')) return null;
+    const text = ws.filesMap.get(projectPath);
+    if (typeof text !== 'string') return null;
+    try {
+      parseYaml(text);
+    } catch (err: any) {
+      const lineFromPos = err?.linePos?.[0]?.line;
+      if (Number.isInteger(lineFromPos) && lineFromPos >= 1) return lineFromPos;
+      return extractLineNumber(err?.message);
+    }
+    return null;
+  }
+
+  async runCheck(): Promise<CheckResult> {
+    const ws = this.requireActive();
+    if (this.checkCache) return this.checkCache;
+
+    const rawResult = await checkWorldbook(ws.virtualWorldbookPath, {
+      sampling: false,
+      fs: ws.dataFs,
+      path: ws.dataPath,
+    });
+
+    const combined: CheckIssue[] = await Promise.all(
+      [...rawResult.errors, ...rawResult.hints].map(async item => {
+        const projectPath = mapIssueToProjectPath(item.文件);
+        const line = await this.detectYamlErrorLine(ws, item, projectPath);
+        return {
+          级别: item.级别,
+          规则: item.规则,
+          文件: item.文件,
+          项目路径: projectPath,
+          说明: item.说明,
+          行号: line,
+        };
+      }),
+    );
+
+    const result: CheckResult = {
+      passed: rawResult.errors.length === 0,
+      errors: rawResult.errors.length,
+      hints: rawResult.hints.length,
+      summary: rawResult.summary ?? null,
+      issues: combined,
+    };
+    this.checkCache = result;
+    return result;
+  }
+
+  async getViewSnapshot(): Promise<ViewSnapshot> {
+    const ws = this.requireActive();
+    if (!this.viewCache) {
+      this.viewCache = (await loadViewData(ws.virtualWorldbookPath, {
+        fs: ws.dataFs,
+        path: ws.dataPath,
+      })) as ViewSnapshot;
+    }
+    return this.viewCache;
+  }
+
+  async getWorkspace(): Promise<WorkspaceInfo | null> {
+    if (!this.active) return null;
+    const ws = this.active;
+    const [check, view] = await Promise.all([this.runCheck(), this.getViewSnapshot()]);
+
+    const rootDisplay =
+      ws.mode === 'card'
+        ? ws.virtualProjectRoot
+        : posixPath.basename(ws.projectRootDisk) || ws.projectName;
+    const wbDisplay =
+      ws.mode === 'card'
+        ? ws.virtualWorldbookPath
+        : `${rootDisplay}/${posixPath.basename(ws.worldbookPathDisk) || '世界书'}`;
+
+    return {
+      mode: ws.mode,
+      projectName: ws.projectName,
+      rootPath: rootDisplay,
+      worldbookPath: wbDisplay,
+      readonly: ws.readonly,
+      readonlyReason: ws.readonlyReason,
+      hasFace: ws.hasFace,
+      hasAppearance: ws.hasAppearance,
+      hasSettings: ws.hasSettings,
+      cardInfo: ws.cardInfo,
+      summary: {
+        files: view.元数据.计数.文件,
+        groups: view.元数据.计数.角色组,
+        profiles: view.元数据.计数.档案,
+        entries: view.元数据.计数.条目,
+        events: view.元数据.计数.事件,
+        chains: view.元数据.计数.事件串,
+        errors: check.errors,
+        hints: check.hints,
+      },
+    };
+  }
+
+  listFiles(): FileTreeResult {
+    const ws = this.requireActive();
+    const entries: FileEntry[] = [...ws.filesMap.entries()]
+      .sort((a, b) => codepointCompare(a[0], b[0]))
+      .map(([relPath, text]) => ({
+        path: relPath,
+        name: relPath.split('/').at(-1) ?? relPath,
+        group: classifySemanticGroup(relPath),
+        size: Buffer.byteLength(text, 'utf8'),
+        readonly: ws.readonly,
+      }));
+    return {
+      semantic: buildSemanticTree(entries),
+      tree: buildDirectoryTree(entries),
+      files: entries,
+    };
+  }
+
+  readFile(relPath: string): FileContent {
+    const ws = this.requireActive();
+    const canonical = normalizeRelPath(relPath);
+    const content = ws.filesMap.get(canonical);
+    if (content === undefined) {
+      throw new StudioBridgeError(`文件不存在：${canonical}`, 404, 'file.not_found');
+    }
+    return {
+      path: canonical,
+      content,
+      sha256: ws.shaMap.get(canonical) ?? digest(content),
+      readonly: ws.readonly,
+    };
+  }
+
+  searchFiles(query: string): SearchResult {
+    const ws = this.requireActive();
+    const trimmed = typeof query === 'string' ? query.trim() : '';
+    if (!trimmed) {
+      return {query: '', truncated: false, totalMatches: 0, matches: []};
+    }
+    const needle = trimmed.toLowerCase();
+    const matches: SearchMatch[] = [];
+    let totalMatches = 0;
+    let truncated = false;
+
+    for (const [relPath, text] of [...ws.filesMap.entries()].sort((a, b) =>
+      codepointCompare(a[0], b[0]),
+    )) {
+      if (Buffer.byteLength(text, 'utf8') > MAX_SEARCH_FILE_BYTES) continue;
+      const lines = text.split(/\r?\n/);
+      for (let i = 0; i < lines.length; i += 1) {
+        const line = lines[i];
+        const lower = line.toLowerCase();
+        let idx = lower.indexOf(needle);
+        while (idx !== -1) {
+          totalMatches += 1;
+          if (matches.length < MAX_SEARCH_MATCHES) {
+            matches.push({
+              path: relPath,
+              line: i + 1,
+              column: idx + 1,
+              preview: line.trim().slice(0, 180),
+            });
+          } else {
+            truncated = true;
+          }
+          idx = lower.indexOf(needle, idx + needle.length);
+        }
+      }
+    }
+
+    return {query: trimmed, truncated, totalMatches, matches};
+  }
+
+  async formatYaml(content: string, relPath?: string): Promise<FormatYamlResult> {
+    const ws = this.assertWritable('格式化 YAML');
+    if (typeof content !== 'string') {
+      throw new StudioBridgeError('YAML 内容须为字符串', 400, 'format.invalid_content');
+    }
+    if (Buffer.byteLength(content, 'utf8') > MAX_WRITE_BYTES) {
+      throw new StudioBridgeError('YAML 内容过大', 413, 'format.too_large');
+    }
+
+    let kind: unknown = null;
+    let libraries: Record<string, unknown> = {};
+    if (isText(relPath)) {
+      const canonical = normalizeRelPath(relPath);
+      if (canonical.startsWith('世界书/')) {
+        const sub = canonical.slice('世界书/'.length);
+        const libText = ws.filesMap.get('世界书/设定/条目库.yaml');
+        if (typeof libText === 'string') {
+          try {
+            const parsedLibs = parseYaml(libText);
+            if (isMap(parsedLibs)) libraries = parsedLibs;
+          } catch {
+            // 忽略非法条目库声明
+          }
+        }
+        kind = recognizeWorldbookFile(sub, libraries);
+      }
+    }
+
+    try {
+      const formatted = formatYamlText(content, {kind, libraries});
+      return {text: formatted.text, changed: formatted.changed};
+    } catch (error) {
+      throw new StudioBridgeError(
+        error instanceof Error ? error.message : 'YAML 格式化失败',
+        400,
+        'format.failed',
+      );
+    }
+  }
+
+  async getLocalRelations(eventId: string, depthRaw = 2): Promise<LocalRelationsResult> {
+    if (!isText(eventId)) {
+      throw new StudioBridgeError('缺少事件ID', 400, 'relations.missing_event');
+    }
+    const depth = Math.max(
+      1,
+      Math.min(5, Number.isFinite(Number(depthRaw)) ? Math.floor(Number(depthRaw)) : 2),
+    );
+    const [view, project] = await Promise.all([this.getViewSnapshot(), this.getLoadedProject()]);
+
+    const eventById = new Map(view.事件.map(ev => [ev.事件ID, ev]));
+    if (!eventById.has(eventId)) {
+      throw new StudioBridgeError(`未知事件：${eventId}`, 404, 'relations.not_found');
+    }
+
+    const allEdges: LocalRelationEdge[] = [];
+    const seenEdge = new Set<string>();
+    const pushEdge = (
+      from: string,
+      to: string,
+      kind: string,
+      polarity: string | null,
+      field: string,
+      category: LocalRelationEdge['category'],
+    ) => {
+      const sig = `${from}\0${to}\0${kind}\0${polarity ?? ''}\0${field}`;
+      if (seenEdge.has(sig)) return;
+      seenEdge.add(sig);
+      allEdges.push({from, to, kind, polarity, field, category});
+    };
+
+    for (const rel of view.关系) {
+      if (!eventById.has(rel.from) || !eventById.has(rel.to)) continue;
+      if (rel.种类 === '事件确认') {
+        if (rel.极性 === '排斥') {
+          pushEdge(rel.from, rel.to, rel.种类, rel.极性, rel.字段, 'exclusion');
+        } else {
+          pushEdge(rel.from, rel.to, rel.种类, rel.极性, rel.字段, 'upstream');
+        }
+      } else {
+        pushEdge(rel.from, rel.to, rel.种类, rel.极性, rel.字段, 'association');
+      }
+    }
+    for (const ev of view.事件) {
+      for (const assoc of list<string>(ev.关联事件)) {
+        if (eventById.has(assoc)) {
+          pushEdge(ev.事件ID, assoc, '关联事件', null, '关联事件', 'association');
+        }
+      }
+    }
+
+    const distances = new Map<string, number>([[eventId, 0]]);
+    const roles = new Map<string, LocalRelationNode['role']>([[eventId, 'center']]);
+    const queue: Array<{id: string; dist: number}> = [{id: eventId, dist: 0}];
+    const activeEdges: LocalRelationEdge[] = [];
+    const activeEdgeKeys = new Set<string>();
+
+    while (queue.length > 0) {
+      const current = queue.shift()!;
+      if (current.dist >= depth) continue;
+      for (const edge of allEdges) {
+        if (edge.from !== current.id && edge.to !== current.id) continue;
+        const neighbor = edge.from === current.id ? edge.to : edge.from;
+        let role: LocalRelationNode['role'];
+        if (edge.category === 'exclusion') {
+          role = 'exclusion';
+        } else if (edge.category === 'association') {
+          role = 'association';
+        } else {
+          role = edge.from === current.id ? 'upstream' : 'downstream';
+        }
+        const edgeKey = `${edge.from}\0${edge.to}\0${edge.field}\0${edge.kind}`;
+        if (!activeEdgeKeys.has(edgeKey)) {
+          activeEdgeKeys.add(edgeKey);
+          activeEdges.push({
+            ...edge,
+            category:
+              edge.category === 'upstream'
+                ? edge.from === current.id
+                  ? 'upstream'
+                  : 'downstream'
+                : edge.category,
+          });
+        }
+        if (!distances.has(neighbor)) {
+          distances.set(neighbor, current.dist + 1);
+          roles.set(neighbor, role);
+          queue.push({id: neighbor, dist: current.dist + 1});
+        }
+      }
+    }
+
+    const makeNode = (id: string): LocalRelationNode => {
+      const ev = eventById.get(id)!;
+      return {
+        id: ev.事件ID,
+        title: ev.事件标题,
+        file: `世界书/${ev.文件}`,
+        mainType: ev.主类型,
+        reachable: ev.结构?.可达 ?? false,
+        timeStart: ev.触发时间?.最早 ?? null,
+        timeEnd: ev.触发时间?.最晚 ?? null,
+        distance: distances.get(id) ?? 0,
+        role: roles.get(id) ?? 'association',
+      };
+    };
+
+    const nodes = [...distances.keys()]
+      .map(makeNode)
+      .sort((a, b) => a.distance - b.distance || codepointCompare(a.id, b.id));
+    const impactDownstream = impactOf(project.catalog, eventId);
+
+    return {
+      eventId,
+      depth,
+      center: makeNode(eventId),
+      nodes,
+      edges: activeEdges,
+      upstream: nodes.filter(n => n.role === 'upstream'),
+      downstream: nodes.filter(n => n.role === 'downstream'),
+      exclusions: nodes.filter(n => n.role === 'exclusion'),
+      associations: nodes.filter(n => n.role === 'association'),
+      impactDownstream,
+    };
+  }
+
+  async runWhatIf(params: WhatIfParams = {}): Promise<WhatIfResult> {
+    const ws = this.requireActive();
+    if (!isMap(params)) {
+      throw new StudioBridgeError('what-if 参数须为对象', 400, 'whatif.invalid');
+    }
+    const project = await this.getLoadedProject();
+    const options: Record<string, unknown> = {世界书: ws.projectName};
+    if (isText(params.世界线)) options.世界线 = params.世界线;
+    if (isText(params.方案)) options.方案 = params.方案;
+    if (Array.isArray(params.排除)) options.排除 = params.排除;
+    if (Array.isArray(params.分支)) options.分支 = params.分支;
+    if (Array.isArray(params.停用角色组)) options.停用角色组 = params.停用角色组;
+    return whatIf(project.catalog, project.decl, {...options, issues: project.issues});
+  }
+
+  async previewContext(params: ContextPreviewParams = {}): Promise<ContextPreviewResult> {
+    const ws = this.requireActive();
+    if (!isMap(params)) {
+      throw new StudioBridgeError('上下文预览参数须为对象', 400, 'context.invalid');
+    }
+    const templates = ws.bundleTemplates ?? (await loadProtocolTemplates());
+    const options: Record<string, unknown> = {
+      fs: ws.dataFs,
+      path: ws.dataPath,
+      自动初始化: params.自动初始化 !== false,
+      raw: params.raw !== false,
+      templates,
+    };
+    if (isText(params.开局)) options.开局 = params.开局;
+    if (isText(params.世界线)) options.世界线 = params.世界线;
+    if (isText(params.方案)) options.方案 = params.方案;
+    if (isText(params.地点)) options.地点 = params.地点;
+    if (isText(params.场景)) options.场景 = params.场景;
+    if (Array.isArray(params.在场) && params.在场.length) options.在场 = params.在场;
+    if (Array.isArray(params.消息) && params.消息.length) options.消息 = params.消息;
+
+    try {
+      return await previewContext(ws.virtualWorldbookPath, options);
+    } catch (error: any) {
+      if (error instanceof ContextError) {
+        throw new StudioBridgeError(error.message, 400, error.code);
+      }
+      throw error;
+    }
+  }
+
+  async exportEventTreeMarkdown(): Promise<{markdown: string}> {
+    const ws = this.requireActive();
+    const project = await this.getLoadedProject();
+    const markdown = exportEventTreeMarkdown(project.catalog, project.decl, {标题: ws.projectName});
+    return {markdown};
+  }
+
+  inspectThemes(): ThemeInspectionResult {
+    const ws = this.requireActive();
+    if (ws.mode === 'card') {
+      if (ws.cardThemes.length === 0) {
+        return {hasAppearance: false, ok: true, themes: [], errors: [], warnings: []};
+      }
+      return {
+        hasAppearance: true,
+        ok: true,
+        themes: ws.cardThemes.map(t => ({
+          id: t.id,
+          name: t.name,
+          description: t.description ?? '',
+          source: 'card' as const,
+          default: t.default === true,
+          base: t.base ?? 'modern',
+          tokens: t.tokens ?? {},
+          layout: t.layout ?? {},
+          css: t.css ?? '',
+          cssBytes: Buffer.byteLength(t.css ?? '', 'utf8'),
+          yamlFile: null,
+          cssFile: null,
+        })),
+        errors: [],
+        warnings: [],
+      };
+    }
+
+    const collected = collectThemesFromFilesMap(ws.filesMap, ws.hasAppearance);
+    return toThemeInspectionResult(collected);
+  }
+
+  async packCardInMemory(
+    options: PackCardOptions = {},
+    assetsOverride?: ProgramAssetsBundle,
+  ): Promise<WasmPackOutput> {
+    const ws = this.requireActive();
+    if (ws.mode === 'card') {
+      throw new StudioBridgeError(
+        '只读成品卡模式不支持直接打包，请先解包为本地目录',
+        403,
+        'pack.readonly',
+      );
+    }
+    const {packWorkspaceWithWasm} = await import('./wasmPack');
+    return packWorkspaceWithWasm({
+      filesMap: ws.filesMap,
+      compatible: options.compatible,
+      assets: assetsOverride,
+    });
+  }
+}
+
+export function createStudioEngine(): StudioEngine {
+  return new StudioEngine();
+}

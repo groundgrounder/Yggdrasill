@@ -1,6 +1,12 @@
 import {invoke} from '@tauri-apps/api/core';
 import {listen, type UnlistenFn} from '@tauri-apps/api/event';
 import {open, save} from '@tauri-apps/plugin-dialog';
+import {Buffer} from '../shims/buffer';
+import {
+  createStudioEngine,
+  prepareUnpackFromCardBytes,
+  type RustWorkspaceBundle,
+} from '../engine/studioEngine';
 import {
   StudioBridgeError,
   type CheckResult,
@@ -39,6 +45,58 @@ interface TauriErrorPayload {
   message?: string;
   status?: number;
   code?: string;
+}
+
+interface RustOpenedWorkspaceMeta {
+  mode: WorkspaceMode;
+  path: string;
+  projectRoot: string;
+  worldbookPath: string;
+  worldbookRelPrefix: string;
+  projectName: string;
+  readonly: boolean;
+  readonlyReason?: string | null;
+  hasFace: boolean;
+  hasAppearance: boolean;
+  hasSettings: boolean;
+}
+
+interface RustWriteFileResult {
+  path: string;
+  sha256: string;
+}
+
+interface RustRollbackFileResult {
+  ok: boolean;
+  snapshotId: string;
+  path: string;
+  action: 'deleted' | 'restored' | 'unchanged';
+}
+
+interface RustRollbackAllResult {
+  ok: boolean;
+  snapshotId: string;
+  restored: string[];
+  deleted: string[];
+}
+
+interface RustCardBytesResult {
+  path: string;
+  name: string;
+  size: number;
+  sha256: string;
+  base64: string;
+}
+
+interface RustWritePackOutputResult {
+  outputPath: string;
+  bytes: number;
+  sha256: string;
+}
+
+interface RustWriteUnpackedFilesResult {
+  outputDir: string;
+  writtenFiles: string[];
 }
 
 interface PtyDataEventPayload {
@@ -92,19 +150,23 @@ async function invokeTyped<T>(command: string, args?: Record<string, unknown>): 
   }
 }
 
-async function engineCall<T>(method: string, params: Record<string, unknown> = {}): Promise<T> {
-  return invokeTyped<T>('engine_call', {method, params});
-}
-
 function normalizeDialogResult(result: string | string[] | null): string | null {
   if (!result) return null;
   if (Array.isArray(result)) return result[0] ?? null;
   return result;
 }
 
+function joinOutputPath(baseDir: string, fileName: string): string {
+  const trimmed = baseDir.replace(/[\\/]+$/, '');
+  return `${trimmed}/dist/${fileName}`;
+}
+
 export function createTauriStudioBridge(): StudioBridge {
+  const engine = createStudioEngine();
+
   const fileChangeHandlers = new Set<(paths: string[]) => void>();
   let fileWatchListenPromise: Promise<UnlistenFn> | null = null;
+  let refreshChain: Promise<void> = Promise.resolve();
 
   const ptyDataHandlers = new Map<string, Set<(data: string) => void>>();
   const ptyExitHandlers = new Map<string, Set<(code: number) => void>>();
@@ -112,13 +174,50 @@ export function createTauriStudioBridge(): StudioBridge {
   const earlyExitBuffer = new Map<string, number>();
   let ptyListenersReady: Promise<void> | null = null;
 
+  async function reloadDirectoryBundle(): Promise<void> {
+    const bundle = await invokeTyped<RustWorkspaceBundle>('studio_read_workspace_bundle');
+    engine.loadDirectoryBundle(bundle);
+  }
+
+  async function hydrateFromOpenedMeta(meta: RustOpenedWorkspaceMeta): Promise<WorkspaceInfo> {
+    if (meta.mode === 'card') {
+      const cardBytes = await invokeTyped<RustCardBytesResult>('studio_read_card_bytes', {
+        path: meta.path,
+      });
+      const bytes = Buffer.from(cardBytes.base64, 'base64');
+      await engine.loadCardBytes(cardBytes.path, bytes);
+    } else {
+      await reloadDirectoryBundle();
+    }
+    const info = await engine.getWorkspace();
+    if (!info) {
+      throw new StudioBridgeError('工作区加载失败', 500, 'workspace.load_failed');
+    }
+    return info;
+  }
+
+  function scheduleRefreshOnWatch(paths: string[]): void {
+    refreshChain = refreshChain
+      .then(async () => {
+        if (engine.getMode() === 'directory') {
+          try {
+            await reloadDirectoryBundle();
+          } catch {
+            engine.invalidateCaches();
+          }
+        }
+        for (const handler of fileChangeHandlers) {
+          handler(paths);
+        }
+      })
+      .catch(() => undefined);
+  }
+
   function ensureFileWatcherListener() {
     if (!fileWatchListenPromise) {
       fileWatchListenPromise = listen<string[]>('studio://files-changed', event => {
         const paths = Array.isArray(event.payload) ? event.payload : [];
-        for (const handler of fileChangeHandlers) {
-          handler(paths);
-        }
+        scheduleRefreshOnWatch(paths);
       });
     }
     return fileWatchListenPromise;
@@ -235,31 +334,44 @@ export function createTauriStudioBridge(): StudioBridge {
   return {
     capabilities: () => invokeTyped<HostCapabilities>('studio_capabilities'),
 
-    getWorkspace: () => invokeTyped<WorkspaceInfo | null>('studio_get_workspace'),
-
-    async pickWorkspace(mode: WorkspaceMode): Promise<WorkspaceInfo | null> {
-      const picked = mode === 'directory'
-        ? await open({
-            directory: true,
-            multiple: false,
-            title: '选择世界书或项目目录',
-          })
-        : await open({
-            directory: false,
-            multiple: false,
-            title: '选择世界树成品卡（JSON / PNG）',
-            filters: [{name: '世界树角色卡', extensions: ['json', 'png']}],
-          });
-      const target = normalizeDialogResult(picked);
-      if (!target) return null;
-      return invokeTyped<WorkspaceInfo>('studio_open_workspace', {path: target, mode});
+    async getWorkspace(): Promise<WorkspaceInfo | null> {
+      if (!engine.hasWorkspace()) {
+        const meta = await invokeTyped<RustOpenedWorkspaceMeta | null>('studio_get_workspace');
+        if (!meta) return null;
+        return hydrateFromOpenedMeta(meta);
+      }
+      return engine.getWorkspace();
     },
 
-    openWorkspacePath(path: string, mode?: WorkspaceMode): Promise<WorkspaceInfo> {
-      return invokeTyped<WorkspaceInfo>('studio_open_workspace', {
+    async pickWorkspace(mode: WorkspaceMode): Promise<WorkspaceInfo | null> {
+      const picked =
+        mode === 'directory'
+          ? await open({
+              directory: true,
+              multiple: false,
+              title: '选择世界书或项目目录',
+            })
+          : await open({
+              directory: false,
+              multiple: false,
+              title: '选择世界树成品卡（JSON / PNG）',
+              filters: [{name: '世界树角色卡', extensions: ['json', 'png']}],
+            });
+      const target = normalizeDialogResult(picked);
+      if (!target) return null;
+      const meta = await invokeTyped<RustOpenedWorkspaceMeta>('studio_open_workspace', {
+        path: target,
+        mode,
+      });
+      return hydrateFromOpenedMeta(meta);
+    },
+
+    async openWorkspacePath(path: string, mode?: WorkspaceMode): Promise<WorkspaceInfo> {
+      const meta = await invokeTyped<RustOpenedWorkspaceMeta>('studio_open_workspace', {
         path,
         mode: mode ?? null,
       });
+      return hydrateFromOpenedMeta(meta);
     },
 
     listRecentWorkspaces(): Promise<RecentWorkspaceItem[]> {
@@ -294,51 +406,119 @@ export function createTauriStudioBridge(): StudioBridge {
       return saved ?? null;
     },
 
-    // 原生文件读写与全文检索由 Rust 侧承担（成品卡只读模式由 Rust 透明转交域引擎内存 FS）
-    readFile: (relPath: string) => invokeTyped<FileContent>('studio_read_file', {relPath}),
+    // 目录模式走 Rust 原生原子 I/O，成品卡只读模式走内置零 Node 内存引擎
+    async readFile(relPath: string): Promise<FileContent> {
+      if (engine.getMode() === 'card') {
+        return engine.readFile(relPath);
+      }
+      return invokeTyped<FileContent>('studio_read_file', {relPath});
+    },
 
-    writeFile: (relPath: string, content: string, expectedSha256?: string) =>
-      invokeTyped<WriteFileResult>('studio_write_file', {
+    async writeFile(
+      relPath: string,
+      content: string,
+      expectedSha256?: string,
+    ): Promise<WriteFileResult> {
+      const written = await invokeTyped<RustWriteFileResult>('studio_write_file', {
         relPath,
         content,
         expectedSha256: expectedSha256 ?? null,
-      }),
+      });
+      engine.applyFileUpdate(written.path, content, written.sha256);
+      const check = await engine.runCheck();
+      return {
+        path: written.path,
+        sha256: written.sha256,
+        check,
+      };
+    },
 
-    searchFiles: (query: string) => invokeTyped<SearchResult>('studio_search_files', {query}),
+    async searchFiles(query: string): Promise<SearchResult> {
+      if (engine.getMode() === 'card') {
+        return engine.searchFiles(query);
+      }
+      return invokeTyped<SearchResult>('studio_search_files', {query});
+    },
 
-    // 领域计算由 Rust engine_call 转发至零端口 stdin/stdout NDJSON 域引擎工作进程
-    listFiles: () => engineCall<FileTreeResult>('listFiles'),
+    // 全部领域计算由零 Node 内嵌纯 JS 引擎执行
+    listFiles: async (): Promise<FileTreeResult> => engine.listFiles(),
 
-    formatYaml: (content: string, relPath?: string) =>
-      engineCall<FormatYamlResult>('formatYaml', {
-        content,
-        ...(relPath ? {path: relPath} : {}),
-      }),
+    formatYaml: (content: string, relPath?: string): Promise<FormatYamlResult> =>
+      engine.formatYaml(content, relPath),
 
-    runCheck: () => engineCall<CheckResult>('runCheck'),
+    runCheck: (): Promise<CheckResult> => engine.runCheck(),
 
-    getViewSnapshot: () => engineCall<ViewSnapshot>('getViewSnapshot'),
+    getViewSnapshot: (): Promise<ViewSnapshot> => engine.getViewSnapshot(),
 
-    getLocalRelations: (eventId: string, depth = 2) =>
-      engineCall<LocalRelationsResult>('getLocalRelations', {eventId, depth}),
+    getLocalRelations: (eventId: string, depth = 2): Promise<LocalRelationsResult> =>
+      engine.getLocalRelations(eventId, depth),
 
-    runWhatIf: (params: WhatIfParams) =>
-      engineCall<WhatIfResult>('runWhatIf', {...params}),
+    runWhatIf: (params: WhatIfParams): Promise<WhatIfResult> => engine.runWhatIf(params),
 
-    previewContext: (params: ContextPreviewParams) =>
-      engineCall<ContextPreviewResult>('previewContext', {...params, raw: params.raw ?? true}),
+    previewContext: (params: ContextPreviewParams): Promise<ContextPreviewResult> =>
+      engine.previewContext({...params, raw: params.raw ?? true}),
 
-    exportEventTreeMarkdown: () => engineCall<{markdown: string}>('exportEventTreeMarkdown'),
+    exportEventTreeMarkdown: (): Promise<{markdown: string}> => engine.exportEventTreeMarkdown(),
 
-    inspectThemes: () => engineCall<ThemeInspectionResult>('inspectThemes'),
+    inspectThemes: async (): Promise<ThemeInspectionResult> => engine.inspectThemes(),
 
-    packCard: (options: PackCardOptions = {}) =>
-      engineCall<PackCardResult>('packCard', {...options}),
+    // 基于 esbuild-wasm 的零 Node 一键打包 + Rust 原子落盘
+    async packCard(options: PackCardOptions = {}): Promise<PackCardResult> {
+      const packed = await engine.packCardInMemory(options);
+      const diskRoot = engine.getDiskProjectRoot();
+      const targetOutput =
+        options.outputPath?.trim() ||
+        (diskRoot ? joinOutputPath(diskRoot, packed.defaultFileName) : packed.defaultFileName);
+      const written = await invokeTyped<RustWritePackOutputResult>('studio_write_pack_output', {
+        outputPath: targetOutput,
+        content: packed.cardJsonText,
+      });
+      return {
+        ok: true,
+        outputPath: written.outputPath,
+        manifest: packed.manifest,
+        scriptChars: packed.scriptChars,
+        worldbookFiles: packed.worldbookFiles,
+        programFiles: packed.programFiles,
+      };
+    },
 
-    unpackCard: (params: UnpackCardParams) =>
-      engineCall<UnpackCardResult>('unpackCard', {...params}),
+    // Rust 安全读取成品卡字节 -> 纯静态 JS 校验解包 -> Rust 原子落盘
+    async unpackCard(params: UnpackCardParams): Promise<UnpackCardResult> {
+      if (!params?.cardPath?.trim()) {
+        throw new StudioBridgeError('请提供成品卡文件路径', 400, 'unpack.missing_card');
+      }
+      if (!params?.outputDir?.trim()) {
+        throw new StudioBridgeError('请提供解包输出目录', 400, 'unpack.missing_output');
+      }
+      const cardBytes = await invokeTyped<RustCardBytesResult>('studio_read_card_bytes', {
+        path: params.cardPath.trim(),
+      });
+      const bytes = Buffer.from(cardBytes.base64, 'base64');
+      const prepared = await prepareUnpackFromCardBytes(bytes, cardBytes.path);
+      const written = await invokeTyped<RustWriteUnpackedFilesResult>(
+        'studio_write_unpacked_files',
+        {
+          outputDir: params.outputDir.trim(),
+          files: prepared.files,
+          force: params.force === true,
+        },
+      );
+      return {
+        ok: true,
+        outputDir: written.outputDir,
+        format: prepared.format,
+        cardInfo: prepared.cardInfo,
+        worldbookFiles: prepared.worldbookFiles,
+        hasSettings: prepared.hasSettings,
+        themeCount: prepared.themeCount,
+        hasCover: prepared.hasCover,
+        worldbookHash: prepared.worldbookHash,
+        writtenFiles: written.writtenFiles,
+      };
+    },
 
-    // 外部目录全库快照与 reflink/clonefile 安全回滚由 Rust 原生实现
+    // 外部目录全库快照与 reflink/clonefile 安全回滚（回滚后刷新内存镜像并重跑检查）
     createSnapshot: (label?: string) =>
       invokeTyped<SnapshotMeta>('studio_create_snapshot', {label: label ?? null}),
 
@@ -347,13 +527,32 @@ export function createTauriStudioBridge(): StudioBridge {
     getSessionDiff: (snapshotId?: string) =>
       invokeTyped<SessionDiffResult>('studio_get_session_diff', {snapshotId: snapshotId ?? null}),
 
-    rollbackFile: (snapshotId: string, relPath: string) =>
-      invokeTyped<RollbackFileResult>('studio_rollback_file', {snapshotId, relPath}),
+    async rollbackFile(snapshotId: string, relPath: string): Promise<RollbackFileResult> {
+      const outcome = await invokeTyped<RustRollbackFileResult>('studio_rollback_file', {
+        snapshotId,
+        relPath,
+      });
+      await reloadDirectoryBundle();
+      const check = await engine.runCheck();
+      return {
+        ...outcome,
+        check,
+      };
+    },
 
-    rollbackAll: (snapshotId: string) =>
-      invokeTyped<RollbackAllResult>('studio_rollback_all', {snapshotId}),
+    async rollbackAll(snapshotId: string): Promise<RollbackAllResult> {
+      const outcome = await invokeTyped<RustRollbackAllResult>('studio_rollback_all', {
+        snapshotId,
+      });
+      await reloadDirectoryBundle();
+      const check = await engine.runCheck();
+      return {
+        ...outcome,
+        check,
+      };
+    },
 
-    // 原生文件监听事件订阅
+    // 原生文件监听事件订阅（触发前自动增量同步内存引擎）
     onFilesChanged(handler: (paths: string[]) => void): () => void {
       fileChangeHandlers.add(handler);
       void ensureFileWatcherListener();

@@ -9,16 +9,25 @@
     "node": ">=20"
   },
   "scripts": {
+    "prepare:assets": "node scripts/prepare-program-assets.mjs",
+    "predev": "npm run prepare:assets",
     "dev": "vite",
     "typecheck": "tsc --noEmit",
+    "prebuild": "npm run prepare:assets",
     "build": "tsc --noEmit && vite build",
+    "pretest": "npm run prepare:assets",
+    "test": "node --test test/*.test.mjs",
     "tauri": "tauri"
   },
   "dependencies": {
+    "@noble/hashes": "2.4.0",
     "@tauri-apps/api": "^2.5.0",
     "@tauri-apps/plugin-dialog": "^2.2.2",
+    "esbuild-wasm": "0.28.2",
+    "fflate": "0.8.3",
     "react": "^19.1.0",
-    "react-dom": "^19.1.0"
+    "react-dom": "^19.1.0",
+    "yaml": "2.9.1"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.5.0",

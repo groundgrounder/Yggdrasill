@@ -29,8 +29,53 @@ const FALLBACK_PROFILES: TerminalProfile[] = [
 
 function buildXtermTheme(theme: 'dark' | 'light') {
   return theme === 'dark'
-    ? {background: '#121418', foreground: '#e6e8ec', cursor: '#4f9d7a'}
-    : {background: '#ffffff', foreground: '#1c2026', cursor: '#2c7a5b'};
+    ? {
+        background: '#121418',
+        foreground: '#eef0f4',
+        cursor: '#8ce0ba',
+        cursorAccent: '#121418',
+        selectionBackground: 'rgba(125, 184, 240, 0.34)',
+        selectionForeground: '#ffffff',
+        black: '#3a414f',
+        red: '#f38282',
+        green: '#7dd3ac',
+        yellow: '#f0bc5e',
+        blue: '#7db8f0',
+        magenta: '#d49df8',
+        cyan: '#6fd8dc',
+        white: '#d8dee9',
+        brightBlack: '#8d98ab',
+        brightRed: '#ffa3a3',
+        brightGreen: '#9be7c4',
+        brightYellow: '#f7d186',
+        brightBlue: '#9ed0ff',
+        brightMagenta: '#e3baff',
+        brightCyan: '#96eaee',
+        brightWhite: '#ffffff',
+      }
+    : {
+        background: '#ffffff',
+        foreground: '#1c2026',
+        cursor: '#2c7a5b',
+        cursorAccent: '#ffffff',
+        selectionBackground: 'rgba(44, 122, 91, 0.22)',
+        black: '#1c2026',
+        red: '#c23b3b',
+        green: '#1e6e4e',
+        yellow: '#9a620f',
+        blue: '#225ea8',
+        magenta: '#7c3aed',
+        cyan: '#0e7490',
+        white: '#d0d7de',
+        brightBlack: '#5a6372',
+        brightRed: '#dc2626',
+        brightGreen: '#15803d',
+        brightYellow: '#b45309',
+        brightBlue: '#1d4ed8',
+        brightMagenta: '#6d28d9',
+        brightCyan: '#0891b2',
+        brightWhite: '#f4f5f7',
+      };
 }
 
 function parseArgsInput(raw: string): string[] {

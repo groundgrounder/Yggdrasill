@@ -1,6 +1,7 @@
 /* Yggdrasill 作者工坊样式：极简现代工具风，纯 CSS 变量驱动浅/暗主题，零外链字体与 CDN。 */
 :root,
 [data-theme="dark"] {
+  color-scheme: dark;
   --bg-app: #14161a;
   --bg-surface: #1b1e24;
   --bg-elevated: #232730;
@@ -9,22 +10,24 @@
   --bg-input: #121418;
   --border: #2c313c;
   --border-strong: #3d4452;
-  --text: #e6e8ec;
-  --text-muted: #9aa2b1;
-  --text-faint: #6c7484;
+  --text: #eef0f4;
+  --text-muted: #b6bfce;
+  --text-faint: #929cae;
   --accent: #4f9d7a;
-  --accent-soft: rgba(79, 157, 122, 0.16);
-  --accent-text: #7dd3ac;
-  --info: #5b9bd5;
-  --info-soft: rgba(91, 155, 213, 0.16);
-  --warn: #d99b38;
-  --warn-soft: rgba(217, 155, 56, 0.16);
-  --err: #e06161;
-  --err-soft: rgba(224, 97, 97, 0.16);
-  --diff-add-bg: rgba(79, 157, 122, 0.18);
-  --diff-add-text: #8ce0b7;
-  --diff-del-bg: rgba(224, 97, 97, 0.18);
-  --diff-del-text: #f39a9a;
+  --accent-soft: rgba(79, 157, 122, 0.18);
+  --accent-text: #8ce0ba;
+  --btn-primary-bg: #2e7d5d;
+  --btn-primary-hover: #266b4f;
+  --info: #7db8f0;
+  --info-soft: rgba(125, 184, 240, 0.18);
+  --warn: #f0bc5e;
+  --warn-soft: rgba(240, 188, 94, 0.16);
+  --err: #f38282;
+  --err-soft: rgba(243, 130, 130, 0.18);
+  --diff-add-bg: rgba(79, 157, 122, 0.2);
+  --diff-add-text: #96e6bf;
+  --diff-del-bg: rgba(243, 130, 130, 0.2);
+  --diff-del-text: #f7a6a6;
   --radius: 8px;
   --radius-sm: 5px;
   --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Noto Sans SC", "Microsoft YaHei", sans-serif;
@@ -32,6 +35,7 @@
 }
 
 [data-theme="light"] {
+  color-scheme: light;
   --bg-app: #f4f5f7;
   --bg-surface: #ffffff;
   --bg-elevated: #f8f9fb;
@@ -46,6 +50,8 @@
   --accent: #2c7a5b;
   --accent-soft: rgba(44, 122, 91, 0.12);
   --accent-text: #1e5e44;
+  --btn-primary-bg: #2c7a5b;
+  --btn-primary-hover: #24664c;
   --info: #2d6ca8;
   --info-soft: rgba(45, 108, 168, 0.12);
   --warn: #b07419;
@@ -62,6 +68,33 @@
 *::before,
 *::after {
   box-sizing: border-box;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--text-faint);
+  border: 2px solid transparent;
+  background-clip: padding-box;
 }
 
 html,
@@ -87,6 +120,20 @@ textarea {
   font-family: inherit;
   font-size: inherit;
   color: inherit;
+}
+
+select option,
+.select option {
+  background: var(--bg-surface);
+  color: var(--text);
+}
+
+input::placeholder,
+textarea::placeholder,
+.input::placeholder,
+.textarea::placeholder {
+  color: var(--text-faint);
+  opacity: 1;
 }
 
 .studio-shell {
@@ -179,6 +226,8 @@ textarea {
   cursor: pointer;
   white-space: nowrap;
   font-size: 12px;
+  -webkit-appearance: none;
+  appearance: none;
 }
 
 .btn:hover:not(:disabled) {
@@ -187,19 +236,20 @@ textarea {
 }
 
 .btn:disabled {
-  opacity: 0.45;
+  opacity: 0.58;
   cursor: not-allowed;
 }
 
 .btn-primary {
-  background: var(--accent);
-  border-color: var(--accent);
+  background: var(--btn-primary-bg);
+  border-color: var(--btn-primary-bg);
   color: #ffffff;
 }
 
 .btn-primary:hover:not(:disabled) {
-  filter: brightness(1.06);
-  background: var(--accent);
+  background: var(--btn-primary-hover);
+  border-color: var(--btn-primary-hover);
+  color: #ffffff;
 }
 
 .btn-danger {
@@ -289,6 +339,8 @@ textarea {
   cursor: pointer;
   font-size: 12px;
   font-weight: 500;
+  -webkit-appearance: none;
+  appearance: none;
 }
 
 .panel-tab:hover {
@@ -325,6 +377,8 @@ textarea {
   font-size: 12px;
   font-weight: 600;
   text-align: left;
+  -webkit-appearance: none;
+  appearance: none;
 }
 
 .tree-group-header:hover {
@@ -346,6 +400,8 @@ textarea {
   cursor: pointer;
   font-size: 12.5px;
   text-align: left;
+  -webkit-appearance: none;
+  appearance: none;
 }
 
 .tree-row:hover {
@@ -420,6 +476,8 @@ textarea {
   font-size: 12px;
   white-space: nowrap;
   flex-shrink: 0;
+  -webkit-appearance: none;
+  appearance: none;
 }
 
 .editor-tab:hover {
@@ -451,6 +509,8 @@ textarea {
   background: transparent;
   color: var(--text-faint);
   cursor: pointer;
+  -webkit-appearance: none;
+  appearance: none;
 }
 
 .tab-close:hover {
@@ -559,9 +619,12 @@ textarea {
   border-radius: var(--radius-sm);
   border: 1px solid var(--border);
   background: var(--bg-elevated);
+  color: var(--text);
   font-family: var(--font-mono);
   font-size: 11.5px;
   cursor: pointer;
+  -webkit-appearance: none;
+  appearance: none;
 }
 
 .cmd-chip:hover {
@@ -624,6 +687,9 @@ textarea {
   border: 1px solid var(--border);
   border-radius: var(--radius);
   padding: 12px;
+  color: var(--text);
+  -webkit-appearance: none;
+  appearance: none;
 }
 
 .card-grid {
@@ -924,8 +990,11 @@ pre.code-block {
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
   background: transparent;
+  color: var(--text);
   text-align: left;
   cursor: pointer;
+  -webkit-appearance: none;
+  appearance: none;
 }
 
 .dropdown-item:hover {
@@ -1035,8 +1104,11 @@ pre.code-block {
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   background: var(--bg-elevated);
+  color: var(--text);
   text-align: left;
   cursor: pointer;
+  -webkit-appearance: none;
+  appearance: none;
 }
 
 .welcome-recent-item:hover {

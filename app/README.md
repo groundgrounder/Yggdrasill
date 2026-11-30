@@ -1,0 +1,85 @@
+# Yggdrasill Studio 桌面端（Tauri 2 · macOS / Linux）
+
+Yggdrasill 作者工坊独立桌面应用，采用 **Rust 原生安全 I/O + WebView 内嵌纯 JS 域引擎 + 离线 `esbuild-wasm`** 架构。
+
+## 零 Node.js 运行说明
+
+- 编译完成后的桌面安装包（Linux `.deb` / `.AppImage`、macOS `.app` / `.dmg`）**不依赖也不探测宿主机 Node.js**，终端用户未安装 Node.js 亦可离线使用全部编辑、实时检查、世界主树/局部关系/如果/上下文预览、外观主题校验、全库快照回滚、一键角色卡打包（`esbuild-wasm`）与成品卡只读/解包能力。
+- Linux 端文件/目录选择对话框经 `xdg-desktop-portal`（纯 Rust `rfd/xdg-portal` D-Bus 门户）调用系统原生门户，不再调用 `gtk_file_chooser_native_new` 也不依赖 `gtk+3` FileChooser GSettings schema（`org.gtk.Settings.FileChooser`），可在 NixOS / Wayland / Niri / KDE / GNOME 下直接运行无崩溃；macOS 端继续使用原生 `NSOpenPanel` / `NSSavePanel`。
+- 打包所需的 `esbuild.wasm` 与 40 份程序源文件在构建期通过 `npm run prepare:assets` 本地采集并嵌入应用资源，运行期零外链、零 CDN 访问。
+- 仅在开发或自行源码编译时需要 Node.js >= 20 与 Rust 工具链。
+
+## 依赖安装（源码开发 / 构建）
+
+在仓库根目录依次安装根仓、`studio-ui` 与 `app` 依赖：
+
+```sh
+npm ci
+npm --prefix studio-ui ci
+npm --prefix app ci
+```
+
+### NixOS
+
+仓库根目录提供统一 `flake.nix` 开发环境（含 `rustc`、`cargo`、`clippy`、`rustfmt`、`webkitgtk_4_1`、`gtk3`、`libsoup_3`、`nodejs_22`）：
+
+```sh
+nix develop path:.
+```
+
+### Ubuntu / Debian Linux
+
+```sh
+sudo apt-get update
+sudo apt-get install -y \
+  libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev \
+  patchelf libssl-dev libgtk-3-dev libsoup-3.0-dev
+```
+
+### macOS
+
+需安装 Xcode Command Line Tools 与 Rust 工具链（`rustup`）。
+
+## 本地开发与验证命令
+
+```sh
+# 1. 采集本地 esbuild.wasm 与 40 份程序源文件（predev / prebuild / pretest 自动触发）
+npm --prefix app run prepare:assets
+
+# 2. 启动 Tauri 2 桌面开发模式
+npm --prefix app run tauri -- dev
+
+# 3. 前端类型检查、零 Node 引擎与打包回归测试、生产构建
+npm --prefix app run typecheck
+npm --prefix app test
+npm --prefix app run build
+
+# 4. Rust 门禁（格式、零告警 clippy、单元测试）
+cargo --manifest-path app/src-tauri/Cargo.toml fmt --check
+cargo --manifest-path app/src-tauri/Cargo.toml clippy --all-targets -- -D warnings
+cargo --manifest-path app/src-tauri/Cargo.toml test
+```
+
+## 发布构建命令
+
+```sh
+# 仅编译独立 Linux/macOS release 二进制（内嵌 app/dist/ 与 esbuild.wasm）
+npm --prefix app run build
+cargo --manifest-path app/src-tauri/Cargo.toml build --release --features tauri/custom-protocol
+
+# 产出 Linux 安装包（.deb / .AppImage）
+npm --prefix app run tauri -- build --bundles deb,appimage
+
+# 产出 macOS 安装包（.app / .dmg，无签名本地构建）
+npm --prefix app run tauri -- build --bundles app,dmg
+```
+
+## 快捷键清单
+
+| 快捷键（Linux / macOS） | 功能 |
+|---|---|
+| `Ctrl+S` / `Cmd+S` | 保存当前编辑器文件并实时触发世界书检查 |
+| `Ctrl+P` / `Cmd+P` | 打开快速文件跳转面板 |
+| `Ctrl+B` / `Cmd+B` | 切换左侧语义树 / 目录树 / 搜索栏 |
+| `Ctrl+I` / `Cmd+I` | 切换右侧诊断 / 快照审阅与回滚栏 |
+| `Ctrl+J` / `Cmd+J` | 切换底部内置 PTY 终端面板 |

@@ -1,4 +1,3 @@
-pub mod engine_worker;
 pub mod error;
 pub mod profiles;
 pub mod pty;
@@ -6,7 +5,6 @@ pub mod snapshots;
 pub mod watcher;
 pub mod workspace;
 
-use crate::engine_worker::EngineWorker;
 use crate::error::AppError;
 use crate::profiles::{load_profiles, save_profiles, PtySpawnOptions, TerminalProfile};
 use crate::pty::{PtyDataEvent, PtyExitEvent, PtyManager, TerminalSession};
@@ -16,11 +14,13 @@ use crate::snapshots::{
 };
 use crate::watcher::{WorkspaceWatcher, DEFAULT_DEBOUNCE_MS};
 use crate::workspace::{
-    load_recent_workspaces, read_text_file, record_recent_workspace, search_files, write_text_file,
-    FileContent, RecentWorkspaceItem, SearchResult, WorkspaceState, WriteAccess,
+    load_recent_workspaces, open_workspace_native, read_card_bytes, read_text_file,
+    read_workspace_bundle, record_recent_workspace, search_files, workspace_meta_from_state,
+    write_pack_output, write_text_file, write_unpacked_files, CardBytesResult, FileContent,
+    OpenedWorkspaceMeta, RecentWorkspaceItem, SearchResult, UnpackedFileWrite, WorkspaceBundle,
+    WorkspaceState, WriteAccess, WritePackOutputResult, WriteUnpackedFilesResult,
 };
 use serde::Serialize;
-use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WindowEvent};
@@ -43,7 +43,6 @@ pub struct HostCapabilities {
 pub struct WriteFileResult {
     pub path: String,
     pub sha256: String,
-    pub check: Value,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -53,7 +52,6 @@ pub struct RollbackFileResult {
     pub snapshot_id: String,
     pub path: String,
     pub action: String,
-    pub check: Value,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -63,7 +61,6 @@ pub struct RollbackAllResult {
     pub snapshot_id: String,
     pub restored: Vec<String>,
     pub deleted: Vec<String>,
-    pub check: Value,
 }
 
 pub struct StudioAppState {
@@ -71,7 +68,6 @@ pub struct StudioAppState {
     pub workspace: Mutex<WorkspaceState>,
     pub watcher: Mutex<Option<WorkspaceWatcher>>,
     pub pty: PtyManager,
-    pub engine: EngineWorker,
 }
 
 impl StudioAppState {
@@ -81,7 +77,6 @@ impl StudioAppState {
             workspace: Mutex::new(WorkspaceState::Empty),
             watcher: Mutex::new(None),
             pty: PtyManager::new(),
-            engine: EngineWorker::new(),
         }
     }
 
@@ -92,7 +87,6 @@ impl StudioAppState {
             }
         }
         self.pty.kill_all();
-        self.engine.shutdown();
     }
 
     fn current_workspace(&self) -> Result<WorkspaceState, AppError> {
@@ -156,12 +150,11 @@ fn studio_capabilities(state: State<'_, StudioAppState>) -> Result<HostCapabilit
 }
 
 #[tauri::command]
-fn studio_get_workspace(state: State<'_, StudioAppState>) -> Result<Value, AppError> {
+fn studio_get_workspace(
+    state: State<'_, StudioAppState>,
+) -> Result<Option<OpenedWorkspaceMeta>, AppError> {
     let ws = state.current_workspace()?;
-    if matches!(ws, WorkspaceState::Empty) {
-        return Ok(Value::Null);
-    }
-    state.engine.call("getWorkspace", json!({}))
+    Ok(workspace_meta_from_state(&ws))
 }
 
 #[tauri::command]
@@ -170,50 +163,8 @@ fn studio_open_workspace(
     state: State<'_, StudioAppState>,
     path: String,
     mode: Option<String>,
-) -> Result<Value, AppError> {
-    let trimmed = path.trim();
-    if trimmed.is_empty() {
-        return Err(AppError::bad_request(
-            "工作区路径不能为空",
-            "workspace.empty",
-        ));
-    }
-
-    let resolved_mode = match mode.as_deref() {
-        Some("card") => "card",
-        Some("directory") => "directory",
-        _ => {
-            let p = PathBuf::from(trimmed);
-            if p.is_file() {
-                "card"
-            } else {
-                "directory"
-            }
-        }
-    };
-
-    let opened = state.engine.call(
-        "openWorkspace",
-        json!({
-            "mode": resolved_mode,
-            "path": trimmed,
-        }),
-    )?;
-
-    let info = opened.get("info").cloned().unwrap_or(Value::Null);
-    let project_name = opened
-        .get("projectName")
-        .and_then(Value::as_str)
-        .unwrap_or("Yggdrasill")
-        .to_string();
-    let readonly = opened
-        .get("readonly")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
-    let readonly_reason = info
-        .get("readonlyReason")
-        .and_then(Value::as_str)
-        .map(str::to_string);
+) -> Result<OpenedWorkspaceMeta, AppError> {
+    let (new_ws_state, meta, recent_path) = open_workspace_native(&path, mode.as_deref())?;
 
     // 停掉旧监听器，避免句柄泄露
     if let Ok(mut w_guard) = state.watcher.lock() {
@@ -222,43 +173,16 @@ fn studio_open_workspace(
         }
     }
 
-    let (new_ws_state, recent_path) = if resolved_mode == "card" {
-        let card_path = std::fs::canonicalize(trimmed).unwrap_or_else(|_| PathBuf::from(trimmed));
-        let rec = card_path.to_string_lossy().into_owned();
-        (
-            WorkspaceState::Card {
-                card_path,
-                project_name: project_name.clone(),
-                readonly_reason: readonly_reason.unwrap_or_else(|| {
-                    "成品卡只读模式不支持编辑、格式化或快照回滚，请先解包为本地目录".to_string()
-                }),
-            },
-            rec,
-        )
-    } else {
-        let project_root = PathBuf::from(
-            opened
-                .get("projectRoot")
-                .and_then(Value::as_str)
-                .ok_or_else(|| {
-                    AppError::internal("域引擎未返回 projectRoot", "engine.invalid_response")
-                })?,
-        );
-        let worldbook_path = PathBuf::from(
-            opened
-                .get("worldbookPath")
-                .and_then(Value::as_str)
-                .ok_or_else(|| {
-                    AppError::internal("域引擎未返回 worldbookPath", "engine.invalid_response")
-                })?,
-        );
-        let rec = project_root.to_string_lossy().into_owned();
-
-        // 为目录模式启动原生 notify 文件监听（约 150ms 去抖）
+    if let WorkspaceState::Directory {
+        ref project_root,
+        ref worldbook_path,
+        ..
+    } = new_ws_state
+    {
         let app_for_watch = app.clone();
         if let Ok(watcher) = WorkspaceWatcher::start(
-            &project_root,
-            &worldbook_path,
+            project_root,
+            worldbook_path,
             DEFAULT_DEBOUNCE_MS,
             move |paths| {
                 let _ = app_for_watch.emit("studio://files-changed", paths);
@@ -268,18 +192,7 @@ fn studio_open_workspace(
                 *w_guard = Some(watcher);
             }
         }
-
-        (
-            WorkspaceState::Directory {
-                project_root,
-                worldbook_path,
-                project_name: project_name.clone(),
-                readonly,
-                readonly_reason,
-            },
-            rec,
-        )
-    };
+    }
 
     if let Ok(mut guard) = state.workspace.lock() {
         *guard = new_ws_state;
@@ -288,10 +201,79 @@ fn studio_open_workspace(
     let _ = record_recent_workspace(
         &state.app_data_dir,
         &recent_path,
-        &project_name,
-        resolved_mode,
+        &meta.project_name,
+        &meta.mode,
     );
-    Ok(info)
+    Ok(meta)
+}
+
+#[tauri::command]
+fn studio_read_workspace_bundle(
+    state: State<'_, StudioAppState>,
+) -> Result<WorkspaceBundle, AppError> {
+    let ws = state.current_workspace()?;
+    match ws {
+        WorkspaceState::Empty => Err(AppError::bad_request(
+            "当前尚未打开工作区",
+            "workspace.not_open",
+        )),
+        WorkspaceState::Card { .. } => Err(AppError::bad_request(
+            "当前为成品卡只读模式，请通过 studio_read_card_bytes 读取",
+            "workspace.not_directory",
+        )),
+        WorkspaceState::Directory {
+            project_root,
+            worldbook_path,
+            project_name,
+            readonly,
+            readonly_reason,
+        } => read_workspace_bundle(
+            &project_root,
+            &worldbook_path,
+            &project_name,
+            readonly,
+            readonly_reason,
+        ),
+    }
+}
+
+#[tauri::command]
+fn studio_read_card_bytes(path: String) -> Result<CardBytesResult, AppError> {
+    read_card_bytes(&path)
+}
+
+#[tauri::command]
+fn studio_write_pack_output(
+    state: State<'_, StudioAppState>,
+    output_path: String,
+    content: String,
+) -> Result<WritePackOutputResult, AppError> {
+    let ws = state.current_workspace()?;
+    let active_wb = match ws {
+        WorkspaceState::Directory { worldbook_path, .. } => Some(worldbook_path),
+        _ => None,
+    };
+    write_pack_output(&output_path, &content, active_wb.as_deref())
+}
+
+#[tauri::command]
+fn studio_write_unpacked_files(
+    state: State<'_, StudioAppState>,
+    output_dir: String,
+    files: Vec<UnpackedFileWrite>,
+    force: Option<bool>,
+) -> Result<WriteUnpackedFilesResult, AppError> {
+    let ws = state.current_workspace()?;
+    let active_wb = match ws {
+        WorkspaceState::Directory { worldbook_path, .. } => Some(worldbook_path),
+        _ => None,
+    };
+    write_unpacked_files(
+        &output_dir,
+        &files,
+        force.unwrap_or(false),
+        active_wb.as_deref(),
+    )
 }
 
 #[tauri::command]
@@ -312,11 +294,10 @@ fn studio_read_file(
             "当前尚未打开工作区",
             "workspace.not_open",
         )),
-        WorkspaceState::Card { .. } => {
-            let val = state.engine.call("readFile", json!({ "path": rel_path }))?;
-            serde_json::from_value(val)
-                .map_err(|e| AppError::internal(format!("解析文件内容失败：{e}"), "file.decode"))
-        }
+        WorkspaceState::Card { .. } => Err(AppError::bad_request(
+            "成品卡只读模式由内置内存引擎读取",
+            "workspace.card_memory_only",
+        )),
         WorkspaceState::Directory {
             project_root,
             worldbook_path,
@@ -361,11 +342,9 @@ fn studio_write_file(
                     readonly_reason: readonly_reason.as_deref(),
                 },
             )?;
-            let check = state.engine.call("runCheck", json!({}))?;
             Ok(WriteFileResult {
                 path: canonical,
                 sha256,
-                check,
             })
         }
     }
@@ -384,13 +363,10 @@ fn studio_search_files(
             total_matches: 0,
             matches: Vec::new(),
         }),
-        WorkspaceState::Card { .. } => {
-            let val = state
-                .engine
-                .call("searchFiles", json!({ "query": query }))?;
-            serde_json::from_value(val)
-                .map_err(|e| AppError::internal(format!("解析搜索结果失败：{e}"), "search.decode"))
-        }
+        WorkspaceState::Card { .. } => Err(AppError::bad_request(
+            "成品卡只读模式由内置内存引擎执行搜索",
+            "workspace.card_memory_only",
+        )),
         WorkspaceState::Directory {
             project_root,
             worldbook_path,
@@ -471,13 +447,11 @@ fn studio_rollback_file(
         &snapshot_id,
         &rel_path,
     )?;
-    let check = state.engine.call("runCheck", json!({}))?;
     Ok(RollbackFileResult {
         ok: outcome.ok,
         snapshot_id: outcome.snapshot_id,
         path: outcome.path,
         action: outcome.action,
-        check,
     })
 }
 
@@ -490,13 +464,11 @@ fn studio_rollback_all(
     let (project_root, worldbook_path) = require_writable_dir(&ws)?;
     let snap_root = snapshot_root_for_workspace(&state.app_data_dir, &worldbook_path)?;
     let outcome = rollback_all(&project_root, &worldbook_path, &snap_root, &snapshot_id)?;
-    let check = state.engine.call("runCheck", json!({}))?;
     Ok(RollbackAllResult {
         ok: outcome.ok,
         snapshot_id: outcome.snapshot_id,
         restored: outcome.restored,
         deleted: outcome.deleted,
-        check,
     })
 }
 
@@ -562,17 +534,6 @@ fn pty_save_profiles(
     save_profiles(&state.app_data_dir, profiles)
 }
 
-#[tauri::command]
-fn engine_call(
-    state: State<'_, StudioAppState>,
-    method: String,
-    params: Option<Value>,
-) -> Result<Value, AppError> {
-    state
-        .engine
-        .call(&method, params.unwrap_or_else(|| json!({})))
-}
-
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let app = tauri::Builder::default()
@@ -590,6 +551,10 @@ pub fn run() {
             studio_capabilities,
             studio_get_workspace,
             studio_open_workspace,
+            studio_read_workspace_bundle,
+            studio_read_card_bytes,
+            studio_write_pack_output,
+            studio_write_unpacked_files,
             studio_list_recent_workspaces,
             studio_read_file,
             studio_write_file,
@@ -605,7 +570,6 @@ pub fn run() {
             pty_kill,
             pty_list_profiles,
             pty_save_profiles,
-            engine_call,
         ])
         .build(tauri::generate_context!())
         .expect("构建 Yggdrasill Studio Tauri 应用失败");

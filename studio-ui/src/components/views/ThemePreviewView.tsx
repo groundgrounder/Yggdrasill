@@ -65,7 +65,7 @@ export function ThemePreviewView({onOpenFile}: ThemePreviewViewProps) {
 
   const previewStyle: CSSProperties = {
     background: previewHostMode === 'dark' ? '#16181d' : '#f7f5f0',
-    color: previewHostMode === 'dark' ? '#e5e7eb' : '#24272c',
+    color: previewHostMode === 'dark' ? '#eef0f4' : '#24272c',
     border: '1px solid var(--border-strong)',
     borderRadius: 8,
     padding: 16,
@@ -73,6 +73,11 @@ export function ThemePreviewView({onOpenFile}: ThemePreviewViewProps) {
       ? Object.fromEntries(Object.entries(activeTheme.tokens).map(([k, v]) => [k, v]))
       : {}),
   } as CSSProperties;
+
+  const fallbackBorderStrong = previewHostMode === 'dark' ? '#646e82' : '#9ca5b5';
+  const fallbackBorder = previewHostMode === 'dark' ? '#586275' : '#8d96a6';
+  const fallbackAccent = previewHostMode === 'dark' ? '#7dd3ac' : '#2c7a5b';
+  const fallbackOk = previewHostMode === 'dark' ? '#7dd3ac' : '#1e6e4e';
 
   return (
     <div className="view-container">
@@ -188,8 +193,8 @@ export function ThemePreviewView({onOpenFile}: ThemePreviewViewProps) {
             <div style={previewStyle} data-ygg-theme={activeTheme.id}>
               <div
                 style={{
-                  border: '1px solid var(--ygg-border-strong, var(--ygg-border, #555))',
-                  borderLeft: '3px solid var(--ygg-accent, #4f9d7a)',
+                  border: `1px solid var(--ygg-border-strong, var(--ygg-border, ${fallbackBorderStrong}))`,
+                  borderLeft: `3px solid var(--ygg-accent, ${fallbackAccent})`,
                   borderRadius: 'var(--ygg-radius, 8px)',
                   padding: '10px 12px',
                   marginBottom: 12,
@@ -197,19 +202,19 @@ export function ThemePreviewView({onOpenFile}: ThemePreviewViewProps) {
                 }}
               >
                 <div style={{display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap'}}>
-                  <strong style={{color: 'var(--ygg-accent, inherit)'}}>世界树 · 本楼场景摘要</strong>
+                  <strong style={{color: `var(--ygg-accent, ${fallbackAccent})`}}>世界树 · 本楼场景摘要</strong>
                   <div style={{display: 'flex', gap: 6}}>
-                    <span style={{padding: '1px 7px', borderRadius: 'var(--ygg-radius-pill, 999px)', border: '1px solid var(--ygg-border, #666)', fontSize: 11.5}}>
+                    <span style={{padding: '1px 7px', borderRadius: 'var(--ygg-radius-pill, 999px)', border: `1px solid var(--ygg-border, ${fallbackBorder})`, fontSize: 11.5}}>
                       状态：正常
                     </span>
-                    <span style={{padding: '1px 7px', borderRadius: 'var(--ygg-radius-pill, 999px)', border: '1px solid var(--ygg-ok, #3b7a68)', color: 'var(--ygg-ok, #3b7a68)', fontSize: 11.5}}>
+                    <span style={{padding: '1px 7px', borderRadius: 'var(--ygg-radius-pill, 999px)', border: `1px solid var(--ygg-ok, ${fallbackOk})`, color: `var(--ygg-ok, ${fallbackOk})`, fontSize: 11.5}}>
                       已记账
                     </span>
                   </div>
                 </div>
-                <div style={{fontSize: 12, opacity: 0.85, marginTop: 6}}>
+                <div style={{fontSize: 12, opacity: 0.92, marginTop: 6}}>
                   模拟正文段落与对白高亮预览：
-                  <span style={{color: 'var(--ygg-dialogue-color, var(--ygg-accent, inherit))', background: 'var(--ygg-dialogue-bg, transparent)', padding: '0 3px', borderRadius: 3}}>
+                  <span style={{color: `var(--ygg-dialogue-color, var(--ygg-accent, ${fallbackAccent}))`, background: 'var(--ygg-dialogue-bg, transparent)', padding: '0 3px', borderRadius: 3}}>
                     「风起于青萍之末，此局线索皆已落盘。」
                   </span>
                 </div>

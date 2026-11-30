@@ -1,10 +1,11 @@
 import {useEffect, useMemo, useRef} from 'react';
-import {EditorState, Compartment} from '@codemirror/state';
+import {EditorState, Compartment, Prec} from '@codemirror/state';
 import {EditorView, keymap, lineNumbers, highlightActiveLine, highlightActiveLineGutter} from '@codemirror/view';
 import {defaultKeymap, history, historyKeymap} from '@codemirror/commands';
 import {searchKeymap, highlightSelectionMatches} from '@codemirror/search';
 import {yaml} from '@codemirror/lang-yaml';
-import {syntaxHighlighting, defaultHighlightStyle, bracketMatching} from '@codemirror/language';
+import {HighlightStyle, syntaxHighlighting, defaultHighlightStyle, bracketMatching} from '@codemirror/language';
+import {tags} from '@lezer/highlight';
 import {oneDark} from '@codemirror/theme-one-dark';
 import {lintGutter, setDiagnostics, type Diagnostic} from '@codemirror/lint';
 import {Lock, Save, Sparkles} from 'lucide-react';
@@ -44,6 +45,142 @@ const lightEditorTheme = EditorView.theme({
     backgroundColor: 'rgba(44, 122, 91, 0.1)',
   },
 });
+
+const darkEditorTheme = EditorView.theme(
+  {
+    '&': {
+      backgroundColor: 'var(--bg-input, #121418)',
+      color: 'var(--text, #eef0f4)',
+    },
+    '.cm-content': {
+      caretColor: '#8ce0ba',
+    },
+    '.cm-cursor, .cm-dropCursor': {
+      borderLeftColor: '#8ce0ba',
+      borderLeftWidth: '2px',
+    },
+    '&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection': {
+      backgroundColor: 'rgba(125, 184, 240, 0.3)',
+    },
+    '.cm-gutters': {
+      backgroundColor: 'var(--bg-surface, #1b1e24)',
+      color: 'var(--text-faint, #929cae)',
+      borderRight: '1px solid var(--border, #2c313c)',
+    },
+    '.cm-activeLine': {
+      backgroundColor: 'rgba(140, 224, 186, 0.08)',
+    },
+    '.cm-activeLineGutter': {
+      backgroundColor: '#252b35',
+      color: 'var(--text, #eef0f4)',
+    },
+    '&.cm-focused .cm-matchingBracket, &.cm-focused .cm-nonmatchingBracket': {
+      backgroundColor: 'rgba(140, 224, 186, 0.24)',
+      color: '#eef0f4',
+      outline: '1px solid rgba(140, 224, 186, 0.55)',
+    },
+    '.cm-selectionMatch': {
+      backgroundColor: 'rgba(140, 224, 186, 0.18)',
+    },
+    '.cm-searchMatch': {
+      backgroundColor: 'rgba(240, 188, 94, 0.28)',
+      outline: '1px solid #f0bc5e',
+    },
+    '.cm-searchMatch.cm-searchMatch-selected': {
+      backgroundColor: 'rgba(240, 188, 94, 0.48)',
+    },
+    '.cm-panels': {
+      backgroundColor: 'var(--bg-elevated, #232730)',
+      color: 'var(--text, #eef0f4)',
+    },
+    '.cm-panels.cm-panels-top': {
+      borderBottom: '1px solid var(--border-strong, #3d4452)',
+    },
+    '.cm-panels.cm-panels-bottom': {
+      borderTop: '1px solid var(--border-strong, #3d4452)',
+    },
+    '.cm-panel': {
+      backgroundColor: 'var(--bg-elevated, #232730)',
+      color: 'var(--text, #eef0f4)',
+    },
+    '.cm-panel.cm-search': {
+      padding: '6px 10px',
+    },
+    '.cm-panel.cm-search label': {
+      color: 'var(--text-muted, #b6bfce)',
+    },
+    '.cm-panel.cm-search .cm-textfield': {
+      backgroundColor: 'var(--bg-input, #121418)',
+      color: 'var(--text, #eef0f4)',
+      border: '1px solid var(--border-strong, #3d4452)',
+      borderRadius: '4px',
+    },
+    '.cm-panel.cm-search .cm-button': {
+      backgroundImage: 'none',
+      backgroundColor: 'var(--bg-surface, #1b1e24)',
+      color: 'var(--text, #eef0f4)',
+      border: '1px solid var(--border-strong, #3d4452)',
+      borderRadius: '4px',
+    },
+    '.cm-panel.cm-search .cm-button:hover': {
+      backgroundColor: 'var(--bg-hover, #2a2f3a)',
+    },
+    '.cm-panel.cm-search [name=close]': {
+      color: 'var(--text-muted, #b6bfce)',
+    },
+    '.cm-tooltip': {
+      backgroundColor: 'var(--bg-elevated, #232730)',
+      color: 'var(--text, #eef0f4)',
+      border: '1px solid var(--border-strong, #3d4452)',
+      borderRadius: '6px',
+      boxShadow: '0 6px 20px rgba(0, 0, 0, 0.45)',
+    },
+    '.cm-tooltip-lint': {
+      backgroundColor: 'var(--bg-elevated, #232730)',
+      color: 'var(--text, #eef0f4)',
+    },
+    '.cm-diagnostic': {
+      padding: '4px 8px',
+      color: 'var(--text, #eef0f4)',
+    },
+    '.cm-diagnostic-error': {
+      borderLeft: '3px solid var(--err, #f38282)',
+    },
+    '.cm-diagnostic-warning': {
+      borderLeft: '3px solid var(--warn, #f0bc5e)',
+    },
+    '.cm-diagnosticSource': {
+      color: 'var(--text-muted, #b6bfce)',
+      opacity: '1',
+    },
+  },
+  {dark: true},
+);
+
+const darkYamlHighlightStyle = HighlightStyle.define([
+  {tag: [tags.definition(tags.propertyName), tags.propertyName], color: '#7dc4f7'},
+  {tag: tags.content, color: '#eef0f4'},
+  {tag: [tags.string, tags.special(tags.string)], color: '#9ce0a8'},
+  {tag: [tags.number, tags.integer, tags.float], color: '#f2b872'},
+  {tag: [tags.bool, tags.atom, tags.null], color: '#e599f7'},
+  {tag: tags.keyword, color: '#d8a6ff'},
+  {tag: [tags.comment, tags.lineComment, tags.blockComment], color: '#98a4b8', fontStyle: 'italic'},
+  {tag: [tags.meta, tags.attributeValue], color: '#a6b4cc'},
+  {tag: [tags.labelName, tags.typeName], color: '#6fd8dc'},
+  {tag: [tags.separator, tags.punctuation, tags.squareBracket, tags.brace], color: '#b8c2d4'},
+  {tag: tags.invalid, color: '#ff9696'},
+]);
+
+const darkThemeExtensions = [
+  oneDark,
+  Prec.high(darkEditorTheme),
+  Prec.high(syntaxHighlighting(darkYamlHighlightStyle)),
+];
+
+const lightThemeExtensions = [
+  lightEditorTheme,
+  syntaxHighlighting(defaultHighlightStyle, {fallback: true}),
+];
 
 export function YamlEditor({
   path,
@@ -97,10 +234,9 @@ export function YamlEditor({
         highlightSelectionMatches(),
         lintGutter(),
         ...(isYamlLike ? [yaml()] : []),
-        syntaxHighlighting(defaultHighlightStyle, {fallback: true}),
         keymap.of([...defaultKeymap, ...historyKeymap, ...searchKeymap]),
         saveBinding,
-        themeCompartment.of(theme === 'dark' ? oneDark : lightEditorTheme),
+        themeCompartment.of(theme === 'dark' ? darkThemeExtensions : lightThemeExtensions),
         readonlyCompartment.of(EditorState.readOnly.of(readonly)),
         EditorView.updateListener.of(update => {
           if (update.docChanged) {
@@ -138,7 +274,7 @@ export function YamlEditor({
     const view = viewRef.current;
     if (!view) return;
     view.dispatch({
-      effects: themeCompartment.reconfigure(theme === 'dark' ? oneDark : lightEditorTheme),
+      effects: themeCompartment.reconfigure(theme === 'dark' ? darkThemeExtensions : lightThemeExtensions),
     });
   }, [theme, themeCompartment]);
 

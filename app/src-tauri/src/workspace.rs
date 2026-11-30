@@ -1,14 +1,16 @@
 use crate::error::AppError;
+use base64::{engine::general_purpose::STANDARD as BASE64_STANDARD, Engine as _};
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use uuid::Uuid;
 
 pub const MAX_WRITE_BYTES: usize = 2 * 1024 * 1024;
+pub const MAX_CARD_BYTES: u64 = 50 * 1024 * 1024;
 pub const MAX_SEARCH_FILE_BYTES: u64 = 1024 * 1024;
 pub const MAX_SEARCH_MATCHES: usize = 200;
 pub const MAX_RECENT_WORKSPACES: usize = 12;
@@ -86,6 +88,80 @@ pub struct SearchResult {
     pub truncated: bool,
     pub total_matches: usize,
     pub matches: Vec<SearchMatch>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct OpenedWorkspaceMeta {
+    pub mode: String,
+    pub path: String,
+    pub project_root: String,
+    pub worldbook_path: String,
+    pub worldbook_rel_prefix: String,
+    pub project_name: String,
+    pub readonly: bool,
+    pub readonly_reason: Option<String>,
+    pub has_face: bool,
+    pub has_appearance: bool,
+    pub has_settings: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct BundleFileEntry {
+    pub path: String,
+    pub content: String,
+    pub sha256: String,
+    pub size: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceBundle {
+    pub project_root: String,
+    pub worldbook_path: String,
+    pub worldbook_rel_prefix: String,
+    pub project_name: String,
+    pub readonly: bool,
+    pub readonly_reason: Option<String>,
+    pub has_face: bool,
+    pub has_appearance: bool,
+    pub has_settings: bool,
+    pub files: Vec<BundleFileEntry>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct CardBytesResult {
+    pub path: String,
+    pub name: String,
+    pub size: usize,
+    pub sha256: String,
+    pub base64: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct WritePackOutputResult {
+    pub output_path: String,
+    pub bytes: usize,
+    pub sha256: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct UnpackedFileWrite {
+    pub path: String,
+    pub content: String,
+    #[serde(default)]
+    pub base64: Option<bool>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct WriteUnpackedFilesResult {
+    pub output_dir: String,
+    pub written_files: Vec<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -626,6 +702,593 @@ pub fn record_recent_workspace(
     Ok(items)
 }
 
+fn non_symlink_exists(path: &Path, expect_dir: bool) -> bool {
+    match fs::symlink_metadata(path) {
+        Ok(meta) => {
+            if meta.file_type().is_symlink() {
+                return false;
+            }
+            if expect_dir {
+                meta.is_dir()
+            } else {
+                meta.is_file()
+            }
+        }
+        Err(_) => false,
+    }
+}
+
+pub fn detect_workspace_flags(project_root: &Path) -> (bool, bool, bool) {
+    let has_face = non_symlink_exists(&project_root.join("卡面.yaml"), false);
+    let has_appearance = non_symlink_exists(&project_root.join("外观"), true);
+    let has_settings = non_symlink_exists(&project_root.join("yggdrasill.yaml"), false);
+    (has_face, has_appearance, has_settings)
+}
+
+pub fn workspace_meta_from_state(ws: &WorkspaceState) -> Option<OpenedWorkspaceMeta> {
+    match ws {
+        WorkspaceState::Empty => None,
+        WorkspaceState::Card {
+            card_path,
+            project_name,
+            readonly_reason,
+        } => {
+            let path_str = card_path.to_string_lossy().into_owned();
+            Some(OpenedWorkspaceMeta {
+                mode: "card".to_string(),
+                path: path_str.clone(),
+                project_root: "/项目".to_string(),
+                worldbook_path: "/项目/世界书".to_string(),
+                worldbook_rel_prefix: "世界书".to_string(),
+                project_name: project_name.clone(),
+                readonly: true,
+                readonly_reason: Some(readonly_reason.clone()),
+                has_face: false,
+                has_appearance: false,
+                has_settings: false,
+            })
+        }
+        WorkspaceState::Directory {
+            project_root,
+            worldbook_path,
+            project_name,
+            readonly,
+            readonly_reason,
+        } => {
+            let (has_face, has_appearance, has_settings) = detect_workspace_flags(project_root);
+            let root_str = project_root.to_string_lossy().into_owned();
+            let wb_str = worldbook_path.to_string_lossy().into_owned();
+            Some(OpenedWorkspaceMeta {
+                mode: "directory".to_string(),
+                path: root_str.clone(),
+                project_root: root_str,
+                worldbook_path: wb_str,
+                worldbook_rel_prefix: "世界书".to_string(),
+                project_name: project_name.clone(),
+                readonly: *readonly,
+                readonly_reason: readonly_reason.clone(),
+                has_face,
+                has_appearance,
+                has_settings,
+            })
+        }
+    }
+}
+
+/// 纯 Rust 原生识别工作区目录（区分 `<项目根>` 与 `<项目根>/世界书`）或成品卡文件（`.json`/`.png`）。
+pub fn open_workspace_native(
+    input_path: &str,
+    mode: Option<&str>,
+) -> Result<(WorkspaceState, OpenedWorkspaceMeta, String), AppError> {
+    let trimmed = input_path.trim();
+    if trimmed.is_empty() || trimmed.contains('\0') {
+        return Err(AppError::bad_request(
+            "工作区路径不能为空",
+            "workspace.empty",
+        ));
+    }
+
+    let raw_path = PathBuf::from(trimmed);
+    let resolved_mode = match mode {
+        Some("card") => "card",
+        Some("directory") => "directory",
+        _ => {
+            if raw_path.is_file() {
+                "card"
+            } else {
+                "directory"
+            }
+        }
+    };
+
+    if resolved_mode == "card" {
+        let sym_meta = fs::symlink_metadata(&raw_path).map_err(|e| {
+            AppError::bad_request(
+                format!("无法访问成品卡文件（{trimmed}）：{e}"),
+                "workspace.not_found",
+            )
+        })?;
+        if sym_meta.file_type().is_symlink() {
+            return Err(AppError::bad_request(
+                format!("拒绝读取符号链接成品卡：{trimmed}"),
+                "path.symlink",
+            ));
+        }
+        if !sym_meta.is_file() {
+            return Err(AppError::bad_request(
+                format!("目标路径不是普通成品卡文件：{trimmed}"),
+                "workspace.not_file",
+            ));
+        }
+        if sym_meta.len() > MAX_CARD_BYTES {
+            return Err(AppError::too_large(
+                "成品卡文件超过 50 MiB 上限",
+                "card.too_large",
+            ));
+        }
+        let card_path = fs::canonicalize(&raw_path).map_err(|e| {
+            AppError::bad_request(format!("无法解析成品卡路径：{e}"), "workspace.invalid")
+        })?;
+        let project_name = card_path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .filter(|s| !s.is_empty())
+            .unwrap_or("世界树角色卡")
+            .to_string();
+        let readonly_reason =
+            "成品卡只读模式不支持编辑、格式化或快照回滚，请先解包为本地目录".to_string();
+        let recent_path = card_path.to_string_lossy().into_owned();
+        let ws = WorkspaceState::Card {
+            card_path,
+            project_name,
+            readonly_reason,
+        };
+        let meta = workspace_meta_from_state(&ws)
+            .ok_or_else(|| AppError::internal("构造工作区元数据失败", "workspace.meta"))?;
+        return Ok((ws, meta, recent_path));
+    }
+
+    let meta = fs::metadata(&raw_path).map_err(|e| {
+        AppError::bad_request(
+            format!("目标目录不存在或不可读（{trimmed}）：{e}"),
+            "workspace.not_found",
+        )
+    })?;
+    if !meta.is_dir() {
+        return Err(AppError::bad_request(
+            format!("目标路径不是目录：{trimmed}"),
+            "workspace.not_dir",
+        ));
+    }
+
+    let real_input = fs::canonicalize(&raw_path).map_err(|e| {
+        AppError::bad_request(format!("无法解析目录路径：{e}"), "workspace.invalid")
+    })?;
+
+    let nested_worldbook = real_input.join("世界书");
+    let (project_root, worldbook_path) = if non_symlink_exists(&nested_worldbook, true) {
+        let real_wb = fs::canonicalize(&nested_worldbook).map_err(|e| {
+            AppError::bad_request(format!("无法解析世界书目录：{e}"), "workspace.invalid")
+        })?;
+        (real_input, real_wb)
+    } else {
+        let parent = real_input
+            .parent()
+            .map(Path::to_path_buf)
+            .unwrap_or_else(|| real_input.clone());
+        (parent, real_input)
+    };
+
+    let project_name = project_root
+        .file_name()
+        .or_else(|| worldbook_path.file_name())
+        .and_then(|s| s.to_str())
+        .filter(|s| !s.is_empty())
+        .unwrap_or("Yggdrasill")
+        .to_string();
+    let recent_path = project_root.to_string_lossy().into_owned();
+    let ws = WorkspaceState::Directory {
+        project_root,
+        worldbook_path,
+        project_name,
+        readonly: false,
+        readonly_reason: None,
+    };
+    let meta = workspace_meta_from_state(&ws)
+        .ok_or_else(|| AppError::internal("构造工作区元数据失败", "workspace.meta"))?;
+    Ok((ws, meta, recent_path))
+}
+
+/// 一次批量读取当前目录工作区的全部用户文本文件（跳过 `.git`、`node_modules`、隐藏文件与符号链接）。
+pub fn read_workspace_bundle(
+    project_root: &Path,
+    worldbook_path: &Path,
+    project_name: &str,
+    readonly: bool,
+    readonly_reason: Option<String>,
+) -> Result<WorkspaceBundle, AppError> {
+    let real_project = fs::canonicalize(project_root)
+        .map_err(|e| AppError::bad_request(format!("无效项目目录：{e}"), "workspace.invalid"))?;
+    let real_worldbook = fs::canonicalize(worldbook_path)
+        .map_err(|e| AppError::bad_request(format!("无效世界书目录：{e}"), "workspace.invalid"))?;
+
+    let collected = collect_project_user_files(&real_project, &real_worldbook)?;
+    let mut files = Vec::with_capacity(collected.len());
+    for (rel_path, abs_path) in collected {
+        let meta = fs::symlink_metadata(&abs_path).map_err(|e| {
+            AppError::internal(
+                format!("检查文件元信息失败（{rel_path}）：{e}"),
+                "file.stat",
+            )
+        })?;
+        if meta.file_type().is_symlink() || !meta.is_file() {
+            continue;
+        }
+        let content = fs::read_to_string(&abs_path).map_err(|e| {
+            AppError::bad_request(
+                format!("读取 UTF-8 文本失败（{rel_path}）：{e}"),
+                "file.read_failed",
+            )
+        })?;
+        let bytes = content.as_bytes();
+        let sha256 = sha256_bytes(bytes);
+        let size = bytes.len();
+        files.push(BundleFileEntry {
+            path: rel_path,
+            content,
+            sha256,
+            size,
+        });
+    }
+
+    let (has_face, has_appearance, has_settings) = detect_workspace_flags(&real_project);
+    Ok(WorkspaceBundle {
+        project_root: real_project.to_string_lossy().into_owned(),
+        worldbook_path: real_worldbook.to_string_lossy().into_owned(),
+        worldbook_rel_prefix: "世界书".to_string(),
+        project_name: project_name.to_string(),
+        readonly,
+        readonly_reason,
+        has_face,
+        has_appearance,
+        has_settings,
+        files,
+    })
+}
+
+/// 安全读取成品卡（`.json`/`.png`）原始字节，单卡上限 50 MiB，拒绝符号链接。
+pub fn read_card_bytes(card_path: &str) -> Result<CardBytesResult, AppError> {
+    let trimmed = card_path.trim();
+    if trimmed.is_empty() || trimmed.contains('\0') {
+        return Err(AppError::bad_request(
+            "成品卡文件路径不能为空",
+            "card.empty_path",
+        ));
+    }
+    let raw = PathBuf::from(trimmed);
+    let meta = fs::symlink_metadata(&raw).map_err(|e| {
+        AppError::not_found(
+            format!("无法访问成品卡文件（{trimmed}）：{e}"),
+            "card.not_found",
+        )
+    })?;
+    if meta.file_type().is_symlink() {
+        return Err(AppError::bad_request(
+            format!("拒绝读取符号链接成品卡：{trimmed}"),
+            "path.symlink",
+        ));
+    }
+    if !meta.is_file() {
+        return Err(AppError::bad_request(
+            format!("目标路径不是普通文件：{trimmed}"),
+            "file.not_regular",
+        ));
+    }
+    if meta.len() > MAX_CARD_BYTES {
+        return Err(AppError::too_large(
+            "成品卡文件超过 50 MiB 上限",
+            "card.too_large",
+        ));
+    }
+
+    let real_path = fs::canonicalize(&raw).map_err(|e| {
+        AppError::bad_request(format!("无法解析成品卡路径：{e}"), "card.invalid_path")
+    })?;
+    let bytes = fs::read(&real_path)
+        .map_err(|e| AppError::internal(format!("读取成品卡字节失败：{e}"), "card.read_failed"))?;
+    if (bytes.len() as u64) > MAX_CARD_BYTES {
+        return Err(AppError::too_large(
+            "成品卡文件超过 50 MiB 上限",
+            "card.too_large",
+        ));
+    }
+    if bytes.is_empty() {
+        return Err(AppError::bad_request("成品卡文件为空", "card.empty"));
+    }
+
+    let sha256 = sha256_bytes(&bytes);
+    let size = bytes.len();
+    let encoded = BASE64_STANDARD.encode(&bytes);
+    let name = real_path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("card")
+        .to_string();
+
+    Ok(CardBytesResult {
+        path: real_path.to_string_lossy().into_owned(),
+        name,
+        size,
+        sha256,
+        base64: encoded,
+    })
+}
+
+/// 原子写入打包生成的角色卡 JSON（严禁写入当前 `世界书/` 内部）。
+pub fn write_pack_output(
+    output_path: &str,
+    content: &str,
+    active_worldbook: Option<&Path>,
+) -> Result<WritePackOutputResult, AppError> {
+    let trimmed = output_path.trim();
+    if trimmed.is_empty() || trimmed.contains('\0') {
+        return Err(AppError::bad_request(
+            "打包输出路径不能为空",
+            "pack.invalid_output",
+        ));
+    }
+    let raw = PathBuf::from(trimmed);
+    let target = canonicalize_with_existing_ancestor(&raw);
+
+    if let Some(wb) = active_worldbook {
+        let real_wb = fs::canonicalize(wb).unwrap_or_else(|_| wb.to_path_buf());
+        if is_inside_path(&real_wb, &target) {
+            return Err(AppError::bad_request(
+                "打包输出文件不能位于世界书目录内",
+                "pack.invalid_output",
+            ));
+        }
+    }
+
+    if let Ok(meta) = fs::symlink_metadata(&target) {
+        if meta.file_type().is_symlink() || meta.is_dir() {
+            return Err(AppError::bad_request(
+                format!(
+                    "打包输出路径为目录或符号链接，拒绝覆盖：{}",
+                    target.display()
+                ),
+                "pack.invalid_output",
+            ));
+        }
+    }
+
+    let bytes = content.as_bytes();
+    atomic_write_bytes(&target, bytes)?;
+    let final_path = fs::canonicalize(&target).unwrap_or(target);
+    Ok(WritePackOutputResult {
+        output_path: final_path.to_string_lossy().into_owned(),
+        bytes: bytes.len(),
+        sha256: sha256_bytes(bytes),
+    })
+}
+
+fn normalize_unpacked_rel_path(raw: &str) -> Result<String, AppError> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.contains('\0') || trimmed.contains('\\') {
+        return Err(AppError::bad_request(
+            format!("解包文件路径非法：{raw}"),
+            "path.invalid",
+        ));
+    }
+    if trimmed.starts_with('/') {
+        return Err(AppError::bad_request(
+            format!("解包文件禁止使用绝对路径：{raw}"),
+            "path.absolute",
+        ));
+    }
+    let bytes = trimmed.as_bytes();
+    if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+        return Err(AppError::bad_request(
+            format!("解包文件禁止使用绝对路径：{raw}"),
+            "path.absolute",
+        ));
+    }
+    for seg in trimmed.split('/') {
+        if seg.is_empty()
+            || seg == "."
+            || seg == ".."
+            || seg.starts_with('.')
+            || DANGEROUS_SEGMENTS.contains(&seg)
+        {
+            return Err(AppError::bad_request(
+                format!("解包文件路径包含非法段：{raw}"),
+                "path.traversal",
+            ));
+        }
+    }
+    Ok(trimmed.to_string())
+}
+
+fn safe_clean_unpacked_subdir(real_out: &Path, sub_name: &str) -> Result<(), AppError> {
+    let sub_path = real_out.join(sub_name);
+    let meta = match fs::symlink_metadata(&sub_path) {
+        Ok(m) => m,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => {
+            return Err(AppError::internal(
+                format!("检查目录失败（{sub_name}）：{e}"),
+                "unpack.clean_failed",
+            ));
+        }
+    };
+    if meta.file_type().is_symlink() {
+        return Err(AppError::bad_request(
+            format!("输出目录内“{sub_name}”为符号链接，拒绝清理"),
+            "path.symlink",
+        ));
+    }
+    let real_sub = fs::canonicalize(&sub_path).map_err(|e| {
+        AppError::internal(
+            format!("解析子目录失败（{sub_name}）：{e}"),
+            "unpack.clean_failed",
+        )
+    })?;
+    if !is_inside_path(real_out, &real_sub) || real_sub == real_out {
+        return Err(AppError::bad_request(
+            format!("输出目录内“{sub_name}”越界，拒绝清理"),
+            "path.escape",
+        ));
+    }
+    fs::remove_dir_all(&real_sub).map_err(|e| {
+        AppError::internal(
+            format!("清理子目录失败（{sub_name}）：{e}"),
+            "unpack.clean_failed",
+        )
+    })
+}
+
+/// 原子写入解包还原的文本与可选二进制封面文件（严拒路径穿越、符号链接与未授权非空目录覆写）。
+pub fn write_unpacked_files(
+    output_dir: &str,
+    files: &[UnpackedFileWrite],
+    force: bool,
+    active_worldbook: Option<&Path>,
+) -> Result<WriteUnpackedFilesResult, AppError> {
+    let trimmed_dir = output_dir.trim();
+    if trimmed_dir.is_empty() || trimmed_dir.contains('\0') {
+        return Err(AppError::bad_request(
+            "解包输出目录不能为空",
+            "unpack.missing_output",
+        ));
+    }
+    if files.is_empty() {
+        return Err(AppError::bad_request(
+            "解包文件列表不能为空",
+            "unpack.empty_files",
+        ));
+    }
+
+    let raw_out = PathBuf::from(trimmed_dir);
+    let resolved_out = canonicalize_with_existing_ancestor(&raw_out);
+    if resolved_out.parent().is_none() {
+        return Err(AppError::bad_request(
+            "输出目录不能是文件系统根目录",
+            "unpack.invalid_output",
+        ));
+    }
+    if let Some(wb) = active_worldbook {
+        let real_wb = fs::canonicalize(wb).unwrap_or_else(|_| wb.to_path_buf());
+        if is_inside_path(&real_wb, &resolved_out) {
+            return Err(AppError::bad_request(
+                "解包输出目录不能位于当前世界书目录内",
+                "unpack.invalid_output",
+            ));
+        }
+    }
+
+    // 先在内存中完成全部路径合法性与 Base64 解码校验，失败不触碰磁盘
+    let mut seen = BTreeSet::new();
+    let mut prepared: Vec<(String, Vec<u8>)> = Vec::with_capacity(files.len());
+    for item in files {
+        let rel = normalize_unpacked_rel_path(&item.path)?;
+        if !seen.insert(rel.clone()) {
+            return Err(AppError::bad_request(
+                format!("解包文件列表存在重复路径：{rel}"),
+                "unpack.duplicate_path",
+            ));
+        }
+        let bytes = if item.base64.unwrap_or(false) {
+            BASE64_STANDARD.decode(item.content.trim()).map_err(|e| {
+                AppError::bad_request(
+                    format!("解包二进制文件 Base64 解码失败（{rel}）：{e}"),
+                    "unpack.invalid_base64",
+                )
+            })?
+        } else {
+            item.content.as_bytes().to_vec()
+        };
+        prepared.push((rel, bytes));
+    }
+
+    match fs::symlink_metadata(&resolved_out) {
+        Ok(meta) => {
+            if meta.file_type().is_symlink() || !meta.is_dir() {
+                return Err(AppError::bad_request(
+                    format!("输出路径已存在且不是普通目录：{}", resolved_out.display()),
+                    "unpack.invalid_output",
+                ));
+            }
+            let has_entries = fs::read_dir(&resolved_out)
+                .map_err(|e| {
+                    AppError::internal(format!("读取输出目录失败：{e}"), "unpack.readdir_failed")
+                })?
+                .next()
+                .is_some();
+            if has_entries && !force {
+                return Err(AppError::bad_request(
+                    format!(
+                        "输出目录非空，未写入任何文件（如需覆盖还原文件请勾选强制覆写）：{}",
+                        resolved_out.display()
+                    ),
+                    "unpack.exists",
+                ));
+            }
+            if has_entries && force {
+                let real_out = fs::canonicalize(&resolved_out).map_err(|e| {
+                    AppError::internal(format!("解析输出目录失败：{e}"), "unpack.invalid_output")
+                })?;
+                safe_clean_unpacked_subdir(&real_out, "世界书")?;
+                safe_clean_unpacked_subdir(&real_out, "外观")?;
+            }
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            fs::create_dir_all(&resolved_out).map_err(|err| {
+                AppError::internal(format!("创建输出目录失败：{err}"), "unpack.mkdir_failed")
+            })?;
+        }
+        Err(e) => {
+            return Err(AppError::internal(
+                format!("检查输出目录失败：{e}"),
+                "unpack.stat_failed",
+            ));
+        }
+    }
+
+    let real_out = fs::canonicalize(&resolved_out).map_err(|e| {
+        AppError::internal(format!("解析输出目录失败：{e}"), "unpack.invalid_output")
+    })?;
+
+    let mut written_files = Vec::with_capacity(prepared.len());
+    for (rel, bytes) in prepared {
+        let mut cursor = real_out.clone();
+        for seg in rel.split('/') {
+            cursor.push(seg);
+            if let Ok(meta) = fs::symlink_metadata(&cursor) {
+                if meta.file_type().is_symlink() {
+                    return Err(AppError::bad_request(
+                        format!("目标路径含符号链接，拒绝写入：{rel}"),
+                        "path.symlink",
+                    ));
+                }
+            }
+        }
+        if !is_inside_path(&real_out, &cursor) || cursor == real_out {
+            return Err(AppError::bad_request(
+                format!("拟写路径越出输出目录：{rel}"),
+                "path.escape",
+            ));
+        }
+        atomic_write_bytes(&cursor, &bytes)?;
+        written_files.push(rel);
+    }
+    written_files.sort();
+
+    Ok(WriteUnpackedFilesResult {
+        output_dir: real_out.to_string_lossy().into_owned(),
+        written_files,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -807,5 +1470,204 @@ mod tests {
         let list = load_recent_workspaces(dir.path());
         assert_eq!(list.len(), MAX_RECENT_WORKSPACES);
         assert_eq!(list[0].name, "proj-14");
+    }
+
+    #[test]
+    fn open_workspace_native_detects_project_root_worldbook_flags_and_card_mode() {
+        let (tmp, project_root, worldbook_path) = setup_temp_project();
+        fs::create_dir_all(project_root.join("外观")).expect("mkdir appearance");
+        fs::write(project_root.join("yggdrasill.yaml"), "提及窗口: 4\n").expect("write settings");
+
+        // 传入项目根
+        let (ws1, meta1, _) =
+            open_workspace_native(&project_root.to_string_lossy(), Some("directory"))
+                .expect("open project root");
+        assert!(!ws1.is_card());
+        assert_eq!(meta1.mode, "directory");
+        assert!(meta1.has_face);
+        assert!(meta1.has_appearance);
+        assert!(meta1.has_settings);
+        assert_eq!(meta1.worldbook_rel_prefix, "世界书");
+
+        // 传入子目录 世界书/
+        let (_ws2, meta2, _) =
+            open_workspace_native(&worldbook_path.to_string_lossy(), Some("directory"))
+                .expect("open worldbook dir");
+        assert_eq!(meta2.project_root, meta1.project_root);
+        assert_eq!(meta2.worldbook_path, meta1.worldbook_path);
+
+        // 成品卡只读模式
+        let card_file = tmp.path().join("demo-card.json");
+        fs::write(&card_file, r#"{"spec":"chara_card_v2"}"#).expect("write card");
+        let (ws_card, meta_card, _) =
+            open_workspace_native(&card_file.to_string_lossy(), None).expect("open card");
+        assert!(ws_card.is_card());
+        assert!(meta_card.readonly);
+        assert_eq!(meta_card.mode, "card");
+        assert_eq!(meta_card.project_name, "demo-card");
+    }
+
+    #[test]
+    fn read_workspace_bundle_collects_user_files_and_skips_git_node_modules_and_symlinks() {
+        let (tmp, project_root, worldbook_path) = setup_temp_project();
+        fs::create_dir_all(project_root.join(".git")).expect("mkdir .git");
+        fs::write(project_root.join(".git/HEAD"), "ref: refs/heads/main\n").expect("write git");
+        fs::create_dir_all(worldbook_path.join("node_modules/pkg")).expect("mkdir nm");
+        fs::write(worldbook_path.join("node_modules/pkg/index.js"), "x").expect("write nm");
+        fs::create_dir_all(project_root.join("外观")).expect("mkdir theme");
+        fs::write(
+            project_root.join("外观/主题.yaml"),
+            "id: demo\nname: 示范\n",
+        )
+        .expect("write theme");
+        fs::write(project_root.join("yggdrasill.yaml"), "提及窗口: 5\n").expect("write settings");
+
+        #[cfg(unix)]
+        {
+            let outside = tmp.path().join("outside.yaml");
+            fs::write(&outside, "secret: true\n").expect("write outside");
+            std::os::unix::fs::symlink(&outside, worldbook_path.join("设定/link.yaml"))
+                .expect("symlink");
+        }
+
+        let bundle = read_workspace_bundle(&project_root, &worldbook_path, "demo", false, None)
+            .expect("read bundle");
+        assert!(bundle.has_face);
+        assert!(bundle.has_appearance);
+        assert!(bundle.has_settings);
+
+        let paths: Vec<&str> = bundle.files.iter().map(|f| f.path.as_str()).collect();
+        assert!(paths.contains(&"世界书/设定/世界观.yaml"));
+        assert!(paths.contains(&"卡面.yaml"));
+        assert!(paths.contains(&"yggdrasill.yaml"));
+        assert!(paths.contains(&"外观/主题.yaml"));
+        assert!(!paths
+            .iter()
+            .any(|p| p.contains(".git") || p.contains("node_modules") || p.contains("link.yaml")));
+
+        let wb_entry = bundle
+            .files
+            .iter()
+            .find(|f| f.path == "世界书/设定/世界观.yaml")
+            .expect("find worldbook entry");
+        assert_eq!(wb_entry.sha256, sha256_bytes(wb_entry.content.as_bytes()));
+        assert_eq!(wb_entry.size, wb_entry.content.len());
+    }
+
+    #[test]
+    fn read_card_bytes_and_pack_unpack_atomic_io_enforce_security_guards() {
+        let (tmp, _project_root, worldbook_path) = setup_temp_project();
+
+        // 1. read_card_bytes 读取二进制 PNG 魔数并校验 base64 / sha256
+        let png_bytes: Vec<u8> = vec![0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x01];
+        let png_path = tmp.path().join("sample.png");
+        fs::write(&png_path, &png_bytes).expect("write png");
+        let card_res = read_card_bytes(&png_path.to_string_lossy()).expect("read card bytes");
+        assert_eq!(card_res.size, png_bytes.len());
+        assert_eq!(card_res.sha256, sha256_bytes(&png_bytes));
+        assert_eq!(
+            BASE64_STANDARD
+                .decode(&card_res.base64)
+                .expect("decode b64"),
+            png_bytes
+        );
+
+        #[cfg(unix)]
+        {
+            let link_card = tmp.path().join("link.png");
+            std::os::unix::fs::symlink(&png_path, &link_card).expect("symlink card");
+            let err = read_card_bytes(&link_card.to_string_lossy()).unwrap_err();
+            assert_eq!(err.code, "path.symlink");
+        }
+
+        // 2. write_pack_output 拒绝写入 世界书/ 内，允许原子写入外部 dist/
+        let bad_pack_path = worldbook_path.join("out.json");
+        let pack_err = write_pack_output(
+            &bad_pack_path.to_string_lossy(),
+            "{}",
+            Some(&worldbook_path),
+        )
+        .unwrap_err();
+        assert_eq!(pack_err.code, "pack.invalid_output");
+
+        let good_pack_path = tmp.path().join("dist/雾港.json");
+        let pack_res = write_pack_output(
+            &good_pack_path.to_string_lossy(),
+            "{\"ok\":true}\n",
+            Some(&worldbook_path),
+        )
+        .expect("write pack output");
+        assert_eq!(pack_res.bytes, 12);
+        assert_eq!(
+            fs::read_to_string(&good_pack_path).expect("read written pack"),
+            "{\"ok\":true}\n"
+        );
+
+        // 3. write_unpacked_files：拒绝路径穿越、拒绝非空目录未传 force、支持 base64 封面与 force 清理
+        let unpack_dir = tmp.path().join("unpacked");
+        let traversal_err = write_unpacked_files(
+            &unpack_dir.to_string_lossy(),
+            &[UnpackedFileWrite {
+                path: "../evil.txt".to_string(),
+                content: "bad".to_string(),
+                base64: Some(false),
+            }],
+            false,
+            Some(&worldbook_path),
+        )
+        .unwrap_err();
+        assert_eq!(traversal_err.code, "path.traversal");
+
+        let files = vec![
+            UnpackedFileWrite {
+                path: "世界书/设定/世界观.yaml".to_string(),
+                content: "标题: 雾港\n".to_string(),
+                base64: Some(false),
+            },
+            UnpackedFileWrite {
+                path: "卡面.yaml".to_string(),
+                content: "名称: 雾港\n".to_string(),
+                base64: Some(false),
+            },
+            UnpackedFileWrite {
+                path: "封面.png".to_string(),
+                content: BASE64_STANDARD.encode(&png_bytes),
+                base64: Some(true),
+            },
+        ];
+        let unpack_res = write_unpacked_files(
+            &unpack_dir.to_string_lossy(),
+            &files,
+            false,
+            Some(&worldbook_path),
+        )
+        .expect("unpack write");
+        assert_eq!(unpack_res.written_files.len(), 3);
+        assert_eq!(
+            fs::read(unpack_dir.join("封面.png")).expect("read cover"),
+            png_bytes
+        );
+
+        // 非空目录未传 force 拒绝覆盖
+        let exists_err = write_unpacked_files(
+            &unpack_dir.to_string_lossy(),
+            &files,
+            false,
+            Some(&worldbook_path),
+        )
+        .unwrap_err();
+        assert_eq!(exists_err.code, "unpack.exists");
+
+        // 传 force=true 时清理旧 世界书/ 并重新写入
+        fs::write(unpack_dir.join("世界书/stale.yaml"), "old").expect("write stale");
+        let forced = write_unpacked_files(
+            &unpack_dir.to_string_lossy(),
+            &files,
+            true,
+            Some(&worldbook_path),
+        )
+        .expect("forced unpack");
+        assert_eq!(forced.written_files.len(), 3);
+        assert!(!unpack_dir.join("世界书/stale.yaml").exists());
     }
 }
