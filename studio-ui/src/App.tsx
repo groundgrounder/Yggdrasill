@@ -1,12 +1,24 @@
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
-import {FileText, LayoutGrid, X} from 'lucide-react';
+import {
+  AlertTriangle,
+  Clock,
+  FileArchive,
+  FileText,
+  FolderOpen,
+  LayoutGrid,
+  PackageOpen,
+  Trees,
+  X,
+} from 'lucide-react';
 import {useStudioBridge} from './bridge/context';
 import type {
   CheckResult,
   FileTreeResult,
   HostCapabilities,
+  RecentWorkspaceItem,
   ViewSnapshot,
   WorkspaceInfo,
+  WorkspaceMode,
 } from './bridge/types';
 import {
   BUILTIN_VIEWS,
@@ -30,6 +42,13 @@ import {WhatIfView} from './components/views/WhatIfView';
 import {ContextPreviewView} from './components/views/ContextPreviewView';
 import {ThemePreviewView} from './components/views/ThemePreviewView';
 
+interface ExternalChangeState {
+  content: string;
+  sha256: string;
+  readonly: boolean;
+  deleted?: boolean;
+}
+
 function initialTheme(): 'dark' | 'light' {
   try {
     const saved = window.localStorage.getItem('ygg-studio-theme');
@@ -46,6 +65,8 @@ export function StudioApp() {
   const [theme, setTheme] = useState<'dark' | 'light'>(initialTheme);
   const [capabilities, setCapabilities] = useState<HostCapabilities | null>(null);
   const [workspace, setWorkspace] = useState<WorkspaceInfo | null>(null);
+  const [recentWorkspaces, setRecentWorkspaces] = useState<RecentWorkspaceItem[]>([]);
+  const [workspaceLoaded, setWorkspaceLoaded] = useState(false);
   const [fileTree, setFileTree] = useState<FileTreeResult | null>(null);
   const [check, setCheck] = useState<CheckResult | null>(null);
   const [viewSnapshot, setViewSnapshot] = useState<ViewSnapshot | null>(null);
@@ -60,8 +81,12 @@ export function StudioApp() {
   const [tabs, setTabs] = useState<StudioTab[]>([
     {id: 'view:tree', kind: 'view', viewId: 'tree', title: '世界主树'},
   ]);
+  const tabsRef = useRef<StudioTab[]>(tabs);
+  tabsRef.current = tabs;
+
   const [activeTabId, setActiveTabId] = useState<string>('view:tree');
   const [relationsEventId, setRelationsEventId] = useState<string | null>(null);
+  const [externalChanged, setExternalChanged] = useState<Record<string, ExternalChangeState>>({});
 
   const [showPackModal, setShowPackModal] = useState(false);
   const [showUnpackModal, setShowUnpackModal] = useState(false);
@@ -87,38 +112,173 @@ export function StudioApp() {
     }
   }, [theme]);
 
+  const loadRecentWorkspaces = useCallback(async () => {
+    if (!bridge.listRecentWorkspaces) return;
+    try {
+      const items = await bridge.listRecentWorkspaces();
+      setRecentWorkspaces(items);
+    } catch {
+      // 忽略最近列表读取失败
+    }
+  }, [bridge]);
+
   const refreshWorkspace = useCallback(async () => {
     try {
-      const [caps, ws, files, chk, snap] = await Promise.all([
+      const [caps, ws] = await Promise.all([
         bridge.capabilities(),
         bridge.getWorkspace(),
+      ]);
+      setCapabilities(caps);
+      setWorkspace(ws);
+      setLoadError(null);
+      setWorkspaceLoaded(true);
+      void loadRecentWorkspaces();
+
+      if (!ws) {
+        setFileTree(null);
+        setCheck(null);
+        setViewSnapshot(null);
+        return;
+      }
+
+      const [files, chk, snap] = await Promise.all([
         bridge.listFiles(),
         bridge.runCheck(),
         bridge.getViewSnapshot(),
       ]);
-      setCapabilities(caps);
-      setWorkspace(ws);
       setFileTree(files);
       setCheck(chk);
       setViewSnapshot(snap);
-      setLoadError(null);
       setRefreshSeq(n => n + 1);
     } catch (error) {
+      setWorkspaceLoaded(true);
       setLoadError(error instanceof Error ? error.message : '加载工作区失败');
     }
-  }, [bridge]);
+  }, [bridge, loadRecentWorkspaces]);
 
   useEffect(() => {
     void refreshWorkspace();
   }, [refreshWorkspace]);
 
-  // 订阅 M2 / M4 宿主文件监听（若宿主支持）
+  // 订阅 M2 / M4 宿主文件监听：刷新树/诊断/视图，并安全同步已打开标签（脏标签绝不覆盖）
+  const syncExternalChanges = useCallback(async (changedPaths: string[]) => {
+    await refreshWorkspace();
+
+    const openFiles = tabsRef.current.filter((t): t is FileTabItem => t.kind === 'file');
+    if (openFiles.length === 0) return;
+
+    const changedSet = changedPaths.length > 0 ? new Set(changedPaths) : null;
+    const targets = changedSet
+      ? openFiles.filter(tab => changedSet.has(tab.path))
+      : openFiles;
+    if (targets.length === 0) return;
+
+    const results = await Promise.all(
+      targets.map(async tab => {
+        try {
+          const data = await bridge.readFile(tab.path);
+          return {path: tab.path, ok: true as const, data};
+        } catch {
+          return {path: tab.path, ok: false as const};
+        }
+      }),
+    );
+
+    const dirtyUpdates: Record<string, ExternalChangeState> = {};
+    const clearedPaths: string[] = [];
+
+    setTabs(prev =>
+      prev.map(tab => {
+        if (tab.kind !== 'file') return tab;
+        const entry = results.find(r => r.path === tab.path);
+        if (!entry) return tab;
+
+        const isDirty = tab.content !== tab.savedContent;
+        if (!entry.ok) {
+          if (isDirty) {
+            dirtyUpdates[tab.path] = {
+              content: '',
+              sha256: '',
+              readonly: tab.readonly,
+              deleted: true,
+            };
+          }
+          return tab;
+        }
+
+        if (entry.data.sha256 === tab.sha256) {
+          clearedPaths.push(tab.path);
+          return tab;
+        }
+
+        if (isDirty) {
+          dirtyUpdates[tab.path] = {
+            content: entry.data.content,
+            sha256: entry.data.sha256,
+            readonly: entry.data.readonly,
+          };
+          return tab;
+        }
+
+        clearedPaths.push(tab.path);
+        return {
+          ...tab,
+          content: entry.data.content,
+          savedContent: entry.data.content,
+          sha256: entry.data.sha256,
+          readonly: entry.data.readonly,
+        };
+      }),
+    );
+
+    if (Object.keys(dirtyUpdates).length > 0 || clearedPaths.length > 0) {
+      setExternalChanged(prev => {
+        const next = {...prev};
+        for (const p of clearedPaths) delete next[p];
+        for (const [p, info] of Object.entries(dirtyUpdates)) next[p] = info;
+        return next;
+      });
+    }
+  }, [bridge, refreshWorkspace]);
+
   useEffect(() => {
     if (!bridge.onFilesChanged) return;
-    return bridge.onFilesChanged(() => {
-      void refreshWorkspace();
+    return bridge.onFilesChanged(paths => {
+      void syncExternalChanges(paths);
     });
-  }, [bridge, refreshWorkspace]);
+  }, [bridge, syncExternalChanges]);
+
+  const resetTabsForWorkspaceSwitch = useCallback(() => {
+    setTabs([{id: 'view:tree', kind: 'view', viewId: 'tree', title: '世界主树'}]);
+    setActiveTabId('view:tree');
+    setRelationsEventId(null);
+    setExternalChanged({});
+  }, []);
+
+  const handlePickWorkspace = useCallback(async (mode: WorkspaceMode) => {
+    if (!bridge.pickWorkspace) return;
+    try {
+      const ws = await bridge.pickWorkspace(mode);
+      if (!ws) return;
+      resetTabsForWorkspaceSwitch();
+      await refreshWorkspace();
+      notify(`已打开工作区：${ws.projectName}`, 'ok');
+    } catch (error) {
+      notify(error instanceof Error ? error.message : '打开工作区失败', 'err');
+    }
+  }, [bridge, notify, refreshWorkspace, resetTabsForWorkspaceSwitch]);
+
+  const handleOpenRecent = useCallback(async (item: RecentWorkspaceItem) => {
+    if (!bridge.openWorkspacePath) return;
+    try {
+      const ws = await bridge.openWorkspacePath(item.path, item.mode);
+      resetTabsForWorkspaceSwitch();
+      await refreshWorkspace();
+      notify(`已切换工作区：${ws.projectName}`, 'ok');
+    } catch (error) {
+      notify(error instanceof Error ? error.message : `无法打开最近项目：${item.name}`, 'err');
+    }
+  }, [bridge, notify, refreshWorkspace, resetTabsForWorkspaceSwitch]);
 
   const openView = useCallback((viewId: BuiltinViewId) => {
     const id = `view:${viewId}`;
@@ -181,6 +341,15 @@ export function StudioApp() {
     setTabs(prev => {
       const idx = prev.findIndex(t => t.id === tabId);
       if (idx === -1) return prev;
+      const closing = prev[idx];
+      if (closing?.kind === 'file') {
+        setExternalChanged(old => {
+          if (!old[closing.path]) return old;
+          const next = {...old};
+          delete next[closing.path];
+          return next;
+        });
+      }
       const next = prev.filter(t => t.id !== tabId);
       if (activeTabId === tabId) {
         const fallback = next[Math.max(0, idx - 1)] ?? next[0];
@@ -201,6 +370,52 @@ export function StudioApp() {
     );
   }, []);
 
+  const handleReloadExternal = useCallback(async (path: string) => {
+    try {
+      const data = await bridge.readFile(path);
+      setTabs(prev =>
+        prev.map(t =>
+          t.kind === 'file' && t.path === path
+            ? {
+                ...t,
+                content: data.content,
+                savedContent: data.content,
+                sha256: data.sha256,
+                readonly: data.readonly,
+              }
+            : t,
+        ),
+      );
+      setExternalChanged(prev => {
+        const next = {...prev};
+        delete next[path];
+        return next;
+      });
+      notify(`已从磁盘重新载入 ${path}`, 'ok');
+    } catch (error) {
+      notify(error instanceof Error ? error.message : '重新载入失败', 'err');
+    }
+  }, [bridge, notify]);
+
+  const handleKeepLocal = useCallback((path: string) => {
+    const ext = externalChanged[path];
+    if (ext && !ext.deleted && ext.sha256) {
+      setTabs(prev =>
+        prev.map(t =>
+          t.kind === 'file' && t.path === path
+            ? {...t, sha256: ext.sha256}
+            : t,
+        ),
+      );
+    }
+    setExternalChanged(prev => {
+      const next = {...prev};
+      delete next[path];
+      return next;
+    });
+    notify('已保留本地编辑内容（可按 Ctrl/Cmd+S 覆盖保存）', 'ok');
+  }, [externalChanged, notify]);
+
   const handleSaveFile = useCallback(async (tab: FileTabItem) => {
     if (tab.readonly || tab.content === tab.savedContent) return;
     setSavingPath(tab.path);
@@ -213,6 +428,12 @@ export function StudioApp() {
             : t,
         ),
       );
+      setExternalChanged(prev => {
+        if (!prev[tab.path]) return prev;
+        const next = {...prev};
+        delete next[tab.path];
+        return next;
+      });
       setCheck(res.check);
       notify(`已保存 ${tab.title}（错误 ${res.check.errors} · 提示 ${res.check.hints}）`, res.check.errors ? 'err' : 'ok');
       const [ws, snap] = await Promise.all([bridge.getWorkspace(), bridge.getViewSnapshot()]);
@@ -245,7 +466,7 @@ export function StudioApp() {
   }, [bridge, handleFileChange, notify]);
 
   const reloadOpenFileTabs = useCallback(async () => {
-    const fileTabs = tabs.filter((t): t is FileTabItem => t.kind === 'file');
+    const fileTabs = tabsRef.current.filter((t): t is FileTabItem => t.kind === 'file');
     const refreshed = new Map<string, {content: string; sha256: string; readonly: boolean} | null>();
     await Promise.all(
       fileTabs.map(async tab => {
@@ -267,8 +488,9 @@ export function StudioApp() {
           return {...t, content: info.content, savedContent: info.content, sha256: info.sha256, readonly: info.readonly};
         }),
     );
+    setExternalChanged({});
     await refreshWorkspace();
-  }, [bridge, refreshWorkspace, tabs]);
+  }, [bridge, refreshWorkspace]);
 
   // 全局快捷键：Ctrl/Cmd+B / I / J / P / S
   useEffect(() => {
@@ -286,7 +508,7 @@ export function StudioApp() {
         setShowBottom(v => !v);
       } else if (key === 'p') {
         event.preventDefault();
-        setShowQuickOpen(v => !v);
+        if (workspace) setShowQuickOpen(v => !v);
       } else if (key === 's') {
         event.preventDefault();
         if (activeTab?.kind === 'file') {
@@ -296,7 +518,7 @@ export function StudioApp() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeTab, handleSaveFile]);
+  }, [activeTab, handleSaveFile, workspace]);
 
   const activeFileIssues = useMemo(() => {
     if (!activeTab || activeTab.kind !== 'file' || !check) return [];
@@ -311,6 +533,9 @@ export function StudioApp() {
     openView('relations');
   }, [openView]);
 
+  const canSwitchWorkspace = Boolean(capabilities?.canPickDirectory && bridge.pickWorkspace);
+  const activeExternalChange = activeTab?.kind === 'file' ? externalChanged[activeTab.path] : undefined;
+
   return (
     <div className="studio-shell">
       <TopBar
@@ -322,6 +547,10 @@ export function StudioApp() {
         showLeft={showLeft}
         showRight={showRight}
         showBottom={showBottom}
+        recentWorkspaces={recentWorkspaces}
+        canSwitchWorkspace={canSwitchWorkspace}
+        onPickWorkspace={canSwitchWorkspace ? mode => { void handlePickWorkspace(mode); } : undefined}
+        onOpenRecent={bridge.openWorkspacePath ? item => { void handleOpenRecent(item); } : undefined}
         onToggleTheme={() => setTheme(t => (t === 'dark' ? 'light' : 'dark'))}
         onToggleLeft={() => setShowLeft(v => !v)}
         onToggleRight={() => setShowRight(v => !v)}
@@ -347,6 +576,92 @@ export function StudioApp() {
           <button type="button" className="btn btn-primary" onClick={() => { void refreshWorkspace(); }}>
             重试连接
           </button>
+        </div>
+      ) : workspaceLoaded && !workspace ? (
+        <div className="studio-body">
+          <main className="studio-main-column">
+            <div className="welcome-stage">
+              <div className="welcome-card">
+                <div className="welcome-hero">
+                  <Trees size={28} style={{color: 'var(--accent)'}} />
+                  <h2>Yggdrasill 作者工坊</h2>
+                  <p className="muted">
+                    打开本地世界书目录开始编辑与诊断，或以只读模式检查世界树成品卡。
+                  </p>
+                </div>
+
+                <div className="welcome-actions">
+                  {canSwitchWorkspace && (
+                    <>
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        onClick={() => { void handlePickWorkspace('directory'); }}
+                      >
+                        <FolderOpen size={14} />
+                        <span>打开世界书目录</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="btn"
+                        onClick={() => { void handlePickWorkspace('card'); }}
+                      >
+                        <FileArchive size={14} />
+                        <span>打开成品卡（只读）</span>
+                      </button>
+                    </>
+                  )}
+                  {capabilities?.canUnpack && (
+                    <button
+                      type="button"
+                      className="btn"
+                      onClick={() => setShowUnpackModal(true)}
+                    >
+                      <PackageOpen size={14} />
+                      <span>解包成品卡</span>
+                    </button>
+                  )}
+                </div>
+
+                {recentWorkspaces.length > 0 && bridge.openWorkspacePath && (
+                  <div className="welcome-recent">
+                    <div className="welcome-recent-title">
+                      <Clock size={13} />
+                      <span>最近打开</span>
+                    </div>
+                    <div className="welcome-recent-list">
+                      {recentWorkspaces.map(item => (
+                        <button
+                          key={`${item.mode}:${item.path}`}
+                          type="button"
+                          className="welcome-recent-item"
+                          onClick={() => { void handleOpenRecent(item); }}
+                          title={item.path}
+                        >
+                          <div className="welcome-recent-head">
+                            <strong>{item.name}</strong>
+                            <span className={item.mode === 'card' ? 'badge badge-warn' : 'badge badge-accent'}>
+                              {item.mode === 'card' ? '成品卡' : '目录'}
+                            </span>
+                          </div>
+                          <div className="mono muted welcome-recent-path">{item.path}</div>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {showBottom && (
+              <BottomTerminalPanel
+                capabilities={capabilities}
+                theme={theme}
+                onClose={() => setShowBottom(false)}
+                onNotify={notify}
+              />
+            )}
+          </main>
         </div>
       ) : (
         <div className="studio-body">
@@ -396,6 +711,37 @@ export function StudioApp() {
               {!activeTab && (
                 <div className="empty-state" style={{flex: 1, justifyContent: 'center'}}>
                   <div>从左侧打开文件，或使用顶栏打开内置作者视图（Ctrl/Cmd+P 快速跳转）。</div>
+                </div>
+              )}
+
+              {activeTab?.kind === 'file' && activeExternalChange && (
+                <div className="external-change-banner" role="status">
+                  <div style={{display: 'flex', alignItems: 'center', gap: 6}}>
+                    <AlertTriangle size={14} />
+                    <span>
+                      {activeExternalChange.deleted
+                        ? '磁盘文件已被外部删除，当前标签仍保留本地未保存改动。'
+                        : '磁盘文件已被外部修改，当前标签保留本地未保存改动。'}
+                    </span>
+                  </div>
+                  <div style={{display: 'flex', alignItems: 'center', gap: 6}}>
+                    {!activeExternalChange.deleted && (
+                      <button
+                        type="button"
+                        className="btn"
+                        onClick={() => { void handleReloadExternal(activeTab.path); }}
+                      >
+                        重新载入
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      onClick={() => handleKeepLocal(activeTab.path)}
+                    >
+                      保留本地
+                    </button>
+                  </div>
                 </div>
               )}
 

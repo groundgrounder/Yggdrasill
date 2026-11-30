@@ -1,4 +1,8 @@
+import {useEffect, useRef, useState} from 'react';
 import {
+  ChevronDown,
+  Clock,
+  FileArchive,
   FolderOpen,
   Moon,
   Package,
@@ -11,7 +15,13 @@ import {
   Sun,
   Trees,
 } from 'lucide-react';
-import type {CheckResult, HostCapabilities, WorkspaceInfo} from '../bridge/types';
+import type {
+  CheckResult,
+  HostCapabilities,
+  RecentWorkspaceItem,
+  WorkspaceInfo,
+  WorkspaceMode,
+} from '../bridge/types';
 import {BUILTIN_VIEWS, type BuiltinViewId} from '../types/studio';
 
 export interface TopBarProps {
@@ -23,6 +33,10 @@ export interface TopBarProps {
   showLeft: boolean;
   showRight: boolean;
   showBottom: boolean;
+  recentWorkspaces?: RecentWorkspaceItem[];
+  canSwitchWorkspace?: boolean;
+  onPickWorkspace?: (mode: WorkspaceMode) => void;
+  onOpenRecent?: (item: RecentWorkspaceItem) => void;
   onToggleTheme: () => void;
   onToggleLeft: () => void;
   onToggleRight: () => void;
@@ -44,6 +58,10 @@ export function TopBar({
   showLeft,
   showRight,
   showBottom,
+  recentWorkspaces = [],
+  canSwitchWorkspace = false,
+  onPickWorkspace,
+  onOpenRecent,
   onToggleTheme,
   onToggleLeft,
   onToggleRight,
@@ -55,15 +73,36 @@ export function TopBar({
   onRefresh,
   onOpenDiagnostics,
 }: TopBarProps) {
-  const modeLabel = workspace?.mode === 'card'
-    ? '成品卡只读'
-    : workspace?.readonly
-      ? '目录只读'
-      : '目录模式';
-  const modeBadgeClass = workspace?.mode === 'card' || workspace?.readonly ? 'badge badge-warn' : 'badge badge-accent';
+  const [recentOpen, setRecentOpen] = useState(false);
+  const recentMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!recentOpen) return;
+    const onPointerDown = (event: MouseEvent) => {
+      if (recentMenuRef.current && !recentMenuRef.current.contains(event.target as Node)) {
+        setRecentOpen(false);
+      }
+    };
+    window.addEventListener('mousedown', onPointerDown);
+    return () => window.removeEventListener('mousedown', onPointerDown);
+  }, [recentOpen]);
+
+  const modeLabel = !workspace
+    ? '未打开工作区'
+    : workspace.mode === 'card'
+      ? '成品卡只读'
+      : workspace.readonly
+        ? '目录只读'
+        : '目录模式';
+  const modeBadgeClass = !workspace
+    ? 'badge'
+    : workspace.mode === 'card' || workspace.readonly
+      ? 'badge badge-warn'
+      : 'badge badge-accent';
 
   const errorCount = check?.errors ?? workspace?.summary.errors ?? 0;
   const hintCount = check?.hints ?? workspace?.summary.hints ?? 0;
+  const showWorkspacePickers = Boolean(capabilities?.canPickDirectory && canSwitchWorkspace && onPickWorkspace);
 
   return (
     <header className="studio-topbar">
@@ -73,6 +112,68 @@ export function TopBar({
           <span>{workspace?.projectName ?? 'Yggdrasill 作者工坊'}</span>
         </span>
         <span className={modeBadgeClass}>{modeLabel}</span>
+        {showWorkspacePickers && (
+          <div className="topbar-workspace-actions">
+            <button
+              type="button"
+              className="btn"
+              onClick={() => onPickWorkspace?.('directory')}
+              title="打开本地世界书或项目目录"
+            >
+              <FolderOpen size={13} />
+              <span>打开目录</span>
+            </button>
+            <button
+              type="button"
+              className="btn"
+              onClick={() => onPickWorkspace?.('card')}
+              title="以只读方式打开世界树成品卡（JSON / PNG）"
+            >
+              <FileArchive size={13} />
+              <span>打开成品卡</span>
+            </button>
+            <div className="dropdown-anchor" ref={recentMenuRef}>
+              <button
+                type="button"
+                className={recentOpen ? 'btn btn-active' : 'btn'}
+                onClick={() => setRecentOpen(v => !v)}
+                title="最近打开的世界书与成品卡"
+              >
+                <Clock size={13} />
+                <span>最近</span>
+                <ChevronDown size={12} />
+              </button>
+              {recentOpen && (
+                <div className="dropdown-menu">
+                  {recentWorkspaces.length === 0 ? (
+                    <div className="dropdown-empty">暂无最近打开的项目</div>
+                  ) : (
+                    recentWorkspaces.map(item => (
+                      <button
+                        key={`${item.mode}:${item.path}`}
+                        type="button"
+                        className="dropdown-item"
+                        onClick={() => {
+                          setRecentOpen(false);
+                          onOpenRecent?.(item);
+                        }}
+                        title={item.path}
+                      >
+                        <div className="dropdown-item-head">
+                          <span className="dropdown-item-name">{item.name}</span>
+                          <span className={item.mode === 'card' ? 'badge badge-warn' : 'badge badge-accent'}>
+                            {item.mode === 'card' ? '成品卡' : '目录'}
+                          </span>
+                        </div>
+                        <div className="dropdown-item-path mono">{item.path}</div>
+                      </button>
+                    ))
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
         {workspace && (
           <>
             <span className="badge" title="角色组总数">角色 {workspace.summary.groups}</span>
@@ -100,7 +201,7 @@ export function TopBar({
       </div>
 
       <div className="topbar-center">
-        {BUILTIN_VIEWS.map(view => (
+        {workspace && BUILTIN_VIEWS.map(view => (
           <button
             key={view.id}
             type="button"
@@ -117,6 +218,7 @@ export function TopBar({
         <button
           type="button"
           className="btn"
+          disabled={!workspace}
           onClick={onOpenQuickOpen}
           title="快速打开文件或视图（Ctrl/Cmd+P）"
         >
@@ -126,9 +228,9 @@ export function TopBar({
         <button
           type="button"
           className="btn"
-          disabled={!capabilities?.canPack}
+          disabled={!workspace || !capabilities?.canPack}
           onClick={onOpenPack}
-          title={capabilities?.canPack ? '将当前项目打包为酒馆角色卡' : '成品卡只读模式不支持直接打包'}
+          title={capabilities?.canPack ? '将当前项目打包为酒馆角色卡' : '当前模式不支持直接打包'}
         >
           <Package size={13} />
           <span>打包角色卡</span>
@@ -146,6 +248,7 @@ export function TopBar({
         <button
           type="button"
           className="btn icon-btn"
+          disabled={!workspace}
           onClick={onRefresh}
           title="刷新工作区与诊断"
         >
@@ -183,11 +286,6 @@ export function TopBar({
         >
           <PanelBottom size={14} />
         </button>
-        {capabilities?.canPickDirectory && (
-          <span className="badge" title="桌面宿主支持切换目录">
-            <FolderOpen size={12} />
-          </span>
-        )}
       </div>
     </header>
   );

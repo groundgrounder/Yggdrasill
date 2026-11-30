@@ -607,13 +607,42 @@ export interface TerminalSession {
   id: string;
 }
 
+export interface RecentWorkspaceItem {
+  path: string;
+  name: string;
+  mode: WorkspaceMode;
+  openedAt: string;
+}
+
+export interface TerminalProfile {
+  id: string;
+  name: string;
+  command: string;
+  args: string[];
+  builtin?: boolean;
+}
+
+export interface PickPathOptions {
+  kind: 'open-directory' | 'open-card' | 'save-card';
+  defaultPath?: string;
+}
+
 export interface StudioTerminalBridge {
-  spawn(options?: {cols?: number; rows?: number; command?: string; cwd?: string}): Promise<TerminalSession>;
+  spawn(options?: {
+    cols?: number;
+    rows?: number;
+    command?: string;
+    args?: string[];
+    cwd?: string;
+    profileId?: string;
+  }): Promise<TerminalSession>;
   write(sessionId: string, data: string): Promise<void>;
   resize(sessionId: string, cols: number, rows: number): Promise<void>;
   kill(sessionId: string): Promise<void>;
   onData(sessionId: string, handler: (data: string) => void): () => void;
   onExit(sessionId: string, handler: (code: number) => void): () => void;
+  listProfiles?(): Promise<TerminalProfile[]>;
+  saveProfiles?(profiles: TerminalProfile[]): Promise<TerminalProfile[]>;
 }
 
 export class StudioBridgeError extends Error {
@@ -633,7 +662,11 @@ export interface StudioBridge {
   capabilities(): Promise<HostCapabilities>;
 
   // 2. 工作区与文件操作
-  getWorkspace(): Promise<WorkspaceInfo>;
+  getWorkspace(): Promise<WorkspaceInfo | null>;
+  pickWorkspace?(mode: WorkspaceMode): Promise<WorkspaceInfo | null>;
+  openWorkspacePath?(path: string, mode?: WorkspaceMode): Promise<WorkspaceInfo>;
+  listRecentWorkspaces?(): Promise<RecentWorkspaceItem[]>;
+  pickPath?(options: PickPathOptions): Promise<string | null>;
   listFiles(): Promise<FileTreeResult>;
   readFile(relPath: string): Promise<FileContent>;
   writeFile(relPath: string, content: string, expectedSha256?: string): Promise<WriteFileResult>;

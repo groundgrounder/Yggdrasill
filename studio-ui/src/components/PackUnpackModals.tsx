@@ -1,5 +1,5 @@
 import {useState} from 'react';
-import {Package, PackageOpen, Plus, Trash2, X} from 'lucide-react';
+import {FolderOpen, Package, PackageOpen, Plus, Trash2, X} from 'lucide-react';
 import {useStudioBridge} from '../bridge/context';
 import type {PackCardResult, UnpackCardResult, WorkspaceInfo} from '../bridge/types';
 
@@ -115,13 +115,34 @@ export function PackModal({workspace, onClose, onNotify}: PackModalProps) {
 
         <div className="form-field">
           <label className="form-label">输出路径（可选，留空输出至 adapter/dist/）</label>
-          <input
-            type="text"
-            className="input mono"
-            placeholder="例如：/tmp/my-card.json"
-            value={outputPath}
-            onChange={e => setOutputPath(e.target.value)}
-          />
+          <div style={{display: 'flex', gap: 6}}>
+            <input
+              type="text"
+              className="input mono"
+              placeholder="例如：/tmp/my-card.json"
+              value={outputPath}
+              onChange={e => setOutputPath(e.target.value)}
+            />
+            {bridge.pickPath && (
+              <button
+                type="button"
+                className="btn"
+                onClick={() => {
+                  void bridge
+                    .pickPath?.({kind: 'save-card', defaultPath: outputPath.trim() || undefined})
+                    .then(picked => {
+                      if (picked) setOutputPath(picked);
+                    })
+                    .catch(err => {
+                      setError(err instanceof Error ? err.message : '选择输出路径失败');
+                    });
+                }}
+              >
+                <FolderOpen size={13} />
+                <span>浏览</span>
+              </button>
+            )}
+          </div>
         </div>
 
         {error && <div className="card" style={{borderColor: 'var(--err)', color: 'var(--err)'}}>{error}</div>}
@@ -204,24 +225,66 @@ export function UnpackModal({onClose, onNotify}: UnpackModalProps) {
 
         <div className="form-field">
           <label className="form-label">成品卡路径（JSON 或 PNG）</label>
-          <input
-            type="text"
-            className="input mono"
-            placeholder="输入世界树成品卡 JSON / PNG 路径…"
-            value={cardPath}
-            onChange={e => setCardPath(e.target.value)}
-          />
+          <div style={{display: 'flex', gap: 6}}>
+            <input
+              type="text"
+              className="input mono"
+              placeholder="输入世界树成品卡 JSON / PNG 路径…"
+              value={cardPath}
+              onChange={e => setCardPath(e.target.value)}
+            />
+            {bridge.pickPath && (
+              <button
+                type="button"
+                className="btn"
+                onClick={() => {
+                  void bridge
+                    .pickPath?.({kind: 'open-card', defaultPath: cardPath.trim() || undefined})
+                    .then(picked => {
+                      if (picked) setCardPath(picked);
+                    })
+                    .catch(err => {
+                      setError(err instanceof Error ? err.message : '选择成品卡失败');
+                    });
+                }}
+              >
+                <FolderOpen size={13} />
+                <span>浏览</span>
+              </button>
+            )}
+          </div>
         </div>
 
         <div className="form-field">
           <label className="form-label">解包输出目录</label>
-          <input
-            type="text"
-            className="input mono"
-            placeholder="输入本地输出目录路径…"
-            value={outputDir}
-            onChange={e => setOutputDir(e.target.value)}
-          />
+          <div style={{display: 'flex', gap: 6}}>
+            <input
+              type="text"
+              className="input mono"
+              placeholder="输入本地输出目录路径…"
+              value={outputDir}
+              onChange={e => setOutputDir(e.target.value)}
+            />
+            {bridge.pickPath && (
+              <button
+                type="button"
+                className="btn"
+                onClick={() => {
+                  void bridge
+                    .pickPath?.({kind: 'open-directory', defaultPath: outputDir.trim() || undefined})
+                    .then(picked => {
+                      if (picked) setOutputDir(picked);
+                    })
+                    .catch(err => {
+                      setError(err instanceof Error ? err.message : '选择输出目录失败');
+                    });
+                }}
+              >
+                <FolderOpen size={13} />
+                <span>浏览</span>
+              </button>
+            )}
+          </div>
         </div>
 
         <label style={{display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12}}>
