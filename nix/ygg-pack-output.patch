@@ -1,0 +1,36 @@
+--- a/adapter/pack.mjs
++++ b/adapter/pack.mjs
+@@ -327,7 +327,10 @@
+     if (entry && entry.开场白 !== face.开场白 && !alternateGreetings.includes(entry.开场白)) alternateGreetings.push(entry.开场白);
+   }
+ 
+-  const bundleFile = path.join(adapterDir, 'bundle.generated.json');
++  // The installed program is read-only. Keep pack outputs under the caller's working directory.
++  const outputDir = path.resolve('adapter');
++  await fs.mkdir(outputDir, {recursive: true});
++  const bundleFile = path.join(outputDir, 'bundle.generated.json');
+   await fs.writeFile(bundleFile, `${JSON.stringify(bundle, null, 2)}\n`);
+   if (prepareOnly) {
+     stdout.write(`bundle.generated.json：${worldbook.length} 个世界书文件，${program.length} 个程序文件；世界书 ${manifest.世界书哈希.slice(0, 12)}…，程序 ${manifest.程序指纹.slice(0, 12)}…；未打包脚本\n`);
+@@ -346,7 +349,7 @@
+     throw new PackError(`缺少 esbuild：${ESBUILD}`, {alreadyPrinted: true});
+   }
+ 
+-  const dist = path.join(adapterDir, 'dist');
++  const dist = path.join(outputDir, 'dist');
+   await fs.mkdir(dist, {recursive: true});
+   const out = path.join(dist, 'runtime.js');
+   // 读回 esbuild 的 metafile，核对实际打包的本地模块与清单程序集合严格一致。
+@@ -356,6 +359,12 @@
+     format: 'esm',
+     platform: 'browser',
+     alias: {'node:url': path.join(adapterDir, 'node-url-shim.mjs')},
++    plugins: [{
++      name: 'installed-pack-bundle',
++      setup(build) {
++        build.onResolve({filter: /^\.\/bundle\.generated\.json$/}, () => ({path: bundleFile}));
++      },
++    }],
+     charset: 'utf8',
+     legalComments: 'none',
+     outfile: out,

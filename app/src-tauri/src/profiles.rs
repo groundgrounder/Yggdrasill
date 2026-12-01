@@ -275,6 +275,7 @@ fn resolve_spawn_spec_with_shell(
         profile.command.clone()
     };
 
+    #[cfg_attr(target_os = "windows", allow(unused_mut))]
     let mut args = match &options.args {
         Some(extra) => {
             let mut combined = profile.args.clone();

@@ -158,7 +158,7 @@ test('M3C Windows icon.ico 合法性与 tauri.conf.json 三端打包目标守卫
   assert.equal(icons.includes('icons/icon.ico'), true, 'tauri.conf.json bundle.icon 须包含 icons/icon.ico');
   assert.deepEqual(
     tauriConf?.bundle?.targets,
-    ['deb', 'appimage', 'dmg', 'app', 'nsis', 'msi'],
+    ['deb', 'rpm', 'appimage', 'dmg', 'app', 'nsis', 'msi'],
     'tauri.conf.json bundle.targets 须完整覆盖 Linux / macOS / Windows 三端目标',
   );
 });

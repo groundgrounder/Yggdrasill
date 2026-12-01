@@ -25,7 +25,7 @@ jobs:
           - label: Linux x86_64
             os: ubuntu-24.04
             platform: linux
-            bundles: deb,appimage
+            bundles: deb,rpm,appimage
           - label: macOS Apple Silicon
             os: macos-latest
             platform: macos
@@ -115,6 +115,7 @@ jobs:
           name: yggdrasill-studio-${{ matrix.platform }}
           path: |
             app/src-tauri/target/release/bundle/deb/*.deb
+            app/src-tauri/target/release/bundle/rpm/*.rpm
             app/src-tauri/target/release/bundle/appimage/*.AppImage
             app/src-tauri/target/release/bundle/dmg/*.dmg
             app/src-tauri/target/release/bundle/macos/*.app
