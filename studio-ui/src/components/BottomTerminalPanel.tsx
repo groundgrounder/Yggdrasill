@@ -2,7 +2,7 @@ import {useEffect, useRef, useState} from 'react';
 import {Terminal as XTerm} from '@xterm/xterm';
 import {FitAddon} from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
-import {Copy, Plus, RotateCw, Settings2, Terminal, Trash2, X} from 'lucide-react';
+import {Copy, Pencil, Plus, RotateCw, Settings2, Terminal, Trash2, X} from 'lucide-react';
 import {useStudioBridge} from '../bridge/context';
 import type {HostCapabilities, TerminalProfile} from '../bridge/types';
 
@@ -20,11 +20,10 @@ const QUICK_COMMANDS = [
   {label: '打包角色卡', cmd: 'ygg pack .'},
 ];
 
-const FALLBACK_PROFILES: TerminalProfile[] = [
-  {id: 'shell', name: 'Shell', command: '', args: [], builtin: true},
-  {id: 'claude', name: 'Claude Code', command: 'claude', args: [], builtin: true},
-  {id: 'codex', name: 'Codex', command: 'codex', args: [], builtin: true},
-  {id: 'dsh', name: 'DSH', command: 'dsh', args: [], builtin: true},
+export const TERMINAL_PROFILE_STORAGE_KEY = 'ygg-studio:terminal-profile-id';
+
+export const FALLBACK_PROFILES: TerminalProfile[] = [
+  {id: 'shell', name: 'Shell', command: '', args: [], env: {}, builtin: true},
 ];
 
 function buildXtermTheme(theme: 'dark' | 'light') {
@@ -78,11 +77,163 @@ function buildXtermTheme(theme: 'dark' | 'light') {
       };
 }
 
-function parseArgsInput(raw: string): string[] {
-  return raw
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean);
+/**
+ * 安全的带引号参数解析器：支持单引号/双引号包裹含空格参数，输出纯 argv 数组，绝不经 shell 拼接。
+ */
+export function parseArgsInput(raw: string): string[] {
+  const args: string[] = [];
+  let current = '';
+  let hasToken = false;
+  let quote: "'" | '"' | null = null;
+
+  for (let i = 0; i < raw.length; i += 1) {
+    const ch = raw[i];
+    if (quote === "'") {
+      if (ch === "'") {
+        quote = null;
+      } else {
+        current += ch;
+      }
+      continue;
+    }
+
+    if (quote === '"') {
+      if (ch === '"') {
+        quote = null;
+      } else if (ch === '\\' && i + 1 < raw.length && (raw[i + 1] === '"' || raw[i + 1] === '\\')) {
+        current += raw[i + 1];
+        i += 1;
+      } else {
+        current += ch;
+      }
+      continue;
+    }
+
+    if (/\s/.test(ch)) {
+      if (hasToken) {
+        args.push(current);
+        current = '';
+        hasToken = false;
+      }
+      continue;
+    }
+
+    if (ch === "'" || ch === '"') {
+      quote = ch;
+      hasToken = true;
+      continue;
+    }
+
+    if (
+      ch === '\\' &&
+      i + 1 < raw.length &&
+      (/\s/.test(raw[i + 1]) || raw[i + 1] === '"' || raw[i + 1] === "'" || raw[i + 1] === '\\')
+    ) {
+      current += raw[i + 1];
+      hasToken = true;
+      i += 1;
+      continue;
+    }
+
+    current += ch;
+    hasToken = true;
+  }
+
+  if (quote !== null) {
+    throw new Error('启动参数引号未闭合，请检查单引号或双引号');
+  }
+  if (hasToken) {
+    args.push(current);
+  }
+  return args;
+}
+
+/**
+ * 将纯 argv 数组反向格式化为可编辑的命令行参数文本，含空白或引号的参数自动加双引号并转义。
+ */
+export function formatArgsInput(args: string[]): string {
+  return args
+    .map(arg => {
+      if (arg === '') return '""';
+      if (/[\s"'\\]/.test(arg)) {
+        const escaped = arg.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+        return `"${escaped}"`;
+      }
+      return arg;
+    })
+    .join(' ');
+}
+
+/**
+ * 解析多行 `KEY=VALUE` 自定义环境变量文本，忽略空行与 `#` 注释行并执行格式校验。
+ */
+export function parseEnvInput(raw: string): {env: Record<string, string>; error?: string} {
+  const env: Record<string, string> = {};
+  const lines = raw.split(/\r?\n/);
+
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i];
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#')) {
+      continue;
+    }
+    const lineNo = i + 1;
+    const eqIdx = line.indexOf('=');
+    if (eqIdx === -1) {
+      return {
+        env: {},
+        error: `第 ${lineNo} 行环境变量格式错误，请使用 KEY=VALUE 格式`,
+      };
+    }
+    const key = line.slice(0, eqIdx).trim();
+    const value = line.slice(eqIdx + 1);
+    if (!key) {
+      return {
+        env: {},
+        error: `第 ${lineNo} 行环境变量名不能为空`,
+      };
+    }
+    if (/[\s=\0]/.test(key)) {
+      return {
+        env: {},
+        error: `第 ${lineNo} 行环境变量名「${key}」包含非法空白或字符`,
+      };
+    }
+    if (value.includes('\0')) {
+      return {
+        env: {},
+        error: `第 ${lineNo} 行环境变量「${key}」的值包含非法空字符`,
+      };
+    }
+    env[key] = value;
+  }
+
+  return {env};
+}
+
+export function formatEnvInput(env?: Record<string, string>): string {
+  if (!env) return '';
+  return Object.keys(env)
+    .sort()
+    .map(key => `${key}=${env[key]}`)
+    .join('\n');
+}
+
+function readStoredProfileId(): string {
+  try {
+    const saved = window.localStorage.getItem(TERMINAL_PROFILE_STORAGE_KEY)?.trim();
+    return saved || 'shell';
+  } catch {
+    return 'shell';
+  }
+}
+
+function writeStoredProfileId(profileId: string): void {
+  try {
+    window.localStorage.setItem(TERMINAL_PROFILE_STORAGE_KEY, profileId);
+  } catch {
+    // 忽略受限存储环境
+  }
 }
 
 export function BottomTerminalPanel({
@@ -100,38 +251,65 @@ export function BottomTerminalPanel({
   const canTerminal = Boolean(capabilities?.canTerminal && bridge.terminal);
 
   const [profiles, setProfiles] = useState<TerminalProfile[]>(FALLBACK_PROFILES);
-  const [selectedProfileId, setSelectedProfileId] = useState<string>('shell');
+  const [profilesReady, setProfilesReady] = useState<boolean>(!bridge.terminal?.listProfiles);
+  const [selectedProfileId, setSelectedProfileId] = useState<string>(() => readStoredProfileId());
   const [sessionNonce, setSessionNonce] = useState<number>(0);
   const [statusText, setStatusText] = useState<string>('PTY 已连接');
   const [showProfileModal, setShowProfileModal] = useState(false);
 
-  const [newName, setNewName] = useState('');
-  const [newCommand, setNewCommand] = useState('');
-  const [newArgs, setNewArgs] = useState('');
+  const [editingProfileId, setEditingProfileId] = useState<string | null>(null);
+  const [formName, setFormName] = useState('');
+  const [formCommand, setFormCommand] = useState('');
+  const [formArgs, setFormArgs] = useState('');
+  const [formEnv, setFormEnv] = useState('');
+  const [formCwd, setFormCwd] = useState('');
+  const [formError, setFormError] = useState<string | null>(null);
   const [savingProfiles, setSavingProfiles] = useState(false);
 
-  // 加载宿主终端配置档
+  // 持久化记住用户上次选中的配置档
   useEffect(() => {
-    if (!canTerminal || !bridge.terminal?.listProfiles) return;
+    writeStoredProfileId(selectedProfileId);
+  }, [selectedProfileId]);
+
+  // 加载宿主终端配置档（若上次选中的配置档已删除则自动回退到 shell）
+  useEffect(() => {
+    if (!canTerminal || !bridge.terminal?.listProfiles) {
+      setProfilesReady(true);
+      return;
+    }
     let cancelled = false;
+    setProfilesReady(false);
     void bridge.terminal
       .listProfiles()
       .then(list => {
-        if (cancelled || !Array.isArray(list) || list.length === 0) return;
-        setProfiles(list);
-        setSelectedProfileId(prev => (list.some(p => p.id === prev) ? prev : list[0].id));
+        if (cancelled) return;
+        if (Array.isArray(list) && list.length > 0) {
+          setProfiles(list);
+          setSelectedProfileId(prev =>
+            list.some(p => p.id === prev)
+              ? prev
+              : (list.find(p => p.id === 'shell')?.id ?? list[0].id),
+          );
+        }
       })
       .catch(() => {
-        // 保留内置默认配置档
+        if (!cancelled) {
+          setSelectedProfileId('shell');
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setProfilesReady(true);
+        }
       });
     return () => {
       cancelled = true;
     };
   }, [canTerminal, bridge.terminal]);
 
-  // PTY 生命周期仅随宿主桥、选中配置档与显式重启触发，切换主题绝不销毁或重启 PTY 会话
+  // PTY 生命周期仅随宿主桥、配置档就绪态、选中配置档与显式重启触发，切换主题绝不销毁或重启 PTY 会话
   useEffect(() => {
-    if (!canTerminal || !bridge.terminal || !mountRef.current) return;
+    if (!canTerminal || !bridge.terminal || !mountRef.current || !profilesReady) return;
     const termBridge = bridge.terminal;
     const term = new XTerm({
       cursorBlink: true,
@@ -199,9 +377,9 @@ export function BottomTerminalPanel({
       term.dispose();
       if (termRef.current === term) termRef.current = null;
     };
-  }, [canTerminal, bridge.terminal, selectedProfileId, sessionNonce, onNotify]);
+  }, [canTerminal, bridge.terminal, profilesReady, selectedProfileId, sessionNonce, onNotify]);
 
-  // 独立主题热切换：只更新 xterm 配色，不中断运行中的 Agent CLI 会话
+  // 独立主题热切换：只更新 xterm 配色，不中断运行中的 CLI 会话
   useEffect(() => {
     const term = termRef.current;
     if (!term) return;
@@ -217,41 +395,92 @@ export function BottomTerminalPanel({
     }
   };
 
-  const handleAddProfile = async () => {
-    const name = newName.trim();
-    const command = newCommand.trim();
+  const resetForm = () => {
+    setEditingProfileId(null);
+    setFormName('');
+    setFormCommand('');
+    setFormArgs('');
+    setFormEnv('');
+    setFormCwd('');
+    setFormError(null);
+  };
+
+  const closeProfileModal = () => {
+    resetForm();
+    setShowProfileModal(false);
+  };
+
+  const startEditProfile = (profile: TerminalProfile) => {
+    setEditingProfileId(profile.id);
+    setFormName(profile.name);
+    setFormCommand(profile.command);
+    setFormArgs(formatArgsInput(profile.args));
+    setFormEnv(formatEnvInput(profile.env));
+    setFormCwd(profile.cwd ?? '');
+    setFormError(null);
+  };
+
+  const handleSaveProfileForm = async () => {
+    const name = formName.trim();
+    const command = formCommand.trim();
     if (!name || !command) {
-      onNotify('请填写配置档名称与可执行命令', 'err');
+      const msg = '请填写配置档名称与可执行命令';
+      setFormError(msg);
+      onNotify(msg, 'err');
       return;
     }
-    const slug = `custom-${Date.now().toString(36)}`;
-    const nextProfiles: TerminalProfile[] = [
-      ...profiles,
-      {
-        id: slug,
-        name,
-        command,
-        args: parseArgsInput(newArgs),
-        builtin: false,
-      },
-    ];
+
+    let parsedArgs: string[];
+    try {
+      parsedArgs = parseArgsInput(formArgs);
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : '启动参数格式错误';
+      setFormError(msg);
+      onNotify(msg, 'err');
+      return;
+    }
+
+    const parsedEnvResult = parseEnvInput(formEnv);
+    if (parsedEnvResult.error) {
+      setFormError(parsedEnvResult.error);
+      onNotify(parsedEnvResult.error, 'err');
+      return;
+    }
+
+    const cwd = formCwd.trim();
+    const nextEntry: TerminalProfile = {
+      id: editingProfileId ?? `custom-${Date.now().toString(36)}`,
+      name,
+      command,
+      args: parsedArgs,
+      env: parsedEnvResult.env,
+      ...(cwd ? {cwd} : {}),
+      builtin: false,
+    };
+
+    const isEditing = editingProfileId !== null;
+    const nextProfiles: TerminalProfile[] = isEditing
+      ? profiles.map(p => (p.id === editingProfileId && !p.builtin ? nextEntry : p))
+      : [...profiles, nextEntry];
+
+    setFormError(null);
+
     if (!bridge.terminal?.saveProfiles) {
       setProfiles(nextProfiles);
-      setNewName('');
-      setNewCommand('');
-      setNewArgs('');
+      resetForm();
+      onNotify(isEditing ? `已更新终端配置档：${name}` : `已保存终端配置档：${name}`, 'ok');
       return;
     }
     setSavingProfiles(true);
     try {
       const saved = await bridge.terminal.saveProfiles(nextProfiles);
       setProfiles(saved);
-      setNewName('');
-      setNewCommand('');
-      setNewArgs('');
-      onNotify(`已保存终端配置档：${name}`, 'ok');
+      resetForm();
+      onNotify(isEditing ? `已更新终端配置档：${name}` : `已保存终端配置档：${name}`, 'ok');
     } catch (error) {
-      onNotify(error instanceof Error ? error.message : '保存终端配置档失败', 'err');
+      const msg = error instanceof Error ? error.message : '保存终端配置档失败';
+      setFormError(msg);
+      onNotify(msg, 'err');
     } finally {
       setSavingProfiles(false);
     }
@@ -259,6 +488,9 @@ export function BottomTerminalPanel({
 
   const handleDeleteProfile = async (profileId: string) => {
     const nextProfiles = profiles.filter(p => p.id !== profileId || p.builtin);
+    if (editingProfileId === profileId) {
+      resetForm();
+    }
     if (!bridge.terminal?.saveProfiles) {
       setProfiles(nextProfiles);
       if (selectedProfileId === profileId) setSelectedProfileId('shell');
@@ -269,7 +501,7 @@ export function BottomTerminalPanel({
       const saved = await bridge.terminal.saveProfiles(nextProfiles);
       setProfiles(saved);
       if (selectedProfileId === profileId) {
-        setSelectedProfileId(saved[0]?.id ?? 'shell');
+        setSelectedProfileId(saved.find(p => p.id === 'shell')?.id ?? saved[0]?.id ?? 'shell');
       }
       onNotify('已删除自定义终端配置档', 'ok');
     } catch (error) {
@@ -284,7 +516,7 @@ export function BottomTerminalPanel({
       <div className="bottom-panel-header">
         <div style={{display: 'flex', alignItems: 'center', gap: 6, fontWeight: 600, minWidth: 0}}>
           <Terminal size={13} />
-          <span>终端 / Agent</span>
+          <span>终端</span>
           <span className="badge">{canTerminal ? statusText : 'HTTP 预览桥占位'}</span>
           {canTerminal && (
             <>
@@ -314,7 +546,7 @@ export function BottomTerminalPanel({
                   type="button"
                   className="btn btn-ghost"
                   onClick={() => setShowProfileModal(true)}
-                  title="新增或删除自定义终端配置档"
+                  title="管理自定义终端配置档"
                 >
                   <Settings2 size={12} />
                   <span>配置档</span>
@@ -333,7 +565,7 @@ export function BottomTerminalPanel({
       ) : (
         <div className="terminal-placeholder">
           <div className="muted" style={{fontSize: 12.5}}>
-            桌面端（Tauri 2）与 DSH 插件将在此接入内置 PTY Agent 终端（已预留 <code>xterm.js</code> 与 <code>StudioTerminalBridge</code> 接口）。
+            桌面端（Tauri 2）内置 PTY 终端可在此运行系统登录 Shell 与自定义 CLI 配置档（已预留 <code>xterm.js</code> 与 <code>StudioTerminalBridge</code> 接口）。
             当前本地 HTTP 桥接模式下，可直接复制以下常用 CLI 命令在本地终端运行：
           </div>
           <div className="cmd-chip-row">
@@ -355,86 +587,172 @@ export function BottomTerminalPanel({
       )}
 
       {showProfileModal && (
-        <div className="modal-backdrop" onClick={() => setShowProfileModal(false)}>
-          <div className="modal-card" onClick={e => e.stopPropagation()}>
+        <div className="modal-backdrop" onClick={closeProfileModal}>
+          <div className="modal-card terminal-profile-modal" onClick={e => e.stopPropagation()}>
             <div className="modal-head">
               <h3 style={{display: 'flex', alignItems: 'center', gap: 6}}>
                 <Settings2 size={15} />
-                <span>管理终端启动配置档</span>
+                <span>管理终端配置档</span>
               </h3>
-              <button type="button" className="btn icon-btn btn-ghost" onClick={() => setShowProfileModal(false)}>
+              <button type="button" className="btn icon-btn btn-ghost" onClick={closeProfileModal}>
                 <X size={14} />
               </button>
             </div>
 
-            <div style={{display: 'flex', flexDirection: 'column', gap: 6}}>
-              {profiles.map(p => (
-                <div key={p.id} className="card profile-row">
-                  <div style={{minWidth: 0}}>
-                    <div style={{display: 'flex', alignItems: 'center', gap: 6}}>
-                      <strong>{p.name}</strong>
-                      {p.builtin && <span className="badge">内置</span>}
+            <div className="terminal-profile-list">
+              {profiles.map(p => {
+                const envCount = p.env ? Object.keys(p.env).length : 0;
+                const isEditingThis = editingProfileId === p.id;
+                return (
+                  <div
+                    key={p.id}
+                    className={`card profile-row${isEditingThis ? ' profile-row-editing' : ''}`}
+                  >
+                    <div className="terminal-profile-meta">
+                      <div style={{display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap'}}>
+                        <strong>{p.name}</strong>
+                        {p.builtin && <span className="badge">内置</span>}
+                        {!p.builtin && envCount > 0 && (
+                          <span className="badge">环境变量 {envCount} 项</span>
+                        )}
+                      </div>
+                      <div className="mono muted terminal-profile-summary">
+                        {p.builtin
+                          ? '系统登录 Shell（自动加载登录 PATH 与环境）'
+                          : `${p.command}${p.args.length ? ` ${formatArgsInput(p.args)}` : ''}`}
+                      </div>
+                      {!p.builtin && p.cwd && (
+                        <div className="mono muted terminal-profile-cwd">
+                          工作目录：{p.cwd}
+                        </div>
+                      )}
                     </div>
-                    <div className="mono muted" style={{fontSize: 11.5}}>
-                      {p.command ? `${p.command}${p.args.length ? ` ${p.args.join(' ')}` : ''}` : '系统默认 Shell ($SHELL)'}
-                    </div>
+                    {!p.builtin && (
+                      <div className="terminal-profile-actions">
+                        <button
+                          type="button"
+                          className="btn btn-ghost"
+                          disabled={savingProfiles}
+                          onClick={() => startEditProfile(p)}
+                          title="编辑此自定义配置档"
+                        >
+                          <Pencil size={12} />
+                          <span>编辑</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-danger"
+                          disabled={savingProfiles}
+                          onClick={() => { void handleDeleteProfile(p.id); }}
+                          title="删除此自定义配置档"
+                        >
+                          <Trash2 size={12} />
+                          <span>删除</span>
+                        </button>
+                      </div>
+                    )}
                   </div>
-                  {!p.builtin && (
-                    <button
-                      type="button"
-                      className="btn icon-btn btn-danger"
-                      disabled={savingProfiles}
-                      onClick={() => { void handleDeleteProfile(p.id); }}
-                      title="删除此自定义配置档"
-                    >
-                      <Trash2 size={12} />
-                    </button>
-                  )}
-                </div>
-              ))}
+                );
+              })}
             </div>
 
-            <div className="card" style={{display: 'flex', flexDirection: 'column', gap: 8}}>
-              <div style={{fontWeight: 600, fontSize: 12.5}}>新增自定义配置档</div>
+            <div className="card terminal-profile-form">
+              <div className="terminal-profile-form-head">
+                <span style={{fontWeight: 600, fontSize: 12.5}}>
+                  {editingProfileId ? '编辑自定义配置档' : '新增自定义配置档'}
+                </span>
+                {editingProfileId && (
+                  <button
+                    type="button"
+                    className="btn btn-ghost"
+                    disabled={savingProfiles}
+                    onClick={resetForm}
+                  >
+                    取消编辑
+                  </button>
+                )}
+              </div>
+
+              {formError && (
+                <div className="terminal-profile-error" role="alert">
+                  {formError}
+                </div>
+              )}
+
               <div className="form-field">
-                <label className="form-label">名称</label>
+                <label className="form-label">名称（必填）</label>
                 <input
                   type="text"
                   className="input"
-                  placeholder="例如：Aider / 本地代理 CLI"
-                  value={newName}
-                  onChange={e => setNewName(e.target.value)}
+                  placeholder="例如：我的 Agent / 自定义 CLI"
+                  value={formName}
+                  onChange={e => setFormName(e.target.value)}
                 />
               </div>
+
               <div className="form-field">
-                <label className="form-label">可执行命令（直接 argv 启动，不经 shell 拼接）</label>
+                <label className="form-label">可执行命令（必填，支持裸命令名或绝对路径，自动按登录环境 PATH 解析）</label>
                 <input
                   type="text"
                   className="input mono"
-                  placeholder="例如：aider 或 /usr/local/bin/my-agent"
-                  value={newCommand}
-                  onChange={e => setNewCommand(e.target.value)}
+                  placeholder="例如：my-cli 或 /opt/homebrew/bin/my-cli"
+                  value={formCommand}
+                  onChange={e => setFormCommand(e.target.value)}
                 />
               </div>
+
               <div className="form-field">
-                <label className="form-label">参数（可选，以空格分隔）</label>
+                <label className="form-label">启动参数（可选，支持单引号/双引号包裹含空格参数，纯 argv 启动）</label>
                 <input
                   type="text"
                   className="input mono"
-                  placeholder="例如：--model sonnet --no-auto-commits"
-                  value={newArgs}
-                  onChange={e => setNewArgs(e.target.value)}
+                  placeholder='例如：--model default --prompt "hello world"'
+                  value={formArgs}
+                  onChange={e => setFormArgs(e.target.value)}
                 />
               </div>
-              <div style={{display: 'flex', justifyContent: 'flex-end'}}>
+
+              <div className="form-field">
+                <label className="form-label">自定义环境变量（可选，每行 KEY=VALUE，忽略空行与 # 注释行）</label>
+                <textarea
+                  className="input mono terminal-profile-env-textarea"
+                  rows={3}
+                  placeholder={'# 示例：\nNO_COLOR=1\nLOG_LEVEL=debug'}
+                  value={formEnv}
+                  onChange={e => setFormEnv(e.target.value)}
+                />
+              </div>
+
+              <div className="form-field">
+                <label className="form-label">工作目录（可选，留空默认使用当前打开的项目目录）</label>
+                <input
+                  type="text"
+                  className="input mono"
+                  placeholder="留空则默认使用当前打开的项目目录"
+                  value={formCwd}
+                  onChange={e => setFormCwd(e.target.value)}
+                />
+              </div>
+
+              <div style={{display: 'flex', justifyContent: 'flex-end', gap: 8}}>
+                {editingProfileId && (
+                  <button
+                    type="button"
+                    className="btn btn-ghost"
+                    disabled={savingProfiles}
+                    onClick={resetForm}
+                  >
+                    取消
+                  </button>
+                )}
                 <button
                   type="button"
                   className="btn btn-primary"
-                  disabled={savingProfiles || !newName.trim() || !newCommand.trim()}
-                  onClick={() => { void handleAddProfile(); }}
+                  disabled={savingProfiles || !formName.trim() || !formCommand.trim()}
+                  onClick={() => { void handleSaveProfileForm(); }}
                 >
-                  <Plus size={13} />
-                  <span>添加配置档</span>
+                  {editingProfileId ? <Pencil size={13} /> : <Plus size={13} />}
+                  <span>{editingProfileId ? '保存修改' : '添加配置档'}</span>
                 </button>
               </div>
             </div>

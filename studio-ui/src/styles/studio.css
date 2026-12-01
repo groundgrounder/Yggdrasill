@@ -2007,3 +2007,70 @@ pre.code-block {
   color: var(--text-muted);
   font-weight: 500;
 }
+
+/* YG-STUDIO-05：终端自定义配置档管理弹窗与表单样式 */
+.terminal-profile-modal {
+  max-width: 620px;
+}
+
+.terminal-profile-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.profile-row-editing {
+  border-color: var(--accent);
+  background: var(--bg-active);
+}
+
+.terminal-profile-meta {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.terminal-profile-summary,
+.terminal-profile-cwd {
+  font-size: 11.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.terminal-profile-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.terminal-profile-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.terminal-profile-form-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.terminal-profile-env-textarea {
+  min-height: 72px;
+  resize: vertical;
+  line-height: 1.45;
+}
+
+.terminal-profile-error {
+  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--err);
+  background: var(--err-soft);
+  color: var(--err);
+  font-size: 12px;
+}

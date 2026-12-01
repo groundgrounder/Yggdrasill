@@ -622,6 +622,8 @@ export interface TerminalProfile {
   name: string;
   command: string;
   args: string[];
+  env?: Record<string, string>;
+  cwd?: string;
   builtin?: boolean;
 }
 
