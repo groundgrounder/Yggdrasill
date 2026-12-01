@@ -180,12 +180,24 @@ textarea::placeholder,
   min-width: 0;
 }
 
+.topbar-right {
+  flex-shrink: 0;
+}
+
 .topbar-brand {
   display: inline-flex;
   align-items: center;
   gap: 7px;
   font-weight: 600;
   font-size: 13.5px;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.topbar-brand > span {
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
@@ -2133,4 +2145,109 @@ pre.code-block {
   background: var(--err-soft);
   color: var(--err);
   font-size: 12px;
+}
+
+/* YG-FIX-STUDIO-01：错误边界、打包脏标签提示与 960–1240px 顶栏响应式收口 */
+.error-boundary-stage {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  overflow: auto;
+}
+
+.error-boundary-app {
+  width: 100%;
+  height: 100%;
+  background: var(--bg-app);
+}
+
+.error-boundary-card {
+  width: 100%;
+  max-width: 520px;
+  border-color: var(--err);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.error-boundary-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  color: var(--text);
+}
+
+.error-boundary-detail {
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--bg-input);
+  color: var(--err);
+  font-size: 11.5px;
+  word-break: break-word;
+  max-height: 140px;
+  overflow: auto;
+}
+
+.pack-dirty-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  border-color: var(--warn);
+  background: var(--warn-soft);
+  color: var(--warn);
+  font-size: 12px;
+}
+
+@media (max-width: 1240px) {
+  .studio-topbar {
+    gap: 6px;
+    padding: 0 8px;
+  }
+
+  .topbar-left,
+  .topbar-center,
+  .topbar-right {
+    gap: 4px;
+  }
+
+  .topbar-brand > span {
+    max-width: 120px;
+  }
+
+  .topbar-stat-badge {
+    display: none;
+  }
+
+  .topbar-action-btn {
+    padding: 5px;
+    width: 28px;
+    height: 28px;
+  }
+
+  .topbar-action-btn > span {
+    display: none;
+  }
+}
+
+@media (max-width: 1040px) {
+  .topbar-brand > span {
+    max-width: 96px;
+  }
+
+  .topbar-center .btn {
+    padding: 4px 6px;
+    font-size: 11.5px;
+  }
+
+  .studio-topbar .badge {
+    padding: 1px 5px;
+    font-size: 10.5px;
+  }
 }

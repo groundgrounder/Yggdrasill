@@ -1,5 +1,5 @@
-import {useState} from 'react';
-import {FileArchive, FolderOpen, Package, PackageOpen, Plus, Trash2, X} from 'lucide-react';
+import {useEffect, useState} from 'react';
+import {AlertTriangle, FileArchive, FolderOpen, Package, PackageOpen, Plus, Save, Trash2, X} from 'lucide-react';
 import {useStudioBridge} from '../bridge/context';
 import type {PackCardResult, UnpackCardResult, WorkspaceInfo} from '../bridge/types';
 
@@ -82,11 +82,19 @@ function saveRecentFingerprints(fps: string[]): string[] {
 
 export interface PackModalProps {
   workspace: WorkspaceInfo | null;
+  dirtyFileCount?: number;
+  onSaveAllDirty?: () => Promise<boolean>;
   onClose: () => void;
   onNotify: (msg: string, tone?: 'ok' | 'err') => void;
 }
 
-export function PackModal({workspace, onClose, onNotify}: PackModalProps) {
+export function PackModal({
+  workspace,
+  dirtyFileCount = 0,
+  onSaveAllDirty,
+  onClose,
+  onNotify,
+}: PackModalProps) {
   const bridge = useStudioBridge();
   const [compatInput, setCompatInput] = useState('');
   const [compatible, setCompatible] = useState<string[]>([]);
@@ -95,9 +103,34 @@ export function PackModal({workspace, onClose, onNotify}: PackModalProps) {
   );
   const [outputPath, setOutputPath] = useState('');
   const [running, setRunning] = useState(false);
+  const [savingDirty, setSavingDirty] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<PackCardResult | null>(null);
+
+  const busy = running || savingDirty;
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !busy) {
+        event.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [busy, onClose]);
+
+  const handleSaveAllDirty = async () => {
+    if (!onSaveAllDirty || busy) return;
+    setSavingDirty(true);
+    setError(null);
+    try {
+      await onSaveAllDirty();
+    } finally {
+      setSavingDirty(false);
+    }
+  };
 
   const rememberFingerprints = (list: string[]) => {
     setRecentFingerprints(prev => saveRecentFingerprints([...list, ...prev]));
@@ -147,17 +180,44 @@ export function PackModal({workspace, onClose, onNotify}: PackModalProps) {
   const availableRecent = recentFingerprints.filter(fp => !compatible.includes(fp));
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <div className="modal-backdrop" onClick={busy ? undefined : onClose}>
       <div className="modal-card" onClick={e => e.stopPropagation()}>
         <div className="modal-head">
           <h3 style={{display: 'flex', alignItems: 'center', gap: 6}}>
             <Package size={16} />
             <span>打包酒馆角色卡</span>
           </h3>
-          <button type="button" className="btn icon-btn btn-ghost" onClick={onClose}>
+          <button
+            type="button"
+            className="btn icon-btn btn-ghost"
+            disabled={busy}
+            onClick={onClose}
+          >
             <X size={15} />
           </button>
         </div>
+
+        {dirtyFileCount > 0 && (
+          <div className="card pack-dirty-banner" role="status">
+            <div style={{display: 'flex', alignItems: 'center', gap: 6}}>
+              <AlertTriangle size={15} style={{flexShrink: 0}} />
+              <span>
+                当前有 <strong>{dirtyFileCount}</strong> 个已打开标签尚未保存，直接打包只会包含磁盘已保存版本。
+              </span>
+            </div>
+            {onSaveAllDirty && (
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={busy}
+                onClick={() => { void handleSaveAllDirty(); }}
+              >
+                <Save size={13} />
+                <span>{savingDirty ? '保存中…' : '先保存全部'}</span>
+              </button>
+            )}
+          </div>
+        )}
 
         <div className="card" style={{display: 'flex', flexDirection: 'column', gap: 4}}>
           <div>
@@ -290,11 +350,11 @@ export function PackModal({workspace, onClose, onNotify}: PackModalProps) {
         )}
 
         <div style={{display: 'flex', justifyContent: 'flex-end', gap: 8}}>
-          <button type="button" className="btn" onClick={onClose}>关闭</button>
+          <button type="button" className="btn" disabled={busy} onClick={onClose}>关闭</button>
           <button
             type="button"
             className="btn btn-primary"
-            disabled={running || !workspace?.hasFace}
+            disabled={busy || !workspace?.hasFace}
             onClick={() => { void handlePack(); }}
           >
             <Package size={13} />
@@ -327,6 +387,17 @@ export function OpenCardModal({
   const [force, setForce] = useState(false);
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !running) {
+        event.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [running, onClose]);
 
   const updateCardPath = (nextRaw: string) => {
     const clean = cleanDisplayPath(nextRaw);

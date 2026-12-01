@@ -1,4 +1,4 @@
-import {useMemo, useState} from 'react';
+import {memo, useEffect, useMemo, useRef, useState} from 'react';
 import {
   BookOpen,
   ChevronDown,
@@ -15,6 +15,7 @@ import type {
   DirectoryNode,
   FileTreeResult,
   SearchResult,
+  SemanticGroup,
   SemanticItem,
 } from '../bridge/types';
 import type {LeftTabId} from '../types/studio';
@@ -24,14 +25,17 @@ export interface LeftSidebarProps {
   issues: CheckIssue[];
   activeFilePath: string | null;
   activeTab: LeftTabId;
+  workspaceKey?: string;
   onChangeTab: (tab: LeftTabId) => void;
   onOpenFile: (path: string, line?: number) => void;
 }
 
-interface IssueStats {
+export interface IssueStats {
   errors: number;
   hints: number;
 }
+
+const SEARCH_DEBOUNCE_MS = 180;
 
 function addStats(map: Map<string, IssueStats>, key: string, level: '错误' | '提示') {
   const cur = map.get(key) ?? {errors: 0, hints: 0};
@@ -40,11 +44,59 @@ function addStats(map: Map<string, IssueStats>, key: string, level: '错误' | '
   map.set(key, cur);
 }
 
-export function LeftSidebar({
+export function buildSemanticIssueStats(
+  semantic: ReadonlyArray<SemanticGroup>,
+  issueByPath: ReadonlyMap<string, IssueStats>,
+): {
+  itemStats: Map<string, IssueStats>;
+  groupStats: Map<string, IssueStats>;
+} {
+  const itemStats = new Map<string, IssueStats>();
+  const groupStats = new Map<string, IssueStats>();
+
+  const visitItem = (item: SemanticItem): IssueStats => {
+    const cached = itemStats.get(item.id);
+    if (cached) return cached;
+    let errors = 0;
+    let hints = 0;
+    if (item.path && (!item.children || item.children.length === 0)) {
+      const leaf = issueByPath.get(item.path);
+      if (leaf) {
+        errors = leaf.errors;
+        hints = leaf.hints;
+      }
+    } else {
+      for (const child of item.children ?? []) {
+        const s = visitItem(child);
+        errors += s.errors;
+        hints += s.hints;
+      }
+    }
+    const stat: IssueStats = {errors, hints};
+    itemStats.set(item.id, stat);
+    return stat;
+  };
+
+  for (const group of semantic) {
+    let errors = 0;
+    let hints = 0;
+    for (const item of group.items) {
+      const s = visitItem(item);
+      errors += s.errors;
+      hints += s.hints;
+    }
+    groupStats.set(group.name, {errors, hints});
+  }
+
+  return {itemStats, groupStats};
+}
+
+export const LeftSidebar = memo(function LeftSidebar({
   fileTree,
   issues,
   activeFilePath,
   activeTab,
+  workspaceKey,
   onChangeTab,
   onOpenFile,
 }: LeftSidebarProps) {
@@ -54,6 +106,27 @@ export function LeftSidebar({
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResult, setSearchResult] = useState<SearchResult | null>(null);
   const [searching, setSearching] = useState(false);
+  const searchTimerRef = useRef<number | null>(null);
+  const searchSeqRef = useRef<number>(0);
+
+  useEffect(() => {
+    if (searchTimerRef.current !== null) {
+      window.clearTimeout(searchTimerRef.current);
+      searchTimerRef.current = null;
+    }
+    searchSeqRef.current += 1;
+    setSearchQuery('');
+    setSearchResult(null);
+    setSearching(false);
+  }, [workspaceKey]);
+
+  useEffect(() => () => {
+    if (searchTimerRef.current !== null) {
+      window.clearTimeout(searchTimerRef.current);
+      searchTimerRef.current = null;
+    }
+    searchSeqRef.current += 1;
+  }, []);
 
   const issueByPath = useMemo(() => {
     const map = new Map<string, IssueStats>();
@@ -68,6 +141,11 @@ export function LeftSidebar({
     }
     return map;
   }, [issues]);
+
+  const semanticStats = useMemo(
+    () => buildSemanticIssueStats(fileTree?.semantic ?? [], issueByPath),
+    [fileTree, issueByPath],
+  );
 
   const toggleGroup = (name: string) => {
     setCollapsedGroups(prev => {
@@ -87,36 +165,37 @@ export function LeftSidebar({
     });
   };
 
-  const handleSearch = async (query: string) => {
+  const handleSearch = (query: string) => {
     setSearchQuery(query);
+    if (searchTimerRef.current !== null) {
+      window.clearTimeout(searchTimerRef.current);
+      searchTimerRef.current = null;
+    }
+    const seq = ++searchSeqRef.current;
     const trimmed = query.trim();
     if (!trimmed) {
       setSearchResult(null);
+      setSearching(false);
       return;
     }
     setSearching(true);
-    try {
-      const res = await bridge.searchFiles(trimmed);
-      setSearchResult(res);
-    } catch {
-      setSearchResult({query: trimmed, truncated: false, totalMatches: 0, matches: []});
-    } finally {
-      setSearching(false);
-    }
-  };
-
-  const getSemanticItemStats = (item: SemanticItem): IssueStats => {
-    if (item.path && !item.children) {
-      return issueByPath.get(item.path) ?? {errors: 0, hints: 0};
-    }
-    let errors = 0;
-    let hints = 0;
-    for (const child of item.children ?? []) {
-      const s = getSemanticItemStats(child);
-      errors += s.errors;
-      hints += s.hints;
-    }
-    return {errors, hints};
+    searchTimerRef.current = window.setTimeout(() => {
+      searchTimerRef.current = null;
+      bridge.searchFiles(trimmed)
+        .then(res => {
+          if (seq !== searchSeqRef.current) return;
+          setSearchResult(res);
+        })
+        .catch(() => {
+          if (seq !== searchSeqRef.current) return;
+          setSearchResult({query: trimmed, truncated: false, totalMatches: 0, matches: []});
+        })
+        .finally(() => {
+          if (seq === searchSeqRef.current) {
+            setSearching(false);
+          }
+        });
+    }, SEARCH_DEBOUNCE_MS);
   };
 
   const renderDots = (stats: IssueStats | undefined) => {
@@ -132,7 +211,7 @@ export function LeftSidebar({
   const renderSemanticItem = (item: SemanticItem, depth = 0) => {
     const isFolder = item.kind === 'folder' && item.children && item.children.length > 0;
     const isOpen = expandedNodes.has(item.id);
-    const stats = getSemanticItemStats(item);
+    const stats = semanticStats.itemStats.get(item.id);
     const isSelected = Boolean(item.path && item.path === activeFilePath);
 
     return (
@@ -238,8 +317,7 @@ export function LeftSidebar({
             fileTree.semantic.map(group => {
               const collapsed = collapsedGroups.has(group.name);
               const isReferenceDocs = group.name === '世界树文档';
-              const groupErrors = group.items.reduce((sum, item) => sum + getSemanticItemStats(item).errors, 0);
-              const groupHints = group.items.reduce((sum, item) => sum + getSemanticItemStats(item).hints, 0);
+              const groupStat = semanticStats.groupStats.get(group.name);
               return (
                 <div key={group.name} className="tree-group">
                   <button
@@ -254,7 +332,7 @@ export function LeftSidebar({
                       <span>{group.name}</span>
                     </span>
                     <span className="dot-indicators">
-                      {renderDots({errors: groupErrors, hints: groupHints})}
+                      {renderDots(groupStat)}
                       {isReferenceDocs && <span className="badge badge-info" style={{fontSize: 10, padding: '0 5px'}}>只读</span>}
                       <span className="muted" style={{fontSize: 11}}>{group.count}</span>
                     </span>
@@ -288,7 +366,7 @@ export function LeftSidebar({
             placeholder="输入关键字全文检索…"
             value={searchQuery}
             onChange={e => {
-              void handleSearch(e.target.value);
+              handleSearch(e.target.value);
             }}
           />
           {searching && <div className="muted" style={{fontSize: 12}}>检索中…</div>}
@@ -338,4 +416,4 @@ export function LeftSidebar({
       )}
     </aside>
   );
-}
+});

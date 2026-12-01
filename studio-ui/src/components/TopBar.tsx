@@ -1,4 +1,4 @@
-import {useEffect, useRef, useState} from 'react';
+import {memo, useEffect, useRef, useState} from 'react';
 import {
   BookDown,
   ChevronDown,
@@ -51,7 +51,7 @@ export interface TopBarProps {
   onOpenDiagnostics: () => void;
 }
 
-export function TopBar({
+export const TopBar = memo(function TopBar({
   workspace,
   capabilities,
   check,
@@ -129,7 +129,9 @@ export function TopBar({
       <div className="topbar-left">
         <span className="topbar-brand">
           <Trees size={16} />
-          <span>{workspace?.projectName ?? 'Yggdrasill 作者工坊'}</span>
+          <span title={workspace?.projectName ?? 'Yggdrasill 作者工坊'}>
+            {workspace?.projectName ?? 'Yggdrasill 作者工坊'}
+          </span>
         </span>
         <span className={modeBadgeClass}>{modeLabel}</span>
         {showOpenMenu && (
@@ -230,8 +232,8 @@ export function TopBar({
         )}
         {workspace && (
           <>
-            <span className="badge" title="角色组总数">角色 {workspace.summary.groups}</span>
-            <span className="badge" title="预设事件总数">事件 {workspace.summary.events}</span>
+            <span className="badge topbar-stat-badge" title="角色组总数">角色 {workspace.summary.groups}</span>
+            <span className="badge topbar-stat-badge" title="预设事件总数">事件 {workspace.summary.events}</span>
             <button
               type="button"
               className={errorCount > 0 ? 'badge badge-err' : 'badge badge-accent'}
@@ -271,7 +273,7 @@ export function TopBar({
       <div className="topbar-right">
         <button
           type="button"
-          className="btn"
+          className="btn topbar-action-btn"
           disabled={!workspace}
           onClick={onOpenQuickOpen}
           title="快速打开文件或视图（Ctrl/Cmd+P）"
@@ -281,7 +283,7 @@ export function TopBar({
         </button>
         <button
           type="button"
-          className="btn"
+          className="btn topbar-action-btn"
           disabled={!canUseAuthorKit}
           onClick={() => onOpenAuthorKit?.()}
           title="一键拉取最新 Yggdrasill 作者 Skill 与作者指南到当前项目目录"
@@ -291,7 +293,7 @@ export function TopBar({
         </button>
         <button
           type="button"
-          className="btn"
+          className="btn topbar-action-btn"
           disabled={!workspace || !capabilities?.canPack}
           onClick={onOpenPack}
           title={capabilities?.canPack ? '将当前项目打包为酒馆角色卡' : '当前模式不支持直接打包'}
@@ -343,4 +345,4 @@ export function TopBar({
       </div>
     </header>
   );
-}
+});

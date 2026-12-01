@@ -1,6 +1,7 @@
 import {useMemo, useState} from 'react';
 import {FileCode2} from 'lucide-react';
 import type {ViewSnapshot} from '../../bridge/types';
+import {safeDisplayText, safeStringList} from '../../utils/worldTreeLayout';
 
 export interface RolesViewProps {
   snapshot: ViewSnapshot | null;
@@ -26,10 +27,10 @@ export function RolesView({snapshot, onOpenFile}: RolesViewProps) {
     return (snapshot?.角色组 ?? []).filter(g => {
       if (!q) return true;
       return (
-        g.角色组ID.toLowerCase().includes(q)
-        || g.显示名.toLowerCase().includes(q)
-        || g.别名.some(a => a.toLowerCase().includes(q))
-        || (g.分类 ?? '').toLowerCase().includes(q)
+        safeDisplayText(g.角色组ID).toLowerCase().includes(q)
+        || safeDisplayText(g.显示名).toLowerCase().includes(q)
+        || safeStringList(g.别名).some(a => a.toLowerCase().includes(q))
+        || safeDisplayText(g.分类).toLowerCase().includes(q)
       );
     });
   }, [snapshot, query]);
@@ -65,9 +66,11 @@ export function RolesView({snapshot, onOpenFile}: RolesViewProps) {
             {filtered.map(group => {
               const qStats = quoteByGroup.get(group.角色组ID);
               const isSelected = selected?.角色组ID === group.角色组ID;
+              const gid = safeDisplayText(group.角色组ID);
+              const gname = safeDisplayText(group.显示名, gid);
               return (
                 <button
-                  key={group.角色组ID}
+                  key={gid}
                   type="button"
                   className="card"
                   style={{
@@ -79,13 +82,13 @@ export function RolesView({snapshot, onOpenFile}: RolesViewProps) {
                   onClick={() => setSelectedId(group.角色组ID)}
                 >
                   <div style={{display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6}}>
-                    <strong>{group.显示名}</strong>
+                    <strong>{gname}</strong>
                     <span className={group.默认启用 ? 'badge badge-accent' : 'badge'}>
                       {group.默认启用 ? '默认启用' : '默认停用'}
                     </span>
                   </div>
                   <div className="muted" style={{fontSize: 11.5, marginTop: 3}}>
-                    ID：{group.角色组ID} · 档案 {group.档案.length} · 变化 {group.事件变化.length}
+                    ID：{gid} · 档案 {group.档案.length} · 变化 {group.事件变化.length}
                     {qStats ? ` · 台词 ${qStats.候选台词总数}` : ''}
                   </div>
                 </button>
@@ -93,13 +96,17 @@ export function RolesView({snapshot, onOpenFile}: RolesViewProps) {
             })}
           </div>
 
-          {selected && (
+          {selected && (() => {
+            const selectedGid = safeDisplayText(selected.角色组ID);
+            const selectedName = safeDisplayText(selected.显示名, selectedGid);
+            const selectedAliases = safeStringList(selected.别名);
+            return (
             <div style={{display: 'flex', flexDirection: 'column', gap: 12}}>
               <div className="card" style={{display: 'flex', flexDirection: 'column', gap: 8}}>
                 <div style={{display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8}}>
                   <div>
-                    <strong style={{fontSize: 15}}>{selected.显示名}</strong>
-                    <span className="muted mono" style={{marginLeft: 8}}>{selected.角色组ID}</span>
+                    <strong style={{fontSize: 15}}>{selectedName}</strong>
+                    <span className="muted mono" style={{marginLeft: 8}}>{selectedGid}</span>
                   </div>
                   <button
                     type="button"
@@ -111,18 +118,21 @@ export function RolesView({snapshot, onOpenFile}: RolesViewProps) {
                   </button>
                 </div>
                 <div className="muted" style={{fontSize: 12}}>
-                  分类：{selected.分类 ?? '未分类'} · 初始所在：{selected.初始所在 ?? '未设'} ·
-                  初始化：{selected.初始化方式 ?? '默认'} · 默认版本：{selected.默认版本}
-                  {selected.别名.length ? ` · 别名：${selected.别名.join('、')}` : ''}
+                  分类：{safeDisplayText(selected.分类, '未分类')} · 初始所在：{safeDisplayText(selected.初始所在, '未设')} ·
+                  初始化：{safeDisplayText(selected.初始化方式, '默认')} · 默认版本：{safeDisplayText(selected.默认版本)}
+                  {selectedAliases.length ? ` · 别名：${selectedAliases.join('、')}` : ''}
                 </div>
 
                 {selected.版本.length > 0 && (
                   <div style={{display: 'flex', flexWrap: 'wrap', gap: 6}}>
-                    {selected.版本.map(ver => (
-                      <span key={ver.版本ID} className="badge">
-                        版本：{ver.显示名}（{ver.版本ID}）
-                      </span>
-                    ))}
+                    {selected.版本.map(ver => {
+                      const vid = safeDisplayText(ver.版本ID);
+                      return (
+                        <span key={vid} className="badge">
+                          版本：{safeDisplayText(ver.显示名, vid)}（{vid}）
+                        </span>
+                      );
+                    })}
                   </div>
                 )}
 
@@ -171,9 +181,9 @@ export function RolesView({snapshot, onOpenFile}: RolesViewProps) {
                   >
                     <div style={{display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8}}>
                       <div>
-                        <strong>{profile.档案ID}</strong>
+                        <strong>{safeDisplayText(profile.档案ID)}</strong>
                         {profile.默认 && <span className="badge badge-accent" style={{marginLeft: 6}}>默认档案</span>}
-                        {profile.前置档案 && <span className="badge" style={{marginLeft: 6}}>前置：{profile.前置档案}</span>}
+                        {safeDisplayText(profile.前置档案) && <span className="badge" style={{marginLeft: 6}}>前置：{safeDisplayText(profile.前置档案)}</span>}
                       </div>
                       <div style={{display: 'flex', gap: 4}}>
                         {Object.entries(profile.文档).map(([docName, docInfo]) => (
@@ -228,12 +238,12 @@ export function RolesView({snapshot, onOpenFile}: RolesViewProps) {
                               style={{padding: '1px 4px'}}
                               onClick={() => onOpenFile(toProjectPath(row.文件))}
                             >
-                              {row.事件标题}
+                              {safeDisplayText(row.事件标题, safeDisplayText(row.事件ID))}
                             </button>
                           </td>
-                          <td className="mono">{row.分支ID}</td>
-                          <td className="mono">{row.路径}</td>
-                          <td>{row.操作 ?? '—'}</td>
+                          <td className="mono">{safeDisplayText(row.分支ID)}</td>
+                          <td className="mono">{safeDisplayText(row.路径)}</td>
+                          <td>{safeDisplayText(row.操作, '—')}</td>
                           <td className="mono">{JSON.stringify(row.值)}</td>
                         </tr>
                       ))}
@@ -242,7 +252,8 @@ export function RolesView({snapshot, onOpenFile}: RolesViewProps) {
                 )}
               </div>
             </div>
-          )}
+            );
+          })()}
         </div>
       )}
     </div>

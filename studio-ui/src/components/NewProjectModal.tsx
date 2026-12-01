@@ -1,4 +1,4 @@
-import {useMemo, useState} from 'react';
+import {useEffect, useMemo, useState} from 'react';
 import {ChevronDown, ChevronRight, FolderOpen, FolderPlus, X} from 'lucide-react';
 import {useStudioBridge} from '../bridge/context';
 import type {
@@ -31,12 +31,27 @@ export function saveSyncClaudeSkillsPref(enabled: boolean): void {
 }
 
 /**
- * 拼接项目目录：支持「父目录 + 项目名」或直接填写目标目录，兼容 POSIX `/` 与 Windows `\` 分隔符。
+ * 拼接项目目录：支持「父目录 + 项目名」或直接填写目标目录，兼容 POSIX `/` 根与 Windows 盘符根（如 `D:\`）。
  */
 export function joinProjectDir(baseDir: string, folderName: string): string {
-  const cleanBase = cleanDisplayPath(baseDir).replace(/[\\/]+$/, '');
+  const rawBase = cleanDisplayPath(baseDir);
   const cleanName = folderName.trim().replace(/^[\\/]+|[\\/]+$/g, '');
-  if (!cleanBase) return cleanName;
+  if (!rawBase) return cleanName;
+
+  // Windows 盘符根（例如 D:\、D:/、D:\\）
+  const driveRootMatch = rawBase.match(/^([a-zA-Z]:)([\\/]+)$/);
+  if (driveRootMatch) {
+    const drive = driveRootMatch[1];
+    const sep = driveRootMatch[2].includes('\\') ? '\\' : '/';
+    return cleanName ? `${drive}${sep}${cleanName}` : `${drive}${sep}`;
+  }
+
+  // POSIX 根目录（例如 /、///）
+  if (/^\/+$/.test(rawBase)) {
+    return cleanName ? `/${cleanName}` : '/';
+  }
+
+  const cleanBase = rawBase.replace(/[\\/]+$/, '');
   if (!cleanName) return cleanBase;
   const sep = cleanBase.includes('\\') && !cleanBase.includes('/') ? '\\' : '/';
   return `${cleanBase}${sep}${cleanName}`;
@@ -113,6 +128,17 @@ export function NewProjectModal({
 
   const targetDir = useMemo(() => joinProjectDir(baseDir, projectName), [baseDir, projectName]);
 
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !running) {
+        event.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [running, onClose]);
+
   const calendarPreview = useMemo(() => {
     const digits = Math.max(1, Math.min(11, Number(yearDigits) || 4));
     const p = prefix || '纪元';
@@ -124,6 +150,10 @@ export function NewProjectModal({
   const handleCreate = async () => {
     if (!bridge.createProject) {
       setError('当前宿主不支持原生新建项目');
+      return;
+    }
+    if (!baseDir.trim()) {
+      setError('请先选择或填写项目父目录');
       return;
     }
     if (!targetDir.trim()) {
@@ -372,7 +402,7 @@ export function NewProjectModal({
           <button
             type="button"
             className="btn btn-primary"
-            disabled={running || !targetDir.trim()}
+            disabled={running || !baseDir.trim() || !targetDir.trim()}
             onClick={() => { void handleCreate(); }}
           >
             <FolderPlus size={13} />

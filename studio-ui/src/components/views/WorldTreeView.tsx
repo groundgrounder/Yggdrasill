@@ -18,6 +18,8 @@ import type {ViewEventItem, ViewSnapshot} from '../../bridge/types';
 import {
   computeAutoPxPerYear,
   computeTimelineLayout,
+  safeDisplayText,
+  safeStringList,
   TIMELINE_MAX_ZOOM,
   TIMELINE_MIN_ZOOM,
 } from '../../utils/worldTreeLayout';
@@ -36,10 +38,10 @@ function toProjectPath(file: string): string {
 }
 
 function formatEventTimeSpan(ev: ViewEventItem): string {
-  const start = ev.触发时间.最早;
-  const end = ev.触发时间.最晚;
+  const start = safeDisplayText(ev.触发时间?.最早);
+  const end = safeDisplayText(ev.触发时间?.最晚);
   if (start && end && start !== end) return `${start} ~ ${end}`;
-  return start ?? end ?? '未定位时间';
+  return start || end || '未定位时间';
 }
 
 export function WorldTreeView({
@@ -70,16 +72,16 @@ export function WorldTreeView({
   const filteredEvents = useMemo(() => {
     const q = query.trim().toLowerCase();
     return (snapshot?.事件 ?? []).filter(ev => {
-      if (roleFilter && !ev.相关角色组.includes(roleFilter)) return false;
-      if (typeFilter && ev.主类型 !== typeFilter) return false;
-      if (statusFilter === 'reachable' && !ev.结构.可达) return false;
-      if (statusFilter === 'unreachable' && ev.结构.可达) return false;
+      if (roleFilter && !safeStringList(ev.相关角色组).includes(roleFilter)) return false;
+      if (typeFilter && safeDisplayText(ev.主类型) !== typeFilter) return false;
+      if (statusFilter === 'reachable' && !ev.结构?.可达) return false;
+      if (statusFilter === 'unreachable' && ev.结构?.可达) return false;
       if (!q) return true;
       return (
-        ev.事件ID.toLowerCase().includes(q)
-        || ev.事件标题.toLowerCase().includes(q)
-        || ev.事件概要.toLowerCase().includes(q)
-        || ev.标签.some(t => t.toLowerCase().includes(q))
+        safeDisplayText(ev.事件ID).toLowerCase().includes(q)
+        || safeDisplayText(ev.事件标题).toLowerCase().includes(q)
+        || safeDisplayText(ev.事件概要).toLowerCase().includes(q)
+        || safeStringList(ev.标签).some(t => t.toLowerCase().includes(q))
       );
     });
   }, [snapshot, query, roleFilter, typeFilter, statusFilter]);
@@ -179,8 +181,11 @@ export function WorldTreeView({
     const a = document.createElement('a');
     a.href = url;
     a.download = 'event-tree.md';
+    a.style.display = 'none';
+    document.body.appendChild(a);
     a.click();
-    URL.revokeObjectURL(url);
+    document.body.removeChild(a);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   if (!snapshot) {
@@ -189,9 +194,16 @@ export function WorldTreeView({
 
   const renderEventCard = (ev: ViewEventItem) => {
     const active = selectedEventId === ev.事件ID;
+    const evId = safeDisplayText(ev.事件ID);
+    const evTitle = safeDisplayText(ev.事件标题, evId);
+    const evSummary = safeDisplayText(ev.事件概要);
+    const evMainType = safeDisplayText(ev.主类型);
+    const evPlaces = safeStringList(ev.地点);
+    const evActors = safeStringList(ev.核心参与者);
+    const evStatus = safeDisplayText(ev.结构?.状态, ev.结构?.可达 ? '可达' : '不可达');
     return (
       <div
-        key={ev.事件ID}
+        key={evId}
         className="card"
         style={{
           cursor: 'pointer',
@@ -201,29 +213,29 @@ export function WorldTreeView({
       >
         <div style={{display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8}}>
           <div style={{fontWeight: 600}}>
-            {ev.事件标题}
-            <span className="muted mono" style={{fontSize: 11.5, marginLeft: 6}}>{ev.事件ID}</span>
+            {evTitle}
+            <span className="muted mono" style={{fontSize: 11.5, marginLeft: 6}}>{evId}</span>
           </div>
-          <span className={ev.结构.可达 ? 'badge badge-accent' : 'badge badge-warn'}>
-            {ev.结构.状态}
+          <span className={ev.结构?.可达 ? 'badge badge-accent' : 'badge badge-warn'}>
+            {evStatus}
           </span>
         </div>
         <div className="muted" style={{fontSize: 11.5, marginTop: 4}}>
-          {ev.触发时间.最早 ?? '未知'} ~ {ev.触发时间.最晚 ?? '未知'}
-          {ev.主类型 ? ` · ${ev.主类型}` : ''}
-          {ev.地点.length ? ` · ${ev.地点.join('、')}` : ''}
+          {safeDisplayText(ev.触发时间?.最早, '未知')} ~ {safeDisplayText(ev.触发时间?.最晚, '未知')}
+          {evMainType ? ` · ${evMainType}` : ''}
+          {evPlaces.length ? ` · ${evPlaces.join('、')}` : ''}
         </div>
-        {ev.事件概要 && (
+        {evSummary && (
           <div style={{marginTop: 6, fontSize: 12, color: 'var(--text-muted)'}}>
-            {ev.事件概要.slice(0, 96)}{ev.事件概要.length > 96 ? '…' : ''}
+            {evSummary.slice(0, 96)}{evSummary.length > 96 ? '…' : ''}
           </div>
         )}
         <div style={{display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 8, gap: 6}}>
           <div style={{display: 'flex', flexWrap: 'wrap', gap: 4}}>
-            {ev.核心参与者.slice(0, 4).map(g => (
+            {evActors.slice(0, 4).map(g => (
               <span key={g} className="badge">{g}</span>
             ))}
-            {ev.核心参与者.length > 4 && <span className="badge">+{ev.核心参与者.length - 4}</span>}
+            {evActors.length > 4 && <span className="badge">+{evActors.length - 4}</span>}
           </div>
           <div style={{display: 'flex', gap: 4}}>
             <button
@@ -328,11 +340,15 @@ export function WorldTreeView({
           onChange={e => setRoleFilter(e.target.value)}
         >
           <option value="">全部角色组</option>
-          {snapshot.角色组.map(g => (
-            <option key={g.角色组ID} value={g.角色组ID}>
-              {g.显示名}（{g.角色组ID}）
-            </option>
-          ))}
+          {snapshot.角色组.map(g => {
+            const gid = safeDisplayText(g.角色组ID);
+            const gname = safeDisplayText(g.显示名, gid);
+            return (
+              <option key={gid} value={g.角色组ID}>
+                {gname}（{gid}）
+              </option>
+            );
+          })}
         </select>
         <select
           className="select"
@@ -341,7 +357,7 @@ export function WorldTreeView({
           onChange={e => setTypeFilter(e.target.value)}
         >
           <option value="">全部主类型</option>
-          {snapshot.分类.主类型.map(t => (
+          {safeStringList(snapshot.分类?.主类型).map(t => (
             <option key={t} value={t}>{t}</option>
           ))}
         </select>
@@ -391,7 +407,12 @@ export function WorldTreeView({
             >
               <Plus size={13} />
             </button>
-            <span className="badge mono">{pxPerYear} px/年</span>
+            <span className="badge mono">
+              {timelineLayout.pxPerYear >= 1
+                ? Math.round(timelineLayout.pxPerYear)
+                : Number(timelineLayout.pxPerYear.toFixed(3))}{' '}
+              px/年
+            </span>
             <button
               type="button"
               className="btn"
@@ -459,17 +480,20 @@ export function WorldTreeView({
                 </tr>
               </thead>
               <tbody>
-                {snapshot.台词统计.按角色组.map(row => (
-                  <tr key={row.角色组ID}>
-                    <td>{row.显示名}（{row.角色组ID}）</td>
-                    <td>{row.角色位置数}</td>
-                    <td>{row.有台词角色位置数}</td>
-                    <td>{row.候选台词总数}</td>
-                    <td>{row.原台词数}</td>
-                    <td>{row.作者台词数}</td>
-                    <td>{(row.原台词占比 * 100).toFixed(1)}%</td>
-                  </tr>
-                ))}
+                {snapshot.台词统计.按角色组.map(row => {
+                  const rid = safeDisplayText(row.角色组ID);
+                  return (
+                    <tr key={rid}>
+                      <td>{safeDisplayText(row.显示名, rid)}（{rid}）</td>
+                      <td>{row.角色位置数}</td>
+                      <td>{row.有台词角色位置数}</td>
+                      <td>{row.候选台词总数}</td>
+                      <td>{row.原台词数}</td>
+                      <td>{row.作者台词数}</td>
+                      <td>{(row.原台词占比 * 100).toFixed(1)}%</td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           )}
@@ -502,8 +526,8 @@ export function WorldTreeView({
         <div className="card" style={{borderColor: 'var(--accent)', display: 'flex', flexDirection: 'column', gap: 8}}>
           <div style={{display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap'}}>
             <div>
-              <strong>{selectedEvent.事件标题}</strong>
-              <span className="muted mono" style={{marginLeft: 8}}>{selectedEvent.事件ID}</span>
+              <strong>{safeDisplayText(selectedEvent.事件标题, safeDisplayText(selectedEvent.事件ID))}</strong>
+              <span className="muted mono" style={{marginLeft: 8}}>{safeDisplayText(selectedEvent.事件ID)}</span>
             </div>
             <div style={{display: 'flex', gap: 6, flexWrap: 'wrap'}}>
               <button type="button" className="btn" onClick={() => onInspectRelations(selectedEvent.事件ID)}>
@@ -520,15 +544,15 @@ export function WorldTreeView({
             </div>
           </div>
           <div className="muted" style={{fontSize: 12}}>
-            时间：{selectedEvent.触发时间.最早 ?? '未知'} ~ {selectedEvent.触发时间.最晚 ?? '未知'} ·
-            确认策略：{selectedEvent.确认策略 ?? '未知'} ·
-            默认分支：{selectedEvent.默认分支 ?? '无'}
+            时间：{safeDisplayText(selectedEvent.触发时间?.最早, '未知')} ~ {safeDisplayText(selectedEvent.触发时间?.最晚, '未知')} ·
+            确认策略：{safeDisplayText(selectedEvent.确认策略, '未知')} ·
+            默认分支：{safeDisplayText(selectedEvent.默认分支, '无')}
           </div>
-          {selectedEvent.事件概要 && <div>{selectedEvent.事件概要}</div>}
+          {safeDisplayText(selectedEvent.事件概要) && <div>{safeDisplayText(selectedEvent.事件概要)}</div>}
           <div style={{display: 'flex', flexWrap: 'wrap', gap: 6}}>
             {selectedEvent.分支.map((br, idx) => (
-              <span key={br.分支ID ?? idx} className={br.默认 ? 'badge badge-accent' : 'badge'}>
-                分支：{br.分支ID ?? '未命名'}{br.默认 ? '（默认）' : ''} · 变化 {br.变化.length} 条
+              <span key={safeDisplayText(br.分支ID) || idx} className={br.默认 ? 'badge badge-accent' : 'badge'}>
+                分支：{safeDisplayText(br.分支ID, '未命名')}{br.默认 ? '（默认）' : ''} · 变化 {br.变化.length} 条
               </span>
             ))}
           </div>
@@ -542,7 +566,7 @@ export function WorldTreeView({
                   className="btn"
                   onClick={() => onOpenFile(toProjectPath(pos.文件))}
                 >
-                  {pos.角色组ID ?? pos.文件}
+                  {safeDisplayText(pos.角色组ID, pos.文件)}
                 </button>
               ))}
             </div>
@@ -652,7 +676,9 @@ export function WorldTreeView({
                         lane.items.map(item => {
                           const ev = item.event;
                           const isSelected = selectedEventId === ev.事件ID;
-                          const metaLine = [ev.主类型, ...ev.标签].filter(Boolean).join(' · ') || '未分类';
+                          const evTitle = safeDisplayText(ev.事件标题, safeDisplayText(ev.事件ID));
+                          const evStatus = safeDisplayText(ev.结构?.状态, ev.结构?.可达 ? '可达' : '不可达');
+                          const metaLine = [safeDisplayText(ev.主类型), ...safeStringList(ev.标签)].filter(Boolean).join(' · ') || '未分类';
                           return (
                             <div key={ev.事件ID}>
                               <button
@@ -660,7 +686,7 @@ export function WorldTreeView({
                                 className={
                                   isSelected
                                     ? 'timeline-event-card selected'
-                                    : ev.结构.可达
+                                    : ev.结构?.可达
                                       ? 'timeline-event-card'
                                       : 'timeline-event-card unreachable'
                                 }
@@ -670,19 +696,19 @@ export function WorldTreeView({
                                   width: item.cardWidth,
                                   height: item.cardHeight,
                                 }}
-                                aria-label={`${ev.事件标题}，${formatEventTimeSpan(ev)}`}
+                                aria-label={`${evTitle}，${formatEventTimeSpan(ev)}`}
                                 onClick={() => setSelectedEventId(ev.事件ID)}
                               >
                                 <div className="timeline-event-card-head">
-                                  <strong className="timeline-event-title">{ev.事件标题}</strong>
+                                  <strong className="timeline-event-title">{evTitle}</strong>
                                   <span
                                     className={
-                                      ev.结构.可达
+                                      ev.结构?.可达
                                         ? 'badge badge-accent timeline-event-badge'
                                         : 'badge badge-warn timeline-event-badge'
                                     }
                                   >
-                                    {ev.结构.状态}
+                                    {evStatus}
                                   </span>
                                 </div>
                                 <div className="timeline-event-time mono">
@@ -696,7 +722,7 @@ export function WorldTreeView({
                                 className={
                                   isSelected
                                     ? 'timeline-event-span selected'
-                                    : ev.结构.可达
+                                    : ev.结构?.可达
                                       ? 'timeline-event-span'
                                       : 'timeline-event-span unreachable'
                                 }
@@ -737,21 +763,23 @@ export function WorldTreeView({
               <div className="timeline-untimed-list">
                 {timelineLayout.untimedEvents.map(ev => {
                   const active = selectedEventId === ev.事件ID;
+                  const evId = safeDisplayText(ev.事件ID);
+                  const evTitle = safeDisplayText(ev.事件标题, evId);
                   return (
-                    <div key={ev.事件ID} className="timeline-untimed-item">
+                    <div key={evId} className="timeline-untimed-item">
                       <button
                         type="button"
                         className={active ? 'timeline-untimed-chip active' : 'timeline-untimed-chip'}
                         onClick={() => setSelectedEventId(ev.事件ID)}
                       >
-                        <span>{ev.事件标题}</span>
-                        <span className="muted mono" style={{fontSize: 11}}>{ev.事件ID}</span>
+                        <span>{evTitle}</span>
+                        <span className="muted mono" style={{fontSize: 11}}>{evId}</span>
                       </button>
                       <button
                         type="button"
                         className="btn icon-btn"
-                        title={`打开 ${ev.事件标题} 源码`}
-                        aria-label={`打开 ${ev.事件标题} 源码`}
+                        title={`打开 ${evTitle} 源码`}
+                        aria-label={`打开 ${evTitle} 源码`}
                         onClick={() => onOpenFile(toProjectPath(ev.文件))}
                       >
                         <FileCode2 size={12} />
@@ -775,9 +803,9 @@ export function WorldTreeView({
               <section key={chain.事件串ID} style={{display: 'flex', flexDirection: 'column', gap: 8}}>
                 <div style={{display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8}}>
                   <div style={{display: 'flex', alignItems: 'center', gap: 8}}>
-                    <strong>事件串：{chain.事件串ID}</strong>
+                    <strong>事件串：{safeDisplayText(chain.事件串ID)}</strong>
                     <span className="badge">{members.length} / {chain.事件.length} 事件</span>
-                    {chain.概述 && <span className="muted" style={{fontSize: 12}}>{chain.概述}</span>}
+                    {safeDisplayText(chain.概述) && <span className="muted" style={{fontSize: 12}}>{safeDisplayText(chain.概述)}</span>}
                   </div>
                   <button type="button" className="btn btn-ghost" onClick={() => onOpenFile(toProjectPath(chain.文件))}>
                     <FileCode2 size={12} />

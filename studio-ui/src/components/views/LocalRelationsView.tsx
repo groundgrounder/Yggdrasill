@@ -7,12 +7,15 @@ import {
   computeGraphEdges,
   computeLocalGraphLayout,
   relationRoleLabel,
+  safeDisplayText,
 } from '../../utils/worldTreeLayout';
 import type {Point, Rect} from '../../utils/worldTreeLayout';
 
 export interface LocalRelationsViewProps {
   snapshot: ViewSnapshot | null;
   initialEventId: string | null;
+  jumpSeq?: number;
+  refreshSeq?: number;
   onOpenFile: (path: string) => void;
 }
 
@@ -31,6 +34,8 @@ interface DragState {
 export function LocalRelationsView({
   snapshot,
   initialEventId,
+  jumpSeq = 0,
+  refreshSeq = 0,
   onOpenFile,
 }: LocalRelationsViewProps) {
   const bridge = useStudioBridge();
@@ -46,13 +51,21 @@ export function LocalRelationsView({
   const dragRef = useRef<DragState | null>(null);
   const justDraggedIdRef = useRef<string | null>(null);
 
+  // 仅响应外部跳转（如从世界主树点击「关系」），严禁依赖 eventId 导致用户手动切换聚焦时弹回
   useEffect(() => {
     if (initialEventId) {
       setEventId(initialEventId);
-    } else if (!eventId && snapshot?.事件.length) {
-      setEventId(snapshot.事件[0].事件ID);
     }
-  }, [initialEventId, snapshot, eventId]);
+  }, [initialEventId, jumpSeq]);
+
+  // 仅在尚未选中有效事件时初始化默认事件
+  useEffect(() => {
+    if (!snapshot?.事件.length) return;
+    setEventId(prev => {
+      if (prev && snapshot.事件.some(ev => ev.事件ID === prev)) return prev;
+      return snapshot.事件[0].事件ID;
+    });
+  }, [snapshot]);
 
   useEffect(() => {
     if (!eventId) return;
@@ -77,7 +90,7 @@ export function LocalRelationsView({
     return () => {
       cancelled = true;
     };
-  }, [bridge, eventId, depth]);
+  }, [bridge, eventId, depth, refreshSeq]);
 
   const baseLayout = useMemo(() => {
     if (!data) return null;
@@ -156,6 +169,10 @@ export function LocalRelationsView({
   const handleNodePointerMove = (e: ReactPointerEvent<HTMLButtonElement>) => {
     const drag = dragRef.current;
     if (!drag || drag.pointerId !== e.pointerId) return;
+    if ((e.buttons & 1) === 0) {
+      handleNodePointerFinish(e);
+      return;
+    }
     const dx = e.clientX - drag.startClientX;
     const dy = e.clientY - drag.startClientY;
     if (!drag.moved && Math.abs(dx) + Math.abs(dy) < 4) return;
@@ -216,11 +233,11 @@ export function LocalRelationsView({
             >
               <div style={{minWidth: 0}}>
                 <div style={{fontWeight: 500}}>
-                  {node.title}
-                  <span className="muted mono" style={{fontSize: 11, marginLeft: 6}}>{node.id}</span>
+                  {safeDisplayText(node.title, safeDisplayText(node.id))}
+                  <span className="muted mono" style={{fontSize: 11, marginLeft: 6}}>{safeDisplayText(node.id)}</span>
                 </div>
                 <div className="muted" style={{fontSize: 11.5}}>
-                  距离 {node.distance} 层 · {node.timeStart ?? '未知'} ~ {node.timeEnd ?? '未知'}
+                  距离 {node.distance} 层 · {safeDisplayText(node.timeStart, '未知')} ~ {safeDisplayText(node.timeEnd, '未知')}
                 </div>
               </div>
               <div style={{display: 'flex', gap: 4, flexShrink: 0}}>
@@ -262,7 +279,7 @@ export function LocalRelationsView({
           >
             {snapshot.事件.map(ev => (
               <option key={ev.事件ID} value={ev.事件ID}>
-                {ev.事件标题}（{ev.事件ID}）
+                {safeDisplayText(ev.事件标题, safeDisplayText(ev.事件ID))}（{safeDisplayText(ev.事件ID)}）
               </option>
             ))}
           </select>
@@ -319,16 +336,16 @@ export function LocalRelationsView({
           <div className="card" style={{borderColor: 'var(--accent)'}}>
             <div style={{display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap'}}>
               <div>
-                <strong>中心事件：{data.center.title}</strong>
-                <span className="muted mono" style={{marginLeft: 8}}>{data.center.id}</span>
+                <strong>中心事件：{safeDisplayText(data.center.title, safeDisplayText(data.center.id))}</strong>
+                <span className="muted mono" style={{marginLeft: 8}}>{safeDisplayText(data.center.id)}</span>
               </div>
               <span className={data.center.reachable ? 'badge badge-accent' : 'badge badge-warn'}>
                 {data.center.reachable ? '可达' : '不可达'}
               </span>
             </div>
             <div className="muted" style={{fontSize: 12, marginTop: 4}}>
-              时间窗口：{data.center.timeStart ?? '未知'} ~ {data.center.timeEnd ?? '未知'} ·
-              级联失活下游（若排除此事件）：{data.impactDownstream.length ? data.impactDownstream.join('、') : '无'}
+              时间窗口：{safeDisplayText(data.center.timeStart, '未知')} ~ {safeDisplayText(data.center.timeEnd, '未知')} ·
+              级联失活下游（若排除此事件）：{data.impactDownstream.length ? data.impactDownstream.map(id => safeDisplayText(id)).join('、') : '无'}
             </div>
           </div>
 
@@ -372,8 +389,8 @@ export function LocalRelationsView({
                 <div className="graph-selection-bar">
                   <div className="graph-selection-info">
                     <div className="graph-selection-title-row">
-                      <strong>{selectedNode.title}</strong>
-                      <span className="muted mono" style={{fontSize: 11.5}}>{selectedNode.id}</span>
+                      <strong>{safeDisplayText(selectedNode.title, safeDisplayText(selectedNode.id))}</strong>
+                      <span className="muted mono" style={{fontSize: 11.5}}>{safeDisplayText(selectedNode.id)}</span>
                       <span
                         className={
                           selectedNode.role === 'center'
@@ -392,8 +409,8 @@ export function LocalRelationsView({
                       </span>
                     </div>
                     <div className="muted" style={{fontSize: 11.5}}>
-                      时间：{selectedNode.timeStart ?? '未知'} ~ {selectedNode.timeEnd ?? '未知'}
-                      {selectedNode.mainType ? ` · 主类型：${selectedNode.mainType}` : ''}
+                      时间：{safeDisplayText(selectedNode.timeStart, '未知')} ~ {safeDisplayText(selectedNode.timeEnd, '未知')}
+                      {selectedNode.mainType ? ` · 主类型：${safeDisplayText(selectedNode.mainType)}` : ''}
                     </div>
                   </div>
                   <div className="graph-selection-actions">
@@ -502,6 +519,8 @@ export function LocalRelationsView({
                   {resolvedNodes.map(item => {
                     const node = item.node;
                     const isSelected = selectedNode?.id === node.id;
+                    const nodeTitle = safeDisplayText(node.title, safeDisplayText(node.id));
+                    const nodeMainType = safeDisplayText(node.mainType);
                     return (
                       <button
                         key={node.id}
@@ -513,29 +532,30 @@ export function LocalRelationsView({
                           width: item.width,
                           minHeight: item.height,
                         }}
-                        aria-label={`事件 ${node.title}，${relationRoleLabel(node.role, node.distance)}`}
+                        aria-label={`事件 ${nodeTitle}，${relationRoleLabel(node.role, node.distance)}`}
                         onPointerDown={e => handleNodePointerDown(node.id, item.x, item.y, e)}
                         onPointerMove={handleNodePointerMove}
                         onPointerUp={handleNodePointerFinish}
                         onPointerCancel={handleNodePointerFinish}
+                        onLostPointerCapture={handleNodePointerFinish}
                         onClick={() => handleNodeClick(node.id)}
                         onDoubleClick={() => setEventId(node.id)}
                       >
                         <div className="graph-node-head">
-                          <strong className="graph-node-title">{node.title}</strong>
+                          <strong className="graph-node-title">{nodeTitle}</strong>
                           <span className={node.reachable ? 'badge badge-accent' : 'badge badge-warn'}>
                             {node.reachable ? '可达' : '不可达'}
                           </span>
                         </div>
                         <div className="graph-node-sub mono">
-                          {node.id} · {node.timeStart ?? '未知'} ~ {node.timeEnd ?? '未知'}
+                          {safeDisplayText(node.id)} · {safeDisplayText(node.timeStart, '未知')} ~ {safeDisplayText(node.timeEnd, '未知')}
                         </div>
                         <div className="graph-node-foot">
                           <span className="graph-node-role-pill">
                             {relationRoleLabel(node.role, node.distance)}
                           </span>
-                          {node.mainType && (
-                            <span className="muted" style={{fontSize: 10.5}}>{node.mainType}</span>
+                          {nodeMainType && (
+                            <span className="muted" style={{fontSize: 10.5}}>{nodeMainType}</span>
                           )}
                         </div>
                       </button>

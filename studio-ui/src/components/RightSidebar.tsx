@@ -1,4 +1,4 @@
-import {useEffect, useMemo, useState} from 'react';
+import {memo, useEffect, useMemo, useRef, useState} from 'react';
 import {
   AlertCircle,
   AlertTriangle,
@@ -23,17 +23,19 @@ export interface RightSidebarProps {
   check: CheckResult | null;
   capabilities: HostCapabilities | null;
   refreshSeq: number;
+  workspaceKey?: string;
   onChangeTab: (tab: RightTabId) => void;
   onOpenFile: (path: string, line?: number) => void;
-  onAfterRollback: () => Promise<void>;
+  onAfterRollback: (affectedPaths?: string[]) => Promise<void>;
   onNotify: (msg: string, tone?: 'ok' | 'err') => void;
 }
 
-export function RightSidebar({
+export const RightSidebar = memo(function RightSidebar({
   activeTab,
   check,
   capabilities,
   refreshSeq,
+  workspaceKey,
   onChangeTab,
   onOpenFile,
   onAfterRollback,
@@ -54,6 +56,17 @@ export function RightSidebar({
   const [busySnap, setBusySnap] = useState(false);
   const [confirmFile, setConfirmFile] = useState<string | null>(null);
   const [confirmAll, setConfirmAll] = useState(false);
+  const diffReqSeqRef = useRef<number>(0);
+
+  useEffect(() => {
+    diffReqSeqRef.current += 1;
+    setSnapshots([]);
+    setSelectedSnapId('');
+    setDiff(null);
+    setSelectedDiffPath(null);
+    setConfirmFile(null);
+    setConfirmAll(false);
+  }, [workspaceKey]);
 
   const filteredIssues = useMemo(() => {
     const q = diagQuery.trim().toLowerCase();
@@ -70,13 +83,16 @@ export function RightSidebar({
   }, [check, diagLevel, diagQuery]);
 
   const loadSnapshotsAndDiff = async (targetId?: string) => {
+    const reqSeq = ++diffReqSeqRef.current;
     try {
       const list = await bridge.listSnapshots();
+      if (reqSeq !== diffReqSeqRef.current) return;
       setSnapshots(list);
       const effectiveId = targetId || (list.some(s => s.id === selectedSnapId) ? selectedSnapId : (list[0]?.id ?? ''));
       setSelectedSnapId(effectiveId);
       if (effectiveId) {
         const diffRes = await bridge.getSessionDiff(effectiveId);
+        if (reqSeq !== diffReqSeqRef.current) return;
         setDiff(diffRes);
       } else {
         setDiff({snapshotId: null, changes: []});
@@ -91,7 +107,7 @@ export function RightSidebar({
       void loadSnapshotsAndDiff();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeTab, refreshSeq, bridge]);
+  }, [activeTab, refreshSeq, bridge, workspaceKey]);
 
   const handleCreateSnapshot = async () => {
     setBusySnap(true);
@@ -110,6 +126,7 @@ export function RightSidebar({
   };
 
   const handleSelectSnapshot = async (id: string) => {
+    const reqSeq = ++diffReqSeqRef.current;
     setSelectedSnapId(id);
     setConfirmFile(null);
     setConfirmAll(false);
@@ -119,8 +136,10 @@ export function RightSidebar({
     }
     try {
       const res = await bridge.getSessionDiff(id);
+      if (reqSeq !== diffReqSeqRef.current) return;
       setDiff(res);
     } catch (error) {
+      if (reqSeq !== diffReqSeqRef.current) return;
       onNotify(error instanceof Error ? error.message : '获取会话改动失败', 'err');
     }
   };
@@ -135,7 +154,7 @@ export function RightSidebar({
     try {
       const res = await bridge.rollbackFile(selectedSnapId, relPath);
       setConfirmFile(null);
-      await onAfterRollback();
+      await onAfterRollback([relPath]);
       await loadSnapshotsAndDiff(selectedSnapId);
       onNotify(`已回滚文件 ${relPath}（${res.action}）`, 'ok');
     } catch (error) {
@@ -155,7 +174,7 @@ export function RightSidebar({
     try {
       const res = await bridge.rollbackAll(selectedSnapId);
       setConfirmAll(false);
-      await onAfterRollback();
+      await onAfterRollback([...res.restored, ...res.deleted]);
       await loadSnapshotsAndDiff(selectedSnapId);
       onNotify(`整场回滚完成：恢复 ${res.restored.length} 份、清理新增 ${res.deleted.length} 份`, 'ok');
     } catch (error) {
@@ -459,4 +478,4 @@ export function RightSidebar({
       )}
     </aside>
   );
-}
+});

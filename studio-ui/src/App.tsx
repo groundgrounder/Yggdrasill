@@ -12,16 +12,18 @@ import {
   X,
 } from 'lucide-react';
 import {useStudioBridge} from './bridge/context';
-import type {
-  CheckResult,
-  CreateProjectResult,
-  FileTreeResult,
-  HostCapabilities,
-  RecentWorkspaceItem,
-  SyncAuthorKitResult,
-  ViewSnapshot,
-  WorkspaceInfo,
-  WorkspaceMode,
+import {
+  StudioBridgeError,
+  type CheckResult,
+  type CreateProjectResult,
+  type FileContent,
+  type FileTreeResult,
+  type HostCapabilities,
+  type RecentWorkspaceItem,
+  type SyncAuthorKitResult,
+  type ViewSnapshot,
+  type WorkspaceInfo,
+  type WorkspaceMode,
 } from './bridge/types';
 import {
   BUILTIN_VIEWS,
@@ -31,6 +33,7 @@ import {
   type RightTabId,
   type StudioTab,
 } from './types/studio';
+import {ErrorBoundary} from './components/ErrorBoundary';
 import {TopBar} from './components/TopBar';
 import {LeftSidebar} from './components/LeftSidebar';
 import {RightSidebar} from './components/RightSidebar';
@@ -58,11 +61,136 @@ import {
   type LayoutSizes,
 } from './utils/layoutSizes';
 
-interface ExternalChangeState {
+export interface ExternalChangeState {
   content: string;
   sha256: string;
   readonly: boolean;
   deleted?: boolean;
+}
+
+export type ExternalReadResult =
+  | {path: string; ok: true; data: FileContent}
+  | {path: string; ok: false};
+
+export function computeExternalChangeSync(
+  currentTabs: ReadonlyArray<StudioTab>,
+  results: ReadonlyArray<ExternalReadResult>,
+): {
+  cleanReloads: Map<string, FileContent>;
+  dirtyUpdates: Record<string, ExternalChangeState>;
+  clearedPaths: string[];
+} {
+  const resultByPath = new Map<string, ExternalReadResult>();
+  for (const r of results) resultByPath.set(r.path, r);
+
+  const cleanReloads = new Map<string, FileContent>();
+  const dirtyUpdates: Record<string, ExternalChangeState> = {};
+  const clearedPaths: string[] = [];
+
+  for (const tab of currentTabs) {
+    if (tab.kind !== 'file') continue;
+    const entry = resultByPath.get(tab.path);
+    if (!entry) continue;
+
+    const isDirty = tab.content !== tab.savedContent;
+    if (!entry.ok) {
+      if (isDirty) {
+        dirtyUpdates[tab.path] = {
+          content: '',
+          sha256: '',
+          readonly: tab.readonly,
+          deleted: true,
+        };
+      }
+      continue;
+    }
+
+    if (entry.data.sha256 === tab.sha256) {
+      clearedPaths.push(tab.path);
+      continue;
+    }
+
+    if (isDirty) {
+      dirtyUpdates[tab.path] = {
+        content: entry.data.content,
+        sha256: entry.data.sha256,
+        readonly: entry.data.readonly,
+      };
+      continue;
+    }
+
+    clearedPaths.push(tab.path);
+    cleanReloads.set(tab.path, entry.data);
+  }
+
+  return {cleanReloads, dirtyUpdates, clearedPaths};
+}
+
+export function applyKeepLocalToTabs(
+  tabs: ReadonlyArray<StudioTab>,
+  path: string,
+  ext: ExternalChangeState | undefined,
+): StudioTab[] {
+  if (!ext) return [...tabs];
+  const nextSha = ext.deleted ? '' : (ext.sha256 || null);
+  if (nextSha === null) return [...tabs];
+  return tabs.map(t =>
+    t.kind === 'file' && t.path === path
+      ? {...t, sha256: nextSha}
+      : t,
+  );
+}
+
+export function computeRollbackTabUpdate(
+  currentTabs: ReadonlyArray<StudioTab>,
+  activeTabId: string,
+  refreshed: ReadonlyMap<string, {content: string; sha256: string; readonly: boolean} | null>,
+): {
+  nextTabs: StudioTab[];
+  nextActiveTabId: string;
+  touchedPaths: string[];
+} {
+  const touchedPaths = [...refreshed.keys()];
+  const activeIdx = currentTabs.findIndex(t => t.id === activeTabId);
+  const nextTabs = currentTabs
+    .filter(t => t.kind !== 'file' || refreshed.get(t.path) !== null)
+    .map(t => {
+      if (t.kind !== 'file') return t;
+      const info = refreshed.get(t.path);
+      if (!info) return t;
+      return {
+        ...t,
+        content: info.content,
+        savedContent: info.content,
+        sha256: info.sha256,
+        readonly: info.readonly,
+      };
+    });
+
+  let nextActiveTabId = activeTabId;
+  if (activeTabId && !nextTabs.some(t => t.id === activeTabId)) {
+    const fallbackIdx = activeIdx >= 0 ? Math.max(0, Math.min(activeIdx - 1, nextTabs.length - 1)) : 0;
+    const fallback = nextTabs[fallbackIdx] ?? nextTabs[0];
+    nextActiveTabId = fallback ? fallback.id : '';
+  }
+
+  return {nextTabs, nextActiveTabId, touchedPaths};
+}
+
+function isConflictError(error: unknown): boolean {
+  if (error instanceof StudioBridgeError) return error.status === 409;
+  if (error && typeof error === 'object' && 'status' in error) {
+    return (error as {status?: unknown}).status === 409;
+  }
+  return false;
+}
+
+interface UnsavedConfirmState {
+  title: string;
+  message: string;
+  dirtyPaths: string[];
+  confirmLabel: string;
+  onConfirm: () => void | Promise<void>;
 }
 
 function initialTheme(): 'dark' | 'light' {
@@ -96,7 +224,7 @@ interface PanelDrag {
   handle: HTMLElement;
 }
 
-export function StudioApp() {
+function StudioAppContent() {
   const bridge = useStudioBridge();
 
   const [theme, setTheme] = useState<'dark' | 'light'>(initialTheme);
@@ -236,8 +364,13 @@ export function StudioApp() {
   tabsRef.current = tabs;
 
   const [activeTabId, setActiveTabId] = useState<string>('view:tree');
+  const activeTabIdRef = useRef<string>(activeTabId);
+  activeTabIdRef.current = activeTabId;
+
   const [relationsEventId, setRelationsEventId] = useState<string | null>(null);
+  const [relationsJumpSeq, setRelationsJumpSeq] = useState<number>(0);
   const [externalChanged, setExternalChanged] = useState<Record<string, ExternalChangeState>>({});
+  const [unsavedConfirm, setUnsavedConfirm] = useState<UnsavedConfirmState | null>(null);
 
   const [showPackModal, setShowPackModal] = useState(false);
   const [openCardPath, setOpenCardPath] = useState<string | null>(null);
@@ -249,6 +382,9 @@ export function StudioApp() {
   const [refreshSeq, setRefreshSeq] = useState(0);
   const [toast, setToast] = useState<{msg: string; tone: 'ok' | 'err'} | null>(null);
   const toastTimer = useRef<number | null>(null);
+  const savingPathsRef = useRef<Set<string>>(new Set());
+  const workspaceEpochRef = useRef<number>(0);
+  const refreshReqSeqRef = useRef<number>(0);
 
   const notify = useCallback((msg: string, tone: 'ok' | 'err' = 'ok') => {
     setToast({msg, tone});
@@ -265,6 +401,56 @@ export function StudioApp() {
     }
   }, [theme]);
 
+  // 未保存确认弹窗支持 Escape 取消
+  useEffect(() => {
+    if (!unsavedConfirm) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setUnsavedConfirm(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [unsavedConfirm]);
+
+  // 存在未保存脏标签时阻止静默关窗
+  useEffect(() => {
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      const hasDirty = tabsRef.current.some(t => t.kind === 'file' && t.content !== t.savedContent);
+      if (!hasDirty) return;
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, []);
+
+  const guardUnsavedAction = useCallback((
+    options: {
+      title: string;
+      message: string;
+      confirmLabel?: string;
+      targetTabs?: FileTabItem[];
+    },
+    action: () => void | Promise<void>,
+  ) => {
+    const candidates = options.targetTabs
+      ?? tabsRef.current.filter((t): t is FileTabItem => t.kind === 'file');
+    const dirtyTabs = candidates.filter(t => t.content !== t.savedContent);
+    if (dirtyTabs.length === 0) {
+      void action();
+      return;
+    }
+    setUnsavedConfirm({
+      title: options.title,
+      message: options.message,
+      dirtyPaths: dirtyTabs.map(t => t.path),
+      confirmLabel: options.confirmLabel ?? '放弃未保存改动',
+      onConfirm: action,
+    });
+  }, []);
+
   const loadRecentWorkspaces = useCallback(async () => {
     if (!bridge.listRecentWorkspaces) return;
     try {
@@ -276,11 +462,14 @@ export function StudioApp() {
   }, [bridge]);
 
   const refreshWorkspace = useCallback(async () => {
+    const epoch = workspaceEpochRef.current;
+    const reqSeq = ++refreshReqSeqRef.current;
     try {
       const [caps, ws] = await Promise.all([
         bridge.capabilities(),
         bridge.getWorkspace(),
       ]);
+      if (epoch !== workspaceEpochRef.current || reqSeq !== refreshReqSeqRef.current) return;
       setCapabilities(caps);
       setWorkspace(ws);
       setLoadError(null);
@@ -299,11 +488,13 @@ export function StudioApp() {
         bridge.runCheck(),
         bridge.getViewSnapshot(),
       ]);
+      if (epoch !== workspaceEpochRef.current || reqSeq !== refreshReqSeqRef.current) return;
       setFileTree(files);
       setCheck(chk);
       setViewSnapshot(snap);
       setRefreshSeq(n => n + 1);
     } catch (error) {
+      if (epoch !== workspaceEpochRef.current || reqSeq !== refreshReqSeqRef.current) return;
       setWorkspaceLoaded(true);
       setLoadError(error instanceof Error ? error.message : '加载工作区失败');
     }
@@ -315,7 +506,9 @@ export function StudioApp() {
 
   // 订阅 M2 / M4 宿主文件监听：刷新树/诊断/视图，并安全同步已打开标签（脏标签绝不覆盖）
   const syncExternalChanges = useCallback(async (changedPaths: string[]) => {
+    const epoch = workspaceEpochRef.current;
     await refreshWorkspace();
+    if (epoch !== workspaceEpochRef.current) return;
 
     const openFiles = tabsRef.current.filter((t): t is FileTabItem => t.kind === 'file');
     if (openFiles.length === 0) return;
@@ -326,7 +519,7 @@ export function StudioApp() {
       : openFiles;
     if (targets.length === 0) return;
 
-    const results = await Promise.all(
+    const results: ExternalReadResult[] = await Promise.all(
       targets.map(async tab => {
         try {
           const data = await bridge.readFile(tab.path);
@@ -336,53 +529,29 @@ export function StudioApp() {
         }
       }),
     );
+    if (epoch !== workspaceEpochRef.current) return;
 
-    const dirtyUpdates: Record<string, ExternalChangeState> = {};
-    const clearedPaths: string[] = [];
-
-    setTabs(prev =>
-      prev.map(tab => {
-        if (tab.kind !== 'file') return tab;
-        const entry = results.find(r => r.path === tab.path);
-        if (!entry) return tab;
-
-        const isDirty = tab.content !== tab.savedContent;
-        if (!entry.ok) {
-          if (isDirty) {
-            dirtyUpdates[tab.path] = {
-              content: '',
-              sha256: '',
-              readonly: tab.readonly,
-              deleted: true,
-            };
-          }
-          return tab;
-        }
-
-        if (entry.data.sha256 === tab.sha256) {
-          clearedPaths.push(tab.path);
-          return tab;
-        }
-
-        if (isDirty) {
-          dirtyUpdates[tab.path] = {
-            content: entry.data.content,
-            sha256: entry.data.sha256,
-            readonly: entry.data.readonly,
-          };
-          return tab;
-        }
-
-        clearedPaths.push(tab.path);
-        return {
-          ...tab,
-          content: entry.data.content,
-          savedContent: entry.data.content,
-          sha256: entry.data.sha256,
-          readonly: entry.data.readonly,
-        };
-      }),
+    const {cleanReloads, dirtyUpdates, clearedPaths} = computeExternalChangeSync(
+      tabsRef.current,
+      results,
     );
+
+    if (cleanReloads.size > 0) {
+      setTabs(prev =>
+        prev.map(tab => {
+          if (tab.kind !== 'file') return tab;
+          const fresh = cleanReloads.get(tab.path);
+          if (!fresh || tab.content !== tab.savedContent) return tab;
+          return {
+            ...tab,
+            content: fresh.content,
+            savedContent: fresh.content,
+            sha256: fresh.sha256,
+            readonly: fresh.readonly,
+          };
+        }),
+      );
+    }
 
     if (Object.keys(dirtyUpdates).length > 0 || clearedPaths.length > 0) {
       setExternalChanged(prev => {
@@ -402,13 +571,15 @@ export function StudioApp() {
   }, [bridge, syncExternalChanges]);
 
   const resetTabsForWorkspaceSwitch = useCallback(() => {
+    workspaceEpochRef.current += 1;
     setTabs([{id: 'view:tree', kind: 'view', viewId: 'tree', title: '世界主树'}]);
     setActiveTabId('view:tree');
     setRelationsEventId(null);
+    setRelationsJumpSeq(0);
     setExternalChanged({});
   }, []);
 
-  const handlePickWorkspace = useCallback(async (mode: WorkspaceMode) => {
+  const performPickWorkspace = useCallback(async (mode: WorkspaceMode) => {
     if (!bridge.pickWorkspace) return;
     try {
       const ws = await bridge.pickWorkspace(mode);
@@ -421,7 +592,18 @@ export function StudioApp() {
     }
   }, [bridge, notify, refreshWorkspace, resetTabsForWorkspaceSwitch]);
 
-  const handleTriggerOpenCard = useCallback(async () => {
+  const handlePickWorkspace = useCallback((mode: WorkspaceMode) => {
+    guardUnsavedAction(
+      {
+        title: '切换工作区前确认',
+        message: '当前有尚未保存的文件改动，切换工作区将放弃这些未保存内容。确定继续吗？',
+        confirmLabel: '放弃改动并切换',
+      },
+      () => performPickWorkspace(mode),
+    );
+  }, [guardUnsavedAction, performPickWorkspace]);
+
+  const performTriggerOpenCard = useCallback(async () => {
     if (bridge.pickPath) {
       try {
         const picked = await bridge.pickPath({kind: 'open-card'});
@@ -434,6 +616,28 @@ export function StudioApp() {
     }
     setOpenCardPath('');
   }, [bridge, notify]);
+
+  const handleTriggerOpenCard = useCallback(() => {
+    guardUnsavedAction(
+      {
+        title: '打开成品卡前确认',
+        message: '当前有尚未保存的文件改动，解包并打开成品卡后会切换工作区并放弃未保存内容。确定继续吗？',
+        confirmLabel: '放弃改动并继续',
+      },
+      () => performTriggerOpenCard(),
+    );
+  }, [guardUnsavedAction, performTriggerOpenCard]);
+
+  const handleOpenNewProject = useCallback(() => {
+    guardUnsavedAction(
+      {
+        title: '新建项目前确认',
+        message: '当前有尚未保存的文件改动，创建并打开新项目将切换工作区并放弃未保存内容。确定继续吗？',
+        confirmLabel: '放弃改动并继续',
+      },
+      () => setShowNewProjectModal(true),
+    );
+  }, [guardUnsavedAction]);
 
   const handleUnpackedAndOpen = useCallback(async (outputDir: string) => {
     if (!bridge.openWorkspacePath) return;
@@ -470,7 +674,7 @@ export function StudioApp() {
     [notify, refreshWorkspace, resetTabsForWorkspaceSwitch],
   );
 
-  const handleOpenRecent = useCallback(async (item: RecentWorkspaceItem) => {
+  const performOpenRecent = useCallback(async (item: RecentWorkspaceItem) => {
     // 方案 A：旧 recent.json 中残留的成品卡条目自动引导至解包弹窗，不再进入桌面只读成品卡模式
     if (item.mode === 'card') {
       setOpenCardPath(item.path);
@@ -487,6 +691,17 @@ export function StudioApp() {
     }
   }, [bridge, notify, refreshWorkspace, resetTabsForWorkspaceSwitch]);
 
+  const handleOpenRecent = useCallback((item: RecentWorkspaceItem) => {
+    guardUnsavedAction(
+      {
+        title: '切换最近项目前确认',
+        message: `当前有尚未保存的文件改动，打开「${item.name}」将放弃这些未保存内容。确定继续吗？`,
+        confirmLabel: '放弃改动并切换',
+      },
+      () => performOpenRecent(item),
+    );
+  }, [guardUnsavedAction, performOpenRecent]);
+
   const openView = useCallback((viewId: BuiltinViewId) => {
     const id = `view:${viewId}`;
     const def = BUILTIN_VIEWS.find(v => v.id === viewId);
@@ -498,7 +713,7 @@ export function StudioApp() {
   }, []);
 
   const openFile = useCallback(async (relPath: string, line?: number) => {
-    const existing = tabs.find(t => t.kind === 'file' && t.path === relPath);
+    const existing = tabsRef.current.find(t => t.kind === 'file' && t.path === relPath);
     if (existing) {
       setActiveTabId(existing.id);
       if (line && line >= 1) {
@@ -513,8 +728,10 @@ export function StudioApp() {
       return;
     }
 
+    const epoch = workspaceEpochRef.current;
     try {
       const data = await bridge.readFile(relPath);
+      if (epoch !== workspaceEpochRef.current) return;
       const id = `file:${data.path}`;
       const title = data.path.split('/').at(-1) ?? data.path;
       const newTab: FileTabItem = {
@@ -540,35 +757,66 @@ export function StudioApp() {
       });
       setActiveTabId(id);
     } catch (error) {
+      if (epoch !== workspaceEpochRef.current) return;
       notify(error instanceof Error ? error.message : `无法打开文件：${relPath}`, 'err');
     }
-  }, [bridge, notify, tabs]);
+  }, [bridge, notify]);
+
+  const handleOpenFile = useCallback((relPath: string, line?: number) => {
+    void openFile(relPath, line);
+  }, [openFile]);
+
+  const performCloseTab = useCallback((tabId: string) => {
+    const currentTabs = tabsRef.current;
+    const idx = currentTabs.findIndex(t => t.id === tabId);
+    if (idx === -1) return;
+    const closing = currentTabs[idx];
+    const nextTabs = currentTabs.filter(t => t.id !== tabId);
+    const shouldMoveActive = activeTabIdRef.current === tabId;
+    const fallback = shouldMoveActive
+      ? (nextTabs[Math.max(0, idx - 1)] ?? nextTabs[0] ?? null)
+      : null;
+
+    setTabs(prev => prev.filter(t => t.id !== tabId));
+    if (closing?.kind === 'file') {
+      setExternalChanged(old => {
+        if (!old[closing.path]) return old;
+        const next = {...old};
+        delete next[closing.path];
+        return next;
+      });
+    }
+    if (shouldMoveActive) {
+      setActiveTabId(fallback ? fallback.id : '');
+    }
+  }, []);
 
   const closeTab = useCallback((tabId: string) => {
-    setTabs(prev => {
-      const idx = prev.findIndex(t => t.id === tabId);
-      if (idx === -1) return prev;
-      const closing = prev[idx];
-      if (closing?.kind === 'file') {
-        setExternalChanged(old => {
-          if (!old[closing.path]) return old;
-          const next = {...old};
-          delete next[closing.path];
-          return next;
-        });
-      }
-      const next = prev.filter(t => t.id !== tabId);
-      if (activeTabId === tabId) {
-        const fallback = next[Math.max(0, idx - 1)] ?? next[0];
-        setActiveTabId(fallback ? fallback.id : '');
-      }
-      return next;
-    });
-  }, [activeTabId]);
+    const closing = tabsRef.current.find(t => t.id === tabId);
+    if (!closing) return;
+    if (closing.kind === 'file' && closing.content !== closing.savedContent) {
+      guardUnsavedAction(
+        {
+          title: '关闭未保存标签',
+          message: `文件「${closing.title}」存在尚未保存的改动，关闭将放弃这些更改。确定关闭吗？`,
+          confirmLabel: '放弃未保存改动',
+          targetTabs: [closing],
+        },
+        () => performCloseTab(tabId),
+      );
+      return;
+    }
+    performCloseTab(tabId);
+  }, [guardUnsavedAction, performCloseTab]);
 
   const activeTab = useMemo(
     () => tabs.find(t => t.id === activeTabId) ?? null,
     [tabs, activeTabId],
+  );
+
+  const dirtyFileCount = useMemo(
+    () => tabs.filter(t => t.kind === 'file' && t.content !== t.savedContent).length,
+    [tabs],
   );
 
   const handleFileChange = useCallback((path: string, nextContent: string) => {
@@ -578,8 +826,10 @@ export function StudioApp() {
   }, []);
 
   const handleReloadExternal = useCallback(async (path: string) => {
+    const epoch = workspaceEpochRef.current;
     try {
       const data = await bridge.readFile(path);
+      if (epoch !== workspaceEpochRef.current) return;
       setTabs(prev =>
         prev.map(t =>
           t.kind === 'file' && t.path === path
@@ -600,34 +850,38 @@ export function StudioApp() {
       });
       notify(`已从磁盘重新载入 ${path}`, 'ok');
     } catch (error) {
+      if (epoch !== workspaceEpochRef.current) return;
       notify(error instanceof Error ? error.message : '重新载入失败', 'err');
     }
   }, [bridge, notify]);
 
   const handleKeepLocal = useCallback((path: string) => {
     const ext = externalChanged[path];
-    if (ext && !ext.deleted && ext.sha256) {
-      setTabs(prev =>
-        prev.map(t =>
-          t.kind === 'file' && t.path === path
-            ? {...t, sha256: ext.sha256}
-            : t,
-        ),
-      );
+    if (ext && (ext.deleted || ext.sha256)) {
+      setTabs(prev => applyKeepLocalToTabs(prev, path, ext));
     }
     setExternalChanged(prev => {
       const next = {...prev};
       delete next[path];
       return next;
     });
-    notify('已保留本地编辑内容（可按 Ctrl/Cmd+S 覆盖保存）', 'ok');
+    notify(
+      ext?.deleted
+        ? '已保留本地编辑内容，原磁盘文件已删除（按 Ctrl/Cmd+S 将重新创建保存）'
+        : '已保留本地编辑内容（可按 Ctrl/Cmd+S 覆盖保存）',
+      'ok',
+    );
   }, [externalChanged, notify]);
 
-  const handleSaveFile = useCallback(async (tab: FileTabItem) => {
-    if (tab.readonly || tab.content === tab.savedContent) return;
+  const handleSaveFile = useCallback(async (tab: FileTabItem): Promise<boolean> => {
+    if (tab.readonly || tab.content === tab.savedContent) return true;
+    if (savingPathsRef.current.has(tab.path)) return false;
+    savingPathsRef.current.add(tab.path);
     setSavingPath(tab.path);
+    const epoch = workspaceEpochRef.current;
     try {
       const res = await bridge.writeFile(tab.path, tab.content, tab.sha256);
+      if (epoch !== workspaceEpochRef.current) return false;
       setTabs(prev =>
         prev.map(t =>
           t.kind === 'file' && t.path === tab.path
@@ -644,15 +898,37 @@ export function StudioApp() {
       setCheck(res.check);
       notify(`已保存 ${tab.title}（错误 ${res.check.errors} · 提示 ${res.check.hints}）`, res.check.errors ? 'err' : 'ok');
       const [ws, snap] = await Promise.all([bridge.getWorkspace(), bridge.getViewSnapshot()]);
+      if (epoch !== workspaceEpochRef.current) return true;
       setWorkspace(ws);
       setViewSnapshot(snap);
       setRefreshSeq(n => n + 1);
+      return true;
     } catch (error) {
-      notify(error instanceof Error ? error.message : '保存失败', 'err');
+      if (epoch !== workspaceEpochRef.current) return false;
+      if (isConflictError(error)) {
+        notify('保存冲突：磁盘文件已被外部修改或删除，请在上方选择「重新载入」或「保留本地」', 'err');
+        void syncExternalChanges([tab.path]);
+      } else {
+        notify(error instanceof Error ? error.message : '保存失败', 'err');
+      }
+      return false;
     } finally {
-      setSavingPath(null);
+      savingPathsRef.current.delete(tab.path);
+      setSavingPath(prev => (prev === tab.path ? null : prev));
     }
-  }, [bridge, notify]);
+  }, [bridge, notify, syncExternalChanges]);
+
+  const handleSaveAllDirty = useCallback(async (): Promise<boolean> => {
+    const dirtyTabs = tabsRef.current.filter(
+      (t): t is FileTabItem => t.kind === 'file' && !t.readonly && t.content !== t.savedContent,
+    );
+    let allOk = true;
+    for (const tab of dirtyTabs) {
+      const ok = await handleSaveFile(tab);
+      if (!ok) allOk = false;
+    }
+    return allOk;
+  }, [handleSaveFile]);
 
   const handleFormatFile = useCallback(async (tab: FileTabItem) => {
     if (tab.readonly) return;
@@ -672,8 +948,14 @@ export function StudioApp() {
     }
   }, [bridge, handleFileChange, notify]);
 
-  const reloadOpenFileTabs = useCallback(async () => {
-    const fileTabs = tabsRef.current.filter((t): t is FileTabItem => t.kind === 'file');
+  const reloadOpenFileTabs = useCallback(async (affectedPaths?: string[]) => {
+    const epoch = workspaceEpochRef.current;
+    const affectedSet = affectedPaths ? new Set(affectedPaths) : null;
+    const fileTabs = tabsRef.current.filter((t): t is FileTabItem => {
+      if (t.kind !== 'file') return false;
+      if (affectedSet) return affectedSet.has(t.path);
+      return t.content === t.savedContent;
+    });
     const refreshed = new Map<string, {content: string; sha256: string; readonly: boolean} | null>();
     await Promise.all(
       fileTabs.map(async tab => {
@@ -685,23 +967,38 @@ export function StudioApp() {
         }
       }),
     );
-    setTabs(prev =>
-      prev
-        .filter(t => t.kind !== 'file' || refreshed.get(t.path) !== null)
-        .map(t => {
-          if (t.kind !== 'file') return t;
-          const info = refreshed.get(t.path);
-          if (!info) return t;
-          return {...t, content: info.content, savedContent: info.content, sha256: info.sha256, readonly: info.readonly};
-        }),
-    );
-    setExternalChanged({});
+    if (epoch !== workspaceEpochRef.current) return;
+
+    if (refreshed.size > 0) {
+      const {nextTabs, nextActiveTabId, touchedPaths} = computeRollbackTabUpdate(
+        tabsRef.current,
+        activeTabIdRef.current,
+        refreshed,
+      );
+      setTabs(nextTabs);
+      if (nextActiveTabId !== activeTabIdRef.current) {
+        setActiveTabId(nextActiveTabId);
+      }
+      setExternalChanged(prev => {
+        let changed = false;
+        const next = {...prev};
+        for (const p of touchedPaths) {
+          if (p in next) {
+            delete next[p];
+            changed = true;
+          }
+        }
+        return changed ? next : prev;
+      });
+    }
     await refreshWorkspace();
   }, [bridge, refreshWorkspace]);
 
   // 全局快捷键：Ctrl/Cmd+B / I / J / P / S
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented) return;
+      if (event.altKey || event.shiftKey) return;
       if (!(event.ctrlKey || event.metaKey)) return;
       const key = event.key.toLowerCase();
       if (key === 'b') {
@@ -727,6 +1024,8 @@ export function StudioApp() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [activeTab, handleSaveFile, workspace]);
 
+  const checkIssues = useMemo(() => check?.issues ?? [], [check]);
+
   const activeFileIssues = useMemo(() => {
     if (!activeTab || activeTab.kind !== 'file' || !check) return [];
     return check.issues.filter(item => {
@@ -737,14 +1036,33 @@ export function StudioApp() {
 
   const inspectRelations = useCallback((eventId: string) => {
     setRelationsEventId(eventId);
+    setRelationsJumpSeq(n => n + 1);
     openView('relations');
   }, [openView]);
+
+  const handleToggleTheme = useCallback(() => setTheme(t => (t === 'dark' ? 'light' : 'dark')), []);
+  const handleToggleLeft = useCallback(() => setShowLeft(v => !v), []);
+  const handleToggleRight = useCallback(() => setShowRight(v => !v), []);
+  const handleToggleBottom = useCallback(() => setShowBottom(v => !v), []);
+  const handleOpenDirectory = useCallback(() => { handlePickWorkspace('directory'); }, [handlePickWorkspace]);
+  const handleOpenAuthorKit = useCallback(() => setShowAuthorKitModal(true), []);
+  const handleOpenPack = useCallback(() => setShowPackModal(true), []);
+  const handleOpenQuickOpen = useCallback(() => setShowQuickOpen(true), []);
+  const handleTopBarRefresh = useCallback(() => {
+    void refreshWorkspace();
+    notify('已刷新工作区与诊断', 'ok');
+  }, [notify, refreshWorkspace]);
+  const handleOpenDiagnostics = useCallback(() => {
+    setShowRight(true);
+    setRightTab('diagnostics');
+  }, []);
 
   const canSwitchWorkspace = Boolean(capabilities?.canPickDirectory && bridge.pickWorkspace);
   const canCreateProject = Boolean(capabilities?.canCreateProject && bridge.createProject);
   const canOpenCard = Boolean(capabilities?.canUnpack);
   const canSyncAuthorKit = Boolean(capabilities?.canSyncAuthorKit && bridge.syncAuthorKit);
   const activeExternalChange = activeTab?.kind === 'file' ? externalChanged[activeTab.path] : undefined;
+  const workspaceKey = workspace ? `${workspace.mode}:${workspace.rootPath}` : 'none';
 
   return (
     <div
@@ -768,26 +1086,20 @@ export function StudioApp() {
         showBottom={showBottom}
         recentWorkspaces={recentWorkspaces}
         canSwitchWorkspace={canSwitchWorkspace}
-        onOpenNewProject={canCreateProject ? () => setShowNewProjectModal(true) : undefined}
-        onOpenDirectory={canSwitchWorkspace ? () => { void handlePickWorkspace('directory'); } : undefined}
-        onOpenCard={canOpenCard ? () => { void handleTriggerOpenCard(); } : undefined}
-        onOpenRecent={bridge.openWorkspacePath || canOpenCard ? item => { void handleOpenRecent(item); } : undefined}
-        onOpenAuthorKit={canSyncAuthorKit ? () => setShowAuthorKitModal(true) : undefined}
-        onToggleTheme={() => setTheme(t => (t === 'dark' ? 'light' : 'dark'))}
-        onToggleLeft={() => setShowLeft(v => !v)}
-        onToggleRight={() => setShowRight(v => !v)}
-        onToggleBottom={() => setShowBottom(v => !v)}
+        onOpenNewProject={canCreateProject ? handleOpenNewProject : undefined}
+        onOpenDirectory={canSwitchWorkspace ? handleOpenDirectory : undefined}
+        onOpenCard={canOpenCard ? handleTriggerOpenCard : undefined}
+        onOpenRecent={bridge.openWorkspacePath || canOpenCard ? handleOpenRecent : undefined}
+        onOpenAuthorKit={canSyncAuthorKit ? handleOpenAuthorKit : undefined}
+        onToggleTheme={handleToggleTheme}
+        onToggleLeft={handleToggleLeft}
+        onToggleRight={handleToggleRight}
+        onToggleBottom={handleToggleBottom}
         onOpenView={openView}
-        onOpenPack={() => setShowPackModal(true)}
-        onOpenQuickOpen={() => setShowQuickOpen(true)}
-        onRefresh={() => {
-          void refreshWorkspace();
-          notify('已刷新工作区与诊断', 'ok');
-        }}
-        onOpenDiagnostics={() => {
-          setShowRight(true);
-          setRightTab('diagnostics');
-        }}
+        onOpenPack={handleOpenPack}
+        onOpenQuickOpen={handleOpenQuickOpen}
+        onRefresh={handleTopBarRefresh}
+        onOpenDiagnostics={handleOpenDiagnostics}
       />
 
       {loadError ? (
@@ -816,7 +1128,7 @@ export function StudioApp() {
                     <button
                       type="button"
                       className="btn btn-primary"
-                      onClick={() => setShowNewProjectModal(true)}
+                      onClick={handleOpenNewProject}
                     >
                       <FolderPlus size={14} />
                       <span>新建项目</span>
@@ -826,7 +1138,7 @@ export function StudioApp() {
                     <button
                       type="button"
                       className={canCreateProject ? 'btn' : 'btn btn-primary'}
-                      onClick={() => { void handlePickWorkspace('directory'); }}
+                      onClick={handleOpenDirectory}
                     >
                       <FolderOpen size={14} />
                       <span>打开项目目录</span>
@@ -836,7 +1148,7 @@ export function StudioApp() {
                     <button
                       type="button"
                       className="btn"
-                      onClick={() => { void handleTriggerOpenCard(); }}
+                      onClick={handleTriggerOpenCard}
                     >
                       <FileArchive size={14} />
                       <span>打开成品卡</span>
@@ -856,7 +1168,7 @@ export function StudioApp() {
                           key={`${item.mode}:${item.path}`}
                           type="button"
                           className="welcome-recent-item"
-                          onClick={() => { void handleOpenRecent(item); }}
+                          onClick={() => handleOpenRecent(item)}
                           title={item.path}
                         >
                           <div className="welcome-recent-head">
@@ -892,11 +1204,12 @@ export function StudioApp() {
           {showLeft && (
             <LeftSidebar
               fileTree={fileTree}
-              issues={check?.issues ?? []}
+              issues={checkIssues}
               activeFilePath={activeTab?.kind === 'file' ? activeTab.path : null}
               activeTab={leftTab}
+              workspaceKey={workspaceKey}
               onChangeTab={setLeftTab}
-              onOpenFile={(p, line) => { void openFile(p, line); }}
+              onOpenFile={handleOpenFile}
             />
           )}
 
@@ -995,42 +1308,64 @@ export function StudioApp() {
               )}
 
               {activeTab?.kind === 'view' && activeTab.viewId === 'tree' && (
-                <WorldTreeView
-                  snapshot={viewSnapshot}
-                  onOpenFile={p => { void openFile(p); }}
-                  onInspectRelations={inspectRelations}
-                  onNotify={notify}
-                />
+                <ErrorBoundary scope="view" title={activeTab.title} resetKey={`${workspaceKey}:${activeTab.id}`}>
+                  <WorldTreeView
+                    key={workspaceKey}
+                    snapshot={viewSnapshot}
+                    onOpenFile={handleOpenFile}
+                    onInspectRelations={inspectRelations}
+                    onNotify={notify}
+                  />
+                </ErrorBoundary>
               )}
 
               {activeTab?.kind === 'view' && activeTab.viewId === 'relations' && (
-                <LocalRelationsView
-                  snapshot={viewSnapshot}
-                  initialEventId={relationsEventId}
-                  onOpenFile={p => { void openFile(p); }}
-                />
+                <ErrorBoundary scope="view" title={activeTab.title} resetKey={`${workspaceKey}:${activeTab.id}`}>
+                  <LocalRelationsView
+                    key={workspaceKey}
+                    snapshot={viewSnapshot}
+                    initialEventId={relationsEventId}
+                    jumpSeq={relationsJumpSeq}
+                    refreshSeq={refreshSeq}
+                    onOpenFile={handleOpenFile}
+                  />
+                </ErrorBoundary>
               )}
 
               {activeTab?.kind === 'view' && activeTab.viewId === 'roles' && (
-                <RolesView
-                  snapshot={viewSnapshot}
-                  onOpenFile={p => { void openFile(p); }}
-                />
+                <ErrorBoundary scope="view" title={activeTab.title} resetKey={`${workspaceKey}:${activeTab.id}`}>
+                  <RolesView
+                    key={workspaceKey}
+                    snapshot={viewSnapshot}
+                    onOpenFile={handleOpenFile}
+                  />
+                </ErrorBoundary>
               )}
 
               {activeTab?.kind === 'view' && activeTab.viewId === 'whatif' && (
-                <WhatIfView
-                  snapshot={viewSnapshot}
-                  onInspectRelations={inspectRelations}
-                />
+                <ErrorBoundary scope="view" title={activeTab.title} resetKey={`${workspaceKey}:${activeTab.id}`}>
+                  <WhatIfView
+                    key={workspaceKey}
+                    snapshot={viewSnapshot}
+                    onInspectRelations={inspectRelations}
+                  />
+                </ErrorBoundary>
               )}
 
               {activeTab?.kind === 'view' && activeTab.viewId === 'context' && (
-                <ContextPreviewView snapshot={viewSnapshot} />
+                <ErrorBoundary scope="view" title={activeTab.title} resetKey={`${workspaceKey}:${activeTab.id}`}>
+                  <ContextPreviewView key={workspaceKey} snapshot={viewSnapshot} />
+                </ErrorBoundary>
               )}
 
               {activeTab?.kind === 'view' && activeTab.viewId === 'themes' && (
-                <ThemePreviewView onOpenFile={p => { void openFile(p); }} />
+                <ErrorBoundary scope="view" title={activeTab.title} resetKey={`${workspaceKey}:${activeTab.id}`}>
+                  <ThemePreviewView
+                    key={workspaceKey}
+                    refreshSeq={refreshSeq}
+                    onOpenFile={handleOpenFile}
+                  />
+                </ErrorBoundary>
               )}
             </div>
 
@@ -1054,8 +1389,9 @@ export function StudioApp() {
               check={check}
               capabilities={capabilities}
               refreshSeq={refreshSeq}
+              workspaceKey={workspaceKey}
               onChangeTab={setRightTab}
-              onOpenFile={(p, line) => { void openFile(p, line); }}
+              onOpenFile={handleOpenFile}
               onAfterRollback={reloadOpenFileTabs}
               onNotify={notify}
             />
@@ -1066,6 +1402,8 @@ export function StudioApp() {
       {showPackModal && (
         <PackModal
           workspace={workspace}
+          dirtyFileCount={dirtyFileCount}
+          onSaveAllDirty={handleSaveAllDirty}
           onClose={() => setShowPackModal(false)}
           onNotify={notify}
         />
@@ -1102,16 +1440,86 @@ export function StudioApp() {
       {showQuickOpen && (
         <QuickOpenModal
           files={fileTree?.files ?? []}
-          onSelectFile={p => { void openFile(p); }}
+          onSelectFile={handleOpenFile}
           onSelectView={openView}
           onClose={() => setShowQuickOpen(false)}
         />
+      )}
+
+      {unsavedConfirm && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label={unsavedConfirm.title}
+          onClick={() => setUnsavedConfirm(null)}
+        >
+          <div className="modal-card" style={{maxWidth: 460}} onClick={e => e.stopPropagation()}>
+            <div className="modal-head">
+              <h3 style={{display: 'flex', alignItems: 'center', gap: 6}}>
+                <AlertTriangle size={16} style={{color: 'var(--warn)'}} />
+                <span>{unsavedConfirm.title}</span>
+              </h3>
+              <button
+                type="button"
+                className="btn icon-btn btn-ghost"
+                onClick={() => setUnsavedConfirm(null)}
+                aria-label="取消"
+              >
+                <X size={15} />
+              </button>
+            </div>
+            <div style={{fontSize: 12.5}}>{unsavedConfirm.message}</div>
+            {unsavedConfirm.dirtyPaths.length > 0 && (
+              <div className="card" style={{padding: '8px 10px', maxHeight: 140, overflow: 'auto'}}>
+                <div className="muted" style={{fontSize: 11.5, marginBottom: 4}}>
+                  未保存文件（{unsavedConfirm.dirtyPaths.length}）：
+                </div>
+                <div style={{display: 'flex', flexDirection: 'column', gap: 2}}>
+                  {unsavedConfirm.dirtyPaths.map(p => (
+                    <div key={p} className="mono" style={{fontSize: 11.5, wordBreak: 'break-all'}}>
+                      {p}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+            <div style={{display: 'flex', justifyContent: 'flex-end', gap: 8}}>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => setUnsavedConfirm(null)}
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                className="btn btn-danger"
+                onClick={() => {
+                  const action = unsavedConfirm.onConfirm;
+                  setUnsavedConfirm(null);
+                  void action();
+                }}
+              >
+                {unsavedConfirm.confirmLabel}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {toast && (
         <div className={`toast-bar ${toast.tone}`}>{toast.msg}</div>
       )}
     </div>
+  );
+}
+
+export function StudioApp() {
+  return (
+    <ErrorBoundary scope="app">
+      <StudioAppContent />
+    </ErrorBoundary>
   );
 }
 

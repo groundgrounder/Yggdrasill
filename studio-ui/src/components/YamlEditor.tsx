@@ -204,6 +204,7 @@ export function YamlEditor({
   const readonlyCompartment = useMemo(() => new Compartment(), []);
   const onChangeRef = useRef(onChange);
   const onSaveRef = useRef(onSave);
+  const lastEmittedContentRef = useRef<string | null>(null);
   onChangeRef.current = onChange;
   onSaveRef.current = onSave;
 
@@ -223,6 +224,8 @@ export function YamlEditor({
       },
     ]);
 
+    lastEmittedContentRef.current = content;
+
     const state = EditorState.create({
       doc: content,
       extensions: [
@@ -240,7 +243,9 @@ export function YamlEditor({
         readonlyCompartment.of(EditorState.readOnly.of(readonly)),
         EditorView.updateListener.of(update => {
           if (update.docChanged) {
-            onChangeRef.current(update.state.doc.toString());
+            const nextDoc = update.state.doc.toString();
+            lastEmittedContentRef.current = nextDoc;
+            onChangeRef.current(nextDoc);
           }
         }),
       ],
@@ -252,13 +257,16 @@ export function YamlEditor({
     return () => {
       view.destroy();
       viewRef.current = null;
+      lastEmittedContentRef.current = null;
     };
     // 切换文件时重建编辑器实例以隔离撤销历史
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [path]);
 
-  // 外部内容变更同步（如格式化、回滚或刷新）
+  // 外部内容变更同步（如格式化、回滚或刷新）；跳过自身打字回流导致的重复 doc.toString()
   useEffect(() => {
+    if (lastEmittedContentRef.current === content) return;
+    lastEmittedContentRef.current = null;
     const view = viewRef.current;
     if (!view) return;
     const current = view.state.doc.toString();
@@ -287,7 +295,7 @@ export function YamlEditor({
     });
   }, [readonly, readonlyCompartment]);
 
-  // 将当前文件的 ygg check 诊断映射到 CodeMirror lint 标记
+  // 将当前文件的 ygg check 诊断映射到 CodeMirror lint 标记（仅随诊断或切换文件更新）
   useEffect(() => {
     const view = viewRef.current;
     if (!view) return;
@@ -305,7 +313,7 @@ export function YamlEditor({
       });
     }
     view.dispatch(setDiagnostics(view.state, diagnostics));
-  }, [issues, content]);
+  }, [issues, path]);
 
   // 行号跳转
   useEffect(() => {

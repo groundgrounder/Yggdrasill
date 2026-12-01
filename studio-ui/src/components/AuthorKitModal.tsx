@@ -103,6 +103,17 @@ export function AuthorKitModal({
   const running = runningMode !== null;
   const installed = status?.installed ?? null;
 
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !running) {
+        event.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [running, onClose]);
+
   return (
     <div className="modal-backdrop" onClick={running ? undefined : onClose}>
       <div className="modal-card" onClick={e => e.stopPropagation()}>

@@ -24,6 +24,17 @@ export function QuickOpenModal({
     inputRef.current?.focus();
   }, []);
 
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
+
   const candidates = useMemo(() => {
     const q = query.trim().toLowerCase();
     const viewItems = BUILTIN_VIEWS.filter(v => !q || v.title.toLowerCase().includes(q) || v.id.includes(q))

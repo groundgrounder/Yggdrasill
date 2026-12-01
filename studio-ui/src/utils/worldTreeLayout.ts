@@ -10,6 +10,37 @@ import type {
 export const TIMELINE_MIN_ZOOM = 40;
 export const TIMELINE_MAX_ZOOM = 480;
 export const TIMELINE_DEFAULT_ZOOM = 140;
+export const TIMELINE_MAX_CANVAS_WIDTH = 32_000;
+export const TIMELINE_MAX_TICKS = 500;
+
+/**
+ * 将可能来自未校验 YAML 的任意值归一化为可安全渲染/搜索的文本，避免对象直接进入 JSX 或调用 .toLowerCase 崩溃。
+ */
+export function safeDisplayText(value: unknown, fallback = ''): string {
+  if (typeof value === 'string') return value || fallback;
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
+  if (value === null || value === undefined) return fallback;
+  try {
+    const serialized = JSON.stringify(value);
+    if (serialized && serialized !== '{}' && serialized !== '[]') return serialized;
+  } catch {
+    // 忽略循环引用对象
+  }
+  return fallback;
+}
+
+/**
+ * 将可能来自未校验 YAML 的数组字段过滤并归一化为非空字符串数组。
+ */
+export function safeStringList(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const out: string[] = [];
+  for (const item of value) {
+    const text = safeDisplayText(item).trim();
+    if (text) out.push(text);
+  }
+  return out;
+}
 
 export interface ResolvedCalendarConfig {
   yearDays: number;
@@ -189,23 +220,8 @@ export function formatCalendarYear(
   return `${calendar.prefix}${String(safeYear).padStart(calendar.digits, '0')}年`;
 }
 
-/**
- * 按当前缩放比例与标签预估宽度计算不重叠的整洁刻度步长（1-2-5 序列）。
- */
-export function computeTickStep(
-  pxPerYear: number,
-  calendar: ResolvedCalendarConfig,
-  minTickSpacingPx?: number,
-): number {
-  const safePxPerYear = Math.max(1, Number.isFinite(pxPerYear) ? pxPerYear : TIMELINE_DEFAULT_ZOOM);
-  const sampleChars = calendar.prefix.length + calendar.digits + 2;
-  const minSpacing = Math.max(
-    minTickSpacingPx ?? 84,
-    sampleChars * 9 + 20,
-  );
-  const requiredStep = minSpacing / safePxPerYear;
-  if (requiredStep <= 1) return 1;
-
+function roundUpNeatStep(requiredStep: number): number {
+  if (!Number.isFinite(requiredStep) || requiredStep <= 1) return 1;
   const exponent = Math.floor(Math.log10(requiredStep));
   const base = 10 ** exponent;
   for (const factor of [1, 2, 5, 10]) {
@@ -215,6 +231,47 @@ export function computeTickStep(
     }
   }
   return Math.max(1, Math.ceil(requiredStep));
+}
+
+/**
+ * 按总年份跨度与最大安全画布宽度，计算自适应缩放上下界，防止超长纪年跨度导致画布与 DOM 爆炸。
+ */
+export function computeTimelineZoomBounds(
+  spanYears: number,
+  labelWidth = 204,
+  cardMaxWidth = 300,
+  maxCanvasWidth = TIMELINE_MAX_CANVAS_WIDTH,
+): {minZoom: number; maxZoom: number} {
+  const safeSpanYears = Math.max(0.5, Number.isFinite(spanYears) ? spanYears : 1);
+  const axisStartOffset = labelWidth + 16;
+  const rightReserve = Math.max(cardMaxWidth + 80, 200);
+  const maxTrackWidth = Math.max(400, maxCanvasWidth - axisStartOffset - rightReserve);
+  const maxSafePxPerYear = Math.max(1e-6, maxTrackWidth / safeSpanYears);
+  const maxZoom = Math.min(TIMELINE_MAX_ZOOM, maxSafePxPerYear);
+  const minZoom = maxSafePxPerYear < TIMELINE_MIN_ZOOM
+    ? Math.max(1e-6, Math.min(maxZoom, maxZoom / 32))
+    : TIMELINE_MIN_ZOOM;
+  return {minZoom, maxZoom};
+}
+
+/**
+ * 按当前缩放比例与标签预估宽度计算不重叠的整洁刻度步长（1-2-5 序列）。
+ */
+export function computeTickStep(
+  pxPerYear: number,
+  calendar: ResolvedCalendarConfig,
+  minTickSpacingPx?: number,
+): number {
+  const safePxPerYear = Number.isFinite(pxPerYear) && pxPerYear > 0
+    ? pxPerYear
+    : TIMELINE_DEFAULT_ZOOM;
+  const sampleChars = calendar.prefix.length + calendar.digits + 2;
+  const minSpacing = Math.max(
+    minTickSpacingPx ?? 84,
+    sampleChars * 9 + 20,
+  );
+  const requiredStep = minSpacing / safePxPerYear;
+  return roundUpNeatStep(requiredStep);
 }
 
 /**
@@ -241,8 +298,13 @@ export function computeAutoPxPerYear(
 
   const spanYears = Math.max(0.5, (maxEnd - minStart) / cal.yearDays + 0.9);
   const usableWidth = Math.max(640, viewportWidth - labelWidth - 160);
+  const bounds = computeTimelineZoomBounds(spanYears, labelWidth);
+  if (bounds.minZoom < TIMELINE_MIN_ZOOM) {
+    const raw = usableWidth / spanYears;
+    return clamp(raw, bounds.minZoom, bounds.maxZoom);
+  }
   const raw = Math.round(usableWidth / spanYears);
-  return clamp(raw, TIMELINE_MIN_ZOOM, TIMELINE_MAX_ZOOM);
+  return clamp(raw, bounds.minZoom, bounds.maxZoom);
 }
 
 /**
@@ -255,11 +317,6 @@ export function computeTimelineLayout(
   options: TimelineLayoutOptions,
 ): TimelineLayoutResult {
   const calendar = resolveCalendarConfig(calendarRaw);
-  const pxPerYear = clamp(
-    Number.isFinite(options.pxPerYear) ? options.pxPerYear : TIMELINE_DEFAULT_ZOOM,
-    TIMELINE_MIN_ZOOM,
-    TIMELINE_MAX_ZOOM,
-  );
   const collapsedIds = options.collapsedIds ?? new Set<string>();
   const labelWidth = options.labelWidth ?? 204;
   const cardMinWidth = options.cardMinWidth ?? 176;
@@ -276,32 +333,50 @@ export function computeTimelineLayout(
   let minStart = 0;
   let maxEnd = calendar.yearDays;
   if (timedEvents.length > 0) {
-    minStart = Math.min(...timedEvents.map(ev => ev.触发时间.start as number));
-    maxEnd = Math.max(
-      ...timedEvents.map(ev => Math.max(ev.触发时间.start as number, ev.触发时间.end as number)),
-    );
+    let foundMin = Infinity;
+    let foundMax = -Infinity;
+    for (const ev of timedEvents) {
+      const s = ev.触发时间.start as number;
+      const e = Math.max(s, ev.触发时间.end as number);
+      if (s < foundMin) foundMin = s;
+      if (e > foundMax) foundMax = e;
+    }
+    minStart = foundMin;
+    maxEnd = foundMax;
   }
 
   const padDays = calendar.yearDays * 0.45;
+  const totalSpanYears = Math.max(0.5, (maxEnd - minStart + padDays * 2) / calendar.yearDays);
+  const zoomBounds = computeTimelineZoomBounds(totalSpanYears, labelWidth, cardMaxWidth);
+  const requestedPxPerYear = Number.isFinite(options.pxPerYear) && options.pxPerYear > 0
+    ? options.pxPerYear
+    : TIMELINE_DEFAULT_ZOOM;
+  const pxPerYear = clamp(requestedPxPerYear, zoomBounds.minZoom, zoomBounds.maxZoom);
+
   const xOfDay = (day: number): number =>
     axisStartOffset + ((day - minStart + padDays) / calendar.yearDays) * pxPerYear;
 
   const minYear = Math.floor((minStart - padDays) / calendar.yearDays);
   const maxYear = Math.ceil((maxEnd + padDays) / calendar.yearDays);
-  const tickStep = computeTickStep(pxPerYear, calendar);
+  const yearSpan = Math.max(1, maxYear - minYear);
+  let tickStep = computeTickStep(pxPerYear, calendar);
+  if (yearSpan / tickStep > TIMELINE_MAX_TICKS - 2) {
+    tickStep = Math.max(tickStep, roundUpNeatStep(yearSpan / (TIMELINE_MAX_TICKS - 2)));
+  }
   const firstTickYear = Math.floor(minYear / tickStep) * tickStep;
 
   const ticks: TimelineTick[] = [];
-  for (let year = firstTickYear; year <= maxYear; year += tickStep) {
+  for (let year = firstTickYear; year <= maxYear && ticks.length < TIMELINE_MAX_TICKS; year += tickStep) {
     const day = year * calendar.yearDays;
     const x = xOfDay(day);
-    if (x < labelWidth + 4) continue;
+    if (x < labelWidth + 4 || x > TIMELINE_MAX_CANVAS_WIDTH - 120) continue;
     ticks.push({
       year,
       day,
       x,
       label: formatCalendarYear(year, calendar),
     });
+    if (year + tickStep <= year) break;
   }
 
   const rawRows: Array<{
@@ -316,18 +391,20 @@ export function computeTimelineLayout(
   const assignedIds = new Set<string>();
 
   for (const chain of chains) {
-    const chainMemberIds = new Set(chain.事件 ?? []);
+    const chainId = safeDisplayText(chain.事件串ID, '未命名事件串');
+    const chainSummary = safeDisplayText(chain.概述).trim();
+    const chainMemberIds = new Set(safeStringList(chain.事件));
     const rowEvents = events.filter(
-      ev => chainMemberIds.has(ev.事件ID) || (ev.事件串 ?? []).includes(chain.事件串ID),
+      ev => chainMemberIds.has(ev.事件ID) || safeStringList(ev.事件串).includes(chainId),
     );
     if (rowEvents.length === 0) continue;
     for (const ev of rowEvents) assignedIds.add(ev.事件ID);
-    const label = chain.概述?.trim() ? chain.概述.trim() : chain.事件串ID;
-    const subtitle = chain.概述?.trim() && chain.概述.trim() !== chain.事件串ID
-      ? chain.事件串ID
+    const label = chainSummary || chainId;
+    const subtitle = chainSummary && chainSummary !== chainId
+      ? chainId
       : null;
     rawRows.push({
-      id: chain.事件串ID,
+      id: chainId,
       label,
       subtitle,
       file: chain.文件,
@@ -470,7 +547,10 @@ export function computeTimelineLayout(
   });
 
   const lastTickRight = ticks.length > 0 ? ticks[ticks.length - 1].x + 120 : 0;
-  const totalWidth = Math.max(760, Math.ceil(Math.max(rightmostX, lastTickRight)));
+  const totalWidth = Math.min(
+    TIMELINE_MAX_CANVAS_WIDTH,
+    Math.max(760, Math.ceil(Math.max(rightmostX, lastTickRight))),
+  );
 
   return {
     calendar,
@@ -703,10 +783,11 @@ export function computeLocalGraphLayout(
 
   const colKeys = [...mainColumns.keys()].sort((a, b) => a - b);
   const minCol = colKeys.length > 0 ? Math.min(0, colKeys[0]) : 0;
-  const maxRowsInMain = Math.max(
-    1,
-    ...colKeys.map(col => mainColumns.get(col)?.length ?? 0),
-  );
+  let maxRowsInMain = 1;
+  for (const col of colKeys) {
+    const len = mainColumns.get(col)?.length ?? 0;
+    if (len > maxRowsInMain) maxRowsInMain = len;
+  }
   const mainBandHeight = maxRowsInMain * nodeHeight + Math.max(0, maxRowsInMain - 1) * rowGap;
 
   const colPitch = nodeWidth + colGap;

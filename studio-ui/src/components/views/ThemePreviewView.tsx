@@ -1,41 +1,49 @@
-import {useEffect, useState, type CSSProperties} from 'react';
+import {useCallback, useEffect, useRef, useState, type CSSProperties} from 'react';
 import {AlertTriangle, CheckCircle2, FileCode2, Palette, RefreshCw} from 'lucide-react';
 import {useStudioBridge} from '../../bridge/context';
 import type {InspectedTheme, ThemeInspectionResult} from '../../bridge/types';
 
 export interface ThemePreviewViewProps {
+  refreshSeq?: number;
   onOpenFile: (path: string) => void;
 }
 
-export function ThemePreviewView({onOpenFile}: ThemePreviewViewProps) {
+export function ThemePreviewView({refreshSeq = 0, onOpenFile}: ThemePreviewViewProps) {
   const bridge = useStudioBridge();
   const [data, setData] = useState<ThemeInspectionResult | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string>('');
   const [previewHostMode, setPreviewHostMode] = useState<'dark' | 'light'>('dark');
+  const reqSeqRef = useRef(0);
 
-  const load = async () => {
-    setLoading(true);
+  const load = useCallback(async (silent = false) => {
+    const seq = ++reqSeqRef.current;
+    if (!silent) setLoading(true);
     setError(null);
     try {
       const res = await bridge.inspectThemes();
+      if (seq !== reqSeqRef.current) return;
       setData(res);
-      if (res.themes.length && !res.themes.some(t => t.id === selectedId)) {
-        const def = res.themes.find(t => t.default) ?? res.themes[0];
-        setSelectedId(def.id);
-      }
+      setSelectedId(prev => {
+        if (res.themes.length && !res.themes.some(t => t.id === prev)) {
+          const def = res.themes.find(t => t.default) ?? res.themes[0];
+          return def.id;
+        }
+        return prev;
+      });
     } catch (err) {
+      if (seq !== reqSeqRef.current) return;
       setError(err instanceof Error ? err.message : '加载外观主题失败');
     } finally {
-      setLoading(false);
+      if (seq === reqSeqRef.current) setLoading(false);
     }
-  };
+  }, [bridge]);
 
   useEffect(() => {
-    void load();
+    void load(data !== null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [bridge]);
+  }, [bridge, refreshSeq]);
 
   if (loading) return <div className="empty-state">正在校验项目外观目录…</div>;
   if (error) return <div className="view-container"><div className="card" style={{color: 'var(--err)'}}>{error}</div></div>;
