@@ -2,6 +2,24 @@
 
 本文件记录 Yggdrasill（世界树）各版本的公开变更。
 
+## [0.5.1] - 2026-12-02
+
+聚焦酒馆动态开场白预设兼容与跨平台打包修复的维护更新：动态开场白改为优先套用当前激活酒馆预设并跟随宿主流式开关，补齐内部静默生成防误杀与纯思考块判空保护，同时修复 Windows 平台 `ygg pack` 调用 `esbuild` 失败问题；零改动本局 `state` Schema，对全部历史存档保持 100% 重放兼容。
+
+### 修复
+
+- **动态开场白优先套用当前激活预设与宿主流式设置**：
+  - `adapter/runtime.mjs` 的 `generateOpening()` 在宿主提供酒馆助手 `generate` 时，优先调用 `generate()` 套用用户当前激活的酒馆预设（通过 `overrides: {chat_history: {prompts: []}}` 屏蔽第 0 楼静态封面，并以单条 `injects` 在 `depth: 1`、`should_scan: false` 一次性注入开局路由上下文，同时将 `user_input` 明确为第一幕开篇指令），解决此前 `generateRaw` 绕过预设导致沉重/敏感原著节点被严格审查模型拦断及第 0 楼与后续楼层文风割裂的问题；旧版酒馆助手或极简宿主缺失 `generate` 时自动降级回 `generateRaw`，不新增强制宿主权限项。
+  - 动态开场白（预设路径与降级路径）改为只读跟随宿主当前流式开关（依次读取 `chatCompletionSettings.stream_openai`、`oai_settings.stream_openai`，未配置时默认 `true`），不再硬编码 `should_stream: false` 引发宿主配置副作用或长思考推理模型非流式超时；后台记账调用 `callKeeper()` 保持原非流式不变。
+  - `adapter/events.mjs` 收口 `GENERATION_AFTER_COMMANDS` 在记账/生成期间对内部静默生成的放行条件（兼容 `type === 'quiet'`、非空 `options.quiet_prompt` 与空 `options`），防止 `generate()` 在动态开局提交期间误触发 `stopHostGeneration()` 自杀，同时保持对玩家抢发消息的拦截与常规记账期间的队列等待。
+  - `adapter/commands-parser.mjs` 为 `extractStoryText()` 增补可选 `{fallbackToBase = true}` 参数（默认行为 100% 不变）；`generateOpening()` 启用 `{fallbackToBase: false}` 拦截纯思考块（含 prefill 孤立闭合标签无尾正文）或纯装饰杂项输出并按 `开局.生成失败` 无损回退封面与草稿，含实质正文时原样保留完整文本落盘（正文指纹与预设折叠正则一致），开局记账前仍经只读清洗剥离装饰块。
+- **修复 Windows 平台 `ygg pack` 调用 `esbuild` 失败**：`adapter/pack.mjs` 由执行 `node_modules/.bin/esbuild` 子进程改为直接调用本地 `esbuild` JS API，消除跨平台可执行垫片差异与临时 metafile 文件依赖。
+
+### 发布产物
+
+- `sanguo-yanyi-ch01-03.json`：内置公开示例《三国演义·第一至三回》预构建角色卡（内置 `v0.5.1` 运行时、酒馆内嵌只读世界树视图与示范古风主题「演义丹青」，显式兼容 `v0.5.0`、`v0.4.1`、`v0.4.0`、`v0.3.1`、`v0.3.0`、`v0.2.1`、`v0.2.0`、`v0.1.3`、`v0.1.2` 与 `v0.1.1` 十代旧程序指纹，纯玩家可直接导入 SillyTavern 试玩）。
+- `yggdrasill.json`：模块化可选开箱补全预设（对应仓库 `presets/yggdrasill.json`）。
+
 ## [0.5.0] - 2026-11-30
 
 推出**动态伏笔（待兑现线索）完整闭环、动态事件召回与知情边界升级，以及游玩期核心参与者在场物理防分身机制**，并修复动态事件撞名丢变化、回溯楼层伏笔误报与重试防倒退保护缺口；全部新增字段均为可选且缺省零侵入，对全部历史存档保持 100% 重放兼容。
