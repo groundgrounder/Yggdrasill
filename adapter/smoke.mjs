@@ -3693,3 +3693,191 @@ assert.equal(loopAfterRb49.动态伏笔, undefined, '回溯至无伏笔存档点
 
 await restoreChat();
 console.log('49 YG-DYN-02B：动态伏笔与动态事件地点/关键词记账、每楼摘要、面板「未竟线索」、0 LLM 纯本地一键完结、重放与时间回溯联动全通过');
+
+// ---------- 50. YG-FIX-13：动态开场白优先走当前预设 generate()、跟随宿主 stream_openai、防重入隔离与纯思考块判空 ----------
+{
+  const origGetContext50 = globalThis.SillyTavern.getContext;
+  let hostCtxExtra50 = {};
+  globalThis.SillyTavern.getContext = () => ({...origGetContext50(), ...hostCtxExtra50});
+  const savedGenerate50 = Object.getOwnPropertyDescriptor(globalThis, 'generate');
+  const savedGlobalOai50 = Object.getOwnPropertyDescriptor(globalThis, 'oai_settings');
+
+  const presetGenCalls50 = [];
+  const presetGenReplies50 = [];
+  let holdNextPresetGen50 = false, releasePresetGen50 = null;
+
+  const installPresetGenerate50 = () => {
+    globalThis.generate = async config => {
+      presetGenCalls50.push(config);
+      if (holdNextPresetGen50) {
+        holdNextPresetGen50 = false;
+        await new Promise(resolve => { releasePresetGen50 = resolve; });
+      }
+      return presetGenReplies50.shift();
+    };
+  };
+
+  const resetFreshCover50 = async (chatTag, coverText = '【封面占位50】请点击「开局」。') => {
+    activeChatId = chatTag;
+    chat.splice(0, chat.length);
+    push(coverText, false);
+    await emit('chat_id_changed');
+    return coverText;
+  };
+
+  const submitDynamicOpening50 = async ({mode = '自动生成', hint = ''} = {}) => {
+    holdPopup = true;
+    const before = popupNodes.length;
+    void emit('button:开局');
+    await waitUntil(() => popupNodes.length > before, `段50 打开开局弹窗 (${mode})`);
+    const form = popupNodes.at(-1);
+    const select = find(form, item => item.tag === '<select>' && item.children.some(o => o.field === mode));
+    select.handlers.change({target: {value: mode}});
+    if (mode === '提示扩写') {
+      const hintField = find(form, item => item.classes.includes('ygg-field') && item.text().includes('开场提示'));
+      find(hintField, item => item.tag === '<input>').handlers.change({target: {value: hint}});
+    }
+    const closed = await closePopup(1);
+    holdPopup = false;
+    assert.equal(closed, true, `段50 提交开局 (${mode}) 应立即关窗`);
+  };
+
+  const savedChatId50 = activeChatId;
+  try {
+    globals = {'世界树·记账': {方式: '同一模型', 应答格式: '提示词', 尝试次数: 1, 调试: false, 每楼记录: true}};
+    serverGlobals = clone(globals);
+    delete globalThis.oai_settings;
+
+    // 50a 存在 globalThis.generate 时优先走 generate()，不走 generateRaw()，且 should_stream 跟随宿主设置
+    installPresetGenerate50();
+    const sealedState50 = seal(protocol, face.开局);
+
+    hostCtxExtra50 = {chatCompletionSettings: {stream_openai: true}};
+    const rawBefore50a = keeperCalls.length;
+    presetGenReplies50.push('潮声拍打着栈桥，雾色渐浓。');
+    const out50a1 = await playtestHook.generateOpening({state: sealedState50, mode: '提示扩写', hint: '在灯塔外听雾笛'});
+    assert.equal(out50a1, '潮声拍打着栈桥，雾色渐浓。');
+    assert.equal(keeperCalls.length, rawBefore50a, '存在 generate 时不得调用 generateRaw 生成开场白');
+    const call50a1 = presetGenCalls50.at(-1);
+    assert.equal(call50a1.user_input, '请将以下开场提示自然融入本局第一幕开篇正文：在灯塔外听雾笛');
+    assert.equal(call50a1.should_stream, true, 'chatCompletionSettings.stream_openai=true 时应传 true');
+    assert.deepEqual(call50a1.overrides, {chat_history: {prompts: []}});
+    assert.equal(Array.isArray(call50a1.injects) && call50a1.injects.length, 1);
+    assert.equal(call50a1.injects[0].id, 'yggdrasill-context');
+    assert.equal(call50a1.injects[0].position, 'in_chat');
+    assert.equal(call50a1.injects[0].depth, 1);
+    assert.equal(call50a1.injects[0].role, 'system');
+    assert.equal(call50a1.injects[0].should_scan, false);
+    assert.match(call50a1.injects[0].content, /雾港|灯塔/);
+
+    hostCtxExtra50 = {chatCompletionSettings: {stream_openai: false}};
+    presetGenReplies50.push('清晨的雾气笼罩着东岬灯塔。');
+    await playtestHook.generateOpening({state: sealedState50, mode: '自动生成', hint: ''});
+    const call50a2 = presetGenCalls50.at(-1);
+    assert.equal(call50a2.user_input, '请以当前开局的时间、地点与主角身份直接开启本局第一幕正文。');
+    assert.equal(call50a2.should_stream, false, 'chatCompletionSettings.stream_openai=false 时应传 false');
+    assert.equal(hostCtxExtra50.chatCompletionSettings.stream_openai, false, '读取流式偏好不得修改宿主配置');
+
+    hostCtxExtra50 = {};
+    presetGenReplies50.push('海面飘来清冷的盐味。');
+    await playtestHook.generateOpening({state: sealedState50, mode: '自动生成', hint: ''});
+    assert.equal(presetGenCalls50.at(-1).should_stream, true, '宿主未配置 stream_openai 时默认兜底 true');
+    assert.equal(keeperCalls.length, rawBefore50a, '预设路径开场生成全程不得调用 generateRaw');
+
+    // 50b 纯思考块拒收：判 开局.生成失败，无损回退待开局、零变量写入
+    const cover50b = await resetFreshCover50('YG-FIX-13-smoke-think-only');
+    hostCtxExtra50 = {chatCompletionSettings: {stream_openai: true}};
+    const writesBefore50b = messageWrites;
+    presetGenReplies50.push('<think>仅有思考无正文</think>');
+    await submitDynamicOpening50({mode: '自动生成'});
+    await waitUntil(() => /开局失败/.test(floorText(0)), '段50 等待纯思考块触发开局失败回退');
+    assert.match(floorText(0), /叙事模型未返回有效开场白/);
+    assert.equal(chat[0].mes, cover50b, '纯思考块失败不得覆写第 0 楼封面');
+    assert.equal(record(0), undefined, '纯思考块失败不得写入第 0 楼记录');
+    assert.equal(messageWrites, writesBefore50b, '纯思考块失败必须零变量写入');
+
+    // 50c 防重入不自杀 vs 玩家抢发拦截 + 带思考/选项块正文原样落盘（指纹一致）+ 只读清洗开局记账 + 整聊重放通过
+    await resetFreshCover50('YG-FIX-13-smoke-preset-full');
+    hostCtxExtra50 = {chatCompletionSettings: {stream_openai: true}};
+    const wrappedOpening50 = [
+      '<think>构思开场：注意不要提前提及白棠与潮汐号。</think>',
+      '清晨海雾涌上东岬石阶，秦守提着铜灯迎面走来。',
+      '<options>\n1. 接过铜灯\n2. 询问昨晚雾情\n</options>',
+    ].join('\n\n');
+    presetGenReplies50.push(wrappedOpening50);
+    keeperReplies.push(JSON.stringify({
+      时间: {方式: '不变', 日期: '', 事件ID: ''},
+      地点: {地标: '', 场景: ''},
+      在场: ['秦守'],
+      发生的事件: [],
+      新情况: [],
+    }));
+    const rawBefore50c = keeperCalls.length;
+    holdNextPresetGen50 = true;
+    await submitDynamicOpening50({mode: '自动生成'});
+    await waitUntil(() => typeof releasePresetGen50 === 'function', '段50 等待 generate() 挂起');
+
+    const stopsBeforeQuiet50 = stopCalls;
+    await emit('GENERATION_AFTER_COMMANDS', 'quiet', {automatic_trigger: false, quiet_prompt: 'opening'}, false);
+    assert.equal(stopCalls, stopsBeforeQuiet50, 'generate() 期间内部 quiet 生成事件不得触发 stopGeneration 自杀');
+    await emit('GENERATION_AFTER_COMMANDS', 'normal', generationOptions, false);
+    assert.equal(stopCalls, stopsBeforeQuiet50 + 1, 'generate() 期间玩家抢发 normal 仍必须触发 stopGeneration 拦截');
+
+    const release50c = releasePresetGen50;
+    releasePresetGen50 = null;
+    release50c();
+    await waitUntil(() => Boolean(record(0)), '段50 等待预设路径开局记账落盘');
+    assert.equal(chat[0].mes, wrappedOpening50, '第 0 楼必须原样保留含思考/选项块的完整正文落盘');
+    assert.equal(record(0).归属.正文指纹, ownershipOf({message_id: 0, role: 'assistant', message: wrappedOpening50, swipe_id: 0}).正文指纹,
+      '第 0 楼落盘正文指纹必须与完整原文一致');
+    assert.equal(record(0).记账.方式, '开场生成');
+    assert.equal(record(0).记账.状态, '成功');
+    assert.equal(record(0).本局.角色.秦守.在场, true);
+    assert.equal(keeperCalls.length, rawBefore50c + 1, '预设路径下 generateRaw 仅用于后台开局记账 1 次');
+    assert.equal(keeperCalls.at(-1).should_stream, false, '即使宿主 stream_openai=true，callKeeper() 也必须保持 should_stream: false');
+    const keeperUser50c = keeperCalls.at(-1).ordered_prompts[1].content;
+    assert.match(keeperUser50c, /清晨海雾涌上东岬石阶，秦守提着铜灯迎面走来。/);
+    assert.doesNotMatch(keeperUser50c, /构思开场|接过铜灯/, 'bookkeepOpening 送交记账前必须经只读清洗剥离思考与选项块');
+    assert.equal(createHistoryAudit({protocol, manifest}).audit(getChatMessages('0-0')).ok, true,
+      '预设路径带装饰块开场白落盘后整聊重放必须通过');
+    await emit('chat_id_changed');
+    assert.ok(content().length > 0, '重载后整聊重放与上下文刷新必须通过');
+
+    // 50d 卸载 globalThis.generate 后：优雅降级 generateRaw 且跟随宿主流式设置，权限不报错，callKeeper() 保持 should_stream: false
+    delete globalThis.generate;
+    await resetFreshCover50('YG-FIX-13-smoke-fallback-raw');
+    assert.equal(permissionText(), '', '缺少可选 generate 时不得触发权限不足');
+    hostCtxExtra50 = {chatCompletionSettings: {stream_openai: false}};
+    const rawBefore50d = keeperCalls.length;
+    keeperReplies.push(
+      '退回裸请求生成的灯塔开篇正文。',
+      JSON.stringify({时间: {方式: '不变', 日期: '', 事件ID: ''}, 地点: {地标: '', 场景: ''}, 在场: ['秦守'], 发生的事件: [], 新情况: []}),
+    );
+    await submitDynamicOpening50({mode: '提示扩写', hint: '降级测试提示'});
+    await waitUntil(() => Boolean(record(0)), '段50 等待无 generate 降级开局完成');
+    assert.equal(keeperCalls.length, rawBefore50d + 2, '无 generate 时开场生成与开局记账均走 generateRaw');
+    assert.equal(keeperCalls[rawBefore50d].should_stream, false, '降级 generateRaw 时 should_stream 应跟随 stream_openai=false');
+    assert.equal(keeperCalls[rawBefore50d].ordered_prompts[1].content, '请将以下开场提示自然融入本局第一幕开篇正文：降级测试提示');
+    assert.equal(keeperCalls[rawBefore50d + 1].should_stream, false, '降级路径下 callKeeper() 仍保持 should_stream: false');
+    assert.equal(chat[0].mes, '退回裸请求生成的灯塔开篇正文。');
+    assert.equal(record(0).记账.方式, '开场生成');
+    assert.equal(createHistoryAudit({protocol, manifest}).audit(getChatMessages('0-0')).ok, true);
+
+    hostCtxExtra50 = {chatCompletionSettings: {stream_openai: true}};
+    keeperReplies.push('降级流式开启开篇正文。');
+    const out50dStream = await playtestHook.generateOpening({state: sealedState50, mode: '自动生成', hint: ''});
+    assert.equal(out50dStream, '降级流式开启开篇正文。');
+    assert.equal(keeperCalls.at(-1).should_stream, true, '降级 generateRaw 时 should_stream 应跟随 stream_openai=true');
+  } finally {
+    globalThis.SillyTavern.getContext = origGetContext50;
+    if (savedGenerate50) Object.defineProperty(globalThis, 'generate', savedGenerate50);
+    else delete globalThis.generate;
+    if (savedGlobalOai50) Object.defineProperty(globalThis, 'oai_settings', savedGlobalOai50);
+    else delete globalThis.oai_settings;
+    delete globals['世界树·开局预设'];
+    serverGlobals = clone(globals);
+    activeChatId = savedChatId50;
+    await restoreChat();
+  }
+  console.log('50 YG-FIX-13：动态开场白优先走 generate() 套用预设、stream_openai 跟随、quiet 防重入 vs 抢发拦截、纯思考块拒收、装饰块原样落盘+只读清洗记账及无 generate 降级 generateRaw 全通过');
+}

@@ -252,9 +252,13 @@ export function registerAdapterEvents({
   ownershipOf,
 }) {
   eventOn(tavern_events.GENERATION_AFTER_COMMANDS, async (type, options, dryRun) => {
-    // 酒馆助手的 generateRaw 在记账中发 GENERATION_AFTER_COMMANDS，参数是空对象；它必须立即返回，避免等自己。
-    // 酒馆按钮触发的正常生成参数非空，即使记账仍在进行也要等队列完成。
-    if (dryRun || (isKeeping() && options && typeof options === 'object' && Object.keys(options).length === 0)) return;
+    // 酒馆助手的 generateRaw / generate 在内部记账或动态开场白生成中可能触发 GENERATION_AFTER_COMMANDS
+    // （携带 type === 'quiet'、非空 options.quiet_prompt 或空对象 options）；必须立即放行，避免等自己或误杀自身。
+    // 酒馆按钮触发的正常生成参数非空且无 quiet_prompt，在开局提交期间拦截抢发，在常规记账期间等待队列完成。
+    const hasQuietPrompt = typeof options?.quiet_prompt === 'string' && options.quiet_prompt.length > 0;
+    const emptyOptions = !options || (typeof options === 'object' && Object.keys(options).length === 0);
+    const internalSilentGen = isKeeping() && (type === 'quiet' || hasQuietPrompt || emptyOptions);
+    if (dryRun || internalSilentGen) return;
     if (session.openingSubmitting) {
       uninjectPrompts([INJECT_ID]);
       status.renderFloors();

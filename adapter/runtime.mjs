@@ -188,20 +188,53 @@ async function keepWith(base, {input, narration}, config, attempts, task, isCurr
   return buildKeepRecord({base, loop, config, debugging: debugging()});
 }
 
+function resolveOpeningStream() {
+  try {
+    const ctx = typeof SillyTavern !== 'undefined' ? SillyTavern.getContext?.() : null;
+    if (typeof ctx?.chatCompletionSettings?.stream_openai === 'boolean') return ctx.chatCompletionSettings.stream_openai;
+    if (typeof ctx?.oai_settings?.stream_openai === 'boolean') return ctx.oai_settings.stream_openai;
+  } catch {}
+  try {
+    if (typeof globalThis.oai_settings?.stream_openai === 'boolean') return globalThis.oai_settings.stream_openai;
+  } catch {}
+  return true;
+}
+
 async function generateOpening({state, mode, hint}) {
   const quiet = bookkeeping();
   const {context} = route(quiet ? quietRouter : router, state, []);
   const sys = renderContext(context) + '\n\n请根据以上本局设定、当前时间、地点与主角身份，写出一段有画面感、自然留出玩家行动入口的开篇正文。'
     + (quiet ? '只写正文，不要输出 <命令> 或状态块。' : '如需变更场景或触发事件，在正文末尾按协议附 <命令>。');
   const usr = mode === '提示扩写' && hint
-    ? `请将以下开场提示自然融入开篇正文：${hint}`
-    : '请直接开始本局的开篇正文。';
+    ? `请将以下开场提示自然融入本局第一幕开篇正文：${hint}`
+    : '请以当前开局的时间、地点与主角身份直接开启本局第一幕正文。';
+  const shouldStream = resolveOpeningStream();
   keeping = true;
   uninjectPrompts([INJECT_ID]);
   try {
-    const text = await generateRaw({ordered_prompts: [{role: 'system', content: sys}, {role: 'user', content: usr}], should_stream: false});
-    if (typeof text !== 'string' || !text.trim()) throw Object.assign(new Error('叙事模型未返回有效开场白'), {code: '开局.生成失败'});
-    return text.trim();
+    const text = typeof globalThis.generate === 'function'
+      ? await globalThis.generate({
+        user_input: usr,
+        should_stream: shouldStream,
+        overrides: {chat_history: {prompts: []}},
+        injects: [{
+          id: INJECT_ID,
+          position: 'in_chat',
+          depth: 1,
+          role: 'system',
+          should_scan: false,
+          content: sys,
+        }],
+      })
+      : await generateRaw({
+        ordered_prompts: [{role: 'system', content: sys}, {role: 'user', content: usr}],
+        should_stream: shouldStream,
+      });
+    const trimmed = typeof text === 'string' ? text.trim() : '';
+    if (!trimmed || !extractStoryText(trimmed, {fallbackToBase: false})) {
+      throw Object.assign(new Error('叙事模型未返回有效开场白'), {code: '开局.生成失败'});
+    }
+    return trimmed;
   } finally { keeping = false; }
 }
 
@@ -571,7 +604,7 @@ if (typeof globalThis.__YGG_PLAYTEST_HOOK__ === 'function') {
     createView, createWorldTreeView, renderWorldTree, applyTimeLoopAction, timeLoopFlow, createTimeLoopFlow,
     foreshadowFlow, createForeshadowFlow,
     panelNode, checkpointDialogNode, rollbackDialogNode,
-    createOpeningDraft, openingNode, runKeeperLoop, buildKeepRecord, repairRecord, callKeeper, generateOpening,
+    createOpeningDraft, openingNode, runKeeperLoop, buildKeepRecord, repairRecord, callKeeper, generateOpening, resolveOpeningStream,
     parseJson, applyCommands, route, renderContext, stringifyYaml, createCalendar, evaluateCondition, conditionReferences, seal,
     cardThemes, BUILTIN_THEMES, resolveAppearance, buildThemeCss, validateThemeCss, validateThemeEntry,
     sanitizeCustomCss, enhanceProseNode, clearProseEnhancements, appearanceSettings, saveAppearance,

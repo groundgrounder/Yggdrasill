@@ -32,7 +32,7 @@ function stripFixedPoint(text, pattern, maxPasses = 6) {
   return {text: cur, changed};
 }
 
-export function extractStoryText(text) {
+export function extractStoryText(text, {fallbackToBase = true} = {}) {
   const base = stripCommands(String(text ?? ''));
   if (!base || !base.includes('<')) return base;
   let cur = base, changed = false;
@@ -51,7 +51,7 @@ export function extractStoryText(text) {
       const openRe = new RegExp(`<${escapeRegExp(match[1])}(?:\\s[^>]*)?>`, 'i');
       if (openRe.test(before)) continue;
       const after = cur.slice(match.index + match[0].length);
-      if (!after.trim()) continue;
+      if (!after.trim() && fallbackToBase) continue;
       cur = after;
       changed = true;
       cut = true;
@@ -77,7 +77,7 @@ export function extractStoryText(text) {
 
   if (!changed) return base;
   const cleaned = cur.replace(/(?:\r?\n[ \t]*){3,}/g, '\n\n').trim();
-  return cleaned || base;
+  return fallbackToBase ? (cleaned || base) : cleaned;
 }
 
 export function extractUserText(text) {
