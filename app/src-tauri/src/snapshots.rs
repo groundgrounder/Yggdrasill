@@ -860,7 +860,8 @@ mod tests {
         assert_eq!(fs::read_dir(&root).unwrap().count(), 1);
     }
 
-    #[cfg(unix)]
+    // macOS APFS 在内核层禁止创建非 UTF-8 原始字节文件名（EILSEQ），该用例仅适用于允许任意字节名的 Unix 文件系统。
+    #[cfg(all(unix, not(target_os = "macos")))]
     #[test]
     fn snapshot_reports_unrepresentable_file_names_before_publication() {
         use std::os::unix::ffi::OsStrExt;

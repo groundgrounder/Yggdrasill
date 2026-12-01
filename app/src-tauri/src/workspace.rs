@@ -286,6 +286,24 @@ pub(crate) fn optional_metadata(path: &Path) -> std::io::Result<Option<fs::Metad
     }
 }
 
+#[cfg(target_os = "macos")]
+fn is_macos_system_root_symlink(path: &Path) -> bool {
+    let expected = match path.to_str() {
+        Some("/var") => "private/var",
+        Some("/tmp") => "private/tmp",
+        Some("/etc") => "private/etc",
+        _ => return false,
+    };
+    fs::read_link(path).ok().is_some_and(|target| {
+        target == Path::new(expected) || target == Path::new("/").join(expected)
+    })
+}
+
+#[cfg(not(target_os = "macos"))]
+fn is_macos_system_root_symlink(_path: &Path) -> bool {
+    false
+}
+
 pub(crate) fn absolute_write_target(raw: &str, code: &'static str) -> Result<PathBuf, AppError> {
     let path = Path::new(raw);
     if !path.is_absolute() || raw.contains('\0') {
@@ -319,7 +337,9 @@ pub(crate) fn absolute_write_target(raw: &str, code: &'static str) -> Result<Pat
     let chain: Vec<_> = path.ancestors().collect();
     for part in chain.into_iter().rev() {
         match optional_metadata(part) {
-            Ok(Some(meta)) if is_link(&meta) => {
+            Ok(Some(meta))
+                if is_link(&meta) && !(part != path && is_macos_system_root_symlink(part)) =>
+            {
                 return Err(AppError::bad_request("目标路径含符号链接", "path.symlink"));
             }
             Ok(_) => {}
