@@ -1,12 +1,13 @@
 import {useEffect, useRef, useState} from 'react';
 import {
+  BookDown,
   ChevronDown,
   Clock,
   FileArchive,
   FolderOpen,
+  FolderPlus,
   Moon,
   Package,
-  PackageOpen,
   PanelBottom,
   PanelLeft,
   PanelRight,
@@ -20,7 +21,6 @@ import type {
   HostCapabilities,
   RecentWorkspaceItem,
   WorkspaceInfo,
-  WorkspaceMode,
 } from '../bridge/types';
 import {BUILTIN_VIEWS, type BuiltinViewId} from '../types/studio';
 
@@ -35,15 +35,17 @@ export interface TopBarProps {
   showBottom: boolean;
   recentWorkspaces?: RecentWorkspaceItem[];
   canSwitchWorkspace?: boolean;
-  onPickWorkspace?: (mode: WorkspaceMode) => void;
+  onOpenNewProject?: () => void;
+  onOpenDirectory?: () => void;
+  onOpenCard?: () => void;
   onOpenRecent?: (item: RecentWorkspaceItem) => void;
+  onOpenAuthorKit?: () => void;
   onToggleTheme: () => void;
   onToggleLeft: () => void;
   onToggleRight: () => void;
   onToggleBottom: () => void;
   onOpenView: (viewId: BuiltinViewId) => void;
   onOpenPack: () => void;
-  onOpenUnpack: () => void;
   onOpenQuickOpen: () => void;
   onRefresh: () => void;
   onOpenDiagnostics: () => void;
@@ -60,32 +62,41 @@ export function TopBar({
   showBottom,
   recentWorkspaces = [],
   canSwitchWorkspace = false,
-  onPickWorkspace,
+  onOpenNewProject,
+  onOpenDirectory,
+  onOpenCard,
   onOpenRecent,
+  onOpenAuthorKit,
   onToggleTheme,
   onToggleLeft,
   onToggleRight,
   onToggleBottom,
   onOpenView,
   onOpenPack,
-  onOpenUnpack,
   onOpenQuickOpen,
   onRefresh,
   onOpenDiagnostics,
 }: TopBarProps) {
-  const [recentOpen, setRecentOpen] = useState(false);
-  const recentMenuRef = useRef<HTMLDivElement | null>(null);
+  const [openMenuVisible, setOpenMenuVisible] = useState(false);
+  const openMenuRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    if (!recentOpen) return;
+    if (!openMenuVisible) return;
     const onPointerDown = (event: MouseEvent) => {
-      if (recentMenuRef.current && !recentMenuRef.current.contains(event.target as Node)) {
-        setRecentOpen(false);
+      if (openMenuRef.current && !openMenuRef.current.contains(event.target as Node)) {
+        setOpenMenuVisible(false);
       }
     };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpenMenuVisible(false);
+    };
     window.addEventListener('mousedown', onPointerDown);
-    return () => window.removeEventListener('mousedown', onPointerDown);
-  }, [recentOpen]);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('mousedown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [openMenuVisible]);
 
   const modeLabel = !workspace
     ? '未打开工作区'
@@ -102,7 +113,16 @@ export function TopBar({
 
   const errorCount = check?.errors ?? workspace?.summary.errors ?? 0;
   const hintCount = check?.hints ?? workspace?.summary.hints ?? 0;
-  const showWorkspacePickers = Boolean(capabilities?.canPickDirectory && canSwitchWorkspace && onPickWorkspace);
+  const showOpenMenu = Boolean(
+    canSwitchWorkspace || onOpenNewProject || onOpenDirectory || onOpenCard,
+  );
+  const canUseAuthorKit = Boolean(
+    workspace &&
+      workspace.mode === 'directory' &&
+      !workspace.readonly &&
+      capabilities?.canSyncAuthorKit &&
+      onOpenAuthorKit,
+  );
 
   return (
     <header className="studio-topbar">
@@ -112,39 +132,72 @@ export function TopBar({
           <span>{workspace?.projectName ?? 'Yggdrasill 作者工坊'}</span>
         </span>
         <span className={modeBadgeClass}>{modeLabel}</span>
-        {showWorkspacePickers && (
+        {showOpenMenu && (
           <div className="topbar-workspace-actions">
-            <button
-              type="button"
-              className="btn"
-              onClick={() => onPickWorkspace?.('directory')}
-              title="打开本地世界书或项目目录"
-            >
-              <FolderOpen size={13} />
-              <span>打开目录</span>
-            </button>
-            <button
-              type="button"
-              className="btn"
-              onClick={() => onPickWorkspace?.('card')}
-              title="以只读方式打开世界树成品卡（JSON / PNG）"
-            >
-              <FileArchive size={13} />
-              <span>打开成品卡</span>
-            </button>
-            <div className="dropdown-anchor" ref={recentMenuRef}>
+            <div className="dropdown-anchor" ref={openMenuRef}>
               <button
                 type="button"
-                className={recentOpen ? 'btn btn-active' : 'btn'}
-                onClick={() => setRecentOpen(v => !v)}
-                title="最近打开的世界书与成品卡"
+                className={openMenuVisible ? 'btn btn-active' : 'btn'}
+                onClick={() => setOpenMenuVisible(v => !v)}
+                aria-expanded={openMenuVisible}
+                aria-haspopup="menu"
+                title="新建项目、打开项目目录、打开成品卡或切换最近项目"
               >
-                <Clock size={13} />
-                <span>最近</span>
+                <FolderOpen size={13} />
+                <span>打开</span>
                 <ChevronDown size={12} />
               </button>
-              {recentOpen && (
-                <div className="dropdown-menu">
+              {openMenuVisible && (
+                <div className="dropdown-menu" role="menu">
+                  {onOpenNewProject && (
+                    <button
+                      type="button"
+                      className="dropdown-action-item"
+                      role="menuitem"
+                      onClick={() => {
+                        setOpenMenuVisible(false);
+                        onOpenNewProject();
+                      }}
+                    >
+                      <FolderPlus size={14} />
+                      <span>新建项目…</span>
+                    </button>
+                  )}
+                  {onOpenDirectory && (
+                    <button
+                      type="button"
+                      className="dropdown-action-item"
+                      role="menuitem"
+                      onClick={() => {
+                        setOpenMenuVisible(false);
+                        onOpenDirectory();
+                      }}
+                    >
+                      <FolderOpen size={14} />
+                      <span>打开项目目录…</span>
+                    </button>
+                  )}
+                  {onOpenCard && (
+                    <button
+                      type="button"
+                      className="dropdown-action-item"
+                      role="menuitem"
+                      onClick={() => {
+                        setOpenMenuVisible(false);
+                        onOpenCard();
+                      }}
+                    >
+                      <FileArchive size={14} />
+                      <span>打开成品卡…</span>
+                    </button>
+                  )}
+
+                  <div className="dropdown-divider" role="separator" />
+
+                  <div className="dropdown-section-label">
+                    <Clock size={12} />
+                    <span>最近打开</span>
+                  </div>
                   {recentWorkspaces.length === 0 ? (
                     <div className="dropdown-empty">暂无最近打开的项目</div>
                   ) : (
@@ -153,8 +206,9 @@ export function TopBar({
                         key={`${item.mode}:${item.path}`}
                         type="button"
                         className="dropdown-item"
+                        role="menuitem"
                         onClick={() => {
-                          setRecentOpen(false);
+                          setOpenMenuVisible(false);
                           onOpenRecent?.(item);
                         }}
                         title={item.path}
@@ -162,7 +216,7 @@ export function TopBar({
                         <div className="dropdown-item-head">
                           <span className="dropdown-item-name">{item.name}</span>
                           <span className={item.mode === 'card' ? 'badge badge-warn' : 'badge badge-accent'}>
-                            {item.mode === 'card' ? '成品卡' : '目录'}
+                            {item.mode === 'card' ? '成品卡（将解包）' : '目录'}
                           </span>
                         </div>
                         <div className="dropdown-item-path mono">{item.path}</div>
@@ -223,7 +277,17 @@ export function TopBar({
           title="快速打开文件或视图（Ctrl/Cmd+P）"
         >
           <Search size={13} />
-          <span>快开</span>
+          <span>快速打开</span>
+        </button>
+        <button
+          type="button"
+          className="btn"
+          disabled={!canUseAuthorKit}
+          onClick={() => onOpenAuthorKit?.()}
+          title="一键拉取最新 Yggdrasill 作者 Skill 与作者指南到当前项目目录"
+        >
+          <BookDown size={13} />
+          <span>Skill 与指南</span>
         </button>
         <button
           type="button"
@@ -234,16 +298,6 @@ export function TopBar({
         >
           <Package size={13} />
           <span>打包角色卡</span>
-        </button>
-        <button
-          type="button"
-          className="btn"
-          disabled={!capabilities?.canUnpack}
-          onClick={onOpenUnpack}
-          title="将世界树成品卡解包还原到本地目录"
-        >
-          <PackageOpen size={13} />
-          <span>解包角色卡</span>
         </button>
         <button
           type="button"

@@ -128,6 +128,10 @@ pub struct WorkspaceBundle {
     pub has_appearance: bool,
     pub has_settings: bool,
     pub files: Vec<BundleFileEntry>,
+    #[serde(default)]
+    pub directories: Vec<String>,
+    #[serde(default)]
+    pub reference_docs: Vec<BundleFileEntry>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -297,6 +301,10 @@ pub fn atomic_write_bytes(target: &Path, data: &[u8]) -> Result<(), AppError> {
     write_result
 }
 
+pub fn is_reference_doc_path(canonical_rel: &str) -> bool {
+    canonical_rel.starts_with("世界树文档/")
+}
+
 /// 校验并规范化相对 POSIX 路径，严拒 `..`、绝对路径、隐藏目录（含 `.git/`）与危险段名。
 pub fn normalize_rel_path(raw_path: &str) -> Result<String, AppError> {
     let trimmed = raw_path.trim();
@@ -341,6 +349,7 @@ pub fn normalize_rel_path(raw_path: &str) -> Result<String, AppError> {
         || trimmed == "yggdrasill.yaml"
         || trimmed.starts_with("外观/")
         || trimmed.starts_with("世界书/")
+        || trimmed.starts_with("世界树文档/")
     {
         Ok(trimmed.to_string())
     } else {
@@ -467,11 +476,12 @@ pub fn read_text_file(
         AppError::bad_request(format!("读取 UTF-8 文本失败：{e}"), "file.read_failed")
     })?;
     let sha256 = sha256_bytes(content.as_bytes());
+    let effective_readonly = readonly || is_reference_doc_path(&resolved.canonical_rel);
     Ok(FileContent {
         path: resolved.canonical_rel,
         content,
         sha256,
-        readonly,
+        readonly: effective_readonly,
     })
 }
 
@@ -514,6 +524,12 @@ pub fn write_text_file(
     }
 
     let resolved = resolve_safe_path(project_root, worldbook_path, rel_path, false)?;
+    if is_reference_doc_path(&resolved.canonical_rel) {
+        return Err(AppError::forbidden(
+            "「世界树文档/」为同步的只读参考文档，不支持直接编辑",
+            "studio.readonly_doc",
+        ));
+    }
     let existing_bytes = match fs::symlink_metadata(&resolved.abs_path) {
         Ok(meta) => {
             if meta.file_type().is_symlink() || !meta.is_file() {
@@ -655,6 +671,87 @@ pub fn collect_project_user_files(
     }
 
     Ok(files)
+}
+
+/// 枚举 `<世界书>/` 下全部受管子目录（含空目录，用于新建项目等空目录场景下精确还原目录树给内嵌检查器）。
+pub fn collect_worldbook_dirs(worldbook_path: &Path) -> Result<Vec<String>, AppError> {
+    let real_worldbook = fs::canonicalize(worldbook_path)
+        .map_err(|e| AppError::bad_request(format!("无效世界书目录：{e}"), "workspace.invalid"))?;
+
+    fn walk_dirs(
+        dir_abs: &Path,
+        rel_prefix: &str,
+        contain_root: &Path,
+        out: &mut BTreeSet<String>,
+    ) -> Result<(), AppError> {
+        let entries = match fs::read_dir(dir_abs) {
+            Ok(rd) => rd,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(err) => {
+                return Err(AppError::internal(
+                    format!("读取目录失败：{err}"),
+                    "fs.readdir_failed",
+                ));
+            }
+        };
+        for entry in entries.flatten() {
+            let Ok(name) = entry.file_name().into_string() else {
+                continue;
+            };
+            if name == ".git" || name == "node_modules" || name.starts_with('.') {
+                continue;
+            }
+            let full = entry.path();
+            let Ok(meta) = fs::symlink_metadata(&full) else {
+                continue;
+            };
+            if meta.file_type().is_symlink() || !meta.is_dir() {
+                continue;
+            }
+            let Ok(real_full) = fs::canonicalize(&full) else {
+                continue;
+            };
+            if !is_inside_path(contain_root, &real_full) {
+                continue;
+            }
+            let rel = format!("{rel_prefix}/{name}");
+            out.insert(rel.clone());
+            walk_dirs(&full, &rel, contain_root, out)?;
+        }
+        Ok(())
+    }
+
+    let mut dirs = BTreeSet::new();
+    dirs.insert("世界书".to_string());
+    walk_dirs(&real_worldbook, "世界书", &real_worldbook, &mut dirs)?;
+    Ok(dirs.into_iter().collect())
+}
+
+/// 枚举 `<项目根>/世界树文档/` 下的只读 Markdown 参考文档（与世界书严格隔离，绝不进入世界书检查、快照或打包）。
+pub fn collect_reference_doc_files(
+    project_root: &Path,
+) -> Result<BTreeMap<String, PathBuf>, AppError> {
+    let real_project = fs::canonicalize(project_root)
+        .map_err(|e| AppError::bad_request(format!("无效项目目录：{e}"), "workspace.invalid"))?;
+
+    let mut docs = BTreeMap::new();
+    let docs_dir = real_project.join("世界树文档");
+    if let Ok(meta) = fs::symlink_metadata(&docs_dir) {
+        if !meta.file_type().is_symlink() && meta.is_dir() {
+            if let Ok(real_docs) = fs::canonicalize(&docs_dir) {
+                if is_inside_path(&real_project, &real_docs) {
+                    let mut raw = BTreeMap::new();
+                    walk_managed_dir(&real_docs, "世界树文档", &real_docs, &mut raw)?;
+                    for (rel, abs) in raw {
+                        if rel.to_ascii_lowercase().ends_with(".md") {
+                            docs.insert(rel, abs);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Ok(docs)
 }
 
 pub fn search_files(
@@ -999,6 +1096,29 @@ pub fn read_workspace_bundle(
         });
     }
 
+    let collected_docs = collect_reference_doc_files(&real_project)?;
+    let mut reference_docs = Vec::with_capacity(collected_docs.len());
+    for (rel_path, abs_path) in collected_docs {
+        let meta = match fs::symlink_metadata(&abs_path) {
+            Ok(m) => m,
+            Err(_) => continue,
+        };
+        if meta.file_type().is_symlink() || !meta.is_file() || meta.len() > MAX_WRITE_BYTES as u64 {
+            continue;
+        }
+        let Ok(content) = fs::read_to_string(&abs_path) else {
+            continue;
+        };
+        let bytes = content.as_bytes();
+        reference_docs.push(BundleFileEntry {
+            path: rel_path,
+            sha256: sha256_bytes(bytes),
+            size: bytes.len(),
+            content,
+        });
+    }
+
+    let directories = collect_worldbook_dirs(&real_worldbook)?;
     let (has_face, has_appearance, has_settings) = detect_workspace_flags(&real_project);
     Ok(WorkspaceBundle {
         project_root: display_clean_path(&real_project),
@@ -1011,6 +1131,8 @@ pub fn read_workspace_bundle(
         has_appearance,
         has_settings,
         files,
+        directories,
+        reference_docs,
     })
 }
 
@@ -1753,5 +1875,51 @@ mod tests {
             record_recent_workspace(dir.path(), r"\\?\C:\work\demo", "demo", "directory")
                 .expect("record recent");
         assert_eq!(recorded[0].path, r"C:\work\demo");
+    }
+
+    #[test]
+    fn reference_docs_are_readable_as_readonly_and_isolated_from_writes_and_user_files() {
+        let (_tmp, project_root, worldbook_path) = setup_temp_project();
+        fs::create_dir_all(project_root.join("世界树文档/参考")).expect("mkdir docs");
+        fs::write(project_root.join("世界树文档/作者指南.md"), "# 作者指南\n").expect("write doc");
+        fs::write(project_root.join("世界树文档/参考/命令.md"), "# 命令参考\n")
+            .expect("write nested doc");
+        fs::write(project_root.join("世界树文档/ignore.png"), [0u8; 8]).expect("write non-md");
+
+        let user_files = collect_project_user_files(&project_root, &worldbook_path).expect("user");
+        assert!(
+            user_files.keys().all(|k| !k.starts_with("世界树文档/")),
+            "用户世界书文件清单不得包含 世界树文档/"
+        );
+
+        let read = read_text_file(
+            &project_root,
+            &worldbook_path,
+            "世界树文档/作者指南.md",
+            false,
+        )
+        .expect("read doc");
+        assert!(read.readonly, "世界树文档/ 读取必须强制标记为 readonly");
+        assert_eq!(read.content, "# 作者指南\n");
+
+        let write_err = write_text_file(
+            &project_root,
+            &worldbook_path,
+            "世界树文档/作者指南.md",
+            "# 篡改\n",
+            None,
+            WriteAccess::default(),
+        )
+        .unwrap_err();
+        assert_eq!(write_err.status, 403);
+        assert_eq!(write_err.code, "studio.readonly_doc");
+
+        let bundle =
+            read_workspace_bundle(&project_root, &worldbook_path, "demo", false, None).expect("b");
+        assert_eq!(bundle.reference_docs.len(), 2);
+        assert!(bundle
+            .reference_docs
+            .iter()
+            .any(|d| d.path == "世界树文档/参考/命令.md"));
     }
 }

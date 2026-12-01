@@ -1,13 +1,20 @@
+pub mod author_kit;
 pub mod error;
 pub mod profiles;
 pub mod pty;
+pub mod scaffold;
 pub mod snapshots;
 pub mod watcher;
 pub mod workspace;
 
+use crate::author_kit::{
+    get_author_kit_status, sync_author_kit, AuthorKitStatus, SyncAuthorKitRequest,
+    SyncAuthorKitResult,
+};
 use crate::error::AppError;
 use crate::profiles::{load_profiles, save_profiles, PtySpawnOptions, TerminalProfile};
 use crate::pty::{PtyDataEvent, PtyExitEvent, PtyManager, TerminalSession};
+use crate::scaffold::{create_project, CreateProjectRequest, CreateProjectResult};
 use crate::snapshots::{
     create_snapshot, get_session_diff, list_snapshots, rollback_all, rollback_file,
     snapshot_root_for_workspace, SessionDiffResult, SnapshotMeta,
@@ -36,6 +43,8 @@ pub struct HostCapabilities {
     pub can_pack: bool,
     pub can_unpack: bool,
     pub can_pick_directory: bool,
+    pub can_create_project: bool,
+    pub can_sync_author_kit: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -146,6 +155,8 @@ fn studio_capabilities(state: State<'_, StudioAppState>) -> Result<HostCapabilit
         can_pack,
         can_unpack: true,
         can_pick_directory: true,
+        can_create_project: true,
+        can_sync_author_kit: true,
     })
 }
 
@@ -198,12 +209,14 @@ fn studio_open_workspace(
         *guard = new_ws_state;
     }
 
-    let _ = record_recent_workspace(
-        &state.app_data_dir,
-        &recent_path,
-        &meta.project_name,
-        &meta.mode,
-    );
+    if meta.mode == "directory" {
+        let _ = record_recent_workspace(
+            &state.app_data_dir,
+            &recent_path,
+            &meta.project_name,
+            &meta.mode,
+        );
+    }
     Ok(meta)
 }
 
@@ -274,6 +287,35 @@ fn studio_write_unpacked_files(
         force.unwrap_or(false),
         active_wb.as_deref(),
     )
+}
+
+#[tauri::command]
+fn studio_create_project(req: CreateProjectRequest) -> Result<CreateProjectResult, AppError> {
+    create_project(&req)
+}
+
+#[tauri::command]
+fn studio_get_author_kit_status(
+    state: State<'_, StudioAppState>,
+) -> Result<AuthorKitStatus, AppError> {
+    let ws = state.current_workspace()?;
+    let project_root = match ws {
+        WorkspaceState::Directory { project_root, .. } => Some(project_root),
+        _ => None,
+    };
+    Ok(get_author_kit_status(project_root.as_deref()))
+}
+
+#[tauri::command]
+async fn studio_sync_author_kit(
+    state: State<'_, StudioAppState>,
+    req: SyncAuthorKitRequest,
+) -> Result<SyncAuthorKitResult, AppError> {
+    let ws = state.current_workspace()?;
+    let (project_root, _) = require_writable_dir(&ws)?;
+    tauri::async_runtime::spawn_blocking(move || sync_author_kit(&project_root, &req))
+        .await
+        .map_err(|e| AppError::internal(format!("同步任务执行中断：{e}"), "author_kit.join"))?
 }
 
 #[tauri::command]
@@ -555,6 +597,9 @@ pub fn run() {
             studio_read_card_bytes,
             studio_write_pack_output,
             studio_write_unpacked_files,
+            studio_create_project,
+            studio_get_author_kit_status,
+            studio_sync_author_kit,
             studio_list_recent_workspaces,
             studio_read_file,
             studio_write_file,

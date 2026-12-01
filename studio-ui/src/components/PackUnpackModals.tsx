@@ -1,11 +1,51 @@
 import {useState} from 'react';
-import {FolderOpen, Package, PackageOpen, Plus, Trash2, X} from 'lucide-react';
+import {FileArchive, FolderOpen, Package, PackageOpen, Plus, Trash2, X} from 'lucide-react';
 import {useStudioBridge} from '../bridge/context';
 import type {PackCardResult, UnpackCardResult, WorkspaceInfo} from '../bridge/types';
 
 const RECENT_FP_STORAGE_KEY = 'ygg-studio:recent-compatible-fingerprints';
 const MAX_RECENT_FPS = 6;
 const SHA256_RE = /^[0-9a-f]{64}$/;
+
+/**
+ * 剥离 Windows 逐字路径前缀（`\\?\UNC\` / `\\?\`），防止拼接默认解包目录时泄漏逐字前缀。
+ */
+export function cleanDisplayPath(raw: string): string {
+  const trimmed = raw.trim();
+  if (trimmed.startsWith('\\\\?\\UNC\\')) {
+    return `\\\\${trimmed.slice('\\\\?\\UNC\\'.length)}`;
+  }
+  if (trimmed.startsWith('\\\\?\\')) {
+    return trimmed.slice('\\\\?\\'.length);
+  }
+  return trimmed;
+}
+
+/**
+ * 根据成品卡路径推导默认解包输出目录：`<成品卡同级目录>/<去后缀卡名>`。
+ * 兼容 POSIX `/` 与 Windows `\` 分隔符，且不产生 `\\?\` 前缀。
+ */
+export function deriveDefaultUnpackDir(cardPath: string): string {
+  const cleaned = cleanDisplayPath(cardPath).replace(/[\\/]+$/, '');
+  if (!cleaned) return '';
+
+  const lastSlash = cleaned.lastIndexOf('/');
+  const lastBackslash = cleaned.lastIndexOf('\\');
+  const sepIdx = Math.max(lastSlash, lastBackslash);
+  const sep = lastBackslash > lastSlash ? '\\' : '/';
+
+  const parentDir = sepIdx >= 0 ? cleaned.slice(0, sepIdx) : '';
+  const fileName = sepIdx >= 0 ? cleaned.slice(sepIdx + 1) : cleaned;
+  const stem = fileName.replace(/\.(?:json|png)$/i, '') || fileName || '世界树角色卡';
+
+  if (!parentDir) {
+    return sepIdx === 0 ? `${sep}${stem}` : stem;
+  }
+  if (/^[a-zA-Z]:$/.test(parentDir)) {
+    return `${parentDir}${sep}${stem}`;
+  }
+  return `${parentDir}${sep}${stem}`;
+}
 
 function loadRecentFingerprints(): string[] {
   try {
@@ -266,21 +306,37 @@ export function PackModal({workspace, onClose, onNotify}: PackModalProps) {
   );
 }
 
-export interface UnpackModalProps {
+export interface OpenCardModalProps {
+  initialCardPath?: string;
   onClose: () => void;
+  onUnpackedAndOpen: (outputDir: string, result: UnpackCardResult) => Promise<void> | void;
   onNotify: (msg: string, tone?: 'ok' | 'err') => void;
 }
 
-export function UnpackModal({onClose, onNotify}: UnpackModalProps) {
+export function OpenCardModal({
+  initialCardPath = '',
+  onClose,
+  onUnpackedAndOpen,
+  onNotify,
+}: OpenCardModalProps) {
   const bridge = useStudioBridge();
-  const [cardPath, setCardPath] = useState('');
-  const [outputDir, setOutputDir] = useState('');
+  const initialClean = cleanDisplayPath(initialCardPath);
+  const [cardPath, setCardPath] = useState(initialClean);
+  const [outputDir, setOutputDir] = useState(() => deriveDefaultUnpackDir(initialClean));
+  const [outputCustomized, setOutputCustomized] = useState(false);
   const [force, setForce] = useState(false);
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [result, setResult] = useState<UnpackCardResult | null>(null);
 
-  const handleUnpack = async () => {
+  const updateCardPath = (nextRaw: string) => {
+    const clean = cleanDisplayPath(nextRaw);
+    setCardPath(clean);
+    if (!outputCustomized || !outputDir.trim()) {
+      setOutputDir(deriveDefaultUnpackDir(clean));
+    }
+  };
+
+  const handleUnpackAndOpen = async () => {
     setRunning(true);
     setError(null);
     try {
@@ -289,38 +345,51 @@ export function UnpackModal({onClose, onNotify}: UnpackModalProps) {
         outputDir: outputDir.trim(),
         force,
       });
-      setResult(res);
-      onNotify(`解包完成：${res.cardInfo.名称}（${res.worldbookFiles} 份世界书文件）`, 'ok');
+      await onUnpackedAndOpen(res.outputDir, res);
+      onNotify(
+        `已解包并打开「${res.cardInfo.名称}」（${res.worldbookFiles} 份世界书文件）`,
+        'ok',
+      );
+      onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : '解包失败');
+      setError(err instanceof Error ? err.message : '解包并打开成品卡失败');
     } finally {
       setRunning(false);
     }
   };
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <div className="modal-backdrop" onClick={running ? undefined : onClose}>
       <div className="modal-card" onClick={e => e.stopPropagation()}>
         <div className="modal-head">
           <h3 style={{display: 'flex', alignItems: 'center', gap: 6}}>
-            <PackageOpen size={16} />
-            <span>解包世界树角色卡</span>
+            <FileArchive size={16} />
+            <span>打开成品卡</span>
           </h3>
-          <button type="button" className="btn icon-btn btn-ghost" onClick={onClose}>
+          <button
+            type="button"
+            className="btn icon-btn btn-ghost"
+            disabled={running}
+            onClick={onClose}
+          >
             <X size={15} />
           </button>
         </div>
 
+        <div className="muted" style={{fontSize: 12}}>
+          将静态校验成品卡世界书哈希并解包到本地目录，完成后自动切换进入可编辑项目工作区。
+        </div>
+
         <div className="form-field">
-          <label className="form-label">成品卡路径（JSON 或 PNG）</label>
+          <label className="form-label">已选成品卡（JSON 或 PNG）</label>
           <div style={{display: 'flex', gap: 6}}>
             <input
               type="text"
               className="input mono"
-              placeholder="输入世界树成品卡 JSON / PNG 路径…"
+              placeholder="选择或输入世界树成品卡 JSON / PNG 路径…"
               value={cardPath}
               disabled={running}
-              onChange={e => setCardPath(e.target.value)}
+              onChange={e => updateCardPath(e.target.value)}
             />
             {bridge.pickPath && (
               <button
@@ -331,7 +400,7 @@ export function UnpackModal({onClose, onNotify}: UnpackModalProps) {
                   void bridge
                     .pickPath?.({kind: 'open-card', defaultPath: cardPath.trim() || undefined})
                     .then(picked => {
-                      if (picked) setCardPath(picked);
+                      if (picked) updateCardPath(picked);
                     })
                     .catch(err => {
                       setError(err instanceof Error ? err.message : '选择成品卡失败');
@@ -346,15 +415,18 @@ export function UnpackModal({onClose, onNotify}: UnpackModalProps) {
         </div>
 
         <div className="form-field">
-          <label className="form-label">解包输出目录</label>
+          <label className="form-label">解包输出目录（默认与成品卡同级）</label>
           <div style={{display: 'flex', gap: 6}}>
             <input
               type="text"
               className="input mono"
-              placeholder="输入本地输出目录路径…"
+              placeholder="输入本地解包输出目录路径…"
               value={outputDir}
               disabled={running}
-              onChange={e => setOutputDir(e.target.value)}
+              onChange={e => {
+                setOutputCustomized(true);
+                setOutputDir(e.target.value);
+              }}
             />
             {bridge.pickPath && (
               <button
@@ -363,9 +435,15 @@ export function UnpackModal({onClose, onNotify}: UnpackModalProps) {
                 disabled={running}
                 onClick={() => {
                   void bridge
-                    .pickPath?.({kind: 'open-directory', defaultPath: outputDir.trim() || undefined})
+                    .pickPath?.({
+                      kind: 'open-directory',
+                      defaultPath: outputDir.trim() || undefined,
+                    })
                     .then(picked => {
-                      if (picked) setOutputDir(picked);
+                      if (picked) {
+                        setOutputCustomized(true);
+                        setOutputDir(cleanDisplayPath(picked));
+                      }
                     })
                     .catch(err => {
                       setError(err instanceof Error ? err.message : '选择输出目录失败');
@@ -379,7 +457,7 @@ export function UnpackModal({onClose, onNotify}: UnpackModalProps) {
           </div>
         </div>
 
-        <label style={{display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12}}>
+        <label className="modal-checkbox-row">
           <input
             type="checkbox"
             checked={force}
@@ -391,36 +469,28 @@ export function UnpackModal({onClose, onNotify}: UnpackModalProps) {
 
         {running && (
           <div className="card" style={{borderColor: 'var(--accent)', fontSize: 12.5}}>
-            正在静态校验成品卡世界书哈希并原子还原目录…
+            正在静态校验成品卡世界书哈希、原子还原目录并载入工作区…
           </div>
         )}
 
-        {error && <div className="card" style={{borderColor: 'var(--err)', color: 'var(--err)'}}>{error}</div>}
-
-        {result && (
-          <div className="card" style={{borderColor: 'var(--accent)', display: 'flex', flexDirection: 'column', gap: 5}}>
-            <strong style={{color: 'var(--accent-text)'}}>
-              解包成功：{result.cardInfo.名称}（{result.cardInfo.卡ID} {result.cardInfo.卡版本}）
-            </strong>
-            <div className="mono" style={{fontSize: 11.5, wordBreak: 'break-all'}}>输出目录：{result.outputDir}</div>
-            <div className="mono" style={{fontSize: 11.5, wordBreak: 'break-all'}}>已核验世界书哈希：{result.worldbookHash}</div>
-            <div className="muted" style={{fontSize: 12}}>
-              格式 {result.format.toUpperCase()} · 世界书 {result.worldbookFiles} 份 ·
-              主题 {result.themeCount} 套 · 共写入 {result.writtenFiles.length} 个文件
-            </div>
+        {error && (
+          <div className="card" style={{borderColor: 'var(--err)', color: 'var(--err)'}}>
+            {error}
           </div>
         )}
 
         <div style={{display: 'flex', justifyContent: 'flex-end', gap: 8}}>
-          <button type="button" className="btn" onClick={onClose}>关闭</button>
+          <button type="button" className="btn" disabled={running} onClick={onClose}>
+            取消
+          </button>
           <button
             type="button"
             className="btn btn-primary"
             disabled={running || !cardPath.trim() || !outputDir.trim()}
-            onClick={() => { void handleUnpack(); }}
+            onClick={() => { void handleUnpackAndOpen(); }}
           >
             <PackageOpen size={13} />
-            <span>{running ? '解包中…' : '执行解包'}</span>
+            <span>{running ? '解包并打开中…' : '解包并打开'}</span>
           </button>
         </div>
       </div>

@@ -4,9 +4,10 @@ Yggdrasill 作者工坊独立桌面应用，采用 **Rust 原生安全 I/O + Web
 
 ## 零 Node.js 运行说明
 
-- 编译完成后的桌面安装包（Linux `.deb` / `.AppImage`、macOS `.app` / `.dmg`、Windows `.exe` NSIS / `.msi`）**不依赖也不探测宿主机 Node.js**，终端用户未安装 Node.js 亦可离线使用全部编辑、实时检查、世界主树/局部关系/如果/上下文预览、外观主题校验、全库快照回滚、一键角色卡打包（`esbuild-wasm`）与成品卡只读/解包能力。
+- 编译完成后的桌面安装包（Linux `.deb` / `.AppImage`、macOS `.app` / `.dmg`、Windows `.exe` NSIS / `.msi`）**不依赖也不探测宿主机 Node.js**，终端用户未安装 Node.js 亦可离线使用全部新建项目（与 `ygg init` 100% 等价）、编辑、实时检查、世界主树/局部关系/如果/上下文预览、外观主题校验、全库快照回滚、一键角色卡打包（`esbuild-wasm`）与「打开成品卡」自动校验解包入库能力。
 - Linux 端文件/目录选择对话框经 `xdg-desktop-portal`（纯 Rust `rfd/xdg-portal` D-Bus 门户）调用系统原生门户，不再调用 `gtk_file_chooser_native_new` 也不依赖 `gtk+3` FileChooser GSettings schema（`org.gtk.Settings.FileChooser`），可在 NixOS / Wayland / Niri / KDE / GNOME 下直接运行无崩溃；macOS 端继续使用原生 `NSOpenPanel` / `NSSavePanel`；Windows 端使用原生文件对话框（`IFileDialog`）与系统 ConPTY 内置终端（按序探测 `pwsh.exe` / `powershell.exe` / `%COMSPEC%` / `cmd.exe`）。
-- 打包所需的 `esbuild.wasm` 与 40 份程序源文件在构建期通过 `npm run prepare:assets` 本地采集并嵌入应用资源，运行期零外链、零 CDN 访问。
+- 打包所需的 `esbuild.wasm` 与 40 份程序源文件在构建期通过 `npm run prepare:assets` 本地采集并嵌入应用资源，运行期前端 CSP 保持严格零外链。
+- 顶栏「Skill 与指南」同步能力采用 **Rust 纯 `rustls`（零 OpenSSL / 零 `native-tls`）单次显式拉取 + 构建期内置离线快照兜底**：仅在用户显式点击同步时发起单次请求，零静默后台联网；写入 `.agents/skills/`（可选 `.claude/skills/`）时严格保护用户自定义 Skill，并将完整官方《作者指南》镜像至项目 `<项目根>/世界树文档/` 供左侧文件树只读查阅（绝不污染 `世界书/` 检查、哈希与打包产物）。
 - 仅在开发或自行源码编译时需要 Node.js >= 20 与 Rust 工具链。
 
 ## 依赖安装（源码开发 / 构建）

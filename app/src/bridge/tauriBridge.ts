@@ -9,9 +9,12 @@ import {
 } from '../engine/studioEngine';
 import {
   StudioBridgeError,
+  type AuthorKitStatus,
   type CheckResult,
   type ContextPreviewParams,
   type ContextPreviewResult,
+  type CreateProjectParams,
+  type CreateProjectResult,
   type FileContent,
   type FileTreeResult,
   type FormatYamlResult,
@@ -28,6 +31,8 @@ import {
   type SnapshotMeta,
   type StudioBridge,
   type StudioTerminalBridge,
+  type SyncAuthorKitParams,
+  type SyncAuthorKitResult,
   type TerminalProfile,
   type TerminalSession,
   type ThemeInspectionResult,
@@ -516,6 +521,27 @@ export function createTauriStudioBridge(): StudioBridge {
         worldbookHash: prepared.worldbookHash,
         writtenFiles: written.writtenFiles,
       };
+    },
+
+    // 原生新建项目脚手架（100% 对齐 cli/init.mjs）
+    createProject(params: CreateProjectParams): Promise<CreateProjectResult> {
+      return invokeTyped<CreateProjectResult>('studio_create_project', {req: params});
+    },
+
+    // 查询官方 Skill 与作者指南同步状态（含构建期内置版本元数据）
+    getAuthorKitStatus(): Promise<AuthorKitStatus> {
+      return invokeTyped<AuthorKitStatus>('studio_get_author_kit_status');
+    },
+
+    // 在线拉取（Rust 纯 rustls）或离线内置快照写入，并刷新当前目录内存镜像（含只读 世界树文档/）
+    async syncAuthorKit(params: SyncAuthorKitParams): Promise<SyncAuthorKitResult> {
+      const result = await invokeTyped<SyncAuthorKitResult>('studio_sync_author_kit', {
+        req: params,
+      });
+      if (engine.getMode() === 'directory') {
+        await reloadDirectoryBundle();
+      }
+      return result;
     },
 
     // 外部目录全库快照与 reflink/clonefile 安全回滚（回滚后刷新内存镜像并重跑检查）

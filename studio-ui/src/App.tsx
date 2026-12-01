@@ -5,17 +5,19 @@ import {
   FileArchive,
   FileText,
   FolderOpen,
+  FolderPlus,
   LayoutGrid,
-  PackageOpen,
   Trees,
   X,
 } from 'lucide-react';
 import {useStudioBridge} from './bridge/context';
 import type {
   CheckResult,
+  CreateProjectResult,
   FileTreeResult,
   HostCapabilities,
   RecentWorkspaceItem,
+  SyncAuthorKitResult,
   ViewSnapshot,
   WorkspaceInfo,
   WorkspaceMode,
@@ -33,7 +35,9 @@ import {LeftSidebar} from './components/LeftSidebar';
 import {RightSidebar} from './components/RightSidebar';
 import {YamlEditor} from './components/YamlEditor';
 import {BottomTerminalPanel} from './components/BottomTerminalPanel';
-import {PackModal, UnpackModal} from './components/PackUnpackModals';
+import {OpenCardModal, PackModal} from './components/PackUnpackModals';
+import {NewProjectModal} from './components/NewProjectModal';
+import {AuthorKitModal} from './components/AuthorKitModal';
 import {QuickOpenModal} from './components/QuickOpenModal';
 import {WorldTreeView} from './components/views/WorldTreeView';
 import {LocalRelationsView} from './components/views/LocalRelationsView';
@@ -89,7 +93,9 @@ export function StudioApp() {
   const [externalChanged, setExternalChanged] = useState<Record<string, ExternalChangeState>>({});
 
   const [showPackModal, setShowPackModal] = useState(false);
-  const [showUnpackModal, setShowUnpackModal] = useState(false);
+  const [openCardPath, setOpenCardPath] = useState<string | null>(null);
+  const [showNewProjectModal, setShowNewProjectModal] = useState(false);
+  const [showAuthorKitModal, setShowAuthorKitModal] = useState(false);
   const [showQuickOpen, setShowQuickOpen] = useState(false);
   const [savingPath, setSavingPath] = useState<string | null>(null);
   const [formattingPath, setFormattingPath] = useState<string | null>(null);
@@ -268,10 +274,64 @@ export function StudioApp() {
     }
   }, [bridge, notify, refreshWorkspace, resetTabsForWorkspaceSwitch]);
 
+  const handleTriggerOpenCard = useCallback(async () => {
+    if (bridge.pickPath) {
+      try {
+        const picked = await bridge.pickPath({kind: 'open-card'});
+        if (!picked) return;
+        setOpenCardPath(picked);
+      } catch (error) {
+        notify(error instanceof Error ? error.message : '选择成品卡失败', 'err');
+      }
+      return;
+    }
+    setOpenCardPath('');
+  }, [bridge, notify]);
+
+  const handleUnpackedAndOpen = useCallback(async (outputDir: string) => {
+    if (!bridge.openWorkspacePath) return;
+    await bridge.openWorkspacePath(outputDir, 'directory');
+    resetTabsForWorkspaceSwitch();
+    await refreshWorkspace();
+  }, [bridge, refreshWorkspace, resetTabsForWorkspaceSwitch]);
+
+  const handleProjectCreated = useCallback(
+    async (
+      created: CreateProjectResult,
+      syncResult: SyncAuthorKitResult | null,
+      syncError: string | null,
+    ) => {
+      resetTabsForWorkspaceSwitch();
+      await refreshWorkspace();
+      const folderName = created.projectDir.split(/[\\/]/).filter(Boolean).at(-1) ?? created.projectDir;
+      if (syncResult) {
+        const sourceText = syncResult.fallbackUsed
+          ? `内置离线版 v${syncResult.version}（在线拉取失败已自动回退）`
+          : syncResult.source === 'online'
+            ? 'GitHub 最新版'
+            : `内置离线版 v${syncResult.version}`;
+        notify(
+          `已创建并打开「${folderName}」，并同步 ${syncResult.skillCount} 个 Skill 与 ${syncResult.docCount} 份文档（${sourceText}）`,
+          'ok',
+        );
+      } else if (syncError) {
+        notify(`已创建并打开「${folderName}」，但同步 Skill 与指南失败：${syncError}`, 'err');
+      } else {
+        notify(`已创建并打开新建项目：${folderName}`, 'ok');
+      }
+    },
+    [notify, refreshWorkspace, resetTabsForWorkspaceSwitch],
+  );
+
   const handleOpenRecent = useCallback(async (item: RecentWorkspaceItem) => {
+    // 方案 A：旧 recent.json 中残留的成品卡条目自动引导至解包弹窗，不再进入桌面只读成品卡模式
+    if (item.mode === 'card') {
+      setOpenCardPath(item.path);
+      return;
+    }
     if (!bridge.openWorkspacePath) return;
     try {
-      const ws = await bridge.openWorkspacePath(item.path, item.mode);
+      const ws = await bridge.openWorkspacePath(item.path, 'directory');
       resetTabsForWorkspaceSwitch();
       await refreshWorkspace();
       notify(`已切换工作区：${ws.projectName}`, 'ok');
@@ -534,6 +594,9 @@ export function StudioApp() {
   }, [openView]);
 
   const canSwitchWorkspace = Boolean(capabilities?.canPickDirectory && bridge.pickWorkspace);
+  const canCreateProject = Boolean(capabilities?.canCreateProject && bridge.createProject);
+  const canOpenCard = Boolean(capabilities?.canUnpack);
+  const canSyncAuthorKit = Boolean(capabilities?.canSyncAuthorKit && bridge.syncAuthorKit);
   const activeExternalChange = activeTab?.kind === 'file' ? externalChanged[activeTab.path] : undefined;
 
   return (
@@ -549,15 +612,17 @@ export function StudioApp() {
         showBottom={showBottom}
         recentWorkspaces={recentWorkspaces}
         canSwitchWorkspace={canSwitchWorkspace}
-        onPickWorkspace={canSwitchWorkspace ? mode => { void handlePickWorkspace(mode); } : undefined}
-        onOpenRecent={bridge.openWorkspacePath ? item => { void handleOpenRecent(item); } : undefined}
+        onOpenNewProject={canCreateProject ? () => setShowNewProjectModal(true) : undefined}
+        onOpenDirectory={canSwitchWorkspace ? () => { void handlePickWorkspace('directory'); } : undefined}
+        onOpenCard={canOpenCard ? () => { void handleTriggerOpenCard(); } : undefined}
+        onOpenRecent={bridge.openWorkspacePath || canOpenCard ? item => { void handleOpenRecent(item); } : undefined}
+        onOpenAuthorKit={canSyncAuthorKit ? () => setShowAuthorKitModal(true) : undefined}
         onToggleTheme={() => setTheme(t => (t === 'dark' ? 'light' : 'dark'))}
         onToggleLeft={() => setShowLeft(v => !v)}
         onToggleRight={() => setShowRight(v => !v)}
         onToggleBottom={() => setShowBottom(v => !v)}
         onOpenView={openView}
         onOpenPack={() => setShowPackModal(true)}
-        onOpenUnpack={() => setShowUnpackModal(true)}
         onOpenQuickOpen={() => setShowQuickOpen(true)}
         onRefresh={() => {
           void refreshWorkspace();
@@ -586,44 +651,44 @@ export function StudioApp() {
                   <Trees size={28} style={{color: 'var(--accent)'}} />
                   <h2>Yggdrasill 作者工坊</h2>
                   <p className="muted">
-                    打开本地世界书目录开始编辑与诊断，或以只读模式检查世界树成品卡。
+                    新建世界书项目、打开本地项目目录开始编辑与诊断，或打开成品卡解包还原为本地项目。
                   </p>
                 </div>
 
                 <div className="welcome-actions">
-                  {canSwitchWorkspace && (
-                    <>
-                      <button
-                        type="button"
-                        className="btn btn-primary"
-                        onClick={() => { void handlePickWorkspace('directory'); }}
-                      >
-                        <FolderOpen size={14} />
-                        <span>打开世界书目录</span>
-                      </button>
-                      <button
-                        type="button"
-                        className="btn"
-                        onClick={() => { void handlePickWorkspace('card'); }}
-                      >
-                        <FileArchive size={14} />
-                        <span>打开成品卡（只读）</span>
-                      </button>
-                    </>
+                  {canCreateProject && (
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      onClick={() => setShowNewProjectModal(true)}
+                    >
+                      <FolderPlus size={14} />
+                      <span>新建项目</span>
+                    </button>
                   )}
-                  {capabilities?.canUnpack && (
+                  {canSwitchWorkspace && (
+                    <button
+                      type="button"
+                      className={canCreateProject ? 'btn' : 'btn btn-primary'}
+                      onClick={() => { void handlePickWorkspace('directory'); }}
+                    >
+                      <FolderOpen size={14} />
+                      <span>打开项目目录</span>
+                    </button>
+                  )}
+                  {canOpenCard && (
                     <button
                       type="button"
                       className="btn"
-                      onClick={() => setShowUnpackModal(true)}
+                      onClick={() => { void handleTriggerOpenCard(); }}
                     >
-                      <PackageOpen size={14} />
-                      <span>解包成品卡</span>
+                      <FileArchive size={14} />
+                      <span>打开成品卡</span>
                     </button>
                   )}
                 </div>
 
-                {recentWorkspaces.length > 0 && bridge.openWorkspacePath && (
+                {recentWorkspaces.length > 0 && (bridge.openWorkspacePath || canOpenCard) && (
                   <div className="welcome-recent">
                     <div className="welcome-recent-title">
                       <Clock size={13} />
@@ -641,7 +706,7 @@ export function StudioApp() {
                           <div className="welcome-recent-head">
                             <strong>{item.name}</strong>
                             <span className={item.mode === 'card' ? 'badge badge-warn' : 'badge badge-accent'}>
-                              {item.mode === 'card' ? '成品卡' : '目录'}
+                              {item.mode === 'card' ? '成品卡（将解包）' : '目录'}
                             </span>
                           </div>
                           <div className="mono muted welcome-recent-path">{item.path}</div>
@@ -751,7 +816,11 @@ export function StudioApp() {
                   content={activeTab.content}
                   dirty={activeTab.content !== activeTab.savedContent}
                   readonly={activeTab.readonly || Boolean(workspace?.readonly)}
-                  readonlyReason={workspace?.readonlyReason}
+                  readonlyReason={
+                    activeTab.path.startsWith('世界树文档/')
+                      ? '「世界树文档/」为同步的只读参考文档，供查阅作者指南与写作规范，不可直接编辑。'
+                      : workspace?.readonlyReason
+                  }
                   theme={theme}
                   issues={activeFileIssues}
                   jumpToLine={activeTab.jumpToLine}
@@ -837,9 +906,30 @@ export function StudioApp() {
         />
       )}
 
-      {showUnpackModal && (
-        <UnpackModal
-          onClose={() => setShowUnpackModal(false)}
+      {openCardPath !== null && (
+        <OpenCardModal
+          initialCardPath={openCardPath}
+          onClose={() => setOpenCardPath(null)}
+          onUnpackedAndOpen={outputDir => handleUnpackedAndOpen(outputDir)}
+          onNotify={notify}
+        />
+      )}
+
+      {showNewProjectModal && (
+        <NewProjectModal
+          capabilities={capabilities}
+          onClose={() => setShowNewProjectModal(false)}
+          onProjectCreated={(created, syncResult, syncError) =>
+            handleProjectCreated(created, syncResult, syncError)
+          }
+        />
+      )}
+
+      {showAuthorKitModal && (
+        <AuthorKitModal
+          workspace={workspace}
+          onClose={() => setShowAuthorKitModal(false)}
+          onSynced={refreshWorkspace}
           onNotify={notify}
         />
       )}

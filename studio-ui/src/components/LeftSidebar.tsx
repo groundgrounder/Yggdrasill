@@ -1,5 +1,6 @@
 import {useMemo, useState} from 'react';
 import {
+  BookOpen,
   ChevronDown,
   ChevronRight,
   FileText,
@@ -236,6 +237,7 @@ export function LeftSidebar({
           ) : (
             fileTree.semantic.map(group => {
               const collapsed = collapsedGroups.has(group.name);
+              const isReferenceDocs = group.name === '世界树文档';
               const groupErrors = group.items.reduce((sum, item) => sum + getSemanticItemStats(item).errors, 0);
               const groupHints = group.items.reduce((sum, item) => sum + getSemanticItemStats(item).hints, 0);
               return (
@@ -244,13 +246,16 @@ export function LeftSidebar({
                     type="button"
                     className="tree-group-header"
                     onClick={() => toggleGroup(group.name)}
+                    title={isReferenceDocs ? '同步的只读作者指南与规范参考文档（不参与世界书检查与打包）' : group.name}
                   >
                     <span className="tree-row-main">
                       {collapsed ? <ChevronRight size={13} /> : <ChevronDown size={13} />}
+                      {isReferenceDocs && <BookOpen size={12} />}
                       <span>{group.name}</span>
                     </span>
                     <span className="dot-indicators">
                       {renderDots({errors: groupErrors, hints: groupHints})}
+                      {isReferenceDocs && <span className="badge badge-info" style={{fontSize: 10, padding: '0 5px'}}>只读</span>}
                       <span className="muted" style={{fontSize: 11}}>{group.count}</span>
                     </span>
                   </button>

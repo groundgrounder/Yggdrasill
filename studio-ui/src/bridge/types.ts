@@ -9,6 +9,8 @@ export interface HostCapabilities {
   canPack: boolean;
   canUnpack: boolean;
   canPickDirectory: boolean;
+  canCreateProject?: boolean;
+  canSyncAuthorKit?: boolean;
 }
 
 export type WorkspaceMode = 'directory' | 'card';
@@ -56,7 +58,8 @@ export type SemanticGroupName =
   | '事件'
   | '开局与世界线'
   | '卡面与外观'
-  | '其他';
+  | '其他'
+  | '世界树文档';
 
 export interface SemanticItem {
   id: string;
@@ -627,6 +630,73 @@ export interface PickPathOptions {
   defaultPath?: string;
 }
 
+export interface CalendarConfig {
+  prefix: string;
+  yearDigits: number;
+  months: number;
+  daysPerMonth: number;
+}
+
+export interface CreateProjectParams {
+  projectDir: string;
+  calendar?: Partial<CalendarConfig>;
+  force?: boolean;
+}
+
+export interface CreateProjectResult {
+  projectDir: string;
+  worldbookDir: string;
+  calendar: CalendarConfig;
+  createdDirs: string[];
+  writtenFiles: string[];
+  summary: string;
+}
+
+export type AuthorKitSyncMode = 'online' | 'bundled' | 'online_with_fallback';
+
+export interface AuthorKitManifest {
+  source: 'online' | 'bundled';
+  version: string;
+  syncedAt: string;
+  skillCount: number;
+  skillFileCount: number;
+  docCount: number;
+  syncClaudeSkills: boolean;
+  managedSkillEntries: string[];
+  managedDocFiles: string[];
+}
+
+export interface AuthorKitStatus {
+  hasWorkspace: boolean;
+  projectRoot: string | null;
+  bundledVersion: string;
+  bundledBuiltDate: string;
+  bundledSkillCount: number;
+  bundledSkillFileCount: number;
+  bundledDocCount: number;
+  installed: AuthorKitManifest | null;
+}
+
+export interface SyncAuthorKitParams {
+  mode: AuthorKitSyncMode;
+  syncClaudeSkills?: boolean;
+}
+
+export interface SyncAuthorKitResult {
+  ok: boolean;
+  source: 'online' | 'bundled';
+  version: string;
+  syncedAt: string;
+  skillCount: number;
+  skillFileCount: number;
+  docCount: number;
+  syncClaudeSkills: boolean;
+  targetPaths: string[];
+  fallbackUsed: boolean;
+  onlineError?: string | null;
+  manifest: AuthorKitManifest;
+}
+
 export interface StudioTerminalBridge {
   spawn(options?: {
     cols?: number;
@@ -685,6 +755,11 @@ export interface StudioBridge {
   // 4. 打包与解包
   packCard(options?: PackCardOptions): Promise<PackCardResult>;
   unpackCard(params: UnpackCardParams): Promise<UnpackCardResult>;
+
+  // 4.5 新建项目与官方 Skill / 作者指南同步
+  createProject?(params: CreateProjectParams): Promise<CreateProjectResult>;
+  getAuthorKitStatus?(): Promise<AuthorKitStatus>;
+  syncAuthorKit?(params: SyncAuthorKitParams): Promise<SyncAuthorKitResult>;
 
   // 5. 会话快照、改动审阅与安全回滚
   createSnapshot(label?: string): Promise<SnapshotMeta>;

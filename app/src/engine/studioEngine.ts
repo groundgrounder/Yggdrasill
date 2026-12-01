@@ -83,6 +83,8 @@ export interface RustWorkspaceBundle {
   hasAppearance: boolean;
   hasSettings: boolean;
   files: RustBundleFileEntry[];
+  directories?: string[];
+  referenceDocs?: RustBundleFileEntry[];
 }
 
 export interface UnpackedFileWritePayload {
@@ -103,6 +105,9 @@ export interface PreparedUnpackData {
 }
 
 function classifySemanticGroup(relPath: string): SemanticGroupName {
+  if (relPath.startsWith('世界树文档/')) {
+    return '世界树文档';
+  }
   if (relPath === '卡面.yaml' || relPath === 'yggdrasill.yaml' || relPath.startsWith('外观/')) {
     return '卡面与外观';
   }
@@ -175,7 +180,7 @@ function buildDirectoryTree(files: FileEntry[]): DirectoryNode[] {
 
 function buildSemanticTree(files: FileEntry[]): SemanticGroup[] {
   const buckets = new Map<SemanticGroupName, FileEntry[]>(
-    SEMANTIC_ORDER.map(name => [name, []]),
+    [...SEMANTIC_ORDER, '世界树文档' as SemanticGroupName].map(name => [name, []]),
   );
   for (const entry of files) {
     buckets.get(entry.group)?.push(entry);
@@ -282,6 +287,51 @@ function buildSemanticTree(files: FileEntry[]): SemanticGroup[] {
     });
   }
 
+  // 仅当项目存在同步的只读参考文档时追加「世界树文档」分组（不影响无文档项目的 8 组结构）
+  const refDocFiles = buckets.get('世界树文档') ?? [];
+  if (refDocFiles.length > 0) {
+    const topItems: SemanticItem[] = [];
+    const subFolders = new Map<string, FileEntry[]>();
+    for (const f of refDocFiles) {
+      const sub = f.path.replace(/^世界树文档\//, '');
+      const slashIdx = sub.indexOf('/');
+      if (slashIdx === -1) {
+        topItems.push({
+          id: f.path,
+          label: sub,
+          path: f.path,
+          kind: 'file',
+          badge: '只读',
+        });
+      } else {
+        const folder = sub.slice(0, slashIdx);
+        if (!subFolders.has(folder)) subFolders.set(folder, []);
+        subFolders.get(folder)!.push(f);
+      }
+    }
+    const folderItems: SemanticItem[] = [...subFolders.entries()]
+      .sort((a, b) => codepointCompare(a[0], b[0]))
+      .map(([folder, listFiles]) => ({
+        id: `doc-folder:${folder}`,
+        label: folder,
+        kind: 'folder',
+        path: null,
+        badge: `${listFiles.length}`,
+        children: listFiles.map(f => ({
+          id: f.path,
+          label: f.path.replace(`世界树文档/${folder}/`, ''),
+          path: f.path,
+          kind: 'file',
+          badge: '只读',
+        })),
+      }));
+    semantic.push({
+      name: '世界树文档',
+      count: refDocFiles.length,
+      items: [...topItems, ...folderItems],
+    });
+  }
+
   return semantic;
 }
 
@@ -305,7 +355,8 @@ function normalizeRelPath(rawPath: string): string {
     trimmed === '卡面.yaml' ||
     trimmed === 'yggdrasill.yaml' ||
     trimmed.startsWith('外观/') ||
-    trimmed.startsWith('世界书/')
+    trimmed.startsWith('世界书/') ||
+    trimmed.startsWith('世界树文档/')
   ) {
     return trimmed;
   }
@@ -501,6 +552,9 @@ interface ActiveWorkspace {
   bundleTemplates: Record<string, string> | null;
   filesMap: Map<string, string>;
   shaMap: Map<string, string>;
+  directories: Set<string>;
+  referenceDocsMap: Map<string, string>;
+  referenceDocsShaMap: Map<string, string>;
   dataFs: any;
   dataPath: any;
 }
@@ -566,7 +620,108 @@ export class StudioEngine {
       memFiles[`${RUNTIME_ROOT}/${relPath}`] = text;
     }
     const mem = createCardMemFs(memFiles);
-    ws.dataFs = mem.fs;
+
+    if (ws.directories.size > 0) {
+      const extraDirs = new Set<string>([RUNTIME_ROOT]);
+      const extraChildren = new Map<string, Set<string>>();
+      const addDirPath = (fullDir: string) => {
+        let cur = mem.path.resolve(fullDir);
+        while (cur && !extraDirs.has(cur)) {
+          extraDirs.add(cur);
+          const parent = mem.path.dirname(cur);
+          const base = mem.path.basename(cur);
+          if (parent && parent !== cur && base) {
+            if (!extraChildren.has(parent)) extraChildren.set(parent, new Set());
+            extraChildren.get(parent)!.add(base);
+          }
+          if (parent === cur) break;
+          cur = parent;
+        }
+      };
+      for (const dirRel of ws.directories) {
+        const clean = dirRel.replace(/^\/+|\/+$/g, '');
+        if (!clean || clean.startsWith('世界树文档')) continue;
+        addDirPath(`${RUNTIME_ROOT}/${clean}`);
+      }
+
+      const baseFs = mem.fs;
+      const notFound = (p: string) => {
+        const err = new Error(`ENOENT: ${p}`) as Error & {code?: string};
+        err.code = 'ENOENT';
+        return err;
+      };
+      ws.dataFs = {
+        ...baseFs,
+        async readdir(directory: string, options?: {withFileTypes?: boolean}) {
+          const key = mem.path.resolve(directory);
+          const merged = new Map<
+            string,
+            {name: string; isFile: () => boolean; isDirectory: () => boolean; isSymbolicLink: () => boolean}
+          >();
+          let found = false;
+          try {
+            const raw = await baseFs.readdir(key, {withFileTypes: true});
+            found = true;
+            for (const entry of raw) {
+              merged.set(entry.name, entry);
+            }
+          } catch (err: any) {
+            if (err?.code !== 'ENOENT') throw err;
+          }
+          if (extraDirs.has(key)) {
+            found = true;
+            for (const name of extraChildren.get(key) ?? []) {
+              if (!merged.has(name)) {
+                merged.set(name, {
+                  name,
+                  isFile: () => false,
+                  isDirectory: () => true,
+                  isSymbolicLink: () => false,
+                });
+              }
+            }
+          }
+          if (!found) throw notFound(key);
+          const entries = [...merged.values()].sort((a, b) => codepointCompare(a.name, b.name));
+          if (options && typeof options === 'object' && options.withFileTypes === true) {
+            return entries;
+          }
+          return entries.map(e => e.name);
+        },
+        async access(target: string) {
+          const key = mem.path.resolve(target);
+          if (extraDirs.has(key)) return undefined;
+          return baseFs.access(target);
+        },
+        async stat(target: string) {
+          const key = mem.path.resolve(target);
+          try {
+            return await baseFs.stat(target);
+          } catch (err: any) {
+            if (err?.code === 'ENOENT' && extraDirs.has(key)) {
+              return {
+                isFile: () => false,
+                isDirectory: () => true,
+                isSymbolicLink: () => false,
+                size: 0,
+              };
+            }
+            throw err;
+          }
+        },
+        async lstat(target: string) {
+          return ws.dataFs.stat(target);
+        },
+        async realpath(target: string) {
+          const key = mem.path.resolve(target);
+          if (extraDirs.has(key)) return key;
+          return baseFs.realpath(target);
+        },
+      };
+    } else {
+      ws.dataFs = mem.fs;
+    }
+
     ws.dataPath = mem.path;
     ws.hasFace = ws.filesMap.has('卡面.yaml');
     ws.hasSettings = ws.filesMap.has('yggdrasill.yaml');
@@ -580,8 +735,19 @@ export class StudioEngine {
     const filesMap = new Map<string, string>();
     const shaMap = new Map<string, string>();
     for (const entry of bundle.files) {
+      if (entry.path.startsWith('世界树文档/')) continue;
       filesMap.set(entry.path, entry.content);
       shaMap.set(entry.path, entry.sha256);
+    }
+    const directories = new Set<string>(
+      (bundle.directories ?? []).filter(d => typeof d === 'string' && d.startsWith('世界书')),
+    );
+    const referenceDocsMap = new Map<string, string>();
+    const referenceDocsShaMap = new Map<string, string>();
+    for (const doc of bundle.referenceDocs ?? []) {
+      if (!doc.path.startsWith('世界树文档/')) continue;
+      referenceDocsMap.set(doc.path, doc.content);
+      referenceDocsShaMap.set(doc.path, doc.sha256);
     }
     const ws: ActiveWorkspace = {
       mode: 'directory',
@@ -600,6 +766,9 @@ export class StudioEngine {
       bundleTemplates: null,
       filesMap,
       shaMap,
+      directories,
+      referenceDocsMap,
+      referenceDocsShaMap,
       dataFs: null,
       dataPath: null,
     };
@@ -689,6 +858,9 @@ export class StudioEngine {
       bundleTemplates,
       filesMap,
       shaMap,
+      directories: new Set(),
+      referenceDocsMap: new Map(),
+      referenceDocsShaMap: new Map(),
       dataFs: mem.fs,
       dataPath: mem.path,
     };
@@ -709,6 +881,13 @@ export class StudioEngine {
       );
     }
     const canonical = normalizeRelPath(relPath);
+    if (canonical.startsWith('世界树文档/')) {
+      throw new StudioBridgeError(
+        '「世界树文档/」为同步的只读参考文档，不支持直接编辑',
+        403,
+        'studio.readonly_doc',
+      );
+    }
     ws.filesMap.set(canonical, content);
     ws.shaMap.set(canonical, sha256 ?? digest(content));
     this.rebuildDirectoryMemFs(ws);
@@ -832,7 +1011,7 @@ export class StudioEngine {
 
   listFiles(): FileTreeResult {
     const ws = this.requireActive();
-    const entries: FileEntry[] = [...ws.filesMap.entries()]
+    const userEntries: FileEntry[] = [...ws.filesMap.entries()]
       .sort((a, b) => codepointCompare(a[0], b[0]))
       .map(([relPath, text]) => ({
         path: relPath,
@@ -841,6 +1020,16 @@ export class StudioEngine {
         size: Buffer.byteLength(text, 'utf8'),
         readonly: ws.readonly,
       }));
+    const refDocEntries: FileEntry[] = [...ws.referenceDocsMap.entries()]
+      .sort((a, b) => codepointCompare(a[0], b[0]))
+      .map(([relPath, text]) => ({
+        path: relPath,
+        name: relPath.split('/').at(-1) ?? relPath,
+        group: '世界树文档' as const,
+        size: Buffer.byteLength(text, 'utf8'),
+        readonly: true,
+      }));
+    const entries = [...userEntries, ...refDocEntries];
     return {
       semantic: buildSemanticTree(entries),
       tree: buildDirectoryTree(entries),
@@ -851,6 +1040,18 @@ export class StudioEngine {
   readFile(relPath: string): FileContent {
     const ws = this.requireActive();
     const canonical = normalizeRelPath(relPath);
+    if (canonical.startsWith('世界树文档/')) {
+      const docContent = ws.referenceDocsMap.get(canonical);
+      if (docContent === undefined) {
+        throw new StudioBridgeError(`参考文档不存在：${canonical}`, 404, 'file.not_found');
+      }
+      return {
+        path: canonical,
+        content: docContent,
+        sha256: ws.referenceDocsShaMap.get(canonical) ?? digest(docContent),
+        readonly: true,
+      };
+    }
     const content = ws.filesMap.get(canonical);
     if (content === undefined) {
       throw new StudioBridgeError(`文件不存在：${canonical}`, 404, 'file.not_found');
@@ -916,6 +1117,13 @@ export class StudioEngine {
     let libraries: Record<string, unknown> = {};
     if (isText(relPath)) {
       const canonical = normalizeRelPath(relPath);
+      if (canonical.startsWith('世界树文档/')) {
+        throw new StudioBridgeError(
+          '「世界树文档/」为只读参考文档，不支持格式化',
+          403,
+          'studio.readonly_doc',
+        );
+      }
       if (canonical.startsWith('世界书/')) {
         const sub = canonical.slice('世界书/'.length);
         const libText = ws.filesMap.get('世界书/设定/条目库.yaml');
