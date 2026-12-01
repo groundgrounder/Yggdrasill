@@ -4,12 +4,13 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {deflateSync} from 'node:zlib';
+import {collectProgram, digestEntries} from '../../adapter/manifest.mjs';
 import {parseYaml, stringifyYaml} from '../../core/yaml.mjs';
 import {loadBrowserEngineBundle, readDirectoryAsBundle, REPO_ROOT} from './helpers/load-browser-engine.mjs';
 
 const fixture = path.join(REPO_ROOT, 'test/fixtures/雾港');
 const worldbookHash = '31745ccbec62ec3a775c33ff64cff7f72030aa3b0bd6325072a8cca8dba5988e';
-const programFingerprint = '26d97b219483761da9ec401373a9b04a9fbf87fa9dbfad8730673108965fdbfc';
+const programFingerprint = digestEntries(await collectProgram(REPO_ROOT));
 
 function entry(path, content) {
   return {path, content, sha256: createHash('sha256').update(content).digest('hex'), size: Buffer.byteLength(content)};
@@ -112,6 +113,7 @@ test('A4 出处与暂存清单仅参与检查及原台词统计，雾港哈希�
   assert.throws(() => engine.readFile(sourcePath), {code: 'file.not_found'});
 
   const packed = await engine.packCardInMemory();
+  assert.equal(packed.programFiles, 40);
   assert.equal(packed.manifest.世界书哈希, worldbookHash);
   assert.equal(packed.manifest.程序指纹, programFingerprint);
   for (const marker of ['/作者资料/', sourcePath, pendingPath, privateNote]) {

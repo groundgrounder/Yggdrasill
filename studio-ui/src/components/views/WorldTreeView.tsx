@@ -1,4 +1,4 @@
-import {useMemo, useState} from 'react';
+import {useId, useMemo, useState} from 'react';
 import {
   CalendarRange,
   ChevronDown,
@@ -51,6 +51,7 @@ export function WorldTreeView({
   onNotify,
 }: WorldTreeViewProps) {
   const bridge = useStudioBridge();
+  const svgMarkerBaseId = useId().replace(/[^a-zA-Z0-9_-]/g, '');
   const [viewMode, setViewMode] = useState<WorldTreeMode>('timeline');
   const [query, setQuery] = useState('');
   const [roleFilter, setRoleFilter] = useState('');
@@ -424,6 +425,16 @@ export function WorldTreeView({
             </button>
           </div>
           <div className="timeline-control-actions">
+            <div className="timeline-legend" aria-label="连线图例">
+              <span className="timeline-legend-item">
+                <span className="timeline-legend-swatch main" aria-hidden="true" />
+                <span>主干</span>
+              </span>
+              <span className="timeline-legend-item">
+                <span className="timeline-legend-swatch branch" aria-hidden="true" />
+                <span>分支</span>
+              </span>
+            </div>
             <span className="badge">
               纪年：{timelineLayout.calendar.prefix || '默认'} · {timelineLayout.calendar.yearDays} 天/年
             </span>
@@ -609,7 +620,14 @@ export function WorldTreeView({
                   ))}
                 </div>
 
-                {timelineLayout.lanes.map(lane => (
+                {timelineLayout.lanes.map((lane, laneIdx) => {
+                  const laneHasSelected =
+                    selectedEventId !== null
+                    && lane.items.some(it => it.event.事件ID === selectedEventId);
+                  const markerMainId = `${svgMarkerBaseId}-l${laneIdx}-main`;
+                  const markerBranchId = `${svgMarkerBaseId}-l${laneIdx}-branch`;
+                  const markerMergeId = `${svgMarkerBaseId}-l${laneIdx}-merge`;
+                  return (
                   <div
                     key={lane.id}
                     className={lane.collapsed ? 'timeline-lane collapsed' : 'timeline-lane'}
@@ -673,69 +691,166 @@ export function WorldTreeView({
                           </div>
                         )
                       ) : lane.items.length > 0 ? (
-                        lane.items.map(item => {
-                          const ev = item.event;
-                          const isSelected = selectedEventId === ev.事件ID;
-                          const evTitle = safeDisplayText(ev.事件标题, safeDisplayText(ev.事件ID));
-                          const evStatus = safeDisplayText(ev.结构?.状态, ev.结构?.可达 ? '可达' : '不可达');
-                          const metaLine = [safeDisplayText(ev.主类型), ...safeStringList(ev.标签)].filter(Boolean).join(' · ') || '未分类';
-                          return (
-                            <div key={ev.事件ID}>
-                              <button
-                                type="button"
-                                className={
-                                  isSelected
-                                    ? 'timeline-event-card selected'
-                                    : ev.结构?.可达
-                                      ? 'timeline-event-card'
-                                      : 'timeline-event-card unreachable'
-                                }
-                                style={{
-                                  left: item.x,
-                                  top: item.top,
-                                  width: item.cardWidth,
-                                  height: item.cardHeight,
-                                }}
-                                aria-label={`${evTitle}，${formatEventTimeSpan(ev)}`}
-                                onClick={() => setSelectedEventId(ev.事件ID)}
-                              >
-                                <div className="timeline-event-card-head">
-                                  <strong className="timeline-event-title">{evTitle}</strong>
-                                  <span
-                                    className={
-                                      ev.结构?.可达
-                                        ? 'badge badge-accent timeline-event-badge'
-                                        : 'badge badge-warn timeline-event-badge'
-                                    }
-                                  >
-                                    {evStatus}
-                                  </span>
-                                </div>
-                                <div className="timeline-event-time mono">
-                                  {formatEventTimeSpan(ev)}
-                                </div>
-                                <div className="timeline-event-meta">
-                                  {metaLine}
-                                </div>
-                              </button>
-                              <div
-                                className={
-                                  isSelected
-                                    ? 'timeline-event-span selected'
-                                    : ev.结构?.可达
-                                      ? 'timeline-event-span'
-                                      : 'timeline-event-span unreachable'
-                                }
-                                style={{
-                                  left: item.x,
-                                  top: item.spanTop,
-                                  width: item.spanWidth,
-                                }}
-                                title={`时间跨度：${formatEventTimeSpan(ev)}`}
-                              />
-                            </div>
-                          );
-                        })
+                        <>
+                          {lane.edges.length > 0 && (
+                            <svg
+                              className="timeline-lane-edges"
+                              width={timelineLayout.totalWidth}
+                              height={lane.height}
+                              aria-hidden="true"
+                            >
+                              <defs>
+                                <marker
+                                  id={markerMainId}
+                                  markerWidth="8"
+                                  markerHeight="8"
+                                  refX="7.2"
+                                  refY="3.5"
+                                  orient="auto"
+                                  markerUnits="userSpaceOnUse"
+                                >
+                                  <path d="M 0 0.75 L 7.5 3.5 L 0 6.25 z" className="timeline-edge-marker-main" />
+                                </marker>
+                                <marker
+                                  id={markerBranchId}
+                                  markerWidth="8"
+                                  markerHeight="8"
+                                  refX="7.2"
+                                  refY="3.5"
+                                  orient="auto"
+                                  markerUnits="userSpaceOnUse"
+                                >
+                                  <path d="M 0 0.75 L 7.5 3.5 L 0 6.25 z" className="timeline-edge-marker-branch" />
+                                </marker>
+                                <marker
+                                  id={markerMergeId}
+                                  markerWidth="8"
+                                  markerHeight="8"
+                                  refX="7.2"
+                                  refY="3.5"
+                                  orient="auto"
+                                  markerUnits="userSpaceOnUse"
+                                >
+                                  <path d="M 0 0.75 L 7.5 3.5 L 0 6.25 z" className="timeline-edge-marker-merge" />
+                                </marker>
+                              </defs>
+                              {lane.edges.map(edge => {
+                                const isConnected =
+                                  selectedEventId !== null
+                                  && (edge.fromId === selectedEventId || edge.toId === selectedEventId);
+                                const isDimmed = laneHasSelected && !isConnected;
+                                const markerId =
+                                  edge.kind === 'branch'
+                                    ? markerBranchId
+                                    : edge.kind === 'merge'
+                                      ? markerMergeId
+                                      : markerMainId;
+                                const edgeClass = [
+                                  'timeline-edge-path',
+                                  `timeline-edge-${edge.kind}`,
+                                  isConnected ? 'highlighted' : '',
+                                  isDimmed ? 'dimmed' : '',
+                                ].filter(Boolean).join(' ');
+                                return (
+                                  <g key={edge.id}>
+                                    <path
+                                      d={edge.d}
+                                      className={edgeClass}
+                                      markerEnd={`url(#${markerId})`}
+                                    >
+                                      <title>
+                                        {edge.fromId} → {edge.toId}
+                                        {edge.branchLabel ? `（分支：${edge.branchLabel}）` : ''}
+                                      </title>
+                                    </path>
+                                    {edge.branchLabel && (
+                                      <text
+                                        x={Math.max(edge.start.x + 8, edge.end.x - 10)}
+                                        y={edge.end.y - 7}
+                                        textAnchor="end"
+                                        className={isDimmed ? 'timeline-edge-label dimmed' : 'timeline-edge-label'}
+                                      >
+                                        {edge.branchLabel}
+                                      </text>
+                                    )}
+                                  </g>
+                                );
+                              })}
+                            </svg>
+                          )}
+                          {lane.items.map(item => {
+                            const ev = item.event;
+                            const isSelected = selectedEventId === ev.事件ID;
+                            const evTitle = safeDisplayText(ev.事件标题, safeDisplayText(ev.事件ID));
+                            const evStatus = safeDisplayText(ev.结构?.状态, ev.结构?.可达 ? '可达' : '不可达');
+                            const metaLine = [safeDisplayText(ev.主类型), ...safeStringList(ev.标签)].filter(Boolean).join(' · ') || '未分类';
+                            const cardClass = [
+                              'timeline-event-card',
+                              isSelected ? 'selected' : ev.结构?.可达 ? '' : 'unreachable',
+                              item.branchLabel ? 'timeline-event-card-branch' : '',
+                            ].filter(Boolean).join(' ');
+                            return (
+                              <div key={ev.事件ID}>
+                                <button
+                                  type="button"
+                                  className={cardClass}
+                                  style={{
+                                    left: item.x,
+                                    top: item.top,
+                                    width: item.cardWidth,
+                                    height: item.cardHeight,
+                                  }}
+                                  aria-label={`${evTitle}，${formatEventTimeSpan(ev)}`}
+                                  onClick={() => setSelectedEventId(ev.事件ID)}
+                                >
+                                  <div className="timeline-event-card-head">
+                                    <strong className="timeline-event-title">{evTitle}</strong>
+                                    <span className="timeline-event-badges">
+                                      {item.branchLabel && (
+                                        <span
+                                          className="badge badge-info timeline-event-badge timeline-branch-pill"
+                                          title={`来自非默认分支：${item.branchLabel}`}
+                                        >
+                                          {item.branchLabel}
+                                        </span>
+                                      )}
+                                      <span
+                                        className={
+                                          ev.结构?.可达
+                                            ? 'badge badge-accent timeline-event-badge'
+                                            : 'badge badge-warn timeline-event-badge'
+                                        }
+                                      >
+                                        {evStatus}
+                                      </span>
+                                    </span>
+                                  </div>
+                                  <div className="timeline-event-time mono">
+                                    {formatEventTimeSpan(ev)}
+                                  </div>
+                                  <div className="timeline-event-meta">
+                                    {metaLine}
+                                  </div>
+                                </button>
+                                <div
+                                  className={
+                                    isSelected
+                                      ? 'timeline-event-span selected'
+                                      : ev.结构?.可达
+                                        ? 'timeline-event-span'
+                                        : 'timeline-event-span unreachable'
+                                  }
+                                  style={{
+                                    left: item.x,
+                                    top: item.spanTop,
+                                    width: item.spanWidth,
+                                  }}
+                                  title={`时间跨度：${formatEventTimeSpan(ev)}`}
+                                />
+                              </div>
+                            );
+                          })}
+                        </>
                       ) : (
                         <div
                           className="timeline-lane-untimed-hint"
@@ -746,7 +861,8 @@ export function WorldTreeView({
                       )}
                     </div>
                   </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
           </div>

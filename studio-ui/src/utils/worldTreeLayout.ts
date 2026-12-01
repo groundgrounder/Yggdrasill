@@ -55,6 +55,25 @@ export interface TimelineTick {
   label: string;
 }
 
+export interface TimelineConditionRef {
+  eventId: string;
+  branchId: string | null;
+  negative: boolean;
+}
+
+export type TimelineLaneEdgeKind = 'main' | 'branch' | 'merge';
+
+export interface TimelineLaneEdge {
+  id: string;
+  fromId: string;
+  toId: string;
+  kind: TimelineLaneEdgeKind;
+  branchLabel: string | null;
+  start: Point;
+  end: Point;
+  d: string;
+}
+
 export interface TimelineEventLayoutItem {
   event: ViewEventItem;
   track: number;
@@ -66,6 +85,7 @@ export interface TimelineEventLayoutItem {
   spanWidth: number;
   startDay: number;
   endDay: number;
+  branchLabel?: string | null;
 }
 
 export interface TimelineLaneLayout {
@@ -85,6 +105,7 @@ export interface TimelineLaneLayout {
   rangeEndLabel: string | null;
   trackCount: number;
   items: TimelineEventLayoutItem[];
+  edges: TimelineLaneEdge[];
 }
 
 export interface TimelineLayoutOptions {
@@ -308,7 +329,658 @@ export function computeAutoPxPerYear(
 }
 
 /**
- * 计算横向纪年时间轴泳道完整布局（刻度、泳道归属、折叠起止条、防重叠多轨排布、未定位事件分离）。
+ * 按 core/conditions.mjs 的条件 AST 递归提取事件确认引用与排斥极性。
+ */
+export function extractEventConditionRefs(
+  condition: unknown,
+  negative = false,
+  depth = 0,
+): TimelineConditionRef[] {
+  if (depth > 64 || !condition || typeof condition !== 'object' || Array.isArray(condition)) {
+    return [];
+  }
+  const entries = Object.entries(condition as Record<string, unknown>);
+  if (entries.length !== 1) return [];
+  const [[type, value]] = entries;
+  if (type === '事件确认' && value && typeof value === 'object' && !Array.isArray(value)) {
+    const rawObj = value as Record<string, unknown>;
+    const eventId = typeof rawObj['事件ID'] === 'string' ? rawObj['事件ID'].trim() : '';
+    if (!eventId) return [];
+    const rawBranch = rawObj['分支ID'];
+    const branchId = typeof rawBranch === 'string' && rawBranch.trim() ? rawBranch.trim() : null;
+    return [{eventId, branchId, negative}];
+  }
+  if ((type === 'all' || type === 'any' || type === 'none') && Array.isArray(value)) {
+    const nextNeg = type === 'none' ? !negative : negative;
+    const out: TimelineConditionRef[] = [];
+    for (const child of value) {
+      const refs = extractEventConditionRefs(child, nextNeg, depth + 1);
+      for (const ref of refs) out.push(ref);
+    }
+    return out;
+  }
+  return [];
+}
+
+function resolveDefaultBranchId(ev: ViewEventItem): string | null {
+  if (typeof ev.默认分支 === 'string' && ev.默认分支.trim()) {
+    return ev.默认分支.trim();
+  }
+  if (Array.isArray(ev.分支)) {
+    for (const br of ev.分支) {
+      if (br?.默认 === true && typeof br.分支ID === 'string' && br.分支ID.trim()) {
+        return br.分支ID.trim();
+      }
+    }
+  }
+  return null;
+}
+
+function compareEventTimeAndId(a: ViewEventItem, b: ViewEventItem): number {
+  const sDiff = (a.触发时间.start as number) - (b.触发时间.start as number);
+  if (sDiff !== 0) return sDiff;
+  const aEnd = Math.max(a.触发时间.start as number, a.触发时间.end as number);
+  const bEnd = Math.max(b.触发时间.start as number, b.触发时间.end as number);
+  const eDiff = aEnd - bEnd;
+  if (eDiff !== 0) return eDiff;
+  return a.事件ID.localeCompare(b.事件ID);
+}
+
+interface RawPositiveEdge {
+  fromId: string;
+  toId: string;
+  kind: 'main' | 'branch';
+  branchLabel: string | null;
+}
+
+interface LaneGraphPlan {
+  row: {
+    id: string;
+    label: string;
+    subtitle: string | null;
+    file: string | null;
+    isStandalone: boolean;
+    events: ViewEventItem[];
+  };
+  collapsed: boolean;
+  ordered: ViewEventItem[];
+  reducedEdges: RawPositiveEdge[];
+  incomingMap: Map<string, RawPositiveEdge[]>;
+  trackOf: Map<string, number>;
+  trackEvents: ViewEventItem[][];
+  effectiveDay: Map<string, number>;
+  subSlot: Map<string, number>;
+  branchLabelOf: Map<string, string | null>;
+}
+
+function planLaneTopologyAndTracks(
+  row: LaneGraphPlan['row'],
+  collapsed: boolean,
+): LaneGraphPlan {
+  const rowTimed = row.events
+    .filter(hasValidEventTime)
+    .slice()
+    .sort(compareEventTimeAndId);
+
+  const eventMap = new Map<string, ViewEventItem>();
+  for (const ev of rowTimed) {
+    if (!eventMap.has(ev.事件ID)) eventMap.set(ev.事件ID, ev);
+  }
+  const uniqueTimed = [...eventMap.values()];
+
+  const positiveByPair = new Map<string, RawPositiveEdge>();
+  const exclusions = new Map<string, Set<string>>();
+  const addExclusion = (a: string, b: string) => {
+    let setA = exclusions.get(a);
+    if (!setA) {
+      setA = new Set<string>();
+      exclusions.set(a, setA);
+    }
+    setA.add(b);
+    let setB = exclusions.get(b);
+    if (!setB) {
+      setB = new Set<string>();
+      exclusions.set(b, setB);
+    }
+    setB.add(a);
+  };
+
+  for (const ev of uniqueTimed) {
+    const refs = extractEventConditionRefs(ev.门槛);
+    for (const ref of refs) {
+      if (ref.eventId === ev.事件ID || !eventMap.has(ref.eventId)) continue;
+      if (ref.negative) {
+        addExclusion(ref.eventId, ev.事件ID);
+        continue;
+      }
+      const fromEv = eventMap.get(ref.eventId)!;
+      const defaultBranch = resolveDefaultBranchId(fromEv);
+      const isMain = ref.branchId === null || (defaultBranch !== null && ref.branchId === defaultBranch);
+      const pairKey = `${ref.eventId}\0${ev.事件ID}`;
+      const existing = positiveByPair.get(pairKey);
+      if (!existing || (existing.kind === 'branch' && isMain)) {
+        positiveByPair.set(pairKey, {
+          fromId: ref.eventId,
+          toId: ev.事件ID,
+          kind: isMain ? 'main' : 'branch',
+          branchLabel: isMain ? null : ref.branchId,
+        });
+      }
+    }
+  }
+
+  // Kahn 拓扑排序（按 startDay, endDay, 事件ID 稳定排序；遇环安全回退）
+  const rawOutgoing = new Map<string, RawPositiveEdge[]>();
+  const inDegree = new Map<string, number>();
+  for (const ev of uniqueTimed) {
+    rawOutgoing.set(ev.事件ID, []);
+    inDegree.set(ev.事件ID, 0);
+  }
+  for (const edge of positiveByPair.values()) {
+    rawOutgoing.get(edge.fromId)!.push(edge);
+    inDegree.set(edge.toId, (inDegree.get(edge.toId) ?? 0) + 1);
+  }
+
+  const visited = new Set<string>();
+  const ordered: ViewEventItem[] = [];
+  const ready: ViewEventItem[] = [];
+  for (const ev of uniqueTimed) {
+    if ((inDegree.get(ev.事件ID) ?? 0) === 0) ready.push(ev);
+  }
+  ready.sort(compareEventTimeAndId);
+
+  const insertReady = (ev: ViewEventItem) => {
+    let idx = ready.length;
+    for (let i = 0; i < ready.length; i++) {
+      if (compareEventTimeAndId(ev, ready[i]) < 0) {
+        idx = i;
+        break;
+      }
+    }
+    ready.splice(idx, 0, ev);
+  };
+
+  while (ordered.length < uniqueTimed.length) {
+    let next: ViewEventItem | undefined;
+    if (ready.length > 0) {
+      next = ready.shift();
+    } else {
+      // 遇环安全回退：选最早时间且未访问节点打破环
+      for (const ev of uniqueTimed) {
+        if (!visited.has(ev.事件ID)) {
+          next = ev;
+          break;
+        }
+      }
+    }
+    if (!next) break;
+    visited.add(next.事件ID);
+    ordered.push(next);
+    for (const edge of rawOutgoing.get(next.事件ID) ?? []) {
+      if (visited.has(edge.toId)) continue;
+      const deg = (inDegree.get(edge.toId) ?? 1) - 1;
+      inDegree.set(edge.toId, deg);
+      if (deg === 0) {
+        insertReady(eventMap.get(edge.toId)!);
+      }
+    }
+  }
+
+  const orderIndex = new Map<string, number>();
+  ordered.forEach((ev, idx) => orderIndex.set(ev.事件ID, idx));
+
+  // 过滤破环回边，构建无环正交 DAG
+  const dagEdges: RawPositiveEdge[] = [];
+  const dagOutgoing = new Map<string, RawPositiveEdge[]>();
+  for (const ev of ordered) dagOutgoing.set(ev.事件ID, []);
+  for (const edge of positiveByPair.values()) {
+    const fi = orderIndex.get(edge.fromId);
+    const ti = orderIndex.get(edge.toId);
+    if (fi !== undefined && ti !== undefined && fi < ti) {
+      dagEdges.push(edge);
+      dagOutgoing.get(edge.fromId)!.push(edge);
+    }
+  }
+
+  // 仅沿 main 边计算可达集用于传递规约（跳过冗余 main 长跳线，但绝不因非默认分支路径误删主干直连边）
+  const mainReachable = new Map<string, Set<string>>();
+  for (let i = ordered.length - 1; i >= 0; i--) {
+    const u = ordered[i].事件ID;
+    const set = new Set<string>();
+    for (const edge of dagOutgoing.get(u) ?? []) {
+      if (edge.kind !== 'main') continue;
+      set.add(edge.toId);
+      const childReach = mainReachable.get(edge.toId);
+      if (childReach) {
+        for (const r of childReach) set.add(r);
+      }
+    }
+    mainReachable.set(u, set);
+  }
+
+  const reducedEdges: RawPositiveEdge[] = [];
+  const reducedOutgoing = new Map<string, RawPositiveEdge[]>();
+  const incomingMap = new Map<string, RawPositiveEdge[]>();
+  for (const ev of ordered) {
+    reducedOutgoing.set(ev.事件ID, []);
+    incomingMap.set(ev.事件ID, []);
+  }
+  for (const edge of dagEdges) {
+    let redundant = false;
+    if (edge.kind === 'main' && edge.branchLabel === null) {
+      for (const alt of dagOutgoing.get(edge.fromId) ?? []) {
+        if (alt.kind === 'main' && alt.toId !== edge.toId && mainReachable.get(alt.toId)?.has(edge.toId)) {
+          redundant = true;
+          break;
+        }
+      }
+    }
+    if (!redundant) {
+      reducedEdges.push(edge);
+      reducedOutgoing.get(edge.fromId)!.push(edge);
+      incomingMap.get(edge.toId)!.push(edge);
+    }
+  }
+
+  // 祖先集与拓扑层级
+  const ancestors = new Map<string, Set<string>>();
+  const layerOf = new Map<string, number>();
+  for (const ev of ordered) {
+    const anc = new Set<string>();
+    let layer = 0;
+    for (const edge of incomingMap.get(ev.事件ID) ?? []) {
+      anc.add(edge.fromId);
+      const pAnc = ancestors.get(edge.fromId);
+      if (pAnc) {
+        for (const a of pAnc) anc.add(a);
+      }
+      const pLayer = layerOf.get(edge.fromId) ?? 0;
+      if (pLayer + 1 > layer) layer = pLayer + 1;
+    }
+    ancestors.set(ev.事件ID, anc);
+    layerOf.set(ev.事件ID, layer);
+  }
+
+  // 预计算主干脊柱长度，保证分叉时较长主线留在父轨道、短支线自然下沉
+  const longestMainSpine = new Map<string, number>();
+  for (let i = ordered.length - 1; i >= 0; i--) {
+    const u = ordered[i].事件ID;
+    let bestChild = 0;
+    for (const edge of reducedOutgoing.get(u) ?? []) {
+      if (edge.kind !== 'main') continue;
+      const childLen = longestMainSpine.get(edge.toId) ?? 1;
+      if (childLen > bestChild) bestChild = childLen;
+    }
+    longestMainSpine.set(u, 1 + bestChild);
+  }
+
+  const areExcluded = (a: string, b: string): boolean =>
+    exclusions.get(a)?.has(b) === true;
+
+  const preferredMainChild = new Map<string, string>();
+  for (const ev of ordered) {
+    let best: ViewEventItem | null = null;
+    let bestLen = -1;
+    for (const edge of reducedOutgoing.get(ev.事件ID) ?? []) {
+      if (edge.kind !== 'main') continue;
+      if (areExcluded(ev.事件ID, edge.toId)) continue;
+      const candidate = eventMap.get(edge.toId)!;
+      const len = longestMainSpine.get(edge.toId) ?? 1;
+      if (!best || len > bestLen || (len === bestLen && compareEventTimeAndId(candidate, best) < 0)) {
+        best = candidate;
+        bestLen = len;
+      }
+    }
+    if (best) preferredMainChild.set(ev.事件ID, best.事件ID);
+  }
+
+  // 同泳道轨道分配：顺序主干留同行，分叉 / 非默认分支 / 互斥 / 并行重叠才换行
+  const trackEvents: ViewEventItem[][] = [];
+  const trackOf = new Map<string, number>();
+  const usedMainContinuation = new Set<string>();
+  const branchLabelOf = new Map<string, string | null>();
+
+  const hasExclusionWithTrack = (evId: string, trackIdx: number): boolean => {
+    const excl = exclusions.get(evId);
+    if (!excl || excl.size === 0) return false;
+    const list = trackEvents[trackIdx];
+    if (!list) return false;
+    for (const placed of list) {
+      if (excl.has(placed.事件ID)) return true;
+    }
+    return false;
+  };
+
+  const hasUnplacedMainChildOtherThan = (placedId: string, currentId: string): boolean => {
+    const pref = preferredMainChild.get(placedId);
+    if (!pref || pref === currentId) return false;
+    return !trackOf.has(pref);
+  };
+
+  const sharesParent = (aId: string, bId: string): boolean => {
+    const aParents = incomingMap.get(aId) ?? [];
+    const bParents = incomingMap.get(bId) ?? [];
+    if (aParents.length === 0 || bParents.length === 0) return false;
+    for (const ap of aParents) {
+      for (const bp of bParents) {
+        if (ap.fromId === bp.fromId) return true;
+      }
+    }
+    return false;
+  };
+
+  const placeOnTrack = (ev: ViewEventItem, t: number) => {
+    while (trackEvents.length <= t) trackEvents.push([]);
+    trackEvents[t].push(ev);
+    trackOf.set(ev.事件ID, t);
+  };
+
+  for (const ev of ordered) {
+    const evId = ev.事件ID;
+    const evStart = ev.触发时间.start as number;
+    const parents = incomingMap.get(evId) ?? [];
+    const evAnc = ancestors.get(evId)!;
+    const evLayer = layerOf.get(evId) ?? 0;
+
+    let explicitBranch: string | null = null;
+    for (const edge of parents) {
+      if (edge.branchLabel) {
+        explicitBranch = edge.branchLabel;
+        break;
+      }
+    }
+    branchLabelOf.set(evId, explicitBranch);
+
+    let assignedTrack = -1;
+
+    if (parents.length >= 2) {
+      // 多父合流节点：优先承接较低主干轨
+      const mainParents = parents
+        .filter(edge => edge.kind === 'main')
+        .slice()
+        .sort((a, b) => {
+          const tDiff = (trackOf.get(a.fromId) ?? 999) - (trackOf.get(b.fromId) ?? 999);
+          if (tDiff !== 0) return tDiff;
+          return (layerOf.get(b.fromId) ?? 0) - (layerOf.get(a.fromId) ?? 0);
+        });
+
+      for (const edge of mainParents) {
+        const pTrack = trackOf.get(edge.fromId);
+        if (pTrack === undefined) continue;
+        if (usedMainContinuation.has(edge.fromId)) continue;
+        if (hasExclusionWithTrack(evId, pTrack)) continue;
+        const last = trackEvents[pTrack][trackEvents[pTrack].length - 1];
+        if (!last || last.事件ID === edge.fromId || (evAnc.has(last.事件ID) && !hasUnplacedMainChildOtherThan(last.事件ID, evId))) {
+          assignedTrack = pTrack;
+          usedMainContinuation.add(edge.fromId);
+          break;
+        }
+      }
+
+      if (assignedTrack < 0) {
+        let minParentTrack = Infinity;
+        for (const edge of parents) {
+          const pt = trackOf.get(edge.fromId);
+          if (pt !== undefined && pt < minParentTrack) minParentTrack = pt;
+        }
+        // 检查较低主干轨（如 track 0）是否可回流承接
+        for (let t = 0; t < trackEvents.length && t < minParentTrack; t++) {
+          if (hasExclusionWithTrack(evId, t)) continue;
+          const list = trackEvents[t];
+          if (list.length === 0) {
+            assignedTrack = t;
+            break;
+          }
+          const last = list[list.length - 1];
+          if (evAnc.has(last.事件ID) && !hasUnplacedMainChildOtherThan(last.事件ID, evId)) {
+            assignedTrack = t;
+            break;
+          }
+        }
+      }
+
+      if (assignedTrack < 0) {
+        for (let t = 0; t < trackEvents.length; t++) {
+          if (hasExclusionWithTrack(evId, t)) continue;
+          const last = trackEvents[t][trackEvents[t].length - 1];
+          if (!last) {
+            assignedTrack = t;
+            break;
+          }
+          if (hasUnplacedMainChildOtherThan(last.事件ID, evId)) continue;
+          const lastEnd = Math.max(last.触发时间.start as number, last.触发时间.end as number);
+          if (evAnc.has(last.事件ID) || (lastEnd <= evStart && (layerOf.get(last.事件ID) ?? 0) < evLayer)) {
+            assignedTrack = t;
+            break;
+          }
+        }
+      }
+
+      if (assignedTrack < 0) assignedTrack = trackEvents.length;
+    } else if (parents.length === 1) {
+      const edge = parents[0];
+      const pTrack = trackOf.get(edge.fromId) ?? 0;
+      const prefChild = preferredMainChild.get(edge.fromId);
+      const canUseParentMainSlot =
+        edge.kind === 'main'
+        && !usedMainContinuation.has(edge.fromId)
+        && (!prefChild || prefChild === evId || trackOf.has(prefChild))
+        && !hasExclusionWithTrack(evId, pTrack);
+
+      if (canUseParentMainSlot) {
+        const list = trackEvents[pTrack];
+        const last = list ? list[list.length - 1] : undefined;
+        if (!last || last.事件ID === edge.fromId || (evAnc.has(last.事件ID) && !hasUnplacedMainChildOtherThan(last.事件ID, evId))) {
+          assignedTrack = pTrack;
+          usedMainContinuation.add(edge.fromId);
+        }
+      }
+
+      if (assignedTrack < 0) {
+        // 分叉或非默认分支：优先下沉到 pTrack + 1 及以下分支轨
+        for (let t = pTrack + 1; t < trackEvents.length; t++) {
+          if (hasExclusionWithTrack(evId, t)) continue;
+          const list = trackEvents[t];
+          if (list.length === 0) {
+            assignedTrack = t;
+            break;
+          }
+          const last = list[list.length - 1];
+          if (hasUnplacedMainChildOtherThan(last.事件ID, evId)) continue;
+          if (sharesParent(last.事件ID, evId)) continue;
+          const lastEnd = Math.max(last.触发时间.start as number, last.触发时间.end as number);
+          if (evAnc.has(last.事件ID) || (lastEnd <= evStart && (layerOf.get(last.事件ID) ?? 0) < evLayer)) {
+            assignedTrack = t;
+            break;
+          }
+        }
+        if (assignedTrack < 0) {
+          assignedTrack = Math.max(pTrack + 1, trackEvents.length);
+        }
+      }
+    } else {
+      // 无同泳道显式父节点：严格时间先后不重叠且无互斥则顺排同行；真实时间重叠或互斥则换行
+      for (let t = 0; t < trackEvents.length; t++) {
+        if (hasExclusionWithTrack(evId, t)) continue;
+        const list = trackEvents[t];
+        if (list.length === 0) {
+          assignedTrack = t;
+          break;
+        }
+        const last = list[list.length - 1];
+        if (hasUnplacedMainChildOtherThan(last.事件ID, evId)) continue;
+        const lastEnd = Math.max(last.触发时间.start as number, last.触发时间.end as number);
+        if (lastEnd <= evStart) {
+          assignedTrack = t;
+          break;
+        }
+      }
+      if (assignedTrack < 0) assignedTrack = trackEvents.length;
+    }
+
+    placeOnTrack(ev, assignedTrack);
+  }
+
+  // 计算每事件的弹性时间锚点 (effectiveDay, subSlot)，确保每条因果边与同行相邻事件严格前序递增
+  const effectiveDay = new Map<string, number>();
+  const subSlot = new Map<string, number>();
+  const lastPlacedOnTrack = new Map<number, string>();
+
+  for (const ev of ordered) {
+    const evId = ev.事件ID;
+    let effDay = ev.触发时间.start as number;
+    const t = trackOf.get(evId) ?? 0;
+    const prevId = lastPlacedOnTrack.get(t);
+
+    for (const edge of incomingMap.get(evId) ?? []) {
+      const pDay = effectiveDay.get(edge.fromId);
+      if (pDay !== undefined && pDay > effDay) effDay = pDay;
+    }
+    if (prevId !== undefined) {
+      const prevDay = effectiveDay.get(prevId);
+      if (prevDay !== undefined && prevDay > effDay) effDay = prevDay;
+    }
+
+    let slot = 0;
+    for (const edge of incomingMap.get(evId) ?? []) {
+      const pDay = effectiveDay.get(edge.fromId);
+      if (pDay === effDay) {
+        const nextSlot = (subSlot.get(edge.fromId) ?? 0) + 1;
+        if (nextSlot > slot) slot = nextSlot;
+      }
+    }
+    if (prevId !== undefined) {
+      const prevDay = effectiveDay.get(prevId);
+      if (prevDay === effDay) {
+        const nextSlot = (subSlot.get(prevId) ?? 0) + 1;
+        if (nextSlot > slot) slot = nextSlot;
+      }
+    }
+
+    effectiveDay.set(evId, effDay);
+    subSlot.set(evId, slot);
+    lastPlacedOnTrack.set(t, evId);
+  }
+
+  return {
+    row,
+    collapsed,
+    ordered,
+    reducedEdges,
+    incomingMap,
+    trackOf,
+    trackEvents,
+    effectiveDay,
+    subSlot,
+    branchLabelOf,
+  };
+}
+
+function roundCoord(value: number): number {
+  return Math.round(value * 10) / 10;
+}
+
+function computeElasticGapPx(
+  deltaDays: number,
+  yearDays: number,
+  zoomFactor: number,
+): number {
+  if (deltaDays <= 0) return 0;
+  const deltaYears = deltaDays / Math.max(1, yearDays);
+  const linearYearPx = 110 * zoomFactor;
+  if (deltaYears <= 1) {
+    return deltaYears * linearYearPx;
+  }
+  const compressed = (110 + 75 * Math.log1p(deltaYears - 1)) * zoomFactor;
+  const maxEmptyGap = 440 * zoomFactor;
+  return Math.min(maxEmptyGap, compressed);
+}
+
+function buildLaneEdgePath(
+  fromItem: TimelineEventLayoutItem,
+  toItem: TimelineEventLayoutItem,
+  trackItems: ReadonlyMap<number, TimelineEventLayoutItem[]>,
+  trackGap: number,
+): {start: Point; end: Point; d: string} {
+  const start: Point = {
+    x: fromItem.x + fromItem.cardWidth,
+    y: fromItem.top + fromItem.cardHeight / 2,
+  };
+  const end: Point = {
+    x: toItem.x,
+    y: toItem.top + toItem.cardHeight / 2,
+  };
+  const dx = end.x - start.x;
+
+  const hasObstacleOnTrack = (track: number, minX: number, maxX: number): boolean => {
+    const list = trackItems.get(track);
+    if (!list) return false;
+    for (const item of list) {
+      if (item.event.事件ID === fromItem.event.事件ID || item.event.事件ID === toItem.event.事件ID) {
+        continue;
+      }
+      if (item.x + item.cardWidth > minX + 2 && item.x < maxX - 2) {
+        return true;
+      }
+    }
+    return false;
+  };
+
+  if (fromItem.track === toItem.track) {
+    if (!hasObstacleOnTrack(fromItem.track, start.x, end.x)) {
+      return {
+        start,
+        end,
+        d: `M ${roundCoord(start.x)} ${roundCoord(start.y)} L ${roundCoord(end.x)} ${roundCoord(end.y)}`,
+      };
+    }
+    // 同行跨卡长跳线：沿卡片下沿走廊平滑绕行，避免穿过中间卡片主体
+    const bottom = fromItem.top + fromItem.cardHeight;
+    const ctrlY = bottom + 11 + (bottom - start.y) / 3;
+    const ctrlDx = Math.min(48, Math.max(20, Math.abs(dx) * 0.22));
+    return {
+      start,
+      end,
+      d: `M ${roundCoord(start.x)} ${roundCoord(start.y)} C ${roundCoord(start.x + ctrlDx)} ${roundCoord(ctrlY)}, ${roundCoord(end.x - ctrlDx)} ${roundCoord(ctrlY)}, ${roundCoord(end.x)} ${roundCoord(end.y)}`,
+    };
+  }
+
+  const fromBlocked = hasObstacleOnTrack(fromItem.track, start.x, end.x);
+  const toBlocked = hasObstacleOnTrack(toItem.track, start.x, end.x);
+
+  if (dx > 240 && (fromBlocked || toBlocked)) {
+    // 跨多张卡片的分叉/合流：经轨道间横向走廊平滑折弯，避开卡片主体
+    const gutterY = toItem.track > fromItem.track
+      ? toItem.top - (trackGap + 6) / 2
+      : fromItem.top - (trackGap + 6) / 2;
+    const leg = Math.min(44, Math.max(22, dx * 0.14));
+    const cOff = leg * 0.55;
+    return {
+      start,
+      end,
+      d: [
+        `M ${roundCoord(start.x)} ${roundCoord(start.y)}`,
+        `C ${roundCoord(start.x + cOff)} ${roundCoord(start.y)}, ${roundCoord(start.x + cOff)} ${roundCoord(gutterY)}, ${roundCoord(start.x + leg)} ${roundCoord(gutterY)}`,
+        `L ${roundCoord(end.x - leg)} ${roundCoord(gutterY)}`,
+        `C ${roundCoord(end.x - cOff)} ${roundCoord(gutterY)}, ${roundCoord(end.x - cOff)} ${roundCoord(end.y)}, ${roundCoord(end.x)} ${roundCoord(end.y)}`,
+      ].join(' '),
+    };
+  }
+
+  const bend = Math.max(24, Math.min(140, Math.abs(dx) * 0.48));
+  return {
+    start,
+    end,
+    d: `M ${roundCoord(start.x)} ${roundCoord(start.y)} C ${roundCoord(start.x + bend)} ${roundCoord(start.y)}, ${roundCoord(end.x - bend)} ${roundCoord(end.y)}, ${roundCoord(end.x)} ${roundCoord(end.y)}`,
+  };
+}
+
+/**
+ * 计算弹性时间序列分支轴泳道完整布局：
+ * - 顺序主干留同行、分叉/非默认分支/互斥/并行重叠才换行；
+ * - 横轴密集自动拉开容纳卡片、空白多年平滑压缩；
+ * - 顶部保留真实纪年刻度（兼容纪元前，零重叠）；
+ * - 展开泳道生成分叉/合流 SVG 连线几何。
  */
 export function computeTimelineLayout(
   chains: ReadonlyArray<ViewChainItem>,
@@ -353,41 +1025,8 @@ export function computeTimelineLayout(
     : TIMELINE_DEFAULT_ZOOM;
   const pxPerYear = clamp(requestedPxPerYear, zoomBounds.minZoom, zoomBounds.maxZoom);
 
-  const xOfDay = (day: number): number =>
-    axisStartOffset + ((day - minStart + padDays) / calendar.yearDays) * pxPerYear;
-
-  const minYear = Math.floor((minStart - padDays) / calendar.yearDays);
-  const maxYear = Math.ceil((maxEnd + padDays) / calendar.yearDays);
-  const yearSpan = Math.max(1, maxYear - minYear);
-  let tickStep = computeTickStep(pxPerYear, calendar);
-  if (yearSpan / tickStep > TIMELINE_MAX_TICKS - 2) {
-    tickStep = Math.max(tickStep, roundUpNeatStep(yearSpan / (TIMELINE_MAX_TICKS - 2)));
-  }
-  const firstTickYear = Math.floor(minYear / tickStep) * tickStep;
-
-  const ticks: TimelineTick[] = [];
-  for (let year = firstTickYear; year <= maxYear && ticks.length < TIMELINE_MAX_TICKS; year += tickStep) {
-    const day = year * calendar.yearDays;
-    const x = xOfDay(day);
-    if (x < labelWidth + 4 || x > TIMELINE_MAX_CANVAS_WIDTH - 120) continue;
-    ticks.push({
-      year,
-      day,
-      x,
-      label: formatCalendarYear(year, calendar),
-    });
-    if (year + tickStep <= year) break;
-  }
-
-  const rawRows: Array<{
-    id: string;
-    label: string;
-    subtitle: string | null;
-    file: string | null;
-    isStandalone: boolean;
-    events: ViewEventItem[];
-  }> = [];
-
+  // 组织泳道行
+  const rawRows: LaneGraphPlan['row'][] = [];
   const assignedIds = new Set<string>();
 
   for (const chain of chains) {
@@ -425,31 +1064,182 @@ export function computeTimelineLayout(
     });
   }
 
-  let rightmostX = axisStartOffset + ((maxEnd - minStart + padDays * 2) / calendar.yearDays) * pxPerYear + 120;
+  // 第一阶段：逐泳道解析因果/互斥、拓扑排序与轨道分配
+  const plans: LaneGraphPlan[] = rawRows.map(row =>
+    planLaneTopologyAndTracks(row, collapsedIds.has(row.id)),
+  );
 
-  const lanes: TimelineLaneLayout[] = rawRows.map(row => {
-    const collapsed = collapsedIds.has(row.id);
-    const rowTimed = row.events
-      .filter(hasValidEventTime)
-      .slice()
-      .sort((a, b) => {
-        const sDiff = (a.触发时间.start as number) - (b.触发时间.start as number);
-        if (sDiff !== 0) return sDiff;
-        const eDiff = (a.触发时间.end as number) - (b.触发时间.end as number);
-        if (eDiff !== 0) return eDiff;
-        return a.事件ID.localeCompare(b.事件ID);
-      });
+  // 第二阶段：构建全局单调递增弹性横轴锚点 (effectiveDay, subSlot) -> X
+  const zoomFactor = clamp(requestedPxPerYear / TIMELINE_DEFAULT_ZOOM, 0.55, 2.2);
+  let baseCardWidth = clamp(
+    Math.round(cardMinWidth + 16 * zoomFactor),
+    cardMinWidth,
+    cardMaxWidth,
+  );
+  const edgeGap = Math.max(cardHorizontalGap + 6, Math.round(30 * clamp(zoomFactor, 0.7, 1.8)));
 
-    const hasTimedRange = rowTimed.length > 0;
-    let rangeStartX = axisStartOffset;
-    let rangeWidth = 0;
+  interface AnchorKey {
+    day: number;
+    slot: number;
+    key: string;
+  }
+
+  const anchorMap = new Map<string, AnchorKey>();
+  const makeAnchorKey = (day: number, slot: number): string => `${day}\0${slot}`;
+
+  for (const plan of plans) {
+    for (const ev of plan.ordered) {
+      const day = plan.effectiveDay.get(ev.事件ID) ?? (ev.触发时间.start as number);
+      const slot = plan.subSlot.get(ev.事件ID) ?? 0;
+      const key = makeAnchorKey(day, slot);
+      if (!anchorMap.has(key)) {
+        anchorMap.set(key, {day, slot, key});
+      }
+    }
+  }
+
+  const anchors = [...anchorMap.values()].sort((a, b) => {
+    if (a.day !== b.day) return a.day - b.day;
+    return a.slot - b.slot;
+  });
+
+  const anchorIndexByKey = new Map<string, number>();
+  anchors.forEach((a, idx) => anchorIndexByKey.set(a.key, idx));
+
+  const incomingConstraints: Array<Array<{fromIdx: number; minDelta: number}>> =
+    Array.from({length: anchors.length}, () => []);
+
+  const addSeparationConstraint = (fromIdx: number, toIdx: number, minDelta: number) => {
+    if (fromIdx < toIdx) {
+      incomingConstraints[toIdx].push({fromIdx, minDelta});
+    }
+  };
+
+  const stepPitch = baseCardWidth + edgeGap;
+  for (const plan of plans) {
+    const idxOf = (evId: string): number => {
+      const day = plan.effectiveDay.get(evId) ?? 0;
+      const slot = plan.subSlot.get(evId) ?? 0;
+      return anchorIndexByKey.get(makeAnchorKey(day, slot)) ?? -1;
+    };
+
+    // 正向因果边必须严格左->右无重叠
+    for (const edge of plan.reducedEdges) {
+      const fi = idxOf(edge.fromId);
+      const ti = idxOf(edge.toId);
+      if (fi >= 0 && ti >= 0) addSeparationConstraint(fi, ti, stepPitch);
+    }
+
+    // 同轨相邻事件必须严格左->右无重叠
+    for (const list of plan.trackEvents) {
+      for (let i = 1; i < list.length; i++) {
+        const fi = idxOf(list[i - 1].事件ID);
+        const ti = idxOf(list[i].事件ID);
+        if (fi >= 0 && ti >= 0) addSeparationConstraint(fi, ti, stepPitch);
+      }
+    }
+  }
+
+  const leftOriginX = axisStartOffset + 28;
+  const anchorX: number[] = new Array(anchors.length).fill(leftOriginX);
+
+  for (let i = 1; i < anchors.length; i++) {
+    const prev = anchors[i - 1];
+    const curr = anchors[i];
+    let x = anchorX[i - 1] + computeElasticGapPx(curr.day - prev.day, calendar.yearDays, zoomFactor);
+    for (const req of incomingConstraints[i]) {
+      const candidate = anchorX[req.fromIdx] + req.minDelta;
+      if (candidate > x) x = candidate;
+    }
+    anchorX[i] = x;
+  }
+
+  // 画布安全上限保护（极端数百连环事件时不越过 TIMELINE_MAX_CANVAS_WIDTH）
+  const maxAllowedRightX = TIMELINE_MAX_CANVAS_WIDTH - 96;
+  if (anchors.length > 0) {
+    const rawMaxAnchorX = anchorX[anchors.length - 1];
+    const rawRight = rawMaxAnchorX + baseCardWidth;
+    if (rawRight > maxAllowedRightX) {
+      const availableSpan = Math.max(200, maxAllowedRightX - leftOriginX - Math.min(baseCardWidth, cardMinWidth));
+      const rawSpan = Math.max(1, rawMaxAnchorX - leftOriginX);
+      const scale = availableSpan / rawSpan;
+      for (let i = 0; i < anchorX.length; i++) {
+        anchorX[i] = leftOriginX + (anchorX[i] - leftOriginX) * scale;
+      }
+      baseCardWidth = Math.max(84, Math.min(baseCardWidth, Math.floor(baseCardWidth * scale)));
+    }
+  }
+
+  // 构建 day -> x 单调分段线性映射，用于真实纪年刻度与事件跨度条投影
+  const dayPoints: Array<{day: number; startX: number; endX: number}> = [];
+  for (let i = 0; i < anchors.length; i++) {
+    const d = anchors[i].day;
+    const x = anchorX[i];
+    const prev = dayPoints[dayPoints.length - 1];
+    if (prev && prev.day === d) {
+      prev.endX = x;
+    } else {
+      dayPoints.push({day: d, startX: x, endX: x});
+    }
+  }
+
+  const fallbackPxPerDay = Math.max(1e-6, clamp(pxPerYear, 40, 260) / calendar.yearDays);
+
+  let leftSlope = fallbackPxPerDay;
+  let rightSlope = fallbackPxPerDay;
+  if (dayPoints.length >= 2) {
+    const d0 = dayPoints[0];
+    const d1 = dayPoints[1];
+    const firstRate = (d1.startX - d0.startX) / Math.max(1, d1.day - d0.day);
+    leftSlope = clamp(firstRate, 1e-6, fallbackPxPerDay * 2);
+
+    const dn1 = dayPoints[dayPoints.length - 2];
+    const dn = dayPoints[dayPoints.length - 1];
+    const lastRate = (dn.startX - dn1.startX) / Math.max(1, dn.day - dn1.day);
+    rightSlope = clamp(lastRate, 1e-6, fallbackPxPerDay * 2);
+  }
+
+  const xOfDay = (day: number): number => {
+    if (dayPoints.length === 0) {
+      return axisStartOffset + ((day - minStart + padDays) / calendar.yearDays) * pxPerYear;
+    }
+    const first = dayPoints[0];
+    const last = dayPoints[dayPoints.length - 1];
+    if (day <= first.day) {
+      return first.startX - (first.day - day) * leftSlope;
+    }
+    if (day >= last.day) {
+      return last.endX + (day - last.day) * rightSlope;
+    }
+    // 二分查找所在分段
+    let lo = 0;
+    let hi = dayPoints.length - 1;
+    while (lo + 1 < hi) {
+      const mid = (lo + hi) >> 1;
+      if (dayPoints[mid].day <= day) lo = mid;
+      else hi = mid;
+    }
+    const leftPt = dayPoints[lo];
+    const rightPt = dayPoints[hi];
+    const ratio = (day - leftPt.day) / Math.max(1, rightPt.day - leftPt.day);
+    return leftPt.startX + ratio * (rightPt.startX - leftPt.startX);
+  };
+
+  // 第三阶段：生成每个泳道卡片位置、折叠起止范围条与泳道内分叉/合流 SVG 边
+  let rightmostX = dayPoints.length > 0
+    ? dayPoints[dayPoints.length - 1].endX + baseCardWidth + 96
+    : axisStartOffset + ((maxEnd - minStart + padDays * 2) / calendar.yearDays) * pxPerYear + 120;
+
+  const lanes: TimelineLaneLayout[] = plans.map(plan => {
+    const {row, collapsed, ordered, reducedEdges, trackEvents, effectiveDay, subSlot, branchLabelOf} = plan;
+    const hasTimedRange = ordered.length > 0;
     let rangeStartLabel: string | null = null;
     let rangeEndLabel: string | null = null;
 
     if (hasTimedRange) {
       let rowMinDay = Infinity;
       let rowMaxDay = -Infinity;
-      for (const ev of rowTimed) {
+      for (const ev of ordered) {
         const s = ev.触发时间.start as number;
         const e = Math.max(s, ev.触发时间.end as number);
         if (s < rowMinDay) {
@@ -461,10 +1251,83 @@ export function computeTimelineLayout(
           rangeEndLabel = ev.触发时间.最晚 ?? ev.触发时间.最早 ?? null;
         }
       }
-      rangeStartX = xOfDay(rowMinDay);
-      rangeWidth = Math.max(6, xOfDay(rowMaxDay) - rangeStartX);
-      rightmostX = Math.max(rightmostX, rangeStartX + rangeWidth + 80);
     }
+
+    // 预计算卡片横坐标与宽度（展开和折叠共享精确起止边界）
+    const itemById = new Map<string, TimelineEventLayoutItem>();
+    const trackItemsMap = new Map<number, TimelineEventLayoutItem[]>();
+    const items: TimelineEventLayoutItem[] = [];
+
+    let laneLeftmostX = Infinity;
+    let laneRightmostX = -Infinity;
+
+    for (let t = 0; t < trackEvents.length; t++) {
+      const list = trackEvents[t];
+      const laidTrack: TimelineEventLayoutItem[] = [];
+      for (let i = 0; i < list.length; i++) {
+        const ev = list[i];
+        const startDay = ev.触发时间.start as number;
+        const endDay = Math.max(startDay, ev.触发时间.end as number);
+        const effDay = effectiveDay.get(ev.事件ID) ?? startDay;
+        const slot = subSlot.get(ev.事件ID) ?? 0;
+        const idx = anchorIndexByKey.get(makeAnchorKey(effDay, slot)) ?? 0;
+        const x0 = anchorX[idx] ?? leftOriginX;
+
+        let maxAllowedRight = TIMELINE_MAX_CANVAS_WIDTH - 40;
+        if (i + 1 < list.length) {
+          const nextEv = list[i + 1];
+          const nextDay = effectiveDay.get(nextEv.事件ID) ?? (nextEv.触发时间.start as number);
+          const nextSlot = subSlot.get(nextEv.事件ID) ?? 0;
+          const nextIdx = anchorIndexByKey.get(makeAnchorKey(nextDay, nextSlot)) ?? idx;
+          const nextX = anchorX[nextIdx] ?? (x0 + baseCardWidth + edgeGap);
+          maxAllowedRight = nextX - cardHorizontalGap;
+        }
+
+        const maxAllowedWidth = Math.max(4, maxAllowedRight - x0);
+        const cardWidth = Math.min(baseCardWidth, maxAllowedWidth);
+        const isSingleDay = endDay - startDay <= 1;
+        const rawSpanWidth = isSingleDay
+          ? cardWidth
+          : Math.max(4, xOfDay(endDay) - x0);
+        const spanWidth = clamp(rawSpanWidth, 4, Math.min(cardMaxWidth, maxAllowedWidth));
+        const top = 12 + t * (cardHeight + trackGap + 6);
+        const spanTop = top + cardHeight + 4;
+
+        const layoutItem: TimelineEventLayoutItem = {
+          event: ev,
+          track: t,
+          x: x0,
+          top,
+          cardWidth,
+          cardHeight,
+          spanTop,
+          spanWidth,
+          startDay,
+          endDay,
+          branchLabel: branchLabelOf.get(ev.事件ID) ?? null,
+        };
+        laidTrack.push(layoutItem);
+        itemById.set(ev.事件ID, layoutItem);
+
+        if (x0 < laneLeftmostX) laneLeftmostX = x0;
+        const itemRight = x0 + Math.max(cardWidth, spanWidth);
+        if (itemRight > laneRightmostX) laneRightmostX = itemRight;
+        if (itemRight + 64 > rightmostX) rightmostX = itemRight + 64;
+      }
+      trackItemsMap.set(t, laidTrack);
+    }
+
+    for (const ev of ordered) {
+      const laid = itemById.get(ev.事件ID);
+      if (laid) items.push(laid);
+    }
+
+    const rangeStartX = hasTimedRange && Number.isFinite(laneLeftmostX)
+      ? laneLeftmostX
+      : axisStartOffset;
+    const rangeWidth = hasTimedRange && Number.isFinite(laneLeftmostX) && Number.isFinite(laneRightmostX)
+      ? Math.max(6, laneRightmostX - laneLeftmostX)
+      : 0;
 
     if (collapsed) {
       return {
@@ -475,7 +1338,7 @@ export function computeTimelineLayout(
         isStandalone: row.isStandalone,
         collapsed: true,
         totalCount: row.events.length,
-        timedCount: rowTimed.length,
+        timedCount: ordered.length,
         height: collapsedRowHeight,
         hasTimedRange,
         rangeStartX,
@@ -484,44 +1347,38 @@ export function computeTimelineLayout(
         rangeEndLabel,
         trackCount: 0,
         items: [],
+        edges: [],
       };
     }
 
-    const trackEnds: number[] = [];
-    const items: TimelineEventLayoutItem[] = [];
-
-    for (const ev of rowTimed) {
-      const startDay = ev.触发时间.start as number;
-      const endDay = Math.max(startDay, ev.触发时间.end as number);
-      const x0 = xOfDay(startDay);
-      const spanWidth = Math.max(4, xOfDay(endDay) - x0);
-      const cardWidth = clamp(Math.max(spanWidth, cardMinWidth + 16), cardMinWidth, cardMaxWidth);
-      const occupiedRight = x0 + Math.max(cardWidth, spanWidth);
-
-      let track = trackEnds.findIndex(endX => endX + cardHorizontalGap <= x0);
-      if (track < 0) track = trackEnds.length;
-      trackEnds[track] = occupiedRight;
-
-      const top = 12 + track * (cardHeight + trackGap + 6);
-      const spanTop = top + cardHeight + 4;
-
-      items.push({
-        event: ev,
-        track,
-        x: x0,
-        top,
-        cardWidth,
-        cardHeight,
-        spanTop,
-        spanWidth,
-        startDay,
-        endDay,
+    // 生成泳道内分叉 / 合流 SVG 连线（仅基于显式门槛边，绝不伪造因果边）
+    const edges: TimelineLaneEdge[] = [];
+    for (const edge of reducedEdges) {
+      const fromItem = itemById.get(edge.fromId);
+      const toItem = itemById.get(edge.toId);
+      if (!fromItem || !toItem) continue;
+      let visualKind: TimelineLaneEdgeKind;
+      if (toItem.track < fromItem.track) {
+        visualKind = 'merge';
+      } else if (edge.branchLabel !== null || toItem.track > fromItem.track) {
+        visualKind = 'branch';
+      } else {
+        visualKind = 'main';
+      }
+      const geom = buildLaneEdgePath(fromItem, toItem, trackItemsMap, trackGap);
+      edges.push({
+        id: `${row.id}:${edge.fromId}->${edge.toId}`,
+        fromId: edge.fromId,
+        toId: edge.toId,
+        kind: visualKind,
+        branchLabel: edge.branchLabel,
+        start: geom.start,
+        end: geom.end,
+        d: geom.d,
       });
-
-      rightmostX = Math.max(rightmostX, occupiedRight + 64);
     }
 
-    const trackCount = trackEnds.length;
+    const trackCount = trackEvents.length;
     const height = trackCount > 0
       ? Math.max(106, 12 + trackCount * (cardHeight + trackGap + 6) + 12)
       : 54;
@@ -534,7 +1391,7 @@ export function computeTimelineLayout(
       isStandalone: row.isStandalone,
       collapsed: false,
       totalCount: row.events.length,
-      timedCount: rowTimed.length,
+      timedCount: ordered.length,
       height,
       hasTimedRange,
       rangeStartX,
@@ -543,8 +1400,81 @@ export function computeTimelineLayout(
       rangeEndLabel,
       trackCount,
       items,
+      edges,
     };
   });
+
+  // 第四阶段：在弹性横轴上投影真实纪年刻度（兼容纪元前，无前0000年，严格 >= 84px 零重叠）
+  const sampleChars = calendar.prefix.length + calendar.digits + 2;
+  const minTickSpacing = Math.max(84, sampleChars * 9 + 20);
+  const minYear = Math.floor((minStart - padDays) / calendar.yearDays);
+  const maxYear = Math.ceil((maxEnd + padDays) / calendar.yearDays);
+  const yearSpan = Math.max(1, maxYear - minYear);
+
+  const axisSpanPx = Math.max(
+    1,
+    xOfDay(maxYear * calendar.yearDays) - xOfDay(minYear * calendar.yearDays),
+  );
+  const effectiveAvgPxPerYear = axisSpanPx / yearSpan;
+  let tickStep = computeTickStep(Math.max(effectiveAvgPxPerYear, 1e-6), calendar, minTickSpacing);
+  if (yearSpan / tickStep > TIMELINE_MAX_TICKS - 2) {
+    tickStep = Math.max(tickStep, roundUpNeatStep(yearSpan / (TIMELINE_MAX_TICKS - 2)));
+  }
+
+  const activeYears = new Set<number>();
+  for (const ev of timedEvents) {
+    activeYears.add(Math.floor((ev.触发时间.start as number) / calendar.yearDays));
+  }
+
+  const firstTickYear = Math.floor(minYear / tickStep) * tickStep;
+  const maxTickX = TIMELINE_MAX_CANVAS_WIDTH - 120;
+  const ticks: TimelineTick[] = [];
+
+  for (let year = firstTickYear; year <= maxYear && ticks.length < TIMELINE_MAX_TICKS; year += tickStep) {
+    const day = year * calendar.yearDays;
+    const x = xOfDay(day);
+    if (x < labelWidth + 4 || x > maxTickX) continue;
+    if (ticks.length > 0 && x - ticks[ticks.length - 1].x < minTickSpacing) {
+      const prevTick = ticks[ticks.length - 1];
+      if (activeYears.has(year) && !activeYears.has(prevTick.year)) {
+        const prevPrev = ticks.length >= 2 ? ticks[ticks.length - 2] : null;
+        if (!prevPrev || x - prevPrev.x >= minTickSpacing) {
+          ticks[ticks.length - 1] = {
+            year,
+            day,
+            x,
+            label: formatCalendarYear(year, calendar),
+          };
+        }
+      }
+      continue;
+    }
+    ticks.push({
+      year,
+      day,
+      x,
+      label: formatCalendarYear(year, calendar),
+    });
+    if (year + tickStep <= year) break;
+  }
+
+  // 兜底：若跨年事件因局部弹性压缩导致刻度不足 2 个，补齐首尾代表年份刻度（仍严格遵守间距与零重叠）
+  if (timedEvents.length > 0 && ticks.length < 2) {
+    const startYear = Math.floor(minStart / calendar.yearDays);
+    const endYear = Math.ceil(maxEnd / calendar.yearDays);
+    const candidates = startYear === endYear ? [startYear, startYear + 1] : [startYear, endYear];
+    for (const year of candidates) {
+      if (ticks.some(t => t.year === year)) continue;
+      const day = year * calendar.yearDays;
+      const x = xOfDay(day);
+      if (x < labelWidth + 4 || x > maxTickX) continue;
+      const conflicts = ticks.some(t => Math.abs(t.x - x) < minTickSpacing);
+      if (!conflicts) {
+        ticks.push({year, day, x, label: formatCalendarYear(year, calendar)});
+      }
+    }
+    ticks.sort((a, b) => a.x - b.x);
+  }
 
   const lastTickRight = ticks.length > 0 ? ticks[ticks.length - 1].x + 120 : 0;
   const totalWidth = Math.min(

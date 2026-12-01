@@ -11,8 +11,11 @@ import {
   computeLocalGraphLayout,
   computeTickStep,
   computeTimelineLayout,
+  extractEventConditionRefs,
   formatCalendarYear,
   resolveCalendarConfig,
+  TIMELINE_MAX_CANVAS_WIDTH,
+  TIMELINE_MAX_TICKS,
   TIMELINE_MAX_ZOOM,
   TIMELINE_MIN_ZOOM,
 } from '../src/utils/worldTreeLayout.ts';
@@ -30,6 +33,9 @@ function makeEvent(id, {
   reachable = true,
   mainType = '世界事件',
   tags = [],
+  gate = null,
+  defaultBranch = null,
+  branches = [],
 } = {}) {
   return {
     事件ID: id,
@@ -53,10 +59,10 @@ function makeEvent(id, {
     地点: [],
     确认策略: '自动确认',
     核心参与者: [],
-    门槛: null,
+    门槛: gate,
     叙事条件: null,
-    默认分支: null,
-    分支: [],
+    默认分支: defaultBranch,
+    分支: branches,
     角色位置: [],
     关联事件: [],
     事件串: chains,
@@ -343,5 +349,200 @@ test('A2-5 studio.css 时间轴粘性定位、双主题连线色变量与 WebKit
     assert.ok(rule, `studio.css 须声明 ${sel}`);
     assert.match(rule[1], /appearance\s*:\s*none\s*;/, `${sel} 须声明 appearance: none`);
     assert.match(rule[1], /color\s*:\s*var\(--/, `${sel} 须声明显式文字颜色变量`);
+  }
+
+  // YG-STUDIO-08：泳道 SVG 连线层与主干/分支/合流样式守卫
+  assert.match(css, /\.timeline-lane-edges\s*\{[\s\S]*?pointer-events\s*:\s*none\s*;/);
+  assert.match(css, /\.timeline-edge-main\s*\{[\s\S]*?stroke\s*:\s*var\(--graph-edge-cond\)\s*;/);
+  assert.match(css, /\.timeline-edge-branch\s*\{[\s\S]*?stroke\s*:\s*var\(--graph-edge-assoc\)\s*;[\s\S]*?stroke-dasharray\s*:/);
+  assert.match(css, /\.timeline-edge-merge\s*\{[\s\S]*?stroke\s*:\s*var\(--graph-edge-(?:cond|assoc)\)\s*;/);
+
+  const viewSrc = await fs.readFile(path.join(STUDIO_ROOT, 'src', 'components', 'views', 'WorldTreeView.tsx'), 'utf8');
+  assert.match(viewSrc, /useId\(/, 'WorldTreeView 须使用 useId() 隔离泳道 SVG 箭头标记 ID');
+  assert.match(viewSrc, /className="timeline-lane-edges"/, 'WorldTreeView 须在展开泳道内渲染 timeline-lane-edges SVG');
+});
+
+test('A2-6 弹性时间序列：同日/同周连续 4+ 顺序因果事件排入同一行 track 0 且零碰撞', () => {
+  const calendar = {年天数: 360, 前缀: '中平', 年位数: 3};
+  // 5 个连续顺序事件：前 3 个同日，后 2 个相隔 1 天
+  const events = [
+    makeEvent('E1', {start: 492, end: 493, earliest: '中平001年05月13日', latest: '中平001年05月13日', chains: ['seq'], defaultBranch: '默认'}),
+    makeEvent('E2', {start: 492, end: 493, earliest: '中平001年05月13日', latest: '中平001年05月13日', chains: ['seq'], gate: {事件确认: {事件ID: 'E1'}}}),
+    makeEvent('E3', {start: 492, end: 493, earliest: '中平001年05月13日', latest: '中平001年05月13日', chains: ['seq'], gate: {事件确认: {事件ID: 'E2'}}}),
+    makeEvent('E4', {start: 493, end: 494, earliest: '中平001年05月14日', latest: '中平001年05月14日', chains: ['seq'], gate: {事件确认: {事件ID: 'E3'}}}),
+    makeEvent('E5', {start: 494, end: 495, earliest: '中平001年05月15日', latest: '中平001年05月15日', chains: ['seq'], gate: {事件确认: {事件ID: 'E4'}}}),
+  ];
+  const chains = [makeChain('seq', ['E1', 'E2', 'E3', 'E4', 'E5'], '连续主干')];
+
+  for (const zoom of [40, 140, 480]) {
+    const layout = computeTimelineLayout(chains, events, calendar, {pxPerYear: zoom});
+    const lane = layout.lanes[0];
+    assert.equal(lane.trackCount, 1, `缩放 ${zoom} 下顺序链应全部留在单轨，实际 ${lane.trackCount}`);
+    assert.equal(lane.items.length, 5);
+    for (const item of lane.items) {
+      assert.equal(item.track, 0, `${item.event.事件ID} 必须排在 track 0`);
+    }
+    for (let i = 0; i < lane.items.length - 1; i++) {
+      const a = lane.items[i];
+      const b = lane.items[i + 1];
+      assert.ok(
+        a.x + a.cardWidth < b.x,
+        `缩放 ${zoom} 下 ${a.event.事件ID} 与 ${b.event.事件ID} 发生横向重叠`,
+      );
+    }
+    assert.equal(lane.edges.length, 4);
+    for (const edge of lane.edges) {
+      assert.equal(edge.kind, 'main');
+      assert.ok(edge.d.includes(' L '), '同行相邻主干边应使用直线 L');
+    }
+  }
+
+  // 无显式门槛但时间严格先后不重叠的紧凑序列也应同行排布，且不伪造假因果边
+  const noGateSeq = [
+    makeEvent('N1', {start: 100, end: 101, earliest: '中平000年04月10日', latest: '中平000年04月11日', chains: ['ng']}),
+    makeEvent('N2', {start: 101, end: 102, earliest: '中平000年04月11日', latest: '中平000年04月12日', chains: ['ng']}),
+    makeEvent('N3', {start: 102, end: 103, earliest: '中平000年04月12日', latest: '中平000年04月13日', chains: ['ng']}),
+  ];
+  const ngLayout = computeTimelineLayout([makeChain('ng', ['N1', 'N2', 'N3'])], noGateSeq, calendar, {pxPerYear: 140});
+  assert.equal(ngLayout.lanes[0].trackCount, 1);
+  assert.equal(ngLayout.lanes[0].edges.length, 0, '无显式门槛边时严禁伪造因果连线');
+  assert.ok(ngLayout.lanes[0].items[0].x + ngLayout.lanes[0].items[0].cardWidth < ngLayout.lanes[0].items[1].x);
+  assert.ok(ngLayout.lanes[0].items[1].x + ngLayout.lanes[0].items[1].cardWidth < ngLayout.lanes[0].items[2].x);
+});
+
+test('A2-7 分叉换行（第 2 后继 / 非默认分支 / none 互斥 if 线）、合流回主干与泳道边几何校验', () => {
+  // 1. AST 极性提取（含 all / any / none 与双重否定翻转）
+  const refs = extractEventConditionRefs({
+    all: [
+      {事件确认: {事件ID: 'A', 分支ID: '主线'}},
+      {none: [{事件确认: {事件ID: 'B'}}, {none: [{事件确认: {事件ID: 'C', 分支ID: '隐藏'}}]}]},
+    ],
+  });
+  assert.deepEqual(refs, [
+    {eventId: 'A', branchId: '主线', negative: false},
+    {eventId: 'B', branchId: null, negative: true},
+    {eventId: 'C', branchId: '隐藏', negative: false},
+  ]);
+
+  const calendar = {年天数: 365, 前缀: '潮历', 年位数: 3};
+  // 2. 分叉 + 非默认分支 + 传递规约保护 + 合流回主干
+  const branchMergeEvents = [
+    makeEvent('S0', {
+      start: 100, end: 101, earliest: '潮历000年04月10日', latest: '潮历000年04月10日',
+      chains: ['bm'], defaultBranch: '通过',
+      branches: [{分支ID: '通过', 默认: true, 门槛: null, 分支条件: '', 分支结果: '', 变化: []}, {分支ID: '未通过', 默认: false, 门槛: null, 分支条件: '', 分支结果: '', 变化: []}],
+    }),
+    makeEvent('S1_MAIN', {
+      start: 101, end: 102, earliest: '潮历000年04月11日', latest: '潮历000年04月11日',
+      chains: ['bm'], gate: {事件确认: {事件ID: 'S0', 分支ID: '通过'}},
+    }),
+    makeEvent('S1_FORK', {
+      start: 101, end: 102, earliest: '潮历000年04月11日', latest: '潮历000年04月11日',
+      chains: ['bm'], gate: {事件确认: {事件ID: 'S0'}},
+    }),
+    makeEvent('S1_ALT_BRANCH', {
+      start: 101, end: 102, earliest: '潮历000年04月11日', latest: '潮历000年04月11日',
+      chains: ['bm'], gate: {事件确认: {事件ID: 'S0', 分支ID: '未通过'}},
+    }),
+    makeEvent('S2_MERGE', {
+      start: 102, end: 103, earliest: '潮历000年04月12日', latest: '潮历000年04月12日',
+      chains: ['bm'],
+      gate: {any: [{事件确认: {事件ID: 'S1_MAIN'}}, {事件确认: {事件ID: 'S1_ALT_BRANCH'}}]},
+    }),
+    // 冗余 main 跳线（S0 -> S2_MERGE）应被传递规约掉
+    makeEvent('S3_END', {
+      start: 103, end: 104, earliest: '潮历000年04月13日', latest: '潮历000年04月13日',
+      chains: ['bm'],
+      gate: {all: [{事件确认: {事件ID: 'S1_MAIN'}}, {事件确认: {事件ID: 'S2_MERGE'}}]},
+    }),
+  ];
+  const layout = computeTimelineLayout(
+    [makeChain('bm', branchMergeEvents.map(e => e.事件ID), '分支合流')],
+    branchMergeEvents,
+    calendar,
+    {pxPerYear: 140},
+  );
+  const lane = layout.lanes[0];
+  const itemOf = id => lane.items.find(it => it.event.事件ID === id);
+
+  assert.equal(itemOf('S0').track, 0);
+  assert.equal(itemOf('S1_MAIN').track, 0, '默认主干应留在 track 0');
+  assert.ok(itemOf('S1_FORK').track >= 1, '同父第 2 后继应下沉到分支行');
+  assert.ok(itemOf('S1_ALT_BRANCH').track >= 1, '显式非默认分支ID应下沉到分支行');
+  assert.notEqual(itemOf('S1_FORK').track, itemOf('S1_ALT_BRANCH').track, '同源分叉的两条支线不应挤在同一行');
+  assert.equal(itemOf('S2_MERGE').track, 0, '合流节点应回流至主干轨 track 0');
+  assert.equal(itemOf('S3_END').track, 0, '合流后继应延续主干轨 track 0');
+
+  // 边类型与几何起终点精确落在卡片左右中点
+  const edgeOf = (fromId, toId) => lane.edges.find(e => e.fromId === fromId && e.toId === toId);
+  const eMain = edgeOf('S0', 'S1_MAIN');
+  const eBranch = edgeOf('S0', 'S1_ALT_BRANCH');
+  const eMerge = edgeOf('S1_ALT_BRANCH', 'S2_MERGE');
+  assert.equal(eMain?.kind, 'main');
+  assert.equal(eBranch?.kind, 'branch');
+  assert.equal(eBranch?.branchLabel, '未通过');
+  assert.equal(eMerge?.kind, 'merge');
+  assert.ok(eBranch.d.includes(' C '), '跨行分叉边须使用三次贝塞尔曲线 C');
+  assert.ok(eMerge.d.includes(' C '), '跨行合流边须使用三次贝塞尔曲线 C');
+  assert.equal(edgeOf('S1_MAIN', 'S3_END'), undefined, '冗余传递 main 跳线 S1_MAIN -> S3_END 应自动规约');
+
+  for (const edge of lane.edges) {
+    const fromItem = itemOf(edge.fromId);
+    const toItem = itemOf(edge.toId);
+    assert.equal(edge.start.x, fromItem.x + fromItem.cardWidth, `${edge.id} 起点须落在源卡片右缘`);
+    assert.equal(edge.start.y, fromItem.top + fromItem.cardHeight / 2, `${edge.id} 起点须落在源卡片垂直中点`);
+    assert.equal(edge.end.x, toItem.x, `${edge.id} 终点须落在目标卡片左缘`);
+    assert.equal(edge.end.y, toItem.top + toItem.cardHeight / 2, `${edge.id} 终点须落在目标卡片垂直中点`);
+    assert.ok(toItem.x >= fromItem.x + fromItem.cardWidth + 14, `${edge.id} 目标卡片须位于源卡片右侧且保持间距`);
+  }
+
+  // 3. none: 互斥 if 线换行（即使时间先后不重叠也不得排入同一行）
+  const exclEvents = [
+    makeEvent('IF_A', {start: 200, end: 201, earliest: '潮历000年07月20日', latest: '潮历000年07月20日', chains: ['if']}),
+    makeEvent('IF_B', {
+      start: 205, end: 206, earliest: '潮历000年07月25日', latest: '潮历000年07月25日',
+      chains: ['if'], gate: {none: [{事件确认: {事件ID: 'IF_A'}}]},
+    }),
+  ];
+  const ifLayout = computeTimelineLayout([makeChain('if', ['IF_A', 'IF_B'])], exclEvents, calendar, {pxPerYear: 140});
+  const ifItems = ifLayout.lanes[0].items;
+  assert.equal(ifItems.find(it => it.event.事件ID === 'IF_A').track, 0);
+  assert.ok(ifItems.find(it => it.event.事件ID === 'IF_B').track >= 1, 'none: 互斥 if 线事件必须落到独立分支行');
+
+  // 4. 遇环安全回退，不死循环且无横向碰撞
+  const cyclicEvents = [
+    makeEvent('CYC_1', {start: 300, end: 301, chains: ['cyc'], gate: {事件确认: {事件ID: 'CYC_2'}}}),
+    makeEvent('CYC_2', {start: 301, end: 302, chains: ['cyc'], gate: {事件确认: {事件ID: 'CYC_1'}}}),
+  ];
+  const cycLayout = computeTimelineLayout([makeChain('cyc', ['CYC_1', 'CYC_2'])], cyclicEvents, calendar, {pxPerYear: 140});
+  assert.equal(cycLayout.lanes[0].items.length, 2);
+  assert.ok(cycLayout.lanes[0].items[0].x + cycLayout.lanes[0].items[0].cardWidth < cycLayout.lanes[0].items[1].x);
+});
+
+test('A2-8 百万年超长跨度弹性压缩、纪元前刻度零重叠与画布/刻度上限保护', () => {
+  const calendar = {年天数: 365, 前缀: '太古', 年位数: 6};
+  const events = [
+    makeEvent('E_ANCIENT', {start: -500_000 * 365, end: -499_999 * 365, earliest: '太古前500000年', latest: '太古前499999年', chains: ['epic']}),
+    makeEvent('E_ANCIENT_2', {start: -500_000 * 365 + 1, end: -500_000 * 365 + 2, earliest: '太古前500000年', latest: '太古前500000年', chains: ['epic'], gate: {事件确认: {事件ID: 'E_ANCIENT'}}}),
+    makeEvent('E_FUTURE', {start: 500_000 * 365, end: 500_001 * 365, earliest: '太古500000年', latest: '太古500001年', chains: ['epic'], gate: {事件确认: {事件ID: 'E_ANCIENT_2'}}}),
+  ];
+  const chains = [makeChain('epic', ['E_ANCIENT', 'E_ANCIENT_2', 'E_FUTURE'], '百万年跨度')];
+
+  for (const zoom of [computeAutoPxPerYear(events, calendar, 1280), 40, 140, 480]) {
+    const layout = computeTimelineLayout(chains, events, calendar, {pxPerYear: zoom});
+    assert.ok(layout.totalWidth <= TIMELINE_MAX_CANVAS_WIDTH, `画布宽度超限：${layout.totalWidth}`);
+    assert.ok(layout.ticks.length <= TIMELINE_MAX_TICKS, `刻度数超限：${layout.ticks.length}`);
+    assert.ok(layout.ticks.length >= 2, `刻度数过少：${layout.ticks.length}`);
+    assert.equal(layout.ticks.some(t => t.label.includes('前0000')), false, '严禁出现前0000年');
+    for (let i = 1; i < layout.ticks.length; i++) {
+      const gap = layout.ticks[i].x - layout.ticks[i - 1].x;
+      assert.ok(gap >= 84 - 1e-6, `百万年弹性刻度间距过窄：${gap.toFixed(1)}px`);
+    }
+    const lane = layout.lanes[0];
+    assert.equal(lane.trackCount, 1, '跨百万年顺序因果链也应保持同行');
+    assert.ok(lane.items[0].x + lane.items[0].cardWidth < lane.items[1].x);
+    assert.ok(lane.items[1].x + lane.items[1].cardWidth < lane.items[2].x);
+    // 百万年空白跨度已被平滑压缩，绝不拉出数万像素空白
+    assert.ok(lane.items[2].x - lane.items[1].x < 2_000, `百万年空白跨度应被弹性压缩，实际 ${lane.items[2].x - lane.items[1].x}px`);
   }
 });

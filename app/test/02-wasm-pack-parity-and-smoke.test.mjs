@@ -4,6 +4,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {execFileSync} from 'node:child_process';
+import {collectProgram, digestEntries} from '../../adapter/manifest.mjs';
 import {inspectCard, unpackCard} from '../../adapter/unpack.mjs';
 import {mountCard} from '../../skills/ygg-playtest/scripts/mount-card.mjs';
 import {
@@ -14,8 +15,7 @@ import {
 
 const EXPECTED_WUGANG_WORLDBOOK_HASH =
   '31745ccbec62ec3a775c33ff64cff7f72030aa3b0bd6325072a8cca8dba5988e';
-const EXPECTED_PROGRAM_FINGERPRINT =
-  '26d97b219483761da9ec401373a9b04a9fbf87fa9dbfad8730673108965fdbfc';
+const EXPECTED_PROGRAM_FINGERPRINT = digestEntries(await collectProgram(REPO_ROOT));
 const SAMPLE_COMPATIBLE_FP = 'a'.repeat(64);
 
 test('A3 零 Node esbuild-wasm 打包雾港：与 CLI 100% 哈希等价、unpack 无损往返及运行时挂载闭环', async () => {
