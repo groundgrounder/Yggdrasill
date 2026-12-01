@@ -72,16 +72,25 @@ export interface RustBundleFileEntry {
   size: number;
 }
 
-export interface RustWorkspaceBundle {
+interface WorkspaceFlags {
+  hasFace: boolean;
+  hasAppearance: boolean;
+  hasSettings: boolean;
+}
+
+export interface RustChangedFilesBatch extends WorkspaceFlags {
+  updated: RustBundleFileEntry[];
+  removed: string[];
+  requiresFullReload: boolean;
+}
+
+export interface RustWorkspaceBundle extends WorkspaceFlags {
   projectRoot: string;
   worldbookPath: string;
   worldbookRelPrefix: string;
   projectName: string;
   readonly: boolean;
   readonlyReason?: string | null;
-  hasFace: boolean;
-  hasAppearance: boolean;
-  hasSettings: boolean;
   files: RustBundleFileEntry[];
   directories?: string[];
   referenceDocs?: RustBundleFileEntry[];
@@ -561,9 +570,11 @@ interface ActiveWorkspace {
 
 export class StudioEngine {
   private active: ActiveWorkspace | null = null;
-  private checkCache: CheckResult | null = null;
-  private viewCache: ViewSnapshot | null = null;
-  private projectCache: any | null = null;
+  private caches: {
+    check?: Promise<CheckResult>;
+    view?: Promise<ViewSnapshot>;
+    project?: ReturnType<typeof loadProject>;
+  } = {};
 
   clear(): void {
     this.active = null;
@@ -571,9 +582,7 @@ export class StudioEngine {
   }
 
   invalidateCaches(): void {
-    this.checkCache = null;
-    this.viewCache = null;
-    this.projectCache = null;
+    this.caches = {};
   }
 
   hasWorkspace(): boolean {
@@ -710,7 +719,7 @@ export class StudioEngine {
           }
         },
         async lstat(target: string) {
-          return ws.dataFs.stat(target);
+          return this.stat(target);
         },
         async realpath(target: string) {
           const key = mem.path.resolve(target);
@@ -723,11 +732,6 @@ export class StudioEngine {
     }
 
     ws.dataPath = mem.path;
-    ws.hasFace = ws.filesMap.has('卡面.yaml');
-    ws.hasSettings = ws.filesMap.has('yggdrasill.yaml');
-    if ([...ws.filesMap.keys()].some(p => p.startsWith('外观/'))) {
-      ws.hasAppearance = true;
-    }
     this.invalidateCaches();
   }
 
@@ -888,31 +892,87 @@ export class StudioEngine {
         'studio.readonly_doc',
       );
     }
-    ws.filesMap.set(canonical, content);
-    ws.shaMap.set(canonical, sha256 ?? digest(content));
-    this.rebuildDirectoryMemFs(ws);
+    this.applyChangedFiles({
+      updated: [{path: canonical, content, sha256: sha256 ?? digest(content), size: Buffer.byteLength(content)}],
+      removed: [],
+      hasFace: ws.hasFace || canonical === '卡面.yaml',
+      hasAppearance: ws.hasAppearance || canonical.startsWith('外观/'),
+      hasSettings: ws.hasSettings || canonical === 'yggdrasill.yaml',
+      requiresFullReload: false,
+    });
   }
 
-  private async getLoadedProject(): Promise<any> {
+  applyChangedFiles(batch: RustChangedFilesBatch): {changed: boolean; changedPaths: string[]} {
     const ws = this.requireActive();
-    if (!this.projectCache) {
-      this.projectCache = await loadProject(ws.virtualWorldbookPath, {
-        fs: ws.dataFs,
-        path: ws.dataPath,
-      });
+    const changedPaths = new Set<string>();
+
+    const removeFile = (path: string) => {
+      if (ws.filesMap.delete(path)) {
+        ws.shaMap.delete(path);
+        changedPaths.add(path);
+      }
+    };
+
+    const removeDirectory = (path: string) => {
+      const prefix = path + '/';
+      for (const dir of ws.directories) {
+        if (dir === path || dir.startsWith(prefix)) {
+          ws.directories.delete(dir);
+          changedPaths.add(dir);
+        }
+      }
+      for (const file of ws.filesMap.keys()) {
+        if (file.startsWith(prefix)) removeFile(file);
+      }
+    };
+
+    for (const path of batch.removed) {
+      if (ws.filesMap.has(path)) {
+        removeFile(path);
+      } else if (path === '世界书' || ws.directories.has(path) || path === '外观' || path.startsWith('外观/')) {
+        removeDirectory(path);
+      }
     }
-    return this.projectCache;
+    for (const {path, content, sha256} of batch.updated) {
+      if (ws.shaMap.get(path) === sha256) continue;
+      if (ws.directories.has(path)) removeDirectory(path);
+      ws.filesMap.set(path, content);
+      ws.shaMap.set(path, sha256);
+      changedPaths.add(path);
+    }
+
+    if (changedPaths.size > 0) this.rebuildDirectoryMemFs(ws);
+    if (ws.hasFace !== batch.hasFace) changedPaths.add('卡面.yaml');
+    if (ws.hasAppearance !== batch.hasAppearance) changedPaths.add('外观');
+    if (ws.hasSettings !== batch.hasSettings) changedPaths.add('yggdrasill.yaml');
+    ws.hasFace = batch.hasFace;
+    ws.hasAppearance = batch.hasAppearance;
+    ws.hasSettings = batch.hasSettings;
+
+    return {changed: changedPaths.size > 0, changedPaths: [...changedPaths]};
+  }
+
+  private getLoadedProject(): ReturnType<typeof loadProject> {
+    const ws = this.requireActive();
+    const caches = this.caches;
+    return caches.project ??= loadProject(ws.virtualWorldbookPath, {
+      fs: ws.dataFs,
+      path: ws.dataPath,
+    }).catch(error => {
+      delete caches.project;
+      throw error;
+    });
   }
 
   private async detectYamlErrorLine(
-    ws: ActiveWorkspace,
+    fs: ActiveWorkspace['dataFs'],
     issueItem: {规则?: string; 说明?: string},
     projectPath: string | null,
   ): Promise<number | null> {
     const fromMsg = extractLineNumber(issueItem.说明);
     if (fromMsg !== null) return fromMsg;
     if (!projectPath || !String(issueItem.规则 ?? '').includes('YAML')) return null;
-    const text = ws.filesMap.get(projectPath);
+    const text = await fs.readFile(`${RUNTIME_ROOT}/${projectPath}`, 'utf8').catch(() => null);
     if (typeof text !== 'string') return null;
     try {
       parseYaml(text);
@@ -924,20 +984,27 @@ export class StudioEngine {
     return null;
   }
 
-  async runCheck(): Promise<CheckResult> {
-    const ws = this.requireActive();
-    if (this.checkCache) return this.checkCache;
+  runCheck(): Promise<CheckResult> {
+    const caches = this.caches;
+    return caches.check ??= this.calculateCheck().catch(error => {
+      delete caches.check;
+      throw error;
+    });
+  }
 
+  private async calculateCheck(): Promise<CheckResult> {
+    const ws = this.requireActive();
+    const fs = ws.dataFs;
     const rawResult = await checkWorldbook(ws.virtualWorldbookPath, {
       sampling: false,
-      fs: ws.dataFs,
+      fs,
       path: ws.dataPath,
     });
 
     const combined: CheckIssue[] = await Promise.all(
       [...rawResult.errors, ...rawResult.hints].map(async item => {
         const projectPath = mapIssueToProjectPath(item.文件);
-        const line = await this.detectYamlErrorLine(ws, item, projectPath);
+        const line = await this.detectYamlErrorLine(fs, item, projectPath);
         return {
           级别: item.级别,
           规则: item.规则,
@@ -949,26 +1016,29 @@ export class StudioEngine {
       }),
     );
 
-    const result: CheckResult = {
+    return {
       passed: rawResult.errors.length === 0,
       errors: rawResult.errors.length,
       hints: rawResult.hints.length,
       summary: rawResult.summary ?? null,
       issues: combined,
     };
-    this.checkCache = result;
-    return result;
   }
 
-  async getViewSnapshot(): Promise<ViewSnapshot> {
+  getViewSnapshot(): Promise<ViewSnapshot> {
+    const caches = this.caches;
+    return caches.view ??= this.loadViewSnapshot().catch(error => {
+      delete caches.view;
+      throw error;
+    });
+  }
+
+  private async loadViewSnapshot(): Promise<ViewSnapshot> {
     const ws = this.requireActive();
-    if (!this.viewCache) {
-      this.viewCache = (await loadViewData(ws.virtualWorldbookPath, {
-        fs: ws.dataFs,
-        path: ws.dataPath,
-      })) as ViewSnapshot;
-    }
-    return this.viewCache;
+    return (await loadViewData(ws.virtualWorldbookPath, {
+      fs: ws.dataFs,
+      path: ws.dataPath,
+    })) as ViewSnapshot;
   }
 
   async getWorkspace(): Promise<WorkspaceInfo | null> {

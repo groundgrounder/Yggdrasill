@@ -1,4 +1,5 @@
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
+import type {CSSProperties} from 'react';
 import {
   AlertTriangle,
   Clock,
@@ -46,6 +47,17 @@ import {WhatIfView} from './components/views/WhatIfView';
 import {ContextPreviewView} from './components/views/ContextPreviewView';
 import {ThemePreviewView} from './components/views/ThemePreviewView';
 
+import {
+  clampLayoutSizes,
+  DEFAULT_LAYOUT_SIZES,
+  loadLayoutSizes,
+  resizeLayoutPanel,
+  restoredPanelSize,
+  saveLayoutSizes,
+  type LayoutPanel,
+  type LayoutSizes,
+} from './utils/layoutSizes';
+
 interface ExternalChangeState {
   content: string;
   sha256: string;
@@ -61,6 +73,27 @@ function initialTheme(): 'dark' | 'light' {
     // 忽略受限存储环境
   }
   return 'dark';
+}
+
+function viewportSize() {
+  return {width: window.innerWidth, height: window.innerHeight};
+}
+
+const PANEL_LABELS = {left: '左侧栏', right: '右侧栏', bottom: '底部终端栏'};
+const PANEL_PROPERTIES = {
+  left: '--layout-left-width',
+  right: '--layout-right-width',
+  bottom: '--layout-bottom-height',
+};
+
+interface PanelDrag {
+  panel: LayoutPanel;
+  pointerId: number;
+  origin: number;
+  size: number;
+  next: number;
+  neighbor: Partial<LayoutSizes>;
+  handle: HTMLElement;
 }
 
 export function StudioApp() {
@@ -79,6 +112,120 @@ export function StudioApp() {
   const [showLeft, setShowLeft] = useState(true);
   const [showRight, setShowRight] = useState(true);
   const [showBottom, setShowBottom] = useState(false);
+  const [preferredSizes, setPreferredSizes] = useState(() => {
+    try {
+      return loadLayoutSizes(window.localStorage);
+    } catch {
+      return {...DEFAULT_LAYOUT_SIZES};
+    }
+  });
+  const [viewport, setViewport] = useState(viewportSize);
+  const [resizing, setResizing] = useState<LayoutPanel | null>(null);
+  const shell = useRef<HTMLDivElement>(null);
+  const drag = useRef<PanelDrag | null>(null);
+  const layoutSizes = clampLayoutSizes(preferredSizes, viewport, {left: showLeft, right: showRight});
+
+  const finishPanelDrag = useCallback((pointerId?: number) => {
+    const active = drag.current;
+    if (!active || (pointerId !== undefined && pointerId !== active.pointerId)) return;
+    drag.current = null;
+    if (active.handle.hasPointerCapture(active.pointerId)) {
+      active.handle.releasePointerCapture(active.pointerId);
+    }
+    if (active.next !== active.size) {
+      setPreferredSizes(previous => ({...previous, ...active.neighbor, [active.panel]: active.next}));
+    }
+    setResizing(null);
+  }, []);
+
+  useEffect(() => {
+    function onResize() {
+      finishPanelDrag();
+      setViewport(viewportSize());
+    }
+    function onBlur() {
+      finishPanelDrag();
+    }
+    window.addEventListener('resize', onResize);
+    window.addEventListener('blur', onBlur);
+    return () => {
+      window.removeEventListener('resize', onResize);
+      window.removeEventListener('blur', onBlur);
+    };
+  }, [finishPanelDrag]);
+
+  useEffect(() => {
+    if (resizing) return;
+    try {
+      saveLayoutSizes(window.localStorage, preferredSizes);
+    } catch {
+      // 某些宿主禁止访问 localStorage。
+    }
+  }, [preferredSizes, resizing]);
+
+  function renderSeparator(panel: LayoutPanel) {
+    const bottom = panel === 'bottom';
+    const direction = panel === 'left' ? 1 : -1;
+    const size = layoutSizes[panel];
+
+    const other = panel === 'left' ? 'right' : 'left';
+    // 窄窗内另一栏可能已被压缩，调整当前栏时保持它的可见宽度。
+    const neighbor = !bottom && showLeft && showRight ? {[other]: layoutSizes[other]} : {};
+
+    return (
+      <div
+        className={`studio-resize-handle ${bottom ? 'studio-resize-row' : 'studio-resize-column'}`}
+        role="separator"
+        aria-label={PANEL_LABELS[panel]}
+        aria-orientation={bottom ? 'horizontal' : 'vertical'}
+        aria-valuemin={resizeLayoutPanel(panel, 0, layoutSizes, viewport)}
+        aria-valuemax={resizeLayoutPanel(panel, Infinity, layoutSizes, viewport)}
+        aria-valuenow={size}
+        tabIndex={0}
+        title={`拖拽调整${bottom ? '高度' : '宽度'}，双击恢复默认`}
+        data-dragging={resizing === panel || undefined}
+        onPointerDown={event => {
+          if (event.button !== 0 || !event.isPrimary || drag.current) return;
+          event.preventDefault();
+          event.currentTarget.setPointerCapture(event.pointerId);
+          drag.current = {
+            panel,
+            pointerId: event.pointerId,
+            origin: bottom ? event.clientY : event.clientX,
+            size,
+            next: size,
+            neighbor,
+            handle: event.currentTarget,
+          };
+          setResizing(panel);
+        }}
+        onPointerMove={event => {
+          const active = drag.current;
+          if (active?.panel !== panel || active.pointerId !== event.pointerId) return;
+          const position = bottom ? event.clientY : event.clientX;
+          const next = resizeLayoutPanel(panel, active.size + direction * (position - active.origin), layoutSizes, viewport);
+          if (next === active.next) return;
+          active.next = next;
+          // 只更新布局。松手时再提交 React 状态，拖动期间不重渲染编辑器和视图。
+          shell.current?.style.setProperty(PANEL_PROPERTIES[panel], `${next}px`);
+          event.currentTarget.setAttribute('aria-valuenow', String(next));
+        }}
+        onPointerUp={event => finishPanelDrag(event.pointerId)}
+        onPointerCancel={event => finishPanelDrag(event.pointerId)}
+        onLostPointerCapture={event => finishPanelDrag(event.pointerId)}
+        onDoubleClick={() => setPreferredSizes(previous => restoredPanelSize(previous, panel))}
+        onKeyDown={event => {
+          const decrease = bottom ? 'ArrowUp' : 'ArrowLeft';
+          const increase = bottom ? 'ArrowDown' : 'ArrowRight';
+          if (event.key !== decrease && event.key !== increase) return;
+          event.preventDefault();
+          const next = resizeLayoutPanel(panel, size + direction * (event.key === decrease ? -16 : 16), layoutSizes, viewport);
+          if (next !== size) setPreferredSizes(previous => ({...previous, ...neighbor, [panel]: next}));
+        }}
+      />
+    );
+  }
+
   const [leftTab, setLeftTab] = useState<LeftTabId>('semantic');
   const [rightTab, setRightTab] = useState<RightTabId>('diagnostics');
 
@@ -600,7 +747,16 @@ export function StudioApp() {
   const activeExternalChange = activeTab?.kind === 'file' ? externalChanged[activeTab.path] : undefined;
 
   return (
-    <div className="studio-shell">
+    <div
+      ref={shell}
+      className={resizing ? 'studio-shell is-resizing' : 'studio-shell'}
+      data-resize-axis={resizing ? (resizing === 'bottom' ? 'row' : 'column') : undefined}
+      style={{
+        [PANEL_PROPERTIES.left]: `${layoutSizes.left}px`,
+        [PANEL_PROPERTIES.right]: `${layoutSizes.right}px`,
+        [PANEL_PROPERTIES.bottom]: `${layoutSizes.bottom}px`,
+      } as CSSProperties}
+    >
       <TopBar
         workspace={workspace}
         capabilities={capabilities}
@@ -719,12 +875,15 @@ export function StudioApp() {
             </div>
 
             {showBottom && (
-              <BottomTerminalPanel
-                capabilities={capabilities}
-                theme={theme}
-                onClose={() => setShowBottom(false)}
-                onNotify={notify}
-              />
+              <>
+                {renderSeparator('bottom')}
+                <BottomTerminalPanel
+                  capabilities={capabilities}
+                  theme={theme}
+                  onClose={() => setShowBottom(false)}
+                  onNotify={notify}
+                />
+              </>
             )}
           </main>
         </div>
@@ -740,6 +899,8 @@ export function StudioApp() {
               onOpenFile={(p, line) => { void openFile(p, line); }}
             />
           )}
+
+          {showLeft && renderSeparator('left')}
 
           <main className="studio-main-column">
             <div className="editor-tabbar">
@@ -874,15 +1035,19 @@ export function StudioApp() {
             </div>
 
             {showBottom && (
-              <BottomTerminalPanel
-                capabilities={capabilities}
-                theme={theme}
-                onClose={() => setShowBottom(false)}
-                onNotify={notify}
-              />
+              <>
+                {renderSeparator('bottom')}
+                <BottomTerminalPanel
+                  capabilities={capabilities}
+                  theme={theme}
+                  onClose={() => setShowBottom(false)}
+                  onNotify={notify}
+                />
+              </>
             )}
           </main>
 
+          {showRight && renderSeparator('right')}
           {showRight && (
             <RightSidebar
               activeTab={rightTab}

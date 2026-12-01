@@ -5,6 +5,7 @@ import {Buffer} from '../shims/buffer';
 import {
   createStudioEngine,
   prepareUnpackFromCardBytes,
+  type RustChangedFilesBatch,
   type RustWorkspaceBundle,
 } from '../engine/studioEngine';
 import {
@@ -171,7 +172,7 @@ export function createTauriStudioBridge(): StudioBridge {
 
   const fileChangeHandlers = new Set<(paths: string[]) => void>();
   let fileWatchListenPromise: Promise<UnlistenFn> | null = null;
-  let refreshChain: Promise<void> = Promise.resolve();
+  let workspaceChain: Promise<void> = Promise.resolve();
 
   const ptyDataHandlers = new Map<string, Set<(data: string) => void>>();
   const ptyExitHandlers = new Map<string, Set<(code: number) => void>>();
@@ -201,21 +202,38 @@ export function createTauriStudioBridge(): StudioBridge {
     return info;
   }
 
+  // 一次完成磁盘操作和内存同步，避免保存回声抢先应用或旧工作区读取覆盖新镜像。
+  function queueWorkspaceOperation<T>(operation: () => Promise<T>): Promise<T> {
+    const result = workspaceChain.then(operation);
+    workspaceChain = result.then(() => undefined, () => undefined);
+    return result;
+  }
+
+  function openWorkspacePath(path: string, mode?: WorkspaceMode): Promise<WorkspaceInfo> {
+    return queueWorkspaceOperation(async () => {
+      const meta = await invokeTyped<RustOpenedWorkspaceMeta>('studio_open_workspace', {
+        path,
+        mode: mode ?? null,
+      });
+      return hydrateFromOpenedMeta(meta);
+    });
+  }
+
   function scheduleRefreshOnWatch(paths: string[]): void {
-    refreshChain = refreshChain
-      .then(async () => {
-        if (engine.getMode() === 'directory') {
-          try {
-            await reloadDirectoryBundle();
-          } catch {
-            engine.invalidateCaches();
-          }
+    void queueWorkspaceOperation(async () => {
+      if (engine.getMode() !== 'directory') return;
+      if (paths.length > 0 && paths.length <= 64) {
+        const batch = await invokeTyped<RustChangedFilesBatch>('studio_read_changed_files', {paths});
+        if (!batch.requiresFullReload) {
+          const {changed, changedPaths} = engine.applyChangedFiles(batch);
+          if (!changed) return;
+          for (const handler of fileChangeHandlers) handler(changedPaths);
+          return;
         }
-        for (const handler of fileChangeHandlers) {
-          handler(paths);
-        }
-      })
-      .catch(() => undefined);
+      }
+      await reloadDirectoryBundle();
+      for (const handler of fileChangeHandlers) handler([]);
+    }).catch(() => undefined);
   }
 
   function ensureFileWatcherListener() {
@@ -341,9 +359,11 @@ export function createTauriStudioBridge(): StudioBridge {
 
     async getWorkspace(): Promise<WorkspaceInfo | null> {
       if (!engine.hasWorkspace()) {
-        const meta = await invokeTyped<RustOpenedWorkspaceMeta | null>('studio_get_workspace');
-        if (!meta) return null;
-        return hydrateFromOpenedMeta(meta);
+        return queueWorkspaceOperation(async () => {
+          if (engine.hasWorkspace()) return engine.getWorkspace();
+          const meta = await invokeTyped<RustOpenedWorkspaceMeta | null>('studio_get_workspace');
+          return meta ? hydrateFromOpenedMeta(meta) : null;
+        });
       }
       return engine.getWorkspace();
     },
@@ -364,20 +384,10 @@ export function createTauriStudioBridge(): StudioBridge {
             });
       const target = normalizeDialogResult(picked);
       if (!target) return null;
-      const meta = await invokeTyped<RustOpenedWorkspaceMeta>('studio_open_workspace', {
-        path: target,
-        mode,
-      });
-      return hydrateFromOpenedMeta(meta);
+      return openWorkspacePath(target, mode);
     },
 
-    async openWorkspacePath(path: string, mode?: WorkspaceMode): Promise<WorkspaceInfo> {
-      const meta = await invokeTyped<RustOpenedWorkspaceMeta>('studio_open_workspace', {
-        path,
-        mode: mode ?? null,
-      });
-      return hydrateFromOpenedMeta(meta);
-    },
+    openWorkspacePath,
 
     listRecentWorkspaces(): Promise<RecentWorkspaceItem[]> {
       return invokeTyped<RecentWorkspaceItem[]>('studio_list_recent_workspaces');
@@ -424,18 +434,20 @@ export function createTauriStudioBridge(): StudioBridge {
       content: string,
       expectedSha256?: string,
     ): Promise<WriteFileResult> {
-      const written = await invokeTyped<RustWriteFileResult>('studio_write_file', {
-        relPath,
-        content,
-        expectedSha256: expectedSha256 ?? null,
+      return queueWorkspaceOperation(async () => {
+        const written = await invokeTyped<RustWriteFileResult>('studio_write_file', {
+          relPath,
+          content,
+          expectedSha256: expectedSha256 ?? null,
+        });
+        engine.applyFileUpdate(written.path, content, written.sha256);
+        const check = await engine.runCheck();
+        return {
+          path: written.path,
+          sha256: written.sha256,
+          check,
+        };
       });
-      engine.applyFileUpdate(written.path, content, written.sha256);
-      const check = await engine.runCheck();
-      return {
-        path: written.path,
-        sha256: written.sha256,
-        check,
-      };
     },
 
     async searchFiles(query: string): Promise<SearchResult> {
@@ -535,13 +547,15 @@ export function createTauriStudioBridge(): StudioBridge {
 
     // 在线拉取（Rust 纯 rustls）或离线内置快照写入，并刷新当前目录内存镜像（含只读 世界树文档/）
     async syncAuthorKit(params: SyncAuthorKitParams): Promise<SyncAuthorKitResult> {
-      const result = await invokeTyped<SyncAuthorKitResult>('studio_sync_author_kit', {
-        req: params,
+      return queueWorkspaceOperation(async () => {
+        const result = await invokeTyped<SyncAuthorKitResult>('studio_sync_author_kit', {
+          req: params,
+        });
+        if (engine.getMode() === 'directory') {
+          await reloadDirectoryBundle();
+        }
+        return result;
       });
-      if (engine.getMode() === 'directory') {
-        await reloadDirectoryBundle();
-      }
-      return result;
     },
 
     // 外部目录全库快照与 reflink/clonefile 安全回滚（回滚后刷新内存镜像并重跑检查）
@@ -554,28 +568,32 @@ export function createTauriStudioBridge(): StudioBridge {
       invokeTyped<SessionDiffResult>('studio_get_session_diff', {snapshotId: snapshotId ?? null}),
 
     async rollbackFile(snapshotId: string, relPath: string): Promise<RollbackFileResult> {
-      const outcome = await invokeTyped<RustRollbackFileResult>('studio_rollback_file', {
-        snapshotId,
-        relPath,
+      return queueWorkspaceOperation(async () => {
+        const outcome = await invokeTyped<RustRollbackFileResult>('studio_rollback_file', {
+          snapshotId,
+          relPath,
+        });
+        await reloadDirectoryBundle();
+        const check = await engine.runCheck();
+        return {
+          ...outcome,
+          check,
+        };
       });
-      await reloadDirectoryBundle();
-      const check = await engine.runCheck();
-      return {
-        ...outcome,
-        check,
-      };
     },
 
     async rollbackAll(snapshotId: string): Promise<RollbackAllResult> {
-      const outcome = await invokeTyped<RustRollbackAllResult>('studio_rollback_all', {
-        snapshotId,
+      return queueWorkspaceOperation(async () => {
+        const outcome = await invokeTyped<RustRollbackAllResult>('studio_rollback_all', {
+          snapshotId,
+        });
+        await reloadDirectoryBundle();
+        const check = await engine.runCheck();
+        return {
+          ...outcome,
+          check,
+        };
       });
-      await reloadDirectoryBundle();
-      const check = await engine.runCheck();
-      return {
-        ...outcome,
-        check,
-      };
     },
 
     // 原生文件监听事件订阅（触发前自动增量同步内存引擎）

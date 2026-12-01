@@ -303,22 +303,20 @@ textarea::placeholder,
 }
 
 .studio-sidebar-left {
-  width: 276px;
-  min-width: 220px;
-  max-width: 360px;
+  width: var(--layout-left-width, 276px);
+  min-width: 0;
+  overflow: hidden;
   background: var(--bg-surface);
-  border-right: 1px solid var(--border);
   display: flex;
   flex-direction: column;
   flex-shrink: 0;
 }
 
 .studio-sidebar-right {
-  width: 332px;
-  min-width: 260px;
-  max-width: 440px;
+  width: var(--layout-right-width, 320px);
+  min-width: 0;
+  overflow: hidden;
   background: var(--bg-surface);
-  border-left: 1px solid var(--border);
   display: flex;
   flex-direction: column;
   flex-shrink: 0;
@@ -330,6 +328,68 @@ textarea::placeholder,
   display: flex;
   flex-direction: column;
   overflow: hidden;
+}
+
+.studio-resize-handle {
+  position: relative;
+  z-index: 2;
+  flex: 0 0 auto;
+  touch-action: none;
+}
+
+.studio-resize-handle::before {
+  content: '';
+  position: absolute;
+  background: var(--border);
+  pointer-events: none;
+}
+
+.studio-resize-column {
+  width: 6px;
+  margin-inline: -3px;
+  cursor: col-resize;
+}
+
+.studio-resize-column::before {
+  inset: 0 auto 0 50%;
+  width: 1px;
+}
+
+.studio-resize-row {
+  height: 6px;
+  margin-block: -3px;
+  cursor: row-resize;
+}
+
+.studio-resize-row::before {
+  inset: 50% 0 auto;
+  height: 1px;
+}
+
+.studio-resize-handle:hover::before,
+.studio-resize-handle:focus-visible::before,
+.studio-resize-handle[data-dragging]::before {
+  background: var(--accent);
+}
+
+.studio-shell.is-resizing,
+.studio-shell.is-resizing * {
+  -webkit-user-select: none !important;
+  user-select: none !important;
+}
+
+.studio-shell.is-resizing[data-resize-axis="column"],
+.studio-shell.is-resizing[data-resize-axis="column"] * {
+  cursor: col-resize !important;
+}
+
+.studio-shell.is-resizing[data-resize-axis="row"],
+.studio-shell.is-resizing[data-resize-axis="row"] * {
+  cursor: row-resize !important;
+}
+
+.studio-shell.is-resizing iframe {
+  pointer-events: none;
 }
 
 .panel-tabs {
@@ -592,10 +652,10 @@ textarea::placeholder,
 
 /* 底部终端面板 */
 .studio-bottom-panel {
-  height: 204px;
-  min-height: 140px;
+  height: var(--layout-bottom-height, 204px);
+  min-height: 0;
+  overflow: hidden;
   background: var(--bg-surface);
-  border-top: 1px solid var(--border);
   display: flex;
   flex-direction: column;
   flex-shrink: 0;

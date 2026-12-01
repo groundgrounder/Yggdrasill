@@ -136,6 +136,17 @@ pub struct WorkspaceBundle {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
+pub struct ChangedFilesBatch {
+    pub updated: Vec<BundleFileEntry>,
+    pub removed: Vec<String>,
+    pub has_face: bool,
+    pub has_appearance: bool,
+    pub has_settings: bool,
+    pub requires_full_reload: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
 pub struct CardBytesResult {
     pub path: String,
     pub name: String,
@@ -378,23 +389,25 @@ pub fn resolve_safe_path(
         real_project.clone()
     };
 
+    resolve_managed_path(contain_root, canonical_rel, must_exist)
+}
+
+fn resolve_managed_path(
+    contain_root: PathBuf,
+    canonical_rel: String,
+    must_exist: bool,
+) -> Result<ResolvedSafePath, AppError> {
+    let tail = canonical_rel
+        .strip_prefix("世界书/")
+        .unwrap_or(&canonical_rel);
     let mut abs_path = contain_root.clone();
-    let sub_parts: Vec<&str> = if is_worldbook {
-        canonical_rel
-            .strip_prefix("世界书/")
-            .unwrap_or("")
-            .split('/')
-            .collect()
-    } else {
-        canonical_rel.split('/').collect()
-    };
-    for part in sub_parts {
+    for part in tail.split('/') {
         abs_path.push(part);
     }
 
     if !is_inside_path(&contain_root, &abs_path) {
         return Err(AppError::bad_request(
-            format!("路径越界：{rel_path}"),
+            format!("路径越界：{canonical_rel}"),
             "path.escape",
         ));
     }
@@ -403,7 +416,7 @@ pub fn resolve_safe_path(
     let mut cursor = contain_root.clone();
     let rel_tail = abs_path
         .strip_prefix(&contain_root)
-        .map_err(|_| AppError::bad_request(format!("路径越界：{rel_path}"), "path.escape"))?;
+        .map_err(|_| AppError::bad_request(format!("路径越界：{canonical_rel}"), "path.escape"))?;
 
     for comp in rel_tail.components() {
         cursor.push(comp);
@@ -1136,6 +1149,115 @@ pub fn read_workspace_bundle(
     })
 }
 
+/// 只读取监听器报告的受管路径。已删除目录通过路径通知内存镜像清理其子树。
+pub fn read_changed_files(
+    project_root: &Path,
+    worldbook_path: &Path,
+    rel_paths: &[String],
+) -> Result<ChangedFilesBatch, AppError> {
+    if !non_symlink_exists(project_root, true) {
+        return Err(AppError::bad_request(
+            "项目目录已移除或被替换",
+            "workspace.invalid",
+        ));
+    }
+    let real_project = fs::canonicalize(project_root)
+        .map_err(|e| AppError::bad_request(format!("无效项目目录：{e}"), "workspace.invalid"))?;
+    let real_worldbook = if non_symlink_exists(worldbook_path, true) {
+        fs::canonicalize(worldbook_path).ok()
+    } else {
+        None
+    };
+    let (has_face, has_appearance, has_settings) = detect_workspace_flags(project_root);
+    let mut batch = ChangedFilesBatch {
+        updated: Vec::new(),
+        removed: Vec::new(),
+        has_face,
+        has_appearance,
+        has_settings,
+        requires_full_reload: false,
+    };
+
+    for rel in rel_paths.iter().collect::<BTreeSet<_>>() {
+        let abs = match rel.as_str() {
+            "世界书" => worldbook_path.to_path_buf(),
+            "外观" => project_root.join("外观"),
+            _ => {
+                if rel.split('/').any(crate::watcher::is_ignored_component) {
+                    continue;
+                }
+                let is_worldbook = rel.starts_with("世界书/");
+                if !is_worldbook
+                    && !rel.starts_with("外观/")
+                    && !matches!(rel.as_str(), "卡面.yaml" | "yggdrasill.yaml")
+                {
+                    continue;
+                }
+                #[cfg(target_os = "windows")]
+                if rel.contains(':') {
+                    continue;
+                }
+                let Ok(canonical) = normalize_rel_path(rel) else {
+                    continue;
+                };
+                if canonical != *rel {
+                    continue;
+                }
+                let root = if is_worldbook {
+                    let Some(root) = &real_worldbook else {
+                        continue;
+                    };
+                    root
+                } else {
+                    &real_project
+                };
+                match resolve_managed_path(root.clone(), canonical, false) {
+                    Ok(path) => path.abs_path,
+                    Err(_) => continue,
+                }
+            }
+        };
+
+        match fs::symlink_metadata(&abs) {
+            Ok(meta) if meta.is_dir() => {
+                batch.requires_full_reload = true;
+            }
+            Ok(meta) if meta.is_file() && !matches!(rel.as_str(), "世界书" | "外观") => {
+                let content = match fs::read_to_string(&abs) {
+                    Ok(content) => content,
+                    Err(err)
+                        if matches!(
+                            err.kind(),
+                            std::io::ErrorKind::NotFound | std::io::ErrorKind::InvalidData
+                        ) =>
+                    {
+                        batch.removed.push(rel.clone());
+                        continue;
+                    }
+                    Err(err) => {
+                        return Err(AppError::bad_request(
+                            format!("读取变更文件失败（{rel}）：{err}"),
+                            "file.read_failed",
+                        ));
+                    }
+                };
+                batch.updated.push(BundleFileEntry {
+                    path: rel.clone(),
+                    sha256: sha256_bytes(content.as_bytes()),
+                    size: content.len(),
+                    content,
+                });
+            }
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+                batch.removed.push(rel.clone());
+            }
+            _ => {}
+        }
+    }
+
+    Ok(batch)
+}
+
 /// 安全读取成品卡（`.json`/`.png`）原始字节，单卡上限 50 MiB，拒绝符号链接。
 pub fn read_card_bytes(card_path: &str) -> Result<CardBytesResult, AppError> {
     let trimmed = card_path.trim();
@@ -1485,6 +1607,71 @@ mod tests {
         fs::write(worldbook_path.join("设定/世界观.yaml"), "标题: 雾港\n").expect("write sample");
         fs::write(project_root.join("卡面.yaml"), "名称: 雾港\n").expect("write face");
         (dir, project_root, worldbook_path)
+    }
+
+    #[test]
+    fn read_changed_files_limits_updates_to_requested_managed_text() {
+        let (tmp, project, worldbook) = setup_temp_project();
+        let updated_path = "世界书/设定/世界观.yaml";
+        let text = "标题: 新雾港\n";
+        fs::write(worldbook.join("设定/世界观.yaml"), text).unwrap();
+        fs::write(worldbook.join("设定/未请求.yaml"), "a: 1").unwrap();
+        fs::write(project.join("yggdrasill.yaml"), "提及窗口: 4").unwrap();
+        fs::create_dir(project.join("外观")).unwrap();
+        fs::create_dir(worldbook.join("空目录")).unwrap();
+        fs::write(tmp.path().join("outside.yaml"), "private: true").unwrap();
+
+        let paths: Vec<String> = [
+            updated_path,
+            updated_path,
+            "世界书/设定/已删除.yaml",
+            "世界书/已删除目录",
+            "世界书/../卡面.yaml",
+            "../outside.yaml",
+            "/outside.yaml",
+            "README.md",
+            "世界树文档/指南.md",
+            "世界书/node_modules/module.txt",
+        ]
+        .map(str::to_owned)
+        .into();
+        #[cfg(unix)]
+        let paths = {
+            let mut paths = paths;
+            use std::os::unix::fs::symlink;
+            symlink(
+                tmp.path().join("outside.yaml"),
+                worldbook.join("设置链接.yaml"),
+            )
+            .unwrap();
+            symlink(tmp.path(), worldbook.join("目录链接")).unwrap();
+            paths.extend([
+                "世界书/设置链接.yaml".into(),
+                "世界书/目录链接/outside.yaml".into(),
+            ]);
+            paths
+        };
+        let batch = read_changed_files(&project, &worldbook, &paths).unwrap();
+        assert_eq!(
+            batch.updated,
+            [BundleFileEntry {
+                path: updated_path.into(),
+                content: text.into(),
+                sha256: sha256_bytes(text.as_bytes()),
+                size: text.len(),
+            }]
+        );
+        assert_eq!(
+            batch.removed,
+            ["世界书/已删除目录", "世界书/设定/已删除.yaml"]
+        );
+        assert!(batch.has_face && batch.has_settings && batch.has_appearance);
+        assert!(!batch.requires_full_reload);
+
+        let directory =
+            read_changed_files(&project, &worldbook, &["世界书/空目录".into()]).unwrap();
+        assert!(directory.requires_full_reload);
+        assert!(directory.updated.is_empty());
     }
 
     #[test]

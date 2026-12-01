@@ -1,5 +1,6 @@
 use crate::error::AppError;
-use notify::{Event, RecommendedWatcher, RecursiveMode, Watcher};
+use notify::event::ModifyKind;
+use notify::{Config, Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
@@ -7,7 +8,16 @@ use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-pub const DEFAULT_DEBOUNCE_MS: u64 = 150;
+pub const DEFAULT_DEBOUNCE_MS: u64 = 200;
+
+pub fn is_relevant_event_kind(kind: &EventKind) -> bool {
+    matches!(
+        kind,
+        EventKind::Create(_)
+            | EventKind::Modify(ModifyKind::Data(_) | ModifyKind::Name(_) | ModifyKind::Any)
+            | EventKind::Remove(_)
+    )
+}
 
 pub fn is_ignored_component(name: &str) -> bool {
     name == ".git"
@@ -47,6 +57,9 @@ pub fn normalize_watched_event_path(
     worldbook_path: &Path,
     abs_path: &Path,
 ) -> Option<String> {
+    if abs_path == worldbook_path {
+        return Some("世界书".into());
+    }
     if let Ok(rel) = abs_path.strip_prefix(worldbook_path) {
         let posix = rel_to_posix(rel)?;
         return Some(format!("世界书/{posix}"));
@@ -54,12 +67,20 @@ pub fn normalize_watched_event_path(
 
     if let Ok(rel) = abs_path.strip_prefix(project_root) {
         let posix = rel_to_posix(rel)?;
-        if posix == "卡面.yaml" || posix == "yggdrasill.yaml" || posix.starts_with("外观/") {
+        if posix == "卡面.yaml"
+            || posix == "yggdrasill.yaml"
+            || posix == "外观"
+            || posix.starts_with("外观/")
+        {
             return Some(posix);
         }
     }
 
     None
+}
+
+fn is_plain_dir(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_ok_and(|meta| meta.is_dir())
 }
 
 enum DebounceSignal {
@@ -68,7 +89,6 @@ enum DebounceSignal {
 }
 
 pub struct WorkspaceWatcher {
-    _watcher: RecommendedWatcher,
     tx: Sender<DebounceSignal>,
     worker: Option<JoinHandle<()>>,
 }
@@ -93,33 +113,71 @@ impl WorkspaceWatcher {
         let (tx, rx) = mpsc::channel::<DebounceSignal>();
         let debounce_dur = Duration::from_millis(debounce_ms.max(20));
 
+        let tx_event = tx.clone();
+        let proj_for_cb = real_project.clone();
+        let wb_for_cb = real_worldbook.clone();
+
+        let mut watcher = RecommendedWatcher::new(
+            move |res: notify::Result<Event>| {
+                let Ok(event) = res else { return };
+                if !is_relevant_event_kind(&event.kind) {
+                    return;
+                }
+                // notify 返回以监听根为前缀的路径。保留原路径，避免跟随符号链接。
+                for path in event.paths {
+                    if let Some(rel) = normalize_watched_event_path(&proj_for_cb, &wb_for_cb, &path)
+                    {
+                        let _ = tx_event.send(DebounceSignal::Path(rel));
+                    }
+                }
+            },
+            Config::default().with_follow_symlinks(false),
+        )
+        .map_err(|e| AppError::internal(format!("初始化文件监听器失败：{e}"), "watcher.init"))?;
+
+        watcher
+            .watch(&real_worldbook, RecursiveMode::Recursive)
+            .map_err(|e| AppError::internal(format!("监听世界书目录失败：{e}"), "watcher.watch"))?;
+
+        let separate_root = real_project != real_worldbook;
+        let appearance_dir = real_project.join("外观");
+        if separate_root {
+            let _ = watcher.watch(&real_project, RecursiveMode::NonRecursive);
+            if is_plain_dir(&appearance_dir) {
+                let _ = watcher.watch(&appearance_dir, RecursiveMode::Recursive);
+            }
+        }
+
         let worker = thread::Builder::new()
             .name("ygg-watcher-debounce".to_string())
             .spawn(move || {
                 let mut pending = BTreeSet::new();
                 loop {
-                    if pending.is_empty() {
-                        match rx.recv() {
-                            Ok(DebounceSignal::Path(p)) => {
-                                pending.insert(p);
-                            }
-                            Ok(DebounceSignal::Stop) | Err(_) => break,
-                        }
+                    let signal = if pending.is_empty() {
+                        rx.recv().map_err(|_| RecvTimeoutError::Disconnected)
                     } else {
-                        match rx.recv_timeout(debounce_dur) {
-                            Ok(DebounceSignal::Path(p)) => {
-                                pending.insert(p);
-                            }
-                            Ok(DebounceSignal::Stop) | Err(RecvTimeoutError::Disconnected) => {
-                                break;
-                            }
-                            Err(RecvTimeoutError::Timeout) => {
-                                let batch: Vec<String> = pending.iter().cloned().collect();
-                                pending.clear();
-                                if !batch.is_empty() {
-                                    on_batch(batch);
+                        rx.recv_timeout(debounce_dur)
+                    };
+                    match signal {
+                        Ok(DebounceSignal::Path(path)) => {
+                            pending.insert(path);
+                        }
+                        Ok(DebounceSignal::Stop) | Err(RecvTimeoutError::Disconnected) => break,
+                        Err(RecvTimeoutError::Timeout) => {
+                            // 根目录被移走或替换后，重新绑定到当前路径。
+                            if separate_root {
+                                for (rel, dir) in
+                                    [("世界书", &real_worldbook), ("外观", &appearance_dir)]
+                                {
+                                    if pending.contains(rel) {
+                                        let _ = watcher.unwatch(dir);
+                                        if is_plain_dir(dir) {
+                                            let _ = watcher.watch(dir, RecursiveMode::Recursive);
+                                        }
+                                    }
                                 }
                             }
+                            on_batch(std::mem::take(&mut pending).into_iter().collect());
                         }
                     }
                 }
@@ -128,38 +186,7 @@ impl WorkspaceWatcher {
                 AppError::internal(format!("启动监听去抖线程失败：{e}"), "watcher.thread")
             })?;
 
-        let tx_event = tx.clone();
-        let proj_for_cb = real_project.clone();
-        let wb_for_cb = real_worldbook.clone();
-
-        let mut watcher = notify::recommended_watcher(move |res: notify::Result<Event>| {
-            if let Ok(event) = res {
-                for raw_path in event.paths {
-                    let candidate = fs::canonicalize(&raw_path).unwrap_or(raw_path);
-                    if let Some(rel) =
-                        normalize_watched_event_path(&proj_for_cb, &wb_for_cb, &candidate)
-                    {
-                        let _ = tx_event.send(DebounceSignal::Path(rel));
-                    }
-                }
-            }
-        })
-        .map_err(|e| AppError::internal(format!("初始化文件监听器失败：{e}"), "watcher.init"))?;
-
-        watcher
-            .watch(&real_worldbook, RecursiveMode::Recursive)
-            .map_err(|e| AppError::internal(format!("监听世界书目录失败：{e}"), "watcher.watch"))?;
-
-        if real_project != real_worldbook {
-            let _ = watcher.watch(&real_project, RecursiveMode::NonRecursive);
-            let appearance_dir = real_project.join("外观");
-            if appearance_dir.is_dir() {
-                let _ = watcher.watch(&appearance_dir, RecursiveMode::Recursive);
-            }
-        }
-
         Ok(Self {
-            _watcher: watcher,
             tx,
             worker: Some(worker),
         })
@@ -199,6 +226,101 @@ mod tests {
     use super::*;
     use std::sync::{Arc, Mutex};
     use tempfile::TempDir;
+
+    #[test]
+    fn relevant_event_kinds_only_include_content_and_structure_changes() {
+        use notify::event::{
+            AccessKind, AccessMode, CreateKind, DataChange, MetadataKind, RemoveKind, RenameMode,
+        };
+        use EventKind::*;
+
+        for kind in [
+            Create(CreateKind::Any),
+            Modify(ModifyKind::Data(DataChange::Content)),
+            Modify(ModifyKind::Name(RenameMode::Both)),
+            Modify(ModifyKind::Any),
+            Remove(RemoveKind::Any),
+        ] {
+            assert!(is_relevant_event_kind(&kind), "{kind:?}");
+        }
+        for kind in [
+            Access(AccessKind::Any),
+            Access(AccessKind::Read),
+            Access(AccessKind::Open(AccessMode::Any)),
+            Access(AccessKind::Close(AccessMode::Read)),
+            Access(AccessKind::Close(AccessMode::Write)),
+            Access(AccessKind::Close(AccessMode::Other)),
+            Access(AccessKind::Other),
+            Modify(ModifyKind::Metadata(MetadataKind::Any)),
+            Modify(ModifyKind::Other),
+            Other,
+            Any,
+        ] {
+            assert!(!is_relevant_event_kind(&kind), "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn real_notify_ignores_reads_then_reports_one_write() {
+        let tmp = TempDir::new().expect("temp");
+        let worldbook = tmp.path().join("世界书");
+        fs::create_dir(&worldbook).expect("mkdir");
+        let first = worldbook.join("一.yaml");
+        let second = worldbook.join("二.yaml");
+        fs::write(&first, "a: 1").expect("seed first");
+        fs::write(&second, "b: 1").expect("seed second");
+
+        let debounce_ms = DEFAULT_DEBOUNCE_MS;
+        let quiet_window = Duration::from_millis(4 * debounce_ms);
+        let (tx, rx) = mpsc::channel();
+        let _watcher = WorkspaceWatcher::start(tmp.path(), &worldbook, debounce_ms, move |paths| {
+            tx.send(paths).expect("send batch");
+        })
+        .expect("watcher");
+
+        for _ in 0..6 {
+            assert_eq!(fs::read_to_string(&first).unwrap(), "a: 1");
+            assert_eq!(fs::read_to_string(&second).unwrap(), "b: 1");
+            assert!(fs::metadata(&first).unwrap().is_file());
+        }
+        assert_eq!(
+            rx.recv_timeout(quiet_window),
+            Err(RecvTimeoutError::Timeout),
+            "只读阶段必须零回调"
+        );
+
+        fs::write(&first, "a: 2").expect("modify");
+        assert_eq!(
+            rx.recv_timeout(Duration::from_secs(4)).unwrap(),
+            ["世界书/一.yaml"]
+        );
+        assert_eq!(
+            rx.recv_timeout(quiet_window),
+            Err(RecvTimeoutError::Timeout),
+            "写入后只能收到一次回调"
+        );
+        eprintln!("reads: 0 batches over {quiet_window:?}; one write: 1 batch, no duplicate over {quiet_window:?}");
+    }
+
+    #[test]
+    fn real_notify_watches_appearance_created_after_open() {
+        let tmp = TempDir::new().expect("temp");
+        let worldbook = tmp.path().join("世界书");
+        let appearance = tmp.path().join("外观");
+        fs::create_dir(&worldbook).expect("mkdir");
+        let (tx, rx) = mpsc::channel();
+        let _watcher =
+            WorkspaceWatcher::start(tmp.path(), &worldbook, DEFAULT_DEBOUNCE_MS, move |paths| {
+                tx.send(paths).expect("send batch");
+            })
+            .expect("watcher");
+        let timeout = Duration::from_secs(4);
+
+        fs::create_dir(&appearance).expect("create appearance");
+        assert_eq!(rx.recv_timeout(timeout).unwrap(), ["外观"]);
+        fs::write(appearance.join("主题.yaml"), "名称: 示例").expect("write theme");
+        assert_eq!(rx.recv_timeout(timeout).unwrap(), ["外观/主题.yaml"]);
+    }
 
     #[test]
     fn filters_git_node_modules_temp_and_swap_files() {
