@@ -1,4 +1,13 @@
-import {useId, useMemo, useState} from 'react';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+} from 'react';
 import {
   CalendarRange,
   ChevronDown,
@@ -16,12 +25,14 @@ import {
 import {useStudioBridge} from '../../bridge/context';
 import type {ViewEventItem, ViewSnapshot} from '../../bridge/types';
 import {
-  computeAutoPxPerYear,
+  computeAnchoredScrollAfterZoom,
+  computeFitZoomScale,
   computeTimelineLayout,
   safeDisplayText,
   safeStringList,
-  TIMELINE_MAX_ZOOM,
-  TIMELINE_MIN_ZOOM,
+  TIMELINE_DEFAULT_SCALE,
+  TIMELINE_MAX_SCALE,
+  TIMELINE_MIN_SCALE,
 } from '../../utils/worldTreeLayout';
 
 export interface WorldTreeViewProps {
@@ -32,6 +43,37 @@ export interface WorldTreeViewProps {
 }
 
 type WorldTreeMode = 'timeline' | 'cards';
+
+type PendingScrollAction =
+  | {
+      kind: 'anchor';
+      prevScrollLeft: number;
+      prevScrollTop: number;
+      anchorX: number;
+      anchorY: number;
+      prevOriginX: number;
+      prevContentWidth: number;
+      prevContentHeight: number;
+    }
+  | {
+      kind: 'reset-x';
+    };
+
+interface PanState {
+  pointerId: number;
+  button: number;
+  startClientX: number;
+  startClientY: number;
+  startScrollLeft: number;
+  startScrollTop: number;
+}
+
+const TIMELINE_AXIS_HEIGHT = 34;
+const PAN_EXCLUDE_SELECTOR = '.timeline-event-card, button, input, select, a, .timeline-lane-head';
+
+function clampScale(value: number): number {
+  return Math.max(TIMELINE_MIN_SCALE, Math.min(TIMELINE_MAX_SCALE, value));
+}
 
 function toProjectPath(file: string): string {
   return file.startsWith('世界书/') ? file : `世界书/${file}`;
@@ -61,8 +103,14 @@ export function WorldTreeView({
   const [showQuotes, setShowQuotes] = useState(false);
   const [exportedMd, setExportedMd] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
-  const [zoomOverride, setZoomOverride] = useState<number | null>(null);
+  const [zoomScale, setZoomScale] = useState<number>(TIMELINE_DEFAULT_SCALE);
+  const [isPanning, setIsPanning] = useState(false);
   const [collapsedLaneIds, setCollapsedLaneIds] = useState<Set<string>>(() => new Set());
+  const viewportRef = useRef<HTMLDivElement | null>(null);
+  const zoomScaleRef = useRef<number>(TIMELINE_DEFAULT_SCALE);
+  const pendingScrollActionRef = useRef<PendingScrollAction | null>(null);
+  const panStateRef = useRef<PanState | null>(null);
+  zoomScaleRef.current = zoomScale;
 
   const eventById = useMemo(() => {
     const map = new Map<string, ViewEventItem>();
@@ -102,25 +150,20 @@ export function WorldTreeView({
     [filteredEvents, chainMemberSet],
   );
 
-  const autoPxPerYear = useMemo(
-    () => computeAutoPxPerYear(filteredEvents, snapshot?.元数据.日历 ?? null),
-    [filteredEvents, snapshot?.元数据.日历],
-  );
-
-  const pxPerYear = zoomOverride ?? autoPxPerYear;
-
   const timelineLayout = useMemo(
     () => computeTimelineLayout(
       snapshot?.事件串 ?? [],
       filteredEvents,
       snapshot?.元数据.日历 ?? null,
       {
-        pxPerYear,
+        zoomScale,
         collapsedIds: collapsedLaneIds,
       },
     ),
-    [snapshot?.事件串, snapshot?.元数据.日历, filteredEvents, pxPerYear, collapsedLaneIds],
+    [snapshot?.事件串, snapshot?.元数据.日历, filteredEvents, zoomScale, collapsedLaneIds],
   );
+  const layoutRef = useRef(timelineLayout);
+  layoutRef.current = timelineLayout;
 
   const allLanesCollapsed = useMemo(
     () => timelineLayout.lanes.length > 0 && timelineLayout.lanes.every(lane => lane.collapsed),
@@ -128,6 +171,189 @@ export function WorldTreeView({
   );
 
   const selectedEvent = selectedEventId ? eventById.get(selectedEventId) ?? null : null;
+
+  const applyZoomWithAnchor = useCallback(
+    (updater: number | ((prev: number) => number), anchor?: {x: number; y: number}) => {
+      const current = zoomScaleRef.current;
+      const rawNext = typeof updater === 'function' ? updater(current) : updater;
+      const next = Math.round(clampScale(rawNext) * 10000) / 10000;
+      if (Math.abs(next - current) < 1e-6) return;
+
+      const vp = viewportRef.current;
+      if (vp) {
+        const anchorX = anchor ? anchor.x : vp.clientWidth / 2;
+        const anchorY = anchor ? anchor.y : vp.clientHeight / 2;
+        if (pendingScrollActionRef.current?.kind === 'anchor') {
+          pendingScrollActionRef.current.anchorX = anchorX;
+          pendingScrollActionRef.current.anchorY = anchorY;
+        } else {
+          const curLayout = layoutRef.current;
+          pendingScrollActionRef.current = {
+            kind: 'anchor',
+            prevScrollLeft: vp.scrollLeft,
+            prevScrollTop: vp.scrollTop,
+            anchorX,
+            anchorY,
+            prevOriginX: curLayout.contentOriginX,
+            prevContentWidth: Math.max(1, curLayout.totalWidth - curLayout.contentOriginX),
+            prevContentHeight: Math.max(1, curLayout.totalHeight),
+          };
+        }
+      }
+
+      zoomScaleRef.current = next;
+      setZoomScale(next);
+    },
+    [],
+  );
+
+  useLayoutEffect(() => {
+    const action = pendingScrollActionRef.current;
+    const vp = viewportRef.current;
+    if (!action || !vp) return;
+    pendingScrollActionRef.current = null;
+    if (action.kind === 'reset-x') {
+      vp.scrollLeft = 0;
+      return;
+    }
+    const nextContentWidth = Math.max(1, timelineLayout.totalWidth - timelineLayout.contentOriginX);
+    const nextContentHeight = Math.max(1, timelineLayout.totalHeight);
+    const {scrollLeft, scrollTop} = computeAnchoredScrollAfterZoom({
+      prevScrollLeft: action.prevScrollLeft,
+      prevScrollTop: action.prevScrollTop,
+      anchorX: action.anchorX,
+      anchorY: action.anchorY,
+      prevOriginX: action.prevOriginX,
+      nextOriginX: timelineLayout.contentOriginX,
+      prevContentWidth: action.prevContentWidth,
+      nextContentWidth,
+      prevContentHeight: action.prevContentHeight,
+      nextContentHeight,
+      axisHeight: TIMELINE_AXIS_HEIGHT,
+      viewportWidth: vp.clientWidth,
+      viewportHeight: vp.clientHeight,
+    });
+    vp.scrollLeft = scrollLeft;
+    vp.scrollTop = scrollTop;
+  }, [timelineLayout]);
+
+  const hasTimelineViewport = Boolean(snapshot) && viewMode === 'timeline' && filteredEvents.length > 0;
+
+  useEffect(() => {
+    if (!hasTimelineViewport) return;
+    const vp = viewportRef.current;
+    if (!vp) return;
+    const onWheel = (event: WheelEvent) => {
+      if (!event.ctrlKey && !event.metaKey) return;
+      event.preventDefault();
+      const rawDeltaY = event.deltaMode === 1
+        ? event.deltaY * 16
+        : event.deltaMode === 2
+          ? event.deltaY * 100
+          : event.deltaY;
+      const clampedDelta = Math.max(-120, Math.min(120, rawDeltaY));
+      const factor = Math.exp(-clampedDelta * 0.0028);
+      const rect = vp.getBoundingClientRect();
+      applyZoomWithAnchor(prev => prev * factor, {
+        x: event.clientX - rect.left,
+        y: event.clientY - rect.top,
+      });
+    };
+    vp.addEventListener('wheel', onWheel, {passive: false});
+    return () => {
+      vp.removeEventListener('wheel', onWheel);
+    };
+  }, [hasTimelineViewport, applyZoomWithAnchor]);
+
+  const finishPan = useCallback((pointerId?: number) => {
+    const pan = panStateRef.current;
+    if (!pan) return;
+    if (pointerId !== undefined && pan.pointerId !== pointerId) return;
+    panStateRef.current = null;
+    setIsPanning(false);
+    const vp = viewportRef.current;
+    if (vp) {
+      try {
+        if (vp.hasPointerCapture(pan.pointerId)) {
+          vp.releasePointerCapture(pan.pointerId);
+        }
+      } catch {
+        // 忽略已释放的 pointer capture
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!isPanning) return;
+    const onBlur = () => finishPan();
+    window.addEventListener('blur', onBlur);
+    return () => {
+      window.removeEventListener('blur', onBlur);
+    };
+  }, [isPanning, finishPan]);
+
+  const handleViewportPointerDown = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
+    const vp = viewportRef.current;
+    if (!vp) return;
+    if (event.button !== 0 && event.button !== 1) return;
+
+    // 避免拦截原生滚动条拖拽
+    const rect = vp.getBoundingClientRect();
+    if (
+      event.clientX >= rect.left + vp.clientWidth
+      || event.clientY >= rect.top + vp.clientHeight
+    ) {
+      return;
+    }
+
+    if (event.button === 0) {
+      const targetEl = event.target instanceof Element ? event.target : null;
+      if (targetEl?.closest(PAN_EXCLUDE_SELECTOR)) return;
+    } else {
+      // 中键拖拽阻断浏览器自动滚屏
+      event.preventDefault();
+    }
+
+    panStateRef.current = {
+      pointerId: event.pointerId,
+      button: event.button,
+      startClientX: event.clientX,
+      startClientY: event.clientY,
+      startScrollLeft: vp.scrollLeft,
+      startScrollTop: vp.scrollTop,
+    };
+    setIsPanning(true);
+    try {
+      vp.setPointerCapture(event.pointerId);
+    } catch {
+      // 某些合成事件环境不支持 setPointerCapture
+    }
+  }, []);
+
+  const handleViewportPointerMove = useCallback(
+    (event: ReactPointerEvent<HTMLDivElement>) => {
+      const pan = panStateRef.current;
+      const vp = viewportRef.current;
+      if (!pan || !vp || pan.pointerId !== event.pointerId) return;
+      const expectedMask = pan.button === 1 ? 4 : 1;
+      if ((event.buttons & expectedMask) === 0) {
+        finishPan(event.pointerId);
+        return;
+      }
+      const dx = event.clientX - pan.startClientX;
+      const dy = event.clientY - pan.startClientY;
+      vp.scrollLeft = Math.max(0, pan.startScrollLeft - dx);
+      vp.scrollTop = Math.max(0, pan.startScrollTop - dy);
+    },
+    [finishPan],
+  );
+
+  const handleViewportPointerFinish = useCallback(
+    (event: ReactPointerEvent<HTMLDivElement>) => {
+      finishPan(event.pointerId);
+    },
+    [finishPan],
+  );
 
   const handleToggleLane = (laneId: string) => {
     setCollapsedLaneIds(prev => {
@@ -146,11 +372,38 @@ export function WorldTreeView({
     }
   };
 
-  const handleAdjustZoom = (delta: number) => {
-    setZoomOverride(prev => {
-      const current = prev ?? autoPxPerYear;
-      return Math.max(TIMELINE_MIN_ZOOM, Math.min(TIMELINE_MAX_ZOOM, current + delta));
-    });
+  const handleAdjustZoom = (deltaScale: number) => {
+    applyZoomWithAnchor(prev => Math.round((prev + deltaScale) * 100) / 100);
+  };
+
+  const handleFitTimeline = () => {
+    const vp = viewportRef.current;
+    const viewportWidth = vp && vp.clientWidth > 0 ? vp.clientWidth : 1080;
+    const layoutAt100 = computeTimelineLayout(
+      snapshot?.事件串 ?? [],
+      filteredEvents,
+      snapshot?.元数据.日历 ?? null,
+      {
+        zoomScale: TIMELINE_DEFAULT_SCALE,
+        collapsedIds: collapsedLaneIds,
+      },
+    );
+    let maxRight = layoutAt100.contentOriginX;
+    for (const lane of layoutAt100.lanes) {
+      if (lane.hasTimedRange) {
+        const laneRight = lane.rangeStartX + lane.rangeWidth;
+        if (laneRight > maxRight) maxRight = laneRight;
+      }
+    }
+    const contentWidthAt100 = Math.max(0, maxRight - layoutAt100.contentOriginX + 32);
+    const fitScale = computeFitZoomScale(contentWidthAt100, viewportWidth, layoutAt100.labelWidth);
+    if (Math.abs(fitScale - zoomScaleRef.current) < 1e-6) {
+      if (vp) vp.scrollLeft = 0;
+      return;
+    }
+    zoomScaleRef.current = fitScale;
+    pendingScrollActionRef.current = {kind: 'reset-x'};
+    setZoomScale(fitScale);
   };
 
   const handleExportMarkdown = async () => {
@@ -381,10 +634,10 @@ export function WorldTreeView({
             <button
               type="button"
               className="btn icon-btn"
-              title="缩小时间轴"
+              title="缩小时间轴（-10%）"
               aria-label="缩小时间轴"
-              disabled={pxPerYear <= TIMELINE_MIN_ZOOM}
-              onClick={() => handleAdjustZoom(-20)}
+              disabled={zoomScale <= TIMELINE_MIN_SCALE + 1e-6}
+              onClick={() => handleAdjustZoom(-0.1)}
             >
               <Minus size={13} />
             </button>
@@ -392,33 +645,36 @@ export function WorldTreeView({
               type="range"
               className="timeline-zoom-slider"
               aria-label="时间轴缩放比例"
-              min={TIMELINE_MIN_ZOOM}
-              max={TIMELINE_MAX_ZOOM}
-              step={10}
-              value={pxPerYear}
-              onChange={e => setZoomOverride(Number(e.target.value))}
+              min={Math.round(TIMELINE_MIN_SCALE * 100)}
+              max={Math.round(TIMELINE_MAX_SCALE * 100)}
+              step={5}
+              value={Math.round(zoomScale * 100)}
+              onChange={e => applyZoomWithAnchor(Number(e.target.value) / 100)}
             />
             <button
               type="button"
               className="btn icon-btn"
-              title="放大时间轴"
+              title="放大时间轴（+10%）"
               aria-label="放大时间轴"
-              disabled={pxPerYear >= TIMELINE_MAX_ZOOM}
-              onClick={() => handleAdjustZoom(20)}
+              disabled={zoomScale >= TIMELINE_MAX_SCALE - 1e-6}
+              onClick={() => handleAdjustZoom(0.1)}
             >
               <Plus size={13} />
             </button>
-            <span className="badge mono">
-              {timelineLayout.pxPerYear >= 1
-                ? Math.round(timelineLayout.pxPerYear)
-                : Number(timelineLayout.pxPerYear.toFixed(3))}{' '}
-              px/年
-            </span>
+            <button
+              type="button"
+              className="btn timeline-zoom-pct-btn mono"
+              onClick={() => applyZoomWithAnchor(TIMELINE_DEFAULT_SCALE)}
+              title="点击恢复 100%"
+              aria-label={`当前缩放 ${Math.round(zoomScale * 100)}%，点击恢复 100%`}
+            >
+              {Math.round(zoomScale * 100)}%
+            </button>
             <button
               type="button"
               className="btn"
-              onClick={() => setZoomOverride(null)}
-              title="复位至按当前筛选跨度自适应的缩放比例"
+              onClick={handleFitTimeline}
+              title="按当前视口宽度自动适配缩放比例以全局鸟瞰"
             >
               <Maximize2 size={12} />
               <span>适配</span>
@@ -589,7 +845,16 @@ export function WorldTreeView({
         <div className="empty-state">没有符合当前筛选条件的事件</div>
       ) : viewMode === 'timeline' ? (
         <div className="timeline-shell">
-          <div className="timeline-viewport">
+          <div
+            ref={viewportRef}
+            className={isPanning ? 'timeline-viewport is-panning' : 'timeline-viewport'}
+            data-density={timelineLayout.density}
+            onPointerDown={handleViewportPointerDown}
+            onPointerMove={handleViewportPointerMove}
+            onPointerUp={handleViewportPointerFinish}
+            onPointerCancel={handleViewportPointerFinish}
+            onLostPointerCapture={handleViewportPointerFinish}
+          >
             <div className="timeline-canvas" style={{width: timelineLayout.totalWidth}}>
               <div className="timeline-axis">
                 <div
@@ -692,7 +957,10 @@ export function WorldTreeView({
                         )
                       ) : lane.items.length > 0 ? (
                         <>
-                          {lane.edges.length > 0 && (
+                          {lane.edges.length > 0 && (() => {
+                            const isCompact = timelineLayout.density === 'compact';
+                            const markerSize = isCompact ? 6.5 : 8;
+                            return (
                             <svg
                               className="timeline-lane-edges"
                               width={timelineLayout.totalWidth}
@@ -702,8 +970,9 @@ export function WorldTreeView({
                               <defs>
                                 <marker
                                   id={markerMainId}
-                                  markerWidth="8"
-                                  markerHeight="8"
+                                  viewBox="0 0 8 8"
+                                  markerWidth={markerSize}
+                                  markerHeight={markerSize}
                                   refX="7.2"
                                   refY="3.5"
                                   orient="auto"
@@ -713,8 +982,9 @@ export function WorldTreeView({
                                 </marker>
                                 <marker
                                   id={markerBranchId}
-                                  markerWidth="8"
-                                  markerHeight="8"
+                                  viewBox="0 0 8 8"
+                                  markerWidth={markerSize}
+                                  markerHeight={markerSize}
                                   refX="7.2"
                                   refY="3.5"
                                   orient="auto"
@@ -724,8 +994,9 @@ export function WorldTreeView({
                                 </marker>
                                 <marker
                                   id={markerMergeId}
-                                  markerWidth="8"
-                                  markerHeight="8"
+                                  viewBox="0 0 8 8"
+                                  markerWidth={markerSize}
+                                  markerHeight={markerSize}
                                   refX="7.2"
                                   refY="3.5"
                                   orient="auto"
@@ -763,7 +1034,7 @@ export function WorldTreeView({
                                         {edge.branchLabel ? `（分支：${edge.branchLabel}）` : ''}
                                       </title>
                                     </path>
-                                    {edge.branchLabel && (
+                                    {!isCompact && edge.branchLabel && (
                                       <text
                                         x={Math.max(edge.start.x + 8, edge.end.x - 10)}
                                         y={edge.end.y - 7}
@@ -777,15 +1048,21 @@ export function WorldTreeView({
                                 );
                               })}
                             </svg>
-                          )}
+                            );
+                          })()}
                           {lane.items.map(item => {
                             const ev = item.event;
+                            const isCompact = timelineLayout.density === 'compact';
+                            const isDetail = timelineLayout.density === 'detail';
                             const isSelected = selectedEventId === ev.事件ID;
                             const evTitle = safeDisplayText(ev.事件标题, safeDisplayText(ev.事件ID));
                             const evStatus = safeDisplayText(ev.结构?.状态, ev.结构?.可达 ? '可达' : '不可达');
+                            const timeSpanText = formatEventTimeSpan(ev);
                             const metaLine = [safeDisplayText(ev.主类型), ...safeStringList(ev.标签)].filter(Boolean).join(' · ') || '未分类';
                             const cardClass = [
                               'timeline-event-card',
+                              isCompact ? 'compact' : '',
+                              isDetail ? 'detail' : '',
                               isSelected ? 'selected' : ev.结构?.可达 ? '' : 'unreachable',
                               item.branchLabel ? 'timeline-event-card-branch' : '',
                             ].filter(Boolean).join(' ');
@@ -800,37 +1077,54 @@ export function WorldTreeView({
                                     width: item.cardWidth,
                                     height: item.cardHeight,
                                   }}
-                                  aria-label={`${evTitle}，${formatEventTimeSpan(ev)}`}
+                                  title={`${evTitle} · ${timeSpanText} · ${metaLine}`}
+                                  aria-label={`${evTitle}，${timeSpanText}`}
                                   onClick={() => setSelectedEventId(ev.事件ID)}
                                 >
-                                  <div className="timeline-event-card-head">
-                                    <strong className="timeline-event-title">{evTitle}</strong>
-                                    <span className="timeline-event-badges">
-                                      {item.branchLabel && (
-                                        <span
-                                          className="badge badge-info timeline-event-badge timeline-branch-pill"
-                                          title={`来自非默认分支：${item.branchLabel}`}
-                                        >
-                                          {item.branchLabel}
-                                        </span>
-                                      )}
+                                  {isCompact ? (
+                                    <div className="timeline-event-card-compact-row">
                                       <span
                                         className={
                                           ev.结构?.可达
-                                            ? 'badge badge-accent timeline-event-badge'
-                                            : 'badge badge-warn timeline-event-badge'
+                                            ? 'timeline-status-dot reachable'
+                                            : 'timeline-status-dot unreachable'
                                         }
-                                      >
-                                        {evStatus}
-                                      </span>
-                                    </span>
-                                  </div>
-                                  <div className="timeline-event-time mono">
-                                    {formatEventTimeSpan(ev)}
-                                  </div>
-                                  <div className="timeline-event-meta">
-                                    {metaLine}
-                                  </div>
+                                        aria-hidden="true"
+                                      />
+                                      <strong className="timeline-event-title">{evTitle}</strong>
+                                    </div>
+                                  ) : (
+                                    <>
+                                      <div className="timeline-event-card-head">
+                                        <strong className="timeline-event-title">{evTitle}</strong>
+                                        <span className="timeline-event-badges">
+                                          {item.branchLabel && (
+                                            <span
+                                              className="badge badge-info timeline-event-badge timeline-branch-pill"
+                                              title={`来自非默认分支：${item.branchLabel}`}
+                                            >
+                                              {item.branchLabel}
+                                            </span>
+                                          )}
+                                          <span
+                                            className={
+                                              ev.结构?.可达
+                                                ? 'badge badge-accent timeline-event-badge'
+                                                : 'badge badge-warn timeline-event-badge'
+                                            }
+                                          >
+                                            {evStatus}
+                                          </span>
+                                        </span>
+                                      </div>
+                                      <div className="timeline-event-time mono">
+                                        {timeSpanText}
+                                      </div>
+                                      <div className="timeline-event-meta">
+                                        {metaLine}
+                                      </div>
+                                    </>
+                                  )}
                                 </button>
                                 <div
                                   className={
@@ -845,7 +1139,7 @@ export function WorldTreeView({
                                     top: item.spanTop,
                                     width: item.spanWidth,
                                   }}
-                                  title={`时间跨度：${formatEventTimeSpan(ev)}`}
+                                  title={`时间跨度：${timeSpanText}`}
                                 />
                               </div>
                             );

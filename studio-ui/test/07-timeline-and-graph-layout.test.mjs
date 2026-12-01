@@ -5,8 +5,10 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {
   classifyEdgeVisualKind,
+  computeAnchoredScrollAfterZoom,
   computeAutoPxPerYear,
   computeEdgeGeometry,
+  computeFitZoomScale,
   computeGraphEdges,
   computeLocalGraphLayout,
   computeTickStep,
@@ -14,9 +16,13 @@ import {
   extractEventConditionRefs,
   formatCalendarYear,
   resolveCalendarConfig,
+  TIMELINE_COMPACT_SCALE_THRESHOLD,
+  TIMELINE_DEFAULT_SCALE,
   TIMELINE_MAX_CANVAS_WIDTH,
+  TIMELINE_MAX_SCALE,
   TIMELINE_MAX_TICKS,
   TIMELINE_MAX_ZOOM,
+  TIMELINE_MIN_SCALE,
   TIMELINE_MIN_ZOOM,
 } from '../src/utils/worldTreeLayout.ts';
 
@@ -360,6 +366,17 @@ test('A2-5 studio.css 时间轴粘性定位、双主题连线色变量与 WebKit
   const viewSrc = await fs.readFile(path.join(STUDIO_ROOT, 'src', 'components', 'views', 'WorldTreeView.tsx'), 'utf8');
   assert.match(viewSrc, /useId\(/, 'WorldTreeView 须使用 useId() 隔离泳道 SVG 箭头标记 ID');
   assert.match(viewSrc, /className="timeline-lane-edges"/, 'WorldTreeView 须在展开泳道内渲染 timeline-lane-edges SVG');
+
+  // YG-STUDIO-09：百分比缩放、紧凑鸟瞰、定点手势与拖拽平移守卫（且严禁对祖先套 transform: scale 破坏 sticky）
+  assert.match(css, /\.timeline-viewport\.is-panning[\s\S]*?cursor\s*:\s*grabbing\s*!important\s*;[\s\S]*?user-select\s*:\s*none\s*!important\s*;/);
+  assert.match(css, /\.timeline-event-card\.compact\s*\{/);
+  assert.match(css, /\.timeline-status-dot\s*\{/);
+  assert.match(viewSrc, /addEventListener\('wheel',\s*onWheel,\s*\{passive:\s*false\}\)/);
+  assert.match(viewSrc, /computeAnchoredScrollAfterZoom\(/);
+  assert.match(viewSrc, /computeFitZoomScale\(/);
+  assert.match(viewSrc, /setPointerCapture\(/);
+  assert.match(viewSrc, /onLostPointerCapture=\{handleViewportPointerFinish\}/);
+  assert.equal(/transform\s*:\s*scale\(/i.test(css), false, 'studio.css 不得使用 transform: scale() 破坏时间轴 sticky 定位');
 });
 
 test('A2-6 弹性时间序列：同日/同周连续 4+ 顺序因果事件排入同一行 track 0 且零碰撞', () => {
@@ -545,4 +562,194 @@ test('A2-8 百万年超长跨度弹性压缩、纪元前刻度零重叠与画布
     // 百万年空白跨度已被平滑压缩，绝不拉出数万像素空白
     assert.ok(lane.items[2].x - lane.items[1].x < 2_000, `百万年空白跨度应被弹性压缩，实际 ${lane.items[2].x - lane.items[1].x}px`);
   }
+});
+
+test('A2-9 二维百分比缩放（30%～150%）、紧凑鸟瞰档位、0.3 vs 1.0 尺寸收窄 < 55% 与全倍率零重叠/边贴合', () => {
+  assert.equal(TIMELINE_MIN_SCALE, 0.3);
+  assert.equal(TIMELINE_MAX_SCALE, 1.5);
+  assert.equal(TIMELINE_DEFAULT_SCALE, 1.0);
+  assert.equal(TIMELINE_COMPACT_SCALE_THRESHOLD, 0.65);
+
+  const calendar = {年天数: 365, 前缀: '中平', 年位数: 3};
+  // 构造 12 事件多分支+合流链，覆盖顺序主干、支线与合流
+  const events = [
+    makeEvent('M1', {start: 100, end: 101, earliest: '中平000年04月', latest: '中平000年04月', chains: ['epic'], defaultBranch: '主线'}),
+    makeEvent('M2', {start: 102, end: 103, earliest: '中平000年04月', latest: '中平000年04月', chains: ['epic'], gate: {事件确认: {事件ID: 'M1'}}}),
+    makeEvent('M3', {start: 104, end: 105, earliest: '中平000年04月', latest: '中平000年04月', chains: ['epic'], gate: {事件确认: {事件ID: 'M2'}}}),
+    makeEvent('B3_ALT', {start: 104, end: 105, earliest: '中平000年04月', latest: '中平000年04月', chains: ['epic'], gate: {事件确认: {事件ID: 'M2', 分支ID: '奇袭'}}}),
+    makeEvent('M4', {start: 106, end: 107, earliest: '中平000年04月', latest: '中平000年04月', chains: ['epic'], gate: {any: [{事件确认: {事件ID: 'M3'}}, {事件确认: {事件ID: 'B3_ALT'}}]}}),
+    makeEvent('M5', {start: 110, end: 111, earliest: '中平000年04月', latest: '中平000年04月', chains: ['epic'], gate: {事件确认: {事件ID: 'M4'}}}),
+    makeEvent('M6', {start: 115, end: 116, earliest: '中平000年04月', latest: '中平000年04月', chains: ['epic'], gate: {事件确认: {事件ID: 'M5'}}}),
+    makeEvent('B6_FORK', {start: 115, end: 116, earliest: '中平000年04月', latest: '中平000年04月', chains: ['epic'], gate: {事件确认: {事件ID: 'M5'}}}),
+    makeEvent('M7', {start: 120, end: 121, earliest: '中平000年05月', latest: '中平000年05月', chains: ['epic'], gate: {事件确认: {事件ID: 'M6'}}}),
+    makeEvent('M8', {start: 130, end: 131, earliest: '中平000年05月', latest: '中平000年05月', chains: ['epic'], gate: {事件确认: {事件ID: 'M7'}}}),
+    makeEvent('M9', {start: 145, end: 146, earliest: '中平000年05月', latest: '中平000年05月', chains: ['epic'], gate: {事件确认: {事件ID: 'M8'}}}),
+    makeEvent('M10', {start: 160, end: 161, earliest: '中平000年06月', latest: '中平000年06月', chains: ['epic'], gate: {事件确认: {事件ID: 'M9'}}}),
+  ];
+  const chains = [makeChain('epic', events.map(e => e.事件ID), '十二连环主干')];
+
+  const l030 = computeTimelineLayout(chains, events, calendar, {zoomScale: 0.3});
+  const l064 = computeTimelineLayout(chains, events, calendar, {zoomScale: 0.64});
+  const l065 = computeTimelineLayout(chains, events, calendar, {zoomScale: 0.65});
+  const l100 = computeTimelineLayout(chains, events, calendar, {zoomScale: 1.0});
+  const l140 = computeTimelineLayout(chains, events, calendar, {zoomScale: 1.4});
+  const l150 = computeTimelineLayout(chains, events, calendar, {zoomScale: 1.5});
+
+  // ① 三档视觉密度判定与边界值校验
+  assert.equal(l030.density, 'compact');
+  assert.equal(l064.density, 'compact');
+  assert.equal(l065.density, 'normal');
+  assert.equal(l100.density, 'normal');
+  assert.equal(l140.density, 'detail');
+  assert.equal(l150.density, 'detail');
+
+  // 尺寸平滑单调递增且落在规格区间
+  assert.equal(l030.lanes[0].items[0].cardWidth, 84);
+  assert.equal(l030.lanes[0].items[0].cardHeight, 30);
+  assert.equal(l064.lanes[0].items[0].cardWidth, 136);
+  assert.equal(l064.lanes[0].items[0].cardHeight, 44);
+  assert.equal(l065.lanes[0].items[0].cardWidth, 144);
+  assert.equal(l065.lanes[0].items[0].cardHeight, 60);
+  assert.equal(l100.lanes[0].items[0].cardWidth, 192);
+  assert.equal(l100.lanes[0].items[0].cardHeight, 76);
+  assert.equal(l150.lanes[0].items[0].cardWidth, 264);
+  assert.equal(l150.lanes[0].items[0].cardHeight, 94);
+  assert.ok(l030.labelWidth >= 156 && l030.labelWidth <= 176);
+
+  // ② 0.3 vs 1.0 有效内容宽与泳道总高均缩小至 100% 的 55% 以下
+  const contentWidth030 = l030.totalWidth - l030.contentOriginX;
+  const contentWidth100 = l100.totalWidth - l100.contentOriginX;
+  const widthRatio = contentWidth030 / contentWidth100;
+  const heightRatio = l030.totalHeight / l100.totalHeight;
+  assert.ok(
+    widthRatio < 0.55,
+    `30% 有效内容宽须 < 55%（100% 下尺寸），实际 ${(widthRatio * 100).toFixed(1)}% (${contentWidth030}/${contentWidth100})`,
+  );
+  assert.ok(
+    heightRatio < 0.55,
+    `30% 泳道总高须 < 55%（100% 下尺寸），实际 ${(heightRatio * 100).toFixed(1)}% (${l030.totalHeight}/${l100.totalHeight})`,
+  );
+
+  // 全倍率下零卡片重叠、SVG 连线精准贴合卡片边缘
+  for (const scale of [0.3, 0.4, 0.55, 0.64, 0.65, 0.85, 1.0, 1.25, 1.4, 1.5]) {
+    const layout = computeTimelineLayout(chains, events, calendar, {zoomScale: scale});
+    assert.equal(layout.zoomScale, scale);
+    assert.ok(layout.contentOriginX > layout.labelWidth);
+    assert.equal(layout.totalHeight, layout.lanes.reduce((sum, ln) => sum + ln.height, 0));
+
+    const lane = layout.lanes[0];
+    assert.equal(lane.items.length, events.length);
+    for (let i = 0; i < lane.items.length; i++) {
+      for (let j = i + 1; j < lane.items.length; j++) {
+        const a = lane.items[i];
+        const b = lane.items[j];
+        assert.equal(
+          rectsOverlap(
+            {x: a.x, y: a.top, width: a.cardWidth, height: a.cardHeight},
+            {x: b.x, y: b.top, width: b.cardWidth, height: b.cardHeight},
+          ),
+          false,
+          `倍率 ${scale} 下 ${a.event.事件ID} 与 ${b.event.事件ID} 发生卡片重叠`,
+        );
+      }
+    }
+
+    const byId = new Map(lane.items.map(it => [it.event.事件ID, it]));
+    assert.ok(lane.edges.length >= 10, `倍率 ${scale} 下应保留完整连线`);
+    for (const edge of lane.edges) {
+      const fromItem = byId.get(edge.fromId);
+      const toItem = byId.get(edge.toId);
+      assert.equal(edge.start.x, fromItem.x + fromItem.cardWidth, `倍率 ${scale} ${edge.id} 起点 X 贴合源卡片右缘`);
+      assert.equal(edge.start.y, fromItem.top + fromItem.cardHeight / 2, `倍率 ${scale} ${edge.id} 起点 Y 贴合源卡片中点`);
+      assert.equal(edge.end.x, toItem.x, `倍率 ${scale} ${edge.id} 终点 X 贴合目标卡片左缘`);
+      assert.equal(edge.end.y, toItem.top + toItem.cardHeight / 2, `倍率 ${scale} ${edge.id} 终点 Y 贴合目标卡片中点`);
+      assert.ok(toItem.x > fromItem.x + fromItem.cardWidth, `倍率 ${scale} ${edge.id} 箭头必须由左向右`);
+    }
+  }
+});
+
+test('A2-10 computeAnchoredScrollAfterZoom 定点滚动锚点数学不变性与非负夹紧', () => {
+  // 1. 中段缩放（100% -> 45%）：光标指向的逻辑内容比例严格保持不变
+  const zoomOutInput = {
+    prevScrollLeft: 1200,
+    prevScrollTop: 480,
+    anchorX: 520,
+    anchorY: 260,
+    prevOriginX: 248,
+    nextOriginX: 186,
+    prevContentWidth: 4000,
+    nextContentWidth: 2100,
+    prevContentHeight: 1800,
+    nextContentHeight: 820,
+    axisHeight: 34,
+    viewportWidth: 960,
+    viewportHeight: 600,
+  };
+  const outRes = computeAnchoredScrollAfterZoom(zoomOutInput);
+  const prevRatioX = (zoomOutInput.prevScrollLeft + zoomOutInput.anchorX - zoomOutInput.prevOriginX) / zoomOutInput.prevContentWidth;
+  const nextRatioX = (outRes.scrollLeft + zoomOutInput.anchorX - zoomOutInput.nextOriginX) / zoomOutInput.nextContentWidth;
+  const prevRatioY = (zoomOutInput.prevScrollTop + zoomOutInput.anchorY - 34) / zoomOutInput.prevContentHeight;
+  const nextRatioY = (outRes.scrollTop + zoomOutInput.anchorY - 34) / zoomOutInput.nextContentHeight;
+  assert.ok(Math.abs(nextRatioX - prevRatioX) < 1e-6, `水平逻辑内容比例应保持不变：${prevRatioX} vs ${nextRatioX}`);
+  assert.ok(Math.abs(nextRatioY - prevRatioY) < 1e-6, `垂直逻辑内容比例应保持不变：${prevRatioY} vs ${nextRatioY}`);
+
+  // 2. 放大（45% -> 140%）：同样严格保持逻辑比例不变
+  const zoomInInput = {
+    prevScrollLeft: outRes.scrollLeft,
+    prevScrollTop: outRes.scrollTop,
+    anchorX: 520,
+    anchorY: 260,
+    prevOriginX: 186,
+    nextOriginX: 268,
+    prevContentWidth: 2100,
+    nextContentWidth: 5600,
+    prevContentHeight: 820,
+    nextContentHeight: 2400,
+    axisHeight: 34,
+    viewportWidth: 960,
+    viewportHeight: 600,
+  };
+  const inRes = computeAnchoredScrollAfterZoom(zoomInInput);
+  const inRatioX = (inRes.scrollLeft + zoomInInput.anchorX - zoomInInput.nextOriginX) / zoomInInput.nextContentWidth;
+  const inRatioY = (inRes.scrollTop + zoomInInput.anchorY - 34) / zoomInInput.nextContentHeight;
+  assert.ok(Math.abs(inRatioX - nextRatioX) < 1e-6);
+  assert.ok(Math.abs(inRatioY - nextRatioY) < 1e-6);
+
+  // 3. 左上角靠近原点时缩小时正确夹紧 >= 0，不出现负滚动值
+  const clampZero = computeAnchoredScrollAfterZoom({
+    prevScrollLeft: 40,
+    prevScrollTop: 10,
+    anchorX: 400,
+    anchorY: 300,
+    prevOriginX: 248,
+    nextOriginX: 186,
+    prevContentWidth: 2000,
+    nextContentWidth: 900,
+    prevContentHeight: 1200,
+    nextContentHeight: 500,
+    axisHeight: 34,
+    viewportWidth: 960,
+    viewportHeight: 600,
+  });
+  assert.equal(clampZero.scrollLeft, 0);
+  assert.equal(clampZero.scrollTop, 0);
+});
+
+test('A2-11 computeFitZoomScale 真·适配算法：超宽收敛至下限 0.3、中宽精确适配、窄项目保持 1.0', () => {
+  // 窄项目：不盲目放大，保持 1.0
+  assert.equal(computeFitZoomScale(420, 1080, 204), 1.0);
+  assert.equal(computeFitZoomScale(844, 1080, 204), 1.0);
+
+  // 中宽项目：收敛到合理的 (0.3, 1.0) 区间
+  const midFit = computeFitZoomScale(1600, 1080, 204);
+  assert.ok(midFit >= TIMELINE_MIN_SCALE && midFit < 1.0, `中宽项目应收敛到低倍率，实际 ${midFit}`);
+  assert.equal(midFit, 0.52);
+
+  // 超宽项目（如三国演义全集）：平稳夹紧至下限 0.3
+  assert.equal(computeFitZoomScale(6800, 1080, 204), TIMELINE_MIN_SCALE);
+  assert.equal(computeFitZoomScale(24000, 1280, 204), TIMELINE_MIN_SCALE);
+
+  // 非法或零跨度输入安全回退 1.0
+  assert.equal(computeFitZoomScale(0, 1080, 204), 1.0);
+  assert.equal(computeFitZoomScale(1600, 0, 204), 1.0);
 });
