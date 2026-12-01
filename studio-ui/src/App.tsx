@@ -32,8 +32,10 @@ import {
   type LeftTabId,
   type RightTabId,
   type StudioTab,
+  type ViewTabItem,
 } from './types/studio';
 import {ErrorBoundary} from './components/ErrorBoundary';
+import {ViewTabSlot} from './components/ViewTabSlot';
 import {TopBar} from './components/TopBar';
 import {LeftSidebar} from './components/LeftSidebar';
 import {RightSidebar} from './components/RightSidebar';
@@ -175,6 +177,16 @@ export function computeRollbackTabUpdate(
   }
 
   return {nextTabs, nextActiveTabId, touchedPaths};
+}
+
+export function collectOpenViewTabs(
+  currentTabs: ReadonlyArray<StudioTab>,
+): Map<BuiltinViewId, ViewTabItem> {
+  const map = new Map<BuiltinViewId, ViewTabItem>();
+  for (const tab of currentTabs) {
+    if (tab.kind === 'view') map.set(tab.viewId, tab);
+  }
+  return map;
 }
 
 function isConflictError(error: unknown): boolean {
@@ -819,6 +831,14 @@ function StudioAppContent() {
     [tabs, activeTabId],
   );
 
+  const openViewTabs = useMemo(() => collectOpenViewTabs(tabs), [tabs]);
+  const openTreeTab = openViewTabs.get('tree');
+  const openRelationsTab = openViewTabs.get('relations');
+  const openRolesTab = openViewTabs.get('roles');
+  const openWhatIfTab = openViewTabs.get('whatif');
+  const openContextTab = openViewTabs.get('context');
+  const openThemesTab = openViewTabs.get('themes');
+
   const dirtyFileCount = useMemo(
     () => tabs.filter(t => t.kind === 'file' && t.content !== t.savedContent).length,
     [tabs],
@@ -1304,65 +1324,101 @@ function StudioAppContent() {
                 />
               )}
 
-              {activeTab?.kind === 'view' && activeTab.viewId === 'tree' && (
-                <ErrorBoundary scope="view" title={activeTab.title} resetKey={`${workspaceKey}:${activeTab.id}`}>
-                  <WorldTreeView
-                    key={workspaceKey}
-                    snapshot={viewSnapshot}
-                    onOpenFile={handleOpenFile}
-                    onInspectRelations={inspectRelations}
-                    onNotify={notify}
-                  />
-                </ErrorBoundary>
+              {openTreeTab && (
+                <ViewTabSlot
+                  key={`${workspaceKey}:${openTreeTab.id}`}
+                  viewId="tree"
+                  active={activeTab?.kind === 'view' && activeTab.viewId === 'tree'}
+                >
+                  <ErrorBoundary scope="view" title={openTreeTab.title} resetKey={`${workspaceKey}:${openTreeTab.id}`}>
+                    <WorldTreeView
+                      key={workspaceKey}
+                      snapshot={viewSnapshot}
+                      onOpenFile={handleOpenFile}
+                      onInspectRelations={inspectRelations}
+                      onNotify={notify}
+                    />
+                  </ErrorBoundary>
+                </ViewTabSlot>
               )}
 
-              {activeTab?.kind === 'view' && activeTab.viewId === 'relations' && (
-                <ErrorBoundary scope="view" title={activeTab.title} resetKey={`${workspaceKey}:${activeTab.id}`}>
-                  <LocalRelationsView
-                    key={workspaceKey}
-                    snapshot={viewSnapshot}
-                    initialEventId={relationsEventId}
-                    jumpSeq={relationsJumpSeq}
-                    refreshSeq={refreshSeq}
-                    onOpenFile={handleOpenFile}
-                  />
-                </ErrorBoundary>
+              {openRelationsTab && (
+                <ViewTabSlot
+                  key={`${workspaceKey}:${openRelationsTab.id}`}
+                  viewId="relations"
+                  active={activeTab?.kind === 'view' && activeTab.viewId === 'relations'}
+                >
+                  <ErrorBoundary scope="view" title={openRelationsTab.title} resetKey={`${workspaceKey}:${openRelationsTab.id}`}>
+                    <LocalRelationsView
+                      key={workspaceKey}
+                      snapshot={viewSnapshot}
+                      initialEventId={relationsEventId}
+                      jumpSeq={relationsJumpSeq}
+                      refreshSeq={refreshSeq}
+                      onOpenFile={handleOpenFile}
+                    />
+                  </ErrorBoundary>
+                </ViewTabSlot>
               )}
 
-              {activeTab?.kind === 'view' && activeTab.viewId === 'roles' && (
-                <ErrorBoundary scope="view" title={activeTab.title} resetKey={`${workspaceKey}:${activeTab.id}`}>
-                  <RolesView
-                    key={workspaceKey}
-                    snapshot={viewSnapshot}
-                    onOpenFile={handleOpenFile}
-                  />
-                </ErrorBoundary>
+              {openRolesTab && (
+                <ViewTabSlot
+                  key={`${workspaceKey}:${openRolesTab.id}`}
+                  viewId="roles"
+                  active={activeTab?.kind === 'view' && activeTab.viewId === 'roles'}
+                >
+                  <ErrorBoundary scope="view" title={openRolesTab.title} resetKey={`${workspaceKey}:${openRolesTab.id}`}>
+                    <RolesView
+                      key={workspaceKey}
+                      snapshot={viewSnapshot}
+                      onOpenFile={handleOpenFile}
+                    />
+                  </ErrorBoundary>
+                </ViewTabSlot>
               )}
 
-              {activeTab?.kind === 'view' && activeTab.viewId === 'whatif' && (
-                <ErrorBoundary scope="view" title={activeTab.title} resetKey={`${workspaceKey}:${activeTab.id}`}>
-                  <WhatIfView
-                    key={workspaceKey}
-                    snapshot={viewSnapshot}
-                    onInspectRelations={inspectRelations}
-                  />
-                </ErrorBoundary>
+              {openWhatIfTab && (
+                <ViewTabSlot
+                  key={`${workspaceKey}:${openWhatIfTab.id}`}
+                  viewId="whatif"
+                  active={activeTab?.kind === 'view' && activeTab.viewId === 'whatif'}
+                >
+                  <ErrorBoundary scope="view" title={openWhatIfTab.title} resetKey={`${workspaceKey}:${openWhatIfTab.id}`}>
+                    <WhatIfView
+                      key={workspaceKey}
+                      snapshot={viewSnapshot}
+                      onInspectRelations={inspectRelations}
+                    />
+                  </ErrorBoundary>
+                </ViewTabSlot>
               )}
 
-              {activeTab?.kind === 'view' && activeTab.viewId === 'context' && (
-                <ErrorBoundary scope="view" title={activeTab.title} resetKey={`${workspaceKey}:${activeTab.id}`}>
-                  <ContextPreviewView key={workspaceKey} snapshot={viewSnapshot} />
-                </ErrorBoundary>
+              {openContextTab && (
+                <ViewTabSlot
+                  key={`${workspaceKey}:${openContextTab.id}`}
+                  viewId="context"
+                  active={activeTab?.kind === 'view' && activeTab.viewId === 'context'}
+                >
+                  <ErrorBoundary scope="view" title={openContextTab.title} resetKey={`${workspaceKey}:${openContextTab.id}`}>
+                    <ContextPreviewView key={workspaceKey} snapshot={viewSnapshot} />
+                  </ErrorBoundary>
+                </ViewTabSlot>
               )}
 
-              {activeTab?.kind === 'view' && activeTab.viewId === 'themes' && (
-                <ErrorBoundary scope="view" title={activeTab.title} resetKey={`${workspaceKey}:${activeTab.id}`}>
-                  <ThemePreviewView
-                    key={workspaceKey}
-                    refreshSeq={refreshSeq}
-                    onOpenFile={handleOpenFile}
-                  />
-                </ErrorBoundary>
+              {openThemesTab && (
+                <ViewTabSlot
+                  key={`${workspaceKey}:${openThemesTab.id}`}
+                  viewId="themes"
+                  active={activeTab?.kind === 'view' && activeTab.viewId === 'themes'}
+                >
+                  <ErrorBoundary scope="view" title={openThemesTab.title} resetKey={`${workspaceKey}:${openThemesTab.id}`}>
+                    <ThemePreviewView
+                      key={workspaceKey}
+                      refreshSeq={refreshSeq}
+                      onOpenFile={handleOpenFile}
+                    />
+                  </ErrorBoundary>
+                </ViewTabSlot>
               )}
             </div>
           </>}

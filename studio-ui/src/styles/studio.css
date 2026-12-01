@@ -613,6 +613,19 @@ textarea::placeholder,
   overflow: hidden;
 }
 
+.studio-view-slot {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.studio-view-slot[hidden] {
+  display: none;
+}
+
 /* 编辑器区 */
 .editor-toolbar {
   display: flex;

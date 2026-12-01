@@ -73,6 +73,7 @@ async function loadHelpersFromTsx(relPath) {
       b.onLoad({filter: /.*/, namespace: 'stub-components'}, () => ({
         contents: `
           export const ErrorBoundary = () => null;
+          export const ViewTabSlot = () => null;
           export const TopBar = () => null;
           export const LeftSidebar = () => null;
           export const RightSidebar = () => null;
