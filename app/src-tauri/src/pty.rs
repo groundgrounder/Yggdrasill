@@ -2,21 +2,24 @@ use crate::error::AppError;
 #[cfg(not(target_os = "windows"))]
 use crate::profiles::{default_shell_command, shell_supports_login_flag};
 use crate::profiles::{resolve_spawn_spec, PtySpawnOptions, TerminalProfile};
-use portable_pty::{native_pty_system, ChildKiller, CommandBuilder, MasterPty, PtySize};
+use portable_pty::{native_pty_system, Child, ChildKiller, CommandBuilder, MasterPty, PtySize};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::collections::HashMap;
 #[cfg(not(target_os = "windows"))]
-use std::collections::{BTreeMap, HashSet};
-use std::io::{Read, Write};
+use std::collections::HashSet;
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 #[cfg(not(target_os = "windows"))]
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 #[cfg(not(target_os = "windows"))]
-use std::sync::{mpsc, OnceLock};
-use std::sync::{Arc, Mutex};
+use std::sync::OnceLock;
+use std::sync::{mpsc, Arc, Mutex};
 use std::thread;
+use std::time::Duration;
 #[cfg(not(target_os = "windows"))]
-use std::time::{Duration, Instant};
+use std::time::Instant;
 use uuid::Uuid;
 
 #[cfg(not(target_os = "windows"))]
@@ -25,6 +28,34 @@ const LOGIN_ENV_TOTAL_TIMEOUT: Duration = Duration::from_millis(2400);
 const MAX_LOGIN_ENV_BYTES: usize = 1024 * 1024;
 #[cfg(not(target_os = "windows"))]
 static LOGIN_ENV_CACHE: OnceLock<BTreeMap<String, String>> = OnceLock::new();
+const PTY_DRAIN_TIMEOUT: Duration = Duration::from_millis(350);
+const PTY_IO_RETRY: Duration = Duration::from_millis(15);
+
+#[cfg(unix)]
+fn make_pty_nonblocking(master: &dyn MasterPty) -> io::Result<()> {
+    use std::ffi::c_int;
+
+    const F_GETFL: c_int = 3;
+    const F_SETFL: c_int = 4;
+    #[cfg(target_os = "linux")]
+    const O_NONBLOCK: c_int = 0o4000;
+    #[cfg(not(target_os = "linux"))]
+    const O_NONBLOCK: c_int = 0x0004;
+
+    unsafe extern "C" {
+        fn fcntl(fd: c_int, command: c_int, ...) -> c_int;
+    }
+
+    let fd = master
+        .as_raw_fd()
+        .ok_or_else(|| io::Error::other("PTY master 没有文件描述符"))?;
+    // master 及其读写副本共用文件状态。切换前尚未启动任何 I/O 线程。
+    let flags = unsafe { fcntl(fd, F_GETFL) };
+    if flags < 0 || unsafe { fcntl(fd, F_SETFL, flags | O_NONBLOCK) } < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
 
 #[cfg(not(target_os = "windows"))]
 fn is_transient_session_var(key: &str) -> bool {
@@ -197,6 +228,24 @@ fn probe_login_shell_env(
 }
 
 #[cfg(not(target_os = "windows"))]
+fn newest_nvm_bin(home: &Path) -> Option<PathBuf> {
+    std::fs::read_dir(home.join(".nvm/versions/node"))
+        .ok()?
+        .filter_map(Result::ok)
+        .filter_map(|entry| {
+            let name = entry.file_name();
+            let mut version = name.to_str()?.strip_prefix('v')?.split('.');
+            let major: u64 = version.next()?.parse().ok()?;
+            let minor: u64 = version.next()?.parse().ok()?;
+            let patch: u64 = version.next()?.parse().ok()?;
+            let bin = entry.path().join("bin");
+            (version.next().is_none() && bin.is_dir()).then_some(((major, minor, patch), bin))
+        })
+        .max()
+        .map(|(_, bin)| bin)
+}
+
+#[cfg(not(target_os = "windows"))]
 fn common_user_bin_dirs(home: Option<&str>, user: Option<&str>) -> Vec<PathBuf> {
     let mut dirs = vec![
         PathBuf::from("/opt/homebrew/bin"),
@@ -211,6 +260,11 @@ fn common_user_bin_dirs(home: Option<&str>, user: Option<&str>) -> Vec<PathBuf> 
             ".cargo/bin",
             ".bun/bin",
             ".volta/bin",
+            ".fnm/current/bin",
+            ".local/share/mise/shims",
+            ".asdf/shims",
+            ".pyenv/shims",
+            ".rbenv/shims",
             ".npm-global/bin",
             ".yarn/bin",
             ".pnpm",
@@ -219,6 +273,7 @@ fn common_user_bin_dirs(home: Option<&str>, user: Option<&str>) -> Vec<PathBuf> 
         ] {
             dirs.push(home_path.join(rel));
         }
+        dirs.extend(newest_nvm_bin(home_path));
     }
     if let Some(u) = user.map(str::trim).filter(|s| !s.is_empty()) {
         dirs.push(PathBuf::from(format!("/etc/profiles/per-user/{u}/bin")));
@@ -342,8 +397,21 @@ pub(crate) fn resolve_executable_in_path(program: &str, path_env: &str) -> Optio
     None
 }
 
-#[cfg(target_os = "windows")]
-pub(crate) fn resolve_executable_in_path(program: &str, path_env: &str) -> Option<String> {
+#[cfg(any(target_os = "windows", test))]
+fn windows_env_value<'a>(env: &'a BTreeMap<String, String>, key: &str) -> Option<&'a str> {
+    // 与 CommandBuilder 注入环境时的遍历顺序一致，大小写冲突时取最后一个键。
+    env.iter()
+        .rev()
+        .find(|(name, _)| name.eq_ignore_ascii_case(key))
+        .map(|(_, value)| value.as_str())
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn resolve_windows_executable(
+    program: &str,
+    dirs: impl Iterator<Item = PathBuf>,
+    pathext: &str,
+) -> Option<PathBuf> {
     if program.is_empty()
         || program.contains('/')
         || program.contains('\\')
@@ -351,9 +419,7 @@ pub(crate) fn resolve_executable_in_path(program: &str, path_env: &str) -> Optio
     {
         return None;
     }
-    let pathext_raw =
-        std::env::var("PATHEXT").unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".to_string());
-    let exts: Vec<String> = pathext_raw
+    let exts: Vec<String> = pathext
         .split(';')
         .map(str::trim)
         .filter(|s| !s.is_empty())
@@ -367,30 +433,83 @@ pub(crate) fn resolve_executable_in_path(program: &str, path_env: &str) -> Optio
         .collect();
     let has_ext = Path::new(program).extension().is_some();
 
-    for dir in std::env::split_paths(path_env) {
+    for dir in dirs {
         if dir.as_os_str().is_empty() {
             continue;
         }
-        if has_ext {
-            let candidate = dir.join(program);
-            if candidate.is_file() {
-                return Some(candidate.to_string_lossy().into_owned());
-            }
+        let exact = dir.join(program);
+        if has_ext && exact.is_file() {
+            return Some(exact);
         }
         for ext in &exts {
             let candidate = dir.join(format!("{program}{ext}"));
             if candidate.is_file() {
-                return Some(candidate.to_string_lossy().into_owned());
+                return Some(candidate);
             }
         }
-        if !has_ext {
-            let candidate = dir.join(program);
-            if candidate.is_file() {
-                return Some(candidate.to_string_lossy().into_owned());
-            }
+        if !has_ext && exact.is_file() {
+            return Some(exact);
         }
     }
     None
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn configure_windows_batch(
+    cmd: &mut CommandBuilder,
+    program: &str,
+    args: &[String],
+    comspec: Option<&str>,
+) -> Result<(), AppError> {
+    let is_batch = Path::new(program)
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("cmd") || ext.eq_ignore_ascii_case("bat"));
+    if !is_batch {
+        return Ok(());
+    }
+    if std::iter::once(program)
+        .chain(args.iter().map(String::as_str))
+        .any(|arg| arg.contains(['"', '%', '!']) || arg.chars().any(char::is_control))
+    {
+        return Err(AppError::bad_request(
+            "批处理路径或参数包含不支持的引号、百分号、感叹号或控制字符",
+            "pty.invalid_batch_arg",
+        ));
+    }
+
+    // portable-pty 会按 Windows argv 规则转义字面双引号。通过环境变量传入
+    // 已加引号的命令，让 cmd.exe 在 /S 处理命令尾部之后再展开它。
+    let mut command = format!("\"{program}\"");
+    for arg in args {
+        command.push(' ');
+        if arg.is_empty() || arg.contains([' ', '&', '|', '<', '>', '^', '(', ')']) {
+            command.push('"');
+            command.push_str(arg);
+            command.push('"');
+        } else {
+            command.push_str(arg);
+        }
+    }
+    let shell = comspec
+        .filter(|value| !value.trim().is_empty())
+        .unwrap_or("cmd.exe");
+    *cmd.get_argv_mut() = [shell, "/D", "/S", "/V:OFF", "/C", "%YGG_PTY_BATCH_COMMAND%"]
+        .into_iter()
+        .map(Into::into)
+        .collect();
+    cmd.env("YGG_PTY_BATCH_COMMAND", command);
+    Ok(())
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn apply_macos_locale(cmd: &mut CommandBuilder) {
+    if ["LANG", "LC_ALL", "LC_CTYPE"]
+        .iter()
+        .all(|key| cmd.get_env(key).is_none_or(|value| value.is_empty()))
+    {
+        cmd.env("LANG", "en_US.UTF-8");
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -468,15 +587,32 @@ impl Utf8StreamDecoder {
     }
 }
 
+#[derive(Clone)]
 struct PtySessionHandle {
-    writer: Box<dyn Write + Send>,
-    master: Box<dyn MasterPty + Send>,
-    killer: Box<dyn ChildKiller + Send + Sync>,
+    writer: Arc<Mutex<Box<dyn Write + Send>>>,
+    master: Arc<Mutex<Box<dyn MasterPty + Send>>>,
+    killer: Arc<Mutex<Box<dyn ChildKiller + Send + Sync>>>,
+    closing: Arc<AtomicBool>,
+}
+
+impl PtySessionHandle {
+    fn signal_exit(&self) {
+        self.closing.store(true, Ordering::Release);
+        if let Ok(mut killer) = self.killer.lock() {
+            let _ = killer.kill();
+        }
+    }
+}
+
+#[derive(Default)]
+struct PtySessions {
+    active: HashMap<String, PtySessionHandle>,
+    shutting_down: bool,
 }
 
 #[derive(Default)]
 pub struct PtyManager {
-    sessions: Arc<Mutex<HashMap<String, PtySessionHandle>>>,
+    sessions: Arc<Mutex<PtySessions>>,
 }
 
 fn fallback_home_dir() -> PathBuf {
@@ -550,28 +686,33 @@ impl PtyManager {
             .or_else(|| login_env.get("PATH").cloned())
             .or_else(|| std::env::var("PATH").ok());
 
-        #[cfg(target_os = "windows")]
-        let effective_path = spec
-            .env
-            .get("PATH")
-            .cloned()
-            .or_else(|| std::env::var("PATH").ok());
-
         // 裸命令直接沿合并后的 PATH 解析为绝对路径，避免 execvp 仅查询父进程残缺 PATH
+        #[cfg(not(target_os = "windows"))]
         let resolved_program = effective_path
             .as_deref()
             .and_then(|path_env| resolve_executable_in_path(&spec.program, path_env))
             .unwrap_or_else(|| spec.program.clone());
 
-        let pty_system = native_pty_system();
-        let pair = pty_system
-            .openpty(PtySize {
-                rows,
-                cols,
-                pixel_width: 0,
-                pixel_height: 0,
-            })
-            .map_err(|e| AppError::internal(format!("创建 PTY 失败：{e}"), "pty.open_failed"))?;
+        #[cfg(target_os = "windows")]
+        let resolved_program = {
+            let path = std::env::var("PATH").ok();
+            let pathext = std::env::var("PATHEXT").ok();
+            let effective_path = windows_env_value(&spec.env, "PATH").or(path.as_deref());
+            let effective_pathext = windows_env_value(&spec.env, "PATHEXT")
+                .or(pathext.as_deref())
+                .unwrap_or(".COM;.EXE;.BAT;.CMD");
+            effective_path
+                .and_then(|path| {
+                    resolve_windows_executable(
+                        &spec.program,
+                        std::env::split_paths(path),
+                        effective_pathext,
+                    )
+                })
+                .and_then(|path| std::path::absolute(path).ok())
+                .map(|path| path.to_string_lossy().into_owned())
+                .unwrap_or_else(|| spec.program.clone())
+        };
 
         let mut cmd = CommandBuilder::new(&resolved_program);
         cmd.args(&spec.args);
@@ -582,21 +723,34 @@ impl PtyManager {
         }
         cmd.env("TERM", "xterm-256color");
         cmd.env("COLORTERM", "truecolor");
-        // 用户配置档自定义 env 优先级最高，允许覆盖登录环境中的同名键
         for (key, value) in &spec.env {
             cmd.env(key, value);
         }
+        #[cfg(target_os = "windows")]
+        configure_windows_batch(
+            &mut cmd,
+            &resolved_program,
+            &spec.args,
+            std::env::var("COMSPEC").ok().as_deref(),
+        )?;
+        #[cfg(target_os = "macos")]
+        apply_macos_locale(&mut cmd);
 
-        let mut child = pair.slave.spawn_command(cmd).map_err(|e| {
-            AppError::bad_request(
-                format!("启动终端命令失败（{}）：{e}", spec.program),
-                "pty.spawn_failed",
-            )
+        let pty_system = native_pty_system();
+        let pair = pty_system
+            .openpty(PtySize {
+                rows,
+                cols,
+                pixel_width: 0,
+                pixel_height: 0,
+            })
+            .map_err(|e| AppError::internal(format!("创建 PTY 失败：{e}"), "pty.open_failed"))?;
+        #[cfg(unix)]
+        make_pty_nonblocking(pair.master.as_ref()).map_err(|e| {
+            AppError::internal(format!("配置 PTY I/O 失败：{e}"), "pty.open_failed")
         })?;
-        // 立即释放 slave 端句柄，确保子进程退出时 master 读取正常收到 EOF
-        drop(pair.slave);
 
-        let killer = child.clone_killer();
+        // 先获取 I/O 并创建线程，准备阶段失败时还没有子进程需要回收。
         let mut reader = pair.master.try_clone_reader().map_err(|e| {
             AppError::internal(format!("获取 PTY 读取流失败：{e}"), "pty.reader_failed")
         })?;
@@ -605,116 +759,170 @@ impl PtyManager {
         })?;
 
         let session_id = format!("pty-{}", Uuid::new_v4().simple());
-        {
-            let mut guard = self
-                .sessions
-                .lock()
-                .map_err(|_| AppError::internal("终端会话表锁异常", "pty.lock"))?;
-            guard.insert(
-                session_id.clone(),
-                PtySessionHandle {
-                    writer,
-                    master: pair.master,
-                    killer,
-                },
-            );
-        }
-
-        let sessions_ref = Arc::clone(&self.sessions);
-        let sid_for_reader = session_id.clone();
-        let sid_for_waiter = session_id.clone();
-
-        let reader_handle = thread::Builder::new()
+        let (reader_done, drain) = mpsc::channel();
+        let output = Arc::new(Mutex::new(Some(on_data)));
+        let reader_output = Arc::clone(&output);
+        let reader_id = session_id.clone();
+        thread::Builder::new()
             .name(format!("ygg-pty-r-{}", &session_id[4..12]))
             .spawn(move || {
+                let emit = |text: String| {
+                    if let Ok(output) = reader_output.lock() {
+                        if let Some(callback) = output.as_ref() {
+                            if !text.is_empty() {
+                                callback(reader_id.clone(), text);
+                            }
+                            return true;
+                        }
+                    }
+                    false
+                };
                 let mut decoder = Utf8StreamDecoder::default();
                 let mut buf = [0u8; 4096];
                 loop {
                     match reader.read(&mut buf) {
                         Ok(0) => break,
-                        Ok(n) => {
-                            let text = decoder.push(&buf[..n]);
-                            if !text.is_empty() {
-                                on_data(sid_for_reader.clone(), text);
-                            }
+                        Ok(n) if emit(decoder.push(&buf[..n])) => {}
+                        Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                        Err(e) if e.kind() == io::ErrorKind::WouldBlock && emit(String::new()) => {
+                            thread::sleep(PTY_IO_RETRY);
                         }
-                        Err(_) => break,
+                        _ => break,
                     }
                 }
-                let tail = decoder.finish();
-                if !tail.is_empty() {
-                    on_data(sid_for_reader, tail);
-                }
+                emit(decoder.finish());
+                let _ = reader_done.send(());
             })
             .map_err(|e| {
-                if let Ok(mut guard) = self.sessions.lock() {
-                    if let Some(mut handle) = guard.remove(&session_id) {
-                        let _ = handle.killer.kill();
-                    }
-                }
                 AppError::internal(format!("启动 PTY 读取线程失败：{e}"), "pty.thread_failed")
             })?;
 
+        let (reap, child_ready) =
+            mpsc::channel::<(Box<dyn Child + Send + Sync>, PtySessionHandle)>();
+        let sessions = Arc::clone(&self.sessions);
+        let waiter_id = session_id.clone();
         thread::Builder::new()
             .name(format!("ygg-pty-w-{}", &session_id[4..12]))
             .spawn(move || {
+                let Ok((mut child, handle)) = child_ready.recv() else {
+                    return;
+                };
                 let exit_code = match child.wait() {
                     Ok(status) => status.exit_code() as i32,
                     Err(_) => -1,
                 };
-                // 在 Windows ConPTY 下需先释放 master（触发 ClosePseudoConsole）以通知读取管道 EOF；
-                // Unix 下 reader 持有独立 dup fd，释放 master 不影响读完残余输出缓冲。
-                let removed = sessions_ref
+                handle.closing.store(true, Ordering::Release);
+                let removed = sessions
                     .lock()
                     .ok()
-                    .and_then(|mut guard| guard.remove(&sid_for_waiter));
+                    .and_then(|mut guard| guard.active.remove(&waiter_id));
                 drop(removed);
-                let _ = reader_handle.join();
-                on_exit(sid_for_waiter, exit_code);
+
+                // ConPTY 关闭 master 才会通知读取端 EOF，关闭调用也可能阻塞。
+                #[cfg(target_os = "windows")]
+                let _ = thread::Builder::new()
+                    .name("ygg-pty-close".to_string())
+                    .spawn(move || drop(handle));
+                #[cfg(not(target_os = "windows"))]
+                drop(handle);
+                let _ = drain.recv_timeout(PTY_DRAIN_TIMEOUT);
+                if let Ok(mut output) = output.lock() {
+                    output.take();
+                }
+                on_exit(waiter_id, exit_code);
             })
             .map_err(|e| {
-                if let Ok(mut guard) = self.sessions.lock() {
-                    if let Some(mut handle) = guard.remove(&session_id) {
-                        let _ = handle.killer.kill();
-                    }
-                }
                 AppError::internal(format!("启动 PTY 回收线程失败：{e}"), "pty.thread_failed")
             })?;
+
+        let mut child = pair.slave.spawn_command(cmd).map_err(|e| {
+            AppError::bad_request(
+                format!("启动终端命令失败（{}）：{e}", spec.program),
+                "pty.spawn_failed",
+            )
+        })?;
+        drop(pair.slave);
+        let handle = PtySessionHandle {
+            writer: Arc::new(Mutex::new(writer)),
+            master: Arc::new(Mutex::new(pair.master)),
+            killer: Arc::new(Mutex::new(child.clone_killer())),
+            closing: Arc::new(AtomicBool::new(false)),
+        };
+        let registered = self
+            .sessions
+            .lock()
+            .map_err(|_| AppError::internal("终端会话表锁异常", "pty.lock"))
+            .and_then(|mut sessions| {
+                if sessions.shutting_down {
+                    return Err(AppError::conflict("终端正在关闭", "pty.shutdown"));
+                }
+                sessions.active.insert(session_id.clone(), handle.clone());
+                Ok(())
+            });
+        if let Err(error) = registered {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(error);
+        }
+        if let Err(error) = reap.send((child, handle)) {
+            let (mut child, _handle) = error.0;
+            let _ = self.kill(&session_id);
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(AppError::internal(
+                "PTY 回收线程已退出",
+                "pty.thread_failed",
+            ));
+        }
 
         Ok(TerminalSession { id: session_id })
     }
 
-    pub fn write(&self, session_id: &str, data: &str) -> Result<(), AppError> {
-        let mut guard = self
-            .sessions
+    fn session(&self, session_id: &str) -> Result<PtySessionHandle, AppError> {
+        self.sessions
             .lock()
-            .map_err(|_| AppError::internal("终端会话表锁异常", "pty.lock"))?;
-        let handle = guard.get_mut(session_id).ok_or_else(|| {
-            AppError::not_found(
-                format!("终端会话不存在或已退出：{session_id}"),
-                "pty.not_found",
-            )
-        })?;
-        handle
-            .writer
-            .write_all(data.as_bytes())
-            .and_then(|_| handle.writer.flush())
-            .map_err(|e| AppError::internal(format!("写入 PTY 失败：{e}"), "pty.write_failed"))
+            .map_err(|_| AppError::internal("终端会话表锁异常", "pty.lock"))?
+            .active
+            .get(session_id)
+            .cloned()
+            .ok_or_else(|| {
+                AppError::not_found(
+                    format!("终端会话不存在或已退出：{session_id}"),
+                    "pty.not_found",
+                )
+            })
+    }
+
+    pub fn write(&self, session_id: &str, data: &str) -> Result<(), AppError> {
+        let PtySessionHandle {
+            writer, closing, ..
+        } = self.session(session_id)?;
+        let mut writer = writer
+            .lock()
+            .map_err(|_| AppError::internal("PTY 写入锁异常", "pty.write_failed"))?;
+        let write_error = |e| AppError::internal(format!("写入 PTY 失败：{e}"), "pty.write_failed");
+        let mut remaining = data.as_bytes();
+        while !remaining.is_empty() {
+            if closing.load(Ordering::Acquire) {
+                return Err(AppError::not_found("终端会话已退出", "pty.not_found"));
+            }
+            match writer.write(remaining) {
+                Ok(0) => return Err(write_error(io::ErrorKind::WriteZero.into())),
+                Ok(written) => remaining = &remaining[written..],
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => thread::sleep(PTY_IO_RETRY),
+                Err(e) => return Err(write_error(e)),
+            }
+        }
+        writer.flush().map_err(write_error)
     }
 
     pub fn resize(&self, session_id: &str, cols: u16, rows: u16) -> Result<(), AppError> {
-        let guard = self
-            .sessions
+        let master = self.session(session_id)?.master;
+        let master = master
             .lock()
-            .map_err(|_| AppError::internal("终端会话表锁异常", "pty.lock"))?;
-        let handle = guard.get(session_id).ok_or_else(|| {
-            AppError::not_found(
-                format!("终端会话不存在或已退出：{session_id}"),
-                "pty.not_found",
-            )
-        })?;
-        handle
-            .master
+            .map_err(|_| AppError::internal("PTY 尺寸锁异常", "pty.resize_failed"))?;
+        master
             .resize(PtySize {
                 rows: rows.clamp(5, 200),
                 cols: cols.clamp(20, 500),
@@ -725,28 +933,34 @@ impl PtyManager {
     }
 
     pub fn kill(&self, session_id: &str) -> Result<(), AppError> {
-        let mut guard = self
+        let removed = self
             .sessions
             .lock()
-            .map_err(|_| AppError::internal("终端会话表锁异常", "pty.lock"))?;
-        if let Some(mut handle) = guard.remove(session_id) {
-            let _ = handle.killer.kill();
-            drop(handle);
+            .map_err(|_| AppError::internal("终端会话表锁异常", "pty.lock"))?
+            .active
+            .remove(session_id);
+        if let Some(handle) = removed {
+            handle.signal_exit();
         }
         Ok(())
     }
 
     pub fn kill_all(&self) {
-        if let Ok(mut guard) = self.sessions.lock() {
-            for (_, mut handle) in guard.drain() {
-                let _ = handle.killer.kill();
-            }
+        let active = {
+            let Ok(mut sessions) = self.sessions.lock() else {
+                return;
+            };
+            sessions.shutting_down = true;
+            std::mem::take(&mut sessions.active)
+        };
+        for handle in active.values() {
+            handle.signal_exit();
         }
     }
 
     #[cfg(test)]
     pub fn active_count(&self) -> usize {
-        self.sessions.lock().map(|g| g.len()).unwrap_or(0)
+        self.sessions.lock().map(|g| g.active.len()).unwrap_or(0)
     }
 }
 
@@ -761,7 +975,284 @@ mod tests {
     use super::*;
     use crate::profiles::default_profiles;
     use std::sync::mpsc;
-    use std::time::{Duration, Instant};
+    use std::time::Instant;
+
+    #[test]
+    fn windows_batch_uses_comspec_and_case_insensitive_path_overrides() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let script = dir.path().join("claude.CMD");
+        std::fs::write(&script, "").unwrap();
+        let env = BTreeMap::from([
+            (
+                "Path".to_string(),
+                dir.path().to_string_lossy().into_owned(),
+            ),
+            ("PaThExT".to_string(), ".EXE;CMD".to_string()),
+        ]);
+        let path = windows_env_value(&env, "PATH").unwrap();
+        let pathext = windows_env_value(&env, "PATHEXT").unwrap();
+        assert_eq!(
+            resolve_windows_executable("claude", std::env::split_paths(path), pathext),
+            Some(script)
+        );
+
+        let script = r"C:\Users\Studio User\npm\claude.CmD";
+        let comspec = r"C:\Windows\System32\cmd.exe";
+        let args = ["--prompt", "中文 参数", "", "a&b"].map(str::to_owned);
+        let mut cmd = CommandBuilder::new(script);
+        configure_windows_batch(&mut cmd, script, &args, Some(comspec)).unwrap();
+        assert_eq!(
+            cmd.get_argv().as_slice(),
+            [
+                comspec,
+                "/D",
+                "/S",
+                "/V:OFF",
+                "/C",
+                "%YGG_PTY_BATCH_COMMAND%"
+            ]
+        );
+        assert_eq!(
+            cmd.get_env("YGG_PTY_BATCH_COMMAND")
+                .and_then(|v| v.to_str()),
+            Some(r#""C:\Users\Studio User\npm\claude.CmD" --prompt "中文 参数" "" "a&b""#)
+        );
+
+        let mut fallback = CommandBuilder::new("script.BAT");
+        configure_windows_batch(&mut fallback, "script.BAT", &[], None).unwrap();
+        assert_eq!(fallback.get_argv()[0], "cmd.exe");
+        for bad in [
+            "first\rsecond",
+            "first\nsecond",
+            "first\0second",
+            "a\"b",
+            "%ENV%",
+            "!ENV!",
+        ] {
+            assert!(
+                configure_windows_batch(&mut fallback, "script.BAT", &[bad.to_owned()], None)
+                    .is_err()
+            );
+        }
+        assert!(configure_windows_batch(&mut fallback, "first\nsecond.cmd", &[], None).is_err());
+
+        let mut native = CommandBuilder::new("claude.exe");
+        native.args(&args);
+        let expected = native.get_argv().clone();
+        configure_windows_batch(&mut native, "claude.exe", &args, None).unwrap();
+        assert_eq!(native.get_argv(), &expected);
+    }
+
+    #[test]
+    fn macos_locale_falls_back_only_without_an_effective_locale() {
+        let mut cmd = CommandBuilder::new("zsh");
+        cmd.env_clear();
+        apply_macos_locale(&mut cmd);
+        assert_eq!(
+            cmd.get_env("LANG").and_then(|value| value.to_str()),
+            Some("en_US.UTF-8")
+        );
+
+        for key in ["LANG", "LC_ALL", "LC_CTYPE"] {
+            cmd.env_clear();
+            cmd.env(key, "zh_CN.UTF-8");
+            apply_macos_locale(&mut cmd);
+            assert_eq!(
+                cmd.get_env(key).and_then(|value| value.to_str()),
+                Some("zh_CN.UTF-8")
+            );
+            if key != "LANG" {
+                assert!(cmd.get_env("LANG").is_none());
+            }
+        }
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    #[test]
+    fn version_manager_directories_include_newest_installed_nvm_bin() {
+        let home = tempfile::TempDir::new().unwrap();
+        for dir in [
+            "v9.11.12/bin",
+            "v22.9.1/bin",
+            "v22.11.0/bin",
+            "v100.0.0",
+            "invalid/bin",
+        ] {
+            std::fs::create_dir_all(home.path().join(".nvm/versions/node").join(dir)).unwrap();
+        }
+        let dirs = common_user_bin_dirs(home.path().to_str(), None);
+        for relative in [
+            ".fnm/current/bin",
+            ".local/share/mise/shims",
+            ".asdf/shims",
+            ".pyenv/shims",
+            ".rbenv/shims",
+            ".nvm/versions/node/v22.11.0/bin",
+        ] {
+            assert!(dirs.contains(&home.path().join(relative)));
+        }
+        assert_eq!(
+            dirs.iter()
+                .filter(|dir| dir.starts_with(home.path().join(".nvm")))
+                .count(),
+            1
+        );
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn windows_conpty_launches_batch_with_spaced_and_chinese_arguments() {
+        let root = tempfile::TempDir::new().unwrap();
+        let dir = root.path().join("npm tools");
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::write(
+            dir.join("claude.cmd"),
+            b"@echo off\r\nif not \"%~1\"==\"hello world\" exit /b 11\r\n\
+              if not \"%~2\"==\"%YGG_TEST_EXPECTED_ARG%\" exit /b 12\r\nexit /b 7\r\n",
+        )
+        .unwrap();
+        let profile = TerminalProfile {
+            id: "batch".into(),
+            name: "Batch".into(),
+            command: "claude".into(),
+            args: vec!["hello world".into(), "中文参数".into()],
+            env: BTreeMap::from([
+                ("Path".into(), dir.to_string_lossy().into_owned()),
+                ("Pathext".into(), ".CMD".into()),
+                ("YGG_TEST_EXPECTED_ARG".into(), "中文参数".into()),
+            ]),
+            cwd: root.path().to_str().map(str::to_owned),
+            builtin: false,
+        };
+        let mgr = PtyManager::new();
+        let (sent_data, data) = mpsc::channel();
+        let (sent_exit, exit) = mpsc::channel();
+        let session = mgr
+            .spawn(
+                &PtySpawnOptions {
+                    profile_id: Some("batch".into()),
+                    ..Default::default()
+                },
+                &[profile],
+                None,
+                move |_, text| {
+                    let _ = sent_data.send(text);
+                },
+                move |_, code| {
+                    let _ = sent_exit.send(code);
+                },
+            )
+            .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let mut output = String::new();
+        loop {
+            if let Ok(code) = exit.try_recv() {
+                assert_eq!(code, 7, "{output:?}");
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "未收到批处理退出事件：{output:?}"
+            );
+            if let Ok(chunk) = data.recv_timeout(Duration::from_millis(20)) {
+                if chunk.contains("\x1b[6n") {
+                    let _ = mgr.write(&session.id, "\x1b[1;1R");
+                }
+                output.push_str(&chunk);
+            }
+        }
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    #[test]
+    fn pty_exit_is_delivered_while_a_descendant_still_holds_the_slave() {
+        let mgr = PtyManager::new();
+        let (sent_data, data) = mpsc::channel();
+        let (sent_exit, exit) = mpsc::channel();
+        mgr.spawn(
+            &PtySpawnOptions {
+                command: Some("/bin/sh".into()),
+                args: Some(vec![
+                    "-c".into(),
+                    "trap '' HUP; sleep 3 & printf 'drained'; exit 23".into(),
+                ]),
+                ..Default::default()
+            },
+            &default_profiles(),
+            None,
+            move |_, text| {
+                let _ = sent_data.send(text);
+            },
+            move |_, code| {
+                let _ = sent_exit.send(code);
+            },
+        )
+        .unwrap();
+        assert_eq!(exit.recv_timeout(Duration::from_secs(2)).unwrap(), 23);
+        let output: String = data.try_iter().collect();
+        assert!(output.contains("drained"), "{output:?}");
+        assert_eq!(mgr.active_count(), 0);
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    #[test]
+    fn blocked_pty_write_does_not_delay_resize_or_kill() {
+        let mgr = Arc::new(PtyManager::new());
+        let (sent_data, data) = mpsc::channel();
+        let (sent_exit, exit) = mpsc::channel();
+        let session = mgr
+            .spawn(
+                &PtySpawnOptions {
+                    command: Some("/bin/sh".into()),
+                    args: Some(vec![
+                        "-c".into(),
+                        "stty -echo -icanon; printf 'ready'; exec sleep 10".into(),
+                    ]),
+                    ..Default::default()
+                },
+                &default_profiles(),
+                None,
+                move |_, text| {
+                    let _ = sent_data.send(text);
+                },
+                move |_, code| {
+                    let _ = sent_exit.send(code);
+                },
+            )
+            .unwrap();
+        let mut received = String::new();
+        while !received.contains("ready") {
+            received.push_str(&data.recv_timeout(Duration::from_secs(2)).unwrap());
+        }
+
+        let (write_done, write_result) = mpsc::channel();
+        let writer = Arc::clone(&mgr);
+        let writer_id = session.id.clone();
+        thread::spawn(move || {
+            let _ = write_done.send(writer.write(&writer_id, &"x".repeat(2 * 1024 * 1024)));
+        });
+        assert!(matches!(
+            write_result.recv_timeout(Duration::from_millis(100)),
+            Err(mpsc::RecvTimeoutError::Timeout)
+        ));
+
+        let (controls_done, controls) = mpsc::channel();
+        let controller = Arc::clone(&mgr);
+        thread::spawn(move || {
+            let _ = controls_done.send(
+                controller
+                    .resize(&session.id, 110, 32)
+                    .and_then(|()| controller.kill(&session.id)),
+            );
+        });
+        controls
+            .recv_timeout(Duration::from_secs(2))
+            .unwrap()
+            .unwrap();
+        exit.recv_timeout(Duration::from_secs(2)).unwrap();
+        let _ = write_result.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert_eq!(mgr.active_count(), 0);
+    }
 
     #[test]
     fn utf8_stream_decoder_preserves_split_multibyte_chinese() {

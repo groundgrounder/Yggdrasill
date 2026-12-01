@@ -11,6 +11,7 @@ pub struct TerminalProfile {
     pub id: String,
     pub name: String,
     pub command: String,
+    #[serde(default)]
     pub args: Vec<String>,
     #[serde(default)]
     pub env: BTreeMap<String, String>,
@@ -65,6 +66,7 @@ pub fn is_valid_env_key(key: &str) -> bool {
 
 /// 判定常见支持 `-l` 登录参数的 Unix Shell（按可执行文件 basename 判定）。
 /// 纯 `/bin/sh` 或未知二进制返回 false，避免传入不支持的 `-l` 选项。
+#[cfg(not(target_os = "windows"))]
 pub fn shell_supports_login_flag(shell_path: &str) -> bool {
     let basename = Path::new(shell_path)
         .file_name()
@@ -119,11 +121,16 @@ pub fn load_profiles(app_data_dir: &Path) -> Vec<TerminalProfile> {
         Ok(s) => s,
         Err(_) => return default_profiles(),
     };
-    let parsed: Vec<TerminalProfile> = match serde_json::from_str(&raw) {
+    let entries: Vec<serde_json::Value> = match serde_json::from_str(&raw) {
         Ok(v) => v,
         Err(_) => return default_profiles(),
     };
-    merge_with_builtins(parsed)
+    merge_with_builtins(
+        entries
+            .into_iter()
+            .filter_map(|entry| serde_json::from_value(entry).ok())
+            .collect(),
+    )
 }
 
 fn normalize_optional_cwd(cwd: Option<String>) -> Option<String> {
@@ -145,7 +152,13 @@ fn merge_with_builtins(input: Vec<TerminalProfile>) -> Vec<TerminalProfile> {
 
     for mut prof in input {
         let id = prof.id.trim().to_string();
-        if id.is_empty() || seen.contains(&id) {
+        if id.is_empty()
+            || seen.contains(&id)
+            || id.contains('\0')
+            || prof.name.contains('\0')
+            || prof.command.contains('\0')
+            || prof.args.iter().any(|arg| arg.contains('\0'))
+        {
             continue;
         }
         // 旧版本自动写入的内置项（claude / codex / dsh）加载和保存时自动清理；
@@ -275,8 +288,7 @@ fn resolve_spawn_spec_with_shell(
         profile.command.clone()
     };
 
-    #[cfg_attr(target_os = "windows", allow(unused_mut))]
-    let mut args = match &options.args {
+    let args = match &options.args {
         Some(extra) => {
             let mut combined = profile.args.clone();
             combined.extend(extra.iter().cloned());
@@ -287,9 +299,11 @@ fn resolve_spawn_spec_with_shell(
 
     // Unix 默认 Shell 且未额外覆盖参数时，对支持登录模式的 Shell 自动附带 `-l`
     #[cfg(not(target_os = "windows"))]
-    if is_default_shell && args.is_empty() && shell_supports_login_flag(&program) {
-        args.push("-l".to_string());
-    }
+    let args = if is_default_shell && args.is_empty() && shell_supports_login_flag(&program) {
+        vec!["-l".to_string()]
+    } else {
+        args
+    };
 
     Ok(ResolvedSpawnSpec {
         program,
@@ -320,6 +334,27 @@ pub fn resolve_spawn_argv(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn load_profiles_retains_valid_entries_around_malformed_ones() {
+        let dir = tempfile::TempDir::new().unwrap();
+        std::fs::write(
+            dir.path().join("terminal-profiles.json"),
+            r#"[
+                {"id":"first","name":"First","command":"first"},
+                {"id":"bad-type","name":"Bad","command":"ignored","args":42},
+                {"id":"bad-value","name":"Bad","command":"ignored","args":["\u0000"]},
+                null,
+                {"id":"last","name":"Last","command":"last","args":["中文参数"]}
+            ]"#,
+        )
+        .unwrap();
+        let profiles = load_profiles(dir.path());
+        let ids: Vec<_> = profiles.iter().map(|profile| profile.id.as_str()).collect();
+        assert_eq!(ids, ["shell", "first", "last"]);
+        assert!(profiles[1].args.is_empty());
+        assert_eq!(profiles[2].args, ["中文参数"]);
+    }
     use tempfile::TempDir;
 
     #[test]

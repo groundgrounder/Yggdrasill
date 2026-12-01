@@ -240,6 +240,11 @@ function StudioAppContent() {
   const [showLeft, setShowLeft] = useState(true);
   const [showRight, setShowRight] = useState(true);
   const [showBottom, setShowBottom] = useState(false);
+  const [hasOpenedBottom, setHasOpenedBottom] = useState(false);
+  const handleToggleBottom = useCallback(() => {
+    setHasOpenedBottom(true);
+    setShowBottom(visible => !visible);
+  }, []);
   const [preferredSizes, setPreferredSizes] = useState(() => {
     try {
       return loadLayoutSizes(window.localStorage);
@@ -1000,6 +1005,11 @@ function StudioAppContent() {
       if (event.defaultPrevented) return;
       if (event.altKey || event.shiftKey) return;
       if (!(event.ctrlKey || event.metaKey)) return;
+      const target = event.target;
+      if (target instanceof HTMLElement && target.closest('.xterm, .xterm-mount')) {
+        const isMac = navigator.platform.startsWith('Mac');
+        if (!(isMac && event.metaKey && !event.ctrlKey)) return;
+      }
       const key = event.key.toLowerCase();
       if (key === 'b') {
         event.preventDefault();
@@ -1009,7 +1019,7 @@ function StudioAppContent() {
         setShowRight(v => !v);
       } else if (key === 'j') {
         event.preventDefault();
-        setShowBottom(v => !v);
+        handleToggleBottom();
       } else if (key === 'p') {
         event.preventDefault();
         if (workspace) setShowQuickOpen(v => !v);
@@ -1022,7 +1032,7 @@ function StudioAppContent() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeTab, handleSaveFile, workspace]);
+  }, [activeTab, handleSaveFile, handleToggleBottom, workspace]);
 
   const checkIssues = useMemo(() => check?.issues ?? [], [check]);
 
@@ -1043,7 +1053,6 @@ function StudioAppContent() {
   const handleToggleTheme = useCallback(() => setTheme(t => (t === 'dark' ? 'light' : 'dark')), []);
   const handleToggleLeft = useCallback(() => setShowLeft(v => !v), []);
   const handleToggleRight = useCallback(() => setShowRight(v => !v), []);
-  const handleToggleBottom = useCallback(() => setShowBottom(v => !v), []);
   const handleOpenDirectory = useCallback(() => { handlePickWorkspace('directory'); }, [handlePickWorkspace]);
   const handleOpenAuthorKit = useCallback(() => setShowAuthorKitModal(true), []);
   const handleOpenPack = useCallback(() => setShowPackModal(true), []);
@@ -1062,6 +1071,8 @@ function StudioAppContent() {
   const canOpenCard = Boolean(capabilities?.canUnpack);
   const canSyncAuthorKit = Boolean(capabilities?.canSyncAuthorKit && bridge.syncAuthorKit);
   const activeExternalChange = activeTab?.kind === 'file' ? externalChanged[activeTab.path] : undefined;
+  const showWelcome = workspaceLoaded && !workspace;
+  const showWorkspacePanels = !showWelcome && !loadError;
   const workspaceKey = workspace ? `${workspace.mode}:${workspace.rootPath}` : 'none';
 
   return (
@@ -1102,17 +1113,32 @@ function StudioAppContent() {
         onOpenDiagnostics={handleOpenDiagnostics}
       />
 
-      {loadError ? (
-        <div className="empty-state" style={{flex: 1, justifyContent: 'center'}}>
-          <strong style={{color: 'var(--err)'}}>工作区连接失败</strong>
-          <div className="muted">{loadError}</div>
-          <button type="button" className="btn btn-primary" onClick={() => { void refreshWorkspace(); }}>
-            重试连接
-          </button>
-        </div>
-      ) : workspaceLoaded && !workspace ? (
-        <div className="studio-body">
-          <main className="studio-main-column">
+      <div className="studio-body">
+        {showWorkspacePanels && showLeft && (
+          <LeftSidebar
+            fileTree={fileTree}
+            issues={checkIssues}
+            activeFilePath={activeTab?.kind === 'file' ? activeTab.path : null}
+            activeTab={leftTab}
+            workspaceKey={workspaceKey}
+            onChangeTab={setLeftTab}
+            onOpenFile={handleOpenFile}
+          />
+        )}
+
+        {showWorkspacePanels && showLeft && renderSeparator('left')}
+
+        <main className="studio-main-column">
+          {loadError && (
+            <div className="empty-state" style={{flex: 1, justifyContent: 'center'}}>
+              <strong style={{color: 'var(--err)'}}>工作区连接失败</strong>
+              <div className="muted">{loadError}</div>
+              <button type="button" className="btn btn-primary" onClick={() => { void refreshWorkspace(); }}>
+                重试连接
+              </button>
+            </div>
+          )}
+          {showWelcome && !loadError && (
             <div className="welcome-stage">
               <div className="welcome-card">
                 <div className="welcome-hero">
@@ -1185,37 +1211,8 @@ function StudioAppContent() {
                 )}
               </div>
             </div>
-
-            {showBottom && (
-              <>
-                {renderSeparator('bottom')}
-                <BottomTerminalPanel
-                  capabilities={capabilities}
-                  theme={theme}
-                  onClose={() => setShowBottom(false)}
-                  onNotify={notify}
-                />
-              </>
-            )}
-          </main>
-        </div>
-      ) : (
-        <div className="studio-body">
-          {showLeft && (
-            <LeftSidebar
-              fileTree={fileTree}
-              issues={checkIssues}
-              activeFilePath={activeTab?.kind === 'file' ? activeTab.path : null}
-              activeTab={leftTab}
-              workspaceKey={workspaceKey}
-              onChangeTab={setLeftTab}
-              onOpenFile={handleOpenFile}
-            />
           )}
-
-          {showLeft && renderSeparator('left')}
-
-          <main className="studio-main-column">
+          {showWorkspacePanels && <>
             <div className="editor-tabbar">
               {tabs.map(tab => {
                 const isActive = tab.id === activeTabId;
@@ -1368,36 +1365,38 @@ function StudioAppContent() {
                 </ErrorBoundary>
               )}
             </div>
+          </>}
 
-            {showBottom && (
-              <>
-                {renderSeparator('bottom')}
-                <BottomTerminalPanel
-                  capabilities={capabilities}
-                  theme={theme}
-                  onClose={() => setShowBottom(false)}
-                  onNotify={notify}
-                />
-              </>
-            )}
-          </main>
 
-          {showRight && renderSeparator('right')}
-          {showRight && (
-            <RightSidebar
-              activeTab={rightTab}
-              check={check}
-              capabilities={capabilities}
-              refreshSeq={refreshSeq}
-              workspaceKey={workspaceKey}
-              onChangeTab={setRightTab}
-              onOpenFile={handleOpenFile}
-              onAfterRollback={reloadOpenFileTabs}
-              onNotify={notify}
-            />
+          {hasOpenedBottom && (
+            <div className="studio-terminal-slot" hidden={!showBottom}>
+              {renderSeparator('bottom')}
+              <BottomTerminalPanel
+                capabilities={capabilities}
+                theme={theme}
+                visible={showBottom}
+                onClose={() => setShowBottom(false)}
+                onNotify={notify}
+              />
+            </div>
           )}
-        </div>
-      )}
+        </main>
+
+        {showWorkspacePanels && showRight && renderSeparator('right')}
+        {showWorkspacePanels && showRight && (
+          <RightSidebar
+            activeTab={rightTab}
+            check={check}
+            capabilities={capabilities}
+            refreshSeq={refreshSeq}
+            workspaceKey={workspaceKey}
+            onChangeTab={setRightTab}
+            onOpenFile={handleOpenFile}
+            onAfterRollback={reloadOpenFileTabs}
+            onNotify={notify}
+          />
+        )}
+      </div>
 
       {showPackModal && (
         <PackModal

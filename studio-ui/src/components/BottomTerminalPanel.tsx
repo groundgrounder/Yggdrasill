@@ -9,6 +9,7 @@ import type {HostCapabilities, TerminalProfile} from '../bridge/types';
 export interface BottomTerminalPanelProps {
   capabilities: HostCapabilities | null;
   theme: 'dark' | 'light';
+  visible: boolean;
   onClose: () => void;
   onNotify: (msg: string, tone?: 'ok' | 'err') => void;
 }
@@ -88,6 +89,8 @@ export function parseArgsInput(raw: string): string[] {
 
   for (let i = 0; i < raw.length; i += 1) {
     const ch = raw[i];
+    const uncPrefix = ch === '\\' && raw[i + 1] === '\\' &&
+      (!current || current.endsWith('=')) && /[^\s"'\\]/.test(raw[i + 2] ?? '');
     if (quote === "'") {
       if (ch === "'") {
         quote = null;
@@ -101,8 +104,16 @@ export function parseArgsInput(raw: string): string[] {
       if (ch === '"') {
         quote = null;
       } else if (ch === '\\' && i + 1 < raw.length && (raw[i + 1] === '"' || raw[i + 1] === '\\')) {
-        current += raw[i + 1];
-        i += 1;
+        // Windows 路径末尾的反斜杠可直接跟闭引号，避免要求手动补写第二个反斜杠。
+        const windowsPathEnd = raw[i + 1] === '"' &&
+          (i + 2 === raw.length || /\s/.test(raw[i + 2])) &&
+          /(?:^|=)(?:[a-z]:\\|\\\\[^\\]+\\)/i.test(current);
+        if (windowsPathEnd) {
+          current += ch;
+        } else {
+          current += uncPrefix ? '\\\\' : raw[i + 1];
+          i += 1;
+        }
       } else {
         current += ch;
       }
@@ -129,7 +140,7 @@ export function parseArgsInput(raw: string): string[] {
       i + 1 < raw.length &&
       (/\s/.test(raw[i + 1]) || raw[i + 1] === '"' || raw[i + 1] === "'" || raw[i + 1] === '\\')
     ) {
-      current += raw[i + 1];
+      current += uncPrefix ? '\\\\' : raw[i + 1];
       hasToken = true;
       i += 1;
       continue;
@@ -149,14 +160,15 @@ export function parseArgsInput(raw: string): string[] {
 }
 
 /**
- * 将纯 argv 数组反向格式化为可编辑的命令行参数文本，含空白或引号的参数自动加双引号并转义。
+ * 将纯 argv 数组反向格式化为可编辑的命令行参数文本。
  */
 export function formatArgsInput(args: string[]): string {
   return args
     .map(arg => {
       if (arg === '') return '""';
-      if (/[\s"'\\]/.test(arg)) {
-        const escaped = arg.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+      if (arg.includes('\\')) return "'" + arg.replace(/'/g, "'\"'\"'") + "'";
+      if (/[\s"']/.test(arg)) {
+        const escaped = arg.replace(/"/g, '\\"');
         return `"${escaped}"`;
       }
       return arg;
@@ -239,12 +251,14 @@ function writeStoredProfileId(profileId: string): void {
 export function BottomTerminalPanel({
   capabilities,
   theme,
+  visible,
   onClose,
   onNotify,
 }: BottomTerminalPanelProps) {
   const bridge = useStudioBridge();
   const mountRef = useRef<HTMLDivElement | null>(null);
   const termRef = useRef<XTerm | null>(null);
+  const fitOnRevealRef = useRef<(() => void) | null>(null);
   const themeRef = useRef(theme);
   themeRef.current = theme;
 
@@ -310,6 +324,7 @@ export function BottomTerminalPanel({
   // PTY 生命周期仅随宿主桥、配置档就绪态、选中配置档与显式重启触发，切换主题绝不销毁或重启 PTY 会话
   useEffect(() => {
     if (!canTerminal || !bridge.terminal || !mountRef.current || !profilesReady) return;
+    const mount = mountRef.current;
     const termBridge = bridge.terminal;
     const term = new XTerm({
       cursorBlink: true,
@@ -320,25 +335,84 @@ export function BottomTerminalPanel({
     termRef.current = term;
     const fitAddon = new FitAddon();
     term.loadAddon(fitAddon);
-    term.open(mountRef.current);
-    fitAddon.fit();
+    term.open(mount);
 
     let sessionId: string | null = null;
     let disposeData: (() => void) | null = null;
     let disposeExit: (() => void) | null = null;
     let disposed = false;
+    let fitTimer: number | undefined;
+    let fitFrame: number | undefined;
+    let lastCols = term.cols;
+    let lastRows = term.rows;
 
     setStatusText('PTY 启动中…');
 
+    if (!navigator.platform.startsWith('Mac')) {
+      term.attachCustomKeyEventHandler(event => {
+        if (event.type !== 'keydown' || !event.ctrlKey || event.altKey || event.metaKey) return true;
+        const key = event.key.toLowerCase();
+        if (key === 'v') return false; // 让浏览器的 paste 事件交给 xterm 处理
+        if (key !== 'c') return true;
+        if (!term.hasSelection()) return !event.shiftKey;
+
+        event.preventDefault();
+        const selection = term.getSelection();
+        const clearSelection = () => {
+          if (!disposed && term.getSelection() === selection) term.clearSelection();
+        };
+        if (navigator.clipboard) {
+          void navigator.clipboard.writeText(selection).then(clearSelection)
+            .catch(() => onNotify('复制终端选区失败', 'err'));
+        } else if (document.execCommand('copy')) {
+          clearSelection();
+        } else {
+          onNotify('复制终端选区失败', 'err');
+        }
+        return false;
+      });
+    }
+
     const inputDisp = term.onData(data => {
-      if (sessionId) void termBridge.write(sessionId, data);
+      if (sessionId) void termBridge.write(sessionId, data).catch(() => undefined);
     });
 
+    const resizeSession = () => {
+      if (!sessionId || (term.cols === lastCols && term.rows === lastRows)) return;
+      lastCols = term.cols;
+      lastRows = term.rows;
+      void termBridge.resize(sessionId, lastCols, lastRows).catch(() => undefined);
+    };
+
+    const fit = () => {
+      if (mount.clientWidth === 0 || mount.clientHeight === 0) return;
+      try {
+        fitAddon.fit();
+      } catch {
+        return;
+      }
+      resizeSession();
+    };
+
+    const scheduleFit = () => {
+      window.clearTimeout(fitTimer);
+      if (fitFrame !== undefined) cancelAnimationFrame(fitFrame);
+      fitFrame = requestAnimationFrame(() => {
+        fitFrame = undefined;
+        fit();
+      });
+    };
+    fitOnRevealRef.current = scheduleFit;
+    fit();
+    lastCols = term.cols;
+    lastRows = term.rows;
+
     const resizeObserver = new ResizeObserver(() => {
-      fitAddon.fit();
-      if (sessionId) void termBridge.resize(sessionId, term.cols, term.rows);
+      window.clearTimeout(fitTimer);
+      if (mount.clientWidth === 0 || mount.clientHeight === 0) return;
+      fitTimer = window.setTimeout(scheduleFit, 80);
     });
-    resizeObserver.observe(mountRef.current);
+    resizeObserver.observe(mount);
 
     void termBridge
       .spawn({
@@ -348,16 +422,18 @@ export function BottomTerminalPanel({
       })
       .then(session => {
         if (disposed) {
-          void termBridge.kill(session.id);
+          void termBridge.kill(session.id).catch(() => undefined);
           return;
         }
         sessionId = session.id;
         setStatusText('PTY 已连接');
         disposeData = termBridge.onData(session.id, chunk => term.write(chunk));
         disposeExit = termBridge.onExit(session.id, code => {
+          sessionId = null;
           setStatusText(`已退出 (${code})`);
           term.writeln(`\r\n[进程已退出，代码 ${code}]`);
         });
+        resizeSession();
       })
       .catch(error => {
         if (disposed) return;
@@ -370,14 +446,21 @@ export function BottomTerminalPanel({
     return () => {
       disposed = true;
       resizeObserver.disconnect();
+      window.clearTimeout(fitTimer);
+      if (fitFrame !== undefined) cancelAnimationFrame(fitFrame);
+      fitOnRevealRef.current = null;
       inputDisp.dispose();
       disposeData?.();
       disposeExit?.();
-      if (sessionId) void termBridge.kill(sessionId);
+      if (sessionId) void termBridge.kill(sessionId).catch(() => undefined);
       term.dispose();
       if (termRef.current === term) termRef.current = null;
     };
   }, [canTerminal, bridge.terminal, profilesReady, selectedProfileId, sessionNonce, onNotify]);
+
+  useEffect(() => {
+    if (visible) fitOnRevealRef.current?.();
+  }, [visible]);
 
   // 独立主题热切换：只更新 xterm 配色，不中断运行中的 CLI 会话
   useEffect(() => {
@@ -406,9 +489,21 @@ export function BottomTerminalPanel({
   };
 
   const closeProfileModal = () => {
+    if (savingProfiles) return;
     resetForm();
     setShowProfileModal(false);
   };
+
+  useEffect(() => {
+    if (!showProfileModal || !visible || savingProfiles) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.key !== 'Escape') return;
+      event.preventDefault();
+      closeProfileModal();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [showProfileModal, visible, savingProfiles]);
 
   const startEditProfile = (profile: TerminalProfile) => {
     setEditingProfileId(profile.id);
@@ -594,7 +689,7 @@ export function BottomTerminalPanel({
                 <Settings2 size={15} />
                 <span>管理终端配置档</span>
               </h3>
-              <button type="button" className="btn icon-btn btn-ghost" onClick={closeProfileModal}>
+              <button type="button" className="btn icon-btn btn-ghost" disabled={savingProfiles} onClick={closeProfileModal}>
                 <X size={14} />
               </button>
             </div>

@@ -663,6 +663,16 @@ textarea::placeholder,
 }
 
 /* 底部终端面板 */
+.studio-terminal-slot {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+}
+
+.studio-terminal-slot[hidden] {
+  display: none;
+}
+
 .studio-bottom-panel {
   height: var(--layout-bottom-height, 204px);
   min-height: 0;

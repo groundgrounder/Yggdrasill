@@ -78,6 +78,9 @@ test('三个分隔条的交互和暗亮主题样式，终端由 ResizeObserver �
   assert.match(css, /\[data-theme="dark"\]\s*\{[^}]*--accent:\s*#[a-f\d]{6};/i);
   assert.match(css, /\[data-theme="light"\]\s*\{[^}]*--accent:\s*#[a-f\d]{6};/i);
   assert.match(css, /\.studio-shell\.is-resizing \*\s*\{[^}]*user-select: none/);
-  assert.match(terminal, /ResizeObserver\(\(\) => \{\s*fitAddon\.fit\(\);\s*if \(sessionId\) void termBridge\.resize\(sessionId, term\.cols, term\.rows\);/);
+  assert.match(terminal, /const resizeSession = \(\) => \{[^}]*if \(!sessionId[^}]*void termBridge\.resize\(sessionId,\s*lastCols,\s*lastRows\)/);
+  assert.match(terminal, /const fit = \(\) => \{\s*if \(mount\.clientWidth === 0 \|\| mount\.clientHeight === 0\) return;\s*try \{\s*fitAddon\.fit\(\);\s*\} catch \{\s*return;\s*\}\s*resizeSession\(\);\s*\};/);
+  assert.match(terminal, /const scheduleFit = \(\) => \{[^}]*requestAnimationFrame\(\(\) => \{\s*fitFrame = undefined;\s*fit\(\);\s*\}\);\s*\};/);
+  assert.match(terminal, /const resizeObserver = new ResizeObserver\(\(\) => \{\s*window\.clearTimeout\(fitTimer\);\s*if \(mount\.clientWidth === 0 \|\| mount\.clientHeight === 0\) return;\s*fitTimer = window\.setTimeout\(scheduleFit, 80\);\s*\}\);\s*resizeObserver\.observe\(mount\);/);
   assert.ok(!/<BottomTerminalPanel\s+key=/.test(app), '尺寸变更不应导致终端重新挂载');
 });

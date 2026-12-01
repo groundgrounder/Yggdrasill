@@ -627,66 +627,78 @@ async fn studio_rollback_all(
     .await
 }
 
+async fn run_pty_task<T: Send + 'static>(
+    task: impl FnOnce() -> Result<T, AppError> + Send + 'static,
+) -> Result<T, AppError> {
+    tauri::async_runtime::spawn_blocking(task)
+        .await
+        .map_err(|e| AppError::internal(format!("终端任务执行中断：{e}"), "pty.join"))?
+}
+
 #[tauri::command]
-fn pty_spawn(
+async fn pty_spawn(
     app: AppHandle,
-    state: State<'_, StudioAppState>,
     options: Option<PtySpawnOptions>,
 ) -> Result<TerminalSession, AppError> {
-    let opts = options.unwrap_or_default();
-    let profiles = load_profiles(&state.app_data_dir);
-    let active_dir = state.current_workspace()?.active_dir();
+    run_pty_task(move || {
+        let state = app.state::<StudioAppState>();
+        let opts = options.unwrap_or_default();
+        let profiles = load_profiles(&state.app_data_dir);
+        let active_dir = state.current_workspace()?.active_dir();
 
-    let app_data = app.clone();
-    let app_exit = app;
-    state.pty.spawn(
-        &opts,
-        &profiles,
-        active_dir,
-        move |session_id, data| {
-            let _ = app_data.emit("studio://pty-data", PtyDataEvent { session_id, data });
-        },
-        move |session_id, code| {
-            let _ = app_exit.emit("studio://pty-exit", PtyExitEvent { session_id, code });
-        },
-    )
+        let app_data = app.clone();
+        let app_exit = app.clone();
+        state.pty.spawn(
+            &opts,
+            &profiles,
+            active_dir,
+            move |session_id, data| {
+                let _ = app_data.emit("studio://pty-data", PtyDataEvent { session_id, data });
+            },
+            move |session_id, code| {
+                let _ = app_exit.emit("studio://pty-exit", PtyExitEvent { session_id, code });
+            },
+        )
+    })
+    .await
 }
 
 #[tauri::command]
-fn pty_write(
-    state: State<'_, StudioAppState>,
-    session_id: String,
-    data: String,
-) -> Result<(), AppError> {
-    state.pty.write(&session_id, &data)
+async fn pty_write(app: AppHandle, session_id: String, data: String) -> Result<(), AppError> {
+    run_pty_task(move || app.state::<StudioAppState>().pty.write(&session_id, &data)).await
 }
 
 #[tauri::command]
-fn pty_resize(
-    state: State<'_, StudioAppState>,
+async fn pty_resize(
+    app: AppHandle,
     session_id: String,
     cols: u16,
     rows: u16,
 ) -> Result<(), AppError> {
-    state.pty.resize(&session_id, cols, rows)
+    run_pty_task(move || {
+        app.state::<StudioAppState>()
+            .pty
+            .resize(&session_id, cols, rows)
+    })
+    .await
 }
 
 #[tauri::command]
-fn pty_kill(state: State<'_, StudioAppState>, session_id: String) -> Result<(), AppError> {
-    state.pty.kill(&session_id)
+async fn pty_kill(app: AppHandle, session_id: String) -> Result<(), AppError> {
+    run_pty_task(move || app.state::<StudioAppState>().pty.kill(&session_id)).await
 }
 
 #[tauri::command]
-fn pty_list_profiles(state: State<'_, StudioAppState>) -> Result<Vec<TerminalProfile>, AppError> {
-    Ok(load_profiles(&state.app_data_dir))
+async fn pty_list_profiles(app: AppHandle) -> Result<Vec<TerminalProfile>, AppError> {
+    run_pty_task(move || Ok(load_profiles(&app.state::<StudioAppState>().app_data_dir))).await
 }
 
 #[tauri::command]
-fn pty_save_profiles(
-    state: State<'_, StudioAppState>,
+async fn pty_save_profiles(
+    app: AppHandle,
     profiles: Vec<TerminalProfile>,
 ) -> Result<Vec<TerminalProfile>, AppError> {
-    save_profiles(&state.app_data_dir, profiles)
+    run_pty_task(move || save_profiles(&app.state::<StudioAppState>().app_data_dir, profiles)).await
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -701,6 +713,10 @@ pub fn run() {
             })?;
             let _ = std::fs::create_dir_all(&app_data_dir);
             app.manage(StudioAppState::new(app_data_dir));
+            #[cfg(unix)]
+            tauri::async_runtime::spawn_blocking(|| {
+                pty::resolve_login_shell_env();
+            });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

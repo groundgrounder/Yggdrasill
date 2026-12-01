@@ -162,3 +162,12 @@ test('M3C Windows icon.ico 合法性与 tauri.conf.json 三端打包目标守卫
     'tauri.conf.json bundle.targets 须完整覆盖 Linux / macOS / Windows 三端目标',
   );
 });
+
+test('M-16 RPM 包声明 WebKitGTK 4.1、GTK 3、libsoup 3 与 GIO 网络运行依赖', async () => {
+  const tauriConf = JSON.parse(
+    await fs.readFile(path.join(APP_ROOT, 'src-tauri', 'tauri.conf.json'), 'utf8'),
+  );
+  const deps = tauriConf.bundle?.linux?.rpm?.depends;
+  assert.deepEqual(new Set(deps), new Set(['webkit2gtk4.1', 'gtk3', 'libsoup3', 'glib-networking']));
+  assert.equal(deps.length, 4);
+});

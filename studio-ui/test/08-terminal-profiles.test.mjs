@@ -186,6 +186,57 @@ test('A4 parseEnvInput 与 formatEnvInput 支持多行 KEY=VALUE、注释忽略�
   assert.match(nullVal.error ?? '', /第 1 行.*空字符/);
 });
 
+test('M-15 argv 保留 UNC 前缀与 Windows 引号路径尾部反斜杠', async () => {
+  const {parseArgsInput, formatArgsInput} = await loadPanelHelpers();
+  const unc = String.raw`\\server\share\proj`;
+  const uncWithSpaces = '\\\\server\\share\\my files\\';
+  const drive = 'D:\\作品\\我的世界书\\';
+  assert.deepEqual(parseArgsInput(unc), [unc]);
+  assert.deepEqual(parseArgsInput('--dir=' + unc), ['--dir=' + unc]);
+  assert.deepEqual(
+    parseArgsInput('--dir="' + drive + '" --next "two words" "' + uncWithSpaces + '"'),
+    ['--dir=' + drive, '--next', 'two words', uncWithSpaces],
+  );
+  assert.throws(() => parseArgsInput('"D:\\作品'), /引号未闭合/);
+  const args = [drive, uncWithSpaces, "D:\\it's a \\\" path\\", 'a\\b'];
+  assert.deepEqual(parseArgsInput(formatArgsInput(args)), args);
+});
+
+test('M-13 终端单一常驻挂载且隔离全局快捷键', async () => {
+  const [app, css, panel] = await Promise.all([
+    fs.readFile(path.join(STUDIO_ROOT, 'src/App.tsx'), 'utf8'),
+    fs.readFile(path.join(STUDIO_ROOT, 'src/styles/studio.css'), 'utf8'),
+    fs.readFile(PANEL_PATH, 'utf8'),
+  ]);
+  assert.equal([...app.matchAll(/<BottomTerminalPanel\b/g)].length, 1);
+  assert.match(app, /\{hasOpenedBottom && \([\s\S]*?className="studio-terminal-slot" hidden=\{!showBottom\}[\s\S]*?renderSeparator\('bottom'\)[\s\S]*?<BottomTerminalPanel/);
+  assert.match(app, /onClose=\{\(\) => setShowBottom\(false\)\}/);
+  assert.match(css, /\.studio-terminal-slot\[hidden\]\s*\{\s*display:\s*none;/);
+  assert.match(app, /target instanceof HTMLElement && target\.closest\('\.xterm, \.xterm-mount'\)[\s\S]*?if \(!\(isMac && event\.metaKey && !event\.ctrlKey\)\) return;/);
+  assert.match(panel, /\}, \[canTerminal, bridge\.terminal, profilesReady, selectedProfileId, sessionNonce, onNotify\]\);/);
+  assert.match(panel, /if \(visible\) fitOnRevealRef\.current\?\.\(\);[\s\S]*?\[visible\]/);
+});
+
+test('M-15 终端复制粘贴、退出、调整尺寸与配置档弹窗具备守卫', async () => {
+  const panel = await fs.readFile(PANEL_PATH, 'utf8');
+  assert.match(panel, /if \(!navigator\.platform\.startsWith\('Mac'\)\) \{\s*term\.attachCustomKeyEventHandler/);
+  assert.match(panel, /if \(key === 'v'\) return false/);
+  assert.match(panel, /if \(!term\.hasSelection\(\)\) return !event\.shiftKey/);
+  assert.match(panel, /navigator\.clipboard\.writeText\(selection\)\.then\(clearSelection\)/);
+  assert.match(panel, /term\.clearSelection\(\)/);
+  assert.match(panel, /onExit\(session\.id, code => \{\s*sessionId = null;/);
+  for (const request of ['write', 'resize', 'kill']) {
+    assert.match(panel, new RegExp('termBridge\\.' + request + '\\([^\\n]*\\)\\.catch\\(\\(\\) => undefined\\)'));
+  }
+  assert.match(panel, /mount\.clientWidth === 0 \|\| mount\.clientHeight === 0/);
+  assert.match(panel, /term\.cols === lastCols && term\.rows === lastRows/);
+  assert.match(panel, /try \{\s*fitAddon\.fit\(\);\s*\} catch/);
+  assert.match(panel, /requestAnimationFrame/);
+  assert.match(panel, /setTimeout\(scheduleFit, 80\)/);
+  assert.match(panel, /const closeProfileModal = \(\) => \{\s*if \(savingProfiles\) return;/);
+  assert.match(panel, /if \(!showProfileModal \|\| !visible \|\| savingProfiles\) return;[\s\S]*?event\.key !== 'Escape'[\s\S]*?closeProfileModal\(\);/);
+});
+
 test('A4 BottomTerminalPanel.tsx 仅内置 Shell、清除旧预设/DSH 文案并具备完整编辑与记忆守卫', async () => {
   const {FALLBACK_PROFILES, TERMINAL_PROFILE_STORAGE_KEY} = await loadPanelHelpers();
 

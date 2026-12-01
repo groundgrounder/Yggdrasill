@@ -200,6 +200,9 @@ export function createTauriStudioBridge(): StudioBridge {
   const ptyExitHandlers = new Map<string, Set<(code: number) => void>>();
   const earlyDataBuffer = new Map<string, string[]>();
   const earlyExitBuffer = new Map<string, number>();
+  const closedPtySessions = new Set<string>();
+  const pendingWrites = new Map<string, Promise<void>>();
+  const pendingResizes = new Map<string, Promise<void>>();
   let ptyListenersReady: Promise<void> | null = null;
 
   async function reloadDirectoryBundle(): Promise<void> {
@@ -284,11 +287,27 @@ export function createTauriStudioBridge(): StudioBridge {
     return fileWatchListenPromise;
   }
 
+  function forgetPtySession(sessionId: string) {
+    earlyDataBuffer.delete(sessionId);
+    earlyExitBuffer.delete(sessionId);
+    ptyDataHandlers.delete(sessionId);
+    ptyExitHandlers.delete(sessionId);
+    pendingWrites.delete(sessionId);
+    pendingResizes.delete(sessionId);
+    closedPtySessions.add(sessionId);
+    // 只记住近期关闭的会话，防止迟到事件重新创建缓冲。
+    if (closedPtySessions.size > 256) {
+      const oldest = closedPtySessions.values().next();
+      if (!oldest.done) closedPtySessions.delete(oldest.value);
+    }
+  }
+
   function ensurePtyListeners(): Promise<void> {
     if (!ptyListenersReady) {
-      ptyListenersReady = Promise.all([
+      ptyListenersReady = Promise.allSettled([
         listen<PtyDataEventPayload>('studio://pty-data', event => {
           const {sessionId, data} = event.payload;
+          if (closedPtySessions.has(sessionId)) return;
           const set = ptyDataHandlers.get(sessionId);
           if (set && set.size > 0) {
             for (const fn of set) fn(data);
@@ -300,16 +319,43 @@ export function createTauriStudioBridge(): StudioBridge {
         }),
         listen<PtyExitEventPayload>('studio://pty-exit', event => {
           const {sessionId, code} = event.payload;
+          if (closedPtySessions.has(sessionId) || earlyExitBuffer.has(sessionId)) return;
           const set = ptyExitHandlers.get(sessionId);
           if (set && set.size > 0) {
+            forgetPtySession(sessionId);
             for (const fn of set) fn(code);
           } else {
             earlyExitBuffer.set(sessionId, code);
           }
         }),
-      ]).then(() => undefined);
+      ]).then(async results => {
+        const failed = results.find(result => result.status === 'rejected');
+        if (!failed) return;
+        await Promise.allSettled(results.flatMap(result =>
+          result.status === 'fulfilled' ? [result.value()] : [],
+        ));
+        throw failed.reason;
+      }).catch(error => {
+        ptyListenersReady = null;
+        throw error;
+      });
     }
     return ptyListenersReady;
+  }
+
+  function queuePtyRequest(
+    pending: Map<string, Promise<void>>,
+    sessionId: string,
+    send: () => Promise<void>,
+  ): Promise<void> {
+    const previous = pending.get(sessionId) ?? Promise.resolve();
+    const request = previous.catch(() => undefined).then(() => {
+      if (!closedPtySessions.has(sessionId)) return send();
+    });
+    pending.set(sessionId, request);
+    return request.finally(() => {
+      if (pending.get(sessionId) === request) pending.delete(sessionId);
+    });
   }
 
   const terminal: StudioTerminalBridge = {
@@ -327,22 +373,22 @@ export function createTauriStudioBridge(): StudioBridge {
       });
     },
 
-    async write(sessionId: string, data: string): Promise<void> {
-      await invokeTyped<void>('pty_write', {sessionId, data});
+    write(sessionId: string, data: string): Promise<void> {
+      return queuePtyRequest(pendingWrites, sessionId, () => invokeTyped<void>('pty_write', {sessionId, data}));
     },
 
-    async resize(sessionId: string, cols: number, rows: number): Promise<void> {
-      await invokeTyped<void>('pty_resize', {sessionId, cols, rows});
+    resize(sessionId: string, cols: number, rows: number): Promise<void> {
+      return queuePtyRequest(pendingResizes, sessionId, () => invokeTyped<void>('pty_resize', {sessionId, cols, rows}));
     },
 
     async kill(sessionId: string): Promise<void> {
-      earlyDataBuffer.delete(sessionId);
-      earlyExitBuffer.delete(sessionId);
+      forgetPtySession(sessionId);
       await invokeTyped<void>('pty_kill', {sessionId});
     },
 
     onData(sessionId: string, handler: (data: string) => void): () => void {
-      void ensurePtyListeners();
+      if (closedPtySessions.has(sessionId)) return () => undefined;
+      void ensurePtyListeners().catch(() => undefined);
       let set = ptyDataHandlers.get(sessionId);
       if (!set) {
         set = new Set();
@@ -363,7 +409,8 @@ export function createTauriStudioBridge(): StudioBridge {
     },
 
     onExit(sessionId: string, handler: (code: number) => void): () => void {
-      void ensurePtyListeners();
+      if (closedPtySessions.has(sessionId)) return () => undefined;
+      void ensurePtyListeners().catch(() => undefined);
       let set = ptyExitHandlers.get(sessionId);
       if (!set) {
         set = new Set();
@@ -372,7 +419,7 @@ export function createTauriStudioBridge(): StudioBridge {
       set.add(handler);
       if (earlyExitBuffer.has(sessionId)) {
         const code = earlyExitBuffer.get(sessionId)!;
-        earlyExitBuffer.delete(sessionId);
+        forgetPtySession(sessionId);
         handler(code);
       }
       return () => {

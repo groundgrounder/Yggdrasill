@@ -34,6 +34,11 @@
       "icons/icon.icns",
       "icons/icon.ico",
       "icons/icon.png"
-    ]
+    ],
+    "linux": {
+      "rpm": {
+        "depends": ["webkit2gtk4.1", "gtk3", "libsoup3", "glib-networking"]
+      }
+    }
   }
 }
