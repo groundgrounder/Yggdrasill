@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
-import {setImmediate} from 'node:timers/promises';
+import {setImmediate, setTimeout} from 'node:timers/promises';
 import {build} from '../../node_modules/esbuild/lib/main.js';
 import {APP_ROOT, REPO_ROOT, loadBrowserEngineBundle, readDirectoryAsBundle} from './helpers/load-browser-engine.mjs';
 
@@ -86,7 +86,7 @@ test('增量删除清理已移除目录的子树、空目录和工作区标记',
   assert.equal((await engine.getWorkspace()).hasFace, false);
 });
 
-test('桌面桥按批次选增量或全量，写入应答前抵达的相同哈希回声也静默', async () => {
+test('桌面桥增量、重试与打包共用队列，Windows 相对路径保留原分隔符', async t => {
   const {createStudioEngine} = await loadBrowserEngineBundle();
   const engine = createStudioEngine();
   const bundle = await readDirectoryAsBundle(fixture);
@@ -97,6 +97,9 @@ test('桌面桥按批次选增量或全量，写入应答前抵达的相同哈�
   let batch = batchFor(bundle, {});
   let emit;
   let acknowledgeWrite;
+  let incrementalError = false;
+  let fullError = false;
+  const outputPaths = [];
   const ipc = {
     engine,
     listen: async (event, callback) => {
@@ -108,9 +111,15 @@ test('桌面桥按批次选增量或全量，写入应答前抵达的相同哈�
       calls.push(command);
       switch (command) {
         case 'studio_open_workspace': return {mode: 'directory'};
-        case 'studio_read_workspace_bundle': return bundle;
+        case 'studio_read_workspace_bundle':
+          if (fullError) throw {message: 'test sharing violation', code: 'file.read_failed', status: 400};
+          return bundle;
+        case 'studio_write_pack_output':
+          outputPaths.push(args.outputPath);
+          return {outputPath: args.outputPath};
         case 'studio_read_changed_files':
           assert.ok(args.paths.length > 0 && args.paths.length <= 64);
+          if (incrementalError) throw {message: 'test sharing violation', code: 'file.read_failed', status: 400};
           return batch;
         case 'studio_write_file':
           return new Promise(resolve => {
@@ -183,7 +192,62 @@ test('桌面桥按批次选增量或全量，写入应答前抵达的相同哈�
       'studio_read_changed_files', 'studio_read_workspace_bundle',
       'studio_read_workspace_bundle', 'studio_read_workspace_bundle',
     ]);
-    assert.deepEqual(delivered, [[], [], []]);
+    assert.deepEqual(delivered.splice(0), [[], [], []]);
+    calls.length = 0;
+
+    incrementalError = true;
+    const recovered = new Promise(resolve => {
+      const stop = bridge.onFilesChanged(() => {
+        stop();
+        resolve();
+      });
+    });
+    emit([entry.path]);
+    await recovered;
+    assert.deepEqual(calls.splice(0), ['studio_read_changed_files', 'studio_read_workspace_bundle']);
+    assert.deepEqual(delivered.splice(0), [[]]);
+
+    fullError = true;
+    let warn;
+    const warned = new Promise(resolve => { warn = resolve; });
+    t.mock.method(console, 'warn', (...args) => warn(args));
+    const oldCheck = bridge.runCheck();
+    emit([entry.path]);
+    assert.deepEqual(await warned, ['工作区监听刷新失败', 'file.read_failed']);
+    assert.deepEqual(calls.splice(0), ['studio_read_changed_files', 'studio_read_workspace_bundle']);
+    assert.deepEqual(delivered, []);
+    assert.notStrictEqual(bridge.runCheck(), oldCheck);
+
+    fullError = false;
+    bundle.projectRoot = 'D:\\';
+    bundle.worldbookPath = 'D:\\世界书';
+    emit([entry.path]);
+    await setImmediate();
+    assert.deepEqual(calls.splice(0), ['studio_read_workspace_bundle']);
+    assert.deepEqual(delivered.splice(0), [[]]);
+    incrementalError = false;
+    batch = batchFor(bundle, {});
+
+    let finishPack;
+    const packing = new Promise(resolve => { finishPack = resolve; });
+    t.mock.method(engine, 'packCardInMemory', () => packing);
+    const exportTask = bridge.packCard({outputPath: 'sub/card.json'});
+    emit([entry.path]);
+    await setTimeout(10);
+    assert.deepEqual(calls, []);
+    const card = {cardJsonText: '{}', defaultFileName: 'card.json', manifest: {}};
+    finishPack(card);
+    assert.equal((await exportTask).outputPath, 'D:\\sub\\card.json');
+    await setImmediate();
+    assert.deepEqual(calls.splice(0), ['studio_write_pack_output', 'studio_read_changed_files']);
+    await bridge.packCard();
+    await bridge.packCard({outputPath: 'E:\\absolute.json'});
+    assert.deepEqual(outputPaths, ['D:\\sub\\card.json', 'D:\\dist\\card.json', 'E:\\absolute.json']);
+
+    bundle.projectRoot = '/work/project';
+    bundle.worldbookPath = '/work/project/世界书';
+    await bridge.openWorkspacePath('/work/project');
+    assert.equal((await bridge.packCard({outputPath: 'card.json'})).outputPath, '/work/project/card.json');
   } finally {
     delete globalThis.__yggStudioIpc;
   }

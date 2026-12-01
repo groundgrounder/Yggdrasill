@@ -1,14 +1,18 @@
 use crate::error::AppError;
-use crate::workspace::{atomic_write_bytes, display_clean_path, is_inside_path};
+use crate::workspace::{
+    atomic_write_bytes, display_clean_path, is_inside_path, is_link, is_portable_path_component,
+    optional_metadata, retry_windows_sharing,
+};
 use chrono::Utc;
 use flate2::read::GzDecoder;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::io::Read;
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 use tar::Archive;
+use uuid::Uuid;
 
 /// 官方只读归档地址（仅在用户显式点击同步时发起单次 HTTPS GET，零静默后台联网）。
 pub const OFFICIAL_KIT_TARBALL_URL: &str =
@@ -22,6 +26,7 @@ const BUNDLED_KIT_META_JSON: &str =
 const MAX_DOWNLOAD_BYTES: u64 = 32 * 1024 * 1024;
 const MAX_SINGLE_FILE_BYTES: u64 = 10 * 1024 * 1024;
 const MAX_TOTAL_EXTRACTED_BYTES: u64 = 64 * 1024 * 1024;
+const MAX_DECOMPRESSED_ARCHIVE_BYTES: u64 = 96 * 1024 * 1024;
 const DOWNLOAD_TIMEOUT_SECS: u64 = 25;
 const MANIFEST_REL_PATH: &str = ".agents/.yggdrasill-kit-manifest.json";
 const DANGEROUS_SEGMENTS: [&str; 3] = ["__proto__", "constructor", "prototype"];
@@ -113,9 +118,13 @@ pub fn bundled_kit_tar_gz_bytes() -> &'static [u8] {
 }
 
 pub fn load_installed_manifest(project_root: &Path) -> Option<AuthorKitManifest> {
+    let agents = optional_metadata(&project_root.join(".agents")).ok()??;
+    if is_link(&agents) || !agents.is_dir() {
+        return None;
+    }
     let path = project_root.join(MANIFEST_REL_PATH);
     let meta = fs::symlink_metadata(&path).ok()?;
-    if meta.file_type().is_symlink() || !meta.is_file() {
+    if is_link(&meta) || !meta.is_file() {
         return None;
     }
     let raw = fs::read_to_string(&path).ok()?;
@@ -145,12 +154,7 @@ pub fn get_author_kit_status(project_root: Option<&Path>) -> AuthorKitStatus {
 }
 
 fn is_safe_managed_skill_entry(name: &str) -> bool {
-    if name.is_empty()
-        || name.contains('/')
-        || name.contains('\\')
-        || name.contains('\0')
-        || name == "."
-        || name == ".."
+    if !is_portable_path_component(name)
         || name.starts_with('.')
         || DANGEROUS_SEGMENTS.contains(&name)
     {
@@ -220,6 +224,12 @@ fn validate_and_classify_tar_path(
         if seg.starts_with('.') || DANGEROUS_SEGMENTS.contains(seg) {
             return Ok(None);
         }
+        if !is_portable_path_component(seg) {
+            return Err(AppError::bad_request(
+                "归档包含非法目标文件名",
+                "author_kit.unsafe_path",
+            ));
+        }
     }
 
     Ok(Some((bucket, sub_parts.join("/"))))
@@ -227,8 +237,37 @@ fn validate_and_classify_tar_path(
 
 /// 统一安全解压与白名单提取器（在线 tarball 与构建期内置离线 tarball 共用）。
 pub fn extract_author_kit_from_tar_gz(tar_gz_bytes: &[u8]) -> Result<ExtractedAuthorKit, AppError> {
-    let gz = GzDecoder::new(tar_gz_bytes);
-    let mut archive = Archive::new(gz);
+    extract_with_archive_budget(tar_gz_bytes, MAX_DECOMPRESSED_ARCHIVE_BYTES)
+}
+
+fn extract_with_archive_budget(
+    tar_gz_bytes: &[u8],
+    limit: u64,
+) -> Result<ExtractedAuthorKit, AppError> {
+    let mut archive = Archive::new(GzDecoder::new(tar_gz_bytes).take(limit + 1));
+    let extracted = extract_archive_entries(&mut archive);
+    let mut bounded = archive.into_inner();
+    // Count the end marker, padding, skipped members and any trailing decompressed bytes.
+    let trailing = extracted
+        .as_ref()
+        .ok()
+        .map(|_| io::copy(&mut bounded, &mut io::sink()));
+    if bounded.limit() == 0 {
+        return Err(AppError::bad_request(
+            "归档解压流超过总预算",
+            "author_kit.archive_too_large",
+        ));
+    }
+    let kit = extracted?;
+    trailing.transpose().map_err(|err| {
+        AppError::bad_request(format!("归档解压失败：{err}"), "author_kit.invalid_archive")
+    })?;
+    Ok(kit)
+}
+
+fn extract_archive_entries(
+    archive: &mut Archive<impl Read>,
+) -> Result<ExtractedAuthorKit, AppError> {
     let entries = archive.entries().map_err(|e| {
         AppError::bad_request(
             format!("归档格式无效，无法解析 tar.gz：{e}"),
@@ -392,7 +431,7 @@ fn ensure_safe_subdir(root: &Path, rel: &str) -> Result<PathBuf, AppError> {
         cursor.push(seg);
         match fs::symlink_metadata(&cursor) {
             Ok(meta) => {
-                if meta.file_type().is_symlink() {
+                if is_link(&meta) {
                     return Err(AppError::bad_request(
                         format!("目标目录包含符号链接，拒绝写入：{rel}"),
                         "path.symlink",
@@ -442,7 +481,7 @@ fn safe_remove_entry(parent_real: &Path, entry_name: &str) -> Result<(), AppErro
             ));
         }
     };
-    if meta.file_type().is_symlink() {
+    if is_link(&meta) {
         return Err(AppError::bad_request(
             format!("托管目标为符号链接，拒绝删除：{entry_name}"),
             "path.symlink",
@@ -483,7 +522,7 @@ fn safe_write_rel_file(root_real: &Path, rel: &str, data: &[u8]) -> Result<(), A
     for seg in rel.split('/') {
         cursor.push(seg);
         if let Ok(meta) = fs::symlink_metadata(&cursor) {
-            if meta.file_type().is_symlink() {
+            if is_link(&meta) {
                 return Err(AppError::bad_request(
                     format!("目标路径含符号链接，拒绝写入：{rel}"),
                     "path.symlink",
@@ -500,29 +539,58 @@ fn safe_write_rel_file(root_real: &Path, rel: &str, data: &[u8]) -> Result<(), A
     atomic_write_bytes(&cursor, data)
 }
 
+fn kit_path_error(err: io::Error) -> AppError {
+    AppError::internal(
+        format!("检查或备份套件路径失败：{err}"),
+        "author_kit.backup_failed",
+    )
+}
+
+fn kit_entry_metadata(path: &Path) -> Result<Option<fs::Metadata>, AppError> {
+    let meta = optional_metadata(path).map_err(kit_path_error)?;
+    if meta.as_ref().is_some_and(is_link) {
+        return Err(AppError::bad_request("套件目标含符号链接", "path.symlink"));
+    }
+    Ok(meta)
+}
+
+fn backup_unmanaged_entry(
+    project_root: &Path,
+    backup_dir: &str,
+    rel_dir: &str,
+    rel: &str,
+    target: &Path,
+) -> Result<(), AppError> {
+    let dest_rel = format!("{backup_dir}/{rel_dir}/{rel}");
+    let (parent, name) = dest_rel.rsplit_once('/').expect("backup parent");
+    let dest = ensure_safe_subdir(project_root, parent)?.join(name);
+    retry_windows_sharing(|| fs::rename(target, &dest)).map_err(kit_path_error)
+}
+
 fn sync_managed_skills_dir(
     project_root_real: &Path,
     rel_dir: &str,
     kit: &ExtractedAuthorKit,
     previous_managed: &[String],
+    backup_dir: &str,
 ) -> Result<(), AppError> {
     let skills_root_real = ensure_safe_subdir(project_root_real, rel_dir)?;
 
-    // 仅清理官方托管条目（ygg-* / shared / README.md），严禁触碰用户自定义 skill
-    let mut to_clean = BTreeSet::new();
-    for name in &kit.managed_skill_entries {
-        if is_safe_managed_skill_entry(name) {
-            to_clean.insert(name.clone());
-        }
+    for entry in previous_managed
+        .iter()
+        .filter(|name| is_safe_managed_skill_entry(name))
+    {
+        safe_remove_entry(&skills_root_real, entry)?;
     }
-    for old_name in previous_managed {
-        if is_safe_managed_skill_entry(old_name) {
-            to_clean.insert(old_name.clone());
+    for entry in kit
+        .managed_skill_entries
+        .iter()
+        .filter(|name| is_safe_managed_skill_entry(name))
+    {
+        let target = skills_root_real.join(entry);
+        if kit_entry_metadata(&target)?.is_some() {
+            backup_unmanaged_entry(project_root_real, backup_dir, rel_dir, entry, &target)?;
         }
-    }
-
-    for entry_name in &to_clean {
-        safe_remove_entry(&skills_root_real, entry_name)?;
     }
 
     for (rel, content) in &kit.skills_files {
@@ -538,41 +606,48 @@ fn sync_managed_skills_dir(
     Ok(())
 }
 
-fn mirror_docs_dir(project_root_real: &Path, kit: &ExtractedAuthorKit) -> Result<(), AppError> {
-    let docs_root = project_root_real.join("世界树文档");
-    if let Ok(meta) = fs::symlink_metadata(&docs_root) {
-        if meta.file_type().is_symlink() {
-            return Err(AppError::bad_request(
-                "「世界树文档」为符号链接，拒绝覆盖",
-                "path.symlink",
-            ));
+fn mirror_docs_dir(
+    project_root_real: &Path,
+    kit: &ExtractedAuthorKit,
+    previous_managed: &[String],
+    backup_dir: &str,
+) -> Result<(), AppError> {
+    let docs_root = ensure_safe_subdir(project_root_real, "世界树文档")?;
+    for rel in previous_managed {
+        let classified = validate_and_classify_tar_path(&format!("kit/docs/{rel}"));
+        if !matches!(classified, Ok(Some((_, ref path))) if path == rel)
+            || kit.docs_files.contains_key(rel)
+        {
+            continue;
         }
-        if !meta.is_dir() {
-            return Err(AppError::bad_request(
-                "「世界树文档」已存在且不是目录，拒绝覆盖",
-                "author_kit.not_dir",
-            ));
+        let mut cursor = docs_root.clone();
+        let mut parts = rel.split('/').peekable();
+        while let Some(part) = parts.next() {
+            cursor.push(part);
+            let Some(meta) = kit_entry_metadata(&cursor)? else {
+                break;
+            };
+            if parts.peek().is_none() {
+                if meta.is_file() {
+                    retry_windows_sharing(|| fs::remove_file(&cursor)).map_err(kit_path_error)?;
+                }
+            } else if !meta.is_dir() {
+                break;
+            }
         }
-        let real_docs = fs::canonicalize(&docs_root).map_err(|e| {
-            AppError::internal(format!("解析世界树文档目录失败：{e}"), "author_kit.stat")
-        })?;
-        if !is_inside_path(project_root_real, &real_docs) || real_docs == project_root_real {
-            return Err(AppError::bad_request(
-                "「世界树文档」路径越界，拒绝清理",
-                "path.escape",
-            ));
-        }
-        fs::remove_dir_all(&real_docs).map_err(|e| {
-            AppError::internal(
-                format!("更新前清理旧世界树文档失败：{e}"),
-                "author_kit.clean_failed",
-            )
-        })?;
     }
-
-    let docs_root_real = ensure_safe_subdir(project_root_real, "世界树文档")?;
     for (rel, content) in &kit.docs_files {
-        safe_write_rel_file(&docs_root_real, rel, content)?;
+        let target = if let Some((parent, name)) = rel.rsplit_once('/') {
+            ensure_safe_subdir(&docs_root, parent)?.join(name)
+        } else {
+            docs_root.join(rel)
+        };
+        if let Some(meta) = kit_entry_metadata(&target)? {
+            if !meta.is_file() || !previous_managed.contains(rel) {
+                backup_unmanaged_entry(project_root_real, backup_dir, "世界树文档", rel, &target)?;
+            }
+        }
+        safe_write_rel_file(&docs_root, rel, content)?;
     }
     Ok(())
 }
@@ -602,15 +677,39 @@ pub fn apply_author_kit_to_project(
         .map(|m| m.managed_skill_entries.as_slice())
         .unwrap_or(&[]);
 
-    sync_managed_skills_dir(&real_project, ".agents/skills", kit, prev_managed)?;
+    let backup_dir = format!(
+        ".agents/.ygg-backup-{}-{}",
+        Utc::now().format("%Y%m%dT%H%M%SZ"),
+        Uuid::new_v4().simple()
+    );
+    sync_managed_skills_dir(
+        &real_project,
+        ".agents/skills",
+        kit,
+        prev_managed,
+        &backup_dir,
+    )?;
 
     let mut target_paths = vec![".agents/skills/".to_string(), "世界树文档/".to_string()];
     if sync_claude_skills {
-        sync_managed_skills_dir(&real_project, ".claude/skills", kit, prev_managed)?;
+        let prev_claude = previous
+            .as_ref()
+            .filter(|m| m.sync_claude_skills)
+            .map_or(&[][..], |m| m.managed_skill_entries.as_slice());
+        sync_managed_skills_dir(
+            &real_project,
+            ".claude/skills",
+            kit,
+            prev_claude,
+            &backup_dir,
+        )?;
         target_paths.insert(1, ".claude/skills/".to_string());
     }
 
-    mirror_docs_dir(&real_project, kit)?;
+    let previous_docs = previous
+        .as_ref()
+        .map_or(&[][..], |m| m.managed_doc_files.as_slice());
+    mirror_docs_dir(&real_project, kit, previous_docs, &backup_dir)?;
 
     let synced_at = Utc::now().to_rfc3339();
     let manifest = AuthorKitManifest {
@@ -752,6 +851,104 @@ mod tests {
             tar.finish().expect("finish tar");
         }
         gz.finish().expect("finish gz")
+    }
+
+    #[test]
+    fn first_sync_backs_up_skill_collisions_and_repeated_sync_keeps_user_notes() {
+        let tmp = TempDir::new().unwrap();
+        let project = tmp.path();
+        fs::create_dir_all(project.join(".agents/skills/shared")).unwrap();
+        fs::create_dir_all(project.join(".claude/skills")).unwrap();
+        fs::create_dir_all(project.join("世界树文档/参考")).unwrap();
+        fs::write(project.join(".agents/skills/README.md"), "user readme").unwrap();
+        fs::write(
+            project.join(".agents/skills/shared/notes.md"),
+            "user shared",
+        )
+        .unwrap();
+        fs::write(project.join(".claude/skills/README.md"), "claude readme").unwrap();
+        fs::write(project.join("世界树文档/参考/私记.md"), "user doc").unwrap();
+        fs::write(project.join("世界树文档/作者指南.md"), "user guide").unwrap();
+
+        let mut kit = extract_author_kit_from_tar_gz(bundled_kit_tar_gz_bytes()).unwrap();
+        kit.docs_files
+            .insert("参考/即将下架.md".into(), b"obsolete".to_vec());
+        apply_author_kit_to_project(project, &kit, "bundled", "1", true, false, None).unwrap();
+        let backup = fs::read_dir(project.join(".agents"))
+            .unwrap()
+            .map(Result::unwrap)
+            .find(|entry| {
+                entry
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with(".ygg-backup-")
+            })
+            .unwrap()
+            .path();
+        for (path, expected) in [
+            (".agents/skills/README.md", "user readme"),
+            (".agents/skills/shared/notes.md", "user shared"),
+            (".claude/skills/README.md", "claude readme"),
+            ("世界树文档/作者指南.md", "user guide"),
+        ] {
+            assert_eq!(fs::read_to_string(backup.join(path)).unwrap(), expected);
+        }
+
+        kit.docs_files.remove("参考/即将下架.md");
+        apply_author_kit_to_project(project, &kit, "bundled", "2", true, false, None).unwrap();
+        assert_eq!(
+            fs::read_to_string(project.join("世界树文档/参考/私记.md")).unwrap(),
+            "user doc"
+        );
+        assert!(!project.join("世界树文档/参考/即将下架.md").exists());
+        assert!(project.join("世界树文档/作者指南.md").is_file());
+        assert_eq!(
+            fs::read_to_string(backup.join(".agents/skills/README.md")).unwrap(),
+            "user readme"
+        );
+    }
+
+    #[test]
+    fn decompression_budget_counts_skipped_tar_payload_and_trailing_bytes() {
+        let bytes = vec![b'x'; 16 * 1024];
+        let tar = build_test_tar_gz(&[
+            (
+                "repo/examples/synthetic.txt",
+                tar::EntryType::Regular,
+                &bytes,
+                None,
+            ),
+            (
+                "repo/skills/README.md",
+                tar::EntryType::Regular,
+                b"skill",
+                None,
+            ),
+            (
+                "repo/docs/guide.md",
+                tar::EntryType::Regular,
+                b"guide",
+                None,
+            ),
+        ]);
+        assert_eq!(
+            extract_with_archive_budget(&tar, 8 * 1024)
+                .unwrap_err()
+                .code,
+            "author_kit.archive_too_large"
+        );
+        assert!(extract_with_archive_budget(&tar, 32 * 1024).is_ok());
+
+        let mut writer = GzEncoder::new(Vec::new(), Compression::default());
+        io::copy(&mut GzDecoder::new(tar.as_slice()), &mut writer).unwrap();
+        std::io::Write::write_all(&mut writer, &[0; 32 * 1024]).unwrap();
+        let trailing = writer.finish().unwrap();
+        assert_eq!(
+            extract_with_archive_budget(&trailing, 32 * 1024)
+                .unwrap_err()
+                .code,
+            "author_kit.archive_too_large"
+        );
     }
 
     #[test]

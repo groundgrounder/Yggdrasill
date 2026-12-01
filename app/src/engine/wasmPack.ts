@@ -1,6 +1,7 @@
 // 基于 esbuild-wasm 的零 Node 依赖一键角色卡打包器。
 // 严格复刻 adapter/pack.mjs 的全部校验、开局方案干跑、外观主题校验、40 文件程序清单核对与落盘前自检。
 import * as esbuild from 'esbuild-wasm/esm/browser.js';
+import {isAuthorAuxPath} from './studioEngine';
 import {Buffer} from '../shims/buffer';
 import {createHash} from '../shims/crypto';
 import * as posixPath from '../shims/path';
@@ -105,8 +106,25 @@ function resolveVirtualModule(importer: string, specifier: string): string {
   return posixPath.normalize(combined).replace(/^\.\//, '');
 }
 
+export function sanitizeCardFileName(name: string): string {
+  const cleaned = name.replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').replace(/^[ .]+|[ .]+$/g, '');
+  const reserved = /^(?:CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|(?:COM|LPT)[1-9¹²³]) *(?:\.|$)/i;
+  // Allow for .json on filesystems with a 255-byte component limit.
+  const encoder = new TextEncoder();
+  let safe = '';
+  let bytes = 0;
+  for (const char of cleaned) {
+    bytes += encoder.encode(char).byteLength;
+    if (bytes > 250) break;
+    safe += char;
+  }
+  safe = safe.replace(/[ .]+$/, '');
+  return safe && !reserved.test(safe) ? safe : 'worldbook-card';
+}
+
 export interface WasmPackInput {
   filesMap: ReadonlyMap<string, string>;
+  authorAuxMap?: ReadonlyMap<string, string>;
   compatible?: string[];
   assets?: ProgramAssetsBundle;
 }
@@ -230,12 +248,15 @@ export async function packWorkspaceWithWasm(input: WasmPackInput): Promise<WasmP
     }
   }
 
+  for (const [relPath, text] of input.authorAuxMap ?? []) {
+    if (isAuthorAuxPath(relPath)) memFiles[`${RUNTIME_ROOT}/${relPath}`] = text;
+  }
   const mem = createCardMemFs(memFiles);
   const worldbookRoot = `${RUNTIME_ROOT}/世界书`;
 
   // 4. checkWorldbook（有错即阻断）
   const check = await checkWorldbook(worldbookRoot, {
-    sampling: false,
+    sampling: true,
     fs: mem.fs,
     path: mem.path,
   });
@@ -619,7 +640,7 @@ export async function packWorkspaceWithWasm(input: WasmPackInput): Promise<WasmP
 
   return {
     cardJsonText,
-    defaultFileName: `${face.名称}.json`,
+    defaultFileName: `${sanitizeCardFileName(face.名称)}.json`,
     manifest,
     scriptChars: script.length,
     worldbookFiles: worldbook.length,

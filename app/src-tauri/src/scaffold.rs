@@ -1,7 +1,5 @@
 use crate::error::AppError;
-use crate::workspace::{
-    atomic_write_bytes, canonicalize_with_existing_ancestor, display_clean_path,
-};
+use crate::workspace::{absolute_write_target, atomic_write_bytes, display_clean_path, is_link};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -144,7 +142,7 @@ fn check_no_symlink_in_chain(base: &Path, rel: &str) -> Result<PathBuf, AppError
     for seg in rel.split('/') {
         cursor.push(seg);
         if let Ok(meta) = fs::symlink_metadata(&cursor) {
-            if meta.file_type().is_symlink() {
+            if is_link(&meta) {
                 return Err(AppError::bad_request(
                     format!("目标路径包含符号链接，拒绝写入：{rel}"),
                     "path.symlink",
@@ -160,13 +158,7 @@ pub fn create_project(req: &CreateProjectRequest) -> Result<CreateProjectResult,
     let calendar = validate_calendar(req.calendar.as_ref())?;
     let force = req.force.unwrap_or(false);
 
-    let trimmed = req.project_dir.trim();
-    if trimmed.is_empty() || trimmed.contains('\0') {
-        return Err(AppError::bad_request("项目目录路径不能为空", "初始化.路径"));
-    }
-
-    let raw_target = PathBuf::from(trimmed);
-    let resolved_target = canonicalize_with_existing_ancestor(&raw_target);
+    let resolved_target = absolute_write_target(req.project_dir.trim(), "初始化.路径")?;
     if resolved_target.parent().is_none() {
         return Err(AppError::bad_request(
             "项目目录不能是文件系统根目录",
@@ -177,7 +169,7 @@ pub fn create_project(req: &CreateProjectRequest) -> Result<CreateProjectResult,
     // 校验目标路径若已存在必须是普通目录（拒绝普通文件与符号链接）
     match fs::symlink_metadata(&resolved_target) {
         Ok(meta) => {
-            if meta.file_type().is_symlink() || !meta.is_dir() {
+            if is_link(&meta) || !meta.is_dir() {
                 return Err(AppError::bad_request(
                     format!(
                         "目标已存在且不是目录：{}",
@@ -275,9 +267,42 @@ mod tests {
     use tempfile::TempDir;
 
     #[test]
+    fn rejects_relative_project_path() {
+        let request = CreateProjectRequest {
+            project_dir: "relative-project".into(),
+            calendar: None,
+            force: Some(true),
+        };
+        assert_eq!(create_project(&request).unwrap_err().code, "初始化.路径");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rejects_project_symlink_before_resolving_it() {
+        use std::os::unix::fs::symlink;
+
+        let tmp = TempDir::new().unwrap();
+        let base = fs::canonicalize(tmp.path()).unwrap();
+        let target = base.join("actual");
+        let link = base.join("alias");
+        fs::create_dir(&target).unwrap();
+        symlink(&target, &link).unwrap();
+        for raw in [link.clone(), link.join("child")] {
+            let request = CreateProjectRequest {
+                project_dir: raw.to_string_lossy().into_owned(),
+                calendar: None,
+                force: Some(true),
+            };
+            assert_eq!(create_project(&request).unwrap_err().code, "path.symlink");
+        }
+        assert_eq!(fs::read_dir(target).unwrap().count(), 0);
+    }
+
+    #[test]
     fn creates_exact_16_dirs_and_4_byte_identical_files() {
         let tmp = TempDir::new().expect("temp dir");
-        let project = tmp.path().join("新世界书项目");
+        let tmp_root = fs::canonicalize(tmp.path()).unwrap();
+        let project = tmp_root.join("新世界书项目");
 
         let res = create_project(&CreateProjectRequest {
             project_dir: project.to_string_lossy().into_owned(),
@@ -326,6 +351,7 @@ mod tests {
     #[test]
     fn custom_calendar_and_invalid_calendar_rejected_with_zero_writes() {
         let tmp = TempDir::new().expect("temp dir");
+        let tmp_root = fs::canonicalize(tmp.path()).unwrap();
 
         // 非法纪年参数一律零写入拒绝
         let bad_cases = [
@@ -364,7 +390,7 @@ mod tests {
         ];
 
         for (idx, bad) in bad_cases.into_iter().enumerate() {
-            let target = tmp.path().join(format!("bad-{idx}"));
+            let target = tmp_root.join(format!("bad-{idx}"));
             let err = create_project(&CreateProjectRequest {
                 project_dir: target.to_string_lossy().into_owned(),
                 calendar: Some(bad),
@@ -376,7 +402,7 @@ mod tests {
         }
 
         // 合法自定义纪年
-        let custom_dir = tmp.path().join("星历项目");
+        let custom_dir = tmp_root.join("星历项目");
         let res = create_project(&CreateProjectRequest {
             project_dir: custom_dir.to_string_lossy().into_owned(),
             calendar: Some(CalendarConfigInput {
@@ -398,9 +424,10 @@ mod tests {
     #[test]
     fn rejects_non_dir_target_and_preexisting_scaffold_without_force() {
         let tmp = TempDir::new().expect("temp dir");
+        let tmp_root = fs::canonicalize(tmp.path()).unwrap();
 
         // 目标为普通文件时拒绝
-        let regular_file = tmp.path().join("plain.txt");
+        let regular_file = tmp_root.join("plain.txt");
         fs::write(&regular_file, "hello").expect("write file");
         let file_err = create_project(&CreateProjectRequest {
             project_dir: regular_file.to_string_lossy().into_owned(),
@@ -412,7 +439,7 @@ mod tests {
         assert_eq!(fs::read_to_string(&regular_file).unwrap(), "hello");
 
         // 已有任一脚手架文件且未传 force 时零写入拒绝
-        let existing_dir = tmp.path().join("已有项目");
+        let existing_dir = tmp_root.join("已有项目");
         fs::create_dir_all(existing_dir.join("世界书/设定")).expect("mkdir");
         let cal_path = existing_dir.join("世界书/设定/纪年.yaml");
         fs::write(

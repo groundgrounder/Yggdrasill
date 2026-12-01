@@ -1,7 +1,9 @@
 use crate::error::AppError;
 use crate::workspace::{
-    atomic_write_bytes, canonicalize_with_existing_ancestor, collect_project_user_files,
-    is_inside_path, resolve_safe_path, sha256_bytes,
+    atomic_write_bytes, canonicalize_with_existing_ancestor, collect_appearance_dirs,
+    collect_project_user_files, collect_worldbook_dirs, is_inside_path, is_link,
+    is_reference_doc_path, optional_metadata, resolve_safe_path, retry_windows_sharing,
+    sha256_bytes,
 };
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
@@ -18,6 +20,8 @@ pub struct SnapshotMeta {
     pub label: String,
     pub created_at: String,
     pub file_count: usize,
+    #[serde(default)]
+    pub directories: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -34,6 +38,8 @@ struct SnapshotManifestFile {
     created_at: String,
     file_count: usize,
     files: BTreeMap<String, SnapshotFileEntry>,
+    #[serde(default)]
+    directories: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -157,6 +163,11 @@ fn read_snapshot_manifest(
     let safe_id = validate_snapshot_id(snapshot_id)?;
     let snap_dir = snapshot_root.join(safe_id);
     let meta_path = snap_dir.join("meta.json");
+    for path in [&snap_dir, &meta_path] {
+        if optional_metadata(path).is_ok_and(|meta| meta.is_some_and(|meta| is_link(&meta))) {
+            return Err(AppError::internal("快照路径含符号链接", "snapshot.corrupt"));
+        }
+    }
     let raw = fs::read_to_string(&meta_path)
         .map_err(|_| AppError::not_found(format!("快照不存在：{safe_id}"), "snapshot.not_found"))?;
     let manifest: SnapshotManifestFile = serde_json::from_str(&raw)
@@ -225,69 +236,90 @@ pub fn create_snapshot(
     let short_uuid = &Uuid::new_v4().simple().to_string()[..6];
     let id = format!("snap-{stamp}-{short_uuid}");
 
-    let snap_dir = safe_root.join(&id);
-    let files_dir = snap_dir.join("files");
-    fs::create_dir_all(&files_dir)
-        .map_err(|e| AppError::internal(format!("创建快照目录失败：{e}"), "snapshot.mkdir"))?;
-
     let project_files = collect_project_user_files(project_root, worldbook_path)?;
-    let mut manifest_files = BTreeMap::new();
+    let mut directories = collect_worldbook_dirs(worldbook_path)?;
+    directories.extend(collect_appearance_dirs(project_root)?);
 
-    for (rel_path, src_abs) in &project_files {
-        let mut dest = files_dir.clone();
-        for seg in rel_path.split('/') {
-            dest.push(seg);
-        }
-        if let Some(parent) = dest.parent() {
-            fs::create_dir_all(parent).map_err(|e| {
-                AppError::internal(format!("创建快照子目录失败：{e}"), "snapshot.mkdir")
+    let snap_dir = safe_root.join(format!(".tmp-{}", Uuid::new_v4().simple()));
+    fs::create_dir_all(&safe_root)
+        .and_then(|_| fs::create_dir(&snap_dir))
+        .map_err(|e| AppError::internal(format!("创建快照暂存目录失败：{e}"), "snapshot.mkdir"))?;
+    let result = (|| {
+        let files_dir = snap_dir.join("files");
+        fs::create_dir_all(&files_dir)
+            .map_err(|e| AppError::internal(format!("创建快照目录失败：{e}"), "snapshot.mkdir"))?;
+
+        let mut manifest_files = BTreeMap::new();
+
+        for (rel_path, src_abs) in &project_files {
+            let mut dest = files_dir.clone();
+            for seg in rel_path.split('/') {
+                dest.push(seg);
+            }
+            if let Some(parent) = dest.parent() {
+                fs::create_dir_all(parent).map_err(|e| {
+                    AppError::internal(format!("创建快照子目录失败：{e}"), "snapshot.mkdir")
+                })?;
+            }
+            // macOS APFS 走 clonefile，Linux Btrfs/XFS 走 FICLONE，ext4/tmpfs 自动回退拷贝
+            reflink_copy::reflink_or_copy(src_abs, &dest).map_err(|e| {
+                AppError::internal(
+                    format!("复制快照文件失败（{rel_path}）：{e}"),
+                    "snapshot.copy_failed",
+                )
             })?;
+            let data = fs::read(&dest).map_err(|e| {
+                AppError::internal(format!("计算快照文件哈希失败：{e}"), "snapshot.hash_failed")
+            })?;
+            manifest_files.insert(
+                rel_path.clone(),
+                SnapshotFileEntry {
+                    sha256: sha256_bytes(&data),
+                    size: data.len() as u64,
+                },
+            );
         }
-        // macOS APFS 走 clonefile，Linux Btrfs/XFS 走 FICLONE，ext4/tmpfs 自动回退拷贝
-        reflink_copy::reflink_or_copy(src_abs, &dest).map_err(|e| {
+
+        let clean_label = match label.map(str::trim).filter(|s| !s.is_empty()) {
+            Some(text) => text.chars().take(120).collect(),
+            None => format!("快照 {}", now.format("%Y-%m-%d %H:%M:%S")),
+        };
+
+        let manifest = SnapshotManifestFile {
+            id: id.clone(),
+            label: clean_label.clone(),
+            created_at: created_at.clone(),
+            file_count: manifest_files.len(),
+            files: manifest_files,
+            directories,
+        };
+        let meta_json = serde_json::to_string_pretty(&manifest).map_err(|e| {
+            AppError::internal(format!("序列化快照元数据失败：{e}"), "snapshot.serialize")
+        })?;
+        atomic_write_bytes(
+            &snap_dir.join("meta.json"),
+            format!("{meta_json}\n").as_bytes(),
+        )?;
+
+        retry_windows_sharing(|| fs::rename(&snap_dir, safe_root.join(&id)))
+            .map_err(|e| AppError::internal(format!("发布快照失败：{e}"), "snapshot.publish"))?;
+        Ok(SnapshotMeta {
+            id,
+            label: clean_label,
+            created_at,
+            file_count: manifest.file_count,
+            directories: manifest.directories,
+        })
+    })();
+    if result.is_err() {
+        retry_windows_sharing(|| fs::remove_dir_all(&snap_dir)).map_err(|e| {
             AppError::internal(
-                format!("复制快照文件失败（{rel_path}）：{e}"),
-                "snapshot.copy_failed",
+                format!("快照失败，无法清理暂存目录：{e}"),
+                "snapshot.cleanup",
             )
         })?;
-        let data = fs::read(&dest).map_err(|e| {
-            AppError::internal(format!("计算快照文件哈希失败：{e}"), "snapshot.hash_failed")
-        })?;
-        manifest_files.insert(
-            rel_path.clone(),
-            SnapshotFileEntry {
-                sha256: sha256_bytes(&data),
-                size: data.len() as u64,
-            },
-        );
     }
-
-    let clean_label = match label.map(str::trim).filter(|s| !s.is_empty()) {
-        Some(text) => text.chars().take(120).collect(),
-        None => format!("快照 {}", now.format("%Y-%m-%d %H:%M:%S")),
-    };
-
-    let manifest = SnapshotManifestFile {
-        id: id.clone(),
-        label: clean_label.clone(),
-        created_at: created_at.clone(),
-        file_count: manifest_files.len(),
-        files: manifest_files,
-    };
-    let meta_json = serde_json::to_string_pretty(&manifest).map_err(|e| {
-        AppError::internal(format!("序列化快照元数据失败：{e}"), "snapshot.serialize")
-    })?;
-    atomic_write_bytes(
-        &snap_dir.join("meta.json"),
-        format!("{meta_json}\n").as_bytes(),
-    )?;
-
-    Ok(SnapshotMeta {
-        id,
-        label: clean_label,
-        created_at,
-        file_count: manifest.file_count,
-    })
+    result
 }
 
 pub fn list_snapshots(
@@ -331,6 +363,7 @@ pub fn list_snapshots(
                 label: manifest.label,
                 created_at: manifest.created_at,
                 file_count: manifest.file_count,
+                directories: manifest.directories,
             });
         }
     }
@@ -462,108 +495,140 @@ pub fn get_session_diff(
     })
 }
 
-fn remove_empty_ancestors(start_dir: &Path, floor_dir: &Path) {
+const FIXED_WORLDBOOK_ROOTS: [&str; 3] = ["设定", "角色", "历史"];
+
+fn remove_empty_ancestors(start_dir: &Path, floor_dir: &Path, protected: &[PathBuf]) {
     let mut current = start_dir.to_path_buf();
-    loop {
-        if current == floor_dir || !current.starts_with(floor_dir) {
+    while current != floor_dir && is_inside_path(floor_dir, &current) {
+        if protected
+            .iter()
+            .any(|dir| is_inside_path(&current, dir) && is_inside_path(dir, &current))
+        {
             break;
         }
-        let Ok(mut rd) = fs::read_dir(&current) else {
-            break;
-        };
-        if rd.next().is_some() {
-            break;
-        }
-        if fs::remove_dir(&current).is_err() {
-            break;
-        }
-        if !current.pop() {
+        if fs::remove_dir(&current).is_err() || !current.pop() {
             break;
         }
     }
 }
 
-fn rollback_single_file(
+fn snapshot_directories(
     project_root: &Path,
     worldbook_path: &Path,
-    snap_dir: &Path,
     manifest: &SnapshotManifestFile,
-    rel_path: &str,
-) -> Result<(String, &'static str), AppError> {
-    let resolved = resolve_safe_path(project_root, worldbook_path, rel_path, false)?;
-    let canonical = resolved.canonical_rel;
-    let abs_target = resolved.abs_path;
-
-    let Some(snap_info) = manifest.files.get(&canonical) else {
-        // 快照中无此文件 -> 安全删除并清理空目录
-        match fs::symlink_metadata(&abs_target) {
-            Ok(meta) => {
-                if meta.file_type().is_symlink() || !meta.is_file() {
-                    return Err(AppError::bad_request(
-                        format!("拒绝删除非普通文件或符号链接：{canonical}"),
-                        "snapshot.symlink",
-                    ));
-                }
-                fs::remove_file(&abs_target).map_err(|e| {
-                    AppError::internal(format!("删除新增文件失败：{e}"), "snapshot.delete_failed")
-                })?;
-                if let Some(parent) = abs_target.parent() {
-                    let real_wb = fs::canonicalize(worldbook_path)
-                        .unwrap_or_else(|_| worldbook_path.to_path_buf());
-                    let real_proj = fs::canonicalize(project_root)
-                        .unwrap_or_else(|_| project_root.to_path_buf());
-                    if canonical.starts_with("世界书/") {
-                        remove_empty_ancestors(parent, &real_wb);
-                    } else if canonical.starts_with("外观/") {
-                        remove_empty_ancestors(parent, &real_proj.join("外观"));
+) -> Result<Vec<PathBuf>, AppError> {
+    manifest
+        .directories
+        .iter()
+        .filter_map(|rel| {
+            if rel == "世界书" {
+                return None;
+            }
+            if rel == "外观" {
+                return Some(
+                    fs::canonicalize(project_root)
+                        .map(|root| root.join("外观"))
+                        .map_err(|e| {
+                            AppError::internal(
+                                format!("解析项目目录失败：{e}"),
+                                "snapshot.stat_failed",
+                            )
+                        }),
+                );
+            }
+            Some(
+                resolve_safe_path(project_root, worldbook_path, rel, false).and_then(|resolved| {
+                    if resolved.canonical_rel != *rel
+                        || !(rel.starts_with("世界书/") || rel.starts_with("外观/"))
+                    {
+                        return Err(AppError::internal("快照目录路径无效", "snapshot.corrupt"));
                     }
-                }
-                return Ok((canonical, "deleted"));
-            }
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
-                return Ok((canonical, "unchanged"));
-            }
-            Err(err) => {
-                return Err(AppError::internal(
-                    format!("检查文件失败：{err}"),
-                    "snapshot.stat_failed",
-                ));
-            }
-        }
-    };
+                    Ok(resolved.abs_path)
+                }),
+            )
+        })
+        .collect()
+}
 
-    // 快照中有此文件 -> 校验备份完整性后原子恢复
-    let mut backup = snap_dir.join("files");
-    for seg in canonical.split('/') {
-        backup.push(seg);
+fn target_metadata(path: &Path) -> Result<Option<fs::Metadata>, AppError> {
+    let meta = optional_metadata(path).map_err(|e| {
+        AppError::internal(format!("检查回滚目标失败：{e}"), "snapshot.stat_failed")
+    })?;
+    if meta.as_ref().is_some_and(|meta| !meta.is_file()) {
+        return Err(AppError::bad_request(
+            "回滚目标不是普通文件",
+            "snapshot.invalid_target",
+        ));
     }
-    let backup_bytes = fs::read(&backup).map_err(|e| {
+    Ok(meta)
+}
+
+fn delete_new_file(
+    abs_target: &Path,
+    floor_dir: &Path,
+    protected: &[PathBuf],
+) -> Result<bool, AppError> {
+    if target_metadata(abs_target)?.is_none() {
+        return Ok(false);
+    }
+    retry_windows_sharing(|| fs::remove_file(abs_target)).map_err(|e| {
+        AppError::internal(format!("删除新增文件失败：{e}"), "snapshot.delete_failed")
+    })?;
+    if let Some(parent) = abs_target.parent() {
+        remove_empty_ancestors(parent, floor_dir, protected);
+    }
+    Ok(true)
+}
+
+fn load_verified_backup(
+    snap_dir: &Path,
+    rel_path: &str,
+    snap_info: &SnapshotFileEntry,
+) -> Result<Vec<u8>, AppError> {
+    let mut backup = snap_dir.to_path_buf();
+    for part in std::iter::once("files").chain(rel_path.split('/')) {
+        backup.push(part);
+        let meta = optional_metadata(&backup).map_err(|e| {
+            AppError::internal(format!("检查快照备份失败：{e}"), "snapshot.corrupt")
+        })?;
+        if meta.is_none_or(|meta| is_link(&meta)) {
+            return Err(AppError::internal(
+                format!("快照备份缺失或含符号链接：{rel_path}"),
+                "snapshot.corrupt",
+            ));
+        }
+    }
+    let backup_bytes = retry_windows_sharing(|| fs::read(&backup)).map_err(|e| {
         AppError::internal(format!("读取快照备份文件失败：{e}"), "snapshot.corrupt")
     })?;
     if sha256_bytes(&backup_bytes) != snap_info.sha256 {
         return Err(AppError::internal(
-            format!("快照文件哈希校验失败：{canonical}"),
+            format!("快照文件哈希校验失败：{rel_path}"),
             "snapshot.corrupt",
         ));
     }
+    Ok(backup_bytes)
+}
 
-    if let Ok(cur_bytes) = fs::read(&abs_target) {
-        if sha256_bytes(&cur_bytes) == snap_info.sha256 {
-            return Ok((canonical, "unchanged"));
+fn restore_if_changed(target: &Path, data: &[u8], expected_hash: &str) -> Result<bool, AppError> {
+    if target_metadata(target)?.is_some() {
+        let current = retry_windows_sharing(|| fs::read(target)).map_err(|e| {
+            AppError::internal(format!("读取回滚目标失败：{e}"), "snapshot.read_failed")
+        })?;
+        if sha256_bytes(&current) == expected_hash {
+            return Ok(false);
         }
     }
+    atomic_write_bytes(target, data)?;
+    Ok(true)
+}
 
-    if let Ok(meta) = fs::symlink_metadata(&abs_target) {
-        if meta.file_type().is_symlink() {
-            return Err(AppError::bad_request(
-                format!("拒绝覆盖符号链接：{canonical}"),
-                "snapshot.symlink",
-            ));
-        }
-    }
-
-    atomic_write_bytes(&abs_target, &backup_bytes)?;
-    Ok((canonical, "restored"))
+fn protected_directories(worldbook: &Path, recorded: &[PathBuf]) -> Vec<PathBuf> {
+    recorded
+        .iter()
+        .cloned()
+        .chain(FIXED_WORLDBOOK_ROOTS.map(|name| worldbook.join(name)))
+        .collect()
 }
 
 pub fn rollback_file(
@@ -575,8 +640,32 @@ pub fn rollback_file(
 ) -> Result<RollbackFileOutcome, AppError> {
     let safe_root = assert_snapshot_dir_safe(project_root, worldbook_path, snapshot_root)?;
     let (snap_dir, manifest) = read_snapshot_manifest(&safe_root, snapshot_id)?;
-    let (canonical, action) =
-        rollback_single_file(project_root, worldbook_path, &snap_dir, &manifest, rel_path)?;
+    let resolved = resolve_safe_path(project_root, worldbook_path, rel_path, false)?;
+    let canonical = resolved.canonical_rel;
+    if is_reference_doc_path(&canonical) {
+        return Err(AppError::forbidden("参考文档只读", "snapshot.readonly"));
+    }
+    let action = if let Some(snap_info) = manifest.files.get(&canonical) {
+        let data = load_verified_backup(&snap_dir, &canonical, snap_info)?;
+        if restore_if_changed(&resolved.abs_path, &data, &snap_info.sha256)? {
+            "restored"
+        } else {
+            "unchanged"
+        }
+    } else {
+        let directories = snapshot_directories(project_root, worldbook_path, &manifest)?;
+        let protected = protected_directories(&resolved.contain_root, &directories);
+        let floor = if canonical.starts_with("外观/") {
+            resolved.contain_root.join("外观")
+        } else {
+            resolved.contain_root
+        };
+        if delete_new_file(&resolved.abs_path, &floor, &protected)? {
+            "deleted"
+        } else {
+            "unchanged"
+        }
+    };
     Ok(RollbackFileOutcome {
         ok: true,
         snapshot_id: manifest.id,
@@ -594,27 +683,67 @@ pub fn rollback_all(
     let safe_root = assert_snapshot_dir_safe(project_root, worldbook_path, snapshot_root)?;
     let (snap_dir, manifest) = read_snapshot_manifest(&safe_root, snapshot_id)?;
     let current_files = collect_project_user_files(project_root, worldbook_path)?;
-
-    let mut deleted = Vec::new();
-    let mut restored = Vec::new();
-
-    // 先删除快照后新增的文件并清理空目录
-    for rel_path in current_files.keys() {
-        if !manifest.files.contains_key(rel_path) {
-            let (canonical, action) =
-                rollback_single_file(project_root, worldbook_path, &snap_dir, &manifest, rel_path)?;
-            if action == "deleted" {
-                deleted.push(canonical);
-            }
+    let directories = snapshot_directories(project_root, worldbook_path, &manifest)?;
+    for dir in &directories {
+        if optional_metadata(dir)
+            .map_err(|e| {
+                AppError::internal(format!("检查回滚目录失败：{e}"), "snapshot.stat_failed")
+            })?
+            .is_some_and(|meta| is_link(&meta) || !meta.is_dir())
+        {
+            return Err(AppError::bad_request(
+                "快照目录与现有文件冲突",
+                "snapshot.invalid_target",
+            ));
         }
     }
 
-    // 再恢复全部已修改/已删除文件
-    for rel_path in manifest.files.keys() {
-        let (canonical, action) =
-            rollback_single_file(project_root, worldbook_path, &snap_dir, &manifest, rel_path)?;
-        if action == "restored" {
-            restored.push(canonical);
+    let mut validated = Vec::new();
+    for (rel_path, entry) in &manifest.files {
+        let resolved = resolve_safe_path(project_root, worldbook_path, rel_path, false)?;
+        if resolved.canonical_rel != *rel_path || is_reference_doc_path(rel_path) {
+            return Err(AppError::internal("快照文件路径无效", "snapshot.corrupt"));
+        }
+        target_metadata(&resolved.abs_path)?;
+        validated.push((rel_path, entry, resolved.abs_path));
+        load_verified_backup(&snap_dir, rel_path, entry)?;
+    }
+
+    // Restore before deleting additions, so even a locked restore target leaves additions intact.
+    let mut restored = Vec::new();
+    for (rel, entry, target) in validated {
+        let data = load_verified_backup(&snap_dir, rel, entry)?;
+        if restore_if_changed(&target, &data, &entry.sha256)? {
+            restored.push(rel.clone());
+        }
+    }
+    for dir in &directories {
+        fs::create_dir_all(dir)
+            .map_err(|e| AppError::internal(format!("恢复快照目录失败：{e}"), "snapshot.mkdir"))?;
+    }
+
+    let real_worldbook = fs::canonicalize(worldbook_path).map_err(|e| {
+        AppError::internal(format!("解析世界书目录失败：{e}"), "snapshot.stat_failed")
+    })?;
+    let real_project = fs::canonicalize(project_root).map_err(|e| {
+        AppError::internal(format!("解析项目目录失败：{e}"), "snapshot.stat_failed")
+    })?;
+    let appearance = real_project.join("外观");
+    let protected = protected_directories(&real_worldbook, &directories);
+    let mut deleted = Vec::new();
+    for (rel, path) in current_files {
+        if manifest.files.contains_key(&rel) {
+            continue;
+        }
+        let floor = if rel.starts_with("外观/") {
+            &appearance
+        } else if rel.starts_with("世界书/") {
+            &real_worldbook
+        } else {
+            &real_project
+        };
+        if delete_new_file(&path, floor, &protected)? {
+            deleted.push(rel);
         }
     }
 
@@ -652,6 +781,105 @@ mod tests {
         }
         walk(dir, dir, &mut out);
         out
+    }
+
+    #[test]
+    fn rollback_keeps_fixed_and_recorded_folders_and_recreates_empty_directories() {
+        let tmp = TempDir::new().unwrap();
+        let proj = tmp.path().join("project");
+        let wb = proj.join("世界书");
+        let root = tmp.path().join("snapshots");
+        fs::create_dir_all(wb.join("角色")).unwrap();
+        fs::create_dir_all(wb.join("设定/空目录")).unwrap();
+        fs::create_dir_all(proj.join("外观/空主题")).unwrap();
+
+        let snap = create_snapshot(&proj, &wb, &root, None).unwrap();
+        assert!(snap.directories.contains(&"世界书/角色".into()));
+        assert!(snap.directories.contains(&"世界书/设定/空目录".into()));
+        assert!(snap.directories.contains(&"外观/空主题".into()));
+
+        fs::write(wb.join("角色/新增.yaml"), "draft").unwrap();
+        assert_eq!(
+            rollback_file(&proj, &wb, &root, &snap.id, "世界书/角色/新增.yaml")
+                .unwrap()
+                .action,
+            "deleted"
+        );
+        assert!(wb.join("角色").is_dir());
+
+        fs::remove_dir(wb.join("设定/空目录")).unwrap();
+        fs::remove_dir(proj.join("外观/空主题")).unwrap();
+        fs::write(wb.join("角色/新增.yaml"), "draft").unwrap();
+        rollback_all(&proj, &wb, &root, &snap.id).unwrap();
+        assert!(wb.join("角色").is_dir());
+        assert!(wb.join("设定/空目录").is_dir());
+        assert!(proj.join("外观/空主题").is_dir());
+
+        let manifest_path = root.join(&snap.id).join("meta.json");
+        let mut legacy: serde_json::Value =
+            serde_json::from_slice(&fs::read(&manifest_path).unwrap()).unwrap();
+        legacy.as_object_mut().unwrap().remove("directories");
+        fs::write(manifest_path, legacy.to_string()).unwrap();
+        assert!(list_snapshots(&proj, &wb, &root).unwrap()[0]
+            .directories
+            .is_empty());
+        fs::write(wb.join("角色/新增.yaml"), "draft").unwrap();
+        rollback_file(&proj, &wb, &root, &snap.id, "世界书/角色/新增.yaml").unwrap();
+        assert!(wb.join("角色").is_dir());
+    }
+
+    #[test]
+    fn corrupt_or_missing_backup_aborts_whole_rollback_without_any_writes() {
+        let tmp = TempDir::new().unwrap();
+        let proj = tmp.path().join("project");
+        let wb = proj.join("世界书");
+        let root = tmp.path().join("snapshots");
+        fs::create_dir_all(wb.join("角色")).unwrap();
+        fs::write(wb.join("角色/旧稿.yaml"), "old").unwrap();
+        let snap = create_snapshot(&proj, &wb, &root, None).unwrap();
+
+        let old = wb.join("角色/旧稿.yaml");
+        let new = wb.join("角色/手稿.yaml");
+        fs::write(&old, "modified").unwrap();
+        fs::write(&new, "draft").unwrap();
+        let backup = root.join(&snap.id).join("files/世界书/角色/旧稿.yaml");
+        fs::write(&backup, "corrupt").unwrap();
+        let before = snapshot_tree_hashes(&proj);
+        assert_eq!(
+            rollback_all(&proj, &wb, &root, &snap.id).unwrap_err().code,
+            "snapshot.corrupt"
+        );
+        assert_eq!(snapshot_tree_hashes(&proj), before);
+
+        fs::remove_file(&backup).unwrap();
+        assert_eq!(
+            rollback_all(&proj, &wb, &root, &snap.id).unwrap_err().code,
+            "snapshot.corrupt"
+        );
+        assert_eq!(snapshot_tree_hashes(&proj), before);
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 1);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn snapshot_reports_unrepresentable_file_names_before_publication() {
+        use std::os::unix::ffi::OsStrExt;
+
+        let tmp = TempDir::new().unwrap();
+        let proj = tmp.path().join("project");
+        let wb = proj.join("世界书");
+        let root = tmp.path().join("snapshots");
+        fs::create_dir_all(&wb).unwrap();
+        fs::write(
+            wb.join(std::ffi::OsStr::from_bytes(b"bad-\xff.txt")),
+            "draft",
+        )
+        .unwrap();
+        assert_eq!(
+            create_snapshot(&proj, &wb, &root, None).unwrap_err().code,
+            "path.invalid"
+        );
+        assert!(!root.exists());
     }
 
     #[test]

@@ -25,11 +25,12 @@ use crate::workspace::{
     read_text_file, read_workspace_bundle, record_recent_workspace, search_files,
     workspace_meta_from_state, write_pack_output, write_text_file, write_unpacked_files,
     CardBytesResult, ChangedFilesBatch, FileContent, OpenedWorkspaceMeta, RecentWorkspaceItem,
-    SearchResult, UnpackedFileWrite, WorkspaceBundle, WorkspaceState, WriteAccess,
+    SearchResult, UnpackContext, UnpackedFileWrite, WorkspaceBundle, WorkspaceState, WriteAccess,
     WritePackOutputResult, WriteUnpackedFilesResult,
 };
 use serde::Serialize;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WindowEvent};
 
@@ -76,7 +77,8 @@ pub struct RollbackAllResult {
 pub struct StudioAppState {
     pub app_data_dir: PathBuf,
     pub workspace: Mutex<WorkspaceState>,
-    workspace_open: Mutex<()>,
+    project_writes: Mutex<()>,
+    workspace_epoch: AtomicU64,
     pub watcher: Mutex<Option<WorkspaceWatcher>>,
     pub pty: PtyManager,
 }
@@ -86,7 +88,8 @@ impl StudioAppState {
         Self {
             app_data_dir,
             workspace: Mutex::new(WorkspaceState::Empty),
-            workspace_open: Mutex::new(()),
+            project_writes: Mutex::new(()),
+            workspace_epoch: AtomicU64::new(0),
             watcher: Mutex::new(None),
             pty: PtyManager::new(),
         }
@@ -99,6 +102,24 @@ impl StudioAppState {
             }
         }
         self.pty.kill_all();
+    }
+
+    fn with_project_write<T>(
+        &self,
+        epoch: u64,
+        operation: impl FnOnce(WorkspaceState) -> Result<T, AppError>,
+    ) -> Result<T, AppError> {
+        let _guard = self
+            .project_writes
+            .lock()
+            .map_err(|_| AppError::internal("项目写入锁异常", "workspace.lock"))?;
+        if self.workspace_epoch.load(Ordering::Acquire) != epoch {
+            return Err(AppError::conflict(
+                "工作区已经切换，请重新发起操作",
+                "workspace.changed",
+            ));
+        }
+        operation(self.current_workspace()?)
     }
 
     fn current_workspace(&self) -> Result<WorkspaceState, AppError> {
@@ -188,10 +209,14 @@ async fn studio_open_workspace(
     run_disk_task(move || {
         let state = app.state::<StudioAppState>();
         let _open = state
-            .workspace_open
+            .project_writes
             .lock()
             .map_err(|_| AppError::internal("工作区切换锁异常", "workspace.lock"))?;
         let (new_ws_state, meta, recent_path) = open_workspace_native(&path, mode.as_deref())?;
+        let next_epoch = state
+            .workspace_epoch
+            .load(Ordering::Relaxed)
+            .wrapping_add(1);
         let watcher = match &new_ws_state {
             WorkspaceState::Directory {
                 project_root,
@@ -204,7 +229,14 @@ async fn studio_open_workspace(
                     worldbook_path,
                     DEFAULT_DEBOUNCE_MS,
                     move |paths| {
-                        let _ = app_for_watch.emit("studio://files-changed", paths);
+                        if app_for_watch
+                            .state::<StudioAppState>()
+                            .workspace_epoch
+                            .load(Ordering::Acquire)
+                            == next_epoch
+                        {
+                            let _ = app_for_watch.emit("studio://files-changed", paths);
+                        }
                     },
                 )
                 .ok()
@@ -222,6 +254,7 @@ async fn studio_open_workspace(
                 .lock()
                 .map_err(|_| AppError::internal("工作区监听锁异常", "watcher.lock"))?;
             *current = new_ws_state;
+            state.workspace_epoch.store(next_epoch, Ordering::Release);
             std::mem::replace(&mut *watching, watcher)
         };
         drop(old_watcher);
@@ -294,46 +327,70 @@ async fn studio_read_card_bytes(path: String) -> Result<CardBytesResult, AppErro
     run_disk_task(move || read_card_bytes(&path)).await
 }
 
-#[tauri::command]
-async fn studio_write_pack_output(
-    state: State<'_, StudioAppState>,
-    output_path: String,
-    content: String,
-) -> Result<WritePackOutputResult, AppError> {
-    let ws = state.current_workspace()?;
-    let active_wb = match ws {
-        WorkspaceState::Directory { worldbook_path, .. } => Some(worldbook_path),
-        _ => None,
-    };
-    run_disk_task(move || write_pack_output(&output_path, &content, active_wb.as_deref())).await
-}
-
-#[tauri::command]
-async fn studio_write_unpacked_files(
-    state: State<'_, StudioAppState>,
-    output_dir: String,
-    files: Vec<UnpackedFileWrite>,
-    force: Option<bool>,
-) -> Result<WriteUnpackedFilesResult, AppError> {
-    let ws = state.current_workspace()?;
-    let active_wb = match ws {
-        WorkspaceState::Directory { worldbook_path, .. } => Some(worldbook_path),
-        _ => None,
-    };
+async fn run_project_write<T: Send + 'static>(
+    app: AppHandle,
+    operation: impl FnOnce(WorkspaceState, &std::path::Path) -> Result<T, AppError> + Send + 'static,
+) -> Result<T, AppError> {
+    let epoch = app
+        .state::<StudioAppState>()
+        .workspace_epoch
+        .load(Ordering::Acquire);
     run_disk_task(move || {
-        write_unpacked_files(
-            &output_dir,
-            &files,
-            force.unwrap_or(false),
-            active_wb.as_deref(),
-        )
+        let state = app.state::<StudioAppState>();
+        state.with_project_write(epoch, |ws| operation(ws, &state.app_data_dir))
     })
     .await
 }
 
 #[tauri::command]
-async fn studio_create_project(req: CreateProjectRequest) -> Result<CreateProjectResult, AppError> {
-    run_disk_task(move || create_project(&req)).await
+async fn studio_write_pack_output(
+    app: AppHandle,
+    output_path: String,
+    content: String,
+) -> Result<WritePackOutputResult, AppError> {
+    run_project_write(app, move |ws, _| {
+        let active_wb = match ws {
+            WorkspaceState::Directory { worldbook_path, .. } => Some(worldbook_path),
+            _ => None,
+        };
+        write_pack_output(&output_path, &content, active_wb.as_deref())
+    })
+    .await
+}
+
+#[tauri::command]
+async fn studio_write_unpacked_files(
+    app: AppHandle,
+    card_path: String,
+    output_dir: String,
+    files: Vec<UnpackedFileWrite>,
+    force: Option<bool>,
+) -> Result<WriteUnpackedFilesResult, AppError> {
+    run_project_write(app, move |ws, _| {
+        let mut context = UnpackContext {
+            input_card: Some(std::path::Path::new(&card_path)),
+            ..UnpackContext::default()
+        };
+        if let WorkspaceState::Directory {
+            project_root,
+            worldbook_path,
+            ..
+        } = &ws
+        {
+            context.active_project = Some(project_root);
+            context.active_worldbook = Some(worldbook_path);
+        }
+        write_unpacked_files(&output_dir, &files, force.unwrap_or(false), context)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn studio_create_project(
+    app: AppHandle,
+    req: CreateProjectRequest,
+) -> Result<CreateProjectResult, AppError> {
+    run_project_write(app, move |_, _| create_project(&req)).await
 }
 
 #[tauri::command]
@@ -350,14 +407,14 @@ async fn studio_get_author_kit_status(
 
 #[tauri::command]
 async fn studio_sync_author_kit(
-    state: State<'_, StudioAppState>,
+    app: AppHandle,
     req: SyncAuthorKitRequest,
 ) -> Result<SyncAuthorKitResult, AppError> {
-    let ws = state.current_workspace()?;
-    let (project_root, _) = require_writable_dir(&ws)?;
-    tauri::async_runtime::spawn_blocking(move || sync_author_kit(&project_root, &req))
-        .await
-        .map_err(|e| AppError::internal(format!("同步任务执行中断：{e}"), "author_kit.join"))?
+    run_project_write(app, move |ws, _| {
+        let (project_root, _) = require_writable_dir(&ws)?;
+        sync_author_kit(&project_root, &req)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -394,13 +451,12 @@ async fn studio_read_file(
 
 #[tauri::command]
 async fn studio_write_file(
-    state: State<'_, StudioAppState>,
+    app: AppHandle,
     rel_path: String,
     content: String,
     expected_sha256: Option<String>,
 ) -> Result<WriteFileResult, AppError> {
-    let ws = state.current_workspace()?;
-    run_disk_task(move || match ws {
+    run_project_write(app, move |ws, _| match ws {
         WorkspaceState::Empty => Err(AppError::bad_request(
             "当前尚未打开工作区",
             "workspace.not_open",
@@ -464,14 +520,12 @@ async fn studio_search_files(
 
 #[tauri::command]
 async fn studio_create_snapshot(
-    state: State<'_, StudioAppState>,
+    app: AppHandle,
     label: Option<String>,
 ) -> Result<SnapshotMeta, AppError> {
-    let ws = state.current_workspace()?;
-    let (project_root, worldbook_path) = require_writable_dir(&ws)?;
-    let app_data_dir = state.app_data_dir.clone();
-    run_disk_task(move || {
-        let snap_root = snapshot_root_for_workspace(&app_data_dir, &worldbook_path)?;
+    run_project_write(app, move |ws, app_data_dir| {
+        let (project_root, worldbook_path) = require_writable_dir(&ws)?;
+        let snap_root = snapshot_root_for_workspace(app_data_dir, &worldbook_path)?;
         create_snapshot(&project_root, &worldbook_path, &snap_root, label.as_deref())
     })
     .await
@@ -530,15 +584,13 @@ async fn studio_get_session_diff(
 
 #[tauri::command]
 async fn studio_rollback_file(
-    state: State<'_, StudioAppState>,
+    app: AppHandle,
     snapshot_id: String,
     rel_path: String,
 ) -> Result<RollbackFileResult, AppError> {
-    let ws = state.current_workspace()?;
-    let (project_root, worldbook_path) = require_writable_dir(&ws)?;
-    let app_data_dir = state.app_data_dir.clone();
-    run_disk_task(move || {
-        let snap_root = snapshot_root_for_workspace(&app_data_dir, &worldbook_path)?;
+    run_project_write(app, move |ws, app_data_dir| {
+        let (project_root, worldbook_path) = require_writable_dir(&ws)?;
+        let snap_root = snapshot_root_for_workspace(app_data_dir, &worldbook_path)?;
         let outcome = rollback_file(
             &project_root,
             &worldbook_path,
@@ -558,14 +610,12 @@ async fn studio_rollback_file(
 
 #[tauri::command]
 async fn studio_rollback_all(
-    state: State<'_, StudioAppState>,
+    app: AppHandle,
     snapshot_id: String,
 ) -> Result<RollbackAllResult, AppError> {
-    let ws = state.current_workspace()?;
-    let (project_root, worldbook_path) = require_writable_dir(&ws)?;
-    let app_data_dir = state.app_data_dir.clone();
-    run_disk_task(move || {
-        let snap_root = snapshot_root_for_workspace(&app_data_dir, &worldbook_path)?;
+    run_project_write(app, move |ws, app_data_dir| {
+        let (project_root, worldbook_path) = require_writable_dir(&ws)?;
+        let snap_root = snapshot_root_for_workspace(app_data_dir, &worldbook_path)?;
         let outcome = rollback_all(&project_root, &worldbook_path, &snap_root, &snapshot_id)?;
         Ok(RollbackAllResult {
             ok: outcome.ok,
@@ -644,10 +694,11 @@ pub fn run() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
-            let app_data_dir = app
-                .path()
-                .app_data_dir()
-                .unwrap_or_else(|_| std::env::temp_dir().join("yggdrasill-studio"));
+            let app_data_dir = app.path().app_data_dir().or_else(|_| {
+                app.path()
+                    .home_dir()
+                    .map(|home| home.join(".yggdrasill-studio"))
+            })?;
             let _ = std::fs::create_dir_all(&app_data_dir);
             app.manage(StudioAppState::new(app_data_dir));
             Ok(())
@@ -701,6 +752,63 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn competing_saves_check_sha_and_write_inside_the_same_lock() {
+        use std::sync::{Arc, Barrier};
+
+        let dir = tempfile::TempDir::new().unwrap();
+        let workspace = dir.path().join("project");
+        let book = workspace.join("世界书");
+        std::fs::create_dir_all(&book).unwrap();
+        let path = book.join("原稿.txt");
+        std::fs::write(&path, "original").unwrap();
+        let state = Arc::new(StudioAppState::new(dir.path().join("data")));
+        *state.workspace.lock().unwrap() = WorkspaceState::Directory {
+            project_root: workspace,
+            worldbook_path: book,
+            project_name: "test".into(),
+            readonly: false,
+            readonly_reason: None,
+        };
+        let expected = workspace::sha256_bytes(b"original");
+        let ready = Arc::new(Barrier::new(2));
+        let writers = ["first", "second"].map(|value| {
+            let state = Arc::clone(&state);
+            let ready = Arc::clone(&ready);
+            let expected = expected.clone();
+            std::thread::spawn(move || {
+                ready.wait();
+                state.with_project_write(0, |ws| {
+                    let (root, book) = require_writable_dir(&ws)?;
+                    write_text_file(
+                        &root,
+                        &book,
+                        "原稿.txt",
+                        value,
+                        Some(&expected),
+                        WriteAccess::default(),
+                    )
+                })
+            })
+        });
+        let results = writers.map(|writer| writer.join().unwrap());
+        assert_eq!(results.iter().filter(|r| r.is_ok()).count(), 1);
+        assert_eq!(
+            results.iter().find_map(|r| r.as_ref().err()).unwrap().code,
+            "file.conflict"
+        );
+        let (_, sha) = results.into_iter().find_map(Result::ok).unwrap();
+        assert_eq!(workspace::sha256_bytes(&std::fs::read(path).unwrap()), sha);
+
+        state.workspace_epoch.fetch_add(1, Ordering::Release);
+        let stale = state
+            .with_project_write(0, |_| -> Result<(), AppError> {
+                panic!("stale write must not start");
+            })
+            .unwrap_err();
+        assert_eq!(stale.code, "workspace.changed");
+    }
 
     #[test]
     fn card_readonly_mode_rejects_snapshot_and_rollback_with_403() {

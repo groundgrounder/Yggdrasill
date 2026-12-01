@@ -162,9 +162,30 @@ function normalizeDialogResult(result: string | string[] | null): string | null 
   return result;
 }
 
-function joinOutputPath(baseDir: string, fileName: string): string {
-  const trimmed = baseDir.replace(/[\\/]+$/, '');
-  return `${trimmed}/dist/${fileName}`;
+function isWindowsPath(path: string): boolean {
+  return /^[a-z]:[\\/]|^[\\/]{2}[^\\/]/i.test(path);
+}
+
+function joinOutputPath(baseDir: string, relativePath: string): string {
+  const windows = isWindowsPath(baseDir);
+  const separator = windows ? '\\' : '/';
+  const base = baseDir.replace(/[\\/]+$/, '');
+  const rest = windows ? relativePath.replace(/\//g, '\\') : relativePath;
+  return `${base}${separator}${rest}`;
+}
+
+function resolvePackOutputPath(baseDir: string, outputPath: string | undefined, fileName: string): string {
+  const requested = outputPath?.trim();
+  if (!requested) return joinOutputPath(baseDir, `dist/${fileName}`);
+  if (isWindowsPath(baseDir)) {
+    if (isWindowsPath(requested)) return requested;
+    if (/^[a-z]:|^[\\/]/i.test(requested)) {
+      throw new StudioBridgeError('请输入绝对路径或相对于项目的路径', 400, 'pack.invalid_output');
+    }
+  } else if (requested.startsWith('/')) {
+    return requested;
+  }
+  return joinOutputPath(baseDir, requested);
 }
 
 export function createTauriStudioBridge(): StudioBridge {
@@ -173,6 +194,7 @@ export function createTauriStudioBridge(): StudioBridge {
   const fileChangeHandlers = new Set<(paths: string[]) => void>();
   let fileWatchListenPromise: Promise<UnlistenFn> | null = null;
   let workspaceChain: Promise<void> = Promise.resolve();
+  let needsFullReload = false;
 
   const ptyDataHandlers = new Map<string, Set<(data: string) => void>>();
   const ptyExitHandlers = new Map<string, Set<(code: number) => void>>();
@@ -183,6 +205,7 @@ export function createTauriStudioBridge(): StudioBridge {
   async function reloadDirectoryBundle(): Promise<void> {
     const bundle = await invokeTyped<RustWorkspaceBundle>('studio_read_workspace_bundle');
     engine.loadDirectoryBundle(bundle);
+    needsFullReload = false;
   }
 
   async function hydrateFromOpenedMeta(meta: RustOpenedWorkspaceMeta): Promise<WorkspaceInfo> {
@@ -222,18 +245,33 @@ export function createTauriStudioBridge(): StudioBridge {
   function scheduleRefreshOnWatch(paths: string[]): void {
     void queueWorkspaceOperation(async () => {
       if (engine.getMode() !== 'directory') return;
-      if (paths.length > 0 && paths.length <= 64) {
-        const batch = await invokeTyped<RustChangedFilesBatch>('studio_read_changed_files', {paths});
-        if (!batch.requiresFullReload) {
-          const {changed, changedPaths} = engine.applyChangedFiles(batch);
-          if (!changed) return;
-          for (const handler of fileChangeHandlers) handler(changedPaths);
+      let changedPaths: string[] = [];
+      try {
+        if (!needsFullReload && paths.length > 0 && paths.length <= 64) {
+          const batch = await invokeTyped<RustChangedFilesBatch>('studio_read_changed_files', {paths});
+          if (!batch.requiresFullReload) {
+            const result = engine.applyChangedFiles(batch);
+            if (!result.changed) return;
+            changedPaths = result.changedPaths;
+          } else {
+            await reloadDirectoryBundle();
+          }
+        } else {
+          await reloadDirectoryBundle();
+        }
+      } catch {
+        await new Promise(resolve => setTimeout(resolve, 350));
+        try {
+          await reloadDirectoryBundle();
+        } catch (error) {
+          needsFullReload = true;
+          engine.invalidateCaches();
+          console.warn('工作区监听刷新失败', toBridgeError(error).code);
           return;
         }
       }
-      await reloadDirectoryBundle();
-      for (const handler of fileChangeHandlers) handler([]);
-    }).catch(() => undefined);
+      for (const handler of fileChangeHandlers) handler(changedPaths);
+    }).catch(error => console.warn('工作区监听通知失败', toBridgeError(error).code));
   }
 
   function ensureFileWatcherListener() {
@@ -480,24 +518,25 @@ export function createTauriStudioBridge(): StudioBridge {
     inspectThemes: async (): Promise<ThemeInspectionResult> => engine.inspectThemes(),
 
     // 基于 esbuild-wasm 的零 Node 一键打包 + Rust 原子落盘
-    async packCard(options: PackCardOptions = {}): Promise<PackCardResult> {
-      const packed = await engine.packCardInMemory(options);
-      const diskRoot = engine.getDiskProjectRoot();
-      const targetOutput =
-        options.outputPath?.trim() ||
-        (diskRoot ? joinOutputPath(diskRoot, packed.defaultFileName) : packed.defaultFileName);
-      const written = await invokeTyped<RustWritePackOutputResult>('studio_write_pack_output', {
-        outputPath: targetOutput,
-        content: packed.cardJsonText,
+    packCard(options: PackCardOptions = {}): Promise<PackCardResult> {
+      return queueWorkspaceOperation(async () => {
+        const packed = await engine.packCardInMemory(options);
+        const diskRoot = engine.getDiskProjectRoot();
+        if (!diskRoot) throw new StudioBridgeError('当前尚未打开目录工作区', 400, 'workspace.not_directory');
+        const targetOutput = resolvePackOutputPath(diskRoot, options.outputPath, packed.defaultFileName);
+        const written = await invokeTyped<RustWritePackOutputResult>('studio_write_pack_output', {
+          outputPath: targetOutput,
+          content: packed.cardJsonText,
+        });
+        return {
+          ok: true,
+          outputPath: written.outputPath,
+          manifest: packed.manifest,
+          scriptChars: packed.scriptChars,
+          worldbookFiles: packed.worldbookFiles,
+          programFiles: packed.programFiles,
+        };
       });
-      return {
-        ok: true,
-        outputPath: written.outputPath,
-        manifest: packed.manifest,
-        scriptChars: packed.scriptChars,
-        worldbookFiles: packed.worldbookFiles,
-        programFiles: packed.programFiles,
-      };
     },
 
     // Rust 安全读取成品卡字节 -> 纯静态 JS 校验解包 -> Rust 原子落盘
@@ -508,31 +547,34 @@ export function createTauriStudioBridge(): StudioBridge {
       if (!params?.outputDir?.trim()) {
         throw new StudioBridgeError('请提供解包输出目录', 400, 'unpack.missing_output');
       }
-      const cardBytes = await invokeTyped<RustCardBytesResult>('studio_read_card_bytes', {
-        path: params.cardPath.trim(),
+      return queueWorkspaceOperation(async () => {
+        const cardBytes = await invokeTyped<RustCardBytesResult>('studio_read_card_bytes', {
+          path: params.cardPath.trim(),
+        });
+        const bytes = Buffer.from(cardBytes.base64, 'base64');
+        const prepared = await prepareUnpackFromCardBytes(bytes, cardBytes.path);
+        const written = await invokeTyped<RustWriteUnpackedFilesResult>(
+          'studio_write_unpacked_files',
+          {
+            cardPath: cardBytes.path,
+            outputDir: params.outputDir.trim(),
+            files: prepared.files,
+            force: params.force === true,
+          },
+        );
+        return {
+          ok: true,
+          outputDir: written.outputDir,
+          format: prepared.format,
+          cardInfo: prepared.cardInfo,
+          worldbookFiles: prepared.worldbookFiles,
+          hasSettings: prepared.hasSettings,
+          themeCount: prepared.themeCount,
+          hasCover: prepared.hasCover,
+          worldbookHash: prepared.worldbookHash,
+          writtenFiles: written.writtenFiles,
+        };
       });
-      const bytes = Buffer.from(cardBytes.base64, 'base64');
-      const prepared = await prepareUnpackFromCardBytes(bytes, cardBytes.path);
-      const written = await invokeTyped<RustWriteUnpackedFilesResult>(
-        'studio_write_unpacked_files',
-        {
-          outputDir: params.outputDir.trim(),
-          files: prepared.files,
-          force: params.force === true,
-        },
-      );
-      return {
-        ok: true,
-        outputDir: written.outputDir,
-        format: prepared.format,
-        cardInfo: prepared.cardInfo,
-        worldbookFiles: prepared.worldbookFiles,
-        hasSettings: prepared.hasSettings,
-        themeCount: prepared.themeCount,
-        hasCover: prepared.hasCover,
-        worldbookHash: prepared.worldbookHash,
-        writtenFiles: written.writtenFiles,
-      };
     },
 
     // 原生新建项目脚手架（100% 对齐 cli/init.mjs）

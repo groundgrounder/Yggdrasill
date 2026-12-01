@@ -1,7 +1,6 @@
 // 零 Node 依赖内嵌纯 JS 域引擎：
 // 基于内存虚拟 FS 与精准浏览器垫片，直接复用根仓 checker/、view/data.mjs、core/、adapter/ 全部能力。
 import {Buffer} from '../shims/buffer';
-import * as posixPath from '../shims/path';
 import {checkWorldbook} from '../../../checker/index.mjs';
 import {whatIf} from '../../../core/what-if.mjs';
 import {previewContext, ContextError} from '../../../core/context-preview.mjs';
@@ -94,6 +93,7 @@ export interface RustWorkspaceBundle extends WorkspaceFlags {
   files: RustBundleFileEntry[];
   directories?: string[];
   referenceDocs?: RustBundleFileEntry[];
+  authorAuxFiles?: RustBundleFileEntry[];
 }
 
 export interface UnpackedFileWritePayload {
@@ -385,18 +385,24 @@ function extractLineNumber(text: unknown): number | null {
   return null;
 }
 
-function mapIssueToProjectPath(issueFile: unknown): string | null {
-  if (typeof issueFile !== 'string' || !issueFile || issueFile === '.') return null;
-  const clean = issueFile.replace(/\\/g, '/').replace(/^\.\//, '');
-  if (
-    clean === '卡面.yaml' ||
-    clean === 'yggdrasill.yaml' ||
-    clean.startsWith('外观/') ||
-    clean.startsWith('世界书/')
-  ) {
-    return clean;
+export function diskBasename(path: string): string {
+  return path.split(/[\\/]+/).filter(Boolean).at(-1) ?? '';
+}
+
+export function isAuthorAuxPath(path: string): boolean {
+  return path === '作者资料/暂存/暂存清单.yaml'
+    || /^作者资料\/出处\/[^./\\][^/\\]*\.yaml$/u.test(path);
+}
+
+function mapIssueToProjectPath(issueFile: unknown, files: ReadonlyMap<string, string>): string | null {
+  if (typeof issueFile !== 'string') return null;
+  const clean = issueFile.replace(/\\/g, '/').replace(/^\.\//, '').replace(/#\d+$/, '');
+  if (clean === '卡面.yaml' || clean === 'yggdrasill.yaml' || clean.startsWith('外观/') || clean.startsWith('世界书/')) {
+    return files.has(clean) ? clean : null;
   }
-  return `世界书/${clean}`;
+  if (clean.startsWith('作者资料/') || clean.startsWith('世界树文档/')) return null;
+  const worldbookPath = `世界书/${clean}`;
+  return files.has(worldbookPath) ? worldbookPath : null;
 }
 
 function createSingleCardMemFs(cardPath: string, cardBytes: Uint8Array) {
@@ -560,6 +566,7 @@ interface ActiveWorkspace {
   cardThemes: Array<Record<string, any>>;
   bundleTemplates: Record<string, string> | null;
   filesMap: Map<string, string>;
+  authorAuxMap: ReadonlyMap<string, string>;
   shaMap: Map<string, string>;
   directories: Set<string>;
   referenceDocsMap: Map<string, string>;
@@ -626,6 +633,9 @@ export class StudioEngine {
   private rebuildDirectoryMemFs(ws: ActiveWorkspace): void {
     const memFiles: Record<string, string> = {};
     for (const [relPath, text] of ws.filesMap.entries()) {
+      memFiles[`${RUNTIME_ROOT}/${relPath}`] = text;
+    }
+    for (const [relPath, text] of ws.authorAuxMap) {
       memFiles[`${RUNTIME_ROOT}/${relPath}`] = text;
     }
     const mem = createCardMemFs(memFiles);
@@ -739,7 +749,8 @@ export class StudioEngine {
     const filesMap = new Map<string, string>();
     const shaMap = new Map<string, string>();
     for (const entry of bundle.files) {
-      if (entry.path.startsWith('世界树文档/')) continue;
+      if (entry.path !== '卡面.yaml' && entry.path !== 'yggdrasill.yaml'
+        && !entry.path.startsWith('世界书/') && !entry.path.startsWith('外观/')) continue;
       filesMap.set(entry.path, entry.content);
       shaMap.set(entry.path, entry.sha256);
     }
@@ -752,6 +763,10 @@ export class StudioEngine {
       if (!doc.path.startsWith('世界树文档/')) continue;
       referenceDocsMap.set(doc.path, doc.content);
       referenceDocsShaMap.set(doc.path, doc.sha256);
+    }
+    const authorAuxMap = new Map<string, string>();
+    for (const entry of bundle.authorAuxFiles ?? []) {
+      if (isAuthorAuxPath(entry.path)) authorAuxMap.set(entry.path, entry.content);
     }
     const ws: ActiveWorkspace = {
       mode: 'directory',
@@ -769,6 +784,7 @@ export class StudioEngine {
       cardThemes: [],
       bundleTemplates: null,
       filesMap,
+      authorAuxMap,
       shaMap,
       directories,
       referenceDocsMap,
@@ -847,7 +863,7 @@ export class StudioEngine {
 
     this.active = {
       mode: 'card',
-      projectName: inspected.cardInfo.名称 || posixPath.basename(cardPath),
+      projectName: inspected.cardInfo.名称 || diskBasename(cardPath),
       projectRootDisk: cardPath,
       worldbookPathDisk: virtualWorldbookPath,
       virtualProjectRoot,
@@ -861,6 +877,7 @@ export class StudioEngine {
       cardThemes,
       bundleTemplates,
       filesMap,
+      authorAuxMap: new Map(),
       shaMap,
       directories: new Set(),
       referenceDocsMap: new Map(),
@@ -966,9 +983,11 @@ export class StudioEngine {
 
   private async detectYamlErrorLine(
     fs: ActiveWorkspace['dataFs'],
-    issueItem: {规则?: string; 说明?: string},
+    issueItem: {规则?: string; 说明?: string; 文件?: string},
     projectPath: string | null,
   ): Promise<number | null> {
+    const fromPath = typeof issueItem.文件 === 'string' ? /#([1-9]\d*)$/.exec(issueItem.文件) : null;
+    if (projectPath && fromPath) return Number(fromPath[1]);
     const fromMsg = extractLineNumber(issueItem.说明);
     if (fromMsg !== null) return fromMsg;
     if (!projectPath || !String(issueItem.规则 ?? '').includes('YAML')) return null;
@@ -1003,7 +1022,7 @@ export class StudioEngine {
 
     const combined: CheckIssue[] = await Promise.all(
       [...rawResult.errors, ...rawResult.hints].map(async item => {
-        const projectPath = mapIssueToProjectPath(item.文件);
+        const projectPath = mapIssueToProjectPath(item.文件, ws.filesMap);
         const line = await this.detectYamlErrorLine(fs, item, projectPath);
         return {
           级别: item.级别,
@@ -1049,11 +1068,11 @@ export class StudioEngine {
     const rootDisplay =
       ws.mode === 'card'
         ? ws.virtualProjectRoot
-        : posixPath.basename(ws.projectRootDisk) || ws.projectName;
+        : diskBasename(ws.projectRootDisk) || ws.projectName;
     const wbDisplay =
       ws.mode === 'card'
         ? ws.virtualWorldbookPath
-        : `${rootDisplay}/${posixPath.basename(ws.worldbookPathDisk) || '世界书'}`;
+        : `${rootDisplay}/${diskBasename(ws.worldbookPathDisk) || '世界书'}`;
 
     return {
       mode: ws.mode,
@@ -1444,9 +1463,11 @@ export class StudioEngine {
         'pack.readonly',
       );
     }
+    const filesMap = new Map(ws.filesMap);
     const {packWorkspaceWithWasm} = await import('./wasmPack');
     return packWorkspaceWithWasm({
-      filesMap: ws.filesMap,
+      filesMap,
+      authorAuxMap: ws.authorAuxMap,
       compatible: options.compatible,
       assets: assetsOverride,
     });
