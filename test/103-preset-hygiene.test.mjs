@@ -41,6 +41,12 @@ const ANTI_CLICHE_IDS = [
   'ygg-cliche-custom',
 ];
 
+const POV_IDS = [
+  'ygg-pov-third',
+  'ygg-pov-second',
+  'ygg-pov-first',
+];
+
 const EXPECTED_TAIL_IDS = [
   'ygg-sep-tail',
   'ygg-length-auto',
@@ -261,4 +267,54 @@ test('YG-PRESET-01-5：单一职责命名（无「与」）、零正文标签污
     /指节泛白|喉结滚动|空气凝固|瞳孔地震/u,
     'ygg-cliche-reaction 应采用正向引导，严禁枚举具体八股套词以防粉红大象效应',
   );
+});
+
+test('YG-PRESET-02-1：人称模块默认关闭、位于静态缓存区且具备玩家身份唯一锚定与非玩家人物隔离', async () => {
+  const {data} = await loadPreset();
+  const order = data.prompt_order.find(entry => entry.character_id === 100001).order;
+  const promptMap = new Map(data.prompts.map(item => [item.identifier, item]));
+  const orderMap = new Map(order.map(item => [item.identifier, item]));
+  const indexMap = new Map(order.map((item, idx) => [item.identifier, idx]));
+
+  const firstMarkerIdx = indexMap.get('worldInfoBefore');
+  const sepPovIdx = indexMap.get('ygg-sep-pov');
+  const sepStyleIdx = indexMap.get('ygg-sep-style');
+  assert.ok(
+    sepPovIdx !== undefined && sepStyleIdx !== undefined && sepPovIdx < sepStyleIdx && sepStyleIdx < firstMarkerIdx,
+    '人称分组应位于 worldInfoBefore 之前的静态缓存区',
+  );
+
+  for (const id of POV_IDS) {
+    const idx = indexMap.get(id);
+    const item = promptMap.get(id);
+    assert.ok(idx !== undefined && item, `缺少人称模块：${id}`);
+    assert.equal(orderMap.get(id)?.enabled, false, `人称模块 ${id} 必须默认关闭`);
+    assert.ok(
+      idx > sepPovIdx && idx < sepStyleIdx && idx < firstMarkerIdx,
+      `人称模块 ${id} 应位于人称静态缓存区且在 worldInfoBefore 之前`,
+    );
+
+    const content = item.content.trim();
+    assert.ok(content.length > 0, `人称模块 ${id} 正文不能为空`);
+    assert.ok(content.includes('<在场角色>'), `${id} 应显式引用 <在场角色> 区块以认领玩家角色`);
+    assert.ok(content.includes('角色组ID: 玩家'), `${id} 应显式锚定「角色组ID: 玩家」`);
+    assert.ok(content.includes('玩家扮演: true'), `${id} 应显式锚定「玩家扮演: true」`);
+    assert.match(content, /若无则以用户人设为准/u, `${id} 在无世界树标签时应回退用户人设`);
+    assert.match(content, /其余(?:所有)?在场人物/u, `${id} 应显式隔离其余在场人物`);
+    assert.match(content, /无论在原作中是否为主角/u, `${id} 应显式排除原著主角先验混淆`);
+  }
+
+  const thirdContent = promptMap.get('ygg-pov-third').content;
+  assert.match(thirdContent, /第三人称有限视角/u, 'ygg-pov-third 应保持第三人称有限视角');
+  assert.match(thirdContent, /按各自独立身份描写，不与玩家角色混淆/u, 'ygg-pov-third 应显式隔离其余人物与玩家角色');
+
+  const secondContent = promptMap.get('ygg-pov-second').content;
+  assert.match(secondContent, /仅以「你」唯一指代当前由玩家控制的角色/u, 'ygg-pov-second 应限定「你」唯一指代玩家角色');
+  assert.match(secondContent, /一律以姓名或第三人称「他\/她」叙述/u, 'ygg-pov-second 应要求其余人物用姓名或第三人称「他/她」称呼');
+  assert.match(secondContent, /严格区分其与「你」的身份、记忆与视角/u, 'ygg-pov-second 应要求严格区分身份、记忆与视角');
+
+  const firstContent = promptMap.get('ygg-pov-first').content;
+  assert.match(firstContent, /仅以「我」唯一指代当前由玩家控制的角色/u, 'ygg-pov-first 应限定「我」唯一指代玩家角色');
+  assert.match(firstContent, /一律以姓名或第三人称「他\/她」叙述/u, 'ygg-pov-first 应要求其余人物用姓名或第三人称「他/她」称呼');
+  assert.match(firstContent, /严格区分其与「我」的身份与记忆/u, 'ygg-pov-first 应要求严格区分身份与记忆');
 });
