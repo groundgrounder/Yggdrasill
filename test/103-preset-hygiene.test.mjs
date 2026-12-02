@@ -1,6 +1,8 @@
 import {test, assert, fs, path, project} from './helpers.mjs';
+import {slugifyHeading} from '../scripts/check-docs.mjs';
 
 const PRESET_PATH = path.join(project, 'presets', 'yggdrasill.json');
+const PRESET_README_PATH = path.join(project, 'presets', 'README.md');
 
 const STANDARD_MARKERS = [
   'worldInfoBefore',
@@ -15,15 +17,18 @@ const STANDARD_MARKERS = [
 
 const DEFAULT_ENABLED_CUSTOM = [
   'main',
+  'ygg-world-truth',
   'ygg-player-boundary',
   'ygg-npc-agency',
   'ygg-prose-craft',
+  'ygg-tail-anchor',
   'ygg-length-auto',
 ];
 
 const SEPARATORS = [
   'ygg-sep-interact',
   'ygg-sep-anti-cliche',
+  'ygg-sep-plot',
   'ygg-sep-pace',
   'ygg-sep-dialogue',
   'ygg-sep-pov',
@@ -34,11 +39,24 @@ const SEPARATORS = [
   'ygg-sep-extra',
 ];
 
+const INTERACT_IDS = [
+  'ygg-player-bridge',
+  'ygg-no-paraphrase',
+  'ygg-no-repeat',
+  'ygg-romance-restraint',
+  'ygg-ensemble-cast',
+];
+
 const ANTI_CLICHE_IDS = [
   'ygg-cliche-syntax',
   'ygg-cliche-reaction',
   'ygg-cliche-ornament',
-  'ygg-cliche-custom',
+  'ygg-cliche-ending',
+];
+
+const PLOT_IDS = [
+  'ygg-plot-guided',
+  'ygg-plot-sandbox',
 ];
 
 const POV_IDS = [
@@ -47,19 +65,51 @@ const POV_IDS = [
   'ygg-pov-first',
 ];
 
+const REMOVED_PLACEHOLDER_IDS = [
+  'ygg-cliche-custom',
+  'ygg-style-custom',
+  'ygg-custom-note',
+];
+
 const EXPECTED_TAIL_IDS = [
+  'ygg-tail-anchor',
   'ygg-sep-tail',
   'ygg-length-auto',
   'ygg-length-short',
   'ygg-length-long',
   'ygg-sep-extra',
   'ygg-thinking-guide',
-  'ygg-custom-note',
 ];
 
 async function loadPreset() {
   const raw = await fs.readFile(PRESET_PATH, 'utf8');
   return {raw, data: JSON.parse(raw)};
+}
+
+function collectMarkdownAnchors(text) {
+  const anchors = new Set();
+  const seen = new Map();
+  let inFence = false;
+  for (const line of text.split(/\r?\n/)) {
+    if (/^\s*(?:`{3,}|~{3,})/.test(line)) {
+      inFence = !inFence;
+      continue;
+    }
+    if (inFence) continue;
+    const match = line.match(/^#{1,6}\s+(.+?)\s*$/);
+    if (!match) continue;
+    const heading = match[1].replace(/\s+#+\s*$/, '');
+    const base = slugifyHeading(heading);
+    let count = seen.get(base) ?? 0;
+    let slug = count === 0 ? base : `${base}-${count}`;
+    while (anchors.has(slug)) {
+      count += 1;
+      slug = `${base}-${count}`;
+    }
+    seen.set(base, count + 1);
+    anchors.add(slug);
+  }
+  return anchors;
 }
 
 test('YG-PRESET-01-1：JSON 合法性、顶层安全采样参数与零第三方插件扩展', async () => {
@@ -117,7 +167,7 @@ test('YG-PRESET-01-2：prompts 与 prompt_order 严格 1:1 一致且结构合规
   assert.equal(new Set(promptIds).size, promptIds.length, 'prompts 中 identifier 不得重复');
   assert.equal(new Set(orderIds).size, orderIds.length, 'prompt_order 中 identifier 不得重复');
   assert.deepEqual(orderIds, promptIds, 'prompt_order 与 prompts 必须 1:1 严格对齐');
-  assert.equal(promptIds.length, 51, '总条目数应为 51（8 Marker + 1 说明 + 10 分隔条 + 32 模块）');
+  assert.equal(promptIds.length, 55, '总条目数应为 55（8 Marker + 1 说明 + 11 分隔条 + 35 模块）');
 
   const markerSet = new Set(STANDARD_MARKERS);
   for (const item of data.prompts) {
@@ -174,19 +224,36 @@ test('YG-PRESET-01-3：标准 Marker 完整且缓存静态区/尾部近因区分
     }
   }
 
+  const tailAnchorIdx = indexMap.get('ygg-tail-anchor');
+  const sepTailIdx = indexMap.get('ygg-sep-tail');
+  assert.equal(tailAnchorIdx, chatHistoryIdx + 1, 'ygg-tail-anchor 必须紧跟在 chatHistory 之后');
+  assert.ok(tailAnchorIdx < sepTailIdx, 'ygg-tail-anchor 必须位于 ygg-sep-tail 之前');
+
+  const sepInteractIdx = indexMap.get('ygg-sep-interact');
   const sepAntiClicheIdx = indexMap.get('ygg-sep-anti-cliche');
+  const sepPlotIdx = indexMap.get('ygg-sep-plot');
   const sepPaceIdx = indexMap.get('ygg-sep-pace');
-  const romanceIdx = indexMap.get('ygg-romance-restraint');
-  assert.ok(romanceIdx < sepAntiClicheIdx && sepAntiClicheIdx < sepPaceIdx, '去八股分组应位于情感克制之后、节奏之前');
+  assert.ok(
+    sepInteractIdx < sepAntiClicheIdx && sepAntiClicheIdx < sepPlotIdx && sepPlotIdx < sepPaceIdx,
+    '静态可选分组顺序应为：互动微调 → 去八股 → 剧情导向 → 节奏',
+  );
+
+  for (const id of INTERACT_IDS) {
+    const idx = indexMap.get(id);
+    assert.ok(idx !== undefined, `缺少互动微调条目：${id}`);
+    assert.ok(idx > sepInteractIdx && idx < sepAntiClicheIdx && idx < firstMarkerIdx, `互动微调条目 ${id} 应位于互动微调静态分区`);
+    assert.equal(orderMap.get(id)?.enabled, false, `互动微调条目 ${id} 必须默认关闭`);
+  }
+
   for (const id of ANTI_CLICHE_IDS) {
     const idx = indexMap.get(id);
     assert.ok(idx !== undefined, `缺少去八股条目：${id}`);
-    assert.ok(idx > sepAntiClicheIdx && idx < sepPaceIdx && idx < firstMarkerIdx, `去八股条目 ${id} 应位于去八股静态分区且在 worldInfoBefore 之前`);
+    assert.ok(idx > sepAntiClicheIdx && idx < sepPlotIdx && idx < firstMarkerIdx, `去八股条目 ${id} 应位于去八股静态分区且在剧情导向之前`);
     assert.equal(orderMap.get(id)?.enabled, false, `去八股条目 ${id} 必须默认关闭`);
   }
 });
 
-test('YG-PRESET-01-4：默认启用严格限于 5 条核心模块、总字数 180–360 且说明与分隔条全关', async () => {
+test('YG-PRESET-01-4：默认启用严格限于 7 条核心模块、总字数 260–480、零空占位且说明与分隔条全关', async () => {
   const {data} = await loadPreset();
   const order = data.prompt_order.find(entry => entry.character_id === 100001).order;
   const promptMap = new Map(data.prompts.map(item => [item.identifier, item]));
@@ -197,7 +264,7 @@ test('YG-PRESET-01-4：默认启用严格限于 5 条核心模块、总字数 18
     .filter(item => !markerSet.has(item.identifier) && item.enabled === true)
     .map(item => item.identifier);
 
-  assert.deepEqual(enabledCustom, DEFAULT_ENABLED_CUSTOM, '默认启用的非 Marker 条目必须严格为 5 条核心模块');
+  assert.deepEqual(enabledCustom, DEFAULT_ENABLED_CUSTOM, '默认启用的非 Marker 条目必须严格为 7 条核心模块');
 
   let totalChars = 0;
   for (const id of enabledCustom) {
@@ -206,12 +273,21 @@ test('YG-PRESET-01-4：默认启用严格限于 5 条核心模块、总字数 18
     totalChars += content.length;
   }
   assert.ok(
-    totalChars >= 180 && totalChars <= 360,
-    `默认启用自定义模块正文总字数应在 180..360 之间，实际为 ${totalChars}`,
+    totalChars >= 260 && totalChars <= 480,
+    `默认启用自定义模块正文总字数应在 260..480 之间，实际为 ${totalChars}`,
   );
 
   assert.equal(orderMap.get('ygg-readme')?.enabled, false, 'ygg-readme 必须默认关闭');
-  assert.ok(promptMap.get('ygg-readme').content.trim().length > 0, 'ygg-readme 应包含说明正文');
+  const readmeContent = promptMap.get('ygg-readme').content.trim();
+  assert.ok(readmeContent.length > 0, 'ygg-readme 应包含说明正文');
+  assert.match(readmeContent, /7 条核心提示/u, 'ygg-readme 应写明默认开启 7 条核心提示');
+  for (const coreName of ['主提示：叙述者', '事实防剧透', '玩家主权', '角色自主', '自然白描', '尾部稳态锚点', '字数：自适应']) {
+    assert.ok(readmeContent.includes(coreName), `ygg-readme 应列出默认核心模块「${coreName}」`);
+  }
+  assert.match(readmeContent, /顺接玩家动作.*关闭「玩家主权」/u, 'ygg-readme 应提示顺接玩家动作与玩家主权互斥');
+  assert.match(readmeContent, /剧情导向.*节奏.*对白.*人称.*文风.*尺度.*语言.*字数/u, 'ygg-readme 应列出全部 8 组单选分组');
+  assert.match(readmeContent, /不含空占位/u, 'ygg-readme 应注明不含空占位条目');
+  assert.match(readmeContent, /不捆绑正则/u, 'ygg-readme 应注明不捆绑正则');
 
   const actualSeps = data.prompts.filter(item => item.identifier.startsWith('ygg-sep-')).map(item => item.identifier);
   assert.deepEqual(actualSeps, SEPARATORS, '视觉分隔条列表应与规范一致');
@@ -220,9 +296,17 @@ test('YG-PRESET-01-4：默认启用严格限于 5 条核心模块、总字数 18
     assert.equal(promptMap.get(id).content, '', `分隔条 ${id} 正文必须为空字符串`);
   }
 
-  for (const blankId of ['ygg-style-custom', 'ygg-cliche-custom', 'ygg-custom-note']) {
-    assert.equal(orderMap.get(blankId)?.enabled, false, `留空扩展位 ${blankId} 必须默认关闭`);
-    assert.equal(promptMap.get(blankId).content, '', `留空扩展位 ${blankId} 正文应为空字符串`);
+  for (const removedId of REMOVED_PLACEHOLDER_IDS) {
+    assert.equal(promptMap.has(removedId), false, `空占位条目 ${removedId} 必须从 prompts 彻底移除`);
+    assert.equal(orderMap.has(removedId), false, `空占位条目 ${removedId} 必须从 prompt_order 彻底移除`);
+  }
+
+  for (const item of data.prompts) {
+    if (markerSet.has(item.identifier) || item.identifier.startsWith('ygg-sep-')) continue;
+    assert.ok(
+      item.content.trim().length > 0,
+      `零空占位红线：非分隔条、非 Marker 条目 ${item.identifier} 必须含实质正文内容`,
+    );
   }
 });
 
@@ -269,7 +353,7 @@ test('YG-PRESET-01-5：单一职责命名（无「与」）、零正文标签污
   );
 });
 
-test('YG-PRESET-02-1：人称模块默认关闭、位于静态缓存区且具备玩家身份唯一锚定与非玩家人物隔离', async () => {
+test('YG-PRESET-02-1：人称模块默认关闭、位于静态缓存区且同步 YG-ROUTE-02 玩家身份唯一锚定与非玩家隔离', async () => {
   const {data} = await loadPreset();
   const order = data.prompt_order.find(entry => entry.character_id === 100001).order;
   const promptMap = new Map(data.prompts.map(item => [item.identifier, item]));
@@ -296,9 +380,11 @@ test('YG-PRESET-02-1：人称模块默认关闭、位于静态缓存区且具备
 
     const content = item.content.trim();
     assert.ok(content.length > 0, `人称模块 ${id} 正文不能为空`);
+    assert.ok(content.includes('<世界状态>'), `${id} 应显式引用 <世界状态> 区块`);
+    assert.ok(content.includes('玩家角色'), `${id} 应显式锚定 <世界状态> 的「玩家角色」`);
     assert.ok(content.includes('<在场角色>'), `${id} 应显式引用 <在场角色> 区块以认领玩家角色`);
-    assert.ok(content.includes('角色组ID: 玩家'), `${id} 应显式锚定「角色组ID: 玩家」`);
     assert.ok(content.includes('玩家扮演: true'), `${id} 应显式锚定「玩家扮演: true」`);
+    assert.ok(content.includes('角色组ID: 玩家'), `${id} 应兼容旧卡「角色组ID: 玩家」`);
     assert.match(content, /若无则以用户人设为准/u, `${id} 在无世界树标签时应回退用户人设`);
     assert.match(content, /其余(?:所有)?在场人物/u, `${id} 应显式隔离其余在场人物`);
     assert.match(content, /无论在原作中是否为主角/u, `${id} 应显式排除原著主角先验混淆`);
@@ -317,4 +403,173 @@ test('YG-PRESET-02-1：人称模块默认关闭、位于静态缓存区且具备
   assert.match(firstContent, /仅以「我」唯一指代当前由玩家控制的角色/u, 'ygg-pov-first 应限定「我」唯一指代玩家角色');
   assert.match(firstContent, /一律以姓名或第三人称「他\/她」叙述/u, 'ygg-pov-first 应要求其余人物用姓名或第三人称「他/她」称呼');
   assert.match(firstContent, /严格区分其与「我」的身份与记忆/u, 'ygg-pov-first 应要求严格区分身份与记忆');
+});
+
+test('YG-PRESET-03-1：稳态双锚定（main、ygg-world-truth 与 ygg-tail-anchor）位置与语义合规', async () => {
+  const {data} = await loadPreset();
+  const order = data.prompt_order.find(entry => entry.character_id === 100001).order;
+  const promptMap = new Map(data.prompts.map(item => [item.identifier, item]));
+  const orderMap = new Map(order.map(item => [item.identifier, item]));
+  const indexMap = new Map(order.map((item, idx) => [item.identifier, idx]));
+
+  const firstMarkerIdx = indexMap.get('worldInfoBefore');
+  const chatHistoryIdx = indexMap.get('chatHistory');
+  const sepTailIdx = indexMap.get('ygg-sep-tail');
+
+  const mainItem = promptMap.get('main');
+  assert.ok(mainItem && orderMap.get('main')?.enabled === true, 'main 必须存在且默认开启');
+  assert.match(mainItem.content, /简体中文.*纯剧情正文/u, 'main 应明确简体中文纯剧情正文');
+  assert.match(mainItem.content, /仅输出故事内容/u, 'main 应限定仅输出故事内容');
+  assert.match(mainItem.content, /不附带行动选项、章节标题、元数据或额外说明/u, 'main 应收紧纯正文输出硬边界');
+
+  const truthItem = promptMap.get('ygg-world-truth');
+  assert.ok(truthItem && orderMap.get('ygg-world-truth')?.enabled === true, 'ygg-world-truth 必须存在且默认开启');
+  assert.ok(indexMap.get('ygg-world-truth') < firstMarkerIdx, 'ygg-world-truth 必须位于静态前缀区');
+  for (const tag of ['<世界状态>', '<在场角色>', '<事件>', '已确认经历']) {
+    assert.ok(truthItem.content.includes(tag), `ygg-world-truth 应显式锚定「${tag}」`);
+  }
+  assert.match(truthItem.content, /剧透/u, 'ygg-world-truth 应明令禁止提前剧透');
+  assert.match(truthItem.content, /不在场人物/u, 'ygg-world-truth 应禁止不在场人物凭空插话');
+
+  const tailAnchor = promptMap.get('ygg-tail-anchor');
+  assert.ok(tailAnchor && orderMap.get('ygg-tail-anchor')?.enabled === true, 'ygg-tail-anchor 必须存在且默认开启');
+  assert.ok(
+    indexMap.get('ygg-tail-anchor') > chatHistoryIdx && indexMap.get('ygg-tail-anchor') < sepTailIdx,
+    'ygg-tail-anchor 必须位于 chatHistory 之后、ygg-sep-tail 之前',
+  );
+  const anchorLen = tailAnchor.content.trim().length;
+  assert.ok(anchorLen >= 40 && anchorLen <= 65, `ygg-tail-anchor 应控制在 40..65 字，实际为 ${anchorLen}`);
+  assert.ok(tailAnchor.content.includes('<世界状态>'), 'ygg-tail-anchor 应复锚 <世界状态>');
+  assert.match(tailAnchor.content, /玩家主权/u, 'ygg-tail-anchor 应复锚玩家主权');
+  assert.match(tailAnchor.content, /不代写玩家决定/u, 'ygg-tail-anchor 应禁止代写玩家决定');
+});
+
+test('YG-PRESET-03-2：「剧情导向」模块位于静态缓存区、默认关闭且准确锚定世界树事件语义', async () => {
+  const {data} = await loadPreset();
+  const order = data.prompt_order.find(entry => entry.character_id === 100001).order;
+  const promptMap = new Map(data.prompts.map(item => [item.identifier, item]));
+  const orderMap = new Map(order.map(item => [item.identifier, item]));
+  const indexMap = new Map(order.map((item, idx) => [item.identifier, idx]));
+
+  const firstMarkerIdx = indexMap.get('worldInfoBefore');
+  const sepPlotIdx = indexMap.get('ygg-sep-plot');
+  const sepPaceIdx = indexMap.get('ygg-sep-pace');
+
+  assert.ok(sepPlotIdx !== undefined && sepPaceIdx !== undefined, '必须包含 ygg-sep-plot 与 ygg-sep-pace');
+  assert.ok(sepPlotIdx < sepPaceIdx && sepPaceIdx < firstMarkerIdx, '剧情导向分组应紧邻节奏分组之前且位于静态缓存区');
+  assert.equal(promptMap.get('ygg-sep-plot').name, '── 剧情导向（单选，默认平衡）──');
+  assert.equal(orderMap.get('ygg-sep-plot')?.enabled, false, 'ygg-sep-plot 必须默认关闭');
+
+  for (const id of PLOT_IDS) {
+    const idx = indexMap.get(id);
+    assert.ok(idx !== undefined && idx > sepPlotIdx && idx < sepPaceIdx, `${id} 应位于剧情导向分组内`);
+    assert.equal(orderMap.get(id)?.enabled, false, `${id} 必须默认关闭`);
+  }
+
+  const guided = promptMap.get('ygg-plot-guided').content;
+  assert.ok(guided.includes('<事件>'), 'ygg-plot-guided 应锚定 <事件>');
+  assert.match(guided, /候选线索.*进行中事件串.*伏笔/u, 'ygg-plot-guided 应衔接候选线索、进行中事件串与未竟伏笔');
+  assert.match(guided, /玩家主权/u, 'ygg-plot-guided 应严守玩家主权');
+  assert.match(guided, /不在玩家表态前替其选定分支/u, 'ygg-plot-guided 不得替玩家选定分支走向');
+
+  const sandbox = promptMap.get('ygg-plot-sandbox').content;
+  assert.ok(sandbox.includes('<事件>'), 'ygg-plot-sandbox 应锚定 <事件>');
+  assert.match(sandbox, /远景世界背景/u, 'ygg-plot-sandbox 应将候选线索与主脉仅作远景世界背景');
+  assert.match(sandbox, /绝不强行拉回主线/u, 'ygg-plot-sandbox 应明令不强行拉回主线');
+  assert.match(sandbox, /偏离原作/u, 'ygg-plot-sandbox 应承接玩家偏离原作的自由演化');
+});
+
+test('YG-PRESET-03-3：新增「多人场面调度」「去总结升华」与强化版「原生思考核对」合规', async () => {
+  const {data} = await loadPreset();
+  const order = data.prompt_order.find(entry => entry.character_id === 100001).order;
+  const promptMap = new Map(data.prompts.map(item => [item.identifier, item]));
+  const orderMap = new Map(order.map(item => [item.identifier, item]));
+  const indexMap = new Map(order.map((item, idx) => [item.identifier, idx]));
+
+  const ensemble = promptMap.get('ygg-ensemble-cast');
+  assert.ok(ensemble && orderMap.get('ygg-ensemble-cast')?.enabled === false, 'ygg-ensemble-cast 必须存在且默认关闭');
+  assert.ok(
+    indexMap.get('ygg-ensemble-cast') > indexMap.get('ygg-sep-interact')
+      && indexMap.get('ygg-ensemble-cast') < indexMap.get('ygg-sep-anti-cliche'),
+    'ygg-ensemble-cast 应位于互动微调分组',
+  );
+  assert.match(ensemble.content, /多人同场/u, 'ygg-ensemble-cast 应聚焦多人同场调度');
+  assert.match(ensemble.content, /不机械轮流点名/u, 'ygg-ensemble-cast 应避免机械轮流点名');
+
+  const ending = promptMap.get('ygg-cliche-ending');
+  assert.ok(ending && orderMap.get('ygg-cliche-ending')?.enabled === false, 'ygg-cliche-ending 必须存在且默认关闭');
+  assert.ok(
+    indexMap.get('ygg-cliche-ending') > indexMap.get('ygg-sep-anti-cliche')
+      && indexMap.get('ygg-cliche-ending') < indexMap.get('ygg-sep-plot'),
+    'ygg-cliche-ending 应位于去八股分组',
+  );
+  assert.match(ending.content, /具体动作、神情、实景或未尽话头/u, 'ygg-cliche-ending 应采用正向收尾引导');
+  assert.doesNotMatch(
+    ending.content,
+    /命运的齿轮|一切才刚刚开始|仿佛预示着/u,
+    'ygg-cliche-ending 应避免枚举具体套话以防粉红大象效应',
+  );
+
+  const thinking = promptMap.get('ygg-thinking-guide');
+  assert.ok(thinking && orderMap.get('ygg-thinking-guide')?.enabled === false, 'ygg-thinking-guide 必须存在且默认关闭');
+  assert.ok(indexMap.get('ygg-thinking-guide') > indexMap.get('ygg-sep-extra'), 'ygg-thinking-guide 应位于附加尾部分组');
+  assert.match(thinking.content, /当前时间地点与在场人物/u, 'ygg-thinking-guide 应核对当前时间地点与在场人物');
+  assert.match(thinking.content, /玩家主权与知情边界/u, 'ygg-thinking-guide 应核对玩家主权与知情边界');
+  assert.match(thinking.content, /剧情导向或自由回应的落点/u, 'ygg-thinking-guide 应核对剧情导向或自由回应落点');
+  assert.match(thinking.content, /正文只输出纯故事内容/u, 'ygg-thinking-guide 应保证正文只输出纯故事内容');
+});
+
+test('YG-PRESET-03-4：presets/README.md 零断链、零禁用词/隐私泄露且与 ygg-readme 口径一致', async () => {
+  const {raw: presetRaw, data} = await loadPreset();
+  const readme = await fs.readFile(PRESET_README_PATH, 'utf8');
+  const lines = readme.split(/\r?\n/);
+
+  assert.ok(lines.length >= 40 && lines.length <= 120, `presets/README.md 应简明易读，实际 ${lines.length} 行`);
+  assert.match(readme, /可选开箱预设/u, 'presets/README.md 应标明可选开箱预设定位');
+  assert.match(readme, /7 条核心/u, 'presets/README.md 应写明默认 7 条核心模块');
+
+  const promptMap = new Map(data.prompts.map(item => [item.identifier, item]));
+  for (const id of DEFAULT_ENABLED_CUSTOM) {
+    const name = promptMap.get(id).name;
+    assert.ok(readme.includes(name), `presets/README.md 应包含默认核心模块名「${name}」`);
+  }
+  for (const token of ['剧情导向：紧跟剧情', '剧情导向：自由探索', '顺接玩家动作', '纯享主线', '自由沙盒', '群像细写', '后台独立记账']) {
+    assert.ok(readme.includes(token), `presets/README.md 应涵盖「${token}」`);
+  }
+
+  for (const term of ['原著', '完整检查', '孤立事件']) {
+    assert.equal(readme.includes(term), false, `presets/README.md 不得包含禁用术语「${term}」`);
+  }
+  const privacyPatterns = [
+    new RegExp(['', 'home', ''].join('/'), 'u'),
+    new RegExp(['', 'Users', ''].join('/'), 'u'),
+    new RegExp('[A-Za-z]:\\\\' + 'Users', 'iu'),
+    new RegExp(['sync', 'L'].join(''), 'u'),
+  ];
+  for (const [label, content] of [['presets/README.md', readme], ['presets/yggdrasill.json', presetRaw]]) {
+    for (const pattern of privacyPatterns) {
+      assert.doesNotMatch(content, pattern, `${label} 不得泄露宿主机或私有路径 ${pattern}`);
+    }
+  }
+
+  const linkLineText = readme.replace(/```[\s\S]*?```/gu, '');
+  const relativeLinks = [];
+  for (const match of linkLineText.matchAll(/!?\[[^\]]*\]\(([^)\r\n]+)\)/g)) {
+    const cleaned = match[1].trim().replace(/^<(.+)>$/, '$1').replace(/\s+(?:"[^"]*"|'[^']*')\s*$/, '').trim();
+    if (!cleaned || /^(?:https?:|mailto:|tel:|data:|javascript:)/i.test(cleaned)) continue;
+    relativeLinks.push(cleaned);
+    const hashIdx = cleaned.indexOf('#');
+    const rawFile = hashIdx === -1 ? cleaned : cleaned.slice(0, hashIdx);
+    const rawAnchor = hashIdx === -1 ? '' : cleaned.slice(hashIdx + 1);
+    const targetAbs = rawFile ? path.resolve(path.dirname(PRESET_README_PATH), decodeURIComponent(rawFile)) : PRESET_README_PATH;
+    const stat = await fs.stat(targetAbs);
+    assert.ok(stat.isFile(), `presets/README.md 相对链接目标不存在：${cleaned}`);
+    if (hashIdx !== -1 && targetAbs.toLowerCase().endsWith('.md')) {
+      const targetText = await fs.readFile(targetAbs, 'utf8');
+      const anchors = collectMarkdownAnchors(targetText);
+      const decodedAnchor = decodeURIComponent(rawAnchor);
+      assert.ok(anchors.has(decodedAnchor), `presets/README.md 锚点不存在：${cleaned}`);
+    }
+  }
+  assert.ok(relativeLinks.length >= 3, 'presets/README.md 应包含标准相对路径链接');
 });
