@@ -1,5 +1,6 @@
 import {createCalendar} from './calendar.mjs';
 import {checkCondition} from './conditions.mjs';
+import {DEBUT_PREFIX} from './contract.mjs';
 import {dimensionKeys, resolveDomain} from './fields.mjs';
 import {isValidId} from './ids.mjs';
 import {has, isMap, isText, texts, list, pairs, freeze} from './utils.mjs';
@@ -10,7 +11,16 @@ import {checkChange, checkPendingPath} from './changes.mjs';
 
 export {resolveTimeLoopSubjects, expandRetainedPaths, matchesRetainedPath};
 
-const DEBUT_PREFIX = '初次登场·';
+export function playerID(state) {
+  const player = state?.开局?.玩家;
+  if (player?.模式 === '扮演') return isText(player.扮演角色组) ? player.扮演角色组 : null;
+  if (player?.模式 === '自建') return '玩家';
+  return null;
+}
+
+export function isPlayerControlled(state, id) {
+  return Boolean(id) && playerID(state) === id;
+}
 
 export class ProtocolError extends Error {
   constructor(code, message) {
@@ -37,7 +47,7 @@ export function createProtocol({catalog: sourceCatalog, decl: sourceDecl, onChec
   const validation = createStateValidator({catalog, decl, calendar, groups, events, chains, locations, fail,
     abilityValid: abilityValueValid});
   const history = createHistoryTools({catalog, decl, calendar, groups, events, chains, locations, validation,
-    fail, isEnabled, resolveProfile: resolveProfileOn, changeTools});
+    fail, isEnabled, resolveProfile: resolveProfileOn, changeTools, playerID});
 
   function isEnabled(id, state) {
     return groups.has(id) && getOwn(state?.开局?.角色组, id)?.启用 === true;
@@ -143,9 +153,7 @@ export function createProtocol({catalog: sourceCatalog, decl: sourceDecl, onChec
       const ladder = resolveDomain(`等级.${dimensions[rule.维度]?.等级}`, decl);
       return ladder.includes(learned) && ladder.includes(rank) && ladder.indexOf(learned) >= ladder.indexOf(rank);
     }).map(skill => skill.id));
-    const isPlayerControlled = (state?.开局?.玩家?.模式 === '自建' && groupID === '玩家')
-      || (state?.开局?.玩家?.模式 === '扮演' && groupID === state?.开局?.玩家?.扮演角色组);
-    if (!isPlayerControlled) return skills.filter(skill => base.has(skill.id)).map(skill => skill.id);
+    if (!isPlayerControlled(state, groupID)) return skills.filter(skill => base.has(skill.id)).map(skill => skill.id);
     const removed = new Set(list(state?.开局?.玩家?.移除技能));
     const added = new Set(list(state?.开局?.玩家?.额外技能));
     return skills.filter(skill => (base.has(skill.id) && !removed.has(skill.id)) || added.has(skill.id)).map(skill => skill.id);
@@ -307,11 +315,10 @@ export function createProtocol({catalog: sourceCatalog, decl: sourceDecl, onChec
     const inScene = has(params, '在场') ? params.在场 : {};
     const whereabouts = has(params, '所在') ? params.所在 : {};
     if (!isMap(inScene) || !isMap(whereabouts)) fail('协议.参数', '在场与所在须为映射');
-    const roleplay = draft.开局.玩家?.模式 === '扮演' ? draft.开局.玩家.扮演角色组 : null;
     for (const [id, value] of pairs(inScene)) {
       if (id !== '玩家' && !groups.has(id)) fail('协议.参数', `在场角色组不存在：${id}`);
       if (typeof value !== 'boolean') fail('协议.参数', `在场须为布尔：${id}`);
-      if (!isEnabled(id, draft) || id === roleplay) fail('协议.场景', `在场角色组不合法：${id}`);
+      if (!isEnabled(id, draft) || isPlayerControlled(draft, id)) fail('协议.场景', `在场角色组不合法：${id}`);
       if (value && !history.isRoleAlive(draft, id)) fail('协议.场景', `已故或退场角色不能写入在场：${id}`);
       const run = getOwn(draft.角色, id) ?? {};
       if (!own(draft.角色, id)) setOwn(draft.角色, id, run);
@@ -453,9 +460,10 @@ export function createProtocol({catalog: sourceCatalog, decl: sourceDecl, onChec
     };
     return Object.freeze({
       state: effective, pending: freeze(clone(settled.pending)),
+      playerID: () => playerID(effective),
       enabled: id => isEnabled(id, effective),
       presentIDs: () => [...history.presentIDs(effective)].filter(id => id === '玩家'
-        ? effective?.开局?.玩家?.模式 === '自建' : isEnabled(id, effective)),
+        ? playerID(effective) === '玩家' : isEnabled(id, effective)),
       leaf: (type, value, negative) => {
         if (!effective?.开局?.已封卷) return null;
         return history.conditionLeaf(effective, type, value, negative);

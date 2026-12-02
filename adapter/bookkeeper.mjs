@@ -1,7 +1,8 @@
 // 记账：叙事模型只写正文，每轮之后另调一次模型，按程序给出的 JSON schema 填这一轮的变化，由程序转成命令交协议执行。
 // 本文件不依赖酒馆的全局，可在 node 中测试。记账一方能看到未到的事件，它不写正文，不会剧透。
 import {applyCommands} from '../core/commands.mjs';
-import {eventStatus, resolveTimeLoopSubjects, expandRetainedPaths} from '../core/protocol.mjs';
+import {DEBUT_PREFIX} from '../core/contract.mjs';
+import {eventStatus, playerID, resolveTimeLoopSubjects, expandRetainedPaths} from '../core/protocol.mjs';
 import {isRoleAlive} from '../core/protocol/history.mjs';
 import {createCalendar} from '../core/calendar.mjs';
 import {resolveDomain} from '../core/fields.mjs';
@@ -97,7 +98,10 @@ export function createBookkeeper({protocol, catalog, decl}) {
     return start && end ? {start: start[0], end: end[1]} : null;
   };
   const now = state => calendar.time(state.世界.当前时间)?.[0] ?? 0;
-  const roleplayOf = state => state.开局?.玩家?.模式 === '扮演' ? state.开局.玩家.扮演角色组 : null;
+  const roleplayOf = state => {
+    const id = playerID(state);
+    return id && id !== '玩家' ? id : null;
+  };
   const enabled = state => [...groups.keys()].filter(id => state.开局?.角色组?.[id]?.启用 === true);
   const chainStatusOf = (state, id) => { try { return protocol.chainStatus(state, id); } catch { return null; } };
   const ongoingChains = state => [...(catalog.chains ?? [])]
@@ -238,7 +242,7 @@ export function createBookkeeper({protocol, catalog, decl}) {
     ].map(id => ({角色组ID: id, 存亡: state.角色?.[id]?.存亡}));
     const activeForeshadows = Array.isArray(state.动态伏笔) ? state.动态伏笔 : [];
     const recentDynamicFacts = Object.entries(state.事件 ?? {})
-      .filter(([id, rec]) => !events.has(id) && !id.startsWith('初次登场·') && rec?.状态 === 1)
+      .filter(([id, rec]) => !events.has(id) && !id.startsWith(DEBUT_PREFIX) && rec?.状态 === 1)
       .reverse()
       .slice(0, 8)
       .map(([id, rec]) => ({
@@ -435,7 +439,7 @@ export function createBookkeeper({protocol, catalog, decl}) {
     const enabledSet = new Set(enabled(state));
     const ongoingChainSet = new Set(ongoingChains(state).map(chain => chain.id));
     const existingDynamicIds = new Set(
-      Object.keys(state.事件 ?? {}).filter(id => !events.has(id) && !id.startsWith('初次登场·')),
+      Object.keys(state.事件 ?? {}).filter(id => !events.has(id) && !id.startsWith(DEBUT_PREFIX)),
     );
     const nextLandmark = typeof result?.地点?.地标 === 'string' && locationSet.has(result.地点.地标)
       ? result.地点.地标 : '';

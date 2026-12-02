@@ -3,6 +3,7 @@ import {freeze} from './utils.mjs';
 export const FIXED_ROOTS = freeze(['角色', '历史', '设定']);
 export const TEXT_CONTAINERS = freeze(['世界概况', '扮演准则']);
 export const RESERVED_IDS = freeze(['玩家', '__proto__', 'constructor', 'prototype']);
+export const DEBUT_PREFIX = '初次登场·';
 export const DECLARATION_FILES = freeze(['纪年', '等级', '能力', '事件分类', '条目库', '本局变量', '剧情标记', '角色分类', '文本规范', '时间回溯']);
 export const REQUIRED_DECLARATIONS = freeze(['纪年', '事件分类', '本局变量']);
 export const TIME_LOOP_STRATEGIES = freeze(['单向不可逆前移', '自由锚定']);

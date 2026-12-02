@@ -2,6 +2,7 @@
 // 零 DOM / jQuery / Node 依赖；构造阶段绝不执行图分析或引用索引，首次打开世界树时按需计算并缓存。
 // 迷雾模式（revealAll === false）在数据返回前严格裁剪所有未确认事件、未登场角色、未生效分期档案与未探索条目。
 import {analyzeEventTree, chainStructure, impactOf} from '../core/graph.mjs';
+import {DEBUT_PREFIX} from '../core/contract.mjs';
 import {buildReferenceIndex} from '../core/references.mjs';
 import {createCalendar} from '../core/calendar.mjs';
 import {stringifyYaml} from '../core/yaml.mjs';
@@ -10,7 +11,6 @@ import {isSealedPrehistory} from './view.mjs';
 
 export const FOG_HINT_TEXT = '未至之境隐于迷雾，可在「设置」中开启全貌';
 
-const DEBUT_PREFIX = '初次登场·';
 const ORDER = (left, right) => codepointCompare(String(left ?? ''), String(right ?? ''));
 const FULL_STATUSES = Object.freeze(['已发生', '待登记', '候选', '已排除', '未触达', '不可达']);
 

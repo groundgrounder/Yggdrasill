@@ -1,17 +1,15 @@
 import {conditionReferences, evaluateCondition} from '../conditions.mjs';
-import {ROLE_LIFE_STATES} from '../contract.mjs';
+import {DEBUT_PREFIX, ROLE_LIFE_STATES} from '../contract.mjs';
 import {resolveDomain} from '../fields.mjs';
 import {codepointCompare, has, isMap, isText, list, pairs} from '../utils.mjs';
 import {clone, getOwn, own, setOwn} from './changes.mjs';
-
-const DEBUT_PREFIX = '初次登场·';
 
 export function isRoleAlive(state, id) {
   return !['已故', '退场'].includes(getOwn(state?.角色, id)?.存亡);
 }
 
 export function createHistoryTools({catalog, decl, calendar, groups, events, chains, locations, validation, fail,
-  isEnabled, resolveProfile, changeTools}) {
+  isEnabled, resolveProfile, changeTools, playerID}) {
   const openingPlans = new Map(list(catalog.openingPlans).map(plan => [plan.id, plan]));
   const worldlines = new Map(list(catalog.worldlines).map(worldline => [worldline.id, worldline]));
   const profiles = new Map(catalog.groups.map(group => [group.id, new Map(list(group.内容?.档案).map(profile => [profile.档案ID, profile]))]));
@@ -22,11 +20,9 @@ export function createHistoryTools({catalog, decl, calendar, groups, events, cha
     const result = new Set(Object.entries(state?.角色 ?? {})
       .filter(([id, value]) => value?.在场 === true && isRoleAlive(state, id))
       .map(([id]) => id));
-    const player = state?.开局?.玩家;
-    if (state?.世界?.当前地点 && player?.模式 === '扮演' && isRoleAlive(state, player.扮演角色组))
-      result.add(player.扮演角色组);
-    if (state?.世界?.当前地点 && player?.模式 === '自建' && isRoleAlive(state, '玩家'))
-      result.add('玩家');
+    const self = playerID(state);
+    if (state?.世界?.当前地点 && self && isRoleAlive(state, self))
+      result.add(self);
     return result;
   }
 
@@ -132,7 +128,7 @@ export function createHistoryTools({catalog, decl, calendar, groups, events, cha
         if (!state?.世界?.当前地点) return null;
         const excluded = new Set(list(value.排除角色组));
         const present = [...presentIDs(state)].filter(id => id === '玩家'
-          ? state?.开局?.玩家?.模式 === '自建' : isEnabled(id, state)).filter(id => !excluded.has(id));
+          ? playerID(state) === '玩家' : isEnabled(id, state)).filter(id => !excluded.has(id));
         const dimensionName = decl.ability?.综合实力;
         if (!dimensionName) return null;
         const dimension = dimensions[dimensionName], ladder = resolveDomain(`等级.${dimension?.等级}`, decl);
@@ -604,7 +600,7 @@ export function createHistoryTools({catalog, decl, calendar, groups, events, cha
       }
       run.已初始化 = true;
     }
-    const playerRoleID = normalizedPlayer.模式 === '扮演' ? normalizedPlayer.扮演角色组 : '玩家';
+    const playerRoleID = playerID(state);
     for (const equipID of Object.keys(getOwn(state.角色, playerRoleID)?.装备 ?? {})) {
       if (changeTools.isUniqueEquipment(equipID)) changeTools.stripUniqueFromOthers(state, equipID, playerRoleID);
     }

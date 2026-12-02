@@ -1,12 +1,12 @@
-import {FORESHADOW_DUE_WINDOW_DAYS, PROFILE_FIELDS} from './contract.mjs';
+import {DEBUT_PREFIX, FORESHADOW_DUE_WINDOW_DAYS, PROFILE_FIELDS} from './contract.mjs';
 import {evaluateCondition} from './conditions.mjs';
 import {createCalendar} from './calendar.mjs';
 import {protocolText, containerText, worldOverview, trimNewlines} from './text.mjs';
 import {normalizeSettings, readSettings} from './settings.mjs';
-import {createProtocol, ProtocolError} from './protocol.mjs';
+import {createProtocol, isPlayerControlled, ProtocolError} from './protocol.mjs';
 import {compileWorldbook} from './catalog.mjs';
 import {stringifyYaml} from './yaml.mjs';
-import {codepointCompare, freeze, has, isMap, list, pairs} from './utils.mjs';
+import {codepointCompare, freeze, has, isMap, isText, list, pairs} from './utils.mjs';
 import {fileURLToPath} from 'node:url';
 
 export const DEFAULT_TAGS = freeze({协议: '协议', 世界概况: '世界概况', 世界状态: '世界状态', 在场角色: '在场角色',
@@ -41,6 +41,16 @@ function groupIdentity(group, state) {
   const version = list(group.内容?.版本).find(item => item.版本ID === state?.开局?.角色组?.[group.id]?.版本ID);
   const aliases = [...new Set([...list(group.内容?.别名), ...list(version?.别名)])];
   return {角色组ID: group.id, 显示名: version?.显示名 ?? group.内容?.显示名 ?? group.id, ...(aliases.length ? {别名: aliases} : {})};
+}
+
+function playerIdentity(router, state, id) {
+  if (id === '玩家') {
+    const name = state?.开局?.玩家?.档案?.姓名;
+    return {角色组ID: '玩家', 显示名: isText(name) ? name : '玩家'};
+  }
+  const group = router.groups.find(item => item.id === id);
+  if (!group) return {角色组ID: id, 显示名: id};
+  return pick(groupIdentity(group, state), ['角色组ID', '显示名']);
 }
 
 export function createRouter({catalog, decl, protocol, settings = {}, templates}) {
@@ -82,7 +92,7 @@ function findMentions(router, state, messages) {
     const position = first([event.id, event.内容?.事件标题 ?? event.id]);
     return position && {事件ID: event.id, 首次出现: position};
   }).filter(Boolean);
-  for (const [id, record] of pairs(state?.事件)) if (!router.events.has(id) && !id.startsWith('初次登场·') && record.状态 === 1) {
+  for (const [id, record] of pairs(state?.事件)) if (!router.events.has(id) && !id.startsWith(DEBUT_PREFIX) && record.状态 === 1) {
     const position = first([id, ...list(record.关键词)]);
     if (position) events.push({事件ID: id, 首次出现: position});
   }
@@ -108,16 +118,17 @@ function presentCharacters(router, view, present, anomalies, mentions) {
   const customEquipMap = new Map(list(state?.开局?.玩家?.自定义装备).map(item => [item.名称, item.说明]));
   const playerCustomSkills = list(state?.开局?.玩家?.自定义技能);
   for (const id of present) {
+    const controlled = isPlayerControlled(state, id);
     const group = id === '玩家' ? null : router.groups.find(item => item.id === id);
-    const identity = id === '玩家' ? {角色组ID: id, 显示名: state.开局.玩家.档案.姓名 ?? id}
+    const identity = id === '玩家' ? playerIdentity(router, state, '玩家')
       : pick(groupIdentity(group, state), ['角色组ID', '显示名']);
     let profile;
-    if (id === '玩家') profile = clone(state.开局.玩家.档案);
+    if (id === '玩家') profile = clone(state?.开局?.玩家?.档案 ?? {});
     else {
       const resolved = view.resolveProfile(id);
       const files = group.档案.find(item => item.id === resolved.档案ID);
       if (resolved.结果 !== '成立' || !isMap(files?.基本信息) || !isMap(files?.角色印象)) {
-        entries.push({id, identity, form: '异常'});
+        entries.push({id, identity: {...identity, ...(controlled ? {玩家扮演: true} : {})}, form: '异常'});
         anomalies.push({类型: resolved.结果 === '冲突' ? '档案冲突' : '档案异常', 角色组ID: id,
           ...resolved, 说明: '当前档案不能用于上下文'});
         continue;
@@ -138,22 +149,20 @@ function presentCharacters(router, view, present, anomalies, mentions) {
     if (roleState?.存亡 && roleState.存亡 !== '存续') run.存亡 = roleState.存亡;
     const heldCustom = Object.keys(state?.角色?.[id]?.装备 ?? {}).filter(key => customEquipMap.has(key))
       .map(名称 => ({名称, 说明: customEquipMap.get(名称)}));
-    const isPlayerControlled = (state?.开局?.玩家?.模式 === '自建' && id === '玩家')
-      || (state?.开局?.玩家?.模式 === '扮演' && id === state?.开局?.玩家?.扮演角色组);
     const full = {...identity, ...(currentYear !== null && birthYear !== null && currentYear >= birthYear ? {年龄: currentYear - birthYear} : {}),
-      ...(state.开局.玩家.模式 === '扮演' && state.开局.玩家.扮演角色组 === id ? {玩家扮演: true} : {}),
+      ...(controlled ? {玩家扮演: true} : {}),
       档案: profile, 当前能力: view.currentAbility(id), 可用技能: view.availableSkills(id),
-      ...(isPlayerControlled && playerCustomSkills.length ? {自定义技能: clone(playerCustomSkills)} : {}),
+      ...(controlled && playerCustomSkills.length ? {自定义技能: clone(playerCustomSkills)} : {}),
       ...(nonempty(run) ? {本局状态: run} : {}),
       ...(heldCustom.length ? {自定义装备: heldCustom} : {})};
     entries.push({id, full});
   }
 
   // 分级压缩：按「玩家 > 最近提及 > 码点」逐人分配完整、精简或最小，最终仍按在场规范顺序输出。
-  const budget = router.settings.在场角色, playerID = present.includes('玩家') ? '玩家'
-    : state.开局.玩家.模式 === '扮演' && present.includes(state.开局.玩家.扮演角色组) ? state.开局.玩家.扮演角色组 : null;
-  const mentioned = list(mentions?.角色组).map(item => item.角色组ID).filter(id => present.includes(id) && id !== playerID);
-  const priority = [...new Set([playerID, ...mentioned, ...[...present].sort(codepointCompare)].filter(id => id !== null && present.includes(id)))];
+  const budget = router.settings.在场角色, selfID = view.playerID();
+  const presentPlayerID = selfID && present.includes(selfID) ? selfID : null;
+  const mentioned = list(mentions?.角色组).map(item => item.角色组ID).filter(id => present.includes(id) && id !== presentPlayerID);
+  const priority = [...new Set([presentPlayerID, ...mentioned, ...[...present].sort(codepointCompare)].filter(id => id !== null && present.includes(id)))];
   const byID = new Map(entries.map(entry => [entry.id, entry])), chosen = new Map();
   let complete = 0, used = 0;
   for (const id of priority) {
@@ -202,9 +211,13 @@ function minimalCharacter({full}) {
 }
 
 function worldState(router, view, {present = [], events = {}, mentions = null, messages = []} = {}) {
-  const world = pick(view.state?.世界, ['当前时间', '当前地点', '剧情标记', ...Object.keys(router.decl.variables.世界)]);
-  const self = view.state?.开局?.玩家?.模式 === '扮演' ? view.state.开局.玩家.扮演角色组 : '玩家';
-  const relevantActors = new Set([self, ...present]);
+  const self = view.playerID();
+  const world = {
+    ...pick(view.state?.世界, ['当前时间', '当前地点']),
+    ...(self ? {玩家角色: playerIdentity(router, view.state, self)} : {}),
+    ...pick(view.state?.世界, ['剧情标记', ...Object.keys(router.decl.variables.世界)]),
+  };
+  const relevantActors = new Set([...(self ? [self] : []), ...present]);
   const activeEventIDs = new Set([
     ...list(events?.候选).map(item => item.事件ID),
     ...list(events?.待登记).map(item => item.事件ID),
@@ -411,7 +424,7 @@ function eventContext(router, view, present, places, mentions, initialization, a
     const dynamicPool = [];
     for (let order = 0; order < eventEntries.length; order++) {
       const [id, record] = eventEntries[order];
-      if (record.状态 !== 1 || pendingIDs.has(id) || id.startsWith('初次登场·') || router.events.has(id)) continue;
+      if (record.状态 !== 1 || pendingIDs.has(id) || id.startsWith(DEBUT_PREFIX) || router.events.has(id)) continue;
       if (requested.has(id) || supports.has(id)) continue;
       const count = shared(record.实际参与者);
       const isWorldDynamic = list(record.实际参与者).length === 0
@@ -429,7 +442,7 @@ function eventContext(router, view, present, places, mentions, initialization, a
   const histories = [];
   for (let order = 0; order < eventEntries.length; order++) {
     const [id, record] = eventEntries[order];
-    if (record.状态 !== 1 || pendingIDs.has(id) || id.startsWith('初次登场·')) continue;
+    if (record.状态 !== 1 || pendingIDs.has(id) || id.startsWith(DEBUT_PREFIX)) continue;
     const event = router.events.get(id), count = shared(record.实际参与者);
     const reasons = [requested.has(id) && '点名', supports.has(id) && '候选前置', recentDynamics.has(id) && '近期动态',
       directLocal(event, record) && '当前地点', count >= 2 && '共同经历', count >= 1 && '在场者经历',
@@ -513,7 +526,8 @@ export function route(router, state, messages) {
   const view = router.protocol.createReadView(state), mentions = findMentions(router, view.state, messages);
   const audit = {经历: {选入: [], 略过: [], 字符: 0, 预算: clone(router.settings.经历)},
     候选: {选入: [], 略过: [], 字符: 0, 预算: clone(router.settings.候选)}, 条目: {}, 提及: mentions, 异常: []};
-  const present = view.presentIDs().sort((a, b) => a === '玩家' ? 1 : b === '玩家' ? -1 : codepointCompare(a, b));
+  const self = view.playerID();
+  const present = view.presentIDs().sort((a, b) => (a === self ? -1 : b === self ? 1 : codepointCompare(a, b)));
   const places = locationChain(router, view.state, audit.异常);
   const {characters, initialization, present: presentAudit} = presentCharacters(router, view, present, audit.异常, mentions);
   audit.在场角色 = {...presentAudit, 预算: clone(router.settings.在场角色)};

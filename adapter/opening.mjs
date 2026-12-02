@@ -4,6 +4,7 @@ import {createCalendar} from '../core/calendar.mjs';
 import {applyCommands} from '../core/commands.mjs';
 import {conditionReferences} from '../core/conditions.mjs';
 import {dimensionKeys, resolveDomain} from '../core/fields.mjs';
+import {playerID} from '../core/protocol.mjs';
 import {parseYaml, stringifyYaml} from '../core/yaml.mjs';
 import {codepointCompare, isMap, isText} from '../core/utils.mjs';
 import {fromText} from './commands-parser.mjs';
@@ -87,8 +88,8 @@ const idSet = value => value instanceof Set ? value : new Set(Array.isArray(valu
 
 export function adaptOpeningCommands(commands, player, options = {}) {
   if (!Array.isArray(commands)) return commands;
-  const roleplay = player?.模式 === '扮演' && typeof player.扮演角色组 === 'string' && player.扮演角色组
-    ? player.扮演角色组 : null;
+  const controlled = playerID({开局: {玩家: player}});
+  const roleplay = controlled && controlled !== '玩家' ? controlled : null;
   const disabled = new Set();
   if (options?.enabledGroups !== undefined)
     for (const id of idSet(options?.optionalPresent)) if (!enabledGroup(options.enabledGroups, id)) disabled.add(id);
@@ -267,7 +268,8 @@ export function requiredOpeningGroups({catalog = {}, planID = null, openingSpec 
       }
     }
   }
-  if (player?.模式 === '扮演' && typeof player.扮演角色组 === 'string') add(player.扮演角色组, '玩家扮演角色组');
+  const controlled = playerID({开局: {玩家: player}});
+  if (controlled && controlled !== '玩家') add(controlled, '玩家扮演角色组');
   return required;
 }
 

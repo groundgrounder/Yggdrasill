@@ -14,9 +14,10 @@ test('R0：路由只读且结果稳定', async () => {
   assert.deepEqual(first.context.条目.装备.map(item => item.装备ID ?? item.说明), ['装备', '工具·铜扳手']);
   assert.deepEqual(first.context.条目.地点.map(item => item.地点ID ?? item.说明), ['地点', '灯塔', '雾港', '北湾']);
   assert.equal(first.audit.条目.技能.略过.find(item => item.条目ID === '航海·夜航').原因, '不可用');
-  assert.deepEqual(first.context.在场角色.map(item => item.角色组ID), ['灯塔学徒', '秦守', '玩家']);
-  assert.deepEqual(first.context.在场角色[0].当前能力, currentAbility(protocol, state, '灯塔学徒'));
-  assert.deepEqual(first.context.在场角色[0].可用技能, availableSkills(protocol, state, '灯塔学徒'));
+  assert.deepEqual(first.context.在场角色.map(item => item.角色组ID), ['玩家', '灯塔学徒', '秦守']);
+  assert.equal(first.context.在场角色[0].玩家扮演, true);
+  assert.deepEqual(first.context.在场角色[1].当前能力, currentAbility(protocol, state, '灯塔学徒'));
+  assert.deepEqual(first.context.在场角色[1].可用技能, availableSkills(protocol, state, '灯塔学徒'));
   assert.deepEqual(first.context.事件.候选[0].分支.map(item => item.分支ID), eventStatus(protocol, state, '出师考核').分支);
 });
 
@@ -235,7 +236,7 @@ test('ROUTE-F09a-1：默认预算下雾港在场角色全部完整，审计与�
   const {protocol, router} = await loadRouting(), result = route(router, R0(protocol), messages);
   assert.deepEqual(result.audit.在场角色.预算, {完整人数: 6, 字符: 12000});
   assert.deepEqual(result.audit.在场角色.选入.map(item => [item.角色组ID, item.形式]),
-    [['灯塔学徒', '完整'], ['秦守', '完整'], ['玩家', '完整']]);
+    [['玩家', '完整'], ['灯塔学徒', '完整'], ['秦守', '完整']]);
   assert.equal(result.audit.在场角色.字符, result.audit.在场角色.选入.reduce((sum, item) => sum + item.字符, 0));
   for (const item of result.context.在场角色) assert.ok(Object.hasOwn(item, '档案'));
 });
@@ -243,7 +244,7 @@ test('ROUTE-F09a-1：默认预算下雾港在场角色全部完整，审计与�
 test('ROUTE-F09a-2：玩家最优先，完整名额耗尽后按码点降为精简，档案只留四项与两项', async () => {
   const {protocol, router} = await loadRouting(undefined, {在场角色: {完整人数: 1}}), result = route(router, R0(protocol), messages);
   assert.deepEqual(result.audit.在场角色.选入.map(item => [item.角色组ID, item.形式]),
-    [['灯塔学徒', '精简'], ['秦守', '精简'], ['玩家', '完整']]);
+    [['玩家', '完整'], ['灯塔学徒', '精简'], ['秦守', '精简']]);
   const apprentice = result.context.在场角色.find(item => item.角色组ID === '灯塔学徒');
   assert.deepEqual(Object.keys(apprentice), ['角色组ID', '显示名', '年龄', '档案', '当前能力', '可用技能', '本局状态']);
   assert.deepEqual(Object.keys(apprentice.档案), ['基本信息', '角色印象']);
@@ -252,12 +253,12 @@ test('ROUTE-F09a-2：玩家最优先，完整名额耗尽后按码点降为精�
 
   const compactAll = await loadRouting(undefined, {在场角色: {完整人数: 0}}), compact = route(compactAll.router, R0(compactAll.protocol), messages);
   const player = compact.context.在场角色.find(item => item.角色组ID === '玩家');
-  assert.deepEqual(Object.keys(player), ['角色组ID', '显示名', '当前能力', '可用技能']);
+  assert.deepEqual(Object.keys(player), ['角色组ID', '显示名', '玩家扮演', '当前能力', '可用技能']);
   assert.ok(compact.audit.在场角色.选入.every(item => item.形式 === '精简'));
 
   const minimal = await loadRouting(undefined, {在场角色: {完整人数: 0, 字符: 0}}), least = route(minimal.router, R0(minimal.protocol), messages);
   assert.ok(least.audit.在场角色.选入.every(item => item.形式 === '最小'));
-  assert.deepEqual(least.context.在场角色.map(item => item.角色组ID), ['灯塔学徒', '秦守', '玩家']);
+  assert.deepEqual(least.context.在场角色.map(item => item.角色组ID), ['玩家', '灯塔学徒', '秦守']);
   for (const item of least.context.在场角色) {
     assert.equal(Object.hasOwn(item, '档案'), false);
     assert.equal(Object.hasOwn(item, '当前能力'), false);
@@ -272,7 +273,7 @@ test('ROUTE-F09a-3：三国 12 人同场默认分级压缩、提及优先且顺�
   const loaded = await loadRouting(root), tight = send(loaded.protocol, loaded.router);
   const fullLoaded = await loadRouting(root, {在场角色: {完整人数: 999, 字符: 999999}}), full = send(fullLoaded.protocol, fullLoaded.router);
   const expected = [...ids].sort(), actual = tight.context.在场角色.map(item => item.角色组ID);
-  assert.deepEqual(actual, [...expected, '玩家']);
+  assert.deepEqual(actual, ['玩家', ...expected]);
   assert.deepEqual(tight.audit.在场角色.选入.map(item => item.角色组ID), actual);
   assert.deepEqual(full.audit.在场角色.选入.map(item => item.角色组ID), actual);
   const forms = tight.audit.在场角色.选入.map(item => item.形式);

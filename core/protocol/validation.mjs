@@ -1,12 +1,11 @@
 import {checkField, resolveDomain} from '../fields.mjs';
 import {checkPendingPath} from '../changes.mjs';
 import {valueProblem, valueText} from '../values.mjs';
-import {FORESHADOW_DUE_WINDOW_DAYS, FORESHADOW_LIMIT, FORESHADOW_OPS, PROFILE_FIELDS, ROLE_LIFE_STATES, TIME_LOOP_DEFAULT_LIMITS} from '../contract.mjs';
+import {DEBUT_PREFIX, FORESHADOW_DUE_WINDOW_DAYS, FORESHADOW_LIMIT, FORESHADOW_OPS, PROFILE_FIELDS, ROLE_LIFE_STATES, TIME_LOOP_DEFAULT_LIMITS} from '../contract.mjs';
 import {isValidId} from '../ids.mjs';
 import {codepointCompare, has, isMap, isText, texts, list, pairs} from '../utils.mjs';
 import {clone, getOwn, own, setOwn} from './changes.mjs';
 
-const DEBUT_PREFIX = '初次登场·';
 const RESERVED_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const COMMON_PLAYER_KEYS = ['自定义装备', '自定义技能', '额外技能', '移除技能'];
 const ROLEPLAY_PLAYER_KEYS = ['模式', '扮演角色组', ...COMMON_PLAYER_KEYS, '能力覆写', '移除能力', '额外装备', '移除装备'];
