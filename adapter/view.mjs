@@ -75,7 +75,8 @@ export function createView({protocol, catalog, decl, keeper}) {
     const group = groups.get(id);
     return group ? (groupDisplayName(group, state) ?? id) : id;
   };
-  const titleOf = (id, record) => events.get(id)?.内容?.事件标题 ?? record?.摘要 ?? id;
+  const titleOf = (id, record) => (typeof record?.显示标题 === 'string' && record.显示标题.trim()
+    ? record.显示标题.trim() : null) ?? events.get(id)?.内容?.事件标题 ?? record?.摘要 ?? id;
   const branchOf = (id, branch) => (events.get(id)?.内容?.分支?.length ?? 0) > 1 && branch ? `（${branch}）` : '';
   const attempt = (fn, fallback = null) => { try { return fn(); } catch { return fallback; } };
 
@@ -153,7 +154,8 @@ export function createView({protocol, catalog, decl, keeper}) {
     const isInactive = id => ['已故', '退场'].includes(current.角色?.[id]?.存亡);
     const known = [...groups.keys()].filter(id => id !== self && !present.includes(id) && view.enabled(id)
       && (current.角色?.[id]?.已初始化 === true || isInactive(id)));
-    const occurred = chain => (chain.内容?.事件 ?? []).filter(id => current.事件?.[id]?.状态 === 1).map(id => titleOf(id));
+    const occurred = chain => (chain.内容?.事件 ?? []).filter(id => current.事件?.[id]?.状态 === 1)
+      .map(id => titleOf(id, current.事件?.[id]));
     const isRelevantOngoing = chain => (chain.内容?.事件 ?? [])
       .filter(id => current.事件?.[id]?.状态 === 1)
       .some(id => {
@@ -162,8 +164,21 @@ export function createView({protocol, catalog, decl, keeper}) {
         return Array.isArray(rec.实际参与者) && rec.实际参与者.some(pid => relevantActors.has(pid));
       });
     const chains = catalog.chains.map(chain => ({chain, status: attempt(() => view.chainStatus(chain.id))}));
-    const ongoing = chains.filter(item => item.status === '进行中' && isRelevantOngoing(item.chain)).map(({chain}) => ({标题: chain.id, 标记: ['进行中'], 展开: true,
-      行: [chain.内容?.概述].filter(Boolean), 项: [['已发生', occurred(chain).length ? occurred(chain) : '无']]}));
+    const usedOngoingTitles = new Map();
+    const ongoing = chains.filter(item => item.status === '进行中' && isRelevantOngoing(item.chain)).map(({chain}) => {
+      const occurredTitles = occurred(chain);
+      const baseTitle = occurredTitles.length ? `进行中脉络 · ${occurredTitles[0]}` : '进行中脉络';
+      const count = (usedOngoingTitles.get(baseTitle) ?? 0) + 1;
+      usedOngoingTitles.set(baseTitle, count);
+      const title = count === 1 ? baseTitle : `${baseTitle} #${count}`;
+      return {
+        标题: title,
+        标记: ['进行中'],
+        展开: true,
+        行: [chain.内容?.概述].filter(Boolean),
+        项: [['已发生', occurredTitles.length ? occurredTitles : '无']],
+      };
+    });
     const ended = chains.filter(item => item.status === '已结束').map(({chain}) => chain.id);
     const now = {标题: '此刻', 展开: true,
       项: [...(current.开局?.世界线 ? [['世界线', current.开局.世界线]] : []),
@@ -240,9 +255,15 @@ export function createView({protocol, catalog, decl, keeper}) {
   // ---------- 调试面板 ----------
   function eventRow(view, event) {
     const status = attempt(() => view.eventStatus(event.id), {状态: '异常'}), record = view.state.事件?.[event.id];
-    const window = event.内容?.触发时间 ?? {}, title = titleOf(event.id);
+    const window = event.内容?.触发时间 ?? {};
+    const canonTitle = events.get(event.id)?.内容?.事件标题 ?? event.id;
+    const displayTitle = typeof record?.显示标题 === 'string' && record.显示标题.trim() ? record.显示标题.trim() : '';
+    const metaParts = [];
+    if (canonTitle !== event.id) metaParts.push(event.id);
+    if (displayTitle && displayTitle !== canonTitle) metaParts.push(`显示：${displayTitle}`);
+    const label = metaParts.length ? `${canonTitle}〔${metaParts.join('｜')}〕` : canonTitle;
     const branch = record?.分支 ?? status.分支ID ?? (status.分支 ?? []).join('/');
-    return [status.状态, title !== event.id ? `${title}〔${event.id}〕` : title, branch || '',
+    return [status.状态, label, branch || '',
       `${short(window.最早)} — ${short(window.最晚)}`, event.内容?.确认策略 ?? '', record?.实际时间 ? short(record.实际时间) : ''];
   }
   const table = (view, ids) => ({列: COLUMNS, 行: ids.map(id => events.has(id) ? eventRow(view, events.get(id)) : ['不存在', id, '', '', '', ''])});
@@ -342,7 +363,7 @@ export function createView({protocol, catalog, decl, keeper}) {
     if (left.length) add(`离开 ${left.join('、')}`, '离开', left);
     const happened = Object.entries(after.事件 ?? {}).filter(([id, item]) =>
       item?.状态 === 1 && before.事件?.[id]?.状态 !== 1 && !id.startsWith(DEBUT_PREFIX) && !isSealedPrehistory(calendar, after, item));
-    const preset = happened.filter(([id]) => events.has(id)).map(([id, item]) => `${titleOf(id)}${branchOf(id, item.分支)}`);
+    const preset = happened.filter(([id]) => events.has(id)).map(([id, item]) => `${titleOf(id, item)}${branchOf(id, item.分支)}`);
     const dynamic = happened.filter(([id]) => !events.has(id)).map(([, item]) => item.摘要);
     if (preset.length) add(`发生 ${preset.join('、')}`, '发生', preset);
     if (dynamic.length) add(`新情况 ${dynamic.join('；')}`, '新情况', dynamic);

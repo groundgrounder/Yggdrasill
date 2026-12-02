@@ -292,10 +292,11 @@ test('YG-FIX-09-A2b：「此刻 → 进行中事件串」相关性过滤与「�
     {写场景: {当前地点: {地标: '灯塔', 场景: '值守室'}, 在场: {秦守: true}}},
   ]).state;
 
-  // 1) 「此刻 → 进行中事件串」：学徒修习（秦守在场参与）保留并使用「已发生」；远港商路（缺席 NPC 封卷前史）不挤入此刻
+  // 1) 「此刻 → 进行中事件串」：学徒修习（秦守在场参与）保留、隐去原始事件串ID并使用「已发生」；远港商路（缺席 NPC 封卷前史）不挤入此刻
   const nowSec = view.player(floor0State)[0];
   assert.equal(nowSec.标题, '此刻');
-  assert.deepEqual(nowSec.子段.map(c => c.标题), ['学徒修习']);
+  assert.deepEqual(nowSec.子段.map(c => c.标题), ['进行中脉络 · 灯塔收徒']);
+  assert.equal(JSON.stringify(nowSec).includes('学徒修习'), false, '「此刻」进行中事件串不得泄露原始事件串ID');
   assert.equal(nowSec.子段[0].项[0][0], '已发生');
   assert.equal(JSON.stringify(nowSec).includes('已经历'), false, '「此刻」进行中事件串不得再使用「已经历」文案');
 
@@ -310,7 +311,7 @@ test('YG-FIX-09-A2b：「此刻 → 进行中事件串」相关性过滤与「�
   ]).state;
   assert.deepEqual(
     view.player(withBaiPresent)[0].子段.map(c => c.标题).sort(),
-    ['学徒修习', '远港商路'].sort(),
+    ['进行中脉络 · 灯塔收徒', '进行中脉络 · 远港启帆'].sort(),
   );
 
   // 2) 第 0 楼 renderFloors() 与 view.floor()：不把封卷前史（拜师、夜间值守、远港启帆）误报为第 0 楼发生

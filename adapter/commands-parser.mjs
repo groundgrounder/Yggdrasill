@@ -11,14 +11,15 @@ export const stripCommands = text => text.replace(COMMAND_BLOCK, '').trim();
 const HTML_COMMENT_BLOCK = /<!--[\s\S]*?-->/g;
 const THINK_TAG_PATTERN = 'think|thinking|thought|cot|reasoning|think_[a-z0-9_~-]+|report_[a-z0-9_~-]+|[a-z0-9_-]+_planning[a-z0-9_~-]*';
 const ORPHAN_THINK_TAG_PATTERN = 'think|thinking|thought|cot|reasoning|think_[a-z0-9_~-]+|[a-z0-9_-]+_planning[a-z0-9_~-]*';
-const AUX_TAG_PATTERN = 'options|choices|advice|summary|status|progress|wlog|memory_log|affinity|parallel_line|background|tucao|danmu|draft|current_event|htmlcontent|disclaimer|time|details|style|script|guifan|os|fox|fox_[a-z0-9_]+';
+const AUX_TAG_PATTERN = 'options|choices|advice|summary|status|progress|wlog|memory_log|affinity|parallel_line|background|tucao|danmu|comment|draft|current_event|htmlcontent|disclaimer|time|details|style|script|guifan|os|fox|fox_[a-z0-9_]+';
 const PAIRED_THINK_BLOCK = new RegExp(`<(${THINK_TAG_PATTERN})(?:\\s[^>]*)?>[\\s\\S]*?<\\/\\1\\s*>`, 'gi');
 const ORPHAN_THINK_CLOSE = new RegExp(`<\\/(${ORPHAN_THINK_TAG_PATTERN})\\s*>`, 'gi');
 const PAIRED_STORY_NOISE_BLOCK = new RegExp(`<(${THINK_TAG_PATTERN}|${AUX_TAG_PATTERN})(?:\\s[^>]*)?>[\\s\\S]*?<\\/\\1\\s*>`, 'gi');
 const SMALL_BLOCK = /<small(?:\s[^>]*)?>([\s\S]*?)<\/small\s*>/gi;
 const OPTION_SMALL_HINT = /(?:1️⃣|2️⃣|选项|行动|建议|(?:^|\n)\s*1\.\s)/u;
 const STORY_CONTAINER_TAG = /<\/?(?:content|game|story_scene)(?:\s[^>]*)?>/gi;
-const USER_AUX_BLOCK = /<(fox_input|fox_tip|advice|preset_input|style|script)(?:\s[^>]*)?>[\s\S]*?<\/\1\s*>/gi;
+const USER_AUX_BLOCK = /<(fox_input|fox_tip|advice|preset_input|comment|style|script)(?:\s[^>]*)?>[\s\S]*?<\/\1\s*>/gi;
+const ORPHAN_COMMENT_CLOSE = /<\/comment\s*>/gi;
 const escapeRegExp = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 function stripFixedPoint(text, pattern, maxPasses = 6) {
@@ -63,6 +64,9 @@ export function extractStoryText(text, {fallbackToBase = true} = {}) {
   const pairedNoise = stripFixedPoint(cur, PAIRED_STORY_NOISE_BLOCK, 6);
   if (pairedNoise.changed) { cur = pairedNoise.text; changed = true; }
 
+  const noOrphanComment = cur.replace(ORPHAN_COMMENT_CLOSE, '');
+  if (noOrphanComment !== cur) { cur = noOrphanComment; changed = true; }
+
   const noOptionSmall = cur.replace(SMALL_BLOCK, (full, inner) => {
     if (OPTION_SMALL_HINT.test(inner)) {
       changed = true;
@@ -90,6 +94,9 @@ export function extractUserText(text) {
 
   const paired = stripFixedPoint(cur, USER_AUX_BLOCK, 4);
   if (paired.changed) { cur = paired.text; changed = true; }
+
+  const noOrphanComment = cur.replace(ORPHAN_COMMENT_CLOSE, '');
+  if (noOrphanComment !== cur) { cur = noOrphanComment; changed = true; }
 
   if (!changed) return base;
   const cleaned = cur.replace(/(?:\r?\n[ \t]*){3,}/g, '\n\n').trim();

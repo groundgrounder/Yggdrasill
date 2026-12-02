@@ -267,7 +267,7 @@ export function createStateValidator({catalog, decl, calendar, groups, events, c
     }
     if (!isMap(state.事件)) fail('协议.参数', '事件须为映射');
     for (const [id, record] of pairs(state.事件)) {
-      keys(record, ['状态', '分支', '实际时间', '实际参与者', '摘要', '结束事件串', '地点', '关键词'], `事件“${id}”`);
+      keys(record, ['状态', '分支', '实际时间', '实际参与者', '摘要', '结束事件串', '地点', '关键词', '显示标题'], `事件“${id}”`);
       if (!isText(id) || ![1, 2].includes(record.状态)) fail('协议.参数', '事件ID或状态不合法');
       if (!events.has(id)) {
         if (id.startsWith(DEBUT_PREFIX)) {
@@ -278,6 +278,8 @@ export function createStateValidator({catalog, decl, calendar, groups, events, c
       if (has(record, '地点') && (!isDynamic || !isText(record.地点))) fail('协议.参数', `事件地点不合法：${id}`);
       if (has(record, '关键词') && (!isDynamic || !texts(record.关键词) || record.关键词.length > 3))
         fail('协议.参数', `事件关键词不合法：${id}`);
+      if (has(record, '显示标题') && (!events.has(id) || record.状态 !== 1 || !isText(record.显示标题)))
+        fail('协议.参数', `事件显示标题不合法：${id}`);
       if (record.状态 !== 1) continue;
       if (!isText(record.分支) || !calendar.time(record.实际时间) || !Array.isArray(record.实际参与者)) fail('协议.参数', '确认记录不完整');
       if (events.has(id)) {

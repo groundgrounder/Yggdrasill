@@ -439,7 +439,13 @@ export function createWorldTreeView({
     return {readView, rawEvents, confirmedPresetIDs, sealedPrehistoryIDs, fogVisiblePresetIDs, dynamicEvents, presentSet, roleplayGroup, nameOf, eventRuntime};
   }
 
-  function eventSummaryFog(event, ctx, cache) {
+  const fogEventTitle = (event, ctx) => {
+    const rec = ctx.rawEvents[event.id];
+    if (rec?.状态 === 1 && isText(rec.显示标题)) return rec.显示标题.trim();
+    return isText(event.内容?.事件标题) ? event.内容.事件标题 : event.id;
+  };
+
+  function eventSummaryFog(event, ctx, cache, chainLabelMap = null) {
     const content = isMap(event.内容) ? event.内容 : {};
     const rec = ctx.rawEvents[event.id];
     const chosenBranch = list(content.分支).find(b => isMap(b) && b.分支ID === rec?.分支) ?? null;
@@ -447,7 +453,7 @@ export function createWorldTreeView({
     const coreParticipants = list(content.核心参与者).filter(isText);
     return {
       事件ID: event.id,
-      事件标题: isText(content.事件标题) ? content.事件标题 : event.id,
+      事件标题: fogEventTitle(event, ctx),
       事件概要: summaryText,
       本局状态: '已发生',
       实际时间: isText(rec?.实际时间) ? rec.实际时间 : null,
@@ -458,7 +464,7 @@ export function createWorldTreeView({
       地点: list(content.地点).filter(isText),
       主类型: isText(content.主类型) ? content.主类型 : null,
       标签: list(content.标签).filter(isText),
-      事件串: list(cache.eventChainMap.get(event.id)),
+      事件串: list(cache.eventChainMap.get(event.id)).map(id => chainLabelMap?.get(id) ?? id),
       动态: false,
       前史: ctx.sealedPrehistoryIDs.has(event.id),
     };
@@ -466,12 +472,15 @@ export function createWorldTreeView({
 
   function eventSummaryFull(event, ctx, cache) {
     const content = isMap(event.内容) ? event.内容 : {};
+    const rec = ctx.rawEvents[event.id];
+    const displayTitle = rec?.状态 === 1 && isText(rec.显示标题) ? rec.显示标题.trim() : null;
     const time = cache.eventTimes.get(event.id) ?? {最早: null, 最晚: null, start: null, end: null};
     const rt = ctx.eventRuntime(event.id);
     const coreParticipants = list(content.核心参与者).filter(isText);
     return {
       事件ID: event.id,
       事件标题: isText(content.事件标题) ? content.事件标题 : event.id,
+      显示标题: displayTitle,
       事件概要: isText(content.事件概要) ? content.事件概要 : '',
       主类型: isText(content.主类型) ? content.主类型 : null,
       标签: list(content.标签).filter(isText),
@@ -657,7 +666,9 @@ export function createWorldTreeView({
       seen.add(key);
       bucket.push({
         事件ID: targetID,
-        事件标题: isText(targetEvent.内容?.事件标题) ? targetEvent.内容.事件标题 : targetID,
+        事件标题: !revealAll
+          ? fogEventTitle(targetEvent, ctx)
+          : (isText(targetEvent.内容?.事件标题) ? targetEvent.内容.事件标题 : targetID),
         关系: meta.关系,
         方向: meta.方向,
         字段: revealAll ? meta.字段 : '',
@@ -730,29 +741,57 @@ export function createWorldTreeView({
     const chainViews = [];
     let hiddenChainCount = 0;
 
-    for (const info of cache.chainInfos) {
-      const chainStatus = ctx.readView ? attempt(() => ctx.readView.chainStatus(info.id), null) : null;
-      if (!full) {
+    if (!full) {
+      const pendingChains = [];
+      const chainLabelMap = new Map();
+      const usedFogLabels = new Map();
+      let anonSeq = 0;
+
+      for (const info of cache.chainInfos) {
+        const chainStatus = ctx.readView ? attempt(() => ctx.readView.chainStatus(info.id), null) : null;
         const fogVisibleMembers = info.orderedMembers.filter(id => ctx.fogVisiblePresetIDs.has(id));
         if (!fogVisibleMembers.length) {
           hiddenChainCount += 1;
           continue;
         }
+        const resolvedStatus = chainStatus ?? '进行中';
+        const isAnonymous = resolvedStatus !== '已结束';
+        let label = info.id;
+        if (isAnonymous) {
+          anonSeq += 1;
+          const firstEvent = cache.eventsByID.get(fogVisibleMembers[0]);
+          const firstTitle = firstEvent ? fogEventTitle(firstEvent, ctx) : '';
+          const baseLabel = firstTitle ? `进行中脉络 · ${firstTitle}` : `进行中脉络 #${anonSeq}`;
+          const count = (usedFogLabels.get(baseLabel) ?? 0) + 1;
+          usedFogLabels.set(baseLabel, count);
+          label = count === 1 ? baseLabel : `${baseLabel} #${count}`;
+        }
+        chainLabelMap.set(info.id, label);
+        pendingChains.push({info, fogVisibleMembers, resolvedStatus, isAnonymous, label});
+      }
+
+      for (const {info, fogVisibleMembers, resolvedStatus, isAnonymous, label} of pendingChains) {
         const fogCount = Math.max(0, info.orderedMembers.length - fogVisibleMembers.length);
         chainViews.push({
-          事件串ID: info.id,
+          事件串ID: label,
+          显示标题: label,
+          匿名事件串: isAnonymous,
           概述: info.概述,
-          本局状态: chainStatus ?? '进行中',
+          本局状态: resolvedStatus,
           已发生数: fogVisibleMembers.length,
           总数: info.orderedMembers.length,
           迷雾成员数: fogCount,
           迷雾占位文本: fogCount > 0 ? `未至之枝（另有 ${fogCount} 件隐于迷雾）` : '',
-          事件: fogVisibleMembers.map(id => eventSummaryFog(cache.eventsByID.get(id), ctx, cache)),
+          事件: fogVisibleMembers.map(id => eventSummaryFog(cache.eventsByID.get(id), ctx, cache, chainLabelMap)),
         });
-      } else {
+      }
+    } else {
+      for (const info of cache.chainInfos) {
+        const chainStatus = ctx.readView ? attempt(() => ctx.readView.chainStatus(info.id), null) : null;
         const confirmedMembers = info.orderedMembers.filter(id => ctx.confirmedPresetIDs.has(id));
         chainViews.push({
           事件串ID: info.id,
+          显示标题: info.id,
           概述: info.概述,
           本局状态: chainStatus ?? '未开始',
           已发生数: confirmedMembers.length,
@@ -983,7 +1022,7 @@ export function createWorldTreeView({
         动态: false,
         前史: ctx.sealedPrehistoryIDs.has(event.id),
         事件ID: event.id,
-        事件标题: isText(content.事件标题) ? content.事件标题 : event.id,
+        事件标题: fogEventTitle(event, ctx),
         本局状态: '已发生',
         实际时间: isText(rec.实际时间) ? rec.实际时间 : null,
         实际时间简写: shortTime(rec.实际时间, cache.calendarPrefix),
@@ -1051,6 +1090,7 @@ export function createWorldTreeView({
       前史: ctx.sealedPrehistoryIDs.has(event.id),
       事件ID: event.id,
       事件标题: isText(content.事件标题) ? content.事件标题 : event.id,
+      显示标题: rec?.状态 === 1 && isText(rec.显示标题) ? rec.显示标题.trim() : null,
       本局状态: rt.本局状态,
       实际时间: rt.实际时间,
       实际时间简写: rt.实际时间简写,
@@ -1122,6 +1162,7 @@ export function filterTreeSnapshot(snap, {
       const haystack = [
         ev.事件ID,
         ev.事件标题,
+        ev.显示标题,
         ev.事件概要,
         ev.摘要,
         ...list(ev.核心参与者),
@@ -1142,7 +1183,7 @@ export function filterTreeSnapshot(snap, {
     for (const ch of list(snap?.主树?.事件串)) {
       if (chain && ch.事件串ID !== chain) continue;
       const matched = list(ch.事件).filter(matchEvent);
-      if (hasFilter && !matched.length && (!q || !`${ch.事件串ID}\n${ch.概述}`.toLowerCase().includes(q))) continue;
+      if (hasFilter && !matched.length && (!q || !`${ch.事件串ID}\n${ch.显示标题 ?? ''}\n${ch.概述}`.toLowerCase().includes(q))) continue;
       chains.push({...ch, 事件: matched});
     }
   }

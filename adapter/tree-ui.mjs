@@ -585,7 +585,7 @@ export function renderWorldTree({treeView, state = null, revealAll = false} = {}
 
   const chainOptions = [
     ['', '全部事件脉络'],
-    ...snap.筛选项.事件串.map(id => [id, `事件串：${id}`]),
+    ...snap.筛选项.事件串.map(id => [id, id.startsWith('进行中脉络') ? id : `事件串：${id}`]),
     ['__independent__', '仅看独立事件'],
     ...(snap.主树.动态事件.length ? [['__dynamic__', '仅看动态事件']] : []),
   ];
@@ -805,6 +805,9 @@ export function renderWorldTree({treeView, state = null, revealAll = false} = {}
 
     if (full) {
       addKv('事件ID', detail.事件ID);
+      if (detail.显示标题 && detail.显示标题 !== detail.事件标题) {
+        addKv('局内显示标题', detail.显示标题);
+      }
       if (detail.触发时间?.最早 || detail.触发时间?.最晚) {
         addKv('触发时间', `${detail.触发时间.最早 || '?'} — ${detail.触发时间.最晚 || '?'}`);
       }
@@ -923,7 +926,7 @@ export function renderWorldTree({treeView, state = null, revealAll = false} = {}
       treeListBox.append(
         $('<details>').addClass('ygg-tree-chain').attr('data-chain-id', ch.事件串ID).prop('open', true).append(
           $('<summary>').append(
-            $('<span>').text(ch.事件串ID),
+            $('<span>').text(ch.显示标题 ?? ch.事件串ID),
             makeBadge(ch.本局状态),
             $('<span>').addClass('ygg-tag').text(`已发生 ${ch.已发生数} / ${ch.总数}`),
           ),

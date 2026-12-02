@@ -202,12 +202,17 @@ export function createProtocol({catalog: sourceCatalog, decl: sourceDecl, onChec
   function confirmEvent(state, params) {
     checkState(state, true);
     if (!isMap(params) || !isText(params.事件ID) || !isText(params.分支ID)
-      || Object.keys(params).some(key => !['事件ID', '分支ID', '实际参与者'].includes(key)))
+      || Object.keys(params).some(key => !['事件ID', '分支ID', '实际参与者', '显示标题'].includes(key)))
       fail('协议.参数', '确认事件参数不合法');
     const event = events.get(params.事件ID);
     if (!event || !list(event.内容?.分支).some(branch => branch.分支ID === params.分支ID))
       fail('协议.参数', `事件或分支不存在：${params.事件ID}/${params.分支ID}`);
     if (has(params, '实际参与者') && !Array.isArray(params.实际参与者)) fail('协议.参数', '实际参与者须为列表');
+    let displayTitle = null;
+    if (has(params, '显示标题')) {
+      if (!isText(params.显示标题)) fail('协议.参数', '显示标题须为非空文本');
+      displayTitle = params.显示标题.trim();
+    }
     const context = writeBase(state, {checked: true}), {draft, writeIDs} = context;
     const extras = params.实际参与者 ?? [];
     const existing = getOwn(state.事件, params.事件ID);
@@ -222,6 +227,8 @@ export function createProtocol({catalog: sourceCatalog, decl: sourceDecl, onChec
       ? history.findPending(state).find(item => item.事件ID === params.事件ID) : null;
     if (pending) {
       if (pending.分支ID !== params.分支ID) fail('协议.事件状态', `待登记事件不能更换分支：${params.事件ID}`);
+      const settledRecord = getOwn(draft.事件, event.id);
+      if (displayTitle && settledRecord && !settledRecord.显示标题) settledRecord.显示标题 = displayTitle;
       return finishWrite(context);
     }
     const effective = history.effectiveState(draft);
@@ -232,7 +239,8 @@ export function createProtocol({catalog: sourceCatalog, decl: sourceDecl, onChec
     history.validateParticipants(draft, extras);
     const participants = [...new Set([...list(event.内容?.核心参与者), ...extras])];
     history.validateParticipants(draft, participants);
-    history.writeRecord(draft, event.id, branch.分支ID, draft.世界.当前时间, participants);
+    history.writeRecord(draft, event.id, branch.分支ID, draft.世界.当前时间, participants,
+      displayTitle ? {显示标题: displayTitle} : {});
     changeTools.applyBranch(draft, event, branch);
     writeIDs.push(event.id);
     return finishWrite(context, participants);
