@@ -66,16 +66,24 @@ test('A5 / A7 本地 esbuild.wasm、最小 CSP 与零外链守卫', async () => 
     'Tauri CSP 严禁包含远程外链',
   );
 
-  // 3. app/index.html 与 app/src/**（排除生成文件）零外链
+  // 3. app/index.html、app/web.html 与 app/src/**（排除生成文件）零外链
+  //    仅精准放行 app/src/bridge/webBridge.ts 中的 GitHub Releases 桌面版下载导航链接，严禁任何 CDN/外部脚本/字体外链。
+  const ALLOWED_WEB_NAV_URLS = new Map([
+    ['src/bridge/webBridge.ts', ['https://github.com/groundgrounder/Yggdrasill/releases']],
+  ]);
   const targets = [
     path.join(APP_ROOT, 'index.html'),
+    path.join(APP_ROOT, 'web.html'),
     ...(await walkFiles(path.join(APP_ROOT, 'src'))).filter(
       f => !f.endsWith('program-assets.generated.json'),
     ),
   ];
   for (const file of targets) {
-    const text = await fs.readFile(file, 'utf8');
-    const rel = path.relative(APP_ROOT, file);
+    let text = await fs.readFile(file, 'utf8');
+    const rel = path.relative(APP_ROOT, file).replace(/\\/g, '/');
+    for (const allowedUrl of ALLOWED_WEB_NAV_URLS.get(rel) ?? []) {
+      text = text.replaceAll(allowedUrl, '');
+    }
     assert.equal(/https?:\/\//i.test(text), false, `${rel} 不得包含外部 http(s) 链接`);
   }
 });

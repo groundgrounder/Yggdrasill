@@ -3,6 +3,7 @@ import {
   BookDown,
   ChevronDown,
   Clock,
+  ExternalLink,
   FileArchive,
   FolderOpen,
   FolderPlus,
@@ -12,6 +13,7 @@ import {
   PanelLeft,
   PanelRight,
   RefreshCw,
+  RotateCcw,
   Search,
   Sun,
   Trees,
@@ -38,6 +40,7 @@ export interface TopBarProps {
   onOpenNewProject?: () => void;
   onOpenDirectory?: () => void;
   onOpenCard?: () => void;
+  onResetDemo?: () => void;
   onOpenRecent?: (item: RecentWorkspaceItem) => void;
   onOpenAuthorKit?: () => void;
   onToggleTheme: () => void;
@@ -65,6 +68,7 @@ export const TopBar = memo(function TopBar({
   onOpenNewProject,
   onOpenDirectory,
   onOpenCard,
+  onResetDemo,
   onOpenRecent,
   onOpenAuthorKit,
   onToggleTheme,
@@ -98,23 +102,32 @@ export const TopBar = memo(function TopBar({
     };
   }, [openMenuVisible]);
 
+  const isWebHost = capabilities?.hostKind === 'web';
   const modeLabel = !workspace
     ? '未打开工作区'
-    : workspace.mode === 'card'
-      ? '成品卡只读'
-      : workspace.readonly
-        ? '目录只读'
-        : '目录模式';
+    : isWebHost
+      ? workspace.storageKind === 'local-directory'
+        ? '本地目录'
+        : '在线沙盒'
+      : workspace.mode === 'card'
+        ? '成品卡只读'
+        : workspace.readonly
+          ? '目录只读'
+          : '目录模式';
   const modeBadgeClass = !workspace
     ? 'badge'
-    : workspace.mode === 'card' || workspace.readonly
-      ? 'badge badge-warn'
-      : 'badge badge-accent';
+    : isWebHost
+      ? workspace.storageKind === 'local-directory'
+        ? 'badge badge-accent'
+        : 'badge badge-info'
+      : workspace.mode === 'card' || workspace.readonly
+        ? 'badge badge-warn'
+        : 'badge badge-accent';
 
   const errorCount = check?.errors ?? workspace?.summary.errors ?? 0;
   const hintCount = check?.hints ?? workspace?.summary.hints ?? 0;
   const showOpenMenu = Boolean(
-    canSwitchWorkspace || onOpenNewProject || onOpenDirectory || onOpenCard,
+    canSwitchWorkspace || onOpenNewProject || onOpenDirectory || onOpenCard || onResetDemo,
   );
   const canUseAuthorKit = Boolean(
     workspace &&
@@ -123,6 +136,8 @@ export const TopBar = memo(function TopBar({
       capabilities?.canSyncAuthorKit &&
       onOpenAuthorKit,
   );
+  const showAuthorKitButton = capabilities?.canSyncAuthorKit !== false;
+  const showTerminalButton = capabilities?.canTerminal !== false;
 
   return (
     <header className="studio-topbar">
@@ -193,37 +208,55 @@ export const TopBar = memo(function TopBar({
                       <span>打开成品卡…</span>
                     </button>
                   )}
+                  {capabilities?.canResetDemo && onResetDemo && (
+                    <button
+                      type="button"
+                      className="dropdown-action-item"
+                      role="menuitem"
+                      onClick={() => {
+                        setOpenMenuVisible(false);
+                        onResetDemo();
+                      }}
+                    >
+                      <RotateCcw size={14} />
+                      <span>重置内置示例（三国演义）</span>
+                    </button>
+                  )}
 
-                  <div className="dropdown-divider" role="separator" />
+                  {!isWebHost && (
+                    <>
+                      <div className="dropdown-divider" role="separator" />
 
-                  <div className="dropdown-section-label">
-                    <Clock size={12} />
-                    <span>最近打开</span>
-                  </div>
-                  {recentWorkspaces.length === 0 ? (
-                    <div className="dropdown-empty">暂无最近打开的项目</div>
-                  ) : (
-                    recentWorkspaces.map(item => (
-                      <button
-                        key={`${item.mode}:${item.path}`}
-                        type="button"
-                        className="dropdown-item"
-                        role="menuitem"
-                        onClick={() => {
-                          setOpenMenuVisible(false);
-                          onOpenRecent?.(item);
-                        }}
-                        title={item.path}
-                      >
-                        <div className="dropdown-item-head">
-                          <span className="dropdown-item-name">{item.name}</span>
-                          <span className={item.mode === 'card' ? 'badge badge-warn' : 'badge badge-accent'}>
-                            {item.mode === 'card' ? '成品卡（将解包）' : '目录'}
-                          </span>
-                        </div>
-                        <div className="dropdown-item-path mono">{item.path}</div>
-                      </button>
-                    ))
+                      <div className="dropdown-section-label">
+                        <Clock size={12} />
+                        <span>最近打开</span>
+                      </div>
+                      {recentWorkspaces.length === 0 ? (
+                        <div className="dropdown-empty">暂无最近打开的项目</div>
+                      ) : (
+                        recentWorkspaces.map(item => (
+                          <button
+                            key={`${item.mode}:${item.path}`}
+                            type="button"
+                            className="dropdown-item"
+                            role="menuitem"
+                            onClick={() => {
+                              setOpenMenuVisible(false);
+                              onOpenRecent?.(item);
+                            }}
+                            title={item.path}
+                          >
+                            <div className="dropdown-item-head">
+                              <span className="dropdown-item-name">{item.name}</span>
+                              <span className={item.mode === 'card' ? 'badge badge-warn' : 'badge badge-accent'}>
+                                {item.mode === 'card' ? '成品卡（将解包）' : '目录'}
+                              </span>
+                            </div>
+                            <div className="dropdown-item-path mono">{item.path}</div>
+                          </button>
+                        ))
+                      )}
+                    </>
                   )}
                 </div>
               )}
@@ -281,16 +314,18 @@ export const TopBar = memo(function TopBar({
           <Search size={13} />
           <span>快速打开</span>
         </button>
-        <button
-          type="button"
-          className="btn topbar-action-btn"
-          disabled={!canUseAuthorKit}
-          onClick={() => onOpenAuthorKit?.()}
-          title="一键拉取最新 Yggdrasill 作者 Skill 与作者指南到当前项目目录"
-        >
-          <BookDown size={13} />
-          <span>Skill 与指南</span>
-        </button>
+        {showAuthorKitButton && (
+          <button
+            type="button"
+            className="btn topbar-action-btn"
+            disabled={!canUseAuthorKit}
+            onClick={() => onOpenAuthorKit?.()}
+            title="一键拉取最新 Yggdrasill 作者 Skill 与作者指南到当前项目目录"
+          >
+            <BookDown size={13} />
+            <span>Skill 与指南</span>
+          </button>
+        )}
         <button
           type="button"
           className="btn topbar-action-btn"
@@ -301,6 +336,18 @@ export const TopBar = memo(function TopBar({
           <Package size={13} />
           <span>打包角色卡</span>
         </button>
+        {capabilities?.desktopDownloadUrl && (
+          <a
+            className="btn btn-ghost topbar-action-btn topbar-desktop-link"
+            href={capabilities.desktopDownloadUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            title="下载 Yggdrasill Studio 桌面版（离线完整版，支持常驻终端与后台监听）"
+          >
+            <ExternalLink size={13} />
+            <span>桌面版</span>
+          </a>
+        )}
         <button
           type="button"
           className="btn icon-btn"
@@ -334,14 +381,16 @@ export const TopBar = memo(function TopBar({
         >
           <PanelRight size={14} />
         </button>
-        <button
-          type="button"
-          className={showBottom ? 'btn icon-btn btn-active' : 'btn icon-btn'}
-          onClick={onToggleBottom}
-          title="显示/隐藏底部终端栏（Ctrl/Cmd+J）"
-        >
-          <PanelBottom size={14} />
-        </button>
+        {showTerminalButton && (
+          <button
+            type="button"
+            className={showBottom ? 'btn icon-btn btn-active' : 'btn icon-btn'}
+            onClick={onToggleBottom}
+            title="显示/隐藏底部终端栏（Ctrl/Cmd+J）"
+          >
+            <PanelBottom size={14} />
+          </button>
+        )}
       </div>
     </header>
   );

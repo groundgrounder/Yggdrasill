@@ -10,11 +10,14 @@
   },
   "scripts": {
     "prepare:assets": "node scripts/prepare-program-assets.mjs",
+    "prepare:web-demo": "node scripts/prepare-web-demo.mjs",
     "predev": "npm run prepare:assets",
     "dev": "vite",
+    "dev:web": "npm run prepare:assets && npm run prepare:web-demo && vite --config vite.web.config.ts",
     "typecheck": "tsc --noEmit",
     "prebuild": "npm run prepare:assets",
     "build": "tsc --noEmit && vite build",
+    "build:web": "npm run prepare:assets && npm run prepare:web-demo && tsc --noEmit && vite build --config vite.web.config.ts",
     "pretest": "npm run prepare:assets",
     "test": "node --test test/*.test.mjs",
     "tauri": "tauri"

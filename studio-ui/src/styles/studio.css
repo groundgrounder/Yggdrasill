@@ -184,6 +184,10 @@ textarea::placeholder,
   flex-shrink: 0;
 }
 
+.topbar-desktop-link {
+  text-decoration: none;
+}
+
 .topbar-brand {
   display: inline-flex;
   align-items: center;

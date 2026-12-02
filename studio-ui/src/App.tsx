@@ -254,9 +254,10 @@ function StudioAppContent() {
   const [showBottom, setShowBottom] = useState(false);
   const [hasOpenedBottom, setHasOpenedBottom] = useState(false);
   const handleToggleBottom = useCallback(() => {
+    if (capabilities?.canTerminal === false) return;
     setHasOpenedBottom(true);
     setShowBottom(visible => !visible);
-  }, []);
+  }, [capabilities?.canTerminal]);
   const [preferredSizes, setPreferredSizes] = useState(() => {
     try {
       return loadLayoutSizes(window.localStorage);
@@ -621,6 +622,18 @@ function StudioAppContent() {
   }, [guardUnsavedAction, performPickWorkspace]);
 
   const performTriggerOpenCard = useCallback(async () => {
+    if (capabilities?.hostKind === 'web' && bridge.openCardFileDirect) {
+      try {
+        const ws = await bridge.openCardFileDirect();
+        if (!ws) return;
+        resetTabsForWorkspaceSwitch();
+        await refreshWorkspace();
+        notify(`已在本地浏览器打开成品卡：${ws.projectName}`, 'ok');
+      } catch (error) {
+        notify(error instanceof Error ? error.message : '打开成品卡失败', 'err');
+      }
+      return;
+    }
     if (bridge.pickPath) {
       try {
         const picked = await bridge.pickPath({kind: 'open-card'});
@@ -632,7 +645,7 @@ function StudioAppContent() {
       return;
     }
     setOpenCardPath('');
-  }, [bridge, notify]);
+  }, [bridge, capabilities?.hostKind, notify, refreshWorkspace, resetTabsForWorkspaceSwitch]);
 
   const handleTriggerOpenCard = useCallback(() => {
     guardUnsavedAction(
@@ -644,6 +657,29 @@ function StudioAppContent() {
       () => performTriggerOpenCard(),
     );
   }, [guardUnsavedAction, performTriggerOpenCard]);
+
+  const performResetDemo = useCallback(async () => {
+    if (!bridge.resetDemoWorkspace) return;
+    try {
+      const ws = await bridge.resetDemoWorkspace();
+      resetTabsForWorkspaceSwitch();
+      await refreshWorkspace();
+      notify(`已重置内置示例：${ws.projectName}`, 'ok');
+    } catch (error) {
+      notify(error instanceof Error ? error.message : '重置内置示例失败', 'err');
+    }
+  }, [bridge, notify, refreshWorkspace, resetTabsForWorkspaceSwitch]);
+
+  const handleResetDemo = useCallback(() => {
+    guardUnsavedAction(
+      {
+        title: '重置内置示例前确认',
+        message: '当前有尚未保存的文件改动，重置内置《三国演义》示例将放弃未保存内容并恢复初始状态。确定继续吗？',
+        confirmLabel: '放弃改动并重置',
+      },
+      () => performResetDemo(),
+    );
+  }, [guardUnsavedAction, performResetDemo]);
 
   const handleOpenNewProject = useCallback(() => {
     guardUnsavedAction(
@@ -1038,6 +1074,7 @@ function StudioAppContent() {
         event.preventDefault();
         setShowRight(v => !v);
       } else if (key === 'j') {
+        if (capabilities?.canTerminal === false) return;
         event.preventDefault();
         handleToggleBottom();
       } else if (key === 'p') {
@@ -1052,7 +1089,7 @@ function StudioAppContent() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeTab, handleSaveFile, handleToggleBottom, workspace]);
+  }, [activeTab, capabilities?.canTerminal, handleSaveFile, handleToggleBottom, workspace]);
 
   const checkIssues = useMemo(() => check?.issues ?? [], [check]);
 
@@ -1088,7 +1125,10 @@ function StudioAppContent() {
 
   const canSwitchWorkspace = Boolean(capabilities?.canPickDirectory && bridge.pickWorkspace);
   const canCreateProject = Boolean(capabilities?.canCreateProject && bridge.createProject);
-  const canOpenCard = Boolean(capabilities?.canUnpack);
+  const canOpenCard = Boolean(
+    capabilities?.canUnpack || (capabilities?.hostKind === 'web' && bridge.openCardFileDirect),
+  );
+  const canResetDemo = Boolean(capabilities?.canResetDemo && bridge.resetDemoWorkspace);
   const canSyncAuthorKit = Boolean(capabilities?.canSyncAuthorKit && bridge.syncAuthorKit);
   const activeExternalChange = activeTab?.kind === 'file' ? externalChanged[activeTab.path] : undefined;
   const showWelcome = workspaceLoaded && !workspace;
@@ -1120,6 +1160,7 @@ function StudioAppContent() {
         onOpenNewProject={canCreateProject ? handleOpenNewProject : undefined}
         onOpenDirectory={canSwitchWorkspace ? handleOpenDirectory : undefined}
         onOpenCard={canOpenCard ? handleTriggerOpenCard : undefined}
+        onResetDemo={canResetDemo ? handleResetDemo : undefined}
         onOpenRecent={bridge.openWorkspacePath || canOpenCard ? handleOpenRecent : undefined}
         onOpenAuthorKit={canSyncAuthorKit ? handleOpenAuthorKit : undefined}
         onToggleTheme={handleToggleTheme}
@@ -1457,6 +1498,7 @@ function StudioAppContent() {
       {showPackModal && (
         <PackModal
           workspace={workspace}
+          capabilities={capabilities}
           dirtyFileCount={dirtyFileCount}
           onSaveAllDirty={handleSaveAllDirty}
           onClose={() => setShowPackModal(false)}

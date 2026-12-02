@@ -1,4 +1,4 @@
-export type HostKind = 'http' | 'tauri' | 'dsh';
+export type HostKind = 'http' | 'tauri' | 'web' | 'dsh';
 
 export interface HostCapabilities {
   hostKind: HostKind;
@@ -11,6 +11,8 @@ export interface HostCapabilities {
   canPickDirectory: boolean;
   canCreateProject?: boolean;
   canSyncAuthorKit?: boolean;
+  canResetDemo?: boolean;
+  desktopDownloadUrl?: string;
 }
 
 export type WorkspaceMode = 'directory' | 'card';
@@ -47,6 +49,7 @@ export interface WorkspaceInfo {
   hasAppearance: boolean;
   hasSettings: boolean;
   cardInfo?: CardInfo | null;
+  storageKind?: 'sandbox' | 'local-directory';
   summary: WorkspaceSummary;
 }
 
@@ -526,6 +529,7 @@ export interface PackManifest {
 export interface PackCardResult {
   ok: boolean;
   outputPath: string;
+  bytes?: number;
   manifest: PackManifest;
   scriptChars: number;
   worldbookFiles: number;
@@ -737,6 +741,8 @@ export interface StudioBridge {
   getWorkspace(): Promise<WorkspaceInfo | null>;
   pickWorkspace?(mode: WorkspaceMode): Promise<WorkspaceInfo | null>;
   openWorkspacePath?(path: string, mode?: WorkspaceMode): Promise<WorkspaceInfo>;
+  openCardFileDirect?(): Promise<WorkspaceInfo | null>;
+  resetDemoWorkspace?(): Promise<WorkspaceInfo>;
   listRecentWorkspaces?(): Promise<RecentWorkspaceItem[]>;
   pickPath?(options: PickPathOptions): Promise<string | null>;
   listFiles(): Promise<FileTreeResult>;

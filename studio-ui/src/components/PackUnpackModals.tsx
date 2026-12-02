@@ -1,7 +1,12 @@
 import {useEffect, useState} from 'react';
 import {AlertTriangle, FileArchive, FolderOpen, Package, PackageOpen, Plus, Save, Trash2, X} from 'lucide-react';
 import {useStudioBridge} from '../bridge/context';
-import type {PackCardResult, UnpackCardResult, WorkspaceInfo} from '../bridge/types';
+import type {
+  HostCapabilities,
+  PackCardResult,
+  UnpackCardResult,
+  WorkspaceInfo,
+} from '../bridge/types';
 
 const RECENT_FP_STORAGE_KEY = 'ygg-studio:recent-compatible-fingerprints';
 const MAX_RECENT_FPS = 6;
@@ -82,20 +87,29 @@ function saveRecentFingerprints(fps: string[]): string[] {
 
 export interface PackModalProps {
   workspace: WorkspaceInfo | null;
+  capabilities?: HostCapabilities | null;
   dirtyFileCount?: number;
   onSaveAllDirty?: () => Promise<boolean>;
   onClose: () => void;
   onNotify: (msg: string, tone?: 'ok' | 'err') => void;
 }
 
+function formatByteSize(bytes: number): string {
+  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(2)} MiB`;
+  if (bytes >= 1024) return `${(bytes / 1024).toFixed(1)} KiB`;
+  return `${bytes} B`;
+}
+
 export function PackModal({
   workspace,
+  capabilities = null,
   dirtyFileCount = 0,
   onSaveAllDirty,
   onClose,
   onNotify,
 }: PackModalProps) {
   const bridge = useStudioBridge();
+  const isWebHost = capabilities?.hostKind === 'web';
   const [compatInput, setCompatInput] = useState('');
   const [compatible, setCompatible] = useState<string[]>([]);
   const [recentFingerprints, setRecentFingerprints] = useState<string[]>(() =>
@@ -293,39 +307,45 @@ export function PackModal({
           )}
         </div>
 
-        <div className="form-field">
-          <label className="form-label">输出路径（可选，留空输出至默认导出目录）</label>
-          <div style={{display: 'flex', gap: 6}}>
-            <input
-              type="text"
-              className="input mono"
-              placeholder="例如：/tmp/my-card.json"
-              value={outputPath}
-              disabled={running}
-              onChange={e => setOutputPath(e.target.value)}
-            />
-            {bridge.pickPath && (
-              <button
-                type="button"
-                className="btn"
-                disabled={running}
-                onClick={() => {
-                  void bridge
-                    .pickPath?.({kind: 'save-card', defaultPath: outputPath.trim() || undefined})
-                    .then(picked => {
-                      if (picked) setOutputPath(picked);
-                    })
-                    .catch(err => {
-                      setError(err instanceof Error ? err.message : '选择输出路径失败');
-                    });
-                }}
-              >
-                <FolderOpen size={13} />
-                <span>浏览</span>
-              </button>
-            )}
+        {isWebHost ? (
+          <div className="card" style={{fontSize: 12, color: 'var(--text-muted)'}}>
+            将在浏览器本地离线打包并自动下载 <code className="mono">.json</code> 角色卡（首次打包将按需加载本地打包模块）。
           </div>
-        </div>
+        ) : (
+          <div className="form-field">
+            <label className="form-label">输出路径（可选，留空输出至默认导出目录）</label>
+            <div style={{display: 'flex', gap: 6}}>
+              <input
+                type="text"
+                className="input mono"
+                placeholder="例如：/tmp/my-card.json"
+                value={outputPath}
+                disabled={running}
+                onChange={e => setOutputPath(e.target.value)}
+              />
+              {bridge.pickPath && (
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={running}
+                  onClick={() => {
+                    void bridge
+                      .pickPath?.({kind: 'save-card', defaultPath: outputPath.trim() || undefined})
+                      .then(picked => {
+                        if (picked) setOutputPath(picked);
+                      })
+                      .catch(err => {
+                        setError(err instanceof Error ? err.message : '选择输出路径失败');
+                      });
+                  }}
+                >
+                  <FolderOpen size={13} />
+                  <span>浏览</span>
+                </button>
+              )}
+            </div>
+          </div>
+        )}
 
         {running && statusMessage && (
           <div className="card" style={{borderColor: 'var(--accent)', fontSize: 12.5}}>
@@ -338,7 +358,11 @@ export function PackModal({
         {result && (
           <div className="card" style={{borderColor: 'var(--accent)', display: 'flex', flexDirection: 'column', gap: 5}}>
             <strong style={{color: 'var(--accent-text)'}}>打包完成</strong>
-            <div className="mono" style={{fontSize: 11.5, wordBreak: 'break-all'}}>输出路径：{result.outputPath}</div>
+            <div className="mono" style={{fontSize: 11.5, wordBreak: 'break-all'}}>
+              {isWebHost ? '下载文件：' : '输出路径：'}
+              {result.outputPath}
+              {typeof result.bytes === 'number' ? `（${formatByteSize(result.bytes)}）` : ''}
+            </div>
             <div className="mono" style={{fontSize: 11.5, wordBreak: 'break-all'}}>世界书哈希：{result.manifest.世界书哈希}</div>
             <div className="mono" style={{fontSize: 11.5, wordBreak: 'break-all'}}>程序指纹：{result.manifest.程序指纹}</div>
             <div className="muted" style={{fontSize: 12}}>

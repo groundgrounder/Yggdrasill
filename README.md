@@ -8,6 +8,8 @@
 
 以仓库自带的公版示例《三国演义·第一至三回》（[`examples/三国演义/`](examples/三国演义/)）为例：整套世界书共有 **747 个文件**（37 个角色组、45 份分期档案、80 个公共条目、150 个事件）。实测开局一轮 `ygg context`（方案 `榜前长叹`，地点 `涿县`，在场 `刘备`、`张飞`），进入上下文的总量约 **8,255 字符**：当时已发生的 44 条经历中只选入此刻相关的 6 条（其余 38 条自动略过），待触发事件只选入 1 条候选。
 
+> **[在线体验 Yggdrasill Studio（内置《三国演义》，零安装）](https://groundgrounder.github.io/Yggdrasill/)** — 纯浏览器本地运算，零服务器上传；开箱浏览《三国演义》世界主树全景、编辑 YAML、查看实时诊断与快照回滚、打开本地 `.json`/`.png` 成品卡并离线打包下载新卡（完整内置 Agent 终端与后台目录监听请下载下方桌面端）。
+
 ![Yggdrasill Studio 桌面作者工坊：世界主树时间轴与实时诊断](docs/assets/studio-preview.png)
 
 ## 怎么做到这三件事
@@ -49,15 +51,16 @@ MVU（正文内联变量更新）和 EJS（世界书嵌入式脚本）是在酒�
 
 ## 作者工具
 
-### Yggdrasill Studio 桌面作者工坊（Windows / macOS / Linux，零 Node.js 运行）
+### Yggdrasill Studio 桌面作者工坊（Windows / macOS / Linux，零 Node.js 运行）与在线体验版
 
-推荐大多数作者直接使用独立桌面应用 **Yggdrasill Studio**，无需本机安装 Node.js 即可离线完成建卡、编辑、审树与打包全流程：
+推荐大多数作者直接使用独立桌面应用 **Yggdrasill Studio**，无需本机安装 Node.js 即可离线完成建卡、编辑、审树与打包全流程；也可直接打开浏览器零安装试用纯静态网页版：
 
-- **下载与安装**：从 [GitHub Releases](https://github.com/groundgrounder/Yggdrasill/releases) 直接下载对应平台安装包（macOS `.dmg`、Windows `.exe` / `.msi`、Linux `.deb` / `.rpm` / `.AppImage`）；NixOS / Nix 用户亦可直接运行 `nix profile add github:groundgrounder/Yggdrasill` 安装。
+- **在线体验（零安装）**：访问 [**在线体验 Yggdrasill Studio（内置《三国演义》，零安装）**](https://groundgrounder.github.io/Yggdrasill/)，纯浏览器本地运算（不上传任何文件），开箱进入《三国演义》可编辑沙盒，支持本地打开 `.json`/`.png` 成品卡查看/编辑、按需离线打包下载新卡，以及 Chrome/Edge 本地世界书目录直连；完整内置 Agent 终端与后台文件监听请下载桌面端。
+- **下载与安装（桌面版）**：从 [GitHub Releases](https://github.com/groundgrounder/Yggdrasill/releases) 直接下载对应平台安装包（macOS `.dmg`、Windows `.exe` / `.msi`、Linux `.deb` / `.rpm` / `.AppImage`）；NixOS / Nix 用户亦可直接运行 `nix profile add github:groundgrounder/Yggdrasill` 安装。
 - **核心能力**：
   - **新建项目与成品卡入库**：图形化新建标准项目（与 `ygg init` 等价），或直接「打开成品卡」自动校验解包为可编辑本地项目；
   - **三栏可拉伸编辑与实时诊断**：左侧语义树 / 目录树 / 全文搜索、中间 YAML 编辑器、右侧实时静态与抽样诊断，三栏宽度均可拖拽调整；
-  - **世界主树弹性序列分支时间轴**：顺序事件同行排布、分支与互斥换行分层并绘制分叉/合流连线，支持 `30%–150%` 二维缩放与紧凑鸟瞰卡片、光标定点缩放（`Ctrl/Cmd+滚轮` / 触控板捏合）及画布拖拽平移；
+  - **世界主树弹性序列分支时间轴**：顺序事件同行排布、分支与互斥换行分层并绘制分叉/合流连线，支持初始自动全览全景微缩与无级对数缩放、光标定点缩放（`Ctrl/Cmd+滚轮` / 触控板捏合）及画布拖拽平移；
   - **6 套内建视图切签保活**：世界主树、局部关系交互连线图、角色汇总、如果推演、上下文预览与外观预览 6 套视图切换保持挂载与滚动位置；
   - **全库快照与原子回滚**：内置会话快照与差异对比，支持单文件或整场一键原子回滚；
   - **一键同步 12 套作者 Skill 与官方指南**：顶栏「Skill 与指南」按需同步最新 Skill 与《作者指南》至当前项目（内置离线快照兜底）；

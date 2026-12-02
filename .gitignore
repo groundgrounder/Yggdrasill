@@ -14,3 +14,7 @@ app/public/esbuild.wasm
 app/src/engine/program-assets.generated.json
 app/src-tauri/target/
 app/src-tauri/gen/
+
+# 纯静态网页体验版构建期产物与缓存，只留本地。
+app/public-web/
+app/dist-web/

@@ -13,7 +13,7 @@ Yggdrasill 作者工坊独立桌面应用，采用 **Rust 原生安全 I/O + Web
 ## 交互亮点
 
 - **三栏可拉伸工作台**：左侧语义树 / 目录树 / 全文搜索、中间编辑器 / 视图区、右侧诊断 / 快照栏与底部终端栏均支持拖拽及键盘调整尺寸并自动记住偏好，双击分隔条恢复默认。
-- **世界主树弹性序列分支时间轴**：同一事件串的顺序事件同行排布、分支与互斥自动换行分层并绘制分叉/合流连线；支持 `30%–150%` 二维缩放与紧凑鸟瞰卡片、`Ctrl/Cmd+滚轮` 或触控板捏合光标定点缩放，以及画布空白区拖拽平移。
+- **世界主树弹性序列分支时间轴**：同一事件串的顺序事件同行排布、分支与互斥自动换行分层并绘制分叉/合流连线；支持初始自动全览全景微缩与无级对数缩放、`Ctrl/Cmd+滚轮` 或触控板捏合光标定点缩放，以及画布空白区拖拽平移。
 - **6 套视图切签保活**：世界主树、局部关系、角色汇总、如果推演、上下文预览与外观预览 6 套视图切换标签时保持挂载并还原滚动位置，保留筛选、选点与缩放状态。
 - **内置常驻 PTY 终端与配置档**：底部终端栏收起（`Ctrl/Cmd+J`）时隐藏面板而不销毁底层 PTY 进程，支持自定义启动命令、参数与环境变量配置档。
 
@@ -100,11 +100,29 @@ npm --prefix app run typecheck
 npm --prefix app test
 npm --prefix app run build
 
-# 4. Rust 门禁（格式、零告警 clippy、单元测试）
+# 4. 纯静态网页体验版（GitHub Pages）开发预览与生产构建
+npm --prefix app run dev:web
+npm --prefix app run build:web
+
+# 5. Rust 门禁（格式、零告警 clippy、单元测试）
 cargo --manifest-path app/src-tauri/Cargo.toml fmt --check
 cargo --manifest-path app/src-tauri/Cargo.toml clippy --all-targets -- -D warnings
 cargo --manifest-path app/src-tauri/Cargo.toml test
 ```
+
+## 纯静态网页体验版与桌面版能力对照
+
+`app/vite.web.config.ts` 复用同一套 `studio-ui` 与 `app/src/engine` 纯浏览器域引擎，构建期剥离 Tauri 与 xterm 并生成纯静态产物 `app/dist-web/`（由 `.github/workflows/studio-pages.yml` 自动部署至 [GitHub Pages](https://groundgrounder.github.io/Yggdrasill/)）。`esbuild.wasm` 与程序清单仅在用户主动触发「打包角色卡」时按需懒加载。
+
+| 能力 | 纯静态网页体验版（Web） | 独立桌面版（Tauri 2） |
+|---|---|---|
+| 开箱示例 | 内置《三国演义》可编辑内存沙盒（支持一键重置） | 打开或新建本地项目目录 |
+| 6 套视图与实时诊断 | 全部支持（纯浏览器本地运算，零服务器上传） | 全部支持 |
+| 编辑与会话快照回滚 | 支持（会话内纯内存快照、行级 Diff 与回滚） | 支持（外部目录全库快照与磁盘原子回滚） |
+| 打开成品卡（`.json`/`.png`） | 浏览器纯内存解包进入可编辑工作区 | 静态校验并解包还原为本地项目目录 |
+| 打包角色卡（`esbuild-wasm`） | 按需懒加载打包并触发浏览器 `.json` 下载 | 离线本地打包并原子写入指定磁盘路径 |
+| 本地目录直连与写回 | Chrome / Edge 经 File System Access API 支持 | 三端原生文件系统访问与后台文件监听 |
+| 新建项目 / Skill 同步 / 内置 PTY 终端 | 不提供（顶栏提供桌面版下载入口） | 全部原生支持 |
 
 ## 发布构建命令
 
