@@ -2,6 +2,45 @@
 
 本文件记录 Yggdrasill（世界树）各版本的公开变更。
 
+## [0.6.0] - 2026-12-02
+
+首次正式发布 **Yggdrasill Studio 独立桌面作者工坊（Windows / macOS / Linux + NixOS Flake，零 Node.js 运行）**，并同步修复配套可选开箱预设的人称视角玩家身份锚定问题；引擎运行时零改动，程序指纹保持 `v0.5.1`（`2d89fdebf4cb41eb1f79bf4215c9e478965b2c2af7b8273c06c2370606b83390`）不变，对全部历史存档保持 100% 重放兼容。
+
+### 新增
+
+- **Yggdrasill Studio 独立桌面作者工坊（三端零 Node.js 安装包 + NixOS Flake）**：
+  - 基于 **Tauri 2 + Rust 原生安全 I/O + WebView 内嵌纯 JS 域引擎 + 离线 `esbuild-wasm`** 架构，安装包运行期不依赖也不探测宿主机 Node.js。同步提供 Linux（`.deb` / `.rpm` / `.AppImage`）、macOS Apple Silicon（`.dmg`）、Windows x64（NSIS `.exe` / WiX `.msi`）安装包，以及 NixOS / Nix 统一 Flake 分发（`nix profile add github:groundgrounder/Yggdrasill`）。Linux 端文件对话框经 `xdg-desktop-portal` 原生门户调用，macOS 端使用原生面板，Windows 端使用 `IFileDialog` 与 ConPTY。
+  - **Windows 端验证口径说明**：已完成三端 GitHub Actions CI 编译打包、跨平台安全守卫与批处理自动化测试，欢迎社区真机使用反馈。
+- **新建项目与成品卡一键解包入库**：
+  - 顶栏提供图形化「新建项目」（与 `ygg init` 100% 等价）及「打开成品卡」工作流，支持对 JSON / PNG 世界树成品卡执行纯静态校验并一键解包为本地可编辑项目目录，附最近打开工作区记录与未保存脏标签切换保护。
+- **三栏可拉伸编辑工作台与实时诊断**：
+  - 左栏集成语义树、目录树与全文搜索，中栏提供 CodeMirror YAML 编辑器（含外部文件变更监听、SHA-256 冲突保护与一键排版），右栏展示实时静态/抽样诊断与快照差异审阅；左/右/底三栏支持指针拖拽与键盘调整宽度/高度并持久化偏好，双击恢复默认。
+- **世界主树弹性序列分支时间轴与 6 套视图切签保活**：
+  - 世界主树支持弹性序列分支布局（顺序事件同行排布、分支与互斥换行分层、SVG 主干/分支/合流连线），内置 `30%–150%` 二维缩放与紧凑鸟瞰卡片、`Ctrl/Cmd+滚轮` 及触控板捏合光标定点缩放、画布拖拽平移与泳道折叠。
+  - 集成世界主树、局部关系交互连线图、角色汇总、如果推演、上下文预览与外观预览共 6 套内建视图，切换标签时保持挂载状态并还原滚动位置，不丢当前筛选与缩放上下文。
+- **全库快照与单文件/整场原子回滚**：
+  - 自动维护项目外会话快照目录，支持手动打快照、查看单文件逐行差异，以及单文件或整场工作区的一键原子回滚。
+- **一键同步 12 套作者 Skill 与官方《作者指南》**：
+  - 顶栏「Skill 与指南」采用 Rust 纯 `rustls` 单次显式拉取并内置构建期离线快照兜底（零静默后台联网），按需将 12 套作者 Skill 写入 `.agents/skills/`（可选 `.claude/skills/`）且不覆盖用户自定义 Skill，并将官方《作者指南》镜像至项目 `世界树文档/` 供只读查阅（不污染 `世界书/` 检查与打包）。
+- **离线 `esbuild-wasm` 一键打包角色卡与内置常驻 PTY 终端**：
+  - 构建期嵌入 40 份程序源文件与离线 `esbuild.wasm`，支持桌面端零外链一键打包角色卡，并与 `ygg pack` CLI 保持输出等价校验。
+  - 底部内置基于 `portable-pty` 与 `xterm.js` 的常驻 PTY 终端（`Ctrl/Cmd+J` 隐藏不销毁底层进程），内置常用 `ygg` 快捷命令并支持自定义终端配置档。
+
+### 修复
+
+- **配套预设人称条目锚定玩家身份并隔离其余在场人物**：更新可选开箱预设 `presets/yggdrasill.json` 中的 `人称：第一人称`、`人称：第二人称`、`人称：第三人称` 条目，明确以 `<在场角色>` 中标为 `角色组ID: 玩家` 或 `玩家扮演: true` 的角色（若无则以用户人设为准）作为唯一视角锚点，其余在场人物一律按独立身份以姓名或第三人称「他/她」叙述，修复开启第二人称或第一人称时混淆玩家与原作主角身份的问题。
+
+### 发布产物
+
+- `Yggdrasill Studio_0.6.0_aarch64.dmg`（macOS Apple Silicon）
+- `Yggdrasill Studio_0.6.0_x64-setup.exe`（Windows x64 NSIS 安装程序）
+- `Yggdrasill Studio_0.6.0_x64_en-US.msi`（Windows x64 MSI 安装包）
+- `Yggdrasill Studio_0.6.0_amd64.deb`（Debian / Ubuntu x86_64）
+- `Yggdrasill Studio-0.6.0-1.x86_64.rpm`（Fedora / RHEL x86_64）
+- `Yggdrasill Studio_0.6.0_amd64.AppImage`（Linux 通用 AppImage）
+- `sanguo-yanyi-ch01-03.json`（《三国演义·第一至三回》预构建体验卡，内嵌 `v0.6.0` 清单 / `v0.5.1` 同款程序指纹，兼容前十代旧程序指纹）
+- `yggdrasill.json`（配套模块化可选开箱预设，对应 `presets/yggdrasill.json`）
+
 ## [0.5.1] - 2026-12-02
 
 聚焦酒馆动态开场白预设兼容与跨平台打包修复的维护更新：动态开场白改为优先套用当前激活酒馆预设并跟随宿主流式开关，补齐内部静默生成防误杀与纯思考块判空保护，同时修复 Windows 平台 `ygg pack` 调用 `esbuild` 失败问题；零改动本局 `state` Schema，对全部历史存档保持 100% 重放兼容。

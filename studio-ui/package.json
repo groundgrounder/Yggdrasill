@@ -1,6 +1,6 @@
 {
   "name": "yggdrasill-studio-ui",
-  "version": "0.1.0",
+  "version": "0.6.0",
   "description": "Yggdrasill 作者工坊共享前端与本地 Node 桥接服务",
   "type": "module",
   "private": true,

@@ -10,6 +10,13 @@ Yggdrasill 作者工坊独立桌面应用，采用 **Rust 原生安全 I/O + Web
 - 顶栏「Skill 与指南」同步能力采用 **Rust 纯 `rustls`（零 OpenSSL / 零 `native-tls`）单次显式拉取 + 构建期内置离线快照兜底**：仅在用户显式点击同步时发起单次请求，零静默后台联网；写入 `.agents/skills/`（可选 `.claude/skills/`）时严格保护用户自定义 Skill，并将完整官方《作者指南》镜像至项目 `<项目根>/世界树文档/` 供左侧文件树只读查阅（绝不污染 `世界书/` 检查、哈希与打包产物）。
 - 仅在开发或自行源码编译时需要 Node.js >= 20 与 Rust 工具链。
 
+## 交互亮点
+
+- **三栏可拉伸工作台**：左侧语义树 / 目录树 / 全文搜索、中间编辑器 / 视图区、右侧诊断 / 快照栏与底部终端栏均支持拖拽及键盘调整尺寸并自动记住偏好，双击分隔条恢复默认。
+- **世界主树弹性序列分支时间轴**：同一事件串的顺序事件同行排布、分支与互斥自动换行分层并绘制分叉/合流连线；支持 `30%–150%` 二维缩放与紧凑鸟瞰卡片、`Ctrl/Cmd+滚轮` 或触控板捏合光标定点缩放，以及画布空白区拖拽平移。
+- **6 套视图切签保活**：世界主树、局部关系、角色汇总、如果推演、上下文预览与外观预览 6 套视图切换标签时保持挂载并还原滚动位置，保留筛选、选点与缩放状态。
+- **内置常驻 PTY 终端与配置档**：底部终端栏收起（`Ctrl/Cmd+J`）时隐藏面板而不销毁底层 PTY 进程，支持自定义启动命令、参数与环境变量配置档。
+
 ## 安装与运行
 
 ### Linux RPM
@@ -119,7 +126,7 @@ npm --prefix app run tauri -- build --bundles nsis,msi
 GitHub Actions 工作流 `.github/workflows/studio-app.yml` 在 `push` 到 `main`、PR 与手动 `workflow_dispatch` 时自动并行构建并归档三端产物：
 
 - `yggdrasill-studio-linux`（`ubuntu-24.04`：`.deb` / `.rpm` / `.AppImage`）
-- `yggdrasill-studio-macos`（`macos-14`：`.app` / `.dmg`）
+- `yggdrasill-studio-macos`（`macos-latest`：`.app` / `.dmg`）
 - `yggdrasill-studio-windows`（`windows-latest`：NSIS `.exe` / WiX `.msi`）
 
 ## 快捷键清单

@@ -8,7 +8,7 @@
 
 以仓库自带的公版示例《三国演义·第一至三回》（[`examples/三国演义/`](examples/三国演义/)）为例：整套世界书共有 **747 个文件**（37 个角色组、45 份分期档案、80 个公共条目、150 个事件）。实测开局一轮 `ygg context`（方案 `榜前长叹`，地点 `涿县`，在场 `刘备`、`张飞`），进入上下文的总量约 **8,255 字符**：当时已发生的 44 条经历中只选入此刻相关的 6 条（其余 38 条自动略过），待触发事件只选入 1 条候选。
 
-![Yggdrasill 作者视图：世界主树与事件详情](docs/assets/view-preview.png)
+![Yggdrasill Studio 桌面作者工坊：世界主树时间轴与实时诊断](docs/assets/studio-preview.png)
 
 ## 怎么做到这三件事
 
@@ -49,13 +49,30 @@ MVU（正文内联变量更新）和 EJS（世界书嵌入式脚本）是在酒�
 
 ## 作者工具
 
-制卡、检查世界书、查看可视化事件树或本地打包需要 **Node.js 20** 或更高版本：
+### Yggdrasill Studio 桌面作者工坊（Windows / macOS / Linux，零 Node.js 运行）
+
+推荐大多数作者直接使用独立桌面应用 **Yggdrasill Studio**，无需本机安装 Node.js 即可离线完成建卡、编辑、审树与打包全流程：
+
+- **下载与安装**：从 [GitHub Releases](https://github.com/groundgrounder/Yggdrasill/releases) 直接下载对应平台安装包（macOS `.dmg`、Windows `.exe` / `.msi`、Linux `.deb` / `.rpm` / `.AppImage`）；NixOS / Nix 用户亦可直接运行 `nix profile add github:groundgrounder/Yggdrasill` 安装。
+- **核心能力**：
+  - **新建项目与成品卡入库**：图形化新建标准项目（与 `ygg init` 等价），或直接「打开成品卡」自动校验解包为可编辑本地项目；
+  - **三栏可拉伸编辑与实时诊断**：左侧语义树 / 目录树 / 全文搜索、中间 YAML 编辑器、右侧实时静态与抽样诊断，三栏宽度均可拖拽调整；
+  - **世界主树弹性序列分支时间轴**：顺序事件同行排布、分支与互斥换行分层并绘制分叉/合流连线，支持 `30%–150%` 二维缩放与紧凑鸟瞰卡片、光标定点缩放（`Ctrl/Cmd+滚轮` / 触控板捏合）及画布拖拽平移；
+  - **6 套内建视图切签保活**：世界主树、局部关系交互连线图、角色汇总、如果推演、上下文预览与外观预览 6 套视图切换保持挂载与滚动位置；
+  - **全库快照与原子回滚**：内置会话快照与差异对比，支持单文件或整场一键原子回滚；
+  - **一键同步 12 套作者 Skill 与官方指南**：顶栏「Skill 与指南」按需同步最新 Skill 与《作者指南》至当前项目（内置离线快照兜底）；
+  - **离线一键打包与常驻终端**：内嵌离线 `esbuild-wasm` 一键打包角色卡（与 `ygg pack` 等价），并内置常驻 PTY 终端（隐藏不杀进程，支持自定义配置档）。
+- **平台验证说明**：Linux 与 macOS 端已完成实机与构建验证；Windows 端已完成三端 CI 编译、跨平台安全守卫与批处理实测，欢迎真机使用反馈。详见[桌面作者工坊文档](app/README.md)。
+
+### 命令行工具与 AI 制卡 Skill（需 Node.js >= 20）
+
+若习惯在终端中直接调用工具链，或从源码构建桌面端，需要 **Node.js 20** 或更高版本：
 
 - **命令行工具 `ygg`**：提供 `check`、`trace`、`if`、`preview`、`context`、`tree`、`status`、`init`、`view`、`pack`、`unpack`、`format` 共 12 个子命令，覆盖初始化、离线查错、引用追踪、分支推演、上下文试跑、事件树导出、作者视图、打包、**成品卡纯静态解包还原**与 YAML 排版。完整参数见[参考：命令](docs/参考/命令.md)。
 - **本地作者视图 `ygg view`**：仅监听本机 `127.0.0.1` 的网页工具，不联网也不调模型，既可打开本地世界书浏览事件主树、局部因果关系、角色汇总、if 推演、上下文预览与台词统计并直接编辑事件与角色位置，也可**直接纯内存只读打开世界树成品卡（PNG/JSON）**浏览内部世界树。详见[作者视图文档](view/README.md)。
-- **12 个 AI 制卡 Skill（`skills/`）**：覆盖通读原作、**迁移现有酒馆卡/世界书**（`世界树·迁移`，内置零依赖 PNG/JSON 拆包脚本）、建设定与骨架、写档案与事件、**卡专属声明式前端外观定制**（`世界树·前端`，内置零依赖校验与离线预览脚本）、打包、**大卡离线五维试玩验收**（`世界树·验收`，内置零依赖离线挂载脚本）与局部修订。在外部项目目录运行 `npx skills add groundgrounder/Yggdrasill` 即可安装，在克隆仓库内通过 `.agents/skills` 自动发现。详见[作者 Skill 说明](skills/README.md)。
+- **12 个 AI 制卡 Skill（`skills/`）**：覆盖通读原作、**迁移现有酒馆卡/世界书**（`世界树·迁移`，内置零依赖 PNG/JSON 拆包脚本）、建设定与骨架、写档案与事件、**卡专属声明式前端外观定制**（`世界树·前端`，内置零依赖校验与离线预览脚本）、打包、**大卡离线五维试玩验收**（`世界树·验收`，内置零依赖离线挂载脚本）与局部修订。在外部项目目录运行 `npx skills add groundgrounder/Yggdrasill` 即可安装（也可在 Yggdrasill Studio 顶栏一键同步），在克隆仓库内通过 `.agents/skills` 自动发现。详见[作者 Skill 说明](skills/README.md)。
 
-克隆仓库并安装依赖后，可直接用内置《三国演义》源文件体验工具链（可选 `npm link` 将 `ygg` 挂入 `PATH`，完整建卡流程见[作者指南](docs/作者指南.md)）：
+克隆仓库并安装依赖后，可直接用内置《三国演义》源文件体验命令行工具链（可选 `npm link` 将 `ygg` 挂入 `PATH`，完整建卡流程见[作者指南](docs/作者指南.md)）：
 
 ```bash
 git clone https://github.com/groundgrounder/Yggdrasill.git
@@ -76,6 +93,7 @@ node cli/ygg.mjs pack examples/三国演义
 
 | 你想做什么 | 推荐阅读 |
 |---|---|
+| 使用零 Node.js 桌面作者工坊 | [桌面作者工坊（Yggdrasill Studio）](app/README.md) |
 | 从零用 AI 协作制作一张角色卡 | [作者指南](docs/作者指南.md) |
 | 查阅世界书文本写法与写作约束 | [写作规范](docs/写作规范.md) |
 | 理解底层机制、协议与路由原理 | [规范正本](docs/README.md) |
@@ -92,6 +110,8 @@ Yggdrasill/
 ├── checker/           # 静态检查与抽样检查器
 ├── cli/               # 命令行入口（ygg.mjs）
 ├── view/              # 本地作者视图服务端与前端页面
+├── studio-ui/         # 作者工坊共享前端界面与本地开发桥接服务
+├── app/               # Yggdrasill Studio Tauri 2 三端桌面壳与零 Node.js 打包引擎
 ├── adapter/           # 酒馆适配源码、角色卡打包与冒烟脚本
 ├── skills/            # 面向编程代理的 12 个作者 skill 与共享参考页
 ├── presets/           # 配套酒馆补全预设（可选开箱预设）
@@ -99,6 +119,8 @@ Yggdrasill/
 ├── defaults/设定/     # 默认基础声明
 ├── examples/三国演义/ # 公开示例世界书（公版《三国演义》第一至三回）
 ├── docs/              # 作者指南、规范正本、参考表与酒馆适配文档
+├── flake.nix          # NixOS / Nix 统一打包与开发环境入口
+├── nix/               # Nix 纯沙箱构建定义（ygg 与 yggdrasill-studio）与锁文件哈希
 └── test/              # 自动化测试（node:test）与内部测试夹具
 ```
 
