@@ -11,19 +11,28 @@ import {
   computeFitZoomScale,
   computeGraphEdges,
   computeLocalGraphLayout,
+  computeOverviewFitScale,
   computeTickStep,
   computeTimelineLayout,
   extractEventConditionRefs,
+  findTimelineEventCenter,
   formatCalendarYear,
   resolveCalendarConfig,
+  resolveTimelineDensity,
+  resolveToolbarZoomAnchor,
+  sliderValueToZoomScale,
   TIMELINE_COMPACT_SCALE_THRESHOLD,
   TIMELINE_DEFAULT_SCALE,
+  TIMELINE_DETAIL_SCALE_THRESHOLD,
   TIMELINE_MAX_CANVAS_WIDTH,
   TIMELINE_MAX_SCALE,
   TIMELINE_MAX_TICKS,
   TIMELINE_MAX_ZOOM,
   TIMELINE_MIN_SCALE,
   TIMELINE_MIN_ZOOM,
+  TIMELINE_OVERVIEW_SCALE_THRESHOLD,
+  TIMELINE_SLIDER_MAX,
+  zoomScaleToSliderValue,
 } from '../src/utils/worldTreeLayout.ts';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -367,13 +376,17 @@ test('A2-5 studio.css 时间轴粘性定位、双主题连线色变量与 WebKit
   assert.match(viewSrc, /useId\(/, 'WorldTreeView 须使用 useId() 隔离泳道 SVG 箭头标记 ID');
   assert.match(viewSrc, /className="timeline-lane-edges"/, 'WorldTreeView 须在展开泳道内渲染 timeline-lane-edges SVG');
 
-  // YG-STUDIO-09：百分比缩放、紧凑鸟瞰、定点手势与拖拽平移守卫（且严禁对祖先套 transform: scale 破坏 sticky）
+  // YG-STUDIO-09 / YG-STUDIO-10：全景无级缩放、四档密度、对数滑块、选中锚点、定点手势与拖拽平移守卫（且严禁对祖先套 transform: scale 破坏 sticky）
   assert.match(css, /\.timeline-viewport\.is-panning[\s\S]*?cursor\s*:\s*grabbing\s*!important\s*;[\s\S]*?user-select\s*:\s*none\s*!important\s*;/);
+  assert.match(css, /\.timeline-event-card\.overview\s*\{/);
   assert.match(css, /\.timeline-event-card\.compact\s*\{/);
   assert.match(css, /\.timeline-status-dot\s*\{/);
   assert.match(viewSrc, /addEventListener\('wheel',\s*onWheel,\s*\{passive:\s*false\}\)/);
   assert.match(viewSrc, /computeAnchoredScrollAfterZoom\(/);
-  assert.match(viewSrc, /computeFitZoomScale\(/);
+  assert.match(viewSrc, /computeOverviewFitScale\(/);
+  assert.match(viewSrc, /zoomScaleToSliderValue\(/);
+  assert.match(viewSrc, /sliderValueToZoomScale\(/);
+  assert.match(viewSrc, /resolveToolbarZoomAnchor\(/);
   assert.match(viewSrc, /setPointerCapture\(/);
   assert.match(viewSrc, /onLostPointerCapture=\{handleViewportPointerFinish\}/);
   assert.equal(/transform\s*:\s*scale\(/i.test(css), false, 'studio.css 不得使用 transform: scale() 破坏时间轴 sticky 定位');
@@ -564,11 +577,27 @@ test('A2-8 百万年超长跨度弹性压缩、纪元前刻度零重叠与画布
   }
 });
 
-test('A2-9 二维百分比缩放（30%～150%）、紧凑鸟瞰档位、0.3 vs 1.0 尺寸收窄 < 55% 与全倍率零重叠/边贴合', () => {
-  assert.equal(TIMELINE_MIN_SCALE, 0.3);
+test('A2-9 二维无级缩放（2%～150%）、四档视觉密度（overview/compact/normal/detail）、0.3 vs 1.0 尺寸收窄与全倍率零重叠/边贴合', () => {
+  assert.equal(TIMELINE_MIN_SCALE, 0.02);
+  assert.equal(TIMELINE_OVERVIEW_SCALE_THRESHOLD, 0.3);
   assert.equal(TIMELINE_MAX_SCALE, 1.5);
   assert.equal(TIMELINE_DEFAULT_SCALE, 1.0);
   assert.equal(TIMELINE_COMPACT_SCALE_THRESHOLD, 0.65);
+  assert.equal(TIMELINE_DETAIL_SCALE_THRESHOLD, 1.25);
+
+  // ① resolveTimelineDensity 四档边界精确判定
+  for (const s of [0.02, 0.05, 0.15, 0.299]) {
+    assert.equal(resolveTimelineDensity(s), 'overview', `scale=${s} 应为 overview`);
+  }
+  for (const s of [0.3, 0.45, 0.64, 0.649]) {
+    assert.equal(resolveTimelineDensity(s), 'compact', `scale=${s} 应为 compact`);
+  }
+  for (const s of [0.65, 0.85, 1.0, 1.249]) {
+    assert.equal(resolveTimelineDensity(s), 'normal', `scale=${s} 应为 normal`);
+  }
+  for (const s of [1.25, 1.4, 1.5]) {
+    assert.equal(resolveTimelineDensity(s), 'detail', `scale=${s} 应为 detail`);
+  }
 
   const calendar = {年天数: 365, 前缀: '中平', 年位数: 3};
   // 构造 12 事件多分支+合流链，覆盖顺序主干、支线与合流
@@ -588,6 +617,8 @@ test('A2-9 二维百分比缩放（30%～150%）、紧凑鸟瞰档位、0.3 vs 1
   ];
   const chains = [makeChain('epic', events.map(e => e.事件ID), '十二连环主干')];
 
+  const l002 = computeTimelineLayout(chains, events, calendar, {zoomScale: 0.02});
+  const l015 = computeTimelineLayout(chains, events, calendar, {zoomScale: 0.15});
   const l030 = computeTimelineLayout(chains, events, calendar, {zoomScale: 0.3});
   const l064 = computeTimelineLayout(chains, events, calendar, {zoomScale: 0.64});
   const l065 = computeTimelineLayout(chains, events, calendar, {zoomScale: 0.65});
@@ -595,7 +626,9 @@ test('A2-9 二维百分比缩放（30%～150%）、紧凑鸟瞰档位、0.3 vs 1
   const l140 = computeTimelineLayout(chains, events, calendar, {zoomScale: 1.4});
   const l150 = computeTimelineLayout(chains, events, calendar, {zoomScale: 1.5});
 
-  // ① 三档视觉密度判定与边界值校验
+  // 四档视觉密度判定与边界值校验
+  assert.equal(l002.density, 'overview');
+  assert.equal(l015.density, 'overview');
   assert.equal(l030.density, 'compact');
   assert.equal(l064.density, 'compact');
   assert.equal(l065.density, 'normal');
@@ -604,6 +637,11 @@ test('A2-9 二维百分比缩放（30%～150%）、紧凑鸟瞰档位、0.3 vs 1
   assert.equal(l150.density, 'detail');
 
   // 尺寸平滑单调递增且落在规格区间
+  assert.equal(l002.lanes[0].items[0].cardWidth, 6);
+  assert.equal(l002.lanes[0].items[0].cardHeight, 10);
+  assert.equal(l002.labelWidth, 124);
+  assert.ok(l015.lanes[0].items[0].cardWidth > 6 && l015.lanes[0].items[0].cardWidth < 76);
+  assert.ok(l015.lanes[0].items[0].cardHeight > 10 && l015.lanes[0].items[0].cardHeight < 22);
   assert.equal(l030.lanes[0].items[0].cardWidth, 84);
   assert.equal(l030.lanes[0].items[0].cardHeight, 30);
   assert.equal(l064.lanes[0].items[0].cardWidth, 136);
@@ -616,7 +654,7 @@ test('A2-9 二维百分比缩放（30%～150%）、紧凑鸟瞰档位、0.3 vs 1
   assert.equal(l150.lanes[0].items[0].cardHeight, 94);
   assert.ok(l030.labelWidth >= 156 && l030.labelWidth <= 176);
 
-  // ② 0.3 vs 1.0 有效内容宽与泳道总高均缩小至 100% 的 55% 以下
+  // ② 0.3 vs 1.0 有效内容宽与泳道总高均缩小至 100% 的 55% 以下；0.02 全景更进一步大幅压缩
   const contentWidth030 = l030.totalWidth - l030.contentOriginX;
   const contentWidth100 = l100.totalWidth - l100.contentOriginX;
   const widthRatio = contentWidth030 / contentWidth100;
@@ -629,9 +667,10 @@ test('A2-9 二维百分比缩放（30%～150%）、紧凑鸟瞰档位、0.3 vs 1
     heightRatio < 0.55,
     `30% 泳道总高须 < 55%（100% 下尺寸），实际 ${(heightRatio * 100).toFixed(1)}% (${l030.totalHeight}/${l100.totalHeight})`,
   );
+  assert.ok(l002.totalHeight < l030.totalHeight, 'overview 泳道总高须明显小于 compact');
 
-  // 全倍率下零卡片重叠、SVG 连线精准贴合卡片边缘
-  for (const scale of [0.3, 0.4, 0.55, 0.64, 0.65, 0.85, 1.0, 1.25, 1.4, 1.5]) {
+  // ③ 全倍率（含 overview/compact/normal/detail）零卡片重叠、SVG 连线精准贴合卡片边缘
+  for (const scale of [0.02, 0.05, 0.15, 0.28, 0.3, 0.4, 0.55, 0.64, 0.65, 0.85, 1.0, 1.25, 1.4, 1.5]) {
     const layout = computeTimelineLayout(chains, events, calendar, {zoomScale: scale});
     assert.equal(layout.zoomScale, scale);
     assert.ok(layout.contentOriginX > layout.labelWidth);
@@ -735,21 +774,283 @@ test('A2-10 computeAnchoredScrollAfterZoom 定点滚动锚点数学不变性与�
   assert.equal(clampZero.scrollTop, 0);
 });
 
-test('A2-11 computeFitZoomScale 真·适配算法：超宽收敛至下限 0.3、中宽精确适配、窄项目保持 1.0', () => {
-  // 窄项目：不盲目放大，保持 1.0
+test('A2-11 computeFitZoomScale（兼容导出）与 computeOverviewFitScale 真·全景适配（窄项目保持 1.0，50+/150+ 连环超宽零溢出）', () => {
+  // 1. 兼容旧导出 computeFitZoomScale（下限已更新为 TIMELINE_MIN_SCALE = 0.02）
   assert.equal(computeFitZoomScale(420, 1080, 204), 1.0);
   assert.equal(computeFitZoomScale(844, 1080, 204), 1.0);
-
-  // 中宽项目：收敛到合理的 (0.3, 1.0) 区间
-  const midFit = computeFitZoomScale(1600, 1080, 204);
-  assert.ok(midFit >= TIMELINE_MIN_SCALE && midFit < 1.0, `中宽项目应收敛到低倍率，实际 ${midFit}`);
-  assert.equal(midFit, 0.52);
-
-  // 超宽项目（如三国演义全集）：平稳夹紧至下限 0.3
-  assert.equal(computeFitZoomScale(6800, 1080, 204), TIMELINE_MIN_SCALE);
-  assert.equal(computeFitZoomScale(24000, 1280, 204), TIMELINE_MIN_SCALE);
-
-  // 非法或零跨度输入安全回退 1.0
+  assert.equal(computeFitZoomScale(1600, 1080, 204), 0.52);
+  assert.equal(computeFitZoomScale(6800, 1080, 204), 0.12);
+  assert.equal(computeFitZoomScale(60000, 1080, 204), TIMELINE_MIN_SCALE);
   assert.equal(computeFitZoomScale(0, 1080, 204), 1.0);
   assert.equal(computeFitZoomScale(1600, 0, 204), 1.0);
+
+  const calendar = {年天数: 365, 前缀: '建安', 年位数: 3};
+
+  // 2. 窄项目在 100% 下即可放进视口：直接返回 1.0（不盲目缩小）
+  const narrowEvents = [
+    makeEvent('N1', {start: 100, end: 101, earliest: '建安000年04月', latest: '建安000年04月', chains: ['small']}),
+    makeEvent('N2', {start: 120, end: 121, earliest: '建安000年05月', latest: '建安000年05月', chains: ['small'], gate: {事件确认: {事件ID: 'N1'}}}),
+  ];
+  const narrowChains = [makeChain('small', ['N1', 'N2'], '小事件串')];
+  assert.equal(computeOverviewFitScale(narrowChains, narrowEvents, calendar, 1080), 1.0);
+
+  // 3. 55 事件连环超宽项目：二分求得全景倍率下 layout.totalWidth <= viewportWidth（零横向溢出）
+  const events55 = [];
+  for (let i = 0; i < 55; i++) {
+    events55.push(
+      makeEvent(`E55_${i}`, {
+        start: 1000 + i * 18,
+        end: 1000 + i * 18 + 2,
+        earliest: `建安${String(Math.floor((1000 + i * 18) / 365)).padStart(3, '0')}年`,
+        latest: `建安${String(Math.floor((1000 + i * 18) / 365)).padStart(3, '0')}年`,
+        chains: ['chain55'],
+        gate: i > 0 ? {事件确认: {事件ID: `E55_${i - 1}`}} : null,
+      }),
+    );
+  }
+  const chains55 = [makeChain('chain55', events55.map(e => e.事件ID), '五十五连环')];
+  for (const vpWidth of [820, 1080]) {
+    const fitScale = computeOverviewFitScale(chains55, events55, calendar, vpWidth);
+    assert.ok(fitScale >= TIMELINE_MIN_SCALE && fitScale < TIMELINE_OVERVIEW_SCALE_THRESHOLD, `55 事件在 ${vpWidth}px 视口下应落入 overview 档，实际 ${fitScale}`);
+    const layout = computeTimelineLayout(chains55, events55, calendar, {
+      zoomScale: fitScale,
+      fitToViewportWidth: vpWidth,
+    });
+    assert.ok(layout.totalWidth <= vpWidth, `55 事件全景总宽 ${layout.totalWidth} 不得超出视口 ${vpWidth}`);
+    assert.equal(layout.density, 'overview');
+    // 零重叠 + 边精准贴合
+    const lane = layout.lanes[0];
+    for (let i = 1; i < lane.items.length; i++) {
+      assert.ok(lane.items[i - 1].x + lane.items[i - 1].cardWidth < lane.items[i].x, '55 事件全景卡片零重叠');
+    }
+    const byId = new Map(lane.items.map(it => [it.event.事件ID, it]));
+    for (const edge of lane.edges) {
+      assert.equal(edge.start.x, byId.get(edge.fromId).x + byId.get(edge.fromId).cardWidth);
+      assert.equal(edge.end.x, byId.get(edge.toId).x);
+    }
+  }
+
+  // 4. 160 事件超巨型多泳道连环（模拟三国演义量级及单链极端超宽）：fitToViewportWidth 兜底保证 totalWidth <= viewportWidth 且卡片 >= 3px、零重叠、边贴合
+  const events160 = [];
+  const chains160 = [];
+  for (let laneIdx = 0; laneIdx < 16; laneIdx++) {
+    const ids = [];
+    for (let j = 0; j < 10; j++) {
+      const id = `S_${laneIdx}_${j}`;
+      ids.push(id);
+      const day = 184 * 365 + laneIdx * 180 + j * 25;
+      events160.push(
+        makeEvent(id, {
+          start: day,
+          end: day + 3,
+          earliest: `中平${String(Math.floor(day / 365)).padStart(3, '0')}年`,
+          latest: `中平${String(Math.floor(day / 365)).padStart(3, '0')}年`,
+          chains: [`lane_${laneIdx}`],
+          gate: j > 0 ? {事件确认: {事件ID: `S_${laneIdx}_${j - 1}`}} : null,
+        }),
+      );
+    }
+    chains160.push(makeChain(`lane_${laneIdx}`, ids, `泳道 ${laneIdx + 1}`));
+  }
+  const vpDesktop = 820;
+  const fit160 = computeOverviewFitScale(chains160, events160, calendar, vpDesktop);
+  const layout160 = computeTimelineLayout(chains160, events160, calendar, {
+    zoomScale: fit160,
+    fitToViewportWidth: vpDesktop,
+  });
+  assert.ok(layout160.totalWidth <= vpDesktop, `160 事件 16 泳道全景总宽 ${layout160.totalWidth} 不得超出 ${vpDesktop}`);
+  assert.equal(layout160.lanes.length, 16);
+  assert.ok(layout160.totalHeight <= 600, `16 条单轨泳道全景总高应紧凑收览，实际 ${layout160.totalHeight}`);
+  for (const lane of layout160.lanes) {
+    const byId = new Map(lane.items.map(it => [it.event.事件ID, it]));
+    for (let i = 0; i < lane.items.length; i++) {
+      assert.ok(lane.items[i].cardWidth >= 3, `全景卡片宽须 >= 3px，实际 ${lane.items[i].cardWidth}`);
+      for (let j = i + 1; j < lane.items.length; j++) {
+        assert.equal(
+          rectsOverlap(
+            {x: lane.items[i].x, y: lane.items[i].top, width: lane.items[i].cardWidth, height: lane.items[i].cardHeight},
+            {x: lane.items[j].x, y: lane.items[j].top, width: lane.items[j].cardWidth, height: lane.items[j].cardHeight},
+          ),
+          false,
+          `泳道 ${lane.id} 不得出现卡片重叠`,
+        );
+      }
+    }
+    for (const edge of lane.edges) {
+      const f = byId.get(edge.fromId);
+      const t = byId.get(edge.toId);
+      assert.equal(edge.start.x, f.x + f.cardWidth);
+      assert.equal(edge.end.x, t.x);
+      assert.ok(t.x > f.x + f.cardWidth);
+    }
+  }
+
+  // 单链 150 严格串行超宽极端兜底
+  const serial150 = [];
+  for (let i = 0; i < 150; i++) {
+    serial150.push(
+      makeEvent(`SER_${i}`, {
+        start: 5000 + i * 5,
+        end: 5000 + i * 5 + 1,
+        chains: ['serial'],
+        gate: i > 0 ? {事件确认: {事件ID: `SER_${i - 1}`}} : null,
+      }),
+    );
+  }
+  const serialChains = [makeChain('serial', serial150.map(e => e.事件ID), '百五串行')];
+  const serialFit = computeOverviewFitScale(serialChains, serial150, calendar, 820);
+  const serialLayout = computeTimelineLayout(serialChains, serial150, calendar, {
+    zoomScale: serialFit,
+    fitToViewportWidth: 820,
+  });
+  assert.ok(serialLayout.totalWidth <= 820, `150 严格串行兜底压缩后总宽 ${serialLayout.totalWidth} 须 <= 820`);
+  const sLane = serialLayout.lanes[0];
+  for (let i = 0; i < sLane.items.length; i++) {
+    assert.ok(sLane.items[i].cardWidth >= 3);
+    if (i > 0) {
+      assert.ok(sLane.items[i - 1].x + sLane.items[i - 1].cardWidth < sLane.items[i].x);
+    }
+  }
+});
+
+test('A2-12 对数滑块双向映射（zoomScaleToSliderValue / sliderValueToZoomScale）严格单调与高精度往返', () => {
+  assert.equal(TIMELINE_SLIDER_MAX, 1000);
+
+  for (const minScale of [0.02, 0.045, 0.12, 0.3]) {
+    // 端点精确映射
+    assert.equal(zoomScaleToSliderValue(minScale, minScale, TIMELINE_MAX_SCALE), 0);
+    assert.equal(zoomScaleToSliderValue(TIMELINE_MAX_SCALE, minScale, TIMELINE_MAX_SCALE), TIMELINE_SLIDER_MAX);
+    assert.equal(sliderValueToZoomScale(0, minScale, TIMELINE_MAX_SCALE), minScale);
+    assert.equal(sliderValueToZoomScale(TIMELINE_SLIDER_MAX, minScale, TIMELINE_MAX_SCALE), TIMELINE_MAX_SCALE);
+
+    // 全区间 [0, 1000] 严格单调递增 + 滑块->倍率->滑块 零误差往返
+    let prevScale = -Infinity;
+    for (let v = 0; v <= TIMELINE_SLIDER_MAX; v++) {
+      const s = sliderValueToZoomScale(v, minScale, TIMELINE_MAX_SCALE);
+      assert.ok(s > prevScale, `slider=${v} 在 min=${minScale} 下必须严格单调递增`);
+      prevScale = s;
+      const backV = zoomScaleToSliderValue(s, minScale, TIMELINE_MAX_SCALE);
+      assert.equal(backV, v, `slider=${v} -> scale=${s} -> slider=${backV} 往返必须精确一致`);
+    }
+
+    // 任意倍率在归一化对数坐标下往返误差 < 1e-3
+    const logSpan = Math.log(TIMELINE_MAX_SCALE / minScale);
+    for (const ratio of [0, 0.05, 0.12, 0.25, 0.37, 0.5, 0.68, 0.85, 0.96, 1]) {
+      const sampleScale = minScale * Math.pow(TIMELINE_MAX_SCALE / minScale, ratio);
+      const sv = zoomScaleToSliderValue(sampleScale, minScale, TIMELINE_MAX_SCALE);
+      const restored = sliderValueToZoomScale(sv, minScale, TIMELINE_MAX_SCALE);
+      const normLogErr = Math.abs(Math.log(restored / sampleScale)) / logSpan;
+      assert.ok(normLogErr < 1e-3, `min=${minScale} scale=${sampleScale} 对数往返误差 ${normLogErr} >= 1e-3`);
+    }
+  }
+
+  // 退化区间安全保护（minScale >= maxScale）
+  assert.equal(zoomScaleToSliderValue(1.0, 1.5, 1.5), 0);
+  assert.equal(sliderValueToZoomScale(500, 1.5, 1.5), 1.5);
+  assert.equal(sliderValueToZoomScale(500, 2.0, 1.5), 2.0);
+});
+
+test('A2-13 resolveToolbarZoomAnchor 选中事件优先聚焦（可视区内原地锚定、可视区外居中拉回、未选中/折叠/未定位回退视口中心）', () => {
+  const calendar = {年天数: 365, 前缀: '中平', 年位数: 3};
+  const events = [
+    makeEvent('F1', {start: 100, end: 101, chains: ['c1']}),
+    makeEvent('F2', {start: 200, end: 201, chains: ['c1'], gate: {事件确认: {事件ID: 'F1'}}}),
+    makeEvent('F3', {start: 300, end: 301, chains: ['c1'], gate: {事件确认: {事件ID: 'F2'}}}),
+    makeEvent('F4', {start: 400, end: 401, chains: ['c1'], gate: {事件确认: {事件ID: 'F3'}}}),
+    makeEvent('F5', {start: 500, end: 501, chains: ['c1'], gate: {事件确认: {事件ID: 'F4'}}}),
+    makeEvent('C2_E1', {start: 150, end: 151, chains: ['c2']}),
+    makeEvent('UNTIMED_1', {start: null, end: null, chains: ['c1']}),
+  ];
+  const chains = [
+    makeChain('c1', ['F1', 'F2', 'F3', 'F4', 'F5', 'UNTIMED_1'], '展开泳道'),
+    makeChain('c2', ['C2_E1'], '折叠泳道'),
+  ];
+
+  const layout = computeTimelineLayout(chains, events, calendar, {
+    zoomScale: 1.0,
+    collapsedIds: new Set(['c2']),
+  });
+  const nextLayout = computeTimelineLayout(chains, events, calendar, {
+    zoomScale: 1.4,
+    collapsedIds: new Set(['c2']),
+  });
+
+  const vpW = 900;
+  const vpH = 500;
+  const axisH = 34;
+
+  // 1. 选中事件在展开泳道且当前可视：锚点精确落在该事件相对视口中心
+  const centerF2 = findTimelineEventCenter(layout, 'F2', axisH);
+  assert.ok(centerF2);
+  const inViewScrollLeft = Math.max(0, centerF2.x - 420);
+  const inViewAnchor = resolveToolbarZoomAnchor({
+    layout,
+    selectedEventId: 'F2',
+    scrollLeft: inViewScrollLeft,
+    scrollTop: 0,
+    viewportWidth: vpW,
+    viewportHeight: vpH,
+    axisHeight: axisH,
+  });
+  assert.equal(inViewAnchor.source, 'selected-in-view');
+  assert.equal(inViewAnchor.eventId, 'F2');
+  assert.ok(Math.abs(inViewAnchor.anchorX - (centerF2.x - inViewScrollLeft)) < 1e-6);
+  assert.ok(Math.abs(inViewAnchor.anchorY - centerF2.y) < 1e-6);
+
+  // 喂入 computeAnchoredScrollAfterZoom 验证逻辑比例严格守恒
+  const zoomedInView = computeAnchoredScrollAfterZoom({
+    prevScrollLeft: inViewAnchor.prevScrollLeft,
+    prevScrollTop: inViewAnchor.prevScrollTop,
+    anchorX: inViewAnchor.anchorX,
+    anchorY: inViewAnchor.anchorY,
+    prevOriginX: layout.contentOriginX,
+    nextOriginX: nextLayout.contentOriginX,
+    prevContentWidth: layout.totalWidth - layout.contentOriginX,
+    nextContentWidth: nextLayout.totalWidth - nextLayout.contentOriginX,
+    prevContentHeight: layout.totalHeight,
+    nextContentHeight: nextLayout.totalHeight,
+    axisHeight: axisH,
+    viewportWidth: vpW,
+    viewportHeight: vpH,
+  });
+  const prevRatio = (centerF2.x - layout.contentOriginX) / (layout.totalWidth - layout.contentOriginX);
+  const nextRatio = (zoomedInView.scrollLeft + inViewAnchor.anchorX - nextLayout.contentOriginX) / (nextLayout.totalWidth - nextLayout.contentOriginX);
+  assert.ok(Math.abs(nextRatio - prevRatio) < 1e-6);
+
+  // 2. 选中事件在展开泳道但当前滚出可视区右侧：返回居中拉回参数，等效基准对齐该事件逻辑中心
+  const centerF5 = findTimelineEventCenter(layout, 'F5', axisH);
+  assert.ok(centerF5 && centerF5.x > vpW);
+  const offViewAnchor = resolveToolbarZoomAnchor({
+    layout,
+    selectedEventId: 'F5',
+    scrollLeft: 0,
+    scrollTop: 0,
+    viewportWidth: vpW,
+    viewportHeight: vpH,
+    axisHeight: axisH,
+  });
+  assert.equal(offViewAnchor.source, 'selected-off-view');
+  assert.equal(offViewAnchor.eventId, 'F5');
+  assert.ok(Math.abs((offViewAnchor.prevScrollLeft + offViewAnchor.anchorX) - centerF5.x) < 1e-6);
+  assert.ok(Math.abs((offViewAnchor.prevScrollTop + offViewAnchor.anchorY) - centerF5.y) < 1e-6);
+  assert.ok(offViewAnchor.anchorX > layout.labelWidth && offViewAnchor.anchorX < vpW);
+
+  // 3. 无选中事件 / 选中事件在折叠泳道 / 选中事件在未定位托盘：一律回退视口中心 (vpW/2, vpH/2)
+  for (const selectedId of [null, 'C2_E1', 'UNTIMED_1']) {
+    const fb = resolveToolbarZoomAnchor({
+      layout,
+      selectedEventId: selectedId,
+      scrollLeft: 120,
+      scrollTop: 40,
+      viewportWidth: vpW,
+      viewportHeight: vpH,
+      axisHeight: axisH,
+    });
+    assert.equal(fb.source, 'viewport-center');
+    assert.equal(fb.eventId, null);
+    assert.equal(fb.anchorX, vpW / 2);
+    assert.equal(fb.anchorY, vpH / 2);
+    assert.equal(fb.prevScrollLeft, 120);
+    assert.equal(fb.prevScrollTop, 40);
+  }
 });

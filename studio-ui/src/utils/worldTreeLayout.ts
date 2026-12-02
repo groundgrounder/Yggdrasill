@@ -10,15 +10,17 @@ import type {
 export const TIMELINE_MIN_ZOOM = 40;
 export const TIMELINE_MAX_ZOOM = 480;
 export const TIMELINE_DEFAULT_ZOOM = 140;
-export const TIMELINE_MIN_SCALE = 0.3;
+export const TIMELINE_MIN_SCALE = 0.02;
+export const TIMELINE_OVERVIEW_SCALE_THRESHOLD = 0.3;
 export const TIMELINE_MAX_SCALE = 1.5;
 export const TIMELINE_DEFAULT_SCALE = 1.0;
 export const TIMELINE_COMPACT_SCALE_THRESHOLD = 0.65;
 export const TIMELINE_DETAIL_SCALE_THRESHOLD = 1.25;
+export const TIMELINE_SLIDER_MAX = 1000;
 export const TIMELINE_MAX_CANVAS_WIDTH = 32_000;
 export const TIMELINE_MAX_TICKS = 500;
 
-export type TimelineDensity = 'compact' | 'normal' | 'detail';
+export type TimelineDensity = 'overview' | 'compact' | 'normal' | 'detail';
 
 /**
  * 将可能来自未校验 YAML 的任意值归一化为可安全渲染/搜索的文本，避免对象直接进入 JSX 或调用 .toLowerCase 崩溃。
@@ -118,6 +120,7 @@ export interface TimelineLaneLayout {
 export interface TimelineLayoutOptions {
   pxPerYear?: number;
   zoomScale?: number;
+  fitToViewportWidth?: number;
   collapsedIds?: ReadonlySet<string>;
   labelWidth?: number;
   cardMinWidth?: number;
@@ -126,6 +129,30 @@ export interface TimelineLayoutOptions {
   trackGap?: number;
   cardHorizontalGap?: number;
   collapsedRowHeight?: number;
+}
+
+export interface OverviewFitScaleOptions {
+  collapsedIds?: ReadonlySet<string>;
+  safetyMarginPx?: number;
+}
+
+export interface ToolbarZoomAnchorInput {
+  layout: TimelineLayoutResult;
+  selectedEventId: string | null;
+  scrollLeft: number;
+  scrollTop: number;
+  viewportWidth: number;
+  viewportHeight: number;
+  axisHeight?: number;
+}
+
+export interface ToolbarZoomAnchorResult {
+  anchorX: number;
+  anchorY: number;
+  prevScrollLeft: number;
+  prevScrollTop: number;
+  source: 'selected-in-view' | 'selected-off-view' | 'viewport-center';
+  eventId: string | null;
 }
 
 export interface TimelineLayoutResult {
@@ -247,14 +274,16 @@ function isFiniteNumber(value: unknown): value is number {
 
 /**
  * 按二维缩放倍率判定视觉密度档位：
- * - `< 0.65`（30%～64%）：compact 紧凑鸟瞰单行条；
- * - `0.65 <= scale < 1.25`：normal 标准三行卡片；
+ * - `< 0.30`（2%～29.9%）：overview 全景微缩语义色块；
+ * - `[0.30, 0.65)`（30%～64%）：compact 紧凑鸟瞰单行条；
+ * - `[0.65, 1.25)`：normal 标准三行卡片；
  * - `>= 1.25`（125%～150%）：detail 宽松细节卡片。
  */
 export function resolveTimelineDensity(zoomScale: number): TimelineDensity {
   const s = isFiniteNumber(zoomScale)
     ? clamp(zoomScale, TIMELINE_MIN_SCALE, TIMELINE_MAX_SCALE)
     : TIMELINE_DEFAULT_SCALE;
+  if (s < TIMELINE_OVERVIEW_SCALE_THRESHOLD) return 'overview';
   if (s < TIMELINE_COMPACT_SCALE_THRESHOLD) return 'compact';
   if (s >= TIMELINE_DETAIL_SCALE_THRESHOLD) return 'detail';
   return 'normal';
@@ -284,8 +313,31 @@ function computeScaledTimelineMetrics(zoomScale: number): ScaledTimelineMetrics 
   const s = clamp(zoomScale, TIMELINE_MIN_SCALE, TIMELINE_MAX_SCALE);
   const density = resolveTimelineDensity(s);
 
+  if (density === 'overview') {
+    const t = (s - TIMELINE_MIN_SCALE) / (TIMELINE_OVERVIEW_SCALE_THRESHOLD - TIMELINE_MIN_SCALE);
+    return {
+      density,
+      labelWidth: Math.round(lerp(124, 148, t)),
+      cardWidth: Math.round(lerp(6, 76, t)),
+      cardHeight: Math.round(lerp(10, 22, t)),
+      trackGap: Math.round(lerp(3, 5, t)),
+      edgeGap: Math.round(lerp(2, 12, t)),
+      cardHorizontalGap: Math.round(lerp(1, 6, t)),
+      lanePadY: Math.round(lerp(4, 5, t)),
+      spanOffset: 0,
+      spanExtra: 0,
+      collapsedRowHeight: Math.round(lerp(22, 26, t)),
+      minLaneHeight: Math.round(lerp(24, 34, t)),
+      emptyLaneHeight: 26,
+      leftMargin: Math.round(lerp(6, 12, t)),
+      rightPad: Math.round(lerp(14, 36, t)),
+      itemRightPad: Math.round(lerp(10, 24, t)),
+      tickRightPad: Math.round(lerp(16, 60, t)),
+    };
+  }
+
   if (density === 'compact') {
-    const t = (s - TIMELINE_MIN_SCALE) / (0.64 - TIMELINE_MIN_SCALE);
+    const t = (s - TIMELINE_OVERVIEW_SCALE_THRESHOLD) / (0.64 - TIMELINE_OVERVIEW_SCALE_THRESHOLD);
     return {
       density,
       labelWidth: Math.round(lerp(156, 176, t)),
@@ -415,6 +467,142 @@ export function computeFitZoomScale(
   const rawScale = availableWidth / contentWidthAt100;
   const stepped = Math.floor(rawScale * 100) / 100;
   return clamp(stepped, TIMELINE_MIN_SCALE, TIMELINE_DEFAULT_SCALE);
+}
+
+/**
+ * 将缩放倍率对数映射至 [0, TIMELINE_SLIDER_MAX] 整数滑块位置，确保低倍率与高倍率均具备均匀手感。
+ */
+export function zoomScaleToSliderValue(
+  scale: number,
+  minScale: number,
+  maxScale = TIMELINE_MAX_SCALE,
+): number {
+  const safeMin = isFiniteNumber(minScale) && minScale > 0 ? minScale : TIMELINE_MIN_SCALE;
+  const safeMax = isFiniteNumber(maxScale) && maxScale > 0 ? maxScale : TIMELINE_MAX_SCALE;
+  if (safeMin >= safeMax) return 0;
+  const safeScale = isFiniteNumber(scale) ? clamp(scale, safeMin, safeMax) : safeMin;
+  if (safeScale <= safeMin) return 0;
+  if (safeScale >= safeMax) return TIMELINE_SLIDER_MAX;
+  const t = Math.log(safeScale / safeMin) / Math.log(safeMax / safeMin);
+  return Math.round(clamp(t, 0, 1) * TIMELINE_SLIDER_MAX);
+}
+
+/**
+ * 将 [0, TIMELINE_SLIDER_MAX] 滑块值对数反算为缩放倍率（夹紧于 [minScale, maxScale]）。
+ */
+export function sliderValueToZoomScale(
+  sliderValue: number,
+  minScale: number,
+  maxScale = TIMELINE_MAX_SCALE,
+): number {
+  const safeMin = isFiniteNumber(minScale) && minScale > 0 ? minScale : TIMELINE_MIN_SCALE;
+  const safeMax = isFiniteNumber(maxScale) && maxScale > 0 ? maxScale : TIMELINE_MAX_SCALE;
+  if (safeMin >= safeMax) return safeMin;
+  const safeVal = isFiniteNumber(sliderValue) ? clamp(sliderValue, 0, TIMELINE_SLIDER_MAX) : 0;
+  if (safeVal <= 0) return safeMin;
+  if (safeVal >= TIMELINE_SLIDER_MAX) return safeMax;
+  const t = safeVal / TIMELINE_SLIDER_MAX;
+  const scale = safeMin * Math.pow(safeMax / safeMin, t);
+  return clamp(scale, safeMin, safeMax);
+}
+
+/**
+ * 在当前时间轴布局中查找指定事件在展开泳道中的画布逻辑中心坐标（相对 .timeline-canvas 左上角）。
+ */
+export function findTimelineEventCenter(
+  layout: TimelineLayoutResult,
+  eventId: string | null,
+  axisHeight = 34,
+): Point | null {
+  if (!eventId) return null;
+  let laneTop = 0;
+  for (const lane of layout.lanes) {
+    if (!lane.collapsed) {
+      for (const item of lane.items) {
+        if (item.event.事件ID === eventId) {
+          return {
+            x: item.x + item.cardWidth / 2,
+            y: axisHeight + laneTop + item.top + item.cardHeight / 2,
+          };
+        }
+      }
+    }
+    laneTop += lane.height;
+  }
+  return null;
+}
+
+/**
+ * 解析工具栏缩放（滑块 / ± / 100%）的聚焦锚点：
+ * - 存在已选中事件且位于展开泳道且当前在可视区内：以该事件相对视口的中心为锚点，缩放原地聚焦；
+ * - 存在已选中事件且位于展开泳道但当前滚出可视区：返回等效滚动基准，随缩放将该事件平滑拉回视口中心；
+ * - 无选中事件或位于折叠泳道 / 未定位托盘：回退为当前视口中心 (viewportWidth / 2, viewportHeight / 2)。
+ */
+export function resolveToolbarZoomAnchor(
+  input: ToolbarZoomAnchorInput,
+): ToolbarZoomAnchorResult {
+  const axisHeight = isFiniteNumber(input.axisHeight) ? input.axisHeight : 34;
+  const viewportWidth = isFiniteNumber(input.viewportWidth) && input.viewportWidth > 0
+    ? input.viewportWidth
+    : 0;
+  const viewportHeight = isFiniteNumber(input.viewportHeight) && input.viewportHeight > 0
+    ? input.viewportHeight
+    : 0;
+  const scrollLeft = isFiniteNumber(input.scrollLeft) ? Math.max(0, input.scrollLeft) : 0;
+  const scrollTop = isFiniteNumber(input.scrollTop) ? Math.max(0, input.scrollTop) : 0;
+
+  const fallbackX = viewportWidth / 2;
+  const fallbackY = viewportHeight / 2;
+
+  const center = findTimelineEventCenter(input.layout, input.selectedEventId, axisHeight);
+  if (!center) {
+    return {
+      anchorX: fallbackX,
+      anchorY: fallbackY,
+      prevScrollLeft: scrollLeft,
+      prevScrollTop: scrollTop,
+      source: 'viewport-center',
+      eventId: null,
+    };
+  }
+
+  const relX = center.x - scrollLeft;
+  const relY = center.y - scrollTop;
+  const visibleLeft = input.layout.labelWidth;
+  const inView =
+    viewportWidth > 0
+    && viewportHeight > 0
+    && relX >= visibleLeft
+    && relX <= viewportWidth
+    && relY >= axisHeight
+    && relY <= viewportHeight;
+
+  if (inView) {
+    return {
+      anchorX: relX,
+      anchorY: relY,
+      prevScrollLeft: scrollLeft,
+      prevScrollTop: scrollTop,
+      source: 'selected-in-view',
+      eventId: input.selectedEventId,
+    };
+  }
+
+  const targetAnchorX = viewportWidth > visibleLeft
+    ? visibleLeft + (viewportWidth - visibleLeft) / 2
+    : fallbackX;
+  const targetAnchorY = viewportHeight > axisHeight
+    ? axisHeight + (viewportHeight - axisHeight) / 2
+    : fallbackY;
+
+  return {
+    anchorX: targetAnchorX,
+    anchorY: targetAnchorY,
+    prevScrollLeft: center.x - targetAnchorX,
+    prevScrollTop: center.y - targetAnchorY,
+    source: 'selected-off-view',
+    eventId: input.selectedEventId,
+  };
 }
 
 export function hasValidEventTime(event: Pick<ViewEventItem, '触发时间'>): boolean {
@@ -1125,11 +1313,12 @@ function buildLaneEdgePath(
   const hasObstacleOnTrack = (track: number, minX: number, maxX: number): boolean => {
     const list = trackItems.get(track);
     if (!list) return false;
+    const eps = Math.min(2, Math.max(0.2, fromItem.cardWidth * 0.25));
     for (const item of list) {
       if (item.event.事件ID === fromItem.event.事件ID || item.event.事件ID === toItem.event.事件ID) {
         continue;
       }
-      if (item.x + item.cardWidth > minX + 2 && item.x < maxX - 2) {
+      if (item.x + item.cardWidth > minX + eps && item.x < maxX - eps) {
         return true;
       }
     }
@@ -1146,9 +1335,9 @@ function buildLaneEdgePath(
     }
     // 同行跨卡长跳线：沿卡片下沿走廊平滑绕行，避免穿过中间卡片主体
     const bottom = fromItem.top + fromItem.cardHeight;
-    const gutterDrop = Math.min(11, Math.max(5, trackGap * 0.75 + 2));
+    const gutterDrop = Math.min(11, Math.max(2.5, trackGap * 0.75 + 1.5));
     const ctrlY = bottom + gutterDrop + (bottom - start.y) / 3;
-    const ctrlDx = Math.min(48, Math.max(14, Math.abs(dx) * 0.22));
+    const ctrlDx = Math.min(48, Math.max(4, Math.abs(dx) * 0.22));
     return {
       start,
       end,
@@ -1187,43 +1376,31 @@ function buildLaneEdgePath(
   };
 }
 
-/**
- * 计算弹性时间序列分支轴泳道完整布局：
- * - 支持二维百分比缩放（30%～150%）与紧凑鸟瞰 / 标准 / 细节三档视觉密度；
- * - 顺序主干留同行、分叉/非默认分支/互斥/并行重叠才换行；
- * - 横轴密集自动拉开容纳卡片、空白多年平滑压缩；
- * - 顶部保留真实纪年刻度（兼容纪元前，零重叠）；
- * - 展开泳道生成分叉/合流 SVG 连线几何。
- */
-export function computeTimelineLayout(
+interface PreparedTimelinePlans {
+  calendar: ResolvedCalendarConfig;
+  timedEvents: ViewEventItem[];
+  untimedEvents: ViewEventItem[];
+  minStart: number;
+  maxEnd: number;
+  padDays: number;
+  totalSpanYears: number;
+  plans: LaneGraphPlan[];
+  anchors: Array<{day: number; slot: number; key: string}>;
+  anchorIndexByKey: Map<string, number>;
+  incomingConstraintSources: number[][];
+}
+
+function makeAnchorKey(day: number, slot: number): string {
+  return `${day}\0${slot}`;
+}
+
+function prepareTimelinePlans(
   chains: ReadonlyArray<ViewChainItem>,
   events: ReadonlyArray<ViewEventItem>,
   calendarRaw: Record<string, unknown> | null | undefined,
-  options: TimelineLayoutOptions = {},
-): TimelineLayoutResult {
+  collapsedIds: ReadonlySet<string>,
+): PreparedTimelinePlans {
   const calendar = resolveCalendarConfig(calendarRaw);
-  const collapsedIds = options.collapsedIds ?? new Set<string>();
-  const rawZoomScale = isFiniteNumber(options.zoomScale)
-    ? options.zoomScale
-    : isFiniteNumber(options.pxPerYear) && options.pxPerYear > 0
-      ? options.pxPerYear / TIMELINE_DEFAULT_ZOOM
-      : TIMELINE_DEFAULT_SCALE;
-  const zoomScale = clamp(rawZoomScale, TIMELINE_MIN_SCALE, TIMELINE_MAX_SCALE);
-  const metrics = computeScaledTimelineMetrics(zoomScale);
-  const density = metrics.density;
-
-  const labelWidth = options.labelWidth ?? metrics.labelWidth;
-  const cardMinWidth = options.cardMinWidth ?? Math.min(84, metrics.cardWidth);
-  const cardMaxWidth = options.cardMaxWidth ?? Math.max(300, metrics.cardWidth);
-  const cardHeight = options.cardHeight ?? metrics.cardHeight;
-  const trackGap = options.trackGap ?? metrics.trackGap;
-  const cardHorizontalGap = options.cardHorizontalGap ?? metrics.cardHorizontalGap;
-  const collapsedRowHeight = options.collapsedRowHeight ?? metrics.collapsedRowHeight;
-  const lanePadY = metrics.lanePadY;
-  const spanOffset = metrics.spanOffset;
-  const spanExtra = metrics.spanExtra;
-  const axisStartOffset = labelWidth + 16;
-
   const timedEvents = events.filter(hasValidEventTime);
   const untimedEvents = events.filter(ev => !hasValidEventTime(ev));
 
@@ -1244,11 +1421,6 @@ export function computeTimelineLayout(
 
   const padDays = calendar.yearDays * 0.45;
   const totalSpanYears = Math.max(0.5, (maxEnd - minStart + padDays * 2) / calendar.yearDays);
-  const zoomBounds = computeTimelineZoomBounds(totalSpanYears, labelWidth, cardMaxWidth);
-  const requestedPxPerYear = isFiniteNumber(options.pxPerYear) && options.pxPerYear > 0
-    ? options.pxPerYear
-    : TIMELINE_DEFAULT_ZOOM * zoomScale;
-  const pxPerYear = clamp(requestedPxPerYear, zoomBounds.minZoom, zoomBounds.maxZoom);
 
   // 组织泳道行
   const rawRows: LaneGraphPlan['row'][] = [];
@@ -1294,21 +1466,7 @@ export function computeTimelineLayout(
     planLaneTopologyAndTracks(row, collapsedIds.has(row.id)),
   );
 
-  // 第二阶段：构建全局单调递增弹性横轴锚点 (effectiveDay, subSlot) -> X
-  let baseCardWidth = options.cardMinWidth !== undefined || options.cardMaxWidth !== undefined
-    ? clamp(metrics.cardWidth, cardMinWidth, cardMaxWidth)
-    : metrics.cardWidth;
-  const edgeGap = Math.max(cardHorizontalGap + 4, metrics.edgeGap);
-
-  interface AnchorKey {
-    day: number;
-    slot: number;
-    key: string;
-  }
-
-  const anchorMap = new Map<string, AnchorKey>();
-  const makeAnchorKey = (day: number, slot: number): string => `${day}\0${slot}`;
-
+  const anchorMap = new Map<string, {day: number; slot: number; key: string}>();
   for (const plan of plans) {
     for (const ev of plan.ordered) {
       const day = plan.effectiveDay.get(ev.事件ID) ?? (ev.触发时间.start as number);
@@ -1328,16 +1486,13 @@ export function computeTimelineLayout(
   const anchorIndexByKey = new Map<string, number>();
   anchors.forEach((a, idx) => anchorIndexByKey.set(a.key, idx));
 
-  const incomingConstraints: Array<Array<{fromIdx: number; minDelta: number}>> =
-    Array.from({length: anchors.length}, () => []);
-
-  const addSeparationConstraint = (fromIdx: number, toIdx: number, minDelta: number) => {
-    if (fromIdx < toIdx) {
-      incomingConstraints[toIdx].push({fromIdx, minDelta});
+  const incomingConstraintSources: number[][] = Array.from({length: anchors.length}, () => []);
+  const addConstraintSource = (fromIdx: number, toIdx: number) => {
+    if (fromIdx >= 0 && toIdx >= 0 && fromIdx < toIdx) {
+      incomingConstraintSources[toIdx].push(fromIdx);
     }
   };
 
-  const stepPitch = baseCardWidth + edgeGap;
   for (const plan of plans) {
     const idxOf = (evId: string): number => {
       const day = plan.effectiveDay.get(evId) ?? 0;
@@ -1347,21 +1502,86 @@ export function computeTimelineLayout(
 
     // 正向因果边必须严格左->右无重叠
     for (const edge of plan.reducedEdges) {
-      const fi = idxOf(edge.fromId);
-      const ti = idxOf(edge.toId);
-      if (fi >= 0 && ti >= 0) addSeparationConstraint(fi, ti, stepPitch);
+      addConstraintSource(idxOf(edge.fromId), idxOf(edge.toId));
     }
 
     // 同轨相邻事件必须严格左->右无重叠
     for (const list of plan.trackEvents) {
       for (let i = 1; i < list.length; i++) {
-        const fi = idxOf(list[i - 1].事件ID);
-        const ti = idxOf(list[i].事件ID);
-        if (fi >= 0 && ti >= 0) addSeparationConstraint(fi, ti, stepPitch);
+        addConstraintSource(idxOf(list[i - 1].事件ID), idxOf(list[i].事件ID));
       }
     }
   }
 
+  return {
+    calendar,
+    timedEvents,
+    untimedEvents,
+    minStart,
+    maxEnd,
+    padDays,
+    totalSpanYears,
+    plans,
+    anchors,
+    anchorIndexByKey,
+    incomingConstraintSources,
+  };
+}
+
+function computeTimelineLayoutFromPrepared(
+  prepared: PreparedTimelinePlans,
+  options: TimelineLayoutOptions = {},
+): TimelineLayoutResult {
+  const {
+    calendar,
+    timedEvents,
+    untimedEvents,
+    minStart,
+    maxEnd,
+    padDays,
+    totalSpanYears,
+    plans,
+    anchors,
+    anchorIndexByKey,
+    incomingConstraintSources,
+  } = prepared;
+
+  const zoomScale = isFiniteNumber(options.zoomScale)
+    ? clamp(options.zoomScale, TIMELINE_MIN_SCALE, TIMELINE_MAX_SCALE)
+    : isFiniteNumber(options.pxPerYear) && options.pxPerYear > 0
+      ? clamp(options.pxPerYear / TIMELINE_DEFAULT_ZOOM, TIMELINE_OVERVIEW_SCALE_THRESHOLD, TIMELINE_MAX_SCALE)
+      : TIMELINE_DEFAULT_SCALE;
+
+  const metrics = computeScaledTimelineMetrics(zoomScale);
+  const density = metrics.density;
+
+  const labelWidth = options.labelWidth ?? metrics.labelWidth;
+  const cardMinWidth = options.cardMinWidth ?? Math.min(84, metrics.cardWidth);
+  const cardMaxWidth = options.cardMaxWidth ?? Math.max(300, metrics.cardWidth);
+  const cardHeight = options.cardHeight ?? metrics.cardHeight;
+  const trackGap = options.trackGap ?? metrics.trackGap;
+  const cardHorizontalGap = options.cardHorizontalGap ?? metrics.cardHorizontalGap;
+  const collapsedRowHeight = options.collapsedRowHeight ?? metrics.collapsedRowHeight;
+  const lanePadY = metrics.lanePadY;
+  const spanOffset = metrics.spanOffset;
+  const spanExtra = metrics.spanExtra;
+  const axisStartOffset = labelWidth + 16;
+
+  const zoomBounds = computeTimelineZoomBounds(totalSpanYears, labelWidth, cardMaxWidth);
+  const requestedPxPerYear = isFiniteNumber(options.pxPerYear) && options.pxPerYear > 0
+    ? options.pxPerYear
+    : TIMELINE_DEFAULT_ZOOM * zoomScale;
+  const pxPerYear = clamp(requestedPxPerYear, zoomBounds.minZoom, zoomBounds.maxZoom);
+
+  // 第二阶段：构建全局单调递增弹性横轴锚点 (effectiveDay, subSlot) -> X
+  let baseCardWidth = options.cardMinWidth !== undefined || options.cardMaxWidth !== undefined
+    ? clamp(metrics.cardWidth, cardMinWidth, cardMaxWidth)
+    : metrics.cardWidth;
+  const edgeGap = density === 'overview'
+    ? Math.max(cardHorizontalGap + 1, metrics.edgeGap)
+    : Math.max(cardHorizontalGap + 4, metrics.edgeGap);
+
+  const stepPitch = baseCardWidth + edgeGap;
   const leftOriginX = axisStartOffset + metrics.leftMargin;
   const anchorX: number[] = new Array(anchors.length).fill(leftOriginX);
 
@@ -1369,15 +1589,22 @@ export function computeTimelineLayout(
     const prev = anchors[i - 1];
     const curr = anchors[i];
     let x = anchorX[i - 1] + computeElasticGapPx(curr.day - prev.day, calendar.yearDays, zoomScale);
-    for (const req of incomingConstraints[i]) {
-      const candidate = anchorX[req.fromIdx] + req.minDelta;
+    for (const fromIdx of incomingConstraintSources[i]) {
+      const candidate = anchorX[fromIdx] + stepPitch;
       if (candidate > x) x = candidate;
     }
     anchorX[i] = x;
   }
 
+  let effectiveCardHorizontalGap = cardHorizontalGap;
+  let effectiveRightPad = metrics.rightPad;
+  let effectiveItemRightPad = metrics.itemRightPad;
+  let effectiveTickRightPad = metrics.tickRightPad;
+  let compressedForViewport = false;
+  let fitLimitPx = Infinity;
+
   // 画布安全上限保护（极端数百连环事件时不越过 TIMELINE_MAX_CANVAS_WIDTH）
-  const maxAllowedRightX = TIMELINE_MAX_CANVAS_WIDTH - metrics.rightPad;
+  const maxAllowedRightX = TIMELINE_MAX_CANVAS_WIDTH - effectiveRightPad;
   if (anchors.length > 0) {
     const rawMaxAnchorX = anchorX[anchors.length - 1];
     const rawRight = rawMaxAnchorX + baseCardWidth;
@@ -1388,7 +1615,65 @@ export function computeTimelineLayout(
       for (let i = 0; i < anchorX.length; i++) {
         anchorX[i] = leftOriginX + (anchorX[i] - leftOriginX) * scale;
       }
-      baseCardWidth = Math.max(64, Math.min(baseCardWidth, Math.floor(baseCardWidth * scale)));
+      const minFloor = density === 'overview' ? 4 : 64;
+      baseCardWidth = Math.max(minFloor, Math.min(baseCardWidth, Math.floor(baseCardWidth * scale)));
+    }
+  }
+
+  // 极端超宽兜底保护（fitToViewportWidth）：在极低倍率下若仍略宽于视口，安全等比压紧至视口内且零重叠
+  if (
+    isFiniteNumber(options.fitToViewportWidth)
+    && options.fitToViewportWidth > 0
+    && zoomScale <= TIMELINE_MIN_SCALE + 1e-6
+    && anchors.length > 0
+  ) {
+    const fitLimit = Math.floor(options.fitToViewportWidth);
+    const rawMaxAnchorX = anchorX[anchors.length - 1];
+    const rawRightWithPad = rawMaxAnchorX + baseCardWidth + effectiveRightPad;
+    if (rawRightWithPad > fitLimit) {
+      compressedForViewport = true;
+      fitLimitPx = fitLimit;
+      const maxInnerPad = Math.max(4, Math.floor(Math.max(0, fitLimit - leftOriginX) * 0.04));
+      effectiveRightPad = Math.min(effectiveRightPad, maxInnerPad);
+      effectiveItemRightPad = Math.min(effectiveItemRightPad, effectiveRightPad);
+      effectiveTickRightPad = Math.min(effectiveTickRightPad, Math.max(8, effectiveRightPad));
+
+      const availSpanAndCard = fitLimit - leftOriginX - effectiveRightPad;
+      const rawSpan = Math.max(0, rawMaxAnchorX - leftOriginX);
+      if (availSpanAndCard > 6 && rawSpan > 0) {
+        const currentPitch = Math.max(baseCardWidth + 0.5, stepPitch);
+        const rawScale = availSpanAndCard / (rawSpan + baseCardWidth);
+        const scaledCard = baseCardWidth * rawScale;
+        const scaledPitch = currentPitch * rawScale;
+        if (scaledCard >= 3 && scaledPitch > scaledCard + 0.2) {
+          const nextCardW = Math.max(3, Math.floor(scaledCard * 10) / 10);
+          const s = Math.min(1, Math.max(0, (availSpanAndCard - nextCardW) / rawSpan));
+          const finalPitch = currentPitch * s;
+          baseCardWidth = nextCardW;
+          effectiveCardHorizontalGap = Math.min(
+            effectiveCardHorizontalGap,
+            Math.max(0.2, Math.min(1, (finalPitch - baseCardWidth) * 0.8)),
+          );
+          for (let i = 0; i < anchorX.length; i++) {
+            anchorX[i] = leftOriginX + (anchorX[i] - leftOriginX) * s;
+          }
+        } else {
+          const nextCardW = 3;
+          const targetS = Math.min(1, Math.max(0, (availSpanAndCard - nextCardW) / rawSpan));
+          const minNonOverlapS = 3.15 / currentPitch;
+          const s = targetS > 0 && currentPitch * targetS > 3.05 ? targetS : Math.max(targetS, minNonOverlapS);
+          baseCardWidth = nextCardW;
+          effectiveCardHorizontalGap = Math.min(
+            effectiveCardHorizontalGap,
+            Math.max(0.05, (currentPitch * s - baseCardWidth) * 0.8),
+          );
+          for (let i = 0; i < anchorX.length; i++) {
+            anchorX[i] = leftOriginX + (anchorX[i] - leftOriginX) * s;
+          }
+        }
+      } else if (availSpanAndCard > 3 && rawSpan === 0) {
+        baseCardWidth = Math.max(3, Math.min(baseCardWidth, Math.floor(availSpanAndCard)));
+      }
     }
   }
 
@@ -1449,10 +1734,11 @@ export function computeTimelineLayout(
 
   // 第三阶段：生成每个泳道卡片位置、折叠起止范围条与泳道内分叉/合流 SVG 边
   let rightmostX = dayPoints.length > 0
-    ? dayPoints[dayPoints.length - 1].endX + baseCardWidth + metrics.rightPad
-    : axisStartOffset + ((maxEnd - minStart + padDays * 2) / calendar.yearDays) * pxPerYear + metrics.tickRightPad;
+    ? dayPoints[dayPoints.length - 1].endX + baseCardWidth + effectiveRightPad
+    : axisStartOffset + ((maxEnd - minStart + padDays * 2) / calendar.yearDays) * pxPerYear + effectiveTickRightPad;
 
   const trackStrideY = cardHeight + spanExtra + trackGap;
+  const minCardFloor = density === 'overview' ? 3 : 4;
 
   const lanes: TimelineLaneLayout[] = plans.map(plan => {
     const {row, collapsed, ordered, reducedEdges, trackEvents, effectiveDay, subSlot, branchLabelOf} = plan;
@@ -1504,16 +1790,18 @@ export function computeTimelineLayout(
           const nextSlot = subSlot.get(nextEv.事件ID) ?? 0;
           const nextIdx = anchorIndexByKey.get(makeAnchorKey(nextDay, nextSlot)) ?? idx;
           const nextX = anchorX[nextIdx] ?? (x0 + baseCardWidth + edgeGap);
-          maxAllowedRight = nextX - cardHorizontalGap;
+          maxAllowedRight = nextX - effectiveCardHorizontalGap;
         }
 
-        const maxAllowedWidth = Math.max(4, maxAllowedRight - x0);
+        const maxAllowedWidth = Math.max(minCardFloor, maxAllowedRight - x0);
         const cardWidth = Math.min(baseCardWidth, maxAllowedWidth);
         const isSingleDay = endDay - startDay <= 1;
         const rawSpanWidth = isSingleDay
           ? cardWidth
-          : Math.max(4, xOfDay(endDay) - x0);
-        const spanWidth = clamp(rawSpanWidth, 4, Math.min(cardMaxWidth, maxAllowedWidth));
+          : Math.max(minCardFloor, xOfDay(endDay) - x0);
+        const spanWidth = density === 'overview'
+          ? cardWidth
+          : clamp(rawSpanWidth, 4, Math.min(cardMaxWidth, maxAllowedWidth));
         const top = lanePadY + t * trackStrideY;
         const spanTop = top + cardHeight + spanOffset;
 
@@ -1536,8 +1824,8 @@ export function computeTimelineLayout(
         if (x0 < laneLeftmostX) laneLeftmostX = x0;
         const itemRight = x0 + Math.max(cardWidth, spanWidth);
         if (itemRight > laneRightmostX) laneRightmostX = itemRight;
-        if (itemRight + metrics.itemRightPad > rightmostX) {
-          rightmostX = itemRight + metrics.itemRightPad;
+        if (itemRight + effectiveItemRightPad > rightmostX) {
+          rightmostX = itemRight + effectiveItemRightPad;
         }
       }
       trackItemsMap.set(t, laidTrack);
@@ -1654,7 +1942,9 @@ export function computeTimelineLayout(
   }
 
   const firstTickYear = Math.floor(minYear / tickStep) * tickStep;
-  const maxTickX = TIMELINE_MAX_CANVAS_WIDTH - 120;
+  const maxTickX = compressedForViewport
+    ? Math.min(TIMELINE_MAX_CANVAS_WIDTH - 120, Math.max(labelWidth + 4, fitLimitPx - effectiveTickRightPad))
+    : TIMELINE_MAX_CANVAS_WIDTH - 120;
   const ticks: TimelineTick[] = [];
 
   for (let year = firstTickYear; year <= maxYear && ticks.length < TIMELINE_MAX_TICKS; year += tickStep) {
@@ -1688,7 +1978,8 @@ export function computeTimelineLayout(
   // 兜底：若跨年事件因局部弹性压缩导致刻度不足 2 个，补齐首尾代表年份刻度（仍严格遵守间距与零重叠）
   if (timedEvents.length > 0 && ticks.length < 2) {
     const startYear = Math.floor(minStart / calendar.yearDays);
-    const endYear = Math.ceil(maxEnd / calendar.yearDays);
+    const endFloorYear = Math.floor(maxEnd / calendar.yearDays);
+    const endYear = endFloorYear > startYear ? endFloorYear : Math.ceil(maxEnd / calendar.yearDays);
     const candidates = startYear === endYear ? [startYear, startYear + 1] : [startYear, endYear];
     for (const year of candidates) {
       if (ticks.some(t => t.year === year)) continue;
@@ -1720,14 +2011,25 @@ export function computeTimelineLayout(
     ticks.sort((a, b) => a.x - b.x);
   }
 
-  const lastTickRight = ticks.length > 0 ? ticks[ticks.length - 1].x + metrics.tickRightPad : 0;
-  const minCanvasWidth = Math.round(
-    lerp(
-      360,
-      760,
-      (zoomScale - TIMELINE_MIN_SCALE) / (TIMELINE_DEFAULT_SCALE - TIMELINE_MIN_SCALE),
-    ),
-  );
+  const lastTickRight = ticks.length > 0 ? ticks[ticks.length - 1].x + effectiveTickRightPad : 0;
+  const rawMinCanvasWidth = density === 'overview'
+    ? Math.round(
+        lerp(
+          240,
+          360,
+          (zoomScale - TIMELINE_MIN_SCALE) / (TIMELINE_OVERVIEW_SCALE_THRESHOLD - TIMELINE_MIN_SCALE),
+        ),
+      )
+    : Math.round(
+        lerp(
+          360,
+          760,
+          (zoomScale - TIMELINE_OVERVIEW_SCALE_THRESHOLD) / (TIMELINE_DEFAULT_SCALE - TIMELINE_OVERVIEW_SCALE_THRESHOLD),
+        ),
+      );
+  const minCanvasWidth = compressedForViewport
+    ? Math.min(rawMinCanvasWidth, fitLimitPx)
+    : rawMinCanvasWidth;
   const totalWidth = Math.min(
     TIMELINE_MAX_CANVAS_WIDTH,
     Math.max(minCanvasWidth, Math.ceil(Math.max(rightmostX, lastTickRight))),
@@ -1751,6 +2053,93 @@ export function computeTimelineLayout(
     lanes,
     untimedEvents,
   };
+}
+
+/**
+ * 计算弹性时间序列分支轴泳道完整布局：
+ * - 支持二维百分比无级缩放（2%～150%）与 overview / compact / normal / detail 四档视觉密度；
+ * - 顺序主干留同行、分叉/非默认分支/互斥/并行重叠才换行；
+ * - 横轴密集自动拉开容纳卡片、空白多年平滑压缩；
+ * - 顶部保留真实纪年刻度（兼容纪元前，零重叠）；
+ * - 展开泳道生成分叉/合流 SVG 连线几何。
+ */
+export function computeTimelineLayout(
+  chains: ReadonlyArray<ViewChainItem>,
+  events: ReadonlyArray<ViewEventItem>,
+  calendarRaw: Record<string, unknown> | null | undefined,
+  options: TimelineLayoutOptions = {},
+): TimelineLayoutResult {
+  const collapsedIds = options.collapsedIds ?? new Set<string>();
+  const prepared = prepareTimelinePlans(chains, events, calendarRaw, collapsedIds);
+  return computeTimelineLayoutFromPrepared(prepared, options);
+}
+
+/**
+ * 在 [TIMELINE_MIN_SCALE, TIMELINE_DEFAULT_SCALE] 内通过确定性二分求取最大缩放倍率，
+ * 使 computeTimelineLayout(..., {zoomScale}).totalWidth <= viewportWidth（留 1–2px 安全余量）；
+ * 若项目在 100% 下即可完整放入视口，直接返回 1.0。
+ */
+export function computeOverviewFitScale(
+  chains: ReadonlyArray<ViewChainItem>,
+  events: ReadonlyArray<ViewEventItem>,
+  calendarRaw: Record<string, unknown> | null | undefined,
+  viewportWidth: number,
+  options: OverviewFitScaleOptions = {},
+): number {
+  if (!isFiniteNumber(viewportWidth) || viewportWidth <= 0) {
+    return TIMELINE_DEFAULT_SCALE;
+  }
+  const collapsedIds = options.collapsedIds ?? new Set<string>();
+  const prepared = prepareTimelinePlans(chains, events, calendarRaw, collapsedIds);
+  if (prepared.timedEvents.length === 0) {
+    return TIMELINE_DEFAULT_SCALE;
+  }
+
+  const safetyMargin = isFiniteNumber(options.safetyMarginPx) && options.safetyMarginPx >= 0
+    ? options.safetyMarginPx
+    : 2;
+  const targetWidth = Math.max(1, Math.floor(viewportWidth - safetyMargin));
+
+  const atDefault = computeTimelineLayoutFromPrepared(prepared, {
+    zoomScale: TIMELINE_DEFAULT_SCALE,
+    collapsedIds,
+  });
+  if (atDefault.totalWidth <= viewportWidth) {
+    return TIMELINE_DEFAULT_SCALE;
+  }
+
+  const atMin = computeTimelineLayoutFromPrepared(prepared, {
+    zoomScale: TIMELINE_MIN_SCALE,
+    collapsedIds,
+  });
+  if (atMin.totalWidth > targetWidth) {
+    return TIMELINE_MIN_SCALE;
+  }
+
+  let lo = TIMELINE_MIN_SCALE;
+  let hi = TIMELINE_DEFAULT_SCALE;
+  for (let i = 0; i < 20; i++) {
+    const mid = (lo + hi) / 2;
+    const layout = computeTimelineLayoutFromPrepared(prepared, {
+      zoomScale: mid,
+      collapsedIds,
+    });
+    if (layout.totalWidth <= targetWidth) {
+      lo = mid;
+    } else {
+      hi = mid;
+    }
+  }
+
+  const rounded = clamp(Math.floor(lo * 10000) / 10000, TIMELINE_MIN_SCALE, TIMELINE_DEFAULT_SCALE);
+  const checkRounded = computeTimelineLayoutFromPrepared(prepared, {
+    zoomScale: rounded,
+    collapsedIds,
+  });
+  if (checkRounded.totalWidth <= viewportWidth) {
+    return rounded;
+  }
+  return clamp(lo, TIMELINE_MIN_SCALE, TIMELINE_DEFAULT_SCALE);
 }
 
 function rectRayFactor(rect: Rect, vx: number, vy: number, pad = 0): number {

@@ -1810,6 +1810,106 @@ pre.code-block {
   appearance: none;
 }
 
+.timeline-event-card.overview {
+  padding: 0;
+  border-radius: 3px;
+  border: 1px solid var(--accent);
+  border-left: 1px solid var(--accent);
+  background: var(--accent-soft);
+  box-shadow: none;
+}
+
+.timeline-event-card.overview:hover {
+  background: var(--accent);
+  border-color: var(--accent-text);
+  z-index: 2;
+}
+
+.timeline-event-card.overview.timeline-event-card-branch {
+  border-color: var(--graph-edge-assoc);
+  border-left-color: var(--graph-edge-assoc);
+  background: color-mix(in srgb, var(--graph-edge-assoc) 32%, var(--bg-elevated));
+}
+
+.timeline-event-card.overview.unreachable {
+  border-color: var(--warn);
+  border-left-color: var(--warn);
+  background: var(--warn-soft);
+}
+
+.timeline-event-card.overview.selected {
+  z-index: 3;
+  border-color: var(--accent-text);
+  border-left-color: var(--accent-text);
+  background: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+
+.timeline-viewport[data-density="overview"] .timeline-axis-corner {
+  padding: 0 8px;
+  font-size: 11px;
+}
+
+.timeline-viewport[data-density="overview"] .timeline-lane-head {
+  align-items: center;
+  padding: 1px 4px 1px 6px;
+  gap: 2px;
+}
+
+.timeline-viewport[data-density="overview"] .timeline-lane-toggle {
+  align-items: center;
+  padding: 1px 3px;
+  gap: 4px;
+}
+
+.timeline-viewport[data-density="overview"] .timeline-lane-chevron {
+  margin-top: 0;
+}
+
+.timeline-viewport[data-density="overview"] .timeline-lane-title {
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.2;
+}
+
+.timeline-viewport[data-density="overview"] .timeline-lane-sub {
+  display: none;
+}
+
+.timeline-viewport[data-density="overview"] .timeline-lane-file-btn {
+  width: 18px;
+  height: 18px;
+  padding: 2px;
+  margin-top: 0;
+}
+
+.timeline-viewport[data-density="overview"] .timeline-edge-path {
+  stroke-width: 1;
+  opacity: 0.78;
+}
+
+.timeline-viewport[data-density="overview"] .timeline-edge-branch {
+  stroke-dasharray: 3 2;
+}
+
+.timeline-viewport[data-density="overview"] .timeline-edge-merge {
+  stroke-dasharray: 4 2;
+}
+
+.timeline-viewport[data-density="overview"] .timeline-edge-path.highlighted {
+  stroke-width: 1.85;
+  opacity: 1;
+}
+
+.timeline-viewport[data-density="overview"] .timeline-collapsed-range {
+  height: 14px;
+  padding: 0 5px;
+}
+
+.timeline-viewport[data-density="overview"] .timeline-collapsed-range-label {
+  font-size: 9.5px;
+}
+
 .timeline-event-card.compact {
   flex-direction: row;
   align-items: center;
