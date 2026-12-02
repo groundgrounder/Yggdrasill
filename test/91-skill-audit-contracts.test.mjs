@@ -183,10 +183,20 @@ test('YG-SKILL-AUDIT-01-4：ygg-profile、ygg-scenes、ygg-pack 与 ygg-edit/the
     assert.ok(profileRef.includes(needle), `档案字段与红线.md 缺少：${needle}`);
   }
 
+  assert.match(profileRef, /`角色\/\{组\}\/基本信息\.txt` 写公共基线/u, '多期基本信息应声明组级基线路径');
+  assert.match(profileRef, /只写增量，无变化时省略整个文件/u);
+  assert.match(profileRef, /可选列表写 `\[\]` 清空并从合并态删键/u);
+  assert.match(profileRef, /`初始能力` 沿 `前置档案` 链[^。]*继承覆写/u);
+  assert.match(profileRef, /`初始装备`[^。]*不隐式继承/u);
+
   const scenesRef = await fs.readFile(path.join(project, 'skills/ygg-scenes/references/填景字段与红线.md'), 'utf8');
   for (const needle of ['候选阶段', '覆盖', '合并追加', '严禁剧透结局', '知识', '原台词', 'ygg context']) {
     assert.ok(scenesRef.includes(needle), `填景字段与红线.md 缺少：${needle}`);
   }
+
+  assert.match(scenesRef, /`按分支`[^\n]*四个可选键 `角色概要`、`角色定位`、`角色知情`、`主观记忆`/u);
+  assert.match(scenesRef, /`按分支` 的 `角色概要`、`角色定位` \| \*\*不输出\*\* \|[^\n]*覆写[^\n]*顶层/u);
+  assert.match(scenesRef, /`按分支` 的 `角色知情`、`主观记忆` \| \*\*不输出\*\* \|[^\n]*外层[^\n]*合并追加/u);
 
   const packRef = await fs.readFile(path.join(project, 'skills/ygg-pack/references/卡面与打包核对.md'), 'utf8');
   const packSkill = await fs.readFile(path.join(project, 'skills/ygg-pack/SKILL.md'), 'utf8');

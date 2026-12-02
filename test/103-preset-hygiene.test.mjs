@@ -253,7 +253,7 @@ test('YG-PRESET-01-3：标准 Marker 完整且缓存静态区/尾部近因区分
   }
 });
 
-test('YG-PRESET-01-4：默认启用严格限于 7 条核心模块、总字数 260–480、零空占位且说明与分隔条全关', async () => {
+test('YG-PRESET-01-4：默认启用严格限于 7 条核心模块、总字数 280–540、零空占位且说明与分隔条全关', async () => {
   const {data} = await loadPreset();
   const order = data.prompt_order.find(entry => entry.character_id === 100001).order;
   const promptMap = new Map(data.prompts.map(item => [item.identifier, item]));
@@ -273,9 +273,15 @@ test('YG-PRESET-01-4：默认启用严格限于 7 条核心模块、总字数 26
     totalChars += content.length;
   }
   assert.ok(
-    totalChars >= 260 && totalChars <= 480,
-    `默认启用自定义模块正文总字数应在 260..480 之间，实际为 ${totalChars}`,
+    totalChars >= 280 && totalChars <= 540,
+    `默认启用自定义模块正文总字数应在 280..540 之间，实际为 ${totalChars}`,
   );
+
+  const playerBoundary = promptMap.get('ygg-player-boundary').content;
+  assert.match(playerBoundary, /意图、言行、心理与决定完全留给玩家，不代写/u);
+  assert.match(playerBoundary, /行动成败、他人回应与阻力代价由世界及人物逻辑客观裁定/u);
+  assert.match(playerBoundary, /不无条件顺从或强行救场/u);
+  assert.match(playerBoundary, /留出回应空隙[^。]*把下一步交回玩家/u);
 
   assert.equal(orderMap.get('ygg-readme')?.enabled, false, 'ygg-readme 必须默认关闭');
   const readmeContent = promptMap.get('ygg-readme').content.trim();

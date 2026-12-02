@@ -109,7 +109,7 @@ function stripGlossaryUnusedColumn(line) {
 export async function checkDocs(root = DEFAULT_ROOT) {
   const absRoot = path.resolve(root);
   const candidates = [];
-  for (const single of ['README.md', 'view/README.md']) {
+  for (const single of ['README.md', 'view/README.md', 'presets/README.md', 'app/README.md']) {
     if (await isRegularFile(path.join(absRoot, single))) candidates.push(single);
   }
   candidates.push(...await walkMarkdown(absRoot, 'docs'));
