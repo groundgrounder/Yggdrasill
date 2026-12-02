@@ -1,4 +1,4 @@
-import {test, assert, fs, path, example, fixture, edit} from './helpers.mjs';
+import {test, assert, fs, path, example, fixture, edit, assertFindings, FOG_HOIST_HINTS} from './helpers.mjs';
 import {checkWorldbook} from '../checker/index.mjs';
 import {runCli} from '../cli/ygg.mjs';
 
@@ -175,8 +175,7 @@ test('隔离-7：CLI 最后兜底保留异常名、message、实际目录与七�
 
 test('隔离-8：合法雾港与缺目录的既有行为不变', async t => {
   const fog = await checkWorldbook(example);
-  assert.deepEqual(fog.errors, []);
-  assert.deepEqual(fog.hints, []);
+  assertFindings(fog, [...FOG_HOIST_HINTS], '隔离-8 合法雾港');
   assert.deepEqual(Object.keys(fog.summary), SUMMARY_KEYS);
   const fogCli = await cli(['check', example, '--json', '--static-only']);
   assert.equal(fogCli.code, 0);

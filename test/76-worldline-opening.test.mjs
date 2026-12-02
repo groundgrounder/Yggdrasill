@@ -1,5 +1,5 @@
 import {
-  test, assert, fs, path, fixture, edit, write, remove, finding, assertFindings,
+  test, assert, fs, path, fixture, edit, write, remove, finding, hint, assertFindings, FOG_HOIST_HINTS, oldGroup, youngGroup,
 } from './helpers.mjs';
 import {checkWorldbook} from '../checker/index.mjs';
 import {compileWorldbook} from '../core/catalog.mjs';
@@ -141,9 +141,15 @@ async function multiWorldlineFixture(t) {
   return root;
 }
 
+const MULTI_WL_HOIST_HINTS = [
+  ...FOG_HOIST_HINTS,
+  hint('档案.可上提基本信息', youngGroup),
+  hint('档案.可上提基本信息', oldGroup),
+];
+
 test('YG-WL-01-A2：多世界线切期（事件前开局局内切期、事件后开局封卷切期）、纯世界线覆写与角色组合并优先级', async t => {
   const root = await multiWorldlineFixture(t);
-  assertFindings(await checkWorldbook(root), [], '多世界线基础夹具应 0 错误 0 提示');
+  assertFindings(await checkWorldbook(root), MULTI_WL_HOIST_HINTS, '多世界线基础夹具应 0 错误且仅含可上提基本信息提示');
 
   const {catalog, decl} = await compileWorldbook(root, {fs, path});
   const protocol = createProtocol({catalog, decl});
@@ -242,7 +248,7 @@ test('YG-WL-01-A3：可选世界线专属概况（共享、按世界线追加、
   await write(root, '世界概况/世界线/异闻/异闻纪要.txt', {
     暗潮格局: '异闻世界线中北湾暗潮由旧灯塔残部暗中维持。',
   });
-  assertFindings(await checkWorldbook(root), [], '合法世界线专属概况应 0 错误 0 提示');
+  assertFindings(await checkWorldbook(root), MULTI_WL_HOIST_HINTS, '合法世界线专属概况应 0 错误且仅含可上提基本信息提示');
 
   {
     const {protocol, router} = await loadRouter(root, {fs, path});
@@ -472,7 +478,7 @@ test('YG-WL-01-A6：开局选项允许省略 问题，兼容既有写法并拦�
   await edit(omitted, '历史/开局选项.yaml', options => {
     for (const item of options.选项) delete item.问题;
   });
-  assertFindings(await checkWorldbook(omitted), [], '省略问题应 0 错误 0 提示');
+  assertFindings(await checkWorldbook(omitted), [...FOG_HOIST_HINTS], '省略问题应 0 错误且仅含可上提基本信息提示');
 
   // 2) 非法问题（空串 / 非文本）仍报错
   for (const bad of ['', 123]) {

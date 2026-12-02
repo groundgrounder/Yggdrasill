@@ -1,5 +1,5 @@
 import {test, assert, fixture, edit, example, loadProtocol, eventFile, apprenticeGroup, youngGroup, oldGroup, fogGate, path,
-  hint, assertFindings} from './protocol-helpers.mjs';
+  hint, assertFindings, FOG_HOIST_HINTS} from './protocol-helpers.mjs';
 import {checkWorldbook, samplingYears, checkSampling} from '../checker/index.mjs';
 import {runCli} from '../cli/ygg.mjs';
 const hasRule = (result, rule) => [...result.errors, ...result.hints].some(item => item.规则 === rule);
@@ -9,8 +9,8 @@ const checkMutation = async (t, mutate) => { const root = await fixture(t); awai
 test('抽样-1：雾港年份集合', async () => {
   const {catalog, decl} = await loadProtocol(); assert.deepEqual(samplingYears(catalog, decl), [70, 71, 72, 73, 74]);
 });
-test('抽样-2：雾港静态与抽样均无错误无提示', async () => {
-  const result = await checkWorldbook(example); assert.deepEqual(result.errors, []); assert.deepEqual(result.hints, []);
+test('抽样-2：雾港静态与抽样无错误且仅含可上提基本信息提示', async () => {
+  const result = await checkWorldbook(example); assertFindings(result, [...FOG_HOIST_HINTS], '抽样-2');
 });
 test('抽样-3：无前置链的时期档案报告冲突和组合上下文', async t => {
   const {result} = await checkMutation(t, root => edit(root, apprenticeGroup, removeAncestor));
@@ -21,7 +21,7 @@ test('抽样-3：无前置链的时期档案报告冲突和组合上下文', asy
 });
 test('抽样-4：禁用抽样与CLI的static-only均只运行静态检查', async t => {
   const root = await fixture(t); await edit(root, apprenticeGroup, removeAncestor);
-  const result = await checkWorldbook(root, {sampling: false}); assert.deepEqual(result.errors, []); assert.deepEqual(result.hints, []);
+  const result = await checkWorldbook(root, {sampling: false}); assertFindings(result, [...FOG_HOIST_HINTS], '抽样-4');
   let output = '', error = '';
   const code = await runCli(['check', root, '--json', '--static-only'], {stdout: {write: text => { output += text; }}, stderr: {write: text => { error += text; }}});
   assert.equal(code, 0); assert.equal(error, ''); assert.deepEqual(JSON.parse(output), result);
@@ -87,8 +87,8 @@ test('抽样-14：静态合法但抽样无法解析的档案只报提示', async
     profile.生效条件 = {事件确认: {事件ID: '正式守灯'}};
   });
   const staticOnly = await checkWorldbook(root, {sampling: false});
-  assertFindings(staticOnly, [], '抽样-14 静态模式');
+  assertFindings(staticOnly, [...FOG_HOIST_HINTS], '抽样-14 静态模式');
   const result = await checkWorldbook(root);
-  assertFindings(result, [hint('抽样.档案异常', oldGroup, {次数: 12,
+  assertFindings(result, [...FOG_HOIST_HINTS, hint('抽样.档案异常', oldGroup, {次数: 12,
     说明: ['年份 70', '年份 73', '默认开局', '全部启用·版本2', '档案解析异常']})], '抽样-14');
 });

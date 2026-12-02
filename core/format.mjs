@@ -18,7 +18,7 @@ const INITIAL_EQUIPMENT_FIELDS = freeze(['装备ID', '状态', '位置']);
 const OUTCOME_FIELDS = freeze(['事件ID', '分支ID']);
 const OPTION_FIELDS = freeze(['事件ID', '问题', '选项']);
 const OPENING_GROUP_FIELDS = freeze(['启用', '版本ID']);
-const BRANCH_DETAIL_FIELDS = freeze(['角色知情', '主观记忆']);
+const BRANCH_DETAIL_FIELDS = freeze(['角色概要', '角色定位', '角色知情', '主观记忆']);
 const TIME_LOOP_FIELDS = freeze(['启用', '回溯主体', '跨周目保留字段', '存档点策略', '私密记忆上限']);
 const TIME_LOOP_LIMIT_FIELDS = freeze(['条数', '字符']);
 const CONDITION_PARAM_FIELDS = freeze({
@@ -85,6 +85,7 @@ export function recognizeWorldbookFile(relative, libraries = {}) {
     return {种类: '声明', 名称: stem};
   }
   if (parts[0] === '角色' && parts.length === 3 && name === '角色组.yaml') return {种类: '角色组'};
+  if (parts[0] === '角色' && parts.length === 3 && name === '基本信息.txt') return {种类: '基本信息'};
   if (parts[0] === '角色' && parts.length === 5 && parts[2] === '档案' && extension === '.txt'
     && ['基本信息', '角色印象'].includes(stem)) return {种类: stem};
   if (parts[0] === '历史') {

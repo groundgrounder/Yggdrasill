@@ -1,19 +1,18 @@
 import {checkWorldbook} from '../checker/index.mjs';
 import {loadWorldbook, readDeclarations, validateDeclarations} from '../core/index.mjs';
-import {test, assert, fs, path, example, project, fixture, remove} from './helpers.mjs';
+import {test, assert, fs, path, example, project, fixture, remove, assertFindings, FOG_HOIST_HINTS} from './helpers.mjs';
 import {runCli} from '../cli/ygg.mjs';
 
-test('正例：原样雾港零错误零提示', async () => {
+test('正例：原样雾港零错误且仅含可上提基本信息提示', async () => {
   const result = await checkWorldbook(example);
-  assert.deepEqual(result.errors, []);
-  assert.deepEqual(result.hints, []);
-  assert.deepEqual(result.summary, {错误: 0, 提示: 0, 文件: 87, 角色组: 4, 档案: 11, 条目: 18, 事件: 13});
+  assertFindings(result, [...FOG_HOIST_HINTS], '原样雾港');
+  assert.deepEqual(result.summary, {错误: 0, 提示: 2, 文件: 87, 角色组: 4, 档案: 11, 条目: 18, 事件: 13});
 });
 test('命令-1：检查示例退出零', async () => {
   let stdout = '', stderr = '';
   const status = await runCli(['check', example], {cwd: project, stdout: {write: value => { stdout += value; }}, stderr: {write: value => { stderr += value; }}});
   assert.equal(status, 0, stderr + stdout);
-  assert.match(stdout.trim().split('\n').at(-1), /^摘要：0 错误，0 提示/);
+  assert.match(stdout.trim().split('\n').at(-1), /^摘要：0 错误，2 提示/);
 });
 test('命令-2：反例输出可解析JSON且退出一', async t => {
   const root = await fixture(t);

@@ -1,4 +1,4 @@
-import {invalidCase, test, fixture, assertFindings, edit, write, read, remove, rename, shortSkill, naturalSkill, equipment, ship, district, lighthouse, finding, hint} from './helpers.mjs';
+import {invalidCase, test, fixture, assertFindings, FOG_HOIST_HINTS, edit, write, read, remove, rename, shortSkill, naturalSkill, equipment, ship, district, lighthouse, finding, hint} from './helpers.mjs';
 import {checkWorldbook} from '../checker/index.mjs';
 
 invalidCase('条目-1：技能未声明字段', [
@@ -105,7 +105,7 @@ async function setupMixedSkills(root) {
 test('技能-4：混合技能库仅对命中等级门槛规则的技能要求键字段与等级字段', async t => {
   const root = await fixture(t);
   await setupMixedSkills(root);
-  assertFindings(await checkWorldbook(root), [], '技能-4');
+  assertFindings(await checkWorldbook(root), [...FOG_HOIST_HINTS], '技能-4');
 });
 
 test('技能-5：命中等级门槛规则但缺少键字段与等级字段时报缺必填且不报undefined门槛错', async t => {
@@ -116,6 +116,7 @@ test('技能-5：命中等级门槛规则但缺少键字段与等级字段时报
     delete value.技能等级;
   });
   assertFindings(await checkWorldbook(root), [
+    ...FOG_HOIST_HINTS,
     finding('条目.缺必填', '技能/术式/灯语·短讯.txt', {
       次数: 2,
       说明: ['缺少技能可用规则所需字段“门类”', '缺少技能可用规则所需字段“技能等级”'],

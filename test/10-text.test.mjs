@@ -1,5 +1,5 @@
 import {checkWorldbook} from '../checker/index.mjs';
-import {invalidCase, edit, basic, port, impression, ship, shortSkill, test, assert, fixture, finding, hint} from './helpers.mjs';
+import {invalidCase, edit, basic, port, impression, ship, shortSkill, test, assert, fixture, finding, hint, assertFindings, FOG_HOIST_HINTS} from './helpers.mjs';
 
 invalidCase('文本-1甲：通用禁用词条目', [
   hint('抽样.未执行', '历史'),
@@ -72,7 +72,7 @@ test('文本补充：固定字段名、追加字段名和引用映射键不扫�
   const result = await checkWorldbook(root, {sampling: false});
   const files = [basic, impression, shortSkill, port, ship];
   assert.deepEqual(result.errors.filter(item => files.includes(item.文件)), []);
-  assert.deepEqual(result.hints, []);
+  assertFindings({errors: [], hints: result.hints}, [...FOG_HOIST_HINTS], '文本补充：无新增提示');
 });
 
 test('文本补充：已入出处的逐字原台词含写法词豁免文本.写法', async t => {
@@ -85,8 +85,7 @@ test('文本补充：已入出处的逐字原台词含写法词豁免文本.写�
     value.push({事件ID: '拜师', 角色组ID: '秦守', 台词: quote, 来源: '测试原台词'});
   });
   const result = await checkWorldbook(root, {sampling: false});
-  assert.deepEqual(result.errors, []);
-  assert.deepEqual(result.hints, []);
+  assertFindings(result, [...FOG_HOIST_HINTS], '文本补充：原台词豁免写法词');
 });
 
 invalidCase('文本补充：同位置未入出处的自拟台词含写法词仍报文本.写法', [

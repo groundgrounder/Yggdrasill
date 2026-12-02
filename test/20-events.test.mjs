@@ -1,4 +1,4 @@
-import {test, assert, fs, path, example, fixture, edit, write, remove, invalidCase, read, finding, hint} from './helpers.mjs';
+import {test, assert, fs, path, example, fixture, edit, write, remove, invalidCase, read, finding, hint, assertFindings, FOG_HOIST_HINTS} from './helpers.mjs';
 import {checkWorldbook} from '../checker/index.mjs';
 import {loadWorldbook, readDeclarations, validateDeclarations, evaluateCondition, impactOf, checkChange, analyzeEventTree} from '../core/index.mjs';
 
@@ -246,8 +246,7 @@ test('修正-2：正向角色版本门槛保证写入角色启用', async t => {
   });
   const result = await checkWorldbook(root);
   assert.equal(hasRule(result, '变化.角色未保证启用'), false, JSON.stringify(result, null, 2));
-  assert.deepEqual(result.errors, []);
-  assert.deepEqual(result.hints, []);
+  assertFindings(result, [...FOG_HOIST_HINTS], '修正-2');
 });
 
 test('修正-3：取反事件串状态按乐观假设可达', async t => {
@@ -349,8 +348,7 @@ test('修正补充-2：属于列表任一取值有事件来源即不提示', asy
     branch.门槛 = {all: [branch.门槛, {角色状态: {角色组ID: '灯塔学徒', 字段: '身体状态.健康', 属于: ['正常', '受伤']}}]};
   });
   const result = await checkWorldbook(root);
-  assert.deepEqual(result.errors, []);
-  assert.deepEqual(result.hints, []);
+  assertFindings(result, [...FOG_HOIST_HINTS], '修正补充-2');
 });
 
 test('修正补充-3：事件级倒流不在分支重复，分支独有时间问题仍检查', async () => {
@@ -536,16 +534,14 @@ test('正例-2：删除作者资料', async t => {
   const root = await fixture(t);
   await remove(path.dirname(root), '作者资料');
   const result = await checkWorldbook(root);
-  assert.deepEqual(result.errors, []);
-  assert.deepEqual(result.hints, []);
+  assertFindings(result, [...FOG_HOIST_HINTS], '正例-2');
 });
 
 test('正例-3：切换默认版本仍零错误', async t => {
   const root = await fixture(t);
   await edit(root, '角色/白棠/角色组.yaml', value => { value.默认版本 = '白棠·船长'; });
   const result = await checkWorldbook(root);
-  assert.deepEqual(result.errors, []);
-  assert.deepEqual(result.hints, []);
+  assertFindings(result, [...FOG_HOIST_HINTS], '正例-3');
 });
 
 // YG-TEST-01：事件.ID不符 的真实输入与完整发现集合。

@@ -53,7 +53,7 @@ test('状态-2：雾港项目目录与世界书目录同口径', async () => {
   assert.deepEqual(byProject.value.计数, {来源资料文件: 0, 通读分卷文件: 0, 声明文件: 9, 世界概况文件: 2,
     扮演准则文件: 1, 条目库: 5, 角色组: 4, 档案: 11, 事件: 13, 事件串: 2, 开局选项: 2, 开局方案: 2,
     角色位置: 7, 暂存文件: 0, 候选文件: 0, 卡面文件: 1});
-  assert.deepEqual(byProject.value.静态检查, {错误: 0, 提示: 0});
+  assert.deepEqual(byProject.value.静态检查, {错误: 0, 提示: 2});
   assert.deepEqual(byProject.value.台词统计, {事件总数: 13, 有角色位置事件数: 4, 角色位置总数: 7,
     有台词角色位置数: 4, 缺台词角色位置数: 3, 候选台词总数: 4, 原台词数: 1, 作者台词数: 3,
     原台词占比: 0.25, 有事件级出处事件数: 13, 台词记录总数: 1});
@@ -67,7 +67,7 @@ test('状态-2：雾港项目目录与世界书目录同口径', async () => {
   const human = await run(runStatus, ['test/fixtures/雾港']);
   assert.equal(human.status, 0);
   assert.match(human.stdout, /当前阶段：第 4 层：档案与填景待补\n/u);
-  assert.match(human.stdout, /第3层 骨架：角色组 4、档案 11、事件 13、事件串 2、开局选项 2、开局方案 2；静态检查 0 错误、0 提示\n/u);
+  assert.match(human.stdout, /第3层 骨架：角色组 4、档案 11、事件 13、事件串 2、开局选项 2、开局方案 2；静态检查 0 错误、2 提示\n/u);
   assert.match(human.stdout, /推荐skill：世界树·填景\n/u);
 });
 

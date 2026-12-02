@@ -5,6 +5,7 @@ export const CHECK_USAGE = '用法：ygg check [世界书目录] [--json] [--sta
 
 export const USAGE = CHECK_USAGE
   + '      ygg format <世界书目录> [--check] [--write] [--json]\n'
+  + '      ygg migrate <世界书目录> [--dry-run] [--multi-only] [--json]\n'
   + '      ygg trace <世界书目录> <对象键> [--json]\n'
   + '      ygg if <世界书目录> [--方案 <方案ID>] [--排除 <事件ID>]... [--分支 <事件ID>:<分支ID>]... [--停用角色组 <角色组ID>]... [--json]\n'
   + '      ygg preview <世界书目录> <角色组ID> [--开局 <纪年>] [--方案 <方案ID>] [--本局 <本局JSON>] [--状态] [--json]\n'

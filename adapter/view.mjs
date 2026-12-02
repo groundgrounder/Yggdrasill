@@ -3,6 +3,7 @@
 // 段落：{标题, 标记: [文本], 展开, 项: [[名, 值]], 行: [文本], 表: {列, 行}, 原文, 子段: [段落]}。值为文本，或文本列表（画成标签）。
 import {createCalendar} from '../core/calendar.mjs';
 import {DEBUT_PREFIX, FORESHADOW_DUE_WINDOW_DAYS} from '../core/contract.mjs';
+import {groupDisplayName, resolveEffectiveBasicInfo} from '../core/profiles.mjs';
 import {playerID} from '../core/protocol.mjs';
 import {isSealedPrehistory} from '../core/router.mjs';
 import {stringifyYaml} from '../core/yaml.mjs';
@@ -72,9 +73,7 @@ export function createView({protocol, catalog, decl, keeper}) {
   const nameOf = (state, id) => {
     if (id === '玩家') return state?.开局?.玩家?.档案?.姓名 ?? '玩家';
     const group = groups.get(id);
-    if (!group) return id;
-    const version = (group.内容?.版本 ?? []).find(item => item.版本ID === state?.开局?.角色组?.[id]?.版本ID);
-    return version?.显示名 ?? group.内容?.显示名 ?? id;
+    return group ? (groupDisplayName(group, state) ?? id) : id;
   };
   const titleOf = (id, record) => events.get(id)?.内容?.事件标题 ?? record?.摘要 ?? id;
   const branchOf = (id, branch) => (events.get(id)?.内容?.分支?.length ?? 0) > 1 && branch ? `（${branch}）` : '';
@@ -91,8 +90,9 @@ export function createView({protocol, catalog, decl, keeper}) {
 
   function ageOf(view, id) {
     const state = view.state;
+    const profileID = id === '玩家' ? null : attempt(() => view.resolveProfile(id))?.档案ID;
     const birth = id === '玩家' ? state.开局?.玩家?.档案?.出生年
-      : groups.get(id)?.档案?.find(item => item.id === attempt(() => view.resolveProfile(id))?.档案ID)?.基本信息?.出生年;
+      : resolveEffectiveBasicInfo(groups.get(id), profileID, decl)?.出生年;
     const now = calendar.year(state.世界?.当前时间), born = birth ? calendar.year(birth) : null;
     return now !== null && born !== null && now >= born ? now - born : null;
   }

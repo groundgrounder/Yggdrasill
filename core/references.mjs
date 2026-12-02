@@ -237,7 +237,26 @@ export function buildReferenceIndex(catalog = {}, decl = {}, options = {}) {
       addTarget({sourceKey, sourceType, sourceFile, field: `档案[${index + 1}].档案ID`, kind: '档案登记',
         type: '档案', id: item.档案ID, groupID: group.id});
     });
+    if (isMap(group.基本信息) && isText(group.基本信息文件)) {
+      indexBasicReferences({value: group.基本信息, sourceKey, sourceType, sourceFile: group.基本信息文件});
+    }
     for (const profile of list(group.档案)) indexArchive(group, profile);
+  }
+
+  function indexBasicReferences({value, sourceKey, sourceType, sourceFile}) {
+    if (!isMap(value)) return;
+    const extra = decl.textRules?.档案追加字段?.基本信息 ?? {};
+    const schemas = {...(PROFILE_FIELDS.基本信息 ?? {}), ...extra};
+    for (const [field, schema] of pairs(schemas)) if (has(value, field))
+      collectSchemaReferences({value: value[field], schema, sourceKey, sourceType, sourceFile,
+        path: `基本信息.${field}`, kind: '档案声明引用'});
+    for (const [index, item] of list(value?.能力特征?.技能补充).entries()) {
+      if (!isText(item?.技能ID)) continue;
+      addTarget({sourceKey, sourceType, sourceFile,
+        field: `基本信息.能力特征.技能补充[${index + 1}].技能ID`, kind: '技能补充', type: '条目',
+        id: item.技能ID, library: '技能',
+      });
+    }
   }
 
   function indexArchive(group, profile) {
@@ -267,21 +286,18 @@ export function buildReferenceIndex(catalog = {}, decl = {}, options = {}) {
       });
     });
     for (const kind of ['基本信息', '角色印象']) {
+      const value = profile[kind];
+      if (!isMap(value)) continue;
       const bodyFile = `${profile.目录}/${kind}.txt`;
+      if (kind === '基本信息') {
+        indexBasicReferences({value, sourceKey, sourceType, sourceFile: bodyFile});
+        continue;
+      }
       const extra = decl.textRules?.档案追加字段?.[kind] ?? {};
       const schemas = {...(PROFILE_FIELDS[kind] ?? {}), ...extra};
-      const value = profile[kind];
       for (const [field, schema] of pairs(schemas)) if (has(value, field))
         collectSchemaReferences({value: value[field], schema, sourceKey, sourceType, sourceFile: bodyFile,
           path: `${kind}.${field}`, kind: '档案声明引用'});
-      if (kind !== '基本信息') continue;
-      for (const [index, item] of list(value?.能力特征?.技能补充).entries()) {
-        if (!isText(item?.技能ID)) continue;
-        addTarget({sourceKey, sourceType, sourceFile: bodyFile,
-          field: `基本信息.能力特征.技能补充[${index + 1}].技能ID`, kind: '技能补充', type: '条目',
-          id: item.技能ID, library: '技能',
-        });
-      }
     }
   }
 

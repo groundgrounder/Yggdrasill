@@ -122,10 +122,16 @@ export function assertIssues(issues, expected, label = '异常集合') {
   }, expected, label);
 }
 
+export const FOG_HOIST_HINTS = [
+  hint('档案.可上提基本信息', apprenticeGroup),
+  hint('档案.可上提基本信息', captainGroup),
+];
+
 export function invalidCase(name, expected, mutate) {
   test(name, async t => {
     const root = await fixture(t);
     await mutate(root);
-    assertFindings(await checkWorldbook(root), expected, name);
+    const list = Array.isArray(expected) ? expected : [expected];
+    assertFindings(await checkWorldbook(root), [...FOG_HOIST_HINTS, ...list], name);
   });
 }

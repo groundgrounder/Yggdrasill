@@ -6,6 +6,7 @@ import {runCheck, USAGE} from './check.mjs';
 import {runIf} from './if.mjs';
 import {runTrace} from './trace.mjs';
 import {runFormat} from './format.mjs';
+import {runMigrate} from './migrate.mjs';
 import {runPreview} from './preview.mjs';
 import {runContext} from './context.mjs';
 import {runTree} from './tree.mjs';
@@ -16,7 +17,7 @@ import {runPack} from './pack.mjs';
 import {runUnpack} from './unpack.mjs';
 
 const SUBCOMMANDS = {view: runView, pack: runPack, unpack: runUnpack, if: runIf, trace: runTrace, preview: runPreview, context: runContext,
-  tree: runTree, status: runStatus, init: runInit, format: runFormat};
+  tree: runTree, status: runStatus, init: runInit, format: runFormat, migrate: runMigrate};
 
 export async function runCli(args, {cwd = process.cwd(), stdout = process.stdout, stderr = process.stderr, fs, path: injectedPath} = {}) {
   if (args.length === 1 && (args[0] === '--help' || args[0] === '-h')) {

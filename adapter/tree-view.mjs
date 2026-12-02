@@ -3,6 +3,8 @@
 // 迷雾模式（revealAll === false）在数据返回前严格裁剪所有未确认事件、未登场角色、未生效分期档案与未探索条目。
 import {analyzeEventTree, chainStructure, impactOf} from '../core/graph.mjs';
 import {DEBUT_PREFIX} from '../core/contract.mjs';
+import {groupDisplayName, hasGroupBasicInfo, resolveEffectiveBasicInfo} from '../core/profiles.mjs';
+import {playerID} from '../core/protocol.mjs';
 import {buildReferenceIndex} from '../core/references.mjs';
 import {createCalendar} from '../core/calendar.mjs';
 import {stringifyYaml} from '../core/yaml.mjs';
@@ -111,10 +113,13 @@ function buildStaticRelations(index) {
   return listOut;
 }
 
-function formatProfileDoc(profile) {
-  const basic = isMap(profile?.基本信息) ? structuredClone(profile.基本信息) : null;
+function formatProfileDoc(group, profile, decl) {
+  const layered = hasGroupBasicInfo(group);
+  const basic = resolveEffectiveBasicInfo(group, profile?.id, decl);
   const impression = isMap(profile?.角色印象) ? structuredClone(profile.角色印象) : null;
-  const basicText = isText(profile?.原文?.基本信息) ? profile.原文.基本信息.trim() : formatYamlSafe(basic);
+  const basicText = layered
+    ? formatYamlSafe(basic)
+    : (isText(profile?.原文?.基本信息) ? profile.原文.基本信息.trim() : formatYamlSafe(basic));
   const impressionText = isText(profile?.原文?.角色印象) ? profile.原文.角色印象.trim() : formatYamlSafe(impression);
   return {
     基本信息: basic,
@@ -240,7 +245,7 @@ export function createWorldTreeView({
       const regByID = new Map(list(content.档案).filter(isMap).filter(p => isText(p.档案ID)).map(p => [p.档案ID, p]));
       const profiles = list(group.档案).map(profile => {
         const reg = regByID.get(profile.id) ?? {};
-        const docs = formatProfileDoc(profile);
+        const docs = formatProfileDoc(group, profile, decl);
         return {
           档案ID: profile.id,
           适用版本: list(reg.适用版本).length ? list(reg.适用版本) : versions.map(v => v.版本ID),
@@ -320,7 +325,8 @@ export function createWorldTreeView({
   function makeReadContext(state, cache) {
     const readView = state && protocol?.createReadView ? attempt(() => protocol.createReadView(state), null) : null;
     const rawEvents = isMap(state?.事件) ? state.事件 : {};
-    const roleplayGroup = state?.开局?.玩家?.模式 === '扮演' ? state.开局.玩家.扮演角色组 : null;
+    const pid = playerID(state);
+    const roleplayGroup = pid && pid !== '玩家' ? pid : null;
     const confirmedPresetIDs = new Set();
     const sealedPrehistoryIDs = new Set();
     const fogVisiblePresetIDs = new Set();
@@ -362,10 +368,7 @@ export function createWorldTreeView({
     const nameOf = id => {
       if (id === '玩家') return isText(state?.开局?.玩家?.档案?.姓名) ? state.开局.玩家.档案.姓名 : '玩家';
       const group = cache.groupsByID.get(id);
-      if (!group) return id;
-      const versionID = state?.开局?.角色组?.[id]?.版本ID;
-      const ver = list(group.内容?.版本).find(v => v?.版本ID === versionID);
-      return (isText(ver?.显示名) ? ver.显示名 : null) ?? (isText(group.内容?.显示名) ? group.内容.显示名 : null) ?? id;
+      return group ? (groupDisplayName(group, state) ?? id) : id;
     };
 
     const eventRuntime = eventID => {
@@ -547,6 +550,14 @@ export function createWorldTreeView({
     for (const info of visibleGroups) {
       collectRoleEntries(info.角色组ID);
       if (isText(info.当前所在)) markEntry('地点', info.当前所在);
+      const groupBasicFile = `角色/${info.角色组ID}/基本信息.txt`;
+      for (const ref of list(cache.entryRefsBySource.get(`角色组:${info.角色组ID}`))) {
+        if (ref.来源文件 !== groupBasicFile) continue;
+        const parts = ref.目标对象.split(':');
+        if (parts.length >= 3 && parts[0] === '条目') {
+          markEntry(parts[1], parts.slice(2).join(':'));
+        }
+      }
       if (isText(info.当前生效档案ID)) {
         const sourceKey = `档案:${info.角色组ID}:${info.当前生效档案ID}`;
         for (const ref of list(cache.entryRefsBySource.get(sourceKey))) {

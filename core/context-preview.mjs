@@ -2,7 +2,7 @@ import * as defaultFs from 'node:fs/promises';
 import defaultPath from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {compileWorldbook} from './catalog.mjs';
-import {createProtocol} from './protocol.mjs';
+import {createProtocol, playerID} from './protocol.mjs';
 import {timelineEnd} from './what-if.mjs';
 import {readSettings} from './settings.mjs';
 import {createRouter, route, renderContext, DEFAULT_TAGS} from './router.mjs';
@@ -191,9 +191,8 @@ async function readState(file, {fs, path, base}) {
 
 function hasAppeared(state, id) {
   const present = new Set(Object.entries(state?.角色 ?? {}).filter(([, value]) => value?.在场 === true).map(([key]) => key));
-  const player = state?.开局?.玩家;
-  if (state?.世界?.当前地点 && player?.模式 === '扮演') present.add(player.扮演角色组);
-  if (state?.世界?.当前地点 && player?.模式 === '自建') present.add('玩家');
+  const self = playerID(state);
+  if (state?.世界?.当前地点 && self) present.add(self);
   return present.has(id) || state?.角色?.[id]?.已初始化 === true
     || Object.values(state?.事件 ?? {}).some(record => record?.状态 === 1 && list(record.实际参与者).includes(id));
 }

@@ -1,6 +1,7 @@
 import {conditionReferences, evaluateCondition} from '../conditions.mjs';
 import {DEBUT_PREFIX, ROLE_LIFE_STATES} from '../contract.mjs';
 import {resolveDomain} from '../fields.mjs';
+import {resolveEffectiveInitialAbility} from '../profiles.mjs';
 import {codepointCompare, has, isMap, isText, list, pairs} from '../utils.mjs';
 import {clone, getOwn, own, setOwn} from './changes.mjs';
 
@@ -341,12 +342,14 @@ export function createHistoryTools({catalog, decl, calendar, groups, events, cha
   }
 
   function profileSeed(state, groupID, profileID) {
+    const group = groups.get(groupID);
     const profile = profiles.get(groupID)?.get(profileID);
-    if (!profile) return null;
+    if (!group || !profile) return null;
     const run = getOwn(state.角色, groupID) ?? {};
     const removed = new Set(list(run.能力移除记录));
     const ability = {};
-    for (const [name, initial] of pairs(profile.初始能力)) {
+    const effectiveAbility = resolveEffectiveInitialAbility(group, profileID, decl);
+    for (const [name, initial] of pairs(effectiveAbility)) {
       const dimension = dimensions[name];
       if (!dimension) continue;
       if (dimension.类型 === '等级映射') {

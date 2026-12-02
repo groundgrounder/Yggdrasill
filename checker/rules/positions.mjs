@@ -23,10 +23,16 @@ export function checkPositions(catalog) {
         if (!texts(applicable) || applicable.some(id => !branches.has(id))) add('角色位置.适用分支', '适用分支须为存在分支的非空无重复列表');
       }
       if (has(value, '按分支')) {
+        const branchKeys = ['角色概要', '角色定位', '角色知情', '主观记忆'];
         if (!isMap(value.按分支)) add('角色位置.按分支', '按分支须为映射');
         else for (const [branchID, branchValue] of Object.entries(value.按分支)) {
           if (!branches.has(branchID) || (applicable ? !list(applicable).includes(branchID) : false)) add('角色位置.按分支', `按分支键“${branchID}”不在适用分支内`);
-          if (!isMap(branchValue) || Object.keys(branchValue).some(key => !['角色知情', '主观记忆'].includes(key))) add('角色位置.按分支', `分支“${branchID}”只能含角色知情、主观记忆`);
+          if (!isMap(branchValue) || !Object.keys(branchValue).length || Object.keys(branchValue).some(key => !branchKeys.includes(key)))
+            add('角色位置.按分支', `分支“${branchID}”须为非空映射，且只能含角色概要、角色定位、角色知情、主观记忆`);
+          if (has(branchValue, '角色概要') && (!isText(branchValue.角色概要) || /[\r\n]/.test(branchValue.角色概要.trim())))
+            add('角色位置.形态', `按分支.${branchID}.角色概要须为文本`);
+          if (has(branchValue, '角色定位') && !phraseTexts(branchValue.角色定位))
+            add('角色位置.形态', `按分支.${branchID}.角色定位须为短语列表`);
           for (const key of ['角色知情', '主观记忆']) if (has(branchValue, key) && !textList(branchValue[key])) add('角色位置.形态', `按分支.${branchID}.${key}须为非空文本列表`);
         }
       }

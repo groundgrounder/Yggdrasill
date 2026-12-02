@@ -4,6 +4,7 @@ import {createCalendar} from './calendar.mjs';
 import {protocolText, containerText, worldOverview, trimNewlines} from './text.mjs';
 import {normalizeSettings, readSettings} from './settings.mjs';
 import {createProtocol, isPlayerControlled, ProtocolError} from './protocol.mjs';
+import {groupDisplayName, resolveEffectiveProfile} from './profiles.mjs';
 import {compileWorldbook} from './catalog.mjs';
 import {stringifyYaml} from './yaml.mjs';
 import {codepointCompare, freeze, has, isMap, isText, list, pairs} from './utils.mjs';
@@ -40,7 +41,7 @@ function profileFields(value, fields) {
 function groupIdentity(group, state) {
   const version = list(group.内容?.版本).find(item => item.版本ID === state?.开局?.角色组?.[group.id]?.版本ID);
   const aliases = [...new Set([...list(group.内容?.别名), ...list(version?.别名)])];
-  return {角色组ID: group.id, 显示名: version?.显示名 ?? group.内容?.显示名 ?? group.id, ...(aliases.length ? {别名: aliases} : {})};
+  return {角色组ID: group.id, 显示名: groupDisplayName(group, state) ?? group.id, ...(aliases.length ? {别名: aliases} : {})};
 }
 
 function playerIdentity(router, state, id) {
@@ -126,15 +127,17 @@ function presentCharacters(router, view, present, anomalies, mentions) {
     if (id === '玩家') profile = clone(state?.开局?.玩家?.档案 ?? {});
     else {
       const resolved = view.resolveProfile(id);
-      const files = group.档案.find(item => item.id === resolved.档案ID);
-      if (resolved.结果 !== '成立' || !isMap(files?.基本信息) || !isMap(files?.角色印象)) {
+      const effective = resolved.结果 === '成立'
+        ? resolveEffectiveProfile(group, resolved.档案ID, router.decl)
+        : null;
+      if (resolved.结果 !== '成立' || !isMap(effective?.基本信息) || !isMap(effective?.角色印象)) {
         entries.push({id, identity: {...identity, ...(controlled ? {玩家扮演: true} : {})}, form: '异常'});
         anomalies.push({类型: resolved.结果 === '冲突' ? '档案冲突' : '档案异常', 角色组ID: id,
           ...resolved, 说明: '当前档案不能用于上下文'});
         continue;
       }
       profile = Object.fromEntries(['基本信息', '角色印象'].map(kind => [kind,
-        profileFields(files[kind], {...PROFILE_FIELDS[kind], ...router.decl.textRules?.档案追加字段?.[kind]})]));
+        profileFields(effective[kind], {...PROFILE_FIELDS[kind], ...router.decl.textRules?.档案追加字段?.[kind]})]));
       const supplements = profile.基本信息.能力特征?.技能补充;
       if (Array.isArray(supplements)) profile.基本信息.能力特征.技能补充 = supplements
         .filter(item => view.availableSkills(id).includes(item.技能ID))
@@ -316,9 +319,14 @@ function eventPositions(event, present, branches, confirmed) {
     if (!position || (Array.isArray(position.适用分支) && !branches.some(branch => position.适用分支.includes(branch)))) return [];
     const item = {角色组ID: id, ...pick(position, confirmed ? ['角色概要', '角色定位', '角色知情', '主观记忆']
       : ['角色定位', '介入条件', '事件触发语料'])};
-    if (confirmed) for (const key of ['角色知情', '主观记忆']) {
-      const extra = position.按分支?.[branches[0]]?.[key];
-      if (extra?.length) item[key] = [...list(item[key]), ...clone(extra)];
+    if (confirmed) {
+      const branchDetail = position.按分支?.[branches[0]];
+      if (isText(branchDetail?.角色概要)) item.角色概要 = branchDetail.角色概要;
+      if (Array.isArray(branchDetail?.角色定位) && branchDetail.角色定位.length) item.角色定位 = clone(branchDetail.角色定位);
+      for (const key of ['角色知情', '主观记忆']) {
+        const extra = branchDetail?.[key];
+        if (extra?.length) item[key] = [...list(item[key]), ...clone(extra)];
+      }
     }
     if (item.事件触发语料) item.事件触发语料 = item.事件触发语料.map(row => pick(row,
       ['触发情境', '候选台词', '表达目的', '情绪或语气', '触发限制']));

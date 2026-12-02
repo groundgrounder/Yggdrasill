@@ -1,4 +1,5 @@
 import {FORBIDDEN_TERMS, SYSTEM_TERMS, WRITING_TERMS, LENGTH_BUDGETS, MACHINE_FIELDS, PROFILE_FIELDS} from '../../core/contract.mjs';
+import {hasGroupBasicInfo, resolveEffectiveBasicInfo} from '../../core/profiles.mjs';
 import {has, list, pairs, count, issue} from '../../core/utils.mjs';
 
 export function visibleStrings(value, schema = {}, includeKeys = false) {
@@ -18,10 +19,26 @@ export function checkText(catalog, decl) {
   for (const [kind, budget] of pairs(decl.textRules.长度预算)) if (has(budgets, kind) && Number.isSafeInteger(budget) && budget > 0) budgets[kind] = Math.min(budget, budgets[kind]);
   const descriptions = new Set(catalog.descriptions.map(record => record.文件));
   for (const entries of Object.values(catalog.entries)) for (const entry of entries) if (entry.同名说明) descriptions.add(entry.文件);
+  const layeredGroups = new Set(catalog.groups.filter(hasGroupBasicInfo).map(group => group.id));
   for (const record of catalog.files) {
     if (!['条目库实例', '条目库说明', '档案文件', '文本容器文件'].includes(record.种类) || record.扩展名 !== '.txt') continue;
     const profileKind = record.种类 === '档案文件' ? record.文件.split('/').at(-1).slice(0, -4) : null;
-    checkValues(record.文件, record.内容, visibleStrings(record.内容, profileKind ? {子字段: {...decl.textRules?.档案追加字段?.[profileKind], ...PROFILE_FIELDS[profileKind]}} : {子字段: decl.libraries[record.文件.split('/')[0]]?.字段}, ['条目库说明', '文本容器文件'].includes(record.种类)), profileKind ?? (descriptions.has(record.文件) ? '同名说明' : null));
+    const skipRawLength = profileKind === '基本信息' && layeredGroups.has(record.文件.split('/')[1]);
+    checkValues(record.文件, record.内容, visibleStrings(record.内容, profileKind ? {子字段: {...decl.textRules?.档案追加字段?.[profileKind], ...PROFILE_FIELDS[profileKind]}} : {子字段: decl.libraries[record.文件.split('/')[0]]?.字段}, ['条目库说明', '文本容器文件'].includes(record.种类)), skipRawLength ? null : (profileKind ?? (descriptions.has(record.文件) ? '同名说明' : null)));
+  }
+  const basicSchema = {子字段: {...decl.textRules?.档案追加字段?.基本信息, ...PROFILE_FIELDS.基本信息}};
+  for (const group of catalog.groups) {
+    if (!hasGroupBasicInfo(group)) continue;
+    for (const profile of group.档案) {
+      const merged = resolveEffectiveBasicInfo(group, profile.id, decl);
+      if (!merged) continue;
+      const values = visibleStrings(merged, basicSchema, false);
+      const total = count(values.join(''));
+      if (total > budgets.基本信息) {
+        const targetFile = profile.原文?.基本信息 !== null ? `${profile.目录}/基本信息.txt` : profile.目录;
+        issues.push(issue('文本.长度', '提示', targetFile, `正文${total}字，超过基本信息的${budgets.基本信息}字预算`));
+      }
+    }
   }
   for (const event of catalog.events) {
     if (event.原文 === null) continue;

@@ -34,6 +34,7 @@ invalidCase('角色组-8：初始所在不存在', [
 ], root => edit(root, captainGroup, value => { value.初始所在 = '南湾'; }));
 invalidCase('档案项-1：未登记档案目录', [
   hint('抽样.未执行', '历史'),
+  hint('档案.可上提基本信息', oldGroup),
   finding('档案.缺文件', '角色/秦守/档案/未登记'),
   finding('档案项.目录不符', '角色/秦守/角色组.yaml'),
 ], root => fs.mkdir(path.join(root, '角色/秦守/档案/未登记')));

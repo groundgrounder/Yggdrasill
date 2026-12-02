@@ -30,6 +30,7 @@ export async function loadWorldbook(root, {fs, path, decl}) {
     if (historicalKind(parts)) return '历史';
     if (top === '设定' && parts.length === 2 && DECLARATION_FILES.includes(stem)) return '设定';
     if (top === '角色' && parts.length === 3 && stem === '角色组') return '角色组文件';
+    if (top === '角色' && parts.length === 3 && stem === '基本信息') return '档案文件';
     if (top === '角色' && parts.length === 5 && parts[2] === '档案' && ['基本信息', '角色印象'].includes(stem)) return '档案文件';
     if (TEXT_CONTAINERS.includes(top)) return '文本容器文件';
     if (has(libraries, top) && parts.length >= 2) {
@@ -105,6 +106,7 @@ export async function loadWorldbook(root, {fs, path, decl}) {
   for (const directory of catalog.directories.filter(value => value.startsWith('角色/') && value.split('/').length === 2)) {
     const id = directory.split('/')[1], file = `${directory}/角色组.yaml`;
     const record = catalog.files.find(value => value.文件 === file);
+    const groupBasic = catalog.files.find(value => value.文件 === `${directory}/基本信息.txt`);
     const content = record?.内容;
     const versions = isMap(content) && has(content, '版本')
       ? list(content.版本).map(version => version?.版本ID).filter(value => typeof value === 'string') : [id];
@@ -114,7 +116,9 @@ export async function loadWorldbook(root, {fs, path, decl}) {
       return {id: folder.split('/').at(-1), 目录: folder, 基本信息: basic?.内容 ?? null, 角色印象: impression?.内容 ?? null,
         原文: {基本信息: basic?.原文 ?? null, 角色印象: impression?.原文 ?? null}};
     });
-    catalog.groups.push({id, 文件: file, 内容: content ?? null, 版本清单: versions, 档案: profiles});
+    catalog.groups.push({id, 文件: file, 内容: content ?? null,
+      基本信息: groupBasic?.内容 ?? null, 基本信息原文: groupBasic?.原文 ?? null, 基本信息文件: groupBasic ? groupBasic.文件 : null,
+      版本清单: versions, 档案: profiles});
   }
 
   catalog.sources = await loadSources(root, {fs, path}, issues);

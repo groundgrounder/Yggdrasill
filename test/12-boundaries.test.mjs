@@ -7,7 +7,7 @@ import {checkProfiles} from '../checker/rules/profiles.mjs';
 import {checkText} from '../checker/rules/text.mjs';
 import {createCalendar} from '../core/calendar.mjs';
 import {runCli} from '../cli/ygg.mjs';
-import {test, assert, fs, path, example, fixture, edit, write, remove, read, invalidCase, shortSkill, naturalSkill, ship, basic, impression, oldGroup, apprenticeGroup, captainGroup, finding, hint} from './helpers.mjs';
+import {test, assert, fs, path, example, fixture, edit, write, remove, read, invalidCase, shortSkill, naturalSkill, ship, basic, impression, oldGroup, apprenticeGroup, captainGroup, finding, hint, assertFindings, FOG_HOIST_HINTS} from './helpers.mjs';
 
 invalidCase('补充：技能库依赖能力声明', [
   finding('变化.路径', '历史/事件/出师考核/事件.txt'),
@@ -197,8 +197,7 @@ test('补充：隐藏文件跳过，历史事件检查，机器字段不扫描',
   await edit(root, '历史/事件/学修船/事件.txt', value => { value.公开信息 = ['潮雾覆盖工具间。']; value.叙事条件 = '只在工具间处理旧船板。'; });
   await write(root, '世界概况/海况与雾季.txt', {海况: '海风来自北湾。', 生效条件: {说明: '变量与条目。'}});
   const result = await checkWorldbook(root);
-  assert.deepEqual(result.errors, []);
-  assert.deepEqual(result.hints, []);
+  assertFindings(result, [...FOG_HOIST_HINTS], '补充：隐藏文件跳过');
 });
 
 test('补充：内核目录读取全部走注入接口', async () => {

@@ -1,7 +1,7 @@
 import {execFile} from 'node:child_process';
 import os from 'node:os';
 import {promisify} from 'node:util';
-import {test, assert, fs, path, project, example} from './helpers.mjs';
+import {test, assert, fs, path, project, example, assertFindings, FOG_HOIST_HINTS} from './helpers.mjs';
 import {
   FORBIDDEN_TERMS,
   SYSTEM_TERMS,
@@ -317,10 +317,9 @@ test('YG-SKILL-AUDIT-01-7：事件.世界事件含核心参与者 正反例与 t
   const noWorldIssues = checkEvents(makeCatalog([makeEvent({id: '世界大事带人', mainType: '世界', core: ['角色甲']})]), noWorldDecl);
   assert.equal(noWorldIssues.filter(i => i.规则 === '事件.世界事件含核心参与者').length, 0);
 
-  // test/fixtures/雾港 严格保持 0 错误 0 提示
+  // test/fixtures/雾港 保持 0 错误（仅含既有多分期角色组可上提提示，不含世界事件含核心参与者）
   const wugangCheck = await checkWorldbook(example);
-  assert.equal(wugangCheck.errors.length, 0);
-  assert.equal(wugangCheck.hints.length, 0);
+  assertFindings(wugangCheck, [...FOG_HOIST_HINTS], '雾港无世界事件含核心参与者提示');
 });
 
 test('YG-SKILL-AUDIT-01-8：mount-card.mjs disabledImpact 分支门槛、事件串状态级联与 none 三值嵌套极性回归', () => {

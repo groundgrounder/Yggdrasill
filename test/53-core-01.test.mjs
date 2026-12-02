@@ -1,5 +1,6 @@
 import {test, assert, fixture, edit, loadProtocol, loadRouting, seal, confirmDynamicEvent, writableFields, checkWorldbook,
   route, renderContext, ProtocolError, messages, R0} from './router-helpers.mjs';
+import {assertFindings, FOG_HOIST_HINTS} from './helpers.mjs';
 import {MACHINE_FIELDS} from '../core/contract.mjs';
 
 const STATE = {开局时间: '潮历071年'};
@@ -131,7 +132,7 @@ test('核心-01-3：同一世界写入重复提交确定且幂等', async t => {
 
 test('核心-01-4：条目与同名说明的机器字段同名键完整进入路由上下文', async t => {
   const root = await machineFixture(t), checked = await checkWorldbook(root, {sampling: false});
-  assert.deepEqual(checked.errors, []); assert.deepEqual(checked.hints, []);
+  assertFindings(checked, [...FOG_HOIST_HINTS], '核心-01-4');
   const {protocol, router} = await loadRouting(root), state = seal(protocol, STATE);
   state.世界.当前地点 = {地标: '灯塔', 场景: '观测室'};
   const result = route(router, state, []);

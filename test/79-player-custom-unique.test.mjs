@@ -1,5 +1,5 @@
 import {
-  test, assert, fs, path, fixture, read, write, edit, equipment, finding, hint, assertFindings,
+  test, assert, fs, path, fixture, read, write, edit, equipment, finding, hint, assertFindings, FOG_HOIST_HINTS,
 } from './helpers.mjs';
 import {checkWorldbook} from '../checker/index.mjs';
 import {checkText} from '../checker/rules/text.mjs';
@@ -22,7 +22,7 @@ test('YG-CUST-01-A2：装备唯一字段检查、重复声明拦截、格式化�
   await edit(root, equipment, value => { value.唯一 = true; });
   await edit(root, '装备/灯具/灯具·风暴灯.txt', value => { value.唯一 = false; });
   const ok = await checkWorldbook(root);
-  assertFindings(ok, [], '装备写唯一布尔应零错误零提示');
+  assertFindings(ok, [...FOG_HOIST_HINTS], '装备写唯一布尔应零错误且仅含可上提基本信息提示');
 
   const {catalog, decl} = await compile(root);
   const textIssues = checkText(catalog, decl).filter(item => item.文件 === equipment || item.文件 === '装备/灯具/灯具·风暴灯.txt');
@@ -57,6 +57,7 @@ test('YG-CUST-01-A2：装备唯一字段检查、重复声明拦截、格式化�
   await edit(root, equipment, value => { value.唯一 = '是'; });
   const badType = await checkWorldbook(root, {staticOnly: true});
   assertFindings(badType, [
+    ...FOG_HOIST_HINTS,
     finding('条目.形态', equipment, {说明: ['唯一须为布尔']}),
     hint('抽样.未执行', '历史'),
   ], '非布尔唯一应报条目.形态');

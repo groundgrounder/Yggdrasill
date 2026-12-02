@@ -1,4 +1,4 @@
-import {test, assert, fs, path, project, example} from './helpers.mjs';
+import {test, assert, fs, path, project, example, assertFindings, FOG_HOIST_HINTS} from './helpers.mjs';
 import {conditionReferences} from '../core/conditions.mjs';
 import {checkEvents} from '../checker/rules/events.mjs';
 import {checkWorldbook} from '../checker/index.mjs';
@@ -272,8 +272,7 @@ test('YG-TREE-01-A4：事件.自动确认偏高 轻提示规则与边界条件�
   );
   assert.equal(under90.length, 0);
 
-  // 6. test/fixtures/雾港 保持 0 错误 0 提示
+  // 6. test/fixtures/雾港 保持 0 错误（仅含既有多分期角色组可上提提示，不含事件.自动确认偏高）
   const wugangCheck = await checkWorldbook(example);
-  assert.equal(wugangCheck.errors.length, 0);
-  assert.equal(wugangCheck.hints.length, 0);
+  assertFindings(wugangCheck, [...FOG_HOIST_HINTS], '雾港无自动确认偏高提示');
 });
