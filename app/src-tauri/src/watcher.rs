@@ -304,6 +304,8 @@ mod tests {
 
     #[test]
     fn real_notify_watches_appearance_created_after_open() {
+        use std::time::Instant;
+
         let tmp = TempDir::new().expect("temp");
         let worldbook = tmp.path().join("世界书");
         let appearance = tmp.path().join("外观");
@@ -315,11 +317,24 @@ mod tests {
             })
             .expect("watcher");
         let timeout = Duration::from_secs(4);
+        // macOS FSEvents 可能把启动监听前刚创建的「世界书」合批进首帧，按包含目标路径等待。
+        let wait_for = |target: &str| {
+            let deadline = Instant::now() + timeout;
+            loop {
+                let remaining = deadline.saturating_duration_since(Instant::now());
+                let batch = rx
+                    .recv_timeout(remaining)
+                    .unwrap_or_else(|e| panic!("expected watcher batch containing {target}: {e}"));
+                if batch.iter().any(|p| p == target) {
+                    return;
+                }
+            }
+        };
 
         fs::create_dir(&appearance).expect("create appearance");
-        assert_eq!(rx.recv_timeout(timeout).unwrap(), ["外观"]);
+        wait_for("外观");
         fs::write(appearance.join("主题.yaml"), "名称: 示例").expect("write theme");
-        assert_eq!(rx.recv_timeout(timeout).unwrap(), ["外观/主题.yaml"]);
+        wait_for("外观/主题.yaml");
     }
 
     #[test]
