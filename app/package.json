@@ -1,6 +1,6 @@
 {
   "name": "yggdrasill-studio-app",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "description": "Yggdrasill 作者工坊 Tauri 2 桌面壳（Windows / macOS / Linux）",
   "type": "module",
   "private": true,

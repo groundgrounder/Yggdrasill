@@ -1,6 +1,6 @@
 [package]
 name = "yggdrasill-studio"
-version = "0.7.0"
+version = "0.7.1"
 description = "Yggdrasill 作者工坊 Tauri 2 桌面端（Windows + macOS + Linux）"
 authors = ["groundgrounder"]
 license = "AGPL-3.0-only"

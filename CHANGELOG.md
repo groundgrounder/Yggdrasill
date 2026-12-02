@@ -2,6 +2,31 @@
 
 本文件记录 Yggdrasill（世界树）各版本的公开变更。
 
+## [0.7.1] - 2026-12-03
+
+`v0.7.1` 修复 `v0.7.0` 两层角色档案与初始能力继承带来的展示回归。酒馆开局面板恢复角色出生年、开局年龄与未出生提醒。酒馆全貌世界树和本地作者视图主画布补齐了继承后的初始能力。世界书与本局存档 Schema 均未改动，历史存档保持 100% 向后兼容重放。
+
+本版包含 41 份引擎程序文件，程序指纹为 `bcd19f81e429687c9af54871b154dc47a034d000e2ec3fbaada0cfcb21fc72ac`。发布示例卡显式兼容 `v0.1.1`～`v0.7.0` 十二代旧程序指纹。
+
+> 在线体验见 [Yggdrasill Studio 网页体验版](https://groundgrounder.github.io/Yggdrasill/)。
+
+### 修复
+
+- **酒馆开局面板恢复出生年与未出生提醒**（`adapter/opening.mjs`）。`ygg migrate` 将跨期不变的 `出生年` 上提到角色组的 `基本信息.txt` 后，分期可以省略基本信息或只保留增量。开局面板通过 `resolveEffectiveBasicInfo` 读取合并后的出生年，恢复开局年龄、扮演下拉中的「未出生 · 生于……」标注和逆时登场警示。旧单层档案和分期显式覆写的出生年也继续生效。
+- **酒馆全貌世界树显示继承后的初始能力**（`adapter/tree-view.mjs`）。迁移去重后，沿 `前置档案` 继承初始能力的分期通过 `resolveEffectiveInitialAbility` 展示完整的生效值。迷雾模式仍隐藏未公开的角色、分期及其初始能力。
+- **本地作者视图的角色汇总与侧栏、Studio 对齐**（`view/public/canvas-views.js`）。主画布的「档案初始值」卡片对继承分期显示「有效初始能力（含前置继承）」，有增量时另列「本分期声明初始能力」，全量继承时显示相应提示。「时期档案原文」使用角色组上下文预览两层合并后的基本信息。
+
+### 发布产物
+
+- `Yggdrasill Studio_0.7.1_aarch64.dmg`（macOS Apple Silicon）
+- `Yggdrasill Studio_0.7.1_x64-setup.exe`（Windows x64 NSIS 安装程序）
+- `Yggdrasill Studio_0.7.1_x64_en-US.msi`（Windows x64 MSI 安装包）
+- `Yggdrasill Studio_0.7.1_amd64.deb`（Debian / Ubuntu x86_64）
+- `Yggdrasill Studio-0.7.1-1.x86_64.rpm`（Fedora / RHEL x86_64）
+- `Yggdrasill Studio_0.7.1_amd64.AppImage`（Linux 通用 AppImage）
+- `sanguo-yanyi-ch01-03.json`（《三国演义·第一至三回》预构建体验卡，内嵌 `v0.7.1` 运行时与两层档案结构，显式兼容 `v0.1.1`～`v0.7.0` 十二代旧程序指纹）
+- `yggdrasill.json`（配套模块化可选开箱预设，对应 `presets/yggdrasill.json`）
+
 ## [0.7.0] - 2026-12-03
 
 推出**两层角色基本信息与 `初始能力` 继承体系 + `ygg migrate` 一键无损迁移**、**Yggdrasill Studio 公开纯静态网页体验版（GitHub Pages 自动部署）**、**世界主树初始自动全览与无级对数缩放**、**四层反剧透动态事件标题与进行中事件串隐名**、**玩家控制角色语义统一、世界裁定与失败代价护栏及时间回溯闭环补强**，以及**稳态重构后的可选开箱预设（新增「剧情导向」模块）**；零改动世界书 Schema，保持全部历史存档 100% 向后兼容重放（引擎程序文件 41 份，程序指纹 `2c43f62942356e0db50922733ca6489cb3bd8deef5edaec0663eafc006073ba9`，发布示例卡显式兼容 `v0.1.1`～`v0.6.0` 十一代旧程序指纹）。
