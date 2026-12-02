@@ -415,6 +415,7 @@ export function renderCharacterSummary(app, canvas) {
   profileSelect.addEventListener('change', () => { app.state.groupView.profileID = profileSelect.value; app.renderCanvas(); });
   app.state.groupView.profileID = profileSelect.value;
   const profile = app.profileOf(group, profileSelect.value) ?? applicable[0];
+  const effectiveAbility = profile ? (profile.有效初始能力 ?? profile.初始能力) : null;
   canvas.append(el('div', {class: 'summary-grid'},
     el('div', {class: 'card'}, el('h3', {}, '角色组'), el('strong', {}, group.显示名),
       el('dl', {class: 'fields'},
@@ -428,7 +429,14 @@ export function renderCharacterSummary(app, canvas) {
       notice('手动查阅；不表示事件当时已生效。'))));
   canvas.append(el('div', {class: 'card', style: {marginTop: '14px'}},
     el('h3', {}, '档案初始值'), profile ? el('div', {}, profileMeta(profile),
-      profile.初始能力 ? details('初始能力', pre(profile.初始能力), true) : null,
+      profile.继承初始能力
+        ? [
+          effectiveAbility ? details('有效初始能力（含前置继承）', pre(effectiveAbility), true) : null,
+          profile.初始能力
+            ? details('本分期声明初始能力', pre(profile.初始能力), false)
+            : notice('本分期未额外声明初始能力，全量继承自前置档案。'),
+        ]
+        : effectiveAbility ? details('初始能力', pre(effectiveAbility), true) : null,
       profile.初始装备 ? details('初始装备', pre(profile.初始装备), true) : null) : notice('该版本没有适用档案。')));
   const quotes = app.state.data.台词统计?.按角色组?.find(item => item.角色组ID === group.角色组ID);
   if (quotes) canvas.append(el('div', {class: 'card', style: {marginTop: '14px'}},
@@ -451,7 +459,7 @@ export function renderCharacterSummary(app, canvas) {
     group.暂存.length ? el('div', {}, notice('以下内容尚未接回世界书，不能冒充当前已生效。', 'warn'), pre(group.暂存))
       : notice('本组没有暂存清单项。')));
   if (profile) canvas.append(el('div', {class: 'card', style: {marginTop: '14px'}},
-    el('h3', {}, '时期档案原文'), renderProfileDocs(profile, true)));
+    el('h3', {}, '时期档案原文'), renderProfileDocs(profile, true, group)));
   const profileIDs = app.profilesOf(group).map(item => item.档案ID);
   const compareA = el('select', {'aria-label': '对照档案 A'});
   const compareB = el('select', {'aria-label': '对照档案 B'});

@@ -5,6 +5,7 @@ import {applyCommands} from '../core/commands.mjs';
 import {conditionReferences} from '../core/conditions.mjs';
 import {dimensionKeys, resolveDomain} from '../core/fields.mjs';
 import {playerID} from '../core/protocol.mjs';
+import {resolveEffectiveBasicInfo} from '../core/profiles.mjs';
 import {parseYaml, stringifyYaml} from '../core/yaml.mjs';
 import {codepointCompare, isMap, isText} from '../core/utils.mjs';
 import {fromText} from './commands-parser.mjs';
@@ -1807,10 +1808,9 @@ export function createOpeningDraft({protocol, catalog, decl, defaults = {}, comm
           groupBirthMeta.set(group.id, emptyBirthMeta());
           continue;
         }
-        const profile = (group.档案 ?? []).find(item => item.id === resolved.档案ID);
         const declProfile = (group.内容?.档案 ?? []).find(item => item?.档案ID === resolved.档案ID);
         const isDefault = declProfile?.默认 === true;
-        const rawBirth = profile?.基本信息?.出生年;
+        const rawBirth = resolveEffectiveBasicInfo(group, resolved.档案ID, decl)?.出生年;
         const birthText = isText(rawBirth) ? rawBirth.trim() : null;
         const birthYear = birthText ? calendar.year(birthText) : null;
         if (nowYear === null || birthYear === null) {

@@ -3,7 +3,9 @@
 // 迷雾模式（revealAll === false）在数据返回前严格裁剪所有未确认事件、未登场角色、未生效分期档案与未探索条目。
 import {analyzeEventTree, chainStructure, impactOf} from '../core/graph.mjs';
 import {DEBUT_PREFIX} from '../core/contract.mjs';
-import {groupDisplayName, hasGroupBasicInfo, resolveEffectiveBasicInfo} from '../core/profiles.mjs';
+import {
+  groupDisplayName, hasGroupBasicInfo, resolveEffectiveBasicInfo, resolveEffectiveInitialAbility,
+} from '../core/profiles.mjs';
 import {playerID} from '../core/protocol.mjs';
 import {buildReferenceIndex} from '../core/references.mjs';
 import {createCalendar} from '../core/calendar.mjs';
@@ -246,6 +248,7 @@ export function createWorldTreeView({
       const profiles = list(group.档案).map(profile => {
         const reg = regByID.get(profile.id) ?? {};
         const docs = formatProfileDoc(group, profile, decl);
+        const effectiveAbility = resolveEffectiveInitialAbility(group, profile.id, decl);
         return {
           档案ID: profile.id,
           适用版本: list(reg.适用版本).length ? list(reg.适用版本) : versions.map(v => v.版本ID),
@@ -253,7 +256,7 @@ export function createWorldTreeView({
           前置档案: isText(reg.前置档案) ? reg.前置档案 : null,
           生效条件: reg.生效条件 ?? null,
           生效条件文本: formatYamlSafe(reg.生效条件),
-          初始能力: isMap(reg.初始能力) ? structuredClone(reg.初始能力) : null,
+          初始能力: Object.keys(effectiveAbility).length ? effectiveAbility : null,
           初始装备: Array.isArray(reg.初始装备) ? structuredClone(reg.初始装备) : [],
           ...docs,
         };
