@@ -83,10 +83,22 @@ export function locationList(catalog) {
   return lines.join('\n') || '无';
 }
 
-function timeLoopSection(timeLoop) {
+function timeLoopSection(timeLoop, {bookkeeping = false} = {}) {
   const subjects = list(timeLoop.回溯主体).join('、') || '无';
   const retained = list(timeLoop.跨周目保留字段);
   const retainedText = retained.length ? retained.join('、') : '无';
+  if (bookkeeping === true) {
+    return [
+      '## 时间回溯',
+      '',
+      '本卡已启用时间回溯。',
+      `- 回溯主体：${subjects}`,
+      `- 跨周目保留字段：${retainedText}`,
+      '- 叙事指引：当有效回溯主体（无论为 NPC 还是玩家扮演）在剧情中遭遇致命绝境、明确死亡或触发本卡回溯条件时，果断写出触发瞬间并切回当前回溯锚点重开，切勿因角色由玩家扮演而强行免死救场；后台系统将自动回滚状态、继承跨周目保留字段并记录本轮私密记忆。',
+      '- 锚点规则：<回溯锚点> 仅用于叙事者在触发回溯时承接回退场景；回溯发生前，包括回溯主体在内的所有角色均不知晓锚点位置或是否已前移，严禁在正文中提前提及或暗示。',
+      '- 记忆隔离规则：<回溯记忆> 中的内容仅为对应回溯主体单方面保留的失败周目私密记忆；其余角色仅依当前客观时间轴认知，绝不提前知情，不得借其他角色之口提及或猜中。',
+    ].join('\n');
+  }
   const strategy = timeLoop.存档点策略 ?? '单向不可逆前移';
   const strategyNote = strategy === '单向不可逆前移'
     ? '新存档点时间不得早于当前存档点时间。'
@@ -104,7 +116,7 @@ function timeLoopSection(timeLoop) {
   ].join('\n');
 }
 
-export function protocolText({catalog, decl, templates}) {
+export function protocolText({catalog, decl, templates, bookkeeping = false}) {
   const values = {'纪年格式': formatCalendar(decl.calendar), '单次增减上限': decl.variables.单次增减上限,
     '可写字段': writableFields(decl), '地点列表': locationList(catalog), '本卡扮演准则': containerText(catalog, '扮演准则') || '无'};
   const base = ['变量更新规则', '角色通用约束', '扮演准则'].map(name => {
@@ -114,5 +126,5 @@ export function protocolText({catalog, decl, templates}) {
       return String(values[key]);
     });
   }).join('\n\n');
-  return decl?.timeLoop?.启用 === true ? `${base}\n\n${timeLoopSection(decl.timeLoop)}` : base;
+  return decl?.timeLoop?.启用 === true ? `${base}\n\n${timeLoopSection(decl.timeLoop, {bookkeeping: bookkeeping === true})}` : base;
 }

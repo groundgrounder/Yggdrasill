@@ -58,7 +58,7 @@ const protocol = createProtocol({catalog, decl});
 const router = createRouter({catalog, decl, protocol, settings, templates: bundle.templates});
 // 记账时叙事模型不写命令，变量更新规则换成这段说明。
 const NARRATOR_RULES = `# 本局\n\n本局的状态由系统另行记录。正文里不宣布数值或状态的改变，也不写 <命令>。\n“待登记”中的事件已经发生，按已发生的事实叙述；“候选”中的事件在剧情走到时自然写出，不强求；“动态伏笔”中标为已到期或与当前场景相呼应的线索可自然推进或兑现，不生硬抢戏。\n\n## 地点\n\n{{地点列表}}`;
-const quietRouter = createRouter({catalog, decl, protocol, settings, templates: {...bundle.templates, 变量更新规则: NARRATOR_RULES}});
+const quietRouter = createRouter({catalog, decl, protocol, settings, templates: {...bundle.templates, 变量更新规则: NARRATOR_RULES}, bookkeeping: true});
 const keeper = createBookkeeper({protocol, catalog, decl});
 const view = createView({protocol, catalog, decl, keeper});
 const worldTree = createWorldTreeView({protocol, catalog, decl});

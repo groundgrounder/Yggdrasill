@@ -11,7 +11,7 @@ import {codepointCompare, freeze, has, isMap, isText, list, pairs} from './utils
 import {fileURLToPath} from 'node:url';
 
 export const DEFAULT_TAGS = freeze({协议: '协议', 世界概况: '世界概况', 世界状态: '世界状态', 在场角色: '在场角色',
-  被提及角色: '被提及角色', 条目: '条目', 事件: '事件', 回溯记忆: '回溯记忆'});
+  被提及角色: '被提及角色', 条目: '条目', 事件: '事件', 回溯锚点: '回溯锚点', 回溯记忆: '回溯记忆'});
 
 const clone = value => structuredClone(value);
 const chars = value => [...JSON.stringify(value)].length;
@@ -54,12 +54,12 @@ function playerIdentity(router, state, id) {
   return pick(groupIdentity(group, state), ['角色组ID', '显示名']);
 }
 
-export function createRouter({catalog, decl, protocol, settings = {}, templates}) {
+export function createRouter({catalog, decl, protocol, settings = {}, templates, bookkeeping = false}) {
   if (!isMap(catalog) || !isMap(decl) || typeof protocol?.createReadView !== 'function')
     throw new ProtocolError('协议.参数', '路由需要目录、声明与协议');
   const source = freeze(clone(catalog)), declaration = freeze(clone(decl));
   return Object.freeze({catalog: source, decl: declaration, protocol, settings: freeze(normalizeSettings(settings, declaration.libraries)),
-    text: protocolText({catalog: source, decl: declaration, templates}), overview: containerText(source, '世界概况'),
+    text: protocolText({catalog: source, decl: declaration, templates, bookkeeping: bookkeeping === true}), overview: containerText(source, '世界概况'),
     calendar: createCalendar(declaration.calendar), groups: [...source.groups].sort(byID),
     entries: new Map(pairs(source.entries).map(([name, entries]) => [name, new Map(entries.map(entry => [entry.id, entry]))])),
     events: new Map(source.events.map(event => [event.id, event])),
@@ -550,6 +550,18 @@ export function route(router, state, messages) {
     ...(nonempty(world) ? {世界状态: world} : {}), ...(characters.length ? {在场角色: characters} : {}),
     ...(mentioned.length ? {被提及角色: mentioned} : {}), ...(nonempty(entries) ? {条目: entries} : {}), ...(nonempty(events) ? {事件: events} : {})};
   if (router.decl.timeLoop?.启用 === true) {
+    const cp = view.state?.时间回溯?.当前存档点;
+    const cpWorld = cp?.世界;
+    const anchorTime = isText(cpWorld?.当前时间) ? cpWorld.当前时间 : (isText(cp?.时间) ? cp.时间 : null);
+    const rawAnchorPlace = isMap(cpWorld?.当前地点) ? cpWorld.当前地点 : (isMap(cp?.地点) ? cp.地点 : null);
+    const anchorPlace = rawAnchorPlace ? pick(rawAnchorPlace, ['地标', '场景']) : null;
+    if (anchorTime || nonempty(anchorPlace)) {
+      context.回溯锚点 = {
+        说明: '以下客观时间与地点仅供叙事者在触发回溯时承接回退场景；回溯发生前，包括回溯主体在内的所有角色均不知晓锚点位置或是否已前移，严禁在正文中提前提及或暗示。',
+        ...(anchorTime ? {回溯锚点时间: anchorTime} : {}),
+        ...(nonempty(anchorPlace) ? {回溯锚点地点: anchorPlace} : {}),
+      };
+    }
     const allMemories = list(view.state?.时间回溯?.私密记忆);
     const visibleMemories = allMemories.filter(item => present.includes(item.主体));
     audit.回溯记忆 = {选入: visibleMemories.length, 总计: allMemories.length};
