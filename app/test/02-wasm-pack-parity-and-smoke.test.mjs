@@ -28,7 +28,7 @@ test('A3 零 Node esbuild-wasm 打包雾港：与 CLI 100% 哈希等价、unpack
   const wasmPacked = await engine.packCardInMemory({compatible: [SAMPLE_COMPATIBLE_FP]});
 
   assert.equal(wasmPacked.worldbookFiles, 87);
-  assert.equal(wasmPacked.programFiles, 40);
+  assert.equal(wasmPacked.programFiles, 41);
   assert.equal(wasmPacked.manifest.世界书哈希, EXPECTED_WUGANG_WORLDBOOK_HASH);
   assert.equal(wasmPacked.manifest.程序指纹, EXPECTED_PROGRAM_FINGERPRINT);
   assert.deepEqual(wasmPacked.manifest.兼容程序, [SAMPLE_COMPATIBLE_FP]);
@@ -119,7 +119,7 @@ test('A3 三国演义与多套外观主题打包校验：零 /作者资料/ 泄�
   engine.loadDirectoryBundle(sanguoBundle);
 
   const packed = await engine.packCardInMemory();
-  assert.equal(packed.programFiles, 40);
+  assert.equal(packed.programFiles, 41);
   assert.equal(packed.manifest.程序指纹, EXPECTED_PROGRAM_FINGERPRINT);
   assert.equal(packed.cardJsonText.includes('/作者资料/'), false);
   assert.equal(packed.cardJsonText.includes('PRIVATE_DRAFT_SHOULD_NEVER_PACK'), false);

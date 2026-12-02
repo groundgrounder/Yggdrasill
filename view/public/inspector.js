@@ -12,21 +12,47 @@ export function profileDocuments(profile) {
 }
 
 export function profileMeta(profile) {
+  const effectiveAbility = profile.有效初始能力 ?? profile.初始能力;
   return el('dl', {class: 'fields'},
     el('dt', {}, '档案'), el('dd', {}, profile.档案ID),
     el('dt', {}, '适用版本'), el('dd', {}, (profile.适用版本 ?? []).join('、') || '—'),
     el('dt', {}, '默认'), el('dd', {}, profile.默认 ? '是' : '否'),
     el('dt', {}, '前置档案'), el('dd', {}, profile.前置档案 || '—'),
     el('dt', {}, '生效条件'), el('dd', {}, profile.生效条件 ? JSON.stringify(profile.生效条件) : '—'),
-    el('dt', {}, '初始能力'), el('dd', {}, profile.初始能力 ? JSON.stringify(profile.初始能力) : '—'),
+    ...(profile.继承初始能力
+      ? [
+        el('dt', {}, '有效初始能力（含前置继承）'),
+        el('dd', {}, effectiveAbility ? JSON.stringify(effectiveAbility) : '—'),
+        el('dt', {}, '本分期声明初始能力'),
+        el('dd', {}, profile.初始能力 ? JSON.stringify(profile.初始能力) : '全量继承自前置档案'),
+      ]
+      : [
+        el('dt', {}, '初始能力'),
+        el('dd', {}, effectiveAbility ? JSON.stringify(effectiveAbility) : '—'),
+      ]),
     el('dt', {}, '初始装备'), el('dd', {}, profile.初始装备 ? JSON.stringify(profile.初始装备) : '—'));
 }
 
-export function renderProfileDocs(profile, open = false) {
+export function renderProfileDocs(profile, open = false, group = null) {
   if (!profile) return notice('没有可显示的档案。');
+  const twoLayer = Boolean(group?.组级模式 || profile.基本信息增量 || (profile.有效基本信息文本 && !profile.文档?.基本信息));
   const body = el('div', {}, profileMeta(profile));
-  for (const [kind, document] of Object.entries(profile.文档 ?? {}))
-    body.append(details(kind, el('div', {}, pre(document.原文), source(document.文件))));
+  if (twoLayer) {
+    if (profile.有效基本信息文本) {
+      body.append(details('合并态基本信息（预览）', el('div', {},
+        pre(profile.有效基本信息文本),
+        notice(profile.基本信息增量
+          ? '由组级基本信息与本分期基本信息增量按引擎规则合并生成。'
+          : '当前分期无基本信息增量文件，完整沿用组级基本信息。'))));
+    }
+    for (const [kind, document] of Object.entries(profile.文档 ?? {})) {
+      const label = kind === '基本信息' ? '基本信息（分期增量）' : kind;
+      body.append(details(label, el('div', {}, pre(document.原文), source(document.文件))));
+    }
+  } else {
+    for (const [kind, document] of Object.entries(profile.文档 ?? {}))
+      body.append(details(kind, el('div', {}, pre(document.原文), source(document.文件))));
+  }
   body.append(notice('手动查阅档案原文；不读取本局快照，不代表事件当时已生效。'));
   return open ? body : details(`档案 ${profile.档案ID}`, body);
 }
@@ -120,22 +146,35 @@ function renderEventDetail(app, panel, event) {
 
 function renderGroupDetail(app, panel, group) {
   const profile = app.profileOf(group, app.state.groupView.profileID) ?? app.profilesOf(group)[0];
-  panel.append(el('p', {}, `角色组 ${group.角色组ID} · ${group.显示名}`));
+  panel.append(el('p', {}, `角色组 ${group.角色组ID} · ${group.显示名}`,
+    group.组级模式 ? [' ', pill('两层档案', 'good')] : null));
   panel.append(el('dl', {class: 'fields'},
     el('dt', {}, '初始化方式'), el('dd', {}, group.初始化方式 || '—'),
     el('dt', {}, '初始所在'), el('dd', {}, group.初始所在 || '—'),
     el('dt', {}, '默认启用'), el('dd', {}, group.默认启用 ? '是' : '否'),
     el('dt', {}, '默认版本'), el('dd', {}, group.默认版本 || '—'),
     el('dt', {}, '版本'), el('dd', {}, group.版本.map(version => version.显示名 ?? version.版本ID).join('、'))));
+  if (group.组级模式 && group.组级基本信息) {
+    panel.append(section('组级基本信息',
+      details('展开组级基本信息原文', el('div', {}, pre(group.组级基本信息.原文), source(group.组级基本信息.文件)))));
+  }
+  const effectiveAbility = profile ? (profile.有效初始能力 ?? profile.初始能力) : null;
   panel.append(section('档案初始值', profile ? el('div', {}, profileMeta(profile),
-    profile.初始能力 ? details('初始能力', pre(profile.初始能力), true) : null,
+    profile.继承初始能力
+      ? [
+        effectiveAbility ? details('有效初始能力（含前置继承）', pre(effectiveAbility), true) : null,
+        profile.初始能力
+          ? details('本分期声明初始能力', pre(profile.初始能力), false)
+          : notice('本分期未额外声明初始能力，全量继承自前置档案。'),
+      ]
+      : effectiveAbility ? details('初始能力', pre(effectiveAbility), true) : null,
     profile.初始装备 ? details('初始装备', pre(profile.初始装备), true) : null) : notice('没有档案。')));
   panel.append(section('事件变化', group.事件变化.length ? el('div', {class: 'list'},
     group.事件变化.map(change => button(`${change.事件ID} · ${change.分支ID}\n${change.路径} ${change.操作}`,
       () => app.selectEvent(change.事件ID), 'related-link'))) : notice('没有事件变化写入本组。')));
   panel.append(section('暂存未接回', group.暂存.length ? el('div', {}, notice('以下内容尚未接回世界书，不计入当前档案或本局。', 'warn'),
     pre(group.暂存)) : notice('本组没有暂存清单项。')));
-  panel.append(details('档案原文', renderProfileDocs(profile, true)));
+  panel.append(details('档案原文', renderProfileDocs(profile, true, group)));
   panel.append(source(group.文件));
 }
 
@@ -169,7 +208,13 @@ function renderCharactersPanel(app, panel) {
     panel.append(section('本事件与该角色组的变化', changes.length ? pre(changes)
       : notice('本事件没有写入该角色组的变化。')));
   }
-  if (selected.profile) panel.append(section('时期档案', renderProfileDocs(selected.profile, true)));
+  if (selected.group?.组级模式 && selected.group?.组级基本信息) {
+    panel.append(section('组级基本信息',
+      details('展开组级基本信息原文', el('div', {},
+        pre(selected.group.组级基本信息.原文),
+        source(selected.group.组级基本信息.文件)))));
+  }
+  if (selected.profile) panel.append(section('时期档案', renderProfileDocs(selected.profile, true, selected.group)));
   else panel.append(notice('所选版本没有适用档案。'));
 }
 

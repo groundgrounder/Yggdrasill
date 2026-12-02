@@ -236,7 +236,12 @@ export interface ViewGroupProfile {
   前置档案: string | null;
   生效条件: unknown;
   初始能力: Record<string, unknown> | null;
+  有效初始能力?: Record<string, unknown> | null;
+  继承初始能力?: boolean;
   初始装备: Array<Record<string, unknown>> | null;
+  基本信息增量?: boolean;
+  有效基本信息?: Record<string, unknown> | null;
+  有效基本信息文本?: string | null;
   文档: Record<string, {原文: string; 文件: string}>;
 }
 
@@ -263,6 +268,8 @@ export interface ViewGroupItem {
   默认版本: string;
   初始化方式: string | null;
   初始所在: string | null;
+  组级模式?: boolean;
+  组级基本信息?: {原文: string; 文件: string} | null;
   版本: ViewGroupVersion[];
   档案: ViewGroupProfile[];
   事件变化: ViewGroupChange[];

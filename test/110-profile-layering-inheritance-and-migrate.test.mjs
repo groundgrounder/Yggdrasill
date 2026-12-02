@@ -597,6 +597,29 @@ async function assertLosslessMigration(t, sourceRoot, label, {preFormat = false,
   return runJson;
 }
 
+async function buildLegacySingleLayerCopy(t, sourceRoot) {
+  const root = await copyWorldbook(t, sourceRoot);
+  const compiled = await compileWorldbook(root, {fs, path});
+  for (const group of compiled.catalog.groups) {
+    if (!hasGroupBasicInfo(group)) continue;
+    for (const profile of group.档案) {
+      const merged = resolveEffectiveBasicInfo(group, profile.id, compiled.decl);
+      if (merged) {
+        await fs.writeFile(path.join(root, profile.目录, '基本信息.txt'), stringifyYaml(merged));
+      }
+    }
+    await fs.rm(path.join(root, group.基本信息文件), {force: true});
+    const groupYaml = structuredClone(group.内容);
+    for (const reg of groupYaml.档案 ?? []) {
+      const effectiveAbility = resolveEffectiveInitialAbility(group, reg.档案ID, compiled.decl);
+      if (Object.keys(effectiveAbility).length > 0) reg.初始能力 = effectiveAbility;
+    }
+    await fs.writeFile(path.join(root, group.文件), stringifyYaml(groupYaml));
+  }
+  await formatWorldbook(root, {write: true});
+  return root;
+}
+
 test('YG-PROF-01-A4-1：雾港与三国演义临时副本一键无损迁移、等价性、检查/格式与幂等实测', async t => {
   // 雾港直接迁移（所有迁移产物 0 格式差异）+ 规范化副本迁移（整库 0 格式差异）
   const fogStats = await assertLosslessMigration(t, FOG_ROOT, '雾港', {expectCleanWholeFormat: false});
@@ -604,7 +627,16 @@ test('YG-PROF-01-A4-1：雾港与三国演义临时副本一键无损迁移、�
   assert.equal(fogStats.项目.迁移角色组, 4);
   await assertLosslessMigration(t, FOG_ROOT, '雾港（规范化副本）', {preFormat: true, expectCleanWholeFormat: true});
 
-  const sanguoStats = await assertLosslessMigration(t, SANGUO_ROOT, '三国演义', {expectCleanWholeFormat: true});
+  // 三国演义仓库已于 YG-PROF-02 正式迁移：先验证现库二次迁移严格幂等，再基于单层化临时副本验证全量 37 组无损迁移
+  const liveDryRes = await runCliCapture(['migrate', SANGUO_ROOT, '--dry-run', '--json']);
+  assert.equal(liveDryRes.code, 0, `三国现库 --dry-run 应返回 0：${liveDryRes.err}`);
+  const liveDryJson = JSON.parse(liveDryRes.out);
+  assert.equal(liveDryJson.项目.总角色组, 37);
+  assert.equal(liveDryJson.项目.迁移角色组, 0);
+  assert.equal(liveDryJson.项目.跳过角色组, 37);
+
+  const legacySanguoRoot = await buildLegacySingleLayerCopy(t, SANGUO_ROOT);
+  const sanguoStats = await assertLosslessMigration(t, legacySanguoRoot, '三国演义（单层基线副本）', {expectCleanWholeFormat: true});
   assert.equal(sanguoStats.项目.总角色组, 37);
   assert.equal(sanguoStats.项目.迁移角色组, 37);
   assert.ok(sanguoStats.项目.去重角色组配置 >= 6, '三国 6 个多分期角色组应完成初始能力去重');

@@ -113,7 +113,7 @@ test('A4 出处与暂存清单仅参与检查及原台词统计，雾港哈希�
   assert.throws(() => engine.readFile(sourcePath), {code: 'file.not_found'});
 
   const packed = await engine.packCardInMemory();
-  assert.equal(packed.programFiles, 40);
+  assert.equal(packed.programFiles, 41);
   assert.equal(packed.manifest.世界书哈希, worldbookHash);
   assert.equal(packed.manifest.程序指纹, programFingerprint);
   for (const marker of ['/作者资料/', sourcePath, pendingPath, privateNote]) {

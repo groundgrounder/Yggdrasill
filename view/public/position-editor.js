@@ -91,10 +91,16 @@ function positionForm(value, app, event, {onSync = null} = {}) {
   const byBranchAreas = {};
   for (const branchID of branchIDs) {
     const detail = isObj(byBranch[branchID]) ? byBranch[branchID] : {};
+    const summaryInput = el('textarea', {class: 'compact', 'aria-label': `${branchID} 角色概要`, placeholder: '留空沿用顶层角色概要'});
+    summaryInput.value = textOf(detail.角色概要);
+    const positioningArea = linesArea(detail.角色定位, {placeholder: '每行一条短语，留空沿用顶层', aria: `${branchID} 角色定位`});
     const knowledgeArea = linesArea(detail.角色知情, {aria: `${branchID} 角色知情`});
     const memoryArea = linesArea(detail.主观记忆, {aria: `${branchID} 主观记忆`});
-    byBranchAreas[branchID] = {knowledgeArea, memoryArea};
+    byBranchAreas[branchID] = {summaryInput, positioningArea, knowledgeArea, memoryArea};
     byBranchBox.append(el('div', {class: 'editor-row'}, el('p', {class: 'caption'}, `分支 ${branchID}`),
+      el('div', {class: 'two-fields'},
+        el('label', {class: 'field'}, el('span', {}, '角色概要（可省略）'), summaryInput),
+        el('label', {class: 'field'}, el('span', {}, '角色定位（可省略，每行一条）'), positioningArea)),
       el('div', {class: 'two-fields'},
         el('label', {class: 'field'}, el('span', {}, '角色知情（可省略）'), knowledgeArea),
         el('label', {class: 'field'}, el('span', {}, '主观记忆（可省略）'), memoryArea))));
@@ -127,12 +133,18 @@ function positionForm(value, app, event, {onSync = null} = {}) {
     if (memoryValues.length) result.主观记忆 = memoryValues;
     const details = {};
     for (const [branchID, areas] of Object.entries(byBranchAreas)) {
+      const summaryValue = areas.summaryInput.value.trim();
+      const positioningValues = readLines(areas.positioningArea.value);
       const knowledgeValues2 = readLines(areas.knowledgeArea.value);
       const memoryValues2 = readLines(areas.memoryArea.value);
-      if (knowledgeValues2.length || memoryValues2.length) details[branchID] = {
-        ...(knowledgeValues2.length ? {角色知情: knowledgeValues2} : {}),
-        ...(memoryValues2.length ? {主观记忆: memoryValues2} : {}),
-      };
+      if (summaryValue || positioningValues.length || knowledgeValues2.length || memoryValues2.length) {
+        details[branchID] = {
+          ...(summaryValue ? {角色概要: summaryValue} : {}),
+          ...(positioningValues.length ? {角色定位: positioningValues} : {}),
+          ...(knowledgeValues2.length ? {角色知情: knowledgeValues2} : {}),
+          ...(memoryValues2.length ? {主观记忆: memoryValues2} : {}),
+        };
+      }
     }
     if (Object.keys(details).length) result.按分支 = details;
     const dialogueValues = dialogues.read();

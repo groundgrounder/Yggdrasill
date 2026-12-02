@@ -206,7 +206,7 @@ test('A2-1 prepare-web-demo 生成合法三国示例压缩包（0 作者资料�
   assert.equal(demo.readonly, false);
   assert.equal(demo.hasFace, true);
   assert.equal(demo.hasAppearance, true);
-  assert.ok(demo.files.length >= 747, `三国示例文件数应 >= 747，实际 ${demo.files.length}`);
+  assert.equal(demo.files.length, 747, `三国示例文件数应为 747（744 世界书 + 3 卡面/外观），实际 ${demo.files.length}`);
 
   const paths = new Set(demo.files.map(f => f.path));
   assert.equal(paths.has('卡面.yaml'), true, '示例包须包含 卡面.yaml');
@@ -339,6 +339,20 @@ test('A2-3 WebBridge 全能力端到端：内置三国、编辑与诊断、内�
   assert.equal(ws.summary.events, 150);
   assert.equal(demoFetchCount, 1);
 
+  // 2.5 校验 StudioEngine 语义树角色组子节点排序与 组级/增量 徽章
+  const fileTree = await bridge.listFiles();
+  const roleSemantic = fileTree.semantic.find(g => g.name === '角色');
+  assert.ok(roleSemantic);
+  const liubeiNode = roleSemantic.items.find(item => item.id === 'role:刘备');
+  assert.ok(liubeiNode);
+  assert.equal(liubeiNode.children[0].label, '角色组.yaml');
+  assert.equal(liubeiNode.children[1].label, '基本信息.txt');
+  assert.equal(liubeiNode.children[1].badge, '组级');
+  assert.equal(
+    liubeiNode.children.find(c => c.label === '档案/刘备·白身期/基本信息.txt')?.badge,
+    '增量',
+  );
+
   const initialSnaps = await bridge.listSnapshots();
   assert.equal(initialSnaps.length, 1, '首次进入工作区须自动拍摄初始基线快照');
   const baseSnapId = initialSnaps[0].id;
@@ -413,7 +427,7 @@ test('A2-3 WebBridge 全能力端到端：内置三国、编辑与诊断、内�
   assert.equal(packRes.ok, true);
   assert.equal(packRes.outputPath, '三国演义·第一至三回.json');
   assert.ok(packRes.bytes > 100_000);
-  assert.equal(packRes.programFiles, 40);
+  assert.equal(packRes.programFiles, 41);
   assert.equal(downloads.length, 1);
   assert.equal(downloads[0].fileName, '三国演义·第一至三回.json');
   assert.equal(downloads[0].content.includes('/作者资料/'), false, '打包卡不得泄露 /作者资料/');

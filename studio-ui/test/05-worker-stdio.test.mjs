@@ -145,7 +145,7 @@ test('worker-stdio.mjs：零端口 NDJSON RPC 闭环（雾港目录模式 + 成�
     const packed = await client.call('packCard', {outputPath: packOut});
     assert.equal(packed.ok, true);
     assert.equal(packed.result.outputPath, packOut);
-    assert.equal(packed.result.programFiles, 40);
+    assert.equal(packed.result.programFiles, 41);
 
     const unpacked = await client.call('unpackCard', {
       cardPath: packOut,

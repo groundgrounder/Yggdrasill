@@ -8,8 +8,15 @@ import {createCalendar} from '../core/calendar.mjs';
 import {summarizeQuotes} from '../core/tree-export.mjs';
 import {analyzeEventTree, chainStructure, impactOf} from '../core/graph.mjs';
 import {buildReferenceIndex, queryReference} from '../core/references.mjs';
+import {formatYamlText} from '../core/format.mjs';
+import {
+  deepEqual,
+  hasGroupBasicInfo,
+  resolveEffectiveBasicInfo,
+  resolveEffectiveInitialAbility,
+} from '../core/profiles.mjs';
 import {readSettings, DEFAULT_SETTINGS} from '../core/settings.mjs';
-import {parseYaml} from '../core/yaml.mjs';
+import {parseYaml, stringifyYaml} from '../core/yaml.mjs';
 import {codepointCompare, has, isMap, isText, list, pairs} from '../core/utils.mjs';
 import {checkWorldbook, issue} from '../checker/index.mjs';
 
@@ -151,9 +158,13 @@ function versionInfo(group) {
   }));
 }
 
-function groupProjection(group, catalog, pending) {
+function groupProjection(group, catalog, pending, decl) {
   const content = group.内容 ?? {};
   const versions = versionInfo(group);
+  const groupMode = hasGroupBasicInfo(group);
+  const groupBasicInfo = group.基本信息文件
+    ? {原文: group.基本信息原文 ?? '', 文件: group.基本信息文件}
+    : null;
   const registrationByID = new Map(list(content.档案).filter(isMap).map(item => [item.档案ID, item]));
   const profiles = list(group.档案).map(profile => {
     const registration = registrationByID.get(profile.id) ?? {};
@@ -162,6 +173,24 @@ function groupProjection(group, catalog, pending) {
       const raw = profile.原文?.[kind] ?? null;
       if (raw !== null) documents[kind] = {原文: raw, 文件: `${profile.目录}/${kind}.txt`};
     }
+    const effectiveBasicInfo = resolveEffectiveBasicInfo(group, profile.id, decl);
+    const effectiveBasicInfoText = groupMode
+      ? (effectiveBasicInfo
+        ? safe(
+          () => formatYamlText(stringifyYaml(effectiveBasicInfo), {kind: {种类: '基本信息'}}).text.trim(),
+          () => stringifyYaml(effectiveBasicInfo).trim(),
+        )
+        : null)
+      : (profile.原文?.基本信息 ?? null);
+    const resolvedAbility = resolveEffectiveInitialAbility(group, profile.id, decl);
+    const effectiveInitialAbility = isMap(resolvedAbility) && Object.keys(resolvedAbility).length > 0
+      ? resolvedAbility
+      : null;
+    const inheritedInitialAbility = Boolean(
+      isText(registration.前置档案)
+      && effectiveInitialAbility !== null
+      && !deepEqual(effectiveInitialAbility, registration.初始能力 ?? null),
+    );
     return {
       档案ID: profile.id, 目录: profile.目录, 文件: `${profile.目录}/`,
       适用版本: list(registration.适用版本).length ? list(registration.适用版本) : versions.map(value => value.版本ID),
@@ -169,7 +198,12 @@ function groupProjection(group, catalog, pending) {
       前置档案: isText(registration.前置档案) ? registration.前置档案 : null,
       生效条件: registration.生效条件 ?? null,
       初始能力: registration.初始能力 ?? null,
+      有效初始能力: effectiveInitialAbility,
+      继承初始能力: inheritedInitialAbility,
       初始装备: registration.初始装备 ?? null,
+      基本信息增量: Boolean(groupMode && (profile.原文?.基本信息 ?? null) !== null),
+      有效基本信息: effectiveBasicInfo,
+      有效基本信息文本: effectiveBasicInfoText,
       文档: documents,
     };
   });
@@ -188,8 +222,10 @@ function groupProjection(group, catalog, pending) {
     别名: list(content.别名), 角色包: content.角色包 ?? null, 分类: content.分类 ?? null,
     默认启用: content.默认启用 !== false, 默认版本: content.默认版本 ?? group.id,
     初始化方式: content.初始化方式 ?? null, 初始所在: content.初始所在 ?? null,
+    组级模式: groupMode,
+    组级基本信息: groupBasicInfo,
     版本: versions, 档案: profiles, 事件变化: changes, 暂存: groupPending,
-    档案文件: profiles.reduce((sum, profile) => sum + Object.keys(profile.文档).length, 0),
+    档案文件: profiles.reduce((sum, profile) => sum + Object.keys(profile.文档).length, 0) + (group.基本信息文件 ? 1 : 0),
   };
 }
 
@@ -363,7 +399,7 @@ export async function loadViewData(root, {fs = defaultFs, path = defaultPath} = 
     .sort((left, right) => (left.触发时间.start ?? Infinity) - (right.触发时间.start ?? Infinity)
       || ORDER(left.事件ID, right.事件ID));
   const chains = list(catalog.chains).map(chain => chainProjection(chain, catalog, analysis)).sort((a, b) => ORDER(a.事件串ID, b.事件串ID));
-  const groups = list(catalog.groups).map(group => groupProjection(group, catalog, pending)).sort((a, b) => ORDER(a.角色组ID, b.角色组ID));
+  const groups = list(catalog.groups).map(group => groupProjection(group, catalog, pending, decl)).sort((a, b) => ORDER(a.角色组ID, b.角色组ID));
   const libraries = {};
   for (const [name, entries] of pairs(catalog.entries)) libraries[name] = {数量: list(entries).length,
     标识: list(entries).map(entry => entry.id).sort(ORDER)};

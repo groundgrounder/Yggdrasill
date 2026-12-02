@@ -131,19 +131,39 @@ function buildSemanticTree(files) {
       }
       items = [...byRole.entries()]
         .sort((a, b) => codepointCompare(a[0], b[0]))
-        .map(([roleId, listFiles]) => ({
-          id: `role:${roleId}`,
-          label: roleId,
-          kind: 'folder',
-          path: listFiles.find(x => x.path.endsWith('/角色组.yaml'))?.path ?? null,
-          badge: `${listFiles.length}`,
-          children: listFiles.map(f => ({
-            id: f.path,
-            label: f.path.replace(`世界书/角色/${roleId}/`, ''),
-            path: f.path,
-            kind: 'file',
-          })),
-        }));
+        .map(([roleId, listFiles]) => {
+          const groupYamlPath = `世界书/角色/${roleId}/角色组.yaml`;
+          const groupBasicPath = `世界书/角色/${roleId}/基本信息.txt`;
+          const hasGroupBasic = listFiles.some(x => x.path === groupBasicPath);
+          const rankOf = file => {
+            if (file.path === groupYamlPath) return 0;
+            if (file.path === groupBasicPath) return 1;
+            return 2;
+          };
+          const orderedFiles = [...listFiles].sort(
+            (a, b) => rankOf(a) - rankOf(b) || codepointCompare(a.path, b.path),
+          );
+          return {
+            id: `role:${roleId}`,
+            label: roleId,
+            kind: 'folder',
+            path: orderedFiles.find(x => x.path === groupYamlPath)?.path ?? null,
+            badge: `${orderedFiles.length}`,
+            children: orderedFiles.map(f => {
+              const label = f.path.replace(`世界书/角色/${roleId}/`, '');
+              const badge = f.path === groupBasicPath
+                ? '组级'
+                : (hasGroupBasic && /^档案\/[^/]+\/基本信息\.txt$/u.test(label) ? '增量' : undefined);
+              return {
+                id: f.path,
+                label,
+                path: f.path,
+                kind: 'file',
+                ...(badge ? {badge} : {}),
+              };
+            }),
+          };
+        });
     } else if (groupName === '事件') {
       // 按事件ID折叠分组
       const byEvent = new Map();
