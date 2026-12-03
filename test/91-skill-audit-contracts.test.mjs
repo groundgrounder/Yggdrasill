@@ -20,6 +20,12 @@ import {
   validateThemesDir,
   runCli as runThemeCli,
 } from '../skills/ygg-theme/scripts/theme-tool.mjs';
+import {
+  cleanText as canonizeCleanText,
+  extractChatJsonl,
+  scanWorldbookIndex,
+  runCli as runCanonizeExtractCli,
+} from '../skills/ygg-canonize/scripts/extract-chat.mjs';
 
 const execFileAsync = promisify(execFile);
 
@@ -232,7 +238,7 @@ test('YG-SKILL-AUDIT-01-4：ygg-profile、ygg-scenes、ygg-pack 与 ygg-edit/the
   }
 });
 
-test('YG-SKILL-AUDIT-01-5：四层防拼盘（4 条机械拆分测试）、核心参与者最小化与十二个作者 skill 计数齐平', async () => {
+test('YG-SKILL-AUDIT-01-5：四层防拼盘（4 条机械拆分测试）、核心参与者最小化与十三个作者 skill 计数齐平', async () => {
   for (const rel of [
     'skills/ygg-read/SKILL.md',
     'skills/ygg-migrate/SKILL.md',
@@ -254,10 +260,12 @@ test('YG-SKILL-AUDIT-01-5：四层防拼盘（4 条机械拆分测试）、核�
   ]) {
     const text = await fs.readFile(path.join(project, rel), 'utf8');
     assert.doesNotMatch(text, /十一个(?:分层)?作者\s*skill/u, `${rel} 仍残留“十一个作者 skill”`);
-    assert.match(text, /十二个(?:分层)?作者\s*skill/u, `${rel} 应同步更新为“十二个作者 skill”`);
+    assert.doesNotMatch(text, /十二个(?:分层)?作者\s*skill/u, `${rel} 仍残留“十二个作者 skill”`);
+    assert.match(text, /十三个(?:分层)?作者\s*skill/u, `${rel} 应同步更新为“十三个作者 skill”`);
   }
   const glossary = await fs.readFile(path.join(project, 'docs/术语.md'), 'utf8');
   assert.ok(glossary.includes('[世界树·前端](../skills/ygg-theme/SKILL.md)'), 'docs/术语.md 应补入 世界树·前端 链接');
+  assert.ok(glossary.includes('[世界树·合流](../skills/ygg-canonize/SKILL.md)'), 'docs/术语.md 应补入 世界树·合流 链接');
 });
 
 test('YG-SKILL-AUDIT-01-6：事件.疑似拼盘 规则正反例精准识别且不产生错误级问题', () => {
@@ -726,4 +734,218 @@ test('YG-SKILL-AUDIT-01-10：theme-tool.mjs 重复键严格拦截（与 core/yam
   assert.equal(sanguoThemeRes.ok, true);
   assert.deepEqual(sanguoThemeRes.errors, []);
   assert.deepEqual(sanguoThemeRes.warnings, []);
+});
+
+test('YG-SKILL-CANON-01-1：ygg-canonize Skill 契约与参考页完整性守卫', async () => {
+  const canonSkill = await fs.readFile(path.join(project, 'skills/ygg-canonize/SKILL.md'), 'utf8');
+  const canonRef = await fs.readFile(path.join(project, 'skills/ygg-canonize/references/合流规范与兼容矩阵.md'), 'utf8');
+  const combined = `${canonSkill}\n${canonRef}`;
+
+  assert.match(canonSkill, /^---\nname:\s*ygg-canonize\n/u, 'SKILL.md frontmatter 须声明 name: ygg-canonize');
+  for (const needle of [
+    '模式 1 · 续章固化',
+    '模式 2 · 剧情事件与分支合流',
+    '模式 3 · 角色与分期档案合流',
+    '模式 4 · 世界设定与条目增补',
+    '两层',
+    '基本信息.txt',
+    '自建玩家',
+    '--allow-plain',
+    'canonize.plain_blocked',
+    'A / B / C',
+    '作者拍板硬停',
+    '合流导出',
+    '4 条机械拆分测试',
+    '核心参与者最小化',
+  ]) {
+    assert.ok(combined.includes(needle), `ygg-canonize 契约文档缺少关键条目：${needle}`);
+  }
+
+  for (const rel of ['skills/ygg-guide/SKILL.md', 'skills/ygg-edit/SKILL.md', 'skills/README.md']) {
+    const text = await fs.readFile(path.join(project, rel), 'utf8');
+    assert.match(text, /世界树·合流/u, `${rel} 应补入 世界树·合流 路由说明`);
+  }
+});
+
+test('YG-SKILL-CANON-01-2：extract-chat.mjs 世界树抽取、非世界树拦截、--allow-plain、楼层截断、冲突扫描与孤立零依赖运行', async t => {
+  const tmpRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'ygg-canonize-audit-'));
+  t.after(() => fs.rm(tmpRoot, {recursive: true, force: true}));
+
+  // 构造最小本地世界书索引夹具（用于冲突扫描）
+  const wbDir = path.join(tmpRoot, 'demo-wb');
+  await fs.mkdir(path.join(wbDir, '角色/林越/档案/初始'), {recursive: true});
+  await fs.writeFile(
+    path.join(wbDir, '角色/林越/角色组.yaml'),
+    '显示名: 林越\n别名:\n  - 越哥\n  - 阿越\n',
+  );
+  await fs.mkdir(path.join(wbDir, '历史/事件/雨夜相逢'), {recursive: true});
+  await fs.mkdir(path.join(wbDir, '历史/事件/茶肆初遇'), {recursive: true});
+  await fs.mkdir(path.join(wbDir, '历史/开局方案'), {recursive: true});
+  await fs.writeFile(path.join(wbDir, '历史/开局方案/序幕.yaml'), '概述: 序幕\n');
+  await fs.mkdir(path.join(wbDir, '历史/世界线'), {recursive: true});
+  await fs.writeFile(path.join(wbDir, '历史/世界线/正线.yaml'), '概述: 正线\n');
+
+  const manifest = {
+    卡ID: 'demo-card',
+    卡版本: '1.0.0',
+    程序版本: '0.8.0',
+    程序指纹: 'a'.repeat(64),
+    兼容程序: [],
+  };
+  const yggRecord = {
+    运行清单: manifest,
+    本局: {
+      世界: {
+        当前时间: '纪元001年03月15日',
+        当前地点: {地标: '青石巷', 场景: '雨夜茶肆'},
+      },
+      开局: {
+        已封卷: true,
+        世界线: '正线',
+        角色组: {林越: {启用: true}},
+        玩家: {
+          模式: '自建',
+          档案: {姓名: '阿越', 性别: '男'},
+          初始能力: {},
+          初始装备: [],
+        },
+      },
+      角色: {},
+      事件: {
+        '初次登场·林越': {状态: 1, 分支: '初始化', 实际时间: '纪元001年03月10日'},
+        茶肆初遇: {状态: 1, 分支: '结伴', 实际时间: '纪元001年03月12日', 实际参与者: ['林越']},
+        旧巷伏击: {
+          状态: 1,
+          分支: '完成',
+          实际时间: '纪元001年03月15日',
+          摘要: '巷口突遭伏击，二人联手击退蒙面客',
+          地点: '青石巷',
+          实际参与者: ['林越', '玩家'],
+          关键词: ['伏击', '茶肆'],
+        },
+      },
+      待定项: [],
+      动态伏笔: [
+        {伏笔ID: '密信来历', 内容: '蒙面客遗落半张密信', 相关角色: ['林越'], 相关地点: '青石巷', 预计时间: '纪元001年04月01日'},
+      ],
+    },
+  };
+  const yggRecordWithCollision = structuredClone(yggRecord);
+  yggRecordWithCollision.本局.事件.雨夜相逢 = {
+    状态: 1,
+    分支: '完成',
+    实际时间: '纪元001年03月15日',
+    摘要: '与既有预设事件同名的动态事件',
+    实际参与者: ['林越'],
+  };
+
+  const yggJsonl = [
+    JSON.stringify({user_name: '旅人', character_name: '世界树'}),
+    JSON.stringify({message_id: 0, is_user: false, mes: '<style>.x{}</style>序幕开启。<script>alert(1)</script>'}),
+    JSON.stringify({message_id: 1, is_user: true, mes: '<comment>场外注</comment>我推开茶肆木门。'}),
+    JSON.stringify({
+      message_id: 2,
+      is_user: false,
+      swipe_id: 1,
+      swipes: ['旧草稿', '<think>内部推理<thinking>嵌套</thinking></think><thought>杂念</thought><reasoning>推演</reasoning>雨声渐急，林越抬眼望来。<命令>写场景: {}</命令>'],
+      variables: [null, {世界树: yggRecordWithCollision}],
+    }),
+    JSON.stringify({message_id: 3, is_user: true, mes: '把密信收好再走。'}),
+  ].join('\n');
+
+  const yggFile = path.join(tmpRoot, 'ygg-chat.jsonl');
+  await fs.writeFile(yggFile, yggJsonl, 'utf8');
+
+  // 1. 清洗标签与世界树抽取 + 世界书冲突扫描
+  assert.equal(canonizeCleanText('<think>秘</think>正文<comment>注</comment> <命令>x</命令>尾'), '正文 尾');
+  const wbIdx = await scanWorldbookIndex(wbDir);
+  assert.deepEqual(wbIdx.groups, ['林越']);
+  assert.deepEqual(wbIdx.events, ['茶肆初遇', '雨夜相逢']);
+  assert.deepEqual(wbIdx.openingPlans, ['序幕']);
+  assert.deepEqual(wbIdx.worldlines, ['正线']);
+
+  const extracted = extractChatJsonl(yggJsonl, {worldbookIndex: wbIdx});
+  assert.equal(extracted.ok, true);
+  assert.equal(extracted.mode, 'yggdrasill');
+  assert.equal(extracted.isYggdrasillChat, true);
+  assert.equal(extracted.floorCount, 4);
+  assert.equal(extracted.yggFloorCount, 1);
+  assert.equal(extracted.stateSummary.当前时间, '纪元001年03月15日');
+  assert.equal(extracted.stateSummary.当前地点.地标, '青石巷');
+  assert.equal(extracted.stateSummary.已确认预设事件数, 1);
+  assert.equal(extracted.stateSummary.动态事件列表.length, 2);
+  assert.equal(extracted.stateSummary.未完结动态伏笔列表.length, 1);
+  assert.equal(extracted.stateSummary.玩家.模式, '自建');
+  assert.equal(extracted.stateSummary.玩家.姓名, '阿越');
+  assert.equal(extracted.turns[0].text, '序幕开启。');
+  assert.equal(extracted.turns[1].text, '我推开茶肆木门。');
+  assert.equal(extracted.turns[2].text, '雨声渐急，林越抬眼望来。');
+  assert.equal(extracted.conflicts.some(c => c.类型 === 'custom_player_conflict'), true);
+  assert.equal(extracted.conflicts.some(c => c.类型 === 'dynamic_event_id_conflict'), true);
+  assert.equal(extracted.compatHint.初步级别, 'B');
+
+  // 2. --from / --to 楼层精准截取
+  const sliced = extractChatJsonl(yggJsonl, {fromFloor: 1, toFloor: 2, worldbookIndex: wbIdx});
+  assert.equal(sliced.ok, true);
+  assert.equal(sliced.floorCount, 2);
+  assert.deepEqual(sliced.turns.map(turn => turn.floor), [1, 2]);
+
+  // 3. 非世界树 .jsonl 默认拦截（退出码 2 + canonize.plain_blocked）
+  const plainJsonl = [
+    JSON.stringify({user_name: '玩家', character_name: '普通卡'}),
+    JSON.stringify({message_id: 0, is_user: true, mes: '你好'}),
+    JSON.stringify({message_id: 1, is_user: false, mes: '<think>思考</think>欢迎来到茶馆。'}),
+  ].join('\n');
+  const plainFile = path.join(tmpRoot, 'plain-chat.jsonl');
+  await fs.writeFile(plainFile, plainJsonl, 'utf8');
+
+  let blockedOut = '';
+  let blockedErr = '';
+  const blockedCode = await runCanonizeExtractCli([plainFile, '--json'], {
+    stdout: {write: s => { blockedOut += String(s); }},
+    stderr: {write: s => { blockedErr += String(s); }},
+  });
+  assert.equal(blockedCode, 2, blockedErr);
+  const blockedPayload = JSON.parse(blockedOut);
+  assert.equal(blockedPayload.ok, false);
+  assert.equal(blockedPayload.code, 'canonize.plain_blocked');
+  assert.equal(blockedPayload.isYggdrasillChat, false);
+
+  // 4. 传入 --allow-plain 降级成功输出 mode: 'plain' 与清洗楼层
+  let plainOut = '';
+  const plainCode = await runCanonizeExtractCli([plainFile, '--allow-plain', '--json'], {
+    stdout: {write: s => { plainOut += String(s); }},
+    stderr: {write: () => {}},
+  });
+  assert.equal(plainCode, 0);
+  const plainPayload = JSON.parse(plainOut);
+  assert.equal(plainPayload.ok, true);
+  assert.equal(plainPayload.mode, 'plain');
+  assert.equal(plainPayload.isYggdrasillChat, false);
+  assert.deepEqual(plainPayload.turns.map(turn => turn.text), ['你好', '欢迎来到茶馆。']);
+
+  // 5. 脱离仓库复制到孤立临时目录零依赖运行
+  const isolatedDir = await fs.mkdtemp(path.join(os.tmpdir(), 'ygg-canonize-isolated-'));
+  t.after(() => fs.rm(isolatedDir, {recursive: true, force: true}));
+  const isoScript = path.join(isolatedDir, 'extract-chat.mjs');
+  await fs.copyFile(path.join(project, 'skills/ygg-canonize/scripts/extract-chat.mjs'), isoScript);
+
+  const isoHelp = await spawnNode(isoScript, ['--help'], isolatedDir);
+  assert.equal(isoHelp.code, 0, isoHelp.stderr);
+  assert.match(isoHelp.stdout, /用法：node extract-chat\.mjs/u);
+
+  const isoYgg = await spawnNode(isoScript, [yggFile, '--worldbook', wbDir, '--from', '1', '--to', '2', '--json'], isolatedDir);
+  assert.equal(isoYgg.code, 0, isoYgg.stderr);
+  const isoYggJson = JSON.parse(isoYgg.stdout);
+  assert.equal(isoYggJson.mode, 'yggdrasill');
+  assert.deepEqual(isoYggJson.turns.map(turn => turn.floor), [1, 2]);
+  assert.equal(isoYggJson.conflicts.length, 2);
+
+  const isoBlocked = await spawnNode(isoScript, [plainFile, '--json'], isolatedDir);
+  assert.equal(isoBlocked.code, 2);
+  assert.equal(JSON.parse(isoBlocked.stdout).code, 'canonize.plain_blocked');
+
+  const isoPlain = await spawnNode(isoScript, [plainFile, '--allow-plain', '--json'], isolatedDir);
+  assert.equal(isoPlain.code, 0, isoPlain.stderr);
+  assert.equal(JSON.parse(isoPlain.stdout).mode, 'plain');
 });

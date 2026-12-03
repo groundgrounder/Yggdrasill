@@ -952,15 +952,15 @@ mod tests {
     }
 
     #[test]
-    fn bundled_offline_snapshot_contains_all_12_skills_shared_readme_and_docs() {
+    fn bundled_offline_snapshot_contains_all_13_skills_shared_readme_and_docs() {
         let meta = bundled_kit_meta();
-        assert_eq!(meta.skill_count, 12, "内置快照应包含 12 个官方 ygg-* skill");
+        assert_eq!(meta.skill_count, 13, "内置快照应包含 13 个官方 ygg-* skill");
         assert!(meta.doc_count >= 12, "内置快照应包含整套 docs/");
         assert!(!meta.version.is_empty() && meta.version != "0.0.0");
 
         let kit = extract_author_kit_from_tar_gz(bundled_kit_tar_gz_bytes())
             .expect("extract bundled kit");
-        assert_eq!(kit.skill_count, 12);
+        assert_eq!(kit.skill_count, 13);
         assert!(kit.skills_files.contains_key("README.md"));
         assert!(
             kit.skills_files.keys().any(|k| k.starts_with("shared/")),
@@ -968,6 +968,7 @@ mod tests {
         );
 
         let expected_skills = [
+            "ygg-canonize",
             "ygg-edit",
             "ygg-entries",
             "ygg-foundation",
@@ -1096,7 +1097,7 @@ mod tests {
 
         assert!(result.ok);
         assert_eq!(result.source, "bundled");
-        assert_eq!(result.skill_count, 12);
+        assert_eq!(result.skill_count, 13);
         assert!(result.sync_claude_skills);
         assert!(project.join(".agents/skills/ygg-guide/SKILL.md").is_file());
         assert!(project.join(".agents/skills/shared").is_dir());
@@ -1144,6 +1145,6 @@ mod tests {
         // 状态查询应返回已安装清单
         let status = get_author_kit_status(Some(&project));
         assert!(status.has_workspace);
-        assert_eq!(status.installed.as_ref().unwrap().skill_count, 12);
+        assert_eq!(status.installed.as_ref().unwrap().skill_count, 13);
     }
 }
