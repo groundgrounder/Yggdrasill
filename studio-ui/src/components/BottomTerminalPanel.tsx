@@ -2,15 +2,55 @@ import {useEffect, useRef, useState} from 'react';
 import {Terminal as XTerm} from '@xterm/xterm';
 import {FitAddon} from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
-import {Copy, Pencil, Plus, RotateCw, Settings2, Terminal, Trash2, X} from 'lucide-react';
+import {Copy, RotateCw, Settings2, Terminal, X} from 'lucide-react';
 import {useStudioBridge} from '../bridge/context';
-import type {HostCapabilities, TerminalProfile} from '../bridge/types';
+import type {HostCapabilities, StudioTerminalBridge, TerminalProfile} from '../bridge/types';
+import type {DockRegionId, TerminalSessionMeta, TerminalSessionStatus} from '../types/studio';
+import {
+  FALLBACK_PROFILES,
+  formatArgsInput,
+  formatEnvInput,
+  parseArgsInput,
+  parseEnvInput,
+  readStoredTerminalProfileId,
+  TERMINAL_PROFILE_STORAGE_KEY,
+  writeStoredTerminalProfileId,
+} from '../utils/terminalProfiles';
+import {TerminalProfileModal} from './TerminalProfileModal';
+
+export {
+  FALLBACK_PROFILES,
+  formatArgsInput,
+  formatEnvInput,
+  parseArgsInput,
+  parseEnvInput,
+  TERMINAL_PROFILE_STORAGE_KEY,
+};
 
 export interface BottomTerminalPanelProps {
   capabilities: HostCapabilities | null;
   theme: 'dark' | 'light';
   visible: boolean;
   onClose: () => void;
+  onNotify: (msg: string, tone?: 'ok' | 'err') => void;
+}
+
+export interface TerminalSessionPoolProps {
+  sessions: ReadonlyArray<TerminalSessionMeta>;
+  activeTerminalByRegion: Record<DockRegionId, string | null>;
+  hostElements: Record<DockRegionId, HTMLDivElement | null>;
+  capabilities: HostCapabilities | null;
+  theme: 'dark' | 'light';
+  profilesReady: boolean;
+  onSessionStatusChange: (
+    id: string,
+    status: TerminalSessionStatus,
+    exitCode?: number,
+  ) => void;
+  onNotify: (msg: string, tone?: 'ok' | 'err') => void;
+}
+
+export interface TerminalQuickCommandsViewProps {
   onNotify: (msg: string, tone?: 'ok' | 'err') => void;
 }
 
@@ -21,13 +61,7 @@ const QUICK_COMMANDS = [
   {label: '打包角色卡', cmd: 'ygg pack .'},
 ];
 
-export const TERMINAL_PROFILE_STORAGE_KEY = 'ygg-studio:terminal-profile-id';
-
-export const FALLBACK_PROFILES: TerminalProfile[] = [
-  {id: 'shell', name: 'Shell', command: '', args: [], env: {}, builtin: true},
-];
-
-function buildXtermTheme(theme: 'dark' | 'light') {
+export function buildXtermTheme(theme: 'dark' | 'light') {
   return theme === 'dark'
     ? {
         background: '#121418',
@@ -78,262 +112,234 @@ function buildXtermTheme(theme: 'dark' | 'light') {
       };
 }
 
-/**
- * 安全的带引号参数解析器：支持单引号/双引号包裹含空格参数，输出纯 argv 数组，绝不经 shell 拼接。
- */
-export function parseArgsInput(raw: string): string[] {
-  const args: string[] = [];
-  let current = '';
-  let hasToken = false;
-  let quote: "'" | '"' | null = null;
+export interface TerminalElementLike {
+  className: string;
+  hidden: boolean;
+  clientWidth: number;
+  clientHeight: number;
+  parentElement: TerminalElementLike | null;
+  dataset: Record<string, string | undefined>;
+  appendChild(child: TerminalElementLike): TerminalElementLike;
+  remove(): void;
+  querySelector?(selector: string): {scrollTop: number; scrollHeight: number; clientHeight: number} | null;
+}
 
-  for (let i = 0; i < raw.length; i += 1) {
-    const ch = raw[i];
-    const uncPrefix = ch === '\\' && raw[i + 1] === '\\' &&
-      (!current || current.endsWith('=')) && /[^\s"'\\]/.test(raw[i + 2] ?? '');
-    if (quote === "'") {
-      if (ch === "'") {
-        quote = null;
+export interface XTermLike {
+  cols: number;
+  rows: number;
+  options: {theme?: unknown};
+  loadAddon(addon: unknown): void;
+  open(mount: unknown): void;
+  write(data: string): void;
+  writeln(data: string): void;
+  onData(handler: (data: string) => void): {dispose(): void};
+  attachCustomKeyEventHandler?(handler: (event: KeyboardEvent) => boolean): void;
+  hasSelection?(): boolean;
+  getSelection?(): string;
+  clearSelection?(): void;
+  dispose(): void;
+}
+
+export interface FitAddonLike {
+  fit(): void;
+}
+
+export interface ResizeObserverLike {
+  observe(target: unknown): void;
+  disconnect(): void;
+}
+
+export interface TerminalRuntimeDeps {
+  createContainer?: () => TerminalElementLike;
+  createTerm?: (options: Record<string, unknown>) => XTermLike;
+  createFitAddon?: () => FitAddonLike;
+  createResizeObserver?: (callback: () => void) => ResizeObserverLike;
+  requestAnimationFrame?: (cb: () => void) => number;
+  cancelAnimationFrame?: (id: number) => void;
+  setTimeout?: (cb: () => void, ms: number) => number;
+  clearTimeout?: (id: number | undefined) => void;
+  platform?: string;
+}
+
+interface TerminalRuntimeRecord {
+  id: string;
+  profileId: string;
+  nonce: number;
+  mount: TerminalElementLike;
+  term: XTermLike;
+  currentRegion: DockRegionId | null;
+  scheduleFit: () => void;
+  setTheme: (theme: 'dark' | 'light') => void;
+  dispose: () => void;
+}
+
+function defaultDeps(): Required<TerminalRuntimeDeps> {
+  return {
+    createContainer: () => document.createElement('div') as unknown as TerminalElementLike,
+    createTerm: options => new XTerm(options) as unknown as XTermLike,
+    createFitAddon: () => new FitAddon() as unknown as FitAddonLike,
+    createResizeObserver: cb => new ResizeObserver(cb) as unknown as ResizeObserverLike,
+    requestAnimationFrame: cb => window.requestAnimationFrame(cb),
+    cancelAnimationFrame: id => window.cancelAnimationFrame(id),
+    setTimeout: (cb, ms) => window.setTimeout(cb, ms),
+    clearTimeout: id => window.clearTimeout(id),
+    platform: typeof navigator !== 'undefined' ? navigator.platform : '',
+  };
+}
+
+/**
+ * 顶层常驻多实例终端池管理器：
+ * 每个活终端持有唯一稳定的 DOM 容器、XTerm 实例、FitAddon 与 PTY sessionId。
+ * 跨左/右/底迁区或切签隐显仅做原子 DOM 迁移与重新 fit/resize，绝不重启 PTY 或丢失滚动历史。
+ */
+export class TerminalPoolManager {
+  private readonly termBridge: StudioTerminalBridge;
+  private readonly parking: TerminalElementLike;
+  private readonly deps: Required<TerminalRuntimeDeps>;
+  private readonly onStatusChange: (
+    id: string,
+    status: TerminalSessionStatus,
+    exitCode?: number,
+  ) => void;
+  private readonly onNotify: (msg: string, tone?: 'ok' | 'err') => void;
+  private readonly records = new Map<string, TerminalRuntimeRecord>();
+  private theme: 'dark' | 'light';
+
+  constructor(options: {
+    termBridge: StudioTerminalBridge;
+    parking: TerminalElementLike;
+    theme: 'dark' | 'light';
+    onStatusChange: (id: string, status: TerminalSessionStatus, exitCode?: number) => void;
+    onNotify: (msg: string, tone?: 'ok' | 'err') => void;
+    deps?: TerminalRuntimeDeps;
+  }) {
+    this.termBridge = options.termBridge;
+    this.parking = options.parking;
+    this.theme = options.theme;
+    this.onStatusChange = options.onStatusChange;
+    this.onNotify = options.onNotify;
+    this.deps = {...defaultDeps(), ...(options.deps ?? {})};
+  }
+
+  getRecordCount(): number {
+    return this.records.size;
+  }
+
+  getContainer(id: string): TerminalElementLike | null {
+    return this.records.get(id)?.mount ?? null;
+  }
+
+  setTheme(nextTheme: 'dark' | 'light'): void {
+    this.theme = nextTheme;
+    for (const record of this.records.values()) {
+      record.setTheme(nextTheme);
+    }
+  }
+
+  sync(
+    sessions: ReadonlyArray<TerminalSessionMeta>,
+    activeTerminalByRegion: Record<DockRegionId, string | null>,
+    hostElements: Record<DockRegionId, TerminalElementLike | null>,
+  ): void {
+    const activeSet = new Set(sessions.map(s => s.id));
+
+    // 1. 销毁已关闭的终端实例（仅 kill 对应 sessionId）
+    for (const [id, record] of this.records.entries()) {
+      if (!activeSet.has(id)) {
+        record.dispose();
+        this.records.delete(id);
+      }
+    }
+
+    // 2. 创建新终端或按 nonce 重启指定终端
+    for (const session of sessions) {
+      const existing = this.records.get(session.id);
+      if (existing && (existing.nonce !== session.nonce || existing.profileId !== session.profileId)) {
+        existing.dispose();
+        this.records.delete(session.id);
+      }
+
+      const targetInfo = this.resolveTargetHost(session.id, activeTerminalByRegion, hostElements);
+      if (!this.records.has(session.id)) {
+        const created = this.createRecord(session, targetInfo.host, targetInfo.region);
+        this.records.set(session.id, created);
       } else {
-        current += ch;
+        this.attachRecord(this.records.get(session.id)!, targetInfo.host, targetInfo.region);
       }
-      continue;
     }
+  }
 
-    if (quote === '"') {
-      if (ch === '"') {
-        quote = null;
-      } else if (ch === '\\' && i + 1 < raw.length && (raw[i + 1] === '"' || raw[i + 1] === '\\')) {
-        // Windows 路径末尾的反斜杠可直接跟闭引号，避免要求手动补写第二个反斜杠。
-        const windowsPathEnd = raw[i + 1] === '"' &&
-          (i + 2 === raw.length || /\s/.test(raw[i + 2])) &&
-          /(?:^|=)(?:[a-z]:\\|\\\\[^\\]+\\)/i.test(current);
-        if (windowsPathEnd) {
-          current += ch;
-        } else {
-          current += uncPrefix ? '\\\\' : raw[i + 1];
-          i += 1;
-        }
-      } else {
-        current += ch;
+  disposeAll(): void {
+    for (const record of this.records.values()) {
+      record.dispose();
+    }
+    this.records.clear();
+  }
+
+  private resolveTargetHost(
+    id: string,
+    activeTerminalByRegion: Record<DockRegionId, string | null>,
+    hostElements: Record<DockRegionId, TerminalElementLike | null>,
+  ): {host: TerminalElementLike; region: DockRegionId | null} {
+    const regions: readonly DockRegionId[] = ['left', 'right', 'bottom'];
+    for (const region of regions) {
+      if (activeTerminalByRegion[region] === id && hostElements[region]) {
+        return {host: hostElements[region]!, region};
       }
-      continue;
     }
-
-    if (/\s/.test(ch)) {
-      if (hasToken) {
-        args.push(current);
-        current = '';
-        hasToken = false;
-      }
-      continue;
-    }
-
-    if (ch === "'" || ch === '"') {
-      quote = ch;
-      hasToken = true;
-      continue;
-    }
-
-    if (
-      ch === '\\' &&
-      i + 1 < raw.length &&
-      (/\s/.test(raw[i + 1]) || raw[i + 1] === '"' || raw[i + 1] === "'" || raw[i + 1] === '\\')
-    ) {
-      current += uncPrefix ? '\\\\' : raw[i + 1];
-      hasToken = true;
-      i += 1;
-      continue;
-    }
-
-    current += ch;
-    hasToken = true;
+    return {host: this.parking, region: null};
   }
 
-  if (quote !== null) {
-    throw new Error('启动参数引号未闭合，请检查单引号或双引号');
-  }
-  if (hasToken) {
-    args.push(current);
-  }
-  return args;
-}
+  private attachRecord(
+    record: TerminalRuntimeRecord,
+    targetHost: TerminalElementLike,
+    targetRegion: DockRegionId | null,
+  ): void {
+    const isVisible = targetRegion !== null;
+    const prevRegion = record.currentRegion;
+    const parentChanged = record.mount.parentElement !== targetHost;
 
-/**
- * 将纯 argv 数组反向格式化为可编辑的命令行参数文本。
- */
-export function formatArgsInput(args: string[]): string {
-  return args
-    .map(arg => {
-      if (arg === '') return '""';
-      if (arg.includes('\\')) return "'" + arg.replace(/'/g, "'\"'\"'") + "'";
-      if (/[\s"']/.test(arg)) {
-        const escaped = arg.replace(/"/g, '\\"');
-        return `"${escaped}"`;
-      }
-      return arg;
-    })
-    .join(' ');
-}
+    // 跨区 DOM 迁入前记录 xterm 滚动位置，避免浏览器重排清零滚动条
+    const viewport = parentChanged ? record.mount.querySelector?.('.xterm-viewport') ?? null : null;
+    const savedScrollTop = viewport ? viewport.scrollTop : null;
+    const wasAtBottom = viewport
+      ? viewport.scrollTop + viewport.clientHeight >= viewport.scrollHeight - 4
+      : false;
 
-/**
- * 解析多行 `KEY=VALUE` 自定义环境变量文本，忽略空行与 `#` 注释行并执行格式校验。
- */
-export function parseEnvInput(raw: string): {env: Record<string, string>; error?: string} {
-  const env: Record<string, string> = {};
-  const lines = raw.split(/\r?\n/);
+    if (parentChanged) {
+      targetHost.appendChild(record.mount);
+    }
+    record.mount.hidden = !isVisible;
+    record.currentRegion = targetRegion;
 
-  for (let i = 0; i < lines.length; i += 1) {
-    const line = lines[i];
-    const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith('#')) {
-      continue;
+    if (viewport && savedScrollTop !== null && isVisible) {
+      viewport.scrollTop = wasAtBottom ? viewport.scrollHeight : savedScrollTop;
     }
-    const lineNo = i + 1;
-    const eqIdx = line.indexOf('=');
-    if (eqIdx === -1) {
-      return {
-        env: {},
-        error: `第 ${lineNo} 行环境变量格式错误，请使用 KEY=VALUE 格式`,
-      };
+
+    if (isVisible && (parentChanged || prevRegion !== targetRegion)) {
+      record.scheduleFit();
     }
-    const key = line.slice(0, eqIdx).trim();
-    const value = line.slice(eqIdx + 1);
-    if (!key) {
-      return {
-        env: {},
-        error: `第 ${lineNo} 行环境变量名不能为空`,
-      };
-    }
-    if (/[\s=\0]/.test(key)) {
-      return {
-        env: {},
-        error: `第 ${lineNo} 行环境变量名「${key}」包含非法空白或字符`,
-      };
-    }
-    if (value.includes('\0')) {
-      return {
-        env: {},
-        error: `第 ${lineNo} 行环境变量「${key}」的值包含非法空字符`,
-      };
-    }
-    env[key] = value;
   }
 
-  return {env};
-}
+  private createRecord(
+    session: TerminalSessionMeta,
+    initialHost: TerminalElementLike,
+    initialRegion: DockRegionId | null,
+  ): TerminalRuntimeRecord {
+    const mount = this.deps.createContainer();
+    mount.className = 'xterm-mount';
+    mount.dataset.terminalId = session.id;
+    mount.hidden = initialRegion === null;
+    initialHost.appendChild(mount);
 
-export function formatEnvInput(env?: Record<string, string>): string {
-  if (!env) return '';
-  return Object.keys(env)
-    .sort()
-    .map(key => `${key}=${env[key]}`)
-    .join('\n');
-}
-
-function readStoredProfileId(): string {
-  try {
-    const saved = window.localStorage.getItem(TERMINAL_PROFILE_STORAGE_KEY)?.trim();
-    return saved || 'shell';
-  } catch {
-    return 'shell';
-  }
-}
-
-function writeStoredProfileId(profileId: string): void {
-  try {
-    window.localStorage.setItem(TERMINAL_PROFILE_STORAGE_KEY, profileId);
-  } catch {
-    // 忽略受限存储环境
-  }
-}
-
-export function BottomTerminalPanel({
-  capabilities,
-  theme,
-  visible,
-  onClose,
-  onNotify,
-}: BottomTerminalPanelProps) {
-  const bridge = useStudioBridge();
-  const mountRef = useRef<HTMLDivElement | null>(null);
-  const termRef = useRef<XTerm | null>(null);
-  const fitOnRevealRef = useRef<(() => void) | null>(null);
-  const themeRef = useRef(theme);
-  themeRef.current = theme;
-
-  const canTerminal = Boolean(capabilities?.canTerminal && bridge.terminal);
-
-  const [profiles, setProfiles] = useState<TerminalProfile[]>(FALLBACK_PROFILES);
-  const [profilesReady, setProfilesReady] = useState<boolean>(!bridge.terminal?.listProfiles);
-  const [selectedProfileId, setSelectedProfileId] = useState<string>(() => readStoredProfileId());
-  const [sessionNonce, setSessionNonce] = useState<number>(0);
-  const [statusText, setStatusText] = useState<string>('PTY 已连接');
-  const [showProfileModal, setShowProfileModal] = useState(false);
-
-  const [editingProfileId, setEditingProfileId] = useState<string | null>(null);
-  const [formName, setFormName] = useState('');
-  const [formCommand, setFormCommand] = useState('');
-  const [formArgs, setFormArgs] = useState('');
-  const [formEnv, setFormEnv] = useState('');
-  const [formCwd, setFormCwd] = useState('');
-  const [formError, setFormError] = useState<string | null>(null);
-  const [savingProfiles, setSavingProfiles] = useState(false);
-
-  // 持久化记住用户上次选中的配置档
-  useEffect(() => {
-    writeStoredProfileId(selectedProfileId);
-  }, [selectedProfileId]);
-
-  // 加载宿主终端配置档（若上次选中的配置档已删除则自动回退到 shell）
-  useEffect(() => {
-    if (!canTerminal || !bridge.terminal?.listProfiles) {
-      setProfilesReady(true);
-      return;
-    }
-    let cancelled = false;
-    setProfilesReady(false);
-    void bridge.terminal
-      .listProfiles()
-      .then(list => {
-        if (cancelled) return;
-        if (Array.isArray(list) && list.length > 0) {
-          setProfiles(list);
-          setSelectedProfileId(prev =>
-            list.some(p => p.id === prev)
-              ? prev
-              : (list.find(p => p.id === 'shell')?.id ?? list[0].id),
-          );
-        }
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setSelectedProfileId('shell');
-        }
-      })
-      .finally(() => {
-        if (!cancelled) {
-          setProfilesReady(true);
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [canTerminal, bridge.terminal]);
-
-  // PTY 生命周期仅随宿主桥、配置档就绪态、选中配置档与显式重启触发，切换主题绝不销毁或重启 PTY 会话
-  useEffect(() => {
-    if (!canTerminal || !bridge.terminal || !mountRef.current || !profilesReady) return;
-    const mount = mountRef.current;
-    const termBridge = bridge.terminal;
-    const term = new XTerm({
+    const termBridge = this.termBridge;
+    const term = this.deps.createTerm({
       cursorBlink: true,
       fontSize: 12.5,
       fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
-      theme: buildXtermTheme(themeRef.current),
+      theme: buildXtermTheme(this.theme),
     });
-    termRef.current = term;
-    const fitAddon = new FitAddon();
+    const fitAddon = this.deps.createFitAddon();
     term.loadAddon(fitAddon);
     term.open(mount);
 
@@ -346,28 +352,28 @@ export function BottomTerminalPanel({
     let lastCols = term.cols;
     let lastRows = term.rows;
 
-    setStatusText('PTY 启动中…');
+    this.onStatusChange(session.id, 'starting');
 
-    if (!navigator.platform.startsWith('Mac')) {
+    if (!this.deps.platform.startsWith('Mac') && term.attachCustomKeyEventHandler) {
       term.attachCustomKeyEventHandler(event => {
         if (event.type !== 'keydown' || !event.ctrlKey || event.altKey || event.metaKey) return true;
         const key = event.key.toLowerCase();
         if (key === 'v') return false; // 让浏览器的 paste 事件交给 xterm 处理
         if (key !== 'c') return true;
-        if (!term.hasSelection()) return !event.shiftKey;
+        if (!term.hasSelection?.()) return !event.shiftKey;
 
         event.preventDefault();
-        const selection = term.getSelection();
+        const selection = term.getSelection?.() ?? '';
         const clearSelection = () => {
-          if (!disposed && term.getSelection() === selection) term.clearSelection();
+          if (!disposed && term.getSelection?.() === selection) term.clearSelection?.();
         };
-        if (navigator.clipboard) {
+        if (typeof navigator !== 'undefined' && navigator.clipboard) {
           void navigator.clipboard.writeText(selection).then(clearSelection)
-            .catch(() => onNotify('复制终端选区失败', 'err'));
-        } else if (document.execCommand('copy')) {
+            .catch(() => this.onNotify('复制终端选区失败', 'err'));
+        } else if (typeof document !== 'undefined' && document.execCommand('copy')) {
           clearSelection();
         } else {
-          onNotify('复制终端选区失败', 'err');
+          this.onNotify('复制终端选区失败', 'err');
         }
         return false;
       });
@@ -395,22 +401,22 @@ export function BottomTerminalPanel({
     };
 
     const scheduleFit = () => {
-      window.clearTimeout(fitTimer);
-      if (fitFrame !== undefined) cancelAnimationFrame(fitFrame);
-      fitFrame = requestAnimationFrame(() => {
+      this.deps.clearTimeout(fitTimer);
+      if (fitFrame !== undefined) this.deps.cancelAnimationFrame(fitFrame);
+      fitFrame = this.deps.requestAnimationFrame(() => {
         fitFrame = undefined;
         fit();
       });
     };
-    fitOnRevealRef.current = scheduleFit;
+
     fit();
     lastCols = term.cols;
     lastRows = term.rows;
 
-    const resizeObserver = new ResizeObserver(() => {
-      window.clearTimeout(fitTimer);
+    const resizeObserver = this.deps.createResizeObserver(() => {
+      this.deps.clearTimeout(fitTimer);
       if (mount.clientWidth === 0 || mount.clientHeight === 0) return;
-      fitTimer = window.setTimeout(scheduleFit, 80);
+      fitTimer = this.deps.setTimeout(scheduleFit, 80);
     });
     resizeObserver.observe(mount);
 
@@ -418,19 +424,19 @@ export function BottomTerminalPanel({
       .spawn({
         cols: term.cols,
         rows: term.rows,
-        profileId: selectedProfileId,
+        profileId: session.profileId,
       })
-      .then(session => {
+      .then(spawned => {
         if (disposed) {
-          void termBridge.kill(session.id).catch(() => undefined);
+          void termBridge.kill(spawned.id).catch(() => undefined);
           return;
         }
-        sessionId = session.id;
-        setStatusText('PTY 已连接');
-        disposeData = termBridge.onData(session.id, chunk => term.write(chunk));
-        disposeExit = termBridge.onExit(session.id, code => {
+        sessionId = spawned.id;
+        this.onStatusChange(session.id, 'connected');
+        disposeData = termBridge.onData(spawned.id, chunk => term.write(chunk));
+        disposeExit = termBridge.onExit(spawned.id, code => {
           sessionId = null;
-          setStatusText(`已退出 (${code})`);
+          this.onStatusChange(session.id, 'exited', code);
           term.writeln(`\r\n[进程已退出，代码 ${code}]`);
         });
         resizeSession();
@@ -438,37 +444,93 @@ export function BottomTerminalPanel({
       .catch(error => {
         if (disposed) return;
         const msg = error instanceof Error ? error.message : '启动终端失败';
-        setStatusText('启动失败');
+        this.onStatusChange(session.id, 'error');
         term.writeln(`\r\n[启动失败] ${msg}`);
-        onNotify(msg, 'err');
+        this.onNotify(msg, 'err');
       });
 
-    return () => {
-      disposed = true;
-      resizeObserver.disconnect();
-      window.clearTimeout(fitTimer);
-      if (fitFrame !== undefined) cancelAnimationFrame(fitFrame);
-      fitOnRevealRef.current = null;
-      inputDisp.dispose();
-      disposeData?.();
-      disposeExit?.();
-      if (sessionId) void termBridge.kill(sessionId).catch(() => undefined);
-      term.dispose();
-      if (termRef.current === term) termRef.current = null;
+    return {
+      id: session.id,
+      profileId: session.profileId,
+      nonce: session.nonce,
+      mount,
+      term,
+      currentRegion: initialRegion,
+      scheduleFit,
+      setTheme: nextTheme => {
+        term.options.theme = buildXtermTheme(nextTheme);
+      },
+      dispose: () => {
+        disposed = true;
+        resizeObserver.disconnect();
+        this.deps.clearTimeout(fitTimer);
+        if (fitFrame !== undefined) this.deps.cancelAnimationFrame(fitFrame);
+        inputDisp.dispose();
+        disposeData?.();
+        disposeExit?.();
+        if (sessionId) void termBridge.kill(sessionId).catch(() => undefined);
+        term.dispose();
+        mount.remove();
+      },
     };
-  }, [canTerminal, bridge.terminal, profilesReady, selectedProfileId, sessionNonce, onNotify]);
+  }
+}
+
+export function TerminalSessionPool({
+  sessions,
+  activeTerminalByRegion,
+  hostElements,
+  capabilities,
+  theme,
+  profilesReady,
+  onSessionStatusChange,
+  onNotify,
+}: TerminalSessionPoolProps) {
+  const bridge = useStudioBridge();
+  const parkingRef = useRef<HTMLDivElement | null>(null);
+  const managerRef = useRef<TerminalPoolManager | null>(null);
+  const statusCbRef = useRef(onSessionStatusChange);
+  statusCbRef.current = onSessionStatusChange;
+  const notifyCbRef = useRef(onNotify);
+  notifyCbRef.current = onNotify;
+  const themeRef = useRef(theme);
+  themeRef.current = theme;
+
+  const canTerminal = Boolean(capabilities?.canTerminal && bridge.terminal);
 
   useEffect(() => {
-    if (visible) fitOnRevealRef.current?.();
-  }, [visible]);
+    if (!canTerminal || !bridge.terminal || !parkingRef.current) return;
+    const manager = new TerminalPoolManager({
+      termBridge: bridge.terminal,
+      parking: parkingRef.current as unknown as TerminalElementLike,
+      theme: themeRef.current,
+      onStatusChange: (id, status, code) => statusCbRef.current(id, status, code),
+      onNotify: (msg, tone) => notifyCbRef.current(msg, tone),
+    });
+    managerRef.current = manager;
+    return () => {
+      manager.disposeAll();
+      if (managerRef.current === manager) managerRef.current = null;
+    };
+  }, [canTerminal, bridge.terminal]);
 
-  // 独立主题热切换：只更新 xterm 配色，不中断运行中的 CLI 会话
   useEffect(() => {
-    const term = termRef.current;
-    if (!term) return;
-    term.options.theme = buildXtermTheme(theme);
+    if (!canTerminal || !profilesReady || !managerRef.current) return;
+    managerRef.current.sync(
+      sessions,
+      activeTerminalByRegion,
+      hostElements as unknown as Record<DockRegionId, TerminalElementLike | null>,
+    );
+  }, [canTerminal, profilesReady, sessions, activeTerminalByRegion, hostElements]);
+
+  useEffect(() => {
+    managerRef.current?.setTheme(theme);
   }, [theme]);
 
+  return <div ref={parkingRef} className="terminal-parking-pool" hidden aria-hidden="true" />;
+}
+
+export function TerminalQuickCommandsView({onNotify}: TerminalQuickCommandsViewProps) {
   const copyCommand = async (cmd: string) => {
     try {
       await navigator.clipboard.writeText(cmd);
@@ -478,133 +540,104 @@ export function BottomTerminalPanel({
     }
   };
 
-  const resetForm = () => {
-    setEditingProfileId(null);
-    setFormName('');
-    setFormCommand('');
-    setFormArgs('');
-    setFormEnv('');
-    setFormCwd('');
-    setFormError(null);
-  };
+  return (
+    <div className="terminal-placeholder">
+      <div className="muted" style={{fontSize: 12.5}}>
+        桌面端内置 PTY 终端可同时运行多个系统登录 Shell 与自定义 CLI 配置档。
+        当前本地 HTTP 桥接模式下，可直接复制以下常用 CLI 命令在本地终端运行：
+      </div>
+      <div className="cmd-chip-row">
+        {QUICK_COMMANDS.map(item => (
+          <button
+            key={item.cmd}
+            type="button"
+            className="cmd-chip"
+            onClick={() => { void copyCommand(item.cmd); }}
+            title="点击复制命令"
+          >
+            <span className="muted">{item.label}：</span>
+            <span>{item.cmd}</span>
+            <Copy size={11} />
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
 
-  const closeProfileModal = () => {
-    if (savingProfiles) return;
-    resetForm();
-    setShowProfileModal(false);
-  };
+/**
+ * 向后兼容的单实例底部终端封装组件（内部复用 TerminalSessionPool 与 TerminalProfileModal）。
+ */
+export function BottomTerminalPanel({
+  capabilities,
+  theme,
+  visible,
+  onClose,
+  onNotify,
+}: BottomTerminalPanelProps) {
+  const bridge = useStudioBridge();
+  const canTerminal = Boolean(capabilities?.canTerminal && bridge.terminal);
+  const [hostEl, setHostEl] = useState<HTMLDivElement | null>(null);
+  const [profiles, setProfiles] = useState<TerminalProfile[]>(FALLBACK_PROFILES);
+  const [profilesReady, setProfilesReady] = useState<boolean>(!bridge.terminal?.listProfiles);
+  const [selectedProfileId, setSelectedProfileId] = useState<string>(() =>
+    readStoredTerminalProfileId(typeof window !== 'undefined' ? window.localStorage : null),
+  );
+  const [nonce, setNonce] = useState<number>(0);
+  const [status, setStatus] = useState<TerminalSessionStatus>('starting');
+  const [exitCode, setExitCode] = useState<number | undefined>(undefined);
+  const [showProfileModal, setShowProfileModal] = useState(false);
 
   useEffect(() => {
-    if (!showProfileModal || !visible || savingProfiles) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.key !== 'Escape') return;
-      event.preventDefault();
-      closeProfileModal();
+    writeStoredTerminalProfileId(
+      typeof window !== 'undefined' ? window.localStorage : null,
+      selectedProfileId,
+    );
+  }, [selectedProfileId]);
+
+  useEffect(() => {
+    if (!canTerminal || !bridge.terminal?.listProfiles) {
+      setProfilesReady(true);
+      return;
+    }
+    let cancelled = false;
+    setProfilesReady(false);
+    void bridge.terminal
+      .listProfiles()
+      .then(list => {
+        if (cancelled) return;
+        if (Array.isArray(list) && list.length > 0) {
+          setProfiles(list);
+          setSelectedProfileId(prev =>
+            list.some(p => p.id === prev)
+              ? prev
+              : (list.find(p => p.id === 'shell')?.id ?? list[0].id),
+          );
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setSelectedProfileId('shell');
+      })
+      .finally(() => {
+        if (!cancelled) setProfilesReady(true);
+      });
+    return () => {
+      cancelled = true;
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [showProfileModal, visible, savingProfiles]);
+  }, [canTerminal, bridge.terminal]);
 
-  const startEditProfile = (profile: TerminalProfile) => {
-    setEditingProfileId(profile.id);
-    setFormName(profile.name);
-    setFormCommand(profile.command);
-    setFormArgs(formatArgsInput(profile.args));
-    setFormEnv(formatEnvInput(profile.env));
-    setFormCwd(profile.cwd ?? '');
-    setFormError(null);
-  };
+  const statusText =
+    status === 'starting'
+      ? 'PTY 启动中…'
+      : status === 'connected'
+        ? 'PTY 已连接'
+        : status === 'exited'
+          ? `已退出 (${exitCode ?? 0})`
+          : '启动失败';
 
-  const handleSaveProfileForm = async () => {
-    const name = formName.trim();
-    const command = formCommand.trim();
-    if (!name || !command) {
-      const msg = '请填写配置档名称与可执行命令';
-      setFormError(msg);
-      onNotify(msg, 'err');
-      return;
-    }
-
-    let parsedArgs: string[];
-    try {
-      parsedArgs = parseArgsInput(formArgs);
-    } catch (error) {
-      const msg = error instanceof Error ? error.message : '启动参数格式错误';
-      setFormError(msg);
-      onNotify(msg, 'err');
-      return;
-    }
-
-    const parsedEnvResult = parseEnvInput(formEnv);
-    if (parsedEnvResult.error) {
-      setFormError(parsedEnvResult.error);
-      onNotify(parsedEnvResult.error, 'err');
-      return;
-    }
-
-    const cwd = formCwd.trim();
-    const nextEntry: TerminalProfile = {
-      id: editingProfileId ?? `custom-${Date.now().toString(36)}`,
-      name,
-      command,
-      args: parsedArgs,
-      env: parsedEnvResult.env,
-      ...(cwd ? {cwd} : {}),
-      builtin: false,
-    };
-
-    const isEditing = editingProfileId !== null;
-    const nextProfiles: TerminalProfile[] = isEditing
-      ? profiles.map(p => (p.id === editingProfileId && !p.builtin ? nextEntry : p))
-      : [...profiles, nextEntry];
-
-    setFormError(null);
-
-    if (!bridge.terminal?.saveProfiles) {
-      setProfiles(nextProfiles);
-      resetForm();
-      onNotify(isEditing ? `已更新终端配置档：${name}` : `已保存终端配置档：${name}`, 'ok');
-      return;
-    }
-    setSavingProfiles(true);
-    try {
-      const saved = await bridge.terminal.saveProfiles(nextProfiles);
-      setProfiles(saved);
-      resetForm();
-      onNotify(isEditing ? `已更新终端配置档：${name}` : `已保存终端配置档：${name}`, 'ok');
-    } catch (error) {
-      const msg = error instanceof Error ? error.message : '保存终端配置档失败';
-      setFormError(msg);
-      onNotify(msg, 'err');
-    } finally {
-      setSavingProfiles(false);
-    }
-  };
-
-  const handleDeleteProfile = async (profileId: string) => {
-    const nextProfiles = profiles.filter(p => p.id !== profileId || p.builtin);
-    if (editingProfileId === profileId) {
-      resetForm();
-    }
-    if (!bridge.terminal?.saveProfiles) {
-      setProfiles(nextProfiles);
-      if (selectedProfileId === profileId) setSelectedProfileId('shell');
-      return;
-    }
-    setSavingProfiles(true);
-    try {
-      const saved = await bridge.terminal.saveProfiles(nextProfiles);
-      setProfiles(saved);
-      if (selectedProfileId === profileId) {
-        setSelectedProfileId(saved.find(p => p.id === 'shell')?.id ?? saved[0]?.id ?? 'shell');
-      }
-      onNotify('已删除自定义终端配置档', 'ok');
-    } catch (error) {
-      onNotify(error instanceof Error ? error.message : '删除终端配置档失败', 'err');
-    } finally {
-      setSavingProfiles(false);
-    }
-  };
+  const sessions: TerminalSessionMeta[] = canTerminal
+    ? [{id: 'legacy-bottom', profileId: selectedProfileId, title: 'Shell', status, exitCode, nonce}]
+    : [];
 
   return (
     <section className="studio-bottom-panel">
@@ -630,7 +663,7 @@ export function BottomTerminalPanel({
               <button
                 type="button"
                 className="btn"
-                onClick={() => setSessionNonce(n => n + 1)}
+                onClick={() => setNonce(n => n + 1)}
                 title="按当前配置档新建/重启终端会话"
               >
                 <RotateCw size={12} />
@@ -656,203 +689,45 @@ export function BottomTerminalPanel({
       </div>
 
       {canTerminal ? (
-        <div ref={mountRef} className="xterm-mount" />
+        <div ref={setHostEl} className="dock-terminal-host" />
       ) : (
-        <div className="terminal-placeholder">
-          <div className="muted" style={{fontSize: 12.5}}>
-            桌面端（Tauri 2）内置 PTY 终端可在此运行系统登录 Shell 与自定义 CLI 配置档（已预留 <code>xterm.js</code> 与 <code>StudioTerminalBridge</code> 接口）。
-            当前本地 HTTP 桥接模式下，可直接复制以下常用 CLI 命令在本地终端运行：
-          </div>
-          <div className="cmd-chip-row">
-            {QUICK_COMMANDS.map(item => (
-              <button
-                key={item.cmd}
-                type="button"
-                className="cmd-chip"
-                onClick={() => { void copyCommand(item.cmd); }}
-                title="点击复制命令"
-              >
-                <span className="muted">{item.label}：</span>
-                <span>{item.cmd}</span>
-                <Copy size={11} />
-              </button>
-            ))}
-          </div>
-        </div>
+        <TerminalQuickCommandsView onNotify={onNotify} />
+      )}
+
+      {canTerminal && (
+        <TerminalSessionPool
+          sessions={sessions}
+          activeTerminalByRegion={{left: null, right: null, bottom: visible ? 'legacy-bottom' : null}}
+          hostElements={{left: null, right: null, bottom: hostEl}}
+          capabilities={capabilities}
+          theme={theme}
+          profilesReady={profilesReady}
+          onSessionStatusChange={(_id, nextStatus, code) => {
+            setStatus(nextStatus);
+            setExitCode(code);
+          }}
+          onNotify={onNotify}
+        />
       )}
 
       {showProfileModal && (
-        <div className="modal-backdrop" onClick={closeProfileModal}>
-          <div className="modal-card terminal-profile-modal" onClick={e => e.stopPropagation()}>
-            <div className="modal-head">
-              <h3 style={{display: 'flex', alignItems: 'center', gap: 6}}>
-                <Settings2 size={15} />
-                <span>管理终端配置档</span>
-              </h3>
-              <button type="button" className="btn icon-btn btn-ghost" disabled={savingProfiles} onClick={closeProfileModal}>
-                <X size={14} />
-              </button>
-            </div>
-
-            <div className="terminal-profile-list">
-              {profiles.map(p => {
-                const envCount = p.env ? Object.keys(p.env).length : 0;
-                const isEditingThis = editingProfileId === p.id;
-                return (
-                  <div
-                    key={p.id}
-                    className={`card profile-row${isEditingThis ? ' profile-row-editing' : ''}`}
-                  >
-                    <div className="terminal-profile-meta">
-                      <div style={{display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap'}}>
-                        <strong>{p.name}</strong>
-                        {p.builtin && <span className="badge">内置</span>}
-                        {!p.builtin && envCount > 0 && (
-                          <span className="badge">环境变量 {envCount} 项</span>
-                        )}
-                      </div>
-                      <div className="mono muted terminal-profile-summary">
-                        {p.builtin
-                          ? '系统登录 Shell（自动加载登录 PATH 与环境）'
-                          : `${p.command}${p.args.length ? ` ${formatArgsInput(p.args)}` : ''}`}
-                      </div>
-                      {!p.builtin && p.cwd && (
-                        <div className="mono muted terminal-profile-cwd">
-                          工作目录：{p.cwd}
-                        </div>
-                      )}
-                    </div>
-                    {!p.builtin && (
-                      <div className="terminal-profile-actions">
-                        <button
-                          type="button"
-                          className="btn btn-ghost"
-                          disabled={savingProfiles}
-                          onClick={() => startEditProfile(p)}
-                          title="编辑此自定义配置档"
-                        >
-                          <Pencil size={12} />
-                          <span>编辑</span>
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-danger"
-                          disabled={savingProfiles}
-                          onClick={() => { void handleDeleteProfile(p.id); }}
-                          title="删除此自定义配置档"
-                        >
-                          <Trash2 size={12} />
-                          <span>删除</span>
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-
-            <div className="card terminal-profile-form">
-              <div className="terminal-profile-form-head">
-                <span style={{fontWeight: 600, fontSize: 12.5}}>
-                  {editingProfileId ? '编辑自定义配置档' : '新增自定义配置档'}
-                </span>
-                {editingProfileId && (
-                  <button
-                    type="button"
-                    className="btn btn-ghost"
-                    disabled={savingProfiles}
-                    onClick={resetForm}
-                  >
-                    取消编辑
-                  </button>
-                )}
-              </div>
-
-              {formError && (
-                <div className="terminal-profile-error" role="alert">
-                  {formError}
-                </div>
-              )}
-
-              <div className="form-field">
-                <label className="form-label">名称（必填）</label>
-                <input
-                  type="text"
-                  className="input"
-                  placeholder="例如：我的 Agent / 自定义 CLI"
-                  value={formName}
-                  onChange={e => setFormName(e.target.value)}
-                />
-              </div>
-
-              <div className="form-field">
-                <label className="form-label">可执行命令（必填，支持裸命令名或绝对路径，自动按登录环境 PATH 解析）</label>
-                <input
-                  type="text"
-                  className="input mono"
-                  placeholder="例如：my-cli 或 /opt/homebrew/bin/my-cli"
-                  value={formCommand}
-                  onChange={e => setFormCommand(e.target.value)}
-                />
-              </div>
-
-              <div className="form-field">
-                <label className="form-label">启动参数（可选，支持单引号/双引号包裹含空格参数，纯 argv 启动）</label>
-                <input
-                  type="text"
-                  className="input mono"
-                  placeholder='例如：--model default --prompt "hello world"'
-                  value={formArgs}
-                  onChange={e => setFormArgs(e.target.value)}
-                />
-              </div>
-
-              <div className="form-field">
-                <label className="form-label">自定义环境变量（可选，每行 KEY=VALUE，忽略空行与 # 注释行）</label>
-                <textarea
-                  className="input mono terminal-profile-env-textarea"
-                  rows={3}
-                  placeholder={'# 示例：\nNO_COLOR=1\nLOG_LEVEL=debug'}
-                  value={formEnv}
-                  onChange={e => setFormEnv(e.target.value)}
-                />
-              </div>
-
-              <div className="form-field">
-                <label className="form-label">工作目录（可选，留空默认使用当前打开的项目目录）</label>
-                <input
-                  type="text"
-                  className="input mono"
-                  placeholder="留空则默认使用当前打开的项目目录"
-                  value={formCwd}
-                  onChange={e => setFormCwd(e.target.value)}
-                />
-              </div>
-
-              <div style={{display: 'flex', justifyContent: 'flex-end', gap: 8}}>
-                {editingProfileId && (
-                  <button
-                    type="button"
-                    className="btn btn-ghost"
-                    disabled={savingProfiles}
-                    onClick={resetForm}
-                  >
-                    取消
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  disabled={savingProfiles || !formName.trim() || !formCommand.trim()}
-                  onClick={() => { void handleSaveProfileForm(); }}
-                >
-                  {editingProfileId ? <Pencil size={13} /> : <Plus size={13} />}
-                  <span>{editingProfileId ? '保存修改' : '添加配置档'}</span>
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
+        <TerminalProfileModal
+          profiles={profiles}
+          onSaveProfiles={async nextProfiles => {
+            if (!bridge.terminal?.saveProfiles) {
+              setProfiles(nextProfiles);
+              return nextProfiles;
+            }
+            const saved = await bridge.terminal.saveProfiles(nextProfiles);
+            setProfiles(saved);
+            if (!saved.some(p => p.id === selectedProfileId)) {
+              setSelectedProfileId(saved.find(p => p.id === 'shell')?.id ?? saved[0]?.id ?? 'shell');
+            }
+            return saved;
+          }}
+          onClose={() => setShowProfileModal(false)}
+          onNotify={onNotify}
+        />
       )}
     </section>
   );

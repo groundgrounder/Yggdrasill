@@ -202,29 +202,33 @@ test('M-15 argv 保留 UNC 前缀与 Windows 引号路径尾部反斜杠', async
   assert.deepEqual(parseArgsInput(formatArgsInput(args)), args);
 });
 
-test('M-13 终端单一常驻挂载且隔离全局快捷键', async () => {
+test('M-13 终端池单一常驻挂载且隔离全局快捷键', async () => {
   const [app, css, panel] = await Promise.all([
     fs.readFile(path.join(STUDIO_ROOT, 'src/App.tsx'), 'utf8'),
     fs.readFile(path.join(STUDIO_ROOT, 'src/styles/studio.css'), 'utf8'),
     fs.readFile(PANEL_PATH, 'utf8'),
   ]);
-  assert.equal([...app.matchAll(/<BottomTerminalPanel\b/g)].length, 1);
-  assert.match(app, /\{hasOpenedBottom && \([\s\S]*?className="studio-terminal-slot" hidden=\{!showBottom\}[\s\S]*?renderSeparator\('bottom'\)[\s\S]*?<BottomTerminalPanel/);
-  assert.match(app, /onClose=\{\(\) => setShowBottom\(false\)\}/);
+  assert.equal([...app.matchAll(/<TerminalSessionPool\b/g)].length, 1);
+  assert.match(app, /<TerminalSessionPool[\s\S]*?sessions=\{terminalSessions\}[\s\S]*?activeTerminalByRegion=\{activeTerminalByRegion\}[\s\S]*?hostElements=\{terminalHosts\}/);
+  assert.match(app, /handleCollapseDockRegion/);
   assert.match(css, /\.studio-terminal-slot\[hidden\]\s*\{\s*display:\s*none;/);
+  assert.match(css, /\.dock-terminal-host\[hidden\]\s*\{\s*display:\s*none;/);
   assert.match(app, /target instanceof HTMLElement && target\.closest\('\.xterm, \.xterm-mount'\)[\s\S]*?if \(!\(isMac && event\.metaKey && !event\.ctrlKey\)\) return;/);
-  assert.match(panel, /\}, \[canTerminal, bridge\.terminal, profilesReady, selectedProfileId, sessionNonce, onNotify\]\);/);
-  assert.match(panel, /if \(visible\) fitOnRevealRef\.current\?\.\(\);[\s\S]*?\[visible\]/);
+  assert.match(panel, /managerRef\.current\?\.setTheme\(theme\);[\s\S]*?\[theme\]/);
+  assert.match(panel, /if \(isVisible && \(parentChanged \|\| prevRegion !== targetRegion\)\) \{\s*record\.scheduleFit\(\);\s*\}/);
 });
 
 test('M-15 终端复制粘贴、退出、调整尺寸与配置档弹窗具备守卫', async () => {
-  const panel = await fs.readFile(PANEL_PATH, 'utf8');
-  assert.match(panel, /if \(!navigator\.platform\.startsWith\('Mac'\)\) \{\s*term\.attachCustomKeyEventHandler/);
+  const [panel, modal] = await Promise.all([
+    fs.readFile(PANEL_PATH, 'utf8'),
+    fs.readFile(path.join(STUDIO_ROOT, 'src/components/TerminalProfileModal.tsx'), 'utf8'),
+  ]);
+  assert.match(panel, /if \(!this\.deps\.platform\.startsWith\('Mac'\) && term\.attachCustomKeyEventHandler\) \{\s*term\.attachCustomKeyEventHandler/);
   assert.match(panel, /if \(key === 'v'\) return false/);
-  assert.match(panel, /if \(!term\.hasSelection\(\)\) return !event\.shiftKey/);
+  assert.match(panel, /if \(!term\.hasSelection\?\.\(\)\) return !event\.shiftKey/);
   assert.match(panel, /navigator\.clipboard\.writeText\(selection\)\.then\(clearSelection\)/);
-  assert.match(panel, /term\.clearSelection\(\)/);
-  assert.match(panel, /onExit\(session\.id, code => \{\s*sessionId = null;/);
+  assert.match(panel, /term\.clearSelection\?\.\(\)/);
+  assert.match(panel, /onExit\(spawned\.id, code => \{\s*sessionId = null;/);
   for (const request of ['write', 'resize', 'kill']) {
     assert.match(panel, new RegExp('termBridge\\.' + request + '\\([^\\n]*\\)\\.catch\\(\\(\\) => undefined\\)'));
   }
@@ -233,11 +237,11 @@ test('M-15 终端复制粘贴、退出、调整尺寸与配置档弹窗具备守
   assert.match(panel, /try \{\s*fitAddon\.fit\(\);\s*\} catch/);
   assert.match(panel, /requestAnimationFrame/);
   assert.match(panel, /setTimeout\(scheduleFit, 80\)/);
-  assert.match(panel, /const closeProfileModal = \(\) => \{\s*if \(savingProfiles\) return;/);
-  assert.match(panel, /if \(!showProfileModal \|\| !visible \|\| savingProfiles\) return;[\s\S]*?event\.key !== 'Escape'[\s\S]*?closeProfileModal\(\);/);
+  assert.match(modal, /const closeProfileModal = \(\) => \{\s*if \(savingProfiles\) return;/);
+  assert.match(modal, /if \(savingProfiles\) return;[\s\S]*?event\.key !== 'Escape'[\s\S]*?closeProfileModal\(\);/);
 });
 
-test('A4 BottomTerminalPanel.tsx 仅内置 Shell、清除旧预设/DSH 文案并具备完整编辑与记忆守卫', async () => {
+test('A4 终端配置档模块仅内置 Shell、清除旧预设/DSH 文案并具备完整编辑与记忆守卫', async () => {
   const {FALLBACK_PROFILES, TERMINAL_PROFILE_STORAGE_KEY} = await loadPanelHelpers();
 
   assert.equal(TERMINAL_PROFILE_STORAGE_KEY, 'ygg-studio:terminal-profile-id');
@@ -247,15 +251,20 @@ test('A4 BottomTerminalPanel.tsx 仅内置 Shell、清除旧预设/DSH 文案并
   assert.equal(FALLBACK_PROFILES[0].command, '');
   assert.equal(FALLBACK_PROFILES[0].builtin, true);
 
-  const src = await fs.readFile(PANEL_PATH, 'utf8');
-  assert.equal(src.includes('Claude Code'), false, 'BottomTerminalPanel 不得硬编码 Claude Code 预设');
-  assert.equal(src.includes('Codex'), false, 'BottomTerminalPanel 不得硬编码 Codex 预设');
-  assert.equal(/\bDSH\b/.test(src), false, 'BottomTerminalPanel 不得保留过时的 DSH 预设或文案');
-  assert.ok(src.includes('系统登录 Shell（自动加载登录 PATH 与环境）'), '内置 Shell 须清晰标注登录环境说明');
-  assert.ok(src.includes('localStorage.getItem(TERMINAL_PROFILE_STORAGE_KEY)'), '须从 localStorage 读取上次选中配置档');
-  assert.ok(src.includes('localStorage.setItem(TERMINAL_PROFILE_STORAGE_KEY'), '须向 localStorage 记住选中配置档');
-  assert.ok(src.includes('编辑自定义配置档'), '配置档弹窗须支持原地切换为编辑态');
-  assert.ok(src.includes('取消编辑'), '配置档弹窗须支持取消编辑');
-  assert.ok(src.includes('自定义环境变量'), '配置档表单须包含自定义环境变量输入');
-  assert.ok(src.includes('工作目录'), '配置档表单须包含工作目录输入');
+  const [panelSrc, modalSrc, utilSrc] = await Promise.all([
+    fs.readFile(PANEL_PATH, 'utf8'),
+    fs.readFile(path.join(STUDIO_ROOT, 'src/components/TerminalProfileModal.tsx'), 'utf8'),
+    fs.readFile(path.join(STUDIO_ROOT, 'src/utils/terminalProfiles.ts'), 'utf8'),
+  ]);
+  const combined = `${panelSrc}\n${modalSrc}\n${utilSrc}`;
+  assert.equal(combined.includes('Claude Code'), false, '终端配置档模块不得硬编码 Claude Code 预设');
+  assert.equal(combined.includes('Codex'), false, '终端配置档模块不得硬编码 Codex 预设');
+  assert.equal(/\bDSH\b/.test(combined), false, '终端配置档模块不得保留过时的 DSH 预设或文案');
+  assert.ok(modalSrc.includes('系统登录 Shell（自动加载登录 PATH 与环境）'), '内置 Shell 须清晰标注登录环境说明');
+  assert.ok(utilSrc.includes('storage?.getItem(TERMINAL_PROFILE_STORAGE_KEY)'), '须从 localStorage 读取上次选中配置档');
+  assert.ok(utilSrc.includes('storage?.setItem(TERMINAL_PROFILE_STORAGE_KEY'), '须向 localStorage 记住选中配置档');
+  assert.ok(modalSrc.includes('编辑自定义配置档'), '配置档弹窗须支持原地切换为编辑态');
+  assert.ok(modalSrc.includes('取消编辑'), '配置档弹窗须支持取消编辑');
+  assert.ok(modalSrc.includes('自定义环境变量'), '配置档表单须包含自定义环境变量输入');
+  assert.ok(modalSrc.includes('工作目录'), '配置档表单须包含工作目录输入');
 });

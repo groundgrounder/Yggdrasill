@@ -38,6 +38,7 @@ async function loadAppHelpers() {
           export const useStudioBridge = () => ({});
           export const AlertTriangle = null;
           export const Clock = null;
+          export const Copy = null;
           export const FileArchive = null;
           export const FileText = null;
           export const FolderOpen = null;
@@ -54,9 +55,18 @@ async function loadAppHelpers() {
           export const ViewTabSlot = () => null;
           export const TopBar = () => null;
           export const LeftSidebar = () => null;
+          export const SemanticPanel = () => null;
+          export const DirectoryPanel = () => null;
+          export const SearchPanel = () => null;
           export const RightSidebar = () => null;
+          export const DiagnosticsPanel = () => null;
+          export const ChangesPanel = () => null;
           export const YamlEditor = () => null;
           export const BottomTerminalPanel = () => null;
+          export const TerminalSessionPool = () => null;
+          export const TerminalQuickCommandsView = () => null;
+          export const TerminalProfileModal = () => null;
+          export const ToolDockRegion = () => null;
           export const OpenCardModal = () => null;
           export const PackModal = () => null;
           export const NewProjectModal = () => null;

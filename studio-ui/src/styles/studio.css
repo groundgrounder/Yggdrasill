@@ -2654,3 +2654,604 @@ pre.code-block {
     font-size: 10.5px;
   }
 }
+
+/* YG-STUDIO-12：三区统一单层工具栏、跨区拖拽、多终端宿主与底栏宽屏适配 */
+.studio-bottom-dock-slot {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  min-height: 0;
+}
+
+.dock-region {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--bg-surface);
+  flex-shrink: 0;
+}
+
+.dock-region-left {
+  width: var(--layout-left-width, 276px);
+}
+
+.dock-region-right {
+  width: var(--layout-right-width, 320px);
+}
+
+.dock-region-bottom {
+  height: var(--layout-bottom-height, 204px);
+  width: 100%;
+}
+
+.dock-region[data-drop-target="true"] {
+  outline: 2px dashed var(--accent);
+  outline-offset: -2px;
+  background: var(--bg-surface);
+}
+
+.dock-region[data-drop-target="true"]::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--accent-soft);
+  pointer-events: none;
+  z-index: 6;
+}
+
+.topbar-dock-drop-btn[data-drop-target="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+
+.dock-tab-strip {
+  display: flex;
+  align-items: stretch;
+  justify-content: space-between;
+  gap: 2px;
+  height: 34px;
+  padding: 0 4px 0 6px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-elevated);
+  flex-shrink: 0;
+  min-width: 0;
+}
+
+.dock-tab-list {
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+
+.dock-tab-list::-webkit-scrollbar {
+  display: none;
+}
+
+.dock-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 6px 0 9px;
+  border: none;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  flex-shrink: 0;
+  user-select: none;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.dock-tab:hover {
+  color: var(--text);
+  background: var(--bg-hover);
+}
+
+.dock-tab.active {
+  color: var(--accent-text);
+  background: var(--bg-surface);
+  border-bottom-color: var(--accent);
+}
+
+.dock-tab[data-drop-edge="before"]::before,
+.dock-tab[data-drop-edge="after"]::after {
+  content: '';
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+  pointer-events: none;
+}
+
+.dock-tab[data-drop-edge="before"]::before {
+  left: -1px;
+}
+
+.dock-tab[data-drop-edge="after"]::after {
+  right: -1px;
+}
+
+.dock-tab-label {
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dock-tab-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: 15px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--bg-hover);
+  color: var(--text-muted);
+  font-size: 10px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.dock-tab.active .dock-tab-count {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.dock-term-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: var(--text-faint);
+}
+
+.dock-term-dot.status-connected {
+  background: var(--accent);
+}
+
+.dock-term-dot.status-starting {
+  background: var(--info);
+}
+
+.dock-term-dot.status-exited {
+  background: var(--warn);
+}
+
+.dock-term-dot.status-error {
+  background: var(--err);
+}
+
+.dock-tab-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-faint);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.12s ease;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.dock-tab:hover .dock-tab-close,
+.dock-tab.active .dock-tab-close,
+.dock-tab-close:focus-visible {
+  opacity: 1;
+}
+
+.dock-tab-close:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.dock-strip-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+  padding-left: 2px;
+}
+
+.dock-strip-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.dock-strip-action:hover,
+.dock-strip-action.active {
+  background: var(--bg-hover);
+  color: var(--text);
+  border-color: var(--border);
+}
+
+.dock-content {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.dock-panel-slot {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.dock-panel-slot[hidden] {
+  display: none;
+}
+
+.dock-terminal-host {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.dock-terminal-host[hidden] {
+  display: none;
+}
+
+.terminal-parking-pool {
+  display: none;
+}
+
+.dock-terminal-status-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 10px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-elevated);
+  font-size: 11.5px;
+  flex-shrink: 0;
+}
+
+.dock-terminal-status-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.dock-empty-state {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 16px;
+  text-align: center;
+}
+
+/* 浮动 `+` 菜单与右键菜单（视口边界防溢出） */
+.dock-popover-menu {
+  position: fixed;
+  z-index: 220;
+  min-width: 196px;
+  max-width: 280px;
+  max-height: min(420px, calc(100vh - 16px));
+  overflow-y: auto;
+  padding: 5px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.34);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.dock-menu-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 6px 9px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.dock-menu-item:hover {
+  background: var(--bg-hover);
+  border-color: var(--border);
+}
+
+.dock-menu-item.danger {
+  color: var(--err);
+}
+
+.dock-menu-item.danger:hover {
+  background: var(--err-soft);
+  border-color: var(--err);
+}
+
+.dock-menu-item-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dock-menu-hint {
+  font-size: 10.5px;
+  color: var(--text-faint);
+  flex-shrink: 0;
+}
+
+.dock-menu-hint.active {
+  color: var(--accent-text);
+}
+
+/* 静态工具面板跨区适配（窄侧栏 vs 横宽底栏） */
+.dock-search-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.dock-search-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.dock-search-summary {
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.dock-search-results {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.dock-search-hit {
+  text-align: left;
+  cursor: pointer;
+  padding: 7px 8px;
+}
+
+.dock-search-hit-path {
+  font-size: 11.5px;
+  color: var(--accent-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dock-search-hit-preview {
+  font-size: 11.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  margin-top: 2px;
+}
+
+.dock-search-bottom .dock-search-toolbar {
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+}
+
+.dock-search-bottom .dock-search-toolbar .input {
+  max-width: 380px;
+}
+
+.dock-search-bottom .dock-search-results {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 6px;
+}
+
+.dock-diagnostics-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.dock-diagnostics-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.dock-diagnostics-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.dock-diagnostics-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.dock-diagnostics-item {
+  text-align: left;
+  padding: 8px 9px;
+}
+
+.dock-diagnostics-bottom .dock-diagnostics-toolbar {
+  flex-direction: row;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.dock-diagnostics-bottom .dock-diagnostics-query {
+  flex: 1;
+  min-width: 180px;
+  max-width: 340px;
+}
+
+.dock-changes-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+}
+
+.dock-changes-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.dock-changes-create-row {
+  display: flex;
+  gap: 6px;
+}
+
+.dock-changes-snap-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.dock-changes-snap-actions {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+}
+
+.dock-changes-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.dock-changes-files {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.dock-changes-diff-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* 底栏宽屏自动双列 Diff 布局（左变更文件列表 + 右行级 Diff 预览） */
+.dock-changes-split {
+  overflow: hidden;
+  gap: 8px;
+}
+
+.dock-changes-split .dock-changes-controls {
+  flex-direction: row;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.dock-changes-split .dock-changes-create-row {
+  flex: 1;
+  min-width: 240px;
+  max-width: 360px;
+}
+
+.dock-changes-split .dock-changes-snap-row {
+  flex: 1;
+  flex-direction: row;
+  align-items: center;
+  min-width: 280px;
+  gap: 8px;
+}
+
+.dock-changes-split .dock-changes-snap-select {
+  flex: 1;
+  min-width: 140px;
+}
+
+.dock-changes-body.is-split {
+  display: grid;
+  grid-template-columns: minmax(230px, 34%) minmax(0, 1fr);
+  gap: 10px;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.dock-changes-body.is-split .dock-changes-files {
+  overflow-y: auto;
+  min-height: 0;
+  padding-right: 2px;
+}
+
+.dock-changes-body.is-split .dock-changes-diff-pane {
+  overflow: hidden;
+  min-height: 0;
+}
+
+.dock-changes-body.is-split .diff-box {
+  flex: 1;
+  max-height: none;
+  min-height: 0;
+}

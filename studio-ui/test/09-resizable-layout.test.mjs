@@ -81,6 +81,8 @@ test('三个分隔条的交互和暗亮主题样式，终端由 ResizeObserver �
   assert.match(terminal, /const resizeSession = \(\) => \{[^}]*if \(!sessionId[^}]*void termBridge\.resize\(sessionId,\s*lastCols,\s*lastRows\)/);
   assert.match(terminal, /const fit = \(\) => \{\s*if \(mount\.clientWidth === 0 \|\| mount\.clientHeight === 0\) return;\s*try \{\s*fitAddon\.fit\(\);\s*\} catch \{\s*return;\s*\}\s*resizeSession\(\);\s*\};/);
   assert.match(terminal, /const scheduleFit = \(\) => \{[^}]*requestAnimationFrame\(\(\) => \{\s*fitFrame = undefined;\s*fit\(\);\s*\}\);\s*\};/);
-  assert.match(terminal, /const resizeObserver = new ResizeObserver\(\(\) => \{\s*window\.clearTimeout\(fitTimer\);\s*if \(mount\.clientWidth === 0 \|\| mount\.clientHeight === 0\) return;\s*fitTimer = window\.setTimeout\(scheduleFit, 80\);\s*\}\);\s*resizeObserver\.observe\(mount\);/);
+  assert.match(terminal, /new ResizeObserver\(cb\)/);
+  assert.match(terminal, /const resizeObserver = this\.deps\.createResizeObserver\(\(\) => \{\s*this\.deps\.clearTimeout\(fitTimer\);\s*if \(mount\.clientWidth === 0 \|\| mount\.clientHeight === 0\) return;\s*fitTimer = this\.deps\.setTimeout\(scheduleFit, 80\);\s*\}\);\s*resizeObserver\.observe\(mount\);/);
   assert.ok(!/<BottomTerminalPanel\s+key=/.test(app), '尺寸变更不应导致终端重新挂载');
+  assert.ok(!/<TerminalSessionPool\s+key=/.test(app), '尺寸变更不应导致终端池重新挂载');
 });

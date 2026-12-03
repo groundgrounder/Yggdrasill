@@ -42,6 +42,7 @@ async function loadHelpersFromTsx(relPath) {
           export const useState = () => [null, () => {}];
           export const useMemo = fn => fn();
           export const useEffect = () => {};
+          export const useLayoutEffect = () => {};
           export const useCallback = fn => fn;
           export const useRef = () => ({current: null});
           export const useId = () => 'id';
@@ -51,6 +52,7 @@ async function loadHelpersFromTsx(relPath) {
           export const ChevronDown = null;
           export const ChevronRight = null;
           export const Clock = null;
+          export const Copy = null;
           export const FileArchive = null;
           export const FileText = null;
           export const Folder = null;
@@ -76,9 +78,18 @@ async function loadHelpersFromTsx(relPath) {
           export const ViewTabSlot = () => null;
           export const TopBar = () => null;
           export const LeftSidebar = () => null;
+          export const SemanticPanel = () => null;
+          export const DirectoryPanel = () => null;
+          export const SearchPanel = () => null;
           export const RightSidebar = () => null;
+          export const DiagnosticsPanel = () => null;
+          export const ChangesPanel = () => null;
           export const YamlEditor = () => null;
           export const BottomTerminalPanel = () => null;
+          export const TerminalSessionPool = () => null;
+          export const TerminalQuickCommandsView = () => null;
+          export const TerminalProfileModal = () => null;
+          export const ToolDockRegion = () => null;
           export const OpenCardModal = () => null;
           export const PackModal = () => null;
           export const NewProjectModal = () => null;

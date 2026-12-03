@@ -1,8 +1,9 @@
-import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
-import type {CSSProperties} from 'react';
+import {useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
+import type {CSSProperties, MouseEvent as ReactMouseEvent} from 'react';
 import {
   AlertTriangle,
   Clock,
+  Copy,
   FileArchive,
   FileText,
   FolderOpen,
@@ -21,6 +22,7 @@ import {
   type HostCapabilities,
   type RecentWorkspaceItem,
   type SyncAuthorKitResult,
+  type TerminalProfile,
   type ViewSnapshot,
   type WorkspaceInfo,
   type WorkspaceMode,
@@ -28,19 +30,25 @@ import {
 import {
   BUILTIN_VIEWS,
   type BuiltinViewId,
+  type DockLayoutState,
+  type DockRegionId,
+  type DockTabId,
   type FileTabItem,
-  type LeftTabId,
-  type RightTabId,
+  type StaticToolId,
   type StudioTab,
+  type TerminalSessionMeta,
+  type TerminalSessionStatus,
   type ViewTabItem,
 } from './types/studio';
 import {ErrorBoundary} from './components/ErrorBoundary';
 import {ViewTabSlot} from './components/ViewTabSlot';
 import {TopBar} from './components/TopBar';
-import {LeftSidebar} from './components/LeftSidebar';
-import {RightSidebar} from './components/RightSidebar';
+import {DirectoryPanel, SearchPanel, SemanticPanel} from './components/LeftSidebar';
+import {ChangesPanel, DiagnosticsPanel} from './components/RightSidebar';
 import {YamlEditor} from './components/YamlEditor';
-import {BottomTerminalPanel} from './components/BottomTerminalPanel';
+import {TerminalQuickCommandsView, TerminalSessionPool} from './components/BottomTerminalPanel';
+import {TerminalProfileModal} from './components/TerminalProfileModal';
+import {ToolDockRegion, type DockDragPayload} from './components/ToolDockRegion';
 import {OpenCardModal, PackModal} from './components/PackUnpackModals';
 import {NewProjectModal} from './components/NewProjectModal';
 import {AuthorKitModal} from './components/AuthorKitModal';
@@ -51,7 +59,6 @@ import {RolesView} from './components/views/RolesView';
 import {WhatIfView} from './components/views/WhatIfView';
 import {ContextPreviewView} from './components/views/ContextPreviewView';
 import {ThemePreviewView} from './components/views/ThemePreviewView';
-
 import {
   clampLayoutSizes,
   DEFAULT_LAYOUT_SIZES,
@@ -62,6 +69,28 @@ import {
   type LayoutPanel,
   type LayoutSizes,
 } from './utils/layoutSizes';
+import {
+  addOrMoveStaticTool,
+  closeDockTab,
+  createDefaultDockLayout,
+  focusStaticTool,
+  insertTerminalTab,
+  loadDockLayout,
+  moveDockTab,
+  parseTerminalSessionId,
+  resetDockLayout,
+  saveDockLayout,
+  setActiveDockTab,
+  toggleDockRegion,
+  toTerminalDockTabId,
+} from './utils/dockLayout';
+import {
+  computeBatchCloseTabs,
+  computeEditorTabDisplayLabels,
+  type BatchCloseMode,
+} from './utils/editorTabs';
+import {clampMenuPosition} from './utils/floatingMenu';
+import {allocateTerminalTitle, FALLBACK_PROFILES} from './utils/terminalProfiles';
 
 export interface ExternalChangeState {
   content: string;
@@ -205,6 +234,12 @@ interface UnsavedConfirmState {
   onConfirm: () => void | Promise<void>;
 }
 
+interface EditorTabContextMenuState {
+  tabId: string;
+  x: number;
+  y: number;
+}
+
 function initialTheme(): 'dark' | 'light' {
   try {
     const saved = window.localStorage.getItem('ygg-studio-theme');
@@ -219,7 +254,7 @@ function viewportSize() {
   return {width: window.innerWidth, height: window.innerHeight};
 }
 
-const PANEL_LABELS = {left: '左侧栏', right: '右侧栏', bottom: '底部终端栏'};
+const PANEL_LABELS = {left: '左侧栏', right: '右侧栏', bottom: '底部栏'};
 const PANEL_PROPERTIES = {
   left: '--layout-left-width',
   right: '--layout-right-width',
@@ -249,15 +284,178 @@ function StudioAppContent() {
   const [viewSnapshot, setViewSnapshot] = useState<ViewSnapshot | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
 
-  const [showLeft, setShowLeft] = useState(true);
-  const [showRight, setShowRight] = useState(true);
-  const [showBottom, setShowBottom] = useState(false);
-  const [hasOpenedBottom, setHasOpenedBottom] = useState(false);
+  // 统一三区 Dock 状态与持久化（仅持久化静态工具，绝不持久化动态终端 UUID）
+  const [dockLayout, setDockLayout] = useState<DockLayoutState>(() => {
+    try {
+      return loadDockLayout(window.localStorage);
+    } catch {
+      return createDefaultDockLayout();
+    }
+  });
+  const dockLayoutRef = useRef<DockLayoutState>(dockLayout);
+  dockLayoutRef.current = dockLayout;
+
+  // 多实例终端会话列表与顶层配置档状态
+  const [terminalSessions, setTerminalSessions] = useState<TerminalSessionMeta[]>([]);
+  const terminalSessionsRef = useRef<TerminalSessionMeta[]>(terminalSessions);
+  terminalSessionsRef.current = terminalSessions;
+  const terminalSeqRef = useRef<number>(0);
+
+  const [terminalProfiles, setTerminalProfiles] = useState<TerminalProfile[]>(FALLBACK_PROFILES);
+  const terminalProfilesRef = useRef<TerminalProfile[]>(terminalProfiles);
+  terminalProfilesRef.current = terminalProfiles;
+  const [profilesReady, setProfilesReady] = useState<boolean>(!bridge.terminal?.listProfiles);
+  const [showProfileModal, setShowProfileModal] = useState(false);
+
+  const [activeDockDrag, setActiveDockDrag] = useState<DockDragPayload | null>(null);
+  const [terminalHosts, setTerminalHosts] = useState<Record<DockRegionId, HTMLDivElement | null>>({
+    left: null,
+    right: null,
+    bottom: null,
+  });
+
+  const showLeft = dockLayout.regions.left.visible;
+  const showRight = dockLayout.regions.right.visible;
+  const showBottom = dockLayout.regions.bottom.visible;
+  const canTerminal = Boolean(capabilities?.canTerminal && bridge.terminal);
+
+  useEffect(() => {
+    try {
+      saveDockLayout(window.localStorage, dockLayout);
+    } catch {
+      // 受限存储环境忽略持久化失败
+    }
+  }, [dockLayout]);
+
+  // 加载宿主终端配置档（提升至顶层，三区 `+` 菜单与配置档弹窗共享热刷新）
+  useEffect(() => {
+    if (!canTerminal || !bridge.terminal?.listProfiles) {
+      setProfilesReady(true);
+      return;
+    }
+    let cancelled = false;
+    setProfilesReady(false);
+    void bridge.terminal
+      .listProfiles()
+      .then(list => {
+        if (cancelled) return;
+        if (Array.isArray(list) && list.length > 0) {
+          setTerminalProfiles(list);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setTerminalProfiles(FALLBACK_PROFILES);
+      })
+      .finally(() => {
+        if (!cancelled) setProfilesReady(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [canTerminal, bridge.terminal]);
+
+  const handleRegisterTerminalHost = useCallback((region: DockRegionId, el: HTMLDivElement | null) => {
+    setTerminalHosts(prev => (prev[region] === el ? prev : {...prev, [region]: el}));
+  }, []);
+
+  const handleCreateTerminal = useCallback((region: DockRegionId, profileId: string) => {
+    const profile = terminalProfilesRef.current.find(p => p.id === profileId);
+    const baseName = profile?.name ?? (canTerminal ? 'Shell' : '命令速查');
+    const title = allocateTerminalTitle(baseName, terminalSessionsRef.current);
+    const id = `t${++terminalSeqRef.current}`;
+    const meta: TerminalSessionMeta = {
+      id,
+      profileId,
+      title,
+      status: canTerminal ? 'starting' : 'connected',
+      nonce: 0,
+    };
+    setTerminalSessions(prev => [...prev, meta]);
+    setDockLayout(prev => insertTerminalTab(prev, toTerminalDockTabId(id), region));
+  }, [canTerminal]);
+
+  const handleToggleLeft = useCallback(() => {
+    setDockLayout(prev => toggleDockRegion(prev, 'left'));
+  }, []);
+
+  const handleToggleRight = useCallback(() => {
+    setDockLayout(prev => toggleDockRegion(prev, 'right'));
+  }, []);
+
   const handleToggleBottom = useCallback(() => {
-    if (capabilities?.canTerminal === false) return;
-    setHasOpenedBottom(true);
-    setShowBottom(visible => !visible);
-  }, [capabilities?.canTerminal]);
+    const bottom = dockLayoutRef.current.regions.bottom;
+    if (!bottom.visible && bottom.tabs.length === 0 && canTerminal) {
+      const shellId = terminalProfilesRef.current.find(p => p.id === 'shell')?.id ?? 'shell';
+      handleCreateTerminal('bottom', shellId);
+      return;
+    }
+    setDockLayout(prev => toggleDockRegion(prev, 'bottom'));
+  }, [canTerminal, handleCreateTerminal]);
+
+  const handleCollapseDockRegion = useCallback((region: DockRegionId) => {
+    setDockLayout(prev => toggleDockRegion(prev, region, false));
+  }, []);
+
+  const handleSelectDockTab = useCallback((region: DockRegionId, tabId: DockTabId) => {
+    setDockLayout(prev => setActiveDockTab(prev, region, tabId));
+  }, []);
+
+  const handleAddOrMoveStaticTool = useCallback((toolId: StaticToolId, region: DockRegionId) => {
+    setDockLayout(prev => addOrMoveStaticTool(prev, toolId, region));
+  }, []);
+
+  const handleMoveDockTab = useCallback((
+    tabId: DockTabId,
+    targetRegion: DockRegionId,
+    targetIndex?: number,
+  ) => {
+    setDockLayout(prev => moveDockTab(prev, tabId, targetRegion, targetIndex));
+  }, []);
+
+  const handleCloseDockTab = useCallback((tabId: DockTabId) => {
+    setDockLayout(prev => closeDockTab(prev, tabId));
+    const termId = parseTerminalSessionId(tabId);
+    if (termId) {
+      setTerminalSessions(prev => prev.filter(s => s.id !== termId));
+    }
+  }, []);
+
+  const handleRestartTerminal = useCallback((termId: string) => {
+    setTerminalSessions(prev =>
+      prev.map(s =>
+        s.id === termId
+          ? {...s, status: 'starting', exitCode: undefined, nonce: s.nonce + 1}
+          : s,
+      ),
+    );
+  }, []);
+
+  const handleTerminalStatusChange = useCallback((
+    id: string,
+    status: TerminalSessionStatus,
+    exitCode?: number,
+  ) => {
+    setTerminalSessions(prev =>
+      prev.map(s =>
+        s.id === id && (s.status !== status || s.exitCode !== exitCode)
+          ? {...s, status, exitCode}
+          : s,
+      ),
+    );
+  }, []);
+
+  const handleClearDockDrag = useCallback(() => setActiveDockDrag(null), []);
+
+  const handleSaveTerminalProfiles = useCallback(async (nextProfiles: TerminalProfile[]) => {
+    if (!bridge.terminal?.saveProfiles) {
+      setTerminalProfiles(nextProfiles);
+      return nextProfiles;
+    }
+    const saved = await bridge.terminal.saveProfiles(nextProfiles);
+    setTerminalProfiles(saved);
+    return saved;
+  }, [bridge.terminal]);
+
   const [preferredSizes, setPreferredSizes] = useState(() => {
     try {
       return loadLayoutSizes(window.localStorage);
@@ -372,9 +570,6 @@ function StudioAppContent() {
     );
   }
 
-  const [leftTab, setLeftTab] = useState<LeftTabId>('semantic');
-  const [rightTab, setRightTab] = useState<RightTabId>('diagnostics');
-
   const [tabs, setTabs] = useState<StudioTab[]>([
     {id: 'view:tree', kind: 'view', viewId: 'tree', title: '世界主树'},
   ]);
@@ -384,6 +579,10 @@ function StudioAppContent() {
   const [activeTabId, setActiveTabId] = useState<string>('view:tree');
   const activeTabIdRef = useRef<string>(activeTabId);
   activeTabIdRef.current = activeTabId;
+
+  const [editorTabMenu, setEditorTabMenu] = useState<EditorTabContextMenuState | null>(null);
+  const [editorTabMenuPos, setEditorTabMenuPos] = useState<{left: number; top: number}>({left: 8, top: 8});
+  const editorTabMenuRef = useRef<HTMLDivElement | null>(null);
 
   const [relationsEventId, setRelationsEventId] = useState<string | null>(null);
   const [relationsJumpSeq, setRelationsJumpSeq] = useState<number>(0);
@@ -409,6 +608,43 @@ function StudioAppContent() {
     if (toastTimer.current !== null) window.clearTimeout(toastTimer.current);
     toastTimer.current = window.setTimeout(() => setToast(null), 3600);
   }, []);
+
+  const handleResetDockLayout = useCallback(() => {
+    setDockLayout(prev => resetDockLayout(prev));
+    setPreferredSizes({...DEFAULT_LAYOUT_SIZES});
+    notify('已重置为默认三栏布局', 'ok');
+  }, [notify]);
+
+  // 中区标签右键菜单视口边界防溢出与外部点击/ESC 关闭
+  useLayoutEffect(() => {
+    if (!editorTabMenu || !editorTabMenuRef.current) return;
+    const menuEl = editorTabMenuRef.current;
+    setEditorTabMenuPos(
+      clampMenuPosition(
+        {x: editorTabMenu.x, y: editorTabMenu.y},
+        {width: menuEl.offsetWidth || 180, height: menuEl.offsetHeight || 160},
+        {width: window.innerWidth, height: window.innerHeight},
+      ),
+    );
+  }, [editorTabMenu]);
+
+  useEffect(() => {
+    if (!editorTabMenu) return;
+    const onPointerDown = (event: MouseEvent) => {
+      if (editorTabMenuRef.current && !editorTabMenuRef.current.contains(event.target as Node)) {
+        setEditorTabMenu(null);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setEditorTabMenu(null);
+    };
+    window.addEventListener('mousedown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('mousedown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [editorTabMenu]);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -522,7 +758,7 @@ function StudioAppContent() {
     void refreshWorkspace();
   }, [refreshWorkspace]);
 
-  // 订阅 M2 / M4 宿主文件监听：刷新树/诊断/视图，并安全同步已打开标签（脏标签绝不覆盖）
+  // 订阅宿主文件监听：刷新树/诊断/视图，并安全同步已打开标签（脏标签绝不覆盖）
   const syncExternalChanges = useCallback(async (changedPaths: string[]) => {
     const epoch = workspaceEpochRef.current;
     await refreshWorkspace();
@@ -862,9 +1098,55 @@ function StudioAppContent() {
     performCloseTab(tabId);
   }, [guardUnsavedAction, performCloseTab]);
 
+  const handleBatchCloseTabs = useCallback((mode: BatchCloseMode, anchorTabId?: string) => {
+    const res = computeBatchCloseTabs(tabsRef.current, activeTabIdRef.current, mode, anchorTabId);
+    if (res.closedCount === 0 && res.skippedDirtyCount === 0) return;
+    if (res.closedCount > 0) {
+      setTabs(res.nextTabs);
+      if (res.nextActiveTabId !== activeTabIdRef.current) {
+        setActiveTabId(res.nextActiveTabId);
+      }
+      if (res.closedFilePaths.length > 0) {
+        setExternalChanged(old => {
+          let changed = false;
+          const next = {...old};
+          for (const p of res.closedFilePaths) {
+            if (p in next) {
+              delete next[p];
+              changed = true;
+            }
+          }
+          return changed ? next : old;
+        });
+      }
+    }
+    if (res.skippedDirtyCount > 0) {
+      notify(
+        res.closedCount > 0
+          ? `已关闭 ${res.closedCount} 个标签，跳过 ${res.skippedDirtyCount} 个未保存文件`
+          : `已跳过 ${res.skippedDirtyCount} 个未保存文件`,
+        'ok',
+      );
+    }
+  }, [notify]);
+
+  const handleCopyRelativePath = useCallback(async (relPath: string) => {
+    try {
+      await navigator.clipboard.writeText(relPath);
+      notify(`已复制路径：${relPath}`, 'ok');
+    } catch {
+      notify(`请手动复制：${relPath}`, 'err');
+    }
+  }, [notify]);
+
   const activeTab = useMemo(
     () => tabs.find(t => t.id === activeTabId) ?? null,
     [tabs, activeTabId],
+  );
+
+  const tabDisplayLabels = useMemo(
+    () => computeEditorTabDisplayLabels(tabs),
+    [tabs],
   );
 
   const openViewTabs = useMemo(() => collectOpenViewTabs(tabs), [tabs]);
@@ -1055,7 +1337,7 @@ function StudioAppContent() {
     await refreshWorkspace();
   }, [bridge, refreshWorkspace]);
 
-  // 全局快捷键：Ctrl/Cmd+B / I / J / P / S
+  // 全局快捷键：Ctrl/Cmd+B / I / J / P / S / W
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return;
@@ -1069,12 +1351,11 @@ function StudioAppContent() {
       const key = event.key.toLowerCase();
       if (key === 'b') {
         event.preventDefault();
-        setShowLeft(v => !v);
+        handleToggleLeft();
       } else if (key === 'i') {
         event.preventDefault();
-        setShowRight(v => !v);
+        handleToggleRight();
       } else if (key === 'j') {
-        if (capabilities?.canTerminal === false) return;
         event.preventDefault();
         handleToggleBottom();
       } else if (key === 'p') {
@@ -1085,13 +1366,27 @@ function StudioAppContent() {
         if (activeTab?.kind === 'file') {
           void handleSaveFile(activeTab);
         }
+      } else if (key === 'w') {
+        if (activeTabIdRef.current) {
+          event.preventDefault();
+          closeTab(activeTabIdRef.current);
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeTab, capabilities?.canTerminal, handleSaveFile, handleToggleBottom, workspace]);
+  }, [
+    activeTab,
+    closeTab,
+    handleSaveFile,
+    handleToggleBottom,
+    handleToggleLeft,
+    handleToggleRight,
+    workspace,
+  ]);
 
   const checkIssues = useMemo(() => check?.issues ?? [], [check]);
+  const diagnosticsBadgeCount = (check?.errors ?? 0) + (check?.hints ?? 0);
 
   const activeFileIssues = useMemo(() => {
     if (!activeTab || activeTab.kind !== 'file' || !check) return [];
@@ -1108,20 +1403,24 @@ function StudioAppContent() {
   }, [openView]);
 
   const handleToggleTheme = useCallback(() => setTheme(t => (t === 'dark' ? 'light' : 'dark')), []);
-  const handleToggleLeft = useCallback(() => setShowLeft(v => !v), []);
-  const handleToggleRight = useCallback(() => setShowRight(v => !v), []);
   const handleOpenDirectory = useCallback(() => { handlePickWorkspace('directory'); }, [handlePickWorkspace]);
   const handleOpenAuthorKit = useCallback(() => setShowAuthorKitModal(true), []);
   const handleOpenPack = useCallback(() => setShowPackModal(true), []);
   const handleOpenQuickOpen = useCallback(() => setShowQuickOpen(true), []);
+  const handleOpenProfileModal = useCallback(() => setShowProfileModal(true), []);
   const handleTopBarRefresh = useCallback(() => {
     void refreshWorkspace();
     notify('已刷新工作区与诊断', 'ok');
   }, [notify, refreshWorkspace]);
   const handleOpenDiagnostics = useCallback(() => {
-    setShowRight(true);
-    setRightTab('diagnostics');
+    setDockLayout(prev => focusStaticTool(prev, 'diagnostics', 'right'));
   }, []);
+
+  const terminalSessionMap = useMemo(() => {
+    const map = new Map<string, TerminalSessionMeta>();
+    for (const s of terminalSessions) map.set(s.id, s);
+    return map;
+  }, [terminalSessions]);
 
   const canSwitchWorkspace = Boolean(capabilities?.canPickDirectory && bridge.pickWorkspace);
   const canCreateProject = Boolean(capabilities?.canCreateProject && bridge.createProject);
@@ -1134,6 +1433,126 @@ function StudioAppContent() {
   const showWelcome = workspaceLoaded && !workspace;
   const showWorkspacePanels = !showWelcome && !loadError;
   const workspaceKey = workspace ? `${workspace.mode}:${workspace.rootPath}` : 'none';
+  const activeFilePath = activeTab?.kind === 'file' ? activeTab.path : null;
+
+  const activeTerminalByRegion = useMemo<Record<DockRegionId, string | null>>(() => {
+    const resolve = (region: DockRegionId): string | null => {
+      if (!showWorkspacePanels) return null;
+      const state = dockLayout.regions[region];
+      if (!state.visible || !state.activeTab) return null;
+      return parseTerminalSessionId(state.activeTab);
+    };
+    return {
+      left: resolve('left'),
+      right: resolve('right'),
+      bottom: resolve('bottom'),
+    };
+  }, [dockLayout, showWorkspacePanels]);
+
+  const renderStaticTool = useCallback((
+    toolId: StaticToolId,
+    region: DockRegionId,
+    active: boolean,
+  ) => {
+    switch (toolId) {
+      case 'semantic':
+        return (
+          <SemanticPanel
+            fileTree={fileTree}
+            issues={checkIssues}
+            activeFilePath={activeFilePath}
+            region={region}
+            onOpenFile={handleOpenFile}
+          />
+        );
+      case 'directory':
+        return (
+          <DirectoryPanel
+            fileTree={fileTree}
+            issues={checkIssues}
+            activeFilePath={activeFilePath}
+            region={region}
+            onOpenFile={handleOpenFile}
+          />
+        );
+      case 'search':
+        return (
+          <SearchPanel
+            workspaceKey={workspaceKey}
+            region={region}
+            onOpenFile={handleOpenFile}
+          />
+        );
+      case 'diagnostics':
+        return (
+          <DiagnosticsPanel
+            check={check}
+            region={region}
+            onOpenFile={handleOpenFile}
+          />
+        );
+      case 'changes':
+        return (
+          <ChangesPanel
+            capabilities={capabilities}
+            refreshSeq={refreshSeq}
+            workspaceKey={workspaceKey}
+            active={active}
+            region={region}
+            onOpenFile={handleOpenFile}
+            onAfterRollback={reloadOpenFileTabs}
+            onNotify={notify}
+          />
+        );
+    }
+  }, [
+    activeFilePath,
+    capabilities,
+    check,
+    checkIssues,
+    fileTree,
+    handleOpenFile,
+    notify,
+    refreshSeq,
+    reloadOpenFileTabs,
+    workspaceKey,
+  ]);
+
+  const renderTerminalFallback = useCallback((_session: TerminalSessionMeta, _region: DockRegionId) => (
+    <TerminalQuickCommandsView onNotify={notify} />
+  ), [notify]);
+
+  const handleEditorTabContextMenu = (event: ReactMouseEvent<HTMLDivElement>, tabId: string) => {
+    event.preventDefault();
+    event.stopPropagation();
+    setEditorTabMenu({tabId, x: event.clientX, y: event.clientY});
+  };
+
+  const contextMenuEditorTab = editorTabMenu
+    ? tabs.find(t => t.id === editorTabMenu.tabId) ?? null
+    : null;
+
+  const sharedDockProps = {
+    layout: dockLayout,
+    capabilities,
+    terminalProfiles,
+    terminalSessions: terminalSessionMap,
+    diagnosticsBadgeCount,
+    activeDrag: activeDockDrag,
+    onDragStateChange: setActiveDockDrag,
+    onSelectTab: handleSelectDockTab,
+    onCloseTab: handleCloseDockTab,
+    onCollapseRegion: handleCollapseDockRegion,
+    onAddOrMoveStaticTool: handleAddOrMoveStaticTool,
+    onMoveTab: handleMoveDockTab,
+    onCreateTerminal: handleCreateTerminal,
+    onRestartTerminal: handleRestartTerminal,
+    onOpenProfileModal: handleOpenProfileModal,
+    onResetLayout: handleResetDockLayout,
+    onRegisterTerminalHost: handleRegisterTerminalHost,
+    renderStaticTool,
+    renderTerminalFallback,
+  };
 
   return (
     <div
@@ -1155,6 +1574,7 @@ function StudioAppContent() {
         showLeft={showLeft}
         showRight={showRight}
         showBottom={showBottom}
+        activeDockDrag={activeDockDrag}
         recentWorkspaces={recentWorkspaces}
         canSwitchWorkspace={canSwitchWorkspace}
         onOpenNewProject={canCreateProject ? handleOpenNewProject : undefined}
@@ -1167,6 +1587,8 @@ function StudioAppContent() {
         onToggleLeft={handleToggleLeft}
         onToggleRight={handleToggleRight}
         onToggleBottom={handleToggleBottom}
+        onDropTabToRegion={handleMoveDockTab}
+        onClearDockDrag={handleClearDockDrag}
         onOpenView={openView}
         onOpenPack={handleOpenPack}
         onOpenQuickOpen={handleOpenQuickOpen}
@@ -1176,15 +1598,7 @@ function StudioAppContent() {
 
       <div className="studio-body">
         {showWorkspacePanels && showLeft && (
-          <LeftSidebar
-            fileTree={fileTree}
-            issues={checkIssues}
-            activeFilePath={activeTab?.kind === 'file' ? activeTab.path : null}
-            activeTab={leftTab}
-            workspaceKey={workspaceKey}
-            onChangeTab={setLeftTab}
-            onOpenFile={handleOpenFile}
-          />
+          <ToolDockRegion region="left" {...sharedDockProps} />
         )}
 
         {showWorkspacePanels && showLeft && renderSeparator('left')}
@@ -1278,15 +1692,27 @@ function StudioAppContent() {
               {tabs.map(tab => {
                 const isActive = tab.id === activeTabId;
                 const isDirty = tab.kind === 'file' && tab.content !== tab.savedContent;
+                const displayTitle = tabDisplayLabels.get(tab.id) ?? tab.title;
                 return (
                   <div
                     key={tab.id}
                     className={isActive ? 'editor-tab active' : 'editor-tab'}
                     onClick={() => setActiveTabId(tab.id)}
+                    onMouseDown={e => {
+                      if (e.button === 1) e.preventDefault();
+                    }}
+                    onAuxClick={e => {
+                      if (e.button === 1) {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        closeTab(tab.id);
+                      }
+                    }}
+                    onContextMenu={e => handleEditorTabContextMenu(e, tab.id)}
                     title={tab.kind === 'file' ? tab.path : tab.title}
                   >
                     {tab.kind === 'view' ? <LayoutGrid size={13} /> : <FileText size={13} />}
-                    <span>{tab.title}</span>
+                    <span>{displayTitle}</span>
                     {isDirty && <span className="dirty-dot" title="未保存" />}
                     <button
                       type="button"
@@ -1307,7 +1733,7 @@ function StudioAppContent() {
             <div className="studio-workspace-stage">
               {!activeTab && (
                 <div className="empty-state" style={{flex: 1, justifyContent: 'center'}}>
-                  <div>从左侧打开文件，或使用顶栏打开内置作者视图（Ctrl/Cmd+P 快速跳转）。</div>
+                  <div>从侧栏打开文件，或使用顶栏打开内置作者视图（Ctrl/Cmd+P 快速跳转）。</div>
                 </div>
               )}
 
@@ -1464,36 +1890,127 @@ function StudioAppContent() {
             </div>
           </>}
 
-
-          {hasOpenedBottom && (
-            <div className="studio-terminal-slot" hidden={!showBottom}>
+          {showWorkspacePanels && showBottom && (
+            <div className="studio-bottom-dock-slot">
               {renderSeparator('bottom')}
-              <BottomTerminalPanel
-                capabilities={capabilities}
-                theme={theme}
-                visible={showBottom}
-                onClose={() => setShowBottom(false)}
-                onNotify={notify}
-              />
+              <ToolDockRegion region="bottom" {...sharedDockProps} />
             </div>
           )}
         </main>
 
         {showWorkspacePanels && showRight && renderSeparator('right')}
         {showWorkspacePanels && showRight && (
-          <RightSidebar
-            activeTab={rightTab}
-            check={check}
-            capabilities={capabilities}
-            refreshSeq={refreshSeq}
-            workspaceKey={workspaceKey}
-            onChangeTab={setRightTab}
-            onOpenFile={handleOpenFile}
-            onAfterRollback={reloadOpenFileTabs}
-            onNotify={notify}
-          />
+          <ToolDockRegion region="right" {...sharedDockProps} />
         )}
       </div>
+
+      {/* 顶层常驻多实例终端池：与三区同级挂载，跨区迁移与折叠绝不销毁或重启 PTY */}
+      <TerminalSessionPool
+        sessions={terminalSessions}
+        activeTerminalByRegion={activeTerminalByRegion}
+        hostElements={terminalHosts}
+        capabilities={capabilities}
+        theme={theme}
+        profilesReady={profilesReady}
+        onSessionStatusChange={handleTerminalStatusChange}
+        onNotify={notify}
+      />
+
+      {editorTabMenu && contextMenuEditorTab && (
+        <div
+          ref={editorTabMenuRef}
+          className="dock-popover-menu"
+          role="menu"
+          data-editor-tab-menu="true"
+          style={{left: editorTabMenuPos.left, top: editorTabMenuPos.top}}
+        >
+          <button
+            type="button"
+            className="dock-menu-item"
+            role="menuitem"
+            onClick={() => {
+              const targetId = contextMenuEditorTab.id;
+              setEditorTabMenu(null);
+              closeTab(targetId);
+            }}
+          >
+            <span className="dock-menu-item-main">
+              <X size={13} />
+              <span>关闭当前标签</span>
+            </span>
+          </button>
+          <button
+            type="button"
+            className="dock-menu-item"
+            role="menuitem"
+            onClick={() => {
+              const targetId = contextMenuEditorTab.id;
+              setEditorTabMenu(null);
+              handleBatchCloseTabs('others', targetId);
+            }}
+          >
+            <span className="dock-menu-item-main">
+              <span>关闭其他标签</span>
+            </span>
+          </button>
+          <button
+            type="button"
+            className="dock-menu-item"
+            role="menuitem"
+            onClick={() => {
+              const targetId = contextMenuEditorTab.id;
+              setEditorTabMenu(null);
+              handleBatchCloseTabs('right', targetId);
+            }}
+          >
+            <span className="dock-menu-item-main">
+              <span>关闭右侧标签</span>
+            </span>
+          </button>
+          <button
+            type="button"
+            className="dock-menu-item"
+            role="menuitem"
+            onClick={() => {
+              setEditorTabMenu(null);
+              handleBatchCloseTabs('all-saved');
+            }}
+          >
+            <span className="dock-menu-item-main">
+              <span>关闭全部已保存标签</span>
+            </span>
+          </button>
+          {contextMenuEditorTab.kind === 'file' && (
+            <>
+              <div className="dropdown-divider" role="separator" />
+              <button
+                type="button"
+                className="dock-menu-item"
+                role="menuitem"
+                onClick={() => {
+                  const targetPath = contextMenuEditorTab.path;
+                  setEditorTabMenu(null);
+                  void handleCopyRelativePath(targetPath);
+                }}
+              >
+                <span className="dock-menu-item-main">
+                  <Copy size={13} />
+                  <span>复制相对路径</span>
+                </span>
+              </button>
+            </>
+          )}
+        </div>
+      )}
+
+      {showProfileModal && (
+        <TerminalProfileModal
+          profiles={terminalProfiles}
+          onSaveProfiles={handleSaveTerminalProfiles}
+          onClose={() => setShowProfileModal(false)}
+          onNotify={notify}
+        />
+      )}
 
       {showPackModal && (
         <PackModal
@@ -1606,7 +2123,9 @@ function StudioAppContent() {
       )}
 
       {toast && (
-        <div className={`toast-bar ${toast.tone}`}>{toast.msg}</div>
+        <div className={`toast-bar ${toast.tone}`}>
+          {toast.msg}
+        </div>
       )}
     </div>
   );
@@ -1619,5 +2138,3 @@ export function StudioApp() {
     </ErrorBoundary>
   );
 }
-
-export default StudioApp;

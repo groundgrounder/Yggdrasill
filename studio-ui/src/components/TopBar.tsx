@@ -1,4 +1,4 @@
-import {memo, useEffect, useRef, useState} from 'react';
+import {memo, useEffect, useRef, useState, type DragEvent} from 'react';
 import {
   BookDown,
   ChevronDown,
@@ -24,7 +24,13 @@ import type {
   RecentWorkspaceItem,
   WorkspaceInfo,
 } from '../bridge/types';
-import {BUILTIN_VIEWS, type BuiltinViewId} from '../types/studio';
+import {
+  BUILTIN_VIEWS,
+  type BuiltinViewId,
+  type DockRegionId,
+  type DockTabId,
+} from '../types/studio';
+import {parseDockDragPayload, type DockDragPayload} from './ToolDockRegion';
 
 export interface TopBarProps {
   workspace: WorkspaceInfo | null;
@@ -35,6 +41,7 @@ export interface TopBarProps {
   showLeft: boolean;
   showRight: boolean;
   showBottom: boolean;
+  activeDockDrag?: DockDragPayload | null;
   recentWorkspaces?: RecentWorkspaceItem[];
   canSwitchWorkspace?: boolean;
   onOpenNewProject?: () => void;
@@ -47,6 +54,8 @@ export interface TopBarProps {
   onToggleLeft: () => void;
   onToggleRight: () => void;
   onToggleBottom: () => void;
+  onDropTabToRegion?: (tabId: DockTabId, targetRegion: DockRegionId) => void;
+  onClearDockDrag?: () => void;
   onOpenView: (viewId: BuiltinViewId) => void;
   onOpenPack: () => void;
   onOpenQuickOpen: () => void;
@@ -63,6 +72,7 @@ export const TopBar = memo(function TopBar({
   showLeft,
   showRight,
   showBottom,
+  activeDockDrag = null,
   recentWorkspaces = [],
   canSwitchWorkspace = false,
   onOpenNewProject,
@@ -75,6 +85,8 @@ export const TopBar = memo(function TopBar({
   onToggleLeft,
   onToggleRight,
   onToggleBottom,
+  onDropTabToRegion,
+  onClearDockDrag,
   onOpenView,
   onOpenPack,
   onOpenQuickOpen,
@@ -82,6 +94,7 @@ export const TopBar = memo(function TopBar({
   onOpenDiagnostics,
 }: TopBarProps) {
   const [openMenuVisible, setOpenMenuVisible] = useState(false);
+  const [dropHoverRegion, setDropHoverRegion] = useState<DockRegionId | null>(null);
   const openMenuRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -101,6 +114,32 @@ export const TopBar = memo(function TopBar({
       window.removeEventListener('keydown', onKeyDown);
     };
   }, [openMenuVisible]);
+
+  useEffect(() => {
+    if (!activeDockDrag) setDropHoverRegion(null);
+  }, [activeDockDrag]);
+
+  const handleRegionBtnDragOver = (event: DragEvent<HTMLButtonElement>, targetRegion: DockRegionId) => {
+    if (!onDropTabToRegion) return;
+    const payload = parseDockDragPayload(event.dataTransfer, activeDockDrag);
+    if (!payload) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'move';
+    setDropHoverRegion(prev => (prev === targetRegion ? prev : targetRegion));
+  };
+
+  const handleRegionBtnDragLeave = (targetRegion: DockRegionId) => {
+    setDropHoverRegion(prev => (prev === targetRegion ? null : prev));
+  };
+
+  const handleRegionBtnDrop = (event: DragEvent<HTMLButtonElement>, targetRegion: DockRegionId) => {
+    setDropHoverRegion(null);
+    const payload = parseDockDragPayload(event.dataTransfer, activeDockDrag);
+    onClearDockDrag?.();
+    if (!payload || !onDropTabToRegion) return;
+    event.preventDefault();
+    onDropTabToRegion(payload.tabId, targetRegion);
+  };
 
   const isWebHost = capabilities?.hostKind === 'web';
   const modeLabel = !workspace
@@ -137,7 +176,6 @@ export const TopBar = memo(function TopBar({
       onOpenAuthorKit,
   );
   const showAuthorKitButton = capabilities?.canSyncAuthorKit !== false;
-  const showTerminalButton = capabilities?.canTerminal !== false;
 
   return (
     <header className="studio-topbar">
@@ -367,30 +405,43 @@ export const TopBar = memo(function TopBar({
         </button>
         <button
           type="button"
-          className={showLeft ? 'btn icon-btn btn-active' : 'btn icon-btn'}
+          className={showLeft ? 'btn icon-btn btn-active topbar-dock-drop-btn' : 'btn icon-btn topbar-dock-drop-btn'}
+          data-dock-toggle="left"
+          data-drop-target={dropHoverRegion === 'left' ? 'true' : undefined}
           onClick={onToggleLeft}
-          title="显示/隐藏左侧栏（Ctrl/Cmd+B）"
+          onDragOver={e => handleRegionBtnDragOver(e, 'left')}
+          onDragLeave={() => handleRegionBtnDragLeave('left')}
+          onDrop={e => handleRegionBtnDrop(e, 'left')}
+          title="显示/隐藏左侧栏（Ctrl/Cmd+B，支持拖入工具或终端标签）"
         >
           <PanelLeft size={14} />
         </button>
         <button
           type="button"
-          className={showRight ? 'btn icon-btn btn-active' : 'btn icon-btn'}
+          className={showRight ? 'btn icon-btn btn-active topbar-dock-drop-btn' : 'btn icon-btn topbar-dock-drop-btn'}
+          data-dock-toggle="right"
+          data-drop-target={dropHoverRegion === 'right' ? 'true' : undefined}
           onClick={onToggleRight}
-          title="显示/隐藏右侧栏（Ctrl/Cmd+I）"
+          onDragOver={e => handleRegionBtnDragOver(e, 'right')}
+          onDragLeave={() => handleRegionBtnDragLeave('right')}
+          onDrop={e => handleRegionBtnDrop(e, 'right')}
+          title="显示/隐藏右侧栏（Ctrl/Cmd+I，支持拖入工具或终端标签）"
         >
           <PanelRight size={14} />
         </button>
-        {showTerminalButton && (
-          <button
-            type="button"
-            className={showBottom ? 'btn icon-btn btn-active' : 'btn icon-btn'}
-            onClick={onToggleBottom}
-            title="显示/隐藏底部终端栏（Ctrl/Cmd+J）"
-          >
-            <PanelBottom size={14} />
-          </button>
-        )}
+        <button
+          type="button"
+          className={showBottom ? 'btn icon-btn btn-active topbar-dock-drop-btn' : 'btn icon-btn topbar-dock-drop-btn'}
+          data-dock-toggle="bottom"
+          data-drop-target={dropHoverRegion === 'bottom' ? 'true' : undefined}
+          onClick={onToggleBottom}
+          onDragOver={e => handleRegionBtnDragOver(e, 'bottom')}
+          onDragLeave={() => handleRegionBtnDragLeave('bottom')}
+          onDrop={e => handleRegionBtnDrop(e, 'bottom')}
+          title="显示/隐藏底部栏（Ctrl/Cmd+J，支持拖入工具或终端标签）"
+        >
+          <PanelBottom size={14} />
+        </button>
       </div>
     </header>
   );
