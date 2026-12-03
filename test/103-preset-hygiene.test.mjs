@@ -81,6 +81,14 @@ const EXPECTED_TAIL_IDS = [
   'ygg-thinking-guide',
 ];
 
+const TAIL_USER_IDS = [
+  'ygg-tail-anchor',
+  'ygg-length-auto',
+  'ygg-length-short',
+  'ygg-length-long',
+  'ygg-thinking-guide',
+];
+
 async function loadPreset() {
   const raw = await fs.readFile(PRESET_PATH, 'utf8');
   return {raw, data: JSON.parse(raw)};
@@ -130,7 +138,8 @@ test('YG-PRESET-01-1：JSON 合法性、顶层安全采样参数与零第三方�
     names_behavior: 0,
     stream_openai: true,
     use_sysprompt: false,
-    squash_system_messages: false,
+    new_chat_prompt: '',
+    squash_system_messages: true,
     continue_prefill: false,
     show_thoughts: true,
     reasoning_effort: 'auto',
@@ -180,7 +189,11 @@ test('YG-PRESET-01-2：prompts 与 prompt_order 严格 1:1 一致且结构合规
       assert.equal(item.system_prompt, true, `标准 Marker ${item.identifier} 必须设置 system_prompt: true`);
     } else {
       assert.notEqual(item.marker, true, `自定义条目 ${item.identifier} 不应为 marker`);
-      assert.equal(item.role, 'system', `自定义条目 ${item.identifier} 应为 role: "system"`);
+      assert.equal(
+        item.role,
+        TAIL_USER_IDS.includes(item.identifier) ? 'user' : 'system',
+        `自定义条目 ${item.identifier} 的 role 不符合尾部近因分区约定`,
+      );
       assert.equal(typeof item.content, 'string', `自定义条目 ${item.identifier} 应含字符串 content`);
       assert.equal(
         item.system_prompt,
@@ -188,6 +201,25 @@ test('YG-PRESET-01-2：prompts 与 prompt_order 严格 1:1 一致且结构合规
         `仅 main 与标准 Marker 为 system_prompt: true（条目 ${item.identifier}）`,
       );
     }
+  }
+
+  const promptById = new Map(data.prompts.map(item => [item.identifier, item]));
+  const chatHistoryIdx = orderIds.indexOf('chatHistory');
+  const tailContentIds = orderIds.filter(
+    (id, idx) => !markerSet.has(id) && idx > chatHistoryIdx && !id.startsWith('ygg-sep-'),
+  );
+  assert.equal(chatHistoryIdx >= 0, true, 'prompt_order 必须包含 chatHistory');
+  assert.deepEqual(
+    tailContentIds,
+    TAIL_USER_IDS,
+    'chatHistory 之后的实质内容条目必须恰为 5 条尾部近因模块',
+  );
+  for (const id of TAIL_USER_IDS) {
+    assert.equal(promptById.get(id)?.role, 'user', `尾部近因条目 ${id} 必须为 role: "user"`);
+  }
+  for (const item of data.prompts) {
+    if (markerSet.has(item.identifier) || TAIL_USER_IDS.includes(item.identifier)) continue;
+    assert.equal(item.role, 'system', `静态前缀、说明与分隔条 ${item.identifier} 必须为 role: "system"`);
   }
 });
 
@@ -294,6 +326,10 @@ test('YG-PRESET-01-4：默认启用严格限于 7 条核心模块、总字数 28
   assert.match(readmeContent, /剧情导向.*节奏.*对白.*人称.*文风.*尺度.*语言.*字数/u, 'ygg-readme 应列出全部 8 组单选分组');
   assert.match(readmeContent, /不含空占位/u, 'ygg-readme 应注明不含空占位条目');
   assert.match(readmeContent, /不捆绑正则/u, 'ygg-readme 应注明不捆绑正则');
+  assert.match(readmeContent, /提示词后处理/u, 'ygg-readme 应提示反代渠道的提示词后处理设置');
+  assert.match(readmeContent, /半严格（无工具）/u, 'ygg-readme 应给出「半严格（无工具）」后处理选项');
+  assert.match(readmeContent, /合并连续角色/u, 'ygg-readme 应给出「合并连续角色」后处理选项');
+  assert.match(readmeContent, /开始本局[^。]*封卷/u, 'ygg-readme 应提示先在开局面板封卷再对话');
 
   const actualSeps = data.prompts.filter(item => item.identifier.startsWith('ygg-sep-')).map(item => item.identifier);
   assert.deepEqual(actualSeps, SEPARATORS, '视觉分隔条列表应与规范一致');
@@ -541,6 +577,9 @@ test('YG-PRESET-03-4：presets/README.md 零断链、零禁用词/隐私泄露�
   }
   for (const token of ['剧情导向：紧跟剧情', '剧情导向：自由探索', '顺接玩家动作', '纯享主线', '自由沙盒', '群像细写', '后台独立记账']) {
     assert.ok(readme.includes(token), `presets/README.md 应涵盖「${token}」`);
+  }
+  for (const token of ['squash_system_messages', '提示词后处理', '半严格（无工具）', '合并连续角色', '开始本局', '封卷', '防标记', '越狱混淆']) {
+    assert.ok(readme.includes(token), `presets/README.md 应涵盖渠道兼容与排障提示「${token}」`);
   }
 
   for (const term of ['原著', '完整检查', '孤立事件']) {

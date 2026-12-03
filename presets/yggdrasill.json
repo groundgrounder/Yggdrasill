@@ -14,7 +14,7 @@
     "names_behavior": 0,
     "send_if_empty": "",
     "impersonation_prompt": "[Write your next reply from the point of view of {{user}}, using the chat history so far as a guideline for the writing style of {{user}}. Don't write as {{char}} or system. Don't describe actions of {{char}}.]",
-    "new_chat_prompt": "[Start a new Chat]",
+    "new_chat_prompt": "",
     "new_group_chat_prompt": "[Start a new group chat. Group members: {{group}}]",
     "new_example_chat_prompt": "[Example Chat]",
     "continue_nudge_prompt": "[Continue your last message without repeating its original content.]",
@@ -30,7 +30,7 @@
             "name": "说明（保持关闭）",
             "system_prompt": false,
             "role": "system",
-            "content": "本预设为世界树可选开箱预设，本说明条请保持关闭。\n默认仅开启 7 条核心提示：静态前缀 5 条（主提示：叙述者、事实防剧透、玩家主权、角色自主、自然白描）与尾部近因 2 条（尾部稳态锚点、字数：自适应）。\n「互动微调」「去八股」「附加」内各项可按需单独开启（开启「顺接玩家动作」时请关闭「玩家主权」以防规则冲突）；单选分组（剧情导向、节奏、对白、人称、文风、尺度、语言、字数）每组最多选一项，剧情导向默认全关即平衡推进。\n本预设不含空占位条目，所有关闭项及分组分隔条均不进入上下文，零 token 占用。\n本预设不捆绑正则，正文保持纯剧情输出，适配世界树后台独立记账机制。"
+            "content": "本预设为世界树可选开箱预设，本说明条请保持关闭。\n默认仅开启 7 条核心提示：静态前缀 5 条（主提示：叙述者、事实防剧透、玩家主权、角色自主、自然白描）与尾部近因 2 条（尾部稳态锚点、字数：自适应）。\n「互动微调」「去八股」「附加」内各项可按需单独开启（开启「顺接玩家动作」时请关闭「玩家主权」以防规则冲突）；单选分组（剧情导向、节奏、对白、人称、文风、尺度、语言、字数）每组最多选一项，剧情导向默认全关即平衡推进。\n本预设不含空占位条目，所有关闭项及分组分隔条均不进入上下文，零 token 占用。\n本预设不捆绑正则，正文保持纯剧情输出，适配世界树后台独立记账机制。\n使用 Gemini、Claude 或自定义 OpenAI 兼容反代渠道时，如遇拒答或设定未生效，建议在酒馆「API 连接 → 提示词后处理」选择「半严格（无工具）」或「合并连续角色」。新开对话请先在开局面板点击「开始本局」封卷后再发言，可点「本轮上下文」核对已注入内容。"
         },
         {
             "identifier": "main",
@@ -357,7 +357,7 @@
             "identifier": "ygg-tail-anchor",
             "name": "尾部稳态锚点",
             "system_prompt": false,
-            "role": "system",
+            "role": "user",
             "content": "紧接最新一轮玩家输入续写纯剧情正文，严守此刻 <世界状态>、在场人物与玩家主权，不代写玩家决定，不附带额外元信息。"
         },
         {
@@ -371,21 +371,21 @@
             "identifier": "ygg-length-auto",
             "name": "字数：自适应",
             "system_prompt": false,
-            "role": "system",
+            "role": "user",
             "content": "篇幅随场面密度自然伸缩，常规约 800–1500 字。简短对答利落收束，关键冲突或转折适度展开，以信息饱满为先。"
         },
         {
             "identifier": "ygg-length-short",
             "name": "字数：精短",
             "system_prompt": false,
-            "role": "system",
+            "role": "user",
             "content": "将本段正文收束在 400–800 字左右，紧凑利落，抓住最关键的一幕即可。"
         },
         {
             "identifier": "ygg-length-long",
             "name": "字数：详写",
             "system_prompt": false,
-            "role": "system",
+            "role": "user",
             "content": "将本段正文展开至 1800–3000 字左右，充分铺陈现场细节、对话层次与氛围流转，保持节奏紧凑不注水。"
         },
         {
@@ -399,7 +399,7 @@
             "identifier": "ygg-thinking-guide",
             "name": "原生思考核对",
             "system_prompt": false,
-            "role": "system",
+            "role": "user",
             "content": "仅用于支持原生思考通道的模型：落笔前在原生思考区简核当前时间地点与在场人物、玩家主权与知情边界、剧情导向或自由回应的落点。思考过程完全留在原生通道，正文只输出纯故事内容。"
         }
     ],
@@ -633,7 +633,7 @@
     "assistant_prefill": "",
     "assistant_impersonation": "",
     "use_sysprompt": false,
-    "squash_system_messages": false,
+    "squash_system_messages": true,
     "media_inlining": true,
     "inline_image_quality": "auto",
     "continue_prefill": false,
