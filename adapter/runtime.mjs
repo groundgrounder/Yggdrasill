@@ -31,6 +31,9 @@ import {createUpgradeFlow} from './upgrade.mjs';
 import {keeperSettings, appearanceSettings, saveAppearance, showSettings, permissionFailure, createOpeningStorage} from './settings.mjs';
 import {stripCommands, extractStoryText, extractUserText, fromText} from './commands-parser.mjs';
 import {registerAdapterEvents, createTimeLoopFlow, createForeshadowFlow} from './events.mjs';
+import {createCanonizeFlow} from './canonize-flow.mjs';
+import {canonizeDialogNode} from './canonize-ui.mjs';
+import {repackCardInMemory} from './repack.mjs';
 import bundle from './bundle.generated.json' with {type: 'json'};
 
 const KEY = RECORD_KEY, INJECT_ID = 'yggdrasill-context';
@@ -73,8 +76,8 @@ const messages = () => getLastMessageId() < 0 ? [] : getChatMessages('0-' + getL
 
 // 运行状态集中在一个对象里：状态视图与开局流程只读取这里，不再各自持有副本。
 const session = {integrity: null, upgrade: null, compatNotified: false, permission: null, last: null,
-  openingPending: false, openingOpen: false, openingPopup: null, repairPopup: null, timeLoopPopup: null, openingClosingForChat: false,
-  openingSelfEdit: null, openingSubmitting: null, openingSubmitToken: 0, keepingFloor: null, dynamicOpening0: null};
+  openingPending: false, openingOpen: false, openingPopup: null, repairPopup: null, timeLoopPopup: null, canonizePopup: null,
+  openingClosingForChat: false, openingSelfEdit: null, openingSubmitting: null, openingSubmitToken: 0, keepingFloor: null, dynamicOpening0: null};
 let epoch = 0, taskSequence = 0;
 const latestTask = new Map();
 
@@ -583,11 +586,17 @@ const foreshadowFlow = createForeshadowFlow({
   protocol, history, session, messages, recordOf, checkCompatRecord, isGeneratingOrEmptyTail,
   invalidateTasks, taskFor, enqueue, store, refresh,
 });
+const canonizeFlow = createCanonizeFlow({
+  bundle, manifest, catalog, decl, protocol, messages, chatId, keeperSettings,
+  callKeeper, parseJson, popup: modalPopup, dialogNode: canonizeDialogNode, toastr,
+  session, isKeeping: () => keeping, isGeneratingOrEmptyTail,
+});
 
 registerAdapterEvents({
   INJECT_ID, manifest, bundle, protocol, view, worldTree, worldTreeReveal, renderWorldTree,
   timeLoopPanel: state => timeLoopFlow.panelProps(state),
   foreshadowPanel: foreshadowFlow,
+  canonizeFlow,
   history, session, messages, invalidateTasks, enqueue,
   checkPermission, isGeneratingOrEmptyTail, stopHostGeneration, isKeeping: () => keeping, bookkeeping, debugging,
   refresh, refreshOpening0, isDynamicOpening, replayFrom, rekeepFloor, openRepair, init, checkCompatRecord,
@@ -602,7 +611,7 @@ if (typeof globalThis.__YGG_PLAYTEST_HOOK__ === 'function') {
   globalThis.__YGG_PLAYTEST_HOOK__(Object.freeze({
     bundle, manifest, loaded, decl, catalog, settings, protocol, router, quietRouter, keeper, worldTree, view,
     createView, createWorldTreeView, renderWorldTree, applyTimeLoopAction, timeLoopFlow, createTimeLoopFlow,
-    foreshadowFlow, createForeshadowFlow,
+    foreshadowFlow, createForeshadowFlow, canonizeFlow, createCanonizeFlow, canonizeDialogNode, repackCardInMemory,
     panelNode, checkpointDialogNode, rollbackDialogNode,
     createOpeningDraft, openingNode, runKeeperLoop, buildKeepRecord, repairRecord, callKeeper, generateOpening, resolveOpeningStream,
     parseJson, applyCommands, route, renderContext, stringifyYaml, createCalendar, evaluateCondition, conditionReferences, seal,

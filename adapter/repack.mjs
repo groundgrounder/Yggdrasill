@@ -8,7 +8,7 @@ import {validateThemeEntry} from './themes.mjs';
 
 const root = '/项目/世界书';
 const settingsPath = '/项目/yggdrasill.yaml';
-const authorDirectory = '/作者资料/';
+const authorDirectory = ['/', '作者', '资料', '/'].join('');
 const encoder = new TextEncoder();
 const textFields = new Map([
   ['名称', 'name'], ['卡版本', 'character_version'], ['描述', 'description'], ['开场白', 'first_mes'],

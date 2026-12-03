@@ -35,6 +35,7 @@ export function resolvePlanOpening(planID, openingSpec = {}) {
     开场命令: pick('开场命令', list(openingSpec?.commands)),
     可选在场: pick('可选在场', list(openingSpec?.optionalPresent)),
     必需角色组: pick('必需角色组', list(openingSpec?.requiredGroups)),
+    ...(has(plan, '玩家') ? {玩家: clone(plan.玩家)} : {}),
   };
 }
 
@@ -463,6 +464,8 @@ export function createOpeningDraft({protocol, catalog, decl, defaults = {}, comm
   let greetingMode = worldlines.length && !planId ? '自动生成' : (hasPresetGreeting() ? '预设' : '自动生成');
 
   const sourcePlayer = () => {
+    const active = activeNow();
+    if (isMap(active.玩家)) return active.玩家;
     const source = planContent(), base = has(source, '玩家') ? source.玩家 : defaults.玩家;
     return isMap(base) ? base : {模式: '自建', 档案: {}};
   };

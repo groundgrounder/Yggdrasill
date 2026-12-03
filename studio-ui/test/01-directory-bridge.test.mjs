@@ -197,7 +197,7 @@ test('目录模式（雾港临时副本）：全链路读写、409并发冲突�
     assert.equal(packed.data.outputPath, packOut);
     assert.ok(packed.data.scriptChars > 1000);
     assert.ok(packed.data.worldbookFiles > 0);
-    assert.equal(packed.data.programFiles, 41);
+    assert.equal(packed.data.programFiles, 64);
     assert.ok(packed.data.manifest.兼容程序.includes(fakeCompat));
 
     const unpacked = await apiPost(srv.url, token, '/api/unpack', {

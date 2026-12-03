@@ -219,6 +219,7 @@ export function registerAdapterEvents({
   renderWorldTree = null,
   timeLoopPanel = null,
   foreshadowPanel = null,
+  canonizeFlow = null,
   history,
   session,
   messages,
@@ -444,7 +445,7 @@ export function registerAdapterEvents({
     history.clearCache();
     if (wasSubmitting) status.renderFloors();
     return enqueue(async () => {
-      for (const key of ['openingPopup', 'repairPopup', 'timeLoopPopup']) {
+      for (const key of ['openingPopup', 'repairPopup', 'timeLoopPopup', 'canonizePopup']) {
         if (!session[key]) continue;
         session.openingClosingForChat = true;
         try { await session[key].completeCancelled(); } catch {}
@@ -493,7 +494,13 @@ export function registerAdapterEvents({
       : null;
     const timeLoop = typeof timeLoopPanel === 'function' ? timeLoopPanel(state) : null;
     const foreshadow = foreshadowPanel?.panelProps?.() ?? null;
-    const panelOptions = {worldTree: treeRenderer, ...(timeLoop ? {timeLoop} : {}), ...(foreshadow ? {foreshadow} : {})};
+    const canonize = typeof canonizeFlow?.open === 'function' ? () => canonizeFlow.open() : null;
+    const panelOptions = {
+      worldTree: treeRenderer,
+      ...(timeLoop ? {timeLoop} : {}),
+      ...(foreshadow ? {foreshadow} : {}),
+      ...(canonize ? {canonize} : {}),
+    };
     if (!debugging()) return status.showSections('本局', view.player(state), panelOptions);
     const floors = messages().map(message => ({楼号: message.message_id, 角色: message.role, 记录: recordOf(message)}))
       .filter(item => item.角色 === 'assistant' && checkCompatRecord(item.记录, messages()[item.楼号]).ok);

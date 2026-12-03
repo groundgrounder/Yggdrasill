@@ -38,6 +38,7 @@ export async function createTempPackRepo(t, prefix = 'ygg-pack-repo-') {
   const tmpRepo = await fs.mkdtemp(path.join(os.tmpdir(), prefix));
   t.after(() => fs.rm(tmpRepo, {recursive: true, force: true}));
   await fs.cp(path.join(project, 'core'), path.join(tmpRepo, 'core'), {recursive: true});
+  await fs.cp(path.join(project, 'checker'), path.join(tmpRepo, 'checker'), {recursive: true});
   await fs.cp(path.join(project, 'templates'), path.join(tmpRepo, 'templates'), {recursive: true});
   await fs.copyFile(path.join(project, 'package.json'), path.join(tmpRepo, 'package.json'));
   await fs.mkdir(path.join(tmpRepo, 'adapter'), {recursive: true});

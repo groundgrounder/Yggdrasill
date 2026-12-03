@@ -577,6 +577,9 @@ export function buildFaceYaml(card, bundle) {
         if (Array.isArray(resolved.必需角色组) && !deepEqual(resolved.必需角色组, topRequired)) {
           entry.必需角色组 = resolved.必需角色组;
         }
+        if (isPlainObject(resolved.玩家) && !deepEqual(resolved.玩家, bundle.opening?.玩家)) {
+          entry.玩家 = resolved.玩家;
+        }
         byPlan[planId] = entry;
       }
       if (Object.keys(byPlan).length > 0) {

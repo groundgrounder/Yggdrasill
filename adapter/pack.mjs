@@ -44,7 +44,7 @@ const commandList = (value, label = '开场命令') => {
   return value;
 };
 const overlap = (left, right) => left.find(id => right.includes(id)) ?? null;
-const PLAN_FIELDS = ['开场白', '开场命令', '可选在场', '必需角色组'];
+const PLAN_FIELDS = ['开场白', '开场命令', '可选在场', '必需角色组', '玩家'];
 const utf8Decoder = new TextDecoder('utf-8', {fatal: true, ignoreBOM: true});
 
 async function lstatOrNull(target) {
@@ -211,6 +211,9 @@ export async function packCard({
       if (entry.开场白.includes('<命令>') || entry.开场白.includes('</命令>'))
         throw new PackError(`按方案“${id}”的开场白不得包含 <命令> 块`);
     }
+    if (Object.hasOwn(entry, '玩家') && !isMap(entry.玩家)) {
+      throw new PackError(`卡面字段“按方案.${id}.玩家”须为映射`);
+    }
     commandList(entry.开场命令, `按方案“${id}”开场命令`);
     const optionalPresent = textList(entry.可选在场, `按方案.${id}.可选在场`);
     const requiredGroups = textList(entry.必需角色组, `按方案.${id}.必需角色组`);
@@ -263,6 +266,7 @@ export async function packCard({
       开场命令: Object.hasOwn(entry, '开场命令') ? [...entry.开场命令] : [...topCommands],
       可选在场: Object.hasOwn(entry, '可选在场') ? [...entry.可选在场] : [...topOptionalPresent],
       必需角色组: Object.hasOwn(entry, '必需角色组') ? [...entry.必需角色组] : [...topRequiredGroups],
+      ...(Object.hasOwn(entry, '玩家') ? {玩家: structuredClone(entry.玩家)} : {}),
     };
     checkGroups(resolved.可选在场, `按方案.${id}.可选在场`);
     checkGroups(resolved.必需角色组, `按方案.${id}.必需角色组`);
@@ -306,18 +310,19 @@ export async function packCard({
     }
   };
   dryRun('', face.开局, topCommands, topOptionalPresent);
-  // 方案干跑采用与开局草稿相同的优先级：方案字段覆盖卡面初值，而不是反过来。
-  const planConfig = plan => {
+  // 方案干跑采用与开局草稿相同的优先级：方案字段覆盖卡面初值，按方案.玩家覆盖方案默认玩家。
+  const planConfig = (plan, entry) => {
     const config = {...face.开局}, source = isMap(plan.内容) ? plan.内容 : {};
     for (const key of ['世界线', '开局时间', '角色组', '玩家', '历史选择'])
       if (Object.hasOwn(source, key)) config[key] = source[key];
+    if (isMap(entry?.玩家)) config.玩家 = entry.玩家;
     config.方案 = plan.id;
     return config;
   };
   for (const plan of catalog.openingPlans) {
     const entry = planOpenings[plan.id];
     if (!entry) continue;
-    dryRun(`方案“${plan.id}”`, planConfig(plan), entry.开场命令, entry.可选在场);
+    dryRun(`方案“${plan.id}”`, planConfig(plan, entry), entry.开场命令, entry.可选在场);
   }
 
   // 方案开场白按世界书中的方案顺序导出并去重；与主开场白相同的方案不进入 alternate_greetings。

@@ -17,6 +17,7 @@ import {createView, floorZeroBaseline} from './view.mjs';
 import {createWorldTreeView} from './tree-view.mjs';
 import {createTimeLoopFlow} from './events.mjs';
 import {assessWorldbookCompat} from './upgrade.mjs';
+import {unpackCardFromBuffer} from './unpack.mjs';
 import bundle from './bundle.generated.json' with {type: 'json'};
 
 const face = parseYaml(await fs.readFile(new URL('../test/fixtures/雾港/卡面.yaml', import.meta.url), 'utf8'));
@@ -3880,4 +3881,92 @@ console.log('49 YG-DYN-02B：动态伏笔与动态事件地点/关键词记账�
     await restoreChat();
   }
   console.log('50 YG-FIX-13：动态开场白优先走 generate() 套用预设、stream_openai 跟随、quiet 防重入 vs 抢发拦截、纯思考块拒收、装饰块原样落盘+只读清洗记账及无 generate 降级 generateRaw 全通过');
+}
+
+// ---------- 51. YG-CANON-02：本局面板顶栏「合流导出」入口 + 模式 A 续章合流导出与静态回读 ----------
+{
+  assert.ok(playtestHook && typeof playtestHook.createCanonizeFlow === 'function'
+    && typeof playtestHook.canonizeDialogNode === 'function'
+    && typeof playtestHook.repackCardInMemory === 'function'
+    && playtestHook.canonizeFlow, '段51 __YGG_PLAYTEST_HOOK__ 须暴露合流导出相关接口');
+  for (const name of ['canonize-flow', 'canonize-ui', 'repack', 'bundle-locator']) {
+    assert.ok(programPaths.includes(`adapter/${name}.mjs`), `清单程序文件须包含 adapter/${name}.mjs`);
+  }
+
+  // 确认本局面板顶栏存在「合流导出」按钮且不增加第 6 个主按钮
+  const popupsBefore51 = popupNodes.length;
+  await emit('button:本局');
+  assert.ok(popupNodes.length > popupsBefore51, '段51 点击「本局」应弹出本局面板');
+  const panel51 = popupNodes.at(-1);
+  const canonizeEntryBtn = find(panel51, item => item.tag === '<button>' && item.attrs?.['data-ygg-action'] === 'canonize-export');
+  assert.ok(canonizeEntryBtn, '段51 「本局」面板顶栏必须包含 data-ygg-action="canonize-export" 入口按钮');
+  assert.match(canonizeEntryBtn.text(), /合流导出/);
+
+  // 构造带合法静态 bundle 字面量的宿主当前卡并驱动模式 A 极速续章导出 + 静态解包回读
+  const mockCardScript51 = `// adapter/bundle.generated.json\nvar bundle_generated_default = ${JSON.stringify(bundle)};\n`;
+  const mockHostCard51 = {
+    spec: 'chara_card_v2',
+    spec_version: '2.0',
+    name: face.名称,
+    description: face.描述,
+    first_mes: face.开场白,
+    avatar: '雾港.png',
+    data: {
+      name: face.名称,
+      description: face.描述,
+      first_mes: face.开场白,
+      character_version: face.卡版本,
+      alternate_greetings: [],
+      extensions: {
+        tavern_helper: {
+          scripts: [{id: bundle.权限.脚本ID, name: '世界树', enabled: true, content: mockCardScript51}],
+        },
+      },
+    },
+  };
+  const hostCardSnapshot51 = JSON.stringify(mockHostCard51);
+  const downloads51 = [];
+  const memStorage51 = new Map();
+  const storageStub51 = {
+    getItem: key => (memStorage51.has(key) ? memStorage51.get(key) : null),
+    setItem: (key, val) => { memStorage51.set(key, String(val)); },
+    removeItem: key => { memStorage51.delete(key); },
+  };
+  const smokeCanonizeFlow = playtestHook.createCanonizeFlow({
+    bundle: playtestHook.bundle,
+    manifest: playtestHook.manifest,
+    catalog: playtestHook.catalog,
+    decl: playtestHook.decl,
+    protocol: playtestHook.protocol,
+    messages: () => getChatMessages('0-' + getLastMessageId()),
+    chatId: () => activeChatId,
+    keeperSettings: () => globals['世界树·记账'] ?? {},
+    callKeeper: playtestHook.callKeeper,
+    parseJson: playtestHook.parseJson,
+    popup: modalPopup,
+    dialogNode: playtestHook.canonizeDialogNode,
+    toastr,
+    readCurrentCard: () => ({ok: true, card: mockHostCard51, bundle: playtestHook.bundle, avatar: mockHostCard51.avatar}),
+    fetchAvatarPng: async () => null,
+    downloadFile: (filename, payload, mimeType) => { downloads51.push({filename, payload, mimeType}); },
+    storage: storageStub51,
+  });
+
+  const dialog51 = playtestHook.canonizeDialogNode(smokeCanonizeFlow);
+  assert.ok(find(dialog51.node, item => item.attrs?.['data-ygg-mode'] === 'A'), '段51 合流弹窗应包含模式 A 切换卡');
+  assert.ok(find(dialog51.node, item => item.attrs?.['data-ygg-mode'] === 'B'), '段51 合流弹窗应包含模式 B 切换卡');
+  const previewRes51 = await dialog51.actions.previewModeA();
+  assert.equal(previewRes51.ok, true, `段51 模式 A 预览应通过：${previewRes51.message ?? previewRes51.repairPromptSummary}`);
+  const exportRes51 = await dialog51.actions.exportModeA();
+  assert.equal(exportRes51.ok, true, `段51 模式 A 导出应成功：${exportRes51.message ?? exportRes51.repairPromptSummary}`);
+  assert.equal(exportRes51.format, 'json', '段51 无头像时应自动降级导出 JSON');
+  assert.equal(exportRes51.downgradedFromPng, true);
+  assert.equal(downloads51.length, 1);
+  assert.equal(JSON.stringify(mockHostCard51), hostCardSnapshot51, '段51 合流导出绝不得原地修改当前角色卡');
+
+  const unpacked51 = unpackCardFromBuffer(Buffer.from(downloads51[0].payload, 'utf8'));
+  assert.equal(unpacked51.manifest.程序指纹, playtestHook.manifest.程序指纹, '段51 衍生新卡应保持原程序指纹不变');
+  assert.notEqual(unpacked51.manifest.世界书哈希, playtestHook.manifest.世界书哈希, '段51 衍生新卡世界书哈希应更新');
+  assert.ok(Object.hasOwn(unpacked51.bundle.planOpenings, exportRes51.planID), '段51 衍生新卡应包含新续章开局方案');
+  console.log(`51 YG-CANON-02：本局面板顶栏「合流导出」入口就位，模式 A 续章预览/换核导出（${exportRes51.filename}，方案 ${exportRes51.planID}）与 unpack 静态回读全通过`);
 }

@@ -427,7 +427,7 @@ test('A2-3 WebBridge 全能力端到端：内置三国、编辑与诊断、内�
   assert.equal(packRes.ok, true);
   assert.equal(packRes.outputPath, '三国演义·第一至三回.json');
   assert.ok(packRes.bytes > 100_000);
-  assert.equal(packRes.programFiles, 41);
+  assert.equal(packRes.programFiles, 64);
   assert.equal(downloads.length, 1);
   assert.equal(downloads[0].fileName, '三国演义·第一至三回.json');
   assert.equal(downloads[0].content.includes('/作者资料/'), false, '打包卡不得泄露 /作者资料/');

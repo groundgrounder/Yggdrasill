@@ -2,6 +2,7 @@
 // 颜色都取酒馆主题的变量，换主题时随之变化；全量兼容极简 DOM 桩（仅用白名单方法）。
 import {isDynamicOpening} from './opening.mjs';
 import {TREE_CSS} from './tree-ui.mjs';
+import {CANONIZE_CSS} from './canonize-ui.mjs';
 import {floorZeroBaseline} from './view.mjs';
 import {
   BUILTIN_THEMES, DEFAULT_APPEARANCE, resolveAppearance, buildThemeCss,
@@ -596,7 +597,7 @@ export function installStyle(appearance = null, cardThemes = []) {
       ? appearance
       : resolveAppearance(appearance, cardThemes);
   }
-  const fullCss = `${CSS}\n${TREE_CSS}\n${buildThemeCss(activeAppearance)}`;
+  const fullCss = `${CSS}\n${TREE_CSS}\n${CANONIZE_CSS}\n${buildThemeCss(activeAppearance)}`;
   $(`#${STYLE_ID}`).remove();
   $('head').append($('<style>').attr('id', STYLE_ID).text(fullCss));
   $(`#${CUSTOM_STYLE_ID}`).remove();
@@ -872,10 +873,11 @@ export function timeLoopBarNode(timeLoop) {
   );
 }
 
-export function panelNode(title, sections = [], {worldTree = null, timeLoop = null, foreshadow = null} = {}) {
+export function panelNode(title, sections = [], {worldTree = null, timeLoop = null, foreshadow = null, canonize = null} = {}) {
   const list = Array.isArray(sections) ? sections : [];
   const hasNow = list[0]?.标题 === '此刻';
   const hasWorldTree = typeof worldTree === 'function';
+  const hasCanonize = typeof canonize === 'function';
   const timeLoopEl = timeLoop && typeof timeLoop === 'object' ? timeLoopBarNode(timeLoop) : null;
   const rest = hasNow ? list.slice(1) : list;
   const historySections = hasNow ? rest.filter(s => HISTORY_TITLES.has(s.标题)) : [];
@@ -887,6 +889,14 @@ export function panelNode(title, sections = [], {worldTree = null, timeLoop = nu
   const metaPills = [];
   if (hasNow && historySections.length) {
     metaPills.push($('<span>').addClass('ygg-head-pill').text(`经历 ${historyCount} 件`));
+  }
+  if (hasCanonize) {
+    const canonizeBtn = $('<button>')
+      .attr({type: 'button', 'data-ygg-action': 'canonize-export'})
+      .addClass('menu_button ygg-head-btn')
+      .append(icon('upgrade'), $('<span>').text('合流导出'))
+      .on('click', event => { event?.preventDefault?.(); return canonize(); });
+    metaPills.push(canonizeBtn);
   }
   const head = $('<div>').addClass('ygg-panel-head').append(
     $('<div>').addClass('ygg-panel-brand').append(icon('tree', true), $('<h3>').text(title)),

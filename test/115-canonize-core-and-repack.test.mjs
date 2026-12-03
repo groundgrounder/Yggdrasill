@@ -3,7 +3,7 @@ import zlib from 'node:zlib';
 import {build} from 'esbuild';
 import {assert, createTempPackRepo, example, fs, path, project, test} from './helpers.mjs';
 import {locateBundleLiteralSpan} from '../adapter/bundle-locator.mjs';
-import {collectWorldbook, digestEntries, importSpecifiers} from '../adapter/manifest.mjs';
+import {collectProgram, collectWorldbook, digestEntries, importSpecifiers} from '../adapter/manifest.mjs';
 import {createMemFs, memPath} from '../adapter/memfs.mjs';
 import {adaptOpeningCommands} from '../adapter/opening.mjs';
 import {packCard} from '../adapter/pack.mjs';
@@ -24,7 +24,7 @@ import {base64ToUtf8, crc32, digestWorldbookEntries, embedCardInPng, sha256Hex, 
 import {parseYaml} from '../core/yaml.mjs';
 
 const root = '/项目/世界书';
-const programFingerprint = 'bcd19f81e429687c9af54871b154dc47a034d000e2ec3fbaada0cfcb21fc72ac';
+const programFingerprint = digestEntries(await collectProgram(project));
 const baselineHashes = [
   '31745ccbec62ec3a775c33ff64cff7f72030aa3b0bd6325072a8cca8dba5988e',
   'd06f60d8af660763eee19d67fb80e3dbbfdcd63d7c32aa63c94ce6a0938dc8a1',
@@ -493,7 +493,7 @@ test('A5 真实打包卡叠加双模式补丁，原地替换后 JSON 与大卡 P
     for (const key of ['程序文件', '程序指纹', '程序版本', '记录格式', '兼容程序'])
       assert.deepEqual(unpacked.manifest[key], original.manifest[key]);
     for (const key of ['权限', 'templates', 'themes']) assert.deepEqual(unpacked.bundle[key], original.bundle[key]);
-    assert.equal(unpacked.manifest.程序文件.length, 41);
+    assert.equal(unpacked.manifest.程序文件.length, 64);
     assert.equal(unpacked.manifest.程序指纹, programFingerprint);
     assert.equal(original.manifest.世界书哈希, baselineHashes[0]);
     const entries = Object.entries(files).map(([路径, text]) => ({路径, SHA256: digest(text), 长度: Buffer.byteLength(text)}));
