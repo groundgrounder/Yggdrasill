@@ -3255,3 +3255,265 @@ pre.code-block {
   max-height: none;
   min-height: 0;
 }
+
+/* 编辑器诊断步进与工具栏微调 */
+.editor-diag-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.editor-stepper-btn {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+}
+
+/* Ctrl+P 快速打开增强 */
+.quick-open-list {
+  max-height: 380px;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.quick-open-row {
+  align-items: center;
+}
+
+.quick-open-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 5px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 600;
+  flex-shrink: 0;
+  background: var(--bg-hover);
+  color: var(--text-muted);
+}
+
+.quick-open-badge.kind-view {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.quick-open-badge.kind-event {
+  background: rgba(125, 184, 240, 0.16);
+  color: var(--info);
+}
+
+.quick-open-badge.kind-group {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+
+.quick-open-badge.kind-chain {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.quick-open-sub {
+  font-size: 11px;
+  max-width: 52%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* What-If 与上下文预览紧凑搜索选择器 */
+.picker-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.picker-count {
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.picker-search-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.picker-search-icon {
+  position: absolute;
+  left: 8px;
+  color: var(--text-faint);
+  pointer-events: none;
+}
+
+.picker-search-input {
+  padding-left: 26px;
+  font-size: 12px;
+}
+
+.compact-clear-btn {
+  padding: 2px 6px;
+  font-size: 11px;
+  height: auto;
+}
+
+.compact-selected-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--bg-surface);
+  max-height: 76px;
+  overflow-y: auto;
+}
+
+.compact-selected-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.compact-chip-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  background: transparent;
+  color: inherit;
+  padding: 0;
+  cursor: pointer;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.compact-role-picker-list {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  gap: 5px;
+  max-height: 152px;
+  overflow-y: auto;
+  padding: 7px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-input);
+}
+
+.compact-role-chip {
+  padding: 3px 8px;
+  font-size: 12px;
+  gap: 5px;
+}
+
+/* 诊断面板分组与发往终端动作 */
+.dock-diagnostics-controls-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.dock-diagnostics-export-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.dock-diagnostics-item-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.dock-diagnostics-rule {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dock-diagnostics-item-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+  opacity: 0.72;
+  transition: opacity 0.12s ease;
+}
+
+.dock-diagnostics-item:hover .dock-diagnostics-item-actions,
+.dock-diagnostics-item:focus-within .dock-diagnostics-item-actions {
+  opacity: 1;
+}
+
+.dock-diag-mini-btn {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+}
+
+.dock-diagnostics-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.dock-diagnostics-group {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  overflow: hidden;
+}
+
+.dock-diagnostics-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 9px;
+  border: none;
+  background: var(--bg-elevated);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.dock-diagnostics-group-head:hover {
+  background: var(--bg-hover);
+}
+
+.dock-diagnostics-group-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dock-diagnostics-group-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.dock-diagnostics-group-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 7px;
+  border-top: 1px solid var(--border);
+}

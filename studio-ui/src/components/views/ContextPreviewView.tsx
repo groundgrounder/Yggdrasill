@@ -1,29 +1,60 @@
 import {useMemo, useState} from 'react';
-import {ChevronDown, ChevronRight, Play} from 'lucide-react';
+import {ChevronDown, ChevronRight, Play, RotateCcw, Search, X} from 'lucide-react';
 import {useStudioBridge} from '../../bridge/context';
-import type {ContextPreviewResult, ViewSnapshot} from '../../bridge/types';
+import type {ContextPreviewResult, FileEntry, ViewSnapshot} from '../../bridge/types';
+import {extractWorldlineIds, filterGroupsByQuery} from '../../utils/worldlineOptions';
 
 export interface ContextPreviewViewProps {
   snapshot: ViewSnapshot | null;
+  files?: ReadonlyArray<FileEntry>;
 }
 
-export function ContextPreviewView({snapshot}: ContextPreviewViewProps) {
+export function ContextPreviewView({snapshot, files = []}: ContextPreviewViewProps) {
   const bridge = useStudioBridge();
   const [planId, setPlanId] = useState('');
+  const [worldline, setWorldline] = useState('');
   const [openingTime, setOpeningTime] = useState('');
   const [location, setLocation] = useState('');
   const [scene, setScene] = useState('');
   const [present, setPresent] = useState<string[]>([]);
+  const [presentQuery, setPresentQuery] = useState('');
   const [messageText, setMessageText] = useState('');
   const [result, setResult] = useState<ContextPreviewResult | null>(null);
   const [showRaw, setShowRaw] = useState(false);
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const worldlines = useMemo(() => extractWorldlineIds(files), [files]);
   const locations = useMemo(() => snapshot?.条目库?.地点?.标识 ?? [], [snapshot]);
+  const groupNameMap = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const g of snapshot?.角色组 ?? []) {
+      map.set(g.角色组ID, g.显示名 || g.角色组ID);
+    }
+    return map;
+  }, [snapshot]);
+
+  const filteredGroups = useMemo(
+    () => filterGroupsByQuery(snapshot?.角色组 ?? [], presentQuery),
+    [snapshot, presentQuery],
+  );
 
   const togglePresent = (groupId: string) => {
     setPresent(prev => (prev.includes(groupId) ? prev.filter(x => x !== groupId) : [...prev, groupId]));
+  };
+
+  const resetAll = () => {
+    setPlanId('');
+    setWorldline('');
+    setOpeningTime('');
+    setLocation('');
+    setScene('');
+    setPresent([]);
+    setPresentQuery('');
+    setMessageText('');
+    setResult(null);
+    setShowRaw(false);
+    setError(null);
   };
 
   const handlePreview = async () => {
@@ -36,6 +67,7 @@ export function ContextPreviewView({snapshot}: ContextPreviewViewProps) {
         .filter(Boolean);
       const res = await bridge.previewContext({
         ...(planId ? {方案: planId} : {}),
+        ...(worldline ? {世界线: worldline} : {}),
         ...(openingTime.trim() ? {开局: openingTime.trim()} : {}),
         ...(location ? {地点: location} : {}),
         ...(scene.trim() ? {场景: scene.trim()} : {}),
@@ -80,15 +112,21 @@ export function ContextPreviewView({snapshot}: ContextPreviewViewProps) {
             模拟指定开局、地点、在场角色与测试消息，实时检查路由预算占用、审计选入/略过原因与完整渲染文本
           </div>
         </div>
-        <button
-          type="button"
-          className="btn btn-primary"
-          disabled={running}
-          onClick={() => { void handlePreview(); }}
-        >
-          <Play size={13} />
-          <span>{running ? '计算中…' : '生成上下文预览'}</span>
-        </button>
+        <div style={{display: 'flex', gap: 6}}>
+          <button type="button" className="btn" onClick={resetAll}>
+            <RotateCcw size={13} />
+            <span>重置</span>
+          </button>
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={running}
+            onClick={() => { void handlePreview(); }}
+          >
+            <Play size={13} />
+            <span>{running ? '计算中…' : '生成上下文预览'}</span>
+          </button>
+        </div>
       </div>
 
       <div className="card" style={{display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 10}}>
@@ -103,6 +141,25 @@ export function ContextPreviewView({snapshot}: ContextPreviewViewProps) {
             ))}
           </select>
         </div>
+
+        {worldlines.length > 0 && (
+          <div className="form-field">
+            <label className="form-label">世界线（可选）</label>
+            <select
+              className="select"
+              data-worldline-select="true"
+              value={worldline}
+              onChange={e => setWorldline(e.target.value)}
+            >
+              <option value="">（默认世界线）</option>
+              {worldlines.map(wl => (
+                <option key={wl} value={wl}>
+                  {wl}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
 
         <div className="form-field">
           <label className="form-label">自定义开局时间（可选）</label>
@@ -137,21 +194,75 @@ export function ContextPreviewView({snapshot}: ContextPreviewViewProps) {
         </div>
 
         <div className="form-field" style={{gridColumn: '1 / -1'}}>
-          <label className="form-label">在场角色（点击切换）</label>
-          <div style={{display: 'flex', flexWrap: 'wrap', gap: 5}}>
-            {snapshot.角色组.map(g => {
-              const active = present.includes(g.角色组ID);
-              return (
-                <button
-                  key={g.角色组ID}
-                  type="button"
-                  className={active ? 'btn btn-active' : 'btn'}
-                  onClick={() => togglePresent(g.角色组ID)}
-                >
-                  {g.显示名}
-                </button>
-              );
-            })}
+          <div className="picker-label-row">
+            <label className="form-label">
+              在场角色（已选 {present.length} / 共 {snapshot.角色组.length}）
+            </label>
+            {present.length > 0 && (
+              <button
+                type="button"
+                className="btn btn-ghost compact-clear-btn"
+                onClick={() => setPresent([])}
+              >
+                清空已选
+              </button>
+            )}
+          </div>
+
+          {present.length > 0 && (
+            <div className="compact-selected-strip" data-present-selected="true">
+              {present.map(id => (
+                <span key={id} className="badge badge-accent compact-selected-chip">
+                  <span>{groupNameMap.get(id) ?? id}</span>
+                  <button
+                    type="button"
+                    className="compact-chip-remove"
+                    onClick={() => togglePresent(id)}
+                    aria-label={`移除在场角色 ${groupNameMap.get(id) ?? id}`}
+                  >
+                    <X size={11} />
+                  </button>
+                </span>
+              ))}
+            </div>
+          )}
+
+          <div className="picker-search-wrap">
+            <Search size={12} className="picker-search-icon" />
+            <input
+              type="search"
+              className="input picker-search-input"
+              placeholder="按显示名 / 角色组ID / 别名搜索勾选在场角色…"
+              value={presentQuery}
+              onChange={e => setPresentQuery(e.target.value)}
+              data-context-present-filter="true"
+            />
+          </div>
+
+          <div className="compact-role-picker-list" data-compact-role-picker="true">
+            {filteredGroups.length === 0 ? (
+              <span className="muted" style={{fontSize: 12, padding: '6px 4px'}}>
+                无匹配角色组
+              </span>
+            ) : (
+              filteredGroups.map(g => {
+                const active = present.includes(g.角色组ID);
+                return (
+                  <button
+                    key={g.角色组ID}
+                    type="button"
+                    className={active ? 'btn btn-active compact-role-chip' : 'btn compact-role-chip'}
+                    onClick={() => togglePresent(g.角色组ID)}
+                    title={g.别名.length ? `${g.显示名}（${g.角色组ID} · ${g.别名.join('/')}）` : `${g.显示名}（${g.角色组ID}）`}
+                  >
+                    <span>{g.显示名}</span>
+                    {g.显示名 !== g.角色组ID && (
+                      <span className="muted mono" style={{fontSize: 10.5}}>{g.角色组ID}</span>
+                    )}
+                  </button>
+                );
+              })
+            )}
           </div>
         </div>
 

@@ -1,15 +1,20 @@
-import {memo, useEffect, useMemo, useRef, useState} from 'react';
+import {memo, useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {
   AlertCircle,
   AlertTriangle,
   Camera,
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  Copy,
   GitCompare,
   RotateCcw,
   ShieldAlert,
+  Terminal,
 } from 'lucide-react';
 import {useStudioBridge} from '../bridge/context';
 import type {
+  CheckIssue,
   CheckResult,
   FileDiffChange,
   HostCapabilities,
@@ -17,6 +22,12 @@ import type {
   SnapshotMeta,
 } from '../bridge/types';
 import type {DockRegionId, RightTabId} from '../types/studio';
+import {
+  formatDiagnosticsForAgent,
+  groupDiagnostics,
+  resolveIssueTargetPath,
+  type DiagnosticsViewMode,
+} from '../utils/diagnosticsTools';
 
 export interface RightSidebarProps {
   activeTab: RightTabId;
@@ -28,12 +39,16 @@ export interface RightSidebarProps {
   onOpenFile: (path: string, line?: number) => void;
   onAfterRollback: (affectedPaths?: string[]) => Promise<void>;
   onNotify: (msg: string, tone?: 'ok' | 'err') => void;
+  onSendToTerminal?: (text: string, label?: string) => void;
 }
 
 export interface DiagnosticsPanelProps {
   check: CheckResult | null;
   region?: DockRegionId;
+  canTerminal?: boolean;
   onOpenFile: (path: string, line?: number) => void;
+  onNotify?: (msg: string, tone?: 'ok' | 'err') => void;
+  onSendToTerminal?: (text: string, label?: string) => void;
 }
 
 export interface ChangesPanelProps {
@@ -50,10 +65,15 @@ export interface ChangesPanelProps {
 export const DiagnosticsPanel = memo(function DiagnosticsPanel({
   check,
   region = 'right',
+  canTerminal = false,
   onOpenFile,
+  onNotify,
+  onSendToTerminal,
 }: DiagnosticsPanelProps) {
   const [diagLevel, setDiagLevel] = useState<'all' | 'error' | 'hint'>('all');
   const [diagQuery, setDiagQuery] = useState('');
+  const [viewMode, setViewMode] = useState<DiagnosticsViewMode>('list');
+  const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(() => new Set());
 
   const filteredIssues = useMemo(() => {
     const q = diagQuery.trim().toLowerCase();
@@ -69,6 +89,114 @@ export const DiagnosticsPanel = memo(function DiagnosticsPanel({
     });
   }, [check, diagLevel, diagQuery]);
 
+  const groupedIssues = useMemo(() => {
+    if (viewMode === 'list') return [];
+    return groupDiagnostics(filteredIssues, viewMode);
+  }, [filteredIssues, viewMode]);
+
+  const scopeLabel = useMemo(() => {
+    const parts: string[] = [];
+    if (diagLevel === 'error') parts.push('仅错误');
+    else if (diagLevel === 'hint') parts.push('仅提示');
+    else parts.push('全部');
+    if (diagQuery.trim()) parts.push(`关键词:${diagQuery.trim()}`);
+    return parts.join(' · ');
+  }, [diagLevel, diagQuery]);
+
+  const toggleGroupCollapsed = useCallback((groupKey: string) => {
+    setCollapsedGroups(prev => {
+      const next = new Set(prev);
+      if (next.has(groupKey)) next.delete(groupKey);
+      else next.add(groupKey);
+      return next;
+    });
+  }, []);
+
+  const copyIssuesText = useCallback(async (issuesToCopy: ReadonlyArray<CheckIssue>, label?: string) => {
+    const formatted = formatDiagnosticsForAgent(issuesToCopy, label);
+    try {
+      await navigator.clipboard.writeText(formatted);
+      onNotify?.(`已复制 ${issuesToCopy.length} 条诊断摘要`, 'ok');
+    } catch {
+      onNotify?.('复制诊断摘要失败，请检查剪贴板权限', 'err');
+    }
+  }, [onNotify]);
+
+  const sendIssuesToTerminal = useCallback((issuesToSend: ReadonlyArray<CheckIssue>, label?: string) => {
+    if (!onSendToTerminal || issuesToSend.length === 0) return;
+    const formatted = formatDiagnosticsForAgent(issuesToSend, label);
+    onSendToTerminal(formatted, label);
+  }, [onSendToTerminal]);
+
+  const renderIssueCard = (item: CheckIssue, key: string) => {
+    const targetPath = resolveIssueTargetPath(item);
+    const isErr = item.级别 === '错误';
+    const openTarget = () => {
+      if (targetPath) onOpenFile(targetPath, item.行号 ?? undefined);
+    };
+    return (
+      <div
+        key={key}
+        role="button"
+        tabIndex={targetPath ? 0 : -1}
+        className="card dock-diagnostics-item"
+        style={{
+          cursor: targetPath ? 'pointer' : 'default',
+          borderLeftWidth: 3,
+          borderLeftColor: isErr ? 'var(--err)' : 'var(--warn)',
+        }}
+        onClick={openTarget}
+        onKeyDown={e => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            openTarget();
+          }
+        }}
+      >
+        <div className="dock-diagnostics-item-head">
+          <div style={{display: 'flex', alignItems: 'center', gap: 5, fontSize: 12, fontWeight: 600, minWidth: 0}}>
+            {isErr
+              ? <AlertCircle size={13} style={{color: 'var(--err)', flexShrink: 0}} />
+              : <AlertTriangle size={13} style={{color: 'var(--warn)', flexShrink: 0}} />}
+            <span className="dock-diagnostics-rule">{item.规则}</span>
+          </div>
+          <div className="dock-diagnostics-item-actions">
+            <button
+              type="button"
+              className="btn icon-btn btn-ghost dock-diag-mini-btn"
+              title="复制此条诊断"
+              aria-label={`复制诊断 ${item.规则}`}
+              onClick={e => {
+                e.stopPropagation();
+                void copyIssuesText([item], item.规则);
+              }}
+            >
+              <Copy size={12} />
+            </button>
+            {canTerminal && onSendToTerminal && (
+              <button
+                type="button"
+                className="btn icon-btn btn-ghost dock-diag-mini-btn"
+                title="将此条诊断发往活跃终端"
+                aria-label={`发往终端 ${item.规则}`}
+                onClick={e => {
+                  e.stopPropagation();
+                  sendIssuesToTerminal([item], item.规则);
+                }}
+              >
+                <Terminal size={12} />
+              </button>
+            )}
+          </div>
+        </div>
+        <div className="mono muted" style={{fontSize: 11, marginTop: 2}}>
+          {item.文件}{item.行号 ? `:${item.行号}` : ''}
+        </div>
+        <div style={{fontSize: 12, marginTop: 4}}>{item.说明}</div>
+      </div>
+    );
+  };
+
   const isBottom = region === 'bottom';
 
   return (
@@ -76,6 +204,7 @@ export const DiagnosticsPanel = memo(function DiagnosticsPanel({
       className={isBottom ? 'panel-scroll dock-diagnostics-panel dock-diagnostics-bottom' : 'panel-scroll dock-diagnostics-panel'}
       data-tool-panel="diagnostics"
       data-dock-region={region}
+      data-diag-view-mode={viewMode}
     >
       <div className="dock-diagnostics-toolbar">
         <div className="dock-diagnostics-filters">
@@ -102,6 +231,65 @@ export const DiagnosticsPanel = memo(function DiagnosticsPanel({
           </button>
         </div>
 
+        <div className="dock-diagnostics-controls-row">
+          <div className="segmented-control" role="tablist" aria-label="诊断分组模式">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={viewMode === 'list'}
+              className={viewMode === 'list' ? 'segmented-btn active' : 'segmented-btn'}
+              onClick={() => setViewMode('list')}
+            >
+              列表
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={viewMode === 'file'}
+              className={viewMode === 'file' ? 'segmented-btn active' : 'segmented-btn'}
+              onClick={() => setViewMode('file')}
+            >
+              按文件
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={viewMode === 'rule'}
+              className={viewMode === 'rule' ? 'segmented-btn active' : 'segmented-btn'}
+              onClick={() => setViewMode('rule')}
+            >
+              按规则
+            </button>
+          </div>
+
+          <div className="dock-diagnostics-export-actions">
+            <button
+              type="button"
+              className="btn"
+              disabled={filteredIssues.length === 0}
+              onClick={() => { void copyIssuesText(filteredIssues, scopeLabel); }}
+              title="复制当前筛选结果的结构化诊断摘要"
+              data-diag-action="copy"
+            >
+              <Copy size={12} />
+              <span>复制诊断</span>
+            </button>
+            {canTerminal && onSendToTerminal && (
+              <button
+                type="button"
+                className="btn"
+                disabled={filteredIssues.length === 0}
+                onClick={() => sendIssuesToTerminal(filteredIssues, scopeLabel)}
+                title="将当前筛选诊断发送至活跃终端（不自动执行）"
+                data-diag-action="send-terminal"
+              >
+                <Terminal size={12} />
+                <span>发往终端</span>
+              </button>
+            )}
+          </div>
+        </div>
+
         <input
           type="search"
           className="input dock-diagnostics-query"
@@ -116,36 +304,45 @@ export const DiagnosticsPanel = memo(function DiagnosticsPanel({
           <CheckCircle2 size={24} style={{color: 'var(--accent)'}} />
           <span>当前筛选范围内无诊断问题</span>
         </div>
-      ) : (
+      ) : viewMode === 'list' ? (
         <div className="dock-diagnostics-list">
-          {filteredIssues.map((item, idx) => {
-            const targetPath = item.项目路径 || (item.文件 && item.文件 !== '.' ? `世界书/${item.文件}` : null);
-            const isErr = item.级别 === '错误';
+          {filteredIssues.map((item, idx) => renderIssueCard(item, `${item.规则}:${item.文件}:${idx}`))}
+        </div>
+      ) : (
+        <div className="dock-diagnostics-groups" data-diag-groups="true">
+          {groupedIssues.map(group => {
+            const collapsed = collapsedGroups.has(group.key);
             return (
-              <button
-                key={`${item.规则}:${item.文件}:${idx}`}
-                type="button"
-                className="card dock-diagnostics-item"
-                style={{
-                  cursor: targetPath ? 'pointer' : 'default',
-                  borderLeftWidth: 3,
-                  borderLeftColor: isErr ? 'var(--err)' : 'var(--warn)',
-                }}
-                onClick={() => {
-                  if (targetPath) onOpenFile(targetPath, item.行号 ?? undefined);
-                }}
-              >
-                <div style={{display: 'flex', alignItems: 'center', gap: 5, fontSize: 12, fontWeight: 600}}>
-                  {isErr
-                    ? <AlertCircle size={13} style={{color: 'var(--err)', flexShrink: 0}} />
-                    : <AlertTriangle size={13} style={{color: 'var(--warn)', flexShrink: 0}} />}
-                  <span>{item.规则}</span>
-                </div>
-                <div className="mono muted" style={{fontSize: 11, marginTop: 2}}>
-                  {item.文件}{item.行号 ? `:${item.行号}` : ''}
-                </div>
-                <div style={{fontSize: 12, marginTop: 4}}>{item.说明}</div>
-              </button>
+              <div key={group.key} className="dock-diagnostics-group">
+                <button
+                  type="button"
+                  className="dock-diagnostics-group-head"
+                  aria-expanded={!collapsed}
+                  onClick={() => toggleGroupCollapsed(group.key)}
+                >
+                  <span className="dock-diagnostics-group-title">
+                    {collapsed ? <ChevronRight size={13} /> : <ChevronDown size={13} />}
+                    <span className={viewMode === 'file' ? 'mono' : undefined} title={group.label}>
+                      {group.label}
+                    </span>
+                  </span>
+                  <span className="dock-diagnostics-group-badges">
+                    {group.errorCount > 0 && (
+                      <span className="badge badge-err">错 {group.errorCount}</span>
+                    )}
+                    {group.hintCount > 0 && (
+                      <span className="badge badge-warn">提 {group.hintCount}</span>
+                    )}
+                  </span>
+                </button>
+                {!collapsed && (
+                  <div className="dock-diagnostics-group-body">
+                    {group.issues.map((item, idx) =>
+                      renderIssueCard(item, `${group.key}:${item.规则}:${item.文件}:${idx}`),
+                    )}
+                  </div>
+                )}
+              </div>
             );
           })}
         </div>
@@ -532,6 +729,7 @@ export const RightSidebar = memo(function RightSidebar({
   onOpenFile,
   onAfterRollback,
   onNotify,
+  onSendToTerminal,
 }: RightSidebarProps) {
   return (
     <aside className="studio-sidebar-right">
@@ -558,7 +756,10 @@ export const RightSidebar = memo(function RightSidebar({
         <DiagnosticsPanel
           check={check}
           region="right"
+          canTerminal={Boolean(capabilities?.canTerminal)}
           onOpenFile={onOpenFile}
+          onNotify={onNotify}
+          onSendToTerminal={onSendToTerminal}
         />
       )}
 

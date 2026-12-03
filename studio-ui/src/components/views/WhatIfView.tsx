@@ -1,19 +1,29 @@
 import {useMemo, useState} from 'react';
-import {Play, Plus, RotateCcw, Trash2} from 'lucide-react';
+import {Play, Plus, RotateCcw, Search, Trash2} from 'lucide-react';
 import {useStudioBridge} from '../../bridge/context';
-import type {ViewSnapshot, WhatIfResult} from '../../bridge/types';
+import type {FileEntry, ViewSnapshot, WhatIfResult} from '../../bridge/types';
+import {
+  extractWorldlineIds,
+  filterEventsByQuery,
+  filterGroupsByQuery,
+} from '../../utils/worldlineOptions';
 
 export interface WhatIfViewProps {
   snapshot: ViewSnapshot | null;
+  files?: ReadonlyArray<FileEntry>;
   onInspectRelations: (eventId: string) => void;
 }
 
-export function WhatIfView({snapshot, onInspectRelations}: WhatIfViewProps) {
+export function WhatIfView({snapshot, files = [], onInspectRelations}: WhatIfViewProps) {
   const bridge = useStudioBridge();
   const [planId, setPlanId] = useState('');
+  const [worldline, setWorldline] = useState('');
   const [excluded, setExcluded] = useState<string[]>([]);
   const [disabledGroups, setDisabledGroups] = useState<string[]>([]);
   const [branches, setBranches] = useState<Array<{事件ID: string; 分支ID: string}>>([]);
+  const [excludeQuery, setExcludeQuery] = useState('');
+  const [groupQuery, setGroupQuery] = useState('');
+  const [branchQuery, setBranchQuery] = useState('');
   const [excludePick, setExcludePick] = useState('');
   const [groupPick, setGroupPick] = useState('');
   const [branchEventPick, setBranchEventPick] = useState('');
@@ -21,6 +31,28 @@ export function WhatIfView({snapshot, onInspectRelations}: WhatIfViewProps) {
   const [result, setResult] = useState<WhatIfResult | null>(null);
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const worldlines = useMemo(() => extractWorldlineIds(files), [files]);
+
+  const filteredExcludeEvents = useMemo(
+    () => filterEventsByQuery(snapshot?.事件 ?? [], excludeQuery),
+    [snapshot, excludeQuery],
+  );
+
+  const filteredGroups = useMemo(
+    () => filterGroupsByQuery(snapshot?.角色组 ?? [], groupQuery),
+    [snapshot, groupQuery],
+  );
+
+  const branchedEvents = useMemo(
+    () => (snapshot?.事件 ?? []).filter(e => e.分支.length > 0),
+    [snapshot],
+  );
+
+  const filteredBranchEvents = useMemo(
+    () => filterEventsByQuery(branchedEvents, branchQuery),
+    [branchedEvents, branchQuery],
+  );
 
   const selectedEventObj = useMemo(
     () => (snapshot?.事件 ?? []).find(e => e.事件ID === branchEventPick) ?? null,
@@ -33,6 +65,7 @@ export function WhatIfView({snapshot, onInspectRelations}: WhatIfViewProps) {
     try {
       const res = await bridge.runWhatIf({
         ...(planId ? {方案: planId} : {}),
+        ...(worldline ? {世界线: worldline} : {}),
         排除: excluded,
         分支: branches,
         停用角色组: disabledGroups,
@@ -47,9 +80,17 @@ export function WhatIfView({snapshot, onInspectRelations}: WhatIfViewProps) {
 
   const resetAll = () => {
     setPlanId('');
+    setWorldline('');
     setExcluded([]);
     setDisabledGroups([]);
     setBranches([]);
+    setExcludeQuery('');
+    setGroupQuery('');
+    setBranchQuery('');
+    setExcludePick('');
+    setGroupPick('');
+    setBranchEventPick('');
+    setBranchIdPick('');
     setResult(null);
     setError(null);
   };
@@ -95,12 +136,51 @@ export function WhatIfView({snapshot, onInspectRelations}: WhatIfViewProps) {
           </select>
         </div>
 
+        {worldlines.length > 0 && (
+          <div className="form-field">
+            <label className="form-label">世界线（可选）</label>
+            <select
+              className="select"
+              data-worldline-select="true"
+              value={worldline}
+              onChange={e => setWorldline(e.target.value)}
+            >
+              <option value="">（默认世界线）</option>
+              {worldlines.map(wl => (
+                <option key={wl} value={wl}>
+                  {wl}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+
         <div className="form-field">
-          <label className="form-label">排除事件（设为未发生）</label>
+          <div className="picker-label-row">
+            <label className="form-label">排除事件（设为未发生）</label>
+            <span className="muted picker-count">
+              {excludeQuery.trim()
+                ? `匹配 ${filteredExcludeEvents.length} / ${snapshot.事件.length}`
+                : `共 ${snapshot.事件.length} 项`}
+            </span>
+          </div>
+          <div className="picker-search-wrap">
+            <Search size={12} className="picker-search-icon" />
+            <input
+              type="search"
+              className="input picker-search-input"
+              placeholder="筛选事件标题 / ID / 标签…"
+              value={excludeQuery}
+              onChange={e => setExcludeQuery(e.target.value)}
+              data-whatif-filter="exclude"
+            />
+          </div>
           <div style={{display: 'flex', gap: 6}}>
             <select className="select" value={excludePick} onChange={e => setExcludePick(e.target.value)}>
-              <option value="">选择事件…</option>
-              {snapshot.事件.map(ev => (
+              <option value="">
+                {filteredExcludeEvents.length === 0 ? '无匹配事件' : '选择事件…'}
+              </option>
+              {filteredExcludeEvents.map(ev => (
                 <option key={ev.事件ID} value={ev.事件ID}>
                   {ev.事件标题}（{ev.事件ID}）
                 </option>
@@ -116,6 +196,7 @@ export function WhatIfView({snapshot, onInspectRelations}: WhatIfViewProps) {
                 setBranches(prev => prev.filter(b => b.事件ID !== excludePick));
                 setExcludePick('');
               }}
+              title="添加到排除事件"
             >
               <Plus size={13} />
             </button>
@@ -126,8 +207,9 @@ export function WhatIfView({snapshot, onInspectRelations}: WhatIfViewProps) {
                 {id}
                 <button
                   type="button"
-                  style={{border: 'none', background: 'transparent', cursor: 'pointer', padding: 0, display: 'inline-flex'}}
+                  style={{border: 'none', background: 'transparent', cursor: 'pointer', padding: 0, display: 'inline-flex', color: 'inherit'}}
                   onClick={() => setExcluded(prev => prev.filter(x => x !== id))}
+                  aria-label={`移除排除事件 ${id}`}
                 >
                   <Trash2 size={11} />
                 </button>
@@ -137,11 +219,31 @@ export function WhatIfView({snapshot, onInspectRelations}: WhatIfViewProps) {
         </div>
 
         <div className="form-field">
-          <label className="form-label">停用角色组</label>
+          <div className="picker-label-row">
+            <label className="form-label">停用角色组</label>
+            <span className="muted picker-count">
+              {groupQuery.trim()
+                ? `匹配 ${filteredGroups.length} / ${snapshot.角色组.length}`
+                : `共 ${snapshot.角色组.length} 项`}
+            </span>
+          </div>
+          <div className="picker-search-wrap">
+            <Search size={12} className="picker-search-icon" />
+            <input
+              type="search"
+              className="input picker-search-input"
+              placeholder="筛选角色显示名 / ID / 别名…"
+              value={groupQuery}
+              onChange={e => setGroupQuery(e.target.value)}
+              data-whatif-filter="group"
+            />
+          </div>
           <div style={{display: 'flex', gap: 6}}>
             <select className="select" value={groupPick} onChange={e => setGroupPick(e.target.value)}>
-              <option value="">选择角色组…</option>
-              {snapshot.角色组.map(g => (
+              <option value="">
+                {filteredGroups.length === 0 ? '无匹配角色组' : '选择角色组…'}
+              </option>
+              {filteredGroups.map(g => (
                 <option key={g.角色组ID} value={g.角色组ID}>
                   {g.显示名}（{g.角色组ID}）
                 </option>
@@ -156,6 +258,7 @@ export function WhatIfView({snapshot, onInspectRelations}: WhatIfViewProps) {
                 setDisabledGroups(prev => [...prev, groupPick]);
                 setGroupPick('');
               }}
+              title="添加到停用角色组"
             >
               <Plus size={13} />
             </button>
@@ -166,8 +269,9 @@ export function WhatIfView({snapshot, onInspectRelations}: WhatIfViewProps) {
                 {id}
                 <button
                   type="button"
-                  style={{border: 'none', background: 'transparent', cursor: 'pointer', padding: 0, display: 'inline-flex'}}
+                  style={{border: 'none', background: 'transparent', cursor: 'pointer', padding: 0, display: 'inline-flex', color: 'inherit'}}
                   onClick={() => setDisabledGroups(prev => prev.filter(x => x !== id))}
+                  aria-label={`移除停用角色组 ${id}`}
                 >
                   <Trash2 size={11} />
                 </button>
@@ -177,7 +281,25 @@ export function WhatIfView({snapshot, onInspectRelations}: WhatIfViewProps) {
         </div>
 
         <div className="form-field">
-          <label className="form-label">指定事件分支</label>
+          <div className="picker-label-row">
+            <label className="form-label">指定事件分支</label>
+            <span className="muted picker-count">
+              {branchQuery.trim()
+                ? `匹配 ${filteredBranchEvents.length} / ${branchedEvents.length}`
+                : `共 ${branchedEvents.length} 项`}
+            </span>
+          </div>
+          <div className="picker-search-wrap">
+            <Search size={12} className="picker-search-icon" />
+            <input
+              type="search"
+              className="input picker-search-input"
+              placeholder="筛选含分支的事件标题 / ID…"
+              value={branchQuery}
+              onChange={e => setBranchQuery(e.target.value)}
+              data-whatif-filter="branch"
+            />
+          </div>
           <div style={{display: 'flex', gap: 6}}>
             <select
               className="select"
@@ -187,8 +309,10 @@ export function WhatIfView({snapshot, onInspectRelations}: WhatIfViewProps) {
                 setBranchIdPick('');
               }}
             >
-              <option value="">选择事件…</option>
-              {snapshot.事件.filter(e => e.分支.length > 0).map(ev => (
+              <option value="">
+                {filteredBranchEvents.length === 0 ? '无匹配事件' : '选择事件…'}
+              </option>
+              {filteredBranchEvents.map(ev => (
                 <option key={ev.事件ID} value={ev.事件ID}>{ev.事件标题}（{ev.事件ID}）</option>
               ))}
             </select>
@@ -218,6 +342,7 @@ export function WhatIfView({snapshot, onInspectRelations}: WhatIfViewProps) {
                 setBranchEventPick('');
                 setBranchIdPick('');
               }}
+              title="添加事件分支覆写"
             >
               <Plus size={13} />
             </button>
@@ -228,8 +353,9 @@ export function WhatIfView({snapshot, onInspectRelations}: WhatIfViewProps) {
                 {item.事件ID} → {item.分支ID}
                 <button
                   type="button"
-                  style={{border: 'none', background: 'transparent', cursor: 'pointer', padding: 0, display: 'inline-flex'}}
+                  style={{border: 'none', background: 'transparent', cursor: 'pointer', padding: 0, display: 'inline-flex', color: 'inherit'}}
                   onClick={() => setBranches(prev => prev.filter(x => x.事件ID !== item.事件ID))}
+                  aria-label={`移除事件分支 ${item.事件ID}`}
                 >
                   <Trash2 size={11} />
                 </button>

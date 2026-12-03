@@ -40,13 +40,18 @@ import {
   type TerminalSessionStatus,
   type ViewTabItem,
 } from './types/studio';
+import type {EditorState} from '@codemirror/state';
 import {ErrorBoundary} from './components/ErrorBoundary';
 import {ViewTabSlot} from './components/ViewTabSlot';
 import {TopBar} from './components/TopBar';
 import {DirectoryPanel, SearchPanel, SemanticPanel} from './components/LeftSidebar';
 import {ChangesPanel, DiagnosticsPanel} from './components/RightSidebar';
 import {YamlEditor} from './components/YamlEditor';
-import {TerminalQuickCommandsView, TerminalSessionPool} from './components/BottomTerminalPanel';
+import {
+  TerminalQuickCommandsView,
+  TerminalSessionPool,
+  type TerminalPoolHandle,
+} from './components/BottomTerminalPanel';
 import {TerminalProfileModal} from './components/TerminalProfileModal';
 import {ToolDockRegion, type DockDragPayload} from './components/ToolDockRegion';
 import {OpenCardModal, PackModal} from './components/PackUnpackModals';
@@ -73,6 +78,7 @@ import {
   addOrMoveStaticTool,
   closeDockTab,
   createDefaultDockLayout,
+  findDockTabRegion,
   focusStaticTool,
   insertTerminalTab,
   loadDockLayout,
@@ -89,6 +95,9 @@ import {
   computeEditorTabDisplayLabels,
   type BatchCloseMode,
 } from './utils/editorTabs';
+import {EditorSessionCache} from './utils/editorSessionCache';
+import {formatDiagnosticPromptForTerminal} from './utils/diagnosticsTools';
+import {buildStudioSymbolIndex} from './utils/yamlSemantics';
 import {clampMenuPosition} from './utils/floatingMenu';
 import {allocateTerminalTitle, FALLBACK_PROFILES} from './utils/terminalProfiles';
 
@@ -300,6 +309,12 @@ function StudioAppContent() {
   const terminalSessionsRef = useRef<TerminalSessionMeta[]>(terminalSessions);
   terminalSessionsRef.current = terminalSessions;
   const terminalSeqRef = useRef<number>(0);
+  const terminalPoolHandleRef = useRef<TerminalPoolHandle | null>(null);
+  const lastFocusedTerminalIdRef = useRef<string | null>(null);
+  const pendingTerminalWriteRef = useRef<{termId: string; text: string; label?: string} | null>(null);
+  const notifyRef = useRef<(msg: string, tone?: 'ok' | 'err') => void>(() => {});
+  const editorSessionCacheRef = useRef<EditorSessionCache<EditorState>>(new EditorSessionCache<EditorState>());
+  const workspaceKeyRef = useRef<string>('none');
 
   const [terminalProfiles, setTerminalProfiles] = useState<TerminalProfile[]>(FALLBACK_PROFILES);
   const terminalProfilesRef = useRef<TerminalProfile[]>(terminalProfiles);
@@ -358,7 +373,7 @@ function StudioAppContent() {
     setTerminalHosts(prev => (prev[region] === el ? prev : {...prev, [region]: el}));
   }, []);
 
-  const handleCreateTerminal = useCallback((region: DockRegionId, profileId: string) => {
+  const handleCreateTerminal = useCallback((region: DockRegionId, profileId: string): string => {
     const profile = terminalProfilesRef.current.find(p => p.id === profileId);
     const baseName = profile?.name ?? (canTerminal ? 'Shell' : '命令速查');
     const title = allocateTerminalTitle(baseName, terminalSessionsRef.current);
@@ -370,8 +385,10 @@ function StudioAppContent() {
       status: canTerminal ? 'starting' : 'connected',
       nonce: 0,
     };
+    lastFocusedTerminalIdRef.current = id;
     setTerminalSessions(prev => [...prev, meta]);
     setDockLayout(prev => insertTerminalTab(prev, toTerminalDockTabId(id), region));
+    return id;
   }, [canTerminal]);
 
   const handleToggleLeft = useCallback(() => {
@@ -397,6 +414,8 @@ function StudioAppContent() {
   }, []);
 
   const handleSelectDockTab = useCallback((region: DockRegionId, tabId: DockTabId) => {
+    const termId = parseTerminalSessionId(tabId);
+    if (termId) lastFocusedTerminalIdRef.current = termId;
     setDockLayout(prev => setActiveDockTab(prev, region, tabId));
   }, []);
 
@@ -409,6 +428,8 @@ function StudioAppContent() {
     targetRegion: DockRegionId,
     targetIndex?: number,
   ) => {
+    const termId = parseTerminalSessionId(tabId);
+    if (termId) lastFocusedTerminalIdRef.current = termId;
     setDockLayout(prev => moveDockTab(prev, tabId, targetRegion, targetIndex));
   }, []);
 
@@ -416,6 +437,12 @@ function StudioAppContent() {
     setDockLayout(prev => closeDockTab(prev, tabId));
     const termId = parseTerminalSessionId(tabId);
     if (termId) {
+      if (lastFocusedTerminalIdRef.current === termId) {
+        lastFocusedTerminalIdRef.current = null;
+      }
+      if (pendingTerminalWriteRef.current?.termId === termId) {
+        pendingTerminalWriteRef.current = null;
+      }
       setTerminalSessions(prev => prev.filter(s => s.id !== termId));
     }
   }, []);
@@ -442,6 +469,28 @@ function StudioAppContent() {
           : s,
       ),
     );
+    if (status === 'connected' && pendingTerminalWriteRef.current?.termId === id) {
+      const pending = pendingTerminalWriteRef.current;
+      pendingTerminalWriteRef.current = null;
+      const handle = terminalPoolHandleRef.current;
+      if (handle) {
+        void handle.writeToSession(id, pending.text).then(ok => {
+          if (ok) {
+            const title = terminalSessionsRef.current.find(s => s.id === id)?.title ?? '终端';
+            notifyRef.current(`已将诊断摘要写入终端「${title}」（未自动执行）`, 'ok');
+          } else {
+            notifyRef.current('写入终端失败：终端会话未就绪', 'err');
+          }
+        });
+      }
+    } else if ((status === 'exited' || status === 'error') && pendingTerminalWriteRef.current?.termId === id) {
+      pendingTerminalWriteRef.current = null;
+      notifyRef.current('目标终端启动失败或已退出，未能写入诊断', 'err');
+    }
+  }, []);
+
+  const handleTerminalPoolReady = useCallback((handle: TerminalPoolHandle | null) => {
+    terminalPoolHandleRef.current = handle;
   }, []);
 
   const handleClearDockDrag = useCallback(() => setActiveDockDrag(null), []);
@@ -608,6 +657,7 @@ function StudioAppContent() {
     if (toastTimer.current !== null) window.clearTimeout(toastTimer.current);
     toastTimer.current = window.setTimeout(() => setToast(null), 3600);
   }, []);
+  notifyRef.current = notify;
 
   const handleResetDockLayout = useCallback(() => {
     setDockLayout(prev => resetDockLayout(prev));
@@ -826,6 +876,7 @@ function StudioAppContent() {
 
   const resetTabsForWorkspaceSwitch = useCallback(() => {
     workspaceEpochRef.current += 1;
+    editorSessionCacheRef.current.clearAll();
     setTabs([{id: 'view:tree', kind: 'view', viewId: 'tree', title: '世界主树'}]);
     setActiveTabId('view:tree');
     setRelationsEventId(null);
@@ -1068,6 +1119,7 @@ function StudioAppContent() {
 
     setTabs(prev => prev.filter(t => t.id !== tabId));
     if (closing?.kind === 'file') {
+      editorSessionCacheRef.current.delete(workspaceKeyRef.current, closing.path);
       setExternalChanged(old => {
         if (!old[closing.path]) return old;
         const next = {...old};
@@ -1107,6 +1159,7 @@ function StudioAppContent() {
         setActiveTabId(res.nextActiveTabId);
       }
       if (res.closedFilePaths.length > 0) {
+        editorSessionCacheRef.current.deletePaths(workspaceKeyRef.current, res.closedFilePaths);
         setExternalChanged(old => {
           let changed = false;
           const next = {...old};
@@ -1173,6 +1226,7 @@ function StudioAppContent() {
     try {
       const data = await bridge.readFile(path);
       if (epoch !== workspaceEpochRef.current) return;
+      editorSessionCacheRef.current.delete(workspaceKeyRef.current, path);
       setTabs(prev =>
         prev.map(t =>
           t.kind === 'file' && t.path === path
@@ -1318,6 +1372,9 @@ function StudioAppContent() {
         activeTabIdRef.current,
         refreshed,
       );
+      if (touchedPaths.length > 0) {
+        editorSessionCacheRef.current.deletePaths(workspaceKeyRef.current, touchedPaths);
+      }
       setTabs(nextTabs);
       if (nextActiveTabId !== activeTabIdRef.current) {
         setActiveTabId(nextActiveTabId);
@@ -1433,7 +1490,92 @@ function StudioAppContent() {
   const showWelcome = workspaceLoaded && !workspace;
   const showWorkspacePanels = !showWelcome && !loadError;
   const workspaceKey = workspace ? `${workspace.mode}:${workspace.rootPath}` : 'none';
+  workspaceKeyRef.current = workspaceKey;
   const activeFilePath = activeTab?.kind === 'file' ? activeTab.path : null;
+
+  const shouldPersistEditorSession = useCallback((wsKey: string, filePath: string): boolean => (
+    wsKey === workspaceKeyRef.current
+    && tabsRef.current.some(t => t.kind === 'file' && t.path === filePath)
+  ), []);
+
+  const symbolIndex = useMemo(
+    () => buildStudioSymbolIndex(viewSnapshot, fileTree?.files ?? []),
+    [viewSnapshot, fileTree],
+  );
+
+  const handleSendDiagnosticsToTerminal = useCallback((rawText: string, label?: string) => {
+    if (!canTerminal) return;
+    const payload = formatDiagnosticPromptForTerminal(rawText);
+    if (!payload) return;
+
+    const layout = dockLayoutRef.current;
+    const sessions = terminalSessionsRef.current;
+    const connectedById = new Map(
+      sessions.filter(s => s.status === 'connected').map(s => [s.id, s]),
+    );
+
+    const visibleTermIds: string[] = [];
+    for (const region of ['bottom', 'right', 'left'] as const) {
+      const reg = layout.regions[region];
+      if (!reg.visible || !reg.activeTab) continue;
+      const tid = parseTerminalSessionId(reg.activeTab);
+      if (tid && connectedById.has(tid)) visibleTermIds.push(tid);
+    }
+
+    const lastFocused = lastFocusedTerminalIdRef.current;
+    let targetId: string | null = null;
+    if (lastFocused && visibleTermIds.includes(lastFocused)) {
+      targetId = lastFocused;
+    } else if (visibleTermIds.length > 0) {
+      targetId = visibleTermIds[0];
+    } else if (lastFocused && connectedById.has(lastFocused)) {
+      targetId = lastFocused;
+    } else if (connectedById.size > 0) {
+      targetId = [...connectedById.keys()].at(-1) ?? null;
+    }
+
+    if (targetId) {
+      const tabId = toTerminalDockTabId(targetId);
+      const region = findDockTabRegion(layout, tabId);
+      if (region) {
+        setDockLayout(prev => setActiveDockTab(prev, region, tabId));
+      }
+      lastFocusedTerminalIdRef.current = targetId;
+      const targetTitle = connectedById.get(targetId)?.title ?? '终端';
+      const handle = terminalPoolHandleRef.current;
+      if (!handle) {
+        notify('终端池尚未就绪，请稍后重试', 'err');
+        return;
+      }
+      void handle.writeToSession(targetId, payload).then(ok => {
+        if (ok) {
+          notify(`已将诊断摘要写入终端「${targetTitle}」（未自动执行）`, 'ok');
+        } else {
+          notify('写入终端失败：目标终端已退出或不可写', 'err');
+        }
+      });
+      return;
+    }
+
+    // 若存在正在启动中的终端，挂载待写入队列并聚焦它
+    const startingSession = sessions.find(s => s.status === 'starting');
+    if (startingSession) {
+      const tabId = toTerminalDockTabId(startingSession.id);
+      const region = findDockTabRegion(layout, tabId);
+      if (region) {
+        setDockLayout(prev => setActiveDockTab(prev, region, tabId));
+      }
+      pendingTerminalWriteRef.current = {termId: startingSession.id, text: payload, label};
+      notify(`终端「${startingSession.title}」启动中，连接后将自动写入诊断摘要`, 'ok');
+      return;
+    }
+
+    // 尚无存活终端：自动在 preferredTerminalRegion 新建默认 Shell 终端并待连接后写入
+    const shellId = terminalProfilesRef.current.find(p => p.id === 'shell')?.id ?? 'shell';
+    const newId = handleCreateTerminal(layout.preferredTerminalRegion, shellId);
+    pendingTerminalWriteRef.current = {termId: newId, text: payload, label};
+    notify('已新建终端，待连接后自动写入诊断摘要（不自动执行）', 'ok');
+  }, [canTerminal, handleCreateTerminal, notify]);
 
   const activeTerminalByRegion = useMemo<Record<DockRegionId, string | null>>(() => {
     const resolve = (region: DockRegionId): string | null => {
@@ -1488,7 +1630,10 @@ function StudioAppContent() {
           <DiagnosticsPanel
             check={check}
             region={region}
+            canTerminal={canTerminal}
             onOpenFile={handleOpenFile}
+            onNotify={notify}
+            onSendToTerminal={canTerminal ? handleSendDiagnosticsToTerminal : undefined}
           />
         );
       case 'changes':
@@ -1507,11 +1652,13 @@ function StudioAppContent() {
     }
   }, [
     activeFilePath,
+    canTerminal,
     capabilities,
     check,
     checkIssues,
     fileTree,
     handleOpenFile,
+    handleSendDiagnosticsToTerminal,
     notify,
     refreshSeq,
     reloadOpenFileTabs,
@@ -1770,6 +1917,7 @@ function StudioAppContent() {
 
               {activeTab?.kind === 'file' && (
                 <YamlEditor
+                  workspaceKey={workspaceKey}
                   path={activeTab.path}
                   content={activeTab.content}
                   dirty={activeTab.content !== activeTab.savedContent}
@@ -1785,9 +1933,14 @@ function StudioAppContent() {
                   jumpSeq={activeTab.jumpSeq}
                   saving={savingPath === activeTab.path}
                   formatting={formattingPath === activeTab.path}
+                  sessionCache={editorSessionCacheRef.current}
+                  shouldPersistSession={shouldPersistEditorSession}
+                  symbolIndex={symbolIndex}
                   onChange={next => handleFileChange(activeTab.path, next)}
                   onSave={() => { void handleSaveFile(activeTab); }}
                   onFormat={() => { void handleFormatFile(activeTab); }}
+                  onOpenFile={handleOpenFile}
+                  onNotify={notify}
                 />
               )}
 
@@ -1854,6 +2007,7 @@ function StudioAppContent() {
                     <WhatIfView
                       key={workspaceKey}
                       snapshot={viewSnapshot}
+                      files={fileTree?.files ?? []}
                       onInspectRelations={inspectRelations}
                     />
                   </ErrorBoundary>
@@ -1867,7 +2021,11 @@ function StudioAppContent() {
                   active={activeTab?.kind === 'view' && activeTab.viewId === 'context'}
                 >
                   <ErrorBoundary scope="view" title={openContextTab.title} resetKey={`${workspaceKey}:${openContextTab.id}`}>
-                    <ContextPreviewView key={workspaceKey} snapshot={viewSnapshot} />
+                    <ContextPreviewView
+                      key={workspaceKey}
+                      snapshot={viewSnapshot}
+                      files={fileTree?.files ?? []}
+                    />
                   </ErrorBoundary>
                 </ViewTabSlot>
               )}
@@ -1914,6 +2072,7 @@ function StudioAppContent() {
         profilesReady={profilesReady}
         onSessionStatusChange={handleTerminalStatusChange}
         onNotify={notify}
+        onPoolReady={handleTerminalPoolReady}
       />
 
       {editorTabMenu && contextMenuEditorTab && (
@@ -2054,6 +2213,7 @@ function StudioAppContent() {
       {showQuickOpen && (
         <QuickOpenModal
           files={fileTree?.files ?? []}
+          snapshot={viewSnapshot}
           onSelectFile={handleOpenFile}
           onSelectView={openView}
           onClose={() => setShowQuickOpen(false)}

@@ -1,17 +1,46 @@
 import {useEffect, useMemo, useRef, useState} from 'react';
-import {FileText, LayoutGrid, X} from 'lucide-react';
-import type {FileEntry} from '../bridge/types';
-import {BUILTIN_VIEWS, type BuiltinViewId} from '../types/studio';
+import {
+  CalendarClock,
+  FileText,
+  GitBranch,
+  LayoutGrid,
+  Users,
+  X,
+} from 'lucide-react';
+import type {FileEntry, ViewSnapshot} from '../bridge/types';
+import type {BuiltinViewId} from '../types/studio';
+import {
+  buildQuickOpenCandidates,
+  searchQuickOpenCandidates,
+  type QuickOpenCandidate,
+} from '../utils/quickOpenSearch';
 
 export interface QuickOpenModalProps {
   files: FileEntry[];
+  snapshot?: ViewSnapshot | null;
   onSelectFile: (path: string) => void;
   onSelectView: (viewId: BuiltinViewId) => void;
   onClose: () => void;
 }
 
+function renderItemIcon(kind: QuickOpenCandidate['kind']) {
+  switch (kind) {
+    case 'view':
+      return <LayoutGrid size={13} />;
+    case 'event':
+      return <CalendarClock size={13} />;
+    case 'group':
+      return <Users size={13} />;
+    case 'chain':
+      return <GitBranch size={13} />;
+    default:
+      return <FileText size={13} />;
+  }
+}
+
 export function QuickOpenModal({
   files,
+  snapshot = null,
   onSelectFile,
   onSelectView,
   onClose,
@@ -19,6 +48,7 @@ export function QuickOpenModal({
   const [query, setQuery] = useState('');
   const [cursor, setCursor] = useState(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const itemRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   useEffect(() => {
     inputRef.current?.focus();
@@ -35,40 +65,49 @@ export function QuickOpenModal({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [onClose]);
 
-  const candidates = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    const viewItems = BUILTIN_VIEWS.filter(v => !q || v.title.toLowerCase().includes(q) || v.id.includes(q))
-      .map(v => ({kind: 'view' as const, id: v.id, label: v.title, sub: '内置作者视图'}));
-    const fileItems = files
-      .filter(f => !q || f.path.toLowerCase().includes(q) || f.name.toLowerCase().includes(q))
-      .slice(0, 40)
-      .map(f => ({kind: 'file' as const, id: f.path, label: f.name, sub: f.path}));
-    return [...viewItems, ...fileItems];
-  }, [files, query]);
+  const allCandidates = useMemo(
+    () => buildQuickOpenCandidates(files, snapshot),
+    [files, snapshot],
+  );
+
+  const candidates = useMemo(
+    () => searchQuickOpenCandidates(allCandidates, query, 60),
+    [allCandidates, query],
+  );
 
   useEffect(() => {
     setCursor(0);
   }, [query]);
 
+  useEffect(() => {
+    const activeEl = itemRefs.current[cursor];
+    if (activeEl && typeof activeEl.scrollIntoView === 'function') {
+      activeEl.scrollIntoView({block: 'nearest'});
+    }
+  }, [cursor, candidates]);
+
   const choose = (index: number) => {
     const item = candidates[index];
     if (!item) return;
-    if (item.kind === 'view') onSelectView(item.id);
-    else onSelectFile(item.id);
+    if (item.kind === 'view' && item.viewId) {
+      onSelectView(item.viewId);
+    } else if (item.targetPath) {
+      onSelectFile(item.targetPath);
+    }
     onClose();
   };
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div
-        className="modal-card"
-        style={{maxWidth: 520, gap: 8}}
+        className="modal-card quick-open-card"
+        style={{maxWidth: 620, gap: 8}}
         onClick={e => e.stopPropagation()}
         onKeyDown={e => {
           if (e.key === 'Escape') onClose();
           if (e.key === 'ArrowDown') {
             e.preventDefault();
-            setCursor(c => Math.min(candidates.length - 1, c + 1));
+            setCursor(c => Math.min(Math.max(0, candidates.length - 1), c + 1));
           }
           if (e.key === 'ArrowUp') {
             e.preventDefault();
@@ -85,32 +124,37 @@ export function QuickOpenModal({
             ref={inputRef}
             type="text"
             className="input"
-            placeholder="快速打开文件或切换作者视图（输入关键字，回车打开）…"
+            placeholder="快速打开文件、事件、角色组、事件串或视图（支持空格多词，如：桃园 事件）…"
             value={query}
             onChange={e => setQuery(e.target.value)}
           />
-          <button type="button" className="btn icon-btn btn-ghost" onClick={onClose}>
+          <button type="button" className="btn icon-btn btn-ghost" onClick={onClose} aria-label="关闭快速打开">
             <X size={15} />
           </button>
         </div>
 
-        <div style={{maxHeight: 340, overflow: 'auto', display: 'flex', flexDirection: 'column', gap: 2}}>
+        <div className="quick-open-list" data-quick-open-list="true">
           {candidates.length === 0 ? (
-            <div className="empty-state">无匹配文件或视图</div>
+            <div className="empty-state">无匹配文件、语义实体或视图</div>
           ) : (
             candidates.map((item, idx) => (
               <button
                 key={`${item.kind}:${item.id}`}
+                ref={el => {
+                  itemRefs.current[idx] = el;
+                }}
                 type="button"
-                className={idx === cursor ? 'tree-row selected' : 'tree-row'}
+                className={idx === cursor ? 'tree-row selected quick-open-row' : 'tree-row quick-open-row'}
+                data-quick-open-kind={item.kind}
                 onMouseEnter={() => setCursor(idx)}
                 onClick={() => choose(idx)}
               >
                 <span className="tree-row-main">
-                  {item.kind === 'view' ? <LayoutGrid size={13} /> : <FileText size={13} />}
+                  {renderItemIcon(item.kind)}
+                  <span className={`quick-open-badge kind-${item.kind}`}>{item.badge}</span>
                   <span className="tree-label">{item.label}</span>
                 </span>
-                <span className="muted mono" style={{fontSize: 11, maxWidth: '58%', overflow: 'hidden', textOverflow: 'ellipsis'}}>
+                <span className="muted mono quick-open-sub" title={item.sub}>
                   {item.sub}
                 </span>
               </button>

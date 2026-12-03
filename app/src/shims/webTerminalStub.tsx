@@ -13,6 +13,11 @@ export interface BottomTerminalPanelProps {
   onNotify: (msg: string, tone?: 'ok' | 'err') => void;
 }
 
+export interface TerminalPoolHandle {
+  writeToSession: (termId: string, text: string) => Promise<boolean>;
+  isSessionConnected?: (termId: string) => boolean;
+}
+
 export interface TerminalSessionPoolProps {
   sessions: ReadonlyArray<TerminalSessionMeta>;
   activeTerminalByRegion: Record<DockRegionId, string | null>;
@@ -26,6 +31,7 @@ export interface TerminalSessionPoolProps {
     exitCode?: number,
   ) => void;
   onNotify: (msg: string, tone?: 'ok' | 'err') => void;
+  onPoolReady?: (handle: TerminalPoolHandle | null) => void;
 }
 
 export interface TerminalQuickCommandsViewProps {

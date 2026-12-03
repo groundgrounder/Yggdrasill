@@ -35,6 +35,11 @@ export interface BottomTerminalPanelProps {
   onNotify: (msg: string, tone?: 'ok' | 'err') => void;
 }
 
+export interface TerminalPoolHandle {
+  writeToSession: (termId: string, text: string) => Promise<boolean>;
+  isSessionConnected?: (termId: string) => boolean;
+}
+
 export interface TerminalSessionPoolProps {
   sessions: ReadonlyArray<TerminalSessionMeta>;
   activeTerminalByRegion: Record<DockRegionId, string | null>;
@@ -48,6 +53,7 @@ export interface TerminalSessionPoolProps {
     exitCode?: number,
   ) => void;
   onNotify: (msg: string, tone?: 'ok' | 'err') => void;
+  onPoolReady?: (handle: TerminalPoolHandle | null) => void;
 }
 
 export interface TerminalQuickCommandsViewProps {
@@ -168,6 +174,7 @@ interface TerminalRuntimeRecord {
   mount: TerminalElementLike;
   term: XTermLike;
   currentRegion: DockRegionId | null;
+  getPtySessionId: () => string | null;
   scheduleFit: () => void;
   setTheme: (theme: 'dark' | 'light') => void;
   dispose: () => void;
@@ -227,6 +234,27 @@ export class TerminalPoolManager {
 
   getContainer(id: string): TerminalElementLike | null {
     return this.records.get(id)?.mount ?? null;
+  }
+
+  getPtySessionId(id: string): string | null {
+    return this.records.get(id)?.getPtySessionId() ?? null;
+  }
+
+  isSessionConnected(id: string): boolean {
+    return Boolean(this.getPtySessionId(id));
+  }
+
+  async writeToSession(termId: string, text: string): Promise<boolean> {
+    const record = this.records.get(termId);
+    if (!record) return false;
+    const ptySessionId = record.getPtySessionId();
+    if (!ptySessionId) return false;
+    try {
+      await this.termBridge.write(ptySessionId, text);
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   setTheme(nextTheme: 'dark' | 'light'): void {
@@ -456,6 +484,7 @@ export class TerminalPoolManager {
       mount,
       term,
       currentRegion: initialRegion,
+      getPtySessionId: () => (disposed ? null : sessionId),
       scheduleFit,
       setTheme: nextTheme => {
         term.options.theme = buildXtermTheme(nextTheme);
@@ -485,6 +514,7 @@ export function TerminalSessionPool({
   profilesReady,
   onSessionStatusChange,
   onNotify,
+  onPoolReady,
 }: TerminalSessionPoolProps) {
   const bridge = useStudioBridge();
   const parkingRef = useRef<HTMLDivElement | null>(null);
@@ -493,6 +523,8 @@ export function TerminalSessionPool({
   statusCbRef.current = onSessionStatusChange;
   const notifyCbRef = useRef(onNotify);
   notifyCbRef.current = onNotify;
+  const poolReadyCbRef = useRef(onPoolReady);
+  poolReadyCbRef.current = onPoolReady;
   const themeRef = useRef(theme);
   themeRef.current = theme;
 
@@ -508,7 +540,12 @@ export function TerminalSessionPool({
       onNotify: (msg, tone) => notifyCbRef.current(msg, tone),
     });
     managerRef.current = manager;
+    poolReadyCbRef.current?.({
+      writeToSession: (termId, text) => manager.writeToSession(termId, text),
+      isSessionConnected: termId => manager.isSessionConnected(termId),
+    });
     return () => {
+      poolReadyCbRef.current?.(null);
       manager.disposeAll();
       if (managerRef.current === manager) managerRef.current = null;
     };
