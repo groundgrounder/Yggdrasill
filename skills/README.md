@@ -1,6 +1,6 @@
-# 世界树作者 skill
+# 世界树官方 skill
 
-十三个 model-invoked 作者 skill：一个统筹诊断，两个第 0 层前置入口（原作通读与原卡迁移），六个分层建卡阶段，一个可选前端外观定制，一个大型卡打包后验收，两个建成后维护入口（日常修订与游玩合流）；另有仓库内共享参考页两份。职责表只在本页维护。
+十四个官方 skill 包含一个交互式游玩 skill `世界树·游玩`，以及十三个分层作者 skill：一个统筹诊断，两个第 0 层前置入口（原作通读与原卡迁移），六个分层建卡阶段，一个可选前端外观定制，一个大型卡打包后验收，两个建成后维护入口（日常修订与游玩合流）；另有仓库内共享参考页两份。职责表只在本页维护。
 
 ## 分层流程
 
@@ -46,6 +46,7 @@
 | 世界树·验收 | 第 5.5 层（大型卡推荐）：打包卡只读离线挂载与五维反原作剧本试玩验收 | [`ygg-playtest/SKILL.md`](ygg-playtest/SKILL.md) |
 | 世界树·修订 | 建成后局部改动与跨层小修 | [`ygg-edit/SKILL.md`](ygg-edit/SKILL.md) |
 | 世界树·合流 | 建成后将游玩聊天记录（`.jsonl`）去噪提炼并合流回世界书 | [`ygg-canonize/SKILL.md`](ygg-canonize/SKILL.md) |
+| 世界树·游玩 | 零预设沙盒、既有卡游玩、独立记账和续章导出 | [`ygg-play/SKILL.md`](ygg-play/SKILL.md) |
 
 ## 仓库内共享速查页
 
@@ -62,7 +63,7 @@
   ```
 
   每个 `ygg-*` skill 目录均可单独安装或复制使用，无跨目录相对路径断链。
-- **仓库内自动发现**：克隆本仓库后，根目录的 `.agents/skills` 符号链接（指向 `../skills`）供兼容工作区级发现的编程代理自动加载全部十三个作者 skill。
+- **仓库内自动发现**：克隆本仓库后，根目录的 `.agents/skills` 符号链接（指向 `../skills`）供兼容工作区级发现的编程代理自动加载全部十四个官方 skill。
 - **命令行配合**：在克隆的 Yggdrasill 仓库执行 `npm ci && npm link`，即可在任意外部项目目录直接调用 `ygg`；未链接时，可按 `node <世界树仓库>/cli/ygg.mjs <命令>` 调用。
 
-规范入口见 [`docs/README.md`](../docs/README.md)；字段表见 [`docs/参考/`](../docs/参考/)。作者视图入口见 [`view/README.md`](../view/README.md)：`ygg view` 提供本地图形作者工具与事件/角色位置编辑，不替代本页的十三个 skill。
+规范入口见 [`docs/README.md`](../docs/README.md)；字段表见 [`docs/参考/`](../docs/参考/)。作者视图入口见 [`view/README.md`](../view/README.md)：`ygg view` 提供本地图形作者工具与事件/角色位置编辑，与本页的分层作者 skill 配合使用。

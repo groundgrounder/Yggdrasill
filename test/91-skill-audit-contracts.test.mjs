@@ -262,6 +262,8 @@ test('YG-SKILL-AUDIT-01-5：四层防拼盘（4 条机械拆分测试）、核�
     assert.doesNotMatch(text, /十一个(?:分层)?作者\s*skill/u, `${rel} 仍残留“十一个作者 skill”`);
     assert.doesNotMatch(text, /十二个(?:分层)?作者\s*skill/u, `${rel} 仍残留“十二个作者 skill”`);
     assert.match(text, /十三个(?:分层)?作者\s*skill/u, `${rel} 应同步更新为“十三个作者 skill”`);
+    assert.match(text, /十四个官方\s*skill/iu, rel);
+    assert.match(text, /交互式游玩\s*skill/iu, rel);
   }
   const glossary = await fs.readFile(path.join(project, 'docs/术语.md'), 'utf8');
   assert.ok(glossary.includes('[世界树·前端](../skills/ygg-theme/SKILL.md)'), 'docs/术语.md 应补入 世界树·前端 链接');
@@ -948,4 +950,32 @@ test('YG-SKILL-CANON-01-2：extract-chat.mjs 世界树抽取、非世界树拦�
   const isoPlain = await spawnNode(isoScript, [plainFile, '--allow-plain', '--json'], isolatedDir);
   assert.equal(isoPlain.code, 0, isoPlain.stderr);
   assert.equal(JSON.parse(isoPlain.stdout).mode, 'plain');
+});
+
+test('十四个官方 Skill 均可发现，交互式游玩 Skill 自包含', async () => {
+  const root = path.join(project, 'skills');
+  const installed = (await fs.readdir(root, {withFileTypes: true}))
+    .filter(entry => entry.isDirectory() && entry.name.startsWith('ygg-'));
+  assert.equal(installed.length, 14);
+  const play = path.join(root, 'ygg-play');
+  const refs = ['bookkeeper-agent.md', 'narrative-rules.md', 'sandbox-spec.md'];
+  assert.deepEqual((await fs.readdir(path.join(play, 'references'))).sort(), refs);
+  const entry = await fs.readFile(path.join(play, 'SKILL.md'), 'utf8');
+  assert.match(entry, /^---\nname: ygg-play\ndescription: .+\n---/u);
+  for (const action of ['sandbox-init', 'card-init', 'context', 'list', 'status', 'undo', 'check', 'export']) {
+    assert.ok(entry.includes(`ygg play ${action}`), action);
+  }
+  assert.ok(entry.includes('ygg-bookkeeper'));
+  assert.ok(entry.includes('node <世界树仓库>/cli/ygg.mjs play'));
+  for (const file of ['SKILL.md', ...refs.map(name => `references/${name}`)]) {
+    const body = await fs.readFile(path.join(play, file), 'utf8');
+    const oldScript = ['scripts/', 'ygg-play', '.mjs'].join('');
+    const hostPaths = [`/${'home'}/`, `/${'Users'}/`, ['C:', 'Users'].join('\\')];
+    for (const forbidden of [oldScript, ...hostPaths]) assert.ok(!body.includes(forbidden), file);
+    for (const match of body.matchAll(/\]\(([^)]+)\)/gu)) {
+      const target = path.resolve(play, path.dirname(file), match[1].split('#')[0]);
+      assert.ok(path.relative(play, target).startsWith('references/'), file);
+      assert.ok((await fs.stat(target)).isFile());
+    }
+  }
 });

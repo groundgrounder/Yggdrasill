@@ -1,0 +1,422 @@
+import defaultFs from 'node:fs/promises';
+import defaultPath from 'node:path';
+import {tmpdir} from 'node:os';
+import {fileURLToPath} from 'node:url';
+import {collectProgram, PROGRAM_TEMPLATES} from '../adapter/manifest.mjs';
+import {packCard} from '../adapter/pack.mjs';
+import {unpackCard} from '../adapter/unpack.mjs';
+import {checkWorldbook} from '../checker/index.mjs';
+import {FIXED_ROOTS} from '../core/contract.mjs';
+import {buildPlayBookkeeperPrompt, buildPlayContext, commitPlayTurn, DEFAULT_SANDBOX_FILES,
+  exportPlayToCanon, initCardSession, initSandboxSession, rollbackPlaySession, summarizePlayState} from '../core/play.mjs';
+import {parseYaml} from '../core/yaml.mjs';
+
+const repo = fileURLToPath(new URL('..', import.meta.url));
+const actions = {
+  'sandbox-init': {required: ['spec'], flags: ['force'], usage: '<saveId> --spec <spec.json> [--force]'},
+  'card-init': {required: ['source'], values: ['plan', 'worldline', 'time', 'roleplay', 'player-spec'], flags: ['living', 'force'],
+    usage: '<saveId> --source <目录或成品卡> [--plan <ID>] [--worldline <ID>] [--time <纪年>] [--roleplay <角色组ID>] [--player-spec <json>] [--living] [--force]'},
+  context: {values: ['input', 'input-file'], flags: ['json'], usage: '<saveId> [--input <文本> | --input-file <文件>] [--json]'},
+  'keep-prompt': {required: ['narration-file'], values: ['input-file', 'hint-file', 'out'],
+    usage: '<saveId> --narration-file <文件> [--input-file <文件>] [--hint-file <文件>] [--out <文件>]'},
+  commit: {required: ['narration-file', 'keep-file'], values: ['input-file'], flags: ['allow-partial'],
+    usage: '<saveId> --narration-file <文件> --keep-file <文件> [--input-file <文件>] [--allow-partial]'},
+  status: {usage: '<saveId>'},
+  undo: {values: ['to'], usage: '<saveId> [--to <楼层号>]'},
+  check: {usage: '<saveId>'},
+  list: {usage: ''},
+  export: {required: ['out'], values: ['plan-id'], flags: ['adopt-player', 'promote-events', 'pack', 'force'],
+    usage: '<saveId> --out <目录> [--plan-id <ID>] [--adopt-player] [--promote-events] [--pack] [--force]'},
+};
+const usage = (action, definition) => `ygg play ${action}${definition.usage ? ` ${definition.usage}` : ''} [--saves-dir <目录>]`;
+const allUsage = Object.entries(actions).map(([action, definition]) => usage(action, definition)).join('\n');
+const json = value => `${JSON.stringify(value, null, 2)}\n`;
+const jsonLines = records => records.map(record => `${typeof record === 'string' ? record : JSON.stringify(record)}\n`).join('');
+const floorPath = floor => `floors/${String(floor).padStart(4, '0')}.json`;
+const saveIdPattern = /^(?!\.{1,2}$)(?!.*\.$)[\p{L}\p{N}._-]+$/u;
+
+function parseArgs(action, args) {
+  const definition = actions[action];
+  const values = new Set(['saves-dir', ...(definition.required ?? []), ...(definition.values ?? [])]);
+  const booleans = new Set(definition.flags ?? []);
+  const flags = Object.create(null);
+  const positionals = [];
+  for (let index = 0; index < args.length; index++) {
+    const token = args[index];
+    if (!token.startsWith('-')) {
+      positionals.push(token);
+      continue;
+    }
+    const key = token.slice(2);
+    if (!token.startsWith('--') || (!values.has(key) && !booleans.has(key)) || Object.hasOwn(flags, key))
+      throw new Error(`未知或重复的参数：${token}`);
+    if (booleans.has(key)) flags[key] = true;
+    else {
+      const value = args[++index];
+      if (!value || value.startsWith('--')) throw new Error(`参数缺少值：${token}`);
+      flags[key] = value;
+    }
+  }
+  const [saveId] = positionals;
+  if (positionals.length !== (action === 'list' ? 0 : 1) || (saveId && (!saveIdPattern.test(saveId) || saveId.startsWith('.')
+    || /^(?:con|prn|aux|nul|com[0-9]|lpt[0-9])(?:\.|$)/iu.test(saveId)))) {
+    throw new Error('存档 ID 须为单段名称，可用汉字、字母、数字、点、下划线与连字符');
+  }
+  for (const key of definition.required ?? []) if (!flags[key]) throw new Error(`缺少 --${key}`);
+  if (flags.input && flags['input-file']) throw new Error('--input 与 --input-file 只能选择一项');
+  if (flags.roleplay && flags['player-spec']) throw new Error('--roleplay 与 --player-spec 只能选择一项');
+  return {saveId, flags};
+}
+
+function storage(fs, path) {
+  async function stat(file) {
+    try { return await fs.lstat(file); }
+    catch (error) { if (error.code === 'ENOENT') return null; throw error; }
+  }
+  async function write(root, file, data) {
+    const target = path.join(root, file);
+    await fs.mkdir(path.dirname(target), {recursive: true});
+    await fs.writeFile(target, data, 'utf8');
+  }
+  async function listFiles(dir, prefix) {
+    const files = [];
+    for (const item of await fs.readdir(dir, {withFileTypes: true})) {
+      const target = path.join(dir, item.name), key = `${prefix}/${item.name}`;
+      if (item.isDirectory()) files.push(...await listFiles(target, key));
+      else if (item.isFile()) files.push([key, await fs.readFile(target, 'utf8')]);
+      else throw new Error(`世界书仅接受普通文件与目录：${key}`);
+    }
+    return files;
+  }
+  async function readProject(project, worldbookDir) {
+    const root = await stat(worldbookDir);
+    if (!root?.isDirectory() || root.isSymbolicLink()) throw new Error('找不到普通世界书目录');
+    const files = await listFiles(worldbookDir, '世界书');
+    for (const name of ['卡面.yaml', 'yggdrasill.yaml']) {
+      const file = path.join(project, name), info = await stat(file);
+      if (!info) continue;
+      if (!info.isFile()) throw new Error(`${name} 须为普通文件`);
+      files.push([name, await fs.readFile(file, 'utf8')]);
+    }
+    return Object.fromEntries(files);
+  }
+  async function copyThemes(source, destination) {
+    if (await stat(path.join(source, '外观'))) await fs.cp(path.join(source, '外观'), path.join(destination, '外观'),
+      {recursive: true, verbatimSymlinks: true});
+  }
+  async function ensureWorldbookRoots(root) {
+    for (const dir of FIXED_ROOTS) await fs.mkdir(path.join(root, '世界书', dir), {recursive: true});
+  }
+  async function copyProject(project, worldbookDir, destination) {
+    await fs.cp(worldbookDir, path.join(destination, '世界书'), {recursive: true, verbatimSymlinks: true});
+    for (const name of ['卡面.yaml', 'yggdrasill.yaml']) {
+      const from = path.join(project, name);
+      const info = await stat(from);
+      if (!info) continue;
+      if (!info.isFile()) throw new Error(`${name} 须为普通文件`);
+      await fs.copyFile(from, path.join(destination, name));
+    }
+    await copyThemes(project, destination);
+  }
+  async function writeProject(root, files) {
+    for (const [file, text] of Object.entries(files)) await write(root, file, text);
+    await ensureWorldbookRoots(root);
+  }
+  async function lock(destination, work) {
+    const parent = path.dirname(destination);
+    const lockDir = path.join(parent, `.${path.basename(destination)}.play-lock`);
+    try { await fs.mkdir(lockDir); }
+    catch (error) {
+      if (error.code === 'EEXIST') throw new Error(`该目录正在执行游玩操作：${destination}`);
+      throw error;
+    }
+    try { return await work(); }
+    finally { await fs.rmdir(lockDir); }
+  }
+
+  // 写入失败发生在隔离副本中。发布只重命名同一文件系统中的目录，第二步失败时原位放回备份。
+  async function stageDirectory(destination, {force, copy = false}, work) {
+    const original = await stat(destination);
+    if (original && (!force || !original.isDirectory())) throw new Error(`输出目录已存在：${destination}`);
+    if (copy && !original) throw new Error(`存档不存在：${destination}`);
+    const working = await fs.mkdtemp(path.join(path.dirname(destination), '.play-transaction-'));
+    const staged = path.join(working, 'next'), backup = path.join(working, 'previous');
+    let preserveBackup = false;
+    try {
+      await fs.mkdir(staged);
+      if (copy) await fs.cp(destination, staged, {recursive: true, verbatimSymlinks: true});
+      const result = await work(staged);
+      if (original) await fs.rename(destination, backup);
+      try { await fs.rename(staged, destination); }
+      catch (error) {
+        if (original) {
+          try { await fs.rename(backup, destination); }
+          catch (restoreError) {
+            preserveBackup = true;
+            throw new Error(`发布失败：${error.message}。原存档位于 ${backup}，还原失败：${restoreError.message}`);
+          }
+        }
+        throw error;
+      }
+      return result;
+    } finally {
+      if (!preserveBackup) await fs.rm(working, {recursive: true, force: true});
+    }
+  }
+  async function prune(root, file) {
+    const worldbook = path.join(root, '世界书');
+    const fixed = new Set(FIXED_ROOTS.map(name => path.join(worldbook, name)));
+    let dir = path.dirname(path.join(root, file));
+    while (dir !== worldbook && !fixed.has(dir)) {
+      try { await fs.rmdir(dir); }
+      catch (error) {
+        if (error.code === 'ENOTEMPTY' || error.code === 'EEXIST') return;
+        if (error.code !== 'ENOENT') throw error;
+      }
+      dir = path.dirname(dir);
+    }
+  }
+  async function applyFiles(root, {written, deleted}) {
+    for (const file of deleted) await fs.unlink(path.join(root, file));
+    for (const [file, text] of Object.entries(written)) await write(root, file, text);
+    for (const file of deleted) await prune(root, file);
+  }
+  return {stat, write, readProject, writeProject, copyProject, copyThemes, ensureWorldbookRoots, lock, stageDirectory, applyFiles};
+}
+
+function inside(parent, child, path) {
+  const relative = path.relative(parent, child);
+  return !relative || (!path.isAbsolute(relative) && relative !== '..' && !relative.startsWith(`..${path.sep}`));
+}
+
+async function realTarget(file, {fs, path}) {
+  try { return await fs.realpath(file); }
+  catch (error) {
+    const parent = path.dirname(file);
+    if (error.code !== 'ENOENT' || parent === file) throw error;
+    return path.join(await realTarget(parent, {fs, path}), path.basename(file));
+  }
+}
+
+async function assertSeparate(a, b, io) {
+  const [left, right] = await Promise.all([realTarget(a, io), realTarget(b, io)]);
+  if (inside(left, right, io.path) || inside(right, left, io.path))
+    throw new Error(`输入和输出目录不能重叠：${a}、${b}`);
+}
+
+async function loadTemplates(fs) {
+  return Object.fromEntries(await Promise.all(PROGRAM_TEMPLATES.map(async name =>
+    [name, await fs.readFile(new URL(`../templates/${name}.txt`, import.meta.url), 'utf8')])));
+}
+
+async function loadDefaults(fs) {
+  const defaults = {...DEFAULT_SANDBOX_FILES};
+  for (const name of ['事件分类.yaml', '本局变量.yaml']) {
+    defaults[`设定/${name}`] = await fs.readFile(new URL(`../defaults/设定/${name}`, import.meta.url), 'utf8');
+  }
+  return defaults;
+}
+
+async function packExport(projectDir, faceYaml, {fs, path, write}) {
+  const title = parseYaml(faceYaml).名称;
+  if (typeof title !== 'string' || /[<>:"/\\|?*\u0000-\u001f]/u.test(title) || !title.trim() || /[. ]$/u.test(title)) {
+    throw new Error('卡面名称不能用作成品文件名');
+  }
+  const isolated = await fs.mkdtemp(path.join(tmpdir(), 'ygg-play-pack-'));
+  const log = [];
+  const quiet = {write: line => log.push(line.trimEnd())};
+  try {
+    for (const item of await collectProgram(repo)) await write(isolated, item.路径, item.text);
+    await fs.copyFile(path.join(repo, 'package.json'), path.join(isolated, 'package.json'));
+    await fs.symlink(path.join(repo, 'node_modules'), path.join(isolated, 'node_modules'), 'junction');
+    const packed = await packCard({projectDir, faceFile: path.join(projectDir, '卡面.yaml'),
+      repo: isolated, adapterDir: path.join(isolated, 'adapter'), stdout: quiet, stderr: quiet});
+    const name = path.basename(packed.cardFile);
+    await fs.copyFile(packed.cardFile, path.join(projectDir, name));
+    return name;
+  } catch (error) {
+    throw new Error([error.message, ...log].filter(Boolean).join('\n'));
+  } finally { await fs.rm(isolated, {recursive: true, force: true}); }
+}
+
+async function runAction(action, saveId, flags, io) {
+  const {cwd, env, stdout, stderr, fs, path} = io;
+  const store = storage(fs, path);
+  const saves = path.resolve(cwd, flags['saves-dir'] ?? env.YGG_PLAY_SAVES_DIR ?? 'saves');
+  const saveDir = saveId ? path.join(saves, saveId) : null;
+  const read = file => fs.readFile(path.resolve(cwd, file), 'utf8');
+  const readOptional = file => file ? read(file) : '';
+  const readJson = async file => JSON.parse(await read(file));
+  const emit = (value, code = 0) => { stdout.write(json(value)); return code; };
+  const reject = result => { stderr.write(json(result)); return 2; };
+  const saveRead = file => readJson(path.join(saveDir, file));
+  const readChat = async () => (await read(path.join(saveDir, 'chat.jsonl'))).split(/\r?\n/u).filter(Boolean).map(line => JSON.parse(line));
+  const writeSnapshot = async (root, result) => {
+    if (result.floorRecord) await store.write(root, floorPath(result.floorRecord.floor), json(result.floorRecord));
+    await store.write(root, 'state.json', json(result.state));
+    await store.write(root, 'session.json', json(result.session));
+  };
+
+  if (action === 'list') {
+    if (!await store.stat(saves)) return emit([]);
+    const list = [];
+    for (const entry of (await fs.readdir(saves, {withFileTypes: true})).sort((a, b) => a.name.localeCompare(b.name))) {
+      if (!entry.isDirectory() || entry.name.startsWith('.')) continue;
+      const dir = path.join(saves, entry.name);
+      if (!await store.stat(path.join(dir, 'session.json'))) continue;
+      await store.lock(dir, async () => {
+        const session = await readJson(path.join(dir, 'session.json'));
+        const state = await readJson(path.join(dir, 'state.json'));
+        list.push(summarizePlayState(session, state));
+      });
+    }
+    return emit(list);
+  }
+
+  if (action === 'sandbox-init' || action === 'card-init') {
+    const sandbox = action === 'sandbox-init';
+    const source = sandbox ? path.resolve(cwd, flags.spec) : path.resolve(cwd, flags.source);
+    const sourceStat = await fs.stat(source);
+    await assertSeparate(source, saveDir, io);
+    const directory = !sandbox && sourceStat.isDirectory();
+    const direct = directory && !await store.stat(path.join(source, '世界书'));
+    const project = directory ? direct && path.basename(source) === '世界书' ? path.dirname(source) : source : null;
+    const mounted = directory ? direct ? source : path.join(source, '世界书') : null;
+    if (project) await assertSeparate(project, saveDir, io);
+    const defaults = sandbox ? await loadDefaults(fs) : undefined;
+    const spec = sandbox ? await readJson(source) : null;
+    const sealOptions = Object.fromEntries([['plan', '方案'], ['worldline', '世界线'], ['time', '开局时间']]
+      .filter(([key]) => flags[key]).map(([key, field]) => [field, flags[key]]));
+    if (flags.roleplay) sealOptions.玩家 = {模式: '扮演', 扮演角色组: flags.roleplay};
+    if (flags['player-spec']) {
+      const value = flags['player-spec'].trim();
+      sealOptions.玩家 = value.startsWith('{') ? JSON.parse(value) : await readJson(value);
+    }
+    await fs.mkdir(saves, {recursive: true});
+    return store.lock(saveDir, async () => {
+      const result = await store.stageDirectory(saveDir, {force: flags.force}, async root => {
+        const ownWorldbook = sandbox || !directory || flags.living;
+        if (directory && ownWorldbook) await store.copyProject(project, mounted, root);
+        else if (!sandbox && !directory) await unpackCard(source, root, {force: true, fs, path});
+        const files = sandbox ? null : await store.readProject(ownWorldbook ? root : project,
+          ownWorldbook ? path.join(root, '世界书') : mounted);
+        const result = sandbox ? await initSandboxSession({...spec, saveId}, {defaults})
+          : await initCardSession({files, title: directory && !files['卡面.yaml'] ? path.basename(project) : undefined,
+            saveId, living: Boolean(flags.living), sealOptions});
+        if (!result.ok) throw Object.assign(new Error('开局失败'), {result});
+        result.session.worldbookDir = ownWorldbook ? path.join(saveDir, '世界书') : await fs.realpath(mounted);
+        result.session.projectDir = ownWorldbook ? saveDir : await fs.realpath(project);
+        if (sandbox) await store.writeProject(root, result.files);
+        else if (ownWorldbook) await store.ensureWorldbookRoots(root);
+        await writeSnapshot(root, result);
+        await store.write(root, 'chat.jsonl', jsonLines(result.chatLines));
+        return {...result.summary, ok: true, worldbookDir: result.session.worldbookDir};
+      });
+      return emit(result);
+    });
+  }
+
+  return store.lock(saveDir, async () => {
+    const session = await saveRead('session.json');
+    const state = await saveRead('state.json');
+    if (action === 'status') return emit(summarizePlayState(session, state));
+    if (action === 'check') {
+      const check = await checkWorldbook(session.worldbookDir, {sampling: true, fs, path});
+      return emit(check, check.errors.length ? 1 : 0);
+    }
+    const files = await store.readProject(session.projectDir ?? path.dirname(session.worldbookDir), session.worldbookDir);
+    if (action === 'undo') {
+      const targetFloor = flags.to === undefined ? session.currentFloor - 1 : /^\d+$/u.test(flags.to) ? Number(flags.to) : null;
+      if (!Number.isInteger(targetFloor) || targetFloor < 0 || targetFloor >= session.currentFloor)
+        return reject({ok: false, stage: 'undo', errors: [`目标楼层须为 0 至 ${session.currentFloor - 1} 的整数`]});
+      const floors = await Promise.all(Array.from({length: session.currentFloor - targetFloor + 1},
+        (_, index) => saveRead(floorPath(targetFloor + index))));
+      const result = rollbackPlaySession({files, session, floors, targetFloor, chatLines: await readChat()});
+      if (!result.ok) return reject(result);
+      await store.stageDirectory(saveDir, {force: true, copy: true}, async root => {
+        await store.applyFiles(root, result.fileOps);
+        await writeSnapshot(root, result);
+        await store.write(root, 'chat.jsonl', jsonLines(result.chatLines));
+        for (const floor of result.removedFloors) await fs.unlink(path.join(root, floorPath(floor)));
+      });
+      return emit({ok: true, ...summarizePlayState(result.session, result.state), removedFloors: result.removedFloors});
+    }
+    if (action === 'export') {
+      const output = path.resolve(cwd, flags.out);
+      await assertSeparate(output, saveDir, io);
+      await assertSeparate(output, session.projectDir ?? session.worldbookDir, io);
+      const result = await exportPlayToCanon({files, session, state, chatLines: await readChat(), options: {
+        planID: flags['plan-id'], adoptPlayer: flags['adopt-player'], promoteEvents: flags['promote-events'],
+      }});
+      if (!result.ok) return reject(result);
+      await fs.mkdir(path.dirname(output), {recursive: true});
+      const cardName = await store.lock(output, () => store.stageDirectory(output, {force: flags.force}, async root => {
+        await store.writeProject(root, result.files);
+        await store.copyThemes(session.projectDir ?? path.dirname(session.worldbookDir), root);
+        const check = await checkWorldbook(path.join(root, '世界书'), {sampling: true, fs, path});
+        if (check.errors.length) throw Object.assign(new Error('导出检查失败'), {result: {ok: false, stage: 'worldbook', errors: check.errors}});
+        return flags.pack ? packExport(root, result.faceYaml, {...io, write: store.write}) : null;
+      }));
+      return emit({ok: true, ...result.summary, output, planID: result.planID, warnings: result.warnings,
+        ...(cardName ? {cardFile: path.join(output, cardName)} : {})});
+    }
+    const input = flags.input ?? await readOptional(flags['input-file']);
+    if (action === 'context') {
+      const {rendered, audit} = await buildPlayContext({files, state, input, templates: await loadTemplates(fs), recentMessages: (await readChat()).slice(-12)});
+      if (flags.json) return emit({saveId, floor: session.currentFloor, rendered, audit});
+      stdout.write(`${rendered}\n`);
+      return 0;
+    }
+    const narration = await read(flags['narration-file']);
+    if (action === 'keep-prompt') {
+      const prompt = {saveId, floor: session.currentFloor, ...await buildPlayBookkeeperPrompt({files, state, input,
+        narration, hint: await readOptional(flags['hint-file']), living: session.living})};
+      if (!flags.out) return emit(prompt);
+      const out = path.resolve(cwd, flags.out);
+      const reserved = ['世界书', 'floors', 'session.json', 'state.json', 'chat.jsonl', '卡面.yaml', 'yggdrasill.yaml', '外观'];
+      for (const file of reserved) await assertSeparate(out, path.join(saveDir, file), io);
+      if (session.projectDir && session.projectDir !== saveDir) await assertSeparate(out, session.projectDir, io);
+      await store.write(path.dirname(out), path.basename(out), json(prompt));
+      return emit({ok: true, out, floor: session.currentFloor});
+    }
+    if (session.living && path.resolve(session.worldbookDir) !== path.join(saveDir, '世界书'))
+      return reject({ok: false, stage: 'storage', errors: ['热生长需要存档内独立的世界书副本']});
+    const result = await commitPlayTurn({files, session, state, input, narration, keepJson: await read(flags['keep-file']),
+      allowPartial: flags['allow-partial']});
+    if (!result.ok) return reject(result);
+    await store.stageDirectory(saveDir, {force: true, copy: true}, async root => {
+      await store.applyFiles(root, result.fileOps);
+      await writeSnapshot(root, result);
+      await fs.appendFile(path.join(root, 'chat.jsonl'), jsonLines(result.chatLines), 'utf8');
+    });
+    return emit({ok: true, ...result.summary, 世界扩展: result.expansions, 已写入: result.applied, warnings: result.warnings});
+  });
+}
+
+export async function runPlay(args, {cwd = process.cwd(), stdout = process.stdout, stderr = process.stderr,
+  fs = defaultFs, path = defaultPath, env = process.env} = {}) {
+  const [action, ...rest] = args;
+  if (!action || action === '--help' || action === '-h') {
+    stdout.write(`用法：\n${allUsage}\n`);
+    return 0;
+  }
+  if (!Object.hasOwn(actions, action)) {
+    stderr.write(json({ok: false, stage: 'usage', errors: [`未知游玩命令：${action}`]}));
+    return 2;
+  }
+  if (rest.includes('--help') || rest.includes('-h')) {
+    stdout.write(`用法：${usage(action, actions[action])}\n`);
+    return 0;
+  }
+  let parsed;
+  try { parsed = parseArgs(action, rest); }
+  catch (error) {
+    stderr.write(json({ok: false, stage: 'usage', errors: [error.message], usage: usage(action, actions[action])}));
+    return 2;
+  }
+  try { return await runAction(action, parsed.saveId, parsed.flags, {cwd, stdout, stderr, fs, path, env}); }
+  catch (error) {
+    stderr.write(json(error.result ?? {ok: false, stage: 'storage', errors: [error.message]}));
+    return 2;
+  }
+}
