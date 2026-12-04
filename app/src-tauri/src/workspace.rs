@@ -883,13 +883,6 @@ pub fn normalize_rel_path(raw_path: &str) -> Result<String, AppError> {
     }
 
     for seg in trimmed.split('/') {
-        #[cfg(target_os = "windows")]
-        if !is_portable_path_component(seg) {
-            return Err(AppError::bad_request(
-                "路径包含 Windows 非法文件名",
-                "path.invalid",
-            ));
-        }
         if seg.is_empty()
             || seg == "."
             || seg == ".."
@@ -899,6 +892,13 @@ pub fn normalize_rel_path(raw_path: &str) -> Result<String, AppError> {
             return Err(AppError::bad_request(
                 format!("路径包含非法段：{raw_path}"),
                 "path.traversal",
+            ));
+        }
+        #[cfg(target_os = "windows")]
+        if !is_portable_path_component(seg) {
+            return Err(AppError::bad_request(
+                "路径包含 Windows 非法文件名",
+                "path.invalid",
             ));
         }
     }
