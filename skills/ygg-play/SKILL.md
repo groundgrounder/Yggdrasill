@@ -1,6 +1,6 @@
 ---
-name: 世界树·游玩
-description: 世界树交互式游玩（ygg-play）：用世界树主持角色扮演、从零建立热生长沙盒、挂载世界树卡或快速转换普通 SillyTavern 角色卡开玩、管理存档与导出续章。玩家要求开局、导卡试玩、继续剧情、查询存档、撤销或固化游玩进度时使用。
+name: ygg-play
+description: 世界树·游玩（交互式游玩）：用世界树主持角色扮演、从零建立热生长沙盒、挂载世界树卡或快速转换普通 SillyTavern 角色卡开玩、管理存档与导出续章。玩家要求开局、导卡试玩、继续剧情、查询存档、撤销或固化游玩进度时使用。
 ---
 
 # 世界树·游玩
@@ -24,7 +24,7 @@ description: 世界树交互式游玩（ygg-play）：用世界树主持角色�
 2. 按 [叙事准则](references/narrative-rules.md) 写出纯剧情正文，以玩家当下所见所知为限。将正文暂存到 `<saves-dir>/.tmp/<saveId>/draft.txt`（不写入存档本体目录），再执行 `ygg play stage <saveId> --narration-file <正文文件>`（附 `--input` 或 `--input-file`）登记待结算楼层并取得固定路径。
 3. 使用宿主内置通用子代理承担逻辑角色 `ygg-bookkeeper` 完成记账，候选事件、未到剧情和动态伏笔只交给记账侧：
    - **严禁**在 `.agents/agents/` 创建自定义 Agent 定义文件，也**严禁**调用自定义 Agent 定义工具（如 `define_subagent`），以避免额外额度倍率与宿主不兼容。
-   - **异步内置子代理（首选，如 Antigravity / Codex）**：在后台派发宿主内置通用子代理——Antigravity 直接调用内置 `self` 子代理并优先指定轻模型 `flash`，Codex 使用内置子代理并发后台执行——将 [记账子代理说明](references/bookkeeper-agent.md)、工作目录、存档 ID、存档目录与 `stage` 返回路径交给它，**不等待其返回**。
+   - **异步内置子代理（首选，如 Antigravity / Codex）**：在后台派发宿主内置通用子代理——Antigravity 直接调用内置 `self` 子代理并默认继承当前模型（`inherit`），不要盲目强制指定 `flash`（避免宿主将其映射到非预期的高消耗模型），仅在明确确认更便宜的轻模型档位时才切换；Codex 使用内置子代理并发后台执行——将 [记账子代理说明](references/bookkeeper-agent.md)、工作目录、存档 ID、存档目录与 `stage` 返回路径交给它，**不等待其返回**。
    - **仅同步子代理宿主**：仍使用宿主内置通用子代理同步完成 `commit`。
    - **无子代理宿主**：在场外告知玩家后按串行流程兜底，严守防剧透边界。
 4. 派发完成后，**立刻将先前写好的纯剧情正文原样发给玩家并结束本轮**。

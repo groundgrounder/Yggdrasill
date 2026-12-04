@@ -964,7 +964,7 @@ test('十四个官方 Skill 均可发现，交互式游玩 Skill 自包含', asy
   const refs = ['bookkeeper-agent.md', 'narrative-rules.md', 'sandbox-spec.md'];
   assert.deepEqual((await fs.readdir(path.join(play, 'references'))).sort(), refs);
   const entry = await fs.readFile(path.join(play, 'SKILL.md'), 'utf8');
-  assert.match(entry, /^---\nname: 世界树·游玩\ndescription: [^\n]*ygg-play[^\n]*\n---/u);
+  assert.match(entry, /^---\nname: ygg-play\ndescription: [^\n]*世界树·游玩[^\n]*\n---/u);
   for (const action of ['inspect', 'sandbox-init', 'card-init', 'context', 'stage', 'list', 'status', 'undo', 'check', 'export']) {
     assert.ok(entry.includes(`ygg play ${action}`), action);
   }
@@ -978,12 +978,20 @@ test('十四个官方 Skill 均可发现，交互式游玩 Skill 自包含', asy
   assert.match(entry, /严禁.*\.agents\/agents\//u);
   assert.match(entry, /严禁.*define_subagent/u);
   assert.match(entry, /内置通用子代理/u);
-  assert.match(entry, /Antigravity.*self.*flash/u);
+  assert.match(entry, /Antigravity.*内置\s*`self`.*默认.*`inherit`/u);
+  assert.match(entry, /不要盲目强制指定\s*`flash`/u);
   assert.match(entry, /Codex.*内置子代理/u);
   assert.match(entry, /严禁续写剧情/u);
   const sandboxSpec = await fs.readFile(path.join(play, 'references/sandbox-spec.md'), 'utf8');
+  for (const key of ['发色发型', '瞳色', '体型', '特征']) {
+    assert.ok(sandboxSpec.includes(key), `sandbox-spec.md 缺少稳定体貌子键：${key}`);
+  }
+  assert.match(sandboxSpec, /稳定体貌[^\n]*发色发型[^\n]*瞳色[^\n]*体型[^\n]*特征/u);
+  assert.match(sandboxSpec, /自定义技能[^\n]*省略[^\n]*空数组/u);
   assert.match(sandboxSpec, /从普通 SillyTavern 角色卡快速提炼规格/u);
   assert.match(sandboxSpec, /<UpdateVariable>/u);
+  const skillsReadme = await fs.readFile(path.join(root, 'README.md'), 'utf8');
+  assert.match(skillsReadme, /`name`[^。]*`ygg-play`/u);
   const bookkeeper = await fs.readFile(path.join(play, 'references/bookkeeper-agent.md'), 'utf8');
   assert.ok(bookkeeper.includes('ygg play keep-prompt <saveId> --pending --out <promptFile>'));
   assert.ok(bookkeeper.includes('ygg play commit <saveId> --pending --keep-file <keepFile>'));

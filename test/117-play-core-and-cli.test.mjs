@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
+import {execFile} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 import {test} from 'node:test';
+import {promisify} from 'node:util';
 import {build} from 'esbuild';
 import {importSpecifiers} from '../adapter/manifest.mjs';
 import {createMemFs, memPath} from '../adapter/memfs.mjs';
@@ -18,6 +20,7 @@ import {embedCardInPng} from '../core/sha256.mjs';
 import {parseYaml} from '../core/yaml.mjs';
 import {createTempPackRepo} from './helpers.mjs';
 
+const execFileAsync = promisify(execFile);
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const fixture = path.join(repo, 'test/fixtures/雾港');
 const example = path.join(repo, 'examples/三国演义');
@@ -958,4 +961,30 @@ test('inspect 普通 SillyTavern 卡解析、拆包落盘与快转热生长闭�
     assert.equal(body.stage, 'inspect', target);
     assert.ok(body.errors.length > 0, target);
   }
+});
+
+test('cli/ygg.mjs 符号链接直接入口执行 --version 与 play --help 且模块导入零副作用', async t => {
+  const cwd = await temporary(t);
+  const cliEntry = path.join(repo, 'cli', 'ygg.mjs');
+  const symlinkPath = path.join(cwd, 'ygg-symlink');
+  await fs.symlink(cliEntry, symlinkPath);
+
+  const versionRes = await execFileAsync(process.execPath, [symlinkPath, '--version'], {cwd});
+  assert.equal(versionRes.stderr, '');
+  assert.match(versionRes.stdout, /^yggdrasill \d+\.\d+\.\d+/u);
+
+  const helpRes = await execFileAsync(process.execPath, [symlinkPath, 'play', '--help'], {cwd});
+  assert.equal(helpRes.stderr, '');
+  assert.ok(helpRes.stdout.length > 0);
+  for (const snippet of ['ygg play inspect', 'ygg play stage', 'ygg play sandbox-init', 'ygg play card-init', 'ygg play export']) {
+    assert.ok(helpRes.stdout.includes(snippet), `play --help 缺少：${snippet}`);
+  }
+
+  const importProbe = await execFileAsync(
+    process.execPath,
+    ['--input-type=module', '-e', `import {runCli} from ${JSON.stringify(pathToFileURL(cliEntry).href)}; if (typeof runCli !== 'function') process.exit(1);`, '--', '--version'],
+    {cwd},
+  );
+  assert.equal(importProbe.stdout, '');
+  assert.equal(importProbe.stderr, '');
 });

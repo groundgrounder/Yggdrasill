@@ -54,7 +54,7 @@
 
 ## 安装与加载
 
-本仓库的 skill 遵循通用 Agent Skills（`SKILL.md`）格式，模型按各文件的 `description` 触发，也可以直接用 `name`（如 `世界树·统筹`、`世界树·游玩`）点名。每个 `ygg-*` skill 目录均可单独安装或复制使用，无跨目录相对路径断链。
+本仓库的 skill 遵循通用 Agent Skills（`SKILL.md`）格式，模型按各文件的 `description` 触发，也可以直接用 `name`（如 `世界树·统筹`、`ygg-play`）点名。每个 `ygg-*` skill 目录均可单独安装或复制使用，无跨目录相对路径断链。
 
 ### 按需安装套餐
 
