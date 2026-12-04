@@ -982,6 +982,8 @@ test('十四个官方 Skill 均可发现，交互式游玩 Skill 自包含', asy
   assert.match(entry, /不要盲目强制指定\s*`flash`/u);
   assert.match(entry, /Codex.*内置子代理/u);
   assert.match(entry, /严禁续写剧情/u);
+  assert.match(entry, /原样输出[^\n]*`落档回执`/u);
+  assert.match(entry, /（已落档 · 第 \d+ 楼 · [^·\n]+ · [^·\n]+·[^·\n]+/u);
   const sandboxSpec = await fs.readFile(path.join(play, 'references/sandbox-spec.md'), 'utf8');
   for (const key of ['发色发型', '瞳色', '体型', '特征']) {
     assert.ok(sandboxSpec.includes(key), `sandbox-spec.md 缺少稳定体貌子键：${key}`);
@@ -999,6 +1001,8 @@ test('十四个官方 Skill 均可发现，交互式游玩 Skill 自包含', asy
   assert.match(bookkeeper, /严禁.*\.agents\/agents\//u);
   assert.match(bookkeeper, /严禁.*define_subagent/u);
   assert.ok(bookkeeper.includes('lastError'));
+  assert.match(bookkeeper, /`ok`[^\n]*`floor`[^\n]*`落档回执`/u);
+  assert.match(bookkeeper, /绝不回传候选事件、未到剧情或动态伏笔内容/u);
   for (const file of ['SKILL.md', ...refs.map(name => `references/${name}`)]) {
     const body = await fs.readFile(path.join(play, file), 'utf8');
     const oldScript = ['scripts/', 'ygg-play', '.mjs'].join('');

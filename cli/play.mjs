@@ -663,7 +663,12 @@ async function runAction(action, saveId, flags, io) {
     const session = await saveRead('session.json');
     const state = await saveRead('state.json');
     if (action === 'status') {
-      const summary = summarizePlayState(session, state);
+      let catalog = null;
+      if (session.worldbookDir) {
+        try { ({catalog} = await compileWorldbook(session.worldbookDir, {fs, path})); }
+        catch {}
+      }
+      const summary = summarizePlayState(session, state, catalog);
       const pending = await readPending(saveId);
       return emit(pending ? {...summary, pending: summarizePending(pending, session.currentFloor)} : summary);
     }

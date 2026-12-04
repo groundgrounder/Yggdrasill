@@ -506,12 +506,49 @@ function differences(before, after, moved = []) {
   return {created, moved, written, deleted};
 }
 
-export function summarizePlayState(session, state) {
+export function resolveLocationChain(catalog, landmark) {
+  if (typeof landmark !== 'string') return [];
+  const start = landmark.trim();
+  if (!start) return [];
+  const locations = Array.isArray(catalog?.entries?.地点) ? catalog.entries.地点 : [];
+  const byId = new Map(locations.filter(entry => typeof entry?.id === 'string' && entry.id).map(entry => [entry.id, entry]));
+  const chain = [];
+  const seen = new Set();
+  let current = start;
+  while (current && !seen.has(current)) {
+    seen.add(current);
+    chain.push(current);
+    const parent = byId.get(current)?.上级;
+    current = typeof parent === 'string' ? parent.trim() : '';
+  }
+  return chain.reverse();
+}
+
+export function formatPlayReceipt({floor, time, locationChain = [], scene = ''} = {}) {
+  const trimmedTime = typeof time === 'string' ? time.trim() : '';
+  const chain = (Array.isArray(locationChain) ? locationChain : [])
+    .map(item => typeof item === 'string' ? item.trim() : '')
+    .filter(Boolean);
+  const trimmedScene = typeof scene === 'string' ? scene.trim() : '';
+  const parts = [
+    '已落档',
+    `第 ${floor} 楼`,
+    ...(trimmedTime ? [trimmedTime] : []),
+    ...(chain.length ? [chain.join('·')] : []),
+    ...(trimmedScene && trimmedScene !== chain.at(-1) ? [trimmedScene] : []),
+  ];
+  return `（${parts.join(' · ')}）`;
+}
+
+export function summarizePlayState(session, state, catalog = null) {
   const events = Object.entries(state.事件).filter(([id, record]) => !id.startsWith(DEBUT_PREFIX) && record.状态 === 1)
     .map(([id, record]) => ({id, 时间: record.实际时间, 摘要: record.摘要 ?? record.分支}));
+  const location = state.世界?.当前地点 ?? null;
+  const locationChain = location?.地标 ? resolveLocationChain(catalog, location.地标) : [];
   return {
     saveId: session.saveId, title: session.title, mode: session.mode, living: session.living, floor: session.currentFloor,
-    当前时间: state.世界.当前时间, 当前地点: state.世界.当前地点 ?? null,
+    当前时间: state.世界.当前时间, 当前地点: location, 当前地点链: locationChain,
+    落档回执: formatPlayReceipt({floor: session.currentFloor, time: state.世界?.当前时间 ?? '', locationChain, scene: location?.场景 ?? ''}),
     在场: Object.keys(state.角色).filter(id => state.角色[id].在场 === true),
     角色总数: Object.keys(state.开局.角色组).length, 已记录事件数: events.length, 最近事件: events.slice(-5),
     活跃动态伏笔: state.动态伏笔 ?? [], 玩家状态: state.角色[playerID(state)] ?? null,
@@ -528,13 +565,13 @@ function floorChat(session, state, narration, input = '') {
   ];
 }
 
-function initialResult(files, {saveId, title, mode, living, nowIso, narration = '', commands = []}, state) {
+function initialResult(files, {saveId, title, mode, living, nowIso, narration = '', commands = []}, state, catalog = null) {
   const time = timestamp(nowIso);
   const session = {saveId, title, mode, living, currentFloor: 0, createdAt: time, updatedAt: time};
   const floorRecord = {floor: 0, timestamp: time, input: '', narration, keepJson: null, expansions: null,
     createdFiles: [], movedFiles: [], commands, applied: [], warnings: [], state};
   return {ok: true, files, session, state, floorRecord, chatLines: floorChat(session, state, narration),
-    summary: summarizePlayState(session, state)};
+    summary: summarizePlayState(session, state, catalog)};
 }
 
 // 这些旧有纯内存模块也会在没有 Web API 的嵌入式 JS 环境中调用克隆。
@@ -586,7 +623,7 @@ export async function initSandboxSession(spec, {defaults, nowIso} = {}) {
     }
     const saveId = spec.saveId ?? spec.标题 ?? '沙盒';
     return initialResult(files, {saveId, title: spec.标题 ?? saveId, mode: 'sandbox', living: true,
-      narration: spec.开场白, commands, nowIso}, state);
+      narration: spec.开场白, commands, nowIso}, state, catalog);
   } catch (error) { return fromError('spec', error); }
 }
 
@@ -622,7 +659,7 @@ export async function initCardSession({files, title, saveId, living = false, sea
     }
     title = title ?? face?.名称 ?? saveId ?? '世界书';
     return initialResult(nextFiles, {saveId: saveId ?? title, title, mode: 'card', living, nowIso,
-      narration: byPlan?.开场白 ?? face?.开场白, commands}, state);
+      narration: byPlan?.开场白 ?? face?.开场白, commands}, state, catalog);
   } catch (error) { return fromError('worldbook', error); }
 }
 
@@ -731,7 +768,7 @@ export async function commitPlayTurn({files, session, state, input = '', narrati
       expansions, createdFiles: fileOps.created, movedFiles: fileOps.moved, commands, applied: result.已写入, warnings, state: nextState};
     return {ok: true, files: nextFiles, fileOps, session: nextSession, state: nextState, floorRecord,
       chatLines: floorChat(nextSession, nextState, narration, input), expansions, applied: result.已写入, warnings,
-      summary: summarizePlayState(nextSession, nextState)};
+      summary: summarizePlayState(nextSession, nextState, runtime.catalog)};
   } catch (error) { return fromError('worldbook', error); }
 }
 

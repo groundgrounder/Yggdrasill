@@ -144,6 +144,8 @@ test('A1 纯 JS 闭包、默认数据与浏览器 ESM 单文件完整内存游�
   const start = success(await engine.initSandboxSession({...opening, saveId: 'memory', 初始地点: [parent], 初始势力: [faction],
     初始场景: {地标: parent.id, 场景: '码头'}}, {nowIso: iso}));
   assert.equal(start.state.世界.当前地点.地标, parent.id);
+  assert.deepEqual(start.summary.当前地点链, [parent.id]);
+  assert.equal(start.summary.落档回执, '（已落档 · 第 0 楼 · 纪元0001年01月01日 · 滨城 · 码头）');
   assert.equal(Object.keys(start.state.事件).length, 0);
   const snapshot = JSON.stringify(start);
   const context = await engine.buildPlayContext({...start, input: '我想去塔边。'});
@@ -164,6 +166,8 @@ test('A1 纯 JS 闭包、默认数据与浏览器 ESM 单文件完整内存游�
   assert.equal(played.state.动态伏笔[0].伏笔ID, clue.伏笔ID);
   assert.deepEqual(played.fileOps.moved, [{from: '世界书/地点/滨城.txt', to: '世界书/地点/滨城/滨城.txt'}]);
   assert.deepEqual(played.fileOps.deleted, ['世界书/地点/滨城.txt']);
+  assert.deepEqual(played.summary.当前地点链, [parent.id, child.id]);
+  assert.equal(played.summary.落档回执, '（已落档 · 第 1 楼 · 纪元0001年01月01日 · 滨城·旧塔 · 石阶）');
   const undo = success(engine.rollbackPlaySession({...played, floors: [start.floorRecord, played.floorRecord],
     chatLines: [...start.chatLines, ...played.chatLines], targetFloor: 0}));
   assert.deepEqual(undo.files, start.files);
@@ -987,4 +991,159 @@ test('cli/ygg.mjs 符号链接直接入口执行 --version 与 play --help 且�
   );
   assert.equal(importProbe.stdout, '');
   assert.equal(importProbe.stderr, '');
+});
+
+test('resolveLocationChain 与 formatPlayReceipt 纯函数覆盖单级、三级嵌套、防环、回退与去重', () => {
+  const catalog = {
+    entries: {
+      地点: [
+        {id: '阿斯拉王国', 上级: null},
+        {id: '菲托亚领', 上级: '阿斯拉王国'},
+        {id: '布耶纳村', 上级: '菲托亚领'},
+        {id: '自环地标', 上级: '自环地标'},
+        {id: '环甲', 上级: '环乙'},
+        {id: '环乙', 上级: '环甲'},
+      ],
+    },
+  };
+
+  assert.deepEqual(play.resolveLocationChain(catalog, '阿斯拉王国'), ['阿斯拉王国']);
+  assert.deepEqual(play.resolveLocationChain(catalog, '布耶纳村'), ['阿斯拉王国', '菲托亚领', '布耶纳村']);
+  assert.deepEqual(play.resolveLocationChain(catalog, '自环地标'), ['自环地标']);
+  assert.deepEqual(play.resolveLocationChain(catalog, '环甲'), ['环乙', '环甲']);
+  assert.deepEqual(play.resolveLocationChain(catalog, '未收录地标'), ['未收录地标']);
+  assert.deepEqual(play.resolveLocationChain(null, '布耶纳村'), ['布耶纳村']);
+  assert.deepEqual(play.resolveLocationChain(catalog, ''), []);
+  assert.deepEqual(play.resolveLocationChain(catalog, '   '), []);
+  assert.deepEqual(play.resolveLocationChain(catalog, null), []);
+
+  assert.equal(
+    play.formatPlayReceipt({
+      floor: 3,
+      time: '甲龙历407年04月03日',
+      locationChain: ['阿斯拉王国', '菲托亚领', '布耶纳村'],
+      scene: '格雷拉特家客厅',
+    }),
+    '（已落档 · 第 3 楼 · 甲龙历407年04月03日 · 阿斯拉王国·菲托亚领·布耶纳村 · 格雷拉特家客厅）',
+  );
+  assert.equal(
+    play.formatPlayReceipt({
+      floor: 3,
+      time: '甲龙历407年04月03日',
+      locationChain: ['阿斯拉王国', '菲托亚领', '布耶纳村'],
+      scene: '布耶纳村',
+    }),
+    '（已落档 · 第 3 楼 · 甲龙历407年04月03日 · 阿斯拉王国·菲托亚领·布耶纳村）',
+  );
+  assert.equal(
+    play.formatPlayReceipt({
+      floor: 3,
+      time: '甲龙历407年04月03日',
+      locationChain: ['阿斯拉王国', '菲托亚领', '布耶纳村'],
+      scene: '',
+    }),
+    '（已落档 · 第 3 楼 · 甲龙历407年04月03日 · 阿斯拉王国·菲托亚领·布耶纳村）',
+  );
+  assert.equal(
+    play.formatPlayReceipt({
+      floor: 3,
+      time: '甲龙历407年04月03日',
+      locationChain: [],
+      scene: '',
+    }),
+    '（已落档 · 第 3 楼 · 甲龙历407年04月03日）',
+  );
+
+  // summarizePlayState 保持 2 参数向后兼容
+  const mockSession = {saveId: 'compat', title: '兼容', mode: 'sandbox', living: true, currentFloor: 3};
+  const mockState = {
+    世界: {当前时间: '甲龙历407年04月03日', 当前地点: {地标: '布耶纳村', 场景: '格雷拉特家客厅'}},
+    角色: {},
+    开局: {角色组: {}, 玩家: {模式: '自建', 档案: {}}},
+    事件: {},
+    动态伏笔: [],
+  };
+  const compatSummary = play.summarizePlayState(mockSession, mockState);
+  assert.deepEqual(compatSummary.当前地点链, ['布耶纳村']);
+  assert.equal(compatSummary.落档回执, '（已落档 · 第 3 楼 · 甲龙历407年04月03日 · 布耶纳村 · 格雷拉特家客厅）');
+  const fullSummary = play.summarizePlayState(mockSession, mockState, catalog);
+  assert.deepEqual(fullSummary.当前地点链, ['阿斯拉王国', '菲托亚领', '布耶纳村']);
+  assert.equal(fullSummary.落档回执, '（已落档 · 第 3 楼 · 甲龙历407年04月03日 · 阿斯拉王国·菲托亚领·布耶纳村 · 格雷拉特家客厅）');
+});
+
+test('沙盒热生长三级嵌套地点目录提升后 commit --pending 与 status 均返回完整当前地点链与落档回执', async t => {
+  const cwd = await temporary(t);
+  const spec = {
+    标题: '菲托亚纪行',
+    纪年: {前缀: '甲龙历', 年位数: 3, 月数: 12, 每月天数: 30},
+    开局时间: '甲龙历407年04月01日',
+    开场白: '晨风拂过菲托亚领的石板路。',
+    初始地点: [
+      {id: '阿斯拉王国', 类型: '区域', 概况: '大陆西部的辽阔王国。'},
+      {id: '菲托亚领', 上级: '阿斯拉王国', 类型: '区域', 概况: '王国东北方的边境领地。'},
+    ],
+    初始场景: {地标: '菲托亚领', 场景: '菲托亚领'},
+    玩家: {模式: '自建', 档案: {姓名: '旅人'}},
+  };
+  await fs.writeFile(path.join(cwd, 'nested-spec.json'), JSON.stringify(spec, null, 2));
+
+  const init = await command(cwd, 'sandbox-init', 'nested', '--spec', 'nested-spec.json');
+  assert.equal(init.ok, true);
+  assert.deepEqual(init.当前地点链, ['阿斯拉王国', '菲托亚领']);
+  assert.equal(init.落档回执, '（已落档 · 第 0 楼 · 甲龙历407年04月01日 · 阿斯拉王国·菲托亚领）');
+
+  // 第 1 轮：热生长同轮新增三级子地点 布耶纳村（触发 菲托亚领.txt 提升为目录）并切换至 格雷拉特家客厅
+  await fs.writeFile(path.join(cwd, 'turn1.txt'), '马车在两天后驶入布耶纳村，众人在格雷拉特家客厅落座。');
+  const staged1 = await command(cwd, 'stage', 'nested', '--narration-file', 'turn1.txt', '--input', '前往布耶纳村。');
+  await command(cwd, 'keep-prompt', 'nested', '--pending', '--out', staged1.promptFile);
+  await fs.writeFile(staged1.keepFile, JSON.stringify(keep({
+    时间: {方式: '写日期', 日期: '甲龙历407年04月03日', 事件ID: ''},
+    地点: {地标: '布耶纳村', 场景: '格雷拉特家客厅'},
+    世界扩展: extension({
+      新增地点: [{id: '布耶纳村', 上级: '菲托亚领', 类型: '城镇', 概况: '菲托亚领下辖的乡间村落。'}],
+    }),
+  })));
+  const commit1 = await command(cwd, 'commit', 'nested', '--pending', '--keep-file', staged1.keepFile);
+  assert.equal(commit1.ok, true);
+  assert.equal(commit1.floor, 1);
+  assert.deepEqual(commit1.当前地点链, ['阿斯拉王国', '菲托亚领', '布耶纳村']);
+  assert.equal(commit1.落档回执, '（已落档 · 第 1 楼 · 甲龙历407年04月03日 · 阿斯拉王国·菲托亚领·布耶纳村 · 格雷拉特家客厅）');
+
+  const wbDir = path.join(cwd, 'saves', 'nested', '世界书');
+  assert.equal(await exists(path.join(wbDir, '地点/阿斯拉王国/菲托亚领/菲托亚领.txt')), true);
+  assert.equal(await exists(path.join(wbDir, '地点/阿斯拉王国/菲托亚领/布耶纳村.txt')), true);
+
+  const status1 = await command(cwd, 'status', 'nested');
+  assert.deepEqual(status1.当前地点链, ['阿斯拉王国', '菲托亚领', '布耶纳村']);
+  assert.equal(status1.落档回执, '（已落档 · 第 1 楼 · 甲龙历407年04月03日 · 阿斯拉王国·菲托亚领·布耶纳村 · 格雷拉特家客厅）');
+
+  // list 保持轻量免编译，返回单级地标与回执
+  const list1 = await command(cwd, 'list');
+  assert.deepEqual(list1[0].当前地点链, ['布耶纳村']);
+  assert.equal(list1[0].落档回执, '（已落档 · 第 1 楼 · 甲龙历407年04月03日 · 布耶纳村 · 格雷拉特家客厅）');
+
+  // 第 2 轮：场景与地标同名时自动去重
+  await fs.writeFile(path.join(cwd, 'turn2.txt'), '众人走出屋子，在村中主街漫步。');
+  const staged2 = await command(cwd, 'stage', 'nested', '--narration-file', 'turn2.txt');
+  await fs.writeFile(staged2.keepFile, JSON.stringify(keep({
+    地点: {地标: '布耶纳村', 场景: '布耶纳村'},
+    世界扩展: extension(),
+  })));
+  const commit2 = await command(cwd, 'commit', 'nested', '--pending', '--keep-file', staged2.keepFile);
+  assert.equal(commit2.ok, true);
+  assert.equal(commit2.floor, 2);
+  assert.deepEqual(commit2.当前地点链, ['阿斯拉王国', '菲托亚领', '布耶纳村']);
+  assert.equal(commit2.落档回执, '（已落档 · 第 2 楼 · 甲龙历407年04月03日 · 阿斯拉王国·菲托亚领·布耶纳村）');
+
+  const status2 = await command(cwd, 'status', 'nested');
+  assert.deepEqual(status2.当前地点链, ['阿斯拉王国', '菲托亚领', '布耶纳村']);
+  assert.equal(status2.落档回执, '（已落档 · 第 2 楼 · 甲龙历407年04月03日 · 阿斯拉王国·菲托亚领·布耶纳村）');
+
+  // status 遇损坏或缺失 worldbookDir 时优雅回退单级地标且不中断
+  const sessionFile = path.join(cwd, 'saves', 'nested', 'session.json');
+  const savedSession = await readJSON(sessionFile);
+  await fs.writeFile(sessionFile, JSON.stringify({...savedSession, worldbookDir: path.join(cwd, 'missing-worldbook')}, null, 2));
+  const degradedStatus = await command(cwd, 'status', 'nested');
+  assert.deepEqual(degradedStatus.当前地点链, ['布耶纳村']);
+  assert.equal(degradedStatus.落档回执, '（已落档 · 第 2 楼 · 甲龙历407年04月03日 · 布耶纳村）');
 });
