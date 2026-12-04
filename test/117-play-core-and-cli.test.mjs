@@ -48,7 +48,7 @@ function success(result) {
 }
 
 async function temporary(t) {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'ygg-play-test-'));
+  const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'ygg-play-test-')));
   t.after(() => fs.rm(root, {recursive: true, force: true}));
   return root;
 }
@@ -396,7 +396,7 @@ test('A4 两轮续章检查、打包和成品卡静态解包及热生长', async
 
 test('CLI 帮助、存档目录优先级、提示导出与无剧透上下文', async t => {
   const cwd = await temporary(t);
-  const actions = ['sandbox-init', 'card-init', 'context', 'keep-prompt', 'commit', 'status', 'undo', 'check', 'list', 'export'];
+  const actions = ['sandbox-init', 'card-init', 'context', 'stage', 'keep-prompt', 'commit', 'status', 'undo', 'check', 'list', 'export'];
   for (const action of actions) {
     const result = await run(cwd, ['play', action, '-h']);
     assert.equal(result.code, 0, action);
@@ -420,4 +420,261 @@ test('CLI 帮助、存档目录优先级、提示导出与无剧透上下文', a
   assert.match(context.rendered, /<协议>/u);
   assert.doesNotMatch(context.rendered, /<命令>/u);
   assert.equal((await command(cwd, 'status', 'test')).floor, init.floor);
+});
+
+test('A1 stage 与 --pending 异步闭环、隔离区卫生与参数防线', async t => {
+  const cwd = await temporary(t);
+  const {worldbookDir} = await sandbox(cwd);
+  const saveDir = path.dirname(worldbookDir);
+  const savesDir = path.dirname(saveDir);
+  const tmpDir = path.join(savesDir, '.tmp', 'test');
+  const beforeSave = await tree(saveDir);
+
+  // 1. 空白正文与冲突参数组合均返回退出码 2 且零写入
+  await fs.writeFile(path.join(cwd, 'blank.txt'), '   \n\t  ');
+  await fs.writeFile(path.join(cwd, 'narration.txt'), '海风掠过旧塔的石阶。');
+  await fs.writeFile(path.join(cwd, 'input.txt'), '我推开铁门。');
+  await fs.writeFile(path.join(cwd, 'keep.json'), JSON.stringify(keep()));
+
+  const blankRes = await run(cwd, ['play', 'stage', 'test', '--narration-file', 'blank.txt']);
+  assert.equal(blankRes.code, 2);
+  assert.equal(JSON.parse(blankRes.stderr).stage, 'stage');
+  assert.equal(await exists(tmpDir), false);
+
+  const conflictCombos = [
+    ['stage', 'test'],
+    ['stage', 'test', '--clear', '--narration-file', 'narration.txt'],
+    ['stage', 'test', '--clear', '--force'],
+    ['stage', 'test', '--clear', '--input', '你好'],
+    ['stage', 'test', '--clear', '--input-file', 'input.txt'],
+    ['keep-prompt', 'test'],
+    ['keep-prompt', 'test', '--pending', '--narration-file', 'narration.txt'],
+    ['keep-prompt', 'test', '--pending', '--input-file', 'input.txt'],
+    ['commit', 'test', '--keep-file', 'keep.json'],
+    ['commit', 'test', '--pending', '--narration-file', 'narration.txt', '--keep-file', 'keep.json'],
+    ['commit', 'test', '--pending', '--input-file', 'input.txt', '--keep-file', 'keep.json'],
+  ];
+  for (const args of conflictCombos) {
+    const res = await run(cwd, ['play', ...args]);
+    assert.equal(res.code, 2, args.join(' '));
+    assert.equal(JSON.parse(res.stderr).stage, 'usage', args.join(' '));
+  }
+  assert.equal(await exists(tmpDir), false);
+  assert.deepEqual(await tree(saveDir), beforeSave);
+
+  // 无 pending 时 keep-prompt --pending / commit --pending 返回 stage: pending
+  for (const args of [
+    ['keep-prompt', 'test', '--pending'],
+    ['commit', 'test', '--pending', '--keep-file', 'keep.json'],
+  ]) {
+    const res = await run(cwd, ['play', ...args]);
+    assert.equal(res.code, 2, args.join(' '));
+    assert.equal(JSON.parse(res.stderr).stage, 'pending', args.join(' '));
+  }
+
+  // 2. 正常 stage 写入 .tmp/<saveId>/，不污染 <saveDir> 且 list 不把 .tmp 当成存档
+  const draftPath = path.join(tmpDir, 'draft.txt');
+  await fs.mkdir(tmpDir, {recursive: true});
+  await fs.writeFile(draftPath, '阿青站在码头边敲响铜铃。');
+  const staged = await command(cwd, 'stage', 'test', '--narration-file', draftPath, '--input', '走近石阶。');
+  assert.equal(staged.ok, true);
+  assert.equal(staged.saveId, 'test');
+  assert.equal(staged.baseFloor, 0);
+  assert.equal(staged.pendingFloor, 1);
+  assert.equal(staged.workDir, path.join(tmpDir, 'floor-0001'));
+  assert.equal(staged.inputFile, path.join(staged.workDir, 'input.txt'));
+  assert.equal(staged.narrationFile, path.join(staged.workDir, 'narration.txt'));
+  assert.equal(staged.promptFile, path.join(staged.workDir, 'keep-prompt.json'));
+  assert.equal(staged.keepFile, path.join(staged.workDir, 'keep.json'));
+  assert.equal(await fs.readFile(staged.inputFile, 'utf8'), '走近石阶。');
+  assert.equal(await fs.readFile(staged.narrationFile, 'utf8'), '阿青站在码头边敲响铜铃。');
+  assert.deepEqual(await tree(saveDir), beforeSave);
+
+  const pendingMeta = await readJSON(path.join(tmpDir, 'pending.json'));
+  assert.equal(pendingMeta.attempts, 0);
+  assert.equal(pendingMeta.lastError, null);
+  assert.equal(pendingMeta.pendingFloor, 1);
+
+  const listWithPending = await command(cwd, 'list');
+  assert.deepEqual(listWithPending.map(item => item.saveId), ['test']);
+  assert.equal(listWithPending[0].pending.pendingFloor, 1);
+  assert.equal(listWithPending[0].pending.stale, false);
+
+  // 3. 重复 stage 无 --force 拒绝并保留既有 pending；--force 先清理再覆写；--clear 清除
+  const dupStage = await run(cwd, ['play', 'stage', 'test', '--narration-file', 'narration.txt']);
+  assert.equal(dupStage.code, 2);
+  const dupBody = JSON.parse(dupStage.stderr);
+  assert.equal(dupBody.stage, 'pending');
+  assert.equal(dupBody.pending.pendingFloor, 1);
+  assert.equal(await fs.readFile(staged.narrationFile, 'utf8'), '阿青站在码头边敲响铜铃。');
+
+  // --force 遇空白正文亦零写入，不破坏既有 pending
+  const blankForce = await run(cwd, ['play', 'stage', 'test', '--narration-file', 'blank.txt', '--force']);
+  assert.equal(blankForce.code, 2);
+  assert.equal(JSON.parse(blankForce.stderr).stage, 'stage');
+  assert.equal(await fs.readFile(staged.narrationFile, 'utf8'), '阿青站在码头边敲响铜铃。');
+
+  // --force 允许从 .tmp/<saveId>/draft.txt 读取并干净替换旧临时目录
+  await fs.writeFile(draftPath, '新的草稿正文：阿青点亮了灯。');
+  const forced = await command(cwd, 'stage', 'test', '--narration-file', draftPath, '--force');
+  assert.equal(await fs.readFile(forced.narrationFile, 'utf8'), '新的草稿正文：阿青点亮了灯。');
+  assert.equal(await fs.readFile(forced.inputFile, 'utf8'), '');
+  assert.equal(await exists(draftPath), false);
+
+  const clearedFirst = await command(cwd, 'stage', 'test', '--clear');
+  assert.deepEqual(clearedFirst, {ok: true, saveId: 'test', cleared: true, floor: 0});
+  assert.equal(await exists(tmpDir), false);
+  const clearedSecond = await command(cwd, 'stage', 'test', '--clear');
+  assert.deepEqual(clearedSecond, {ok: true, saveId: 'test', cleared: false, floor: 0});
+
+  // 4. keep-prompt --pending --out <promptFile> -> commit --pending --keep-file <keepFile> 端到端闭环
+  const stagedTurn = await command(cwd, 'stage', 'test', '--narration-file', 'narration.txt', '--input-file', 'input.txt');
+  const promptOut = await command(cwd, 'keep-prompt', 'test', '--pending', '--out', stagedTurn.promptFile);
+  assert.equal(promptOut.ok, true);
+  assert.equal(promptOut.out, stagedTurn.promptFile);
+  const promptDoc = await readJSON(stagedTurn.promptFile);
+  assert.equal(promptDoc.floor, 0);
+  assert.match(promptDoc.user, /海风掠过旧塔的石阶。/u);
+  assert.match(promptDoc.user, /我推开铁门。/u);
+
+  const turnKeep = keep({地点: {地标: parent.id, 场景: '码头'}, 在场: [role.id],
+    世界扩展: extension({新增地点: [parent], 新增角色: [role], 新增势力: [faction]})});
+  await fs.writeFile(stagedTurn.keepFile, JSON.stringify(turnKeep));
+  const committed = await command(cwd, 'commit', 'test', '--pending', '--keep-file', stagedTurn.keepFile);
+  assert.equal(committed.ok, true);
+  assert.equal(committed.floor, 1);
+  assert.equal(committed.pendingCleared, true);
+  assert.equal(await exists(tmpDir), false);
+
+  const statusAfter = await command(cwd, 'status', 'test');
+  assert.equal(statusAfter.floor, 1);
+  assert.equal(Object.hasOwn(statusAfter, 'pending'), false);
+  const listAfter = await command(cwd, 'list');
+  assert.equal(Object.hasOwn(listAfter[0], 'pending'), false);
+});
+
+test('A2 pending 失败重试、错楼层拦截、跨命令防线与清理联动', async t => {
+  const cwd = await temporary(t);
+  const {worldbookDir} = await sandbox(cwd);
+  const saveDir = path.dirname(worldbookDir);
+  const tmpDir = path.join(path.dirname(saveDir), '.tmp', 'test');
+  await firstTurn(cwd);
+  const beforeTurn2 = await tree(saveDir);
+
+  await fs.writeFile(path.join(cwd, 'narration2.txt'), '阿青在石阶旁递来铜铃与钥匙。');
+  await fs.writeFile(path.join(cwd, 'input2.txt'), '我接过铜铃。');
+  const staged = await command(cwd, 'stage', 'test', '--narration-file', 'narration2.txt', '--input-file', 'input2.txt');
+
+  // 1. 存在 pending 时 context / export / 同步 commit 均被拦截，status / list 显示 pending 摘要
+  const blockedContext = await run(cwd, ['play', 'context', 'test']);
+  assert.equal(blockedContext.code, 2);
+  assert.equal(JSON.parse(blockedContext.stderr).stage, 'pending');
+
+  const blockedExport = await run(cwd, ['play', 'export', 'test', '--out', 'blocked-export']);
+  assert.equal(blockedExport.code, 2);
+  assert.equal(JSON.parse(blockedExport.stderr).stage, 'pending');
+  assert.equal(await exists(path.join(cwd, 'blocked-export')), false);
+
+  await fs.writeFile(path.join(cwd, 'sync-keep.json'), JSON.stringify(secondKeep()));
+  const blockedSyncCommit = await run(cwd, ['play', 'commit', 'test', '--narration-file', 'narration2.txt', '--keep-file', 'sync-keep.json']);
+  assert.equal(blockedSyncCommit.code, 2);
+  assert.equal(JSON.parse(blockedSyncCommit.stderr).stage, 'pending');
+
+  const statusWithPending = await command(cwd, 'status', 'test');
+  assert.equal(statusWithPending.pending.baseFloor, 1);
+  assert.equal(statusWithPending.pending.pendingFloor, 2);
+  assert.equal(statusWithPending.pending.stale, false);
+  assert.equal(statusWithPending.pending.attempts, 0);
+  assert.equal(statusWithPending.pending.lastError, null);
+  assert.equal(statusWithPending.pending.keepFile, staged.keepFile);
+
+  // 2. commit --pending 非法 JSON / Schema / 协议失败：零变更、递增 attempts、写入 lastError、keep-prompt 自动带入
+  const badSchema = secondKeep();
+  badSchema.地点.地标 = '未知地点';
+  const badProtocol = secondKeep();
+  badProtocol.新情况[0].变化[0].路径 = '角色.玩家.未声明字段';
+  const failures = [
+    ['json', '{'],
+    ['schema', JSON.stringify(badSchema)],
+    ['protocol', JSON.stringify(badProtocol)],
+  ];
+  for (let i = 0; i < failures.length; i++) {
+    const [expectedStage, content] = failures[i];
+    await fs.writeFile(staged.keepFile, content);
+    const failed = await run(cwd, ['play', 'commit', 'test', '--pending', '--keep-file', staged.keepFile]);
+    assert.equal(failed.code, 2, expectedStage);
+    assert.equal(JSON.parse(failed.stderr).stage, expectedStage);
+    assert.deepEqual(await tree(saveDir), beforeTurn2, expectedStage);
+    const meta = await readJSON(path.join(tmpDir, 'pending.json'));
+    assert.equal(meta.attempts, i + 1);
+    assert.equal(meta.lastError.stage, expectedStage);
+    assert.ok(meta.lastError.errors.length > 0);
+  }
+
+  // keep-prompt --pending 不传 --hint-file 自动注入 lastError；显式 --hint-file 优先覆写
+  const retryPrompt = await command(cwd, 'keep-prompt', 'test', '--pending');
+  assert.match(retryPrompt.user, /上一次填写的问题/u);
+  assert.match(retryPrompt.user, /protocol/u);
+  assert.match(retryPrompt.user, /未声明字段/u);
+
+  await fs.writeFile(path.join(cwd, 'custom-hint.txt'), '请优先修正自定义提示内容');
+  const overridePrompt = await command(cwd, 'keep-prompt', 'test', '--pending', '--hint-file', 'custom-hint.txt');
+  assert.match(overridePrompt.user, /请优先修正自定义提示内容/u);
+  assert.doesNotMatch(overridePrompt.user, /上次提交失败阶段/u);
+
+  // 修正后 commit --pending 成功并自动清理
+  await fs.writeFile(staged.keepFile, JSON.stringify(secondKeep()));
+  const recovered = await command(cwd, 'commit', 'test', '--pending', '--keep-file', staged.keepFile);
+  assert.equal(recovered.ok, true);
+  assert.equal(recovered.floor, 2);
+  assert.equal(recovered.pendingCleared, true);
+  assert.equal(await exists(tmpDir), false);
+
+  // 3. 错楼层（stale）pending 被 keep-prompt --pending / commit --pending 拒绝，status 标出 stale: true
+  const stagedFloor3 = await command(cwd, 'stage', 'test', '--narration-file', 'narration2.txt');
+  const metaPath = path.join(tmpDir, 'pending.json');
+  const staleMeta = {...await readJSON(metaPath), baseFloor: 0, pendingFloor: 1};
+  await fs.writeFile(metaPath, JSON.stringify(staleMeta, null, 2));
+
+  const staleStatus = await command(cwd, 'status', 'test');
+  assert.equal(staleStatus.pending.stale, true);
+  const staleList = await command(cwd, 'list');
+  assert.equal(staleList[0].pending.stale, true);
+
+  const staleKeepPrompt = await run(cwd, ['play', 'keep-prompt', 'test', '--pending']);
+  assert.equal(staleKeepPrompt.code, 2);
+  assert.equal(JSON.parse(staleKeepPrompt.stderr).stage, 'pending');
+  assert.equal(JSON.parse(staleKeepPrompt.stderr).pending.stale, true);
+
+  await fs.writeFile(stagedFloor3.keepFile, JSON.stringify(keep()));
+  const staleCommit = await run(cwd, ['play', 'commit', 'test', '--pending', '--keep-file', stagedFloor3.keepFile]);
+  assert.equal(staleCommit.code, 2);
+  assert.equal(JSON.parse(staleCommit.stderr).stage, 'pending');
+  assert.equal(JSON.parse(staleCommit.stderr).pending.stale, true);
+
+  // 4. undo 回退时自动清理 pending 并返回 clearedPending: true
+  const undone = await command(cwd, 'undo', 'test', '--to', '1');
+  assert.equal(undone.ok, true);
+  assert.equal(undone.floor, 1);
+  assert.equal(undone.clearedPending, true);
+  assert.equal(await exists(tmpDir), false);
+
+  // 无 pending 时 undo 不附带 clearedPending
+  const undoneClean = await command(cwd, 'undo', 'test', '--to', '0');
+  assert.equal(Object.hasOwn(undoneClean, 'clearedPending'), false);
+
+  // 5. sandbox-init --force 与 card-init --force 覆写时同步清理旧 .tmp/<saveId>/
+  await command(cwd, 'stage', 'test', '--narration-file', 'narration2.txt');
+  assert.equal(await exists(tmpDir), true);
+  await command(cwd, 'sandbox-init', 'test', '--spec', 'spec.json', '--force');
+  assert.equal(await exists(tmpDir), false);
+
+  const fogCopy = path.join(cwd, 'fog-card');
+  await fs.cp(fixture, fogCopy, {recursive: true});
+  await command(cwd, 'card-init', 'card-save', '--source', fogCopy);
+  const cardTmp = path.join(path.dirname(saveDir), '.tmp', 'card-save');
+  await command(cwd, 'stage', 'card-save', '--narration-file', 'narration2.txt');
+  assert.equal(await exists(cardTmp), true);
+  await command(cwd, 'card-init', 'card-save', '--source', fogCopy, '--force');
+  assert.equal(await exists(cardTmp), false);
 });

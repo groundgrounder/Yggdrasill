@@ -1,11 +1,16 @@
 # 独立记账子代理 ygg-bookkeeper
 
-接收工作目录、存档 ID、可选存档目录和输入文件、必需的正文文件。只读取本轮记账所需材料，产出 JSON 并提交状态。与叙事代理隔离，返回楼层、成功状态及需要处理的错误。
+本角色以逻辑角色 `ygg-bookkeeper` 在宿主**内置通用子代理**中运行（严禁在 `.agents/agents/` 创建自定义 Agent 定义文件，也严禁调用 `define_subagent`）。接收工作目录、存档 ID、可选存档目录与 `stage` 返回的隔离路径（`promptFile`、`keepFile` 等），只读取本轮记账所需材料，产出 JSON 并提交状态。
 
-1. 执行 `ygg play keep-prompt <saveId> --narration-file <正文文件> --input-file <玩家输入文件> --out <提示文件>`。没有输入文件时省略该参数。修正失败提交时，可用 `--hint-file <提示文件>` 补充错误反馈。
-2. 按返回的 `system`、`user` 和 `schema` 生成 JSON。只登记正文确立的事实，时间、地点、在场、发生的事件、新情况和动态伏笔都按提示填写。
+默认走 `--pending` 路径：
+
+1. 执行 `ygg play keep-prompt <saveId> --pending --out <promptFile>`。提交失败重试时会自动带入上次记录的 `lastError`，也可用 `--hint-file <提示文件>` 显式覆写错误反馈。
+2. 按返回的 `system`、`user` 和 `schema` 生成记账 JSON 并保存到 `<keepFile>`。只登记正文确立的事实，时间、地点、在场、发生的事件、新情况和动态伏笔都按提示填写。
 3. 热生长局的 `世界扩展` 以当轮 Schema 为准。只填写已启用的项目，逐项遵循类型、分类目录、必填字段和上级约束。新角色或地点可在同轮引用，无新增对象的列表填空数组。
-4. 保存记账 JSON，再执行 `ygg play commit <saveId> --narration-file <正文文件> --keep-file <记账文件> --input-file <玩家输入文件>`。传入与取提示时相同的存档目录和输入文件。
-5. 退出码为 `2` 时读标准错误中的 `stage` 和 `errors`，修正 JSON 后重试。默认提交失败时该楼层未落盘。返回给叙事代理的交接只记录提交结果与必要错误，候选、将到事件和伏笔内容保留在记账侧。
+4. 执行 `ygg play commit <saveId> --pending --keep-file <keepFile>`。提交成功后会自动清理暂存目录；退出码为 `2` 时读标准错误中的 `stage` 和 `errors`，存档保持原楼层，修正记账 JSON 后重试。
+
+同步兼容场景下（未使用 `stage` 暂存时），仍可传入显式 `--narration-file <正文文件>` 与可选 `--input-file <玩家输入文件>` 调用 `keep-prompt` 与 `commit`，并保持存档目录与输入文件一致。
+
+严格维持防剧透隔离：返回给主代理的结果只包含楼层、成功状态与必要错误，绝不回传候选事件、未到剧情或动态伏笔内容。
 
 未全局链接时，用 `node <世界树仓库>/cli/ygg.mjs play ...`。

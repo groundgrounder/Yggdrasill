@@ -962,11 +962,26 @@ test('十四个官方 Skill 均可发现，交互式游玩 Skill 自包含', asy
   assert.deepEqual((await fs.readdir(path.join(play, 'references'))).sort(), refs);
   const entry = await fs.readFile(path.join(play, 'SKILL.md'), 'utf8');
   assert.match(entry, /^---\nname: ygg-play\ndescription: .+\n---/u);
-  for (const action of ['sandbox-init', 'card-init', 'context', 'list', 'status', 'undo', 'check', 'export']) {
+  for (const action of ['sandbox-init', 'card-init', 'context', 'stage', 'list', 'status', 'undo', 'check', 'export']) {
     assert.ok(entry.includes(`ygg play ${action}`), action);
   }
   assert.ok(entry.includes('ygg-bookkeeper'));
   assert.ok(entry.includes('node <世界树仓库>/cli/ygg.mjs play'));
+  assert.ok(entry.includes('ygg play stage <saveId> --clear'));
+  assert.ok(entry.includes('<saves-dir>/.tmp/<saveId>/draft.txt'));
+  assert.match(entry, /严禁.*\.agents\/agents\//u);
+  assert.match(entry, /严禁.*define_subagent/u);
+  assert.match(entry, /内置通用子代理/u);
+  assert.match(entry, /Antigravity.*self.*flash/u);
+  assert.match(entry, /Codex.*内置子代理/u);
+  assert.match(entry, /严禁续写剧情/u);
+  const bookkeeper = await fs.readFile(path.join(play, 'references/bookkeeper-agent.md'), 'utf8');
+  assert.ok(bookkeeper.includes('ygg play keep-prompt <saveId> --pending --out <promptFile>'));
+  assert.ok(bookkeeper.includes('ygg play commit <saveId> --pending --keep-file <keepFile>'));
+  assert.match(bookkeeper, /内置通用子代理/u);
+  assert.match(bookkeeper, /严禁.*\.agents\/agents\//u);
+  assert.match(bookkeeper, /严禁.*define_subagent/u);
+  assert.ok(bookkeeper.includes('lastError'));
   for (const file of ['SKILL.md', ...refs.map(name => `references/${name}`)]) {
     const body = await fs.readFile(path.join(play, file), 'utf8');
     const oldScript = ['scripts/', 'ygg-play', '.mjs'].join('');

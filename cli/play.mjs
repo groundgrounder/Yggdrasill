@@ -17,10 +17,12 @@ const actions = {
   'card-init': {required: ['source'], values: ['plan', 'worldline', 'time', 'roleplay', 'player-spec'], flags: ['living', 'force'],
     usage: '<saveId> --source <目录或成品卡> [--plan <ID>] [--worldline <ID>] [--time <纪年>] [--roleplay <角色组ID>] [--player-spec <json>] [--living] [--force]'},
   context: {values: ['input', 'input-file'], flags: ['json'], usage: '<saveId> [--input <文本> | --input-file <文件>] [--json]'},
-  'keep-prompt': {required: ['narration-file'], values: ['input-file', 'hint-file', 'out'],
-    usage: '<saveId> --narration-file <文件> [--input-file <文件>] [--hint-file <文件>] [--out <文件>]'},
-  commit: {required: ['narration-file', 'keep-file'], values: ['input-file'], flags: ['allow-partial'],
-    usage: '<saveId> --narration-file <文件> --keep-file <文件> [--input-file <文件>] [--allow-partial]'},
+  stage: {values: ['narration-file', 'input', 'input-file'], flags: ['force', 'clear'],
+    usage: '<saveId> (--narration-file <文件> [--input <文本> | --input-file <文件>] [--force] | --clear)'},
+  'keep-prompt': {values: ['narration-file', 'input-file', 'hint-file', 'out'], flags: ['pending'],
+    usage: '<saveId> (--narration-file <文件> [--input-file <文件>] | --pending) [--hint-file <文件>] [--out <文件>]'},
+  commit: {required: ['keep-file'], values: ['narration-file', 'input-file'], flags: ['allow-partial', 'pending'],
+    usage: '<saveId> (--narration-file <文件> [--input-file <文件>] | --pending) --keep-file <文件> [--allow-partial]'},
   status: {usage: '<saveId>'},
   undo: {values: ['to'], usage: '<saveId> [--to <楼层号>]'},
   check: {usage: '<saveId>'},
@@ -65,6 +67,24 @@ function parseArgs(action, args) {
   for (const key of definition.required ?? []) if (!flags[key]) throw new Error(`缺少 --${key}`);
   if (flags.input && flags['input-file']) throw new Error('--input 与 --input-file 只能选择一项');
   if (flags.roleplay && flags['player-spec']) throw new Error('--roleplay 与 --player-spec 只能选择一项');
+  if (action === 'stage') {
+    if (flags.clear) {
+      if (flags['narration-file'] || flags.input || flags['input-file'] || flags.force) {
+        throw new Error('--clear 不能与 --narration-file、--input、--input-file 或 --force 同时使用');
+      }
+    } else if (!flags['narration-file']) {
+      throw new Error('缺少 --narration-file 或 --clear');
+    }
+  }
+  if (action === 'keep-prompt' || action === 'commit') {
+    if (flags.pending) {
+      if (flags['narration-file'] || flags['input-file']) {
+        throw new Error('--pending 不能与 --narration-file 或 --input-file 同时使用');
+      }
+    } else if (!flags['narration-file']) {
+      throw new Error('缺少 --narration-file 或 --pending');
+    }
+  }
   return {saveId, flags};
 }
 
@@ -77,6 +97,18 @@ function storage(fs, path) {
     const target = path.join(root, file);
     await fs.mkdir(path.dirname(target), {recursive: true});
     await fs.writeFile(target, data, 'utf8');
+  }
+  async function writeAtomic(file, data) {
+    const dir = path.dirname(file);
+    await fs.mkdir(dir, {recursive: true});
+    const temp = path.join(dir, `.${path.basename(file)}.${process.pid}.${Date.now()}.${Math.random().toString(16).slice(2)}.tmp`);
+    try {
+      await fs.writeFile(temp, data, 'utf8');
+      await fs.rename(temp, file);
+    } catch (error) {
+      await fs.rm(temp, {force: true}).catch(() => {});
+      throw error;
+    }
   }
   async function listFiles(dir, prefix) {
     const files = [];
@@ -181,7 +213,36 @@ function storage(fs, path) {
     for (const [file, text] of Object.entries(written)) await write(root, file, text);
     for (const file of deleted) await prune(root, file);
   }
-  return {stat, write, readProject, writeProject, copyProject, copyThemes, ensureWorldbookRoots, lock, stageDirectory, applyFiles};
+  return {stat, write, writeAtomic, readProject, writeProject, copyProject, copyThemes, ensureWorldbookRoots, lock, stageDirectory, applyFiles};
+}
+
+function summarizePending(pending, currentFloor) {
+  return {
+    baseFloor: pending.baseFloor,
+    pendingFloor: pending.pendingFloor,
+    createdAt: pending.createdAt,
+    updatedAt: pending.updatedAt,
+    attempts: pending.attempts ?? 0,
+    lastError: pending.lastError ?? null,
+    stale: pending.baseFloor !== currentFloor,
+    workDir: pending.workDir,
+    inputFile: pending.inputFile,
+    narrationFile: pending.narrationFile,
+    promptFile: pending.promptFile,
+    keepFile: pending.keepFile,
+  };
+}
+
+function formatLastErrorHint(lastError) {
+  if (!lastError) return '';
+  const items = Array.isArray(lastError.errors)
+    ? lastError.errors.map(item => typeof item === 'string'
+      ? item
+      : item?.说明
+        ? `${item.规则 ? `${item.规则}：` : ''}${item.说明}${item.文件 ? `（${item.文件}）` : ''}`
+        : JSON.stringify(item))
+    : [];
+  return [`上次提交失败阶段：${lastError.stage}`, ...items.map(line => `- ${line}`)].join('\n');
 }
 
 function inside(parent, child, path) {
@@ -256,6 +317,26 @@ async function runAction(action, saveId, flags, io) {
     await store.write(root, 'state.json', json(result.state));
     await store.write(root, 'session.json', json(result.session));
   };
+  const pendingDirFor = id => path.join(saves, '.tmp', id);
+  const pendingMetaFor = id => path.join(pendingDirFor(id), 'pending.json');
+  const readPending = async id => {
+    const file = pendingMetaFor(id);
+    if (!await store.stat(file)) return null;
+    return JSON.parse(await fs.readFile(file, 'utf8'));
+  };
+  const writePending = (id, record) => store.writeAtomic(pendingMetaFor(id), json(record));
+  const clearPendingDir = async id => {
+    const dir = pendingDirFor(id);
+    const existed = Boolean(await store.stat(dir));
+    if (existed) await fs.rm(dir, {recursive: true, force: true});
+    return existed;
+  };
+  const pendingError = (message, pending, currentFloor) => reject({
+    ok: false,
+    stage: 'pending',
+    errors: [message],
+    ...(pending ? {pending: summarizePending(pending, currentFloor)} : {}),
+  });
 
   if (action === 'list') {
     if (!await store.stat(saves)) return emit([]);
@@ -267,7 +348,9 @@ async function runAction(action, saveId, flags, io) {
       await store.lock(dir, async () => {
         const session = await readJson(path.join(dir, 'session.json'));
         const state = await readJson(path.join(dir, 'state.json'));
-        list.push(summarizePlayState(session, state));
+        const summary = summarizePlayState(session, state);
+        const pending = await readPending(entry.name);
+        list.push(pending ? {...summary, pending: summarizePending(pending, session.currentFloor)} : summary);
       });
     }
     return emit(list);
@@ -312,6 +395,7 @@ async function runAction(action, saveId, flags, io) {
         await store.write(root, 'chat.jsonl', jsonLines(result.chatLines));
         return {...result.summary, ok: true, worldbookDir: result.session.worldbookDir};
       });
+      await clearPendingDir(saveId);
       return emit(result);
     });
   }
@@ -319,10 +403,68 @@ async function runAction(action, saveId, flags, io) {
   return store.lock(saveDir, async () => {
     const session = await saveRead('session.json');
     const state = await saveRead('state.json');
-    if (action === 'status') return emit(summarizePlayState(session, state));
+    if (action === 'status') {
+      const summary = summarizePlayState(session, state);
+      const pending = await readPending(saveId);
+      return emit(pending ? {...summary, pending: summarizePending(pending, session.currentFloor)} : summary);
+    }
     if (action === 'check') {
       const check = await checkWorldbook(session.worldbookDir, {sampling: true, fs, path});
       return emit(check, check.errors.length ? 1 : 0);
+    }
+    if (action === 'stage') {
+      if (flags.clear) {
+        const cleared = await clearPendingDir(saveId);
+        return emit({ok: true, saveId, cleared, floor: session.currentFloor});
+      }
+      const input = flags.input ?? await readOptional(flags['input-file']);
+      const narration = await read(flags['narration-file']);
+      if (!narration.trim()) return reject({ok: false, stage: 'stage', errors: ['正文内容不能为空']});
+      const existing = await readPending(saveId);
+      if (existing && !flags.force) {
+        return pendingError('当前存档已存在未结算的暂存楼层，请先提交或使用 --force 覆盖 / --clear 清除', existing, session.currentFloor);
+      }
+      if (flags.force) await clearPendingDir(saveId);
+      const now = new Date().toISOString();
+      const baseFloor = session.currentFloor;
+      const pendingFloor = baseFloor + 1;
+      const workDir = path.join(pendingDirFor(saveId), `floor-${String(pendingFloor).padStart(4, '0')}`);
+      const inputFile = path.join(workDir, 'input.txt');
+      const narrationFile = path.join(workDir, 'narration.txt');
+      const promptFile = path.join(workDir, 'keep-prompt.json');
+      const keepFile = path.join(workDir, 'keep.json');
+      await fs.mkdir(workDir, {recursive: true});
+      await fs.writeFile(inputFile, input, 'utf8');
+      await fs.writeFile(narrationFile, narration, 'utf8');
+      const record = {
+        saveId,
+        baseFloor,
+        pendingFloor,
+        createdAt: now,
+        updatedAt: now,
+        workDir,
+        inputFile,
+        narrationFile,
+        promptFile,
+        keepFile,
+        attempts: 0,
+        lastError: null,
+      };
+      await writePending(saveId, record);
+      return emit({ok: true, saveId, baseFloor, pendingFloor, workDir, inputFile, narrationFile, promptFile, keepFile, createdAt: now});
+    }
+    const pending = await readPending(saveId);
+    if ((action === 'context' || action === 'export') && pending) {
+      return pendingError('当前存档存在未结算的暂存楼层，请先完成记账提交或执行 stage --clear', pending, session.currentFloor);
+    }
+    if ((action === 'keep-prompt' || action === 'commit') && flags.pending) {
+      if (!pending) return pendingError('当前存档没有待结算的暂存楼层', null, session.currentFloor);
+      if (pending.baseFloor !== session.currentFloor) {
+        return pendingError(`暂存楼层基于第 ${pending.baseFloor} 楼，与当前第 ${session.currentFloor} 楼不一致`, pending, session.currentFloor);
+      }
+    }
+    if (action === 'commit' && !flags.pending && pending) {
+      return pendingError('当前存档存在未结算的暂存楼层，请改用 --pending 提交或先执行 stage --clear', pending, session.currentFloor);
     }
     const files = await store.readProject(session.projectDir ?? path.dirname(session.worldbookDir), session.worldbookDir);
     if (action === 'undo') {
@@ -339,7 +481,10 @@ async function runAction(action, saveId, flags, io) {
         await store.write(root, 'chat.jsonl', jsonLines(result.chatLines));
         for (const floor of result.removedFloors) await fs.unlink(path.join(root, floorPath(floor)));
       });
-      return emit({ok: true, ...summarizePlayState(result.session, result.state), removedFloors: result.removedFloors});
+      const hadPending = Boolean(pending);
+      await clearPendingDir(saveId);
+      return emit({ok: true, ...summarizePlayState(result.session, result.state), removedFloors: result.removedFloors,
+        ...(hadPending ? {clearedPending: true} : {})});
     }
     if (action === 'export') {
       const output = path.resolve(cwd, flags.out);
@@ -360,17 +505,22 @@ async function runAction(action, saveId, flags, io) {
       return emit({ok: true, ...result.summary, output, planID: result.planID, warnings: result.warnings,
         ...(cardName ? {cardFile: path.join(output, cardName)} : {})});
     }
-    const input = flags.input ?? await readOptional(flags['input-file']);
+    const input = flags.pending ? await fs.readFile(pending.inputFile, 'utf8') : flags.input ?? await readOptional(flags['input-file']);
     if (action === 'context') {
       const {rendered, audit} = await buildPlayContext({files, state, input, templates: await loadTemplates(fs), recentMessages: (await readChat()).slice(-12)});
       if (flags.json) return emit({saveId, floor: session.currentFloor, rendered, audit});
       stdout.write(`${rendered}\n`);
       return 0;
     }
-    const narration = await read(flags['narration-file']);
+    const narration = flags.pending ? await fs.readFile(pending.narrationFile, 'utf8') : await read(flags['narration-file']);
     if (action === 'keep-prompt') {
+      const hint = flags['hint-file']
+        ? await read(flags['hint-file'])
+        : flags.pending && pending.lastError
+          ? formatLastErrorHint(pending.lastError)
+          : '';
       const prompt = {saveId, floor: session.currentFloor, ...await buildPlayBookkeeperPrompt({files, state, input,
-        narration, hint: await readOptional(flags['hint-file']), living: session.living})};
+        narration, hint, living: session.living})};
       if (!flags.out) return emit(prompt);
       const out = path.resolve(cwd, flags.out);
       const reserved = ['世界书', 'floors', 'session.json', 'state.json', 'chat.jsonl', '卡面.yaml', 'yggdrasill.yaml', '外观'];
@@ -383,13 +533,25 @@ async function runAction(action, saveId, flags, io) {
       return reject({ok: false, stage: 'storage', errors: ['热生长需要存档内独立的世界书副本']});
     const result = await commitPlayTurn({files, session, state, input, narration, keepJson: await read(flags['keep-file']),
       allowPartial: flags['allow-partial']});
-    if (!result.ok) return reject(result);
+    if (!result.ok) {
+      if (flags.pending) {
+        await writePending(saveId, {
+          ...pending,
+          attempts: (pending.attempts ?? 0) + 1,
+          updatedAt: new Date().toISOString(),
+          lastError: {stage: result.stage, errors: result.errors},
+        });
+      }
+      return reject(result);
+    }
     await store.stageDirectory(saveDir, {force: true, copy: true}, async root => {
       await store.applyFiles(root, result.fileOps);
       await writeSnapshot(root, result);
       await fs.appendFile(path.join(root, 'chat.jsonl'), jsonLines(result.chatLines), 'utf8');
     });
-    return emit({ok: true, ...result.summary, 世界扩展: result.expansions, 已写入: result.applied, warnings: result.warnings});
+    if (flags.pending) await clearPendingDir(saveId);
+    return emit({ok: true, ...result.summary, 世界扩展: result.expansions, 已写入: result.applied, warnings: result.warnings,
+      ...(flags.pending ? {pendingCleared: true} : {})});
   });
 }
 
