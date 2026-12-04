@@ -96,6 +96,46 @@ async function dispatch(method, rawParams) {
       return ws.readFile(params.path);
     }
 
+    case 'createFile': {
+      const ws = requireWorkspace();
+      if (!isMap(params) || !isText(params.path) || typeof params.content !== 'string') {
+        throw new StudioError('createFile 缺少 path 或 content 参数', 400, 'path.empty');
+      }
+      return ws.createFile(params.path, params.content);
+    }
+
+    case 'createFiles': {
+      const ws = requireWorkspace();
+      return ws.createFiles(params?.files);
+    }
+
+    case 'renamePath': {
+      const ws = requireWorkspace();
+      if (!isMap(params) || !isText(params.from) || !isText(params.to)) {
+        throw new StudioError('renamePath 缺少 from 或 to 参数', 400, 'path.empty');
+      }
+      return ws.renamePath(params.from, params.to);
+    }
+
+    case 'deletePath': {
+      const ws = requireWorkspace();
+      if (!isMap(params) || !isText(params.path)) {
+        throw new StudioError('deletePath 缺少 path 参数', 400, 'path.empty');
+      }
+      return ws.deletePath(params.path);
+    }
+
+    case 'inspectCardFingerprints': {
+      const ws = requireWorkspace();
+      return ws.inspectCardFingerprints(params?.cardPath);
+    }
+
+    case 'runFormatWorldbook':
+      return requireWorkspace().runFormatWorldbook(params);
+
+    case 'runMigrateWorldbook':
+      return requireWorkspace().runMigrateWorldbook(params);
+
     case 'searchFiles': {
       const ws = requireWorkspace();
       return ws.searchFiles(typeof params?.query === 'string' ? params.query : '');

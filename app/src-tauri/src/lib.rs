@@ -21,13 +21,16 @@ use crate::snapshots::{
 };
 use crate::watcher::{WorkspaceWatcher, DEFAULT_DEBOUNCE_MS};
 use crate::workspace::{
+    apply_managed_file_batch, create_text_file, create_text_files, delete_managed_path,
     load_recent_workspaces, open_workspace_native, read_card_bytes, read_changed_files,
-    read_text_file, read_workspace_bundle, record_recent_workspace, search_files,
-    workspace_meta_from_state, write_pack_output, write_text_file, write_unpacked_files,
-    CardBytesResult, ChangedFilesBatch, FileContent, OpenedWorkspaceMeta, RecentWorkspaceItem,
-    SearchResult, UnpackContext, UnpackedFileWrite, WorkspaceBundle, WorkspaceState, WriteAccess,
-    WritePackOutputResult, WriteUnpackedFilesResult,
+    read_text_file, read_workspace_bundle, record_recent_workspace, rename_managed_path,
+    search_files, workspace_meta_from_state, write_pack_output, write_pack_output_bytes,
+    write_text_file, write_unpacked_files, CardBytesResult, ChangedFilesBatch,
+    DeleteManagedPathResult, FileContent, ManagedFileWriteInput, OpenedWorkspaceMeta,
+    RecentWorkspaceItem, RenameManagedPathResult, SearchResult, UnpackContext, UnpackedFileWrite,
+    WorkspaceBundle, WorkspaceState, WriteAccess, WritePackOutputResult, WriteUnpackedFilesResult,
 };
+use base64::{engine::general_purpose::STANDARD as BASE64_STANDARD, Engine as _};
 use serde::Serialize;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -359,6 +362,28 @@ async fn studio_write_pack_output(
 }
 
 #[tauri::command]
+async fn studio_write_pack_output_bytes(
+    app: AppHandle,
+    output_path: String,
+    base64_bytes: String,
+) -> Result<WritePackOutputResult, AppError> {
+    run_project_write(app, move |ws, _| {
+        let active_wb = match ws {
+            WorkspaceState::Directory { worldbook_path, .. } => Some(worldbook_path),
+            _ => None,
+        };
+        let bytes = BASE64_STANDARD.decode(base64_bytes.trim()).map_err(|e| {
+            AppError::bad_request(
+                format!("打包输出 Base64 字节解码失败：{e}"),
+                "pack.invalid_bytes",
+            )
+        })?;
+        write_pack_output_bytes(&output_path, &bytes, active_wb.as_deref())
+    })
+    .await
+}
+
+#[tauri::command]
 async fn studio_write_unpacked_files(
     app: AppHandle,
     card_path: String,
@@ -488,6 +513,101 @@ async fn studio_write_file(
                 sha256,
             })
         }
+    })
+    .await
+}
+
+#[tauri::command]
+async fn studio_create_file(
+    app: AppHandle,
+    rel_path: String,
+    content: String,
+) -> Result<WriteFileResult, AppError> {
+    run_project_write(app, move |ws, _| {
+        let (project_root, worldbook_path) = require_writable_dir(&ws)?;
+        let (canonical, sha256) = create_text_file(
+            &project_root,
+            &worldbook_path,
+            &rel_path,
+            &content,
+            WriteAccess::default(),
+        )?;
+        Ok(WriteFileResult {
+            path: canonical,
+            sha256,
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+async fn studio_create_files(
+    app: AppHandle,
+    files: Vec<ManagedFileWriteInput>,
+) -> Result<Vec<String>, AppError> {
+    run_project_write(app, move |ws, _| {
+        let (project_root, worldbook_path) = require_writable_dir(&ws)?;
+        create_text_files(
+            &project_root,
+            &worldbook_path,
+            &files,
+            WriteAccess::default(),
+        )
+    })
+    .await
+}
+
+#[tauri::command]
+async fn studio_rename_path(
+    app: AppHandle,
+    from_rel_path: String,
+    to_rel_path: String,
+) -> Result<RenameManagedPathResult, AppError> {
+    run_project_write(app, move |ws, _| {
+        let (project_root, worldbook_path) = require_writable_dir(&ws)?;
+        rename_managed_path(
+            &project_root,
+            &worldbook_path,
+            &from_rel_path,
+            &to_rel_path,
+            WriteAccess::default(),
+        )
+    })
+    .await
+}
+
+#[tauri::command]
+async fn studio_delete_path(
+    app: AppHandle,
+    rel_path: String,
+) -> Result<DeleteManagedPathResult, AppError> {
+    run_project_write(app, move |ws, _| {
+        let (project_root, worldbook_path) = require_writable_dir(&ws)?;
+        delete_managed_path(
+            &project_root,
+            &worldbook_path,
+            &rel_path,
+            WriteAccess::default(),
+        )
+    })
+    .await
+}
+
+#[tauri::command]
+async fn studio_apply_file_batch(
+    app: AppHandle,
+    writes: Vec<ManagedFileWriteInput>,
+    deletes: Vec<String>,
+) -> Result<(), AppError> {
+    run_project_write(app, move |ws, _| {
+        let (project_root, worldbook_path) = require_writable_dir(&ws)?;
+        apply_managed_file_batch(
+            &project_root,
+            &worldbook_path,
+            &writes,
+            &deletes,
+            WriteAccess::default(),
+        )
     })
     .await
 }
@@ -727,6 +847,7 @@ pub fn run() {
             studio_read_changed_files,
             studio_read_card_bytes,
             studio_write_pack_output,
+            studio_write_pack_output_bytes,
             studio_write_unpacked_files,
             studio_create_project,
             studio_get_author_kit_status,
@@ -734,6 +855,11 @@ pub fn run() {
             studio_list_recent_workspaces,
             studio_read_file,
             studio_write_file,
+            studio_create_file,
+            studio_create_files,
+            studio_rename_path,
+            studio_delete_path,
+            studio_apply_file_batch,
             studio_search_files,
             studio_create_snapshot,
             studio_list_snapshots,

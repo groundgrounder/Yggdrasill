@@ -1,15 +1,21 @@
 import {
   StudioBridgeError,
+  type BatchCreateFilesResult,
+  type CardFingerprintInspection,
   type CheckResult,
   type ContextPreviewParams,
   type ContextPreviewResult,
+  type DeletePathResult,
   type FileContent,
   type FileTreeResult,
+  type FormatWorldbookSummary,
   type FormatYamlResult,
   type HostCapabilities,
   type LocalRelationsResult,
+  type MigrateWorldbookSummary,
   type PackCardOptions,
   type PackCardResult,
+  type RenamePathResult,
   type RollbackAllResult,
   type RollbackFileResult,
   type SearchResult,
@@ -25,6 +31,15 @@ import {
   type WorkspaceInfo,
   type WriteFileResult,
 } from './types';
+
+function bytesToBase64(bytes: Uint8Array): string {
+  let binary = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
+}
 
 export interface HttpBridgeOptions {
   baseUrl?: string;
@@ -106,6 +121,14 @@ export function createHttpStudioBridge(options: HttpBridgeOptions = {}): StudioB
         content,
         ...(expectedSha256 !== undefined ? {expectedSha256} : {}),
       }),
+    createFile: (relPath: string, content: string) =>
+      postJson<WriteFileResult>('/api/file/create', {path: relPath, content}),
+    createFiles: (files: Array<{path: string; content: string}>) =>
+      postJson<BatchCreateFilesResult>('/api/files/create', {files}),
+    renamePath: (fromRelPath: string, toRelPath: string) =>
+      postJson<RenamePathResult>('/api/path/rename', {from: fromRelPath, to: toRelPath}),
+    deletePath: (relPath: string) =>
+      postJson<DeletePathResult>('/api/path/delete', {path: relPath}),
     formatYaml: (content: string, relPath?: string) =>
       postJson<FormatYamlResult>('/api/yaml/format', {
         content,
@@ -126,10 +149,29 @@ export function createHttpStudioBridge(options: HttpBridgeOptions = {}): StudioB
     exportEventTreeMarkdown: () => getJson<{markdown: string}>('/api/tree-markdown'),
     inspectThemes: () => getJson<ThemeInspectionResult>('/api/themes'),
 
-    packCard: (packOptions: PackCardOptions = {}) =>
-      postJson<PackCardResult>('/api/pack', packOptions),
+    packCard: (packOptions: PackCardOptions = {}) => {
+      const {coverPngBytes, ...rest} = packOptions;
+      const payload = {
+        ...rest,
+        ...(!rest.coverPngBase64 && coverPngBytes ? {coverPngBase64: bytesToBase64(coverPngBytes)} : {}),
+      };
+      return postJson<PackCardResult>('/api/pack', payload);
+    },
     unpackCard: (params: UnpackCardParams) =>
       postJson<UnpackCardResult>('/api/unpack', params),
+    inspectCardFingerprints: (cardPath?: string) => {
+      if (!cardPath?.trim()) return Promise.resolve(null);
+      return postJson<CardFingerprintInspection>('/api/card/inspect-fingerprints', {
+        cardPath: cardPath.trim(),
+      });
+    },
+    runFormatWorldbook: (runOptions: {write: boolean; createSnapshotFirst?: boolean}) =>
+      postJson<FormatWorldbookSummary>('/api/tools/format-worldbook', runOptions),
+    runMigrateWorldbook: (runOptions: {
+      write: boolean;
+      multiOnly?: boolean;
+      createSnapshotFirst?: boolean;
+    }) => postJson<MigrateWorldbookSummary>('/api/tools/migrate-worldbook', runOptions),
 
     createSnapshot: (label?: string) =>
       postJson<SnapshotMeta>('/api/snapshots', label ? {label} : {}),

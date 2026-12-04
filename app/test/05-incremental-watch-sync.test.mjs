@@ -146,7 +146,7 @@ test('桌面桥增量、重试与打包共用队列，Windows 相对路径保留
             const ipc = globalThis.__yggStudioIpc;
             export const invoke = ipc.invoke, listen = ipc.listen;
             export const createStudioEngine = () => ipc.engine;
-            export const open = () => {}, save = () => {}, prepareUnpackFromCardBytes = () => {};
+            export const open = () => {}, save = () => {}, prepareUnpackFromCardBytes = () => {}, inspectCardFingerprintsFromBytes = () => {};
           `,
         }));
       },

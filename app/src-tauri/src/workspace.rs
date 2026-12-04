@@ -181,6 +181,26 @@ pub struct WriteUnpackedFilesResult {
     pub written_files: Vec<String>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ManagedFileWriteInput {
+    pub path: String,
+    pub content: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct RenameManagedPathResult {
+    pub from: String,
+    pub to: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct DeleteManagedPathResult {
+    pub deleted_paths: Vec<String>,
+}
+
 #[derive(Debug, Clone)]
 pub struct ResolvedSafePath {
     pub canonical_rel: String,
@@ -397,6 +417,443 @@ pub fn atomic_write_bytes(target: &Path, data: &[u8]) -> Result<(), AppError> {
 
 pub fn is_reference_doc_path(canonical_rel: &str) -> bool {
     canonical_rel.starts_with("世界树文档/")
+}
+
+const PROTECTED_MANAGED_ROOTS: [&str; 13] = [
+    "",
+    ".",
+    "世界书",
+    "外观",
+    "世界树文档",
+    "作者资料",
+    "世界书/设定",
+    "世界书/角色",
+    "世界书/历史",
+    "世界书/历史/事件",
+    "世界书/历史/事件串",
+    "世界书/历史/开局方案",
+    "世界书/历史/世界线",
+];
+
+pub fn is_protected_managed_path(canonical_rel: &str) -> bool {
+    let trimmed = canonical_rel.trim().trim_end_matches('/');
+    if PROTECTED_MANAGED_ROOTS.contains(&trimmed) {
+        return true;
+    }
+    if trimmed.starts_with("世界树文档/") || trimmed.starts_with("作者资料/") {
+        return true;
+    }
+    trimmed
+        .split('/')
+        .any(|seg| matches!(seg, ".git" | "node_modules" | "作者资料"))
+}
+
+pub fn normalize_managed_op_path(raw_path: &str) -> Result<String, AppError> {
+    let trimmed = raw_path.trim().trim_end_matches('/');
+    if trimmed.is_empty() {
+        return Err(AppError::bad_request("文件路径不能为空", "path.empty"));
+    }
+    if trimmed.contains('\0') || trimmed.contains('\\') {
+        return Err(AppError::bad_request(
+            format!("非法文件路径：{raw_path}"),
+            "path.invalid",
+        ));
+    }
+    if trimmed.starts_with('/') {
+        return Err(AppError::bad_request(
+            format!("禁止使用绝对路径：{raw_path}"),
+            "path.absolute",
+        ));
+    }
+    let bytes = trimmed.as_bytes();
+    if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+        return Err(AppError::bad_request(
+            format!("禁止使用绝对路径：{raw_path}"),
+            "path.absolute",
+        ));
+    }
+    if is_protected_managed_path(trimmed) {
+        return Err(AppError::forbidden(
+            format!("禁止修改或删除受保护目录/路径：{trimmed}"),
+            "path.protected",
+        ));
+    }
+    let canonical = normalize_rel_path(trimmed)?;
+    if is_protected_managed_path(&canonical) {
+        return Err(AppError::forbidden(
+            format!("禁止修改或删除受保护目录/路径：{canonical}"),
+            "path.protected",
+        ));
+    }
+    Ok(canonical)
+}
+
+fn ensure_write_access(access: WriteAccess<'_>) -> Result<(), AppError> {
+    if access.is_card {
+        return Err(AppError::forbidden(
+            access
+                .readonly_reason
+                .unwrap_or("成品卡只读模式不支持编辑或写入，请先解包为本地目录"),
+            "studio.readonly_card",
+        ));
+    }
+    if access.readonly {
+        return Err(AppError::forbidden(
+            access
+                .readonly_reason
+                .unwrap_or("当前工作区为只读模式，禁止写入"),
+            "studio.readonly",
+        ));
+    }
+    Ok(())
+}
+
+fn assert_dir_tree_has_no_symlinks(
+    dir_abs: &Path,
+    rel_prefix: &str,
+    collected_files: &mut Vec<String>,
+) -> Result<(), AppError> {
+    for entry in retry_windows_sharing(|| fs::read_dir(dir_abs)).map_err(workspace_path_error)? {
+        let entry = entry.map_err(workspace_path_error)?;
+        let name = entry
+            .file_name()
+            .into_string()
+            .map_err(|_| AppError::bad_request("目录包含非 UTF-8 文件名", "path.invalid"))?;
+        let full = entry.path();
+        let meta =
+            retry_windows_sharing(|| fs::symlink_metadata(&full)).map_err(workspace_path_error)?;
+        if is_link(&meta) {
+            return Err(AppError::bad_request(
+                format!("目录内含符号链接，已拒绝操作：{rel_prefix}/{name}"),
+                "path.symlink",
+            ));
+        }
+        let child_rel = format!("{rel_prefix}/{name}");
+        if meta.is_dir() {
+            assert_dir_tree_has_no_symlinks(&full, &child_rel, collected_files)?;
+        } else if meta.is_file() {
+            collected_files.push(child_rel);
+        }
+    }
+    Ok(())
+}
+
+fn cleanup_empty_parents(start_dir: Option<&Path>, contain_root: &Path, is_worldbook: bool) {
+    let Some(mut cursor) = start_dir.map(Path::to_path_buf) else {
+        return;
+    };
+    while cursor != contain_root && is_inside_path(contain_root, &cursor) {
+        if let Ok(rel) = cursor.strip_prefix(contain_root) {
+            let rel_posix = rel
+                .components()
+                .map(|c| c.as_os_str().to_string_lossy())
+                .collect::<Vec<_>>()
+                .join("/");
+            let canonical_dir = if is_worldbook {
+                if rel_posix.is_empty() {
+                    "世界书".to_string()
+                } else {
+                    format!("世界书/{rel_posix}")
+                }
+            } else {
+                rel_posix
+            };
+            if is_protected_managed_path(&canonical_dir) {
+                break;
+            }
+        }
+        let Ok(meta) = fs::symlink_metadata(&cursor) else {
+            break;
+        };
+        if is_link(&meta) || !meta.is_dir() {
+            break;
+        }
+        let Ok(mut entries) = fs::read_dir(&cursor) else {
+            break;
+        };
+        if entries.next().is_some() {
+            break;
+        }
+        if fs::remove_dir(&cursor).is_err() {
+            break;
+        }
+        if !cursor.pop() {
+            break;
+        }
+    }
+}
+
+pub fn create_text_file(
+    project_root: &Path,
+    worldbook_path: &Path,
+    rel_path: &str,
+    content: &str,
+    access: WriteAccess<'_>,
+) -> Result<(String, String), AppError> {
+    ensure_write_access(access)?;
+    if content.len() > MAX_WRITE_BYTES {
+        return Err(AppError::too_large(
+            "文件内容超出 2 MiB 上限",
+            "file.too_large",
+        ));
+    }
+    let canonical = normalize_managed_op_path(rel_path)?;
+    let resolved = resolve_safe_path(project_root, worldbook_path, &canonical, false)?;
+    if optional_metadata(&resolved.abs_path)
+        .map_err(|e| AppError::internal(format!("检查目标路径失败：{e}"), "file.stat_failed"))?
+        .is_some()
+    {
+        return Err(AppError::conflict(
+            format!("目标路径已存在：{}", resolved.canonical_rel),
+            "file.exists",
+        ));
+    }
+    atomic_write_bytes(&resolved.abs_path, content.as_bytes())?;
+    let sha = sha256_bytes(content.as_bytes());
+    Ok((resolved.canonical_rel, sha))
+}
+
+pub fn create_text_files(
+    project_root: &Path,
+    worldbook_path: &Path,
+    files: &[ManagedFileWriteInput],
+    access: WriteAccess<'_>,
+) -> Result<Vec<String>, AppError> {
+    ensure_write_access(access)?;
+    if files.is_empty() {
+        return Err(AppError::bad_request(
+            "新建文件列表不能为空",
+            "file.empty_batch",
+        ));
+    }
+
+    let mut planned: Vec<(ResolvedSafePath, &str)> = Vec::with_capacity(files.len());
+    let mut seen: BTreeSet<String> = BTreeSet::new();
+
+    for item in files {
+        if item.content.len() > MAX_WRITE_BYTES {
+            return Err(AppError::too_large(
+                format!("文件内容超出 2 MiB 上限：{}", item.path),
+                "file.too_large",
+            ));
+        }
+        let canonical = normalize_managed_op_path(&item.path)?;
+        if !seen.insert(canonical.clone()) {
+            return Err(AppError::conflict(
+                format!("批量新建包含重复路径：{canonical}"),
+                "file.exists",
+            ));
+        }
+        let resolved = resolve_safe_path(project_root, worldbook_path, &canonical, false)?;
+        if optional_metadata(&resolved.abs_path)
+            .map_err(|e| AppError::internal(format!("检查目标路径失败：{e}"), "file.stat_failed"))?
+            .is_some()
+        {
+            return Err(AppError::conflict(
+                format!("目标路径已存在：{}", resolved.canonical_rel),
+                "file.exists",
+            ));
+        }
+        planned.push((resolved, item.content.as_str()));
+    }
+
+    // 防止同批中一个文件路径与另一文件的父目录冲突
+    for (i, (left, _)) in planned.iter().enumerate() {
+        let prefix = format!("{}/", left.canonical_rel);
+        for (j, (right, _)) in planned.iter().enumerate() {
+            if i != j && right.canonical_rel.starts_with(&prefix) {
+                return Err(AppError::conflict(
+                    format!(
+                        "路径冲突：{} 与 {}",
+                        left.canonical_rel, right.canonical_rel
+                    ),
+                    "file.conflict",
+                ));
+            }
+        }
+    }
+
+    let mut written = Vec::with_capacity(planned.len());
+    for (resolved, content) in planned {
+        atomic_write_bytes(&resolved.abs_path, content.as_bytes())?;
+        written.push(resolved.canonical_rel);
+    }
+    Ok(written)
+}
+
+pub fn rename_managed_path(
+    project_root: &Path,
+    worldbook_path: &Path,
+    from_rel: &str,
+    to_rel: &str,
+    access: WriteAccess<'_>,
+) -> Result<RenameManagedPathResult, AppError> {
+    ensure_write_access(access)?;
+    let from_canon = normalize_managed_op_path(from_rel)?;
+    let to_canon = normalize_managed_op_path(to_rel)?;
+    if from_canon == to_canon {
+        return Err(AppError::bad_request("目标路径与原路径相同", "path.same"));
+    }
+    if to_canon.starts_with(&format!("{from_canon}/")) {
+        return Err(AppError::bad_request(
+            "不能将目录移动到其自身子目录中",
+            "path.into_self",
+        ));
+    }
+
+    let from_resolved = resolve_safe_path(project_root, worldbook_path, &from_canon, true)?;
+    let to_resolved = resolve_safe_path(project_root, worldbook_path, &to_canon, false)?;
+
+    if optional_metadata(&to_resolved.abs_path)
+        .map_err(|e| AppError::internal(format!("检查目标路径失败：{e}"), "file.stat_failed"))?
+        .is_some()
+    {
+        return Err(AppError::conflict(
+            format!("目标路径已存在：{}", to_resolved.canonical_rel),
+            "file.exists",
+        ));
+    }
+
+    let from_meta = fs::symlink_metadata(&from_resolved.abs_path)
+        .map_err(|e| AppError::not_found(format!("源路径不存在：{e}"), "file.not_found"))?;
+    if is_link(&from_meta) {
+        return Err(AppError::bad_request(
+            format!("禁止重命名符号链接：{}", from_resolved.canonical_rel),
+            "path.symlink",
+        ));
+    }
+    if from_meta.is_dir() {
+        let mut ignored = Vec::new();
+        assert_dir_tree_has_no_symlinks(
+            &from_resolved.abs_path,
+            &from_resolved.canonical_rel,
+            &mut ignored,
+        )?;
+    }
+
+    if let Some(parent) = to_resolved.abs_path.parent() {
+        fs::create_dir_all(parent).map_err(|e| {
+            AppError::internal(format!("创建目标父目录失败：{e}"), "file.mkdir_failed")
+        })?;
+    }
+    retry_windows_sharing(|| fs::rename(&from_resolved.abs_path, &to_resolved.abs_path))
+        .map_err(|e| AppError::internal(format!("重命名失败：{e}"), "file.rename"))?;
+
+    cleanup_empty_parents(
+        from_resolved.abs_path.parent(),
+        &from_resolved.contain_root,
+        from_resolved.canonical_rel.starts_with("世界书/"),
+    );
+
+    Ok(RenameManagedPathResult {
+        from: from_resolved.canonical_rel,
+        to: to_resolved.canonical_rel,
+    })
+}
+
+pub fn delete_managed_path(
+    project_root: &Path,
+    worldbook_path: &Path,
+    rel_path: &str,
+    access: WriteAccess<'_>,
+) -> Result<DeleteManagedPathResult, AppError> {
+    ensure_write_access(access)?;
+    let canonical = normalize_managed_op_path(rel_path)?;
+    let resolved = resolve_safe_path(project_root, worldbook_path, &canonical, true)?;
+    let meta = fs::symlink_metadata(&resolved.abs_path)
+        .map_err(|e| AppError::not_found(format!("目标不存在：{e}"), "file.not_found"))?;
+    if is_link(&meta) {
+        return Err(AppError::bad_request(
+            format!("禁止删除符号链接：{}", resolved.canonical_rel),
+            "path.symlink",
+        ));
+    }
+
+    let mut deleted_paths = Vec::new();
+    if meta.is_file() {
+        retry_windows_sharing(|| fs::remove_file(&resolved.abs_path))
+            .map_err(|e| AppError::internal(format!("删除文件失败：{e}"), "file.delete_failed"))?;
+        deleted_paths.push(resolved.canonical_rel.clone());
+    } else if meta.is_dir() {
+        assert_dir_tree_has_no_symlinks(
+            &resolved.abs_path,
+            &resolved.canonical_rel,
+            &mut deleted_paths,
+        )?;
+        deleted_paths.sort();
+        retry_windows_sharing(|| fs::remove_dir_all(&resolved.abs_path))
+            .map_err(|e| AppError::internal(format!("删除目录失败：{e}"), "file.delete_failed"))?;
+    } else {
+        return Err(AppError::bad_request(
+            format!("目标不是普通文件或目录：{}", resolved.canonical_rel),
+            "file.not_regular",
+        ));
+    }
+
+    cleanup_empty_parents(
+        resolved.abs_path.parent(),
+        &resolved.contain_root,
+        resolved.canonical_rel.starts_with("世界书/"),
+    );
+
+    Ok(DeleteManagedPathResult { deleted_paths })
+}
+
+pub fn apply_managed_file_batch(
+    project_root: &Path,
+    worldbook_path: &Path,
+    writes: &[ManagedFileWriteInput],
+    deletes: &[String],
+    access: WriteAccess<'_>,
+) -> Result<(), AppError> {
+    ensure_write_access(access)?;
+
+    let mut resolved_writes = Vec::with_capacity(writes.len());
+    for item in writes {
+        if item.content.len() > MAX_WRITE_BYTES {
+            return Err(AppError::too_large(
+                format!("文件内容超出 2 MiB 上限：{}", item.path),
+                "file.too_large",
+            ));
+        }
+        let canonical = normalize_managed_op_path(&item.path)?;
+        let resolved = resolve_safe_path(project_root, worldbook_path, &canonical, false)?;
+        resolved_writes.push((resolved, item.content.as_str()));
+    }
+
+    let mut resolved_deletes = Vec::with_capacity(deletes.len());
+    for rel in deletes {
+        let canonical = normalize_managed_op_path(rel)?;
+        let resolved = resolve_safe_path(project_root, worldbook_path, &canonical, false)?;
+        resolved_deletes.push(resolved);
+    }
+
+    for (resolved, content) in resolved_writes {
+        atomic_write_bytes(&resolved.abs_path, content.as_bytes())?;
+    }
+
+    for resolved in resolved_deletes {
+        if let Some(meta) = optional_metadata(&resolved.abs_path)
+            .map_err(|e| AppError::internal(format!("检查待删文件失败：{e}"), "file.stat_failed"))?
+        {
+            if is_link(&meta) || !meta.is_file() {
+                return Err(AppError::bad_request(
+                    format!("拒绝删除非普通文件：{}", resolved.canonical_rel),
+                    "file.not_regular",
+                ));
+            }
+            retry_windows_sharing(|| fs::remove_file(&resolved.abs_path)).map_err(|e| {
+                AppError::internal(format!("删除文件失败：{e}"), "file.delete_failed")
+            })?;
+            cleanup_empty_parents(
+                resolved.abs_path.parent(),
+                &resolved.contain_root,
+                resolved.canonical_rel.starts_with("世界书/"),
+            );
+        }
+    }
+
+    Ok(())
 }
 
 /// 校验并规范化相对 POSIX 路径，严拒 `..`、绝对路径、隐藏目录（含 `.git/`）与危险段名。
@@ -1423,10 +1880,10 @@ pub fn read_card_bytes(card_path: &str) -> Result<CardBytesResult, AppError> {
     })
 }
 
-/// 原子写入打包生成的角色卡 JSON（严禁写入当前 `世界书/` 内部）。
-pub fn write_pack_output(
+/// 原子写入打包生成的角色卡字节（支持 `.json` / `.png`，严禁写入当前 `世界书/` 内部）。
+pub fn write_pack_output_bytes(
     output_path: &str,
-    content: &str,
+    bytes: &[u8],
     active_worldbook: Option<&Path>,
 ) -> Result<WritePackOutputResult, AppError> {
     let trimmed = output_path.trim();
@@ -1434,6 +1891,18 @@ pub fn write_pack_output(
         return Err(AppError::bad_request(
             "打包输出路径不能为空",
             "pack.invalid_output",
+        ));
+    }
+    if bytes.is_empty() {
+        return Err(AppError::bad_request(
+            "打包输出内容不能为空",
+            "pack.empty_output",
+        ));
+    }
+    if (bytes.len() as u64) > MAX_CARD_BYTES {
+        return Err(AppError::too_large(
+            "打包输出超过 50 MiB 上限",
+            "pack.too_large",
         ));
     }
     let target = absolute_write_target(trimmed, "pack.invalid_output")?;
@@ -1460,7 +1929,6 @@ pub fn write_pack_output(
         }
     }
 
-    let bytes = content.as_bytes();
     atomic_write_bytes(&target, bytes)?;
     let final_path = fs::canonicalize(&target).unwrap_or(target);
     Ok(WritePackOutputResult {
@@ -1468,6 +1936,15 @@ pub fn write_pack_output(
         bytes: bytes.len(),
         sha256: sha256_bytes(bytes),
     })
+}
+
+/// 原子写入打包生成的角色卡 JSON（严禁写入当前 `世界书/` 内部）。
+pub fn write_pack_output(
+    output_path: &str,
+    content: &str,
+    active_worldbook: Option<&Path>,
+) -> Result<WritePackOutputResult, AppError> {
+    write_pack_output_bytes(output_path, content.as_bytes(), active_worldbook)
 }
 
 pub(crate) fn is_portable_path_component(name: &str) -> bool {
@@ -2647,5 +3124,262 @@ mod tests {
             .reference_docs
             .iter()
             .any(|d| d.path == "世界树文档/参考/命令.md"));
+    }
+
+    #[test]
+    fn managed_file_ops_and_pack_output_bytes_enforce_security_and_cleanup() {
+        let (tmp, project_root, worldbook_path) = setup_temp_project();
+        let tmp_root = fs::canonicalize(tmp.path()).unwrap();
+
+        // 1. create_text_file 正常新建、父目录自动创建与 409 冲突
+        let (created_rel, sha) = create_text_file(
+            &project_root,
+            &worldbook_path,
+            "世界书/世界概况/新建草稿.txt",
+            "概况: 测试内容。\n",
+            WriteAccess::default(),
+        )
+        .expect("create text file");
+        assert_eq!(created_rel, "世界书/世界概况/新建草稿.txt");
+        assert_eq!(sha, sha256_bytes("概况: 测试内容。\n".as_bytes()));
+
+        let dup_err = create_text_file(
+            &project_root,
+            &worldbook_path,
+            "世界书/世界概况/新建草稿.txt",
+            "重复",
+            WriteAccess::default(),
+        )
+        .unwrap_err();
+        assert_eq!(dup_err.status, 409);
+        assert_eq!(dup_err.code, "file.exists");
+
+        // 2. create_text_files 批量预检：含冲突项时整批 409 且 0 半成品残留
+        let batch_err = create_text_files(
+            &project_root,
+            &worldbook_path,
+            &[
+                ManagedFileWriteInput {
+                    path: "世界书/世界概况/不应残留.txt".to_string(),
+                    content: "noop".to_string(),
+                },
+                ManagedFileWriteInput {
+                    path: "世界书/世界概况/新建草稿.txt".to_string(),
+                    content: "dup".to_string(),
+                },
+            ],
+            WriteAccess::default(),
+        )
+        .unwrap_err();
+        assert_eq!(batch_err.status, 409);
+        assert!(!worldbook_path.join("世界概况/不应残留.txt").exists());
+
+        // 3. rename_managed_path 支持文件与目录重命名、409 冲突、禁止移入自身子目录与受保护根 403
+        let renamed = rename_managed_path(
+            &project_root,
+            &worldbook_path,
+            "世界书/世界概况/新建草稿.txt",
+            "世界书/世界概况/已改名草稿.txt",
+            WriteAccess::default(),
+        )
+        .expect("rename file");
+        assert_eq!(renamed.from, "世界书/世界概况/新建草稿.txt");
+        assert_eq!(renamed.to, "世界书/世界概况/已改名草稿.txt");
+        assert!(worldbook_path.join("世界概况/已改名草稿.txt").exists());
+
+        create_text_files(
+            &project_root,
+            &worldbook_path,
+            &[ManagedFileWriteInput {
+                path: "世界书/历史/事件/临时事件甲/事件.txt".to_string(),
+                content: "事件ID: 临时事件甲\n".to_string(),
+            }],
+            WriteAccess::default(),
+        )
+        .expect("create event dir");
+
+        let into_self_err = rename_managed_path(
+            &project_root,
+            &worldbook_path,
+            "世界书/历史/事件/临时事件甲",
+            "世界书/历史/事件/临时事件甲/子目录",
+            WriteAccess::default(),
+        )
+        .unwrap_err();
+        assert_eq!(into_self_err.code, "path.into_self");
+
+        let renamed_dir = rename_managed_path(
+            &project_root,
+            &worldbook_path,
+            "世界书/历史/事件/临时事件甲",
+            "世界书/历史/事件/临时事件乙",
+            WriteAccess::default(),
+        )
+        .expect("rename dir");
+        assert_eq!(renamed_dir.to, "世界书/历史/事件/临时事件乙");
+        assert!(worldbook_path
+            .join("历史/事件/临时事件乙/事件.txt")
+            .exists());
+
+        // 4. delete_managed_path 删除文件后自动清理变空的非固定父目录，同时保留固定根
+        let del_res = delete_managed_path(
+            &project_root,
+            &worldbook_path,
+            "世界书/历史/事件/临时事件乙/事件.txt",
+            WriteAccess::default(),
+        )
+        .expect("delete nested event file");
+        assert_eq!(
+            del_res.deleted_paths,
+            vec!["世界书/历史/事件/临时事件乙/事件.txt".to_string()]
+        );
+        assert!(!worldbook_path.join("历史/事件/临时事件乙").exists());
+        assert!(worldbook_path.join("历史/事件").exists());
+
+        // 5. 安全边界：路径穿越 / 绝对路径 / 受保护根 403 / 只读 403 / 成品卡 403
+        assert_eq!(
+            create_text_file(
+                &project_root,
+                &worldbook_path,
+                "../escape.txt",
+                "x",
+                WriteAccess::default(),
+            )
+            .unwrap_err()
+            .code,
+            "path.traversal"
+        );
+        assert_eq!(
+            create_text_file(
+                &project_root,
+                &worldbook_path,
+                "/etc/passwd",
+                "x",
+                WriteAccess::default(),
+            )
+            .unwrap_err()
+            .code,
+            "path.absolute"
+        );
+        for protected in [
+            "世界书",
+            "世界书/设定",
+            "世界书/角色",
+            "世界书/历史",
+            "世界书/历史/事件",
+            "外观",
+            "世界树文档/作者指南.md",
+            "作者资料/私密.txt",
+        ] {
+            let err = delete_managed_path(
+                &project_root,
+                &worldbook_path,
+                protected,
+                WriteAccess::default(),
+            )
+            .unwrap_err();
+            assert_eq!(err.status, 403, "受保护路径 {protected} 必须返回 403");
+        }
+
+        let ro_err = create_text_file(
+            &project_root,
+            &worldbook_path,
+            "世界书/世界概况/只读拒绝.txt",
+            "x",
+            WriteAccess {
+                readonly: true,
+                is_card: false,
+                readonly_reason: None,
+            },
+        )
+        .unwrap_err();
+        assert_eq!(ro_err.status, 403);
+
+        let card_err = delete_managed_path(
+            &project_root,
+            &worldbook_path,
+            "世界书/世界概况/已改名草稿.txt",
+            WriteAccess {
+                readonly: true,
+                is_card: true,
+                readonly_reason: None,
+            },
+        )
+        .unwrap_err();
+        assert_eq!(card_err.status, 403);
+
+        // 6. Unix 符号链接防护（目录内含符号链接时拒绝删除与重命名）
+        #[cfg(unix)]
+        {
+            let outside = tmp_root.join("outside-secret.txt");
+            fs::write(&outside, "secret").expect("write outside");
+            let trap_dir = worldbook_path.join("历史/事件/陷阱目录");
+            fs::create_dir_all(&trap_dir).expect("mkdir trap");
+            std::os::unix::fs::symlink(&outside, trap_dir.join("link.txt")).expect("symlink");
+
+            let del_link_err = delete_managed_path(
+                &project_root,
+                &worldbook_path,
+                "世界书/历史/事件/陷阱目录",
+                WriteAccess::default(),
+            )
+            .unwrap_err();
+            assert_eq!(del_link_err.code, "path.symlink");
+
+            let ren_link_err = rename_managed_path(
+                &project_root,
+                &worldbook_path,
+                "世界书/历史/事件/陷阱目录",
+                "世界书/历史/事件/陷阱改名",
+                WriteAccess::default(),
+            )
+            .unwrap_err();
+            assert_eq!(ren_link_err.code, "path.symlink");
+            let _ = fs::remove_file(trap_dir.join("link.txt"));
+            let _ = fs::remove_dir(&trap_dir);
+        }
+
+        // 7. apply_managed_file_batch 批量写入与删除
+        apply_managed_file_batch(
+            &project_root,
+            &worldbook_path,
+            &[ManagedFileWriteInput {
+                path: "世界书/世界概况/批处理新文件.txt".to_string(),
+                content: "批次内容\n".to_string(),
+            }],
+            &["世界书/世界概况/已改名草稿.txt".to_string()],
+            WriteAccess::default(),
+        )
+        .expect("apply batch");
+        assert!(worldbook_path.join("世界概况/批处理新文件.txt").exists());
+        assert!(!worldbook_path.join("世界概况/已改名草稿.txt").exists());
+
+        // 8. write_pack_output_bytes 正常写入 PNG 字节，拒绝落入 世界书/ 与空字节
+        let png_bytes: Vec<u8> = vec![0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x01, 0x02];
+        let png_out = tmp_root.join("dist/card-cover.png");
+        let pack_png_res = write_pack_output_bytes(
+            &png_out.to_string_lossy(),
+            &png_bytes,
+            Some(&worldbook_path),
+        )
+        .expect("write pack png bytes");
+        assert_eq!(pack_png_res.bytes, png_bytes.len());
+        assert_eq!(fs::read(&png_out).expect("read png out"), png_bytes);
+
+        let inside_wb_err = write_pack_output_bytes(
+            &worldbook_path.join("bad.png").to_string_lossy(),
+            &png_bytes,
+            Some(&worldbook_path),
+        )
+        .unwrap_err();
+        assert_eq!(inside_wb_err.code, "pack.invalid_output");
+
+        let empty_err = write_pack_output_bytes(
+            &tmp_root.join("dist/empty.png").to_string_lossy(),
+            &[],
+            Some(&worldbook_path),
+        )
+        .unwrap_err();
+        assert_eq!(empty_err.code, "pack.empty_output");
     }
 }

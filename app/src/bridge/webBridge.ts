@@ -8,6 +8,7 @@ import {Buffer} from '../shims/buffer';
 import {createHash} from '../shims/crypto';
 import {
   createStudioEngine,
+  inspectCardFingerprintsFromBytes,
   prepareUnpackFromCardBytes,
   type RustBundleFileEntry,
   type RustWorkspaceBundle,
@@ -15,20 +16,27 @@ import {
 import type {EsbuildWasmInitConfig} from '../engine/wasmPack';
 import {
   StudioBridgeError,
+  type BatchCreateFilesResult,
+  type CardFingerprintInspection,
   type CardInfo,
   type CheckResult,
   type ContextPreviewParams,
   type ContextPreviewResult,
+  type DeletePathResult,
   type DiffHunk,
   type DiffLine,
   type FileContent,
   type FileDiffChange,
   type FileTreeResult,
+  type FormatWorldbookSummary,
   type FormatYamlResult,
   type HostCapabilities,
+  type LoadedCardCoverInfo,
   type LocalRelationsResult,
+  type MigrateWorldbookSummary,
   type PackCardOptions,
   type PackCardResult,
+  type RenamePathResult,
   type RollbackAllResult,
   type RollbackFileResult,
   type SearchResult,
@@ -91,6 +99,7 @@ export interface WebStudioBridgeOptions {
   pickCardFile?: () => Promise<{name: string; bytes: Uint8Array} | null>;
   pickDirectoryHandle?: () => Promise<WebDirectoryHandle | null>;
   triggerDownload?: (fileName: string, content: string) => void;
+  triggerBinaryDownload?: (fileName: string, bytes: Uint8Array, mimeType?: string) => void;
   wasmInitConfig?: EsbuildWasmInitConfig;
 }
 
@@ -99,7 +108,14 @@ export interface WebStudioBridge extends StudioBridge {
   openCardFileDirect(): Promise<WorkspaceInfo | null>;
   openCardBytes(bytes: Uint8Array, fileName: string): Promise<WorkspaceInfo>;
   createFile(relPath: string, content: string): Promise<WriteFileResult>;
+  createFiles(files: Array<{path: string; content: string}>): Promise<BatchCreateFilesResult>;
+  renamePath(fromRelPath: string, toRelPath: string): Promise<RenamePathResult>;
+  deletePath(relPath: string): Promise<DeletePathResult>;
   deleteFile(relPath: string): Promise<CheckResult>;
+  inspectCardFingerprints(cardPath?: string): Promise<CardFingerprintInspection | null>;
+  getLoadedCardCover(): Promise<LoadedCardCoverInfo | null>;
+  runFormatWorldbook(options: {write: boolean; createSnapshotFirst?: boolean}): Promise<FormatWorldbookSummary>;
+  runMigrateWorldbook(options: {write: boolean; multiOnly?: boolean; createSnapshotFirst?: boolean}): Promise<MigrateWorldbookSummary>;
 }
 
 function codepointCompare(a: string, b: string): number {
@@ -110,6 +126,29 @@ function sha256Text(text: string): string {
   return createHash('sha256').update(Buffer.from(text, 'utf8')).digest('hex');
 }
 
+const PROTECTED_MANAGED_ROOTS = new Set([
+  '',
+  '.',
+  '世界书',
+  '外观',
+  '世界树文档',
+  '作者资料',
+  '世界书/设定',
+  '世界书/角色',
+  '世界书/历史',
+  '世界书/历史/事件',
+  '世界书/历史/事件串',
+  '世界书/历史/开局方案',
+  '世界书/历史/世界线',
+]);
+
+function isProtectedManagedPath(relPath: string): boolean {
+  const trimmed = relPath.trim().replace(/\/+$/, '');
+  if (PROTECTED_MANAGED_ROOTS.has(trimmed)) return true;
+  if (trimmed.startsWith('世界树文档/') || trimmed.startsWith('作者资料/')) return true;
+  return trimmed.split('/').some(seg => seg === '.git' || seg === 'node_modules' || seg === '作者资料');
+}
+
 function normalizeManagedPath(rawPath: string): string {
   if (typeof rawPath !== 'string' || !rawPath.trim()) {
     throw new StudioBridgeError('文件路径不能为空', 400, 'path.empty');
@@ -117,7 +156,7 @@ function normalizeManagedPath(rawPath: string): string {
   if (rawPath.includes('\0') || rawPath.includes('\\')) {
     throw new StudioBridgeError(`非法文件路径：${rawPath}`, 400, 'path.invalid');
   }
-  const trimmed = rawPath.trim();
+  const trimmed = rawPath.trim().replace(/\/+$/, '');
   if (trimmed.startsWith('/') || /^[a-zA-Z]:/.test(trimmed)) {
     throw new StudioBridgeError(`禁止使用绝对路径：${rawPath}`, 400, 'path.absolute');
   }
@@ -126,11 +165,14 @@ function normalizeManagedPath(rawPath: string): string {
       throw new StudioBridgeError(`路径包含非法段：${rawPath}`, 400, 'path.traversal');
     }
   }
-  if (trimmed.startsWith('世界树文档/')) {
+  if (trimmed === '世界树文档' || trimmed.startsWith('世界树文档/')) {
     throw new StudioBridgeError('只读参考文档不支持直接修改', 403, 'studio.readonly_doc');
   }
-  if (trimmed.startsWith('作者资料/') || trimmed.includes('/作者资料/')) {
+  if (trimmed === '作者资料' || trimmed.startsWith('作者资料/') || trimmed.includes('/作者资料/')) {
     throw new StudioBridgeError('网页版禁止读写私有作者资料路径', 403, 'path.forbidden');
+  }
+  if (trimmed === '世界书' || trimmed === '外观') {
+    throw new StudioBridgeError(`禁止修改或删除受保护目录：${trimmed}`, 403, 'path.protected');
   }
   if (
     trimmed === '卡面.yaml' ||
@@ -141,6 +183,14 @@ function normalizeManagedPath(rawPath: string): string {
     return trimmed;
   }
   return `世界书/${trimmed}`;
+}
+
+function normalizeManagedOpPath(rawPath: string): string {
+  const canonical = normalizeManagedPath(rawPath);
+  if (isProtectedManagedPath(canonical)) {
+    throw new StudioBridgeError(`禁止修改或删除受保护目录/路径：${canonical}`, 403, 'path.protected');
+  }
+  return canonical;
 }
 
 function splitLines(text: string): string[] {
@@ -374,6 +424,28 @@ function defaultTriggerDownload(fileName: string, content: string): void {
   window.setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
 
+function defaultTriggerBinaryDownload(
+  fileName: string,
+  bytes: Uint8Array,
+  mimeType = 'image/png',
+): void {
+  if (typeof document === 'undefined' || typeof Blob === 'undefined' || typeof URL === 'undefined') {
+    return;
+  }
+  const copy = new Uint8Array(bytes.byteLength);
+  copy.set(bytes);
+  const blob = new Blob([copy], {type: mimeType});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = fileName;
+  a.style.display = 'none';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+
 async function readLocalDirectoryBundle(dirHandle: WebDirectoryHandle): Promise<{
   bundle: RustWorkspaceBundle;
   directWorldbook: boolean;
@@ -558,6 +630,7 @@ export function createWebStudioBridge(options: WebStudioBridgeOptions = {}): Web
   let snapshots: InMemorySnapshot[] = [];
   let snapshotSeq = 0;
   let activeCardInfo: CardInfo | null = null;
+  let loadedCardCover: {name: string; bytes: Uint8Array} | null = null;
   let storageKind: 'sandbox' | 'local-directory' = 'sandbox';
   let localDirHandle: WebDirectoryHandle | null = null;
   let localDirectWorldbook = false;
@@ -623,6 +696,7 @@ export function createWebStudioBridge(options: WebStudioBridgeOptions = {}): Web
     opts: {
       storageKind: 'sandbox' | 'local-directory';
       cardInfo: CardInfo | null;
+      cardCover?: {name: string; bytes: Uint8Array} | null;
       dirHandle: WebDirectoryHandle | null;
       directWorldbook: boolean;
       initialSnapshotLabel: string;
@@ -647,6 +721,7 @@ export function createWebStudioBridge(options: WebStudioBridgeOptions = {}): Web
     }
     storageKind = opts.storageKind;
     activeCardInfo = opts.cardInfo;
+    loadedCardCover = opts.cardCover ?? null;
     localDirHandle = opts.dirHandle;
     localDirectWorldbook = opts.directWorldbook;
     snapshots = [];
@@ -709,9 +784,22 @@ export function createWebStudioBridge(options: WebStudioBridgeOptions = {}): Web
       files,
     };
 
+    let cardCover: {name: string; bytes: Uint8Array} | null = null;
+    if (prepared.hasCover) {
+      const coverEntry = prepared.files.find(item => item.path === '封面.png' && item.base64);
+      if (coverEntry) {
+        const decoded = Buffer.from(coverEntry.content, 'base64');
+        cardCover = {
+          name: fileName,
+          bytes: new Uint8Array(decoded.buffer, decoded.byteOffset, decoded.byteLength),
+        };
+      }
+    }
+
     activateBundle(bundle, {
       storageKind: 'sandbox',
       cardInfo: prepared.cardInfo,
+      cardCover,
       dirHandle: null,
       directWorldbook: false,
       initialSnapshotLabel: `初始快照（${projectName}）`,
@@ -915,11 +1003,171 @@ export function createWebStudioBridge(options: WebStudioBridgeOptions = {}): Web
     createFile(relPath: string, content: string): Promise<WriteFileResult> {
       return queueOp(async () => {
         await ensureWorkspaceInitialized();
-        const canonical = normalizeManagedPath(relPath);
-        if (currentFiles.has(canonical)) {
-          throw new StudioBridgeError(`文件已存在：${canonical}`, 409, 'file.exists');
+        const canonical = normalizeManagedOpPath(relPath);
+        const prefix = `${canonical}/`;
+        if (currentFiles.has(canonical) || [...currentFiles.keys()].some(p => p.startsWith(prefix))) {
+          throw new StudioBridgeError(`目标路径已存在：${canonical}`, 409, 'file.exists');
         }
         return writeFileInternal(canonical, content);
+      });
+    },
+
+    createFiles(files: Array<{path: string; content: string}>): Promise<BatchCreateFilesResult> {
+      return queueOp(async () => {
+        await ensureWorkspaceInitialized();
+        if (!Array.isArray(files) || files.length === 0) {
+          throw new StudioBridgeError('新建文件列表不能为空', 400, 'file.empty_batch');
+        }
+        const planned: Array<{canonical: string; content: string}> = [];
+        const seen = new Set<string>();
+        for (const item of files) {
+          if (typeof item?.content !== 'string') {
+            throw new StudioBridgeError('文件内容须为字符串', 400, 'file.invalid_content');
+          }
+          if (Buffer.byteLength(item.content, 'utf8') > MAX_WRITE_BYTES) {
+            throw new StudioBridgeError(`文件内容超过 2 MiB 限制：${item.path}`, 413, 'file.too_large');
+          }
+          const canonical = normalizeManagedOpPath(item.path);
+          if (seen.has(canonical)) {
+            throw new StudioBridgeError(`批量新建包含重复路径：${canonical}`, 409, 'file.exists');
+          }
+          seen.add(canonical);
+          const prefix = `${canonical}/`;
+          if (currentFiles.has(canonical) || [...currentFiles.keys()].some(p => p.startsWith(prefix))) {
+            throw new StudioBridgeError(`目标路径已存在：${canonical}`, 409, 'file.exists');
+          }
+          planned.push({canonical, content: item.content});
+        }
+        for (let i = 0; i < planned.length; i += 1) {
+          const prefix = `${planned[i].canonical}/`;
+          for (let j = 0; j < planned.length; j += 1) {
+            if (i !== j && planned[j].canonical.startsWith(prefix)) {
+              throw new StudioBridgeError(
+                `路径冲突：${planned[i].canonical} 与 ${planned[j].canonical}`,
+                409,
+                'file.conflict',
+              );
+            }
+          }
+        }
+
+        const updatedEntries: RustBundleFileEntry[] = [];
+        const written: string[] = [];
+        for (const {canonical, content} of planned) {
+          if (localDirHandle) {
+            await writeToDirectoryHandle(localDirHandle, localDirectWorldbook, canonical, content);
+          }
+          const sha = sha256Text(content);
+          currentFiles.set(canonical, {content, sha256: sha});
+          updatedEntries.push({
+            path: canonical,
+            content,
+            sha256: sha,
+            size: Buffer.byteLength(content, 'utf8'),
+          });
+          written.push(canonical);
+        }
+        const flags = computeWorkspaceFlags();
+        engine.applyChangedFiles({
+          updated: updatedEntries,
+          removed: [],
+          ...flags,
+          requiresFullReload: false,
+        });
+        const check = await engine.runCheck();
+        return {written, check};
+      });
+    },
+
+    renamePath(fromRelPath: string, toRelPath: string): Promise<RenamePathResult> {
+      return queueOp(async () => {
+        await ensureWorkspaceInitialized();
+        const fromCanon = normalizeManagedOpPath(fromRelPath);
+        const toCanon = normalizeManagedOpPath(toRelPath);
+        if (fromCanon === toCanon) {
+          throw new StudioBridgeError('目标路径与原路径相同', 400, 'path.same');
+        }
+        if (toCanon.startsWith(`${fromCanon}/`)) {
+          throw new StudioBridgeError('不能将目录移动到其自身子目录中', 400, 'path.into_self');
+        }
+
+        const fromPrefix = `${fromCanon}/`;
+        const isFile = currentFiles.has(fromCanon);
+        const matchingDirFiles = isFile
+          ? []
+          : [...currentFiles.keys()].filter(p => p.startsWith(fromPrefix)).sort(codepointCompare);
+        if (!isFile && matchingDirFiles.length === 0) {
+          throw new StudioBridgeError(`源路径不存在：${fromCanon}`, 404, 'file.not_found');
+        }
+
+        const toPrefix = `${toCanon}/`;
+        if (currentFiles.has(toCanon) || [...currentFiles.keys()].some(p => p.startsWith(toPrefix))) {
+          throw new StudioBridgeError(`目标路径已存在：${toCanon}`, 409, 'file.exists');
+        }
+
+        const moves: Array<{oldPath: string; newPath: string; stored: StoredFile}> = isFile
+          ? [{oldPath: fromCanon, newPath: toCanon, stored: currentFiles.get(fromCanon)!}]
+          : matchingDirFiles.map(oldPath => ({
+              oldPath,
+              newPath: `${toCanon}${oldPath.slice(fromCanon.length)}`,
+              stored: currentFiles.get(oldPath)!,
+            }));
+
+        const updatedEntries: RustBundleFileEntry[] = [];
+        const removedPaths: string[] = [];
+        for (const move of moves) {
+          if (localDirHandle) {
+            await writeToDirectoryHandle(localDirHandle, localDirectWorldbook, move.newPath, move.stored.content);
+            await removeFromDirectoryHandle(localDirHandle, localDirectWorldbook, move.oldPath);
+          }
+          currentFiles.delete(move.oldPath);
+          currentFiles.set(move.newPath, move.stored);
+          removedPaths.push(move.oldPath);
+          updatedEntries.push({
+            path: move.newPath,
+            content: move.stored.content,
+            sha256: move.stored.sha256,
+            size: Buffer.byteLength(move.stored.content, 'utf8'),
+          });
+        }
+        const flags = computeWorkspaceFlags();
+        engine.applyChangedFiles({
+          updated: updatedEntries,
+          removed: removedPaths,
+          ...flags,
+          requiresFullReload: false,
+        });
+        const check = await engine.runCheck();
+        return {ok: true, from: fromCanon, to: toCanon, check};
+      });
+    },
+
+    deletePath(relPath: string): Promise<DeletePathResult> {
+      return queueOp(async () => {
+        await ensureWorkspaceInitialized();
+        const canonical = normalizeManagedOpPath(relPath);
+        const prefix = `${canonical}/`;
+        const targets = currentFiles.has(canonical)
+          ? [canonical]
+          : [...currentFiles.keys()].filter(p => p.startsWith(prefix)).sort(codepointCompare);
+        if (targets.length === 0) {
+          throw new StudioBridgeError(`目标路径不存在：${canonical}`, 404, 'file.not_found');
+        }
+        for (const p of targets) {
+          if (localDirHandle) {
+            await removeFromDirectoryHandle(localDirHandle, localDirectWorldbook, p);
+          }
+          currentFiles.delete(p);
+        }
+        const flags = computeWorkspaceFlags();
+        engine.applyChangedFiles({
+          updated: [],
+          removed: targets,
+          ...flags,
+          requiresFullReload: false,
+        });
+        const check = await engine.runCheck();
+        return {ok: true, deletedPaths: targets, check};
       });
     },
 
@@ -984,7 +1232,38 @@ export function createWebStudioBridge(options: WebStudioBridgeOptions = {}): Web
             worker: typeof Worker !== 'undefined',
           });
         }
-        const packed = await engine.packCardInMemory(packOptions);
+        const effectiveOptions: PackCardOptions = {...packOptions};
+        if (
+          effectiveOptions.coverPngBytes === undefined &&
+          !effectiveOptions.coverPngBase64 &&
+          effectiveOptions.useLoadedCardCover &&
+          loadedCardCover
+        ) {
+          effectiveOptions.coverPngBytes = loadedCardCover.bytes;
+        }
+        const packed = await engine.packCardInMemory(effectiveOptions);
+        if (packed.pngBytes) {
+          if (options.triggerBinaryDownload) {
+            options.triggerBinaryDownload(packed.defaultFileName, packed.pngBytes, 'image/png');
+          } else if (options.triggerDownload) {
+            (options.triggerDownload as (fileName: string, content: string | Uint8Array, mimeType?: string) => void)(
+              packed.defaultFileName,
+              packed.pngBytes,
+              'image/png',
+            );
+          } else {
+            defaultTriggerBinaryDownload(packed.defaultFileName, packed.pngBytes, 'image/png');
+          }
+          return {
+            ok: true,
+            outputPath: packed.defaultFileName,
+            bytes: packed.pngBytes.byteLength,
+            manifest: packed.manifest,
+            scriptChars: packed.scriptChars,
+            worldbookFiles: packed.worldbookFiles,
+            programFiles: packed.programFiles,
+          };
+        }
         triggerDownload(packed.defaultFileName, packed.cardJsonText);
         const bytes = Buffer.byteLength(packed.cardJsonText, 'utf8');
         return {
@@ -995,6 +1274,124 @@ export function createWebStudioBridge(options: WebStudioBridgeOptions = {}): Web
           scriptChars: packed.scriptChars,
           worldbookFiles: packed.worldbookFiles,
           programFiles: packed.programFiles,
+        };
+      });
+    },
+
+    async inspectCardFingerprints(_cardPath?: string): Promise<CardFingerprintInspection | null> {
+      const picked = await pickCardFile();
+      if (!picked) return null;
+      return inspectCardFingerprintsFromBytes(picked.bytes, picked.name);
+    },
+
+    async getLoadedCardCover(): Promise<LoadedCardCoverInfo | null> {
+      await queueOp(() => ensureWorkspaceInitialized());
+      if (!loadedCardCover) return null;
+      return {
+        name: loadedCardCover.name,
+        base64: Buffer.from(loadedCardCover.bytes).toString('base64'),
+        bytes: loadedCardCover.bytes.byteLength,
+      };
+    },
+
+    runFormatWorldbook(runOptions: {
+      write: boolean;
+      createSnapshotFirst?: boolean;
+    }): Promise<FormatWorldbookSummary> {
+      return queueOp(async () => {
+        await ensureWorkspaceInitialized();
+        const {summary, mutations} = await engine.planFormatWorldbook({write: runOptions.write});
+        if (!runOptions.write) {
+          return summary;
+        }
+        let snapshotId: string | null = null;
+        if (mutations.writes.length > 0) {
+          if (runOptions.createSnapshotFirst !== false) {
+            snapshotId = recordSnapshot('全库格式化前').id;
+          }
+          const updatedEntries: RustBundleFileEntry[] = [];
+          for (const item of mutations.writes) {
+            if (localDirHandle) {
+              await writeToDirectoryHandle(localDirHandle, localDirectWorldbook, item.path, item.content);
+            }
+            const sha = sha256Text(item.content);
+            currentFiles.set(item.path, {content: item.content, sha256: sha});
+            updatedEntries.push({
+              path: item.path,
+              content: item.content,
+              sha256: sha,
+              size: Buffer.byteLength(item.content, 'utf8'),
+            });
+          }
+          const flags = computeWorkspaceFlags();
+          engine.applyChangedFiles({
+            updated: updatedEntries,
+            removed: [],
+            ...flags,
+            requiresFullReload: false,
+          });
+        }
+        const check = await engine.runCheck();
+        return {
+          ...summary,
+          snapshotId,
+          check,
+        };
+      });
+    },
+
+    runMigrateWorldbook(runOptions: {
+      write: boolean;
+      multiOnly?: boolean;
+      createSnapshotFirst?: boolean;
+    }): Promise<MigrateWorldbookSummary> {
+      return queueOp(async () => {
+        await ensureWorkspaceInitialized();
+        const {summary, mutations} = await engine.planMigrateWorldbook({
+          write: runOptions.write,
+          multiOnly: runOptions.multiOnly,
+        });
+        if (!runOptions.write) {
+          return summary;
+        }
+        let snapshotId: string | null = null;
+        if (mutations.writes.length > 0 || mutations.deletes.length > 0) {
+          if (runOptions.createSnapshotFirst !== false) {
+            snapshotId = recordSnapshot('角色档案迁移前').id;
+          }
+          const updatedEntries: RustBundleFileEntry[] = [];
+          for (const item of mutations.writes) {
+            if (localDirHandle) {
+              await writeToDirectoryHandle(localDirHandle, localDirectWorldbook, item.path, item.content);
+            }
+            const sha = sha256Text(item.content);
+            currentFiles.set(item.path, {content: item.content, sha256: sha});
+            updatedEntries.push({
+              path: item.path,
+              content: item.content,
+              sha256: sha,
+              size: Buffer.byteLength(item.content, 'utf8'),
+            });
+          }
+          for (const delPath of mutations.deletes) {
+            if (localDirHandle) {
+              await removeFromDirectoryHandle(localDirHandle, localDirectWorldbook, delPath);
+            }
+            currentFiles.delete(delPath);
+          }
+          const flags = computeWorkspaceFlags();
+          engine.applyChangedFiles({
+            updated: updatedEntries,
+            removed: mutations.deletes,
+            ...flags,
+            requiresFullReload: false,
+          });
+        }
+        const check = await engine.runCheck();
+        return {
+          ...summary,
+          snapshotId,
+          check,
         };
       });
     },

@@ -13,7 +13,7 @@ const HERE = defaultPath.dirname(fileURLToPath(import.meta.url));
 const STUDIO_ROOT = defaultPath.resolve(HERE, '..');
 const DEFAULT_DIST_DIR = defaultPath.join(STUDIO_ROOT, 'dist');
 const DEFAULT_EXAMPLE_WORLDBOOK = defaultPath.resolve(STUDIO_ROOT, '..', 'examples', '三国演义', '世界书');
-const MAX_BODY = 3_000_000;
+const MAX_BODY = 16_000_000;
 
 const CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
   + "img-src 'self' data:; font-src 'self' data:; connect-src 'self'; "
@@ -280,6 +280,18 @@ export async function createStudioServer({
     if (pathname === '/api/file/write') {
       return sendJson(res, 200, await workspace.writeFile(body.path, body.content, body.expectedSha256));
     }
+    if (pathname === '/api/file/create') {
+      return sendJson(res, 200, await workspace.createFile(body.path, body.content));
+    }
+    if (pathname === '/api/files/create') {
+      return sendJson(res, 200, await workspace.createFiles(body.files));
+    }
+    if (pathname === '/api/path/rename') {
+      return sendJson(res, 200, await workspace.renamePath(body.from, body.to));
+    }
+    if (pathname === '/api/path/delete') {
+      return sendJson(res, 200, await workspace.deletePath(body.path));
+    }
     if (pathname === '/api/yaml/format') {
       return sendJson(res, 200, await workspace.formatYaml(body.content, body.path));
     }
@@ -294,6 +306,15 @@ export async function createStudioServer({
     }
     if (pathname === '/api/unpack') {
       return sendJson(res, 200, await workspace.unpackCard(body));
+    }
+    if (pathname === '/api/card/inspect-fingerprints') {
+      return sendJson(res, 200, await workspace.inspectCardFingerprints(body.cardPath));
+    }
+    if (pathname === '/api/tools/format-worldbook') {
+      return sendJson(res, 200, await workspace.runFormatWorldbook(body));
+    }
+    if (pathname === '/api/tools/migrate-worldbook') {
+      return sendJson(res, 200, await workspace.runMigrateWorldbook(body));
     }
     if (pathname === '/api/snapshots') {
       return sendJson(res, 200, await workspace.createSnapshot(body.label));

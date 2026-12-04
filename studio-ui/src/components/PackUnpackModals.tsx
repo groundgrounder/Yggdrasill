@@ -1,8 +1,10 @@
-import {useEffect, useState} from 'react';
-import {AlertTriangle, FileArchive, FolderOpen, Package, PackageOpen, Plus, Save, Trash2, X} from 'lucide-react';
+import {useEffect, useRef, useState} from 'react';
+import {AlertTriangle, FileArchive, FolderOpen, Image, Package, PackageOpen, Plus, Save, Trash2, Upload, X} from 'lucide-react';
 import {useStudioBridge} from '../bridge/context';
 import type {
+  CardFingerprintInspection,
   HostCapabilities,
+  LoadedCardCoverInfo,
   PackCardResult,
   UnpackCardResult,
   WorkspaceInfo,
@@ -11,6 +13,51 @@ import type {
 const RECENT_FP_STORAGE_KEY = 'ygg-studio:recent-compatible-fingerprints';
 const MAX_RECENT_FPS = 6;
 const SHA256_RE = /^[0-9a-f]{64}$/;
+const PNG_MAGIC = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+
+function hasPngMagic(bytes: Uint8Array): boolean {
+  if (bytes.byteLength < PNG_MAGIC.length) return false;
+  for (let i = 0; i < PNG_MAGIC.length; i += 1) {
+    if (bytes[i] !== PNG_MAGIC[i]) return false;
+  }
+  return true;
+}
+
+function uint8ToBase64(bytes: Uint8Array): string {
+  let binary = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.byteLength; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
+}
+
+/**
+ * 合并旧成品卡提取出的程序指纹与历史兼容指纹列表（去重，仅保留合法 64 位小写十六进制）。
+ */
+export function mergeImportedFingerprints(
+  current: ReadonlyArray<string>,
+  inspected: CardFingerprintInspection,
+): {next: string[]; added: string[]; extracted: string[]} {
+  const rawList = [inspected.programFingerprint, ...(inspected.compatible ?? [])];
+  const extracted: string[] = [];
+  for (const raw of rawList) {
+    if (typeof raw !== 'string') continue;
+    const clean = raw.trim().toLowerCase();
+    if (SHA256_RE.test(clean) && !extracted.includes(clean)) {
+      extracted.push(clean);
+    }
+  }
+  const next = [...current];
+  const added: string[] = [];
+  for (const fp of extracted) {
+    if (!next.includes(fp)) {
+      next.push(fp);
+      added.push(fp);
+    }
+  }
+  return {next, added, extracted};
+}
 
 /**
  * 剥离 Windows 逐字路径前缀（`\\?\UNC\` / `\\?\`），防止拼接默认解包目录时泄漏逐字前缀。
@@ -110,11 +157,26 @@ export function PackModal({
 }: PackModalProps) {
   const bridge = useStudioBridge();
   const isWebHost = capabilities?.hostKind === 'web';
+  const isHttpHost = capabilities?.hostKind === 'http';
   const [compatInput, setCompatInput] = useState('');
   const [compatible, setCompatible] = useState<string[]>([]);
   const [recentFingerprints, setRecentFingerprints] = useState<string[]>(() =>
     loadRecentFingerprints(),
   );
+  const [importingFp, setImportingFp] = useState(false);
+  const [showHttpFpInput, setShowHttpFpInput] = useState(false);
+  const [httpFpCardPath, setHttpFpCardPath] = useState('');
+  const [fpImportNote, setFpImportNote] = useState<string | null>(null);
+
+  const coverInputRef = useRef<HTMLInputElement | null>(null);
+  const [loadedCover, setLoadedCover] = useState<LoadedCardCoverInfo | null>(null);
+  const [useLoadedCover, setUseLoadedCover] = useState(false);
+  const [customCover, setCustomCover] = useState<{
+    name: string;
+    base64: string;
+    bytes: number;
+  } | null>(null);
+
   const [outputPath, setOutputPath] = useState('');
   const [running, setRunning] = useState(false);
   const [savingDirty, setSavingDirty] = useState(false);
@@ -122,7 +184,30 @@ export function PackModal({
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<PackCardResult | null>(null);
 
-  const busy = running || savingDirty;
+  const busy = running || savingDirty || importingFp;
+  const activeCover = customCover ?? (useLoadedCover ? loadedCover : null);
+  const hasCover = Boolean(activeCover);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!bridge.getLoadedCardCover) return;
+    void bridge
+      .getLoadedCardCover()
+      .then(info => {
+        if (cancelled) return;
+        setLoadedCover(info);
+        setUseLoadedCover(Boolean(info));
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setLoadedCover(null);
+          setUseLoadedCover(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [bridge]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -168,14 +253,74 @@ export function PackModal({
     }
   };
 
+  const handleImportFromOldCard = async (explicitPath?: string) => {
+    if (!bridge.inspectCardFingerprints || busy) return;
+    setImportingFp(true);
+    setError(null);
+    setFpImportNote(null);
+    try {
+      const inspected = await bridge.inspectCardFingerprints(explicitPath);
+      if (!inspected) return;
+      const merged = mergeImportedFingerprints(compatible, inspected);
+      setCompatible(merged.next);
+      if (merged.extracted.length > 0) {
+        rememberFingerprints(merged.extracted);
+      }
+      const sourceLabel = inspected.cardName
+        ? `「${inspected.cardName}」${inspected.cardVersion ? `（${inspected.cardVersion}）` : ''}`
+        : inspected.sourceName || '旧成品卡';
+      const note =
+        merged.added.length > 0
+          ? `已从 ${sourceLabel} 导入 ${merged.added.length} 个新指纹（卡内共 ${merged.extracted.length} 个）。`
+          : `${sourceLabel} 中的 ${merged.extracted.length} 个指纹均已在兼容列表中。`;
+      setFpImportNote(note);
+      setShowHttpFpInput(false);
+      setHttpFpCardPath('');
+      onNotify(note, 'ok');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '导入旧成品卡指纹失败');
+    } finally {
+      setImportingFp(false);
+    }
+  };
+
+  const handleCoverFilePicked = async (file: File | null) => {
+    if (!file) return;
+    setError(null);
+    try {
+      const ab = await file.arrayBuffer();
+      const bytes = new Uint8Array(ab);
+      if (!hasPngMagic(bytes)) {
+        setError('所选封面文件不是合法 PNG 图片（文件头缺少 PNG 魔数）');
+        return;
+      }
+      setCustomCover({
+        name: file.name,
+        base64: uint8ToBase64(bytes),
+        bytes: bytes.byteLength,
+      });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '读取封面 PNG 失败');
+    }
+  };
+
   const handlePack = async () => {
     setRunning(true);
-    setStatusMessage('正在通过内置引擎校验世界书、干跑开局方案并打包角色卡…');
+    setStatusMessage(
+      hasCover
+        ? '正在校验世界书、打包角色卡并封装封面 PNG…'
+        : '正在通过内置引擎校验世界书、干跑开局方案并打包角色卡…',
+    );
     setError(null);
     try {
       const res = await bridge.packCard({
         compatible,
         ...(outputPath.trim() ? {outputPath: outputPath.trim()} : {}),
+        ...(customCover
+          ? {coverPngBase64: customCover.base64}
+          : useLoadedCover && loadedCover
+            ? {useLoadedCardCover: true, coverPngBase64: loadedCover.base64}
+            : {}),
       });
       setResult(res);
       setStatusMessage(null);
@@ -244,21 +389,66 @@ export function PackModal({
         </div>
 
         <div className="form-field">
-          <label className="form-label">历史兼容程序指纹（可选，--compatible 64 位 SHA-256）</label>
+          <div style={{display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8}}>
+            <label className="form-label">历史兼容程序指纹（可选，--compatible 64 位 SHA-256）</label>
+            {bridge.inspectCardFingerprints && (
+              <button
+                type="button"
+                className="btn btn-sm"
+                data-pack-import-fp="true"
+                disabled={busy}
+                onClick={() => {
+                  if (isHttpHost && !bridge.pickPath) {
+                    setShowHttpFpInput(v => !v);
+                  } else {
+                    void handleImportFromOldCard();
+                  }
+                }}
+              >
+                <FileArchive size={12} />
+                <span>{importingFp ? '读取中…' : '从旧成品卡导入'}</span>
+              </button>
+            )}
+          </div>
+          {showHttpFpInput && (
+            <div style={{display: 'flex', gap: 6}}>
+              <input
+                type="text"
+                className="input mono"
+                placeholder="输入旧成品卡 .json / .png 本地路径…"
+                value={httpFpCardPath}
+                disabled={busy}
+                onChange={e => setHttpFpCardPath(e.target.value)}
+              />
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={busy || !httpFpCardPath.trim()}
+                onClick={() => { void handleImportFromOldCard(httpFpCardPath.trim()); }}
+              >
+                导入
+              </button>
+            </div>
+          )}
           <div style={{display: 'flex', gap: 6}}>
             <input
               type="text"
               className="input mono"
               placeholder="输入 64 位小写十六进制程序指纹…"
               value={compatInput}
-              disabled={running}
+              disabled={busy}
               onChange={e => setCompatInput(e.target.value)}
             />
-            <button type="button" className="btn" disabled={running} onClick={addFingerprint}>
+            <button type="button" className="btn" disabled={busy} onClick={addFingerprint}>
               <Plus size={13} />
               <span>添加</span>
             </button>
           </div>
+          {fpImportNote && (
+            <div className="pack-inline-note" role="status">
+              {fpImportNote}
+            </div>
+          )}
           {availableRecent.length > 0 && (
             <div style={{display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 4, alignItems: 'center'}}>
               <span className="muted" style={{fontSize: 11}}>最近使用：</span>
@@ -267,7 +457,7 @@ export function PackModal({
                   key={fp}
                   type="button"
                   className="btn btn-ghost mono"
-                  disabled={running}
+                  disabled={busy}
                   style={{fontSize: 11, padding: '2px 6px'}}
                   title={`点击添加 ${fp}`}
                   onClick={() => { addFingerprintValue(fp); }}
@@ -296,7 +486,7 @@ export function PackModal({
                   <button
                     type="button"
                     className="btn icon-btn btn-ghost"
-                    disabled={running}
+                    disabled={busy}
                     onClick={() => setCompatible(prev => prev.filter(x => x !== fp))}
                   >
                     <Trash2 size={12} />
@@ -307,30 +497,127 @@ export function PackModal({
           )}
         </div>
 
+        <div className="form-field" data-pack-cover-section="true">
+          <label className="form-label">封面图（可选，附带封面 PNG 后直接导出 `.png` 成品卡）</label>
+          <input
+            ref={coverInputRef}
+            type="file"
+            accept="image/png"
+            style={{display: 'none'}}
+            onChange={e => {
+              const file = e.target.files?.[0] ?? null;
+              e.target.value = '';
+              void handleCoverFilePicked(file);
+            }}
+          />
+          <div className="pack-cover-box">
+            {activeCover ? (
+              <div className="pack-cover-preview-row">
+                <img
+                  className="pack-cover-thumb"
+                  src={`data:image/png;base64,${activeCover.base64}`}
+                  alt="封面预览"
+                />
+                <div className="pack-cover-meta">
+                  <div className="pack-cover-name" title={activeCover.name}>
+                    {customCover ? activeCover.name : `沿用原卡封面：${activeCover.name}`}
+                  </div>
+                  <div className="muted" style={{fontSize: 11.5}}>
+                    PNG · {formatByteSize(activeCover.bytes)} · 导出将写入 <code className="mono">tEXt(chara)</code>
+                  </div>
+                </div>
+                <div style={{display: 'flex', gap: 6, flexShrink: 0}}>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    disabled={busy}
+                    onClick={() => coverInputRef.current?.click()}
+                  >
+                    <Upload size={12} />
+                    <span>更换 PNG</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-ghost"
+                    disabled={busy}
+                    onClick={() => {
+                      setCustomCover(null);
+                      setUseLoadedCover(false);
+                    }}
+                  >
+                    <Trash2 size={12} />
+                    <span>清除</span>
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="pack-cover-empty-row">
+                <div style={{display: 'flex', alignItems: 'center', gap: 7, fontSize: 12, color: 'var(--text-muted)'}}>
+                  <Image size={15} />
+                  <span>未选择封面 PNG，将导出标准 <code className="mono">.json</code> 角色卡</span>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  disabled={busy}
+                  onClick={() => coverInputRef.current?.click()}
+                >
+                  <Upload size={12} />
+                  <span>选择本地封面 PNG</span>
+                </button>
+              </div>
+            )}
+            {loadedCover && (
+              <label className="modal-checkbox-row" style={{marginTop: 6, fontSize: 12}}>
+                <input
+                  type="checkbox"
+                  checked={!customCover && useLoadedCover}
+                  disabled={busy}
+                  onChange={e => {
+                    if (e.target.checked) {
+                      setCustomCover(null);
+                      setUseLoadedCover(true);
+                    } else {
+                      setUseLoadedCover(false);
+                    }
+                  }}
+                />
+                <span>沿用当前已打开成品卡的原封面 PNG（{loadedCover.name}）</span>
+              </label>
+            )}
+          </div>
+        </div>
+
         {isWebHost ? (
           <div className="card" style={{fontSize: 12, color: 'var(--text-muted)'}}>
-            将在浏览器本地离线打包并自动下载 <code className="mono">.json</code> 角色卡（首次打包将按需加载本地打包模块）。
+            将在浏览器本地离线打包并自动下载{' '}
+            <code className="mono">{hasCover ? '.png' : '.json'}</code> 角色卡（首次打包将按需加载本地打包模块）。
           </div>
         ) : (
           <div className="form-field">
-            <label className="form-label">输出路径（可选，留空输出至默认导出目录）</label>
+            <label className="form-label">
+              输出路径（可选，留空输出至默认导出目录，默认后缀 <code className="mono">{hasCover ? '.png' : '.json'}</code>）
+            </label>
             <div style={{display: 'flex', gap: 6}}>
               <input
                 type="text"
                 className="input mono"
-                placeholder="例如：/tmp/my-card.json"
+                placeholder={hasCover ? '例如：/tmp/my-card.png' : '例如：/tmp/my-card.json'}
                 value={outputPath}
-                disabled={running}
+                disabled={busy}
                 onChange={e => setOutputPath(e.target.value)}
               />
               {bridge.pickPath && (
                 <button
                   type="button"
                   className="btn"
-                  disabled={running}
+                  disabled={busy}
                   onClick={() => {
                     void bridge
-                      .pickPath?.({kind: 'save-card', defaultPath: outputPath.trim() || undefined})
+                      .pickPath?.({
+                        kind: hasCover ? 'save-card-png' : 'save-card',
+                        defaultPath: outputPath.trim() || undefined,
+                      })
                       .then(picked => {
                         if (picked) setOutputPath(picked);
                       })
@@ -344,6 +631,11 @@ export function PackModal({
                 </button>
               )}
             </div>
+            {hasCover && /\.json$/i.test(outputPath.trim()) && (
+              <div className="muted" style={{fontSize: 11.5}}>
+                已附带封面 PNG，导出时将自动使用 <code className="mono">.png</code> 后缀保存成品卡。
+              </div>
+            )}
           </div>
         )}
 

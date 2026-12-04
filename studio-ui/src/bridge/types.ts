@@ -521,6 +521,70 @@ export interface ThemeInspectionResult {
 export interface PackCardOptions {
   compatible?: string[];
   outputPath?: string;
+  coverPngBase64?: string;
+  coverPngBytes?: Uint8Array;
+  useLoadedCardCover?: boolean;
+}
+
+export interface CardFingerprintInspection {
+  cardName: string;
+  cardId: string;
+  cardVersion: string;
+  programVersion: string;
+  programFingerprint: string;
+  compatible: string[];
+  sourceName?: string;
+}
+
+export interface LoadedCardCoverInfo {
+  name: string;
+  base64: string;
+  bytes: number;
+}
+
+export interface BatchCreateFilesResult {
+  written: string[];
+  check: CheckResult;
+}
+
+export interface RenamePathResult {
+  ok: boolean;
+  from: string;
+  to: string;
+  check: CheckResult;
+}
+
+export interface DeletePathResult {
+  ok: boolean;
+  deletedPaths: string[];
+  check: CheckResult;
+}
+
+export interface FormatWorldbookSummary {
+  mode: 'check' | 'write';
+  totalFiles: number;
+  changedFiles: string[];
+  writtenFiles: string[];
+  errors: Array<{file: string; message: string}>;
+  snapshotId?: string | null;
+  check?: CheckResult;
+}
+
+export interface MigrateWorldbookSummary {
+  mode: 'dry-run' | 'write';
+  multiOnly: boolean;
+  totalGroups: number;
+  migratedGroups: number;
+  skippedGroups: number;
+  changes: Array<{op: '新增' | '改写' | '删除'; file: string}>;
+  groups: Array<{
+    groupId: string;
+    status: string;
+    reason: string;
+    profileCount: number;
+  }>;
+  snapshotId?: string | null;
+  check?: CheckResult;
 }
 
 export interface PackManifest {
@@ -639,7 +703,7 @@ export interface TerminalProfile {
 }
 
 export interface PickPathOptions {
-  kind: 'open-directory' | 'open-card' | 'save-card';
+  kind: 'open-directory' | 'open-card' | 'save-card' | 'save-card-png';
   defaultPath?: string;
 }
 
@@ -755,6 +819,10 @@ export interface StudioBridge {
   listFiles(): Promise<FileTreeResult>;
   readFile(relPath: string): Promise<FileContent>;
   writeFile(relPath: string, content: string, expectedSha256?: string): Promise<WriteFileResult>;
+  createFile?(relPath: string, content: string): Promise<WriteFileResult>;
+  createFiles?(files: Array<{path: string; content: string}>): Promise<BatchCreateFilesResult>;
+  renamePath?(fromRelPath: string, toRelPath: string): Promise<RenamePathResult>;
+  deletePath?(relPath: string): Promise<DeletePathResult>;
   formatYaml(content: string, relPath?: string): Promise<FormatYamlResult>;
   searchFiles(query: string): Promise<SearchResult>;
 
@@ -770,11 +838,17 @@ export interface StudioBridge {
   // 4. 打包与解包
   packCard(options?: PackCardOptions): Promise<PackCardResult>;
   unpackCard(params: UnpackCardParams): Promise<UnpackCardResult>;
+  inspectCardFingerprints?(cardPath?: string): Promise<CardFingerprintInspection | null>;
+  getLoadedCardCover?(): Promise<LoadedCardCoverInfo | null>;
 
   // 4.5 新建项目与官方 Skill / 作者指南同步
   createProject?(params: CreateProjectParams): Promise<CreateProjectResult>;
   getAuthorKitStatus?(): Promise<AuthorKitStatus>;
   syncAuthorKit?(params: SyncAuthorKitParams): Promise<SyncAuthorKitResult>;
+
+  // 4.6 全库规范工具（ygg format / ygg migrate）
+  runFormatWorldbook?(options: {write: boolean; createSnapshotFirst?: boolean}): Promise<FormatWorldbookSummary>;
+  runMigrateWorldbook?(options: {write: boolean; multiOnly?: boolean; createSnapshotFirst?: boolean}): Promise<MigrateWorldbookSummary>;
 
   // 5. 会话快照、改动审阅与安全回滚
   createSnapshot(label?: string): Promise<SnapshotMeta>;

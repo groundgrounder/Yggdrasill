@@ -1,11 +1,28 @@
 // 零 Node 依赖内嵌纯 JS 域引擎：
 // 基于内存虚拟 FS 与精准浏览器垫片，直接复用根仓 checker/、view/data.mjs、core/、adapter/ 全部能力。
 import {Buffer} from '../shims/buffer';
+import * as posixPath from '../shims/path';
 import {checkWorldbook} from '../../../checker/index.mjs';
 import {whatIf} from '../../../core/what-if.mjs';
 import {previewContext, ContextError} from '../../../core/context-preview.mjs';
 import {exportEventTreeMarkdown} from '../../../core/tree-export.mjs';
-import {formatYamlText, recognizeWorldbookFile} from '../../../core/format.mjs';
+import * as formatModule from '../../../core/format.mjs';
+// @ts-expect-error 根仓 core/migrate.mjs 无独立类型声明，直接复用只读内核
+import {migrateWorldbookProfiles as rawMigrateWorldbookProfiles} from '../../../core/migrate.mjs';
+
+const {formatYamlText, recognizeWorldbookFile} = formatModule;
+const formatWorldbook = (
+  formatModule as unknown as {
+    formatWorldbook: (
+      root: string,
+      options?: {fs?: unknown; path?: unknown; write?: boolean},
+    ) => Promise<any>;
+  }
+).formatWorldbook;
+const migrateWorldbookProfiles = rawMigrateWorldbookProfiles as (
+  root: string,
+  options?: {fs?: unknown; path?: unknown; write?: boolean; multiOnly?: boolean},
+) => Promise<any>;
 import {parseYaml, stringifyYaml} from '../../../core/yaml.mjs';
 import {codepointCompare, isMap, isText, list} from '../../../core/utils.mjs';
 import {digest, impactOf, loadProject, loadViewData} from '../../../view/data.mjs';
@@ -18,6 +35,7 @@ import {
 } from '../../../adapter/unpack.mjs';
 import {
   StudioBridgeError,
+  type CardFingerprintInspection,
   type CardInfo,
   type CheckIssue,
   type CheckResult,
@@ -27,10 +45,12 @@ import {
   type FileContent,
   type FileEntry,
   type FileTreeResult,
+  type FormatWorldbookSummary,
   type FormatYamlResult,
   type LocalRelationEdge,
   type LocalRelationNode,
   type LocalRelationsResult,
+  type MigrateWorldbookSummary,
   type PackCardOptions,
   type SearchMatch,
   type SearchResult,
@@ -476,6 +496,245 @@ function buildThemeYamlText(theme: Record<string, any>): string {
   }
   const text = stringifyYaml(payload, {lineWidth: 0});
   return text.endsWith('\n') ? text : `${text}\n`;
+}
+
+/**
+ * 纯内存静态解析成品卡（JSON / PNG），提取 manifest.程序指纹 与 manifest.兼容程序（不触碰磁盘、零代码执行）。
+ */
+export async function inspectCardFingerprintsFromBytes(
+  cardBytes: Uint8Array,
+  sourceName = 'card.json',
+): Promise<CardFingerprintInspection> {
+  if (!(cardBytes instanceof Uint8Array) || cardBytes.byteLength === 0) {
+    throw new StudioBridgeError('成品卡文件内容为空', 400, 'card.empty');
+  }
+  const singleFs = createSingleCardMemFs(sourceName, cardBytes);
+  let inspected;
+  try {
+    inspected = await inspectCard(sourceName, {fs: singleFs});
+  } catch (error: any) {
+    if (error instanceof UnpackError) {
+      throw new StudioBridgeError(error.message, 400, error.code);
+    }
+    throw new StudioBridgeError(
+      error instanceof Error ? error.message : '无法解析成品卡指纹',
+      400,
+      'card.invalid',
+    );
+  }
+
+  const manifest = inspected.manifest ?? {};
+  const programFingerprint = typeof manifest.程序指纹 === 'string' ? manifest.程序指纹.trim().toLowerCase() : '';
+  const compatible = Array.isArray(manifest.兼容程序)
+    ? manifest.兼容程序
+        .filter((item: unknown): item is string => typeof item === 'string' && /^[0-9a-f]{64}$/.test(item.trim()))
+        .map((item: string) => item.trim().toLowerCase())
+    : [];
+
+  return {
+    cardName: inspected.cardInfo?.名称 || String(manifest.卡ID ?? ''),
+    cardId: String(manifest.卡ID ?? inspected.cardInfo?.卡ID ?? ''),
+    cardVersion: String(manifest.卡版本 ?? inspected.cardInfo?.卡版本 ?? ''),
+    programVersion: String(manifest.程序版本 ?? inspected.cardInfo?.程序版本 ?? ''),
+    programFingerprint,
+    compatible,
+    sourceName: diskBasename(sourceName) || sourceName,
+  };
+}
+
+function ensureCoreRuntimeGlobals(): void {
+  const g = globalThis as {Buffer?: unknown; process?: {pid?: number}};
+  if (typeof g.Buffer === 'undefined') {
+    g.Buffer = Buffer;
+  }
+  if (typeof g.process === 'undefined') {
+    g.process = {pid: 1};
+  }
+}
+
+function enrichViewSnapshotDeclarations(view: ViewSnapshot, decl: Record<string, any> | null | undefined): ViewSnapshot {
+  if (!decl || typeof decl !== 'object') return view;
+  return {
+    ...view,
+    声明: {
+      ...view.声明,
+      条目库: isMap(decl.libraries) ? decl.libraries : {},
+      角色分类: isMap(decl.roleClasses) ? decl.roleClasses : {},
+      等级: isMap(decl.ladders) ? decl.ladders : {},
+      能力: isMap(decl.ability) ? decl.ability : {},
+      文本规范: isMap(decl.textRules) ? decl.textRules : {},
+      词表: isMap(decl.variables?.词表) ? decl.variables.词表 : {},
+      事件结果定义: isMap(decl.classification?.事件结果) ? decl.classification.事件结果 : {},
+    },
+  };
+}
+
+function toProjectWorldbookPath(relOrWorldbookPath: string): string {
+  const clean = String(relOrWorldbookPath ?? '').replace(/\\/g, '/').replace(/^\.\//, '');
+  if (!clean || clean === '.') return '世界书';
+  if (clean.startsWith('世界书/')) return clean;
+  return `世界书/${clean}`;
+}
+
+function createWritableWorldbookVfs(
+  filesMap: ReadonlyMap<string, string>,
+  directories: ReadonlySet<string>,
+) {
+  const files = new Map<string, string>();
+  const dirs = new Set<string>([RUNTIME_ROOT, `${RUNTIME_ROOT}/世界书`]);
+
+  const addParents = (fullPath: string) => {
+    let cur = posixPath.dirname(fullPath);
+    while (cur && cur !== '/' && !dirs.has(cur)) {
+      dirs.add(cur);
+      const next = posixPath.dirname(cur);
+      if (next === cur) break;
+      cur = next;
+    }
+  };
+
+  for (const dirRel of directories) {
+    const clean = dirRel.replace(/^\/+|\/+$/g, '');
+    if (!clean) continue;
+    const full = posixPath.resolve(`${RUNTIME_ROOT}/${clean}`);
+    dirs.add(full);
+    addParents(full);
+  }
+  for (const [relPath, text] of filesMap.entries()) {
+    const full = posixPath.resolve(`${RUNTIME_ROOT}/${relPath}`);
+    files.set(full, text);
+    addParents(full);
+  }
+
+  const enoent = (target: string) => {
+    const err = new Error(`ENOENT: ${target}`) as Error & {code?: string};
+    err.code = 'ENOENT';
+    return err;
+  };
+  const eexist = (target: string) => {
+    const err = new Error(`EEXIST: ${target}`) as Error & {code?: string};
+    err.code = 'EEXIST';
+    return err;
+  };
+
+  const fs = {
+    async lstat(target: string) {
+      const key = posixPath.resolve(target);
+      if (files.has(key)) {
+        const text = files.get(key)!;
+        return {
+          isSymbolicLink: () => false,
+          isFile: () => true,
+          isDirectory: () => false,
+          mode: 0o644,
+          size: Buffer.byteLength(text, 'utf8'),
+        };
+      }
+      if (dirs.has(key)) {
+        return {
+          isSymbolicLink: () => false,
+          isFile: () => false,
+          isDirectory: () => true,
+          mode: 0o755,
+          size: 0,
+        };
+      }
+      throw enoent(key);
+    },
+    async stat(target: string) {
+      return this.lstat(target);
+    },
+    async access(target: string) {
+      await this.lstat(target);
+    },
+    async realpath(target: string) {
+      const key = posixPath.resolve(target);
+      if (!files.has(key) && !dirs.has(key)) throw enoent(key);
+      return key;
+    },
+    async readdir(directory: string, options?: {withFileTypes?: boolean}) {
+      const root = posixPath.resolve(directory);
+      if (!dirs.has(root)) throw enoent(root);
+      const prefix = `${root.replace(/\/$/, '')}/`;
+      const children = new Map<string, 'file' | 'directory'>();
+      for (const dir of dirs) {
+        if (!dir.startsWith(prefix)) continue;
+        const rest = dir.slice(prefix.length);
+        const idx = rest.indexOf('/');
+        const name = idx < 0 ? rest : rest.slice(0, idx);
+        if (name && !children.has(name)) children.set(name, 'directory');
+      }
+      for (const file of files.keys()) {
+        if (!file.startsWith(prefix)) continue;
+        const rest = file.slice(prefix.length);
+        const idx = rest.indexOf('/');
+        const name = idx < 0 ? rest : rest.slice(0, idx);
+        if (name) children.set(name, idx < 0 ? 'file' : 'directory');
+      }
+      const ordered = [...children.entries()].sort((a, b) => codepointCompare(a[0], b[0]));
+      if (options && typeof options === 'object' && options.withFileTypes === true) {
+        return ordered.map(([name, kind]) => ({
+          name,
+          isFile: () => kind === 'file',
+          isDirectory: () => kind === 'directory',
+          isSymbolicLink: () => false,
+        }));
+      }
+      return ordered.map(([name]) => name);
+    },
+    async readFile(target: string, encoding?: string | {encoding?: string}) {
+      const key = posixPath.resolve(target);
+      if (!files.has(key)) throw enoent(key);
+      const text = files.get(key)!;
+      const enc = typeof encoding === 'string' ? encoding : encoding?.encoding;
+      if (enc) return text;
+      return Buffer.from(text, 'utf8');
+    },
+    async writeFile(target: string, data: string | Uint8Array) {
+      const key = posixPath.resolve(target);
+      const text = typeof data === 'string' ? data : Buffer.from(data).toString('utf8');
+      files.set(key, text);
+      addParents(key);
+    },
+    async open(target: string, flags = 'w') {
+      const key = posixPath.resolve(target);
+      if (flags.includes('x') && (files.has(key) || dirs.has(key))) {
+        throw eexist(key);
+      }
+      files.set(key, '');
+      addParents(key);
+      return {
+        async writeFile(data: string | Uint8Array) {
+          const text = typeof data === 'string' ? data : Buffer.from(data).toString('utf8');
+          files.set(key, text);
+        },
+        async sync() {},
+        async close() {},
+      };
+    },
+    async chmod() {},
+    async rename(from: string, to: string) {
+      const src = posixPath.resolve(from);
+      const dst = posixPath.resolve(to);
+      if (!files.has(src)) throw enoent(src);
+      const text = files.get(src)!;
+      files.delete(src);
+      files.set(dst, text);
+      addParents(dst);
+    },
+    async unlink(target: string) {
+      const key = posixPath.resolve(target);
+      if (!files.has(key)) throw enoent(key);
+      files.delete(key);
+    },
+  };
+
+  return {fs, files};
+}
+
+export interface PlannedWorldbookMutations {
+  writes: Array<{path: string; content: string}>;
+  deletes: string[];
 }
 
 /**
@@ -1074,10 +1333,14 @@ export class StudioEngine {
 
   private async loadViewSnapshot(): Promise<ViewSnapshot> {
     const ws = this.requireActive();
-    return (await loadViewData(ws.virtualWorldbookPath, {
-      fs: ws.dataFs,
-      path: ws.dataPath,
-    })) as ViewSnapshot;
+    const [view, project] = await Promise.all([
+      loadViewData(ws.virtualWorldbookPath, {
+        fs: ws.dataFs,
+        path: ws.dataPath,
+      }),
+      this.getLoadedProject(),
+    ]);
+    return enrichViewSnapshotDeclarations(view as ViewSnapshot, project.decl);
   }
 
   async getWorkspace(): Promise<WorkspaceInfo | null> {
@@ -1471,6 +1734,144 @@ export class StudioEngine {
     return toThemeInspectionResult(collected);
   }
 
+  async planFormatWorldbook(options: {write: boolean}): Promise<{
+    summary: FormatWorldbookSummary;
+    mutations: PlannedWorldbookMutations;
+  }> {
+    const ws = options.write ? this.assertWritable('全库 YAML 格式化') : this.requireActive();
+    if (ws.mode === 'card') {
+      throw new StudioBridgeError(
+        ws.readonlyReason ?? '成品卡只读模式不支持全库格式化，请先解包为本地目录',
+        403,
+        'studio.readonly_card',
+      );
+    }
+    ensureCoreRuntimeGlobals();
+    const vfs = createWritableWorldbookVfs(ws.filesMap, ws.directories);
+    const raw = await formatWorldbook(ws.virtualWorldbookPath, {
+      fs: vfs.fs,
+      path: posixPath,
+      write: options.write === true,
+    });
+
+    const changedFiles = list<{文件?: string; 状态?: string}>(raw.文件)
+      .filter(entry => entry.状态 === '有差异' || entry.状态 === '已格式化' || entry.状态 === '待写入')
+      .map(entry => toProjectWorldbookPath(entry.文件 ?? ''));
+    const writtenFiles = list<{文件?: string}>(raw.已写入).map(entry =>
+      toProjectWorldbookPath(entry.文件 ?? ''),
+    );
+    const errors = list<{文件?: string; 说明?: string}>(raw.异常).map(entry => ({
+      file: toProjectWorldbookPath(entry.文件 ?? ''),
+      message: String(entry.说明 ?? '格式化异常'),
+    }));
+
+    const writes: Array<{path: string; content: string}> = [];
+    if (options.write) {
+      for (const relPath of writtenFiles) {
+        const vPath = posixPath.resolve(`${RUNTIME_ROOT}/${relPath}`);
+        const nextText = vfs.files.get(vPath);
+        if (typeof nextText === 'string' && ws.filesMap.get(relPath) !== nextText) {
+          writes.push({path: relPath, content: nextText});
+        }
+      }
+    }
+
+    return {
+      summary: {
+        mode: options.write ? 'write' : 'check',
+        totalFiles: Number(raw.项目?.文件 ?? 0),
+        changedFiles,
+        writtenFiles,
+        errors,
+      },
+      mutations: {writes, deletes: []},
+    };
+  }
+
+  async planMigrateWorldbook(options: {write: boolean; multiOnly?: boolean}): Promise<{
+    summary: MigrateWorldbookSummary;
+    mutations: PlannedWorldbookMutations;
+  }> {
+    const ws = options.write ? this.assertWritable('两层角色档案迁移') : this.requireActive();
+    if (ws.mode === 'card') {
+      throw new StudioBridgeError(
+        ws.readonlyReason ?? '成品卡只读模式不支持角色档案迁移，请先解包为本地目录',
+        403,
+        'studio.readonly_card',
+      );
+    }
+    ensureCoreRuntimeGlobals();
+    const vfs = createWritableWorldbookVfs(ws.filesMap, ws.directories);
+    let raw: any;
+    try {
+      raw = await migrateWorldbookProfiles(ws.virtualWorldbookPath, {
+        fs: vfs.fs,
+        path: posixPath,
+        write: options.write === true,
+        multiOnly: options.multiOnly === true,
+      });
+    } catch (error) {
+      throw new StudioBridgeError(
+        error instanceof Error ? error.message : '角色档案迁移失败',
+        400,
+        'migrate.failed',
+      );
+    }
+
+    const changes = list<{操作?: string; 文件?: string}>(raw.变更).map(item => ({
+      op: (item.操作 === '新增' || item.操作 === '改写' || item.操作 === '删除'
+        ? item.操作
+        : '改写') as '新增' | '改写' | '删除',
+      file: toProjectWorldbookPath(item.文件 ?? ''),
+    }));
+    const groups = list<{角色组ID?: string; 状态?: string; 原因?: string; 档案数?: number}>(raw.角色组).map(
+      item => ({
+        groupId: String(item.角色组ID ?? ''),
+        status: String(item.状态 ?? ''),
+        reason: String(item.原因 ?? ''),
+        profileCount: Number(item.档案数 ?? 0),
+      }),
+    );
+
+    const writes: Array<{path: string; content: string}> = [];
+    const deletes: string[] = [];
+    if (options.write) {
+      const wbPrefix = `${RUNTIME_ROOT}/世界书/`;
+      const nextWorldbookFiles = new Map<string, string>();
+      for (const [vPath, text] of vfs.files.entries()) {
+        if (!vPath.startsWith(wbPrefix)) continue;
+        const relPath = `世界书/${vPath.slice(wbPrefix.length)}`;
+        nextWorldbookFiles.set(relPath, text);
+      }
+      for (const [relPath, text] of [...nextWorldbookFiles.entries()].sort((a, b) =>
+        codepointCompare(a[0], b[0]),
+      )) {
+        if (ws.filesMap.get(relPath) !== text) {
+          writes.push({path: relPath, content: text});
+        }
+      }
+      for (const relPath of [...ws.filesMap.keys()].sort(codepointCompare)) {
+        if (!relPath.startsWith('世界书/')) continue;
+        if (!nextWorldbookFiles.has(relPath)) {
+          deletes.push(relPath);
+        }
+      }
+    }
+
+    return {
+      summary: {
+        mode: options.write ? 'write' : 'dry-run',
+        multiOnly: options.multiOnly === true,
+        totalGroups: Number(raw.项目?.总角色组 ?? groups.length),
+        migratedGroups: Number(raw.项目?.迁移角色组 ?? 0),
+        skippedGroups: Number(raw.项目?.跳过角色组 ?? 0),
+        changes,
+        groups,
+      },
+      mutations: {writes, deletes},
+    };
+  }
+
   async packCardInMemory(
     options: PackCardOptions = {},
     assetsOverride?: ProgramAssetsBundle,
@@ -1483,12 +1884,21 @@ export class StudioEngine {
         'pack.readonly',
       );
     }
+    let coverPngBytes: Uint8Array | undefined;
+    if (options.coverPngBytes !== undefined) {
+      coverPngBytes = options.coverPngBytes;
+    } else if (typeof options.coverPngBase64 === 'string' && options.coverPngBase64.trim()) {
+      const rawB64 = options.coverPngBase64.trim().replace(/^data:image\/png;base64,/i, '');
+      const decoded = Buffer.from(rawB64, 'base64');
+      coverPngBytes = new Uint8Array(decoded.buffer, decoded.byteOffset, decoded.byteLength);
+    }
     const filesMap = new Map(ws.filesMap);
     const {packWorkspaceWithWasm} = await import('./wasmPack');
     return packWorkspaceWithWasm({
       filesMap,
       authorAuxMap: ws.authorAuxMap,
       compatible: options.compatible,
+      ...(coverPngBytes !== undefined ? {coverPngBytes} : {}),
       assets: assetsOverride,
     });
   }

@@ -4,6 +4,7 @@ import {open, save} from '@tauri-apps/plugin-dialog';
 import {Buffer} from '../shims/buffer';
 import {
   createStudioEngine,
+  inspectCardFingerprintsFromBytes,
   prepareUnpackFromCardBytes,
   type RustChangedFilesBatch,
   type RustWorkspaceBundle,
@@ -11,20 +12,26 @@ import {
 import {
   StudioBridgeError,
   type AuthorKitStatus,
+  type BatchCreateFilesResult,
+  type CardFingerprintInspection,
   type CheckResult,
   type ContextPreviewParams,
   type ContextPreviewResult,
   type CreateProjectParams,
   type CreateProjectResult,
+  type DeletePathResult,
   type FileContent,
   type FileTreeResult,
+  type FormatWorldbookSummary,
   type FormatYamlResult,
   type HostCapabilities,
   type LocalRelationsResult,
+  type MigrateWorldbookSummary,
   type PackCardOptions,
   type PackCardResult,
   type PickPathOptions,
   type RecentWorkspaceItem,
+  type RenamePathResult,
   type RollbackAllResult,
   type RollbackFileResult,
   type SearchResult,
@@ -103,6 +110,15 @@ interface RustWritePackOutputResult {
 interface RustWriteUnpackedFilesResult {
   outputDir: string;
   writtenFiles: string[];
+}
+
+interface RustRenameManagedPathResult {
+  from: string;
+  to: string;
+}
+
+interface RustDeleteManagedPathResult {
+  deletedPaths: string[];
 }
 
 interface PtyDataEventPayload {
@@ -498,6 +514,14 @@ export function createTauriStudioBridge(): StudioBridge {
         });
         return normalizeDialogResult(picked);
       }
+      if (options.kind === 'save-card-png') {
+        const saved = await save({
+          defaultPath: options.defaultPath,
+          title: '选择角色卡 PNG 导出路径',
+          filters: [{name: '世界树角色卡 PNG', extensions: ['png']}],
+        });
+        return saved ?? null;
+      }
       const saved = await save({
         defaultPath: options.defaultPath,
         title: '选择角色卡导出路径',
@@ -535,6 +559,54 @@ export function createTauriStudioBridge(): StudioBridge {
       });
     },
 
+    createFile(relPath: string, content: string): Promise<WriteFileResult> {
+      return queueWorkspaceOperation(async () => {
+        const created = await invokeTyped<RustWriteFileResult>('studio_create_file', {
+          relPath,
+          content,
+        });
+        engine.applyFileUpdate(created.path, content, created.sha256);
+        const check = await engine.runCheck();
+        return {
+          path: created.path,
+          sha256: created.sha256,
+          check,
+        };
+      });
+    },
+
+    createFiles(files: Array<{path: string; content: string}>): Promise<BatchCreateFilesResult> {
+      return queueWorkspaceOperation(async () => {
+        const written = await invokeTyped<string[]>('studio_create_files', {files});
+        await reloadDirectoryBundle();
+        const check = await engine.runCheck();
+        return {written, check};
+      });
+    },
+
+    renamePath(fromRelPath: string, toRelPath: string): Promise<RenamePathResult> {
+      return queueWorkspaceOperation(async () => {
+        const res = await invokeTyped<RustRenameManagedPathResult>('studio_rename_path', {
+          fromRelPath,
+          toRelPath,
+        });
+        await reloadDirectoryBundle();
+        const check = await engine.runCheck();
+        return {ok: true, from: res.from, to: res.to, check};
+      });
+    },
+
+    deletePath(relPath: string): Promise<DeletePathResult> {
+      return queueWorkspaceOperation(async () => {
+        const res = await invokeTyped<RustDeleteManagedPathResult>('studio_delete_path', {
+          relPath,
+        });
+        await reloadDirectoryBundle();
+        const check = await engine.runCheck();
+        return {ok: true, deletedPaths: res.deletedPaths, check};
+      });
+    },
+
     async searchFiles(query: string): Promise<SearchResult> {
       if (engine.getMode() === 'card') {
         return engine.searchFiles(query);
@@ -564,24 +636,127 @@ export function createTauriStudioBridge(): StudioBridge {
 
     inspectThemes: async (): Promise<ThemeInspectionResult> => engine.inspectThemes(),
 
-    // 基于 esbuild-wasm 的零 Node 一键打包 + Rust 原子落盘
+    // 基于 esbuild-wasm 的零 Node 一键打包 + Rust 原子落盘（支持附带封面导出 .png）
     packCard(options: PackCardOptions = {}): Promise<PackCardResult> {
       return queueWorkspaceOperation(async () => {
         const packed = await engine.packCardInMemory(options);
         const diskRoot = engine.getDiskProjectRoot();
         if (!diskRoot) throw new StudioBridgeError('当前尚未打开目录工作区', 400, 'workspace.not_directory');
-        const targetOutput = resolvePackOutputPath(diskRoot, options.outputPath, packed.defaultFileName);
-        const written = await invokeTyped<RustWritePackOutputResult>('studio_write_pack_output', {
-          outputPath: targetOutput,
-          content: packed.cardJsonText,
-        });
+        let requestedOutput = options.outputPath?.trim() || undefined;
+        if (packed.pngBytes && requestedOutput && /\.json$/i.test(requestedOutput)) {
+          requestedOutput = requestedOutput.replace(/\.json$/i, '.png');
+        }
+        const targetOutput = resolvePackOutputPath(diskRoot, requestedOutput, packed.defaultFileName);
+        const written = packed.pngBytes
+          ? await invokeTyped<RustWritePackOutputResult>('studio_write_pack_output_bytes', {
+              outputPath: targetOutput,
+              base64Bytes: Buffer.from(packed.pngBytes).toString('base64'),
+            })
+          : await invokeTyped<RustWritePackOutputResult>('studio_write_pack_output', {
+              outputPath: targetOutput,
+              content: packed.cardJsonText,
+            });
         return {
           ok: true,
           outputPath: written.outputPath,
+          bytes: written.bytes,
           manifest: packed.manifest,
           scriptChars: packed.scriptChars,
           worldbookFiles: packed.worldbookFiles,
           programFiles: packed.programFiles,
+        };
+      });
+    },
+
+    // 静态读取旧成品卡（JSON / PNG）并提取程序指纹与兼容指纹列表
+    async inspectCardFingerprints(cardPath?: string): Promise<CardFingerprintInspection | null> {
+      let targetPath = cardPath?.trim() || null;
+      if (!targetPath) {
+        const picked = await open({
+          directory: false,
+          multiple: false,
+          title: '选择旧成品卡以导入兼容指纹（JSON / PNG）',
+          filters: [{name: '世界树角色卡', extensions: ['json', 'png']}],
+        });
+        targetPath = normalizeDialogResult(picked);
+        if (!targetPath) return null;
+      }
+      const cardBytes = await invokeTyped<RustCardBytesResult>('studio_read_card_bytes', {
+        path: targetPath,
+      });
+      const bytes = Buffer.from(cardBytes.base64, 'base64');
+      return inspectCardFingerprintsFromBytes(
+        new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength),
+        cardBytes.name,
+      );
+    },
+
+    // 全库 YAML 格式化（预演 / 自动拍快照 + 安全写回）
+    runFormatWorldbook(options: {
+      write: boolean;
+      createSnapshotFirst?: boolean;
+    }): Promise<FormatWorldbookSummary> {
+      return queueWorkspaceOperation(async () => {
+        const {summary, mutations} = await engine.planFormatWorldbook({write: options.write});
+        if (!options.write) {
+          return summary;
+        }
+        let snapshotId: string | null = null;
+        if (mutations.writes.length > 0) {
+          if (options.createSnapshotFirst !== false) {
+            const snap = await invokeTyped<SnapshotMeta>('studio_create_snapshot', {
+              label: '全库格式化前',
+            });
+            snapshotId = snap.id;
+          }
+          await invokeTyped<void>('studio_apply_file_batch', {
+            writes: mutations.writes,
+            deletes: [],
+          });
+          await reloadDirectoryBundle();
+        }
+        const check = await engine.runCheck();
+        return {
+          ...summary,
+          snapshotId,
+          check,
+        };
+      });
+    },
+
+    // 两层角色档案迁移（预演 / 自动拍快照 + 安全写回）
+    runMigrateWorldbook(options: {
+      write: boolean;
+      multiOnly?: boolean;
+      createSnapshotFirst?: boolean;
+    }): Promise<MigrateWorldbookSummary> {
+      return queueWorkspaceOperation(async () => {
+        const {summary, mutations} = await engine.planMigrateWorldbook({
+          write: options.write,
+          multiOnly: options.multiOnly,
+        });
+        if (!options.write) {
+          return summary;
+        }
+        let snapshotId: string | null = null;
+        if (mutations.writes.length > 0 || mutations.deletes.length > 0) {
+          if (options.createSnapshotFirst !== false) {
+            const snap = await invokeTyped<SnapshotMeta>('studio_create_snapshot', {
+              label: '角色档案迁移前',
+            });
+            snapshotId = snap.id;
+          }
+          await invokeTyped<void>('studio_apply_file_batch', {
+            writes: mutations.writes,
+            deletes: mutations.deletes,
+          });
+          await reloadDirectoryBundle();
+        }
+        const check = await engine.runCheck();
+        return {
+          ...summary,
+          snapshotId,
+          check,
         };
       });
     },

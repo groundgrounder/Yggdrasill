@@ -11,6 +11,13 @@ import {compileWorldbook} from '../../../core/catalog.mjs';
 import {createProtocol, seal} from '../../../core/protocol.mjs';
 import {applyCommands} from '../../../core/commands.mjs';
 import {codepointCompare, isMap} from '../../../core/utils.mjs';
+// @ts-expect-error 根仓 core/sha256.mjs 无独立类型声明，直接复用只读内核
+import {embedCardInPng as rawEmbedCardInPng} from '../../../core/sha256.mjs';
+
+const embedCardInPng = rawEmbedCardInPng as (
+  pngBytes: Uint8Array,
+  cardObj: unknown,
+) => Uint8Array;
 import {adaptOpeningCommands} from '../../../adapter/opening.mjs';
 import {
   createManifest,
@@ -126,16 +133,31 @@ export interface WasmPackInput {
   filesMap: ReadonlyMap<string, string>;
   authorAuxMap?: ReadonlyMap<string, string>;
   compatible?: string[];
+  coverPngBytes?: Uint8Array;
   assets?: ProgramAssetsBundle;
 }
 
 export interface WasmPackOutput {
   cardJsonText: string;
   defaultFileName: string;
+  pngBytes?: Uint8Array;
   manifest: PackManifest;
   scriptChars: number;
   worldbookFiles: number;
   programFiles: number;
+}
+
+const PNG_MAGIC = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+function assertValidPngBytes(bytes: Uint8Array): void {
+  if (!(bytes instanceof Uint8Array) || bytes.byteLength < PNG_MAGIC.length) {
+    packFail('封面图片不是合法 PNG 文件（缺少 PNG 魔数）', 'pack.invalid_cover');
+  }
+  for (let i = 0; i < PNG_MAGIC.length; i += 1) {
+    if (bytes[i] !== PNG_MAGIC[i]) {
+      packFail('封面图片不是合法 PNG 文件（文件头不是 PNG 魔数）', 'pack.invalid_cover');
+    }
+  }
 }
 
 /**
@@ -157,6 +179,11 @@ export async function packWorkspaceWithWasm(input: WasmPackInput): Promise<WasmP
       const clean = item.trim();
       if (!compatible.includes(clean)) compatible.push(clean);
     }
+  }
+
+  // 1.5 若提供封面 PNG，先校验 PNG 魔数避免白跑打包
+  if (input.coverPngBytes !== undefined) {
+    assertValidPngBytes(input.coverPngBytes);
   }
 
   // 2. 校验 卡面.yaml
@@ -647,9 +674,23 @@ export async function packWorkspaceWithWasm(input: WasmPackInput): Promise<WasmP
     packFail('构建失败：作者资料进入正式卡');
   }
 
+  const safeBaseName = sanitizeCardFileName(face.名称);
+  let pngBytes: Uint8Array | undefined;
+  if (input.coverPngBytes !== undefined) {
+    try {
+      pngBytes = embedCardInPng(input.coverPngBytes, written);
+    } catch (error) {
+      packFail(
+        `封面 PNG 封装失败：${error instanceof Error ? error.message : String(error)}`,
+        'pack.invalid_cover',
+      );
+    }
+  }
+
   return {
     cardJsonText,
-    defaultFileName: `${sanitizeCardFileName(face.名称)}.json`,
+    defaultFileName: pngBytes ? `${safeBaseName}.png` : `${safeBaseName}.json`,
+    ...(pngBytes ? {pngBytes} : {}),
     manifest,
     scriptChars: script.length,
     worldbookFiles: worldbook.length,

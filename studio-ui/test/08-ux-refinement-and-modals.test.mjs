@@ -35,11 +35,13 @@ async function loadPureHelpersFromTsx(relPath) {
           export const FileArchive = null;
           export const FolderOpen = null;
           export const FolderPlus = null;
+          export const Image = null;
           export const Package = null;
           export const PackageOpen = null;
           export const Plus = null;
           export const Save = null;
           export const Trash2 = null;
+          export const Upload = null;
           export const X = null;
           export const ChevronDown = null;
           export const ChevronRight = null;

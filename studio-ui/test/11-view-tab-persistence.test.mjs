@@ -44,6 +44,8 @@ async function loadAppHelpers() {
           export const FolderOpen = null;
           export const FolderPlus = null;
           export const LayoutGrid = null;
+          export const Pencil = null;
+          export const Trash2 = null;
           export const Trees = null;
           export const X = null;
         `,
@@ -69,6 +71,8 @@ async function loadAppHelpers() {
           export const ToolDockRegion = () => null;
           export const OpenCardModal = () => null;
           export const PackModal = () => null;
+          export const NewEntityModal = () => null;
+          export const WorldbookToolsModal = () => null;
           export const NewProjectModal = () => null;
           export const AuthorKitModal = () => null;
           export const QuickOpenModal = () => null;

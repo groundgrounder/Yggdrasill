@@ -9,6 +9,8 @@ import {
   FolderOpen,
   FolderPlus,
   LayoutGrid,
+  Pencil,
+  Trash2,
   Trees,
   X,
 } from 'lucide-react';
@@ -55,6 +57,8 @@ import {
 import {TerminalProfileModal} from './components/TerminalProfileModal';
 import {ToolDockRegion, type DockDragPayload} from './components/ToolDockRegion';
 import {OpenCardModal, PackModal} from './components/PackUnpackModals';
+import {NewEntityModal} from './components/NewEntityModal';
+import {WorldbookToolsModal} from './components/WorldbookToolsModal';
 import {NewProjectModal} from './components/NewProjectModal';
 import {AuthorKitModal} from './components/AuthorKitModal';
 import {QuickOpenModal} from './components/QuickOpenModal';
@@ -99,6 +103,7 @@ import {EditorSessionCache} from './utils/editorSessionCache';
 import {formatDiagnosticPromptForTerminal} from './utils/diagnosticsTools';
 import {buildStudioSymbolIndex} from './utils/yamlSemantics';
 import {clampMenuPosition} from './utils/floatingMenu';
+import {computeTabsAfterPathDelete, computeTabsAfterPathRename} from './utils/entityTemplates';
 import {allocateTerminalTitle, FALLBACK_PROFILES} from './utils/terminalProfiles';
 
 export interface ExternalChangeState {
@@ -643,6 +648,25 @@ function StudioAppContent() {
   const [showNewProjectModal, setShowNewProjectModal] = useState(false);
   const [showAuthorKitModal, setShowAuthorKitModal] = useState(false);
   const [showQuickOpen, setShowQuickOpen] = useState(false);
+  const [newEntityState, setNewEntityState] = useState<{open: boolean; initialDirPath: string | null}>({
+    open: false,
+    initialDirPath: null,
+  });
+  const [showWorldbookToolsModal, setShowWorldbookToolsModal] = useState(false);
+  const [renameDialog, setRenameDialog] = useState<{
+    path: string;
+    kind: 'file' | 'directory';
+    nextPath: string;
+    error: string | null;
+    submitting: boolean;
+  } | null>(null);
+  const [deleteDialog, setDeleteDialog] = useState<{
+    path: string;
+    kind: 'file' | 'directory';
+    affectedFiles: string[];
+    error: string | null;
+    submitting: boolean;
+  } | null>(null);
   const [savingPath, setSavingPath] = useState<string | null>(null);
   const [formattingPath, setFormattingPath] = useState<string | null>(null);
   const [refreshSeq, setRefreshSeq] = useState(0);
@@ -717,6 +741,30 @@ function StudioAppContent() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [unsavedConfirm]);
+
+  useEffect(() => {
+    if (!renameDialog || renameDialog.submitting) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setRenameDialog(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [renameDialog]);
+
+  useEffect(() => {
+    if (!deleteDialog || deleteDialog.submitting) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setDeleteDialog(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [deleteDialog]);
 
   // 存在未保存脏标签时阻止静默关窗
   useEffect(() => {
@@ -1465,6 +1513,128 @@ function StudioAppContent() {
   const handleOpenPack = useCallback(() => setShowPackModal(true), []);
   const handleOpenQuickOpen = useCallback(() => setShowQuickOpen(true), []);
   const handleOpenProfileModal = useCallback(() => setShowProfileModal(true), []);
+  const handleOpenNewEntity = useCallback((initialDirPath?: string | null) => {
+    setNewEntityState({open: true, initialDirPath: initialDirPath ?? null});
+  }, []);
+  const handleEntityCreated = useCallback(async (primaryFile: string) => {
+    await refreshWorkspace();
+    await openFile(primaryFile);
+  }, [openFile, refreshWorkspace]);
+  const handleOpenWorldbookTools = useCallback(() => setShowWorldbookToolsModal(true), []);
+  const handleWorldbookToolsAfterWrite = useCallback(async (affectedPaths: string[]) => {
+    await reloadOpenFileTabs(affectedPaths.length > 0 ? affectedPaths : undefined);
+  }, [reloadOpenFileTabs]);
+  const handleRequestRename = useCallback((relPath: string, kind: 'file' | 'directory') => {
+    setRenameDialog({
+      path: relPath,
+      kind,
+      nextPath: relPath,
+      error: null,
+      submitting: false,
+    });
+  }, []);
+  const handleRequestDelete = useCallback((relPath: string, kind: 'file' | 'directory') => {
+    const prefix = `${relPath}/`;
+    const affectedFiles = (fileTree?.files ?? [])
+      .filter(f => f.path === relPath || f.path.startsWith(prefix))
+      .map(f => f.path);
+    setDeleteDialog({
+      path: relPath,
+      kind,
+      affectedFiles,
+      error: null,
+      submitting: false,
+    });
+  }, [fileTree]);
+
+  const handleConfirmRename = useCallback(async () => {
+    if (!renameDialog || renameDialog.submitting || !bridge.renamePath) return;
+    const nextPath = renameDialog.nextPath.trim();
+    if (!nextPath || nextPath === renameDialog.path) {
+      setRenameDialog(prev => (prev ? {...prev, error: '请输入与原路径不同的新路径'} : null));
+      return;
+    }
+    setRenameDialog(prev => (prev ? {...prev, submitting: true, error: null} : null));
+    try {
+      const res = await bridge.renamePath(renameDialog.path, nextPath);
+      const tabSync = computeTabsAfterPathRename(
+        tabsRef.current,
+        activeTabIdRef.current,
+        res.from,
+        res.to,
+      );
+      if (tabSync.removedCachePaths.length > 0) {
+        editorSessionCacheRef.current.deletePaths(workspaceKeyRef.current, tabSync.removedCachePaths);
+        setExternalChanged(prev => {
+          const next = {...prev};
+          for (const p of tabSync.removedCachePaths) delete next[p];
+          return next;
+        });
+      }
+      setTabs(tabSync.nextTabs);
+      if (tabSync.nextActiveTabId !== activeTabIdRef.current) {
+        setActiveTabId(tabSync.nextActiveTabId);
+      }
+      setCheck(res.check);
+      setRenameDialog(null);
+      await refreshWorkspace();
+      notify(`已重命名：${res.from} → ${res.to}`, 'ok');
+    } catch (error) {
+      setRenameDialog(prev =>
+        prev
+          ? {
+              ...prev,
+              submitting: false,
+              error: error instanceof Error ? error.message : '重命名失败',
+            }
+          : null,
+      );
+    }
+  }, [bridge, notify, refreshWorkspace, renameDialog]);
+
+  const handleConfirmDelete = useCallback(async () => {
+    if (!deleteDialog || deleteDialog.submitting || !bridge.deletePath) return;
+    setDeleteDialog(prev => (prev ? {...prev, submitting: true, error: null} : null));
+    try {
+      const res = await bridge.deletePath(deleteDialog.path);
+      const tabSync = computeTabsAfterPathDelete(
+        tabsRef.current,
+        activeTabIdRef.current,
+        res.deletedPaths,
+      );
+      if (tabSync.removedPaths.length > 0) {
+        editorSessionCacheRef.current.deletePaths(workspaceKeyRef.current, tabSync.removedPaths);
+        setExternalChanged(prev => {
+          const next = {...prev};
+          for (const p of tabSync.removedPaths) delete next[p];
+          return next;
+        });
+      }
+      setTabs(tabSync.nextTabs);
+      if (tabSync.nextActiveTabId !== activeTabIdRef.current) {
+        setActiveTabId(tabSync.nextActiveTabId);
+      }
+      setCheck(res.check);
+      setDeleteDialog(null);
+      await refreshWorkspace();
+      notify(
+        res.deletedPaths.length > 1
+          ? `已删除目录「${deleteDialog.path}」（共 ${res.deletedPaths.length} 份文件）`
+          : `已删除：${deleteDialog.path}`,
+        'ok',
+      );
+    } catch (error) {
+      setDeleteDialog(prev =>
+        prev
+          ? {
+              ...prev,
+              submitting: false,
+              error: error instanceof Error ? error.message : '删除失败',
+            }
+          : null,
+      );
+    }
+  }, [bridge, deleteDialog, notify, refreshWorkspace]);
   const handleTopBarRefresh = useCallback(() => {
     void refreshWorkspace();
     notify('已刷新工作区与诊断', 'ok');
@@ -1604,7 +1774,18 @@ function StudioAppContent() {
             issues={checkIssues}
             activeFilePath={activeFilePath}
             region={region}
+            readonly={Boolean(workspace?.readonly)}
+            canWrite={Boolean(capabilities?.canWrite)}
             onOpenFile={handleOpenFile}
+            onOpenNewEntity={bridge.createFile || bridge.createFiles ? handleOpenNewEntity : undefined}
+            onOpenWorldbookTools={
+              bridge.runFormatWorldbook || bridge.runMigrateWorldbook
+                ? handleOpenWorldbookTools
+                : undefined
+            }
+            onRequestRename={bridge.renamePath ? handleRequestRename : undefined}
+            onRequestDelete={bridge.deletePath ? handleRequestDelete : undefined}
+            onCopyPath={handleCopyRelativePath}
           />
         );
       case 'directory':
@@ -1614,7 +1795,18 @@ function StudioAppContent() {
             issues={checkIssues}
             activeFilePath={activeFilePath}
             region={region}
+            readonly={Boolean(workspace?.readonly)}
+            canWrite={Boolean(capabilities?.canWrite)}
             onOpenFile={handleOpenFile}
+            onOpenNewEntity={bridge.createFile || bridge.createFiles ? handleOpenNewEntity : undefined}
+            onOpenWorldbookTools={
+              bridge.runFormatWorldbook || bridge.runMigrateWorldbook
+                ? handleOpenWorldbookTools
+                : undefined
+            }
+            onRequestRename={bridge.renamePath ? handleRequestRename : undefined}
+            onRequestDelete={bridge.deletePath ? handleRequestDelete : undefined}
+            onCopyPath={handleCopyRelativePath}
           />
         );
       case 'search':
@@ -1652,16 +1844,28 @@ function StudioAppContent() {
     }
   }, [
     activeFilePath,
+    bridge.createFile,
+    bridge.createFiles,
+    bridge.deletePath,
+    bridge.renamePath,
+    bridge.runFormatWorldbook,
+    bridge.runMigrateWorldbook,
     canTerminal,
     capabilities,
     check,
     checkIssues,
     fileTree,
+    handleCopyRelativePath,
     handleOpenFile,
+    handleOpenNewEntity,
+    handleOpenWorldbookTools,
+    handleRequestDelete,
+    handleRequestRename,
     handleSendDiagnosticsToTerminal,
     notify,
     refreshSeq,
     reloadOpenFileTabs,
+    workspace?.readonly,
     workspaceKey,
   ]);
 
@@ -2218,6 +2422,177 @@ function StudioAppContent() {
           onSelectView={openView}
           onClose={() => setShowQuickOpen(false)}
         />
+      )}
+
+      {newEntityState.open && (
+        <NewEntityModal
+          snapshot={viewSnapshot}
+          files={fileTree?.files ?? []}
+          initialDirPath={newEntityState.initialDirPath}
+          onClose={() => setNewEntityState({open: false, initialDirPath: null})}
+          onCreated={handleEntityCreated}
+          onNotify={notify}
+        />
+      )}
+
+      {showWorldbookToolsModal && (
+        <WorldbookToolsModal
+          workspace={workspace}
+          capabilities={capabilities}
+          dirtyFileCount={dirtyFileCount}
+          onSaveAllDirty={handleSaveAllDirty}
+          onAfterWrite={handleWorldbookToolsAfterWrite}
+          onClose={() => setShowWorldbookToolsModal(false)}
+          onNotify={notify}
+        />
+      )}
+
+      {renameDialog && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="重命名路径"
+          onClick={renameDialog.submitting ? undefined : () => setRenameDialog(null)}
+        >
+          <div className="modal-card" style={{maxWidth: 480}} onClick={e => e.stopPropagation()}>
+            <div className="modal-head">
+              <h3 style={{display: 'flex', alignItems: 'center', gap: 6}}>
+                <Pencil size={15} />
+                <span>{renameDialog.kind === 'directory' ? '重命名目录' : '重命名文件'}</span>
+              </h3>
+              <button
+                type="button"
+                className="btn icon-btn btn-ghost"
+                disabled={renameDialog.submitting}
+                onClick={() => setRenameDialog(null)}
+                aria-label="取消"
+              >
+                <X size={15} />
+              </button>
+            </div>
+            <div className="muted mono" style={{fontSize: 11.5, wordBreak: 'break-all'}}>
+              原路径：{renameDialog.path}
+            </div>
+            <div className="form-field">
+              <label className="form-label">新路径（受管工作区内相对路径）</label>
+              <input
+                type="text"
+                className="input mono"
+                autoFocus
+                value={renameDialog.nextPath}
+                disabled={renameDialog.submitting}
+                onChange={e =>
+                  setRenameDialog(prev => (prev ? {...prev, nextPath: e.target.value, error: null} : null))
+                }
+                onKeyDown={e => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    void handleConfirmRename();
+                  }
+                }}
+              />
+            </div>
+            {renameDialog.error && (
+              <div className="card" style={{borderColor: 'var(--err)', color: 'var(--err)', fontSize: 12}}>
+                {renameDialog.error}
+              </div>
+            )}
+            <div style={{display: 'flex', justifyContent: 'flex-end', gap: 8}}>
+              <button
+                type="button"
+                className="btn"
+                disabled={renameDialog.submitting}
+                onClick={() => setRenameDialog(null)}
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={renameDialog.submitting || !renameDialog.nextPath.trim()}
+                onClick={() => {
+                  void handleConfirmRename();
+                }}
+              >
+                <span>{renameDialog.submitting ? '重命名中…' : '确认重命名'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {deleteDialog && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="确认删除"
+          onClick={deleteDialog.submitting ? undefined : () => setDeleteDialog(null)}
+        >
+          <div className="modal-card" style={{maxWidth: 480}} onClick={e => e.stopPropagation()}>
+            <div className="modal-head">
+              <h3 style={{display: 'flex', alignItems: 'center', gap: 6}}>
+                <Trash2 size={15} style={{color: 'var(--err)'}} />
+                <span>{deleteDialog.kind === 'directory' ? '确认删除目录' : '确认删除文件'}</span>
+              </h3>
+              <button
+                type="button"
+                className="btn icon-btn btn-ghost"
+                disabled={deleteDialog.submitting}
+                onClick={() => setDeleteDialog(null)}
+                aria-label="取消"
+              >
+                <X size={15} />
+              </button>
+            </div>
+            <div style={{fontSize: 12.5}}>
+              确定要删除 <code className="mono">{deleteDialog.path}</code> 吗？删除后可通过「改动」面板快照回滚恢复。
+            </div>
+            {deleteDialog.kind === 'directory' && deleteDialog.affectedFiles.length > 0 && (
+              <div className="card" style={{padding: '8px 10px', maxHeight: 150, overflow: 'auto'}}>
+                <div className="muted" style={{fontSize: 11.5, marginBottom: 4}}>
+                  将一并删除以下 {deleteDialog.affectedFiles.length} 份受管文件：
+                </div>
+                {deleteDialog.affectedFiles.slice(0, 30).map(p => (
+                  <div key={p} className="mono" style={{fontSize: 11, wordBreak: 'break-all'}}>
+                    {p}
+                  </div>
+                ))}
+                {deleteDialog.affectedFiles.length > 30 && (
+                  <div className="muted" style={{fontSize: 11}}>
+                    …以及其余 {deleteDialog.affectedFiles.length - 30} 份文件
+                  </div>
+                )}
+              </div>
+            )}
+            {deleteDialog.error && (
+              <div className="card" style={{borderColor: 'var(--err)', color: 'var(--err)', fontSize: 12}}>
+                {deleteDialog.error}
+              </div>
+            )}
+            <div style={{display: 'flex', justifyContent: 'flex-end', gap: 8}}>
+              <button
+                type="button"
+                className="btn"
+                disabled={deleteDialog.submitting}
+                onClick={() => setDeleteDialog(null)}
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                className="btn btn-danger"
+                disabled={deleteDialog.submitting}
+                onClick={() => {
+                  void handleConfirmDelete();
+                }}
+              >
+                <span>{deleteDialog.submitting ? '删除中…' : '确认删除'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {unsavedConfirm && (
