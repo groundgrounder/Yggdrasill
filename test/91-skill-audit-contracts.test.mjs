@@ -965,9 +965,11 @@ test('十四个官方 Skill 均可发现，交互式游玩 Skill 自包含', asy
   assert.deepEqual((await fs.readdir(path.join(play, 'references'))).sort(), refs);
   const entry = await fs.readFile(path.join(play, 'SKILL.md'), 'utf8');
   assert.match(entry, /^---\nname: ygg-play\ndescription: [^\n]*世界树·游玩[^\n]*\n---/u);
-  for (const action of ['inspect', 'sandbox-init', 'card-init', 'context', 'stage', 'list', 'status', 'undo', 'check', 'export']) {
+  for (const action of ['inspect', 'sandbox-init', 'card-init', 'context', 'stage', 'list', 'status', 'cast', 'undo', 'check', 'export']) {
     assert.ok(entry.includes(`ygg play ${action}`), action);
   }
+  assert.match(entry, /ygg play cast <saveId>[^\n]*严格零剧透/u);
+  assert.match(entry, /平时正文不附状态栏/u);
   assert.ok(entry.includes('ygg-bookkeeper'));
   assert.ok(entry.includes('npm install -g github:groundgrounder/Yggdrasill'));
   assert.ok(entry.includes('node <世界树仓库>/cli/ygg.mjs play'));

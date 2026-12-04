@@ -10,7 +10,8 @@ import {checkWorldbook} from '../checker/index.mjs';
 import {compileWorldbook} from '../core/catalog.mjs';
 import {FIXED_ROOTS} from '../core/contract.mjs';
 import {buildPlayBookkeeperPrompt, buildPlayContext, commitPlayTurn, DEFAULT_SANDBOX_FILES,
-  exportPlayToCanon, initCardSession, initSandboxSession, rollbackPlaySession, summarizePlayState} from '../core/play.mjs';
+  exportPlayToCanon, formatPlayCast, initCardSession, initSandboxSession, inspectPlayCast,
+  rollbackPlaySession, summarizePlayState} from '../core/play.mjs';
 import {parseYaml} from '../core/yaml.mjs';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
@@ -28,6 +29,7 @@ const actions = {
   commit: {required: ['keep-file'], values: ['narration-file', 'input-file'], flags: ['allow-partial', 'pending'],
     usage: '<saveId> (--narration-file <文件> [--input-file <文件>] | --pending) --keep-file <文件> [--allow-partial]'},
   status: {usage: '<saveId>'},
+  cast: {values: ['role'], flags: ['present', 'json'], usage: '<saveId> [--role <角色ID或显示名>] [--present] [--json]'},
   undo: {values: ['to'], usage: '<saveId> [--to <楼层号>]'},
   check: {usage: '<saveId>'},
   list: {usage: ''},
@@ -671,6 +673,16 @@ async function runAction(action, saveId, flags, io) {
       const summary = summarizePlayState(session, state, catalog);
       const pending = await readPending(saveId);
       return emit(pending ? {...summary, pending: summarizePending(pending, session.currentFloor)} : summary);
+    }
+    if (action === 'cast') {
+      const files = await store.readProject(session.projectDir ?? path.dirname(session.worldbookDir), session.worldbookDir);
+      const result = await inspectPlayCast({files, session, state, role: flags.role ?? '', presentOnly: Boolean(flags.present)});
+      if (!result.ok) return reject(result);
+      const pending = await readPending(saveId);
+      if (flags.json) return emit(pending ? {...result, pending: summarizePending(pending, session.currentFloor)} : result);
+      const pendingNotice = pending ? `\n（提示：当前存在未结算暂存楼层第 ${pending.pendingFloor} 楼，以上为已落档状态）` : '';
+      stdout.write(`${formatPlayCast(result)}${pendingNotice}\n`);
+      return 0;
     }
     if (action === 'check') {
       const check = await checkWorldbook(session.worldbookDir, {sampling: true, fs, path});

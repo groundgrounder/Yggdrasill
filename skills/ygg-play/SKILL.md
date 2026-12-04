@@ -34,6 +34,7 @@ description: 世界树·游玩（交互式游玩）：用世界树主持角色�
 ## 场外操作
 
 - `ygg play list` 列出存档，`ygg play status <saveId>` 查询进度；存在未结算暂存时两者都会显示挂起的 `pending` 状态。
+- `ygg play cast <saveId> [--role <角色>] [--present] [--json]` 只读查看玩家、当前在场及已出场角色的动态状态（档案期、年龄、地点链、体貌变化、能力、技能、装备与关系/好感等本局变量，严格零剧透）。平时正文不附状态栏；玩家场外要求查看角色信息时调用该命令展示。
 - `ygg play stage <saveId> --clear` 清除未结算的暂存草稿与临时目录。
 - `ygg play undo <saveId> --to <楼层>` 回到指定楼层，省略 `--to` 回退一轮。撤销会同时还原状态、聊天、对应楼层的热生长条目，并自动清理挂起的 `pending`。
 - `ygg play check <saveId>` 检查本局世界书并运行抽样。
