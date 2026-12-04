@@ -1,6 +1,6 @@
 {
   "productName": "Yggdrasill Studio",
-  "version": "0.7.1",
+  "version": "0.8.0",
   "identifier": "io.github.groundgrounder.yggdrasill.studio",
   "build": {
     "beforeDevCommand": "npm run dev",

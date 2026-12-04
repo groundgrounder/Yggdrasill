@@ -2,6 +2,48 @@
 
 本文件记录 Yggdrasill（世界树）各版本的公开变更。
 
+## [0.8.0] - 2026-12-04
+
+推出**「世界树·合流」全栈自生长闭环**（纯浏览器共享合流内核 + 酒馆桌面/手机全端卡内「本局 → 合流导出」零 WASM 原地重打包 + 第 13 个官方作者 Skill `世界树·合流`）、**配套预设 Gemini / 反代兼容加固**，以及 **Yggdrasill Studio 三连生产力升级**（左/右/底三区统一工具栏与多终端无损自由编排、编辑器切签保活与 YAML 语义跳转/补全、`Ctrl+P` 语义导航与多世界线推演视图、旧卡兼容指纹导入与带封面 `.png` 打包、受管文件管理/规范模板新建及全库 `format`/`migrate` GUI 入口）；零破坏世界书与本局存档 Schema，历史存档 100% 向后兼容重放（引擎程序文件 64 份，程序指纹 `984cff2d0cdfb9e5411b5037e9b2b9906ac769a3f30fb594acfc1ef0c67149c1`，发布示例卡显式兼容 `v0.1.1`～`v0.7.1` 十三代旧程序指纹）。
+
+> 在线体验见 [Yggdrasill Studio 网页体验版](https://groundgrounder.github.io/Yggdrasill/)。
+
+### 新增
+
+- **共享合流内核、纯浏览器校验/格式化与零 WASM 原地换核重打包器**：
+  - 拆离零 `node:*` 依赖的 `checker/core.mjs` 与 `core/format-text.mjs`，新增纯 JS 零依赖 `core/sha256.mjs`（FIPS 180-4 SHA-256、CRC32 与 PNG `tEXt(chara)` 读写，兼容非 HTTPS 局域网手机浏览器）。
+  - 新增共享合流内核 `core/canonize.mjs`，支持 `.jsonl` / `messages[]` 解析去噪、模式 A 零 LLM 确定性续章固化（含自建玩家收编与动态事件转正）以及模式 B 结构化 JSON 提案转规范 YAML 与冲突消歧。
+  - 新增基于静态字面量定位（`adapter/bundle-locator.mjs`）的零 `esbuild-wasm` 原地换核重打包器 `adapter/repack.mjs`，保留原程序指纹与完整 `checker` 强校验，支持导出保留原卡头像的 `.png` 或 `.json` 新卡且 100% 通过 `unpack` 往返校验。
+- **酒馆卡内桌面/手机全端「合流导出」与方案级默认玩家**：
+  - 在「本局」面板顶栏新增响应式「合流导出」入口（不增第 6 个酒馆主按钮，复用酒馆模型连接零 CORS 免填 API Key），提供模式 A 极速续章固化与模式 B AI 提炼合流（分段提炼、`checker` 失败自动定向补修最多 2 轮、勾选预览与 `localStorage` 断点暂存防手机切屏中断）。
+  - 开局与打包层正式支持方案级默认玩家（`planOpenings[planID].玩家`），不污染原卡既有方案。
+- **第 13 个官方作者 Skill `世界树·合流`（`skills/ygg-canonize/`）**：
+  - 原生支持 `v0.7.0` 两层角色基本信息与自建玩家收编，配套零依赖 `scripts/extract-chat.mjs`（支持世界树 `.jsonl` 与 `--allow-plain` 非世界树对话降级、去噪漏斗、冲突预览、旧存档兼容预告与作者拍板硬停），同步更新 Rust 内置 13 Skill 离线快照与文档门禁（49 份文档零断链）。
+- **Yggdrasill Studio 统一三区工具栏与多实例 PTY 终端无损跨区编排**：
+  - 左/右/底三区统一为单层 `ToolDockRegion`，5 个静态工具（语义/目录/搜索/诊断/改动）与多实例 PTY 终端/配置档平级共处，支持 `+` 添加/移入、标签右键移区/重启/关闭、中键关闭、原生 HTML5 拖拽跨区与顶栏快捷投放。
+  - 顶层常驻终端池保证运行中终端跨区迁移零重启、零输出丢失；底栏承载「改动」时自动切换宽屏左右双列 Diff；中区标签栏新增同名文件父目录消歧、中键关闭、`Ctrl/Cmd+W` 与右键批量关闭（跳过脏文件）。
+- **Yggdrasill Studio 编辑器保活、智能导航、多世界线视图与诊断终端联动**：
+  - `YamlEditor` 按路径缓存 `EditorState` 与滚动位置实现切签保留 `Ctrl/Cmd+Z` 撤销历史，默认开启软换行并提供工具栏切换与文件内诊断步进；新增基于世界书符号表的 YAML `Ctrl/Cmd+点击` 引用跳转与上下文感知轻量补全。
+  - `Ctrl/Cmd+P` 支持空格多词分词与事件/角色组/事件串语义直达；`WhatIf` 与 `ContextPreview` 补齐多世界线切换与大项目紧凑搜索选择器；诊断面板支持按文件/按规则分组、一键复制及安全单行发往活跃终端。
+- **Yggdrasill Studio 打包闭环、受管文件管理与规范工具 GUI 入口**：
+  - 打包弹窗支持一键从旧 `.json`/`.png` 成品卡导入兼容程序指纹，桌面与网页端均支持附带封面导出 `.png` 成品卡（网页端打开 `.png` 成品卡自动继承原封面）。
+  - 三端安全文件管理支持新建、批量原子新建、重命名与删除（防路径穿越/符号链接/受保护根目录）；左侧树新增 5 类规范实体模板新建（事件 / `v0.7.0` 两层角色组 / 条目 / 事件串 / 空白文件，创建即通过 `check` 0 错误）与「世界书规范工具」弹窗（图形化预演与自动拍快照安全执行全库 `ygg format` 与 `ygg migrate`）。
+
+### 修复与优化
+
+- **配套开箱预设反代/Gemini 兼容加固（`presets/yggdrasill.json`）**：将 `chatHistory` 之后 5 条尾部内容项角色由 `system` 改为 `user` 避免裸 `system` 收尾，置空 `new_chat_prompt` 并将 `squash_system_messages` 默认设为 `true`；同步在预设说明与 `docs/06-酒馆适配.md` 补充反代后处理、先封卷再对话与第三方防标记类模块排障指引。
+
+### 发布产物
+
+- `Yggdrasill Studio_0.8.0_aarch64.dmg`（macOS Apple Silicon）
+- `Yggdrasill Studio_0.8.0_x64-setup.exe`（Windows x64 NSIS 安装程序）
+- `Yggdrasill Studio_0.8.0_x64_en-US.msi`（Windows x64 MSI 安装包）
+- `Yggdrasill Studio_0.8.0_amd64.deb`（Debian / Ubuntu x86_64）
+- `Yggdrasill Studio-0.8.0-1.x86_64.rpm`（Fedora / RHEL x86_64）
+- `Yggdrasill Studio_0.8.0_amd64.AppImage`（Linux 通用 AppImage）
+- `sanguo-yanyi-ch01-03.json`（《三国演义·第一至三回》预构建体验卡，内嵌 `v0.8.0` 运行时与卡内合流导出能力，显式兼容 `v0.1.1`～`v0.7.1` 十三代旧程序指纹）
+- `yggdrasill.json`（配套模块化可选开箱预设，对应 `presets/yggdrasill.json`）
+
 ## [0.7.1] - 2026-12-03
 
 `v0.7.1` 修复 `v0.7.0` 两层角色档案与初始能力继承带来的展示回归。酒馆开局面板恢复角色出生年、开局年龄与未出生提醒。酒馆全貌世界树和本地作者视图主画布补齐了继承后的初始能力。世界书与本局存档 Schema 均未改动，历史存档保持 100% 向后兼容重放。
