@@ -217,6 +217,9 @@ test('YG-SKILL-AUDIT-01-4：ygg-profile、ygg-scenes、ygg-pack 与 ygg-edit/the
   const sharedTools = await fs.readFile(path.join(project, 'skills/shared/工具与检查.md'), 'utf8');
   assert.match(guideSkill, /四项核对/u);
   assert.doesNotMatch(guideSkill, /三项核对/u);
+  assert.match(guideSkill, /内置通用子代理/u);
+  assert.match(guideSkill, /严禁.*\.agents\/agents\//u);
+  assert.match(guideSkill, /严禁.*define_subagent/u);
   assert.match(sharedTools, /四项核对/u);
   assert.doesNotMatch(sharedTools, /三项核对/u);
 
@@ -961,12 +964,15 @@ test('十四个官方 Skill 均可发现，交互式游玩 Skill 自包含', asy
   const refs = ['bookkeeper-agent.md', 'narrative-rules.md', 'sandbox-spec.md'];
   assert.deepEqual((await fs.readdir(path.join(play, 'references'))).sort(), refs);
   const entry = await fs.readFile(path.join(play, 'SKILL.md'), 'utf8');
-  assert.match(entry, /^---\nname: ygg-play\ndescription: .+\n---/u);
-  for (const action of ['sandbox-init', 'card-init', 'context', 'stage', 'list', 'status', 'undo', 'check', 'export']) {
+  assert.match(entry, /^---\nname: 世界树·游玩\ndescription: [^\n]*ygg-play[^\n]*\n---/u);
+  for (const action of ['inspect', 'sandbox-init', 'card-init', 'context', 'stage', 'list', 'status', 'undo', 'check', 'export']) {
     assert.ok(entry.includes(`ygg play ${action}`), action);
   }
   assert.ok(entry.includes('ygg-bookkeeper'));
+  assert.ok(entry.includes('npm install -g github:groundgrounder/Yggdrasill'));
   assert.ok(entry.includes('node <世界树仓库>/cli/ygg.mjs play'));
+  assert.match(entry, /普通酒馆卡快转热生长/u);
+  assert.match(entry, /SillyTavern/u);
   assert.ok(entry.includes('ygg play stage <saveId> --clear'));
   assert.ok(entry.includes('<saves-dir>/.tmp/<saveId>/draft.txt'));
   assert.match(entry, /严禁.*\.agents\/agents\//u);
@@ -975,6 +981,9 @@ test('十四个官方 Skill 均可发现，交互式游玩 Skill 自包含', asy
   assert.match(entry, /Antigravity.*self.*flash/u);
   assert.match(entry, /Codex.*内置子代理/u);
   assert.match(entry, /严禁续写剧情/u);
+  const sandboxSpec = await fs.readFile(path.join(play, 'references/sandbox-spec.md'), 'utf8');
+  assert.match(sandboxSpec, /从普通 SillyTavern 角色卡快速提炼规格/u);
+  assert.match(sandboxSpec, /<UpdateVariable>/u);
   const bookkeeper = await fs.readFile(path.join(play, 'references/bookkeeper-agent.md'), 'utf8');
   assert.ok(bookkeeper.includes('ygg play keep-prompt <saveId> --pending --out <promptFile>'));
   assert.ok(bookkeeper.includes('ygg play commit <saveId> --pending --keep-file <keepFile>'));

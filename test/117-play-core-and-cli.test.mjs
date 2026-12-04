@@ -396,7 +396,7 @@ test('A4 两轮续章检查、打包和成品卡静态解包及热生长', async
 
 test('CLI 帮助、存档目录优先级、提示导出与无剧透上下文', async t => {
   const cwd = await temporary(t);
-  const actions = ['sandbox-init', 'card-init', 'context', 'stage', 'keep-prompt', 'commit', 'status', 'undo', 'check', 'list', 'export'];
+  const actions = ['inspect', 'sandbox-init', 'card-init', 'context', 'stage', 'keep-prompt', 'commit', 'status', 'undo', 'check', 'list', 'export'];
   for (const action of actions) {
     const result = await run(cwd, ['play', action, '-h']);
     assert.equal(result.code, 0, action);
@@ -677,4 +677,285 @@ test('A2 pending 失败重试、错楼层拦截、跨命令防线与清理联动
   assert.equal(await exists(cardTmp), true);
   await command(cwd, 'card-init', 'card-save', '--source', fogCopy, '--force');
   assert.equal(await exists(cardTmp), false);
+});
+
+test('inspect 世界树项目与成品卡静态探测、只读零写入与参数防线', async t => {
+  const cwd = await temporary(t);
+  const fogCopy = path.join(cwd, 'fog');
+  await fs.cp(fixture, fogCopy, {recursive: true});
+  await fs.mkdir(path.join(fogCopy, '世界书', '历史', '世界线'), {recursive: true});
+  await fs.writeFile(path.join(fogCopy, '世界书', '历史', '世界线', '正线.yaml'), '概述: 默认雾港时间线。\n默认: true\n');
+  await fs.writeFile(path.join(fogCopy, '世界书', '历史', '世界线', '异线.yaml'), '概述: 偏离灯塔的时间线。\n');
+  for (const planFile of ['码头少年.yaml', '补考之年.yaml']) {
+    const target = path.join(fogCopy, '世界书', '历史', '开局方案', planFile);
+    await fs.writeFile(target, `世界线: 正线\n${await fs.readFile(target, 'utf8')}`);
+  }
+  const fogBefore = await tree(fogCopy);
+
+  // 1. 世界树项目目录与直接指向 世界书/ 均静态识别，源目录零改动
+  const fogProject = await command(cwd, 'inspect', fogCopy);
+  assert.equal(fogProject.ok, true);
+  assert.equal(fogProject.kind, 'yggdrasill-project');
+  assert.equal(fogProject.source, fogCopy);
+  assert.equal(fogProject.title, '雾港');
+  assert.equal(fogProject.hasFace, true);
+  assert.deepEqual(fogProject.worldlines, ['异线', '正线']);
+  assert.deepEqual(fogProject.plans.map(item => item.id), ['码头少年', '补考之年']);
+  assert.equal(fogProject.plans[0].openingTime, '潮历072年');
+  assert.equal(fogProject.plans[0].worldline, '正线');
+  assert.deepEqual(fogProject.roles.map(item => item.id), ['周岚', '灯塔学徒', '白棠', '秦守']);
+  assert.deepEqual(fogProject.roles[0], {id: '周岚', displayName: '周岚', package: '雾港', category: '港务'});
+  assert.deepEqual(fogProject.defaultOpening, {开局时间: '潮历071年04月01日'});
+
+  const fogDirect = await command(cwd, 'inspect', path.join(fogCopy, '世界书'));
+  assert.equal(fogDirect.kind, 'yggdrasill-project');
+  assert.equal(fogDirect.title, '雾港');
+  assert.deepEqual(fogDirect.plans, fogProject.plans);
+  assert.deepEqual(fogDirect.roles, fogProject.roles);
+  assert.deepEqual(await tree(fogCopy), fogBefore);
+
+  // 无 卡面.yaml 的纯世界书目录
+  const noFaceDir = path.join(cwd, 'fog-no-face');
+  await fs.cp(path.join(fogCopy, '世界书'), path.join(noFaceDir, '世界书'), {recursive: true});
+  const noFace = await command(cwd, 'inspect', noFaceDir);
+  assert.equal(noFace.kind, 'yggdrasill-project');
+  assert.equal(noFace.hasFace, false);
+  assert.equal(noFace.title, 'fog-no-face');
+  assert.equal(noFace.defaultOpening, null);
+
+  // 只读探测公开示例《三国演义》
+  const sanguo = await command(cwd, 'inspect', example);
+  assert.equal(sanguo.kind, 'yggdrasill-project');
+  assert.equal(sanguo.title, '三国演义·第一至三回');
+  assert.equal(sanguo.hasFace, true);
+  assert.deepEqual(sanguo.plans.map(item => item.id), ['榜前长叹', '温明园盛宴']);
+  assert.equal(sanguo.defaultOpening.方案, '榜前长叹');
+  assert.ok(sanguo.roles.some(item => item.id === '刘备' && item.package === '第一回群像' && item.category === '结义兄弟'));
+
+  // 2. 世界树成品卡（.json 与 .png）静态探测，零落盘
+  const isolatedRepo = await createTempPackRepo(t);
+  await fs.mkdir(path.join(isolatedRepo, 'cli'));
+  const isolatedPlay = path.join(isolatedRepo, 'cli', 'play.mjs');
+  await fs.copyFile(path.join(repo, 'cli', 'play.mjs'), isolatedPlay);
+  const {runPlay: playRunner} = await import(pathToFileURL(isolatedPlay));
+
+  await command(cwd, 'card-init', 'fog-pack-src', '--source', fogCopy);
+  const exported = await run(cwd, ['play', 'export', 'fog-pack-src', '--out', 'fog-packed', '--plan-id', '雾中续章', '--pack'], {playRunner});
+  assert.equal(exported.code, 0, exported.stderr);
+  const cardJsonPath = JSON.parse(exported.stdout).cardFile;
+  const cardDir = path.dirname(cardJsonPath);
+  const cover = await fs.readFile(path.join(repo, 'app/src-tauri/icons/32x32.png'));
+  const rawCard = JSON.parse(await fs.readFile(cardJsonPath, 'utf8'));
+  const cardPngPath = path.join(cardDir, '雾港.png');
+  await fs.writeFile(cardPngPath, embedCardInPng(cover, rawCard));
+  const cardDirBefore = await tree(cardDir);
+
+  const inspectedJson = await command(cwd, 'inspect', cardJsonPath);
+  assert.equal(inspectedJson.ok, true);
+  assert.equal(inspectedJson.kind, 'yggdrasill-card');
+  assert.equal(inspectedJson.format, 'json');
+  assert.equal(inspectedJson.title, '雾港');
+  assert.equal(inspectedJson.cardInfo.卡ID, 'yggdrasill.wu-gang');
+  assert.deepEqual(inspectedJson.worldlines, ['异线', '正线']);
+  assert.deepEqual(inspectedJson.plans.map(item => item.id), ['码头少年', '补考之年', '雾中续章']);
+  assert.equal(inspectedJson.plans.find(item => item.id === '雾中续章').hasFaceOverride, true);
+  assert.deepEqual(inspectedJson.roles, fogProject.roles);
+  assert.deepEqual(inspectedJson.defaultOpening, fogProject.defaultOpening);
+
+  const inspectedPng = await command(cwd, 'inspect', cardPngPath);
+  assert.equal(inspectedPng.ok, true);
+  assert.equal(inspectedPng.kind, 'yggdrasill-card');
+  assert.equal(inspectedPng.format, 'png');
+  assert.deepEqual(inspectedPng.plans, inspectedJson.plans);
+  assert.deepEqual(inspectedPng.roles, inspectedJson.roles);
+  assert.deepEqual(inspectedPng.worldlines, inspectedJson.worldlines);
+  assert.deepEqual(await tree(cardDir), cardDirBefore);
+
+  // 3. 参数防线：世界树来源传 --lorebook / --out 或无 --out 传 --force 均返回退出码 2 且零写入
+  const extraLore = path.join(cwd, 'extra-lore.json');
+  await fs.writeFile(extraLore, JSON.stringify({entries: {'0': {keys: ['雾'], content: '海雾。', enabled: true}}}));
+  const outCandidate = path.join(cwd, 'should-not-exist');
+
+  for (const args of [
+    ['inspect', fogCopy, '--lorebook', extraLore],
+    ['inspect', cardJsonPath, '--lorebook', extraLore],
+    ['inspect', fogCopy, '--out', outCandidate],
+    ['inspect', cardJsonPath, '--out', outCandidate],
+  ]) {
+    const res = await run(cwd, ['play', ...args]);
+    assert.equal(res.code, 2, args.join(' '));
+    assert.equal(JSON.parse(res.stderr).stage, 'inspect', args.join(' '));
+  }
+  for (const args of [
+    ['inspect'],
+    ['inspect', fogCopy, 'extra-arg'],
+    ['inspect', fogCopy, '--force'],
+    ['inspect', cardJsonPath, '--force'],
+  ]) {
+    const res = await run(cwd, ['play', ...args]);
+    assert.equal(res.code, 2, args.join(' '));
+    assert.equal(JSON.parse(res.stderr).stage, 'usage', args.join(' '));
+  }
+  assert.equal(await exists(outCandidate), false);
+  assert.deepEqual(await tree(fogCopy), fogBefore);
+  assert.deepEqual(await tree(cardDir), cardDirBefore);
+});
+
+test('inspect 普通 SillyTavern 卡解析、拆包落盘与快转热生长闭环', async t => {
+  const cwd = await temporary(t);
+  const stCard = {
+    spec: 'chara_card_v2',
+    spec_version: '2.0',
+    data: {
+      name: '青石镇旅店',
+      creator: 'test-author',
+      description: '青石镇是一座靠河的旧镇，旅店掌柜林青守着河岸码头。{{char}}话少但记性极好。<div class="status">好感: 10</div>',
+      personality: '沉稳、警觉、守信',
+      scenario: '细雨中的青石镇河岸旅店。',
+      first_mes: '雨点敲着木窗，林青把热茶推到{{user}}面前。<UpdateVariable>_.set("好感", 10)</UpdateVariable>',
+      alternate_greetings: ['清晨雾气未散，码头边传来摇橹声。'],
+      tags: ['古镇', '日常'],
+      character_book: {
+        name: '青石镇世界书',
+        entries: [
+          {uid: 1, comment: '青石镇', keys: ['青石镇'], content: '靠河而建的石板旧镇，南面是渡口。', enabled: true, constant: true},
+          {uid: 2, comment: '河岸旅店', keys: ['旅店'], content: '二层木楼，一楼卖茶，二楼留宿。', enabled: true, constant: false},
+          {uid: 3, comment: '废弃草稿', keys: ['草稿'], content: '不启用的条目。', enabled: false, constant: false},
+        ],
+      },
+    },
+  };
+  const stJsonPath = path.join(cwd, 'st-card.json');
+  await fs.writeFile(stJsonPath, JSON.stringify(stCard, null, 2));
+
+  const cover = await fs.readFile(path.join(repo, 'app/src-tauri/icons/32x32.png'));
+  const stPngPath = path.join(cwd, 'st-card.png');
+  await fs.writeFile(stPngPath, embedCardInPng(cover, stCard));
+
+  const extraLorePath = path.join(cwd, 'extra-lore.json');
+  await fs.writeFile(extraLorePath, JSON.stringify({
+    entries: {
+      0: {uid: 10, comment: '渡口船夫', keys: ['渡口', '船夫'], content: '老船夫每日卯时开船，收两枚铜钱。', enabled: true},
+    },
+  }, null, 2));
+
+  const arrayLorePath = path.join(cwd, 'array-lore.json');
+  await fs.writeFile(arrayLorePath, JSON.stringify([
+    {uid: 20, comment: '镇上集市', keys: ['集市'], content: '每逢初一十五在河堤开市。', enabled: true},
+  ], null, 2));
+
+  // 1. 不传 --out 探测普通 ST JSON 与 PNG 卡及根数组独立世界书
+  for (const cardPath of [stJsonPath, stPngPath]) {
+    const res = await command(cwd, 'inspect', cardPath);
+    assert.equal(res.ok, true);
+    assert.equal(res.kind, 'sillytavern');
+    assert.equal(res.source, cardPath);
+    assert.equal(res.features.hasHtmlUi, true);
+    assert.equal(res.features.hasMvu, true);
+    assert.equal(res.counts.greetings, 2);
+    assert.equal(res.counts.lorebook_total, 3);
+    assert.equal(res.counts.lorebook_enabled, 2);
+    assert.match(res.cardCore, /青石镇旅店/u);
+    assert.match(res.greetings, /雨点敲着木窗/u);
+    assert.equal(res.lorebookIndex.length, 3);
+    assert.equal(res.lorebookPreview.length, 2);
+    assert.equal(res.truncated, false);
+    assert.match(res.hint, /sandbox-init/u);
+  }
+
+  const arrayLoreRes = await command(cwd, 'inspect', arrayLorePath);
+  assert.equal(arrayLoreRes.ok, true);
+  assert.equal(arrayLoreRes.kind, 'sillytavern');
+  assert.equal(arrayLoreRes.counts.lorebook_total, 1);
+
+  // 大世界书不传 --out 时按安全上限截断并提示 --out
+  const bigLoreEntries = Array.from({length: 15}, (_, idx) => ({
+    uid: idx + 1, comment: `条目${idx + 1}`, keys: [`键${idx + 1}`], content: `说明${idx + 1}。`, enabled: true,
+  }));
+  const bigCardPath = path.join(cwd, 'big-st.json');
+  await fs.writeFile(bigCardPath, JSON.stringify({...stCard, data: {...stCard.data, character_book: {entries: bigLoreEntries}}}));
+  const bigRes = await command(cwd, 'inspect', bigCardPath);
+  assert.equal(bigRes.truncated, true);
+  assert.equal(bigRes.lorebookPreview.length, 12);
+  assert.match(bigRes.hint, /--out/u);
+
+  // 2. 传 --lorebook + --out 完整拆包落盘，非空目录无 --force 拒绝，--force 覆写，重叠目录拒绝
+  const outDir = path.join(cwd, 'st-unpacked');
+  const dumped = await command(cwd, 'inspect', stPngPath, '--lorebook', extraLorePath, '--out', outDir);
+  assert.equal(dumped.ok, true);
+  assert.equal(dumped.kind, 'sillytavern');
+  assert.equal(dumped.out, outDir);
+  assert.equal(dumped.counts.lorebook_total, 4);
+  assert.equal(dumped.counts.lorebook_enabled, 3);
+  for (const file of [dumped.files.manifest, dumped.files.cardCore, dumped.files.greetings, dumped.files.lorebookIndex, dumped.files.lorebookDir]) {
+    assert.equal(await exists(file), true, file);
+  }
+
+  const dupOut = await run(cwd, ['play', 'inspect', stPngPath, '--lorebook', extraLorePath, '--out', outDir]);
+  assert.equal(dupOut.code, 2);
+  assert.equal(JSON.parse(dupOut.stderr).stage, 'inspect');
+
+  const forcedOut = await command(cwd, 'inspect', stPngPath, '--lorebook', extraLorePath, '--out', outDir, '--force');
+  assert.equal(forcedOut.ok, true);
+  assert.equal(forcedOut.out, outDir);
+
+  const overlapOut = await run(cwd, ['play', 'inspect', stPngPath, '--out', cwd]);
+  assert.equal(overlapOut.code, 2);
+  assert.equal(JSON.parse(overlapOut.stderr).stage, 'inspect');
+
+  // 3. 基于 inspect 结果提炼干净 spec.json -> sandbox-init -> stage -> commit --pending -> check 0 错误闭环
+  const fastSpec = {
+    标题: dumped.card.name,
+    纪年: {前缀: '河历', 年位数: 4, 月数: 12, 每月天数: 30},
+    开局时间: '河历0412年03月08日',
+    世界概况: {背景概况: '青石镇是一座靠河的旧镇，南面是渡口。'},
+    扮演准则: {基调与文风: '以现场感细节推进叙事。'},
+    开场白: '雨点敲着木窗，林青把热茶推到旅人面前。',
+    初始地点: [
+      {id: '青石镇', 类型: '城镇', 概况: '靠河而建的石板旧镇，南面是渡口。'},
+      {id: '河岸旅店', 上级: '青石镇', 类型: '场所', 概况: '二层木楼，一楼卖茶，二楼留宿。'},
+    ],
+    初始角色: [{
+      id: '林青', 显示名: '林青', 初始所在: '河岸旅店',
+      核心身份: ['旅店掌柜'], 行为准则: ['先给来客奉茶。', '记住熟客的来往船期。'],
+    }],
+    玩家: {模式: '自建', 档案: {姓名: '过客'}},
+    初始场景: {地标: '河岸旅店', 场景: '一楼窗边', 在场: ['林青']},
+  };
+  await fs.writeFile(path.join(cwd, 'fast-spec.json'), JSON.stringify(fastSpec, null, 2));
+  const fastInit = await command(cwd, 'sandbox-init', 'st-fast', '--spec', 'fast-spec.json');
+  assert.equal(fastInit.ok, true);
+  const fastCtx = await command(cwd, 'context', 'st-fast', '--input', '我喝口茶打听卯时的船。', '--json');
+  assert.match(fastCtx.rendered, /河岸旅店/u);
+
+  await fs.writeFile(path.join(cwd, 'fast-narration.txt'), '林青抬眼看了看窗外雨势，说卯时渡口的老船夫照常开船。');
+  const fastStaged = await command(cwd, 'stage', 'st-fast', '--narration-file', 'fast-narration.txt', '--input', '我喝口茶打听卯时的船。');
+  await command(cwd, 'keep-prompt', 'st-fast', '--pending', '--out', fastStaged.promptFile);
+  await fs.writeFile(fastStaged.keepFile, JSON.stringify(keep({
+    地点: {地标: '河岸旅店', 场景: '一楼窗边'},
+    在场: ['林青'],
+    世界扩展: extension({新增地点: [{id: '南渡口', 上级: '青石镇', 类型: '场所', 概况: '每日卯时有渡船离岸。'}]}),
+  })));
+  const fastCommit = await command(cwd, 'commit', 'st-fast', '--pending', '--keep-file', fastStaged.keepFile);
+  assert.equal(fastCommit.ok, true);
+  assert.equal(fastCommit.floor, 1);
+  assert.equal(fastCommit.pendingCleared, true);
+  const fastCheck = await command(cwd, 'check', 'st-fast');
+  assert.equal(fastCheck.summary.错误, 0);
+
+  // 4. 损坏 PNG、非法 JSON、不存在路径与非世界书目录均返回退出码 2 + stage: inspect
+  const badPng = path.join(cwd, 'broken.png');
+  await fs.writeFile(badPng, Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x01]));
+  const badJson = path.join(cwd, 'broken.json');
+  await fs.writeFile(badJson, '{invalid json');
+  const emptyDir = path.join(cwd, 'empty-dir');
+  await fs.mkdir(emptyDir);
+  for (const target of [badPng, badJson, path.join(cwd, 'missing.png'), emptyDir]) {
+    const res = await run(cwd, ['play', 'inspect', target]);
+    assert.equal(res.code, 2, target);
+    const body = JSON.parse(res.stderr);
+    assert.equal(body.ok, false, target);
+    assert.equal(body.stage, 'inspect', target);
+    assert.ok(body.errors.length > 0, target);
+  }
 });

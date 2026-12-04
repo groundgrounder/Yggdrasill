@@ -49,6 +49,24 @@ MVU（正文内联变量更新）和 EJS（世界书嵌入式脚本）是在酒�
 3. 在 SillyTavern 导入角色卡，需安装酒馆助手并在打开聊天时允许启用卡内脚本（若在「设置」中关闭独立记账，另需允许并启用卡内局部正则）。
 4. 新建聊天后，点击第 0 楼下方的「打开开局」引导卡（或顶栏「开局」）进入开局界面，选定方案、时间地点、扮演或自建身份与开场白即可开始（支持按卡保存命名开局预设）。游玩中可点顶栏「本局」切至「世界树」页签只读浏览世界主树、局部关系与角色/条目图鉴（默认迷雾模式零剧透，可在「设置 → 显示 → 窥探命运全貌」二次确认后查看全貌），也可在桌面或手机端随时通过「本局 → 合流导出」一键将当前进度固化为续章或经 AI 提炼导出保留头像的 `.png`/`.json` 衍生新卡。《三国演义》示例卡已内置古风主题「演义丹青」，可在「设置 → 外观」自由切换 4 套内置主题或调整无损正文排版；后台记账默认使用「提示词要求 JSON」以兼容常见接口，可在卡内「设置 → 记账」中单独指定便宜快速的模型。
 
+## 用编程 Agent 直接游玩（零酒馆）
+
+不装 SillyTavern 也能直接用编程 Agent（如 Antigravity、Codex、Claude Code 等）游玩世界树（需 Node.js >= 20）：
+
+1. 一行全局安装 `ygg` 命令行：
+
+   ```bash
+   npm install -g github:groundgrounder/Yggdrasill
+   ```
+
+2. 在专属游玩目录（如 `roleplay/`）安装玩家单包 `ygg-play`（安装时选当前项目目录）：
+
+   ```bash
+   npx skills add groundgrounder/Yggdrasill --skill ygg-play
+   ```
+
+完成后直接对话即可零预设开热生长沙盒、挂载世界树成品卡或世界书目录，或把普通 SillyTavern `.png`/`.json` 角色卡经 `ygg play inspect` 快转为热生长沙盒开玩，并可随时通过 `ygg play export` 固化为标准续章。详见[官方 Skill 按需安装说明](skills/README.md#安装与加载)与 [`ygg play` 命令参考](docs/参考/命令.md#play)。
+
 ## 作者工具
 
 ### Yggdrasill Studio 桌面作者工坊（Windows / macOS / Linux，零 Node.js 运行）与在线体验版

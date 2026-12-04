@@ -46,7 +46,7 @@
 | 世界树·验收 | 第 5.5 层（大型卡推荐）：打包卡只读离线挂载与五维反原作剧本试玩验收 | [`ygg-playtest/SKILL.md`](ygg-playtest/SKILL.md) |
 | 世界树·修订 | 建成后局部改动与跨层小修 | [`ygg-edit/SKILL.md`](ygg-edit/SKILL.md) |
 | 世界树·合流 | 建成后将游玩聊天记录（`.jsonl`）去噪提炼并合流回世界书 | [`ygg-canonize/SKILL.md`](ygg-canonize/SKILL.md) |
-| 世界树·游玩 | 零预设沙盒、既有卡游玩、独立记账和续章导出 | [`ygg-play/SKILL.md`](ygg-play/SKILL.md) |
+| 世界树·游玩 | 零预设热生长沙盒、挂载世界树卡、普通酒馆卡快转、独立记账与导出续章 | [`ygg-play/SKILL.md`](ygg-play/SKILL.md) |
 
 ## 仓库内共享速查页
 
@@ -54,16 +54,32 @@
 
 ## 安装与加载
 
-本仓库的 skill 遵循通用 Agent Skills（`SKILL.md`）格式，模型按各文件的 `description` 触发，也可以直接用 `name`（如 `世界树·统筹`）点名：
+本仓库的 skill 遵循通用 Agent Skills（`SKILL.md`）格式，模型按各文件的 `description` 触发，也可以直接用 `name`（如 `世界树·统筹`、`世界树·游玩`）点名。每个 `ygg-*` skill 目录均可单独安装或复制使用，无跨目录相对路径断链。
 
-- **一句话安装 skill（外部项目目录推荐）**：在支持 Agent Skills 的编程代理环境运行：
+### 按需安装套餐
+
+- **玩家包（推荐装在专属游玩目录，仅装 1 个）**：
+
+  ```sh
+  npx skills add groundgrounder/Yggdrasill --skill ygg-play
+  ```
+
+  安装时选择当前项目目录（例如专属 `roleplay/` 游玩目录），避免污染全局工作区；单个 `ygg-play`（`世界树·游玩`）即可覆盖零预设热生长开局、挂载世界树卡或世界书目录、普通 SillyTavern 角色卡快转热生长沙盒以及 `ygg play export` 导出续章。
+- **轻改与维护包**：已有世界树项目按需单装 `ygg-edit`、`ygg-theme`、`ygg-canonize` 或 `ygg-pack`（例如 `npx skills add groundgrounder/Yggdrasill --skill ygg-edit`）。
+- **大卡作者全套**：
 
   ```sh
   npx skills add groundgrounder/Yggdrasill
   ```
 
-  每个 `ygg-*` skill 目录均可单独安装或复制使用，无跨目录相对路径断链。
+  完整安装后由 `世界树·统筹` 编排分层建卡。
+
+> **合流与导出边界**：`世界树·合流`（`ygg-canonize`）用于将外部 SillyTavern 导出的 `.jsonl` 聊天记录去噪提炼并合流回既有世界书项目；`ygg play export` 用于将本机 `ygg play` 存档（含热生长世界书）直接固化为独立世界书与续章卡面。
+
+### 仓库内自动发现与命令行安装
+
 - **仓库内自动发现**：克隆本仓库后，根目录的 `.agents/skills` 符号链接（指向 `../skills`）供兼容工作区级发现的编程代理自动加载全部十四个官方 skill。
-- **命令行配合**：在克隆的 Yggdrasill 仓库执行 `npm ci && npm link`，即可在任意外部项目目录直接调用 `ygg`；未链接时，可按 `node <世界树仓库>/cli/ygg.mjs <命令>` 调用。
+- **外部新用户一行安装 CLI（推荐）**：在任意终端运行 `npm install -g github:groundgrounder/Yggdrasill`（需 Node.js >= 20），即可全局使用 `ygg` 与 `ygg play`。
+- **源码打包与开发配合**：如需执行 `ygg pack` / `ygg play export --pack` 或参与源码开发，再克隆本仓库并执行 `npm ci && npm link`；未全局链接时，可按 `node <世界树仓库>/cli/ygg.mjs <命令>` 调用。
 
 规范入口见 [`docs/README.md`](../docs/README.md)；字段表见 [`docs/参考/`](../docs/参考/)。作者视图入口见 [`view/README.md`](../view/README.md)：`ygg view` 提供本地图形作者工具与事件/角色位置编辑，与本页的分层作者 skill 配合使用。

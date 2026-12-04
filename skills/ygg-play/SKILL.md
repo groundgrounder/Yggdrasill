@@ -1,19 +1,22 @@
 ---
-name: ygg-play
-description: 用世界树主持交互式角色扮演、从零建立热生长沙盒或挂载世界书和成品卡、管理游玩存档并导出续章。玩家要求开局、继续剧情、查询存档、撤销或固化游玩进度时使用。
+name: 世界树·游玩
+description: 世界树交互式游玩（ygg-play）：用世界树主持角色扮演、从零建立热生长沙盒、挂载世界树卡或快速转换普通 SillyTavern 角色卡开玩、管理存档与导出续章。玩家要求开局、导卡试玩、继续剧情、查询存档、撤销或固化游玩进度时使用。
 ---
 
 # 世界树·游玩
 
-所有命令使用 `ygg play ...`。未全局链接时，用 `node <世界树仓库>/cli/ygg.mjs play ...`。固定本局的工作目录或在每条命令中指定同一个 `--saves-dir <目录>`，并确认正在使用的存档 ID。默认存档目录是当前目录下的 `saves/`，也可设 `YGG_PLAY_SAVES_DIR`。
+所有命令使用 `ygg play ...`。若 `ygg play` 报命令不存在，优先提示玩家运行 `npm install -g github:groundgrounder/Yggdrasill`（或询问玩家本地已克隆的仓库路径后使用 `node <世界树仓库>/cli/ygg.mjs play ...`），**严禁臆猜本地仓库路径**。固定本局的工作目录或在每条命令中指定同一个 `--saves-dir <目录>`，并确认正在使用的存档 ID。默认存档目录是当前目录下的 `saves/`，也可设 `YGG_PLAY_SAVES_DIR`。
 
 ## 零预设开局
 
-先和玩家确认世界背景、开局日期、扮演方式及开场场景。用 [沙盒规格](references/sandbox-spec.md) 写 `spec.json`，执行 `ygg play sandbox-init <saveId> --spec spec.json`。沙盒自动启用热生长。把开场白作为故事起点，读取本局上下文后续写。
+先和玩家确认世界背景、开局日期、扮演方式及开场场景。用 [沙盒规格与普通酒馆卡快转](references/sandbox-spec.md) 写 `spec.json`，执行 `ygg play sandbox-init <saveId> --spec spec.json`。沙盒自动启用热生长。把开场白作为故事起点，读取本局上下文后续写。
 
-## 挂载既有世界书或成品卡
+## 挂载既有世界书、世界树卡或快转普通酒馆卡
 
-执行 `ygg play card-init <saveId> --source <目录或世界树卡文件>`。本地目录默认只读挂载。成品卡支持 JSON 和 PNG，静态解包到存档目录。要允许本局补入新条目，加入 `--living`，本地世界书与可选配置、卡面和外观将复制到存档独立目录。新增条目按目标卡的声明填写。需要覆盖卡面默认选择时，用 `--plan`、`--worldline`、`--time`、`--roleplay` 或 `--player-spec`。无卡面的世界书需要提供有效开局时间或方案。
+拿到外部 `.png`/`.json` 角色卡、独立世界书或项目目录时，先执行 `ygg play inspect <来源>`（附带独立世界书时加 `--lorebook <世界书文件>`；世界书较大或输出截断时加 `--out <saves-dir>/.tmp/inspect-<名称>` 落盘按需读取）：
+
+- **`kind` 为 `yggdrasill-card` 或 `yggdrasill-project`**：向玩家展示可选开局方案、世界线与可扮演角色，经确认后执行 `ygg play card-init <saveId> --source <目录或世界树卡文件>`。本地目录默认只读挂载；成品卡支持 JSON 和 PNG，静态解包到存档目录。要允许本局补入新条目，加入 `--living`，本地世界书与可选配置、卡面和外观将复制到存档独立目录，新增条目按目标卡的声明填写。需要覆盖卡面默认选择时，用 `--plan`、`--worldline`、`--time`、`--roleplay` 或 `--player-spec`。无卡面的世界书需要提供有效开局时间或方案。
+- **`kind` 为 `sillytavern`（普通酒馆卡快转热生长通道）**：按 [沙盒规格与普通酒馆卡快转](references/sandbox-spec.md) 清洗 HTML 状态栏、EJS、`<UpdateVariable>` 与 `{{user}}` / `{{char}}` 宏残片，将角色、世界观、开场白与核心世界书提炼为 `spec.json`，与玩家确认开局日期与扮演方式后执行 `ygg play sandbox-init <saveId> --spec spec.json` 直接开热生长游玩。事后可随时用 `ygg play export` 固化为标准世界树卡；若需完整多期档案与事件树的正式重构，提示改用 `世界树·迁移`。
 
 ## 每轮游玩
 
