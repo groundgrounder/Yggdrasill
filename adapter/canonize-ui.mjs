@@ -410,7 +410,10 @@ export function canonizeDialogNode(controller) {
   }
 
   async function handleExportB() {
-    if (state.busy) return;
+    if (state.busy || state.validationB?.ok !== true) {
+      if (!state.busy) controller.notify('error', '请先确保勾选提案校验通过后再导出新卡。');
+      return {ok: false, code: '合流.校验失败', message: '请先确保勾选提案校验通过后再导出新卡。'};
+    }
     state.busy = true;
     state.errorText = '';
     state.repairSummary = '';
@@ -452,27 +455,36 @@ export function canonizeDialogNode(controller) {
     }
   }
 
+  function markValidationStale() {
+    state.validationB = state.validationB
+      ? {...state.validationB, ok: false, stale: true}
+      : {ok: false, stale: true};
+  }
+
   function renderProposalSelection() {
     if (!state.proposal) return null;
     const box = $('<div>').addClass('ygg-canonize-card').attr('data-ygg-canonize', 'proposal-box');
     const conflicts = state.validationB?.conflicts ?? [];
-    const statusText = state.validationB?.ok
-      ? `校验通过${state.repairRounds ? `（自动补修 ${state.repairRounds} 轮）` : ''} — 可逐项勾选后导出新卡`
-      : `校验未通过（${(state.validationB?.errors?.length ?? 0) + (state.validationB?.dryRunErrors?.length ?? 0)} 处错误）— 请取消勾选出错项或重试`;
+    const errorCount = (state.validationB?.errors?.length ?? 0) + (state.validationB?.dryRunErrors?.length ?? 0);
+    const statusText = state.validationB?.stale
+      ? '勾选已变更，请点击「重新校验勾选」通过后再导出'
+      : state.validationB?.ok
+        ? `校验通过${state.repairRounds ? `（自动补修 ${state.repairRounds} 轮）` : ''} — 可逐项勾选后导出新卡`
+        : `校验未通过（${errorCount} 处错误）— 请取消勾选出错项或重试`;
     box.append($('<div>').addClass('ygg-canonize-banner')
       .attr('data-tone', state.validationB?.ok ? 'ok' : 'warn')
       .text(statusText));
 
-    let itemTotal = 0;
+    let hasSelectedItems = false;
     for (const group of PROPOSAL_GROUPS) {
       const items = Array.isArray(state.proposal[group.key]) ? state.proposal[group.key] : [];
       if (!items.length) continue;
-      itemTotal += items.length;
       const groupWrap = $('<div>').addClass('ygg-canonize-group').append(
         $('<div>').addClass('ygg-canonize-group-title').text(`${group.label}（${items.length}）`),
       );
       items.forEach((item, index) => {
         const checked = state.selection?.[group.key]?.[index] !== false;
+        if (checked) hasSelectedItems = true;
         const conflictText = conflictNoteFor(conflicts, group.idOf(item));
         const input = $('<input>').attr({
           type: 'checkbox',
@@ -485,7 +497,11 @@ export function canonizeDialogNode(controller) {
             if (!state.selection) state.selection = {};
             if (!Array.isArray(state.selection[group.key])) state.selection[group.key] = items.map(() => true);
             state.selection[group.key][index] = Boolean(event?.target?.checked);
-            controller.saveDraft({mode: 'B', proposal: state.proposal, selection: state.selection});
+            markValidationStale();
+            controller.saveDraft({
+              mode: 'B', proposal: state.proposal, selection: state.selection,
+              validationSummary: state.validationB,
+            });
             render();
           });
         const body = $('<div>').addClass('ygg-canonize-item-body').append(
@@ -499,16 +515,20 @@ export function canonizeDialogNode(controller) {
     }
 
     if (state.proposal.新增开局方案 && typeof state.proposal.新增开局方案 === 'object') {
-      itemTotal += 1;
       const plan = state.proposal.新增开局方案;
       const checked = state.selection?.新增开局方案 !== false;
+      if (checked) hasSelectedItems = true;
       const input = $('<input>').attr({type: 'checkbox', 'data-ygg-proposal-group': '新增开局方案'})
         .prop('checked', checked)
         .prop('disabled', state.busy)
         .on('change', event => {
           if (!state.selection) state.selection = {};
           state.selection.新增开局方案 = Boolean(event?.target?.checked);
-          controller.saveDraft({mode: 'B', proposal: state.proposal, selection: state.selection});
+          markValidationStale();
+          controller.saveDraft({
+            mode: 'B', proposal: state.proposal, selection: state.selection,
+            validationSummary: state.validationB,
+          });
           render();
         });
       box.append($('<div>').addClass('ygg-canonize-group').append(
@@ -523,8 +543,9 @@ export function canonizeDialogNode(controller) {
       ));
     }
 
-    if (!itemTotal) {
-      box.append($('<div>').addClass('ygg-hint').text('本次提炼未产出新增角色、档案或事件；如需将当前进度固化为新开局，可勾选下方「附加续章方案」或切换到模式 A。'));
+    if (!hasSelectedItems) {
+      box.append($('<div>').addClass('ygg-hint').attr('data-ygg-canonize', 'no-selection')
+        .text('当前未勾选任何 AI 提炼条目；如需仅固化当前进度为续章，请切换到「极速续章（模式 A）」。'));
     }
 
     if (info.isYggdrasillChat && !state.proposal.新增开局方案) {
@@ -547,7 +568,8 @@ export function canonizeDialogNode(controller) {
         .addClass('menu_button').prop('disabled', state.busy).text('重新校验勾选')
         .on('click', event => { event?.preventDefault?.(); return handleRevalidateB(); }),
       $('<button>').attr({type: 'button', 'data-ygg-action': 'export-b'})
-        .addClass('menu_button ygg-btn-primary').prop('disabled', state.busy).text('生成并下载新卡')
+        .addClass('menu_button ygg-btn-primary')
+        .prop('disabled', state.busy || state.validationB?.ok !== true || !hasSelectedItems).text('生成并下载新卡')
         .on('click', event => { event?.preventDefault?.(); return handleExportB(); }),
     );
     box.append(actions);

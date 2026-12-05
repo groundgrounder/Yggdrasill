@@ -23,8 +23,10 @@ import {buildFaceYaml, parsePngCard, unpackCardFromBuffer} from '../adapter/unpa
 import {createCalendar} from '../core/calendar.mjs';
 import {compileWorldbook} from '../core/catalog.mjs';
 import {applyCommands} from '../core/commands.mjs';
+import {dimensionKeys} from '../core/fields.mjs';
 import {formatAsYaml} from '../core/format-text.mjs';
 import {createProtocol} from '../core/protocol.mjs';
+import {validateCanonizedWorldbook} from '../core/canonize.mjs';
 import {crc32, digestWorldbookEntries, sha256Hex} from '../core/sha256.mjs';
 import {parseYaml} from '../core/yaml.mjs';
 
@@ -574,4 +576,289 @@ test('A6 纯工具函数、脚本零 node:* 与零 crypto.subtle 守卫及响应
   const program = await collectProgram(project);
   assert.ok(program.some(item => item.路径 === 'adapter/canonize-flow.mjs'));
   assert.ok(program.some(item => item.路径 === 'adapter/canonize-ui.mjs'));
+});
+
+test('A1 模式 A 导出净化酒馆宿主字段且头像抓取不降级', async () => {
+  const savedDollar = globalThis.$;
+  globalThis.$ = createDomStub();
+  try {
+    const {catalog, decl, protocol, manifest, bundle, card} = await loadFixtureProject();
+    const played = buildPlayedMessages({protocol, catalog, decl, bundle, manifest});
+    const sampleAvatar = makeSamplePng();
+    const avatarArgs = [], downloads = [];
+    let currentCard = card;
+    const flow = createCanonizeFlow({
+      bundle,
+      manifest,
+      catalog,
+      decl,
+      protocol,
+      messages: () => played.messages,
+      chatId: () => 'chat-host-clean',
+      keeperSettings: () => ({方式: '同一模型', 应答格式: '提示词'}),
+      callKeeper: async () => { throw new Error('模式 A 不得调用模型'); },
+      parseJson,
+      popup: async () => 1,
+      dialogNode: canonizeDialogNode,
+      toastr: {success() {}, warning() {}, error() {}, info() {}},
+      readCurrentCard: () => ({ok: true, card: currentCard, bundle, avatar: currentCard.avatar}),
+      fetchAvatarPng: async value => { avatarArgs.push(value); return sampleAvatar; },
+      downloadFile: (filename, payload, mimeType) => { downloads.push({filename, payload, mimeType}); },
+      storage: createMemoryStorage(),
+    });
+
+    const cleanExport = await flow.exportModeA({format: 'png'});
+    assert.equal(cleanExport.ok, true, cleanExport.message);
+    assert.equal(cleanExport.downgradedFromPng, false);
+    const cleanBytes = downloads.at(-1).payload;
+
+    const hostCard = {
+      ...structuredClone(card),
+      json_data: 'x'.repeat(3 * 1024 * 1024),
+      avatar: 'fixture.png',
+      chat: '旧聊天正文',
+      chat_size: 42,
+      date_added: '2025-01-01',
+      create_date: '2025-01-01',
+      date_last_chat: '2025-01-02',
+      data_size: 1024,
+      talkativeness: '0.5',
+      fav: true,
+      tags: ['酒馆'],
+      shallow_newest_message: 9,
+    };
+    const hostBefore = JSON.stringify(hostCard);
+    currentCard = hostCard;
+    const hostExport = await flow.exportModeA({format: 'png'});
+    assert.equal(hostExport.ok, true, hostExport.message);
+    assert.equal(hostExport.downgradedFromPng, false, '必须正常抓取头像而非降级 JSON');
+    assert.equal(avatarArgs.at(-1), hostCard, '净化前应先以宿主对象抓取头像');
+    const hostBytes = downloads.at(-1).payload;
+    assert.equal(hostBytes.length, cleanBytes.length, '导出体积不得因 json_data 翻倍');
+
+    const unpacked = unpackCardFromBuffer(hostBytes);
+    const allowed = new Set(['spec', 'spec_version', 'name', 'description', 'personality', 'scenario', 'first_mes', 'mes_example', 'data']);
+    for (const key of Object.keys(unpacked.card)) assert.ok(allowed.has(key), `顶层字段 ${key}`);
+    for (const key of ['json_data', 'avatar', 'chat', 'chat_size', 'date_added', 'create_date',
+      'date_last_chat', 'data_size', 'talkativeness', 'fav', 'tags', 'shallow_newest_message'])
+      assert.equal(Object.hasOwn(unpacked.card, key), false, `不得含宿主字段 ${key}`);
+    assert.equal(Object.hasOwn(unpacked.card.data, 'json_data'), false);
+    assert.equal(JSON.stringify(hostCard), hostBefore, '导出不得修改宿主内存对象');
+  } finally {
+    globalThis.$ = savedDollar;
+  }
+});
+
+test('A2 模式 B 新增角色组叠加续章闭环并保留初始能力装备', async () => {
+  const savedDollar = globalThis.$;
+  globalThis.$ = createDomStub();
+  try {
+    const {catalog, decl, protocol, manifest, bundle, card} = await loadFixtureProject();
+    const played = buildPlayedMessages({protocol, catalog, decl, bundle, manifest});
+    const [abilityName, dimension] = Object.entries(decl.ability.维度)[0];
+    const ranks = decl.ladders[dimension.等级], key = dimensionKeys(dimension)[0];
+    const initialAbility = dimension.类型 === '等级映射'
+      ? {[abilityName]: {[key]: ranks[0]}} : {[abilityName]: ranks[0]};
+    const equipmentID = catalog.entries.装备[0].id, equipStatus = decl.variables.词表.装备状态[0];
+    const newGroupID = '栈桥船工', newEventID = '栈桥立约';
+    const proposal = {
+      新增角色组: [{
+        角色组ID: newGroupID, 显示名: '栈桥船工', 初始所在: played.loc, 基本信息: {姓名: '栈桥船工', 出身: '北岸'},
+        初始能力: initialAbility, 初始装备: [{装备ID: equipmentID, 状态: equipStatus, 位置: '随身'}],
+      }],
+      角色档案更新: [],
+      新增事件: [{
+        事件ID: newEventID, 事件标题: '栈桥立约', 事件概要: '与船工在栈桥约定次日清晨启航。',
+        触发时间: {最早: played.day1, 最晚: played.day1}, 地点: [played.loc],
+        核心参与者: [played.presentRole], 分支: [{分支ID: '成约', 分支条件: '双方同意', 分支结果: '约定成立'}],
+      }],
+      事件新增分支: [],
+    };
+    const downloads = [], replies = [JSON.stringify(proposal)];
+    const flow = createCanonizeFlow({
+      bundle,
+      manifest,
+      catalog,
+      decl,
+      protocol,
+      messages: () => played.messages,
+      chatId: () => 'chat-b-continuation',
+      keeperSettings: () => ({方式: '同一模型', 应答格式: '提示词'}),
+      callKeeper: async () => replies.shift(),
+      parseJson,
+      popup: async () => 1,
+      dialogNode: canonizeDialogNode,
+      toastr: {success() {}, warning() {}, error() {}, info() {}},
+      readCurrentCard: () => ({ok: true, card, bundle, avatar: ''}),
+      fetchAvatarPng: async () => null,
+      downloadFile: (filename, payload, mimeType) => { downloads.push({filename, payload, mimeType}); },
+      storage: createMemoryStorage(),
+    });
+
+    const extracted = await flow.runAiExtract({fromFloor: 0, toFloor: 2, includeContinuation: true});
+    assert.equal(extracted.ok, true, extracted.repairPromptSummary);
+    const exported = await flow.exportModeB({
+      proposal: extracted.proposal,
+      selection: extracted.selection,
+      config: {
+        includeContinuation: true, adoptCustomPlayer: true, playAdoptedPlayer: true,
+        cardName: '雾港合流卡', format: 'json',
+      },
+    });
+    assert.equal(exported.ok, true, exported.message);
+    assert.ok(exported.planID, '必须产出续章方案');
+    assert.equal((exported.warnings ?? []).some(message => message.includes('开局须记录全部角色组')), false);
+    assert.equal(downloads.length, 1);
+
+    const unpacked = unpackCardFromBuffer(Buffer.from(downloads[0].payload, 'utf8'));
+    assert.ok(Object.hasOwn(unpacked.bundle.files, `${ROOT}/角色/${newGroupID}/角色组.yaml`));
+    assert.ok(Object.hasOwn(unpacked.bundle.files, `${ROOT}/历史/事件/${newEventID}/事件.txt`));
+    assert.deepEqual(Object.keys(unpacked.bundle.planOpenings), [exported.planID]);
+    const plan = unpacked.bundle.planOpenings[exported.planID];
+    assert.equal(plan.玩家.模式, '扮演');
+    const adoptedGroupID = plan.玩家.扮演角色组;
+    assert.ok(adoptedGroupID, '自建玩家应被收编');
+    assert.ok(Object.hasOwn(unpacked.bundle.files, `${ROOT}/角色/${adoptedGroupID}/角色组.yaml`));
+    const checked = await validateCanonizedWorldbook({
+      files: unpacked.bundle.files, planOpenings: {[exported.planID]: plan},
+      openingSpec: unpacked.bundle.opening, defaults: {开场命令: unpacked.bundle.openingCommands},
+    });
+    assert.ok(checked.ok, checked.repairPromptSummary);
+    assert.equal(checked.dryRunErrors.length, 0);
+    const compiled = await compileWorldbook(ROOT, {fs: createMemFs(unpacked.bundle.files), path: memPath});
+    const next = createProtocol(compiled);
+    const sealed = next.seal({方案: exported.planID, 玩家: plan.玩家});
+    const applied = applyCommands(next, sealed, adaptOpeningCommands(plan.开场命令, sealed.开局.玩家));
+    assert.deepEqual(applied.失败, []);
+    const initialized = applyCommands(next, applied.state, [{确认初始化: {角色组ID: newGroupID}}]);
+    assert.deepEqual(initialized.失败, []);
+    const run = initialized.state.角色[newGroupID];
+    for (const [name, value] of Object.entries(initialAbility)) assert.deepEqual(run[name], value);
+    assert.deepEqual(run.装备, {[equipmentID]: {状态: equipStatus, 位置: '随身'}});
+    assert.equal(next.roleplayBaseline(initialized.state, newGroupID).所在, played.loc);
+  } finally {
+    globalThis.$ = savedDollar;
+  }
+});
+
+test('A3 模式 B 校验未通过与空提案双层拦截及重验恢复', async () => {
+  const savedDollar = globalThis.$;
+  globalThis.$ = createDomStub();
+  try {
+    const {catalog, decl, protocol, manifest, bundle, card} = await loadFixtureProject();
+    const played = buildPlayedMessages({protocol, catalog, decl, bundle, manifest});
+    const goodEvent = {
+      事件ID: '灯下留书', 事件标题: '灯下留书', 事件概要: '临行前留下手记交给同伴。',
+      触发时间: {最早: played.day1, 最晚: played.day1}, 地点: [played.loc],
+      核心参与者: [played.presentRole], 分支: [{分支ID: '留书', 分支条件: '留下手记', 分支结果: '同伴收妥'}],
+    };
+    const secondEvent = {
+      事件ID: '灯下留话', 事件标题: '灯下留话', 事件概要: '临行前把航路叮嘱留给同伴。',
+      触发时间: {最早: played.day1, 最晚: played.day1}, 地点: [played.loc],
+      核心参与者: [played.presentRole], 分支: [{分支ID: '留话', 分支条件: '留下叮嘱', 分支结果: '同伴记下'}],
+    };
+    const badEvent = {
+      事件ID: '永坏事件', 事件概要: '始终缺少触发时间',
+      分支: [{分支ID: '甲', 分支条件: '条件', 分支结果: '结果'}],
+    };
+    const replies = [], downloads = [];
+    const makeFlow = chatId => createCanonizeFlow({
+      bundle,
+      manifest,
+      catalog,
+      decl,
+      protocol,
+      messages: () => played.messages,
+      chatId: () => chatId,
+      keeperSettings: () => ({方式: '同一模型', 应答格式: '提示词'}),
+      callKeeper: async () => replies.shift(),
+      parseJson,
+      popup: async () => 1,
+      dialogNode: canonizeDialogNode,
+      toastr: {success() {}, warning() {}, error() {}, info() {}},
+      readCurrentCard: () => ({ok: true, card, bundle, avatar: ''}),
+      fetchAvatarPng: async () => null,
+      downloadFile: (filename, payload, mimeType) => { downloads.push({filename, payload, mimeType}); },
+      storage: createMemoryStorage(),
+    });
+
+    const flow = makeFlow('chat-guard');
+    const dialog = canonizeDialogNode(flow);
+    findNode(dialog.node, node => node.attrs?.['data-ygg-mode'] === 'B').handlers.click({preventDefault() {}});
+    replies.push(JSON.stringify({
+      新增角色组: [], 角色档案更新: [], 新增事件: [goodEvent, secondEvent, badEvent], 事件新增分支: [],
+    }));
+    replies.push(replies[0], replies[0]);
+    const failed = await dialog.actions.extractModeB();
+    assert.equal(failed.ok, false);
+    assert.equal(dialog.getState().validationB.ok, false);
+    let exportBtn = findNode(dialog.node, node => node.attrs?.['data-ygg-action'] === 'export-b');
+    assert.equal(exportBtn.properties.disabled, true, '校验未通过时导出按钮必须禁用');
+    const refused = await dialog.actions.exportModeB();
+    assert.equal(refused.ok, false);
+    assert.equal(refused.code, '合流.校验失败');
+    assert.equal(downloads.length, 0);
+
+    const empty = await flow.exportModeB({
+      proposal: {}, selection: createDefaultSelection({}), config: {includeContinuation: true, format: 'json'},
+    });
+    assert.equal(empty.ok, false);
+    assert.equal(empty.code, '合流.无选中项');
+    assert.equal(downloads.length, 0, '空提案不得静默退化出卡');
+
+    let selection = dialog.getState().selection;
+    assert.deepEqual(selection.新增事件, [true, true, true]);
+    const badBox = findNode(dialog.node, node => node.tag === '<input>'
+      && node.attrs?.['data-ygg-proposal-group'] === '新增事件' && node.attrs?.['data-ygg-proposal-index'] === '2');
+    badBox.handlers.change({target: {checked: false}});
+    selection = dialog.getState().selection;
+    assert.deepEqual(selection.新增事件, [true, true, false]);
+    assert.equal(dialog.getState().validationB.stale, true);
+    exportBtn = findNode(dialog.node, node => node.attrs?.['data-ygg-action'] === 'export-b');
+    assert.equal(exportBtn.properties.disabled, true, '改动勾选后必须重新校验');
+    const revalidated = await dialog.actions.revalidateModeB();
+    assert.equal(revalidated.ok, true, revalidated.repairPromptSummary);
+    exportBtn = findNode(dialog.node, node => node.attrs?.['data-ygg-action'] === 'export-b');
+    assert.equal(exportBtn.properties.disabled, false);
+
+    // v2：勾选变更后的待重验状态必须随草稿落盘，切屏重建并恢复草稿后仍保持禁用。
+    const secondBox = findNode(dialog.node, node => node.tag === '<input>'
+      && node.attrs?.['data-ygg-proposal-group'] === '新增事件' && node.attrs?.['data-ygg-proposal-index'] === '1');
+    secondBox.handlers.change({target: {checked: false}});
+    assert.equal(dialog.getState().validationB.ok, false);
+    assert.equal(dialog.getState().validationB.stale, true, '取消勾选必须标记待重验');
+    const restored = canonizeDialogNode(flow);
+    const restoreButton = findNode(restored.node, node => node.attrs?.['data-ygg-action'] === 'restore-draft');
+    assert.ok(restoreButton, '重建弹窗应读取草稿并提供恢复入口');
+    restoreButton.handlers.click({preventDefault() {}});
+    assert.equal(restored.getState().validationB.ok, false, '恢复草稿不得带回旧的校验通过状态');
+    assert.equal(restored.getState().validationB.stale, true);
+    let restoredExportBtn = findNode(restored.node, node => node.attrs?.['data-ygg-action'] === 'export-b');
+    assert.equal(restoredExportBtn.properties.disabled, true, '仍有勾选条目时也必须因待重验禁用导出');
+    const secondBoxAgain = findNode(restored.node, node => node.tag === '<input>'
+      && node.attrs?.['data-ygg-proposal-group'] === '新增事件' && node.attrs?.['data-ygg-proposal-index'] === '1');
+    secondBoxAgain.handlers.change({target: {checked: true}});
+    const restoredValidation = await restored.actions.revalidateModeB();
+    assert.equal(restoredValidation.ok, true, restoredValidation.repairPromptSummary);
+    const exported = await restored.actions.exportModeB();
+    assert.equal(exported.ok, true, exported.message);
+    assert.equal(downloads.length, 1);
+    const unpacked = unpackCardFromBuffer(Buffer.from(downloads[0].payload, 'utf8'));
+    assert.ok(Object.hasOwn(unpacked.bundle.files, `${ROOT}/历史/事件/${goodEvent.事件ID}/事件.txt`));
+    assert.equal(Object.hasOwn(unpacked.bundle.files, `${ROOT}/历史/事件/${badEvent.事件ID}/事件.txt`), false);
+
+    const emptyDialog = canonizeDialogNode(makeFlow('chat-empty'));
+    findNode(emptyDialog.node, node => node.attrs?.['data-ygg-mode'] === 'B').handlers.click({preventDefault() {}});
+    replies.push('{}');
+    const emptyExtracted = await emptyDialog.actions.extractModeB();
+    assert.equal(emptyExtracted.ok, true);
+    exportBtn = findNode(emptyDialog.node, node => node.attrs?.['data-ygg-action'] === 'export-b');
+    assert.equal(exportBtn.properties.disabled, true, '无勾选条目时导出按钮必须禁用');
+    const emptyRefused = await emptyDialog.actions.exportModeB();
+    assert.equal(emptyRefused.ok, false);
+    assert.equal(emptyRefused.code, '合流.无选中项');
+    assert.equal(downloads.length, 1);
+  } finally {
+    globalThis.$ = savedDollar;
+  }
 });
