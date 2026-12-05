@@ -11,16 +11,17 @@ import {compileWorldbook} from '../core/catalog.mjs';
 import {FIXED_ROOTS} from '../core/contract.mjs';
 import {buildPlayBookkeeperPrompt, buildPlayContext, commitPlayTurn, DEFAULT_SANDBOX_FILES,
   exportPlayToCanon, formatPlayCast, initCardSession, initSandboxSession, inspectPlayCast,
-  rollbackPlaySession, summarizePlayState} from '../core/play.mjs';
+  normalizePlayPreferences, rollbackPlaySession, summarizePlayState, updatePlayPreferences} from '../core/play.mjs';
 import {parseYaml} from '../core/yaml.mjs';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const actions = {
   inspect: {values: ['lorebook', 'out'], flags: ['force'],
     usage: '<来源目录或卡片文件> [--lorebook <世界书文件>] [--out <输出目录>] [--force]'},
-  'sandbox-init': {required: ['spec'], flags: ['force'], usage: '<saveId> --spec <spec.json> [--force]'},
-  'card-init': {required: ['source'], values: ['plan', 'worldline', 'time', 'roleplay', 'player-spec'], flags: ['living', 'force'],
-    usage: '<saveId> --source <目录或成品卡> [--plan <ID>] [--worldline <ID>] [--time <纪年>] [--roleplay <角色组ID>] [--player-spec <json>] [--living] [--force]'},
+  'sandbox-init': {required: ['spec'], values: ['prefs'], flags: ['force'],
+    usage: '<saveId> --spec <spec.json> [--prefs <json或文件>] [--force]'},
+  'card-init': {required: ['source'], values: ['plan', 'worldline', 'time', 'roleplay', 'player-spec', 'prefs'], flags: ['living', 'force'],
+    usage: '<saveId> --source <目录或成品卡> [--plan <ID>] [--worldline <ID>] [--time <纪年>] [--roleplay <角色组ID>] [--player-spec <json>] [--prefs <json或文件>] [--living] [--force]'},
   context: {values: ['input', 'input-file'], flags: ['json'], usage: '<saveId> [--input <文本> | --input-file <文件>] [--json]'},
   stage: {values: ['narration-file', 'input', 'input-file'], flags: ['force', 'clear'],
     usage: '<saveId> (--narration-file <文件> [--input <文本> | --input-file <文件>] [--force] | --clear)'},
@@ -30,6 +31,11 @@ const actions = {
     usage: '<saveId> (--narration-file <文件> [--input-file <文件>] | --pending) --keep-file <文件> [--allow-partial]'},
   status: {usage: '<saveId>'},
   cast: {values: ['role'], flags: ['present', 'json'], usage: '<saveId> [--role <角色ID或显示名>] [--present] [--json]'},
+  config: {
+    values: ['options', 'style', 'style-preset', 'pov', 'length', 'narrator', 'narrator-name', 'narrator-role', 'narrator-traits', 'narrator-voice', 'prefs'],
+    flags: ['clear-style', 'clear-narrator'],
+    usage: '<saveId> [--options on|off] [--style <文本>] [--style-preset <预设>] [--pov <人称>] [--length <篇幅>] [--clear-style] [--narrator on|off] [--narrator-name <称呼>] [--narrator-role <身份>] [--narrator-traits <性格立场>] [--narrator-voice <口吻>] [--clear-narrator] [--prefs <json或文件>]',
+  },
   undo: {values: ['to'], usage: '<saveId> [--to <楼层号>]'},
   check: {usage: '<saveId>'},
   list: {usage: ''},
@@ -556,6 +562,31 @@ async function inspectSource(rawSource, flags, io, store) {
   }
 }
 
+function parseToggle(flagName, raw) {
+  const value = String(raw ?? '').trim().toLowerCase();
+  if (value === 'on' || value === 'true') return true;
+  if (value === 'off' || value === 'false') return false;
+  throw Object.assign(new Error(`参数 --${flagName} 仅接受 on / off / true / false`), {
+    result: {ok: false, stage: 'preferences', errors: [`参数 --${flagName} 仅接受 on / off / true / false`]},
+  });
+}
+
+async function readPrefsArg(raw, readJson) {
+  const value = raw.trim();
+  try {
+    return value.startsWith('{') ? JSON.parse(value) : await readJson(value);
+  } catch (error) {
+    throw Object.assign(new Error(`无法解析 --prefs：${error.message}`), {
+      result: {ok: false, stage: 'preferences', errors: [`无法解析 --prefs：${error.message}`]},
+    });
+  }
+}
+
+const CONFIG_MOD_FLAGS = [
+  'options', 'style', 'style-preset', 'pov', 'length', 'clear-style',
+  'narrator', 'narrator-name', 'narrator-role', 'narrator-traits', 'narrator-voice', 'clear-narrator', 'prefs',
+];
+
 async function runAction(action, saveId, flags, io) {
   const {cwd, env, stdout, stderr, fs, path} = io;
   const store = storage(fs, path);
@@ -636,6 +667,7 @@ async function runAction(action, saveId, flags, io) {
       const value = flags['player-spec'].trim();
       sealOptions.玩家 = value.startsWith('{') ? JSON.parse(value) : await readJson(value);
     }
+    const preferences = flags.prefs ? await readPrefsArg(flags.prefs, readJson) : undefined;
     await fs.mkdir(saves, {recursive: true});
     return store.lock(saveDir, async () => {
       const result = await store.stageDirectory(saveDir, {force: flags.force}, async root => {
@@ -644,9 +676,9 @@ async function runAction(action, saveId, flags, io) {
         else if (!sandbox && !directory) await unpackCard(source, root, {force: true, fs, path});
         const files = sandbox ? null : await store.readProject(ownWorldbook ? root : project,
           ownWorldbook ? path.join(root, '世界书') : mounted);
-        const result = sandbox ? await initSandboxSession({...spec, saveId}, {defaults})
+        const result = sandbox ? await initSandboxSession({...spec, saveId}, {defaults, preferences})
           : await initCardSession({files, title: directory && !files['卡面.yaml'] ? path.basename(project) : undefined,
-            saveId, living: Boolean(flags.living), sealOptions});
+            saveId, living: Boolean(flags.living), sealOptions, preferences});
         if (!result.ok) throw Object.assign(new Error('开局失败'), {result});
         result.session.worldbookDir = ownWorldbook ? path.join(saveDir, '世界书') : await fs.realpath(mounted);
         result.session.projectDir = ownWorldbook ? saveDir : await fs.realpath(project);
@@ -683,6 +715,81 @@ async function runAction(action, saveId, flags, io) {
       const pendingNotice = pending ? `\n（提示：当前存在未结算暂存楼层第 ${pending.pendingFloor} 楼，以上为已落档状态）` : '';
       stdout.write(`${formatPlayCast(result)}${pendingNotice}\n`);
       return 0;
+    }
+    if (action === 'config') {
+      const hasModification = CONFIG_MOD_FLAGS.some(key => Object.hasOwn(flags, key));
+      if (!hasModification) {
+        return emit({ok: true, saveId, updated: false, preferences: normalizePlayPreferences(session.preferences)});
+      }
+      const hasStyleFlag = ['style', 'style-preset', 'pov', 'length'].some(key => Object.hasOwn(flags, key));
+      const hasNarratorFieldFlag = ['narrator-name', 'narrator-role', 'narrator-traits', 'narrator-voice'].some(key => Object.hasOwn(flags, key));
+      const hasNarratorFlag = Object.hasOwn(flags, 'narrator') || hasNarratorFieldFlag;
+      if (flags['clear-style'] && hasStyleFlag) {
+        return reject({ok: false, stage: 'preferences', errors: ['--clear-style 不能与 --style、--style-preset、--pov 或 --length 同时使用']});
+      }
+      if (flags['clear-narrator'] && hasNarratorFlag) {
+        return reject({ok: false, stage: 'preferences', errors: ['--clear-narrator 不能与 --narrator 或 --narrator-* 参数同时使用']});
+      }
+      let basePatch = {};
+      if (flags.prefs) {
+        const parsedPrefs = await readPrefsArg(flags.prefs, readJson);
+        if (!parsedPrefs || typeof parsedPrefs !== 'object' || Array.isArray(parsedPrefs)) {
+          return reject({ok: false, stage: 'preferences', errors: ['--prefs 须为 JSON 对象']});
+        }
+        basePatch = {...parsedPrefs};
+      }
+      if (flags['clear-style'] && Object.hasOwn(basePatch, 'style') && basePatch.style !== undefined && basePatch.style !== null) {
+        return reject({ok: false, stage: 'preferences', errors: ['--clear-style 不能与 --prefs 中的 style 同时使用']});
+      }
+      if (flags['clear-narrator'] && Object.hasOwn(basePatch, 'narratorPersona') && basePatch.narratorPersona !== undefined && basePatch.narratorPersona !== null) {
+        return reject({ok: false, stage: 'preferences', errors: ['--clear-narrator 不能与 --prefs 中的 narratorPersona 同时使用']});
+      }
+      if (Object.hasOwn(flags, 'options')) basePatch.turnOptions = parseToggle('options', flags.options);
+      if (flags['clear-style']) {
+        basePatch.clearStyle = true;
+        delete basePatch.style;
+      } else if (hasStyleFlag) {
+        let stylePatch = {};
+        if (Object.hasOwn(basePatch, 'style') && basePatch.style !== undefined) {
+          if (basePatch.style === null) {
+            return reject({ok: false, stage: 'preferences', errors: ['--prefs 中的 style: null 不能与 --style 相关参数同时使用']});
+          }
+          if (typeof basePatch.style === 'string') stylePatch = {custom: basePatch.style};
+          else if (typeof basePatch.style === 'object' && !Array.isArray(basePatch.style)) stylePatch = {...basePatch.style};
+          else return reject({ok: false, stage: 'preferences', errors: ['游玩偏好 style 须为对象或字符串']});
+        }
+        if (Object.hasOwn(flags, 'style-preset')) stylePatch.preset = flags['style-preset'];
+        if (Object.hasOwn(flags, 'style')) stylePatch.custom = flags.style;
+        if (Object.hasOwn(flags, 'pov')) stylePatch.pov = flags.pov;
+        if (Object.hasOwn(flags, 'length')) stylePatch.length = flags.length;
+        basePatch.style = stylePatch;
+      }
+      if (flags['clear-narrator']) {
+        basePatch.clearNarrator = true;
+        delete basePatch.narratorPersona;
+      } else if (hasNarratorFlag) {
+        let narratorPatch = {};
+        if (Object.hasOwn(basePatch, 'narratorPersona') && basePatch.narratorPersona !== undefined) {
+          if (basePatch.narratorPersona === null) {
+            return reject({ok: false, stage: 'preferences', errors: ['--prefs 中的 narratorPersona: null 不能与 --narrator 相关参数同时使用']});
+          }
+          if (typeof basePatch.narratorPersona !== 'object' || Array.isArray(basePatch.narratorPersona)) {
+            return reject({ok: false, stage: 'preferences', errors: ['游玩偏好 narratorPersona 须为对象']});
+          }
+          narratorPatch = {...basePatch.narratorPersona};
+        }
+        if (Object.hasOwn(flags, 'narrator-name')) narratorPatch.name = flags['narrator-name'];
+        if (Object.hasOwn(flags, 'narrator-role')) narratorPatch.role = flags['narrator-role'];
+        if (Object.hasOwn(flags, 'narrator-traits')) narratorPatch.traits = flags['narrator-traits'];
+        if (Object.hasOwn(flags, 'narrator-voice')) narratorPatch.voice = flags['narrator-voice'];
+        if (Object.hasOwn(flags, 'narrator')) narratorPatch.enabled = parseToggle('narrator', flags.narrator);
+        else if (hasNarratorFieldFlag) narratorPatch.enabled = true;
+        basePatch.narratorPersona = narratorPatch;
+      }
+      const updated = updatePlayPreferences(session, basePatch);
+      if (!updated.ok) return reject(updated);
+      await store.writeAtomic(path.join(saveDir, 'session.json'), json(updated.session));
+      return emit({ok: true, saveId, updated: true, preferences: updated.preferences});
     }
     if (action === 'check') {
       const check = await checkWorldbook(session.worldbookDir, {sampling: true, fs, path});
@@ -783,8 +890,10 @@ async function runAction(action, saveId, flags, io) {
     }
     const input = flags.pending ? await fs.readFile(pending.inputFile, 'utf8') : flags.input ?? await readOptional(flags['input-file']);
     if (action === 'context') {
-      const {rendered, audit} = await buildPlayContext({files, state, input, templates: await loadTemplates(fs), recentMessages: (await readChat()).slice(-12)});
-      if (flags.json) return emit({saveId, floor: session.currentFloor, rendered, audit});
+      const preferences = normalizePlayPreferences(session.preferences);
+      const {rendered, audit} = await buildPlayContext({files, state, input, templates: await loadTemplates(fs),
+        recentMessages: (await readChat()).slice(-12), preferences});
+      if (flags.json) return emit({saveId, floor: session.currentFloor, preferences, rendered, audit});
       stdout.write(`${rendered}\n`);
       return 0;
     }
@@ -796,7 +905,7 @@ async function runAction(action, saveId, flags, io) {
           ? formatLastErrorHint(pending.lastError)
           : '';
       const prompt = {saveId, floor: session.currentFloor, ...await buildPlayBookkeeperPrompt({files, state, input,
-        narration, hint, living: session.living})};
+        narration, hint, living: session.living, preferences: session.preferences})};
       if (!flags.out) return emit(prompt);
       const out = path.resolve(cwd, flags.out);
       const reserved = ['世界书', 'floors', 'session.json', 'state.json', 'chat.jsonl', '卡面.yaml', 'yggdrasill.yaml', '外观'];

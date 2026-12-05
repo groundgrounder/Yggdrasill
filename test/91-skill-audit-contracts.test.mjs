@@ -965,11 +965,17 @@ test('十四个官方 Skill 均可发现，交互式游玩 Skill 自包含', asy
   assert.deepEqual((await fs.readdir(path.join(play, 'references'))).sort(), refs);
   const entry = await fs.readFile(path.join(play, 'SKILL.md'), 'utf8');
   assert.match(entry, /^---\nname: ygg-play\ndescription: [^\n]*世界树·游玩[^\n]*\n---/u);
-  for (const action of ['inspect', 'sandbox-init', 'card-init', 'context', 'stage', 'list', 'status', 'cast', 'undo', 'check', 'export']) {
+  for (const action of ['inspect', 'sandbox-init', 'card-init', 'context', 'stage', 'list', 'status', 'cast', 'config', 'undo', 'check', 'export']) {
     assert.ok(entry.includes(`ygg play ${action}`), action);
   }
   assert.match(entry, /ygg play cast <saveId>[^\n]*严格零剧透/u);
+  assert.match(entry, /ygg play config <saveId>/u);
   assert.match(entry, /平时正文不附状态栏/u);
+  assert.match(entry, /文风、人称与篇幅/u);
+  assert.match(entry, /是否启用旁白角色/u);
+  assert.match(entry, /结尾行动选项/u);
+  assert.match(entry, /优先调用宿主原生提问交互工具/u);
+  assert.match(entry, /绝不写入\s*`draft\.txt`\s*与存档/u);
   assert.ok(entry.includes('ygg-bookkeeper'));
   assert.ok(entry.includes('npm install -g github:groundgrounder/Yggdrasill'));
   assert.ok(entry.includes('node <世界树仓库>/cli/ygg.mjs play'));
@@ -986,10 +992,17 @@ test('十四个官方 Skill 均可发现，交互式游玩 Skill 自包含', asy
   assert.match(entry, /严禁续写剧情/u);
   assert.match(entry, /原样输出[^\n]*`落档回执`/u);
   assert.match(entry, /（已落档 · 第 \d+ 楼 · [^·\n]+ · [^·\n]+·[^·\n]+/u);
+  const narrativeRules = await fs.readFile(path.join(play, 'references/narrative-rules.md'), 'utf8');
+  assert.doesNotMatch(narrativeRules, /将设定写进行动与对话/u, 'narrative-rules.md 不得残留旧版“将设定写进行动与对话”');
+  for (const needle of ['当下欲求', '对玩家的实时判断', '当下身心状态', '背景信息三分法', '超验隔离', '严守防剧透', '玩家主权']) {
+    assert.ok(narrativeRules.includes(needle), `narrative-rules.md 缺少关键契约：${needle}`);
+  }
   const sandboxSpec = await fs.readFile(path.join(play, 'references/sandbox-spec.md'), 'utf8');
   for (const key of ['发色发型', '瞳色', '体型', '特征']) {
     assert.ok(sandboxSpec.includes(key), `sandbox-spec.md 缺少稳定体貌子键：${key}`);
   }
+  assert.ok(sandboxSpec.includes('游玩偏好'), 'sandbox-spec.md 缺少 游玩偏好 说明');
+  assert.match(sandboxSpec, /游玩偏好[^\n]*session\.json[^\n]*不写入\s*`世界书\/`/u);
   assert.match(sandboxSpec, /稳定体貌[^\n]*发色发型[^\n]*瞳色[^\n]*体型[^\n]*特征/u);
   assert.match(sandboxSpec, /自定义技能[^\n]*省略[^\n]*空数组/u);
   assert.match(sandboxSpec, /从普通 SillyTavern 角色卡快速提炼规格/u);
@@ -999,6 +1012,8 @@ test('十四个官方 Skill 均可发现，交互式游玩 Skill 自包含', asy
   const bookkeeper = await fs.readFile(path.join(play, 'references/bookkeeper-agent.md'), 'utf8');
   assert.ok(bookkeeper.includes('ygg play keep-prompt <saveId> --pending --out <promptFile>'));
   assert.ok(bookkeeper.includes('ygg play commit <saveId> --pending --keep-file <keepFile>'));
+  assert.match(bookkeeper, /旁白角色隔离/u);
+  assert.match(bookkeeper, /超验旁白角色[^\n]*新增角色[^\n]*在场[^\n]*新情况[^\n]*动态伏笔/u);
   assert.match(bookkeeper, /内置通用子代理/u);
   assert.match(bookkeeper, /严禁.*\.agents\/agents\//u);
   assert.match(bookkeeper, /严禁.*define_subagent/u);

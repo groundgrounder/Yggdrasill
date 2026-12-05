@@ -192,6 +192,242 @@ export const DEFAULT_PLAY_TEMPLATES = Object.freeze({
 `,
 });
 
+export const DEFAULT_PLAY_PREFERENCES = Object.freeze({
+  turnOptions: true,
+  style: Object.freeze({
+    preset: '',
+    custom: '',
+    pov: '',
+    length: '',
+  }),
+  narratorPersona: Object.freeze({
+    enabled: false,
+    name: '',
+    role: '',
+    traits: '',
+    voice: '',
+  }),
+});
+
+const PREF_TOP_KEYS = new Set(['turnOptions', 'style', 'narratorPersona']);
+const PREF_PATCH_KEYS = new Set(['turnOptions', 'style', 'narratorPersona', 'clearStyle', 'clearNarrator']);
+const STYLE_KEYS = ['preset', 'custom', 'pov', 'length'];
+const NARRATOR_TEXT_KEYS = ['name', 'role', 'traits', 'voice'];
+const NARRATOR_KEYS = new Set(['enabled', ...NARRATOR_TEXT_KEYS]);
+
+function defaultPreferencesCopy() {
+  return {
+    turnOptions: DEFAULT_PLAY_PREFERENCES.turnOptions,
+    style: {...DEFAULT_PLAY_PREFERENCES.style},
+    narratorPersona: {...DEFAULT_PLAY_PREFERENCES.narratorPersona},
+  };
+}
+
+function readPrefString(value, label) {
+  if (typeof value !== 'string') fail('preferences', [`${label} 须为字符串`]);
+  return value.trim();
+}
+
+export function normalizePlayPreferences(raw = null) {
+  if (raw === null || raw === undefined) return defaultPreferencesCopy();
+  if (!isMap(raw)) fail('preferences', ['游玩偏好须为映射对象']);
+  for (const key of Object.keys(raw)) {
+    if (!PREF_TOP_KEYS.has(key)) fail('preferences', [`未知游玩偏好字段：${key}`]);
+  }
+  let turnOptions = DEFAULT_PLAY_PREFERENCES.turnOptions;
+  if (has(raw, 'turnOptions') && raw.turnOptions !== undefined) {
+    if (typeof raw.turnOptions !== 'boolean') fail('preferences', ['游玩偏好 turnOptions 须为布尔值']);
+    turnOptions = raw.turnOptions;
+  }
+
+  const style = {...DEFAULT_PLAY_PREFERENCES.style};
+  if (has(raw, 'style') && raw.style !== undefined) {
+    if (typeof raw.style === 'string') {
+      style.custom = raw.style.trim();
+    } else if (isMap(raw.style)) {
+      for (const key of Object.keys(raw.style)) {
+        if (!STYLE_KEYS.includes(key)) fail('preferences', [`未知文风偏好字段：style.${key}`]);
+      }
+      for (const key of STYLE_KEYS) {
+        if (has(raw.style, key) && raw.style[key] !== undefined) {
+          style[key] = readPrefString(raw.style[key], `文风偏好 style.${key}`);
+        }
+      }
+    } else {
+      fail('preferences', ['游玩偏好 style 须为对象或字符串']);
+    }
+  }
+
+  const narratorPersona = {...DEFAULT_PLAY_PREFERENCES.narratorPersona};
+  if (has(raw, 'narratorPersona') && raw.narratorPersona !== undefined) {
+    if (!isMap(raw.narratorPersona)) fail('preferences', ['游玩偏好 narratorPersona 须为对象']);
+    for (const key of Object.keys(raw.narratorPersona)) {
+      if (!NARRATOR_KEYS.has(key)) fail('preferences', [`未知旁白角色字段：narratorPersona.${key}`]);
+    }
+    for (const key of NARRATOR_TEXT_KEYS) {
+      if (has(raw.narratorPersona, key) && raw.narratorPersona[key] !== undefined) {
+        narratorPersona[key] = readPrefString(raw.narratorPersona[key], `旁白角色 narratorPersona.${key}`);
+      }
+    }
+    if (has(raw.narratorPersona, 'enabled') && raw.narratorPersona.enabled !== undefined) {
+      if (typeof raw.narratorPersona.enabled !== 'boolean') {
+        fail('preferences', ['旁白角色 narratorPersona.enabled 须为布尔值']);
+      }
+      narratorPersona.enabled = raw.narratorPersona.enabled;
+    } else {
+      narratorPersona.enabled = NARRATOR_TEXT_KEYS.some(key => Boolean(narratorPersona[key]));
+    }
+  }
+
+  return {turnOptions, style, narratorPersona};
+}
+
+export function updatePlayPreferences(session, patch, {nowIso} = {}) {
+  try {
+    if (!isMap(session)) fail('preferences', ['session 须为映射对象']);
+    if (!isMap(patch)) fail('preferences', ['游玩偏好更新补丁须为映射对象']);
+    for (const key of Object.keys(patch)) {
+      if (!PREF_PATCH_KEYS.has(key)) fail('preferences', [`未知游玩偏好更新字段：${key}`]);
+    }
+    if (has(patch, 'clearStyle') && patch.clearStyle !== undefined && typeof patch.clearStyle !== 'boolean') {
+      fail('preferences', ['clearStyle 须为布尔值']);
+    }
+    if (has(patch, 'clearNarrator') && patch.clearNarrator !== undefined && typeof patch.clearNarrator !== 'boolean') {
+      fail('preferences', ['clearNarrator 须为布尔值']);
+    }
+    if (patch.clearStyle === true && has(patch, 'style') && patch.style !== undefined && patch.style !== null) {
+      fail('preferences', ['clearStyle 不能与 style 同时指定']);
+    }
+    if (patch.clearNarrator === true && has(patch, 'narratorPersona') && patch.narratorPersona !== undefined && patch.narratorPersona !== null) {
+      fail('preferences', ['clearNarrator 不能与 narratorPersona 同时指定']);
+    }
+
+    const base = normalizePlayPreferences(session.preferences);
+    let nextTurnOptions = base.turnOptions;
+    if (has(patch, 'turnOptions') && patch.turnOptions !== undefined) {
+      if (typeof patch.turnOptions !== 'boolean') fail('preferences', ['游玩偏好 turnOptions 须为布尔值']);
+      nextTurnOptions = patch.turnOptions;
+    }
+
+    let nextStyle = {...base.style};
+    if (patch.clearStyle === true || (has(patch, 'style') && patch.style === null)) {
+      nextStyle = {...DEFAULT_PLAY_PREFERENCES.style};
+    } else if (has(patch, 'style') && patch.style !== undefined) {
+      if (typeof patch.style === 'string') {
+        nextStyle.custom = patch.style.trim();
+      } else if (isMap(patch.style)) {
+        for (const key of Object.keys(patch.style)) {
+          if (!STYLE_KEYS.includes(key)) fail('preferences', [`未知文风偏好字段：style.${key}`]);
+        }
+        for (const key of STYLE_KEYS) {
+          if (has(patch.style, key) && patch.style[key] !== undefined) {
+            nextStyle[key] = readPrefString(patch.style[key], `文风偏好 style.${key}`);
+          }
+        }
+      } else {
+        fail('preferences', ['游玩偏好 style 须为对象、字符串或 null']);
+      }
+    }
+
+    let nextNarrator = {...base.narratorPersona};
+    if (patch.clearNarrator === true || (has(patch, 'narratorPersona') && patch.narratorPersona === null)) {
+      nextNarrator = {...DEFAULT_PLAY_PREFERENCES.narratorPersona};
+    } else if (has(patch, 'narratorPersona') && patch.narratorPersona !== undefined) {
+      if (!isMap(patch.narratorPersona)) fail('preferences', ['游玩偏好 narratorPersona 须为对象或 null']);
+      for (const key of Object.keys(patch.narratorPersona)) {
+        if (!NARRATOR_KEYS.has(key)) fail('preferences', [`未知旁白角色字段：narratorPersona.${key}`]);
+      }
+      let hasNonEmptyText = false;
+      for (const key of NARRATOR_TEXT_KEYS) {
+        if (has(patch.narratorPersona, key) && patch.narratorPersona[key] !== undefined) {
+          nextNarrator[key] = readPrefString(patch.narratorPersona[key], `旁白角色 narratorPersona.${key}`);
+          if (nextNarrator[key]) hasNonEmptyText = true;
+        }
+      }
+      if (has(patch.narratorPersona, 'enabled') && patch.narratorPersona.enabled !== undefined) {
+        if (typeof patch.narratorPersona.enabled !== 'boolean') {
+          fail('preferences', ['旁白角色 narratorPersona.enabled 须为布尔值']);
+        }
+        nextNarrator.enabled = patch.narratorPersona.enabled;
+      } else if (hasNonEmptyText) {
+        nextNarrator.enabled = true;
+      }
+    }
+
+    const nextPrefs = normalizePlayPreferences({
+      turnOptions: nextTurnOptions,
+      style: nextStyle,
+      narratorPersona: nextNarrator,
+    });
+    return {
+      ok: true,
+      session: {...session, preferences: nextPrefs, updatedAt: timestamp(nowIso)},
+      preferences: nextPrefs,
+    };
+  } catch (error) {
+    return fromError('preferences', error);
+  }
+}
+
+export function formatPlayPreferencesBlock(preferences = null) {
+  const prefs = normalizePlayPreferences(preferences);
+  const styleParts = [
+    prefs.style.preset ? `预设：${prefs.style.preset}` : '',
+    prefs.style.custom ? `要求：${prefs.style.custom}` : '',
+    prefs.style.pov ? `人称：${prefs.style.pov}` : '',
+    prefs.style.length ? `篇幅：${prefs.style.length}` : '',
+  ].filter(Boolean);
+  const styleLine = styleParts.length
+    ? `- 文风与节奏：${styleParts.join('；')}。正文在句式节奏、对话占比与描写重心上贴合上述风格。`
+    : '- 文风与节奏：沿用本卡既有文风与自然节奏。';
+  const optionsLine = prefs.turnOptions
+    ? '- 结尾行动选项：已开启（由场外交互提供行动参考，正文保持纯净、NPC 不充当选项菜单）。'
+    : '- 结尾行动选项：已关闭（输出纯净正文后直接结束本轮）。';
+
+  let narratorLines;
+  if (prefs.narratorPersona.enabled) {
+    const personaParts = [
+      prefs.narratorPersona.name ? `称呼：${prefs.narratorPersona.name}` : '',
+      prefs.narratorPersona.role ? `身份：${prefs.narratorPersona.role}` : '',
+      prefs.narratorPersona.traits ? `性格立场：${prefs.narratorPersona.traits}` : '',
+      prefs.narratorPersona.voice ? `口吻：${prefs.narratorPersona.voice}` : '',
+    ].filter(Boolean);
+    const personaDesc = personaParts.length ? personaParts.join('；') : '已启用自定义旁白人设';
+    narratorLines = [
+      `- 旁白角色：已启用（${personaDesc}）。`,
+      '  - 超验讲述：旁白角色为超验讲述者，可用该人设口吻讲述场景、交代必知背景、适度点评，并在玩家主动搭话时作元叙事回应。',
+      '  - 物理隔离：世界内人物无法感知旁白角色，旁白角色不干预世界物理事实。',
+      '  - 严守边界：依然严守防剧透（不泄未揭示伏笔、候选事件或人物未公开的私心）与玩家主权。',
+    ];
+  } else {
+    narratorLines = ['- 旁白角色：未启用（使用常规客观旁白）。'];
+  }
+
+  return [
+    '## 游玩叙事与本局偏好',
+    '',
+    '### 人物心智与背景分工',
+    '- 在场人物发言与行动从此刻的心理模型出发（当下欲求、对玩家的实时判断、当下身心状态），每一句台词都服务于他自己的目的（试探、讲条件、套话、敷衍、辩解、施压、宣泄或推进自身安排），说完做完按自身节奏顺势往下走，让画面自然停在有张力的现场状态。',
+    '- 当下必知的背景与常识由旁白直白、简练交代；应隐瞒的底细、未揭示伏笔及与当下无关的设定细节留白不入正文。',
+    '',
+    '### 当前偏好状态',
+    styleLine,
+    optionsLine,
+    ...narratorLines,
+  ].join('\n');
+}
+
+function formatNarratorIsolationBlock(narratorPersona) {
+  const label = narratorPersona.name || '未命名旁白角色';
+  const roleNote = narratorPersona.role ? `（身份：${narratorPersona.role}）` : '';
+  return [
+    '## 旁白角色隔离',
+    `本局启用了超验/场外旁白角色：${label}${roleNote}。`,
+    '- 该旁白角色的叙述腔调、点评吐槽，以及玩家与旁白角色之间的元叙事搭话，均非世界内人物与事实。',
+    '- 严禁将该旁白角色作为新增角色建档，严禁写入在场或所在，严禁将旁白互动记入新情况、动态伏笔或角色关系变化。',
+  ].join('\n');
+}
+
 const projectRoot = '/项目';
 const worldbookRoot = `${projectRoot}/世界书`;
 const worldbookFile = file => `世界书/${file}`;
@@ -363,7 +599,7 @@ export function buildLivingExtensionRules(decl) {
     rules.push(`- ${action}${details.length ? `：${details.join('，')}。` : '。'}`);
   }
   if (caps.rolePackage && caps.roleCategory) {
-    rules.push(`- 新增角色：登记具名角色，自动使用角色包“${caps.rolePackage}”与分类“${caps.roleCategory}”。`);
+    rules.push(`- 新增角色：登记具名角色，自动使用角色包“${caps.rolePackage}”与分类“${caps.roleCategory}”；行为准则、价值优先与通用反应优先提炼角色在正文中显露的真实诉求、行事习惯与待人分寸。`);
   }
   rules.push('新角色与地点的 ID 可在同一份 JSON 的在场、事件、伏笔及角色关系中引用。无需扩展时，各项填空列表。');
   return rules.join('\n');
@@ -548,6 +784,7 @@ export function summarizePlayState(session, state, catalog = null) {
   const locationChain = location?.地标 ? resolveLocationChain(catalog, location.地标) : [];
   return {
     saveId: session.saveId, title: session.title, mode: session.mode, living: session.living, floor: session.currentFloor,
+    preferences: normalizePlayPreferences(session?.preferences),
     当前时间: state.世界.当前时间, 当前地点: location, 当前地点链: locationChain,
     落档回执: formatPlayReceipt({floor: session.currentFloor, time: state.世界?.当前时间 ?? '', locationChain, scene: location?.场景 ?? ''}),
     在场: Object.keys(state.角色).filter(id => state.角色[id].在场 === true),
@@ -854,9 +1091,9 @@ function floorChat(session, state, narration, input = '') {
   ];
 }
 
-function initialResult(files, {saveId, title, mode, living, nowIso, narration = '', commands = []}, state, catalog = null) {
+function initialResult(files, {saveId, title, mode, living, preferences, nowIso, narration = '', commands = []}, state, catalog = null) {
   const time = timestamp(nowIso);
-  const session = {saveId, title, mode, living, currentFloor: 0, createdAt: time, updatedAt: time};
+  const session = {saveId, title, mode, living, preferences: normalizePlayPreferences(preferences), currentFloor: 0, createdAt: time, updatedAt: time};
   const floorRecord = {floor: 0, timestamp: time, input: '', narration, keepJson: null, expansions: null,
     createdFiles: [], movedFiles: [], commands, applied: [], warnings: [], state};
   return {ok: true, files, session, state, floorRecord, chatLines: floorChat(session, state, narration),
@@ -870,10 +1107,20 @@ function ensureClone() {
   }
 }
 
-export async function initSandboxSession(spec, {defaults, nowIso} = {}) {
+export async function initSandboxSession(spec, {defaults, preferences, nowIso} = {}) {
   ensureClone();
   try {
     if (!isMap(spec) || !isText(spec.开局时间)) fail('spec', ['spec 缺少开局时间']);
+    let resolvedPreferences = defaultPreferencesCopy();
+    if (has(spec, '游玩偏好') && spec.游玩偏好 !== undefined) {
+      try { resolvedPreferences = normalizePlayPreferences(spec.游玩偏好); }
+      catch (error) { fail('spec', error.errors ?? [error.message]); }
+    }
+    if (preferences !== undefined && preferences !== null) {
+      const merged = updatePlayPreferences({preferences: resolvedPreferences}, preferences);
+      if (!merged.ok) fail('preferences', merged.errors);
+      resolvedPreferences = merged.preferences;
+    }
     const calendar = {前缀: '纪元', 年位数: 4, 月数: 12, 每月天数: 30, ...spec.纪年};
     if (!createCalendar(calendar).time(spec.开局时间)) fail('spec', ['开局时间须符合本局纪年']);
     const files = {...normalizeFiles(DEFAULT_SANDBOX_FILES), ...normalizeFiles(defaults ?? {})};
@@ -912,7 +1159,7 @@ export async function initSandboxSession(spec, {defaults, nowIso} = {}) {
     }
     const saveId = spec.saveId ?? spec.标题 ?? '沙盒';
     return initialResult(files, {saveId, title: spec.标题 ?? saveId, mode: 'sandbox', living: true,
-      narration: spec.开场白, commands, nowIso}, state, catalog);
+      preferences: resolvedPreferences, narration: spec.开场白, commands, nowIso}, state, catalog);
   } catch (error) { return fromError('spec', error); }
 }
 
@@ -923,9 +1170,10 @@ function readFace(files) {
   return face;
 }
 
-export async function initCardSession({files, title, saveId, living = false, sealOptions = {}, nowIso} = {}) {
+export async function initCardSession({files, title, saveId, living = false, sealOptions = {}, preferences, nowIso} = {}) {
   ensureClone();
   try {
+    const resolvedPreferences = normalizePlayPreferences(preferences);
     const nextFiles = normalizeFiles(files);
     await checkFiles(nextFiles, true);
     const {catalog, decl} = await compile(nextFiles);
@@ -947,16 +1195,18 @@ export async function initCardSession({files, title, saveId, living = false, sea
       state = applied.state;
     }
     title = title ?? face?.名称 ?? saveId ?? '世界书';
-    return initialResult(nextFiles, {saveId: saveId ?? title, title, mode: 'card', living, nowIso,
-      narration: byPlan?.开场白 ?? face?.开场白, commands}, state, catalog);
+    return initialResult(nextFiles, {saveId: saveId ?? title, title, mode: 'card', living,
+      preferences: resolvedPreferences, nowIso, narration: byPlan?.开场白 ?? face?.开场白, commands}, state, catalog);
   } catch (error) { return fromError('worldbook', error); }
 }
 
-export async function buildPlayContext({files, state, recentMessages = [], input = '', templates, settings, bookkeeping = true}) {
+export async function buildPlayContext({files, state, recentMessages = [], input = '', templates, settings, bookkeeping = true, preferences}) {
   ensureClone();
   const {catalog, decl, mount} = await compile(normalizeFiles(files));
   const protocol = createProtocol({catalog, decl});
   const mergedTemplates = {...DEFAULT_PLAY_TEMPLATES, ...templates};
+  const roleplayBase = String(mergedTemplates.扮演准则 ?? '').replace(/[\r\n]+$/u, '');
+  mergedTemplates.扮演准则 = `${roleplayBase}\n\n${formatPlayPreferencesBlock(preferences)}`;
   if (bookkeeping) {
     mergedTemplates.变量更新规则 = [
       '# 本局', '',
@@ -977,8 +1227,9 @@ function keeperFor({catalog, decl}) {
   return {protocol, bookkeeper: createBookkeeper({protocol, catalog, decl})};
 }
 
-export async function buildPlayBookkeeperPrompt({files, state, input = '', narration, hint = '', living = false}) {
+export async function buildPlayBookkeeperPrompt({files, state, input = '', narration, hint = '', living = false, preferences}) {
   ensureClone();
+  const prefs = normalizePlayPreferences(preferences);
   const runtime = await compile(normalizeFiles(files));
   const {catalog, decl} = runtime;
   const {bookkeeper} = keeperFor(runtime);
@@ -1000,6 +1251,9 @@ export async function buildPlayBookkeeperPrompt({files, state, input = '', narra
       delete fields.动态伏笔.items.properties.相关地点.items.enum;
     }
     system += `\n\n${buildLivingExtensionRules(decl)}`;
+  }
+  if (prefs.narratorPersona.enabled) {
+    system += `\n\n${formatNarratorIsolationBlock(prefs.narratorPersona)}`;
   }
   return {living, knownRoles: Object.keys(state.开局.角色组), knownLocations: (catalog.entries.地点 ?? []).map(entry => entry.id),
     system, user: request.prompts[1].content, schema};

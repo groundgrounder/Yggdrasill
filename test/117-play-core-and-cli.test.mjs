@@ -146,13 +146,26 @@ test('A1 纯 JS 闭包、默认数据与浏览器 ESM 单文件完整内存游�
   assert.equal(start.state.世界.当前地点.地标, parent.id);
   assert.deepEqual(start.summary.当前地点链, [parent.id]);
   assert.equal(start.summary.落档回执, '（已落档 · 第 0 楼 · 纪元0001年01月01日 · 滨城 · 码头）');
+  assert.deepEqual(start.summary.preferences, engine.DEFAULT_PLAY_PREFERENCES);
   assert.equal(Object.keys(start.state.事件).length, 0);
   const snapshot = JSON.stringify(start);
-  const context = await engine.buildPlayContext({...start, input: '我想去塔边。'});
+  const context = await engine.buildPlayContext({...start, input: '我想去塔边。', preferences: start.session.preferences});
   assert.match(context.rendered, /<世界状态>/u);
+  assert.match(context.rendered, /## 游玩叙事与本局偏好/u);
   assert.ok(context.audit.在场角色);
-  const prompt = await engine.buildPlayBookkeeperPrompt({...start, narration: '阿青走进石塔。', living: true});
+  const prompt = await engine.buildPlayBookkeeperPrompt({...start, narration: '阿青走进石塔。', living: true, preferences: start.session.preferences});
   assert.match(prompt.system, /世界扩展/u);
+  assert.doesNotMatch(prompt.system, /## 旁白角色隔离/u);
+  const updatedInMem = success(engine.updatePlayPreferences(start.session, {
+    style: {preset: '克制悬疑', pov: '第二人称'},
+    narratorPersona: {name: '阿鸦', voice: '冷淡简练'},
+  }, {nowIso: iso}));
+  assert.equal(updatedInMem.preferences.narratorPersona.enabled, true);
+  assert.match(engine.formatPlayPreferencesBlock(updatedInMem.preferences), /称呼：阿鸦/u);
+  const promptWithNarrator = await engine.buildPlayBookkeeperPrompt({...start, narration: '阿青走进石塔。', living: true,
+    preferences: updatedInMem.preferences});
+  assert.match(promptWithNarrator.system, /## 旁白角色隔离/u);
+  assert.match(promptWithNarrator.system, /阿鸦/u);
   assert.deepEqual(prompt.knownLocations, [parent.id]);
   assert.ok(prompt.schema.required.includes('世界扩展'));
   assert.equal(prompt.schema.properties.在场.items.enum, undefined);
@@ -411,7 +424,7 @@ test('A4 两轮续章检查、打包和成品卡静态解包及热生长', async
 
 test('CLI 帮助、存档目录优先级、提示导出与无剧透上下文', async t => {
   const cwd = await temporary(t);
-  const actions = ['inspect', 'sandbox-init', 'card-init', 'context', 'stage', 'keep-prompt', 'commit', 'status', 'cast', 'undo', 'check', 'list', 'export'];
+  const actions = ['inspect', 'sandbox-init', 'card-init', 'context', 'stage', 'keep-prompt', 'commit', 'status', 'cast', 'config', 'undo', 'check', 'list', 'export'];
   for (const action of actions) {
     const result = await run(cwd, ['play', action, '-h']);
     assert.equal(result.code, 0, action);
@@ -988,7 +1001,7 @@ test('cli/ygg.mjs 符号链接直接入口执行 --version 与 play --help 且�
   const helpRes = await execFileAsync(process.execPath, [symlinkPath, 'play', '--help'], {cwd});
   assert.equal(helpRes.stderr, '');
   assert.ok(helpRes.stdout.length > 0);
-  for (const snippet of ['ygg play inspect', 'ygg play stage', 'ygg play cast', 'ygg play sandbox-init', 'ygg play card-init', 'ygg play export']) {
+  for (const snippet of ['ygg play inspect', 'ygg play stage', 'ygg play cast', 'ygg play config', 'ygg play sandbox-init', 'ygg play card-init', 'ygg play export']) {
     assert.ok(helpRes.stdout.includes(snippet), `play --help 缺少：${snippet}`);
   }
 
@@ -1442,4 +1455,332 @@ test('ygg play cast 沙盒热生长、存亡状态标签与 pending 期间只读
 
   assert.deepEqual(await tree(saveDir), saveBefore);
   assert.deepEqual(await tree(tmpDir), tmpBefore);
+});
+
+test('游玩偏好纯函数：normalizePlayPreferences、updatePlayPreferences 与 formatPlayPreferencesBlock', () => {
+  // 默认常量深度冻结，规范化返回全新可变副本
+  assert.equal(Object.isFrozen(play.DEFAULT_PLAY_PREFERENCES), true);
+  assert.equal(Object.isFrozen(play.DEFAULT_PLAY_PREFERENCES.style), true);
+  assert.equal(Object.isFrozen(play.DEFAULT_PLAY_PREFERENCES.narratorPersona), true);
+
+  const defNull = play.normalizePlayPreferences(null);
+  const defUndef = play.normalizePlayPreferences(undefined);
+  assert.deepEqual(defNull, {
+    turnOptions: true,
+    style: {preset: '', custom: '', pov: '', length: ''},
+    narratorPersona: {enabled: false, name: '', role: '', traits: '', voice: ''},
+  });
+  assert.deepEqual(defUndef, defNull);
+  defNull.style.preset = '改动副本';
+  assert.equal(play.DEFAULT_PLAY_PREFERENCES.style.preset, '');
+
+  // style 简写字符串、空白裁剪与旁白隐式/显式开关
+  const shorthand = play.normalizePlayPreferences({
+    turnOptions: false,
+    style: '  冷峻简练  ',
+    narratorPersona: {name: ' 阿鸦 ', voice: ' 淡漠 '},
+  });
+  assert.equal(shorthand.turnOptions, false);
+  assert.deepEqual(shorthand.style, {preset: '', custom: '冷峻简练', pov: '', length: ''});
+  assert.deepEqual(shorthand.narratorPersona, {enabled: true, name: '阿鸦', role: '', traits: '', voice: '淡漠'});
+
+  const explicitOff = play.normalizePlayPreferences({
+    narratorPersona: {enabled: false, name: '阿鸦', role: '守夜鸦'},
+  });
+  assert.equal(explicitOff.narratorPersona.enabled, false);
+  assert.equal(explicitOff.narratorPersona.name, '阿鸦');
+  assert.equal(explicitOff.narratorPersona.role, '守夜鸦');
+
+  // 非法输入均抛出 stage: preferences 错误
+  for (const invalid of [
+    '字符串',
+    [],
+    {unknownKey: 1},
+    {turnOptions: 'on'},
+    {style: 123},
+    {style: null},
+    {style: {extra: 'x'}},
+    {style: {pov: 2}},
+    {narratorPersona: '阿鸦'},
+    {narratorPersona: {unknown: 'x'}},
+    {narratorPersona: {enabled: 'true'}},
+    {narratorPersona: {name: 42}},
+  ]) {
+    assert.throws(
+      () => play.normalizePlayPreferences(invalid),
+      err => err?.stage === 'preferences' && Array.isArray(err.errors) && err.errors.length > 0,
+      JSON.stringify(invalid),
+    );
+  }
+
+  // updatePlayPreferences 局部合并、清空、重置与非法补丁拦截
+  const baseSession = {saveId: 'pref', currentFloor: 0, updatedAt: iso};
+  const step1 = success(play.updatePlayPreferences(baseSession, {
+    turnOptions: false,
+    style: {preset: '古风古典', pov: '第三人称'},
+    narratorPersona: {name: '阿鸦', role: '屋檐听书人'},
+  }, {nowIso: iso}));
+  assert.equal(step1.preferences.turnOptions, false);
+  assert.deepEqual(step1.preferences.style, {preset: '古风古典', custom: '', pov: '第三人称', length: ''});
+  assert.deepEqual(step1.preferences.narratorPersona, {enabled: true, name: '阿鸦', role: '屋檐听书人', traits: '', voice: ''});
+
+  // 浅合并保留未提及子键；显式关闭旁白保留人设字段
+  const step2 = success(play.updatePlayPreferences(step1.session, {
+    style: {length: '精炼约 600 字'},
+    narratorPersona: {enabled: false},
+  }, {nowIso: iso}));
+  assert.deepEqual(step2.preferences.style, {preset: '古风古典', custom: '', pov: '第三人称', length: '精炼约 600 字'});
+  assert.deepEqual(step2.preferences.narratorPersona, {enabled: false, name: '阿鸦', role: '屋檐听书人', traits: '', voice: ''});
+
+  // null 与 clearStyle / clearNarrator 分别重置对应块
+  const clearedNull = success(play.updatePlayPreferences(step2.session, {style: null, narratorPersona: null}, {nowIso: iso}));
+  assert.deepEqual(clearedNull.preferences.style, play.DEFAULT_PLAY_PREFERENCES.style);
+  assert.deepEqual(clearedNull.preferences.narratorPersona, play.DEFAULT_PLAY_PREFERENCES.narratorPersona);
+
+  const clearedFlags = success(play.updatePlayPreferences(step1.session, {clearStyle: true, clearNarrator: true}, {nowIso: iso}));
+  assert.deepEqual(clearedFlags.preferences.style, play.DEFAULT_PLAY_PREFERENCES.style);
+  assert.deepEqual(clearedFlags.preferences.narratorPersona, play.DEFAULT_PLAY_PREFERENCES.narratorPersona);
+
+  for (const badPatch of [
+    null,
+    {badKey: true},
+    {clearStyle: true, style: {preset: '轻小说'}},
+    {clearNarrator: true, narratorPersona: {name: '阿鸦'}},
+    {turnOptions: 1},
+  ]) {
+    const failed = play.updatePlayPreferences(step1.session, badPatch);
+    assert.equal(failed.ok, false);
+    assert.equal(failed.stage, 'preferences');
+  }
+
+  // formatPlayPreferencesBlock 默认与自定义渲染校验
+  const defaultBlock = play.formatPlayPreferencesBlock(null);
+  assert.match(defaultBlock, /## 游玩叙事与本局偏好/u);
+  assert.match(defaultBlock, /当下欲求、对玩家的实时判断、当下身心状态/u);
+  assert.match(defaultBlock, /沿用本卡既有文风与自然节奏/u);
+  assert.match(defaultBlock, /结尾行动选项：已开启/u);
+  assert.match(defaultBlock, /旁白角色：未启用/u);
+
+  const customBlock = play.formatPlayPreferencesBlock({
+    turnOptions: false,
+    style: {preset: '克制悬疑', custom: '短句留白', pov: '第二人称', length: '约 900 字'},
+    narratorPersona: {enabled: true, name: '阿鸦', role: '守夜讲述者', traits: '冷眼旁观但护短', voice: '简练带点冷幽默'},
+  });
+  assert.match(customBlock, /预设：克制悬疑；要求：短句留白；人称：第二人称；篇幅：约 900 字/u);
+  assert.match(customBlock, /结尾行动选项：已关闭/u);
+  assert.match(customBlock, /称呼：阿鸦；身份：守夜讲述者；性格立场：冷眼旁观但护短；口吻：简练带点冷幽默/u);
+  assert.match(customBlock, /世界内人物无法感知旁白角色，旁白角色不干预世界物理事实/u);
+  assert.match(customBlock, /严守防剧透/u);
+
+  // buildLivingExtensionRules 正面角色提炼指引
+  const decl = {libraries: {}, roleClasses: {角色包: ['自由登场'], 分类: ['人物']}};
+  assert.match(play.buildLivingExtensionRules(decl), /行为准则、价值优先与通用反应优先提炼角色在正文中显露的真实诉求、行事习惯与待人分寸/u);
+});
+
+test('sandbox-init / card-init 偏好优先级、零污染世界书、ygg play config 与 pending 兼容', async t => {
+  const cwd = await temporary(t);
+
+  // 1. sandbox-init：spec.游玩偏好 与 --prefs 覆写优先级，且零写入 世界书/
+  const specWithPrefs = {
+    ...opening,
+    游玩偏好: {
+      turnOptions: false,
+      style: {preset: '古风古典', pov: '第三人称'},
+      narratorPersona: {name: '旧书吏', role: '编年讲述者'},
+    },
+  };
+  await fs.writeFile(path.join(cwd, 'spec-prefs.json'), JSON.stringify(specWithPrefs, null, 2));
+  const initFromSpec = await command(cwd, 'sandbox-init', 'pref-spec', '--spec', 'spec-prefs.json');
+  assert.equal(initFromSpec.ok, true);
+  assert.equal(initFromSpec.preferences.turnOptions, false);
+  assert.equal(initFromSpec.preferences.style.preset, '古风古典');
+  assert.equal(initFromSpec.preferences.style.pov, '第三人称');
+  assert.equal(initFromSpec.preferences.narratorPersona.enabled, true);
+  assert.equal(initFromSpec.preferences.narratorPersona.name, '旧书吏');
+
+  // --prefs 覆写 spec.游玩偏好，保留未覆盖项
+  const prefsOverrideFile = path.join(cwd, 'override-prefs.json');
+  await fs.writeFile(prefsOverrideFile, JSON.stringify({
+    turnOptions: true,
+    style: {length: '约 800 字'},
+  }));
+  const initOverridden = await command(cwd, 'sandbox-init', 'pref-over', '--spec', 'spec-prefs.json', '--prefs', prefsOverrideFile);
+  assert.equal(initOverridden.preferences.turnOptions, true);
+  assert.deepEqual(initOverridden.preferences.style, {preset: '古风古典', custom: '', pov: '第三人称', length: '约 800 字'});
+  assert.equal(initOverridden.preferences.narratorPersona.name, '旧书吏');
+
+  // 确认 世界书/ 中无任何偏好文件或内容污染
+  const wbEntries = await tree(initOverridden.worldbookDir);
+  assert.equal(wbEntries.some(([rel]) => /偏好|pref/iu.test(rel)), false);
+  for (const [rel] of wbEntries) {
+    if (rel.endsWith('/')) continue;
+    const text = await fs.readFile(path.join(initOverridden.worldbookDir, rel), 'utf8');
+    assert.doesNotMatch(text, /turnOptions|narratorPersona|旧书吏/u, rel);
+  }
+
+  // 非法 spec.游玩偏好 返回 stage: spec；非法 --prefs 返回 stage: preferences
+  await fs.writeFile(path.join(cwd, 'bad-spec-prefs.json'), JSON.stringify({...opening, 游玩偏好: {turnOptions: 'nope'}}));
+  const badSpecRes = await run(cwd, ['play', 'sandbox-init', 'bad-spec', '--spec', 'bad-spec-prefs.json']);
+  assert.equal(badSpecRes.code, 2);
+  assert.equal(JSON.parse(badSpecRes.stderr).stage, 'spec');
+
+  const badCliPrefs = await run(cwd, ['play', 'sandbox-init', 'bad-cli', '--spec', 'spec-prefs.json', '--prefs', '{bad']);
+  assert.equal(badCliPrefs.code, 2);
+  assert.equal(JSON.parse(badCliPrefs.stderr).stage, 'preferences');
+
+  // 2. card-init --prefs（只读世界树卡）同样写入 session.json 且零改动源世界书
+  const fogCopy = path.join(cwd, 'fog-pref');
+  await fs.cp(fixture, fogCopy, {recursive: true});
+  const fogBefore = await tree(fogCopy);
+  const cardInit = await command(cwd, 'card-init', 'fog-card-pref', '--source', fogCopy,
+    '--prefs', JSON.stringify({turnOptions: false, style: {preset: '冷峻简练', pov: '第一人称'}}));
+  assert.equal(cardInit.preferences.turnOptions, false);
+  assert.equal(cardInit.preferences.style.preset, '冷峻简练');
+  assert.equal(cardInit.preferences.style.pov, '第一人称');
+  assert.deepEqual(await tree(fogCopy), fogBefore);
+
+  const badCardPrefs = await run(cwd, ['play', 'card-init', 'fog-bad-pref', '--source', fogCopy, '--prefs', JSON.stringify({unknown: 1})]);
+  assert.equal(badCardPrefs.code, 2);
+  assert.equal(JSON.parse(badCardPrefs.stderr).stage, 'preferences');
+
+  // 3. ygg play config 只读查看、局部修改、清空、冲突报错与 pending 期间不阻塞
+  const readOnly = await command(cwd, 'config', 'fog-card-pref');
+  assert.equal(readOnly.ok, true);
+  assert.equal(readOnly.updated, false);
+  assert.equal(readOnly.preferences.style.preset, '冷峻简练');
+
+  const upd1 = await command(cwd, 'config', 'fog-card-pref',
+    '--options', 'on', '--style', '对话紧凑少铺垫', '--length', '约 1000 字',
+    '--narrator-name', '阿鸦', '--narrator-role', '港口渡鸦', '--narrator-traits', '毒舌但守规矩', '--narrator-voice', '干脆利落');
+  assert.equal(upd1.updated, true);
+  assert.equal(upd1.preferences.turnOptions, true);
+  assert.deepEqual(upd1.preferences.style, {preset: '冷峻简练', custom: '对话紧凑少铺垫', pov: '第一人称', length: '约 1000 字'});
+  assert.deepEqual(upd1.preferences.narratorPersona, {
+    enabled: true, name: '阿鸦', role: '港口渡鸦', traits: '毒舌但守规矩', voice: '干脆利落',
+  });
+
+  // 显式关闭旁白保留已有字段；再次开启直接恢复
+  const offNarrator = await command(cwd, 'config', 'fog-card-pref', '--narrator', 'off');
+  assert.equal(offNarrator.preferences.narratorPersona.enabled, false);
+  assert.equal(offNarrator.preferences.narratorPersona.name, '阿鸦');
+  const onNarrator = await command(cwd, 'config', 'fog-card-pref', '--narrator', 'ON');
+  assert.equal(onNarrator.preferences.narratorPersona.enabled, true);
+  assert.equal(onNarrator.preferences.narratorPersona.name, '阿鸦');
+
+  // --prefs 为底，显式单字段覆写其上
+  const mixed = await command(cwd, 'config', 'fog-card-pref',
+    '--prefs', JSON.stringify({turnOptions: false, style: {preset: '电影感慢节奏', pov: '第二人称'}}),
+    '--pov', '第三人称');
+  assert.equal(mixed.preferences.turnOptions, false);
+  assert.equal(mixed.preferences.style.preset, '电影感慢节奏');
+  assert.equal(mixed.preferences.style.pov, '第三人称');
+
+  // 清空文风与重置旁白
+  const cleared = await command(cwd, 'config', 'fog-card-pref', '--clear-style', '--clear-narrator');
+  assert.deepEqual(cleared.preferences.style, play.DEFAULT_PLAY_PREFERENCES.style);
+  assert.deepEqual(cleared.preferences.narratorPersona, play.DEFAULT_PLAY_PREFERENCES.narratorPersona);
+
+  // 非法值与冲突参数均返回退出码 2 + stage: preferences
+  const badConfigs = [
+    ['config', 'fog-card-pref', '--options', 'maybe'],
+    ['config', 'fog-card-pref', '--narrator', 'yes'],
+    ['config', 'fog-card-pref', '--clear-style', '--style', '简练'],
+    ['config', 'fog-card-pref', '--clear-style', '--pov', '第一人称'],
+    ['config', 'fog-card-pref', '--clear-narrator', '--narrator', 'on'],
+    ['config', 'fog-card-pref', '--clear-narrator', '--narrator-name', '阿鸦'],
+    ['config', 'fog-card-pref', '--clear-style', '--prefs', JSON.stringify({style: {preset: '古风'}})],
+    ['config', 'fog-card-pref', '--clear-narrator', '--prefs', JSON.stringify({narratorPersona: {name: '阿鸦'}})],
+    ['config', 'fog-card-pref', '--prefs', '{broken'],
+    ['config', 'fog-card-pref', '--prefs', JSON.stringify({unknownField: true})],
+  ];
+  for (const args of badConfigs) {
+    const res = await run(cwd, ['play', ...args]);
+    assert.equal(res.code, 2, args.join(' '));
+    assert.equal(JSON.parse(res.stderr).stage, 'preferences', args.join(' '));
+  }
+
+  // 4. 存在未结算 pending 时 config 仍可正常更新，且仅改 session.json，不破坏 state/chat/floors/.tmp
+  await fs.writeFile(path.join(cwd, 'draft.txt'), '海雾笼罩灯塔石阶。');
+  await command(cwd, 'stage', 'pref-over', '--narration-file', 'draft.txt', '--input', '推开灯塔铁门。');
+  const saveDir = path.dirname(initOverridden.worldbookDir);
+  const tmpDir = path.join(path.dirname(saveDir), '.tmp', 'pref-over');
+  const nonSessionBefore = (await tree(saveDir)).filter(([rel]) => rel !== 'session.json');
+  const tmpBefore = await tree(tmpDir);
+
+  const cfgDuringPending = await command(cwd, 'config', 'pref-over', '--options', 'off', '--style-preset', '轻小说对话感');
+  assert.equal(cfgDuringPending.ok, true);
+  assert.equal(cfgDuringPending.updated, true);
+  assert.equal(cfgDuringPending.preferences.turnOptions, false);
+  assert.equal(cfgDuringPending.preferences.style.preset, '轻小说对话感');
+  assert.deepEqual((await tree(saveDir)).filter(([rel]) => rel !== 'session.json'), nonSessionBefore);
+  assert.deepEqual(await tree(tmpDir), tmpBefore);
+
+  // 清理 pending 后检查 context 与 keep-prompt 透传、跨 commit / undo 保留、以及旧存档兼容
+  await command(cwd, 'stage', 'pref-over', '--clear');
+
+  const ctxJson = await command(cwd, 'context', 'pref-over', '--input', '环顾四周。', '--json');
+  assert.equal(ctxJson.preferences.turnOptions, false);
+  assert.equal(ctxJson.preferences.style.preset, '轻小说对话感');
+  assert.equal(ctxJson.preferences.narratorPersona.name, '旧书吏');
+  assert.match(ctxJson.rendered, /## 游玩叙事与本局偏好/u);
+  assert.match(ctxJson.rendered, /预设：轻小说对话感/u);
+  assert.match(ctxJson.rendered, /结尾行动选项：已关闭/u);
+  assert.match(ctxJson.rendered, /称呼：旧书吏；身份：编年讲述者/u);
+
+  // keep-prompt：开启旁白角色时注入旁白角色隔离块
+  const kpEnabled = await command(cwd, 'keep-prompt', 'pref-over', '--narration-file', 'draft.txt');
+  assert.match(kpEnabled.system, /## 旁白角色隔离/u);
+  assert.match(kpEnabled.system, /旧书吏（身份：编年讲述者）/u);
+  assert.match(kpEnabled.system, /严禁将该旁白角色作为新增角色建档/u);
+
+  // 开启未命名旁白角色时称“未命名旁白角色”
+  await command(cwd, 'config', 'pref-over', '--clear-narrator');
+  await command(cwd, 'config', 'pref-over', '--narrator', 'on', '--narrator-voice', '低沉缓慢');
+  const kpUnnamed = await command(cwd, 'keep-prompt', 'pref-over', '--narration-file', 'draft.txt');
+  assert.match(kpUnnamed.system, /未命名旁白角色/u);
+
+  // 关闭旁白角色时不注入隔离块
+  await command(cwd, 'config', 'pref-over', '--narrator', 'off');
+  const kpDisabled = await command(cwd, 'keep-prompt', 'pref-over', '--narration-file', 'draft.txt');
+  assert.doesNotMatch(kpDisabled.system, /## 旁白角色隔离/u);
+
+  // 跨 commit 与 undo 保留偏好不丢失、不回退
+  await command(cwd, 'config', 'pref-over', '--narrator-name', '阿鸦', '--style', '克制白描');
+  await fs.writeFile(path.join(cwd, 'keep-pref.json'), JSON.stringify(keep({世界扩展: extension()})));
+  const committed = await command(cwd, 'commit', 'pref-over', '--narration-file', 'draft.txt', '--keep-file', 'keep-pref.json');
+  assert.equal(committed.floor, 1);
+  assert.equal(committed.preferences.narratorPersona.name, '阿鸦');
+  assert.equal(committed.preferences.style.custom, '克制白描');
+
+  const undone = await command(cwd, 'undo', 'pref-over', '--to', '0');
+  assert.equal(undone.floor, 0);
+  assert.equal(undone.preferences.narratorPersona.name, '阿鸦');
+  assert.equal(undone.preferences.style.custom, '克制白描');
+
+  // 只读世界树卡 context 同样稳定注入偏好块，不改动仓库 templates/扮演准则.txt
+  const cardCtx = await command(cwd, 'context', 'fog-card-pref', '--json');
+  assert.match(cardCtx.rendered, /## 游玩叙事与本局偏好/u);
+  assert.match(cardCtx.rendered, /当下欲求、对玩家的实时判断、当下身心状态/u);
+  assert.match(cardCtx.rendered, /沿用本卡既有文风与自然节奏/u);
+
+  // 5. 旧存档兼容：手删 session.json 中的 preferences 后，status/list/config/context/keep-prompt 平滑退回默认值
+  const sessionPath = path.join(saveDir, 'session.json');
+  const legacySession = await readJSON(sessionPath);
+  delete legacySession.preferences;
+  await fs.writeFile(sessionPath, JSON.stringify(legacySession, null, 2));
+
+  const legacyStatus = await command(cwd, 'status', 'pref-over');
+  assert.deepEqual(legacyStatus.preferences, play.DEFAULT_PLAY_PREFERENCES);
+  const legacyList = await command(cwd, 'list');
+  const legacyItem = legacyList.find(item => item.saveId === 'pref-over');
+  assert.deepEqual(legacyItem.preferences, play.DEFAULT_PLAY_PREFERENCES);
+  const legacyConfig = await command(cwd, 'config', 'pref-over');
+  assert.equal(legacyConfig.updated, false);
+  assert.deepEqual(legacyConfig.preferences, play.DEFAULT_PLAY_PREFERENCES);
+  const legacyCtx = await command(cwd, 'context', 'pref-over', '--json');
+  assert.deepEqual(legacyCtx.preferences, play.DEFAULT_PLAY_PREFERENCES);
+  assert.match(legacyCtx.rendered, /结尾行动选项：已开启/u);
+  assert.match(legacyCtx.rendered, /旁白角色：未启用/u);
+  const legacyKp = await command(cwd, 'keep-prompt', 'pref-over', '--narration-file', 'draft.txt');
+  assert.doesNotMatch(legacyKp.system, /## 旁白角色隔离/u);
 });
