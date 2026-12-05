@@ -104,6 +104,18 @@
             "$ygg" pack "${src}/test/fixtures/雾港"
             test -s adapter/bundle.generated.json
             test -s adapter/dist/雾港.json
+            test -s ${packages.ygg}/lib/yggdrasill/skills/ygg-migrate/scripts/unpack-card.mjs
+
+            export HOME="$TMPDIR"
+            project="$("$ygg" play inspect "${src}/test/fixtures/雾港")"
+            grep -q '"kind": "yggdrasill-project"' <<<"$project"
+
+            cat > "$TMPDIR/st-card.json" <<'EOF'
+            {"spec":"chara_card_v2","spec_version":"2.0","data":{"name":"Smoke","description":"desc","first_mes":"hi"}}
+            EOF
+            card="$("$ygg" play inspect "$TMPDIR/st-card.json")"
+            grep -q '"kind": "sillytavern"' <<<"$card"
+
             touch "$out"
           '';
         }
