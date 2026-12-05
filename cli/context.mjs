@@ -2,10 +2,17 @@ import * as defaultFs from 'node:fs/promises';
 import defaultPath from 'node:path';
 import {previewContext, ContextError} from '../core/context-preview.mjs';
 
-const USAGE = '用法：ygg context <世界书目录> [--世界线 <世界线ID>] [--开局 <纪年>] [--方案 <方案ID>] [--本局 <本局JSON>]\n'
-  + '      [--地点 <地标ID>] [--场景 <场景文本>] [--在场 <角色组ID>]... [--消息 <文本>]...\n'
-  + '      [--不自动初始化] [--raw] [--json]';
-const SINGLE_OPTIONS = ['--世界线', '--开局', '--方案', '--本局', '--地点', '--场景'];
+const USAGE = '用法：ygg context <世界书目录> [--worldline <世界线ID>] [--time <纪年>] [--plan <方案ID>] [--state <本局JSON>]\n'
+  + '      [--location <地标ID>] [--scene <场景文本>] [--present <角色组ID>]... [--message <文本>]...\n'
+  + '      [--no-auto-init] [--raw] [--json]';
+const SINGLE_OPTIONS = {
+  '--worldline': '世界线',
+  '--time': '开局',
+  '--plan': '方案',
+  '--state': '本局',
+  '--location': '地点',
+  '--scene': '场景',
+};
 
 export async function runContext(args, {cwd = process.cwd(), stdout = process.stdout, stderr = process.stderr,
   fs = defaultFs, path = defaultPath} = {}) {
@@ -48,12 +55,12 @@ export function parseArgs(args) {
     if (value === '--help' || value === '-h') { result.help = true; continue; }
     if (value === '--json') { result.json = true; continue; }
     if (value === '--raw') { result.raw = true; continue; }
-    if (value === '--不自动初始化') { result.自动初始化 = false; continue; }
-    if (value === '--在场') { result.在场.push(optionValue(args, ++index, '--在场')); continue; }
-    if (value === '--消息') { result.消息.push(optionValue(args, ++index, '--消息')); continue; }
-    if (SINGLE_OPTIONS.includes(value)) {
+    if (value === '--no-auto-init') { result.自动初始化 = false; continue; }
+    if (value === '--present') { result.在场.push(optionValue(args, ++index, '--present')); continue; }
+    if (value === '--message') { result.消息.push(optionValue(args, ++index, '--message')); continue; }
+    if (Object.hasOwn(SINGLE_OPTIONS, value)) {
       once(seen, value);
-      result[value.slice(2)] = optionValue(args, ++index, value);
+      result[SINGLE_OPTIONS[value]] = optionValue(args, ++index, value);
       continue;
     }
     if (value.startsWith('-')) throw argumentError(`未知选项：${value}`);

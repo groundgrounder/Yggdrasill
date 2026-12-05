@@ -75,8 +75,8 @@ ygg check <世界书目录>
 ygg format <世界书目录> --check
 # 涉及结构级改动时按需补跑：
 ygg trace <世界书目录> <受影响对象键>
-ygg if <世界书目录> [--方案 <新方案ID>] [--分支 <事件ID>:<分支ID>]
-ygg preview <世界书目录> <新增或切期角色组ID> --方案 <方案ID> --状态
+ygg if <世界书目录> [--plan <新方案ID>] [--branch <事件ID>:<分支ID>]
+ygg preview <世界书目录> <新增或切期角色组ID> --plan <方案ID> --show-state
 ```
 
 若使用 `ygg format <世界书目录> --write` 统一排版，完成后必须重跑 `ygg check`。涉及新增开局方案或修改 `卡面.yaml` 时，提醒作者交 `世界树·打包`（`ygg-pack`）执行封卷干跑与四项核对；若同时升级了引擎程序且需保留旧存档兼容，打包时传入 `--compatible <64位旧程序指纹>`。

@@ -4,7 +4,7 @@ import {compileWorldbook} from '../core/catalog.mjs';
 import {createProtocol} from '../core/protocol.mjs';
 import {timelineEnd} from '../core/what-if.mjs';
 
-const USAGE = '用法：ygg preview <世界书目录> <角色组ID> [--世界线 <世界线ID>] [--开局 <纪年>] [--方案 <方案ID>] [--本局 <本局JSON>] [--状态] [--json]';
+const USAGE = '用法：ygg preview <世界书目录> <角色组ID> [--worldline <世界线ID>] [--time <纪年>] [--plan <方案ID>] [--state <本局JSON>] [--show-state] [--json]';
 
 export class PreviewError extends Error {
   constructor(code, message) {
@@ -21,7 +21,7 @@ export async function runPreview(args, {cwd = process.cwd(), stdout = process.st
   catch (error) {
     stderr.write(`${USAGE}\n错误 ${error.code ?? '预览.参数'}：${error.message}\n`);
     if (Array.isArray(args) && args.includes('--json'))
-      stdout.write(`${JSON.stringify(failureResult(null, error, args.includes('--状态')), null, 2)}\n`);
+      stdout.write(`${JSON.stringify(failureResult(null, error, args.includes('--show-state')), null, 2)}\n`);
     return 1;
   }
   if (parsed.help) {
@@ -75,25 +75,25 @@ export function parseArgs(args) {
     const value = args[index];
     if (value === '--help' || value === '-h') { result.help = true; continue; }
     if (value === '--json') { result.json = true; continue; }
-    if (value === '--状态') { result.状态 = true; continue; }
-    if (value === '--世界线') {
-      once(seen, '--世界线');
-      result.世界线 = optionValue(args, ++index, '--世界线');
+    if (value === '--show-state') { result.状态 = true; continue; }
+    if (value === '--worldline') {
+      once(seen, '--worldline');
+      result.世界线 = optionValue(args, ++index, '--worldline');
       continue;
     }
-    if (value === '--开局') {
-      once(seen, '--开局');
-      result.开局 = optionValue(args, ++index, '--开局');
+    if (value === '--time') {
+      once(seen, '--time');
+      result.开局 = optionValue(args, ++index, '--time');
       continue;
     }
-    if (value === '--方案') {
-      once(seen, '--方案');
-      result.方案 = optionValue(args, ++index, '--方案');
+    if (value === '--plan') {
+      once(seen, '--plan');
+      result.方案 = optionValue(args, ++index, '--plan');
       continue;
     }
-    if (value === '--本局') {
-      once(seen, '--本局');
-      result.本局 = optionValue(args, ++index, '--本局');
+    if (value === '--state') {
+      once(seen, '--state');
+      result.本局 = optionValue(args, ++index, '--state');
       continue;
     }
     if (value.startsWith('-')) throw new PreviewError('预览.参数', `未知选项：${value}`);
@@ -105,7 +105,7 @@ export function parseArgs(args) {
   result.世界书 = positionals[0] ?? null;
   result.角色组 = positionals[1] ?? null;
   if (result.本局 && (result.开局 || result.方案 || result.世界线))
-    throw new PreviewError('预览.参数', '--本局 不能与 --世界线、--开局 或 --方案 同用');
+    throw new PreviewError('预览.参数', '--state 不能与 --worldline、--time 或 --plan 同用');
   return result;
 }
 

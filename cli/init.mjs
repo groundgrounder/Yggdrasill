@@ -3,8 +3,8 @@ import defaultPath from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {createCalendar} from '../core/calendar.mjs';
 
-const USAGE = '用法：ygg init <项目目录> [--纪年前缀 <前缀>] [--年位数 <整数>] [--月数 <整数>] '
-  + '[--每月天数 <整数>] [--force] [--json]';
+const USAGE = '用法：ygg init <项目目录> [--era-prefix <前缀>] [--year-digits <整数>] [--months <整数>] '
+  + '[--days-per-month <整数>] [--force] [--json]';
 
 const DIRECTORIES = ['世界书/设定', '世界书/角色', '世界书/历史/事件', '世界书/历史/事件串', '世界书/历史/开局方案',
   '世界书/世界概况', '世界书/扮演准则', '世界书/地点', '世界书/势力',
@@ -143,15 +143,15 @@ export function parseArgs(args) {
     if (value === '--help' || value === '-h') { result.help = true; continue; }
     if (value === '--json') { result.json = true; continue; }
     if (value === '--force') { result.force = true; continue; }
-    if (value === '--纪年前缀') {
-      once(seen, '--纪年前缀');
-      const next = optionValue(args, ++index, '--纪年前缀');
-      if (next.trim() !== next || !next.trim().length) throw argumentError('--纪年前缀 须为无首尾空白的非空文本');
+    if (value === '--era-prefix') {
+      once(seen, '--era-prefix');
+      const next = optionValue(args, ++index, '--era-prefix');
+      if (next.trim() !== next || !next.trim().length) throw argumentError('--era-prefix 须为无首尾空白的非空文本');
       result.纪年.前缀 = next;
       continue;
     }
-    if (['--年位数', '--月数', '--每月天数'].includes(value)) {
-      const key = value === '--年位数' ? '年位数' : value === '--月数' ? '月数' : '每月天数';
+    if (['--year-digits', '--months', '--days-per-month'].includes(value)) {
+      const key = value === '--year-digits' ? '年位数' : value === '--months' ? '月数' : '每月天数';
       const limit = key === '年位数' ? 11 : 99;
       once(seen, value);
       const next = integer(optionValue(args, ++index, value), value);

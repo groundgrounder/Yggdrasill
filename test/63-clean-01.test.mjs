@@ -169,7 +169,7 @@ test('清理-01-A3：runCli 对 trace/if/preview/format/check 透传注入的 fs
   assert.equal(JSON.parse(trace.stdout).对象.对象键, '事件:拜师');
   assert.ok(pathCalls > 0 && counts.readFile > 0 && counts.readdir > 0);
   reset();
-  const ifResult = await cli(['if', '世界书', '--json', '--方案', '码头少年'], environment);
+  const ifResult = await cli(['if', '世界书', '--json', '--plan', '码头少年'], environment);
   assert.equal(ifResult.code, 0, ifResult.stdout + ifResult.stderr);
   assert.equal(JSON.parse(ifResult.stdout).输入.时间轴末尾, '潮历074年');
   assert.ok(pathCalls > 0 && counts.readFile > 0 && counts.readdir > 0);
@@ -233,7 +233,7 @@ test('清理-01-A3：预览缺省时间轴错误、开局缺省与非法时间�
   const axis = await cli(['preview', emptyRoot, '秦守', '--json']);
   assert.equal(axis.code, 1);
   assert.equal(JSON.parse(axis.stdout).异常[0].规则, '预览.时间轴');
-  const opening = await cli(['preview', emptyRoot, '秦守', '--开局', '潮历074年', '--json']);
+  const opening = await cli(['preview', emptyRoot, '秦守', '--time', '潮历074年', '--json']);
   assert.equal(opening.code, 0, opening.stdout + opening.stderr);
   assert.equal(JSON.parse(opening.stdout).开局, '潮历074年');
 

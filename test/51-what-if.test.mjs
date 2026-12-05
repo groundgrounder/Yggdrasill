@@ -46,8 +46,8 @@ async function inputHash() {
 
 test('如果-1：真实 CLI 五条入口成功，默认无差异且重复逐字一致', async () => {
   const commands = [
-    ['--方案', '码头少年'], ['--排除', '拜师'], ['--分支', '出师考核:未通过'],
-    ['--停用角色组', '周岚'], [],
+    ['--plan', '码头少年'], ['--exclude', '拜师'], ['--branch', '出师考核:未通过'],
+    ['--disable-group', '周岚'], [],
   ];
   const outputs = [];
   for (const options of commands) {
@@ -75,7 +75,7 @@ test('如果-1：真实 CLI 五条入口成功，默认无差异且重复逐字�
 });
 
 test('如果-2：方案差异使用真实事件与分支', async () => {
-  const result = await runJson(['if', example, '--方案', '码头少年']);
+  const result = await runJson(['if', example, '--plan', '码头少年']);
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(result.value.没发生, ['出师考核', '夜间值守', '正式守灯']);
   assert.deepEqual(result.value.新发生, []);
@@ -87,14 +87,14 @@ test('如果-2：方案差异使用真实事件与分支', async () => {
   assert.equal(result.value.输入.方案, '码头少年');
   assert.equal(result.value.输入.时间轴末尾, '潮历074年');
 
-  const excluded = await runJson(['if', example, '--排除', '拜师']);
+  const excluded = await runJson(['if', example, '--exclude', '拜师']);
   assert.equal(excluded.status, 0, excluded.stderr);
   assert.deepEqual(excluded.value.没发生, ['出师考核', '夜间值守', '拜师', '正式守灯']);
   assert.deepEqual(excluded.value.分支不同, [{事件ID: '学徒守灯', 默认分支: '重燃灯塔', if分支: '在镇上听闻'}]);
 });
 
 test('如果-3：指定分支、补考路径与新发生事件', async () => {
-  const result = await runJson(['if', example, '--分支', '出师考核:未通过']);
+  const result = await runJson(['if', example, '--branch', '出师考核:未通过']);
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(result.value.没发生, []);
   assert.deepEqual(result.value.新发生, ['补考']);
@@ -104,12 +104,12 @@ test('如果-3：指定分支、补考路径与新发生事件', async () => {
 });
 
 test('如果-4：停住事件串由协议状态推出，汇合路径不误报', async () => {
-  const stopped = await runJson(['if', example, '--排除', '出师考核']);
+  const stopped = await runJson(['if', example, '--exclude', '出师考核']);
   assert.equal(stopped.status, 0, stopped.stderr);
   assert.deepEqual(stopped.value.停住的事件串, ['学徒修习']);
   assert.deepEqual(stopped.value.没发生, ['出师考核', '正式守灯']);
 
-  const merged = await runJson(['if', example, '--排除', '补考']);
+  const merged = await runJson(['if', example, '--exclude', '补考']);
   assert.equal(merged.status, 0, merged.stderr);
   assert.deepEqual(merged.value.没发生, []);
   assert.deepEqual(merged.value.新发生, []);
@@ -162,7 +162,7 @@ test('如果-5：影响面复用 impactOf，引用位置来自统一索引', asy
 });
 
 test('如果-6：方案与自定义覆盖叠加，同项覆盖方案', async () => {
-  const result = await runJson(['if', example, '--方案', '码头少年', '--分支', '拜师:拜师']);
+  const result = await runJson(['if', example, '--plan', '码头少年', '--branch', '拜师:拜师']);
   assert.equal(result.status, 0, result.stderr);
   assert.equal(result.value.输入.方案, '码头少年');
   assert.deepEqual(result.value.输入.分支, [{事件ID: '拜师', 分支ID: '拜师'}]);
@@ -178,7 +178,7 @@ test('如果-7：停用真实角色只影响依赖它的内容', async t => {
   const baseline = await runJson(['if', root]);
   assert.equal(baseline.status, 0, baseline.stderr);
   assert.deepEqual(baseline.value.没发生, []);
-  const disabled = await runJson(['if', root, '--停用角色组', '周岚']);
+  const disabled = await runJson(['if', root, '--disable-group', '周岚']);
   assert.equal(disabled.status, 0, disabled.stderr);
   assert.deepEqual(disabled.value.没发生, ['港务署问责']);
   assert.deepEqual(disabled.value.新发生, []);
@@ -188,22 +188,33 @@ test('如果-7：停用真实角色只影响依赖它的内容', async t => {
 
 test('如果-8：未知对象、参数冲突、非法参数与封卷冲突均非零', async t => {
   const cases = [
-    [['--方案', '不存在'], 'if.方案不存在'],
-    [['--排除', '不存在'], 'if.事件不存在'],
-    [['--分支', '出师考核:不存在'], 'if.分支不存在'],
-    [['--停用角色组', '不存在'], 'if.角色组不存在'],
-    [['--排除', '拜师', '--分支', '拜师:拜师'], 'if.参数冲突'],
-    [['--分支', '出师考核:通过', '--分支', '出师考核:未通过'], 'if.参数冲突'],
+    [['--plan', '不存在'], 'if.方案不存在'],
+    [['--exclude', '不存在'], 'if.事件不存在'],
+    [['--branch', '出师考核:不存在'], 'if.分支不存在'],
+    [['--disable-group', '不存在'], 'if.角色组不存在'],
+    [['--exclude', '拜师', '--branch', '拜师:拜师'], 'if.参数冲突'],
+    [['--branch', '出师考核:通过', '--branch', '出师考核:未通过'], 'if.参数冲突'],
     [['--未知'], 'if.参数'],
-    [['--分支', '出师考核'], 'if.参数'],
-    [['--排除'], 'if.参数'],
+    [['--branch', '出师考核'], 'if.参数'],
+    [['--exclude'], 'if.参数'],
     [['多余'], 'if.参数'],
-    [['--方案', '码头少年', '--方案', '补考之年'], 'if.参数'],
+    [['--plan', '码头少年', '--plan', '补考之年'], 'if.参数'],
   ];
   for (const [options, code] of cases) {
     const result = await runJson(['if', example, ...options]);
     assert.equal(result.status, 1, `${options.join(' ')}\n${result.stdout}\n${result.stderr}`);
     assert.ok(result.value.异常.some(item => item.规则 === code), `${options.join(' ')}：${JSON.stringify(result.value.异常)}`);
+  }
+
+  for (const removed of [
+    ['--世界线', '正史'], ['--方案', '码头少年'], ['--排除', '拜师'],
+    ['--分支', '出师考核:未通过'], ['--停用角色组', '周岚'],
+  ]) {
+    const rejected = await runJson(['if', example, ...removed]);
+    assert.equal(rejected.status, 1, removed.join(' '));
+    assert.equal(rejected.value.异常[0].规则, 'if.参数', removed.join(' '));
+    assert.match(rejected.stderr, /未知选项/u, removed.join(' '));
+    assert.match(rejected.value.异常[0].说明, /未知选项/u, removed.join(' '));
   }
 
   const root = await fixture(t);
@@ -218,8 +229,8 @@ test('如果-8：未知对象、参数冲突、非法参数与封卷冲突均非
 
 test('如果-9：核心与 CLI 只读、确定且不改输入', async () => {
   const before = await inputHash();
-  const first = await runJson(['if', example, '--方案', '码头少年']);
-  const second = await runJson(['if', example, '--方案', '码头少年']);
+  const first = await runJson(['if', example, '--plan', '码头少年']);
+  const second = await runJson(['if', example, '--plan', '码头少年']);
   assert.equal(first.status, 0);
   assert.equal(second.status, 0);
   assert.equal(first.stdout, second.stdout);

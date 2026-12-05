@@ -4,8 +4,8 @@ import {compileWorldbook} from '../core/catalog.mjs';
 import {whatIf} from '../core/what-if.mjs';
 import {codepointCompare} from '../core/utils.mjs';
 
-const USAGE = '用法：ygg if <世界书目录> [--世界线 <世界线ID>] [--方案 <方案ID>] [--排除 <事件ID>]... '
-  + '[--分支 <事件ID>:<分支ID>]... [--停用角色组 <角色组ID>]... [--json]';
+const USAGE = '用法：ygg if <世界书目录> [--worldline <世界线ID>] [--plan <方案ID>] [--exclude <事件ID>]... '
+  + '[--branch <事件ID>:<分支ID>]... [--disable-group <角色组ID>]... [--json]';
 
 export async function runIf(args, {cwd = process.cwd(), stdout = process.stdout, stderr = process.stderr,
   fs = defaultFs, path = defaultPath} = {}) {
@@ -52,32 +52,32 @@ export function parseArgs(args) {
     const value = args[index];
     if (value === '--help' || value === '-h') { result.help = true; continue; }
     if (value === '--json') { result.json = true; continue; }
-    if (value === '--世界线') {
-      if (worldlineSeen) throw argumentError('--世界线 只能给出一次');
-      result.世界线 = optionValue(args, ++index, '--世界线');
+    if (value === '--worldline') {
+      if (worldlineSeen) throw argumentError('--worldline 只能给出一次');
+      result.世界线 = optionValue(args, ++index, '--worldline');
       worldlineSeen = true;
       continue;
     }
-    if (value === '--方案') {
-      if (planSeen) throw argumentError('--方案 只能给出一次');
-      result.方案 = optionValue(args, ++index, '--方案');
+    if (value === '--plan') {
+      if (planSeen) throw argumentError('--plan 只能给出一次');
+      result.方案 = optionValue(args, ++index, '--plan');
       planSeen = true;
       continue;
     }
-    if (value === '--排除') {
-      result.排除.push(optionValue(args, ++index, '--排除'));
+    if (value === '--exclude') {
+      result.排除.push(optionValue(args, ++index, '--exclude'));
       continue;
     }
-    if (value === '--分支') {
-      const branch = optionValue(args, ++index, '--分支');
+    if (value === '--branch') {
+      const branch = optionValue(args, ++index, '--branch');
       const colon = branch.indexOf(':');
       if (colon < 1 || colon === branch.length - 1)
-        throw argumentError('--分支 须写成 <事件ID>:<分支ID>');
+        throw argumentError('--branch 须写成 <事件ID>:<分支ID>');
       result.分支.push({事件ID: branch.slice(0, colon), 分支ID: branch.slice(colon + 1)});
       continue;
     }
-    if (value === '--停用角色组') {
-      result.停用角色组.push(optionValue(args, ++index, '--停用角色组'));
+    if (value === '--disable-group') {
+      result.停用角色组.push(optionValue(args, ++index, '--disable-group'));
       continue;
     }
     if (value.startsWith('-')) throw argumentError(`未知选项：${value}`);

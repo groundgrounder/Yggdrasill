@@ -198,25 +198,33 @@ test('初始化-1：默认纪年脚手架并直接通过静态检查', async t =
 
 test('初始化-2：自定义纪年与非法参数', async t => {
   const root = await makeProject(t);
-  const result = await run(runInit, [root, '--纪年前缀', '星历', '--年位数', '3', '--月数', '5', '--每月天数', '7', '--json']);
+  const result = await run(runInit, [root, '--era-prefix', '星历', '--year-digits', '3', '--months', '5', '--days-per-month', '7', '--json']);
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(result.value.纪年, {前缀: '星历', 年位数: 3, 月数: 5, 每月天数: 7});
   assertFindings(await checkWorldbook(path.join(root, '世界书'), {sampling: false, fs, path}), [], '初始化-2 静态检查');
 
-  for (const args of [['--年位数', '0'], ['--年位数', '12'], ['--月数', 'x'], ['--每月天数', '1.5']]) {
+  for (const args of [['--year-digits', '0'], ['--year-digits', '12'], ['--months', 'x'], ['--days-per-month', '1.5']]) {
     assert.throws(() => parseArgs(['/tmp/项目', ...args]), error => error?.code === '初始化.参数', JSON.stringify(args));
   }
   assert.throws(() => parseArgs([]), error => /缺少项目目录/u.test(error.message));
   assert.throws(() => parseArgs(['/tmp/项目', '--未知']), error => /未知选项/u.test(error.message));
-  assert.throws(() => parseArgs(['/tmp/项目', '--纪年前缀']), error => /缺少值/u.test(error.message));
-  assert.throws(() => parseArgs(['/tmp/项目', '--纪年前缀', ' 星历']), error => /首尾空白/u.test(error.message));
-  assert.throws(() => parseArgs(['/tmp/项目', '--月数', '5', '--月数', '6']), error => /只能给出一次/u.test(error.message));
+  assert.throws(() => parseArgs(['/tmp/项目', '--era-prefix']), error => /缺少值/u.test(error.message));
+  assert.throws(() => parseArgs(['/tmp/项目', '--era-prefix', ' 星历']), error => /首尾空白/u.test(error.message));
+  assert.throws(() => parseArgs(['/tmp/项目', '--months', '5', '--months', '6']), error => /只能给出一次/u.test(error.message));
 
-  for (const args of [['/tmp/项目', '--年位数', '0'], []]) {
+  for (const args of [['/tmp/项目', '--year-digits', '0'], []]) {
     const failure = await run(runInit, [...args, '--json']);
     assert.equal(failure.status, 1, JSON.stringify(args));
     assert.equal(failure.value.异常[0].规则, '初始化.参数');
     assert.deepEqual(failure.value.已写入文件, []);
+  }
+
+  for (const removed of [['--纪年前缀', '星历'], ['--年位数', '3'], ['--月数', '5'], ['--每月天数', '7']]) {
+    const legacy = await run(runInit, [root, ...removed, '--json']);
+    assert.equal(legacy.status, 1, removed.join(' '));
+    assert.equal(legacy.value.异常[0].规则, '初始化.参数', removed.join(' '));
+    assert.match(legacy.stderr, /未知选项/u, removed.join(' '));
+    assert.match(legacy.value.异常[0].说明, /未知选项/u, removed.join(' '));
   }
 });
 
@@ -238,7 +246,7 @@ test('初始化-3：已存在拒绝零写入，--force 只覆盖脚手架', asyn
   assert.equal(await fs.readFile(path.join(settings, '纪年.yaml'), 'utf8'), '前缀: 旧\n');
   assert.equal(await fs.readFile(path.join(root, '世界书', '世界概况', '序.txt'), 'utf8'), '用户已有内容\n');
 
-  const forced = await run(runInit, [root, '--force', '--纪年前缀', '新星历', '--json']);
+  const forced = await run(runInit, [root, '--force', '--era-prefix', '新星历', '--json']);
   assert.equal(forced.status, 0, forced.stderr);
   assert.match(forced.value.跳过或覆盖说明, /--force 覆盖已存在的脚手架文件：世界书\/设定\/纪年\.yaml；其他已有文件与目录保持原状/u);
   assert.equal((await fs.readFile(path.join(settings, '纪年.yaml'), 'utf8')).split('\n')[0], '前缀: 新星历');

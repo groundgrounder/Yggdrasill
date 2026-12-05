@@ -20,13 +20,13 @@ const TEMPLATE_NAMES = ['变量更新规则', '角色通用约束', '扮演准�
 
 /**
  * 只读推演一局的路由上下文与预算占用：封卷或读入本局、按需写场景后复用现行路由。
- * 世界书、作者资料、yggdrasill.yaml 与 --本局 文件一律走传入的 {fs, path}；
+ * 世界书、作者资料、yggdrasill.yaml 与 --state 文件一律走传入的 {fs, path}；
  * 仓库固定模板优先取 options.templates，未传时用真实 node:fs/promises 定位本仓库 templates/。
  */
 export async function previewContext(root, options = {}) {
   const fs = options.fs ?? defaultFs, path = options.path ?? defaultPath;
   if (options.本局 && (options.开局 || options.方案 || options.世界线))
-    throw new ContextError('上下文.参数', '--本局 不能与 --世界线、--开局 或 --方案 同用');
+    throw new ContextError('上下文.参数', '--state 不能与 --worldline、--time 或 --plan 同用');
 
   let compiled;
   try { compiled = await compileWorldbook(root, {fs, path}); }
@@ -73,13 +73,13 @@ export async function previewContext(root, options = {}) {
     }
   }
 
-  // 场景参数：--地点 须是已声明地标；仅传 --场景 时本局须已有当前地点。
+  // 场景参数：--location 须是已声明地标；仅传 --scene 时本局须已有当前地点。
   const location = isText(options.地点) ? options.地点 : null;
   if (location && !locations.some(entry => entry.id === location))
     throw new ContextError('上下文.地点', `地标不存在：${location}`);
   let scene = isText(options.场景) ? options.场景 : null;
   if (!location && scene && !isText(state?.世界?.当前地点?.地标))
-    throw new ContextError('上下文.参数', '仅传 --场景 时，本局须已有当前地点');
+    throw new ContextError('上下文.参数', '仅传 --scene 时，本局须已有当前地点');
   if (location && !scene) scene = location;
 
   // 在场：去重按码点排序；须存在（或自建模式下的玩家）且已启用。
@@ -88,7 +88,7 @@ export async function previewContext(root, options = {}) {
     if (id === '玩家') {
       if (state?.开局?.玩家?.模式 !== '自建') throw new ContextError('上下文.角色组', '玩家 仅在自建模式下可在场');
       if (!location && !isText(state?.世界?.当前地点?.地标))
-        throw new ContextError('上下文.场景', '自建模式玩家在场须先指定 --地点 或本局已有当前地点');
+        throw new ContextError('上下文.场景', '自建模式玩家在场须先指定 --location 或本局已有当前地点');
       continue;
     }
     if (!groups.has(id)) throw new ContextError('上下文.角色组', `角色组不存在：${id}`);

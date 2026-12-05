@@ -113,7 +113,7 @@ async function multiWorldlineFixture(t) {
     });
   });
 
-  // 新增一条仅在异闻世界线发生的预设事件，用于测试 ygg if --世界线 对比。
+  // 新增一条仅在异闻世界线发生的预设事件，用于测试 ygg if --worldline 对比。
   await write(root, '历史/事件/异闻暗灯/事件.txt', {
     事件ID: '异闻暗灯',
     事件概要: '异闻世界线中北湾暗灯在雾夜之后亮起。',
@@ -323,55 +323,55 @@ test('YG-WL-01-A4：按世界线抽样、ygg if/preview/context/trace/format 正
   const conflictCheck = await checkWorldbook(conflictRoot);
   assert.ok(conflictCheck.errors.some(item => item.规则 === '抽样.档案冲突' && item.文件 === '角色/周岚/角色组.yaml'));
 
-  // 2) ygg if --世界线
+  // 2) ygg if --worldline
   {
     const io = capture();
-    const code = await runIf([root, '--世界线', '异闻', '--json'], io);
+    const code = await runIf([root, '--worldline', '异闻', '--json'], io);
     assert.equal(code, 0);
     const json = JSON.parse(io.out);
     assert.equal(json.输入.世界线, '异闻');
     assert.ok(json.新发生.includes('异闻暗灯'));
 
     const badIo = capture();
-    const badCode = await runIf([root, '--世界线', '正史', '--方案', '异闻雾夜', '--json'], badIo);
+    const badCode = await runIf([root, '--worldline', '正史', '--plan', '异闻雾夜', '--json'], badIo);
     assert.equal(badCode, 1);
     assert.ok(JSON.parse(badIo.out).异常.some(item => item.规则 === 'if.参数冲突'));
   }
 
-  // 3) ygg preview --世界线
+  // 3) ygg preview --worldline
   {
     const ioMain = capture();
-    assert.equal(await runPreview([root, '周岚', '--世界线', '正史', '--json'], ioMain), 0);
+    assert.equal(await runPreview([root, '周岚', '--worldline', '正史', '--json'], ioMain), 0);
     const mainJson = JSON.parse(ioMain.out);
     assert.equal(mainJson.世界线, '正史');
     assert.equal(mainJson.预览.档案ID, '周岚·正史守塔期');
 
     const ioAlt = capture();
-    assert.equal(await runPreview([root, '周岚', '--世界线', '异闻', '--json'], ioAlt), 0);
+    assert.equal(await runPreview([root, '周岚', '--worldline', '异闻', '--json'], ioAlt), 0);
     const altJson = JSON.parse(ioAlt.out);
     assert.equal(altJson.世界线, '异闻');
     assert.equal(altJson.预览.档案ID, '周岚·异闻暗潮期');
 
     const conflictIo = capture();
-    assert.equal(await runPreview([root, '周岚', '--世界线', '异闻', '--本局', 'x.json'], conflictIo), 1);
+    assert.equal(await runPreview([root, '周岚', '--worldline', '异闻', '--state', 'x.json'], conflictIo), 1);
   }
 
-  // 4) ygg context --世界线
+  // 4) ygg context --worldline
   {
     const ioAlt = capture();
-    assert.equal(await runContext([root, '--世界线', '异闻', '--raw'], ioAlt), 0);
+    assert.equal(await runContext([root, '--worldline', '异闻', '--raw'], ioAlt), 0);
     assert.ok(ioAlt.out.includes('异闻专属世界概况文本'));
 
     const ioMain = capture();
-    assert.equal(await runContext([root, '--世界线', '正史', '--raw'], ioMain), 0);
+    assert.equal(await runContext([root, '--worldline', '正史', '--raw'], ioMain), 0);
     assert.ok(!ioMain.out.includes('异闻专属世界概况文本'));
 
     const ioJson = capture();
-    assert.equal(await runContext([root, '--世界线', '异闻', '--json'], ioJson), 0);
+    assert.equal(await runContext([root, '--worldline', '异闻', '--json'], ioJson), 0);
     assert.equal(JSON.parse(ioJson.out).输入.世界线, '异闻');
 
     const badCtx = capture();
-    assert.equal(await runContext([root, '--世界线', '不存在'], badCtx), 1);
+    assert.equal(await runContext([root, '--worldline', '不存在'], badCtx), 1);
   }
 
   // 5) ygg trace 世界线:<ID> 与 开局方案.开局地点 引用
