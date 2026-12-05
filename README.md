@@ -131,7 +131,7 @@ Yggdrasill/
 ├── checker/           # 静态检查与抽样检查器
 ├── cli/               # 命令行入口（ygg.mjs）
 ├── view/              # 本地作者视图服务端与前端页面
-├── studio-ui/         # 作者工坊共享前端界面与本地开发桥接服务
+├── studio-ui/         # 作者工坊共享前端组件库
 ├── app/               # Yggdrasill Studio Tauri 2 三端桌面壳与零 Node.js 打包引擎
 ├── adapter/           # 酒馆适配源码、角色卡打包与冒烟脚本
 ├── skills/            # 面向编程代理的 14 个官方 Skill 与共享参考页

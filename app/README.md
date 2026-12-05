@@ -143,7 +143,7 @@ npm --prefix app run tauri -- build --bundles app,dmg
 npm --prefix app run tauri -- build --bundles nsis,msi
 ```
 
-GitHub Actions 工作流 `.github/workflows/studio-app.yml` 在 `push` 到 `main`、PR 与手动 `workflow_dispatch` 时自动并行构建并归档三端产物：
+GitHub Actions 工作流 `.github/workflows/studio-app.yml` 仅通过手动 `workflow_dispatch` 按需触发，并行构建并归档三端产物：
 
 - `yggdrasill-studio-linux`（`ubuntu-24.04`：`.deb` / `.rpm` / `.AppImage`）
 - `yggdrasill-studio-macos`（`macos-latest`：`.app` / `.dmg`）

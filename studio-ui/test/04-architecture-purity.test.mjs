@@ -44,11 +44,8 @@ test('A2 抽象纯净度：src/components 与 App.tsx 严禁直接调用 fetch /
   }
 });
 
-test('A6 零外链：index.html 与 src/ 中不含第三方 CDN 或外部字体外链', async () => {
-  const targets = [
-    path.join(STUDIO_ROOT, 'index.html'),
-    ...await walkFiles(path.join(STUDIO_ROOT, 'src')),
-  ];
+test('A6 零外链：src/ 中不含第三方 CDN 或外部字体外链', async () => {
+  const targets = await walkFiles(path.join(STUDIO_ROOT, 'src'));
   for (const file of targets) {
     const text = await fs.readFile(file, 'utf8');
     const rel = path.relative(STUDIO_ROOT, file);

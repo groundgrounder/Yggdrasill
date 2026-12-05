@@ -1,7 +1,7 @@
 {
   "name": "yggdrasill-studio-ui",
   "version": "0.8.0",
-  "description": "Yggdrasill 作者工坊共享前端与本地 Node 桥接服务",
+  "description": "Yggdrasill 作者工坊共享前端组件库",
   "type": "module",
   "private": true,
   "license": "AGPL-3.0-only",
@@ -9,11 +9,8 @@
     "node": ">=20"
   },
   "scripts": {
-    "dev": "node server/dev.mjs",
-    "server": "node server/dev-server.mjs",
     "typecheck": "tsc --noEmit",
-    "build": "tsc --noEmit && vite build",
-    "preview": "vite preview --host 127.0.0.1",
+    "build": "tsc --noEmit",
     "test": "node --test test/*.test.mjs"
   },
   "dependencies": {

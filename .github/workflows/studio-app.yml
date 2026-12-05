@@ -1,10 +1,6 @@
 name: Studio App Build
 
 on:
-  push:
-    branches:
-      - main
-  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -84,7 +80,6 @@ jobs:
         shell: bash
         run: |
           npm --prefix studio-ui run typecheck
-          npm --prefix studio-ui run build
           npm --prefix studio-ui test
 
       - name: Verify app frontend gates and zero-Node engine tests

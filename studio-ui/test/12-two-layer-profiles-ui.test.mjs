@@ -3,13 +3,12 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {build} from 'esbuild';
-import {createStudioWorkspace} from '../server/workspace.mjs';
+import {loadViewData} from '../../view/data.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const STUDIO_ROOT = path.resolve(HERE, '..');
 const REPO_ROOT = path.resolve(STUDIO_ROOT, '..');
 const SANGUO_WORLDBOOK = path.join(REPO_ROOT, 'examples', '三国演义', '世界书');
-const WUGANG_WORLDBOOK = path.join(REPO_ROOT, 'test', 'fixtures', '雾港', '世界书');
 
 async function loadRolesViewRenderer() {
   const stubPlugin = {
@@ -65,43 +64,8 @@ function findElements(node, pred, out = []) {
   return out;
 }
 
-test('A3-1 语义树角色组子节点按 角色组.yaml → 组级 基本信息.txt(组级) → 档案/...(增量) 排序与标徽章', async () => {
-  const ws = await createStudioWorkspace({worldbook: SANGUO_WORLDBOOK, readonly: true});
-  const tree = await ws.listFiles();
-  const rolesGroup = tree.semantic.find(g => g.name === '角色');
-  assert.ok(rolesGroup);
-  assert.equal(rolesGroup.items.length, 37);
-
-  // 刘备：既有组级基本信息，又有白身期分期增量，其余 3 期无增量
-  const liubei = rolesGroup.items.find(item => item.id === 'role:刘备');
-  assert.ok(liubei);
-  assert.equal(liubei.children[0].label, '角色组.yaml');
-  assert.equal(liubei.children[0].badge, undefined);
-  assert.equal(liubei.children[1].label, '基本信息.txt');
-  assert.equal(liubei.children[1].path, '世界书/角色/刘备/基本信息.txt');
-  assert.equal(liubei.children[1].badge, '组级');
-
-  const deltaNode = liubei.children.find(c => c.label === '档案/刘备·白身期/基本信息.txt');
-  assert.ok(deltaNode);
-  assert.equal(deltaNode.badge, '增量');
-
-  const impressionNode = liubei.children.find(c => c.label === '档案/刘备·结义起兵期/角色印象.txt');
-  assert.ok(impressionNode);
-  assert.equal(impressionNode.badge, undefined);
-
-  // 旧单层（雾港）：角色组.yaml 仍置顶，无 组级 / 增量 徽章
-  const wgWs = await createStudioWorkspace({worldbook: WUGANG_WORLDBOOK, readonly: true});
-  const wgTree = await wgWs.listFiles();
-  const wgRoles = wgTree.semantic.find(g => g.name === '角色');
-  const apprentice = wgRoles.items.find(item => item.id === 'role:灯塔学徒');
-  assert.ok(apprentice);
-  assert.equal(apprentice.children[0].label, '角色组.yaml');
-  assert.equal(apprentice.children.some(c => c.badge === '组级' || c.badge === '增量'), false);
-});
-
-test('A3-2 RolesView 完整渲染两层档案、组级基本信息按钮、覆写增量/继承组级、合并态预览与继承初始能力', async () => {
-  const ws = await createStudioWorkspace({worldbook: SANGUO_WORLDBOOK, readonly: true});
-  const snapshot = await ws.getViewSnapshot();
+test('RolesView 完整渲染两层档案、组级基本信息按钮、覆写增量/继承组级、合并态预览与继承初始能力', async () => {
+  const snapshot = await loadViewData(SANGUO_WORLDBOOK);
   // 把刘备排首位方便无状态渲染直接选中刘备
   const liubei = snapshot.角色组.find(g => g.角色组ID === '刘备');
   assert.ok(liubei);
