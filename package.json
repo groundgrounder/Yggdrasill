@@ -10,7 +10,8 @@
   },
   "exports": {
     ".": "./core/index.mjs",
-    "./checker": "./checker/index.mjs"
+    "./checker": "./checker/index.mjs",
+    "./pure": "./core/pure.mjs"
   },
   "engines": {
     "node": ">=20"

@@ -111,7 +111,7 @@ async function scanClosure() {
     if (visited.has(file)) return;
     visited.add(file);
     const source = await fs.readFile(path.join(repo, file), 'utf8');
-    if (file === 'core/play.mjs') assert.doesNotMatch(source, /\b(?:process|Buffer)\s*\./u);
+    if (file === 'core/play.mjs' || file.startsWith('core/play/')) assert.doesNotMatch(source, /\b(?:process|Buffer)\s*\./u);
     for (const specifier of importSpecifiers(source)) {
       if (specifier.startsWith('node:')) nodeImports.push([file, specifier]);
       else if (specifier.startsWith('.')) await walk(path.posix.join(path.posix.dirname(file), specifier));
@@ -381,6 +381,7 @@ test('A4 两轮续章检查、打包和成品卡静态解包及热生长', async
   await fs.mkdir(path.join(isolatedRepo, 'cli'));
   const isolatedPlay = path.join(isolatedRepo, 'cli', 'play.mjs');
   await fs.copyFile(path.join(repo, 'cli', 'play.mjs'), isolatedPlay);
+  await fs.cp(path.join(repo, 'cli', 'play'), path.join(isolatedRepo, 'cli', 'play'), {recursive: true});
   const {runPlay: playRunner} = await import(pathToFileURL(isolatedPlay));
   const adapter = path.join(isolatedRepo, 'adapter');
   const before = await tree(adapter);
@@ -772,6 +773,7 @@ test('inspect 世界树项目与成品卡静态探测、只读零写入与参数
   await fs.mkdir(path.join(isolatedRepo, 'cli'));
   const isolatedPlay = path.join(isolatedRepo, 'cli', 'play.mjs');
   await fs.copyFile(path.join(repo, 'cli', 'play.mjs'), isolatedPlay);
+  await fs.cp(path.join(repo, 'cli', 'play'), path.join(isolatedRepo, 'cli', 'play'), {recursive: true});
   const {runPlay: playRunner} = await import(pathToFileURL(isolatedPlay));
 
   await command(cwd, 'card-init', 'fog-pack-src', '--source', fogCopy);

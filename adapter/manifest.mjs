@@ -217,20 +217,24 @@ export function createManifest({cardId, cardVersion, programVersion, worldbook, 
 // esbuild metafile 的本地输入：排除 node_modules、构建产物、alias 替换件与单独纳入的模板。
 const FIXED_INPUTS = [/^adapter\/bundle\.generated\.json$/, /^adapter\/node-url-shim\.mjs$/, /^templates\/[^/]+\.txt$/];
 
-export function programInputs(inputs, {repo, cwd = repo} = {}) {
+export function programInputs(inputs, {repo, cwd = repo, bundleFile = null} = {}) {
+  const excludedBundle = bundleFile
+    ? path.relative(repo, path.resolve(bundleFile)).split(path.sep).join('/')
+    : null;
   return Object.keys(inputs ?? {}).map(key => path.relative(repo, path.resolve(cwd, key)).split(path.sep).join('/'))
     .filter(relative => relative && !relative.startsWith('..') && !path.isAbsolute(relative))
     .filter(relative => !relative.split('/').includes('node_modules'))
     .filter(relative => !FIXED_INPUTS.some(pattern => pattern.test(relative)))
+    .filter(relative => !excludedBundle || relative !== excludedBundle)
     .sort(codepointCompare);
 }
 
 // 清单程序集合必须与 esbuild 实际打包的本地模块严格一致：漏算会让指纹认不出真实模块，多算会让指纹随未打包文件漂移。
-export function assertProgramMatches(program, inputs, {repo, cwd = repo} = {}) {
+export function assertProgramMatches(program, inputs, {repo, cwd = repo, bundleFile = null} = {}) {
   const collected = program.map(item => item.路径)
     .filter(item => /\.(?:mjs|js)$/.test(item) && item !== 'adapter/node-url-shim.mjs')
     .sort(codepointCompare);
-  const bundled = programInputs(inputs, {repo, cwd});
+  const bundled = programInputs(inputs, {repo, cwd, bundleFile});
   const extra = collected.filter(item => !bundled.includes(item));
   const missing = bundled.filter(item => !collected.includes(item));
   if (!extra.length && !missing.length) return {bundled};

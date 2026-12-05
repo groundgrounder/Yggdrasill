@@ -1,0 +1,28 @@
+// 面向浏览器与嵌入式 JS 运行时（如 QuickJS）的纯 JS 聚合入口。
+export * from '../checker/core.mjs';
+export * from './yaml.mjs';
+export * from './contract.mjs';
+export * from './calendar.mjs';
+export * from './declarations.mjs';
+export * from './catalog.mjs';
+export * from './fields.mjs';
+export * from './conditions.mjs';
+export * from './changes.mjs';
+export * from './graph.mjs';
+export * from './references.mjs';
+export * from './what-if.mjs';
+export * from './ids.mjs';
+export * from './profiles.mjs';
+export * from './protocol.mjs';
+export {protocolText, formatCalendar, writableFields, locationList} from './text.mjs';
+export {readSettings, DEFAULT_SETTINGS} from './settings.mjs';
+export * from './commands.mjs';
+export * from './sha256.mjs';
+export * from './canonize.mjs';
+export * from './format-core.mjs';
+export * from './migrate-core.mjs';
+export {createRouter, route, renderContext, DEFAULT_TAGS} from './router.mjs';
+export {TreeExportError, summarizeQuotes, exportEventTreeMarkdown} from './tree-export.mjs';
+export {ContextError, previewContextCore, TEMPLATE_NAMES} from './context-preview-core.mjs';
+export {StatusError, inspectProjectStatusCore} from './project-status-core.mjs';
+export * from './play.mjs';

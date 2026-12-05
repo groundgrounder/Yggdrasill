@@ -1,5 +1,6 @@
 // 角色卡打包核心流程：校验卡面与世界书、生成构建清单与 bundle.generated.json，并调用本地 esbuild 打成角色卡 JSON。
 import fs from 'node:fs/promises';
+import {constants as fsConstants} from 'node:fs';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {fileURLToPath, pathToFileURL} from 'node:url';
@@ -166,6 +167,16 @@ async function collectThemes(projectDir) {
   return themes;
 }
 
+async function resolvePackOutputDir(adapterDir, explicitOutputDir) {
+  if (explicitOutputDir) return path.resolve(explicitOutputDir);
+  try {
+    await fs.access(adapterDir, fsConstants.W_OK);
+    return adapterDir;
+  } catch {
+    return path.resolve('adapter');
+  }
+}
+
 export async function packCard({
   projectDir,
   faceFile,
@@ -173,6 +184,7 @@ export async function packCard({
   compatible = [],
   repo = DEFAULT_REPO,
   adapterDir = HERE,
+  outputDir = null,
   stdout = process.stdout,
   stderr = process.stderr,
 } = {}) {
@@ -332,7 +344,9 @@ export async function packCard({
     if (entry && entry.开场白 !== face.开场白 && !alternateGreetings.includes(entry.开场白)) alternateGreetings.push(entry.开场白);
   }
 
-  const bundleFile = path.join(adapterDir, 'bundle.generated.json');
+  const resolvedOutputDir = await resolvePackOutputDir(adapterDir, outputDir);
+  await fs.mkdir(resolvedOutputDir, {recursive: true});
+  const bundleFile = path.join(resolvedOutputDir, 'bundle.generated.json');
   await fs.writeFile(bundleFile, `${JSON.stringify(bundle, null, 2)}\n`);
   if (prepareOnly) {
     stdout.write(`bundle.generated.json：${worldbook.length} 个世界书文件，${program.length} 个程序文件；世界书 ${manifest.世界书哈希.slice(0, 12)}…，程序 ${manifest.程序指纹.slice(0, 12)}…；未打包脚本\n`);
@@ -351,9 +365,18 @@ export async function packCard({
     throw new PackError(`缺少 esbuild：${ESBUILD}`, {alreadyPrinted: true});
   }
 
-  const dist = path.join(adapterDir, 'dist');
+  const dist = path.join(resolvedOutputDir, 'dist');
   await fs.mkdir(dist, {recursive: true});
   const out = path.join(dist, 'runtime.js');
+  const defaultBundleFile = path.resolve(adapterDir, 'bundle.generated.json');
+  const plugins = path.resolve(bundleFile) === defaultBundleFile
+    ? []
+    : [{
+        name: 'external-pack-bundle',
+        setup(build) {
+          build.onResolve({filter: /^\.\/bundle\.generated\.json$/}, () => ({path: bundleFile}));
+        },
+      }];
   // 读回 esbuild 的 metafile，核对实际打包的本地模块与清单程序集合严格一致。
   const buildResult = await esbuild.build({
     entryPoints: [path.join(adapterDir, 'runtime.mjs')],
@@ -361,13 +384,14 @@ export async function packCard({
     format: 'esm',
     platform: 'browser',
     alias: {'node:url': path.join(adapterDir, 'node-url-shim.mjs')},
+    plugins,
     charset: 'utf8',
     legalComments: 'none',
     outfile: out,
     metafile: true,
     absWorkingDir: repo,
   });
-  assertProgramMatches(program, buildResult.metafile.inputs, {repo, cwd: repo});
+  assertProgramMatches(program, buildResult.metafile.inputs, {repo, cwd: repo, bundleFile});
 
   // 脚本内容放在 iframe 的 <script type="module"> 中，不能出现 </script。
   const script = (await fs.readFile(out, 'utf8')).replace(/<\/script/gi, '<\\/script');

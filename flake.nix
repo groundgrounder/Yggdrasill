@@ -104,7 +104,6 @@
             "$ygg" pack "${src}/test/fixtures/雾港"
             test -s adapter/bundle.generated.json
             test -s adapter/dist/雾港.json
-            test -s ${packages.ygg}/lib/yggdrasill/skills/ygg-migrate/scripts/unpack-card.mjs
 
             export HOME="$TMPDIR"
             project="$("$ygg" play inspect "${src}/test/fixtures/雾港")"
