@@ -1,151 +1,79 @@
 # Yggdrasill 世界树
 
-> 面向长篇交互叙事与 Agent 时代的确定性世界状态引擎与活世界书规范：确定性纯 JS 内核管理因果、时间线与状态，叙事与记账彻底分离，支持零预设热生长与续章固化，跨 AI Agent、本地作者工坊与 SillyTavern 兼容导出运行。
+面向长篇 AI 角色扮演与交互叙事的**活世界系统**——以结构化「世界书」承载时间、空间、人物分期与因果分支，将叙事与状态解耦，让世界既能长篇连贯运转、又能边玩边生长，并沉淀为可游玩、可创作、可延续的世界资产。
 
-做长篇交互叙事或世界观扮演，往往会卡在三件事上：把设定与剧情堆进常驻提示词或关键词触发世界书，上下文会越滚越大，还容易提前剧透、混用角色分期；让叙事模型在写正文的同时维护变量与时间线，既分散扮演注意力，也难以无损回滚；静态角色卡更难在游玩过程中自然长出新人物、新地点与新事件。
+- **活的世界**：人物分期、地点层级、事件因果与平行世界线构成「世界树」；既可进入既有宏大世界（如内置《三国演义》示例），也可零预设开玩、边玩边自然长出新的人物、地点与事件。
+- **长篇连贯运转**：时间、物品、关系、伏笔与经历由状态协议持续追踪；按当前视角与预算动态路由上下文，不提前剧透未发生内容，支持任意楼层无损回滚与跨会话续玩。
+- **可沉淀的世界资产**：世界书为开放的纯文本 YAML/TXT 文件，游玩经历可一键固化为新世界与续章；支持 AI Agent 直接游玩、命令行与作者工具创作校验，以及导出至 SillyTavern，并正推进 `v1.0.0` 全平台原生客户端，统一「游玩 / 创作 / 写作」。
 
-**Yggdrasill（世界树）** 把“管世界”和“讲故事”彻底分开：用本地纯文本的结构化世界书描述时间线、事件因果树、多期角色档案、能力门槛、空间层级、信息迷雾与公共条目，由确定性纯 JS 单一事实源内核（[`core/pure.mjs`](core/pure.mjs)）按当前场景与视角路由上下文并校验每一步状态变更，把叙事、人物欲求与临场表演彻底还给大模型；同时支持零预设热生长、无损撤销与续章固化。
+内置公版示例《三国演义·第一至三回》（[`examples/三国演义/`](examples/三国演义/)，744 个世界书文件、37 个角色组、45 份分期档案、80 个公共条目、150 个事件），开局一轮 `ygg context`（方案 `榜前长叹`，地点 `涿县`，在场 `刘备`、`张飞`）仅抽取约 **9,344 字符**进入上下文（44 条已发生经历筛选 6 条，候选 1 条）。
 
-以仓库自带的公版示例《三国演义·第一至三回》（[`examples/三国演义/`](examples/三国演义/)）为例：整套世界书共有 **744 个文件**（37 个角色组、45 份分期档案、80 个公共条目、150 个事件）。实测开局一轮 `ygg context`（方案 `榜前长叹`，地点 `涿县`，在场 `刘备`、`张飞`），进入上下文的总量约 **9,344 字符**：当时已发生的 44 条经历中只选入此刻相关的 6 条（其余 38 条自动略过），待触发事件只选入 1 条候选。
+## 开始使用
 
-> **[在线体验 Yggdrasill Studio（内置《三国演义》，零安装）](https://groundgrounder.github.io/Yggdrasill/)** — 纯浏览器本地运算，零服务器上传；开箱浏览《三国演义》世界主树全景、编辑 YAML、查看实时诊断与快照回滚、打开本地 `.json`/`.png` 成品卡并离线打包下载新卡（完整内置 Agent 终端与后台目录监听见下方 0.x 桌面作者工坊）。
+### 用 AI Agent 直接游玩
 
-![Yggdrasill Studio 作者工坊：世界主树时间轴与实时诊断](docs/assets/studio-preview.png)
-
-## 核心范式
-
-1. **确定性世界状态与因果事件树**
-   事件按时间窗口、前提条件与排斥关系连成事件树，原作走向、`if` 线与平行世界线共用同一套结构。角色档案绑定关键事件或世界线切换，不按年龄或年份硬切；剧情在某处改写后，冲突的下游分支自动截断，角色记忆与状态也按分支隔离。
-2. **按视角与预算的防剧透路由**
-   每轮由引擎依据当前时间、多层级地点链、在场者与最近提及挑选注入内容，不依赖关键词碰运气。只有当前在场的角色才会送入当前分期的完整档案，聊天里顺口提到但不在场的只给基本称呼；经历、候选事件与各条目库各有预算上限，世界书规模与单轮提示词彻底解耦，未发生的后期内容不会提前剧透。
-3. **叙事与记账彻底分离**
-   主模型不背状态更新规则，也不在正文末尾吐出补丁代码块，专心按正面心理模型与当下所知演绎角色；独立记账侧在后台提炼结构化变更（可单独指定便宜快速的模型），再经引擎逐条校验后落盘。状态按楼层与分支确定性重放，支持无损撤销回滚、长局无损换脑（压缩或新开会话续玩同一存档）以及世界书更新后的分级兼容升级。
-4. **零预设热生长与跨载体便携内核**
-   既可挂载严谨制作的大型世界书，也可零预设直接开玩、边玩边长出结构化世界书并一键固化为标准续章。协议、检查、路由与游玩状态机统一收口在零 `node:*` 依赖的纯 JS 单一事实源内核 [`core/pure.mjs`](core/pure.mjs)，可跨 AI Agent、本地作者工坊与 SillyTavern 兼容导出运行。
-
-## 范式差异
-
-随着人物增多与时间跨度拉长，传统提示词拼装范式与世界树状态机范式在机制上的取舍会逐渐拉开差距：
-
-| 维度 | 传统提示词拼装范式 | 世界树状态机范式 |
-|---|---|---|
-| **剧情因果与时间线** | 依赖关键词触发、手工开关条目或按日期查表载入；改写关键节点后，下游剧情与剧透边界较难自动收束。 | 事件按因果前提与排斥关系构成事件树；改写历史后，冲突的下游分支自动截断，未发生事件不进入经历。 |
-| **角色分期与视角边界** | 多期人设混写或按年龄切段，提及角色名易整段注入；不易区分在场、知情与不在场。 | 档案随关键事件与世界线切换；按地点链、在场者与预算路由上下文，不在场仅提及角色只给基本称呼。 |
-| **状态维护与无损回滚** | 叙事模型常需兼顾变量更新规则并在正文末尾输出状态块，切分支、删楼或长局时状态易与正文脱节。 | 叙事与独立记账彻底分离，主模型只写纯正文；状态按楼层命令确定性重放，支持无损撤销与分级兼容升级。 |
-| **世界演进与可移植性** | 设定与脚本常绑定单一前端界面，静态卡难以在游玩中沉淀为可复用的结构化续章。 | 世界书是纯文本 YAML/TXT，可离线静态检查与抽样；支持零预设热生长与一键固化续章，纯 JS 内核跨宿主运行。 |
-
-## 用 AI Agent 直接游玩（零酒馆、开箱热生长）
-
-不装 SillyTavern，直接在任意支持 Agent Skills 的 AI Agent（如 Antigravity、Codex、Claude Code 等）中两步开玩（需 Node.js >= 20）：
-
-1. 全局安装 `ygg` 命令行：
-
-   ```bash
-   npm install -g github:groundgrounder/Yggdrasill
-   ```
-
-2. 在专属游玩目录（如 `roleplay/`）安装玩家单包 `ygg-play`（安装时选当前项目目录）：
-
-   ```bash
-   npx skills add groundgrounder/Yggdrasill --skill ygg-play
-   ```
-
-安装后直接对话即可开局，所有命令由 `ygg play` 驱动：
-
-- **三种开局方式**：零预设直接建立热生长沙盒（`ygg play sandbox-init`）、挂载既有世界树项目目录或 `.png`/`.json` 成品卡（`ygg play card-init`，加 `--living` 允许本局继续生长），或用 `ygg play inspect` 将普通 SillyTavern `.png`/`.json` 角色卡快转为热生长沙盒；
-- **存档级游玩偏好与零剧透角色面板**：用 `ygg play config` 随时调整文风、人称、篇幅、旁白角色及结尾行动选项（支持纯文字编号或宿主原生提问控件，仅保存在存档 `session.json` 中、不污染世界书）；用 `ygg play cast` 随时查看玩家与已出场角色的动态状态（档案期、地点链、体貌变化、能力、装备与关系，严格零剧透）；
-- **独立记账、无损撤销与续章固化**：叙事与后台记账分离，支持 `ygg play undo` 同步还原状态、聊天与对应楼层的热生长条目，并可随时通过 `ygg play export`（可选 `--adopt-player`、`--promote-events`、`--pack`）将当前存档固化为标准世界书与续章。
-
-详见[官方 Skill 按需安装说明](skills/README.md#安装与加载)与 [`ygg play` 命令参考](docs/参考/命令.md#play)。
-
-## 作者工具与命令行
-
-### 0.x Yggdrasill Studio 作者工坊与在线网页版
-
-现行桌面作者工坊 **Yggdrasill Studio**（Tauri 2 `app/` + `studio-ui/`，归属 **0.x / `v0.8.x` 阶段**）支持 Windows / macOS / Linux，无需本机安装 Node.js 即可离线完成建卡、编辑、审树与打包全流程；也可直接打开浏览器零安装体验纯静态网页版：
-
-- **在线体验（零安装）**：访问 [**在线体验 Yggdrasill Studio（内置《三国演义》，零安装）**](https://groundgrounder.github.io/Yggdrasill/)，纯浏览器本地运算（不上传任何文件），开箱进入《三国演义》可编辑沙盒，支持本地打开 `.json`/`.png` 成品卡查看/编辑、按需离线打包下载新卡，以及 Chrome/Edge 本地世界书目录直连；完整内置 Agent 终端与后台文件监听见桌面端。
-- **下载与安装（桌面版）**：从 [GitHub Releases](https://github.com/groundgrounder/Yggdrasill/releases) 下载对应平台安装包（macOS `.dmg`、Windows `.exe` / `.msi`、Linux `.deb` / `.rpm` / `.AppImage`）；NixOS / Nix 用户亦可直接运行 `nix profile add github:groundgrounder/Yggdrasill` 安装。
-- **核心能力**：
-  - **新建项目、成品卡入库与受管文件管理**：图形化新建标准项目（与 `ygg init` 等价），或「打开成品卡」自动校验解包为可编辑本地项目；内置 5 类规范实体模板（事件 / 两层角色组 / 条目 / 事件串 / 空白文件，创建即通过检查）与全库 `format` / `migrate` 规范工具入口；
-  - **三区自由编排与多实例 PTY 终端**：左/右/底三区统一工具栏，语义/目录/搜索/诊断/改动 5 项工具与多实例 PTY 终端平级共处，运行中终端跨区迁移不断连、不丢输出；
-  - **YAML 编辑器保活与智能语义导航**：编辑器切签保留撤销历史与滚动位置，支持 `Ctrl/Cmd+点击` 引用跳转、上下文补全与 `Ctrl/Cmd+P` 语义直达；
-  - **世界主树弹性序列分支时间轴与 6 套保活视图**：顺序事件同行排布、分支与互斥换行分层，支持全景微缩与无级对数缩放；世界主树、局部关系、角色汇总、如果推演、上下文预览与外观预览 6 套视图切换保活；
-  - **全库快照与原子回滚、一键同步 Skill 与离线打包**：内置会话快照与差异对比，顶栏「Skill 与指南」按需同步 14 个官方 Skill 与《作者指南》（离线快照兜底），内嵌离线 `esbuild-wasm` 一键打包角色卡并支持兼容程序指纹导入与封面 `.png` 导出。
-- **平台验证说明**：Linux 与 macOS 端已完成实机与构建验证；Windows 端已完成三端 CI 编译、跨平台安全守卫与批处理实测，欢迎真机使用反馈。详见[桌面作者工坊文档](app/README.md)。
-
-### 命令行工具 `ygg`、本地视图与 14 个官方 Skill（需 Node.js >= 20）
-
-命令行工具链与纯 JS 单一事实源内核 [`core/pure.mjs`](core/pure.mjs) 共享同一套协议、检查与路由实现，需 **Node.js 20** 或更高版本：
-
-- **14 个全英文参数子命令（`ygg`）**：提供 `check`、`trace`、`if`、`preview`、`context`、`tree`、`status`、`init`、`view`、`pack`、`unpack`、`format`、`migrate`、`play` 共 **14** 个子命令，覆盖初始化、离线查错、引用追踪、分支推演、上下文试跑、事件树导出、作者视图、兼容打包、成品卡纯静态解包还原、YAML 排版、旧世界书档案无损迁移以及开局、游玩、热生长与续章导出。完整参数见[参考：命令](docs/参考/命令.md)。
-- **本地作者视图 `ygg view`**：仅监听本机 `127.0.0.1` 的离线网页工具，既可打开本地世界书浏览事件主树、局部关系、角色汇总、如果推演、上下文预览与台词统计并直接编辑事件与角色位置，也可**直接纯内存只读打开世界树成品卡（PNG/JSON）**浏览内部世界树。详见[作者视图文档](view/README.md)。
-- **14 个官方 Skill（`skills/`）**：13 个分层作者 Skill 覆盖通读、**迁移现有酒馆卡/世界书**（`世界树·迁移`，内置零依赖 PNG/JSON 拆包脚本）、地基、条目、骨架、档案、填景、**卡专属声明式外观定制**（`世界树·前端`）、打包、**大卡离线五维试玩验收**（`世界树·验收`）、局部修订与**游玩记录合流**（`世界树·合流`）；第 14 个交互式游玩 Skill `世界树·游玩`（`ygg-play`）负责直接游玩、独立记账、撤销与续章导出。在外部项目目录运行 `npx skills add groundgrounder/Yggdrasill` 即可安装，克隆仓库内通过 `.agents/skills` 自动发现。详见[官方 Skill 说明](skills/README.md)。
-
-全局安装 `ygg` 后即可在任意项目目录调用（`npm install -g github:groundgrounder/Yggdrasill`）；若从源码参与开发或直接试跑内置《三国演义》源文件（完整建卡流程见[作者指南](docs/作者指南.md)）：
+在任意支持 Agent Skills 的 AI Agent（如 Antigravity、Codex、Claude Code 等）中即可直接开玩（需 Node.js >= 20）：
 
 ```bash
-git clone https://github.com/groundgrounder/Yggdrasill.git
-cd Yggdrasill
-npm ci
-
-# 离线全量检查（静态检查与多时间点抽样）
-node cli/ygg.mjs check examples/三国演义/世界书
-
-# 启动本地作者视图（仓库内示例自动使用临时审阅目录，不写入仓库）
-node cli/ygg.mjs view examples/三国演义/世界书 --port 0
-
-# 打包为 SillyTavern 兼容示例卡（产物输出到 adapter/dist/三国演义·第一至三回.json）
-node cli/ygg.mjs pack examples/三国演义
+npm install -g github:groundgrounder/Yggdrasill
+npx skills add groundgrounder/Yggdrasill --skill ygg-play
 ```
 
-## SillyTavern 兼容导出与试玩示例
+建议在专属游玩目录（如 `roleplay/`）执行第二行并选择安装到当前项目，所有游玩操作由 `ygg play` 驱动：支持零预设热生长开局（`sandbox-init`）、挂载既有世界树目录或 `.png`/`.json` 成品卡（`card-init`，加 `--living` 允许本局继续生长）以及快转普通 SillyTavern 角色卡（`inspect`）；游玩中可用 `ygg play config` 调整文风、旁白角色与行动选项，用 `ygg play cast` 查看零剧透角色面板，用 `ygg play undo` 无损撤销，并随时通过 `ygg play export` 固化为标准世界书与续章。详见[官方 Skill 安装说明](skills/README.md#安装与加载)与 [`ygg play` 命令参考](docs/参考/命令.md#play)。
 
-SillyTavern 是世界树的兼容生态出口之一：`ygg pack` 可将世界树项目打包为离线可玩的增强角色卡（将纯 JS 内核内嵌进卡内脚本，不生成酒馆原生世界书，不污染全局列表）；同时既有酒馆卡也可通过 `ygg play inspect` 快转或经 `世界树·迁移` 正式迁入。
+### 创作与校验世界书
 
-在 SillyTavern 中试玩内置示例《三国演义·第一至三回》无需本机安装 Node.js：
+- **命令行与官方 Skill**（需 Node.js >= 20）：`ygg` 提供 14 个全英文参数子命令，配合 13 个分层作者 Skill（`npx skills add groundgrounder/Yggdrasill`）与本地离线作者视图 `ygg view`（支持本地目录编辑及成品卡纯内存只读浏览）完成建卡、查错与审阅。从源码体验《三国演义》示例：
 
-1. 从 [GitHub Releases](https://github.com/groundgrounder/Yggdrasill/releases) 下载预构建示例卡 `sanguo-yanyi-ch01-03.json`。
-2. **导入可选开箱预设**：推荐同时下载配套**可选开箱预设** `yggdrasill.json`（即仓库内 [`presets/yggdrasill.json`](presets/yggdrasill.json)，默认仅开启 **7 条核心提示**，其余微调模块默认关闭、零上下文占用且零正则侵入，详见[预设说明](presets/README.md)）；若沿用自己的酒馆预设，**必须关闭其中要求模型输出变量、状态栏或 `<命令>` 块的规则**，避免与独立记账冲突。
-3. 导入角色卡，安装酒馆助手并在打开聊天时允许启用卡内脚本（若在「设置」中关闭独立记账，另需允许并启用卡内局部正则）。
-4. 新建聊天后，点击第 0 楼下方的「打开开局」引导卡（或顶栏「开局」）选定方案、时间地点、扮演或自建身份与开场白即可开始（支持保存命名开局预设）。游玩中可在「本局 → 世界树」只读浏览迷雾世界树视图（默认零剧透，可在「设置 → 显示 → 窥探命运全貌」二次确认后查看全貌），随时通过「本局 → 合流导出」将进度固化为续章或导出保留头像的 `.png`/`.json` 衍生新卡。《三国演义》示例卡已内置声明式古风主题「演义丹青」，可在「设置 → 外观」切换 4 套内置主题（现代工具 / 典雅书卷 / 奇幻手札 / 赛博终端）或调整无损正文排版；后台记账默认使用「提示词要求 JSON」，可在「设置 → 记账」单独指定便宜快速的模型。
+  ```bash
+  git clone https://github.com/groundgrounder/Yggdrasill.git && cd Yggdrasill && npm ci
+  node cli/ygg.mjs check examples/三国演义/世界书          # 离线静态与抽样检查
+  node cli/ygg.mjs view examples/三国演义/世界书 --port 0  # 启动本地作者视图
+  node cli/ygg.mjs pack examples/三国演义                  # 打包兼容示例卡
+  ```
 
-## 适用范围
+- **0.x Yggdrasill Studio（网页版与桌面端）**：现行 Tauri 2 作者工坊归属 **0.x（`v0.8.x`）** 阶段，无需安装 Node.js 即可离线编辑、审树与打包。可零安装访问 [**在线体验 Yggdrasill Studio（内置《三国演义》，零安装）**](https://groundgrounder.github.io/Yggdrasill/)（纯浏览器本地运算），或从 [GitHub Releases](https://github.com/groundgrounder/Yggdrasill/releases) 下载三端安装包（NixOS / Nix 用户亦可运行 `nix profile add github:groundgrounder/Yggdrasill`）；完整功能说明见 [`app/README.md`](app/README.md)。
 
-- **适用场景**：适合人物众多、时间跨度大、重视因果一致性与活世界演进的长篇群像叙事、改编世界或原创世界；如果只需要轻量的 1v1 短聊，传统单卡更直接。
-- **外观与安全边界**：声明式外观主题（内置 4 套主题及 `<项目目录>/外观/` 卡专属主题）严守零任意 JS、零外链且绝不改写聊天原文，不做高耦合的前端替换正则或外链立绘面板。
-- **兼容导出边界**：打包为 SillyTavern 角色卡时不含酒馆原生世界书，导入不会污染酒馆世界书列表；游玩需启用卡内脚本，修改正本设定需在本地改源文件后重新 `ygg pack`（或通过 `ygg unpack` 静态还原为可编辑目录）。
+### 导出至 SillyTavern
+
+`ygg pack` 可将世界树项目打包为离线可玩的增强角色卡（不含酒馆原生世界书，不污染全局列表，支持零外链声明式外观主题与卡内进度合流导出）。也可在 [GitHub Releases](https://github.com/groundgrounder/Yggdrasill/releases) 直接下载《三国演义》预构建示例卡 `sanguo-yanyi-ch01-03.json` 与配套**可选开箱预设** `yggdrasill.json`（[`presets/yggdrasill.json`](presets/yggdrasill.json)）；若沿用自有预设，需关闭要求模型输出变量或状态块的规则，避免与独立记账冲突。详细步骤见[第六章“酒馆适配”](docs/06-酒馆适配.md)与[预设说明](presets/README.md)。
+
+## 核心机制
+
+- **因果事件树与分期档案**：事件按时间窗口、前提与排斥关系构成事件树，原作走向、`if` 线与平行世界线共用同一结构；角色档案随关键事件与世界线切换，改写节点后冲突下游自动截断。
+- **按当下视角与预算路由上下文**：每轮依据当前时间、地点链、在场者与最近提及动态抽取内容；在场角色载入当前分期完整档案，不在场仅提及者只给基本称呼，世界规模与单轮上下文解耦。
+- **叙事与状态解耦**：叙事生成不夹带状态更新规则，后台独立记账提炼变更并经协议逐条校验落盘；状态按楼层命令确定性重放，支持无损回滚与世界书更新后的分级兼容升级。
+- **零预设热生长与续章固化**：既可承载结构严谨的大型世界书，也可在游玩中增量沉淀新角色、地点、势力与装备，并随时固化为标准世界书与续章。
 
 ## 路线图
 
-> 以下为**规划中**的下一代里程碑，不代表当前已发布功能。
+> 以下为**规划中**里程碑，不代表当前已发布功能。
 
-- **v1.0.0 全平台原生客户端（规划中）**：采用 **Flutter + Rust / QuickJS** 架构，原样嵌入 [`core/pure.mjs`](core/pure.mjs) 单一事实源内核（绝不维护双份引擎），覆盖 Android 与 Linux / macOS / Windows 桌面三端，统一「**创作 / 游玩 / 写作**」三态同核体验（原生流式双模型游玩、可视化世界树画布与结构化表单创作、基于确定性路由的无剧透小说写作与跑团改编），并内置本地化多语言界面架构。现有 Tauri 2 桌面作者工坊归属 **0.x（`v0.8.x`）** 阶段，继续服务当前版本的离线建卡与打包。
+- **v1.0.0 全平台原生客户端**：基于 **Flutter + Rust / QuickJS**，复用同一套世界树纯 JS 内核 [`core/pure.mjs`](core/pure.mjs)，覆盖 Android 与 Linux / macOS / Windows 桌面三端，统一「游玩 / 创作 / 写作」三态体验并内置多语言界面架构。现有 Tauri 2 桌面工坊归属 **0.x（`v0.8.x`）** 阶段。
 
 ## 文档导航
 
 | 你想做什么 | 推荐阅读 |
 |---|---|
-| 用 AI Agent 零酒馆直接开玩与热生长 | [交互式游玩 Skill（`ygg-play`）](skills/ygg-play/SKILL.md) / [`ygg play` 命令参考](docs/参考/命令.md#play) |
-| 使用 0.x 桌面作者工坊（免装 Node.js） | [桌面作者工坊（Yggdrasill Studio）](app/README.md) |
-| 从零用 AI 协作制作与维护世界书 | [作者指南](docs/作者指南.md) |
+| 用 AI Agent 直接游玩与热生长 | [交互式游玩 Skill（`ygg-play`）](skills/ygg-play/SKILL.md) / [`ygg play` 命令参考](docs/参考/命令.md#play) |
+| 使用 0.x 桌面作者工坊与网页版 | [Yggdrasill Studio 文档](app/README.md) |
+| 从零用 AI 协作创作与维护世界书 | [作者指南](docs/作者指南.md) / [官方 Skill 说明](skills/README.md) |
 | 查阅世界书文本写法与写作约束 | [写作规范](docs/写作规范.md) |
-| 理解底层状态机机制、协议与路由原理 | [规范正本](docs/README.md) |
-| 查看全部 14 个命令行用法与全英文参数 | [参考：命令](docs/参考/命令.md) |
-| 了解 SillyTavern 兼容导出、记账、重放与升级 | [第六章“酒馆适配”](docs/06-酒馆适配.md) |
-| 使用本地作者视图 `ygg view` | [作者视图文档](view/README.md) |
-| 按需安装 14 个官方 Skill（游玩与分层建卡） | [官方 Skill 说明](skills/README.md) |
+| 理解状态机机制、协议与路由原理 | [规范正本](docs/README.md) |
+| 查看全部 14 个命令行与参数说明 | [参考：命令](docs/参考/命令.md) |
+| 使用本地离线作者视图 `ygg view` | [作者视图文档](view/README.md) |
+| 了解 SillyTavern 兼容导出与适配 | [第六章“酒馆适配”](docs/06-酒馆适配.md) / [预设说明](presets/README.md) |
 
 ## 仓库结构
 
 ```text
 Yggdrasill/
-├── core/              # 单一事实源内核：协议、条件求值、路由、if 推演、游玩与热生长（core/play*）及零 node:* 入口 core/pure.mjs
+├── core/              # 内核：协议、条件求值、路由、if 推演、游玩与热生长（core/play*）及零 node:* 入口 core/pure.mjs
 ├── checker/           # 静态检查与抽样检查器（含零 node:* 纯逻辑 checker/core.mjs）
 ├── cli/               # 命令行入口（ygg.mjs，14 个全英文参数子命令与 cli/play/ 子模块）
-├── view/              # 本地作者视图服务端与前端页面（ygg view）
+├── view/              # 本地离线作者视图服务端与前端页面（ygg view）
 ├── studio-ui/         # 0.x Yggdrasill Studio 共享前端组件库
-├── app/               # 0.x Yggdrasill Studio Tauri 2 三端桌面壳、静态网页版与离线打包引擎
+├── app/               # 0.x Yggdrasill Studio Tauri 2 桌面壳、静态网页版与离线打包引擎
 ├── adapter/           # SillyTavern 兼容适配运行时、打包核心（pack.mjs）、旧卡拆包（st-unpack.mjs）与冒烟脚本
 ├── skills/            # 14 个官方 Skill（13 个分层作者 Skill + 交互式游玩 ygg-play）与共享参考页
 ├── presets/           # SillyTavern 兼容出口配套补全预设（可选开箱预设）
@@ -167,7 +95,7 @@ npm run prepare:adapter
 npm run smoke:adapter
 ```
 
-测试基于 Node.js 内置的 `node:test`；`npm run check:docs` 校验文档中的相对链接、锚点与用语规范；酒馆兼容适配冒烟脚本覆盖打包清单、记账修补、世界书更新兼容及空楼/删楼恢复等场景。
+测试基于 Node.js 内置 `node:test`；`npm run check:docs` 校验文档相对链接、锚点与用语规范；酒馆兼容适配冒烟脚本覆盖打包清单、记账修补、更新兼容与空楼/删楼恢复等场景。
 
 ## 许可协议
 
