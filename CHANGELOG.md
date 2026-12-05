@@ -2,6 +2,19 @@
 
 本文件记录 Yggdrasill（世界树）各版本的公开变更。
 
+## [0.8.1] - 2026-12-05
+
+`v0.8.1` 为 `v0.8.0` 卡内自进化（合流导出）实机补丁版本，修复在真实 SillyTavern 宿主中暴露的 3 项导出与校验缺陷，并优化模式 A 默认续章概览生成；不改动世界书与本局存档 Schema，历史存档保持 100% 向后兼容重放。
+
+本版仍包含 64 份引擎程序文件，程序指纹更新为 `e429981c0e152c4f07d66e99260f04bc05d73161baa85e028deea40271414b5a`（打包新卡时可将 `v0.8.0` 程序指纹 `984cff2d0cdfb9e5411b5037e9b2b9906ac769a3f30fb594acfc1ef0c67149c1` 追加进 `--compatible`，覆盖 `v0.1.1`～`v0.8.0` 十四代旧程序指纹）。本补丁为纯引擎与 CLI 源码标签更新，桌面 Studio 安装包沿用 `v0.8.0`。
+
+### 修复与优化
+
+- **导出 PNG 体积翻倍与宿主字段泄漏修复（`adapter/repack.mjs`、`adapter/canonize-flow.mjs`）**：`repackCardInMemory()` 新增 `sanitizeCardV2()`，按 `chara_card_v2` 顶层规范白名单（`spec`、`spec_version`、`name`、`description`、`personality`、`scenario`、`first_mes`、`mes_example`、`data`）净化输出对象，显式剥离 SillyTavern 内存角色对象挂载的过期 `json_data` 快照及 `avatar`、`chat`、`date_added` 等宿主私有字段，同时保留导出前的原卡 PNG 封面抓取，消除导出卡体积翻倍与过期数据残留。
+- **模式 B 新增角色组叠加续章方案修复（`core/canonize.mjs`、`adapter/canonize-flow.mjs`）**：`buildContinuationPatch()` 支持传入旧局 `baseCatalog` / `baseDecl` 对齐校验旧局快照，为模式 B 新合入的角色组自动补齐续章方案启用项，并在写场景与 `carryoverChanges()` 净差量还原中跳过这些新增角色组，避免静默丢弃续章方案或误清零新角色的初始能力与初始装备。
+- **模式 B 校验失败与空提案双层防退化拦截（`adapter/canonize-ui.mjs`、`adapter/canonize-flow.mjs`）**：校验未通过、变更勾选尚未重新校验或未勾选任何 AI 提炼条目时禁用「生成并下载新卡」按钮，勾选变更后同步持久化待重验状态以防切屏恢复丢失；逻辑层 `exportModeB()` 对空提案一律拒绝静默退化为纯续章出卡，引导切换至模式 A（极速续章）。
+- **模式 A 续章自动概览过滤旧前史事件（`core/canonize.mjs`）**：默认续章 `概述` 优先选取本局新确认或新发生的事件摘要（对比开局首条记录或开局时间起点），本局尚无新事件时回退为当前时间与地点简述，不再拼接开局前史预设事件概要。
+
 ## [0.8.0] - 2026-12-04
 
 推出**「世界树·合流」全栈自生长闭环**（纯浏览器共享合流内核 + 酒馆桌面/手机全端卡内「本局 → 合流导出」零 WASM 原地重打包 + 第 13 个官方作者 Skill `世界树·合流`）、**配套预设 Gemini / 反代兼容加固**，以及 **Yggdrasill Studio 三连生产力升级**（左/右/底三区统一工具栏与多终端无损自由编排、编辑器切签保活与 YAML 语义跳转/补全、`Ctrl+P` 语义导航与多世界线推演视图、旧卡兼容指纹导入与带封面 `.png` 打包、受管文件管理/规范模板新建及全库 `format`/`migrate` GUI 入口）；零破坏世界书与本局存档 Schema，历史存档 100% 向后兼容重放（引擎程序文件 64 份，程序指纹 `984cff2d0cdfb9e5411b5037e9b2b9906ac769a3f30fb594acfc1ef0c67149c1`，发布示例卡显式兼容 `v0.1.1`～`v0.7.1` 十三代旧程序指纹）。
