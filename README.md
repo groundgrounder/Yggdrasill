@@ -8,9 +8,9 @@
 
 内置公版示例《三国演义·第一至三回》（[`examples/三国演义/`](examples/三国演义/)，744 个世界书文件、37 个角色组、45 份分期档案、80 个公共条目、150 个事件），开局一轮 `ygg context`（方案 `榜前长叹`，地点 `涿县`，在场 `刘备`、`张飞`）仅抽取约 **9,344 字符**进入上下文（44 条已发生经历筛选 6 条，候选 1 条）。
 
-## 开始使用
+## 快速上手
 
-### 用 AI Agent 直接游玩
+### 开始游玩
 
 在任意支持 Agent Skills 的 AI Agent（如 Antigravity、Codex、Claude Code 等）中即可直接开玩（需 Node.js >= 20）：
 
@@ -21,9 +21,9 @@ npx skills add groundgrounder/Yggdrasill --skill ygg-play
 
 建议在专属游玩目录（如 `roleplay/`）执行第二行并选择安装到当前项目，所有游玩操作由 `ygg play` 驱动：支持零预设热生长开局（`sandbox-init`）、挂载既有世界树目录或 `.png`/`.json` 成品卡（`card-init`，加 `--living` 允许本局继续生长）以及快转普通 SillyTavern 角色卡（`inspect`）；游玩中可用 `ygg play config` 调整文风、旁白角色与行动选项，用 `ygg play cast` 查看零剧透角色面板，用 `ygg play undo` 无损撤销，并随时通过 `ygg play export` 固化为标准世界书与续章。详见[官方 Skill 安装说明](skills/README.md#安装与加载)与 [`ygg play` 命令参考](docs/参考/命令.md#play)。
 
-### 创作与校验世界书
+### 创作世界
 
-- **命令行与官方 Skill**（需 Node.js >= 20）：`ygg` 提供 14 个全英文参数子命令，配合 13 个分层作者 Skill（`npx skills add groundgrounder/Yggdrasill`）与本地离线作者视图 `ygg view`（支持本地目录编辑及成品卡纯内存只读浏览）完成建卡、查错与审阅。从源码体验《三国演义》示例：
+- **命令行工具**（需 Node.js >= 20）：`ygg` 提供 14 个全英文参数子命令，配合 13 个分层作者 Skill（`npx skills add groundgrounder/Yggdrasill`）与本地离线作者视图 `ygg view`（支持本地目录编辑及成品卡纯内存只读浏览）完成建卡、查错与审阅。从源码体验《三国演义》示例：
 
   ```bash
   git clone https://github.com/groundgrounder/Yggdrasill.git && cd Yggdrasill && npm ci
@@ -32,7 +32,7 @@ npx skills add groundgrounder/Yggdrasill --skill ygg-play
   node cli/ygg.mjs pack examples/三国演义                  # 打包兼容示例卡
   ```
 
-- **0.x Yggdrasill Studio（网页版与桌面端）**：现行 Tauri 2 作者工坊归属 **0.x（`v0.8.x`）** 阶段，无需安装 Node.js 即可离线编辑、审树与打包。可零安装访问 [**在线体验 Yggdrasill Studio（内置《三国演义》，零安装）**](https://groundgrounder.github.io/Yggdrasill/)（纯浏览器本地运算），或从 [GitHub Releases](https://github.com/groundgrounder/Yggdrasill/releases) 下载三端安装包（NixOS / Nix 用户亦可运行 `nix profile add github:groundgrounder/Yggdrasill`）；完整功能说明见 [`app/README.md`](app/README.md)。
+- **Yggdrasill Studio（0.x）**：现行 Tauri 2 作者工坊归属 **0.x（`v0.8.x`）** 阶段，提供纯浏览器网页版与三端桌面安装包，无需安装 Node.js 即可离线编辑、审树与打包。可零安装访问 [**在线体验 Yggdrasill Studio（内置《三国演义》，零安装）**](https://groundgrounder.github.io/Yggdrasill/)（纯浏览器本地运算），或从 [GitHub Releases](https://github.com/groundgrounder/Yggdrasill/releases) 下载桌面版（NixOS / Nix 用户亦可运行 `nix profile add github:groundgrounder/Yggdrasill`）；完整功能说明见 [`app/README.md`](app/README.md)。
 
 ### 导出至 SillyTavern
 
@@ -40,10 +40,12 @@ npx skills add groundgrounder/Yggdrasill --skill ygg-play
 
 ## 核心机制
 
-- **因果事件树与分期档案**：事件按时间窗口、前提与排斥关系构成事件树，原作走向、`if` 线与平行世界线共用同一结构；角色档案随关键事件与世界线切换，改写节点后冲突下游自动截断。
-- **按当下视角与预算路由上下文**：每轮依据当前时间、地点链、在场者与最近提及动态抽取内容；在场角色载入当前分期完整档案，不在场仅提及者只给基本称呼，世界规模与单轮上下文解耦。
+- **事件树**：事件按时间窗口、前提与排斥构成因果网络，主线、`if` 线与平行世界线共用同一结构，改写节点后冲突下游自动截断。
+- **分期档案**：角色档案随关键事件与世界线推进自动切换，人物设定不锁死在开局快照。
+- **动态上下文路由**：每轮仅按当前时间、地点链、在场者与最近提及抽取内容；在场者载入当前分期完整档案，未到场者只保留基本称呼，世界规模与单轮上下文长度解耦。
 - **叙事与状态解耦**：叙事生成不夹带状态更新规则，后台独立记账提炼变更并经协议逐条校验落盘；状态按楼层命令确定性重放，支持无损回滚与世界书更新后的分级兼容升级。
-- **零预设热生长与续章固化**：既可承载结构严谨的大型世界书，也可在游玩中增量沉淀新角色、地点、势力与装备，并随时固化为标准世界书与续章。
+- **热生长**：支持零预设开局，在游玩过程中增量沉淀新角色、地点、势力与事件。
+- **续章固化**：任意一局的经历与新增设定可一键导出为标准纯文本世界书，直接作为新世界或续章的起点。
 
 ## 路线图
 
@@ -55,14 +57,14 @@ npx skills add groundgrounder/Yggdrasill --skill ygg-play
 
 | 你想做什么 | 推荐阅读 |
 |---|---|
-| 用 AI Agent 直接游玩与热生长 | [交互式游玩 Skill（`ygg-play`）](skills/ygg-play/SKILL.md) / [`ygg play` 命令参考](docs/参考/命令.md#play) |
-| 使用 0.x 桌面作者工坊与网页版 | [Yggdrasill Studio 文档](app/README.md) |
-| 从零用 AI 协作创作与维护世界书 | [作者指南](docs/作者指南.md) / [官方 Skill 说明](skills/README.md) |
-| 查阅世界书文本写法与写作约束 | [写作规范](docs/写作规范.md) |
-| 理解状态机机制、协议与路由原理 | [规范正本](docs/README.md) |
-| 查看全部 14 个命令行与参数说明 | [参考：命令](docs/参考/命令.md) |
-| 使用本地离线作者视图 `ygg view` | [作者视图文档](view/README.md) |
-| 了解 SillyTavern 兼容导出与适配 | [第六章“酒馆适配”](docs/06-酒馆适配.md) / [预设说明](presets/README.md) |
+| 开始游玩 | [交互式游玩 Skill（`ygg-play`）](skills/ygg-play/SKILL.md) / [`ygg play` 命令参考](docs/参考/命令.md#play) |
+| 使用 Yggdrasill Studio（0.x） | [Yggdrasill Studio 文档](app/README.md) |
+| 创作世界 | [作者指南](docs/作者指南.md) / [官方 Skill 说明](skills/README.md) |
+| 查阅写作规范 | [写作规范](docs/写作规范.md) |
+| 阅读规范正本 | [规范正本](docs/README.md) |
+| 查阅命令行参考 | [参考：命令](docs/参考/命令.md) |
+| 使用离线作者视图 `ygg view` | [作者视图文档](view/README.md) |
+| 导出至 SillyTavern | [第六章“酒馆适配”](docs/06-酒馆适配.md) / [预设说明](presets/README.md) |
 
 ## 仓库结构
 
