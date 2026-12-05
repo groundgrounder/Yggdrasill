@@ -40,13 +40,13 @@
    ```
 
 3. 在该文件夹中打开你的 AI Agent，告诉它想创作的世界（或提供原作 / 设定资料），跟随分层 Skill 依次搭建设定、事件树、角色档案与场景。
-4. 随时在终端运行 `ygg check` 离线查错，或运行 `ygg view` 在本地可视化审树与编辑。
+4. 随时在终端运行 `ygg check` 离线查错，或运行 `ygg view 世界书` 在本地可视化审树与编辑。
 
 也可以直接使用 **Yggdrasill Studio（0.x）**——无需安装 Node.js，支持[**浏览器在线体验（内置《三国演义》，零安装）**](https://groundgrounder.github.io/Yggdrasill/)，或从 [GitHub Releases](https://github.com/groundgrounder/Yggdrasill/releases) 下载桌面版（NixOS / Nix 用户可运行 `nix profile add github:groundgrounder/Yggdrasill`，详见 [`app/README.md`](app/README.md)）。详细步骤见[作者指南](docs/作者指南.md)。
 
 ### 导出至 SillyTavern
 
-`ygg pack` 可将世界树项目打包为离线可玩的增强角色卡（不含酒馆原生世界书，不污染全局列表，支持零外链声明式外观主题与卡内进度合流导出）。也可在 [GitHub Releases](https://github.com/groundgrounder/Yggdrasill/releases) 直接下载《三国演义》预构建示例卡 `sanguo-yanyi-ch01-03.json` 与配套**可选开箱预设** `yggdrasill.json`（[`presets/yggdrasill.json`](presets/yggdrasill.json)）；若沿用自有预设，需关闭要求模型输出变量或状态块的规则，避免与独立记账冲突。详细步骤见[第六章“酒馆适配”](docs/06-酒馆适配.md)与[预设说明](presets/README.md)。
+可在 **Yggdrasill Studio（网页版或桌面端，内置离线打包）** 中打开项目目录，一键打包为离线可玩的增强角色卡（不含酒馆原生世界书，不污染全局列表，支持零外链声明式外观主题与卡内进度合流导出）；命令行 `ygg pack` 亦可在克隆本仓库并执行 `npm ci` 后（或通过 Nix 安装）运行。也可在 [GitHub Releases](https://github.com/groundgrounder/Yggdrasill/releases) 直接下载《三国演义》预构建示例卡 `sanguo-yanyi-ch01-03.json` 与配套**可选开箱预设** `yggdrasill.json`（[`presets/yggdrasill.json`](presets/yggdrasill.json)）；若沿用自有预设，需关闭要求模型输出变量或状态块的规则，避免与独立记账冲突。详细步骤见[第六章“酒馆适配”](docs/06-酒馆适配.md)与[预设说明](presets/README.md)。
 
 ## 核心机制
 
