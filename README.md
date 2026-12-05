@@ -12,27 +12,37 @@
 
 ### 开始游玩
 
-在任意支持 Agent Skills 的 AI Agent（如 Antigravity、Codex、Claude Code 等）中即可直接开玩（需 Node.js >= 20）：
+在任意支持 Skill 的 AI Agent（如 Antigravity、Codex、Claude Code 等）中即可直接开玩（需安装 Node.js >= 20）：
 
-```bash
-npm install -g github:groundgrounder/Yggdrasill
-npx skills add groundgrounder/Yggdrasill --skill ygg-play
-```
+1. 新建一个专门用于游玩的空文件夹（例如 `roleplay`）。
+2. 在该文件夹中打开终端，依次运行以下命令（第二条提示选择位置时选当前项目）：
 
-建议在专属游玩目录（如 `roleplay/`）执行第二行并选择安装到当前项目，所有游玩操作由 `ygg play` 驱动：支持零预设热生长开局（`sandbox-init`）、挂载既有世界树目录或 `.png`/`.json` 成品卡（`card-init`，加 `--living` 允许本局继续生长）以及快转普通 SillyTavern 角色卡（`inspect`）；游玩中可用 `ygg play config` 调整文风、旁白角色与行动选项，用 `ygg play cast` 查看零剧透角色面板，用 `ygg play undo` 无损撤销，并随时通过 `ygg play export` 固化为标准世界书与续章。详见[官方 Skill 安装说明](skills/README.md#安装与加载)与 [`ygg play` 命令参考](docs/参考/命令.md#play)。
+   ```bash
+   npm install -g github:groundgrounder/Yggdrasill
+   npx skills add groundgrounder/Yggdrasill --skill ygg-play
+   ```
+
+3. 在该文件夹中打开你的 AI Agent，启用 `ygg-play` Skill。
+4. 跟随 Agent 引导从零创建新世界，或导入已有世界 / 角色卡（兼容世界树成品卡与普通 SillyTavern 角色卡）直接开玩。
+
+游玩中调整文风、查看面板、撤销回退或导出续章，直接对 Agent 提要求即可；详细说明见 [`ygg-play` 说明](skills/ygg-play/SKILL.md)与 [`ygg play` 命令参考](docs/参考/命令.md#play)。
 
 ### 创作世界
 
-- **命令行工具**（需 Node.js >= 20）：`ygg` 提供 14 个全英文参数子命令，配合 13 个分层作者 Skill（`npx skills add groundgrounder/Yggdrasill`）与本地离线作者视图 `ygg view`（支持本地目录编辑及成品卡纯内存只读浏览）完成建卡、查错与审阅。从源码体验《三国演义》示例：
+用 AI Agent 配合官方作者 Skill，无需手写大量 YAML 即可分层创作并校验世界（需安装 Node.js >= 20）：
 
-  ```bash
-  git clone https://github.com/groundgrounder/Yggdrasill.git && cd Yggdrasill && npm ci
-  node cli/ygg.mjs check examples/三国演义/世界书          # 离线静态与抽样检查
-  node cli/ygg.mjs view examples/三国演义/世界书 --port 0  # 启动本地作者视图
-  node cli/ygg.mjs pack examples/三国演义                  # 打包兼容示例卡
-  ```
+1. 新建一个空的项目文件夹（例如 `my-world`）。
+2. 在该文件夹中打开终端，依次安装工具与官方 Skill（已装过 `ygg` 可跳过第一条，第二条提示选择位置时选当前项目）：
 
-- **Yggdrasill Studio（0.x）**：现行 Tauri 2 作者工坊归属 **0.x（`v0.8.x`）** 阶段，提供纯浏览器网页版与三端桌面安装包，无需安装 Node.js 即可离线编辑、审树与打包。可零安装访问 [**在线体验 Yggdrasill Studio（内置《三国演义》，零安装）**](https://groundgrounder.github.io/Yggdrasill/)（纯浏览器本地运算），或从 [GitHub Releases](https://github.com/groundgrounder/Yggdrasill/releases) 下载桌面版（NixOS / Nix 用户亦可运行 `nix profile add github:groundgrounder/Yggdrasill`）；完整功能说明见 [`app/README.md`](app/README.md)。
+   ```bash
+   npm install -g github:groundgrounder/Yggdrasill
+   npx skills add groundgrounder/Yggdrasill
+   ```
+
+3. 在该文件夹中打开你的 AI Agent，告诉它想创作的世界（或提供原作 / 设定资料），跟随分层 Skill 依次搭建设定、事件树、角色档案与场景。
+4. 随时在终端运行 `ygg check` 离线查错，或运行 `ygg view` 在本地可视化审树与编辑。
+
+也可以直接使用 **Yggdrasill Studio（0.x）**——无需安装 Node.js，支持[**浏览器在线体验（内置《三国演义》，零安装）**](https://groundgrounder.github.io/Yggdrasill/)，或从 [GitHub Releases](https://github.com/groundgrounder/Yggdrasill/releases) 下载桌面版（NixOS / Nix 用户可运行 `nix profile add github:groundgrounder/Yggdrasill`，详见 [`app/README.md`](app/README.md)）。详细步骤见[作者指南](docs/作者指南.md)。
 
 ### 导出至 SillyTavern
 
