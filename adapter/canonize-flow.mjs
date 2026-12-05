@@ -1092,13 +1092,19 @@ export function createCanonizeFlow({
     if (!avail.ok) return avail;
     busy = true;
     try {
+      if (config.validationOk === false)
+        return {ok: false, code: '合流.校验失败', message: '当前提案尚未通过校验，禁止出卡。'};
       const cardCheck = readCurrentCard();
       if (!cardCheck.ok) return cardCheck;
       const {card, bundle: cardBundle} = cardCheck;
       const filtered = filterProposal(proposal, selection);
       const wantContinuation = config.includeContinuation === true && selection?.附加续章方案 !== false && !isMap(filtered.新增开局方案);
-      if (!hasProposalContent(filtered) && !wantContinuation) {
-        return {ok: false, code: '合流.无选中项', message: '请至少勾选一项要合流的内容，或开启「附加续章方案」。'};
+      if (!hasProposalContent(filtered)) {
+        return {
+          ok: false,
+          code: '合流.无选中项',
+          message: '模式 B 未选中任何 AI 提炼条目，已拒绝导出；若仅需固化当前进度为续章，请切换至「极速续章（模式 A）」。',
+        };
       }
       const root = cardBundle.root ?? WORLDBOOK_ROOT;
       const compiled = await compileCanonizeProposal({
@@ -1142,6 +1148,8 @@ export function createCanonizeFlow({
             state: extracted.latestRecord.本局,
             messages: normalized,
             options: {
+              baseCatalog: catalog,
+              baseDecl: decl,
               ...(toFloor !== undefined ? {toFloor} : {}),
               ...(isText(config.planID) ? {planID: config.planID.trim()} : {}),
               ...(isText(config.planSummary) ? {planSummary: config.planSummary.trim()} : {}),

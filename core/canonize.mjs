@@ -69,7 +69,7 @@ function readChatSession(input, {fromFloor = 0, toFloor} = {}) {
     message,
     floor: Number.isSafeInteger(message?.message_id) && message.message_id >= 0 ? message.message_id : index,
   })).sort((left, right) => left.floor - right.floor);
-  let latestRecord = null, floorCount = 0, yggFloorCount = 0, cutoff = null;
+  let latestRecord = null, openingRecord = null, floorCount = 0, yggFloorCount = 0, cutoff = null;
   const turns = [];
   for (const {message, floor} of floors) {
     if (toFloor !== undefined && floor > toFloor) break;
@@ -82,7 +82,10 @@ function readChatSession(input, {fromFloor = 0, toFloor} = {}) {
     ].find(value => isRecordManifest(value?.运行清单) && isMap(value?.本局?.世界) && isMap(value.本局.开局)
       && isMap(value.本局.角色) && isMap(value.本局.事件) && Array.isArray(value.本局.待定项)
       && validateRecord(value, host, value.运行清单).ok);
-    if (record) latestRecord = record;
+    if (record) {
+      latestRecord = record;
+      if (!openingRecord) openingRecord = record;
+    }
     if (floor < fromFloor) continue;
     floorCount += 1;
     if (record) yggFloorCount += 1;
@@ -92,7 +95,7 @@ function readChatSession(input, {fromFloor = 0, toFloor} = {}) {
       .find(([id, event]) => !id.startsWith(DEBUT_PREFIX) && isText(event.摘要))?.[1].摘要 ?? '';
     if (text) turns.push({floor, role, text, hasRecord: Boolean(record), summary});
   }
-  return {session: {isYggdrasillChat: latestRecord !== null, floorCount, yggFloorCount, latestRecord, turns}, cutoff};
+  return {session: {isYggdrasillChat: latestRecord !== null, floorCount, yggFloorCount, latestRecord, turns}, cutoff, openingRecord};
 }
 
 function takeID(raw, fallback, used, conflicts, decl, {readable = true, event = false, namespace = event ? '事件ID' : '合流'} = {}) {
@@ -502,8 +505,9 @@ function numericDelta(path, before, target, schema, limit) {
   return changes;
 }
 
-function carryoverChanges({before, target, decl, catalog, mappedPlayer, warnings}) {
+function carryoverChanges({before, target, decl, catalog, mappedPlayer, warnings, skipGroups = []}) {
   const staged = clone(before), changes = [];
+  const skipped = new Set(skipGroups);
   const changeTools = createChangeTools({
     decl, catalog, isEnabled: id => staged.开局.角色组[id]?.启用 === true,
     fail: (code, message) => { throw new ProtocolError(code, message); },
@@ -551,6 +555,7 @@ function carryoverChanges({before, target, decl, catalog, mappedPlayer, warnings
   const enabled = pairs(staged.开局.角色组).filter(([, choice]) => choice.启用).map(([id]) => id);
   if (staged.开局.玩家.模式 === '自建') enabled.push('玩家');
   for (const id of enabled) {
+    if (skipped.has(id)) continue;
     const run = roles[id] ?? {}, base = `角色.${id}`;
     const lifePath = `${base}.存亡`;
     restore(lifePath, run.存亡, () => run.存亡 === undefined ? [] : [change(lifePath, '设定', run.存亡)]);
@@ -632,19 +637,29 @@ export async function buildContinuationPatch({catalog, decl, bundle, state, mess
     const chat = messages === undefined ? null : readChatSession(messages, options);
     const target = state ?? chat?.session.latestRecord?.本局;
     if (!isMap(target) || target.开局?.已封卷 !== true || !isMap(bundle?.files)) throw new Error('续章须提供已封卷本局与基础世界书文件');
-    const baseProtocol = createProtocol({catalog, decl});
-    // 沿用协议的正式快照校验。
+    const baseProtocol = createProtocol({catalog: options.baseCatalog ?? catalog, decl: options.baseDecl ?? decl});
+    // 沿用协议的正式快照校验；模式 B 合流后用旧局 catalog 校验旧局快照，避免新增角色组被误判。
     baseProtocol.createReadView(target);
     const root = bundle.root ?? worldbookRoot;
     const put = writer(filesPatch, root, decl);
     const calendar = createCalendar(decl.calendar);
     const targetTime = target.世界.当前时间;
     const [targetStart] = calendar.time(targetTime);
+    const openingStart = (target.开局?.开局时间 ? calendar.time(target.开局.开局时间)?.[0] : undefined) ?? targetStart;
     const locations = byID(catalog.entries?.地点), presetEvents = byID(catalog.events);
     const oldPlayer = target.开局.玩家;
     const adopt = oldPlayer.模式 === '自建' && (options.adoptCustomPlayer ?? true);
     const playAdopted = adopt && options.playAdoptedPlayer === true;
     const groupChoices = clone(target.开局.角色组);
+    const addedGroupIDs = [];
+    if (options.baseCatalog) {
+      for (const group of catalog.groups) {
+        if (has(groupChoices, group.id)) continue;
+        const versionID = group.内容?.默认版本 ?? group.版本清单?.[0] ?? group.id;
+        groupChoices[group.id] = {启用: true, 版本ID: versionID};
+        addedGroupIDs.push(group.id);
+      }
+    }
     const planID = takeID(options.planID, `续章·${targetTime}`.replace(/[./\\]/gu, '·'),
       new Set(catalog.openingPlans.map(plan => plan.id)), conflicts, decl);
     result.planID = planID;
@@ -680,9 +695,23 @@ export async function buildContinuationPatch({catalog, decl, bundle, state, mess
       && calendar.time(presetEvents.get(id).内容.触发时间.最晚)[1] <= targetStart,
     ).map(([id, record]) => [id, record.分支]));
     const location = target.世界.当前地点;
-    const last = records.at(-1), latestSummary = last?.[1].摘要 ?? (last && presetEvents.get(last[0])?.内容?.事件概要);
-    const synopsis = options.planSummary ?? [`从${targetTime}继续`, location?.地标, latestSummary && cleanText(latestSummary)]
-      .filter(Boolean).join('。');
+    const openingHistory = new Set(pairs(chat?.openingRecord?.本局?.事件)
+      .filter(([, record]) => record?.状态 === 1).map(([id]) => id));
+    const newRecords = chat?.openingRecord
+      ? records.filter(([id]) => !openingHistory.has(id))
+      : records.filter(([id, record]) => {
+        if (!presetEvents.has(id)) return true;
+        const opening = calendar.time(presetEvents.get(id).内容?.触发时间?.最早)?.[0];
+        const occurred = calendar.time(record.实际时间)?.[0];
+        return opening !== undefined && opening > openingStart
+          && occurred !== undefined && occurred > openingStart;
+      });
+    const lastNew = newRecords.at(-1);
+    const latestSummary = lastNew?.[1].摘要 ?? (lastNew && presetEvents.get(lastNew[0])?.内容?.事件概要);
+    const summaryText = latestSummary ? cleanText(latestSummary) : '';
+    const synopsis = options.planSummary ?? unique([
+      `从${targetTime}继续`, location?.地标, summaryText || location?.场景,
+    ].filter(Boolean)).join('。');
     const plan = {
       概述: synopsis, 开局时间: targetTime, 角色组: groupChoices, 历史选择: historical,
       ...pick(target.开局, ['世界线']),
@@ -741,7 +770,7 @@ export async function buildContinuationPatch({catalog, decl, bundle, state, mess
     else if (location) warnings.push('当前地点无法通过写场景承接');
     const inScene = {}, whereabouts = {};
     for (const [id, choice] of pairs(groupChoices)) {
-      if (!choice.启用 || id === controlled) continue;
+      if (!choice.启用 || id === controlled || addedGroupIDs.includes(id)) continue;
       const run = target.角色[id] ?? (id === result.adoptedGroupID ? target.角色.玩家 : undefined) ?? {};
       const prior = current.角色[id];
       const present = run.在场 === true && !['已故', '退场'].includes(run.存亡);
@@ -786,7 +815,8 @@ export async function buildContinuationPatch({catalog, decl, bundle, state, mess
       if (has(params, '相关角色')) params.相关角色 = mapParticipants(params.相关角色);
       append({动态伏笔: params}, `伏笔 ${item.伏笔ID}`);
     }
-    const delta = carryoverChanges({before: current, target, decl: nextDecl, catalog: nextCatalog, mappedPlayer, warnings});
+    const delta = carryoverChanges({before: current, target, decl: nextDecl, catalog: nextCatalog, mappedPlayer, warnings,
+      skipGroups: addedGroupIDs});
     if (delta.length) {
       const id = takeID('续章·状态承接', '续章事件', eventIDs, conflicts, decl, {event: true});
       if (append({动态事件: {事件ID: id, 摘要: '续章前情状态承接', 变化: delta}}, '净差量'))

@@ -535,3 +535,171 @@ test('A5 真实打包卡叠加双模式补丁，原地替换后 JSON 与大卡 P
   assert.equal(invalidOpening.code, 'repack.校验');
   assert.ok(invalidOpening.dryRunErrors.length);
 });
+
+test('A1 宿主角色对象经 repackCardInMemory 净化后仅含 chara_card_v2 顶层字段', async t => {
+  const directory = path.dirname(example);
+  const input = await readProject(directory);
+  const repo = await createTempPackRepo(t);
+  const packed = await packCard({
+    projectDir: directory, faceFile: path.join(directory, '卡面.yaml'), repo,
+    adapterDir: path.join(repo, 'adapter'), stdout: quiet, stderr: quiet, compatible: ['b'.repeat(64)],
+  });
+  const clean = unpackCardFromBuffer(await fs.readFile(packed.cardFile)).card;
+  const hostCard = {
+    ...structuredClone(clean),
+    json_data: `${JSON.stringify(clean)}${'旧'.repeat(1_000_000)}`,
+    avatar: 'fixture.png', chat: '旧聊天', chat_size: 42, date_added: '2025-01-01', create_date: '2025-01-01',
+    date_last_chat: '2025-01-02', data_size: 1024, talkativeness: '0.5', fav: true, tags: ['酒馆'],
+    shallow_newest_message: 9,
+  };
+  const hostBefore = structuredClone(hostCard), sampleAvatar = avatar();
+  const repacked = await repackCardInMemory({
+    card: hostCard, files: input.bundle.files, avatarPngBytes: sampleAvatar, skipSampling: true,
+  });
+  assert.ok(repacked.ok, JSON.stringify([...(repacked.errors ?? []), ...(repacked.dryRunErrors ?? [])]));
+  assert.deepEqual(hostCard, hostBefore, '原宿主对象不得被修改');
+  const allowed = new Set(['spec', 'spec_version', 'name', 'description', 'personality', 'scenario', 'first_mes', 'mes_example', 'data']);
+  const forbidden = ['json_data', 'avatar', 'chat', 'chat_size', 'date_added', 'create_date', 'date_last_chat',
+    'data_size', 'talkativeness', 'fav', 'tags', 'shallow_newest_message'];
+  const assertClean = (card, label) => {
+    for (const key of Object.keys(card)) assert.ok(allowed.has(key), `${label} 顶层字段 ${key}`);
+    for (const key of forbidden) assert.equal(Object.hasOwn(card, key), false, `${label} 不得含 ${key}`);
+    assert.equal(Object.hasOwn(card.data ?? {}, 'json_data'), false, `${label} data 不得含 json_data`);
+  };
+  assertClean(repacked.card, '内存卡');
+  assertClean(JSON.parse(repacked.cardJsonText), 'JSON');
+  const unpacked = unpackCardFromBuffer(Buffer.from(repacked.pngBytes));
+  assertClean(unpacked.card, 'PNG');
+  assert.deepEqual(unpacked.card, repacked.card);
+  assert.deepEqual(unpacked.bundle.files, input.bundle.files);
+
+  const cleanRepacked = await repackCardInMemory({
+    card: clean, files: input.bundle.files, avatarPngBytes: sampleAvatar, skipSampling: true,
+  });
+  assert.ok(cleanRepacked.ok);
+  assert.equal(repacked.cardJsonText, cleanRepacked.cardJsonText, '净化后输出应与干净卡完全一致');
+  assert.deepEqual(repacked.pngBytes, cleanRepacked.pngBytes, 'PNG 不得携带 json_data 冗余');
+  const mounted = mountCardFromBuffer(repacked.pngBytes);
+  assert.equal(await mounted.fs.readFile(`${root}/设定/纪年.yaml`, 'utf8'), input.bundle.files[`${root}/设定/纪年.yaml`]);
+});
+
+test('A2 模式 B 新增角色组叠加续章保留初始能力装备且旧局状态完整承接', async () => {
+  const input = await readProject(path.dirname(example));
+  const episode = beginEpisode(input);
+  const [abilityName, dimension] = Object.entries(input.decl.ability.维度)[0];
+  const ranks = input.decl.ladders[dimension.等级], key = dimensionKeys(dimension)[0];
+  const initialAbility = dimension.类型 === '等级映射'
+    ? {[abilityName]: {[key]: ranks[0]}} : {[abilityName]: ranks[0]};
+  const initialLocation = input.catalog.entries.地点[0].id;
+  const equipmentID = input.catalog.entries.装备[0].id, equipStatus = input.decl.variables.词表.装备状态[0];
+  const newGroupID = '续章新旅人', newEventID = '续章新约';
+  const proposal = {
+    新增角色组: [{
+      角色组ID: newGroupID, 显示名: '新旅人', 初始所在: initialLocation, 基本信息: {姓名: '新旅人'},
+      初始能力: initialAbility, 初始装备: [{装备ID: equipmentID, 状态: equipStatus, 位置: '随身'}],
+    }],
+    新增事件: [{
+      事件ID: newEventID, 事件概要: '新旅人与旧识在渡口立约。',
+      触发时间: {最早: episode.state.世界.当前时间, 最晚: episode.state.世界.当前时间},
+      地点: [episode.state.世界.当前地点?.地标 ?? initialLocation],
+      核心参与者: [input.catalog.groups[0].id],
+      分支: [{分支ID: '立约', 分支条件: '双方同意', 分支结果: '约定成立'}],
+    }],
+  };
+  const compiled = await compileCanonizeProposal({...input, proposal, baseFiles: input.bundle.files});
+  assert.ok(compiled.ok, compiled.repairPromptSummary);
+  const mergedFiles = {...input.bundle.files, ...compiled.filesPatch};
+  const merged = await compileWorldbook(root, {fs: createMemFs(mergedFiles), path: memPath});
+  assert.ok(merged.catalog.groups.some(group => group.id === newGroupID));
+  const patch = await buildContinuationPatch({
+    catalog: merged.catalog, decl: merged.decl, bundle: {...input.bundle, files: mergedFiles},
+    state: episode.state, options: {baseCatalog: input.catalog, baseDecl: input.decl, adoptCustomPlayer: false},
+  });
+  assert.ok(patch.ok, JSON.stringify(patch.warnings));
+  assert.equal(patch.warnings.some(message => message.includes('开局须记录全部角色组')), false);
+  const plan = parseYaml(patch.filesPatch[`${root}/历史/开局方案/${patch.planID}.yaml`]);
+  assert.deepEqual(plan.角色组[newGroupID], {启用: true, 版本ID: newGroupID});
+  assert.equal(Object.keys(plan.角色组).length, Object.keys(episode.state.开局.角色组).length + 1);
+  const carryover = patch.planOpening.开场命令.flatMap(command => command.动态事件?.变化 ?? []);
+  assert.equal(carryover.some(change => change.路径.startsWith(`角色.${newGroupID}.`)), false,
+    '新增角色组不得生成任何移除/覆写命令');
+  const files = {...mergedFiles, ...patch.filesPatch};
+  const checked = await validateCanonizedWorldbook({
+    files, root, planOpenings: {[patch.planID]: patch.planOpening},
+    openingSpec: input.bundle.opening, defaults: {开场命令: input.bundle.openingCommands},
+  });
+  assert.ok(checked.ok, checked.repairPromptSummary);
+  const next = await compileWorldbook(root, {fs: createMemFs(files), path: memPath});
+  const protocol = createProtocol(next);
+  const sealed = protocol.seal({方案: patch.planID, 玩家: patch.planOpening.玩家});
+  const opening = runCommands(protocol, sealed, adaptOpeningCommands(patch.planOpening.开场命令, sealed.开局.玩家));
+  for (const [id, run] of Object.entries(episode.state.角色)) assert.deepEqual(opening.角色[id], run, id);
+  const initialized = runCommands(protocol, opening, [{确认初始化: {角色组ID: newGroupID}}]);
+  const run = initialized.角色[newGroupID];
+  for (const [name, value] of Object.entries(initialAbility)) assert.deepEqual(run[name], value);
+  assert.deepEqual(run.装备, {[equipmentID]: {状态: equipStatus, 位置: '随身'}});
+  assert.equal(protocol.roleplayBaseline(initialized, newGroupID).所在, initialLocation);
+
+  const strict = await buildContinuationPatch({
+    catalog: merged.catalog, decl: merged.decl, bundle: {...input.bundle, files: mergedFiles},
+    state: episode.state, options: {adoptCustomPlayer: false},
+  });
+  assert.equal(strict.ok, false, '未提供 baseCatalog 时旧局缺组必须继续拦截');
+  assert.match(strict.warnings.join('；'), /开局须记录全部角色组/u);
+});
+
+test('A4 模式 A 默认续章概述只取本局新事件并过滤前史', async () => {
+  const input = await readProject(path.dirname(example));
+  const protocol = createProtocol(input);
+  const state = protocol.seal(input.bundle.opening);
+  const openingMessage = {message_id: 0, role: 'assistant', message: input.bundle.openingGreeting};
+  const opening = {...openingMessage, variables: {世界树: recordOf(openingMessage, state, sampleManifest)}};
+  const messages = [
+    opening,
+    {message_id: 1, role: 'user', message: '今日只在灯塔闲谈。'},
+    {message_id: 2, role: 'assistant', message: '潮声比昨天轻。'},
+  ];
+  const patch = await buildContinuationPatch({...input, state, messages, options: {adoptCustomPlayer: false}});
+  assert.ok(patch.ok, JSON.stringify(patch.warnings));
+  const plan = parseYaml(patch.filesPatch[`${root}/历史/开局方案/${patch.planID}.yaml`]);
+  assert.equal(plan.概述, `从${state.世界.当前时间}继续`);
+  const summaries = Object.entries(state.事件).filter(([, record]) => record.状态 === 1)
+    .map(([id]) => input.catalog.events.find(event => event.id === id)?.内容?.事件概要).filter(Boolean);
+  assert.ok(summaries.length);
+  for (const text of summaries) assert.equal(plan.概述.includes(text), false, '不得拼接旧前史事件概要');
+  assert.deepEqual(Object.keys(extractChatSession(messages)),
+    ['isYggdrasillChat', 'floorCount', 'yggFloorCount', 'latestRecord', 'turns']);
+
+  const event = applyCommands(protocol, state, [{动态事件: {
+    事件ID: '本局来信', 摘要: '本局收到远方来信，约定明日再议。', 变化: [],
+  }}]);
+  assert.deepEqual(event.失败, []);
+  const laterMessage = {message_id: 1, role: 'assistant', message: '信已收下。'};
+  const later = {...laterMessage, variables: {世界树: recordOf(laterMessage, event.state, sampleManifest)}};
+  const patch2 = await buildContinuationPatch({
+    ...input, state: event.state, messages: [opening, later], options: {adoptCustomPlayer: false},
+  });
+  assert.ok(patch2.ok, JSON.stringify(patch2.warnings));
+  const plan2 = parseYaml(patch2.filesPatch[`${root}/历史/开局方案/${patch2.planID}.yaml`]);
+  assert.ok(plan2.概述.startsWith(`从${event.state.世界.当前时间}继续`));
+  assert.ok(plan2.概述.includes('本局收到远方来信，约定明日再议。'));
+
+  // v2：不传 messages 的单快照调用以开局时间为基准判定本局新事件，前史事件不得混入。
+  const advanced = applyCommands(protocol, state, [{写场景: {当前时间: '潮历072年02月01日'}}]);
+  assert.deepEqual(advanced.失败, []);
+  const confirmed = applyCommands(protocol, advanced.state, [{确认事件: {事件ID: '出师考核', 分支ID: '通过'}}]);
+  assert.deepEqual(confirmed.失败, []);
+  const noMessages = await buildContinuationPatch({...input, state: confirmed.state, options: {adoptCustomPlayer: false}});
+  assert.ok(noMessages.ok, JSON.stringify(noMessages.warnings));
+  const noMessagesPlan = parseYaml(noMessages.filesPatch[`${root}/历史/开局方案/${noMessages.planID}.yaml`]);
+  const summaryOf = id => input.catalog.events.find(item => item.id === id)?.内容?.事件概要;
+  const examSummary = summaryOf('出师考核');
+  assert.ok(examSummary);
+  assert.ok(noMessagesPlan.概述.startsWith(`从${confirmed.state.世界.当前时间}继续`));
+  assert.ok(noMessagesPlan.概述.includes(examSummary), '开局后本局新确认的预设事件概要必须保留');
+  for (const [id, record] of Object.entries(state.事件)) {
+    if (record.状态 !== 1) continue;
+    const summary = summaryOf(id);
+    if (summary) assert.equal(noMessagesPlan.概述.includes(summary), false, `不得拼接开局前史事件概要：${id}`);
+  }
+});

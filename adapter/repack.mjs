@@ -10,6 +10,7 @@ const root = '/项目/世界书';
 const settingsPath = '/项目/yggdrasill.yaml';
 const authorDirectory = ['/', '作者', '资料', '/'].join('');
 const encoder = new TextEncoder();
+const cardV2TopFields = ['spec', 'spec_version', 'name', 'description', 'personality', 'scenario', 'first_mes', 'mes_example', 'data'];
 const textFields = new Map([
   ['名称', 'name'], ['卡版本', 'character_version'], ['描述', 'description'], ['开场白', 'first_mes'],
 ]);
@@ -38,6 +39,14 @@ function staticJSON(value) {
   return JSON.stringify(value)
     .replace(/<\/script/giu, text => `<\\${text.slice(1)}`)
     .replace(/\u2028/gu, '\\u2028').replace(/\u2029/gu, '\\u2029');
+}
+
+// 酒馆内存角色对象会挂载 json_data、avatar、chat 等宿主运行时字段；只导出标准 chara_card_v2 顶层。
+export function sanitizeCardV2(card) {
+  const next = {};
+  for (const field of cardV2TopFields) if (has(card, field)) next[field] = field === 'data' ? structuredClone(card[field]) : card[field];
+  if (isMap(next.data)) delete next.data.json_data;
+  return next;
 }
 
 function updateOverrides(card, bundle, overrides) {
@@ -83,7 +92,7 @@ export async function repackCardInMemory({
   card, files, planOpenings = {}, opening, faceOverrides = {}, avatarPngBytes, skipSampling = false,
 }) {
   try {
-    const nextCard = structuredClone(card);
+    const nextCard = sanitizeCardV2(card);
     const script = locateYggScript(nextCard);
     const {start, end, value: prevBundle} = locateBundleLiteralSpan(script.content);
     if (prevBundle.root !== root || !isMap(prevBundle.files) || !isMap(prevBundle.opening))
