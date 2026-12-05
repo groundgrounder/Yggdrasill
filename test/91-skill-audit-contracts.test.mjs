@@ -969,12 +969,15 @@ test('十四个官方 Skill 均可发现，交互式游玩 Skill 自包含', asy
     assert.ok(entry.includes(`ygg play ${action}`), action);
   }
   assert.match(entry, /ygg play cast <saveId>[^\n]*严格零剧透/u);
-  assert.match(entry, /ygg play config <saveId>/u);
+  assert.match(entry, /ygg play config <saveId>[^\n]*--options-mode text\|native/u);
   assert.match(entry, /平时正文不附状态栏/u);
   assert.match(entry, /文风、人称与篇幅/u);
   assert.match(entry, /是否启用旁白角色/u);
   assert.match(entry, /结尾行动选项/u);
-  assert.match(entry, /优先调用宿主原生提问交互工具/u);
+  assert.match(entry, /turnOptionsMode/u);
+  assert.match(entry, /开启 \+ `text`（默认）[^\n]*立刻结束本轮/u);
+  assert.match(entry, /开启 \+ `native`[^\n]*调用宿主原生提问交互工具/u);
+  assert.doesNotMatch(entry, /优先调用宿主原生提问交互工具/u);
   assert.match(entry, /绝不写入\s*`draft\.txt`\s*与存档/u);
   assert.ok(entry.includes('ygg-bookkeeper'));
   assert.ok(entry.includes('npm install -g github:groundgrounder/Yggdrasill'));
@@ -1002,6 +1005,8 @@ test('十四个官方 Skill 均可发现，交互式游玩 Skill 自包含', asy
     assert.ok(sandboxSpec.includes(key), `sandbox-spec.md 缺少稳定体貌子键：${key}`);
   }
   assert.ok(sandboxSpec.includes('游玩偏好'), 'sandbox-spec.md 缺少 游玩偏好 说明');
+  assert.ok(sandboxSpec.includes('"turnOptionsMode": "text"'), 'sandbox-spec.md 示例缺少 turnOptionsMode');
+  assert.match(sandboxSpec, /turnOptionsMode[^\n]*text[^\n]*native[^\n]*默认\s*`text`/u);
   assert.match(sandboxSpec, /游玩偏好[^\n]*session\.json[^\n]*不写入\s*`世界书\/`/u);
   assert.match(sandboxSpec, /稳定体貌[^\n]*发色发型[^\n]*瞳色[^\n]*体型[^\n]*特征/u);
   assert.match(sandboxSpec, /自定义技能[^\n]*省略[^\n]*空数组/u);

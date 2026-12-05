@@ -194,6 +194,7 @@ export const DEFAULT_PLAY_TEMPLATES = Object.freeze({
 
 export const DEFAULT_PLAY_PREFERENCES = Object.freeze({
   turnOptions: true,
+  turnOptionsMode: 'text',
   style: Object.freeze({
     preset: '',
     custom: '',
@@ -209,8 +210,9 @@ export const DEFAULT_PLAY_PREFERENCES = Object.freeze({
   }),
 });
 
-const PREF_TOP_KEYS = new Set(['turnOptions', 'style', 'narratorPersona']);
-const PREF_PATCH_KEYS = new Set(['turnOptions', 'style', 'narratorPersona', 'clearStyle', 'clearNarrator']);
+const PREF_TOP_KEYS = new Set(['turnOptions', 'turnOptionsMode', 'style', 'narratorPersona']);
+const PREF_PATCH_KEYS = new Set(['turnOptions', 'turnOptionsMode', 'style', 'narratorPersona', 'clearStyle', 'clearNarrator']);
+const TURN_OPTIONS_MODES = new Set(['text', 'native']);
 const STYLE_KEYS = ['preset', 'custom', 'pov', 'length'];
 const NARRATOR_TEXT_KEYS = ['name', 'role', 'traits', 'voice'];
 const NARRATOR_KEYS = new Set(['enabled', ...NARRATOR_TEXT_KEYS]);
@@ -218,6 +220,7 @@ const NARRATOR_KEYS = new Set(['enabled', ...NARRATOR_TEXT_KEYS]);
 function defaultPreferencesCopy() {
   return {
     turnOptions: DEFAULT_PLAY_PREFERENCES.turnOptions,
+    turnOptionsMode: DEFAULT_PLAY_PREFERENCES.turnOptionsMode,
     style: {...DEFAULT_PLAY_PREFERENCES.style},
     narratorPersona: {...DEFAULT_PLAY_PREFERENCES.narratorPersona},
   };
@@ -226,6 +229,13 @@ function defaultPreferencesCopy() {
 function readPrefString(value, label) {
   if (typeof value !== 'string') fail('preferences', [`${label} 须为字符串`]);
   return value.trim();
+}
+
+function readTurnOptionsMode(value) {
+  if (typeof value !== 'string') fail('preferences', ['游玩偏好 turnOptionsMode 须为 text 或 native']);
+  const normalized = value.trim().toLowerCase();
+  if (!TURN_OPTIONS_MODES.has(normalized)) fail('preferences', ['游玩偏好 turnOptionsMode 须为 text 或 native']);
+  return normalized;
 }
 
 export function normalizePlayPreferences(raw = null) {
@@ -238,6 +248,10 @@ export function normalizePlayPreferences(raw = null) {
   if (has(raw, 'turnOptions') && raw.turnOptions !== undefined) {
     if (typeof raw.turnOptions !== 'boolean') fail('preferences', ['游玩偏好 turnOptions 须为布尔值']);
     turnOptions = raw.turnOptions;
+  }
+  let turnOptionsMode = DEFAULT_PLAY_PREFERENCES.turnOptionsMode;
+  if (has(raw, 'turnOptionsMode') && raw.turnOptionsMode !== undefined) {
+    turnOptionsMode = readTurnOptionsMode(raw.turnOptionsMode);
   }
 
   const style = {...DEFAULT_PLAY_PREFERENCES.style};
@@ -279,7 +293,7 @@ export function normalizePlayPreferences(raw = null) {
     }
   }
 
-  return {turnOptions, style, narratorPersona};
+  return {turnOptions, turnOptionsMode, style, narratorPersona};
 }
 
 export function updatePlayPreferences(session, patch, {nowIso} = {}) {
@@ -307,6 +321,10 @@ export function updatePlayPreferences(session, patch, {nowIso} = {}) {
     if (has(patch, 'turnOptions') && patch.turnOptions !== undefined) {
       if (typeof patch.turnOptions !== 'boolean') fail('preferences', ['游玩偏好 turnOptions 须为布尔值']);
       nextTurnOptions = patch.turnOptions;
+    }
+    let nextTurnOptionsMode = base.turnOptionsMode;
+    if (has(patch, 'turnOptionsMode') && patch.turnOptionsMode !== undefined) {
+      nextTurnOptionsMode = readTurnOptionsMode(patch.turnOptionsMode);
     }
 
     let nextStyle = {...base.style};
@@ -356,6 +374,7 @@ export function updatePlayPreferences(session, patch, {nowIso} = {}) {
 
     const nextPrefs = normalizePlayPreferences({
       turnOptions: nextTurnOptions,
+      turnOptionsMode: nextTurnOptionsMode,
       style: nextStyle,
       narratorPersona: nextNarrator,
     });
@@ -380,9 +399,11 @@ export function formatPlayPreferencesBlock(preferences = null) {
   const styleLine = styleParts.length
     ? `- 文风与节奏：${styleParts.join('；')}。正文在句式节奏、对话占比与描写重心上贴合上述风格。`
     : '- 文风与节奏：沿用本卡既有文风与自然节奏。';
-  const optionsLine = prefs.turnOptions
-    ? '- 结尾行动选项：已开启（由场外交互提供行动参考，正文保持纯净、NPC 不充当选项菜单）。'
-    : '- 结尾行动选项：已关闭（输出纯净正文后直接结束本轮）。';
+  const optionsLine = !prefs.turnOptions
+    ? '- 结尾行动选项：已关闭（输出纯净正文后直接结束本轮）。'
+    : prefs.turnOptionsMode === 'native'
+      ? '- 结尾行动选项：已开启（宿主原生提问控件：纯净正文发完后调用宿主原生提问交互控件给出 2–4 个行动参考，无原生控件时降级为场外文字编号，正文保持纯净、NPC 不充当选项菜单，选项绝不写入正文与存档）。'
+      : '- 结尾行动选项：已开启（文字形式：纯净正文发完后在场外分隔线后附 2–4 条编号行动参考并立刻结束本轮，正文保持纯净、NPC 不充当选项菜单，选项绝不写入正文与存档）。';
 
   let narratorLines;
   if (prefs.narratorPersona.enabled) {

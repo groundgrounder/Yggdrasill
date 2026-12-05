@@ -32,9 +32,9 @@ const actions = {
   status: {usage: '<saveId>'},
   cast: {values: ['role'], flags: ['present', 'json'], usage: '<saveId> [--role <角色ID或显示名>] [--present] [--json]'},
   config: {
-    values: ['options', 'style', 'style-preset', 'pov', 'length', 'narrator', 'narrator-name', 'narrator-role', 'narrator-traits', 'narrator-voice', 'prefs'],
+    values: ['options', 'options-mode', 'style', 'style-preset', 'pov', 'length', 'narrator', 'narrator-name', 'narrator-role', 'narrator-traits', 'narrator-voice', 'prefs'],
     flags: ['clear-style', 'clear-narrator'],
-    usage: '<saveId> [--options on|off] [--style <文本>] [--style-preset <预设>] [--pov <人称>] [--length <篇幅>] [--clear-style] [--narrator on|off] [--narrator-name <称呼>] [--narrator-role <身份>] [--narrator-traits <性格立场>] [--narrator-voice <口吻>] [--clear-narrator] [--prefs <json或文件>]',
+    usage: '<saveId> [--options on|off] [--options-mode text|native] [--style <文本>] [--style-preset <预设>] [--pov <人称>] [--length <篇幅>] [--clear-style] [--narrator on|off] [--narrator-name <称呼>] [--narrator-role <身份>] [--narrator-traits <性格立场>] [--narrator-voice <口吻>] [--clear-narrator] [--prefs <json或文件>]',
   },
   undo: {values: ['to'], usage: '<saveId> [--to <楼层号>]'},
   check: {usage: '<saveId>'},
@@ -571,6 +571,14 @@ function parseToggle(flagName, raw) {
   });
 }
 
+function parseOptionsMode(raw) {
+  const value = String(raw ?? '').trim().toLowerCase();
+  if (value === 'text' || value === 'native') return value;
+  throw Object.assign(new Error('参数 --options-mode 仅接受 text / native'), {
+    result: {ok: false, stage: 'preferences', errors: ['参数 --options-mode 仅接受 text / native']},
+  });
+}
+
 async function readPrefsArg(raw, readJson) {
   const value = raw.trim();
   try {
@@ -583,7 +591,7 @@ async function readPrefsArg(raw, readJson) {
 }
 
 const CONFIG_MOD_FLAGS = [
-  'options', 'style', 'style-preset', 'pov', 'length', 'clear-style',
+  'options', 'options-mode', 'style', 'style-preset', 'pov', 'length', 'clear-style',
   'narrator', 'narrator-name', 'narrator-role', 'narrator-traits', 'narrator-voice', 'clear-narrator', 'prefs',
 ];
 
@@ -745,6 +753,7 @@ async function runAction(action, saveId, flags, io) {
         return reject({ok: false, stage: 'preferences', errors: ['--clear-narrator 不能与 --prefs 中的 narratorPersona 同时使用']});
       }
       if (Object.hasOwn(flags, 'options')) basePatch.turnOptions = parseToggle('options', flags.options);
+      if (Object.hasOwn(flags, 'options-mode')) basePatch.turnOptionsMode = parseOptionsMode(flags['options-mode']);
       if (flags['clear-style']) {
         basePatch.clearStyle = true;
         delete basePatch.style;
