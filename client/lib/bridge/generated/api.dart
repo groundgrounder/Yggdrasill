@@ -6,6 +6,7 @@
 import 'engine.dart';
 import 'frb_generated.dart';
 import 'llm.dart';
+import 'novel.dart';
 import 'package.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'storage.dart';
@@ -317,4 +318,240 @@ Future<String> packageCanonizeChat({
   chatJsonlText: chatJsonlText,
   apply: apply,
   planId: planId,
+);
+
+Future<String> novelBuildPovContext({
+  required String filesJson,
+  required String anchorJson,
+  required String draftContextJson,
+}) => RustLib.instance.api.crateApiNovelBuildPovContext(
+  filesJson: filesJson,
+  anchorJson: anchorJson,
+  draftContextJson: draftContextJson,
+);
+
+Future<String> novelCheckConsistency({
+  required String filesJson,
+  required String anchorJson,
+  required String chapterText,
+  required String optionsJson,
+}) => RustLib.instance.api.crateApiNovelCheckConsistency(
+  filesJson: filesJson,
+  anchorJson: anchorJson,
+  chapterText: chapterText,
+  optionsJson: optionsJson,
+);
+
+Future<String> novelBuildPlayToNovelPrompt({
+  required String filesJson,
+  required String playSessionJson,
+  required String optionsJson,
+}) => RustLib.instance.api.crateApiNovelBuildPlayToNovelPrompt(
+  filesJson: filesJson,
+  playSessionJson: playSessionJson,
+  optionsJson: optionsJson,
+);
+
+Future<String> novelLoadWorkspace({
+  required String appDataDir,
+  required String worldId,
+}) => RustLib.instance.api.crateApiNovelLoadWorkspace(
+  appDataDir: appDataDir,
+  worldId: worldId,
+);
+
+Future<String> novelUpdateBookMeta({
+  required String appDataDir,
+  required String worldId,
+  required String bookTitle,
+  required String authorNote,
+  required String defaultStyle,
+}) => RustLib.instance.api.crateApiNovelUpdateBookMeta(
+  appDataDir: appDataDir,
+  worldId: worldId,
+  bookTitle: bookTitle,
+  authorNote: authorNote,
+  defaultStyle: defaultStyle,
+);
+
+Future<String> novelCreateChapter({
+  required String appDataDir,
+  required String worldId,
+  required String branchId,
+  required String title,
+  required String anchorJson,
+  required String initialContent,
+  String? sourceSaveId,
+  int? sourceFromFloor,
+  int? sourceToFloor,
+}) => RustLib.instance.api.crateApiNovelCreateChapter(
+  appDataDir: appDataDir,
+  worldId: worldId,
+  branchId: branchId,
+  title: title,
+  anchorJson: anchorJson,
+  initialContent: initialContent,
+  sourceSaveId: sourceSaveId,
+  sourceFromFloor: sourceFromFloor,
+  sourceToFloor: sourceToFloor,
+);
+
+Future<String> novelReadChapter({
+  required String appDataDir,
+  required String worldId,
+  required String chapterId,
+}) => RustLib.instance.api.crateApiNovelReadChapter(
+  appDataDir: appDataDir,
+  worldId: worldId,
+  chapterId: chapterId,
+);
+
+Future<String> novelSaveChapter({
+  required String appDataDir,
+  required String worldId,
+  required String chapterId,
+  String? title,
+  String? status,
+  String? anchorJson,
+  String? content,
+}) => RustLib.instance.api.crateApiNovelSaveChapter(
+  appDataDir: appDataDir,
+  worldId: worldId,
+  chapterId: chapterId,
+  title: title,
+  status: status,
+  anchorJson: anchorJson,
+  content: content,
+);
+
+Future<String> novelReorderChapters({
+  required String appDataDir,
+  required String worldId,
+  required String branchId,
+  required List<String> orderedChapterIds,
+}) => RustLib.instance.api.crateApiNovelReorderChapters(
+  appDataDir: appDataDir,
+  worldId: worldId,
+  branchId: branchId,
+  orderedChapterIds: orderedChapterIds,
+);
+
+Future<String> novelDeleteChapter({
+  required String appDataDir,
+  required String worldId,
+  required String chapterId,
+}) => RustLib.instance.api.crateApiNovelDeleteChapter(
+  appDataDir: appDataDir,
+  worldId: worldId,
+  chapterId: chapterId,
+);
+
+Future<String> novelCreateBranch({
+  required String appDataDir,
+  required String worldId,
+  required String title,
+  String? baseWorldlineId,
+  String? baseAnchorTime,
+  String? baseAnchorEventId,
+  required String premise,
+  required String historyChoicesJson,
+}) => RustLib.instance.api.crateApiNovelCreateBranch(
+  appDataDir: appDataDir,
+  worldId: worldId,
+  title: title,
+  baseWorldlineId: baseWorldlineId,
+  baseAnchorTime: baseAnchorTime,
+  baseAnchorEventId: baseAnchorEventId,
+  premise: premise,
+  historyChoicesJson: historyChoicesJson,
+);
+
+Future<String> novelUpdateBranch({
+  required String appDataDir,
+  required String worldId,
+  required String branchId,
+  required String title,
+  String? baseWorldlineId,
+  String? baseAnchorTime,
+  String? baseAnchorEventId,
+  required String premise,
+  required String historyChoicesJson,
+}) => RustLib.instance.api.crateApiNovelUpdateBranch(
+  appDataDir: appDataDir,
+  worldId: worldId,
+  branchId: branchId,
+  title: title,
+  baseWorldlineId: baseWorldlineId,
+  baseAnchorTime: baseAnchorTime,
+  baseAnchorEventId: baseAnchorEventId,
+  premise: premise,
+  historyChoicesJson: historyChoicesJson,
+);
+
+Future<String> novelDeleteBranch({
+  required String appDataDir,
+  required String worldId,
+  required String branchId,
+}) => RustLib.instance.api.crateApiNovelDeleteBranch(
+  appDataDir: appDataDir,
+  worldId: worldId,
+  branchId: branchId,
+);
+
+Future<String> novelPreparePovContext({
+  required String appDataDir,
+  required String worldId,
+  required String chapterId,
+  required String instruction,
+}) => RustLib.instance.api.crateApiNovelPreparePovContext(
+  appDataDir: appDataDir,
+  worldId: worldId,
+  chapterId: chapterId,
+  instruction: instruction,
+);
+
+Future<String> novelCheckChapterConsistency({
+  required String appDataDir,
+  required String worldId,
+  required String chapterId,
+  required String chapterText,
+}) => RustLib.instance.api.crateApiNovelCheckChapterConsistency(
+  appDataDir: appDataDir,
+  worldId: worldId,
+  chapterId: chapterId,
+  chapterText: chapterText,
+);
+
+Future<String> novelPreparePlayAdaptation({
+  required String appDataDir,
+  required String worldId,
+  String? saveId,
+  int? fromFloor,
+  int? toFloor,
+  required String style,
+  String? povGroupId,
+  int? targetSectionIndex,
+}) => RustLib.instance.api.crateApiNovelPreparePlayAdaptation(
+  appDataDir: appDataDir,
+  worldId: worldId,
+  saveId: saveId,
+  fromFloor: fromFloor,
+  toFloor: toFloor,
+  style: style,
+  povGroupId: povGroupId,
+  targetSectionIndex: targetSectionIndex,
+);
+
+Future<NovelExportResult> novelExportBook({
+  required String appDataDir,
+  required String worldId,
+  required String format,
+  required String scope,
+  required String outputPath,
+}) => RustLib.instance.api.crateApiNovelExportBook(
+  appDataDir: appDataDir,
+  worldId: worldId,
+  format: format,
+  scope: scope,
+  outputPath: outputPath,
 );

@@ -287,6 +287,136 @@ class _FakeBootstrapGateway implements YggEngineGateway {
     required bool apply,
     String? planId,
   }) async => '{}';
+
+  @override
+  Future<String> novelLoadWorkspace({
+    required String appDataDir,
+    required String worldId,
+  }) async => '{}';
+
+  @override
+  Future<String> novelUpdateBookMeta({
+    required String appDataDir,
+    required String worldId,
+    required String bookTitle,
+    required String authorNote,
+    required String defaultStyle,
+  }) async => '{}';
+
+  @override
+  Future<String> novelCreateChapter({
+    required String appDataDir,
+    required String worldId,
+    required String branchId,
+    required String title,
+    required String anchorJson,
+    required String initialContent,
+    String? sourceSaveId,
+    int? sourceFromFloor,
+    int? sourceToFloor,
+  }) async => '{}';
+
+  @override
+  Future<String> novelReadChapter({
+    required String appDataDir,
+    required String worldId,
+    required String chapterId,
+  }) async => '{}';
+
+  @override
+  Future<String> novelSaveChapter({
+    required String appDataDir,
+    required String worldId,
+    required String chapterId,
+    String? title,
+    String? status,
+    String? anchorJson,
+    String? content,
+  }) async => '{}';
+
+  @override
+  Future<String> novelReorderChapters({
+    required String appDataDir,
+    required String worldId,
+    required String branchId,
+    required List<String> orderedChapterIds,
+  }) async => '{}';
+
+  @override
+  Future<String> novelDeleteChapter({
+    required String appDataDir,
+    required String worldId,
+    required String chapterId,
+  }) async => '{}';
+
+  @override
+  Future<String> novelCreateBranch({
+    required String appDataDir,
+    required String worldId,
+    required String title,
+    String? baseWorldlineId,
+    String? baseAnchorTime,
+    String? baseAnchorEventId,
+    required String premise,
+    required String historyChoicesJson,
+  }) async => '{}';
+
+  @override
+  Future<String> novelUpdateBranch({
+    required String appDataDir,
+    required String worldId,
+    required String branchId,
+    required String title,
+    String? baseWorldlineId,
+    String? baseAnchorTime,
+    String? baseAnchorEventId,
+    required String premise,
+    required String historyChoicesJson,
+  }) async => '{}';
+
+  @override
+  Future<String> novelDeleteBranch({
+    required String appDataDir,
+    required String worldId,
+    required String branchId,
+  }) async => '{}';
+
+  @override
+  Future<String> novelPreparePovContext({
+    required String appDataDir,
+    required String worldId,
+    required String chapterId,
+    required String instruction,
+  }) async => '{}';
+
+  @override
+  Future<String> novelCheckChapterConsistency({
+    required String appDataDir,
+    required String worldId,
+    required String chapterId,
+    required String chapterText,
+  }) async => '{}';
+
+  @override
+  Future<String> novelPreparePlayAdaptation({
+    required String appDataDir,
+    required String worldId,
+    String? saveId,
+    int? fromFloor,
+    int? toFloor,
+    required String style,
+    String? povGroupId,
+    int? targetSectionIndex,
+  }) async => '{}';
+
+  @override
+  Future<NovelExportResult> novelExportBook({
+    required String appDataDir,
+    required String worldId,
+    required String format,
+    required String scope,
+    required String outputPath,
+  }) async => throw UnimplementedError();
 }
 
 void main() {

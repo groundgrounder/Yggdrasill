@@ -31,6 +31,7 @@ class _InMemoryPlayGateway implements YggEngineGateway {
       currentLocation: '涿县 · 招军榜文之前',
       pendingGrowthCount: 0,
       hasOriginCard: false,
+      novelChapterCount: 0,
     ),
   ];
 
@@ -182,6 +183,7 @@ class _InMemoryPlayGateway implements YggEngineGateway {
       currentLocation: '',
       pendingGrowthCount: 0,
       hasOriginCard: false,
+      novelChapterCount: 0,
     );
     worlds.insert(0, created);
     recordedActions.add('create_sandbox:$title');
@@ -609,6 +611,155 @@ class _InMemoryPlayGateway implements YggEngineGateway {
     required bool apply,
     String? planId,
   }) async => '{}';
+
+  @override
+  Future<String> novelLoadWorkspace({
+    required String appDataDir,
+    required String worldId,
+  }) async => jsonEncode(<String, Object?>{
+    'world_id': worldId,
+    'world_title': worlds.first.title,
+    'manifest': <String, Object?>{
+      'book_title': worlds.first.title,
+      'author_note': '',
+      'default_style': '',
+      'chapters': const <Object>[],
+      'updated_at': '2026-12-06T00:00:00Z',
+    },
+    'branches': const <Object>[],
+    'active_chapter_id': null,
+    'active_content': '',
+  });
+
+  @override
+  Future<String> novelUpdateBookMeta({
+    required String appDataDir,
+    required String worldId,
+    required String bookTitle,
+    required String authorNote,
+    required String defaultStyle,
+  }) async => novelLoadWorkspace(appDataDir: appDataDir, worldId: worldId);
+
+  @override
+  Future<String> novelCreateChapter({
+    required String appDataDir,
+    required String worldId,
+    required String branchId,
+    required String title,
+    required String anchorJson,
+    required String initialContent,
+    String? sourceSaveId,
+    int? sourceFromFloor,
+    int? sourceToFloor,
+  }) async => novelLoadWorkspace(appDataDir: appDataDir, worldId: worldId);
+
+  @override
+  Future<String> novelReadChapter({
+    required String appDataDir,
+    required String worldId,
+    required String chapterId,
+  }) async => '{}';
+
+  @override
+  Future<String> novelSaveChapter({
+    required String appDataDir,
+    required String worldId,
+    required String chapterId,
+    String? title,
+    String? status,
+    String? anchorJson,
+    String? content,
+  }) async => novelLoadWorkspace(appDataDir: appDataDir, worldId: worldId);
+
+  @override
+  Future<String> novelReorderChapters({
+    required String appDataDir,
+    required String worldId,
+    required String branchId,
+    required List<String> orderedChapterIds,
+  }) async => novelLoadWorkspace(appDataDir: appDataDir, worldId: worldId);
+
+  @override
+  Future<String> novelDeleteChapter({
+    required String appDataDir,
+    required String worldId,
+    required String chapterId,
+  }) async => novelLoadWorkspace(appDataDir: appDataDir, worldId: worldId);
+
+  @override
+  Future<String> novelCreateBranch({
+    required String appDataDir,
+    required String worldId,
+    required String title,
+    String? baseWorldlineId,
+    String? baseAnchorTime,
+    String? baseAnchorEventId,
+    required String premise,
+    required String historyChoicesJson,
+  }) async => novelLoadWorkspace(appDataDir: appDataDir, worldId: worldId);
+
+  @override
+  Future<String> novelUpdateBranch({
+    required String appDataDir,
+    required String worldId,
+    required String branchId,
+    required String title,
+    String? baseWorldlineId,
+    String? baseAnchorTime,
+    String? baseAnchorEventId,
+    required String premise,
+    required String historyChoicesJson,
+  }) async => novelLoadWorkspace(appDataDir: appDataDir, worldId: worldId);
+
+  @override
+  Future<String> novelDeleteBranch({
+    required String appDataDir,
+    required String worldId,
+    required String branchId,
+  }) async => novelLoadWorkspace(appDataDir: appDataDir, worldId: worldId);
+
+  @override
+  Future<String> novelPreparePovContext({
+    required String appDataDir,
+    required String worldId,
+    required String chapterId,
+    required String instruction,
+  }) async => '{}';
+
+  @override
+  Future<String> novelCheckChapterConsistency({
+    required String appDataDir,
+    required String worldId,
+    required String chapterId,
+    required String chapterText,
+  }) async => '{}';
+
+  @override
+  Future<String> novelPreparePlayAdaptation({
+    required String appDataDir,
+    required String worldId,
+    String? saveId,
+    int? fromFloor,
+    int? toFloor,
+    required String style,
+    String? povGroupId,
+    int? targetSectionIndex,
+  }) async => '{}';
+
+  @override
+  Future<NovelExportResult> novelExportBook({
+    required String appDataDir,
+    required String worldId,
+    required String format,
+    required String scope,
+    required String outputPath,
+  }) async => NovelExportResult(
+    outputPath: outputPath,
+    format: format,
+    scope: scope,
+    chapterCount: 0,
+    bytes: BigInt.zero,
+  );
 }
 
 void main() {

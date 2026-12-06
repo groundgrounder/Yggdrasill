@@ -94,6 +94,8 @@ pub struct WorldMeta {
     pub worldline: Option<String>,
     pub pending_growth_count: u32,
     pub has_origin_card: bool,
+    #[serde(default)]
+    pub novel_chapter_count: u32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -341,10 +343,27 @@ pub fn write_all_files_to_disk(
     Ok(())
 }
 
+pub fn count_novel_chapters(wdir: &Path) -> u32 {
+    let manifest_path = wdir.join("files").join("小说").join("manifest.json");
+    let Ok(raw) = fs::read_to_string(&manifest_path) else {
+        return 0;
+    };
+    let Ok(val) = serde_json::from_str::<Value>(&raw) else {
+        return 0;
+    };
+    val.get("chapters")
+        .and_then(Value::as_array)
+        .map(|arr| arr.len() as u32)
+        .unwrap_or(0)
+}
+
 pub fn read_world_meta(wdir: &Path) -> Result<WorldMeta, String> {
     let raw = fs::read_to_string(wdir.join("meta.json"))
         .map_err(|e| format!("读取世界元数据失败：{e}"))?;
-    serde_json::from_str(&raw).map_err(|e| format!("解析世界元数据失败：{e}"))
+    let mut meta: WorldMeta =
+        serde_json::from_str(&raw).map_err(|e| format!("解析世界元数据失败：{e}"))?;
+    meta.novel_chapter_count = count_novel_chapters(wdir);
+    Ok(meta)
 }
 
 pub fn write_world_meta(wdir: &Path, meta: &WorldMeta) -> Result<(), String> {
@@ -658,6 +677,7 @@ pub fn create_sandbox_world(
         worldline: None,
         pending_growth_count: 0,
         has_origin_card: false,
+        novel_chapter_count: 0,
     };
     update_meta_from_save(&mut meta, &save);
     write_world_meta(&wdir, &meta)?;

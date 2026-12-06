@@ -8,7 +8,8 @@ import '../../bridge/ygg_bridge.dart';
 import '../../l10n/app_localizations.dart';
 import '../../theme/ygg_tokens.dart';
 import '../../theme/ygg_widgets.dart';
-import '../play/play_page.dart';
+import '../../utils/filename_utils.dart';
+import '../novel/world_workspace_page.dart';
 import '../settings/settings_page.dart';
 
 /// 首页 · 世界书架：
@@ -114,10 +115,13 @@ class _LibraryPageState extends State<LibraryPage> {
     }
   }
 
-  Future<void> _openWorld(WorldMeta world) async {
+  Future<void> _openWorld(
+    WorldMeta world, {
+    WorldWorkspaceMode initialMode = WorldWorkspaceMode.play,
+  }) async {
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => PlayPage(
+        builder: (_) => WorldWorkspacePage(
           gateway: widget.gateway,
           appDataDir: widget.appDataDir,
           worldId: world.id,
@@ -125,6 +129,7 @@ class _LibraryPageState extends State<LibraryPage> {
           onSettingsUpdated: widget.onSettingsUpdated,
           themeMode: widget.themeMode,
           onToggleTheme: widget.onToggleTheme,
+          initialMode: initialMode,
         ),
       ),
     );
@@ -201,7 +206,11 @@ class _LibraryPageState extends State<LibraryPage> {
   Future<void> _exportWorld(WorldMeta world, {required bool asPng}) async {
     final l10n = AppLocalizations.of(context)!;
     final ext = asPng ? 'png' : 'zip';
-    final fileName = '${world.title}.$ext';
+    final fileName = sanitizeExportFileName(
+      world.title,
+      ext,
+      fallback: 'yggdrasill_world',
+    );
     final stagePath =
         '${widget.appDataDir}${Platform.pathSeparator}exports${Platform.pathSeparator}${world.id}.$ext';
     try {
@@ -515,7 +524,13 @@ class _LibraryPageState extends State<LibraryPage> {
                                               world.sourceType,
                                             ),
                                             coverAbsPath: _coverPathFor(world),
+                                            compactCard: itemWidth < 220,
                                             onTap: () => _openWorld(world),
+                                            onEnterNovel: () => _openWorld(
+                                              world,
+                                              initialMode:
+                                                  WorldWorkspaceMode.novel,
+                                            ),
                                             onExportPng: () => _exportWorld(
                                               world,
                                               asPng: true,
@@ -588,7 +603,7 @@ class _CreateSandboxWorldDialogState extends State<_CreateSandboxWorldDialog> {
     try {
       final meta = await widget.gateway.storageCreateSandboxWorld(
         appDataDir: widget.appDataDir,
-        title: t.isEmpty ? p.substring(0, p.length > 16 ? 16 : p.length) : t,
+        title: t.isEmpty ? truncateByRunes(p, 16) : t,
         premise: p,
         protagonistName: _protagonistCtrl.text.trim(),
         openingGreeting: _openingCtrl.text.trim(),
@@ -696,23 +711,36 @@ class _WorldShelfCard extends StatelessWidget {
     required this.sourceLabel,
     required this.coverAbsPath,
     required this.onTap,
+    required this.onEnterNovel,
     required this.onExportPng,
     required this.onExportZip,
     required this.onDelete,
+    this.compactCard = false,
   });
 
   final WorldMeta world;
   final String sourceLabel;
   final String? coverAbsPath;
   final VoidCallback onTap;
+  final VoidCallback onEnterNovel;
   final VoidCallback onExportPng;
   final VoidCallback onExportZip;
   final VoidCallback onDelete;
+  final bool compactCard;
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final tokens = context.yggTokens;
+
+    final footerText = compactCard
+        ? (world.currentTime.isNotEmpty
+              ? world.currentTime
+              : world.currentLocation)
+        : <String>[
+            if (world.currentTime.isNotEmpty) world.currentTime,
+            if (world.currentLocation.isNotEmpty) world.currentLocation,
+          ].join(' · ');
 
     return Material(
       color: tokens.surface,
@@ -736,9 +764,9 @@ class _WorldShelfCard extends StatelessWidget {
                 coverAbsPath: coverAbsPath,
                 height: 128,
               ),
-              const SizedBox(height: YggSpacing.sm + 4),
+              const SizedBox(height: YggSpacing.sm + 2),
               Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
+                crossAxisAlignment: CrossAxisAlignment.center,
                 children: <Widget>[
                   Expanded(
                     child: Text(
@@ -748,11 +776,15 @@ class _WorldShelfCard extends StatelessWidget {
                       style: Theme.of(context).textTheme.titleMedium,
                     ),
                   ),
+                  const SizedBox(width: 2),
                   PopupMenuButton<String>(
+                    key: Key('world-card-menu-${world.id}'),
                     padding: EdgeInsets.zero,
-                    iconSize: 18,
                     onSelected: (String action) {
                       switch (action) {
+                        case 'novel':
+                          onEnterNovel();
+                          break;
                         case 'png':
                           onExportPng();
                           break;
@@ -765,6 +797,12 @@ class _WorldShelfCard extends StatelessWidget {
                       }
                     },
                     itemBuilder: (BuildContext ctx) => <PopupMenuEntry<String>>[
+                      PopupMenuItem<String>(
+                        key: Key('world-card-enter-novel-${world.id}'),
+                        value: 'novel',
+                        child: Text(l10n.libraryMenuEnterNovel),
+                      ),
+                      const PopupMenuDivider(),
                       PopupMenuItem<String>(
                         value: 'png',
                         child: Text(l10n.libraryMenuExportPng),
@@ -781,6 +819,17 @@ class _WorldShelfCard extends StatelessWidget {
                         ),
                       ),
                     ],
+                    child: SizedBox(
+                      width: 28,
+                      height: 28,
+                      child: Center(
+                        child: Icon(
+                          Icons.more_vert_rounded,
+                          size: 18,
+                          color: tokens.inkSecondary,
+                        ),
+                      ),
+                    ),
                   ),
                 ],
               ),
@@ -804,6 +853,15 @@ class _WorldShelfCard extends StatelessWidget {
                     background: tokens.surfaceSubtle,
                     borderColor: tokens.borderSubtle,
                   ),
+                  if (world.novelChapterCount > 0)
+                    YggPill(
+                      icon: Icons.edit_note_rounded,
+                      label: l10n.libraryNovelChapterBadge(
+                        world.novelChapterCount,
+                      ),
+                      foreground: tokens.accentForest,
+                      background: tokens.accentForestSoft,
+                    ),
                   if (world.pendingGrowthCount > 0)
                     YggPill(
                       label: l10n.libraryPendingGrowthBadge(
@@ -814,14 +872,10 @@ class _WorldShelfCard extends StatelessWidget {
                     ),
                 ],
               ),
-              if (world.currentTime.isNotEmpty ||
-                  world.currentLocation.isNotEmpty) ...<Widget>[
+              if (footerText.isNotEmpty) ...<Widget>[
                 const SizedBox(height: YggSpacing.sm),
                 Text(
-                  <String>[
-                    if (world.currentTime.isNotEmpty) world.currentTime,
-                    if (world.currentLocation.isNotEmpty) world.currentLocation,
-                  ].join(' · '),
+                  footerText,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: Theme.of(context).textTheme.labelSmall,

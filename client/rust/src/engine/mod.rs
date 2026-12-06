@@ -325,3 +325,37 @@ pub fn apply_growth_edit(payload_json: String) -> Result<String, String> {
 pub fn discard_growth_item(payload_json: String) -> Result<String, String> {
     invoke("discardGrowthItem", vec![payload_json])
 }
+
+pub fn build_novel_pov_context(
+    files_json: String,
+    anchor_json: String,
+    draft_context_json: String,
+) -> Result<String, String> {
+    invoke(
+        "buildNovelPovContext",
+        vec![files_json, anchor_json, draft_context_json],
+    )
+}
+
+pub fn check_novel_consistency(
+    files_json: String,
+    anchor_json: String,
+    chapter_text: String,
+    options_json: String,
+) -> Result<String, String> {
+    invoke(
+        "checkNovelConsistency",
+        vec![files_json, anchor_json, chapter_text, options_json],
+    )
+}
+
+pub fn build_play_to_novel_prompt(
+    files_json: String,
+    play_session_json: String,
+    options_json: String,
+) -> Result<String, String> {
+    invoke(
+        "buildPlayToNovelPrompt",
+        vec![files_json, play_session_json, options_json],
+    )
+}

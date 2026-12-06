@@ -81,5 +81,73 @@ void main() {
     expect(graph['ok'], isTrue);
     expect((graph['events'] as List).length, greaterThanOrEqualTo(10));
     expect((graph['characters'] as List).length, greaterThanOrEqualTo(10));
-  });
+  }, timeout: const Timeout(Duration(seconds: 60)));
+
+  test(
+    'Dart → Rust (FRB) NovelWriter POV context, consistency check, and EPUB 3 export',
+    () async {
+      final tmpDir = await Directory.systemTemp.createTemp('ygg-ffi-novel-');
+      addTearDown(() async {
+        if (tmpDir.existsSync()) await tmpDir.delete(recursive: true);
+      });
+
+      final sanguoBytes = await File(
+        'assets/bundled/sanguo.generated.zip',
+      ).readAsBytes();
+      final worlds = await gateway.storageInitWorkspace(
+        appDataDir: tmpDir.path,
+        bundledSanguoZip: sanguoBytes,
+      );
+      final worldId = worlds.first.id;
+
+      final createdRaw = await gateway.novelCreateChapter(
+        appDataDir: tmpDir.path,
+        worldId: worldId,
+        branchId: 'main',
+        title: '第一章 · 涿县榜前',
+        anchorJson: jsonEncode(<String, Object?>{
+          'anchor_time': '中平001年04月02日',
+          'pov_group_id': '刘备',
+          'scene_outline': '刘备在涿县招军榜文前感慨时局。',
+        }),
+        initialContent: '中平元年四月，涿县城中风尘微起。刘备驻足榜前，长叹一声。',
+      );
+      final created = jsonDecode(createdRaw) as Map<String, dynamic>;
+      final chapterId = created['active_chapter_id'] as String;
+      expect(chapterId, isNotEmpty);
+
+      final povRaw = await gateway.novelPreparePovContext(
+        appDataDir: tmpDir.path,
+        worldId: worldId,
+        chapterId: chapterId,
+        instruction: '',
+      );
+      final pov = jsonDecode(povRaw) as Map<String, dynamic>;
+      expect(pov['ok'], isTrue);
+      expect((pov['excludedFutureEventCount'] as num).toInt(), greaterThan(0));
+
+      final checkRaw = await gateway.novelCheckChapterConsistency(
+        appDataDir: tmpDir.path,
+        worldId: worldId,
+        chapterId: chapterId,
+        chapterText: '刘备想起中平003年08月15日的战事。',
+      );
+      final check = jsonDecode(checkRaw) as Map<String, dynamic>;
+      expect(check['ok'], isTrue);
+      expect((check['deterministicIssues'] as List), isNotEmpty);
+
+      final epubPath = '${tmpDir.path}/sanguo_novel.epub';
+      final exported = await gateway.novelExportBook(
+        appDataDir: tmpDir.path,
+        worldId: worldId,
+        format: 'epub',
+        scope: 'main',
+        outputPath: epubPath,
+      );
+      expect(exported.chapterCount, 1);
+      expect(exported.bytes.toInt(), greaterThan(400));
+      expect(File(epubPath).existsSync(), isTrue);
+    },
+    timeout: const Timeout(Duration(seconds: 90)),
+  );
 }

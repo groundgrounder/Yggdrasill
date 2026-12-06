@@ -10,6 +10,7 @@ import 'dart:ffi' as ffi;
 import 'engine.dart';
 import 'frb_generated.dart';
 import 'llm.dart';
+import 'novel.dart';
 import 'package.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated_io.dart';
 import 'storage.dart';
@@ -64,6 +65,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   int dco_decode_i_32(dynamic raw);
 
   @protected
+  List<String> dco_decode_list_String(dynamic raw);
+
+  @protected
   List<LlmMessage> dco_decode_list_llm_message(dynamic raw);
 
   @protected
@@ -101,6 +105,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ModelProfile dco_decode_model_profile(dynamic raw);
+
+  @protected
+  NovelExportResult dco_decode_novel_export_result(dynamic raw);
 
   @protected
   String? dco_decode_opt_String(dynamic raw);
@@ -181,6 +188,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   int sse_decode_i_32(SseDeserializer deserializer);
 
   @protected
+  List<String> sse_decode_list_String(SseDeserializer deserializer);
+
+  @protected
   List<LlmMessage> sse_decode_list_llm_message(SseDeserializer deserializer);
 
   @protected
@@ -226,6 +236,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ModelProfile sse_decode_model_profile(SseDeserializer deserializer);
+
+  @protected
+  NovelExportResult sse_decode_novel_export_result(
+    SseDeserializer deserializer,
+  );
 
   @protected
   String? sse_decode_opt_String(SseDeserializer deserializer);
@@ -317,6 +332,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_i_32(int self, SseSerializer serializer);
 
   @protected
+  void sse_encode_list_String(List<String> self, SseSerializer serializer);
+
+  @protected
   void sse_encode_list_llm_message(
     List<LlmMessage> self,
     SseSerializer serializer,
@@ -384,6 +402,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_model_profile(ModelProfile self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_novel_export_result(
+    NovelExportResult self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_opt_String(String? self, SseSerializer serializer);

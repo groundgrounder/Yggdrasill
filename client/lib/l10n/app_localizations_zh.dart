@@ -720,4 +720,412 @@ class AppLocalizationsZh extends AppLocalizations {
   String canonizeAppliedSuccess(String planId) {
     return '对话合流已完成，新开局方案：$planId';
   }
+
+  @override
+  String get libraryMenuEnterNovel => '进入写作';
+
+  @override
+  String libraryNovelChapterBadge(int count) {
+    return '$count 章';
+  }
+
+  @override
+  String get worldModePlay => '游玩';
+
+  @override
+  String get worldModeNovel => '写作';
+
+  @override
+  String get novelTitleFallback => '小说写作';
+
+  @override
+  String get novelDrawerTooltip => '章节目录与番外';
+
+  @override
+  String get novelModeEdit => '编辑';
+
+  @override
+  String get novelModePreview => '阅读';
+
+  @override
+  String get novelEmptyTitle => '开启你的世界书小说';
+
+  @override
+  String get novelEmptyBody => '全部稿件独立存放在世界目录的「小说/」中，严格零污染世界书校验与成品角色卡导出。';
+
+  @override
+  String get novelCreateFirstChapter => '新建第一章';
+
+  @override
+  String get novelChapterTitleHint => '输入章节标题…';
+
+  @override
+  String get novelBodyHint => '在此专注写作…支持 Markdown 段落、二级标题与引用块。';
+
+  @override
+  String novelWordCount(int count) {
+    return '$count 字';
+  }
+
+  @override
+  String get novelStatusDraft => '草稿';
+
+  @override
+  String get novelStatusPolishing => '润色中';
+
+  @override
+  String get novelStatusFinal => '定稿';
+
+  @override
+  String get novelSaveStatusSaved => '已自动保存';
+
+  @override
+  String get novelSaveStatusSaving => '保存中…';
+
+  @override
+  String get novelAnchorEditTooltip => '配置世界线、时间锚点与 POV 视点';
+
+  @override
+  String get novelAnchorOmniscient => '全知视角';
+
+  @override
+  String novelAnchorPovLabel(String name) {
+    return 'POV：$name';
+  }
+
+  @override
+  String get novelAnchorMainBranch => '主线';
+
+  @override
+  String get novelAnchorTimeUnset => '未设时间锚点';
+
+  @override
+  String novelSourceFloorTag(int from, int to) {
+    return '改编自第 $from–$to 楼';
+  }
+
+  @override
+  String get novelToolPovContinue => 'POV 续写';
+
+  @override
+  String get novelToolConsistency => '防吃书';
+
+  @override
+  String get novelToolWorldRef => '世界参考';
+
+  @override
+  String get novelToolExport => '导出';
+
+  @override
+  String novelStreamingBannerTitle(int count) {
+    return 'POV 零剧透续写草稿（已屏蔽 $count 项未来事件）';
+  }
+
+  @override
+  String get novelStreamingRunning => '正在按视点约束续写…';
+
+  @override
+  String get novelStreamingAccept => '追加到正文';
+
+  @override
+  String get novelStreamingDiscard => '丢弃';
+
+  @override
+  String get novelStreamingStop => '停止';
+
+  @override
+  String get novelStreamingAppendedToast => '已将续写草稿追加至正文';
+
+  @override
+  String get novelContinueInstructionHint => '可选：补充本次续写走向或氛围提示…';
+
+  @override
+  String get novelModelNotConfiguredBody =>
+      '你可随时写作、配置锚点与运行确定性防吃书快检；如需使用 POV 流式续写、AI 深度校对或游玩记录润色改编，请先配置模型连接。';
+
+  @override
+  String get novelDrawerHeaderBookMeta => '书目设置';
+
+  @override
+  String get novelDrawerAdaptFromPlay => '从游玩记录改编成章';
+
+  @override
+  String get novelDrawerMainSection => '主线章节';
+
+  @override
+  String get novelDrawerWhatIfSection => 'What-If 平行番外';
+
+  @override
+  String get novelDrawerNewChapter => '新建章';
+
+  @override
+  String get novelDrawerNewBranch => '新建番外';
+
+  @override
+  String get novelDrawerEmptyBranch => '暂无章节，点击右上角新建';
+
+  @override
+  String get novelDrawerEmptyWhatIf => '创建平行分支番外，基于不同历史抉择推演另一条故事线。';
+
+  @override
+  String get novelMenuRename => '重命名';
+
+  @override
+  String get novelMenuMoveUp => '上移';
+
+  @override
+  String get novelMenuMoveDown => '下移';
+
+  @override
+  String get novelMenuDelete => '删除';
+
+  @override
+  String get novelDialogNewChapterTitle => '新建章节';
+
+  @override
+  String get novelDialogRenameChapterTitle => '重命名章节';
+
+  @override
+  String get novelDialogChapterTitleLabel => '章节标题';
+
+  @override
+  String get novelDialogChapterTitleHint => '例如：第一章 · 涿县榜文';
+
+  @override
+  String get novelDialogDeleteChapterTitle => '删除章节？';
+
+  @override
+  String novelDialogDeleteChapterBody(String title) {
+    return '将从「小说/」永久移除《$title》及其正文文件，不影响世界书本体。';
+  }
+
+  @override
+  String get novelDialogNewBranchTitle => '新建 What-If 平行番外';
+
+  @override
+  String get novelDialogEditBranchTitle => '编辑 What-If 番外';
+
+  @override
+  String get novelDialogBranchTitleLabel => '番外标题';
+
+  @override
+  String get novelDialogBranchTitleHint => '例如：假如桃园未结义';
+
+  @override
+  String get novelDialogBranchPremiseLabel => '假设前提与分歧说明';
+
+  @override
+  String get novelDialogBranchPremiseHint => '描述该平行分支与主线的关键转折…';
+
+  @override
+  String get novelDialogBranchBaseTimeLabel => '派生基准时间';
+
+  @override
+  String get novelDialogBranchExcludeEventsLabel => '设为「未发生」的历史事件（可选）';
+
+  @override
+  String get novelDialogDeleteBranchTitle => '删除番外分支？';
+
+  @override
+  String novelDialogDeleteBranchBody(String title) {
+    return '将删除番外分支「$title」及其下属全部章节。';
+  }
+
+  @override
+  String get novelDialogBookMetaTitle => '书目与默认文风';
+
+  @override
+  String get novelDialogBookTitleLabel => '书名';
+
+  @override
+  String get novelDialogAuthorNoteLabel => '作者注（导出成书时附于卷首）';
+
+  @override
+  String get novelDialogDefaultStyleLabel => '默认写作风格指引';
+
+  @override
+  String get novelAnchorSheetTitle => '章节锚点与场景大纲';
+
+  @override
+  String get novelAnchorFieldWorldline => '绑定世界线';
+
+  @override
+  String get novelAnchorFieldTime => '时间锚点';
+
+  @override
+  String get novelAnchorFieldEvent => '关联锚点事件（可选）';
+
+  @override
+  String get novelAnchorFieldPov => '叙事 POV 视点';
+
+  @override
+  String get novelAnchorFieldTargetEvent => '目标铺垫事件（可选）';
+
+  @override
+  String get novelAnchorFieldOutline => '本章场景大纲';
+
+  @override
+  String get novelAnchorFieldOutlineHint => '简述本章起承转合、出场人物与核心冲突…';
+
+  @override
+  String get novelAnchorOptionNone => '不限定';
+
+  @override
+  String get novelAnchorSaveAction => '保存锚点配置';
+
+  @override
+  String get novelAnchorSavedToast => '已更新章节锚点与大纲';
+
+  @override
+  String get novelCheckSheetTitle => '防吃书校对';
+
+  @override
+  String get novelCheckDeterministicHeader => '确定性规则快检（零延迟）';
+
+  @override
+  String novelCheckStatsSummary(int events, int characters) {
+    return '已扫描 $events 项未来事件与 $characters 组角色档案';
+  }
+
+  @override
+  String get novelCheckAllClearTitle => '确定性规则快检全部通过';
+
+  @override
+  String get novelCheckAllClearBody => '当前正文未命中未来事件剧透、超前纪年日期或角色状态硬冲突。';
+
+  @override
+  String get novelCheckDeepHeader => 'AI 深度语义校对';
+
+  @override
+  String get novelCheckRunDeepAction => '运行 AI 深度校对';
+
+  @override
+  String get novelCheckDeepRunning => '正在调用后台模型深度核对…';
+
+  @override
+  String get novelCheckDeepEmpty => 'AI 深度校对未发现明显的口吻走样或视点越界问题。';
+
+  @override
+  String get novelCheckEvidenceLabel => '世界书依据';
+
+  @override
+  String get novelCheckSuggestionLabel => '修改建议';
+
+  @override
+  String get novelCheckSeverityError => '硬冲突';
+
+  @override
+  String get novelCheckSeverityWarning => '提示';
+
+  @override
+  String get novelCheckSeverityInfo => '建议';
+
+  @override
+  String get novelWorldRefTitle => '世界参考（只读）';
+
+  @override
+  String novelWorldRefZeroSpoilerBadge(int count) {
+    return '已屏蔽 $count 项未来事件';
+  }
+
+  @override
+  String get novelWorldRefCharactersTitle => '当前视点可见人物';
+
+  @override
+  String get novelWorldRefEventsTitle => '锚点前已发生事件';
+
+  @override
+  String get novelWorldRefPovTag => '当前 POV';
+
+  @override
+  String get novelWorldRefParticipatedTag => '视点亲历';
+
+  @override
+  String get novelWorldRefEmptyEvents => '截至当前锚点，尚无已封卷的历史事件。';
+
+  @override
+  String get novelWorldRefEmptyChars => '当前视点下暂无可见角色档案。';
+
+  @override
+  String get novelAdaptTitle => '从游玩记录改编成章';
+
+  @override
+  String get novelAdaptSubtitle => '选取游玩存档与楼层区间，由内核自动规划分章草案并流式润色为小说正文。';
+
+  @override
+  String get novelAdaptSaveLabel => '来源游玩存档';
+
+  @override
+  String get novelAdaptFromFloor => '起始楼层';
+
+  @override
+  String get novelAdaptToFloor => '结束楼层';
+
+  @override
+  String get novelAdaptStyleLabel => '改编文风偏好';
+
+  @override
+  String get novelAdaptStyleHint => '例如：克制细腻、古风白话、紧凑悬疑';
+
+  @override
+  String get novelAdaptPreviewPlanAction => '生成分章草案';
+
+  @override
+  String get novelAdaptPlanSectionTitle => '推荐分章草案（点选待润色区段）';
+
+  @override
+  String novelAdaptSectionFloorSpan(int from, int to, int count) {
+    return '第 $from–$to 楼 · 共 $count 楼';
+  }
+
+  @override
+  String get novelAdaptGenerateAction => '流式润色并入库新章';
+
+  @override
+  String get novelAdaptGenerating => '正在流式润色改编…';
+
+  @override
+  String novelAdaptCreatedToast(String title) {
+    return '已将改编成稿入库为新章：《$title》';
+  }
+
+  @override
+  String get novelExportDialogTitle => '导出成书';
+
+  @override
+  String get novelExportScopeLabel => '导出范围';
+
+  @override
+  String get novelExportScopeMain => '主线全书';
+
+  @override
+  String get novelExportScopeAll => '全书（含番外）';
+
+  @override
+  String get novelExportScopeCurrentChapter => '仅当前章';
+
+  @override
+  String novelExportScopeBranch(String title) {
+    return '番外：$title';
+  }
+
+  @override
+  String get novelExportFormatLabel => '导出格式';
+
+  @override
+  String get novelExportFormatMd => 'Markdown（.md）';
+
+  @override
+  String get novelExportFormatEpub => '标准电子书（EPUB 3）';
+
+  @override
+  String get novelExportFormatTxt => '纯文本（.txt）';
+
+  @override
+  String get novelExportAction => '导出成稿';
+
+  @override
+  String novelExportSuccess(int chapters, String kb, String path) {
+    return '已导出 $chapters 章（$kb KB）至 $path';
+  }
 }

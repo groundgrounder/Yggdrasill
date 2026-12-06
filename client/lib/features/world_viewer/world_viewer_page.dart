@@ -39,6 +39,8 @@ class _WorldViewerPageState extends State<WorldViewerPage> {
   int _selectedTab = 0; // 0: 事件树, 1: 角色档案, 2: 世界设定
   String? _selectedWorldline;
   String _searchQuery = '';
+  bool _initialFitApplied = false;
+  double _lastFitScale = 1.0;
 
   @override
   void initState() {
@@ -84,7 +86,26 @@ class _WorldViewerPageState extends State<WorldViewerPage> {
   }
 
   void _resetZoom() {
-    _transformCtrl.value = Matrix4.identity();
+    _transformCtrl.value = Matrix4.diagonal3Values(
+      _lastFitScale,
+      _lastFitScale,
+      1.0,
+    );
+  }
+
+  void _applyInitialFitIfNeeded(Size viewport, _TreeLayout layout) {
+    if (_initialFitApplied || viewport.width <= 0 || viewport.height <= 0) {
+      return;
+    }
+    _initialFitApplied = true;
+    final fitX = viewport.width / layout.canvasWidth;
+    final fitY = viewport.height / layout.canvasHeight;
+    final computed = math.min(fitX, fitY).clamp(0.62, 1.0);
+    _lastFitScale = computed;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _transformCtrl.value = Matrix4.diagonal3Values(computed, computed, 1.0);
+    });
   }
 
   @override
@@ -252,15 +273,20 @@ class _WorldViewerPageState extends State<WorldViewerPage> {
                 ChoiceChip(
                   label: Text(l10n.viewerAllWorldlines),
                   selected: _selectedWorldline == null,
-                  onSelected: (_) => setState(() => _selectedWorldline = null),
+                  onSelected: (_) => setState(() {
+                    _selectedWorldline = null;
+                    _initialFitApplied = false;
+                  }),
                 ),
                 const SizedBox(width: YggSpacing.xs + 2),
                 for (final wl in graph.worldlines) ...<Widget>[
                   ChoiceChip(
                     label: Text(wl.name),
                     selected: _selectedWorldline == wl.id,
-                    onSelected: (_) =>
-                        setState(() => _selectedWorldline = wl.id),
+                    onSelected: (_) => setState(() {
+                      _selectedWorldline = wl.id;
+                      _initialFitApplied = false;
+                    }),
                   ),
                   const SizedBox(width: YggSpacing.xs + 2),
                 ],
@@ -298,54 +324,60 @@ class _WorldViewerPageState extends State<WorldViewerPage> {
             ),
             child: ClipRRect(
               borderRadius: BorderRadius.circular(YggRadii.lg),
-              child: InteractiveViewer(
-                key: const Key('world-tree-interactive-viewer'),
-                transformationController: _transformCtrl,
-                constrained: false,
-                boundaryMargin: const EdgeInsets.all(160),
-                minScale: 0.35,
-                maxScale: 2.4,
-                child: SizedBox(
-                  width: layout.canvasWidth,
-                  height: layout.canvasHeight,
-                  child: Stack(
-                    children: <Widget>[
-                      CustomPaint(
-                        size: Size(layout.canvasWidth, layout.canvasHeight),
-                        painter: _EventTreeEdgePainter(
-                          edges: layout.edges,
-                          nodePositions: layout.positions,
-                          nodeWidth: _TreeLayout.nodeWidth,
-                          nodeHeight: _TreeLayout.nodeHeight,
-                          lineColor: tokens.borderStrong,
-                          highlightColor: tokens.accentForest.withValues(
-                            alpha: 0.65,
+              child: LayoutBuilder(
+                builder: (BuildContext ctx, BoxConstraints constraints) {
+                  _applyInitialFitIfNeeded(constraints.biggest, layout);
+                  return InteractiveViewer(
+                    key: const Key('world-tree-interactive-viewer'),
+                    transformationController: _transformCtrl,
+                    constrained: false,
+                    boundaryMargin: const EdgeInsets.all(140),
+                    minScale: 0.35,
+                    maxScale: 2.4,
+                    child: SizedBox(
+                      width: layout.canvasWidth,
+                      height: layout.canvasHeight,
+                      child: Stack(
+                        children: <Widget>[
+                          CustomPaint(
+                            size: Size(layout.canvasWidth, layout.canvasHeight),
+                            painter: _EventTreeEdgePainter(
+                              edges: layout.edges,
+                              nodePositions: layout.positions,
+                              nodeWidth: _TreeLayout.nodeWidth,
+                              nodeHeight: _TreeLayout.nodeHeight,
+                              lineColor: tokens.borderStrong,
+                              highlightColor: tokens.accentForest.withValues(
+                                alpha: 0.65,
+                              ),
+                              occurredIds: visibleEvents
+                                  .where(
+                                    (e) =>
+                                        e.status == 'occurred' ||
+                                        e.status == 'current' ||
+                                        e.status == 'dynamic',
+                                  )
+                                  .map((e) => e.id)
+                                  .toSet(),
+                            ),
                           ),
-                          occurredIds: visibleEvents
-                              .where(
-                                (e) =>
-                                    e.status == 'occurred' ||
-                                    e.status == 'current' ||
-                                    e.status == 'dynamic',
-                              )
-                              .map((e) => e.id)
-                              .toSet(),
-                        ),
+                          for (final ev in visibleEvents)
+                            Positioned(
+                              left: layout.positions[ev.id]!.dx,
+                              top: layout.positions[ev.id]!.dy,
+                              width: _TreeLayout.nodeWidth,
+                              height: _TreeLayout.nodeHeight,
+                              child: _EventNodeCard(
+                                event: ev,
+                                onTap: () =>
+                                    _showEventDetail(context, l10n, ev),
+                              ),
+                            ),
+                        ],
                       ),
-                      for (final ev in visibleEvents)
-                        Positioned(
-                          left: layout.positions[ev.id]!.dx,
-                          top: layout.positions[ev.id]!.dy,
-                          width: _TreeLayout.nodeWidth,
-                          height: _TreeLayout.nodeHeight,
-                          child: _EventNodeCard(
-                            event: ev,
-                            onTap: () => _showEventDetail(context, l10n, ev),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
+                    ),
+                  );
+                },
               ),
             ),
           ),
@@ -691,11 +723,11 @@ class _TreeLayout {
     required this.canvasHeight,
   });
 
-  static const double nodeWidth = 196;
-  static const double nodeHeight = 88;
-  static const double hGap = 56;
-  static const double vGap = 28;
-  static const double pad = 40;
+  static const double nodeWidth = 186;
+  static const double nodeHeight = 72;
+  static const double hGap = 48;
+  static const double vGap = 20;
+  static const double pad = 24;
 
   final Map<String, Offset> positions;
   final List<WorldEventEdge> edges;
@@ -878,17 +910,19 @@ class _EventNodeCard extends StatelessWidget {
         onTap: onTap,
         borderRadius: BorderRadius.circular(YggRadii.md),
         child: Container(
-          padding: const EdgeInsets.all(10),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(YggRadii.md),
             border: Border.all(
-              color: event.status == 'current' ? accent : accent.withValues(alpha: 0.55),
+              color: event.status == 'current'
+                  ? accent
+                  : accent.withValues(alpha: 0.55),
               width: event.status == 'current' ? 1.8 : 1.0,
             ),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            mainAxisAlignment: MainAxisAlignment.center,
             children: <Widget>[
               Text(
                 event.actualTime ?? event.earliestTime,
@@ -900,13 +934,14 @@ class _EventNodeCard extends StatelessWidget {
                       : accent,
                 ),
               ),
+              const SizedBox(height: 3),
               Text(
                 event.title,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: Theme.of(context).textTheme.labelLarge?.copyWith(
                   fontSize: 13,
-                  height: 1.3,
+                  height: 1.25,
                 ),
               ),
             ],

@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::fmt;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
@@ -22,7 +23,7 @@ pub struct LlmMessage {
     pub content: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct LlmStreamRequest {
     pub request_id: String,
     pub endpoint_url: String,
@@ -35,6 +36,31 @@ pub struct LlmStreamRequest {
     pub json_schema_name: Option<String>,
     pub json_schema_json: Option<String>,
     pub extra_headers: Vec<(String, String)>,
+}
+
+impl fmt::Debug for LlmStreamRequest {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("LlmStreamRequest")
+            .field("request_id", &self.request_id)
+            .field("endpoint_url", &self.endpoint_url)
+            .field(
+                "api_key",
+                &if self.api_key.is_empty() {
+                    "<empty>"
+                } else {
+                    "<redacted>"
+                },
+            )
+            .field("model", &self.model)
+            .field("messages_len", &self.messages.len())
+            .field("temperature", &self.temperature)
+            .field("max_tokens", &self.max_tokens)
+            .field("response_mode", &self.response_mode)
+            .field("json_schema_name", &self.json_schema_name)
+            .field("has_json_schema", &self.json_schema_json.is_some())
+            .field("extra_headers_len", &self.extra_headers.len())
+            .finish()
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -707,5 +733,42 @@ mod unit_tests {
         assert!(cancel_request(req_id));
         assert!(token_new.is_cancelled());
         drop(guard_new);
+    }
+
+    #[test]
+    fn test_llm_stream_request_debug_redacts_api_key() {
+        let secret = "sk-live-super-secret-token-987654321";
+        let req = LlmStreamRequest {
+            request_id: "dbg-1".to_string(),
+            endpoint_url: "https://api.example.com/v1".to_string(),
+            api_key: secret.to_string(),
+            model: "test-model".to_string(),
+            messages: vec![LlmMessage {
+                role: "user".to_string(),
+                content: "hi".to_string(),
+            }],
+            temperature: Some(0.7),
+            max_tokens: Some(128),
+            response_mode: LlmResponseMode::Text,
+            json_schema_name: None,
+            json_schema_json: None,
+            extra_headers: vec![],
+        };
+        let rendered = format!("{req:?}");
+        assert!(
+            !rendered.contains(secret),
+            "Debug 输出绝不能包含原始 API Key：{rendered}"
+        );
+        assert!(rendered.contains("<redacted>"), "实际 Debug：{rendered}");
+
+        let empty_req = LlmStreamRequest {
+            api_key: String::new(),
+            ..req
+        };
+        let rendered_empty = format!("{empty_req:?}");
+        assert!(
+            rendered_empty.contains("<empty>"),
+            "空密钥应显示 <empty>：{rendered_empty}"
+        );
     }
 }

@@ -6,6 +6,7 @@ import 'generated/api.dart' as frb_api;
 import 'generated/engine.dart';
 import 'generated/frb_generated.dart';
 import 'generated/llm.dart';
+import 'generated/novel.dart';
 import 'generated/package.dart';
 import 'generated/storage.dart';
 
@@ -18,6 +19,7 @@ export 'generated/llm.dart'
         LlmStreamEvent,
         LlmStreamEventKind,
         LlmStreamRequest;
+export 'generated/novel.dart' show NovelExportResult;
 export 'generated/package.dart' show ExportPackageResult;
 export 'generated/storage.dart'
     show AppSettings, ModelProfile, SaveSlotSummary, WorldMeta;
@@ -213,6 +215,124 @@ abstract class YggEngineGateway {
     required String chatJsonlText,
     required bool apply,
     String? planId,
+  });
+
+  // ---------- NovelWriter 写作态（files/小说/） ----------
+
+  Future<String> novelLoadWorkspace({
+    required String appDataDir,
+    required String worldId,
+  });
+
+  Future<String> novelUpdateBookMeta({
+    required String appDataDir,
+    required String worldId,
+    required String bookTitle,
+    required String authorNote,
+    required String defaultStyle,
+  });
+
+  Future<String> novelCreateChapter({
+    required String appDataDir,
+    required String worldId,
+    required String branchId,
+    required String title,
+    required String anchorJson,
+    required String initialContent,
+    String? sourceSaveId,
+    int? sourceFromFloor,
+    int? sourceToFloor,
+  });
+
+  Future<String> novelReadChapter({
+    required String appDataDir,
+    required String worldId,
+    required String chapterId,
+  });
+
+  Future<String> novelSaveChapter({
+    required String appDataDir,
+    required String worldId,
+    required String chapterId,
+    String? title,
+    String? status,
+    String? anchorJson,
+    String? content,
+  });
+
+  Future<String> novelReorderChapters({
+    required String appDataDir,
+    required String worldId,
+    required String branchId,
+    required List<String> orderedChapterIds,
+  });
+
+  Future<String> novelDeleteChapter({
+    required String appDataDir,
+    required String worldId,
+    required String chapterId,
+  });
+
+  Future<String> novelCreateBranch({
+    required String appDataDir,
+    required String worldId,
+    required String title,
+    String? baseWorldlineId,
+    String? baseAnchorTime,
+    String? baseAnchorEventId,
+    required String premise,
+    required String historyChoicesJson,
+  });
+
+  Future<String> novelUpdateBranch({
+    required String appDataDir,
+    required String worldId,
+    required String branchId,
+    required String title,
+    String? baseWorldlineId,
+    String? baseAnchorTime,
+    String? baseAnchorEventId,
+    required String premise,
+    required String historyChoicesJson,
+  });
+
+  Future<String> novelDeleteBranch({
+    required String appDataDir,
+    required String worldId,
+    required String branchId,
+  });
+
+  Future<String> novelPreparePovContext({
+    required String appDataDir,
+    required String worldId,
+    required String chapterId,
+    required String instruction,
+  });
+
+  Future<String> novelCheckChapterConsistency({
+    required String appDataDir,
+    required String worldId,
+    required String chapterId,
+    required String chapterText,
+  });
+
+  Future<String> novelPreparePlayAdaptation({
+    required String appDataDir,
+    required String worldId,
+    String? saveId,
+    int? fromFloor,
+    int? toFloor,
+    required String style,
+    String? povGroupId,
+    int? targetSectionIndex,
+  });
+
+  Future<NovelExportResult> novelExportBook({
+    required String appDataDir,
+    required String worldId,
+    required String format,
+    required String scope,
+    required String outputPath,
   });
 }
 
@@ -557,6 +677,221 @@ class FrbYggEngineGateway implements YggEngineGateway {
     chatJsonlText: chatJsonlText,
     apply: apply,
     planId: planId,
+  );
+
+  @override
+  Future<String> novelLoadWorkspace({
+    required String appDataDir,
+    required String worldId,
+  }) => frb_api.novelLoadWorkspace(appDataDir: appDataDir, worldId: worldId);
+
+  @override
+  Future<String> novelUpdateBookMeta({
+    required String appDataDir,
+    required String worldId,
+    required String bookTitle,
+    required String authorNote,
+    required String defaultStyle,
+  }) => frb_api.novelUpdateBookMeta(
+    appDataDir: appDataDir,
+    worldId: worldId,
+    bookTitle: bookTitle,
+    authorNote: authorNote,
+    defaultStyle: defaultStyle,
+  );
+
+  @override
+  Future<String> novelCreateChapter({
+    required String appDataDir,
+    required String worldId,
+    required String branchId,
+    required String title,
+    required String anchorJson,
+    required String initialContent,
+    String? sourceSaveId,
+    int? sourceFromFloor,
+    int? sourceToFloor,
+  }) => frb_api.novelCreateChapter(
+    appDataDir: appDataDir,
+    worldId: worldId,
+    branchId: branchId,
+    title: title,
+    anchorJson: anchorJson,
+    initialContent: initialContent,
+    sourceSaveId: sourceSaveId,
+    sourceFromFloor: sourceFromFloor,
+    sourceToFloor: sourceToFloor,
+  );
+
+  @override
+  Future<String> novelReadChapter({
+    required String appDataDir,
+    required String worldId,
+    required String chapterId,
+  }) => frb_api.novelReadChapter(
+    appDataDir: appDataDir,
+    worldId: worldId,
+    chapterId: chapterId,
+  );
+
+  @override
+  Future<String> novelSaveChapter({
+    required String appDataDir,
+    required String worldId,
+    required String chapterId,
+    String? title,
+    String? status,
+    String? anchorJson,
+    String? content,
+  }) => frb_api.novelSaveChapter(
+    appDataDir: appDataDir,
+    worldId: worldId,
+    chapterId: chapterId,
+    title: title,
+    status: status,
+    anchorJson: anchorJson,
+    content: content,
+  );
+
+  @override
+  Future<String> novelReorderChapters({
+    required String appDataDir,
+    required String worldId,
+    required String branchId,
+    required List<String> orderedChapterIds,
+  }) => frb_api.novelReorderChapters(
+    appDataDir: appDataDir,
+    worldId: worldId,
+    branchId: branchId,
+    orderedChapterIds: orderedChapterIds,
+  );
+
+  @override
+  Future<String> novelDeleteChapter({
+    required String appDataDir,
+    required String worldId,
+    required String chapterId,
+  }) => frb_api.novelDeleteChapter(
+    appDataDir: appDataDir,
+    worldId: worldId,
+    chapterId: chapterId,
+  );
+
+  @override
+  Future<String> novelCreateBranch({
+    required String appDataDir,
+    required String worldId,
+    required String title,
+    String? baseWorldlineId,
+    String? baseAnchorTime,
+    String? baseAnchorEventId,
+    required String premise,
+    required String historyChoicesJson,
+  }) => frb_api.novelCreateBranch(
+    appDataDir: appDataDir,
+    worldId: worldId,
+    title: title,
+    baseWorldlineId: baseWorldlineId,
+    baseAnchorTime: baseAnchorTime,
+    baseAnchorEventId: baseAnchorEventId,
+    premise: premise,
+    historyChoicesJson: historyChoicesJson,
+  );
+
+  @override
+  Future<String> novelUpdateBranch({
+    required String appDataDir,
+    required String worldId,
+    required String branchId,
+    required String title,
+    String? baseWorldlineId,
+    String? baseAnchorTime,
+    String? baseAnchorEventId,
+    required String premise,
+    required String historyChoicesJson,
+  }) => frb_api.novelUpdateBranch(
+    appDataDir: appDataDir,
+    worldId: worldId,
+    branchId: branchId,
+    title: title,
+    baseWorldlineId: baseWorldlineId,
+    baseAnchorTime: baseAnchorTime,
+    baseAnchorEventId: baseAnchorEventId,
+    premise: premise,
+    historyChoicesJson: historyChoicesJson,
+  );
+
+  @override
+  Future<String> novelDeleteBranch({
+    required String appDataDir,
+    required String worldId,
+    required String branchId,
+  }) => frb_api.novelDeleteBranch(
+    appDataDir: appDataDir,
+    worldId: worldId,
+    branchId: branchId,
+  );
+
+  @override
+  Future<String> novelPreparePovContext({
+    required String appDataDir,
+    required String worldId,
+    required String chapterId,
+    required String instruction,
+  }) => frb_api.novelPreparePovContext(
+    appDataDir: appDataDir,
+    worldId: worldId,
+    chapterId: chapterId,
+    instruction: instruction,
+  );
+
+  @override
+  Future<String> novelCheckChapterConsistency({
+    required String appDataDir,
+    required String worldId,
+    required String chapterId,
+    required String chapterText,
+  }) => frb_api.novelCheckChapterConsistency(
+    appDataDir: appDataDir,
+    worldId: worldId,
+    chapterId: chapterId,
+    chapterText: chapterText,
+  );
+
+  @override
+  Future<String> novelPreparePlayAdaptation({
+    required String appDataDir,
+    required String worldId,
+    String? saveId,
+    int? fromFloor,
+    int? toFloor,
+    required String style,
+    String? povGroupId,
+    int? targetSectionIndex,
+  }) => frb_api.novelPreparePlayAdaptation(
+    appDataDir: appDataDir,
+    worldId: worldId,
+    saveId: saveId,
+    fromFloor: fromFloor,
+    toFloor: toFloor,
+    style: style,
+    povGroupId: povGroupId,
+    targetSectionIndex: targetSectionIndex,
+  );
+
+  @override
+  Future<NovelExportResult> novelExportBook({
+    required String appDataDir,
+    required String worldId,
+    required String format,
+    required String scope,
+    required String outputPath,
+  }) => frb_api.novelExportBook(
+    appDataDir: appDataDir,
+    worldId: worldId,
+    format: format,
+    scope: scope,
+    outputPath: outputPath,
   );
 }
 

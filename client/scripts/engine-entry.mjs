@@ -33,6 +33,7 @@ import {
   rollbackPlaySession,
   route,
   summarizePlayState,
+  whatIf,
 } from '../../core/pure.mjs';
 import {locateBundleLiteralSpan, locateYggScript} from '../../adapter/bundle-locator.mjs';
 import {repackCardInMemory, sanitizeCardV2} from '../../adapter/repack.mjs';
@@ -1463,6 +1464,1069 @@ async function discardGrowthItem(payloadJson) {
   return JSON.stringify({ok: true, files, state});
 }
 
+// ---------- NovelWriter 写作态纯 JS 引擎桥接（零重写核心算法） ----------
+
+const PRIVATE_PROFILE_KEY_PATTERN = /(秘密|隐藏|隐秘|内心|底牌|弱点|阴谋|暗中|真实身份|深层动机|表现禁区)/u;
+
+function escapeRegexLiteral(text) {
+  return String(text ?? '').replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+}
+
+function stripNovelFiles(filesInput) {
+  const normalized = normalizeProjectFilesMap(filesInput ?? {});
+  const out = {};
+  for (const [key, content] of Object.entries(normalized)) {
+    if (key.startsWith('小说/')) continue;
+    out[key] = content;
+  }
+  return out;
+}
+
+function sanitizeNonPovProfileObject(value) {
+  if (value === null || value === undefined) return value;
+  if (Array.isArray(value)) return value.map(sanitizeNonPovProfileObject);
+  if (typeof value === 'object') {
+    const out = {};
+    for (const [k, v] of Object.entries(value)) {
+      if (PRIVATE_PROFILE_KEY_PATTERN.test(k)) continue;
+      out[k] = sanitizeNonPovProfileObject(v);
+    }
+    return out;
+  }
+  return value;
+}
+
+function resolveCalendarInterval(calendar, rawTime) {
+  if (!calendar || typeof rawTime !== 'string' || !rawTime.trim()) return null;
+  try {
+    return calendar.time(rawTime.trim());
+  } catch {
+    return null;
+  }
+}
+
+function buildWorldlineEventIndex(catalog) {
+  const map = new Map();
+  for (const wl of catalog.worldlines ?? []) {
+    const listed = Array.isArray(wl.内容?.事件) ? wl.内容.事件 : [];
+    for (const evId of listed) {
+      if (!map.has(evId)) map.set(evId, new Set());
+      map.get(evId).add(wl.id);
+    }
+  }
+  for (const ev of catalog.events ?? []) {
+    const wlTag = ev.内容?.世界线;
+    if (!wlTag) continue;
+    const list = Array.isArray(wlTag) ? wlTag : [wlTag];
+    if (!map.has(ev.id)) map.set(ev.id, new Set());
+    for (const id of list) {
+      if (typeof id === 'string' && id) map.get(ev.id).add(id);
+    }
+  }
+  return map;
+}
+
+async function resolveNovelAnchorSnapshot(filesInput, anchorInput = {}) {
+  const cleanFiles = stripNovelFiles(filesInput);
+  const mount = createVirtualMount(cleanFiles, {includeFixedRoots: true});
+  const {catalog, decl, issues} = await compileWorldbook(WORLDBOOK_ROOT, {
+    fs: mount.fs,
+    path: mount.path,
+  });
+  const errors = issues.filter(item => item.级别 === '错误');
+  if (errors.length > 0) {
+    throw new Error(errors.map(item => `${item.文件}：${item.说明}`).join('；'));
+  }
+
+  const calendar = decl.calendar ? createCalendar(decl.calendar) : null;
+  const faceRaw = mount.table.get(`${PROJECT_ROOT}/卡面.yaml`);
+  const face = typeof faceRaw === 'string' ? parseYaml(faceRaw) : null;
+  const eventMap = new Map((catalog.events ?? []).map(ev => [ev.id, ev]));
+  const worldlineIds = new Set((catalog.worldlines ?? []).map(wl => wl.id));
+  const worldlineEventIndex = buildWorldlineEventIndex(catalog);
+
+  const requestedWl = typeof anchorInput?.worldlineId === 'string' && anchorInput.worldlineId.trim()
+    ? anchorInput.worldlineId.trim()
+    : null;
+  const anchorEventId = typeof anchorInput?.anchorEventId === 'string' && anchorInput.anchorEventId.trim()
+    ? anchorInput.anchorEventId.trim()
+    : null;
+  const anchorEvent = anchorEventId ? eventMap.get(anchorEventId) ?? null : null;
+
+  let resolvedWorldline = requestedWl && worldlineIds.has(requestedWl) ? requestedWl : null;
+  if (!resolvedWorldline && anchorEventId) {
+    const evWls = worldlineEventIndex.get(anchorEventId);
+    if (evWls && evWls.size === 1) resolvedWorldline = [...evWls][0];
+  }
+  if (!resolvedWorldline && typeof face?.开局?.世界线 === 'string' && worldlineIds.has(face.开局.世界线)) {
+    resolvedWorldline = face.开局.世界线;
+  }
+
+  let resolvedTime = null;
+  if (typeof anchorInput?.anchorTime === 'string' && anchorInput.anchorTime.trim()) {
+    const candidate = anchorInput.anchorTime.trim();
+    if (!calendar || resolveCalendarInterval(calendar, candidate)) {
+      resolvedTime = candidate;
+    }
+  }
+  if (!resolvedTime && anchorEvent) {
+    const candidate = anchorEvent.内容?.触发时间?.最晚 || anchorEvent.内容?.触发时间?.最早 || '';
+    if (candidate && (!calendar || resolveCalendarInterval(calendar, candidate))) {
+      resolvedTime = candidate;
+    }
+  }
+  if (!resolvedTime && typeof face?.开局?.开局时间 === 'string' && face.开局.开局时间.trim()) {
+    resolvedTime = face.开局.开局时间.trim();
+  }
+  if (!resolvedTime) {
+    const prefix = decl.calendar?.前缀 ?? '纪元';
+    const width = Number(decl.calendar?.年位数 ?? 4);
+    resolvedTime = `${prefix}${String(1).padStart(width, '0')}年01月01日`;
+  }
+
+  // 清洗历史选择（What-If 分支覆写）
+  const rawChoices = anchorInput?.historyChoices && typeof anchorInput.historyChoices === 'object'
+    ? anchorInput.historyChoices
+    : {};
+  const validChoices = {};
+  const excludedByChoice = new Set();
+  const forcedBranches = [];
+  for (const [evId, choice] of Object.entries(rawChoices)) {
+    const ev = eventMap.get(evId);
+    if (!ev || typeof choice !== 'string' || !choice.trim()) continue;
+    const trimmed = choice.trim();
+    if (trimmed === '未发生') {
+      validChoices[evId] = '未发生';
+      excludedByChoice.add(evId);
+    } else if (Array.isArray(ev.内容?.分支) && ev.内容.分支.some(b => b?.分支ID === trimmed)) {
+      validChoices[evId] = trimmed;
+      forcedBranches.push({事件ID: evId, 分支ID: trimmed});
+    }
+  }
+
+  const protocol = createProtocol({catalog, decl});
+  const sealPayload = {
+    开局时间: resolvedTime,
+    ...(resolvedWorldline ? {世界线: resolvedWorldline} : {}),
+    ...(Object.keys(validChoices).length > 0 ? {历史选择: validChoices} : {}),
+    玩家: {模式: '自建', 档案: {}},
+  };
+
+  let state;
+  const warnings = [];
+  try {
+    state = protocol.seal(sealPayload);
+  } catch (err) {
+    warnings.push(`锚点封卷回退：${err?.message ?? String(err)}`);
+    state = protocol.seal({
+      开局时间: resolvedTime,
+      ...(resolvedWorldline ? {世界线: resolvedWorldline} : {}),
+      玩家: {模式: '自建', 档案: {}},
+    });
+  }
+
+  // 若显式提供 What-If 历史覆写且世界书存在事件，补充确定性 whatIf 推演摘要
+  let whatIfDiff = null;
+  if ((excludedByChoice.size > 0 || forcedBranches.length > 0) && (catalog.events?.length ?? 0) > 0) {
+    try {
+      const report = whatIf(catalog, decl, {
+        ...(resolvedWorldline ? {世界线: resolvedWorldline} : {}),
+        排除: [...excludedByChoice],
+        分支: forcedBranches,
+      });
+      if (!report?.异常?.some(item => item.级别 === '错误')) {
+        whatIfDiff = {
+          notOccurred: report.没发生 ?? [],
+          newlyOccurred: report.新发生 ?? [],
+          branchDifferences: report.分支不同 ?? [],
+        };
+      }
+    } catch {
+      // 忽略时间轴边界限制，保留封卷状态即可
+    }
+  }
+
+  const anchorInterval = resolveCalendarInterval(calendar, resolvedTime);
+  const anchorStart = anchorInterval ? anchorInterval[0] : null;
+  const anchorEnd = anchorInterval ? anchorInterval[1] : null;
+  const stateEvents = state?.事件 && typeof state.事件 === 'object' ? state.事件 : {};
+
+  const occurredEvents = [];
+  const futureEvents = [];
+  const excludedBranchEvents = [];
+
+  for (const ev of catalog.events ?? []) {
+    const record = stateEvents[ev.id];
+    const occurred = record?.状态 === 1;
+    const evWls = worldlineEventIndex.get(ev.id);
+    const incompatibleWorldline = Boolean(
+      resolvedWorldline && evWls && evWls.size > 0 && !evWls.has(resolvedWorldline),
+    );
+    const earliest = ev.内容?.触发时间?.最早 ?? '';
+    const latest = ev.内容?.触发时间?.最晚 ?? earliest;
+    const earliestRange = resolveCalendarInterval(calendar, earliest);
+    const isAfterAnchor = Boolean(
+      anchorStart !== null && earliestRange && earliestRange[0] >= anchorStart,
+    );
+
+    if (excludedByChoice.has(ev.id) || incompatibleWorldline) {
+      excludedBranchEvents.push({
+        event: ev,
+        reason: excludedByChoice.has(ev.id) ? 'what_if_excluded' : 'worldline_mismatch',
+        earliestTime: earliest,
+        latestTime: latest,
+      });
+    } else if (occurred) {
+      occurredEvents.push({
+        event: ev,
+        record,
+        actualTime: record?.实际时间 ?? earliest,
+      });
+    } else if (isAfterAnchor || !occurred) {
+      futureEvents.push({
+        event: ev,
+        earliestTime: earliest,
+        latestTime: latest,
+        earliestStart: earliestRange ? earliestRange[0] : null,
+      });
+    }
+  }
+
+  occurredEvents.sort((a, b) => {
+    const ra = resolveCalendarInterval(calendar, a.actualTime);
+    const rb = resolveCalendarInterval(calendar, b.actualTime);
+    const da = ra ? ra[0] : 0;
+    const db = rb ? rb[0] : 0;
+    return da - db || (a.event.id < b.event.id ? -1 : a.event.id > b.event.id ? 1 : 0);
+  });
+
+  const povGroupId = typeof anchorInput?.povGroupId === 'string' && anchorInput.povGroupId.trim()
+    ? anchorInput.povGroupId.trim()
+    : null;
+  const povGroup = povGroupId ? (catalog.groups ?? []).find(g => g.id === povGroupId) ?? null : null;
+
+  return {
+    mount,
+    catalog,
+    decl,
+    calendar,
+    protocol,
+    state,
+    resolvedWorldline,
+    resolvedTime,
+    anchorStart,
+    anchorEnd,
+    anchorEvent,
+    povGroup,
+    povGroupId: povGroup ? povGroup.id : null,
+    occurredEvents,
+    futureEvents,
+    excludedBranchEvents,
+    whatIfDiff,
+    warnings,
+  };
+}
+
+function summarizeProfileForNovel(group, state, readView, decl, {isPov = false} = {}) {
+  const displayName = groupDisplayName(group, state) || group.内容?.显示名 || group.id;
+  let profileId = null;
+  try {
+    const resolved = readView.resolveProfile(group.id);
+    if (resolved?.结果 === '成立') profileId = resolved.档案ID;
+  } catch {
+    // 忽略未启用角色组的档案解析
+  }
+  const targetProfId = profileId ?? group.档案?.[0]?.id ?? null;
+  let effective = null;
+  if (targetProfId) {
+    try {
+      effective = resolveEffectiveProfile(group, targetProfId, decl);
+    } catch {
+      effective = null;
+    }
+  }
+  let basicInfo = effective?.基本信息 ?? group.基本信息 ?? {};
+  let impression = effective?.角色印象 ?? {};
+  if (!isPov) {
+    basicInfo = sanitizeNonPovProfileObject(basicInfo);
+    impression = sanitizeNonPovProfileObject({
+      ...(impression?.核心身份 ? {核心身份: impression.核心身份} : {}),
+      ...(impression?.外貌特征 ? {外貌特征: impression.外貌特征} : {}),
+      ...(impression?.气质印象 ? {气质印象: impression.气质印象} : {}),
+      ...(impression?.言谈风格 ? {言谈风格: impression.言谈风格} : {}),
+    });
+  }
+  const run = state?.角色?.[group.id] ?? {};
+  const location = run?.所在 ?? group.内容?.初始所在 ?? null;
+  const alive = typeof run?.存亡 === 'string' ? run.存亡 : '存续';
+  const summaryParts = [
+    firstTextField(basicInfo, ['出身', '核心身份', '外貌', '简介', '说明']),
+    firstTextField(impression, ['核心身份', '气质印象', '外貌特征', '言谈风格']),
+  ].filter(Boolean);
+  return {
+    id: group.id,
+    displayName,
+    aliases: Array.isArray(group.内容?.别名) ? group.内容.别名 : [],
+    location,
+    alive,
+    isPov,
+    profileId: targetProfId,
+    summary: summaryParts.join('；').slice(0, 180),
+    basicInfo,
+    impression,
+  };
+}
+
+/**
+ * 构建 NovelWriter POV 零剧透续写上下文与只读「世界参考」事实清单。
+ */
+async function buildNovelPovContext(filesJson, anchorJson = '{}', draftContextJson = '{}') {
+  const files = JSON.parse(filesJson);
+  const anchor = parseOptionalJson(anchorJson, {}) ?? {};
+  const draft = parseOptionalJson(draftContextJson, {}) ?? {};
+
+  const snap = await resolveNovelAnchorSnapshot(files, anchor);
+  const {
+    mount,
+    catalog,
+    decl,
+    calendar,
+    protocol,
+    state,
+    resolvedWorldline,
+    resolvedTime,
+    povGroup,
+    povGroupId,
+    occurredEvents,
+    futureEvents,
+    excludedBranchEvents,
+    whatIfDiff,
+    warnings,
+  } = snap;
+
+  // 若指定了 POV 角色，在路由状态副本中将其置为在场以利用 core/router.mjs 精确路由其关联条目与历史
+  const routingState = structuredClone(state);
+  if (povGroupId) {
+    if (!routingState.角色) routingState.角色 = {};
+    routingState.角色[povGroupId] = {
+      ...(routingState.角色[povGroupId] ?? {}),
+      在场: true,
+    };
+  }
+
+  const baseSettings = await readSettings(PROJECT_ROOT, {fs: mount.fs, path: mount.path, decl});
+  const bundled = getBundledDefaults();
+  const router = createRouter({
+    catalog,
+    decl,
+    protocol,
+    settings: baseSettings,
+    templates: bundled.templates,
+    bookkeeping: false,
+  });
+
+  const queryPieces = [
+    String(anchor.sceneOutline ?? ''),
+    String(draft.previousSummary ?? ''),
+    String(draft.chapterTail ?? ''),
+    String(draft.instruction ?? ''),
+  ].filter(s => s.trim().length > 0);
+  const routed = route(router, routingState, queryPieces);
+
+  // 严格零剧透清洗：剥离未来事件（候选/待登记/回溯）与非本世界线事件
+  const blockedEventIds = new Set([
+    ...futureEvents.map(item => item.event.id),
+    ...excludedBranchEvents.map(item => item.event.id),
+  ]);
+  const safeContext = structuredClone(routed.context ?? {});
+  delete safeContext.协议;
+  delete safeContext.回溯锚点;
+  delete safeContext.回溯记忆;
+  if (safeContext.事件 && typeof safeContext.事件 === 'object') {
+    delete safeContext.事件.候选;
+    delete safeContext.事件.待登记;
+    if (Array.isArray(safeContext.事件.历史)) {
+      safeContext.事件.历史 = safeContext.事件.历史.filter(item => !blockedEventIds.has(item?.事件ID));
+      if (!safeContext.事件.历史.length) delete safeContext.事件.历史;
+    }
+    if (!Object.keys(safeContext.事件).length) delete safeContext.事件;
+  }
+
+  // POV 视点过滤：屏蔽非 POV 角色的私密/内心/隐藏字段
+  const sanitizeRoutedChars = arr => {
+    if (!Array.isArray(arr)) return arr;
+    return arr.map(ch => {
+      if (!ch || typeof ch !== 'object') return ch;
+      if (povGroupId && ch.角色组ID === povGroupId) return ch;
+      const cloned = structuredClone(ch);
+      if (cloned.档案) cloned.档案 = sanitizeNonPovProfileObject(cloned.档案);
+      return cloned;
+    });
+  };
+  if (povGroupId) {
+    if (Array.isArray(safeContext.在场角色)) {
+      safeContext.在场角色 = sanitizeRoutedChars(safeContext.在场角色);
+    }
+    if (Array.isArray(safeContext.被提及角色)) {
+      safeContext.被提及角色 = sanitizeRoutedChars(safeContext.被提及角色);
+    }
+  }
+
+  const renderedWorld = renderContext(safeContext);
+  const readView = protocol.createReadView(state);
+
+  // 计算 POV 可见角色集合
+  const mentionedText = queryPieces.join('\n');
+  const povRelatedIds = new Set();
+  if (povGroupId) {
+    povRelatedIds.add(povGroupId);
+    const povLoc = state?.角色?.[povGroupId]?.所在 ?? povGroup?.内容?.初始所在 ?? null;
+    for (const item of occurredEvents) {
+      const participants = Array.isArray(item.record?.实际参与者)
+        ? item.record.实际参与者
+        : Array.isArray(item.event.内容?.核心参与者)
+          ? item.event.内容.核心参与者
+          : [];
+      if (participants.includes(povGroupId)) {
+        for (const pid of participants) povRelatedIds.add(pid);
+      }
+    }
+    for (const g of catalog.groups ?? []) {
+      const gLoc = state?.角色?.[g.id]?.所在 ?? g.内容?.初始所在 ?? null;
+      if (povLoc && gLoc && gLoc === povLoc) povRelatedIds.add(g.id);
+    }
+  }
+
+  const visibleCharacters = [];
+  let povCharacter = null;
+  for (const group of catalog.groups ?? []) {
+    const enabled = state?.开局?.角色组?.[group.id]?.启用 ?? Boolean(group.内容?.默认启用);
+    if (!enabled) continue;
+    const isPov = Boolean(povGroupId && group.id === povGroupId);
+    const displayName = groupDisplayName(group, state) || group.内容?.显示名 || group.id;
+    const aliases = Array.isArray(group.内容?.别名) ? group.内容.别名 : [];
+    const mentioned = [displayName, ...aliases].some(name => name && name.length >= 2 && mentionedText.includes(name));
+    if (povGroupId && !isPov && !povRelatedIds.has(group.id) && !mentioned) {
+      continue;
+    }
+    const card = summarizeProfileForNovel(group, state, readView, decl, {isPov});
+    if (isPov) povCharacter = card;
+    visibleCharacters.push(card);
+  }
+  visibleCharacters.sort((a, b) => (a.isPov === b.isPov ? 0 : a.isPov ? -1 : 1));
+
+  const visibleOccurredEvents = occurredEvents.map(item => {
+    const participants = Array.isArray(item.record?.实际参与者)
+      ? item.record.实际参与者
+      : Array.isArray(item.event.内容?.核心参与者)
+        ? item.event.内容.核心参与者
+        : [];
+    const branch = (item.event.内容?.分支 ?? []).find(b => b?.分支ID === item.record?.分支);
+    return {
+      id: item.event.id,
+      title: item.record?.显示标题 ?? item.event.内容?.事件标题 ?? item.event.id,
+      time: item.actualTime,
+      summary: branch?.分支结果 || item.event.内容?.事件概要 || '',
+      participants,
+      povParticipated: Boolean(povGroupId && participants.includes(povGroupId)),
+    };
+  });
+
+  const povDisplayName = povCharacter ? povCharacter.displayName : '全知视角';
+  const whatIfPremise = typeof anchor.whatIfPremise === 'string' ? anchor.whatIfPremise.trim() : '';
+
+  const systemLines = [
+    '你是一位严谨、细腻的中文长篇小说执笔助手。请严格遵循以下确定性世界书事实与视点约束进行续写，绝不吃书、绝不剧透未发生的未来事件。',
+    '',
+    '【写作锚点与硬约束】',
+    `- 当前世界线：${resolvedWorldline ?? '主世界线'}`,
+    `- 当前时间锚点：${resolvedTime}`,
+    `- 叙事视点：${povGroupId ? `${povDisplayName}（限定 POV 视角：只描写该角色此时此刻亲见、亲闻与合乎其认知的事物，严禁越界揭露他人私密内心或尚未得知的隐秘）` : '全知视角（仍严格受当前时间锚点约束，不得提前剧透未来事件）'}`,
+    '- 严禁提前剧透当前时间锚点之后尚未发生的历史/预设事件，严禁写出晚于当前时间锚点的日期或既定结局。',
+    '- 输出纯小说正文段落，不要包含元评论、系统标签、JSON 或场外解释。',
+  ];
+  if (whatIfPremise) {
+    systemLines.push(`- What-If 平行番外前提：${whatIfPremise}`);
+  }
+  if (whatIfDiff && (whatIfDiff.notOccurred.length > 0 || whatIfDiff.branchDifferences.length > 0)) {
+    systemLines.push(
+      `- 平行分支推演差异：未发生事件 ${whatIfDiff.notOccurred.join('、') || '无'}；分支改写 ${whatIfDiff.branchDifferences.map(d => `${d.事件ID}(${d.if分支})`).join('、') || '无'}`,
+    );
+  }
+  if (typeof draft.writingStyle === 'string' && draft.writingStyle.trim()) {
+    systemLines.push(`- 推荐文风：${draft.writingStyle.trim()}`);
+  }
+
+  systemLines.push('', '【已发生历史事件（锚点之前）】');
+  if (visibleOccurredEvents.length > 0) {
+    for (const ev of visibleOccurredEvents.slice(-12)) {
+      const povTag = povGroupId && ev.povParticipated ? '（视点亲历）' : '';
+      systemLines.push(`- [${ev.time}] ${ev.title}${povTag}${ev.summary ? `：${ev.summary}` : ''}`);
+    }
+  } else {
+    systemLines.push('- 截至当前锚点，尚无已封卷的历史大事件。');
+  }
+
+  if (visibleCharacters.length > 0) {
+    systemLines.push('', '【当前视点可见人物】');
+    for (const ch of visibleCharacters.slice(0, 12)) {
+      const tag = ch.isPov ? '（当前 POV）' : '';
+      const loc = ch.location ? ` · 所在：${ch.location}` : '';
+      const aliveTag = ch.alive !== '存续' ? ` · 状态：${ch.alive}` : '';
+      systemLines.push(`- ${ch.displayName}${tag}${loc}${aliveTag}${ch.summary ? `：${ch.summary}` : ''}`);
+    }
+  }
+
+  if (renderedWorld && renderedWorld.trim()) {
+    systemLines.push('', '【世界书确定性路由参考（已剥离未来事件）】', renderedWorld.trim());
+  }
+
+  const userLines = [];
+  if (typeof draft.branchTitle === 'string' && draft.branchTitle.trim()) {
+    userLines.push(`所属分支：${draft.branchTitle.trim()}`);
+  }
+  if (typeof draft.chapterTitle === 'string' && draft.chapterTitle.trim()) {
+    userLines.push(`当前章节：${draft.chapterTitle.trim()}`);
+  }
+  if (typeof anchor.sceneOutline === 'string' && anchor.sceneOutline.trim()) {
+    userLines.push(`本章场景大纲：\n${anchor.sceneOutline.trim()}`);
+  }
+  if (typeof draft.previousSummary === 'string' && draft.previousSummary.trim()) {
+    userLines.push(`前文提要：\n${draft.previousSummary.trim()}`);
+  }
+  if (typeof draft.chapterTail === 'string' && draft.chapterTail.trim()) {
+    userLines.push(`当前正文末尾（请紧接下文自然续写）：\n${draft.chapterTail.trim()}`);
+  }
+  const instruction = typeof draft.instruction === 'string' && draft.instruction.trim()
+    ? draft.instruction.trim()
+    : '请紧接当前进度，按场景大纲与视点约束续写 400–800 字流畅细腻的小说正文。';
+  userLines.push(`续写要求：${instruction}`);
+
+  return JSON.stringify({
+    ok: true,
+    anchor: {
+      worldlineId: resolvedWorldline,
+      anchorTime: resolvedTime,
+      anchorEventId: snap.anchorEvent?.id ?? null,
+      povGroupId,
+      povDisplayName,
+      targetEventId: typeof anchor.targetEventId === 'string' && anchor.targetEventId.trim()
+        ? anchor.targetEventId.trim()
+        : null,
+      sceneOutline: String(anchor.sceneOutline ?? ''),
+      whatIfPremise,
+    },
+    excludedFutureEventCount: futureEvents.length,
+    excludedFutureEventIds: futureEvents.map(item => item.event.id),
+    excludedBranchEventCount: excludedBranchEvents.length,
+    warnings,
+    visibleFacts: {
+      worldline: resolvedWorldline ?? '主世界线',
+      currentTime: resolvedTime,
+      calendarPattern: calendar?.pattern ?? '',
+      povMode: povGroupId ? 'pov' : 'omniscient',
+      povDisplayName,
+      povCharacter,
+      characters: visibleCharacters.slice(0, 24),
+      occurredEvents: visibleOccurredEvents,
+      locations: (catalog.entries?.地点 ?? []).slice(0, 20).map(loc => ({
+        id: loc.id,
+        name: loc.内容?.名称 ?? loc.id,
+        parent: loc.上级 ?? null,
+        summary: firstTextField(loc.内容),
+      })),
+      whatIfPremise,
+      whatIfDiff,
+    },
+    messages: [
+      {role: 'system', content: systemLines.join('\n')},
+      {role: 'user', content: userLines.join('\n\n')},
+    ],
+  });
+}
+
+function extractMatchExcerpt(text, index, matchLength) {
+  const start = Math.max(0, index - 18);
+  const end = Math.min(text.length, index + matchLength + 24);
+  const prefix = start > 0 ? '…' : '';
+  const suffix = end < text.length ? '…' : '';
+  return `${prefix}${text.slice(start, end).replace(/\s+/gu, ' ')}${suffix}`;
+}
+
+/**
+ * NovelWriter 防吃书校对：
+ * - 第 1 层：确定性规则快检（零 LLM 延迟，必跑）；
+ * - 第 2 层：可选 AI 深度防吃书校对提示词与 JSON Schema（兼容 prompt_json / json_schema）。
+ */
+async function checkNovelConsistency(filesJson, anchorJson = '{}', chapterText = '', optionsJson = '{}') {
+  const files = JSON.parse(filesJson);
+  const anchor = parseOptionalJson(anchorJson, {}) ?? {};
+  const options = parseOptionalJson(optionsJson, {}) ?? {};
+  const text = String(chapterText ?? '');
+
+  const snap = await resolveNovelAnchorSnapshot(files, anchor);
+  const {
+    catalog,
+    decl,
+    calendar,
+    state,
+    resolvedWorldline,
+    resolvedTime,
+    anchorStart,
+    anchorEnd,
+    povGroupId,
+    occurredEvents,
+    futureEvents,
+    excludedBranchEvents,
+  } = snap;
+
+  const deterministicIssues = [];
+  let issueSeq = 1;
+  const pushIssue = item => {
+    deterministicIssues.push({
+      id: `rule-${issueSeq++}`,
+      source: 'deterministic',
+      ...item,
+    });
+  };
+
+  // 规则 1：提及锚点之后尚未发生的未来事件名称或 ID（未来剧透 / 时间倒挂）
+  for (const item of futureEvents) {
+    const ev = item.event;
+    const title = String(ev.内容?.事件标题 ?? '').trim();
+    const candidates = [...new Set([title, ev.id].filter(s => typeof s === 'string' && s.trim().length >= 2))];
+    for (const term of candidates) {
+      const idx = text.indexOf(term);
+      if (idx >= 0) {
+        pushIssue({
+          severity: 'error',
+          category: 'future_event',
+          title: `提及尚未发生的未来事件「${title || ev.id}」`,
+          matchedText: term,
+          excerpt: extractMatchExcerpt(text, idx, term.length),
+          evidence: `世界书事件「${ev.id}」最早触发时间为 ${item.earliestTime || '未定'}，在当前锚点（${resolvedTime}）尚未发生。`,
+          suggestion: '移除该未发生事件的提前提及，或将本章时间锚点后移至事件发生之后。',
+          entityId: ev.id,
+        });
+        break;
+      }
+    }
+  }
+
+  // 规则 2：提及与当前世界线/What-If 分支互斥或已排除的事件
+  for (const item of excludedBranchEvents) {
+    const ev = item.event;
+    const title = String(ev.内容?.事件标题 ?? '').trim();
+    const candidates = [...new Set([title, ev.id].filter(s => typeof s === 'string' && s.trim().length >= 2))];
+    for (const term of candidates) {
+      const idx = text.indexOf(term);
+      if (idx >= 0) {
+        const reasonDesc = item.reason === 'what_if_excluded'
+          ? '已在当前 What-If 分支中设为「未发生」'
+          : `不属于当前世界线（${resolvedWorldline ?? '主世界线'}）`;
+        pushIssue({
+          severity: 'error',
+          category: 'excluded_branch_event',
+          title: `提及分支互斥事件「${title || ev.id}」`,
+          matchedText: term,
+          excerpt: extractMatchExcerpt(text, idx, term.length),
+          evidence: `事件「${ev.id}」${reasonDesc}，与本章绑定分支冲突。`,
+          suggestion: '调整正文描写以忠实于当前分支前提，或检查分支历史选择配置。',
+          entityId: ev.id,
+        });
+        break;
+      }
+    }
+  }
+
+  // 规则 3：扫描显式纪年日期（超前纪年或非法月日）
+  if (calendar && decl.calendar?.前缀) {
+    const prefix = decl.calendar.前缀;
+    const digits = Number(decl.calendar.年位数 ?? 4);
+    const monthCount = Number(decl.calendar.月数 ?? 12);
+    const monthsDays = Array.isArray(decl.calendar.每月天数)
+      ? decl.calendar.每月天数
+      : Array(monthCount).fill(Number(decl.calendar.每月天数 ?? 30));
+    const dateRegex = new RegExp(
+      `${escapeRegexLiteral(prefix)}(前)?(\\d{1,11})年(?:(\\d{1,2})月(\\d{1,2})日)?`,
+      'gu',
+    );
+    let match;
+    while ((match = dateRegex.exec(text)) !== null) {
+      const rawMatched = match[0];
+      const isPre = Boolean(match[1]);
+      const yearNum = Number(match[2]);
+      const hasMd = match[3] !== undefined && match[4] !== undefined;
+      const monthNum = hasMd ? Number(match[3]) : null;
+      const dayNum = hasMd ? Number(match[4]) : null;
+
+      if (hasMd && (monthNum < 1 || monthNum > monthCount || dayNum < 1 || dayNum > monthsDays[monthNum - 1])) {
+        pushIssue({
+          severity: 'warning',
+          category: 'calendar_format',
+          title: `纪年日期超出世界历法范围「${rawMatched}」`,
+          matchedText: rawMatched,
+          excerpt: extractMatchExcerpt(text, match.index, rawMatched.length),
+          evidence: `本世界历法为 ${monthCount} 个月，第 ${monthNum} 月有效日数为 1–${monthsDays[monthNum - 1] ?? 0} 日。`,
+          suggestion: '请核对世界书历法声明并修正月日数值。',
+        });
+        continue;
+      }
+
+      const paddedYear = String(yearNum).padStart(digits, '0');
+      const normalizedDate = hasMd
+        ? `${prefix}${isPre ? '前' : ''}${paddedYear}年${String(monthNum).padStart(2, '0')}月${String(dayNum).padStart(2, '0')}日`
+        : `${prefix}${isPre ? '前' : ''}${paddedYear}年`;
+      const interval = resolveCalendarInterval(calendar, normalizedDate);
+      if (interval && anchorEnd !== null && anchorStart !== null) {
+        if (interval[0] >= anchorEnd) {
+          pushIssue({
+            severity: 'error',
+            category: 'future_date',
+            title: `正文出现晚于锚点时间的日期「${rawMatched}」`,
+            matchedText: rawMatched,
+            excerpt: extractMatchExcerpt(text, match.index, rawMatched.length),
+            evidence: `正文日期「${rawMatched}」（规范化 ${normalizedDate}）晚于本章时间锚点「${resolvedTime}」。`,
+            suggestion: '修正日期或将本章的时间锚点推进至对应时间之后。',
+          });
+        }
+      }
+    }
+  }
+
+  // 规则 4：角色存亡 / 未出生 / 未启用状态冲突
+  const anchorYear = calendar ? calendar.year(resolvedTime) : null;
+  for (const group of catalog.groups ?? []) {
+    const displayName = groupDisplayName(group, state) || group.内容?.显示名 || group.id;
+    const aliases = Array.isArray(group.内容?.别名) ? group.内容.别名 : [];
+    const terms = [...new Set([displayName, ...aliases].filter(s => typeof s === 'string' && s.trim().length >= 2))];
+    let hitTerm = null;
+    let hitIdx = -1;
+    for (const term of terms) {
+      const idx = text.indexOf(term);
+      if (idx >= 0) {
+        hitTerm = term;
+        hitIdx = idx;
+        break;
+      }
+    }
+    if (!hitTerm) continue;
+
+    const runState = state?.角色?.[group.id] ?? {};
+    const alive = typeof runState?.存亡 === 'string' ? runState.存亡 : '存续';
+    const enabled = state?.开局?.角色组?.[group.id]?.启用 ?? Boolean(group.内容?.默认启用);
+    const birthRaw = group.基本信息?.出生年;
+    const birthYear = calendar && typeof birthRaw === 'string' ? calendar.year(birthRaw) : null;
+
+    if (alive === '已故' || alive === '退场') {
+      pushIssue({
+        severity: 'error',
+        category: 'character_status',
+        title: `角色「${displayName}」在当前锚点已处于「${alive}」状态`,
+        matchedText: hitTerm,
+        excerpt: extractMatchExcerpt(text, hitIdx, hitTerm.length),
+        evidence: `在锚点时间 ${resolvedTime}，世界书角色「${group.id}」存亡状态为「${alive}」。`,
+        suggestion: '若为回忆/追述请明确语境，否则避免将其作为在世角色直接互动。',
+        entityId: group.id,
+      });
+    } else if (anchorYear !== null && birthYear !== null && birthYear > anchorYear) {
+      pushIssue({
+        severity: 'error',
+        category: 'character_unborn',
+        title: `角色「${displayName}」在当前锚点尚未出生`,
+        matchedText: hitTerm,
+        excerpt: extractMatchExcerpt(text, hitIdx, hitTerm.length),
+        evidence: `角色「${group.id}」出生年为 ${birthRaw}，晚于当前锚点时间 ${resolvedTime}。`,
+        suggestion: '请核对时间线与角色出生年份，避免跨时空吃书。',
+        entityId: group.id,
+      });
+    } else if (!enabled) {
+      pushIssue({
+        severity: 'warning',
+        category: 'character_disabled',
+        title: `角色「${displayName}」在当前世界线未启用`,
+        matchedText: hitTerm,
+        excerpt: extractMatchExcerpt(text, hitIdx, hitTerm.length),
+        evidence: `角色组「${group.id}」在当前封卷配置中处于停用状态。`,
+        suggestion: '确认该角色是否应在当前世界线出场。',
+        entityId: group.id,
+      });
+    }
+  }
+
+  // 第 2 层：AI 深度防吃书校对提示词与结构化 Schema
+  const deepCheckSchema = {
+    type: 'object',
+    additionalProperties: false,
+    required: ['summary', 'issues'],
+    properties: {
+      summary: {type: 'string'},
+      issues: {
+        type: 'array',
+        items: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['severity', 'category', 'title', 'excerpt', 'explanation', 'suggestion'],
+          properties: {
+            severity: {type: 'string', enum: ['error', 'warning', 'info']},
+            category: {type: 'string'},
+            title: {type: 'string'},
+            excerpt: {type: 'string'},
+            explanation: {type: 'string'},
+            suggestion: {type: 'string'},
+          },
+        },
+      },
+    },
+  };
+
+  const occurredSummary = occurredEvents
+    .slice(-15)
+    .map(item => `- [${item.actualTime}] ${item.event.内容?.事件标题 ?? item.event.id}`)
+    .join('\n');
+  const futureSummary = futureEvents
+    .slice(0, 20)
+    .map(item => `- [${item.earliestTime}] ${item.event.内容?.事件标题 ?? item.event.id}`)
+    .join('\n');
+  const characterSummary = (catalog.groups ?? [])
+    .slice(0, 24)
+    .map(g => {
+      const name = groupDisplayName(g, state) || g.内容?.显示名 || g.id;
+      const run = state?.角色?.[g.id] ?? {};
+      const alive = run?.存亡 ?? '存续';
+      const loc = run?.所在 ?? g.内容?.初始所在 ?? '未知';
+      return `- ${name}（ID:${g.id}，状态:${alive}，所在:${loc}）`;
+    })
+    .join('\n');
+
+  const deepSystem = [
+    '你是 Yggdrasill 小说防吃书语义校对审校员。请对照以下确定性世界书事实，审查小说正文是否存在人物性格/口吻走样、时空逻辑矛盾、POV 视点越界（全知泄密）、道具/地点/关系设定冲突或隐含剧透。',
+    '若没有问题，请返回空 issues 数组并在 summary 中给出简短肯定评价。',
+    '',
+    `当前世界线：${resolvedWorldline ?? '主世界线'}`,
+    `当前时间锚点：${resolvedTime}`,
+    `叙事视点：${povGroupId ? `${povGroupId}（限定 POV）` : '全知视角'}`,
+    anchor.whatIfPremise ? `What-If 假设前提：${anchor.whatIfPremise}` : '',
+    '',
+    '【已发生事件】',
+    occurredSummary || '（无）',
+    '',
+    '【锚点之后尚未发生事件（正文中不可提前剧透）】',
+    futureSummary || '（无）',
+    '',
+    '【主要人物当前状态】',
+    characterSummary || '（无）',
+  ].filter(Boolean).join('\n');
+
+  const deepUser = [
+    options.chapterTitle ? `章节标题：${options.chapterTitle}` : '',
+    anchor.sceneOutline ? `场景大纲：${anchor.sceneOutline}` : '',
+    '【待校对正文】',
+    text || '（正文为空）',
+  ].filter(Boolean).join('\n\n');
+
+  const errorCount = deterministicIssues.filter(i => i.severity === 'error').length;
+  const warningCount = deterministicIssues.filter(i => i.severity === 'warning').length;
+
+  return JSON.stringify({
+    ok: true,
+    anchorTime: resolvedTime,
+    worldlineId: resolvedWorldline,
+    povGroupId,
+    deterministicIssues,
+    stats: {
+      errorCount,
+      warningCount,
+      checkedFutureEvents: futureEvents.length,
+      checkedExcludedEvents: excludedBranchEvents.length,
+      checkedCharacters: (catalog.groups ?? []).length,
+    },
+    deepCheckMessages: [
+      {role: 'system', content: deepSystem},
+      {role: 'user', content: deepUser},
+    ],
+    deepCheckSchema,
+  });
+}
+
+function stripPlayMetaTags(text) {
+  return String(text ?? '')
+    .replace(/<命令>[\s\S]*?<\/命令>/giu, '')
+    .replace(/<\/?命令>/giu, '')
+    .replace(/<世界状态>[\s\S]*?<\/世界状态>/giu, '')
+    .trim();
+}
+
+/**
+ * 读取指定游玩存档楼层，生成自动分章草案（plan）及润色改编为小说正文的流式 LLM messages。
+ */
+async function buildPlayToNovelPrompt(filesJson, playSessionJson, optionsJson = '{}') {
+  const files = JSON.parse(filesJson);
+  const sessionData = parseOptionalJson(playSessionJson, {}) ?? {};
+  const options = parseOptionalJson(optionsJson, {}) ?? {};
+
+  const cleanFiles = stripNovelFiles(files);
+  const mount = createVirtualMount(cleanFiles, {includeFixedRoots: true});
+  const {catalog} = await compileWorldbook(WORLDBOOK_ROOT, {
+    fs: mount.fs,
+    path: mount.path,
+  });
+
+  const rawFloors = Array.isArray(sessionData)
+    ? sessionData
+    : Array.isArray(sessionData.floors)
+      ? sessionData.floors
+      : [];
+
+  const normalizedFloors = rawFloors
+    .map((fl, idx) => {
+      const floorNum = Number.isFinite(Number(fl?.floor)) ? Number(fl.floor) : idx;
+      const input = stripPlayMetaTags(fl?.input ?? '');
+      const narration = stripPlayMetaTags(fl?.narration ?? '');
+      const time = String(fl?.state?.世界?.当前时间 ?? fl?.time ?? '').trim();
+      const landmark = String(fl?.state?.世界?.当前地点?.地标 ?? '').trim();
+      const scene = String(fl?.state?.世界?.当前地点?.场景 ?? '').trim();
+      const location = landmark && scene && scene !== landmark
+        ? `${landmark} · ${scene}`
+        : (landmark || scene || '');
+      return {floor: floorNum, input, narration, time, location};
+    })
+    .filter(fl => fl.input.length > 0 || fl.narration.length > 0)
+    .sort((a, b) => a.floor - b.floor);
+
+  if (normalizedFloors.length === 0) {
+    throw new Error('所选游玩存档中没有可改编的剧情楼层');
+  }
+
+  const minFloor = normalizedFloors[0].floor;
+  const maxFloor = normalizedFloors[normalizedFloors.length - 1].floor;
+  const fromFloor = Number.isFinite(Number(options.fromFloor)) ? Number(options.fromFloor) : minFloor;
+  const toFloor = Number.isFinite(Number(options.toFloor)) ? Number(options.toFloor) : maxFloor;
+
+  const selectedFloors = normalizedFloors.filter(fl => fl.floor >= fromFloor && fl.floor <= toFloor);
+  if (selectedFloors.length === 0) {
+    throw new Error(`楼层范围 ${fromFloor}–${toFloor} 内没有可用剧情记录`);
+  }
+
+  const maxPerChapter = Math.max(1, Math.min(12, Number(options.maxFloorsPerChapter ?? 4)));
+  const plan = [];
+  let bucket = [];
+
+  const flushBucket = () => {
+    if (!bucket.length) return;
+    const idx = plan.length + 1;
+    const first = bucket[0];
+    const last = bucket[bucket.length - 1];
+    const locTitle = first.location ? first.location.split(' · ')[0] : '';
+    const title = locTitle
+      ? `第 ${idx} 章 · ${locTitle}`
+      : `第 ${idx} 章 · 游历纪事（${first.floor}–${last.floor} 楼）`;
+    const combinedChars = bucket.reduce((sum, item) => sum + item.input.length + item.narration.length, 0);
+    const snippetSource = first.narration || first.input;
+    plan.push({
+      index: idx - 1,
+      title,
+      fromFloor: first.floor,
+      toFloor: last.floor,
+      floorCount: bucket.length,
+      anchorTime: first.time,
+      anchorLocation: first.location,
+      summary: snippetSource.replace(/\s+/gu, ' ').slice(0, 72),
+      charCount: combinedChars,
+    });
+    bucket = [];
+  };
+
+  for (const fl of selectedFloors) {
+    if (bucket.length > 0) {
+      const prev = bucket[bucket.length - 1];
+      const locationChanged = prev.location && fl.location && prev.location.split(' · ')[0] !== fl.location.split(' · ')[0];
+      if (bucket.length >= maxPerChapter || (locationChanged && bucket.length >= 2)) {
+        flushBucket();
+      }
+    }
+    bucket.push(fl);
+  }
+  flushBucket();
+
+  const targetSectionIndex = Number.isFinite(Number(options.targetSectionIndex))
+    ? Number(options.targetSectionIndex)
+    : null;
+  const activeSection = targetSectionIndex !== null && plan[targetSectionIndex]
+    ? plan[targetSectionIndex]
+    : {
+        index: 0,
+        title: plan[0].title,
+        fromFloor: selectedFloors[0].floor,
+        toFloor: selectedFloors[selectedFloors.length - 1].floor,
+        floorCount: selectedFloors.length,
+        anchorTime: selectedFloors[0].time,
+        anchorLocation: selectedFloors[0].location,
+        summary: plan[0].summary,
+        charCount: selectedFloors.reduce((s, item) => s + item.input.length + item.narration.length, 0),
+      };
+
+  const activeFloors = selectedFloors.filter(
+    fl => fl.floor >= activeSection.fromFloor && fl.floor <= activeSection.toFloor,
+  );
+
+  const overviewText = (catalog.texts ?? [])
+    .slice(0, 3)
+    .map(t => summarizeValue(t.内容))
+    .filter(Boolean)
+    .join('\n')
+    .slice(0, 800);
+
+  const style = typeof options.style === 'string' && options.style.trim()
+    ? options.style.trim()
+    : '温润克制的长篇文学叙事，衔接自然、节奏舒展';
+  const povGroupId = typeof options.povGroupId === 'string' && options.povGroupId.trim()
+    ? options.povGroupId.trim()
+    : null;
+
+  const systemPrompt = [
+    '你是一位资深小说改编编辑，擅长将交互式跑团/角色扮演记录润色改编为流畅、完整、可直接出版的长篇小说章节。',
+    '【改编准则】',
+    '1. 忠实保留原记录中的人物言行、关键抉择、因果转折与世界书时间/地点状态，不得凭空篡改已发生的事实。',
+    '2. 彻底去除交互式游戏的系统提示、选项列表、楼层标记、指令标签或第二人称操控感，融合成浑然一体的文学叙事。',
+    `3. 叙事视角：${povGroupId ? `以「${povGroupId}」为核心视点` : '第三人称贴近主角视点'}。`,
+    `4. 目标文风：${style}。`,
+    '5. 直接输出润色后的章节正文（无需重复输出章节标题，不要附带任何编者注或说明）。',
+    overviewText ? `\n【世界背景参考】\n${overviewText}` : '',
+  ].filter(Boolean).join('\n');
+
+  const transcript = activeFloors
+    .map(fl => {
+      const header = [`[第 ${fl.floor} 楼]`, fl.time, fl.location].filter(Boolean).join(' · ');
+      const parts = [header];
+      if (fl.input) parts.push(`玩家行动：${fl.input}`);
+      if (fl.narration) parts.push(`场景与叙事：${fl.narration}`);
+      return parts.join('\n');
+    })
+    .join('\n\n---\n\n');
+
+  const userPrompt = [
+    `改编区段：第 ${activeSection.fromFloor} 楼 至 第 ${activeSection.toFloor} 楼（共 ${activeFloors.length} 楼）`,
+    `拟定章名：${activeSection.title}`,
+    '以下为原始游玩记录，请将其润色改编为流畅连贯的小说正文：',
+    '',
+    transcript,
+  ].join('\n');
+
+  return JSON.stringify({
+    ok: true,
+    totalFloors: normalizedFloors.length,
+    availableRange: {minFloor, maxFloor},
+    range: {fromFloor: selectedFloors[0].floor, toFloor: selectedFloors[selectedFloors.length - 1].floor},
+    plan,
+    selectedSection: activeSection,
+    messages: [
+      {role: 'system', content: systemPrompt},
+      {role: 'user', content: userPrompt},
+    ],
+  });
+}
+
 const METHODS = Object.freeze({
   checkWorldbook,
   compileAndRoute,
@@ -1480,6 +2544,9 @@ const METHODS = Object.freeze({
   repackCardPng,
   applyGrowthEdit,
   discardGrowthItem,
+  buildNovelPovContext,
+  checkNovelConsistency,
+  buildPlayToNovelPrompt,
 });
 
 function formatError(error) {

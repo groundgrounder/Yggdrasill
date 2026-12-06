@@ -1413,6 +1413,768 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'对话合流已完成，新开局方案：{planId}'**
   String canonizeAppliedSuccess(String planId);
+
+  /// No description provided for @libraryMenuEnterNovel.
+  ///
+  /// In zh, this message translates to:
+  /// **'进入写作'**
+  String get libraryMenuEnterNovel;
+
+  /// No description provided for @libraryNovelChapterBadge.
+  ///
+  /// In zh, this message translates to:
+  /// **'{count} 章'**
+  String libraryNovelChapterBadge(int count);
+
+  /// No description provided for @worldModePlay.
+  ///
+  /// In zh, this message translates to:
+  /// **'游玩'**
+  String get worldModePlay;
+
+  /// No description provided for @worldModeNovel.
+  ///
+  /// In zh, this message translates to:
+  /// **'写作'**
+  String get worldModeNovel;
+
+  /// No description provided for @novelTitleFallback.
+  ///
+  /// In zh, this message translates to:
+  /// **'小说写作'**
+  String get novelTitleFallback;
+
+  /// No description provided for @novelDrawerTooltip.
+  ///
+  /// In zh, this message translates to:
+  /// **'章节目录与番外'**
+  String get novelDrawerTooltip;
+
+  /// No description provided for @novelModeEdit.
+  ///
+  /// In zh, this message translates to:
+  /// **'编辑'**
+  String get novelModeEdit;
+
+  /// No description provided for @novelModePreview.
+  ///
+  /// In zh, this message translates to:
+  /// **'阅读'**
+  String get novelModePreview;
+
+  /// No description provided for @novelEmptyTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'开启你的世界书小说'**
+  String get novelEmptyTitle;
+
+  /// No description provided for @novelEmptyBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'全部稿件独立存放在世界目录的「小说/」中，严格零污染世界书校验与成品角色卡导出。'**
+  String get novelEmptyBody;
+
+  /// No description provided for @novelCreateFirstChapter.
+  ///
+  /// In zh, this message translates to:
+  /// **'新建第一章'**
+  String get novelCreateFirstChapter;
+
+  /// No description provided for @novelChapterTitleHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'输入章节标题…'**
+  String get novelChapterTitleHint;
+
+  /// No description provided for @novelBodyHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'在此专注写作…支持 Markdown 段落、二级标题与引用块。'**
+  String get novelBodyHint;
+
+  /// No description provided for @novelWordCount.
+  ///
+  /// In zh, this message translates to:
+  /// **'{count} 字'**
+  String novelWordCount(int count);
+
+  /// No description provided for @novelStatusDraft.
+  ///
+  /// In zh, this message translates to:
+  /// **'草稿'**
+  String get novelStatusDraft;
+
+  /// No description provided for @novelStatusPolishing.
+  ///
+  /// In zh, this message translates to:
+  /// **'润色中'**
+  String get novelStatusPolishing;
+
+  /// No description provided for @novelStatusFinal.
+  ///
+  /// In zh, this message translates to:
+  /// **'定稿'**
+  String get novelStatusFinal;
+
+  /// No description provided for @novelSaveStatusSaved.
+  ///
+  /// In zh, this message translates to:
+  /// **'已自动保存'**
+  String get novelSaveStatusSaved;
+
+  /// No description provided for @novelSaveStatusSaving.
+  ///
+  /// In zh, this message translates to:
+  /// **'保存中…'**
+  String get novelSaveStatusSaving;
+
+  /// No description provided for @novelAnchorEditTooltip.
+  ///
+  /// In zh, this message translates to:
+  /// **'配置世界线、时间锚点与 POV 视点'**
+  String get novelAnchorEditTooltip;
+
+  /// No description provided for @novelAnchorOmniscient.
+  ///
+  /// In zh, this message translates to:
+  /// **'全知视角'**
+  String get novelAnchorOmniscient;
+
+  /// No description provided for @novelAnchorPovLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'POV：{name}'**
+  String novelAnchorPovLabel(String name);
+
+  /// No description provided for @novelAnchorMainBranch.
+  ///
+  /// In zh, this message translates to:
+  /// **'主线'**
+  String get novelAnchorMainBranch;
+
+  /// No description provided for @novelAnchorTimeUnset.
+  ///
+  /// In zh, this message translates to:
+  /// **'未设时间锚点'**
+  String get novelAnchorTimeUnset;
+
+  /// No description provided for @novelSourceFloorTag.
+  ///
+  /// In zh, this message translates to:
+  /// **'改编自第 {from}–{to} 楼'**
+  String novelSourceFloorTag(int from, int to);
+
+  /// No description provided for @novelToolPovContinue.
+  ///
+  /// In zh, this message translates to:
+  /// **'POV 续写'**
+  String get novelToolPovContinue;
+
+  /// No description provided for @novelToolConsistency.
+  ///
+  /// In zh, this message translates to:
+  /// **'防吃书'**
+  String get novelToolConsistency;
+
+  /// No description provided for @novelToolWorldRef.
+  ///
+  /// In zh, this message translates to:
+  /// **'世界参考'**
+  String get novelToolWorldRef;
+
+  /// No description provided for @novelToolExport.
+  ///
+  /// In zh, this message translates to:
+  /// **'导出'**
+  String get novelToolExport;
+
+  /// No description provided for @novelStreamingBannerTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'POV 零剧透续写草稿（已屏蔽 {count} 项未来事件）'**
+  String novelStreamingBannerTitle(int count);
+
+  /// No description provided for @novelStreamingRunning.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在按视点约束续写…'**
+  String get novelStreamingRunning;
+
+  /// No description provided for @novelStreamingAccept.
+  ///
+  /// In zh, this message translates to:
+  /// **'追加到正文'**
+  String get novelStreamingAccept;
+
+  /// No description provided for @novelStreamingDiscard.
+  ///
+  /// In zh, this message translates to:
+  /// **'丢弃'**
+  String get novelStreamingDiscard;
+
+  /// No description provided for @novelStreamingStop.
+  ///
+  /// In zh, this message translates to:
+  /// **'停止'**
+  String get novelStreamingStop;
+
+  /// No description provided for @novelStreamingAppendedToast.
+  ///
+  /// In zh, this message translates to:
+  /// **'已将续写草稿追加至正文'**
+  String get novelStreamingAppendedToast;
+
+  /// No description provided for @novelContinueInstructionHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'可选：补充本次续写走向或氛围提示…'**
+  String get novelContinueInstructionHint;
+
+  /// No description provided for @novelModelNotConfiguredBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'你可随时写作、配置锚点与运行确定性防吃书快检；如需使用 POV 流式续写、AI 深度校对或游玩记录润色改编，请先配置模型连接。'**
+  String get novelModelNotConfiguredBody;
+
+  /// No description provided for @novelDrawerHeaderBookMeta.
+  ///
+  /// In zh, this message translates to:
+  /// **'书目设置'**
+  String get novelDrawerHeaderBookMeta;
+
+  /// No description provided for @novelDrawerAdaptFromPlay.
+  ///
+  /// In zh, this message translates to:
+  /// **'从游玩记录改编成章'**
+  String get novelDrawerAdaptFromPlay;
+
+  /// No description provided for @novelDrawerMainSection.
+  ///
+  /// In zh, this message translates to:
+  /// **'主线章节'**
+  String get novelDrawerMainSection;
+
+  /// No description provided for @novelDrawerWhatIfSection.
+  ///
+  /// In zh, this message translates to:
+  /// **'What-If 平行番外'**
+  String get novelDrawerWhatIfSection;
+
+  /// No description provided for @novelDrawerNewChapter.
+  ///
+  /// In zh, this message translates to:
+  /// **'新建章'**
+  String get novelDrawerNewChapter;
+
+  /// No description provided for @novelDrawerNewBranch.
+  ///
+  /// In zh, this message translates to:
+  /// **'新建番外'**
+  String get novelDrawerNewBranch;
+
+  /// No description provided for @novelDrawerEmptyBranch.
+  ///
+  /// In zh, this message translates to:
+  /// **'暂无章节，点击右上角新建'**
+  String get novelDrawerEmptyBranch;
+
+  /// No description provided for @novelDrawerEmptyWhatIf.
+  ///
+  /// In zh, this message translates to:
+  /// **'创建平行分支番外，基于不同历史抉择推演另一条故事线。'**
+  String get novelDrawerEmptyWhatIf;
+
+  /// No description provided for @novelMenuRename.
+  ///
+  /// In zh, this message translates to:
+  /// **'重命名'**
+  String get novelMenuRename;
+
+  /// No description provided for @novelMenuMoveUp.
+  ///
+  /// In zh, this message translates to:
+  /// **'上移'**
+  String get novelMenuMoveUp;
+
+  /// No description provided for @novelMenuMoveDown.
+  ///
+  /// In zh, this message translates to:
+  /// **'下移'**
+  String get novelMenuMoveDown;
+
+  /// No description provided for @novelMenuDelete.
+  ///
+  /// In zh, this message translates to:
+  /// **'删除'**
+  String get novelMenuDelete;
+
+  /// No description provided for @novelDialogNewChapterTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'新建章节'**
+  String get novelDialogNewChapterTitle;
+
+  /// No description provided for @novelDialogRenameChapterTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'重命名章节'**
+  String get novelDialogRenameChapterTitle;
+
+  /// No description provided for @novelDialogChapterTitleLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'章节标题'**
+  String get novelDialogChapterTitleLabel;
+
+  /// No description provided for @novelDialogChapterTitleHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'例如：第一章 · 涿县榜文'**
+  String get novelDialogChapterTitleHint;
+
+  /// No description provided for @novelDialogDeleteChapterTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'删除章节？'**
+  String get novelDialogDeleteChapterTitle;
+
+  /// No description provided for @novelDialogDeleteChapterBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'将从「小说/」永久移除《{title}》及其正文文件，不影响世界书本体。'**
+  String novelDialogDeleteChapterBody(String title);
+
+  /// No description provided for @novelDialogNewBranchTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'新建 What-If 平行番外'**
+  String get novelDialogNewBranchTitle;
+
+  /// No description provided for @novelDialogEditBranchTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'编辑 What-If 番外'**
+  String get novelDialogEditBranchTitle;
+
+  /// No description provided for @novelDialogBranchTitleLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'番外标题'**
+  String get novelDialogBranchTitleLabel;
+
+  /// No description provided for @novelDialogBranchTitleHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'例如：假如桃园未结义'**
+  String get novelDialogBranchTitleHint;
+
+  /// No description provided for @novelDialogBranchPremiseLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'假设前提与分歧说明'**
+  String get novelDialogBranchPremiseLabel;
+
+  /// No description provided for @novelDialogBranchPremiseHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'描述该平行分支与主线的关键转折…'**
+  String get novelDialogBranchPremiseHint;
+
+  /// No description provided for @novelDialogBranchBaseTimeLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'派生基准时间'**
+  String get novelDialogBranchBaseTimeLabel;
+
+  /// No description provided for @novelDialogBranchExcludeEventsLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'设为「未发生」的历史事件（可选）'**
+  String get novelDialogBranchExcludeEventsLabel;
+
+  /// No description provided for @novelDialogDeleteBranchTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'删除番外分支？'**
+  String get novelDialogDeleteBranchTitle;
+
+  /// No description provided for @novelDialogDeleteBranchBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'将删除番外分支「{title}」及其下属全部章节。'**
+  String novelDialogDeleteBranchBody(String title);
+
+  /// No description provided for @novelDialogBookMetaTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'书目与默认文风'**
+  String get novelDialogBookMetaTitle;
+
+  /// No description provided for @novelDialogBookTitleLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'书名'**
+  String get novelDialogBookTitleLabel;
+
+  /// No description provided for @novelDialogAuthorNoteLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'作者注（导出成书时附于卷首）'**
+  String get novelDialogAuthorNoteLabel;
+
+  /// No description provided for @novelDialogDefaultStyleLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'默认写作风格指引'**
+  String get novelDialogDefaultStyleLabel;
+
+  /// No description provided for @novelAnchorSheetTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'章节锚点与场景大纲'**
+  String get novelAnchorSheetTitle;
+
+  /// No description provided for @novelAnchorFieldWorldline.
+  ///
+  /// In zh, this message translates to:
+  /// **'绑定世界线'**
+  String get novelAnchorFieldWorldline;
+
+  /// No description provided for @novelAnchorFieldTime.
+  ///
+  /// In zh, this message translates to:
+  /// **'时间锚点'**
+  String get novelAnchorFieldTime;
+
+  /// No description provided for @novelAnchorFieldEvent.
+  ///
+  /// In zh, this message translates to:
+  /// **'关联锚点事件（可选）'**
+  String get novelAnchorFieldEvent;
+
+  /// No description provided for @novelAnchorFieldPov.
+  ///
+  /// In zh, this message translates to:
+  /// **'叙事 POV 视点'**
+  String get novelAnchorFieldPov;
+
+  /// No description provided for @novelAnchorFieldTargetEvent.
+  ///
+  /// In zh, this message translates to:
+  /// **'目标铺垫事件（可选）'**
+  String get novelAnchorFieldTargetEvent;
+
+  /// No description provided for @novelAnchorFieldOutline.
+  ///
+  /// In zh, this message translates to:
+  /// **'本章场景大纲'**
+  String get novelAnchorFieldOutline;
+
+  /// No description provided for @novelAnchorFieldOutlineHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'简述本章起承转合、出场人物与核心冲突…'**
+  String get novelAnchorFieldOutlineHint;
+
+  /// No description provided for @novelAnchorOptionNone.
+  ///
+  /// In zh, this message translates to:
+  /// **'不限定'**
+  String get novelAnchorOptionNone;
+
+  /// No description provided for @novelAnchorSaveAction.
+  ///
+  /// In zh, this message translates to:
+  /// **'保存锚点配置'**
+  String get novelAnchorSaveAction;
+
+  /// No description provided for @novelAnchorSavedToast.
+  ///
+  /// In zh, this message translates to:
+  /// **'已更新章节锚点与大纲'**
+  String get novelAnchorSavedToast;
+
+  /// No description provided for @novelCheckSheetTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'防吃书校对'**
+  String get novelCheckSheetTitle;
+
+  /// No description provided for @novelCheckDeterministicHeader.
+  ///
+  /// In zh, this message translates to:
+  /// **'确定性规则快检（零延迟）'**
+  String get novelCheckDeterministicHeader;
+
+  /// No description provided for @novelCheckStatsSummary.
+  ///
+  /// In zh, this message translates to:
+  /// **'已扫描 {events} 项未来事件与 {characters} 组角色档案'**
+  String novelCheckStatsSummary(int events, int characters);
+
+  /// No description provided for @novelCheckAllClearTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'确定性规则快检全部通过'**
+  String get novelCheckAllClearTitle;
+
+  /// No description provided for @novelCheckAllClearBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前正文未命中未来事件剧透、超前纪年日期或角色状态硬冲突。'**
+  String get novelCheckAllClearBody;
+
+  /// No description provided for @novelCheckDeepHeader.
+  ///
+  /// In zh, this message translates to:
+  /// **'AI 深度语义校对'**
+  String get novelCheckDeepHeader;
+
+  /// No description provided for @novelCheckRunDeepAction.
+  ///
+  /// In zh, this message translates to:
+  /// **'运行 AI 深度校对'**
+  String get novelCheckRunDeepAction;
+
+  /// No description provided for @novelCheckDeepRunning.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在调用后台模型深度核对…'**
+  String get novelCheckDeepRunning;
+
+  /// No description provided for @novelCheckDeepEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'AI 深度校对未发现明显的口吻走样或视点越界问题。'**
+  String get novelCheckDeepEmpty;
+
+  /// No description provided for @novelCheckEvidenceLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'世界书依据'**
+  String get novelCheckEvidenceLabel;
+
+  /// No description provided for @novelCheckSuggestionLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'修改建议'**
+  String get novelCheckSuggestionLabel;
+
+  /// No description provided for @novelCheckSeverityError.
+  ///
+  /// In zh, this message translates to:
+  /// **'硬冲突'**
+  String get novelCheckSeverityError;
+
+  /// No description provided for @novelCheckSeverityWarning.
+  ///
+  /// In zh, this message translates to:
+  /// **'提示'**
+  String get novelCheckSeverityWarning;
+
+  /// No description provided for @novelCheckSeverityInfo.
+  ///
+  /// In zh, this message translates to:
+  /// **'建议'**
+  String get novelCheckSeverityInfo;
+
+  /// No description provided for @novelWorldRefTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'世界参考（只读）'**
+  String get novelWorldRefTitle;
+
+  /// No description provided for @novelWorldRefZeroSpoilerBadge.
+  ///
+  /// In zh, this message translates to:
+  /// **'已屏蔽 {count} 项未来事件'**
+  String novelWorldRefZeroSpoilerBadge(int count);
+
+  /// No description provided for @novelWorldRefCharactersTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前视点可见人物'**
+  String get novelWorldRefCharactersTitle;
+
+  /// No description provided for @novelWorldRefEventsTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'锚点前已发生事件'**
+  String get novelWorldRefEventsTitle;
+
+  /// No description provided for @novelWorldRefPovTag.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前 POV'**
+  String get novelWorldRefPovTag;
+
+  /// No description provided for @novelWorldRefParticipatedTag.
+  ///
+  /// In zh, this message translates to:
+  /// **'视点亲历'**
+  String get novelWorldRefParticipatedTag;
+
+  /// No description provided for @novelWorldRefEmptyEvents.
+  ///
+  /// In zh, this message translates to:
+  /// **'截至当前锚点，尚无已封卷的历史事件。'**
+  String get novelWorldRefEmptyEvents;
+
+  /// No description provided for @novelWorldRefEmptyChars.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前视点下暂无可见角色档案。'**
+  String get novelWorldRefEmptyChars;
+
+  /// No description provided for @novelAdaptTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'从游玩记录改编成章'**
+  String get novelAdaptTitle;
+
+  /// No description provided for @novelAdaptSubtitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'选取游玩存档与楼层区间，由内核自动规划分章草案并流式润色为小说正文。'**
+  String get novelAdaptSubtitle;
+
+  /// No description provided for @novelAdaptSaveLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'来源游玩存档'**
+  String get novelAdaptSaveLabel;
+
+  /// No description provided for @novelAdaptFromFloor.
+  ///
+  /// In zh, this message translates to:
+  /// **'起始楼层'**
+  String get novelAdaptFromFloor;
+
+  /// No description provided for @novelAdaptToFloor.
+  ///
+  /// In zh, this message translates to:
+  /// **'结束楼层'**
+  String get novelAdaptToFloor;
+
+  /// No description provided for @novelAdaptStyleLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'改编文风偏好'**
+  String get novelAdaptStyleLabel;
+
+  /// No description provided for @novelAdaptStyleHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'例如：克制细腻、古风白话、紧凑悬疑'**
+  String get novelAdaptStyleHint;
+
+  /// No description provided for @novelAdaptPreviewPlanAction.
+  ///
+  /// In zh, this message translates to:
+  /// **'生成分章草案'**
+  String get novelAdaptPreviewPlanAction;
+
+  /// No description provided for @novelAdaptPlanSectionTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'推荐分章草案（点选待润色区段）'**
+  String get novelAdaptPlanSectionTitle;
+
+  /// No description provided for @novelAdaptSectionFloorSpan.
+  ///
+  /// In zh, this message translates to:
+  /// **'第 {from}–{to} 楼 · 共 {count} 楼'**
+  String novelAdaptSectionFloorSpan(int from, int to, int count);
+
+  /// No description provided for @novelAdaptGenerateAction.
+  ///
+  /// In zh, this message translates to:
+  /// **'流式润色并入库新章'**
+  String get novelAdaptGenerateAction;
+
+  /// No description provided for @novelAdaptGenerating.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在流式润色改编…'**
+  String get novelAdaptGenerating;
+
+  /// No description provided for @novelAdaptCreatedToast.
+  ///
+  /// In zh, this message translates to:
+  /// **'已将改编成稿入库为新章：《{title}》'**
+  String novelAdaptCreatedToast(String title);
+
+  /// No description provided for @novelExportDialogTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'导出成书'**
+  String get novelExportDialogTitle;
+
+  /// No description provided for @novelExportScopeLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'导出范围'**
+  String get novelExportScopeLabel;
+
+  /// No description provided for @novelExportScopeMain.
+  ///
+  /// In zh, this message translates to:
+  /// **'主线全书'**
+  String get novelExportScopeMain;
+
+  /// No description provided for @novelExportScopeAll.
+  ///
+  /// In zh, this message translates to:
+  /// **'全书（含番外）'**
+  String get novelExportScopeAll;
+
+  /// No description provided for @novelExportScopeCurrentChapter.
+  ///
+  /// In zh, this message translates to:
+  /// **'仅当前章'**
+  String get novelExportScopeCurrentChapter;
+
+  /// No description provided for @novelExportScopeBranch.
+  ///
+  /// In zh, this message translates to:
+  /// **'番外：{title}'**
+  String novelExportScopeBranch(String title);
+
+  /// No description provided for @novelExportFormatLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'导出格式'**
+  String get novelExportFormatLabel;
+
+  /// No description provided for @novelExportFormatMd.
+  ///
+  /// In zh, this message translates to:
+  /// **'Markdown（.md）'**
+  String get novelExportFormatMd;
+
+  /// No description provided for @novelExportFormatEpub.
+  ///
+  /// In zh, this message translates to:
+  /// **'标准电子书（EPUB 3）'**
+  String get novelExportFormatEpub;
+
+  /// No description provided for @novelExportFormatTxt.
+  ///
+  /// In zh, this message translates to:
+  /// **'纯文本（.txt）'**
+  String get novelExportFormatTxt;
+
+  /// No description provided for @novelExportAction.
+  ///
+  /// In zh, this message translates to:
+  /// **'导出成稿'**
+  String get novelExportAction;
+
+  /// No description provided for @novelExportSuccess.
+  ///
+  /// In zh, this message translates to:
+  /// **'已导出 {chapters} 章（{kb} KB）至 {path}'**
+  String novelExportSuccess(int chapters, String kb, String path);
 }
 
 class _AppLocalizationsDelegate

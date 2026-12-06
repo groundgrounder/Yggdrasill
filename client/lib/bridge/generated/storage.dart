@@ -138,6 +138,7 @@ class WorldMeta {
   final String? worldline;
   final int pendingGrowthCount;
   final bool hasOriginCard;
+  final int novelChapterCount;
 
   const WorldMeta({
     required this.id,
@@ -154,6 +155,7 @@ class WorldMeta {
     this.worldline,
     required this.pendingGrowthCount,
     required this.hasOriginCard,
+    required this.novelChapterCount,
   });
 
   @override
@@ -171,7 +173,8 @@ class WorldMeta {
       currentLocation.hashCode ^
       worldline.hashCode ^
       pendingGrowthCount.hashCode ^
-      hasOriginCard.hashCode;
+      hasOriginCard.hashCode ^
+      novelChapterCount.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -191,5 +194,6 @@ class WorldMeta {
           currentLocation == other.currentLocation &&
           worldline == other.worldline &&
           pendingGrowthCount == other.pendingGrowthCount &&
-          hasOriginCard == other.hasOriginCard;
+          hasOriginCard == other.hasOriginCard &&
+          novelChapterCount == other.novelChapterCount;
 }

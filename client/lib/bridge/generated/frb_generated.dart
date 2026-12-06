@@ -11,6 +11,7 @@ import 'frb_generated.dart';
 import 'frb_generated.io.dart'
     if (dart.library.js_interop) 'frb_generated.web.dart';
 import 'llm.dart';
+import 'novel.dart';
 import 'package.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'storage.dart';
@@ -70,7 +71,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => -221547519;
+  int get rustContentHash => 359562791;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -117,6 +118,141 @@ abstract class RustLibApi extends BaseApi {
     required String endpointUrl,
     required String apiKey,
     required String model,
+  });
+
+  Future<String> crateApiNovelBuildPlayToNovelPrompt({
+    required String filesJson,
+    required String playSessionJson,
+    required String optionsJson,
+  });
+
+  Future<String> crateApiNovelBuildPovContext({
+    required String filesJson,
+    required String anchorJson,
+    required String draftContextJson,
+  });
+
+  Future<String> crateApiNovelCheckChapterConsistency({
+    required String appDataDir,
+    required String worldId,
+    required String chapterId,
+    required String chapterText,
+  });
+
+  Future<String> crateApiNovelCheckConsistency({
+    required String filesJson,
+    required String anchorJson,
+    required String chapterText,
+    required String optionsJson,
+  });
+
+  Future<String> crateApiNovelCreateBranch({
+    required String appDataDir,
+    required String worldId,
+    required String title,
+    String? baseWorldlineId,
+    String? baseAnchorTime,
+    String? baseAnchorEventId,
+    required String premise,
+    required String historyChoicesJson,
+  });
+
+  Future<String> crateApiNovelCreateChapter({
+    required String appDataDir,
+    required String worldId,
+    required String branchId,
+    required String title,
+    required String anchorJson,
+    required String initialContent,
+    String? sourceSaveId,
+    int? sourceFromFloor,
+    int? sourceToFloor,
+  });
+
+  Future<String> crateApiNovelDeleteBranch({
+    required String appDataDir,
+    required String worldId,
+    required String branchId,
+  });
+
+  Future<String> crateApiNovelDeleteChapter({
+    required String appDataDir,
+    required String worldId,
+    required String chapterId,
+  });
+
+  Future<NovelExportResult> crateApiNovelExportBook({
+    required String appDataDir,
+    required String worldId,
+    required String format,
+    required String scope,
+    required String outputPath,
+  });
+
+  Future<String> crateApiNovelLoadWorkspace({
+    required String appDataDir,
+    required String worldId,
+  });
+
+  Future<String> crateApiNovelPreparePlayAdaptation({
+    required String appDataDir,
+    required String worldId,
+    String? saveId,
+    int? fromFloor,
+    int? toFloor,
+    required String style,
+    String? povGroupId,
+    int? targetSectionIndex,
+  });
+
+  Future<String> crateApiNovelPreparePovContext({
+    required String appDataDir,
+    required String worldId,
+    required String chapterId,
+    required String instruction,
+  });
+
+  Future<String> crateApiNovelReadChapter({
+    required String appDataDir,
+    required String worldId,
+    required String chapterId,
+  });
+
+  Future<String> crateApiNovelReorderChapters({
+    required String appDataDir,
+    required String worldId,
+    required String branchId,
+    required List<String> orderedChapterIds,
+  });
+
+  Future<String> crateApiNovelSaveChapter({
+    required String appDataDir,
+    required String worldId,
+    required String chapterId,
+    String? title,
+    String? status,
+    String? anchorJson,
+    String? content,
+  });
+
+  Future<String> crateApiNovelUpdateBookMeta({
+    required String appDataDir,
+    required String worldId,
+    required String bookTitle,
+    required String authorNote,
+    required String defaultStyle,
+  });
+
+  Future<String> crateApiNovelUpdateBranch({
+    required String appDataDir,
+    required String worldId,
+    required String branchId,
+    required String title,
+    String? baseWorldlineId,
+    String? baseAnchorTime,
+    String? baseAnchorEventId,
+    required String premise,
+    required String historyChoicesJson,
   });
 
   Future<String> crateApiPackageCanonizeChat({
@@ -585,6 +721,790 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   );
 
   @override
+  Future<String> crateApiNovelBuildPlayToNovelPrompt({
+    required String filesJson,
+    required String playSessionJson,
+    required String optionsJson,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(filesJson, serializer);
+          sse_encode_String(playSessionJson, serializer);
+          sse_encode_String(optionsJson, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 10,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_String,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiNovelBuildPlayToNovelPromptConstMeta,
+        argValues: [filesJson, playSessionJson, optionsJson],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiNovelBuildPlayToNovelPromptConstMeta =>
+      const TaskConstMeta(
+        debugName: "novel_build_play_to_novel_prompt",
+        argNames: ["filesJson", "playSessionJson", "optionsJson"],
+      );
+
+  @override
+  Future<String> crateApiNovelBuildPovContext({
+    required String filesJson,
+    required String anchorJson,
+    required String draftContextJson,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(filesJson, serializer);
+          sse_encode_String(anchorJson, serializer);
+          sse_encode_String(draftContextJson, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 11,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_String,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiNovelBuildPovContextConstMeta,
+        argValues: [filesJson, anchorJson, draftContextJson],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiNovelBuildPovContextConstMeta =>
+      const TaskConstMeta(
+        debugName: "novel_build_pov_context",
+        argNames: ["filesJson", "anchorJson", "draftContextJson"],
+      );
+
+  @override
+  Future<String> crateApiNovelCheckChapterConsistency({
+    required String appDataDir,
+    required String worldId,
+    required String chapterId,
+    required String chapterText,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(appDataDir, serializer);
+          sse_encode_String(worldId, serializer);
+          sse_encode_String(chapterId, serializer);
+          sse_encode_String(chapterText, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 12,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_String,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiNovelCheckChapterConsistencyConstMeta,
+        argValues: [appDataDir, worldId, chapterId, chapterText],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiNovelCheckChapterConsistencyConstMeta =>
+      const TaskConstMeta(
+        debugName: "novel_check_chapter_consistency",
+        argNames: ["appDataDir", "worldId", "chapterId", "chapterText"],
+      );
+
+  @override
+  Future<String> crateApiNovelCheckConsistency({
+    required String filesJson,
+    required String anchorJson,
+    required String chapterText,
+    required String optionsJson,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(filesJson, serializer);
+          sse_encode_String(anchorJson, serializer);
+          sse_encode_String(chapterText, serializer);
+          sse_encode_String(optionsJson, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 13,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_String,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiNovelCheckConsistencyConstMeta,
+        argValues: [filesJson, anchorJson, chapterText, optionsJson],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiNovelCheckConsistencyConstMeta =>
+      const TaskConstMeta(
+        debugName: "novel_check_consistency",
+        argNames: ["filesJson", "anchorJson", "chapterText", "optionsJson"],
+      );
+
+  @override
+  Future<String> crateApiNovelCreateBranch({
+    required String appDataDir,
+    required String worldId,
+    required String title,
+    String? baseWorldlineId,
+    String? baseAnchorTime,
+    String? baseAnchorEventId,
+    required String premise,
+    required String historyChoicesJson,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(appDataDir, serializer);
+          sse_encode_String(worldId, serializer);
+          sse_encode_String(title, serializer);
+          sse_encode_opt_String(baseWorldlineId, serializer);
+          sse_encode_opt_String(baseAnchorTime, serializer);
+          sse_encode_opt_String(baseAnchorEventId, serializer);
+          sse_encode_String(premise, serializer);
+          sse_encode_String(historyChoicesJson, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 14,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_String,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiNovelCreateBranchConstMeta,
+        argValues: [
+          appDataDir,
+          worldId,
+          title,
+          baseWorldlineId,
+          baseAnchorTime,
+          baseAnchorEventId,
+          premise,
+          historyChoicesJson,
+        ],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiNovelCreateBranchConstMeta => const TaskConstMeta(
+    debugName: "novel_create_branch",
+    argNames: [
+      "appDataDir",
+      "worldId",
+      "title",
+      "baseWorldlineId",
+      "baseAnchorTime",
+      "baseAnchorEventId",
+      "premise",
+      "historyChoicesJson",
+    ],
+  );
+
+  @override
+  Future<String> crateApiNovelCreateChapter({
+    required String appDataDir,
+    required String worldId,
+    required String branchId,
+    required String title,
+    required String anchorJson,
+    required String initialContent,
+    String? sourceSaveId,
+    int? sourceFromFloor,
+    int? sourceToFloor,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(appDataDir, serializer);
+          sse_encode_String(worldId, serializer);
+          sse_encode_String(branchId, serializer);
+          sse_encode_String(title, serializer);
+          sse_encode_String(anchorJson, serializer);
+          sse_encode_String(initialContent, serializer);
+          sse_encode_opt_String(sourceSaveId, serializer);
+          sse_encode_opt_box_autoadd_u_32(sourceFromFloor, serializer);
+          sse_encode_opt_box_autoadd_u_32(sourceToFloor, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 15,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_String,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiNovelCreateChapterConstMeta,
+        argValues: [
+          appDataDir,
+          worldId,
+          branchId,
+          title,
+          anchorJson,
+          initialContent,
+          sourceSaveId,
+          sourceFromFloor,
+          sourceToFloor,
+        ],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiNovelCreateChapterConstMeta => const TaskConstMeta(
+    debugName: "novel_create_chapter",
+    argNames: [
+      "appDataDir",
+      "worldId",
+      "branchId",
+      "title",
+      "anchorJson",
+      "initialContent",
+      "sourceSaveId",
+      "sourceFromFloor",
+      "sourceToFloor",
+    ],
+  );
+
+  @override
+  Future<String> crateApiNovelDeleteBranch({
+    required String appDataDir,
+    required String worldId,
+    required String branchId,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(appDataDir, serializer);
+          sse_encode_String(worldId, serializer);
+          sse_encode_String(branchId, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 16,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_String,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiNovelDeleteBranchConstMeta,
+        argValues: [appDataDir, worldId, branchId],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiNovelDeleteBranchConstMeta => const TaskConstMeta(
+    debugName: "novel_delete_branch",
+    argNames: ["appDataDir", "worldId", "branchId"],
+  );
+
+  @override
+  Future<String> crateApiNovelDeleteChapter({
+    required String appDataDir,
+    required String worldId,
+    required String chapterId,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(appDataDir, serializer);
+          sse_encode_String(worldId, serializer);
+          sse_encode_String(chapterId, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 17,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_String,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiNovelDeleteChapterConstMeta,
+        argValues: [appDataDir, worldId, chapterId],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiNovelDeleteChapterConstMeta => const TaskConstMeta(
+    debugName: "novel_delete_chapter",
+    argNames: ["appDataDir", "worldId", "chapterId"],
+  );
+
+  @override
+  Future<NovelExportResult> crateApiNovelExportBook({
+    required String appDataDir,
+    required String worldId,
+    required String format,
+    required String scope,
+    required String outputPath,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(appDataDir, serializer);
+          sse_encode_String(worldId, serializer);
+          sse_encode_String(format, serializer);
+          sse_encode_String(scope, serializer);
+          sse_encode_String(outputPath, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 18,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_novel_export_result,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiNovelExportBookConstMeta,
+        argValues: [appDataDir, worldId, format, scope, outputPath],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiNovelExportBookConstMeta => const TaskConstMeta(
+    debugName: "novel_export_book",
+    argNames: ["appDataDir", "worldId", "format", "scope", "outputPath"],
+  );
+
+  @override
+  Future<String> crateApiNovelLoadWorkspace({
+    required String appDataDir,
+    required String worldId,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(appDataDir, serializer);
+          sse_encode_String(worldId, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 19,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_String,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiNovelLoadWorkspaceConstMeta,
+        argValues: [appDataDir, worldId],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiNovelLoadWorkspaceConstMeta => const TaskConstMeta(
+    debugName: "novel_load_workspace",
+    argNames: ["appDataDir", "worldId"],
+  );
+
+  @override
+  Future<String> crateApiNovelPreparePlayAdaptation({
+    required String appDataDir,
+    required String worldId,
+    String? saveId,
+    int? fromFloor,
+    int? toFloor,
+    required String style,
+    String? povGroupId,
+    int? targetSectionIndex,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(appDataDir, serializer);
+          sse_encode_String(worldId, serializer);
+          sse_encode_opt_String(saveId, serializer);
+          sse_encode_opt_box_autoadd_u_32(fromFloor, serializer);
+          sse_encode_opt_box_autoadd_u_32(toFloor, serializer);
+          sse_encode_String(style, serializer);
+          sse_encode_opt_String(povGroupId, serializer);
+          sse_encode_opt_box_autoadd_u_32(targetSectionIndex, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 20,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_String,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiNovelPreparePlayAdaptationConstMeta,
+        argValues: [
+          appDataDir,
+          worldId,
+          saveId,
+          fromFloor,
+          toFloor,
+          style,
+          povGroupId,
+          targetSectionIndex,
+        ],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiNovelPreparePlayAdaptationConstMeta =>
+      const TaskConstMeta(
+        debugName: "novel_prepare_play_adaptation",
+        argNames: [
+          "appDataDir",
+          "worldId",
+          "saveId",
+          "fromFloor",
+          "toFloor",
+          "style",
+          "povGroupId",
+          "targetSectionIndex",
+        ],
+      );
+
+  @override
+  Future<String> crateApiNovelPreparePovContext({
+    required String appDataDir,
+    required String worldId,
+    required String chapterId,
+    required String instruction,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(appDataDir, serializer);
+          sse_encode_String(worldId, serializer);
+          sse_encode_String(chapterId, serializer);
+          sse_encode_String(instruction, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 21,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_String,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiNovelPreparePovContextConstMeta,
+        argValues: [appDataDir, worldId, chapterId, instruction],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiNovelPreparePovContextConstMeta =>
+      const TaskConstMeta(
+        debugName: "novel_prepare_pov_context",
+        argNames: ["appDataDir", "worldId", "chapterId", "instruction"],
+      );
+
+  @override
+  Future<String> crateApiNovelReadChapter({
+    required String appDataDir,
+    required String worldId,
+    required String chapterId,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(appDataDir, serializer);
+          sse_encode_String(worldId, serializer);
+          sse_encode_String(chapterId, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 22,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_String,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiNovelReadChapterConstMeta,
+        argValues: [appDataDir, worldId, chapterId],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiNovelReadChapterConstMeta => const TaskConstMeta(
+    debugName: "novel_read_chapter",
+    argNames: ["appDataDir", "worldId", "chapterId"],
+  );
+
+  @override
+  Future<String> crateApiNovelReorderChapters({
+    required String appDataDir,
+    required String worldId,
+    required String branchId,
+    required List<String> orderedChapterIds,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(appDataDir, serializer);
+          sse_encode_String(worldId, serializer);
+          sse_encode_String(branchId, serializer);
+          sse_encode_list_String(orderedChapterIds, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 23,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_String,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiNovelReorderChaptersConstMeta,
+        argValues: [appDataDir, worldId, branchId, orderedChapterIds],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiNovelReorderChaptersConstMeta =>
+      const TaskConstMeta(
+        debugName: "novel_reorder_chapters",
+        argNames: ["appDataDir", "worldId", "branchId", "orderedChapterIds"],
+      );
+
+  @override
+  Future<String> crateApiNovelSaveChapter({
+    required String appDataDir,
+    required String worldId,
+    required String chapterId,
+    String? title,
+    String? status,
+    String? anchorJson,
+    String? content,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(appDataDir, serializer);
+          sse_encode_String(worldId, serializer);
+          sse_encode_String(chapterId, serializer);
+          sse_encode_opt_String(title, serializer);
+          sse_encode_opt_String(status, serializer);
+          sse_encode_opt_String(anchorJson, serializer);
+          sse_encode_opt_String(content, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 24,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_String,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiNovelSaveChapterConstMeta,
+        argValues: [
+          appDataDir,
+          worldId,
+          chapterId,
+          title,
+          status,
+          anchorJson,
+          content,
+        ],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiNovelSaveChapterConstMeta => const TaskConstMeta(
+    debugName: "novel_save_chapter",
+    argNames: [
+      "appDataDir",
+      "worldId",
+      "chapterId",
+      "title",
+      "status",
+      "anchorJson",
+      "content",
+    ],
+  );
+
+  @override
+  Future<String> crateApiNovelUpdateBookMeta({
+    required String appDataDir,
+    required String worldId,
+    required String bookTitle,
+    required String authorNote,
+    required String defaultStyle,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(appDataDir, serializer);
+          sse_encode_String(worldId, serializer);
+          sse_encode_String(bookTitle, serializer);
+          sse_encode_String(authorNote, serializer);
+          sse_encode_String(defaultStyle, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 25,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_String,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiNovelUpdateBookMetaConstMeta,
+        argValues: [appDataDir, worldId, bookTitle, authorNote, defaultStyle],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiNovelUpdateBookMetaConstMeta =>
+      const TaskConstMeta(
+        debugName: "novel_update_book_meta",
+        argNames: [
+          "appDataDir",
+          "worldId",
+          "bookTitle",
+          "authorNote",
+          "defaultStyle",
+        ],
+      );
+
+  @override
+  Future<String> crateApiNovelUpdateBranch({
+    required String appDataDir,
+    required String worldId,
+    required String branchId,
+    required String title,
+    String? baseWorldlineId,
+    String? baseAnchorTime,
+    String? baseAnchorEventId,
+    required String premise,
+    required String historyChoicesJson,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(appDataDir, serializer);
+          sse_encode_String(worldId, serializer);
+          sse_encode_String(branchId, serializer);
+          sse_encode_String(title, serializer);
+          sse_encode_opt_String(baseWorldlineId, serializer);
+          sse_encode_opt_String(baseAnchorTime, serializer);
+          sse_encode_opt_String(baseAnchorEventId, serializer);
+          sse_encode_String(premise, serializer);
+          sse_encode_String(historyChoicesJson, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 26,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_String,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiNovelUpdateBranchConstMeta,
+        argValues: [
+          appDataDir,
+          worldId,
+          branchId,
+          title,
+          baseWorldlineId,
+          baseAnchorTime,
+          baseAnchorEventId,
+          premise,
+          historyChoicesJson,
+        ],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiNovelUpdateBranchConstMeta => const TaskConstMeta(
+    debugName: "novel_update_branch",
+    argNames: [
+      "appDataDir",
+      "worldId",
+      "branchId",
+      "title",
+      "baseWorldlineId",
+      "baseAnchorTime",
+      "baseAnchorEventId",
+      "premise",
+      "historyChoicesJson",
+    ],
+  );
+
+  @override
   Future<String> crateApiPackageCanonizeChat({
     required String appDataDir,
     required String worldId,
@@ -604,7 +1524,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 10,
+            funcId: 27,
             port: port_,
           );
         },
@@ -641,7 +1561,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 11,
+            funcId: 28,
             port: port_,
           );
         },
@@ -678,7 +1598,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 12,
+            funcId: 29,
             port: port_,
           );
         },
@@ -713,7 +1633,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 13,
+            funcId: 30,
             port: port_,
           );
         },
@@ -747,7 +1667,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 14,
+            funcId: 31,
             port: port_,
           );
         },
@@ -780,7 +1700,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 15,
+            funcId: 32,
             port: port_,
           );
         },
@@ -811,7 +1731,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 16,
+            funcId: 33,
             port: port_,
           );
         },
@@ -841,7 +1761,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 17,
+            funcId: 34,
             port: port_,
           );
         },
@@ -871,7 +1791,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 18,
+            funcId: 35,
             port: port_,
           );
         },
@@ -905,7 +1825,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 19,
+            funcId: 36,
             port: port_,
           );
         },
@@ -935,7 +1855,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 20,
+            funcId: 37,
             port: port_,
           );
         },
@@ -965,7 +1885,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 21,
+            funcId: 38,
             port: port_,
           );
         },
@@ -995,7 +1915,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 22,
+            funcId: 39,
             port: port_,
           );
         },
@@ -1035,7 +1955,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 23,
+            funcId: 40,
             port: port_,
           );
         },
@@ -1078,7 +1998,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 24,
+            funcId: 41,
             port: port_,
           );
         },
@@ -1132,7 +2052,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 25,
+            funcId: 42,
             port: port_,
           );
         },
@@ -1181,7 +2101,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 26,
+            funcId: 43,
             port: port_,
           );
         },
@@ -1215,7 +2135,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 27,
+            funcId: 44,
             port: port_,
           );
         },
@@ -1249,7 +2169,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 28,
+            funcId: 45,
             port: port_,
           );
         },
@@ -1284,7 +2204,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 29,
+            funcId: 46,
             port: port_,
           );
         },
@@ -1319,7 +2239,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 30,
+            funcId: 47,
             port: port_,
           );
         },
@@ -1354,7 +2274,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 31,
+            funcId: 48,
             port: port_,
           );
         },
@@ -1386,7 +2306,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 32,
+            funcId: 49,
             port: port_,
           );
         },
@@ -1418,7 +2338,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 33,
+            funcId: 50,
             port: port_,
           );
         },
@@ -1453,7 +2373,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 34,
+            funcId: 51,
             port: port_,
           );
         },
@@ -1492,7 +2412,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 35,
+            funcId: 52,
             port: port_,
           );
         },
@@ -1529,7 +2449,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 36,
+            funcId: 53,
             port: port_,
           );
         },
@@ -1570,7 +2490,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 37,
+            funcId: 54,
             port: port_,
           );
         },
@@ -1607,7 +2527,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 38,
+            funcId: 55,
             port: port_,
           );
         },
@@ -1642,7 +2562,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 39,
+            funcId: 56,
             port: port_,
           );
         },
@@ -1679,7 +2599,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 40,
+            funcId: 57,
             port: port_,
           );
         },
@@ -1709,7 +2629,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 41,
+            funcId: 58,
             port: port_,
           );
         },
@@ -1838,6 +2758,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<String> dco_decode_list_String(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_String).toList();
+  }
+
+  @protected
   List<LlmMessage> dco_decode_list_llm_message(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>).map(dco_decode_llm_message).toList();
@@ -1963,6 +2889,21 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  NovelExportResult dco_decode_novel_export_result(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 5)
+      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
+    return NovelExportResult(
+      outputPath: dco_decode_String(arr[0]),
+      format: dco_decode_String(arr[1]),
+      scope: dco_decode_String(arr[2]),
+      chapterCount: dco_decode_u_32(arr[3]),
+      bytes: dco_decode_u_64(arr[4]),
+    );
+  }
+
+  @protected
   String? dco_decode_opt_String(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_String(raw);
@@ -2040,8 +2981,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   WorldMeta dco_decode_world_meta(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 14)
-      throw Exception('unexpected arr length: expect 14 but see ${arr.length}');
+    if (arr.length != 15)
+      throw Exception('unexpected arr length: expect 15 but see ${arr.length}');
     return WorldMeta(
       id: dco_decode_String(arr[0]),
       title: dco_decode_String(arr[1]),
@@ -2057,6 +2998,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       worldline: dco_decode_opt_String(arr[11]),
       pendingGrowthCount: dco_decode_u_32(arr[12]),
       hasOriginCard: dco_decode_bool(arr[13]),
+      novelChapterCount: dco_decode_u_32(arr[14]),
     );
   }
 
@@ -2181,6 +3123,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   int sse_decode_i_32(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return deserializer.buffer.getInt32();
+  }
+
+  @protected
+  List<String> sse_decode_list_String(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <String>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_String(deserializer));
+    }
+    return ans_;
   }
 
   @protected
@@ -2354,6 +3308,25 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  NovelExportResult sse_decode_novel_export_result(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_outputPath = sse_decode_String(deserializer);
+    var var_format = sse_decode_String(deserializer);
+    var var_scope = sse_decode_String(deserializer);
+    var var_chapterCount = sse_decode_u_32(deserializer);
+    var var_bytes = sse_decode_u_64(deserializer);
+    return NovelExportResult(
+      outputPath: var_outputPath,
+      format: var_format,
+      scope: var_scope,
+      chapterCount: var_chapterCount,
+      bytes: var_bytes,
+    );
+  }
+
+  @protected
   String? sse_decode_opt_String(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
 
@@ -2466,6 +3439,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_worldline = sse_decode_opt_String(deserializer);
     var var_pendingGrowthCount = sse_decode_u_32(deserializer);
     var var_hasOriginCard = sse_decode_bool(deserializer);
+    var var_novelChapterCount = sse_decode_u_32(deserializer);
     return WorldMeta(
       id: var_id,
       title: var_title,
@@ -2481,6 +3455,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       worldline: var_worldline,
       pendingGrowthCount: var_pendingGrowthCount,
       hasOriginCard: var_hasOriginCard,
+      novelChapterCount: var_novelChapterCount,
     );
   }
 
@@ -2596,6 +3571,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   void sse_encode_i_32(int self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     serializer.buffer.putInt32(self);
+  }
+
+  @protected
+  void sse_encode_list_String(List<String> self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_String(item, serializer);
+    }
   }
 
   @protected
@@ -2748,6 +3732,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_novel_export_result(
+    NovelExportResult self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.outputPath, serializer);
+    sse_encode_String(self.format, serializer);
+    sse_encode_String(self.scope, serializer);
+    sse_encode_u_32(self.chapterCount, serializer);
+    sse_encode_u_64(self.bytes, serializer);
+  }
+
+  @protected
   void sse_encode_opt_String(String? self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
 
@@ -2854,5 +3851,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_opt_String(self.worldline, serializer);
     sse_encode_u_32(self.pendingGrowthCount, serializer);
     sse_encode_bool(self.hasOriginCard, serializer);
+    sse_encode_u_32(self.novelChapterCount, serializer);
   }
 }

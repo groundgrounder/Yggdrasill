@@ -25,6 +25,7 @@ const PNG_MAGIC: &[u8; 8] = b"\x89PNG\r\n\x1a\n";
 const MAX_ZIP_ENTRIES: usize = 10_000;
 const MAX_ZIP_SINGLE_FILE_BYTES: u64 = 32 * 1024 * 1024;
 const MAX_ZIP_TOTAL_BYTES: u64 = 128 * 1024 * 1024;
+pub const MAX_PNG_TEXT_BYTES: u64 = 32 * 1024 * 1024;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ExportPackageResult {
@@ -419,6 +420,7 @@ pub fn import_world_zip_bytes(
         worldline: None,
         pending_growth_count: 0,
         has_origin_card,
+        novel_chapter_count: storage::count_novel_chapters(&wdir),
     };
     update_meta_from_save(&mut meta, &save);
     write_world_meta(&wdir, &meta)?;
@@ -437,7 +439,34 @@ fn decode_base64_utf8(raw: &str, label: &str) -> Result<String, String> {
     String::from_utf8(decoded).map_err(|e| format!("PNG 区块 {label} 不是合法 UTF-8：{e}"))
 }
 
+fn inflate_png_text_limited(
+    payload: &[u8],
+    max_bytes: u64,
+    label: &str,
+) -> Result<Vec<u8>, String> {
+    let decoder = ZlibDecoder::new(payload);
+    let mut inflated = Vec::new();
+    decoder
+        .take(max_bytes.saturating_add(1))
+        .read_to_end(&mut inflated)
+        .map_err(|e| format!("{label}解压失败：{e}"))?;
+    if (inflated.len() as u64) > max_bytes {
+        return Err(format!(
+            "PNG 安全拦截：{label}解压体积超过安全上限（>{max_bytes} 字节）"
+        ));
+    }
+    Ok(inflated)
+}
+
 fn parse_png_text_chunk(chunk_type: &str, data: &[u8]) -> Result<(String, String), String> {
+    parse_png_text_chunk_with_limit(chunk_type, data, MAX_PNG_TEXT_BYTES)
+}
+
+fn parse_png_text_chunk_with_limit(
+    chunk_type: &str,
+    data: &[u8],
+    max_text_bytes: u64,
+) -> Result<(String, String), String> {
     let null_pos = data
         .iter()
         .position(|&b| b == 0)
@@ -449,6 +478,11 @@ fn parse_png_text_chunk(chunk_type: &str, data: &[u8]) -> Result<(String, String
 
     match chunk_type {
         "tEXt" => {
+            if (data.len().saturating_sub(null_pos + 1) as u64) > max_text_bytes {
+                return Err(format!(
+                    "PNG 安全拦截：tEXt（{keyword}）体积超过安全上限（>{max_text_bytes} 字节）"
+                ));
+            }
             let text = data[null_pos + 1..]
                 .iter()
                 .map(|&b| b as char)
@@ -465,11 +499,11 @@ fn parse_png_text_chunk(chunk_type: &str, data: &[u8]) -> Result<(String, String
                     data[null_pos + 1]
                 ));
             }
-            let mut decoder = ZlibDecoder::new(&data[null_pos + 2..]);
-            let mut inflated = Vec::new();
-            decoder
-                .read_to_end(&mut inflated)
-                .map_err(|e| format!("PNG zTXt（{keyword}）解压失败：{e}"))?;
+            let inflated = inflate_png_text_limited(
+                &data[null_pos + 2..],
+                max_text_bytes,
+                &format!("PNG zTXt（{keyword}）"),
+            )?;
             let text = inflated.iter().map(|&b| b as char).collect::<String>();
             Ok((keyword, text))
         }
@@ -496,13 +530,20 @@ fn parse_png_text_chunk(chunk_type: &str, data: &[u8]) -> Result<(String, String
                         "PNG iTXt（{keyword}）不支持的压缩方法：{comp_method}"
                     ));
                 }
-                let mut decoder = ZlibDecoder::new(payload);
-                let mut text = String::new();
-                decoder
-                    .read_to_string(&mut text)
-                    .map_err(|e| format!("PNG iTXt（{keyword}）解压失败：{e}"))?;
+                let inflated = inflate_png_text_limited(
+                    payload,
+                    max_text_bytes,
+                    &format!("PNG iTXt（{keyword}）"),
+                )?;
+                let text = String::from_utf8(inflated)
+                    .map_err(|e| format!("PNG iTXt（{keyword}）UTF-8 解码失败：{e}"))?;
                 Ok((keyword, text))
             } else if comp_flag == 0 {
+                if (payload.len() as u64) > max_text_bytes {
+                    return Err(format!(
+                        "PNG 安全拦截：iTXt（{keyword}）体积超过安全上限（>{max_text_bytes} 字节）"
+                    ));
+                }
                 let text = String::from_utf8(payload.to_vec())
                     .map_err(|e| format!("PNG iTXt（{keyword}）UTF-8 解码失败：{e}"))?;
                 Ok((keyword, text))
@@ -750,6 +791,7 @@ pub fn import_card_bytes(
         worldline: None,
         pending_growth_count: 0,
         has_origin_card,
+        novel_chapter_count: storage::count_novel_chapters(&wdir),
     };
     update_meta_from_save(&mut meta, &save);
     write_world_meta(&wdir, &meta)?;
@@ -899,4 +941,49 @@ pub fn canonize_chat_jsonl(
     }
 
     serde_json::to_string(&parsed).map_err(|e| format!("序列化合流响应失败：{e}"))
+}
+
+#[cfg(test)]
+mod unit_tests {
+    use super::*;
+
+    fn compress_bytes(raw: &[u8]) -> Vec<u8> {
+        let mut encoder = ZlibEncoder::new(Vec::new(), Compression::best());
+        encoder.write_all(raw).unwrap();
+        encoder.finish().unwrap()
+    }
+
+    #[test]
+    fn test_png_ztxt_and_itxt_decompression_bomb_rejected() {
+        // 构造解压后超过 MAX_PNG_TEXT_BYTES 的全零负载（高压缩比，耗时极低）
+        let huge = vec![b'A'; (MAX_PNG_TEXT_BYTES as usize) + 1024];
+        let compressed = compress_bytes(&huge);
+        assert!(compressed.len() < 128 * 1024);
+
+        // 1. zTXt 超限拦截（通过 extract_png_card_json 走真实 MAX_PNG_TEXT_BYTES 上限）
+        let mut ztxt_data = b"chara\0\0".to_vec();
+        ztxt_data.extend_from_slice(&compressed);
+        let mut png = Vec::new();
+        png.extend_from_slice(PNG_MAGIC);
+        write_png_chunk(&mut png, b"zTXt", &ztxt_data);
+        write_png_chunk(&mut png, b"IEND", &[]);
+
+        let err = extract_png_card_json(&png).expect_err("zTXt 解压超限应被安全拦截");
+        assert!(err.contains("超过安全上限"), "实际错误：{err}");
+
+        // 2. 压缩 iTXt 超限拦截
+        let mut itxt_data = b"ccv3\0\x01\x00\0\0".to_vec();
+        itxt_data.extend_from_slice(&compressed);
+        let err_itxt =
+            parse_png_text_chunk("iTXt", &itxt_data).expect_err("压缩 iTXt 解压超限应被安全拦截");
+        assert!(err_itxt.contains("超过安全上限"), "实际错误：{err_itxt}");
+
+        // 3. 合法小体积 zTXt 仍正常解压
+        let small = compress_bytes(b"hello-world");
+        let mut ok_ztxt = b"chara\0\0".to_vec();
+        ok_ztxt.extend_from_slice(&small);
+        let (kw, text) = parse_png_text_chunk("zTXt", &ok_ztxt).unwrap();
+        assert_eq!(kw, "chara");
+        assert_eq!(text, "hello-world");
+    }
 }

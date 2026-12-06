@@ -39,7 +39,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -221547519;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 359562791;
 
 // Section: executor
 
@@ -379,6 +379,733 @@ fn wire__crate__api__llm_test_connection_impl(
                     })()
                     .await,
                 )
+            }
+        },
+    )
+}
+fn wire__crate__api__novel_build_play_to_novel_prompt_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "novel_build_play_to_novel_prompt",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_files_json = <String>::sse_decode(&mut deserializer);
+            let api_play_session_json = <String>::sse_decode(&mut deserializer);
+            let api_options_json = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, String>((move || {
+                    let output_ok = crate::api::novel_build_play_to_novel_prompt(
+                        api_files_json,
+                        api_play_session_json,
+                        api_options_json,
+                    )?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__novel_build_pov_context_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "novel_build_pov_context",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_files_json = <String>::sse_decode(&mut deserializer);
+            let api_anchor_json = <String>::sse_decode(&mut deserializer);
+            let api_draft_context_json = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, String>((move || {
+                    let output_ok = crate::api::novel_build_pov_context(
+                        api_files_json,
+                        api_anchor_json,
+                        api_draft_context_json,
+                    )?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__novel_check_chapter_consistency_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "novel_check_chapter_consistency",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_app_data_dir = <String>::sse_decode(&mut deserializer);
+            let api_world_id = <String>::sse_decode(&mut deserializer);
+            let api_chapter_id = <String>::sse_decode(&mut deserializer);
+            let api_chapter_text = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, String>((move || {
+                    let output_ok = crate::api::novel_check_chapter_consistency(
+                        api_app_data_dir,
+                        api_world_id,
+                        api_chapter_id,
+                        api_chapter_text,
+                    )?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__novel_check_consistency_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "novel_check_consistency",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_files_json = <String>::sse_decode(&mut deserializer);
+            let api_anchor_json = <String>::sse_decode(&mut deserializer);
+            let api_chapter_text = <String>::sse_decode(&mut deserializer);
+            let api_options_json = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, String>((move || {
+                    let output_ok = crate::api::novel_check_consistency(
+                        api_files_json,
+                        api_anchor_json,
+                        api_chapter_text,
+                        api_options_json,
+                    )?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__novel_create_branch_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "novel_create_branch",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_app_data_dir = <String>::sse_decode(&mut deserializer);
+            let api_world_id = <String>::sse_decode(&mut deserializer);
+            let api_title = <String>::sse_decode(&mut deserializer);
+            let api_base_worldline_id = <Option<String>>::sse_decode(&mut deserializer);
+            let api_base_anchor_time = <Option<String>>::sse_decode(&mut deserializer);
+            let api_base_anchor_event_id = <Option<String>>::sse_decode(&mut deserializer);
+            let api_premise = <String>::sse_decode(&mut deserializer);
+            let api_history_choices_json = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, String>((move || {
+                    let output_ok = crate::api::novel_create_branch(
+                        api_app_data_dir,
+                        api_world_id,
+                        api_title,
+                        api_base_worldline_id,
+                        api_base_anchor_time,
+                        api_base_anchor_event_id,
+                        api_premise,
+                        api_history_choices_json,
+                    )?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__novel_create_chapter_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "novel_create_chapter",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_app_data_dir = <String>::sse_decode(&mut deserializer);
+            let api_world_id = <String>::sse_decode(&mut deserializer);
+            let api_branch_id = <String>::sse_decode(&mut deserializer);
+            let api_title = <String>::sse_decode(&mut deserializer);
+            let api_anchor_json = <String>::sse_decode(&mut deserializer);
+            let api_initial_content = <String>::sse_decode(&mut deserializer);
+            let api_source_save_id = <Option<String>>::sse_decode(&mut deserializer);
+            let api_source_from_floor = <Option<u32>>::sse_decode(&mut deserializer);
+            let api_source_to_floor = <Option<u32>>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, String>((move || {
+                    let output_ok = crate::api::novel_create_chapter(
+                        api_app_data_dir,
+                        api_world_id,
+                        api_branch_id,
+                        api_title,
+                        api_anchor_json,
+                        api_initial_content,
+                        api_source_save_id,
+                        api_source_from_floor,
+                        api_source_to_floor,
+                    )?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__novel_delete_branch_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "novel_delete_branch",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_app_data_dir = <String>::sse_decode(&mut deserializer);
+            let api_world_id = <String>::sse_decode(&mut deserializer);
+            let api_branch_id = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, String>((move || {
+                    let output_ok = crate::api::novel_delete_branch(
+                        api_app_data_dir,
+                        api_world_id,
+                        api_branch_id,
+                    )?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__novel_delete_chapter_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "novel_delete_chapter",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_app_data_dir = <String>::sse_decode(&mut deserializer);
+            let api_world_id = <String>::sse_decode(&mut deserializer);
+            let api_chapter_id = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, String>((move || {
+                    let output_ok = crate::api::novel_delete_chapter(
+                        api_app_data_dir,
+                        api_world_id,
+                        api_chapter_id,
+                    )?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__novel_export_book_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "novel_export_book",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_app_data_dir = <String>::sse_decode(&mut deserializer);
+            let api_world_id = <String>::sse_decode(&mut deserializer);
+            let api_format = <String>::sse_decode(&mut deserializer);
+            let api_scope = <String>::sse_decode(&mut deserializer);
+            let api_output_path = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, String>((move || {
+                    let output_ok = crate::api::novel_export_book(
+                        api_app_data_dir,
+                        api_world_id,
+                        api_format,
+                        api_scope,
+                        api_output_path,
+                    )?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__novel_load_workspace_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "novel_load_workspace",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_app_data_dir = <String>::sse_decode(&mut deserializer);
+            let api_world_id = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, String>((move || {
+                    let output_ok =
+                        crate::api::novel_load_workspace(api_app_data_dir, api_world_id)?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__novel_prepare_play_adaptation_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "novel_prepare_play_adaptation",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_app_data_dir = <String>::sse_decode(&mut deserializer);
+            let api_world_id = <String>::sse_decode(&mut deserializer);
+            let api_save_id = <Option<String>>::sse_decode(&mut deserializer);
+            let api_from_floor = <Option<u32>>::sse_decode(&mut deserializer);
+            let api_to_floor = <Option<u32>>::sse_decode(&mut deserializer);
+            let api_style = <String>::sse_decode(&mut deserializer);
+            let api_pov_group_id = <Option<String>>::sse_decode(&mut deserializer);
+            let api_target_section_index = <Option<u32>>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, String>((move || {
+                    let output_ok = crate::api::novel_prepare_play_adaptation(
+                        api_app_data_dir,
+                        api_world_id,
+                        api_save_id,
+                        api_from_floor,
+                        api_to_floor,
+                        api_style,
+                        api_pov_group_id,
+                        api_target_section_index,
+                    )?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__novel_prepare_pov_context_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "novel_prepare_pov_context",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_app_data_dir = <String>::sse_decode(&mut deserializer);
+            let api_world_id = <String>::sse_decode(&mut deserializer);
+            let api_chapter_id = <String>::sse_decode(&mut deserializer);
+            let api_instruction = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, String>((move || {
+                    let output_ok = crate::api::novel_prepare_pov_context(
+                        api_app_data_dir,
+                        api_world_id,
+                        api_chapter_id,
+                        api_instruction,
+                    )?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__novel_read_chapter_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "novel_read_chapter",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_app_data_dir = <String>::sse_decode(&mut deserializer);
+            let api_world_id = <String>::sse_decode(&mut deserializer);
+            let api_chapter_id = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, String>((move || {
+                    let output_ok = crate::api::novel_read_chapter(
+                        api_app_data_dir,
+                        api_world_id,
+                        api_chapter_id,
+                    )?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__novel_reorder_chapters_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "novel_reorder_chapters",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_app_data_dir = <String>::sse_decode(&mut deserializer);
+            let api_world_id = <String>::sse_decode(&mut deserializer);
+            let api_branch_id = <String>::sse_decode(&mut deserializer);
+            let api_ordered_chapter_ids = <Vec<String>>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, String>((move || {
+                    let output_ok = crate::api::novel_reorder_chapters(
+                        api_app_data_dir,
+                        api_world_id,
+                        api_branch_id,
+                        api_ordered_chapter_ids,
+                    )?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__novel_save_chapter_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "novel_save_chapter",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_app_data_dir = <String>::sse_decode(&mut deserializer);
+            let api_world_id = <String>::sse_decode(&mut deserializer);
+            let api_chapter_id = <String>::sse_decode(&mut deserializer);
+            let api_title = <Option<String>>::sse_decode(&mut deserializer);
+            let api_status = <Option<String>>::sse_decode(&mut deserializer);
+            let api_anchor_json = <Option<String>>::sse_decode(&mut deserializer);
+            let api_content = <Option<String>>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, String>((move || {
+                    let output_ok = crate::api::novel_save_chapter(
+                        api_app_data_dir,
+                        api_world_id,
+                        api_chapter_id,
+                        api_title,
+                        api_status,
+                        api_anchor_json,
+                        api_content,
+                    )?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__novel_update_book_meta_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "novel_update_book_meta",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_app_data_dir = <String>::sse_decode(&mut deserializer);
+            let api_world_id = <String>::sse_decode(&mut deserializer);
+            let api_book_title = <String>::sse_decode(&mut deserializer);
+            let api_author_note = <String>::sse_decode(&mut deserializer);
+            let api_default_style = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, String>((move || {
+                    let output_ok = crate::api::novel_update_book_meta(
+                        api_app_data_dir,
+                        api_world_id,
+                        api_book_title,
+                        api_author_note,
+                        api_default_style,
+                    )?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__novel_update_branch_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "novel_update_branch",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_app_data_dir = <String>::sse_decode(&mut deserializer);
+            let api_world_id = <String>::sse_decode(&mut deserializer);
+            let api_branch_id = <String>::sse_decode(&mut deserializer);
+            let api_title = <String>::sse_decode(&mut deserializer);
+            let api_base_worldline_id = <Option<String>>::sse_decode(&mut deserializer);
+            let api_base_anchor_time = <Option<String>>::sse_decode(&mut deserializer);
+            let api_base_anchor_event_id = <Option<String>>::sse_decode(&mut deserializer);
+            let api_premise = <String>::sse_decode(&mut deserializer);
+            let api_history_choices_json = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, String>((move || {
+                    let output_ok = crate::api::novel_update_branch(
+                        api_app_data_dir,
+                        api_world_id,
+                        api_branch_id,
+                        api_title,
+                        api_base_worldline_id,
+                        api_base_anchor_time,
+                        api_base_anchor_event_id,
+                        api_premise,
+                        api_history_choices_json,
+                    )?;
+                    std::result::Result::Ok(output_ok)
+                })())
             }
         },
     )
@@ -1663,6 +2390,18 @@ impl SseDecode for i32 {
     }
 }
 
+impl SseDecode for Vec<String> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<String>::sse_decode(deserializer));
+        }
+        return ans_;
+    }
+}
+
 impl SseDecode for Vec<crate::llm::LlmMessage> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -1844,6 +2583,24 @@ impl SseDecode for crate::storage::ModelProfile {
     }
 }
 
+impl SseDecode for crate::novel::NovelExportResult {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_outputPath = <String>::sse_decode(deserializer);
+        let mut var_format = <String>::sse_decode(deserializer);
+        let mut var_scope = <String>::sse_decode(deserializer);
+        let mut var_chapterCount = <u32>::sse_decode(deserializer);
+        let mut var_bytes = <u64>::sse_decode(deserializer);
+        return crate::novel::NovelExportResult {
+            output_path: var_outputPath,
+            format: var_format,
+            scope: var_scope,
+            chapter_count: var_chapterCount,
+            bytes: var_bytes,
+        };
+    }
+}
+
 impl SseDecode for Option<String> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -1960,6 +2717,7 @@ impl SseDecode for crate::storage::WorldMeta {
         let mut var_worldline = <Option<String>>::sse_decode(deserializer);
         let mut var_pendingGrowthCount = <u32>::sse_decode(deserializer);
         let mut var_hasOriginCard = <bool>::sse_decode(deserializer);
+        let mut var_novelChapterCount = <u32>::sse_decode(deserializer);
         return crate::storage::WorldMeta {
             id: var_id,
             title: var_title,
@@ -1975,6 +2733,7 @@ impl SseDecode for crate::storage::WorldMeta {
             worldline: var_worldline,
             pending_growth_count: var_pendingGrowthCount,
             has_origin_card: var_hasOriginCard,
+            novel_chapter_count: var_novelChapterCount,
         };
     }
 }
@@ -1997,53 +2756,82 @@ fn pde_ffi_dispatcher_primary_impl(
         7 => wire__crate__api__llm_cancel_stream_impl(port, ptr, rust_vec_len, data_len),
         8 => wire__crate__api__llm_stream_chat_impl(port, ptr, rust_vec_len, data_len),
         9 => wire__crate__api__llm_test_connection_impl(port, ptr, rust_vec_len, data_len),
-        10 => wire__crate__api__package_canonize_chat_impl(port, ptr, rust_vec_len, data_len),
-        11 => wire__crate__api__package_export_card_png_impl(port, ptr, rust_vec_len, data_len),
-        12 => wire__crate__api__package_export_world_zip_impl(port, ptr, rust_vec_len, data_len),
-        13 => wire__crate__api__package_import_card_impl(port, ptr, rust_vec_len, data_len),
-        14 => wire__crate__api__package_import_world_zip_impl(port, ptr, rust_vec_len, data_len),
-        15 => {
-            wire__crate__api__play_build_bookkeeper_prompt_impl(port, ptr, rust_vec_len, data_len)
-        }
-        16 => wire__crate__api__play_build_context_impl(port, ptr, rust_vec_len, data_len),
-        17 => wire__crate__api__play_commit_turn_impl(port, ptr, rust_vec_len, data_len),
-        18 => wire__crate__api__play_export_to_canon_impl(port, ptr, rust_vec_len, data_len),
-        19 => wire__crate__api__play_init_card_impl(port, ptr, rust_vec_len, data_len),
-        20 => wire__crate__api__play_init_sandbox_impl(port, ptr, rust_vec_len, data_len),
-        21 => wire__crate__api__play_rollback_impl(port, ptr, rust_vec_len, data_len),
-        22 => wire__crate__api__repack_card_png_impl(port, ptr, rust_vec_len, data_len),
-        23 => {
-            wire__crate__api__storage_commit_narration_only_impl(port, ptr, rust_vec_len, data_len)
-        }
-        24 => wire__crate__api__storage_commit_turn_impl(port, ptr, rust_vec_len, data_len),
-        25 => {
-            wire__crate__api__storage_create_sandbox_world_impl(port, ptr, rust_vec_len, data_len)
-        }
-        26 => wire__crate__api__storage_create_save_impl(port, ptr, rust_vec_len, data_len),
-        27 => wire__crate__api__storage_delete_world_impl(port, ptr, rust_vec_len, data_len),
-        28 => wire__crate__api__storage_init_workspace_impl(port, ptr, rust_vec_len, data_len),
-        29 => wire__crate__api__storage_inspect_world_graph_impl(port, ptr, rust_vec_len, data_len),
-        30 => {
-            wire__crate__api__storage_install_bundled_world_impl(port, ptr, rust_vec_len, data_len)
-        }
-        31 => wire__crate__api__storage_list_saves_impl(port, ptr, rust_vec_len, data_len),
-        32 => wire__crate__api__storage_list_worlds_impl(port, ptr, rust_vec_len, data_len),
-        33 => wire__crate__api__storage_load_settings_impl(port, ptr, rust_vec_len, data_len),
-        34 => wire__crate__api__storage_load_world_session_impl(port, ptr, rust_vec_len, data_len),
-        35 => wire__crate__api__storage_prepare_bookkeeper_prompt_impl(
+        10 => wire__crate__api__novel_build_play_to_novel_prompt_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        36 => {
+        11 => wire__crate__api__novel_build_pov_context_impl(port, ptr, rust_vec_len, data_len),
+        12 => wire__crate__api__novel_check_chapter_consistency_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        13 => wire__crate__api__novel_check_consistency_impl(port, ptr, rust_vec_len, data_len),
+        14 => wire__crate__api__novel_create_branch_impl(port, ptr, rust_vec_len, data_len),
+        15 => wire__crate__api__novel_create_chapter_impl(port, ptr, rust_vec_len, data_len),
+        16 => wire__crate__api__novel_delete_branch_impl(port, ptr, rust_vec_len, data_len),
+        17 => wire__crate__api__novel_delete_chapter_impl(port, ptr, rust_vec_len, data_len),
+        18 => wire__crate__api__novel_export_book_impl(port, ptr, rust_vec_len, data_len),
+        19 => wire__crate__api__novel_load_workspace_impl(port, ptr, rust_vec_len, data_len),
+        20 => {
+            wire__crate__api__novel_prepare_play_adaptation_impl(port, ptr, rust_vec_len, data_len)
+        }
+        21 => wire__crate__api__novel_prepare_pov_context_impl(port, ptr, rust_vec_len, data_len),
+        22 => wire__crate__api__novel_read_chapter_impl(port, ptr, rust_vec_len, data_len),
+        23 => wire__crate__api__novel_reorder_chapters_impl(port, ptr, rust_vec_len, data_len),
+        24 => wire__crate__api__novel_save_chapter_impl(port, ptr, rust_vec_len, data_len),
+        25 => wire__crate__api__novel_update_book_meta_impl(port, ptr, rust_vec_len, data_len),
+        26 => wire__crate__api__novel_update_branch_impl(port, ptr, rust_vec_len, data_len),
+        27 => wire__crate__api__package_canonize_chat_impl(port, ptr, rust_vec_len, data_len),
+        28 => wire__crate__api__package_export_card_png_impl(port, ptr, rust_vec_len, data_len),
+        29 => wire__crate__api__package_export_world_zip_impl(port, ptr, rust_vec_len, data_len),
+        30 => wire__crate__api__package_import_card_impl(port, ptr, rust_vec_len, data_len),
+        31 => wire__crate__api__package_import_world_zip_impl(port, ptr, rust_vec_len, data_len),
+        32 => {
+            wire__crate__api__play_build_bookkeeper_prompt_impl(port, ptr, rust_vec_len, data_len)
+        }
+        33 => wire__crate__api__play_build_context_impl(port, ptr, rust_vec_len, data_len),
+        34 => wire__crate__api__play_commit_turn_impl(port, ptr, rust_vec_len, data_len),
+        35 => wire__crate__api__play_export_to_canon_impl(port, ptr, rust_vec_len, data_len),
+        36 => wire__crate__api__play_init_card_impl(port, ptr, rust_vec_len, data_len),
+        37 => wire__crate__api__play_init_sandbox_impl(port, ptr, rust_vec_len, data_len),
+        38 => wire__crate__api__play_rollback_impl(port, ptr, rust_vec_len, data_len),
+        39 => wire__crate__api__repack_card_png_impl(port, ptr, rust_vec_len, data_len),
+        40 => {
+            wire__crate__api__storage_commit_narration_only_impl(port, ptr, rust_vec_len, data_len)
+        }
+        41 => wire__crate__api__storage_commit_turn_impl(port, ptr, rust_vec_len, data_len),
+        42 => {
+            wire__crate__api__storage_create_sandbox_world_impl(port, ptr, rust_vec_len, data_len)
+        }
+        43 => wire__crate__api__storage_create_save_impl(port, ptr, rust_vec_len, data_len),
+        44 => wire__crate__api__storage_delete_world_impl(port, ptr, rust_vec_len, data_len),
+        45 => wire__crate__api__storage_init_workspace_impl(port, ptr, rust_vec_len, data_len),
+        46 => wire__crate__api__storage_inspect_world_graph_impl(port, ptr, rust_vec_len, data_len),
+        47 => {
+            wire__crate__api__storage_install_bundled_world_impl(port, ptr, rust_vec_len, data_len)
+        }
+        48 => wire__crate__api__storage_list_saves_impl(port, ptr, rust_vec_len, data_len),
+        49 => wire__crate__api__storage_list_worlds_impl(port, ptr, rust_vec_len, data_len),
+        50 => wire__crate__api__storage_load_settings_impl(port, ptr, rust_vec_len, data_len),
+        51 => wire__crate__api__storage_load_world_session_impl(port, ptr, rust_vec_len, data_len),
+        52 => wire__crate__api__storage_prepare_bookkeeper_prompt_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        53 => {
             wire__crate__api__storage_prepare_turn_context_impl(port, ptr, rust_vec_len, data_len)
         }
-        37 => wire__crate__api__storage_resolve_growth_item_impl(port, ptr, rust_vec_len, data_len),
-        38 => wire__crate__api__storage_rollback_turn_impl(port, ptr, rust_vec_len, data_len),
-        39 => wire__crate__api__storage_save_settings_impl(port, ptr, rust_vec_len, data_len),
-        40 => wire__crate__api__storage_switch_save_impl(port, ptr, rust_vec_len, data_len),
-        41 => wire__crate__api__unpack_card_json_impl(port, ptr, rust_vec_len, data_len),
+        54 => wire__crate__api__storage_resolve_growth_item_impl(port, ptr, rust_vec_len, data_len),
+        55 => wire__crate__api__storage_rollback_turn_impl(port, ptr, rust_vec_len, data_len),
+        56 => wire__crate__api__storage_save_settings_impl(port, ptr, rust_vec_len, data_len),
+        57 => wire__crate__api__storage_switch_save_impl(port, ptr, rust_vec_len, data_len),
+        58 => wire__crate__api__unpack_card_json_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -2276,6 +3064,30 @@ impl flutter_rust_bridge::IntoIntoDart<crate::storage::ModelProfile>
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::novel::NovelExportResult {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.output_path.into_into_dart().into_dart(),
+            self.format.into_into_dart().into_dart(),
+            self.scope.into_into_dart().into_dart(),
+            self.chapter_count.into_into_dart().into_dart(),
+            self.bytes.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::novel::NovelExportResult
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::novel::NovelExportResult>
+    for crate::novel::NovelExportResult
+{
+    fn into_into_dart(self) -> crate::novel::NovelExportResult {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::storage::SaveSlotSummary {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -2318,6 +3130,7 @@ impl flutter_rust_bridge::IntoDart for crate::storage::WorldMeta {
             self.worldline.into_into_dart().into_dart(),
             self.pending_growth_count.into_into_dart().into_dart(),
             self.has_origin_card.into_into_dart().into_dart(),
+            self.novel_chapter_count.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -2404,6 +3217,16 @@ impl SseEncode for i32 {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         serializer.cursor.write_i32::<NativeEndian>(self).unwrap();
+    }
+}
+
+impl SseEncode for Vec<String> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <String>::sse_encode(item, serializer);
+        }
     }
 }
 
@@ -2549,6 +3372,17 @@ impl SseEncode for crate::storage::ModelProfile {
     }
 }
 
+impl SseEncode for crate::novel::NovelExportResult {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.output_path, serializer);
+        <String>::sse_encode(self.format, serializer);
+        <String>::sse_encode(self.scope, serializer);
+        <u32>::sse_encode(self.chapter_count, serializer);
+        <u64>::sse_encode(self.bytes, serializer);
+    }
+}
+
 impl SseEncode for Option<String> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -2652,6 +3486,7 @@ impl SseEncode for crate::storage::WorldMeta {
         <Option<String>>::sse_encode(self.worldline, serializer);
         <u32>::sse_encode(self.pending_growth_count, serializer);
         <bool>::sse_encode(self.has_origin_card, serializer);
+        <u32>::sse_encode(self.novel_chapter_count, serializer);
     }
 }
 

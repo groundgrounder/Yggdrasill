@@ -10,6 +10,7 @@ import '../../l10n/app_localizations.dart';
 import '../../models/play_models.dart';
 import '../../theme/ygg_tokens.dart';
 import '../../theme/ygg_widgets.dart';
+import '../../utils/filename_utils.dart';
 import '../settings/settings_page.dart';
 import '../world_viewer/world_viewer_page.dart';
 import 'canonize_dialog.dart';
@@ -30,6 +31,7 @@ class PlayPage extends StatefulWidget {
     required this.onSettingsUpdated,
     required this.themeMode,
     required this.onToggleTheme,
+    this.modeSwitcher,
     this.initialSession,
     this.initialStreamingText,
   });
@@ -41,6 +43,7 @@ class PlayPage extends StatefulWidget {
   final ValueChanged<AppSettings> onSettingsUpdated;
   final ThemeMode themeMode;
   final VoidCallback onToggleTheme;
+  final Widget? modeSwitcher;
   final WorldSessionBundle? initialSession;
   final String? initialStreamingText;
 
@@ -578,7 +581,11 @@ class _PlayPageState extends State<PlayPage> {
     final session = _session;
     if (session == null) return;
     final ext = asPng ? 'png' : 'zip';
-    final fileName = '${session.title}.$ext';
+    final fileName = sanitizeExportFileName(
+      session.title,
+      ext,
+      fallback: 'yggdrasill_world',
+    );
     final stagePath =
         '${widget.appDataDir}${Platform.pathSeparator}exports${Platform.pathSeparator}${widget.worldId}.$ext';
     try {
@@ -665,20 +672,31 @@ class _PlayPageState extends State<PlayPage> {
       backgroundColor: tokens.canvas,
       appBar: AppBar(
         titleSpacing: 0,
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        title: Row(
           children: <Widget>[
-            Text(
-              session?.title ?? l10n.appTitle,
-              overflow: TextOverflow.ellipsis,
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-            if (subtitleParts.isNotEmpty)
-              Text(
-                subtitleParts.join(' · '),
-                overflow: TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.labelSmall,
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  Text(
+                    session?.title ?? l10n.appTitle,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                  if (subtitleParts.isNotEmpty)
+                    Text(
+                      subtitleParts.join(' · '),
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.labelSmall,
+                    ),
+                ],
               ),
+            ),
+            if (widget.modeSwitcher != null) ...<Widget>[
+              const SizedBox(width: YggSpacing.xs),
+              widget.modeSwitcher!,
+            ],
           ],
         ),
         actions: <Widget>[

@@ -3,6 +3,7 @@ use flutter_rust_bridge::frb;
 use crate::engine;
 use crate::frb_generated::StreamSink;
 use crate::llm;
+use crate::novel;
 use crate::package;
 use crate::storage;
 
@@ -11,6 +12,7 @@ pub use crate::llm::{
     LlmConnectionTestResult, LlmMessage, LlmResponseMode, LlmStreamEvent, LlmStreamEventKind,
     LlmStreamRequest,
 };
+pub use crate::novel::NovelExportResult;
 pub use crate::package::ExportPackageResult;
 pub use crate::storage::{AppSettings, ModelProfile, SaveSlotSummary, WorldMeta};
 
@@ -300,4 +302,228 @@ pub fn package_canonize_chat(
     plan_id: Option<String>,
 ) -> Result<String, String> {
     package::canonize_chat_jsonl(&app_data_dir, &world_id, chat_jsonl_text, apply, plan_id)
+}
+
+// ---------- NovelWriter 写作态 API（全部稿件严格落盘在 files/小说/） ----------
+
+pub fn novel_build_pov_context(
+    files_json: String,
+    anchor_json: String,
+    draft_context_json: String,
+) -> Result<String, String> {
+    engine::build_novel_pov_context(files_json, anchor_json, draft_context_json)
+}
+
+pub fn novel_check_consistency(
+    files_json: String,
+    anchor_json: String,
+    chapter_text: String,
+    options_json: String,
+) -> Result<String, String> {
+    engine::check_novel_consistency(files_json, anchor_json, chapter_text, options_json)
+}
+
+pub fn novel_build_play_to_novel_prompt(
+    files_json: String,
+    play_session_json: String,
+    options_json: String,
+) -> Result<String, String> {
+    engine::build_play_to_novel_prompt(files_json, play_session_json, options_json)
+}
+
+pub fn novel_load_workspace(app_data_dir: String, world_id: String) -> Result<String, String> {
+    novel::load_workspace_json(&app_data_dir, &world_id)
+}
+
+pub fn novel_update_book_meta(
+    app_data_dir: String,
+    world_id: String,
+    book_title: String,
+    author_note: String,
+    default_style: String,
+) -> Result<String, String> {
+    novel::update_book_meta(
+        &app_data_dir,
+        &world_id,
+        book_title,
+        author_note,
+        default_style,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn novel_create_chapter(
+    app_data_dir: String,
+    world_id: String,
+    branch_id: String,
+    title: String,
+    anchor_json: String,
+    initial_content: String,
+    source_save_id: Option<String>,
+    source_from_floor: Option<u32>,
+    source_to_floor: Option<u32>,
+) -> Result<String, String> {
+    novel::create_chapter(
+        &app_data_dir,
+        &world_id,
+        branch_id,
+        title,
+        anchor_json,
+        initial_content,
+        source_save_id,
+        source_from_floor,
+        source_to_floor,
+    )
+}
+
+pub fn novel_read_chapter(
+    app_data_dir: String,
+    world_id: String,
+    chapter_id: String,
+) -> Result<String, String> {
+    novel::read_chapter_json(&app_data_dir, &world_id, &chapter_id)
+}
+
+pub fn novel_save_chapter(
+    app_data_dir: String,
+    world_id: String,
+    chapter_id: String,
+    title: Option<String>,
+    status: Option<String>,
+    anchor_json: Option<String>,
+    content: Option<String>,
+) -> Result<String, String> {
+    novel::save_chapter(
+        &app_data_dir,
+        &world_id,
+        chapter_id,
+        title,
+        status,
+        anchor_json,
+        content,
+    )
+}
+
+pub fn novel_reorder_chapters(
+    app_data_dir: String,
+    world_id: String,
+    branch_id: String,
+    ordered_chapter_ids: Vec<String>,
+) -> Result<String, String> {
+    novel::reorder_chapters(&app_data_dir, &world_id, branch_id, ordered_chapter_ids)
+}
+
+pub fn novel_delete_chapter(
+    app_data_dir: String,
+    world_id: String,
+    chapter_id: String,
+) -> Result<String, String> {
+    novel::delete_chapter(&app_data_dir, &world_id, chapter_id)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn novel_create_branch(
+    app_data_dir: String,
+    world_id: String,
+    title: String,
+    base_worldline_id: Option<String>,
+    base_anchor_time: Option<String>,
+    base_anchor_event_id: Option<String>,
+    premise: String,
+    history_choices_json: String,
+) -> Result<String, String> {
+    novel::create_branch(
+        &app_data_dir,
+        &world_id,
+        title,
+        base_worldline_id,
+        base_anchor_time,
+        base_anchor_event_id,
+        premise,
+        history_choices_json,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn novel_update_branch(
+    app_data_dir: String,
+    world_id: String,
+    branch_id: String,
+    title: String,
+    base_worldline_id: Option<String>,
+    base_anchor_time: Option<String>,
+    base_anchor_event_id: Option<String>,
+    premise: String,
+    history_choices_json: String,
+) -> Result<String, String> {
+    novel::update_branch(
+        &app_data_dir,
+        &world_id,
+        branch_id,
+        title,
+        base_worldline_id,
+        base_anchor_time,
+        base_anchor_event_id,
+        premise,
+        history_choices_json,
+    )
+}
+
+pub fn novel_delete_branch(
+    app_data_dir: String,
+    world_id: String,
+    branch_id: String,
+) -> Result<String, String> {
+    novel::delete_branch(&app_data_dir, &world_id, branch_id)
+}
+
+pub fn novel_prepare_pov_context(
+    app_data_dir: String,
+    world_id: String,
+    chapter_id: String,
+    instruction: String,
+) -> Result<String, String> {
+    novel::prepare_pov_context(&app_data_dir, &world_id, &chapter_id, instruction)
+}
+
+pub fn novel_check_chapter_consistency(
+    app_data_dir: String,
+    world_id: String,
+    chapter_id: String,
+    chapter_text: String,
+) -> Result<String, String> {
+    novel::check_chapter_consistency(&app_data_dir, &world_id, &chapter_id, chapter_text)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn novel_prepare_play_adaptation(
+    app_data_dir: String,
+    world_id: String,
+    save_id: Option<String>,
+    from_floor: Option<u32>,
+    to_floor: Option<u32>,
+    style: String,
+    pov_group_id: Option<String>,
+    target_section_index: Option<u32>,
+) -> Result<String, String> {
+    novel::prepare_play_adaptation(
+        &app_data_dir,
+        &world_id,
+        save_id,
+        from_floor,
+        to_floor,
+        style,
+        pov_group_id,
+        target_section_index,
+    )
+}
+
+pub fn novel_export_book(
+    app_data_dir: String,
+    world_id: String,
+    format: String,
+    scope: String,
+    output_path: String,
+) -> Result<NovelExportResult, String> {
+    novel::export_book(&app_data_dir, &world_id, format, scope, output_path)
 }
