@@ -2985,6 +2985,804 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'操作失败：{detail}'**
   String ideToastOperationError(String detail);
+
+  /// No description provided for @ideSearchShortcutHintMac.
+  ///
+  /// In zh, this message translates to:
+  /// **'⌘P'**
+  String get ideSearchShortcutHintMac;
+
+  /// No description provided for @ideModeCreate.
+  ///
+  /// In zh, this message translates to:
+  /// **'创作'**
+  String get ideModeCreate;
+
+  /// No description provided for @ideModeVisuals.
+  ///
+  /// In zh, this message translates to:
+  /// **'可视化'**
+  String get ideModeVisuals;
+
+  /// No description provided for @ideModePlay.
+  ///
+  /// In zh, this message translates to:
+  /// **'游玩'**
+  String get ideModePlay;
+
+  /// No description provided for @ideModeWrite.
+  ///
+  /// In zh, this message translates to:
+  /// **'写作'**
+  String get ideModeWrite;
+
+  /// No description provided for @ideToggleRightDock.
+  ///
+  /// In zh, this message translates to:
+  /// **'折叠或展开右侧停靠栏'**
+  String get ideToggleRightDock;
+
+  /// No description provided for @ideRightDockVisuals.
+  ///
+  /// In zh, this message translates to:
+  /// **'可视化侧览'**
+  String get ideRightDockVisuals;
+
+  /// No description provided for @ideRightDockTerminal.
+  ///
+  /// In zh, this message translates to:
+  /// **'终端侧栏'**
+  String get ideRightDockTerminal;
+
+  /// No description provided for @ideVisWorldTree.
+  ///
+  /// In zh, this message translates to:
+  /// **'世界主树'**
+  String get ideVisWorldTree;
+
+  /// No description provided for @ideVisRelationGraph.
+  ///
+  /// In zh, this message translates to:
+  /// **'关系图'**
+  String get ideVisRelationGraph;
+
+  /// No description provided for @ideVisCharacterProfiles.
+  ///
+  /// In zh, this message translates to:
+  /// **'角色分期档案'**
+  String get ideVisCharacterProfiles;
+
+  /// No description provided for @ideVisWhatIf.
+  ///
+  /// In zh, this message translates to:
+  /// **'What-If 推演'**
+  String get ideVisWhatIf;
+
+  /// No description provided for @ideVisContextPreview.
+  ///
+  /// In zh, this message translates to:
+  /// **'上下文路由预览'**
+  String get ideVisContextPreview;
+
+  /// No description provided for @ideVisRefresh.
+  ///
+  /// In zh, this message translates to:
+  /// **'刷新视图'**
+  String get ideVisRefresh;
+
+  /// No description provided for @ideVisOpenSource.
+  ///
+  /// In zh, this message translates to:
+  /// **'打开源码'**
+  String get ideVisOpenSource;
+
+  /// No description provided for @ideVisLoading.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在构建世界书可视化数据…'**
+  String get ideVisLoading;
+
+  /// No description provided for @ideVisEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前世界书暂无可展示的数据'**
+  String get ideVisEmpty;
+
+  /// No description provided for @ideVisAllWorldlines.
+  ///
+  /// In zh, this message translates to:
+  /// **'全部世界线'**
+  String get ideVisAllWorldlines;
+
+  /// No description provided for @ideVisSearchEventsHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'搜索事件标题、ID 或参与者…'**
+  String get ideVisSearchEventsHint;
+
+  /// No description provided for @ideVisZoomFitAll.
+  ///
+  /// In zh, this message translates to:
+  /// **'全览适配'**
+  String get ideVisZoomFitAll;
+
+  /// No description provided for @ideVisDensityAuto.
+  ///
+  /// In zh, this message translates to:
+  /// **'自动密度'**
+  String get ideVisDensityAuto;
+
+  /// No description provided for @ideVisDensityMicro.
+  ///
+  /// In zh, this message translates to:
+  /// **'极简点'**
+  String get ideVisDensityMicro;
+
+  /// No description provided for @ideVisDensityCompact.
+  ///
+  /// In zh, this message translates to:
+  /// **'紧凑块'**
+  String get ideVisDensityCompact;
+
+  /// No description provided for @ideVisDensityStandard.
+  ///
+  /// In zh, this message translates to:
+  /// **'标准'**
+  String get ideVisDensityStandard;
+
+  /// No description provided for @ideVisDensityDetail.
+  ///
+  /// In zh, this message translates to:
+  /// **'详情卡'**
+  String get ideVisDensityDetail;
+
+  /// No description provided for @ideVisTreeStats.
+  ///
+  /// In zh, this message translates to:
+  /// **'{nodes} 节点 · {edges} 因果边 · 缩放 {zoom}%'**
+  String ideVisTreeStats(int nodes, int edges, int zoom);
+
+  /// No description provided for @ideVisNodeTimeRange.
+  ///
+  /// In zh, this message translates to:
+  /// **'触发时间窗口'**
+  String get ideVisNodeTimeRange;
+
+  /// No description provided for @ideVisNodeChain.
+  ///
+  /// In zh, this message translates to:
+  /// **'所属事件串'**
+  String get ideVisNodeChain;
+
+  /// No description provided for @ideVisNodeSummary.
+  ///
+  /// In zh, this message translates to:
+  /// **'事件概要'**
+  String get ideVisNodeSummary;
+
+  /// No description provided for @ideVisNodeBranches.
+  ///
+  /// In zh, this message translates to:
+  /// **'事件分支（{count}）'**
+  String ideVisNodeBranches(int count);
+
+  /// No description provided for @ideVisNodeParticipants.
+  ///
+  /// In zh, this message translates to:
+  /// **'核心参与者'**
+  String get ideVisNodeParticipants;
+
+  /// No description provided for @ideVisNodeLocations.
+  ///
+  /// In zh, this message translates to:
+  /// **'发生地点'**
+  String get ideVisNodeLocations;
+
+  /// No description provided for @ideVisNodeUnreachable.
+  ///
+  /// In zh, this message translates to:
+  /// **'按乐观假设不可达'**
+  String get ideVisNodeUnreachable;
+
+  /// No description provided for @ideVisNodeDefaultBranch.
+  ///
+  /// In zh, this message translates to:
+  /// **'默认'**
+  String get ideVisNodeDefaultBranch;
+
+  /// No description provided for @ideVisSelectNodePrompt.
+  ///
+  /// In zh, this message translates to:
+  /// **'点击画布中的任意节点查看详情与源码位置'**
+  String get ideVisSelectNodePrompt;
+
+  /// No description provided for @ideVisRelSearchHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'搜索角色、势力、事件或地点…'**
+  String get ideVisRelSearchHint;
+
+  /// No description provided for @ideVisRelFilterAll.
+  ///
+  /// In zh, this message translates to:
+  /// **'全部关系'**
+  String get ideVisRelFilterAll;
+
+  /// No description provided for @ideVisRelFilterCharacter.
+  ///
+  /// In zh, this message translates to:
+  /// **'角色关系'**
+  String get ideVisRelFilterCharacter;
+
+  /// No description provided for @ideVisRelFilterCoOccur.
+  ///
+  /// In zh, this message translates to:
+  /// **'同场共现'**
+  String get ideVisRelFilterCoOccur;
+
+  /// No description provided for @ideVisRelFilterEvent.
+  ///
+  /// In zh, this message translates to:
+  /// **'事件参与'**
+  String get ideVisRelFilterEvent;
+
+  /// No description provided for @ideVisRelFilterAffiliation.
+  ///
+  /// In zh, this message translates to:
+  /// **'势力与地点'**
+  String get ideVisRelFilterAffiliation;
+
+  /// No description provided for @ideVisRelTypeGroup.
+  ///
+  /// In zh, this message translates to:
+  /// **'角色组'**
+  String get ideVisRelTypeGroup;
+
+  /// No description provided for @ideVisRelTypeFaction.
+  ///
+  /// In zh, this message translates to:
+  /// **'势力'**
+  String get ideVisRelTypeFaction;
+
+  /// No description provided for @ideVisRelTypeEvent.
+  ///
+  /// In zh, this message translates to:
+  /// **'核心事件'**
+  String get ideVisRelTypeEvent;
+
+  /// No description provided for @ideVisRelTypeLocation.
+  ///
+  /// In zh, this message translates to:
+  /// **'地点'**
+  String get ideVisRelTypeLocation;
+
+  /// No description provided for @ideVisRelFocusHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'聚焦：{name}（{count} 条一跳邻接）'**
+  String ideVisRelFocusHint(String name, int count);
+
+  /// No description provided for @ideVisRelClearFocus.
+  ///
+  /// In zh, this message translates to:
+  /// **'取消聚焦'**
+  String get ideVisRelClearFocus;
+
+  /// No description provided for @ideVisRelNeighborsTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'关联边清单'**
+  String get ideVisRelNeighborsTitle;
+
+  /// No description provided for @ideVisCharSearchHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'搜索角色组名称、别名或分类…'**
+  String get ideVisCharSearchHint;
+
+  /// No description provided for @ideVisCharPeriodCount.
+  ///
+  /// In zh, this message translates to:
+  /// **'{count} 个分期'**
+  String ideVisCharPeriodCount(int count);
+
+  /// No description provided for @ideVisCharGroupBasicTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'组级基本信息（全分期继承基线）'**
+  String get ideVisCharGroupBasicTitle;
+
+  /// No description provided for @ideVisCharVersionsTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'角色版本'**
+  String get ideVisCharVersionsTitle;
+
+  /// No description provided for @ideVisCharTimelineTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'分期档案时间轴'**
+  String get ideVisCharTimelineTitle;
+
+  /// No description provided for @ideVisCharDefaultBadge.
+  ///
+  /// In zh, this message translates to:
+  /// **'默认分期'**
+  String get ideVisCharDefaultBadge;
+
+  /// No description provided for @ideVisCharOverrideBadge.
+  ///
+  /// In zh, this message translates to:
+  /// **'分期覆写'**
+  String get ideVisCharOverrideBadge;
+
+  /// No description provided for @ideVisCharConditionLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'适用条件'**
+  String get ideVisCharConditionLabel;
+
+  /// No description provided for @ideVisCharEffectiveFieldsTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'合并后有效档案字段'**
+  String get ideVisCharEffectiveFieldsTitle;
+
+  /// No description provided for @ideVisCharDeltaTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'相对前期增量变化'**
+  String get ideVisCharDeltaTitle;
+
+  /// No description provided for @ideVisCharDeltaEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'相对前期无字段变化'**
+  String get ideVisCharDeltaEmpty;
+
+  /// No description provided for @ideVisCharDeltaAdded.
+  ///
+  /// In zh, this message translates to:
+  /// **'新增'**
+  String get ideVisCharDeltaAdded;
+
+  /// No description provided for @ideVisCharDeltaChanged.
+  ///
+  /// In zh, this message translates to:
+  /// **'变更'**
+  String get ideVisCharDeltaChanged;
+
+  /// No description provided for @ideVisCharDeltaRemoved.
+  ///
+  /// In zh, this message translates to:
+  /// **'移除'**
+  String get ideVisCharDeltaRemoved;
+
+  /// No description provided for @ideVisCharAbilitiesTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'能力继承清单'**
+  String get ideVisCharAbilitiesTitle;
+
+  /// No description provided for @ideVisCharImpressionTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'角色印象锚点'**
+  String get ideVisCharImpressionTitle;
+
+  /// No description provided for @ideVisWhatIfControlTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'推演参数配置'**
+  String get ideVisWhatIfControlTitle;
+
+  /// No description provided for @ideVisWhatIfWorldline.
+  ///
+  /// In zh, this message translates to:
+  /// **'世界线'**
+  String get ideVisWhatIfWorldline;
+
+  /// No description provided for @ideVisWhatIfPlan.
+  ///
+  /// In zh, this message translates to:
+  /// **'开局方案'**
+  String get ideVisWhatIfPlan;
+
+  /// No description provided for @ideVisWhatIfPlanDefault.
+  ///
+  /// In zh, this message translates to:
+  /// **'默认（不指定方案）'**
+  String get ideVisWhatIfPlanDefault;
+
+  /// No description provided for @ideVisWhatIfExcluded.
+  ///
+  /// In zh, this message translates to:
+  /// **'排除事件（设为未发生）'**
+  String get ideVisWhatIfExcluded;
+
+  /// No description provided for @ideVisWhatIfBranches.
+  ///
+  /// In zh, this message translates to:
+  /// **'指定分支覆写'**
+  String get ideVisWhatIfBranches;
+
+  /// No description provided for @ideVisWhatIfBranchAdd.
+  ///
+  /// In zh, this message translates to:
+  /// **'添加分支覆写'**
+  String get ideVisWhatIfBranchAdd;
+
+  /// No description provided for @ideVisWhatIfDisabledGroups.
+  ///
+  /// In zh, this message translates to:
+  /// **'停用角色组'**
+  String get ideVisWhatIfDisabledGroups;
+
+  /// No description provided for @ideVisWhatIfRun.
+  ///
+  /// In zh, this message translates to:
+  /// **'运行推演'**
+  String get ideVisWhatIfRun;
+
+  /// No description provided for @ideVisWhatIfReset.
+  ///
+  /// In zh, this message translates to:
+  /// **'重置参数'**
+  String get ideVisWhatIfReset;
+
+  /// No description provided for @ideVisWhatIfAxisEnd.
+  ///
+  /// In zh, this message translates to:
+  /// **'时间轴封卷终点：{end}'**
+  String ideVisWhatIfAxisEnd(String end);
+
+  /// No description provided for @ideVisWhatIfStatRemoved.
+  ///
+  /// In zh, this message translates to:
+  /// **'未发生 {count}'**
+  String ideVisWhatIfStatRemoved(int count);
+
+  /// No description provided for @ideVisWhatIfStatAdded.
+  ///
+  /// In zh, this message translates to:
+  /// **'新发生 {count}'**
+  String ideVisWhatIfStatAdded(int count);
+
+  /// No description provided for @ideVisWhatIfStatBranch.
+  ///
+  /// In zh, this message translates to:
+  /// **'分支改道 {count}'**
+  String ideVisWhatIfStatBranch(int count);
+
+  /// No description provided for @ideVisWhatIfStatStopped.
+  ///
+  /// In zh, this message translates to:
+  /// **'停滞串 {count}'**
+  String ideVisWhatIfStatStopped(int count);
+
+  /// No description provided for @ideVisWhatIfStatChars.
+  ///
+  /// In zh, this message translates to:
+  /// **'受影响角色 {count}'**
+  String ideVisWhatIfStatChars(int count);
+
+  /// No description provided for @ideVisWhatIfNoDiff.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前推演与默认时间轴完全一致，请尝试排除事件、改选分支或停用角色组后再次运行。'**
+  String get ideVisWhatIfNoDiff;
+
+  /// No description provided for @ideVisWhatIfSectionRemoved.
+  ///
+  /// In zh, this message translates to:
+  /// **'默认发生 · 推演未发生'**
+  String get ideVisWhatIfSectionRemoved;
+
+  /// No description provided for @ideVisWhatIfSectionAdded.
+  ///
+  /// In zh, this message translates to:
+  /// **'推演新发生事件'**
+  String get ideVisWhatIfSectionAdded;
+
+  /// No description provided for @ideVisWhatIfSectionBranch.
+  ///
+  /// In zh, this message translates to:
+  /// **'事件分支改变'**
+  String get ideVisWhatIfSectionBranch;
+
+  /// No description provided for @ideVisWhatIfSectionStopped.
+  ///
+  /// In zh, this message translates to:
+  /// **'停滞的事件串'**
+  String get ideVisWhatIfSectionStopped;
+
+  /// No description provided for @ideVisWhatIfSectionChars.
+  ///
+  /// In zh, this message translates to:
+  /// **'受影响角色'**
+  String get ideVisWhatIfSectionChars;
+
+  /// No description provided for @ideVisWhatIfSectionAnomalies.
+  ///
+  /// In zh, this message translates to:
+  /// **'推演异常诊断'**
+  String get ideVisWhatIfSectionAnomalies;
+
+  /// No description provided for @ideVisCtxControlTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'路由模拟参数'**
+  String get ideVisCtxControlTitle;
+
+  /// No description provided for @ideVisCtxTimeAnchor.
+  ///
+  /// In zh, this message translates to:
+  /// **'时间锚点（留空取默认）'**
+  String get ideVisCtxTimeAnchor;
+
+  /// No description provided for @ideVisCtxTimeHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'例如：汉末0184年02月01日'**
+  String get ideVisCtxTimeHint;
+
+  /// No description provided for @ideVisCtxLocation.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前地标'**
+  String get ideVisCtxLocation;
+
+  /// No description provided for @ideVisCtxLocationAuto.
+  ///
+  /// In zh, this message translates to:
+  /// **'自动（默认开局地点）'**
+  String get ideVisCtxLocationAuto;
+
+  /// No description provided for @ideVisCtxPresentGroups.
+  ///
+  /// In zh, this message translates to:
+  /// **'在场角色组'**
+  String get ideVisCtxPresentGroups;
+
+  /// No description provided for @ideVisCtxInputLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'模拟玩家输入文本'**
+  String get ideVisCtxInputLabel;
+
+  /// No description provided for @ideVisCtxInputHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'输入一段对话或行动以触发关键词与实体提及路由…'**
+  String get ideVisCtxInputHint;
+
+  /// No description provided for @ideVisCtxBookkeeping.
+  ///
+  /// In zh, this message translates to:
+  /// **'叠加后台记账指令块'**
+  String get ideVisCtxBookkeeping;
+
+  /// No description provided for @ideVisCtxRun.
+  ///
+  /// In zh, this message translates to:
+  /// **'实时路由预览'**
+  String get ideVisCtxRun;
+
+  /// No description provided for @ideVisCtxTotalChars.
+  ///
+  /// In zh, this message translates to:
+  /// **'总渲染字符：{count}'**
+  String ideVisCtxTotalChars(int count);
+
+  /// No description provided for @ideVisCtxSectionsTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'各 <标签> 块字符占比'**
+  String get ideVisCtxSectionsTitle;
+
+  /// No description provided for @ideVisCtxHitsTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'命中事件、角色与条目明细'**
+  String get ideVisCtxHitsTitle;
+
+  /// No description provided for @ideVisCtxHitExperienced.
+  ///
+  /// In zh, this message translates to:
+  /// **'已发生经历'**
+  String get ideVisCtxHitExperienced;
+
+  /// No description provided for @ideVisCtxHitCandidates.
+  ///
+  /// In zh, this message translates to:
+  /// **'候选事件'**
+  String get ideVisCtxHitCandidates;
+
+  /// No description provided for @ideVisCtxHitCharacters.
+  ///
+  /// In zh, this message translates to:
+  /// **'在场角色'**
+  String get ideVisCtxHitCharacters;
+
+  /// No description provided for @ideVisCtxHitEntries.
+  ///
+  /// In zh, this message translates to:
+  /// **'命中条目'**
+  String get ideVisCtxHitEntries;
+
+  /// No description provided for @ideVisCtxRenderedTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'完整渲染上下文正文'**
+  String get ideVisCtxRenderedTitle;
+
+  /// No description provided for @ideVisCtxCopy.
+  ///
+  /// In zh, this message translates to:
+  /// **'复制正文'**
+  String get ideVisCtxCopy;
+
+  /// No description provided for @ideVisCtxCopiedToast.
+  ///
+  /// In zh, this message translates to:
+  /// **'已复制完整渲染上下文至剪贴板'**
+  String get ideVisCtxCopiedToast;
+
+  /// No description provided for @ideTabTerminal.
+  ///
+  /// In zh, this message translates to:
+  /// **'终端'**
+  String get ideTabTerminal;
+
+  /// No description provided for @ideTerminalNew.
+  ///
+  /// In zh, this message translates to:
+  /// **'新建终端'**
+  String get ideTerminalNew;
+
+  /// No description provided for @ideTerminalClose.
+  ///
+  /// In zh, this message translates to:
+  /// **'关闭终端'**
+  String get ideTerminalClose;
+
+  /// No description provided for @ideTerminalDockToRight.
+  ///
+  /// In zh, this message translates to:
+  /// **'停靠至右侧栏'**
+  String get ideTerminalDockToRight;
+
+  /// No description provided for @ideTerminalDockToBottom.
+  ///
+  /// In zh, this message translates to:
+  /// **'停靠至底区'**
+  String get ideTerminalDockToBottom;
+
+  /// No description provided for @ideTerminalEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'尚未启动内置终端，点击「新建终端」在项目根目录开启 Shell 会话。'**
+  String get ideTerminalEmpty;
+
+  /// No description provided for @ideTerminalRunning.
+  ///
+  /// In zh, this message translates to:
+  /// **'运行中'**
+  String get ideTerminalRunning;
+
+  /// No description provided for @ideTerminalExited.
+  ///
+  /// In zh, this message translates to:
+  /// **'已退出（{code}）'**
+  String ideTerminalExited(int code);
+
+  /// No description provided for @ideTerminalSessionTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'终端 {index}'**
+  String ideTerminalSessionTitle(int index);
+
+  /// No description provided for @ideTerminalSentDiagToast.
+  ///
+  /// In zh, this message translates to:
+  /// **'已将诊断发送至内置终端：{rule}'**
+  String ideTerminalSentDiagToast(String rule);
+
+  /// No description provided for @idePlayHotReload.
+  ///
+  /// In zh, this message translates to:
+  /// **'热重载最新世界书'**
+  String get idePlayHotReload;
+
+  /// No description provided for @idePlayReloadedToast.
+  ///
+  /// In zh, this message translates to:
+  /// **'已热重载最新磁盘世界书（{count} 份文件）'**
+  String idePlayReloadedToast(int count);
+
+  /// No description provided for @idePlayBackToSource.
+  ///
+  /// In zh, this message translates to:
+  /// **'返回源码编辑'**
+  String get idePlayBackToSource;
+
+  /// No description provided for @idePlayLocalBanner.
+  ///
+  /// In zh, this message translates to:
+  /// **'本地项目隔离试玩 · 存档存于应用数据目录，不污染本地世界书'**
+  String get idePlayLocalBanner;
+
+  /// No description provided for @ideWriteLocalBanner.
+  ///
+  /// In zh, this message translates to:
+  /// **'直连本地项目 小说/ 目录 · 与 世界书/ 严格隔离'**
+  String get ideWriteLocalBanner;
+
+  /// No description provided for @ideLocalModePreparing.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在加载本地项目三态工作区…'**
+  String get ideLocalModePreparing;
+
+  /// No description provided for @ideCmdOpenWorldTree.
+  ///
+  /// In zh, this message translates to:
+  /// **'打开可视化：世界主树全景'**
+  String get ideCmdOpenWorldTree;
+
+  /// No description provided for @ideCmdOpenRelationGraph.
+  ///
+  /// In zh, this message translates to:
+  /// **'打开可视化：关系图画布'**
+  String get ideCmdOpenRelationGraph;
+
+  /// No description provided for @ideCmdOpenCharacterProfiles.
+  ///
+  /// In zh, this message translates to:
+  /// **'打开可视化：角色分期档案'**
+  String get ideCmdOpenCharacterProfiles;
+
+  /// No description provided for @ideCmdOpenWhatIf.
+  ///
+  /// In zh, this message translates to:
+  /// **'打开可视化：What-If 多世界线推演'**
+  String get ideCmdOpenWhatIf;
+
+  /// No description provided for @ideCmdOpenContextPreview.
+  ///
+  /// In zh, this message translates to:
+  /// **'打开可视化：动态上下文路由预览'**
+  String get ideCmdOpenContextPreview;
+
+  /// No description provided for @ideCmdNewTerminal.
+  ///
+  /// In zh, this message translates to:
+  /// **'终端：新建内置终端会话'**
+  String get ideCmdNewTerminal;
+
+  /// No description provided for @ideCmdToggleTerminalDock.
+  ///
+  /// In zh, this message translates to:
+  /// **'终端：切换底区 / 右区停靠'**
+  String get ideCmdToggleTerminalDock;
+
+  /// No description provided for @ideCmdSwitchPlay.
+  ///
+  /// In zh, this message translates to:
+  /// **'切换模式：桌面试玩态'**
+  String get ideCmdSwitchPlay;
+
+  /// No description provided for @ideCmdSwitchWrite.
+  ///
+  /// In zh, this message translates to:
+  /// **'切换模式：NovelWriter 写作态'**
+  String get ideCmdSwitchWrite;
+
+  /// No description provided for @ideCmdHotReloadWorldbook.
+  ///
+  /// In zh, this message translates to:
+  /// **'游玩：热重载最新世界书'**
+  String get ideCmdHotReloadWorldbook;
 }
 
 class _AppLocalizationsDelegate

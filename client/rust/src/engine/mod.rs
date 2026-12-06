@@ -390,3 +390,15 @@ pub fn ide_parse_entity_form(
 pub fn ide_serialize_entity_form(file_path: String, form_json: String) -> Result<String, String> {
     invoke("ideSerializeEntityForm", vec![file_path, form_json])
 }
+
+pub fn ide_build_world_visuals(files_json: String, options_json: String) -> Result<String, String> {
+    invoke("ideBuildWorldVisuals", vec![files_json, options_json])
+}
+
+pub fn ide_run_what_if(files_json: String, options_json: String) -> Result<String, String> {
+    invoke("ideRunWhatIf", vec![files_json, options_json])
+}
+
+pub fn ide_preview_context(files_json: String, options_json: String) -> Result<String, String> {
+    invoke("idePreviewContext", vec![files_json, options_json])
+}

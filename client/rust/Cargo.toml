@@ -31,5 +31,11 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"
 [target.'cfg(any(target_os = "android", target_os = "ios"))'.dependencies]
 rquickjs = { version = "0.15", features = ["bindgen"] }
 
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+portable-pty = "0.9"
+
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(frb_expand)'] }
+
+[profile.release]
+strip = "none"

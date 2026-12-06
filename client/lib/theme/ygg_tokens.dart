@@ -243,6 +243,19 @@ class YggThemeTokens extends ThemeExtension<YggThemeTokens> {
   }
 }
 
+/// 等宽字体跨平台回退链（确保中英混排代码、路径、日期与终端零缺字）。
+const List<String> kYggMonoFontFallback = <String>[
+  'SF Mono',
+  'Consolas',
+  'PingFang SC',
+  'Hiragino Sans GB',
+  'Microsoft YaHei',
+  'Noto Sans CJK SC',
+  'YggSans',
+  'monospace',
+  'sans-serif',
+];
+
 extension YggThemeContextX on BuildContext {
   YggThemeTokens get yggTokens {
     final ext = Theme.of(this).extension<YggThemeTokens>();

@@ -894,3 +894,134 @@ pub fn workspace_import_card_into_dir(card_path: &str, target_dir: &str) -> Resu
     }))
     .map_err(|e| format!("序列化导入结果失败：{e}"))
 }
+
+/// 为本地桌面 IDE 项目准备或热重载专属试玩/写作桥接会话：
+/// - 全部存档与试玩运行时文件隔离保存在 `<app_data_dir>/local_play_sessions/<root_hash>/` 下，
+///   严禁向用户本地项目 `世界书/` 写任何临时存档或热生长垃圾文件；
+/// - 同步写入 `binding.json` 使 NovelWriter 直接读写 `<root_path>/小说/` 与实时读取 `<root_path>/世界书/`；
+/// - 当 `reload_worldbook == true` 时从磁盘重新读取最新世界书并热更新当前试玩会话。
+pub fn workspace_prepare_local_play_session(
+    app_data_dir: &str,
+    root_path: &str,
+    reload_worldbook: bool,
+) -> Result<String, String> {
+    if app_data_dir.trim().is_empty() {
+        return Err("app_data_dir 不能为空".to_string());
+    }
+    let canonical_root = resolve_project_root(root_path)?;
+    let root_str = canonical_root.to_string_lossy().to_string();
+    let root_hash = sha256_bytes_hex(root_str.as_bytes())[..16].to_string();
+    let world_id = format!("{}{}", storage::LOCAL_WORLD_ID_PREFIX, root_hash);
+    let session_dir = storage::world_dir(app_data_dir, &world_id)?;
+
+    fs::create_dir_all(session_dir.join("files"))
+        .map_err(|e| format!("创建本地试玩会话目录失败：{e}"))?;
+    fs::create_dir_all(session_dir.join("saves"))
+        .map_err(|e| format!("创建本地试玩存档目录失败：{e}"))?;
+
+    // 写入本地项目绑定元信息，供 NovelWriter 直连 <root_path>/小说/ 与实时世界书
+    let binding = json!({
+        "root_path": root_str,
+        "world_id": world_id,
+        "updated_at": storage::now_iso_utc(),
+    });
+    fs::write(
+        session_dir.join("binding.json"),
+        format!(
+            "{}\n",
+            serde_json::to_string_pretty(&binding).unwrap_or_else(|_| binding.to_string())
+        ),
+    )
+    .map_err(|e| format!("写入本地会话绑定文件失败：{e}"))?;
+
+    // 从本地项目磁盘实时读取受管世界书（剔除 小说/ 与 外观/）并同步至隔离试玩快照目录
+    let snapshot = scan_managed_workspace(&canonical_root)?;
+    let engine_files = engine_files_subset(&snapshot.text_files);
+    if engine_files.is_empty() {
+        return Err("本地项目未检测到世界书文件，无法启动试玩会话".to_string());
+    }
+    storage::sync_engine_files_to_disk(&session_dir.join("files"), &engine_files)?;
+
+    let title = infer_project_title(&canonical_root, &snapshot.text_files);
+    let meta_path = session_dir.join("meta.json");
+    let now = storage::now_iso_utc();
+
+    if !meta_path.is_file() {
+        let save_id = "save-1".to_string();
+        let save = storage::build_initial_save_from_files(
+            &engine_files,
+            &title,
+            &save_id,
+            "本地试玩存档",
+            true,
+        )?;
+        storage::write_save_data(&session_dir, &save)?;
+
+        let mut meta = storage::WorldMeta {
+            id: world_id.clone(),
+            title: title.clone(),
+            subtitle: format!("本地项目 · {}", engine_files.len()),
+            source_type: "local_ide".to_string(),
+            cover_path: None,
+            created_at: now.clone(),
+            updated_at: now,
+            active_save_id: save_id,
+            current_floor: 0,
+            current_time: String::new(),
+            current_location: String::new(),
+            worldline: None,
+            pending_growth_count: 0,
+            has_origin_card: false,
+            novel_chapter_count: storage::count_novel_chapters(&session_dir),
+        };
+        storage::update_meta_from_save(&mut meta, &save);
+        storage::write_world_meta(&session_dir, &meta)?;
+    } else if reload_worldbook {
+        let mut meta = storage::read_world_meta(&session_dir)?;
+        meta.title = title.clone();
+        meta.subtitle = format!("本地项目 · {}", engine_files.len());
+
+        let active_save_id = meta.active_save_id.clone();
+        let existing_save = storage::read_save_data(&session_dir, &active_save_id);
+        let fresh_save = storage::build_initial_save_from_files(
+            &engine_files,
+            &title,
+            &active_save_id,
+            "本地试玩存档",
+            true,
+        )?;
+
+        match existing_save {
+            Ok(mut save) if save.floors.len() > 1 => {
+                // 已有推进楼层时保留既有楼层进度，同步最新世界书文件映射与标题供下一回合热路由
+                if let Some(obj) = save.session.as_object_mut() {
+                    obj.insert("title".to_string(), Value::String(title.clone()));
+                }
+                save.updated_at = now;
+                storage::write_save_data(&session_dir, &save)?;
+                storage::update_meta_from_save(&mut meta, &save);
+            }
+            _ => {
+                // 初始 0 楼或损坏时用最新编译世界书完全刷新开局状态与开场白
+                storage::write_save_data(&session_dir, &fresh_save)?;
+                storage::update_meta_from_save(&mut meta, &fresh_save);
+            }
+        }
+        storage::write_world_meta(&session_dir, &meta)?;
+    }
+
+    let session_json_str = storage::load_world_session_json(app_data_dir, &world_id)?;
+    let session_val: Value = serde_json::from_str(&session_json_str).unwrap_or_else(|_| json!({}));
+
+    serde_json::to_string(&json!({
+        "ok": true,
+        "worldId": world_id,
+        "rootPath": root_str,
+        "sessionDir": session_dir.to_string_lossy().to_string(),
+        "title": title,
+        "reloaded": reload_worldbook,
+        "fileCount": engine_files.len(),
+        "session": session_val,
+    }))
+    .map_err(|e| format!("序列化本地试玩会话结果失败：{e}"))
+}

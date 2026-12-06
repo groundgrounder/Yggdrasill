@@ -19,6 +19,7 @@ dependencies:
   flutter_rust_bridge: 2.13.0
   path_provider: ^2.1.6
   file_picker: ^13.4.1
+  xterm: ^4.0.0
 
 dev_dependencies:
   flutter_test:

@@ -38,6 +38,7 @@ class NovelPage extends StatefulWidget {
     this.modeSwitcher,
     this.initialWorkspace,
     this.initialGraph,
+    this.embeddedInIde = false,
   });
 
   final YggEngineGateway gateway;
@@ -50,6 +51,7 @@ class NovelPage extends StatefulWidget {
   final Widget? modeSwitcher;
   final NovelWorkspaceModel? initialWorkspace;
   final WorldGraphModel? initialGraph;
+  final bool embeddedInIde;
 
   @override
   State<NovelPage> createState() => _NovelPageState();
@@ -839,7 +841,8 @@ class _NovelPageState extends State<NovelPage> {
           ? Drawer(width: 304, child: _buildDrawerContent())
           : null,
       appBar: AppBar(
-        titleSpacing: 0,
+        automaticallyImplyLeading: !widget.embeddedInIde,
+        titleSpacing: widget.embeddedInIde ? 14 : 0,
         leading: (!isWide && ws != null)
             ? IconButton(
                 key: const Key('novel-open-drawer-button'),
@@ -878,7 +881,7 @@ class _NovelPageState extends State<NovelPage> {
                 color: _previewMode ? tokens.accentForest : tokens.inkPrimary,
               ),
             ),
-          if (Navigator.of(context).canPop())
+          if (!widget.embeddedInIde && Navigator.of(context).canPop())
             IconButton(
               key: const Key('novel-back-to-library-button'),
               tooltip: l10n.libraryTitle,

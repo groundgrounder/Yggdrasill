@@ -4,9 +4,9 @@ import '../../l10n/app_localizations.dart';
 import '../../models/ide_models.dart';
 import '../../theme/ygg_tokens.dart';
 
-enum IdeBottomTab { diagnostics, toolOutput }
+enum IdeBottomTab { diagnostics, toolOutput, terminal }
 
-/// 底部可折叠面板：支持「诊断分组面板」（预留 4B 发往终端槽位）与「工具输出 / Diff 摘要」。
+/// 底部可折叠面板：支持「诊断分组面板」（含发往终端）、「工具输出 / Diff 摘要」与底区停靠的「内置多终端」。
 class IdeBottomPanel extends StatefulWidget {
   const IdeBottomPanel({
     super.key,
@@ -20,6 +20,9 @@ class IdeBottomPanel extends StatefulWidget {
     required this.onClearToolRun,
     required this.onCollapse,
     this.onSendToTerminal,
+    this.showTerminalTab = false,
+    this.terminalCount = 0,
+    this.terminalChild,
   });
 
   final IdeBottomTab activeTab;
@@ -32,8 +35,11 @@ class IdeBottomPanel extends StatefulWidget {
   final VoidCallback onClearToolRun;
   final VoidCallback onCollapse;
 
-  /// 为第 4B 波内置多终端预留的「发往终端」接口槽位。
+  /// 诊断一键发往内置终端回调。
   final ValueChanged<IdeDiagnostic>? onSendToTerminal;
+  final bool showTerminalTab;
+  final int terminalCount;
+  final Widget? terminalChild;
 
   @override
   State<IdeBottomPanel> createState() => _IdeBottomPanelState();
@@ -146,6 +152,17 @@ class _IdeBottomPanelState extends State<IdeBottomPanel> {
                       : '${l10n.ideTabToolOutput} (${widget.toolRun!.diffs.length})',
                   onTap: () => widget.onTabChanged(IdeBottomTab.toolOutput),
                 ),
+                if (widget.showTerminalTab) ...<Widget>[
+                  const SizedBox(width: 4),
+                  _BottomTabButton(
+                    buttonKey: const Key('ide-bottom-tab-terminal'),
+                    selected: widget.activeTab == IdeBottomTab.terminal,
+                    label: widget.terminalCount > 0
+                        ? '${l10n.ideTabTerminal} (${widget.terminalCount})'
+                        : l10n.ideTabTerminal,
+                    onTap: () => widget.onTabChanged(IdeBottomTab.terminal),
+                  ),
+                ],
                 const Spacer(),
                 if (widget.activeTab == IdeBottomTab.diagnostics) ...<Widget>[
                   _FilterChip(
@@ -259,6 +276,9 @@ class _IdeBottomPanelState extends State<IdeBottomPanel> {
           Expanded(
             child: widget.activeTab == IdeBottomTab.diagnostics
                 ? _buildDiagnosticsList(context, l10n, tokens)
+                : widget.activeTab == IdeBottomTab.terminal &&
+                      widget.terminalChild != null
+                ? widget.terminalChild!
                 : _buildToolOutputView(context, l10n, tokens),
           ),
         ],
@@ -357,6 +377,7 @@ class _IdeBottomPanelState extends State<IdeBottomPanel> {
                         style: Theme.of(context).textTheme.labelSmall?.copyWith(
                           color: tokens.inkTertiary,
                           fontFamily: 'Menlo',
+                          fontFamilyFallback: kYggMonoFontFallback,
                           fontSize: 10.5,
                         ),
                       ),
@@ -366,12 +387,14 @@ class _IdeBottomPanelState extends State<IdeBottomPanel> {
                         style: Theme.of(context).textTheme.labelSmall?.copyWith(
                           color: tokens.inkSecondary,
                           fontFamily: 'Menlo',
+                          fontFamilyFallback: kYggMonoFontFallback,
                           fontSize: 10.5,
                         ),
                       ),
                       if (widget.onSendToTerminal != null) ...<Widget>[
                         const SizedBox(width: 6),
                         IconButton(
+                          key: Key('ide-diag-send-term-${d.id}'),
                           tooltip: l10n.ideDiagSendToTerminal,
                           padding: EdgeInsets.zero,
                           constraints: const BoxConstraints(
@@ -575,6 +598,7 @@ class _IdeBottomPanelState extends State<IdeBottomPanel> {
                                     ?.copyWith(
                                       color: tokens.inkPrimary,
                                       fontFamily: 'Menlo',
+                                      fontFamilyFallback: kYggMonoFontFallback,
                                       fontSize: 12,
                                     ),
                               ),

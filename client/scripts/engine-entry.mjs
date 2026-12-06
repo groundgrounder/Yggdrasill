@@ -6,6 +6,7 @@ import {
   DECLARATION_FILES,
   DEFAULT_PLAY_TEMPLATES,
   DEFAULT_SANDBOX_FILES,
+  DEFAULT_TAGS,
   EVENT_FIELDS,
   FIXED_ROOTS,
   GROUP_FIELDS,
@@ -22,12 +23,15 @@ import {
   buildPlayBookkeeperPrompt,
   buildPlayContext,
   buildReferenceIndex,
+  chainStructure,
   checkWorldbookCore,
   commitPlayTurn,
   compileWorldbook,
+  conditionReferences,
   createCalendar,
   createProtocol,
   createRouter,
+  deepEqual,
   detectKind,
   exportPlayToCanon,
   extractChatSession,
@@ -35,6 +39,7 @@ import {
   formatWorldbookCore,
   formatYamlText,
   groupDisplayName,
+  hasGroupBasicInfo,
   initCardSession,
   initSandboxSession,
   inspectPlayCast,
@@ -45,6 +50,7 @@ import {
   readSettings,
   recognizeWorldbookFile,
   renderContext,
+  resolveEffectiveInitialAbility,
   resolveEffectiveProfile,
   resolveLocationChain,
   rollbackPlaySession,
@@ -3747,6 +3753,1104 @@ async function ideSerializeEntityForm(filePath, formJson) {
   });
 }
 
+function formatConditionReadable(condition) {
+  if (!condition) return '';
+  if (typeof condition === 'string') return condition.trim();
+  if (typeof condition !== 'object') return String(condition);
+  try {
+    return stringifyYaml(condition).trim().replace(/\n+/gu, ' · ').slice(0, 220);
+  } catch {
+    return summarizeValue(condition).slice(0, 220);
+  }
+}
+
+function computeProfileDelta(prevBasic, currBasic, prevAbility, currAbility) {
+  const deltas = [];
+  const pBasic = prevBasic && typeof prevBasic === 'object' ? prevBasic : {};
+  const cBasic = currBasic && typeof currBasic === 'object' ? currBasic : {};
+  const keys = [...new Set([...Object.keys(pBasic), ...Object.keys(cBasic)])];
+  for (const key of keys) {
+    const hasPrev = Object.prototype.hasOwnProperty.call(pBasic, key);
+    const hasCurr = Object.prototype.hasOwnProperty.call(cBasic, key);
+    if (!hasPrev && hasCurr) {
+      deltas.push({
+        field: key,
+        kind: 'added',
+        before: '',
+        after: summarizeValue(cBasic[key]),
+      });
+    } else if (hasPrev && !hasCurr) {
+      deltas.push({
+        field: key,
+        kind: 'removed',
+        before: summarizeValue(pBasic[key]),
+        after: '',
+      });
+    } else if (!deepEqual(pBasic[key], cBasic[key])) {
+      deltas.push({
+        field: key,
+        kind: 'changed',
+        before: summarizeValue(pBasic[key]),
+        after: summarizeValue(cBasic[key]),
+      });
+    }
+  }
+  const pAbil = prevAbility && typeof prevAbility === 'object' ? prevAbility : {};
+  const cAbil = currAbility && typeof currAbility === 'object' ? currAbility : {};
+  const abilKeys = [...new Set([...Object.keys(pAbil), ...Object.keys(cAbil)])];
+  for (const key of abilKeys) {
+    const hasPrev = Object.prototype.hasOwnProperty.call(pAbil, key);
+    const hasCurr = Object.prototype.hasOwnProperty.call(cAbil, key);
+    if (!hasPrev && hasCurr) {
+      deltas.push({
+        field: `能力·${key}`,
+        kind: 'added',
+        before: '',
+        after: summarizeValue(cAbil[key]),
+      });
+    } else if (hasPrev && !hasCurr) {
+      deltas.push({
+        field: `能力·${key}`,
+        kind: 'removed',
+        before: summarizeValue(pAbil[key]),
+        after: '',
+      });
+    } else if (!deepEqual(pAbil[key], cAbil[key])) {
+      deltas.push({
+        field: `能力·${key}`,
+        kind: 'changed',
+        before: summarizeValue(pAbil[key]),
+        after: summarizeValue(cAbil[key]),
+      });
+    }
+  }
+  return deltas;
+}
+
+/**
+ * 桌面可视化画布全家桶数据构建（委托 core/pure.mjs）：
+ * - 自动忽略 小说/
+ * - 一次性返回 worldTree（含预计算拓扑+纪年层级列位）、relationGraph、characterProfiles 与筛选元信息
+ */
+async function ideBuildWorldVisuals(filesJson, optionsJson = '{}') {
+  const rawFiles = JSON.parse(filesJson);
+  const _options = parseOptionalJson(optionsJson, {}) ?? {};
+  const cleanFiles = stripNovelFiles(rawFiles);
+  const mount = createVirtualMount(cleanFiles, {includeFixedRoots: true});
+
+  const compiled = await compileWorldbook(WORLDBOOK_ROOT, {
+    fs: mount.fs,
+    path: mount.path,
+  });
+  const {catalog, decl, issues} = compiled;
+  const analysis = analyzeEventTree(catalog, decl);
+  const refIndex = buildReferenceIndex(catalog, decl, {issues});
+  const calendar = decl?.calendar ? createCalendar(decl.calendar) : null;
+
+  const eventMap = new Map((catalog.events ?? []).map(ev => [ev.id, ev]));
+  const groupMap = new Map((catalog.groups ?? []).map(g => [g.id, g]));
+  const worldlines = (catalog.worldlines ?? []).map(wl => ({
+    id: wl.id,
+    name: wl.内容?.名称 ?? wl.id,
+    isDefault: wl.内容?.默认 === true,
+    summary: String(wl.内容?.概述 ?? firstTextField(wl.内容) ?? ''),
+    file: toProjectRelPath(wl.文件, mount.normalized),
+  }));
+  const defaultWorldlineId =
+    worldlines.find(w => w.isDefault)?.id ?? worldlines[0]?.id ?? '';
+
+  const openingPlans = (catalog.openingPlans ?? []).map(plan => ({
+    id: plan.id,
+    worldline: typeof plan.内容?.世界线 === 'string' ? plan.内容.世界线 : '',
+    startTime: typeof plan.内容?.开局时间 === 'string' ? plan.内容.开局时间 : '',
+    summary: String(plan.内容?.概述 ?? firstTextField(plan.内容) ?? ''),
+    file: toProjectRelPath(plan.文件, mount.normalized),
+  }));
+
+  // 1. 事件串归属索引
+  const eventChainMap = new Map();
+  const chains = (catalog.chains ?? []).map(ch => {
+    const struct = chainStructure(catalog, ch, analysis);
+    const evIds = Array.isArray(ch.内容?.事件) ? ch.内容.事件 : [];
+    for (const evId of evIds) {
+      if (!eventChainMap.has(evId)) eventChainMap.set(evId, ch.id);
+    }
+    const chFile = toProjectRelPath(ch.文件, mount.normalized);
+    return {
+      id: ch.id,
+      summary: String(ch.内容?.概述 ?? ''),
+      events: evIds,
+      starts: struct.起点 ?? [],
+      endings: (struct.结局 ?? []).map(e => ({
+        eventId: e.事件ID,
+        branchId: e.分支ID ?? null,
+      })),
+      file: chFile,
+      line: findSymbolLine(mount.normalized[chFile] ?? '', '事件串', ch.id),
+    };
+  });
+
+  // 2. 构建世界主树节点与边
+  const edges = [];
+  const edgeDedup = new Set();
+  const positivePrereqs = new Map((catalog.events ?? []).map(ev => [ev.id, new Set()]));
+
+  const pushTreeEdge = (from, to, kind, label = '', branchId = null, negative = false) => {
+    if (!eventMap.has(from) || !eventMap.has(to) || from === to) return;
+    const sig = `${from}|${to}|${kind}|${branchId ?? ''}|${negative ? '1' : '0'}`;
+    if (edgeDedup.has(sig)) return;
+    edgeDedup.add(sig);
+    edges.push({from, to, kind, label, branchId, negative});
+    if (!negative && (kind === 'prereq' || kind === 'branch')) {
+      positivePrereqs.get(to)?.add(from);
+    }
+  };
+
+  for (const ev of catalog.events ?? []) {
+    const content = ev.内容 ?? {};
+    for (const ref of conditionReferences(content.门槛)) {
+      if (!ref?.事件ID) continue;
+      if (ref.排斥) {
+        pushTreeEdge(ref.事件ID, ev.id, 'mutex', '互斥', null, true);
+      } else {
+        pushTreeEdge(
+          ref.事件ID,
+          ev.id,
+          ref.分支ID ? 'branch' : 'prereq',
+          ref.分支ID ? `分支:${ref.分支ID}` : '前置',
+          ref.分支ID ?? null,
+          false,
+        );
+      }
+    }
+    for (const br of Array.isArray(content.分支) ? content.分支 : []) {
+      if (!br?.门槛) continue;
+      for (const ref of conditionReferences(br.门槛)) {
+        if (!ref?.事件ID) continue;
+        if (ref.排斥) {
+          pushTreeEdge(ref.事件ID, ev.id, 'mutex', `分支互斥:${br.分支ID ?? ''}`, br.分支ID ?? null, true);
+        } else {
+          pushTreeEdge(
+            ref.事件ID,
+            ev.id,
+            'branch',
+            br.分支ID ? `→ ${br.分支ID}` : '分支前置',
+            br.分支ID ?? null,
+            false,
+          );
+        }
+      }
+    }
+  }
+
+  // 解析每条事件的时间排序键与世界线归属
+  const rawNodes = (catalog.events ?? []).map(ev => {
+    const content = ev.内容 ?? {};
+    const earliest = typeof content.触发时间?.最早 === 'string' ? content.触发时间.最早 : '';
+    const latest = typeof content.触发时间?.最晚 === 'string' ? content.触发时间.最晚 : '';
+    let sortKey = Number.MAX_SAFE_INTEGER;
+    if (calendar && earliest) {
+      const interval = calendar.time(earliest);
+      if (interval) sortKey = interval[0];
+    }
+    const rawWls = Array.isArray(content.世界线)
+      ? content.世界线.filter(w => typeof w === 'string' && w.trim())
+      : typeof content.世界线 === 'string' && content.世界线.trim()
+        ? [content.世界线.trim()]
+        : [];
+    const file = toProjectRelPath(ev.文件, mount.normalized);
+    const line = findSymbolLine(mount.normalized[file] ?? '', '事件', ev.id);
+    const branches = (Array.isArray(content.分支) ? content.分支 : []).map(br => ({
+      id: String(br?.分支ID ?? ''),
+      result: String(br?.分支结果 ?? br?.说明 ?? ''),
+      condition: formatConditionReadable(br?.门槛),
+    }));
+    const participants = Array.isArray(content.核心参与者)
+      ? content.核心参与者.filter(x => typeof x === 'string')
+      : [];
+    const locations = Array.isArray(content.地点)
+      ? content.地点.filter(x => typeof x === 'string')
+      : typeof content.地点 === 'string'
+        ? [content.地点]
+        : [];
+    const tags = Array.isArray(content.标签)
+      ? content.标签.filter(x => typeof x === 'string')
+      : [];
+    return {
+      id: ev.id,
+      title: String(content.事件标题 || ev.id),
+      summary: String(content.事件概要 || '').slice(0, 260),
+      chainId: eventChainMap.get(ev.id) ?? '',
+      worldlines: rawWls,
+      earliest,
+      latest,
+      mainType: String(content.主类型 || ''),
+      confirmationPolicy: String(content.确认策略 || ''),
+      isDynamic: content.确认策略 === '动态触发' || Boolean(content.动态),
+      reachable: analysis.reachable.has(ev.id),
+      defaultBranch: String(content.默认分支 || ''),
+      branches,
+      participants,
+      locations,
+      tags,
+      file,
+      line,
+      _sortKey: sortKey,
+    };
+  });
+
+  // 预计算拓扑 + 纪年分层列位（column）与按事件串聚类的行位（row）
+  const depthMemo = new Map();
+  const visiting = new Set();
+  const computeTopoDepth = id => {
+    if (depthMemo.has(id)) return depthMemo.get(id);
+    if (visiting.has(id)) return 0;
+    visiting.add(id);
+    let maxParent = -1;
+    for (const parentId of positivePrereqs.get(id) ?? []) {
+      maxParent = Math.max(maxParent, computeTopoDepth(parentId));
+    }
+    visiting.delete(id);
+    const depth = maxParent + 1;
+    depthMemo.set(id, depth);
+    return depth;
+  };
+
+  // 将所有时间区间聚合为离散时间槽，结合拓扑深度确保因果严格从左向右流
+  const uniqueTimes = [...new Set(rawNodes.map(n => n._sortKey).filter(k => k < Number.MAX_SAFE_INTEGER))].sort(
+    (a, b) => a - b,
+  );
+  // 若时间点非常密集（> 24 个独立日期），压缩到最多 18 个主时间栏 + 拓扑微调，避免画布过于扁长
+  const bucketCount = Math.min(uniqueTimes.length, 18);
+  const timeBucketFor = sortKey => {
+    if (sortKey >= Number.MAX_SAFE_INTEGER || uniqueTimes.length === 0) return 0;
+    const idx = uniqueTimes.indexOf(sortKey);
+    if (uniqueTimes.length <= bucketCount) return idx;
+    return Math.floor((idx * bucketCount) / uniqueTimes.length);
+  };
+
+  const rawCol = new Map();
+  for (const n of rawNodes) {
+    const topo = computeTopoDepth(n.id);
+    const tBucket = timeBucketFor(n._sortKey);
+    rawCol.set(n.id, Math.max(topo, tBucket));
+  }
+  // 放松约束保证每条正向前置边 from.col < to.col
+  for (let pass = 0; pass < 8; pass++) {
+    let changed = false;
+    for (const edge of edges) {
+      if (edge.negative) continue;
+      const fc = rawCol.get(edge.from) ?? 0;
+      const tc = rawCol.get(edge.to) ?? 0;
+      if (tc <= fc) {
+        rawCol.set(edge.to, fc + 1);
+        changed = true;
+      }
+    }
+    if (!changed) break;
+  }
+
+  // 列号压缩为连续整数 0..maxColumn
+  const usedCols = [...new Set(rawNodes.map(n => rawCol.get(n.id) ?? 0))].sort((a, b) => a - b);
+  const colIndex = new Map(usedCols.map((c, i) => [c, i]));
+
+  // 按列分桶，同列内按事件串优先 + 时间 + ID 稳定排序分配 row
+  const chainOrder = new Map(chains.map((ch, idx) => [ch.id, idx]));
+  const byCol = new Map();
+  for (const n of rawNodes) {
+    const c = colIndex.get(rawCol.get(n.id) ?? 0) ?? 0;
+    if (!byCol.has(c)) byCol.set(c, []);
+    byCol.get(c).push(n);
+  }
+
+  let maxRow = 0;
+  const worldTreeNodes = [];
+  for (const [col, bucket] of [...byCol.entries()].sort((a, b) => a[0] - b[0])) {
+    bucket.sort((a, b) => {
+      const ca = a.chainId ? (chainOrder.get(a.chainId) ?? 9999) : 99999;
+      const cb = b.chainId ? (chainOrder.get(b.chainId) ?? 9999) : 99999;
+      if (ca !== cb) return ca - cb;
+      if (a._sortKey !== b._sortKey) return a._sortKey - b._sortKey;
+      return ideCodepointCompare(a.id, b.id);
+    });
+    bucket.forEach((n, rowIdx) => {
+      maxRow = Math.max(maxRow, rowIdx);
+      const {_sortKey: _ignored, ...clean} = n;
+      worldTreeNodes.push({
+        ...clean,
+        column: col,
+        row: rowIdx,
+      });
+    });
+  }
+
+  // 3. 构建关系图（角色组 / 势力 / 地点 / 核心事件 + 多源关系边）
+  const relNodeMap = new Map();
+  const relEdges = [];
+  const relEdgeDedup = new Set();
+
+  const ensureRelNode = node => {
+    if (!relNodeMap.has(node.id)) {
+      relNodeMap.set(node.id, {...node, degree: 0});
+    }
+  };
+  const pushRelEdge = (from, to, relationType, label, directed, file, line) => {
+    if (!from || !to || from === to) return;
+    if (!relNodeMap.has(from) || !relNodeMap.has(to)) return;
+    const key = directed
+      ? `${from}->${to}|${relationType}|${label}`
+      : [from, to].sort(ideCodepointCompare).join('--') + `|${relationType}`;
+    if (relEdgeDedup.has(key)) return;
+    relEdgeDedup.add(key);
+    relEdges.push({
+      id: `re-${relEdges.length + 1}`,
+      from,
+      to,
+      relationType,
+      label: String(label || '').slice(0, 36),
+      directed: Boolean(directed),
+      file: file || '',
+      line: line || 1,
+    });
+    relNodeMap.get(from).degree += 1;
+    relNodeMap.get(to).degree += 1;
+  };
+
+  for (const g of catalog.groups ?? []) {
+    const file = toProjectRelPath(g.文件, mount.normalized);
+    ensureRelNode({
+      id: `group:${g.id}`,
+      entityId: g.id,
+      type: 'group',
+      label: String(g.内容?.显示名 || g.id),
+      subtitle: [g.内容?.角色包, g.内容?.分类].filter(Boolean).join(' · '),
+      category: String(g.内容?.分类 || ''),
+      pack: String(g.内容?.角色包 || ''),
+      file,
+      line: findSymbolLine(mount.normalized[file] ?? '', '角色组', g.id),
+    });
+  }
+  for (const fac of catalog.entries?.势力 ?? []) {
+    const file = toProjectRelPath(fac.文件, mount.normalized);
+    ensureRelNode({
+      id: `faction:${fac.id}`,
+      entityId: fac.id,
+      type: 'faction',
+      label: String(fac.内容?.名称 || fac.id),
+      subtitle: firstTextField(fac.内容).slice(0, 60),
+      category: String(fac.内容?.类型 || '势力'),
+      pack: '',
+      file,
+      line: findSymbolLine(mount.normalized[file] ?? '', '条目', `势力:${fac.id}`),
+    });
+  }
+  for (const loc of catalog.entries?.地点 ?? []) {
+    const file = toProjectRelPath(loc.文件, mount.normalized);
+    ensureRelNode({
+      id: `location:${loc.id}`,
+      entityId: loc.id,
+      type: 'location',
+      label: String(loc.内容?.名称 || loc.id),
+      subtitle: firstTextField(loc.内容).slice(0, 60),
+      category: String(loc.内容?.类型 || '地点'),
+      pack: '',
+      file,
+      line: findSymbolLine(mount.normalized[file] ?? '', '条目', `地点:${loc.id}`),
+    });
+  }
+
+  // 选取核心事件（有核心参与者或世界级主事件，按参与人数排序上限 36 避免画布过载）
+  const coreEvents = [...(catalog.events ?? [])]
+    .filter(ev => Array.isArray(ev.内容?.核心参与者) && ev.内容.核心参与者.length > 0)
+    .sort((a, b) => {
+      const pa = a.内容.核心参与者.length;
+      const pb = b.内容.核心参与者.length;
+      if (pb !== pa) return pb - pa;
+      return ideCodepointCompare(a.id, b.id);
+    })
+    .slice(0, 36);
+  const coreEventIds = new Set(coreEvents.map(ev => ev.id));
+  for (const ev of coreEvents) {
+    const file = toProjectRelPath(ev.文件, mount.normalized);
+    ensureRelNode({
+      id: `event:${ev.id}`,
+      entityId: ev.id,
+      type: 'event',
+      label: String(ev.内容?.事件标题 || ev.id),
+      subtitle: String(ev.内容?.触发时间?.最早 || ev.内容?.主类型 || ''),
+      category: String(ev.内容?.主类型 || '事件'),
+      pack: '',
+      file,
+      line: findSymbolLine(mount.normalized[file] ?? '', '事件', ev.id),
+    });
+  }
+
+  // 3a. 角色档案中显式「关系表现」与角色引用
+  for (const g of catalog.groups ?? []) {
+    const groupNodeId = `group:${g.id}`;
+    const gFile = toProjectRelPath(g.文件, mount.normalized);
+    const initialLoc = typeof g.内容?.初始所在 === 'string' ? g.内容.初始所在 : '';
+    if (initialLoc && relNodeMap.has(`location:${initialLoc}`)) {
+      pushRelEdge(groupNodeId, `location:${initialLoc}`, 'affiliation', '初始所在', true, gFile, 1);
+    }
+    for (const prof of Array.isArray(g.档案) ? g.档案 : []) {
+      const relManifest = prof?.角色印象?.关系表现;
+      const profFile = toProjectRelPath(prof?.角色印象文件 ?? g.文件, mount.normalized);
+      if (relManifest && typeof relManifest === 'object') {
+        const entries = Array.isArray(relManifest)
+          ? relManifest.flatMap(item => (item && typeof item === 'object' ? Object.entries(item) : []))
+          : Object.entries(relManifest);
+        for (const [targetKey, desc] of entries) {
+          const cleanTarget = String(targetKey ?? '').trim();
+          const matchedGroup = (catalog.groups ?? []).find(
+            cand =>
+              cand.id === cleanTarget ||
+              cand.内容?.显示名 === cleanTarget ||
+              (Array.isArray(cand.内容?.别名) && cand.内容.别名.includes(cleanTarget)),
+          );
+          if (matchedGroup && matchedGroup.id !== g.id) {
+            pushRelEdge(
+              groupNodeId,
+              `group:${matchedGroup.id}`,
+              'character_relation',
+              summarizeValue(desc).slice(0, 24) || '关系表现',
+              true,
+              profFile,
+              1,
+            );
+          }
+        }
+      }
+    }
+  }
+
+  // 3b. 引用索引中的势力归属 / 地点关联 / 角色引用
+  for (const ref of refIndex.references ?? []) {
+    const src = String(ref.来源对象 ?? '');
+    const tgt = String(ref.目标对象 ?? '');
+    const srcFile = toProjectRelPath(ref.来源文件, mount.normalized);
+    if (src.startsWith('角色组:') || src.startsWith('档案:')) {
+      const srcGroupId = src.startsWith('角色组:')
+        ? src.slice('角色组:'.length)
+        : src.slice('档案:'.length).split(':')[0];
+      const fromId = `group:${srcGroupId}`;
+      if (tgt.startsWith('条目:势力:')) {
+        const facId = tgt.slice('条目:势力:'.length);
+        pushRelEdge(fromId, `faction:${facId}`, 'affiliation', ref.字段 || '势力归属', true, srcFile, 1);
+      } else if (tgt.startsWith('条目:地点:')) {
+        const locId = tgt.slice('条目:地点:'.length);
+        pushRelEdge(fromId, `location:${locId}`, 'affiliation', ref.字段 || '关联地点', true, srcFile, 1);
+      } else if (tgt.startsWith('角色组:')) {
+        const tgtGroupId = tgt.slice('角色组:'.length);
+        pushRelEdge(fromId, `group:${tgtGroupId}`, 'character_relation', ref.字段 || '角色关联', true, srcFile, 1);
+      }
+    }
+  }
+
+  // 3c. 同场共现 & 事件参与
+  const coOccurCounts = new Map();
+  for (const ev of catalog.events ?? []) {
+    const participants = (Array.isArray(ev.内容?.核心参与者) ? ev.内容.核心参与者 : []).filter(id =>
+      groupMap.has(id),
+    );
+    const evFile = toProjectRelPath(ev.文件, mount.normalized);
+    const evTitle = String(ev.内容?.事件标题 || ev.id);
+    if (coreEventIds.has(ev.id)) {
+      for (const pId of participants) {
+        pushRelEdge(`group:${pId}`, `event:${ev.id}`, 'event_participation', '核心参与', true, evFile, 1);
+      }
+      const evLocs = Array.isArray(ev.内容?.地点)
+        ? ev.内容.地点
+        : typeof ev.内容?.地点 === 'string'
+          ? [ev.内容.地点]
+          : [];
+      for (const locId of evLocs) {
+        if (relNodeMap.has(`location:${locId}`)) {
+          pushRelEdge(`event:${ev.id}`, `location:${locId}`, 'affiliation', '发生地', true, evFile, 1);
+        }
+      }
+    }
+    for (let i = 0; i < participants.length; i++) {
+      for (let j = i + 1; j < participants.length; j++) {
+        const pair = [participants[i], participants[j]].sort(ideCodepointCompare);
+        const key = `${pair[0]}|${pair[1]}`;
+        const prev = coOccurCounts.get(key) ?? {count: 0, sample: evTitle, file: evFile};
+        prev.count += 1;
+        coOccurCounts.set(key, prev);
+      }
+    }
+  }
+  for (const [key, info] of coOccurCounts.entries()) {
+    const [a, b] = key.split('|');
+    const label = info.count > 1 ? `同场 ${info.count} 次 · ${info.sample}` : `同场 · ${info.sample}`;
+    pushRelEdge(`group:${a}`, `group:${b}`, 'co_occurrence', label, false, info.file, 1);
+  }
+
+  // 过滤掉无任何连边的冗余地点（保留所有角色组与势力，以及至少有 1 条连边的地点/事件）
+  const relNodes = [...relNodeMap.values()]
+    .filter(n => n.type === 'group' || n.type === 'faction' || n.degree > 0)
+    .sort((a, b) => {
+      const order = {group: 0, faction: 1, event: 2, location: 3};
+      if ((order[a.type] ?? 9) !== (order[b.type] ?? 9)) {
+        return (order[a.type] ?? 9) - (order[b.type] ?? 9);
+      }
+      if (b.degree !== a.degree) return b.degree - a.degree;
+      return ideCodepointCompare(a.id, b.id);
+    });
+  const keptRelIds = new Set(relNodes.map(n => n.id));
+  const keptRelEdges = relEdges.filter(e => keptRelIds.has(e.from) && keptRelIds.has(e.to));
+
+  // 为关系图预计算稳定的同心分层布局坐标，前端可直接高帧率渲染与交互拖拽
+  const groupsBucket = relNodes.filter(n => n.type === 'group');
+  const factionsBucket = relNodes.filter(n => n.type === 'faction');
+  const eventsBucket = relNodes.filter(n => n.type === 'event');
+  const locationsBucket = relNodes.filter(n => n.type === 'location');
+  const placeRing = (items, radiusX, radiusY, startAngle = 0) => {
+    const count = items.length;
+    if (count === 0) return;
+    items.forEach((node, idx) => {
+      const angle = startAngle + (2 * Math.PI * idx) / count;
+      node.x = Math.round(760 + Math.cos(angle) * radiusX);
+      node.y = Math.round(520 + Math.sin(angle) * radiusY);
+    });
+  };
+  placeRing(factionsBucket, 180, 140, -Math.PI / 2);
+  placeRing(groupsBucket, 370, 270, -Math.PI / 3);
+  placeRing(eventsBucket, 560, 410, 0);
+  placeRing(locationsBucket, 680, 480, Math.PI / 8);
+
+  // 4. 构建角色分期档案总览（委托 resolveEffectiveProfile + resolveEffectiveInitialAbility）
+  const characterProfiles = (catalog.groups ?? []).map(group => {
+    const groupFile = toProjectRelPath(group.文件, mount.normalized);
+    const groupBasicFile = group.基本信息文件
+      ? toProjectRelPath(group.基本信息文件, mount.normalized)
+      : '';
+    const regs = Array.isArray(group.内容?.档案) ? group.内容.档案 : [];
+    const regById = new Map(regs.filter(r => r?.档案ID).map(r => [r.档案ID, r]));
+    const versions = (Array.isArray(group.内容?.版本) ? group.内容.版本 : []).map(v => ({
+      id: String(v?.版本ID ?? ''),
+      displayName: String(v?.显示名 ?? v?.版本ID ?? ''),
+      description: String(v?.说明 ?? ''),
+      defaultProfile: String(v?.默认档案 ?? ''),
+    }));
+
+    const orderedRegIds = regs.map(r => r?.档案ID).filter(Boolean);
+    const extraProfileIds = (Array.isArray(group.档案) ? group.档案 : [])
+      .map(p => p?.id)
+      .filter(id => id && !orderedRegIds.includes(id));
+    const allProfileIds = [...orderedRegIds, ...extraProfileIds];
+
+    const resolvedById = new Map();
+    const abilityById = new Map();
+    for (const pid of allProfileIds) {
+      resolvedById.set(pid, resolveEffectiveProfile(group, pid, decl));
+      abilityById.set(pid, resolveEffectiveInitialAbility(group, pid, decl));
+    }
+
+    const profiles = allProfileIds.map((pid, idx) => {
+      const reg = regById.get(pid) ?? {};
+      const rawProf = (Array.isArray(group.档案) ? group.档案 : []).find(p => p?.id === pid) ?? null;
+      const eff = resolvedById.get(pid) ?? {基本信息: null, 角色印象: null, 组级模式: false, 分期覆写: false};
+      const effAbil = abilityById.get(pid) ?? {};
+      const predecessorId =
+        typeof reg.前置档案 === 'string' && reg.前置档案.trim()
+          ? reg.前置档案.trim()
+          : idx > 0
+            ? allProfileIds[idx - 1]
+            : null;
+      const prevBasic = predecessorId
+        ? resolvedById.get(predecessorId)?.基本信息 ?? null
+        : hasGroupBasicInfo(group)
+          ? group.基本信息
+          : null;
+      const prevAbil = predecessorId ? abilityById.get(predecessorId) ?? {} : {};
+      const deltas = computeProfileDelta(prevBasic, eff.基本信息, prevAbil, effAbil);
+
+      const inheritedAbilities = Object.entries(effAbil).map(([dim, val]) => ({
+        dimension: dim,
+        summary: summarizeValue(val),
+        inheritedFrom:
+          predecessorId && Object.prototype.hasOwnProperty.call(prevAbil, dim) ? predecessorId : pid,
+      }));
+
+      const basicFile = rawProf?.基本信息文件
+        ? toProjectRelPath(rawProf.基本信息文件, mount.normalized)
+        : '';
+      const impFile = rawProf?.角色印象文件
+        ? toProjectRelPath(rawProf.角色印象文件, mount.normalized)
+        : '';
+      const targetFile = impFile || basicFile || groupFile;
+      const targetLine = targetFile === groupFile
+        ? findSymbolLine(mount.normalized[groupFile] ?? '', '档案', `${group.id}:${pid}`)
+        : 1;
+
+      const imp = eff.角色印象 ?? {};
+      return {
+        profileId: pid,
+        isDefault: reg.默认 === true,
+        versionId: typeof reg.版本ID === 'string' ? reg.版本ID : '',
+        applicableCondition: formatConditionReadable(reg.适用条件),
+        predecessorId: predecessorId ?? '',
+        isOverride: Boolean(eff.分期覆写),
+        basicInfoFile: basicFile,
+        impressionFile: impFile,
+        file: targetFile,
+        line: targetLine,
+        effectiveBasicInfo: eff.基本信息 ?? {},
+        effectiveBasicSummary: Object.entries(eff.基本信息 ?? {}).map(([k, v]) => ({
+          key: k,
+          value: summarizeValue(v),
+        })),
+        impression: {
+          coreIdentity: Array.isArray(imp.核心身份) ? imp.核心身份.map(String) : [],
+          principles: Array.isArray(imp.行为准则) ? imp.行为准则.map(String) : [],
+          values: Array.isArray(imp.价值优先) ? imp.价值优先.map(String) : [],
+          forbidden: Array.isArray(imp.表现禁区) ? imp.表现禁区.map(String) : [],
+          speech: summarizeValue(imp.表达规律),
+        },
+        effectiveAbilities: effAbil,
+        inheritedAbilities,
+        deltaFromPrevious: deltas,
+      };
+    });
+
+    return {
+      groupId: group.id,
+      displayName: String(group.内容?.显示名 || group.id),
+      aliases: Array.isArray(group.内容?.别名) ? group.内容.别名.map(String) : [],
+      pack: String(group.内容?.角色包 || ''),
+      category: String(group.内容?.分类 || ''),
+      defaultEnabled: group.内容?.默认启用 === true,
+      initMode: String(group.内容?.初始化方式 || ''),
+      initialLocation: String(group.内容?.初始所在 || ''),
+      defaultVersion: String(group.内容?.默认版本 || ''),
+      hasGroupBasicInfo: hasGroupBasicInfo(group),
+      groupBasicInfoFile: groupBasicFile,
+      groupBasicInfo: group.基本信息 ?? {},
+      groupBasicSummary: Object.entries(group.基本信息 ?? {}).map(([k, v]) => ({
+        key: k,
+        value: summarizeValue(v),
+      })),
+      versions,
+      profiles,
+      file: groupFile,
+      line: findSymbolLine(mount.normalized[groupFile] ?? '', '角色组', group.id),
+    };
+  });
+
+  const locationsList = (catalog.entries?.地点 ?? []).map(loc => ({
+    id: loc.id,
+    name: String(loc.内容?.名称 || loc.id),
+  }));
+
+  return JSON.stringify({
+    ok: true,
+    meta: {
+      defaultWorldlineId,
+      worldlines,
+      openingPlans,
+      locations: locationsList,
+      groupCount: characterProfiles.length,
+      eventCount: worldTreeNodes.length,
+      chainCount: chains.length,
+    },
+    worldTree: {
+      worldlines,
+      chains,
+      nodes: worldTreeNodes,
+      edges,
+      maxColumn: usedCols.length > 0 ? usedCols.length - 1 : 0,
+      maxRow,
+      totalNodes: worldTreeNodes.length,
+      totalEdges: edges.length,
+    },
+    relationGraph: {
+      nodes: relNodes,
+      edges: keptRelEdges,
+      totalNodes: relNodes.length,
+      totalEdges: keptRelEdges.length,
+    },
+    characterProfiles,
+  });
+}
+
+/**
+ * What-If 多世界线推演（零重写，全部委托 core/what-if.mjs::whatIf）。
+ */
+async function ideRunWhatIf(filesJson, optionsJson = '{}') {
+  const rawFiles = JSON.parse(filesJson);
+  const options = parseOptionalJson(optionsJson, {}) ?? {};
+  const cleanFiles = stripNovelFiles(rawFiles);
+  const mount = createVirtualMount(cleanFiles, {includeFixedRoots: true});
+
+  const compiled = await compileWorldbook(WORLDBOOK_ROOT, {
+    fs: mount.fs,
+    path: mount.path,
+  });
+  const {catalog, decl, issues} = compiled;
+
+  const whatIfOptions = {issues};
+  if (typeof options.worldline === 'string' && options.worldline.trim()) {
+    whatIfOptions.世界线 = options.worldline.trim();
+  }
+  if (typeof options.plan === 'string' && options.plan.trim()) {
+    whatIfOptions.方案 = options.plan.trim();
+  }
+  if (Array.isArray(options.excludedEvents) && options.excludedEvents.length > 0) {
+    whatIfOptions.排除 = options.excludedEvents.map(String).filter(Boolean);
+  }
+  if (Array.isArray(options.disabledGroups) && options.disabledGroups.length > 0) {
+    whatIfOptions.停用角色组 = options.disabledGroups.map(String).filter(Boolean);
+  }
+  if (options.branches) {
+    if (Array.isArray(options.branches)) {
+      whatIfOptions.分支 = options.branches
+        .filter(item => item && (item.事件ID || item.eventId) && (item.分支ID || item.branchId))
+        .map(item => ({
+          事件ID: String(item.事件ID ?? item.eventId),
+          分支ID: String(item.分支ID ?? item.branchId),
+        }));
+    } else if (typeof options.branches === 'object') {
+      whatIfOptions.分支 = Object.entries(options.branches)
+        .filter(([k, v]) => k && typeof v === 'string' && v.trim())
+        .map(([k, v]) => ({事件ID: String(k), 分支ID: String(v).trim()}));
+    }
+  }
+
+  const rawResult = whatIf(catalog, decl, whatIfOptions);
+
+  const eventMap = new Map((catalog.events ?? []).map(ev => [ev.id, ev]));
+  const chainMap = new Map((catalog.chains ?? []).map(ch => [ch.id, ch]));
+  const groupMap = new Map((catalog.groups ?? []).map(g => [g.id, g]));
+  const eventToChain = new Map();
+  for (const ch of catalog.chains ?? []) {
+    for (const evId of Array.isArray(ch.内容?.事件) ? ch.内容.事件 : []) {
+      if (!eventToChain.has(evId)) eventToChain.set(evId, ch.id);
+    }
+  }
+
+  const enrichEvent = (id, extra = {}) => {
+    const ev = eventMap.get(id);
+    const file = ev ? toProjectRelPath(ev.文件, mount.normalized) : '';
+    return {
+      id,
+      title: String(ev?.内容?.事件标题 || id),
+      summary: String(ev?.内容?.事件概要 || '').slice(0, 180),
+      earliest: String(ev?.内容?.触发时间?.最早 || ''),
+      latest: String(ev?.内容?.触发时间?.最晚 || ''),
+      mainType: String(ev?.内容?.主类型 || ''),
+      chainId: eventToChain.get(id) ?? '',
+      participants: Array.isArray(ev?.内容?.核心参与者) ? ev.内容.核心参与者 : [],
+      file,
+      line: file ? findSymbolLine(mount.normalized[file] ?? '', '事件', id) : 1,
+      ...extra,
+    };
+  };
+
+  const excludedSet = new Set(rawResult.输入?.排除 ?? []);
+  const removed = (rawResult.没发生 ?? []).map(id =>
+    enrichEvent(id, {
+      reason: excludedSet.has(id) ? '手动排除' : '前置因果级联阻断',
+    }),
+  );
+  const added = (rawResult.新发生 ?? []).map(id =>
+    enrichEvent(id, {
+      reason: '分岔后新满足触发门槛',
+    }),
+  );
+  const branchChanged = (rawResult.分支不同 ?? []).map(item =>
+    enrichEvent(item.事件ID, {
+      defaultBranch: String(item.默认分支 ?? ''),
+      ifBranch: String(item.if分支 ?? ''),
+    }),
+  );
+  const statusChanged = (rawResult.停住的事件串 ?? []).map(chainId => {
+    const ch = chainMap.get(chainId);
+    const file = ch ? toProjectRelPath(ch.文件, mount.normalized) : '';
+    return {
+      chainId,
+      summary: String(ch?.内容?.概述 || ''),
+      status: '停滞（结局不可达）',
+      file,
+      line: file ? findSymbolLine(mount.normalized[file] ?? '', '事件串', chainId) : 1,
+    };
+  });
+
+  // 汇总受影响角色
+  const charImpactMap = new Map();
+  const touchChar = (groupId, reason, eventId = '') => {
+    const g = groupMap.get(groupId);
+    const file = g ? toProjectRelPath(g.文件, mount.normalized) : '';
+    if (!charImpactMap.has(groupId)) {
+      charImpactMap.set(groupId, {
+        groupId,
+        displayName: String(g?.内容?.显示名 || groupId),
+        reasons: new Set(),
+        events: new Set(),
+        file,
+        line: file ? findSymbolLine(mount.normalized[file] ?? '', '角色组', groupId) : 1,
+      });
+    }
+    const entry = charImpactMap.get(groupId);
+    entry.reasons.add(reason);
+    if (eventId) entry.events.add(eventId);
+  };
+  for (const gid of rawResult.输入?.停用角色组 ?? []) {
+    touchChar(gid, '已停用角色组');
+  }
+  for (const ev of removed) {
+    for (const gid of ev.participants) touchChar(gid, '参与事件未发生', ev.id);
+  }
+  for (const ev of added) {
+    for (const gid of ev.participants) touchChar(gid, '参与新发生事件', ev.id);
+  }
+  for (const ev of branchChanged) {
+    for (const gid of ev.participants) touchChar(gid, '参与事件分支改变', ev.id);
+  }
+
+  const affectedCharacters = [...charImpactMap.values()].map(item => ({
+    groupId: item.groupId,
+    displayName: item.displayName,
+    reasons: [...item.reasons],
+    events: [...item.events],
+    file: item.file,
+    line: item.line,
+  }));
+
+  const anomalies = (rawResult.异常 ?? []).map(item => ({
+    rule: String(item.规则 ?? ''),
+    severity: mapDiagnosticSeverity(item.级别),
+    file: toProjectRelPath(item.文件, mount.normalized),
+    message: String(item.说明 ?? ''),
+  }));
+  const hasFatal = anomalies.some(a => a.severity === 'error');
+
+  return JSON.stringify({
+    ok: !hasFatal,
+    input: {
+      worldline: rawResult.输入?.世界线 ?? '',
+      plan: rawResult.输入?.方案 ?? '',
+      axisEnd: rawResult.输入?.时间轴末尾 ?? '',
+      excludedEvents: rawResult.输入?.排除 ?? [],
+      branches: (rawResult.输入?.分支 ?? []).map(b => ({
+        eventId: b.事件ID,
+        branchId: b.分支ID,
+      })),
+      disabledGroups: rawResult.输入?.停用角色组 ?? [],
+    },
+    summary: {
+      removedCount: removed.length,
+      addedCount: added.length,
+      branchChangedCount: branchChanged.length,
+      stoppedChainCount: statusChanged.length,
+      affectedCharacterCount: affectedCharacters.length,
+      anomalyCount: anomalies.length,
+    },
+    removed,
+    added,
+    branchChanged,
+    statusChanged,
+    affectedCharacters,
+    anomalies,
+  });
+}
+
+/**
+ * 动态上下文路由预览（委托 core/context-preview-core.mjs::previewContextCore，注入构建期随包 3 份协议模板）。
+ */
+async function idePreviewContext(filesJson, optionsJson = '{}') {
+  const rawFiles = JSON.parse(filesJson);
+  const options = parseOptionalJson(optionsJson, {}) ?? {};
+  const cleanFiles = stripNovelFiles(rawFiles);
+  const mount = createVirtualMount(cleanFiles, {includeFixedRoots: true});
+  const bundled = getBundledDefaults();
+  const templates = {...bundled.templates, ...(options.templates ?? {})};
+
+  const recent = Array.isArray(options.recentMessages)
+    ? options.recentMessages.map(String).filter(s => s.trim().length > 0)
+    : [];
+  const inputText = typeof options.inputText === 'string' ? options.inputText.trim() : '';
+  const messages = inputText ? [...recent, inputText] : recent;
+
+  const coreOptions = {
+    fs: mount.fs,
+    path: mount.path,
+    templates,
+    raw: true,
+    消息: messages,
+  };
+  if (typeof options.worldline === 'string' && options.worldline.trim()) {
+    coreOptions.世界线 = options.worldline.trim();
+  }
+  if (typeof options.plan === 'string' && options.plan.trim()) {
+    coreOptions.方案 = options.plan.trim();
+  }
+  if (typeof options.time === 'string' && options.time.trim()) {
+    coreOptions.开局 = options.time.trim();
+  }
+  if (typeof options.location === 'string' && options.location.trim()) {
+    coreOptions.地点 = options.location.trim();
+  }
+  if (typeof options.scene === 'string' && options.scene.trim()) {
+    coreOptions.场景 = options.scene.trim();
+  }
+  if (Array.isArray(options.presentGroups) && options.presentGroups.length > 0) {
+    coreOptions.在场 = options.presentGroups.map(String).filter(Boolean);
+  }
+
+  const coreResult = await previewContextCore(WORLDBOOK_ROOT, coreOptions);
+
+  // 同时获取 catalog 元信息以丰富命中条目的源码文件路径与标题
+  const {catalog, decl} = await compileWorldbook(WORLDBOOK_ROOT, {
+    fs: mount.fs,
+    path: mount.path,
+  });
+  const eventMap = new Map((catalog.events ?? []).map(ev => [ev.id, ev]));
+  const groupMap = new Map((catalog.groups ?? []).map(g => [g.id, g]));
+
+  let rendered = String(coreResult.正文 ?? '');
+  let sectionCharsMap = coreResult.汇总?.分块字符 ?? {};
+  let totalChars = Number(coreResult.汇总?.总字符 ?? [...rendered].length);
+
+  // 若开启记账模式开关，复用同一路由规则与模板叠加记账指令块
+  if (options.bookkeeping === true) {
+    const protocol = createProtocol({catalog, decl});
+    const sealCfg = {开局时间: coreResult.输入?.开局};
+    if (coreResult.输入?.世界线) sealCfg.世界线 = coreResult.输入.世界线;
+    if (coreResult.输入?.方案) sealCfg.方案 = coreResult.输入.方案;
+    let state = protocol.seal(sealCfg);
+    const present = (coreResult.输入?.在场 ?? []).filter(id => id !== '玩家');
+    if (coreResult.输入?.地点 || present.length > 0) {
+      const sceneParams = {};
+      if (coreResult.输入?.地点) {
+        sceneParams.当前地点 = {
+          地标: coreResult.输入.地点,
+          场景: coreResult.输入.场景 || coreResult.输入.地点,
+        };
+      }
+      if (present.length > 0) {
+        for (const gid of present) {
+          const g = groupMap.get(gid);
+          if (g && g.内容?.初始化方式 !== '出场自动') {
+            try {
+              state = protocol.confirmInitialization(state, gid).state;
+            } catch {
+              // 忽略无法自动初始化的角色
+            }
+          }
+        }
+        sceneParams.在场 = Object.fromEntries(present.map(id => [id, true]));
+      }
+      try {
+        state = protocol.writeScene(state, sceneParams).state;
+      } catch {
+        // 保持已封卷状态
+      }
+    }
+    const settings = await readSettings(PROJECT_ROOT, {fs: mount.fs, path: mount.path, decl});
+    const bkRouter = createRouter({
+      catalog,
+      decl,
+      protocol,
+      settings,
+      templates,
+      bookkeeping: true,
+    });
+    const bkRouted = route(bkRouter, state, messages);
+    rendered = renderContext(bkRouted.context);
+    totalChars = [...rendered].length;
+    const nextMap = {};
+    for (const key of Object.keys(DEFAULT_TAGS)) {
+      if (Object.prototype.hasOwnProperty.call(bkRouted.context, key)) {
+        nextMap[key] = [...renderContext({[key]: bkRouted.context[key]})].length;
+      }
+    }
+    sectionCharsMap = nextMap;
+  }
+
+  const sections = Object.entries(sectionCharsMap).map(([tag, chars]) => {
+    const n = Number(chars) || 0;
+    return {
+      tag,
+      chars: n,
+      ratio: totalChars > 0 ? Number((n / totalChars).toFixed(4)) : 0,
+    };
+  });
+
+  const mapEventHit = item => {
+    const id = typeof item === 'string' ? item : String(item?.事件ID ?? item?.id ?? '');
+    const ev = eventMap.get(id);
+    const file = ev ? toProjectRelPath(ev.文件, mount.normalized) : '';
+    return {
+      id,
+      title: String(ev?.内容?.事件标题 || id),
+      reason: String(item?.理由 ?? item?.来源 ?? ''),
+      chars: Number(item?.字符 ?? 0),
+      file,
+      line: file ? findSymbolLine(mount.normalized[file] ?? '', '事件', id) : 1,
+    };
+  };
+
+  const experiencedEvents = (coreResult.审计?.经历?.选入 ?? []).map(mapEventHit);
+  const candidateEvents = (coreResult.审计?.候选?.选入 ?? []).map(mapEventHit);
+  const hitCharacters = (coreResult.审计?.在场角色?.选入 ?? []).map(item => {
+    const gid = String(item?.角色组ID ?? item?.id ?? '');
+    const g = groupMap.get(gid);
+    const file = g ? toProjectRelPath(g.文件, mount.normalized) : '';
+    return {
+      groupId: gid,
+      displayName: String(g?.内容?.显示名 || gid),
+      form: String(item?.形式 ?? '完整'),
+      chars: Number(item?.字符 ?? 0),
+      file,
+      line: file ? findSymbolLine(mount.normalized[file] ?? '', '角色组', gid) : 1,
+    };
+  });
+
+  const hitEntries = [];
+  for (const [libName, log] of Object.entries(coreResult.审计?.条目 ?? {})) {
+    for (const item of Array.isArray(log?.选入) ? log.选入 : []) {
+      const eid = typeof item === 'string' ? item : String(item?.ID ?? item?.条目ID ?? item?.id ?? '');
+      const found = (catalog.entries?.[libName] ?? []).find(e => e.id === eid);
+      const file = found ? toProjectRelPath(found.文件, mount.normalized) : '';
+      hitEntries.push({
+        library: libName,
+        id: eid,
+        chars: Number(item?.字符 ?? 0),
+        file,
+        line: file ? findSymbolLine(mount.normalized[file] ?? '', '条目', `${libName}:${eid}`) : 1,
+      });
+    }
+  }
+
+  return JSON.stringify({
+    ok: true,
+    input: {
+      worldline: coreResult.输入?.世界线 ?? '',
+      plan: coreResult.输入?.方案 ?? '',
+      time: coreResult.输入?.开局 ?? '',
+      location: coreResult.输入?.地点 ?? '',
+      scene: coreResult.输入?.场景 ?? '',
+      presentGroups: coreResult.输入?.在场 ?? [],
+      bookkeeping: options.bookkeeping === true,
+      messages,
+      settingsSource: coreResult.输入?.运行参数来源 ?? '',
+    },
+    totalChars,
+    sections,
+    budget: coreResult.预算 ?? {},
+    hitEvents: {
+      experienced: experiencedEvents,
+      candidates: candidateEvents,
+    },
+    hitCharacters,
+    hitEntries,
+    mentions: coreResult.审计?.提及 ?? [],
+    anomalies: coreResult.审计?.异常 ?? [],
+    rendered,
+  });
+}
+
 const METHODS = Object.freeze({
   checkWorldbook,
   compileAndRoute,
@@ -3773,6 +4877,9 @@ const METHODS = Object.freeze({
   ideCreateEntityTemplate,
   ideParseEntityForm,
   ideSerializeEntityForm,
+  ideBuildWorldVisuals,
+  ideRunWhatIf,
+  idePreviewContext,
 });
 
 function formatError(error) {

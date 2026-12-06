@@ -129,4 +129,58 @@ mixin IdeGatewayStubMixin implements YggEngineGateway {
     required String cardPath,
     required String targetDir,
   }) async => '{"ok":true,"rootPath":"","title":"","fileCount":0}';
+
+  @override
+  Future<String> workspacePrepareLocalPlaySession({
+    required String appDataDir,
+    required String rootPath,
+    bool reloadWorldbook = false,
+  }) async =>
+      '{"ok":true,"worldId":"local-stub","rootPath":"","reloaded":false,"fileCount":0,"title":"","session":{}}';
+
+  @override
+  Future<String> ideBuildWorldVisuals({
+    required String filesJson,
+    String optionsJson = '{}',
+  }) async =>
+      '{"ok":true,"meta":{"defaultWorldlineId":"","worldlines":[],"openingPlans":[],"locations":[]},"worldTree":{"worldlines":[],"chains":[],"nodes":[],"edges":[],"maxColumn":0,"maxRow":0,"totalNodes":0,"totalEdges":0},"relationGraph":{"nodes":[],"edges":[],"totalNodes":0,"totalEdges":0},"characterProfiles":[]}';
+
+  @override
+  Future<String> ideRunWhatIf({
+    required String filesJson,
+    String optionsJson = '{}',
+  }) async =>
+      '{"ok":true,"input":{"worldline":"","plan":"","axisEnd":"","excludedEvents":[],"branches":[],"disabledGroups":[]},"summary":{"removedCount":0,"addedCount":0,"branchChangedCount":0,"stoppedChainCount":0,"affectedCharacterCount":0,"anomalyCount":0},"removed":[],"added":[],"branchChanged":[],"statusChanged":[],"affectedCharacters":[],"anomalies":[]}';
+
+  @override
+  Future<String> idePreviewContext({
+    required String filesJson,
+    String optionsJson = '{}',
+  }) async =>
+      '{"ok":true,"input":{"worldline":"","plan":"","time":"","location":"","scene":"","presentGroups":[],"bookkeeping":false,"messages":[]},"totalChars":0,"sections":[],"budget":{},"hitEvents":{"experienced":[],"candidates":[]},"hitCharacters":[],"hitEntries":[],"mentions":[],"anomalies":[],"rendered":""}';
+
+  @override
+  Stream<TerminalOutputEvent> terminalSpawn({
+    required String sessionId,
+    required String cwd,
+    required int cols,
+    required int rows,
+    String? shellOverride,
+  }) => const Stream<TerminalOutputEvent>.empty();
+
+  @override
+  Future<void> terminalWrite({
+    required String sessionId,
+    required String data,
+  }) async {}
+
+  @override
+  Future<void> terminalResize({
+    required String sessionId,
+    required int cols,
+    required int rows,
+  }) async {}
+
+  @override
+  Future<bool> terminalKill({required String sessionId}) async => true;
 }

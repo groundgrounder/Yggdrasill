@@ -34,6 +34,7 @@ class PlayPage extends StatefulWidget {
     this.modeSwitcher,
     this.initialSession,
     this.initialStreamingText,
+    this.embeddedInIde = false,
   });
 
   final YggEngineGateway gateway;
@@ -46,6 +47,7 @@ class PlayPage extends StatefulWidget {
   final Widget? modeSwitcher;
   final WorldSessionBundle? initialSession;
   final String? initialStreamingText;
+  final bool embeddedInIde;
 
   @override
   State<PlayPage> createState() => _PlayPageState();
@@ -671,7 +673,8 @@ class _PlayPageState extends State<PlayPage> {
     return Scaffold(
       backgroundColor: tokens.canvas,
       appBar: AppBar(
-        titleSpacing: 0,
+        automaticallyImplyLeading: !widget.embeddedInIde,
+        titleSpacing: widget.embeddedInIde ? 14 : 0,
         title: Row(
           children: <Widget>[
             Expanded(

@@ -6,6 +6,7 @@ use crate::llm;
 use crate::novel;
 use crate::package;
 use crate::storage;
+use crate::terminal;
 use crate::workspace;
 
 pub use crate::engine::EngineInfo;
@@ -18,6 +19,7 @@ pub use crate::package::ExportPackageResult;
 pub use crate::storage::{
     AppSettings, ModelProfile, RecentLocalProject, SaveSlotSummary, WorldMeta,
 };
+pub use crate::terminal::{TerminalOutputEvent, TerminalOutputEventKind};
 
 #[frb(init)]
 pub fn init_app() {
@@ -649,4 +651,52 @@ pub fn workspace_import_card_into_dir(
     target_dir: String,
 ) -> Result<String, String> {
     workspace::workspace_import_card_into_dir(&card_path, &target_dir)
+}
+
+pub fn workspace_prepare_local_play_session(
+    app_data_dir: String,
+    root_path: String,
+    reload_worldbook: bool,
+) -> Result<String, String> {
+    workspace::workspace_prepare_local_play_session(&app_data_dir, &root_path, reload_worldbook)
+}
+
+// ---------- 第 4B 波：桌面可视化全家桶、推演路由预览与内置多终端 PTY API ----------
+
+pub fn ide_build_world_visuals(files_json: String, options_json: String) -> Result<String, String> {
+    engine::ide_build_world_visuals(files_json, options_json)
+}
+
+pub fn ide_run_what_if(files_json: String, options_json: String) -> Result<String, String> {
+    engine::ide_run_what_if(files_json, options_json)
+}
+
+pub fn ide_preview_context(files_json: String, options_json: String) -> Result<String, String> {
+    engine::ide_preview_context(files_json, options_json)
+}
+
+pub fn terminal_spawn(
+    session_id: String,
+    cwd: String,
+    cols: u16,
+    rows: u16,
+    shell_override: Option<String>,
+    sink: StreamSink<TerminalOutputEvent>,
+) -> Result<(), String> {
+    terminal::terminal_spawn_with_callback(session_id, cwd, cols, rows, shell_override, move |ev| {
+        sink.add(ev)
+            .map_err(|e| format!("向 Flutter 推送终端输出事件失败：{e}"))
+    })
+}
+
+pub fn terminal_write(session_id: String, data: String) -> Result<(), String> {
+    terminal::terminal_write(&session_id, &data)
+}
+
+pub fn terminal_resize(session_id: String, cols: u16, rows: u16) -> Result<(), String> {
+    terminal::terminal_resize(&session_id, cols, rows)
+}
+
+pub fn terminal_kill(session_id: String) -> Result<bool, String> {
+    terminal::terminal_kill(&session_id)
 }

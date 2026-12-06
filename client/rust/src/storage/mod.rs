@@ -222,13 +222,59 @@ pub fn validate_rel_path(rel: &str) -> Result<String, String> {
     Ok(parts.join("/"))
 }
 
+pub const LOCAL_WORLD_ID_PREFIX: &str = "local-";
+
 pub fn worlds_root(app_data_dir: &str) -> PathBuf {
     Path::new(app_data_dir).join("worlds")
 }
 
+pub fn local_sessions_root(app_data_dir: &str) -> PathBuf {
+    Path::new(app_data_dir).join("local_play_sessions")
+}
+
+pub fn is_local_world_id(world_id: &str) -> bool {
+    world_id.starts_with(LOCAL_WORLD_ID_PREFIX)
+}
+
 pub fn world_dir(app_data_dir: &str, world_id: &str) -> Result<PathBuf, String> {
     validate_safe_id(world_id)?;
+    if let Some(root_hash) = world_id.strip_prefix(LOCAL_WORLD_ID_PREFIX) {
+        validate_safe_id(root_hash)?;
+        return Ok(local_sessions_root(app_data_dir).join(root_hash));
+    }
     Ok(worlds_root(app_data_dir).join(world_id))
+}
+
+/// 若该会话目录绑定了本地 IDE 项目（`local_play_sessions/<root_hash>/binding.json`），返回对应本地项目根路径。
+pub fn local_binding_root(wdir: &Path) -> Option<PathBuf> {
+    let raw = fs::read_to_string(wdir.join("binding.json")).ok()?;
+    let val: Value = serde_json::from_str(&raw).ok()?;
+    let root = val.get("root_path").and_then(Value::as_str)?.trim();
+    if root.is_empty() {
+        return None;
+    }
+    let path = PathBuf::from(root);
+    if path.is_dir() {
+        Some(path)
+    } else {
+        None
+    }
+}
+
+/// 解析 NovelWriter 稿件根目录：本地 IDE 项目直连 `<root_path>/小说/`，沙箱世界落在 `worlds/<id>/files/小说/`。
+pub fn novel_dir_for_world(wdir: &Path) -> PathBuf {
+    if let Some(local_root) = local_binding_root(wdir) {
+        return local_root.join("小说");
+    }
+    wdir.join("files").join("小说")
+}
+
+/// 解析 NovelWriter 读取世界书的根目录：本地 IDE 项目直读实时磁盘 `<root_path>`，沙箱世界读 `worlds/<id>/files`。
+pub fn novel_worldbook_root(wdir: &Path) -> PathBuf {
+    if let Some(local_root) = local_binding_root(wdir) {
+        return local_root;
+    }
+    wdir.join("files")
 }
 
 pub fn load_settings(app_data_dir: &str) -> Result<AppSettings, String> {
@@ -380,7 +426,7 @@ pub fn write_all_files_to_disk(
 }
 
 pub fn count_novel_chapters(wdir: &Path) -> u32 {
-    let manifest_path = wdir.join("files").join("小说").join("manifest.json");
+    let manifest_path = novel_dir_for_world(wdir).join("manifest.json");
     let Ok(raw) = fs::read_to_string(&manifest_path) else {
         return 0;
     };

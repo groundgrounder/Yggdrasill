@@ -1569,4 +1569,433 @@ class AppLocalizationsZh extends AppLocalizations {
   String ideToastOperationError(String detail) {
     return '操作失败：$detail';
   }
+
+  @override
+  String get ideSearchShortcutHintMac => '⌘P';
+
+  @override
+  String get ideModeCreate => '创作';
+
+  @override
+  String get ideModeVisuals => '可视化';
+
+  @override
+  String get ideModePlay => '游玩';
+
+  @override
+  String get ideModeWrite => '写作';
+
+  @override
+  String get ideToggleRightDock => '折叠或展开右侧停靠栏';
+
+  @override
+  String get ideRightDockVisuals => '可视化侧览';
+
+  @override
+  String get ideRightDockTerminal => '终端侧栏';
+
+  @override
+  String get ideVisWorldTree => '世界主树';
+
+  @override
+  String get ideVisRelationGraph => '关系图';
+
+  @override
+  String get ideVisCharacterProfiles => '角色分期档案';
+
+  @override
+  String get ideVisWhatIf => 'What-If 推演';
+
+  @override
+  String get ideVisContextPreview => '上下文路由预览';
+
+  @override
+  String get ideVisRefresh => '刷新视图';
+
+  @override
+  String get ideVisOpenSource => '打开源码';
+
+  @override
+  String get ideVisLoading => '正在构建世界书可视化数据…';
+
+  @override
+  String get ideVisEmpty => '当前世界书暂无可展示的数据';
+
+  @override
+  String get ideVisAllWorldlines => '全部世界线';
+
+  @override
+  String get ideVisSearchEventsHint => '搜索事件标题、ID 或参与者…';
+
+  @override
+  String get ideVisZoomFitAll => '全览适配';
+
+  @override
+  String get ideVisDensityAuto => '自动密度';
+
+  @override
+  String get ideVisDensityMicro => '极简点';
+
+  @override
+  String get ideVisDensityCompact => '紧凑块';
+
+  @override
+  String get ideVisDensityStandard => '标准';
+
+  @override
+  String get ideVisDensityDetail => '详情卡';
+
+  @override
+  String ideVisTreeStats(int nodes, int edges, int zoom) {
+    return '$nodes 节点 · $edges 因果边 · 缩放 $zoom%';
+  }
+
+  @override
+  String get ideVisNodeTimeRange => '触发时间窗口';
+
+  @override
+  String get ideVisNodeChain => '所属事件串';
+
+  @override
+  String get ideVisNodeSummary => '事件概要';
+
+  @override
+  String ideVisNodeBranches(int count) {
+    return '事件分支（$count）';
+  }
+
+  @override
+  String get ideVisNodeParticipants => '核心参与者';
+
+  @override
+  String get ideVisNodeLocations => '发生地点';
+
+  @override
+  String get ideVisNodeUnreachable => '按乐观假设不可达';
+
+  @override
+  String get ideVisNodeDefaultBranch => '默认';
+
+  @override
+  String get ideVisSelectNodePrompt => '点击画布中的任意节点查看详情与源码位置';
+
+  @override
+  String get ideVisRelSearchHint => '搜索角色、势力、事件或地点…';
+
+  @override
+  String get ideVisRelFilterAll => '全部关系';
+
+  @override
+  String get ideVisRelFilterCharacter => '角色关系';
+
+  @override
+  String get ideVisRelFilterCoOccur => '同场共现';
+
+  @override
+  String get ideVisRelFilterEvent => '事件参与';
+
+  @override
+  String get ideVisRelFilterAffiliation => '势力与地点';
+
+  @override
+  String get ideVisRelTypeGroup => '角色组';
+
+  @override
+  String get ideVisRelTypeFaction => '势力';
+
+  @override
+  String get ideVisRelTypeEvent => '核心事件';
+
+  @override
+  String get ideVisRelTypeLocation => '地点';
+
+  @override
+  String ideVisRelFocusHint(String name, int count) {
+    return '聚焦：$name（$count 条一跳邻接）';
+  }
+
+  @override
+  String get ideVisRelClearFocus => '取消聚焦';
+
+  @override
+  String get ideVisRelNeighborsTitle => '关联边清单';
+
+  @override
+  String get ideVisCharSearchHint => '搜索角色组名称、别名或分类…';
+
+  @override
+  String ideVisCharPeriodCount(int count) {
+    return '$count 个分期';
+  }
+
+  @override
+  String get ideVisCharGroupBasicTitle => '组级基本信息（全分期继承基线）';
+
+  @override
+  String get ideVisCharVersionsTitle => '角色版本';
+
+  @override
+  String get ideVisCharTimelineTitle => '分期档案时间轴';
+
+  @override
+  String get ideVisCharDefaultBadge => '默认分期';
+
+  @override
+  String get ideVisCharOverrideBadge => '分期覆写';
+
+  @override
+  String get ideVisCharConditionLabel => '适用条件';
+
+  @override
+  String get ideVisCharEffectiveFieldsTitle => '合并后有效档案字段';
+
+  @override
+  String get ideVisCharDeltaTitle => '相对前期增量变化';
+
+  @override
+  String get ideVisCharDeltaEmpty => '相对前期无字段变化';
+
+  @override
+  String get ideVisCharDeltaAdded => '新增';
+
+  @override
+  String get ideVisCharDeltaChanged => '变更';
+
+  @override
+  String get ideVisCharDeltaRemoved => '移除';
+
+  @override
+  String get ideVisCharAbilitiesTitle => '能力继承清单';
+
+  @override
+  String get ideVisCharImpressionTitle => '角色印象锚点';
+
+  @override
+  String get ideVisWhatIfControlTitle => '推演参数配置';
+
+  @override
+  String get ideVisWhatIfWorldline => '世界线';
+
+  @override
+  String get ideVisWhatIfPlan => '开局方案';
+
+  @override
+  String get ideVisWhatIfPlanDefault => '默认（不指定方案）';
+
+  @override
+  String get ideVisWhatIfExcluded => '排除事件（设为未发生）';
+
+  @override
+  String get ideVisWhatIfBranches => '指定分支覆写';
+
+  @override
+  String get ideVisWhatIfBranchAdd => '添加分支覆写';
+
+  @override
+  String get ideVisWhatIfDisabledGroups => '停用角色组';
+
+  @override
+  String get ideVisWhatIfRun => '运行推演';
+
+  @override
+  String get ideVisWhatIfReset => '重置参数';
+
+  @override
+  String ideVisWhatIfAxisEnd(String end) {
+    return '时间轴封卷终点：$end';
+  }
+
+  @override
+  String ideVisWhatIfStatRemoved(int count) {
+    return '未发生 $count';
+  }
+
+  @override
+  String ideVisWhatIfStatAdded(int count) {
+    return '新发生 $count';
+  }
+
+  @override
+  String ideVisWhatIfStatBranch(int count) {
+    return '分支改道 $count';
+  }
+
+  @override
+  String ideVisWhatIfStatStopped(int count) {
+    return '停滞串 $count';
+  }
+
+  @override
+  String ideVisWhatIfStatChars(int count) {
+    return '受影响角色 $count';
+  }
+
+  @override
+  String get ideVisWhatIfNoDiff => '当前推演与默认时间轴完全一致，请尝试排除事件、改选分支或停用角色组后再次运行。';
+
+  @override
+  String get ideVisWhatIfSectionRemoved => '默认发生 · 推演未发生';
+
+  @override
+  String get ideVisWhatIfSectionAdded => '推演新发生事件';
+
+  @override
+  String get ideVisWhatIfSectionBranch => '事件分支改变';
+
+  @override
+  String get ideVisWhatIfSectionStopped => '停滞的事件串';
+
+  @override
+  String get ideVisWhatIfSectionChars => '受影响角色';
+
+  @override
+  String get ideVisWhatIfSectionAnomalies => '推演异常诊断';
+
+  @override
+  String get ideVisCtxControlTitle => '路由模拟参数';
+
+  @override
+  String get ideVisCtxTimeAnchor => '时间锚点（留空取默认）';
+
+  @override
+  String get ideVisCtxTimeHint => '例如：汉末0184年02月01日';
+
+  @override
+  String get ideVisCtxLocation => '当前地标';
+
+  @override
+  String get ideVisCtxLocationAuto => '自动（默认开局地点）';
+
+  @override
+  String get ideVisCtxPresentGroups => '在场角色组';
+
+  @override
+  String get ideVisCtxInputLabel => '模拟玩家输入文本';
+
+  @override
+  String get ideVisCtxInputHint => '输入一段对话或行动以触发关键词与实体提及路由…';
+
+  @override
+  String get ideVisCtxBookkeeping => '叠加后台记账指令块';
+
+  @override
+  String get ideVisCtxRun => '实时路由预览';
+
+  @override
+  String ideVisCtxTotalChars(int count) {
+    return '总渲染字符：$count';
+  }
+
+  @override
+  String get ideVisCtxSectionsTitle => '各 <标签> 块字符占比';
+
+  @override
+  String get ideVisCtxHitsTitle => '命中事件、角色与条目明细';
+
+  @override
+  String get ideVisCtxHitExperienced => '已发生经历';
+
+  @override
+  String get ideVisCtxHitCandidates => '候选事件';
+
+  @override
+  String get ideVisCtxHitCharacters => '在场角色';
+
+  @override
+  String get ideVisCtxHitEntries => '命中条目';
+
+  @override
+  String get ideVisCtxRenderedTitle => '完整渲染上下文正文';
+
+  @override
+  String get ideVisCtxCopy => '复制正文';
+
+  @override
+  String get ideVisCtxCopiedToast => '已复制完整渲染上下文至剪贴板';
+
+  @override
+  String get ideTabTerminal => '终端';
+
+  @override
+  String get ideTerminalNew => '新建终端';
+
+  @override
+  String get ideTerminalClose => '关闭终端';
+
+  @override
+  String get ideTerminalDockToRight => '停靠至右侧栏';
+
+  @override
+  String get ideTerminalDockToBottom => '停靠至底区';
+
+  @override
+  String get ideTerminalEmpty => '尚未启动内置终端，点击「新建终端」在项目根目录开启 Shell 会话。';
+
+  @override
+  String get ideTerminalRunning => '运行中';
+
+  @override
+  String ideTerminalExited(int code) {
+    return '已退出（$code）';
+  }
+
+  @override
+  String ideTerminalSessionTitle(int index) {
+    return '终端 $index';
+  }
+
+  @override
+  String ideTerminalSentDiagToast(String rule) {
+    return '已将诊断发送至内置终端：$rule';
+  }
+
+  @override
+  String get idePlayHotReload => '热重载最新世界书';
+
+  @override
+  String idePlayReloadedToast(int count) {
+    return '已热重载最新磁盘世界书（$count 份文件）';
+  }
+
+  @override
+  String get idePlayBackToSource => '返回源码编辑';
+
+  @override
+  String get idePlayLocalBanner => '本地项目隔离试玩 · 存档存于应用数据目录，不污染本地世界书';
+
+  @override
+  String get ideWriteLocalBanner => '直连本地项目 小说/ 目录 · 与 世界书/ 严格隔离';
+
+  @override
+  String get ideLocalModePreparing => '正在加载本地项目三态工作区…';
+
+  @override
+  String get ideCmdOpenWorldTree => '打开可视化：世界主树全景';
+
+  @override
+  String get ideCmdOpenRelationGraph => '打开可视化：关系图画布';
+
+  @override
+  String get ideCmdOpenCharacterProfiles => '打开可视化：角色分期档案';
+
+  @override
+  String get ideCmdOpenWhatIf => '打开可视化：What-If 多世界线推演';
+
+  @override
+  String get ideCmdOpenContextPreview => '打开可视化：动态上下文路由预览';
+
+  @override
+  String get ideCmdNewTerminal => '终端：新建内置终端会话';
+
+  @override
+  String get ideCmdToggleTerminalDock => '终端：切换底区 / 右区停靠';
+
+  @override
+  String get ideCmdSwitchPlay => '切换模式：桌面试玩态';
+
+  @override
+  String get ideCmdSwitchWrite => '切换模式：NovelWriter 写作态';
+
+  @override
+  String get ideCmdHotReloadWorldbook => '游玩：热重载最新世界书';
 }

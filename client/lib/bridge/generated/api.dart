@@ -10,6 +10,7 @@ import 'novel.dart';
 import 'package.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'storage.dart';
+import 'terminal.dart';
 
 Future<EngineInfo> engineInfo() => RustLib.instance.api.crateApiEngineInfo();
 
@@ -719,3 +720,70 @@ Future<String> workspaceImportCardIntoDir({
   cardPath: cardPath,
   targetDir: targetDir,
 );
+
+Future<String> workspacePrepareLocalPlaySession({
+  required String appDataDir,
+  required String rootPath,
+  required bool reloadWorldbook,
+}) => RustLib.instance.api.crateApiWorkspacePrepareLocalPlaySession(
+  appDataDir: appDataDir,
+  rootPath: rootPath,
+  reloadWorldbook: reloadWorldbook,
+);
+
+Future<String> ideBuildWorldVisuals({
+  required String filesJson,
+  required String optionsJson,
+}) => RustLib.instance.api.crateApiIdeBuildWorldVisuals(
+  filesJson: filesJson,
+  optionsJson: optionsJson,
+);
+
+Future<String> ideRunWhatIf({
+  required String filesJson,
+  required String optionsJson,
+}) => RustLib.instance.api.crateApiIdeRunWhatIf(
+  filesJson: filesJson,
+  optionsJson: optionsJson,
+);
+
+Future<String> idePreviewContext({
+  required String filesJson,
+  required String optionsJson,
+}) => RustLib.instance.api.crateApiIdePreviewContext(
+  filesJson: filesJson,
+  optionsJson: optionsJson,
+);
+
+Stream<TerminalOutputEvent> terminalSpawn({
+  required String sessionId,
+  required String cwd,
+  required int cols,
+  required int rows,
+  String? shellOverride,
+}) => RustLib.instance.api.crateApiTerminalSpawn(
+  sessionId: sessionId,
+  cwd: cwd,
+  cols: cols,
+  rows: rows,
+  shellOverride: shellOverride,
+);
+
+Future<void> terminalWrite({required String sessionId, required String data}) =>
+    RustLib.instance.api.crateApiTerminalWrite(
+      sessionId: sessionId,
+      data: data,
+    );
+
+Future<void> terminalResize({
+  required String sessionId,
+  required int cols,
+  required int rows,
+}) => RustLib.instance.api.crateApiTerminalResize(
+  sessionId: sessionId,
+  cols: cols,
+  rows: rows,
+);
+
+Future<bool> terminalKill({required String sessionId}) =>
+    RustLib.instance.api.crateApiTerminalKill(sessionId: sessionId);

@@ -10,8 +10,9 @@ use zip::{CompressionMethod, ZipWriter};
 
 use crate::engine;
 use crate::storage::{
-    engine_files_subset, generate_id, now_iso_utc, read_save_data, read_world_files_dir,
-    read_world_meta, validate_safe_id, world_dir, write_world_meta,
+    engine_files_subset, generate_id, novel_dir_for_world, novel_worldbook_root, now_iso_utc,
+    read_save_data, read_world_files_dir, read_world_meta, validate_safe_id, world_dir,
+    write_world_meta,
 };
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -80,7 +81,7 @@ pub struct NovelExportResult {
 }
 
 fn novel_root(wdir: &Path) -> PathBuf {
-    wdir.join("files").join("小说")
+    novel_dir_for_world(wdir)
 }
 
 fn manifest_path(wdir: &Path) -> PathBuf {
@@ -739,7 +740,7 @@ pub fn prepare_pov_context(
         .find(|c| c.id == chapter_id)
         .ok_or_else(|| format!("章节不存在：{chapter_id}"))?;
 
-    let engine_files = engine_files_subset(&read_world_files_dir(&wdir.join("files"))?);
+    let engine_files = engine_files_subset(&read_world_files_dir(&novel_worldbook_root(&wdir))?);
     let files_json =
         serde_json::to_string(&engine_files).map_err(|e| format!("序列化世界书失败：{e}"))?;
 
@@ -803,7 +804,7 @@ pub fn check_chapter_consistency(
         .find(|c| c.id == chapter_id)
         .ok_or_else(|| format!("章节不存在：{chapter_id}"))?;
 
-    let engine_files = engine_files_subset(&read_world_files_dir(&wdir.join("files"))?);
+    let engine_files = engine_files_subset(&read_world_files_dir(&novel_worldbook_root(&wdir))?);
     let files_json =
         serde_json::to_string(&engine_files).map_err(|e| format!("序列化世界书失败：{e}"))?;
     let anchor_val = build_merged_anchor_json(chapter, &branches);
@@ -837,7 +838,7 @@ pub fn prepare_play_adaptation(
         .unwrap_or(meta.active_save_id);
     let save = read_save_data(&wdir, &target_save_id)?;
 
-    let engine_files = engine_files_subset(&read_world_files_dir(&wdir.join("files"))?);
+    let engine_files = engine_files_subset(&read_world_files_dir(&novel_worldbook_root(&wdir))?);
     let files_json =
         serde_json::to_string(&engine_files).map_err(|e| format!("序列化世界书失败：{e}"))?;
     let session_json =

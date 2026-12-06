@@ -37,11 +37,7 @@ class YggYamlTextController extends TextEditingController {
         style ??
         TextStyle(
           fontFamily: 'Menlo',
-          fontFamilyFallback: const <String>[
-            'SF Mono',
-            'Consolas',
-            'monospace',
-          ],
+          fontFamilyFallback: kYggMonoFontFallback,
           fontSize: 13.5,
           height: 1.62,
           color: tokens.inkPrimary,
@@ -257,6 +253,32 @@ Map<int, int> computeYamlFoldRanges(String text) {
     }
   }
   return ranges;
+}
+
+/// 根据当前折叠的块起始行，计算所有仍应显示的 1-based 真实行号列表（确保左侧行号槽与折叠预览逐行严格对齐）。
+List<int> computeVisibleYamlLineNumbers(
+  int totalLines,
+  Map<int, int> foldRanges,
+  Set<int> foldedStartLines,
+) {
+  if (totalLines <= 0) return const <int>[];
+  if (foldedStartLines.isEmpty) {
+    return List<int>.generate(totalLines, (int i) => i + 1);
+  }
+  final visible = <int>[];
+  var lineNo = 1;
+  while (lineNo <= totalLines) {
+    visible.add(lineNo);
+    final endLine = foldRanges[lineNo];
+    if (foldedStartLines.contains(lineNo) &&
+        endLine != null &&
+        endLine > lineNo) {
+      lineNo = endLine + 1;
+    } else {
+      lineNo++;
+    }
+  }
+  return visible;
 }
 
 /// 纯 Dart 原生专精 Yggdrasill YAML 编辑器：
@@ -479,6 +501,11 @@ class _IdeYamlEditorState extends State<IdeYamlEditor> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final lines = widget.controller.text.split('\n');
     final foldRanges = computeYamlFoldRanges(widget.controller.text);
+    final visibleLineNumbers = computeVisibleYamlLineNumbers(
+      lines.length,
+      foldRanges,
+      _foldedStartLines,
+    );
 
     // 诊断按行聚合
     final diagByLine = <int, List<IdeDiagnostic>>{};
@@ -487,16 +514,12 @@ class _IdeYamlEditorState extends State<IdeYamlEditor> {
     }
     final activeLineDiags = diagByLine[_cursorLine] ?? const <IdeDiagnostic>[];
 
-    // 折叠状态下隐藏块统计
-    final hiddenLineCount = _foldedStartLines.fold<int>(0, (sum, startLine) {
-      final endLine = foldRanges[startLine];
-      if (endLine == null || endLine <= startLine) return sum;
-      return sum + (endLine - startLine);
-    });
+    // 折叠状态下隐藏块统计（使用去重可见行差值，避免嵌套折叠重复计数）
+    final hiddenLineCount = lines.length - visibleLineNumbers.length;
 
     final codeTextStyle = TextStyle(
       fontFamily: 'Menlo',
-      fontFamilyFallback: const <String>['SF Mono', 'Consolas', 'monospace'],
+      fontFamilyFallback: kYggMonoFontFallback,
       fontSize: 13.5,
       height: _lineHeightPx / 13.5,
       color: tokens.inkPrimary,
@@ -597,6 +620,7 @@ class _IdeYamlEditorState extends State<IdeYamlEditor> {
                         'Ln $_cursorLine · ${lines.length}L',
                         style: Theme.of(context).textTheme.labelSmall?.copyWith(
                           fontFamily: 'Menlo',
+                          fontFamilyFallback: kYggMonoFontFallback,
                           color: tokens.inkTertiary,
                         ),
                       ),
@@ -735,10 +759,7 @@ class _IdeYamlEditorState extends State<IdeYamlEditor> {
                             ),
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: List<Widget>.generate(lines.length, (
-                                int idx,
-                              ) {
-                                final lineNo = idx + 1;
+                              children: visibleLineNumbers.map((int lineNo) {
                                 final lineDiags = diagByLine[lineNo];
                                 final hasError =
                                     lineDiags?.any(
@@ -769,6 +790,7 @@ class _IdeYamlEditorState extends State<IdeYamlEditor> {
                                     : Colors.transparent;
 
                                 Widget row = Container(
+                                  key: Key('ide-gutter-line-$lineNo'),
                                   height: _lineHeightPx,
                                   color: rowBg,
                                   padding: const EdgeInsets.only(
@@ -858,7 +880,7 @@ class _IdeYamlEditorState extends State<IdeYamlEditor> {
                                   );
                                 }
                                 return row;
-                              }),
+                              }).toList(),
                             ),
                           ),
                           // YAML 源码文本画布（支持软换行与 Cmd/Ctrl + 点击跳转定义）

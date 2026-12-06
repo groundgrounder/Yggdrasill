@@ -9,6 +9,7 @@ import 'generated/llm.dart';
 import 'generated/novel.dart';
 import 'generated/package.dart';
 import 'generated/storage.dart';
+import 'generated/terminal.dart';
 
 export 'generated/engine.dart' show EngineInfo;
 export 'generated/llm.dart'
@@ -28,6 +29,8 @@ export 'generated/storage.dart'
         RecentLocalProject,
         SaveSlotSummary,
         WorldMeta;
+export 'generated/terminal.dart'
+    show TerminalOutputEvent, TerminalOutputEventKind;
 
 /// 引擎、本地存储、包管理与流式 LLM 代理抽象网关，便于业务层解耦及单元测试注入替身。
 abstract class YggEngineGateway {
@@ -442,6 +445,50 @@ abstract class YggEngineGateway {
     required String cardPath,
     required String targetDir,
   });
+
+  Future<String> workspacePrepareLocalPlaySession({
+    required String appDataDir,
+    required String rootPath,
+    bool reloadWorldbook = false,
+  });
+
+  // ---------- 第 4B 波：可视化画布、What-If 推演、路由预览与内置多终端 PTY ----------
+
+  Future<String> ideBuildWorldVisuals({
+    required String filesJson,
+    String optionsJson = '{}',
+  });
+
+  Future<String> ideRunWhatIf({
+    required String filesJson,
+    String optionsJson = '{}',
+  });
+
+  Future<String> idePreviewContext({
+    required String filesJson,
+    String optionsJson = '{}',
+  });
+
+  Stream<TerminalOutputEvent> terminalSpawn({
+    required String sessionId,
+    required String cwd,
+    required int cols,
+    required int rows,
+    String? shellOverride,
+  });
+
+  Future<void> terminalWrite({
+    required String sessionId,
+    required String data,
+  });
+
+  Future<void> terminalResize({
+    required String sessionId,
+    required int cols,
+    required int rows,
+  });
+
+  Future<bool> terminalKill({required String sessionId});
 }
 
 /// 真实 flutter_rust_bridge (Rust + QuickJS + rustls) 网关实现。
@@ -1169,6 +1216,71 @@ class FrbYggEngineGateway implements YggEngineGateway {
     cardPath: cardPath,
     targetDir: targetDir,
   );
+
+  @override
+  Future<String> workspacePrepareLocalPlaySession({
+    required String appDataDir,
+    required String rootPath,
+    bool reloadWorldbook = false,
+  }) => frb_api.workspacePrepareLocalPlaySession(
+    appDataDir: appDataDir,
+    rootPath: rootPath,
+    reloadWorldbook: reloadWorldbook,
+  );
+
+  @override
+  Future<String> ideBuildWorldVisuals({
+    required String filesJson,
+    String optionsJson = '{}',
+  }) => frb_api.ideBuildWorldVisuals(
+    filesJson: filesJson,
+    optionsJson: optionsJson,
+  );
+
+  @override
+  Future<String> ideRunWhatIf({
+    required String filesJson,
+    String optionsJson = '{}',
+  }) => frb_api.ideRunWhatIf(filesJson: filesJson, optionsJson: optionsJson);
+
+  @override
+  Future<String> idePreviewContext({
+    required String filesJson,
+    String optionsJson = '{}',
+  }) =>
+      frb_api.idePreviewContext(filesJson: filesJson, optionsJson: optionsJson);
+
+  @override
+  Stream<TerminalOutputEvent> terminalSpawn({
+    required String sessionId,
+    required String cwd,
+    required int cols,
+    required int rows,
+    String? shellOverride,
+  }) => frb_api.terminalSpawn(
+    sessionId: sessionId,
+    cwd: cwd,
+    cols: cols,
+    rows: rows,
+    shellOverride: shellOverride,
+  );
+
+  @override
+  Future<void> terminalWrite({
+    required String sessionId,
+    required String data,
+  }) => frb_api.terminalWrite(sessionId: sessionId, data: data);
+
+  @override
+  Future<void> terminalResize({
+    required String sessionId,
+    required int cols,
+    required int rows,
+  }) => frb_api.terminalResize(sessionId: sessionId, cols: cols, rows: rows);
+
+  @override
+  Future<bool> terminalKill({required String sessionId}) =>
+      frb_api.terminalKill(sessionId: sessionId);
 }
 
 /// 单次端到端底座自检结果摘要。

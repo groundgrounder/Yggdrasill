@@ -1,0 +1,474 @@
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use serde_json::{json, Value};
+use ygg_rust_core::{engine, novel, storage, terminal, workspace};
+
+fn repo_root() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap()
+        .parent()
+        .unwrap()
+        .to_path_buf()
+}
+
+fn make_temp_dir(label: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!(
+        "ygg_4b_test_{}_{}_{}",
+        label,
+        std::process::id(),
+        storage::generate_id("t")
+    ));
+    fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+fn copy_dir_recursive(src: &Path, dst: &Path) {
+    fs::create_dir_all(dst).unwrap();
+    for entry in fs::read_dir(src).unwrap() {
+        let entry = entry.unwrap();
+        let name = entry.file_name();
+        if name.to_string_lossy().starts_with('.') {
+            continue;
+        }
+        let meta = fs::symlink_metadata(entry.path()).unwrap();
+        if meta.file_type().is_symlink() {
+            continue;
+        }
+        let target = dst.join(&name);
+        if meta.is_dir() {
+            copy_dir_recursive(&entry.path(), &target);
+        } else if meta.is_file() {
+            fs::copy(entry.path(), &target).unwrap();
+        }
+    }
+}
+
+fn load_project_files_json(dir: &Path) -> String {
+    let files = storage::read_world_files_dir(dir).expect("读取目录文件失败");
+    serde_json::to_string(&files).unwrap()
+}
+
+#[test]
+fn test_visuals_what_if_and_context_preview_on_sanguo_and_wugang() {
+    // 1. 真三国（744 文件）
+    let sanguo_dir = repo_root().join("examples").join("三国演义");
+    let sanguo_json = load_project_files_json(&sanguo_dir);
+
+    let sanguo_vis_raw = engine::ide_build_world_visuals(sanguo_json.clone(), "{}".to_string())
+        .expect("三国 ideBuildWorldVisuals 失败");
+    let sanguo_vis: Value = serde_json::from_str(&sanguo_vis_raw).unwrap();
+    assert_eq!(sanguo_vis["ok"], Value::Bool(true));
+
+    let sg_tree_nodes = sanguo_vis["worldTree"]["nodes"].as_array().unwrap();
+    let sg_tree_edges = sanguo_vis["worldTree"]["edges"].as_array().unwrap();
+    assert!(
+        sg_tree_nodes.len() >= 100,
+        "三国演义事件树节点应 >= 100，实际 {}",
+        sg_tree_nodes.len()
+    );
+    assert!(!sg_tree_edges.is_empty(), "三国演义事件树应包含因果边");
+    assert!(
+        sg_tree_nodes[0]["column"].as_u64().is_some()
+            && sg_tree_nodes[0]["row"].as_u64().is_some()
+            && !sg_tree_nodes[0]["file"].as_str().unwrap_or("").is_empty(),
+        "事件节点应预计算 column/row 并含源文件路径"
+    );
+
+    let sg_rel_nodes = sanguo_vis["relationGraph"]["nodes"].as_array().unwrap();
+    let sg_rel_edges = sanguo_vis["relationGraph"]["edges"].as_array().unwrap();
+    assert!(sg_rel_nodes.len() >= 20, "三国关系图应包含丰富实体节点");
+    assert!(!sg_rel_edges.is_empty(), "三国关系图应包含关系边");
+
+    let sg_profiles = sanguo_vis["characterProfiles"].as_array().unwrap();
+    assert!(sg_profiles.len() >= 10, "三国角色分期档案应包含主要角色组");
+    let has_multi_period = sg_profiles.iter().any(|g| {
+        g["profiles"]
+            .as_array()
+            .map(|p| p.len() >= 2)
+            .unwrap_or(false)
+    });
+    assert!(has_multi_period, "三国角色应存在多分期档案与增量对比");
+
+    // 选一个三国演义前置事件做 What-If 排除，验证产生明确分岔 Diff
+    let sample_event_id = sg_tree_edges
+        .iter()
+        .find(|e| e["negative"] != Value::Bool(true))
+        .and_then(|e| e["from"].as_str())
+        .unwrap_or_else(|| sg_tree_nodes[0]["id"].as_str().unwrap())
+        .to_string();
+
+    let sg_what_if_opts = json!({
+        "excludedEvents": [sample_event_id],
+    });
+    let sg_wi_raw = engine::ide_run_what_if(sanguo_json.clone(), sg_what_if_opts.to_string())
+        .expect("三国 ideRunWhatIf 失败");
+    let sg_wi: Value = serde_json::from_str(&sg_wi_raw).unwrap();
+    assert_eq!(
+        sg_wi["ok"],
+        Value::Bool(true),
+        "三国 What-If 应成功：{sg_wi}"
+    );
+    assert!(
+        sg_wi["removed"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|item| item["id"].as_str() == Some(sample_event_id.as_str())),
+        "排除的事件应出现在 removed 清单中"
+    );
+
+    // 三国上下文路由预览（常规 + 记账双模式）
+    let sg_ctx_opts = json!({
+        "inputText": "刘备与关羽在涿县商议起兵平定黄巾之乱。",
+        "bookkeeping": false,
+    });
+    let sg_ctx_raw = engine::ide_preview_context(sanguo_json.clone(), sg_ctx_opts.to_string())
+        .expect("三国 idePreviewContext 失败");
+    let sg_ctx: Value = serde_json::from_str(&sg_ctx_raw).unwrap();
+    assert_eq!(sg_ctx["ok"], Value::Bool(true));
+    assert!(
+        sg_ctx["totalChars"].as_u64().unwrap_or(0) > 500,
+        "三国上下文预览总字符应显著大于 500"
+    );
+    let sg_sections = sg_ctx["sections"].as_array().unwrap();
+    assert!(!sg_sections.is_empty(), "应返回各 <标签> 分块字符占比");
+    assert!(
+        !sg_ctx["rendered"].as_str().unwrap_or("").is_empty(),
+        "应返回完整渲染正文"
+    );
+
+    let sg_bk_raw = engine::ide_preview_context(
+        sanguo_json,
+        json!({
+            "inputText": "张飞挥矛迎战黄巾军。",
+            "bookkeeping": true,
+        })
+        .to_string(),
+    )
+    .expect("三国记账模式 idePreviewContext 失败");
+    let sg_bk: Value = serde_json::from_str(&sg_bk_raw).unwrap();
+    assert_eq!(sg_bk["ok"], Value::Bool(true));
+    assert_eq!(sg_bk["input"]["bookkeeping"], Value::Bool(true));
+    assert!(sg_bk["totalChars"].as_u64().unwrap_or(0) > 500);
+
+    // 2. 雾港（87 文件全语法夹具）
+    let wugang_dir = repo_root().join("test").join("fixtures").join("雾港");
+    let wugang_json = load_project_files_json(&wugang_dir);
+
+    let wg_vis_raw = engine::ide_build_world_visuals(wugang_json.clone(), "{}".to_string())
+        .expect("雾港 ideBuildWorldVisuals 失败");
+    let wg_vis: Value = serde_json::from_str(&wg_vis_raw).unwrap();
+    assert_eq!(wg_vis["ok"], Value::Bool(true));
+    let wg_nodes = wg_vis["worldTree"]["nodes"].as_array().unwrap();
+    assert!(!wg_nodes.is_empty(), "雾港应包含事件节点");
+    assert!(
+        !wg_vis["relationGraph"]["nodes"]
+            .as_array()
+            .unwrap()
+            .is_empty(),
+        "雾港关系图不应为空"
+    );
+    assert!(
+        !wg_vis["characterProfiles"].as_array().unwrap().is_empty(),
+        "雾港角色分期档案不应为空"
+    );
+
+    // 雾港 What-If：寻找一个含非默认分支的事件改分支，验证 branchChanged
+    let mut branch_override_event: Option<(String, String)> = None;
+    for node in wg_nodes {
+        let default_br = node["defaultBranch"].as_str().unwrap_or("");
+        if let Some(branches) = node["branches"].as_array() {
+            for br in branches {
+                let bid = br["id"].as_str().unwrap_or("");
+                if !bid.is_empty() && bid != default_br {
+                    branch_override_event =
+                        Some((node["id"].as_str().unwrap().to_string(), bid.to_string()));
+                    break;
+                }
+            }
+        }
+        if branch_override_event.is_some() {
+            break;
+        }
+    }
+    if let Some((ev_id, alt_branch)) = branch_override_event {
+        let wg_wi_raw = engine::ide_run_what_if(
+            wugang_json.clone(),
+            json!({
+                "branches": { ev_id.clone(): alt_branch.clone() }
+            })
+            .to_string(),
+        )
+        .expect("雾港改分支 ideRunWhatIf 失败");
+        let wg_wi: Value = serde_json::from_str(&wg_wi_raw).unwrap();
+        assert_eq!(wg_wi["ok"], Value::Bool(true), "雾港改分支应成功：{wg_wi}");
+        let changed = wg_wi["branchChanged"].as_array().unwrap();
+        assert!(
+            changed
+                .iter()
+                .any(|item| item["id"].as_str() == Some(ev_id.as_str())
+                    && item["ifBranch"].as_str() == Some(alt_branch.as_str())),
+            "改分支事件应出现在 branchChanged 中：{wg_wi}"
+        );
+    }
+
+    let wg_ctx_raw = engine::ide_preview_context(
+        wugang_json,
+        json!({ "inputText": "在雾港码头巡视。" }).to_string(),
+    )
+    .expect("雾港 idePreviewContext 失败");
+    let wg_ctx: Value = serde_json::from_str(&wg_ctx_raw).unwrap();
+    assert_eq!(wg_ctx["ok"], Value::Bool(true));
+    assert!(wg_ctx["totalChars"].as_u64().unwrap_or(0) > 100);
+}
+
+#[test]
+fn test_real_portable_pty_spawn_utf8_resize_and_kill() {
+    let tmp = make_temp_dir("pty_real");
+
+    // 校验非法目录拦截
+    let bad_res = terminal::terminal_spawn_with_callback(
+        "bad-term".to_string(),
+        tmp.join("does-not-exist").to_string_lossy().to_string(),
+        80,
+        24,
+        None,
+        |_| Ok(()),
+    );
+    assert!(bad_res.is_err(), "不存在的 cwd 应被拒绝");
+
+    let collected = Arc::new(Mutex::new(String::new()));
+    let exited = Arc::new(Mutex::new(false));
+    let collected_cb = Arc::clone(&collected);
+    let exited_cb = Arc::clone(&exited);
+
+    let session_id = storage::generate_id("pty");
+    let shell = if cfg!(windows) {
+        None
+    } else {
+        Some("/bin/sh".to_string())
+    };
+
+    terminal::terminal_spawn_with_callback(
+        session_id.clone(),
+        tmp.to_string_lossy().to_string(),
+        80,
+        24,
+        shell,
+        move |ev| {
+            match ev.kind {
+                terminal::TerminalOutputEventKind::Output => {
+                    collected_cb.lock().unwrap().push_str(&ev.data);
+                }
+                terminal::TerminalOutputEventKind::Exited => {
+                    *exited_cb.lock().unwrap() = true;
+                }
+                terminal::TerminalOutputEventKind::Error => {}
+            }
+            Ok(())
+        },
+    )
+    .expect("启动真实 PTY 终端失败");
+
+    // 调整终端尺寸
+    terminal::terminal_resize(&session_id, 120, 40).expect("PTY resize 失败");
+
+    // 写入确定性命令，包含 ASCII 标记与多字节中文 UTF-8 字符
+    let cmd = if cfg!(windows) {
+        "echo YGG_PTY_OK 世界树内置终端\r\n"
+    } else {
+        "printf 'YGG_PTY_OK_世界树内置终端\\n'\n"
+    };
+    terminal::terminal_write(&session_id, cmd).expect("PTY write 失败");
+
+    let deadline = Instant::now() + Duration::from_secs(6);
+    let mut saw_marker = false;
+    while Instant::now() < deadline {
+        let snapshot = collected.lock().unwrap().clone();
+        if snapshot.contains("YGG_PTY_OK_世界树内置终端")
+            || (cfg!(windows) && snapshot.contains("YGG_PTY_OK"))
+        {
+            saw_marker = true;
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+
+    let output = collected.lock().unwrap().clone();
+    assert!(
+        saw_marker,
+        "PTY 应在超时前输出预期标记，实际输出：\n{output}"
+    );
+    assert!(
+        !output.contains('\u{FFFD}'),
+        "PTY 中文 UTF-8 输出不得出现替换符 U+FFFD：\n{output}"
+    );
+
+    // 干净终止子进程并回收读线程（零僵尸）
+    let killed = terminal::terminal_kill(&session_id).expect("PTY kill 失败");
+    assert!(killed, "首次 kill 应返回 true");
+
+    let exit_deadline = Instant::now() + Duration::from_secs(3);
+    while Instant::now() < exit_deadline {
+        if *exited.lock().unwrap() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(30));
+    }
+    assert!(
+        *exited.lock().unwrap(),
+        "PTY kill 后后台读线程应干净退出并触发 Exited 事件"
+    );
+    assert!(
+        !terminal::terminal_kill(&session_id).unwrap(),
+        "重复 kill 已关闭会话应安全返回 false"
+    );
+
+    let _ = fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn test_local_project_play_hot_reload_and_direct_novel_isolation() {
+    let tmp = make_temp_dir("local_three_modes");
+    let app_data = tmp.join("app_data");
+    let local_proj = tmp.join("wugang_local");
+    fs::create_dir_all(&app_data).unwrap();
+    copy_dir_recursive(
+        &repo_root().join("test").join("fixtures").join("雾港"),
+        &local_proj,
+    );
+
+    // 记录原始 本地 世界书/ 完整文件快照
+    let wb_before: BTreeMap<String, String> =
+        storage::read_world_files_dir(&local_proj.join("世界书")).unwrap();
+    assert!(!wb_before.is_empty());
+
+    // 1. 为本地项目准备隔离试玩会话
+    let prep_raw = workspace::workspace_prepare_local_play_session(
+        app_data.to_str().unwrap(),
+        local_proj.to_str().unwrap(),
+        false,
+    )
+    .expect("准备本地试玩会话失败");
+    let prep: Value = serde_json::from_str(&prep_raw).unwrap();
+    assert_eq!(prep["ok"], Value::Bool(true));
+    let world_id = prep["worldId"].as_str().unwrap().to_string();
+    assert!(
+        world_id.starts_with("local-"),
+        "本地试玩会话 worldId 应使用 local- 前缀"
+    );
+    let session_dir = PathBuf::from(prep["sessionDir"].as_str().unwrap());
+    assert!(
+        session_dir.starts_with(app_data.join("local_play_sessions")),
+        "本地试玩存档必须持久化在 app_data/local_play_sessions/<root_hash>/"
+    );
+    assert!(
+        session_dir.join("saves").join("save-1.json").is_file(),
+        "应创建独立持久化存档文件"
+    );
+
+    // 确认不会污染移动端书架 worlds 列表
+    let shelf = storage::list_worlds(app_data.to_str().unwrap()).unwrap();
+    assert!(
+        shelf.iter().all(|w| w.id != world_id),
+        "本地 IDE 试玩会话不得混入移动端书架列表"
+    );
+
+    // 2. 在 IDE 修改本地卡面.yaml 后热重载试玩会话
+    let face_content = [
+        "卡ID: yggdrasill.wugang.local.test",
+        "卡版本: 1.0.0",
+        "名称: 雾港热重载测试版",
+        "描述: 雾港测试描述。",
+        "开局:",
+        "  开局时间: 潮历001年01月01日",
+        "  玩家:",
+        "    模式: 自建",
+        "    档案: {}",
+        "开场白: 热重载后的全新雾港开场白。",
+        "",
+    ]
+    .join("\n");
+    workspace::workspace_write_file(local_proj.to_str().unwrap(), "卡面.yaml", &face_content)
+        .expect("写入卡面.yaml 失败");
+
+    let reload_raw = workspace::workspace_prepare_local_play_session(
+        app_data.to_str().unwrap(),
+        local_proj.to_str().unwrap(),
+        true,
+    )
+    .expect("热重载本地试玩会话失败");
+    let reloaded: Value = serde_json::from_str(&reload_raw).unwrap();
+    assert_eq!(reloaded["ok"], Value::Bool(true));
+    assert_eq!(reloaded["reloaded"], Value::Bool(true));
+    assert_eq!(reloaded["title"].as_str(), Some("雾港热重载测试版"));
+    assert_eq!(
+        reloaded["session"]["meta"]["title"].as_str(),
+        Some("雾港热重载测试版")
+    );
+
+    // 3. 写作态直连本地 <root_path>/小说/ 读写，并与 世界书/ 严格隔离
+    let novel_ws_raw = novel::load_workspace_json(app_data.to_str().unwrap(), &world_id)
+        .expect("加载本地项目写作态失败");
+    let novel_ws: Value = serde_json::from_str(&novel_ws_raw).unwrap();
+    assert_eq!(novel_ws["world_id"].as_str(), Some(world_id.as_str()));
+
+    let created_raw = novel::create_chapter(
+        app_data.to_str().unwrap(),
+        &world_id,
+        "main".to_string(),
+        "第一章 · 雾港晨钟".to_string(),
+        "{}".to_string(),
+        "晨雾漫过灯塔石阶，港口的铜钟敲响了第一声。".to_string(),
+        None,
+        None,
+        None,
+    )
+    .expect("本地项目创建小说章节失败");
+    let created: Value = serde_json::from_str(&created_raw).unwrap();
+    let chapter_id = created["active_chapter_id"].as_str().unwrap().to_string();
+
+    // 验证稿件真实落在 <local_root>/小说/
+    assert!(
+        local_proj.join("小说").join("manifest.json").is_file(),
+        "manifest.json 应直接落在本地项目 小说/ 下"
+    );
+    assert!(
+        local_proj
+            .join("小说")
+            .join("chapters")
+            .join(format!("{chapter_id}.md"))
+            .is_file(),
+        "章节正文应直接落在本地项目 小说/chapters/ 下"
+    );
+
+    // 验证 POV 上下文构建直读实时本地世界书成功
+    let pov_raw = novel::prepare_pov_context(
+        app_data.to_str().unwrap(),
+        &world_id,
+        &chapter_id,
+        "续写一段雾港码头见闻。".to_string(),
+    )
+    .expect("本地项目 POV 续写上下文构建失败");
+    let pov: Value = serde_json::from_str(&pov_raw).unwrap();
+    assert_eq!(pov["ok"], Value::Bool(true));
+
+    // 最终红线验证：本地项目 世界书/ 100% 未被写入任何临时文件或存档垃圾
+    let wb_after: BTreeMap<String, String> =
+        storage::read_world_files_dir(&local_proj.join("世界书")).unwrap();
+    assert_eq!(
+        wb_before, wb_after,
+        "本地试玩与写作态操作后，本地项目 世界书/ 必须保持 100% 字节不变"
+    );
+    assert!(
+        !local_proj.join("saves").exists(),
+        "本地项目根目录不得生成 saves 临时目录"
+    );
+
+    let _ = fs::remove_dir_all(&tmp);
+}

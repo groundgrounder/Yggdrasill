@@ -9,17 +9,26 @@ import 'package:flutter/services.dart';
 import '../../bridge/ygg_bridge.dart';
 import '../../l10n/app_localizations.dart';
 import '../../models/ide_models.dart';
+import '../../models/ide_visual_models.dart';
 import '../../theme/ygg_tokens.dart';
 import '../../utils/filename_utils.dart';
+import '../novel/novel_page.dart';
+import '../play/play_page.dart';
 import '../settings/settings_page.dart';
 import 'ide_bottom_panel.dart';
 import 'ide_command_palette.dart';
 import 'ide_diff_viewer.dart';
 import 'ide_entity_form.dart';
 import 'ide_explorer.dart';
+import 'ide_terminal_dock.dart';
 import 'ide_yaml_editor.dart';
+import 'visuals/ide_visuals_hub.dart';
 
 enum IdeEditorViewMode { yaml, form, diff }
+
+enum IdeWorkspaceMode { create, visuals, play, write }
+
+enum IdeRightDockContent { terminal, visuals }
 
 /// 单个打开的编辑器标签页状态（切签保活：保留滚动位置、光标、未保存缓冲与子视图模式）。
 class _IdeTabState {
@@ -75,6 +84,16 @@ class IdeShellPage extends StatefulWidget {
     this.initialBottomExpanded = true,
     this.enableExternalPolling = true,
     this.onSendDiagnosticToTerminal,
+    this.isMacOsOverride,
+    this.initialMode = IdeWorkspaceMode.create,
+    this.initialVisualTab = IdeVisualTab.worldTree,
+    this.initialVisuals,
+    this.initialTerminalDockLocation = IdeTerminalDockLocation.bottom,
+    this.initialRightDockExpanded = false,
+    this.initialRightDockContent = IdeRightDockContent.terminal,
+    this.initialWhatIfExcludedEvents = const <String>[],
+    this.initialContextInputText = '',
+    this.initialAutoSpawnTerminal = false,
   });
 
   final YggEngineGateway gateway;
@@ -93,8 +112,20 @@ class IdeShellPage extends StatefulWidget {
   final bool initialBottomExpanded;
   final bool enableExternalPolling;
 
-  /// 为第 4B 波内置多终端预留的诊断转发槽位。
+  /// 诊断转发至终端时的外部观测回调（可选，内置 PTY 写入已默认接通）。
   final ValueChanged<IdeDiagnostic>? onSendDiagnosticToTerminal;
+
+  /// 测试覆写平台（验证 macOS `⌘P` 与非 macOS `Ctrl+P` 自适应徽章）。
+  final bool? isMacOsOverride;
+  final IdeWorkspaceMode initialMode;
+  final IdeVisualTab initialVisualTab;
+  final IdeWorldVisualsModel? initialVisuals;
+  final IdeTerminalDockLocation initialTerminalDockLocation;
+  final bool initialRightDockExpanded;
+  final IdeRightDockContent initialRightDockContent;
+  final List<String> initialWhatIfExcludedEvents;
+  final String initialContextInputText;
+  final bool initialAutoSpawnTerminal;
 
   @override
   State<IdeShellPage> createState() => _IdeShellPageState();
@@ -121,6 +152,28 @@ class _IdeShellPageState extends State<IdeShellPage> {
   double _bottomHeight = 220;
   IdeBottomTab _bottomTab = IdeBottomTab.diagnostics;
 
+  // 第 4B 波：四态切换 + 右区 Dock + 可视化画布状态 + 顶层保活多终端会话池 + 本地游玩/写作会话
+  late IdeWorkspaceMode _workspaceMode;
+  late IdeVisualTab _visualTab;
+  IdeWorldVisualsModel? _visuals;
+  bool _visualsLoading = false;
+  String? _visualsError;
+
+  bool _rightDockExpanded = false;
+  double _rightDockWidth = 420;
+  IdeRightDockContent _rightDockContent = IdeRightDockContent.terminal;
+
+  late IdeTerminalDockLocation _terminalDockLocation;
+  final List<IdeTerminalSession> _terminalSessions = <IdeTerminalSession>[];
+  String? _activeTerminalId;
+  int _terminalSeq = 0;
+
+  String? _embeddedWorldId;
+  bool _preparingLocalWorld = false;
+  String? _localWorldError;
+  int _playReloadGeneration = 0;
+  int _writeReloadGeneration = 0;
+
   // 编辑器偏好
   bool _softWrap = true;
 
@@ -135,6 +188,14 @@ class _IdeShellPageState extends State<IdeShellPage> {
   void initState() {
     super.initState();
     _bottomExpanded = widget.initialBottomExpanded;
+    _workspaceMode = widget.initialMode;
+    _visualTab = widget.initialVisualTab;
+    _visuals = widget.initialVisuals;
+    _terminalDockLocation = widget.initialTerminalDockLocation;
+    _rightDockExpanded = widget.initialRightDockExpanded;
+    _rightDockContent = widget.initialRightDockContent;
+    _embeddedWorldId = widget.initialSandboxWorldId;
+
     if (widget.initialSnapshot != null) {
       _applyLoadedSnapshot(widget.initialSnapshot!);
       if (widget.initialInspection != null) {
@@ -159,8 +220,21 @@ class _IdeShellPageState extends State<IdeShellPage> {
         );
       }
       _startExternalPollingIfNeeded();
+      _postWorkspaceReadyHooks();
     } else {
       _loadWorkspace();
+    }
+  }
+
+  void _postWorkspaceReadyHooks() {
+    if (_workspaceMode == IdeWorkspaceMode.visuals && _visuals == null) {
+      _loadWorldVisuals();
+    } else if (_workspaceMode == IdeWorkspaceMode.play ||
+        _workspaceMode == IdeWorkspaceMode.write) {
+      _ensureEmbeddedWorldSession(reload: false);
+    }
+    if (widget.initialAutoSpawnTerminal && _terminalSessions.isEmpty) {
+      _spawnTerminalSession(focusDock: true);
     }
   }
 
@@ -171,7 +245,229 @@ class _IdeShellPageState extends State<IdeShellPage> {
     for (final tab in _tabs) {
       tab.dispose();
     }
+    for (final session in _terminalSessions) {
+      unawaited(session.close());
+    }
+    _terminalSessions.clear();
     super.dispose();
+  }
+
+  bool _isMacPlatform(BuildContext context) {
+    if (widget.isMacOsOverride != null) return widget.isMacOsOverride!;
+    return Theme.of(context).platform == TargetPlatform.macOS;
+  }
+
+  Future<void> _loadWorldVisuals() async {
+    if (_allFiles.isEmpty) return;
+    setState(() {
+      _visualsLoading = true;
+      _visualsError = null;
+    });
+    try {
+      final raw = await widget.gateway.ideBuildWorldVisuals(
+        filesJson: jsonEncode(_effectiveFilesForInspect()),
+        optionsJson: '{}',
+      );
+      final parsed = IdeWorldVisualsModel.parse(raw);
+      if (!mounted) return;
+      setState(() {
+        _visuals = parsed;
+        _visualsLoading = false;
+      });
+    } catch (err) {
+      if (!mounted) return;
+      setState(() {
+        _visualsError = err.toString();
+        _visualsLoading = false;
+      });
+    }
+  }
+
+  Future<void> _switchWorkspaceMode(
+    IdeWorkspaceMode mode, {
+    IdeVisualTab? visualTab,
+  }) async {
+    setState(() {
+      _workspaceMode = mode;
+      if (visualTab != null) {
+        _visualTab = visualTab;
+      }
+    });
+    if (mode == IdeWorkspaceMode.visuals) {
+      if (_visuals == null) {
+        await _loadWorldVisuals();
+      }
+    } else if (mode == IdeWorkspaceMode.play ||
+        mode == IdeWorkspaceMode.write) {
+      await _ensureEmbeddedWorldSession(reload: false);
+    }
+  }
+
+  Future<void> _ensureEmbeddedWorldSession({required bool reload}) async {
+    if (widget.initialSandboxWorldId != null &&
+        widget.initialSandboxWorldId!.isNotEmpty) {
+      setState(() {
+        _embeddedWorldId = widget.initialSandboxWorldId;
+        _localWorldError = null;
+        if (reload) {
+          _playReloadGeneration++;
+        }
+      });
+      return;
+    }
+    final snap = _snapshot;
+    if (snap == null) return;
+    if (!reload && _embeddedWorldId != null && _embeddedWorldId!.isNotEmpty) {
+      return;
+    }
+    setState(() {
+      _preparingLocalWorld = true;
+      _localWorldError = null;
+    });
+    try {
+      final raw = await widget.gateway.workspacePrepareLocalPlaySession(
+        appDataDir: widget.appDataDir,
+        rootPath: snap.rootPath,
+        reloadWorldbook: reload,
+      );
+      final map = jsonDecode(raw) as Map<String, dynamic>;
+      final wid = (map['worldId'] ?? '').toString();
+      final fileCount = (map['fileCount'] as num?)?.toInt() ?? 0;
+      if (!mounted) return;
+      setState(() {
+        _embeddedWorldId = wid;
+        _preparingLocalWorld = false;
+        if (reload) {
+          _playReloadGeneration++;
+          _writeReloadGeneration++;
+        }
+      });
+      if (reload && mounted) {
+        final l10n = AppLocalizations.of(context)!;
+        _showSnack(l10n.idePlayReloadedToast(fileCount));
+      }
+    } catch (err) {
+      if (!mounted) return;
+      setState(() {
+        _localWorldError = err.toString();
+        _preparingLocalWorld = false;
+      });
+    }
+  }
+
+  Future<IdeTerminalSession> _spawnTerminalSession({
+    bool focusDock = true,
+  }) async {
+    _terminalSeq++;
+    final seq = _terminalSeq;
+    final id = 'ide-term-$seq';
+    final cwd = _snapshot?.rootPath ?? Directory.current.path;
+    final session = IdeTerminalSession(
+      id: id,
+      index: seq,
+      cwd: cwd,
+      gateway: widget.gateway,
+      onStateChanged: () {
+        if (mounted) setState(() {});
+      },
+    );
+    setState(() {
+      _terminalSessions.add(session);
+      _activeTerminalId = session.id;
+      if (focusDock) {
+        if (_terminalDockLocation == IdeTerminalDockLocation.right) {
+          _rightDockExpanded = true;
+          _rightDockContent = IdeRightDockContent.terminal;
+        } else {
+          _bottomExpanded = true;
+          _bottomTab = IdeBottomTab.terminal;
+        }
+      }
+    });
+    await session.start();
+    return session;
+  }
+
+  Future<void> _closeTerminalSession(String sessionId) async {
+    final idx = _terminalSessions.indexWhere((s) => s.id == sessionId);
+    if (idx < 0) return;
+    final removed = _terminalSessions.removeAt(idx);
+    if (_activeTerminalId == sessionId) {
+      _activeTerminalId = _terminalSessions.isEmpty
+          ? null
+          : _terminalSessions[idx > 0 ? idx - 1 : 0].id;
+    }
+    setState(() {});
+    await removed.close();
+  }
+
+  /// 底区 ⇄ 右区一键无损迁移停靠：会话池保留于顶层状态，绝不重启或中断在途 PTY 会话。
+  void _toggleTerminalDockLocation() {
+    setState(() {
+      if (_terminalDockLocation == IdeTerminalDockLocation.bottom) {
+        _terminalDockLocation = IdeTerminalDockLocation.right;
+        _rightDockExpanded = true;
+        _rightDockContent = IdeRightDockContent.terminal;
+        if (_bottomTab == IdeBottomTab.terminal) {
+          _bottomTab = IdeBottomTab.diagnostics;
+        }
+      } else {
+        _terminalDockLocation = IdeTerminalDockLocation.bottom;
+        _bottomExpanded = true;
+        _bottomTab = IdeBottomTab.terminal;
+        if (_rightDockContent == IdeRightDockContent.terminal) {
+          _rightDockExpanded = false;
+        }
+      }
+    });
+  }
+
+  Future<void> _handleSendDiagnosticToTerminal(IdeDiagnostic diag) async {
+    widget.onSendDiagnosticToTerminal?.call(diag);
+    IdeTerminalSession? target = _terminalSessions
+        .where((s) => s.id == _activeTerminalId)
+        .firstOrNull;
+    target ??= _terminalSessions.isNotEmpty
+        ? _terminalSessions.first
+        : await _spawnTerminalSession(focusDock: true);
+
+    setState(() {
+      _activeTerminalId = target!.id;
+      if (_terminalDockLocation == IdeTerminalDockLocation.right) {
+        _rightDockExpanded = true;
+        _rightDockContent = IdeRightDockContent.terminal;
+      } else {
+        _bottomExpanded = true;
+        _bottomTab = IdeBottomTab.terminal;
+      }
+    });
+
+    final payload =
+        '# [${diag.rule}] ${diag.file}:${diag.line} ${diag.message}\n';
+    try {
+      await target.sendText(payload);
+      if (mounted) {
+        final l10n = AppLocalizations.of(context)!;
+        _showSnack(l10n.ideTerminalSentDiagToast(diag.rule));
+      }
+    } catch (err) {
+      _showSnack(err.toString());
+    }
+  }
+
+  Widget _buildTerminalDockWidget({required bool inRightDock}) {
+    return IdeTerminalDock(
+      sessions: _terminalSessions,
+      activeSessionId: _activeTerminalId,
+      dockLocation: _terminalDockLocation,
+      onSelectSession: (String id) => setState(() => _activeTerminalId = id),
+      onCreateSession: () => _spawnTerminalSession(focusDock: true),
+      onCloseSession: _closeTerminalSession,
+      onToggleDockLocation: _toggleTerminalDockLocation,
+      onCollapse: inRightDock
+          ? () => setState(() => _rightDockExpanded = false)
+          : null,
+    );
   }
 
   Set<String> get _knownSymbolTokens {
@@ -241,6 +537,7 @@ class _IdeShellPageState extends State<IdeShellPage> {
         await _openFileTab(target, preferredViewMode: widget.initialViewMode);
       }
       _startExternalPollingIfNeeded();
+      _postWorkspaceReadyHooks();
     } catch (err) {
       if (!mounted) return;
       setState(() {
@@ -341,6 +638,7 @@ class _IdeShellPageState extends State<IdeShellPage> {
     }
     setState(() {
       _activeTabPath = existing!.path;
+      _workspaceMode = IdeWorkspaceMode.create;
     });
     if (existing.viewMode == IdeEditorViewMode.form) {
       await _loadFormForTab(existing);
@@ -967,6 +1265,94 @@ class _IdeShellPageState extends State<IdeShellPage> {
         icon: Icons.vertical_split_outlined,
         onExecute: () => setState(() => _bottomExpanded = !_bottomExpanded),
       ),
+      IdePaletteCommand(
+        id: 'vis_world_tree',
+        title: l10n.ideCmdOpenWorldTree,
+        subtitle: l10n.ideModeVisuals,
+        icon: Icons.account_tree_outlined,
+        onExecute: () => _switchWorkspaceMode(
+          IdeWorkspaceMode.visuals,
+          visualTab: IdeVisualTab.worldTree,
+        ),
+      ),
+      IdePaletteCommand(
+        id: 'vis_relation_graph',
+        title: l10n.ideCmdOpenRelationGraph,
+        subtitle: l10n.ideModeVisuals,
+        icon: Icons.hub_outlined,
+        onExecute: () => _switchWorkspaceMode(
+          IdeWorkspaceMode.visuals,
+          visualTab: IdeVisualTab.relationGraph,
+        ),
+      ),
+      IdePaletteCommand(
+        id: 'vis_character_profiles',
+        title: l10n.ideCmdOpenCharacterProfiles,
+        subtitle: l10n.ideModeVisuals,
+        icon: Icons.badge_outlined,
+        onExecute: () => _switchWorkspaceMode(
+          IdeWorkspaceMode.visuals,
+          visualTab: IdeVisualTab.characterProfiles,
+        ),
+      ),
+      IdePaletteCommand(
+        id: 'vis_what_if',
+        title: l10n.ideCmdOpenWhatIf,
+        subtitle: l10n.ideModeVisuals,
+        icon: Icons.alt_route_rounded,
+        onExecute: () => _switchWorkspaceMode(
+          IdeWorkspaceMode.visuals,
+          visualTab: IdeVisualTab.whatIf,
+        ),
+      ),
+      IdePaletteCommand(
+        id: 'vis_context_preview',
+        title: l10n.ideCmdOpenContextPreview,
+        subtitle: l10n.ideModeVisuals,
+        icon: Icons.radar_rounded,
+        onExecute: () => _switchWorkspaceMode(
+          IdeWorkspaceMode.visuals,
+          visualTab: IdeVisualTab.contextPreview,
+        ),
+      ),
+      IdePaletteCommand(
+        id: 'new_terminal',
+        title: l10n.ideCmdNewTerminal,
+        subtitle: l10n.ideTabTerminal,
+        icon: Icons.terminal_rounded,
+        onExecute: () => _spawnTerminalSession(focusDock: true),
+      ),
+      IdePaletteCommand(
+        id: 'toggle_terminal_dock',
+        title: l10n.ideCmdToggleTerminalDock,
+        subtitle: l10n.ideTabTerminal,
+        icon: Icons.dock_rounded,
+        onExecute: _toggleTerminalDockLocation,
+      ),
+      IdePaletteCommand(
+        id: 'switch_play',
+        title: l10n.ideCmdSwitchPlay,
+        subtitle: l10n.ideModePlay,
+        icon: Icons.play_arrow_outlined,
+        onExecute: () => _switchWorkspaceMode(IdeWorkspaceMode.play),
+      ),
+      IdePaletteCommand(
+        id: 'switch_write',
+        title: l10n.ideCmdSwitchWrite,
+        subtitle: l10n.ideModeWrite,
+        icon: Icons.menu_book_outlined,
+        onExecute: () => _switchWorkspaceMode(IdeWorkspaceMode.write),
+      ),
+      IdePaletteCommand(
+        id: 'hot_reload_worldbook',
+        title: l10n.ideCmdHotReloadWorldbook,
+        subtitle: l10n.ideModePlay,
+        icon: Icons.refresh_rounded,
+        onExecute: () async {
+          await _switchWorkspaceMode(IdeWorkspaceMode.play);
+          await _ensureEmbeddedWorldSession(reload: true);
+        },
+      ),
     ];
 
     showDialog<void>(
@@ -1070,114 +1456,424 @@ class _IdeShellPageState extends State<IdeShellPage> {
                           ],
                         ),
                       )
-                    : Row(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: <Widget>[
-                          // 左区：可拖拽调宽/折叠的资源管理器
-                          if (_explorerExpanded) ...<Widget>[
-                            SizedBox(
-                              width: _explorerWidth,
-                              child: IdeExplorer(
-                                nodes: _nodes,
-                                activeFilePath: _activeTabPath,
-                                dirtyPaths: _tabs
-                                    .where((t) => t.isDirty)
-                                    .map((t) => t.path)
-                                    .toSet(),
-                                inspection: _inspection,
-                                onOpenFile: (String p) => _openFileTab(p),
-                                onCreateEntity: _showNewEntityDialog,
-                                onRenameFile: _promptRenameFile,
-                                onDeleteFile: _confirmDeleteFile,
-                                onOpenDiff: (String p) => _openFileTab(
-                                  p,
-                                  preferredViewMode: IdeEditorViewMode.diff,
-                                ),
-                                onRefresh: () async {
-                                  await _reloadDiskSnapshotPreserveTabs();
-                                  await _runInspect();
-                                },
-                                onCollapse: () =>
-                                    setState(() => _explorerExpanded = false),
-                              ),
-                            ),
-                            _DockSplitter(
-                              vertical: true,
-                              onDrag: (double delta) {
-                                setState(() {
-                                  _explorerWidth = (_explorerWidth + delta)
-                                      .clamp(180.0, 440.0);
-                                });
-                              },
-                            ),
-                          ],
-                          // 中心主舞台 + 可拖拽/折叠底部面板
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: <Widget>[
-                                Expanded(
-                                  child: _buildCenterStage(
-                                    context,
-                                    l10n,
-                                    tokens,
-                                    activeTab,
-                                  ),
-                                ),
-                                if (_bottomExpanded) ...<Widget>[
-                                  _DockSplitter(
-                                    vertical: false,
-                                    onDrag: (double delta) {
-                                      setState(() {
-                                        _bottomHeight = (_bottomHeight - delta)
-                                            .clamp(120.0, 420.0);
-                                      });
-                                    },
-                                  ),
-                                  SizedBox(
-                                    height: _bottomHeight,
-                                    child: IdeBottomPanel(
-                                      activeTab: _bottomTab,
-                                      onTabChanged: (IdeBottomTab tab) =>
-                                          setState(() => _bottomTab = tab),
-                                      diagnostics: _inspection.diagnostics,
-                                      toolRun: _lastToolRun,
-                                      onJumpToDiagnostic: (IdeDiagnostic d) {
-                                        if (d.file.isNotEmpty) {
-                                          _openFileTab(
-                                            d.file,
-                                            jumpToLine: d.line,
-                                          );
-                                        }
-                                      },
-                                      onInspectToolDiff:
-                                          (IdeBatchDiffItem item) {
-                                            setState(
-                                              () => _activeToolDiff = item,
-                                            );
-                                          },
-                                      onApplyToolRun: _applyLastToolRun,
-                                      onClearToolRun: () => setState(() {
-                                        _lastToolRun = null;
-                                        _activeToolDiff = null;
-                                      }),
-                                      onCollapse: () => setState(
-                                        () => _bottomExpanded = false,
-                                      ),
-                                      onSendToTerminal:
-                                          widget.onSendDiagnosticToTerminal,
-                                    ),
-                                  ),
-                                ],
-                              ],
-                            ),
-                          ),
-                        ],
+                    : _buildWorkspaceBody(
+                        context,
+                        l10n,
+                        tokens,
+                        activeTab,
                       ),
               ),
             ],
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _buildWorkspaceBody(
+    BuildContext context,
+    AppLocalizations l10n,
+    YggThemeTokens tokens,
+    _IdeTabState? activeTab,
+  ) {
+    if (_workspaceMode == IdeWorkspaceMode.play) {
+      return _buildEmbeddedPlayStage(context, l10n, tokens);
+    }
+    if (_workspaceMode == IdeWorkspaceMode.write) {
+      return _buildEmbeddedWriteStage(context, l10n, tokens);
+    }
+
+    final showLeftExplorer =
+        _workspaceMode == IdeWorkspaceMode.create && _explorerExpanded;
+    final showRightDock =
+        _rightDockExpanded &&
+        (_workspaceMode == IdeWorkspaceMode.create ||
+            (_workspaceMode == IdeWorkspaceMode.visuals &&
+                _rightDockContent == IdeRightDockContent.terminal));
+
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        // 左区：可拖拽调宽/折叠的资源管理器（创作态）
+        if (showLeftExplorer) ...<Widget>[
+          SizedBox(
+            width: _explorerWidth,
+            child: IdeExplorer(
+              nodes: _nodes,
+              activeFilePath: _activeTabPath,
+              dirtyPaths: _tabs
+                  .where((t) => t.isDirty)
+                  .map((t) => t.path)
+                  .toSet(),
+              inspection: _inspection,
+              onOpenFile: (String p) => _openFileTab(p),
+              onCreateEntity: _showNewEntityDialog,
+              onRenameFile: _promptRenameFile,
+              onDeleteFile: _confirmDeleteFile,
+              onOpenDiff: (String p) =>
+                  _openFileTab(p, preferredViewMode: IdeEditorViewMode.diff),
+              onRefresh: () async {
+                await _reloadDiskSnapshotPreserveTabs();
+                await _runInspect();
+              },
+              onCollapse: () => setState(() => _explorerExpanded = false),
+            ),
+          ),
+          _DockSplitter(
+            vertical: true,
+            onDrag: (double delta) {
+              setState(() {
+                _explorerWidth = (_explorerWidth + delta).clamp(180.0, 440.0);
+              });
+            },
+          ),
+        ],
+        // 中心主舞台（创作编辑器 或 5 大可视化全家桶）+ 可拖拽/折叠底部面板
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              Expanded(
+                child: _workspaceMode == IdeWorkspaceMode.visuals
+                    ? IdeVisualsHub(
+                        activeTab: _visualTab,
+                        onTabChanged: (IdeVisualTab t) =>
+                            setState(() => _visualTab = t),
+                        visuals: _visuals,
+                        loading: _visualsLoading,
+                        error: _visualsError,
+                        onRefresh: _loadWorldVisuals,
+                        gateway: widget.gateway,
+                        filesProvider: _effectiveFilesForInspect,
+                        onOpenSource: (String file, int line) {
+                          if (file.isNotEmpty) {
+                            _openFileTab(file, jumpToLine: line);
+                          }
+                        },
+                        initialWhatIfExcludedEvents:
+                            widget.initialWhatIfExcludedEvents,
+                        initialContextInputText: widget.initialContextInputText,
+                      )
+                    : _buildCenterStage(context, l10n, tokens, activeTab),
+              ),
+              if (_bottomExpanded) ...<Widget>[
+                _DockSplitter(
+                  vertical: false,
+                  onDrag: (double delta) {
+                    setState(() {
+                      _bottomHeight = (_bottomHeight - delta).clamp(
+                        120.0,
+                        420.0,
+                      );
+                    });
+                  },
+                ),
+                SizedBox(
+                  height: _bottomHeight,
+                  child: IdeBottomPanel(
+                    activeTab: _bottomTab,
+                    onTabChanged: (IdeBottomTab tab) {
+                      setState(() => _bottomTab = tab);
+                      if (tab == IdeBottomTab.terminal &&
+                          _terminalSessions.isEmpty) {
+                        _spawnTerminalSession(focusDock: true);
+                      }
+                    },
+                    diagnostics: _inspection.diagnostics,
+                    toolRun: _lastToolRun,
+                    onJumpToDiagnostic: (IdeDiagnostic d) {
+                      if (d.file.isNotEmpty) {
+                        _openFileTab(d.file, jumpToLine: d.line);
+                      }
+                    },
+                    onInspectToolDiff: (IdeBatchDiffItem item) {
+                      setState(() {
+                        _workspaceMode = IdeWorkspaceMode.create;
+                        _activeToolDiff = item;
+                      });
+                    },
+                    onApplyToolRun: _applyLastToolRun,
+                    onClearToolRun: () => setState(() {
+                      _lastToolRun = null;
+                      _activeToolDiff = null;
+                    }),
+                    onCollapse: () => setState(() => _bottomExpanded = false),
+                    onSendToTerminal: _handleSendDiagnosticToTerminal,
+                    showTerminalTab:
+                        _terminalDockLocation == IdeTerminalDockLocation.bottom,
+                    terminalCount: _terminalSessions.length,
+                    terminalChild:
+                        _terminalDockLocation == IdeTerminalDockLocation.bottom
+                        ? _buildTerminalDockWidget(inRightDock: false)
+                        : null,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+        // 右区可拖拽停靠栏：承载跨区迁移后的内置多终端，或在创作态侧开可视化画布
+        if (showRightDock) ...<Widget>[
+          _DockSplitter(
+            vertical: true,
+            onDrag: (double delta) {
+              setState(() {
+                _rightDockWidth = (_rightDockWidth - delta).clamp(280.0, 660.0);
+              });
+            },
+          ),
+          SizedBox(
+            width: _rightDockWidth,
+            child: Container(
+              key: const Key('ide-right-dock'),
+              decoration: BoxDecoration(
+                color: tokens.canvas,
+                border: Border(left: BorderSide(color: tokens.borderSubtle)),
+              ),
+              child: _rightDockContent == IdeRightDockContent.terminal
+                  ? _buildTerminalDockWidget(inRightDock: true)
+                  : IdeVisualsHub(
+                      activeTab: _visualTab,
+                      onTabChanged: (IdeVisualTab t) =>
+                          setState(() => _visualTab = t),
+                      visuals: _visuals,
+                      loading: _visualsLoading,
+                      error: _visualsError,
+                      onRefresh: _loadWorldVisuals,
+                      gateway: widget.gateway,
+                      filesProvider: _effectiveFilesForInspect,
+                      onOpenSource: (String file, int line) {
+                        if (file.isNotEmpty) {
+                          _openFileTab(file, jumpToLine: line);
+                        }
+                      },
+                      initialWhatIfExcludedEvents:
+                          widget.initialWhatIfExcludedEvents,
+                      initialContextInputText: widget.initialContextInputText,
+                    ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildEmbeddedPlayStage(
+    BuildContext context,
+    AppLocalizations l10n,
+    YggThemeTokens tokens,
+  ) {
+    return Container(
+      key: const Key('ide-embedded-play-stage'),
+      color: tokens.canvas,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Container(
+            height: 38,
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            decoration: BoxDecoration(
+              color: tokens.surface,
+              border: Border(bottom: BorderSide(color: tokens.borderSubtle)),
+            ),
+            child: Row(
+              children: <Widget>[
+                Icon(
+                  Icons.play_circle_outline_rounded,
+                  size: 15,
+                  color: tokens.accentForest,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    l10n.idePlayLocalBanner,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                      color: tokens.inkSecondary,
+                    ),
+                  ),
+                ),
+                FilledButton.tonalIcon(
+                  key: const Key('ide-play-hot-reload-btn'),
+                  style: FilledButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 4,
+                    ),
+                    minimumSize: Size.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  onPressed: _preparingLocalWorld
+                      ? null
+                      : () => _ensureEmbeddedWorldSession(reload: true),
+                  icon: const Icon(Icons.refresh_rounded, size: 14),
+                  label: Text(
+                    l10n.idePlayHotReload,
+                    style: const TextStyle(fontSize: 11.5),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                OutlinedButton.icon(
+                  key: const Key('ide-play-back-source-btn'),
+                  style: OutlinedButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 4,
+                    ),
+                    minimumSize: Size.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    side: BorderSide(color: tokens.borderSubtle),
+                  ),
+                  onPressed: () =>
+                      _switchWorkspaceMode(IdeWorkspaceMode.create),
+                  icon: const Icon(Icons.code_rounded, size: 14),
+                  label: Text(
+                    l10n.idePlayBackToSource,
+                    style: const TextStyle(fontSize: 11.5),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: _preparingLocalWorld || _embeddedWorldId == null
+                ? Center(
+                    child: _localWorldError != null
+                        ? Text(
+                            _localWorldError!,
+                            style: TextStyle(color: tokens.semanticError),
+                          )
+                        : Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: <Widget>[
+                              CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: tokens.accentForest,
+                              ),
+                              const SizedBox(height: 10),
+                              Text(
+                                l10n.ideLocalModePreparing,
+                                style: Theme.of(context).textTheme.bodySmall,
+                              ),
+                            ],
+                          ),
+                  )
+                : PlayPage(
+                    key: ValueKey<String>(
+                      'ide-play-${_embeddedWorldId!}-$_playReloadGeneration',
+                    ),
+                    gateway: widget.gateway,
+                    appDataDir: widget.appDataDir,
+                    worldId: _embeddedWorldId!,
+                    settings: widget.settings,
+                    onSettingsUpdated: widget.onSettingsUpdated,
+                    themeMode: widget.themeMode,
+                    onToggleTheme: widget.onToggleTheme,
+                    embeddedInIde: true,
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildEmbeddedWriteStage(
+    BuildContext context,
+    AppLocalizations l10n,
+    YggThemeTokens tokens,
+  ) {
+    return Container(
+      key: const Key('ide-embedded-write-stage'),
+      color: tokens.canvas,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Container(
+            height: 38,
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            decoration: BoxDecoration(
+              color: tokens.surface,
+              border: Border(bottom: BorderSide(color: tokens.borderSubtle)),
+            ),
+            child: Row(
+              children: <Widget>[
+                Icon(
+                  Icons.menu_book_outlined,
+                  size: 15,
+                  color: tokens.accentForest,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    l10n.ideWriteLocalBanner,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                      color: tokens.inkSecondary,
+                    ),
+                  ),
+                ),
+                OutlinedButton.icon(
+                  key: const Key('ide-write-back-source-btn'),
+                  style: OutlinedButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 4,
+                    ),
+                    minimumSize: Size.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    side: BorderSide(color: tokens.borderSubtle),
+                  ),
+                  onPressed: () =>
+                      _switchWorkspaceMode(IdeWorkspaceMode.create),
+                  icon: const Icon(Icons.code_rounded, size: 14),
+                  label: Text(
+                    l10n.idePlayBackToSource,
+                    style: const TextStyle(fontSize: 11.5),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: _preparingLocalWorld || _embeddedWorldId == null
+                ? Center(
+                    child: _localWorldError != null
+                        ? Text(
+                            _localWorldError!,
+                            style: TextStyle(color: tokens.semanticError),
+                          )
+                        : Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: <Widget>[
+                              CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: tokens.accentForest,
+                              ),
+                              const SizedBox(height: 10),
+                              Text(
+                                l10n.ideLocalModePreparing,
+                                style: Theme.of(context).textTheme.bodySmall,
+                              ),
+                            ],
+                          ),
+                  )
+                : NovelPage(
+                    key: ValueKey<String>(
+                      'ide-write-${_embeddedWorldId!}-$_writeReloadGeneration',
+                    ),
+                    gateway: widget.gateway,
+                    appDataDir: widget.appDataDir,
+                    worldId: _embeddedWorldId!,
+                    settings: widget.settings,
+                    onSettingsUpdated: widget.onSettingsUpdated,
+                    themeMode: widget.themeMode,
+                    onToggleTheme: widget.onToggleTheme,
+                    embeddedInIde: true,
+                  ),
+          ),
+        ],
       ),
     );
   }
@@ -1280,9 +1976,9 @@ class _IdeShellPageState extends State<IdeShellPage> {
             ),
           ],
           const Spacer(),
-          // 中区：居中语义跳转搜索框（⌘P / Ctrl+P）
+          // 中区：居中语义跳转搜索框（macOS 自适应 ⌘P / 非 macOS 显示 Ctrl+P）
           ConstrainedBox(
-            constraints: const BoxConstraints(minWidth: 220, maxWidth: 420),
+            constraints: const BoxConstraints(minWidth: 180, maxWidth: 320),
             child: InkWell(
               key: const Key('ide-command-palette-trigger'),
               borderRadius: BorderRadius.circular(YggRadii.md - 2),
@@ -1315,6 +2011,7 @@ class _IdeShellPageState extends State<IdeShellPage> {
                       ),
                     ),
                     Container(
+                      key: const Key('ide-search-shortcut-badge'),
                       padding: const EdgeInsets.symmetric(
                         horizontal: 5,
                         vertical: 1,
@@ -1325,17 +2022,60 @@ class _IdeShellPageState extends State<IdeShellPage> {
                         border: Border.all(color: tokens.borderSubtle),
                       ),
                       child: Text(
-                        l10n.ideSearchShortcutHint,
+                        _isMacPlatform(context)
+                            ? l10n.ideSearchShortcutHintMac
+                            : l10n.ideSearchShortcutHint,
                         style: Theme.of(context).textTheme.labelSmall?.copyWith(
                           fontSize: 10,
                           color: tokens.inkSecondary,
                           fontFamily: 'Menlo',
+                          fontFamilyFallback: kYggMonoFontFallback,
                         ),
                       ),
                     ),
                   ],
                 ),
               ),
+            ),
+          ),
+          const SizedBox(width: 10),
+          // 四态工作台模式切换胶囊：创作 | 可视化 | 游玩 | 写作
+          Container(
+            key: const Key('ide-mode-switcher'),
+            padding: const EdgeInsets.all(2),
+            decoration: BoxDecoration(
+              color: tokens.surfaceSubtle,
+              borderRadius: BorderRadius.circular(YggRadii.sm),
+              border: Border.all(color: tokens.borderSubtle),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                _ViewModeSegment(
+                  segmentKey: const Key('ide-mode-create-btn'),
+                  selected: _workspaceMode == IdeWorkspaceMode.create,
+                  label: l10n.ideModeCreate,
+                  onTap: () => _switchWorkspaceMode(IdeWorkspaceMode.create),
+                ),
+                _ViewModeSegment(
+                  segmentKey: const Key('ide-mode-visuals-btn'),
+                  selected: _workspaceMode == IdeWorkspaceMode.visuals,
+                  label: l10n.ideModeVisuals,
+                  onTap: () => _switchWorkspaceMode(IdeWorkspaceMode.visuals),
+                ),
+                _ViewModeSegment(
+                  segmentKey: const Key('ide-mode-play-btn'),
+                  selected: _workspaceMode == IdeWorkspaceMode.play,
+                  label: l10n.ideModePlay,
+                  onTap: () => _switchWorkspaceMode(IdeWorkspaceMode.play),
+                ),
+                _ViewModeSegment(
+                  segmentKey: const Key('ide-mode-write-btn'),
+                  selected: _workspaceMode == IdeWorkspaceMode.write,
+                  label: l10n.ideModeWrite,
+                  onTap: () => _switchWorkspaceMode(IdeWorkspaceMode.write),
+                ),
+              ],
             ),
           ),
           const Spacer(),
@@ -1502,6 +2242,36 @@ class _IdeShellPageState extends State<IdeShellPage> {
             icon: Icon(
               Icons.horizontal_split_outlined,
               color: _bottomExpanded
+                  ? tokens.accentForest
+                  : tokens.inkSecondary,
+            ),
+          ),
+          IconButton(
+            key: const Key('ide-toggle-right-dock'),
+            tooltip: l10n.ideToggleRightDock,
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+            iconSize: 16,
+            onPressed: () {
+              setState(() {
+                if (!_rightDockExpanded) {
+                  _rightDockExpanded = true;
+                  if (_terminalDockLocation == IdeTerminalDockLocation.right) {
+                    _rightDockContent = IdeRightDockContent.terminal;
+                  } else {
+                    _rightDockContent = IdeRightDockContent.visuals;
+                    if (_visuals == null) {
+                      _loadWorldVisuals();
+                    }
+                  }
+                } else {
+                  _rightDockExpanded = false;
+                }
+              });
+            },
+            icon: Icon(
+              Icons.vertical_split_outlined,
+              color: _rightDockExpanded
                   ? tokens.accentForest
                   : tokens.inkSecondary,
             ),
@@ -1709,6 +2479,7 @@ class _IdeShellPageState extends State<IdeShellPage> {
                   overflow: TextOverflow.ellipsis,
                   style: Theme.of(context).textTheme.labelSmall?.copyWith(
                     fontFamily: 'Menlo',
+                    fontFamilyFallback: kYggMonoFontFallback,
                     color: tokens.inkSecondary,
                   ),
                 ),

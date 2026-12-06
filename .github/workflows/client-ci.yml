@@ -186,6 +186,24 @@ jobs:
           grep -q "lib/x86_64/libygg_rust_core.so" /tmp/apk-contents.txt
           grep -q "sanguo.generated.zip" /tmp/apk-contents.txt
 
+      - name: Verify zero portable-pty dependency on Android target
+        working-directory: client/rust
+        shell: bash
+        run: |
+          PTY_TREE="$(cargo tree --target aarch64-linux-android -i portable-pty 2>/dev/null || true)"
+          if [ -n "$PTY_TREE" ]; then
+            echo "ERROR: portable-pty must not be compiled for Android target" >&2
+            echo "$PTY_TREE" >&2
+            exit 1
+          fi
+
+      - name: Upload Android Release APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: yggdrasill-android-apk
+          path: client/build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
+
   desktop-build:
     name: Desktop Build (${{ matrix.label }})
     runs-on: ${{ matrix.os }}
@@ -196,9 +214,18 @@ jobs:
           - label: Linux x86_64
             os: ubuntu-24.04
             platform: linux
+            artifact_name: yggdrasill-linux-x64
+            artifact_path: dist/yggdrasill-linux-x64.tar.gz
           - label: macOS Apple Silicon
             os: macos-latest
             platform: macos
+            artifact_name: yggdrasill-macos-arm64
+            artifact_path: dist/yggdrasill-macos-arm64.dmg
+          - label: Windows x64
+            os: windows-latest
+            platform: windows
+            artifact_name: yggdrasill-windows-x64
+            artifact_path: dist/yggdrasill-windows-x64.zip
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -248,3 +275,71 @@ jobs:
           flutter pub get
           flutter gen-l10n
           flutter build ${{ matrix.platform }} --release
+
+      - name: Package Linux tarball
+        if: matrix.platform == 'linux'
+        shell: bash
+        run: |
+          mkdir -p dist
+          tar -czf dist/yggdrasill-linux-x64.tar.gz -C client/build/linux/x64/release bundle
+
+      - name: Package Windows zip
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Compress-Archive -Path "client/build/windows/x64/runner/Release/*" -DestinationPath "dist/yggdrasill-windows-x64.zip" -Force
+
+      - name: Sign, strictly verify, and package macOS DMG
+        if: matrix.platform == 'macos'
+        shell: bash
+        env:
+          APPLE_CERTIFICATE_P12_BASE64: ${{ secrets.APPLE_CERTIFICATE_P12_BASE64 }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+        run: |
+          set -euo pipefail
+          APP_BUNDLE="client/build/macos/Build/Products/Release/yggdrasill_client.app"
+          test -d "$APP_BUNDLE"
+
+          KEYCHAIN_PATH=""
+          cleanup_keychain() {
+            if [ -n "$KEYCHAIN_PATH" ] && [ -f "$KEYCHAIN_PATH" ]; then
+              security delete-keychain "$KEYCHAIN_PATH" || true
+            fi
+          }
+          trap cleanup_keychain EXIT
+
+          if [ -n "${APPLE_CERTIFICATE_P12_BASE64:-}" ] && [ -n "${APPLE_SIGNING_IDENTITY:-}" ]; then
+            echo "Using Apple Developer ID signing identity"
+            KEYCHAIN_PATH="${RUNNER_TEMP}/ygg-signing.keychain-db"
+            CERT_PATH="${RUNNER_TEMP}/ygg-cert.p12"
+            printf '%s' "$APPLE_CERTIFICATE_P12_BASE64" | base64 --decode > "$CERT_PATH"
+            security create-keychain -p "temp-ygg-ci" "$KEYCHAIN_PATH"
+            security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+            security unlock-keychain -p "temp-ygg-ci" "$KEYCHAIN_PATH"
+            security import "$CERT_PATH" -P "${APPLE_CERTIFICATE_PASSWORD:-}" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+            security list-keychain -d user -s "$KEYCHAIN_PATH"
+            codesign --force --deep --options runtime --timestamp --sign "$APPLE_SIGNING_IDENTITY" "$APP_BUNDLE"
+          else
+            echo "No Developer ID secrets configured; applying package-level ad-hoc signature"
+            codesign --force --deep --sign - "$APP_BUNDLE"
+          fi
+
+          # 强制包级签名严格门禁（严禁产出裸 linker-signed 包）
+          codesign --verify --deep --strict --verbose=2 "$APP_BUNDLE"
+
+          mkdir -p dist
+          STAGE_DIR="${RUNNER_TEMP}/ygg-dmg-stage"
+          rm -rf "$STAGE_DIR"
+          mkdir -p "$STAGE_DIR"
+          cp -R "$APP_BUNDLE" "$STAGE_DIR/Yggdrasill.app"
+          ln -s /Applications "$STAGE_DIR/Applications"
+          hdiutil create -volname "Yggdrasill" -srcfolder "$STAGE_DIR" -ov -format UDZO dist/yggdrasill-macos-arm64.dmg
+
+      - name: Upload Desktop release artifact (${{ matrix.label }})
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact_name }}
+          path: ${{ matrix.artifact_path }}
+          if-no-files-found: error
