@@ -485,7 +485,7 @@ async fn test_llm_prompt_json_vs_json_schema_bodies() {
         Some(true)
     );
 
-    // 2. PromptJson 模式（规避 YG-ADAPTER-01）：严禁发送 response_format，改为系统提示词约束 JSON
+    // 2. PromptJson 模式（兼容不支持 json_schema 结构化输出的端点）：严禁发送 response_format，改为系统提示词约束 JSON
     assert!(
         bodies[1].get("response_format").is_none(),
         "PromptJson 模式不得发送 response_format"

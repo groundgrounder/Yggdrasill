@@ -1,5 +1,7 @@
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
+use std::time::Instant;
 
 use futures_util::StreamExt;
 use reqwest::header::{HeaderMap, HeaderName, HeaderValue, ACCEPT, AUTHORIZATION, CONTENT_TYPE};
@@ -52,10 +54,21 @@ pub struct LlmStreamEvent {
     pub error: Option<String>,
 }
 
-static ACTIVE_REQUESTS: OnceLock<Mutex<HashMap<String, CancellationToken>>> = OnceLock::new();
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LlmConnectionTestResult {
+    pub ok: bool,
+    pub elapsed_ms: u64,
+    pub preview: String,
+    pub error: Option<String>,
+}
+
+type ActiveEntry = (u64, CancellationToken);
+
+static NEXT_INSTANCE_ID: AtomicU64 = AtomicU64::new(1);
+static ACTIVE_REQUESTS: OnceLock<Mutex<HashMap<String, ActiveEntry>>> = OnceLock::new();
 static HTTP_CLIENT: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
 
-fn active_registry() -> &'static Mutex<HashMap<String, CancellationToken>> {
+fn active_registry() -> &'static Mutex<HashMap<String, ActiveEntry>> {
     ACTIVE_REQUESTS.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
@@ -74,24 +87,67 @@ fn shared_http_client() -> Result<&'static reqwest::Client, String> {
 
 struct ActiveRequestGuard {
     request_id: String,
+    instance_id: u64,
+}
+
+impl ActiveRequestGuard {
+    fn register(request_id: &str) -> Result<(Self, CancellationToken), String> {
+        let instance_id = NEXT_INSTANCE_ID.fetch_add(1, Ordering::Relaxed);
+        let cancel_token = CancellationToken::new();
+        {
+            let mut map = active_registry()
+                .lock()
+                .map_err(|_| "锁定取消注册表失败".to_string())?;
+            if let Some((_, prev_token)) =
+                map.insert(request_id.to_string(), (instance_id, cancel_token.clone()))
+            {
+                prev_token.cancel();
+            }
+        }
+        Ok((
+            Self {
+                request_id: request_id.to_string(),
+                instance_id,
+            },
+            cancel_token,
+        ))
+    }
 }
 
 impl Drop for ActiveRequestGuard {
     fn drop(&mut self) {
         if let Ok(mut map) = active_registry().lock() {
-            map.remove(&self.request_id);
+            if map
+                .get(&self.request_id)
+                .is_some_and(|(id, _)| *id == self.instance_id)
+            {
+                map.remove(&self.request_id);
+            }
         }
     }
 }
 
 pub fn cancel_request(request_id: &str) -> bool {
     if let Ok(mut map) = active_registry().lock() {
-        if let Some(token) = map.remove(request_id) {
+        if let Some((_, token)) = map.remove(request_id) {
             token.cancel();
             return true;
         }
     }
     false
+}
+
+/// 规范化 OpenAI 兼容聊天补全端点 URL（若仅填到 `/v1` 或基地址，自动补齐 `/chat/completions`）。
+pub fn normalize_chat_endpoint(raw_url: &str) -> String {
+    let trimmed = raw_url.trim().trim_end_matches('/');
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    if trimmed.ends_with("/chat/completions") {
+        trimmed.to_string()
+    } else {
+        format!("{trimmed}/chat/completions")
+    }
 }
 
 pub fn build_request_body(req: &LlmStreamRequest) -> Result<Value, String> {
@@ -177,6 +233,7 @@ pub fn build_request_body(req: &LlmStreamRequest) -> Result<Value, String> {
 
 #[derive(Debug, Default)]
 struct SseParser {
+    utf8_pending: Vec<u8>,
     buffer: String,
     event_type: Option<String>,
     data_lines: Vec<String>,
@@ -189,9 +246,46 @@ struct ParsedSseFrame {
 }
 
 impl SseParser {
+    fn decode_utf8_incremental(&mut self, chunk: &[u8]) {
+        if chunk.is_empty() {
+            return;
+        }
+        self.utf8_pending.extend_from_slice(chunk);
+        loop {
+            match std::str::from_utf8(&self.utf8_pending) {
+                Ok(valid) => {
+                    self.buffer.push_str(valid);
+                    self.utf8_pending.clear();
+                    break;
+                }
+                Err(err) => {
+                    let valid_up_to = err.valid_up_to();
+                    if valid_up_to > 0 {
+                        if let Ok(valid) = std::str::from_utf8(&self.utf8_pending[..valid_up_to]) {
+                            self.buffer.push_str(valid);
+                        }
+                    }
+                    if let Some(error_len) = err.error_len() {
+                        // 确认为非法字节序列，而非分片截断尾部
+                        self.buffer.push('\u{FFFD}');
+                        self.utf8_pending.drain(..valid_up_to + error_len);
+                        if self.utf8_pending.is_empty() {
+                            break;
+                        }
+                    } else {
+                        // 尾部为不完整的多字节 UTF-8 序列，保留至下个网络分片补全
+                        if valid_up_to > 0 {
+                            self.utf8_pending.drain(..valid_up_to);
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
     fn push_bytes(&mut self, chunk: &[u8]) -> Vec<ParsedSseFrame> {
-        let text = String::from_utf8_lossy(chunk);
-        self.buffer.push_str(&text);
+        self.decode_utf8_incremental(chunk);
         let mut frames = Vec::new();
 
         while let Some(pos) = self.buffer.find('\n') {
@@ -208,6 +302,10 @@ impl SseParser {
     }
 
     fn flush(&mut self) -> Vec<ParsedSseFrame> {
+        if !self.utf8_pending.is_empty() {
+            let leftover = std::mem::take(&mut self.utf8_pending);
+            self.buffer.push_str(&String::from_utf8_lossy(&leftover));
+        }
         let mut frames = Vec::new();
         if !self.buffer.is_empty() {
             let mut rem = std::mem::take(&mut self.buffer);
@@ -326,30 +424,20 @@ where
     if req.request_id.trim().is_empty() {
         return Err("LLM 请求缺少 request_id".to_string());
     }
-    if req.endpoint_url.trim().is_empty() {
+    let endpoint = normalize_chat_endpoint(&req.endpoint_url);
+    if endpoint.is_empty() {
         return Err("LLM 请求缺少 endpoint_url".to_string());
     }
 
     let body = build_request_body(&req)?;
-    let cancel_token = CancellationToken::new();
-    {
-        let mut map = active_registry()
-            .lock()
-            .map_err(|_| "锁定取消注册表失败".to_string())?;
-        if let Some(prev) = map.insert(req.request_id.clone(), cancel_token.clone()) {
-            prev.cancel();
-        }
-    }
-    let _guard = ActiveRequestGuard {
-        request_id: req.request_id.clone(),
-    };
+    let (_guard, cancel_token) = ActiveRequestGuard::register(&req.request_id)?;
 
     let mut headers = HeaderMap::new();
     headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
     headers.insert(ACCEPT, HeaderValue::from_static("text/event-stream"));
     if !req.api_key.trim().is_empty() {
         let auth_value = HeaderValue::from_str(&format!("Bearer {}", req.api_key.trim()))
-            .map_err(|e| format!("无效 api_key 头：{e}"))?;
+            .map_err(|_| "API Key 包含无效 HTTP 头字符，请检查是否含换行或控制字符".to_string())?;
         headers.insert(AUTHORIZATION, auth_value);
     }
     for (name, value) in &req.extra_headers {
@@ -361,11 +449,7 @@ where
     }
 
     let client = shared_http_client()?;
-    let request_future = client
-        .post(req.endpoint_url.trim())
-        .headers(headers)
-        .json(&body)
-        .send();
+    let request_future = client.post(&endpoint).headers(headers).json(&body).send();
 
     let response = tokio::select! {
         _ = cancel_token.cancelled() => {
@@ -488,5 +572,140 @@ where
                 }
             }
         }
+    }
+}
+
+/// 最小模型连通性测试：发送极短聊天请求并返回连通状态与耗时（严禁泄露 API Key）。
+pub async fn test_connection(
+    endpoint_url: String,
+    api_key: String,
+    model: String,
+) -> LlmConnectionTestResult {
+    let started = Instant::now();
+    let endpoint = normalize_chat_endpoint(&endpoint_url);
+    if endpoint.is_empty() {
+        return LlmConnectionTestResult {
+            ok: false,
+            elapsed_ms: started.elapsed().as_millis() as u64,
+            preview: String::new(),
+            error: Some("请先填写 API Base URL".to_string()),
+        };
+    }
+    if model.trim().is_empty() {
+        return LlmConnectionTestResult {
+            ok: false,
+            elapsed_ms: started.elapsed().as_millis() as u64,
+            preview: String::new(),
+            error: Some("请先填写模型名称".to_string()),
+        };
+    }
+
+    let req = LlmStreamRequest {
+        request_id: format!(
+            "conn-test-{}",
+            NEXT_INSTANCE_ID.fetch_add(1, Ordering::Relaxed)
+        ),
+        endpoint_url: endpoint,
+        api_key,
+        model: model.trim().to_string(),
+        messages: vec![LlmMessage {
+            role: "user".to_string(),
+            content: "请仅回复 OK".to_string(),
+        }],
+        temperature: Some(0.0),
+        max_tokens: Some(16),
+        response_mode: LlmResponseMode::Text,
+        json_schema_name: None,
+        json_schema_json: None,
+        extra_headers: vec![],
+    };
+
+    let mut preview = String::new();
+    match stream_chat_completion(req, |ev| {
+        if ev.kind == LlmStreamEventKind::Delta {
+            preview.push_str(&ev.delta);
+        }
+        Ok(())
+    })
+    .await
+    {
+        Ok(()) => LlmConnectionTestResult {
+            ok: true,
+            elapsed_ms: started.elapsed().as_millis() as u64,
+            preview: preview.trim().chars().take(60).collect(),
+            error: None,
+        },
+        Err(err) => LlmConnectionTestResult {
+            ok: false,
+            elapsed_ms: started.elapsed().as_millis() as u64,
+            preview: String::new(),
+            error: Some(err),
+        },
+    }
+}
+
+#[cfg(test)]
+mod unit_tests {
+    use super::*;
+
+    #[test]
+    fn test_sse_parser_incremental_utf8_multibyte_split() {
+        let mut parser = SseParser::default();
+        let raw_line = "data: {\"choices\":[{\"delta\":{\"content\":\"世界树与桃园结义🌳\"}}]}\n\n";
+        let bytes = raw_line.as_bytes();
+
+        // 逐字节推送，确保每个 3 字节汉字和 4 字节表情都被切开跨分片
+        let mut frames = Vec::new();
+        for b in bytes {
+            frames.extend(parser.push_bytes(&[*b]));
+        }
+        frames.extend(parser.flush());
+
+        assert_eq!(frames.len(), 1);
+        assert!(
+            !frames[0].data.contains('\u{FFFD}'),
+            "增量 UTF-8 解码不得出现 U+FFFD：{}",
+            frames[0].data
+        );
+        let ev = interpret_sse_frame("utf8-test", frames.remove(0))
+            .expect("解析帧失败")
+            .expect("应产出 Delta 事件");
+        assert_eq!(ev.delta, "世界树与桃园结义🌳");
+    }
+
+    #[test]
+    fn test_sse_parser_3byte_cjk_exact_split_1_plus_2() {
+        let mut parser = SseParser::default();
+        // "世" 的 UTF-8 为 [0xE4, 0xB8, 0x96]，拆成 [..0xE4] 和 [0xB8, 0x96..]
+        let mut part1 = b"data: ".to_vec();
+        part1.push(0xE4);
+        let mut part2 = vec![0xB8, 0x96];
+        part2.extend_from_slice("界树\n\n".as_bytes());
+
+        assert!(parser.push_bytes(&part1).is_empty());
+        let frames = parser.push_bytes(&part2);
+        assert_eq!(frames.len(), 1);
+        assert_eq!(frames[0].data, "世界树");
+        assert!(!frames[0].data.contains('\u{FFFD}'));
+    }
+
+    #[test]
+    fn test_active_request_guard_instance_isolation() {
+        let req_id = "guard-isolation-test-req";
+        let (guard_old, token_old) = ActiveRequestGuard::register(req_id).unwrap();
+        let (guard_new, token_new) = ActiveRequestGuard::register(req_id).unwrap();
+
+        // 同 request_id 顶替后，旧令牌已取消、新令牌仍存活
+        assert!(token_old.is_cancelled());
+        assert!(!token_new.is_cancelled());
+
+        // 旧守卫晚退出时，绝不能误删新请求的取消令牌
+        drop(guard_old);
+        assert!(!token_new.is_cancelled());
+
+        // 此时主动取消应精准命中新请求
+        assert!(cancel_request(req_id));
+        assert!(token_new.is_cancelled());
+        drop(guard_new);
     }
 }

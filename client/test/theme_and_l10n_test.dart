@@ -1,14 +1,19 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:yggdrasill_client/app.dart';
 import 'package:yggdrasill_client/bridge/ygg_bridge.dart';
+import 'package:yggdrasill_client/features/bootstrap/bootstrap_page.dart';
 import 'package:yggdrasill_client/theme/ygg_theme.dart';
 import 'package:yggdrasill_client/theme/ygg_tokens.dart';
 
-class _FakeGateway implements YggEngineGateway {
-  _FakeGateway({this.failEngineInfo = false, this.failSelfCheck = false});
+class _FakeBootstrapGateway implements YggEngineGateway {
+  _FakeBootstrapGateway({
+    this.failEngineInfo = false,
+    this.failSelfCheck = false,
+  });
 
   final bool failEngineInfo;
   final bool failSelfCheck;
@@ -82,11 +87,206 @@ class _FakeGateway implements YggEngineGateway {
   Future<String> playCommitTurn(String payloadJson) async => '{}';
 
   @override
+  Future<String> playRollback(String payloadJson) async => '{}';
+
+  @override
+  Future<String> playExportToCanon(String payloadJson) async => '{}';
+
+  @override
+  Future<String> inspectWorldGraph({
+    required String filesJson,
+    required String stateJson,
+    required String optionsJson,
+  }) async => '{}';
+
+  @override
+  Future<String> extractAndCanonizeChat({
+    required String filesJson,
+    required String chatJsonlText,
+    required String optionsJson,
+  }) async => '{}';
+
+  @override
+  Future<String> unpackCardJson(String cardJsonText) async => '{}';
+
+  @override
+  Future<String> repackCardPng(String payloadJson) async => '{}';
+
+  @override
   Stream<LlmStreamEvent> llmStreamChat(LlmStreamRequest request) =>
       const Stream<LlmStreamEvent>.empty();
 
   @override
   Future<bool> llmCancelStream(String requestId) async => false;
+
+  @override
+  Future<LlmConnectionTestResult> llmTestConnection({
+    required String endpointUrl,
+    required String apiKey,
+    required String model,
+  }) async => LlmConnectionTestResult(
+    ok: true,
+    elapsedMs: BigInt.from(42),
+    preview: 'OK',
+  );
+
+  @override
+  Future<List<WorldMeta>> storageInitWorkspace({
+    required String appDataDir,
+    Uint8List? bundledSanguoZip,
+  }) async => const <WorldMeta>[];
+
+  @override
+  Future<WorldMeta> storageInstallBundledWorld({
+    required String appDataDir,
+    required Uint8List bundledSanguoZip,
+  }) async => throw UnimplementedError();
+
+  @override
+  Future<AppSettings> storageLoadSettings(String appDataDir) async =>
+      defaultAppSettings();
+
+  @override
+  Future<void> storageSaveSettings({
+    required String appDataDir,
+    required AppSettings settings,
+  }) async {}
+
+  @override
+  Future<List<WorldMeta>> storageListWorlds(String appDataDir) async =>
+      const <WorldMeta>[];
+
+  @override
+  Future<WorldMeta> storageCreateSandboxWorld({
+    required String appDataDir,
+    required String title,
+    required String premise,
+    required String protagonistName,
+    required String openingGreeting,
+  }) async => throw UnimplementedError();
+
+  @override
+  Future<void> storageDeleteWorld({
+    required String appDataDir,
+    required String worldId,
+  }) async {}
+
+  @override
+  Future<String> storageLoadWorldSession({
+    required String appDataDir,
+    required String worldId,
+  }) async => '{}';
+
+  @override
+  Future<List<SaveSlotSummary>> storageListSaves({
+    required String appDataDir,
+    required String worldId,
+  }) async => const <SaveSlotSummary>[];
+
+  @override
+  Future<String> storageCreateSave({
+    required String appDataDir,
+    required String worldId,
+    required String saveName,
+  }) async => '{}';
+
+  @override
+  Future<String> storageSwitchSave({
+    required String appDataDir,
+    required String worldId,
+    required String saveId,
+  }) async => '{}';
+
+  @override
+  Future<String> storagePrepareTurnContext({
+    required String appDataDir,
+    required String worldId,
+    required String input,
+  }) async => '{}';
+
+  @override
+  Future<String> storagePrepareBookkeeperPrompt({
+    required String appDataDir,
+    required String worldId,
+    required String input,
+    required String narration,
+  }) async => '{}';
+
+  @override
+  Future<String> storageCommitTurn({
+    required String appDataDir,
+    required String worldId,
+    required String input,
+    required String narration,
+    required String keepJsonText,
+    bool allowPartial = false,
+  }) async => '{}';
+
+  @override
+  Future<String> storageCommitNarrationOnly({
+    required String appDataDir,
+    required String worldId,
+    required String input,
+    required String narration,
+    required String warning,
+  }) async => '{}';
+
+  @override
+  Future<String> storageRollbackTurn({
+    required String appDataDir,
+    required String worldId,
+    required int targetFloor,
+  }) async => '{}';
+
+  @override
+  Future<String> storageResolveGrowthItem({
+    required String appDataDir,
+    required String worldId,
+    required String itemId,
+    required String action,
+    String editsJson = '',
+  }) async => '{}';
+
+  @override
+  Future<String> storageInspectWorldGraph({
+    required String appDataDir,
+    required String worldId,
+  }) async => '{}';
+
+  @override
+  Future<WorldMeta> packageImportWorldZip({
+    required String appDataDir,
+    required String zipPath,
+  }) async => throw UnimplementedError();
+
+  @override
+  Future<ExportPackageResult> packageExportWorldZip({
+    required String appDataDir,
+    required String worldId,
+    required String outputPath,
+  }) async => throw UnimplementedError();
+
+  @override
+  Future<WorldMeta> packageImportCard({
+    required String appDataDir,
+    required String filePath,
+  }) async => throw UnimplementedError();
+
+  @override
+  Future<ExportPackageResult> packageExportCardPng({
+    required String appDataDir,
+    required String worldId,
+    required String outputPath,
+  }) async => throw UnimplementedError();
+
+  @override
+  Future<String> packageCanonizeChat({
+    required String appDataDir,
+    required String worldId,
+    required String chatJsonlText,
+    required bool apply,
+    String? planId,
+  }) async => '{}';
 }
 
 void main() {
@@ -102,13 +302,11 @@ void main() {
       expect(tokens.canvas, isNot(tokens.surface));
       expect(tokens.surface, isNot(tokens.surfaceSubtle));
 
-      // 主色为深林绿，非默认 Material 3 紫灰 (#6750A4)
       expect(tokens.accentForest, const Color(0xFF2F5D4B));
       expect(theme.colorScheme.primary, tokens.accentForest);
       expect(theme.colorScheme.primary, isNot(const Color(0xFF6750A4)));
       expect(tokens.accentAmber, const Color(0xFFB07B32));
 
-      // 平面细线层级，禁用厚重阴影与 M3 紫灰 surfaceTint
       expect(theme.colorScheme.surfaceTint, Colors.transparent);
       expect(theme.cardTheme.elevation, 0);
       expect(theme.appBarTheme.elevation, 0);
@@ -121,7 +319,6 @@ void main() {
 
       expect(tokens.canvas, const Color(0xFF171614));
       expect(tokens.canvas, isNot(const Color(0xFF000000)));
-      // 暖炭底色 R >= B，杜绝冷蓝灰
       expect(
         (tokens.canvas.r * 255).round(),
         greaterThanOrEqualTo((tokens.canvas.b * 255).round()),
@@ -133,7 +330,7 @@ void main() {
       expect(tokens.accentAmber, const Color(0xFFD6A45A));
     });
 
-    test('Reading typography enforces comfortable line height and clamped scale', () {
+    test('Reading typography enforces explicit FontWeight.w400 and line height', () {
       const reading = YggReadingTypography();
       expect(reading.lineHeight, 1.75);
       expect(reading.maxLineWidth, 680.0);
@@ -144,41 +341,50 @@ void main() {
         scale: 3.0,
       );
       expect(normal.fontSize, 16.0);
+      expect(normal.fontWeight, FontWeight.w400);
       expect(normal.height, 1.75);
       expect(clampedHigh.fontSize, closeTo(16.0 * reading.maxTextScale, 0.01));
     });
   });
 
-  group('Chinese l10n & BootstrapPage interactions', () {
+  group('Chinese l10n & BootstrapPage diagnostics', () {
     testWidgets('renders Chinese ARB copy, toggles theme, and completes self-check', (
       WidgetTester tester,
     ) async {
       await tester.binding.setSurfaceSize(const Size(1200, 860));
       addTearDown(() => tester.binding.setSurfaceSize(null));
 
-      await tester.pumpWidget(YggdrasillApp(gateway: _FakeGateway()));
+      final gw = _FakeBootstrapGateway();
+      var mode = ThemeMode.light;
+      await tester.pumpWidget(
+        StatefulBuilder(
+          builder: (BuildContext ctx, StateSetter setOuterState) {
+            return YggdrasillApp(
+              gateway: gw,
+              appDataDir: '/tmp/ygg-test-bootstrap',
+              initialThemeMode: mode,
+              initialSettings: defaultAppSettings(),
+              homeOverride: BootstrapPage(
+                gateway: gw,
+                themeMode: mode,
+                onToggleTheme: () => setOuterState(() {
+                  mode = mode == ThemeMode.dark
+                      ? ThemeMode.light
+                      : ThemeMode.dark;
+                }),
+              ),
+            );
+          },
+        ),
+      );
       await tester.pumpAndSettle();
 
-      // 验证中文 ARB 渲染与引擎信息加载
       expect(find.text('Yggdrasill · 世界树'), findsOneWidget);
       expect(find.text('内核与运行时状态'), findsOneWidget);
       expect(find.text('QuickJS 已就绪'), findsOneWidget);
       expect(find.text('v0.8.1'), findsOneWidget);
       expect(find.text('尚未运行端到端自检'), findsOneWidget);
 
-      // 亮色画布底色应为暖米纸
-      final lightScaffold = tester.widget<Scaffold>(find.byType(Scaffold));
-      expect(lightScaffold.backgroundColor, YggThemeTokens.paperLight.canvas);
-
-      // 点击切换至深炭暗色
-      await tester.tap(find.byKey(const Key('theme-toggle-button')));
-      await tester.pumpAndSettle();
-
-      final darkScaffold = tester.widget<Scaffold>(find.byType(Scaffold));
-      expect(darkScaffold.backgroundColor, YggThemeTokens.charcoalDark.canvas);
-      expect(find.text('暖纸亮色'), findsOneWidget);
-
-      // 运行一键自检
       await tester.tap(find.byKey(const Key('run-self-check-button')));
       await tester.pumpAndSettle();
 
@@ -192,9 +398,20 @@ void main() {
     testWidgets('displays clean error states when engine or self-check fails', (
       WidgetTester tester,
     ) async {
+      final gw = _FakeBootstrapGateway(
+        failEngineInfo: true,
+        failSelfCheck: true,
+      );
       await tester.pumpWidget(
         YggdrasillApp(
-          gateway: _FakeGateway(failEngineInfo: true, failSelfCheck: true),
+          gateway: gw,
+          appDataDir: '/tmp/ygg-test-bootstrap-err',
+          initialSettings: defaultAppSettings(),
+          homeOverride: BootstrapPage(
+            gateway: gw,
+            themeMode: ThemeMode.light,
+            onToggleTheme: () {},
+          ),
         ),
       );
       await tester.pumpAndSettle();

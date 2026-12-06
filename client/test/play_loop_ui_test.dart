@@ -1,0 +1,900 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:yggdrasill_client/app.dart';
+import 'package:yggdrasill_client/bridge/ygg_bridge.dart';
+import 'package:yggdrasill_client/features/play/play_page.dart';
+import 'package:yggdrasill_client/features/settings/settings_page.dart';
+import 'package:yggdrasill_client/features/world_viewer/world_viewer_page.dart';
+import 'package:yggdrasill_client/models/play_models.dart';
+import 'package:yggdrasill_client/theme/ygg_tokens.dart';
+
+class _InMemoryPlayGateway implements YggEngineGateway {
+  _InMemoryPlayGateway({AppSettings? settings})
+    : _settings = settings ?? defaultAppSettings();
+
+  AppSettings _settings;
+  final List<WorldMeta> worlds = <WorldMeta>[
+    const WorldMeta(
+      id: 'sanguo-bundled',
+      title: '三国演义·第一至三回',
+      subtitle: '中平元年四月，涿县城中，招军榜文贴在榜栏上。',
+      sourceType: 'bundled',
+      createdAt: '2026-12-06T00:00:00Z',
+      updatedAt: '2026-12-06T00:00:00Z',
+      activeSaveId: 'main',
+      currentFloor: 0,
+      currentTime: '中平001年04月02日',
+      currentLocation: '涿县 · 招军榜文之前',
+      pendingGrowthCount: 0,
+      hasOriginCard: false,
+    ),
+  ];
+
+  List<Map<String, dynamic>> floors = <Map<String, dynamic>>[
+    <String, dynamic>{
+      'floor': 0,
+      'timestamp': '2026-12-06T00:00:00Z',
+      'input': '',
+      'narration': '中平元年四月，涿县城中。\n\n招军的榜文贴在榜栏上，墨迹还新。',
+      'warnings': const <String>[],
+      'state': <String, dynamic>{
+        '世界': <String, dynamic>{
+          '当前时间': '中平001年04月02日',
+          '当前地点': <String, dynamic>{'地标': '涿县', '场景': '招军榜文之前'},
+        },
+      },
+    },
+  ];
+
+  List<Map<String, dynamic>> growthInbox = <Map<String, dynamic>>[
+    <String, dynamic>{
+      'id': 'grow-role-1',
+      'floor': 1,
+      'kind': 'role',
+      'entity_id': '阿澄',
+      'title': '守灯人阿澄',
+      'summary': '世代看守潮汐灯塔的孤僻守灯人。',
+      'status': 'pending',
+      'file_paths': <String>['世界书/角色/阿澄/角色组.yaml'],
+      'moved_files': const <Object>[],
+      'editable_fields': <String, dynamic>{'性别': '女'},
+      'created_at': '2026-12-06T00:05:00Z',
+    },
+    <String, dynamic>{
+      'id': 'grow-loc-1',
+      'floor': 1,
+      'kind': 'location',
+      'entity_id': '灯塔石阶',
+      'title': '灯塔石阶',
+      'summary': '通往古老灯塔顶层的螺旋石阶。',
+      'status': 'pending',
+      'file_paths': <String>['世界书/地点/灯塔石阶.txt'],
+      'moved_files': const <Object>[],
+      'editable_fields': <String, dynamic>{'类型': '场所'},
+      'created_at': '2026-12-06T00:05:00Z',
+    },
+    <String, dynamic>{
+      'id': 'grow-ev-1',
+      'floor': 1,
+      'kind': 'event',
+      'entity_id': '初遇守灯人',
+      'title': '初遇守灯人',
+      'summary': '次日清晨登上石阶并结识阿澄。',
+      'status': 'pending',
+      'file_paths': const <String>[],
+      'moved_files': const <Object>[],
+      'editable_fields': const <String, dynamic>{},
+      'created_at': '2026-12-06T00:05:00Z',
+    },
+  ];
+
+  final List<String> recordedActions = <String>[];
+
+  String _buildSessionJson(String worldId) {
+    final w = worlds.firstWhere(
+      (item) => item.id == worldId,
+      orElse: () => worlds.first,
+    );
+    final pendingCount = growthInbox
+        .where((i) => i['status'] == 'pending')
+        .length;
+    return jsonEncode(<String, Object?>{
+      'meta': <String, Object?>{
+        'id': w.id,
+        'title': w.title,
+        'subtitle': w.subtitle,
+        'source_type': w.sourceType,
+        'active_save_id': 'main',
+        'current_floor': floors.length - 1,
+        'current_time': w.currentTime,
+        'current_location': w.currentLocation,
+        'worldline': '正史线',
+        'pending_growth_count': pendingCount,
+        'has_origin_card': w.hasOriginCard,
+      },
+      'save': <String, Object?>{
+        'save_id': 'main',
+        'name': '默认存档',
+        'session': <String, Object?>{'currentFloor': floors.length - 1},
+        'state': floors.last['state'],
+        'floors': floors,
+        'chat_lines': const <Object>[],
+        'growth_inbox': growthInbox,
+        'updated_at': '2026-12-06T00:05:00Z',
+      },
+      'saves': <Map<String, Object?>>[
+        <String, Object?>{
+          'save_id': 'main',
+          'name': '默认存档',
+          'current_floor': floors.length - 1,
+          'current_time': w.currentTime,
+          'updated_at': '2026-12-06T00:05:00Z',
+          'is_active': true,
+        },
+      ],
+    });
+  }
+
+  @override
+  Future<List<WorldMeta>> storageInitWorkspace({
+    required String appDataDir,
+    Uint8List? bundledSanguoZip,
+  }) async => List<WorldMeta>.from(worlds);
+
+  @override
+  Future<List<WorldMeta>> storageListWorlds(String appDataDir) async =>
+      List<WorldMeta>.from(worlds);
+
+  @override
+  Future<AppSettings> storageLoadSettings(String appDataDir) async => _settings;
+
+  @override
+  Future<void> storageSaveSettings({
+    required String appDataDir,
+    required AppSettings settings,
+  }) async {
+    _settings = settings;
+    recordedActions.add('save_settings:${settings.bookkeeperResponseMode}');
+  }
+
+  @override
+  Future<WorldMeta> storageCreateSandboxWorld({
+    required String appDataDir,
+    required String title,
+    required String premise,
+    required String protagonistName,
+    required String openingGreeting,
+  }) async {
+    final created = WorldMeta(
+      id: 'sandbox-new-1',
+      title: title,
+      subtitle: premise,
+      sourceType: 'sandbox',
+      createdAt: '2026-12-06T01:00:00Z',
+      updatedAt: '2026-12-06T01:00:00Z',
+      activeSaveId: 'main',
+      currentFloor: 0,
+      currentTime: '纪元0001年01月01日',
+      currentLocation: '',
+      pendingGrowthCount: 0,
+      hasOriginCard: false,
+    );
+    worlds.insert(0, created);
+    recordedActions.add('create_sandbox:$title');
+    return created;
+  }
+
+  @override
+  Future<String> storageLoadWorldSession({
+    required String appDataDir,
+    required String worldId,
+  }) async => _buildSessionJson(worldId);
+
+  @override
+  Future<String> storagePrepareTurnContext({
+    required String appDataDir,
+    required String worldId,
+    required String input,
+  }) async => jsonEncode(<String, String>{
+    'rendered': '<协议>\n扮演准则\n</协议>\n<世界状态>\n时间\n</世界状态>',
+  });
+
+  @override
+  Future<String> storagePrepareBookkeeperPrompt({
+    required String appDataDir,
+    required String worldId,
+    required String input,
+    required String narration,
+  }) async => jsonEncode(<String, Object?>{
+    'system': '记账系统提示',
+    'user': narration,
+    'schema': <String, Object?>{'type': 'object'},
+  });
+
+  @override
+  Future<String> storageCommitTurn({
+    required String appDataDir,
+    required String worldId,
+    required String input,
+    required String narration,
+    required String keepJsonText,
+    bool allowPartial = false,
+  }) async {
+    floors.add(<String, dynamic>{
+      'floor': floors.length,
+      'timestamp': '2026-12-06T00:10:00Z',
+      'input': input,
+      'narration': narration,
+      'warnings': const <String>[],
+      'state': <String, dynamic>{
+        '世界': <String, dynamic>{
+          '当前时间': '中平001年04月03日',
+          '当前地点': <String, dynamic>{'地标': '涿县', '场景': '桃园'},
+        },
+      },
+    });
+    recordedActions.add('commit_turn:$input');
+    return _buildSessionJson(worldId);
+  }
+
+  @override
+  Future<String> storageCommitNarrationOnly({
+    required String appDataDir,
+    required String worldId,
+    required String input,
+    required String narration,
+    required String warning,
+  }) async => _buildSessionJson(worldId);
+
+  @override
+  Future<String> storageRollbackTurn({
+    required String appDataDir,
+    required String worldId,
+    required int targetFloor,
+  }) async {
+    if (floors.length > targetFloor + 1) {
+      floors = floors.sublist(0, targetFloor + 1);
+    }
+    recordedActions.add('rollback:$targetFloor');
+    return _buildSessionJson(worldId);
+  }
+
+  @override
+  Future<String> storageResolveGrowthItem({
+    required String appDataDir,
+    required String worldId,
+    required String itemId,
+    required String action,
+    String editsJson = '',
+  }) async {
+    for (final item in growthInbox) {
+      if (item['id'] == itemId) {
+        if (action == 'accept') item['status'] = 'accepted';
+        if (action == 'discard') item['status'] = 'discarded';
+        if (action == 'edit') {
+          item['status'] = 'edited';
+          final edits = jsonDecode(editsJson) as Map<String, dynamic>;
+          if ((edits['title'] as String?)?.isNotEmpty == true) {
+            item['title'] = edits['title'];
+          }
+          if ((edits['summary'] as String?)?.isNotEmpty == true) {
+            item['summary'] = edits['summary'];
+          }
+        }
+      }
+    }
+    recordedActions.add('growth:$action:$itemId');
+    return _buildSessionJson(worldId);
+  }
+
+  @override
+  Future<String> storageInspectWorldGraph({
+    required String appDataDir,
+    required String worldId,
+  }) async => jsonEncode(<String, Object?>{
+    'ok': true,
+    'currentTime': '中平001年04月02日',
+    'currentLocation': <String, String>{'地标': '涿县', '场景': '招军榜文之前'},
+    'currentLocationChain': <String>['幽州', '涿郡', '涿县'],
+    'receipt': '（已落档 · 第 1 楼 · 中平001年04月02日 · 幽州·涿郡·涿县）',
+    'worldline': '正史线',
+    'worldlines': <Map<String, Object?>>[
+      <String, Object?>{
+        'id': '正史线',
+        'name': '正史线',
+        'description': '桃园结义至虎牢关。',
+        'active': true,
+      },
+    ],
+    'events': <Map<String, Object?>>[
+      <String, Object?>{
+        'id': '榜前长叹',
+        'title': '榜前长叹',
+        'summary': '刘备在涿县招军榜前长叹，与张飞初遇。',
+        'earliestTime': '中平001年04月02日',
+        'latestTime': '中平001年04月02日',
+        'actualTime': '中平001年04月02日',
+        'status': 'current',
+        'branch': '结识张飞',
+        'participants': <String>['刘备', '张飞'],
+        'locations': <String>['涿县'],
+        'preconditions': const <String>[],
+        'worldlines': <String>['正史线'],
+        'isDynamic': false,
+        'isLatestAnchor': true,
+      },
+      <String, Object?>{
+        'id': '桃园结义',
+        'title': '桃园结义',
+        'summary': '刘关张三人在张飞庄后桃园焚香结义。',
+        'earliestTime': '中平001年04月03日',
+        'latestTime': '中平001年04月05日',
+        'actualTime': null,
+        'status': 'upcoming',
+        'branch': null,
+        'participants': <String>['刘备', '关羽', '张飞'],
+        'locations': <String>['涿县'],
+        'preconditions': <String>['榜前长叹'],
+        'worldlines': <String>['正史线'],
+        'isDynamic': false,
+        'isLatestAnchor': false,
+      },
+    ],
+    'edges': <Map<String, String>>[
+      <String, String>{
+        'from': '榜前长叹',
+        'to': '桃园结义',
+        'kind': 'precondition',
+      },
+    ],
+    'characters': <Map<String, Object?>>[
+      <String, Object?>{
+        'id': '刘备',
+        'displayName': '刘备',
+        'aliases': <String>['玄德'],
+        'category': '核心人物',
+        'enabled': true,
+        'present': true,
+        'alive': '存续',
+        'location': '涿县',
+        'currentProfileId': '涿县起家',
+        'profiles': <Map<String, Object?>>[
+          <String, Object?>{
+            'id': '涿县起家',
+            'isDefault': true,
+            'isActive': true,
+            'basicInfo': <String, Object?>{'姓名': '刘备', '出身': '中山靖王之后'},
+            'impression': <String, Object?>{
+              '核心身份': <String>['织席贩履的汉室宗亲'],
+            },
+          },
+        ],
+      },
+    ],
+    'locations': <Map<String, Object?>>[
+      <String, Object?>{
+        'id': '涿县',
+        'name': '涿县',
+        'type': '城镇',
+        'parent': '涿郡',
+        'summary': '幽州南部门户，城门榜栏贴有招军文书。',
+      },
+    ],
+    'factions': const <Object>[],
+    'equipments': const <Object>[],
+    'worldTexts': <Map<String, String>>[
+      <String, String>{
+        'file': '世界概况/乱世大势.txt',
+        'title': '乱世大势',
+        'summary': '汉室倾颓，黄巾蜂起。',
+      },
+    ],
+    'stateSnapshot': <String, Object?>{
+      'floor': 1,
+      'worldVariables': <String, Object?>{'民心': 62},
+      'storyFlags': <String, Object?>{'榜前相识': true},
+      'dynamicHooks': <Map<String, String>>[
+        <String, String>{'伏笔ID': '桃园之约', '内容': '张飞邀众人往庄后桃园一叙。'},
+      ],
+      'recentEvents': <Map<String, String>>[
+        <String, String>{
+          'id': '榜前长叹',
+          '时间': '中平001年04月02日',
+          '摘要': '刘备与张飞于榜前相识。',
+        },
+      ],
+      'cast': <Map<String, Object?>>[
+        <String, Object?>{
+          'id': '刘备',
+          'displayName': '刘备',
+          'isPlayer': false,
+          'present': true,
+          'alive': '存续',
+          'profileId': '涿县起家',
+          'location': '涿县',
+          'variables': const <String, Object?>{},
+        },
+      ],
+    },
+  });
+
+  @override
+  Stream<LlmStreamEvent> llmStreamChat(LlmStreamRequest request) async* {
+    if (request.responseMode == LlmResponseMode.text) {
+      yield LlmStreamEvent(
+        requestId: request.requestId,
+        kind: LlmStreamEventKind.delta,
+        delta: '张飞拍了拍腰间酒囊，朗声笑道：',
+      );
+      yield LlmStreamEvent(
+        requestId: request.requestId,
+        kind: LlmStreamEventKind.delta,
+        delta: '「既怀报国之志，不如同往村店共饮一杯！」',
+      );
+      yield LlmStreamEvent(
+        requestId: request.requestId,
+        kind: LlmStreamEventKind.done,
+        delta: '',
+        finishReason: 'stop',
+      );
+    } else {
+      yield LlmStreamEvent(
+        requestId: request.requestId,
+        kind: LlmStreamEventKind.delta,
+        delta: '{"ok":true}',
+      );
+      yield LlmStreamEvent(
+        requestId: request.requestId,
+        kind: LlmStreamEventKind.done,
+        delta: '',
+        finishReason: 'stop',
+      );
+    }
+  }
+
+  @override
+  Future<LlmConnectionTestResult> llmTestConnection({
+    required String endpointUrl,
+    required String apiKey,
+    required String model,
+  }) async => LlmConnectionTestResult(
+    ok: true,
+    elapsedMs: BigInt.from(38),
+    preview: 'OK',
+  );
+
+  @override
+  Future<bool> llmCancelStream(String requestId) async => true;
+
+  @override
+  Future<EngineInfo> getEngineInfo() async => EngineInfo(
+    engineVersion: '0.8.1',
+    bundleSha256: '0' * 64,
+    bundleBytes: BigInt.from(880000),
+    quickjsReady: true,
+  );
+
+  @override
+  Future<String> checkWorldbook(String filesJson) async => '{}';
+
+  @override
+  Future<String> compileAndRoute({
+    required String filesJson,
+    required String stateJson,
+    required String inputText,
+    required String optionsJson,
+  }) async => '{}';
+
+  @override
+  Future<String> playInitSandbox(String optionsJson) async => '{}';
+
+  @override
+  Future<String> playInitCard({
+    required String filesJson,
+    required String optionsJson,
+  }) async => '{}';
+
+  @override
+  Future<String> playBuildContext(String payloadJson) async => '{}';
+
+  @override
+  Future<String> playBuildBookkeeperPrompt(String payloadJson) async => '{}';
+
+  @override
+  Future<String> playCommitTurn(String payloadJson) async => '{}';
+
+  @override
+  Future<String> playRollback(String payloadJson) async => '{}';
+
+  @override
+  Future<String> playExportToCanon(String payloadJson) async => '{}';
+
+  @override
+  Future<String> inspectWorldGraph({
+    required String filesJson,
+    required String stateJson,
+    required String optionsJson,
+  }) async => '{}';
+
+  @override
+  Future<String> extractAndCanonizeChat({
+    required String filesJson,
+    required String chatJsonlText,
+    required String optionsJson,
+  }) async => '{}';
+
+  @override
+  Future<String> unpackCardJson(String cardJsonText) async => '{}';
+
+  @override
+  Future<String> repackCardPng(String payloadJson) async => '{}';
+
+  @override
+  Future<WorldMeta> storageInstallBundledWorld({
+    required String appDataDir,
+    required Uint8List bundledSanguoZip,
+  }) async => worlds.first;
+
+  @override
+  Future<void> storageDeleteWorld({
+    required String appDataDir,
+    required String worldId,
+  }) async {
+    worlds.removeWhere((w) => w.id == worldId);
+  }
+
+  @override
+  Future<List<SaveSlotSummary>> storageListSaves({
+    required String appDataDir,
+    required String worldId,
+  }) async => const <SaveSlotSummary>[];
+
+  @override
+  Future<String> storageCreateSave({
+    required String appDataDir,
+    required String worldId,
+    required String saveName,
+  }) async => _buildSessionJson(worldId);
+
+  @override
+  Future<String> storageSwitchSave({
+    required String appDataDir,
+    required String worldId,
+    required String saveId,
+  }) async => _buildSessionJson(worldId);
+
+  @override
+  Future<WorldMeta> packageImportWorldZip({
+    required String appDataDir,
+    required String zipPath,
+  }) async => worlds.first;
+
+  @override
+  Future<ExportPackageResult> packageExportWorldZip({
+    required String appDataDir,
+    required String worldId,
+    required String outputPath,
+  }) async => ExportPackageResult(
+    outputPath: outputPath,
+    bytes: BigInt.from(2048),
+    sourceKind: 'zip',
+  );
+
+  @override
+  Future<WorldMeta> packageImportCard({
+    required String appDataDir,
+    required String filePath,
+  }) async => worlds.first;
+
+  @override
+  Future<ExportPackageResult> packageExportCardPng({
+    required String appDataDir,
+    required String worldId,
+    required String outputPath,
+  }) async => ExportPackageResult(
+    outputPath: outputPath,
+    bytes: BigInt.from(4096),
+    sourceKind: 'template_shell',
+  );
+
+  @override
+  Future<String> packageCanonizeChat({
+    required String appDataDir,
+    required String worldId,
+    required String chatJsonlText,
+    required bool apply,
+    String? planId,
+  }) async => '{}';
+}
+
+void main() {
+  testWidgets('Library initializes Sanguo, toggles theme, and creates hot-growth world', (
+    WidgetTester tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(412, 892));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    final gw = _InMemoryPlayGateway();
+    await tester.pumpWidget(
+      YggdrasillApp(gateway: gw, appDataDir: '/tmp/ygg-ui-lib'),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('世界书架'), findsOneWidget);
+    expect(find.text('三国演义·第一至三回'), findsWidgets);
+    expect(find.text('体验世界'), findsWidgets);
+
+    // 切换深炭暗色主题
+    await tester.tap(find.byKey(const Key('theme-toggle-button')));
+    await tester.pumpAndSettle();
+    final darkScaffold = tester.widget<Scaffold>(find.byType(Scaffold).first);
+    expect(darkScaffold.backgroundColor, YggThemeTokens.charcoalDark.canvas);
+
+    // 点击「一句开世界」创建零预设热生长世界
+    await tester.tap(find.byKey(const Key('library-new-world-button')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const Key('new-world-title-field')),
+      '潮汐灯塔镇',
+    );
+    await tester.enterText(
+      find.byKey(const Key('new-world-premise-field')),
+      '群岛边缘常年被海雾笼罩的古老灯塔镇。',
+    );
+    await tester.tap(find.byKey(const Key('new-world-submit-button')));
+    await tester.pumpAndSettle();
+
+    expect(gw.recordedActions, contains('create_sandbox:潮汐灯塔镇'));
+    expect(find.byType(PlayPage), findsOneWidget);
+  });
+
+  testWidgets('Settings supports primary model test and advanced dual-model separation', (
+    WidgetTester tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(430, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    final gw = _InMemoryPlayGateway();
+    AppSettings? updated;
+    await tester.pumpWidget(
+      YggdrasillApp(
+        gateway: gw,
+        appDataDir: '/tmp/ygg-ui-settings',
+        homeOverride: SettingsPage(
+          gateway: gw,
+          appDataDir: '/tmp/ygg-ui-settings',
+          initialSettings: defaultAppSettings(),
+          onSettingsUpdated: (AppSettings s) => updated = s,
+          themeMode: ThemeMode.light,
+          onToggleTheme: () {},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byKey(const Key('settings-primary-url')),
+      'https://api.example.com/v1',
+    );
+    await tester.enterText(
+      find.byKey(const Key('settings-primary-key')),
+      'sk-demo',
+    );
+    await tester.enterText(
+      find.byKey(const Key('settings-primary-model')),
+      'gpt-4o',
+    );
+
+    await tester.tap(find.byKey(const Key('settings-test-connection-button')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('连接成功'), findsOneWidget);
+
+    // 展开进阶设置并开启双模型分离
+    final advTile = find.byKey(const Key('settings-advanced-tile'));
+    await tester.ensureVisible(advTile);
+    await tester.tap(advTile);
+    await tester.pumpAndSettle();
+    final keeperSwitch = find.byKey(
+      const Key('settings-separate-bookkeeper-switch'),
+    );
+    await tester.ensureVisible(keeperSwitch);
+    await tester.tap(keeperSwitch);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('settings-keeper-model')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('settings-save-button')));
+    await tester.pumpAndSettle();
+    expect(updated?.primaryModel.model, 'gpt-4o');
+    expect(updated?.separateBookkeeper, isTrue);
+  });
+
+  testWidgets(
+    'PlayPage handles unconfigured banner, streaming turn, growth inbox accept/edit/discard, state drawer & world viewer',
+    (WidgetTester tester) async {
+      await tester.binding.setSurfaceSize(const Size(430, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final gw = _InMemoryPlayGateway();
+
+      // 1. 未配置模型时，可流畅浏览开场白，发送时给出温和引导条
+      await tester.pumpWidget(
+        YggdrasillApp(
+          gateway: gw,
+          appDataDir: '/tmp/ygg-ui-play',
+          homeOverride: PlayPage(
+            gateway: gw,
+            appDataDir: '/tmp/ygg-ui-play',
+            worldId: 'sanguo-bundled',
+            settings: defaultAppSettings(),
+            onSettingsUpdated: (_) {},
+            themeMode: ThemeMode.light,
+            onToggleTheme: () {},
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining('中平元年四月'), findsOneWidget);
+
+      await tester.enterText(
+        find.byKey(const Key('play-input-field')),
+        '拱手向刘备致意',
+      );
+      await tester.tap(find.byKey(const Key('play-send-button')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('play-unconfigured-banner')), findsOneWidget);
+      expect(find.text('去配置模型'), findsOneWidget);
+
+      // 2. 配置主力模型后完成一轮流式叙事 + 后台记账
+      final configured = const AppSettings(
+        themeMode: 'light',
+        fontSize: 16.0,
+        lineHeight: 1.75,
+        primaryModel: ModelProfile(
+          baseUrl: 'http://127.0.0.1:9999/v1',
+          apiKey: 'sk-test',
+          model: 'mock-narrator',
+        ),
+        separateBookkeeper: false,
+        bookkeeperModel: ModelProfile(baseUrl: '', apiKey: '', model: ''),
+        bookkeeperResponseMode: 'prompt_json',
+      );
+      await tester.pumpWidget(
+        YggdrasillApp(
+          gateway: gw,
+          appDataDir: '/tmp/ygg-ui-play',
+          initialSettings: configured,
+          homeOverride: PlayPage(
+            gateway: gw,
+            appDataDir: '/tmp/ygg-ui-play',
+            worldId: 'sanguo-bundled',
+            settings: configured,
+            onSettingsUpdated: (_) {},
+            themeMode: ThemeMode.light,
+            onToggleTheme: () {},
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.byKey(const Key('play-input-field')),
+        '上前向二人拱手问礼',
+      );
+      await tester.tap(find.byKey(const Key('play-send-button')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('不如同往村店共饮一杯'), findsOneWidget);
+      expect(gw.recordedActions, contains('commit_turn:上前向二人拱手问礼'));
+
+      // 3. 打开热生长收件箱，依次执行 接受 / 轻改 / 丢弃
+      await tester.tap(find.byKey(const Key('play-growth-inbox-button')));
+      await tester.pumpAndSettle();
+      expect(find.text('热生长收件箱'), findsOneWidget);
+      expect(find.text('守灯人阿澄'), findsOneWidget);
+      expect(find.text('灯塔石阶'), findsOneWidget);
+
+      final acceptBtn = find.byKey(const Key('growth-accept-grow-ev-1'));
+      await tester.ensureVisible(acceptBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(acceptBtn);
+      await tester.pumpAndSettle();
+      expect(gw.recordedActions, contains('growth:accept:grow-ev-1'));
+
+      final editBtn = find.byKey(const Key('growth-edit-grow-loc-1'));
+      await tester.ensureVisible(editBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(editBtn);
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const Key('growth-edit-title-field')),
+        '海雾灯塔石阶',
+      );
+      await tester.tap(find.byKey(const Key('growth-edit-save-button')));
+      await tester.pumpAndSettle();
+      expect(gw.recordedActions, contains('growth:edit:grow-loc-1'));
+      expect(find.text('海雾灯塔石阶'), findsOneWidget);
+
+      final discardBtn = find.byKey(const Key('growth-discard-grow-role-1'));
+      await tester.ensureVisible(discardBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(discardBtn);
+      await tester.pumpAndSettle();
+      expect(gw.recordedActions, contains('growth:discard:grow-role-1'));
+
+      // 关闭收件箱
+      await tester.tap(find.byIcon(Icons.close_rounded));
+      await tester.pumpAndSettle();
+
+      // 4. 打开只读状态抽屉
+      await tester.tap(find.byKey(const Key('play-state-drawer-button')));
+      await tester.pumpAndSettle();
+      expect(find.text('当前世界状态'), findsOneWidget);
+      expect(find.textContaining('幽州 · 涿郡 · 涿县'), findsOneWidget);
+      await tester.tap(find.byIcon(Icons.close_rounded));
+      await tester.pumpAndSettle();
+
+      // 5. 打开只读世界树与档案浏览页
+      await tester.tap(find.byKey(const Key('play-world-viewer-button')));
+      await tester.pumpAndSettle();
+      expect(find.byType(WorldViewerPage), findsOneWidget);
+      expect(find.byKey(const Key('world-tree-interactive-viewer')), findsOneWidget);
+      expect(find.text('桃园结义'), findsOneWidget);
+
+      // 点击事件节点查看只读详情
+      await tester.tap(find.byKey(const Key('event-node-桃园结义')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('焚香结义'), findsOneWidget);
+      await tester.tap(find.byIcon(Icons.close_rounded));
+      await tester.pumpAndSettle();
+
+      // 切至角色档案 & 世界设定标签
+      await tester.tap(find.text('角色档案'));
+      await tester.pumpAndSettle();
+      expect(find.text('刘备'), findsWidgets);
+
+      await tester.tap(find.text('世界设定'));
+      await tester.pumpAndSettle();
+      expect(find.text('涿县'), findsWidgets);
+    },
+  );
+
+  test('UI widget sources contain zero hardcoded non-comment Chinese literals', () {
+    final cjk = RegExp(r'[\u4e00-\u9fff]');
+    final dirs = <Directory>[
+      Directory('lib/features'),
+      Directory('lib/theme'),
+    ];
+    final violations = <String>[];
+
+    for (final dir in dirs) {
+      for (final entity in dir.listSync(recursive: true)) {
+        if (entity is! File || !entity.path.endsWith('.dart')) continue;
+        final lines = entity.readAsLinesSync();
+        for (var i = 0; i < lines.length; i++) {
+          final line = lines[i];
+          // 剥离单行注释后再检查字符串字面量
+          final codePart = line.replaceFirst(RegExp(r'//.*$'), '');
+          if (cjk.hasMatch(codePart)) {
+            violations.add('${entity.path}:${i + 1}: $codePart');
+          }
+        }
+      }
+    }
+
+    expect(
+      violations,
+      isEmpty,
+      reason: 'UI widgets must load Chinese copy via AppLocalizations:\n${violations.join('\n')}',
+    );
+  });
+
+  test('WorldSessionBundle and WorldGraphModel parse cleanly', () {
+    final gw = _InMemoryPlayGateway();
+    final session = WorldSessionBundle.parse(gw._buildSessionJson('sanguo-bundled'));
+    expect(session.title, '三国演义·第一至三回');
+    expect(session.pendingGrowthCount, 3);
+  });
+}

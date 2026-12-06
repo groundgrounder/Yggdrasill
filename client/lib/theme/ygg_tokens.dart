@@ -43,9 +43,26 @@ class YggReadingTypography {
     final clamped = scale.clamp(minTextScale, maxTextScale);
     return TextStyle(
       fontSize: baseFontSize * clamped,
+      fontWeight: FontWeight.w400,
       height: lineHeight,
       color: color,
       letterSpacing: 0.2,
+    );
+  }
+
+  YggReadingTypography copyWith({
+    double? baseFontSize,
+    double? lineHeight,
+    double? maxLineWidth,
+    double? paragraphSpacing,
+  }) {
+    return YggReadingTypography(
+      baseFontSize: baseFontSize ?? this.baseFontSize,
+      lineHeight: lineHeight ?? this.lineHeight,
+      maxLineWidth: maxLineWidth ?? this.maxLineWidth,
+      paragraphSpacing: paragraphSpacing ?? this.paragraphSpacing,
+      minTextScale: minTextScale,
+      maxTextScale: maxTextScale,
     );
   }
 }

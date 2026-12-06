@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:path_provider/path_provider.dart';
 
 import 'app.dart';
 import 'bridge/ygg_bridge.dart';
@@ -6,5 +7,11 @@ import 'bridge/ygg_bridge.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await FrbYggEngineGateway.ensureInitialized();
-  runApp(YggdrasillApp(gateway: FrbYggEngineGateway()));
+  final supportDir = await getApplicationSupportDirectory();
+  runApp(
+    YggdrasillApp(
+      gateway: FrbYggEngineGateway(),
+      appDataDir: supportDir.path,
+    ),
+  );
 }

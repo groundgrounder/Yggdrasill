@@ -17,6 +17,8 @@ dependencies:
   ygg_rust_core:
     path: rust_builder
   flutter_rust_bridge: 2.13.0
+  path_provider: ^2.1.6
+  file_picker: ^13.4.1
 
 dev_dependencies:
   flutter_test:
@@ -26,3 +28,5 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   generate: true
+  assets:
+    - assets/bundled/sanguo.generated.zip

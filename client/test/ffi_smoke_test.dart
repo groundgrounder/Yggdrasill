@@ -21,7 +21,7 @@ String _resolveHostNativeLib() {
     if (file.existsSync()) return file.absolute.path;
   }
   throw StateError(
-    '未找到宿主原生动态库 $fileName（请先在 client/rust 执行 cargo build）',
+    'Host native library $fileName not found (run cargo build in client/rust first)',
   );
 }
 
@@ -51,9 +51,35 @@ void main() {
     expect(report.checkErrors, 0);
     expect(report.renderedExcerpt, contains('<协议>'));
 
-    // 额外验证 play_init_sandbox 返回的 JSON 契约结构
     final raw = await gateway.playInitSandbox('{}');
     final decoded = jsonDecode(raw) as Map<String, dynamic>;
     expect(decoded['ok'], isTrue);
+  });
+
+  test('Dart → Rust (FRB) storage init with bundled Sanguo & world graph', () async {
+    final tmpDir = await Directory.systemTemp.createTemp('ygg-ffi-storage-');
+    addTearDown(() async {
+      if (tmpDir.existsSync()) await tmpDir.delete(recursive: true);
+    });
+
+    final sanguoBytes = await File(
+      'assets/bundled/sanguo.generated.zip',
+    ).readAsBytes();
+    final worlds = await gateway.storageInitWorkspace(
+      appDataDir: tmpDir.path,
+      bundledSanguoZip: sanguoBytes,
+    );
+    expect(worlds.length, 1);
+    expect(worlds.first.sourceType, 'bundled');
+    expect(worlds.first.title, contains('三国演义'));
+
+    final graphRaw = await gateway.storageInspectWorldGraph(
+      appDataDir: tmpDir.path,
+      worldId: worlds.first.id,
+    );
+    final graph = jsonDecode(graphRaw) as Map<String, dynamic>;
+    expect(graph['ok'], isTrue);
+    expect((graph['events'] as List).length, greaterThanOrEqualTo(10));
+    expect((graph['characters'] as List).length, greaterThanOrEqualTo(10));
   });
 }

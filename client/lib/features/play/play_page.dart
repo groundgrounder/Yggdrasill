@@ -1,0 +1,1348 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/material.dart';
+
+import '../../bridge/ygg_bridge.dart';
+import '../../l10n/app_localizations.dart';
+import '../../models/play_models.dart';
+import '../../theme/ygg_tokens.dart';
+import '../../theme/ygg_widgets.dart';
+import '../settings/settings_page.dart';
+import '../world_viewer/world_viewer_page.dart';
+import 'canonize_dialog.dart';
+import 'growth_inbox_sheet.dart';
+import 'state_drawer.dart';
+
+/// 沉浸游玩态主界面：
+/// - 温润编辑部无气泡通栏段落阅读流（FontWeight.w400、行高 1.75、玩家行动用左侧深林绿细竖线引用块区分）；
+/// - 双模型协同（主力模型流式叙事 + 后台独立记账不带聊天历史）；
+/// - 轻量热生长收件箱角标卡片（接受 / 轻改 / 丢弃）、只读状态抽屉与只读世界树/档案入口。
+class PlayPage extends StatefulWidget {
+  const PlayPage({
+    super.key,
+    required this.gateway,
+    required this.appDataDir,
+    required this.worldId,
+    required this.settings,
+    required this.onSettingsUpdated,
+    required this.themeMode,
+    required this.onToggleTheme,
+    this.initialSession,
+    this.initialStreamingText,
+  });
+
+  final YggEngineGateway gateway;
+  final String appDataDir;
+  final String worldId;
+  final AppSettings settings;
+  final ValueChanged<AppSettings> onSettingsUpdated;
+  final ThemeMode themeMode;
+  final VoidCallback onToggleTheme;
+  final WorldSessionBundle? initialSession;
+  final String? initialStreamingText;
+
+  @override
+  State<PlayPage> createState() => _PlayPageState();
+}
+
+class _PlayPageState extends State<PlayPage> {
+  final TextEditingController _inputCtrl = TextEditingController();
+  final ScrollController _scrollCtrl = ScrollController();
+
+  WorldSessionBundle? _session;
+  String? _loadError;
+  bool _loading = true;
+
+  bool _isStreaming = false;
+  bool _isBookkeeping = false;
+  String _streamingInput = '';
+  String _streamingText = '';
+  String? _activeRequestId;
+  StreamSubscription<LlmStreamEvent>? _streamSub;
+  bool _showConfigPrompt = false;
+  String? _turnWarning;
+  late AppSettings _settings;
+
+  @override
+  void initState() {
+    super.initState();
+    _settings = widget.settings;
+    if (widget.initialSession != null) {
+      _session = widget.initialSession;
+      _loading = false;
+      if (widget.initialStreamingText != null &&
+          widget.initialStreamingText!.isNotEmpty) {
+        _isStreaming = true;
+        _streamingText = widget.initialStreamingText!;
+      }
+    } else {
+      _loadSession();
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant PlayPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _settings = widget.settings;
+  }
+
+  @override
+  void dispose() {
+    _streamSub?.cancel();
+    _inputCtrl.dispose();
+    _scrollCtrl.dispose();
+    super.dispose();
+  }
+
+  bool get _isPrimaryModelConfigured =>
+      _settings.primaryModel.baseUrl.trim().isNotEmpty &&
+      _settings.primaryModel.model.trim().isNotEmpty;
+
+  Future<void> _loadSession() async {
+    setState(() {
+      _loading = true;
+      _loadError = null;
+    });
+    try {
+      final raw = await widget.gateway.storageLoadWorldSession(
+        appDataDir: widget.appDataDir,
+        worldId: widget.worldId,
+      );
+      if (!mounted) return;
+      setState(() {
+        _session = WorldSessionBundle.parse(raw);
+        _loading = false;
+      });
+      _scrollToBottom();
+    } catch (err) {
+      if (!mounted) return;
+      setState(() {
+        _loadError = err.toString();
+        _loading = false;
+      });
+    }
+  }
+
+  void _scrollToBottom() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!_scrollCtrl.hasClients) return;
+      _scrollCtrl.animateTo(
+        _scrollCtrl.position.maxScrollExtent,
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOut,
+      );
+    });
+  }
+
+  Future<void> _openSettings() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => SettingsPage(
+          gateway: widget.gateway,
+          appDataDir: widget.appDataDir,
+          initialSettings: _settings,
+          onSettingsUpdated: (AppSettings next) {
+            setState(() {
+              _settings = next;
+              if (_isPrimaryModelConfigured) _showConfigPrompt = false;
+            });
+            widget.onSettingsUpdated(next);
+          },
+          themeMode: widget.themeMode,
+          onToggleTheme: widget.onToggleTheme,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _sendAction({String? overrideInput}) async {
+    if (_isStreaming || _isBookkeeping) return;
+    final text = (overrideInput ?? _inputCtrl.text).trim();
+    if (text.isEmpty) return;
+
+    if (!_isPrimaryModelConfigured) {
+      setState(() => _showConfigPrompt = true);
+      return;
+    }
+
+    if (overrideInput == null) {
+      _inputCtrl.clear();
+    }
+    setState(() {
+      _showConfigPrompt = false;
+      _turnWarning = null;
+      _isStreaming = true;
+      _streamingInput = text;
+      _streamingText = '';
+    });
+    _scrollToBottom();
+
+    try {
+      // 1. 通过 QuickJS 单源内核确定性组装上下文
+      final ctxRaw = await widget.gateway.storagePrepareTurnContext(
+        appDataDir: widget.appDataDir,
+        worldId: widget.worldId,
+        input: text,
+      );
+      final ctxMap = jsonDecode(ctxRaw) as Map<String, dynamic>;
+      final renderedSystem = (ctxMap['rendered'] as String?) ?? '';
+
+      // 2. 流式调用主力模型生成叙事正文
+      final reqId = 'narr-${DateTime.now().microsecondsSinceEpoch}';
+      _activeRequestId = reqId;
+      final messages = <LlmMessage>[
+        LlmMessage(role: 'system', content: renderedSystem),
+        ..._recentHistoryMessages(),
+        LlmMessage(role: 'user', content: text),
+      ];
+
+      final completer = Completer<String>();
+      final buffer = StringBuffer();
+      var cancelled = false;
+      String? streamErr;
+
+      _streamSub = widget.gateway
+          .llmStreamChat(
+            LlmStreamRequest(
+              requestId: reqId,
+              endpointUrl: _settings.primaryModel.baseUrl,
+              apiKey: _settings.primaryModel.apiKey,
+              model: _settings.primaryModel.model,
+              messages: messages,
+              temperature: _settings.primaryModel.temperature,
+              maxTokens: _settings.primaryModel.maxTokens,
+              responseMode: LlmResponseMode.text,
+              extraHeaders: const <(String, String)>[],
+            ),
+          )
+          .listen(
+            (LlmStreamEvent ev) {
+              if (!mounted) return;
+              if (ev.kind == LlmStreamEventKind.delta && ev.delta.isNotEmpty) {
+                buffer.write(ev.delta);
+                setState(() => _streamingText = buffer.toString());
+                _scrollToBottom();
+              } else if (ev.kind == LlmStreamEventKind.cancelled) {
+                cancelled = true;
+                if (!completer.isCompleted) completer.complete(buffer.toString());
+              } else if (ev.kind == LlmStreamEventKind.error) {
+                streamErr = ev.error ?? 'Stream error';
+                if (!completer.isCompleted) completer.complete(buffer.toString());
+              } else if (ev.kind == LlmStreamEventKind.done) {
+                if (!completer.isCompleted) completer.complete(buffer.toString());
+              }
+            },
+            onError: (Object err) {
+              streamErr = err.toString();
+              if (!completer.isCompleted) completer.complete(buffer.toString());
+            },
+            onDone: () {
+              if (!completer.isCompleted) completer.complete(buffer.toString());
+            },
+          );
+
+      final narration = (await completer.future).trim();
+      await _streamSub?.cancel();
+      _streamSub = null;
+      _activeRequestId = null;
+
+      if (!mounted) return;
+      if (narration.isEmpty) {
+        setState(() {
+          _isStreaming = false;
+          _streamingInput = '';
+          _streamingText = '';
+          if (streamErr != null) _turnWarning = streamErr;
+        });
+        return;
+      }
+
+      if (cancelled) {
+        // 中途停止仍保留已生成正文落盘（跳过记账）
+        await widget.gateway.storageCommitNarrationOnly(
+          appDataDir: widget.appDataDir,
+          worldId: widget.worldId,
+          input: text,
+          narration: narration,
+          warning: '',
+        );
+        await _refreshSessionAfterTurn();
+        return;
+      }
+
+      // 3. 后台独立记账与热生长推演（不带聊天历史）
+      setState(() {
+        _isStreaming = false;
+        _isBookkeeping = true;
+      });
+      await _runBookkeeperAndCommit(text, narration);
+    } catch (err) {
+      if (!mounted) return;
+      setState(() {
+        _isStreaming = false;
+        _isBookkeeping = false;
+        _streamingInput = '';
+        _streamingText = '';
+        _turnWarning = err.toString();
+      });
+    }
+  }
+
+  List<LlmMessage> _recentHistoryMessages() {
+    final floors = _session?.floors ?? const <FloorRecordModel>[];
+    final recent = floors.length > 6
+        ? floors.sublist(floors.length - 6)
+        : floors;
+    final out = <LlmMessage>[];
+    for (final f in recent) {
+      if (f.input.trim().isNotEmpty) {
+        out.add(LlmMessage(role: 'user', content: f.input));
+      }
+      if (f.narration.trim().isNotEmpty) {
+        out.add(LlmMessage(role: 'assistant', content: f.narration));
+      }
+    }
+    return out;
+  }
+
+  Future<void> _runBookkeeperAndCommit(String input, String narration) async {
+    try {
+      final keeperRaw = await widget.gateway.storagePrepareBookkeeperPrompt(
+        appDataDir: widget.appDataDir,
+        worldId: widget.worldId,
+        input: input,
+        narration: narration,
+      );
+      final keeperMap = jsonDecode(keeperRaw) as Map<String, dynamic>;
+      final systemPrompt = (keeperMap['system'] as String?) ?? '';
+      final userPrompt = (keeperMap['user'] as String?) ?? '';
+      final schemaJson = jsonEncode(keeperMap['schema']);
+
+      final useSeparate =
+          _settings.separateBookkeeper &&
+          _settings.bookkeeperModel.baseUrl.trim().isNotEmpty &&
+          _settings.bookkeeperModel.model.trim().isNotEmpty;
+      final profile = useSeparate
+          ? _settings.bookkeeperModel
+          : _settings.primaryModel;
+      final responseMode = _settings.bookkeeperResponseMode == 'json_schema'
+          ? LlmResponseMode.jsonSchema
+          : LlmResponseMode.promptJson;
+
+      final keepBuf = StringBuffer();
+      final reqId = 'keep-${DateTime.now().microsecondsSinceEpoch}';
+      await for (final ev in widget.gateway.llmStreamChat(
+        LlmStreamRequest(
+          requestId: reqId,
+          endpointUrl: profile.baseUrl,
+          apiKey: profile.apiKey,
+          model: profile.model,
+          messages: <LlmMessage>[
+            LlmMessage(role: 'system', content: systemPrompt),
+            LlmMessage(role: 'user', content: userPrompt),
+          ],
+          temperature: 0.0,
+          maxTokens: profile.maxTokens ?? 1536,
+          responseMode: responseMode,
+          jsonSchemaName: 'ygg_bookkeeper',
+          jsonSchemaJson: schemaJson,
+          extraHeaders: const <(String, String)>[],
+        ),
+      )) {
+        if (ev.kind == LlmStreamEventKind.delta) {
+          keepBuf.write(ev.delta);
+        } else if (ev.kind == LlmStreamEventKind.error) {
+          throw StateError(ev.error ?? 'Bookkeeper stream error');
+        }
+      }
+
+      await widget.gateway.storageCommitTurn(
+        appDataDir: widget.appDataDir,
+        worldId: widget.worldId,
+        input: input,
+        narration: narration,
+        keepJsonText: keepBuf.toString().trim(),
+        allowPartial: true,
+      );
+      await _refreshSessionAfterTurn();
+    } catch (err) {
+      // 记账失败时绝不丢弃叙事正文，保守落盘并给出温和提示
+      await widget.gateway.storageCommitNarrationOnly(
+        appDataDir: widget.appDataDir,
+        worldId: widget.worldId,
+        input: input,
+        narration: narration,
+        warning: err.toString(),
+      );
+      if (mounted) {
+        final l10n = AppLocalizations.of(context)!;
+        setState(() => _turnWarning = '${l10n.playBookkeeperWarningPrefix}$err');
+      }
+      await _refreshSessionAfterTurn();
+    }
+  }
+
+  Future<void> _refreshSessionAfterTurn() async {
+    final raw = await widget.gateway.storageLoadWorldSession(
+      appDataDir: widget.appDataDir,
+      worldId: widget.worldId,
+    );
+    if (!mounted) return;
+    setState(() {
+      _session = WorldSessionBundle.parse(raw);
+      _isStreaming = false;
+      _isBookkeeping = false;
+      _streamingInput = '';
+      _streamingText = '';
+    });
+    _scrollToBottom();
+  }
+
+  Future<void> _stopGeneration() async {
+    final reqId = _activeRequestId;
+    if (reqId != null) {
+      await widget.gateway.llmCancelStream(reqId);
+    }
+  }
+
+  Future<void> _confirmRollback() async {
+    final session = _session;
+    if (session == null || session.currentFloor <= 0) return;
+    final l10n = AppLocalizations.of(context)!;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext ctx) => AlertDialog(
+        title: Text(l10n.playRollbackConfirmTitle),
+        content: Text(l10n.playRollbackConfirmBody(session.currentFloor)),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: Text(l10n.commonCancel),
+          ),
+          FilledButton(
+            key: const Key('play-confirm-rollback-button'),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: Text(l10n.commonConfirm),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    final raw = await widget.gateway.storageRollbackTurn(
+      appDataDir: widget.appDataDir,
+      worldId: widget.worldId,
+      targetFloor: session.currentFloor - 1,
+    );
+    if (!mounted) return;
+    setState(() => _session = WorldSessionBundle.parse(raw));
+  }
+
+  Future<void> _regenerateLastFloor() async {
+    final session = _session;
+    if (session == null || session.currentFloor <= 0) return;
+    final lastFloor = session.floors.last;
+    final lastInput = lastFloor.input.trim();
+    if (lastInput.isEmpty) return;
+
+    final raw = await widget.gateway.storageRollbackTurn(
+      appDataDir: widget.appDataDir,
+      worldId: widget.worldId,
+      targetFloor: session.currentFloor - 1,
+    );
+    if (!mounted) return;
+    setState(() => _session = WorldSessionBundle.parse(raw));
+    await _sendAction(overrideInput: lastInput);
+  }
+
+  Future<void> _openGrowthInbox() async {
+    final session = _session;
+    if (session == null) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (BuildContext sheetContext) {
+        return StatefulBuilder(
+          builder: (BuildContext ctx, StateSetter setSheetState) {
+            final currentItems = _session?.growthInbox ?? session.growthInbox;
+            return GrowthInboxSheet(
+              items: currentItems,
+              onResolve:
+                  (
+                    GrowthInboxItemModel item,
+                    String action,
+                    String editsJson,
+                  ) async {
+                    final raw = await widget.gateway.storageResolveGrowthItem(
+                      appDataDir: widget.appDataDir,
+                      worldId: widget.worldId,
+                      itemId: item.id,
+                      action: action,
+                      editsJson: editsJson,
+                    );
+                    if (!mounted) return;
+                    setState(() => _session = WorldSessionBundle.parse(raw));
+                    setSheetState(() {});
+                  },
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Future<void> _openStateDrawer() async {
+    try {
+      final raw = await widget.gateway.storageInspectWorldGraph(
+        appDataDir: widget.appDataDir,
+        worldId: widget.worldId,
+      );
+      final graph = WorldGraphModel.parse(raw);
+      if (!mounted) return;
+      final isWide = MediaQuery.sizeOf(context).width >= 820;
+      if (isWide) {
+        await showGeneralDialog<void>(
+          context: context,
+          barrierDismissible: true,
+          barrierLabel: 'state-drawer',
+          barrierColor: const Color(0x55000000),
+          pageBuilder: (BuildContext ctx, _, _) {
+            return Align(
+              alignment: Alignment.centerRight,
+              child: Material(
+                color: Colors.transparent,
+                child: SizedBox(
+                  width: 400,
+                  height: double.infinity,
+                  child: ReadonlyStateDrawer(graph: graph, isSideSheet: true),
+                ),
+              ),
+            );
+          },
+        );
+      } else {
+        await showModalBottomSheet<void>(
+          context: context,
+          isScrollControlled: true,
+          backgroundColor: Colors.transparent,
+          builder: (_) => ReadonlyStateDrawer(graph: graph),
+        );
+      }
+    } catch (err) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(err.toString())));
+    }
+  }
+
+  Future<void> _openWorldViewer() async {
+    final session = _session;
+    if (session == null) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => WorldViewerPage(
+          gateway: widget.gateway,
+          appDataDir: widget.appDataDir,
+          worldId: widget.worldId,
+          worldTitle: session.title,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openCanonizeDialog() async {
+    final l10n = AppLocalizations.of(context)!;
+    final applied = await showDialog<CanonizeResultModel>(
+      context: context,
+      builder: (_) => CanonizeChatDialog(
+        gateway: widget.gateway,
+        appDataDir: widget.appDataDir,
+        worldId: widget.worldId,
+      ),
+    );
+    if (applied != null && applied.ok && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(l10n.canonizeAppliedSuccess(applied.planId ?? '')),
+        ),
+      );
+    }
+  }
+
+  Future<void> _exportPackage({required bool asPng}) async {
+    final l10n = AppLocalizations.of(context)!;
+    final session = _session;
+    if (session == null) return;
+    final ext = asPng ? 'png' : 'zip';
+    final fileName = '${session.title}.$ext';
+    final stagePath =
+        '${widget.appDataDir}${Platform.pathSeparator}exports${Platform.pathSeparator}${widget.worldId}.$ext';
+    try {
+      final res = asPng
+          ? await widget.gateway.packageExportCardPng(
+              appDataDir: widget.appDataDir,
+              worldId: widget.worldId,
+              outputPath: stagePath,
+            )
+          : await widget.gateway.packageExportWorldZip(
+              appDataDir: widget.appDataDir,
+              worldId: widget.worldId,
+              outputPath: stagePath,
+            );
+      final bytes = await File(stagePath).readAsBytes();
+      final savedUri = await FilePicker.saveFile(
+        fileName: fileName,
+        bytes: bytes,
+        mimeType: asPng ? 'image/png' : 'application/zip',
+      );
+      if (!mounted) return;
+      final destLabel = savedUri?.toString() ?? res.outputPath;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            l10n.libraryExportSuccess(
+              destLabel,
+              (res.bytes.toDouble() / 1024).toStringAsFixed(1),
+            ),
+          ),
+        ),
+      );
+    } catch (err) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(l10n.libraryExportError(err.toString()))),
+      );
+    }
+  }
+
+  Future<void> _openSavesSheet() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => _SavesSheet(
+        saves: _session?.saves ?? const <SaveSlotItem>[],
+        onSwitchSave: (String saveId) async {
+          final raw = await widget.gateway.storageSwitchSave(
+            appDataDir: widget.appDataDir,
+            worldId: widget.worldId,
+            saveId: saveId,
+          );
+          if (!mounted) return;
+          setState(() => _session = WorldSessionBundle.parse(raw));
+        },
+        onCreateSave: (String saveName) async {
+          final raw = await widget.gateway.storageCreateSave(
+            appDataDir: widget.appDataDir,
+            worldId: widget.worldId,
+            saveName: saveName,
+          );
+          if (!mounted) return;
+          setState(() => _session = WorldSessionBundle.parse(raw));
+        },
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final tokens = context.yggTokens;
+    final session = _session;
+    final pendingCount = session?.pendingGrowthCount ?? 0;
+    final subtitleParts = <String>[
+      if (session != null && session.currentTime.isNotEmpty)
+        session.currentTime,
+      if (session != null && session.currentLocation.isNotEmpty)
+        session.currentLocation,
+    ];
+
+    return Scaffold(
+      backgroundColor: tokens.canvas,
+      appBar: AppBar(
+        titleSpacing: 0,
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Text(
+              session?.title ?? l10n.appTitle,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            if (subtitleParts.isNotEmpty)
+              Text(
+                subtitleParts.join(' · '),
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.labelSmall,
+              ),
+          ],
+        ),
+        actions: <Widget>[
+          IconButton(
+            key: const Key('play-growth-inbox-button'),
+            tooltip: l10n.playTooltipGrowthInbox,
+            onPressed: _openGrowthInbox,
+            icon: Badge(
+              isLabelVisible: pendingCount > 0,
+              backgroundColor: tokens.accentAmber,
+              label: Text('$pendingCount'),
+              child: Icon(
+                Icons.auto_awesome_outlined,
+                color: pendingCount > 0
+                    ? tokens.accentAmber
+                    : tokens.inkPrimary,
+              ),
+            ),
+          ),
+          IconButton(
+            key: const Key('play-state-drawer-button'),
+            tooltip: l10n.playTooltipStateDrawer,
+            onPressed: _openStateDrawer,
+            icon: const Icon(Icons.dashboard_customize_outlined),
+          ),
+          IconButton(
+            key: const Key('play-world-viewer-button'),
+            tooltip: l10n.playTooltipWorldViewer,
+            onPressed: _openWorldViewer,
+            icon: const Icon(Icons.account_tree_outlined),
+          ),
+          PopupMenuButton<String>(
+            key: const Key('play-more-menu'),
+            tooltip: l10n.commonMore,
+            onSelected: (String value) {
+              switch (value) {
+                case 'canonize':
+                  _openCanonizeDialog();
+                  break;
+                case 'export_png':
+                  _exportPackage(asPng: true);
+                  break;
+                case 'export_zip':
+                  _exportPackage(asPng: false);
+                  break;
+                case 'saves':
+                  _openSavesSheet();
+                  break;
+              }
+            },
+            itemBuilder: (BuildContext ctx) => <PopupMenuEntry<String>>[
+              PopupMenuItem<String>(
+                value: 'canonize',
+                child: Text(l10n.playMenuCanonize),
+              ),
+              PopupMenuItem<String>(
+                value: 'export_png',
+                child: Text(l10n.playMenuExportPng),
+              ),
+              PopupMenuItem<String>(
+                value: 'export_zip',
+                child: Text(l10n.playMenuExportZip),
+              ),
+              PopupMenuItem<String>(
+                value: 'saves',
+                child: Text(l10n.playMenuSaves),
+              ),
+            ],
+          ),
+        ],
+      ),
+      body: _loading
+          ? Center(child: CircularProgressIndicator(color: tokens.accentForest))
+          : _loadError != null
+          ? Center(
+              child: Padding(
+                padding: const EdgeInsets.all(YggSpacing.lg),
+                child: Text(
+                  _loadError!,
+                  style: Theme.of(
+                    context,
+                  ).textTheme.bodySmall?.copyWith(color: tokens.semanticError),
+                ),
+              ),
+            )
+          : Column(
+              children: <Widget>[
+                if (_showConfigPrompt)
+                  _buildModelConfigBanner(context, l10n, tokens),
+                if (_turnWarning != null)
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: YggSpacing.md,
+                      vertical: YggSpacing.sm,
+                    ),
+                    color: tokens.accentAmberSoft,
+                    child: Text(
+                      _turnWarning!,
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: tokens.semanticWarning,
+                      ),
+                    ),
+                  ),
+                Expanded(
+                  child: _buildReadingStream(context, l10n, tokens, session!),
+                ),
+                _buildBottomInputBar(context, l10n, tokens, session),
+              ],
+            ),
+    );
+  }
+
+  Widget _buildModelConfigBanner(
+    BuildContext context,
+    AppLocalizations l10n,
+    YggThemeTokens tokens,
+  ) {
+    return Container(
+      key: const Key('play-unconfigured-banner'),
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(
+        horizontal: YggSpacing.md,
+        vertical: YggSpacing.sm + 4,
+      ),
+      decoration: BoxDecoration(
+        color: tokens.accentAmberSoft,
+        border: Border(
+          bottom: BorderSide(color: tokens.accentAmber.withValues(alpha: 0.3)),
+        ),
+      ),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: tokens.reading.maxLineWidth),
+          child: YggResponsiveCardHeader(
+            title: Text(
+              l10n.playModelNotConfiguredTitle,
+              style: Theme.of(
+                context,
+              ).textTheme.labelLarge?.copyWith(color: tokens.accentAmber),
+            ),
+            subtitle: Text(
+              l10n.playModelNotConfiguredBody,
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            trailing: FilledButton(
+              key: const Key('play-go-configure-model-button'),
+              onPressed: _openSettings,
+              child: Text(l10n.playGoConfigureModel),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildReadingStream(
+    BuildContext context,
+    AppLocalizations l10n,
+    YggThemeTokens tokens,
+    WorldSessionBundle session,
+  ) {
+    final readingStyle = tokens.reading.bodyStyle(tokens.inkPrimary);
+    final pendingItems = session.growthInbox.where((i) => i.isPending).toList();
+
+    return ListView(
+      controller: _scrollCtrl,
+      padding: const EdgeInsets.symmetric(
+        horizontal: YggSpacing.md + 4,
+        vertical: YggSpacing.lg,
+      ),
+      children: <Widget>[
+        Center(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: tokens.reading.maxLineWidth),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                for (final floor in session.floors) ...<Widget>[
+                  if (floor.input.trim().isNotEmpty) ...<Widget>[
+                    _PlayerActionQuoteBlock(
+                      label: l10n.playPlayerLabel,
+                      text: floor.input,
+                    ),
+                    SizedBox(height: tokens.reading.paragraphSpacing),
+                  ],
+                  if (floor.floor == 0)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: YggSpacing.sm),
+                      child: Text(
+                        l10n.playOpeningTag,
+                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                          color: tokens.accentAmber,
+                          letterSpacing: 0.8,
+                        ),
+                      ),
+                    ),
+                  if (floor.narration.trim().isNotEmpty)
+                    _EditorialProseBlock(
+                      text: floor.narration,
+                      style: readingStyle,
+                      paragraphSpacing: tokens.reading.paragraphSpacing,
+                    ),
+                  _FloorReceiptDivider(
+                    floorLabel: l10n.playFloorTag(floor.floor),
+                    time: floor.stateTime,
+                    location: floor.stateLocation,
+                  ),
+                  const SizedBox(height: YggSpacing.lg),
+                ],
+                if (_isStreaming || _isBookkeeping) ...<Widget>[
+                  if (_streamingInput.isNotEmpty) ...<Widget>[
+                    _PlayerActionQuoteBlock(
+                      label: l10n.playPlayerLabel,
+                      text: _streamingInput,
+                    ),
+                    SizedBox(height: tokens.reading.paragraphSpacing),
+                  ],
+                  if (_streamingText.isNotEmpty)
+                    _EditorialProseBlock(
+                      text: _streamingText,
+                      style: readingStyle,
+                      paragraphSpacing: tokens.reading.paragraphSpacing,
+                      showCursor: _isStreaming,
+                    ),
+                  const SizedBox(height: YggSpacing.sm),
+                  Row(
+                    children: <Widget>[
+                      SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: tokens.accentAmber,
+                        ),
+                      ),
+                      const SizedBox(width: YggSpacing.sm),
+                      Text(
+                        _isBookkeeping
+                            ? l10n.playBookkeepingStatus
+                            : l10n.playStreamingStatus,
+                        style: Theme.of(context).textTheme.labelMedium
+                            ?.copyWith(color: tokens.accentAmber),
+                      ),
+                      const Spacer(),
+                      if (_isStreaming)
+                        OutlinedButton.icon(
+                          key: const Key('play-stop-generation-button'),
+                          onPressed: _stopGeneration,
+                          icon: const Icon(Icons.stop_rounded, size: 16),
+                          label: Text(l10n.playStopGeneration),
+                        ),
+                    ],
+                  ),
+                ],
+                if (pendingItems.isNotEmpty && !_isStreaming) ...<Widget>[
+                  const SizedBox(height: YggSpacing.sm),
+                  InkWell(
+                    key: const Key('play-inline-growth-pill'),
+                    onTap: _openGrowthInbox,
+                    borderRadius: BorderRadius.circular(YggRadii.md),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: YggSpacing.md,
+                        vertical: YggSpacing.sm + 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: tokens.accentAmberSoft,
+                        borderRadius: BorderRadius.circular(YggRadii.md),
+                        border: Border.all(
+                          color: tokens.accentAmber.withValues(alpha: 0.35),
+                        ),
+                      ),
+                      child: Row(
+                        children: <Widget>[
+                          Icon(
+                            Icons.auto_awesome_outlined,
+                            size: 16,
+                            color: tokens.accentAmber,
+                          ),
+                          const SizedBox(width: YggSpacing.sm),
+                          Expanded(
+                            child: Text(
+                              '${l10n.growthSheetTitle} · ${l10n.growthPendingCountLabel(pendingItems.length)}',
+                              style: Theme.of(context).textTheme.labelLarge
+                                  ?.copyWith(color: tokens.accentAmber),
+                            ),
+                          ),
+                          Icon(
+                            Icons.chevron_right_rounded,
+                            size: 18,
+                            color: tokens.accentAmber,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+                const SizedBox(height: YggSpacing.xl),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildBottomInputBar(
+    BuildContext context,
+    AppLocalizations l10n,
+    YggThemeTokens tokens,
+    WorldSessionBundle session,
+  ) {
+    final busy = _isStreaming || _isBookkeeping;
+    final canFloorOps = !busy && session.currentFloor > 0;
+
+    return SafeArea(
+      top: false,
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(
+          YggSpacing.md,
+          YggSpacing.sm,
+          YggSpacing.md,
+          YggSpacing.sm + 4,
+        ),
+        decoration: BoxDecoration(
+          color: tokens.surface,
+          border: Border(top: BorderSide(color: tokens.borderSubtle)),
+        ),
+        child: Center(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: tokens.reading.maxLineWidth),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                if (canFloorOps)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: YggSpacing.xs + 2),
+                    child: Row(
+                      children: <Widget>[
+                        TextButton.icon(
+                          key: const Key('play-regenerate-button'),
+                          onPressed: _regenerateLastFloor,
+                          style: TextButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                            foregroundColor: tokens.inkSecondary,
+                          ),
+                          icon: const Icon(Icons.refresh_rounded, size: 15),
+                          label: Text(l10n.playActionRegenerate),
+                        ),
+                        const SizedBox(width: YggSpacing.xs),
+                        TextButton.icon(
+                          key: const Key('play-rollback-button'),
+                          onPressed: _confirmRollback,
+                          style: TextButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                            foregroundColor: tokens.inkSecondary,
+                          ),
+                          icon: const Icon(Icons.undo_rounded, size: 15),
+                          label: Text(l10n.playActionRollback),
+                        ),
+                      ],
+                    ),
+                  ),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: <Widget>[
+                    Expanded(
+                      child: TextField(
+                        key: const Key('play-input-field'),
+                        controller: _inputCtrl,
+                        enabled: !busy,
+                        minLines: 1,
+                        maxLines: 5,
+                        textInputAction: TextInputAction.newline,
+                        decoration: InputDecoration(
+                          hintText: l10n.playInputHint,
+                          filled: true,
+                          fillColor: tokens.canvas,
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 10,
+                          ),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(YggRadii.md),
+                            borderSide: BorderSide(color: tokens.borderSubtle),
+                          ),
+                          enabledBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(YggRadii.md),
+                            borderSide: BorderSide(color: tokens.borderSubtle),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: YggSpacing.sm),
+                    IconButton.filled(
+                      key: const Key('play-send-button'),
+                      tooltip: l10n.playSendTooltip,
+                      onPressed: busy ? null : () => _sendAction(),
+                      style: IconButton.styleFrom(
+                        backgroundColor: tokens.accentForest,
+                        foregroundColor: Theme.of(
+                          context,
+                        ).colorScheme.onPrimary,
+                        minimumSize: const Size(44, 44),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(YggRadii.md),
+                        ),
+                      ),
+                      icon: const Icon(Icons.arrow_upward_rounded, size: 20),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SavesSheet extends StatefulWidget {
+  const _SavesSheet({
+    required this.saves,
+    required this.onSwitchSave,
+    required this.onCreateSave,
+  });
+
+  final List<SaveSlotItem> saves;
+  final Future<void> Function(String saveId) onSwitchSave;
+  final Future<void> Function(String saveName) onCreateSave;
+
+  @override
+  State<_SavesSheet> createState() => _SavesSheetState();
+}
+
+class _SavesSheetState extends State<_SavesSheet> {
+  final TextEditingController _nameCtrl = TextEditingController();
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final tokens = context.yggTokens;
+    return SafeArea(
+      child: Container(
+        padding: const EdgeInsets.all(YggSpacing.md),
+        decoration: BoxDecoration(
+          color: tokens.canvas,
+          borderRadius: const BorderRadius.vertical(
+            top: Radius.circular(YggRadii.lg),
+          ),
+          border: Border(top: BorderSide(color: tokens.borderSubtle)),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Text(
+              l10n.playSavesSheetTitle,
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
+            const SizedBox(height: YggSpacing.md),
+            for (final slot in widget.saves)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(slot.name),
+                subtitle: Text(
+                  '${l10n.playFloorTag(slot.currentFloor)} · ${slot.currentTime}',
+                ),
+                trailing: slot.isActive
+                    ? YggPill(
+                        label: l10n.playSavesActiveTag,
+                        foreground: tokens.accentForest,
+                        background: tokens.accentForestSoft,
+                      )
+                    : null,
+                onTap: () async {
+                  await widget.onSwitchSave(slot.saveId);
+                  if (context.mounted) Navigator.of(context).pop();
+                },
+              ),
+            const Divider(),
+            Row(
+              children: <Widget>[
+                Expanded(
+                  child: TextField(
+                    controller: _nameCtrl,
+                    decoration: InputDecoration(
+                      hintText: l10n.playSavesCreateHint,
+                      isDense: true,
+                      border: const OutlineInputBorder(),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: YggSpacing.sm),
+                FilledButton(
+                  onPressed: () async {
+                    await widget.onCreateSave(_nameCtrl.text.trim());
+                    if (context.mounted) Navigator.of(context).pop();
+                  },
+                  child: Text(l10n.playSavesCreateAction),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 玩家行动引用块：左侧深林绿细竖线 + 暖纸浅底，绝不采用微信聊天气泡。
+class _PlayerActionQuoteBlock extends StatelessWidget {
+  const _PlayerActionQuoteBlock({required this.label, required this.text});
+
+  final String label;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.yggTokens;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+      decoration: BoxDecoration(
+        color: tokens.surfaceElevated,
+        borderRadius: const BorderRadius.only(
+          topRight: Radius.circular(YggRadii.md),
+          bottomRight: Radius.circular(YggRadii.md),
+        ),
+        border: Border(
+          left: BorderSide(color: tokens.accentForest, width: 2.5),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Text(
+            label,
+            style: Theme.of(
+              context,
+            ).textTheme.labelSmall?.copyWith(color: tokens.accentForest),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            text,
+            style: tokens.reading.bodyStyle(tokens.inkPrimary, scale: 0.96),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 无气泡通栏段落叙事正文。
+class _EditorialProseBlock extends StatelessWidget {
+  const _EditorialProseBlock({
+    required this.text,
+    required this.style,
+    required this.paragraphSpacing,
+    this.showCursor = false,
+  });
+
+  final String text;
+  final TextStyle style;
+  final double paragraphSpacing;
+  final bool showCursor;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.yggTokens;
+    final paragraphs = text
+        .split(RegExp(r'\n\s*\n'))
+        .map((p) => p.trim())
+        .where((p) => p.isNotEmpty)
+        .toList();
+    if (paragraphs.isEmpty) return const SizedBox.shrink();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        for (var i = 0; i < paragraphs.length; i++)
+          Padding(
+            padding: EdgeInsets.only(
+              bottom: i == paragraphs.length - 1 ? 0 : paragraphSpacing,
+            ),
+            child: i == paragraphs.length - 1 && showCursor
+                ? Text.rich(
+                    TextSpan(
+                      style: style,
+                      children: <InlineSpan>[
+                        TextSpan(text: paragraphs[i]),
+                        WidgetSpan(
+                          alignment: PlaceholderAlignment.middle,
+                          child: Container(
+                            width: 7,
+                            height: 16,
+                            margin: const EdgeInsets.only(left: 4),
+                            decoration: BoxDecoration(
+                              color: tokens.accentAmber.withValues(alpha: 0.78),
+                              borderRadius: BorderRadius.circular(2),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  )
+                : SelectableText(paragraphs[i], style: style),
+          ),
+      ],
+    );
+  }
+}
+
+class _FloorReceiptDivider extends StatelessWidget {
+  const _FloorReceiptDivider({
+    required this.floorLabel,
+    required this.time,
+    required this.location,
+  });
+
+  final String floorLabel;
+  final String time;
+  final String location;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.yggTokens;
+    final parts = <String>[
+      floorLabel,
+      if (time.isNotEmpty) time,
+      if (location.isNotEmpty) location,
+    ];
+    return Padding(
+      padding: const EdgeInsets.only(top: YggSpacing.md),
+      child: Row(
+        children: <Widget>[
+          Expanded(child: Divider(color: tokens.borderSubtle)),
+          Flexible(
+            flex: 0,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 280),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: YggSpacing.sm + 2,
+                ),
+                child: Text(
+                  parts.join(' · '),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.labelSmall,
+                ),
+              ),
+            ),
+          ),
+          Expanded(child: Divider(color: tokens.borderSubtle)),
+        ],
+      ),
+    );
+  }
+}

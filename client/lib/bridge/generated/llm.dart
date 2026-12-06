@@ -6,6 +6,34 @@
 import 'frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
+class LlmConnectionTestResult {
+  final bool ok;
+  final BigInt elapsedMs;
+  final String preview;
+  final String? error;
+
+  const LlmConnectionTestResult({
+    required this.ok,
+    required this.elapsedMs,
+    required this.preview,
+    this.error,
+  });
+
+  @override
+  int get hashCode =>
+      ok.hashCode ^ elapsedMs.hashCode ^ preview.hashCode ^ error.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is LlmConnectionTestResult &&
+          runtimeType == other.runtimeType &&
+          ok == other.ok &&
+          elapsedMs == other.elapsedMs &&
+          preview == other.preview &&
+          error == other.error;
+}
+
 class LlmMessage {
   final String role;
   final String content;

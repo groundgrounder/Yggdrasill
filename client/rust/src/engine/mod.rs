@@ -1,12 +1,33 @@
+use std::io::Read;
 use std::sync::{mpsc, OnceLock};
 use std::thread;
 
+use flate2::read::GzDecoder;
 use rquickjs::{CatchResultExt, Context, Function, Runtime};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 pub const EMBEDDED_PURE_JS: &str = include_str!("../../assets/ygg_pure.generated.js");
 pub const EMBEDDED_DEFAULTS_JSON: &str = include_str!("../../assets/ygg_defaults.generated.json");
+pub const EMBEDDED_CARD_SHELL_GZ: &[u8] =
+    include_bytes!("../../assets/ygg_card_shell.generated.json.gz");
+
+static CARD_SHELL_JSON: OnceLock<Result<String, String>> = OnceLock::new();
+
+pub fn blank_card_shell_json() -> Result<&'static str, String> {
+    let loaded = CARD_SHELL_JSON.get_or_init(|| {
+        let mut decoder = GzDecoder::new(EMBEDDED_CARD_SHELL_GZ);
+        let mut out = String::new();
+        decoder
+            .read_to_string(&mut out)
+            .map_err(|e| format!("解压内置空白卡壳模板失败：{e}"))?;
+        Ok(out)
+    });
+    match loaded {
+        Ok(s) => Ok(s.as_str()),
+        Err(e) => Err(e.clone()),
+    }
+}
 
 const QUICKJS_THREAD_STACK_BYTES: usize = 16 * 1024 * 1024;
 const QUICKJS_MAX_STACK_BYTES: usize = 8 * 1024 * 1024;
@@ -257,4 +278,50 @@ pub fn play_build_bookkeeper_prompt(payload_json: String) -> Result<String, Stri
 
 pub fn play_commit_turn(payload_json: String) -> Result<String, String> {
     invoke("playCommitTurn", vec![payload_json])
+}
+
+pub fn play_rollback(payload_json: String) -> Result<String, String> {
+    invoke("playRollback", vec![payload_json])
+}
+
+pub fn play_export_to_canon(payload_json: String) -> Result<String, String> {
+    invoke("playExportToCanon", vec![payload_json])
+}
+
+pub fn inspect_world_graph(
+    files_json: String,
+    state_json: String,
+    options_json: String,
+) -> Result<String, String> {
+    invoke(
+        "inspectWorldGraph",
+        vec![files_json, state_json, options_json],
+    )
+}
+
+pub fn extract_and_canonize_chat(
+    files_json: String,
+    chat_jsonl_text: String,
+    options_json: String,
+) -> Result<String, String> {
+    invoke(
+        "extractAndCanonizeChat",
+        vec![files_json, chat_jsonl_text, options_json],
+    )
+}
+
+pub fn unpack_card_json(card_json_text: String) -> Result<String, String> {
+    invoke("unpackCardJson", vec![card_json_text])
+}
+
+pub fn repack_card_png(payload_json: String) -> Result<String, String> {
+    invoke("repackCardPng", vec![payload_json])
+}
+
+pub fn apply_growth_edit(payload_json: String) -> Result<String, String> {
+    invoke("applyGrowthEdit", vec![payload_json])
+}
+
+pub fn discard_growth_item(payload_json: String) -> Result<String, String> {
+    invoke("discardGrowthItem", vec![payload_json])
 }

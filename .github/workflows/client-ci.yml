@@ -7,16 +7,20 @@ on:
       - "client/**"
       - "core/**"
       - "checker/**"
+      - "adapter/**"
       - "templates/**"
       - "defaults/**"
+      - "examples/三国演义/**"
       - ".github/workflows/client-ci.yml"
   pull_request:
     paths:
       - "client/**"
       - "core/**"
       - "checker/**"
+      - "adapter/**"
       - "templates/**"
       - "defaults/**"
+      - "examples/三国演义/**"
       - ".github/workflows/client-ci.yml"
 
 permissions:
@@ -171,15 +175,16 @@ jobs:
           flutter gen-l10n
           flutter build apk --release --target-platform android-arm64,android-x64
 
-      - name: Verify embedded Rust .so libraries for arm64-v8a and x86_64
+      - name: Verify embedded Rust .so libraries and bundled world asset
         working-directory: client
         shell: bash
         run: |
           APK="build/app/outputs/flutter-apk/app-release.apk"
           test -f "$APK"
-          unzip -l "$APK" | tee apk-contents.txt
-          grep -q "lib/arm64-v8a/libygg_rust_core.so" apk-contents.txt
-          grep -q "lib/x86_64/libygg_rust_core.so" apk-contents.txt
+          unzip -l "$APK" | tee /tmp/apk-contents.txt
+          grep -q "lib/arm64-v8a/libygg_rust_core.so" /tmp/apk-contents.txt
+          grep -q "lib/x86_64/libygg_rust_core.so" /tmp/apk-contents.txt
+          grep -q "sanguo.generated.zip" /tmp/apk-contents.txt
 
   desktop-build:
     name: Desktop Build (${{ matrix.label }})

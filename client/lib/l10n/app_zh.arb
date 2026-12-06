@@ -7,6 +7,7 @@
   "themeSwitchToLight": "切换暖纸亮色",
   "themeLabelLight": "暖纸亮色",
   "themeLabelDark": "深炭暗色",
+  "themeLabelSystem": "跟随系统",
   "engineCardTitle": "内核与运行时状态",
   "engineCardSubtitle": "单源纯 JS 内核经 Rust QuickJS 原样加载",
   "engineStatusReady": "QuickJS 已就绪",
@@ -81,6 +82,333 @@
   "@bundleBytesFormat": {
     "placeholders": {
       "kb": {
+        "type": "String"
+      }
+    }
+  },
+
+  "commonCancel": "取消",
+  "commonConfirm": "确认",
+  "commonSave": "保存",
+  "commonClose": "关闭",
+  "commonDelete": "删除",
+  "commonRetry": "重试",
+  "commonLoading": "加载中…",
+  "commonBack": "返回",
+  "commonMore": "更多",
+  "commonEmpty": "暂无内容",
+
+  "libraryTitle": "世界书架",
+  "librarySubtitle": "翻开一部长篇互动世界，或从一句话开始生长",
+  "libraryActionNewWorld": "一句开世界",
+  "libraryActionImport": "导入世界",
+  "libraryActionSettings": "设置",
+  "librarySourceBundled": "体验世界",
+  "librarySourceSandbox": "热生长",
+  "librarySourceCard": "导入卡",
+  "librarySourceZip": "世界包",
+  "libraryFloorCount": "第 {floor} 楼",
+  "@libraryFloorCount": {
+    "placeholders": {
+      "floor": {
+        "type": "int"
+      }
+    }
+  },
+  "libraryPendingGrowthBadge": "{count} 项待审",
+  "@libraryPendingGrowthBadge": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "libraryMenuExportPng": "导出 .png 成品卡",
+  "libraryMenuExportZip": "导出 .zip 世界包",
+  "libraryMenuDelete": "删除世界",
+  "libraryEmptyTitle": "书架还是空的",
+  "libraryEmptyBody": "你可以一句话开启零预设热生长世界、导入现有角色卡或世界包，也可以重新装入随包体验世界《三国演义》。",
+  "libraryRestoreBundled": "装入随包《三国演义》",
+  "libraryDeleteConfirmTitle": "删除这个世界？",
+  "libraryDeleteConfirmBody": "将永久移除「{title}」的本地世界书文件与全部游玩存档，此操作不可撤销。",
+  "@libraryDeleteConfirmBody": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "libraryImportSuccess": "已导入世界「{title}」",
+  "@libraryImportSuccess": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "libraryImportError": "导入失败：{detail}",
+  "@libraryImportError": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "libraryExportSuccess": "已导出至 {path}（{kb} KiB）",
+  "@libraryExportSuccess": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      },
+      "kb": {
+        "type": "String"
+      }
+    }
+  },
+  "libraryExportError": "导出失败：{detail}",
+  "@libraryExportError": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "libraryNewDialogTitle": "一句开世界（零预设热生长）",
+  "libraryNewDialogSubtitle": "只需一句设定与主角称呼，后台记账将在游玩中自动为你生长角色、地点与事件。",
+  "libraryNewFieldTitle": "世界标题",
+  "libraryNewFieldTitleHint": "例如：潮汐灯塔镇",
+  "libraryNewFieldPremise": "一句话开场设定",
+  "libraryNewFieldPremiseHint": "例如：海雾常年不散的群岛港城，旧灯塔每逢满潮便会响起无人敲击的铜钟。",
+  "libraryNewFieldProtagonist": "主角姓名（可选）",
+  "libraryNewFieldProtagonistHint": "例如：林墨",
+  "libraryNewFieldOpening": "自定义开场白（可选，留空自动生成）",
+  "libraryNewFieldOpeningHint": "暮色降临，木栈道尽头的铜灯次第亮起……",
+  "libraryNewCreateAction": "开启旅程",
+  "libraryNewTitleRequired": "请填写世界标题或一句话设定",
+  "libraryImportDialogTitle": "选择要导入的文件",
+  "libraryImportDialogHint": "支持世界树 / SillyTavern 角色卡（.png / .json）与完整世界包（.zip）",
+
+  "settingsTitle": "模型与阅读设置",
+  "settingsSavedToast": "设置已保存",
+  "settingsSectionPrimary": "主力模型配置",
+  "settingsSectionPrimaryLead": "填写以下 3 项即可开箱游玩；未开启独立记账时自动复用主力模型。",
+  "settingsFieldBaseUrl": "API Base URL",
+  "settingsFieldBaseUrlHint": "https://api.openai.com/v1",
+  "settingsFieldApiKey": "API Key",
+  "settingsFieldApiKeyHint": "仅存于本机设置文件，绝不写入日志",
+  "settingsFieldModel": "模型名称",
+  "settingsFieldModelHint": "例如：gpt-4o / deepseek-chat / gemini-2.5-pro",
+  "settingsTestConnection": "测试连接",
+  "settingsTestingConnection": "正在测试…",
+  "settingsTestPassed": "连接成功（{ms} ms）：{preview}",
+  "@settingsTestPassed": {
+    "placeholders": {
+      "ms": {
+        "type": "int"
+      },
+      "preview": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsTestFailed": "连接未通过：{detail}",
+  "@settingsTestFailed": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsSectionAdvanced": "进阶设置（双模型分离与记账格式）",
+  "settingsSectionAdvancedLead": "可选独立轻量记账模型、应答格式与采样参数",
+  "settingsSeparateBookkeeper": "开启独立记账模型分离",
+  "settingsSeparateBookkeeperDesc": "后台记账不带聊天历史，可指定更快的轻量模型降低延迟与费用",
+  "settingsBookkeeperBaseUrl": "记账模型 API Base URL",
+  "settingsBookkeeperApiKey": "记账模型 API Key",
+  "settingsBookkeeperModel": "记账模型名称",
+  "settingsResponseModeLabel": "记账应答格式",
+  "settingsResponseModePromptJson": "提示词要求 JSON（推荐，兼容性最佳）",
+  "settingsResponseModeJsonSchema": "结构化输出 json_schema",
+  "settingsTemperatureLabel": "叙事温度（Temperature）",
+  "settingsMaxTokensLabel": "最大输出长度（Max Tokens）",
+  "settingsSectionReading": "阅读外观与排版",
+  "settingsThemeModeLabel": "色彩主题",
+  "settingsFontSizeLabel": "正文字号：{size} pt",
+  "@settingsFontSizeLabel": {
+    "placeholders": {
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsLineHeightLabel": "行距倍数：{height}",
+  "@settingsLineHeightLabel": {
+    "placeholders": {
+      "height": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsReadingPreviewText": "秋雨落在青石巷口，灯笼的光在湿漉漉的瓦檐下微微摇晃。远处传来更鼓声，世界在无声处记下了这一刻的脚步。",
+  "settingsSectionDiagnostics": "关于与引擎诊断",
+  "settingsDiagnosticsSubtitle": "查看 QuickJS 单源内核指纹并运行端到端链路自检",
+  "settingsOpenDiagnostics": "打开诊断台",
+
+  "playMenuCanonize": "外部 .jsonl 对话合流",
+  "playMenuExportPng": "导出 .png 成品卡",
+  "playMenuExportZip": "导出 .zip 世界包",
+  "playMenuSaves": "存档管理",
+  "playTooltipGrowthInbox": "热生长审阅收件箱",
+  "playTooltipStateDrawer": "只读状态抽屉",
+  "playTooltipWorldViewer": "只读世界树与档案",
+  "playPlayerLabel": "你的行动",
+  "playOpeningTag": "序幕 · 开场白",
+  "playFloorTag": "第 {floor} 楼",
+  "@playFloorTag": {
+    "placeholders": {
+      "floor": {
+        "type": "int"
+      }
+    }
+  },
+  "playStreamingStatus": "正在续写叙事…",
+  "playBookkeepingStatus": "后台记账与热生长推演中…",
+  "playStopGeneration": "停止生成",
+  "playInputHint": "写下你的言行与抉择…",
+  "playSendTooltip": "发送行动",
+  "playActionRegenerate": "重生成",
+  "playActionRollback": "回退一楼",
+  "playRollbackConfirmTitle": "回退至上一楼？",
+  "playRollbackConfirmBody": "将撤回第 {floor} 楼的叙事正文、世界状态变更与该楼层产生的热生长条目。",
+  "@playRollbackConfirmBody": {
+    "placeholders": {
+      "floor": {
+        "type": "int"
+      }
+    }
+  },
+  "playModelNotConfiguredTitle": "尚未配置模型连接",
+  "playModelNotConfiguredBody": "你可以自由浏览开场白、状态抽屉与世界树；如需开始互动叙事，请先填写 API 地址、密钥与模型名称。",
+  "playGoConfigureModel": "去配置模型",
+  "playBookkeeperWarningPrefix": "叙事已保留，后台记账提示：",
+  "playSavesSheetTitle": "存档管理",
+  "playSavesCreateAction": "新建存档",
+  "playSavesCreateHint": "存档名称（例如：分支二）",
+  "playSavesActiveTag": "当前",
+
+  "growthSheetTitle": "热生长收件箱",
+  "growthSheetSubtitle": "审阅后台记账自动生长的新人物、地点、事件与状态变更，不打断阅读流。",
+  "growthSheetEmpty": "当前没有热生长记录。开启互动后，新出场人物与地点会自动汇总于此。",
+  "growthPendingCountLabel": "待审阅 {count} 项",
+  "@growthPendingCountLabel": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "growthKindRole": "新人物",
+  "growthKindLocation": "新地点",
+  "growthKindFaction": "新势力",
+  "growthKindEquipment": "新装备",
+  "growthKindEvent": "新事件",
+  "growthKindStateChange": "状态变更",
+  "growthStatusPending": "待审阅",
+  "growthStatusAccepted": "已接受",
+  "growthStatusEdited": "已轻改",
+  "growthStatusDiscarded": "已丢弃",
+  "growthActionAccept": "接受",
+  "growthActionEdit": "轻改",
+  "growthActionDiscard": "丢弃",
+  "growthEditDialogTitle": "轻改条目",
+  "growthEditFieldTitle": "名称 / 标题",
+  "growthEditFieldSummary": "简述 / 数值内容",
+  "growthActionAppliedToast": "已更新世界书与状态",
+
+  "stateDrawerTitle": "当前世界状态",
+  "stateDrawerReadonlyBadge": "只读",
+  "stateSectionAnchor": "时空锚点",
+  "stateLabelWorldline": "世界线",
+  "stateLabelWorldlineDefault": "主世界线",
+  "stateLabelTime": "当前时间",
+  "stateLabelLocation": "当前位置",
+  "stateSectionPresent": "在场与已出场人物",
+  "statePresentTag": "在场",
+  "stateAppearedTag": "已出场",
+  "statePlayerTag": "玩家",
+  "stateSectionVariables": "本局变量与剧情标记",
+  "stateSectionHooks": "活跃动态伏笔",
+  "stateSectionReceipts": "近期事件回执",
+
+  "viewerTitle": "世界树与档案",
+  "viewerReadonlyBadge": "只读",
+  "viewerTabTree": "事件树",
+  "viewerTabCharacters": "角色档案",
+  "viewerTabWorld": "世界设定",
+  "viewerAllWorldlines": "全部世界线",
+  "viewerResetZoom": "重置缩放",
+  "viewerLegendCurrent": "当前锚点",
+  "viewerLegendOccurred": "已发生",
+  "viewerLegendUpcoming": "未发生",
+  "viewerLegendDynamic": "动态事件",
+  "viewerEventTime": "时间",
+  "viewerEventBranch": "分支",
+  "viewerEventParticipants": "参与角色",
+  "viewerEventLocations": "关联地点",
+  "viewerEventPreconditions": "前置事件",
+  "viewerEventSummary": "事件概要",
+  "viewerSearchHint": "按名称、别名或关键词筛选…",
+  "viewerEmptyTree": "当前世界尚无事件节点，随着游玩推进将自动生长。",
+  "viewerEmptyCharacters": "未找到匹配的角色档案。",
+  "viewerEmptySettings": "未找到匹配的世界设定条目。",
+  "viewerSectionLocations": "地点库",
+  "viewerSectionFactions": "势力库",
+  "viewerSectionEquipments": "装备库",
+  "viewerSectionOverview": "世界概况与准则",
+  "viewerProfileBasicInfo": "基本信息",
+  "viewerProfileImpression": "角色印象",
+  "viewerProfileActiveTag": "当前分期",
+  "viewerParentLocation": "上级：{parent}",
+  "@viewerParentLocation": {
+    "placeholders": {
+      "parent": {
+        "type": "String"
+      }
+    }
+  },
+
+  "canonizeDialogTitle": "外部 .jsonl 对话合流",
+  "canonizeDialogSubtitle": "提取外部聊天记录中的剧情进展，以续章开局方案无损合流至当前世界书。",
+  "canonizePickFileAction": "选择 .jsonl 文件",
+  "canonizePlanIdLabel": "续章方案名称（可选）",
+  "canonizePlanIdHint": "留空自动按时间命名",
+  "canonizePreviewSummary": "共提取 {floors} 楼（含世界树快照 {yggFloors} 楼）· 有效对话 {turns} 条",
+  "@canonizePreviewSummary": {
+    "placeholders": {
+      "floors": {
+        "type": "int"
+      },
+      "yggFloors": {
+        "type": "int"
+      },
+      "turns": {
+        "type": "int"
+      }
+    }
+  },
+  "canonizePatchedFilesTitle": "待写入的世界书补丁（{count} 份）",
+  "@canonizePatchedFilesTitle": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "canonizeApplyAction": "确认合流写入",
+  "canonizeAppliedSuccess": "对话合流已完成，新开局方案：{planId}",
+  "@canonizeAppliedSuccess": {
+    "placeholders": {
+      "planId": {
         "type": "String"
       }
     }

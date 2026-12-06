@@ -1,0 +1,1433 @@
+use std::collections::{BTreeMap, HashSet};
+use std::fmt;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+
+use crate::engine;
+use crate::package;
+
+static NEXT_ID_SEQ: AtomicU64 = AtomicU64::new(1);
+
+#[derive(Clone, Serialize, Deserialize, Default)]
+pub struct ModelProfile {
+    pub base_url: String,
+    pub api_key: String,
+    pub model: String,
+    pub temperature: Option<f64>,
+    pub max_tokens: Option<u32>,
+}
+
+impl fmt::Debug for ModelProfile {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ModelProfile")
+            .field("base_url", &self.base_url)
+            .field(
+                "api_key",
+                &if self.api_key.is_empty() {
+                    "<empty>"
+                } else {
+                    "<redacted>"
+                },
+            )
+            .field("model", &self.model)
+            .field("temperature", &self.temperature)
+            .field("max_tokens", &self.max_tokens)
+            .finish()
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AppSettings {
+    pub theme_mode: String,
+    pub font_size: f64,
+    pub line_height: f64,
+    pub primary_model: ModelProfile,
+    pub separate_bookkeeper: bool,
+    pub bookkeeper_model: ModelProfile,
+    pub bookkeeper_response_mode: String,
+}
+
+impl Default for AppSettings {
+    fn default() -> Self {
+        Self {
+            theme_mode: "light".to_string(),
+            font_size: 16.0,
+            line_height: 1.75,
+            primary_model: ModelProfile {
+                base_url: String::new(),
+                api_key: String::new(),
+                model: String::new(),
+                temperature: Some(0.8),
+                max_tokens: Some(2048),
+            },
+            separate_bookkeeper: false,
+            bookkeeper_model: ModelProfile {
+                base_url: String::new(),
+                api_key: String::new(),
+                model: String::new(),
+                temperature: Some(0.0),
+                max_tokens: Some(1536),
+            },
+            bookkeeper_response_mode: "prompt_json".to_string(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WorldMeta {
+    pub id: String,
+    pub title: String,
+    pub subtitle: String,
+    pub source_type: String,
+    pub cover_path: Option<String>,
+    pub created_at: String,
+    pub updated_at: String,
+    pub active_save_id: String,
+    pub current_floor: u32,
+    pub current_time: String,
+    pub current_location: String,
+    pub worldline: Option<String>,
+    pub pending_growth_count: u32,
+    pub has_origin_card: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GrowthMoveRecord {
+    pub from: String,
+    pub to: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GrowthInboxItem {
+    pub id: String,
+    pub floor: u32,
+    pub kind: String,
+    pub entity_id: String,
+    pub title: String,
+    pub summary: String,
+    pub status: String,
+    pub file_paths: Vec<String>,
+    pub moved_files: Vec<GrowthMoveRecord>,
+    pub state_path: Option<String>,
+    pub editable_fields: BTreeMap<String, Value>,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SaveData {
+    pub save_id: String,
+    pub name: String,
+    pub session: Value,
+    pub state: Value,
+    pub floors: Vec<Value>,
+    pub chat_lines: Vec<Value>,
+    pub growth_inbox: Vec<GrowthInboxItem>,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SaveSlotSummary {
+    pub save_id: String,
+    pub name: String,
+    pub current_floor: u32,
+    pub current_time: String,
+    pub updated_at: String,
+    pub is_active: bool,
+}
+
+pub fn now_iso_utc() -> String {
+    let secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs() as i64;
+    let days = secs.div_euclid(86_400);
+    let rem = secs.rem_euclid(86_400);
+    let hour = rem / 3_600;
+    let minute = (rem % 3_600) / 60;
+    let second = rem % 60;
+
+    // Howard Hinnant civil-from-days algorithm
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = (z - era * 146_097) as u64;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = (yoe as i64) + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = y + if m <= 2 { 1 } else { 0 };
+
+    format!("{year:04}-{m:02}-{d:02}T{hour:02}:{minute:02}:{second:02}Z")
+}
+
+pub fn generate_id(prefix: &str) -> String {
+    let ms = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis();
+    let seq = NEXT_ID_SEQ.fetch_add(1, Ordering::Relaxed);
+    format!("{prefix}-{ms:x}-{seq:04x}")
+}
+
+pub fn validate_safe_id(id: &str) -> Result<(), String> {
+    if id.is_empty()
+        || id.len() > 128
+        || id == "."
+        || id == ".."
+        || id.contains('/')
+        || id.contains('\\')
+        || id.contains('\0')
+        || id.chars().any(|c| c.is_control())
+    {
+        return Err(format!("非法标识符：{id}"));
+    }
+    Ok(())
+}
+
+pub fn validate_rel_path(rel: &str) -> Result<String, String> {
+    let norm = rel.replace('\\', "/");
+    if norm.is_empty() || norm.starts_with('/') || norm.contains('\0') {
+        return Err(format!("非法相对路径：{rel}"));
+    }
+    let bytes = norm.as_bytes();
+    if bytes.len() >= 2 && bytes[1] == b':' && bytes[0].is_ascii_alphabetic() {
+        return Err(format!("禁止盘符路径：{rel}"));
+    }
+    let parts: Vec<&str> = norm.split('/').collect();
+    if parts
+        .iter()
+        .any(|p| p.is_empty() || *p == "." || *p == "..")
+    {
+        return Err(format!("相对路径包含越界或空段：{rel}"));
+    }
+    Ok(parts.join("/"))
+}
+
+pub fn worlds_root(app_data_dir: &str) -> PathBuf {
+    Path::new(app_data_dir).join("worlds")
+}
+
+pub fn world_dir(app_data_dir: &str, world_id: &str) -> Result<PathBuf, String> {
+    validate_safe_id(world_id)?;
+    Ok(worlds_root(app_data_dir).join(world_id))
+}
+
+pub fn load_settings(app_data_dir: &str) -> Result<AppSettings, String> {
+    let path = Path::new(app_data_dir).join("settings.json");
+    if !path.exists() {
+        return Ok(AppSettings::default());
+    }
+    let raw = fs::read_to_string(&path).map_err(|e| format!("读取设置文件失败：{e}"))?;
+    serde_json::from_str(&raw).map_err(|e| format!("解析设置 JSON 失败：{e}"))
+}
+
+pub fn save_settings(app_data_dir: &str, settings: &AppSettings) -> Result<(), String> {
+    let root = Path::new(app_data_dir);
+    fs::create_dir_all(root).map_err(|e| format!("创建应用数据目录失败：{e}"))?;
+    let path = root.join("settings.json");
+    let json_text =
+        serde_json::to_string_pretty(settings).map_err(|e| format!("序列化设置失败：{e}"))?;
+    fs::write(&path, format!("{json_text}\n")).map_err(|e| format!("写入设置文件失败：{e}"))
+}
+
+pub fn read_world_files_dir(files_root: &Path) -> Result<BTreeMap<String, String>, String> {
+    fn walk(root: &Path, current: &Path, out: &mut BTreeMap<String, String>) -> Result<(), String> {
+        if !current.exists() {
+            return Ok(());
+        }
+        let mut entries: Vec<_> = fs::read_dir(current)
+            .map_err(|e| format!("读取目录失败：{e}"))?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| format!("遍历目录项失败：{e}"))?;
+        entries.sort_by_key(|e| e.file_name());
+        for entry in entries {
+            let name = entry.file_name();
+            let name_str = name.to_string_lossy();
+            if name_str.starts_with('.') {
+                continue;
+            }
+            let path = entry.path();
+            let meta = fs::symlink_metadata(&path).map_err(|e| format!("读取元数据失败：{e}"))?;
+            if meta.file_type().is_symlink() {
+                continue;
+            }
+            if meta.is_dir() {
+                walk(root, &path, out)?;
+            } else if meta.is_file() {
+                let rel = path
+                    .strip_prefix(root)
+                    .map_err(|e| format!("计算相对路径失败：{e}"))?
+                    .to_string_lossy()
+                    .replace('\\', "/");
+                if let Ok(content) = fs::read_to_string(&path) {
+                    out.insert(rel, content);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    let mut map = BTreeMap::new();
+    walk(files_root, files_root, &mut map)?;
+    Ok(map)
+}
+
+/// 收集供引擎编译使用的世界书文本文件（剔除 小说/、外观/ 等非世界书引擎输入）。
+pub fn engine_files_subset(all_files: &BTreeMap<String, String>) -> BTreeMap<String, String> {
+    all_files
+        .iter()
+        .filter(|(k, _)| {
+            k.starts_with("世界书/") || k.as_str() == "卡面.yaml" || k.as_str() == "yggdrasill.yaml"
+        })
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect()
+}
+
+/// 将新版本世界书文件集合同步写入 `worlds/<id>/files/`，保留 `小说/` 与 `外观/` 透传目录不动。
+pub fn sync_engine_files_to_disk(
+    files_root: &Path,
+    new_engine_files: &BTreeMap<String, String>,
+) -> Result<(), String> {
+    fs::create_dir_all(files_root).map_err(|e| format!("创建文件目录失败：{e}"))?;
+    let existing = read_world_files_dir(files_root)?;
+    let existing_engine_keys: HashSet<String> = existing
+        .keys()
+        .filter(|k| {
+            k.starts_with("世界书/") || k.as_str() == "卡面.yaml" || k.as_str() == "yggdrasill.yaml"
+        })
+        .cloned()
+        .collect();
+
+    for old_key in existing_engine_keys {
+        if !new_engine_files.contains_key(&old_key) {
+            let safe = validate_rel_path(&old_key)?;
+            let target = files_root.join(&safe);
+            if target.exists() {
+                let _ = fs::remove_file(&target);
+            }
+        }
+    }
+
+    for (rel, content) in new_engine_files {
+        let safe = validate_rel_path(rel)?;
+        let target = files_root.join(&safe);
+        if let Some(parent) = target.parent() {
+            fs::create_dir_all(parent).map_err(|e| format!("创建父目录失败：{e}"))?;
+        }
+        fs::write(&target, content).map_err(|e| format!("写入文件失败 {safe}：{e}"))?;
+    }
+    Ok(())
+}
+
+pub fn write_all_files_to_disk(
+    files_root: &Path,
+    all_files: &BTreeMap<String, Vec<u8>>,
+) -> Result<(), String> {
+    fs::create_dir_all(files_root).map_err(|e| format!("创建文件目录失败：{e}"))?;
+    for (rel, bytes) in all_files {
+        let safe = validate_rel_path(rel)?;
+        let target = files_root.join(&safe);
+        if let Some(parent) = target.parent() {
+            fs::create_dir_all(parent).map_err(|e| format!("创建父目录失败：{e}"))?;
+        }
+        fs::write(&target, bytes).map_err(|e| format!("写入文件失败 {safe}：{e}"))?;
+    }
+    Ok(())
+}
+
+pub fn read_world_meta(wdir: &Path) -> Result<WorldMeta, String> {
+    let raw = fs::read_to_string(wdir.join("meta.json"))
+        .map_err(|e| format!("读取世界元数据失败：{e}"))?;
+    serde_json::from_str(&raw).map_err(|e| format!("解析世界元数据失败：{e}"))
+}
+
+pub fn write_world_meta(wdir: &Path, meta: &WorldMeta) -> Result<(), String> {
+    let text = serde_json::to_string_pretty(meta).map_err(|e| format!("序列化元数据失败：{e}"))?;
+    fs::write(wdir.join("meta.json"), format!("{text}\n"))
+        .map_err(|e| format!("写入世界元数据失败：{e}"))
+}
+
+pub fn write_save_data(wdir: &Path, save: &SaveData) -> Result<(), String> {
+    validate_safe_id(&save.save_id)?;
+    let saves_dir = wdir.join("saves");
+    fs::create_dir_all(&saves_dir).map_err(|e| format!("创建存档目录失败：{e}"))?;
+    let json_text =
+        serde_json::to_string_pretty(save).map_err(|e| format!("序列化存档失败：{e}"))?;
+    fs::write(
+        saves_dir.join(format!("{}.json", save.save_id)),
+        format!("{json_text}\n"),
+    )
+    .map_err(|e| format!("写入存档文件失败：{e}"))?;
+
+    // 同步镜像 chat.jsonl（第 1 行放头元信息，后续每行一条聊天消息）
+    let mut jsonl_lines = Vec::with_capacity(save.chat_lines.len() + 1);
+    let header = json!({
+        "user_name": "玩家",
+        "character_name": save.session.get("title").and_then(Value::as_str).unwrap_or("世界树"),
+        "create_date": save.updated_at,
+        "chat_metadata": { "save_id": save.save_id }
+    });
+    jsonl_lines.push(header.to_string());
+    for line in &save.chat_lines {
+        jsonl_lines.push(line.to_string());
+    }
+    fs::write(
+        saves_dir.join(format!("{}.chat.jsonl", save.save_id)),
+        format!("{}\n", jsonl_lines.join("\n")),
+    )
+    .map_err(|e| format!("写入聊天镜像失败：{e}"))?;
+    Ok(())
+}
+
+pub fn read_save_data(wdir: &Path, save_id: &str) -> Result<SaveData, String> {
+    validate_safe_id(save_id)?;
+    let path = wdir.join("saves").join(format!("{save_id}.json"));
+    let raw = fs::read_to_string(&path).map_err(|e| format!("读取存档失败：{e}"))?;
+    serde_json::from_str(&raw).map_err(|e| format!("解析存档 JSON 失败：{e}"))
+}
+
+fn extract_state_meta_fields(state: &Value) -> (String, String, Option<String>) {
+    let time = state
+        .pointer("/世界/当前时间")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string();
+    let landmark = state
+        .pointer("/世界/当前地点/地标")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let scene = state
+        .pointer("/世界/当前地点/场景")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let location = match (landmark.is_empty(), scene.is_empty()) {
+        (false, false) if scene != landmark => format!("{landmark} · {scene}"),
+        (false, _) => landmark.to_string(),
+        (true, false) => scene.to_string(),
+        (true, true) => String::new(),
+    };
+    let worldline = state
+        .pointer("/开局/世界线")
+        .and_then(Value::as_str)
+        .map(ToString::to_string);
+    (time, location, worldline)
+}
+
+fn count_pending_growth(save: &SaveData) -> u32 {
+    save.growth_inbox
+        .iter()
+        .filter(|item| item.status == "pending")
+        .count() as u32
+}
+
+pub fn update_meta_from_save(meta: &mut WorldMeta, save: &SaveData) {
+    let (time, location, worldline) = extract_state_meta_fields(&save.state);
+    meta.active_save_id = save.save_id.clone();
+    meta.current_floor = save
+        .session
+        .get("currentFloor")
+        .and_then(Value::as_u64)
+        .unwrap_or(0) as u32;
+    meta.current_time = time;
+    meta.current_location = location;
+    meta.worldline = worldline;
+    meta.pending_growth_count = count_pending_growth(save);
+    meta.updated_at = save.updated_at.clone();
+}
+
+pub fn build_initial_save_from_files(
+    files: &BTreeMap<String, String>,
+    title: &str,
+    save_id: &str,
+    save_name: &str,
+    living: bool,
+) -> Result<SaveData, String> {
+    let engine_files = engine_files_subset(files);
+    let files_json =
+        serde_json::to_string(&engine_files).map_err(|e| format!("序列化文件映射失败：{e}"))?;
+    let now = now_iso_utc();
+    let opts = json!({
+        "title": title,
+        "saveId": save_id,
+        "living": living,
+        "nowIso": now,
+    });
+    let raw = engine::play_init_card(files_json, opts.to_string())?;
+    let parsed: Value =
+        serde_json::from_str(&raw).map_err(|e| format!("解析 play_init_card 返回失败：{e}"))?;
+    if parsed.get("ok").and_then(Value::as_bool) != Some(true) {
+        let errs = parsed
+            .get("errors")
+            .map(Value::to_string)
+            .unwrap_or_else(|| raw.clone());
+        return Err(format!("初始化世界存档失败：{errs}"));
+    }
+
+    let floor0 = parsed["floorRecord"].clone();
+    let chat_lines = parsed["chatLines"].as_array().cloned().unwrap_or_default();
+    Ok(SaveData {
+        save_id: save_id.to_string(),
+        name: save_name.to_string(),
+        session: parsed["session"].clone(),
+        state: parsed["state"].clone(),
+        floors: vec![floor0],
+        chat_lines,
+        growth_inbox: Vec::new(),
+        updated_at: now,
+    })
+}
+
+pub fn list_worlds(app_data_dir: &str) -> Result<Vec<WorldMeta>, String> {
+    let root = worlds_root(app_data_dir);
+    if !root.exists() {
+        return Ok(Vec::new());
+    }
+    let mut worlds = Vec::new();
+    let entries = fs::read_dir(&root).map_err(|e| format!("读取 worlds 目录失败：{e}"))?;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.is_dir() {
+            continue;
+        }
+        if let Ok(meta) = read_world_meta(&path) {
+            worlds.push(meta);
+        }
+    }
+    worlds.sort_by(|a, b| b.updated_at.cmp(&a.updated_at).then(a.id.cmp(&b.id)));
+    Ok(worlds)
+}
+
+pub fn init_workspace(
+    app_data_dir: &str,
+    bundled_sanguo_zip: Option<&[u8]>,
+) -> Result<Vec<WorldMeta>, String> {
+    let root = Path::new(app_data_dir);
+    fs::create_dir_all(worlds_root(app_data_dir))
+        .map_err(|e| format!("初始化数据目录失败：{e}"))?;
+    if !root.join("settings.json").exists() {
+        save_settings(app_data_dir, &AppSettings::default())?;
+    }
+    let existing = list_worlds(app_data_dir)?;
+    if existing.is_empty() {
+        if let Some(zip_bytes) = bundled_sanguo_zip.filter(|b| !b.is_empty()) {
+            let _ = package::import_world_zip_bytes(
+                app_data_dir,
+                zip_bytes,
+                Some("bundled"),
+                Some("sanguo-bundled"),
+            )?;
+        }
+    }
+    list_worlds(app_data_dir)
+}
+
+pub fn install_bundled_world(
+    app_data_dir: &str,
+    bundled_sanguo_zip: &[u8],
+) -> Result<WorldMeta, String> {
+    let target_dir = world_dir(app_data_dir, "sanguo-bundled")?;
+    if target_dir.exists() {
+        fs::remove_dir_all(&target_dir).map_err(|e| format!("清理旧体验世界失败：{e}"))?;
+    }
+    package::import_world_zip_bytes(
+        app_data_dir,
+        bundled_sanguo_zip,
+        Some("bundled"),
+        Some("sanguo-bundled"),
+    )
+}
+
+pub fn create_sandbox_world(
+    app_data_dir: &str,
+    title: String,
+    premise: String,
+    protagonist_name: String,
+    opening_greeting: String,
+) -> Result<WorldMeta, String> {
+    let clean_title = title.trim();
+    let resolved_title = if clean_title.is_empty() {
+        "未命名世界".to_string()
+    } else {
+        clean_title.to_string()
+    };
+    let clean_premise = premise.trim();
+    let resolved_premise = if clean_premise.is_empty() {
+        format!("{resolved_title}：一段从零生长的长篇交互旅程。")
+    } else {
+        clean_premise.to_string()
+    };
+    let resolved_opening = if opening_greeting.trim().is_empty() {
+        format!("初入「{resolved_title}」。{resolved_premise}")
+    } else {
+        opening_greeting.trim().to_string()
+    };
+
+    let mut player_profile = serde_json::Map::new();
+    if !protagonist_name.trim().is_empty() {
+        player_profile.insert(
+            "姓名".to_string(),
+            Value::String(protagonist_name.trim().to_string()),
+        );
+    }
+
+    let now = now_iso_utc();
+    let world_id = generate_id("world");
+    let save_id = "main".to_string();
+
+    let payload = json!({
+        "spec": {
+            "saveId": save_id,
+            "标题": resolved_title,
+            "开局时间": "纪元0001年01月01日",
+            "世界概况": resolved_premise,
+            "玩家": {
+                "模式": "自建",
+                "档案": Value::Object(player_profile)
+            },
+            "开场白": resolved_opening
+        },
+        "nowIso": now
+    });
+
+    let raw = engine::play_init_sandbox(payload.to_string())?;
+    let parsed: Value =
+        serde_json::from_str(&raw).map_err(|e| format!("解析沙盒开局返回失败：{e}"))?;
+    if parsed.get("ok").and_then(Value::as_bool) != Some(true) {
+        let errs = parsed
+            .get("errors")
+            .map(Value::to_string)
+            .unwrap_or_else(|| raw.clone());
+        return Err(format!("创建热生长世界失败：{errs}"));
+    }
+
+    let mut files_map: BTreeMap<String, String> = parsed["files"]
+        .as_object()
+        .ok_or_else(|| "沙盒开局未返回 files 映射".to_string())?
+        .iter()
+        .filter_map(|(k, v)| v.as_str().map(|s| (k.clone(), s.to_string())))
+        .collect();
+
+    // 生成干净的卡面.yaml，便于后续零 WASM 导出 .png 成品卡
+    let face_yaml = format!(
+        "卡ID: yggdrasill.sandbox.{world_id}\n卡版本: 1.0.0\n名称: {}\n描述: {}\n开局:\n  开局时间: 纪元0001年01月01日\n  玩家:\n    模式: 自建\n    档案:\n      {}\n开场白: {}\n",
+        yaml_inline(&resolved_title),
+        yaml_inline(&resolved_premise),
+        if protagonist_name.trim().is_empty() {
+            "{}".to_string()
+        } else {
+            format!("姓名: {}", yaml_inline(protagonist_name.trim()))
+        },
+        yaml_inline(&resolved_opening),
+    );
+    files_map.insert("卡面.yaml".to_string(), face_yaml);
+
+    let wdir = world_dir(app_data_dir, &world_id)?;
+    fs::create_dir_all(wdir.join("files")).map_err(|e| format!("创建世界目录失败：{e}"))?;
+    sync_engine_files_to_disk(&wdir.join("files"), &files_map)?;
+
+    let save = SaveData {
+        save_id: save_id.clone(),
+        name: "默认存档".to_string(),
+        session: parsed["session"].clone(),
+        state: parsed["state"].clone(),
+        floors: vec![parsed["floorRecord"].clone()],
+        chat_lines: parsed["chatLines"].as_array().cloned().unwrap_or_default(),
+        growth_inbox: Vec::new(),
+        updated_at: now.clone(),
+    };
+    write_save_data(&wdir, &save)?;
+
+    let mut meta = WorldMeta {
+        id: world_id,
+        title: resolved_title,
+        subtitle: resolved_premise.chars().take(72).collect(),
+        source_type: "sandbox".to_string(),
+        cover_path: None,
+        created_at: now.clone(),
+        updated_at: now,
+        active_save_id: save_id,
+        current_floor: 0,
+        current_time: String::new(),
+        current_location: String::new(),
+        worldline: None,
+        pending_growth_count: 0,
+        has_origin_card: false,
+    };
+    update_meta_from_save(&mut meta, &save);
+    write_world_meta(&wdir, &meta)?;
+    Ok(meta)
+}
+
+fn yaml_inline(raw: &str) -> String {
+    let cleaned = raw.replace(['\r', '\n'], " ");
+    serde_json::to_string(&cleaned).unwrap_or_else(|_| "\"\"".to_string())
+}
+
+pub fn delete_world(app_data_dir: &str, world_id: &str) -> Result<(), String> {
+    let wdir = world_dir(app_data_dir, world_id)?;
+    if wdir.exists() {
+        fs::remove_dir_all(&wdir).map_err(|e| format!("删除世界目录失败：{e}"))?;
+    }
+    Ok(())
+}
+
+pub fn list_saves(app_data_dir: &str, world_id: &str) -> Result<Vec<SaveSlotSummary>, String> {
+    let wdir = world_dir(app_data_dir, world_id)?;
+    let meta = read_world_meta(&wdir)?;
+    let saves_dir = wdir.join("saves");
+    let mut out = Vec::new();
+    if saves_dir.exists() {
+        for entry in fs::read_dir(&saves_dir)
+            .map_err(|e| format!("读取存档目录失败：{e}"))?
+            .flatten()
+        {
+            let path = entry.path();
+            if path.extension().and_then(|e| e.to_str()) != Some("json") {
+                continue;
+            }
+            if let Ok(raw) = fs::read_to_string(&path) {
+                if let Ok(save) = serde_json::from_str::<SaveData>(&raw) {
+                    let (time, _, _) = extract_state_meta_fields(&save.state);
+                    let floor = save
+                        .session
+                        .get("currentFloor")
+                        .and_then(Value::as_u64)
+                        .unwrap_or(0) as u32;
+                    out.push(SaveSlotSummary {
+                        is_active: save.save_id == meta.active_save_id,
+                        save_id: save.save_id,
+                        name: save.name,
+                        current_floor: floor,
+                        current_time: time,
+                        updated_at: save.updated_at,
+                    });
+                }
+            }
+        }
+    }
+    out.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+    Ok(out)
+}
+
+pub fn load_world_session_json(app_data_dir: &str, world_id: &str) -> Result<String, String> {
+    let wdir = world_dir(app_data_dir, world_id)?;
+    let meta = read_world_meta(&wdir)?;
+    let save = read_save_data(&wdir, &meta.active_save_id)?;
+    let saves = list_saves(app_data_dir, world_id)?;
+    let cover_abs_path = meta
+        .cover_path
+        .as_deref()
+        .map(|rel| wdir.join(rel))
+        .filter(|p| p.exists())
+        .map(|p| p.to_string_lossy().to_string());
+
+    let payload = json!({
+        "meta": meta,
+        "save": save,
+        "saves": saves,
+        "cover_abs_path": cover_abs_path,
+    });
+    serde_json::to_string(&payload).map_err(|e| format!("序列化会话详情失败：{e}"))
+}
+
+pub fn create_new_save(
+    app_data_dir: &str,
+    world_id: &str,
+    save_name: String,
+) -> Result<String, String> {
+    let wdir = world_dir(app_data_dir, world_id)?;
+    let mut meta = read_world_meta(&wdir)?;
+    let files = read_world_files_dir(&wdir.join("files"))?;
+    let save_id = generate_id("save");
+    let display_name = if save_name.trim().is_empty() {
+        "新存档".to_string()
+    } else {
+        save_name.trim().to_string()
+    };
+    let save = build_initial_save_from_files(&files, &meta.title, &save_id, &display_name, true)?;
+    write_save_data(&wdir, &save)?;
+    update_meta_from_save(&mut meta, &save);
+    write_world_meta(&wdir, &meta)?;
+    load_world_session_json(app_data_dir, world_id)
+}
+
+pub fn switch_save(app_data_dir: &str, world_id: &str, save_id: &str) -> Result<String, String> {
+    let wdir = world_dir(app_data_dir, world_id)?;
+    let mut meta = read_world_meta(&wdir)?;
+    let save = read_save_data(&wdir, save_id)?;
+    update_meta_from_save(&mut meta, &save);
+    write_world_meta(&wdir, &meta)?;
+    load_world_session_json(app_data_dir, world_id)
+}
+
+pub fn prepare_turn_context(
+    app_data_dir: &str,
+    world_id: &str,
+    input: String,
+) -> Result<String, String> {
+    let wdir = world_dir(app_data_dir, world_id)?;
+    let meta = read_world_meta(&wdir)?;
+    let save = read_save_data(&wdir, &meta.active_save_id)?;
+    let files = engine_files_subset(&read_world_files_dir(&wdir.join("files"))?);
+    let recent: Vec<Value> = save
+        .chat_lines
+        .iter()
+        .rev()
+        .take(12)
+        .cloned()
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .collect();
+    let payload = json!({
+        "files": files,
+        "state": save.state,
+        "recentMessages": recent,
+        "input": input,
+        "bookkeeping": true,
+        "preferences": save.session.get("preferences").cloned().unwrap_or(Value::Null),
+    });
+    engine::play_build_context(payload.to_string())
+}
+
+pub fn prepare_bookkeeper_prompt(
+    app_data_dir: &str,
+    world_id: &str,
+    input: String,
+    narration: String,
+) -> Result<String, String> {
+    let wdir = world_dir(app_data_dir, world_id)?;
+    let meta = read_world_meta(&wdir)?;
+    let save = read_save_data(&wdir, &meta.active_save_id)?;
+    let files = engine_files_subset(&read_world_files_dir(&wdir.join("files"))?);
+    let living = save
+        .session
+        .get("living")
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
+    let payload = json!({
+        "files": files,
+        "state": save.state,
+        "input": input,
+        "narration": narration,
+        "living": living,
+        "preferences": save.session.get("preferences").cloned().unwrap_or(Value::Null),
+    });
+    engine::play_build_bookkeeper_prompt(payload.to_string())
+}
+
+fn extract_growth_items(
+    floor: u32,
+    keep_json: &Value,
+    commit: &Value,
+    now: &str,
+) -> Vec<GrowthInboxItem> {
+    let mut items = Vec::new();
+    let created_files: Vec<String> = commit
+        .pointer("/fileOps/created")
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|v| v.as_str().map(ToString::to_string))
+                .collect()
+        })
+        .unwrap_or_default();
+    let moved_files: Vec<GrowthMoveRecord> = commit
+        .pointer("/fileOps/moved")
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|v| {
+                    let from = v.get("from")?.as_str()?.to_string();
+                    let to = v.get("to")?.as_str()?.to_string();
+                    Some(GrowthMoveRecord { from, to })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+
+    let ext = keep_json.get("世界扩展");
+
+    // 1. 新增角色
+    if let Some(roles) = commit
+        .pointer("/expansions/新增角色")
+        .and_then(Value::as_array)
+    {
+        for id_val in roles {
+            let Some(id) = id_val.as_str() else { continue };
+            let raw_item = ext
+                .and_then(|e| e.get("新增角色"))
+                .and_then(Value::as_array)
+                .and_then(|arr| {
+                    arr.iter()
+                        .find(|r| r.get("id").and_then(Value::as_str) == Some(id))
+                });
+            let title = raw_item
+                .and_then(|r| r.get("显示名").and_then(Value::as_str))
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or(id)
+                .to_string();
+            let summary = raw_item
+                .and_then(|r| {
+                    r.get("出身")
+                        .and_then(Value::as_str)
+                        .or_else(|| r.get("体型或外貌").and_then(Value::as_str))
+                })
+                .unwrap_or("本轮热生长登记的新角色。")
+                .to_string();
+            let prefix = format!("世界书/角色/{id}/");
+            let files: Vec<String> = created_files
+                .iter()
+                .filter(|p| p.starts_with(&prefix))
+                .cloned()
+                .collect();
+            let mut editable = BTreeMap::new();
+            if let Some(g) = raw_item.and_then(|r| r.get("性别")).and_then(Value::as_str) {
+                editable.insert("性别".to_string(), Value::String(g.to_string()));
+            }
+            if let Some(r) = raw_item.and_then(|r| r.get("种族")).and_then(Value::as_str) {
+                editable.insert("种族".to_string(), Value::String(r.to_string()));
+            }
+            items.push(GrowthInboxItem {
+                id: generate_id("grow"),
+                floor,
+                kind: "role".to_string(),
+                entity_id: id.to_string(),
+                title,
+                summary,
+                status: "pending".to_string(),
+                file_paths: files,
+                moved_files: Vec::new(),
+                state_path: None,
+                editable_fields: editable,
+                created_at: now.to_string(),
+            });
+        }
+    }
+
+    // 2. 新增地点 / 势力 / 装备
+    for (action_key, kind, folder) in [
+        ("新增地点", "location", "世界书/地点/"),
+        ("新增势力", "faction", "世界书/势力/"),
+        ("新增装备", "equipment", "世界书/装备/"),
+    ] {
+        if let Some(ids) = commit
+            .pointer(&format!("/expansions/{action_key}"))
+            .and_then(Value::as_array)
+        {
+            for id_val in ids {
+                let Some(id) = id_val.as_str() else { continue };
+                let raw_item = ext
+                    .and_then(|e| e.get(action_key))
+                    .and_then(Value::as_array)
+                    .and_then(|arr| {
+                        arr.iter()
+                            .find(|r| r.get("id").and_then(Value::as_str) == Some(id))
+                    });
+                let title = raw_item
+                    .and_then(|r| r.get("名称").and_then(Value::as_str))
+                    .filter(|s| !s.trim().is_empty())
+                    .unwrap_or(id)
+                    .to_string();
+                let summary = raw_item
+                    .and_then(|r| {
+                        ["概况", "简介", "说明", "描述"]
+                            .iter()
+                            .find_map(|k| r.get(*k).and_then(Value::as_str))
+                    })
+                    .unwrap_or("本轮热生长登记的新条目。")
+                    .to_string();
+                let suffix = format!("/{id}.txt");
+                let files: Vec<String> = created_files
+                    .iter()
+                    .filter(|p| p.starts_with(folder) && p.ends_with(&suffix))
+                    .cloned()
+                    .collect();
+                let parent_id = raw_item
+                    .and_then(|r| r.get("上级").and_then(Value::as_str))
+                    .unwrap_or("");
+                let related_moves: Vec<GrowthMoveRecord> = if !parent_id.is_empty() {
+                    let parent_suffix = format!("/{parent_id}.txt");
+                    moved_files
+                        .iter()
+                        .filter(|m| m.from.starts_with(folder) && m.from.ends_with(&parent_suffix))
+                        .cloned()
+                        .collect()
+                } else {
+                    Vec::new()
+                };
+                let mut editable = BTreeMap::new();
+                if let Some(t) = raw_item.and_then(|r| r.get("类型")).and_then(Value::as_str) {
+                    editable.insert("类型".to_string(), Value::String(t.to_string()));
+                }
+                items.push(GrowthInboxItem {
+                    id: generate_id("grow"),
+                    floor,
+                    kind: kind.to_string(),
+                    entity_id: id.to_string(),
+                    title,
+                    summary,
+                    status: "pending".to_string(),
+                    file_paths: files,
+                    moved_files: related_moves,
+                    state_path: None,
+                    editable_fields: editable,
+                    created_at: now.to_string(),
+                });
+            }
+        }
+    }
+
+    // 3. 新情况（动态事件）
+    if let Some(new_events) = keep_json.get("新情况").and_then(Value::as_array) {
+        for ev in new_events {
+            let Some(ev_id) = ev.get("事件ID").and_then(Value::as_str) else {
+                continue;
+            };
+            if ev_id.trim().is_empty() {
+                continue;
+            }
+            let summary = ev
+                .get("摘要")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            items.push(GrowthInboxItem {
+                id: generate_id("grow"),
+                floor,
+                kind: "event".to_string(),
+                entity_id: ev_id.to_string(),
+                title: ev_id.to_string(),
+                summary,
+                status: "pending".to_string(),
+                file_paths: Vec::new(),
+                moved_files: Vec::new(),
+                state_path: Some(format!("事件.{ev_id}")),
+                editable_fields: BTreeMap::new(),
+                created_at: now.to_string(),
+            });
+        }
+    }
+
+    // 4. 状态变更回执（数值/标记类变化）
+    if let Some(commands) = commit
+        .pointer("/floorRecord/commands")
+        .and_then(Value::as_array)
+    {
+        for cmd in commands {
+            let Some(changes) = cmd.get("变更").and_then(Value::as_array) else {
+                continue;
+            };
+            for ch in changes {
+                let Some(path) = ch.get("路径").and_then(Value::as_str) else {
+                    continue;
+                };
+                let op = ch.get("操作").and_then(Value::as_str).unwrap_or("设定");
+                let val_str = ch.get("值").map(|v| match v {
+                    Value::String(s) => s.clone(),
+                    other => other.to_string(),
+                });
+                let mut editable = BTreeMap::new();
+                if let Some(v) = ch.get("值") {
+                    editable.insert("值".to_string(), v.clone());
+                }
+                items.push(GrowthInboxItem {
+                    id: generate_id("grow"),
+                    floor,
+                    kind: "state_change".to_string(),
+                    entity_id: path.to_string(),
+                    title: path.to_string(),
+                    summary: match val_str {
+                        Some(v) => format!("{op}：{v}"),
+                        None => op.to_string(),
+                    },
+                    status: "pending".to_string(),
+                    file_paths: Vec::new(),
+                    moved_files: Vec::new(),
+                    state_path: Some(path.to_string()),
+                    editable_fields: editable,
+                    created_at: now.to_string(),
+                });
+            }
+        }
+    }
+
+    items
+}
+
+pub fn commit_turn(
+    app_data_dir: &str,
+    world_id: &str,
+    input: String,
+    narration: String,
+    keep_json_text: String,
+    allow_partial: bool,
+) -> Result<String, String> {
+    let wdir = world_dir(app_data_dir, world_id)?;
+    let mut meta = read_world_meta(&wdir)?;
+    let mut save = read_save_data(&wdir, &meta.active_save_id)?;
+    let files = engine_files_subset(&read_world_files_dir(&wdir.join("files"))?);
+    let now = now_iso_utc();
+
+    let payload = json!({
+        "files": files,
+        "session": save.session,
+        "state": save.state,
+        "input": input,
+        "narration": narration,
+        "keepJson": keep_json_text,
+        "allowPartial": allow_partial,
+        "nowIso": now,
+    });
+
+    let raw = engine::play_commit_turn(payload.to_string())?;
+    let parsed: Value =
+        serde_json::from_str(&raw).map_err(|e| format!("解析提交回合返回失败：{e}"))?;
+    if parsed.get("ok").and_then(Value::as_bool) != Some(true) {
+        let errs = parsed
+            .get("errors")
+            .map(Value::to_string)
+            .unwrap_or_else(|| raw.clone());
+        return Err(format!("记账提交失败：{errs}"));
+    }
+
+    let next_files: BTreeMap<String, String> = parsed["files"]
+        .as_object()
+        .ok_or_else(|| "play_commit_turn 未返回 files".to_string())?
+        .iter()
+        .filter_map(|(k, v)| v.as_str().map(|s| (k.clone(), s.to_string())))
+        .collect();
+    sync_engine_files_to_disk(&wdir.join("files"), &next_files)?;
+
+    let floor_record = parsed["floorRecord"].clone();
+    let new_floor = parsed
+        .pointer("/session/currentFloor")
+        .and_then(Value::as_u64)
+        .unwrap_or(0) as u32;
+    let keep_parsed = floor_record.get("keepJson").cloned().unwrap_or(Value::Null);
+    let new_growth_items = extract_growth_items(new_floor, &keep_parsed, &parsed, &now);
+
+    save.session = parsed["session"].clone();
+    save.state = parsed["state"].clone();
+    save.floors.push(floor_record);
+    if let Some(lines) = parsed.get("chatLines").and_then(Value::as_array) {
+        save.chat_lines.extend(lines.iter().cloned());
+    }
+    save.growth_inbox.extend(new_growth_items.iter().cloned());
+    save.updated_at = now;
+
+    write_save_data(&wdir, &save)?;
+    update_meta_from_save(&mut meta, &save);
+    write_world_meta(&wdir, &meta)?;
+
+    let response = json!({
+        "ok": true,
+        "meta": meta,
+        "save": save,
+        "new_growth_items": new_growth_items,
+        "warnings": parsed.get("warnings").cloned().unwrap_or_else(|| json!([])),
+        "summary": parsed.get("summary").cloned().unwrap_or(Value::Null),
+    });
+    serde_json::to_string(&response).map_err(|e| format!("序列化回合结果失败：{e}"))
+}
+
+/// 当记账阶段因模型输出异常失败时，保留叙事正文落盘避免玩家内容丢失。
+pub fn commit_narration_only(
+    app_data_dir: &str,
+    world_id: &str,
+    input: String,
+    narration: String,
+    warning: String,
+) -> Result<String, String> {
+    let wdir = world_dir(app_data_dir, world_id)?;
+    let mut meta = read_world_meta(&wdir)?;
+    let mut save = read_save_data(&wdir, &meta.active_save_id)?;
+    let now = now_iso_utc();
+
+    let next_floor = save
+        .session
+        .get("currentFloor")
+        .and_then(Value::as_u64)
+        .unwrap_or(0) as u32
+        + 1;
+    if let Some(obj) = save.session.as_object_mut() {
+        obj.insert("currentFloor".to_string(), json!(next_floor));
+        obj.insert("updatedAt".to_string(), json!(now));
+    }
+
+    let floor_record = json!({
+        "floor": next_floor,
+        "timestamp": now,
+        "input": input,
+        "narration": narration,
+        "keepJson": Value::Null,
+        "expansions": Value::Null,
+        "createdFiles": [],
+        "movedFiles": [],
+        "commands": [],
+        "applied": [],
+        "warnings": [warning],
+        "state": save.state,
+    });
+    save.floors.push(floor_record);
+
+    let player_name = save
+        .state
+        .pointer("/开局/玩家/档案/姓名")
+        .and_then(Value::as_str)
+        .unwrap_or("玩家")
+        .to_string();
+    if !input.is_empty() {
+        save.chat_lines.push(json!({
+            "is_user": true,
+            "name": player_name,
+            "mes": input,
+            "send_date": now,
+            "floor": next_floor,
+        }));
+    }
+    save.chat_lines.push(json!({
+        "is_user": false,
+        "name": meta.title,
+        "mes": narration,
+        "send_date": now,
+        "floor": next_floor,
+    }));
+    save.updated_at = now;
+
+    write_save_data(&wdir, &save)?;
+    update_meta_from_save(&mut meta, &save);
+    write_world_meta(&wdir, &meta)?;
+
+    let response = json!({
+        "ok": true,
+        "meta": meta,
+        "save": save,
+        "new_growth_items": [],
+        "warnings": [warning],
+    });
+    serde_json::to_string(&response).map_err(|e| format!("序列化回退落盘失败：{e}"))
+}
+
+pub fn rollback_turn(
+    app_data_dir: &str,
+    world_id: &str,
+    target_floor: u32,
+) -> Result<String, String> {
+    let wdir = world_dir(app_data_dir, world_id)?;
+    let mut meta = read_world_meta(&wdir)?;
+    let mut save = read_save_data(&wdir, &meta.active_save_id)?;
+    let files = engine_files_subset(&read_world_files_dir(&wdir.join("files"))?);
+    let now = now_iso_utc();
+
+    let mut floors_map = serde_json::Map::new();
+    for rec in &save.floors {
+        if let Some(f) = rec.get("floor").and_then(Value::as_u64) {
+            floors_map.insert(f.to_string(), rec.clone());
+        }
+    }
+
+    let payload = json!({
+        "files": files,
+        "session": save.session,
+        "floors": Value::Object(floors_map),
+        "targetFloor": target_floor,
+        "chatLines": save.chat_lines,
+        "nowIso": now,
+    });
+    let raw = engine::play_rollback(payload.to_string())?;
+    let parsed: Value =
+        serde_json::from_str(&raw).map_err(|e| format!("解析回退楼层返回失败：{e}"))?;
+    if parsed.get("ok").and_then(Value::as_bool) != Some(true) {
+        let errs = parsed
+            .get("errors")
+            .map(Value::to_string)
+            .unwrap_or_else(|| raw.clone());
+        return Err(format!("回退楼层失败：{errs}"));
+    }
+
+    let next_files: BTreeMap<String, String> = parsed["files"]
+        .as_object()
+        .ok_or_else(|| "play_rollback 未返回 files".to_string())?
+        .iter()
+        .filter_map(|(k, v)| v.as_str().map(|s| (k.clone(), s.to_string())))
+        .collect();
+    sync_engine_files_to_disk(&wdir.join("files"), &next_files)?;
+
+    save.session = parsed["session"].clone();
+    save.state = parsed["state"].clone();
+    save.floors.retain(|rec| {
+        rec.get("floor")
+            .and_then(Value::as_u64)
+            .is_some_and(|f| f <= u64::from(target_floor))
+    });
+    save.chat_lines = parsed["chatLines"].as_array().cloned().unwrap_or_default();
+    save.growth_inbox.retain(|item| item.floor <= target_floor);
+    save.updated_at = now;
+
+    write_save_data(&wdir, &save)?;
+    update_meta_from_save(&mut meta, &save);
+    write_world_meta(&wdir, &meta)?;
+
+    load_world_session_json(app_data_dir, world_id)
+}
+
+pub fn resolve_growth_item(
+    app_data_dir: &str,
+    world_id: &str,
+    item_id: String,
+    action: String,
+    edits_json: String,
+) -> Result<String, String> {
+    let wdir = world_dir(app_data_dir, world_id)?;
+    let mut meta = read_world_meta(&wdir)?;
+    let mut save = read_save_data(&wdir, &meta.active_save_id)?;
+
+    let idx = save
+        .growth_inbox
+        .iter()
+        .position(|it| it.id == item_id)
+        .ok_or_else(|| format!("未找到热生长审阅条目：{item_id}"))?;
+    let target_item = save.growth_inbox[idx].clone();
+
+    match action.as_str() {
+        "accept" => {
+            save.growth_inbox[idx].status = "accepted".to_string();
+        }
+        "edit" => {
+            let edits: Value = if edits_json.trim().is_empty() {
+                json!({})
+            } else {
+                serde_json::from_str(&edits_json)
+                    .map_err(|e| format!("轻改表单 JSON 不合法：{e}"))?
+            };
+            let files = engine_files_subset(&read_world_files_dir(&wdir.join("files"))?);
+            let payload = json!({
+                "files": files,
+                "state": save.state,
+                "item": {
+                    "kind": target_item.kind,
+                    "entityId": target_item.entity_id,
+                    "filePaths": target_item.file_paths,
+                    "statePath": target_item.state_path,
+                },
+                "edits": edits,
+            });
+            let raw = engine::apply_growth_edit(payload.to_string())?;
+            let parsed: Value =
+                serde_json::from_str(&raw).map_err(|e| format!("解析轻改结果失败：{e}"))?;
+            if parsed.get("ok").and_then(Value::as_bool) != Some(true) {
+                let errs = parsed
+                    .get("errors")
+                    .map(Value::to_string)
+                    .unwrap_or_else(|| raw.clone());
+                return Err(format!("轻改校验未通过：{errs}"));
+            }
+            let next_files: BTreeMap<String, String> = parsed["files"]
+                .as_object()
+                .ok_or_else(|| "轻改未返回 files".to_string())?
+                .iter()
+                .filter_map(|(k, v)| v.as_str().map(|s| (k.clone(), s.to_string())))
+                .collect();
+            sync_engine_files_to_disk(&wdir.join("files"), &next_files)?;
+            save.state = parsed["state"].clone();
+            if let Some(last_floor) = save.floors.last_mut() {
+                if let Some(obj) = last_floor.as_object_mut() {
+                    obj.insert("state".to_string(), save.state.clone());
+                }
+            }
+            if let Some(t) = edits.get("title").and_then(Value::as_str) {
+                if !t.trim().is_empty() {
+                    save.growth_inbox[idx].title = t.trim().to_string();
+                }
+            }
+            if let Some(s) = edits.get("summary").and_then(Value::as_str) {
+                if !s.trim().is_empty() {
+                    save.growth_inbox[idx].summary = s.trim().to_string();
+                }
+            }
+            save.growth_inbox[idx].status = "edited".to_string();
+        }
+        "discard" => {
+            let files = engine_files_subset(&read_world_files_dir(&wdir.join("files"))?);
+            let before_state = save
+                .floors
+                .iter()
+                .find(|rec| {
+                    rec.get("floor")
+                        .and_then(Value::as_u64)
+                        .is_some_and(|f| f == u64::from(target_item.floor.saturating_sub(1)))
+                })
+                .and_then(|rec| rec.get("state"))
+                .cloned()
+                .unwrap_or(Value::Null);
+
+            let payload = json!({
+                "files": files,
+                "state": save.state,
+                "beforeState": before_state,
+                "item": {
+                    "kind": target_item.kind,
+                    "entityId": target_item.entity_id,
+                    "filePaths": target_item.file_paths,
+                    "movedFiles": target_item.moved_files,
+                    "statePath": target_item.state_path,
+                },
+            });
+            let raw = engine::discard_growth_item(payload.to_string())?;
+            let parsed: Value =
+                serde_json::from_str(&raw).map_err(|e| format!("解析丢弃结果失败：{e}"))?;
+            if parsed.get("ok").and_then(Value::as_bool) != Some(true) {
+                let errs = parsed
+                    .get("errors")
+                    .map(Value::to_string)
+                    .unwrap_or_else(|| raw.clone());
+                return Err(format!("丢弃热生长条目失败：{errs}"));
+            }
+            let next_files: BTreeMap<String, String> = parsed["files"]
+                .as_object()
+                .ok_or_else(|| "丢弃未返回 files".to_string())?
+                .iter()
+                .filter_map(|(k, v)| v.as_str().map(|s| (k.clone(), s.to_string())))
+                .collect();
+            sync_engine_files_to_disk(&wdir.join("files"), &next_files)?;
+            save.state = parsed["state"].clone();
+            if let Some(last_floor) = save.floors.last_mut() {
+                if let Some(obj) = last_floor.as_object_mut() {
+                    obj.insert("state".to_string(), save.state.clone());
+                }
+            }
+            save.growth_inbox[idx].status = "discarded".to_string();
+        }
+        other => return Err(format!("不支持的审阅操作：{other}")),
+    }
+
+    save.updated_at = now_iso_utc();
+    write_save_data(&wdir, &save)?;
+    update_meta_from_save(&mut meta, &save);
+    write_world_meta(&wdir, &meta)?;
+    load_world_session_json(app_data_dir, world_id)
+}
+
+pub fn inspect_world_graph(app_data_dir: &str, world_id: &str) -> Result<String, String> {
+    let wdir = world_dir(app_data_dir, world_id)?;
+    let meta = read_world_meta(&wdir)?;
+    let save = read_save_data(&wdir, &meta.active_save_id)?;
+    let files = engine_files_subset(&read_world_files_dir(&wdir.join("files"))?);
+    let files_json =
+        serde_json::to_string(&files).map_err(|e| format!("序列化世界书文件失败：{e}"))?;
+    let state_json =
+        serde_json::to_string(&save.state).map_err(|e| format!("序列化状态失败：{e}"))?;
+    let options = json!({
+        "session": save.session,
+        "title": meta.title,
+        "currentFloor": meta.current_floor,
+    });
+    engine::inspect_world_graph(files_json, state_json, options.to_string())
+}

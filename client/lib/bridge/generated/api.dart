@@ -6,7 +6,9 @@
 import 'engine.dart';
 import 'frb_generated.dart';
 import 'llm.dart';
+import 'package.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
+import 'storage.dart';
 
 Future<EngineInfo> engineInfo() => RustLib.instance.api.crateApiEngineInfo();
 
@@ -47,8 +49,272 @@ Future<String> playBuildBookkeeperPrompt({required String payloadJson}) =>
 Future<String> playCommitTurn({required String payloadJson}) =>
     RustLib.instance.api.crateApiPlayCommitTurn(payloadJson: payloadJson);
 
+Future<String> playRollback({required String payloadJson}) =>
+    RustLib.instance.api.crateApiPlayRollback(payloadJson: payloadJson);
+
+Future<String> playExportToCanon({required String payloadJson}) =>
+    RustLib.instance.api.crateApiPlayExportToCanon(payloadJson: payloadJson);
+
+Future<String> inspectWorldGraph({
+  required String filesJson,
+  required String stateJson,
+  required String optionsJson,
+}) => RustLib.instance.api.crateApiInspectWorldGraph(
+  filesJson: filesJson,
+  stateJson: stateJson,
+  optionsJson: optionsJson,
+);
+
+Future<String> extractAndCanonizeChat({
+  required String filesJson,
+  required String chatJsonlText,
+  required String optionsJson,
+}) => RustLib.instance.api.crateApiExtractAndCanonizeChat(
+  filesJson: filesJson,
+  chatJsonlText: chatJsonlText,
+  optionsJson: optionsJson,
+);
+
+Future<String> unpackCardJson({required String cardJsonText}) =>
+    RustLib.instance.api.crateApiUnpackCardJson(cardJsonText: cardJsonText);
+
+Future<String> repackCardPng({required String payloadJson}) =>
+    RustLib.instance.api.crateApiRepackCardPng(payloadJson: payloadJson);
+
 Stream<LlmStreamEvent> llmStreamChat({required LlmStreamRequest request}) =>
     RustLib.instance.api.crateApiLlmStreamChat(request: request);
 
 Future<bool> llmCancelStream({required String requestId}) =>
     RustLib.instance.api.crateApiLlmCancelStream(requestId: requestId);
+
+Future<LlmConnectionTestResult> llmTestConnection({
+  required String endpointUrl,
+  required String apiKey,
+  required String model,
+}) => RustLib.instance.api.crateApiLlmTestConnection(
+  endpointUrl: endpointUrl,
+  apiKey: apiKey,
+  model: model,
+);
+
+Future<List<WorldMeta>> storageInitWorkspace({
+  required String appDataDir,
+  Uint8List? bundledSanguoZip,
+}) => RustLib.instance.api.crateApiStorageInitWorkspace(
+  appDataDir: appDataDir,
+  bundledSanguoZip: bundledSanguoZip,
+);
+
+Future<WorldMeta> storageInstallBundledWorld({
+  required String appDataDir,
+  required List<int> bundledSanguoZip,
+}) => RustLib.instance.api.crateApiStorageInstallBundledWorld(
+  appDataDir: appDataDir,
+  bundledSanguoZip: bundledSanguoZip,
+);
+
+Future<AppSettings> storageLoadSettings({required String appDataDir}) =>
+    RustLib.instance.api.crateApiStorageLoadSettings(appDataDir: appDataDir);
+
+Future<void> storageSaveSettings({
+  required String appDataDir,
+  required AppSettings settings,
+}) => RustLib.instance.api.crateApiStorageSaveSettings(
+  appDataDir: appDataDir,
+  settings: settings,
+);
+
+Future<List<WorldMeta>> storageListWorlds({required String appDataDir}) =>
+    RustLib.instance.api.crateApiStorageListWorlds(appDataDir: appDataDir);
+
+Future<WorldMeta> storageCreateSandboxWorld({
+  required String appDataDir,
+  required String title,
+  required String premise,
+  required String protagonistName,
+  required String openingGreeting,
+}) => RustLib.instance.api.crateApiStorageCreateSandboxWorld(
+  appDataDir: appDataDir,
+  title: title,
+  premise: premise,
+  protagonistName: protagonistName,
+  openingGreeting: openingGreeting,
+);
+
+Future<void> storageDeleteWorld({
+  required String appDataDir,
+  required String worldId,
+}) => RustLib.instance.api.crateApiStorageDeleteWorld(
+  appDataDir: appDataDir,
+  worldId: worldId,
+);
+
+Future<String> storageLoadWorldSession({
+  required String appDataDir,
+  required String worldId,
+}) => RustLib.instance.api.crateApiStorageLoadWorldSession(
+  appDataDir: appDataDir,
+  worldId: worldId,
+);
+
+Future<List<SaveSlotSummary>> storageListSaves({
+  required String appDataDir,
+  required String worldId,
+}) => RustLib.instance.api.crateApiStorageListSaves(
+  appDataDir: appDataDir,
+  worldId: worldId,
+);
+
+Future<String> storageCreateSave({
+  required String appDataDir,
+  required String worldId,
+  required String saveName,
+}) => RustLib.instance.api.crateApiStorageCreateSave(
+  appDataDir: appDataDir,
+  worldId: worldId,
+  saveName: saveName,
+);
+
+Future<String> storageSwitchSave({
+  required String appDataDir,
+  required String worldId,
+  required String saveId,
+}) => RustLib.instance.api.crateApiStorageSwitchSave(
+  appDataDir: appDataDir,
+  worldId: worldId,
+  saveId: saveId,
+);
+
+Future<String> storagePrepareTurnContext({
+  required String appDataDir,
+  required String worldId,
+  required String input,
+}) => RustLib.instance.api.crateApiStoragePrepareTurnContext(
+  appDataDir: appDataDir,
+  worldId: worldId,
+  input: input,
+);
+
+Future<String> storagePrepareBookkeeperPrompt({
+  required String appDataDir,
+  required String worldId,
+  required String input,
+  required String narration,
+}) => RustLib.instance.api.crateApiStoragePrepareBookkeeperPrompt(
+  appDataDir: appDataDir,
+  worldId: worldId,
+  input: input,
+  narration: narration,
+);
+
+Future<String> storageCommitTurn({
+  required String appDataDir,
+  required String worldId,
+  required String input,
+  required String narration,
+  required String keepJsonText,
+  required bool allowPartial,
+}) => RustLib.instance.api.crateApiStorageCommitTurn(
+  appDataDir: appDataDir,
+  worldId: worldId,
+  input: input,
+  narration: narration,
+  keepJsonText: keepJsonText,
+  allowPartial: allowPartial,
+);
+
+Future<String> storageCommitNarrationOnly({
+  required String appDataDir,
+  required String worldId,
+  required String input,
+  required String narration,
+  required String warning,
+}) => RustLib.instance.api.crateApiStorageCommitNarrationOnly(
+  appDataDir: appDataDir,
+  worldId: worldId,
+  input: input,
+  narration: narration,
+  warning: warning,
+);
+
+Future<String> storageRollbackTurn({
+  required String appDataDir,
+  required String worldId,
+  required int targetFloor,
+}) => RustLib.instance.api.crateApiStorageRollbackTurn(
+  appDataDir: appDataDir,
+  worldId: worldId,
+  targetFloor: targetFloor,
+);
+
+Future<String> storageResolveGrowthItem({
+  required String appDataDir,
+  required String worldId,
+  required String itemId,
+  required String action,
+  required String editsJson,
+}) => RustLib.instance.api.crateApiStorageResolveGrowthItem(
+  appDataDir: appDataDir,
+  worldId: worldId,
+  itemId: itemId,
+  action: action,
+  editsJson: editsJson,
+);
+
+Future<String> storageInspectWorldGraph({
+  required String appDataDir,
+  required String worldId,
+}) => RustLib.instance.api.crateApiStorageInspectWorldGraph(
+  appDataDir: appDataDir,
+  worldId: worldId,
+);
+
+Future<WorldMeta> packageImportWorldZip({
+  required String appDataDir,
+  required String zipPath,
+}) => RustLib.instance.api.crateApiPackageImportWorldZip(
+  appDataDir: appDataDir,
+  zipPath: zipPath,
+);
+
+Future<ExportPackageResult> packageExportWorldZip({
+  required String appDataDir,
+  required String worldId,
+  required String outputPath,
+}) => RustLib.instance.api.crateApiPackageExportWorldZip(
+  appDataDir: appDataDir,
+  worldId: worldId,
+  outputPath: outputPath,
+);
+
+Future<WorldMeta> packageImportCard({
+  required String appDataDir,
+  required String filePath,
+}) => RustLib.instance.api.crateApiPackageImportCard(
+  appDataDir: appDataDir,
+  filePath: filePath,
+);
+
+Future<ExportPackageResult> packageExportCardPng({
+  required String appDataDir,
+  required String worldId,
+  required String outputPath,
+}) => RustLib.instance.api.crateApiPackageExportCardPng(
+  appDataDir: appDataDir,
+  worldId: worldId,
+  outputPath: outputPath,
+);
+
+Future<String> packageCanonizeChat({
+  required String appDataDir,
+  required String worldId,
+  required String chatJsonlText,
+  required bool apply,
+  String? planId,
+}) => RustLib.instance.api.crateApiPackageCanonizeChat(
+  appDataDir: appDataDir,
+  worldId: worldId,
+  chatJsonlText: chatJsonlText,
+  apply: apply,
+  planId: planId,
+);

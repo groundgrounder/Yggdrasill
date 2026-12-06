@@ -1,0 +1,722 @@
+use std::fs;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use base64::engine::general_purpose::STANDARD as B64_STD;
+use base64::Engine;
+use serde_json::{json, Value};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpListener;
+use zip::write::SimpleFileOptions;
+use zip::ZipWriter;
+
+use ygg_rust_core::engine;
+use ygg_rust_core::llm::{
+    stream_chat_completion, test_connection, LlmMessage, LlmResponseMode, LlmStreamEventKind,
+    LlmStreamRequest,
+};
+use ygg_rust_core::package;
+use ygg_rust_core::storage;
+
+const EXPECTED_PROGRAM_FINGERPRINT: &str =
+    "e429981c0e152c4f07d66e99260f04bc05d73161baa85e028deea40271414b5a";
+
+fn client_root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("无法定位 client 目录")
+        .to_path_buf()
+}
+
+fn temp_test_dir(label: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!(
+        "ygg-client-test-{label}-{}-{}",
+        std::process::id(),
+        storage::generate_id("t")
+    ));
+    fs::create_dir_all(&dir).expect("创建临时测试目录失败");
+    dir
+}
+
+struct TempGuard(PathBuf);
+impl Drop for TempGuard {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+async fn read_http_request_body(socket: &mut tokio::net::TcpStream) -> String {
+    let mut raw = Vec::new();
+    let mut buf = [0u8; 4096];
+    let header_end;
+    loop {
+        let n = socket.read(&mut buf).await.unwrap();
+        if n == 0 {
+            return String::new();
+        }
+        raw.extend_from_slice(&buf[..n]);
+        if let Some(pos) = raw.windows(4).position(|w| w == b"\r\n\r\n") {
+            header_end = pos + 4;
+            break;
+        }
+    }
+    let headers_str = String::from_utf8_lossy(&raw[..header_end]);
+    let content_length: usize = headers_str
+        .lines()
+        .find_map(|line| {
+            let (k, v) = line.split_once(':')?;
+            if k.eq_ignore_ascii_case("content-length") {
+                v.trim().parse().ok()
+            } else {
+                None
+            }
+        })
+        .unwrap_or(0);
+
+    while raw.len() < header_end + content_length {
+        let n = socket.read(&mut buf).await.unwrap();
+        if n == 0 {
+            break;
+        }
+        raw.extend_from_slice(&buf[..n]);
+    }
+    String::from_utf8_lossy(&raw[header_end..header_end + content_length]).to_string()
+}
+
+#[test]
+fn test_bundled_sanguo_init_and_world_graph() {
+    let tmp = TempGuard(temp_test_dir("sanguo"));
+    let app_dir = tmp.0.to_string_lossy().to_string();
+
+    let sanguo_zip_path = client_root().join("assets/bundled/sanguo.generated.zip");
+    let zip_bytes = fs::read(&sanguo_zip_path)
+        .unwrap_or_else(|e| panic!("未找到随包三国资产 {}：{e}", sanguo_zip_path.display()));
+
+    let worlds =
+        storage::init_workspace(&app_dir, Some(&zip_bytes)).expect("首次初始化随包三国演义失败");
+    assert_eq!(worlds.len(), 1);
+    let sanguo = &worlds[0];
+    assert_eq!(sanguo.source_type, "bundled");
+    assert!(sanguo.title.contains("三国演义"));
+    assert_eq!(sanguo.current_floor, 0);
+    assert!(sanguo.current_time.contains("中平"));
+
+    // 只读世界图谱查询
+    let graph_raw =
+        storage::inspect_world_graph(&app_dir, &sanguo.id).expect("查询三国世界图谱失败");
+    let graph: Value = serde_json::from_str(&graph_raw).unwrap();
+    assert_eq!(graph["ok"].as_bool(), Some(true));
+    let events = graph["events"].as_array().expect("缺少 events");
+    let characters = graph["characters"].as_array().expect("缺少 characters");
+    let locations = graph["locations"].as_array().expect("缺少 locations");
+    assert!(events.len() >= 10, "三国演义应含多个历史事件");
+    assert!(characters.len() >= 10, "三国演义应含多个角色组");
+    assert!(locations.len() >= 10, "三国演义应含多个地点");
+    assert!(
+        graph["stateSnapshot"]["presentIds"]
+            .as_array()
+            .is_some_and(|a| a.iter().any(|v| v.as_str() == Some("刘备"))),
+        "开局在场角色应包含刘备"
+    );
+}
+
+#[test]
+fn test_zip_world_roundtrip_with_novel_passthrough_and_zip_slip_blocking() {
+    let tmp = TempGuard(temp_test_dir("zip-roundtrip"));
+    let app_dir = tmp.0.to_string_lossy().to_string();
+
+    let world = storage::create_sandbox_world(
+        &app_dir,
+        "雾港纪行".to_string(),
+        "海雾笼罩的群岛商港。".to_string(),
+        "林墨".to_string(),
+        "钟声在码头响起。".to_string(),
+    )
+    .expect("创建沙盒世界失败");
+
+    // 写入波次 3 预留的 `小说/` 目录文件，验证 .zip 往返无损透传
+    let novel_file = tmp
+        .0
+        .join("worlds")
+        .join(&world.id)
+        .join("files/小说/第一章-潮汐.md");
+    fs::create_dir_all(novel_file.parent().unwrap()).unwrap();
+    fs::write(&novel_file, "# 第一章 潮汐\n\n灯塔在雾中亮起。\n").unwrap();
+
+    let exported_zip = tmp.0.join("export-wugang.zip");
+    let export_res =
+        package::export_world_zip(&app_dir, &world.id, exported_zip.to_string_lossy().as_ref())
+            .expect("导出 .zip 世界包失败");
+    assert!(export_res.bytes > 200);
+
+    // 重新导入到另一个隔离目录
+    let tmp2 = TempGuard(temp_test_dir("zip-reimport"));
+    let app_dir2 = tmp2.0.to_string_lossy().to_string();
+    let imported =
+        package::import_world_zip_file(&app_dir2, exported_zip.to_string_lossy().as_ref())
+            .expect("导入 .zip 世界包失败");
+    assert_eq!(imported.title, "雾港纪行");
+    assert_eq!(imported.source_type, "imported_zip");
+
+    let imported_novel = tmp2
+        .0
+        .join("worlds")
+        .join(&imported.id)
+        .join("files/小说/第一章-潮汐.md");
+    let novel_text = fs::read_to_string(&imported_novel).expect("导入后应无损保留 小说/ 目录文件");
+    assert!(novel_text.contains("灯塔在雾中亮起。"));
+
+    // 安全拦截测试：构造包含 `../`、绝对路径、反斜杠与符号链接的恶意 ZIP
+    for (label, evil_name) in [
+        ("dotdot", "../escape.txt"),
+        ("abs", "/etc/passwd"),
+        ("backslash", "世界书\\evil.txt"),
+    ] {
+        let mut cursor = std::io::Cursor::new(Vec::new());
+        {
+            let mut zw = ZipWriter::new(&mut cursor);
+            let opts = SimpleFileOptions::default().unix_permissions(0o644);
+            zw.start_file(evil_name, opts).unwrap();
+            zw.write_all(b"evil").unwrap();
+            zw.finish().unwrap();
+        }
+        let err = package::import_world_zip_bytes(&app_dir2, cursor.get_ref(), None, None)
+            .expect_err(&format!("恶意 ZIP ({label}: {evil_name}) 必须被拦截"));
+        assert!(
+            err.contains("安全拦截"),
+            "错误消息应明确提示安全拦截（{label}）：{err}"
+        );
+    }
+
+    // 符号链接 ZIP 条目拦截测试
+    {
+        let mut cursor = std::io::Cursor::new(Vec::new());
+        {
+            let mut zw = ZipWriter::new(&mut cursor);
+            zw.add_symlink(
+                "世界书/link.txt",
+                "/etc/passwd",
+                SimpleFileOptions::default(),
+            )
+            .unwrap();
+            zw.finish().unwrap();
+        }
+        let err = package::import_world_zip_bytes(&app_dir2, cursor.get_ref(), None, None)
+            .expect_err("符号链接恶意 ZIP 必须被拦截");
+        assert!(
+            err.contains("安全拦截"),
+            "错误消息应明确提示安全拦截（symlink）：{err}"
+        );
+    }
+}
+
+#[test]
+fn test_png_card_zero_wasm_export_and_reimport_source_a_and_b() {
+    let tmp = TempGuard(temp_test_dir("png-repack"));
+    let app_dir = tmp.0.to_string_lossy().to_string();
+
+    // 1. 来源 B：零预设热生长世界 → 基于内置空白卡壳零 WASM 导出 .png 成品卡
+    let sandbox = storage::create_sandbox_world(
+        &app_dir,
+        "星港漂流".to_string(),
+        "群星边缘的一座旧轨道中转站。".to_string(),
+        "沈澜".to_string(),
+        "气闸门缓缓开启，远处舷窗映出淡淡星尘。".to_string(),
+    )
+    .expect("创建热生长世界失败");
+
+    let png_b_path = tmp.0.join("sandbox-export.png");
+    let export_b = package::export_world_card_png(
+        &app_dir,
+        &sandbox.id,
+        png_b_path.to_string_lossy().as_ref(),
+    )
+    .expect("来源 B 零 WASM 导出 .png 成品卡失败");
+
+    assert_eq!(export_b.source_kind, "template_shell");
+    assert_eq!(
+        export_b.program_fingerprint.as_deref(),
+        Some(EXPECTED_PROGRAM_FINGERPRINT),
+        "导出成品卡必须严格保持 64 文件酒馆程序指纹不变"
+    );
+    let hash_b = export_b.worldbook_hash.clone().expect("应返回世界书哈希");
+    assert_eq!(hash_b.len(), 64);
+
+    // 2. 将导出的 .png 重新无损导入，确认被识别为世界树成品卡并保留 origin_card.json
+    let reimported = package::import_card_file(&app_dir, png_b_path.to_string_lossy().as_ref())
+        .expect("重新导入 .png 成品卡失败");
+    assert_eq!(reimported.title, "星港漂流");
+    assert!(
+        reimported.has_origin_card,
+        "导入世界树成品卡后应保存 origin_card.json"
+    );
+    assert!(
+        reimported.cover_path.is_some(),
+        "导入 PNG 应保存封面 cover.png"
+    );
+
+    // 3. 来源 A：基于原卡结构（origin_card.json）原地零 WASM 回打导出 .png，校验哈希与指纹完全一致
+    let png_a_path = tmp.0.join("origin-reexport.png");
+    let export_a = package::export_world_card_png(
+        &app_dir,
+        &reimported.id,
+        png_a_path.to_string_lossy().as_ref(),
+    )
+    .expect("来源 A 原地回打 .png 成品卡失败");
+    assert_eq!(export_a.source_kind, "origin_card");
+    assert_eq!(
+        export_a.program_fingerprint.as_deref(),
+        Some(EXPECTED_PROGRAM_FINGERPRINT)
+    );
+    assert_eq!(
+        export_a.worldbook_hash.as_deref(),
+        Some(hash_b.as_str()),
+        "无损往返前后世界书哈希必须严格一致"
+    );
+
+    // 4. 校验普通 SillyTavern v2 JSON 角色卡静态导入
+    let st_card = json!({
+        "spec": "chara_card_v2",
+        "spec_version": "2.0",
+        "data": {
+            "name": "艾琳",
+            "description": "守望钟楼的年轻钟表匠，熟悉齿轮与历法。",
+            "personality": "沉静克制，讲话干脆利落。",
+            "scenario": "秋雨中的旧城钟楼工坊。",
+            "first_mes": "雨点敲在天窗上，她放下铜镊子抬头看了你一眼。"
+        }
+    });
+    let st_bytes = serde_json::to_vec(&st_card).unwrap();
+    let st_imported = package::import_card_bytes(&app_dir, "erin.json", &st_bytes)
+        .expect("导入普通 SillyTavern JSON 角色卡失败");
+    assert_eq!(st_imported.title, "艾琳");
+    assert!(!st_imported.has_origin_card);
+
+    // 校验 PNG tEXt 读取器可从刚导出的成品卡直接提取合法 JSON
+    let png_raw = fs::read(&png_a_path).unwrap();
+    let extracted_json = package::extract_png_card_json(&png_raw).expect("解析 PNG chara 区块失败");
+    let parsed_card: Value = serde_json::from_str(&extracted_json).unwrap();
+    assert_eq!(parsed_card["data"]["name"].as_str(), Some("星港漂流"));
+
+    // 确认 default cover PNG 与 Base64 正常
+    let default_cover = package::generate_default_cover_png(120, 160);
+    assert_eq!(&default_cover[..8], b"\x89PNG\r\n\x1a\n");
+    assert!(!B64_STD.encode(&default_cover).is_empty());
+}
+
+#[test]
+fn test_external_jsonl_canonize_preview_and_apply() {
+    let tmp = TempGuard(temp_test_dir("canonize"));
+    let app_dir = tmp.0.to_string_lossy().to_string();
+
+    let world = storage::create_sandbox_world(
+        &app_dir,
+        "青石古镇".to_string(),
+        "群山环抱的石板古镇。".to_string(),
+        "周明".to_string(),
+        "暮色降临，茶馆点亮了纸灯笼。".to_string(),
+    )
+    .expect("创建世界失败");
+
+    let jsonl = [
+        json!({"user_name": "周明", "character_name": "青石古镇"}).to_string(),
+        json!({"is_user": false, "name": "青石古镇", "mes": "暮色降临，茶馆点亮了纸灯笼。"}).to_string(),
+        json!({"is_user": true, "name": "周明", "mes": "我走进茶馆，向掌柜打听山道近况。"}).to_string(),
+        json!({"is_user": false, "name": "青石古镇", "mes": "掌柜擦着茶壶低声道：昨夜北岭起了大雾，商队改道了。"}).to_string(),
+    ]
+    .join("\n");
+
+    let preview_raw = package::canonize_chat_jsonl(
+        &app_dir,
+        &world.id,
+        jsonl.clone(),
+        false,
+        Some("续章·茶馆夜谈".to_string()),
+    )
+    .expect("外部 .jsonl 合流预览失败");
+    let preview: Value = serde_json::from_str(&preview_raw).unwrap();
+    assert_eq!(preview["ok"].as_bool(), Some(true), "预览应成功：{preview}");
+    assert_eq!(preview["applied"].as_bool(), Some(false));
+    assert_eq!(preview["floorCount"].as_u64(), Some(3));
+    assert_eq!(preview["planID"].as_str(), Some("续章·茶馆夜谈"));
+    assert!(
+        preview["patchedFiles"]
+            .as_array()
+            .is_some_and(|arr| !arr.is_empty()),
+        "预览应列出待新增的续章开局方案文件"
+    );
+
+    let applied_raw = package::canonize_chat_jsonl(
+        &app_dir,
+        &world.id,
+        jsonl,
+        true,
+        Some("续章·茶馆夜谈".to_string()),
+    )
+    .expect("应用外部 .jsonl 合流失败");
+    let applied: Value = serde_json::from_str(&applied_raw).unwrap();
+    assert_eq!(applied["ok"].as_bool(), Some(true));
+    assert_eq!(applied["applied"].as_bool(), Some(true));
+
+    // 确认新开局方案文件已落盘且整库检查 0 错误
+    let plan_path = tmp
+        .0
+        .join("worlds")
+        .join(&world.id)
+        .join("files/世界书/历史/开局方案/续章·茶馆夜谈.yaml");
+    assert!(plan_path.exists(), "合流后的开局方案文件应落盘");
+    let files =
+        storage::read_world_files_dir(&tmp.0.join("worlds").join(&world.id).join("files")).unwrap();
+    let checked_raw = engine::check_worldbook(serde_json::to_string(&files).unwrap()).unwrap();
+    let checked: Value = serde_json::from_str(&checked_raw).unwrap();
+    assert_eq!(checked["summary"]["错误"].as_u64(), Some(0));
+}
+
+#[tokio::test]
+async fn test_dual_model_play_turn_growth_review_and_rollback() {
+    let tmp = TempGuard(temp_test_dir("dual-play"));
+    let app_dir = tmp.0.to_string_lossy().to_string();
+
+    let world = storage::create_sandbox_world(
+        &app_dir,
+        "潮汐灯塔".to_string(),
+        "位于冷海礁石上的古老灯塔镇。".to_string(),
+        "苏航".to_string(),
+        "潮水退去，灯塔的铜钟敲响第一下。".to_string(),
+    )
+    .expect("创建热生长世界失败");
+
+    // 启动本地 mock 双模型 SSE 服务器：
+    // 请求 1: 主力叙事模型（故意跨分片切开 3 字节汉字）
+    // 请求 2: 独立记账模型（无聊天历史，返回包含新增角色 + 新增地点 + 动态事件的 JSON）
+    // 请求 3: 最小连通性测试
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+
+    let server = tokio::spawn(async move {
+        // 1. 叙事流式请求
+        {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let req_body = read_http_request_body(&mut socket).await;
+            assert!(req_body.contains("<协议>"), "叙事上下文应含协议标签");
+
+            let head =
+                "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n";
+            socket.write_all(head.as_bytes()).await.unwrap();
+
+            // 故意拆开 3 字节汉字 "灯" ([0xE7, 0x81, 0xAF]) 跨 TCP 分片发送
+            let full_frame = "data: {\"choices\":[{\"delta\":{\"content\":\"次日清晨，守灯人阿澄在石阶旁迎上前来，递出一盏黄铜提灯。\"}}]}\n\n";
+            let bytes = full_frame.as_bytes();
+            let split_at = full_frame.find('灯').unwrap() + 1;
+            socket.write_all(&bytes[..split_at]).await.unwrap();
+            socket.flush().await.unwrap();
+            tokio::time::sleep(Duration::from_millis(10)).await;
+            socket.write_all(&bytes[split_at..]).await.unwrap();
+            socket.write_all(b"data: [DONE]\n\n").await.unwrap();
+            socket.flush().await.unwrap();
+        }
+
+        // 2. 独立记账请求
+        {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let req_body = read_http_request_body(&mut socket).await;
+            let parsed_req: Value = serde_json::from_str(&req_body).unwrap();
+            assert!(
+                parsed_req.get("response_format").is_none(),
+                "默认 PromptJson 模式不应发送 response_format"
+            );
+            assert!(req_body.contains("守灯人阿澄"));
+
+            let keep_payload = json!({
+                "时间": { "方式": "写日期", "日期": "纪元0001年01月02日", "事件ID": "" },
+                "地点": { "地标": "灯塔石阶", "场景": "塔门前" },
+                "在场": ["阿澄"],
+                "发生的事件": [],
+                "新情况": [
+                    {
+                        "事件ID": "初遇守灯人",
+                        "摘要": "玩家次日清晨登上灯塔石阶并结识守灯人阿澄。",
+                        "实际参与者": ["玩家", "阿澄"],
+                        "结束事件串": "",
+                        "关键词": ["灯塔", "阿澄"],
+                        "变化": []
+                    }
+                ],
+                "动态伏笔": [],
+                "世界扩展": {
+                    "新增地点": [
+                        {
+                            "id": "灯塔石阶",
+                            "名称": "灯塔石阶",
+                            "类型": "场所",
+                            "概况": "通往灯塔顶层的石砌阶梯。"
+                        }
+                    ],
+                    "新增势力": [],
+                    "新增装备": [],
+                    "新增角色": [
+                        {
+                            "id": "阿澄",
+                            "显示名": "守灯人阿澄",
+                            "性别": "女",
+                            "种族": "人类",
+                            "出身": "世代看守潮汐灯塔的孤僻守灯人。",
+                            "核心身份": ["守灯人"]
+                        }
+                    ]
+                }
+            });
+            let content_escaped = serde_json::to_string(&keep_payload.to_string()).unwrap();
+            let sse = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\ndata: {{\"choices\":[{{\"delta\":{{\"content\":{content_escaped}}},\"finish_reason\":\"stop\"}}]}}\n\ndata: [DONE]\n\n"
+            );
+            socket.write_all(sse.as_bytes()).await.unwrap();
+            socket.flush().await.unwrap();
+        }
+
+        // 3. 连通性测试请求
+        {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let _ = read_http_request_body(&mut socket).await;
+            let sse = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\ndata: {\"choices\":[{\"delta\":{\"content\":\"OK\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n";
+            socket.write_all(sse.as_bytes()).await.unwrap();
+            socket.flush().await.unwrap();
+        }
+    });
+
+    // Step 1: 组装确定性上下文并流式生成叙事
+    let player_input = "我沿着湿滑的石阶走向灯塔大门。".to_string();
+    let ctx_raw = storage::prepare_turn_context(&app_dir, &world.id, player_input.clone())
+        .expect("组装上下文失败");
+    let ctx: Value = serde_json::from_str(&ctx_raw).unwrap();
+    let rendered_ctx = ctx["rendered"].as_str().unwrap().to_string();
+
+    let mut narration = String::new();
+    stream_chat_completion(
+        LlmStreamRequest {
+            request_id: "dual-narr-1".to_string(),
+            endpoint_url: format!("http://{addr}/v1"),
+            api_key: "sk-secret-key-do-not-leak".to_string(),
+            model: "narrator-model".to_string(),
+            messages: vec![
+                LlmMessage {
+                    role: "system".to_string(),
+                    content: rendered_ctx,
+                },
+                LlmMessage {
+                    role: "user".to_string(),
+                    content: player_input.clone(),
+                },
+            ],
+            temperature: Some(0.8),
+            max_tokens: Some(512),
+            response_mode: LlmResponseMode::Text,
+            json_schema_name: None,
+            json_schema_json: None,
+            extra_headers: vec![],
+        },
+        |ev| {
+            if ev.kind == LlmStreamEventKind::Delta {
+                narration.push_str(&ev.delta);
+            }
+            Ok(())
+        },
+    )
+    .await
+    .expect("叙事流式生成失败");
+    assert_eq!(
+        narration,
+        "次日清晨，守灯人阿澄在石阶旁迎上前来，递出一盏黄铜提灯。"
+    );
+    assert!(!narration.contains('\u{FFFD}'));
+
+    // Step 2: 独立记账模型（不带历史）生成结构化 JSON
+    let keeper_raw = storage::prepare_bookkeeper_prompt(
+        &app_dir,
+        &world.id,
+        player_input.clone(),
+        narration.clone(),
+    )
+    .expect("构建记账提示词失败");
+    let keeper: Value = serde_json::from_str(&keeper_raw).unwrap();
+
+    let mut keep_json_text = String::new();
+    stream_chat_completion(
+        LlmStreamRequest {
+            request_id: "dual-keep-1".to_string(),
+            endpoint_url: format!("http://{addr}/v1"),
+            api_key: "sk-keeper-key".to_string(),
+            model: "bookkeeper-mini".to_string(),
+            messages: vec![
+                LlmMessage {
+                    role: "system".to_string(),
+                    content: keeper["system"].as_str().unwrap().to_string(),
+                },
+                LlmMessage {
+                    role: "user".to_string(),
+                    content: keeper["user"].as_str().unwrap().to_string(),
+                },
+            ],
+            temperature: Some(0.0),
+            max_tokens: Some(1024),
+            response_mode: LlmResponseMode::PromptJson,
+            json_schema_name: Some("bookkeeper".to_string()),
+            json_schema_json: Some(keeper["schema"].to_string()),
+            extra_headers: vec![],
+        },
+        |ev| {
+            if ev.kind == LlmStreamEventKind::Delta {
+                keep_json_text.push_str(&ev.delta);
+            }
+            Ok(())
+        },
+    )
+    .await
+    .expect("独立记账流式请求失败");
+
+    // Step 3: 提交回合并核验热生长收件箱角标卡片（角色 + 地点 + 动态事件）
+    let commit_raw = storage::commit_turn(
+        &app_dir,
+        &world.id,
+        player_input,
+        narration.clone(),
+        keep_json_text,
+        false,
+    )
+    .expect("提交回合失败");
+    let commit: Value = serde_json::from_str(&commit_raw).unwrap();
+    assert_eq!(commit["meta"]["current_floor"].as_u64(), Some(1));
+    let inbox = commit["new_growth_items"].as_array().unwrap();
+    assert_eq!(
+        inbox.len(),
+        3,
+        "应生成 角色+地点+事件 共 3 张热生长审阅卡片"
+    );
+
+    let role_item_id = inbox
+        .iter()
+        .find(|i| i["kind"].as_str() == Some("role"))
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let loc_item_id = inbox
+        .iter()
+        .find(|i| i["kind"].as_str() == Some("location"))
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let ev_item_id = inbox
+        .iter()
+        .find(|i| i["kind"].as_str() == Some("event"))
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    // 3a. 接受动态事件卡片
+    let after_accept: Value = serde_json::from_str(
+        &storage::resolve_growth_item(
+            &app_dir,
+            &world.id,
+            ev_item_id,
+            "accept".to_string(),
+            String::new(),
+        )
+        .expect("接受卡片失败"),
+    )
+    .unwrap();
+    assert_eq!(
+        after_accept["meta"]["pending_growth_count"].as_u64(),
+        Some(2)
+    );
+
+    // 3b. 轻改地点卡片（修改名称与概况并校验世界书 0 错误）
+    let after_edit: Value = serde_json::from_str(
+        &storage::resolve_growth_item(
+            &app_dir,
+            &world.id,
+            loc_item_id,
+            "edit".to_string(),
+            json!({
+                "title": "灯塔海雾石阶",
+                "summary": "潮湿石阶盘旋直抵灯塔铜门。"
+            })
+            .to_string(),
+        )
+        .expect("轻改地点卡片失败"),
+    )
+    .unwrap();
+    assert_eq!(after_edit["meta"]["pending_growth_count"].as_u64(), Some(1));
+    let loc_yaml = fs::read_to_string(
+        tmp.0
+            .join("worlds")
+            .join(&world.id)
+            .join("files/世界书/地点/灯塔石阶.txt"),
+    )
+    .unwrap();
+    assert!(loc_yaml.contains("灯塔海雾石阶"));
+
+    // 3c. 丢弃新增角色卡片（移除角色文件与状态条目，保留主叙事与其余有效变更）
+    let after_discard: Value = serde_json::from_str(
+        &storage::resolve_growth_item(
+            &app_dir,
+            &world.id,
+            role_item_id,
+            "discard".to_string(),
+            String::new(),
+        )
+        .expect("丢弃角色卡片失败"),
+    )
+    .unwrap();
+    assert_eq!(
+        after_discard["meta"]["pending_growth_count"].as_u64(),
+        Some(0)
+    );
+    assert!(
+        !tmp.0
+            .join("worlds")
+            .join(&world.id)
+            .join("files/世界书/角色/阿澄/角色组.yaml")
+            .exists(),
+        "丢弃后应删除该角色新增文件"
+    );
+    assert_eq!(
+        after_discard["save"]["floors"][1]["narration"].as_str(),
+        Some(narration.as_str()),
+        "丢弃热生长条目后必须保留主叙事正文"
+    );
+
+    // Step 4: 回退一楼至第 0 楼，验证文件与状态干净还原
+    let after_rollback: Value = serde_json::from_str(
+        &storage::rollback_turn(&app_dir, &world.id, 0).expect("回退至 0 楼失败"),
+    )
+    .unwrap();
+    assert_eq!(after_rollback["meta"]["current_floor"].as_u64(), Some(0));
+    assert_eq!(
+        after_rollback["save"]["floors"].as_array().unwrap().len(),
+        1
+    );
+    assert!(
+        !tmp.0
+            .join("worlds")
+            .join(&world.id)
+            .join("files/世界书/地点/灯塔石阶.txt")
+            .exists(),
+        "回退至 0 楼后新增地点文件应被移除"
+    );
+
+    // Step 5: 最小连通性测试
+    let ping = test_connection(
+        format!("http://{addr}/v1"),
+        "sk-test-secret".to_string(),
+        "mock-model".to_string(),
+    )
+    .await;
+    assert!(ping.ok, "连通性测试应成功：{ping:?}");
+    assert_eq!(ping.preview, "OK");
+
+    server.await.unwrap();
+}

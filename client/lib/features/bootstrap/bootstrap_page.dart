@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../bridge/ygg_bridge.dart';
 import '../../l10n/app_localizations.dart';
 import '../../theme/ygg_tokens.dart';
+import '../../theme/ygg_widgets.dart';
 
 /// 第 1 波底座自检诊断页：
 /// 呈现「温润编辑部 / 现代书卷风」明暗双主题视觉质感，并真实连通 FRB → QuickJS 内核。
@@ -381,46 +382,34 @@ class _BootstrapPageState extends State<BootstrapPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    Text(
-                      l10n.selfCheckSectionTitle,
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
-                    const SizedBox(height: YggSpacing.xs + 2),
-                    Text(
-                      l10n.selfCheckSectionLead,
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
-                  ],
-                ),
+          YggResponsiveCardHeader(
+            title: Text(
+              l10n.selfCheckSectionTitle,
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            subtitle: Text(
+              l10n.selfCheckSectionLead,
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            trailing: FilledButton.icon(
+              key: const Key('run-self-check-button'),
+              onPressed: _runningSelfCheck ? null : _runSelfCheck,
+              icon: _runningSelfCheck
+                  ? SizedBox(
+                      width: 14,
+                      height: 14,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Theme.of(context).colorScheme.onPrimary,
+                      ),
+                    )
+                  : const Icon(Icons.play_arrow_rounded, size: 18),
+              label: Text(
+                _runningSelfCheck
+                    ? l10n.selfCheckRunningAction
+                    : l10n.selfCheckRunAction,
               ),
-              const SizedBox(width: YggSpacing.md),
-              FilledButton.icon(
-                key: const Key('run-self-check-button'),
-                onPressed: _runningSelfCheck ? null : _runSelfCheck,
-                icon: _runningSelfCheck
-                    ? SizedBox(
-                        width: 14,
-                        height: 14,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: Theme.of(context).colorScheme.onPrimary,
-                        ),
-                      )
-                    : const Icon(Icons.play_arrow_rounded, size: 18),
-                label: Text(
-                  _runningSelfCheck
-                      ? l10n.selfCheckRunningAction
-                      : l10n.selfCheckRunAction,
-                ),
-              ),
-            ],
+            ),
           ),
           const SizedBox(height: YggSpacing.md),
           const Divider(),

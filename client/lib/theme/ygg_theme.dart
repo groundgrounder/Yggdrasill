@@ -5,9 +5,19 @@ import 'ygg_tokens.dart';
 /// 构建「温润编辑部 / 现代书卷风」明暗双主题。
 /// 显式装配 ColorScheme 与组件皮肤，彻底关闭默认 Material 3 紫灰底色与厚重阴影。
 abstract final class YggTheme {
-  static ThemeData light() => _build(Brightness.light, YggThemeTokens.paperLight);
+  static ThemeData light({YggReadingTypography? reading}) => _build(
+    Brightness.light,
+    reading != null
+        ? YggThemeTokens.paperLight.copyWith(reading: reading)
+        : YggThemeTokens.paperLight,
+  );
 
-  static ThemeData dark() => _build(Brightness.dark, YggThemeTokens.charcoalDark);
+  static ThemeData dark({YggReadingTypography? reading}) => _build(
+    Brightness.dark,
+    reading != null
+        ? YggThemeTokens.charcoalDark.copyWith(reading: reading)
+        : YggThemeTokens.charcoalDark,
+  );
 
   static ThemeData _build(Brightness brightness, YggThemeTokens tokens) {
     final isDark = brightness == Brightness.dark;
