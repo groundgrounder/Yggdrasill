@@ -1,0 +1,88 @@
+{
+  "@@locale": "zh",
+  "appTitle": "Yggdrasill · 世界树",
+  "bootstrapSubtitle": "v1.0.0 原生引擎底座诊断台",
+  "bootstrapEditionBadge": "底座贯通",
+  "themeSwitchToDark": "切换深炭暗色",
+  "themeSwitchToLight": "切换暖纸亮色",
+  "themeLabelLight": "暖纸亮色",
+  "themeLabelDark": "深炭暗色",
+  "engineCardTitle": "内核与运行时状态",
+  "engineCardSubtitle": "单源纯 JS 内核经 Rust QuickJS 原样加载",
+  "engineStatusReady": "QuickJS 已就绪",
+  "engineStatusLoading": "正在唤醒 Rust 内核…",
+  "engineStatusError": "内核加载异常",
+  "engineMetricVersion": "内核版本",
+  "engineMetricRuntime": "运行时",
+  "engineMetricRuntimeValue": "Rust · rquickjs + rustls",
+  "engineMetricBundleSize": "内嵌产物体积",
+  "engineMetricFingerprint": "纯 JS 产物指纹",
+  "engineRetryAction": "重新读取状态",
+  "selfCheckSectionTitle": "端到端链路自检",
+  "selfCheckSectionLead": "点击下方按钮，将经由 Dart → Rust (FRB) → QuickJS (core/pure.mjs) 依次执行沙盒世界开局、上下文确定性构建与世界书全量检查。",
+  "selfCheckRunAction": "运行一键自检",
+  "selfCheckRunningAction": "自检执行中…",
+  "selfCheckEmptyTitle": "尚未运行端到端自检",
+  "selfCheckEmptyBody": "运行后将展示各阶段确定性耗时、世界书校验计数与上下文渲染预览。",
+  "selfCheckErrorTitle": "自检执行未通过",
+  "selfCheckSummaryPassed": "链路自检全部通过",
+  "selfCheckDurationMs": "{ms} ms",
+  "@selfCheckDurationMs": {
+    "placeholders": {
+      "ms": {
+        "type": "int"
+      }
+    }
+  },
+  "selfCheckStepSandbox": "1. 沙盒世界开局",
+  "selfCheckStepContext": "2. 上下文确定性构建",
+  "selfCheckStepCheck": "3. 世界书规范检查",
+  "selfCheckSandboxDetail": "初始楼层 #{floor} · 文件 {fileCount} 份 · 当前时间 {currentTime}",
+  "@selfCheckSandboxDetail": {
+    "placeholders": {
+      "floor": {
+        "type": "int"
+      },
+      "fileCount": {
+        "type": "int"
+      },
+      "currentTime": {
+        "type": "String"
+      }
+    }
+  },
+  "selfCheckContextDetail": "渲染 {charCount} 字符 · 协议与世界状态标签齐备",
+  "@selfCheckContextDetail": {
+    "placeholders": {
+      "charCount": {
+        "type": "int"
+      }
+    }
+  },
+  "selfCheckCheckDetail": "{errorCount} 错误 · {hintCount} 提示 · 检查 {fileCount} 个文件",
+  "@selfCheckCheckDetail": {
+    "placeholders": {
+      "errorCount": {
+        "type": "int"
+      },
+      "hintCount": {
+        "type": "int"
+      },
+      "fileCount": {
+        "type": "int"
+      }
+    }
+  },
+  "selfCheckPreviewTitle": "上下文渲染节选",
+  "readingSampleTitle": "编辑部排版基准",
+  "readingSampleBody": "长篇交互叙事应当像翻阅一本装帧克制的精印小说：纸面柔和而不刺眼，行距舒展而有呼吸感，所有世界状态的推演与核对都在幕后静默完成。",
+  "readingSampleMeta": "行高 1.75 · 纸面暖底 · 1px 细线层级 · 零厚重阴影",
+  "bundleBytesFormat": "{kb} KiB",
+  "@bundleBytesFormat": {
+    "placeholders": {
+      "kb": {
+        "type": "String"
+      }
+    }
+  }
+}

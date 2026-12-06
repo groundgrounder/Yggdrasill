@@ -1,0 +1,260 @@
+use std::sync::{mpsc, OnceLock};
+use std::thread;
+
+use rquickjs::{CatchResultExt, Context, Function, Runtime};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+
+pub const EMBEDDED_PURE_JS: &str = include_str!("../../assets/ygg_pure.generated.js");
+pub const EMBEDDED_DEFAULTS_JSON: &str = include_str!("../../assets/ygg_defaults.generated.json");
+
+const QUICKJS_THREAD_STACK_BYTES: usize = 16 * 1024 * 1024;
+const QUICKJS_MAX_STACK_BYTES: usize = 8 * 1024 * 1024;
+const QUICKJS_MEMORY_LIMIT_BYTES: usize = 256 * 1024 * 1024;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EngineInfo {
+    pub engine_version: String,
+    pub bundle_sha256: String,
+    pub bundle_bytes: u64,
+    pub quickjs_ready: bool,
+}
+
+enum WorkerRequest {
+    Info {
+        reply: mpsc::Sender<Result<EngineInfo, String>>,
+    },
+    Invoke {
+        method: String,
+        args: Vec<String>,
+        reply: mpsc::Sender<Result<String, String>>,
+    },
+}
+
+struct EngineHandle {
+    tx: mpsc::Sender<WorkerRequest>,
+}
+
+static ENGINE_HANDLE: OnceLock<Result<EngineHandle, String>> = OnceLock::new();
+static BUNDLE_SHA256: OnceLock<String> = OnceLock::new();
+
+pub fn bundle_sha256_hex() -> String {
+    BUNDLE_SHA256
+        .get_or_init(|| {
+            let mut hasher = Sha256::new();
+            hasher.update(EMBEDDED_PURE_JS.as_bytes());
+            let digest = hasher.finalize();
+            let mut hex = String::with_capacity(digest.len() * 2);
+            for byte in digest {
+                use std::fmt::Write;
+                let _ = write!(&mut hex, "{byte:02x}");
+            }
+            hex
+        })
+        .clone()
+}
+
+fn spawn_worker() -> Result<EngineHandle, String> {
+    let (tx, rx) = mpsc::channel::<WorkerRequest>();
+    let (ready_tx, ready_rx) = mpsc::channel::<Result<(), String>>();
+
+    thread::Builder::new()
+        .name("ygg-quickjs-worker".to_string())
+        .stack_size(QUICKJS_THREAD_STACK_BYTES)
+        .spawn(move || {
+            let runtime = match Runtime::new() {
+                Ok(rt) => rt,
+                Err(err) => {
+                    let _ = ready_tx.send(Err(format!("QuickJS Runtime 初始化失败：{err}")));
+                    return;
+                }
+            };
+            runtime.set_max_stack_size(QUICKJS_MAX_STACK_BYTES);
+            runtime.set_memory_limit(QUICKJS_MEMORY_LIMIT_BYTES);
+
+            let context = match Context::full(&runtime) {
+                Ok(ctx) => ctx,
+                Err(err) => {
+                    let _ = ready_tx.send(Err(format!("QuickJS Context 初始化失败：{err}")));
+                    return;
+                }
+            };
+
+            let init_res: Result<String, String> = context.with(|ctx| {
+                let globals = ctx.globals();
+                globals
+                    .set("__YGG_DEFAULTS_RAW__", EMBEDDED_DEFAULTS_JSON)
+                    .map_err(|e| format!("注入默认资产字符串失败：{e}"))?;
+                ctx.eval::<(), _>(
+                    "globalThis.__YGG_DEFAULTS__ = JSON.parse(globalThis.__YGG_DEFAULTS_RAW__); delete globalThis.__YGG_DEFAULTS_RAW__;",
+                )
+                .catch(&ctx)
+                .map_err(|e| format!("解析默认资产 JSON 失败：{e}"))?;
+
+                ctx.eval::<(), _>(EMBEDDED_PURE_JS)
+                    .catch(&ctx)
+                    .map_err(|e| format!("加载 ygg_pure.generated.js 失败：{e}"))?;
+
+                let version: String = ctx
+                    .eval("String(globalThis.__ygg?.version ?? '')")
+                    .catch(&ctx)
+                    .map_err(|e| format!("读取 __ygg.version 失败：{e}"))?;
+                if version.is_empty() {
+                    return Err("未检测到 globalThis.__ygg.version".to_string());
+                }
+                Ok(version)
+            });
+
+            let engine_version = match init_res {
+                Ok(v) => {
+                    let _ = ready_tx.send(Ok(()));
+                    v
+                }
+                Err(err) => {
+                    let _ = ready_tx.send(Err(err));
+                    return;
+                }
+            };
+
+            let bundle_sha256 = bundle_sha256_hex();
+            let bundle_bytes = EMBEDDED_PURE_JS.len() as u64;
+
+            while let Ok(req) = rx.recv() {
+                match req {
+                    WorkerRequest::Info { reply } => {
+                        let _ = reply.send(Ok(EngineInfo {
+                            engine_version: engine_version.clone(),
+                            bundle_sha256: bundle_sha256.clone(),
+                            bundle_bytes,
+                            quickjs_ready: true,
+                        }));
+                    }
+                    WorkerRequest::Invoke {
+                        method,
+                        args,
+                        reply,
+                    } => {
+                        let res = run_js_invoke(&context, &method, &args);
+                        let _ = reply.send(res);
+                    }
+                }
+            }
+        })
+        .map_err(|e| format!("创建 QuickJS 工作线程失败：{e}"))?;
+
+    match ready_rx.recv() {
+        Ok(Ok(())) => Ok(EngineHandle { tx }),
+        Ok(Err(err)) => Err(err),
+        Err(err) => Err(format!("等待 QuickJS 工作线程就绪失败：{err}")),
+    }
+}
+
+fn run_js_invoke(context: &Context, method: &str, args: &[String]) -> Result<String, String> {
+    let args_json = serde_json::to_string(args).map_err(|e| format!("序列化调用参数失败：{e}"))?;
+
+    context.with(|ctx| {
+        let invoke_fn: Function = ctx
+            .eval("(function(m, raw) { globalThis.__ygg.invoke(m, JSON.parse(raw)); })")
+            .catch(&ctx)
+            .map_err(|e| format!("获取调用包装器失败：{e}"))?;
+        invoke_fn
+            .call::<_, ()>((method, args_json))
+            .catch(&ctx)
+            .map_err(|e| format!("触发引擎方法 {method} 失败：{e}"))?;
+
+        ctx.drain_jobs()
+            .map_err(|e| format!("QuickJS 微任务执行异常（{method}）：{e:?}"))?;
+
+        let pending: bool = ctx
+            .eval("Boolean(globalThis.__ygg_pending)")
+            .catch(&ctx)
+            .map_err(|e| format!("检查异步状态失败：{e}"))?;
+        if pending {
+            return Err(format!("引擎方法 {method} 未在微任务队列内完成"));
+        }
+        let err_msg: Option<String> = ctx
+            .eval("globalThis.__ygg_error ?? null")
+            .catch(&ctx)
+            .map_err(|e| format!("读取错误状态失败：{e}"))?;
+        let result: Option<String> = ctx
+            .eval("globalThis.__ygg_result ?? null")
+            .catch(&ctx)
+            .map_err(|e| format!("读取调用结果失败：{e}"))?;
+        let _ = ctx.eval::<(), _>(
+            "globalThis.__ygg_result = null; globalThis.__ygg_error = null; globalThis.__ygg_pending = false;",
+        );
+        if let Some(message) = err_msg {
+            return Err(message);
+        }
+        result.ok_or_else(|| format!("引擎方法 {method} 返回空结果"))
+    })
+}
+
+fn handle() -> Result<&'static EngineHandle, String> {
+    match ENGINE_HANDLE.get_or_init(spawn_worker) {
+        Ok(h) => Ok(h),
+        Err(err) => Err(err.clone()),
+    }
+}
+
+pub fn engine_info() -> Result<EngineInfo, String> {
+    let (reply_tx, reply_rx) = mpsc::channel();
+    handle()?
+        .tx
+        .send(WorkerRequest::Info { reply: reply_tx })
+        .map_err(|e| format!("发送引擎信息请求失败：{e}"))?;
+    reply_rx
+        .recv()
+        .map_err(|e| format!("接收引擎信息响应失败：{e}"))?
+}
+
+fn invoke(method: &str, args: Vec<String>) -> Result<String, String> {
+    let (reply_tx, reply_rx) = mpsc::channel();
+    handle()?
+        .tx
+        .send(WorkerRequest::Invoke {
+            method: method.to_string(),
+            args,
+            reply: reply_tx,
+        })
+        .map_err(|e| format!("发送引擎调用请求失败：{e}"))?;
+    reply_rx
+        .recv()
+        .map_err(|e| format!("接收引擎调用响应失败：{e}"))?
+}
+
+pub fn check_worldbook(files_json: String) -> Result<String, String> {
+    invoke("checkWorldbook", vec![files_json])
+}
+
+pub fn compile_and_route(
+    files_json: String,
+    state_json: String,
+    input_text: String,
+    options_json: String,
+) -> Result<String, String> {
+    invoke(
+        "compileAndRoute",
+        vec![files_json, state_json, input_text, options_json],
+    )
+}
+
+pub fn play_init_sandbox(options_json: String) -> Result<String, String> {
+    invoke("playInitSandbox", vec![options_json])
+}
+
+pub fn play_init_card(files_json: String, options_json: String) -> Result<String, String> {
+    invoke("playInitCard", vec![files_json, options_json])
+}
+
+pub fn play_build_context(payload_json: String) -> Result<String, String> {
+    invoke("playBuildContext", vec![payload_json])
+}
+
+pub fn play_build_bookkeeper_prompt(payload_json: String) -> Result<String, String> {
+    invoke("playBuildBookkeeperPrompt", vec![payload_json])
+}
+
+pub fn play_commit_turn(payload_json: String) -> Result<String, String> {
+    invoke("playCommitTurn", vec![payload_json])
+}

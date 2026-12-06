@@ -18,3 +18,20 @@ app/src-tauri/gen/
 # 纯静态网页体验版构建期产物与缓存，只留本地。
 app/public-web/
 app/dist-web/
+
+# v1.0.0 Flutter + Rust 客户端构建期派生产物与缓存，只留本地。
+client/rust/assets/*.generated.*
+client/rust/target/
+client/build/
+client/.dart_tool/
+client/.flutter-plugins
+client/.flutter-plugins-dependencies
+client/rust_builder/cargokit/build_tool/.dart_tool/
+client/android/local.properties
+client/android/.gradle/
+client/macos/Pods/
+client/ios/Pods/
+client/linux/flutter/ephemeral/
+client/windows/flutter/ephemeral/
+client/macos/Flutter/ephemeral/
+client/ios/Flutter/ephemeral/
