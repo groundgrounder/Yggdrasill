@@ -657,5 +657,287 @@
         "type": "String"
       }
     }
+  },
+
+  "libraryDesktopIdeSectionTitle": "桌面创作工作台",
+  "libraryDesktopIdeSectionLead": "直接打开或新建本地世界书项目目录，与 CLI、Git 及外部工具实时互通",
+  "libraryActionOpenLocalProject": "打开本地项目",
+  "libraryActionNewLocalProject": "新建本地项目",
+  "libraryRecentLocalProjectsTitle": "最近打开的本地项目",
+  "libraryRecentLocalFileCount": "{count} 个文件",
+  "@libraryRecentLocalFileCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "libraryMenuOpenInIde": "在 IDE 中打开",
+  "libraryNewLocalDialogTitle": "新建本地世界书项目",
+  "libraryNewLocalDirLabel": "目标项目目录路径",
+  "libraryNewLocalDirHint": "选择空目录或输入新建文件夹路径",
+  "libraryNewLocalPickDir": "选择目录",
+  "libraryNewLocalTitleLabel": "项目名称",
+  "libraryNewLocalTitleHint": "例如：青岚纪事",
+  "libraryNewLocalCreateAction": "初始化并进入 IDE",
+  "libraryOpenLocalDialogTitle": "选择世界书项目目录",
+
+  "ideBackToLibrary": "返回世界书架",
+  "ideToggleExplorer": "折叠或展开资源管理器",
+  "ideToggleBottomPanel": "折叠或展开底部面板",
+  "ideSearchBoxPlaceholder": "跳转文件、实体或命令…",
+  "ideSearchShortcutHint": "Ctrl+P",
+  "ideStatusCapsule": "{errors} 错误 · {hints} 提示",
+  "@ideStatusCapsule": {
+    "placeholders": {
+      "errors": {
+        "type": "int"
+      },
+      "hints": {
+        "type": "int"
+      }
+    }
+  },
+  "ideStatusClean": "0 错误 · {hints} 提示",
+  "@ideStatusClean": {
+    "placeholders": {
+      "hints": {
+        "type": "int"
+      }
+    }
+  },
+  "ideToolsMenuTooltip": "规范工具与打包",
+  "ideToolInspectNow": "重新全量检查",
+  "ideToolNewEntity": "新建规范实体…",
+  "ideToolFormatPreview": "全库格式化预览",
+  "ideToolMigratePreview": "档案分层迁移预览",
+  "ideToolImportCard": "导入旧卡至当前目录…",
+  "ideToolExportPng": "导出 .png 成品卡",
+  "ideToolExportZip": "导出 .zip 世界包",
+  "ideReserved4bTooltip": "可视化画布与内置终端预留区",
+  "ideUnsavedCountBadge": "{count} 项未保存",
+  "@ideUnsavedCountBadge": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+
+  "ideExplorerTitle": "资源管理器",
+  "ideExplorerFilterHint": "筛选文件路径…",
+  "ideExplorerNewEntityTooltip": "新建规范实体",
+  "ideExplorerRefreshTooltip": "重新扫描磁盘",
+  "ideExplorerSectionWorldbook": "世界书",
+  "ideExplorerSectionFace": "卡面配置",
+  "ideExplorerSectionAppearance": "外观主题",
+  "ideExplorerSectionNovel": "小说稿件",
+  "ideExplorerSectionConfig": "运行配置",
+  "ideExplorerEmptyFilter": "未找到匹配的文件",
+  "ideExplorerMenuNewHere": "新建规范实体",
+  "ideExplorerMenuRename": "重命名",
+  "ideExplorerMenuDelete": "删除文件",
+  "ideExplorerMenuDiff": "查看改动 Diff",
+
+  "ideEmptyStageTitle": "从左侧打开文件，或按 ⌘P / Ctrl+P 语义跳转",
+  "ideEmptyStageBody": "纯 Dart 原生 Yggdrasill YAML 编辑器，支持温润语法高亮、块折叠、实体引用自动补全、F12 跳转定义、结构化表单双切与实时规范诊断。",
+  "ideViewYaml": "YAML 源码",
+  "ideViewForm": "结构化表单",
+  "ideViewDiff": "Diff 对比",
+  "ideActionSoftWrap": "软换行",
+  "ideActionFormatFile": "格式化",
+  "ideActionSave": "保存",
+  "ideActionSaved": "已保存",
+  "ideActionAutocomplete": "引用补全",
+  "ideActionGotoDef": "跳转定义",
+  "ideExternalChangeBanner": "磁盘文件已被外部工具更新",
+  "ideExternalReload": "重新加载",
+  "ideExternalKeep": "保留当前编辑",
+  "ideExternalViewDiff": "查看 Diff",
+  "ideFoldLinesIndicator": "已折叠 {count} 行",
+  "@ideFoldLinesIndicator": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ideAutocompleteTitle": "实体引用补全",
+  "ideAutocompleteEmpty": "暂无匹配实体",
+  "ideGotoDefNotFound": "未在符号表中找到「{token}」的定义",
+  "@ideGotoDefNotFound": {
+    "placeholders": {
+      "token": {
+        "type": "String"
+      }
+    }
+  },
+
+  "ideFormExtraFieldsNotice": "已无损保留 {count} 项扩展字段及文档头部注释，修改并回写 YAML 绝不丢失。",
+  "@ideFormExtraFieldsNotice": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ideFormUnsupportedTitle": "当前文件暂无法切换结构化表单",
+  "ideFormBackToYaml": "返回 YAML 源码修复",
+  "ideFormAddItem": "添加",
+  "ideFormPickRef": "选取实体",
+  "ideFormListItemHint": "输入新条目后按回车添加…",
+  "ideFormYamlBlockHint": "结构化 YAML 子块（保持标准 2 空格缩进）",
+
+  "ideDiffTitleDiskVsBuffer": "磁盘原稿 vs 当前编辑缓冲",
+  "ideDiffTitleToolPreview": "{tool} 变更预览：{path}",
+  "@ideDiffTitleToolPreview": {
+    "placeholders": {
+      "tool": {
+        "type": "String"
+      },
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "ideDiffLeftDisk": "磁盘原稿",
+  "ideDiffRightBuffer": "当前缓冲",
+  "ideDiffLeftBefore": "变更前",
+  "ideDiffRightAfter": "预览结果",
+  "ideDiffNoChanges": "两份文本完全一致，暂无差异。",
+  "ideDiffApplyChanges": "应用变更",
+  "ideDiffDiscardChanges": "放弃未保存改动",
+  "ideDiffStats": "+{added} / -{removed}",
+  "@ideDiffStats": {
+    "placeholders": {
+      "added": {
+        "type": "int"
+      },
+      "removed": {
+        "type": "int"
+      }
+    }
+  },
+
+  "ideTabDiagnostics": "诊断",
+  "ideTabToolOutput": "工具输出",
+  "ideDiagFilterAll": "全部",
+  "ideDiagFilterError": "错误",
+  "ideDiagFilterWarning": "警告",
+  "ideDiagFilterHint": "提示",
+  "ideDiagGroupByFile": "按文件",
+  "ideDiagGroupBySeverity": "按级别",
+  "ideDiagSearchHint": "筛选规则码或说明…",
+  "ideDiagEmpty": "当前筛选条件下零诊断，世界书规范状态良好。",
+  "ideDiagSendToTerminal": "发往终端",
+  "ideToolOutputEmpty": "尚未运行全库格式化或档案迁移任务，可从右上角「规范工具」发起预览。",
+  "ideToolFormatName": "全库规范格式化",
+  "ideToolMigrateName": "角色档案分层迁移",
+  "ideToolSummaryLine": "扫描 {scanned} 项 · 变更 {changed} 个文件 · 异常 {errors} 项",
+  "@ideToolSummaryLine": {
+    "placeholders": {
+      "scanned": {
+        "type": "int"
+      },
+      "changed": {
+        "type": "int"
+      },
+      "errors": {
+        "type": "int"
+      }
+    }
+  },
+  "ideToolApplyAll": "一键应用全部变更",
+  "ideToolAppliedBadge": "已应用落盘",
+  "ideToolClear": "清空",
+  "ideToolActionCreate": "新增",
+  "ideToolActionUpdate": "改写",
+  "ideToolActionDelete": "删除",
+
+  "idePaletteSearchHint": "输入文件名、实体名称或 > 命令…",
+  "idePaletteEmpty": "未找到匹配的文件、实体或命令",
+  "idePaletteKindFile": "文件",
+  "idePaletteKindCommand": "命令",
+  "idePaletteHintKeys": "↑↓ 导航 · Enter 跳转 · Esc 关闭",
+
+  "ideNewEntityDialogTitle": "新建规范实体",
+  "ideNewEntityKindLabel": "实体类型",
+  "ideNewEntityIdLabel": "实体 ID / 标识",
+  "ideNewEntityIdHint": "例如：青岚渡、苏青、春雨初至",
+  "ideNewEntityNameLabel": "展示名称（可选）",
+  "ideNewEntityLibraryLabel": "所属条目库",
+  "ideNewEntityGroupLabel": "所属角色组 ID",
+  "ideNewEntityCreateAction": "创建并打开",
+  "ideEntityKindEvent": "事件",
+  "ideEntityKindChain": "事件串",
+  "ideEntityKindGroup": "角色组",
+  "ideEntityKindProfile": "角色分期档案",
+  "ideEntityKindEntry": "条目",
+  "ideEntityKindWorldline": "世界线",
+  "ideEntityKindOpeningPlan": "开局方案",
+  "ideEntityKindFace": "卡面配置",
+
+  "ideRenameDialogTitle": "重命名文件",
+  "ideRenamePathLabel": "新相对路径",
+  "ideDeleteDialogTitle": "删除受管文件？",
+  "ideDeleteDialogBody": "将从本地项目目录永久移除「{path}」，此操作不可撤销。",
+  "@ideDeleteDialogBody": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "ideToastSaved": "已保存 {path}",
+  "@ideToastSaved": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "ideToastCreated": "已创建规范实体：{path}",
+  "@ideToastCreated": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "ideToastFormattedFile": "已按规范格式化当前文件",
+  "ideToastBatchApplied": "已原子落盘 {count} 项变更并重新检查",
+  "@ideToastBatchApplied": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ideToastImportedCard": "已拆包旧卡至当前目录（共 {count} 个文件）",
+  "@ideToastImportedCard": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ideToastExported": "已导出至 {path}（{kb} KiB）",
+  "@ideToastExported": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      },
+      "kb": {
+        "type": "String"
+      }
+    }
+  },
+  "ideToastOperationError": "操作失败：{detail}",
+  "@ideToastOperationError": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
   }
 }

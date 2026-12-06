@@ -359,3 +359,34 @@ pub fn build_play_to_novel_prompt(
         vec![files_json, play_session_json, options_json],
     )
 }
+
+pub fn ide_inspect_project(files_json: String, options_json: String) -> Result<String, String> {
+    invoke("ideInspectProject", vec![files_json, options_json])
+}
+
+pub fn ide_format_worldbook(files_json: String, options_json: String) -> Result<String, String> {
+    invoke("ideFormatWorldbook", vec![files_json, options_json])
+}
+
+pub fn ide_migrate_profiles(files_json: String, options_json: String) -> Result<String, String> {
+    invoke("ideMigrateProfiles", vec![files_json, options_json])
+}
+
+pub fn ide_create_entity_template(
+    entity_kind: String,
+    payload_json: String,
+) -> Result<String, String> {
+    invoke("ideCreateEntityTemplate", vec![entity_kind, payload_json])
+}
+
+pub fn ide_parse_entity_form(
+    file_path: String,
+    content: String,
+    options_json: String,
+) -> Result<String, String> {
+    invoke("ideParseEntityForm", vec![file_path, content, options_json])
+}
+
+pub fn ide_serialize_entity_form(file_path: String, form_json: String) -> Result<String, String> {
+    invoke("ideSerializeEntityForm", vec![file_path, form_json])
+}

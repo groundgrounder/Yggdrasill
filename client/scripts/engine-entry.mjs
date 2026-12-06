@@ -1,14 +1,27 @@
 // QuickJS 嵌入式桥接薄入口：单源导入 core/pure.mjs 与 adapter 纯静态模块，向宿主暴露纯 JSON 契约 API。
 import {
+  CHAIN_FIELDS,
+  CONFIRMATION_POLICIES,
   DEBUT_PREFIX,
+  DECLARATION_FILES,
   DEFAULT_PLAY_TEMPLATES,
   DEFAULT_SANDBOX_FILES,
+  EVENT_FIELDS,
   FIXED_ROOTS,
+  GROUP_FIELDS,
+  INITIALIZATION_MODES,
+  OPENING_OPTION_FIELDS,
+  OPENING_PLAN_FIELDS,
+  POSITION_FIELDS,
+  PROFILE_FIELDS,
+  TEXT_CONTAINERS,
+  WORLDLINE_FIELDS,
   analyzeEventTree,
   applyCommands,
   buildContinuationPatch,
   buildPlayBookkeeperPrompt,
   buildPlayContext,
+  buildReferenceIndex,
   checkWorldbookCore,
   commitPlayTurn,
   compileWorldbook,
@@ -19,19 +32,25 @@ import {
   exportPlayToCanon,
   extractChatSession,
   formatAsYaml,
+  formatWorldbookCore,
+  formatYamlText,
   groupDisplayName,
   initCardSession,
   initSandboxSession,
   inspectPlayCast,
   isValidId,
+  migrateWorldbookProfilesCore,
   parseYaml,
   previewContextCore,
   readSettings,
+  recognizeWorldbookFile,
   renderContext,
   resolveEffectiveProfile,
   resolveLocationChain,
   rollbackPlaySession,
   route,
+  sha256Hex,
+  stringifyYaml,
   summarizePlayState,
   whatIf,
 } from '../../core/pure.mjs';
@@ -131,6 +150,11 @@ const virtualPath = {
     const normalized = normalizeVirtualPath(value);
     const idx = normalized.lastIndexOf('/');
     return idx <= 0 ? '/' : normalized.slice(0, idx);
+  },
+  basename(value) {
+    const normalized = normalizeVirtualPath(value);
+    const idx = normalized.lastIndexOf('/');
+    return idx < 0 ? normalized : normalized.slice(idx + 1);
   },
   extname(value) {
     const text = String(value ?? '');
@@ -2021,7 +2045,7 @@ async function buildNovelPovContext(filesJson, anchorJson = '{}', draftContextJs
     excludedBranchEventCount: excludedBranchEvents.length,
     warnings,
     visibleFacts: {
-      worldline: resolvedWorldline ?? '主世界线',
+      worldline: resolvedWorldline ?? '',
       currentTime: resolvedTime,
       calendarPattern: calendar?.pattern ?? '',
       povMode: povGroupId ? 'pov' : 'omniscient',
@@ -2527,6 +2551,1202 @@ async function buildPlayToNovelPrompt(filesJson, playSessionJson, optionsJson = 
   });
 }
 
+// ---------- 第 4A 波：桌面世界树 IDE 语义桥接（100% 复用 core/pure.mjs） ----------
+
+function ideCodepointCompare(a, b) {
+  const sa = String(a ?? '');
+  const sb = String(b ?? '');
+  return sa < sb ? -1 : sa > sb ? 1 : 0;
+}
+
+function createWritableVirtualMount(filesInput, {includeFixedRoots = true} = {}) {
+  const base = createVirtualMount(filesInput, {includeFixedRoots});
+  const {table} = base;
+
+  const isVirtualDirectory = target => {
+    if (target === '/' || target === PROJECT_ROOT || target === WORLDBOOK_ROOT) return true;
+    if (includeFixedRoots && FIXED_ROOTS.some(fixed => target === `${WORLDBOOK_ROOT}/${fixed}`)) {
+      return true;
+    }
+    const prefix = `${target.replace(/\/$/u, '')}/`;
+    for (const key of table.keys()) {
+      if (key.startsWith(prefix)) return true;
+    }
+    return false;
+  };
+
+  const statImpl = async targetPath => {
+    const target = normalizeVirtualPath(targetPath);
+    if (table.has(target)) {
+      return {
+        isFile: () => true,
+        isDirectory: () => false,
+        isSymbolicLink: () => false,
+        mode: 0o644,
+      };
+    }
+    if (isVirtualDirectory(target)) {
+      return {
+        isFile: () => false,
+        isDirectory: () => true,
+        isSymbolicLink: () => false,
+        mode: 0o755,
+      };
+    }
+    throw makeEnoent(target);
+  };
+
+  const fs = {
+    ...base.fs,
+    stat: statImpl,
+    lstat: statImpl,
+    async writeFile(file, content) {
+      const target = normalizeVirtualPath(file);
+      const text = typeof content === 'string'
+        ? content
+        : new TextDecoder('utf-8').decode(content);
+      table.set(target, text);
+    },
+    async unlink(file) {
+      const target = normalizeVirtualPath(file);
+      if (!table.has(target)) throw makeEnoent(target);
+      table.delete(target);
+    },
+    async mkdir() {
+      // 内存目录按文件前缀隐式存在
+    },
+  };
+
+  return {...base, fs};
+}
+
+function toProjectRelPath(rawFile, normalizedFiles) {
+  const raw = String(rawFile ?? '').replace(/\\/gu, '/').replace(/^\/+/u, '');
+  if (!raw || raw === '.') return '';
+  if (normalizedFiles && Object.prototype.hasOwnProperty.call(normalizedFiles, raw)) {
+    return raw;
+  }
+  const prefixed = raw.startsWith('世界书/') ? raw : `世界书/${raw}`;
+  if (normalizedFiles && Object.prototype.hasOwnProperty.call(normalizedFiles, prefixed)) {
+    return prefixed;
+  }
+  if (raw === '卡面.yaml' || raw === 'yggdrasill.yaml' || raw.startsWith('世界书/')) {
+    return raw;
+  }
+  return prefixed;
+}
+
+function findBestLineForDiagnostic(content, message) {
+  if (typeof content !== 'string' || !content) return {line: 1, snippet: ''};
+  const lines = content.split(/\r?\n/u);
+  const text = String(message ?? '');
+
+  // 1. 显式行号提取（如 "at line 12", "第 12 行", "line 12"）
+  const explicitMatch = text.match(/(?:at\s+line|line|第)\s*(\d+)/iu);
+  if (explicitMatch) {
+    const parsed = Number.parseInt(explicitMatch[1], 10);
+    if (Number.isFinite(parsed) && parsed >= 1 && parsed <= lines.length) {
+      return {line: parsed, snippet: lines[parsed - 1].trim().slice(0, 120)};
+    }
+  }
+
+  // 2. 引号内字段名或实体 ID 匹配
+  const quoted = [];
+  for (const m of text.matchAll(/[“"'「]([^”"'」\r\n]{1,48})[”"'」]/gu)) {
+    if (m[1]) quoted.push(m[1]);
+  }
+  for (const token of quoted) {
+    for (let i = 0; i < lines.length; i++) {
+      if (lines[i].includes(token)) {
+        return {line: i + 1, snippet: lines[i].trim().slice(0, 120)};
+      }
+    }
+  }
+
+  // 3. 冒号前缀字段匹配（如 "触发时间：..."）
+  const prefixMatch = text.match(/^([\u4e00-\u9fa5A-Za-z0-9_.\-]+)\s*[：:]/u);
+  if (prefixMatch && prefixMatch[1]) {
+    const fieldName = prefixMatch[1].split('.')[0];
+    for (let i = 0; i < lines.length; i++) {
+      if (lines[i].includes(`${fieldName}:`) || lines[i].includes(`${fieldName}：`)) {
+        return {line: i + 1, snippet: lines[i].trim().slice(0, 120)};
+      }
+    }
+  }
+
+  return {line: 1, snippet: (lines[0] ?? '').trim().slice(0, 120)};
+}
+
+function findSymbolLine(content, symbolType, symbolId) {
+  if (typeof content !== 'string' || !content) return 1;
+  const lines = content.split(/\r?\n/u);
+  if (symbolType === '档案') {
+    const profId = String(symbolId ?? '').includes(':')
+      ? String(symbolId).split(':').slice(1).join(':')
+      : String(symbolId ?? '');
+    for (let i = 0; i < lines.length; i++) {
+      if (lines[i].includes('档案ID') && lines[i].includes(profId)) {
+        return i + 1;
+      }
+    }
+  }
+  if (symbolType === '剧情标记') {
+    const markKey = `${symbolId}:`;
+    for (let i = 0; i < lines.length; i++) {
+      if (lines[i].trimStart().startsWith(markKey)) return i + 1;
+    }
+  }
+  if (symbolType === '开局选项') {
+    const idx = Number.parseInt(String(symbolId ?? '1'), 10);
+    let seen = 0;
+    for (let i = 0; i < lines.length; i++) {
+      if (/^\s*-\s+/u.test(lines[i])) {
+        seen += 1;
+        if (seen === idx) return i + 1;
+      }
+    }
+  }
+  const preferredKeys = ['事件标题:', '事件ID:', '显示名:', '名称:', '地点ID:', '势力ID:', '装备ID:', '概述:'];
+  for (const key of preferredKeys) {
+    for (let i = 0; i < Math.min(lines.length, 20); i++) {
+      if (lines[i].trimStart().startsWith(key)) return i + 1;
+    }
+  }
+  return 1;
+}
+
+function computeWorldbookHash(normalizedFiles) {
+  const keys = Object.keys(normalizedFiles)
+    .filter(k => k.startsWith('世界书/'))
+    .sort(ideCodepointCompare);
+  const encoder = new TextEncoder();
+  const parts = keys.map(k => `${k}\0${normalizedFiles[k]}\0`);
+  return sha256Hex(encoder.encode(parts.join('\n')));
+}
+
+function mapDiagnosticSeverity(level) {
+  if (level === '错误' || level === 'error') return 'error';
+  if (level === '警告' || level === 'warning') return 'warning';
+  return 'hint';
+}
+
+/**
+ * 全量 IDE 项目语义巡检：
+ * - 自动忽略 小说/
+ * - 委托 checkWorldbookCore、compileWorldbook 与 buildReferenceIndex
+ * - 返回结构化 diagnostics、symbols、references 与 summary
+ */
+async function ideInspectProject(filesJson, optionsJson = '{}') {
+  const rawFiles = JSON.parse(filesJson);
+  const options = parseOptionalJson(optionsJson, {}) ?? {};
+  const cleanFiles = stripNovelFiles(rawFiles);
+  const mount = createVirtualMount(cleanFiles, {includeFixedRoots: true});
+
+  const [checkResult, compiledResult] = await Promise.all([
+    checkWorldbookCore(WORLDBOOK_ROOT, {
+      fs: mount.fs,
+      path: mount.path,
+      sampling: options.sampling === true,
+    }),
+    compileWorldbook(WORLDBOOK_ROOT, {
+      fs: mount.fs,
+      path: mount.path,
+    }),
+  ]);
+
+  const {catalog, decl, issues: compileIssues} = compiledResult;
+  const refIndex = buildReferenceIndex(catalog, decl, {issues: compileIssues});
+
+  // 汇总诊断
+  const allRawIssues = [
+    ...(Array.isArray(checkResult.errors) ? checkResult.errors : []),
+    ...(Array.isArray(checkResult.hints) ? checkResult.hints : []),
+  ];
+  const diagnostics = allRawIssues.map((item, idx) => {
+    const file = toProjectRelPath(item.文件, mount.normalized);
+    const content = file ? (mount.normalized[file] ?? '') : '';
+    const loc = findBestLineForDiagnostic(content, item.说明);
+    return {
+      id: `diag-${idx + 1}`,
+      severity: mapDiagnosticSeverity(item.级别),
+      levelLabel: String(item.级别 ?? '提示'),
+      file,
+      line: loc.line,
+      rule: String(item.规则 ?? ''),
+      message: String(item.说明 ?? ''),
+      snippet: loc.snippet,
+    };
+  });
+
+  // 构建符号元信息索引（用于名称与摘要）
+  const eventMap = new Map((catalog.events ?? []).map(ev => [ev.id, ev]));
+  const chainMap = new Map((catalog.chains ?? []).map(ch => [ch.id, ch]));
+  const groupMap = new Map((catalog.groups ?? []).map(g => [g.id, g]));
+  const worldlineMap = new Map((catalog.worldlines ?? []).map(w => [w.id, w]));
+  const planMap = new Map((catalog.openingPlans ?? []).map(p => [p.id, p]));
+  const entryMap = new Map();
+  for (const [lib, entries] of Object.entries(catalog.entries ?? {})) {
+    for (const entry of entries ?? []) {
+      entryMap.set(`${lib}:${entry.id}`, {lib, entry});
+    }
+  }
+
+  const symbolByKey = new Map();
+  const symbols = (refIndex.objects ?? []).map(obj => {
+    const key = String(obj.对象键 ?? '');
+    const type = String(obj.类型 ?? '');
+    const id = String(obj.ID ?? '');
+    const file = toProjectRelPath(obj.定义文件, mount.normalized);
+    const content = file ? (mount.normalized[file] ?? '') : '';
+    const line = findSymbolLine(content, type, id);
+    let name = id;
+    let summary = '';
+    let library = null;
+    let groupId = null;
+
+    if (type === '事件') {
+      const ev = eventMap.get(id);
+      name = ev?.内容?.事件标题 ?? id;
+      summary = ev?.内容?.事件概要 ?? '';
+    } else if (type === '事件串') {
+      const ch = chainMap.get(id);
+      name = id;
+      summary = ch?.内容?.概述 ?? '';
+    } else if (type === '角色组') {
+      const g = groupMap.get(id);
+      name = g?.内容?.显示名 ?? id;
+      summary = [g?.内容?.角色包, g?.内容?.分类, g?.内容?.初始所在].filter(Boolean).join(' · ');
+    } else if (type === '档案') {
+      const parts = id.split(':');
+      groupId = parts[0] ?? null;
+      const profId = parts.slice(1).join(':');
+      const g = groupId ? groupMap.get(groupId) : null;
+      name = profId || id;
+      summary = g ? `${g.内容?.显示名 ?? g.id}的分期档案` : '';
+    } else if (type === '条目') {
+      const found = entryMap.get(id);
+      if (found) {
+        library = found.lib;
+        name = found.entry.内容?.名称 ?? found.entry.id;
+        summary = firstTextField(found.entry.内容);
+      }
+    } else if (type === '剧情标记') {
+      const mark = decl.marks?.[id];
+      name = id;
+      summary = typeof mark === 'string' ? mark : firstTextField(mark, ['说明', '简介', '类型']);
+    } else if (type === '世界线') {
+      const wl = worldlineMap.get(id);
+      name = wl?.内容?.名称 ?? id;
+      summary = wl?.内容?.概述 ?? firstTextField(wl?.内容);
+    } else if (type === '开局方案') {
+      const pl = planMap.get(id);
+      name = id;
+      summary = pl?.内容?.概述 ?? '';
+    } else if (type === '开局选项') {
+      const optIdx = Number.parseInt(id, 10) - 1;
+      const opt = catalog.openingOptions?.内容?.选项?.[optIdx];
+      name = opt?.问题 ?? `开局选项 #${id}`;
+      summary = opt?.事件ID ? `关联事件：${opt.事件ID}` : '';
+    }
+
+    const shortId = type === '条目' || type === '档案'
+      ? (id.includes(':') ? id.split(':').slice(1).join(':') : id)
+      : id;
+
+    const sym = {
+      key,
+      type,
+      id,
+      shortId,
+      name: String(name || id),
+      file,
+      line,
+      summary: String(summary || '').slice(0, 120),
+      library,
+      groupId,
+    };
+    symbolByKey.set(key, sym);
+    return sym;
+  });
+
+  const references = (refIndex.references ?? []).map(ref => {
+    const sourceFile = toProjectRelPath(ref.来源文件, mount.normalized);
+    const targetFile = ref.目标文件 ? toProjectRelPath(ref.目标文件, mount.normalized) : '';
+    const targetSym = symbolByKey.get(ref.目标对象);
+    const rawTarget = String(ref.目标对象 ?? '');
+    const colonIdx = rawTarget.indexOf(':');
+    const targetId = colonIdx >= 0 ? rawTarget.slice(colonIdx + 1) : rawTarget;
+    return {
+      sourceKey: String(ref.来源对象 ?? ''),
+      sourceType: String(ref.来源类型 ?? ''),
+      sourceFile,
+      targetKey: rawTarget,
+      targetType: String(ref.目标类型 ?? ''),
+      targetId,
+      targetShortId: targetSym?.shortId ?? (targetId.includes(':') ? targetId.split(':').slice(1).join(':') : targetId),
+      targetFile: targetSym?.file ?? targetFile,
+      targetLine: targetSym?.line ?? 1,
+      field: String(ref.字段 ?? ''),
+      kind: String(ref.引用种类 ?? ''),
+      polarity: ref.极性 ?? null,
+    };
+  });
+
+  const errorCount = diagnostics.filter(d => d.severity === 'error').length;
+  const warningCount = diagnostics.filter(d => d.severity === 'warning').length;
+  const hintCount = diagnostics.filter(d => d.severity === 'hint').length;
+
+  return JSON.stringify({
+    ok: true,
+    diagnostics,
+    symbols,
+    references,
+    summary: {
+      fileCount: Object.keys(mount.normalized).length,
+      worldbookFileCount: checkResult.summary?.文件 ?? 0,
+      errorCount,
+      warningCount,
+      hintCount,
+      symbolCount: symbols.length,
+      referenceCount: references.length,
+      worldbookHash: computeWorldbookHash(mount.normalized),
+    },
+  });
+}
+
+/**
+ * 全库规范格式化（委托 core/format-core.mjs::formatWorldbookCore）。
+ * 默认 dryRun=true 先预览逐文件 Diff；write=true 时额外输出待写入的新文本映射。
+ */
+async function ideFormatWorldbook(filesJson, optionsJson = '{}') {
+  const rawFiles = JSON.parse(filesJson);
+  const options = parseOptionalJson(optionsJson, {}) ?? {};
+  const dryRun = options.write === true ? false : (options.dryRun !== false);
+  const cleanFiles = stripNovelFiles(rawFiles);
+  const mount = createWritableVirtualMount(cleanFiles, {includeFixedRoots: true});
+  const beforeMap = new Map(mount.table.entries());
+
+  const coreResult = await formatWorldbookCore(WORLDBOOK_ROOT, {
+    fs: mount.fs,
+    path: mount.path,
+    write: true,
+  });
+
+  const files = [];
+  const updatedFiles = {};
+  for (const entry of coreResult.文件 ?? []) {
+    const projectPath = `世界书/${entry.文件}`;
+    const fullVirtual = `${PROJECT_ROOT}/${projectPath}`;
+    const before = beforeMap.get(fullVirtual) ?? '';
+    const after = mount.table.get(fullVirtual) ?? before;
+    const changed = before !== after;
+    if (changed) {
+      updatedFiles[projectPath] = after;
+    }
+    files.push({
+      path: projectPath,
+      changed,
+      status: entry.状态,
+      error: entry.解析异常 ?? null,
+      before,
+      after,
+    });
+  }
+
+  return JSON.stringify({
+    ok: true,
+    dryRun,
+    summary: {
+      totalFiles: coreResult.项目?.文件 ?? files.length,
+      changedFiles: Object.keys(updatedFiles).length,
+      errorCount: coreResult.项目?.异常 ?? 0,
+    },
+    anomalies: coreResult.异常 ?? [],
+    files,
+    updatedFiles,
+  });
+}
+
+/**
+ * 全库角色分期档案分层迁移（委托 core/migrate-core.mjs::migrateWorldbookProfilesCore）。
+ */
+async function ideMigrateProfiles(filesJson, optionsJson = '{}') {
+  const rawFiles = JSON.parse(filesJson);
+  const options = parseOptionalJson(optionsJson, {}) ?? {};
+  const dryRun = options.write === true ? false : (options.dryRun !== false);
+  const cleanFiles = stripNovelFiles(rawFiles);
+  const mount = createWritableVirtualMount(cleanFiles, {includeFixedRoots: true});
+  const beforeMap = new Map(mount.table.entries());
+
+  const coreResult = await migrateWorldbookProfilesCore(WORLDBOOK_ROOT, {
+    fs: mount.fs,
+    path: mount.path,
+    write: true,
+    multiOnly: options.multiOnly === true,
+  });
+
+  const diffs = [];
+  const updatedFiles = {};
+  const deletedFiles = [];
+
+  const allVirtualPaths = new Set([...beforeMap.keys(), ...mount.table.keys()]);
+  const sortedPaths = [...allVirtualPaths].sort(ideCodepointCompare);
+  for (const fullVirtual of sortedPaths) {
+    if (!fullVirtual.startsWith(`${PROJECT_ROOT}/`)) continue;
+    const relPath = fullVirtual.slice(PROJECT_ROOT.length + 1);
+    const existedBefore = beforeMap.has(fullVirtual);
+    const existsAfter = mount.table.has(fullVirtual);
+    const before = beforeMap.get(fullVirtual) ?? '';
+    const after = mount.table.get(fullVirtual) ?? '';
+
+    if (!existedBefore && existsAfter) {
+      diffs.push({path: relPath, action: 'create', before: '', after});
+      updatedFiles[relPath] = after;
+    } else if (existedBefore && !existsAfter) {
+      diffs.push({path: relPath, action: 'delete', before, after: ''});
+      deletedFiles.push(relPath);
+    } else if (before !== after) {
+      diffs.push({path: relPath, action: 'update', before, after});
+      updatedFiles[relPath] = after;
+    }
+  }
+
+  return JSON.stringify({
+    ok: true,
+    dryRun,
+    summary: coreResult.项目 ?? {},
+    groups: coreResult.角色组 ?? [],
+    diffs,
+    updatedFiles,
+    deletedFiles,
+  });
+}
+
+function readProjectContextForTemplate(filesInput) {
+  const ctx = {
+    calendarPrefix: '纪元',
+    calendarYearWidth: 4,
+    defaultDate: '纪元0001年01月01日',
+    defaultBirthYear: '纪元0001年',
+    mainType: '世界',
+    tag: '旅行',
+    eventResult: '知识变化',
+    rolePackage: '主线',
+    roleClass: '主角',
+    worldlineIds: [],
+    libraries: {},
+  };
+  if (!filesInput || typeof filesInput !== 'object') return ctx;
+  const normalized = normalizeProjectFilesMap(filesInput);
+
+  for (const key of Object.keys(normalized)) {
+    const m = key.match(/^世界书\/历史\/世界线\/([^/]+)\.yaml$/u);
+    if (m && m[1]) ctx.worldlineIds.push(m[1]);
+  }
+  ctx.worldlineIds.sort(ideCodepointCompare);
+
+  const tryParse = rel => {
+    const raw = normalized[rel];
+    if (typeof raw !== 'string') return null;
+    try { return parseYaml(raw); } catch { return null; }
+  };
+
+  const cal = tryParse('世界书/设定/纪年.yaml');
+  if (cal && typeof cal === 'object') {
+    const prefix = typeof cal.前缀 === 'string' && cal.前缀.trim() ? cal.前缀.trim() : '纪元';
+    const width = Number.isFinite(Number(cal.年位数)) ? Math.max(1, Number(cal.年位数)) : 4;
+    const yearStr = String(1).padStart(width, '0');
+    ctx.calendarPrefix = prefix;
+    ctx.calendarYearWidth = width;
+    ctx.defaultDate = `${prefix}${yearStr}年01月01日`;
+    ctx.defaultBirthYear = `${prefix}${yearStr}年`;
+  }
+
+  const cls = tryParse('世界书/设定/事件分类.yaml');
+  if (cls && typeof cls === 'object') {
+    if (typeof cls.世界事件 === 'string' && cls.世界事件.trim()) {
+      ctx.mainType = cls.世界事件.trim();
+    } else if (Array.isArray(cls.主类型) && cls.主类型.length > 0) {
+      ctx.mainType = String(cls.主类型[0]);
+    }
+    if (Array.isArray(cls.标签) && cls.标签.length > 0) {
+      ctx.tag = String(cls.标签[0]);
+    }
+    if (cls.事件结果 && typeof cls.事件结果 === 'object') {
+      const resultKeys = Object.keys(cls.事件结果);
+      if (resultKeys.length > 0) ctx.eventResult = resultKeys[0];
+    }
+  }
+
+  const roleCls = tryParse('世界书/设定/角色分类.yaml');
+  if (roleCls && typeof roleCls === 'object') {
+    if (Array.isArray(roleCls.角色包) && roleCls.角色包.length > 0) {
+      ctx.rolePackage = String(roleCls.角色包[0]);
+    }
+    if (Array.isArray(roleCls.分类) && roleCls.分类.length > 0) {
+      ctx.roleClass = String(roleCls.分类[0]);
+    }
+  }
+
+  const libs = tryParse('世界书/设定/条目库.yaml');
+  if (libs && typeof libs === 'object') {
+    ctx.libraries = libs;
+  }
+
+  return ctx;
+}
+
+function sanitizeEntityId(rawId, fallback) {
+  const cleaned = String(rawId ?? '').trim().replace(/[\\/:"*?<>|\0\r\n]/gu, '');
+  return cleaned || fallback;
+}
+
+/**
+ * 按 Yggdrasill 规范生成标准新建实体路径与合法 YAML 内容（创建即 0 错误）。
+ */
+async function ideCreateEntityTemplate(entityKind, payloadJson = '{}') {
+  const payload = parseOptionalJson(payloadJson, {}) ?? {};
+  const ctx = readProjectContextForTemplate(payload.files);
+  const rawKind = String(entityKind ?? '').trim();
+
+  const kindMap = {
+    event: '事件',
+    事件: '事件',
+    chain: '事件串',
+    事件串: '事件串',
+    group: '角色组',
+    角色组: '角色组',
+    profile: '档案',
+    档案: '档案',
+    角色分期档案: '档案',
+    entry: '条目',
+    条目: '条目',
+    worldline: '世界线',
+    世界线: '世界线',
+    opening_plan: '开局方案',
+    开局方案: '开局方案',
+    face: '卡面',
+    card_face: '卡面',
+    卡面: '卡面',
+  };
+  const canonicalKind = kindMap[rawKind];
+  if (!canonicalKind) {
+    throw new Error(`不支持的实体模板类型：${rawKind}`);
+  }
+
+  const files = {};
+  let primaryPath = '';
+
+  if (canonicalKind === '事件') {
+    const id = sanitizeEntityId(payload.id, '新事件');
+    const title = String(payload.title ?? payload.name ?? id).trim() || id;
+    const earliest = String(payload.earliestTime ?? ctx.defaultDate).trim() || ctx.defaultDate;
+    const latest = String(payload.latestTime ?? earliest).trim() || earliest;
+    const mainType = String(payload.mainType ?? ctx.mainType).trim() || ctx.mainType;
+    const tags = Array.isArray(payload.tags) && payload.tags.length > 0
+      ? payload.tags
+      : [ctx.tag];
+    const eventResults = Array.isArray(payload.eventResults) && payload.eventResults.length > 0
+      ? payload.eventResults
+      : [ctx.eventResult];
+    const obj = {
+      事件ID: id,
+      事件标题: title,
+      事件概要: String(payload.summary ?? `${title}在这片土地上悄然展开，各方动向随之生变。`),
+      主类型: mainType,
+      标签: tags,
+      事件结果: eventResults,
+      影响范围: String(payload.scope ?? '周边势力与往来行人均听闻此事风声。'),
+      触发时间: {最早: earliest, 最晚: latest},
+      确认策略: '条件确认',
+      核心参与者: [],
+      默认分支: '如常推进',
+      分支: [
+        {
+          分支ID: '如常推进',
+          分支条件: '局势按既有轨迹发展，未受外力骤然扭转。',
+          分支结果: `${title}尘埃落定，留待后人评说。`,
+          变化: [],
+        },
+      ],
+    };
+    primaryPath = `世界书/历史/事件/${id}/事件.txt`;
+    files[primaryPath] = formatYamlText(stringifyYaml(obj), {kind: {种类: '事件'}}).text;
+  } else if (canonicalKind === '事件串') {
+    const id = sanitizeEntityId(payload.id, '新事件串');
+    const eventIds = Array.isArray(payload.eventIds) ? payload.eventIds.filter(Boolean) : [];
+    const obj = {
+      概述: String(payload.summary ?? `围绕「${id}」先后相连的一组往事脉络。`),
+      事件: eventIds,
+      结局: eventIds.length > 0 ? [{事件ID: eventIds[eventIds.length - 1]}] : [],
+    };
+    primaryPath = `世界书/历史/事件串/${id}.yaml`;
+    files[primaryPath] = formatYamlText(stringifyYaml(obj), {kind: {种类: '事件串'}}).text;
+  } else if (canonicalKind === '角色组') {
+    const id = sanitizeEntityId(payload.id, '新角色');
+    const displayName = String(payload.name ?? payload.displayName ?? id).trim() || id;
+    const profileId = sanitizeEntityId(payload.profileId, `${id}·初篇`);
+    const groupObj = {
+      显示名: displayName,
+      角色包: String(payload.rolePackage ?? ctx.rolePackage),
+      分类: String(payload.roleClass ?? ctx.roleClass),
+      默认启用: payload.defaultEnabled === true,
+      档案: [
+        {
+          档案ID: profileId,
+          默认: true,
+        },
+      ],
+    };
+    const basicObj = {
+      姓名: displayName,
+      性别: String(payload.gender ?? '女'),
+      出生年: String(payload.birthYear ?? ctx.defaultBirthYear),
+      种族: String(payload.race ?? '人类'),
+      出身: `${displayName}成长于地方寻常人家，少时便习得处世本领。`,
+      稳定体貌: {
+        发色发型: '黑发束于脑后，打理得干净利落。',
+        瞳色: '深褐色双眸，神色沉静。',
+        体型: '身形匀称挺拔。',
+        特征: ['眉眼端正'],
+      },
+      穿着习惯: ['常穿素雅耐穿的常服，行动轻便。'],
+      能力特征: {
+        特征: ['处事条理清晰，善于察言观色'],
+        技能补充: [],
+      },
+    };
+    const impressionObj = {
+      核心身份: ['沉稳务实的同行者'],
+      行为准则: [
+        '遇事先弄清来龙去脉，不贸然下定论。',
+        '既已应承之事便尽心周全到底。',
+      ],
+      价值优先: ['信守承诺', '体察实情'],
+      表达规律: {
+        自称与称呼: '自称“我”，对初识之人以礼相称。',
+        句式: [
+          '措辞简练直白，习惯先讲紧要之处。',
+          '谈及分歧时语气平缓，留有商量余地。',
+        ],
+        语气变化: [
+          {遭人催促: '放慢语速，把利害逐条讲清。'},
+        ],
+        场合差异: [
+          {公私相逢: '人多时守礼节，私下交谈则更为坦诚。'},
+        ],
+        口头特征: ['且慢', '容我想想'],
+      },
+      通用反应: [
+        {突发变故: '先稳住身旁众人情绪，再顺着线索查探缘由。'},
+        {获赠厚礼: '仔细问明来意后才决定是否收下。'},
+      ],
+      表现禁区: [
+        '不拿无辜旁人的安危作为试探筹码。',
+      ],
+    };
+
+    primaryPath = `世界书/角色/${id}/角色组.yaml`;
+    files[primaryPath] = formatYamlText(stringifyYaml(groupObj), {kind: {种类: '角色组'}}).text;
+    files[`世界书/角色/${id}/基本信息.txt`] = formatYamlText(stringifyYaml(basicObj), {kind: {种类: '基本信息'}}).text;
+    files[`世界书/角色/${id}/档案/${profileId}/角色印象.txt`] = formatYamlText(stringifyYaml(impressionObj), {kind: {种类: '角色印象'}}).text;
+  } else if (canonicalKind === '档案') {
+    const groupId = sanitizeEntityId(payload.groupId, '新角色');
+    const profileId = sanitizeEntityId(payload.id ?? payload.profileId, `${groupId}·新期`);
+    const displayName = String(payload.name ?? groupId).trim() || groupId;
+    const basicObj = {
+      姓名: displayName,
+      性别: String(payload.gender ?? '女'),
+      出生年: String(payload.birthYear ?? ctx.defaultBirthYear),
+      种族: String(payload.race ?? '人类'),
+      出身: `${displayName}历事渐深，心境较往昔更为沉练。`,
+      稳定体貌: {
+        发色发型: '长发整齐束起，鬓角微带风霜。',
+        瞳色: '沉静深褐。',
+        特征: ['神态从容'],
+      },
+      能力特征: {
+        特征: ['临事决断果敢，能独当一面'],
+        技能补充: [],
+      },
+    };
+    const impressionObj = {
+      核心身份: ['历练渐成的担当之人'],
+      行为准则: [
+        '权衡长远利弊后再作定夺。',
+        '对同甘共苦的故交始终留存信任。',
+      ],
+      价值优先: ['大局安稳', '情义相顾'],
+      表达规律: {
+        自称与称呼: '自称“我”，对熟识之人直呼其名。',
+        句式: ['言语凝练沉稳，极少多作虚饰。'],
+        语气变化: [{面对质疑: '不急于辩白，只拿出实据说话。'}],
+        场合差异: [{商议要事: '先听各方见解，再收束为可行方案。'}],
+        口头特征: ['照此行事', '心中有数'],
+      },
+      通用反应: [
+        {局面僵持: '主动拆解难题，寻出各方皆可接受的折中之策。'},
+        {故人来访: '亲自迎入席间，细问近况。'},
+      ],
+      表现禁区: [
+        '不因一时意气而轻弃既有筹谋。',
+      ],
+    };
+    primaryPath = `世界书/角色/${groupId}/档案/${profileId}/角色印象.txt`;
+    files[`世界书/角色/${groupId}/档案/${profileId}/基本信息.txt`] = formatYamlText(stringifyYaml(basicObj), {kind: {种类: '基本信息'}}).text;
+    files[primaryPath] = formatYamlText(stringifyYaml(impressionObj), {kind: {种类: '角色印象'}}).text;
+  } else if (canonicalKind === '条目') {
+    const declaredLibs = Object.keys(ctx.libraries ?? {});
+    const library = sanitizeEntityId(payload.library, declaredLibs[0] || '地点');
+    const id = sanitizeEntityId(payload.id, `新${library}`);
+    const libSchema = ctx.libraries?.[library];
+    const isHierarchical = libSchema?.分法 === '按上下级';
+    const category = payload.category ? sanitizeEntityId(payload.category, '') : '';
+    const idField = library === '装备' ? '装备ID' : `${library}ID`;
+    const obj = {
+      [idField]: id,
+    };
+    const fieldsSchema = libSchema?.字段 && typeof libSchema.字段 === 'object' ? libSchema.字段 : null;
+    if (fieldsSchema) {
+      let rootAllowedType = null;
+      if (isHierarchical && libSchema?.上级类型 && typeof libSchema.上级类型 === 'object') {
+        for (const [typeName, parents] of Object.entries(libSchema.上级类型)) {
+          if (Array.isArray(parents) && parents.length === 0) {
+            rootAllowedType = typeName;
+            break;
+          }
+        }
+      }
+      for (const [fname, fschema] of Object.entries(fieldsSchema)) {
+        if (!fschema || typeof fschema !== 'object') continue;
+        const enumValues = Array.isArray(fschema.取值)
+          ? fschema.取值
+          : Array.isArray(fschema.枚举)
+            ? fschema.枚举
+            : null;
+        if (fname === '类型') {
+          obj[fname] = rootAllowedType
+            ?? (enumValues && enumValues.length > 0 ? enumValues[0] : (library === '地点' ? '区域' : '常规'));
+        } else if (fname === '概况' || fname === '简介' || fname === '说明') {
+          obj[fname] = `${id}风物清雅，往来人烟不绝。`;
+        } else if (fschema.必填) {
+          if (fschema.形态 === '文本列表' || fschema.形态 === '短语列表') obj[fname] = [`${id}特色`];
+          else if (enumValues && enumValues.length > 0) obj[fname] = enumValues[0];
+          else obj[fname] = `${id}待补充`;
+        }
+      }
+    } else {
+      obj.名称 = String(payload.name ?? id);
+      obj.类型 = library === '地点' ? '城镇' : '常规';
+      obj.概况 = `${id}风物清雅，往来人烟不绝。`;
+    }
+    if (isHierarchical) {
+      primaryPath = `世界书/${library}/${id}/${id}.txt`;
+    } else if (category) {
+      primaryPath = `世界书/${library}/${category}/${id}.txt`;
+    } else {
+      primaryPath = `世界书/${library}/${id}.txt`;
+    }
+    const relWithinWb = primaryPath.slice('世界书/'.length);
+    const kind = recognizeWorldbookFile(relWithinWb, ctx.libraries);
+    files[primaryPath] = formatYamlText(stringifyYaml(obj), {kind, libraries: ctx.libraries}).text;
+  } else if (canonicalKind === '世界线') {
+    const id = sanitizeEntityId(payload.id, '支线篇');
+    const obj = {
+      概述: String(payload.summary ?? `自关键节点分岔而出的「${id}」世界线。`),
+      默认: payload.isDefault === true,
+      角色组: {},
+    };
+    primaryPath = `世界书/历史/世界线/${id}.yaml`;
+    files[primaryPath] = formatYamlText(stringifyYaml(obj), {kind: {种类: '世界线'}}).text;
+  } else if (canonicalKind === '开局方案') {
+    const id = sanitizeEntityId(payload.id, '初启方案');
+    const worldline = String(payload.worldline ?? ctx.worldlineIds[0] ?? '').trim();
+    const obj = {
+      ...(worldline ? {世界线: worldline} : {}),
+      概述: String(payload.summary ?? `从「${id}」开启本局故事旅程。`),
+      开局时间: String(payload.startTime ?? ctx.defaultDate),
+      角色组: {},
+      历史选择: {},
+    };
+    primaryPath = `世界书/历史/开局方案/${id}.yaml`;
+    files[primaryPath] = formatYamlText(stringifyYaml(obj), {kind: {种类: '开局方案'}}).text;
+  } else if (canonicalKind === '卡面') {
+    const name = String(payload.name ?? payload.title ?? '新世界').trim() || '新世界';
+    const cardId = String(payload.cardId ?? `yggdrasill.local.${Date.now().toString(36)}`);
+    const obj = {
+      卡ID: cardId,
+      卡版本: '1.0.0',
+      名称: name,
+      描述: String(payload.description ?? `你是「${name}」这个世界的叙述者，依照局势变化与人物言行推进长篇故事。`),
+      开局: {
+        开局时间: String(payload.startTime ?? ctx.defaultDate),
+        玩家: {
+          模式: '自建',
+          档案: {},
+        },
+      },
+      开场白: String(payload.opening ?? `初入「${name}」，风物如画，旅途由此展开。`),
+    };
+    primaryPath = '卡面.yaml';
+    files[primaryPath] = formatYamlText(stringifyYaml(obj), {}).text;
+  }
+
+  return JSON.stringify({
+    ok: true,
+    entityKind: canonicalKind,
+    primaryPath,
+    content: files[primaryPath],
+    files,
+  });
+}
+
+function extractLeadingComments(rawText) {
+  const lines = String(rawText ?? '').split(/\r?\n/u);
+  const comments = [];
+  for (const line of lines) {
+    if (/^\s*#/u.test(line) || (comments.length > 0 && /^\s*$/u.test(line))) {
+      comments.push(line);
+    } else {
+      break;
+    }
+  }
+  while (comments.length > 0 && /^\s*$/u.test(comments[comments.length - 1])) {
+    comments.pop();
+  }
+  return comments.join('\n');
+}
+
+function buildFormFieldDefs(kindName, obj, libraries) {
+  const mk = (key, label, section, fieldType, extra = {}) => ({
+    key,
+    label,
+    section,
+    fieldType,
+    required: Boolean(extra.required),
+    options: extra.options ?? null,
+    refType: extra.refType ?? null,
+    value: Object.prototype.hasOwnProperty.call(obj, key) ? obj[key] : (extra.defaultValue ?? null),
+    present: Object.prototype.hasOwnProperty.call(obj, key),
+  });
+
+  if (kindName === '事件') {
+    return [
+      mk('事件ID', '事件 ID', '基础信息', 'text', {required: true}),
+      mk('事件标题', '事件标题', '基础信息', 'text'),
+      mk('主类型', '主类型', '基础信息', 'text', {required: true}),
+      mk('确认策略', '确认策略', '基础信息', 'enum', {required: true, options: [...CONFIRMATION_POLICIES]}),
+      mk('默认分支', '默认分支', '基础信息', 'text', {required: true}),
+      mk('事件概要', '事件概要', '叙事内容', 'multiline', {required: true}),
+      mk('影响范围', '影响范围', '叙事内容', 'multiline'),
+      mk('叙事条件', '叙事条件', '叙事内容', 'multiline'),
+      mk('标签', '标签', '关联与索引', 'stringList', {required: true}),
+      mk('事件结果', '事件结果', '关联与索引', 'stringList', {required: true}),
+      mk('地点', '发生地点', '关联与索引', 'refList', {refType: '条目:地点'}),
+      mk('核心参与者', '核心参与者', '关联与索引', 'refList', {required: true, refType: '角色组'}),
+      mk('关联事件', '关联事件', '关联与索引', 'refList', {refType: '事件'}),
+      mk('公开信息', '公开信息', '信息分层', 'stringList'),
+      mk('隐秘信息', '隐秘信息', '信息分层', 'stringList'),
+      mk('触发时间', '触发时间', '结构配置', 'yaml', {required: true}),
+      mk('门槛', '触发门槛', '结构配置', 'yaml'),
+      mk('分支', '事件分支', '结构配置', 'yaml', {required: true}),
+    ];
+  }
+  if (kindName === '角色组') {
+    return [
+      mk('显示名', '显示名', '基础信息', 'text'),
+      mk('别名', '别名列表', '基础信息', 'stringList'),
+      mk('角色包', '所属角色包', '基础信息', 'text', {required: true}),
+      mk('分类', '角色分类', '基础信息', 'text', {required: true}),
+      mk('默认启用', '默认启用', '状态与出场', 'bool', {required: true}),
+      mk('初始化方式', '初始化方式', '状态与出场', 'enum', {options: [...INITIALIZATION_MODES]}),
+      mk('初始所在', '初始所在地点', '状态与出场', 'ref', {refType: '条目:地点'}),
+      mk('默认版本', '默认版本', '版本与档案', 'text'),
+      mk('版本', '版本清单', '版本与档案', 'yaml'),
+      mk('档案', '分期档案登记', '版本与档案', 'yaml', {required: true}),
+    ];
+  }
+  if (kindName === '基本信息') {
+    return [
+      mk('姓名', '姓名', '基础信息', 'text', {required: true}),
+      mk('称号', '称号', '基础信息', 'stringList'),
+      mk('性别', '性别', '基础信息', 'text', {required: true}),
+      mk('出生年', '出生年', '基础信息', 'text'),
+      mk('种族', '种族', '基础信息', 'text', {required: true}),
+      mk('出身', '出身背景', '基础信息', 'multiline', {required: true}),
+      mk('穿着习惯', '穿着习惯', '外观与特征', 'stringList'),
+      mk('稳定体貌', '稳定体貌', '外观与特征', 'yaml', {required: true}),
+      mk('能力特征', '能力特征', '外观与特征', 'yaml', {required: true}),
+    ];
+  }
+  if (kindName === '角色印象') {
+    return [
+      mk('核心身份', '核心身份', '人物锚点', 'stringList', {required: true}),
+      mk('行为准则', '行为准则', '人物锚点', 'stringList', {required: true}),
+      mk('价值优先', '价值优先', '人物锚点', 'stringList', {required: true}),
+      mk('表现禁区', '表现禁区', '人物锚点', 'stringList', {required: true}),
+      mk('表达规律', '表达规律', '言行与反应', 'yaml', {required: true}),
+      mk('通用反应', '通用反应', '言行与反应', 'yaml', {required: true}),
+      mk('关系表现', '关系表现', '言行与反应', 'yaml'),
+    ];
+  }
+  if (kindName === '事件串') {
+    return [
+      mk('概述', '事件串概述', '基础信息', 'multiline', {required: true}),
+      mk('事件', '包含事件', '关联与索引', 'refList', {required: true, refType: '事件'}),
+      mk('结局', '结局节点', '结构配置', 'yaml'),
+    ];
+  }
+  if (kindName === '世界线') {
+    return [
+      mk('概述', '世界线概述', '基础信息', 'multiline', {required: true}),
+      mk('默认', '默认世界线', '基础信息', 'bool'),
+      mk('角色组', '角色组配置', '结构配置', 'yaml'),
+    ];
+  }
+  if (kindName === '开局方案') {
+    return [
+      mk('世界线', '绑定世界线', '基础信息', 'ref', {refType: '世界线'}),
+      mk('概述', '方案概述', '基础信息', 'multiline'),
+      mk('开局时间', '开局时间', '基础信息', 'text', {required: true}),
+      mk('开局地点', '开局地点', '基础信息', 'ref', {refType: '条目:地点'}),
+      mk('角色组', '角色组覆盖', '结构配置', 'yaml'),
+      mk('历史选择', '预设历史选择', '结构配置', 'yaml'),
+    ];
+  }
+  if (kindName === '角色位置') {
+    return [
+      mk('事件ID', '事件 ID', '基础信息', 'ref', {required: true, refType: '事件'}),
+      mk('角色组ID', '角色组 ID', '基础信息', 'ref', {required: true, refType: '角色组'}),
+      mk('角色概要', '角色概要', '叙事内容', 'multiline'),
+      mk('角色定位', '角色定位', '叙事内容', 'text'),
+      mk('适用分支', '适用分支', '叙事内容', 'stringList'),
+      mk('介入条件', '介入条件', '叙事内容', 'multiline'),
+      mk('角色知情', '角色知情', '叙事内容', 'stringList'),
+      mk('主观记忆', '主观记忆', '叙事内容', 'multiline'),
+      mk('按分支', '按分支细化', '结构配置', 'yaml'),
+      mk('事件触发语料', '事件触发语料', '结构配置', 'yaml'),
+    ];
+  }
+  if (kindName === '卡面') {
+    return [
+      mk('卡ID', '卡 ID', '卡面信息', 'text', {required: true}),
+      mk('卡版本', '卡版本', '卡面信息', 'text', {required: true}),
+      mk('名称', '世界名称', '卡面信息', 'text', {required: true}),
+      mk('描述', '世界描述', '卡面信息', 'multiline', {required: true}),
+      mk('开场白', '开场白', '开局配置', 'multiline'),
+      mk('开局', '开局参数', '开局配置', 'yaml', {required: true}),
+      mk('开场命令', '开场命令', '开局配置', 'yaml'),
+    ];
+  }
+
+  // 通用条目 / 声明 / 文本容器：按对象键动态展开已知顶层字段
+  const keys = Object.keys(obj);
+  const libSchema = kindName.startsWith('条目:') ? libraries?.[kindName.slice(3)] : null;
+  const knownSchemaFields = libSchema?.字段 && typeof libSchema.字段 === 'object' ? libSchema.字段 : {};
+  return keys.map(k => {
+    const val = obj[k];
+    const fschema = knownSchemaFields[k];
+    let fieldType = 'text';
+    if (typeof val === 'boolean') fieldType = 'bool';
+    else if (typeof val === 'number') fieldType = 'number';
+    else if (Array.isArray(val) && val.every(item => typeof item === 'string')) fieldType = 'stringList';
+    else if (val !== null && typeof val === 'object') fieldType = 'yaml';
+    else if (typeof val === 'string' && (val.includes('\n') || val.length > 60)) fieldType = 'multiline';
+    else if (fschema?.枚举 && Array.isArray(fschema.枚举)) fieldType = 'enum';
+    return mk(k, k, '属性字段', fieldType, {
+      options: Array.isArray(fschema?.枚举) ? fschema.枚举 : null,
+      refType: typeof fschema?.引用 === 'string' ? fschema.引用 : null,
+    });
+  });
+}
+
+function detectIdeFileKind(filePath, libraries = {}) {
+  const norm = normalizeRelativeFileKey(filePath);
+  if (norm === '卡面.yaml') return {kindName: '卡面', kindLabel: '卡面配置', formatKind: null};
+  if (norm === 'yggdrasill.yaml') return {kindName: '运行配置', kindLabel: '运行配置', formatKind: null};
+  const withinWb = norm.startsWith('世界书/') ? norm.slice('世界书/'.length) : norm;
+  const recognized = detectKind(withinWb, libraries);
+  if (!recognized) {
+    if (norm.endsWith('.yaml') || norm.endsWith('.yml') || norm.endsWith('.txt')) {
+      return {kindName: '通用映射', kindLabel: 'YAML 文档', formatKind: null};
+    }
+    return null;
+  }
+  if (recognized.种类 === '条目') {
+    return {
+      kindName: `条目:${recognized.库}`,
+      kindLabel: `${recognized.库}条目`,
+      formatKind: recognized,
+    };
+  }
+  if (recognized.种类 === '声明') {
+    return {
+      kindName: `声明:${recognized.名称}`,
+      kindLabel: `设定 · ${recognized.名称}`,
+      formatKind: recognized,
+    };
+  }
+  return {
+    kindName: recognized.种类,
+    kindLabel: recognized.种类,
+    formatKind: recognized,
+  };
+}
+
+/**
+ * 将规范世界书 YAML 文件解析为结构化表单字段模型（保留未知 extraFields 与头部注释）。
+ */
+async function ideParseEntityForm(filePath, content, optionsJson = '{}') {
+  const options = parseOptionalJson(optionsJson, {}) ?? {};
+  const libraries = options.libraries && typeof options.libraries === 'object' ? options.libraries : {};
+  const detected = detectIdeFileKind(filePath, libraries);
+  if (!detected) {
+    return JSON.stringify({
+      ok: false,
+      supported: false,
+      error: '当前文件不是可结构化编辑的世界书 YAML 文件，请留在源码视图编辑。',
+      line: 1,
+    });
+  }
+
+  let parsed;
+  try {
+    parsed = parseYaml(String(content ?? ''));
+  } catch (err) {
+    const loc = findBestLineForDiagnostic(String(content ?? ''), err?.message ?? String(err));
+    return JSON.stringify({
+      ok: false,
+      supported: false,
+      error: `YAML 语法解析失败：${err?.message ?? String(err)}`,
+      line: loc.line,
+    });
+  }
+
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return JSON.stringify({
+      ok: false,
+      supported: false,
+      error: '文件根节点须为 YAML 键值映射，无法切换结构化表单，请在源码视图修改。',
+      line: 1,
+    });
+  }
+
+  const headerComment = extractLeadingComments(content);
+  const fields = buildFormFieldDefs(detected.kindName, parsed, libraries);
+  const knownKeySet = new Set(fields.map(f => f.key));
+  const extraFields = {};
+  for (const [k, v] of Object.entries(parsed)) {
+    if (!knownKeySet.has(k)) {
+      extraFields[k] = v;
+    }
+  }
+
+  // 为 yaml 类型字段提供已格式化的编辑文本，便于在表单中无损修改复杂子块
+  const enrichedFields = fields.map(f => {
+    if (f.fieldType === 'yaml') {
+      const yamlText = f.present && f.value !== null && f.value !== undefined
+        ? stringifyYaml(f.value).trimEnd()
+        : '';
+      return {...f, yamlText};
+    }
+    return f;
+  });
+
+  return JSON.stringify({
+    ok: true,
+    supported: true,
+    filePath: normalizeRelativeFileKey(filePath),
+    kind: detected.kindName,
+    kindLabel: detected.kindLabel,
+    formatKind: detected.formatKind,
+    headerComment,
+    fields: enrichedFields,
+    extraFields,
+    extraFieldCount: Object.keys(extraFields).length,
+  });
+}
+
+/**
+ * 将结构化表单数据无损回写为规范格式化的 YAML 文本（保留全部 extraFields 与头部注释）。
+ */
+async function ideSerializeEntityForm(filePath, formJson) {
+  const form = JSON.parse(formJson);
+  const libraries = form.libraries && typeof form.libraries === 'object' ? form.libraries : {};
+  const detected = detectIdeFileKind(filePath, libraries);
+
+  const out = {};
+  const fields = Array.isArray(form.fields) ? form.fields : [];
+  for (const field of fields) {
+    if (!field || typeof field.key !== 'string' || !field.key) continue;
+    const key = field.key;
+    if (field.fieldType === 'yaml') {
+      const rawYaml = typeof field.yamlText === 'string' ? field.yamlText.trim() : '';
+      if (!rawYaml) {
+        if (field.present && field.value !== null && field.value !== undefined) {
+          out[key] = field.value;
+        }
+        continue;
+      }
+      try {
+        out[key] = parseYaml(rawYaml);
+      } catch (err) {
+        throw new Error(`字段「${key}」的 YAML 子块解析失败：${err?.message ?? String(err)}`);
+      }
+    } else if (field.fieldType === 'bool') {
+      if (typeof field.value === 'boolean') {
+        out[key] = field.value;
+      }
+    } else if (field.fieldType === 'number') {
+      if (field.value !== null && field.value !== undefined && field.value !== '') {
+        const num = Number(field.value);
+        if (!Number.isFinite(num)) throw new Error(`字段「${key}」须为有效数值`);
+        out[key] = num;
+      }
+    } else if (field.fieldType === 'stringList' || field.fieldType === 'refList') {
+      if (Array.isArray(field.value)) {
+        const cleaned = field.value.map(v => String(v ?? '').trim()).filter(Boolean);
+        if (cleaned.length > 0 || field.required || field.present) {
+          out[key] = cleaned;
+        }
+      }
+    } else {
+      const strVal = field.value === null || field.value === undefined ? '' : String(field.value);
+      if (strVal.trim().length > 0 || field.required) {
+        out[key] = strVal;
+      }
+    }
+  }
+
+  // 无损合入所有未在表单中展开的扩展字段
+  if (form.extraFields && typeof form.extraFields === 'object' && !Array.isArray(form.extraFields)) {
+    for (const [k, v] of Object.entries(form.extraFields)) {
+      if (!Object.prototype.hasOwnProperty.call(out, k)) {
+        out[k] = v;
+      }
+    }
+  }
+
+  let yamlText = stringifyYaml(out);
+  const formatKind = form.formatKind ?? detected?.formatKind ?? null;
+  try {
+    yamlText = formatYamlText(yamlText, {kind: formatKind, libraries}).text;
+  } catch {
+    // 若自定义对象无法满足强规范排序，回退至标准 stringifyYaml
+    if (!yamlText.endsWith('\n')) yamlText += '\n';
+  }
+
+  const headerComment = typeof form.headerComment === 'string' ? form.headerComment.trimEnd() : '';
+  if (headerComment) {
+    yamlText = `${headerComment}\n${yamlText}`;
+  }
+
+  return JSON.stringify({
+    ok: true,
+    yaml: yamlText,
+  });
+}
+
 const METHODS = Object.freeze({
   checkWorldbook,
   compileAndRoute,
@@ -2547,6 +3767,12 @@ const METHODS = Object.freeze({
   buildNovelPovContext,
   checkNovelConsistency,
   buildPlayToNovelPrompt,
+  ideInspectProject,
+  ideFormatWorldbook,
+  ideMigrateProfiles,
+  ideCreateEntityTemplate,
+  ideParseEntityForm,
+  ideSerializeEntityForm,
 });
 
 function formatError(error) {

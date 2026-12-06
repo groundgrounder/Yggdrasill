@@ -113,6 +113,7 @@ class _SettingsPageState extends State<SettingsPage> {
         maxTokens: 1536,
       ),
       bookkeeperResponseMode: _responseMode,
+      recentLocalProjects: widget.initialSettings.recentLocalProjects,
     );
   }
 

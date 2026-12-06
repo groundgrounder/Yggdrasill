@@ -10,7 +10,9 @@ import 'package:yggdrasill_client/features/novel/world_workspace_page.dart';
 import 'package:yggdrasill_client/features/play/play_page.dart';
 import 'package:yggdrasill_client/utils/filename_utils.dart';
 
-class _InMemoryNovelGateway implements YggEngineGateway {
+import 'ide_gateway_stub_mixin.dart';
+
+class _InMemoryNovelGateway with IdeGatewayStubMixin implements YggEngineGateway {
   _InMemoryNovelGateway({AppSettings? settings})
     : _settings =
           settings ??
@@ -34,6 +36,7 @@ class _InMemoryNovelGateway implements YggEngineGateway {
               maxTokens: 1024,
             ),
             bookkeeperResponseMode: 'prompt_json',
+            recentLocalProjects: <RecentLocalProject>[],
           );
 
   AppSettings _settings;

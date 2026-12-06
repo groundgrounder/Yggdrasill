@@ -150,4 +150,47 @@ void main() {
     },
     timeout: const Timeout(Duration(seconds: 90)),
   );
+
+  test(
+    'Dart → Rust (FRB) Desktop IDE local workspace, inspect & form roundtrip',
+    () async {
+      final tmpDir = await Directory.systemTemp.createTemp('ygg-ffi-ide-');
+      addTearDown(() async {
+        if (tmpDir.existsSync()) await tmpDir.delete(recursive: true);
+      });
+
+      final projDir = '${tmpDir.path}/local_proj';
+      final initRaw = await gateway.workspaceInitLocalProject(
+        appDataDir: tmpDir.path,
+        rootPath: projDir,
+        title: '长林烟雨',
+      );
+      final initMap = jsonDecode(initRaw) as Map<String, dynamic>;
+      expect(initMap['ok'], isTrue);
+
+      final inspectRaw = await gateway.ideInspectProject(
+        filesJson: jsonEncode(initMap['files']),
+      );
+      final inspect = jsonDecode(inspectRaw) as Map<String, dynamic>;
+      expect(inspect['ok'], isTrue);
+      expect((inspect['summary']['errorCount'] as num).toInt(), 0);
+
+      final faceText =
+          (initMap['files'] as Map<String, dynamic>)['卡面.yaml'] as String;
+      final parsedFormRaw = await gateway.ideParseEntityForm(
+        filePath: '卡面.yaml',
+        content: faceText,
+      );
+      final parsedForm = jsonDecode(parsedFormRaw) as Map<String, dynamic>;
+      expect(parsedForm['ok'], isTrue);
+      final serRaw = await gateway.ideSerializeEntityForm(
+        filePath: '卡面.yaml',
+        formJson: parsedFormRaw,
+      );
+      final ser = jsonDecode(serRaw) as Map<String, dynamic>;
+      expect(ser['ok'], isTrue);
+      expect((ser['yaml'] as String), contains('长林烟雨'));
+    },
+    timeout: const Timeout(Duration(seconds: 60)),
+  );
 }

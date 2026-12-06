@@ -41,6 +41,14 @@ impl fmt::Debug for ModelProfile {
     }
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct RecentLocalProject {
+    pub root_path: String,
+    pub title: String,
+    pub last_opened_at: String,
+    pub file_count: u32,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppSettings {
     pub theme_mode: String,
@@ -50,6 +58,8 @@ pub struct AppSettings {
     pub separate_bookkeeper: bool,
     pub bookkeeper_model: ModelProfile,
     pub bookkeeper_response_mode: String,
+    #[serde(default)]
+    pub recent_local_projects: Vec<RecentLocalProject>,
 }
 
 impl Default for AppSettings {
@@ -74,6 +84,7 @@ impl Default for AppSettings {
                 max_tokens: Some(1536),
             },
             bookkeeper_response_mode: "prompt_json".to_string(),
+            recent_local_projects: Vec::new(),
         }
     }
 }
@@ -236,6 +247,31 @@ pub fn save_settings(app_data_dir: &str, settings: &AppSettings) -> Result<(), S
     let json_text =
         serde_json::to_string_pretty(settings).map_err(|e| format!("序列化设置失败：{e}"))?;
     fs::write(&path, format!("{json_text}\n")).map_err(|e| format!("写入设置文件失败：{e}"))
+}
+
+pub fn record_recent_local_project(
+    app_data_dir: &str,
+    root_path: &str,
+    title: &str,
+    file_count: u32,
+) -> Result<Vec<RecentLocalProject>, String> {
+    let mut settings = load_settings(app_data_dir).unwrap_or_default();
+    let now = now_iso_utc();
+    settings
+        .recent_local_projects
+        .retain(|item| item.root_path != root_path);
+    settings.recent_local_projects.insert(
+        0,
+        RecentLocalProject {
+            root_path: root_path.to_string(),
+            title: title.to_string(),
+            last_opened_at: now,
+            file_count,
+        },
+    );
+    settings.recent_local_projects.truncate(12);
+    save_settings(app_data_dir, &settings)?;
+    Ok(settings.recent_local_projects)
 }
 
 pub fn read_world_files_dir(files_root: &Path) -> Result<BTreeMap<String, String>, String> {

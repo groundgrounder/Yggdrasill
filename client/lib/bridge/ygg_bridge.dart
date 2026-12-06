@@ -22,7 +22,12 @@ export 'generated/llm.dart'
 export 'generated/novel.dart' show NovelExportResult;
 export 'generated/package.dart' show ExportPackageResult;
 export 'generated/storage.dart'
-    show AppSettings, ModelProfile, SaveSlotSummary, WorldMeta;
+    show
+        AppSettings,
+        ModelProfile,
+        RecentLocalProject,
+        SaveSlotSummary,
+        WorldMeta;
 
 /// 引擎、本地存储、包管理与流式 LLM 代理抽象网关，便于业务层解耦及单元测试注入替身。
 abstract class YggEngineGateway {
@@ -333,6 +338,109 @@ abstract class YggEngineGateway {
     required String format,
     required String scope,
     required String outputPath,
+  });
+
+  // ---------- 桌面世界树 IDE：纯 JS 语义桥接与本地项目工作区 ----------
+
+  Future<String> ideInspectProject({
+    required String filesJson,
+    String optionsJson = '{}',
+  });
+
+  Future<String> ideFormatWorldbook({
+    required String filesJson,
+    String optionsJson = '{}',
+  });
+
+  Future<String> ideMigrateProfiles({
+    required String filesJson,
+    String optionsJson = '{}',
+  });
+
+  Future<String> ideCreateEntityTemplate({
+    required String entityKind,
+    String payloadJson = '{}',
+  });
+
+  Future<String> ideParseEntityForm({
+    required String filePath,
+    required String content,
+    String optionsJson = '{}',
+  });
+
+  Future<String> ideSerializeEntityForm({
+    required String filePath,
+    required String formJson,
+  });
+
+  Future<String> workspaceOpenLocal({
+    required String appDataDir,
+    required String rootPath,
+  });
+
+  Future<String> workspaceOpenSandboxWorld({
+    required String appDataDir,
+    required String worldId,
+  });
+
+  Future<String> workspaceInitLocalProject({
+    required String appDataDir,
+    required String rootPath,
+    required String title,
+  });
+
+  Future<String> workspaceReadFile({
+    required String rootPath,
+    required String relPath,
+  });
+
+  Future<String> workspaceWriteFile({
+    required String rootPath,
+    required String relPath,
+    required String content,
+  });
+
+  Future<String> workspaceCreateFile({
+    required String rootPath,
+    required String relPath,
+    required String content,
+  });
+
+  Future<String> workspaceRenameFile({
+    required String rootPath,
+    required String oldRelPath,
+    required String newRelPath,
+  });
+
+  Future<String> workspaceDeleteFile({
+    required String rootPath,
+    required String relPath,
+  });
+
+  Future<String> workspaceApplyBatch({
+    required String rootPath,
+    required String writesJson,
+    required String deletesJson,
+  });
+
+  Future<String> workspacePollChanges({
+    required String rootPath,
+    required String knownFingerprintMapJson,
+  });
+
+  Future<ExportPackageResult> workspaceExportCardPng({
+    required String rootPath,
+    required String outputPath,
+  });
+
+  Future<ExportPackageResult> workspaceExportZip({
+    required String rootPath,
+    required String outputPath,
+  });
+
+  Future<String> workspaceImportCardIntoDir({
+    required String cardPath,
+    required String targetDir,
   });
 }
 
@@ -892,6 +1000,174 @@ class FrbYggEngineGateway implements YggEngineGateway {
     format: format,
     scope: scope,
     outputPath: outputPath,
+  );
+
+  @override
+  Future<String> ideInspectProject({
+    required String filesJson,
+    String optionsJson = '{}',
+  }) => frb_api.ideInspectProject(
+    filesJson: filesJson,
+    optionsJson: optionsJson,
+  );
+
+  @override
+  Future<String> ideFormatWorldbook({
+    required String filesJson,
+    String optionsJson = '{}',
+  }) => frb_api.ideFormatWorldbook(
+    filesJson: filesJson,
+    optionsJson: optionsJson,
+  );
+
+  @override
+  Future<String> ideMigrateProfiles({
+    required String filesJson,
+    String optionsJson = '{}',
+  }) => frb_api.ideMigrateProfiles(
+    filesJson: filesJson,
+    optionsJson: optionsJson,
+  );
+
+  @override
+  Future<String> ideCreateEntityTemplate({
+    required String entityKind,
+    String payloadJson = '{}',
+  }) => frb_api.ideCreateEntityTemplate(
+    entityKind: entityKind,
+    payloadJson: payloadJson,
+  );
+
+  @override
+  Future<String> ideParseEntityForm({
+    required String filePath,
+    required String content,
+    String optionsJson = '{}',
+  }) => frb_api.ideParseEntityForm(
+    filePath: filePath,
+    content: content,
+    optionsJson: optionsJson,
+  );
+
+  @override
+  Future<String> ideSerializeEntityForm({
+    required String filePath,
+    required String formJson,
+  }) => frb_api.ideSerializeEntityForm(filePath: filePath, formJson: formJson);
+
+  @override
+  Future<String> workspaceOpenLocal({
+    required String appDataDir,
+    required String rootPath,
+  }) => frb_api.workspaceOpenLocal(appDataDir: appDataDir, rootPath: rootPath);
+
+  @override
+  Future<String> workspaceOpenSandboxWorld({
+    required String appDataDir,
+    required String worldId,
+  }) => frb_api.workspaceOpenSandboxWorld(
+    appDataDir: appDataDir,
+    worldId: worldId,
+  );
+
+  @override
+  Future<String> workspaceInitLocalProject({
+    required String appDataDir,
+    required String rootPath,
+    required String title,
+  }) => frb_api.workspaceInitLocalProject(
+    appDataDir: appDataDir,
+    rootPath: rootPath,
+    title: title,
+  );
+
+  @override
+  Future<String> workspaceReadFile({
+    required String rootPath,
+    required String relPath,
+  }) => frb_api.workspaceReadFile(rootPath: rootPath, relPath: relPath);
+
+  @override
+  Future<String> workspaceWriteFile({
+    required String rootPath,
+    required String relPath,
+    required String content,
+  }) => frb_api.workspaceWriteFile(
+    rootPath: rootPath,
+    relPath: relPath,
+    content: content,
+  );
+
+  @override
+  Future<String> workspaceCreateFile({
+    required String rootPath,
+    required String relPath,
+    required String content,
+  }) => frb_api.workspaceCreateFile(
+    rootPath: rootPath,
+    relPath: relPath,
+    content: content,
+  );
+
+  @override
+  Future<String> workspaceRenameFile({
+    required String rootPath,
+    required String oldRelPath,
+    required String newRelPath,
+  }) => frb_api.workspaceRenameFile(
+    rootPath: rootPath,
+    oldRelPath: oldRelPath,
+    newRelPath: newRelPath,
+  );
+
+  @override
+  Future<String> workspaceDeleteFile({
+    required String rootPath,
+    required String relPath,
+  }) => frb_api.workspaceDeleteFile(rootPath: rootPath, relPath: relPath);
+
+  @override
+  Future<String> workspaceApplyBatch({
+    required String rootPath,
+    required String writesJson,
+    required String deletesJson,
+  }) => frb_api.workspaceApplyBatch(
+    rootPath: rootPath,
+    writesJson: writesJson,
+    deletesJson: deletesJson,
+  );
+
+  @override
+  Future<String> workspacePollChanges({
+    required String rootPath,
+    required String knownFingerprintMapJson,
+  }) => frb_api.workspacePollChanges(
+    rootPath: rootPath,
+    knownFingerprintMapJson: knownFingerprintMapJson,
+  );
+
+  @override
+  Future<ExportPackageResult> workspaceExportCardPng({
+    required String rootPath,
+    required String outputPath,
+  }) => frb_api.workspaceExportCardPng(
+    rootPath: rootPath,
+    outputPath: outputPath,
+  );
+
+  @override
+  Future<ExportPackageResult> workspaceExportZip({
+    required String rootPath,
+    required String outputPath,
+  }) => frb_api.workspaceExportZip(rootPath: rootPath, outputPath: outputPath);
+
+  @override
+  Future<String> workspaceImportCardIntoDir({
+    required String cardPath,
+    required String targetDir,
+  }) => frb_api.workspaceImportCardIntoDir(
+    cardPath: cardPath,
+    targetDir: targetDir,
   );
 }
 

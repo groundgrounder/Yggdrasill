@@ -71,12 +71,13 @@ class NovelWorldRefSheet extends StatelessWidget {
                       spacing: 6,
                       runSpacing: 6,
                       children: <Widget>[
-                        if (povContext.worldline.isNotEmpty)
-                          YggPill(
-                            label: povContext.worldline,
-                            foreground: tokens.accentForest,
-                            background: tokens.accentForestSoft,
-                          ),
+                        YggPill(
+                          label: povContext.worldline.trim().isNotEmpty
+                              ? povContext.worldline
+                              : l10n.stateLabelWorldlineDefault,
+                          foreground: tokens.accentForest,
+                          background: tokens.accentForestSoft,
+                        ),
                         if (povContext.anchorTime.isNotEmpty)
                           YggPill(
                             label: povContext.anchorTime,

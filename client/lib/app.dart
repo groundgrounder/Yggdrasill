@@ -26,6 +26,7 @@ AppSettings defaultAppSettings() => const AppSettings(
     maxTokens: 1536,
   ),
   bookkeeperResponseMode: 'prompt_json',
+  recentLocalProjects: <RecentLocalProject>[],
 );
 
 /// Yggdrasill v1.0.0 全平台客户端根组件：启动直入「世界书架」。
@@ -113,6 +114,7 @@ class _YggdrasillAppState extends State<YggdrasillApp> {
       separateBookkeeper: _settings.separateBookkeeper,
       bookkeeperModel: _settings.bookkeeperModel,
       bookkeeperResponseMode: _settings.bookkeeperResponseMode,
+      recentLocalProjects: _settings.recentLocalProjects,
     );
     setState(() {
       _themeMode = nextMode;

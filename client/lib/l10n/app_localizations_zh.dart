@@ -1128,4 +1128,445 @@ class AppLocalizationsZh extends AppLocalizations {
   String novelExportSuccess(int chapters, String kb, String path) {
     return '已导出 $chapters 章（$kb KB）至 $path';
   }
+
+  @override
+  String get libraryDesktopIdeSectionTitle => '桌面创作工作台';
+
+  @override
+  String get libraryDesktopIdeSectionLead =>
+      '直接打开或新建本地世界书项目目录，与 CLI、Git 及外部工具实时互通';
+
+  @override
+  String get libraryActionOpenLocalProject => '打开本地项目';
+
+  @override
+  String get libraryActionNewLocalProject => '新建本地项目';
+
+  @override
+  String get libraryRecentLocalProjectsTitle => '最近打开的本地项目';
+
+  @override
+  String libraryRecentLocalFileCount(int count) {
+    return '$count 个文件';
+  }
+
+  @override
+  String get libraryMenuOpenInIde => '在 IDE 中打开';
+
+  @override
+  String get libraryNewLocalDialogTitle => '新建本地世界书项目';
+
+  @override
+  String get libraryNewLocalDirLabel => '目标项目目录路径';
+
+  @override
+  String get libraryNewLocalDirHint => '选择空目录或输入新建文件夹路径';
+
+  @override
+  String get libraryNewLocalPickDir => '选择目录';
+
+  @override
+  String get libraryNewLocalTitleLabel => '项目名称';
+
+  @override
+  String get libraryNewLocalTitleHint => '例如：青岚纪事';
+
+  @override
+  String get libraryNewLocalCreateAction => '初始化并进入 IDE';
+
+  @override
+  String get libraryOpenLocalDialogTitle => '选择世界书项目目录';
+
+  @override
+  String get ideBackToLibrary => '返回世界书架';
+
+  @override
+  String get ideToggleExplorer => '折叠或展开资源管理器';
+
+  @override
+  String get ideToggleBottomPanel => '折叠或展开底部面板';
+
+  @override
+  String get ideSearchBoxPlaceholder => '跳转文件、实体或命令…';
+
+  @override
+  String get ideSearchShortcutHint => 'Ctrl+P';
+
+  @override
+  String ideStatusCapsule(int errors, int hints) {
+    return '$errors 错误 · $hints 提示';
+  }
+
+  @override
+  String ideStatusClean(int hints) {
+    return '0 错误 · $hints 提示';
+  }
+
+  @override
+  String get ideToolsMenuTooltip => '规范工具与打包';
+
+  @override
+  String get ideToolInspectNow => '重新全量检查';
+
+  @override
+  String get ideToolNewEntity => '新建规范实体…';
+
+  @override
+  String get ideToolFormatPreview => '全库格式化预览';
+
+  @override
+  String get ideToolMigratePreview => '档案分层迁移预览';
+
+  @override
+  String get ideToolImportCard => '导入旧卡至当前目录…';
+
+  @override
+  String get ideToolExportPng => '导出 .png 成品卡';
+
+  @override
+  String get ideToolExportZip => '导出 .zip 世界包';
+
+  @override
+  String get ideReserved4bTooltip => '可视化画布与内置终端预留区';
+
+  @override
+  String ideUnsavedCountBadge(int count) {
+    return '$count 项未保存';
+  }
+
+  @override
+  String get ideExplorerTitle => '资源管理器';
+
+  @override
+  String get ideExplorerFilterHint => '筛选文件路径…';
+
+  @override
+  String get ideExplorerNewEntityTooltip => '新建规范实体';
+
+  @override
+  String get ideExplorerRefreshTooltip => '重新扫描磁盘';
+
+  @override
+  String get ideExplorerSectionWorldbook => '世界书';
+
+  @override
+  String get ideExplorerSectionFace => '卡面配置';
+
+  @override
+  String get ideExplorerSectionAppearance => '外观主题';
+
+  @override
+  String get ideExplorerSectionNovel => '小说稿件';
+
+  @override
+  String get ideExplorerSectionConfig => '运行配置';
+
+  @override
+  String get ideExplorerEmptyFilter => '未找到匹配的文件';
+
+  @override
+  String get ideExplorerMenuNewHere => '新建规范实体';
+
+  @override
+  String get ideExplorerMenuRename => '重命名';
+
+  @override
+  String get ideExplorerMenuDelete => '删除文件';
+
+  @override
+  String get ideExplorerMenuDiff => '查看改动 Diff';
+
+  @override
+  String get ideEmptyStageTitle => '从左侧打开文件，或按 ⌘P / Ctrl+P 语义跳转';
+
+  @override
+  String get ideEmptyStageBody =>
+      '纯 Dart 原生 Yggdrasill YAML 编辑器，支持温润语法高亮、块折叠、实体引用自动补全、F12 跳转定义、结构化表单双切与实时规范诊断。';
+
+  @override
+  String get ideViewYaml => 'YAML 源码';
+
+  @override
+  String get ideViewForm => '结构化表单';
+
+  @override
+  String get ideViewDiff => 'Diff 对比';
+
+  @override
+  String get ideActionSoftWrap => '软换行';
+
+  @override
+  String get ideActionFormatFile => '格式化';
+
+  @override
+  String get ideActionSave => '保存';
+
+  @override
+  String get ideActionSaved => '已保存';
+
+  @override
+  String get ideActionAutocomplete => '引用补全';
+
+  @override
+  String get ideActionGotoDef => '跳转定义';
+
+  @override
+  String get ideExternalChangeBanner => '磁盘文件已被外部工具更新';
+
+  @override
+  String get ideExternalReload => '重新加载';
+
+  @override
+  String get ideExternalKeep => '保留当前编辑';
+
+  @override
+  String get ideExternalViewDiff => '查看 Diff';
+
+  @override
+  String ideFoldLinesIndicator(int count) {
+    return '已折叠 $count 行';
+  }
+
+  @override
+  String get ideAutocompleteTitle => '实体引用补全';
+
+  @override
+  String get ideAutocompleteEmpty => '暂无匹配实体';
+
+  @override
+  String ideGotoDefNotFound(String token) {
+    return '未在符号表中找到「$token」的定义';
+  }
+
+  @override
+  String ideFormExtraFieldsNotice(int count) {
+    return '已无损保留 $count 项扩展字段及文档头部注释，修改并回写 YAML 绝不丢失。';
+  }
+
+  @override
+  String get ideFormUnsupportedTitle => '当前文件暂无法切换结构化表单';
+
+  @override
+  String get ideFormBackToYaml => '返回 YAML 源码修复';
+
+  @override
+  String get ideFormAddItem => '添加';
+
+  @override
+  String get ideFormPickRef => '选取实体';
+
+  @override
+  String get ideFormListItemHint => '输入新条目后按回车添加…';
+
+  @override
+  String get ideFormYamlBlockHint => '结构化 YAML 子块（保持标准 2 空格缩进）';
+
+  @override
+  String get ideDiffTitleDiskVsBuffer => '磁盘原稿 vs 当前编辑缓冲';
+
+  @override
+  String ideDiffTitleToolPreview(String tool, String path) {
+    return '$tool 变更预览：$path';
+  }
+
+  @override
+  String get ideDiffLeftDisk => '磁盘原稿';
+
+  @override
+  String get ideDiffRightBuffer => '当前缓冲';
+
+  @override
+  String get ideDiffLeftBefore => '变更前';
+
+  @override
+  String get ideDiffRightAfter => '预览结果';
+
+  @override
+  String get ideDiffNoChanges => '两份文本完全一致，暂无差异。';
+
+  @override
+  String get ideDiffApplyChanges => '应用变更';
+
+  @override
+  String get ideDiffDiscardChanges => '放弃未保存改动';
+
+  @override
+  String ideDiffStats(int added, int removed) {
+    return '+$added / -$removed';
+  }
+
+  @override
+  String get ideTabDiagnostics => '诊断';
+
+  @override
+  String get ideTabToolOutput => '工具输出';
+
+  @override
+  String get ideDiagFilterAll => '全部';
+
+  @override
+  String get ideDiagFilterError => '错误';
+
+  @override
+  String get ideDiagFilterWarning => '警告';
+
+  @override
+  String get ideDiagFilterHint => '提示';
+
+  @override
+  String get ideDiagGroupByFile => '按文件';
+
+  @override
+  String get ideDiagGroupBySeverity => '按级别';
+
+  @override
+  String get ideDiagSearchHint => '筛选规则码或说明…';
+
+  @override
+  String get ideDiagEmpty => '当前筛选条件下零诊断，世界书规范状态良好。';
+
+  @override
+  String get ideDiagSendToTerminal => '发往终端';
+
+  @override
+  String get ideToolOutputEmpty => '尚未运行全库格式化或档案迁移任务，可从右上角「规范工具」发起预览。';
+
+  @override
+  String get ideToolFormatName => '全库规范格式化';
+
+  @override
+  String get ideToolMigrateName => '角色档案分层迁移';
+
+  @override
+  String ideToolSummaryLine(int scanned, int changed, int errors) {
+    return '扫描 $scanned 项 · 变更 $changed 个文件 · 异常 $errors 项';
+  }
+
+  @override
+  String get ideToolApplyAll => '一键应用全部变更';
+
+  @override
+  String get ideToolAppliedBadge => '已应用落盘';
+
+  @override
+  String get ideToolClear => '清空';
+
+  @override
+  String get ideToolActionCreate => '新增';
+
+  @override
+  String get ideToolActionUpdate => '改写';
+
+  @override
+  String get ideToolActionDelete => '删除';
+
+  @override
+  String get idePaletteSearchHint => '输入文件名、实体名称或 > 命令…';
+
+  @override
+  String get idePaletteEmpty => '未找到匹配的文件、实体或命令';
+
+  @override
+  String get idePaletteKindFile => '文件';
+
+  @override
+  String get idePaletteKindCommand => '命令';
+
+  @override
+  String get idePaletteHintKeys => '↑↓ 导航 · Enter 跳转 · Esc 关闭';
+
+  @override
+  String get ideNewEntityDialogTitle => '新建规范实体';
+
+  @override
+  String get ideNewEntityKindLabel => '实体类型';
+
+  @override
+  String get ideNewEntityIdLabel => '实体 ID / 标识';
+
+  @override
+  String get ideNewEntityIdHint => '例如：青岚渡、苏青、春雨初至';
+
+  @override
+  String get ideNewEntityNameLabel => '展示名称（可选）';
+
+  @override
+  String get ideNewEntityLibraryLabel => '所属条目库';
+
+  @override
+  String get ideNewEntityGroupLabel => '所属角色组 ID';
+
+  @override
+  String get ideNewEntityCreateAction => '创建并打开';
+
+  @override
+  String get ideEntityKindEvent => '事件';
+
+  @override
+  String get ideEntityKindChain => '事件串';
+
+  @override
+  String get ideEntityKindGroup => '角色组';
+
+  @override
+  String get ideEntityKindProfile => '角色分期档案';
+
+  @override
+  String get ideEntityKindEntry => '条目';
+
+  @override
+  String get ideEntityKindWorldline => '世界线';
+
+  @override
+  String get ideEntityKindOpeningPlan => '开局方案';
+
+  @override
+  String get ideEntityKindFace => '卡面配置';
+
+  @override
+  String get ideRenameDialogTitle => '重命名文件';
+
+  @override
+  String get ideRenamePathLabel => '新相对路径';
+
+  @override
+  String get ideDeleteDialogTitle => '删除受管文件？';
+
+  @override
+  String ideDeleteDialogBody(String path) {
+    return '将从本地项目目录永久移除「$path」，此操作不可撤销。';
+  }
+
+  @override
+  String ideToastSaved(String path) {
+    return '已保存 $path';
+  }
+
+  @override
+  String ideToastCreated(String path) {
+    return '已创建规范实体：$path';
+  }
+
+  @override
+  String get ideToastFormattedFile => '已按规范格式化当前文件';
+
+  @override
+  String ideToastBatchApplied(int count) {
+    return '已原子落盘 $count 项变更并重新检查';
+  }
+
+  @override
+  String ideToastImportedCard(int count) {
+    return '已拆包旧卡至当前目录（共 $count 个文件）';
+  }
+
+  @override
+  String ideToastExported(String path, String kb) {
+    return '已导出至 $path（$kb KiB）';
+  }
+
+  @override
+  String ideToastOperationError(String detail) {
+    return '操作失败：$detail';
+  }
 }

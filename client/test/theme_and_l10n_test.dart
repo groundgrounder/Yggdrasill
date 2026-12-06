@@ -9,7 +9,9 @@ import 'package:yggdrasill_client/features/bootstrap/bootstrap_page.dart';
 import 'package:yggdrasill_client/theme/ygg_theme.dart';
 import 'package:yggdrasill_client/theme/ygg_tokens.dart';
 
-class _FakeBootstrapGateway implements YggEngineGateway {
+import 'ide_gateway_stub_mixin.dart';
+
+class _FakeBootstrapGateway with IdeGatewayStubMixin implements YggEngineGateway {
   _FakeBootstrapGateway({
     this.failEngineInfo = false,
     this.failSelfCheck = false,

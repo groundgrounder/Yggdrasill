@@ -555,3 +555,167 @@ Future<NovelExportResult> novelExportBook({
   scope: scope,
   outputPath: outputPath,
 );
+
+Future<String> ideInspectProject({
+  required String filesJson,
+  required String optionsJson,
+}) => RustLib.instance.api.crateApiIdeInspectProject(
+  filesJson: filesJson,
+  optionsJson: optionsJson,
+);
+
+Future<String> ideFormatWorldbook({
+  required String filesJson,
+  required String optionsJson,
+}) => RustLib.instance.api.crateApiIdeFormatWorldbook(
+  filesJson: filesJson,
+  optionsJson: optionsJson,
+);
+
+Future<String> ideMigrateProfiles({
+  required String filesJson,
+  required String optionsJson,
+}) => RustLib.instance.api.crateApiIdeMigrateProfiles(
+  filesJson: filesJson,
+  optionsJson: optionsJson,
+);
+
+Future<String> ideCreateEntityTemplate({
+  required String entityKind,
+  required String payloadJson,
+}) => RustLib.instance.api.crateApiIdeCreateEntityTemplate(
+  entityKind: entityKind,
+  payloadJson: payloadJson,
+);
+
+Future<String> ideParseEntityForm({
+  required String filePath,
+  required String content,
+  required String optionsJson,
+}) => RustLib.instance.api.crateApiIdeParseEntityForm(
+  filePath: filePath,
+  content: content,
+  optionsJson: optionsJson,
+);
+
+Future<String> ideSerializeEntityForm({
+  required String filePath,
+  required String formJson,
+}) => RustLib.instance.api.crateApiIdeSerializeEntityForm(
+  filePath: filePath,
+  formJson: formJson,
+);
+
+Future<String> workspaceOpenLocal({
+  required String appDataDir,
+  required String rootPath,
+}) => RustLib.instance.api.crateApiWorkspaceOpenLocal(
+  appDataDir: appDataDir,
+  rootPath: rootPath,
+);
+
+Future<String> workspaceOpenSandboxWorld({
+  required String appDataDir,
+  required String worldId,
+}) => RustLib.instance.api.crateApiWorkspaceOpenSandboxWorld(
+  appDataDir: appDataDir,
+  worldId: worldId,
+);
+
+Future<String> workspaceInitLocalProject({
+  required String appDataDir,
+  required String rootPath,
+  required String title,
+}) => RustLib.instance.api.crateApiWorkspaceInitLocalProject(
+  appDataDir: appDataDir,
+  rootPath: rootPath,
+  title: title,
+);
+
+Future<String> workspaceReadFile({
+  required String rootPath,
+  required String relPath,
+}) => RustLib.instance.api.crateApiWorkspaceReadFile(
+  rootPath: rootPath,
+  relPath: relPath,
+);
+
+Future<String> workspaceWriteFile({
+  required String rootPath,
+  required String relPath,
+  required String content,
+}) => RustLib.instance.api.crateApiWorkspaceWriteFile(
+  rootPath: rootPath,
+  relPath: relPath,
+  content: content,
+);
+
+Future<String> workspaceCreateFile({
+  required String rootPath,
+  required String relPath,
+  required String content,
+}) => RustLib.instance.api.crateApiWorkspaceCreateFile(
+  rootPath: rootPath,
+  relPath: relPath,
+  content: content,
+);
+
+Future<String> workspaceRenameFile({
+  required String rootPath,
+  required String oldRelPath,
+  required String newRelPath,
+}) => RustLib.instance.api.crateApiWorkspaceRenameFile(
+  rootPath: rootPath,
+  oldRelPath: oldRelPath,
+  newRelPath: newRelPath,
+);
+
+Future<String> workspaceDeleteFile({
+  required String rootPath,
+  required String relPath,
+}) => RustLib.instance.api.crateApiWorkspaceDeleteFile(
+  rootPath: rootPath,
+  relPath: relPath,
+);
+
+Future<String> workspaceApplyBatch({
+  required String rootPath,
+  required String writesJson,
+  required String deletesJson,
+}) => RustLib.instance.api.crateApiWorkspaceApplyBatch(
+  rootPath: rootPath,
+  writesJson: writesJson,
+  deletesJson: deletesJson,
+);
+
+Future<String> workspacePollChanges({
+  required String rootPath,
+  required String knownFingerprintMapJson,
+}) => RustLib.instance.api.crateApiWorkspacePollChanges(
+  rootPath: rootPath,
+  knownFingerprintMapJson: knownFingerprintMapJson,
+);
+
+Future<ExportPackageResult> workspaceExportCardPng({
+  required String rootPath,
+  required String outputPath,
+}) => RustLib.instance.api.crateApiWorkspaceExportCardPng(
+  rootPath: rootPath,
+  outputPath: outputPath,
+);
+
+Future<ExportPackageResult> workspaceExportZip({
+  required String rootPath,
+  required String outputPath,
+}) => RustLib.instance.api.crateApiWorkspaceExportZip(
+  rootPath: rootPath,
+  outputPath: outputPath,
+);
+
+Future<String> workspaceImportCardIntoDir({
+  required String cardPath,
+  required String targetDir,
+}) => RustLib.instance.api.crateApiWorkspaceImportCardIntoDir(
+  cardPath: cardPath,
+  targetDir: targetDir,
+);

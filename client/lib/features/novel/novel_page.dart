@@ -1055,7 +1055,10 @@ class _NovelPageState extends State<NovelPage> {
         : _workspace?.branchById(chapter.branchId);
     final branchLabel = branch != null
         ? branch.title
-        : (chapter.anchor.worldlineId ?? l10n.novelAnchorMainBranch);
+        : ((chapter.anchor.worldlineId != null &&
+                  chapter.anchor.worldlineId!.trim().isNotEmpty)
+              ? chapter.anchor.worldlineId!
+              : l10n.stateLabelWorldlineDefault);
     final timeLabel = (chapter.anchor.anchorTime?.isNotEmpty ?? false)
         ? chapter.anchor.anchorTime!
         : l10n.novelAnchorTimeUnset;

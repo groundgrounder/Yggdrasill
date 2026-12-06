@@ -2175,6 +2175,816 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'已导出 {chapters} 章（{kb} KB）至 {path}'**
   String novelExportSuccess(int chapters, String kb, String path);
+
+  /// No description provided for @libraryDesktopIdeSectionTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'桌面创作工作台'**
+  String get libraryDesktopIdeSectionTitle;
+
+  /// No description provided for @libraryDesktopIdeSectionLead.
+  ///
+  /// In zh, this message translates to:
+  /// **'直接打开或新建本地世界书项目目录，与 CLI、Git 及外部工具实时互通'**
+  String get libraryDesktopIdeSectionLead;
+
+  /// No description provided for @libraryActionOpenLocalProject.
+  ///
+  /// In zh, this message translates to:
+  /// **'打开本地项目'**
+  String get libraryActionOpenLocalProject;
+
+  /// No description provided for @libraryActionNewLocalProject.
+  ///
+  /// In zh, this message translates to:
+  /// **'新建本地项目'**
+  String get libraryActionNewLocalProject;
+
+  /// No description provided for @libraryRecentLocalProjectsTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'最近打开的本地项目'**
+  String get libraryRecentLocalProjectsTitle;
+
+  /// No description provided for @libraryRecentLocalFileCount.
+  ///
+  /// In zh, this message translates to:
+  /// **'{count} 个文件'**
+  String libraryRecentLocalFileCount(int count);
+
+  /// No description provided for @libraryMenuOpenInIde.
+  ///
+  /// In zh, this message translates to:
+  /// **'在 IDE 中打开'**
+  String get libraryMenuOpenInIde;
+
+  /// No description provided for @libraryNewLocalDialogTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'新建本地世界书项目'**
+  String get libraryNewLocalDialogTitle;
+
+  /// No description provided for @libraryNewLocalDirLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'目标项目目录路径'**
+  String get libraryNewLocalDirLabel;
+
+  /// No description provided for @libraryNewLocalDirHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'选择空目录或输入新建文件夹路径'**
+  String get libraryNewLocalDirHint;
+
+  /// No description provided for @libraryNewLocalPickDir.
+  ///
+  /// In zh, this message translates to:
+  /// **'选择目录'**
+  String get libraryNewLocalPickDir;
+
+  /// No description provided for @libraryNewLocalTitleLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'项目名称'**
+  String get libraryNewLocalTitleLabel;
+
+  /// No description provided for @libraryNewLocalTitleHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'例如：青岚纪事'**
+  String get libraryNewLocalTitleHint;
+
+  /// No description provided for @libraryNewLocalCreateAction.
+  ///
+  /// In zh, this message translates to:
+  /// **'初始化并进入 IDE'**
+  String get libraryNewLocalCreateAction;
+
+  /// No description provided for @libraryOpenLocalDialogTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'选择世界书项目目录'**
+  String get libraryOpenLocalDialogTitle;
+
+  /// No description provided for @ideBackToLibrary.
+  ///
+  /// In zh, this message translates to:
+  /// **'返回世界书架'**
+  String get ideBackToLibrary;
+
+  /// No description provided for @ideToggleExplorer.
+  ///
+  /// In zh, this message translates to:
+  /// **'折叠或展开资源管理器'**
+  String get ideToggleExplorer;
+
+  /// No description provided for @ideToggleBottomPanel.
+  ///
+  /// In zh, this message translates to:
+  /// **'折叠或展开底部面板'**
+  String get ideToggleBottomPanel;
+
+  /// No description provided for @ideSearchBoxPlaceholder.
+  ///
+  /// In zh, this message translates to:
+  /// **'跳转文件、实体或命令…'**
+  String get ideSearchBoxPlaceholder;
+
+  /// No description provided for @ideSearchShortcutHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'Ctrl+P'**
+  String get ideSearchShortcutHint;
+
+  /// No description provided for @ideStatusCapsule.
+  ///
+  /// In zh, this message translates to:
+  /// **'{errors} 错误 · {hints} 提示'**
+  String ideStatusCapsule(int errors, int hints);
+
+  /// No description provided for @ideStatusClean.
+  ///
+  /// In zh, this message translates to:
+  /// **'0 错误 · {hints} 提示'**
+  String ideStatusClean(int hints);
+
+  /// No description provided for @ideToolsMenuTooltip.
+  ///
+  /// In zh, this message translates to:
+  /// **'规范工具与打包'**
+  String get ideToolsMenuTooltip;
+
+  /// No description provided for @ideToolInspectNow.
+  ///
+  /// In zh, this message translates to:
+  /// **'重新全量检查'**
+  String get ideToolInspectNow;
+
+  /// No description provided for @ideToolNewEntity.
+  ///
+  /// In zh, this message translates to:
+  /// **'新建规范实体…'**
+  String get ideToolNewEntity;
+
+  /// No description provided for @ideToolFormatPreview.
+  ///
+  /// In zh, this message translates to:
+  /// **'全库格式化预览'**
+  String get ideToolFormatPreview;
+
+  /// No description provided for @ideToolMigratePreview.
+  ///
+  /// In zh, this message translates to:
+  /// **'档案分层迁移预览'**
+  String get ideToolMigratePreview;
+
+  /// No description provided for @ideToolImportCard.
+  ///
+  /// In zh, this message translates to:
+  /// **'导入旧卡至当前目录…'**
+  String get ideToolImportCard;
+
+  /// No description provided for @ideToolExportPng.
+  ///
+  /// In zh, this message translates to:
+  /// **'导出 .png 成品卡'**
+  String get ideToolExportPng;
+
+  /// No description provided for @ideToolExportZip.
+  ///
+  /// In zh, this message translates to:
+  /// **'导出 .zip 世界包'**
+  String get ideToolExportZip;
+
+  /// No description provided for @ideReserved4bTooltip.
+  ///
+  /// In zh, this message translates to:
+  /// **'可视化画布与内置终端预留区'**
+  String get ideReserved4bTooltip;
+
+  /// No description provided for @ideUnsavedCountBadge.
+  ///
+  /// In zh, this message translates to:
+  /// **'{count} 项未保存'**
+  String ideUnsavedCountBadge(int count);
+
+  /// No description provided for @ideExplorerTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'资源管理器'**
+  String get ideExplorerTitle;
+
+  /// No description provided for @ideExplorerFilterHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'筛选文件路径…'**
+  String get ideExplorerFilterHint;
+
+  /// No description provided for @ideExplorerNewEntityTooltip.
+  ///
+  /// In zh, this message translates to:
+  /// **'新建规范实体'**
+  String get ideExplorerNewEntityTooltip;
+
+  /// No description provided for @ideExplorerRefreshTooltip.
+  ///
+  /// In zh, this message translates to:
+  /// **'重新扫描磁盘'**
+  String get ideExplorerRefreshTooltip;
+
+  /// No description provided for @ideExplorerSectionWorldbook.
+  ///
+  /// In zh, this message translates to:
+  /// **'世界书'**
+  String get ideExplorerSectionWorldbook;
+
+  /// No description provided for @ideExplorerSectionFace.
+  ///
+  /// In zh, this message translates to:
+  /// **'卡面配置'**
+  String get ideExplorerSectionFace;
+
+  /// No description provided for @ideExplorerSectionAppearance.
+  ///
+  /// In zh, this message translates to:
+  /// **'外观主题'**
+  String get ideExplorerSectionAppearance;
+
+  /// No description provided for @ideExplorerSectionNovel.
+  ///
+  /// In zh, this message translates to:
+  /// **'小说稿件'**
+  String get ideExplorerSectionNovel;
+
+  /// No description provided for @ideExplorerSectionConfig.
+  ///
+  /// In zh, this message translates to:
+  /// **'运行配置'**
+  String get ideExplorerSectionConfig;
+
+  /// No description provided for @ideExplorerEmptyFilter.
+  ///
+  /// In zh, this message translates to:
+  /// **'未找到匹配的文件'**
+  String get ideExplorerEmptyFilter;
+
+  /// No description provided for @ideExplorerMenuNewHere.
+  ///
+  /// In zh, this message translates to:
+  /// **'新建规范实体'**
+  String get ideExplorerMenuNewHere;
+
+  /// No description provided for @ideExplorerMenuRename.
+  ///
+  /// In zh, this message translates to:
+  /// **'重命名'**
+  String get ideExplorerMenuRename;
+
+  /// No description provided for @ideExplorerMenuDelete.
+  ///
+  /// In zh, this message translates to:
+  /// **'删除文件'**
+  String get ideExplorerMenuDelete;
+
+  /// No description provided for @ideExplorerMenuDiff.
+  ///
+  /// In zh, this message translates to:
+  /// **'查看改动 Diff'**
+  String get ideExplorerMenuDiff;
+
+  /// No description provided for @ideEmptyStageTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'从左侧打开文件，或按 ⌘P / Ctrl+P 语义跳转'**
+  String get ideEmptyStageTitle;
+
+  /// No description provided for @ideEmptyStageBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'纯 Dart 原生 Yggdrasill YAML 编辑器，支持温润语法高亮、块折叠、实体引用自动补全、F12 跳转定义、结构化表单双切与实时规范诊断。'**
+  String get ideEmptyStageBody;
+
+  /// No description provided for @ideViewYaml.
+  ///
+  /// In zh, this message translates to:
+  /// **'YAML 源码'**
+  String get ideViewYaml;
+
+  /// No description provided for @ideViewForm.
+  ///
+  /// In zh, this message translates to:
+  /// **'结构化表单'**
+  String get ideViewForm;
+
+  /// No description provided for @ideViewDiff.
+  ///
+  /// In zh, this message translates to:
+  /// **'Diff 对比'**
+  String get ideViewDiff;
+
+  /// No description provided for @ideActionSoftWrap.
+  ///
+  /// In zh, this message translates to:
+  /// **'软换行'**
+  String get ideActionSoftWrap;
+
+  /// No description provided for @ideActionFormatFile.
+  ///
+  /// In zh, this message translates to:
+  /// **'格式化'**
+  String get ideActionFormatFile;
+
+  /// No description provided for @ideActionSave.
+  ///
+  /// In zh, this message translates to:
+  /// **'保存'**
+  String get ideActionSave;
+
+  /// No description provided for @ideActionSaved.
+  ///
+  /// In zh, this message translates to:
+  /// **'已保存'**
+  String get ideActionSaved;
+
+  /// No description provided for @ideActionAutocomplete.
+  ///
+  /// In zh, this message translates to:
+  /// **'引用补全'**
+  String get ideActionAutocomplete;
+
+  /// No description provided for @ideActionGotoDef.
+  ///
+  /// In zh, this message translates to:
+  /// **'跳转定义'**
+  String get ideActionGotoDef;
+
+  /// No description provided for @ideExternalChangeBanner.
+  ///
+  /// In zh, this message translates to:
+  /// **'磁盘文件已被外部工具更新'**
+  String get ideExternalChangeBanner;
+
+  /// No description provided for @ideExternalReload.
+  ///
+  /// In zh, this message translates to:
+  /// **'重新加载'**
+  String get ideExternalReload;
+
+  /// No description provided for @ideExternalKeep.
+  ///
+  /// In zh, this message translates to:
+  /// **'保留当前编辑'**
+  String get ideExternalKeep;
+
+  /// No description provided for @ideExternalViewDiff.
+  ///
+  /// In zh, this message translates to:
+  /// **'查看 Diff'**
+  String get ideExternalViewDiff;
+
+  /// No description provided for @ideFoldLinesIndicator.
+  ///
+  /// In zh, this message translates to:
+  /// **'已折叠 {count} 行'**
+  String ideFoldLinesIndicator(int count);
+
+  /// No description provided for @ideAutocompleteTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'实体引用补全'**
+  String get ideAutocompleteTitle;
+
+  /// No description provided for @ideAutocompleteEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'暂无匹配实体'**
+  String get ideAutocompleteEmpty;
+
+  /// No description provided for @ideGotoDefNotFound.
+  ///
+  /// In zh, this message translates to:
+  /// **'未在符号表中找到「{token}」的定义'**
+  String ideGotoDefNotFound(String token);
+
+  /// No description provided for @ideFormExtraFieldsNotice.
+  ///
+  /// In zh, this message translates to:
+  /// **'已无损保留 {count} 项扩展字段及文档头部注释，修改并回写 YAML 绝不丢失。'**
+  String ideFormExtraFieldsNotice(int count);
+
+  /// No description provided for @ideFormUnsupportedTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前文件暂无法切换结构化表单'**
+  String get ideFormUnsupportedTitle;
+
+  /// No description provided for @ideFormBackToYaml.
+  ///
+  /// In zh, this message translates to:
+  /// **'返回 YAML 源码修复'**
+  String get ideFormBackToYaml;
+
+  /// No description provided for @ideFormAddItem.
+  ///
+  /// In zh, this message translates to:
+  /// **'添加'**
+  String get ideFormAddItem;
+
+  /// No description provided for @ideFormPickRef.
+  ///
+  /// In zh, this message translates to:
+  /// **'选取实体'**
+  String get ideFormPickRef;
+
+  /// No description provided for @ideFormListItemHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'输入新条目后按回车添加…'**
+  String get ideFormListItemHint;
+
+  /// No description provided for @ideFormYamlBlockHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'结构化 YAML 子块（保持标准 2 空格缩进）'**
+  String get ideFormYamlBlockHint;
+
+  /// No description provided for @ideDiffTitleDiskVsBuffer.
+  ///
+  /// In zh, this message translates to:
+  /// **'磁盘原稿 vs 当前编辑缓冲'**
+  String get ideDiffTitleDiskVsBuffer;
+
+  /// No description provided for @ideDiffTitleToolPreview.
+  ///
+  /// In zh, this message translates to:
+  /// **'{tool} 变更预览：{path}'**
+  String ideDiffTitleToolPreview(String tool, String path);
+
+  /// No description provided for @ideDiffLeftDisk.
+  ///
+  /// In zh, this message translates to:
+  /// **'磁盘原稿'**
+  String get ideDiffLeftDisk;
+
+  /// No description provided for @ideDiffRightBuffer.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前缓冲'**
+  String get ideDiffRightBuffer;
+
+  /// No description provided for @ideDiffLeftBefore.
+  ///
+  /// In zh, this message translates to:
+  /// **'变更前'**
+  String get ideDiffLeftBefore;
+
+  /// No description provided for @ideDiffRightAfter.
+  ///
+  /// In zh, this message translates to:
+  /// **'预览结果'**
+  String get ideDiffRightAfter;
+
+  /// No description provided for @ideDiffNoChanges.
+  ///
+  /// In zh, this message translates to:
+  /// **'两份文本完全一致，暂无差异。'**
+  String get ideDiffNoChanges;
+
+  /// No description provided for @ideDiffApplyChanges.
+  ///
+  /// In zh, this message translates to:
+  /// **'应用变更'**
+  String get ideDiffApplyChanges;
+
+  /// No description provided for @ideDiffDiscardChanges.
+  ///
+  /// In zh, this message translates to:
+  /// **'放弃未保存改动'**
+  String get ideDiffDiscardChanges;
+
+  /// No description provided for @ideDiffStats.
+  ///
+  /// In zh, this message translates to:
+  /// **'+{added} / -{removed}'**
+  String ideDiffStats(int added, int removed);
+
+  /// No description provided for @ideTabDiagnostics.
+  ///
+  /// In zh, this message translates to:
+  /// **'诊断'**
+  String get ideTabDiagnostics;
+
+  /// No description provided for @ideTabToolOutput.
+  ///
+  /// In zh, this message translates to:
+  /// **'工具输出'**
+  String get ideTabToolOutput;
+
+  /// No description provided for @ideDiagFilterAll.
+  ///
+  /// In zh, this message translates to:
+  /// **'全部'**
+  String get ideDiagFilterAll;
+
+  /// No description provided for @ideDiagFilterError.
+  ///
+  /// In zh, this message translates to:
+  /// **'错误'**
+  String get ideDiagFilterError;
+
+  /// No description provided for @ideDiagFilterWarning.
+  ///
+  /// In zh, this message translates to:
+  /// **'警告'**
+  String get ideDiagFilterWarning;
+
+  /// No description provided for @ideDiagFilterHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'提示'**
+  String get ideDiagFilterHint;
+
+  /// No description provided for @ideDiagGroupByFile.
+  ///
+  /// In zh, this message translates to:
+  /// **'按文件'**
+  String get ideDiagGroupByFile;
+
+  /// No description provided for @ideDiagGroupBySeverity.
+  ///
+  /// In zh, this message translates to:
+  /// **'按级别'**
+  String get ideDiagGroupBySeverity;
+
+  /// No description provided for @ideDiagSearchHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'筛选规则码或说明…'**
+  String get ideDiagSearchHint;
+
+  /// No description provided for @ideDiagEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前筛选条件下零诊断，世界书规范状态良好。'**
+  String get ideDiagEmpty;
+
+  /// No description provided for @ideDiagSendToTerminal.
+  ///
+  /// In zh, this message translates to:
+  /// **'发往终端'**
+  String get ideDiagSendToTerminal;
+
+  /// No description provided for @ideToolOutputEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'尚未运行全库格式化或档案迁移任务，可从右上角「规范工具」发起预览。'**
+  String get ideToolOutputEmpty;
+
+  /// No description provided for @ideToolFormatName.
+  ///
+  /// In zh, this message translates to:
+  /// **'全库规范格式化'**
+  String get ideToolFormatName;
+
+  /// No description provided for @ideToolMigrateName.
+  ///
+  /// In zh, this message translates to:
+  /// **'角色档案分层迁移'**
+  String get ideToolMigrateName;
+
+  /// No description provided for @ideToolSummaryLine.
+  ///
+  /// In zh, this message translates to:
+  /// **'扫描 {scanned} 项 · 变更 {changed} 个文件 · 异常 {errors} 项'**
+  String ideToolSummaryLine(int scanned, int changed, int errors);
+
+  /// No description provided for @ideToolApplyAll.
+  ///
+  /// In zh, this message translates to:
+  /// **'一键应用全部变更'**
+  String get ideToolApplyAll;
+
+  /// No description provided for @ideToolAppliedBadge.
+  ///
+  /// In zh, this message translates to:
+  /// **'已应用落盘'**
+  String get ideToolAppliedBadge;
+
+  /// No description provided for @ideToolClear.
+  ///
+  /// In zh, this message translates to:
+  /// **'清空'**
+  String get ideToolClear;
+
+  /// No description provided for @ideToolActionCreate.
+  ///
+  /// In zh, this message translates to:
+  /// **'新增'**
+  String get ideToolActionCreate;
+
+  /// No description provided for @ideToolActionUpdate.
+  ///
+  /// In zh, this message translates to:
+  /// **'改写'**
+  String get ideToolActionUpdate;
+
+  /// No description provided for @ideToolActionDelete.
+  ///
+  /// In zh, this message translates to:
+  /// **'删除'**
+  String get ideToolActionDelete;
+
+  /// No description provided for @idePaletteSearchHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'输入文件名、实体名称或 > 命令…'**
+  String get idePaletteSearchHint;
+
+  /// No description provided for @idePaletteEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'未找到匹配的文件、实体或命令'**
+  String get idePaletteEmpty;
+
+  /// No description provided for @idePaletteKindFile.
+  ///
+  /// In zh, this message translates to:
+  /// **'文件'**
+  String get idePaletteKindFile;
+
+  /// No description provided for @idePaletteKindCommand.
+  ///
+  /// In zh, this message translates to:
+  /// **'命令'**
+  String get idePaletteKindCommand;
+
+  /// No description provided for @idePaletteHintKeys.
+  ///
+  /// In zh, this message translates to:
+  /// **'↑↓ 导航 · Enter 跳转 · Esc 关闭'**
+  String get idePaletteHintKeys;
+
+  /// No description provided for @ideNewEntityDialogTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'新建规范实体'**
+  String get ideNewEntityDialogTitle;
+
+  /// No description provided for @ideNewEntityKindLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'实体类型'**
+  String get ideNewEntityKindLabel;
+
+  /// No description provided for @ideNewEntityIdLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'实体 ID / 标识'**
+  String get ideNewEntityIdLabel;
+
+  /// No description provided for @ideNewEntityIdHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'例如：青岚渡、苏青、春雨初至'**
+  String get ideNewEntityIdHint;
+
+  /// No description provided for @ideNewEntityNameLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'展示名称（可选）'**
+  String get ideNewEntityNameLabel;
+
+  /// No description provided for @ideNewEntityLibraryLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'所属条目库'**
+  String get ideNewEntityLibraryLabel;
+
+  /// No description provided for @ideNewEntityGroupLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'所属角色组 ID'**
+  String get ideNewEntityGroupLabel;
+
+  /// No description provided for @ideNewEntityCreateAction.
+  ///
+  /// In zh, this message translates to:
+  /// **'创建并打开'**
+  String get ideNewEntityCreateAction;
+
+  /// No description provided for @ideEntityKindEvent.
+  ///
+  /// In zh, this message translates to:
+  /// **'事件'**
+  String get ideEntityKindEvent;
+
+  /// No description provided for @ideEntityKindChain.
+  ///
+  /// In zh, this message translates to:
+  /// **'事件串'**
+  String get ideEntityKindChain;
+
+  /// No description provided for @ideEntityKindGroup.
+  ///
+  /// In zh, this message translates to:
+  /// **'角色组'**
+  String get ideEntityKindGroup;
+
+  /// No description provided for @ideEntityKindProfile.
+  ///
+  /// In zh, this message translates to:
+  /// **'角色分期档案'**
+  String get ideEntityKindProfile;
+
+  /// No description provided for @ideEntityKindEntry.
+  ///
+  /// In zh, this message translates to:
+  /// **'条目'**
+  String get ideEntityKindEntry;
+
+  /// No description provided for @ideEntityKindWorldline.
+  ///
+  /// In zh, this message translates to:
+  /// **'世界线'**
+  String get ideEntityKindWorldline;
+
+  /// No description provided for @ideEntityKindOpeningPlan.
+  ///
+  /// In zh, this message translates to:
+  /// **'开局方案'**
+  String get ideEntityKindOpeningPlan;
+
+  /// No description provided for @ideEntityKindFace.
+  ///
+  /// In zh, this message translates to:
+  /// **'卡面配置'**
+  String get ideEntityKindFace;
+
+  /// No description provided for @ideRenameDialogTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'重命名文件'**
+  String get ideRenameDialogTitle;
+
+  /// No description provided for @ideRenamePathLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'新相对路径'**
+  String get ideRenamePathLabel;
+
+  /// No description provided for @ideDeleteDialogTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'删除受管文件？'**
+  String get ideDeleteDialogTitle;
+
+  /// No description provided for @ideDeleteDialogBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'将从本地项目目录永久移除「{path}」，此操作不可撤销。'**
+  String ideDeleteDialogBody(String path);
+
+  /// No description provided for @ideToastSaved.
+  ///
+  /// In zh, this message translates to:
+  /// **'已保存 {path}'**
+  String ideToastSaved(String path);
+
+  /// No description provided for @ideToastCreated.
+  ///
+  /// In zh, this message translates to:
+  /// **'已创建规范实体：{path}'**
+  String ideToastCreated(String path);
+
+  /// No description provided for @ideToastFormattedFile.
+  ///
+  /// In zh, this message translates to:
+  /// **'已按规范格式化当前文件'**
+  String get ideToastFormattedFile;
+
+  /// No description provided for @ideToastBatchApplied.
+  ///
+  /// In zh, this message translates to:
+  /// **'已原子落盘 {count} 项变更并重新检查'**
+  String ideToastBatchApplied(int count);
+
+  /// No description provided for @ideToastImportedCard.
+  ///
+  /// In zh, this message translates to:
+  /// **'已拆包旧卡至当前目录（共 {count} 个文件）'**
+  String ideToastImportedCard(int count);
+
+  /// No description provided for @ideToastExported.
+  ///
+  /// In zh, this message translates to:
+  /// **'已导出至 {path}（{kb} KiB）'**
+  String ideToastExported(String path, String kb);
+
+  /// No description provided for @ideToastOperationError.
+  ///
+  /// In zh, this message translates to:
+  /// **'操作失败：{detail}'**
+  String ideToastOperationError(String detail);
 }
 
 class _AppLocalizationsDelegate

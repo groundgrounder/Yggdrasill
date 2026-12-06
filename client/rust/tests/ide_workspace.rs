@@ -1,0 +1,501 @@
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use serde_json::{json, Value};
+use ygg_rust_core::{engine, package, storage, workspace};
+
+const EXPECTED_PROGRAM_FINGERPRINT: &str =
+    "e429981c0e152c4f07d66e99260f04bc05d73161baa85e028deea40271414b5a";
+
+fn repo_root() -> PathBuf {
+    // client/rust -> repo root
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap()
+        .parent()
+        .unwrap()
+        .to_path_buf()
+}
+
+fn make_temp_dir(label: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!(
+        "ygg_ide_test_{}_{}_{}",
+        label,
+        std::process::id(),
+        storage::generate_id("t")
+    ));
+    fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+fn copy_dir_recursive(src: &Path, dst: &Path) {
+    fs::create_dir_all(dst).unwrap();
+    for entry in fs::read_dir(src).unwrap() {
+        let entry = entry.unwrap();
+        let name = entry.file_name();
+        if name.to_string_lossy().starts_with('.') {
+            continue;
+        }
+        let meta = fs::symlink_metadata(entry.path()).unwrap();
+        if meta.file_type().is_symlink() {
+            continue;
+        }
+        let target = dst.join(&name);
+        if meta.is_dir() {
+            copy_dir_recursive(&entry.path(), &target);
+        } else if meta.is_file() {
+            fs::copy(entry.path(), &target).unwrap();
+        }
+    }
+}
+
+#[test]
+fn test_open_real_sanguo_and_wugang_and_ide_inspect() {
+    let tmp = make_temp_dir("sanguo_wugang");
+    let app_data = tmp.join("app_data");
+    fs::create_dir_all(&app_data).unwrap();
+
+    // 1. 复制真实 examples/三国演义/ 副本并从项目根打开
+    let sanguo_copy = tmp.join("sanguo_copy");
+    copy_dir_recursive(&repo_root().join("examples").join("三国演义"), &sanguo_copy);
+
+    let opened_raw =
+        workspace::workspace_open_local(app_data.to_str().unwrap(), sanguo_copy.to_str().unwrap())
+            .expect("打开三国演义副本失败");
+    let opened: Value = serde_json::from_str(&opened_raw).unwrap();
+    assert_eq!(opened["ok"], Value::Bool(true));
+    let files_map = opened["files"].as_object().unwrap();
+    let wb_count = files_map
+        .keys()
+        .filter(|k| k.starts_with("世界书/"))
+        .count();
+    assert_eq!(wb_count, 744, "三国演义世界书文件数应为 744");
+
+    let inspect_raw = engine::ide_inspect_project(opened["files"].to_string(), "{}".to_string())
+        .expect("三国演义 ideInspectProject 失败");
+    let inspect: Value = serde_json::from_str(&inspect_raw).unwrap();
+    assert_eq!(inspect["ok"], Value::Bool(true));
+    assert_eq!(
+        inspect["summary"]["errorCount"].as_u64(),
+        Some(0),
+        "三国演义检查应 0 错误，实际：{:?}",
+        inspect["diagnostics"]
+    );
+    assert!(
+        inspect["symbols"].as_array().unwrap().len() > 100,
+        "三国演义应导出完整符号表"
+    );
+    assert!(
+        inspect["references"].as_array().unwrap().len() > 200,
+        "三国演义应导出完整引用关系表"
+    );
+
+    // 2. 复制真实 test/fixtures/雾港/ 副本并直接打开其 `世界书/` 子目录（自动识别项目根）
+    let wugang_copy = tmp.join("wugang_copy");
+    copy_dir_recursive(
+        &repo_root().join("test").join("fixtures").join("雾港"),
+        &wugang_copy,
+    );
+    let opened_wg_raw = workspace::workspace_open_local(
+        app_data.to_str().unwrap(),
+        wugang_copy.join("世界书").to_str().unwrap(),
+    )
+    .expect("直接打开雾港 世界书/ 目录失败");
+    let opened_wg: Value = serde_json::from_str(&opened_wg_raw).unwrap();
+    assert_eq!(
+        PathBuf::from(opened_wg["rootPath"].as_str().unwrap()),
+        fs::canonicalize(&wugang_copy).unwrap(),
+        "直接打开 世界书/ 应自动识别父目录为项目根"
+    );
+    let wg_wb_count = opened_wg["files"]
+        .as_object()
+        .unwrap()
+        .keys()
+        .filter(|k| k.starts_with("世界书/"))
+        .count();
+    assert_eq!(wg_wb_count, 87, "雾港世界书文件数应为 87");
+
+    let wg_inspect_raw =
+        engine::ide_inspect_project(opened_wg["files"].to_string(), "{}".to_string())
+            .expect("雾港 ideInspectProject 失败");
+    let wg_inspect: Value = serde_json::from_str(&wg_inspect_raw).unwrap();
+    assert_eq!(wg_inspect["summary"]["errorCount"].as_u64(), Some(0));
+    assert!(!wg_inspect["symbols"].as_array().unwrap().is_empty());
+    assert!(!wg_inspect["references"].as_array().unwrap().is_empty());
+
+    // 3. 验证 recent_local_projects 倒序去重持久化
+    let settings = storage::load_settings(app_data.to_str().unwrap()).unwrap();
+    assert_eq!(settings.recent_local_projects.len(), 2);
+    assert_eq!(settings.recent_local_projects[0].title, "雾港");
+
+    let _ = fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn test_workspace_crud_templates_and_security_boundaries() {
+    let tmp = make_temp_dir("crud_security");
+    let app_data = tmp.join("app_data");
+    let project_dir = tmp.join("new_world");
+    let outside_dir = tmp.join("outside_secret");
+    fs::create_dir_all(&app_data).unwrap();
+    fs::create_dir_all(&outside_dir).unwrap();
+    fs::write(outside_dir.join("secret.txt"), "top secret").unwrap();
+
+    // 1. 初始化空项目（必须 0 错误）
+    let init_raw = workspace::workspace_init_local_project(
+        app_data.to_str().unwrap(),
+        project_dir.to_str().unwrap(),
+        "青岚纪事",
+    )
+    .expect("初始化规范空项目失败");
+    let init_val: Value = serde_json::from_str(&init_raw).unwrap();
+    let root_str = init_val["rootPath"].as_str().unwrap().to_string();
+
+    let check0_raw =
+        engine::ide_inspect_project(init_val["files"].to_string(), "{}".to_string()).unwrap();
+    let check0: Value = serde_json::from_str(&check0_raw).unwrap();
+    assert_eq!(
+        check0["summary"]["errorCount"].as_u64(),
+        Some(0),
+        "新建空项目检查必须 0 错误：{:?}",
+        check0["diagnostics"]
+    );
+
+    // 2. 创建规范实体模板（事件、角色组、世界线、开局方案、条目）并写入工作区，验证仍 0 错误
+    let mut current_files = init_val["files"].clone();
+    for (kind, mut payload) in [
+        ("事件", json!({"id": "春雨初至", "title": "春雨初至"})),
+        ("角色组", json!({"id": "苏青", "name": "苏青"})),
+        ("世界线", json!({"id": "北境支线"})),
+        ("开局方案", json!({"id": "雨夜启程"})),
+        ("条目", json!({"id": "青岚渡", "library": "地点"})),
+    ] {
+        payload["files"] = current_files.clone();
+        let tpl_raw = engine::ide_create_entity_template(kind.to_string(), payload.to_string())
+            .unwrap_or_else(|e| panic!("生成 {kind} 模板失败：{e}"));
+        let tpl: Value = serde_json::from_str(&tpl_raw).unwrap();
+        assert_eq!(tpl["ok"], Value::Bool(true));
+        for (rel, content_val) in tpl["files"].as_object().unwrap() {
+            let content = content_val.as_str().unwrap();
+            workspace::workspace_create_file(&root_str, rel, content)
+                .unwrap_or_else(|e| panic!("创建模板文件 {rel} 失败：{e}"));
+            current_files[rel] = Value::String(content.to_string());
+        }
+    }
+
+    let check_after_raw =
+        engine::ide_inspect_project(current_files.to_string(), "{}".to_string()).unwrap();
+    let check_after: Value = serde_json::from_str(&check_after_raw).unwrap();
+    assert_eq!(
+        check_after["summary"]["errorCount"].as_u64(),
+        Some(0),
+        "新建 5 类实体模板后全量检查必须 0 错误：{:?}",
+        check_after["diagnostics"]
+    );
+
+    // 3. 原子读写、重命名与删除
+    workspace::workspace_write_file(
+        &root_str,
+        "世界书/世界概况/临时笔记.txt",
+        "标题: 初稿\n内容: 山间薄雾。\n",
+    )
+    .expect("原子写入失败");
+    let read_back: Value = serde_json::from_str(
+        &workspace::workspace_read_file(&root_str, "世界书/世界概况/临时笔记.txt").unwrap(),
+    )
+    .unwrap();
+    assert!(read_back["content"].as_str().unwrap().contains("山间薄雾"));
+
+    workspace::workspace_rename_file(
+        &root_str,
+        "世界书/世界概况/临时笔记.txt",
+        "世界书/世界概况/风物笔记.txt",
+    )
+    .expect("重命名失败");
+    assert!(workspace::workspace_read_file(&root_str, "世界书/世界概况/临时笔记.txt").is_err());
+    assert!(workspace::workspace_read_file(&root_str, "世界书/世界概况/风物笔记.txt").is_ok());
+
+    workspace::workspace_delete_file(&root_str, "世界书/世界概况/风物笔记.txt").expect("删除失败");
+    assert!(workspace::workspace_read_file(&root_str, "世界书/世界概况/风物笔记.txt").is_err());
+
+    // 4. 安全边界：路径穿越 `..`、绝对路径、越界路径与外部符号链接必须拦截
+    assert!(workspace::workspace_read_file(&root_str, "../outside_secret/secret.txt").is_err());
+    assert!(workspace::workspace_write_file(&root_str, "世界书/../../escape.txt", "x").is_err());
+    assert!(workspace::workspace_read_file(&root_str, "/etc/hosts").is_err());
+    assert!(workspace::workspace_write_file(&root_str, "unmanaged.txt", "x").is_err());
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::symlink;
+        let link_path = Path::new(&root_str).join("世界书/世界概况/外链.txt");
+        symlink(outside_dir.join("secret.txt"), &link_path).unwrap();
+        let err = workspace::workspace_read_file(&root_str, "世界书/世界概况/外链.txt")
+            .expect_err("指向项目根外的符号链接读取必须被拦截");
+        assert!(err.contains("符号链接"), "实际错误：{err}");
+
+        let err_w =
+            workspace::workspace_write_file(&root_str, "世界书/世界概况/外链.txt", "hijack")
+                .expect_err("指向项目根外的符号链接写入必须被拦截");
+        assert!(err_w.contains("符号链接"), "实际错误：{err_w}");
+    }
+
+    let _ = fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn test_workspace_external_change_polling() {
+    let tmp = make_temp_dir("poll_changes");
+    let app_data = tmp.join("app_data");
+    let project_dir = tmp.join("proj");
+    fs::create_dir_all(&app_data).unwrap();
+
+    let init_raw = workspace::workspace_init_local_project(
+        app_data.to_str().unwrap(),
+        project_dir.to_str().unwrap(),
+        "风起长林",
+    )
+    .unwrap();
+    let init_val: Value = serde_json::from_str(&init_raw).unwrap();
+    let root_str = init_val["rootPath"].as_str().unwrap();
+    let known_fp = init_val["fingerprints"].to_string();
+
+    // 无改动时 hasChanges=false
+    let poll0: Value =
+        serde_json::from_str(&workspace::workspace_poll_changes(root_str, &known_fp).unwrap())
+            .unwrap();
+    assert_eq!(poll0["hasChanges"], Value::Bool(false));
+
+    // 模拟外部工具/CLI/Git 修改、创建与删除文件
+    fs::write(
+        Path::new(root_str).join("世界书/世界概况/外部新增.txt"),
+        "概述: 外部新增风物。\n",
+    )
+    .unwrap();
+    fs::write(
+        Path::new(root_str).join("世界书/扮演准则/扮演准则.txt"),
+        "叙事口吻: 外部修订后的白描风格。\n",
+    )
+    .unwrap();
+    fs::remove_file(Path::new(root_str).join("世界书/地点/地点.txt")).unwrap();
+
+    let poll1: Value =
+        serde_json::from_str(&workspace::workspace_poll_changes(root_str, &known_fp).unwrap())
+            .unwrap();
+    assert_eq!(poll1["hasChanges"], Value::Bool(true));
+
+    let created: Vec<&str> = poll1["created"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    let modified: Vec<&str> = poll1["modified"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    let deleted: Vec<&str> = poll1["deleted"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+
+    assert_eq!(created, vec!["世界书/世界概况/外部新增.txt"]);
+    assert_eq!(modified, vec!["世界书/扮演准则/扮演准则.txt"]);
+    assert_eq!(deleted, vec!["世界书/地点/地点.txt"]);
+
+    let _ = fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn test_ide_format_migrate_and_form_roundtrip() {
+    let tmp = make_temp_dir("fmt_mig_form");
+    let app_data = tmp.join("app_data");
+    fs::create_dir_all(&app_data).unwrap();
+
+    let wugang_copy = tmp.join("wugang");
+    copy_dir_recursive(
+        &repo_root().join("test").join("fixtures").join("雾港"),
+        &wugang_copy,
+    );
+    let opened: Value = serde_json::from_str(
+        &workspace::workspace_open_local(app_data.to_str().unwrap(), wugang_copy.to_str().unwrap())
+            .unwrap(),
+    )
+    .unwrap();
+    let root_str = opened["rootPath"].as_str().unwrap();
+
+    // 1. 故意打乱一个事件文件的键序，测试 ideFormatWorldbook 预览与落盘
+    let event_rel = "世界书/历史/事件/拜师/事件.txt";
+    let original_event = opened["files"][event_rel].as_str().unwrap();
+    let messy_event = format!(
+        "默认分支: 拜师\n确认策略: 条件确认\n{}",
+        original_event
+            .lines()
+            .filter(|l| !l.starts_with("默认分支:") && !l.starts_with("确认策略:"))
+            .collect::<Vec<_>>()
+            .join("\n")
+    );
+    let mut messy_files = opened["files"].clone();
+    messy_files[event_rel] = Value::String(messy_event);
+
+    let fmt_preview: Value = serde_json::from_str(
+        &engine::ide_format_worldbook(messy_files.to_string(), json!({"dryRun": true}).to_string())
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(fmt_preview["ok"], Value::Bool(true));
+    assert_eq!(fmt_preview["dryRun"], Value::Bool(true));
+    assert!(fmt_preview["summary"]["changedFiles"].as_u64().unwrap() >= 1);
+    assert!(fmt_preview["updatedFiles"].get(event_rel).is_some());
+
+    // 2. 测试 ideMigrateProfiles（雾港档案未分层，应检出新增组级基本信息与改写/删除）
+    let mig_preview: Value = serde_json::from_str(
+        &engine::ide_migrate_profiles(
+            opened["files"].to_string(),
+            json!({"dryRun": true}).to_string(),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(mig_preview["ok"], Value::Bool(true));
+    assert!(
+        !mig_preview["diffs"].as_array().unwrap().is_empty(),
+        "雾港档案迁移预览应包含可迁移差异"
+    );
+
+    // 批量应用迁移至本地副本并确认 0 错误
+    workspace::workspace_apply_batch(
+        root_str,
+        &mig_preview["updatedFiles"].to_string(),
+        &mig_preview["deletedFiles"].to_string(),
+    )
+    .expect("应用迁移补丁失败");
+    let reopened: Value = serde_json::from_str(
+        &workspace::workspace_open_local(app_data.to_str().unwrap(), root_str).unwrap(),
+    )
+    .unwrap();
+    let post_mig_inspect: Value = serde_json::from_str(
+        &engine::ide_inspect_project(reopened["files"].to_string(), "{}".to_string()).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        post_mig_inspect["summary"]["errorCount"].as_u64(),
+        Some(0),
+        "迁移写入后全量检查必须 0 错误：{:?}",
+        post_mig_inspect["diagnostics"]
+    );
+
+    // 3. 测试 ideParseEntityForm ↔ ideSerializeEntityForm 无损往返（含未知扩展字段与头部注释）
+    let sample_with_extra =
+        format!("# 顶部编者注释\n{original_event}\n自定义扩展字段:\n  标记: 保留我\n  数值: 42\n");
+    let parsed_form: Value = serde_json::from_str(
+        &engine::ide_parse_entity_form(event_rel.to_string(), sample_with_extra, "{}".to_string())
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(parsed_form["ok"], Value::Bool(true));
+    assert_eq!(parsed_form["supported"], Value::Bool(true));
+    assert_eq!(
+        parsed_form["headerComment"].as_str(),
+        Some("# 顶部编者注释")
+    );
+    assert_eq!(
+        parsed_form["extraFields"]["自定义扩展字段"]["标记"].as_str(),
+        Some("保留我")
+    );
+    assert_eq!(
+        parsed_form["extraFields"]["自定义扩展字段"]["数值"].as_i64(),
+        Some(42)
+    );
+
+    // 修改表单中的事件标题并序列化回 YAML
+    let mut edited_form = parsed_form.clone();
+    for f in edited_form["fields"].as_array_mut().unwrap() {
+        if f["key"] == "事件标题" {
+            f["value"] = Value::String("灯塔收徒·修订版".to_string());
+        }
+    }
+    let serialized: Value = serde_json::from_str(
+        &engine::ide_serialize_entity_form(event_rel.to_string(), edited_form.to_string()).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(serialized["ok"], Value::Bool(true));
+    let next_yaml = serialized["yaml"].as_str().unwrap();
+    assert!(next_yaml.starts_with("# 顶部编者注释\n"));
+    assert!(next_yaml.contains("灯塔收徒·修订版"));
+    assert!(next_yaml.contains("自定义扩展字段:"));
+    assert!(next_yaml.contains("保留我"));
+
+    // 非法 YAML 必须明确报错引导留在源码视图修复
+    let broken_form: Value = serde_json::from_str(
+        &engine::ide_parse_entity_form(
+            event_rel.to_string(),
+            "事件ID: [未闭合".to_string(),
+            "{}".to_string(),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(broken_form["ok"], Value::Bool(false));
+    assert_eq!(broken_form["supported"], Value::Bool(false));
+
+    let _ = fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn test_local_workspace_export_png_and_zip_roundtrip() {
+    let tmp = make_temp_dir("export_roundtrip");
+    let wugang_copy = tmp.join("wugang");
+    copy_dir_recursive(
+        &repo_root().join("test").join("fixtures").join("雾港"),
+        &wugang_copy,
+    );
+
+    // 1. 本地项目零 WASM 一键导出 .png 成品卡
+    let png_out = tmp.join("wugang_card.png");
+    let png_res = workspace::workspace_export_card_png(
+        wugang_copy.to_str().unwrap(),
+        png_out.to_str().unwrap(),
+    )
+    .expect("本地项目导出 .png 成品卡失败");
+    assert!(png_res.bytes > 10_000);
+    assert_eq!(
+        png_res.program_fingerprint.as_deref(),
+        Some(EXPECTED_PROGRAM_FINGERPRINT),
+        "导出成品卡的 64 文件酒馆程序指纹必须严格锁死"
+    );
+
+    // 从导出的 PNG 提取并导入到新的本地目录，验证往返完整性
+    let png_bytes = fs::read(&png_out).unwrap();
+    let card_json = package::extract_png_card_json(&png_bytes).expect("提取导出 PNG 卡数据失败");
+    assert!(card_json.contains("雾港"));
+
+    let imported_dir = tmp.join("reimported_from_png");
+    let imp_raw = workspace::workspace_import_card_into_dir(
+        png_out.to_str().unwrap(),
+        imported_dir.to_str().unwrap(),
+    )
+    .expect("从 .png 角色卡拆包到本地目录失败");
+    let imp_val: Value = serde_json::from_str(&imp_raw).unwrap();
+    assert_eq!(imp_val["ok"], Value::Bool(true));
+    assert!(imp_val["fileCount"].as_u64().unwrap() >= 80);
+
+    // 2. 本地项目一键导出 .zip 世界包并验证内容
+    let zip_out = tmp.join("wugang_world.zip");
+    let zip_res =
+        workspace::workspace_export_zip(wugang_copy.to_str().unwrap(), zip_out.to_str().unwrap())
+            .expect("本地项目导出 .zip 失败");
+    assert!(zip_res.bytes > 5_000);
+
+    let app_data = tmp.join("app_data");
+    fs::create_dir_all(&app_data).unwrap();
+    let imported_meta =
+        package::import_world_zip_file(app_data.to_str().unwrap(), zip_out.to_str().unwrap())
+            .expect("重新导入本地导出的 .zip 世界包失败");
+    assert_eq!(imported_meta.title, "雾港");
+
+    let _ = fs::remove_dir_all(&tmp);
+}

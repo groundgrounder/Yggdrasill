@@ -1,0 +1,598 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:yggdrasill_client/app.dart';
+import 'package:yggdrasill_client/bridge/ygg_bridge.dart';
+import 'package:yggdrasill_client/features/ide/ide_command_palette.dart';
+import 'package:yggdrasill_client/features/ide/ide_diff_viewer.dart';
+import 'package:yggdrasill_client/features/ide/ide_shell_page.dart';
+import 'package:yggdrasill_client/features/ide/ide_yaml_editor.dart';
+import 'package:yggdrasill_client/features/library/library_page.dart';
+import 'package:yggdrasill_client/features/novel/novel_world_ref_sheet.dart';
+import 'package:yggdrasill_client/l10n/app_localizations.dart';
+import 'package:yggdrasill_client/models/ide_models.dart';
+import 'package:yggdrasill_client/models/novel_models.dart';
+import 'package:yggdrasill_client/theme/ygg_theme.dart';
+
+import 'ide_gateway_stub_mixin.dart';
+
+class _InMemoryIdeGateway with IdeGatewayStubMixin implements YggEngineGateway {
+  _InMemoryIdeGateway() {
+    files['世界书/历史/事件/桃园结义/事件.txt'] = '''# 桃园典故
+事件ID: 桃园结义
+事件标题: 桃园三结义
+事件概要: 刘备、关羽、张飞在涿县桃园焚香结拜。
+主类型: 关系
+确认策略: 条件确认
+核心参与者:
+  - 刘备
+  - 关羽
+默认分支: 结义
+''';
+    files['世界书/历史/事件/黄巾起义/事件.txt'] = '''事件ID: 黄巾起义
+事件标题: 苍天已死
+事件概要: 太平道聚众起事，州郡震动。
+主类型: 世界
+确认策略: 自动确认
+核心参与者: []
+默认分支: 起事
+''';
+    files['世界书/角色/刘备/角色组.yaml'] = '''显示名: 刘备
+角色包: 蜀汉
+分类: 主角
+默认启用: true
+初始所在: 涿县
+档案:
+  - 档案ID: 刘备·初起
+    默认: true
+''';
+    files['卡面.yaml'] = '''卡ID: yggdrasill.sanguo
+卡版本: 1.0.0
+名称: 三国演义
+描述: 东汉末年群雄并起。
+''';
+  }
+
+  final Map<String, String> files = <String, String>{};
+  final List<String> savedPaths = <String>[];
+
+  IdeWorkspaceSnapshot buildSnapshot() {
+    final nodes = files.keys
+        .map(
+          (p) => IdeFileNode(
+            path: p,
+            name: p.split('/').last,
+            section: p.startsWith('世界书/') ? '世界书' : p,
+            isDir: false,
+            size: files[p]!.length,
+            fingerprint: 'fp:${files[p]!.length}',
+          ),
+        )
+        .toList();
+    return IdeWorkspaceSnapshot(
+      rootPath: '/virtual/sanguo',
+      title: '三国演义',
+      fileCount: files.length,
+      nodes: nodes,
+      files: Map<String, String>.from(files),
+      fingerprints: <String, String>{
+        for (final e in files.entries) e.key: 'fp:${e.value.length}',
+      },
+      recentProjects: const <RecentLocalProject>[],
+    );
+  }
+
+  @override
+  Future<String> workspaceOpenLocal({
+    required String appDataDir,
+    required String rootPath,
+  }) async {
+    final snap = buildSnapshot();
+    return jsonEncode(<String, Object?>{
+      'ok': true,
+      'rootPath': snap.rootPath,
+      'title': snap.title,
+      'fileCount': snap.fileCount,
+      'nodes': snap.nodes
+          .map(
+            (n) => <String, Object?>{
+              'path': n.path,
+              'name': n.name,
+              'section': n.section,
+              'is_dir': n.isDir,
+              'size': n.size,
+              'fingerprint': n.fingerprint,
+            },
+          )
+          .toList(),
+      'files': snap.files,
+      'fingerprints': snap.fingerprints,
+      'recentProjects': const <Object>[],
+    });
+  }
+
+  @override
+  Future<String> workspaceWriteFile({
+    required String rootPath,
+    required String relPath,
+    required String content,
+  }) async {
+    files[relPath] = content;
+    savedPaths.add(relPath);
+    return jsonEncode(<String, Object?>{
+      'ok': true,
+      'path': relPath,
+      'bytes': content.length,
+      'fingerprint': 'fp:${content.length}',
+    });
+  }
+
+  @override
+  Future<String> ideInspectProject({
+    required String filesJson,
+    String optionsJson = '{}',
+  }) async {
+    return jsonEncode(<String, Object?>{
+      'ok': true,
+      'diagnostics': <Map<String, Object?>>[
+        <String, Object?>{
+          'id': 'diag-1',
+          'severity': 'hint',
+          'levelLabel': '提示',
+          'file': '世界书/历史/事件/桃园结义/事件.txt',
+          'line': 4,
+          'rule': '事件.概要建议',
+          'message': '可补充更多桃园环境描写',
+          'snippet': '事件概要: 刘备、关羽、张飞在涿县桃园焚香结拜。',
+        },
+        <String, Object?>{
+          'id': 'diag-2',
+          'severity': 'error',
+          'levelLabel': '错误',
+          'file': '世界书/历史/事件/黄巾起义/事件.txt',
+          'line': 2,
+          'rule': '事件.缺必填',
+          'message': '缺少必填字段“触发时间”',
+          'snippet': '事件标题: 苍天已死',
+        },
+      ],
+      'symbols': <Map<String, Object?>>[
+        <String, Object?>{
+          'key': '事件:桃园结义',
+          'type': '事件',
+          'id': '桃园结义',
+          'shortId': '桃园结义',
+          'name': '桃园三结义',
+          'file': '世界书/历史/事件/桃园结义/事件.txt',
+          'line': 3,
+          'summary': '刘备、关羽、张飞在涿县桃园焚香结拜。',
+        },
+        <String, Object?>{
+          'key': '角色组:刘备',
+          'type': '角色组',
+          'id': '刘备',
+          'shortId': '刘备',
+          'name': '刘备',
+          'file': '世界书/角色/刘备/角色组.yaml',
+          'line': 1,
+          'summary': '蜀汉 · 主角 · 涿县',
+        },
+        <String, Object?>{
+          'key': '事件:黄巾起义',
+          'type': '事件',
+          'id': '黄巾起义',
+          'shortId': '黄巾起义',
+          'name': '苍天已死',
+          'file': '世界书/历史/事件/黄巾起义/事件.txt',
+          'line': 2,
+          'summary': '太平道聚众起事。',
+        },
+      ],
+      'references': <Map<String, Object?>>[
+        <String, Object?>{
+          'sourceKey': '事件:桃园结义',
+          'sourceType': '事件',
+          'sourceFile': '世界书/历史/事件/桃园结义/事件.txt',
+          'targetKey': '角色组:刘备',
+          'targetType': '角色组',
+          'targetId': '刘备',
+          'targetShortId': '刘备',
+          'targetFile': '世界书/角色/刘备/角色组.yaml',
+          'targetLine': 1,
+          'field': '核心参与者[1]',
+          'kind': '核心参与者',
+        },
+      ],
+      'summary': <String, Object?>{
+        'fileCount': files.length,
+        'errorCount': 1,
+        'warningCount': 0,
+        'hintCount': 1,
+        'worldbookHash': 'abc123',
+      },
+    });
+  }
+
+  @override
+  Future<String> ideParseEntityForm({
+    required String filePath,
+    required String content,
+    String optionsJson = '{}',
+  }) async {
+    final titleLine = content
+        .split('\n')
+        .firstWhere((l) => l.startsWith('事件标题:'), orElse: () => '事件标题: 桃园三结义');
+    final titleVal = titleLine.replaceFirst('事件标题:', '').trim();
+    return jsonEncode(<String, Object?>{
+      'ok': true,
+      'supported': true,
+      'filePath': filePath,
+      'kind': '事件',
+      'kindLabel': '事件',
+      'headerComment': '# 桃园典故',
+      'fields': <Map<String, Object?>>[
+        <String, Object?>{
+          'key': '事件ID',
+          'label': '事件 ID',
+          'section': '基础信息',
+          'fieldType': 'text',
+          'required': true,
+          'present': true,
+          'value': '桃园结义',
+        },
+        <String, Object?>{
+          'key': '事件标题',
+          'label': '事件标题',
+          'section': '基础信息',
+          'fieldType': 'text',
+          'required': false,
+          'present': true,
+          'value': titleVal,
+        },
+      ],
+      'extraFields': <String, Object?>{'自定义注记': '无损保留测试'},
+    });
+  }
+
+  @override
+  Future<String> ideSerializeEntityForm({
+    required String filePath,
+    required String formJson,
+  }) async {
+    final form = jsonDecode(formJson) as Map<String, dynamic>;
+    final fields = (form['fields'] as List<dynamic>)
+        .cast<Map<String, dynamic>>();
+    final title = fields.firstWhere((f) => f['key'] == '事件标题')['value'];
+    return jsonEncode(<String, Object?>{
+      'ok': true,
+      'yaml': '# 桃园典故\n事件ID: 桃园结义\n事件标题: $title\n自定义注记: 无损保留测试\n',
+    });
+  }
+
+  @override
+  Future<String> ideFormatWorldbook({
+    required String filesJson,
+    String optionsJson = '{}',
+  }) async {
+    const targetPath = '世界书/历史/事件/桃园结义/事件.txt';
+    final before = files[targetPath]!;
+    final after = '$before# formatted\n';
+    return jsonEncode(<String, Object?>{
+      'ok': true,
+      'dryRun': true,
+      'summary': <String, Object?>{
+        'totalFiles': files.length,
+        'changedFiles': 1,
+        'errorCount': 0,
+      },
+      'files': <Map<String, Object?>>[
+        <String, Object?>{
+          'path': targetPath,
+          'changed': true,
+          'status': '有差异',
+          'before': before,
+          'after': after,
+        },
+      ],
+      'updatedFiles': <String, Object?>{targetPath: after},
+    });
+  }
+
+  @override
+  Future<List<WorldMeta>> storageInitWorkspace({
+    required String appDataDir,
+    Uint8List? bundledSanguoZip,
+  }) async => const <WorldMeta>[];
+
+  @override
+  Future<List<WorldMeta>> storageListWorlds(String appDataDir) async =>
+      const <WorldMeta>[];
+
+  @override
+  Future<AppSettings> storageLoadSettings(String appDataDir) async =>
+      defaultAppSettings();
+
+  @override
+  Future<void> storageSaveSettings({
+    required String appDataDir,
+    required AppSettings settings,
+  }) async {}
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+void main() {
+  test('YAML 折叠区间、双列 Diff 与中英文分词模糊打分单测', () {
+    const yaml = '''事件ID: 桃园结义
+核心参与者:
+  - 刘备
+  - 关羽
+分支:
+  - 分支ID: 结义
+    分支结果: 结为异姓兄弟
+''';
+    final folds = computeYamlFoldRanges(yaml);
+    expect(folds[2], 4);
+    expect(folds[5], 7);
+
+    final diff = computeSideBySideDiff('line1\nold\nline3', 'line1\nnew\nline3');
+    expect(diff.addedLines, 1);
+    expect(diff.removedLines, 1);
+    expect(diff.hasChanges, isTrue);
+
+    expect(ideFuzzyScore('桃园 结义', '桃园三结义 世界书/历史/事件/桃园结义/事件.txt'), greaterThan(0));
+    expect(ideFuzzyScore('桃义', '桃园三结义'), greaterThan(0));
+    expect(ideFuzzyScore('不存在词', '桃园三结义'), 0);
+  });
+
+  testWidgets('桌面 IDE 三区 Dock、同名标签消歧、切签保活、表单双切、Diff 与 Ctrl/Cmd+P 语义跳转', (
+    WidgetTester tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1440, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    final gw = _InMemoryIdeGateway();
+    final snap = gw.buildSnapshot();
+
+    await tester.pumpWidget(
+      YggdrasillApp(
+        gateway: gw,
+        appDataDir: '/tmp/ygg-ide-ui-test',
+        initialSettings: defaultAppSettings(),
+        homeOverride: IdeShellPage(
+          gateway: gw,
+          appDataDir: '/tmp/ygg-ide-ui-test',
+          settings: defaultAppSettings(),
+          onSettingsUpdated: (_) {},
+          themeMode: ThemeMode.light,
+          onToggleTheme: () {},
+          initialSnapshot: snap,
+          initialOpenFile: '世界书/历史/事件/桃园结义/事件.txt',
+          enableExternalPolling: false,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // 1. 三区 Dock 与顶栏存在，且可折叠展开左/底区
+    expect(find.byKey(const Key('ide-top-command-bar')), findsOneWidget);
+    expect(find.byKey(const Key('ide-explorer')), findsOneWidget);
+    expect(find.byKey(const Key('ide-yaml-editor')), findsOneWidget);
+    expect(find.byKey(const Key('ide-bottom-panel')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('ide-explorer-collapse')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('ide-explorer')), findsNothing);
+    await tester.tap(find.byKey(const Key('ide-toggle-explorer')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('ide-explorer')), findsOneWidget);
+
+    // 2. 点击底部诊断直接打开第二个同名事件文件，验证父目录消歧（事件.txt (桃园结义) 与 事件.txt (黄巾起义)）
+    await tester.tap(find.byKey(const Key('ide-diag-row-diag-2')));
+    await tester.pumpAndSettle();
+    expect(find.text('事件.txt (桃园结义)'), findsOneWidget);
+    expect(find.text('事件.txt (黄巾起义)'), findsOneWidget);
+
+    // 3. 切回桃园结义，切结构化表单并编辑标题，验证实时回写 YAML 与切签保活
+    await tester.tap(
+      find.byKey(const Key('ide-tab-世界书/历史/事件/桃园结义/事件.txt')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('ide-view-form-btn')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('ide-entity-form')), findsOneWidget);
+
+    await tester.enterText(
+      find.byKey(const Key('ide-form-field-事件标题')),
+      '桃园三结义·修订',
+    );
+    await tester.pumpAndSettle();
+
+    // 切到黄巾起义再切回桃园结义，确认缓冲与视图保活
+    await tester.tap(
+      find.byKey(const Key('ide-tab-世界书/历史/事件/黄巾起义/事件.txt')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const Key('ide-tab-世界书/历史/事件/桃园结义/事件.txt')),
+    );
+    await tester.pumpAndSettle();
+
+    // 切到双列 Diff 对比，验证改动可视化呈现
+    await tester.tap(find.byKey(const Key('ide-view-diff-btn')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('ide-diff-viewer')), findsOneWidget);
+
+    // 切回 YAML 源码并触发语义引用自动补全浮窗
+    await tester.tap(find.byKey(const Key('ide-view-yaml-btn')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('ide-yaml-autocomplete-btn')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('ide-yaml-autocomplete-popup')), findsOneWidget);
+
+    // 4. 打开 Ctrl/Cmd+P 语义命令面板，搜索「刘备」并跳转打开角色组文件
+    await tester.tap(find.byKey(const Key('ide-command-palette-trigger')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('ide-command-palette')), findsOneWidget);
+    await tester.enterText(find.byKey(const Key('ide-palette-input')), '刘备');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('ide-palette-item-0')));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const Key('ide-tab-世界书/角色/刘备/角色组.yaml')),
+      findsOneWidget,
+    );
+
+    // 5. 规范工具菜单：触发全库格式化预览
+    await tester.tap(find.byKey(const Key('ide-tools-menu-button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('全库格式化预览'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('ide-diff-viewer')), findsOneWidget);
+  });
+
+  testWidgets('桌面宽屏展示本地 IDE 入口，移动端窄屏（<840px）严守隔离不暴露 IDE', (
+    WidgetTester tester,
+  ) async {
+    final gw = _InMemoryIdeGateway();
+    final sampleWorld = const WorldMeta(
+      id: 'sanguo-bundled',
+      title: '三国演义',
+      subtitle: '东汉末年',
+      sourceType: 'bundled',
+      createdAt: '2026-12-06T00:00:00Z',
+      updatedAt: '2026-12-06T00:00:00Z',
+      activeSaveId: 'main',
+      currentFloor: 0,
+      currentTime: '中平001年04月02日',
+      currentLocation: '涿县',
+      pendingGrowthCount: 0,
+      hasOriginCard: false,
+      novelChapterCount: 0,
+    );
+
+    // 1. 移动端窄屏 412×892：不得出现桌面 IDE 入口条
+    await tester.binding.setSurfaceSize(const Size(412, 892));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      YggdrasillApp(
+        gateway: gw,
+        appDataDir: '/tmp/ygg-mobile-iso',
+        initialSettings: defaultAppSettings(),
+        homeOverride: LibraryPage(
+          gateway: gw,
+          appDataDir: '/tmp/ygg-mobile-iso',
+          settings: defaultAppSettings(),
+          onSettingsUpdated: (_) {},
+          themeMode: ThemeMode.light,
+          onToggleTheme: () {},
+          initialWorlds: <WorldMeta>[sampleWorld],
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('library-desktop-ide-section')), findsNothing);
+    expect(find.byKey(const Key('library-open-local-project-btn')), findsNothing);
+
+    // 2. 桌面宽屏 1440×900：展示桌面创作工作台与最近本地项目入口
+    await tester.binding.setSurfaceSize(const Size(1440, 900));
+    final desktopSettings = AppSettings(
+      themeMode: 'light',
+      fontSize: 16,
+      lineHeight: 1.75,
+      primaryModel: defaultAppSettings().primaryModel,
+      separateBookkeeper: false,
+      bookkeeperModel: defaultAppSettings().bookkeeperModel,
+      bookkeeperResponseMode: 'prompt_json',
+      recentLocalProjects: const <RecentLocalProject>[
+        RecentLocalProject(
+          rootPath: '/workspace/sanguo',
+          title: '三国演义',
+          lastOpenedAt: '2026-12-06T00:00:00Z',
+          fileCount: 744,
+        ),
+      ],
+    );
+    await tester.pumpWidget(
+      YggdrasillApp(
+        gateway: gw,
+        appDataDir: '/tmp/ygg-desktop-ide',
+        initialSettings: desktopSettings,
+        homeOverride: LibraryPage(
+          gateway: gw,
+          appDataDir: '/tmp/ygg-desktop-ide',
+          settings: desktopSettings,
+          onSettingsUpdated: (_) {},
+          themeMode: ThemeMode.light,
+          onToggleTheme: () {},
+          initialWorlds: <WorldMeta>[sampleWorld],
+          forceDesktopIde: true,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('library-desktop-ide-section')), findsOneWidget);
+    expect(
+      find.byKey(const Key('library-open-local-project-btn')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const Key('library-recent-local-/workspace/sanguo')),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('第 3 波收口：默认世界线回退称谓统一经 l10n（主世界线）', (WidgetTester tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: YggTheme.light(),
+        locale: const Locale('zh'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: NovelWorldRefSheet(
+            povContext: const NovelPovContextModel(
+              worldline: '',
+              anchorTime: '纪元0001年01月01日',
+              povMode: 'omniscient',
+              povDisplayName: '',
+              whatIfPremise: '',
+              excludedFutureEventCount: 5,
+              characters: <NovelVisibleCharacter>[],
+              occurredEvents: <NovelVisibleEvent>[],
+              messages: <LlmMessage>[],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('主世界线'), findsOneWidget);
+  });
+
+  test('UI 源码（lib/features/** 与 lib/app.dart）严格 0 处非注释硬编码中文', () {
+    final cjk = RegExp(r'[\u4e00-\u9fff]');
+    final hits = <String>[];
+    final targets = <File>[
+      File('lib/app.dart'),
+      ...Directory('lib/features')
+          .listSync(recursive: true)
+          .whereType<File>()
+          .where((f) => f.path.endsWith('.dart')),
+    ];
+    for (final file in targets) {
+      final lines = file.readAsLinesSync();
+      for (var i = 0; i < lines.length; i++) {
+        final codeOnly = lines[i].replaceFirst(RegExp(r'//.*$'), '');
+        if (cjk.hasMatch(codeOnly)) {
+          hits.add('${file.path}:${i + 1}: ${codeOnly.trim()}');
+        }
+      }
+    }
+    expect(hits, isEmpty, reason: '发现 UI 源码非注释硬编码中文：\n${hits.join('\n')}');
+  });
+}

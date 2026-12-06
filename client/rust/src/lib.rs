@@ -4,5 +4,6 @@ pub mod llm;
 pub mod novel;
 pub mod package;
 pub mod storage;
+pub mod workspace;
 
 mod frb_generated;

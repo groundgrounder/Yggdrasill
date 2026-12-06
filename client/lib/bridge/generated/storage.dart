@@ -14,6 +14,7 @@ class AppSettings {
   final bool separateBookkeeper;
   final ModelProfile bookkeeperModel;
   final String bookkeeperResponseMode;
+  final List<RecentLocalProject> recentLocalProjects;
 
   const AppSettings({
     required this.themeMode,
@@ -23,6 +24,7 @@ class AppSettings {
     required this.separateBookkeeper,
     required this.bookkeeperModel,
     required this.bookkeeperResponseMode,
+    required this.recentLocalProjects,
   });
 
   @override
@@ -33,7 +35,8 @@ class AppSettings {
       primaryModel.hashCode ^
       separateBookkeeper.hashCode ^
       bookkeeperModel.hashCode ^
-      bookkeeperResponseMode.hashCode;
+      bookkeeperResponseMode.hashCode ^
+      recentLocalProjects.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -46,7 +49,8 @@ class AppSettings {
           primaryModel == other.primaryModel &&
           separateBookkeeper == other.separateBookkeeper &&
           bookkeeperModel == other.bookkeeperModel &&
-          bookkeeperResponseMode == other.bookkeeperResponseMode;
+          bookkeeperResponseMode == other.bookkeeperResponseMode &&
+          recentLocalProjects == other.recentLocalProjects;
 }
 
 class ModelProfile {
@@ -82,6 +86,37 @@ class ModelProfile {
           model == other.model &&
           temperature == other.temperature &&
           maxTokens == other.maxTokens;
+}
+
+class RecentLocalProject {
+  final String rootPath;
+  final String title;
+  final String lastOpenedAt;
+  final int fileCount;
+
+  const RecentLocalProject({
+    required this.rootPath,
+    required this.title,
+    required this.lastOpenedAt,
+    required this.fileCount,
+  });
+
+  @override
+  int get hashCode =>
+      rootPath.hashCode ^
+      title.hashCode ^
+      lastOpenedAt.hashCode ^
+      fileCount.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is RecentLocalProject &&
+          runtimeType == other.runtimeType &&
+          rootPath == other.rootPath &&
+          title == other.title &&
+          lastOpenedAt == other.lastOpenedAt &&
+          fileCount == other.fileCount;
 }
 
 class SaveSlotSummary {

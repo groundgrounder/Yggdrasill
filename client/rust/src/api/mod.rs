@@ -6,6 +6,7 @@ use crate::llm;
 use crate::novel;
 use crate::package;
 use crate::storage;
+use crate::workspace;
 
 pub use crate::engine::EngineInfo;
 pub use crate::llm::{
@@ -14,7 +15,9 @@ pub use crate::llm::{
 };
 pub use crate::novel::NovelExportResult;
 pub use crate::package::ExportPackageResult;
-pub use crate::storage::{AppSettings, ModelProfile, SaveSlotSummary, WorldMeta};
+pub use crate::storage::{
+    AppSettings, ModelProfile, RecentLocalProject, SaveSlotSummary, WorldMeta,
+};
 
 #[frb(init)]
 pub fn init_app() {
@@ -526,4 +529,124 @@ pub fn novel_export_book(
     output_path: String,
 ) -> Result<NovelExportResult, String> {
     novel::export_book(&app_data_dir, &world_id, format, scope, output_path)
+}
+
+// ---------- 桌面世界树 IDE：纯 JS 语义桥接与本地项目工作区 API ----------
+
+pub fn ide_inspect_project(files_json: String, options_json: String) -> Result<String, String> {
+    engine::ide_inspect_project(files_json, options_json)
+}
+
+pub fn ide_format_worldbook(files_json: String, options_json: String) -> Result<String, String> {
+    engine::ide_format_worldbook(files_json, options_json)
+}
+
+pub fn ide_migrate_profiles(files_json: String, options_json: String) -> Result<String, String> {
+    engine::ide_migrate_profiles(files_json, options_json)
+}
+
+pub fn ide_create_entity_template(
+    entity_kind: String,
+    payload_json: String,
+) -> Result<String, String> {
+    engine::ide_create_entity_template(entity_kind, payload_json)
+}
+
+pub fn ide_parse_entity_form(
+    file_path: String,
+    content: String,
+    options_json: String,
+) -> Result<String, String> {
+    engine::ide_parse_entity_form(file_path, content, options_json)
+}
+
+pub fn ide_serialize_entity_form(file_path: String, form_json: String) -> Result<String, String> {
+    engine::ide_serialize_entity_form(file_path, form_json)
+}
+
+pub fn workspace_open_local(app_data_dir: String, root_path: String) -> Result<String, String> {
+    workspace::workspace_open_local(&app_data_dir, &root_path)
+}
+
+pub fn workspace_open_sandbox_world(
+    app_data_dir: String,
+    world_id: String,
+) -> Result<String, String> {
+    workspace::workspace_open_sandbox_world(&app_data_dir, &world_id)
+}
+
+pub fn workspace_init_local_project(
+    app_data_dir: String,
+    root_path: String,
+    title: String,
+) -> Result<String, String> {
+    workspace::workspace_init_local_project(&app_data_dir, &root_path, &title)
+}
+
+pub fn workspace_read_file(root_path: String, rel_path: String) -> Result<String, String> {
+    workspace::workspace_read_file(&root_path, &rel_path)
+}
+
+pub fn workspace_write_file(
+    root_path: String,
+    rel_path: String,
+    content: String,
+) -> Result<String, String> {
+    workspace::workspace_write_file(&root_path, &rel_path, &content)
+}
+
+pub fn workspace_create_file(
+    root_path: String,
+    rel_path: String,
+    content: String,
+) -> Result<String, String> {
+    workspace::workspace_create_file(&root_path, &rel_path, &content)
+}
+
+pub fn workspace_rename_file(
+    root_path: String,
+    old_rel_path: String,
+    new_rel_path: String,
+) -> Result<String, String> {
+    workspace::workspace_rename_file(&root_path, &old_rel_path, &new_rel_path)
+}
+
+pub fn workspace_delete_file(root_path: String, rel_path: String) -> Result<String, String> {
+    workspace::workspace_delete_file(&root_path, &rel_path)
+}
+
+pub fn workspace_apply_batch(
+    root_path: String,
+    writes_json: String,
+    deletes_json: String,
+) -> Result<String, String> {
+    workspace::workspace_apply_batch(&root_path, &writes_json, &deletes_json)
+}
+
+pub fn workspace_poll_changes(
+    root_path: String,
+    known_fingerprint_map_json: String,
+) -> Result<String, String> {
+    workspace::workspace_poll_changes(&root_path, &known_fingerprint_map_json)
+}
+
+pub fn workspace_export_card_png(
+    root_path: String,
+    output_path: String,
+) -> Result<ExportPackageResult, String> {
+    workspace::workspace_export_card_png(&root_path, &output_path)
+}
+
+pub fn workspace_export_zip(
+    root_path: String,
+    output_path: String,
+) -> Result<ExportPackageResult, String> {
+    workspace::workspace_export_zip(&root_path, &output_path)
+}
+
+pub fn workspace_import_card_into_dir(
+    card_path: String,
+    target_dir: String,
+) -> Result<String, String> {
+    workspace::workspace_import_card_into_dir(&card_path, &target_dir)
 }

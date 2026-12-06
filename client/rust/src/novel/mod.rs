@@ -1349,3 +1349,47 @@ nav li {
         .map_err(|e| format!("封包 EPUB 文件失败：{e}"))?;
     Ok(())
 }
+
+#[cfg(test)]
+mod unit_tests {
+    use super::sanitize_export_filename;
+
+    #[test]
+    fn test_sanitize_export_filename_illegal_path_and_control_chars() {
+        assert_eq!(
+            sanitize_export_filename("a/b\\c:d*e?f\"g<h>i", "fallback"),
+            "a_b_c_d_e_f_g_h_i"
+        );
+        assert_eq!(
+            sanitize_export_filename("章节\0标题\n第二行\t内容", "fallback"),
+            "章节_标题_第二行_内容"
+        );
+        assert_eq!(
+            sanitize_export_filename("../../../etc/passwd", "fallback"),
+            "etc_passwd"
+        );
+    }
+
+    #[test]
+    fn test_sanitize_export_filename_whitespace_and_fallback() {
+        assert_eq!(sanitize_export_filename("   ", "novel"), "novel");
+        assert_eq!(sanitize_export_filename("...___---", "novel"), "novel");
+        assert_eq!(
+            sanitize_export_filename("  三国   演义  ", "novel"),
+            "三国 演义"
+        );
+        assert_eq!(sanitize_export_filename("", "default_book"), "default_book");
+    }
+
+    #[test]
+    fn test_sanitize_export_filename_cjk_emoji_and_truncation() {
+        assert_eq!(
+            sanitize_export_filename("桃园结义🌳✨：第1回", "fallback"),
+            "桃园结义🌳✨：第1回"
+        );
+        let long_cjk = "桃园结义🌳".repeat(30);
+        let sanitized = sanitize_export_filename(&long_cjk, "fallback");
+        assert!(sanitized.chars().count() <= 80);
+        assert!(sanitized.starts_with("桃园结义🌳"));
+    }
+}

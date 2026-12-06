@@ -1,0 +1,896 @@
+use std::collections::BTreeMap;
+use std::fs::{self, File};
+use std::io::Write;
+use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use base64::engine::general_purpose::STANDARD as B64_STD;
+use base64::Engine;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use zip::write::SimpleFileOptions;
+use zip::{CompressionMethod, ZipWriter};
+
+use crate::engine;
+use crate::package::{extract_png_card_json, generate_default_cover_png, ExportPackageResult};
+use crate::storage::{
+    self, engine_files_subset, record_recent_local_project, validate_rel_path, world_dir,
+    RecentLocalProject,
+};
+
+static TMP_SEQ: AtomicU64 = AtomicU64::new(1);
+
+const PNG_MAGIC: &[u8; 8] = b"\x89PNG\r\n\x1a\n";
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WorkspaceFileNode {
+    pub path: String,
+    pub name: String,
+    pub section: String,
+    pub is_dir: bool,
+    pub size: u64,
+    pub fingerprint: String,
+}
+
+/// 校验相对路径是否位于桌面 IDE 受管范围内（`世界书/**`、`卡面.yaml`、`外观/**`、`yggdrasill.yaml`、`小说/**`）。
+fn ensure_managed_rel_path(rel_path: &str) -> Result<String, String> {
+    let norm = validate_rel_path(rel_path)?;
+    let is_managed = norm == "卡面.yaml"
+        || norm == "yggdrasill.yaml"
+        || norm.starts_with("世界书/")
+        || norm.starts_with("外观/")
+        || norm.starts_with("小说/");
+    if !is_managed {
+        return Err(format!(
+            "路径不在受管项目范围内（仅允许 世界书/、卡面.yaml、外观/、yggdrasill.yaml、小说/）：{norm}"
+        ));
+    }
+    Ok(norm)
+}
+
+/// 解析并规范化本地项目根目录：支持传入项目根（含 `世界书/`）或直接传入 `世界书/` 目录。
+pub fn resolve_project_root(raw_path: &str) -> Result<PathBuf, String> {
+    let trimmed = raw_path.trim();
+    if trimmed.is_empty() {
+        return Err("项目目录路径不能为空".to_string());
+    }
+    let path = Path::new(trimmed);
+    if !path.exists() {
+        return Err(format!("目录不存在：{trimmed}"));
+    }
+    if !path.is_dir() {
+        return Err(format!("目标不是目录：{trimmed}"));
+    }
+    let canonical = fs::canonicalize(path).map_err(|e| format!("无法规范化目录路径：{e}"))?;
+    let base_name = canonical.file_name().and_then(|s| s.to_str()).unwrap_or("");
+    if base_name == "世界书" {
+        if let Some(parent) = canonical.parent() {
+            if parent.is_dir() {
+                return fs::canonicalize(parent)
+                    .map_err(|e| format!("无法规范化上级项目根目录：{e}"));
+            }
+        }
+    }
+    Ok(canonical)
+}
+
+/// 严格校验目标路径在 `canonical_root` 边界内，禁止 `..`、绝对路径注入与任何指向根外/中间节点的符号链接。
+fn resolve_safe_target(canonical_root: &Path, rel_path: &str) -> Result<(String, PathBuf), String> {
+    let norm = ensure_managed_rel_path(rel_path)?;
+    let mut current = canonical_root.to_path_buf();
+
+    for seg in norm.split('/') {
+        if seg.is_empty() || seg == "." || seg == ".." {
+            return Err(format!("安全拦截：非法路径段 {rel_path}"));
+        }
+        current.push(seg);
+        if let Ok(meta) = fs::symlink_metadata(&current) {
+            if meta.file_type().is_symlink() {
+                return Err(format!("安全拦截：禁止跟随符号链接 {norm}"));
+            }
+        }
+    }
+
+    // 二次校验：对已存在目标或最深存在祖先做 canonicalize 前缀比对
+    let mut probe = current.as_path();
+    while !probe.exists() {
+        match probe.parent() {
+            Some(p) => probe = p,
+            None => return Err(format!("安全拦截：无法定位合法祖先目录 {norm}")),
+        }
+    }
+    let canonical_probe =
+        fs::canonicalize(probe).map_err(|e| format!("安全拦截：路径规范化失败 {norm}：{e}"))?;
+    if !canonical_probe.starts_with(canonical_root) {
+        return Err(format!("安全拦截：路径越界离开项目根目录 {norm}"));
+    }
+    if current
+        .components()
+        .any(|c| matches!(c, Component::ParentDir))
+    {
+        return Err(format!("安全拦截：禁止相对父路径穿越 {norm}"));
+    }
+
+    Ok((norm, current))
+}
+
+fn sha256_bytes_hex(bytes: &[u8]) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(bytes);
+    let digest = hasher.finalize();
+    let mut hex = String::with_capacity(digest.len() * 2);
+    for b in digest {
+        use std::fmt::Write;
+        let _ = write!(&mut hex, "{b:02x}");
+    }
+    hex
+}
+
+fn fingerprint_for_bytes(bytes: &[u8]) -> String {
+    format!("{}:{}", bytes.len(), sha256_bytes_hex(bytes))
+}
+
+fn atomic_write_bytes(
+    canonical_root: &Path,
+    rel_path: &str,
+    bytes: &[u8],
+) -> Result<(String, PathBuf, String), String> {
+    let (norm, target) = resolve_safe_target(canonical_root, rel_path)?;
+    if let Some(parent) = target.parent() {
+        fs::create_dir_all(parent).map_err(|e| format!("创建父目录失败 {norm}：{e}"))?;
+        // 确保新建父目录链均无符号链接逃逸
+        let canonical_parent =
+            fs::canonicalize(parent).map_err(|e| format!("规范化父目录失败 {norm}：{e}"))?;
+        if !canonical_parent.starts_with(canonical_root) {
+            return Err(format!("安全拦截：父目录越界 {norm}"));
+        }
+    }
+
+    let file_name = target
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("file");
+    let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let pid = std::process::id();
+    let tmp_name = format!(".{file_name}.ygg-tmp-{pid}-{seq}");
+    let tmp_path = target.parent().unwrap_or(canonical_root).join(tmp_name);
+
+    let write_res: Result<(), String> = (|| {
+        let mut f =
+            File::create(&tmp_path).map_err(|e| format!("创建原子临时文件失败 {norm}：{e}"))?;
+        f.write_all(bytes)
+            .map_err(|e| format!("写入临时文件失败 {norm}：{e}"))?;
+        f.sync_all()
+            .map_err(|e| format!("刷新磁盘缓冲失败 {norm}：{e}"))?;
+        drop(f);
+        fs::rename(&tmp_path, &target).map_err(|e| format!("原子替换目标文件失败 {norm}：{e}"))?;
+        Ok(())
+    })();
+
+    if let Err(err) = write_res {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(err);
+    }
+
+    Ok((norm, target, fingerprint_for_bytes(bytes)))
+}
+
+fn section_for_rel(rel: &str) -> String {
+    if rel.starts_with("世界书/") {
+        "世界书".to_string()
+    } else if rel == "卡面.yaml" {
+        "卡面.yaml".to_string()
+    } else if rel.starts_with("外观/") {
+        "外观".to_string()
+    } else if rel.starts_with("小说/") {
+        "小说".to_string()
+    } else if rel == "yggdrasill.yaml" {
+        "yggdrasill.yaml".to_string()
+    } else {
+        "其他".to_string()
+    }
+}
+
+struct ManagedSnapshot {
+    nodes: Vec<WorkspaceFileNode>,
+    text_files: BTreeMap<String, String>,
+    raw_files: BTreeMap<String, Vec<u8>>,
+    fingerprints: BTreeMap<String, String>,
+}
+
+fn scan_managed_workspace(canonical_root: &Path) -> Result<ManagedSnapshot, String> {
+    let mut nodes = Vec::new();
+    let mut text_files = BTreeMap::new();
+    let mut raw_files = BTreeMap::new();
+    let mut fingerprints = BTreeMap::new();
+
+    fn walk_dir(
+        canonical_root: &Path,
+        current_dir: &Path,
+        nodes: &mut Vec<WorkspaceFileNode>,
+        text_files: &mut BTreeMap<String, String>,
+        raw_files: &mut BTreeMap<String, Vec<u8>>,
+        fingerprints: &mut BTreeMap<String, String>,
+    ) -> Result<(), String> {
+        if !current_dir.exists() {
+            return Ok(());
+        }
+        let meta =
+            fs::symlink_metadata(current_dir).map_err(|e| format!("读取目录元数据失败：{e}"))?;
+        if meta.file_type().is_symlink() || !meta.is_dir() {
+            return Ok(());
+        }
+        let mut entries: Vec<_> = fs::read_dir(current_dir)
+            .map_err(|e| format!("读取目录失败：{e}"))?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| format!("遍历目录项失败：{e}"))?;
+        entries.sort_by_key(|e| e.file_name());
+
+        for entry in entries {
+            let name = entry.file_name();
+            let name_str = name.to_string_lossy().to_string();
+            if name_str.starts_with('.') {
+                continue;
+            }
+            let path = entry.path();
+            let item_meta =
+                fs::symlink_metadata(&path).map_err(|e| format!("读取文件元数据失败：{e}"))?;
+            if item_meta.file_type().is_symlink() {
+                continue;
+            }
+            let rel = path
+                .strip_prefix(canonical_root)
+                .map_err(|e| format!("计算相对路径失败：{e}"))?
+                .to_string_lossy()
+                .replace('\\', "/");
+
+            if item_meta.is_dir() {
+                nodes.push(WorkspaceFileNode {
+                    path: rel.clone(),
+                    name: name_str,
+                    section: section_for_rel(&format!("{rel}/")),
+                    is_dir: true,
+                    size: 0,
+                    fingerprint: String::new(),
+                });
+                walk_dir(
+                    canonical_root,
+                    &path,
+                    nodes,
+                    text_files,
+                    raw_files,
+                    fingerprints,
+                )?;
+            } else if item_meta.is_file() {
+                let bytes = fs::read(&path).map_err(|e| format!("读取文件失败 {rel}：{e}"))?;
+                let fp = fingerprint_for_bytes(&bytes);
+                let size = bytes.len() as u64;
+                if let Ok(text) = String::from_utf8(bytes.clone()) {
+                    text_files.insert(rel.clone(), text);
+                }
+                raw_files.insert(rel.clone(), bytes);
+                fingerprints.insert(rel.clone(), fp.clone());
+                nodes.push(WorkspaceFileNode {
+                    path: rel.clone(),
+                    name: name_str,
+                    section: section_for_rel(&rel),
+                    is_dir: false,
+                    size,
+                    fingerprint: fp,
+                });
+            }
+        }
+        Ok(())
+    }
+
+    // 1. 顶层受管单文件
+    for single in ["卡面.yaml", "yggdrasill.yaml"] {
+        let p = canonical_root.join(single);
+        if let Ok(meta) = fs::symlink_metadata(&p) {
+            if !meta.file_type().is_symlink() && meta.is_file() {
+                let bytes = fs::read(&p).map_err(|e| format!("读取 {single} 失败：{e}"))?;
+                let fp = fingerprint_for_bytes(&bytes);
+                let size = bytes.len() as u64;
+                if let Ok(text) = String::from_utf8(bytes.clone()) {
+                    text_files.insert(single.to_string(), text);
+                }
+                raw_files.insert(single.to_string(), bytes);
+                fingerprints.insert(single.to_string(), fp.clone());
+                nodes.push(WorkspaceFileNode {
+                    path: single.to_string(),
+                    name: single.to_string(),
+                    section: single.to_string(),
+                    is_dir: false,
+                    size,
+                    fingerprint: fp,
+                });
+            }
+        }
+    }
+
+    // 2. 受管目录
+    for dir_name in ["世界书", "外观", "小说"] {
+        let p = canonical_root.join(dir_name);
+        if let Ok(meta) = fs::symlink_metadata(&p) {
+            if !meta.file_type().is_symlink() && meta.is_dir() {
+                walk_dir(
+                    canonical_root,
+                    &p,
+                    &mut nodes,
+                    &mut text_files,
+                    &mut raw_files,
+                    &mut fingerprints,
+                )?;
+            }
+        }
+    }
+
+    nodes.sort_by(|a, b| a.path.cmp(&b.path));
+    Ok(ManagedSnapshot {
+        nodes,
+        text_files,
+        raw_files,
+        fingerprints,
+    })
+}
+
+fn infer_project_title(canonical_root: &Path, text_files: &BTreeMap<String, String>) -> String {
+    if let Some(face) = text_files.get("卡面.yaml") {
+        for line in face.lines() {
+            let trimmed = line.trim();
+            if let Some(rest) = trimmed.strip_prefix("名称:") {
+                let v = rest.trim().trim_matches('"').trim_matches('\'').trim();
+                if !v.is_empty() {
+                    return v.to_string();
+                }
+            }
+        }
+    }
+    canonical_root
+        .file_name()
+        .and_then(|s| s.to_str())
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or("未命名项目")
+        .to_string()
+}
+
+/// 打开任意本地世界树项目目录（或直接打开 `世界书/`），扫描受管文件并记入 `recent_local_projects`。
+pub fn workspace_open_local(app_data_dir: &str, root_path: &str) -> Result<String, String> {
+    let canonical_root = resolve_project_root(root_path)?;
+    let snapshot = scan_managed_workspace(&canonical_root)?;
+    let title = infer_project_title(&canonical_root, &snapshot.text_files);
+    let root_str = canonical_root.to_string_lossy().to_string();
+    let file_count = snapshot.fingerprints.len() as u32;
+
+    let recent: Vec<RecentLocalProject> = if !app_data_dir.trim().is_empty() {
+        record_recent_local_project(app_data_dir, &root_str, &title, file_count).unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+
+    let payload = json!({
+        "ok": true,
+        "rootPath": root_str,
+        "title": title,
+        "fileCount": file_count,
+        "nodes": snapshot.nodes,
+        "files": snapshot.text_files,
+        "fingerprints": snapshot.fingerprints,
+        "recentProjects": recent,
+    });
+    serde_json::to_string(&payload).map_err(|e| format!("序列化本地工作区失败：{e}"))
+}
+
+/// 打开现有书架世界（`worlds/<world_id>/files`）作为桌面 IDE 工作区。
+pub fn workspace_open_sandbox_world(app_data_dir: &str, world_id: &str) -> Result<String, String> {
+    let wdir = world_dir(app_data_dir, world_id)?;
+    let files_dir = wdir.join("files");
+    if !files_dir.is_dir() {
+        return Err(format!("世界目录不存在：{world_id}"));
+    }
+    workspace_open_local(app_data_dir, &files_dir.to_string_lossy())
+}
+
+/// 在指定空目录初始化 0 错误最小规范世界树项目并打开。
+pub fn workspace_init_local_project(
+    app_data_dir: &str,
+    root_path: &str,
+    title: &str,
+) -> Result<String, String> {
+    let trimmed = root_path.trim();
+    if trimmed.is_empty() {
+        return Err("新建项目目录路径不能为空".to_string());
+    }
+    let root = Path::new(trimmed);
+    fs::create_dir_all(root).map_err(|e| format!("创建项目目录失败：{e}"))?;
+    let canonical_root = fs::canonicalize(root).map_err(|e| format!("规范化项目目录失败：{e}"))?;
+
+    let clean_title = if title.trim().is_empty() {
+        canonical_root
+            .file_name()
+            .and_then(|s| s.to_str())
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or("新世界")
+            .to_string()
+    } else {
+        title.trim().to_string()
+    };
+
+    // 读取随包默认声明
+    let defaults_val: Value = serde_json::from_str(engine::EMBEDDED_DEFAULTS_JSON)
+        .map_err(|e| format!("解析内置默认声明失败：{e}"))?;
+    let default_events_cls = defaults_val
+        .pointer("/defaults/设定~1事件分类.yaml")
+        .and_then(Value::as_str)
+        .unwrap_or(
+            "主类型: [世界, 关系, 个人]\n世界事件: 世界\n标签: [战斗, 修习, 旅行, 交易, 家庭, 天灾]\n事件结果:\n  关系变化: [关系, 好感度]\n  能力变化: [装备]\n  身份变化: [身份, 职位, 档案切期]\n  知识变化: [知识]\n  剧情条件变化: [剧情标记]\n",
+        );
+    let default_vars = defaults_val
+        .pointer("/defaults/设定~1本局变量.yaml")
+        .and_then(Value::as_str)
+        .unwrap_or("世界: {}\n角色: {}\n");
+
+    for sub in [
+        "世界书/设定",
+        "世界书/角色",
+        "世界书/历史",
+        "世界书/历史/事件",
+        "世界书/历史/事件串",
+        "世界书/历史/世界线",
+        "世界书/历史/开局方案",
+        "世界书/世界概况",
+        "世界书/扮演准则",
+        "世界书/地点",
+        "世界书/势力",
+        "世界书/装备",
+    ] {
+        fs::create_dir_all(canonical_root.join(sub))
+            .map_err(|e| format!("创建标准目录失败 {sub}：{e}"))?;
+    }
+
+    let initial_files: Vec<(&str, String)> = vec![
+        (
+            "世界书/设定/纪年.yaml",
+            "前缀: 纪元\n年位数: 4\n月数: 12\n每月天数: [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]\n"
+                .to_string(),
+        ),
+        ("世界书/设定/事件分类.yaml", default_events_cls.to_string()),
+        ("世界书/设定/本局变量.yaml", default_vars.to_string()),
+        (
+            "世界书/设定/角色分类.yaml",
+            "角色包: [主线]\n分类: [主角, 重要, 配角]\n".to_string(),
+        ),
+        (
+            "世界书/设定/条目库.yaml",
+            "地点:\n  分法: 按上下级\n  上级类型:\n    区域: []\n    城镇: [区域]\n    地标: [城镇]\n  字段:\n    类型:\n      必填: true\n      取值: [区域, 城镇, 地标]\n    概况:\n      必填: true\n      形态: 文本\n势力:\n  分法: 按种类\n  分级: [类型]\n  字段:\n    类型:\n      取值: [官署, 商会, 行会]\n    概况:\n      形态: 文本\n装备:\n  分法: 按种类\n  分级: [类型]\n  字段:\n    类型:\n      取值: [器物, 兵刃, 衣装]\n    概况:\n      形态: 文本\n"
+                .to_string(),
+        ),
+        (
+            "世界书/地点/地点.txt",
+            format!("概况: 「{clean_title}」天地间各处山川城镇与往来聚落。\n"),
+        ),
+        (
+            "世界书/势力/势力.txt",
+            format!("概况: 「{clean_title}」各地行会、官署与民间结社。\n"),
+        ),
+        (
+            "世界书/装备/装备.txt",
+            format!("概况: 「{clean_title}」行旅随身器物与常见用具。\n"),
+        ),
+        (
+            "世界书/世界概况/世界概况.txt",
+            format!("背景: 「{clean_title}」是一处等待落笔铺陈的广阔天地，山河风物与世情百态将在此徐徐展开。\n"),
+        ),
+        (
+            "世界书/扮演准则/扮演准则.txt",
+            "叙事口吻: 保持克制温润的白描笔触，着重人物言行神态与环境细节。\n".to_string(),
+        ),
+        (
+            "卡面.yaml",
+            format!(
+                "卡ID: yggdrasill.local.project\n卡版本: 1.0.0\n名称: {clean_title}\n描述: 你是「{clean_title}」这个世界的叙述者，依照局势演变与人物言行推进长篇故事。\n开局:\n  开局时间: 纪元0001年01月01日\n  玩家:\n    模式: 自建\n    档案: {{}}\n开场白: 初入「{clean_title}」，远山薄雾未散，一段新旅程自此刻启程。\n"
+            ),
+        ),
+    ];
+
+    for (rel, content) in initial_files {
+        let target = canonical_root.join(rel);
+        if !target.exists() {
+            atomic_write_bytes(&canonical_root, rel, content.as_bytes())?;
+        }
+    }
+
+    workspace_open_local(app_data_dir, &canonical_root.to_string_lossy())
+}
+
+pub fn workspace_read_file(root_path: &str, rel_path: &str) -> Result<String, String> {
+    let canonical_root = resolve_project_root(root_path)?;
+    let (norm, target) = resolve_safe_target(&canonical_root, rel_path)?;
+    if !target.is_file() {
+        return Err(format!("文件不存在：{norm}"));
+    }
+    let bytes = fs::read(&target).map_err(|e| format!("读取文件失败 {norm}：{e}"))?;
+    let content = String::from_utf8(bytes.clone())
+        .map_err(|e| format!("文件不是有效 UTF-8 文本 {norm}：{e}"))?;
+    let fp = fingerprint_for_bytes(&bytes);
+    serde_json::to_string(&json!({
+        "ok": true,
+        "path": norm,
+        "content": content,
+        "bytes": bytes.len(),
+        "fingerprint": fp,
+    }))
+    .map_err(|e| format!("序列化文件内容失败：{e}"))
+}
+
+pub fn workspace_write_file(
+    root_path: &str,
+    rel_path: &str,
+    content: &str,
+) -> Result<String, String> {
+    let canonical_root = resolve_project_root(root_path)?;
+    let (norm, _, fp) = atomic_write_bytes(&canonical_root, rel_path, content.as_bytes())?;
+    serde_json::to_string(&json!({
+        "ok": true,
+        "path": norm,
+        "bytes": content.len(),
+        "fingerprint": fp,
+    }))
+    .map_err(|e| format!("序列化写入结果失败：{e}"))
+}
+
+pub fn workspace_create_file(
+    root_path: &str,
+    rel_path: &str,
+    content: &str,
+) -> Result<String, String> {
+    let canonical_root = resolve_project_root(root_path)?;
+    let (norm, target) = resolve_safe_target(&canonical_root, rel_path)?;
+    if target.exists() {
+        return Err(format!("目标文件已存在：{norm}"));
+    }
+    let (_, _, fp) = atomic_write_bytes(&canonical_root, &norm, content.as_bytes())?;
+    serde_json::to_string(&json!({
+        "ok": true,
+        "path": norm,
+        "bytes": content.len(),
+        "fingerprint": fp,
+    }))
+    .map_err(|e| format!("序列化创建结果失败：{e}"))
+}
+
+pub fn workspace_rename_file(
+    root_path: &str,
+    old_rel_path: &str,
+    new_rel_path: &str,
+) -> Result<String, String> {
+    let canonical_root = resolve_project_root(root_path)?;
+    let (old_norm, old_target) = resolve_safe_target(&canonical_root, old_rel_path)?;
+    let (new_norm, new_target) = resolve_safe_target(&canonical_root, new_rel_path)?;
+    if !old_target.is_file() {
+        return Err(format!("源文件不存在：{old_norm}"));
+    }
+    if new_target.exists() {
+        return Err(format!("目标路径已存在：{new_norm}"));
+    }
+    if let Some(parent) = new_target.parent() {
+        fs::create_dir_all(parent).map_err(|e| format!("创建目标父目录失败：{e}"))?;
+        let canonical_parent =
+            fs::canonicalize(parent).map_err(|e| format!("规范化目标父目录失败：{e}"))?;
+        if !canonical_parent.starts_with(&canonical_root) {
+            return Err(format!("安全拦截：目标父目录越界 {new_norm}"));
+        }
+    }
+    fs::rename(&old_target, &new_target)
+        .map_err(|e| format!("重命名文件失败 {old_norm} -> {new_norm}：{e}"))?;
+    let bytes = fs::read(&new_target).unwrap_or_default();
+    let fp = fingerprint_for_bytes(&bytes);
+    serde_json::to_string(&json!({
+        "ok": true,
+        "oldPath": old_norm,
+        "newPath": new_norm,
+        "fingerprint": fp,
+    }))
+    .map_err(|e| format!("序列化重命名结果失败：{e}"))
+}
+
+pub fn workspace_delete_file(root_path: &str, rel_path: &str) -> Result<String, String> {
+    let canonical_root = resolve_project_root(root_path)?;
+    let (norm, target) = resolve_safe_target(&canonical_root, rel_path)?;
+    if !target.is_file() {
+        return Err(format!("文件不存在或不是普通文件：{norm}"));
+    }
+    fs::remove_file(&target).map_err(|e| format!("删除文件失败 {norm}：{e}"))?;
+    serde_json::to_string(&json!({
+        "ok": true,
+        "path": norm,
+    }))
+    .map_err(|e| format!("序列化删除结果失败：{e}"))
+}
+
+/// 批量原子写入与删除（供全库 `format` 与 `migrate` 一键落盘复用）。
+pub fn workspace_apply_batch(
+    root_path: &str,
+    writes_json: &str,
+    deletes_json: &str,
+) -> Result<String, String> {
+    let canonical_root = resolve_project_root(root_path)?;
+    let writes: BTreeMap<String, String> = if writes_json.trim().is_empty() {
+        BTreeMap::new()
+    } else {
+        serde_json::from_str(writes_json).map_err(|e| format!("解析写入映射 JSON 失败：{e}"))?
+    };
+    let deletes: Vec<String> = if deletes_json.trim().is_empty() {
+        Vec::new()
+    } else {
+        serde_json::from_str(deletes_json).map_err(|e| format!("解析删除列表 JSON 失败：{e}"))?
+    };
+
+    // 先全部校验路径安全边界，再执行写入/删除
+    for rel in writes.keys() {
+        let _ = resolve_safe_target(&canonical_root, rel)?;
+    }
+    for rel in &deletes {
+        let _ = resolve_safe_target(&canonical_root, rel)?;
+    }
+
+    let mut written = Vec::new();
+    for (rel, content) in &writes {
+        let (norm, _, _) = atomic_write_bytes(&canonical_root, rel, content.as_bytes())?;
+        written.push(norm);
+    }
+    let mut deleted = Vec::new();
+    for rel in &deletes {
+        let (norm, target) = resolve_safe_target(&canonical_root, rel)?;
+        if target.is_file() {
+            fs::remove_file(&target).map_err(|e| format!("删除文件失败 {norm}：{e}"))?;
+            deleted.push(norm);
+        }
+    }
+
+    let snapshot = scan_managed_workspace(&canonical_root)?;
+    serde_json::to_string(&json!({
+        "ok": true,
+        "written": written,
+        "deleted": deleted,
+        "fingerprints": snapshot.fingerprints,
+    }))
+    .map_err(|e| format!("序列化批量应用结果失败：{e}"))
+}
+
+/// 基于确定性内容指纹的轻量外部变更探测：准确检出 `created`、`modified`、`deleted`。
+pub fn workspace_poll_changes(
+    root_path: &str,
+    known_fingerprint_map_json: &str,
+) -> Result<String, String> {
+    let canonical_root = resolve_project_root(root_path)?;
+    let known: BTreeMap<String, String> = if known_fingerprint_map_json.trim().is_empty() {
+        BTreeMap::new()
+    } else {
+        serde_json::from_str(known_fingerprint_map_json)
+            .map_err(|e| format!("解析已知指纹表 JSON 失败：{e}"))?
+    };
+
+    let snapshot = scan_managed_workspace(&canonical_root)?;
+    let current = &snapshot.fingerprints;
+
+    let mut created = Vec::new();
+    let mut modified = Vec::new();
+    let mut deleted = Vec::new();
+
+    for (path, fp) in current {
+        match known.get(path) {
+            None => created.push(path.clone()),
+            Some(old_fp) if old_fp != fp => modified.push(path.clone()),
+            _ => {}
+        }
+    }
+    for path in known.keys() {
+        if !current.contains_key(path) {
+            deleted.push(path.clone());
+        }
+    }
+
+    let has_changes = !created.is_empty() || !modified.is_empty() || !deleted.is_empty();
+    serde_json::to_string(&json!({
+        "ok": true,
+        "hasChanges": has_changes,
+        "created": created,
+        "modified": modified,
+        "deleted": deleted,
+        "fingerprints": current,
+        "nodes": snapshot.nodes,
+    }))
+    .map_err(|e| format!("序列化变更探测结果失败：{e}"))
+}
+
+/// 从本地项目目录一键零 WASM 导出标准 `.png` 成品角色卡。
+pub fn workspace_export_card_png(
+    root_path: &str,
+    output_path: &str,
+) -> Result<ExportPackageResult, String> {
+    let canonical_root = resolve_project_root(root_path)?;
+    let snapshot = scan_managed_workspace(&canonical_root)?;
+    let files = engine_files_subset(&snapshot.text_files);
+    if !files.keys().any(|k| k.starts_with("世界书/")) {
+        return Err("当前目录未找到 `世界书/` 文件，无法导出成品卡".to_string());
+    }
+
+    let title = infer_project_title(&canonical_root, &snapshot.text_files);
+    let shell_raw = engine::blank_card_shell_json()?;
+    let base_card_val: Value =
+        serde_json::from_str(shell_raw).map_err(|e| format!("解析内置卡壳模板失败：{e}"))?;
+
+    // 优先使用项目内封面图片，否则生成编辑部默认书脊封面 PNG
+    let cover_bytes = [
+        canonical_root.join("外观").join("封面.png"),
+        canonical_root.join("cover.png"),
+    ]
+    .into_iter()
+    .find(|p| p.is_file())
+    .and_then(|p| fs::read(p).ok())
+    .unwrap_or_else(|| generate_default_cover_png(240, 320));
+    let cover_b64 = B64_STD.encode(&cover_bytes);
+
+    let payload = json!({
+        "baseCard": base_card_val,
+        "files": files,
+        "avatarPngBase64": cover_b64,
+        "isTemplateShell": true,
+        "title": title,
+        "description": format!("{title} — Yggdrasill 桌面 IDE 导出成品卡"),
+        "skipSampling": true,
+    });
+
+    let raw = engine::repack_card_png(payload.to_string())?;
+    let parsed: Value =
+        serde_json::from_str(&raw).map_err(|e| format!("解析 repackCardPng 返回失败：{e}"))?;
+    if parsed.get("ok").and_then(Value::as_bool) != Some(true) {
+        let msg = parsed
+            .get("message")
+            .and_then(Value::as_str)
+            .unwrap_or("成品卡打包失败");
+        let errs = parsed
+            .get("errors")
+            .map(Value::to_string)
+            .unwrap_or_default();
+        return Err(format!("{msg} {errs}").trim().to_string());
+    }
+
+    let png_b64 = parsed
+        .get("pngBase64")
+        .and_then(Value::as_str)
+        .ok_or_else(|| "repackCardPng 未返回 pngBase64".to_string())?;
+    let png_bytes = B64_STD
+        .decode(png_b64)
+        .map_err(|e| format!("解码成品卡 PNG 失败：{e}"))?;
+
+    let out_file = Path::new(output_path);
+    if let Some(parent) = out_file.parent() {
+        if !parent.as_os_str().is_empty() {
+            fs::create_dir_all(parent).map_err(|e| format!("创建导出目录失败：{e}"))?;
+        }
+    }
+    fs::write(out_file, &png_bytes).map_err(|e| format!("写入成品卡 PNG 失败：{e}"))?;
+
+    Ok(ExportPackageResult {
+        output_path: output_path.to_string(),
+        bytes: png_bytes.len() as u64,
+        worldbook_hash: parsed
+            .pointer("/manifest/世界书哈希")
+            .and_then(Value::as_str)
+            .map(ToString::to_string),
+        program_fingerprint: parsed
+            .pointer("/manifest/程序指纹")
+            .and_then(Value::as_str)
+            .map(ToString::to_string),
+        source_kind: "local_workspace".to_string(),
+    })
+}
+
+/// 从本地项目目录一键导出标准 `.zip` 完整世界包（包含 `世界书/`、`卡面.yaml`、`外观/`、`yggdrasill.yaml`、`小说/`）。
+pub fn workspace_export_zip(
+    root_path: &str,
+    output_path: &str,
+) -> Result<ExportPackageResult, String> {
+    let canonical_root = resolve_project_root(root_path)?;
+    let snapshot = scan_managed_workspace(&canonical_root)?;
+    if snapshot.raw_files.is_empty() {
+        return Err("当前项目目录没有可导出的受管文件".to_string());
+    }
+
+    let out_file = Path::new(output_path);
+    if let Some(parent) = out_file.parent() {
+        if !parent.as_os_str().is_empty() {
+            fs::create_dir_all(parent).map_err(|e| format!("创建导出目录失败：{e}"))?;
+        }
+    }
+
+    let file = File::create(out_file).map_err(|e| format!("创建 ZIP 文件失败：{e}"))?;
+    let mut writer = ZipWriter::new(file);
+    let options = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+
+    for (rel, data) in &snapshot.raw_files {
+        writer
+            .start_file(rel, options)
+            .map_err(|e| format!("写入 ZIP 条目失败 {rel}：{e}"))?;
+        writer
+            .write_all(data)
+            .map_err(|e| format!("写入 ZIP 数据失败 {rel}：{e}"))?;
+    }
+    writer
+        .finish()
+        .map_err(|e| format!("完成 ZIP 归档失败：{e}"))?;
+
+    let size = fs::metadata(out_file).map(|m| m.len()).unwrap_or_default();
+    Ok(ExportPackageResult {
+        output_path: output_path.to_string(),
+        bytes: size,
+        worldbook_hash: None,
+        program_fingerprint: None,
+        source_kind: "local_workspace_zip".to_string(),
+    })
+}
+
+/// 将旧角色卡（`.png` / `.json`）拆包写入目标本地项目目录（严格路径校验 + 原子落盘）。
+pub fn workspace_import_card_into_dir(card_path: &str, target_dir: &str) -> Result<String, String> {
+    let bytes = fs::read(card_path).map_err(|e| format!("读取角色卡文件失败：{e}"))?;
+    let is_png = (bytes.len() >= 8 && &bytes[..8] == PNG_MAGIC)
+        || card_path.to_ascii_lowercase().ends_with(".png");
+    let card_json_text = if is_png {
+        extract_png_card_json(&bytes)?
+    } else {
+        String::from_utf8(bytes).map_err(|e| format!("角色卡 JSON 不是合法 UTF-8：{e}"))?
+    };
+
+    let unpacked_raw = engine::unpack_card_json(card_json_text)?;
+    let unpacked: Value = serde_json::from_str(&unpacked_raw)
+        .map_err(|e| format!("解析 unpackCardJson 结果失败：{e}"))?;
+    if unpacked.get("ok").and_then(Value::as_bool) != Some(true) {
+        return Err(format!("角色卡解包失败：{unpacked_raw}"));
+    }
+
+    let files_obj = unpacked["files"]
+        .as_object()
+        .ok_or_else(|| "角色卡解包结果缺少 files 字段".to_string())?;
+
+    let target = Path::new(target_dir.trim());
+    fs::create_dir_all(target).map_err(|e| format!("创建目标项目目录失败：{e}"))?;
+    let canonical_root =
+        fs::canonicalize(target).map_err(|e| format!("规范化目标项目目录失败：{e}"))?;
+
+    let mut written_count = 0usize;
+    for (raw_rel, val) in files_obj {
+        let Some(text) = val.as_str() else {
+            continue;
+        };
+        let norm_rel = if raw_rel == "卡面.yaml"
+            || raw_rel == "yggdrasill.yaml"
+            || raw_rel.starts_with("世界书/")
+            || raw_rel.starts_with("外观/")
+            || raw_rel.starts_with("小说/")
+        {
+            raw_rel.clone()
+        } else {
+            format!("世界书/{raw_rel}")
+        };
+        atomic_write_bytes(&canonical_root, &norm_rel, text.as_bytes())?;
+        written_count += 1;
+    }
+
+    let title = unpacked
+        .get("title")
+        .and_then(Value::as_str)
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or("导入角色卡");
+
+    let _ = storage::now_iso_utc();
+    serde_json::to_string(&json!({
+        "ok": true,
+        "rootPath": canonical_root.to_string_lossy().to_string(),
+        "title": title,
+        "fileCount": written_count,
+    }))
+    .map_err(|e| format!("序列化导入结果失败：{e}"))
+}

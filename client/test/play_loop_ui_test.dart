@@ -12,7 +12,9 @@ import 'package:yggdrasill_client/features/world_viewer/world_viewer_page.dart';
 import 'package:yggdrasill_client/models/play_models.dart';
 import 'package:yggdrasill_client/theme/ygg_tokens.dart';
 
-class _InMemoryPlayGateway implements YggEngineGateway {
+import 'ide_gateway_stub_mixin.dart';
+
+class _InMemoryPlayGateway with IdeGatewayStubMixin implements YggEngineGateway {
   _InMemoryPlayGateway({AppSettings? settings})
     : _settings = settings ?? defaultAppSettings();
 
@@ -912,6 +914,7 @@ void main() {
         separateBookkeeper: false,
         bookkeeperModel: ModelProfile(baseUrl: '', apiKey: '', model: ''),
         bookkeeperResponseMode: 'prompt_json',
+        recentLocalProjects: <RecentLocalProject>[],
       );
       await tester.pumpWidget(
         YggdrasillApp(
