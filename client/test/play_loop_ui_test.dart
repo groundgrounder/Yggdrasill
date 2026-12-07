@@ -773,7 +773,11 @@ void main() {
 
     final gw = _InMemoryPlayGateway();
     await tester.pumpWidget(
-      YggdrasillApp(gateway: gw, appDataDir: '/tmp/ygg-ui-lib'),
+      YggdrasillApp(
+        gateway: gw,
+        appDataDir: '/tmp/ygg-ui-lib',
+        forceDesktopShell: false,
+      ),
     );
     await tester.pumpAndSettle();
 

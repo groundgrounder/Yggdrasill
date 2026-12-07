@@ -102,7 +102,7 @@ jobs:
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
-          channel: stable
+          flutter-version: '3.44.5'
           cache: true
 
       - name: Prepare engine bundle & build host Rust shared library for FFI tests
@@ -152,7 +152,7 @@ jobs:
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
-          channel: stable
+          flutter-version: '3.44.5'
           cache: true
 
       - name: Install libclang for Android QuickJS bindgen
@@ -259,7 +259,7 @@ jobs:
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
-          channel: stable
+          flutter-version: '3.44.5'
           cache: true
 
       - name: Prepare engine bundle
@@ -299,7 +299,7 @@ jobs:
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
         run: |
           set -euo pipefail
-          APP_BUNDLE="client/build/macos/Build/Products/Release/yggdrasill_client.app"
+          APP_BUNDLE="client/build/macos/Build/Products/Release/Yggdrasill.app"
           test -d "$APP_BUNDLE"
 
           KEYCHAIN_PATH=""
@@ -320,14 +320,24 @@ jobs:
             security unlock-keychain -p "temp-ygg-ci" "$KEYCHAIN_PATH"
             security import "$CERT_PATH" -P "${APPLE_CERTIFICATE_PASSWORD:-}" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
             security list-keychain -d user -s "$KEYCHAIN_PATH"
-            codesign --force --deep --options runtime --timestamp --sign "$APPLE_SIGNING_IDENTITY" "$APP_BUNDLE"
+            codesign --force --deep --options runtime --timestamp --entitlements client/macos/Runner/Release.entitlements --sign "$APPLE_SIGNING_IDENTITY" "$APP_BUNDLE"
           else
             echo "No Developer ID secrets configured; applying package-level ad-hoc signature"
-            codesign --force --deep --sign - "$APP_BUNDLE"
+            codesign --force --deep --entitlements client/macos/Runner/Release.entitlements --sign - "$APP_BUNDLE"
           fi
 
-          # 强制包级签名严格门禁（严禁产出裸 linker-signed 包）
+          # 强制包级签名严格门禁（严禁产出裸 linker-signed 包）与非沙箱 entitlements 实证
           codesign --verify --deep --strict --verbose=2 "$APP_BUNDLE"
+          ENTITLEMENTS_DUMP="$(codesign -d --entitlements :- "$APP_BUNDLE" 2>&1)"
+          echo "$ENTITLEMENTS_DUMP"
+          if echo "$ENTITLEMENTS_DUMP" | grep -q "<key>com.apple.security.app-sandbox</key><true/>"; then
+            echo "ERROR: macOS release bundle must not enable com.apple.security.app-sandbox" >&2
+            exit 1
+          fi
+          if ! echo "$ENTITLEMENTS_DUMP" | tr -d '\n\r\t ' | grep -q "<key>com.apple.security.app-sandbox</key><false/>"; then
+            echo "ERROR: macOS release bundle entitlements must explicitly declare app-sandbox=false" >&2
+            exit 1
+          fi
 
           mkdir -p dist
           STAGE_DIR="${RUNNER_TEMP}/ygg-dmg-stage"

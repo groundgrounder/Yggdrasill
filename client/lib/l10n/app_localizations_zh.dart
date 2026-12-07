@@ -1998,4 +1998,105 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get ideCmdHotReloadWorldbook => '游玩：热重载最新世界书';
+
+  @override
+  String get ideWelcomeTopSubtitle => '世界树创作与运行工作台';
+
+  @override
+  String get ideWelcomeStartTitle => '开始';
+
+  @override
+  String get ideWelcomeStartLead => '打开本地目录与 Git、CLI、AI Agent 实时互通，或一键创建热生长世界。';
+
+  @override
+  String get ideWelcomeActionOpenLocalTitle => '打开本地项目文件夹';
+
+  @override
+  String get ideWelcomeActionOpenLocalDesc =>
+      '直接读写磁盘目录，与 ygg CLI、Git 及外部 AI Agent 实时协同';
+
+  @override
+  String get ideWelcomeActionNewLocalTitle => '新建本地世界书项目';
+
+  @override
+  String get ideWelcomeActionNewLocalDesc => '在指定空文件夹生成 0 错误规范骨架并直入工作台';
+
+  @override
+  String get ideWelcomeActionImportTitle => '导入角色卡或世界包';
+
+  @override
+  String get ideWelcomeActionImportDesc =>
+      '支持 .png / .json 角色卡与 .zip 完整世界包，导入后直入工作台';
+
+  @override
+  String get ideWelcomeActionHotGrowthTitle => '一句开世界（热生长）';
+
+  @override
+  String get ideWelcomeActionHotGrowthDesc => '零预设一句话创建应用内世界，创建后直接进入游玩态';
+
+  @override
+  String get ideWelcomeProjectsTitle => '项目与世界';
+
+  @override
+  String get ideWelcomeSectionRecentLocal => '最近本地项目';
+
+  @override
+  String get ideWelcomeSectionAppWorlds => '应用内世界与体验项目';
+
+  @override
+  String get ideWelcomeTagLocalDir => '本地目录';
+
+  @override
+  String get ideWelcomeTagBundled => '内置体验';
+
+  @override
+  String get ideWelcomeTagAppWorld => '应用内世界';
+
+  @override
+  String get ideWelcomeEmptyLocal => '尚未打开本地项目目录，可从左侧打开或新建项目。';
+
+  @override
+  String get ideWelcomeOpenInWorkbench => '进入工作台';
+
+  @override
+  String get ideBackToWelcome => '返回欢迎页';
+
+  @override
+  String get ideSwitchProjectTooltip => '切换项目或返回欢迎页';
+
+  @override
+  String get ideSwitchProjectRecentHeader => '最近本地项目';
+
+  @override
+  String get ideSwitchProjectWorldsHeader => '应用内世界';
+
+  @override
+  String get ideSwitchProjectOpenFolder => '打开本地项目文件夹…';
+
+  @override
+  String get ideRailExplorer => '资源管理器';
+
+  @override
+  String get ideRailTerminal => '内置终端';
+
+  @override
+  String get ideSplitRightTooltip => '在右侧分屏固定或关闭可视化视图';
+
+  @override
+  String get ideSplitRightLabel => '右侧分屏';
+
+  @override
+  String get ideCloseRightSplit => '关闭右侧分屏';
+
+  @override
+  String get idePlayHotReloadShort => '热重载世界书';
+
+  @override
+  String get idePlayLocalTooltip => '本地项目隔离试玩 · 存档存于应用数据目录，不污染本地世界书';
+
+  @override
+  String get ideVisRelDenseLabelsHint => '邻接边较多，放大至 115% 或悬停右侧清单查看边标签';
+
+  @override
+  String get ideNovelExportShort => '导出成书';
 }

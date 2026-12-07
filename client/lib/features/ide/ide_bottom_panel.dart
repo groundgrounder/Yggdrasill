@@ -127,7 +127,7 @@ class _IdeBottomPanelState extends State<IdeBottomPanel> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          // 底部面板顶栏
+          // 底部面板顶栏（四区同屏下自动横向滚动，零溢出）
           Container(
             height: 34,
             padding: const EdgeInsets.symmetric(horizontal: 10),
@@ -137,124 +137,151 @@ class _IdeBottomPanelState extends State<IdeBottomPanel> {
             ),
             child: Row(
               children: <Widget>[
-                _BottomTabButton(
-                  buttonKey: const Key('ide-bottom-tab-diagnostics'),
-                  selected: widget.activeTab == IdeBottomTab.diagnostics,
-                  label: '${l10n.ideTabDiagnostics} (${widget.diagnostics.length})',
-                  onTap: () => widget.onTabChanged(IdeBottomTab.diagnostics),
+                Expanded(
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: <Widget>[
+                        _BottomTabButton(
+                          buttonKey: const Key('ide-bottom-tab-diagnostics'),
+                          selected: widget.activeTab == IdeBottomTab.diagnostics,
+                          label:
+                              '${l10n.ideTabDiagnostics} (${widget.diagnostics.length})',
+                          onTap: () =>
+                              widget.onTabChanged(IdeBottomTab.diagnostics),
+                        ),
+                        const SizedBox(width: 4),
+                        _BottomTabButton(
+                          buttonKey: const Key('ide-bottom-tab-tool-output'),
+                          selected: widget.activeTab == IdeBottomTab.toolOutput,
+                          label: widget.toolRun == null
+                              ? l10n.ideTabToolOutput
+                              : '${l10n.ideTabToolOutput} (${widget.toolRun!.diffs.length})',
+                          onTap: () =>
+                              widget.onTabChanged(IdeBottomTab.toolOutput),
+                        ),
+                        if (widget.showTerminalTab) ...<Widget>[
+                          const SizedBox(width: 4),
+                          _BottomTabButton(
+                            buttonKey: const Key('ide-bottom-tab-terminal'),
+                            selected: widget.activeTab == IdeBottomTab.terminal,
+                            label: widget.terminalCount > 0
+                                ? '${l10n.ideTabTerminal} (${widget.terminalCount})'
+                                : l10n.ideTabTerminal,
+                            onTap: () =>
+                                widget.onTabChanged(IdeBottomTab.terminal),
+                          ),
+                        ],
+                        if (widget.activeTab ==
+                            IdeBottomTab.diagnostics) ...<Widget>[
+                          const SizedBox(width: 12),
+                          _FilterChip(
+                            label: l10n.ideDiagFilterAll,
+                            selected: _severityFilter == 'all',
+                            onTap: () =>
+                                setState(() => _severityFilter = 'all'),
+                          ),
+                          const SizedBox(width: 4),
+                          _FilterChip(
+                            label: '${l10n.ideDiagFilterError} $errCount',
+                            selected: _severityFilter == 'error',
+                            dotColor: tokens.semanticError,
+                            onTap: () =>
+                                setState(() => _severityFilter = 'error'),
+                          ),
+                          const SizedBox(width: 4),
+                          if (warnCount > 0) ...<Widget>[
+                            _FilterChip(
+                              label: '${l10n.ideDiagFilterWarning} $warnCount',
+                              selected: _severityFilter == 'warning',
+                              dotColor: tokens.semanticWarning,
+                              onTap: () =>
+                                  setState(() => _severityFilter = 'warning'),
+                            ),
+                            const SizedBox(width: 4),
+                          ],
+                          _FilterChip(
+                            label: '${l10n.ideDiagFilterHint} $hintCount',
+                            selected: _severityFilter == 'hint',
+                            dotColor: tokens.semanticInfo,
+                            onTap: () =>
+                                setState(() => _severityFilter = 'hint'),
+                          ),
+                          const SizedBox(width: 10),
+                          InkWell(
+                            key: const Key('ide-diag-group-toggle'),
+                            borderRadius: BorderRadius.circular(YggRadii.sm),
+                            onTap: () =>
+                                setState(() => _groupByFile = !_groupByFile),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                color: tokens.surface,
+                                borderRadius: BorderRadius.circular(
+                                  YggRadii.sm,
+                                ),
+                                border: Border.all(color: tokens.borderSubtle),
+                              ),
+                              child: Text(
+                                _groupByFile
+                                    ? l10n.ideDiagGroupByFile
+                                    : l10n.ideDiagGroupBySeverity,
+                                style: Theme.of(context).textTheme.labelSmall
+                                    ?.copyWith(color: tokens.inkSecondary),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          SizedBox(
+                            width: 156,
+                            height: 24,
+                            child: TextField(
+                              key: const Key('ide-diag-filter-input'),
+                              controller: _filterCtrl,
+                              onChanged: (_) => setState(() {}),
+                              style: Theme.of(context).textTheme.labelSmall
+                                  ?.copyWith(color: tokens.inkPrimary),
+                              decoration: InputDecoration(
+                                isDense: true,
+                                filled: true,
+                                fillColor: tokens.surface,
+                                hintText: l10n.ideDiagSearchHint,
+                                hintStyle: TextStyle(
+                                  fontSize: 11,
+                                  color: tokens.inkTertiary,
+                                ),
+                                contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 4,
+                                ),
+                                border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(
+                                    YggRadii.sm,
+                                  ),
+                                  borderSide: BorderSide(
+                                    color: tokens.borderSubtle,
+                                  ),
+                                ),
+                                enabledBorder: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(
+                                    YggRadii.sm,
+                                  ),
+                                  borderSide: BorderSide(
+                                    color: tokens.borderSubtle,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
                 ),
-                const SizedBox(width: 4),
-                _BottomTabButton(
-                  buttonKey: const Key('ide-bottom-tab-tool-output'),
-                  selected: widget.activeTab == IdeBottomTab.toolOutput,
-                  label: widget.toolRun == null
-                      ? l10n.ideTabToolOutput
-                      : '${l10n.ideTabToolOutput} (${widget.toolRun!.diffs.length})',
-                  onTap: () => widget.onTabChanged(IdeBottomTab.toolOutput),
-                ),
-                if (widget.showTerminalTab) ...<Widget>[
-                  const SizedBox(width: 4),
-                  _BottomTabButton(
-                    buttonKey: const Key('ide-bottom-tab-terminal'),
-                    selected: widget.activeTab == IdeBottomTab.terminal,
-                    label: widget.terminalCount > 0
-                        ? '${l10n.ideTabTerminal} (${widget.terminalCount})'
-                        : l10n.ideTabTerminal,
-                    onTap: () => widget.onTabChanged(IdeBottomTab.terminal),
-                  ),
-                ],
-                const Spacer(),
-                if (widget.activeTab == IdeBottomTab.diagnostics) ...<Widget>[
-                  _FilterChip(
-                    label: l10n.ideDiagFilterAll,
-                    selected: _severityFilter == 'all',
-                    onTap: () => setState(() => _severityFilter = 'all'),
-                  ),
-                  const SizedBox(width: 4),
-                  _FilterChip(
-                    label: '${l10n.ideDiagFilterError} $errCount',
-                    selected: _severityFilter == 'error',
-                    dotColor: tokens.semanticError,
-                    onTap: () => setState(() => _severityFilter = 'error'),
-                  ),
-                  const SizedBox(width: 4),
-                  if (warnCount > 0) ...<Widget>[
-                    _FilterChip(
-                      label: '${l10n.ideDiagFilterWarning} $warnCount',
-                      selected: _severityFilter == 'warning',
-                      dotColor: tokens.semanticWarning,
-                      onTap: () => setState(() => _severityFilter = 'warning'),
-                    ),
-                    const SizedBox(width: 4),
-                  ],
-                  _FilterChip(
-                    label: '${l10n.ideDiagFilterHint} $hintCount',
-                    selected: _severityFilter == 'hint',
-                    dotColor: tokens.semanticInfo,
-                    onTap: () => setState(() => _severityFilter = 'hint'),
-                  ),
-                  const SizedBox(width: 10),
-                  InkWell(
-                    key: const Key('ide-diag-group-toggle'),
-                    borderRadius: BorderRadius.circular(YggRadii.sm),
-                    onTap: () => setState(() => _groupByFile = !_groupByFile),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 3,
-                      ),
-                      decoration: BoxDecoration(
-                        color: tokens.surface,
-                        borderRadius: BorderRadius.circular(YggRadii.sm),
-                        border: Border.all(color: tokens.borderSubtle),
-                      ),
-                      child: Text(
-                        _groupByFile
-                            ? l10n.ideDiagGroupByFile
-                            : l10n.ideDiagGroupBySeverity,
-                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                          color: tokens.inkSecondary,
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  SizedBox(
-                    width: 168,
-                    height: 24,
-                    child: TextField(
-                      key: const Key('ide-diag-filter-input'),
-                      controller: _filterCtrl,
-                      onChanged: (_) => setState(() {}),
-                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                        color: tokens.inkPrimary,
-                      ),
-                      decoration: InputDecoration(
-                        isDense: true,
-                        filled: true,
-                        fillColor: tokens.surface,
-                        hintText: l10n.ideDiagSearchHint,
-                        hintStyle: TextStyle(
-                          fontSize: 11,
-                          color: tokens.inkTertiary,
-                        ),
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 4,
-                        ),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(YggRadii.sm),
-                          borderSide: BorderSide(color: tokens.borderSubtle),
-                        ),
-                        enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(YggRadii.sm),
-                          borderSide: BorderSide(color: tokens.borderSubtle),
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                ],
+                const SizedBox(width: 6),
                 IconButton(
                   key: const Key('ide-bottom-collapse-button'),
                   tooltip: l10n.ideToggleBottomPanel,

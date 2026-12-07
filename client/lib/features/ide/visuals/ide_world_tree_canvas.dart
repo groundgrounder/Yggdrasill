@@ -233,7 +233,7 @@ class _IdeWorldTreeCanvasState extends State<IdeWorldTreeCanvas> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          // 顶部紧凑工具条
+          // 顶部紧凑工具条（支持全屏与 42% 右侧分屏横向滚动，零溢出）
           Container(
             height: 44,
             padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -241,8 +241,10 @@ class _IdeWorldTreeCanvasState extends State<IdeWorldTreeCanvas> {
               color: tokens.surfaceElevated,
               border: Border(bottom: BorderSide(color: tokens.borderSubtle)),
             ),
-            child: Row(
-              children: <Widget>[
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: <Widget>[
                 // 世界线筛选
                 if (widget.worldTree.worldlines.isNotEmpty) ...<Widget>[
                   DropdownButtonHideUnderline(
@@ -377,7 +379,7 @@ class _IdeWorldTreeCanvasState extends State<IdeWorldTreeCanvas> {
                     () => _manualDensity = WorldTreeDensity.detailCard,
                   ),
                 ),
-                const Spacer(),
+                const SizedBox(width: 12),
                 // 对数缩放滑块 + 一键全览
                 Text(
                   l10n.ideVisTreeStats(
@@ -435,10 +437,11 @@ class _IdeWorldTreeCanvasState extends State<IdeWorldTreeCanvas> {
                     ),
                   ),
                 ),
-              ],
+                ],
+              ),
             ),
           ),
-          // 画布主体 + 右侧精炼节点详情卡
+          // 画布主体 + 节点详情卡（宽屏右侧 300px；右侧分屏窄宽时底部按需展开）
           Expanded(
             child: nodes.isEmpty
                 ? Center(
@@ -449,119 +452,152 @@ class _IdeWorldTreeCanvasState extends State<IdeWorldTreeCanvas> {
                       ),
                     ),
                   )
-                : Row(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: <Widget>[
-                      Expanded(
-                        child: LayoutBuilder(
-                          builder: (BuildContext ctx, BoxConstraints constraints) {
-                            final viewport = Size(
-                              constraints.maxWidth,
-                              constraints.maxHeight,
-                            );
-                            _lastViewport = viewport;
-                            final computedFit =
-                                _computeFitScale(viewport, canvasSize);
-                            if (!_initialFitApplied && viewport.width > 0) {
-                              _initialFitApplied = true;
-                              _fitScale = computedFit;
-                              WidgetsBinding.instance.addPostFrameCallback((_) {
-                                if (!mounted) return;
-                                // 默认以舒适可扫读缩放比例落地（或适配全览）
-                                final initialScale = math
-                                    .max(computedFit, 0.56)
-                                    .clamp(0.24, 0.82);
-                                _transformCtrl.value = Matrix4.identity()
-                                  ..storage[0] = initialScale
-                                  ..storage[5] = initialScale
-                                  ..storage[12] = 28.0
-                                  ..storage[13] = 24.0;
-                                setState(() => _currentScale = initialScale);
-                              });
-                            }
+                : LayoutBuilder(
+                    builder: (BuildContext ctx, BoxConstraints bodyBox) {
+                      final showSideDetail = bodyBox.maxWidth >= 740;
+                      final canvasWidget = LayoutBuilder(
+                        builder: (BuildContext ctx, BoxConstraints constraints) {
+                          final viewport = Size(
+                            constraints.maxWidth,
+                            constraints.maxHeight,
+                          );
+                          _lastViewport = viewport;
+                          final computedFit =
+                              _computeFitScale(viewport, canvasSize);
+                          if (!_initialFitApplied && viewport.width > 0) {
+                            _initialFitApplied = true;
+                            _fitScale = computedFit;
+                            WidgetsBinding.instance.addPostFrameCallback((_) {
+                              if (!mounted) return;
+                              // 默认以舒适可扫读缩放比例落地（或适配全览）
+                              final initialScale = math
+                                  .max(computedFit, 0.56)
+                                  .clamp(0.24, 0.82);
+                              _transformCtrl.value = Matrix4.identity()
+                                ..storage[0] = initialScale
+                                ..storage[5] = initialScale
+                                ..storage[12] = 28.0
+                                ..storage[13] = 24.0;
+                              setState(() => _currentScale = initialScale);
+                            });
+                          }
 
-                            return Listener(
-                              onPointerSignal: (PointerSignalEvent signal) {
-                                if (signal is PointerScrollEvent) {
-                                  final factor =
-                                      signal.scrollDelta.dy > 0 ? 0.90 : 1.11;
-                                  _applyScaleAnchored(
-                                    _currentScale * factor,
-                                    viewportFocal: signal.localPosition,
-                                  );
-                                }
-                              },
-                              child: InteractiveViewer(
-                                key: const Key('ide-tree-interactive-viewer'),
-                                transformationController: _transformCtrl,
-                                constrained: false,
-                                boundaryMargin: const EdgeInsets.all(420),
-                                minScale: math.min(_fitScale * 0.75, 0.12),
-                                maxScale: _maxScale,
-                                child: SizedBox(
-                                  width: canvasSize.width,
-                                  height: canvasSize.height,
-                                  child: Stack(
-                                    clipBehavior: Clip.none,
-                                    children: <Widget>[
-                                      Positioned.fill(
-                                        child: CustomPaint(
-                                          painter: _WorldTreeEdgePainter(
-                                            nodes: nodeMap,
-                                            edges: visibleEdges,
-                                            positionOf: _nodePosition,
-                                            density: effectiveDensity,
-                                            selectedNodeId: _selectedNodeId,
-                                            tokens: tokens,
-                                          ),
+                          return Listener(
+                            onPointerSignal: (PointerSignalEvent signal) {
+                              if (signal is PointerScrollEvent) {
+                                final factor =
+                                    signal.scrollDelta.dy > 0 ? 0.90 : 1.11;
+                                _applyScaleAnchored(
+                                  _currentScale * factor,
+                                  viewportFocal: signal.localPosition,
+                                );
+                              }
+                            },
+                            child: InteractiveViewer(
+                              key: const Key('ide-tree-interactive-viewer'),
+                              transformationController: _transformCtrl,
+                              constrained: false,
+                              boundaryMargin: const EdgeInsets.all(420),
+                              minScale: math.min(_fitScale * 0.75, 0.12),
+                              maxScale: _maxScale,
+                              child: SizedBox(
+                                width: canvasSize.width,
+                                height: canvasSize.height,
+                                child: Stack(
+                                  clipBehavior: Clip.none,
+                                  children: <Widget>[
+                                    Positioned.fill(
+                                      child: CustomPaint(
+                                        painter: _WorldTreeEdgePainter(
+                                          nodes: nodeMap,
+                                          edges: visibleEdges,
+                                          positionOf: _nodePosition,
+                                          density: effectiveDensity,
+                                          selectedNodeId: _selectedNodeId,
+                                          tokens: tokens,
                                         ),
                                       ),
-                                      for (final node in nodes)
-                                        _buildTreeNodeWidget(
-                                          context,
-                                          node,
-                                          tokens,
-                                          effectiveDensity,
-                                          selected: node.id == _selectedNodeId,
-                                          highlighted: _matchesSearch(node),
-                                        ),
-                                    ],
-                                  ),
+                                    ),
+                                    for (final node in nodes)
+                                      _buildTreeNodeWidget(
+                                        context,
+                                        node,
+                                        tokens,
+                                        effectiveDensity,
+                                        selected: node.id == _selectedNodeId,
+                                        highlighted: _matchesSearch(node),
+                                      ),
+                                  ],
                                 ),
                               ),
-                            );
-                          },
-                        ),
-                      ),
-                      // 右侧节点详情卡
-                      Container(
-                        width: 300,
-                        decoration: BoxDecoration(
-                          color: tokens.surface,
-                          border: Border(
-                            left: BorderSide(color: tokens.borderSubtle),
-                          ),
-                        ),
-                        child: selectedNode == null
-                            ? Center(
-                                child: Padding(
-                                  padding: const EdgeInsets.all(20),
-                                  child: Text(
-                                    l10n.ideVisSelectNodePrompt,
-                                    textAlign: TextAlign.center,
-                                    style: Theme.of(context).textTheme.bodySmall
-                                        ?.copyWith(color: tokens.inkSecondary),
-                                  ),
+                            ),
+                          );
+                        },
+                      );
+
+                      if (showSideDetail) {
+                        return Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: <Widget>[
+                            Expanded(child: canvasWidget),
+                            Container(
+                              width: 300,
+                              decoration: BoxDecoration(
+                                color: tokens.surface,
+                                border: Border(
+                                  left: BorderSide(color: tokens.borderSubtle),
                                 ),
-                              )
-                            : _buildNodeDetailPanel(
+                              ),
+                              child: selectedNode == null
+                                  ? Center(
+                                      child: Padding(
+                                        padding: const EdgeInsets.all(20),
+                                        child: Text(
+                                          l10n.ideVisSelectNodePrompt,
+                                          textAlign: TextAlign.center,
+                                          style: Theme.of(context)
+                                              .textTheme
+                                              .bodySmall
+                                              ?.copyWith(
+                                                color: tokens.inkSecondary,
+                                              ),
+                                        ),
+                                      ),
+                                    )
+                                  : _buildNodeDetailPanel(
+                                      context,
+                                      l10n,
+                                      tokens,
+                                      selectedNode,
+                                    ),
+                            ),
+                          ],
+                        );
+                      }
+
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: <Widget>[
+                          Expanded(child: canvasWidget),
+                          if (selectedNode != null)
+                            Container(
+                              height: 176,
+                              decoration: BoxDecoration(
+                                color: tokens.surface,
+                                border: Border(
+                                  top: BorderSide(color: tokens.borderSubtle),
+                                ),
+                              ),
+                              child: _buildNodeDetailPanel(
                                 context,
                                 l10n,
                                 tokens,
                                 selectedNode,
                               ),
-                      ),
-                    ],
+                            ),
+                        ],
+                      );
+                    },
                   ),
           ),
         ],

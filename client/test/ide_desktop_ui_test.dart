@@ -9,6 +9,7 @@ import 'package:yggdrasill_client/bridge/ygg_bridge.dart';
 import 'package:yggdrasill_client/features/ide/ide_command_palette.dart';
 import 'package:yggdrasill_client/features/ide/ide_diff_viewer.dart';
 import 'package:yggdrasill_client/features/ide/ide_shell_page.dart';
+import 'package:yggdrasill_client/features/ide/ide_welcome_page.dart';
 import 'package:yggdrasill_client/features/ide/ide_yaml_editor.dart';
 import 'package:yggdrasill_client/features/library/library_page.dart';
 import 'package:yggdrasill_client/features/novel/novel_world_ref_sheet.dart';
@@ -302,6 +303,17 @@ class _InMemoryIdeGateway with IdeGatewayStubMixin implements YggEngineGateway {
   }
 
   @override
+  Future<String> workspaceOpenSandboxWorld({
+    required String appDataDir,
+    required String worldId,
+  }) async {
+    return workspaceOpenLocal(
+      appDataDir: appDataDir,
+      rootPath: '/virtual/sandbox/$worldId',
+    );
+  }
+
+  @override
   Future<List<WorldMeta>> storageInitWorkspace({
     required String appDataDir,
     Uint8List? bundledSanguoZip,
@@ -455,96 +467,99 @@ void main() {
     expect(find.byKey(const Key('ide-diff-viewer')), findsOneWidget);
   });
 
-  testWidgets('桌面宽屏展示本地 IDE 入口，移动端窄屏（<840px）严守隔离不暴露 IDE', (
-    WidgetTester tester,
-  ) async {
-    final gw = _InMemoryIdeGateway();
-    final sampleWorld = const WorldMeta(
-      id: 'sanguo-bundled',
-      title: '三国演义',
-      subtitle: '东汉末年',
-      sourceType: 'bundled',
-      createdAt: '2026-12-06T00:00:00Z',
-      updatedAt: '2026-12-06T00:00:00Z',
-      activeSaveId: 'main',
-      currentFloor: 0,
-      currentTime: '中平001年04月02日',
-      currentLocation: '涿县',
-      pendingGrowthCount: 0,
-      hasOriginCard: false,
-      novelChapterCount: 0,
-    );
+  testWidgets(
+    '平台分流铁律：桌面 OS（含窄窗 <840px）直入 IDE 欢迎页并统一进工作台，移动 OS 严守书架双态零 IDE 暴露',
+    (WidgetTester tester) async {
+      final gw = _InMemoryIdeGateway();
+      const sampleWorld = WorldMeta(
+        id: 'sanguo-bundled',
+        title: '三国演义',
+        subtitle: '东汉末年',
+        sourceType: 'bundled',
+        createdAt: '2026-12-06T00:00:00Z',
+        updatedAt: '2026-12-06T00:00:00Z',
+        activeSaveId: 'main',
+        currentFloor: 0,
+        currentTime: '中平001年04月02日',
+        currentLocation: '涿县',
+        pendingGrowthCount: 0,
+        hasOriginCard: false,
+        novelChapterCount: 0,
+      );
 
-    // 1. 移动端窄屏 412×892：不得出现桌面 IDE 入口条
-    await tester.binding.setSurfaceSize(const Size(412, 892));
-    addTearDown(() => tester.binding.setSurfaceSize(null));
-    await tester.pumpWidget(
-      YggdrasillApp(
-        gateway: gw,
-        appDataDir: '/tmp/ygg-mobile-iso',
-        initialSettings: defaultAppSettings(),
-        homeOverride: LibraryPage(
+      // 1. 移动 OS（forceDesktopShell: false）412×892：进入极简世界书架，零 IDE / 零终端暴露
+      await tester.binding.setSurfaceSize(const Size(412, 892));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpWidget(
+        YggdrasillApp(
           gateway: gw,
           appDataDir: '/tmp/ygg-mobile-iso',
-          settings: defaultAppSettings(),
-          onSettingsUpdated: (_) {},
-          themeMode: ThemeMode.light,
-          onToggleTheme: () {},
+          initialSettings: defaultAppSettings(),
           initialWorlds: <WorldMeta>[sampleWorld],
+          forceDesktopShell: false,
         ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(find.byKey(const Key('library-desktop-ide-section')), findsNothing);
-    expect(find.byKey(const Key('library-open-local-project-btn')), findsNothing);
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(LibraryPage), findsOneWidget);
+      expect(find.byType(IdeWelcomePage), findsNothing);
+      expect(find.byKey(const Key('ide-welcome-open-local-btn')), findsNothing);
+      expect(find.byKey(const Key('ide-activity-rail')), findsNothing);
 
-    // 2. 桌面宽屏 1440×900：展示桌面创作工作台与最近本地项目入口
-    await tester.binding.setSurfaceSize(const Size(1440, 900));
-    final desktopSettings = AppSettings(
-      themeMode: 'light',
-      fontSize: 16,
-      lineHeight: 1.75,
-      primaryModel: defaultAppSettings().primaryModel,
-      separateBookkeeper: false,
-      bookkeeperModel: defaultAppSettings().bookkeeperModel,
-      bookkeeperResponseMode: 'prompt_json',
-      recentLocalProjects: const <RecentLocalProject>[
-        RecentLocalProject(
-          rootPath: '/workspace/sanguo',
-          title: '三国演义',
-          lastOpenedAt: '2026-12-06T00:00:00Z',
-          fileCount: 744,
-        ),
-      ],
-    );
-    await tester.pumpWidget(
-      YggdrasillApp(
-        gateway: gw,
-        appDataDir: '/tmp/ygg-desktop-ide',
-        initialSettings: desktopSettings,
-        homeOverride: LibraryPage(
+      // 2. 桌面 OS（forceDesktopShell: true）窄窗 760×720（<840px）：绝不退化回手机书架，仍展示桌面 IDE 欢迎页
+      await tester.binding.setSurfaceSize(const Size(760, 720));
+      final desktopSettings = AppSettings(
+        themeMode: 'light',
+        fontSize: 16,
+        lineHeight: 1.75,
+        primaryModel: defaultAppSettings().primaryModel,
+        separateBookkeeper: false,
+        bookkeeperModel: defaultAppSettings().bookkeeperModel,
+        bookkeeperResponseMode: 'prompt_json',
+        recentLocalProjects: const <RecentLocalProject>[
+          RecentLocalProject(
+            rootPath: '/workspace/sanguo',
+            title: '三国演义本地仓',
+            lastOpenedAt: '2026-12-06T00:00:00Z',
+            fileCount: 744,
+          ),
+        ],
+      );
+      await tester.pumpWidget(
+        YggdrasillApp(
           gateway: gw,
-          appDataDir: '/tmp/ygg-desktop-ide',
-          settings: desktopSettings,
-          onSettingsUpdated: (_) {},
-          themeMode: ThemeMode.light,
-          onToggleTheme: () {},
+          appDataDir: '/tmp/ygg-desktop-narrow',
+          initialSettings: desktopSettings,
           initialWorlds: <WorldMeta>[sampleWorld],
-          forceDesktopIde: true,
+          forceDesktopShell: true,
         ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(find.byKey(const Key('library-desktop-ide-section')), findsOneWidget);
-    expect(
-      find.byKey(const Key('library-open-local-project-btn')),
-      findsOneWidget,
-    );
-    expect(
-      find.byKey(const Key('library-recent-local-/workspace/sanguo')),
-      findsOneWidget,
-    );
-  });
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(IdeWelcomePage), findsOneWidget);
+      expect(find.byType(LibraryPage), findsNothing);
+      expect(
+        find.byKey(const Key('ide-welcome-open-local-btn')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const Key('ide-welcome-local-/workspace/sanguo')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const Key('ide-welcome-world-sanguo-bundled')),
+        findsOneWidget,
+      );
+
+      // 3. 桌面 1440×900：点击内置体验世界《三国演义》同样直入统一 IdeShellPage 工作台
+      await tester.binding.setSurfaceSize(const Size(1440, 900));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const Key('ide-welcome-world-sanguo-bundled')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('ide-shell-page')), findsOneWidget);
+      expect(find.byKey(const Key('ide-activity-rail')), findsOneWidget);
+    },
+  );
 
   testWidgets('第 3 波收口：默认世界线回退称谓统一经 l10n（主世界线）', (WidgetTester tester) async {
     await tester.pumpWidget(

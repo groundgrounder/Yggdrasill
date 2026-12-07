@@ -8,9 +8,11 @@ import 'package:yggdrasill_client/bridge/ygg_bridge.dart';
 import 'package:yggdrasill_client/features/ide/ide_shell_page.dart';
 import 'package:yggdrasill_client/features/ide/ide_terminal_dock.dart';
 import 'package:yggdrasill_client/features/ide/ide_yaml_editor.dart';
+import 'package:yggdrasill_client/features/ide/visuals/ide_relation_graph.dart';
 import 'package:yggdrasill_client/features/ide/visuals/ide_world_tree_canvas.dart';
 import 'package:yggdrasill_client/l10n/app_localizations.dart';
 import 'package:yggdrasill_client/models/ide_models.dart';
+import 'package:yggdrasill_client/models/ide_visual_models.dart';
 import 'package:yggdrasill_client/theme/ygg_theme.dart';
 
 import 'ide_gateway_stub_mixin.dart';
@@ -807,86 +809,119 @@ void main() {
     );
   });
 
-  testWidgets('5 大可视化画布全览交互与一键跳转 YAML 源码回调实证', (WidgetTester tester) async {
-    tester.view.physicalSize = const Size(1440, 900);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
+  testWidgets(
+    'Activity Rail 一等可视化标签、右侧分屏同屏协作与「打开源码」不丢失可视化实证',
+    (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(1440, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
 
-    final gw = _Wave4BTestGateway();
-    addTearDown(gw.disposeStreams);
+      final gw = _Wave4BTestGateway();
+      addTearDown(gw.disposeStreams);
 
-    await tester.pumpWidget(
-      _wrapTestApp(
-        IdeShellPage(
-          gateway: gw,
-          appDataDir: '/tmp/ygg-4b-vis',
-          settings: defaultAppSettings(),
-          onSettingsUpdated: (_) {},
-          themeMode: ThemeMode.light,
-          onToggleTheme: () {},
-          initialSnapshot: gw.buildSnapshot(),
-          initialMode: IdeWorkspaceMode.visuals,
-          initialBottomExpanded: false,
-          enableExternalPolling: false,
+      await tester.pumpWidget(
+        _wrapTestApp(
+          IdeShellPage(
+            gateway: gw,
+            appDataDir: '/tmp/ygg-4b-vis',
+            settings: defaultAppSettings(),
+            onSettingsUpdated: (_) {},
+            themeMode: ThemeMode.light,
+            onToggleTheme: () {},
+            initialSnapshot: gw.buildSnapshot(),
+            initialOpenFile: '世界书/历史/事件/桃园结义/事件.txt',
+            initialBottomExpanded: false,
+            enableExternalPolling: false,
+          ),
         ),
-      ),
-    );
-    await tester.pumpAndSettle();
+      );
+      await tester.pumpAndSettle();
 
-    // 1. 世界主树 + 4 档密度切换
-    expect(find.byKey(const Key('ide-vis-world-tree')), findsOneWidget);
-    expect(find.byKey(const Key('ide-tree-node-桃园结义')), findsOneWidget);
-    await tester.tap(find.byKey(const Key('ide-tree-density-micro')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('ide-tree-density-detail')));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const Key('ide-tree-open-source-btn')), findsOneWidget);
+      // 确认顶层仅三态（创作/游玩/写作），无互斥「可视化」大模式
+      expect(find.byKey(const Key('ide-mode-author-btn')), findsOneWidget);
+      expect(find.byKey(const Key('ide-mode-play-btn')), findsOneWidget);
+      expect(find.byKey(const Key('ide-mode-novel-btn')), findsOneWidget);
+      expect(find.byKey(const Key('ide-mode-visuals-btn')), findsNothing);
+      expect(find.byKey(const Key('ide-activity-rail')), findsOneWidget);
 
-    // 2. 关系图 + 点击聚焦一跳邻接
-    await tester.tap(find.byKey(const Key('ide-vis-tab-relation-graph')));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const Key('ide-vis-relation-graph')), findsOneWidget);
-    await tester.tap(find.byKey(const Key('ide-rel-node-group:刘备')));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const Key('ide-rel-clear-focus-btn')), findsOneWidget);
-    expect(find.byKey(const Key('ide-rel-open-source-btn')), findsOneWidget);
+      // 1. 点击 Activity Rail 打开「世界主树」作为中心一等标签（与 YAML 文件标签并列）
+      await tester.tap(find.byKey(const Key('ide-rail-vis-worldTree')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('ide-tab-visual-worldTree')), findsOneWidget);
+      expect(find.byKey(const Key('ide-vis-world-tree')), findsOneWidget);
+      expect(find.byKey(const Key('ide-tree-node-桃园结义')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('ide-tree-density-micro')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('ide-tree-density-detail')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('ide-tree-open-source-btn')), findsOneWidget);
 
-    // 3. 角色分期档案 + 增量变化 + 源码跳转
-    await tester.tap(find.byKey(const Key('ide-vis-tab-character-profiles')));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const Key('ide-vis-character-profiles')), findsOneWidget);
-    expect(find.byKey(const Key('ide-char-period-刘备·征讨')), findsOneWidget);
+      // 2. 点击 Activity Rail 打开「关系图」标签并聚焦一跳邻接
+      await tester.tap(find.byKey(const Key('ide-rail-vis-relationGraph')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('ide-vis-relation-graph')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('ide-rel-node-group:刘备')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('ide-rel-clear-focus-btn')), findsOneWidget);
+      expect(find.byKey(const Key('ide-rel-open-source-btn')), findsOneWidget);
 
-    // 4. What-If 推演：勾选排除事件并运行推演
-    await tester.tap(find.byKey(const Key('ide-vis-tab-what-if')));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const Key('ide-vis-what-if')), findsOneWidget);
-    await tester.tap(find.byKey(const Key('ide-whatif-exclude-桃园结义')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('ide-whatif-run-btn')));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const Key('ide-whatif-diff-card-桃园结义')), findsOneWidget);
-    expect(find.byKey(const Key('ide-whatif-diff-card-大兴山首战')), findsOneWidget);
+      // 3. 角色分期档案
+      await tester.tap(find.byKey(const Key('ide-rail-vis-characterProfiles')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('ide-vis-character-profiles')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('ide-char-period-刘备·征讨')), findsOneWidget);
 
-    // 5. 动态上下文路由预览 + 记账开关
-    await tester.tap(find.byKey(const Key('ide-vis-tab-context-preview')));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const Key('ide-vis-context-preview')), findsOneWidget);
-    expect(find.byKey(const Key('ide-ctx-total-chars')), findsOneWidget);
-    await tester.tap(find.byKey(const Key('ide-ctx-bookkeeping-switch')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('ide-ctx-run-btn')));
-    await tester.pumpAndSettle();
-    expect(gw.lastContextBookkeeping, isTrue);
+      // 4. What-If 推演
+      await tester.tap(find.byKey(const Key('ide-rail-vis-whatIf')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('ide-vis-what-if')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('ide-whatif-exclude-桃园结义')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('ide-whatif-run-btn')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('ide-whatif-diff-card-桃园结义')), findsOneWidget);
+      expect(
+        find.byKey(const Key('ide-whatif-diff-card-大兴山首战')),
+        findsOneWidget,
+      );
 
-    // 切回世界主树点击「打开源码」验证直接切回创作态并打开目标文件
-    await tester.tap(find.byKey(const Key('ide-vis-tab-world-tree')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('ide-tree-open-source-btn')));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const Key('ide-yaml-editor')), findsOneWidget);
-  });
+      // 5. 动态上下文路由预览
+      await tester.tap(find.byKey(const Key('ide-rail-vis-contextPreview')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('ide-vis-context-preview')), findsOneWidget);
+      expect(find.byKey(const Key('ide-ctx-total-chars')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('ide-ctx-bookkeeping-switch')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('ide-ctx-run-btn')));
+      await tester.pumpAndSettle();
+      expect(gw.lastContextBookkeeping, isTrue);
+
+      // 6. 在中心「世界主树」标签点击「打开源码」：打开 YAML 源码同时保留「世界主树」标签随时可切回
+      await tester.tap(find.byKey(const Key('ide-tab-visual-worldTree')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('ide-tree-open-source-btn')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('ide-yaml-editor')), findsOneWidget);
+      expect(find.byKey(const Key('ide-tab-visual-worldTree')), findsOneWidget);
+
+      // 7. 一键右侧分屏固定可视化：左 YAML 编辑器 + 右世界主树同屏协作，点右分屏「打开源码」右分屏纹丝不动
+      await tester.tap(find.byKey(const Key('ide-split-visual-right-btn')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('ide-right-dock')), findsOneWidget);
+      expect(find.byKey(const Key('ide-yaml-editor')), findsOneWidget);
+      expect(find.byKey(const Key('ide-vis-world-tree')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('ide-tree-node-桃园结义')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('ide-tree-open-source-btn')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('ide-right-dock')), findsOneWidget);
+      expect(find.byKey(const Key('ide-yaml-editor')), findsOneWidget);
+    },
+  );
 
   testWidgets('多终端会话、底区⇄右区跨区无损停靠保活与诊断「发往终端」实证', (
     WidgetTester tester,
@@ -949,7 +984,7 @@ void main() {
     expect(gw.spawnedSessionIds.length, 2);
   });
 
-  testWidgets('桌面 IDE 无缝切入「游玩态（热重载）」与「写作态（直连本地 小说/）」实证', (
+  testWidgets('桌面 IDE 严格三态与单层顶栏：嵌入游玩/写作零重复 AppBar、零套娃横幅、右侧控件随态收口', (
     WidgetTester tester,
   ) async {
     tester.view.physicalSize = const Size(1440, 900);
@@ -978,24 +1013,48 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // 切至「游玩」态并验证隔离试玩加载 + 点击热重载按钮
+    // 创作态：顶栏显示 IDE 专属按钮
+    expect(find.byKey(const Key('ide-status-capsule')), findsOneWidget);
+    expect(find.byKey(const Key('ide-tools-menu-button')), findsOneWidget);
+    expect(find.byKey(const Key('ide-command-palette-trigger')), findsOneWidget);
+
+    // 切至「游玩」态：零嵌套 AppBar、零隔离横幅、零 IDE 专属按钮，顶栏右侧托管热重载与游玩动作
     await tester.tap(find.byKey(const Key('ide-mode-play-btn')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('ide-embedded-play-stage')), findsOneWidget);
+    expect(find.byType(AppBar), findsNothing);
+    expect(find.byKey(const Key('ide-play-back-source-btn')), findsNothing);
+    expect(find.byKey(const Key('ide-status-capsule')), findsNothing);
+    expect(find.byKey(const Key('ide-tools-menu-button')), findsNothing);
+    expect(find.byKey(const Key('ide-toggle-explorer')), findsNothing);
+    expect(find.byKey(const Key('ide-command-palette-trigger')), findsNothing);
+    expect(find.byKey(const Key('ide-play-hot-reload-btn')), findsOneWidget);
+    expect(find.byKey(const Key('ide-play-growth-inbox-btn')), findsOneWidget);
+    expect(find.byKey(const Key('ide-play-state-drawer-btn')), findsOneWidget);
+    expect(find.byKey(const Key('ide-play-world-viewer-btn')), findsOneWidget);
     expect(gw.prepareLocalReloadFlags, <bool>[false]);
 
     await tester.tap(find.byKey(const Key('ide-play-hot-reload-btn')));
     await tester.pumpAndSettle();
     expect(gw.prepareLocalReloadFlags, <bool>[false, true]);
 
-    // 切至「写作」态并验证直连本地 小说/ 的宽屏 NovelPage 渲染
-    await tester.tap(find.byKey(const Key('ide-mode-write-btn')));
+    // 切至「写作」态：零嵌套 AppBar、零重复横幅、零 IDE 专属按钮，顶栏右侧托管预览切换与导出成书
+    await tester.tap(find.byKey(const Key('ide-mode-novel-btn')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('ide-embedded-write-stage')), findsOneWidget);
+    expect(find.byType(AppBar), findsNothing);
+    expect(find.byKey(const Key('ide-write-back-source-btn')), findsNothing);
+    expect(find.byKey(const Key('ide-status-capsule')), findsNothing);
+    expect(find.byKey(const Key('ide-tools-menu-button')), findsNothing);
+    expect(
+      find.byKey(const Key('ide-novel-toggle-preview-btn')),
+      findsOneWidget,
+    );
+    expect(find.byKey(const Key('ide-novel-export-btn')), findsOneWidget);
     expect(find.text('第一回 · 宴桃园豪杰三结义'), findsWidgets);
   });
 
-  test('定制编辑部终端色板暖纸亮 / 深炭暗主色精准契合设计基线', () {
+  test('定制编辑部终端色板、暗色 SnackBar 主题与高中心度关系图边标签防重叠策略单测', () {
     final light = yggEditorialTerminalTheme(Brightness.light);
     final dark = yggEditorialTerminalTheme(Brightness.dark);
     expect(light.background, const Color(0xFFFAF7F0));
@@ -1004,5 +1063,120 @@ void main() {
     expect(resolveAutoWorldTreeDensity(0.40), WorldTreeDensity.compactBlock);
     expect(resolveAutoWorldTreeDensity(0.70), WorldTreeDensity.standardNode);
     expect(resolveAutoWorldTreeDensity(1.10), WorldTreeDensity.detailCard);
+
+    // 4B 打磨 #1：深炭暗色 SnackBar 主题配色与细描边
+    final darkTheme = YggTheme.dark();
+    expect(darkTheme.snackBarTheme.backgroundColor, const Color(0xFF2A2824));
+    expect(
+      darkTheme.snackBarTheme.contentTextStyle?.color,
+      const Color(0xFFEDEAE2),
+    );
+    expect(darkTheme.snackBarTheme.shape, isA<RoundedRectangleBorder>());
+
+    // 4B 打磨 #2：高中心度关系图（>10 条邻接边）缩放 <1.15 时默认隐藏中点标签，高亮或放大 ≥1.15 时显示
+    expect(
+      shouldPaintRelationEdgeLabel(
+        adjacentEdgeCount: 35,
+        scale: 0.80,
+        isEdgeHighlighted: false,
+      ),
+      isFalse,
+    );
+    expect(
+      shouldPaintRelationEdgeLabel(
+        adjacentEdgeCount: 35,
+        scale: 0.80,
+        isEdgeHighlighted: true,
+      ),
+      isTrue,
+    );
+    expect(
+      shouldPaintRelationEdgeLabel(
+        adjacentEdgeCount: 35,
+        scale: 1.20,
+        isEdgeHighlighted: false,
+      ),
+      isTrue,
+    );
+    expect(
+      shouldPaintRelationEdgeLabel(
+        adjacentEdgeCount: 6,
+        scale: 0.70,
+        isEdgeHighlighted: false,
+      ),
+      isTrue,
+    );
+  });
+
+  testWidgets('高中心度关系图聚焦（>10 条邻接边）展示密集标签隐藏提示并支持清单选中高亮', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final nodes = <IdeRelationNode>[
+      const IdeRelationNode(
+        id: 'group:hub',
+        entityId: '刘备',
+        type: 'group',
+        label: '刘备',
+        subtitle: '核心枢纽',
+        category: '主角',
+        pack: '蜀汉',
+        file: '世界书/角色/刘备/角色组.yaml',
+        line: 1,
+        degree: 12,
+        x: 600,
+        y: 500,
+      ),
+      for (var i = 0; i < 12; i++)
+        IdeRelationNode(
+          id: 'group:n$i',
+          entityId: '人物$i',
+          type: 'group',
+          label: '人物$i',
+          subtitle: '',
+          category: '配角',
+          pack: '',
+          file: '',
+          line: 1,
+          degree: 1,
+          x: 200 + (i % 6) * 180.0,
+          y: i < 6 ? 200.0 : 800.0,
+        ),
+    ];
+    final edges = <IdeRelationEdge>[
+      for (var i = 0; i < 12; i++)
+        IdeRelationEdge(
+          id: 'e-$i',
+          from: 'group:hub',
+          to: 'group:n$i',
+          relationType: 'character_relation',
+          label: '关联关系$i',
+          directed: true,
+          file: '',
+          line: 1,
+        ),
+    ];
+
+    await tester.pumpWidget(
+      _wrapTestApp(
+        Scaffold(
+          body: IdeRelationGraphView(
+            graph: IdeRelationGraphModel(nodes: nodes, edges: edges),
+            initialFocusedNodeId: 'group:hub',
+            onOpenSource: (_, _) {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('ide-rel-dense-labels-hint')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('ide-rel-edge-row-e-0')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('ide-rel-edge-row-e-0')), findsOneWidget);
   });
 }

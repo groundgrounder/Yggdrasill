@@ -20,6 +20,57 @@ import 'novel_drawer.dart';
 import 'novel_export_dialog.dart';
 import 'novel_world_ref_sheet.dart';
 
+/// 嵌入桌面 IDE 时同步给顶栏的写作态轻量元信息。
+@immutable
+class NovelHeaderState {
+  const NovelHeaderState({
+    this.previewMode = false,
+    this.hasActiveChapter = false,
+    this.bookTitle = '',
+    this.isSaving = false,
+  });
+
+  final bool previewMode;
+  final bool hasActiveChapter;
+  final String bookTitle;
+  final bool isSaving;
+
+  @override
+  bool operator ==(Object other) {
+    return other is NovelHeaderState &&
+        other.previewMode == previewMode &&
+        other.hasActiveChapter == hasActiveChapter &&
+        other.bookTitle == bookTitle &&
+        other.isSaving == isSaving;
+  }
+
+  @override
+  int get hashCode =>
+      Object.hash(previewMode, hasActiveChapter, bookTitle, isSaving);
+}
+
+/// 嵌入桌面 IDE 时，由唯一一层顶栏直接托管写作动作（编辑/预览切换、导出成书）的轻量控制器。
+class NovelPageController {
+  VoidCallback? _togglePreview;
+  Future<void> Function()? _openExportDialog;
+
+  void togglePreview() => _togglePreview?.call();
+  void openExportDialog() => _openExportDialog?.call();
+
+  void _attach({
+    required VoidCallback togglePreview,
+    required Future<void> Function() openExportDialog,
+  }) {
+    _togglePreview = togglePreview;
+    _openExportDialog = openExportDialog;
+  }
+
+  void _detach() {
+    _togglePreview = null;
+    _openExportDialog = null;
+  }
+}
+
 /// NovelWriter 写作态主界面：
 /// - 章节树与 What-If 平行番外抽屉（移动端左侧滑出，宽屏并排常驻）；
 /// - 顶部锚点绑定胶囊条（分支/世界线 · 时间锚点 · POV 视点）；
@@ -39,6 +90,8 @@ class NovelPage extends StatefulWidget {
     this.initialWorkspace,
     this.initialGraph,
     this.embeddedInIde = false,
+    this.controller,
+    this.onHeaderStateChanged,
   });
 
   final YggEngineGateway gateway;
@@ -52,6 +105,8 @@ class NovelPage extends StatefulWidget {
   final NovelWorkspaceModel? initialWorkspace;
   final WorldGraphModel? initialGraph;
   final bool embeddedInIde;
+  final NovelPageController? controller;
+  final ValueChanged<NovelHeaderState>? onHeaderStateChanged;
 
   @override
   State<NovelPage> createState() => _NovelPageState();
@@ -85,6 +140,7 @@ class _NovelPageState extends State<NovelPage> {
   void initState() {
     super.initState();
     _settings = widget.settings;
+    _attachController(widget.controller);
     _titleCtrl.addListener(_onEditorChanged);
     _bodyCtrl.addListener(_onEditorChanged);
 
@@ -93,6 +149,9 @@ class _NovelPageState extends State<NovelPage> {
       _graph = widget.initialGraph;
       _loading = false;
       _syncEditorsFromWorkspace(widget.initialWorkspace!);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _emitHeaderState();
+      });
     } else {
       _loadAll();
     }
@@ -102,15 +161,44 @@ class _NovelPageState extends State<NovelPage> {
   void didUpdateWidget(covariant NovelPage oldWidget) {
     super.didUpdateWidget(oldWidget);
     _settings = widget.settings;
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller?._detach();
+      _attachController(widget.controller);
+    }
   }
 
   @override
   void dispose() {
+    widget.controller?._detach();
     _saveDebounce?.cancel();
     _streamSub?.cancel();
     _titleCtrl.dispose();
     _bodyCtrl.dispose();
     super.dispose();
+  }
+
+  void _attachController(NovelPageController? ctrl) {
+    ctrl?._attach(
+      togglePreview: () {
+        if (!mounted || _activeChapter == null) return;
+        setState(() => _previewMode = !_previewMode);
+        _emitHeaderState();
+      },
+      openExportDialog: _openExportDialog,
+    );
+  }
+
+  void _emitHeaderState() {
+    final cb = widget.onHeaderStateChanged;
+    if (cb == null) return;
+    cb(
+      NovelHeaderState(
+        previewMode: _previewMode,
+        hasActiveChapter: _activeChapter != null,
+        bookTitle: _workspace?.bookTitle ?? '',
+        isSaving: _isSaving,
+      ),
+    );
   }
 
   bool get _isPrimaryModelConfigured =>
@@ -160,6 +248,7 @@ class _NovelPageState extends State<NovelPage> {
         _loading = false;
       });
       _syncEditorsFromWorkspace(ws);
+      _emitHeaderState();
     } catch (err) {
       if (!mounted) return;
       setState(() {
@@ -173,6 +262,7 @@ class _NovelPageState extends State<NovelPage> {
     if (_suppressAutoSave || _activeChapterId == null) return;
     _saveDebounce?.cancel();
     setState(() => _isSaving = true);
+    _emitHeaderState();
     _saveDebounce = Timer(const Duration(milliseconds: 550), _flushSave);
   }
 
@@ -193,6 +283,7 @@ class _NovelPageState extends State<NovelPage> {
         _workspace = NovelWorkspaceModel.parse(raw);
         _isSaving = false;
       });
+      _emitHeaderState();
     } catch (_) {
       if (mounted) setState(() => _isSaving = false);
     }
@@ -283,6 +374,7 @@ class _NovelPageState extends State<NovelPage> {
       if (!mounted) return;
       setState(() => _workspace = ws);
       _syncEditorsFromWorkspace(ws);
+      _emitHeaderState();
       _closeDrawerIfOpen();
     } catch (err) {
       _showSnack(err.toString());
@@ -840,56 +932,60 @@ class _NovelPageState extends State<NovelPage> {
       drawer: (!isWide && ws != null)
           ? Drawer(width: 304, child: _buildDrawerContent())
           : null,
-      appBar: AppBar(
-        automaticallyImplyLeading: !widget.embeddedInIde,
-        titleSpacing: widget.embeddedInIde ? 14 : 0,
-        leading: (!isWide && ws != null)
-            ? IconButton(
-                key: const Key('novel-open-drawer-button'),
-                tooltip: l10n.novelDrawerTooltip,
-                onPressed: () => _scaffoldKey.currentState?.openDrawer(),
-                icon: const Icon(Icons.menu_book_outlined),
-              )
-            : null,
-        title: Row(
-          children: <Widget>[
-            Expanded(
-              child: Text(
-                ws?.bookTitle ?? l10n.novelTitleFallback,
-                overflow: TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.titleMedium,
+      appBar: widget.embeddedInIde
+          ? null
+          : AppBar(
+              titleSpacing: 0,
+              leading: (!isWide && ws != null)
+                  ? IconButton(
+                      key: const Key('novel-open-drawer-button'),
+                      tooltip: l10n.novelDrawerTooltip,
+                      onPressed: () => _scaffoldKey.currentState?.openDrawer(),
+                      icon: const Icon(Icons.menu_book_outlined),
+                    )
+                  : null,
+              title: Row(
+                children: <Widget>[
+                  Expanded(
+                    child: Text(
+                      ws?.bookTitle ?? l10n.novelTitleFallback,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                  ),
+                  if (widget.modeSwitcher != null) ...<Widget>[
+                    const SizedBox(width: YggSpacing.xs),
+                    widget.modeSwitcher!,
+                  ],
+                ],
               ),
+              actions: <Widget>[
+                if (activeChapter != null)
+                  IconButton(
+                    key: const Key('novel-toggle-preview-button'),
+                    tooltip: _previewMode
+                        ? l10n.novelModeEdit
+                        : l10n.novelModePreview,
+                    onPressed: () =>
+                        setState(() => _previewMode = !_previewMode),
+                    icon: Icon(
+                      _previewMode
+                          ? Icons.edit_outlined
+                          : Icons.chrome_reader_mode_outlined,
+                      color: _previewMode
+                          ? tokens.accentForest
+                          : tokens.inkPrimary,
+                    ),
+                  ),
+                if (Navigator.of(context).canPop())
+                  IconButton(
+                    key: const Key('novel-back-to-library-button'),
+                    tooltip: l10n.libraryTitle,
+                    onPressed: () => Navigator.of(context).maybePop(),
+                    icon: const Icon(Icons.home_outlined, size: 20),
+                  ),
+              ],
             ),
-            if (widget.modeSwitcher != null) ...<Widget>[
-              const SizedBox(width: YggSpacing.xs),
-              widget.modeSwitcher!,
-            ],
-          ],
-        ),
-        actions: <Widget>[
-          if (activeChapter != null)
-            IconButton(
-              key: const Key('novel-toggle-preview-button'),
-              tooltip: _previewMode
-                  ? l10n.novelModeEdit
-                  : l10n.novelModePreview,
-              onPressed: () => setState(() => _previewMode = !_previewMode),
-              icon: Icon(
-                _previewMode
-                    ? Icons.edit_outlined
-                    : Icons.chrome_reader_mode_outlined,
-                color: _previewMode ? tokens.accentForest : tokens.inkPrimary,
-              ),
-            ),
-          if (!widget.embeddedInIde && Navigator.of(context).canPop())
-            IconButton(
-              key: const Key('novel-back-to-library-button'),
-              tooltip: l10n.libraryTitle,
-              onPressed: () => Navigator.of(context).maybePop(),
-              icon: const Icon(Icons.home_outlined, size: 20),
-            ),
-        ],
-      ),
       body: _loading
           ? Center(child: CircularProgressIndicator(color: tokens.accentForest))
           : _error != null
@@ -1086,6 +1182,26 @@ class _NovelPageState extends State<NovelPage> {
             ),
             child: Row(
               children: <Widget>[
+                if (widget.embeddedInIde &&
+                    MediaQuery.sizeOf(context).width < 860 &&
+                    _workspace != null) ...<Widget>[
+                  IconButton(
+                    key: const Key('novel-open-drawer-button'),
+                    tooltip: l10n.novelDrawerTooltip,
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(
+                      minWidth: 28,
+                      minHeight: 28,
+                    ),
+                    iconSize: 18,
+                    onPressed: () => _scaffoldKey.currentState?.openDrawer(),
+                    icon: Icon(
+                      Icons.menu_book_outlined,
+                      color: tokens.inkSecondary,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                ],
                 Expanded(
                   child: SingleChildScrollView(
                     scrollDirection: Axis.horizontal,

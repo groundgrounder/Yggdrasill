@@ -917,6 +917,7 @@ void main() {
             gateway: gw,
             appDataDir: '/tmp/ygg-novel-ui-1',
             initialSettings: gw._settings,
+            forceDesktopShell: false,
           ),
         );
         await tester.pumpAndSettle();

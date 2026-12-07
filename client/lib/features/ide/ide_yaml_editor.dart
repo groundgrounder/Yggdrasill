@@ -281,6 +281,28 @@ List<int> computeVisibleYamlLineNumbers(
   return visible;
 }
 
+/// 供外层单行编辑器工具条触发 YAML 语义补全与定义跳转的轻量控制器。
+class IdeYamlEditorActions {
+  VoidCallback? _triggerAutocomplete;
+  VoidCallback? _triggerGotoDefinition;
+
+  void triggerAutocomplete() => _triggerAutocomplete?.call();
+  void triggerGotoDefinition() => _triggerGotoDefinition?.call();
+
+  void _attach({
+    required VoidCallback triggerAutocomplete,
+    required VoidCallback triggerGotoDefinition,
+  }) {
+    _triggerAutocomplete = triggerAutocomplete;
+    _triggerGotoDefinition = triggerGotoDefinition;
+  }
+
+  void _detach() {
+    _triggerAutocomplete = null;
+    _triggerGotoDefinition = null;
+  }
+}
+
 /// 纯 Dart 原生专精 Yggdrasill YAML 编辑器：
 /// 行号槽、块折叠、软换行、语法高亮、实时诊断标红与悬停提示、引用自动补全与 F12 / Cmd+Click 跳转定义。
 class IdeYamlEditor extends StatefulWidget {
@@ -297,6 +319,7 @@ class IdeYamlEditor extends StatefulWidget {
     required this.onSaveShortcut,
     required this.onJumpToSymbol,
     this.highlightedLine,
+    this.actions,
   });
 
   final String filePath;
@@ -310,6 +333,7 @@ class IdeYamlEditor extends StatefulWidget {
   final VoidCallback onSaveShortcut;
   final void Function(String targetFile, int targetLine) onJumpToSymbol;
   final int? highlightedLine;
+  final IdeYamlEditorActions? actions;
 
   @override
   State<IdeYamlEditor> createState() => _IdeYamlEditorState();
@@ -329,12 +353,23 @@ class _IdeYamlEditorState extends State<IdeYamlEditor> {
   void initState() {
     super.initState();
     widget.controller.addListener(_onControllerTick);
+    widget.actions?._attach(
+      triggerAutocomplete: _triggerAutocomplete,
+      triggerGotoDefinition: _triggerGotoDefinition,
+    );
     _syncCursorLine();
   }
 
   @override
   void didUpdateWidget(covariant IdeYamlEditor oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.actions != widget.actions) {
+      oldWidget.actions?._detach();
+      widget.actions?._attach(
+        triggerAutocomplete: _triggerAutocomplete,
+        triggerGotoDefinition: _triggerGotoDefinition,
+      );
+    }
     if (oldWidget.controller != widget.controller) {
       oldWidget.controller.removeListener(_onControllerTick);
       widget.controller.addListener(_onControllerTick);
@@ -350,6 +385,7 @@ class _IdeYamlEditorState extends State<IdeYamlEditor> {
 
   @override
   void dispose() {
+    widget.actions?._detach();
     widget.controller.removeListener(_onControllerTick);
     _editorFocus.dispose();
     super.dispose();
@@ -604,140 +640,7 @@ class _IdeYamlEditorState extends State<IdeYamlEditor> {
             Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
-                // 轻量语义辅助条（当前行诊断悬停提示 + 快捷补全/跳转定义/折叠摘要）
-                Container(
-                  height: 30,
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  decoration: BoxDecoration(
-                    color: tokens.canvas,
-                    border: Border(
-                      bottom: BorderSide(color: tokens.borderSubtle),
-                    ),
-                  ),
-                  child: Row(
-                    children: <Widget>[
-                      Text(
-                        'Ln $_cursorLine · ${lines.length}L',
-                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                          fontFamily: 'Menlo',
-                          fontFamilyFallback: kYggMonoFontFallback,
-                          color: tokens.inkTertiary,
-                        ),
-                      ),
-                      if (hiddenLineCount > 0) ...<Widget>[
-                        const SizedBox(width: 10),
-                        InkWell(
-                          key: const Key('ide-yaml-unfold-all'),
-                          onTap: () =>
-                              setState(() => _foldedStartLines.clear()),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 7,
-                              vertical: 1.5,
-                            ),
-                            decoration: BoxDecoration(
-                              color: tokens.accentAmberSoft,
-                              borderRadius: BorderRadius.circular(YggRadii.sm),
-                            ),
-                            child: Text(
-                              l10n.ideFoldLinesIndicator(hiddenLineCount),
-                              style: Theme.of(context).textTheme.labelSmall
-                                  ?.copyWith(
-                                    color: tokens.accentAmber,
-                                    fontSize: 10.5,
-                                  ),
-                            ),
-                          ),
-                        ),
-                      ],
-                      const SizedBox(width: 12),
-                      if (activeLineDiags.isNotEmpty)
-                        Expanded(
-                          child: Row(
-                            children: <Widget>[
-                              Icon(
-                                activeLineDiags.first.severity == 'error'
-                                    ? Icons.error_outline_rounded
-                                    : Icons.info_outline_rounded,
-                                size: 13,
-                                color: activeLineDiags.first.severity == 'error'
-                                    ? tokens.semanticError
-                                    : tokens.semanticWarning,
-                              ),
-                              const SizedBox(width: 5),
-                              Expanded(
-                                child: Text(
-                                  '[${activeLineDiags.first.rule}] ${activeLineDiags.first.message}',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: Theme.of(context).textTheme.labelSmall
-                                      ?.copyWith(
-                                        color:
-                                            activeLineDiags.first.severity ==
-                                                'error'
-                                            ? tokens.semanticError
-                                            : tokens.semanticWarning,
-                                      ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        )
-                      else
-                        const Spacer(),
-                      TextButton.icon(
-                        key: const Key('ide-yaml-autocomplete-btn'),
-                        style: TextButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 2,
-                          ),
-                          minimumSize: Size.zero,
-                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        ),
-                        onPressed: _triggerAutocomplete,
-                        icon: Icon(
-                          Icons.auto_awesome_outlined,
-                          size: 13,
-                          color: tokens.accentForest,
-                        ),
-                        label: Text(
-                          l10n.ideActionAutocomplete,
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: tokens.inkSecondary,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 4),
-                      TextButton.icon(
-                        key: const Key('ide-yaml-gotodef-btn'),
-                        style: TextButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 2,
-                          ),
-                          minimumSize: Size.zero,
-                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        ),
-                        onPressed: _triggerGotoDefinition,
-                        icon: Icon(
-                          Icons.subdirectory_arrow_right_rounded,
-                          size: 13,
-                          color: tokens.accentForest,
-                        ),
-                        label: Text(
-                          '${l10n.ideActionGotoDef} (F12)',
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: tokens.inkSecondary,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                // 主编辑区域（行号槽 + 折叠控制 + 代码画布）
+                // 主编辑区域（行号槽 + 折叠控制 + 代码画布，零额外顶部横条）
                 Expanded(
                   child: Scrollbar(
                     controller: widget.scrollController,
@@ -931,12 +834,97 @@ class _IdeYamlEditorState extends State<IdeYamlEditor> {
                     ),
                   ),
                 ),
+                // 底部极细状态栏（24px）：行号统计、折叠摘要与当前行诊断提示
+                Container(
+                  key: const Key('ide-yaml-status-bar'),
+                  height: 24,
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  decoration: BoxDecoration(
+                    color: tokens.canvas,
+                    border: Border(
+                      top: BorderSide(color: tokens.borderSubtle),
+                    ),
+                  ),
+                  child: Row(
+                    children: <Widget>[
+                      Text(
+                        'Ln $_cursorLine · ${lines.length}L',
+                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                          fontFamily: 'Menlo',
+                          fontFamilyFallback: kYggMonoFontFallback,
+                          fontSize: 11,
+                          color: tokens.inkTertiary,
+                        ),
+                      ),
+                      if (hiddenLineCount > 0) ...<Widget>[
+                        const SizedBox(width: 10),
+                        InkWell(
+                          key: const Key('ide-yaml-unfold-all'),
+                          onTap: () =>
+                              setState(() => _foldedStartLines.clear()),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 1,
+                            ),
+                            decoration: BoxDecoration(
+                              color: tokens.accentAmberSoft,
+                              borderRadius: BorderRadius.circular(YggRadii.sm),
+                            ),
+                            child: Text(
+                              l10n.ideFoldLinesIndicator(hiddenLineCount),
+                              style: Theme.of(context).textTheme.labelSmall
+                                  ?.copyWith(
+                                    color: tokens.accentAmber,
+                                    fontSize: 10,
+                                  ),
+                            ),
+                          ),
+                        ),
+                      ],
+                      const SizedBox(width: 12),
+                      if (activeLineDiags.isNotEmpty)
+                        Expanded(
+                          child: Row(
+                            children: <Widget>[
+                              Icon(
+                                activeLineDiags.first.severity == 'error'
+                                    ? Icons.error_outline_rounded
+                                    : Icons.info_outline_rounded,
+                                size: 12,
+                                color: activeLineDiags.first.severity == 'error'
+                                    ? tokens.semanticError
+                                    : tokens.semanticWarning,
+                              ),
+                              const SizedBox(width: 5),
+                              Expanded(
+                                child: Text(
+                                  '[${activeLineDiags.first.rule}] ${activeLineDiags.first.message}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: Theme.of(context).textTheme.labelSmall
+                                      ?.copyWith(
+                                        fontSize: 11,
+                                        color:
+                                            activeLineDiags.first.severity ==
+                                                'error'
+                                            ? tokens.semanticError
+                                            : tokens.semanticWarning,
+                                      ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
               ],
             ),
             // 语义引用自动补全浮窗
             if (_showCompletion)
               Positioned(
-                top: 38,
+                top: 10,
                 left: 84,
                 child: Material(
                   color: Colors.transparent,

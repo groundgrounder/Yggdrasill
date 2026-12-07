@@ -181,6 +181,37 @@ abstract final class YggTheme {
         thickness: tokens.borderWidth,
         space: tokens.borderWidth,
       ),
+      snackBarTheme: SnackBarThemeData(
+        behavior: SnackBarBehavior.floating,
+        elevation: 0,
+        backgroundColor: isDark
+            ? const Color(0xFF2A2824)
+            : const Color(0xFF262420),
+        contentTextStyle: TextStyle(
+          fontFamily: baseTextTheme.bodyMedium?.fontFamily ?? 'Roboto',
+          fontSize: 13,
+          height: 1.45,
+          color: isDark ? const Color(0xFFEDEAE2) : const Color(0xFFFCFBF8),
+          fontFamilyFallback: const <String>[
+            'PingFang SC',
+            'Hiragino Sans GB',
+            'Microsoft YaHei',
+            'Noto Sans CJK SC',
+            'YggSans',
+            'sans-serif',
+          ],
+        ),
+        actionTextColor: isDark
+            ? tokens.accentAmber
+            : YggThemeTokens.charcoalDark.accentAmber,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(YggRadii.md),
+          side: BorderSide(
+            color: isDark ? tokens.borderStrong : const Color(0x33FCFBF8),
+            width: tokens.borderWidth,
+          ),
+        ),
+      ),
     );
   }
 }

@@ -17,6 +17,82 @@ import 'canonize_dialog.dart';
 import 'growth_inbox_sheet.dart';
 import 'state_drawer.dart';
 
+/// 嵌入桌面 IDE 时同步给顶栏的游玩态只读元信息。
+@immutable
+class PlayHeaderState {
+  const PlayHeaderState({
+    this.currentTime = '',
+    this.currentLocation = '',
+    this.worldline = '',
+    this.pendingGrowthCount = 0,
+  });
+
+  final String currentTime;
+  final String currentLocation;
+  final String worldline;
+  final int pendingGrowthCount;
+
+  @override
+  bool operator ==(Object other) {
+    return other is PlayHeaderState &&
+        other.currentTime == currentTime &&
+        other.currentLocation == currentLocation &&
+        other.worldline == worldline &&
+        other.pendingGrowthCount == pendingGrowthCount;
+  }
+
+  @override
+  int get hashCode =>
+      Object.hash(currentTime, currentLocation, worldline, pendingGrowthCount);
+}
+
+/// 嵌入桌面 IDE 时，由唯一一层顶栏直接托管游玩动作的轻量控制器。
+class PlayPageController {
+  Future<void> Function()? _openGrowthInbox;
+  Future<void> Function()? _openStateDrawer;
+  Future<void> Function()? _openWorldViewer;
+  Future<void> Function()? _openCanonizeDialog;
+  Future<void> Function()? _exportPng;
+  Future<void> Function()? _exportZip;
+  Future<void> Function()? _openSavesSheet;
+
+  void openGrowthInbox() => _openGrowthInbox?.call();
+  void openStateDrawer() => _openStateDrawer?.call();
+  void openWorldViewer() => _openWorldViewer?.call();
+  void openCanonizeDialog() => _openCanonizeDialog?.call();
+  void exportPng() => _exportPng?.call();
+  void exportZip() => _exportZip?.call();
+  void openSavesSheet() => _openSavesSheet?.call();
+
+  void _attach({
+    required Future<void> Function() openGrowthInbox,
+    required Future<void> Function() openStateDrawer,
+    required Future<void> Function() openWorldViewer,
+    required Future<void> Function() openCanonizeDialog,
+    required Future<void> Function() exportPng,
+    required Future<void> Function() exportZip,
+    required Future<void> Function() openSavesSheet,
+  }) {
+    _openGrowthInbox = openGrowthInbox;
+    _openStateDrawer = openStateDrawer;
+    _openWorldViewer = openWorldViewer;
+    _openCanonizeDialog = openCanonizeDialog;
+    _exportPng = exportPng;
+    _exportZip = exportZip;
+    _openSavesSheet = openSavesSheet;
+  }
+
+  void _detach() {
+    _openGrowthInbox = null;
+    _openStateDrawer = null;
+    _openWorldViewer = null;
+    _openCanonizeDialog = null;
+    _exportPng = null;
+    _exportZip = null;
+    _openSavesSheet = null;
+  }
+}
+
 /// 沉浸游玩态主界面：
 /// - 温润编辑部无气泡通栏段落阅读流（FontWeight.w400、行高 1.75、玩家行动用左侧深林绿细竖线引用块区分）；
 /// - 双模型协同（主力模型流式叙事 + 后台独立记账不带聊天历史）；
@@ -35,6 +111,8 @@ class PlayPage extends StatefulWidget {
     this.initialSession,
     this.initialStreamingText,
     this.embeddedInIde = false,
+    this.controller,
+    this.onHeaderStateChanged,
   });
 
   final YggEngineGateway gateway;
@@ -48,6 +126,8 @@ class PlayPage extends StatefulWidget {
   final WorldSessionBundle? initialSession;
   final String? initialStreamingText;
   final bool embeddedInIde;
+  final PlayPageController? controller;
+  final ValueChanged<PlayHeaderState>? onHeaderStateChanged;
 
   @override
   State<PlayPage> createState() => _PlayPageState();
@@ -75,6 +155,7 @@ class _PlayPageState extends State<PlayPage> {
   void initState() {
     super.initState();
     _settings = widget.settings;
+    _attachController(widget.controller);
     if (widget.initialSession != null) {
       _session = widget.initialSession;
       _loading = false;
@@ -83,6 +164,9 @@ class _PlayPageState extends State<PlayPage> {
         _isStreaming = true;
         _streamingText = widget.initialStreamingText!;
       }
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _emitHeaderState();
+      });
     } else {
       _loadSession();
     }
@@ -92,14 +176,45 @@ class _PlayPageState extends State<PlayPage> {
   void didUpdateWidget(covariant PlayPage oldWidget) {
     super.didUpdateWidget(oldWidget);
     _settings = widget.settings;
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller?._detach();
+      _attachController(widget.controller);
+    }
   }
 
   @override
   void dispose() {
+    widget.controller?._detach();
     _streamSub?.cancel();
     _inputCtrl.dispose();
     _scrollCtrl.dispose();
     super.dispose();
+  }
+
+  void _attachController(PlayPageController? ctrl) {
+    ctrl?._attach(
+      openGrowthInbox: _openGrowthInbox,
+      openStateDrawer: _openStateDrawer,
+      openWorldViewer: _openWorldViewer,
+      openCanonizeDialog: _openCanonizeDialog,
+      exportPng: () => _exportPackage(asPng: true),
+      exportZip: () => _exportPackage(asPng: false),
+      openSavesSheet: _openSavesSheet,
+    );
+  }
+
+  void _emitHeaderState() {
+    final cb = widget.onHeaderStateChanged;
+    final s = _session;
+    if (cb == null || s == null) return;
+    cb(
+      PlayHeaderState(
+        currentTime: s.currentTime,
+        currentLocation: s.currentLocation,
+        worldline: s.worldline ?? '',
+        pendingGrowthCount: s.pendingGrowthCount,
+      ),
+    );
   }
 
   bool get _isPrimaryModelConfigured =>
@@ -121,6 +236,7 @@ class _PlayPageState extends State<PlayPage> {
         _session = WorldSessionBundle.parse(raw);
         _loading = false;
       });
+      _emitHeaderState();
       _scrollToBottom();
     } catch (err) {
       if (!mounted) return;
@@ -403,6 +519,7 @@ class _PlayPageState extends State<PlayPage> {
       _streamingInput = '';
       _streamingText = '';
     });
+    _emitHeaderState();
     _scrollToBottom();
   }
 
@@ -490,6 +607,7 @@ class _PlayPageState extends State<PlayPage> {
                     );
                     if (!mounted) return;
                     setState(() => _session = WorldSessionBundle.parse(raw));
+                    _emitHeaderState();
                     setSheetState(() {});
                   },
             );
@@ -672,10 +790,11 @@ class _PlayPageState extends State<PlayPage> {
 
     return Scaffold(
       backgroundColor: tokens.canvas,
-      appBar: AppBar(
-        automaticallyImplyLeading: !widget.embeddedInIde,
-        titleSpacing: widget.embeddedInIde ? 14 : 0,
-        title: Row(
+      appBar: widget.embeddedInIde
+          ? null
+          : AppBar(
+              titleSpacing: 0,
+              title: Row(
           children: <Widget>[
             Expanded(
               child: Column(

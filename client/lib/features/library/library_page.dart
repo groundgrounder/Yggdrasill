@@ -9,17 +9,10 @@ import '../../l10n/app_localizations.dart';
 import '../../theme/ygg_tokens.dart';
 import '../../theme/ygg_widgets.dart';
 import '../../utils/filename_utils.dart';
-import '../ide/ide_shell_page.dart';
 import '../novel/world_workspace_page.dart';
 import '../settings/settings_page.dart';
 
-bool isDesktopIdeViewport(BuildContext context, {bool? forceDesktopIde}) {
-  if (forceDesktopIde != null) return forceDesktopIde;
-  final isDesktopOs = Platform.isMacOS || Platform.isLinux || Platform.isWindows;
-  return isDesktopOs && MediaQuery.sizeOf(context).width >= 840;
-}
-
-/// 首页 · 世界书架：
+/// 移动端首页 · 世界书架（纯游玩 ⇄ 写作双态入口，零 IDE / 零终端暴露）：
 /// - 启动自动装入随包体验世界《三国演义》；
 /// - 支持「一句开世界（零预设热生长）」、「导入世界（.png / .json / .zip）」、导出成品卡/世界包、删除与主题切换。
 class LibraryPage extends StatefulWidget {
@@ -32,7 +25,6 @@ class LibraryPage extends StatefulWidget {
     required this.themeMode,
     required this.onToggleTheme,
     this.initialWorlds,
-    this.forceDesktopIde,
   });
 
   final YggEngineGateway gateway;
@@ -42,7 +34,6 @@ class LibraryPage extends StatefulWidget {
   final ThemeMode themeMode;
   final VoidCallback onToggleTheme;
   final List<WorldMeta>? initialWorlds;
-  final bool? forceDesktopIde;
 
   @override
   State<LibraryPage> createState() => _LibraryPageState();
@@ -145,158 +136,6 @@ class _LibraryPageState extends State<LibraryPage> {
     await _reloadWorlds();
   }
 
-  Future<void> _openLocalProjectInIde(String rootPath) async {
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => IdeShellPage(
-          gateway: widget.gateway,
-          appDataDir: widget.appDataDir,
-          settings: widget.settings,
-          onSettingsUpdated: widget.onSettingsUpdated,
-          themeMode: widget.themeMode,
-          onToggleTheme: widget.onToggleTheme,
-          initialRootPath: rootPath,
-        ),
-      ),
-    );
-    await _refreshSettingsAndWorlds();
-  }
-
-  Future<void> _openSandboxWorldInIde(WorldMeta world) async {
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => IdeShellPage(
-          gateway: widget.gateway,
-          appDataDir: widget.appDataDir,
-          settings: widget.settings,
-          onSettingsUpdated: widget.onSettingsUpdated,
-          themeMode: widget.themeMode,
-          onToggleTheme: widget.onToggleTheme,
-          initialSandboxWorldId: world.id,
-        ),
-      ),
-    );
-    await _refreshSettingsAndWorlds();
-  }
-
-  Future<void> _refreshSettingsAndWorlds() async {
-    try {
-      final loaded = await widget.gateway.storageLoadSettings(
-        widget.appDataDir,
-      );
-      if (mounted) widget.onSettingsUpdated(loaded);
-    } catch (_) {
-      // 忽略测试替身未持久化 settings 的情况
-    }
-    await _reloadWorlds();
-  }
-
-  Future<void> _pickAndOpenLocalProject() async {
-    final l10n = AppLocalizations.of(context)!;
-    final pickedUri = await FilePicker.pickDirectory(
-      dialogTitle: l10n.libraryOpenLocalDialogTitle,
-    );
-    if (pickedUri == null || !mounted) return;
-    final dirPath = pickedUri.scheme == 'file'
-        ? pickedUri.toFilePath()
-        : pickedUri.toString();
-    if (dirPath.trim().isEmpty) return;
-    await _openLocalProjectInIde(dirPath.trim());
-  }
-
-  Future<void> _showNewLocalProjectDialog() async {
-    final l10n = AppLocalizations.of(context)!;
-    final dirCtrl = TextEditingController();
-    final titleCtrl = TextEditingController();
-    final result = await showDialog<({String dir, String title})>(
-      context: context,
-      builder: (BuildContext ctx) => AlertDialog(
-        title: Text(l10n.libraryNewLocalDialogTitle),
-        content: SizedBox(
-          width: 440,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              Row(
-                children: <Widget>[
-                  Expanded(
-                    child: TextField(
-                      key: const Key('new-local-project-dir'),
-                      controller: dirCtrl,
-                      decoration: InputDecoration(
-                        labelText: l10n.libraryNewLocalDirLabel,
-                        hintText: l10n.libraryNewLocalDirHint,
-                        border: const OutlineInputBorder(),
-                        isDense: true,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  OutlinedButton(
-                    onPressed: () async {
-                      final pickedUri = await FilePicker.pickDirectory(
-                        dialogTitle: l10n.libraryOpenLocalDialogTitle,
-                      );
-                      if (pickedUri != null) {
-                        dirCtrl.text = pickedUri.scheme == 'file'
-                            ? pickedUri.toFilePath()
-                            : pickedUri.toString();
-                      }
-                    },
-                    child: Text(l10n.libraryNewLocalPickDir),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                key: const Key('new-local-project-title'),
-                controller: titleCtrl,
-                decoration: InputDecoration(
-                  labelText: l10n.libraryNewLocalTitleLabel,
-                  hintText: l10n.libraryNewLocalTitleHint,
-                  border: const OutlineInputBorder(),
-                  isDense: true,
-                ),
-              ),
-            ],
-          ),
-        ),
-        actions: <Widget>[
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: Text(l10n.commonCancel),
-          ),
-          FilledButton(
-            key: const Key('new-local-project-submit'),
-            onPressed: () {
-              final d = dirCtrl.text.trim();
-              if (d.isEmpty) return;
-              Navigator.of(ctx).pop((dir: d, title: titleCtrl.text.trim()));
-            },
-            child: Text(l10n.libraryNewLocalCreateAction),
-          ),
-        ],
-      ),
-    );
-    dirCtrl.dispose();
-    titleCtrl.dispose();
-    if (result == null || !mounted) return;
-    try {
-      await widget.gateway.workspaceInitLocalProject(
-        appDataDir: widget.appDataDir,
-        rootPath: result.dir,
-        title: result.title,
-      );
-      if (!mounted) return;
-      await _openLocalProjectInIde(result.dir);
-    } catch (err) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(l10n.ideToastOperationError(err.toString()))),
-      );
-    }
-  }
-
   Future<void> _openSettings() async {
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
@@ -315,7 +154,7 @@ class _LibraryPageState extends State<LibraryPage> {
   Future<void> _showCreateSandboxDialog() async {
     final created = await showDialog<WorldMeta>(
       context: context,
-      builder: (_) => _CreateSandboxWorldDialog(
+      builder: (_) => CreateSandboxWorldDialog(
         gateway: widget.gateway,
         appDataDir: widget.appDataDir,
       ),
@@ -469,12 +308,9 @@ class _LibraryPageState extends State<LibraryPage> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final width = MediaQuery.sizeOf(context).width;
     final isCompact = width < 520;
-    final showDesktopIde = isDesktopIdeViewport(
-      context,
-      forceDesktopIde: widget.forceDesktopIde,
-    );
 
     return Scaffold(
+      key: const Key('mobile-library-page'),
       backgroundColor: tokens.canvas,
       appBar: AppBar(
         toolbarHeight: 64,
@@ -612,28 +448,6 @@ class _LibraryPageState extends State<LibraryPage> {
                     ),
                   ),
                 ),
-                if (showDesktopIde)
-                  SliverToBoxAdapter(
-                    child: Center(
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 1080),
-                        child: Padding(
-                          padding: const EdgeInsets.fromLTRB(
-                            YggSpacing.lg,
-                            0,
-                            YggSpacing.lg,
-                            YggSpacing.md,
-                          ),
-                          child: _DesktopIdeEntrySection(
-                            recentProjects: widget.settings.recentLocalProjects,
-                            onOpenLocal: _pickAndOpenLocalProject,
-                            onNewLocal: _showNewLocalProjectDialog,
-                            onOpenRecent: _openLocalProjectInIde,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
                 if (_worlds.isEmpty)
                   SliverFillRemaining(
                     hasScrollBody: false,
@@ -720,12 +534,6 @@ class _LibraryPageState extends State<LibraryPage> {
                                                 initialMode:
                                                     WorldWorkspaceMode.novel,
                                               ),
-                                              onOpenInIde: showDesktopIde
-                                                  ? () =>
-                                                        _openSandboxWorldInIde(
-                                                          world,
-                                                        )
-                                                  : null,
                                               onExportPng: () => _exportWorld(
                                                 world,
                                                 asPng: true,
@@ -753,8 +561,10 @@ class _LibraryPageState extends State<LibraryPage> {
   }
 }
 
-class _CreateSandboxWorldDialog extends StatefulWidget {
-  const _CreateSandboxWorldDialog({
+/// 一句开世界（热生长）通用弹窗：供移动端书架与桌面欢迎页共享。
+class CreateSandboxWorldDialog extends StatefulWidget {
+  const CreateSandboxWorldDialog({
+    super.key,
     required this.gateway,
     required this.appDataDir,
   });
@@ -763,11 +573,11 @@ class _CreateSandboxWorldDialog extends StatefulWidget {
   final String appDataDir;
 
   @override
-  State<_CreateSandboxWorldDialog> createState() =>
+  State<CreateSandboxWorldDialog> createState() =>
       _CreateSandboxWorldDialogState();
 }
 
-class _CreateSandboxWorldDialogState extends State<_CreateSandboxWorldDialog> {
+class _CreateSandboxWorldDialogState extends State<CreateSandboxWorldDialog> {
   final TextEditingController _titleCtrl = TextEditingController();
   final TextEditingController _premiseCtrl = TextEditingController();
   final TextEditingController _protagonistCtrl = TextEditingController();
@@ -908,7 +718,6 @@ class _WorldShelfCard extends StatelessWidget {
     required this.coverAbsPath,
     required this.onTap,
     required this.onEnterNovel,
-    this.onOpenInIde,
     required this.onExportPng,
     required this.onExportZip,
     required this.onDelete,
@@ -920,7 +729,6 @@ class _WorldShelfCard extends StatelessWidget {
   final String? coverAbsPath;
   final VoidCallback onTap;
   final VoidCallback onEnterNovel;
-  final VoidCallback? onOpenInIde;
   final VoidCallback onExportPng;
   final VoidCallback onExportZip;
   final VoidCallback onDelete;
@@ -983,9 +791,6 @@ class _WorldShelfCard extends StatelessWidget {
                         case 'novel':
                           onEnterNovel();
                           break;
-                        case 'ide':
-                          onOpenInIde?.call();
-                          break;
                         case 'png':
                           onExportPng();
                           break;
@@ -1003,12 +808,6 @@ class _WorldShelfCard extends StatelessWidget {
                         value: 'novel',
                         child: Text(l10n.libraryMenuEnterNovel),
                       ),
-                      if (onOpenInIde != null)
-                        PopupMenuItem<String>(
-                          key: Key('world-card-open-ide-${world.id}'),
-                          value: 'ide',
-                          child: Text(l10n.libraryMenuOpenInIde),
-                        ),
                       const PopupMenuDivider(),
                       PopupMenuItem<String>(
                         value: 'png',
@@ -1091,165 +890,6 @@ class _WorldShelfCard extends StatelessWidget {
             ],
           ),
         ),
-      ),
-    );
-  }
-}
-
-/// 仅桌面宽屏（>=840px）呈现的世界树 IDE 入口条与最近打开本地项目列表。
-class _DesktopIdeEntrySection extends StatelessWidget {
-  const _DesktopIdeEntrySection({
-    required this.recentProjects,
-    required this.onOpenLocal,
-    required this.onNewLocal,
-    required this.onOpenRecent,
-  });
-
-  final List<RecentLocalProject> recentProjects;
-  final VoidCallback onOpenLocal;
-  final VoidCallback onNewLocal;
-  final ValueChanged<String> onOpenRecent;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
-    final tokens = context.yggTokens;
-
-    return YggCard(
-      key: const Key('library-desktop-ide-section'),
-      backgroundColor: tokens.surface,
-      borderColor: tokens.borderSubtle,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
-          YggResponsiveCardHeader(
-            title: Row(
-              children: <Widget>[
-                Icon(
-                  Icons.workspaces_outlined,
-                  size: 18,
-                  color: tokens.accentForest,
-                ),
-                const SizedBox(width: 8),
-                Text(
-                  l10n.libraryDesktopIdeSectionTitle,
-                  style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                    color: tokens.inkPrimary,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ],
-            ),
-            subtitle: Text(
-              l10n.libraryDesktopIdeSectionLead,
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                color: tokens.inkSecondary,
-              ),
-            ),
-            trailing: Wrap(
-              spacing: YggSpacing.sm,
-              runSpacing: YggSpacing.sm,
-              children: <Widget>[
-                FilledButton.icon(
-                  key: const Key('library-open-local-project-btn'),
-                  onPressed: onOpenLocal,
-                  icon: const Icon(Icons.folder_open_outlined, size: 16),
-                  label: Text(l10n.libraryActionOpenLocalProject),
-                ),
-                OutlinedButton.icon(
-                  key: const Key('library-new-local-project-btn'),
-                  onPressed: onNewLocal,
-                  icon: const Icon(Icons.create_new_folder_outlined, size: 16),
-                  label: Text(l10n.libraryActionNewLocalProject),
-                ),
-              ],
-            ),
-          ),
-          if (recentProjects.isNotEmpty) ...<Widget>[
-            const SizedBox(height: YggSpacing.md - 2),
-            Divider(height: 1, color: tokens.borderSubtle),
-            const SizedBox(height: YggSpacing.sm + 4),
-            Text(
-              l10n.libraryRecentLocalProjectsTitle,
-              style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                color: tokens.inkSecondary,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            const SizedBox(height: YggSpacing.sm),
-            Wrap(
-              spacing: YggSpacing.sm,
-              runSpacing: YggSpacing.sm,
-              children: recentProjects.take(6).map((item) {
-                return InkWell(
-                  key: Key('library-recent-local-${item.rootPath}'),
-                  borderRadius: BorderRadius.circular(YggRadii.md),
-                  onTap: () => onOpenRecent(item.rootPath),
-                  child: Container(
-                    width: 240,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 9,
-                    ),
-                    decoration: BoxDecoration(
-                      color: tokens.canvas,
-                      borderRadius: BorderRadius.circular(YggRadii.md),
-                      border: Border.all(color: tokens.borderSubtle),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: <Widget>[
-                        Row(
-                          children: <Widget>[
-                            Icon(
-                              Icons.folder_outlined,
-                              size: 14,
-                              color: tokens.accentForest,
-                            ),
-                            const SizedBox(width: 6),
-                            Expanded(
-                              child: Text(
-                                item.title,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: Theme.of(context).textTheme.bodySmall
-                                    ?.copyWith(
-                                      color: tokens.inkPrimary,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                              ),
-                            ),
-                            Text(
-                              l10n.libraryRecentLocalFileCount(item.fileCount),
-                              style: Theme.of(context).textTheme.labelSmall
-                                  ?.copyWith(
-                                    color: tokens.inkTertiary,
-                                    fontSize: 10.5,
-                                  ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          item.rootPath,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.labelSmall
-                              ?.copyWith(
-                                fontFamily: 'Menlo',
-                                fontSize: 10.5,
-                                color: tokens.inkTertiary,
-                              ),
-                        ),
-                      ],
-                    ),
-                  ),
-                );
-              }).toList(),
-            ),
-          ],
-        ],
       ),
     );
   }

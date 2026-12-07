@@ -1,10 +1,19 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 
 import 'bridge/ygg_bridge.dart';
+import 'features/ide/ide_welcome_page.dart';
 import 'features/library/library_page.dart';
 import 'l10n/app_localizations.dart';
 import 'theme/ygg_theme.dart';
 import 'theme/ygg_tokens.dart';
+
+/// 平台分流铁律：按操作系统区分桌面 IDE 与移动端书架，绝不因窗口窄而隐藏桌面 IDE。
+bool isDesktopPlatform({bool? forceDesktopShell}) {
+  if (forceDesktopShell != null) return forceDesktopShell;
+  return Platform.isMacOS || Platform.isLinux || Platform.isWindows;
+}
 
 AppSettings defaultAppSettings() => const AppSettings(
   themeMode: 'light',
@@ -29,7 +38,9 @@ AppSettings defaultAppSettings() => const AppSettings(
   recentLocalProjects: <RecentLocalProject>[],
 );
 
-/// Yggdrasill v1.0.0 全平台客户端根组件：启动直入「世界书架」。
+/// Yggdrasill v1.0.0 全平台客户端根组件：
+/// - 桌面 OS（macOS / Linux / Windows）直入桌面 IDE 欢迎页；
+/// - 移动 OS（Android / iOS）保持极简「世界书架 → 游玩 ⇄ 写作」双态。
 class YggdrasillApp extends StatefulWidget {
   const YggdrasillApp({
     super.key,
@@ -39,6 +50,7 @@ class YggdrasillApp extends StatefulWidget {
     this.initialSettings,
     this.initialWorlds,
     this.homeOverride,
+    this.forceDesktopShell,
   });
 
   final YggEngineGateway gateway;
@@ -47,6 +59,7 @@ class YggdrasillApp extends StatefulWidget {
   final AppSettings? initialSettings;
   final List<WorldMeta>? initialWorlds;
   final Widget? homeOverride;
+  final bool? forceDesktopShell;
 
   @override
   State<YggdrasillApp> createState() => _YggdrasillAppState();
@@ -64,6 +77,22 @@ class _YggdrasillAppState extends State<YggdrasillApp> {
         widget.initialThemeMode ?? _parseThemeMode(_settings.themeMode);
     if (widget.initialSettings == null) {
       _loadPersistedSettings();
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant YggdrasillApp oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.initialSettings != null &&
+        widget.initialSettings != oldWidget.initialSettings) {
+      _settings = widget.initialSettings!;
+      if (widget.initialThemeMode == null) {
+        _themeMode = _parseThemeMode(_settings.themeMode);
+      }
+    }
+    if (widget.initialThemeMode != null &&
+        widget.initialThemeMode != oldWidget.initialThemeMode) {
+      _themeMode = widget.initialThemeMode!;
     }
   }
 
@@ -146,15 +175,25 @@ class _YggdrasillAppState extends State<YggdrasillApp> {
       supportedLocales: AppLocalizations.supportedLocales,
       home:
           widget.homeOverride ??
-          LibraryPage(
-            gateway: widget.gateway,
-            appDataDir: widget.appDataDir,
-            settings: _settings,
-            onSettingsUpdated: _onSettingsUpdated,
-            themeMode: _themeMode,
-            onToggleTheme: _toggleTheme,
-            initialWorlds: widget.initialWorlds,
-          ),
+          (isDesktopPlatform(forceDesktopShell: widget.forceDesktopShell)
+              ? IdeWelcomePage(
+                  gateway: widget.gateway,
+                  appDataDir: widget.appDataDir,
+                  settings: _settings,
+                  onSettingsUpdated: _onSettingsUpdated,
+                  themeMode: _themeMode,
+                  onToggleTheme: _toggleTheme,
+                  initialWorlds: widget.initialWorlds,
+                )
+              : LibraryPage(
+                  gateway: widget.gateway,
+                  appDataDir: widget.appDataDir,
+                  settings: _settings,
+                  onSettingsUpdated: _onSettingsUpdated,
+                  themeMode: _themeMode,
+                  onToggleTheme: _toggleTheme,
+                  initialWorlds: widget.initialWorlds,
+                )),
     );
   }
 }

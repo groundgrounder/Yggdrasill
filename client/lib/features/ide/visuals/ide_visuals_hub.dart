@@ -33,6 +33,10 @@ class IdeVisualsHub extends StatelessWidget {
     required this.onOpenSource,
     this.initialWhatIfExcludedEvents = const <String>[],
     this.initialContextInputText = '',
+    this.initialFocusedRelationNodeId,
+    this.showTabBar = true,
+    this.onPinToRightSplit,
+    this.onClosePanel,
   });
 
   final IdeVisualTab activeTab;
@@ -46,6 +50,10 @@ class IdeVisualsHub extends StatelessWidget {
   final void Function(String file, int line) onOpenSource;
   final List<String> initialWhatIfExcludedEvents;
   final String initialContextInputText;
+  final String? initialFocusedRelationNodeId;
+  final bool showTabBar;
+  final VoidCallback? onPinToRightSplit;
+  final VoidCallback? onClosePanel;
 
   @override
   Widget build(BuildContext context) {
@@ -58,71 +66,103 @@ class IdeVisualsHub extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          // 5 大视图子导航条
-          Container(
-            height: 38,
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            decoration: BoxDecoration(
-              color: tokens.surface,
-              border: Border(bottom: BorderSide(color: tokens.borderSubtle)),
-            ),
-            child: Row(
-              children: <Widget>[
-                _VisualTabBtn(
-                  btnKey: const Key('ide-vis-tab-world-tree'),
-                  selected: activeTab == IdeVisualTab.worldTree,
-                  icon: Icons.account_tree_outlined,
-                  label: l10n.ideVisWorldTree,
-                  onTap: () => onTabChanged(IdeVisualTab.worldTree),
-                ),
-                const SizedBox(width: 4),
-                _VisualTabBtn(
-                  btnKey: const Key('ide-vis-tab-relation-graph'),
-                  selected: activeTab == IdeVisualTab.relationGraph,
-                  icon: Icons.hub_outlined,
-                  label: l10n.ideVisRelationGraph,
-                  onTap: () => onTabChanged(IdeVisualTab.relationGraph),
-                ),
-                const SizedBox(width: 4),
-                _VisualTabBtn(
-                  btnKey: const Key('ide-vis-tab-character-profiles'),
-                  selected: activeTab == IdeVisualTab.characterProfiles,
-                  icon: Icons.badge_outlined,
-                  label: l10n.ideVisCharacterProfiles,
-                  onTap: () => onTabChanged(IdeVisualTab.characterProfiles),
-                ),
-                const SizedBox(width: 4),
-                _VisualTabBtn(
-                  btnKey: const Key('ide-vis-tab-what-if'),
-                  selected: activeTab == IdeVisualTab.whatIf,
-                  icon: Icons.alt_route_rounded,
-                  label: l10n.ideVisWhatIf,
-                  onTap: () => onTabChanged(IdeVisualTab.whatIf),
-                ),
-                const SizedBox(width: 4),
-                _VisualTabBtn(
-                  btnKey: const Key('ide-vis-tab-context-preview'),
-                  selected: activeTab == IdeVisualTab.contextPreview,
-                  icon: Icons.radar_rounded,
-                  label: l10n.ideVisContextPreview,
-                  onTap: () => onTabChanged(IdeVisualTab.contextPreview),
-                ),
-                const Spacer(),
-                IconButton(
-                  key: const Key('ide-vis-refresh-btn'),
-                  tooltip: l10n.ideVisRefresh,
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(
-                    minWidth: 28,
-                    minHeight: 28,
+          // 5 大视图子导航条（在右侧分屏时显示，在中心单视图标签页时隐藏避免叠横条）
+          if (showTabBar)
+            Container(
+              height: 36,
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              decoration: BoxDecoration(
+                color: tokens.surface,
+                border: Border(bottom: BorderSide(color: tokens.borderSubtle)),
+              ),
+              child: Row(
+                children: <Widget>[
+                  Expanded(
+                    child: SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: <Widget>[
+                          _VisualTabBtn(
+                            btnKey: const Key('ide-vis-tab-world-tree'),
+                            selected: activeTab == IdeVisualTab.worldTree,
+                            icon: Icons.account_tree_outlined,
+                            label: l10n.ideVisWorldTree,
+                            onTap: () => onTabChanged(IdeVisualTab.worldTree),
+                          ),
+                          const SizedBox(width: 4),
+                          _VisualTabBtn(
+                            btnKey: const Key('ide-vis-tab-relation-graph'),
+                            selected: activeTab == IdeVisualTab.relationGraph,
+                            icon: Icons.hub_outlined,
+                            label: l10n.ideVisRelationGraph,
+                            onTap: () =>
+                                onTabChanged(IdeVisualTab.relationGraph),
+                          ),
+                          const SizedBox(width: 4),
+                          _VisualTabBtn(
+                            btnKey: const Key('ide-vis-tab-character-profiles'),
+                            selected:
+                                activeTab == IdeVisualTab.characterProfiles,
+                            icon: Icons.badge_outlined,
+                            label: l10n.ideVisCharacterProfiles,
+                            onTap: () =>
+                                onTabChanged(IdeVisualTab.characterProfiles),
+                          ),
+                          const SizedBox(width: 4),
+                          _VisualTabBtn(
+                            btnKey: const Key('ide-vis-tab-what-if'),
+                            selected: activeTab == IdeVisualTab.whatIf,
+                            icon: Icons.alt_route_rounded,
+                            label: l10n.ideVisWhatIf,
+                            onTap: () => onTabChanged(IdeVisualTab.whatIf),
+                          ),
+                          const SizedBox(width: 4),
+                          _VisualTabBtn(
+                            btnKey: const Key('ide-vis-tab-context-preview'),
+                            selected: activeTab == IdeVisualTab.contextPreview,
+                            icon: Icons.radar_rounded,
+                            label: l10n.ideVisContextPreview,
+                            onTap: () =>
+                                onTabChanged(IdeVisualTab.contextPreview),
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
-                  iconSize: 16,
-                  onPressed: loading ? null : onRefresh,
-                  icon: Icon(Icons.refresh_rounded, color: tokens.inkSecondary),
-                ),
-              ],
+                  IconButton(
+                    key: const Key('ide-vis-refresh-btn'),
+                    tooltip: l10n.ideVisRefresh,
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(
+                      minWidth: 28,
+                      minHeight: 28,
+                    ),
+                    iconSize: 16,
+                    onPressed: loading ? null : onRefresh,
+                    icon: Icon(
+                      Icons.refresh_rounded,
+                      color: tokens.inkSecondary,
+                    ),
+                  ),
+                  if (onClosePanel != null)
+                    IconButton(
+                      key: const Key('ide-vis-close-split-btn'),
+                      tooltip: l10n.ideCloseRightSplit,
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(
+                        minWidth: 28,
+                        minHeight: 28,
+                      ),
+                      iconSize: 16,
+                      onPressed: onClosePanel,
+                      icon: Icon(
+                        Icons.close_rounded,
+                        color: tokens.inkSecondary,
+                      ),
+                    ),
+                ],
+              ),
             ),
-          ),
           Expanded(
             child: loading && visuals == null
                 ? Center(
@@ -169,6 +209,7 @@ class IdeVisualsHub extends StatelessWidget {
         return IdeRelationGraphView(
           graph: data.relationGraph,
           onOpenSource: onOpenSource,
+          initialFocusedNodeId: initialFocusedRelationNodeId,
         );
       case IdeVisualTab.characterProfiles:
         return IdeCharacterProfilesView(

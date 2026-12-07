@@ -6,6 +6,19 @@ import '../../../l10n/app_localizations.dart';
 import '../../../models/ide_visual_models.dart';
 import '../../../theme/ygg_tokens.dart';
 
+/// 高中心度关系图边标签防重叠策略：
+/// 当聚焦节点邻接边超过 10 条且画布缩放比例低于 1.15 时，自动隐藏密集边中点标签；
+/// 仅在放大至 ≥ 1.15 或悬停/选中某条具体边时高亮绘制该边标签，避免中心枢纽文字叠压。
+bool shouldPaintRelationEdgeLabel({
+  required int adjacentEdgeCount,
+  required double scale,
+  required bool isEdgeHighlighted,
+}) {
+  if (isEdgeHighlighted) return true;
+  if (adjacentEdgeCount > 10 && scale < 1.15) return false;
+  return true;
+}
+
 /// 桌面宽屏交互式关系图画布：
 /// - 区分角色组 / 势力 / 核心事件 / 地点四类实体节点与柔和贝塞尔曲线连线
 /// - 支持拖拽平移缩放、点击任意实体聚焦高亮其一跳邻接并淡化无关节点、按关系类型筛选与「打开源码」
@@ -32,6 +45,9 @@ class _IdeRelationGraphViewState extends State<IdeRelationGraphView> {
   String _relationFilter = 'all';
   String _searchQuery = '';
   String? _focusedNodeId;
+  String? _hoveredEdgeId;
+  String? _selectedEdgeId;
+  double _currentScale = 1.0;
   bool _initialPositioned = false;
 
   static const Size _canvasSize = Size(1600, 1120);
@@ -40,13 +56,22 @@ class _IdeRelationGraphViewState extends State<IdeRelationGraphView> {
   void initState() {
     super.initState();
     _focusedNodeId = widget.initialFocusedNodeId;
+    _transformCtrl.addListener(_onTransformChanged);
   }
 
   @override
   void dispose() {
+    _transformCtrl.removeListener(_onTransformChanged);
     _transformCtrl.dispose();
     _searchCtrl.dispose();
     super.dispose();
+  }
+
+  void _onTransformChanged() {
+    final next = _transformCtrl.value.getMaxScaleOnAxis();
+    if ((next - _currentScale).abs() > 0.01 && mounted) {
+      setState(() => _currentScale = next);
+    }
   }
 
   List<IdeRelationEdge> get _filteredEdges {
@@ -115,6 +140,7 @@ class _IdeRelationGraphViewState extends State<IdeRelationGraphView> {
       ..storage[5] = fit
       ..storage[12] = tx
       ..storage[13] = ty;
+    _currentScale = fit;
   }
 
   @override
@@ -143,7 +169,7 @@ class _IdeRelationGraphViewState extends State<IdeRelationGraphView> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          // 顶部筛选与搜索条
+          // 顶部筛选与搜索条（支持宽屏及右侧分屏窄宽平滑滚动，零溢出）
           Container(
             height: 44,
             padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -151,152 +177,161 @@ class _IdeRelationGraphViewState extends State<IdeRelationGraphView> {
               color: tokens.surfaceElevated,
               border: Border(bottom: BorderSide(color: tokens.borderSubtle)),
             ),
-            child: Row(
-              children: <Widget>[
-                _RelFilterChip(
-                  chipKey: const Key('ide-rel-filter-all'),
-                  label: l10n.ideVisRelFilterAll,
-                  selected: _relationFilter == 'all',
-                  onTap: () => setState(() => _relationFilter = 'all'),
-                ),
-                const SizedBox(width: 5),
-                _RelFilterChip(
-                  chipKey: const Key('ide-rel-filter-char'),
-                  label: l10n.ideVisRelFilterCharacter,
-                  selected: _relationFilter == 'character_relation',
-                  onTap: () =>
-                      setState(() => _relationFilter = 'character_relation'),
-                ),
-                const SizedBox(width: 5),
-                _RelFilterChip(
-                  chipKey: const Key('ide-rel-filter-cooccur'),
-                  label: l10n.ideVisRelFilterCoOccur,
-                  selected: _relationFilter == 'co_occurrence',
-                  onTap: () =>
-                      setState(() => _relationFilter = 'co_occurrence'),
-                ),
-                const SizedBox(width: 5),
-                _RelFilterChip(
-                  chipKey: const Key('ide-rel-filter-event'),
-                  label: l10n.ideVisRelFilterEvent,
-                  selected: _relationFilter == 'event_participation',
-                  onTap: () =>
-                      setState(() => _relationFilter = 'event_participation'),
-                ),
-                const SizedBox(width: 5),
-                _RelFilterChip(
-                  chipKey: const Key('ide-rel-filter-aff'),
-                  label: l10n.ideVisRelFilterAffiliation,
-                  selected: _relationFilter == 'affiliation',
-                  onTap: () => setState(() => _relationFilter = 'affiliation'),
-                ),
-                const SizedBox(width: 12),
-                SizedBox(
-                  width: 196,
-                  height: 28,
-                  child: TextField(
-                    key: const Key('ide-rel-search-input'),
-                    controller: _searchCtrl,
-                    onChanged: (String v) {
-                      setState(() {
-                        _searchQuery = v.trim().toLowerCase();
-                        if (_searchQuery.isNotEmpty) {
-                          final hit = widget.graph.nodes
-                              .where(
-                                (n) =>
-                                    n.label.toLowerCase().contains(
-                                      _searchQuery,
-                                    ) ||
-                                    n.entityId.toLowerCase().contains(
-                                      _searchQuery,
-                                    ),
-                              )
-                              .firstOrNull;
-                          if (hit != null) {
-                            _focusedNodeId = hit.id;
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: <Widget>[
+                  _RelFilterChip(
+                    chipKey: const Key('ide-rel-filter-all'),
+                    label: l10n.ideVisRelFilterAll,
+                    selected: _relationFilter == 'all',
+                    onTap: () => setState(() => _relationFilter = 'all'),
+                  ),
+                  const SizedBox(width: 5),
+                  _RelFilterChip(
+                    chipKey: const Key('ide-rel-filter-char'),
+                    label: l10n.ideVisRelFilterCharacter,
+                    selected: _relationFilter == 'character_relation',
+                    onTap: () =>
+                        setState(() => _relationFilter = 'character_relation'),
+                  ),
+                  const SizedBox(width: 5),
+                  _RelFilterChip(
+                    chipKey: const Key('ide-rel-filter-cooccur'),
+                    label: l10n.ideVisRelFilterCoOccur,
+                    selected: _relationFilter == 'co_occurrence',
+                    onTap: () =>
+                        setState(() => _relationFilter = 'co_occurrence'),
+                  ),
+                  const SizedBox(width: 5),
+                  _RelFilterChip(
+                    chipKey: const Key('ide-rel-filter-event'),
+                    label: l10n.ideVisRelFilterEvent,
+                    selected: _relationFilter == 'event_participation',
+                    onTap: () =>
+                        setState(() => _relationFilter = 'event_participation'),
+                  ),
+                  const SizedBox(width: 5),
+                  _RelFilterChip(
+                    chipKey: const Key('ide-rel-filter-aff'),
+                    label: l10n.ideVisRelFilterAffiliation,
+                    selected: _relationFilter == 'affiliation',
+                    onTap: () =>
+                        setState(() => _relationFilter = 'affiliation'),
+                  ),
+                  const SizedBox(width: 12),
+                  SizedBox(
+                    width: 196,
+                    height: 28,
+                    child: TextField(
+                      key: const Key('ide-rel-search-input'),
+                      controller: _searchCtrl,
+                      onChanged: (String v) {
+                        setState(() {
+                          _searchQuery = v.trim().toLowerCase();
+                          if (_searchQuery.isNotEmpty) {
+                            final hit = widget.graph.nodes
+                                .where(
+                                  (n) =>
+                                      n.label.toLowerCase().contains(
+                                        _searchQuery,
+                                      ) ||
+                                      n.entityId.toLowerCase().contains(
+                                        _searchQuery,
+                                      ),
+                                )
+                                .firstOrNull;
+                            if (hit != null) {
+                              _focusedNodeId = hit.id;
+                              _selectedEdgeId = null;
+                            }
                           }
-                        }
-                      });
-                    },
-                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                      color: tokens.inkPrimary,
-                    ),
-                    decoration: InputDecoration(
-                      isDense: true,
-                      filled: true,
-                      fillColor: tokens.surface,
-                      prefixIcon: Icon(
-                        Icons.search_rounded,
-                        size: 14,
-                        color: tokens.inkTertiary,
-                      ),
-                      prefixIconConstraints: const BoxConstraints(
-                        minWidth: 28,
-                        minHeight: 26,
-                      ),
-                      hintText: l10n.ideVisRelSearchHint,
-                      hintStyle: TextStyle(
-                        fontSize: 11,
-                        color: tokens.inkTertiary,
-                      ),
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 5,
-                      ),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(YggRadii.sm),
-                        borderSide: BorderSide(color: tokens.borderSubtle),
-                      ),
-                      enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(YggRadii.sm),
-                        borderSide: BorderSide(color: tokens.borderSubtle),
-                      ),
-                    ),
-                  ),
-                ),
-                const Spacer(),
-                if (focusedNode != null) ...<Widget>[
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 9,
-                      vertical: 3,
-                    ),
-                    decoration: BoxDecoration(
-                      color: tokens.accentForestSoft,
-                      borderRadius: BorderRadius.circular(YggRadii.pill),
-                    ),
-                    child: Text(
-                      l10n.ideVisRelFocusHint(
-                        focusedNode.label,
-                        adjacentEdges.length,
-                      ),
+                        });
+                      },
                       style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                        color: tokens.accentForest,
-                        fontWeight: FontWeight.w600,
+                        color: tokens.inkPrimary,
+                      ),
+                      decoration: InputDecoration(
+                        isDense: true,
+                        filled: true,
+                        fillColor: tokens.surface,
+                        prefixIcon: Icon(
+                          Icons.search_rounded,
+                          size: 14,
+                          color: tokens.inkTertiary,
+                        ),
+                        prefixIconConstraints: const BoxConstraints(
+                          minWidth: 28,
+                          minHeight: 26,
+                        ),
+                        hintText: l10n.ideVisRelSearchHint,
+                        hintStyle: TextStyle(
+                          fontSize: 11,
+                          color: tokens.inkTertiary,
+                        ),
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 5,
+                        ),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(YggRadii.sm),
+                          borderSide: BorderSide(color: tokens.borderSubtle),
+                        ),
+                        enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(YggRadii.sm),
+                          borderSide: BorderSide(color: tokens.borderSubtle),
+                        ),
                       ),
                     ),
                   ),
-                  const SizedBox(width: 6),
-                  TextButton(
-                    key: const Key('ide-rel-clear-focus-btn'),
-                    style: TextButton.styleFrom(
+                  if (focusedNode != null) ...<Widget>[
+                    const SizedBox(width: 12),
+                    Container(
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
+                        horizontal: 9,
                         vertical: 3,
                       ),
-                      minimumSize: Size.zero,
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    ),
-                    onPressed: () => setState(() => _focusedNodeId = null),
-                    child: Text(
-                      l10n.ideVisRelClearFocus,
-                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                        color: tokens.inkSecondary,
+                      decoration: BoxDecoration(
+                        color: tokens.accentForestSoft,
+                        borderRadius: BorderRadius.circular(YggRadii.pill),
+                      ),
+                      child: Text(
+                        l10n.ideVisRelFocusHint(
+                          focusedNode.label,
+                          adjacentEdges.length,
+                        ),
+                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                          color: tokens.accentForest,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                     ),
-                  ),
+                    const SizedBox(width: 6),
+                    TextButton(
+                      key: const Key('ide-rel-clear-focus-btn'),
+                      style: TextButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
+                        minimumSize: Size.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      onPressed: () => setState(() {
+                        _focusedNodeId = null;
+                        _selectedEdgeId = null;
+                        _hoveredEdgeId = null;
+                      }),
+                      child: Text(
+                        l10n.ideVisRelClearFocus,
+                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                          color: tokens.inkSecondary,
+                        ),
+                      ),
+                    ),
+                  ],
                 ],
-              ],
+              ),
             ),
           ),
           // 画布 + 右侧邻接详情栏
@@ -341,6 +376,11 @@ class _IdeRelationGraphViewState extends State<IdeRelationGraphView> {
                                           nodeMap: nodeMap,
                                           edges: edges,
                                           focusedNodeId: _focusedNodeId,
+                                          adjacentEdgeCount:
+                                              adjacentEdges.length,
+                                          scale: _currentScale,
+                                          highlightedEdgeId:
+                                              _hoveredEdgeId ?? _selectedEdgeId,
                                           tokens: tokens,
                                           labelFontFamily: Theme.of(
                                             context,
@@ -593,6 +633,26 @@ class _IdeRelationGraphViewState extends State<IdeRelationGraphView> {
             fontWeight: FontWeight.w600,
           ),
         ),
+        if (adjacentEdges.length > 10 && _currentScale < 1.15) ...<Widget>[
+          const SizedBox(height: 6),
+          Container(
+            key: const Key('ide-rel-dense-labels-hint'),
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+            decoration: BoxDecoration(
+              color: tokens.surfaceElevated,
+              borderRadius: BorderRadius.circular(YggRadii.sm),
+              border: Border.all(color: tokens.borderSubtle),
+            ),
+            child: Text(
+              l10n.ideVisRelDenseLabelsHint,
+              style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                fontSize: 10.5,
+                color: tokens.inkSecondary,
+                height: 1.4,
+              ),
+            ),
+          ),
+        ],
         const SizedBox(height: 8),
         for (final edge in adjacentEdges)
           Builder(
@@ -600,55 +660,79 @@ class _IdeRelationGraphViewState extends State<IdeRelationGraphView> {
               final peerId = edge.from == node.id ? edge.to : edge.from;
               final peer = nodeMap[peerId];
               if (peer == null) return const SizedBox.shrink();
-              return InkWell(
-                borderRadius: BorderRadius.circular(YggRadii.sm),
-                onTap: () => setState(() => _focusedNodeId = peer.id),
-                child: Container(
-                  margin: const EdgeInsets.only(bottom: 6),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 9,
-                    vertical: 7,
-                  ),
-                  decoration: BoxDecoration(
-                    color: tokens.canvas,
-                    borderRadius: BorderRadius.circular(YggRadii.sm),
-                    border: Border.all(color: tokens.borderSubtle),
-                  ),
-                  child: Row(
-                    children: <Widget>[
-                      Icon(
-                        _typeIcon(peer.type),
-                        size: 13.5,
-                        color: _typeColor(tokens, peer.type),
+              final isHighlighted =
+                  _hoveredEdgeId == edge.id || _selectedEdgeId == edge.id;
+              return MouseRegion(
+                onEnter: (_) => setState(() => _hoveredEdgeId = edge.id),
+                onExit: (_) {
+                  if (_hoveredEdgeId == edge.id) {
+                    setState(() => _hoveredEdgeId = null);
+                  }
+                },
+                child: InkWell(
+                  key: Key('ide-rel-edge-row-${edge.id}'),
+                  borderRadius: BorderRadius.circular(YggRadii.sm),
+                  onTap: () => setState(() {
+                    if (_selectedEdgeId == edge.id) {
+                      _focusedNodeId = peer.id;
+                      _selectedEdgeId = null;
+                    } else {
+                      _selectedEdgeId = edge.id;
+                    }
+                  }),
+                  child: Container(
+                    margin: const EdgeInsets.only(bottom: 6),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 9,
+                      vertical: 7,
+                    ),
+                    decoration: BoxDecoration(
+                      color: isHighlighted
+                          ? tokens.accentForestSoft
+                          : tokens.canvas,
+                      borderRadius: BorderRadius.circular(YggRadii.sm),
+                      border: Border.all(
+                        color: isHighlighted
+                            ? tokens.accentForest.withValues(alpha: 0.45)
+                            : tokens.borderSubtle,
                       ),
-                      const SizedBox(width: 7),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: <Widget>[
-                            Text(
-                              peer.label,
-                              style: Theme.of(context).textTheme.labelSmall
-                                  ?.copyWith(
-                                    color: tokens.inkPrimary,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                            ),
-                            if (edge.label.isNotEmpty)
+                    ),
+                    child: Row(
+                      children: <Widget>[
+                        Icon(
+                          _typeIcon(peer.type),
+                          size: 13.5,
+                          color: _typeColor(tokens, peer.type),
+                        ),
+                        const SizedBox(width: 7),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: <Widget>[
                               Text(
-                                edge.label,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
+                                peer.label,
                                 style: Theme.of(context).textTheme.labelSmall
                                     ?.copyWith(
-                                      fontSize: 10.5,
-                                      color: tokens.inkSecondary,
+                                      color: tokens.inkPrimary,
+                                      fontWeight: FontWeight.w600,
                                     ),
                               ),
-                          ],
+                              if (edge.label.isNotEmpty)
+                                Text(
+                                  edge.label,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: Theme.of(context).textTheme.labelSmall
+                                      ?.copyWith(
+                                        fontSize: 10.5,
+                                        color: tokens.inkSecondary,
+                                      ),
+                                ),
+                            ],
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               );
@@ -664,6 +748,9 @@ class _RelationEdgePainter extends CustomPainter {
     required this.nodeMap,
     required this.edges,
     required this.focusedNodeId,
+    required this.adjacentEdgeCount,
+    required this.scale,
+    required this.highlightedEdgeId,
     required this.tokens,
     this.labelFontFamily,
     this.labelFontFamilyFallback,
@@ -672,12 +759,19 @@ class _RelationEdgePainter extends CustomPainter {
   final Map<String, IdeRelationNode> nodeMap;
   final List<IdeRelationEdge> edges;
   final String? focusedNodeId;
+  final int adjacentEdgeCount;
+  final double scale;
+  final String? highlightedEdgeId;
   final YggThemeTokens tokens;
   final String? labelFontFamily;
   final List<String>? labelFontFamilyFallback;
 
-  Color _edgeColor(IdeRelationEdge e, bool active) {
-    final alpha = active ? 0.85 : (focusedNodeId == null ? 0.30 : 0.08);
+  Color _edgeColor(IdeRelationEdge e, bool active, bool highlighted) {
+    final alpha = highlighted
+        ? 1.0
+        : active
+        ? 0.82
+        : (focusedNodeId == null ? 0.30 : 0.08);
     switch (e.relationType) {
       case 'character_relation':
         return tokens.accentForest.withValues(alpha: alpha);
@@ -699,6 +793,8 @@ class _RelationEdgePainter extends CustomPainter {
       final isActive =
           focusedNodeId != null &&
           (edge.from == focusedNodeId || edge.to == focusedNodeId);
+      final isHighlighted =
+          highlightedEdgeId != null && highlightedEdgeId == edge.id;
       final p1 = Offset(a.x, a.y);
       final p2 = Offset(b.x, b.y);
       final mid = Offset((p1.dx + p2.dx) / 2, (p1.dy + p2.dy) / 2);
@@ -706,8 +802,12 @@ class _RelationEdgePainter extends CustomPainter {
       final ctrl = mid + normal;
 
       final paint = Paint()
-        ..color = _edgeColor(edge, isActive)
-        ..strokeWidth = isActive ? 2.0 : 1.0
+        ..color = _edgeColor(edge, isActive, isHighlighted)
+        ..strokeWidth = isHighlighted
+            ? 2.8
+            : isActive
+            ? 1.9
+            : 1.0
         ..style = PaintingStyle.stroke;
 
       final path = Path()
@@ -715,17 +815,24 @@ class _RelationEdgePainter extends CustomPainter {
         ..quadraticBezierTo(ctrl.dx, ctrl.dy, p2.dx, p2.dy);
       canvas.drawPath(path, paint);
 
-      // 聚焦态在弧线中点绘制清晰关系标签
-      if (isActive && edge.label.isNotEmpty) {
+      // 高中心度聚焦节点按缩放阈值与悬停/选中策略防重叠绘制边标签
+      if (isActive &&
+          edge.label.isNotEmpty &&
+          shouldPaintRelationEdgeLabel(
+            adjacentEdgeCount: adjacentEdgeCount,
+            scale: scale,
+            isEdgeHighlighted: isHighlighted,
+          )) {
         final tp = TextPainter(
           text: TextSpan(
             text: edge.label,
             style: TextStyle(
-              fontSize: 10,
+              fontSize: isHighlighted ? 11 : 10,
+              fontWeight: isHighlighted ? FontWeight.w600 : FontWeight.w400,
               fontFamily: labelFontFamily,
               fontFamilyFallback: labelFontFamilyFallback,
-              color: tokens.inkPrimary,
-              backgroundColor: tokens.surface.withValues(alpha: 0.90),
+              color: isHighlighted ? tokens.accentForest : tokens.inkPrimary,
+              backgroundColor: tokens.surface.withValues(alpha: 0.92),
             ),
           ),
           textDirection: TextDirection.ltr,
@@ -744,6 +851,9 @@ class _RelationEdgePainter extends CustomPainter {
   bool shouldRepaint(covariant _RelationEdgePainter oldDelegate) {
     return oldDelegate.edges != edges ||
         oldDelegate.focusedNodeId != focusedNodeId ||
+        oldDelegate.adjacentEdgeCount != adjacentEdgeCount ||
+        (oldDelegate.scale - scale).abs() > 0.01 ||
+        oldDelegate.highlightedEdgeId != highlightedEdgeId ||
         oldDelegate.tokens != tokens;
   }
 }

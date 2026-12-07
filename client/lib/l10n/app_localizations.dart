@@ -3783,6 +3783,204 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'游玩：热重载最新世界书'**
   String get ideCmdHotReloadWorldbook;
+
+  /// No description provided for @ideWelcomeTopSubtitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'世界树创作与运行工作台'**
+  String get ideWelcomeTopSubtitle;
+
+  /// No description provided for @ideWelcomeStartTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'开始'**
+  String get ideWelcomeStartTitle;
+
+  /// No description provided for @ideWelcomeStartLead.
+  ///
+  /// In zh, this message translates to:
+  /// **'打开本地目录与 Git、CLI、AI Agent 实时互通，或一键创建热生长世界。'**
+  String get ideWelcomeStartLead;
+
+  /// No description provided for @ideWelcomeActionOpenLocalTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'打开本地项目文件夹'**
+  String get ideWelcomeActionOpenLocalTitle;
+
+  /// No description provided for @ideWelcomeActionOpenLocalDesc.
+  ///
+  /// In zh, this message translates to:
+  /// **'直接读写磁盘目录，与 ygg CLI、Git 及外部 AI Agent 实时协同'**
+  String get ideWelcomeActionOpenLocalDesc;
+
+  /// No description provided for @ideWelcomeActionNewLocalTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'新建本地世界书项目'**
+  String get ideWelcomeActionNewLocalTitle;
+
+  /// No description provided for @ideWelcomeActionNewLocalDesc.
+  ///
+  /// In zh, this message translates to:
+  /// **'在指定空文件夹生成 0 错误规范骨架并直入工作台'**
+  String get ideWelcomeActionNewLocalDesc;
+
+  /// No description provided for @ideWelcomeActionImportTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'导入角色卡或世界包'**
+  String get ideWelcomeActionImportTitle;
+
+  /// No description provided for @ideWelcomeActionImportDesc.
+  ///
+  /// In zh, this message translates to:
+  /// **'支持 .png / .json 角色卡与 .zip 完整世界包，导入后直入工作台'**
+  String get ideWelcomeActionImportDesc;
+
+  /// No description provided for @ideWelcomeActionHotGrowthTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'一句开世界（热生长）'**
+  String get ideWelcomeActionHotGrowthTitle;
+
+  /// No description provided for @ideWelcomeActionHotGrowthDesc.
+  ///
+  /// In zh, this message translates to:
+  /// **'零预设一句话创建应用内世界，创建后直接进入游玩态'**
+  String get ideWelcomeActionHotGrowthDesc;
+
+  /// No description provided for @ideWelcomeProjectsTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'项目与世界'**
+  String get ideWelcomeProjectsTitle;
+
+  /// No description provided for @ideWelcomeSectionRecentLocal.
+  ///
+  /// In zh, this message translates to:
+  /// **'最近本地项目'**
+  String get ideWelcomeSectionRecentLocal;
+
+  /// No description provided for @ideWelcomeSectionAppWorlds.
+  ///
+  /// In zh, this message translates to:
+  /// **'应用内世界与体验项目'**
+  String get ideWelcomeSectionAppWorlds;
+
+  /// No description provided for @ideWelcomeTagLocalDir.
+  ///
+  /// In zh, this message translates to:
+  /// **'本地目录'**
+  String get ideWelcomeTagLocalDir;
+
+  /// No description provided for @ideWelcomeTagBundled.
+  ///
+  /// In zh, this message translates to:
+  /// **'内置体验'**
+  String get ideWelcomeTagBundled;
+
+  /// No description provided for @ideWelcomeTagAppWorld.
+  ///
+  /// In zh, this message translates to:
+  /// **'应用内世界'**
+  String get ideWelcomeTagAppWorld;
+
+  /// No description provided for @ideWelcomeEmptyLocal.
+  ///
+  /// In zh, this message translates to:
+  /// **'尚未打开本地项目目录，可从左侧打开或新建项目。'**
+  String get ideWelcomeEmptyLocal;
+
+  /// No description provided for @ideWelcomeOpenInWorkbench.
+  ///
+  /// In zh, this message translates to:
+  /// **'进入工作台'**
+  String get ideWelcomeOpenInWorkbench;
+
+  /// No description provided for @ideBackToWelcome.
+  ///
+  /// In zh, this message translates to:
+  /// **'返回欢迎页'**
+  String get ideBackToWelcome;
+
+  /// No description provided for @ideSwitchProjectTooltip.
+  ///
+  /// In zh, this message translates to:
+  /// **'切换项目或返回欢迎页'**
+  String get ideSwitchProjectTooltip;
+
+  /// No description provided for @ideSwitchProjectRecentHeader.
+  ///
+  /// In zh, this message translates to:
+  /// **'最近本地项目'**
+  String get ideSwitchProjectRecentHeader;
+
+  /// No description provided for @ideSwitchProjectWorldsHeader.
+  ///
+  /// In zh, this message translates to:
+  /// **'应用内世界'**
+  String get ideSwitchProjectWorldsHeader;
+
+  /// No description provided for @ideSwitchProjectOpenFolder.
+  ///
+  /// In zh, this message translates to:
+  /// **'打开本地项目文件夹…'**
+  String get ideSwitchProjectOpenFolder;
+
+  /// No description provided for @ideRailExplorer.
+  ///
+  /// In zh, this message translates to:
+  /// **'资源管理器'**
+  String get ideRailExplorer;
+
+  /// No description provided for @ideRailTerminal.
+  ///
+  /// In zh, this message translates to:
+  /// **'内置终端'**
+  String get ideRailTerminal;
+
+  /// No description provided for @ideSplitRightTooltip.
+  ///
+  /// In zh, this message translates to:
+  /// **'在右侧分屏固定或关闭可视化视图'**
+  String get ideSplitRightTooltip;
+
+  /// No description provided for @ideSplitRightLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'右侧分屏'**
+  String get ideSplitRightLabel;
+
+  /// No description provided for @ideCloseRightSplit.
+  ///
+  /// In zh, this message translates to:
+  /// **'关闭右侧分屏'**
+  String get ideCloseRightSplit;
+
+  /// No description provided for @idePlayHotReloadShort.
+  ///
+  /// In zh, this message translates to:
+  /// **'热重载世界书'**
+  String get idePlayHotReloadShort;
+
+  /// No description provided for @idePlayLocalTooltip.
+  ///
+  /// In zh, this message translates to:
+  /// **'本地项目隔离试玩 · 存档存于应用数据目录，不污染本地世界书'**
+  String get idePlayLocalTooltip;
+
+  /// No description provided for @ideVisRelDenseLabelsHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'邻接边较多，放大至 115% 或悬停右侧清单查看边标签'**
+  String get ideVisRelDenseLabelsHint;
+
+  /// No description provided for @ideNovelExportShort.
+  ///
+  /// In zh, this message translates to:
+  /// **'导出成书'**
+  String get ideNovelExportShort;
 }
 
 class _AppLocalizationsDelegate
