@@ -1,5 +1,12 @@
 Yggdrasill
 Copyright (C) 2026 groundgrounder
 
-本仓库的代码、规范、文档、模板与示例以 GNU Affero General Public License v3.0（AGPL-3.0）授权，完整条款见 LICENSE。
+本仓库的代码、规范、文档、客户端、模板与示例均以 GNU Affero General Public License v3.0（AGPL-3.0-only）授权，完整条款见同目录 LICENSE。
+
+## 商业双许可
+
 如需在闭源软件、闭源商业发行或闭源在线服务中使用本仓库内容，请联系版权人 groundgrounder 另行获取书面商业授权。
+
+## 创作者作品版权免责声明
+
+使用 Yggdrasill 工具创作的小说正文、世界书、角色档案、事件设定、剧本、大纲及其他用户原创或整理作品，其版权与许可完全归创作者本人所有，不受本仓库 GNU AGPL-3.0-only 许可证的传染或约束。

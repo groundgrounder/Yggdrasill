@@ -411,7 +411,7 @@ test('A4 两轮续章检查、打包和成品卡静态解包及热生长', async
   await command(cwd, 'commit', 'packed', ...commitArgs);
   assert.equal((await command(cwd, 'check', 'packed')).summary.错误, 0);
   assert.deepEqual(await fs.readFile(output.cardFile), cardBefore);
-  const cover = await fs.readFile(path.join(repo, 'app/src-tauri/icons/32x32.png'));
+  const cover = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
   const png = embedCardInPng(cover, card.card);
   const pngFile = path.join(cwd, '续章.png');
   await fs.writeFile(pngFile, png);
@@ -781,7 +781,7 @@ test('inspect 世界树项目与成品卡静态探测、只读零写入与参数
   assert.equal(exported.code, 0, exported.stderr);
   const cardJsonPath = JSON.parse(exported.stdout).cardFile;
   const cardDir = path.dirname(cardJsonPath);
-  const cover = await fs.readFile(path.join(repo, 'app/src-tauri/icons/32x32.png'));
+  const cover = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
   const rawCard = JSON.parse(await fs.readFile(cardJsonPath, 'utf8'));
   const cardPngPath = path.join(cardDir, '雾港.png');
   await fs.writeFile(cardPngPath, embedCardInPng(cover, rawCard));
@@ -865,7 +865,7 @@ test('inspect 普通 SillyTavern 卡解析、拆包落盘与快转热生长闭�
   const stJsonPath = path.join(cwd, 'st-card.json');
   await fs.writeFile(stJsonPath, JSON.stringify(stCard, null, 2));
 
-  const cover = await fs.readFile(path.join(repo, 'app/src-tauri/icons/32x32.png'));
+  const cover = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
   const stPngPath = path.join(cwd, 'st-card.png');
   await fs.writeFile(stPngPath, embedCardInPng(cover, stCard));
 

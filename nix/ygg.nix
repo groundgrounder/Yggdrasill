@@ -21,7 +21,7 @@ pkgs.stdenvNoCC.mkDerivation {
 
     appDir="$out/lib/yggdrasill"
     mkdir -p "$appDir" "$out/bin"
-    cp -r cli core checker adapter view defaults templates node_modules package*.json "$appDir/"
+    cp -r cli core checker adapter defaults templates node_modules package*.json "$appDir/"
     makeWrapper "${nodejs_22}/bin/node" "$out/bin/ygg" \
       --add-flags "$appDir/cli/ygg.mjs"
 

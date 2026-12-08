@@ -248,7 +248,7 @@ test('adapter/st-unpack.mjs 与 ygg play inspect 支持普通 ST PNG/JSON 卡与
 
   const jsonCardFile = path.join(tmp, 'traveler.json');
   const loreFile = path.join(tmp, 'extra-lore.json');
-  const cover = await fs.readFile(path.join(repo, 'app/src-tauri/icons/32x32.png'));
+  const cover = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
   const pngCardFile = path.join(tmp, 'traveler.png');
   await fs.writeFile(jsonCardFile, JSON.stringify(stCard, null, 2));
   await fs.writeFile(loreFile, JSON.stringify(standaloneLore, null, 2));
@@ -301,6 +301,7 @@ test('adapter/pack.mjs 支持只读安装目录自动回退 cwd 与显式 output
   const yggNix = await fs.readFile(path.join(repo, 'nix/ygg.nix'), 'utf8');
   assert.doesNotMatch(yggNix, /ygg-pack-output\.patch/u);
   assert.doesNotMatch(yggNix, /\bskills\b/u);
+  assert.doesNotMatch(yggNix, /\bview\b/u);
   const flakeNix = await fs.readFile(path.join(repo, 'flake.nix'), 'utf8');
   assert.doesNotMatch(flakeNix, /unpack-card\.mjs/u);
   assert.match(flakeNix, /"\$ygg" pack/u);
@@ -334,7 +335,6 @@ test('adapter/pack.mjs 支持只读安装目录自动回退 cwd 与显式 output
   //    子进程执行 cli/ygg.mjs pack 自动回退写至 cwd/adapter，同时验证 play inspect 无需 skills/
   const roRepo = await createTempPackRepo(t, 'ygg-pack-ro-');
   await fs.cp(path.join(repo, 'cli'), path.join(roRepo, 'cli'), {recursive: true});
-  await fs.cp(path.join(repo, 'view'), path.join(roRepo, 'view'), {recursive: true});
   await fs.cp(path.join(repo, 'defaults'), path.join(roRepo, 'defaults'), {recursive: true});
   await assert.rejects(() => fs.access(path.join(roRepo, 'skills')));
   const roAdapter = path.join(roRepo, 'adapter');

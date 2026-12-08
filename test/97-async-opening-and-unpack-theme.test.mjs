@@ -1,10 +1,8 @@
-import {execFile} from 'node:child_process';
-import {promisify} from 'node:util';
 import {stringify as rawYamlStringify} from 'yaml';
 import {test, assert, fs, path, project, fixture, createTempPackRepo} from './helpers.mjs';
 import {compileWorldbook} from '../core/catalog.mjs';
 import {createProtocol} from '../core/protocol.mjs';
-import {stringifyYaml} from '../core/yaml.mjs';
+import {parseYaml, stringifyYaml} from '../core/yaml.mjs';
 import {createBookkeeper, buildKeepRecord, runKeeperLoop} from '../adapter/bookkeeper.mjs';
 import {createOpeningFlow} from '../adapter/opening.mjs';
 import {openingNode} from '../adapter/opening-ui.mjs';
@@ -13,10 +11,7 @@ import {registerAdapterEvents} from '../adapter/events.mjs';
 import {createOpeningStorage} from '../adapter/settings.mjs';
 import {packCard} from '../adapter/pack.mjs';
 import {unpackCard} from '../adapter/unpack.mjs';
-import {parseThemeYaml, validateThemesDir} from '../skills/ygg-theme/scripts/theme-tool.mjs';
-
-const execFileAsync = promisify(execFile);
-const THEME_TOOL = path.join(project, 'skills/ygg-theme/scripts/theme-tool.mjs');
+import {validateThemeEntry, validateThemeCss} from '../adapter/themes.mjs';
 
 function deferred() {
   let resolve, reject;
@@ -636,7 +631,7 @@ test('YG-FIX-10-A3：切聊/删楼立即清除进度态、中止 runKeeperLoop �
   assert.equal(hDel.host.toasts.filter(item => item.level === 'error').length, errToastsBefore, '作废旧任务失败不得弹错提示');
 });
 
-test('YG-FIX-10-A4：stringifyYaml 兼容、pack→unpack 长字体栈主题单行不折行与 theme-tool 跨行单/双引号完整闭环', async t => {
+test('YG-FIX-10-A4：stringifyYaml 兼容、pack→unpack 长字体栈主题单行不折行与 adapter/themes.mjs 校验闭环', async t => {
   // 1) stringifyYaml 不传选项时与原版 yaml.stringify 完全一致；传 {lineWidth: 0} 禁用折行
   const longFontStack = '"Noto Serif SC", "Source Han Serif SC", "Songti SC", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", Georgia, serif';
   assert.ok(longFontStack.length > 100, '测试字体栈应超过 100 字符');
@@ -693,14 +688,11 @@ test('YG-FIX-10-A4：stringifyYaml 兼容、pack→unpack 长字体栈主题单�
   const unpackedFontLine = unpackedThemeYaml.split('\n').find(line => line.includes('--ygg-font-prose:'));
   assert.ok(unpackedFontLine && unpackedFontLine.includes('Georgia, serif'), 'ygg unpack 还原的 主题.yaml 长字体栈必须保持单行无 80 列折行');
 
-  const valResult = await validateThemesDir(unpackOut);
-  assert.equal(valResult.ok, true, valResult.errors.join('\n'));
-  assert.equal(valResult.themes[0].tokens['--ygg-font-prose'], longFontStack);
-
-  const cliVal = await execFileAsync(process.execPath, [THEME_TOOL, 'validate', unpackOut, '--json'], {cwd: tmpRepo});
-  const cliJson = JSON.parse(cliVal.stdout);
-  assert.equal(cliJson.ok, true);
-  assert.equal(cliJson.themeCount, 1);
+  const unpackedThemeCss = await fs.readFile(path.join(unpackOut, '外观/样式.css'), 'utf8');
+  const validatedUnpacked = validateThemeEntry({...parseYaml(unpackedThemeYaml), css: unpackedThemeCss});
+  assert.equal(validatedUnpacked.id, 'harbor-serif');
+  assert.equal(validatedUnpacked.tokens['--ygg-font-prose'], longFontStack);
+  assert.equal(validateThemeCss(unpackedThemeCss).ok, true);
 
   // 3) 直接构造手工 80 列折行的跨行单引号与跨行双引号 主题.yaml（含 ''、\"、\\ 转义与行尾注释）
   const multilineYaml = [
@@ -720,7 +712,7 @@ test('YG-FIX-10-A4：stringifyYaml 兼容、pack→unpack 长字体栈主题单�
     '',
   ].join('\n');
 
-  const parsedMulti = parseThemeYaml(multilineYaml);
+  const parsedMulti = parseYaml(multilineYaml);
   assert.equal(parsedMulti.id, 'wrapped-quotes');
   assert.equal(parsedMulti.name, '折行 "引号" 测试');
   assert.equal(parsedMulti.description, "第一行含 '单引号' 转义 与第二行拼接说明");
@@ -728,20 +720,11 @@ test('YG-FIX-10-A4：stringifyYaml 兼容、pack→unpack 长字体栈主题单�
   assert.equal(parsedMulti.tokens['--ygg-font-ui'], '"PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif');
   assert.equal(parsedMulti.tokens['--ygg-shadow'], '0 1px 2px rgba(0,0,0,0.12),0 4px 10px rgba(0,0,0,0.18)');
   assert.equal(parsedMulti.tokens['--ygg-accent'], '#5a7ea6');
+  const validatedMulti = validateThemeEntry(parsedMulti);
+  assert.equal(validatedMulti.id, 'wrapped-quotes');
 
-  const wrappedProj = path.join(tmpRepo, 'wrapped-proj');
-  await fs.mkdir(path.join(wrappedProj, '外观'), {recursive: true});
-  await fs.writeFile(path.join(wrappedProj, '外观/主题.yaml'), multilineYaml, 'utf8');
-  const wrappedCli = await execFileAsync(process.execPath, [THEME_TOOL, 'validate', wrappedProj, '--json'], {cwd: tmpRepo});
-  assert.equal(JSON.parse(wrappedCli.stdout).ok, true);
-
-  // 4) 未闭合跨行单/双引号（EOF 与缩进回退）、制表符与重复键仍明确报错
-  assert.throws(() => parseThemeYaml("id: bad-single\nname: '未闭合\n  第二行仍未闭合\n"), /单引号字符串未闭合/u);
-  assert.throws(() => parseThemeYaml("id: bad-single-dedent\ntokens:\n  --ygg-font-prose: '未闭合\n    第二行\n  --ygg-accent: '#fff'\n"), /单引号字符串未闭合/u);
-  assert.throws(() => parseThemeYaml('id: bad-double\nname: "未闭合\n  第二行 \\"转义\\"\n'), /双引号字符串未闭合/u);
-  assert.throws(() => parseThemeYaml('id: bad-double-dedent\ntokens:\n  --ygg-font-ui: "未闭合\n    第二行\n  --ygg-accent: "#fff"\n'), /双引号字符串未闭合/u);
-  assert.throws(() => parseThemeYaml("id: bad-tab\nname: '第一行\n\t第二行'\n"), /制表符/u);
-  assert.throws(() => parseThemeYaml("id: dup-key\nname: 甲\nname: 乙\n"), /重复键/u);
+  // 4) 重复键等非法 YAML 仍明确报错
+  assert.throws(() => parseYaml("id: dup-key\nname: 甲\nname: 乙\n"), /.+/u);
 });
 
 test('YG-FIX-10-A2/A3：openingStatusNode 三态渲染（待开局 / 提交进行中 / 失败回退）极简 DOM 桩兼容', t => {

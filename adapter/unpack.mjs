@@ -7,8 +7,17 @@ import {codepointCompare, isMap} from '../core/utils.mjs';
 import {stringifyYaml} from '../core/yaml.mjs';
 import {digestEntries, normalizeVirtualPath, RUNTIME_ROOT, sha256} from './manifest.mjs';
 import {createMemFs, memPath} from './memfs.mjs';
-import {isPlainObject, locateBundleLiteralSpan, locateYggScript, NON_YGG_HINT, UnpackError} from './bundle-locator.mjs';
+import {isPlainObject, locateBundleLiteralSpan, locateYggScript, UnpackError} from './bundle-locator.mjs';
 import {validateThemeEntry} from './themes.mjs';
+
+const UNPACK_NON_YGG_HINT = '该文件不是世界树打包角色卡；如需将普通酒馆卡或世界书迁移为世界树，请使用 `世界树·迁移`（`groundgrounder/yggdrasill-skills` 中的 `ygg-migrate`）';
+
+function normalizeUnpackHint(error) {
+  if (error instanceof UnpackError && error.code === 'unpack.非世界树卡') {
+    return new UnpackError('unpack.非世界树卡', UNPACK_NON_YGG_HINT);
+  }
+  return error;
+}
 
 const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const WORLDBOOK_ROOT = `${RUNTIME_ROOT}/世界书`;
@@ -201,7 +210,7 @@ export function parsePngCard(buffer) {
 
   const chosen = found.get('ccv3') ?? found.get('chara');
   if (!chosen) {
-    throw new UnpackError('unpack.非世界树卡', `PNG 文件不含 ccv3 或 chara 角色卡数据区块。${NON_YGG_HINT}`);
+    throw new UnpackError('unpack.非世界树卡', `PNG 文件不含 ccv3 或 chara 角色卡数据区块。${UNPACK_NON_YGG_HINT}`);
   }
   const card = decodeBase64Json(chosen.text, `${chosen.chunkType}(${chosen.keyword})`);
   return {
@@ -282,7 +291,11 @@ function decodeCardBuffer(buffer, cardPath) {
 }
 
 export function extractBundleFromScript(scriptContent) {
-  return locateBundleLiteralSpan(scriptContent).value;
+  try {
+    return locateBundleLiteralSpan(scriptContent).value;
+  } catch (error) {
+    throw normalizeUnpackHint(error);
+  }
 }
 
 function validateExtractedBundle(bundle) {
@@ -403,7 +416,12 @@ export function mountCardFromBuffer(bytes) {
 }
 
 function inspectDecodedCard(read, cardPath) {
-  const {content: scriptContent} = locateYggScript(read.card);
+  let scriptContent;
+  try {
+    ({content: scriptContent} = locateYggScript(read.card));
+  } catch (error) {
+    throw normalizeUnpackHint(error);
+  }
   const bundle = validateExtractedBundle(extractBundleFromScript(scriptContent));
   const data = isPlainObject(read.card.data) ? read.card.data : read.card;
   const name = typeof data.name === 'string' && data.name.trim()

@@ -4,7 +4,7 @@ import {extractStoryText, stripCommands} from '../adapter/commands-parser.mjs';
 import {registerAdapterEvents} from '../adapter/events.mjs';
 import {HOST_FUNCTIONS, hostMissing, permissionFailure} from '../adapter/settings.mjs';
 import {packCard} from '../adapter/pack.mjs';
-import {mountCard} from '../skills/ygg-playtest/scripts/mount-card.mjs';
+import {mountCard} from './adapter-mount-helper.mjs';
 
 const wugangDir = path.join(project, 'test', 'fixtures', '雾港');
 const wugangFace = path.join(wugangDir, '卡面.yaml');

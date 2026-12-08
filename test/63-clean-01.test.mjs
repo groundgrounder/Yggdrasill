@@ -8,7 +8,6 @@ import {
   readDeclarations, validateDeclarations, loadWorldbook,
 } from '../core/index.mjs';
 import {runCli} from '../cli/ygg.mjs';
-import {startViewServer} from '../view/server.mjs';
 
 const eventFile = id => `历史/事件/${id}/事件.txt`;
 
@@ -82,9 +81,8 @@ test('清理-01-A1：referenceExists 支持玩家与重复条目口径', () => {
   assert.equal(referenceExists('灯塔', '地点', catalog), true);
 });
 
-test('清理-01-A2：protocol 与 app.js 行数上限，拆分文件存在', async () => {
+test('清理-01-A2：protocol 行数上限，拆分文件存在', async () => {
   assert.ok(await lineCount('core/protocol.mjs') <= 550);
-  assert.ok(await lineCount('view/public/app.js') <= 400);
   for (const file of ['core/protocol/changes.mjs', 'core/protocol/history.mjs']) await fs.access(path.join(project, file));
 });
 
@@ -221,10 +219,6 @@ test('清理-01-A3：runCli 对 trace/if/preview/format/check 透传注入的 fs
   const scaffoldValue = JSON.parse(scaffoldCheck.stdout);
   assert.equal(scaffoldValue.errors.length, 0);
   assert.equal(scaffoldValue.hints.length, 0);
-  reset();
-  const view = await cli(['view', '--help'], environment);
-  assert.equal(view.code, 0);
-  assert.match(view.stdout, /用法：ygg view/u);
 });
 
 test('清理-01-A3：预览缺省时间轴错误、开局缺省与非法时间保持 预览.时间轴', async t => {
@@ -247,31 +241,14 @@ test('清理-01-A3：预览缺省时间轴错误、开局缺省与非法时间�
   assert.match(invalidValue.异常[0].说明, /潮历坏/u);
 });
 
-test('清理-01-A4：静态白名单返回九个脚本模块，穿越仍 404', async t => {
-  const root = await fixture(t);
-  const storage = path.join(path.dirname(root), '审阅');
-  const app = await startViewServer({worldbook: root, storage, port: 0, repoRoot: project});
-  t.after(() => app.close());
-  for (const asset of ['/app.js', '/dom.js', '/canvas-views.js', '/inspector.js', '/context-view.js',
-    '/stats-view.js', '/condition-editor.js', '/event-editor.js', '/position-editor.js']) {
-    const response = await fetch(app.url + asset);
-    assert.equal(response.status, 200, asset);
-    assert.match(response.headers.get('content-type'), /^text\/javascript/u, asset);
-    assert.ok((await response.text()).length > 1000, asset);
-  }
-  for (const target of ['/../view/server.mjs', '/%2e%2e/view/server.mjs', '/public/dom.js']) {
-    assert.equal((await fetch(app.url + target)).status, 404, target);
-  }
-});
-
 test('清理-01-A5：概述两个命令清单一致，docs 相对链接全部有效', async t => {
   const overview = await fs.readFile(path.join(project, 'docs/00-概述.md'), 'utf8');
   const lines = overview.split('\n');
   const first = lines.find(line => line.includes('命令行工具 `ygg`'));
-  const second = lines.find(line => line.includes('已交付十四个命令行子命令'));
+  const second = lines.find(line => line.includes('已交付十三个命令行子命令'));
   assert.ok(first && second);
-  for (const line of [first, second]) assert.equal([...line.matchAll(/`[a-z]+`/gu)].filter(match => match[0] !== '`ygg`').length, 14);
-  for (const command of ['check', 'trace', 'if', 'preview', 'context', 'tree', 'status', 'init', 'view', 'pack', 'unpack', 'format', 'migrate', 'play']) {
+  for (const line of [first, second]) assert.equal([...line.matchAll(/`[a-z]+`/gu)].filter(match => match[0] !== '`ygg`').length, 13);
+  for (const command of ['check', 'trace', 'if', 'preview', 'context', 'tree', 'status', 'init', 'pack', 'unpack', 'format', 'migrate', 'play']) {
     assert.ok(first.includes(`\`${command}\``), command);
     assert.ok(second.includes(`\`${command}\``), command);
   }

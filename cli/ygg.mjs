@@ -13,12 +13,11 @@ import {runContext} from './context.mjs';
 import {runTree} from './tree.mjs';
 import {runStatus} from './status.mjs';
 import {runInit} from './init.mjs';
-import {runView} from './view.mjs';
 import {runPack} from './pack.mjs';
 import {runUnpack} from './unpack.mjs';
 import {runPlay} from './play.mjs';
 
-const SUBCOMMANDS = {view: runView, pack: runPack, unpack: runUnpack, if: runIf, trace: runTrace, preview: runPreview, context: runContext,
+const SUBCOMMANDS = {pack: runPack, unpack: runUnpack, if: runIf, trace: runTrace, preview: runPreview, context: runContext,
   tree: runTree, status: runStatus, init: runInit, format: runFormat, migrate: runMigrate, play: runPlay};
 
 export async function runCli(args, {cwd = process.cwd(), stdout = process.stdout, stderr = process.stderr, fs, path: injectedPath} = {}) {

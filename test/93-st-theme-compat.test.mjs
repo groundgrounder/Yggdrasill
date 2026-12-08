@@ -3,7 +3,7 @@ import {
   BUILTIN_THEMES, resolveAppearance, buildThemeCss, validateThemeEntry,
 } from '../adapter/themes.mjs';
 import {installStyle, applyProseAppearance} from '../adapter/ui.mjs';
-import {parseThemeYaml} from '../skills/ygg-theme/scripts/theme-tool.mjs';
+import {parseYaml} from '../core/yaml.mjs';
 
 const FORBIDDEN_METHODS = new Set([
   'html', 'removeClass', 'toggleClass', 'prepend', 'find',
@@ -315,7 +315,7 @@ test('YG-FIX-07-2/3：宽弹窗精准保护不误伤普通弹窗、.ygg-panel �
 test('YG-FIX-07-4：正文美化高权重抗合成宿主覆盖、4 套内置与三国主题令牌映射完整、不覆写 code/pre', async t => {
   const {getStyleCss} = makeStrictDomMock(t);
   const sanguoDir = path.join(project, 'examples', '三国演义', '外观');
-  const sanguoRaw = parseThemeYaml(await fs.readFile(path.join(sanguoDir, '主题.yaml'), 'utf8'));
+  const sanguoRaw = parseYaml(await fs.readFile(path.join(sanguoDir, '主题.yaml'), 'utf8'));
   const sanguoCss = await fs.readFile(path.join(sanguoDir, '样式.css'), 'utf8');
   const sanguoTheme = validateThemeEntry({...sanguoRaw, css: sanguoCss});
 

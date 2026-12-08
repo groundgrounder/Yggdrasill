@@ -4,21 +4,6 @@ node_modules/
 adapter/dist/
 adapter/bundle.generated.json
 
-# 作者工坊前端构建与开发缓存，只留本地。
-studio-ui/dist/
-studio-ui/.vite/
-
-# Tauri 2 桌面端构建产物与缓存，只留本地。
-app/dist/
-app/public/esbuild.wasm
-app/src/engine/program-assets.generated.json
-app/src-tauri/target/
-app/src-tauri/gen/
-
-# 纯静态网页体验版构建期产物与缓存，只留本地。
-app/public-web/
-app/dist-web/
-
 # v1.0.0 Flutter + Rust 客户端构建期派生产物与缓存，只留本地。
 client/rust/assets/*.generated.*
 client/assets/bundled/*.generated.*

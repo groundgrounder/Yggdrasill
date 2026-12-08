@@ -1,6 +1,3 @@
-import {spawn, execFile} from 'node:child_process';
-import {once} from 'node:events';
-import {promisify} from 'node:util';
 import os from 'node:os';
 import zlib from 'node:zlib';
 import {assert, test, fs, path, project, createTempPackRepo} from './helpers.mjs';
@@ -15,18 +12,14 @@ import {
   buildFaceYaml,
   unpackCard,
 } from '../adapter/unpack.mjs';
+import {validateThemeEntry, validateThemeCss} from '../adapter/themes.mjs';
 import {checkWorldbook} from '../checker/index.mjs';
+import {compileWorldbook} from '../core/catalog.mjs';
 import {whatIf} from '../core/what-if.mjs';
 import {previewContext} from '../core/context-preview.mjs';
 import {parseYaml} from '../core/yaml.mjs';
-import {loadProject, loadViewData} from '../view/data.mjs';
-import {startViewServer} from '../view/server.mjs';
 import {runCli} from '../cli/ygg.mjs';
-import {parseViewArgs} from '../cli/view.mjs';
 
-const execFileAsync = promisify(execFile);
-const CLI_ENTRY = path.join(project, 'cli/ygg.mjs');
-const THEME_TOOL = path.join(project, 'skills/ygg-theme/scripts/theme-tool.mjs');
 const WUGANG_DIR = path.join(project, 'test/fixtures/雾港');
 const SANGUO_DIR = path.join(project, 'examples/三国演义');
 
@@ -104,32 +97,6 @@ async function runCliCapture(args, options = {}) {
     stderr: {write: text => { stderr += String(text); }},
   });
   return {code, stdout, stderr};
-}
-
-async function spawnView(args, cwd = project) {
-  const child = spawn(process.execPath, [CLI_ENTRY, 'view', ...args], {cwd, stdio: ['ignore', 'pipe', 'pipe']});
-  let stdout = '', stderr = '';
-  child.stdout.on('data', chunk => { stdout += chunk; });
-  child.stderr.on('data', chunk => { stderr += chunk; });
-  return {child, stdout: () => stdout, stderr: () => stderr};
-}
-
-async function waitForUrl(spawned) {
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(`命令行未输出 URL：${spawned.stderr()}`)), 15_000);
-    const check = () => {
-      const match = /http:\/\/127\.0\.0\.1:\d+/u.exec(spawned.stdout());
-      if (match) { clearTimeout(timer); resolve(match[0]); }
-    };
-    spawned.child.stdout.on('data', check);
-    spawned.child.once('exit', code => {
-      if (code !== null && !/http:\/\/127\.0\.0\.1:\d+/u.test(spawned.stdout())) {
-        clearTimeout(timer);
-        reject(new Error(`命令行提前退出：${code} ${spawned.stderr()}`));
-      }
-    });
-    check();
-  });
 }
 
 async function packIsolated(t, projectDir, faceFile = path.join(projectDir, '卡面.yaml')) {
@@ -273,7 +240,8 @@ test('解包-校验-1：非世界树酒馆卡、哈希篡改与非法路径注�
     error => error instanceof UnpackError
       && error.code === 'unpack.非世界树卡'
       && error.message.includes('世界树·迁移')
-      && error.message.includes('skills/ygg-migrate/'),
+      && error.message.includes('groundgrounder/yggdrasill-skills')
+      && error.message.includes('ygg-migrate'),
   );
   await assert.rejects(() => fs.access(outOrdinary), {code: 'ENOENT'});
 
@@ -418,11 +386,12 @@ test('解包-闭环-2：三国演义 PNG（含外观主题与封面）解包、�
   const checkRes = await checkWorldbook(path.join(outDir, '世界书'));
   assert.equal(checkRes.errors.length, 0, JSON.stringify(checkRes.errors));
 
-  // theme-tool.mjs validate 0 错误
-  const themeExec = await execFileAsync(process.execPath, [THEME_TOOL, 'validate', outDir, '--json'], {cwd: project});
-  const themeReport = JSON.parse(themeExec.stdout);
-  assert.equal(themeReport.ok, true, JSON.stringify(themeReport));
-  assert.equal(themeReport.errors.length, 0);
+  // adapter/themes.mjs 校验还原的主题配置与样式 0 错误
+  const unpackedThemeYaml = parseYaml(await fs.readFile(path.join(outDir, '外观/主题.yaml'), 'utf8'));
+  const unpackedThemeCss = await fs.readFile(path.join(outDir, '外观/样式.css'), 'utf8');
+  const validatedTheme = validateThemeEntry({...unpackedThemeYaml, css: unpackedThemeCss});
+  assert.equal(validatedTheme.id, 'sanguo-scroll');
+  assert.equal(validateThemeCss(unpackedThemeCss).ok, true);
 
   // 重打且世界书哈希与 bundle.themes 完全等价
   const repacked = await packIsolated(t, outDir);
@@ -526,7 +495,7 @@ test('解包-护栏-1：--force 保留无关文件、非空拒绝、祖先目录
   }
 });
 
-test('视图-只读卡-1：createCardMemFs 纯内存支持 check / loadViewData / previewContext / whatIf', async t => {
+test('只读卡-内存挂载：createCardMemFs 纯内存支持 check / compileWorldbook / previewContext / whatIf', async t => {
   const packed = await packIsolated(t, WUGANG_DIR);
   const inspected = await inspectCard(packed.cardFile);
   const mem = createCardMemFs(inspected.bundle.files);
@@ -543,10 +512,6 @@ test('视图-只读卡-1：createCardMemFs 纯内存支持 check / loadViewData 
   const checkRes = await checkWorldbook('/项目/世界书', {fs: mem.fs, path: mem.path});
   assert.equal(checkRes.errors.length, 0, JSON.stringify(checkRes.errors));
 
-  const viewData = await loadViewData('/项目/世界书', {fs: mem.fs, path: mem.path});
-  assert.equal(viewData.元数据.计数.事件, 13);
-  assert.equal(viewData.元数据.计数.角色组, 4);
-
   const ctx = await previewContext('/项目/世界书', {
     fs: mem.fs,
     path: mem.path,
@@ -556,124 +521,11 @@ test('视图-只读卡-1：createCardMemFs 纯内存支持 check / loadViewData 
   });
   assert.ok(ctx.汇总.总字符 > 0);
 
-  const proj = await loadProject('/项目/世界书', {fs: mem.fs, path: mem.path});
+  const proj = await compileWorldbook('/项目/世界书', {fs: mem.fs, path: mem.path});
+  assert.equal(proj.catalog.events.length, 13);
+  assert.equal(proj.catalog.groups.length, 4);
   const ifRes = whatIf(proj.catalog, proj.decl, {方案: '码头少年', issues: proj.issues});
   assert.ok(Array.isArray(ifRes.没发生));
-});
-
-test('视图-只读卡-2：ygg view 位置参数（JSON/PNG）与 --card 只读打开、7 个写端点 403 与参数互斥', async t => {
-  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'ygg-view-card-'));
-  t.after(() => fs.rm(tmpDir, {recursive: true, force: true}));
-
-  const packedWugang = await packIsolated(t, WUGANG_DIR);
-  const wugangJson = path.join(tmpDir, 'wugang.json');
-  await fs.copyFile(packedWugang.cardFile, wugangJson);
-
-  const packedSanguo = await packIsolated(t, SANGUO_DIR);
-  const sanguoCardObj = JSON.parse(await fs.readFile(packedSanguo.cardFile, 'utf8'));
-  const sanguoPng = path.join(tmpDir, 'sanguo.png');
-  await fs.writeFile(sanguoPng, buildTestPng([
-    makeTextChunk('iTXt', 'ccv3', cardToBase64(sanguoCardObj), {compressed: true}),
-  ]));
-
-  // 1. startViewServer({card: sanguoPng}) 验证全部读端点 200 与 7 个写端点 403
-  const app = await startViewServer({card: sanguoPng, port: 0});
-  t.after(() => app.close());
-  assert.equal(app.readOnly, true);
-  assert.equal(app.mode, 'card');
-  assert.equal(app.storage, null);
-
-  const htmlRes = await fetch(`${app.url}/`);
-  assert.equal(htmlRes.status, 200);
-  assert.match(await htmlRes.text(), /世界树/u);
-
-  const dataRes = await fetch(`${app.url}/api/data`);
-  assert.equal(dataRes.status, 200);
-  const data = await dataRes.json();
-  assert.equal(data.服务.只读, true);
-  assert.equal(data.服务.模式, 'card');
-  assert.equal(data.服务.来源文件, 'sanguo.png');
-  assert.equal(data.服务.存储, null);
-  assert.equal(data.服务.卡信息.名称, '三国演义·第一至三回');
-  assert.equal(data.服务.卡信息.卡ID, 'yggdrasill.sanguo-yanyi.ch01-03');
-  assert.equal(data.服务.卡信息.主题数, 1);
-  assert.equal(data.元数据.计数.事件, 150);
-  assert.equal(data.元数据.计数.角色组, 37);
-  assert.deepEqual(data.review, {revision: '', value: {notes: {}, layout: {}}});
-
-  const treeRes = await fetch(`${app.url}/api/tree.md`);
-  assert.equal(treeRes.status, 200);
-  assert.match(await treeRes.text(), /桃园结义/u);
-  const treeDl = await fetch(`${app.url}/api/tree.md?download=1`);
-  assert.equal(treeDl.status, 200);
-  assert.match(treeDl.headers.get('content-disposition') ?? '', /event-tree\.md/u);
-
-  const post = (route, body) => fetch(`${app.url}${route}`, {
-    method: 'POST',
-    headers: {'Content-Type': 'application/json', 'X-Review-Token': app.token},
-    body: JSON.stringify(body),
-  });
-
-  const ifRes = await post('/api/if', {});
-  assert.equal(ifRes.status, 200);
-  const ifJson = await ifRes.json();
-  assert.ok(Array.isArray(ifJson.没发生));
-
-  const ctxRes = await post('/api/context', {方案: '榜前长叹', 地点: '涿县', 在场: ['刘备', '张飞']});
-  assert.equal(ctxRes.status, 200);
-  const ctxJson = await ctxRes.json();
-  assert.ok(ctxJson.汇总.总字符 > 0);
-
-  // 全部 7 个写/编辑端点一律返回 HTTP 403
-  const blockedRoutes = [
-    '/api/preview',
-    '/api/save',
-    '/api/review',
-    '/api/event/create/preview',
-    '/api/position/preview',
-    '/api/yaml/parse',
-    '/api/yaml/format',
-  ];
-  for (const route of blockedRoutes) {
-    const res = await post(route, {});
-    assert.equal(res.status, 403, `${route} 应返回 403`);
-    const payload = await res.json();
-    assert.match(payload.error, /只读成品卡模式不支持编辑或保存/u, route);
-  }
-
-  // 2. 真实子进程测试：位置参数 JSON、位置参数 PNG、--card 参数（均零磁盘写入）
-  const beforeEntries = (await fs.readdir(tmpDir)).sort();
-  for (const [label, viewArgs, expectedEvents] of [
-    ['位置参数 JSON', [wugangJson, '--port', '0'], 13],
-    ['位置参数 PNG', [sanguoPng, '--port', '0'], 150],
-    ['--card JSON', ['--card', wugangJson, '--port', '0'], 13],
-  ]) {
-    const spawned = await spawnView(viewArgs, project);
-    t.after(() => { if (!spawned.child.killed) spawned.child.kill('SIGTERM'); });
-    const url = await waitForUrl(spawned);
-    const outText = spawned.stdout();
-    assert.match(outText, /模式：只读成品卡/u, label);
-    assert.match(outText, /ygg unpack/u, label);
-    const resp = await fetch(`${url}/api/data`);
-    assert.equal(resp.status, 200, label);
-    const body = await resp.json();
-    assert.equal(body.服务.只读, true, label);
-    assert.equal(body.元数据.计数.事件, expectedEvents, label);
-    spawned.child.kill('SIGTERM');
-    await once(spawned.child, 'exit');
-  }
-  assert.deepEqual((await fs.readdir(tmpDir)).sort(), beforeEntries, '只读成品卡模式不应在卡所在目录写入任何文件');
-
-  // 3. 参数互斥校验
-  assert.throws(() => parseViewArgs(['--card', wugangJson, '--storage', '/tmp/s']), /view|storage|只读/u);
-  assert.throws(() => parseViewArgs(['--card', wugangJson, '--worldbook', '世界书']), /不能同时传入/u);
-  assert.throws(() => parseViewArgs([wugangJson, '--card', wugangJson]), /不能同时传入/u);
-
-  const posWithStorage = await spawnView([wugangJson, '--storage', path.join(tmpDir, 'forbidden-storage'), '--port', '0'], project);
-  const [posStorageCode] = await once(posWithStorage.child, 'exit');
-  assert.equal(posStorageCode, 1);
-  assert.match(posWithStorage.stderr(), /view\.参数/u);
-  assert.match(posWithStorage.stderr(), /--storage/u);
   void silentIo;
   void buildFaceYaml;
 });

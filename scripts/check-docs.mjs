@@ -109,11 +109,10 @@ function stripGlossaryUnusedColumn(line) {
 export async function checkDocs(root = DEFAULT_ROOT) {
   const absRoot = path.resolve(root);
   const candidates = [];
-  for (const single of ['README.md', 'view/README.md', 'presets/README.md', 'app/README.md']) {
+  for (const single of ['README.md', 'presets/README.md', 'client/README.md']) {
     if (await isRegularFile(path.join(absRoot, single))) candidates.push(single);
   }
   candidates.push(...await walkMarkdown(absRoot, 'docs'));
-  candidates.push(...await walkMarkdown(absRoot, 'skills'));
   const files = [...new Set(candidates)].sort(compareCodePoint);
 
   const fileTexts = new Map();

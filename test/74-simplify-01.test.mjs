@@ -1,12 +1,9 @@
-import {execFile, spawn} from 'node:child_process';
-import {once} from 'node:events';
-import os from 'node:os';
+import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {test, assert, fs, path, project, fixture, write, createTempPackRepo} from './helpers.mjs';
 import {runCli} from '../cli/ygg.mjs';
 import {parsePackArgs} from '../cli/pack.mjs';
 import {packCard, PackError} from '../adapter/pack.mjs';
-import {slugifyHeading} from '../scripts/check-docs.mjs';
 
 const execFileAsync = promisify(execFile);
 const cliEntry = path.join(project, 'cli', 'ygg.mjs');
@@ -30,106 +27,11 @@ async function spawnNode(script, args, cwd = project) {
   }
 }
 
-async function collectMarkdownFiles(dir) {
-  const files = [];
-  for (const entry of await fs.readdir(dir, {withFileTypes: true})) {
-    const full = path.join(dir, entry.name);
-    if (entry.isDirectory()) files.push(...await collectMarkdownFiles(full));
-    else if (entry.isFile() && entry.name.endsWith('.md')) files.push(full);
-  }
-  return files.sort();
-}
-
-function extractHeadings(markdown) {
-  const anchors = new Set();
-  const seen = new Map();
-  let inFence = false;
-  for (const line of markdown.split(/\r?\n/u)) {
-    if (/^\s*(?:```|~~~)/u.test(line)) { inFence = !inFence; continue; }
-    if (inFence) continue;
-    const match = line.match(/^#{1,6}\s+(.+?)\s*$/u);
-    if (!match) continue;
-    const base = slugifyHeading(match[1].replace(/\s+#+\s*$/u, ''));
-    let count = seen.get(base) ?? 0;
-    let slug = count === 0 ? base : `${base}-${count}`;
-    while (anchors.has(slug)) { count += 1; slug = `${base}-${count}`; }
-    seen.set(base, count + 1);
-    anchors.add(slug);
-  }
-  return anchors;
-}
-
-test('SIMPLIFY-01-A1：移除 .omp、启用 .agents/skills 软链，且 12 个 ygg-* skill 独立复制到 /tmp 仍零断链', async t => {
+test('SIMPLIFY-01-A1：移除 .omp 与已迁出 .agents/skills，且公开文档零专有加载词', async () => {
   await assert.rejects(fs.lstat(path.join(project, '.omp')), {code: 'ENOENT'});
+  await assert.rejects(fs.lstat(path.join(project, '.agents', 'skills')), {code: 'ENOENT'});
 
-  const agentsSkills = path.join(project, '.agents', 'skills');
-  const linkStat = await fs.lstat(agentsSkills);
-  assert.equal(linkStat.isSymbolicLink(), true);
-  assert.equal(await fs.readlink(agentsSkills), '../skills');
-
-  const listed = (await fs.readdir(agentsSkills)).sort();
-  const expectedSkills = [
-    'ygg-edit', 'ygg-entries', 'ygg-foundation', 'ygg-guide', 'ygg-migrate',
-    'ygg-pack', 'ygg-playtest', 'ygg-profile', 'ygg-read', 'ygg-scenes', 'ygg-skeleton', 'ygg-theme',
-  ];
-  for (const name of ['README.md', 'shared', ...expectedSkills]) {
-    assert.ok(listed.includes(name), `缺少 ${name}`);
-  }
-
-  for (const skillName of expectedSkills) {
-    const srcSkillDir = path.join(project, 'skills', skillName);
-    const mdFiles = await collectMarkdownFiles(srcSkillDir);
-    assert.ok(mdFiles.some(file => path.basename(file) === 'SKILL.md'), `${skillName} 缺少 SKILL.md`);
-
-    const isolatedRoot = await fs.mkdtemp(path.join(os.tmpdir(), `ygg-skill-${skillName}-`));
-    t.after(() => fs.rm(isolatedRoot, {recursive: true, force: true}));
-    const isolatedSkillDir = path.join(isolatedRoot, skillName);
-    await fs.cp(srcSkillDir, isolatedSkillDir, {recursive: true});
-
-    for (const isolatedFile of await collectMarkdownFiles(isolatedSkillDir)) {
-      const text = await fs.readFile(isolatedFile, 'utf8');
-      assert.doesNotMatch(text, /\.\.\//u, `${skillName}/${path.relative(isolatedSkillDir, isolatedFile)} 不得包含 ../`);
-      const stripped = text.replace(/`[^`]*`/gu, '');
-      for (const match of stripped.matchAll(/!?\[[^\]]*\]\(([^)\r\n]+)\)/gu)) {
-        const rawTarget = match[1].trim().replace(/^<(.+)>$/u, '$1');
-        if (!rawTarget || /^(?:https?:|mailto:)/iu.test(rawTarget)) continue;
-        const [relFile, anchor] = rawTarget.split('#');
-        const targetAbs = relFile ? path.resolve(path.dirname(isolatedFile), relFile) : isolatedFile;
-        const relToSkill = path.relative(isolatedSkillDir, targetAbs);
-        assert.ok(!relToSkill.startsWith('..') && !path.isAbsolute(relToSkill), `${skillName} 链接越出本目录：${rawTarget}`);
-        const stat = await fs.stat(targetAbs);
-        assert.ok(stat.isFile(), `${skillName} 目标不存在：${rawTarget}`);
-        if (anchor && targetAbs.endsWith('.md')) {
-          const headings = extractHeadings(await fs.readFile(targetAbs, 'utf8'));
-          assert.ok(headings.has(decodeURIComponent(anchor)), `${skillName} 失效锚点：${rawTarget}`);
-        }
-      }
-    }
-
-    if (skillName === 'ygg-migrate') {
-      const isolatedScript = path.join(isolatedSkillDir, 'scripts', 'unpack-card.mjs');
-      const helpRun = await spawnNode(isolatedScript, ['--help'], isolatedRoot);
-      assert.equal(helpRun.code, 0, `独立复制的 ygg-migrate 脚本 --help 失败：${helpRun.stderr}`);
-      assert.match(helpRun.stdout, /用法：node unpack-card\.mjs/u);
-    }
-
-    if (skillName === 'ygg-playtest') {
-      const isolatedScript = path.join(isolatedSkillDir, 'scripts', 'mount-card.mjs');
-      const helpRun = await spawnNode(isolatedScript, ['--help'], isolatedRoot);
-      assert.equal(helpRun.code, 0, `独立复制的 ygg-playtest 脚本 --help 失败：${helpRun.stderr}`);
-      assert.match(helpRun.stdout, /用法：node mount-card\.mjs/u);
-    }
-
-    if (skillName === 'ygg-theme') {
-      const isolatedScript = path.join(isolatedSkillDir, 'scripts', 'theme-tool.mjs');
-      const helpRun = await spawnNode(isolatedScript, ['--help'], isolatedRoot);
-      assert.equal(helpRun.code, 0, `独立复制的 ygg-theme 脚本 --help 失败：${helpRun.stderr}`);
-      assert.match(helpRun.stdout, /用法：node theme-tool\.mjs/u);
-    }
-  }
-
-  for (const rel of ['README.md', 'docs/作者指南.md', 'skills/README.md',
-    ...expectedSkills.map(name => `skills/${name}/SKILL.md`)]) {
+  for (const rel of ['README.md', 'docs/作者指南.md']) {
     const content = await fs.readFile(path.join(project, rel), 'utf8');
     assert.doesNotMatch(content, /(?:^|[^a-zA-Z])omp(?:[^a-zA-Z]|$)/u, `${rel} 仍含 omp`);
     assert.doesNotMatch(content, /skills\.customDirectories|skill:\/\/|\.omp\/skills/u, `${rel} 仍含专有加载词`);
@@ -254,60 +156,6 @@ test('YG-OPEN-01-A1：卡面按方案字段、逐方案干跑与 alternate_greet
   await rejectFace('命令标签.yaml', {...base, 按方案: {码头少年: {开场白: '前<命令>后'}}}, /不得包含 <命令>/u);
   await rejectFace('干跑失败.yaml', {...base, 按方案: {码头少年: {开场命令: [{写场景: {在场: {白棠: '是'}}}]}}},
     /方案“码头少年”开场命令执行存在/u);
-});
-
-test('SIMPLIFY-01-A3：ygg view 支持位置参数与仓库示例自动回退系统临时目录，显式仓库内 --storage 仍拒绝', async t => {
-  const forbiddenReviewDir = path.join(project, 'examples', '三国演义', '作者资料', '审阅器');
-  await assert.rejects(fs.access(forbiddenReviewDir), {code: 'ENOENT'});
-
-  const child = spawn(process.execPath, [cliEntry, 'view', 'examples/三国演义/世界书', '--port', '0'], {
-    cwd: project,
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  t.after(() => { if (!child.killed) child.kill('SIGTERM'); });
-
-  let stdout = '', stderr = '';
-  child.stdout.on('data', chunk => { stdout += chunk; });
-  child.stderr.on('data', chunk => { stderr += chunk; });
-
-  const url = await new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(`ygg view 启动超时：${stderr}`)), 15_000);
-    const check = () => {
-      const match = /http:\/\/127\.0\.0\.1:\d+/u.exec(stdout);
-      if (match) { clearTimeout(timer); resolve(match[0]); }
-    };
-    child.stdout.on('data', check);
-    child.once('exit', code => {
-      if (code !== null && !/http:\/\/127\.0\.0\.1:\d+/u.test(stdout)) {
-        clearTimeout(timer);
-        reject(new Error(`ygg view 提前退出(${code})：${stderr}`));
-      }
-    });
-  });
-
-  assert.match(stdout, /临时审阅目录（仓库内示例不写入仓库）/u);
-  const storageMatch = /存储：([^\r\n]+)/u.exec(stdout);
-  assert.ok(storageMatch, `未输出存储路径：${stdout}`);
-  const tempStorage = storageMatch[1].trim();
-  const relToTmp = path.relative(os.tmpdir(), tempStorage);
-  assert.ok(!relToTmp.startsWith('..') && !path.isAbsolute(relToTmp), `存储应位于 os.tmpdir()：${tempStorage}`);
-  await assert.rejects(fs.access(tempStorage), {code: 'ENOENT'}, '启动时不得提前在磁盘创建临时审阅目录');
-  await assert.rejects(fs.access(forbiddenReviewDir), {code: 'ENOENT'}, '仓库内不得新建审阅目录');
-
-  const pageRes = await fetch(url);
-  assert.equal(pageRes.status, 200);
-  const dataRes = await fetch(`${url}/api/data`);
-  assert.equal(dataRes.status, 200);
-  assert.equal((await dataRes.json()).元数据.计数.事件, 150);
-
-  child.kill('SIGTERM');
-  await once(child, 'exit');
-
-  const explicitRejected = await spawnNode(cliEntry, [
-    'view', 'examples/三国演义/世界书', '--storage', 'examples/三国演义/作者资料/审阅器', '--port', '0',
-  ], project);
-  assert.equal(explicitRejected.code, 1);
-  assert.match(explicitRejected.stderr, /实现仓库/u);
 });
 
 test('SIMPLIFY-01-A4：node-url-shim 已清除「原型」字样且 presets 口径为可选开箱预设', async () => {

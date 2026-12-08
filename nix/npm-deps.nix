@@ -35,6 +35,4 @@ let
 in
 {
   root = fromLock "ygg-npm-deps" ../package-lock.json "sha256-K3Tq5AnW9jQvBX67npAXrnMfGGD5x+i48DQfEUgOpZs=";
-  studioUi = fromLock "ygg-studio-ui-npm-deps" ../studio-ui/package-lock.json "sha256-SFW3TrhFYikjKDoTYP9xD9NqbLoV550EsghfdiKVoRw=";
-  app = fromLock "ygg-studio-app-npm-deps" ../app/package-lock.json "sha256-1icALTw6gyTz01OCMlwX9tFLGbGjFSyiH2pO7PDaKys=";
 }

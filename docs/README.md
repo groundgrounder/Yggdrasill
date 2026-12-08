@@ -1,6 +1,6 @@
 # 世界树文档
 
-本目录是世界树唯一的规范正本。第零章概述世界树作为确定性世界状态引擎与活世界书规范的定位与现状；第一至第五章讲世界书结构、角色、事件、状态协议与防剧透路由机制；第六章讲 SillyTavern 兼容导出与适配层。参考逐项列出字段与取值，写作规范规定作者怎样书写，术语是各部分共用的附录。若希望直接用 AI Agent 零酒馆开玩，可直接查阅 [`skills/ygg-play/SKILL.md`](../skills/ygg-play/SKILL.md) 与 [`ygg play` 命令参考](参考/命令.md#play)。
+本目录是世界树唯一的规范正本。第零章概述世界树作为 AI 小说工作台、确定性世界状态引擎与活世界书规范的定位与现状；第一至第五章讲世界书结构、角色、事件、状态协议与防剧透路由机制；第六章讲 SillyTavern 兼容导出与适配层（可选小特性）。参考逐项列出字段与取值，写作规范规定作者怎样书写，术语是各部分共用的附录。官方 AI Agent Skills 独立维护于 [`groundgrounder/yggdrasill-skills`](https://github.com/groundgrounder/yggdrasill-skills)；若希望直接用 AI Agent 零酒馆开玩，可直接查阅 [`ygg-play` 说明](https://github.com/groundgrounder/yggdrasill-skills/blob/main/skills/ygg-play/SKILL.md) 与 [`ygg play` 命令参考](参考/命令.md#play)。
 
 | 文件 | 内容 | 读者 |
 |---|---|---|
@@ -14,12 +14,12 @@
 | [写作规范](写作规范.md) | 作者怎样书写世界书 | 创作者 |
 | [作者指南](作者指南.md) | 从零用 AI 协作制作与维护世界书的实战教程（起步、搭建骨架、补写正文、试玩验收与后续维护） | 创作者 |
 | [术语](术语.md) | 各部分所用的术语与统一用语 | 所有人 |
-| [作者视图](../view/README.md) | `ygg view` 的启动、视图、编辑与备份边界 | 创作者、审阅者 |
+| [客户端底座](../client/README.md) | Flutter + Rust / QuickJS 全平台工作台底座说明与本地自检命令 | 开发者、创作者 |
 
 ## 推荐阅读路径
 
-- 玩家 / AI Agent 直接游玩：从[交互式游玩 skill（`ygg-play`）](../skills/ygg-play/SKILL.md)与 [`ygg play` 命令参考](参考/命令.md#play)开始，了解零预设热生长沙盒、挂载世界树项目/成品卡、快转普通酒馆卡与导出续章。
-- 创作者与世界书作者：从[作者指南](作者指南.md)与[写作规范](写作规范.md)开始，命令行与工具边界查[参考：命令](参考/命令.md)，[第一章](01-世界书.md)与各参考表按需查阅；配合 `skills/` 的分层作者 skill 与[`工具与检查`](../skills/shared/工具与检查.md)使用。
+- 玩家 / AI Agent 直接游玩：从[交互式游玩 skill（`ygg-play`）](https://github.com/groundgrounder/yggdrasill-skills/blob/main/skills/ygg-play/SKILL.md)与 [`ygg play` 命令参考](参考/命令.md#play)开始，了解零预设热生长沙盒、挂载世界树项目/成品卡、快转普通酒馆卡与导出续章。
+- 创作者与世界书作者：从[作者指南](作者指南.md)与[写作规范](写作规范.md)开始，命令行与工具边界查[参考：命令](参考/命令.md)，[第一章](01-世界书.md)与各参考表按需查阅；配合独立仓库 [`groundgrounder/yggdrasill-skills`](https://github.com/groundgrounder/yggdrasill-skills) 的官方 Skills 与[`工具与检查`](https://github.com/groundgrounder/yggdrasill-skills/blob/main/skills/shared/工具与检查.md)使用。
 - 想理解原理或参与开发：依序读[第零章](00-概述.md)至第五章；涉及 SillyTavern 兼容导出与适配层再看[第六章](06-酒馆适配.md)；术语与统一用语随时查[术语](术语.md)。
 
 ## 参考
@@ -30,7 +30,7 @@
 - [协议](参考/协议.md)：本局骨架、事件有效状态、命令、封卷、排斥检查与抽样
 - [路由](参考/路由.md)：上下文、输出的字段、审计、运行参数与包裹标签
 - [检查规则](参考/检查规则.md)：检查器的规则名，以及命令行、协议与适配层的错误码
-- [命令](参考/命令.md)：十四个 `ygg` 命令、打包/解包机制、按级编辑清单与当前工具边界
+- [命令](参考/命令.md)：十三个 `ygg` 命令、打包/解包机制、按级编辑清单与当前工具边界
 
 ## 后续示例
 
