@@ -26,3 +26,4 @@ export {TreeExportError, summarizeQuotes, exportEventTreeMarkdown} from './tree-
 export {ContextError, previewContextCore, TEMPLATE_NAMES} from './context-preview-core.mjs';
 export {StatusError, inspectProjectStatusCore} from './project-status-core.mjs';
 export * from './play.mjs';
+export * from './novel.mjs';

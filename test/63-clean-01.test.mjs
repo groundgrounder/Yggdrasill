@@ -245,10 +245,10 @@ test('清理-01-A5：概述两个命令清单一致，docs 相对链接全部有
   const overview = await fs.readFile(path.join(project, 'docs/00-概述.md'), 'utf8');
   const lines = overview.split('\n');
   const first = lines.find(line => line.includes('命令行工具 `ygg`'));
-  const second = lines.find(line => line.includes('已交付十三个命令行子命令'));
+  const second = lines.find(line => line.includes('已交付十四个命令行子命令'));
   assert.ok(first && second);
-  for (const line of [first, second]) assert.equal([...line.matchAll(/`[a-z]+`/gu)].filter(match => match[0] !== '`ygg`').length, 13);
-  for (const command of ['check', 'trace', 'if', 'preview', 'context', 'tree', 'status', 'init', 'pack', 'unpack', 'format', 'migrate', 'play']) {
+  for (const line of [first, second]) assert.equal([...line.matchAll(/`[a-z]+`/gu)].filter(match => match[0] !== '`ygg`').length, 14);
+  for (const command of ['check', 'trace', 'if', 'preview', 'context', 'tree', 'status', 'init', 'pack', 'unpack', 'format', 'migrate', 'play', 'novel']) {
     assert.ok(first.includes(`\`${command}\``), command);
     assert.ok(second.includes(`\`${command}\``), command);
   }

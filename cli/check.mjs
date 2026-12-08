@@ -16,6 +16,7 @@ export const USAGE = CHECK_USAGE
   + '      ygg pack [项目目录] [--face <卡面文件>] [--prepare-only] [--compatible <64位指纹>]...\n'
   + '      ygg unpack <角色卡文件> -o <输出目录> [--force] [--json]\n'
   + '      ygg play <子动作> [--help]\n'
+  + '      ygg novel <子动作> [--help]\n'
   + '      ygg [--help | -h] [--version | -v]\n';
 
 export async function runCheck(args, {cwd = process.cwd(), stdout = process.stdout, stderr = process.stderr,

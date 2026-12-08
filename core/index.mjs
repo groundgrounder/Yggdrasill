@@ -19,3 +19,4 @@ export {createRouter, route, renderContext, DEFAULT_TAGS, loadRouter} from './ro
 export {TreeExportError, summarizeQuotes, exportEventTreeMarkdown} from './tree-export.mjs';
 export {ContextError, previewContext} from './context-preview.mjs';
 export {inspectProjectStatus, StatusError} from './project-status.mjs';
+export * from './novel.mjs';

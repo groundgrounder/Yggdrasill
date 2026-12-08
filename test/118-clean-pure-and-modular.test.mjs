@@ -85,6 +85,11 @@ test('纯 JS 内核静态扫描、零 alias 打包与完整 core/pure.mjs 内存
     'core/migrate-core.mjs',
     'core/context-preview-core.mjs',
     'core/project-status-core.mjs',
+    'core/novel-format.mjs',
+    'core/novel-engine.mjs',
+    'core/novel-sync.mjs',
+    'core/novel-export.mjs',
+    'core/novel.mjs',
     'core/pure.mjs',
   ];
   for (const rel of pureFiles) {
@@ -193,6 +198,14 @@ test('core/play 与 cli/play 模块化体积护栏及零 node:* 约束', async (
   const cliPlayFiles = ['cli/play.mjs', ...(await listMjsFiles(path.join(repo, 'cli/play'), repo))];
   assert.ok(cliPlayFiles.length >= 4, 'cli/play/ 应拆分为多个内聚子模块');
   for (const rel of cliPlayFiles) {
+    const source = await fs.readFile(path.join(repo, rel), 'utf8');
+    const lines = source.split('\n').length;
+    assert.ok(lines <= 450, `${rel} 行数超限：${lines} > 450`);
+  }
+
+  const cliNovelFiles = ['cli/novel.mjs', ...(await listMjsFiles(path.join(repo, 'cli/novel'), repo))];
+  assert.ok(cliNovelFiles.length >= 4, 'cli/novel/ 应拆分为多个内聚子模块');
+  for (const rel of cliNovelFiles) {
     const source = await fs.readFile(path.join(repo, rel), 'utf8');
     const lines = source.split('\n').length;
     assert.ok(lines <= 450, `${rel} 行数超限：${lines} > 450`);

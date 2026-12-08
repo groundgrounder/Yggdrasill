@@ -30,7 +30,17 @@
 
 游玩中随时可调整文风、查看零剧透角色面板、无损撤销回退，或运行 `ygg play export` 把整局经历与新生长的角色、地点、事件一键固化为新的标准世界书项目；详见 [`ygg-play` 说明](https://github.com/groundgrounder/yggdrasill-skills/blob/main/skills/ygg-play/SKILL.md)与 [`ygg play` 命令参考](docs/参考/命令.md#play)。
 
-### 2. 世界构筑与创作校验
+### 2. 长篇小说写作（与 `ygg play` 平权）
+
+在任意世界书项目中，直接通过 `ygg novel` 维护开放纯文本的 `<项目目录>/小说/` 目录（与 `世界书/` 平级、打包酒馆卡时零污染）：
+
+- `ygg novel init` / `new` / `branch` / `list`：按文件系统自然数字序组织卷、章、多场景与平行番外支线；
+- `ygg novel context` / `check`：按章节 YAML Frontmatter 封卷路由（剥离锚点后未来事件、过滤非 POV 私密信息），并执行 5 类确定性防吃书快检与无剧透深度审校提示词生成；
+- `ygg novel sync-prompt` / `sync-apply`：章末提炼新角色、新条目与动态事件并经 `checkWorldbookCore` 复检 0 错误后回写 `世界书/`；
+- `ygg novel play` ⇄ `ygg novel adapt`：从小说任意一章一键拉起真实 `ygg play` 试戏存档，或将游玩楼层改编为带 `来源存档` 溯源的标准章节 `.md`；
+- `ygg novel export`：一键导出剥离作者注释的 Markdown、TXT 或零外部依赖合规 EPUB 3；详见[参考：小说](docs/参考/小说.md)与 [`ygg novel` 命令参考](docs/参考/命令.md#novel)。
+
+### 3. 世界构筑与创作校验
 
 配合官方世界构筑 Skills，无需手写大量 YAML 即可为原创世界或改编长篇搭建并校验确定性世界书：
 
@@ -53,11 +63,11 @@ nix profile add github:groundgrounder/Yggdrasill
 
 详细实战步骤见[作者指南](docs/作者指南.md)。
 
-### 3. 全平台客户端工作台（`client/`）
+### 4. 全平台客户端工作台（`client/`）
 
 主仓 `client/` 提供基于 **Flutter + Rust / QuickJS** 的全平台客户端底座，原样嵌入 `core/pure.mjs` 内核，无需重写双份引擎。本地构建与自检方法见 [`client/README.md`](client/README.md)。
 
-### 4. SillyTavern 兼容导出（可选小特性）
+### 5. SillyTavern 兼容导出（可选小特性）
 
 如需把世界书导出为可在 SillyTavern 离线游玩的增强角色卡（不含酒馆原生世界书，不污染全局列表，支持零外链声明式外观主题与卡内进度合流导出），可在克隆本仓库并执行 `npm ci` 后（或通过 Nix 安装）运行 `ygg pack <项目目录>`；已有世界树成品卡（JSON / PNG）可用 `ygg unpack <角色卡文件> -o <输出目录>` 纯静态还原为本地项目。
 
@@ -75,7 +85,7 @@ nix profile add github:groundgrounder/Yggdrasill
 
 > 以下为**规划中**里程碑，不代表当前已发布功能。
 
-- **阶段 2 · 小说写作引擎与 CLI 四层平权**：在主仓下沉零 `node:*` 纯 JS 写作内核（`core/novel*`）与 `ygg novel` CLI，定型人类/Git/App/Agent 友好的 `小说/` 目录格式，补齐 POV 无剧透上下文路由、确定性防吃书快检、章末事实提炼回写世界书与「从某章开局试戏 ⇄ 游玩转章」双向通道，并在 [`groundgrounder/yggdrasill-skills`](https://github.com/groundgrounder/yggdrasill-skills) 同步发布单入口 `ygg-novel`（`v0.2.0`）。
+- **阶段 2B · 补齐官方小说写作 Skill（`ygg-novel`）**：在 [`groundgrounder/yggdrasill-skills`](https://github.com/groundgrounder/yggdrasill-skills) 依托主仓已落地的 `core/novel*` 与 `ygg novel` CLI，发布单入口 `ygg-novel` 与 `ygg-play` 写作双向衔接（`v0.2.0`）。
 - **阶段 3 · 客户端内置 Tool-Calling Agent 与造梦工作台重塑**：在 `client/` 构建期锁版打包 `yggdrasill-skills`，落地基于 Rust 的双轨内置 Tool-Calling Agent（按需渐进式加载 Skill、原生 QuickJS 引擎工具调用、改文件前自动轮次快照一键回退），让普通用户在桌面端与移动端填好 API Key 即可零命令行使用全套造梦与写作能力。
 - **阶段 4 · 全平台回归联调与 `v1.0.0` 正式发版**：完成 Android 与 Linux / macOS / Windows 桌面四端联调签收，正式发布 `Yggdrasill v1.0.0`。
 
@@ -84,6 +94,7 @@ nix profile add github:groundgrounder/Yggdrasill
 | 你想做什么 | 推荐阅读 |
 |---|---|
 | 安装官方 Agent Skills（全套或按板块） | [`groundgrounder/yggdrasill-skills`](https://github.com/groundgrounder/yggdrasill-skills) |
+| 长篇小说写作与多格式导出 | [参考：小说](docs/参考/小说.md) / [`ygg novel` 命令参考](docs/参考/命令.md#novel) |
 | 沉浸游玩与热生长沙盒 | [`ygg-play` 说明](https://github.com/groundgrounder/yggdrasill-skills/blob/main/skills/ygg-play/SKILL.md) / [`ygg play` 命令参考](docs/参考/命令.md#play) |
 | 构筑与校验世界书 | [作者指南](docs/作者指南.md) / [写作规范](docs/写作规范.md) |
 | 阅读规范正本与字段参考 | [规范正本](docs/README.md) / [参考：命令](docs/参考/命令.md) |
@@ -94,9 +105,9 @@ nix profile add github:groundgrounder/Yggdrasill
 
 ```text
 Yggdrasill/
-├── core/              # 内核：协议、条件求值、路由、if 推演、游玩与热生长（core/play*）及零 node:* 入口 core/pure.mjs
+├── core/              # 内核：协议、条件求值、路由、if 推演、游玩（core/play*）、写作（core/novel*）及零 node:* 入口 core/pure.mjs
 ├── checker/           # 静态检查与抽样检查器（含零 node:* 纯逻辑 checker/core.mjs）
-├── cli/               # 命令行入口（ygg.mjs，13 个全英文参数子命令与 cli/play/ 子模块）
+├── cli/               # 命令行入口（ygg.mjs，14 个全英文参数子命令与 cli/play/、cli/novel/ 子模块）
 ├── client/            # v1.0.0 全平台原生客户端（Flutter + Rust / QuickJS）
 ├── adapter/           # SillyTavern 兼容适配运行时（可选小特性）、打包/解包与冒烟脚本
 ├── presets/           # SillyTavern 兼容出口配套补全预设（可选开箱预设）
