@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../../bridge/ygg_bridge.dart';
 import '../../l10n/app_localizations.dart';
 import '../../models/play_models.dart';
+import '../../theme/ygg_icons.dart';
 import '../../theme/ygg_tokens.dart';
 
 /// 外部 `.jsonl` 聊天记录合流弹窗：选择文件 → 预览提取结果与补丁列表 → 确认应用。
@@ -146,7 +147,7 @@ class _CanonizeChatDialogState extends State<CanonizeChatDialog> {
               const SizedBox(height: YggSpacing.md),
               OutlinedButton.icon(
                 onPressed: _busy ? null : _pickFile,
-                icon: const Icon(Icons.upload_file_outlined, size: 18),
+                icon: const Icon(YggIcons.importFile, size: 16),
                 label: Text(_fileName ?? l10n.canonizePickFileAction),
               ),
               const SizedBox(height: YggSpacing.md),

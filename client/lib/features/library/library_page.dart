@@ -6,6 +6,8 @@ import 'package:flutter/services.dart';
 
 import '../../bridge/ygg_bridge.dart';
 import '../../l10n/app_localizations.dart';
+import '../../theme/ygg_brand_mark.dart';
+import '../../theme/ygg_icons.dart';
 import '../../theme/ygg_tokens.dart';
 import '../../theme/ygg_widgets.dart';
 import '../../utils/filename_utils.dart';
@@ -318,21 +320,10 @@ class _LibraryPageState extends State<LibraryPage> {
         title: Row(
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
-            Container(
-              width: 30,
-              height: 30,
-              decoration: BoxDecoration(
-                color: tokens.accentForestSoft,
-                borderRadius: BorderRadius.circular(YggRadii.sm),
-                border: Border.all(
-                  color: tokens.accentForest.withValues(alpha: 0.28),
-                ),
-              ),
-              child: Icon(
-                Icons.park_outlined,
-                size: 18,
-                color: tokens.accentForest,
-              ),
+            const YggBrandMark(
+              key: Key('library-brand-mark'),
+              size: 30,
+              borderRadius: 8,
             ),
             const SizedBox(width: YggSpacing.sm + 2),
             Flexible(
@@ -361,21 +352,22 @@ class _LibraryPageState extends State<LibraryPage> {
             tooltip: isDark ? l10n.themeSwitchToLight : l10n.themeSwitchToDark,
             onPressed: widget.onToggleTheme,
             icon: Icon(
-              isDark ? Icons.wb_sunny_outlined : Icons.dark_mode_outlined,
-              color: tokens.accentForest,
+              isDark ? YggIcons.sun : YggIcons.moon,
+              size: 19,
+              color: tokens.inkPrimary,
             ),
           ),
           IconButton(
             key: const Key('library-settings-button'),
             tooltip: l10n.libraryActionSettings,
             onPressed: _openSettings,
-            icon: const Icon(Icons.tune_rounded),
+            icon: const Icon(YggIcons.settings, size: 19),
           ),
           SizedBox(width: isCompact ? YggSpacing.xs : YggSpacing.sm),
         ],
       ),
       body: _loading
-          ? Center(child: CircularProgressIndicator(color: tokens.accentForest))
+          ? Center(child: CircularProgressIndicator(color: tokens.accentPrimary))
           : _error != null
           ? Center(
               child: Padding(
@@ -425,18 +417,15 @@ class _LibraryPageState extends State<LibraryPage> {
                                 FilledButton.icon(
                                   key: const Key('library-new-world-button'),
                                   onPressed: _showCreateSandboxDialog,
-                                  icon: const Icon(
-                                    Icons.auto_stories_outlined,
-                                    size: 17,
-                                  ),
+                                  icon: const Icon(YggIcons.sparkles, size: 16),
                                   label: Text(l10n.libraryActionNewWorld),
                                 ),
                                 OutlinedButton.icon(
                                   key: const Key('library-import-button'),
                                   onPressed: _importWorldFile,
                                   icon: const Icon(
-                                    Icons.file_open_outlined,
-                                    size: 17,
+                                    YggIcons.importFile,
+                                    size: 16,
                                   ),
                                   label: Text(l10n.libraryActionImport),
                                 ),
@@ -460,9 +449,9 @@ class _LibraryPageState extends State<LibraryPage> {
                             mainAxisSize: MainAxisSize.min,
                             children: <Widget>[
                               Icon(
-                                Icons.menu_book_outlined,
-                                size: 36,
-                                color: tokens.accentAmber,
+                                YggIcons.bookOpen,
+                                size: 34,
+                                color: tokens.inkSecondary,
                               ),
                               const SizedBox(height: YggSpacing.md),
                               Text(
@@ -479,7 +468,7 @@ class _LibraryPageState extends State<LibraryPage> {
                               OutlinedButton.icon(
                                 key: const Key('library-restore-bundled-button'),
                                 onPressed: _restoreBundledWorld,
-                                icon: const Icon(Icons.auto_stories_outlined),
+                                icon: const Icon(YggIcons.bookOpen, size: 16),
                                 label: Text(l10n.libraryRestoreBundled),
                               ),
                             ],
@@ -759,7 +748,6 @@ class _WorldShelfCard extends StatelessWidget {
           padding: const EdgeInsets.all(YggSpacing.sm + 4),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(YggRadii.lg),
-            border: Border.all(color: tokens.borderSubtle),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -830,8 +818,8 @@ class _WorldShelfCard extends StatelessWidget {
                       height: 28,
                       child: Center(
                         child: Icon(
-                          Icons.more_vert_rounded,
-                          size: 18,
+                          YggIcons.more,
+                          size: 17,
                           color: tokens.inkSecondary,
                         ),
                       ),
@@ -846,12 +834,8 @@ class _WorldShelfCard extends StatelessWidget {
                 children: <Widget>[
                   YggPill(
                     label: sourceLabel,
-                    foreground: world.sourceType == 'bundled'
-                        ? tokens.accentAmber
-                        : tokens.accentForest,
-                    background: world.sourceType == 'bundled'
-                        ? tokens.accentAmberSoft
-                        : tokens.accentForestSoft,
+                    foreground: tokens.inkSecondary,
+                    background: tokens.surfaceSubtle,
                   ),
                   YggPill(
                     label: l10n.libraryFloorCount(world.currentFloor),
@@ -861,20 +845,20 @@ class _WorldShelfCard extends StatelessWidget {
                   ),
                   if (world.novelChapterCount > 0)
                     YggPill(
-                      icon: Icons.edit_note_rounded,
+                      icon: YggIcons.edit,
                       label: l10n.libraryNovelChapterBadge(
                         world.novelChapterCount,
                       ),
-                      foreground: tokens.accentForest,
-                      background: tokens.accentForestSoft,
+                      foreground: tokens.inkSecondary,
+                      background: tokens.surfaceSubtle,
                     ),
                   if (world.pendingGrowthCount > 0)
                     YggPill(
                       label: l10n.libraryPendingGrowthBadge(
                         world.pendingGrowthCount,
                       ),
-                      foreground: tokens.accentAmber,
-                      background: tokens.accentAmberSoft,
+                      foreground: tokens.semanticWarning,
+                      background: tokens.semanticWarningSoft,
                     ),
                 ],
               ),

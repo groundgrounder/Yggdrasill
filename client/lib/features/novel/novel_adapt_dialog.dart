@@ -252,7 +252,7 @@ class _NovelPlayAdaptDialogState extends State<NovelPlayAdaptDialog> {
                   child: Padding(
                     padding: const EdgeInsets.all(YggSpacing.md),
                     child: CircularProgressIndicator(
-                      color: tokens.accentForest,
+                      color: tokens.accentPrimary,
                     ),
                   ),
                 )
@@ -339,7 +339,7 @@ class _NovelPlayAdaptDialogState extends State<NovelPlayAdaptDialog> {
                           height: 14,
                           child: CircularProgressIndicator(
                             strokeWidth: 2,
-                            color: tokens.accentForest,
+                            color: tokens.accentPrimary,
                           ),
                         )
                       : const Icon(Icons.view_agenda_outlined, size: 16),
@@ -350,7 +350,7 @@ class _NovelPlayAdaptDialogState extends State<NovelPlayAdaptDialog> {
                   Text(
                     l10n.novelAdaptPlanSectionTitle,
                     style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                      color: tokens.accentForest,
+                      color: tokens.inkPrimary,
                     ),
                   ),
                   const SizedBox(height: YggSpacing.xs + 2),
@@ -366,12 +366,12 @@ class _NovelPlayAdaptDialogState extends State<NovelPlayAdaptDialog> {
                           padding: const EdgeInsets.all(10),
                           decoration: BoxDecoration(
                             color: _selectedSectionIdx == sec.index
-                                ? tokens.accentForestSoft
+                                ? tokens.accentPrimarySoft
                                 : tokens.surfaceSubtle,
                             borderRadius: BorderRadius.circular(YggRadii.md),
                             border: Border.all(
                               color: _selectedSectionIdx == sec.index
-                                  ? tokens.accentForest
+                                  ? tokens.accentPrimary
                                   : tokens.borderSubtle,
                             ),
                           ),
@@ -420,14 +420,14 @@ class _NovelPlayAdaptDialogState extends State<NovelPlayAdaptDialog> {
                               height: 14,
                               child: CircularProgressIndicator(
                                 strokeWidth: 2,
-                                color: tokens.accentForest,
+                                color: tokens.accentPrimary,
                               ),
                             ),
                             const SizedBox(width: 8),
                             Text(
                               l10n.novelAdaptGenerating,
                               style: Theme.of(context).textTheme.labelMedium
-                                  ?.copyWith(color: tokens.accentForest),
+                                  ?.copyWith(color: tokens.inkPrimary),
                             ),
                           ],
                         ),

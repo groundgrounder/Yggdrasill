@@ -2,8 +2,12 @@ import 'package:flutter/material.dart';
 
 import '../../bridge/ygg_bridge.dart';
 import '../../l10n/app_localizations.dart';
+import '../../theme/ygg_brand_mark.dart';
+import '../../theme/ygg_controls.dart';
+import '../../theme/ygg_icons.dart';
 import '../../theme/ygg_tokens.dart';
 import '../../theme/ygg_widgets.dart';
+import '../../widgets/desktop_title_bar.dart';
 import '../bootstrap/bootstrap_page.dart';
 
 /// 模型连接、双模型分离、阅读外观与引擎诊断设置页。
@@ -160,42 +164,93 @@ class _SettingsPageState extends State<SettingsPage> {
     final l10n = AppLocalizations.of(context)!;
     final tokens = context.yggTokens;
 
-    return Scaffold(
-      backgroundColor: tokens.canvas,
-      appBar: AppBar(
-        title: Text(l10n.settingsTitle),
-        actions: <Widget>[
-          Padding(
-            padding: const EdgeInsets.only(right: YggSpacing.md),
-            child: FilledButton(
-              key: const Key('settings-save-button'),
-              onPressed: _saving ? null : _saveSettings,
-              child: Text(l10n.commonSave),
-            ),
-          ),
-        ],
-      ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(YggSpacing.md),
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 720),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: <Widget>[
-                _buildPrimaryModelCard(context, l10n, tokens),
-                const SizedBox(height: YggSpacing.md),
-                _buildAdvancedCard(context, l10n, tokens),
-                const SizedBox(height: YggSpacing.md),
-                _buildReadingAppearanceCard(context, l10n, tokens),
-                const SizedBox(height: YggSpacing.md),
-                _buildDiagnosticsCard(context, l10n, tokens),
-                const SizedBox(height: YggSpacing.xl),
-              ],
-            ),
+    final isMac = Theme.of(context).platform == TargetPlatform.macOS;
+    final bodyContent = SingleChildScrollView(
+      padding: const EdgeInsets.all(YggSpacing.md),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 720),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              _buildPrimaryModelCard(context, l10n, tokens),
+              const SizedBox(height: YggSpacing.md),
+              _buildAdvancedCard(context, l10n, tokens),
+              const SizedBox(height: YggSpacing.md),
+              _buildReadingAppearanceCard(context, l10n, tokens),
+              const SizedBox(height: YggSpacing.md),
+              _buildDiagnosticsCard(context, l10n, tokens),
+              const SizedBox(height: YggSpacing.md),
+              _buildAboutCard(context, l10n, tokens),
+              const SizedBox(height: YggSpacing.xl),
+            ],
           ),
         ),
       ),
+    );
+
+    return Scaffold(
+      backgroundColor: tokens.canvas,
+      appBar: isMac
+          ? null
+          : AppBar(
+              title: Text(l10n.settingsTitle),
+              actions: <Widget>[
+                Padding(
+                  padding: const EdgeInsets.only(right: YggSpacing.md),
+                  child: FilledButton(
+                    key: const Key('settings-save-button'),
+                    onPressed: _saving ? null : _saveSettings,
+                    child: Text(l10n.commonSave),
+                  ),
+                ),
+              ],
+            ),
+      body: isMac
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                DesktopTitleBar(
+                  leading: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      if (Navigator.of(context).canPop()) ...<Widget>[
+                        YggChromeIconButton(
+                          icon: YggIcons.chevronLeft,
+                          tooltip: l10n.commonCancel,
+                          onPressed: () => Navigator.of(context).maybePop(),
+                        ),
+                        const SizedBox(width: 4),
+                      ],
+                      Text(
+                        l10n.settingsTitle,
+                        style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                  trailing: FilledButton(
+                    key: const Key('settings-save-button'),
+                    style: FilledButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 5,
+                      ),
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    onPressed: _saving ? null : _saveSettings,
+                    child: Text(
+                      l10n.commonSave,
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                  ),
+                ),
+                Expanded(child: bodyContent),
+              ],
+            )
+          : bodyContent,
     );
   }
 
@@ -227,13 +282,13 @@ class _SettingsPageState extends State<SettingsPage> {
                       height: 14,
                       child: CircularProgressIndicator(
                         strokeWidth: 2,
-                        color: tokens.accentForest,
+                        color: tokens.accentPrimary,
                       ),
                     )
                   : Icon(
-                      Icons.wifi_tethering_rounded,
-                      size: 16,
-                      color: tokens.accentForest,
+                      YggIcons.refresh,
+                      size: 15,
+                      color: tokens.inkSecondary,
                     ),
               label: Text(
                 _testingConnection
@@ -292,13 +347,13 @@ class _SettingsPageState extends State<SettingsPage> {
               padding: const EdgeInsets.all(YggSpacing.sm + 4),
               decoration: BoxDecoration(
                 color: _testResult!.ok
-                    ? tokens.accentForestSoft
+                    ? tokens.accentPrimarySoft
                     : tokens.semanticError.withValues(alpha: 0.1),
                 borderRadius: BorderRadius.circular(YggRadii.md),
                 border: Border.all(
                   color:
                       (_testResult!.ok
-                              ? tokens.accentForest
+                              ? tokens.borderStrong
                               : tokens.semanticError)
                           .withValues(alpha: 0.35),
                 ),
@@ -312,7 +367,7 @@ class _SettingsPageState extends State<SettingsPage> {
                     : l10n.settingsTestFailed(_testResult!.error ?? ''),
                 style: Theme.of(context).textTheme.bodySmall?.copyWith(
                   color: _testResult!.ok
-                      ? tokens.accentForest
+                      ? tokens.inkPrimary
                       : tokens.semanticError,
                   fontWeight: FontWeight.w500,
                 ),
@@ -506,26 +561,26 @@ class _SettingsPageState extends State<SettingsPage> {
             style: Theme.of(context).textTheme.labelMedium,
           ),
           const SizedBox(height: YggSpacing.sm),
-          SegmentedButton<String>(
-            segments: <ButtonSegment<String>>[
-              ButtonSegment<String>(
-                value: 'light',
-                label: Text(l10n.themeLabelLight),
-              ),
-              ButtonSegment<String>(
-                value: 'dark',
-                label: Text(l10n.themeLabelDark),
-              ),
-              ButtonSegment<String>(
-                value: 'system',
-                label: Text(l10n.themeLabelSystem),
-              ),
-            ],
-            selected: <String>{_themeModeValue},
-            onSelectionChanged: (Set<String> next) {
-              setState(() => _themeModeValue = next.first);
+          YggSegmentedControl<String>(
+            value: _themeModeValue,
+            onChanged: (String next) {
+              setState(() => _themeModeValue = next);
               widget.onSettingsUpdated(_buildSettings());
             },
+            options: <YggSegmentedOption<String>>[
+              YggSegmentedOption<String>(
+                value: 'light',
+                label: l10n.themeLabelLight,
+              ),
+              YggSegmentedOption<String>(
+                value: 'dark',
+                label: l10n.themeLabelDark,
+              ),
+              YggSegmentedOption<String>(
+                value: 'system',
+                label: l10n.themeLabelSystem,
+              ),
+            ],
           ),
           const SizedBox(height: YggSpacing.md),
           Text(
@@ -563,7 +618,6 @@ class _SettingsPageState extends State<SettingsPage> {
             decoration: BoxDecoration(
               color: tokens.surfaceElevated,
               borderRadius: BorderRadius.circular(YggRadii.md),
-              border: Border.all(color: tokens.borderSubtle),
             ),
             child: Text(l10n.settingsReadingPreviewText, style: previewStyle),
           ),
@@ -602,12 +656,66 @@ class _SettingsPageState extends State<SettingsPage> {
             );
           },
           icon: Icon(
-            Icons.monitor_heart_outlined,
+            YggIcons.diagnostics,
             size: 16,
-            color: tokens.accentForest,
+            color: tokens.inkSecondary,
           ),
           label: Text(l10n.settingsOpenDiagnostics),
         ),
+      ),
+    );
+  }
+
+  Widget _buildAboutCard(
+    BuildContext context,
+    AppLocalizations l10n,
+    YggThemeTokens tokens,
+  ) {
+    return YggCard(
+      padding: const EdgeInsets.all(YggSpacing.lg),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Text(
+            l10n.settingsSectionAbout,
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+          const SizedBox(height: YggSpacing.md),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              const YggBrandMark(
+                key: Key('settings-about-brand-mark'),
+                size: 44,
+                borderRadius: 11,
+              ),
+              const SizedBox(width: YggSpacing.md),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      l10n.appTitle,
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      l10n.aboutTagline,
+                      style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                        color: tokens.inkSecondary,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      l10n.aboutLicenseNotice,
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }

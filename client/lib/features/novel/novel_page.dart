@@ -9,6 +9,8 @@ import '../../bridge/ygg_bridge.dart';
 import '../../l10n/app_localizations.dart';
 import '../../models/novel_models.dart';
 import '../../models/play_models.dart';
+import '../../theme/ygg_controls.dart';
+import '../../theme/ygg_icons.dart';
 import '../../theme/ygg_tokens.dart';
 import '../../theme/ygg_widgets.dart';
 import '../../utils/filename_utils.dart';
@@ -71,11 +73,11 @@ class NovelPageController {
   }
 }
 
-/// NovelWriter 写作态主界面：
-/// - 章节树与 What-If 平行番外抽屉（移动端左侧滑出，宽屏并排常驻）；
-/// - 顶部锚点绑定胶囊条（分支/世界线 · 时间锚点 · POV 视点）；
+/// 小说写作态主界面：
+/// - 故事线与章节目录抽屉（移动端左侧滑出，宽屏并排常驻）；
+/// - 顶部锚点绑定胶囊条（故事线 · 时间锚点 · 视角）；
 /// - 暖纸亮 / 深炭暗舒适排版编辑器（编辑 / 阅读预览双切、字数统计、防抖自动保存）；
-/// - 写作工具条：POV 零剧透流式续写、防吃书校对、世界参考（只读）、导出成书（MD / EPUB 3 / TXT）。
+/// - 写作工具条：按视角续写、防吃书校对、世界参考（只读）、导出成书（MD / EPUB 3 / TXT）。
 class NovelPage extends StatefulWidget {
   const NovelPage({
     super.key,
@@ -921,111 +923,123 @@ class _NovelPageState extends State<NovelPage> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final tokens = context.yggTokens;
-    final width = MediaQuery.sizeOf(context).width;
-    final isWide = width >= 860;
     final ws = _workspace;
     final activeChapter = _activeChapter;
 
-    return Scaffold(
-      key: _scaffoldKey,
-      backgroundColor: tokens.canvas,
-      drawer: (!isWide && ws != null)
-          ? Drawer(width: 304, child: _buildDrawerContent())
-          : null,
-      appBar: widget.embeddedInIde
-          ? null
-          : AppBar(
-              titleSpacing: 0,
-              leading: (!isWide && ws != null)
-                  ? IconButton(
-                      key: const Key('novel-open-drawer-button'),
-                      tooltip: l10n.novelDrawerTooltip,
-                      onPressed: () => _scaffoldKey.currentState?.openDrawer(),
-                      icon: const Icon(Icons.menu_book_outlined),
-                    )
-                  : null,
-              title: Row(
-                children: <Widget>[
-                  Expanded(
-                    child: Text(
-                      ws?.bookTitle ?? l10n.novelTitleFallback,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
-                  ),
-                  if (widget.modeSwitcher != null) ...<Widget>[
-                    const SizedBox(width: YggSpacing.xs),
-                    widget.modeSwitcher!,
-                  ],
-                ],
-              ),
-              actions: <Widget>[
-                if (activeChapter != null)
-                  IconButton(
-                    key: const Key('novel-toggle-preview-button'),
-                    tooltip: _previewMode
-                        ? l10n.novelModeEdit
-                        : l10n.novelModePreview,
-                    onPressed: () =>
-                        setState(() => _previewMode = !_previewMode),
-                    icon: Icon(
-                      _previewMode
-                          ? Icons.edit_outlined
-                          : Icons.chrome_reader_mode_outlined,
-                      color: _previewMode
-                          ? tokens.accentForest
-                          : tokens.inkPrimary,
-                    ),
-                  ),
-                if (Navigator.of(context).canPop())
-                  IconButton(
-                    key: const Key('novel-back-to-library-button'),
-                    tooltip: l10n.libraryTitle,
-                    onPressed: () => Navigator.of(context).maybePop(),
-                    icon: const Icon(Icons.home_outlined, size: 20),
-                  ),
-              ],
-            ),
-      body: _loading
-          ? Center(child: CircularProgressIndicator(color: tokens.accentForest))
-          : _error != null
-          ? Center(
-              child: Padding(
-                padding: const EdgeInsets.all(YggSpacing.lg),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: <Widget>[
-                    Text(
-                      _error!,
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: tokens.semanticError,
+    return LayoutBuilder(
+      builder: (BuildContext ctx, BoxConstraints constraints) {
+        final isWide = constraints.maxWidth >= 820;
+
+        return Scaffold(
+          key: _scaffoldKey,
+          backgroundColor: tokens.canvas,
+          drawer: (!isWide && ws != null)
+              ? Drawer(width: 304, child: _buildDrawerContent())
+              : null,
+          appBar: widget.embeddedInIde
+              ? null
+              : AppBar(
+                  titleSpacing: 0,
+                  leading: (!isWide && ws != null)
+                      ? IconButton(
+                          key: const Key('novel-open-drawer-button'),
+                          tooltip: l10n.novelDrawerTooltip,
+                          onPressed: () =>
+                              _scaffoldKey.currentState?.openDrawer(),
+                          icon: const Icon(YggIcons.bookOpen, size: 19),
+                        )
+                      : null,
+                  title: Row(
+                    children: <Widget>[
+                      Expanded(
+                        child: Text(
+                          ws?.bookTitle ?? l10n.novelTitleFallback,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
                       ),
+                      if (widget.modeSwitcher != null) ...<Widget>[
+                        const SizedBox(width: YggSpacing.xs),
+                        widget.modeSwitcher!,
+                      ],
+                    ],
+                  ),
+                  actions: <Widget>[
+                    if (activeChapter != null)
+                      IconButton(
+                        key: const Key('novel-toggle-preview-button'),
+                        tooltip: _previewMode
+                            ? l10n.novelModeEdit
+                            : l10n.novelModePreview,
+                        onPressed: () =>
+                            setState(() => _previewMode = !_previewMode),
+                        icon: Icon(
+                          _previewMode ? YggIcons.edit : YggIcons.preview,
+                          size: 18,
+                          color: _previewMode
+                              ? tokens.accentPrimary
+                              : tokens.inkPrimary,
+                        ),
+                      ),
+                    if (Navigator.of(context).canPop())
+                      IconButton(
+                        key: const Key('novel-back-to-library-button'),
+                        tooltip: l10n.libraryTitle,
+                        onPressed: () => Navigator.of(context).maybePop(),
+                        icon: const Icon(YggIcons.home, size: 18),
+                      ),
+                  ],
+                ),
+          body: _loading
+              ? Center(
+                  child: CircularProgressIndicator(color: tokens.accentPrimary),
+                )
+              : _error != null
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(YggSpacing.lg),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        Text(
+                          _error!,
+                          style: Theme.of(context).textTheme.bodySmall
+                              ?.copyWith(color: tokens.semanticError),
+                        ),
+                        const SizedBox(height: YggSpacing.md),
+                        OutlinedButton(
+                          onPressed: _loadAll,
+                          child: Text(l10n.commonRetry),
+                        ),
+                      ],
                     ),
-                    const SizedBox(height: YggSpacing.md),
-                    OutlinedButton(
-                      onPressed: _loadAll,
-                      child: Text(l10n.commonRetry),
+                  ),
+                )
+              : Row(
+                  children: <Widget>[
+                    if (isWide && ws != null) ...<Widget>[
+                      SizedBox(width: 268, child: _buildDrawerContent()),
+                      VerticalDivider(width: 1, color: tokens.borderSubtle),
+                    ],
+                    Expanded(
+                      child: activeChapter == null
+                          ? _buildEmptyState(context, l10n, tokens)
+                          : _buildEditorBody(
+                              context,
+                              l10n,
+                              tokens,
+                              activeChapter,
+                              paneWide: isWide,
+                            ),
                     ),
                   ],
                 ),
-              ),
-            )
-          : Row(
-              children: <Widget>[
-                if (isWide && ws != null) ...<Widget>[
-                  SizedBox(width: 288, child: _buildDrawerContent()),
-                  VerticalDivider(width: 1, color: tokens.borderSubtle),
-                ],
-                Expanded(
-                  child: activeChapter == null
-                      ? _buildEmptyState(context, l10n, tokens)
-                      : _buildEditorBody(context, l10n, tokens, activeChapter),
-                ),
-              ],
-            ),
-      bottomNavigationBar: (!_loading && _error == null && activeChapter != null)
-          ? _buildBottomToolbar(context, l10n, tokens)
-          : null,
+          bottomNavigationBar:
+              (!_loading && _error == null && activeChapter != null)
+              ? _buildBottomToolbar(context, l10n, tokens)
+              : null,
+        );
+      },
     );
   }
 
@@ -1050,7 +1064,7 @@ class _NovelPageState extends State<NovelPage> {
             Expanded(
               child: _NovelToolButton(
                 buttonKey: const Key('novel-tool-pov-continue'),
-                icon: Icons.auto_fix_high_outlined,
+                icon: YggIcons.sparkles,
                 label: l10n.novelToolPovContinue,
                 accent: true,
                 onTap: _isStreaming ? null : _startPovContinuation,
@@ -1059,7 +1073,7 @@ class _NovelPageState extends State<NovelPage> {
             Expanded(
               child: _NovelToolButton(
                 buttonKey: const Key('novel-tool-consistency'),
-                icon: Icons.fact_check_outlined,
+                icon: YggIcons.success,
                 label: l10n.novelToolConsistency,
                 onTap: _openConsistencySheet,
               ),
@@ -1067,7 +1081,7 @@ class _NovelPageState extends State<NovelPage> {
             Expanded(
               child: _NovelToolButton(
                 buttonKey: const Key('novel-tool-world-ref'),
-                icon: Icons.menu_book_outlined,
+                icon: YggIcons.bookOpen,
                 label: l10n.novelToolWorldRef,
                 onTap: _openWorldRefSheet,
               ),
@@ -1075,7 +1089,7 @@ class _NovelPageState extends State<NovelPage> {
             Expanded(
               child: _NovelToolButton(
                 buttonKey: const Key('novel-tool-export'),
-                icon: Icons.download_outlined,
+                icon: YggIcons.exportFile,
                 label: l10n.novelToolExport,
                 onTap: _openExportDialog,
               ),
@@ -1100,9 +1114,9 @@ class _NovelPageState extends State<NovelPage> {
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
               Icon(
-                Icons.history_edu_outlined,
-                size: 40,
-                color: tokens.accentForest,
+                YggIcons.novel,
+                size: 38,
+                color: tokens.inkSecondary,
               ),
               const SizedBox(height: YggSpacing.md),
               Text(
@@ -1147,17 +1161,15 @@ class _NovelPageState extends State<NovelPage> {
     BuildContext context,
     AppLocalizations l10n,
     YggThemeTokens tokens,
-    NovelChapterMetaModel chapter,
-  ) {
+    NovelChapterMetaModel chapter, {
+    required bool paneWide,
+  }) {
     final branch = chapter.branchId == 'main'
         ? null
         : _workspace?.branchById(chapter.branchId);
-    final branchLabel = branch != null
+    final storylineLabel = branch != null
         ? branch.title
-        : ((chapter.anchor.worldlineId != null &&
-                  chapter.anchor.worldlineId!.trim().isNotEmpty)
-              ? chapter.anchor.worldlineId!
-              : l10n.stateLabelWorldlineDefault);
+        : l10n.novelStorylineDefault;
     final timeLabel = (chapter.anchor.anchorTime?.isNotEmpty ?? false)
         ? chapter.anchor.anchorTime!
         : l10n.novelAnchorTimeUnset;
@@ -1166,89 +1178,108 @@ class _NovelPageState extends State<NovelPage> {
 
     return Column(
       children: <Widget>[
-        // 锚点绑定胶囊条
-        InkWell(
+        // 锚点绑定与写作控制条（在自由分屏窗格中同时承载编辑/预览分段与导出按钮，窄窗格零溢出）
+        Container(
           key: const Key('novel-anchor-bar'),
-          onTap: _openAnchorSheet,
-          child: Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(
-              horizontal: YggSpacing.md,
-              vertical: 8,
-            ),
-            decoration: BoxDecoration(
-              color: tokens.surfaceElevated,
-              border: Border(bottom: BorderSide(color: tokens.borderSubtle)),
-            ),
-            child: Row(
-              children: <Widget>[
-                if (widget.embeddedInIde &&
-                    MediaQuery.sizeOf(context).width < 860 &&
-                    _workspace != null) ...<Widget>[
-                  IconButton(
-                    key: const Key('novel-open-drawer-button'),
-                    tooltip: l10n.novelDrawerTooltip,
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints(
-                      minWidth: 28,
-                      minHeight: 28,
-                    ),
-                    iconSize: 18,
-                    onPressed: () => _scaffoldKey.currentState?.openDrawer(),
-                    icon: Icon(
-                      Icons.menu_book_outlined,
-                      color: tokens.inkSecondary,
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                ],
-                Expanded(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          decoration: BoxDecoration(
+            color: tokens.surfaceElevated,
+            border: Border(bottom: BorderSide(color: tokens.borderSubtle)),
+          ),
+          child: Row(
+            children: <Widget>[
+              if (widget.embeddedInIde && !paneWide && _workspace != null) ...<Widget>[
+                YggChromeIconButton(
+                  key: const Key('novel-open-drawer-button'),
+                  tooltip: l10n.novelDrawerTooltip,
+                  size: 26,
+                  iconSize: 15,
+                  onPressed: () => _scaffoldKey.currentState?.openDrawer(),
+                  icon: YggIcons.bookOpen,
+                ),
+                const SizedBox(width: 6),
+              ],
+              Expanded(
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(YggRadii.sm),
+                  onTap: _openAnchorSheet,
                   child: SingleChildScrollView(
                     scrollDirection: Axis.horizontal,
                     child: Row(
                       children: <Widget>[
                         YggPill(
-                          icon: branch != null
-                              ? Icons.alt_route_rounded
-                              : Icons.park_outlined,
-                          label: branchLabel,
-                          foreground: branch != null
-                              ? tokens.accentAmber
-                              : tokens.accentForest,
-                          background: branch != null
-                              ? tokens.accentAmberSoft
-                              : tokens.accentForestSoft,
+                          icon: YggIcons.whatIf,
+                          label: storylineLabel,
+                          foreground: tokens.inkPrimary,
+                          background: tokens.surfaceSubtle,
                         ),
                         const SizedBox(width: 6),
                         YggPill(
-                          icon: Icons.schedule_outlined,
+                          icon: YggIcons.clock,
                           label: timeLabel,
                           foreground: tokens.inkPrimary,
                           background: tokens.surfaceSubtle,
-                          borderColor: tokens.borderSubtle,
                         ),
                         const SizedBox(width: 6),
                         YggPill(
-                          icon: Icons.visibility_outlined,
+                          icon: YggIcons.preview,
                           label: povLabel,
-                          foreground: tokens.accentForest,
-                          background: tokens.accentForestSoft,
+                          foreground: tokens.inkPrimary,
+                          background: tokens.surfaceSubtle,
                         ),
                       ],
                     ),
                   ),
                 ),
+              ),
+              const SizedBox(width: 6),
+              if (widget.embeddedInIde) ...<Widget>[
+                YggSegmentedControl<bool>(
+                  key: const Key('ide-novel-toggle-preview-btn'),
+                  compact: true,
+                  value: _previewMode,
+                  onChanged: (bool v) {
+                    setState(() => _previewMode = v);
+                    _emitHeaderState();
+                  },
+                  options: <YggSegmentedOption<bool>>[
+                    YggSegmentedOption<bool>(
+                      value: false,
+                      label: l10n.novelModeEdit,
+                    ),
+                    YggSegmentedOption<bool>(
+                      value: true,
+                      label: l10n.novelModePreview,
+                    ),
+                  ],
+                ),
                 const SizedBox(width: 4),
-                Tooltip(
-                  message: l10n.novelAnchorEditTooltip,
-                  child: Icon(
-                    Icons.tune_rounded,
-                    size: 17,
-                    color: tokens.inkSecondary,
+                YggChromeIconButton(
+                  key: const Key('ide-novel-export-btn'),
+                  tooltip: l10n.ideNovelExportShort,
+                  size: 26,
+                  iconSize: 14.5,
+                  onPressed: _openExportDialog,
+                  icon: YggIcons.exportFile,
+                ),
+              ] else
+                InkWell(
+                  borderRadius: BorderRadius.circular(YggRadii.sm),
+                  onTap: _openAnchorSheet,
+                  child: Tooltip(
+                    message: l10n.novelAnchorEditTooltip,
+                    child: Padding(
+                      padding: const EdgeInsets.all(4),
+                      child: Icon(
+                        YggIcons.sliders,
+                        size: 16,
+                        color: tokens.inkSecondary,
+                      ),
+                    ),
                   ),
                 ),
-              ],
-            ),
+            ],
           ),
         ),
         // 专注编辑 / 阅读预览主舞台
@@ -1268,8 +1299,10 @@ class _NovelPageState extends State<NovelPage> {
                 children: <Widget>[
                   if (_showModelPrompt) ...<Widget>[
                     YggCard(
-                      backgroundColor: tokens.accentAmberSoft,
-                      borderColor: tokens.accentAmber.withValues(alpha: 0.35),
+                      backgroundColor: tokens.semanticWarningSoft,
+                      borderColor: tokens.semanticWarning.withValues(
+                        alpha: 0.35,
+                      ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: <Widget>[
@@ -1285,7 +1318,7 @@ class _NovelPageState extends State<NovelPage> {
                           const SizedBox(height: YggSpacing.sm),
                           FilledButton.icon(
                             onPressed: _openSettings,
-                            icon: const Icon(Icons.tune_rounded, size: 16),
+                            icon: const Icon(YggIcons.sliders, size: 15),
                             label: Text(l10n.playGoConfigureModel),
                           ),
                         ],
@@ -1339,12 +1372,9 @@ class _NovelPageState extends State<NovelPage> {
                         child: YggPill(
                           label: _statusLabel(l10n, chapter.status),
                           foreground: chapter.status == 'final'
-                              ? tokens.accentForest
+                              ? tokens.inkPrimary
                               : tokens.inkSecondary,
-                          background: chapter.status == 'final'
-                              ? tokens.accentForestSoft
-                              : tokens.surfaceSubtle,
-                          borderColor: tokens.borderSubtle,
+                          background: tokens.surfaceSubtle,
                         ),
                       ),
                       Text(
@@ -1357,7 +1387,7 @@ class _NovelPageState extends State<NovelPage> {
                             : l10n.novelSaveStatusSaved,
                         style: Theme.of(context).textTheme.labelSmall?.copyWith(
                           color: _isSaving
-                              ? tokens.accentAmber
+                              ? tokens.inkSecondary
                               : tokens.inkTertiary,
                         ),
                       ),
@@ -1368,8 +1398,8 @@ class _NovelPageState extends State<NovelPage> {
                             chapter.sourceFromFloor!,
                             chapter.sourceToFloor!,
                           ),
-                          foreground: tokens.accentAmber,
-                          background: tokens.accentAmberSoft,
+                          foreground: tokens.inkSecondary,
+                          background: tokens.surfaceSubtle,
                         ),
                     ],
                   ),
@@ -1385,7 +1415,7 @@ class _NovelPageState extends State<NovelPage> {
                         borderRadius: BorderRadius.circular(YggRadii.md),
                         border: Border(
                           left: BorderSide(
-                            color: tokens.accentForest,
+                            color: tokens.borderStrong,
                             width: 2.5,
                           ),
                         ),
@@ -1438,9 +1468,7 @@ class _NovelPageState extends State<NovelPage> {
             decoration: BoxDecoration(
               color: tokens.surfaceElevated,
               borderRadius: BorderRadius.circular(YggRadii.lg),
-              border: Border.all(
-                color: tokens.accentForest.withValues(alpha: 0.45),
-              ),
+              border: Border.all(color: tokens.borderStrong),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1449,9 +1477,9 @@ class _NovelPageState extends State<NovelPage> {
                 Row(
                   children: <Widget>[
                     Icon(
-                      Icons.auto_fix_high_outlined,
+                      YggIcons.sparkles,
                       size: 16,
-                      color: tokens.accentForest,
+                      color: tokens.inkPrimary,
                     ),
                     const SizedBox(width: 6),
                     Expanded(
@@ -1462,7 +1490,7 @@ class _NovelPageState extends State<NovelPage> {
                                 _streamingExcludedCount,
                               ),
                         style: Theme.of(context).textTheme.labelMedium
-                            ?.copyWith(color: tokens.accentForest),
+                            ?.copyWith(color: tokens.inkPrimary),
                       ),
                     ),
                     if (_isStreaming)
@@ -1534,7 +1562,7 @@ class _NovelToolButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.yggTokens;
-    final fg = accent ? tokens.accentForest : tokens.inkPrimary;
+    final fg = accent ? tokens.inkPrimary : tokens.inkSecondary;
     return InkWell(
       key: buttonKey,
       onTap: onTap,
@@ -1605,7 +1633,7 @@ class _NovelMarkdownPreview extends StatelessWidget {
               heading,
               style: Theme.of(
                 context,
-              ).textTheme.titleMedium?.copyWith(color: tokens.accentForest),
+              ).textTheme.titleMedium?.copyWith(color: tokens.inkPrimary),
             ),
           ),
         );
@@ -1619,7 +1647,7 @@ class _NovelMarkdownPreview extends StatelessWidget {
               color: tokens.surfaceSubtle,
               borderRadius: BorderRadius.circular(YggRadii.sm),
               border: Border(
-                left: BorderSide(color: tokens.accentForest, width: 3),
+                left: BorderSide(color: tokens.borderStrong, width: 3),
               ),
             ),
             child: Text(

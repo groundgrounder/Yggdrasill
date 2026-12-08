@@ -6,6 +6,8 @@ import 'package:flutter/services.dart';
 import '../../../bridge/ygg_bridge.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../models/ide_visual_models.dart';
+import '../../../theme/ygg_controls.dart';
+import '../../../theme/ygg_icons.dart';
 import '../../../theme/ygg_tokens.dart';
 
 /// 桌面宽屏动态上下文路由预览视图（委托 `core/context-preview-core.mjs::previewContextCore`）。
@@ -42,6 +44,7 @@ class _IdeContextPreviewPanelState extends State<IdeContextPreviewPanel> {
   bool _bookkeeping = false;
 
   bool _loading = false;
+  bool _narrowShowResults = false;
   String? _error;
   IdeContextPreviewModel? _preview;
 
@@ -90,6 +93,7 @@ class _IdeContextPreviewPanelState extends State<IdeContextPreviewPanel> {
       setState(() {
         _preview = parsed;
         _loading = false;
+        _narrowShowResults = true;
       });
     } catch (err) {
       if (!mounted) return;
@@ -102,12 +106,12 @@ class _IdeContextPreviewPanelState extends State<IdeContextPreviewPanel> {
 
   Color _sectionColor(int idx, YggThemeTokens tokens) {
     final palette = <Color>[
-      tokens.accentForest,
-      tokens.accentAmber,
-      tokens.semanticInfo,
-      tokens.semanticSuccess,
-      tokens.semanticWarning,
+      tokens.accentPrimary,
       tokens.inkSecondary,
+      tokens.semanticInfo,
+      tokens.semanticWarning,
+      tokens.inkTertiary,
+      tokens.borderStrong,
     ];
     return palette[idx % palette.length];
   }
@@ -117,222 +121,265 @@ class _IdeContextPreviewPanelState extends State<IdeContextPreviewPanel> {
     final l10n = AppLocalizations.of(context)!;
     final tokens = context.yggTokens;
 
-    return Container(
-      key: const Key('ide-vis-context-preview'),
-      color: tokens.canvas,
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
-          // 左栏模拟配置
-          Container(
-            width: 320,
-            decoration: BoxDecoration(
-              color: tokens.surfaceElevated,
-              border: Border(right: BorderSide(color: tokens.borderSubtle)),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: <Widget>[
-                Container(
-                  padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
-                  decoration: BoxDecoration(
-                    border: Border(
-                      bottom: BorderSide(color: tokens.borderSubtle),
-                    ),
-                  ),
-                  child: Text(
-                    l10n.ideVisCtxControlTitle,
-                    style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
+    Widget buildControlPanel({required bool isWide}) {
+      return Container(
+        width: isWide ? 300 : double.infinity,
+        decoration: BoxDecoration(
+          color: tokens.surfaceElevated,
+          border: isWide
+              ? Border(right: BorderSide(color: tokens.borderSubtle))
+              : null,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Container(
+              padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
+              decoration: BoxDecoration(
+                border: Border(
+                  bottom: BorderSide(color: tokens.borderSubtle),
                 ),
-                Expanded(
-                  child: ListView(
-                    padding: const EdgeInsets.all(14),
+              ),
+              child: Text(
+                l10n.ideVisCtxControlTitle,
+                style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.all(14),
+                children: <Widget>[
+                  if (widget.visuals.worldlines.isNotEmpty) ...<Widget>[
+                    _CtxLabel(text: l10n.ideVisWhatIfWorldline),
+                    const SizedBox(height: 5),
+                    DropdownButtonFormField<String>(
+                      initialValue:
+                          widget.visuals.worldlines.any(
+                            (w) => w.id == _worldline,
+                          )
+                          ? _worldline
+                          : '',
+                      isDense: true,
+                      decoration: _deco(tokens),
+                      items: <DropdownMenuItem<String>>[
+                        DropdownMenuItem<String>(
+                          value: '',
+                          child: Text(l10n.ideVisAllWorldlines),
+                        ),
+                        for (final wl in widget.visuals.worldlines)
+                          DropdownMenuItem<String>(
+                            value: wl.id,
+                            child: Text(wl.name),
+                          ),
+                      ],
+                      onChanged: (String? v) =>
+                          setState(() => _worldline = v ?? ''),
+                    ),
+                    const SizedBox(height: 12),
+                  ],
+                  if (widget.visuals.openingPlans.isNotEmpty) ...<Widget>[
+                    _CtxLabel(text: l10n.ideVisWhatIfPlan),
+                    const SizedBox(height: 5),
+                    DropdownButtonFormField<String>(
+                      initialValue: _plan,
+                      isDense: true,
+                      decoration: _deco(tokens),
+                      items: <DropdownMenuItem<String>>[
+                        DropdownMenuItem<String>(
+                          value: '',
+                          child: Text(l10n.ideVisWhatIfPlanDefault),
+                        ),
+                        for (final pl in widget.visuals.openingPlans)
+                          DropdownMenuItem<String>(
+                            value: pl.id,
+                            child: Text(pl.id),
+                          ),
+                      ],
+                      onChanged: (String? v) => setState(() => _plan = v ?? ''),
+                    ),
+                    const SizedBox(height: 12),
+                  ],
+                  _CtxLabel(text: l10n.ideVisCtxTimeAnchor),
+                  const SizedBox(height: 5),
+                  TextField(
+                    key: const Key('ide-ctx-time-input'),
+                    controller: _timeCtrl,
+                    style: Theme.of(context).textTheme.bodySmall,
+                    decoration: _deco(tokens).copyWith(
+                      hintText: l10n.ideVisCtxTimeHint,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  if (widget.visuals.locations.isNotEmpty) ...<Widget>[
+                    _CtxLabel(text: l10n.ideVisCtxLocation),
+                    const SizedBox(height: 5),
+                    DropdownButtonFormField<String>(
+                      initialValue: _location,
+                      isDense: true,
+                      decoration: _deco(tokens),
+                      items: <DropdownMenuItem<String>>[
+                        DropdownMenuItem<String>(
+                          value: '',
+                          child: Text(l10n.ideVisCtxLocationAuto),
+                        ),
+                        for (final loc in widget.visuals.locations.take(40))
+                          DropdownMenuItem<String>(
+                            value: loc.id,
+                            child: Text(loc.name),
+                          ),
+                      ],
+                      onChanged: (String? v) =>
+                          setState(() => _location = v ?? ''),
+                    ),
+                    const SizedBox(height: 12),
+                  ],
+                  if (widget.visuals.characterProfiles.isNotEmpty) ...<Widget>[
+                    _CtxLabel(
+                      text:
+                          '${l10n.ideVisCtxPresentGroups} (${_presentGroups.length})',
+                    ),
+                    const SizedBox(height: 5),
+                    Wrap(
+                      spacing: 5,
+                      runSpacing: 5,
+                      children: widget.visuals.characterProfiles
+                          .take(14)
+                          .map((g) {
+                            final sel = _presentGroups.contains(g.groupId);
+                            return FilterChip(
+                              label: Text(
+                                g.displayName,
+                                style: const TextStyle(fontSize: 11),
+                              ),
+                              selected: sel,
+                              visualDensity: VisualDensity.compact,
+                              onSelected: (bool v) {
+                                setState(() {
+                                  if (v) {
+                                    _presentGroups.add(g.groupId);
+                                  } else {
+                                    _presentGroups.remove(g.groupId);
+                                  }
+                                });
+                              },
+                            );
+                          })
+                          .toList(),
+                    ),
+                    const SizedBox(height: 12),
+                  ],
+                  _CtxLabel(text: l10n.ideVisCtxInputLabel),
+                  const SizedBox(height: 5),
+                  TextField(
+                    key: const Key('ide-ctx-message-input'),
+                    controller: _inputCtrl,
+                    minLines: 3,
+                    maxLines: 5,
+                    style: Theme.of(context).textTheme.bodySmall,
+                    decoration: _deco(tokens).copyWith(
+                      hintText: l10n.ideVisCtxInputHint,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
                     children: <Widget>[
-                      if (widget.visuals.worldlines.isNotEmpty) ...<Widget>[
-                        _CtxLabel(text: l10n.ideVisWhatIfWorldline),
-                        const SizedBox(height: 5),
-                        DropdownButtonFormField<String>(
-                          initialValue:
-                              widget.visuals.worldlines.any(
-                                (w) => w.id == _worldline,
-                              )
-                              ? _worldline
-                              : '',
-                          isDense: true,
-                          decoration: _deco(tokens),
-                          items: <DropdownMenuItem<String>>[
-                            DropdownMenuItem<String>(
-                              value: '',
-                              child: Text(l10n.ideVisAllWorldlines),
-                            ),
-                            for (final wl in widget.visuals.worldlines)
-                              DropdownMenuItem<String>(
-                                value: wl.id,
-                                child: Text(wl.name),
-                              ),
-                          ],
-                          onChanged: (String? v) =>
-                              setState(() => _worldline = v ?? ''),
-                        ),
-                        const SizedBox(height: 12),
-                      ],
-                      if (widget.visuals.openingPlans.isNotEmpty) ...<Widget>[
-                        _CtxLabel(text: l10n.ideVisWhatIfPlan),
-                        const SizedBox(height: 5),
-                        DropdownButtonFormField<String>(
-                          initialValue: _plan,
-                          isDense: true,
-                          decoration: _deco(tokens),
-                          items: <DropdownMenuItem<String>>[
-                            DropdownMenuItem<String>(
-                              value: '',
-                              child: Text(l10n.ideVisWhatIfPlanDefault),
-                            ),
-                            for (final pl in widget.visuals.openingPlans)
-                              DropdownMenuItem<String>(
-                                value: pl.id,
-                                child: Text(pl.id),
-                              ),
-                          ],
-                          onChanged: (String? v) =>
-                              setState(() => _plan = v ?? ''),
-                        ),
-                        const SizedBox(height: 12),
-                      ],
-                      _CtxLabel(text: l10n.ideVisCtxTimeAnchor),
-                      const SizedBox(height: 5),
-                      TextField(
-                        key: const Key('ide-ctx-time-input'),
-                        controller: _timeCtrl,
-                        style: Theme.of(context).textTheme.bodySmall,
-                        decoration: _deco(tokens).copyWith(
-                          hintText: l10n.ideVisCtxTimeHint,
+                      Expanded(
+                        child: Text(
+                          l10n.ideVisCtxBookkeeping,
+                          style: Theme.of(context).textTheme.bodySmall
+                              ?.copyWith(color: tokens.inkPrimary),
                         ),
                       ),
-                      const SizedBox(height: 12),
-                      if (widget.visuals.locations.isNotEmpty) ...<Widget>[
-                        _CtxLabel(text: l10n.ideVisCtxLocation),
-                        const SizedBox(height: 5),
-                        DropdownButtonFormField<String>(
-                          initialValue: _location,
-                          isDense: true,
-                          decoration: _deco(tokens),
-                          items: <DropdownMenuItem<String>>[
-                            DropdownMenuItem<String>(
-                              value: '',
-                              child: Text(l10n.ideVisCtxLocationAuto),
-                            ),
-                            for (final loc in widget.visuals.locations.take(40))
-                              DropdownMenuItem<String>(
-                                value: loc.id,
-                                child: Text(loc.name),
-                              ),
-                          ],
-                          onChanged: (String? v) =>
-                              setState(() => _location = v ?? ''),
-                        ),
-                        const SizedBox(height: 12),
-                      ],
-                      if (widget.visuals.characterProfiles.isNotEmpty) ...<
-                        Widget
-                      >[
-                        _CtxLabel(
-                          text:
-                              '${l10n.ideVisCtxPresentGroups} (${_presentGroups.length})',
-                        ),
-                        const SizedBox(height: 5),
-                        Wrap(
-                          spacing: 5,
-                          runSpacing: 5,
-                          children: widget.visuals.characterProfiles
-                              .take(14)
-                              .map((g) {
-                                final sel = _presentGroups.contains(g.groupId);
-                                return FilterChip(
-                                  label: Text(
-                                    g.displayName,
-                                    style: const TextStyle(fontSize: 11),
-                                  ),
-                                  selected: sel,
-                                  visualDensity: VisualDensity.compact,
-                                  onSelected: (bool v) {
-                                    setState(() {
-                                      if (v) {
-                                        _presentGroups.add(g.groupId);
-                                      } else {
-                                        _presentGroups.remove(g.groupId);
-                                      }
-                                    });
-                                  },
-                                );
-                              })
-                              .toList(),
-                        ),
-                        const SizedBox(height: 12),
-                      ],
-                      _CtxLabel(text: l10n.ideVisCtxInputLabel),
-                      const SizedBox(height: 5),
-                      TextField(
-                        key: const Key('ide-ctx-message-input'),
-                        controller: _inputCtrl,
-                        minLines: 3,
-                        maxLines: 5,
-                        style: Theme.of(context).textTheme.bodySmall,
-                        decoration: _deco(tokens).copyWith(
-                          hintText: l10n.ideVisCtxInputHint,
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      Row(
-                        children: <Widget>[
-                          Expanded(
-                            child: Text(
-                              l10n.ideVisCtxBookkeeping,
-                              style: Theme.of(context).textTheme.bodySmall
-                                  ?.copyWith(color: tokens.inkPrimary),
-                            ),
-                          ),
-                          Switch(
-                            key: const Key('ide-ctx-bookkeeping-switch'),
-                            value: _bookkeeping,
-                            activeThumbColor: tokens.accentForest,
-                            onChanged: (bool v) =>
-                                setState(() => _bookkeeping = v),
-                          ),
-                        ],
+                      Switch(
+                        key: const Key('ide-ctx-bookkeeping-switch'),
+                        value: _bookkeeping,
+                        activeThumbColor: tokens.accentPrimary,
+                        onChanged: (bool v) =>
+                            setState(() => _bookkeeping = v),
                       ),
                     ],
                   ),
-                ),
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    border: Border(top: BorderSide(color: tokens.borderSubtle)),
-                  ),
-                  child: FilledButton.icon(
-                    key: const Key('ide-ctx-run-btn'),
-                    onPressed: _loading ? null : _runPreview,
-                    icon: _loading
-                        ? const SizedBox(
-                            width: 14,
-                            height: 14,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Icons.radar_rounded, size: 16),
-                    label: Text(l10n.ideVisCtxRun),
-                  ),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
-          // 右侧路由可视化与渲染正文
-          Expanded(
-            child: _buildPreviewDashboard(context, l10n, tokens),
-          ),
-        ],
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                border: Border(top: BorderSide(color: tokens.borderSubtle)),
+              ),
+              child: FilledButton.icon(
+                key: const Key('ide-ctx-run-btn'),
+                onPressed: _loading ? null : _runPreview,
+                icon: _loading
+                    ? const SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(YggIcons.contextPreview, size: 15),
+                label: Text(l10n.ideVisCtxRun),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Container(
+      key: const Key('ide-vis-context-preview'),
+      color: tokens.canvas,
+      child: LayoutBuilder(
+        builder: (BuildContext ctx, BoxConstraints box) {
+          if (box.maxWidth >= 740) {
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                buildControlPanel(isWide: true),
+                Expanded(child: _buildPreviewDashboard(context, l10n, tokens)),
+              ],
+            );
+          }
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              Container(
+                height: 40,
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                decoration: BoxDecoration(
+                  color: tokens.surfaceElevated,
+                  border: Border(bottom: BorderSide(color: tokens.borderSubtle)),
+                ),
+                child: Row(
+                  children: <Widget>[
+                    YggSegmentedControl<bool>(
+                      compact: true,
+                      value: _narrowShowResults,
+                      onChanged: (bool v) =>
+                          setState(() => _narrowShowResults = v),
+                      options: <YggSegmentedOption<bool>>[
+                        YggSegmentedOption<bool>(
+                          value: false,
+                          label: l10n.ideVisNarrowParams,
+                        ),
+                        YggSegmentedOption<bool>(
+                          value: true,
+                          label: l10n.ideVisNarrowResults,
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: _narrowShowResults
+                    ? _buildPreviewDashboard(context, l10n, tokens)
+                    : buildControlPanel(isWide: false),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -405,7 +452,7 @@ class _IdeContextPreviewPanelState extends State<IdeContextPreviewPanel> {
                     key: const Key('ide-ctx-total-chars'),
                     style: Theme.of(context).textTheme.titleMedium?.copyWith(
                       fontWeight: FontWeight.w700,
-                      color: tokens.accentForest,
+                      color: tokens.inkPrimary,
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -548,13 +595,13 @@ class _IdeContextPreviewPanelState extends State<IdeContextPreviewPanel> {
               _HitGroupRow(
                 label: l10n.ideVisCtxHitExperienced,
                 items: data.experiencedEvents,
-                accent: tokens.accentForest,
+                accent: tokens.inkPrimary,
                 onOpenSource: widget.onOpenSource,
               ),
               _HitGroupRow(
                 label: l10n.ideVisCtxHitCandidates,
                 items: data.candidateEvents,
-                accent: tokens.accentAmber,
+                accent: tokens.semanticWarning,
                 onOpenSource: widget.onOpenSource,
               ),
               _HitGroupRow(

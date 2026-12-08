@@ -131,7 +131,6 @@ class WorldModeSwitcherPill extends StatelessWidget {
       decoration: BoxDecoration(
         color: tokens.surfaceSubtle,
         borderRadius: BorderRadius.circular(YggRadii.pill),
-        border: Border.all(color: tokens.borderSubtle),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -176,7 +175,7 @@ class _ModeChip extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
         decoration: BoxDecoration(
-          color: selected ? tokens.accentForest : Colors.transparent,
+          color: selected ? tokens.accentPrimary : Colors.transparent,
           borderRadius: BorderRadius.circular(YggRadii.pill),
         ),
         child: Text(
@@ -184,7 +183,9 @@ class _ModeChip extends StatelessWidget {
           style: Theme.of(context).textTheme.labelSmall?.copyWith(
             fontSize: 11.5,
             fontWeight: FontWeight.w600,
-            color: selected ? Colors.white : tokens.inkSecondary,
+            color: selected
+                ? Theme.of(context).colorScheme.onPrimary
+                : tokens.inkSecondary,
           ),
         ),
       ),

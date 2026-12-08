@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../../models/play_models.dart';
+import '../../theme/ygg_icons.dart';
 import '../../theme/ygg_tokens.dart';
 import '../../theme/ygg_widgets.dart';
 
@@ -63,13 +64,13 @@ class ReadonlyStateDrawer extends StatelessWidget {
                 const SizedBox(width: YggSpacing.sm),
                 YggPill(
                   label: l10n.stateDrawerReadonlyBadge,
-                  foreground: tokens.accentForest,
-                  background: tokens.accentForestSoft,
+                  foreground: tokens.inkSecondary,
+                  background: tokens.surfaceSubtle,
                 ),
                 const Spacer(),
                 IconButton(
                   onPressed: () => Navigator.of(context).pop(),
-                  icon: const Icon(Icons.close_rounded),
+                  icon: const Icon(YggIcons.close, size: 18),
                 ),
               ],
             ),
@@ -84,7 +85,7 @@ class ReadonlyStateDrawer extends StatelessWidget {
                         Text(
                           l10n.stateSectionAnchor,
                           style: Theme.of(context).textTheme.labelLarge
-                              ?.copyWith(color: tokens.accentForest),
+                              ?.copyWith(color: tokens.inkPrimary),
                         ),
                         const SizedBox(height: YggSpacing.sm),
                         _KeyValRow(
@@ -127,7 +128,7 @@ class ReadonlyStateDrawer extends StatelessWidget {
                         Text(
                           l10n.stateSectionPresent,
                           style: Theme.of(context).textTheme.labelLarge
-                              ?.copyWith(color: tokens.accentForest),
+                              ?.copyWith(color: tokens.inkPrimary),
                         ),
                         const SizedBox(height: YggSpacing.sm),
                         if (graph.cast.isEmpty)
@@ -162,20 +163,18 @@ class ReadonlyStateDrawer extends StatelessWidget {
                                             if (role.isPlayer)
                                               YggPill(
                                                 label: l10n.statePlayerTag,
-                                                foreground: tokens.accentAmber,
+                                                foreground: tokens.inkPrimary,
                                                 background:
-                                                    tokens.accentAmberSoft,
+                                                    tokens.accentPrimarySoft,
                                               ),
                                             YggPill(
                                               label: role.present
                                                   ? l10n.statePresentTag
                                                   : l10n.stateAppearedTag,
                                               foreground: role.present
-                                                  ? tokens.accentForest
+                                                  ? tokens.inkPrimary
                                                   : tokens.inkSecondary,
-                                              background: role.present
-                                                  ? tokens.accentForestSoft
-                                                  : tokens.surfaceSubtle,
+                                              background: tokens.surfaceSubtle,
                                             ),
                                           ],
                                         ),
@@ -212,7 +211,7 @@ class ReadonlyStateDrawer extends StatelessWidget {
                           Text(
                             l10n.stateSectionVariables,
                             style: Theme.of(context).textTheme.labelLarge
-                                ?.copyWith(color: tokens.accentForest),
+                                ?.copyWith(color: tokens.inkPrimary),
                           ),
                           const SizedBox(height: YggSpacing.sm),
                           for (final entry in graph.worldVariables.entries)
@@ -244,7 +243,7 @@ class ReadonlyStateDrawer extends StatelessWidget {
                           Text(
                             l10n.stateSectionHooks,
                             style: Theme.of(context).textTheme.labelLarge
-                                ?.copyWith(color: tokens.accentAmber),
+                                ?.copyWith(color: tokens.inkPrimary),
                           ),
                           const SizedBox(height: YggSpacing.sm),
                           for (final hook in graph.dynamicHooks)
@@ -268,7 +267,7 @@ class ReadonlyStateDrawer extends StatelessWidget {
                           Text(
                             l10n.stateSectionReceipts,
                             style: Theme.of(context).textTheme.labelLarge
-                                ?.copyWith(color: tokens.accentForest),
+                                ?.copyWith(color: tokens.inkPrimary),
                           ),
                           const SizedBox(height: YggSpacing.sm),
                           for (final ev in graph.recentEvents)

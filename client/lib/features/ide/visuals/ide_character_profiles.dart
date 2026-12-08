@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../../../l10n/app_localizations.dart';
 import '../../../models/ide_visual_models.dart';
+import '../../../theme/ygg_controls.dart';
+import '../../../theme/ygg_icons.dart';
 import '../../../theme/ygg_tokens.dart';
 
 /// 桌面宽屏角色分期档案总览视图：
@@ -87,195 +89,257 @@ class _IdeCharacterProfilesViewState extends State<IdeCharacterProfilesView> {
                 ),
               ),
             )
-          : Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: <Widget>[
-                // 左侧角色组搜索列表
-                Container(
-                  width: 268,
-                  decoration: BoxDecoration(
-                    color: tokens.surfaceElevated,
-                    border: Border(
-                      right: BorderSide(color: tokens.borderSubtle),
-                    ),
-                  ),
-                  child: Column(
+          : LayoutBuilder(
+              builder: (BuildContext ctx, BoxConstraints box) {
+                final isWide = box.maxWidth >= 700;
+                if (!isWide) {
+                  return Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: <Widget>[
-                      Padding(
-                        padding: const EdgeInsets.all(10),
-                        child: SizedBox(
-                          height: 30,
-                          child: TextField(
-                            key: const Key('ide-char-search-input'),
-                            controller: _searchCtrl,
-                            onChanged: (String v) => setState(() => _query = v),
-                            style: Theme.of(context).textTheme.labelSmall
-                                ?.copyWith(color: tokens.inkPrimary),
-                            decoration: InputDecoration(
-                              isDense: true,
-                              filled: true,
-                              fillColor: tokens.surface,
-                              prefixIcon: Icon(
-                                Icons.search_rounded,
-                                size: 14,
-                                color: tokens.inkTertiary,
+                      Container(
+                        height: 42,
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        decoration: BoxDecoration(
+                          color: tokens.surfaceElevated,
+                          border: Border(
+                            bottom: BorderSide(color: tokens.borderSubtle),
+                          ),
+                        ),
+                        child: Row(
+                          children: <Widget>[
+                            YggCompactDropdown<String>(
+                              key: const Key('ide-char-select-dropdown'),
+                              prefixLabel: l10n.ideVisCharSelectPrefix,
+                              maxWidth: (box.maxWidth - 24).clamp(160.0, 320.0),
+                              value: selected?.groupId ?? '',
+                              onSelected: (String id) => setState(() {
+                                _selectedGroupId = id;
+                                _selectedVersionId = null;
+                              }),
+                              options: widget.groups
+                                  .map(
+                                    (g) => YggDropdownOption<String>(
+                                      value: g.groupId,
+                                      label: g.displayName,
+                                      subtitle: l10n.ideVisCharPeriodCount(
+                                        g.profiles.length,
+                                      ),
+                                    ),
+                                  )
+                                  .toList(),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Expanded(
+                        child: selected == null
+                            ? const SizedBox.shrink()
+                            : _buildGroupDetail(
+                                context,
+                                l10n,
+                                tokens,
+                                selected,
                               ),
-                              prefixIconConstraints: const BoxConstraints(
-                                minWidth: 28,
-                                minHeight: 28,
-                              ),
-                              hintText: l10n.ideVisCharSearchHint,
-                              hintStyle: TextStyle(
-                                fontSize: 11,
-                                color: tokens.inkTertiary,
-                              ),
-                              contentPadding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 6,
-                              ),
-                              border: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(
-                                  YggRadii.sm,
-                                ),
-                                borderSide: BorderSide(
-                                  color: tokens.borderSubtle,
-                                ),
-                              ),
-                              enabledBorder: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(
-                                  YggRadii.sm,
-                                ),
-                                borderSide: BorderSide(
-                                  color: tokens.borderSubtle,
+                      ),
+                    ],
+                  );
+                }
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: <Widget>[
+                    // 左侧角色组搜索列表
+                    Container(
+                      width: 248,
+                      decoration: BoxDecoration(
+                        color: tokens.surfaceElevated,
+                        border: Border(
+                          right: BorderSide(color: tokens.borderSubtle),
+                        ),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: <Widget>[
+                          Padding(
+                            padding: const EdgeInsets.all(10),
+                            child: SizedBox(
+                              height: 30,
+                              child: TextField(
+                                key: const Key('ide-char-search-input'),
+                                controller: _searchCtrl,
+                                onChanged: (String v) =>
+                                    setState(() => _query = v),
+                                style: Theme.of(context).textTheme.labelSmall
+                                    ?.copyWith(color: tokens.inkPrimary),
+                                decoration: InputDecoration(
+                                  isDense: true,
+                                  filled: true,
+                                  fillColor: tokens.surface,
+                                  prefixIcon: Icon(
+                                    YggIcons.search,
+                                    size: 13.5,
+                                    color: tokens.inkTertiary,
+                                  ),
+                                  prefixIconConstraints: const BoxConstraints(
+                                    minWidth: 28,
+                                    minHeight: 28,
+                                  ),
+                                  hintText: l10n.ideVisCharSearchHint,
+                                  hintStyle: TextStyle(
+                                    fontSize: 11,
+                                    color: tokens.inkTertiary,
+                                  ),
+                                  contentPadding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 6,
+                                  ),
+                                  border: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(
+                                      YggRadii.sm,
+                                    ),
+                                    borderSide: BorderSide(
+                                      color: tokens.borderSubtle,
+                                    ),
+                                  ),
+                                  enabledBorder: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(
+                                      YggRadii.sm,
+                                    ),
+                                    borderSide: BorderSide(
+                                      color: tokens.borderSubtle,
+                                    ),
+                                  ),
                                 ),
                               ),
                             ),
                           ),
-                        ),
-                      ),
-                      Expanded(
-                        child: ListView.builder(
-                          padding: const EdgeInsets.fromLTRB(8, 0, 8, 12),
-                          itemCount: filtered.length,
-                          itemBuilder: (BuildContext ctx, int idx) {
-                            final g = filtered[idx];
-                            final isSel = selected?.groupId == g.groupId;
-                            return InkWell(
-                              key: Key('ide-char-group-${g.groupId}'),
-                              borderRadius: BorderRadius.circular(YggRadii.sm),
-                              onTap: () => setState(() {
-                                _selectedGroupId = g.groupId;
-                                _selectedVersionId = null;
-                              }),
-                              child: Container(
-                                margin: const EdgeInsets.only(bottom: 4),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 10,
-                                  vertical: 8,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: isSel
-                                      ? tokens.accentForestSoft
-                                      : Colors.transparent,
+                          Expanded(
+                            child: ListView.builder(
+                              padding: const EdgeInsets.fromLTRB(8, 0, 8, 12),
+                              itemCount: filtered.length,
+                              itemBuilder: (BuildContext ctx, int idx) {
+                                final g = filtered[idx];
+                                final isSel = selected?.groupId == g.groupId;
+                                return InkWell(
+                                  key: Key('ide-char-group-${g.groupId}'),
                                   borderRadius: BorderRadius.circular(
                                     YggRadii.sm,
                                   ),
-                                  border: Border.all(
-                                    color: isSel
-                                        ? tokens.accentForest.withValues(
-                                            alpha: 0.35,
-                                          )
-                                        : Colors.transparent,
-                                  ),
-                                ),
-                                child: Row(
-                                  children: <Widget>[
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: <Widget>[
-                                          Text(
-                                            g.displayName,
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
+                                  onTap: () => setState(() {
+                                    _selectedGroupId = g.groupId;
+                                    _selectedVersionId = null;
+                                  }),
+                                  child: Container(
+                                    margin: const EdgeInsets.only(bottom: 4),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 8,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: isSel
+                                          ? tokens.accentPrimarySoft
+                                          : Colors.transparent,
+                                      borderRadius: BorderRadius.circular(
+                                        YggRadii.sm,
+                                      ),
+                                      border: Border.all(
+                                        color: isSel
+                                            ? tokens.borderStrong
+                                            : Colors.transparent,
+                                      ),
+                                    ),
+                                    child: Row(
+                                      children: <Widget>[
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: <Widget>[
+                                              Text(
+                                                g.displayName,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: Theme.of(context)
+                                                    .textTheme
+                                                    .bodySmall
+                                                    ?.copyWith(
+                                                      color: tokens.inkPrimary,
+                                                      fontWeight: isSel
+                                                          ? FontWeight.w700
+                                                          : FontWeight.w600,
+                                                    ),
+                                              ),
+                                              if (g.pack.isNotEmpty ||
+                                                  g.category.isNotEmpty)
+                                                Text(
+                                                  <String>[
+                                                    g.pack,
+                                                    g.category,
+                                                  ]
+                                                      .where(
+                                                        (s) => s.isNotEmpty,
+                                                      )
+                                                      .join(' · '),
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: Theme.of(context)
+                                                      .textTheme
+                                                      .labelSmall
+                                                      ?.copyWith(
+                                                        color:
+                                                            tokens.inkSecondary,
+                                                        fontSize: 10.5,
+                                                      ),
+                                                ),
+                                            ],
+                                          ),
+                                        ),
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 6,
+                                            vertical: 2,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: tokens.surface,
+                                            borderRadius: BorderRadius.circular(
+                                              YggRadii.pill,
+                                            ),
+                                            border: Border.all(
+                                              color: tokens.borderSubtle,
+                                            ),
+                                          ),
+                                          child: Text(
+                                            l10n.ideVisCharPeriodCount(
+                                              g.profiles.length,
+                                            ),
                                             style: Theme.of(context)
                                                 .textTheme
-                                                .bodySmall
+                                                .labelSmall
                                                 ?.copyWith(
-                                                  color: tokens.inkPrimary,
-                                                  fontWeight: isSel
-                                                      ? FontWeight.w700
-                                                      : FontWeight.w600,
+                                                  fontSize: 10,
+                                                  color: tokens.inkSecondary,
                                                 ),
                                           ),
-                                          if (g.pack.isNotEmpty ||
-                                              g.category.isNotEmpty)
-                                            Text(
-                                              <String>[
-                                                g.pack,
-                                                g.category,
-                                              ]
-                                                  .where((s) => s.isNotEmpty)
-                                                  .join(' · '),
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: Theme.of(context)
-                                                  .textTheme
-                                                  .labelSmall
-                                                  ?.copyWith(
-                                                    color: tokens.inkSecondary,
-                                                    fontSize: 10.5,
-                                                  ),
-                                            ),
-                                        ],
-                                      ),
+                                        ),
+                                      ],
                                     ),
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 6,
-                                        vertical: 2,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: tokens.surface,
-                                        borderRadius: BorderRadius.circular(
-                                          YggRadii.pill,
-                                        ),
-                                        border: Border.all(
-                                          color: tokens.borderSubtle,
-                                        ),
-                                      ),
-                                      child: Text(
-                                        l10n.ideVisCharPeriodCount(
-                                          g.profiles.length,
-                                        ),
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .labelSmall
-                                            ?.copyWith(
-                                              fontSize: 10,
-                                              color: tokens.inkSecondary,
-                                            ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            );
-                          },
-                        ),
+                                  ),
+                                );
+                              },
+                            ),
+                          ),
+                        ],
                       ),
-                    ],
-                  ),
-                ),
-                // 右侧分期档案详情与时间轴
-                Expanded(
-                  child: selected == null
-                      ? const SizedBox.shrink()
-                      : _buildGroupDetail(context, l10n, tokens, selected),
-                ),
-              ],
+                    ),
+                    // 右侧分期档案详情与时间轴
+                    Expanded(
+                      child: selected == null
+                          ? const SizedBox.shrink()
+                          : _buildGroupDetail(context, l10n, tokens, selected),
+                    ),
+                  ],
+                );
+              },
             ),
     );
   }
@@ -340,9 +404,6 @@ class _IdeCharacterProfilesViewState extends State<IdeCharacterProfilesView> {
                   if (group.file.isNotEmpty)
                     OutlinedButton.icon(
                       key: const Key('ide-char-open-group-source-btn'),
-                      style: OutlinedButton.styleFrom(
-                        side: BorderSide(color: tokens.borderSubtle),
-                      ),
                       onPressed: () =>
                           widget.onOpenSource(group.file, group.line),
                       icon: const Icon(Icons.code_rounded, size: 15),
@@ -376,7 +437,7 @@ class _IdeCharacterProfilesViewState extends State<IdeCharacterProfilesView> {
                       .toList(),
                 ),
               ],
-              // 版本切换条
+              // 版本切换条（≤3 项用紧凑分段条，≥4 项用统一紧凑下拉）
               if (group.versions.isNotEmpty) ...<Widget>[
                 const SizedBox(height: 12),
                 Text(
@@ -387,25 +448,41 @@ class _IdeCharacterProfilesViewState extends State<IdeCharacterProfilesView> {
                   ),
                 ),
                 const SizedBox(height: 6),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: <Widget>[
-                    ChoiceChip(
-                      label: Text(l10n.ideDiagFilterAll),
-                      selected: _selectedVersionId == null,
-                      onSelected: (_) =>
-                          setState(() => _selectedVersionId = null),
-                    ),
-                    for (final v in group.versions)
-                      ChoiceChip(
-                        label: Text(v.displayName),
-                        selected: _selectedVersionId == v.id,
-                        onSelected: (_) =>
-                            setState(() => _selectedVersionId = v.id),
+                if (group.versions.length <= 2)
+                  YggSegmentedControl<String?>(
+                    compact: true,
+                    value: _selectedVersionId,
+                    onChanged: (String? v) =>
+                        setState(() => _selectedVersionId = v),
+                    options: <YggSegmentedOption<String?>>[
+                      YggSegmentedOption<String?>(
+                        value: null,
+                        label: l10n.ideDiagFilterAll,
                       ),
-                  ],
-                ),
+                      for (final v in group.versions)
+                        YggSegmentedOption<String?>(
+                          value: v.id,
+                          label: v.displayName,
+                        ),
+                    ],
+                  )
+                else
+                  YggCompactDropdown<String?>(
+                    value: _selectedVersionId,
+                    onSelected: (String? v) =>
+                        setState(() => _selectedVersionId = v),
+                    options: <YggDropdownOption<String?>>[
+                      YggDropdownOption<String?>(
+                        value: null,
+                        label: l10n.ideDiagFilterAll,
+                      ),
+                      for (final v in group.versions)
+                        YggDropdownOption<String?>(
+                          value: v.id,
+                          label: v.displayName,
+                        ),
+                    ],
+                  ),
               ],
             ],
           ),
@@ -430,7 +507,7 @@ class _IdeCharacterProfilesViewState extends State<IdeCharacterProfilesView> {
                     Text(
                       l10n.ideVisCharGroupBasicTitle,
                       style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                        color: tokens.accentForest,
+                        color: tokens.inkPrimary,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
@@ -535,8 +612,8 @@ class _IdeCharacterProfilesViewState extends State<IdeCharacterProfilesView> {
                   margin: const EdgeInsets.only(top: 14),
                   decoration: BoxDecoration(
                     color: period.isDefault
-                        ? tokens.accentForest
-                        : tokens.accentAmber,
+                        ? tokens.accentPrimary
+                        : tokens.inkTertiary,
                     shape: BoxShape.circle,
                   ),
                 ),
@@ -562,7 +639,7 @@ class _IdeCharacterProfilesViewState extends State<IdeCharacterProfilesView> {
                 borderRadius: BorderRadius.circular(YggRadii.md),
                 border: Border.all(
                   color: period.isDefault
-                      ? tokens.accentForest.withValues(alpha: 0.45)
+                      ? tokens.borderStrong
                       : tokens.borderSubtle,
                 ),
               ),
@@ -582,15 +659,15 @@ class _IdeCharacterProfilesViewState extends State<IdeCharacterProfilesView> {
                       if (period.isDefault)
                         _Badge(
                           text: l10n.ideVisCharDefaultBadge,
-                          color: tokens.accentForest,
-                          bg: tokens.accentForestSoft,
+                          color: tokens.inkPrimary,
+                          bg: tokens.surfaceSubtle,
                         ),
                       if (period.isOverride) ...<Widget>[
                         const SizedBox(width: 6),
                         _Badge(
                           text: l10n.ideVisCharOverrideBadge,
-                          color: tokens.accentAmber,
-                          bg: tokens.accentAmberSoft,
+                          color: tokens.semanticWarning,
+                          bg: tokens.semanticWarningSoft,
                         ),
                       ],
                       const Spacer(),
@@ -659,7 +736,7 @@ class _IdeCharacterProfilesViewState extends State<IdeCharacterProfilesView> {
                             ? tokens.semanticSuccess
                             : isDel
                             ? tokens.semanticError
-                            : tokens.accentAmber;
+                            : tokens.semanticWarning;
                         final detail = isDel ? d.before : d.after;
                         return Container(
                           padding: const EdgeInsets.symmetric(
@@ -706,7 +783,7 @@ class _IdeCharacterProfilesViewState extends State<IdeCharacterProfilesView> {
                                 vertical: 3,
                               ),
                               decoration: BoxDecoration(
-                                color: tokens.accentForestSoft,
+                                color: tokens.surfaceSubtle,
                                 borderRadius: BorderRadius.circular(
                                   YggRadii.sm,
                                 ),
@@ -715,7 +792,7 @@ class _IdeCharacterProfilesViewState extends State<IdeCharacterProfilesView> {
                                 '${ab.dimension}: ${ab.summary}',
                                 style: Theme.of(context).textTheme.labelSmall
                                     ?.copyWith(
-                                      color: tokens.accentForest,
+                                      color: tokens.inkPrimary,
                                       fontSize: 11,
                                     ),
                               ),

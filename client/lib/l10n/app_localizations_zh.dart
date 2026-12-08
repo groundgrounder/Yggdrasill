@@ -12,10 +12,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get appTitle => 'Yggdrasill · 世界树';
 
   @override
-  String get bootstrapSubtitle => 'v1.0.0 原生引擎底座诊断台';
+  String get bootstrapSubtitle => 'v1.0.0 引擎诊断';
 
   @override
-  String get bootstrapEditionBadge => '底座贯通';
+  String get bootstrapEditionBadge => '本地引擎';
 
   @override
   String get themeSwitchToDark => '切换深炭暗色';
@@ -33,10 +33,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get themeLabelSystem => '跟随系统';
 
   @override
-  String get engineCardTitle => '内核与运行时状态';
+  String get engineCardTitle => '引擎状态';
 
   @override
-  String get engineCardSubtitle => '单源纯 JS 内核经 Rust QuickJS 原样加载';
+  String get engineCardSubtitle => '由 Rust QuickJS 加载核心引擎';
 
   @override
   String get engineStatusReady => 'QuickJS 已就绪';
@@ -57,32 +57,31 @@ class AppLocalizationsZh extends AppLocalizations {
   String get engineMetricRuntimeValue => 'Rust · rquickjs + rustls';
 
   @override
-  String get engineMetricBundleSize => '内嵌产物体积';
+  String get engineMetricBundleSize => '产物体积';
 
   @override
-  String get engineMetricFingerprint => '纯 JS 产物指纹';
+  String get engineMetricFingerprint => 'SHA-256 校验值';
 
   @override
   String get engineRetryAction => '重新读取状态';
 
   @override
-  String get selfCheckSectionTitle => '端到端链路自检';
+  String get selfCheckSectionTitle => '引擎自检';
 
   @override
-  String get selfCheckSectionLead =>
-      '点击下方按钮，将经由 Dart → Rust (FRB) → QuickJS (core/pure.mjs) 依次执行沙盒世界开局、上下文确定性构建与世界书全量检查。';
+  String get selfCheckSectionLead => '经由 Rust 与 QuickJS 依次执行世界开局、上下文构建与规则检查。';
 
   @override
-  String get selfCheckRunAction => '运行一键自检';
+  String get selfCheckRunAction => '运行自检';
 
   @override
   String get selfCheckRunningAction => '自检执行中…';
 
   @override
-  String get selfCheckEmptyTitle => '尚未运行端到端自检';
+  String get selfCheckEmptyTitle => '尚未运行自检';
 
   @override
-  String get selfCheckEmptyBody => '运行后将展示各阶段确定性耗时、世界书校验计数与上下文渲染预览。';
+  String get selfCheckEmptyBody => '运行后将展示各阶段耗时、校验计数与上下文预览。';
 
   @override
   String get selfCheckErrorTitle => '自检执行未通过';
@@ -96,13 +95,13 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get selfCheckStepSandbox => '1. 沙盒世界开局';
+  String get selfCheckStepSandbox => '1. 世界开局初始化';
 
   @override
-  String get selfCheckStepContext => '2. 上下文确定性构建';
+  String get selfCheckStepContext => '2. 上下文构建';
 
   @override
-  String get selfCheckStepCheck => '3. 世界书规范检查';
+  String get selfCheckStepCheck => '3. 世界书规则检查';
 
   @override
   String selfCheckSandboxDetail(int floor, int fileCount, String currentTime) {
@@ -123,18 +122,17 @@ class AppLocalizationsZh extends AppLocalizations {
   String get selfCheckPreviewTitle => '上下文渲染节选';
 
   @override
-  String get readingSampleTitle => '编辑部排版基准';
+  String get readingSampleTitle => '排版预览';
 
   @override
-  String get readingSampleBody =>
-      '长篇交互叙事应当像翻阅一本装帧克制的精印小说：纸面柔和而不刺眼，行距舒展而有呼吸感，所有世界状态的推演与核对都在幕后静默完成。';
+  String get readingSampleBody => '秋雨落在青石巷口，灯笼的光在湿漉漉的瓦檐下微微摇晃。远处传来更鼓声，夜色渐深。';
 
   @override
-  String get readingSampleMeta => '行高 1.75 · 纸面暖底 · 1px 细线层级 · 零厚重阴影';
+  String get readingSampleMeta => '行高 1.75 · 字号 16 pt';
 
   @override
   String bundleBytesFormat(String kb) {
-    return '$kb KiB';
+    return '$kb KB';
   }
 
   @override
@@ -147,19 +145,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get commonSave => '保存';
 
   @override
-  String get commonClose => '关闭';
-
-  @override
   String get commonDelete => '删除';
 
   @override
   String get commonRetry => '重试';
-
-  @override
-  String get commonLoading => '加载中…';
-
-  @override
-  String get commonBack => '返回';
 
   @override
   String get commonMore => '更多';
@@ -168,10 +157,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get commonEmpty => '暂无内容';
 
   @override
-  String get libraryTitle => '世界书架';
+  String get libraryTitle => '我的作品';
 
   @override
-  String get librarySubtitle => '翻开一部长篇互动世界，或从一句话开始生长';
+  String get librarySubtitle => '翻开一部作品，或从一句话开始构筑世界';
 
   @override
   String get libraryActionNewWorld => '一句开世界';
@@ -183,13 +172,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String get libraryActionSettings => '设置';
 
   @override
-  String get librarySourceBundled => '体验世界';
+  String get librarySourceBundled => '示例作品';
 
   @override
   String get librarySourceSandbox => '热生长';
 
   @override
-  String get librarySourceCard => '导入卡';
+  String get librarySourceCard => '角色卡';
 
   @override
   String get librarySourceZip => '世界包';
@@ -211,20 +200,19 @@ class AppLocalizationsZh extends AppLocalizations {
   String get libraryMenuExportZip => '导出 .zip 世界包';
 
   @override
-  String get libraryMenuDelete => '删除世界';
+  String get libraryMenuDelete => '删除作品';
 
   @override
-  String get libraryEmptyTitle => '书架还是空的';
+  String get libraryEmptyTitle => '暂无作品';
 
   @override
-  String get libraryEmptyBody =>
-      '你可以一句话开启零预设热生长世界、导入现有角色卡或世界包，也可以重新装入随包体验世界《三国演义》。';
+  String get libraryEmptyBody => '可新建空白作品、导入角色卡或世界包，也可装入内置示例《三国演义》。';
 
   @override
-  String get libraryRestoreBundled => '装入随包《三国演义》';
+  String get libraryRestoreBundled => '装入《三国演义》';
 
   @override
-  String get libraryDeleteConfirmTitle => '删除这个世界？';
+  String get libraryDeleteConfirmTitle => '删除这部作品？';
 
   @override
   String libraryDeleteConfirmBody(String title) {
@@ -233,7 +221,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String libraryImportSuccess(String title) {
-    return '已导入世界「$title」';
+    return '已导入「$title」';
   }
 
   @override
@@ -243,7 +231,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String libraryExportSuccess(String path, String kb) {
-    return '已导出至 $path（$kb KiB）';
+    return '已导出至 $path（$kb KB）';
   }
 
   @override
@@ -252,7 +240,7 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get libraryNewDialogTitle => '一句开世界（零预设热生长）';
+  String get libraryNewDialogTitle => '一句开世界';
 
   @override
   String get libraryNewDialogSubtitle => '只需一句设定与主角称呼，后台记账将在游玩中自动为你生长角色、地点与事件。';
@@ -279,7 +267,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get libraryNewFieldOpening => '自定义开场白（可选，留空自动生成）';
 
   @override
-  String get libraryNewFieldOpeningHint => '暮色降临，木栈道尽头的铜灯次第亮起……';
+  String get libraryNewFieldOpeningHint => '暮色降临，木栈道尽头的铜灯次第亮起…';
 
   @override
   String get libraryNewCreateAction => '开启旅程';
@@ -291,11 +279,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get libraryImportDialogTitle => '选择要导入的文件';
 
   @override
-  String get libraryImportDialogHint =>
-      '支持世界树 / SillyTavern 角色卡（.png / .json）与完整世界包（.zip）';
-
-  @override
-  String get settingsTitle => '模型与阅读设置';
+  String get settingsTitle => '设置';
 
   @override
   String get settingsSavedToast => '设置已保存';
@@ -304,7 +288,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get settingsSectionPrimary => '主力模型配置';
 
   @override
-  String get settingsSectionPrimaryLead => '填写以下 3 项即可开箱游玩；未开启独立记账时自动复用主力模型。';
+  String get settingsSectionPrimaryLead => '填写以下 3 项即可使用；未开启独立记账时默认复用主力模型。';
 
   @override
   String get settingsFieldBaseUrl => 'API Base URL';
@@ -333,7 +317,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String settingsTestPassed(int ms, String preview) {
-    return '连接成功（$ms ms）：$preview';
+    return '连接成功（$ms 毫秒）：$preview';
   }
 
   @override
@@ -342,10 +326,10 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get settingsSectionAdvanced => '进阶设置（双模型分离与记账格式）';
+  String get settingsSectionAdvanced => '进阶设置';
 
   @override
-  String get settingsSectionAdvancedLead => '可选独立轻量记账模型、应答格式与采样参数';
+  String get settingsSectionAdvancedLead => '配置独立记账模型、应答格式、采样参数';
 
   @override
   String get settingsSeparateBookkeeper => '开启独立记账模型分离';
@@ -378,7 +362,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get settingsMaxTokensLabel => '最大输出长度（Max Tokens）';
 
   @override
-  String get settingsSectionReading => '阅读外观与排版';
+  String get settingsSectionReading => '阅读';
 
   @override
   String get settingsThemeModeLabel => '色彩主题';
@@ -398,16 +382,16 @@ class AppLocalizationsZh extends AppLocalizations {
       '秋雨落在青石巷口，灯笼的光在湿漉漉的瓦檐下微微摇晃。远处传来更鼓声，世界在无声处记下了这一刻的脚步。';
 
   @override
-  String get settingsSectionDiagnostics => '关于与引擎诊断';
+  String get settingsSectionDiagnostics => '引擎诊断';
 
   @override
-  String get settingsDiagnosticsSubtitle => '查看 QuickJS 单源内核指纹并运行端到端链路自检';
+  String get settingsDiagnosticsSubtitle => '查看引擎状态并运行自检';
 
   @override
   String get settingsOpenDiagnostics => '打开诊断台';
 
   @override
-  String get playMenuCanonize => '外部 .jsonl 对话合流';
+  String get playMenuCanonize => '导入聊天记录';
 
   @override
   String get playMenuExportPng => '导出 .png 成品卡';
@@ -425,7 +409,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get playTooltipStateDrawer => '只读状态抽屉';
 
   @override
-  String get playTooltipWorldViewer => '只读世界树与档案';
+  String get playTooltipWorldViewer => '世界';
 
   @override
   String get playPlayerLabel => '你的行动';
@@ -442,13 +426,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String get playStreamingStatus => '正在续写叙事…';
 
   @override
-  String get playBookkeepingStatus => '后台记账与热生长推演中…';
+  String get playBookkeepingStatus => '后台记账中…';
 
   @override
   String get playStopGeneration => '停止生成';
 
   @override
-  String get playInputHint => '写下你的言行与抉择…';
+  String get playInputHint => '写下你的行动…';
 
   @override
   String get playSendTooltip => '发送行动';
@@ -549,13 +533,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get growthEditDialogTitle => '轻改条目';
 
   @override
-  String get growthEditFieldTitle => '名称 / 标题';
+  String get growthEditFieldTitle => '名称';
 
   @override
-  String get growthEditFieldSummary => '简述 / 数值内容';
-
-  @override
-  String get growthActionAppliedToast => '已更新世界书与状态';
+  String get growthEditFieldSummary => '说明';
 
   @override
   String get stateDrawerTitle => '当前世界状态';
@@ -579,7 +560,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get stateLabelLocation => '当前位置';
 
   @override
-  String get stateSectionPresent => '在场与已出场人物';
+  String get stateSectionPresent => '出场人物';
 
   @override
   String get statePresentTag => '在场';
@@ -591,7 +572,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get statePlayerTag => '玩家';
 
   @override
-  String get stateSectionVariables => '本局变量与剧情标记';
+  String get stateSectionVariables => '当前状态';
 
   @override
   String get stateSectionHooks => '活跃动态伏笔';
@@ -600,13 +581,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get stateSectionReceipts => '近期事件回执';
 
   @override
-  String get viewerTitle => '世界树与档案';
-
-  @override
   String get viewerReadonlyBadge => '只读';
 
   @override
-  String get viewerTabTree => '事件树';
+  String get viewerTabTree => '世界主树';
 
   @override
   String get viewerTabCharacters => '角色档案';
@@ -657,10 +635,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get viewerEmptyTree => '当前世界尚无事件节点，随着游玩推进将自动生长。';
 
   @override
-  String get viewerEmptyCharacters => '未找到匹配的角色档案。';
+  String get viewerEmptyCharacters => '未找到匹配的角色档案';
 
   @override
-  String get viewerEmptySettings => '未找到匹配的世界设定条目。';
+  String get viewerEmptySettings => '未找到匹配的世界设定';
 
   @override
   String get viewerSectionLocations => '地点库';
@@ -672,7 +650,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get viewerSectionEquipments => '装备库';
 
   @override
-  String get viewerSectionOverview => '世界概况与准则';
+  String get viewerSectionOverview => '世界概况';
 
   @override
   String get viewerProfileBasicInfo => '基本信息';
@@ -689,10 +667,11 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get canonizeDialogTitle => '外部 .jsonl 对话合流';
+  String get canonizeDialogTitle => '导入聊天记录';
 
   @override
-  String get canonizeDialogSubtitle => '提取外部聊天记录中的剧情进展，以续章开局方案无损合流至当前世界书。';
+  String get canonizeDialogSubtitle =>
+      '提取外部 .jsonl 聊天记录中的剧情进展，生成续章开局方案写入当前世界书。';
 
   @override
   String get canonizePickFileAction => '选择 .jsonl 文件';
@@ -739,7 +718,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get novelTitleFallback => '小说写作';
 
   @override
-  String get novelDrawerTooltip => '章节目录与番外';
+  String get novelDrawerTooltip => '目录';
 
   @override
   String get novelModeEdit => '编辑';
@@ -751,7 +730,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get novelEmptyTitle => '开启你的世界书小说';
 
   @override
-  String get novelEmptyBody => '全部稿件独立存放在世界目录的「小说/」中，严格零污染世界书校验与成品角色卡导出。';
+  String get novelEmptyBody => '稿件独立存放在作品内的「小说/」目录中，不影响世界书校验与角色卡导出。';
 
   @override
   String get novelCreateFirstChapter => '新建第一章';
@@ -783,18 +762,15 @@ class AppLocalizationsZh extends AppLocalizations {
   String get novelSaveStatusSaving => '保存中…';
 
   @override
-  String get novelAnchorEditTooltip => '配置世界线、时间锚点与 POV 视点';
+  String get novelAnchorEditTooltip => '配置章节设定';
 
   @override
   String get novelAnchorOmniscient => '全知视角';
 
   @override
   String novelAnchorPovLabel(String name) {
-    return 'POV：$name';
+    return '视角：$name';
   }
-
-  @override
-  String get novelAnchorMainBranch => '主线';
 
   @override
   String get novelAnchorTimeUnset => '未设时间锚点';
@@ -805,7 +781,7 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get novelToolPovContinue => 'POV 续写';
+  String get novelToolPovContinue => '按视角续写';
 
   @override
   String get novelToolConsistency => '防吃书';
@@ -818,11 +794,11 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String novelStreamingBannerTitle(int count) {
-    return 'POV 零剧透续写草稿（已屏蔽 $count 项未来事件）';
+    return '续写草稿（已屏蔽 $count 项未来事件）';
   }
 
   @override
-  String get novelStreamingRunning => '正在按视点约束续写…';
+  String get novelStreamingRunning => '正在按视角约束续写…';
 
   @override
   String get novelStreamingAccept => '追加到正文';
@@ -837,11 +813,8 @@ class AppLocalizationsZh extends AppLocalizations {
   String get novelStreamingAppendedToast => '已将续写草稿追加至正文';
 
   @override
-  String get novelContinueInstructionHint => '可选：补充本次续写走向或氛围提示…';
-
-  @override
   String get novelModelNotConfiguredBody =>
-      '你可随时写作、配置锚点与运行确定性防吃书快检；如需使用 POV 流式续写、AI 深度校对或游玩记录润色改编，请先配置模型连接。';
+      '可随时写作、配置章节设定并运行防吃书检查；如需使用 AI 续写、深度校对或改编成章，请先配置模型。';
 
   @override
   String get novelDrawerHeaderBookMeta => '书目设置';
@@ -850,22 +823,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String get novelDrawerAdaptFromPlay => '从游玩记录改编成章';
 
   @override
-  String get novelDrawerMainSection => '主线章节';
-
-  @override
-  String get novelDrawerWhatIfSection => 'What-If 平行番外';
-
-  @override
   String get novelDrawerNewChapter => '新建章';
 
   @override
-  String get novelDrawerNewBranch => '新建番外';
+  String get novelDrawerNewBranch => '新建故事线';
 
   @override
-  String get novelDrawerEmptyBranch => '暂无章节，点击右上角新建';
-
-  @override
-  String get novelDrawerEmptyWhatIf => '创建平行分支番外，基于不同历史抉择推演另一条故事线。';
+  String get novelDrawerEmptyBranch => '暂无章节';
 
   @override
   String get novelMenuRename => '重命名';
@@ -900,22 +864,22 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get novelDialogNewBranchTitle => '新建 What-If 平行番外';
+  String get novelDialogNewBranchTitle => '新建故事线';
 
   @override
-  String get novelDialogEditBranchTitle => '编辑 What-If 番外';
+  String get novelDialogEditBranchTitle => '编辑故事线';
 
   @override
-  String get novelDialogBranchTitleLabel => '番外标题';
+  String get novelDialogBranchTitleLabel => '故事线名称';
 
   @override
   String get novelDialogBranchTitleHint => '例如：假如桃园未结义';
 
   @override
-  String get novelDialogBranchPremiseLabel => '假设前提与分歧说明';
+  String get novelDialogBranchPremiseLabel => '分支前提';
 
   @override
-  String get novelDialogBranchPremiseHint => '描述该平行分支与主线的关键转折…';
+  String get novelDialogBranchPremiseHint => '描述这条故事线的起始前提或关键转折…';
 
   @override
   String get novelDialogBranchBaseTimeLabel => '派生基准时间';
@@ -924,15 +888,15 @@ class AppLocalizationsZh extends AppLocalizations {
   String get novelDialogBranchExcludeEventsLabel => '设为「未发生」的历史事件（可选）';
 
   @override
-  String get novelDialogDeleteBranchTitle => '删除番外分支？';
+  String get novelDialogDeleteBranchTitle => '删除故事线？';
 
   @override
   String novelDialogDeleteBranchBody(String title) {
-    return '将删除番外分支「$title」及其下属全部章节。';
+    return '将删除故事线「$title」及其下属全部章节。';
   }
 
   @override
-  String get novelDialogBookMetaTitle => '书目与默认文风';
+  String get novelDialogBookMetaTitle => '书目设置';
 
   @override
   String get novelDialogBookTitleLabel => '书名';
@@ -944,7 +908,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get novelDialogDefaultStyleLabel => '默认写作风格指引';
 
   @override
-  String get novelAnchorSheetTitle => '章节锚点与场景大纲';
+  String get novelAnchorSheetTitle => '章节设定';
 
   @override
   String get novelAnchorFieldWorldline => '绑定世界线';
@@ -956,7 +920,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get novelAnchorFieldEvent => '关联锚点事件（可选）';
 
   @override
-  String get novelAnchorFieldPov => '叙事 POV 视点';
+  String get novelAnchorFieldPov => '叙事视角';
 
   @override
   String get novelAnchorFieldTargetEvent => '目标铺垫事件（可选）';
@@ -974,13 +938,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String get novelAnchorSaveAction => '保存锚点配置';
 
   @override
-  String get novelAnchorSavedToast => '已更新章节锚点与大纲';
+  String get novelAnchorSavedToast => '已保存章节设定';
 
   @override
   String get novelCheckSheetTitle => '防吃书校对';
 
   @override
-  String get novelCheckDeterministicHeader => '确定性规则快检（零延迟）';
+  String get novelCheckDeterministicHeader => '规则防吃书';
 
   @override
   String novelCheckStatsSummary(int events, int characters) {
@@ -988,10 +952,10 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get novelCheckAllClearTitle => '确定性规则快检全部通过';
+  String get novelCheckAllClearTitle => '防吃书检查通过';
 
   @override
-  String get novelCheckAllClearBody => '当前正文未命中未来事件剧透、超前纪年日期或角色状态硬冲突。';
+  String get novelCheckAllClearBody => '当前正文未发现未来事件剧透、纪年倒错或角色状态冲突。';
 
   @override
   String get novelCheckDeepHeader => 'AI 深度语义校对';
@@ -1003,7 +967,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get novelCheckDeepRunning => '正在调用后台模型深度核对…';
 
   @override
-  String get novelCheckDeepEmpty => 'AI 深度校对未发现明显的口吻走样或视点越界问题。';
+  String get novelCheckDeepEmpty => 'AI 深度校对未发现明显的口吻走样或视角越界问题。';
 
   @override
   String get novelCheckEvidenceLabel => '世界书依据';
@@ -1012,7 +976,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get novelCheckSuggestionLabel => '修改建议';
 
   @override
-  String get novelCheckSeverityError => '硬冲突';
+  String get novelCheckSeverityError => '冲突';
 
   @override
   String get novelCheckSeverityWarning => '提示';
@@ -1029,22 +993,22 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get novelWorldRefCharactersTitle => '当前视点可见人物';
+  String get novelWorldRefCharactersTitle => '当前视角可见人物';
 
   @override
   String get novelWorldRefEventsTitle => '锚点前已发生事件';
 
   @override
-  String get novelWorldRefPovTag => '当前 POV';
+  String get novelWorldRefPovTag => '当前视角';
 
   @override
-  String get novelWorldRefParticipatedTag => '视点亲历';
+  String get novelWorldRefParticipatedTag => '视角亲历';
 
   @override
-  String get novelWorldRefEmptyEvents => '截至当前锚点，尚无已封卷的历史事件。';
+  String get novelWorldRefEmptyEvents => '当前锚点前暂无已发生事件';
 
   @override
-  String get novelWorldRefEmptyChars => '当前视点下暂无可见角色档案。';
+  String get novelWorldRefEmptyChars => '当前视角下暂无可见角色档案';
 
   @override
   String get novelAdaptTitle => '从游玩记录改编成章';
@@ -1096,30 +1060,22 @@ class AppLocalizationsZh extends AppLocalizations {
   String get novelExportScopeLabel => '导出范围';
 
   @override
-  String get novelExportScopeMain => '主线全书';
-
-  @override
-  String get novelExportScopeAll => '全书（含番外）';
+  String get novelExportScopeAll => '全部故事线';
 
   @override
   String get novelExportScopeCurrentChapter => '仅当前章';
 
   @override
-  String novelExportScopeBranch(String title) {
-    return '番外：$title';
-  }
-
-  @override
   String get novelExportFormatLabel => '导出格式';
 
   @override
-  String get novelExportFormatMd => 'Markdown（.md）';
+  String get novelExportFormatMd => 'Markdown';
 
   @override
-  String get novelExportFormatEpub => '标准电子书（EPUB 3）';
+  String get novelExportFormatEpub => 'EPUB 3';
 
   @override
-  String get novelExportFormatTxt => '纯文本（.txt）';
+  String get novelExportFormatTxt => '纯文本';
 
   @override
   String get novelExportAction => '导出成稿';
@@ -1130,34 +1086,15 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get libraryDesktopIdeSectionTitle => '桌面创作工作台';
-
-  @override
-  String get libraryDesktopIdeSectionLead =>
-      '直接打开或新建本地世界书项目目录，与 CLI、Git 及外部工具实时互通';
-
-  @override
-  String get libraryActionOpenLocalProject => '打开本地项目';
-
-  @override
-  String get libraryActionNewLocalProject => '新建本地项目';
-
-  @override
-  String get libraryRecentLocalProjectsTitle => '最近打开的本地项目';
-
-  @override
   String libraryRecentLocalFileCount(int count) {
     return '$count 个文件';
   }
 
   @override
-  String get libraryMenuOpenInIde => '在 IDE 中打开';
+  String get libraryNewLocalDialogTitle => '新建作品';
 
   @override
-  String get libraryNewLocalDialogTitle => '新建本地世界书项目';
-
-  @override
-  String get libraryNewLocalDirLabel => '目标项目目录路径';
+  String get libraryNewLocalDirLabel => '作品目录';
 
   @override
   String get libraryNewLocalDirHint => '选择空目录或输入新建文件夹路径';
@@ -1166,25 +1103,16 @@ class AppLocalizationsZh extends AppLocalizations {
   String get libraryNewLocalPickDir => '选择目录';
 
   @override
-  String get libraryNewLocalTitleLabel => '项目名称';
+  String get libraryNewLocalTitleLabel => '作品名称';
 
   @override
   String get libraryNewLocalTitleHint => '例如：青岚纪事';
 
   @override
-  String get libraryNewLocalCreateAction => '初始化并进入 IDE';
+  String get libraryNewLocalCreateAction => '创建并打开';
 
   @override
-  String get libraryOpenLocalDialogTitle => '选择世界书项目目录';
-
-  @override
-  String get ideBackToLibrary => '返回世界书架';
-
-  @override
-  String get ideToggleExplorer => '折叠或展开资源管理器';
-
-  @override
-  String get ideToggleBottomPanel => '折叠或展开底部面板';
+  String get libraryOpenLocalDialogTitle => '选择作品目录';
 
   @override
   String get ideSearchBoxPlaceholder => '跳转文件、实体或命令…';
@@ -1193,20 +1121,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get ideSearchShortcutHint => 'Ctrl+P';
 
   @override
-  String ideStatusCapsule(int errors, int hints) {
-    return '$errors 错误 · $hints 提示';
-  }
-
-  @override
-  String ideStatusClean(int hints) {
-    return '0 错误 · $hints 提示';
-  }
-
-  @override
-  String get ideToolsMenuTooltip => '规范工具与打包';
-
-  @override
-  String get ideToolInspectNow => '重新全量检查';
+  String get ideToolInspectNow => '重新校验';
 
   @override
   String get ideToolNewEntity => '新建规范实体…';
@@ -1218,7 +1133,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get ideToolMigratePreview => '档案分层迁移预览';
 
   @override
-  String get ideToolImportCard => '导入旧卡至当前目录…';
+  String get ideToolImportCard => '导入角色卡至当前目录…';
 
   @override
   String get ideToolExportPng => '导出 .png 成品卡';
@@ -1227,15 +1142,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get ideToolExportZip => '导出 .zip 世界包';
 
   @override
-  String get ideReserved4bTooltip => '可视化画布与内置终端预留区';
-
-  @override
-  String ideUnsavedCountBadge(int count) {
-    return '$count 项未保存';
-  }
-
-  @override
-  String get ideExplorerTitle => '资源管理器';
+  String get ideExplorerTitle => '文件';
 
   @override
   String get ideExplorerFilterHint => '筛选文件路径…';
@@ -1259,9 +1166,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get ideExplorerSectionNovel => '小说稿件';
 
   @override
-  String get ideExplorerSectionConfig => '运行配置';
-
-  @override
   String get ideExplorerEmptyFilter => '未找到匹配的文件';
 
   @override
@@ -1274,23 +1178,16 @@ class AppLocalizationsZh extends AppLocalizations {
   String get ideExplorerMenuDelete => '删除文件';
 
   @override
-  String get ideExplorerMenuDiff => '查看改动 Diff';
+  String get ideExplorerMenuDiff => '查看改动';
 
   @override
-  String get ideEmptyStageTitle => '从左侧打开文件，或按 ⌘P / Ctrl+P 语义跳转';
+  String get ideViewYaml => 'YAML';
 
   @override
-  String get ideEmptyStageBody =>
-      '纯 Dart 原生 Yggdrasill YAML 编辑器，支持温润语法高亮、块折叠、实体引用自动补全、F12 跳转定义、结构化表单双切与实时规范诊断。';
+  String get ideViewForm => '表单';
 
   @override
-  String get ideViewYaml => 'YAML 源码';
-
-  @override
-  String get ideViewForm => '结构化表单';
-
-  @override
-  String get ideViewDiff => 'Diff 对比';
+  String get ideViewDiff => '改动';
 
   @override
   String get ideActionSoftWrap => '软换行';
@@ -1320,7 +1217,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get ideExternalKeep => '保留当前编辑';
 
   @override
-  String get ideExternalViewDiff => '查看 Diff';
+  String get ideExternalViewDiff => '查看改动';
 
   @override
   String ideFoldLinesIndicator(int count) {
@@ -1335,12 +1232,12 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String ideGotoDefNotFound(String token) {
-    return '未在符号表中找到「$token」的定义';
+    return '未找到「$token」的定义';
   }
 
   @override
   String ideFormExtraFieldsNotice(int count) {
-    return '已无损保留 $count 项扩展字段及文档头部注释，修改并回写 YAML 绝不丢失。';
+    return '已保留 $count 项扩展字段及文档头部注释，修改回写时保持原样。';
   }
 
   @override
@@ -1362,7 +1259,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get ideFormYamlBlockHint => '结构化 YAML 子块（保持标准 2 空格缩进）';
 
   @override
-  String get ideDiffTitleDiskVsBuffer => '磁盘原稿 vs 当前编辑缓冲';
+  String get ideDiffTitleDiskVsBuffer => '磁盘原稿对比当前修改';
 
   @override
   String ideDiffTitleToolPreview(String tool, String path) {
@@ -1373,7 +1270,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get ideDiffLeftDisk => '磁盘原稿';
 
   @override
-  String get ideDiffRightBuffer => '当前缓冲';
+  String get ideDiffRightBuffer => '当前修改';
 
   @override
   String get ideDiffLeftBefore => '变更前';
@@ -1382,7 +1279,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get ideDiffRightAfter => '预览结果';
 
   @override
-  String get ideDiffNoChanges => '两份文本完全一致，暂无差异。';
+  String get ideDiffNoChanges => '两份文本一致，暂无差异';
 
   @override
   String get ideDiffApplyChanges => '应用变更';
@@ -1429,7 +1326,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get ideDiagSendToTerminal => '发往终端';
 
   @override
-  String get ideToolOutputEmpty => '尚未运行全库格式化或档案迁移任务，可从右上角「规范工具」发起预览。';
+  String get ideToolOutputEmpty => '尚未运行全库格式化或档案迁移任务，可在「工具」抽屉发起预览。';
 
   @override
   String get ideToolFormatName => '全库规范格式化';
@@ -1443,7 +1340,7 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get ideToolApplyAll => '一键应用全部变更';
+  String get ideToolApplyAll => '应用全部变更';
 
   @override
   String get ideToolAppliedBadge => '已应用落盘';
@@ -1482,7 +1379,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get ideNewEntityKindLabel => '实体类型';
 
   @override
-  String get ideNewEntityIdLabel => '实体 ID / 标识';
+  String get ideNewEntityIdLabel => '标识';
 
   @override
   String get ideNewEntityIdHint => '例如：青岚渡、苏青、春雨初至';
@@ -1509,7 +1406,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get ideEntityKindGroup => '角色组';
 
   @override
-  String get ideEntityKindProfile => '角色分期档案';
+  String get ideEntityKindProfile => '角色档案';
 
   @override
   String get ideEntityKindEntry => '条目';
@@ -1530,11 +1427,11 @@ class AppLocalizationsZh extends AppLocalizations {
   String get ideRenamePathLabel => '新相对路径';
 
   @override
-  String get ideDeleteDialogTitle => '删除受管文件？';
+  String get ideDeleteDialogTitle => '删除文件？';
 
   @override
   String ideDeleteDialogBody(String path) {
-    return '将从本地项目目录永久移除「$path」，此操作不可撤销。';
+    return '将从作品目录永久移除「$path」，此操作不可撤销。';
   }
 
   @override
@@ -1552,17 +1449,17 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String ideToastBatchApplied(int count) {
-    return '已原子落盘 $count 项变更并重新检查';
+    return '已写入 $count 项变更并重新校验';
   }
 
   @override
   String ideToastImportedCard(int count) {
-    return '已拆包旧卡至当前目录（共 $count 个文件）';
+    return '已导入角色卡至当前目录（共 $count 个文件）';
   }
 
   @override
   String ideToastExported(String path, String kb) {
-    return '已导出至 $path（$kb KiB）';
+    return '已导出至 $path（$kb KB）';
   }
 
   @override
@@ -1574,40 +1471,19 @@ class AppLocalizationsZh extends AppLocalizations {
   String get ideSearchShortcutHintMac => '⌘P';
 
   @override
-  String get ideModeCreate => '创作';
-
-  @override
-  String get ideModeVisuals => '可视化';
-
-  @override
-  String get ideModePlay => '游玩';
-
-  @override
-  String get ideModeWrite => '写作';
-
-  @override
-  String get ideToggleRightDock => '折叠或展开右侧停靠栏';
-
-  @override
-  String get ideRightDockVisuals => '可视化侧览';
-
-  @override
-  String get ideRightDockTerminal => '终端侧栏';
-
-  @override
   String get ideVisWorldTree => '世界主树';
 
   @override
   String get ideVisRelationGraph => '关系图';
 
   @override
-  String get ideVisCharacterProfiles => '角色分期档案';
+  String get ideVisCharacterProfiles => '角色档案';
 
   @override
-  String get ideVisWhatIf => 'What-If 推演';
+  String get ideVisWhatIf => '分支推演';
 
   @override
-  String get ideVisContextPreview => '上下文路由预览';
+  String get ideVisContextPreview => '上下文预览';
 
   @override
   String get ideVisRefresh => '刷新视图';
@@ -1631,23 +1507,8 @@ class AppLocalizationsZh extends AppLocalizations {
   String get ideVisZoomFitAll => '全览适配';
 
   @override
-  String get ideVisDensityAuto => '自动密度';
-
-  @override
-  String get ideVisDensityMicro => '极简点';
-
-  @override
-  String get ideVisDensityCompact => '紧凑块';
-
-  @override
-  String get ideVisDensityStandard => '标准';
-
-  @override
-  String get ideVisDensityDetail => '详情卡';
-
-  @override
-  String ideVisTreeStats(int nodes, int edges, int zoom) {
-    return '$nodes 节点 · $edges 因果边 · 缩放 $zoom%';
+  String ideVisTreeStats(int nodes, int edges) {
+    return '$nodes 节点 · $edges 因果边';
   }
 
   @override
@@ -1671,7 +1532,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get ideVisNodeLocations => '发生地点';
 
   @override
-  String get ideVisNodeUnreachable => '按乐观假设不可达';
+  String get ideVisNodeUnreachable => '当前条件下不可达';
 
   @override
   String get ideVisNodeDefaultBranch => '默认';
@@ -1695,7 +1556,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get ideVisRelFilterEvent => '事件参与';
 
   @override
-  String get ideVisRelFilterAffiliation => '势力与地点';
+  String get ideVisRelFilterAffiliation => '归属关系';
 
   @override
   String get ideVisRelTypeGroup => '角色组';
@@ -1711,7 +1572,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String ideVisRelFocusHint(String name, int count) {
-    return '聚焦：$name（$count 条一跳邻接）';
+    return '聚焦：$name（$count 条直接关联）';
   }
 
   @override
@@ -1789,9 +1650,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get ideVisWhatIfBranches => '指定分支覆写';
 
   @override
-  String get ideVisWhatIfBranchAdd => '添加分支覆写';
-
-  @override
   String get ideVisWhatIfDisabledGroups => '停用角色组';
 
   @override
@@ -1802,7 +1660,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String ideVisWhatIfAxisEnd(String end) {
-    return '时间轴封卷终点：$end';
+    return '推演终点：$end';
   }
 
   @override
@@ -1890,7 +1748,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get ideVisCtxSectionsTitle => '各 <标签> 块字符占比';
 
   @override
-  String get ideVisCtxHitsTitle => '命中事件、角色与条目明细';
+  String get ideVisCtxHitsTitle => '命中明细';
 
   @override
   String get ideVisCtxHitExperienced => '已发生经历';
@@ -1923,21 +1781,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String get ideTerminalClose => '关闭终端';
 
   @override
-  String get ideTerminalDockToRight => '停靠至右侧栏';
+  String get ideTerminalDockToRight => '停靠至侧栏';
 
   @override
-  String get ideTerminalDockToBottom => '停靠至底区';
+  String get ideTerminalDockToBottom => '停靠至底栏';
 
   @override
   String get ideTerminalEmpty => '尚未启动内置终端，点击「新建终端」在项目根目录开启 Shell 会话。';
-
-  @override
-  String get ideTerminalRunning => '运行中';
-
-  @override
-  String ideTerminalExited(int code) {
-    return '已退出（$code）';
-  }
 
   @override
   String ideTerminalSessionTitle(int index) {
@@ -1950,153 +1800,318 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get idePlayHotReload => '热重载最新世界书';
-
-  @override
   String idePlayReloadedToast(int count) {
-    return '已热重载最新磁盘世界书（$count 份文件）';
+    return '已重新加载最新世界书（$count 份文件）';
   }
 
   @override
-  String get idePlayBackToSource => '返回源码编辑';
+  String get ideLocalModePreparing => '正在加载作品工作台…';
 
   @override
-  String get idePlayLocalBanner => '本地项目隔离试玩 · 存档存于应用数据目录，不污染本地世界书';
+  String get ideCmdOpenWorldTree => '打开世界主树';
 
   @override
-  String get ideWriteLocalBanner => '直连本地项目 小说/ 目录 · 与 世界书/ 严格隔离';
+  String get ideCmdOpenRelationGraph => '打开关系图';
 
   @override
-  String get ideLocalModePreparing => '正在加载本地项目三态工作区…';
+  String get ideCmdOpenCharacterProfiles => '打开角色档案';
 
   @override
-  String get ideCmdOpenWorldTree => '打开可视化：世界主树全景';
+  String get ideCmdOpenWhatIf => '打开分支推演';
 
   @override
-  String get ideCmdOpenRelationGraph => '打开可视化：关系图画布';
-
-  @override
-  String get ideCmdOpenCharacterProfiles => '打开可视化：角色分期档案';
-
-  @override
-  String get ideCmdOpenWhatIf => '打开可视化：What-If 多世界线推演';
-
-  @override
-  String get ideCmdOpenContextPreview => '打开可视化：动态上下文路由预览';
+  String get ideCmdOpenContextPreview => '打开上下文预览';
 
   @override
   String get ideCmdNewTerminal => '终端：新建内置终端会话';
 
   @override
-  String get ideCmdToggleTerminalDock => '终端：切换底区 / 右区停靠';
+  String get ideCmdHotReloadWorldbook => '重新加载世界书';
 
   @override
-  String get ideCmdSwitchPlay => '切换模式：桌面试玩态';
+  String get ideWelcomeTopSubtitle => 'AI 小说工作台 · 造梦工具';
 
   @override
-  String get ideCmdSwitchWrite => '切换模式：NovelWriter 写作态';
+  String get ideWelcomeActionOpenLocalTitle => '打开目录';
 
   @override
-  String get ideCmdHotReloadWorldbook => '游玩：热重载最新世界书';
+  String get ideWelcomeActionNewLocalTitle => '新建作品';
 
   @override
-  String get ideWelcomeTopSubtitle => '世界树创作与运行工作台';
+  String get ideWelcomeActionImportTitle => '导入';
 
   @override
-  String get ideWelcomeStartTitle => '开始';
+  String get ideWelcomeActionHotGrowthTitle => '一句开世界';
 
   @override
-  String get ideWelcomeStartLead => '打开本地目录与 Git、CLI、AI Agent 实时互通，或一键创建热生长世界。';
-
-  @override
-  String get ideWelcomeActionOpenLocalTitle => '打开本地项目文件夹';
-
-  @override
-  String get ideWelcomeActionOpenLocalDesc =>
-      '直接读写磁盘目录，与 ygg CLI、Git 及外部 AI Agent 实时协同';
-
-  @override
-  String get ideWelcomeActionNewLocalTitle => '新建本地世界书项目';
-
-  @override
-  String get ideWelcomeActionNewLocalDesc => '在指定空文件夹生成 0 错误规范骨架并直入工作台';
-
-  @override
-  String get ideWelcomeActionImportTitle => '导入角色卡或世界包';
-
-  @override
-  String get ideWelcomeActionImportDesc =>
-      '支持 .png / .json 角色卡与 .zip 完整世界包，导入后直入工作台';
-
-  @override
-  String get ideWelcomeActionHotGrowthTitle => '一句开世界（热生长）';
-
-  @override
-  String get ideWelcomeActionHotGrowthDesc => '零预设一句话创建应用内世界，创建后直接进入游玩态';
-
-  @override
-  String get ideWelcomeProjectsTitle => '项目与世界';
-
-  @override
-  String get ideWelcomeSectionRecentLocal => '最近本地项目';
-
-  @override
-  String get ideWelcomeSectionAppWorlds => '应用内世界与体验项目';
+  String get ideWelcomeProjectsTitle => '我的作品';
 
   @override
   String get ideWelcomeTagLocalDir => '本地目录';
 
   @override
-  String get ideWelcomeTagBundled => '内置体验';
-
-  @override
-  String get ideWelcomeTagAppWorld => '应用内世界';
-
-  @override
-  String get ideWelcomeEmptyLocal => '尚未打开本地项目目录，可从左侧打开或新建项目。';
-
-  @override
-  String get ideWelcomeOpenInWorkbench => '进入工作台';
-
-  @override
   String get ideBackToWelcome => '返回欢迎页';
 
   @override
-  String get ideSwitchProjectTooltip => '切换项目或返回欢迎页';
+  String get ideSwitchProjectTooltip => '切换作品或返回欢迎页';
 
   @override
-  String get ideSwitchProjectRecentHeader => '最近本地项目';
+  String get ideSwitchProjectOpenFolder => '打开目录…';
 
   @override
-  String get ideSwitchProjectWorldsHeader => '应用内世界';
+  String get idePlayHotReloadShort => '重新加载世界书';
 
   @override
-  String get ideSwitchProjectOpenFolder => '打开本地项目文件夹…';
-
-  @override
-  String get ideRailExplorer => '资源管理器';
-
-  @override
-  String get ideRailTerminal => '内置终端';
-
-  @override
-  String get ideSplitRightTooltip => '在右侧分屏固定或关闭可视化视图';
-
-  @override
-  String get ideSplitRightLabel => '右侧分屏';
-
-  @override
-  String get ideCloseRightSplit => '关闭右侧分屏';
-
-  @override
-  String get idePlayHotReloadShort => '热重载世界书';
-
-  @override
-  String get idePlayLocalTooltip => '本地项目隔离试玩 · 存档存于应用数据目录，不污染本地世界书';
-
-  @override
-  String get ideVisRelDenseLabelsHint => '邻接边较多，放大至 115% 或悬停右侧清单查看边标签';
+  String get ideVisRelDenseLabelsHint => '邻接边较多，可放大画布或悬停清单查看边标签';
 
   @override
   String get ideNovelExportShort => '导出成书';
+
+  @override
+  String get wbRailNovel => '小说';
+
+  @override
+  String get wbRailPlay => '游玩';
+
+  @override
+  String get wbRailWorld => '世界';
+
+  @override
+  String get wbRailFiles => '文件';
+
+  @override
+  String get wbRailTools => '工具';
+
+  @override
+  String get wbDrawerWorldTitle => '世界观画布';
+
+  @override
+  String get wbDrawerWorldLead => '单击在活跃窗格打开，或点击拆分图标在分屏中打开。';
+
+  @override
+  String get wbDrawerWorldSplitRightTooltip => '在分屏中打开';
+
+  @override
+  String get wbDrawerToolsTitle => '项目工具';
+
+  @override
+  String get wbDrawerToolsSectionCheck => '校验';
+
+  @override
+  String get wbDrawerToolsSectionPackage => '导入导出';
+
+  @override
+  String get wbDrawerToolsSectionTerminal => '命令行终端';
+
+  @override
+  String get wbDrawerToolsOpenTerminal => '切换底部终端';
+
+  @override
+  String get wbToggleLeftSidebar => '展开或收起左侧栏';
+
+  @override
+  String get wbToggleBottomPanel => '展开或收起底部面板';
+
+  @override
+  String wbStatusClean(int hints) {
+    return '0 错 · $hints 提示';
+  }
+
+  @override
+  String wbStatusErrors(int errors, int hints) {
+    return '$errors 错 · $hints 提示';
+  }
+
+  @override
+  String wbStatusUnsaved(int count) {
+    return '$count 未保存';
+  }
+
+  @override
+  String get wbStatusTerminal => '终端';
+
+  @override
+  String wbStatusTerminalCount(int count) {
+    return '终端 ($count)';
+  }
+
+  @override
+  String get wbPaneSplitTooltip => '拆分当前窗格';
+
+  @override
+  String get wbPaneSplitLabel => '拆分';
+
+  @override
+  String get wbPaneSplitRight => '向右拆分';
+
+  @override
+  String get wbPaneSplitDown => '向下拆分';
+
+  @override
+  String get wbPaneClosePane => '关闭窗格';
+
+  @override
+  String get wbTabMenuClose => '关闭';
+
+  @override
+  String get wbTabMenuCloseOthers => '关闭其他';
+
+  @override
+  String get wbTabMenuSplitRight => '向右拆分';
+
+  @override
+  String get wbTabMenuSplitDown => '向下拆分';
+
+  @override
+  String get wbTabMenuMoveToOtherPane => '移至另一窗格';
+
+  @override
+  String get wbTabNovelTitle => '小说写作';
+
+  @override
+  String get wbTabPlayTitle => '沉浸游玩';
+
+  @override
+  String get wbPaneEmptyTitle => '空窗格';
+
+  @override
+  String get wbPaneEmptyHint => '从导航栏打开小说、游玩、世界或文件，或按 ⌘P / Ctrl+P 跳转。';
+
+  @override
+  String get wbDropCenterHint => '合入此窗格';
+
+  @override
+  String get wbDropLeftHint => '向左拆分';
+
+  @override
+  String get wbDropRightHint => '向右拆分';
+
+  @override
+  String get wbDropTopHint => '向上拆分';
+
+  @override
+  String get wbDropBottomHint => '向下拆分';
+
+  @override
+  String get ideVisDensityPrefix => '密度：';
+
+  @override
+  String get ideVisDensityAutoShort => '自动';
+
+  @override
+  String get ideVisDensityMicroShort => '微缩点';
+
+  @override
+  String get ideVisDensityCompactShort => '紧凑块';
+
+  @override
+  String get ideVisDensityStandardShort => '标准节点';
+
+  @override
+  String get ideVisDensityDetailShort => '详情卡';
+
+  @override
+  String get ideVisZoomInTooltip => '放大画布';
+
+  @override
+  String get ideVisZoomOutTooltip => '缩小画布';
+
+  @override
+  String get ideVisZoomFitShort => '适应';
+
+  @override
+  String get ideVisRelFilterPrefix => '关系：';
+
+  @override
+  String get ideDiagSeverityPrefix => '级别：';
+
+  @override
+  String get ideVisNarrowParams => '参数';
+
+  @override
+  String get ideVisNarrowResults => '结果';
+
+  @override
+  String get ideVisCharSelectPrefix => '角色：';
+
+  @override
+  String get menuAppAbout => '关于 Yggdrasill';
+
+  @override
+  String get menuAppSettings => '设置…';
+
+  @override
+  String get menuFile => '文件';
+
+  @override
+  String get menuFileNewEntity => '新建规范实体…';
+
+  @override
+  String get menuFileSave => '保存';
+
+  @override
+  String get menuFileCloseTab => '关闭标签';
+
+  @override
+  String get menuFileBackWelcome => '返回欢迎页';
+
+  @override
+  String get menuEdit => '编辑';
+
+  @override
+  String get menuEditCommandPalette => '命令面板…';
+
+  @override
+  String get menuEditFormatFile => '格式化当前文件';
+
+  @override
+  String get menuView => '视图';
+
+  @override
+  String get menuViewSplitRight => '向右拆分窗格';
+
+  @override
+  String get menuViewSplitDown => '向下拆分窗格';
+
+  @override
+  String get menuViewToggleSidebar => '切换左侧栏';
+
+  @override
+  String get menuViewToggleBottom => '切换底部面板';
+
+  @override
+  String get menuViewToggleTheme => '切换明暗主题';
+
+  @override
+  String get menuWindow => '窗口';
+
+  @override
+  String get menuWindowZoom => '缩放窗口';
+
+  @override
+  String get aboutTagline => 'AI 小说工作台 · 属于每个人的造梦工具';
+
+  @override
+  String get aboutLicenseNotice =>
+      '客户端与核心引擎采用 GNU AGPL-3.0-only + 商业双许可；你创作的小说与世界书版权完全归作者本人所有。';
+
+  @override
+  String get settingsSectionAbout => '关于';
+
+  @override
+  String get novelStorylineDefault => '初始故事线';
+
+  @override
+  String get novelDrawerStorylinesSection => '故事线';
+
+  @override
+  String get novelExportScopeCurrentStoryline => '当前故事线';
+
+  @override
+  String novelExportScopeStoryline(String title) {
+    return '指定故事线：$title';
+  }
+
+  @override
+  String get ideWelcomeRemoveRecent => '移出列表';
 }

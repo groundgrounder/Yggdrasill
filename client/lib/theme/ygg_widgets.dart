@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 
 import 'ygg_tokens.dart';
 
-/// 温润编辑部卡片容器：1px 低透明细线 + 细腻表面差 + 零厚重阴影。
+/// 无边框平面书页风卡片容器：靠细腻表面色差与留白表达层级，零厚重阴影。
 class YggCard extends StatelessWidget {
   const YggCard({
     super.key,
@@ -27,17 +27,16 @@ class YggCard extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(YggRadii.lg),
-        side: BorderSide(
-          color: borderColor ?? tokens.borderSubtle,
-          width: tokens.borderWidth,
-        ),
+        side: borderColor != null
+            ? BorderSide(color: borderColor!, width: tokens.borderWidth)
+            : BorderSide.none,
       ),
       child: Padding(padding: padding, child: child),
     );
   }
 }
 
-/// 克制编辑部徽章胶囊。
+/// 无边框平面微标签。
 class YggPill extends StatelessWidget {
   const YggPill({
     super.key,
@@ -61,10 +60,6 @@ class YggPill extends StatelessWidget {
       decoration: BoxDecoration(
         color: background,
         borderRadius: BorderRadius.circular(YggRadii.pill),
-        border: Border.all(
-          color: borderColor ?? foreground.withValues(alpha: 0.28),
-          width: 1,
-        ),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -163,17 +158,17 @@ class YggBookSpineCover extends StatelessWidget {
   Color _spineColor(YggThemeTokens tokens, bool isDark) {
     final hash = title.runes.fold<int>(0, (acc, r) => (acc * 31 + r) & 0x7fff);
     final palette = isDark
-        ? <Color>[
-            const Color(0xFF3A5A4C),
-            const Color(0xFF5D4B3A),
-            const Color(0xFF3E4E5E),
-            const Color(0xFF57444E),
+        ? const <Color>[
+            Color(0xFF3A3631),
+            Color(0xFF47423C),
+            Color(0xFF322F2B),
+            Color(0xFF504A43),
           ]
-        : <Color>[
-            tokens.accentForest,
-            const Color(0xFF6B533B),
-            const Color(0xFF385064),
-            const Color(0xFF5E424B),
+        : const <Color>[
+            Color(0xFF2B2824),
+            Color(0xFF3E3A34),
+            Color(0xFF4F4A43),
+            Color(0xFF35312C),
           ];
     return palette[hash % palette.length];
   }
@@ -204,10 +199,6 @@ class YggBookSpineCover extends StatelessWidget {
       decoration: BoxDecoration(
         color: tokens.surfaceElevated,
         borderRadius: BorderRadius.circular(YggRadii.md),
-        border: Border.all(
-          color: tokens.borderSubtle,
-          width: tokens.borderWidth,
-        ),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -224,8 +215,8 @@ class YggBookSpineCover extends StatelessWidget {
             child: Align(
               alignment: Alignment.centerRight,
               child: Container(
-                width: 2,
-                color: tokens.accentAmber.withValues(alpha: 0.72),
+                width: 1.5,
+                color: tokens.borderStrong,
               ),
             ),
           ),
@@ -241,7 +232,7 @@ class YggBookSpineCover extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                      color: tokens.accentAmber,
+                      color: tokens.inkSecondary,
                       letterSpacing: 0.6,
                     ),
                   ),

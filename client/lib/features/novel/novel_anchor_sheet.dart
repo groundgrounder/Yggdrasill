@@ -120,7 +120,7 @@ class _NovelAnchorSheetState extends State<NovelAnchorSheet> {
                     Icon(
                       Icons.explore_outlined,
                       size: 20,
-                      color: tokens.accentForest,
+                      color: tokens.inkPrimary,
                     ),
                     const SizedBox(width: YggSpacing.sm),
                     Expanded(

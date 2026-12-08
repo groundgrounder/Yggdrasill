@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../../models/ide_models.dart';
+import '../../theme/ygg_icons.dart';
 import '../../theme/ygg_tokens.dart';
 
 enum IdePaletteItemKind { file, symbol, command }
@@ -195,7 +196,7 @@ class _IdeCommandPaletteState extends State<IdeCommandPalette> {
               title: name,
               subtitle: path,
               badge: l10n.idePaletteKindFile,
-              icon: Icons.description_outlined,
+              icon: YggIcons.fileText,
               score: score,
               filePath: path,
               line: 1,
@@ -212,23 +213,23 @@ class _IdeCommandPaletteState extends State<IdeCommandPalette> {
   IconData _iconForSymbolType(String type) {
     switch (type) {
       case YggIdeSchema.typeEvent:
-        return Icons.bolt_outlined;
+        return YggIcons.event;
       case YggIdeSchema.typeChain:
-        return Icons.timeline_rounded;
+        return YggIcons.worldTree;
       case YggIdeSchema.typeGroup:
-        return Icons.person_outline_rounded;
+        return YggIcons.character;
       case YggIdeSchema.typeProfile:
-        return Icons.badge_outlined;
+        return YggIcons.characterProfiles;
       case YggIdeSchema.typeEntry:
-        return Icons.place_outlined;
+        return YggIcons.location;
       case YggIdeSchema.typeWorldline:
-        return Icons.alt_route_rounded;
+        return YggIcons.whatIf;
       case YggIdeSchema.typeOpeningPlan:
-        return Icons.flag_outlined;
+        return YggIcons.flag;
       case YggIdeSchema.typeMark:
-        return Icons.bookmark_border_rounded;
+        return YggIcons.bookmark;
       default:
-        return Icons.tag_rounded;
+        return YggIcons.fileCode;
     }
   }
 
@@ -320,9 +321,9 @@ class _IdeCommandPaletteState extends State<IdeCommandPalette> {
                 child: Row(
                   children: <Widget>[
                     Icon(
-                      Icons.search_rounded,
-                      size: 18,
-                      color: tokens.accentForest,
+                      YggIcons.search,
+                      size: 16,
+                      color: tokens.inkSecondary,
                     ),
                     const SizedBox(width: 10),
                     Expanded(
@@ -383,17 +384,16 @@ class _IdeCommandPaletteState extends State<IdeCommandPalette> {
                                 vertical: 8,
                               ),
                               color: selected
-                                  ? tokens.accentForestSoft
+                                  ? tokens.accentPrimarySoft
                                   : Colors.transparent,
                               child: Row(
                                 children: <Widget>[
                                   Icon(
                                     item.icon,
                                     size: 16,
-                                    color: item.kind ==
-                                            IdePaletteItemKind.command
-                                        ? tokens.accentAmber
-                                        : tokens.accentForest,
+                                    color: selected
+                                        ? tokens.accentPrimary
+                                        : tokens.inkSecondary,
                                   ),
                                   const SizedBox(width: 10),
                                   Expanded(

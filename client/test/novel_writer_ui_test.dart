@@ -974,12 +974,12 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // 1. 锚点胶囊条 → 配置锚点与大纲 Sheet
+        // 1. 锚点胶囊条 → 配置章节设定 Sheet
         expect(find.byKey(const Key('novel-anchor-bar')), findsOneWidget);
-        expect(find.text('POV：刘备'), findsOneWidget);
+        expect(find.text('视角：刘备'), findsOneWidget);
         await tester.tap(find.byKey(const Key('novel-anchor-bar')));
         await tester.pumpAndSettle();
-        expect(find.text('章节锚点与场景大纲'), findsOneWidget);
+        expect(find.text('章节设定'), findsOneWidget);
         await tester.enterText(
           find.byKey(const Key('anchor-outline-field')),
           '涿县招军榜前，刘备听闻张飞喝问后彼此互通姓名。',
@@ -1028,11 +1028,21 @@ void main() {
         await tester.tap(find.byIcon(Icons.close_rounded));
         await tester.pumpAndSettle();
 
-        // 6. 打开章节树与 What-If 番外抽屉 → 新建 What-If 番外分支
+        // 6. 打开平权「故事线」目录抽屉 → 验证无主线/番外分层并新建故事线
         await tester.tap(find.byKey(const Key('novel-open-drawer-button')));
         await tester.pumpAndSettle();
         expect(find.byKey(const Key('novel-chapter-drawer')), findsOneWidget);
+        expect(find.text('故事线'), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('novel-chapter-drawer')),
+            matching: find.text('初始故事线'),
+          ),
+          findsOneWidget,
+        );
         expect(find.text('假如玄德滞留楼桑'), findsOneWidget);
+        expect(find.text('主线章节'), findsNothing);
+        expect(find.text('What-If 平行番外'), findsNothing);
 
         await tester.tap(find.byKey(const Key('novel-new-branch-button')));
         await tester.pumpAndSettle();
@@ -1062,10 +1072,12 @@ void main() {
         expect(gw.actions, contains('create_chapter:main:第 1 章 · 涿县初会'));
         expect(find.text('第 1 章 · 涿县初会'), findsOneWidget);
 
-        // 8. 导出成书弹窗入口（范围 & MD / EPUB / TXT 格式切换）
+        // 8. 导出成书弹窗入口（平权故事线范围 & MD / EPUB / TXT 分段切换）
         await tester.tap(find.byKey(const Key('novel-tool-export')));
         await tester.pumpAndSettle();
         expect(find.byKey(const Key('novel-export-dialog')), findsOneWidget);
+        expect(find.text('当前故事线'), findsOneWidget);
+        expect(find.text('主线全书'), findsNothing);
         expect(find.byKey(const Key('novel-export-format-md')), findsOneWidget);
         expect(find.byKey(const Key('novel-export-format-epub')), findsOneWidget);
         expect(find.byKey(const Key('novel-export-format-txt')), findsOneWidget);

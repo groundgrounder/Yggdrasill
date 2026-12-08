@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../../models/play_models.dart';
+import '../../theme/ygg_icons.dart';
 import '../../theme/ygg_tokens.dart';
 import '../../theme/ygg_widgets.dart';
 
@@ -155,10 +156,10 @@ class _GrowthInboxSheetState extends State<GrowthInboxSheet> {
                           YggPill(
                             label: l10n.growthPendingCountLabel(pendingCount),
                             foreground: pendingCount > 0
-                                ? tokens.accentAmber
+                                ? tokens.semanticWarning
                                 : tokens.inkSecondary,
                             background: pendingCount > 0
-                                ? tokens.accentAmberSoft
+                                ? tokens.semanticWarningSoft
                                 : tokens.surfaceSubtle,
                           ),
                         ],
@@ -173,7 +174,7 @@ class _GrowthInboxSheetState extends State<GrowthInboxSheet> {
                 ),
                 IconButton(
                   onPressed: () => Navigator.of(context).pop(),
-                  icon: const Icon(Icons.close_rounded),
+                  icon: const Icon(YggIcons.close, size: 18),
                 ),
               ],
             ),
@@ -214,14 +215,14 @@ class _GrowthInboxSheetState extends State<GrowthInboxSheet> {
                     final item = ordered[index];
                     final busy = _busyItemId == item.id;
                     final accent = item.isPending
-                        ? tokens.accentAmber
+                        ? tokens.semanticWarning
                         : (item.status == 'discarded'
                               ? tokens.inkTertiary
-                              : tokens.accentForest);
+                              : tokens.inkPrimary);
                     return YggCard(
                       key: Key('growth-card-${item.id}'),
                       borderColor: item.isPending
-                          ? tokens.accentAmber.withValues(alpha: 0.45)
+                          ? tokens.semanticWarning.withValues(alpha: 0.45)
                           : tokens.borderSubtle,
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -234,7 +235,9 @@ class _GrowthInboxSheetState extends State<GrowthInboxSheet> {
                               YggPill(
                                 label: _kindLabel(l10n, item.kind),
                                 foreground: accent,
-                                background: accent.withValues(alpha: 0.12),
+                                background: item.isPending
+                                    ? tokens.semanticWarningSoft
+                                    : tokens.surfaceSubtle,
                               ),
                               YggPill(
                                 label: l10n.playFloorTag(item.floor),
@@ -245,7 +248,7 @@ class _GrowthInboxSheetState extends State<GrowthInboxSheet> {
                               YggPill(
                                 label: _statusLabel(l10n, item.status),
                                 foreground: item.isPending
-                                    ? tokens.accentAmber
+                                    ? tokens.semanticWarning
                                     : tokens.inkSecondary,
                                 background: tokens.surfaceElevated,
                                 borderColor: tokens.borderSubtle,
@@ -271,15 +274,12 @@ class _GrowthInboxSheetState extends State<GrowthInboxSheet> {
                               spacing: YggSpacing.sm,
                               runSpacing: YggSpacing.sm,
                               children: <Widget>[
-                                FilledButton.tonalIcon(
+                                FilledButton.icon(
                                   key: Key('growth-accept-${item.id}'),
                                   onPressed: busy
                                       ? null
                                       : () => _handleAction(item, 'accept'),
-                                  icon: const Icon(
-                                    Icons.check_rounded,
-                                    size: 16,
-                                  ),
+                                  icon: const Icon(YggIcons.check, size: 15),
                                   label: Text(l10n.growthActionAccept),
                                 ),
                                 OutlinedButton.icon(
@@ -287,10 +287,7 @@ class _GrowthInboxSheetState extends State<GrowthInboxSheet> {
                                   onPressed: busy
                                       ? null
                                       : () => _openEditDialog(item),
-                                  icon: const Icon(
-                                    Icons.edit_outlined,
-                                    size: 16,
-                                  ),
+                                  icon: const Icon(YggIcons.edit, size: 15),
                                   label: Text(l10n.growthActionEdit),
                                 ),
                                 OutlinedButton.icon(
@@ -301,10 +298,7 @@ class _GrowthInboxSheetState extends State<GrowthInboxSheet> {
                                   style: OutlinedButton.styleFrom(
                                     foregroundColor: tokens.semanticError,
                                   ),
-                                  icon: const Icon(
-                                    Icons.delete_outline_rounded,
-                                    size: 16,
-                                  ),
+                                  icon: const Icon(YggIcons.trash, size: 15),
                                   label: Text(l10n.growthActionDiscard),
                                 ),
                               ],

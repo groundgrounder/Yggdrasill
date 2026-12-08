@@ -21,19 +21,20 @@ abstract final class YggTheme {
 
   static ThemeData _build(Brightness brightness, YggThemeTokens tokens) {
     final isDark = brightness == Brightness.dark;
-    final onPrimary = isDark ? const Color(0xFF121815) : const Color(0xFFFCFBF8);
-    final onSecondary = isDark ? const Color(0xFF1A150D) : const Color(0xFFFCFBF8);
+    final onPrimary = isDark
+        ? const Color(0xFF171614)
+        : const Color(0xFFFCFBF8);
 
     final colorScheme = ColorScheme(
       brightness: brightness,
-      primary: tokens.accentForest,
+      primary: tokens.accentPrimary,
       onPrimary: onPrimary,
-      primaryContainer: tokens.accentForestSoft,
-      onPrimaryContainer: tokens.accentForest,
-      secondary: tokens.accentAmber,
-      onSecondary: onSecondary,
-      secondaryContainer: tokens.accentAmberSoft,
-      onSecondaryContainer: tokens.accentAmber,
+      primaryContainer: tokens.accentPrimarySoft,
+      onPrimaryContainer: tokens.accentPrimary,
+      secondary: tokens.inkSecondary,
+      onSecondary: onPrimary,
+      secondaryContainer: tokens.surfaceSubtle,
+      onSecondaryContainer: tokens.inkPrimary,
       tertiary: tokens.semanticInfo,
       onTertiary: onPrimary,
       error: tokens.semanticError,
@@ -57,8 +58,8 @@ abstract final class YggTheme {
           ? YggThemeTokens.paperLight.inkPrimary
           : YggThemeTokens.charcoalDark.inkPrimary,
       inversePrimary: isDark
-          ? YggThemeTokens.paperLight.accentForest
-          : YggThemeTokens.charcoalDark.accentForest,
+          ? YggThemeTokens.paperLight.accentPrimary
+          : YggThemeTokens.charcoalDark.accentPrimary,
       surfaceTint: Colors.transparent,
     );
 
@@ -143,37 +144,120 @@ abstract final class YggTheme {
         margin: EdgeInsets.zero,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(YggRadii.lg),
-          side: BorderSide(color: tokens.borderSubtle, width: tokens.borderWidth),
+          side: BorderSide.none,
         ),
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
-          backgroundColor: tokens.accentForest,
+          backgroundColor: tokens.accentPrimary,
           foregroundColor: onPrimary,
           elevation: 0,
           shadowColor: Colors.transparent,
           padding: const EdgeInsets.symmetric(
-            horizontal: YggSpacing.md + 4,
-            vertical: 12,
+            horizontal: YggSpacing.md + 2,
+            vertical: 10,
           ),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(YggRadii.md),
+            borderRadius: BorderRadius.circular(YggRadii.sm),
           ),
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
-        style: OutlinedButton.styleFrom(
-          foregroundColor: tokens.inkPrimary,
-          backgroundColor: tokens.surface,
-          elevation: 0,
-          padding: const EdgeInsets.symmetric(
-            horizontal: YggSpacing.md,
-            vertical: 10,
+        style: ButtonStyle(
+          foregroundColor: WidgetStateProperty.resolveWith<Color>((states) {
+            if (states.contains(WidgetState.disabled)) {
+              return tokens.inkTertiary;
+            }
+            return tokens.inkPrimary;
+          }),
+          backgroundColor: WidgetStateProperty.resolveWith<Color>((states) {
+            if (states.contains(WidgetState.pressed)) {
+              return tokens.accentPrimarySoft;
+            }
+            if (states.contains(WidgetState.hovered) ||
+                states.contains(WidgetState.focused)) {
+              return tokens.surfaceElevated;
+            }
+            return tokens.surfaceSubtle;
+          }),
+          overlayColor: const WidgetStatePropertyAll<Color>(Colors.transparent),
+          elevation: const WidgetStatePropertyAll<double>(0),
+          shadowColor: const WidgetStatePropertyAll<Color>(Colors.transparent),
+          side: const WidgetStatePropertyAll<BorderSide>(BorderSide.none),
+          padding: const WidgetStatePropertyAll<EdgeInsetsGeometry>(
+            EdgeInsets.symmetric(horizontal: YggSpacing.md, vertical: 10),
           ),
-          side: BorderSide(color: tokens.borderStrong, width: tokens.borderWidth),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(YggRadii.md),
+          shape: WidgetStatePropertyAll<OutlinedBorder>(
+            RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(YggRadii.sm),
+            ),
           ),
+        ),
+      ),
+      textButtonTheme: TextButtonThemeData(
+        style: ButtonStyle(
+          foregroundColor: WidgetStateProperty.resolveWith<Color>((states) {
+            if (states.contains(WidgetState.disabled)) {
+              return tokens.inkTertiary;
+            }
+            return tokens.inkSecondary;
+          }),
+          backgroundColor: WidgetStateProperty.resolveWith<Color>((states) {
+            if (states.contains(WidgetState.hovered) ||
+                states.contains(WidgetState.focused)) {
+              return tokens.surfaceSubtle;
+            }
+            return Colors.transparent;
+          }),
+          overlayColor: const WidgetStatePropertyAll<Color>(Colors.transparent),
+          elevation: const WidgetStatePropertyAll<double>(0),
+          shadowColor: const WidgetStatePropertyAll<Color>(Colors.transparent),
+          shape: WidgetStatePropertyAll<OutlinedBorder>(
+            RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(YggRadii.sm),
+            ),
+          ),
+        ),
+      ),
+      iconButtonTheme: IconButtonThemeData(
+        style: ButtonStyle(
+          overlayColor: WidgetStateProperty.resolveWith<Color>((states) {
+            if (states.contains(WidgetState.hovered) ||
+                states.contains(WidgetState.focused)) {
+              return tokens.surfaceSubtle;
+            }
+            if (states.contains(WidgetState.pressed)) {
+              return tokens.accentPrimarySoft;
+            }
+            return Colors.transparent;
+          }),
+          shape: WidgetStatePropertyAll<OutlinedBorder>(
+            RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(YggRadii.sm),
+            ),
+          ),
+        ),
+      ),
+      chipTheme: ChipThemeData(
+        backgroundColor: tokens.surfaceSubtle,
+        selectedColor: tokens.accentPrimarySoft,
+        disabledColor: tokens.surfaceSubtle,
+        side: BorderSide.none,
+        elevation: 0,
+        pressElevation: 0,
+        showCheckmark: false,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(YggRadii.sm),
+        ),
+        labelStyle: TextStyle(fontSize: 12.5, color: tokens.inkPrimary),
+      ),
+      popupMenuTheme: PopupMenuThemeData(
+        color: tokens.surface,
+        surfaceTintColor: Colors.transparent,
+        elevation: 2,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(YggRadii.md),
+          side: BorderSide(color: tokens.borderSubtle, width: tokens.borderWidth),
         ),
       ),
       dividerTheme: DividerThemeData(
@@ -202,8 +286,8 @@ abstract final class YggTheme {
           ],
         ),
         actionTextColor: isDark
-            ? tokens.accentAmber
-            : YggThemeTokens.charcoalDark.accentAmber,
+            ? tokens.accentPrimary
+            : YggThemeTokens.charcoalDark.accentPrimary,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(YggRadii.md),
           side: BorderSide(

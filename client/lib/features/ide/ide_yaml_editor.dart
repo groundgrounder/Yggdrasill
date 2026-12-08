@@ -44,12 +44,12 @@ class YggYamlTextController extends TextEditingController {
         );
 
     final keyStyle = baseStyle.copyWith(
-      color: isDark ? const Color(0xFF7CC0A3) : tokens.accentForest,
+      color: isDark ? const Color(0xFFC99D72) : const Color(0xFF8E5C38),
       fontWeight: FontWeight.w600,
     );
     final punctStyle = baseStyle.copyWith(color: tokens.inkTertiary);
     final numberStyle = baseStyle.copyWith(
-      color: isDark ? const Color(0xFFDDA85B) : tokens.accentAmber,
+      color: isDark ? const Color(0xFF93AFC4) : const Color(0xFF476278),
       fontWeight: FontWeight.w500,
     );
     final commentStyle = baseStyle.copyWith(
@@ -57,11 +57,10 @@ class YggYamlTextController extends TextEditingController {
       fontStyle: FontStyle.italic,
     );
     final refStyle = baseStyle.copyWith(
-      color: isDark ? const Color(0xFF8EBAD6) : tokens.semanticInfo,
+      color: tokens.semanticInfo,
       decoration: TextDecoration.underline,
       decorationStyle: TextDecorationStyle.dotted,
-      decorationColor: (isDark ? const Color(0xFF8EBAD6) : tokens.semanticInfo)
-          .withValues(alpha: 0.55),
+      decorationColor: tokens.semanticInfo.withValues(alpha: 0.55),
     );
 
     final lines = text.split('\n');
@@ -685,11 +684,9 @@ class _IdeYamlEditorState extends State<IdeYamlEditor> {
                                           ? const Color(0x30D97A73)
                                           : const Color(0x1E9E3E37))
                                     : hasHint
-                                    ? (isDark
-                                          ? const Color(0x28D6A45A)
-                                          : const Color(0x1AB07B32))
+                                    ? tokens.semanticWarningSoft
                                     : isHighlighted
-                                    ? tokens.accentForestSoft
+                                    ? tokens.accentPrimarySoft
                                     : Colors.transparent;
 
                                 Widget row = Container(
@@ -712,7 +709,7 @@ class _IdeYamlEditorState extends State<IdeYamlEditor> {
                                                   decoration: BoxDecoration(
                                                     color: hasError
                                                         ? tokens.semanticError
-                                                        : tokens.accentAmber,
+                                                        : tokens.semanticWarning,
                                                     shape: BoxShape.circle,
                                                   ),
                                                 ),
@@ -868,14 +865,14 @@ class _IdeYamlEditorState extends State<IdeYamlEditor> {
                               vertical: 1,
                             ),
                             decoration: BoxDecoration(
-                              color: tokens.accentAmberSoft,
+                              color: tokens.surfaceSubtle,
                               borderRadius: BorderRadius.circular(YggRadii.sm),
                             ),
                             child: Text(
                               l10n.ideFoldLinesIndicator(hiddenLineCount),
                               style: Theme.of(context).textTheme.labelSmall
                                   ?.copyWith(
-                                    color: tokens.accentAmber,
+                                    color: tokens.inkSecondary,
                                     fontSize: 10,
                                   ),
                             ),
@@ -966,7 +963,7 @@ class _IdeYamlEditorState extends State<IdeYamlEditor> {
                                 l10n.ideAutocompleteTitle,
                                 style: Theme.of(context).textTheme.labelSmall
                                     ?.copyWith(
-                                      color: tokens.accentForest,
+                                      color: tokens.inkPrimary,
                                       fontWeight: FontWeight.w600,
                                     ),
                               ),
@@ -1004,7 +1001,7 @@ class _IdeYamlEditorState extends State<IdeYamlEditor> {
                                   onTap: () => _acceptCompletion(sym),
                                   child: Container(
                                     color: sel
-                                        ? tokens.accentForestSoft
+                                        ? tokens.accentPrimarySoft
                                         : Colors.transparent,
                                     padding: const EdgeInsets.symmetric(
                                       horizontal: 10,
@@ -1095,6 +1092,7 @@ class _IdeYamlEditorState extends State<IdeYamlEditor> {
     Map<int, int> foldRanges,
     TextStyle codeStyle,
   ) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final rows = <Widget>[];
     var i = 0;
     while (i < lines.length) {
@@ -1116,7 +1114,9 @@ class _IdeYamlEditorState extends State<IdeYamlEditor> {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: codeStyle.copyWith(
-                      color: tokens.accentForest,
+                      color: isDark
+                          ? const Color(0xFFC99D72)
+                          : const Color(0xFF8E5C38),
                       fontWeight: FontWeight.w600,
                     ),
                   ),
@@ -1131,14 +1131,14 @@ class _IdeYamlEditorState extends State<IdeYamlEditor> {
                       vertical: 1,
                     ),
                     decoration: BoxDecoration(
-                      color: tokens.accentAmberSoft,
+                      color: tokens.surfaceSubtle,
                       borderRadius: BorderRadius.circular(4),
                     ),
                     child: Text(
                       '⋯ ${l10n.ideFoldLinesIndicator(hidden)}',
                       style: Theme.of(context).textTheme.labelSmall?.copyWith(
                         fontSize: 10.5,
-                        color: tokens.accentAmber,
+                        color: tokens.inkSecondary,
                       ),
                     ),
                   ),

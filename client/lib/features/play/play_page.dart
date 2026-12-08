@@ -8,6 +8,8 @@ import 'package:flutter/material.dart';
 import '../../bridge/ygg_bridge.dart';
 import '../../l10n/app_localizations.dart';
 import '../../models/play_models.dart';
+import '../../theme/ygg_controls.dart';
+import '../../theme/ygg_icons.dart';
 import '../../theme/ygg_tokens.dart';
 import '../../theme/ygg_widgets.dart';
 import '../../utils/filename_utils.dart';
@@ -113,6 +115,7 @@ class PlayPage extends StatefulWidget {
     this.embeddedInIde = false,
     this.controller,
     this.onHeaderStateChanged,
+    this.onHotReloadWorldbook,
   });
 
   final YggEngineGateway gateway;
@@ -128,6 +131,7 @@ class PlayPage extends StatefulWidget {
   final bool embeddedInIde;
   final PlayPageController? controller;
   final ValueChanged<PlayHeaderState>? onHeaderStateChanged;
+  final VoidCallback? onHotReloadWorldbook;
 
   @override
   State<PlayPage> createState() => _PlayPageState();
@@ -828,12 +832,13 @@ class _PlayPageState extends State<PlayPage> {
             onPressed: _openGrowthInbox,
             icon: Badge(
               isLabelVisible: pendingCount > 0,
-              backgroundColor: tokens.accentAmber,
+              backgroundColor: tokens.semanticWarning,
               label: Text('$pendingCount'),
               child: Icon(
-                Icons.auto_awesome_outlined,
+                YggIcons.sparkles,
+                size: 19,
                 color: pendingCount > 0
-                    ? tokens.accentAmber
+                    ? tokens.semanticWarning
                     : tokens.inkPrimary,
               ),
             ),
@@ -842,17 +847,18 @@ class _PlayPageState extends State<PlayPage> {
             key: const Key('play-state-drawer-button'),
             tooltip: l10n.playTooltipStateDrawer,
             onPressed: _openStateDrawer,
-            icon: const Icon(Icons.dashboard_customize_outlined),
+            icon: const Icon(YggIcons.sliders, size: 19),
           ),
           IconButton(
             key: const Key('play-world-viewer-button'),
             tooltip: l10n.playTooltipWorldViewer,
             onPressed: _openWorldViewer,
-            icon: const Icon(Icons.account_tree_outlined),
+            icon: const Icon(YggIcons.worldTree, size: 19),
           ),
           PopupMenuButton<String>(
             key: const Key('play-more-menu'),
             tooltip: l10n.commonMore,
+            icon: const Icon(YggIcons.more, size: 19),
             onSelected: (String value) {
               switch (value) {
                 case 'canonize':
@@ -891,7 +897,7 @@ class _PlayPageState extends State<PlayPage> {
         ],
       ),
       body: _loading
-          ? Center(child: CircularProgressIndicator(color: tokens.accentForest))
+          ? Center(child: CircularProgressIndicator(color: tokens.accentPrimary))
           : _loadError != null
           ? Center(
               child: Padding(
@@ -906,6 +912,14 @@ class _PlayPageState extends State<PlayPage> {
             )
           : Column(
               children: <Widget>[
+                if (widget.embeddedInIde)
+                  _buildEmbeddedPaneHeader(
+                    context,
+                    l10n,
+                    tokens,
+                    subtitleParts: subtitleParts,
+                    pendingCount: pendingCount,
+                  ),
                 if (_showConfigPrompt)
                   _buildModelConfigBanner(context, l10n, tokens),
                 if (_turnWarning != null)
@@ -915,7 +929,7 @@ class _PlayPageState extends State<PlayPage> {
                       horizontal: YggSpacing.md,
                       vertical: YggSpacing.sm,
                     ),
-                    color: tokens.accentAmberSoft,
+                    color: tokens.semanticWarningSoft,
                     child: Text(
                       _turnWarning!,
                       style: Theme.of(context).textTheme.bodySmall?.copyWith(
@@ -932,6 +946,153 @@ class _PlayPageState extends State<PlayPage> {
     );
   }
 
+  Widget _buildEmbeddedPaneHeader(
+    BuildContext context,
+    AppLocalizations l10n,
+    YggThemeTokens tokens, {
+    required List<String> subtitleParts,
+    required int pendingCount,
+  }) {
+    final contextLabel = <String>[
+      if (_session?.worldline?.isNotEmpty ?? false) _session!.worldline!,
+      ...subtitleParts,
+    ].join(' · ');
+
+    return Container(
+      key: const Key('ide-play-pane-header'),
+      height: 36,
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      decoration: BoxDecoration(
+        color: tokens.surfaceElevated,
+        border: Border(bottom: BorderSide(color: tokens.borderSubtle)),
+      ),
+      child: Row(
+        children: <Widget>[
+          Expanded(
+            child: Text(
+              contextLabel.isNotEmpty
+                  ? contextLabel
+                  : (_session?.title ?? l10n.appTitle),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                color: tokens.inkSecondary,
+                fontSize: 11.5,
+              ),
+            ),
+          ),
+          if (widget.onHotReloadWorldbook != null) ...<Widget>[
+            YggChromeIconButton(
+              key: const Key('ide-play-hot-reload-btn'),
+              icon: YggIcons.refresh,
+              tooltip: l10n.idePlayHotReloadShort,
+              size: 26,
+              iconSize: 14,
+              onPressed: widget.onHotReloadWorldbook,
+            ),
+            const SizedBox(width: 2),
+          ],
+          Tooltip(
+            message: l10n.playTooltipGrowthInbox,
+            child: InkWell(
+              key: const Key('ide-play-growth-inbox-btn'),
+              borderRadius: BorderRadius.circular(YggRadii.sm),
+              onTap: _openGrowthInbox,
+              child: SizedBox(
+                width: 26,
+                height: 26,
+                child: Center(
+                  child: Badge(
+                    isLabelVisible: pendingCount > 0,
+                    backgroundColor: tokens.semanticWarning,
+                    label: Text('$pendingCount'),
+                    child: Icon(
+                      YggIcons.sparkles,
+                      size: 14.5,
+                      color: pendingCount > 0
+                          ? tokens.semanticWarning
+                          : tokens.inkSecondary,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          YggChromeIconButton(
+            key: const Key('ide-play-state-drawer-btn'),
+            icon: YggIcons.sliders,
+            tooltip: l10n.playTooltipStateDrawer,
+            size: 26,
+            iconSize: 14.5,
+            onPressed: _openStateDrawer,
+          ),
+          YggChromeIconButton(
+            key: const Key('ide-play-world-viewer-btn'),
+            icon: YggIcons.worldTree,
+            tooltip: l10n.playTooltipWorldViewer,
+            size: 26,
+            iconSize: 14.5,
+            onPressed: _openWorldViewer,
+          ),
+          PopupMenuButton<String>(
+            key: const Key('ide-play-more-menu'),
+            tooltip: l10n.commonMore,
+            padding: EdgeInsets.zero,
+            color: tokens.surface,
+            surfaceTintColor: Colors.transparent,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(YggRadii.md),
+              side: BorderSide(color: tokens.borderSubtle),
+            ),
+            onSelected: (String value) {
+              switch (value) {
+                case 'canonize':
+                  _openCanonizeDialog();
+                  break;
+                case 'export_png':
+                  _exportPackage(asPng: true);
+                  break;
+                case 'export_zip':
+                  _exportPackage(asPng: false);
+                  break;
+                case 'saves':
+                  _openSavesSheet();
+                  break;
+              }
+            },
+            itemBuilder: (BuildContext ctx) => <PopupMenuEntry<String>>[
+              PopupMenuItem<String>(
+                value: 'canonize',
+                child: Text(l10n.playMenuCanonize),
+              ),
+              PopupMenuItem<String>(
+                value: 'export_png',
+                child: Text(l10n.playMenuExportPng),
+              ),
+              PopupMenuItem<String>(
+                value: 'export_zip',
+                child: Text(l10n.playMenuExportZip),
+              ),
+              PopupMenuItem<String>(
+                value: 'saves',
+                child: Text(l10n.playMenuSaves),
+              ),
+            ],
+            child: SizedBox(
+              width: 26,
+              height: 26,
+              child: Icon(
+                YggIcons.more,
+                size: 14.5,
+                color: tokens.inkSecondary,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildModelConfigBanner(
     BuildContext context,
     AppLocalizations l10n,
@@ -945,9 +1106,11 @@ class _PlayPageState extends State<PlayPage> {
         vertical: YggSpacing.sm + 4,
       ),
       decoration: BoxDecoration(
-        color: tokens.accentAmberSoft,
+        color: tokens.semanticWarningSoft,
         border: Border(
-          bottom: BorderSide(color: tokens.accentAmber.withValues(alpha: 0.3)),
+          bottom: BorderSide(
+            color: tokens.semanticWarning.withValues(alpha: 0.3),
+          ),
         ),
       ),
       child: Center(
@@ -958,7 +1121,7 @@ class _PlayPageState extends State<PlayPage> {
               l10n.playModelNotConfiguredTitle,
               style: Theme.of(
                 context,
-              ).textTheme.labelLarge?.copyWith(color: tokens.accentAmber),
+              ).textTheme.labelLarge?.copyWith(color: tokens.semanticWarning),
             ),
             subtitle: Text(
               l10n.playModelNotConfiguredBody,
@@ -1011,7 +1174,7 @@ class _PlayPageState extends State<PlayPage> {
                       child: Text(
                         l10n.playOpeningTag,
                         style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                          color: tokens.accentAmber,
+                          color: tokens.inkTertiary,
                           letterSpacing: 0.8,
                         ),
                       ),
@@ -1052,7 +1215,7 @@ class _PlayPageState extends State<PlayPage> {
                         height: 14,
                         child: CircularProgressIndicator(
                           strokeWidth: 2,
-                          color: tokens.accentAmber,
+                          color: tokens.accentPrimary,
                         ),
                       ),
                       const SizedBox(width: YggSpacing.sm),
@@ -1061,14 +1224,14 @@ class _PlayPageState extends State<PlayPage> {
                             ? l10n.playBookkeepingStatus
                             : l10n.playStreamingStatus,
                         style: Theme.of(context).textTheme.labelMedium
-                            ?.copyWith(color: tokens.accentAmber),
+                            ?.copyWith(color: tokens.inkSecondary),
                       ),
                       const Spacer(),
                       if (_isStreaming)
                         OutlinedButton.icon(
                           key: const Key('play-stop-generation-button'),
                           onPressed: _stopGeneration,
-                          icon: const Icon(Icons.stop_rounded, size: 16),
+                          icon: const Icon(YggIcons.stop, size: 15),
                           label: Text(l10n.playStopGeneration),
                         ),
                     ],
@@ -1086,31 +1249,31 @@ class _PlayPageState extends State<PlayPage> {
                         vertical: YggSpacing.sm + 2,
                       ),
                       decoration: BoxDecoration(
-                        color: tokens.accentAmberSoft,
+                        color: tokens.semanticWarningSoft,
                         borderRadius: BorderRadius.circular(YggRadii.md),
                         border: Border.all(
-                          color: tokens.accentAmber.withValues(alpha: 0.35),
+                          color: tokens.semanticWarning.withValues(alpha: 0.35),
                         ),
                       ),
                       child: Row(
                         children: <Widget>[
                           Icon(
-                            Icons.auto_awesome_outlined,
+                            YggIcons.sparkles,
                             size: 16,
-                            color: tokens.accentAmber,
+                            color: tokens.semanticWarning,
                           ),
                           const SizedBox(width: YggSpacing.sm),
                           Expanded(
                             child: Text(
                               '${l10n.growthSheetTitle} · ${l10n.growthPendingCountLabel(pendingItems.length)}',
                               style: Theme.of(context).textTheme.labelLarge
-                                  ?.copyWith(color: tokens.accentAmber),
+                                  ?.copyWith(color: tokens.semanticWarning),
                             ),
                           ),
                           Icon(
-                            Icons.chevron_right_rounded,
-                            size: 18,
-                            color: tokens.accentAmber,
+                            YggIcons.chevronRight,
+                            size: 17,
+                            color: tokens.semanticWarning,
                           ),
                         ],
                       ),
@@ -1166,7 +1329,7 @@ class _PlayPageState extends State<PlayPage> {
                             visualDensity: VisualDensity.compact,
                             foregroundColor: tokens.inkSecondary,
                           ),
-                          icon: const Icon(Icons.refresh_rounded, size: 15),
+                          icon: const Icon(YggIcons.refresh, size: 14.5),
                           label: Text(l10n.playActionRegenerate),
                         ),
                         const SizedBox(width: YggSpacing.xs),
@@ -1177,7 +1340,7 @@ class _PlayPageState extends State<PlayPage> {
                             visualDensity: VisualDensity.compact,
                             foregroundColor: tokens.inkSecondary,
                           ),
-                          icon: const Icon(Icons.undo_rounded, size: 15),
+                          icon: const Icon(YggIcons.undo, size: 14.5),
                           label: Text(l10n.playActionRollback),
                         ),
                       ],
@@ -1219,7 +1382,7 @@ class _PlayPageState extends State<PlayPage> {
                       tooltip: l10n.playSendTooltip,
                       onPressed: busy ? null : () => _sendAction(),
                       style: IconButton.styleFrom(
-                        backgroundColor: tokens.accentForest,
+                        backgroundColor: tokens.accentPrimary,
                         foregroundColor: Theme.of(
                           context,
                         ).colorScheme.onPrimary,
@@ -1228,7 +1391,7 @@ class _PlayPageState extends State<PlayPage> {
                           borderRadius: BorderRadius.circular(YggRadii.md),
                         ),
                       ),
-                      icon: const Icon(Icons.arrow_upward_rounded, size: 20),
+                      icon: const Icon(YggIcons.arrowUp, size: 19),
                     ),
                   ],
                 ),
@@ -1298,8 +1461,8 @@ class _SavesSheetState extends State<_SavesSheet> {
                 trailing: slot.isActive
                     ? YggPill(
                         label: l10n.playSavesActiveTag,
-                        foreground: tokens.accentForest,
-                        background: tokens.accentForestSoft,
+                        foreground: tokens.inkPrimary,
+                        background: tokens.surfaceSubtle,
                       )
                     : null,
                 onTap: () async {
@@ -1337,7 +1500,7 @@ class _SavesSheetState extends State<_SavesSheet> {
   }
 }
 
-/// 玩家行动引用块：左侧深林绿细竖线 + 暖纸浅底，绝不采用微信聊天气泡。
+/// 玩家行动引用块：左侧中性墨炭细竖线 + 暖纸浅底，绝不采用微信聊天气泡。
 class _PlayerActionQuoteBlock extends StatelessWidget {
   const _PlayerActionQuoteBlock({required this.label, required this.text});
 
@@ -1356,7 +1519,7 @@ class _PlayerActionQuoteBlock extends StatelessWidget {
           bottomRight: Radius.circular(YggRadii.md),
         ),
         border: Border(
-          left: BorderSide(color: tokens.accentForest, width: 2.5),
+          left: BorderSide(color: tokens.borderStrong, width: 2.5),
         ),
       ),
       child: Column(
@@ -1366,7 +1529,7 @@ class _PlayerActionQuoteBlock extends StatelessWidget {
             label,
             style: Theme.of(
               context,
-            ).textTheme.labelSmall?.copyWith(color: tokens.accentForest),
+            ).textTheme.labelSmall?.copyWith(color: tokens.inkSecondary),
           ),
           const SizedBox(height: 4),
           Text(
@@ -1424,7 +1587,9 @@ class _EditorialProseBlock extends StatelessWidget {
                             height: 16,
                             margin: const EdgeInsets.only(left: 4),
                             decoration: BoxDecoration(
-                              color: tokens.accentAmber.withValues(alpha: 0.78),
+                              color: tokens.accentPrimary.withValues(
+                                alpha: 0.72,
+                              ),
                               borderRadius: BorderRadius.circular(2),
                             ),
                           ),

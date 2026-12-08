@@ -10,6 +10,7 @@ import 'package:yggdrasill_client/features/play/play_page.dart';
 import 'package:yggdrasill_client/features/settings/settings_page.dart';
 import 'package:yggdrasill_client/features/world_viewer/world_viewer_page.dart';
 import 'package:yggdrasill_client/models/play_models.dart';
+import 'package:yggdrasill_client/theme/ygg_icons.dart';
 import 'package:yggdrasill_client/theme/ygg_tokens.dart';
 
 import 'ide_gateway_stub_mixin.dart';
@@ -781,9 +782,10 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('世界书架'), findsOneWidget);
+    expect(find.byKey(const Key('library-brand-mark')), findsOneWidget);
+    expect(find.text('我的作品'), findsOneWidget);
     expect(find.text('三国演义·第一至三回'), findsWidgets);
-    expect(find.text('体验世界'), findsWidgets);
+    expect(find.text('示例作品'), findsWidgets);
 
     // 切换深炭暗色主题
     await tester.tap(find.byKey(const Key('theme-toggle-button')));
@@ -983,7 +985,7 @@ void main() {
       expect(gw.recordedActions, contains('growth:discard:grow-role-1'));
 
       // 关闭收件箱
-      await tester.tap(find.byIcon(Icons.close_rounded));
+      await tester.tap(find.byIcon(YggIcons.close));
       await tester.pumpAndSettle();
 
       // 4. 打开只读状态抽屉
@@ -991,7 +993,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('当前世界状态'), findsOneWidget);
       expect(find.textContaining('幽州 · 涿郡 · 涿县'), findsOneWidget);
-      await tester.tap(find.byIcon(Icons.close_rounded));
+      await tester.tap(find.byIcon(YggIcons.close));
       await tester.pumpAndSettle();
 
       // 5. 打开只读世界树与档案浏览页

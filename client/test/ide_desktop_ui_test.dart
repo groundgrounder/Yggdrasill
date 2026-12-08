@@ -384,14 +384,17 @@ void main() {
           onToggleTheme: () {},
           initialSnapshot: snap,
           initialOpenFile: '世界书/历史/事件/桃园结义/事件.txt',
+          initialBottomExpanded: true,
           enableExternalPolling: false,
         ),
       ),
     );
     await tester.pumpAndSettle();
 
-    // 1. 三区 Dock 与顶栏存在，且可折叠展开左/底区
+    // 1. 顶栏、56px 左导航轨、文件树、YAML 编辑器、底部面板与 24px 状态栏就绪，且可折叠展开左栏
     expect(find.byKey(const Key('ide-top-command-bar')), findsOneWidget);
+    expect(find.byKey(const Key('wb-nav-rail')), findsOneWidget);
+    expect(find.byKey(const Key('wb-status-bar')), findsOneWidget);
     expect(find.byKey(const Key('ide-explorer')), findsOneWidget);
     expect(find.byKey(const Key('ide-yaml-editor')), findsOneWidget);
     expect(find.byKey(const Key('ide-bottom-panel')), findsOneWidget);
@@ -399,7 +402,7 @@ void main() {
     await tester.tap(find.byKey(const Key('ide-explorer-collapse')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('ide-explorer')), findsNothing);
-    await tester.tap(find.byKey(const Key('ide-toggle-explorer')));
+    await tester.tap(find.byKey(const Key('wb-toggle-sidebar')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('ide-explorer')), findsOneWidget);
 
@@ -459,10 +462,10 @@ void main() {
       findsOneWidget,
     );
 
-    // 5. 规范工具菜单：触发全库格式化预览
-    await tester.tap(find.byKey(const Key('ide-tools-menu-button')));
+    // 5. 左侧「工具」面板：触发全库格式化预览
+    await tester.tap(find.byKey(const Key('wb-rail-tools')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('全库格式化预览'));
+    await tester.tap(find.byKey(const Key('wb-tool-format')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('ide-diff-viewer')), findsOneWidget);
   });
@@ -503,7 +506,8 @@ void main() {
       expect(find.byType(LibraryPage), findsOneWidget);
       expect(find.byType(IdeWelcomePage), findsNothing);
       expect(find.byKey(const Key('ide-welcome-open-local-btn')), findsNothing);
-      expect(find.byKey(const Key('ide-activity-rail')), findsNothing);
+      expect(find.byKey(const Key('wb-nav-rail')), findsNothing);
+      expect(find.byKey(const Key('wb-status-bar')), findsNothing);
 
       // 2. 桌面 OS（forceDesktopShell: true）窄窗 760×720（<840px）：绝不退化回手机书架，仍展示桌面 IDE 欢迎页
       await tester.binding.setSurfaceSize(const Size(760, 720));
@@ -557,7 +561,8 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('ide-shell-page')), findsOneWidget);
-      expect(find.byKey(const Key('ide-activity-rail')), findsOneWidget);
+      expect(find.byKey(const Key('wb-nav-rail')), findsOneWidget);
+      expect(find.byKey(const Key('wb-status-bar')), findsOneWidget);
     },
   );
 
@@ -589,15 +594,17 @@ void main() {
     expect(find.text('主世界线'), findsOneWidget);
   });
 
-  test('UI 源码（lib/features/** 与 lib/app.dart）严格 0 处非注释硬编码中文', () {
+  test('UI 源码（lib/features/**、lib/widgets/**、lib/theme/** 与 lib/app.dart）严格 0 处非注释硬编码中文', () {
     final cjk = RegExp(r'[\u4e00-\u9fff]');
     final hits = <String>[];
     final targets = <File>[
       File('lib/app.dart'),
-      ...Directory('lib/features')
-          .listSync(recursive: true)
-          .whereType<File>()
-          .where((f) => f.path.endsWith('.dart')),
+      for (final dir in <String>['lib/features', 'lib/widgets', 'lib/theme'])
+        if (Directory(dir).existsSync())
+          ...Directory(dir)
+              .listSync(recursive: true)
+              .whereType<File>()
+              .where((f) => f.path.endsWith('.dart')),
     ];
     for (final file in targets) {
       final lines = file.readAsLinesSync();

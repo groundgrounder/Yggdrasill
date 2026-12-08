@@ -44,7 +44,7 @@ class NovelWorldRefSheet extends StatelessWidget {
                   Icon(
                     Icons.menu_book_outlined,
                     size: 20,
-                    color: tokens.accentForest,
+                    color: tokens.inkPrimary,
                   ),
                   const SizedBox(width: YggSpacing.sm),
                   Expanded(
@@ -75,8 +75,8 @@ class NovelWorldRefSheet extends StatelessWidget {
                           label: povContext.worldline.trim().isNotEmpty
                               ? povContext.worldline
                               : l10n.stateLabelWorldlineDefault,
-                          foreground: tokens.accentForest,
-                          background: tokens.accentForestSoft,
+                          foreground: tokens.inkPrimary,
+                          background: tokens.surfaceSubtle,
                         ),
                         if (povContext.anchorTime.isNotEmpty)
                           YggPill(
@@ -91,24 +91,23 @@ class NovelWorldRefSheet extends StatelessWidget {
                                   povContext.povDisplayName,
                                 )
                               : l10n.novelAnchorOmniscient,
-                          foreground: tokens.accentAmber,
-                          background: tokens.accentAmberSoft,
+                          foreground: tokens.inkPrimary,
+                          background: tokens.surfaceSubtle,
                         ),
                         YggPill(
                           icon: Icons.visibility_off_outlined,
                           label: l10n.novelWorldRefZeroSpoilerBadge(
                             povContext.excludedFutureEventCount,
                           ),
-                          foreground: tokens.accentForest,
-                          background: tokens.accentForestSoft,
+                          foreground: tokens.inkSecondary,
+                          background: tokens.surfaceSubtle,
                         ),
                       ],
                     ),
                     if (povContext.whatIfPremise.isNotEmpty) ...<Widget>[
                       const SizedBox(height: YggSpacing.md),
                       YggCard(
-                        backgroundColor: tokens.accentAmberSoft,
-                        borderColor: tokens.accentAmber.withValues(alpha: 0.35),
+                        backgroundColor: tokens.surfaceSubtle,
                         child: Text(
                           povContext.whatIfPremise,
                           style: Theme.of(context).textTheme.bodySmall,
@@ -119,7 +118,7 @@ class NovelWorldRefSheet extends StatelessWidget {
                     Text(
                       l10n.novelWorldRefCharactersTitle,
                       style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                        color: tokens.accentForest,
+                        color: tokens.inkPrimary,
                       ),
                     ),
                     const SizedBox(height: YggSpacing.sm),
@@ -151,8 +150,8 @@ class NovelWorldRefSheet extends StatelessWidget {
                                     if (ch.isPov)
                                       YggPill(
                                         label: l10n.novelWorldRefPovTag,
-                                        foreground: tokens.accentAmber,
-                                        background: tokens.accentAmberSoft,
+                                        foreground: tokens.inkPrimary,
+                                        background: tokens.accentPrimarySoft,
                                       ),
                                     if (ch.location != null &&
                                         ch.location!.isNotEmpty)
@@ -181,7 +180,7 @@ class NovelWorldRefSheet extends StatelessWidget {
                     Text(
                       l10n.novelWorldRefEventsTitle,
                       style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                        color: tokens.accentForest,
+                        color: tokens.inkPrimary,
                       ),
                     ),
                     const SizedBox(height: YggSpacing.sm),
@@ -221,8 +220,8 @@ class NovelWorldRefSheet extends StatelessWidget {
                                       YggPill(
                                         label:
                                             l10n.novelWorldRefParticipatedTag,
-                                        foreground: tokens.accentForest,
-                                        background: tokens.accentForestSoft,
+                                        foreground: tokens.inkPrimary,
+                                        background: tokens.accentPrimarySoft,
                                       ),
                                   ],
                                 ),

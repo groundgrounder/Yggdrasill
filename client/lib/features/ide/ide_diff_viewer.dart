@@ -231,12 +231,12 @@ class IdeDiffViewer extends StatelessWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final diff = computeSideBySideDiff(before, after);
 
-    final addedBg = isDark
-        ? const Color(0x2A599E7D)
-        : const Color(0x1D2E664C);
-    final removedBg = isDark
-        ? const Color(0x2AD97A73)
-        : const Color(0x1D9E3E37);
+    final addedBg = tokens.semanticSuccess.withValues(
+      alpha: isDark ? 0.16 : 0.11,
+    );
+    final removedBg = tokens.semanticError.withValues(
+      alpha: isDark ? 0.16 : 0.11,
+    );
     final emptyBg = tokens.surfaceSubtle.withValues(alpha: 0.45);
     final monoStyle = TextStyle(
       fontFamily: 'Menlo',
@@ -264,7 +264,7 @@ class IdeDiffViewer extends StatelessWidget {
                 Icon(
                   Icons.compare_arrows_rounded,
                   size: 16,
-                  color: tokens.accentForest,
+                  color: tokens.inkSecondary,
                 ),
                 const SizedBox(width: 8),
                 Expanded(
@@ -293,7 +293,7 @@ class IdeDiffViewer extends StatelessWidget {
                     style: Theme.of(context).textTheme.labelSmall?.copyWith(
                       fontFamily: 'Menlo',
                       color: diff.hasChanges
-                          ? tokens.accentForest
+                          ? tokens.inkPrimary
                           : tokens.inkSecondary,
                     ),
                   ),

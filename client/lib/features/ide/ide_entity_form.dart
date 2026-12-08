@@ -239,8 +239,8 @@ class _IdeEntityFormViewState extends State<IdeEntityFormView> {
                   YggPill(
                     icon: Icons.view_agenda_outlined,
                     label: form.kindLabel,
-                    foreground: tokens.accentForest,
-                    background: tokens.accentForestSoft,
+                    foreground: tokens.inkSecondary,
+                    background: tokens.surfaceSubtle,
                   ),
                   const SizedBox(width: 8),
                   Expanded(
@@ -260,8 +260,8 @@ class _IdeEntityFormViewState extends State<IdeEntityFormView> {
                   form.headerComment.isNotEmpty) ...<Widget>[
                 const SizedBox(height: YggSpacing.sm + 4),
                 YggCard(
-                  backgroundColor: tokens.accentAmberSoft,
-                  borderColor: tokens.accentAmber.withValues(alpha: 0.35),
+                  backgroundColor: tokens.semanticWarningSoft,
+                  borderColor: tokens.semanticWarning.withValues(alpha: 0.35),
                   padding: const EdgeInsets.symmetric(
                     horizontal: 12,
                     vertical: 9,
@@ -271,7 +271,7 @@ class _IdeEntityFormViewState extends State<IdeEntityFormView> {
                       Icon(
                         Icons.shield_outlined,
                         size: 16,
-                        color: tokens.accentAmber,
+                        color: tokens.semanticWarning,
                       ),
                       const SizedBox(width: 8),
                       Expanded(
@@ -299,7 +299,7 @@ class _IdeEntityFormViewState extends State<IdeEntityFormView> {
                         Text(
                           entry.key,
                           style: Theme.of(context).textTheme.labelLarge
-                              ?.copyWith(color: tokens.accentForest),
+                              ?.copyWith(color: tokens.inkPrimary),
                         ),
                         const SizedBox(height: YggSpacing.md - 2),
                         for (final field in entry.value)
@@ -340,7 +340,7 @@ class _IdeEntityFormViewState extends State<IdeEntityFormView> {
         contentPadding: EdgeInsets.zero,
         title: Text(labelText, style: Theme.of(context).textTheme.bodyMedium),
         value: field.value == true,
-        activeTrackColor: tokens.accentForest,
+        activeTrackColor: tokens.accentPrimary,
         onChanged: (bool next) {
           setState(() {
             field.value = next;

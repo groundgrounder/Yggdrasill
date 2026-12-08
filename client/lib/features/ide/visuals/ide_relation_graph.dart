@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 
 import '../../../l10n/app_localizations.dart';
 import '../../../models/ide_visual_models.dart';
+import '../../../theme/ygg_controls.dart';
+import '../../../theme/ygg_icons.dart';
 import '../../../theme/ygg_tokens.dart';
 
 /// 高中心度关系图边标签防重叠策略：
@@ -106,9 +108,9 @@ class _IdeRelationGraphViewState extends State<IdeRelationGraphView> {
   Color _typeColor(YggThemeTokens tokens, String type) {
     switch (type) {
       case 'group':
-        return tokens.accentForest;
+        return tokens.accentPrimary;
       case 'faction':
-        return tokens.accentAmber;
+        return tokens.semanticWarning;
       case 'event':
         return tokens.semanticInfo;
       default:
@@ -119,13 +121,13 @@ class _IdeRelationGraphViewState extends State<IdeRelationGraphView> {
   IconData _typeIcon(String type) {
     switch (type) {
       case 'group':
-        return Icons.person_outline_rounded;
+        return YggIcons.character;
       case 'faction':
-        return Icons.shield_outlined;
+        return YggIcons.faction;
       case 'event':
-        return Icons.bolt_outlined;
+        return YggIcons.event;
       default:
-        return Icons.place_outlined;
+        return YggIcons.location;
     }
   }
 
@@ -169,172 +171,189 @@ class _IdeRelationGraphViewState extends State<IdeRelationGraphView> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          // 顶部筛选与搜索条（支持宽屏及右侧分屏窄宽平滑滚动，零溢出）
+          // 顶部统一收拢工具条（5 类关系筛选项收拢为单一紧凑下拉，窄分屏零溢出）
           Container(
-            height: 44,
-            padding: const EdgeInsets.symmetric(horizontal: 12),
+            height: 42,
+            padding: const EdgeInsets.symmetric(horizontal: 10),
             decoration: BoxDecoration(
               color: tokens.surfaceElevated,
               border: Border(bottom: BorderSide(color: tokens.borderSubtle)),
             ),
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: <Widget>[
-                  _RelFilterChip(
-                    chipKey: const Key('ide-rel-filter-all'),
-                    label: l10n.ideVisRelFilterAll,
-                    selected: _relationFilter == 'all',
-                    onTap: () => setState(() => _relationFilter = 'all'),
-                  ),
-                  const SizedBox(width: 5),
-                  _RelFilterChip(
-                    chipKey: const Key('ide-rel-filter-char'),
-                    label: l10n.ideVisRelFilterCharacter,
-                    selected: _relationFilter == 'character_relation',
-                    onTap: () =>
-                        setState(() => _relationFilter = 'character_relation'),
-                  ),
-                  const SizedBox(width: 5),
-                  _RelFilterChip(
-                    chipKey: const Key('ide-rel-filter-cooccur'),
-                    label: l10n.ideVisRelFilterCoOccur,
-                    selected: _relationFilter == 'co_occurrence',
-                    onTap: () =>
-                        setState(() => _relationFilter = 'co_occurrence'),
-                  ),
-                  const SizedBox(width: 5),
-                  _RelFilterChip(
-                    chipKey: const Key('ide-rel-filter-event'),
-                    label: l10n.ideVisRelFilterEvent,
-                    selected: _relationFilter == 'event_participation',
-                    onTap: () =>
-                        setState(() => _relationFilter = 'event_participation'),
-                  ),
-                  const SizedBox(width: 5),
-                  _RelFilterChip(
-                    chipKey: const Key('ide-rel-filter-aff'),
-                    label: l10n.ideVisRelFilterAffiliation,
-                    selected: _relationFilter == 'affiliation',
-                    onTap: () =>
-                        setState(() => _relationFilter = 'affiliation'),
-                  ),
-                  const SizedBox(width: 12),
-                  SizedBox(
-                    width: 196,
-                    height: 28,
-                    child: TextField(
-                      key: const Key('ide-rel-search-input'),
-                      controller: _searchCtrl,
-                      onChanged: (String v) {
-                        setState(() {
-                          _searchQuery = v.trim().toLowerCase();
-                          if (_searchQuery.isNotEmpty) {
-                            final hit = widget.graph.nodes
-                                .where(
-                                  (n) =>
-                                      n.label.toLowerCase().contains(
-                                        _searchQuery,
-                                      ) ||
-                                      n.entityId.toLowerCase().contains(
-                                        _searchQuery,
-                                      ),
-                                )
-                                .firstOrNull;
-                            if (hit != null) {
-                              _focusedNodeId = hit.id;
-                              _selectedEdgeId = null;
-                            }
-                          }
-                        });
-                      },
-                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                        color: tokens.inkPrimary,
-                      ),
-                      decoration: InputDecoration(
-                        isDense: true,
-                        filled: true,
-                        fillColor: tokens.surface,
-                        prefixIcon: Icon(
-                          Icons.search_rounded,
-                          size: 14,
-                          color: tokens.inkTertiary,
+            child: LayoutBuilder(
+              builder: (BuildContext ctx, BoxConstraints barBox) {
+                final narrow = barBox.maxWidth < 560;
+                return Row(
+                  children: <Widget>[
+                    YggCompactDropdown<String>(
+                      key: const Key('ide-rel-filter-dropdown'),
+                      prefixLabel: narrow ? null : l10n.ideVisRelFilterPrefix,
+                      maxWidth: narrow ? 112 : 168,
+                      value: _relationFilter,
+                      onSelected: (String v) =>
+                          setState(() => _relationFilter = v),
+                      options: <YggDropdownOption<String>>[
+                        YggDropdownOption<String>(
+                          value: 'all',
+                          label: l10n.ideVisRelFilterAll,
+                          itemKey: const Key('ide-rel-filter-all'),
                         ),
-                        prefixIconConstraints: const BoxConstraints(
-                          minWidth: 28,
-                          minHeight: 26,
+                        YggDropdownOption<String>(
+                          value: 'character_relation',
+                          label: l10n.ideVisRelFilterCharacter,
+                          itemKey: const Key('ide-rel-filter-char'),
                         ),
-                        hintText: l10n.ideVisRelSearchHint,
-                        hintStyle: TextStyle(
-                          fontSize: 11,
-                          color: tokens.inkTertiary,
+                        YggDropdownOption<String>(
+                          value: 'co_occurrence',
+                          label: l10n.ideVisRelFilterCoOccur,
+                          itemKey: const Key('ide-rel-filter-cooccur'),
                         ),
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 5,
+                        YggDropdownOption<String>(
+                          value: 'event_participation',
+                          label: l10n.ideVisRelFilterEvent,
+                          itemKey: const Key('ide-rel-filter-event'),
                         ),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(YggRadii.sm),
-                          borderSide: BorderSide(color: tokens.borderSubtle),
+                        YggDropdownOption<String>(
+                          value: 'affiliation',
+                          label: l10n.ideVisRelFilterAffiliation,
+                          itemKey: const Key('ide-rel-filter-aff'),
                         ),
-                        enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(YggRadii.sm),
-                          borderSide: BorderSide(color: tokens.borderSubtle),
+                      ],
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 220),
+                        child: SizedBox(
+                          height: 28,
+                          child: TextField(
+                            key: const Key('ide-rel-search-input'),
+                            controller: _searchCtrl,
+                            onChanged: (String v) {
+                              setState(() {
+                                _searchQuery = v.trim().toLowerCase();
+                                if (_searchQuery.isNotEmpty) {
+                                  final hit = widget.graph.nodes
+                                      .where(
+                                        (n) =>
+                                            n.label.toLowerCase().contains(
+                                              _searchQuery,
+                                            ) ||
+                                            n.entityId.toLowerCase().contains(
+                                              _searchQuery,
+                                            ),
+                                      )
+                                      .firstOrNull;
+                                  if (hit != null) {
+                                    _focusedNodeId = hit.id;
+                                    _selectedEdgeId = null;
+                                  }
+                                }
+                              });
+                            },
+                            style: Theme.of(context).textTheme.labelSmall
+                                ?.copyWith(color: tokens.inkPrimary),
+                            decoration: InputDecoration(
+                              isDense: true,
+                              filled: true,
+                              fillColor: tokens.surface,
+                              prefixIcon: Icon(
+                                YggIcons.search,
+                                size: 13.5,
+                                color: tokens.inkTertiary,
+                              ),
+                              prefixIconConstraints: const BoxConstraints(
+                                minWidth: 26,
+                                minHeight: 26,
+                              ),
+                              hintText: l10n.ideVisRelSearchHint,
+                              hintStyle: TextStyle(
+                                fontSize: 11,
+                                color: tokens.inkTertiary,
+                              ),
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 5,
+                              ),
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(
+                                  YggRadii.sm,
+                                ),
+                                borderSide: BorderSide(
+                                  color: tokens.borderSubtle,
+                                ),
+                              ),
+                              enabledBorder: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(
+                                  YggRadii.sm,
+                                ),
+                                borderSide: BorderSide(
+                                  color: tokens.borderSubtle,
+                                ),
+                              ),
+                            ),
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                  if (focusedNode != null) ...<Widget>[
-                    const SizedBox(width: 12),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 9,
-                        vertical: 3,
-                      ),
-                      decoration: BoxDecoration(
-                        color: tokens.accentForestSoft,
-                        borderRadius: BorderRadius.circular(YggRadii.pill),
-                      ),
-                      child: Text(
-                        l10n.ideVisRelFocusHint(
-                          focusedNode.label,
-                          adjacentEdges.length,
+                    if (focusedNode != null) ...<Widget>[
+                      const SizedBox(width: 8),
+                      if (!narrow)
+                        Flexible(
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: tokens.accentPrimarySoft,
+                              borderRadius: BorderRadius.circular(
+                                YggRadii.pill,
+                              ),
+                            ),
+                            child: Text(
+                              l10n.ideVisRelFocusHint(
+                                focusedNode.label,
+                                adjacentEdges.length,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context).textTheme.labelSmall
+                                  ?.copyWith(
+                                    color: tokens.accentPrimary,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                            ),
+                          ),
                         ),
-                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                          color: tokens.accentForest,
-                          fontWeight: FontWeight.w600,
+                      const SizedBox(width: 4),
+                      TextButton(
+                        key: const Key('ide-rel-clear-focus-btn'),
+                        style: TextButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 7,
+                            vertical: 3,
+                          ),
+                          minimumSize: Size.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        onPressed: () => setState(() {
+                          _focusedNodeId = null;
+                          _selectedEdgeId = null;
+                          _hoveredEdgeId = null;
+                        }),
+                        child: Text(
+                          l10n.ideVisRelClearFocus,
+                          style: Theme.of(context).textTheme.labelSmall
+                              ?.copyWith(color: tokens.inkSecondary),
                         ),
                       ),
-                    ),
-                    const SizedBox(width: 6),
-                    TextButton(
-                      key: const Key('ide-rel-clear-focus-btn'),
-                      style: TextButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 3,
-                        ),
-                        minimumSize: Size.zero,
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      ),
-                      onPressed: () => setState(() {
-                        _focusedNodeId = null;
-                        _selectedEdgeId = null;
-                        _hoveredEdgeId = null;
-                      }),
-                      child: Text(
-                        l10n.ideVisRelClearFocus,
-                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                          color: tokens.inkSecondary,
-                        ),
-                      ),
-                    ),
+                    ],
                   ],
-                ],
-              ),
+                );
+              },
             ),
           ),
-          // 画布 + 右侧邻接详情栏
+          // 画布 + 邻接详情栏（宽窗格右侧 280px；窄分屏 <720px 自动叠到底部零溢出）
           Expanded(
             child: widget.graph.nodes.isEmpty
                 ? Center(
@@ -345,88 +364,114 @@ class _IdeRelationGraphViewState extends State<IdeRelationGraphView> {
                       ),
                     ),
                   )
-                : Row(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: <Widget>[
-                      Expanded(
-                        child: LayoutBuilder(
-                          builder: (BuildContext ctx, BoxConstraints c) {
-                            final viewport = Size(c.maxWidth, c.maxHeight);
-                            if (!_initialPositioned && viewport.width > 0) {
-                              _initialPositioned = true;
-                              WidgetsBinding.instance.addPostFrameCallback((_) {
-                                if (mounted) _resetView(viewport);
-                              });
-                            }
-                            return InteractiveViewer(
-                              transformationController: _transformCtrl,
-                              constrained: false,
-                              boundaryMargin: const EdgeInsets.all(240),
-                              minScale: 0.35,
-                              maxScale: 2.2,
-                              child: SizedBox(
-                                width: _canvasSize.width,
-                                height: _canvasSize.height,
-                                child: Stack(
-                                  clipBehavior: Clip.none,
-                                  children: <Widget>[
-                                    Positioned.fill(
-                                      child: CustomPaint(
-                                        painter: _RelationEdgePainter(
-                                          nodeMap: nodeMap,
-                                          edges: edges,
-                                          focusedNodeId: _focusedNodeId,
-                                          adjacentEdgeCount:
-                                              adjacentEdges.length,
-                                          scale: _currentScale,
-                                          highlightedEdgeId:
-                                              _hoveredEdgeId ?? _selectedEdgeId,
-                                          tokens: tokens,
-                                          labelFontFamily: Theme.of(
-                                            context,
-                                          ).textTheme.labelSmall?.fontFamily,
-                                          labelFontFamilyFallback:
-                                              kYggMonoFontFallback,
-                                        ),
+                : LayoutBuilder(
+                    builder: (BuildContext ctx, BoxConstraints bodyBox) {
+                      final showSidePanel = bodyBox.maxWidth >= 720;
+                      final canvasWidget = LayoutBuilder(
+                        builder: (BuildContext ctx, BoxConstraints c) {
+                          final viewport = Size(c.maxWidth, c.maxHeight);
+                          if (!_initialPositioned && viewport.width > 0) {
+                            _initialPositioned = true;
+                            WidgetsBinding.instance.addPostFrameCallback((_) {
+                              if (mounted) _resetView(viewport);
+                            });
+                          }
+                          return InteractiveViewer(
+                            transformationController: _transformCtrl,
+                            constrained: false,
+                            boundaryMargin: const EdgeInsets.all(240),
+                            minScale: 0.35,
+                            maxScale: 2.2,
+                            child: SizedBox(
+                              width: _canvasSize.width,
+                              height: _canvasSize.height,
+                              child: Stack(
+                                clipBehavior: Clip.none,
+                                children: <Widget>[
+                                  Positioned.fill(
+                                    child: CustomPaint(
+                                      painter: _RelationEdgePainter(
+                                        nodeMap: nodeMap,
+                                        edges: edges,
+                                        focusedNodeId: _focusedNodeId,
+                                        adjacentEdgeCount: adjacentEdges.length,
+                                        scale: _currentScale,
+                                        highlightedEdgeId:
+                                            _hoveredEdgeId ?? _selectedEdgeId,
+                                        tokens: tokens,
+                                        labelFontFamily: Theme.of(
+                                          context,
+                                        ).textTheme.labelSmall?.fontFamily,
+                                        labelFontFamilyFallback:
+                                            kYggMonoFontFallback,
                                       ),
                                     ),
-                                    for (final node in widget.graph.nodes)
-                                      _buildRelNode(
-                                        context,
-                                        node,
-                                        tokens,
-                                        isFocused: node.id == _focusedNodeId,
-                                        isNeighbor:
-                                            focusedNode == null ||
-                                            focusedSet.contains(node.id),
-                                      ),
-                                  ],
+                                  ),
+                                  for (final node in widget.graph.nodes)
+                                    _buildRelNode(
+                                      context,
+                                      node,
+                                      tokens,
+                                      isFocused: node.id == _focusedNodeId,
+                                      isNeighbor:
+                                          focusedNode == null ||
+                                          focusedSet.contains(node.id),
+                                    ),
+                                ],
+                              ),
+                            ),
+                          );
+                        },
+                      );
+
+                      final detailBody = focusedNode == null
+                          ? _buildLegendAndPrompt(context, l10n, tokens)
+                          : _buildFocusedNodePanel(
+                              context,
+                              l10n,
+                              tokens,
+                              focusedNode,
+                              adjacentEdges,
+                              nodeMap,
+                            );
+
+                      if (showSidePanel) {
+                        return Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: <Widget>[
+                            Expanded(child: canvasWidget),
+                            Container(
+                              width: 280,
+                              decoration: BoxDecoration(
+                                color: tokens.surface,
+                                border: Border(
+                                  left: BorderSide(color: tokens.borderSubtle),
                                 ),
                               ),
-                            );
-                          },
-                        ),
-                      ),
-                      Container(
-                        width: 300,
-                        decoration: BoxDecoration(
-                          color: tokens.surface,
-                          border: Border(
-                            left: BorderSide(color: tokens.borderSubtle),
-                          ),
-                        ),
-                        child: focusedNode == null
-                            ? _buildLegendAndPrompt(context, l10n, tokens)
-                            : _buildFocusedNodePanel(
-                                context,
-                                l10n,
-                                tokens,
-                                focusedNode,
-                                adjacentEdges,
-                                nodeMap,
+                              child: detailBody,
+                            ),
+                          ],
+                        );
+                      }
+
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: <Widget>[
+                          Expanded(child: canvasWidget),
+                          if (focusedNode != null)
+                            Container(
+                              height: 176,
+                              decoration: BoxDecoration(
+                                color: tokens.surface,
+                                border: Border(
+                                  top: BorderSide(color: tokens.borderSubtle),
+                                ),
                               ),
-                      ),
-                    ],
+                              child: detailBody,
+                            ),
+                        ],
+                      );
+                    },
                   ),
           ),
         ],
@@ -606,9 +651,9 @@ class _IdeRelationGraphViewState extends State<IdeRelationGraphView> {
               ),
             ),
             if (node.file.isNotEmpty)
-              FilledButton.tonalIcon(
+              OutlinedButton.icon(
                 key: const Key('ide-rel-open-source-btn'),
-                style: FilledButton.styleFrom(
+                style: OutlinedButton.styleFrom(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 10,
                     vertical: 6,
@@ -617,7 +662,7 @@ class _IdeRelationGraphViewState extends State<IdeRelationGraphView> {
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 ),
                 onPressed: () => widget.onOpenSource(node.file, node.line),
-                icon: const Icon(Icons.code_rounded, size: 14),
+                icon: const Icon(YggIcons.fileCode, size: 14),
                 label: Text(
                   l10n.ideVisOpenSource,
                   style: const TextStyle(fontSize: 11.5),
@@ -688,12 +733,12 @@ class _IdeRelationGraphViewState extends State<IdeRelationGraphView> {
                     ),
                     decoration: BoxDecoration(
                       color: isHighlighted
-                          ? tokens.accentForestSoft
+                          ? tokens.accentPrimarySoft
                           : tokens.canvas,
                       borderRadius: BorderRadius.circular(YggRadii.sm),
                       border: Border.all(
                         color: isHighlighted
-                            ? tokens.accentForest.withValues(alpha: 0.45)
+                            ? tokens.borderStrong
                             : tokens.borderSubtle,
                       ),
                     ),
@@ -774,9 +819,9 @@ class _RelationEdgePainter extends CustomPainter {
         : (focusedNodeId == null ? 0.30 : 0.08);
     switch (e.relationType) {
       case 'character_relation':
-        return tokens.accentForest.withValues(alpha: alpha);
+        return tokens.inkPrimary.withValues(alpha: alpha);
       case 'co_occurrence':
-        return tokens.accentAmber.withValues(alpha: alpha);
+        return tokens.semanticWarning.withValues(alpha: alpha);
       case 'event_participation':
         return tokens.semanticInfo.withValues(alpha: alpha);
       default:
@@ -831,7 +876,7 @@ class _RelationEdgePainter extends CustomPainter {
               fontWeight: isHighlighted ? FontWeight.w600 : FontWeight.w400,
               fontFamily: labelFontFamily,
               fontFamilyFallback: labelFontFamilyFallback,
-              color: isHighlighted ? tokens.accentForest : tokens.inkPrimary,
+              color: isHighlighted ? tokens.accentPrimary : tokens.inkPrimary,
               backgroundColor: tokens.surface.withValues(alpha: 0.92),
             ),
           ),
@@ -855,49 +900,5 @@ class _RelationEdgePainter extends CustomPainter {
         (oldDelegate.scale - scale).abs() > 0.01 ||
         oldDelegate.highlightedEdgeId != highlightedEdgeId ||
         oldDelegate.tokens != tokens;
-  }
-}
-
-class _RelFilterChip extends StatelessWidget {
-  const _RelFilterChip({
-    required this.chipKey,
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final Key chipKey;
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.yggTokens;
-    return InkWell(
-      key: chipKey,
-      borderRadius: BorderRadius.circular(YggRadii.pill),
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
-        decoration: BoxDecoration(
-          color: selected ? tokens.accentForestSoft : Colors.transparent,
-          borderRadius: BorderRadius.circular(YggRadii.pill),
-          border: Border.all(
-            color: selected
-                ? tokens.accentForest.withValues(alpha: 0.4)
-                : tokens.borderSubtle,
-          ),
-        ),
-        child: Text(
-          label,
-          style: Theme.of(context).textTheme.labelSmall?.copyWith(
-            fontSize: 11,
-            color: selected ? tokens.accentForest : tokens.inkSecondary,
-            fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-          ),
-        ),
-      ),
-    );
   }
 }

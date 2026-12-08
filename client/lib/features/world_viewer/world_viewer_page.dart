@@ -128,8 +128,8 @@ class _WorldViewerPageState extends State<WorldViewerPage> {
             const SizedBox(width: YggSpacing.sm),
             YggPill(
               label: l10n.viewerReadonlyBadge,
-              foreground: tokens.accentForest,
-              background: tokens.accentForestSoft,
+              foreground: tokens.inkSecondary,
+              background: tokens.surfaceSubtle,
             ),
           ],
         ),
@@ -181,7 +181,7 @@ class _WorldViewerPageState extends State<WorldViewerPage> {
             child: _loading
                 ? Center(
                     child: CircularProgressIndicator(
-                      color: tokens.accentForest,
+                      color: tokens.accentPrimary,
                     ),
                   )
                 : _error != null
@@ -293,12 +293,12 @@ class _WorldViewerPageState extends State<WorldViewerPage> {
                 const SizedBox(width: YggSpacing.sm),
               ],
               _LegendDot(
-                color: tokens.accentAmber,
+                color: tokens.accentPrimary,
                 label: l10n.viewerLegendCurrent,
               ),
               const SizedBox(width: YggSpacing.sm + 2),
               _LegendDot(
-                color: tokens.accentForest,
+                color: tokens.inkSecondary,
                 label: l10n.viewerLegendOccurred,
               ),
               const SizedBox(width: YggSpacing.sm + 2),
@@ -347,7 +347,7 @@ class _WorldViewerPageState extends State<WorldViewerPage> {
                               nodeWidth: _TreeLayout.nodeWidth,
                               nodeHeight: _TreeLayout.nodeHeight,
                               lineColor: tokens.borderStrong,
-                              highlightColor: tokens.accentForest.withValues(
+                              highlightColor: tokens.accentPrimary.withValues(
                                 alpha: 0.65,
                               ),
                               occurredIds: visibleEvents
@@ -567,8 +567,8 @@ class _WorldViewerPageState extends State<WorldViewerPage> {
                               if (ch.present)
                                 YggPill(
                                   label: l10n.statePresentTag,
-                                  foreground: tokens.accentForest,
-                                  background: tokens.accentForestSoft,
+                                  foreground: tokens.inkPrimary,
+                                  background: tokens.accentPrimarySoft,
                                 ),
                               if (ch.category.isNotEmpty)
                                 YggPill(
@@ -601,8 +601,8 @@ class _WorldViewerPageState extends State<WorldViewerPage> {
                                     const SizedBox(width: 6),
                                     YggPill(
                                       label: l10n.viewerProfileActiveTag,
-                                      foreground: tokens.accentAmber,
-                                      background: tokens.accentAmberSoft,
+                                      foreground: tokens.inkPrimary,
+                                      background: tokens.accentPrimarySoft,
                                     ),
                                   ],
                                 ],
@@ -886,12 +886,12 @@ class _EventNodeCard extends StatelessWidget {
     final Color bg;
     switch (event.status) {
       case 'current':
-        accent = tokens.accentAmber;
-        bg = tokens.accentAmberSoft;
+        accent = tokens.accentPrimary;
+        bg = tokens.accentPrimarySoft;
         break;
       case 'occurred':
-        accent = tokens.accentForest;
-        bg = tokens.accentForestSoft;
+        accent = tokens.inkSecondary;
+        bg = tokens.surfaceSubtle;
         break;
       case 'dynamic':
         accent = tokens.semanticInfo;
@@ -1017,7 +1017,7 @@ class _SectionHeading extends StatelessWidget {
         title,
         style: Theme.of(
           context,
-        ).textTheme.labelLarge?.copyWith(color: tokens.accentForest),
+        ).textTheme.labelLarge?.copyWith(color: tokens.inkPrimary),
       ),
     );
   }
@@ -1050,8 +1050,8 @@ class _LibraryEntryTile extends StatelessWidget {
                 if (entry.type.isNotEmpty)
                   YggPill(
                     label: entry.type,
-                    foreground: tokens.accentForest,
-                    background: tokens.accentForestSoft,
+                    foreground: tokens.inkSecondary,
+                    background: tokens.surfaceSubtle,
                   ),
                 if (entry.parent != null && entry.parent!.isNotEmpty)
                   YggPill(
@@ -1105,7 +1105,7 @@ class _MapFieldsBlock extends StatelessWidget {
           title,
           style: Theme.of(
             context,
-          ).textTheme.labelMedium?.copyWith(color: tokens.accentForest),
+          ).textTheme.labelMedium?.copyWith(color: tokens.inkPrimary),
         ),
         const SizedBox(height: 4),
         for (final entry in fields.entries)

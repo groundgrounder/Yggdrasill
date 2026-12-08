@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../../models/ide_models.dart';
+import '../../theme/ygg_controls.dart';
+import '../../theme/ygg_icons.dart';
 import '../../theme/ygg_tokens.dart';
 
 /// 桌面 IDE 左区资源管理器：规范分区文件树、即时路径过滤、诊断小圆点与右键菜单。
@@ -135,44 +137,29 @@ class _IdeExplorerState extends State<IdeExplorer> {
                     ),
                   ),
                 ),
-                IconButton(
+                YggChromeIconButton(
                   key: const Key('ide-explorer-new-entity'),
                   tooltip: l10n.ideExplorerNewEntityTooltip,
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(
-                    minWidth: 26,
-                    minHeight: 26,
-                  ),
-                  iconSize: 16,
+                  size: 26,
+                  iconSize: 14.5,
                   onPressed: widget.onCreateEntity,
-                  icon: Icon(Icons.add_rounded, color: tokens.accentForest),
+                  icon: YggIcons.plus,
                 ),
-                IconButton(
+                YggChromeIconButton(
                   key: const Key('ide-explorer-refresh'),
                   tooltip: l10n.ideExplorerRefreshTooltip,
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(
-                    minWidth: 26,
-                    minHeight: 26,
-                  ),
-                  iconSize: 15,
+                  size: 26,
+                  iconSize: 14,
                   onPressed: widget.onRefresh,
-                  icon: Icon(Icons.refresh_rounded, color: tokens.inkSecondary),
+                  icon: YggIcons.refresh,
                 ),
-                IconButton(
+                YggChromeIconButton(
                   key: const Key('ide-explorer-collapse'),
-                  tooltip: l10n.ideToggleExplorer,
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(
-                    minWidth: 26,
-                    minHeight: 26,
-                  ),
-                  iconSize: 16,
+                  tooltip: l10n.wbToggleLeftSidebar,
+                  size: 26,
+                  iconSize: 15,
                   onPressed: widget.onCollapse,
-                  icon: Icon(
-                    Icons.chevron_left_rounded,
-                    color: tokens.inkSecondary,
-                  ),
+                  icon: YggIcons.chevronLeft,
                 ),
               ],
             ),
@@ -195,8 +182,8 @@ class _IdeExplorerState extends State<IdeExplorer> {
                   filled: true,
                   fillColor: tokens.surface,
                   prefixIcon: Icon(
-                    Icons.search_rounded,
-                    size: 14,
+                    YggIcons.search,
+                    size: 13.5,
                     color: tokens.inkTertiary,
                   ),
                   prefixIconConstraints: const BoxConstraints(
@@ -278,18 +265,18 @@ class _IdeExplorerState extends State<IdeExplorer> {
                               children: <Widget>[
                                 Icon(
                                   expanded
-                                      ? Icons.keyboard_arrow_down_rounded
-                                      : Icons.keyboard_arrow_right_rounded,
-                                  size: 14,
+                                      ? YggIcons.chevronDown
+                                      : YggIcons.chevronRight,
+                                  size: 13,
                                   color: tokens.inkTertiary,
                                 ),
-                                const SizedBox(width: 2),
+                                const SizedBox(width: 3),
                                 Icon(
                                   expanded
-                                      ? Icons.folder_open_outlined
-                                      : Icons.folder_outlined,
-                                  size: 14,
-                                  color: tokens.accentForest,
+                                      ? YggIcons.folderOpen
+                                      : YggIcons.folder,
+                                  size: 13.5,
+                                  color: tokens.inkSecondary,
                                 ),
                                 const SizedBox(width: 6),
                                 Expanded(
@@ -327,7 +314,7 @@ class _IdeExplorerState extends State<IdeExplorer> {
                           onTap: () => widget.onOpenFile(row.path),
                           child: Container(
                             color: isSelected
-                                ? tokens.accentForestSoft
+                                ? tokens.accentPrimarySoft
                                 : Colors.transparent,
                             padding: EdgeInsets.fromLTRB(
                               12 + row.depth * 14.0,
@@ -339,11 +326,11 @@ class _IdeExplorerState extends State<IdeExplorer> {
                               children: <Widget>[
                                 Icon(
                                   row.path.endsWith('.yaml')
-                                      ? Icons.data_object_rounded
-                                      : Icons.description_outlined,
+                                      ? YggIcons.fileCode
+                                      : YggIcons.fileText,
                                   size: 13.5,
                                   color: isSelected
-                                      ? tokens.accentForest
+                                      ? tokens.accentPrimary
                                       : tokens.inkSecondary,
                                 ),
                                 const SizedBox(width: 6),
@@ -358,7 +345,7 @@ class _IdeExplorerState extends State<IdeExplorer> {
                                         ?.copyWith(
                                           fontSize: 12.5,
                                           color: isSelected
-                                              ? tokens.accentForest
+                                              ? tokens.accentPrimary
                                               : tokens.inkPrimary,
                                           fontWeight: isSelected
                                               ? FontWeight.w600
@@ -372,7 +359,7 @@ class _IdeExplorerState extends State<IdeExplorer> {
                                     width: 6,
                                     height: 6,
                                     decoration: BoxDecoration(
-                                      color: tokens.accentAmber,
+                                      color: tokens.semanticWarning,
                                       shape: BoxShape.circle,
                                     ),
                                   ),

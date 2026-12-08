@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import '../../../bridge/ygg_bridge.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../models/ide_visual_models.dart';
+import '../../../theme/ygg_controls.dart';
+import '../../../theme/ygg_icons.dart';
 import '../../../theme/ygg_tokens.dart';
 
 /// 桌面宽屏 What-If 多世界线推演视图（委托 `core/what-if.mjs::whatIf`）。
@@ -38,6 +40,7 @@ class _IdeWhatIfPanelState extends State<IdeWhatIfPanel> {
   final Set<String> _disabledGroups = <String>{};
 
   bool _running = false;
+  bool _narrowShowResults = false;
   String? _error;
   IdeWhatIfResultModel? _result;
 
@@ -77,6 +80,7 @@ class _IdeWhatIfPanelState extends State<IdeWhatIfPanel> {
       setState(() {
         _result = parsed;
         _running = false;
+        _narrowShowResults = true;
       });
     } catch (err) {
       if (!mounted) return;
@@ -108,273 +112,318 @@ class _IdeWhatIfPanelState extends State<IdeWhatIfPanel> {
         .toList();
     final groups = widget.visuals.characterProfiles;
 
-    return Container(
-      key: const Key('ide-vis-what-if'),
-      color: tokens.canvas,
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
-          // 左栏控制区
-          Container(
-            width: 320,
-            decoration: BoxDecoration(
-              color: tokens.surfaceElevated,
-              border: Border(right: BorderSide(color: tokens.borderSubtle)),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: <Widget>[
-                Container(
-                  padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
-                  decoration: BoxDecoration(
-                    border: Border(
-                      bottom: BorderSide(color: tokens.borderSubtle),
+    Widget buildControlPanel({required bool isWide}) {
+      return Container(
+        width: isWide ? 300 : double.infinity,
+        decoration: BoxDecoration(
+          color: tokens.surfaceElevated,
+          border: isWide
+              ? Border(right: BorderSide(color: tokens.borderSubtle))
+              : null,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Container(
+              padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
+              decoration: BoxDecoration(
+                border: Border(
+                  bottom: BorderSide(color: tokens.borderSubtle),
+                ),
+              ),
+              child: Row(
+                children: <Widget>[
+                  Text(
+                    l10n.ideVisWhatIfControlTitle,
+                    style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
-                  child: Row(
-                    children: <Widget>[
-                      Text(
-                        l10n.ideVisWhatIfControlTitle,
-                        style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
+                  const Spacer(),
+                  TextButton(
+                    key: const Key('ide-whatif-reset-btn'),
+                    style: TextButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 2,
                       ),
-                      const Spacer(),
-                      TextButton(
-                        key: const Key('ide-whatif-reset-btn'),
-                        style: TextButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 2,
-                          ),
-                          minimumSize: Size.zero,
-                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        ),
-                        onPressed: _resetControls,
-                        child: Text(
-                          l10n.ideVisWhatIfReset,
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            color: tokens.inkSecondary,
-                          ),
-                        ),
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    onPressed: _resetControls,
+                    child: Text(
+                      l10n.ideVisWhatIfReset,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: tokens.inkSecondary,
                       ),
-                    ],
+                    ),
                   ),
-                ),
-                Expanded(
-                  child: ListView(
-                    padding: const EdgeInsets.all(14),
-                    children: <Widget>[
-                      if (widget.visuals.worldlines.isNotEmpty) ...<Widget>[
-                        _SectionLabel(label: l10n.ideVisWhatIfWorldline),
-                        const SizedBox(height: 6),
-                        DropdownButtonFormField<String>(
-                          key: const Key('ide-whatif-worldline-select'),
-                          initialValue:
-                              widget.visuals.worldlines.any(
-                                (w) => w.id == _worldline,
-                              )
-                              ? _worldline
-                              : '',
-                          isDense: true,
-                          decoration: _fieldDeco(tokens),
-                          items: <DropdownMenuItem<String>>[
-                            DropdownMenuItem<String>(
-                              value: '',
-                              child: Text(l10n.ideVisAllWorldlines),
-                            ),
-                            for (final wl in widget.visuals.worldlines)
-                              DropdownMenuItem<String>(
-                                value: wl.id,
-                                child: Text(wl.name),
-                              ),
-                          ],
-                          onChanged: (String? v) =>
-                              setState(() => _worldline = v ?? ''),
+                ],
+              ),
+            ),
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.all(14),
+                children: <Widget>[
+                  if (widget.visuals.worldlines.isNotEmpty) ...<Widget>[
+                    _SectionLabel(label: l10n.ideVisWhatIfWorldline),
+                    const SizedBox(height: 6),
+                    DropdownButtonFormField<String>(
+                      key: const Key('ide-whatif-worldline-select'),
+                      initialValue:
+                          widget.visuals.worldlines.any(
+                            (w) => w.id == _worldline,
+                          )
+                          ? _worldline
+                          : '',
+                      isDense: true,
+                      decoration: _fieldDeco(tokens),
+                      items: <DropdownMenuItem<String>>[
+                        DropdownMenuItem<String>(
+                          value: '',
+                          child: Text(l10n.ideVisAllWorldlines),
                         ),
-                        const SizedBox(height: 14),
+                        for (final wl in widget.visuals.worldlines)
+                          DropdownMenuItem<String>(
+                            value: wl.id,
+                            child: Text(wl.name),
+                          ),
                       ],
-                      if (widget.visuals.openingPlans.isNotEmpty) ...<Widget>[
-                        _SectionLabel(label: l10n.ideVisWhatIfPlan),
-                        const SizedBox(height: 6),
-                        DropdownButtonFormField<String>(
-                          key: const Key('ide-whatif-plan-select'),
-                          initialValue: _plan,
-                          isDense: true,
-                          decoration: _fieldDeco(tokens),
-                          items: <DropdownMenuItem<String>>[
-                            DropdownMenuItem<String>(
-                              value: '',
-                              child: Text(l10n.ideVisWhatIfPlanDefault),
-                            ),
-                            for (final pl in widget.visuals.openingPlans)
-                              DropdownMenuItem<String>(
-                                value: pl.id,
-                                child: Text(pl.id),
-                              ),
-                          ],
-                          onChanged: (String? v) =>
-                              setState(() => _plan = v ?? ''),
+                      onChanged: (String? v) =>
+                          setState(() => _worldline = v ?? ''),
+                    ),
+                    const SizedBox(height: 14),
+                  ],
+                  if (widget.visuals.openingPlans.isNotEmpty) ...<Widget>[
+                    _SectionLabel(label: l10n.ideVisWhatIfPlan),
+                    const SizedBox(height: 6),
+                    DropdownButtonFormField<String>(
+                      key: const Key('ide-whatif-plan-select'),
+                      initialValue: _plan,
+                      isDense: true,
+                      decoration: _fieldDeco(tokens),
+                      items: <DropdownMenuItem<String>>[
+                        DropdownMenuItem<String>(
+                          value: '',
+                          child: Text(l10n.ideVisWhatIfPlanDefault),
                         ),
-                        const SizedBox(height: 14),
+                        for (final pl in widget.visuals.openingPlans)
+                          DropdownMenuItem<String>(
+                            value: pl.id,
+                            child: Text(pl.id),
+                          ),
                       ],
-                      // 排除事件多选
-                      _SectionLabel(
-                        label:
-                            '${l10n.ideVisWhatIfExcluded} (${_excludedEvents.length})',
-                      ),
-                      const SizedBox(height: 6),
-                      Wrap(
-                        spacing: 5,
-                        runSpacing: 5,
-                        children: events.take(24).map((ev) {
-                          final sel = _excludedEvents.contains(ev.id);
-                          return FilterChip(
-                            key: Key('ide-whatif-exclude-${ev.id}'),
-                            label: Text(
-                              ev.title,
-                              style: const TextStyle(fontSize: 11),
-                            ),
-                            selected: sel,
-                            visualDensity: VisualDensity.compact,
-                            onSelected: (bool v) {
-                              setState(() {
-                                if (v) {
-                                  _excludedEvents.add(ev.id);
-                                  _branchOverrides.remove(ev.id);
-                                } else {
-                                  _excludedEvents.remove(ev.id);
-                                }
-                              });
-                            },
-                          );
-                        }).toList(),
-                      ),
-                      const SizedBox(height: 14),
-                      // 指定分支覆写
-                      if (multiBranchEvents.isNotEmpty) ...<Widget>[
-                        _SectionLabel(
-                          label:
-                              '${l10n.ideVisWhatIfBranches} (${_branchOverrides.length})',
+                      onChanged: (String? v) => setState(() => _plan = v ?? ''),
+                    ),
+                    const SizedBox(height: 14),
+                  ],
+                  // 排除事件多选
+                  _SectionLabel(
+                    label:
+                        '${l10n.ideVisWhatIfExcluded} (${_excludedEvents.length})',
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 5,
+                    runSpacing: 5,
+                    children: events.take(24).map((ev) {
+                      final sel = _excludedEvents.contains(ev.id);
+                      return FilterChip(
+                        key: Key('ide-whatif-exclude-${ev.id}'),
+                        label: Text(
+                          ev.title,
+                          style: const TextStyle(fontSize: 11),
                         ),
-                        const SizedBox(height: 6),
-                        for (final ev in multiBranchEvents.take(8))
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 6),
-                            child: Row(
-                              children: <Widget>[
-                                Expanded(
+                        selected: sel,
+                        visualDensity: VisualDensity.compact,
+                        onSelected: (bool v) {
+                          setState(() {
+                            if (v) {
+                              _excludedEvents.add(ev.id);
+                              _branchOverrides.remove(ev.id);
+                            } else {
+                              _excludedEvents.remove(ev.id);
+                            }
+                          });
+                        },
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 14),
+                  // 指定分支覆写
+                  if (multiBranchEvents.isNotEmpty) ...<Widget>[
+                    _SectionLabel(
+                      label:
+                          '${l10n.ideVisWhatIfBranches} (${_branchOverrides.length})',
+                    ),
+                    const SizedBox(height: 6),
+                    for (final ev in multiBranchEvents.take(8))
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 6),
+                        child: Row(
+                          children: <Widget>[
+                            Expanded(
+                              child: Text(
+                                ev.title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: Theme.of(context).textTheme.bodySmall
+                                    ?.copyWith(color: tokens.inkPrimary),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            DropdownButton<String>(
+                              value: _branchOverrides[ev.id] ?? '',
+                              isDense: true,
+                              underline: const SizedBox.shrink(),
+                              style: Theme.of(context).textTheme.labelSmall
+                                  ?.copyWith(color: tokens.inkPrimary),
+                              items: <DropdownMenuItem<String>>[
+                                DropdownMenuItem<String>(
+                                  value: '',
                                   child: Text(
-                                    ev.title,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: Theme.of(context).textTheme.bodySmall
-                                        ?.copyWith(color: tokens.inkPrimary),
+                                    ev.defaultBranch.isNotEmpty
+                                        ? '${ev.defaultBranch} (${l10n.ideVisNodeDefaultBranch})'
+                                        : l10n.ideVisNodeDefaultBranch,
                                   ),
                                 ),
-                                const SizedBox(width: 8),
-                                DropdownButton<String>(
-                                  value: _branchOverrides[ev.id] ?? '',
-                                  isDense: true,
-                                  underline: const SizedBox.shrink(),
-                                  style: Theme.of(context).textTheme.labelSmall
-                                      ?.copyWith(color: tokens.accentForest),
-                                  items: <DropdownMenuItem<String>>[
+                                for (final br in ev.branches)
+                                  if (br.id != ev.defaultBranch)
                                     DropdownMenuItem<String>(
-                                      value: '',
-                                      child: Text(
-                                        ev.defaultBranch.isNotEmpty
-                                            ? '${ev.defaultBranch} (${l10n.ideVisNodeDefaultBranch})'
-                                            : l10n.ideVisNodeDefaultBranch,
-                                      ),
+                                      value: br.id,
+                                      child: Text(br.id),
                                     ),
-                                    for (final br in ev.branches)
-                                      if (br.id != ev.defaultBranch)
-                                        DropdownMenuItem<String>(
-                                          value: br.id,
-                                          child: Text(br.id),
-                                        ),
-                                  ],
-                                  onChanged: (String? v) {
-                                    setState(() {
-                                      if (v == null || v.isEmpty) {
-                                        _branchOverrides.remove(ev.id);
-                                      } else {
-                                        _excludedEvents.remove(ev.id);
-                                        _branchOverrides[ev.id] = v;
-                                      }
-                                    });
-                                  },
-                                ),
                               ],
-                            ),
-                          ),
-                        const SizedBox(height: 10),
-                      ],
-                      // 停用角色组多选
-                      if (groups.isNotEmpty) ...<Widget>[
-                        _SectionLabel(
-                          label:
-                              '${l10n.ideVisWhatIfDisabledGroups} (${_disabledGroups.length})',
-                        ),
-                        const SizedBox(height: 6),
-                        Wrap(
-                          spacing: 5,
-                          runSpacing: 5,
-                          children: groups.take(18).map((g) {
-                            final sel = _disabledGroups.contains(g.groupId);
-                            return FilterChip(
-                              key: Key('ide-whatif-disable-${g.groupId}'),
-                              label: Text(
-                                g.displayName,
-                                style: const TextStyle(fontSize: 11),
-                              ),
-                              selected: sel,
-                              visualDensity: VisualDensity.compact,
-                              onSelected: (bool v) {
+                              onChanged: (String? v) {
                                 setState(() {
-                                  if (v) {
-                                    _disabledGroups.add(g.groupId);
+                                  if (v == null || v.isEmpty) {
+                                    _branchOverrides.remove(ev.id);
                                   } else {
-                                    _disabledGroups.remove(g.groupId);
+                                    _excludedEvents.remove(ev.id);
+                                    _branchOverrides[ev.id] = v;
                                   }
                                 });
                               },
-                            );
-                          }).toList(),
+                            ),
+                          ],
+                        ),
+                      ),
+                    const SizedBox(height: 10),
+                  ],
+                  // 停用角色组多选
+                  if (groups.isNotEmpty) ...<Widget>[
+                    _SectionLabel(
+                      label:
+                          '${l10n.ideVisWhatIfDisabledGroups} (${_disabledGroups.length})',
+                    ),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 5,
+                      runSpacing: 5,
+                      children: groups.take(18).map((g) {
+                        final sel = _disabledGroups.contains(g.groupId);
+                        return FilterChip(
+                          key: Key('ide-whatif-disable-${g.groupId}'),
+                          label: Text(
+                            g.displayName,
+                            style: const TextStyle(fontSize: 11),
+                          ),
+                          selected: sel,
+                          visualDensity: VisualDensity.compact,
+                          onSelected: (bool v) {
+                            setState(() {
+                              if (v) {
+                                _disabledGroups.add(g.groupId);
+                              } else {
+                                _disabledGroups.remove(g.groupId);
+                              }
+                            });
+                          },
+                        );
+                      }).toList(),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            // 运行按钮
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                border: Border(top: BorderSide(color: tokens.borderSubtle)),
+              ),
+              child: FilledButton.icon(
+                key: const Key('ide-whatif-run-btn'),
+                onPressed: _running ? null : _runSimulation,
+                icon: _running
+                    ? const SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(YggIcons.whatIf, size: 15),
+                label: Text(l10n.ideVisWhatIfRun),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Container(
+      key: const Key('ide-vis-what-if'),
+      color: tokens.canvas,
+      child: LayoutBuilder(
+        builder: (BuildContext ctx, BoxConstraints box) {
+          if (box.maxWidth >= 740) {
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                buildControlPanel(isWide: true),
+                Expanded(child: _buildResultStage(context, l10n, tokens)),
+              ],
+            );
+          }
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              Container(
+                height: 40,
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                decoration: BoxDecoration(
+                  color: tokens.surfaceElevated,
+                  border: Border(bottom: BorderSide(color: tokens.borderSubtle)),
+                ),
+                child: Row(
+                  children: <Widget>[
+                    YggSegmentedControl<bool>(
+                      compact: true,
+                      value: _narrowShowResults,
+                      onChanged: (bool v) =>
+                          setState(() => _narrowShowResults = v),
+                      options: <YggSegmentedOption<bool>>[
+                        YggSegmentedOption<bool>(
+                          value: false,
+                          label: l10n.ideVisNarrowParams,
+                        ),
+                        YggSegmentedOption<bool>(
+                          value: true,
+                          label: l10n.ideVisNarrowResults,
                         ),
                       ],
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
-                // 运行按钮
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    border: Border(top: BorderSide(color: tokens.borderSubtle)),
-                  ),
-                  child: FilledButton.icon(
-                    key: const Key('ide-whatif-run-btn'),
-                    onPressed: _running ? null : _runSimulation,
-                    icon: _running
-                        ? const SizedBox(
-                            width: 14,
-                            height: 14,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Icons.alt_route_rounded, size: 16),
-                    label: Text(l10n.ideVisWhatIfRun),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          // 右侧推演对比舞台
-          Expanded(
-            child: _buildResultStage(context, l10n, tokens),
-          ),
-        ],
+              ),
+              Expanded(
+                child: _narrowShowResults
+                    ? _buildResultStage(context, l10n, tokens)
+                    : buildControlPanel(isWide: false),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -437,23 +486,28 @@ class _IdeWhatIfPanelState extends State<IdeWhatIfPanel> {
           children: <Widget>[
             _StatPill(
               label: l10n.ideVisWhatIfStatRemoved(res.removed.length),
-              color: tokens.semanticError,
+              count: res.removed.length,
+              activeColor: tokens.semanticError,
             ),
             _StatPill(
               label: l10n.ideVisWhatIfStatAdded(res.added.length),
-              color: tokens.semanticSuccess,
+              count: res.added.length,
+              activeColor: tokens.semanticSuccess,
             ),
             _StatPill(
               label: l10n.ideVisWhatIfStatBranch(res.branchChanged.length),
-              color: tokens.accentAmber,
+              count: res.branchChanged.length,
+              activeColor: tokens.semanticWarning,
             ),
             _StatPill(
               label: l10n.ideVisWhatIfStatStopped(res.statusChanged.length),
-              color: tokens.semanticWarning,
+              count: res.statusChanged.length,
+              activeColor: tokens.semanticWarning,
             ),
             _StatPill(
               label: l10n.ideVisWhatIfStatChars(res.affectedCharacters.length),
-              color: tokens.accentForest,
+              count: res.affectedCharacters.length,
+              activeColor: tokens.semanticInfo,
             ),
             if (res.axisEnd.isNotEmpty)
               Text(
@@ -515,12 +569,12 @@ class _IdeWhatIfPanelState extends State<IdeWhatIfPanel> {
         if (res.branchChanged.isNotEmpty) ...<Widget>[
           _DiffSectionHeader(
             title: l10n.ideVisWhatIfSectionBranch,
-            color: tokens.accentAmber,
+            color: tokens.semanticWarning,
           ),
           for (final item in res.branchChanged)
             _EventDiffCard(
               item: item,
-              accent: tokens.accentAmber,
+              accent: tokens.semanticWarning,
               badge: '${item.defaultBranch} → ${item.ifBranch}',
               openLabel: l10n.ideVisOpenSource,
               onOpenSource: widget.onOpenSource,
@@ -576,7 +630,7 @@ class _IdeWhatIfPanelState extends State<IdeWhatIfPanel> {
         if (res.affectedCharacters.isNotEmpty) ...<Widget>[
           _DiffSectionHeader(
             title: l10n.ideVisWhatIfSectionChars,
-            color: tokens.accentForest,
+            color: tokens.semanticInfo,
           ),
           Wrap(
             spacing: 8,
@@ -666,25 +720,33 @@ class _SectionLabel extends StatelessWidget {
 }
 
 class _StatPill extends StatelessWidget {
-  const _StatPill({required this.label, required this.color});
+  const _StatPill({
+    required this.label,
+    required this.count,
+    required this.activeColor,
+  });
 
   final String label;
-  final Color color;
+  final int count;
+  final Color activeColor;
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.yggTokens;
+    final active = count > 0;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
       decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.12),
+        color: active
+            ? activeColor.withValues(alpha: 0.12)
+            : tokens.surfaceSubtle,
         borderRadius: BorderRadius.circular(YggRadii.pill),
-        border: Border.all(color: color.withValues(alpha: 0.30)),
       ),
       child: Text(
         label,
         style: Theme.of(context).textTheme.labelSmall?.copyWith(
-          color: color,
-          fontWeight: FontWeight.w600,
+          color: active ? activeColor : tokens.inkSecondary,
+          fontWeight: active ? FontWeight.w600 : FontWeight.w500,
         ),
       ),
     );

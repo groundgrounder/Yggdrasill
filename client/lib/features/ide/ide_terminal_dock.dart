@@ -5,63 +5,65 @@ import 'package:xterm/xterm.dart';
 
 import '../../bridge/ygg_bridge.dart';
 import '../../l10n/app_localizations.dart';
+import '../../theme/ygg_controls.dart';
+import '../../theme/ygg_icons.dart';
 import '../../theme/ygg_tokens.dart';
 
 enum IdeTerminalDockLocation { bottom, right }
 
-/// 温润编辑部定制 `xterm.dart` 终端色板（暖纸亮 `#FAF7F0` / 深炭暗 `#171614`）。
+/// 暖纸亮 / 深炭暗定制 `xterm.dart` 终端色板（去高饱和荧光绿，低饱和暖茶棕与灰蓝收敛）。
 TerminalTheme yggEditorialTerminalTheme(Brightness brightness) {
   if (brightness == Brightness.dark) {
     return const TerminalTheme(
-      cursor: Color(0xFFDDA85B),
-      selection: Color(0x446EB89A),
-      foreground: Color(0xFFECE7DE),
+      cursor: Color(0xFFEDEAE2),
+      selection: Color(0x38EDEAE2),
+      foreground: Color(0xFFEDEAE2),
       background: Color(0xFF171614),
       black: Color(0xFF4A4640),
       red: Color(0xFFD97A73),
-      green: Color(0xFF6EB89A),
-      yellow: Color(0xFFDDA85B),
-      blue: Color(0xFF8EBAD6),
-      magenta: Color(0xFFC79BC4),
-      cyan: Color(0xFF72B8AD),
+      green: Color(0xFF8C9E84),
+      yellow: Color(0xFFC99D72),
+      blue: Color(0xFF8CA8BC),
+      magenta: Color(0xFFB596A8),
+      cyan: Color(0xFF829E9D),
       white: Color(0xFFE2DDD3),
       brightBlack: Color(0xFF9A948B),
-      brightRed: Color(0xFFE8948D),
-      brightGreen: Color(0xFF8CD0B4),
-      brightYellow: Color(0xFFEAC07E),
-      brightBlue: Color(0xFFA8CFE6),
-      brightMagenta: Color(0xFFDAB5D8),
-      brightCyan: Color(0xFF91D1C7),
+      brightRed: Color(0xFFE5928B),
+      brightGreen: Color(0xFFA6B89E),
+      brightYellow: Color(0xFFDAB48A),
+      brightBlue: Color(0xFFA6C0D2),
+      brightMagenta: Color(0xFFC9AFC0),
+      brightCyan: Color(0xFF9CB6B5),
       brightWhite: Color(0xFFF7F4EE),
-      searchHitBackground: Color(0x66DDA85B),
-      searchHitBackgroundCurrent: Color(0xAADDA85B),
+      searchHitBackground: Color(0x55C99D72),
+      searchHitBackgroundCurrent: Color(0x99C99D72),
       searchHitForeground: Color(0xFF171614),
     );
   }
   return const TerminalTheme(
-    cursor: Color(0xFF2D5F4A),
-    selection: Color(0x332D5F4A),
-    foreground: Color(0xFF1E1D1B),
+    cursor: Color(0xFF22201D),
+    selection: Color(0x2822201D),
+    foreground: Color(0xFF22201D),
     background: Color(0xFFFAF7F0),
     black: Color(0xFF2D2A26),
-    red: Color(0xFFA1423A),
-    green: Color(0xFF2D5F4A),
-    yellow: Color(0xFFB07B32),
-    blue: Color(0xFF3B6784),
-    magenta: Color(0xFF7D4E7A),
-    cyan: Color(0xFF2F6E65),
+    red: Color(0xFF9E3E37),
+    green: Color(0xFF566E59),
+    yellow: Color(0xFF8E5C38),
+    blue: Color(0xFF476278),
+    magenta: Color(0xFF785769),
+    cyan: Color(0xFF4B6B6B),
     white: Color(0xFFE7E1D5),
     brightBlack: Color(0xFF757068),
-    brightRed: Color(0xFFC2574E),
-    brightGreen: Color(0xFF3F7D63),
-    brightYellow: Color(0xFFC89143),
-    brightBlue: Color(0xFF5182A3),
-    brightMagenta: Color(0xFF986895),
-    brightCyan: Color(0xFF428B80),
+    brightRed: Color(0xFFB8524A),
+    brightGreen: Color(0xFF6B846E),
+    brightYellow: Color(0xFFA36E46),
+    brightBlue: Color(0xFF5C7991),
+    brightMagenta: Color(0xFF8F6B7E),
+    brightCyan: Color(0xFF5E8080),
     brightWhite: Color(0xFFFAF7F0),
-    searchHitBackground: Color(0x55B07B32),
-    searchHitBackgroundCurrent: Color(0x99B07B32),
-    searchHitForeground: Color(0xFF1E1D1B),
+    searchHitBackground: Color(0x448E5C38),
+    searchHitBackgroundCurrent: Color(0x888E5C38),
+    searchHitForeground: Color(0xFF22201D),
   );
 }
 
@@ -174,17 +176,17 @@ class IdeTerminalSession {
   }
 }
 
-/// 内置多终端停靠组件：支持多标签创建/切换/关闭，以及底区 ⇄ 右区一键无损迁移停靠。
+/// 内置多终端停靠组件：支持多标签创建、切换与关闭（统一归属底部面板）。
 class IdeTerminalDock extends StatelessWidget {
   const IdeTerminalDock({
     super.key,
     required this.sessions,
     required this.activeSessionId,
-    required this.dockLocation,
     required this.onSelectSession,
     required this.onCreateSession,
     required this.onCloseSession,
-    required this.onToggleDockLocation,
+    this.dockLocation = IdeTerminalDockLocation.bottom,
+    this.onToggleDockLocation,
     this.onCollapse,
   });
 
@@ -194,7 +196,7 @@ class IdeTerminalDock extends StatelessWidget {
   final ValueChanged<String> onSelectSession;
   final VoidCallback onCreateSession;
   final ValueChanged<String> onCloseSession;
-  final VoidCallback onToggleDockLocation;
+  final VoidCallback? onToggleDockLocation;
   final VoidCallback? onCollapse;
 
   @override
@@ -245,49 +247,35 @@ class IdeTerminalDock extends StatelessWidget {
                     ],
                   ),
                 ),
-                IconButton(
+                YggChromeIconButton(
                   key: const Key('ide-terminal-new-btn'),
                   tooltip: l10n.ideTerminalNew,
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(
-                    minWidth: 26,
-                    minHeight: 26,
-                  ),
-                  iconSize: 15,
+                  size: 26,
+                  iconSize: 14.5,
                   onPressed: onCreateSession,
-                  icon: Icon(Icons.add_rounded, color: tokens.accentForest),
+                  icon: YggIcons.plus,
                 ),
-                IconButton(
-                  key: const Key('ide-terminal-toggle-dock-btn'),
-                  tooltip: dockLocation == IdeTerminalDockLocation.bottom
-                      ? l10n.ideTerminalDockToRight
-                      : l10n.ideTerminalDockToBottom,
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(
-                    minWidth: 26,
-                    minHeight: 26,
+                if (onToggleDockLocation != null)
+                  YggChromeIconButton(
+                    key: const Key('ide-terminal-toggle-dock-btn'),
+                    tooltip: dockLocation == IdeTerminalDockLocation.bottom
+                        ? l10n.ideTerminalDockToRight
+                        : l10n.ideTerminalDockToBottom,
+                    size: 26,
+                    iconSize: 14.5,
+                    onPressed: onToggleDockLocation,
+                    icon: dockLocation == IdeTerminalDockLocation.bottom
+                        ? YggIcons.panelRight
+                        : YggIcons.panelBottom,
                   ),
-                  iconSize: 15,
-                  onPressed: onToggleDockLocation,
-                  icon: Icon(
-                    dockLocation == IdeTerminalDockLocation.bottom
-                        ? Icons.dock_rounded
-                        : Icons.vertical_align_bottom_rounded,
-                    color: tokens.inkSecondary,
-                  ),
-                ),
                 if (onCollapse != null)
-                  IconButton(
+                  YggChromeIconButton(
                     key: const Key('ide-terminal-collapse-btn'),
-                    tooltip: l10n.ideToggleRightDock,
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints(
-                      minWidth: 26,
-                      minHeight: 26,
-                    ),
-                    iconSize: 15,
+                    tooltip: l10n.wbToggleBottomPanel,
+                    size: 26,
+                    iconSize: 14.5,
                     onPressed: onCollapse,
-                    icon: Icon(Icons.close_rounded, color: tokens.inkSecondary),
+                    icon: YggIcons.close,
                   ),
               ],
             ),
@@ -308,10 +296,10 @@ class IdeTerminalDock extends StatelessWidget {
                                 ?.copyWith(color: tokens.inkSecondary),
                           ),
                           const SizedBox(height: 10),
-                          FilledButton.tonalIcon(
+                          OutlinedButton.icon(
                             key: const Key('ide-terminal-empty-spawn-btn'),
                             onPressed: onCreateSession,
-                            icon: const Icon(Icons.terminal_rounded, size: 15),
+                            icon: const Icon(YggIcons.terminal, size: 15),
                             label: Text(l10n.ideTerminalNew),
                           ),
                         ],
@@ -374,7 +362,6 @@ class _TerminalTabChip extends StatelessWidget {
           decoration: BoxDecoration(
             color: selected ? tokens.surface : Colors.transparent,
             borderRadius: BorderRadius.circular(YggRadii.sm),
-            border: selected ? Border.all(color: tokens.borderSubtle) : null,
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -384,7 +371,7 @@ class _TerminalTabChip extends StatelessWidget {
                 height: 6,
                 decoration: BoxDecoration(
                   color: session.isRunning
-                      ? tokens.accentForest
+                      ? tokens.accentPrimary
                       : tokens.inkTertiary,
                   shape: BoxShape.circle,
                 ),
@@ -404,7 +391,7 @@ class _TerminalTabChip extends StatelessWidget {
                 child: Tooltip(
                   message: closeTooltip,
                   child: Icon(
-                    Icons.close_rounded,
+                    YggIcons.close,
                     size: 12,
                     color: tokens.inkTertiary,
                   ),

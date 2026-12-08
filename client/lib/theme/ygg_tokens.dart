@@ -67,7 +67,7 @@ class YggReadingTypography {
   }
 }
 
-/// Yggdrasill「温润编辑部 / 现代书卷风」显式语义化设计令牌。
+/// Yggdrasill「暖纸亮 / 深炭暗 · 纯墨白无彩色」显式语义化设计令牌（90 / 9 / 1 用色纪律）。
 @immutable
 class YggThemeTokens extends ThemeExtension<YggThemeTokens> {
   const YggThemeTokens({
@@ -80,19 +80,18 @@ class YggThemeTokens extends ThemeExtension<YggThemeTokens> {
     required this.inkTertiary,
     required this.borderSubtle,
     required this.borderStrong,
-    required this.accentForest,
-    required this.accentForestSoft,
-    required this.accentAmber,
-    required this.accentAmberSoft,
+    required this.accentPrimary,
+    required this.accentPrimarySoft,
     required this.semanticSuccess,
     required this.semanticWarning,
+    required this.semanticWarningSoft,
     required this.semanticError,
     required this.semanticInfo,
     this.reading = const YggReadingTypography(),
     this.borderWidth = 1.0,
   });
 
-  /// 暖纸亮色（Paper Light）：暖米纸底色、深墨炭主字色、低饱和深林绿与暖琥珀金点缀。
+  /// 暖纸亮色（Paper Light）：暖米纸底色 + 纯炭墨主强调 + 低饱和克制语义色。
   static const YggThemeTokens paperLight = YggThemeTokens(
     canvas: Color(0xFFF7F4EE),
     surface: Color(0xFFFCFBF8),
@@ -103,17 +102,16 @@ class YggThemeTokens extends ThemeExtension<YggThemeTokens> {
     inkTertiary: Color(0xFF8F897F),
     borderSubtle: Color(0x1A22201D),
     borderStrong: Color(0x3322201D),
-    accentForest: Color(0xFF2F5D4B),
-    accentForestSoft: Color(0x142F5D4B),
-    accentAmber: Color(0xFFB07B32),
-    accentAmberSoft: Color(0x18B07B32),
-    semanticSuccess: Color(0xFF2E664C),
-    semanticWarning: Color(0xFFA66D24),
+    accentPrimary: Color(0xFF22201D),
+    accentPrimarySoft: Color(0x1422201D),
+    semanticSuccess: Color(0xFF566E59),
+    semanticWarning: Color(0xFFA36A2B),
+    semanticWarningSoft: Color(0x16A36A2B),
     semanticError: Color(0xFF9E3E37),
-    semanticInfo: Color(0xFF3B5F7A),
+    semanticInfo: Color(0xFF476278),
   );
 
-  /// 深炭暗色（Charcoal Dark）：温润石墨炭黑底色、柔和米白主字色、苔藓绿与琥珀金点缀。
+  /// 深炭暗色（Charcoal Dark）：深炭暖黑底色 + 象牙白主强调 + 低饱和克制语义色。
   static const YggThemeTokens charcoalDark = YggThemeTokens(
     canvas: Color(0xFF171614),
     surface: Color(0xFF1F1E1B),
@@ -124,14 +122,13 @@ class YggThemeTokens extends ThemeExtension<YggThemeTokens> {
     inkTertiary: Color(0xFF767066),
     borderSubtle: Color(0x1FEDEAE2),
     borderStrong: Color(0x38EDEAE2),
-    accentForest: Color(0xFF6EA48C),
-    accentForestSoft: Color(0x226EA48C),
-    accentAmber: Color(0xFFD6A45A),
-    accentAmberSoft: Color(0x24D6A45A),
-    semanticSuccess: Color(0xFF6AA889),
-    semanticWarning: Color(0xFFD69F54),
+    accentPrimary: Color(0xFFEDEAE2),
+    accentPrimarySoft: Color(0x1FEDEAE2),
+    semanticSuccess: Color(0xFF88A38B),
+    semanticWarning: Color(0xFFCFA05E),
+    semanticWarningSoft: Color(0x22CFA05E),
     semanticError: Color(0xFFD97A73),
-    semanticInfo: Color(0xFF7FA7C4),
+    semanticInfo: Color(0xFF8CA8BC),
   );
 
   final Color canvas;
@@ -143,12 +140,11 @@ class YggThemeTokens extends ThemeExtension<YggThemeTokens> {
   final Color inkTertiary;
   final Color borderSubtle;
   final Color borderStrong;
-  final Color accentForest;
-  final Color accentForestSoft;
-  final Color accentAmber;
-  final Color accentAmberSoft;
+  final Color accentPrimary;
+  final Color accentPrimarySoft;
   final Color semanticSuccess;
   final Color semanticWarning;
+  final Color semanticWarningSoft;
   final Color semanticError;
   final Color semanticInfo;
   final YggReadingTypography reading;
@@ -165,12 +161,11 @@ class YggThemeTokens extends ThemeExtension<YggThemeTokens> {
     Color? inkTertiary,
     Color? borderSubtle,
     Color? borderStrong,
-    Color? accentForest,
-    Color? accentForestSoft,
-    Color? accentAmber,
-    Color? accentAmberSoft,
+    Color? accentPrimary,
+    Color? accentPrimarySoft,
     Color? semanticSuccess,
     Color? semanticWarning,
+    Color? semanticWarningSoft,
     Color? semanticError,
     Color? semanticInfo,
     YggReadingTypography? reading,
@@ -186,12 +181,11 @@ class YggThemeTokens extends ThemeExtension<YggThemeTokens> {
       inkTertiary: inkTertiary ?? this.inkTertiary,
       borderSubtle: borderSubtle ?? this.borderSubtle,
       borderStrong: borderStrong ?? this.borderStrong,
-      accentForest: accentForest ?? this.accentForest,
-      accentForestSoft: accentForestSoft ?? this.accentForestSoft,
-      accentAmber: accentAmber ?? this.accentAmber,
-      accentAmberSoft: accentAmberSoft ?? this.accentAmberSoft,
+      accentPrimary: accentPrimary ?? this.accentPrimary,
+      accentPrimarySoft: accentPrimarySoft ?? this.accentPrimarySoft,
       semanticSuccess: semanticSuccess ?? this.semanticSuccess,
       semanticWarning: semanticWarning ?? this.semanticWarning,
+      semanticWarningSoft: semanticWarningSoft ?? this.semanticWarningSoft,
       semanticError: semanticError ?? this.semanticError,
       semanticInfo: semanticInfo ?? this.semanticInfo,
       reading: reading ?? this.reading,
@@ -218,21 +212,20 @@ class YggThemeTokens extends ThemeExtension<YggThemeTokens> {
           Color.lerp(borderSubtle, other.borderSubtle, t) ?? borderSubtle,
       borderStrong:
           Color.lerp(borderStrong, other.borderStrong, t) ?? borderStrong,
-      accentForest:
-          Color.lerp(accentForest, other.accentForest, t) ?? accentForest,
-      accentForestSoft:
-          Color.lerp(accentForestSoft, other.accentForestSoft, t) ??
-          accentForestSoft,
-      accentAmber: Color.lerp(accentAmber, other.accentAmber, t) ?? accentAmber,
-      accentAmberSoft:
-          Color.lerp(accentAmberSoft, other.accentAmberSoft, t) ??
-          accentAmberSoft,
+      accentPrimary:
+          Color.lerp(accentPrimary, other.accentPrimary, t) ?? accentPrimary,
+      accentPrimarySoft:
+          Color.lerp(accentPrimarySoft, other.accentPrimarySoft, t) ??
+          accentPrimarySoft,
       semanticSuccess:
           Color.lerp(semanticSuccess, other.semanticSuccess, t) ??
           semanticSuccess,
       semanticWarning:
           Color.lerp(semanticWarning, other.semanticWarning, t) ??
           semanticWarning,
+      semanticWarningSoft:
+          Color.lerp(semanticWarningSoft, other.semanticWarningSoft, t) ??
+          semanticWarningSoft,
       semanticError:
           Color.lerp(semanticError, other.semanticError, t) ?? semanticError,
       semanticInfo:

@@ -1,30 +1,30 @@
 {
   "@@locale": "zh",
   "appTitle": "Yggdrasill · 世界树",
-  "bootstrapSubtitle": "v1.0.0 原生引擎底座诊断台",
-  "bootstrapEditionBadge": "底座贯通",
+  "bootstrapSubtitle": "v1.0.0 引擎诊断",
+  "bootstrapEditionBadge": "本地引擎",
   "themeSwitchToDark": "切换深炭暗色",
   "themeSwitchToLight": "切换暖纸亮色",
   "themeLabelLight": "暖纸亮色",
   "themeLabelDark": "深炭暗色",
   "themeLabelSystem": "跟随系统",
-  "engineCardTitle": "内核与运行时状态",
-  "engineCardSubtitle": "单源纯 JS 内核经 Rust QuickJS 原样加载",
+  "engineCardTitle": "引擎状态",
+  "engineCardSubtitle": "由 Rust QuickJS 加载核心引擎",
   "engineStatusReady": "QuickJS 已就绪",
   "engineStatusLoading": "正在唤醒 Rust 内核…",
   "engineStatusError": "内核加载异常",
   "engineMetricVersion": "内核版本",
   "engineMetricRuntime": "运行时",
   "engineMetricRuntimeValue": "Rust · rquickjs + rustls",
-  "engineMetricBundleSize": "内嵌产物体积",
-  "engineMetricFingerprint": "纯 JS 产物指纹",
+  "engineMetricBundleSize": "产物体积",
+  "engineMetricFingerprint": "SHA-256 校验值",
   "engineRetryAction": "重新读取状态",
-  "selfCheckSectionTitle": "端到端链路自检",
-  "selfCheckSectionLead": "点击下方按钮，将经由 Dart → Rust (FRB) → QuickJS (core/pure.mjs) 依次执行沙盒世界开局、上下文确定性构建与世界书全量检查。",
-  "selfCheckRunAction": "运行一键自检",
+  "selfCheckSectionTitle": "引擎自检",
+  "selfCheckSectionLead": "经由 Rust 与 QuickJS 依次执行世界开局、上下文构建与规则检查。",
+  "selfCheckRunAction": "运行自检",
   "selfCheckRunningAction": "自检执行中…",
-  "selfCheckEmptyTitle": "尚未运行端到端自检",
-  "selfCheckEmptyBody": "运行后将展示各阶段确定性耗时、世界书校验计数与上下文渲染预览。",
+  "selfCheckEmptyTitle": "尚未运行自检",
+  "selfCheckEmptyBody": "运行后将展示各阶段耗时、校验计数与上下文预览。",
   "selfCheckErrorTitle": "自检执行未通过",
   "selfCheckSummaryPassed": "链路自检全部通过",
   "selfCheckDurationMs": "{ms} ms",
@@ -35,9 +35,9 @@
       }
     }
   },
-  "selfCheckStepSandbox": "1. 沙盒世界开局",
-  "selfCheckStepContext": "2. 上下文确定性构建",
-  "selfCheckStepCheck": "3. 世界书规范检查",
+  "selfCheckStepSandbox": "1. 世界开局初始化",
+  "selfCheckStepContext": "2. 上下文构建",
+  "selfCheckStepCheck": "3. 世界书规则检查",
   "selfCheckSandboxDetail": "初始楼层 #{floor} · 文件 {fileCount} 份 · 当前时间 {currentTime}",
   "@selfCheckSandboxDetail": {
     "placeholders": {
@@ -75,10 +75,10 @@
     }
   },
   "selfCheckPreviewTitle": "上下文渲染节选",
-  "readingSampleTitle": "编辑部排版基准",
-  "readingSampleBody": "长篇交互叙事应当像翻阅一本装帧克制的精印小说：纸面柔和而不刺眼，行距舒展而有呼吸感，所有世界状态的推演与核对都在幕后静默完成。",
-  "readingSampleMeta": "行高 1.75 · 纸面暖底 · 1px 细线层级 · 零厚重阴影",
-  "bundleBytesFormat": "{kb} KiB",
+  "readingSampleTitle": "排版预览",
+  "readingSampleBody": "秋雨落在青石巷口，灯笼的光在湿漉漉的瓦檐下微微摇晃。远处传来更鼓声，夜色渐深。",
+  "readingSampleMeta": "行高 1.75 · 字号 16 pt",
+  "bundleBytesFormat": "{kb} KB",
   "@bundleBytesFormat": {
     "placeholders": {
       "kb": {
@@ -86,26 +86,21 @@
       }
     }
   },
-
   "commonCancel": "取消",
   "commonConfirm": "确认",
   "commonSave": "保存",
-  "commonClose": "关闭",
   "commonDelete": "删除",
   "commonRetry": "重试",
-  "commonLoading": "加载中…",
-  "commonBack": "返回",
   "commonMore": "更多",
   "commonEmpty": "暂无内容",
-
-  "libraryTitle": "世界书架",
-  "librarySubtitle": "翻开一部长篇互动世界，或从一句话开始生长",
+  "libraryTitle": "我的作品",
+  "librarySubtitle": "翻开一部作品，或从一句话开始构筑世界",
   "libraryActionNewWorld": "一句开世界",
   "libraryActionImport": "导入世界",
   "libraryActionSettings": "设置",
-  "librarySourceBundled": "体验世界",
+  "librarySourceBundled": "示例作品",
   "librarySourceSandbox": "热生长",
-  "librarySourceCard": "导入卡",
+  "librarySourceCard": "角色卡",
   "librarySourceZip": "世界包",
   "libraryFloorCount": "第 {floor} 楼",
   "@libraryFloorCount": {
@@ -125,11 +120,11 @@
   },
   "libraryMenuExportPng": "导出 .png 成品卡",
   "libraryMenuExportZip": "导出 .zip 世界包",
-  "libraryMenuDelete": "删除世界",
-  "libraryEmptyTitle": "书架还是空的",
-  "libraryEmptyBody": "你可以一句话开启零预设热生长世界、导入现有角色卡或世界包，也可以重新装入随包体验世界《三国演义》。",
-  "libraryRestoreBundled": "装入随包《三国演义》",
-  "libraryDeleteConfirmTitle": "删除这个世界？",
+  "libraryMenuDelete": "删除作品",
+  "libraryEmptyTitle": "暂无作品",
+  "libraryEmptyBody": "可新建空白作品、导入角色卡或世界包，也可装入内置示例《三国演义》。",
+  "libraryRestoreBundled": "装入《三国演义》",
+  "libraryDeleteConfirmTitle": "删除这部作品？",
   "libraryDeleteConfirmBody": "将永久移除「{title}」的本地世界书文件与全部游玩存档，此操作不可撤销。",
   "@libraryDeleteConfirmBody": {
     "placeholders": {
@@ -138,7 +133,7 @@
       }
     }
   },
-  "libraryImportSuccess": "已导入世界「{title}」",
+  "libraryImportSuccess": "已导入「{title}」",
   "@libraryImportSuccess": {
     "placeholders": {
       "title": {
@@ -154,7 +149,7 @@
       }
     }
   },
-  "libraryExportSuccess": "已导出至 {path}（{kb} KiB）",
+  "libraryExportSuccess": "已导出至 {path}（{kb} KB）",
   "@libraryExportSuccess": {
     "placeholders": {
       "path": {
@@ -173,7 +168,7 @@
       }
     }
   },
-  "libraryNewDialogTitle": "一句开世界（零预设热生长）",
+  "libraryNewDialogTitle": "一句开世界",
   "libraryNewDialogSubtitle": "只需一句设定与主角称呼，后台记账将在游玩中自动为你生长角色、地点与事件。",
   "libraryNewFieldTitle": "世界标题",
   "libraryNewFieldTitleHint": "例如：潮汐灯塔镇",
@@ -182,16 +177,14 @@
   "libraryNewFieldProtagonist": "主角姓名（可选）",
   "libraryNewFieldProtagonistHint": "例如：林墨",
   "libraryNewFieldOpening": "自定义开场白（可选，留空自动生成）",
-  "libraryNewFieldOpeningHint": "暮色降临，木栈道尽头的铜灯次第亮起……",
+  "libraryNewFieldOpeningHint": "暮色降临，木栈道尽头的铜灯次第亮起…",
   "libraryNewCreateAction": "开启旅程",
   "libraryNewTitleRequired": "请填写世界标题或一句话设定",
   "libraryImportDialogTitle": "选择要导入的文件",
-  "libraryImportDialogHint": "支持世界树 / SillyTavern 角色卡（.png / .json）与完整世界包（.zip）",
-
-  "settingsTitle": "模型与阅读设置",
+  "settingsTitle": "设置",
   "settingsSavedToast": "设置已保存",
   "settingsSectionPrimary": "主力模型配置",
-  "settingsSectionPrimaryLead": "填写以下 3 项即可开箱游玩；未开启独立记账时自动复用主力模型。",
+  "settingsSectionPrimaryLead": "填写以下 3 项即可使用；未开启独立记账时默认复用主力模型。",
   "settingsFieldBaseUrl": "API Base URL",
   "settingsFieldBaseUrlHint": "https://api.openai.com/v1",
   "settingsFieldApiKey": "API Key",
@@ -200,7 +193,7 @@
   "settingsFieldModelHint": "例如：gpt-4o / deepseek-chat / gemini-2.5-pro",
   "settingsTestConnection": "测试连接",
   "settingsTestingConnection": "正在测试…",
-  "settingsTestPassed": "连接成功（{ms} ms）：{preview}",
+  "settingsTestPassed": "连接成功（{ms} 毫秒）：{preview}",
   "@settingsTestPassed": {
     "placeholders": {
       "ms": {
@@ -219,8 +212,8 @@
       }
     }
   },
-  "settingsSectionAdvanced": "进阶设置（双模型分离与记账格式）",
-  "settingsSectionAdvancedLead": "可选独立轻量记账模型、应答格式与采样参数",
+  "settingsSectionAdvanced": "进阶设置",
+  "settingsSectionAdvancedLead": "配置独立记账模型、应答格式、采样参数",
   "settingsSeparateBookkeeper": "开启独立记账模型分离",
   "settingsSeparateBookkeeperDesc": "后台记账不带聊天历史，可指定更快的轻量模型降低延迟与费用",
   "settingsBookkeeperBaseUrl": "记账模型 API Base URL",
@@ -231,7 +224,7 @@
   "settingsResponseModeJsonSchema": "结构化输出 json_schema",
   "settingsTemperatureLabel": "叙事温度（Temperature）",
   "settingsMaxTokensLabel": "最大输出长度（Max Tokens）",
-  "settingsSectionReading": "阅读外观与排版",
+  "settingsSectionReading": "阅读",
   "settingsThemeModeLabel": "色彩主题",
   "settingsFontSizeLabel": "正文字号：{size} pt",
   "@settingsFontSizeLabel": {
@@ -250,17 +243,16 @@
     }
   },
   "settingsReadingPreviewText": "秋雨落在青石巷口，灯笼的光在湿漉漉的瓦檐下微微摇晃。远处传来更鼓声，世界在无声处记下了这一刻的脚步。",
-  "settingsSectionDiagnostics": "关于与引擎诊断",
-  "settingsDiagnosticsSubtitle": "查看 QuickJS 单源内核指纹并运行端到端链路自检",
+  "settingsSectionDiagnostics": "引擎诊断",
+  "settingsDiagnosticsSubtitle": "查看引擎状态并运行自检",
   "settingsOpenDiagnostics": "打开诊断台",
-
-  "playMenuCanonize": "外部 .jsonl 对话合流",
+  "playMenuCanonize": "导入聊天记录",
   "playMenuExportPng": "导出 .png 成品卡",
   "playMenuExportZip": "导出 .zip 世界包",
   "playMenuSaves": "存档管理",
   "playTooltipGrowthInbox": "热生长审阅收件箱",
   "playTooltipStateDrawer": "只读状态抽屉",
-  "playTooltipWorldViewer": "只读世界树与档案",
+  "playTooltipWorldViewer": "世界",
   "playPlayerLabel": "你的行动",
   "playOpeningTag": "序幕 · 开场白",
   "playFloorTag": "第 {floor} 楼",
@@ -272,9 +264,9 @@
     }
   },
   "playStreamingStatus": "正在续写叙事…",
-  "playBookkeepingStatus": "后台记账与热生长推演中…",
+  "playBookkeepingStatus": "后台记账中…",
   "playStopGeneration": "停止生成",
-  "playInputHint": "写下你的言行与抉择…",
+  "playInputHint": "写下你的行动…",
   "playSendTooltip": "发送行动",
   "playActionRegenerate": "重生成",
   "playActionRollback": "回退一楼",
@@ -295,7 +287,6 @@
   "playSavesCreateAction": "新建存档",
   "playSavesCreateHint": "存档名称（例如：分支二）",
   "playSavesActiveTag": "当前",
-
   "growthSheetTitle": "热生长收件箱",
   "growthSheetSubtitle": "审阅后台记账自动生长的新人物、地点、事件与状态变更，不打断阅读流。",
   "growthSheetEmpty": "当前没有热生长记录。开启互动后，新出场人物与地点会自动汇总于此。",
@@ -321,10 +312,8 @@
   "growthActionEdit": "轻改",
   "growthActionDiscard": "丢弃",
   "growthEditDialogTitle": "轻改条目",
-  "growthEditFieldTitle": "名称 / 标题",
-  "growthEditFieldSummary": "简述 / 数值内容",
-  "growthActionAppliedToast": "已更新世界书与状态",
-
+  "growthEditFieldTitle": "名称",
+  "growthEditFieldSummary": "说明",
   "stateDrawerTitle": "当前世界状态",
   "stateDrawerReadonlyBadge": "只读",
   "stateSectionAnchor": "时空锚点",
@@ -332,17 +321,15 @@
   "stateLabelWorldlineDefault": "主世界线",
   "stateLabelTime": "当前时间",
   "stateLabelLocation": "当前位置",
-  "stateSectionPresent": "在场与已出场人物",
+  "stateSectionPresent": "出场人物",
   "statePresentTag": "在场",
   "stateAppearedTag": "已出场",
   "statePlayerTag": "玩家",
-  "stateSectionVariables": "本局变量与剧情标记",
+  "stateSectionVariables": "当前状态",
   "stateSectionHooks": "活跃动态伏笔",
   "stateSectionReceipts": "近期事件回执",
-
-  "viewerTitle": "世界树与档案",
   "viewerReadonlyBadge": "只读",
-  "viewerTabTree": "事件树",
+  "viewerTabTree": "世界主树",
   "viewerTabCharacters": "角色档案",
   "viewerTabWorld": "世界设定",
   "viewerAllWorldlines": "全部世界线",
@@ -359,12 +346,12 @@
   "viewerEventSummary": "事件概要",
   "viewerSearchHint": "按名称、别名或关键词筛选…",
   "viewerEmptyTree": "当前世界尚无事件节点，随着游玩推进将自动生长。",
-  "viewerEmptyCharacters": "未找到匹配的角色档案。",
-  "viewerEmptySettings": "未找到匹配的世界设定条目。",
+  "viewerEmptyCharacters": "未找到匹配的角色档案",
+  "viewerEmptySettings": "未找到匹配的世界设定",
   "viewerSectionLocations": "地点库",
   "viewerSectionFactions": "势力库",
   "viewerSectionEquipments": "装备库",
-  "viewerSectionOverview": "世界概况与准则",
+  "viewerSectionOverview": "世界概况",
   "viewerProfileBasicInfo": "基本信息",
   "viewerProfileImpression": "角色印象",
   "viewerProfileActiveTag": "当前分期",
@@ -376,9 +363,8 @@
       }
     }
   },
-
-  "canonizeDialogTitle": "外部 .jsonl 对话合流",
-  "canonizeDialogSubtitle": "提取外部聊天记录中的剧情进展，以续章开局方案无损合流至当前世界书。",
+  "canonizeDialogTitle": "导入聊天记录",
+  "canonizeDialogSubtitle": "提取外部 .jsonl 聊天记录中的剧情进展，生成续章开局方案写入当前世界书。",
   "canonizePickFileAction": "选择 .jsonl 文件",
   "canonizePlanIdLabel": "续章方案名称（可选）",
   "canonizePlanIdHint": "留空自动按时间命名",
@@ -413,7 +399,6 @@
       }
     }
   },
-
   "libraryMenuEnterNovel": "进入写作",
   "libraryNovelChapterBadge": "{count} 章",
   "@libraryNovelChapterBadge": {
@@ -425,13 +410,12 @@
   },
   "worldModePlay": "游玩",
   "worldModeNovel": "写作",
-
   "novelTitleFallback": "小说写作",
-  "novelDrawerTooltip": "章节目录与番外",
+  "novelDrawerTooltip": "目录",
   "novelModeEdit": "编辑",
   "novelModePreview": "阅读",
   "novelEmptyTitle": "开启你的世界书小说",
-  "novelEmptyBody": "全部稿件独立存放在世界目录的「小说/」中，严格零污染世界书校验与成品角色卡导出。",
+  "novelEmptyBody": "稿件独立存放在作品内的「小说/」目录中，不影响世界书校验与角色卡导出。",
   "novelCreateFirstChapter": "新建第一章",
   "novelChapterTitleHint": "输入章节标题…",
   "novelBodyHint": "在此专注写作…支持 Markdown 段落、二级标题与引用块。",
@@ -448,9 +432,9 @@
   "novelStatusFinal": "定稿",
   "novelSaveStatusSaved": "已自动保存",
   "novelSaveStatusSaving": "保存中…",
-  "novelAnchorEditTooltip": "配置世界线、时间锚点与 POV 视点",
+  "novelAnchorEditTooltip": "配置章节设定",
   "novelAnchorOmniscient": "全知视角",
-  "novelAnchorPovLabel": "POV：{name}",
+  "novelAnchorPovLabel": "视角：{name}",
   "@novelAnchorPovLabel": {
     "placeholders": {
       "name": {
@@ -458,7 +442,6 @@
       }
     }
   },
-  "novelAnchorMainBranch": "主线",
   "novelAnchorTimeUnset": "未设时间锚点",
   "novelSourceFloorTag": "改编自第 {from}–{to} 楼",
   "@novelSourceFloorTag": {
@@ -471,12 +454,11 @@
       }
     }
   },
-
-  "novelToolPovContinue": "POV 续写",
+  "novelToolPovContinue": "按视角续写",
   "novelToolConsistency": "防吃书",
   "novelToolWorldRef": "世界参考",
   "novelToolExport": "导出",
-  "novelStreamingBannerTitle": "POV 零剧透续写草稿（已屏蔽 {count} 项未来事件）",
+  "novelStreamingBannerTitle": "续写草稿（已屏蔽 {count} 项未来事件）",
   "@novelStreamingBannerTitle": {
     "placeholders": {
       "count": {
@@ -484,22 +466,17 @@
       }
     }
   },
-  "novelStreamingRunning": "正在按视点约束续写…",
+  "novelStreamingRunning": "正在按视角约束续写…",
   "novelStreamingAccept": "追加到正文",
   "novelStreamingDiscard": "丢弃",
   "novelStreamingStop": "停止",
   "novelStreamingAppendedToast": "已将续写草稿追加至正文",
-  "novelContinueInstructionHint": "可选：补充本次续写走向或氛围提示…",
-  "novelModelNotConfiguredBody": "你可随时写作、配置锚点与运行确定性防吃书快检；如需使用 POV 流式续写、AI 深度校对或游玩记录润色改编，请先配置模型连接。",
-
+  "novelModelNotConfiguredBody": "可随时写作、配置章节设定并运行防吃书检查；如需使用 AI 续写、深度校对或改编成章，请先配置模型。",
   "novelDrawerHeaderBookMeta": "书目设置",
   "novelDrawerAdaptFromPlay": "从游玩记录改编成章",
-  "novelDrawerMainSection": "主线章节",
-  "novelDrawerWhatIfSection": "What-If 平行番外",
   "novelDrawerNewChapter": "新建章",
-  "novelDrawerNewBranch": "新建番外",
-  "novelDrawerEmptyBranch": "暂无章节，点击右上角新建",
-  "novelDrawerEmptyWhatIf": "创建平行分支番外，基于不同历史抉择推演另一条故事线。",
+  "novelDrawerNewBranch": "新建故事线",
+  "novelDrawerEmptyBranch": "暂无章节",
   "novelMenuRename": "重命名",
   "novelMenuMoveUp": "上移",
   "novelMenuMoveDown": "下移",
@@ -517,16 +494,16 @@
       }
     }
   },
-  "novelDialogNewBranchTitle": "新建 What-If 平行番外",
-  "novelDialogEditBranchTitle": "编辑 What-If 番外",
-  "novelDialogBranchTitleLabel": "番外标题",
+  "novelDialogNewBranchTitle": "新建故事线",
+  "novelDialogEditBranchTitle": "编辑故事线",
+  "novelDialogBranchTitleLabel": "故事线名称",
   "novelDialogBranchTitleHint": "例如：假如桃园未结义",
-  "novelDialogBranchPremiseLabel": "假设前提与分歧说明",
-  "novelDialogBranchPremiseHint": "描述该平行分支与主线的关键转折…",
+  "novelDialogBranchPremiseLabel": "分支前提",
+  "novelDialogBranchPremiseHint": "描述这条故事线的起始前提或关键转折…",
   "novelDialogBranchBaseTimeLabel": "派生基准时间",
   "novelDialogBranchExcludeEventsLabel": "设为「未发生」的历史事件（可选）",
-  "novelDialogDeleteBranchTitle": "删除番外分支？",
-  "novelDialogDeleteBranchBody": "将删除番外分支「{title}」及其下属全部章节。",
+  "novelDialogDeleteBranchTitle": "删除故事线？",
+  "novelDialogDeleteBranchBody": "将删除故事线「{title}」及其下属全部章节。",
   "@novelDialogDeleteBranchBody": {
     "placeholders": {
       "title": {
@@ -534,25 +511,23 @@
       }
     }
   },
-  "novelDialogBookMetaTitle": "书目与默认文风",
+  "novelDialogBookMetaTitle": "书目设置",
   "novelDialogBookTitleLabel": "书名",
   "novelDialogAuthorNoteLabel": "作者注（导出成书时附于卷首）",
   "novelDialogDefaultStyleLabel": "默认写作风格指引",
-
-  "novelAnchorSheetTitle": "章节锚点与场景大纲",
+  "novelAnchorSheetTitle": "章节设定",
   "novelAnchorFieldWorldline": "绑定世界线",
   "novelAnchorFieldTime": "时间锚点",
   "novelAnchorFieldEvent": "关联锚点事件（可选）",
-  "novelAnchorFieldPov": "叙事 POV 视点",
+  "novelAnchorFieldPov": "叙事视角",
   "novelAnchorFieldTargetEvent": "目标铺垫事件（可选）",
   "novelAnchorFieldOutline": "本章场景大纲",
   "novelAnchorFieldOutlineHint": "简述本章起承转合、出场人物与核心冲突…",
   "novelAnchorOptionNone": "不限定",
   "novelAnchorSaveAction": "保存锚点配置",
-  "novelAnchorSavedToast": "已更新章节锚点与大纲",
-
+  "novelAnchorSavedToast": "已保存章节设定",
   "novelCheckSheetTitle": "防吃书校对",
-  "novelCheckDeterministicHeader": "确定性规则快检（零延迟）",
+  "novelCheckDeterministicHeader": "规则防吃书",
   "novelCheckStatsSummary": "已扫描 {events} 项未来事件与 {characters} 组角色档案",
   "@novelCheckStatsSummary": {
     "placeholders": {
@@ -564,18 +539,17 @@
       }
     }
   },
-  "novelCheckAllClearTitle": "确定性规则快检全部通过",
-  "novelCheckAllClearBody": "当前正文未命中未来事件剧透、超前纪年日期或角色状态硬冲突。",
+  "novelCheckAllClearTitle": "防吃书检查通过",
+  "novelCheckAllClearBody": "当前正文未发现未来事件剧透、纪年倒错或角色状态冲突。",
   "novelCheckDeepHeader": "AI 深度语义校对",
   "novelCheckRunDeepAction": "运行 AI 深度校对",
   "novelCheckDeepRunning": "正在调用后台模型深度核对…",
-  "novelCheckDeepEmpty": "AI 深度校对未发现明显的口吻走样或视点越界问题。",
+  "novelCheckDeepEmpty": "AI 深度校对未发现明显的口吻走样或视角越界问题。",
   "novelCheckEvidenceLabel": "世界书依据",
   "novelCheckSuggestionLabel": "修改建议",
-  "novelCheckSeverityError": "硬冲突",
+  "novelCheckSeverityError": "冲突",
   "novelCheckSeverityWarning": "提示",
   "novelCheckSeverityInfo": "建议",
-
   "novelWorldRefTitle": "世界参考（只读）",
   "novelWorldRefZeroSpoilerBadge": "已屏蔽 {count} 项未来事件",
   "@novelWorldRefZeroSpoilerBadge": {
@@ -585,13 +559,12 @@
       }
     }
   },
-  "novelWorldRefCharactersTitle": "当前视点可见人物",
+  "novelWorldRefCharactersTitle": "当前视角可见人物",
   "novelWorldRefEventsTitle": "锚点前已发生事件",
-  "novelWorldRefPovTag": "当前 POV",
-  "novelWorldRefParticipatedTag": "视点亲历",
-  "novelWorldRefEmptyEvents": "截至当前锚点，尚无已封卷的历史事件。",
-  "novelWorldRefEmptyChars": "当前视点下暂无可见角色档案。",
-
+  "novelWorldRefPovTag": "当前视角",
+  "novelWorldRefParticipatedTag": "视角亲历",
+  "novelWorldRefEmptyEvents": "当前锚点前暂无已发生事件",
+  "novelWorldRefEmptyChars": "当前视角下暂无可见角色档案",
   "novelAdaptTitle": "从游玩记录改编成章",
   "novelAdaptSubtitle": "选取游玩存档与楼层区间，由内核自动规划分章草案并流式润色为小说正文。",
   "novelAdaptSaveLabel": "来源游玩存档",
@@ -625,24 +598,14 @@
       }
     }
   },
-
   "novelExportDialogTitle": "导出成书",
   "novelExportScopeLabel": "导出范围",
-  "novelExportScopeMain": "主线全书",
-  "novelExportScopeAll": "全书（含番外）",
+  "novelExportScopeAll": "全部故事线",
   "novelExportScopeCurrentChapter": "仅当前章",
-  "novelExportScopeBranch": "番外：{title}",
-  "@novelExportScopeBranch": {
-    "placeholders": {
-      "title": {
-        "type": "String"
-      }
-    }
-  },
   "novelExportFormatLabel": "导出格式",
-  "novelExportFormatMd": "Markdown（.md）",
-  "novelExportFormatEpub": "标准电子书（EPUB 3）",
-  "novelExportFormatTxt": "纯文本（.txt）",
+  "novelExportFormatMd": "Markdown",
+  "novelExportFormatEpub": "EPUB 3",
+  "novelExportFormatTxt": "纯文本",
   "novelExportAction": "导出成稿",
   "novelExportSuccess": "已导出 {chapters} 章（{kb} KB）至 {path}",
   "@novelExportSuccess": {
@@ -658,12 +621,6 @@
       }
     }
   },
-
-  "libraryDesktopIdeSectionTitle": "桌面创作工作台",
-  "libraryDesktopIdeSectionLead": "直接打开或新建本地世界书项目目录，与 CLI、Git 及外部工具实时互通",
-  "libraryActionOpenLocalProject": "打开本地项目",
-  "libraryActionNewLocalProject": "新建本地项目",
-  "libraryRecentLocalProjectsTitle": "最近打开的本地项目",
   "libraryRecentLocalFileCount": "{count} 个文件",
   "@libraryRecentLocalFileCount": {
     "placeholders": {
@@ -672,59 +629,24 @@
       }
     }
   },
-  "libraryMenuOpenInIde": "在 IDE 中打开",
-  "libraryNewLocalDialogTitle": "新建本地世界书项目",
-  "libraryNewLocalDirLabel": "目标项目目录路径",
+  "libraryNewLocalDialogTitle": "新建作品",
+  "libraryNewLocalDirLabel": "作品目录",
   "libraryNewLocalDirHint": "选择空目录或输入新建文件夹路径",
   "libraryNewLocalPickDir": "选择目录",
-  "libraryNewLocalTitleLabel": "项目名称",
+  "libraryNewLocalTitleLabel": "作品名称",
   "libraryNewLocalTitleHint": "例如：青岚纪事",
-  "libraryNewLocalCreateAction": "初始化并进入 IDE",
-  "libraryOpenLocalDialogTitle": "选择世界书项目目录",
-
-  "ideBackToLibrary": "返回世界书架",
-  "ideToggleExplorer": "折叠或展开资源管理器",
-  "ideToggleBottomPanel": "折叠或展开底部面板",
+  "libraryNewLocalCreateAction": "创建并打开",
+  "libraryOpenLocalDialogTitle": "选择作品目录",
   "ideSearchBoxPlaceholder": "跳转文件、实体或命令…",
   "ideSearchShortcutHint": "Ctrl+P",
-  "ideStatusCapsule": "{errors} 错误 · {hints} 提示",
-  "@ideStatusCapsule": {
-    "placeholders": {
-      "errors": {
-        "type": "int"
-      },
-      "hints": {
-        "type": "int"
-      }
-    }
-  },
-  "ideStatusClean": "0 错误 · {hints} 提示",
-  "@ideStatusClean": {
-    "placeholders": {
-      "hints": {
-        "type": "int"
-      }
-    }
-  },
-  "ideToolsMenuTooltip": "规范工具与打包",
-  "ideToolInspectNow": "重新全量检查",
+  "ideToolInspectNow": "重新校验",
   "ideToolNewEntity": "新建规范实体…",
   "ideToolFormatPreview": "全库格式化预览",
   "ideToolMigratePreview": "档案分层迁移预览",
-  "ideToolImportCard": "导入旧卡至当前目录…",
+  "ideToolImportCard": "导入角色卡至当前目录…",
   "ideToolExportPng": "导出 .png 成品卡",
   "ideToolExportZip": "导出 .zip 世界包",
-  "ideReserved4bTooltip": "可视化画布与内置终端预留区",
-  "ideUnsavedCountBadge": "{count} 项未保存",
-  "@ideUnsavedCountBadge": {
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
-
-  "ideExplorerTitle": "资源管理器",
+  "ideExplorerTitle": "文件",
   "ideExplorerFilterHint": "筛选文件路径…",
   "ideExplorerNewEntityTooltip": "新建规范实体",
   "ideExplorerRefreshTooltip": "重新扫描磁盘",
@@ -732,18 +654,14 @@
   "ideExplorerSectionFace": "卡面配置",
   "ideExplorerSectionAppearance": "外观主题",
   "ideExplorerSectionNovel": "小说稿件",
-  "ideExplorerSectionConfig": "运行配置",
   "ideExplorerEmptyFilter": "未找到匹配的文件",
   "ideExplorerMenuNewHere": "新建规范实体",
   "ideExplorerMenuRename": "重命名",
   "ideExplorerMenuDelete": "删除文件",
-  "ideExplorerMenuDiff": "查看改动 Diff",
-
-  "ideEmptyStageTitle": "从左侧打开文件，或按 ⌘P / Ctrl+P 语义跳转",
-  "ideEmptyStageBody": "纯 Dart 原生 Yggdrasill YAML 编辑器，支持温润语法高亮、块折叠、实体引用自动补全、F12 跳转定义、结构化表单双切与实时规范诊断。",
-  "ideViewYaml": "YAML 源码",
-  "ideViewForm": "结构化表单",
-  "ideViewDiff": "Diff 对比",
+  "ideExplorerMenuDiff": "查看改动",
+  "ideViewYaml": "YAML",
+  "ideViewForm": "表单",
+  "ideViewDiff": "改动",
   "ideActionSoftWrap": "软换行",
   "ideActionFormatFile": "格式化",
   "ideActionSave": "保存",
@@ -753,7 +671,7 @@
   "ideExternalChangeBanner": "磁盘文件已被外部工具更新",
   "ideExternalReload": "重新加载",
   "ideExternalKeep": "保留当前编辑",
-  "ideExternalViewDiff": "查看 Diff",
+  "ideExternalViewDiff": "查看改动",
   "ideFoldLinesIndicator": "已折叠 {count} 行",
   "@ideFoldLinesIndicator": {
     "placeholders": {
@@ -764,7 +682,7 @@
   },
   "ideAutocompleteTitle": "实体引用补全",
   "ideAutocompleteEmpty": "暂无匹配实体",
-  "ideGotoDefNotFound": "未在符号表中找到「{token}」的定义",
+  "ideGotoDefNotFound": "未找到「{token}」的定义",
   "@ideGotoDefNotFound": {
     "placeholders": {
       "token": {
@@ -772,8 +690,7 @@
       }
     }
   },
-
-  "ideFormExtraFieldsNotice": "已无损保留 {count} 项扩展字段及文档头部注释，修改并回写 YAML 绝不丢失。",
+  "ideFormExtraFieldsNotice": "已保留 {count} 项扩展字段及文档头部注释，修改回写时保持原样。",
   "@ideFormExtraFieldsNotice": {
     "placeholders": {
       "count": {
@@ -787,8 +704,7 @@
   "ideFormPickRef": "选取实体",
   "ideFormListItemHint": "输入新条目后按回车添加…",
   "ideFormYamlBlockHint": "结构化 YAML 子块（保持标准 2 空格缩进）",
-
-  "ideDiffTitleDiskVsBuffer": "磁盘原稿 vs 当前编辑缓冲",
+  "ideDiffTitleDiskVsBuffer": "磁盘原稿对比当前修改",
   "ideDiffTitleToolPreview": "{tool} 变更预览：{path}",
   "@ideDiffTitleToolPreview": {
     "placeholders": {
@@ -801,10 +717,10 @@
     }
   },
   "ideDiffLeftDisk": "磁盘原稿",
-  "ideDiffRightBuffer": "当前缓冲",
+  "ideDiffRightBuffer": "当前修改",
   "ideDiffLeftBefore": "变更前",
   "ideDiffRightAfter": "预览结果",
-  "ideDiffNoChanges": "两份文本完全一致，暂无差异。",
+  "ideDiffNoChanges": "两份文本一致，暂无差异",
   "ideDiffApplyChanges": "应用变更",
   "ideDiffDiscardChanges": "放弃未保存改动",
   "ideDiffStats": "+{added} / -{removed}",
@@ -818,7 +734,6 @@
       }
     }
   },
-
   "ideTabDiagnostics": "诊断",
   "ideTabToolOutput": "工具输出",
   "ideDiagFilterAll": "全部",
@@ -830,7 +745,7 @@
   "ideDiagSearchHint": "筛选规则码或说明…",
   "ideDiagEmpty": "当前筛选条件下零诊断，世界书规范状态良好。",
   "ideDiagSendToTerminal": "发往终端",
-  "ideToolOutputEmpty": "尚未运行全库格式化或档案迁移任务，可从右上角「规范工具」发起预览。",
+  "ideToolOutputEmpty": "尚未运行全库格式化或档案迁移任务，可在「工具」抽屉发起预览。",
   "ideToolFormatName": "全库规范格式化",
   "ideToolMigrateName": "角色档案分层迁移",
   "ideToolSummaryLine": "扫描 {scanned} 项 · 变更 {changed} 个文件 · 异常 {errors} 项",
@@ -847,22 +762,20 @@
       }
     }
   },
-  "ideToolApplyAll": "一键应用全部变更",
+  "ideToolApplyAll": "应用全部变更",
   "ideToolAppliedBadge": "已应用落盘",
   "ideToolClear": "清空",
   "ideToolActionCreate": "新增",
   "ideToolActionUpdate": "改写",
   "ideToolActionDelete": "删除",
-
   "idePaletteSearchHint": "输入文件名、实体名称或 > 命令…",
   "idePaletteEmpty": "未找到匹配的文件、实体或命令",
   "idePaletteKindFile": "文件",
   "idePaletteKindCommand": "命令",
   "idePaletteHintKeys": "↑↓ 导航 · Enter 跳转 · Esc 关闭",
-
   "ideNewEntityDialogTitle": "新建规范实体",
   "ideNewEntityKindLabel": "实体类型",
-  "ideNewEntityIdLabel": "实体 ID / 标识",
+  "ideNewEntityIdLabel": "标识",
   "ideNewEntityIdHint": "例如：青岚渡、苏青、春雨初至",
   "ideNewEntityNameLabel": "展示名称（可选）",
   "ideNewEntityLibraryLabel": "所属条目库",
@@ -871,16 +784,15 @@
   "ideEntityKindEvent": "事件",
   "ideEntityKindChain": "事件串",
   "ideEntityKindGroup": "角色组",
-  "ideEntityKindProfile": "角色分期档案",
+  "ideEntityKindProfile": "角色档案",
   "ideEntityKindEntry": "条目",
   "ideEntityKindWorldline": "世界线",
   "ideEntityKindOpeningPlan": "开局方案",
   "ideEntityKindFace": "卡面配置",
-
   "ideRenameDialogTitle": "重命名文件",
   "ideRenamePathLabel": "新相对路径",
-  "ideDeleteDialogTitle": "删除受管文件？",
-  "ideDeleteDialogBody": "将从本地项目目录永久移除「{path}」，此操作不可撤销。",
+  "ideDeleteDialogTitle": "删除文件？",
+  "ideDeleteDialogBody": "将从作品目录永久移除「{path}」，此操作不可撤销。",
   "@ideDeleteDialogBody": {
     "placeholders": {
       "path": {
@@ -905,7 +817,7 @@
     }
   },
   "ideToastFormattedFile": "已按规范格式化当前文件",
-  "ideToastBatchApplied": "已原子落盘 {count} 项变更并重新检查",
+  "ideToastBatchApplied": "已写入 {count} 项变更并重新校验",
   "@ideToastBatchApplied": {
     "placeholders": {
       "count": {
@@ -913,7 +825,7 @@
       }
     }
   },
-  "ideToastImportedCard": "已拆包旧卡至当前目录（共 {count} 个文件）",
+  "ideToastImportedCard": "已导入角色卡至当前目录（共 {count} 个文件）",
   "@ideToastImportedCard": {
     "placeholders": {
       "count": {
@@ -921,7 +833,7 @@
       }
     }
   },
-  "ideToastExported": "已导出至 {path}（{kb} KiB）",
+  "ideToastExported": "已导出至 {path}（{kb} KB）",
   "@ideToastExported": {
     "placeholders": {
       "path": {
@@ -940,21 +852,12 @@
       }
     }
   },
-
   "ideSearchShortcutHintMac": "⌘P",
-  "ideModeCreate": "创作",
-  "ideModeVisuals": "可视化",
-  "ideModePlay": "游玩",
-  "ideModeWrite": "写作",
-  "ideToggleRightDock": "折叠或展开右侧停靠栏",
-  "ideRightDockVisuals": "可视化侧览",
-  "ideRightDockTerminal": "终端侧栏",
-
   "ideVisWorldTree": "世界主树",
   "ideVisRelationGraph": "关系图",
-  "ideVisCharacterProfiles": "角色分期档案",
-  "ideVisWhatIf": "What-If 推演",
-  "ideVisContextPreview": "上下文路由预览",
+  "ideVisCharacterProfiles": "角色档案",
+  "ideVisWhatIf": "分支推演",
+  "ideVisContextPreview": "上下文预览",
   "ideVisRefresh": "刷新视图",
   "ideVisOpenSource": "打开源码",
   "ideVisLoading": "正在构建世界书可视化数据…",
@@ -962,17 +865,15 @@
   "ideVisAllWorldlines": "全部世界线",
   "ideVisSearchEventsHint": "搜索事件标题、ID 或参与者…",
   "ideVisZoomFitAll": "全览适配",
-  "ideVisDensityAuto": "自动密度",
-  "ideVisDensityMicro": "极简点",
-  "ideVisDensityCompact": "紧凑块",
-  "ideVisDensityStandard": "标准",
-  "ideVisDensityDetail": "详情卡",
-  "ideVisTreeStats": "{nodes} 节点 · {edges} 因果边 · 缩放 {zoom}%",
+  "ideVisTreeStats": "{nodes} 节点 · {edges} 因果边",
   "@ideVisTreeStats": {
     "placeholders": {
-      "nodes": { "type": "int" },
-      "edges": { "type": "int" },
-      "zoom": { "type": "int" }
+      "nodes": {
+        "type": "int"
+      },
+      "edges": {
+        "type": "int"
+      }
     }
   },
   "ideVisNodeTimeRange": "触发时间窗口",
@@ -980,38 +881,48 @@
   "ideVisNodeSummary": "事件概要",
   "ideVisNodeBranches": "事件分支（{count}）",
   "@ideVisNodeBranches": {
-    "placeholders": { "count": { "type": "int" } }
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
   },
   "ideVisNodeParticipants": "核心参与者",
   "ideVisNodeLocations": "发生地点",
-  "ideVisNodeUnreachable": "按乐观假设不可达",
+  "ideVisNodeUnreachable": "当前条件下不可达",
   "ideVisNodeDefaultBranch": "默认",
   "ideVisSelectNodePrompt": "点击画布中的任意节点查看详情与源码位置",
-
   "ideVisRelSearchHint": "搜索角色、势力、事件或地点…",
   "ideVisRelFilterAll": "全部关系",
   "ideVisRelFilterCharacter": "角色关系",
   "ideVisRelFilterCoOccur": "同场共现",
   "ideVisRelFilterEvent": "事件参与",
-  "ideVisRelFilterAffiliation": "势力与地点",
+  "ideVisRelFilterAffiliation": "归属关系",
   "ideVisRelTypeGroup": "角色组",
   "ideVisRelTypeFaction": "势力",
   "ideVisRelTypeEvent": "核心事件",
   "ideVisRelTypeLocation": "地点",
-  "ideVisRelFocusHint": "聚焦：{name}（{count} 条一跳邻接）",
+  "ideVisRelFocusHint": "聚焦：{name}（{count} 条直接关联）",
   "@ideVisRelFocusHint": {
     "placeholders": {
-      "name": { "type": "String" },
-      "count": { "type": "int" }
+      "name": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int"
+      }
     }
   },
   "ideVisRelClearFocus": "取消聚焦",
   "ideVisRelNeighborsTitle": "关联边清单",
-
   "ideVisCharSearchHint": "搜索角色组名称、别名或分类…",
   "ideVisCharPeriodCount": "{count} 个分期",
   "@ideVisCharPeriodCount": {
-    "placeholders": { "count": { "type": "int" } }
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
   },
   "ideVisCharGroupBasicTitle": "组级基本信息（全分期继承基线）",
   "ideVisCharVersionsTitle": "角色版本",
@@ -1027,31 +938,63 @@
   "ideVisCharDeltaRemoved": "移除",
   "ideVisCharAbilitiesTitle": "能力继承清单",
   "ideVisCharImpressionTitle": "角色印象锚点",
-
   "ideVisWhatIfControlTitle": "推演参数配置",
   "ideVisWhatIfWorldline": "世界线",
   "ideVisWhatIfPlan": "开局方案",
   "ideVisWhatIfPlanDefault": "默认（不指定方案）",
   "ideVisWhatIfExcluded": "排除事件（设为未发生）",
   "ideVisWhatIfBranches": "指定分支覆写",
-  "ideVisWhatIfBranchAdd": "添加分支覆写",
   "ideVisWhatIfDisabledGroups": "停用角色组",
   "ideVisWhatIfRun": "运行推演",
   "ideVisWhatIfReset": "重置参数",
-  "ideVisWhatIfAxisEnd": "时间轴封卷终点：{end}",
+  "ideVisWhatIfAxisEnd": "推演终点：{end}",
   "@ideVisWhatIfAxisEnd": {
-    "placeholders": { "end": { "type": "String" } }
+    "placeholders": {
+      "end": {
+        "type": "String"
+      }
+    }
   },
   "ideVisWhatIfStatRemoved": "未发生 {count}",
-  "@ideVisWhatIfStatRemoved": { "placeholders": { "count": { "type": "int" } } },
+  "@ideVisWhatIfStatRemoved": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "ideVisWhatIfStatAdded": "新发生 {count}",
-  "@ideVisWhatIfStatAdded": { "placeholders": { "count": { "type": "int" } } },
+  "@ideVisWhatIfStatAdded": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "ideVisWhatIfStatBranch": "分支改道 {count}",
-  "@ideVisWhatIfStatBranch": { "placeholders": { "count": { "type": "int" } } },
+  "@ideVisWhatIfStatBranch": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "ideVisWhatIfStatStopped": "停滞串 {count}",
-  "@ideVisWhatIfStatStopped": { "placeholders": { "count": { "type": "int" } } },
+  "@ideVisWhatIfStatStopped": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "ideVisWhatIfStatChars": "受影响角色 {count}",
-  "@ideVisWhatIfStatChars": { "placeholders": { "count": { "type": "int" } } },
+  "@ideVisWhatIfStatChars": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "ideVisWhatIfNoDiff": "当前推演与默认时间轴完全一致，请尝试排除事件、改选分支或停用角色组后再次运行。",
   "ideVisWhatIfSectionRemoved": "默认发生 · 推演未发生",
   "ideVisWhatIfSectionAdded": "推演新发生事件",
@@ -1059,7 +1002,6 @@
   "ideVisWhatIfSectionStopped": "停滞的事件串",
   "ideVisWhatIfSectionChars": "受影响角色",
   "ideVisWhatIfSectionAnomalies": "推演异常诊断",
-
   "ideVisCtxControlTitle": "路由模拟参数",
   "ideVisCtxTimeAnchor": "时间锚点（留空取默认）",
   "ideVisCtxTimeHint": "例如：汉末0184年02月01日",
@@ -1071,9 +1013,15 @@
   "ideVisCtxBookkeeping": "叠加后台记账指令块",
   "ideVisCtxRun": "实时路由预览",
   "ideVisCtxTotalChars": "总渲染字符：{count}",
-  "@ideVisCtxTotalChars": { "placeholders": { "count": { "type": "int" } } },
+  "@ideVisCtxTotalChars": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "ideVisCtxSectionsTitle": "各 <标签> 块字符占比",
-  "ideVisCtxHitsTitle": "命中事件、角色与条目明细",
+  "ideVisCtxHitsTitle": "命中明细",
   "ideVisCtxHitExperienced": "已发生经历",
   "ideVisCtxHitCandidates": "候选事件",
   "ideVisCtxHitCharacters": "在场角色",
@@ -1081,72 +1029,172 @@
   "ideVisCtxRenderedTitle": "完整渲染上下文正文",
   "ideVisCtxCopy": "复制正文",
   "ideVisCtxCopiedToast": "已复制完整渲染上下文至剪贴板",
-
   "ideTabTerminal": "终端",
   "ideTerminalNew": "新建终端",
   "ideTerminalClose": "关闭终端",
-  "ideTerminalDockToRight": "停靠至右侧栏",
-  "ideTerminalDockToBottom": "停靠至底区",
+  "ideTerminalDockToRight": "停靠至侧栏",
+  "ideTerminalDockToBottom": "停靠至底栏",
   "ideTerminalEmpty": "尚未启动内置终端，点击「新建终端」在项目根目录开启 Shell 会话。",
-  "ideTerminalRunning": "运行中",
-  "ideTerminalExited": "已退出（{code}）",
-  "@ideTerminalExited": { "placeholders": { "code": { "type": "int" } } },
   "ideTerminalSessionTitle": "终端 {index}",
-  "@ideTerminalSessionTitle": { "placeholders": { "index": { "type": "int" } } },
+  "@ideTerminalSessionTitle": {
+    "placeholders": {
+      "index": {
+        "type": "int"
+      }
+    }
+  },
   "ideTerminalSentDiagToast": "已将诊断发送至内置终端：{rule}",
-  "@ideTerminalSentDiagToast": { "placeholders": { "rule": { "type": "String" } } },
-
-  "idePlayHotReload": "热重载最新世界书",
-  "idePlayReloadedToast": "已热重载最新磁盘世界书（{count} 份文件）",
-  "@idePlayReloadedToast": { "placeholders": { "count": { "type": "int" } } },
-  "idePlayBackToSource": "返回源码编辑",
-  "idePlayLocalBanner": "本地项目隔离试玩 · 存档存于应用数据目录，不污染本地世界书",
-  "ideWriteLocalBanner": "直连本地项目 小说/ 目录 · 与 世界书/ 严格隔离",
-  "ideLocalModePreparing": "正在加载本地项目三态工作区…",
-
-  "ideCmdOpenWorldTree": "打开可视化：世界主树全景",
-  "ideCmdOpenRelationGraph": "打开可视化：关系图画布",
-  "ideCmdOpenCharacterProfiles": "打开可视化：角色分期档案",
-  "ideCmdOpenWhatIf": "打开可视化：What-If 多世界线推演",
-  "ideCmdOpenContextPreview": "打开可视化：动态上下文路由预览",
+  "@ideTerminalSentDiagToast": {
+    "placeholders": {
+      "rule": {
+        "type": "String"
+      }
+    }
+  },
+  "idePlayReloadedToast": "已重新加载最新世界书（{count} 份文件）",
+  "@idePlayReloadedToast": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ideLocalModePreparing": "正在加载作品工作台…",
+  "ideCmdOpenWorldTree": "打开世界主树",
+  "ideCmdOpenRelationGraph": "打开关系图",
+  "ideCmdOpenCharacterProfiles": "打开角色档案",
+  "ideCmdOpenWhatIf": "打开分支推演",
+  "ideCmdOpenContextPreview": "打开上下文预览",
   "ideCmdNewTerminal": "终端：新建内置终端会话",
-  "ideCmdToggleTerminalDock": "终端：切换底区 / 右区停靠",
-  "ideCmdSwitchPlay": "切换模式：桌面试玩态",
-  "ideCmdSwitchWrite": "切换模式：NovelWriter 写作态",
-  "ideCmdHotReloadWorldbook": "游玩：热重载最新世界书",
-
-  "ideWelcomeTopSubtitle": "世界树创作与运行工作台",
-  "ideWelcomeStartTitle": "开始",
-  "ideWelcomeStartLead": "打开本地目录与 Git、CLI、AI Agent 实时互通，或一键创建热生长世界。",
-  "ideWelcomeActionOpenLocalTitle": "打开本地项目文件夹",
-  "ideWelcomeActionOpenLocalDesc": "直接读写磁盘目录，与 ygg CLI、Git 及外部 AI Agent 实时协同",
-  "ideWelcomeActionNewLocalTitle": "新建本地世界书项目",
-  "ideWelcomeActionNewLocalDesc": "在指定空文件夹生成 0 错误规范骨架并直入工作台",
-  "ideWelcomeActionImportTitle": "导入角色卡或世界包",
-  "ideWelcomeActionImportDesc": "支持 .png / .json 角色卡与 .zip 完整世界包，导入后直入工作台",
-  "ideWelcomeActionHotGrowthTitle": "一句开世界（热生长）",
-  "ideWelcomeActionHotGrowthDesc": "零预设一句话创建应用内世界，创建后直接进入游玩态",
-  "ideWelcomeProjectsTitle": "项目与世界",
-  "ideWelcomeSectionRecentLocal": "最近本地项目",
-  "ideWelcomeSectionAppWorlds": "应用内世界与体验项目",
+  "ideCmdHotReloadWorldbook": "重新加载世界书",
+  "ideWelcomeTopSubtitle": "AI 小说工作台 · 造梦工具",
+  "ideWelcomeActionOpenLocalTitle": "打开目录",
+  "ideWelcomeActionNewLocalTitle": "新建作品",
+  "ideWelcomeActionImportTitle": "导入",
+  "ideWelcomeActionHotGrowthTitle": "一句开世界",
+  "ideWelcomeProjectsTitle": "我的作品",
   "ideWelcomeTagLocalDir": "本地目录",
-  "ideWelcomeTagBundled": "内置体验",
-  "ideWelcomeTagAppWorld": "应用内世界",
-  "ideWelcomeEmptyLocal": "尚未打开本地项目目录，可从左侧打开或新建项目。",
-  "ideWelcomeOpenInWorkbench": "进入工作台",
-
   "ideBackToWelcome": "返回欢迎页",
-  "ideSwitchProjectTooltip": "切换项目或返回欢迎页",
-  "ideSwitchProjectRecentHeader": "最近本地项目",
-  "ideSwitchProjectWorldsHeader": "应用内世界",
-  "ideSwitchProjectOpenFolder": "打开本地项目文件夹…",
-  "ideRailExplorer": "资源管理器",
-  "ideRailTerminal": "内置终端",
-  "ideSplitRightTooltip": "在右侧分屏固定或关闭可视化视图",
-  "ideSplitRightLabel": "右侧分屏",
-  "ideCloseRightSplit": "关闭右侧分屏",
-  "idePlayHotReloadShort": "热重载世界书",
-  "idePlayLocalTooltip": "本地项目隔离试玩 · 存档存于应用数据目录，不污染本地世界书",
-  "ideVisRelDenseLabelsHint": "邻接边较多，放大至 115% 或悬停右侧清单查看边标签",
-  "ideNovelExportShort": "导出成书"
+  "ideSwitchProjectTooltip": "切换作品或返回欢迎页",
+  "ideSwitchProjectOpenFolder": "打开目录…",
+  "idePlayHotReloadShort": "重新加载世界书",
+  "ideVisRelDenseLabelsHint": "邻接边较多，可放大画布或悬停清单查看边标签",
+  "ideNovelExportShort": "导出成书",
+  "wbRailNovel": "小说",
+  "wbRailPlay": "游玩",
+  "wbRailWorld": "世界",
+  "wbRailFiles": "文件",
+  "wbRailTools": "工具",
+  "wbDrawerWorldTitle": "世界观画布",
+  "wbDrawerWorldLead": "单击在活跃窗格打开，或点击拆分图标在分屏中打开。",
+  "wbDrawerWorldSplitRightTooltip": "在分屏中打开",
+  "wbDrawerToolsTitle": "项目工具",
+  "wbDrawerToolsSectionCheck": "校验",
+  "wbDrawerToolsSectionPackage": "导入导出",
+  "wbDrawerToolsSectionTerminal": "命令行终端",
+  "wbDrawerToolsOpenTerminal": "切换底部终端",
+  "wbToggleLeftSidebar": "展开或收起左侧栏",
+  "wbToggleBottomPanel": "展开或收起底部面板",
+  "wbStatusClean": "0 错 · {hints} 提示",
+  "@wbStatusClean": {
+    "placeholders": {
+      "hints": {
+        "type": "int"
+      }
+    }
+  },
+  "wbStatusErrors": "{errors} 错 · {hints} 提示",
+  "@wbStatusErrors": {
+    "placeholders": {
+      "errors": {
+        "type": "int"
+      },
+      "hints": {
+        "type": "int"
+      }
+    }
+  },
+  "wbStatusUnsaved": "{count} 未保存",
+  "@wbStatusUnsaved": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "wbStatusTerminal": "终端",
+  "wbStatusTerminalCount": "终端 ({count})",
+  "@wbStatusTerminalCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "wbPaneSplitTooltip": "拆分当前窗格",
+  "wbPaneSplitLabel": "拆分",
+  "wbPaneSplitRight": "向右拆分",
+  "wbPaneSplitDown": "向下拆分",
+  "wbPaneClosePane": "关闭窗格",
+  "wbTabMenuClose": "关闭",
+  "wbTabMenuCloseOthers": "关闭其他",
+  "wbTabMenuSplitRight": "向右拆分",
+  "wbTabMenuSplitDown": "向下拆分",
+  "wbTabMenuMoveToOtherPane": "移至另一窗格",
+  "wbTabNovelTitle": "小说写作",
+  "wbTabPlayTitle": "沉浸游玩",
+  "wbPaneEmptyTitle": "空窗格",
+  "wbPaneEmptyHint": "从导航栏打开小说、游玩、世界或文件，或按 ⌘P / Ctrl+P 跳转。",
+  "wbDropCenterHint": "合入此窗格",
+  "wbDropLeftHint": "向左拆分",
+  "wbDropRightHint": "向右拆分",
+  "wbDropTopHint": "向上拆分",
+  "wbDropBottomHint": "向下拆分",
+  "ideVisDensityPrefix": "密度：",
+  "ideVisDensityAutoShort": "自动",
+  "ideVisDensityMicroShort": "微缩点",
+  "ideVisDensityCompactShort": "紧凑块",
+  "ideVisDensityStandardShort": "标准节点",
+  "ideVisDensityDetailShort": "详情卡",
+  "ideVisZoomInTooltip": "放大画布",
+  "ideVisZoomOutTooltip": "缩小画布",
+  "ideVisZoomFitShort": "适应",
+  "ideVisRelFilterPrefix": "关系：",
+  "ideDiagSeverityPrefix": "级别：",
+  "ideVisNarrowParams": "参数",
+  "ideVisNarrowResults": "结果",
+  "ideVisCharSelectPrefix": "角色：",
+  "menuAppAbout": "关于 Yggdrasill",
+  "menuAppSettings": "设置…",
+  "menuFile": "文件",
+  "menuFileNewEntity": "新建规范实体…",
+  "menuFileSave": "保存",
+  "menuFileCloseTab": "关闭标签",
+  "menuFileBackWelcome": "返回欢迎页",
+  "menuEdit": "编辑",
+  "menuEditCommandPalette": "命令面板…",
+  "menuEditFormatFile": "格式化当前文件",
+  "menuView": "视图",
+  "menuViewSplitRight": "向右拆分窗格",
+  "menuViewSplitDown": "向下拆分窗格",
+  "menuViewToggleSidebar": "切换左侧栏",
+  "menuViewToggleBottom": "切换底部面板",
+  "menuViewToggleTheme": "切换明暗主题",
+  "menuWindow": "窗口",
+  "menuWindowZoom": "缩放窗口",
+  "aboutTagline": "AI 小说工作台 · 属于每个人的造梦工具",
+  "aboutLicenseNotice": "客户端与核心引擎采用 GNU AGPL-3.0-only + 商业双许可；你创作的小说与世界书版权完全归作者本人所有。",
+  "settingsSectionAbout": "关于",
+  "novelStorylineDefault": "初始故事线",
+  "novelDrawerStorylinesSection": "故事线",
+  "novelExportScopeCurrentStoryline": "当前故事线",
+  "novelExportScopeStoryline": "指定故事线：{title}",
+  "@novelExportScopeStoryline": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "ideWelcomeRemoveRecent": "移出列表"
 }

@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../../bridge/ygg_bridge.dart';
 import '../../l10n/app_localizations.dart';
+import '../../theme/ygg_brand_mark.dart';
+import '../../theme/ygg_icons.dart';
 import '../../theme/ygg_tokens.dart';
 import '../../theme/ygg_widgets.dart';
 
@@ -101,23 +103,7 @@ class _BootstrapPageState extends State<BootstrapPage> {
         title: Row(
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
-            Container(
-              width: 30,
-              height: 30,
-              decoration: BoxDecoration(
-                color: tokens.accentForestSoft,
-                borderRadius: BorderRadius.circular(YggRadii.sm),
-                border: Border.all(
-                  color: tokens.accentForest.withValues(alpha: 0.28),
-                  width: tokens.borderWidth,
-                ),
-              ),
-              child: Icon(
-                Icons.park_outlined,
-                size: 18,
-                color: tokens.accentForest,
-              ),
-            ),
+            const YggBrandMark(size: 30, borderRadius: 8),
             const SizedBox(width: YggSpacing.sm + 4),
             Flexible(
               child: Column(
@@ -138,11 +124,9 @@ class _BootstrapPageState extends State<BootstrapPage> {
                         const SizedBox(width: YggSpacing.sm),
                         _EditorialPill(
                           label: l10n.bootstrapEditionBadge,
-                          foreground: tokens.accentAmber,
-                          background: tokens.accentAmberSoft,
-                          borderColor: tokens.accentAmber.withValues(
-                            alpha: 0.30,
-                          ),
+                          foreground: tokens.inkSecondary,
+                          background: tokens.surfaceSubtle,
+                          borderColor: tokens.borderSubtle,
                         ),
                       ],
                     ],
@@ -166,9 +150,9 @@ class _BootstrapPageState extends State<BootstrapPage> {
               key: const Key('theme-toggle-button'),
               onPressed: widget.onToggleTheme,
               icon: Icon(
-                isDark ? Icons.wb_sunny_outlined : Icons.dark_mode_outlined,
-                size: 16,
-                color: tokens.accentForest,
+                isDark ? YggIcons.sun : YggIcons.moon,
+                size: 15.5,
+                color: tokens.inkPrimary,
               ),
               label: Text(
                 isDark ? l10n.themeLabelLight : l10n.themeLabelDark,
@@ -242,9 +226,9 @@ class _BootstrapPageState extends State<BootstrapPage> {
     final statusColor = _engineError != null
         ? tokens.semanticError
         : (_loadingEngine
-              ? tokens.accentAmber
+              ? tokens.semanticWarning
               : (info?.quickjsReady == true
-                    ? tokens.semanticSuccess
+                    ? tokens.inkPrimary
                     : tokens.inkTertiary));
     final statusLabel = _engineError != null
         ? l10n.engineStatusError
@@ -301,7 +285,7 @@ class _BootstrapPageState extends State<BootstrapPage> {
                   height: 16,
                   child: CircularProgressIndicator(
                     strokeWidth: 2,
-                    color: tokens.accentForest,
+                    color: tokens.accentPrimary,
                   ),
                 ),
                 const SizedBox(width: YggSpacing.sm + 4),
@@ -437,9 +421,9 @@ class _BootstrapPageState extends State<BootstrapPage> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
                   Icon(
-                    Icons.auto_stories_outlined,
+                    YggIcons.bookOpen,
                     size: 22,
-                    color: tokens.accentAmber,
+                    color: tokens.inkSecondary,
                   ),
                   const SizedBox(height: YggSpacing.sm),
                   Text(
@@ -464,26 +448,26 @@ class _BootstrapPageState extends State<BootstrapPage> {
                     vertical: YggSpacing.sm + 2,
                   ),
                   decoration: BoxDecoration(
-                    color: tokens.accentForestSoft,
+                    color: tokens.surfaceSubtle,
                     borderRadius: BorderRadius.circular(YggRadii.md),
                     border: Border.all(
-                      color: tokens.accentForest.withValues(alpha: 0.25),
+                      color: tokens.borderSubtle,
                       width: tokens.borderWidth,
                     ),
                   ),
                   child: Row(
                     children: <Widget>[
                       Icon(
-                        Icons.check_circle_outline_rounded,
+                        YggIcons.success,
                         size: 18,
-                        color: tokens.accentForest,
+                        color: tokens.inkPrimary,
                       ),
                       const SizedBox(width: YggSpacing.sm),
                       Expanded(
                         child: Text(
                           l10n.selfCheckSummaryPassed,
                           style: Theme.of(context).textTheme.labelLarge
-                              ?.copyWith(color: tokens.accentForest),
+                              ?.copyWith(color: tokens.inkPrimary),
                         ),
                       ),
                       Text(
@@ -492,7 +476,7 @@ class _BootstrapPageState extends State<BootstrapPage> {
                           fontFamily: 'monospace',
                           fontSize: 12.5,
                           fontWeight: FontWeight.w600,
-                          color: tokens.accentForest,
+                          color: tokens.inkPrimary,
                         ),
                       ),
                     ],
@@ -574,7 +558,7 @@ class _BootstrapPageState extends State<BootstrapPage> {
                 width: 3,
                 height: 16,
                 decoration: BoxDecoration(
-                  color: tokens.accentAmber,
+                  color: tokens.borderStrong,
                   borderRadius: BorderRadius.circular(2),
                 ),
               ),
@@ -618,10 +602,6 @@ class _EditorialCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: backgroundColor ?? tokens.surface,
         borderRadius: BorderRadius.circular(YggRadii.lg),
-        border: Border.all(
-          color: tokens.borderSubtle,
-          width: tokens.borderWidth,
-        ),
       ),
       child: child,
     );
@@ -648,7 +628,6 @@ class _EditorialPill extends StatelessWidget {
       decoration: BoxDecoration(
         color: background,
         borderRadius: BorderRadius.circular(YggRadii.pill),
-        border: Border.all(color: borderColor, width: 1),
       ),
       child: Text(
         label,
@@ -676,7 +655,6 @@ class _StatusIndicatorBadge extends StatelessWidget {
       decoration: BoxDecoration(
         color: color.withValues(alpha: 0.10),
         borderRadius: BorderRadius.circular(YggRadii.pill),
-        border: Border.all(color: color.withValues(alpha: 0.28), width: 1),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -723,7 +701,7 @@ class _MetricRow extends StatelessWidget {
           value,
           style: Theme.of(context).textTheme.bodyMedium?.copyWith(
             fontWeight: highlight ? FontWeight.w600 : FontWeight.w500,
-            color: highlight ? tokens.accentForest : tokens.inkPrimary,
+            color: tokens.inkPrimary,
           ),
         ),
       ],

@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../../models/ide_models.dart';
+import '../../theme/ygg_controls.dart';
+import '../../theme/ygg_icons.dart';
 import '../../theme/ygg_tokens.dart';
 
 enum IdeBottomTab { diagnostics, toolOutput, terminal }
@@ -85,11 +87,11 @@ class _IdeBottomPanelState extends State<IdeBottomPanel> {
   IconData _severityIcon(String severity) {
     switch (severity) {
       case 'error':
-        return Icons.error_outline_rounded;
+        return YggIcons.error;
       case 'warning':
-        return Icons.warning_amber_rounded;
+        return YggIcons.warning;
       default:
-        return Icons.info_outline_rounded;
+        return YggIcons.info;
     }
   }
 
@@ -174,69 +176,60 @@ class _IdeBottomPanelState extends State<IdeBottomPanel> {
                         ],
                         if (widget.activeTab ==
                             IdeBottomTab.diagnostics) ...<Widget>[
-                          const SizedBox(width: 12),
-                          _FilterChip(
-                            label: l10n.ideDiagFilterAll,
-                            selected: _severityFilter == 'all',
-                            onTap: () =>
-                                setState(() => _severityFilter = 'all'),
-                          ),
-                          const SizedBox(width: 4),
-                          _FilterChip(
-                            label: '${l10n.ideDiagFilterError} $errCount',
-                            selected: _severityFilter == 'error',
-                            dotColor: tokens.semanticError,
-                            onTap: () =>
-                                setState(() => _severityFilter = 'error'),
-                          ),
-                          const SizedBox(width: 4),
-                          if (warnCount > 0) ...<Widget>[
-                            _FilterChip(
-                              label: '${l10n.ideDiagFilterWarning} $warnCount',
-                              selected: _severityFilter == 'warning',
-                              dotColor: tokens.semanticWarning,
-                              onTap: () =>
-                                  setState(() => _severityFilter = 'warning'),
-                            ),
-                            const SizedBox(width: 4),
-                          ],
-                          _FilterChip(
-                            label: '${l10n.ideDiagFilterHint} $hintCount',
-                            selected: _severityFilter == 'hint',
-                            dotColor: tokens.semanticInfo,
-                            onTap: () =>
-                                setState(() => _severityFilter = 'hint'),
-                          ),
                           const SizedBox(width: 10),
-                          InkWell(
-                            key: const Key('ide-diag-group-toggle'),
-                            borderRadius: BorderRadius.circular(YggRadii.sm),
-                            onTap: () =>
-                                setState(() => _groupByFile = !_groupByFile),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 3,
+                          YggCompactDropdown<String>(
+                            key: const Key('ide-diag-severity-dropdown'),
+                            prefixLabel: l10n.ideDiagSeverityPrefix,
+                            height: 24,
+                            maxWidth: 148,
+                            value: _severityFilter,
+                            onSelected: (String v) =>
+                                setState(() => _severityFilter = v),
+                            options: <YggDropdownOption<String>>[
+                              YggDropdownOption<String>(
+                                value: 'all',
+                                label: l10n.ideDiagFilterAll,
                               ),
-                              decoration: BoxDecoration(
-                                color: tokens.surface,
-                                borderRadius: BorderRadius.circular(
-                                  YggRadii.sm,
+                              YggDropdownOption<String>(
+                                value: 'error',
+                                label: '${l10n.ideDiagFilterError} $errCount',
+                                dotColor: tokens.semanticError,
+                              ),
+                              if (warnCount > 0)
+                                YggDropdownOption<String>(
+                                  value: 'warning',
+                                  label:
+                                      '${l10n.ideDiagFilterWarning} $warnCount',
+                                  dotColor: tokens.semanticWarning,
                                 ),
-                                border: Border.all(color: tokens.borderSubtle),
+                              YggDropdownOption<String>(
+                                value: 'hint',
+                                label: '${l10n.ideDiagFilterHint} $hintCount',
+                                dotColor: tokens.semanticInfo,
                               ),
-                              child: Text(
-                                _groupByFile
-                                    ? l10n.ideDiagGroupByFile
-                                    : l10n.ideDiagGroupBySeverity,
-                                style: Theme.of(context).textTheme.labelSmall
-                                    ?.copyWith(color: tokens.inkSecondary),
+                            ],
+                          ),
+                          const SizedBox(width: 8),
+                          YggSegmentedControl<bool>(
+                            key: const Key('ide-diag-group-toggle'),
+                            compact: true,
+                            value: _groupByFile,
+                            onChanged: (bool v) =>
+                                setState(() => _groupByFile = v),
+                            options: <YggSegmentedOption<bool>>[
+                              YggSegmentedOption<bool>(
+                                value: true,
+                                label: l10n.ideDiagGroupByFile,
                               ),
-                            ),
+                              YggSegmentedOption<bool>(
+                                value: false,
+                                label: l10n.ideDiagGroupBySeverity,
+                              ),
+                            ],
                           ),
                           const SizedBox(width: 8),
                           SizedBox(
-                            width: 156,
+                            width: 148,
                             height: 24,
                             child: TextField(
                               key: const Key('ide-diag-filter-input'),
@@ -282,20 +275,13 @@ class _IdeBottomPanelState extends State<IdeBottomPanel> {
                   ),
                 ),
                 const SizedBox(width: 6),
-                IconButton(
+                YggChromeIconButton(
                   key: const Key('ide-bottom-collapse-button'),
-                  tooltip: l10n.ideToggleBottomPanel,
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(
-                    minWidth: 26,
-                    minHeight: 26,
-                  ),
-                  iconSize: 16,
+                  tooltip: l10n.wbToggleBottomPanel,
+                  size: 26,
+                  iconSize: 15,
                   onPressed: widget.onCollapse,
-                  icon: Icon(
-                    Icons.keyboard_arrow_down_rounded,
-                    color: tokens.inkSecondary,
-                  ),
+                  icon: YggIcons.chevronDown,
                 ),
               ],
             ),
@@ -431,7 +417,7 @@ class _IdeBottomPanelState extends State<IdeBottomPanel> {
                           iconSize: 13,
                           onPressed: () => widget.onSendToTerminal!(d),
                           icon: Icon(
-                            Icons.terminal_rounded,
+                            YggIcons.terminal,
                             color: tokens.inkSecondary,
                           ),
                         ),
@@ -481,7 +467,7 @@ class _IdeBottomPanelState extends State<IdeBottomPanel> {
               Text(
                 toolTitle,
                 style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                  color: tokens.accentForest,
+                  color: tokens.inkPrimary,
                   fontWeight: FontWeight.w600,
                 ),
               ),
@@ -507,13 +493,13 @@ class _IdeBottomPanelState extends State<IdeBottomPanel> {
                     vertical: 2,
                   ),
                   decoration: BoxDecoration(
-                    color: tokens.accentForestSoft,
+                    color: tokens.surfaceSubtle,
                     borderRadius: BorderRadius.circular(YggRadii.pill),
                   ),
                   child: Text(
                     l10n.ideToolAppliedBadge,
                     style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                      color: tokens.accentForest,
+                      color: tokens.inkPrimary,
                     ),
                   ),
                 )
@@ -580,7 +566,7 @@ class _IdeBottomPanelState extends State<IdeBottomPanel> {
                         ? tokens.semanticSuccess
                         : item.action == 'delete'
                         ? tokens.semanticError
-                        : tokens.accentAmber;
+                        : tokens.semanticWarning;
                     return InkWell(
                       key: Key('ide-tool-diff-item-$idx'),
                       borderRadius: BorderRadius.circular(YggRadii.sm),
@@ -631,7 +617,7 @@ class _IdeBottomPanelState extends State<IdeBottomPanel> {
                               ),
                             ),
                             Icon(
-                              Icons.compare_arrows_rounded,
+                              YggIcons.diff,
                               size: 14,
                               color: tokens.inkTertiary,
                             ),
@@ -672,7 +658,6 @@ class _BottomTabButton extends StatelessWidget {
         decoration: BoxDecoration(
           color: selected ? tokens.surface : Colors.transparent,
           borderRadius: BorderRadius.circular(YggRadii.sm),
-          border: selected ? Border.all(color: tokens.borderSubtle) : null,
         ),
         child: Text(
           label,
@@ -680,65 +665,6 @@ class _BottomTabButton extends StatelessWidget {
             color: selected ? tokens.inkPrimary : tokens.inkSecondary,
             fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
           ),
-        ),
-      ),
-    );
-  }
-}
-
-class _FilterChip extends StatelessWidget {
-  const _FilterChip({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-    this.dotColor,
-  });
-
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-  final Color? dotColor;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.yggTokens;
-    return InkWell(
-      borderRadius: BorderRadius.circular(YggRadii.pill),
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-        decoration: BoxDecoration(
-          color: selected ? tokens.accentForestSoft : Colors.transparent,
-          borderRadius: BorderRadius.circular(YggRadii.pill),
-          border: Border.all(
-            color: selected
-                ? tokens.accentForest.withValues(alpha: 0.4)
-                : tokens.borderSubtle,
-          ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            if (dotColor != null) ...<Widget>[
-              Container(
-                width: 6,
-                height: 6,
-                decoration: BoxDecoration(
-                  color: dotColor,
-                  shape: BoxShape.circle,
-                ),
-              ),
-              const SizedBox(width: 4),
-            ],
-            Text(
-              label,
-              style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                fontSize: 11,
-                color: selected ? tokens.accentForest : tokens.inkSecondary,
-                fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-              ),
-            ),
-          ],
         ),
       ),
     );

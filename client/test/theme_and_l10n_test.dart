@@ -423,44 +423,63 @@ class _FakeBootstrapGateway with IdeGatewayStubMixin implements YggEngineGateway
 
 void main() {
   group('Editorial Design System tokens', () {
-    test('Paper Light avoids harsh white and default M3 purple', () {
-      final theme = YggTheme.light();
-      final tokens = theme.extension<YggThemeTokens>()!;
+    test(
+      'Paper Light preserves warm paper surfaces and uses pure charcoal ink accent (zero green)',
+      () {
+        final theme = YggTheme.light();
+        final tokens = theme.extension<YggThemeTokens>()!;
 
-      expect(tokens.canvas, const Color(0xFFF7F4EE));
-      expect(tokens.canvas, isNot(const Color(0xFFFFFFFF)));
-      expect(tokens.surface, const Color(0xFFFCFBF8));
-      expect(tokens.surfaceSubtle, const Color(0xFFEFECE4));
-      expect(tokens.canvas, isNot(tokens.surface));
-      expect(tokens.surface, isNot(tokens.surfaceSubtle));
+        expect(tokens.canvas, const Color(0xFFF7F4EE));
+        expect(tokens.canvas, isNot(const Color(0xFFFFFFFF)));
+        expect(tokens.surface, const Color(0xFFFCFBF8));
+        expect(tokens.surfaceSubtle, const Color(0xFFEFECE4));
+        expect(tokens.surfaceElevated, const Color(0xFFF3EFE6));
+        expect(tokens.inkPrimary, const Color(0xFF22201D));
+        expect(tokens.canvas, isNot(tokens.surface));
+        expect(tokens.surface, isNot(tokens.surfaceSubtle));
 
-      expect(tokens.accentForest, const Color(0xFF2F5D4B));
-      expect(theme.colorScheme.primary, tokens.accentForest);
-      expect(theme.colorScheme.primary, isNot(const Color(0xFF6750A4)));
-      expect(tokens.accentAmber, const Color(0xFFB07B32));
+        expect(tokens.accentPrimary, const Color(0xFF22201D));
+        expect(tokens.accentPrimarySoft, const Color(0x1422201D));
+        expect(theme.colorScheme.primary, tokens.accentPrimary);
+        expect(theme.colorScheme.onPrimary, const Color(0xFFFCFBF8));
+        expect(theme.colorScheme.primary, isNot(const Color(0xFF2F5D4B)));
+        expect(theme.colorScheme.primary, isNot(const Color(0xFF6750A4)));
+        expect(tokens.semanticWarning, const Color(0xFFA36A2B));
+        expect(tokens.semanticError, const Color(0xFF9E3E37));
 
-      expect(theme.colorScheme.surfaceTint, Colors.transparent);
-      expect(theme.cardTheme.elevation, 0);
-      expect(theme.appBarTheme.elevation, 0);
-      expect(tokens.borderWidth, 1.0);
-    });
+        expect(theme.colorScheme.surfaceTint, Colors.transparent);
+        expect(theme.cardTheme.elevation, 0);
+        expect(theme.appBarTheme.elevation, 0);
+        expect(tokens.borderWidth, 1.0);
+      },
+    );
 
-    test('Charcoal Dark avoids pure black and cheap blue-gray', () {
-      final theme = YggTheme.dark();
-      final tokens = theme.extension<YggThemeTokens>()!;
+    test(
+      'Charcoal Dark preserves charcoal paper surfaces and uses pure ivory accent (zero green)',
+      () {
+        final theme = YggTheme.dark();
+        final tokens = theme.extension<YggThemeTokens>()!;
 
-      expect(tokens.canvas, const Color(0xFF171614));
-      expect(tokens.canvas, isNot(const Color(0xFF000000)));
-      expect(
-        (tokens.canvas.r * 255).round(),
-        greaterThanOrEqualTo((tokens.canvas.b * 255).round()),
-      );
-      expect(tokens.surface, const Color(0xFF1F1E1B));
-      expect(tokens.surfaceSubtle, const Color(0xFF282622));
-      expect(tokens.inkPrimary, const Color(0xFFEDEAE2));
-      expect(tokens.accentForest, const Color(0xFF6EA48C));
-      expect(tokens.accentAmber, const Color(0xFFD6A45A));
-    });
+        expect(tokens.canvas, const Color(0xFF171614));
+        expect(tokens.canvas, isNot(const Color(0xFF000000)));
+        expect(
+          (tokens.canvas.r * 255).round(),
+          greaterThanOrEqualTo((tokens.canvas.b * 255).round()),
+        );
+        expect(tokens.surface, const Color(0xFF1F1E1B));
+        expect(tokens.surfaceSubtle, const Color(0xFF282622));
+        expect(tokens.surfaceElevated, const Color(0xFF2F2C27));
+        expect(tokens.inkPrimary, const Color(0xFFEDEAE2));
+
+        expect(tokens.accentPrimary, const Color(0xFFEDEAE2));
+        expect(tokens.accentPrimarySoft, const Color(0x1FEDEAE2));
+        expect(theme.colorScheme.primary, tokens.accentPrimary);
+        expect(theme.colorScheme.onPrimary, const Color(0xFF171614));
+        expect(theme.colorScheme.primary, isNot(const Color(0xFF6EA48C)));
+        expect(tokens.semanticWarning, const Color(0xFFCFA05E));
+        expect(tokens.semanticError, const Color(0xFFD97A73));
+      },
+    );
 
     test('Reading typography enforces explicit FontWeight.w400 and line height', () {
       const reading = YggReadingTypography();
@@ -512,18 +531,18 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Yggdrasill · 世界树'), findsOneWidget);
-      expect(find.text('内核与运行时状态'), findsOneWidget);
+      expect(find.text('引擎状态'), findsOneWidget);
       expect(find.text('QuickJS 已就绪'), findsOneWidget);
       expect(find.text('v0.8.1'), findsOneWidget);
-      expect(find.text('尚未运行端到端自检'), findsOneWidget);
+      expect(find.text('尚未运行自检'), findsOneWidget);
 
       await tester.tap(find.byKey(const Key('run-self-check-button')));
       await tester.pumpAndSettle();
 
       expect(find.text('链路自检全部通过'), findsOneWidget);
-      expect(find.text('1. 沙盒世界开局'), findsOneWidget);
-      expect(find.text('2. 上下文确定性构建'), findsOneWidget);
-      expect(find.text('3. 世界书规范检查'), findsOneWidget);
+      expect(find.text('1. 世界开局初始化'), findsOneWidget);
+      expect(find.text('2. 上下文构建'), findsOneWidget);
+      expect(find.text('3. 世界书规则检查'), findsOneWidget);
       expect(find.textContaining('0 错误'), findsOneWidget);
     });
 

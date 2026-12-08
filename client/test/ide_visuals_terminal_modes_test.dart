@@ -810,7 +810,7 @@ void main() {
   });
 
   testWidgets(
-    'Activity Rail 一等可视化标签、右侧分屏同屏协作与「打开源码」不丢失可视化实证',
+    '左侧「世界」抽屉打开 5 大可视化标签、世界主树单一下拉密度菜单与自由右侧分屏「打开源码」实证',
     (WidgetTester tester) async {
       tester.view.physicalSize = const Size(1440, 900);
       tester.view.devicePixelRatio = 1.0;
@@ -838,36 +838,51 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // 确认顶层仅三态（创作/游玩/写作），无互斥「可视化」大模式
-      expect(find.byKey(const Key('ide-mode-author-btn')), findsOneWidget);
-      expect(find.byKey(const Key('ide-mode-play-btn')), findsOneWidget);
-      expect(find.byKey(const Key('ide-mode-novel-btn')), findsOneWidget);
-      expect(find.byKey(const Key('ide-mode-visuals-btn')), findsNothing);
-      expect(find.byKey(const Key('ide-activity-rail')), findsOneWidget);
+      // 确认已彻底废除旧三态模式硬切按钮与旧写死右分屏按钮
+      expect(find.byKey(const Key('ide-mode-author-btn')), findsNothing);
+      expect(find.byKey(const Key('ide-mode-play-btn')), findsNothing);
+      expect(find.byKey(const Key('ide-mode-novel-btn')), findsNothing);
+      expect(find.byKey(const Key('wb-nav-rail')), findsOneWidget);
 
-      // 1. 点击 Activity Rail 打开「世界主树」作为中心一等标签（与 YAML 文件标签并列）
-      await tester.tap(find.byKey(const Key('ide-rail-vis-worldTree')));
+      // 展开「世界」抽屉
+      await tester.tap(find.byKey(const Key('wb-rail-world')));
       await tester.pumpAndSettle();
-      expect(find.byKey(const Key('ide-tab-visual-worldTree')), findsOneWidget);
+      expect(find.byKey(const Key('wb-drawer-world')), findsOneWidget);
+
+      // 1. 打开「世界主树」标签，验证密度选项收拢为单一下拉控件（无 5 枚平铺 _DensityChip）
+      await tester.tap(find.byKey(const Key('wb-world-item-worldTree')));
+      await tester.pumpAndSettle();
       expect(find.byKey(const Key('ide-vis-world-tree')), findsOneWidget);
       expect(find.byKey(const Key('ide-tree-node-桃园结义')), findsOneWidget);
-      await tester.tap(find.byKey(const Key('ide-tree-density-micro')));
+      expect(find.byKey(const Key('ide-tree-density-dropdown')), findsOneWidget);
+      expect(find.byKey(const Key('ide-tree-density-auto')), findsNothing);
+      expect(find.byKey(const Key('ide-tree-density-micro')), findsNothing);
+
+      // 通过单一下拉切换微缩点与详情卡
+      await tester.tap(find.byKey(const Key('ide-tree-density-dropdown')));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('ide-tree-density-detail')));
+      await tester.tap(find.byKey(const Key('ide-tree-density-opt-micro')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('ide-tree-density-dropdown')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('ide-tree-density-opt-detail')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('ide-tree-open-source-btn')), findsOneWidget);
 
-      // 2. 点击 Activity Rail 打开「关系图」标签并聚焦一跳邻接
-      await tester.tap(find.byKey(const Key('ide-rail-vis-relationGraph')));
+      // 2. 打开「关系图」并聚焦一跳邻接
+      await tester.tap(find.byKey(const Key('wb-world-item-relationGraph')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('ide-vis-relation-graph')), findsOneWidget);
+      expect(find.byKey(const Key('ide-rel-filter-dropdown')), findsOneWidget);
       await tester.tap(find.byKey(const Key('ide-rel-node-group:刘备')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('ide-rel-clear-focus-btn')), findsOneWidget);
       expect(find.byKey(const Key('ide-rel-open-source-btn')), findsOneWidget);
 
       // 3. 角色分期档案
-      await tester.tap(find.byKey(const Key('ide-rail-vis-characterProfiles')));
+      await tester.tap(
+        find.byKey(const Key('wb-world-item-characterProfiles')),
+      );
       await tester.pumpAndSettle();
       expect(
         find.byKey(const Key('ide-vis-character-profiles')),
@@ -876,7 +891,7 @@ void main() {
       expect(find.byKey(const Key('ide-char-period-刘备·征讨')), findsOneWidget);
 
       // 4. What-If 推演
-      await tester.tap(find.byKey(const Key('ide-rail-vis-whatIf')));
+      await tester.tap(find.byKey(const Key('wb-world-item-whatIf')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('ide-vis-what-if')), findsOneWidget);
       await tester.tap(find.byKey(const Key('ide-whatif-exclude-桃园结义')));
@@ -890,7 +905,7 @@ void main() {
       );
 
       // 5. 动态上下文路由预览
-      await tester.tap(find.byKey(const Key('ide-rail-vis-contextPreview')));
+      await tester.tap(find.byKey(const Key('wb-world-item-contextPreview')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('ide-vis-context-preview')), findsOneWidget);
       expect(find.byKey(const Key('ide-ctx-total-chars')), findsOneWidget);
@@ -900,30 +915,23 @@ void main() {
       await tester.pumpAndSettle();
       expect(gw.lastContextBookkeeping, isTrue);
 
-      // 6. 在中心「世界主树」标签点击「打开源码」：打开 YAML 源码同时保留「世界主树」标签随时可切回
-      await tester.tap(find.byKey(const Key('ide-tab-visual-worldTree')));
+      // 6. 点击「世界主树」右侧分屏图标：自由拆出右侧新窗格，同时保留左侧 YAML 编辑器
+      await tester.tap(
+        find.byKey(const Key('ide-tab-世界书/历史/事件/桃园结义/事件.txt')),
+      );
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('ide-tree-open-source-btn')));
+      await tester.tap(find.byKey(const Key('wb-world-split-worldTree')));
       await tester.pumpAndSettle();
-      expect(find.byKey(const Key('ide-yaml-editor')), findsOneWidget);
-      expect(find.byKey(const Key('ide-tab-visual-worldTree')), findsOneWidget);
-
-      // 7. 一键右侧分屏固定可视化：左 YAML 编辑器 + 右世界主树同屏协作，点右分屏「打开源码」右分屏纹丝不动
-      await tester.tap(find.byKey(const Key('ide-split-visual-right-btn')));
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('ide-right-dock')), findsOneWidget);
       expect(find.byKey(const Key('ide-yaml-editor')), findsOneWidget);
       expect(find.byKey(const Key('ide-vis-world-tree')), findsOneWidget);
-      await tester.tap(find.byKey(const Key('ide-tree-node-桃园结义')));
-      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('ide-tree-open-source-btn')));
       await tester.pumpAndSettle();
-      expect(find.byKey(const Key('ide-right-dock')), findsOneWidget);
       expect(find.byKey(const Key('ide-yaml-editor')), findsOneWidget);
+      expect(find.byKey(const Key('ide-vis-world-tree')), findsOneWidget);
     },
   );
 
-  testWidgets('多终端会话、底区⇄右区跨区无损停靠保活与诊断「发往终端」实证', (
+  testWidgets('多终端会话、底部状态栏快捷切换与诊断「发往终端」实证', (
     WidgetTester tester,
   ) async {
     tester.view.physicalSize = const Size(1440, 900);
@@ -969,22 +977,18 @@ void main() {
     await tester.pumpAndSettle();
     expect(gw.spawnedSessionIds, <String>['ide-term-1', 'ide-term-2']);
 
-    // 3. 底区 → 右区一键迁移停靠：绝不销毁或重连在途 PTY 会话
-    await tester.tap(find.byKey(const Key('ide-terminal-toggle-dock-btn')));
+    // 3. 通过状态栏终端按钮收起再展开：无损保留在途 PTY 会话
+    await tester.tap(find.byKey(const Key('wb-status-terminal')));
     await tester.pumpAndSettle();
-    expect(find.byKey(const Key('ide-terminal-dock-right')), findsOneWidget);
-    expect(gw.killedSessionIds, isEmpty);
-    expect(gw.spawnedSessionIds.length, 2);
-
-    // 4. 右区 → 底区迁回同样无损
-    await tester.tap(find.byKey(const Key('ide-terminal-toggle-dock-btn')));
+    expect(find.byKey(const Key('ide-terminal-dock-bottom')), findsNothing);
+    await tester.tap(find.byKey(const Key('wb-status-terminal')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('ide-terminal-dock-bottom')), findsOneWidget);
     expect(gw.killedSessionIds, isEmpty);
     expect(gw.spawnedSessionIds.length, 2);
   });
 
-  testWidgets('桌面 IDE 严格三态与单层顶栏：嵌入游玩/写作零重复 AppBar、零套娃横幅、右侧控件随态收口', (
+  testWidgets('全平权标签页：同屏左写小说 + 右开沉浸游玩零嵌套 AppBar，且热重载与预览独立可用', (
     WidgetTester tester,
   ) async {
     tester.view.physicalSize = const Size(1440, 900);
@@ -1013,45 +1017,33 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // 创作态：顶栏显示 IDE 专属按钮
-    expect(find.byKey(const Key('ide-status-capsule')), findsOneWidget);
-    expect(find.byKey(const Key('ide-tools-menu-button')), findsOneWidget);
-    expect(find.byKey(const Key('ide-command-palette-trigger')), findsOneWidget);
-
-    // 切至「游玩」态：零嵌套 AppBar、零隔离横幅、零 IDE 专属按钮，顶栏右侧托管热重载与游玩动作
-    await tester.tap(find.byKey(const Key('ide-mode-play-btn')));
+    // 1. 左侧主导航点击「小说」在当前窗格打开小说写作
+    await tester.tap(find.byKey(const Key('wb-rail-novel')));
     await tester.pumpAndSettle();
+    expect(find.byKey(const Key('ide-embedded-write-stage')), findsOneWidget);
+    expect(find.byType(AppBar), findsNothing);
+    expect(find.text('第一回 · 宴桃园豪杰三结义'), findsWidgets);
+
+    // 2. 点击「游玩」并向右拆分窗格：左侧保留小说写作 + 右侧独立呈现沉浸游玩，同屏并排协作！
+    await tester.tap(find.byKey(const Key('wb-rail-play')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('wb-pane-split-menu-pane-1')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('wb-pane-split-right-pane-1')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('ide-embedded-write-stage')), findsOneWidget);
     expect(find.byKey(const Key('ide-embedded-play-stage')), findsOneWidget);
     expect(find.byType(AppBar), findsNothing);
-    expect(find.byKey(const Key('ide-play-back-source-btn')), findsNothing);
-    expect(find.byKey(const Key('ide-status-capsule')), findsNothing);
-    expect(find.byKey(const Key('ide-tools-menu-button')), findsNothing);
-    expect(find.byKey(const Key('ide-toggle-explorer')), findsNothing);
-    expect(find.byKey(const Key('ide-command-palette-trigger')), findsNothing);
     expect(find.byKey(const Key('ide-play-hot-reload-btn')), findsOneWidget);
     expect(find.byKey(const Key('ide-play-growth-inbox-btn')), findsOneWidget);
-    expect(find.byKey(const Key('ide-play-state-drawer-btn')), findsOneWidget);
-    expect(find.byKey(const Key('ide-play-world-viewer-btn')), findsOneWidget);
+    expect(find.byKey(const Key('ide-novel-toggle-preview-btn')), findsOneWidget);
+    expect(find.byKey(const Key('ide-novel-export-btn')), findsOneWidget);
     expect(gw.prepareLocalReloadFlags, <bool>[false]);
 
     await tester.tap(find.byKey(const Key('ide-play-hot-reload-btn')));
     await tester.pumpAndSettle();
     expect(gw.prepareLocalReloadFlags, <bool>[false, true]);
-
-    // 切至「写作」态：零嵌套 AppBar、零重复横幅、零 IDE 专属按钮，顶栏右侧托管预览切换与导出成书
-    await tester.tap(find.byKey(const Key('ide-mode-novel-btn')));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const Key('ide-embedded-write-stage')), findsOneWidget);
-    expect(find.byType(AppBar), findsNothing);
-    expect(find.byKey(const Key('ide-write-back-source-btn')), findsNothing);
-    expect(find.byKey(const Key('ide-status-capsule')), findsNothing);
-    expect(find.byKey(const Key('ide-tools-menu-button')), findsNothing);
-    expect(
-      find.byKey(const Key('ide-novel-toggle-preview-btn')),
-      findsOneWidget,
-    );
-    expect(find.byKey(const Key('ide-novel-export-btn')), findsOneWidget);
-    expect(find.text('第一回 · 宴桃园豪杰三结义'), findsWidgets);
   });
 
   test('定制编辑部终端色板、暗色 SnackBar 主题与高中心度关系图边标签防重叠策略单测', () {

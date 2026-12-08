@@ -186,7 +186,7 @@ class _NovelConsistencySheetState extends State<NovelConsistencySheet> {
                   Icon(
                     Icons.fact_check_outlined,
                     size: 20,
-                    color: tokens.accentForest,
+                    color: tokens.inkPrimary,
                   ),
                   const SizedBox(width: YggSpacing.sm),
                   Expanded(
@@ -224,21 +224,20 @@ class _NovelConsistencySheetState extends State<NovelConsistencySheet> {
                     Text(
                       l10n.novelCheckDeterministicHeader,
                       style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                        color: tokens.accentForest,
+                        color: tokens.inkPrimary,
                       ),
                     ),
                     const SizedBox(height: YggSpacing.sm),
                     if (issues.isEmpty)
                       YggCard(
-                        backgroundColor: tokens.accentForestSoft,
-                        borderColor: tokens.accentForest.withValues(alpha: 0.3),
+                        backgroundColor: tokens.surfaceSubtle,
                         child: Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: <Widget>[
                             Icon(
                               Icons.verified_outlined,
                               size: 20,
-                              color: tokens.accentForest,
+                              color: tokens.inkPrimary,
                             ),
                             const SizedBox(width: YggSpacing.sm + 2),
                             Expanded(
@@ -250,7 +249,7 @@ class _NovelConsistencySheetState extends State<NovelConsistencySheet> {
                                     style: Theme.of(context)
                                         .textTheme
                                         .titleSmall
-                                        ?.copyWith(color: tokens.accentForest),
+                                        ?.copyWith(color: tokens.inkPrimary),
                                   ),
                                   const SizedBox(height: 4),
                                   Text(
@@ -278,7 +277,7 @@ class _NovelConsistencySheetState extends State<NovelConsistencySheet> {
                           child: Text(
                             l10n.novelCheckDeepHeader,
                             style: Theme.of(context).textTheme.labelLarge
-                                ?.copyWith(color: tokens.accentAmber),
+                                ?.copyWith(color: tokens.inkPrimary),
                           ),
                         ),
                         OutlinedButton.icon(
@@ -290,7 +289,7 @@ class _NovelConsistencySheetState extends State<NovelConsistencySheet> {
                                   height: 14,
                                   child: CircularProgressIndicator(
                                     strokeWidth: 2,
-                                    color: tokens.accentForest,
+                                    color: tokens.accentPrimary,
                                   ),
                                 )
                               : const Icon(
@@ -372,7 +371,7 @@ class _ConsistencyIssueCard extends StatelessWidget {
         badgeLabel = l10n.novelCheckSeverityInfo;
         break;
       default:
-        color = tokens.accentAmber;
+        color = tokens.semanticWarning;
         badgeLabel = l10n.novelCheckSeverityWarning;
     }
 
@@ -428,7 +427,7 @@ class _ConsistencyIssueCard extends StatelessWidget {
               '${l10n.novelCheckSuggestionLabel}: ${issue.suggestion}',
               style: Theme.of(
                 context,
-              ).textTheme.labelSmall?.copyWith(color: tokens.accentForest),
+              ).textTheme.labelSmall?.copyWith(color: tokens.inkSecondary),
             ),
           ],
         ],

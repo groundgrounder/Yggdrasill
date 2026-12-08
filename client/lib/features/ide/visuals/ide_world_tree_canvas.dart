@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 
 import '../../../l10n/app_localizations.dart';
 import '../../../models/ide_visual_models.dart';
+import '../../../theme/ygg_controls.dart';
+import '../../../theme/ygg_icons.dart';
 import '../../../theme/ygg_tokens.dart';
 
 /// 4 档世界主树微缩密度模式（自动跟随缩放，或支持手动锁定）。
@@ -218,227 +220,251 @@ class _IdeWorldTreeCanvasState extends State<IdeWorldTreeCanvas> {
     final selectedNode =
         _selectedNodeId != null ? nodeMap[_selectedNodeId!] : null;
 
-    // 对数缩放滑块映射（0..1 -> minScale..maxScale）
-    final minSliderScale = math.min(_fitScale * 0.8, 0.14);
-    final logMin = math.log(minSliderScale);
-    final logMax = math.log(_maxScale);
-    final sliderVal = ((math.log(_currentScale.clamp(minSliderScale, _maxScale)) -
-                logMin) /
-            (logMax - logMin))
-        .clamp(0.0, 1.0);
-
     return Container(
       key: const Key('ide-vis-world-tree'),
       color: tokens.canvas,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          // 顶部紧凑工具条（支持全屏与 42% 右侧分屏横向滚动，零溢出）
+          // 顶部统一收拢工具条：单一下拉密度选择 + 紧邻缩放组（- | 72% | + | 适应），窄窗格自动折叠次要文案零溢出
           Container(
-            height: 44,
-            padding: const EdgeInsets.symmetric(horizontal: 12),
+            height: 42,
+            padding: const EdgeInsets.symmetric(horizontal: 10),
             decoration: BoxDecoration(
               color: tokens.surfaceElevated,
               border: Border(bottom: BorderSide(color: tokens.borderSubtle)),
             ),
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: <Widget>[
-                // 世界线筛选
-                if (widget.worldTree.worldlines.isNotEmpty) ...<Widget>[
-                  DropdownButtonHideUnderline(
-                    child: Container(
-                      height: 28,
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                      decoration: BoxDecoration(
-                        color: tokens.surface,
-                        borderRadius: BorderRadius.circular(YggRadii.sm),
-                        border: Border.all(color: tokens.borderSubtle),
-                      ),
-                      child: DropdownButton<String>(
+            child: LayoutBuilder(
+              builder: (BuildContext ctx, BoxConstraints barBox) {
+                final narrow = barBox.maxWidth < 620;
+                final showStats = barBox.maxWidth >= 780;
+                final searchWidth = narrow ? 116.0 : 180.0;
+
+                return Row(
+                  children: <Widget>[
+                    // 世界线筛选
+                    if (widget.worldTree.worldlines.isNotEmpty) ...<Widget>[
+                      YggCompactDropdown<String>(
                         key: const Key('ide-tree-worldline-filter'),
+                        maxWidth: narrow ? 96 : 136,
                         value: _selectedWorldline,
-                        isDense: true,
+                        onSelected: (String v) =>
+                            setState(() => _selectedWorldline = v),
+                        options: <YggDropdownOption<String>>[
+                          YggDropdownOption<String>(
+                            value: '',
+                            label: l10n.ideVisAllWorldlines,
+                          ),
+                          for (final wl in widget.worldTree.worldlines)
+                            YggDropdownOption<String>(
+                              value: wl.id,
+                              label: wl.name,
+                            ),
+                        ],
+                      ),
+                      const SizedBox(width: 6),
+                    ],
+                    // 搜索高亮定位
+                    SizedBox(
+                      width: searchWidth,
+                      height: 28,
+                      child: TextField(
+                        key: const Key('ide-tree-search-input'),
+                        controller: _searchCtrl,
+                        onChanged: (String v) {
+                          setState(() => _searchQuery = v);
+                          if (v.trim().isNotEmpty) {
+                            final hit = nodes.where(_matchesSearch).firstOrNull;
+                            if (hit != null) {
+                              _focusOnNode(hit);
+                            }
+                          }
+                        },
                         style: Theme.of(context).textTheme.labelSmall?.copyWith(
                           color: tokens.inkPrimary,
                         ),
-                        dropdownColor: tokens.surface,
-                        items: <DropdownMenuItem<String>>[
-                          DropdownMenuItem<String>(
-                            value: '',
-                            child: Text(l10n.ideVisAllWorldlines),
+                        decoration: InputDecoration(
+                          isDense: true,
+                          filled: true,
+                          fillColor: tokens.surface,
+                          prefixIcon: Icon(
+                            YggIcons.search,
+                            size: 13.5,
+                            color: tokens.inkTertiary,
                           ),
-                          for (final wl in widget.worldTree.worldlines)
-                            DropdownMenuItem<String>(
-                              value: wl.id,
-                              child: Text(wl.name),
+                          prefixIconConstraints: const BoxConstraints(
+                            minWidth: 26,
+                            minHeight: 26,
+                          ),
+                          hintText: l10n.ideVisSearchEventsHint,
+                          hintStyle: TextStyle(
+                            fontSize: 11,
+                            color: tokens.inkTertiary,
+                          ),
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 5,
+                          ),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(YggRadii.sm),
+                            borderSide: BorderSide(color: tokens.borderSubtle),
+                          ),
+                          enabledBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(YggRadii.sm),
+                            borderSide: BorderSide(color: tokens.borderSubtle),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    // 密度收拢为单一紧凑下拉菜单（密度：自动 ▾）
+                    YggCompactDropdown<WorldTreeDensity?>(
+                      key: const Key('ide-tree-density-dropdown'),
+                      prefixLabel: narrow ? null : l10n.ideVisDensityPrefix,
+                      maxWidth: narrow ? 88 : 132,
+                      value: _manualDensity,
+                      onSelected: (WorldTreeDensity? d) =>
+                          setState(() => _manualDensity = d),
+                      options: <YggDropdownOption<WorldTreeDensity?>>[
+                        YggDropdownOption<WorldTreeDensity?>(
+                          value: null,
+                          label: l10n.ideVisDensityAutoShort,
+                          itemKey: const Key('ide-tree-density-opt-auto'),
+                        ),
+                        YggDropdownOption<WorldTreeDensity?>(
+                          value: WorldTreeDensity.microDot,
+                          label: l10n.ideVisDensityMicroShort,
+                          itemKey: const Key('ide-tree-density-opt-micro'),
+                        ),
+                        YggDropdownOption<WorldTreeDensity?>(
+                          value: WorldTreeDensity.compactBlock,
+                          label: l10n.ideVisDensityCompactShort,
+                          itemKey: const Key('ide-tree-density-opt-compact'),
+                        ),
+                        YggDropdownOption<WorldTreeDensity?>(
+                          value: WorldTreeDensity.standardNode,
+                          label: l10n.ideVisDensityStandardShort,
+                          itemKey: const Key('ide-tree-density-opt-standard'),
+                        ),
+                        YggDropdownOption<WorldTreeDensity?>(
+                          value: WorldTreeDensity.detailCard,
+                          label: l10n.ideVisDensityDetailShort,
+                          itemKey: const Key('ide-tree-density-opt-detail'),
+                        ),
+                      ],
+                    ),
+                    const Spacer(),
+                    if (showStats) ...<Widget>[
+                      Text(
+                        l10n.ideVisTreeStats(
+                          nodes.length,
+                          visibleEdges.length,
+                        ),
+                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                          color: tokens.inkSecondary,
+                          fontFamily: 'Menlo',
+                          fontFamilyFallback: kYggMonoFontFallback,
+                          fontSize: 11,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                    ],
+                    // 紧邻无边框平面缩放控制组（- | 72% | + | 适应）
+                    Container(
+                      key: const Key('ide-tree-zoom-group'),
+                      height: 28,
+                      padding: const EdgeInsets.symmetric(horizontal: 2),
+                      decoration: BoxDecoration(
+                        color: tokens.surfaceSubtle,
+                        borderRadius: BorderRadius.circular(YggRadii.sm),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          Tooltip(
+                            message: l10n.ideVisZoomOutTooltip,
+                            child: InkWell(
+                              key: const Key('ide-tree-zoom-out-btn'),
+                              borderRadius: BorderRadius.circular(
+                                YggRadii.sm - 2,
+                              ),
+                              onTap: () =>
+                                  _applyScaleAnchored(_currentScale * 0.82),
+                              child: SizedBox(
+                                width: 24,
+                                height: 24,
+                                child: Icon(
+                                  YggIcons.zoomOut,
+                                  size: 13,
+                                  color: tokens.inkSecondary,
+                                ),
+                              ),
                             ),
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 5),
+                            child: Text(
+                              '${(_currentScale * 100).round()}%',
+                              style: Theme.of(context).textTheme.labelSmall
+                                  ?.copyWith(
+                                    fontSize: 11,
+                                    color: tokens.inkPrimary,
+                                    fontFamily: 'Menlo',
+                                    fontFamilyFallback: kYggMonoFontFallback,
+                                  ),
+                            ),
+                          ),
+                          Tooltip(
+                            message: l10n.ideVisZoomInTooltip,
+                            child: InkWell(
+                              key: const Key('ide-tree-zoom-in-btn'),
+                              borderRadius: BorderRadius.circular(
+                                YggRadii.sm - 2,
+                              ),
+                              onTap: () =>
+                                  _applyScaleAnchored(_currentScale * 1.22),
+                              child: SizedBox(
+                                width: 24,
+                                height: 24,
+                                child: Icon(
+                                  YggIcons.zoomIn,
+                                  size: 13,
+                                  color: tokens.inkSecondary,
+                                ),
+                              ),
+                            ),
+                          ),
+                          Tooltip(
+                            message: l10n.ideVisZoomFitAll,
+                            child: InkWell(
+                              key: const Key('ide-tree-fit-all-btn'),
+                              borderRadius: BorderRadius.circular(
+                                YggRadii.sm - 2,
+                              ),
+                              onTap: () => _fitAll(_lastViewport, canvasSize),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 7,
+                                  vertical: 4,
+                                ),
+                                child: Text(
+                                  l10n.ideVisZoomFitShort,
+                                  style: Theme.of(context).textTheme.labelSmall
+                                      ?.copyWith(
+                                        fontSize: 11,
+                                        color: tokens.inkPrimary,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                ),
+                              ),
+                            ),
+                          ),
                         ],
-                        onChanged: (String? v) {
-                          setState(() => _selectedWorldline = v ?? '');
-                        },
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                ],
-                // 搜索高亮定位
-                SizedBox(
-                  width: 200,
-                  height: 28,
-                  child: TextField(
-                    key: const Key('ide-tree-search-input'),
-                    controller: _searchCtrl,
-                    onChanged: (String v) {
-                      setState(() => _searchQuery = v);
-                      if (v.trim().isNotEmpty) {
-                        final hit = nodes.where(_matchesSearch).firstOrNull;
-                        if (hit != null) {
-                          _focusOnNode(hit);
-                        }
-                      }
-                    },
-                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                      color: tokens.inkPrimary,
-                    ),
-                    decoration: InputDecoration(
-                      isDense: true,
-                      filled: true,
-                      fillColor: tokens.surface,
-                      prefixIcon: Icon(
-                        Icons.search_rounded,
-                        size: 14,
-                        color: tokens.inkTertiary,
-                      ),
-                      prefixIconConstraints: const BoxConstraints(
-                        minWidth: 28,
-                        minHeight: 26,
-                      ),
-                      hintText: l10n.ideVisSearchEventsHint,
-                      hintStyle: TextStyle(
-                        fontSize: 11,
-                        color: tokens.inkTertiary,
-                      ),
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 5,
-                      ),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(YggRadii.sm),
-                        borderSide: BorderSide(color: tokens.borderSubtle),
-                      ),
-                      enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(YggRadii.sm),
-                        borderSide: BorderSide(color: tokens.borderSubtle),
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                // 4 档微缩密度切换（自动 / 1-4 档）
-                _DensityChip(
-                  chipKey: const Key('ide-tree-density-auto'),
-                  label: l10n.ideVisDensityAuto,
-                  selected: _manualDensity == null,
-                  onTap: () => setState(() => _manualDensity = null),
-                ),
-                const SizedBox(width: 4),
-                _DensityChip(
-                  chipKey: const Key('ide-tree-density-micro'),
-                  label: l10n.ideVisDensityMicro,
-                  selected: _manualDensity == WorldTreeDensity.microDot,
-                  onTap: () => setState(
-                    () => _manualDensity = WorldTreeDensity.microDot,
-                  ),
-                ),
-                const SizedBox(width: 4),
-                _DensityChip(
-                  chipKey: const Key('ide-tree-density-compact'),
-                  label: l10n.ideVisDensityCompact,
-                  selected: _manualDensity == WorldTreeDensity.compactBlock,
-                  onTap: () => setState(
-                    () => _manualDensity = WorldTreeDensity.compactBlock,
-                  ),
-                ),
-                const SizedBox(width: 4),
-                _DensityChip(
-                  chipKey: const Key('ide-tree-density-standard'),
-                  label: l10n.ideVisDensityStandard,
-                  selected: _manualDensity == WorldTreeDensity.standardNode,
-                  onTap: () => setState(
-                    () => _manualDensity = WorldTreeDensity.standardNode,
-                  ),
-                ),
-                const SizedBox(width: 4),
-                _DensityChip(
-                  chipKey: const Key('ide-tree-density-detail'),
-                  label: l10n.ideVisDensityDetail,
-                  selected: _manualDensity == WorldTreeDensity.detailCard,
-                  onTap: () => setState(
-                    () => _manualDensity = WorldTreeDensity.detailCard,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                // 对数缩放滑块 + 一键全览
-                Text(
-                  l10n.ideVisTreeStats(
-                    nodes.length,
-                    visibleEdges.length,
-                    (_currentScale * 100).round(),
-                  ),
-                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                    color: tokens.inkSecondary,
-                    fontFamily: 'Menlo',
-                    fontFamilyFallback: kYggMonoFontFallback,
-                    fontSize: 11,
-                  ),
-                ),
-                const SizedBox(width: 8),
-                SizedBox(
-                  width: 110,
-                  child: SliderTheme(
-                    data: SliderTheme.of(context).copyWith(
-                      trackHeight: 2.5,
-                      thumbShape: const RoundSliderThumbShape(
-                        enabledThumbRadius: 5.5,
-                      ),
-                      overlayShape: SliderComponentShape.noOverlay,
-                    ),
-                    child: Slider(
-                      key: const Key('ide-tree-zoom-slider'),
-                      value: sliderVal,
-                      activeColor: tokens.accentForest,
-                      inactiveColor: tokens.borderSubtle,
-                      onChanged: (double v) {
-                        final target = math.exp(logMin + v * (logMax - logMin));
-                        _applyScaleAnchored(target);
-                      },
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 6),
-                OutlinedButton(
-                  key: const Key('ide-tree-fit-all-btn'),
-                  style: OutlinedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 9,
-                      vertical: 4,
-                    ),
-                    minimumSize: Size.zero,
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    side: BorderSide(color: tokens.borderSubtle),
-                  ),
-                  onPressed: () => _fitAll(_lastViewport, canvasSize),
-                  child: Text(
-                    l10n.ideVisZoomFitAll,
-                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                      color: tokens.inkPrimary,
-                    ),
-                  ),
-                ),
-                ],
-              ),
+                  ],
+                );
+              },
             ),
           ),
           // 画布主体 + 节点详情卡（宽屏右侧 300px；右侧分屏窄宽时底部按需展开）
@@ -616,9 +642,9 @@ class _IdeWorldTreeCanvasState extends State<IdeWorldTreeCanvas> {
     final pos = _nodePosition(node);
     final accent = _accentForNode(node, tokens);
     final borderColor = selected
-        ? tokens.accentForest
+        ? tokens.accentPrimary
         : highlighted
-        ? tokens.accentAmber
+        ? tokens.semanticWarning
         : tokens.borderSubtle;
 
     Widget body;
@@ -648,7 +674,7 @@ class _IdeWorldTreeCanvasState extends State<IdeWorldTreeCanvas> {
           height: 40,
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
           decoration: BoxDecoration(
-            color: selected ? tokens.accentForestSoft : tokens.surface,
+            color: selected ? tokens.accentPrimarySoft : tokens.surface,
             borderRadius: BorderRadius.circular(YggRadii.sm),
             border: Border.all(
               color: borderColor,
@@ -687,7 +713,7 @@ class _IdeWorldTreeCanvasState extends State<IdeWorldTreeCanvas> {
           height: 76,
           padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
           decoration: BoxDecoration(
-            color: selected ? tokens.accentForestSoft : tokens.surface,
+            color: selected ? tokens.accentPrimarySoft : tokens.surface,
             borderRadius: BorderRadius.circular(YggRadii.md),
             border: Border.all(
               color: borderColor,
@@ -764,7 +790,7 @@ class _IdeWorldTreeCanvasState extends State<IdeWorldTreeCanvas> {
                       '${node.branches.length}B',
                       style: Theme.of(context).textTheme.labelSmall?.copyWith(
                         fontSize: 10,
-                        color: tokens.accentAmber,
+                        color: tokens.inkSecondary,
                         fontFamily: 'Menlo',
                       ),
                     ),
@@ -780,7 +806,7 @@ class _IdeWorldTreeCanvasState extends State<IdeWorldTreeCanvas> {
           height: 102,
           padding: const EdgeInsets.all(10),
           decoration: BoxDecoration(
-            color: selected ? tokens.accentForestSoft : tokens.surface,
+            color: selected ? tokens.accentPrimarySoft : tokens.surface,
             borderRadius: BorderRadius.circular(YggRadii.md),
             border: Border.all(
               color: borderColor,
@@ -866,8 +892,8 @@ class _IdeWorldTreeCanvasState extends State<IdeWorldTreeCanvas> {
 
   Color _accentForNode(IdeWorldTreeNode node, YggThemeTokens tokens) {
     if (!node.reachable) return tokens.semanticError;
-    if (node.branches.length > 1) return tokens.accentAmber;
-    return tokens.accentForest;
+    if (node.branches.length > 1) return tokens.semanticWarning;
+    return tokens.inkSecondary;
   }
 
   Widget _buildNodeDetailPanel(
@@ -906,9 +932,9 @@ class _IdeWorldTreeCanvasState extends State<IdeWorldTreeCanvas> {
               ),
             ),
             if (node.file.isNotEmpty)
-              FilledButton.tonalIcon(
+              OutlinedButton.icon(
                 key: const Key('ide-tree-open-source-btn'),
-                style: FilledButton.styleFrom(
+                style: OutlinedButton.styleFrom(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 10,
                     vertical: 6,
@@ -917,7 +943,7 @@ class _IdeWorldTreeCanvasState extends State<IdeWorldTreeCanvas> {
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 ),
                 onPressed: () => widget.onOpenSource(node.file, node.line),
-                icon: const Icon(Icons.code_rounded, size: 14),
+                icon: const Icon(YggIcons.fileCode, size: 14),
                 label: Text(
                   l10n.ideVisOpenSource,
                   style: const TextStyle(fontSize: 11.5),
@@ -962,7 +988,7 @@ class _IdeWorldTreeCanvasState extends State<IdeWorldTreeCanvas> {
             child: Text(
               node.chainId,
               style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                color: tokens.accentForest,
+                color: tokens.inkPrimary,
                 fontWeight: FontWeight.w600,
               ),
             ),
@@ -1032,7 +1058,7 @@ class _IdeWorldTreeCanvasState extends State<IdeWorldTreeCanvas> {
                     borderRadius: BorderRadius.circular(YggRadii.sm),
                     border: Border.all(
                       color: isDef
-                          ? tokens.accentForest.withValues(alpha: 0.4)
+                          ? tokens.borderStrong
                           : tokens.borderSubtle,
                     ),
                   ),
@@ -1057,7 +1083,7 @@ class _IdeWorldTreeCanvasState extends State<IdeWorldTreeCanvas> {
                                 vertical: 1,
                               ),
                               decoration: BoxDecoration(
-                                color: tokens.accentForestSoft,
+                                color: tokens.surfaceSubtle,
                                 borderRadius: BorderRadius.circular(4),
                               ),
                               child: Text(
@@ -1065,7 +1091,7 @@ class _IdeWorldTreeCanvasState extends State<IdeWorldTreeCanvas> {
                                 style: Theme.of(context).textTheme.labelSmall
                                     ?.copyWith(
                                       fontSize: 9.5,
-                                      color: tokens.accentForest,
+                                      color: tokens.inkSecondary,
                                     ),
                               ),
                             ),
@@ -1147,12 +1173,12 @@ class _WorldTreeEdgePainter extends CustomPainter {
           alpha: isAdjacent ? 0.85 : 0.35,
         );
       } else if (edge.kind == 'branch') {
-        strokeColor = tokens.accentAmber.withValues(
-          alpha: isAdjacent ? 0.90 : 0.42,
+        strokeColor = tokens.semanticWarning.withValues(
+          alpha: isAdjacent ? 0.85 : 0.38,
         );
       } else {
-        strokeColor = tokens.accentForest.withValues(
-          alpha: isAdjacent ? 0.88 : 0.32,
+        strokeColor = tokens.inkSecondary.withValues(
+          alpha: isAdjacent ? 0.85 : 0.28,
         );
       }
 
@@ -1182,50 +1208,6 @@ class _WorldTreeEdgePainter extends CustomPainter {
         oldDelegate.density != density ||
         oldDelegate.selectedNodeId != selectedNodeId ||
         oldDelegate.tokens != tokens;
-  }
-}
-
-class _DensityChip extends StatelessWidget {
-  const _DensityChip({
-    required this.chipKey,
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final Key chipKey;
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.yggTokens;
-    return InkWell(
-      key: chipKey,
-      borderRadius: BorderRadius.circular(YggRadii.sm),
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-        decoration: BoxDecoration(
-          color: selected ? tokens.accentForestSoft : Colors.transparent,
-          borderRadius: BorderRadius.circular(YggRadii.sm),
-          border: Border.all(
-            color: selected
-                ? tokens.accentForest.withValues(alpha: 0.4)
-                : tokens.borderSubtle,
-          ),
-        ),
-        child: Text(
-          label,
-          style: Theme.of(context).textTheme.labelSmall?.copyWith(
-            fontSize: 11,
-            color: selected ? tokens.accentForest : tokens.inkSecondary,
-            fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-          ),
-        ),
-      ),
-    );
   }
 }
 

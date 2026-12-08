@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import '../../../bridge/ygg_bridge.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../models/ide_visual_models.dart';
+import '../../../theme/ygg_controls.dart';
+import '../../../theme/ygg_icons.dart';
 import '../../../theme/ygg_tokens.dart';
 import 'ide_character_profiles.dart';
 import 'ide_context_preview.dart';
@@ -85,7 +87,7 @@ class IdeVisualsHub extends StatelessWidget {
                           _VisualTabBtn(
                             btnKey: const Key('ide-vis-tab-world-tree'),
                             selected: activeTab == IdeVisualTab.worldTree,
-                            icon: Icons.account_tree_outlined,
+                            icon: YggIcons.worldTree,
                             label: l10n.ideVisWorldTree,
                             onTap: () => onTabChanged(IdeVisualTab.worldTree),
                           ),
@@ -93,7 +95,7 @@ class IdeVisualsHub extends StatelessWidget {
                           _VisualTabBtn(
                             btnKey: const Key('ide-vis-tab-relation-graph'),
                             selected: activeTab == IdeVisualTab.relationGraph,
-                            icon: Icons.hub_outlined,
+                            icon: YggIcons.relationGraph,
                             label: l10n.ideVisRelationGraph,
                             onTap: () =>
                                 onTabChanged(IdeVisualTab.relationGraph),
@@ -103,7 +105,7 @@ class IdeVisualsHub extends StatelessWidget {
                             btnKey: const Key('ide-vis-tab-character-profiles'),
                             selected:
                                 activeTab == IdeVisualTab.characterProfiles,
-                            icon: Icons.badge_outlined,
+                            icon: YggIcons.characterProfiles,
                             label: l10n.ideVisCharacterProfiles,
                             onTap: () =>
                                 onTabChanged(IdeVisualTab.characterProfiles),
@@ -112,7 +114,7 @@ class IdeVisualsHub extends StatelessWidget {
                           _VisualTabBtn(
                             btnKey: const Key('ide-vis-tab-what-if'),
                             selected: activeTab == IdeVisualTab.whatIf,
-                            icon: Icons.alt_route_rounded,
+                            icon: YggIcons.whatIf,
                             label: l10n.ideVisWhatIf,
                             onTap: () => onTabChanged(IdeVisualTab.whatIf),
                           ),
@@ -120,7 +122,7 @@ class IdeVisualsHub extends StatelessWidget {
                           _VisualTabBtn(
                             btnKey: const Key('ide-vis-tab-context-preview'),
                             selected: activeTab == IdeVisualTab.contextPreview,
-                            icon: Icons.radar_rounded,
+                            icon: YggIcons.contextPreview,
                             label: l10n.ideVisContextPreview,
                             onTap: () =>
                                 onTabChanged(IdeVisualTab.contextPreview),
@@ -129,36 +131,22 @@ class IdeVisualsHub extends StatelessWidget {
                       ),
                     ),
                   ),
-                  IconButton(
+                  YggChromeIconButton(
                     key: const Key('ide-vis-refresh-btn'),
                     tooltip: l10n.ideVisRefresh,
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints(
-                      minWidth: 28,
-                      minHeight: 28,
-                    ),
-                    iconSize: 16,
+                    size: 26,
+                    iconSize: 14.5,
                     onPressed: loading ? null : onRefresh,
-                    icon: Icon(
-                      Icons.refresh_rounded,
-                      color: tokens.inkSecondary,
-                    ),
+                    icon: YggIcons.refresh,
                   ),
                   if (onClosePanel != null)
-                    IconButton(
+                    YggChromeIconButton(
                       key: const Key('ide-vis-close-split-btn'),
-                      tooltip: l10n.ideCloseRightSplit,
-                      padding: EdgeInsets.zero,
-                      constraints: const BoxConstraints(
-                        minWidth: 28,
-                        minHeight: 28,
-                      ),
-                      iconSize: 16,
+                      tooltip: l10n.wbPaneClosePane,
+                      size: 26,
+                      iconSize: 14.5,
                       onPressed: onClosePanel,
-                      icon: Icon(
-                        Icons.close_rounded,
-                        color: tokens.inkSecondary,
-                      ),
+                      icon: YggIcons.close,
                     ),
                 ],
               ),
@@ -261,12 +249,10 @@ class _VisualTabBtn extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
         decoration: BoxDecoration(
-          color: selected ? tokens.accentForestSoft : Colors.transparent,
+          color: selected ? tokens.accentPrimarySoft : Colors.transparent,
           borderRadius: BorderRadius.circular(YggRadii.sm),
           border: Border.all(
-            color: selected
-                ? tokens.accentForest.withValues(alpha: 0.35)
-                : Colors.transparent,
+            color: selected ? tokens.borderStrong : Colors.transparent,
           ),
         ),
         child: Row(
@@ -275,13 +261,13 @@ class _VisualTabBtn extends StatelessWidget {
             Icon(
               icon,
               size: 14,
-              color: selected ? tokens.accentForest : tokens.inkSecondary,
+              color: selected ? tokens.accentPrimary : tokens.inkSecondary,
             ),
             const SizedBox(width: 6),
             Text(
               label,
               style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                color: selected ? tokens.accentForest : tokens.inkSecondary,
+                color: selected ? tokens.accentPrimary : tokens.inkSecondary,
                 fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
               ),
             ),
