@@ -3,6 +3,9 @@ import 'dart:convert';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 import 'generated/api.dart' as frb_api;
+import 'generated/api/agent.dart';
+import 'generated/api/agent/skills.dart';
+import 'generated/api/agent/snapshot.dart';
 import 'generated/engine.dart';
 import 'generated/frb_generated.dart';
 import 'generated/llm.dart';
@@ -11,6 +14,15 @@ import 'generated/package.dart';
 import 'generated/storage.dart';
 import 'generated/terminal.dart';
 
+export 'generated/api/agent.dart';
+export 'generated/api/agent/protocol.dart' show AgentToolProtocol;
+export 'generated/api/agent/skills.dart'
+    show
+        AgentSkillCategory,
+        AgentSkillDoc,
+        AgentSkillsCatalog,
+        AgentSkillSummary;
+export 'generated/api/agent/snapshot.dart';
 export 'generated/engine.dart' show EngineInfo;
 export 'generated/llm.dart'
     show
@@ -34,6 +46,28 @@ export 'generated/terminal.dart'
 
 /// 引擎、本地存储、包管理与流式 LLM 代理抽象网关，便于业务层解耦及单元测试注入替身。
 abstract class YggEngineGateway {
+  Future<AgentSkillsCatalog> agentSkillsCatalog();
+
+  Future<AgentSkillDoc> agentLoadSkillDoc(
+    String skillId, {
+    String? referencePath,
+  });
+
+  Stream<AgentStreamEvent> agentRunTurn(AgentRunRequest request);
+
+  Future<bool> agentCancelRun(String runId);
+
+  Future<List<AgentTurnChangeSummary>> agentListTurnSnapshots({
+    required String appDataDir,
+    required AgentProjectTarget target,
+  });
+
+  Future<AgentRollbackResult> agentRollbackTurn({
+    required String appDataDir,
+    required AgentProjectTarget target,
+    required String snapshotId,
+  });
+
   Future<EngineInfo> getEngineInfo();
 
   Future<String> checkWorldbook(String filesJson);
@@ -504,6 +538,42 @@ class FrbYggEngineGateway implements YggEngineGateway {
     await RustLib.init(externalLibrary: externalLibrary);
     _initialized = true;
   }
+
+  @override
+  Future<AgentSkillsCatalog> agentSkillsCatalog() =>
+      frb_api.agentSkillsCatalog();
+
+  @override
+  Future<AgentSkillDoc> agentLoadSkillDoc(
+    String skillId, {
+    String? referencePath,
+  }) =>
+      frb_api.agentLoadSkillDoc(skillId: skillId, referencePath: referencePath);
+
+  @override
+  Stream<AgentStreamEvent> agentRunTurn(AgentRunRequest request) =>
+      frb_api.agentRunTurn(request: request);
+
+  @override
+  Future<bool> agentCancelRun(String runId) =>
+      frb_api.agentCancelRun(runId: runId);
+
+  @override
+  Future<List<AgentTurnChangeSummary>> agentListTurnSnapshots({
+    required String appDataDir,
+    required AgentProjectTarget target,
+  }) => frb_api.agentListTurnSnapshots(appDataDir: appDataDir, target: target);
+
+  @override
+  Future<AgentRollbackResult> agentRollbackTurn({
+    required String appDataDir,
+    required AgentProjectTarget target,
+    required String snapshotId,
+  }) => frb_api.agentRollbackTurn(
+    appDataDir: appDataDir,
+    target: target,
+    snapshotId: snapshotId,
+  );
 
   @override
   Future<EngineInfo> getEngineInfo() => frb_api.engineInfo();

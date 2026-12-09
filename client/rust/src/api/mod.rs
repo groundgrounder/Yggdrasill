@@ -1,5 +1,8 @@
 use flutter_rust_bridge::frb;
 
+#[path = "../agent/mod.rs"]
+pub mod agent;
+
 use crate::engine;
 use crate::frb_generated::StreamSink;
 use crate::llm;
@@ -20,6 +23,11 @@ pub use crate::storage::{
     AppSettings, ModelProfile, RecentLocalProject, SaveSlotSummary, WorldMeta,
 };
 pub use crate::terminal::{TerminalOutputEvent, TerminalOutputEventKind};
+pub use agent::{
+    AgentFileChange, AgentFileChangeKind, AgentProjectTarget, AgentRollbackResult, AgentRunRequest,
+    AgentSkillCategory, AgentSkillDoc, AgentSkillSummary, AgentSkillsCatalog, AgentStreamEvent,
+    AgentToolProtocol, AgentTurnChangeSummary,
+};
 
 #[frb(init)]
 pub fn init_app() {
@@ -699,4 +707,47 @@ pub fn terminal_resize(session_id: String, cols: u16, rows: u16) -> Result<(), S
 
 pub fn terminal_kill(session_id: String) -> Result<bool, String> {
     terminal::terminal_kill(&session_id)
+}
+
+// ---------- 内置创作 Agent ----------
+
+pub fn agent_skills_catalog() -> Result<AgentSkillsCatalog, String> {
+    agent::skills_catalog()
+}
+
+pub fn agent_load_skill_doc(
+    skill_id: String,
+    reference_path: Option<String>,
+) -> Result<AgentSkillDoc, String> {
+    agent::load_skill_doc(&skill_id, reference_path.as_deref())
+}
+
+pub async fn agent_run_turn(
+    request: AgentRunRequest,
+    sink: StreamSink<AgentStreamEvent>,
+) -> Result<(), String> {
+    agent::run_turn(request, |event| {
+        let _ = sink.add(event);
+    })
+    .await;
+    Ok(())
+}
+
+pub fn agent_cancel_run(run_id: String) -> bool {
+    agent::cancel_run(&run_id)
+}
+
+pub fn agent_list_turn_snapshots(
+    app_data_dir: String,
+    target: AgentProjectTarget,
+) -> Result<Vec<AgentTurnChangeSummary>, String> {
+    agent::list_turn_snapshots(&app_data_dir, &target)
+}
+
+pub fn agent_rollback_turn(
+    app_data_dir: String,
+    target: AgentProjectTarget,
+    snapshot_id: String,
+) -> Result<AgentRollbackResult, String> {
+    agent::rollback_turn_snapshot(&app_data_dir, &target, &snapshot_id)
 }

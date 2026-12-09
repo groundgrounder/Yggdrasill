@@ -1,0 +1,144 @@
+{
+  "repository": "https://github.com/groundgrounder/yggdrasill-skills",
+  "tag": "v0.2.0",
+  "commit": "dc0b7efec0e4399902b59ff59e3ff90e3bd927e4",
+  "schemaVersion": 1,
+  "skillsCount": 15,
+  "fileCount": 33,
+  "bundleSha256Scope": "gzip",
+  "bundleSha256": "89d27d1303c78737ae5a1a982a592b5ce7ccf497fec79da13b623322d8c091e4",
+  "files": [
+    {
+      "path": "catalog.json",
+      "sha256": "e5027f0a5257e75aee958b2c5f9067c01033c5785c926c50843729ef851a67a0"
+    },
+    {
+      "path": "skills/ygg-canonize/SKILL.md",
+      "sha256": "02361abd94a8741be3c52fee503f9bfe32c20ab9cd0cf2f5620a3d697cbbf620"
+    },
+    {
+      "path": "skills/ygg-canonize/references/合流规范与兼容矩阵.md",
+      "sha256": "21f281b5070edf2f4fc18c84a41eb11af72849bfee9dc234100c3c8d024f88dc"
+    },
+    {
+      "path": "skills/ygg-edit/SKILL.md",
+      "sha256": "57a9e3b116149368d7a239a89a05405cd068e3b8e80a9b55b098d90b3093ba14"
+    },
+    {
+      "path": "skills/ygg-edit/references/按级编辑与检查矩阵.md",
+      "sha256": "91d0916c8303511f4e33fa7de8f4fec166c5993f3984d4400012cf93cc4ee436"
+    },
+    {
+      "path": "skills/ygg-entries/SKILL.md",
+      "sha256": "8c68c221de0f1901d54487892bcc71fba78f8407e0d6f04f05ca88709a6d6861"
+    },
+    {
+      "path": "skills/ygg-entries/references/条目与红线.md",
+      "sha256": "620856a0be048133d012f6379219dbfc7c05961854b48d1e1910671c025a15c4"
+    },
+    {
+      "path": "skills/ygg-foundation/SKILL.md",
+      "sha256": "e66b19f5d370c317cdd7d601d4a3e6c772620fa0071833b02fd94ba0d05fd321"
+    },
+    {
+      "path": "skills/ygg-foundation/references/声明与写作要点.md",
+      "sha256": "fb626aa43d35c258da89bedb9216dc9e67512c21cc778048d343c3d90dc52baf"
+    },
+    {
+      "path": "skills/ygg-guide/SKILL.md",
+      "sha256": "4a4265c2b1d6f2f9f07a788cdd2860fe82b88e870662c509586f709af717f834"
+    },
+    {
+      "path": "skills/ygg-migrate/SKILL.md",
+      "sha256": "52476efa6fe720663cd6313706695ae25ad1160648c9f0937a76d59dea57b14d"
+    },
+    {
+      "path": "skills/ygg-migrate/references/概念映射与拆解规则.md",
+      "sha256": "48a6f487c4635cbdc8a493e3ab2fe7910129c63b0d77874247b7f6abb4d79840"
+    },
+    {
+      "path": "skills/ygg-novel/SKILL.md",
+      "sha256": "d4e98eeedbf0fa34a8b53a70e206d77587f7395e6f259965d1009b8c08729042"
+    },
+    {
+      "path": "skills/ygg-novel/references/novel-format.md",
+      "sha256": "f9a13cd314b7d215c7e84ab944261901d14b1f044aa08405f65a520725075ea0"
+    },
+    {
+      "path": "skills/ygg-novel/references/sync-and-review-agent.md",
+      "sha256": "69bd3a33af63d1556366c420079a8885bd6cf92b5cdbe1b1c5d8b348e77a0404"
+    },
+    {
+      "path": "skills/ygg-novel/references/writing-rules.md",
+      "sha256": "37ce76145ac0f79971612e4e42816f02cfeebb55c9123f72b193a7158477db5e"
+    },
+    {
+      "path": "skills/ygg-pack/SKILL.md",
+      "sha256": "7c7159db5703b6ebce1df22c0875df1fe45b71cfb602474adc532793cce6b9fd"
+    },
+    {
+      "path": "skills/ygg-pack/references/卡面与打包核对.md",
+      "sha256": "d2e9f63acce5083f8f327d6f03982f24b1c735288d212485a24dd66ffa169dbe"
+    },
+    {
+      "path": "skills/ygg-play/SKILL.md",
+      "sha256": "8a0b693f873a896783ac088b2b5c8d6ba047b315e13794552a7e70cba00c28f3"
+    },
+    {
+      "path": "skills/ygg-play/references/bookkeeper-agent.md",
+      "sha256": "17fd8ebf99ca8398b40b23c4986ee70146def1036bcf4532374d08035351adab"
+    },
+    {
+      "path": "skills/ygg-play/references/narrative-rules.md",
+      "sha256": "57145d97506fe4729447355cab0932051b2450d8642aa9d1289994287ed4383a"
+    },
+    {
+      "path": "skills/ygg-play/references/sandbox-spec.md",
+      "sha256": "6a2bf121b2e69d91930730d54cfb8e54dc4fc3aca034bca8c2702b14fea7eea2"
+    },
+    {
+      "path": "skills/ygg-playtest/SKILL.md",
+      "sha256": "f0bcfc1cd623c055f0c92639fc3804d5446304d1df4d68c11e8f4f96d98508f2"
+    },
+    {
+      "path": "skills/ygg-playtest/references/五维验收矩阵与判定口径.md",
+      "sha256": "60d2e289c8e0ec4c4db40981ce8bea5d19cf64ba409658bb2cf130e53ad89573"
+    },
+    {
+      "path": "skills/ygg-profile/SKILL.md",
+      "sha256": "f220ea09008f61e081744e10a4f97bda77b69f24685d6eaa57cb6a8adb46cd87"
+    },
+    {
+      "path": "skills/ygg-profile/references/档案字段与红线.md",
+      "sha256": "79ea1acf9abea4b99c9d20f89d4bf7aae2b536c23227d0ccac8a860674d699f3"
+    },
+    {
+      "path": "skills/ygg-read/SKILL.md",
+      "sha256": "d07b181a248a5ac51a647dfd63b8ef831afaf74af27aed5a9cfb243a4e7fa8cd"
+    },
+    {
+      "path": "skills/ygg-scenes/SKILL.md",
+      "sha256": "dc655c07ada8634bf3d6b6e8634e0b714580d2b3a7b78d4fe1d46ed920579b47"
+    },
+    {
+      "path": "skills/ygg-scenes/references/填景字段与红线.md",
+      "sha256": "7bff066c82dcc37e5694fa0d14ab2440c768297061026238aa700a4c060b5293"
+    },
+    {
+      "path": "skills/ygg-skeleton/SKILL.md",
+      "sha256": "383bc2bb2b335a9324cf1c6c18f173e7a63932c8dd75622c6e52bc18fd1e7543"
+    },
+    {
+      "path": "skills/ygg-skeleton/references/骨架字段与检查.md",
+      "sha256": "908795891c5c2cece18f9fa32dc43d154d688902fce0477bee00208f9230e533"
+    },
+    {
+      "path": "skills/ygg-theme/SKILL.md",
+      "sha256": "310ae8f7ceb8d28a2bd707ebcb4ea647dcc663c0c5b63b61ce88c8ad3d47222f"
+    },
+    {
+      "path": "skills/ygg-theme/references/主题规范与令牌参考.md",
+      "sha256": "2a597bef2651a55630e190940f205ce123f3b5408c1b7f9f3694bd8e78c94521"
+    }
+  ]
+}

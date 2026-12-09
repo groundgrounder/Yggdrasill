@@ -19,6 +19,7 @@ import {packCard} from '../../adapter/pack.mjs';
 import {FIXED_ROOTS} from '../../core/contract.mjs';
 import {initSandboxSession} from '../../core/play.mjs';
 import {crc32} from '../../core/sha256.mjs';
+import {prepareSkills} from './prepare-skills.mjs';
 import {codepointCompare} from '../../core/utils.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -499,6 +500,7 @@ async function buildBundledSanguoZip() {
 }
 
 async function main() {
+  await prepareSkills();
   const pkg = JSON.parse(await fs.readFile(path.join(REPO_ROOT, 'package.json'), 'utf8'));
   const engineVersion = String(pkg.version ?? '').trim();
   if (!engineVersion) {

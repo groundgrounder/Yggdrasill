@@ -4,6 +4,10 @@
 // ignore_for_file: unused_import, unused_element, unnecessary_import, duplicate_ignore, invalid_use_of_internal_member, annotate_overrides, non_constant_identifier_names, curly_braces_in_flow_control_structures, prefer_const_literals_to_create_immutables, unused_field
 
 import 'api.dart';
+import 'api/agent.dart';
+import 'api/agent/protocol.dart';
+import 'api/agent/skills.dart';
+import 'api/agent/snapshot.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'engine.dart';
@@ -72,7 +76,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => -1058622436;
+  int get rustContentHash => 2037542620;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -84,6 +88,30 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
 }
 
 abstract class RustLibApi extends BaseApi {
+  Future<bool> crateApiAgentCancelRun({required String runId});
+
+  Future<List<AgentTurnChangeSummary>> crateApiAgentListTurnSnapshots({
+    required String appDataDir,
+    required AgentProjectTarget target,
+  });
+
+  Future<AgentSkillDoc> crateApiAgentLoadSkillDoc({
+    required String skillId,
+    String? referencePath,
+  });
+
+  Future<AgentRollbackResult> crateApiAgentRollbackTurn({
+    required String appDataDir,
+    required AgentProjectTarget target,
+    required String snapshotId,
+  });
+
+  Stream<AgentStreamEvent> crateApiAgentRunTurn({
+    required AgentRunRequest request,
+  });
+
+  Future<AgentSkillsCatalog> crateApiAgentSkillsCatalog();
+
   Future<String> crateApiCheckWorldbook({required String filesJson});
 
   Future<String> crateApiCompileAndRoute({
@@ -567,6 +595,203 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   });
 
   @override
+  Future<bool> crateApiAgentCancelRun({required String runId}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(runId, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 1,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_bool,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiAgentCancelRunConstMeta,
+        argValues: [runId],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiAgentCancelRunConstMeta =>
+      const TaskConstMeta(debugName: "agent_cancel_run", argNames: ["runId"]);
+
+  @override
+  Future<List<AgentTurnChangeSummary>> crateApiAgentListTurnSnapshots({
+    required String appDataDir,
+    required AgentProjectTarget target,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(appDataDir, serializer);
+          sse_encode_box_autoadd_agent_project_target(target, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 2,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_list_agent_turn_change_summary,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiAgentListTurnSnapshotsConstMeta,
+        argValues: [appDataDir, target],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiAgentListTurnSnapshotsConstMeta =>
+      const TaskConstMeta(
+        debugName: "agent_list_turn_snapshots",
+        argNames: ["appDataDir", "target"],
+      );
+
+  @override
+  Future<AgentSkillDoc> crateApiAgentLoadSkillDoc({
+    required String skillId,
+    String? referencePath,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(skillId, serializer);
+          sse_encode_opt_String(referencePath, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 3,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_agent_skill_doc,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiAgentLoadSkillDocConstMeta,
+        argValues: [skillId, referencePath],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiAgentLoadSkillDocConstMeta => const TaskConstMeta(
+    debugName: "agent_load_skill_doc",
+    argNames: ["skillId", "referencePath"],
+  );
+
+  @override
+  Future<AgentRollbackResult> crateApiAgentRollbackTurn({
+    required String appDataDir,
+    required AgentProjectTarget target,
+    required String snapshotId,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(appDataDir, serializer);
+          sse_encode_box_autoadd_agent_project_target(target, serializer);
+          sse_encode_String(snapshotId, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 4,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_agent_rollback_result,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiAgentRollbackTurnConstMeta,
+        argValues: [appDataDir, target, snapshotId],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiAgentRollbackTurnConstMeta => const TaskConstMeta(
+    debugName: "agent_rollback_turn",
+    argNames: ["appDataDir", "target", "snapshotId"],
+  );
+
+  @override
+  Stream<AgentStreamEvent> crateApiAgentRunTurn({
+    required AgentRunRequest request,
+  }) {
+    final sink = RustStreamSink<AgentStreamEvent>();
+    unawaited(
+      handler.executeNormal(
+        NormalTask(
+          callFfi: (port_) {
+            final serializer = SseSerializer(generalizedFrbRustBinding);
+            sse_encode_box_autoadd_agent_run_request(request, serializer);
+            sse_encode_StreamSink_agent_stream_event_Sse(sink, serializer);
+            pdeCallFfi(
+              generalizedFrbRustBinding,
+              serializer,
+              funcId: 5,
+              port: port_,
+            );
+          },
+          codec: SseCodec(
+            decodeSuccessData: sse_decode_unit,
+            decodeErrorData: sse_decode_String,
+          ),
+          constMeta: kCrateApiAgentRunTurnConstMeta,
+          argValues: [request, sink],
+          apiImpl: this,
+        ),
+      ),
+    );
+    return sink.stream;
+  }
+
+  TaskConstMeta get kCrateApiAgentRunTurnConstMeta => const TaskConstMeta(
+    debugName: "agent_run_turn",
+    argNames: ["request", "sink"],
+  );
+
+  @override
+  Future<AgentSkillsCatalog> crateApiAgentSkillsCatalog() {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 6,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_agent_skills_catalog,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiAgentSkillsCatalogConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiAgentSkillsCatalogConstMeta =>
+      const TaskConstMeta(debugName: "agent_skills_catalog", argNames: []);
+
+  @override
   Future<String> crateApiCheckWorldbook({required String filesJson}) {
     return handler.executeNormal(
       NormalTask(
@@ -576,7 +801,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 1,
+            funcId: 7,
             port: port_,
           );
         },
@@ -614,7 +839,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 2,
+            funcId: 8,
             port: port_,
           );
         },
@@ -643,7 +868,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 3,
+            funcId: 9,
             port: port_,
           );
         },
@@ -677,7 +902,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 4,
+            funcId: 10,
             port: port_,
           );
         },
@@ -712,7 +937,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 5,
+            funcId: 11,
             port: port_,
           );
         },
@@ -747,7 +972,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 6,
+            funcId: 12,
             port: port_,
           );
         },
@@ -782,7 +1007,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 7,
+            funcId: 13,
             port: port_,
           );
         },
@@ -816,7 +1041,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 8,
+            funcId: 14,
             port: port_,
           );
         },
@@ -850,7 +1075,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 9,
+            funcId: 15,
             port: port_,
           );
         },
@@ -886,7 +1111,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 10,
+            funcId: 16,
             port: port_,
           );
         },
@@ -920,7 +1145,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 11,
+            funcId: 17,
             port: port_,
           );
         },
@@ -954,7 +1179,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 12,
+            funcId: 18,
             port: port_,
           );
         },
@@ -988,7 +1213,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 13,
+            funcId: 19,
             port: port_,
           );
         },
@@ -1018,7 +1243,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 14,
+            funcId: 20,
             port: port_,
           );
         },
@@ -1052,7 +1277,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 15,
+            funcId: 21,
             port: port_,
           );
         },
@@ -1082,7 +1307,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 16,
+            funcId: 22,
             port: port_,
           );
         },
@@ -1117,7 +1342,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             pdeCallFfi(
               generalizedFrbRustBinding,
               serializer,
-              funcId: 17,
+              funcId: 23,
               port: port_,
             );
           },
@@ -1155,7 +1380,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 18,
+            funcId: 24,
             port: port_,
           );
         },
@@ -1191,7 +1416,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 19,
+            funcId: 25,
             port: port_,
           );
         },
@@ -1228,7 +1453,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 20,
+            funcId: 26,
             port: port_,
           );
         },
@@ -1267,7 +1492,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 21,
+            funcId: 27,
             port: port_,
           );
         },
@@ -1306,7 +1531,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 22,
+            funcId: 28,
             port: port_,
           );
         },
@@ -1353,7 +1578,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 23,
+            funcId: 29,
             port: port_,
           );
         },
@@ -1419,7 +1644,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 24,
+            funcId: 30,
             port: port_,
           );
         },
@@ -1475,7 +1700,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 25,
+            funcId: 31,
             port: port_,
           );
         },
@@ -1511,7 +1736,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 26,
+            funcId: 32,
             port: port_,
           );
         },
@@ -1551,7 +1776,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 27,
+            funcId: 33,
             port: port_,
           );
         },
@@ -1585,7 +1810,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 28,
+            funcId: 34,
             port: port_,
           );
         },
@@ -1631,7 +1856,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 29,
+            funcId: 35,
             port: port_,
           );
         },
@@ -1688,7 +1913,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 30,
+            funcId: 36,
             port: port_,
           );
         },
@@ -1725,7 +1950,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 31,
+            funcId: 37,
             port: port_,
           );
         },
@@ -1763,7 +1988,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 32,
+            funcId: 38,
             port: port_,
           );
         },
@@ -1808,7 +2033,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 33,
+            funcId: 39,
             port: port_,
           );
         },
@@ -1864,7 +2089,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 34,
+            funcId: 40,
             port: port_,
           );
         },
@@ -1919,7 +2144,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 35,
+            funcId: 41,
             port: port_,
           );
         },
@@ -1979,7 +2204,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 36,
+            funcId: 42,
             port: port_,
           );
         },
@@ -2016,7 +2241,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 37,
+            funcId: 43,
             port: port_,
           );
         },
@@ -2053,7 +2278,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 38,
+            funcId: 44,
             port: port_,
           );
         },
@@ -2088,7 +2313,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 39,
+            funcId: 45,
             port: port_,
           );
         },
@@ -2122,7 +2347,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 40,
+            funcId: 46,
             port: port_,
           );
         },
@@ -2155,7 +2380,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 41,
+            funcId: 47,
             port: port_,
           );
         },
@@ -2186,7 +2411,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 42,
+            funcId: 48,
             port: port_,
           );
         },
@@ -2216,7 +2441,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 43,
+            funcId: 49,
             port: port_,
           );
         },
@@ -2246,7 +2471,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 44,
+            funcId: 50,
             port: port_,
           );
         },
@@ -2280,7 +2505,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 45,
+            funcId: 51,
             port: port_,
           );
         },
@@ -2310,7 +2535,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 46,
+            funcId: 52,
             port: port_,
           );
         },
@@ -2340,7 +2565,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 47,
+            funcId: 53,
             port: port_,
           );
         },
@@ -2370,7 +2595,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 48,
+            funcId: 54,
             port: port_,
           );
         },
@@ -2410,7 +2635,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 49,
+            funcId: 55,
             port: port_,
           );
         },
@@ -2453,7 +2678,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 50,
+            funcId: 56,
             port: port_,
           );
         },
@@ -2507,7 +2732,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 51,
+            funcId: 57,
             port: port_,
           );
         },
@@ -2556,7 +2781,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 52,
+            funcId: 58,
             port: port_,
           );
         },
@@ -2590,7 +2815,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 53,
+            funcId: 59,
             port: port_,
           );
         },
@@ -2624,7 +2849,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 54,
+            funcId: 60,
             port: port_,
           );
         },
@@ -2659,7 +2884,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 55,
+            funcId: 61,
             port: port_,
           );
         },
@@ -2694,7 +2919,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 56,
+            funcId: 62,
             port: port_,
           );
         },
@@ -2729,7 +2954,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 57,
+            funcId: 63,
             port: port_,
           );
         },
@@ -2761,7 +2986,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 58,
+            funcId: 64,
             port: port_,
           );
         },
@@ -2793,7 +3018,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 59,
+            funcId: 65,
             port: port_,
           );
         },
@@ -2828,7 +3053,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 60,
+            funcId: 66,
             port: port_,
           );
         },
@@ -2867,7 +3092,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 61,
+            funcId: 67,
             port: port_,
           );
         },
@@ -2904,7 +3129,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 62,
+            funcId: 68,
             port: port_,
           );
         },
@@ -2945,7 +3170,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 63,
+            funcId: 69,
             port: port_,
           );
         },
@@ -2982,7 +3207,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 64,
+            funcId: 70,
             port: port_,
           );
         },
@@ -3017,7 +3242,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 65,
+            funcId: 71,
             port: port_,
           );
         },
@@ -3054,7 +3279,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 66,
+            funcId: 72,
             port: port_,
           );
         },
@@ -3084,7 +3309,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 67,
+            funcId: 73,
             port: port_,
           );
         },
@@ -3118,7 +3343,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 68,
+            funcId: 74,
             port: port_,
           );
         },
@@ -3161,7 +3386,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             pdeCallFfi(
               generalizedFrbRustBinding,
               serializer,
-              funcId: 69,
+              funcId: 75,
               port: port_,
             );
           },
@@ -3197,7 +3422,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 70,
+            funcId: 76,
             port: port_,
           );
         },
@@ -3227,7 +3452,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 71,
+            funcId: 77,
             port: port_,
           );
         },
@@ -3263,7 +3488,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 72,
+            funcId: 78,
             port: port_,
           );
         },
@@ -3300,7 +3525,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 73,
+            funcId: 79,
             port: port_,
           );
         },
@@ -3335,7 +3560,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 74,
+            funcId: 80,
             port: port_,
           );
         },
@@ -3370,7 +3595,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 75,
+            funcId: 81,
             port: port_,
           );
         },
@@ -3405,7 +3630,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 76,
+            funcId: 82,
             port: port_,
           );
         },
@@ -3439,7 +3664,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 77,
+            funcId: 83,
             port: port_,
           );
         },
@@ -3476,7 +3701,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 78,
+            funcId: 84,
             port: port_,
           );
         },
@@ -3511,7 +3736,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 79,
+            funcId: 85,
             port: port_,
           );
         },
@@ -3545,7 +3770,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 80,
+            funcId: 86,
             port: port_,
           );
         },
@@ -3580,7 +3805,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 81,
+            funcId: 87,
             port: port_,
           );
         },
@@ -3617,7 +3842,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 82,
+            funcId: 88,
             port: port_,
           );
         },
@@ -3652,7 +3877,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 83,
+            funcId: 89,
             port: port_,
           );
         },
@@ -3688,7 +3913,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 84,
+            funcId: 90,
             port: port_,
           );
         },
@@ -3725,7 +3950,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 85,
+            funcId: 91,
             port: port_,
           );
         },
@@ -3752,6 +3977,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  RustStreamSink<AgentStreamEvent> dco_decode_StreamSink_agent_stream_event_Sse(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    throw UnimplementedError();
+  }
+
+  @protected
   RustStreamSink<LlmStreamEvent> dco_decode_StreamSink_llm_stream_event_Sse(
     dynamic raw,
   ) {
@@ -3770,6 +4003,208 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   String dco_decode_String(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw as String;
+  }
+
+  @protected
+  AgentFileChange dco_decode_agent_file_change(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
+    return AgentFileChange(
+      path: dco_decode_String(arr[0]),
+      kind: dco_decode_agent_file_change_kind(arr[1]),
+      linesAdded: dco_decode_u_32(arr[2]),
+      linesRemoved: dco_decode_u_32(arr[3]),
+    );
+  }
+
+  @protected
+  AgentFileChangeKind dco_decode_agent_file_change_kind(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return AgentFileChangeKind.values[raw as int];
+  }
+
+  @protected
+  AgentProjectTarget dco_decode_agent_project_target(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    switch (raw[0]) {
+      case 0:
+        return AgentProjectTargetLocalDirectory(
+          rootPath: dco_decode_String(raw[1]),
+        );
+      case 1:
+        return AgentProjectTargetManagedWorld(
+          appDataDir: dco_decode_String(raw[1]),
+          worldId: dco_decode_String(raw[2]),
+        );
+      default:
+        throw Exception("unreachable");
+    }
+  }
+
+  @protected
+  AgentRollbackResult dco_decode_agent_rollback_result(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    return AgentRollbackResult(
+      snapshotId: dco_decode_String(arr[0]),
+      restoredPaths: dco_decode_list_String(arr[1]),
+      rolledBack: dco_decode_bool(arr[2]),
+    );
+  }
+
+  @protected
+  AgentRunRequest dco_decode_agent_run_request(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 12)
+      throw Exception('unexpected arr length: expect 12 but see ${arr.length}');
+    return AgentRunRequest(
+      runId: dco_decode_String(arr[0]),
+      appDataDir: dco_decode_String(arr[1]),
+      target: dco_decode_agent_project_target(arr[2]),
+      userPrompt: dco_decode_String(arr[3]),
+      history: dco_decode_list_llm_message(arr[4]),
+      projectContextSummary: dco_decode_opt_String(arr[5]),
+      primaryModel: dco_decode_opt_box_autoadd_model_profile(arr[6]),
+      bookkeeperModel: dco_decode_opt_box_autoadd_model_profile(arr[7]),
+      separateBookkeeper: dco_decode_opt_box_autoadd_bool(arr[8]),
+      protocol: dco_decode_opt_box_autoadd_agent_tool_protocol(arr[9]),
+      maxSteps: dco_decode_opt_box_autoadd_u_32(arr[10]),
+      maxToolOutputBytes: dco_decode_opt_box_autoadd_u_32(arr[11]),
+    );
+  }
+
+  @protected
+  AgentSkillCategory dco_decode_agent_skill_category(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
+    return AgentSkillCategory(
+      id: dco_decode_String(arr[0]),
+      displayName: dco_decode_String(arr[1]),
+      description: dco_decode_String(arr[2]),
+      optional: dco_decode_bool(arr[3]),
+    );
+  }
+
+  @protected
+  AgentSkillDoc dco_decode_agent_skill_doc(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
+    return AgentSkillDoc(
+      skillId: dco_decode_String(arr[0]),
+      referencePath: dco_decode_opt_String(arr[1]),
+      content: dco_decode_String(arr[2]),
+      references: dco_decode_list_String(arr[3]),
+    );
+  }
+
+  @protected
+  AgentSkillSummary dco_decode_agent_skill_summary(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 5)
+      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
+    return AgentSkillSummary(
+      id: dco_decode_String(arr[0]),
+      category: dco_decode_String(arr[1]),
+      displayName: dco_decode_String(arr[2]),
+      summary: dco_decode_String(arr[3]),
+      optional: dco_decode_bool(arr[4]),
+    );
+  }
+
+  @protected
+  AgentSkillsCatalog dco_decode_agent_skills_catalog(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 6)
+      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
+    return AgentSkillsCatalog(
+      schemaVersion: dco_decode_u_32(arr[0]),
+      tag: dco_decode_String(arr[1]),
+      commit: dco_decode_String(arr[2]),
+      bundleSha256: dco_decode_String(arr[3]),
+      categories: dco_decode_list_agent_skill_category(arr[4]),
+      skills: dco_decode_list_agent_skill_summary(arr[5]),
+    );
+  }
+
+  @protected
+  AgentStreamEvent dco_decode_agent_stream_event(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    switch (raw[0]) {
+      case 0:
+        return AgentStreamEventAssistantDelta(delta: dco_decode_String(raw[1]));
+      case 1:
+        return AgentStreamEventToolCallStarted(
+          callId: dco_decode_String(raw[1]),
+          name: dco_decode_String(raw[2]),
+        );
+      case 2:
+        return AgentStreamEventToolCallFinished(
+          callId: dco_decode_String(raw[1]),
+          name: dco_decode_String(raw[2]),
+          ok: dco_decode_bool(raw[3]),
+          outputJson: dco_decode_String(raw[4]),
+        );
+      case 3:
+        return AgentStreamEventSkillLoaded(
+          skillId: dco_decode_String(raw[1]),
+          referencePath: dco_decode_opt_String(raw[2]),
+        );
+      case 4:
+        return AgentStreamEventSubcallStarted(model: dco_decode_String(raw[1]));
+      case 5:
+        return AgentStreamEventSubcallFinished(
+          model: dco_decode_String(raw[1]),
+          ok: dco_decode_bool(raw[2]),
+        );
+      case 6:
+        return AgentStreamEventTurnChangesReady(
+          summary: dco_decode_box_autoadd_agent_turn_change_summary(raw[1]),
+        );
+      case 7:
+        return AgentStreamEventDone(
+          summary: dco_decode_String(raw[1]),
+          steps: dco_decode_u_32(raw[2]),
+          stepLimitReached: dco_decode_bool(raw[3]),
+        );
+      case 8:
+        return AgentStreamEventCancelled();
+      case 9:
+        return AgentStreamEventError(message: dco_decode_String(raw[1]));
+      default:
+        throw Exception("unreachable");
+    }
+  }
+
+  @protected
+  AgentToolProtocol dco_decode_agent_tool_protocol(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return AgentToolProtocol.values[raw as int];
+  }
+
+  @protected
+  AgentTurnChangeSummary dco_decode_agent_turn_change_summary(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 5)
+      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
+    return AgentTurnChangeSummary(
+      snapshotId: dco_decode_String(arr[0]),
+      createdAt: dco_decode_String(arr[1]),
+      userPromptPreview: dco_decode_String(arr[2]),
+      files: dco_decode_list_agent_file_change(arr[3]),
+      rolledBack: dco_decode_bool(arr[4]),
+    );
   }
 
   @protected
@@ -3797,9 +4232,41 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  AgentProjectTarget dco_decode_box_autoadd_agent_project_target(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_agent_project_target(raw);
+  }
+
+  @protected
+  AgentRunRequest dco_decode_box_autoadd_agent_run_request(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_agent_run_request(raw);
+  }
+
+  @protected
+  AgentToolProtocol dco_decode_box_autoadd_agent_tool_protocol(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_agent_tool_protocol(raw);
+  }
+
+  @protected
+  AgentTurnChangeSummary dco_decode_box_autoadd_agent_turn_change_summary(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_agent_turn_change_summary(raw);
+  }
+
+  @protected
   AppSettings dco_decode_box_autoadd_app_settings(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_app_settings(raw);
+  }
+
+  @protected
+  bool dco_decode_box_autoadd_bool(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw as bool;
   }
 
   @protected
@@ -3818,6 +4285,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   LlmStreamRequest dco_decode_box_autoadd_llm_stream_request(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_llm_stream_request(raw);
+  }
+
+  @protected
+  ModelProfile dco_decode_box_autoadd_model_profile(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_model_profile(raw);
   }
 
   @protected
@@ -3871,6 +4344,34 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   List<String> dco_decode_list_String(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>).map(dco_decode_String).toList();
+  }
+
+  @protected
+  List<AgentFileChange> dco_decode_list_agent_file_change(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_agent_file_change).toList();
+  }
+
+  @protected
+  List<AgentSkillCategory> dco_decode_list_agent_skill_category(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_agent_skill_category).toList();
+  }
+
+  @protected
+  List<AgentSkillSummary> dco_decode_list_agent_skill_summary(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_agent_skill_summary).toList();
+  }
+
+  @protected
+  List<AgentTurnChangeSummary> dco_decode_list_agent_turn_change_summary(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>)
+        .map(dco_decode_agent_turn_change_summary)
+        .toList();
   }
 
   @protected
@@ -4026,6 +4527,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  AgentToolProtocol? dco_decode_opt_box_autoadd_agent_tool_protocol(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_agent_tool_protocol(raw);
+  }
+
+  @protected
+  bool? dco_decode_opt_box_autoadd_bool(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_bool(raw);
+  }
+
+  @protected
   double? dco_decode_opt_box_autoadd_f_64(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_box_autoadd_f_64(raw);
@@ -4035,6 +4550,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   int? dco_decode_opt_box_autoadd_i_32(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_box_autoadd_i_32(raw);
+  }
+
+  @protected
+  ModelProfile? dco_decode_opt_box_autoadd_model_profile(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_model_profile(raw);
   }
 
   @protected
@@ -4172,6 +4693,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  RustStreamSink<AgentStreamEvent> sse_decode_StreamSink_agent_stream_event_Sse(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    throw UnimplementedError('Unreachable ()');
+  }
+
+  @protected
   RustStreamSink<LlmStreamEvent> sse_decode_StreamSink_llm_stream_event_Sse(
     SseDeserializer deserializer,
   ) {
@@ -4193,6 +4722,270 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var inner = sse_decode_list_prim_u_8_strict(deserializer);
     return utf8.decoder.convert(inner);
+  }
+
+  @protected
+  AgentFileChange sse_decode_agent_file_change(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_path = sse_decode_String(deserializer);
+    var var_kind = sse_decode_agent_file_change_kind(deserializer);
+    var var_linesAdded = sse_decode_u_32(deserializer);
+    var var_linesRemoved = sse_decode_u_32(deserializer);
+    return AgentFileChange(
+      path: var_path,
+      kind: var_kind,
+      linesAdded: var_linesAdded,
+      linesRemoved: var_linesRemoved,
+    );
+  }
+
+  @protected
+  AgentFileChangeKind sse_decode_agent_file_change_kind(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return AgentFileChangeKind.values[inner];
+  }
+
+  @protected
+  AgentProjectTarget sse_decode_agent_project_target(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var tag_ = sse_decode_i_32(deserializer);
+    switch (tag_) {
+      case 0:
+        var var_rootPath = sse_decode_String(deserializer);
+        return AgentProjectTargetLocalDirectory(rootPath: var_rootPath);
+      case 1:
+        var var_appDataDir = sse_decode_String(deserializer);
+        var var_worldId = sse_decode_String(deserializer);
+        return AgentProjectTargetManagedWorld(
+          appDataDir: var_appDataDir,
+          worldId: var_worldId,
+        );
+      default:
+        throw UnimplementedError('');
+    }
+  }
+
+  @protected
+  AgentRollbackResult sse_decode_agent_rollback_result(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_snapshotId = sse_decode_String(deserializer);
+    var var_restoredPaths = sse_decode_list_String(deserializer);
+    var var_rolledBack = sse_decode_bool(deserializer);
+    return AgentRollbackResult(
+      snapshotId: var_snapshotId,
+      restoredPaths: var_restoredPaths,
+      rolledBack: var_rolledBack,
+    );
+  }
+
+  @protected
+  AgentRunRequest sse_decode_agent_run_request(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_runId = sse_decode_String(deserializer);
+    var var_appDataDir = sse_decode_String(deserializer);
+    var var_target = sse_decode_agent_project_target(deserializer);
+    var var_userPrompt = sse_decode_String(deserializer);
+    var var_history = sse_decode_list_llm_message(deserializer);
+    var var_projectContextSummary = sse_decode_opt_String(deserializer);
+    var var_primaryModel = sse_decode_opt_box_autoadd_model_profile(
+      deserializer,
+    );
+    var var_bookkeeperModel = sse_decode_opt_box_autoadd_model_profile(
+      deserializer,
+    );
+    var var_separateBookkeeper = sse_decode_opt_box_autoadd_bool(deserializer);
+    var var_protocol = sse_decode_opt_box_autoadd_agent_tool_protocol(
+      deserializer,
+    );
+    var var_maxSteps = sse_decode_opt_box_autoadd_u_32(deserializer);
+    var var_maxToolOutputBytes = sse_decode_opt_box_autoadd_u_32(deserializer);
+    return AgentRunRequest(
+      runId: var_runId,
+      appDataDir: var_appDataDir,
+      target: var_target,
+      userPrompt: var_userPrompt,
+      history: var_history,
+      projectContextSummary: var_projectContextSummary,
+      primaryModel: var_primaryModel,
+      bookkeeperModel: var_bookkeeperModel,
+      separateBookkeeper: var_separateBookkeeper,
+      protocol: var_protocol,
+      maxSteps: var_maxSteps,
+      maxToolOutputBytes: var_maxToolOutputBytes,
+    );
+  }
+
+  @protected
+  AgentSkillCategory sse_decode_agent_skill_category(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_id = sse_decode_String(deserializer);
+    var var_displayName = sse_decode_String(deserializer);
+    var var_description = sse_decode_String(deserializer);
+    var var_optional = sse_decode_bool(deserializer);
+    return AgentSkillCategory(
+      id: var_id,
+      displayName: var_displayName,
+      description: var_description,
+      optional: var_optional,
+    );
+  }
+
+  @protected
+  AgentSkillDoc sse_decode_agent_skill_doc(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_skillId = sse_decode_String(deserializer);
+    var var_referencePath = sse_decode_opt_String(deserializer);
+    var var_content = sse_decode_String(deserializer);
+    var var_references = sse_decode_list_String(deserializer);
+    return AgentSkillDoc(
+      skillId: var_skillId,
+      referencePath: var_referencePath,
+      content: var_content,
+      references: var_references,
+    );
+  }
+
+  @protected
+  AgentSkillSummary sse_decode_agent_skill_summary(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_id = sse_decode_String(deserializer);
+    var var_category = sse_decode_String(deserializer);
+    var var_displayName = sse_decode_String(deserializer);
+    var var_summary = sse_decode_String(deserializer);
+    var var_optional = sse_decode_bool(deserializer);
+    return AgentSkillSummary(
+      id: var_id,
+      category: var_category,
+      displayName: var_displayName,
+      summary: var_summary,
+      optional: var_optional,
+    );
+  }
+
+  @protected
+  AgentSkillsCatalog sse_decode_agent_skills_catalog(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_schemaVersion = sse_decode_u_32(deserializer);
+    var var_tag = sse_decode_String(deserializer);
+    var var_commit = sse_decode_String(deserializer);
+    var var_bundleSha256 = sse_decode_String(deserializer);
+    var var_categories = sse_decode_list_agent_skill_category(deserializer);
+    var var_skills = sse_decode_list_agent_skill_summary(deserializer);
+    return AgentSkillsCatalog(
+      schemaVersion: var_schemaVersion,
+      tag: var_tag,
+      commit: var_commit,
+      bundleSha256: var_bundleSha256,
+      categories: var_categories,
+      skills: var_skills,
+    );
+  }
+
+  @protected
+  AgentStreamEvent sse_decode_agent_stream_event(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var tag_ = sse_decode_i_32(deserializer);
+    switch (tag_) {
+      case 0:
+        var var_delta = sse_decode_String(deserializer);
+        return AgentStreamEventAssistantDelta(delta: var_delta);
+      case 1:
+        var var_callId = sse_decode_String(deserializer);
+        var var_name = sse_decode_String(deserializer);
+        return AgentStreamEventToolCallStarted(
+          callId: var_callId,
+          name: var_name,
+        );
+      case 2:
+        var var_callId = sse_decode_String(deserializer);
+        var var_name = sse_decode_String(deserializer);
+        var var_ok = sse_decode_bool(deserializer);
+        var var_outputJson = sse_decode_String(deserializer);
+        return AgentStreamEventToolCallFinished(
+          callId: var_callId,
+          name: var_name,
+          ok: var_ok,
+          outputJson: var_outputJson,
+        );
+      case 3:
+        var var_skillId = sse_decode_String(deserializer);
+        var var_referencePath = sse_decode_opt_String(deserializer);
+        return AgentStreamEventSkillLoaded(
+          skillId: var_skillId,
+          referencePath: var_referencePath,
+        );
+      case 4:
+        var var_model = sse_decode_String(deserializer);
+        return AgentStreamEventSubcallStarted(model: var_model);
+      case 5:
+        var var_model = sse_decode_String(deserializer);
+        var var_ok = sse_decode_bool(deserializer);
+        return AgentStreamEventSubcallFinished(model: var_model, ok: var_ok);
+      case 6:
+        var var_summary = sse_decode_box_autoadd_agent_turn_change_summary(
+          deserializer,
+        );
+        return AgentStreamEventTurnChangesReady(summary: var_summary);
+      case 7:
+        var var_summary = sse_decode_String(deserializer);
+        var var_steps = sse_decode_u_32(deserializer);
+        var var_stepLimitReached = sse_decode_bool(deserializer);
+        return AgentStreamEventDone(
+          summary: var_summary,
+          steps: var_steps,
+          stepLimitReached: var_stepLimitReached,
+        );
+      case 8:
+        return AgentStreamEventCancelled();
+      case 9:
+        var var_message = sse_decode_String(deserializer);
+        return AgentStreamEventError(message: var_message);
+      default:
+        throw UnimplementedError('');
+    }
+  }
+
+  @protected
+  AgentToolProtocol sse_decode_agent_tool_protocol(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return AgentToolProtocol.values[inner];
+  }
+
+  @protected
+  AgentTurnChangeSummary sse_decode_agent_turn_change_summary(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_snapshotId = sse_decode_String(deserializer);
+    var var_createdAt = sse_decode_String(deserializer);
+    var var_userPromptPreview = sse_decode_String(deserializer);
+    var var_files = sse_decode_list_agent_file_change(deserializer);
+    var var_rolledBack = sse_decode_bool(deserializer);
+    return AgentTurnChangeSummary(
+      snapshotId: var_snapshotId,
+      createdAt: var_createdAt,
+      userPromptPreview: var_userPromptPreview,
+      files: var_files,
+      rolledBack: var_rolledBack,
+    );
   }
 
   @protected
@@ -4227,11 +5020,49 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  AgentProjectTarget sse_decode_box_autoadd_agent_project_target(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_agent_project_target(deserializer));
+  }
+
+  @protected
+  AgentRunRequest sse_decode_box_autoadd_agent_run_request(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_agent_run_request(deserializer));
+  }
+
+  @protected
+  AgentToolProtocol sse_decode_box_autoadd_agent_tool_protocol(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_agent_tool_protocol(deserializer));
+  }
+
+  @protected
+  AgentTurnChangeSummary sse_decode_box_autoadd_agent_turn_change_summary(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_agent_turn_change_summary(deserializer));
+  }
+
+  @protected
   AppSettings sse_decode_box_autoadd_app_settings(
     SseDeserializer deserializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return (sse_decode_app_settings(deserializer));
+  }
+
+  @protected
+  bool sse_decode_box_autoadd_bool(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_bool(deserializer));
   }
 
   @protected
@@ -4252,6 +5083,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return (sse_decode_llm_stream_request(deserializer));
+  }
+
+  @protected
+  ModelProfile sse_decode_box_autoadd_model_profile(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_model_profile(deserializer));
   }
 
   @protected
@@ -4314,6 +5153,62 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var ans_ = <String>[];
     for (var idx_ = 0; idx_ < len_; ++idx_) {
       ans_.add(sse_decode_String(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<AgentFileChange> sse_decode_list_agent_file_change(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <AgentFileChange>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_agent_file_change(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<AgentSkillCategory> sse_decode_list_agent_skill_category(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <AgentSkillCategory>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_agent_skill_category(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<AgentSkillSummary> sse_decode_list_agent_skill_summary(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <AgentSkillSummary>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_agent_skill_summary(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<AgentTurnChangeSummary> sse_decode_list_agent_turn_change_summary(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <AgentTurnChangeSummary>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_agent_turn_change_summary(deserializer));
     }
     return ans_;
   }
@@ -4533,6 +5428,30 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  AgentToolProtocol? sse_decode_opt_box_autoadd_agent_tool_protocol(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_agent_tool_protocol(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  bool? sse_decode_opt_box_autoadd_bool(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_bool(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
   double? sse_decode_opt_box_autoadd_f_64(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
 
@@ -4549,6 +5468,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
     if (sse_decode_bool(deserializer)) {
       return (sse_decode_box_autoadd_i_32(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  ModelProfile? sse_decode_opt_box_autoadd_model_profile(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_model_profile(deserializer));
     } else {
       return null;
     }
@@ -4724,6 +5656,23 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_StreamSink_agent_stream_event_Sse(
+    RustStreamSink<AgentStreamEvent> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(
+      self.setupAndSerialize(
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_agent_stream_event,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+      ),
+      serializer,
+    );
+  }
+
+  @protected
   void sse_encode_StreamSink_llm_stream_event_Sse(
     RustStreamSink<LlmStreamEvent> self,
     SseSerializer serializer,
@@ -4764,6 +5713,213 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_agent_file_change(
+    AgentFileChange self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.path, serializer);
+    sse_encode_agent_file_change_kind(self.kind, serializer);
+    sse_encode_u_32(self.linesAdded, serializer);
+    sse_encode_u_32(self.linesRemoved, serializer);
+  }
+
+  @protected
+  void sse_encode_agent_file_change_kind(
+    AgentFileChangeKind self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
+  void sse_encode_agent_project_target(
+    AgentProjectTarget self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    switch (self) {
+      case AgentProjectTargetLocalDirectory(rootPath: final rootPath):
+        sse_encode_i_32(0, serializer);
+        sse_encode_String(rootPath, serializer);
+      case AgentProjectTargetManagedWorld(
+        appDataDir: final appDataDir,
+        worldId: final worldId,
+      ):
+        sse_encode_i_32(1, serializer);
+        sse_encode_String(appDataDir, serializer);
+        sse_encode_String(worldId, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_agent_rollback_result(
+    AgentRollbackResult self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.snapshotId, serializer);
+    sse_encode_list_String(self.restoredPaths, serializer);
+    sse_encode_bool(self.rolledBack, serializer);
+  }
+
+  @protected
+  void sse_encode_agent_run_request(
+    AgentRunRequest self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.runId, serializer);
+    sse_encode_String(self.appDataDir, serializer);
+    sse_encode_agent_project_target(self.target, serializer);
+    sse_encode_String(self.userPrompt, serializer);
+    sse_encode_list_llm_message(self.history, serializer);
+    sse_encode_opt_String(self.projectContextSummary, serializer);
+    sse_encode_opt_box_autoadd_model_profile(self.primaryModel, serializer);
+    sse_encode_opt_box_autoadd_model_profile(self.bookkeeperModel, serializer);
+    sse_encode_opt_box_autoadd_bool(self.separateBookkeeper, serializer);
+    sse_encode_opt_box_autoadd_agent_tool_protocol(self.protocol, serializer);
+    sse_encode_opt_box_autoadd_u_32(self.maxSteps, serializer);
+    sse_encode_opt_box_autoadd_u_32(self.maxToolOutputBytes, serializer);
+  }
+
+  @protected
+  void sse_encode_agent_skill_category(
+    AgentSkillCategory self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.id, serializer);
+    sse_encode_String(self.displayName, serializer);
+    sse_encode_String(self.description, serializer);
+    sse_encode_bool(self.optional, serializer);
+  }
+
+  @protected
+  void sse_encode_agent_skill_doc(
+    AgentSkillDoc self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.skillId, serializer);
+    sse_encode_opt_String(self.referencePath, serializer);
+    sse_encode_String(self.content, serializer);
+    sse_encode_list_String(self.references, serializer);
+  }
+
+  @protected
+  void sse_encode_agent_skill_summary(
+    AgentSkillSummary self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.id, serializer);
+    sse_encode_String(self.category, serializer);
+    sse_encode_String(self.displayName, serializer);
+    sse_encode_String(self.summary, serializer);
+    sse_encode_bool(self.optional, serializer);
+  }
+
+  @protected
+  void sse_encode_agent_skills_catalog(
+    AgentSkillsCatalog self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_u_32(self.schemaVersion, serializer);
+    sse_encode_String(self.tag, serializer);
+    sse_encode_String(self.commit, serializer);
+    sse_encode_String(self.bundleSha256, serializer);
+    sse_encode_list_agent_skill_category(self.categories, serializer);
+    sse_encode_list_agent_skill_summary(self.skills, serializer);
+  }
+
+  @protected
+  void sse_encode_agent_stream_event(
+    AgentStreamEvent self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    switch (self) {
+      case AgentStreamEventAssistantDelta(delta: final delta):
+        sse_encode_i_32(0, serializer);
+        sse_encode_String(delta, serializer);
+      case AgentStreamEventToolCallStarted(
+        callId: final callId,
+        name: final name,
+      ):
+        sse_encode_i_32(1, serializer);
+        sse_encode_String(callId, serializer);
+        sse_encode_String(name, serializer);
+      case AgentStreamEventToolCallFinished(
+        callId: final callId,
+        name: final name,
+        ok: final ok,
+        outputJson: final outputJson,
+      ):
+        sse_encode_i_32(2, serializer);
+        sse_encode_String(callId, serializer);
+        sse_encode_String(name, serializer);
+        sse_encode_bool(ok, serializer);
+        sse_encode_String(outputJson, serializer);
+      case AgentStreamEventSkillLoaded(
+        skillId: final skillId,
+        referencePath: final referencePath,
+      ):
+        sse_encode_i_32(3, serializer);
+        sse_encode_String(skillId, serializer);
+        sse_encode_opt_String(referencePath, serializer);
+      case AgentStreamEventSubcallStarted(model: final model):
+        sse_encode_i_32(4, serializer);
+        sse_encode_String(model, serializer);
+      case AgentStreamEventSubcallFinished(model: final model, ok: final ok):
+        sse_encode_i_32(5, serializer);
+        sse_encode_String(model, serializer);
+        sse_encode_bool(ok, serializer);
+      case AgentStreamEventTurnChangesReady(summary: final summary):
+        sse_encode_i_32(6, serializer);
+        sse_encode_box_autoadd_agent_turn_change_summary(summary, serializer);
+      case AgentStreamEventDone(
+        summary: final summary,
+        steps: final steps,
+        stepLimitReached: final stepLimitReached,
+      ):
+        sse_encode_i_32(7, serializer);
+        sse_encode_String(summary, serializer);
+        sse_encode_u_32(steps, serializer);
+        sse_encode_bool(stepLimitReached, serializer);
+      case AgentStreamEventCancelled():
+        sse_encode_i_32(8, serializer);
+      case AgentStreamEventError(message: final message):
+        sse_encode_i_32(9, serializer);
+        sse_encode_String(message, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_agent_tool_protocol(
+    AgentToolProtocol self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
+  void sse_encode_agent_turn_change_summary(
+    AgentTurnChangeSummary self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.snapshotId, serializer);
+    sse_encode_String(self.createdAt, serializer);
+    sse_encode_String(self.userPromptPreview, serializer);
+    sse_encode_list_agent_file_change(self.files, serializer);
+    sse_encode_bool(self.rolledBack, serializer);
+  }
+
+  @protected
   void sse_encode_app_settings(AppSettings self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_String(self.themeMode, serializer);
@@ -4783,12 +5939,54 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_box_autoadd_agent_project_target(
+    AgentProjectTarget self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_agent_project_target(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_agent_run_request(
+    AgentRunRequest self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_agent_run_request(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_agent_tool_protocol(
+    AgentToolProtocol self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_agent_tool_protocol(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_agent_turn_change_summary(
+    AgentTurnChangeSummary self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_agent_turn_change_summary(self, serializer);
+  }
+
+  @protected
   void sse_encode_box_autoadd_app_settings(
     AppSettings self,
     SseSerializer serializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_app_settings(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_bool(bool self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_bool(self, serializer);
   }
 
   @protected
@@ -4810,6 +6008,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_llm_stream_request(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_model_profile(
+    ModelProfile self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_model_profile(self, serializer);
   }
 
   @protected
@@ -4858,6 +6065,54 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_i_32(self.length, serializer);
     for (final item in self) {
       sse_encode_String(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_agent_file_change(
+    List<AgentFileChange> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_agent_file_change(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_agent_skill_category(
+    List<AgentSkillCategory> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_agent_skill_category(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_agent_skill_summary(
+    List<AgentSkillSummary> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_agent_skill_summary(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_agent_turn_change_summary(
+    List<AgentTurnChangeSummary> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_agent_turn_change_summary(item, serializer);
     }
   }
 
@@ -5046,6 +6301,29 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_opt_box_autoadd_agent_tool_protocol(
+    AgentToolProtocol? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_agent_tool_protocol(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_bool(bool? self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_bool(self, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_opt_box_autoadd_f_64(double? self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
 
@@ -5062,6 +6340,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_bool(self != null, serializer);
     if (self != null) {
       sse_encode_box_autoadd_i_32(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_model_profile(
+    ModelProfile? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_model_profile(self, serializer);
     }
   }
 

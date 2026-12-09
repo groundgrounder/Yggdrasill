@@ -3,6 +3,36 @@ import 'package:yggdrasill_client/bridge/ygg_bridge.dart';
 /// 为非 IDE 测试替身提供的 IDE / 本地工作区方法默认空实现。
 mixin IdeGatewayStubMixin implements YggEngineGateway {
   @override
+  Future<AgentSkillsCatalog> agentSkillsCatalog() async =>
+      throw UnimplementedError();
+
+  @override
+  Future<AgentSkillDoc> agentLoadSkillDoc(
+    String skillId, {
+    String? referencePath,
+  }) async => throw UnimplementedError();
+
+  @override
+  Stream<AgentStreamEvent> agentRunTurn(AgentRunRequest request) =>
+      const Stream.empty();
+
+  @override
+  Future<bool> agentCancelRun(String runId) async => false;
+
+  @override
+  Future<List<AgentTurnChangeSummary>> agentListTurnSnapshots({
+    required String appDataDir,
+    required AgentProjectTarget target,
+  }) async => [];
+
+  @override
+  Future<AgentRollbackResult> agentRollbackTurn({
+    required String appDataDir,
+    required AgentProjectTarget target,
+    required String snapshotId,
+  }) async => throw UnimplementedError();
+
+  @override
   Future<String> ideInspectProject({
     required String filesJson,
     String optionsJson = '{}',

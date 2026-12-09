@@ -1,0 +1,954 @@
+use std::collections::BTreeMap;
+use std::fs;
+use std::io::{BufRead, BufReader, Cursor, Write};
+use std::path::Path;
+
+use base64::{engine::general_purpose::STANDARD, Engine};
+use serde::Deserialize;
+use serde_json::{json, Map, Value};
+use tokio_util::sync::CancellationToken;
+use zip::{write::SimpleFileOptions, CompressionMethod, ZipWriter};
+
+use super::skills::{load_skill_doc, skills_catalog};
+use super::snapshot::{Project, TurnSnapshot};
+use crate::engine;
+use crate::package::generate_default_cover_png;
+use crate::storage::{engine_files_subset, now_iso_utc, validate_rel_path};
+use crate::workspace::ensure_managed_rel_path;
+
+pub(super) const MAX_TOOL_OUTPUT: usize = 48 * 1024;
+const MAX_PROJECT_TEXT: usize = 24 * 1024 * 1024;
+const MAX_SEARCH_MATCHES: usize = 200;
+const DIRECTORIES: &[&str] = &["世界书", "外观", "小说", "作者资料"];
+const TOP_LEVEL_FILES: &[&str] = &["卡面.yaml", "yggdrasill.yaml"];
+
+type TextFiles = BTreeMap<String, String>;
+
+struct Tool {
+    name: &'static str,
+    description: &'static str,
+    required: &'static [&'static str],
+    optional: &'static [&'static str],
+}
+
+macro_rules! tool {
+    ($name:literal, $description:literal, [$($required:literal),*], [$($optional:literal),*]) => {
+        Tool {name: $name, description: $description, required: &[$($required),*], optional: &[$($optional),*]}
+    };
+}
+
+const TOOLS: &[Tool] = &[
+    tool!(
+        "read_file",
+        "读取 UTF-8 文件，行号从 1 开始，首尾均包含。",
+        ["path"],
+        ["start_line", "end_line"]
+    ),
+    tool!(
+        "write_file",
+        "写入完整 UTF-8 文件，覆盖时会记录轮次快照。",
+        ["path", "content"],
+        []
+    ),
+    tool!(
+        "edit_file",
+        "仅替换恰好出现一次的旧文本。",
+        ["path", "old_text", "new_text"],
+        []
+    ),
+    tool!("delete_file", "删除受管文件。", ["path"], []),
+    tool!("list_files", "列出项目内受管文件。", [], ["prefix"]),
+    tool!(
+        "search_files",
+        "按关键词或正则检索 UTF-8 行。",
+        ["query"],
+        ["prefix", "regex", "limit"]
+    ),
+    tool!("list_skills", "列出嵌入版本的全部 Skill。", [], []),
+    tool!(
+        "load_skill",
+        "读取指定 Skill 的操作说明及参考清单。",
+        ["skill_id"],
+        []
+    ),
+    tool!(
+        "load_skill_reference",
+        "读取指定 Skill 的参考资料。",
+        ["skill_id", "reference_path"],
+        []
+    ),
+    tool!("ygg_check", "检查当前世界书。", [], []),
+    tool!("ygg_status", "盘点当前项目的构筑进度。", [], ["options"]),
+    tool!("ygg_context", "预览世界书路由上下文。", [], ["options"]),
+    tool!("ygg_what_if", "推演事件分支。", [], ["options"]),
+    tool!("ygg_tree", "生成事件树 Markdown。", [], ["options"]),
+    tool!(
+        "ygg_format",
+        "格式化世界书，dry_run 默认 true。",
+        [],
+        ["options", "dry_run"]
+    ),
+    tool!(
+        "ygg_migrate",
+        "迁移世界书角色档案，dry_run 默认 true。",
+        [],
+        ["options", "dry_run"]
+    ),
+    tool!(
+        "ygg_play_init_sandbox",
+        "创建沙盒游玩会话。可用 dry_run=false 写入沙盒文件。",
+        [],
+        ["options", "dry_run"]
+    ),
+    tool!(
+        "ygg_play_init_card",
+        "从当前世界书创建游玩会话。",
+        [],
+        ["options"]
+    ),
+    tool!(
+        "ygg_play_context",
+        "生成游玩路由上下文，使用当前会话或 payload。",
+        [],
+        ["payload"]
+    ),
+    tool!(
+        "ygg_play_status",
+        "查看游玩状态摘要，使用当前会话或 payload。",
+        [],
+        ["payload"]
+    ),
+    tool!(
+        "ygg_play_bookkeeper_prompt",
+        "生成独立游玩记账提示词，payload 可含 input 和 narration。",
+        [],
+        ["payload"]
+    ),
+    tool!(
+        "ygg_play_commit",
+        "提交游玩记账。payload 含 narration、keepJson，可含 input。dry_run 默认 false。",
+        ["payload"],
+        ["dry_run"]
+    ),
+    tool!(
+        "ygg_play_rollback",
+        "回退游玩层数。payload 含 targetFloor。dry_run 默认 false。",
+        ["payload"],
+        ["dry_run"]
+    ),
+    tool!(
+        "ygg_play_export",
+        "预览游玩续章，可用 dry_run=false 写回世界书。",
+        [],
+        ["payload", "dry_run"]
+    ),
+    tool!("ygg_novel_list", "扫描卷章与故事线。", [], []),
+    tool!(
+        "ygg_novel_context",
+        "生成小说章节 POV 上下文。",
+        ["chapter_path"],
+        ["options"]
+    ),
+    tool!(
+        "ygg_novel_check",
+        "检查指定章节或全书的一致性。",
+        [],
+        ["chapter_path"]
+    ),
+    tool!(
+        "ygg_novel_review_prompt",
+        "生成隔离深校提示词。",
+        ["chapter_path"],
+        ["fast_check"]
+    ),
+    tool!(
+        "ygg_novel_sync_prompt",
+        "生成章末记账提案提示词。",
+        ["chapter_path"],
+        ["options"]
+    ),
+    tool!(
+        "ygg_novel_sync_apply",
+        "验证记账提案，dry_run 默认 true。",
+        ["proposal"],
+        ["chapter_path", "options", "dry_run"]
+    ),
+    tool!(
+        "ygg_novel_export",
+        "预览成书。指定 小说/导出/ 或 作者资料/导出/ 下的 output_path 可落盘。",
+        [],
+        ["format", "scope", "options", "output_path"]
+    ),
+    tool!("ygg_pack_preview", "生成成品卡打包预览。", [], []),
+    tool!(
+        "ygg_pack",
+        "预览打包。仅 output_path 指定 作者资料/导出/ 下 PNG 时落盘。",
+        [],
+        ["output_path"]
+    ),
+    tool!(
+        "run_isolated_subcall",
+        "使用独立模型请求，响应模式为 text、prompt_json 或 json_schema。",
+        ["system_prompt", "user_prompt", "response_mode"],
+        ["json_schema"]
+    ),
+];
+
+fn parameter_schema(name: &str) -> Value {
+    match name {
+        "start_line" | "end_line" | "limit" => json!({"type":"integer","minimum":1}),
+        "regex" | "dry_run" => json!({"type":"boolean"}),
+        "options" | "payload" | "proposal" | "fast_check" | "json_schema" => {
+            json!({"type":"object"})
+        }
+        "response_mode" => json!({"type":"string","enum":["text","prompt_json","json_schema"]}),
+        "format" => json!({"type":"string","enum":["md","txt","epub","markdown","text"]}),
+        _ => json!({"type":"string"}),
+    }
+}
+
+pub(super) fn native_definitions() -> Vec<Value> {
+    TOOLS.iter().map(|tool| {
+        let properties: Map<_, _> = tool.required.iter().chain(tool.optional)
+            .map(|name| (name.to_string(), parameter_schema(name))).collect();
+        json!({"type":"function","function":{
+            "name":tool.name, "description":tool.description,
+            "parameters":{"type":"object","required":tool.required,"properties":properties,"additionalProperties":false}
+        }})
+    }).collect()
+}
+
+pub(super) fn prompt_definitions() -> String {
+    TOOLS
+        .iter()
+        .map(|tool| {
+            format!(
+                "- {}({}) {}",
+                tool.name,
+                tool.required
+                    .iter()
+                    .map(|name| name.to_string())
+                    .chain(tool.optional.iter().map(|name| format!("{name}?")))
+                    .collect::<Vec<_>>()
+                    .join(", "),
+                tool.description,
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+pub(super) fn string_arg<'a>(args: &'a Value, name: &str) -> Result<&'a str, String> {
+    args[name]
+        .as_str()
+        .ok_or_else(|| format!("缺少字符串参数 {name}"))
+}
+
+fn usize_arg(args: &Value, name: &str, default: usize) -> usize {
+    args[name]
+        .as_u64()
+        .and_then(|v| usize::try_from(v).ok())
+        .unwrap_or(default)
+}
+
+pub(super) fn validate_args(name: &str, args: &Value) -> Result<(), String> {
+    let tool = TOOLS
+        .iter()
+        .find(|tool| tool.name == name)
+        .ok_or("未知的工具名称")?;
+    let fields = args.as_object().ok_or("工具参数必须是 JSON 对象")?;
+    for key in tool.required {
+        if !fields.contains_key(*key) {
+            return Err(format!("缺少参数 {key}"));
+        }
+    }
+    for (key, value) in fields {
+        if !tool.required.contains(&key.as_str()) && !tool.optional.contains(&key.as_str()) {
+            return Err(format!("工具不接受参数 {key}"));
+        }
+        let schema = parameter_schema(key);
+        let valid = match schema["type"].as_str() {
+            Some("integer") => value.as_u64().is_some_and(|v| v > 0),
+            Some("boolean") => value.is_boolean(),
+            Some("object") => value.is_object(),
+            _ => value.is_string(),
+        };
+        if !valid {
+            return Err(format!("参数 {key} 的类型或范围无效"));
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn truncate(text: &str, max_bytes: usize) -> &str {
+    &text[..text.floor_char_boundary(max_bytes.min(text.len()))]
+}
+
+pub(super) fn bounded_output(value: Value, max_bytes: usize) -> Value {
+    let serialized = value.to_string();
+    if serialized.len() <= max_bytes {
+        return value;
+    }
+    // 保留合法外层 JSON，按编码后的字节预算截取预览。
+    let mut result = json!({
+        "ok": value["ok"].as_bool().unwrap_or(true),
+        "truncated": true,
+        "original_bytes": serialized.len(),
+    });
+    if let Some(object) = value.as_object() {
+        for key in [
+            "format",
+            "scope",
+            "meta",
+            "stats",
+            "output_path",
+            "skill_id",
+            "reference_path",
+            "references",
+            "path",
+            "start_line",
+            "end_line",
+            "dry_run",
+        ] {
+            if let Some(field) = object.get(key) {
+                if result.to_string().len() + field.to_string().len() + key.len() + 8
+                    < max_bytes / 2
+                {
+                    result[key] = field.clone();
+                }
+            }
+        }
+    }
+    let (field, source) = value["content"]
+        .as_str()
+        .map_or(("preview", serialized.as_str()), |body| ("content", body));
+    let mut preview = String::new();
+    let mut remaining = max_bytes.saturating_sub(result.to_string().len() + field.len() + 8);
+    for ch in source.chars() {
+        let cost = match ch {
+            '"' | '\\' | '\n' | '\r' | '\t' | '\u{8}' | '\u{c}' => 2,
+            c if c <= '\u{1f}' => 6,
+            c => c.len_utf8(),
+        };
+        if cost > remaining {
+            break;
+        }
+        remaining -= cost;
+        preview.push(ch);
+    }
+    result[field] = json!(preview);
+    result
+}
+
+pub(super) struct TurnTools {
+    pub(super) snapshot: TurnSnapshot,
+    play: Value,
+    play_files: Option<TextFiles>,
+    play_initial_disk: Option<TextFiles>,
+}
+
+impl TurnTools {
+    pub(super) fn new() -> Self {
+        Self {
+            snapshot: TurnSnapshot::new(),
+            play: json!({"floors": [], "chatLines": []}),
+            play_files: None,
+            play_initial_disk: None,
+        }
+    }
+
+    pub(super) fn run(
+        &mut self,
+        project: &Project,
+        name: &str,
+        args: &Value,
+        cancel: &CancellationToken,
+    ) -> Result<Value, String> {
+        if cancel.is_cancelled() {
+            return Err("轮次已取消".into());
+        }
+        match name {
+            "read_file" => read_text(project, args, cancel),
+            "write_file" | "edit_file" | "delete_file" => {
+                self.change_file(project, name, args, cancel)
+            }
+            "list_files" => {
+                Ok(json!({"ok": true, "files": list_paths(project, args["prefix"].as_str())?}))
+            }
+            "search_files" => search(project, args, cancel),
+            "list_skills" => serde_json::to_value(skills_catalog()?).map_err(|e| e.to_string()),
+            "load_skill" | "load_skill_reference" => {
+                let id = string_arg(args, "skill_id")?;
+                let reference = args["reference_path"].as_str();
+                serde_json::to_value(load_skill_doc(id, reference)?).map_err(|e| e.to_string())
+            }
+            "ygg_play_init_sandbox"
+            | "ygg_play_init_card"
+            | "ygg_play_context"
+            | "ygg_play_status"
+            | "ygg_play_bookkeeper_prompt"
+            | "ygg_play_commit"
+            | "ygg_play_rollback"
+            | "ygg_play_export" => self.run_play(project, name, args, cancel),
+            _ => self.run_engine(project, name, args, cancel),
+        }
+    }
+
+    fn apply(
+        &mut self,
+        project: &Project,
+        changes: BTreeMap<String, Option<Vec<u8>>>,
+        cancel: &CancellationToken,
+    ) -> Result<(), String> {
+        if cancel.is_cancelled() {
+            return Err("轮次已取消".into());
+        }
+        self.snapshot.apply(project, changes)
+    }
+
+    fn change_file(
+        &mut self,
+        project: &Project,
+        tool: &str,
+        args: &Value,
+        cancel: &CancellationToken,
+    ) -> Result<Value, String> {
+        let (path, target) = project.resolve(string_arg(args, "path")?)?;
+        let next = match tool {
+            "write_file" => Some(string_arg(args, "content")?.as_bytes().to_vec()),
+            "edit_file" => {
+                let before = fs::read_to_string(&target)
+                    .map_err(|e| format!("无法读取 UTF-8 文件 {path}：{e}"))?;
+                let old = string_arg(args, "old_text")?;
+                if old.is_empty() {
+                    return Err("待替换文本不能为空".into());
+                }
+                let start = before.find(old).ok_or("找不到待替换文本")?;
+                let next_char = start + before[start..].chars().next().map_or(0, char::len_utf8);
+                if before[next_char..].contains(old) {
+                    return Err("待替换文本出现多处，需缩小匹配范围".into());
+                }
+                Some(
+                    before
+                        .replacen(old, string_arg(args, "new_text")?, 1)
+                        .into_bytes(),
+                )
+            }
+            "delete_file" => {
+                if !target.is_file() {
+                    return Err(format!("没有可删除的文件：{path}"));
+                }
+                None
+            }
+            _ => unreachable!(),
+        };
+        self.apply(project, [(path.clone(), next)].into(), cancel)?;
+        Ok(json!({"ok": true, "path": path}))
+    }
+
+    fn run_engine(
+        &mut self,
+        project: &Project,
+        name: &str,
+        args: &Value,
+        cancel: &CancellationToken,
+    ) -> Result<Value, String> {
+        let files = project_text_files(project, cancel)?;
+        let files_json = serde_json::to_string(&files).map_err(|e| e.to_string())?;
+        let mut options = args["options"].as_object().cloned().unwrap_or_default();
+        let dry = args["dry_run"].as_bool().unwrap_or(true);
+        let chapter = || string_arg(args, "chapter_path").map(str::to_owned);
+        if matches!(name, "ygg_format" | "ygg_migrate" | "ygg_novel_sync_apply") {
+            options.insert("dryRun".into(), json!(dry));
+        }
+        let opts = Value::Object(options.clone()).to_string();
+        let raw = match name {
+            "ygg_check" => engine::check_worldbook(files_json),
+            "ygg_status" => engine::inspect_project_status(files_json, opts),
+            "ygg_context" => engine::ide_preview_context(files_json, opts),
+            "ygg_what_if" => engine::ide_run_what_if(files_json, opts),
+            "ygg_tree" => engine::export_event_tree_md(files_json, opts),
+            "ygg_format" => engine::ide_format_worldbook(files_json, opts),
+            "ygg_migrate" => engine::ide_migrate_profiles(files_json, opts),
+            "ygg_novel_list" => engine::novel_scan_tree(files_json),
+            "ygg_novel_context" => engine::novel_build_context_core(files_json, chapter()?, opts),
+            "ygg_novel_check" => engine::novel_check_consistency_core(
+                files_json,
+                args["chapter_path"].as_str().unwrap_or("").into(),
+            ),
+            "ygg_novel_review_prompt" => engine::novel_build_review_prompt_core(
+                files_json,
+                chapter()?,
+                args["fast_check"].to_string(),
+            ),
+            "ygg_novel_sync_prompt" => {
+                engine::novel_build_sync_prompt_core(files_json, chapter()?, opts)
+            }
+            "ygg_novel_sync_apply" => {
+                if let Some(path) = args["chapter_path"].as_str() {
+                    options.insert("chapterPath".into(), json!(path));
+                }
+                engine::novel_apply_sync_proposal_core(
+                    files_json,
+                    args["proposal"].to_string(),
+                    json!(options).to_string(),
+                )
+            }
+            "ygg_novel_export" => {
+                for key in ["format", "scope"] {
+                    if let Some(value) = args.get(key) {
+                        options.insert(key.into(), value.clone());
+                    }
+                }
+                engine::novel_export_core(files_json, json!(options).to_string())
+            }
+            "ygg_pack" | "ygg_pack_preview" => {
+                let shell: Value = serde_json::from_str(engine::blank_card_shell_json()?)
+                    .map_err(|_| "内置卡壳 JSON 无效")?;
+                let cover = project.resolve("外观/封面.png")?.1;
+                let bytes = if cover.is_file() {
+                    fs::read(cover).map_err(|e| format!("无法读取封面：{e}"))?
+                } else {
+                    generate_default_cover_png(240, 320)
+                };
+                engine::repack_card_png(json!({
+                    "baseCard": shell, "files": engine_files_subset(&files),
+                    "avatarPngBase64": STANDARD.encode(bytes), "isTemplateShell": true, "skipSampling": true
+                }).to_string())
+            }
+            _ => return Err("未知的引擎工具".into()),
+        }?;
+        let mut value = parse_engine(&raw)?;
+        if value["ok"] == false {
+            return Ok(value);
+        }
+        match name {
+            "ygg_format" | "ygg_migrate" if !dry => {
+                let changes = patch(&value, "updatedFiles")?;
+                self.apply(project, changes, cancel)?;
+                value["applied"] = json!(true);
+            }
+            "ygg_novel_sync_apply" if !dry => {
+                let mut changes = patch(&value, "writtenFiles")?;
+                if let (Some(path), Some(text)) = (
+                    value["updatedChapterPath"].as_str(),
+                    value["updatedChapterMarkdown"].as_str(),
+                ) {
+                    let path = if path.starts_with("小说/") {
+                        path.into()
+                    } else {
+                        format!("小说/{path}")
+                    };
+                    changes.insert(path, Some(text.as_bytes().to_vec()));
+                }
+                self.apply(project, changes, cancel)?;
+            }
+            "ygg_novel_export" => {
+                if let Some(path) = args["output_path"].as_str() {
+                    let format = value["format"].as_str().ok_or("小说导出缺少格式")?;
+                    let path = export_path(path, format, true)?;
+                    let bytes = if format == "epub" {
+                        epub_bytes(&value["entries"])?
+                    } else {
+                        string_arg(&value, "content")?.as_bytes().to_vec()
+                    };
+                    let size = bytes.len();
+                    self.apply(project, [(path.clone(), Some(bytes))].into(), cancel)?;
+                    value["output_path"] = json!(path);
+                    value["bytes"] = json!(size);
+                }
+            }
+            "ygg_pack" | "ygg_pack_preview" => {
+                let fields = value.as_object_mut().ok_or("打包结果无效")?;
+                let png = fields.remove("pngBase64").ok_or("打包结果缺少 PNG")?;
+                // 大型卡壳与 PNG 留在本地，向模型返回校验摘要。
+                let manifest = fields.remove("manifest").unwrap_or(Value::Null);
+                let bytes = STANDARD
+                    .decode(png.as_str().ok_or("打包 PNG 类型无效")?)
+                    .map_err(|_| "打包 PNG 编码无效")?;
+                let size = bytes.len();
+                value = json!({"ok": true, "bytes": size, "worldbook_hash": manifest["世界书哈希"],
+                    "program_fingerprint": manifest["程序指纹"], "warnings": fields.remove("warnings")});
+                if name == "ygg_pack" {
+                    if let Some(path) = args["output_path"].as_str() {
+                        let path = export_path(path, "png", false)?;
+                        self.apply(project, [(path.clone(), Some(bytes))].into(), cancel)?;
+                        value["output_path"] = json!(path);
+                    }
+                }
+            }
+            _ => {}
+        }
+        Ok(value)
+    }
+
+    fn run_play(
+        &mut self,
+        project: &Project,
+        name: &str,
+        args: &Value,
+        cancel: &CancellationToken,
+    ) -> Result<Value, String> {
+        let disk = engine_files_subset(&project_text_files(project, cancel)?);
+        let mut payload = self.play.clone();
+        let mut base = self.play_files.clone().unwrap_or_else(|| disk.clone());
+        // 项目文件在游玩工具之间被正常编辑时，合并新的磁盘文件。
+        if let Some(previous) = &self.play_initial_disk {
+            for (key, text) in &disk {
+                if previous.get(key) != Some(text) {
+                    base.insert(key.clone(), text.clone());
+                }
+            }
+            for key in previous.keys().filter(|k| !disk.contains_key(*k)) {
+                base.remove(key);
+            }
+        }
+        if let Some(user) = args["payload"].as_object() {
+            if user.contains_key("files") {
+                return Err("游玩文件仅从当前项目读取".into());
+            }
+            for (key, value) in user {
+                payload[key] = value.clone();
+            }
+        }
+        payload["files"] = json!(base);
+        payload["nowIso"] = json!(now_iso_utc());
+        let raw_payload = payload.to_string();
+        let options = args["options"].as_object().cloned().unwrap_or_default();
+        let raw = match name {
+            "ygg_play_init_sandbox" => engine::play_init_sandbox(json!(options).to_string()),
+            "ygg_play_init_card" => {
+                engine::play_init_card(json!(disk).to_string(), json!(options).to_string())
+            }
+            "ygg_play_context" => engine::play_build_context(raw_payload),
+            "ygg_play_status" => engine::play_status(raw_payload),
+            "ygg_play_bookkeeper_prompt" => engine::play_build_bookkeeper_prompt(raw_payload),
+            "ygg_play_commit" => engine::play_commit_turn(raw_payload),
+            "ygg_play_rollback" => engine::play_rollback(raw_payload),
+            "ygg_play_export" => engine::play_export_to_canon(raw_payload),
+            _ => unreachable!(),
+        }?;
+        let mut value = parse_engine(&raw)?;
+        if value["ok"] == false {
+            return Ok(value);
+        }
+        if let Some(files) = value.as_object_mut().and_then(|v| v.remove("files")) {
+            let files: TextFiles =
+                serde_json::from_value(files).map_err(|_| "游玩引擎文件表无效")?;
+            let dry = args["dry_run"]
+                .as_bool()
+                .unwrap_or(!matches!(name, "ygg_play_commit" | "ygg_play_rollback"));
+            let write = !dry;
+            if write {
+                let before = if name == "ygg_play_init_sandbox" {
+                    TextFiles::new()
+                } else {
+                    disk.clone()
+                };
+                let changes = file_diff(&before, &files);
+                self.apply(project, changes, cancel)?;
+            }
+            if name != "ygg_play_export" && (write || name.starts_with("ygg_play_init_")) {
+                self.play_files = Some(files.clone());
+                self.play_initial_disk = Some(if write {
+                    engine_files_subset(&project_text_files(project, cancel)?)
+                } else {
+                    disk
+                });
+            }
+            value["file_paths"] = json!(files.keys().collect::<Vec<_>>());
+            value["dry_run"] = json!(!write);
+        }
+        if value["session"].is_object()
+            && name != "ygg_play_export"
+            && (value["dry_run"] == false || name.starts_with("ygg_play_init_"))
+        {
+            let play = self.play.as_object_mut().expect("play state is an object");
+            play.insert("session".into(), value["session"].clone());
+            play.insert("state".into(), value["state"].clone());
+            match name {
+                "ygg_play_init_card" | "ygg_play_init_sandbox" => {
+                    play.insert("floors".into(), json!([value["floorRecord"].clone()]));
+                    play.insert("chatLines".into(), value["chatLines"].clone());
+                }
+                "ygg_play_commit" => {
+                    if let Some(floors) = play.get_mut("floors").and_then(Value::as_array_mut) {
+                        floors.push(value["floorRecord"].clone());
+                    }
+                    if let (Some(chat), Some(lines)) = (
+                        play.get_mut("chatLines").and_then(Value::as_array_mut),
+                        value["chatLines"].as_array(),
+                    ) {
+                        chat.extend(lines.iter().cloned());
+                    }
+                }
+                "ygg_play_rollback" => {
+                    let floor = value["session"]["currentFloor"].as_u64().unwrap_or(0);
+                    if let Some(floors) = play.get_mut("floors").and_then(Value::as_array_mut) {
+                        floors.retain(|entry| entry["floor"].as_u64().is_some_and(|n| n <= floor));
+                    }
+                    play.insert("chatLines".into(), value["chatLines"].clone());
+                }
+                _ => {}
+            }
+        }
+        Ok(value)
+    }
+}
+
+fn children(project: &Project, relative: &str, out: &mut Vec<String>) -> Result<(), String> {
+    let path = project.root.join(relative);
+    let entries = match fs::read_dir(path) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(format!("无法列出目录 {relative}：{e}")),
+    };
+    for entry in entries {
+        let entry = entry.map_err(|e| format!("无法读取目录项：{e}"))?;
+        let kind = entry
+            .file_type()
+            .map_err(|e| format!("无法检查目录项：{e}"))?;
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else { continue };
+        if name.starts_with('.') && name != ".gitkeep" {
+            continue;
+        }
+        let item = format!("{relative}/{name}");
+        if kind.is_symlink() || project.resolve(&item).is_err() {
+            continue;
+        }
+        if kind.is_dir() {
+            children(project, &item, out)?;
+        } else if kind.is_file() {
+            out.push(item);
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn list_paths(project: &Project, prefix: Option<&str>) -> Result<Vec<String>, String> {
+    let prefix = prefix
+        .filter(|p| !p.is_empty())
+        .map(|p| validate_rel_path(p.trim_end_matches('/')))
+        .transpose()?;
+    if let Some(prefix) = &prefix {
+        if !DIRECTORIES.contains(&prefix.as_str()) {
+            project.resolve(prefix)?;
+        }
+    }
+    let mut out = Vec::new();
+    for dir in DIRECTORIES {
+        if project.resolve(&format!("{dir}/.gitkeep")).is_ok() && project.root.join(dir).is_dir() {
+            children(project, dir, &mut out)?;
+        }
+    }
+    for file in TOP_LEVEL_FILES {
+        if project.resolve(file).is_ok_and(|(_, path)| path.is_file()) {
+            out.push((*file).into());
+        }
+    }
+    if let Some(prefix) = prefix {
+        let segment = format!("{prefix}/");
+        out.retain(|path| path == &prefix || path.starts_with(&segment));
+    }
+    out.sort();
+    Ok(out)
+}
+
+fn read_text(project: &Project, args: &Value, cancel: &CancellationToken) -> Result<Value, String> {
+    let (path, file) = project.resolve(string_arg(args, "path")?)?;
+    let start = usize_arg(args, "start_line", 1);
+    let end = usize_arg(args, "end_line", usize::MAX);
+    if end < start {
+        return Err("行范围无效".into());
+    }
+    let mut reader = BufReader::new(open_regular(&file, &path)?);
+    let mut content = String::new();
+    let mut line = String::new();
+    let mut last = start.saturating_sub(1);
+    let mut truncated = false;
+    for number in 1..=end {
+        if cancel.is_cancelled() {
+            return Err("轮次已取消".into());
+        }
+        line.clear();
+        if reader
+            .read_line(&mut line)
+            .map_err(|e| format!("无法读取 UTF-8 文件 {path}：{e}"))?
+            == 0
+        {
+            break;
+        }
+        if number < start {
+            continue;
+        }
+        last = number;
+        let remaining = MAX_TOOL_OUTPUT - content.len();
+        content.push_str(truncate(&line, remaining));
+        if line.len() > remaining {
+            truncated = true;
+            break;
+        }
+    }
+    Ok(
+        json!({"ok": true, "path":path, "start_line":start, "end_line":last, "content":content, "truncated":truncated}),
+    )
+}
+
+fn open_regular(path: &Path, label: &str) -> Result<fs::File, String> {
+    if !path.is_file() {
+        return Err(format!("目标不是普通文件或不存在：{label}"));
+    }
+    fs::File::open(path).map_err(|e| format!("无法打开 {label}：{e}"))
+}
+
+fn search(project: &Project, args: &Value, cancel: &CancellationToken) -> Result<Value, String> {
+    let query = string_arg(args, "query")?;
+    if query.is_empty() || query.len() > 512 {
+        return Err("检索词长度须在 1 到 512 字节之间".into());
+    }
+    let regex = args["regex"] == true;
+    let limit = usize_arg(args, "limit", 50).min(MAX_SEARCH_MATCHES);
+    let mut matches = Vec::new();
+    if regex {
+        engine::search_text_lines("[]".into(), query.into())?;
+    }
+    for path in list_paths(project, args["prefix"].as_str())? {
+        if cancel.is_cancelled() {
+            return Err("轮次已取消".into());
+        }
+        let (_, file) = project.resolve(&path)?;
+        let Ok(text) = fs::read_to_string(file) else {
+            continue;
+        };
+        let lines: Vec<_> = text.lines().collect();
+        let indices = if regex {
+            let raw = engine::search_text_lines(json!(lines).to_string(), query.into())?;
+            serde_json::from_str::<Vec<usize>>(&raw).map_err(|_| "正则检索结果无效")?
+        } else {
+            lines
+                .iter()
+                .enumerate()
+                .filter_map(|(i, line)| line.contains(query).then_some(i + 1))
+                .collect()
+        };
+        for number in indices {
+            matches.push(
+                json!({"path": path, "line": number, "text": truncate(lines[number - 1], 800)}),
+            );
+            if matches.len() == limit {
+                return Ok(json!({"ok": true, "matches": matches, "limit_reached": true}));
+            }
+        }
+    }
+    Ok(json!({"ok": true, "matches": matches, "limit_reached": false}))
+}
+
+fn project_text_files(project: &Project, cancel: &CancellationToken) -> Result<TextFiles, String> {
+    let mut files = TextFiles::new();
+    let mut bytes = 0;
+    for path in list_paths(project, None)? {
+        if cancel.is_cancelled() {
+            return Err("轮次已取消".into());
+        }
+        let (_, file) = project.resolve(&path)?;
+        let metadata = fs::metadata(&file).map_err(|e| format!("无法检查引擎文件 {path}：{e}"))?;
+        if metadata.len() > (MAX_PROJECT_TEXT - bytes) as u64 {
+            return Err("项目引擎输入超过大小上限".into());
+        }
+        match fs::read_to_string(file) {
+            Ok(content) => {
+                bytes += content.len();
+                if bytes > MAX_PROJECT_TEXT {
+                    return Err("项目引擎输入超过大小上限".into());
+                }
+                files.insert(path, content);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::InvalidData => {}
+            Err(e) => return Err(format!("无法读取引擎文件 {path}：{e}")),
+        }
+    }
+    Ok(files)
+}
+
+fn parse_engine(raw: &str) -> Result<Value, String> {
+    serde_json::from_str(raw).map_err(|_| "引擎返回的 JSON 无效".into())
+}
+
+fn patch(value: &Value, writes: &str) -> Result<BTreeMap<String, Option<Vec<u8>>>, String> {
+    let mut changes = BTreeMap::new();
+    for path in value["deletedFiles"].as_array().into_iter().flatten() {
+        changes.insert(path.as_str().ok_or("引擎删除路径类型无效")?.into(), None);
+    }
+    for (path, text) in value[writes].as_object().into_iter().flatten() {
+        changes.insert(
+            path.clone(),
+            Some(
+                text.as_str()
+                    .ok_or("引擎写入内容类型无效")?
+                    .as_bytes()
+                    .to_vec(),
+            ),
+        );
+    }
+    Ok(changes)
+}
+
+fn file_diff(before: &TextFiles, after: &TextFiles) -> BTreeMap<String, Option<Vec<u8>>> {
+    let delete = before
+        .keys()
+        .filter(|p| !after.contains_key(*p))
+        .map(|p| (p.clone(), None));
+    let write = after
+        .iter()
+        .filter(|(p, text)| before.get(*p) != Some(*text))
+        .map(|(p, text)| (p.clone(), Some(text.as_bytes().to_vec())));
+    delete.chain(write).collect()
+}
+
+fn export_path(raw: &str, format: &str, allow_novel: bool) -> Result<String, String> {
+    let path = ensure_managed_rel_path(raw, true)?;
+    let allowed =
+        path.starts_with("作者资料/导出/") || (allow_novel && path.starts_with("小说/导出/"));
+    if !allowed || Path::new(&path).extension().and_then(|s| s.to_str()) != Some(format) {
+        return Err(format!("请使用受管导出目录下的 .{format} 文件路径"));
+    }
+    Ok(path)
+}
+
+#[derive(Deserialize)]
+struct EpubEntry {
+    name: String,
+    content: String,
+    #[serde(default)]
+    store: bool,
+}
+
+fn epub_bytes(entries: &Value) -> Result<Vec<u8>, String> {
+    let entries: Vec<EpubEntry> =
+        serde_json::from_value(entries.clone()).map_err(|_| "EPUB 文档条目无效")?;
+    if !entries
+        .first()
+        .is_some_and(|e| e.name == "mimetype" && e.content == "application/epub+zip" && e.store)
+    {
+        return Err("EPUB 首条须为未压缩的 mimetype".into());
+    }
+    let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
+    for entry in entries {
+        let method = if entry.store {
+            CompressionMethod::Stored
+        } else {
+            CompressionMethod::Deflated
+        };
+        zip.start_file(
+            entry.name,
+            SimpleFileOptions::default().compression_method(method),
+        )
+        .map_err(|e| format!("无法写入 EPUB 条目：{e}"))?;
+        zip.write_all(entry.content.as_bytes())
+            .map_err(|e| format!("无法写入 EPUB：{e}"))?;
+    }
+    zip.finish()
+        .map(Cursor::into_inner)
+        .map_err(|e| format!("无法完成 EPUB：{e}"))
+}

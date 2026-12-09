@@ -1,6 +1,7 @@
 use std::io::Read;
 use std::sync::{mpsc, OnceLock};
 use std::thread;
+use std::time::{Duration, Instant};
 
 use flate2::read::GzDecoder;
 use rquickjs::{CatchResultExt, Context, Function, Runtime};
@@ -155,7 +156,14 @@ fn spawn_worker() -> Result<EngineHandle, String> {
                         args,
                         reply,
                     } => {
+                        // 给用户可控的正则单独设限，避免阻塞共享引擎线程。
+                        let timed = method == "searchTextLines";
+                        if timed {
+                            let deadline = Instant::now() + Duration::from_secs(2);
+                            runtime.set_interrupt_handler(Some(Box::new(move || Instant::now() >= deadline)));
+                        }
                         let res = run_js_invoke(&context, &method, &args);
+                        if timed { runtime.set_interrupt_handler(None); }
                         let _ = reply.send(res);
                     }
                 }
@@ -242,6 +250,81 @@ fn invoke(method: &str, args: Vec<String>) -> Result<String, String> {
     reply_rx
         .recv()
         .map_err(|e| format!("接收引擎调用响应失败：{e}"))?
+}
+
+pub fn inspect_project_status(files_json: String, options_json: String) -> Result<String, String> {
+    invoke("inspectProjectStatus", vec![files_json, options_json])
+}
+
+pub fn export_event_tree_md(files_json: String, options_json: String) -> Result<String, String> {
+    invoke("exportEventTreeMd", vec![files_json, options_json])
+}
+
+pub fn novel_scan_tree(files_json: String) -> Result<String, String> {
+    invoke("novelScanTree", vec![files_json])
+}
+
+pub fn novel_build_context_core(
+    files_json: String,
+    chapter_path: String,
+    options_json: String,
+) -> Result<String, String> {
+    invoke(
+        "novelBuildContextCore",
+        vec![files_json, chapter_path, options_json],
+    )
+}
+
+pub fn novel_check_consistency_core(
+    files_json: String,
+    chapter_path: String,
+) -> Result<String, String> {
+    invoke("novelCheckConsistencyCore", vec![files_json, chapter_path])
+}
+
+pub fn novel_build_review_prompt_core(
+    files_json: String,
+    chapter_path: String,
+    fast_check_json: String,
+) -> Result<String, String> {
+    invoke(
+        "novelBuildReviewPromptCore",
+        vec![files_json, chapter_path, fast_check_json],
+    )
+}
+
+pub fn novel_build_sync_prompt_core(
+    files_json: String,
+    chapter_path: String,
+    options_json: String,
+) -> Result<String, String> {
+    invoke(
+        "novelBuildSyncPromptCore",
+        vec![files_json, chapter_path, options_json],
+    )
+}
+
+pub fn novel_apply_sync_proposal_core(
+    files_json: String,
+    proposal_json: String,
+    options_json: String,
+) -> Result<String, String> {
+    invoke(
+        "novelApplySyncProposalCore",
+        vec![files_json, proposal_json, options_json],
+    )
+}
+
+pub fn novel_export_core(files_json: String, options_json: String) -> Result<String, String> {
+    invoke("novelExportCore", vec![files_json, options_json])
+}
+
+pub fn play_status(payload_json: String) -> Result<String, String> {
+    invoke("playStatus", vec![payload_json])
+}
+
+pub fn search_text_lines(lines_json: String, pattern: String) -> Result<String, String> {
+    invoke("searchTextLines", vec![lines_json, pattern])
 }
 
 pub fn check_worldbook(files_json: String) -> Result<String, String> {

@@ -3,6 +3,10 @@
 
 // ignore_for_file: invalid_use_of_internal_member, unused_import, unnecessary_import
 
+import 'api/agent.dart';
+import 'api/agent/protocol.dart';
+import 'api/agent/skills.dart';
+import 'api/agent/snapshot.dart';
 import 'engine.dart';
 import 'frb_generated.dart';
 import 'llm.dart';
@@ -787,3 +791,38 @@ Future<void> terminalResize({
 
 Future<bool> terminalKill({required String sessionId}) =>
     RustLib.instance.api.crateApiTerminalKill(sessionId: sessionId);
+
+Future<AgentSkillsCatalog> agentSkillsCatalog() =>
+    RustLib.instance.api.crateApiAgentSkillsCatalog();
+
+Future<AgentSkillDoc> agentLoadSkillDoc({
+  required String skillId,
+  String? referencePath,
+}) => RustLib.instance.api.crateApiAgentLoadSkillDoc(
+  skillId: skillId,
+  referencePath: referencePath,
+);
+
+Stream<AgentStreamEvent> agentRunTurn({required AgentRunRequest request}) =>
+    RustLib.instance.api.crateApiAgentRunTurn(request: request);
+
+Future<bool> agentCancelRun({required String runId}) =>
+    RustLib.instance.api.crateApiAgentCancelRun(runId: runId);
+
+Future<List<AgentTurnChangeSummary>> agentListTurnSnapshots({
+  required String appDataDir,
+  required AgentProjectTarget target,
+}) => RustLib.instance.api.crateApiAgentListTurnSnapshots(
+  appDataDir: appDataDir,
+  target: target,
+);
+
+Future<AgentRollbackResult> agentRollbackTurn({
+  required String appDataDir,
+  required AgentProjectTarget target,
+  required String snapshotId,
+}) => RustLib.instance.api.crateApiAgentRollbackTurn(
+  appDataDir: appDataDir,
+  target: target,
+  snapshotId: snapshotId,
+);

@@ -1,8 +1,8 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fmt;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use futures_util::StreamExt;
 use reqwest::header::{HeaderMap, HeaderName, HeaderValue, ACCEPT, AUTHORIZATION, CONTENT_TYPE};
@@ -38,11 +38,23 @@ pub struct LlmStreamRequest {
     pub extra_headers: Vec<(String, String)>,
 }
 
+fn redact_key(text: &str, api_key: &str) -> String {
+    let key = api_key.trim();
+    if key.is_empty() {
+        text.to_owned()
+    } else {
+        text.replace(key, "<redacted>")
+    }
+}
+
 impl fmt::Debug for LlmStreamRequest {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("LlmStreamRequest")
-            .field("request_id", &self.request_id)
-            .field("endpoint_url", &self.endpoint_url)
+            .field("request_id", &redact_key(&self.request_id, &self.api_key))
+            .field(
+                "endpoint_url",
+                &redact_key(&self.endpoint_url, &self.api_key),
+            )
             .field(
                 "api_key",
                 &if self.api_key.is_empty() {
@@ -51,12 +63,18 @@ impl fmt::Debug for LlmStreamRequest {
                     "<redacted>"
                 },
             )
-            .field("model", &self.model)
+            .field("model", &redact_key(&self.model, &self.api_key))
             .field("messages_len", &self.messages.len())
             .field("temperature", &self.temperature)
             .field("max_tokens", &self.max_tokens)
             .field("response_mode", &self.response_mode)
-            .field("json_schema_name", &self.json_schema_name)
+            .field(
+                "json_schema_name",
+                &self
+                    .json_schema_name
+                    .as_deref()
+                    .map(|name| redact_key(name, &self.api_key)),
+            )
             .field("has_json_schema", &self.json_schema_json.is_some())
             .field("extra_headers_len", &self.extra_headers.len())
             .finish()
@@ -111,13 +129,13 @@ fn shared_http_client() -> Result<&'static reqwest::Client, String> {
     }
 }
 
-struct ActiveRequestGuard {
+pub(crate) struct ActiveRequestGuard {
     request_id: String,
     instance_id: u64,
 }
 
 impl ActiveRequestGuard {
-    fn register(request_id: &str) -> Result<(Self, CancellationToken), String> {
+    pub(crate) fn register(request_id: &str) -> Result<(Self, CancellationToken), String> {
         let instance_id = NEXT_INSTANCE_ID.fetch_add(1, Ordering::Relaxed);
         let cancel_token = CancellationToken::new();
         {
@@ -447,6 +465,22 @@ pub async fn stream_chat_completion<F>(req: LlmStreamRequest, mut on_event: F) -
 where
     F: FnMut(LlmStreamEvent) -> Result<(), String>,
 {
+    let key = req.api_key.clone();
+    stream_chat_completion_inner(req, |mut event| {
+        event.error = event.error.map(|message| redact_key(&message, &key));
+        on_event(event)
+    })
+    .await
+    .map_err(|message| redact_key(&message, &key))
+}
+
+async fn stream_chat_completion_inner<F>(
+    req: LlmStreamRequest,
+    mut on_event: F,
+) -> Result<(), String>
+where
+    F: FnMut(LlmStreamEvent) -> Result<(), String>,
+{
     if req.request_id.trim().is_empty() {
         return Err("LLM 请求缺少 request_id".to_string());
     }
@@ -601,6 +635,183 @@ where
     }
 }
 
+#[derive(Default, Serialize)]
+pub(crate) struct FunctionCall {
+    pub id: String,
+    #[serde(rename = "type")]
+    kind: &'static str,
+    pub function: FunctionArguments,
+}
+
+#[derive(Default, Serialize)]
+pub(crate) struct FunctionArguments {
+    pub name: String,
+    pub arguments: String,
+}
+
+#[derive(Default)]
+pub(crate) struct StreamingChatResponse {
+    pub content: String,
+    pub calls: BTreeMap<u32, FunctionCall>,
+}
+
+pub(crate) enum ChatStreamError {
+    Cancelled,
+    ToolsUnsupported(u16),
+    Failed(String),
+}
+
+const MAX_STREAM_BYTES: usize = 4 * 1024 * 1024;
+
+fn unsupported_tools(body: &str) -> bool {
+    let body = body.to_ascii_lowercase();
+    let tool_parameter = body.contains("tools")
+        || body.contains("tool_choice")
+        || body.contains("function calling")
+        || body.contains("tool calling");
+    let unsupported = [
+        "support",
+        "unknown",
+        "unrecognized",
+        "unsupported",
+        "not allowed",
+        "unexpected",
+        "extra inputs",
+        "invalid parameter",
+        "not available",
+        "not permitted",
+        "not implemented",
+        "不支持",
+    ]
+    .iter()
+    .any(|keyword| body.contains(keyword));
+    tool_parameter && unsupported
+}
+
+impl StreamingChatResponse {
+    fn accept_frame(
+        &mut self,
+        frame: ParsedSseFrame,
+        on_delta: &mut impl FnMut(&str),
+    ) -> Result<bool, ChatStreamError> {
+        if frame.data.trim() == "[DONE]" {
+            return Ok(true);
+        }
+        let data: Value = serde_json::from_str(frame.data.trim())
+            .map_err(|_| ChatStreamError::Failed("模型返回了无效的 SSE JSON".into()))?;
+        if frame.event.as_deref() == Some("error") || data.get("error").is_some() {
+            return Err(ChatStreamError::Failed("模型返回了 SSE 错误".into()));
+        }
+        let delta = &data["choices"][0]["delta"];
+        if let Some(text) = delta["content"].as_str() {
+            self.content.push_str(text);
+            on_delta(text);
+        }
+        for call in delta["tool_calls"].as_array().into_iter().flatten() {
+            let index = call["index"]
+                .as_u64()
+                .and_then(|v| u32::try_from(v).ok())
+                .filter(|index| *index < 64)
+                .ok_or_else(|| ChatStreamError::Failed("模型返回了无效的工具调用索引".into()))?;
+            let pending = self.calls.entry(index).or_default();
+            pending.kind = "function";
+            pending.id.push_str(call["id"].as_str().unwrap_or_default());
+            pending
+                .function
+                .name
+                .push_str(call["function"]["name"].as_str().unwrap_or_default());
+            pending
+                .function
+                .arguments
+                .push_str(call["function"]["arguments"].as_str().unwrap_or_default());
+        }
+        Ok(false)
+    }
+}
+
+pub(crate) async fn stream_agent_chat(
+    request: &LlmStreamRequest,
+    body: Value,
+    cancel: &CancellationToken,
+    mut on_delta: impl FnMut(&str),
+) -> Result<StreamingChatResponse, ChatStreamError> {
+    let endpoint = normalize_chat_endpoint(&request.endpoint_url);
+    if endpoint.is_empty() || request.model.trim().is_empty() {
+        return Err(ChatStreamError::Failed("请填写模型和 API Base URL".into()));
+    }
+    let has_tools = body.get("tools").is_some();
+    let client = shared_http_client().map_err(ChatStreamError::Failed)?;
+    let mut http = client
+        .post(endpoint)
+        .timeout(Duration::from_secs(120))
+        .header(ACCEPT, "text/event-stream")
+        .json(&body);
+    if !request.api_key.trim().is_empty() {
+        http = http.bearer_auth(request.api_key.trim());
+    }
+    let response = tokio::select! {
+        biased;
+        _ = cancel.cancelled() => return Err(ChatStreamError::Cancelled),
+        response = http.send() => response.map_err(|e| {
+            let kind = if e.is_timeout() { "超时" } else if e.is_connect() { "连接失败" } else { "请求失败" };
+            ChatStreamError::Failed(format!("模型 HTTP {kind}"))
+        })?,
+    };
+    let status = response.status();
+    let mut bytes = response.bytes_stream();
+    if !status.is_success() {
+        if has_tools && matches!(status.as_u16(), 400 | 404 | 422) {
+            let mut detail = Vec::new();
+            while detail.len() < 16 * 1024 {
+                let chunk = tokio::select! {
+                    biased;
+                    _ = cancel.cancelled() => return Err(ChatStreamError::Cancelled),
+                    chunk = bytes.next() => chunk,
+                };
+                let Some(Ok(chunk)) = chunk else { break };
+                let take = (16 * 1024 - detail.len()).min(chunk.len());
+                detail.extend_from_slice(&chunk[..take]);
+            }
+            if unsupported_tools(&String::from_utf8_lossy(&detail)) {
+                return Err(ChatStreamError::ToolsUnsupported(status.as_u16()));
+            }
+        }
+        return Err(ChatStreamError::Failed(format!(
+            "模型 HTTP {}",
+            status.as_u16()
+        )));
+    }
+
+    let mut parser = SseParser::default();
+    let mut response = StreamingChatResponse::default();
+    let mut total = 0;
+    loop {
+        let chunk = tokio::select! {
+            biased;
+            _ = cancel.cancelled() => return Err(ChatStreamError::Cancelled),
+            chunk = bytes.next() => chunk,
+        };
+        let Some(chunk) = chunk else {
+            for frame in parser.flush() {
+                if response.accept_frame(frame, &mut on_delta)? {
+                    break;
+                }
+            }
+            return Ok(response);
+        };
+        let chunk = chunk.map_err(|_| ChatStreamError::Failed("读取模型 SSE 流失败".into()))?;
+        total += chunk.len();
+        if total > MAX_STREAM_BYTES {
+            return Err(ChatStreamError::Failed("模型流式响应超过大小上限".into()));
+        }
+        for frame in parser.push_bytes(&chunk) {
+            if response.accept_frame(frame, &mut on_delta)? {
+                return Ok(response);
+            }
+        }
+    }
+}
+
 /// 最小模型连通性测试：发送极短聊天请求并返回连通状态与耗时（严禁泄露 API Key）。
 pub async fn test_connection(
     endpoint_url: String,
@@ -646,6 +857,7 @@ pub async fn test_connection(
         extra_headers: vec![],
     };
 
+    let api_key = req.api_key.clone();
     let mut preview = String::new();
     match stream_chat_completion(req, |ev| {
         if ev.kind == LlmStreamEventKind::Delta {
@@ -658,7 +870,10 @@ pub async fn test_connection(
         Ok(()) => LlmConnectionTestResult {
             ok: true,
             elapsed_ms: started.elapsed().as_millis() as u64,
-            preview: preview.trim().chars().take(60).collect(),
+            preview: redact_key(preview.trim(), &api_key)
+                .chars()
+                .take(60)
+                .collect(),
             error: None,
         },
         Err(err) => LlmConnectionTestResult {

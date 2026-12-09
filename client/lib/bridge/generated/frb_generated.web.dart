@@ -7,6 +7,10 @@
 // ignore_for_file: argument_type_not_assignable
 
 import 'api.dart';
+import 'api/agent.dart';
+import 'api/agent/protocol.dart';
+import 'api/agent/skills.dart';
+import 'api/agent/snapshot.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'engine.dart';
@@ -30,6 +34,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AnyhowException dco_decode_AnyhowException(dynamic raw);
 
   @protected
+  RustStreamSink<AgentStreamEvent> dco_decode_StreamSink_agent_stream_event_Sse(
+    dynamic raw,
+  );
+
+  @protected
   RustStreamSink<LlmStreamEvent> dco_decode_StreamSink_llm_stream_event_Sse(
     dynamic raw,
   );
@@ -42,13 +51,66 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   String dco_decode_String(dynamic raw);
 
   @protected
+  AgentFileChange dco_decode_agent_file_change(dynamic raw);
+
+  @protected
+  AgentFileChangeKind dco_decode_agent_file_change_kind(dynamic raw);
+
+  @protected
+  AgentProjectTarget dco_decode_agent_project_target(dynamic raw);
+
+  @protected
+  AgentRollbackResult dco_decode_agent_rollback_result(dynamic raw);
+
+  @protected
+  AgentRunRequest dco_decode_agent_run_request(dynamic raw);
+
+  @protected
+  AgentSkillCategory dco_decode_agent_skill_category(dynamic raw);
+
+  @protected
+  AgentSkillDoc dco_decode_agent_skill_doc(dynamic raw);
+
+  @protected
+  AgentSkillSummary dco_decode_agent_skill_summary(dynamic raw);
+
+  @protected
+  AgentSkillsCatalog dco_decode_agent_skills_catalog(dynamic raw);
+
+  @protected
+  AgentStreamEvent dco_decode_agent_stream_event(dynamic raw);
+
+  @protected
+  AgentToolProtocol dco_decode_agent_tool_protocol(dynamic raw);
+
+  @protected
+  AgentTurnChangeSummary dco_decode_agent_turn_change_summary(dynamic raw);
+
+  @protected
   AppSettings dco_decode_app_settings(dynamic raw);
 
   @protected
   bool dco_decode_bool(dynamic raw);
 
   @protected
+  AgentProjectTarget dco_decode_box_autoadd_agent_project_target(dynamic raw);
+
+  @protected
+  AgentRunRequest dco_decode_box_autoadd_agent_run_request(dynamic raw);
+
+  @protected
+  AgentToolProtocol dco_decode_box_autoadd_agent_tool_protocol(dynamic raw);
+
+  @protected
+  AgentTurnChangeSummary dco_decode_box_autoadd_agent_turn_change_summary(
+    dynamic raw,
+  );
+
+  @protected
   AppSettings dco_decode_box_autoadd_app_settings(dynamic raw);
+
+  @protected
+  bool dco_decode_box_autoadd_bool(dynamic raw);
 
   @protected
   double dco_decode_box_autoadd_f_64(dynamic raw);
@@ -58,6 +120,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   LlmStreamRequest dco_decode_box_autoadd_llm_stream_request(dynamic raw);
+
+  @protected
+  ModelProfile dco_decode_box_autoadd_model_profile(dynamic raw);
 
   @protected
   int dco_decode_box_autoadd_u_32(dynamic raw);
@@ -76,6 +141,20 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<String> dco_decode_list_String(dynamic raw);
+
+  @protected
+  List<AgentFileChange> dco_decode_list_agent_file_change(dynamic raw);
+
+  @protected
+  List<AgentSkillCategory> dco_decode_list_agent_skill_category(dynamic raw);
+
+  @protected
+  List<AgentSkillSummary> dco_decode_list_agent_skill_summary(dynamic raw);
+
+  @protected
+  List<AgentTurnChangeSummary> dco_decode_list_agent_turn_change_summary(
+    dynamic raw,
+  );
 
   @protected
   List<LlmMessage> dco_decode_list_llm_message(dynamic raw);
@@ -126,10 +205,21 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   String? dco_decode_opt_String(dynamic raw);
 
   @protected
+  AgentToolProtocol? dco_decode_opt_box_autoadd_agent_tool_protocol(
+    dynamic raw,
+  );
+
+  @protected
+  bool? dco_decode_opt_box_autoadd_bool(dynamic raw);
+
+  @protected
   double? dco_decode_opt_box_autoadd_f_64(dynamic raw);
 
   @protected
   int? dco_decode_opt_box_autoadd_i_32(dynamic raw);
+
+  @protected
+  ModelProfile? dco_decode_opt_box_autoadd_model_profile(dynamic raw);
 
   @protected
   int? dco_decode_opt_box_autoadd_u_32(dynamic raw);
@@ -174,6 +264,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AnyhowException sse_decode_AnyhowException(SseDeserializer deserializer);
 
   @protected
+  RustStreamSink<AgentStreamEvent> sse_decode_StreamSink_agent_stream_event_Sse(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   RustStreamSink<LlmStreamEvent> sse_decode_StreamSink_llm_stream_event_Sse(
     SseDeserializer deserializer,
   );
@@ -186,13 +281,88 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   String sse_decode_String(SseDeserializer deserializer);
 
   @protected
+  AgentFileChange sse_decode_agent_file_change(SseDeserializer deserializer);
+
+  @protected
+  AgentFileChangeKind sse_decode_agent_file_change_kind(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  AgentProjectTarget sse_decode_agent_project_target(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  AgentRollbackResult sse_decode_agent_rollback_result(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  AgentRunRequest sse_decode_agent_run_request(SseDeserializer deserializer);
+
+  @protected
+  AgentSkillCategory sse_decode_agent_skill_category(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  AgentSkillDoc sse_decode_agent_skill_doc(SseDeserializer deserializer);
+
+  @protected
+  AgentSkillSummary sse_decode_agent_skill_summary(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  AgentSkillsCatalog sse_decode_agent_skills_catalog(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  AgentStreamEvent sse_decode_agent_stream_event(SseDeserializer deserializer);
+
+  @protected
+  AgentToolProtocol sse_decode_agent_tool_protocol(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  AgentTurnChangeSummary sse_decode_agent_turn_change_summary(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   AppSettings sse_decode_app_settings(SseDeserializer deserializer);
 
   @protected
   bool sse_decode_bool(SseDeserializer deserializer);
 
   @protected
+  AgentProjectTarget sse_decode_box_autoadd_agent_project_target(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  AgentRunRequest sse_decode_box_autoadd_agent_run_request(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  AgentToolProtocol sse_decode_box_autoadd_agent_tool_protocol(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  AgentTurnChangeSummary sse_decode_box_autoadd_agent_turn_change_summary(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   AppSettings sse_decode_box_autoadd_app_settings(SseDeserializer deserializer);
+
+  @protected
+  bool sse_decode_box_autoadd_bool(SseDeserializer deserializer);
 
   @protected
   double sse_decode_box_autoadd_f_64(SseDeserializer deserializer);
@@ -202,6 +372,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   LlmStreamRequest sse_decode_box_autoadd_llm_stream_request(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ModelProfile sse_decode_box_autoadd_model_profile(
     SseDeserializer deserializer,
   );
 
@@ -224,6 +399,26 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<String> sse_decode_list_String(SseDeserializer deserializer);
+
+  @protected
+  List<AgentFileChange> sse_decode_list_agent_file_change(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<AgentSkillCategory> sse_decode_list_agent_skill_category(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<AgentSkillSummary> sse_decode_list_agent_skill_summary(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<AgentTurnChangeSummary> sse_decode_list_agent_turn_change_summary(
+    SseDeserializer deserializer,
+  );
 
   @protected
   List<LlmMessage> sse_decode_list_llm_message(SseDeserializer deserializer);
@@ -286,10 +481,23 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   String? sse_decode_opt_String(SseDeserializer deserializer);
 
   @protected
+  AgentToolProtocol? sse_decode_opt_box_autoadd_agent_tool_protocol(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  bool? sse_decode_opt_box_autoadd_bool(SseDeserializer deserializer);
+
+  @protected
   double? sse_decode_opt_box_autoadd_f_64(SseDeserializer deserializer);
 
   @protected
   int? sse_decode_opt_box_autoadd_i_32(SseDeserializer deserializer);
+
+  @protected
+  ModelProfile? sse_decode_opt_box_autoadd_model_profile(
+    SseDeserializer deserializer,
+  );
 
   @protected
   int? sse_decode_opt_box_autoadd_u_32(SseDeserializer deserializer);
@@ -345,6 +553,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_StreamSink_agent_stream_event_Sse(
+    RustStreamSink<AgentStreamEvent> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_StreamSink_llm_stream_event_Sse(
     RustStreamSink<LlmStreamEvent> self,
     SseSerializer serializer,
@@ -360,16 +574,112 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_String(String self, SseSerializer serializer);
 
   @protected
+  void sse_encode_agent_file_change(
+    AgentFileChange self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_agent_file_change_kind(
+    AgentFileChangeKind self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_agent_project_target(
+    AgentProjectTarget self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_agent_rollback_result(
+    AgentRollbackResult self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_agent_run_request(
+    AgentRunRequest self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_agent_skill_category(
+    AgentSkillCategory self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_agent_skill_doc(AgentSkillDoc self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_agent_skill_summary(
+    AgentSkillSummary self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_agent_skills_catalog(
+    AgentSkillsCatalog self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_agent_stream_event(
+    AgentStreamEvent self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_agent_tool_protocol(
+    AgentToolProtocol self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_agent_turn_change_summary(
+    AgentTurnChangeSummary self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_app_settings(AppSettings self, SseSerializer serializer);
 
   @protected
   void sse_encode_bool(bool self, SseSerializer serializer);
 
   @protected
+  void sse_encode_box_autoadd_agent_project_target(
+    AgentProjectTarget self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_agent_run_request(
+    AgentRunRequest self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_agent_tool_protocol(
+    AgentToolProtocol self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_agent_turn_change_summary(
+    AgentTurnChangeSummary self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_app_settings(
     AppSettings self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_box_autoadd_bool(bool self, SseSerializer serializer);
 
   @protected
   void sse_encode_box_autoadd_f_64(double self, SseSerializer serializer);
@@ -380,6 +690,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_llm_stream_request(
     LlmStreamRequest self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_model_profile(
+    ModelProfile self,
     SseSerializer serializer,
   );
 
@@ -403,6 +719,30 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_list_String(List<String> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_agent_file_change(
+    List<AgentFileChange> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_agent_skill_category(
+    List<AgentSkillCategory> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_agent_skill_summary(
+    List<AgentSkillSummary> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_agent_turn_change_summary(
+    List<AgentTurnChangeSummary> self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_list_llm_message(
@@ -489,10 +829,25 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_opt_String(String? self, SseSerializer serializer);
 
   @protected
+  void sse_encode_opt_box_autoadd_agent_tool_protocol(
+    AgentToolProtocol? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_bool(bool? self, SseSerializer serializer);
+
+  @protected
   void sse_encode_opt_box_autoadd_f_64(double? self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_box_autoadd_i_32(int? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_model_profile(
+    ModelProfile? self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_opt_box_autoadd_u_32(int? self, SseSerializer serializer);

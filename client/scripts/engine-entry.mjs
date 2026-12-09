@@ -18,6 +18,19 @@ import {
   TEXT_CONTAINERS,
   WORLDLINE_FIELDS,
   analyzeEventTree,
+  applyNovelSyncProposal,
+  buildEpubDocumentEntries,
+  buildNovelContext,
+  buildNovelExportModel,
+  buildNovelReviewPrompt,
+  buildNovelSyncPrompt,
+  checkNovelConsistency as checkNovelConsistencyPure,
+  exportEventTreeMarkdown,
+  findNovelChapter,
+  inspectProjectStatusCore,
+  renderNovelMarkdown,
+  renderNovelText,
+  scanNovelTree,
   applyCommands,
   buildContinuationPatch,
   buildPlayBookkeeperPrompt,
@@ -4851,7 +4864,95 @@ async function idePreviewContext(filesJson, optionsJson = '{}') {
   });
 }
 
+async function inspectProjectStatus(filesJson, optionsJson = '{}') {
+  const mount = createVirtualMount(JSON.parse(filesJson));
+  return {ok: true, ...await inspectProjectStatusCore(PROJECT_ROOT, {...JSON.parse(optionsJson), ...mount})};
+}
+
+async function exportEventTreeMd(filesJson, optionsJson = '{}') {
+  const mount = createVirtualMount(JSON.parse(filesJson));
+  const {catalog, decl} = await compileWorldbook(WORLDBOOK_ROOT, mount);
+  return {ok: true, markdown: exportEventTreeMarkdown(catalog, decl, JSON.parse(optionsJson))};
+}
+
+function novelScanTree(filesJson) {
+  return {ok: true, ...scanNovelTree(JSON.parse(filesJson))};
+}
+
+function novelBuildContextCore(filesJson, chapterPath, optionsJson = '{}') {
+  const files = JSON.parse(filesJson);
+  return buildNovelContext(files, scanNovelTree(files), chapterPath, JSON.parse(optionsJson));
+}
+
+function novelCheckConsistencyCore(filesJson, chapterPath = '') {
+  const files = JSON.parse(filesJson);
+  return checkNovelConsistencyPure(files, scanNovelTree(files), chapterPath);
+}
+
+function novelBuildReviewPromptCore(filesJson, chapterPath, fastCheckJson = 'null') {
+  const files = JSON.parse(filesJson);
+  return buildNovelReviewPrompt(files, scanNovelTree(files), chapterPath, JSON.parse(fastCheckJson));
+}
+
+function novelBuildSyncPromptCore(filesJson, chapterPath, optionsJson = '{}') {
+  const files = JSON.parse(filesJson);
+  const chapter = findNovelChapter(scanNovelTree(files), chapterPath);
+  if (!chapter) throw new Error(`找不到指定章节：${chapterPath}`);
+  return buildNovelSyncPrompt(files, chapter, {...JSON.parse(optionsJson), chapterPath});
+}
+
+function novelApplySyncProposalCore(filesJson, proposalJson, optionsJson = '{}') {
+  const files = JSON.parse(filesJson);
+  const options = JSON.parse(optionsJson);
+  if (options.chapterPath) {
+    const chapter = findNovelChapter(scanNovelTree(files), options.chapterPath);
+    if (!chapter) throw new Error(`找不到指定章节：${options.chapterPath}`);
+    options.chapterPath = chapter.path;
+    options.chapterText = files[chapter.path] ?? files[`小说/${chapter.path}`];
+  }
+  return applyNovelSyncProposal(files, JSON.parse(proposalJson), options);
+}
+
+function novelExportCore(filesJson, optionsJson = '{}') {
+  const options = JSON.parse(optionsJson);
+  const model = buildNovelExportModel(scanNovelTree(JSON.parse(filesJson)), options);
+  const result = {ok: true, scope: model.meta.scope, meta: model.meta, stats: model.stats};
+  switch (options.format ?? 'md') {
+    case 'md':
+    case 'markdown':
+      return {...result, format: 'md', content: renderNovelMarkdown(model)};
+    case 'txt':
+    case 'text':
+      return {...result, format: 'txt', content: renderNovelText(model)};
+    case 'epub':
+      return {...result, format: 'epub', entries: buildEpubDocumentEntries(model, options)};
+    default:
+      throw new Error('小说导出格式须为 md、txt 或 epub');
+  }
+}
+
+function playStatus(payloadJson) {
+  const {state, session} = JSON.parse(payloadJson);
+  return {ok: true, ...summarizePlayState(session, state)};
+}
+
+function searchTextLines(linesJson, pattern) {
+  const matcher = new RegExp(pattern, 'u');
+  return JSON.parse(linesJson).flatMap((line, i) => matcher.test(line) ? [i + 1] : []);
+}
+
 const METHODS = Object.freeze({
+  inspectProjectStatus,
+  exportEventTreeMd,
+  novelScanTree,
+  novelBuildContextCore,
+  novelCheckConsistencyCore,
+  novelBuildReviewPromptCore,
+  novelBuildSyncPromptCore,
+  novelApplySyncProposalCore,
+  novelExportCore,
+  playStatus,
+  searchTextLines,
   checkWorldbook,
   compileAndRoute,
   previewContext,

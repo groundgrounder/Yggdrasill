@@ -1,0 +1,839 @@
+use std::fs;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use serde_json::{json, Value};
+use tokio::io::*;
+use tokio::net::TcpListener;
+use tokio::task::JoinHandle;
+use ygg_rust_core::api::agent::{
+    cancel_run, list_turn_snapshots, load_skill_doc, rollback_turn_snapshot, run_turn,
+    skills_catalog, skills_catalog_json, AgentFileChangeKind, AgentProjectTarget, AgentRunRequest,
+    AgentStreamEvent, AgentToolProtocol,
+};
+use ygg_rust_core::{engine, llm::LlmMessage, storage, workspace};
+
+const NOVEL: &str = "小说/正文/01.md";
+const NOTES: &str = "作者资料/大纲.md";
+const SECRET: &str = "mock-agent-private-credential";
+const FINGERPRINT: &str = "e429981c0e152c4f07d66e99260f04bc05d73161baa85e028deea40271414b5a";
+
+struct Fixture {
+    dir: PathBuf,
+    project: PathBuf,
+    app: PathBuf,
+    target: AgentProjectTarget,
+}
+
+impl Fixture {
+    fn new(managed: bool) -> Self {
+        let dir = std::env::temp_dir().join(storage::generate_id(&format!(
+            "ygg-agent-{}",
+            std::process::id()
+        )));
+        let app = dir.join("app");
+        let project = if managed {
+            app.join("worlds/story/files")
+        } else {
+            dir.join("project")
+        };
+        fs::create_dir_all(&app).unwrap();
+        fs::create_dir_all(&project).unwrap();
+        let target = if managed {
+            AgentProjectTarget::ManagedWorld {
+                app_data_dir: app.to_str().unwrap().into(),
+                world_id: "story".into(),
+            }
+        } else {
+            AgentProjectTarget::LocalDirectory {
+                root_path: project.to_str().unwrap().into(),
+            }
+        };
+        Self {
+            dir,
+            project,
+            app,
+            target,
+        }
+    }
+
+    fn write(&self, rel: &str, content: impl AsRef<[u8]>) {
+        let file = self.project.join(rel);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, content).unwrap();
+    }
+
+    fn sandbox(&self) {
+        let raw = engine::play_init_sandbox("{}".into()).unwrap();
+        let sandbox: Value = serde_json::from_str(&raw).unwrap();
+        assert_eq!(sandbox["ok"], true, "{sandbox}");
+        for (path, content) in sandbox["files"].as_object().unwrap() {
+            self.write(path, content.as_str().unwrap());
+        }
+        self.write(
+            NOVEL,
+            "---\n标题: 雨中走廊\n时间: 纪元0001年01月01日\n---\n灯还亮着。\n",
+        );
+    }
+
+    fn request(&self, endpoint: String, protocol: AgentToolProtocol) -> AgentRunRequest {
+        AgentRunRequest {
+            run_id: storage::generate_id("run"),
+            app_data_dir: self.app.to_str().unwrap().into(),
+            target: self.target.clone(),
+            user_prompt: "独立测试的主对话".into(),
+            history: vec![],
+            project_context_summary: Some("测试作品摘要".into()),
+            primary_model: Some(storage::ModelProfile {
+                base_url: endpoint,
+                model: "primary".into(),
+                api_key: SECRET.into(),
+                ..Default::default()
+            }),
+            bookkeeper_model: None,
+            separate_bookkeeper: None,
+            protocol: Some(protocol),
+            max_steps: None,
+            max_tool_output_bytes: None,
+        }
+    }
+}
+
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.dir);
+    }
+}
+
+struct Reply {
+    status: u16,
+    body: String,
+    stall: bool,
+}
+
+impl Reply {
+    fn sse(frames: Vec<Value>) -> Self {
+        Self {
+            status: 200,
+            body: frames
+                .into_iter()
+                .map(|frame| format!("data: {frame}\r\n\r\n"))
+                .collect::<String>()
+                + "data: [DONE]\r\n\r\n",
+            stall: false,
+        }
+    }
+}
+
+fn delta(content: impl AsRef<str>) -> Value {
+    json!({"choices":[{"delta":{"content":content.as_ref()}}]})
+}
+
+fn native(calls: Vec<Value>) -> Value {
+    json!({"choices":[{"delta":{"tool_calls":calls}}]})
+}
+
+fn native_call(index: u32, id: &str, name: &str, arguments: impl AsRef<str>) -> Value {
+    json!({"index":index,"id":id,"function":{"name":name,"arguments":arguments.as_ref()}})
+}
+
+fn block(name: &str, arguments: Value) -> String {
+    let call = json!({"name": name,"arguments":arguments});
+    format!("<ygg_tool_call>{call}</ygg_tool_call>")
+}
+
+fn blocks(calls: &[(&str, Value)]) -> Reply {
+    Reply::sse(vec![delta(
+        calls
+            .iter()
+            .map(|(name, args)| block(name, args.clone()))
+            .collect::<String>(),
+    )])
+}
+
+async fn mock(replies: Vec<Reply>) -> (String, JoinHandle<Vec<Value>>) {
+    let server = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let endpoint = format!("http://{}/v1", server.local_addr().unwrap());
+    let job = tokio::spawn(async move {
+        let mut requests = Vec::new();
+        for reply in replies {
+            let (mut socket, _) = tokio::time::timeout(Duration::from_secs(30), server.accept())
+                .await
+                .unwrap()
+                .unwrap();
+            let mut request = Vec::new();
+            let mut buf = [0; 4096];
+            let body_start = loop {
+                let n = socket.read(&mut buf).await.unwrap();
+                assert!(n > 0);
+                request.extend_from_slice(&buf[..n]);
+                if let Some(i) = request.windows(4).position(|part| part == b"\r\n\r\n") {
+                    break i + 4;
+                }
+            };
+            let headers = String::from_utf8_lossy(&request[..body_start]);
+            let size: usize = headers
+                .lines()
+                .find_map(|line| {
+                    let (name, value) = line.split_once(':')?;
+                    name.eq_ignore_ascii_case("content-length")
+                        .then(|| value.trim().parse().unwrap())
+                })
+                .unwrap();
+            let has_auth = headers.lines().any(|line| {
+                line.to_ascii_lowercase()
+                    .starts_with("authorization: bearer ")
+            });
+            assert!(has_auth);
+            while request.len() < body_start + size {
+                let n = socket.read(&mut buf).await.unwrap();
+                assert!(n > 0);
+                request.extend_from_slice(&buf[..n]);
+            }
+            requests.push(serde_json::from_slice(&request[body_start..body_start + size]).unwrap());
+            let size = reply.body.len() + usize::from(reply.stall) * 1024;
+            let header = format!("HTTP/1.1 {} Mock\r\nContent-Type: text/event-stream\r\nContent-Length: {size}\r\nConnection: close\r\n\r\n", reply.status);
+            socket.write_all(header.as_bytes()).await.unwrap();
+            for part in reply.body.as_bytes().chunks(47) {
+                socket.write_all(part).await.unwrap();
+            }
+            if reply.stall {
+                let end = tokio::time::timeout(Duration::from_secs(5), socket.read(&mut buf))
+                    .await
+                    .unwrap()
+                    .unwrap();
+                assert_eq!(end, 0);
+            }
+        }
+        requests
+    });
+    (endpoint, job)
+}
+
+async fn run(request: AgentRunRequest) -> Vec<AgentStreamEvent> {
+    let mut events = Vec::new();
+    tokio::time::timeout(
+        Duration::from_secs(60),
+        run_turn(request, |event| events.push(event)),
+    )
+    .await
+    .unwrap();
+    events
+}
+
+fn completed(events: &[AgentStreamEvent]) {
+    assert!(
+        matches!(events.last(), Some(AgentStreamEvent::Done { .. })),
+        "{:?}",
+        events.last()
+    );
+}
+
+fn outputs(events: &[AgentStreamEvent]) -> Vec<(&str, bool, Value)> {
+    events
+        .iter()
+        .filter_map(|event| match event {
+            AgentStreamEvent::ToolCallFinished {
+                name,
+                ok,
+                output_json,
+                ..
+            } => Some((
+                name.as_str(),
+                *ok,
+                serde_json::from_str(output_json).unwrap(),
+            )),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn skills_pin_indexes_and_safe_reference_lookup() {
+    let catalog = skills_catalog().unwrap();
+    assert_eq!(catalog.tag, "v0.2.0");
+    assert_eq!(catalog.commit, "dc0b7efec0e4399902b59ff59e3ff90e3bd927e4");
+    assert_eq!(catalog.bundle_sha256.len(), 64);
+    assert_eq!(catalog.categories.len(), 4);
+    assert_eq!(catalog.skills.len(), 15);
+    assert_eq!(
+        serde_json::from_str::<Value>(&skills_catalog_json().unwrap()).unwrap()["skills"]
+            .as_array()
+            .unwrap()
+            .len(),
+        15
+    );
+    let novel = load_skill_doc("ygg-novel", None).unwrap();
+    assert!(novel.content.starts_with("---"));
+    let reference = novel.references.first().unwrap();
+    let doc = load_skill_doc("ygg-novel", Some(reference)).unwrap();
+    assert!(!doc.content.is_empty());
+    assert_eq!(doc.reference_path.as_ref(), Some(reference));
+    assert!(load_skill_doc("../ygg-novel", None).is_err());
+    for bad in [
+        "../SKILL.md",
+        "/etc/passwd",
+        "references/../SKILL.md",
+        "C:\\outside.md",
+        "\0",
+    ] {
+        assert!(load_skill_doc("ygg-novel", Some(bad)).is_err());
+    }
+}
+
+#[tokio::test]
+async fn native_fragmented_calls_continue_with_tool_roles() {
+    let fixture = Fixture::new(false);
+    fixture.sandbox();
+    let reference = load_skill_doc("ygg-novel", None).unwrap().references[0].clone();
+    let ref_args = json!({"skill_id":"ygg-novel","reference_path":reference}).to_string();
+    let (endpoint, server) = mock(vec![
+        Reply::sse(vec![
+            native(vec![native_call(0, "call-", "load_", r#"{"skill"#)]),
+            native(vec![native_call(0, "1", "skill", r#"_id":"ygg-novel"}"#)]),
+        ]),
+        Reply::sse(vec![
+            native(vec![
+                native_call(2, "call-4", "ygg_novel_list", "{}"),
+                native_call(0, "call-2", "load_skill_reference", &ref_args),
+            ]),
+            native(vec![native_call(1, "call-3", "ygg_check", "{}")]),
+        ]),
+        Reply::sse(vec![native(vec![native_call(
+            0,
+            "call-5",
+            "write_file",
+            json!({"path":NOTES,"content":"小镇醒了。\n"}).to_string(),
+        )])]),
+        Reply::sse(vec![delta("提纲"), delta("已写入。")]),
+    ])
+    .await;
+    let events = run(fixture.request(endpoint, AgentToolProtocol::Native)).await;
+    completed(&events);
+    let calls = outputs(&events);
+    assert_eq!(
+        calls
+            .iter()
+            .map(|(name, ok, _)| (*name, *ok))
+            .collect::<Vec<_>>(),
+        vec![
+            ("load_skill", true),
+            ("load_skill_reference", true),
+            ("ygg_check", true),
+            ("ygg_novel_list", true),
+            ("write_file", true),
+        ]
+    );
+    assert!(matches!(
+        events[0],
+        AgentStreamEvent::ToolCallStarted { .. }
+    ));
+    assert!(matches!(events[1], AgentStreamEvent::SkillLoaded { .. }));
+    assert!(matches!(
+        events[2],
+        AgentStreamEvent::ToolCallFinished { .. }
+    ));
+    assert!(matches!(
+        events[events.len() - 2],
+        AgentStreamEvent::TurnChangesReady { .. }
+    ));
+    assert!(
+        matches!(&events[events.len() - 1], AgentStreamEvent::Done {steps:4, summary, ..} if summary == "提纲已写入。")
+    );
+    assert_eq!(
+        fs::read_to_string(fixture.project.join(NOTES)).unwrap(),
+        "小镇醒了。\n"
+    );
+    let requests = server.await.unwrap();
+    let system = requests[0]["messages"][0]["content"].as_str().unwrap();
+    for skill in skills_catalog().unwrap().skills {
+        assert!(system.contains(&skill.id));
+    }
+    assert!(system.contains("测试作品摘要"));
+    assert!(!system.contains(&load_skill_doc("ygg-novel", None).unwrap().content));
+    assert_eq!(requests[0]["tool_choice"], "auto");
+    assert_eq!(requests[1]["messages"][2]["tool_calls"][0]["id"], "call-1");
+    assert_eq!(requests[1]["messages"][3]["role"], "tool");
+    assert_eq!(requests[1]["messages"][3]["tool_call_id"], "call-1");
+}
+
+#[tokio::test]
+async fn auto_downgrades_on_tools_rejection_and_streams_only_prose() {
+    let fixture = Fixture::new(false);
+    let text = format!(
+        "继续。{}{}",
+        block(
+            "write_file",
+            json!({"path":NOTES,"content":"字面 </ygg_tool_call> 标记"})
+        ),
+        block("list_files", json!({"prefix":"作者资料"}))
+    );
+    let frames = text
+        .chars()
+        .collect::<Vec<_>>()
+        .chunks(11)
+        .map(|chunk| delta(chunk.iter().collect::<String>()))
+        .collect();
+    let (endpoint, server) = mock(vec![
+        Reply {
+            status: 400,
+            body: format!(r#"{{"error":{{"message":"tools is not supported; {SECRET}"}}}}"#),
+            stall: false,
+        },
+        Reply::sse(frames),
+        Reply::sse(vec![delta("已完成。")]),
+    ])
+    .await;
+    let events = run(fixture.request(endpoint, AgentToolProtocol::Auto)).await;
+    completed(&events);
+    assert_eq!(outputs(&events).len(), 2);
+    assert!(outputs(&events).iter().all(|(_, ok, _)| *ok));
+    assert_eq!(
+        fs::read_to_string(fixture.project.join(NOTES)).unwrap(),
+        "字面 </ygg_tool_call> 标记"
+    );
+    let text: String = events
+        .iter()
+        .filter_map(|event| match event {
+            AgentStreamEvent::AssistantDelta { delta } => Some(delta.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(text, "继续。已完成。");
+    let requests = server.await.unwrap();
+    assert!(requests[0].get("tools").is_some());
+    assert!(requests[1].get("tools").is_none());
+    assert!(requests[1]["messages"][0]["content"]
+        .as_str()
+        .unwrap()
+        .contains("<ygg_tool_call>"));
+    assert!(
+        requests[2]["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|m| m["content"]
+                .as_str()
+                .is_some_and(|s| s.starts_with("<ygg_tool_result>")))
+            .count()
+            == 2
+    );
+    assert!(!format!("{events:?}").contains(SECRET));
+}
+
+#[tokio::test]
+async fn unrelated_http_error_does_not_downgrade_or_echo_upstream() {
+    let fixture = Fixture::new(false);
+    let (endpoint, server) = mock(vec![Reply {
+        status: 422,
+        body: format!("invalid model and echoed key {SECRET}"),
+        stall: false,
+    }])
+    .await;
+    let events = run(fixture.request(endpoint, AgentToolProtocol::Auto)).await;
+    assert!(
+        matches!(events.as_slice(), [AgentStreamEvent::Error { message }] if message == "模型 HTTP 422")
+    );
+    assert_eq!(server.await.unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn subcall_uses_configured_light_model_and_two_messages_only() {
+    for separate in [true, false] {
+        let fixture = Fixture::new(false);
+        let (endpoint, server) = mock(vec![
+            blocks(&[("run_isolated_subcall", json!({"system_prompt":"隔离规则","user_prompt":"独立材料","response_mode":"prompt_json"}))]),
+            Reply::sse(vec![delta(r#"{"accepted":true}"#)]),
+            Reply::sse(vec![delta("已复核。")]),
+        ]).await;
+        let mut request = fixture.request(endpoint.clone(), AgentToolProtocol::PromptFallback);
+        request.history.push(LlmMessage {
+            role: "user".into(),
+            content: "旧会话材料".into(),
+        });
+        let settings = storage::AppSettings {
+            separate_bookkeeper: separate,
+            bookkeeper_model: storage::ModelProfile {
+                base_url: endpoint,
+                api_key: SECRET.into(),
+                model: "light".into(),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        storage::save_settings(fixture.app.to_str().unwrap(), &settings).unwrap();
+        let events = run(request).await;
+        completed(&events);
+        let model = if separate { "light" } else { "primary" };
+        assert!(
+            matches!(&events[1], AgentStreamEvent::SubcallStarted {model: actual} if actual == model)
+        );
+        assert!(matches!(
+            &events[2],
+            AgentStreamEvent::SubcallFinished { ok: true, .. }
+        ));
+        assert_eq!(outputs(&events)[0].2["json"]["accepted"], true);
+        let requests = server.await.unwrap();
+        let subcall = &requests[1];
+        assert_eq!(subcall["model"], model);
+        assert_eq!(subcall["messages"].as_array().unwrap().len(), 2);
+        assert_eq!(subcall["messages"][1]["content"], "独立材料");
+        assert!(!subcall.to_string().contains("旧会话材料"));
+        assert!(!subcall.to_string().contains("主对话"));
+        assert!(subcall.get("tools").is_none());
+    }
+}
+
+#[tokio::test]
+async fn quickjs_novel_diagnostics_and_epub_archive() {
+    let fixture = Fixture::new(false);
+    fixture.sandbox();
+    let (endpoint, server) = mock(vec![
+        blocks(&[
+            ("ygg_status", json!({})),
+            ("ygg_check", json!({})),
+            ("ygg_tree", json!({})),
+            ("ygg_novel_list", json!({})),
+            ("ygg_novel_context", json!({"chapter_path":NOVEL})),
+            ("ygg_novel_check", json!({"chapter_path":NOVEL})),
+            ("ygg_novel_review_prompt", json!({"chapter_path":NOVEL})),
+            ("ygg_novel_sync_prompt", json!({"chapter_path":NOVEL})),
+            (
+                "ygg_novel_sync_apply",
+                json!({"chapter_path":NOVEL,"proposal":{},"dry_run":true}),
+            ),
+            (
+                "ygg_novel_sync_apply",
+                json!({"chapter_path":NOVEL,"proposal":{},"dry_run":false}),
+            ),
+            ("ygg_novel_export", json!({"format":"md"})),
+            ("ygg_novel_export", json!({"format":"text"})),
+            (
+                "ygg_novel_export",
+                json!({"format":"epub","output_path":"小说/导出/雨中.epub"}),
+            ),
+        ]),
+        Reply::sse(vec![delta("完成三种导出。")]),
+    ])
+    .await;
+    let events = run(fixture.request(endpoint, AgentToolProtocol::PromptFallback)).await;
+    completed(&events);
+    server.await.unwrap();
+    let calls = outputs(&events);
+    assert_eq!(calls.len(), 13);
+    for (name, ok, value) in &calls {
+        assert!(ok, "{name}: {value}");
+        assert!(value.is_object(), "{name}");
+    }
+    assert_eq!(calls[1].2["summary"]["错误"], 0);
+    assert!(calls[2].2["markdown"].as_str().unwrap().contains("事件树"));
+    assert!(calls[10].2["content"]
+        .as_str()
+        .unwrap()
+        .contains("灯还亮着"));
+    assert_eq!(calls[11].2["format"], "txt");
+    assert_eq!(calls[12].2["entries"][0]["store"], true);
+    assert!(fs::read_to_string(fixture.project.join(NOVEL))
+        .unwrap()
+        .contains("已记账: true"));
+    let file = fs::File::open(fixture.project.join("小说/导出/雨中.epub")).unwrap();
+    let mut zip = zip::ZipArchive::new(file).unwrap();
+    {
+        let mut mimetype = zip.by_index(0).unwrap();
+        assert_eq!(mimetype.name(), "mimetype");
+        assert_eq!(mimetype.compression(), zip::CompressionMethod::Stored);
+        let mut content = String::new();
+        mimetype.read_to_string(&mut content).unwrap();
+        assert_eq!(content, "application/epub+zip");
+    }
+    for name in ["META-INF/container.xml", "OEBPS/content.opf"] {
+        let mut entry = zip.by_name(name).unwrap();
+        assert_eq!(entry.compression(), zip::CompressionMethod::Deflated);
+        if name.ends_with(".opf") {
+            let mut opf = String::new();
+            entry.read_to_string(&mut opf).unwrap();
+            assert!(opf.contains(r#"version="3.0""#));
+        }
+    }
+}
+
+#[tokio::test]
+async fn shared_sandbox_blocks_all_file_operations_and_preserves_ide_policy() {
+    let fixture = Fixture::new(false);
+    fixture.write(NOTES, "这里有甲、甲。\n第二行\n第三行\n");
+    let outside = fixture.dir.join("outside.txt");
+    fs::write(&outside, "保留").unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&outside, fixture.project.join("作者资料/link.md")).unwrap();
+    let paths = [
+        "../outside.txt",
+        outside.to_str().unwrap(),
+        ".git/config",
+        "作者资料/.git/config",
+        "任意目录/note.md",
+        "作者资料/\0.md",
+        #[cfg(unix)]
+        "作者资料/link.md",
+    ];
+    let mut batch = Vec::new();
+    for path in paths {
+        for name in ["read_file", "write_file", "edit_file", "delete_file"] {
+            let args = match name {
+                "write_file" => json!({"path":path,"content":"改写"}),
+                "edit_file" => json!({"path":path,"old_text":"保留","new_text":"改写"}),
+                _ => json!({"path":path}),
+            };
+            batch.push((name, args));
+        }
+    }
+    let invalid = batch.len();
+    batch.extend([
+        (
+            "edit_file",
+            json!({"path":NOTES,"old_text":"甲","new_text":"乙"}),
+        ),
+        (
+            "read_file",
+            json!({"path":NOTES,"start_line":2,"end_line":2}),
+        ),
+        (
+            "search_files",
+            json!({"query":"第[二三]行","regex":true,"prefix":"作者资料","limit":1}),
+        ),
+        ("list_files", json!({"prefix":"作者资料"})),
+    ]);
+    let (endpoint, server) =
+        mock(vec![blocks(&batch), Reply::sse(vec![delta("核对完毕。")])]).await;
+    let events = run(fixture.request(endpoint, AgentToolProtocol::PromptFallback)).await;
+    completed(&events);
+    server.await.unwrap();
+    let results = outputs(&events);
+    assert!(
+        results[..=invalid].iter().all(|(_, ok, _)| !ok),
+        "{results:?}"
+    );
+    assert_eq!(results[invalid + 1].2["content"], "第二行\n");
+    assert_eq!(results[invalid + 2].2["matches"][0]["line"], 2);
+    assert_eq!(results[invalid + 3].2["files"], json!([NOTES]));
+    assert_eq!(fs::read_to_string(outside).unwrap(), "保留");
+    assert!(workspace::workspace_read_file(fixture.project.to_str().unwrap(), NOTES).is_err());
+}
+
+#[tokio::test]
+async fn managed_snapshot_restores_create_modify_and_delete() {
+    let fixture = Fixture::new(true);
+    let original = "甲\r\n乙\r\n保留\r\n";
+    fixture.write(NOTES, original);
+    let dropped = "小说/笔记/弃稿.md";
+    fixture.write(dropped, b"\xEF\xBB\xBFkeep\r\n");
+    let new = "作者资料/新建/内层/提纲.md";
+    let (endpoint, server) = mock(vec![
+        blocks(&[
+            ("write_file", json!({"path":new,"content":"序\n甲\n"})),
+            (
+                "edit_file",
+                json!({"path":NOTES,"old_text":"乙\r\n","new_text":"丙\n追加\n"}),
+            ),
+            ("delete_file", json!({"path":dropped})),
+        ]),
+        Reply::sse(vec![delta("已修改。")]),
+    ])
+    .await;
+    let events = run(fixture.request(endpoint, AgentToolProtocol::PromptFallback)).await;
+    completed(&events);
+    server.await.unwrap();
+    let app = fixture.app.to_str().unwrap();
+    let listed = list_turn_snapshots(app, &fixture.target).unwrap();
+    assert_eq!(listed.len(), 1);
+    let summary = &listed[0];
+    assert_eq!(summary.files.len(), 3);
+    assert!(!summary.rolled_back);
+    assert!(summary.created_at.ends_with('Z'));
+    assert_eq!(summary.user_prompt_preview, "独立测试的主对话");
+    for change in &summary.files {
+        match change.kind {
+            AgentFileChangeKind::Created => assert_eq!(
+                (
+                    change.path.as_str(),
+                    change.lines_added,
+                    change.lines_removed
+                ),
+                (new, 2, 0)
+            ),
+            AgentFileChangeKind::Modified => assert_eq!(
+                (
+                    change.path.as_str(),
+                    change.lines_added,
+                    change.lines_removed
+                ),
+                (NOTES, 2, 1)
+            ),
+            AgentFileChangeKind::Deleted => assert_eq!(
+                (
+                    change.path.as_str(),
+                    change.lines_added,
+                    change.lines_removed
+                ),
+                (dropped, 0, 1)
+            ),
+        }
+    }
+    let rolled = rollback_turn_snapshot(app, &fixture.target, &summary.snapshot_id).unwrap();
+    assert!(rolled.rolled_back);
+    assert_eq!(rolled.restored_paths.len(), 3);
+    assert_eq!(
+        fs::read(fixture.project.join(NOTES)).unwrap(),
+        original.as_bytes()
+    );
+    assert_eq!(
+        fs::read(fixture.project.join(dropped)).unwrap(),
+        b"\xEF\xBB\xBFkeep\r\n"
+    );
+    assert!(!fixture.project.join("作者资料/新建").exists());
+    assert!(list_turn_snapshots(app, &fixture.target).unwrap()[0].rolled_back);
+    assert!(
+        rollback_turn_snapshot(app, &fixture.target, &summary.snapshot_id)
+            .unwrap_err()
+            .contains("已撤销")
+    );
+}
+
+#[tokio::test]
+async fn cancelled_stream_keeps_snapshot_and_redacts_split_key() {
+    let fixture = Fixture::new(false);
+    let tail = format!(
+        "data: {}\n\ndata: {}\n\n",
+        delta(&SECRET[..8]),
+        delta(&SECRET[8..])
+    );
+    let (endpoint, server) = mock(vec![
+        blocks(&[("write_file", json!({"path":NOTES,"content":"草稿"}))]),
+        Reply {
+            status: 200,
+            body: tail,
+            stall: true,
+        },
+    ])
+    .await;
+    let request = fixture.request(endpoint, AgentToolProtocol::PromptFallback);
+    let id = request.run_id.clone();
+    let mut events = Vec::new();
+    tokio::time::timeout(
+        Duration::from_secs(10),
+        run_turn(request, |event| {
+            if let AgentStreamEvent::AssistantDelta { delta } = &event {
+                assert_eq!(delta, "<redacted>");
+                assert!(cancel_run(&id));
+            }
+            events.push(event);
+        }),
+    )
+    .await
+    .unwrap();
+    server.await.unwrap();
+    assert!(matches!(events.last(), Some(AgentStreamEvent::Cancelled)));
+    assert!(matches!(
+        events[events.len() - 2],
+        AgentStreamEvent::TurnChangesReady { .. }
+    ));
+    assert!(!format!("{events:?}").contains(SECRET));
+    assert!(!cancel_run(&id));
+}
+
+#[tokio::test]
+async fn max_steps_and_output_bound_produce_valid_json() {
+    let fixture = Fixture::new(false);
+    fixture.write(NOTES, "「文本」\"\n".repeat(1000));
+    let (endpoint, server) = mock(vec![blocks(&[("read_file", json!({"path":NOTES}))])]).await;
+    let mut request = fixture.request(endpoint, AgentToolProtocol::PromptFallback);
+    request.max_steps = Some(1);
+    request.max_tool_output_bytes = Some(640);
+    assert!(!format!("{request:?}").contains(SECRET));
+    let events = run(request).await;
+    assert!(matches!(
+        events.last(),
+        Some(AgentStreamEvent::Done {
+            steps: 1,
+            step_limit_reached: true,
+            ..
+        })
+    ));
+    let calls = outputs(&events);
+    assert_eq!(calls[0].2["truncated"], true);
+    assert!(calls[0].2.to_string().len() <= 640);
+    assert_eq!(server.await.unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn play_context_status_and_safe_pack_reuse_quickjs() {
+    let fixture = Fixture::new(false);
+    fixture.sandbox();
+    let output = "作者资料/导出/卡.png";
+    let (endpoint, server) = mock(vec![
+        blocks(&[
+            (
+                "ygg_play_init_card",
+                json!({"options":{"sealOptions":{"开局时间":"纪元0001年01月01日"}}}),
+            ),
+            ("ygg_play_status", json!({})),
+            ("ygg_play_context", json!({})),
+            (
+                "ygg_play_bookkeeper_prompt",
+                json!({"payload":{"narration":"灯亮了。"}}),
+            ),
+            ("ygg_pack_preview", json!({})),
+            ("ygg_pack", json!({"output_path":output})),
+        ]),
+        Reply::sse(vec![delta("打包完成。")]),
+    ])
+    .await;
+    let events = run(fixture.request(endpoint, AgentToolProtocol::PromptFallback)).await;
+    completed(&events);
+    server.await.unwrap();
+    let calls = outputs(&events);
+    for (name, ok, value) in &calls {
+        assert!(ok, "{name}: {value}");
+    }
+    assert_eq!(calls[1].2["floor"], 0);
+    assert!(calls[2].2["rendered"].as_str().unwrap().contains("<协议>"));
+    assert!(calls[3].2["schema"].is_object());
+    assert_eq!(calls[4].2["program_fingerprint"], FINGERPRINT);
+    let bytes = fs::read(fixture.project.join(Path::new(output))).unwrap();
+    assert!(bytes.starts_with(b"\x89PNG\r\n\x1A\n"));
+}
+
+#[tokio::test]
+async fn snapshot_after_model_error_and_conflicting_rollback_are_safe() {
+    let fixture = Fixture::new(false);
+    let (endpoint, server) = mock(vec![
+        blocks(&[("write_file", json!({"path":NOTES,"content":"第一稿"}))]),
+        Reply {
+            status: 500,
+            body: "unavailable".into(),
+            stall: false,
+        },
+    ])
+    .await;
+    let events = run(fixture.request(endpoint, AgentToolProtocol::PromptFallback)).await;
+    server.await.unwrap();
+    assert!(matches!(
+        events.as_slice(),
+        [
+            _,
+            _,
+            AgentStreamEvent::TurnChangesReady { .. },
+            AgentStreamEvent::Error { .. }
+        ]
+    ));
+    let app = fixture.app.to_str().unwrap();
+    let snapshots = list_turn_snapshots(app, &fixture.target).unwrap();
+    fixture.write(NOTES, "人工第二稿");
+    let error =
+        rollback_turn_snapshot(app, &fixture.target, &snapshots[0].snapshot_id).unwrap_err();
+    assert!(error.contains("已变化"));
+    assert_eq!(
+        fs::read_to_string(fixture.project.join(NOTES)).unwrap(),
+        "人工第二稿"
+    );
+}

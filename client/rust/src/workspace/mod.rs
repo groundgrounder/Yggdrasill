@@ -1,5 +1,5 @@
 use std::collections::BTreeMap;
-use std::fs::{self, File};
+use std::fs::{self, File, OpenOptions};
 use std::io::Write;
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -34,13 +34,17 @@ pub struct WorkspaceFileNode {
 }
 
 /// 校验相对路径是否位于桌面 IDE 受管范围内（`世界书/**`、`卡面.yaml`、`外观/**`、`yggdrasill.yaml`、`小说/**`）。
-fn ensure_managed_rel_path(rel_path: &str) -> Result<String, String> {
+pub(crate) fn ensure_managed_rel_path(
+    rel_path: &str,
+    allow_author_notes: bool,
+) -> Result<String, String> {
     let norm = validate_rel_path(rel_path)?;
     let is_managed = norm == "卡面.yaml"
         || norm == "yggdrasill.yaml"
         || norm.starts_with("世界书/")
         || norm.starts_with("外观/")
-        || norm.starts_with("小说/");
+        || norm.starts_with("小说/")
+        || (allow_author_notes && norm.starts_with("作者资料/"));
     if !is_managed {
         return Err(format!(
             "路径不在受管项目范围内（仅允许 世界书/、卡面.yaml、外观/、yggdrasill.yaml、小说/）：{norm}"
@@ -77,18 +81,40 @@ pub fn resolve_project_root(raw_path: &str) -> Result<PathBuf, String> {
 
 /// 严格校验目标路径在 `canonical_root` 边界内，禁止 `..`、绝对路径注入与任何指向根外/中间节点的符号链接。
 fn resolve_safe_target(canonical_root: &Path, rel_path: &str) -> Result<(String, PathBuf), String> {
-    let norm = ensure_managed_rel_path(rel_path)?;
+    resolve_managed_target(canonical_root, rel_path, false)
+}
+
+pub(crate) fn resolve_managed_target(
+    canonical_root: &Path,
+    rel_path: &str,
+    allow_author_notes: bool,
+) -> Result<(String, PathBuf), String> {
+    let norm = ensure_managed_rel_path(rel_path, allow_author_notes)?;
+    let target = resolve_contained_target(canonical_root, &norm)?;
+    Ok((norm, target))
+}
+
+pub(crate) fn resolve_contained_target(
+    canonical_root: &Path,
+    rel_path: &str,
+) -> Result<PathBuf, String> {
+    let norm = validate_rel_path(rel_path)?;
     let mut current = canonical_root.to_path_buf();
 
     for seg in norm.split('/') {
-        if seg.is_empty() || seg == "." || seg == ".." {
+        if seg.eq_ignore_ascii_case(".git")
+            || (cfg!(windows) && (seg.contains(':') || seg.ends_with(['.', ' '])))
+        {
             return Err(format!("安全拦截：非法路径段 {rel_path}"));
         }
         current.push(seg);
-        if let Ok(meta) = fs::symlink_metadata(&current) {
-            if meta.file_type().is_symlink() {
-                return Err(format!("安全拦截：禁止跟随符号链接 {norm}"));
+        match fs::symlink_metadata(&current) {
+            Ok(meta) if meta.is_symlink() => {
+                return Err(format!("安全拦截：禁止跟随符号链接 {norm}"))
             }
+            Ok(_) => {}
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+            Err(err) => return Err(format!("安全拦截：无法检查路径 {norm}：{err}")),
         }
     }
 
@@ -112,10 +138,10 @@ fn resolve_safe_target(canonical_root: &Path, rel_path: &str) -> Result<(String,
         return Err(format!("安全拦截：禁止相对父路径穿越 {norm}"));
     }
 
-    Ok((norm, current))
+    Ok(current)
 }
 
-fn sha256_bytes_hex(bytes: &[u8]) -> String {
+pub(crate) fn sha256_bytes_hex(bytes: &[u8]) -> String {
     let mut hasher = Sha256::new();
     hasher.update(bytes);
     let digest = hasher.finalize();
@@ -137,6 +163,16 @@ fn atomic_write_bytes(
     bytes: &[u8],
 ) -> Result<(String, PathBuf, String), String> {
     let (norm, target) = resolve_safe_target(canonical_root, rel_path)?;
+    atomic_write_contained(canonical_root, &norm, bytes)?;
+    Ok((norm, target, fingerprint_for_bytes(bytes)))
+}
+
+pub(crate) fn atomic_write_contained(
+    canonical_root: &Path,
+    norm: &str,
+    bytes: &[u8],
+) -> Result<(), String> {
+    let target = resolve_contained_target(canonical_root, norm)?;
     if let Some(parent) = target.parent() {
         fs::create_dir_all(parent).map_err(|e| format!("创建父目录失败 {norm}：{e}"))?;
         // 确保新建父目录链均无符号链接逃逸
@@ -156,14 +192,18 @@ fn atomic_write_bytes(
     let tmp_name = format!(".{file_name}.ygg-tmp-{pid}-{seq}");
     let tmp_path = target.parent().unwrap_or(canonical_root).join(tmp_name);
 
+    let mut f = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&tmp_path)
+        .map_err(|e| format!("创建原子临时文件失败 {norm}：{e}"))?;
     let write_res: Result<(), String> = (|| {
-        let mut f =
-            File::create(&tmp_path).map_err(|e| format!("创建原子临时文件失败 {norm}：{e}"))?;
         f.write_all(bytes)
             .map_err(|e| format!("写入临时文件失败 {norm}：{e}"))?;
         f.sync_all()
             .map_err(|e| format!("刷新磁盘缓冲失败 {norm}：{e}"))?;
         drop(f);
+        resolve_contained_target(canonical_root, norm)?;
         fs::rename(&tmp_path, &target).map_err(|e| format!("原子替换目标文件失败 {norm}：{e}"))?;
         Ok(())
     })();
@@ -173,7 +213,7 @@ fn atomic_write_bytes(
         return Err(err);
     }
 
-    Ok((norm, target, fingerprint_for_bytes(bytes)))
+    Ok(())
 }
 
 fn section_for_rel(rel: &str) -> String {
