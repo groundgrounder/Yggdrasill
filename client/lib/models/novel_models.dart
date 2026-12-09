@@ -71,11 +71,14 @@ class NovelAnchorModel {
 class NovelChapterMetaModel {
   const NovelChapterMetaModel({
     required this.id,
+    this.filePath = '',
     required this.title,
     required this.branchId,
     required this.volumeTitle,
     required this.order,
     required this.status,
+    this.accounted = false,
+    this.isMultiScene = false,
     required this.anchor,
     this.sourceSaveId,
     this.sourceFromFloor,
@@ -88,13 +91,17 @@ class NovelChapterMetaModel {
     final rawAnchor = map['anchor'] is Map
         ? Map<String, dynamic>.from(map['anchor'] as Map)
         : const <String, dynamic>{};
+    final id = (map['id'] ?? '').toString();
     return NovelChapterMetaModel(
-      id: (map['id'] ?? '').toString(),
+      id: id,
+      filePath: (map['file_path'] ?? (id.isEmpty ? '' : '小说/$id')).toString(),
       title: (map['title'] ?? '').toString(),
       branchId: (map['branch_id'] ?? 'main').toString(),
       volumeTitle: (map['volume_title'] ?? '').toString(),
       order: (map['order'] as num?)?.toInt() ?? 1,
       status: (map['status'] ?? 'draft').toString(),
+      accounted: map['accounted'] == true,
+      isMultiScene: map['is_multi_scene'] == true,
       anchor: NovelAnchorModel.fromJson(rawAnchor),
       sourceSaveId: _optStr(map['source_save_id']),
       sourceFromFloor: (map['source_from_floor'] as num?)?.toInt(),
@@ -105,11 +112,14 @@ class NovelChapterMetaModel {
   }
 
   final String id;
+  final String filePath;
   final String title;
   final String branchId;
   final String volumeTitle;
   final int order;
   final String status;
+  final bool accounted;
+  final bool isMultiScene;
   final NovelAnchorModel anchor;
   final String? sourceSaveId;
   final int? sourceFromFloor;
@@ -342,11 +352,13 @@ class NovelPovContextModel {
 
     return NovelPovContextModel(
       worldline: (facts['worldline'] ?? '').toString(),
-      anchorTime: (facts['currentTime'] ?? anchor['anchorTime'] ?? '').toString(),
+      anchorTime:
+          (facts['currentTime'] ?? anchor['anchorTime'] ?? anchor['time'] ?? '')
+              .toString(),
       povMode: (facts['povMode'] ?? 'omniscient').toString(),
       povDisplayName: (facts['povDisplayName'] ?? anchor['povDisplayName'] ?? '')
           .toString(),
-      povGroupId: _optStr(anchor['povGroupId']),
+      povGroupId: _optStr(anchor['povGroupId'] ?? anchor['pov']),
       whatIfPremise: (facts['whatIfPremise'] ?? '').toString(),
       excludedFutureEventCount:
           (map['excludedFutureEventCount'] as num?)?.toInt() ?? 0,
@@ -568,6 +580,163 @@ class NovelPlayAdaptPlanModel {
   final List<NovelAdaptSectionPlan> plan;
   final NovelAdaptSectionPlan selectedSection;
   final List<LlmMessage> messages;
+}
+
+class NovelSyncPromptModel {
+  const NovelSyncPromptModel({
+    required this.chapterPath,
+    required this.messages,
+    required this.schemaJson,
+  });
+
+  factory NovelSyncPromptModel.parse(String rawJson) {
+    final map = jsonDecode(rawJson) as Map<String, dynamic>;
+    final msgs = (map['messages'] as List<dynamic>? ?? const <dynamic>[])
+        .whereType<Map<dynamic, dynamic>>()
+        .map(
+          (m) => LlmMessage(
+            role: (m['role'] ?? 'user').toString(),
+            content: (m['content'] ?? '').toString(),
+          ),
+        )
+        .toList();
+    final schema = map['schema'];
+    return NovelSyncPromptModel(
+      chapterPath: (map['chapterPath'] ?? '').toString(),
+      messages: msgs,
+      schemaJson: schema == null ? '' : jsonEncode(schema),
+    );
+  }
+
+  final String chapterPath;
+  final List<LlmMessage> messages;
+  final String schemaJson;
+}
+
+class NovelSyncProposalResultModel {
+  const NovelSyncProposalResultModel({
+    required this.ok,
+    required this.dryRun,
+    required this.stage,
+    required this.errors,
+    required this.newRoles,
+    required this.newEntries,
+    required this.dynamicEvents,
+    required this.confirmEvents,
+    required this.writtenFiles,
+    required this.deletedFiles,
+    required this.checkErrorCount,
+  });
+
+  factory NovelSyncProposalResultModel.parse(String rawJson) {
+    final map = jsonDecode(rawJson) as Map<String, dynamic>;
+    final applied = map['applied'] is Map
+        ? Map<String, dynamic>.from(map['applied'] as Map)
+        : const <String, dynamic>{};
+    final writtenRaw = map['writtenFiles'] is Map
+        ? Map<String, dynamic>.from(map['writtenFiles'] as Map)
+        : const <String, dynamic>{};
+    final checkSummary = map['checkSummary'] is Map
+        ? Map<String, dynamic>.from(map['checkSummary'] as Map)
+        : const <String, dynamic>{};
+
+    String normalizeColon(String raw) {
+      return raw.replaceFirstMapped(
+        RegExp(r'^([\u4e00-\u9fff]+):\s*'),
+        (Match m) => '${m.group(1)}：',
+      );
+    }
+
+    List<String> extractIds(dynamic raw) {
+      if (raw is! List) return const <String>[];
+      return raw
+          .map((item) {
+            if (item is String) return normalizeColon(item);
+            if (item is Map) {
+              final id = item['id'] ?? item['事件ID'] ?? '';
+              final lib = item['library'] ?? item['库名'] ?? '';
+              final branch = item['分支ID'] ?? '';
+              if (lib.toString().isNotEmpty) return '$lib：$id';
+              if (branch.toString().isNotEmpty) return '$id（$branch）';
+              return normalizeColon(id.toString());
+            }
+            return normalizeColon(item.toString());
+          })
+          .where((s) => s.trim().isNotEmpty)
+          .toList();
+    }
+
+    return NovelSyncProposalResultModel(
+      ok: map['ok'] == true,
+      dryRun: map['dryRun'] == true,
+      stage: (map['stage'] ?? '').toString(),
+      errors: (map['errors'] as List<dynamic>? ?? const <dynamic>[])
+          .map((e) => e.toString())
+          .toList(),
+      newRoles: extractIds(applied['newRoles']),
+      newEntries: extractIds(applied['newEntries']),
+      dynamicEvents: extractIds(applied['dynamicEvents']),
+      confirmEvents: extractIds(applied['confirmEvents']),
+      writtenFiles: writtenRaw.keys.toList()..sort(),
+      deletedFiles:
+          (map['deletedFiles'] as List<dynamic>? ?? const <dynamic>[])
+              .map((e) => e.toString())
+              .toList(),
+      checkErrorCount: (checkSummary['错误'] as num?)?.toInt() ?? 0,
+    );
+  }
+
+  final bool ok;
+  final bool dryRun;
+  final String stage;
+  final List<String> errors;
+  final List<String> newRoles;
+  final List<String> newEntries;
+  final List<String> dynamicEvents;
+  final List<String> confirmEvents;
+  final List<String> writtenFiles;
+  final List<String> deletedFiles;
+  final int checkErrorCount;
+
+  bool get isEmptyProposal =>
+      newRoles.isEmpty &&
+      newEntries.isEmpty &&
+      dynamicEvents.isEmpty &&
+      confirmEvents.isEmpty &&
+      writtenFiles.isEmpty;
+}
+
+class NovelStartPlayResultModel {
+  const NovelStartPlayResultModel({
+    required this.saveId,
+    required this.saveName,
+    required this.chapterPath,
+    required this.time,
+    required this.worldline,
+    required this.roleplay,
+  });
+
+  factory NovelStartPlayResultModel.parse(String rawJson) {
+    final map = jsonDecode(rawJson) as Map<String, dynamic>;
+    final seed = map['seed'] is Map
+        ? Map<String, dynamic>.from(map['seed'] as Map)
+        : const <String, dynamic>{};
+    return NovelStartPlayResultModel(
+      saveId: (map['save_id'] ?? '').toString(),
+      saveName: (map['save_name'] ?? '').toString(),
+      chapterPath: (map['chapter_path'] ?? '').toString(),
+      time: (seed['time'] ?? '').toString(),
+      worldline: _optStr(seed['worldline']) ?? '',
+      roleplay: _optStr(seed['roleplay']) ?? '',
+    );
+  }
+
+  final String saveId;
+  final String saveName;
+  final String chapterPath;
+  final String time;
+  final String worldline;
+  final String roleplay;
 }
 
 String? _optStr(dynamic raw) {

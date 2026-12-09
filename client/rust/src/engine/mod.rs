@@ -319,6 +319,32 @@ pub fn novel_export_core(files_json: String, options_json: String) -> Result<Str
     invoke("novelExportCore", vec![files_json, options_json])
 }
 
+pub fn novel_build_play_seed_core(
+    files_json: String,
+    chapter_path: String,
+    options_json: String,
+) -> Result<String, String> {
+    invoke(
+        "novelBuildPlaySeedCore",
+        vec![files_json, chapter_path, options_json],
+    )
+}
+
+pub fn novel_stringify_markdown_core(
+    frontmatter_json: String,
+    body: String,
+) -> Result<String, String> {
+    invoke("novelStringifyMarkdownCore", vec![frontmatter_json, body])
+}
+
+pub fn novel_parse_markdown_core(markdown_text: String) -> Result<String, String> {
+    invoke("novelParseMarkdownCore", vec![markdown_text])
+}
+
+pub fn novel_stringify_yaml_core(value_json: String) -> Result<String, String> {
+    invoke("novelStringifyYamlCore", vec![value_json])
+}
+
 pub fn play_status(payload_json: String) -> Result<String, String> {
     invoke("playStatus", vec![payload_json])
 }

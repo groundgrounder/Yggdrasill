@@ -148,8 +148,88 @@ void main() {
       expect(exported.chapterCount, 1);
       expect(exported.bytes.toInt(), greaterThan(400));
       expect(File(epubPath).existsSync(), isTrue);
+
+      // 验证标准 小说/ 目录格式已落盘
+      expect(chapterId, startsWith('正文/'));
+      expect(chapterId, endsWith('.md'));
+      expect(
+        File('${tmpDir.path}/worlds/$worldId/files/小说/书目.yaml').existsSync(),
+        isTrue,
+      );
+
+      // 验证章末记账回写世界书（dry_run 预览 + 真实写入 + 章节 已记账: true）
+      final syncPromptRaw = await gateway.novelPrepareSyncPrompt(
+        appDataDir: tmpDir.path,
+        worldId: worldId,
+        chapterId: chapterId,
+      );
+      final syncPrompt = jsonDecode(syncPromptRaw) as Map<String, dynamic>;
+      expect(syncPrompt['ok'], isTrue);
+      final locs =
+          ((syncPrompt['knownIds'] as Map)['libraries'] as Map)['地点'] as List;
+      final parentLoc = locs
+          .map((e) => e.toString())
+          .firstWhere((e) => e.contains('涿'), orElse: () => locs.first.toString());
+      final proposalJson = jsonEncode(<String, Object?>{
+        'newRoles': const <Object>[],
+        'newEntries': <Map<String, Object?>>[
+          <String, Object?>{
+            '库名': '地点',
+            'id': '清风茶棚',
+            '名称': '清风茶棚',
+            '上级': parentLoc,
+            '字段': <String, Object?>{
+              '类型': '庄园',
+              '概况': '涿县官道旁的简朴茶棚，过客常在此歇脚。',
+            },
+          },
+        ],
+        'dynamicEvents': const <Object>[],
+        'confirmEvents': const <Object>[],
+      });
+      final drySyncRaw = await gateway.novelApplySyncProposal(
+        appDataDir: tmpDir.path,
+        worldId: worldId,
+        chapterId: chapterId,
+        proposalJson: proposalJson,
+        dryRun: true,
+      );
+      final drySync = jsonDecode(drySyncRaw) as Map<String, dynamic>;
+      expect(drySync['ok'], isTrue);
+      expect(drySync['dryRun'], isTrue);
+
+      final applySyncRaw = await gateway.novelApplySyncProposal(
+        appDataDir: tmpDir.path,
+        worldId: worldId,
+        chapterId: chapterId,
+        proposalJson: proposalJson,
+        dryRun: false,
+      );
+      final applySync = jsonDecode(applySyncRaw) as Map<String, dynamic>;
+      expect(applySync['ok'], isTrue);
+      expect(applySync['dryRun'], isFalse);
+
+      final reloadedWsRaw = await gateway.novelLoadWorkspace(
+        appDataDir: tmpDir.path,
+        worldId: worldId,
+      );
+      final reloadedWs = jsonDecode(reloadedWsRaw) as Map<String, dynamic>;
+      final chapters = (reloadedWs['manifest'] as Map)['chapters'] as List;
+      expect((chapters.first as Map)['accounted'], isTrue);
+
+      // 验证从本章开局试戏创建并激活锚定存档
+      final playSeedRaw = await gateway.novelStartPlayFromChapter(
+        appDataDir: tmpDir.path,
+        worldId: worldId,
+        chapterId: chapterId,
+        saveName: '榜前试戏',
+      );
+      final playSeed = jsonDecode(playSeedRaw) as Map<String, dynamic>;
+      expect(playSeed['ok'], isTrue);
+      expect(playSeed['save_name'], '榜前试戏');
+      expect((playSeed['seed'] as Map)['roleplay'], '刘备');
     },
-    timeout: const Timeout(Duration(seconds: 90)),
+    timeout: const Timeout(Duration(seconds: 120)),
   );
 
   test(
@@ -230,9 +310,23 @@ void main() {
       addTearDown(() => server.close(force: true));
       final requests = <Map<String, dynamic>>[];
       server.listen((request) async {
+        final response = request.response;
+        if (request.method == 'GET' && request.uri.path == '/v1/models') {
+          response.headers.contentType = ContentType.json;
+          response.write(
+            jsonEncode({
+              'object': 'list',
+              'data': [
+                {'id': 'mock-agent'},
+                {'id': 'deepseek-reasoner'},
+              ],
+            }),
+          );
+          await response.close();
+          return;
+        }
         final raw = await utf8.decoder.bind(request).join();
         requests.add(jsonDecode(raw) as Map<String, dynamic>);
-        final response = request.response;
         response.headers.contentType = ContentType('text', 'event-stream');
         final deltas = <Map<String, Object?>>[
           if (requests.length == 1)
@@ -274,6 +368,12 @@ void main() {
         await response.close();
       });
 
+      final listedModels = await gateway.llmListModels(
+        endpointUrl: 'http://127.0.0.1:${server.port}/v1',
+        apiKey: 'ffi-test-placeholder',
+      );
+      expect(listedModels, ['deepseek-reasoner', 'mock-agent']);
+
       final target = AgentProjectTarget.localDirectory(rootPath: root.path);
       const runId = 'ffi-agent-write';
       final events = await gateway
@@ -288,6 +388,8 @@ void main() {
                 baseUrl: 'http://127.0.0.1:${server.port}/v1',
                 apiKey: 'ffi-test-placeholder',
                 model: 'mock-agent',
+                reasoningEffort: 'high',
+                availableModels: const <String>[],
               ),
             ),
           )
@@ -305,6 +407,7 @@ void main() {
       );
       expect(events.last, isA<AgentStreamEventDone>());
       expect(requests, hasLength(2));
+      expect(requests.first['reasoning_effort'], 'high');
       expect(requests.last['messages'].last['tool_call_id'], 'dart-1');
       expect(await file.readAsString(), '新提纲');
       expect(await gateway.agentCancelRun(runId), isFalse);

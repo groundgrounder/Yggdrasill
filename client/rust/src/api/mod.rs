@@ -130,6 +130,10 @@ pub async fn llm_test_connection(
     llm::test_connection(endpoint_url, api_key, model).await
 }
 
+pub async fn llm_list_models(endpoint_url: String, api_key: String) -> Result<Vec<String>, String> {
+    llm::list_models(&endpoint_url, &api_key).await
+}
+
 // ---------- 本地工作区存储与游玩会话持久化 API ----------
 
 pub fn storage_init_workspace(
@@ -539,6 +543,39 @@ pub fn novel_export_book(
     output_path: String,
 ) -> Result<NovelExportResult, String> {
     novel::export_book(&app_data_dir, &world_id, format, scope, output_path)
+}
+
+pub fn novel_prepare_sync_prompt(
+    app_data_dir: String,
+    world_id: String,
+    chapter_id: String,
+) -> Result<String, String> {
+    novel::prepare_sync_prompt(&app_data_dir, &world_id, &chapter_id)
+}
+
+pub fn novel_apply_sync_proposal(
+    app_data_dir: String,
+    world_id: String,
+    chapter_id: String,
+    proposal_json: String,
+    dry_run: bool,
+) -> Result<String, String> {
+    novel::apply_sync_proposal(
+        &app_data_dir,
+        &world_id,
+        &chapter_id,
+        proposal_json,
+        dry_run,
+    )
+}
+
+pub fn novel_start_play_from_chapter(
+    app_data_dir: String,
+    world_id: String,
+    chapter_id: String,
+    save_name: Option<String>,
+) -> Result<String, String> {
+    novel::start_play_from_chapter(&app_data_dir, &world_id, &chapter_id, save_name)
 }
 
 // ---------- 桌面世界树 IDE：纯 JS 语义桥接与本地项目工作区 API ----------

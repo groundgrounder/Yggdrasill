@@ -22,15 +22,20 @@ import {
   buildEpubDocumentEntries,
   buildNovelContext,
   buildNovelExportModel,
+  buildNovelPlaySeed,
   buildNovelReviewPrompt,
   buildNovelSyncPrompt,
   checkNovelConsistency as checkNovelConsistencyPure,
+  compileNovelWorldbook,
   exportEventTreeMarkdown,
   findNovelChapter,
   inspectProjectStatusCore,
+  normalizePlayPreferences,
+  parseNovelMarkdown,
   renderNovelMarkdown,
   renderNovelText,
   scanNovelTree,
+  stringifyNovelMarkdown,
   applyCommands,
   buildContinuationPatch,
   buildPlayBookkeeperPrompt,
@@ -4931,6 +4936,90 @@ function novelExportCore(filesJson, optionsJson = '{}') {
   }
 }
 
+async function novelBuildPlaySeedCore(filesJson, chapterPath, optionsJson = '{}') {
+  const files = JSON.parse(filesJson);
+  const options = parseOptionalJson(optionsJson, {}) ?? {};
+  const tree = scanNovelTree(files);
+  const seedResult = await buildNovelPlaySeed(files, tree, chapterPath, options);
+  if (!seedResult.ok) return seedResult;
+
+  const {seed} = seedResult;
+  const compiled = await compileNovelWorldbook(files);
+  const protocol = createProtocol({catalog: compiled.catalog, decl: compiled.decl});
+  let state = protocol.seal(seed.sealOptions);
+  const appliedCommands = [];
+  if (Array.isArray(seed.openingCommands) && seed.openingCommands.length > 0) {
+    const applied = applyCommands(protocol, state, seed.openingCommands);
+    if (applied.失败?.length > 0) {
+      const errs = applied.失败.map(item => `${item.命令} ${item.错误码}：${item.说明}`);
+      return {ok: false, stage: 'protocol', errors: errs};
+    }
+    state = applied.state;
+    appliedCommands.push(...seed.openingCommands);
+  }
+  const now = typeof options.nowIso === 'string' && options.nowIso
+    ? options.nowIso
+    : new Date().toISOString();
+  const saveId = typeof options.saveId === 'string' && options.saveId
+    ? options.saveId
+    : 'play-seed';
+  const bookTitle = typeof options.bookTitle === 'string' && options.bookTitle.trim()
+    ? options.bookTitle.trim()
+    : (typeof tree.book?.书名 === 'string' ? tree.book.书名.trim() : '');
+  const sessionTitle = bookTitle ? `${bookTitle} · ${seed.title}` : seed.title;
+  const session = {
+    saveId,
+    title: sessionTitle,
+    mode: 'card',
+    living: options.living !== false,
+    preferences: normalizePlayPreferences(),
+    currentFloor: 0,
+    createdAt: now,
+    updatedAt: now,
+    sourceChapter: seedResult.chapterPath,
+  };
+  const floorRecord = {
+    floor: 0,
+    timestamp: now,
+    input: '',
+    narration: seed.openingSummary,
+    keepJson: null,
+    expansions: null,
+    createdFiles: [],
+    movedFiles: [],
+    commands: appliedCommands,
+    applied: [],
+    warnings: seedResult.warnings ?? [],
+    state,
+  };
+  const chatLines = [
+    {is_user: false, name: sessionTitle, mes: seed.openingSummary, send_date: now, floor: 0},
+  ];
+  return {
+    ok: true,
+    chapterPath: seedResult.chapterPath,
+    seed,
+    session,
+    state,
+    floorRecord,
+    chatLines,
+    summary: summarizePlayState(session, state, compiled.catalog),
+    warnings: seedResult.warnings ?? [],
+  };
+}
+
+function novelStringifyMarkdownCore(frontmatterJson, body = '') {
+  return stringifyNovelMarkdown(JSON.parse(frontmatterJson), body);
+}
+
+function novelParseMarkdownCore(markdownText = '') {
+  return parseNovelMarkdown(markdownText);
+}
+
+function novelStringifyYamlCore(valueJson) {
+  return stringifyYaml(JSON.parse(valueJson), {lineWidth: 0});
+}
+
 function playStatus(payloadJson) {
   const {state, session} = JSON.parse(payloadJson);
   return {ok: true, ...summarizePlayState(session, state)};
@@ -4951,6 +5040,10 @@ const METHODS = Object.freeze({
   novelBuildSyncPromptCore,
   novelApplySyncProposalCore,
   novelExportCore,
+  novelBuildPlaySeedCore,
+  novelStringifyMarkdownCore,
+  novelParseMarkdownCore,
+  novelStringifyYamlCore,
   playStatus,
   searchTextLines,
   checkWorldbook,

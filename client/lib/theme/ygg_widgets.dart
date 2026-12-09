@@ -45,6 +45,7 @@ class YggPill extends StatelessWidget {
     required this.background,
     this.borderColor,
     this.icon,
+    this.compact = false,
   });
 
   final String label;
@@ -52,11 +53,15 @@ class YggPill extends StatelessWidget {
   final Color background;
   final Color? borderColor;
   final IconData? icon;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      padding: EdgeInsets.symmetric(
+        horizontal: compact ? 6 : 8,
+        vertical: compact ? 2.5 : 3,
+      ),
       decoration: BoxDecoration(
         color: background,
         borderRadius: BorderRadius.circular(YggRadii.pill),
@@ -65,13 +70,13 @@ class YggPill extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
           if (icon != null) ...<Widget>[
-            Icon(icon, size: 12, color: foreground),
-            const SizedBox(width: 4),
+            Icon(icon, size: compact ? 11 : 12, color: foreground),
+            SizedBox(width: compact ? 3 : 4),
           ],
           Text(
             label,
             style: Theme.of(context).textTheme.labelSmall?.copyWith(
-              fontSize: 11,
+              fontSize: compact ? 10.5 : 11,
               fontWeight: FontWeight.w600,
               color: foreground,
               height: 1.25,

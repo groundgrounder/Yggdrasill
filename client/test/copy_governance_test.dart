@@ -72,6 +72,16 @@ void main() {
           (v as List<dynamic>).map((e) => e.toString()).toList(),
         ),
       );
+      expect(
+        preferred['写作'],
+        containsAll(<String>['小说写作', '小说目录', '小说']),
+        reason: 'copy-glossary.json 须锁定「写作」为首选术语并禁「小说写作/小说目录/小说」',
+      );
+      expect(
+        preferred['游玩'],
+        contains('沉浸游玩'),
+        reason: 'copy-glossary.json 须锁定「游玩」为首选术语并禁「沉浸游玩」',
+      );
       final forbidden = (glossary['forbidden'] as List<dynamic>)
           .map((e) => e.toString())
           .toList();

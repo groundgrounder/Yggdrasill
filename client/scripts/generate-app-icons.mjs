@@ -1,22 +1,20 @@
 #!/usr/bin/env node
 /**
- * Deterministic minimalist geometric icon generator for Yggdrasill (Scheme 2C).
- * Zero external dependencies: exact analytical polygon SDF + 4×4 supersampled rasterizer + Node zlib.
+ * Deterministic minimalist geometric icon generator for Yggdrasill (Scheme M2-C).
+ * Zero external dependencies: analytical SDF + 4×4 supersampled rasterizer + Node zlib.
  *
- * Design (v3 — Scheme 2C, D-2026-12-09-03):
- *   All geometry defined on normalized [0, 100] × [0, 100] canvas (y down),
- *   strictly co-sourced with `client/lib/theme/ygg_brand_mark.dart`:
- *   - Base plate: subtle warm paper vertical gradient (#F8F3E8 top -> #EFE8D9 bottom)
- *     clipped to platform rounded-square plate with restrained subtle rim.
- *   - Tapered straight warm tea-ink 3-way rays (#8E5C38, all straight lines, zero curves):
- *       * Main nib stroke:    (43.0, 59.0) -> (35.0, 67.0), width 1.6 -> 3.4
- *       * Upper-left branch:  (35.0, 67.0) -> (-4.0, 36.0), width 2.4 -> 3.0
- *       * Middle-left branch: (35.0, 67.0) -> (-4.0, 78.0), width 3.2 -> 4.4
- *       * Lower-left branch:  (35.0, 67.0) -> (15.0, 104.0), width 2.6 -> 3.4
- *   - Top-right 1/4 razor deep-ink black triangle (#1B1612, straight blade edges):
- *       (43.0, 59.0) -> (54.0, -2.0) -> (102.0, -2.0) -> (102.0, 46.0)
- *   - Near-tip straight warm-white slit (#F6F1E5, strictly clipped inside black triangle):
- *       (42.0, 36.0) -> (65.0, 59.0), width 2.3
+ * Design (v4 — Scheme M2-C, D-2026-12-09-07):
+ *   Flat warm-paper modern emblem ("Open Book & World Tree") defined on normalized
+ *   [0, 100] × [0, 100] canvas (y down), with zero blur shadows and zero pseudo-3D gradients:
+ *   - Base plate: pure flat warm paper (#F8F4EC) + ultra-thin 1 px rim (#E2D9C9, alpha 0.75);
+ *     macOS clips to standard squircle (halfSize = 44.5, p = 4.6), Windows/Android use
+ *     platform full-bleed rounded-square plate.
+ *   - Deep roast-espresso book cover (#251F1B): symmetric double-curved lower wings.
+ *   - Warm stone open book pages (#DDD2C0): symmetric double-curved upper wings with clean
+ *     paper-white negative-space gaps from spine and cover.
+ *   - Warm terracotta 3-branch tapered World Tree (#A7592E): central trunk nestled into
+ *     spine valley (50, 71.5) with elliptical optical rounded apex, flanked by two graceful
+ *     sweeping branches with circular optical tips.
  *
  * Outputs (13 assets):
  *   - macOS:   client/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_{16,32,64,128,256,512,1024}.png
@@ -129,10 +127,88 @@ function sdRoundedBox(px, py, bx, by, r) {
 }
 
 /**
- * Exact signed distance to a simple closed 2D polygon (negative inside, positive outside).
- * Winding-independent via even-odd crossing parity.
+ * Signed distance approximation to a superellipse (squircle) centered at origin
+ * with half-size H and exponent p, normalized by gradient magnitude for uniform AA & rim.
  */
-function sdPolygon(px, py, verts) {
+function sdSquircle(px, py, halfSize, p) {
+  const ux = Math.abs(px) / halfSize;
+  const uy = Math.abs(py) / halfSize;
+  if (ux === 0 && uy === 0) return -halfSize;
+  const xp = Math.pow(ux, p);
+  const yp = Math.pow(uy, p);
+  const sum = xp + yp;
+  const r = Math.pow(sum, 1 / p);
+  const gx = ux > 0 ? Math.pow(ux, p - 1) : 0;
+  const gy = uy > 0 ? Math.pow(uy, p - 1) : 0;
+  const grad = Math.hypot(gx, gy) / Math.pow(sum, (p - 1) / p);
+  return ((r - 1) * halfSize) / (grad || 1);
+}
+
+function sdCircle(px, py, cx, cy, r) {
+  return Math.hypot(px - cx, py - cy) - r;
+}
+
+function sdEllipseApprox(px, py, cx, cy, rx, ry) {
+  const dx = (px - cx) / rx;
+  const dy = (py - cy) / ry;
+  const k0 = Math.hypot(dx, dy);
+  if (k0 < 1e-6) return -Math.min(rx, ry);
+  const k1 = Math.hypot(dx / rx, dy / ry);
+  return (k0 * (k0 - 1.0)) / k1;
+}
+
+function quadBezierPoint(p0, p1, p2, t) {
+  const mt = 1 - t;
+  return [
+    mt * mt * p0[0] + 2 * mt * t * p1[0] + t * t * p2[0],
+    mt * mt * p0[1] + 2 * mt * t * p1[1] + t * t * p2[1],
+  ];
+}
+
+function quadBezierTangent(p0, p1, p2, t) {
+  const mt = 1 - t;
+  return [
+    2 * mt * (p1[0] - p0[0]) + 2 * t * (p2[0] - p1[0]),
+    2 * mt * (p1[1] - p0[1]) + 2 * t * (p2[1] - p1[1]),
+  ];
+}
+
+function quadScalar(v0, vMid, v1, t) {
+  // Quadratic Bezier through v(0)=v0, v(0.5)=vMid, v(1)=v1
+  const vc = 2 * vMid - 0.5 * (v0 + v1);
+  const mt = 1 - t;
+  return mt * mt * v0 + 2 * mt * t * vc + t * t * v1;
+}
+
+function makePolyShape(verts) {
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (let i = 0; i < verts.length; i++) {
+    const x = verts[i][0];
+    const y = verts[i][1];
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+    if (y < minY) minY = y;
+    if (y > maxY) maxY = y;
+  }
+  return { verts, minX, maxX, minY, maxY };
+}
+
+/**
+ * Exact signed distance to a simple closed 2D polygon with AABB quick reject.
+ */
+function sdPolyShape(px, py, shape, pad) {
+  if (
+    px < shape.minX - pad ||
+    px > shape.maxX + pad ||
+    py < shape.minY - pad ||
+    py > shape.maxY + pad
+  ) {
+    return Infinity;
+  }
+  const verts = shape.verts;
   const n = verts.length;
   let dx0 = px - verts[0][0];
   let dy0 = py - verts[0][1];
@@ -163,24 +239,64 @@ function sdPolygon(px, py, verts) {
   return s * Math.sqrt(d);
 }
 
-/**
- * Builds the exact 4-vertex trapezoid polygon for a linearly tapered straight stroke
- * from (ax, ay) with width w1 to (bx, by) with width w2.
- */
-function makeTaperedQuad(ax, ay, bx, by, w1, w2) {
-  const dx = bx - ax;
-  const dy = by - ay;
-  const len = Math.hypot(dx, dy);
-  const nx = -dy / len;
-  const ny = dx / len;
-  const h1 = w1 * 0.5;
-  const h2 = w2 * 0.5;
-  return [
-    [ax + nx * h1, ay + ny * h1],
-    [bx + nx * h2, by + ny * h2],
-    [bx - nx * h2, by - ny * h2],
-    [ax - nx * h1, ay - ny * h1],
-  ];
+function buildBookWingShape(spec, sideSign, steps = 32) {
+  const mapX = (lx) => 50 + sideSign * lx;
+  const top0 = [mapX(spec.spineX), spec.spineYTop];
+  const top1 = [mapX(spec.ctrlTopX), spec.ctrlTopY];
+  const top2 = [mapX(spec.outX), spec.outYTop];
+  const bot0 = [mapX(spec.spineX), spec.spineYBot];
+  const bot1 = [mapX(spec.ctrlBotX), spec.ctrlBotY];
+  const bot2 = [mapX(spec.outX), spec.outYBot];
+
+  const verts = [];
+  for (let i = 0; i <= steps; i++) {
+    verts.push(quadBezierPoint(top0, top1, top2, i / steps));
+  }
+  for (let i = steps; i >= 0; i--) {
+    verts.push(quadBezierPoint(bot0, bot1, bot2, i / steps));
+  }
+  return makePolyShape(verts);
+}
+
+function buildTrunkShape(steps = 28) {
+  // Bottom V-wedge nestled into spine valley (50, 71.5), then smooth taper y = 62.8 -> 21.0
+  const yStart = 62.8;
+  const yEnd = 21.0;
+  const verts = [[50.0, 71.5]];
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    const y = yStart + (yEnd - yStart) * t;
+    const hw = quadScalar(3.3, 2.6, 1.35, t);
+    verts.push([50.0 + hw, y]);
+  }
+  for (let i = steps; i >= 0; i--) {
+    const t = i / steps;
+    const y = yStart + (yEnd - yStart) * t;
+    const hw = quadScalar(3.3, 2.6, 1.35, t);
+    verts.push([50.0 - hw, y]);
+  }
+  return makePolyShape(verts);
+}
+
+function buildBranchShape(p0, p1, p2, steps = 32) {
+  const leftSide = [];
+  const rightSide = [];
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    const pt = quadBezierPoint(p0, p1, p2, t);
+    const tg = quadBezierTangent(p0, p1, p2, t);
+    const len = Math.hypot(tg[0], tg[1]) || 1;
+    const nx = -tg[1] / len;
+    const ny = tg[0] / len;
+    const hw = quadScalar(3.2, 2.4, 1.25, t);
+    leftSide.push([pt[0] + nx * hw, pt[1] + ny * hw]);
+    rightSide.push([pt[0] - nx * hw, pt[1] - ny * hw]);
+  }
+  const verts = [...leftSide];
+  for (let i = rightSide.length - 1; i >= 0; i--) {
+    verts.push(rightSide[i]);
+  }
+  return makePolyShape(verts);
 }
 
 function blendOver(dst, sr, sg, sb, sa) {
@@ -192,108 +308,190 @@ function blendOver(dst, sr, sg, sb, sa) {
   dst[3] = sa + dst[3] * inv;
 }
 
-// --- Scheme 2C Exact Palette Constants ([0..1]) ---
-// Warm paper vertical gradient: #F8F3E8 (top) -> #EFE8D9 (bottom)
-const PAPER_TOP_R = 0xf8 / 255;
-const PAPER_TOP_G = 0xf3 / 255;
-const PAPER_TOP_B = 0xe8 / 255;
+// --- Scheme M2-C Exact Palette Constants ([0..1]) ---
+// Pure flat warm paper plate: #F8F4EC
+const PAPER_R = 0xf8 / 255;
+const PAPER_G = 0xf4 / 255;
+const PAPER_B = 0xec / 255;
 
-const PAPER_BOT_R = 0xef / 255;
-const PAPER_BOT_G = 0xe8 / 255;
-const PAPER_BOT_B = 0xd9 / 255;
+// Ultra-thin paper rim: #E2D9C9 (alpha 0.75)
+const RIM_R = 0xe2 / 255;
+const RIM_G = 0xd9 / 255;
+const RIM_B = 0xc9 / 255;
+const RIM_ALPHA = 0.75;
 
-// Warm tea-ink tapered 3-way rays: #8E5C38
-const TEA_R = 0x8e / 255;
-const TEA_G = 0x5c / 255;
-const TEA_B = 0x38 / 255;
+// Deep roast-espresso book cover: #251F1B
+const COVER_R = 0x25 / 255;
+const COVER_G = 0x1f / 255;
+const COVER_B = 0x1b / 255;
 
-// Razor deep-ink black triangle: #1B1612
-const INK_R = 0x1b / 255;
-const INK_G = 0x16 / 255;
-const INK_B = 0x12 / 255;
+// Warm stone open book pages: #DDD2C0
+const PAGE_R = 0xdd / 255;
+const PAGE_G = 0xd2 / 255;
+const PAGE_B = 0xc0 / 255;
 
-// Near-tip warm-white slit: #F6F1E5
-const SLIT_R = 0xf6 / 255;
-const SLIT_G = 0xf1 / 255;
-const SLIT_B = 0xe5 / 255;
+// Warm terracotta 3-branch World Tree: #A7592E
+const TREE_R = 0xa7 / 255;
+const TREE_G = 0x59 / 255;
+const TREE_B = 0x2e / 255;
 
-// --- Scheme 2C Exact Normalized [0, 100] Geometry ---
-const RAY_MAIN = makeTaperedQuad(43.0, 59.0, 35.0, 67.0, 1.6, 3.4);
-const RAY_UPPER = makeTaperedQuad(35.0, 67.0, -4.0, 36.0, 2.4, 3.0);
-const RAY_MIDDLE = makeTaperedQuad(35.0, 67.0, -4.0, 78.0, 3.2, 4.4);
-const RAY_LOWER = makeTaperedQuad(35.0, 67.0, 15.0, 104.0, 2.6, 3.4);
-const RAYS = [RAY_MAIN, RAY_UPPER, RAY_MIDDLE, RAY_LOWER];
+// --- Scheme M2-C Exact Normalized [0, 100] Geometry ---
+const COVER_SPEC = {
+  spineX: -0.3,
+  spineYTop: 73.6,
+  spineYBot: 77.2,
+  outX: 29.5,
+  outYTop: 67.4,
+  outYBot: 71.0,
+  ctrlTopX: 13.8,
+  ctrlTopY: 64.0,
+  ctrlBotX: 13.8,
+  ctrlBotY: 67.6,
+};
 
-const BLACK_TRIANGLE = [
-  [43.0, 59.0],
-  [54.0, -2.0],
-  [102.0, -2.0],
-  [102.0, 46.0],
-];
+const PAGE_SPEC = {
+  spineX: 3.8,
+  spineYTop: 62.6,
+  spineYBot: 71.2,
+  outX: 26.8,
+  outYTop: 56.8,
+  outYBot: 65.2,
+  ctrlTopX: 13.0,
+  ctrlTopY: 53.8,
+  ctrlBotX: 13.5,
+  ctrlBotY: 61.8,
+};
 
-const WHITE_SLIT = makeTaperedQuad(42.0, 36.0, 65.0, 59.0, 2.3, 2.3);
+function buildMergedCoverShape(spec, steps = 32) {
+  // Use exact spec with spineX = -0.3 for zero-seam curve profile, intersecting cleanly at x = 50
+  const findCenterT = (p0x, p1x, p2x) => {
+    // Solve (1-t)^2*p0x + 2(1-t)t*p1x + t^2*p2x = 0 for t in [0, 1]
+    let lo = 0;
+    let hi = 1;
+    for (let i = 0; i < 32; i++) {
+      const mid = (lo + hi) * 0.5;
+      const mt = 1 - mid;
+      const val = mt * mt * p0x + 2 * mt * mid * p1x + mid * mid * p2x;
+      if (val < 0) lo = mid;
+      else hi = mid;
+    }
+    return (lo + hi) * 0.5;
+  };
+  const tTop0 = spec.spineX < 0 ? findCenterT(spec.spineX, spec.ctrlTopX, spec.outX) : 0;
+  const tBot0 = spec.spineX < 0 ? findCenterT(spec.spineX, spec.ctrlBotX, spec.outX) : 0;
+
+  const topP0 = [spec.spineX, spec.spineYTop];
+  const topP1 = [spec.ctrlTopX, spec.ctrlTopY];
+  const topP2 = [spec.outX, spec.outYTop];
+  const botP0 = [spec.spineX, spec.spineYBot];
+  const botP1 = [spec.ctrlBotX, spec.ctrlBotY];
+  const botP2 = [spec.outX, spec.outYBot];
+
+  const verts = [];
+  // Left top: outer -> center
+  for (let i = steps; i >= 0; i--) {
+    const t = tTop0 + (1 - tTop0) * (i / steps);
+    const p = quadBezierPoint(topP0, topP1, topP2, t);
+    verts.push([50 - p[0], p[1]]);
+  }
+  // Right top: center -> outer (skip duplicate center point)
+  for (let i = 1; i <= steps; i++) {
+    const t = tTop0 + (1 - tTop0) * (i / steps);
+    const p = quadBezierPoint(topP0, topP1, topP2, t);
+    verts.push([50 + p[0], p[1]]);
+  }
+  // Right bottom: outer -> center
+  for (let i = steps; i >= 0; i--) {
+    const t = tBot0 + (1 - tBot0) * (i / steps);
+    const p = quadBezierPoint(botP0, botP1, botP2, t);
+    verts.push([50 + p[0], p[1]]);
+  }
+  // Left bottom: center -> outer (skip duplicate center point)
+  for (let i = 1; i <= steps; i++) {
+    const t = tBot0 + (1 - tBot0) * (i / steps);
+    const p = quadBezierPoint(botP0, botP1, botP2, t);
+    verts.push([50 - p[0], p[1]]);
+  }
+  return makePolyShape(verts);
+}
+
+const COVER_SHAPE = buildMergedCoverShape(COVER_SPEC);
+const PAGE_LEFT = buildBookWingShape(PAGE_SPEC, -1);
+const PAGE_RIGHT = buildBookWingShape(PAGE_SPEC, 1);
+
+const TRUNK_SHAPE = buildTrunkShape();
+const BRANCH_LEFT = buildBranchShape([50.0, 54.5], [34.0, 48.0], [25.0, 28.5]);
+const BRANCH_RIGHT = buildBranchShape([50.0, 54.5], [66.0, 48.0], [75.0, 28.5]);
 
 /**
- * Evaluates Scheme 2C icon at normalized coords (u, v) in [-1, 1] × [-1, 1] (y down).
- * mode: 'macos' (HIG squircle inset) | 'full' (rounded square full-bleed for Android/Windows)
+ * Evaluates Scheme M2-C icon at normalized design coords (x, y) in [0, 100] × [0, 100] (y down).
+ * mode: 'macos' (squircle halfSize = 44.5, p = 4.6) | 'full' (rounded square full-bleed for Android/Windows)
  */
-function sampleIcon(u, v, pixelSize, mode) {
-  const aaPlate = pixelSize * 0.6;
+function sampleIcon(x, y, designPixelSize, mode) {
+  const aa = designPixelSize * 0.55;
+  const pad = aa * 2.5;
   const px = [0, 0, 0, 0];
 
-  const inset = mode === 'macos' ? 0.825 : 0.94;
-  const corner = mode === 'macos' ? 0.22 : 0.21;
-  const dPlate = sdRoundedBox(u, v, inset, inset, corner);
+  const dPlate =
+    mode === 'macos'
+      ? sdSquircle(x - 50.0, y - 50.0, 44.5, 4.6)
+      : sdRoundedBox(x - 50.0, y - 50.0, 47.0, 47.0, 10.5);
 
-  const plateCov = 1 - smoothstep(-aaPlate, aaPlate, dPlate);
+  const plateCov = 1 - smoothstep(-aa, aa, dPlate);
   if (plateCov <= 0.001) return px;
 
-  // Map plate interior [-inset, +inset] to exact [0, 100] design coordinates
-  const invSpan = 50.0 / inset;
-  const x = (u + inset) * invSpan;
-  const y = (v + inset) * invSpan;
-  const aaDesign = pixelSize * invSpan * 0.55;
+  // 1. Pure flat warm paper base (#F8F4EC), zero shadow, zero gradient
+  blendOver(px, PAPER_R, PAPER_G, PAPER_B, plateCov);
 
-  // 1. Subtle warm paper vertical gradient (#F8F3E8 -> #EFE8D9)
-  const gy = clamp(y / 100.0, 0, 1);
-  const bgR = PAPER_TOP_R + (PAPER_BOT_R - PAPER_TOP_R) * gy;
-  const bgG = PAPER_TOP_G + (PAPER_BOT_G - PAPER_TOP_G) * gy;
-  const bgB = PAPER_TOP_B + (PAPER_BOT_B - PAPER_TOP_B) * gy;
-  blendOver(px, bgR, bgG, bgB, plateCov);
-
-  // 2. Tapered straight warm tea-ink 3-way rays (#8E5C38), clipped to plate
-  let dRays = Infinity;
-  for (let i = 0; i < RAYS.length; i++) {
-    const dr = sdPolygon(x, y, RAYS[i]);
-    if (dr < dRays) dRays = dr;
-  }
-  const rayCov = (1 - smoothstep(-aaDesign, aaDesign, dRays)) * plateCov;
-  if (rayCov > 0.001) {
-    blendOver(px, TEA_R, TEA_G, TEA_B, rayCov);
+  // 2. Deep roast-espresso book cover (#251F1B)
+  const dCover = sdPolyShape(x, y, COVER_SHAPE, pad);
+  if (dCover < aa) {
+    const cov = (1 - smoothstep(-aa, aa, dCover)) * plateCov;
+    if (cov > 0.001) {
+      blendOver(px, COVER_R, COVER_G, COVER_B, cov);
+    }
   }
 
-  // 3. Top-right 1/4 razor deep-ink black triangle (#1B1612), clipped to plate
-  const dTri = sdPolygon(x, y, BLACK_TRIANGLE);
-  const triCov = (1 - smoothstep(-aaDesign, aaDesign, dTri)) * plateCov;
-  if (triCov > 0.001) {
-    blendOver(px, INK_R, INK_G, INK_B, triCov);
+  // 3. Warm stone open book pages (#DDD2C0)
+  const dPage = Math.min(
+    sdPolyShape(x, y, PAGE_LEFT, pad),
+    sdPolyShape(x, y, PAGE_RIGHT, pad),
+  );
+  if (dPage < aa) {
+    const cov = (1 - smoothstep(-aa, aa, dPage)) * plateCov;
+    if (cov > 0.001) {
+      blendOver(px, PAGE_R, PAGE_G, PAGE_B, cov);
+    }
   }
 
-  // 4. Near-tip straight warm-white slit (#F6F1E5), strictly clipped INSIDE black triangle
-  const dSlitRaw = sdPolygon(x, y, WHITE_SLIT);
-  const dSlitClipped = Math.max(dSlitRaw, dTri);
-  const slitCov = (1 - smoothstep(-aaDesign, aaDesign, dSlitClipped)) * plateCov;
-  if (slitCov > 0.001) {
-    blendOver(px, SLIT_R, SLIT_G, SLIT_B, slitCov);
+  // 4. Warm terracotta 3-branch tapered World Tree (#A7592E) with optical rounded tips
+  const dTrunk = Math.min(
+    sdPolyShape(x, y, TRUNK_SHAPE, pad),
+    sdEllipseApprox(x, y, 50.0, 21.0, 1.35, 1.35 * 1.1),
+  );
+  const dLeftBranch = Math.min(
+    sdPolyShape(x, y, BRANCH_LEFT, pad),
+    sdCircle(x, y, 25.0, 28.5, 1.25),
+  );
+  const dRightBranch = Math.min(
+    sdPolyShape(x, y, BRANCH_RIGHT, pad),
+    sdCircle(x, y, 75.0, 28.5, 1.25),
+  );
+  const dTree = Math.min(dTrunk, dLeftBranch, dRightBranch);
+  if (dTree < aa) {
+    const cov = (1 - smoothstep(-aa, aa, dTree)) * plateCov;
+    if (cov > 0.001) {
+      blendOver(px, TREE_R, TREE_G, TREE_B, cov);
+    }
   }
 
-  // 5. Restrained subtle rim inside plate edge for crispness on light wallpapers
-  const rimWidth = Math.max(pixelSize * 1.0, inset * 0.012);
-  if (dPlate > -rimWidth * 2.0 && dPlate < aaPlate) {
-    const innerEdge = smoothstep(-rimWidth - aaPlate, -rimWidth + aaPlate, dPlate);
-    const rimCov = innerEdge * plateCov * 0.10;
+  // 5. Ultra-thin 1 px warm paper rim (#E2D9C9, alpha 0.75) inside plate boundary
+  const rimWidth = Math.max(designPixelSize * 1.0, 0.55);
+  if (dPlate > -rimWidth - aa && dPlate < aa) {
+    const innerEdge = smoothstep(-rimWidth - aa, -rimWidth + aa, dPlate);
+    const rimCov = innerEdge * plateCov * RIM_ALPHA;
     if (rimCov > 0.001) {
-      blendOver(px, INK_R, INK_G, INK_B, rimCov);
+      blendOver(px, RIM_R, RIM_G, RIM_B, rimCov);
     }
   }
 
@@ -303,20 +501,20 @@ function sampleIcon(u, v, pixelSize, mode) {
 function renderIcon(size, mode) {
   const rgba = Buffer.alloc(size * size * 4);
   const ss = 4; // 4×4 supersampling at every resolution
-  const pixelSize = 2.0 / size;
+  const designPixelSize = 100.0 / size;
   const invSS2 = 1 / (ss * ss);
 
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
+  for (let py = 0; py < size; py++) {
+    for (let px = 0; px < size; px++) {
       let r = 0;
       let g = 0;
       let b = 0;
       let a = 0;
       for (let sy = 0; sy < ss; sy++) {
-        const v = ((y + (sy + 0.5) / ss) / size) * 2 - 1;
+        const y = ((py + (sy + 0.5) / ss) / size) * 100.0;
         for (let sx = 0; sx < ss; sx++) {
-          const u = ((x + (sx + 0.5) / ss) / size) * 2 - 1;
-          const c = sampleIcon(u, v, pixelSize, mode);
+          const x = ((px + (sx + 0.5) / ss) / size) * 100.0;
+          const c = sampleIcon(x, y, designPixelSize, mode);
           r += c[0];
           g += c[1];
           b += c[2];
@@ -328,7 +526,7 @@ function renderIcon(size, mode) {
       b *= invSS2;
       a *= invSS2;
 
-      const idx = (y * size + x) * 4;
+      const idx = (py * size + px) * 4;
       if (a > 0.0001) {
         rgba[idx] = Math.round(clamp(r / a, 0, 1) * 255);
         rgba[idx + 1] = Math.round(clamp(g / a, 0, 1) * 255);
@@ -383,4 +581,4 @@ for (const { dir, size } of androidTargets) {
   writeTarget(`android/app/src/main/res/${dir}/ic_launcher.png`, png);
 }
 
-console.log('[icon] All Scheme 2C Yggdrasill icons generated successfully.');
+console.log('[icon] All Scheme M2-C Yggdrasill icons generated successfully.');

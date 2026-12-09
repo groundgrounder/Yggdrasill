@@ -172,7 +172,7 @@ fn test_novel_isolation_check_png_and_zip_roundtrip() {
     )
     .expect("恢复顺序失败");
 
-    // 创建 What-If 平行分支并写入番外章
+    // 创建分支故事线并写入支线章节（标准 小说/番外/<ID>/支线.yaml）
     let br_raw = novel::create_branch(
         &app_dir,
         &sanguo.id,
@@ -183,12 +183,12 @@ fn test_novel_isolation_check_png_and_zip_roundtrip() {
         "刘备因母疾留守楼桑村，三日后才进城，城中局势已变。".to_string(),
         "{}".to_string(),
     )
-    .expect("创建 What-If 分支失败");
+    .expect("创建故事线分支失败");
     let br_val: Value = serde_json::from_str(&br_raw).unwrap();
     let branch_id = br_val["created_branch_id"].as_str().unwrap().to_string();
-    assert!(branch_id.starts_with("whatif:"));
+    assert!(branch_id.starts_with("br-"));
 
-    novel::create_chapter(
+    let br_ch_raw = novel::create_chapter(
         &app_dir,
         &sanguo.id,
         branch_id.clone(),
@@ -204,15 +204,24 @@ fn test_novel_isolation_check_png_and_zip_roundtrip() {
         None,
         None,
     )
-    .expect("创建番外章失败");
+    .expect("创建支线章失败");
+    let br_ch: Value = serde_json::from_str(&br_ch_raw).unwrap();
+    let br_ch_id = br_ch["active_chapter_id"].as_str().unwrap().to_string();
+    assert!(br_ch_id.starts_with(&format!("番外/{branch_id}/")));
 
-    // 核实文件确实落盘在 files/小说/ 且 WorldMeta 统计准确
+    // 核实文件确实按标准 小说/ 格式落盘且 WorldMeta 统计准确
     let wdir = storage::world_dir(&app_dir, &sanguo.id).unwrap();
-    assert!(wdir.join("files/小说/manifest.json").is_file());
-    assert!(wdir.join("files/小说/branches.json").is_file());
+    assert!(wdir.join("files/小说/书目.yaml").is_file());
     assert!(wdir
-        .join(format!("files/小说/chapters/{ch1_id}.md"))
+        .join(format!("files/小说/番外/{branch_id}/支线.yaml"))
         .is_file());
+    assert!(wdir.join(format!("files/小说/{ch1_id}")).is_file());
+    let ch1_raw_md = fs::read_to_string(wdir.join(format!("files/小说/{ch1_id}"))).unwrap();
+    assert!(ch1_raw_md.starts_with("---\n"));
+    assert!(ch1_raw_md.contains("标题: 第一章 · 涿县榜文"));
+    assert!(ch1_raw_md.contains("视角: 刘备"));
+    assert!(ch1_raw_md.contains("已记账: false"));
+    assert!(!wdir.join("files/小说/manifest.json").exists());
     let listed = storage::list_worlds(&app_dir).unwrap();
     assert_eq!(listed[0].novel_chapter_count, 3);
 
@@ -377,14 +386,14 @@ fn test_sanguo_pov_zero_spoiler_and_consistency_check() {
     assert!(
         issues
             .iter()
-            .any(|i| i["category"].as_str() == Some("future_event")
+            .any(|i| i["rule"].as_str() == Some("spoiler.future_event")
                 && i["matchedText"].as_str() == Some(future_event_title.as_str())),
         "确定性规则快检应命中未来事件「{future_event_title}」：{issues:?}"
     );
     assert!(
         issues
             .iter()
-            .any(|i| i["category"].as_str() == Some("future_date")
+            .any(|i| i["rule"].as_str() == Some("timeline.future_date")
                 && i["matchedText"].as_str() == Some("中平003年08月15日")),
         "确定性规则快检应命中超前纪年日期「中平003年08月15日」：{issues:?}"
     );
@@ -485,6 +494,7 @@ async fn test_play_to_novel_streaming_adaptation_and_book_exports() {
             .collect(),
         temperature: Some(0.6),
         max_tokens: Some(512),
+        reasoning_effort: None,
         response_mode: LlmResponseMode::Text,
         json_schema_name: None,
         json_schema_json: None,
@@ -562,7 +572,7 @@ async fn test_play_to_novel_streaming_adaptation_and_book_exports() {
     .expect("导出纯文本失败");
     assert_eq!(txt_res.chapter_count, 1);
     let txt_text = fs::read_to_string(&txt_path).unwrap();
-    assert!(txt_text.contains("「英雄初会，乱世之局自此开端。」"));
+    assert!(txt_text.contains("英雄初会，乱世之局自此开端。"));
 
     let epub_path = tmp.0.join("book.epub");
     let epub_res = novel::export_book(
@@ -576,7 +586,7 @@ async fn test_play_to_novel_streaming_adaptation_and_book_exports() {
     assert_eq!(epub_res.chapter_count, 1);
     assert!(epub_res.bytes > 500);
 
-    // 严格核验 EPUB 3 ZIP 规范结构与 XML 转义
+    // 严格核验 EPUB 3 ZIP 规范结构与 XML 转义（由 core/novel-export.mjs 单源生成）
     let epub_file = fs::File::open(&epub_path).unwrap();
     let mut archive = ZipArchive::new(epub_file).expect("EPUB 不是合法 ZIP");
     assert!(archive.len() >= 6);
@@ -606,11 +616,11 @@ async fn test_play_to_novel_streaming_adaptation_and_book_exports() {
     let opf = read_zip_text(&mut archive, "OEBPS/content.opf");
     assert!(opf.contains("version=\"3.0\""));
     assert!(opf.contains("properties=\"nav\""));
-    assert!(opf.contains("chapter_001.xhtml"));
+    assert!(opf.contains("ch-0001.xhtml"));
 
     let nav = read_zip_text(&mut archive, "OEBPS/nav.xhtml");
     assert!(nav.contains("epub:type=\"toc\""));
-    assert!(nav.contains("chapter_001.xhtml"));
+    assert!(nav.contains("ch-0001.xhtml"));
 
     let ncx = read_zip_text(&mut archive, "OEBPS/toc.ncx");
     assert!(ncx.contains("navPoint-1"));
@@ -618,10 +628,340 @@ async fn test_play_to_novel_streaming_adaptation_and_book_exports() {
     let css = read_zip_text(&mut archive, "OEBPS/style.css");
     assert!(css.contains("line-height"));
 
-    let chap1 = read_zip_text(&mut archive, "OEBPS/chapter_001.xhtml");
+    let chap1 = read_zip_text(&mut archive, "OEBPS/ch-0001.xhtml");
     assert!(chap1.contains("xmlns=\"http://www.w3.org/1999/xhtml\""));
     // 验证 & < > " 已被严格 XML 转义，防止破坏 XHTML 解析
     assert!(chap1.contains("&amp; &lt;市声鼎沸&gt;"));
     assert!(chap1.contains("&quot;大丈夫不为国出力"));
-    assert!(chap1.contains("<blockquote><p>英雄初会，乱世之局自此开端。</p></blockquote>"));
+}
+
+/// ⑥ 旧版 `manifest.json` + `branches.json` + `chapters/*.md` 自动一次性无损迁移为标准 `小说/` 格式。
+#[test]
+fn test_legacy_manifest_auto_migration_to_standard_novel_format() {
+    let tmp = TempGuard(temp_test_dir("legacy-migrate"));
+    let app_dir = tmp.0.to_string_lossy().to_string();
+    let sanguo = init_sanguo_workspace(&app_dir);
+
+    let wdir = storage::world_dir(&app_dir, &sanguo.id).unwrap();
+    let legacy_root = wdir.join("files/小说");
+    fs::create_dir_all(legacy_root.join("chapters")).unwrap();
+    fs::write(
+        legacy_root.join("branches.json"),
+        serde_json::to_string_pretty(&json!([
+            {
+                "id": "whatif:br-old",
+                "title": "楼桑旧梦",
+                "base_worldline_id": null,
+                "base_anchor_time": "中平001年04月02日",
+                "base_anchor_event_id": null,
+                "premise": "刘备未曾出城。",
+                "history_choices": {},
+                "created_at": "2026-01-01T00:00:00Z",
+                "updated_at": "2026-01-01T00:00:00Z"
+            }
+        ]))
+        .unwrap(),
+    )
+    .unwrap();
+    fs::write(
+        legacy_root.join("manifest.json"),
+        serde_json::to_string_pretty(&json!({
+            "book_title": "三国旧稿",
+            "author_note": "迁移验证书目备注",
+            "default_style": "简练古风",
+            "chapters": [
+                {
+                    "id": "chap-legacy-1",
+                    "title": "旧稿第一章",
+                    "branch_id": "main",
+                    "volume_title": "",
+                    "order": 1,
+                    "status": "polishing",
+                    "anchor": {
+                        "anchor_time": "中平001年04月02日",
+                        "pov_group_id": "刘备",
+                        "scene_outline": "旧稿梗概"
+                    },
+                    "source_save_id": null,
+                    "source_from_floor": null,
+                    "source_to_floor": null,
+                    "word_count": 12,
+                    "updated_at": "2026-01-01T00:00:00Z"
+                },
+                {
+                    "id": "chap-legacy-2",
+                    "title": "旧稿支线章",
+                    "branch_id": "whatif:br-old",
+                    "volume_title": "",
+                    "order": 1,
+                    "status": "final",
+                    "anchor": {
+                        "anchor_time": "中平001年04月02日",
+                        "pov_group_id": "刘备",
+                        "scene_outline": "支线梗概"
+                    },
+                    "source_save_id": null,
+                    "source_from_floor": null,
+                    "source_to_floor": null,
+                    "word_count": 10,
+                    "updated_at": "2026-01-01T00:00:00Z"
+                }
+            ],
+            "updated_at": "2026-01-01T00:00:00Z"
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    fs::write(
+        legacy_root.join("chapters/chap-legacy-1.md"),
+        "旧稿第一章正文内容完整保留。",
+    )
+    .unwrap();
+    fs::write(
+        legacy_root.join("chapters/chap-legacy-2.md"),
+        "旧稿支线章正文内容完整保留。",
+    )
+    .unwrap();
+
+    // 首次加载自动迁移为标准 小说/ 目录结构
+    let ws_raw = novel::load_workspace_json(&app_dir, &sanguo.id).expect("加载并迁移旧版小说失败");
+    let ws: Value = serde_json::from_str(&ws_raw).unwrap();
+    assert_eq!(ws["manifest"]["book_title"], "三国旧稿");
+    assert_eq!(ws["manifest"]["author_note"], "迁移验证书目备注");
+    assert_eq!(ws["manifest"]["default_style"], "简练古风");
+    assert_eq!(ws["manifest"]["chapters"].as_array().unwrap().len(), 2);
+    assert_eq!(ws["branches"].as_array().unwrap().len(), 1);
+    assert_eq!(ws["branches"][0]["title"], "楼桑旧梦");
+    assert!(ws["active_content"]
+        .as_str()
+        .unwrap()
+        .contains("旧稿第一章正文内容完整保留"));
+
+    // 核实旧文件已清理，标准 书目.yaml / 正文/*.md / 番外/*/支线.yaml 已落盘
+    assert!(legacy_root.join("书目.yaml").is_file());
+    assert!(!legacy_root.join("manifest.json").exists());
+    assert!(!legacy_root.join("branches.json").exists());
+    assert!(!legacy_root.join("chapters").exists());
+    assert_eq!(storage::count_novel_chapters(&wdir), 2);
+}
+
+/// ⑦ 章末记账回写世界书（`dry_run` 预览 + 原子写入 + 章节 Frontmatter `已记账: true` + `check_worldbook` 0 错）。
+#[test]
+fn test_novel_sync_prompt_dry_run_and_apply_roundtrip() {
+    let tmp = TempGuard(temp_test_dir("sync-roundtrip"));
+    let app_dir = tmp.0.to_string_lossy().to_string();
+    let sanguo = init_sanguo_workspace(&app_dir);
+
+    let ws_raw = novel::create_chapter(
+        &app_dir,
+        &sanguo.id,
+        "main".to_string(),
+        "第一章 · 涿县酒肆".to_string(),
+        json!({
+            "anchor_time": "中平001年04月02日",
+            "pov_group_id": "刘备",
+            "scene_outline": "刘备在涿县东市新开的一处茶肆小憩。"
+        })
+        .to_string(),
+        "中平元年四月，刘备于涿县街角一间名为「望柳茶肆」的小店饮茶听雨。".to_string(),
+        None,
+        None,
+        None,
+    )
+    .expect("创建测试章失败");
+    let ws: Value = serde_json::from_str(&ws_raw).unwrap();
+    let chap_id = ws["active_chapter_id"].as_str().unwrap().to_string();
+    assert_eq!(ws["manifest"]["chapters"][0]["accounted"], false);
+
+    // 1. 生成章末记账提示词与 Schema
+    let prompt_raw =
+        novel::prepare_sync_prompt(&app_dir, &sanguo.id, &chap_id).expect("生成章末记账提示词失败");
+    let prompt_val: Value = serde_json::from_str(&prompt_raw).unwrap();
+    assert_eq!(prompt_val["ok"], true);
+    assert_eq!(prompt_val["messages"].as_array().unwrap().len(), 2);
+    assert!(prompt_val["schema"]["properties"]["newEntries"].is_object());
+
+    // 2. 构造合法增量提案（在已有地点下新增一处市井茶肆），先 dry_run 预览
+    let known_locs = prompt_val["knownIds"]["libraries"]["地点"]
+        .as_array()
+        .unwrap();
+    let parent_loc = known_locs
+        .iter()
+        .filter_map(Value::as_str)
+        .find(|s| s.contains("涿"))
+        .or_else(|| known_locs.first().and_then(Value::as_str))
+        .unwrap_or("幽州")
+        .to_string();
+
+    let proposal = json!({
+        "newRoles": [],
+        "newEntries": [
+            {
+                "库名": "地点",
+                "id": "望柳茶肆",
+                "名称": "望柳茶肆",
+                "上级": parent_loc,
+                "字段": {
+                    "类型": "庄园",
+                    "概况": "涿县街角临柳而设的简朴茶肆，往来商旅常在此歇脚议事。"
+                }
+            }
+        ],
+        "dynamicEvents": [],
+        "confirmEvents": []
+    });
+
+    let dry_raw =
+        novel::apply_sync_proposal(&app_dir, &sanguo.id, &chap_id, proposal.to_string(), true)
+            .expect("章末记账 dry_run 失败");
+    let dry_val: Value = serde_json::from_str(&dry_raw).unwrap();
+    assert_eq!(dry_val["ok"], true, "dry_run 应通过校验：{dry_val}");
+    assert_eq!(dry_val["dryRun"], true);
+    assert!(!dry_val["writtenFiles"].as_object().unwrap().is_empty());
+
+    // dry_run 不应修改磁盘章节 已记账 状态
+    let wdir = storage::world_dir(&app_dir, &sanguo.id).unwrap();
+    let md_before = fs::read_to_string(wdir.join(format!("files/小说/{chap_id}"))).unwrap();
+    assert!(md_before.contains("已记账: false"));
+
+    // 3. 真实写入（dry_run = false）
+    let apply_raw =
+        novel::apply_sync_proposal(&app_dir, &sanguo.id, &chap_id, proposal.to_string(), false)
+            .expect("章末记账真实写入失败");
+    let apply_val: Value = serde_json::from_str(&apply_raw).unwrap();
+    assert_eq!(apply_val["ok"], true, "真实回写应成功：{apply_val}");
+    assert_eq!(apply_val["dryRun"], false);
+
+    // 验证章节 Frontmatter 已更新为 已记账: true 且新地点文件落盘且世界书 0 错误
+    let md_after = fs::read_to_string(wdir.join(format!("files/小说/{chap_id}"))).unwrap();
+    assert!(md_after.contains("已记账: true"));
+    let reloaded_ws: Value =
+        serde_json::from_str(&novel::load_workspace_json(&app_dir, &sanguo.id).unwrap()).unwrap();
+    assert_eq!(reloaded_ws["manifest"]["chapters"][0]["accounted"], true);
+
+    let engine_files =
+        storage::engine_files_subset(&storage::read_world_files_dir(&wdir.join("files")).unwrap());
+    assert!(engine_files.keys().any(|k| k.ends_with("望柳茶肆.txt")));
+    let check_raw = engine::check_worldbook(serde_json::to_string(&engine_files).unwrap()).unwrap();
+    let check_val: Value = serde_json::from_str(&check_raw).unwrap();
+    assert_eq!(check_val["errors"].as_array().unwrap().len(), 0);
+}
+
+/// ⑧ 从某章开局试戏：在 `saves/` 创建锚定该章时间/世界线/视角的新存档并激活。
+#[test]
+fn test_novel_start_play_from_chapter_creates_and_activates_save() {
+    let tmp = TempGuard(temp_test_dir("start-play"));
+    let app_dir = tmp.0.to_string_lossy().to_string();
+    let sanguo = init_sanguo_workspace(&app_dir);
+
+    let ws_raw = novel::create_chapter(
+        &app_dir,
+        &sanguo.id,
+        "main".to_string(),
+        "第一章 · 榜前试戏".to_string(),
+        json!({
+            "anchor_time": "中平001年04月02日",
+            "pov_group_id": "刘备",
+            "scene_outline": "刘备立于涿县招军榜文前，准备结识张飞。"
+        })
+        .to_string(),
+        "四月微风掠过涿县城门，刘备望着招军榜文思绪万千。".to_string(),
+        None,
+        None,
+        None,
+    )
+    .expect("创建测试章失败");
+    let ws: Value = serde_json::from_str(&ws_raw).unwrap();
+    let chap_id = ws["active_chapter_id"].as_str().unwrap().to_string();
+
+    let res_raw = novel::start_play_from_chapter(
+        &app_dir,
+        &sanguo.id,
+        &chap_id,
+        Some("榜前试戏存档".to_string()),
+    )
+    .expect("从章节开局试戏失败");
+    let res: Value = serde_json::from_str(&res_raw).unwrap();
+    assert_eq!(res["ok"], true);
+    let new_save_id = res["save_id"].as_str().unwrap().to_string();
+    assert_eq!(res["save_name"], "榜前试戏存档");
+    assert_eq!(res["seed"]["roleplay"], "刘备");
+    assert_eq!(res["seed"]["time"], "中平001年04月02日");
+
+    // 核实新存档已落盘且已成为世界当前激活存档
+    let wdir = storage::world_dir(&app_dir, &sanguo.id).unwrap();
+    let meta = storage::read_world_meta(&wdir).unwrap();
+    assert_eq!(meta.active_save_id, new_save_id);
+    assert_eq!(meta.current_time, "中平001年04月02日");
+
+    let saves = storage::list_saves(&app_dir, &sanguo.id).unwrap();
+    assert!(saves
+        .iter()
+        .any(|s| s.save_id == new_save_id && s.is_active));
+
+    let session_raw = storage::load_world_session_json(&app_dir, &sanguo.id).unwrap();
+    let session: Value = serde_json::from_str(&session_raw).unwrap();
+    assert_eq!(session["save"]["save_id"], new_save_id);
+    assert!(session["save"]["floors"][0]["narration"]
+        .as_str()
+        .unwrap()
+        .contains("榜前试戏"));
+}
+
+/// ⑨ 章末记账遇非法提案（违禁字段/未声明取值）原子拒写，磁盘世界书与章节 `已记账: false` 保持原样。
+#[test]
+fn test_novel_sync_rejects_invalid_proposal_without_touching_disk() {
+    let tmp = TempGuard(temp_test_dir("sync-reject"));
+    let app_dir = tmp.0.to_string_lossy().to_string();
+    let world = storage::create_sandbox_world(
+        &app_dir,
+        "拒写验证".to_string(),
+        "海雾小镇".to_string(),
+        "林墨".to_string(),
+        "海雾漫过石堤。".to_string(),
+    )
+    .expect("创建沙盒世界失败");
+
+    let ws_raw = novel::create_chapter(
+        &app_dir,
+        &world.id,
+        "main".to_string(),
+        "第一章 · 潮声".to_string(),
+        json!({"anchor_time": "纪元0001年01月01日"}).to_string(),
+        "潮声轻拍石堤。".to_string(),
+        None,
+        None,
+        None,
+    )
+    .expect("创建章节失败");
+    let ws: Value = serde_json::from_str(&ws_raw).unwrap();
+    let chap_id = ws["active_chapter_id"].as_str().unwrap().to_string();
+
+    let bad_proposal = json!({
+        "newRoles": [],
+        "newEntries": [
+            {
+                "库名": "不存在的库",
+                "id": "非法条目"
+            }
+        ],
+        "dynamicEvents": [],
+        "confirmEvents": []
+    });
+    let res_raw = novel::apply_sync_proposal(
+        &app_dir,
+        &world.id,
+        &chap_id,
+        bad_proposal.to_string(),
+        false,
+    )
+    .expect("调用章末记账失败");
+    let res: Value = serde_json::from_str(&res_raw).unwrap();
+    assert_eq!(res["ok"], false);
+    assert!(!res["errors"].as_array().unwrap().is_empty());
+
+    // 确认磁盘章节依然为 已记账: false
+    let wdir = storage::world_dir(&app_dir, &world.id).unwrap();
+    let md_after = fs::read_to_string(wdir.join(format!("files/小说/{chap_id}"))).unwrap();
+    assert!(md_after.contains("已记账: false"));
 }

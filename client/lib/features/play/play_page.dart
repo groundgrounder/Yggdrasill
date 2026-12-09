@@ -48,8 +48,9 @@ class PlayHeaderState {
       Object.hash(currentTime, currentLocation, worldline, pendingGrowthCount);
 }
 
-/// 嵌入桌面 IDE 时，由唯一一层顶栏直接托管游玩动作的轻量控制器。
-class PlayPageController {
+/// 嵌入桌面工作台时，将游玩状态、存档与操作同步至左侧「游玩」常驻面板的控制器。
+class PlayPageController extends ChangeNotifier {
+  Object? _owner;
   Future<void> Function()? _openGrowthInbox;
   Future<void> Function()? _openStateDrawer;
   Future<void> Function()? _openWorldViewer;
@@ -57,6 +58,19 @@ class PlayPageController {
   Future<void> Function()? _exportPng;
   Future<void> Function()? _exportZip;
   Future<void> Function()? _openSavesSheet;
+  Future<void> Function(String saveId)? _switchSave;
+  Future<void> Function(String saveName)? _createSave;
+
+  WorldSessionBundle? _session;
+  WorldGraphModel? _graph;
+  bool _loading = true;
+  String? _error;
+
+  WorldSessionBundle? get session => _session;
+  WorldGraphModel? get graph => _graph;
+  bool get loading => _loading;
+  String? get error => _error;
+  bool get isAttached => _openGrowthInbox != null;
 
   void openGrowthInbox() => _openGrowthInbox?.call();
   void openStateDrawer() => _openStateDrawer?.call();
@@ -65,8 +79,24 @@ class PlayPageController {
   void exportPng() => _exportPng?.call();
   void exportZip() => _exportZip?.call();
   void openSavesSheet() => _openSavesSheet?.call();
+  void switchSave(String saveId) => _switchSave?.call(saveId);
+  void createSave(String saveName) => _createSave?.call(saveName);
 
-  void _attach({
+  void _updateState({
+    required WorldSessionBundle? session,
+    required WorldGraphModel? graph,
+    required bool loading,
+    required String? error,
+  }) {
+    _session = session;
+    _graph = graph;
+    _loading = loading;
+    _error = error;
+    notifyListeners();
+  }
+
+  void _attach(
+    Object owner, {
     required Future<void> Function() openGrowthInbox,
     required Future<void> Function() openStateDrawer,
     required Future<void> Function() openWorldViewer,
@@ -74,7 +104,10 @@ class PlayPageController {
     required Future<void> Function() exportPng,
     required Future<void> Function() exportZip,
     required Future<void> Function() openSavesSheet,
+    required Future<void> Function(String saveId) switchSave,
+    required Future<void> Function(String saveName) createSave,
   }) {
+    _owner = owner;
     _openGrowthInbox = openGrowthInbox;
     _openStateDrawer = openStateDrawer;
     _openWorldViewer = openWorldViewer;
@@ -82,9 +115,13 @@ class PlayPageController {
     _exportPng = exportPng;
     _exportZip = exportZip;
     _openSavesSheet = openSavesSheet;
+    _switchSave = switchSave;
+    _createSave = createSave;
   }
 
-  void _detach() {
+  void _detach(Object owner) {
+    if (!identical(_owner, owner)) return;
+    _owner = null;
     _openGrowthInbox = null;
     _openStateDrawer = null;
     _openWorldViewer = null;
@@ -92,6 +129,8 @@ class PlayPageController {
     _exportPng = null;
     _exportZip = null;
     _openSavesSheet = null;
+    _switchSave = null;
+    _createSave = null;
   }
 }
 
@@ -116,6 +155,8 @@ class PlayPage extends StatefulWidget {
     this.controller,
     this.onHeaderStateChanged,
     this.onHotReloadWorldbook,
+    this.onOpenAgentAssistant,
+    this.onOpenWorldTreeTab,
   });
 
   final YggEngineGateway gateway;
@@ -132,6 +173,8 @@ class PlayPage extends StatefulWidget {
   final PlayPageController? controller;
   final ValueChanged<PlayHeaderState>? onHeaderStateChanged;
   final VoidCallback? onHotReloadWorldbook;
+  final VoidCallback? onOpenAgentAssistant;
+  final VoidCallback? onOpenWorldTreeTab;
 
   @override
   State<PlayPage> createState() => _PlayPageState();
@@ -142,6 +185,7 @@ class _PlayPageState extends State<PlayPage> {
   final ScrollController _scrollCtrl = ScrollController();
 
   WorldSessionBundle? _session;
+  WorldGraphModel? _graph;
   String? _loadError;
   bool _loading = true;
 
@@ -169,7 +213,12 @@ class _PlayPageState extends State<PlayPage> {
         _streamingText = widget.initialStreamingText!;
       }
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _emitHeaderState();
+        if (mounted) {
+          _emitHeaderState();
+          if (widget.embeddedInIde) {
+            unawaited(_refreshGraphQuietly());
+          }
+        }
       });
     } else {
       _loadSession();
@@ -181,14 +230,14 @@ class _PlayPageState extends State<PlayPage> {
     super.didUpdateWidget(oldWidget);
     _settings = widget.settings;
     if (oldWidget.controller != widget.controller) {
-      oldWidget.controller?._detach();
+      oldWidget.controller?._detach(this);
       _attachController(widget.controller);
     }
   }
 
   @override
   void dispose() {
-    widget.controller?._detach();
+    widget.controller?._detach(this);
     _streamSub?.cancel();
     _inputCtrl.dispose();
     _scrollCtrl.dispose();
@@ -197,6 +246,7 @@ class _PlayPageState extends State<PlayPage> {
 
   void _attachController(PlayPageController? ctrl) {
     ctrl?._attach(
+      this,
       openGrowthInbox: _openGrowthInbox,
       openStateDrawer: _openStateDrawer,
       openWorldViewer: _openWorldViewer,
@@ -204,10 +254,36 @@ class _PlayPageState extends State<PlayPage> {
       exportPng: () => _exportPackage(asPng: true),
       exportZip: () => _exportPackage(asPng: false),
       openSavesSheet: _openSavesSheet,
+      switchSave: _switchSaveById,
+      createSave: _createSaveByName,
     );
   }
 
+  void _syncControllerState() {
+    widget.controller?._updateState(
+      session: _session,
+      graph: _graph,
+      loading: _loading,
+      error: _loadError,
+    );
+  }
+
+  Future<void> _refreshGraphQuietly() async {
+    try {
+      final raw = await widget.gateway.storageInspectWorldGraph(
+        appDataDir: widget.appDataDir,
+        worldId: widget.worldId,
+      );
+      if (!mounted) return;
+      _graph = WorldGraphModel.parse(raw);
+      _syncControllerState();
+    } catch (_) {
+      // 测试替身未实现图谱查询时静默忽略
+    }
+  }
+
   void _emitHeaderState() {
+    _syncControllerState();
     final cb = widget.onHeaderStateChanged;
     final s = _session;
     if (cb == null || s == null) return;
@@ -241,6 +317,9 @@ class _PlayPageState extends State<PlayPage> {
         _loading = false;
       });
       _emitHeaderState();
+      if (widget.embeddedInIde) {
+        unawaited(_refreshGraphQuietly());
+      }
       _scrollToBottom();
     } catch (err) {
       if (!mounted) return;
@@ -248,6 +327,7 @@ class _PlayPageState extends State<PlayPage> {
         _loadError = err.toString();
         _loading = false;
       });
+      _syncControllerState();
     }
   }
 
@@ -339,6 +419,7 @@ class _PlayPageState extends State<PlayPage> {
               messages: messages,
               temperature: _settings.primaryModel.temperature,
               maxTokens: _settings.primaryModel.maxTokens,
+              reasoningEffort: _settings.primaryModel.reasoningEffort,
               responseMode: LlmResponseMode.text,
               extraHeaders: const <(String, String)>[],
             ),
@@ -471,6 +552,7 @@ class _PlayPageState extends State<PlayPage> {
           ],
           temperature: 0.0,
           maxTokens: profile.maxTokens ?? 1536,
+          reasoningEffort: profile.reasoningEffort,
           responseMode: responseMode,
           jsonSchemaName: 'ygg_bookkeeper',
           jsonSchemaJson: schemaJson,
@@ -524,6 +606,9 @@ class _PlayPageState extends State<PlayPage> {
       _streamingText = '';
     });
     _emitHeaderState();
+    if (widget.embeddedInIde) {
+      unawaited(_refreshGraphQuietly());
+    }
     _scrollToBottom();
   }
 
@@ -564,6 +649,10 @@ class _PlayPageState extends State<PlayPage> {
     );
     if (!mounted) return;
     setState(() => _session = WorldSessionBundle.parse(raw));
+    _emitHeaderState();
+    if (widget.embeddedInIde) {
+      unawaited(_refreshGraphQuietly());
+    }
   }
 
   Future<void> _regenerateLastFloor() async {
@@ -586,38 +675,48 @@ class _PlayPageState extends State<PlayPage> {
   Future<void> _openGrowthInbox() async {
     final session = _session;
     if (session == null) return;
+    Widget buildContent(BuildContext sheetContext) {
+      return StatefulBuilder(
+        builder: (BuildContext ctx, StateSetter setSheetState) {
+          final currentItems = _session?.growthInbox ?? session.growthInbox;
+          return GrowthInboxSheet(
+            items: currentItems,
+            asDialog: widget.embeddedInIde,
+            onResolve:
+                (
+                  GrowthInboxItemModel item,
+                  String action,
+                  String editsJson,
+                ) async {
+                  final raw = await widget.gateway.storageResolveGrowthItem(
+                    appDataDir: widget.appDataDir,
+                    worldId: widget.worldId,
+                    itemId: item.id,
+                    action: action,
+                    editsJson: editsJson,
+                  );
+                  if (!mounted) return;
+                  setState(() => _session = WorldSessionBundle.parse(raw));
+                  _emitHeaderState();
+                  if (widget.embeddedInIde) {
+                    unawaited(_refreshGraphQuietly());
+                  }
+                  setSheetState(() {});
+                },
+          );
+        },
+      );
+    }
+
+    if (widget.embeddedInIde) {
+      await showDialog<void>(context: context, builder: buildContent);
+      return;
+    }
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (BuildContext sheetContext) {
-        return StatefulBuilder(
-          builder: (BuildContext ctx, StateSetter setSheetState) {
-            final currentItems = _session?.growthInbox ?? session.growthInbox;
-            return GrowthInboxSheet(
-              items: currentItems,
-              onResolve:
-                  (
-                    GrowthInboxItemModel item,
-                    String action,
-                    String editsJson,
-                  ) async {
-                    final raw = await widget.gateway.storageResolveGrowthItem(
-                      appDataDir: widget.appDataDir,
-                      worldId: widget.worldId,
-                      itemId: item.id,
-                      action: action,
-                      editsJson: editsJson,
-                    );
-                    if (!mounted) return;
-                    setState(() => _session = WorldSessionBundle.parse(raw));
-                    _emitHeaderState();
-                    setSheetState(() {});
-                  },
-            );
-          },
-        );
-      },
+      builder: buildContent,
     );
   }
 
@@ -628,7 +727,16 @@ class _PlayPageState extends State<PlayPage> {
         worldId: widget.worldId,
       );
       final graph = WorldGraphModel.parse(raw);
+      _graph = graph;
+      _syncControllerState();
       if (!mounted) return;
+      if (widget.embeddedInIde) {
+        await showDialog<void>(
+          context: context,
+          builder: (_) => ReadonlyStateDrawer(graph: graph, asDialog: true),
+        );
+        return;
+      }
       final isWide = MediaQuery.sizeOf(context).width >= 820;
       if (isWide) {
         await showGeneralDialog<void>(
@@ -667,6 +775,10 @@ class _PlayPageState extends State<PlayPage> {
   }
 
   Future<void> _openWorldViewer() async {
+    if (widget.embeddedInIde && widget.onOpenWorldTreeTab != null) {
+      widget.onOpenWorldTreeTab!();
+      return;
+    }
     final session = _session;
     if (session == null) return;
     await Navigator.of(context).push(
@@ -750,31 +862,57 @@ class _PlayPageState extends State<PlayPage> {
     }
   }
 
+  Future<void> _switchSaveById(String saveId) async {
+    final raw = await widget.gateway.storageSwitchSave(
+      appDataDir: widget.appDataDir,
+      worldId: widget.worldId,
+      saveId: saveId,
+    );
+    if (!mounted) return;
+    setState(() => _session = WorldSessionBundle.parse(raw));
+    _emitHeaderState();
+    if (widget.embeddedInIde) {
+      unawaited(_refreshGraphQuietly());
+    }
+    _scrollToBottom();
+  }
+
+  Future<void> _createSaveByName(String saveName) async {
+    final raw = await widget.gateway.storageCreateSave(
+      appDataDir: widget.appDataDir,
+      worldId: widget.worldId,
+      saveName: saveName,
+    );
+    if (!mounted) return;
+    setState(() => _session = WorldSessionBundle.parse(raw));
+    _emitHeaderState();
+    if (widget.embeddedInIde) {
+      unawaited(_refreshGraphQuietly());
+    }
+    _scrollToBottom();
+  }
+
   Future<void> _openSavesSheet() async {
+    if (widget.embeddedInIde) {
+      await showDialog<void>(
+        context: context,
+        builder: (_) => _SavesSheet(
+          saves: _session?.saves ?? const <SaveSlotItem>[],
+          asDialog: true,
+          onSwitchSave: _switchSaveById,
+          onCreateSave: _createSaveByName,
+        ),
+      );
+      return;
+    }
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (_) => _SavesSheet(
         saves: _session?.saves ?? const <SaveSlotItem>[],
-        onSwitchSave: (String saveId) async {
-          final raw = await widget.gateway.storageSwitchSave(
-            appDataDir: widget.appDataDir,
-            worldId: widget.worldId,
-            saveId: saveId,
-          );
-          if (!mounted) return;
-          setState(() => _session = WorldSessionBundle.parse(raw));
-        },
-        onCreateSave: (String saveName) async {
-          final raw = await widget.gateway.storageCreateSave(
-            appDataDir: widget.appDataDir,
-            worldId: widget.worldId,
-            saveName: saveName,
-          );
-          if (!mounted) return;
-          setState(() => _session = WorldSessionBundle.parse(raw));
-        },
+        onSwitchSave: _switchSaveById,
+        onCreateSave: _createSaveByName,
       ),
     );
   }
@@ -826,9 +964,20 @@ class _PlayPageState extends State<PlayPage> {
           ],
         ),
         actions: <Widget>[
+          if (widget.onOpenAgentAssistant != null)
+            IconButton(
+              key: const Key('play-open-agent-button'),
+              tooltip: l10n.agentPanelTitle,
+              visualDensity: VisualDensity.compact,
+              constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
+              onPressed: widget.onOpenAgentAssistant,
+              icon: const Icon(YggIcons.bot, size: 18),
+            ),
           IconButton(
             key: const Key('play-growth-inbox-button'),
             tooltip: l10n.playTooltipGrowthInbox,
+            visualDensity: VisualDensity.compact,
+            constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
             onPressed: _openGrowthInbox,
             icon: Badge(
               isLabelVisible: pendingCount > 0,
@@ -836,7 +985,7 @@ class _PlayPageState extends State<PlayPage> {
               label: Text('$pendingCount'),
               child: Icon(
                 YggIcons.sparkles,
-                size: 19,
+                size: 18,
                 color: pendingCount > 0
                     ? tokens.semanticWarning
                     : tokens.inkPrimary,
@@ -846,19 +995,24 @@ class _PlayPageState extends State<PlayPage> {
           IconButton(
             key: const Key('play-state-drawer-button'),
             tooltip: l10n.playTooltipStateDrawer,
+            visualDensity: VisualDensity.compact,
+            constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
             onPressed: _openStateDrawer,
-            icon: const Icon(YggIcons.sliders, size: 19),
+            icon: const Icon(YggIcons.sliders, size: 18),
           ),
           IconButton(
             key: const Key('play-world-viewer-button'),
             tooltip: l10n.playTooltipWorldViewer,
+            visualDensity: VisualDensity.compact,
+            constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
             onPressed: _openWorldViewer,
-            icon: const Icon(YggIcons.worldTree, size: 19),
+            icon: const Icon(YggIcons.worldTree, size: 18),
           ),
           PopupMenuButton<String>(
             key: const Key('play-more-menu'),
             tooltip: l10n.commonMore,
-            icon: const Icon(YggIcons.more, size: 19),
+            padding: EdgeInsets.zero,
+            icon: const Icon(YggIcons.more, size: 18),
             onSelected: (String value) {
               switch (value) {
                 case 'canonize':
@@ -953,10 +1107,13 @@ class _PlayPageState extends State<PlayPage> {
     required List<String> subtitleParts,
     required int pendingCount,
   }) {
-    final contextLabel = <String>[
-      if (_session?.worldline?.isNotEmpty ?? false) _session!.worldline!,
-      ...subtitleParts,
-    ].join(' · ');
+    final session = _session;
+    final worldlineLabel =
+        (session?.worldline != null && session!.worldline!.trim().isNotEmpty)
+        ? session.worldline!.trim()
+        : l10n.stateLabelWorldlineDefault;
+    final currentTime = session?.currentTime.trim() ?? '';
+    final activeSave = session?.saves.where((s) => s.isActive).firstOrNull;
 
     return Container(
       key: const Key('ide-play-pane-header'),
@@ -966,129 +1123,235 @@ class _PlayPageState extends State<PlayPage> {
         color: tokens.surfaceElevated,
         border: Border(bottom: BorderSide(color: tokens.borderSubtle)),
       ),
-      child: Row(
-        children: <Widget>[
-          Expanded(
-            child: Text(
-              contextLabel.isNotEmpty
-                  ? contextLabel
-                  : (_session?.title ?? l10n.appTitle),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                color: tokens.inkSecondary,
-                fontSize: 11.5,
-              ),
-            ),
-          ),
-          if (widget.onHotReloadWorldbook != null) ...<Widget>[
-            YggChromeIconButton(
-              key: const Key('ide-play-hot-reload-btn'),
-              icon: YggIcons.refresh,
-              tooltip: l10n.idePlayHotReloadShort,
-              size: 26,
-              iconSize: 14,
-              onPressed: widget.onHotReloadWorldbook,
-            ),
-            const SizedBox(width: 2),
-          ],
-          Tooltip(
-            message: l10n.playTooltipGrowthInbox,
-            child: InkWell(
-              key: const Key('ide-play-growth-inbox-btn'),
-              borderRadius: BorderRadius.circular(YggRadii.sm),
-              onTap: _openGrowthInbox,
-              child: SizedBox(
-                width: 26,
-                height: 26,
-                child: Center(
-                  child: Badge(
-                    isLabelVisible: pendingCount > 0,
-                    backgroundColor: tokens.semanticWarning,
-                    label: Text('$pendingCount'),
-                    child: Icon(
-                      YggIcons.sparkles,
-                      size: 14.5,
-                      color: pendingCount > 0
-                          ? tokens.semanticWarning
-                          : tokens.inkSecondary,
-                    ),
+      child: LayoutBuilder(
+        builder: (BuildContext ctx, BoxConstraints box) {
+          final collapseToMenu = box.maxWidth < 320;
+          return Row(
+            children: <Widget>[
+              Expanded(
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: <Widget>[
+                      YggPill(
+                        icon: YggIcons.whatIf,
+                        label: worldlineLabel,
+                        foreground: tokens.inkPrimary,
+                        background: tokens.surfaceSubtle,
+                      ),
+                      if (currentTime.isNotEmpty) ...<Widget>[
+                        const SizedBox(width: 6),
+                        YggPill(
+                          icon: YggIcons.clock,
+                          label: currentTime,
+                          foreground: tokens.inkPrimary,
+                          background: tokens.surfaceSubtle,
+                        ),
+                      ],
+                      if (activeSave != null &&
+                          activeSave.name.trim().isNotEmpty) ...<Widget>[
+                        const SizedBox(width: 6),
+                        YggPill(
+                          icon: YggIcons.bookmark,
+                          label: activeSave.name.trim(),
+                          foreground: tokens.inkSecondary,
+                          background: tokens.surfaceSubtle,
+                        ),
+                      ],
+                    ],
                   ),
                 ),
               ),
-            ),
-          ),
-          YggChromeIconButton(
-            key: const Key('ide-play-state-drawer-btn'),
-            icon: YggIcons.sliders,
-            tooltip: l10n.playTooltipStateDrawer,
-            size: 26,
-            iconSize: 14.5,
-            onPressed: _openStateDrawer,
-          ),
-          YggChromeIconButton(
-            key: const Key('ide-play-world-viewer-btn'),
-            icon: YggIcons.worldTree,
-            tooltip: l10n.playTooltipWorldViewer,
-            size: 26,
-            iconSize: 14.5,
-            onPressed: _openWorldViewer,
-          ),
-          PopupMenuButton<String>(
-            key: const Key('ide-play-more-menu'),
-            tooltip: l10n.commonMore,
-            padding: EdgeInsets.zero,
-            color: tokens.surface,
-            surfaceTintColor: Colors.transparent,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(YggRadii.md),
-              side: BorderSide(color: tokens.borderSubtle),
-            ),
-            onSelected: (String value) {
-              switch (value) {
-                case 'canonize':
-                  _openCanonizeDialog();
-                  break;
-                case 'export_png':
-                  _exportPackage(asPng: true);
-                  break;
-                case 'export_zip':
-                  _exportPackage(asPng: false);
-                  break;
-                case 'saves':
-                  _openSavesSheet();
-                  break;
-              }
-            },
-            itemBuilder: (BuildContext ctx) => <PopupMenuEntry<String>>[
-              PopupMenuItem<String>(
-                value: 'canonize',
-                child: Text(l10n.playMenuCanonize),
+              Container(
+                width: 1,
+                height: 16,
+                margin: const EdgeInsets.symmetric(horizontal: 6),
+                color: tokens.borderSubtle,
               ),
-              PopupMenuItem<String>(
-                value: 'export_png',
-                child: Text(l10n.playMenuExportPng),
-              ),
-              PopupMenuItem<String>(
-                value: 'export_zip',
-                child: Text(l10n.playMenuExportZip),
-              ),
-              PopupMenuItem<String>(
-                value: 'saves',
-                child: Text(l10n.playMenuSaves),
-              ),
+              if (collapseToMenu)
+                PopupMenuButton<String>(
+                  key: const Key('play-desktop-more-menu'),
+                  tooltip: l10n.commonMore,
+                  padding: EdgeInsets.zero,
+                  color: tokens.surface,
+                  surfaceTintColor: Colors.transparent,
+                  elevation: 2,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(YggRadii.md),
+                    side: BorderSide(color: tokens.borderSubtle),
+                  ),
+                  onSelected: (String value) {
+                    switch (value) {
+                      case 'world_tree':
+                        _openWorldViewer();
+                        break;
+                      case 'canonize':
+                        _openCanonizeDialog();
+                        break;
+                      case 'export_png':
+                        _exportPackage(asPng: true);
+                        break;
+                      case 'export_zip':
+                        _exportPackage(asPng: false);
+                        break;
+                    }
+                  },
+                  itemBuilder: (BuildContext ctx) => <PopupMenuEntry<String>>[
+                    PopupMenuItem<String>(
+                      key: const Key('play-more-world-tree'),
+                      value: 'world_tree',
+                      child: Row(
+                        children: <Widget>[
+                          Icon(
+                            YggIcons.worldTree,
+                            size: 14,
+                            color: tokens.inkSecondary,
+                          ),
+                          const SizedBox(width: 8),
+                          Text(l10n.wbDrawerPlayOpenWorldTree),
+                        ],
+                      ),
+                    ),
+                    PopupMenuItem<String>(
+                      key: const Key('play-more-canonize'),
+                      value: 'canonize',
+                      child: Row(
+                        children: <Widget>[
+                          Icon(
+                            YggIcons.importFile,
+                            size: 14,
+                            color: tokens.inkSecondary,
+                          ),
+                          const SizedBox(width: 8),
+                          Text(l10n.playMenuCanonize),
+                        ],
+                      ),
+                    ),
+                    const PopupMenuDivider(),
+                    PopupMenuItem<String>(
+                      key: const Key('play-more-export-png'),
+                      value: 'export_png',
+                      child: Row(
+                        children: <Widget>[
+                          Icon(
+                            YggIcons.exportPng,
+                            size: 14,
+                            color: tokens.inkSecondary,
+                          ),
+                          const SizedBox(width: 8),
+                          Text(l10n.playMenuExportPng),
+                        ],
+                      ),
+                    ),
+                    PopupMenuItem<String>(
+                      key: const Key('play-more-export-zip'),
+                      value: 'export_zip',
+                      child: Row(
+                        children: <Widget>[
+                          Icon(
+                            YggIcons.exportZip,
+                            size: 14,
+                            color: tokens.inkSecondary,
+                          ),
+                          const SizedBox(width: 8),
+                          Text(l10n.playMenuExportZip),
+                        ],
+                      ),
+                    ),
+                  ],
+                  child: SizedBox(
+                    width: 28,
+                    height: 28,
+                    child: Icon(
+                      YggIcons.more,
+                      size: 15,
+                      color: tokens.inkSecondary,
+                    ),
+                  ),
+                )
+              else ...<Widget>[
+                YggChromeIconButton(
+                  key: const Key('play-tool-world-tree'),
+                  icon: YggIcons.worldTree,
+                  tooltip: l10n.wbDrawerPlayOpenWorldTree,
+                  size: 28,
+                  iconSize: 15,
+                  onPressed: _openWorldViewer,
+                ),
+                const SizedBox(width: 2),
+                YggChromeIconButton(
+                  key: const Key('play-tool-canonize'),
+                  icon: YggIcons.importFile,
+                  tooltip: l10n.playMenuCanonize,
+                  size: 28,
+                  iconSize: 15,
+                  onPressed: _openCanonizeDialog,
+                ),
+                const SizedBox(width: 2),
+                PopupMenuButton<String>(
+                  key: const Key('play-tool-export'),
+                  tooltip: l10n.novelToolExport,
+                  padding: EdgeInsets.zero,
+                  color: tokens.surface,
+                  surfaceTintColor: Colors.transparent,
+                  elevation: 2,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(YggRadii.md),
+                    side: BorderSide(color: tokens.borderSubtle),
+                  ),
+                  onSelected: (String value) {
+                    if (value == 'export_png') {
+                      _exportPackage(asPng: true);
+                    } else if (value == 'export_zip') {
+                      _exportPackage(asPng: false);
+                    }
+                  },
+                  itemBuilder: (BuildContext ctx) => <PopupMenuEntry<String>>[
+                    PopupMenuItem<String>(
+                      key: const Key('play-export-menu-png'),
+                      value: 'export_png',
+                      child: Row(
+                        children: <Widget>[
+                          Icon(
+                            YggIcons.exportPng,
+                            size: 14,
+                            color: tokens.inkSecondary,
+                          ),
+                          const SizedBox(width: 8),
+                          Text(l10n.playMenuExportPng),
+                        ],
+                      ),
+                    ),
+                    PopupMenuItem<String>(
+                      key: const Key('play-export-menu-zip'),
+                      value: 'export_zip',
+                      child: Row(
+                        children: <Widget>[
+                          Icon(
+                            YggIcons.exportZip,
+                            size: 14,
+                            color: tokens.inkSecondary,
+                          ),
+                          const SizedBox(width: 8),
+                          Text(l10n.playMenuExportZip),
+                        ],
+                      ),
+                    ),
+                  ],
+                  child: SizedBox(
+                    width: 28,
+                    height: 28,
+                    child: Icon(
+                      YggIcons.exportFile,
+                      size: 15,
+                      color: tokens.inkSecondary,
+                    ),
+                  ),
+                ),
+              ],
             ],
-            child: SizedBox(
-              width: 26,
-              height: 26,
-              child: Icon(
-                YggIcons.more,
-                size: 14.5,
-                color: tokens.inkSecondary,
-              ),
-            ),
-          ),
-        ],
+          );
+        },
       ),
     );
   }
@@ -1291,12 +1554,153 @@ class _PlayPageState extends State<PlayPage> {
     );
   }
 
+  Widget _buildDesktopUnifiedComposer(
+    BuildContext context,
+    AppLocalizations l10n,
+    YggThemeTokens tokens,
+    WorldSessionBundle session,
+  ) {
+    final busy = _isStreaming || _isBookkeeping;
+    final canFloorOps = !busy && session.currentFloor > 0;
+    final onPrimary = Theme.of(context).colorScheme.onPrimary;
+
+    final Widget leadingFooter;
+    if (canFloorOps) {
+      leadingFooter = SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            _PlayComposerGhostAction(
+              actionKey: const Key('play-regenerate-button'),
+              icon: YggIcons.refresh,
+              label: l10n.playActionRegenerate,
+              onTap: _regenerateLastFloor,
+            ),
+            const SizedBox(width: 2),
+            _PlayComposerGhostAction(
+              actionKey: const Key('play-rollback-button'),
+              icon: YggIcons.undo,
+              label: l10n.playActionRollback,
+              onTap: _confirmRollback,
+            ),
+          ],
+        ),
+      );
+    } else if (busy) {
+      leadingFooter = Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          const SizedBox(width: 4),
+          SizedBox(
+            width: 11,
+            height: 11,
+            child: CircularProgressIndicator(
+              strokeWidth: 1.6,
+              color: tokens.inkSecondary,
+            ),
+          ),
+          const SizedBox(width: 6),
+          Flexible(
+            child: Text(
+              _isBookkeeping
+                  ? l10n.playBookkeepingStatus
+                  : l10n.playStreamingStatus,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                color: tokens.inkSecondary,
+                fontSize: 11.5,
+              ),
+            ),
+          ),
+        ],
+      );
+    } else {
+      leadingFooter = const SizedBox.shrink();
+    }
+
+    final trailingFooter = _isStreaming
+        ? Tooltip(
+            message: l10n.playStopGeneration,
+            child: Material(
+              color: tokens.semanticError,
+              borderRadius: BorderRadius.circular(YggRadii.sm),
+              child: InkWell(
+                key: const Key('play-stop-generation-button'),
+                borderRadius: BorderRadius.circular(YggRadii.sm),
+                onTap: _stopGeneration,
+                child: SizedBox(
+                  width: 28,
+                  height: 28,
+                  child: Icon(YggIcons.stop, size: 13, color: onPrimary),
+                ),
+              ),
+            ),
+          )
+        : Tooltip(
+            message: l10n.playSendTooltip,
+            child: Material(
+              color: busy
+                  ? tokens.surfaceSubtle
+                  : tokens.accentPrimary,
+              borderRadius: BorderRadius.circular(YggRadii.sm),
+              child: InkWell(
+                key: const Key('play-send-button'),
+                borderRadius: BorderRadius.circular(YggRadii.sm),
+                onTap: busy ? null : () => _sendAction(),
+                child: SizedBox(
+                  width: 28,
+                  height: 28,
+                  child: Icon(
+                    YggIcons.arrowUp,
+                    size: 15,
+                    color: busy ? tokens.inkTertiary : onPrimary,
+                  ),
+                ),
+              ),
+            ),
+          );
+
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(
+          YggSpacing.md,
+          YggSpacing.xs + 2,
+          YggSpacing.md,
+          YggSpacing.sm + 2,
+        ),
+        child: Center(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: tokens.reading.maxLineWidth),
+            child: YggUnifiedComposer(
+              key: const Key('play-unified-composer'),
+              fieldKey: const Key('play-input-field'),
+              controller: _inputCtrl,
+              enabled: !busy,
+              hintText: l10n.playInputHint,
+              minLines: 2,
+              maxLines: 5,
+              onSubmit: busy ? null : () => _sendAction(),
+              leadingFooter: leadingFooter,
+              trailingFooter: trailingFooter,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildBottomInputBar(
     BuildContext context,
     AppLocalizations l10n,
     YggThemeTokens tokens,
     WorldSessionBundle session,
   ) {
+    if (widget.embeddedInIde) {
+      return _buildDesktopUnifiedComposer(context, l10n, tokens, session);
+    }
     final busy = _isStreaming || _isBookkeeping;
     final canFloorOps = !busy && session.currentFloor > 0;
 
@@ -1406,16 +1810,66 @@ class _PlayPageState extends State<PlayPage> {
   }
 }
 
+class _PlayComposerGhostAction extends StatelessWidget {
+  const _PlayComposerGhostAction({
+    required this.actionKey,
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  final Key actionKey;
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.yggTokens;
+    return Material(
+      color: Colors.transparent,
+      borderRadius: BorderRadius.circular(YggRadii.sm),
+      child: InkWell(
+        key: actionKey,
+        borderRadius: BorderRadius.circular(YggRadii.sm),
+        hoverColor: tokens.surfaceSubtle,
+        splashColor: Colors.transparent,
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Icon(icon, size: 13, color: tokens.inkSecondary),
+              const SizedBox(width: 4),
+              Text(
+                label,
+                style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                  fontSize: 11.5,
+                  color: tokens.inkSecondary,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _SavesSheet extends StatefulWidget {
   const _SavesSheet({
     required this.saves,
     required this.onSwitchSave,
     required this.onCreateSave,
+    this.asDialog = false,
   });
 
   final List<SaveSlotItem> saves;
   final Future<void> Function(String saveId) onSwitchSave;
   final Future<void> Function(String saveName) onCreateSave;
+  final bool asDialog;
 
   @override
   State<_SavesSheet> createState() => _SavesSheetState();
@@ -1434,6 +1888,104 @@ class _SavesSheetState extends State<_SavesSheet> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final tokens = context.yggTokens;
+    final content = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Row(
+          children: <Widget>[
+            Expanded(
+              child: Text(
+                l10n.playSavesSheetTitle,
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
+            ),
+            if (widget.asDialog)
+              IconButton(
+                onPressed: () => Navigator.of(context).pop(),
+                icon: const Icon(YggIcons.close, size: 18),
+              ),
+          ],
+        ),
+        const SizedBox(height: YggSpacing.md),
+        Flexible(
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                for (final slot in widget.saves)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(slot.name),
+                    subtitle: Text(
+                      <String>[
+                        if (slot.currentFloor > 0)
+                          l10n.playFloorTag(slot.currentFloor),
+                        if (slot.currentTime.isNotEmpty) slot.currentTime,
+                      ].join(' · '),
+                    ),
+                    trailing: slot.isActive
+                        ? YggPill(
+                            label: l10n.playSavesActiveTag,
+                            foreground: tokens.inkPrimary,
+                            background: tokens.surfaceSubtle,
+                          )
+                        : null,
+                    onTap: () async {
+                      await widget.onSwitchSave(slot.saveId);
+                      if (context.mounted) Navigator.of(context).pop();
+                    },
+                  ),
+              ],
+            ),
+          ),
+        ),
+        const Divider(),
+        const SizedBox(height: YggSpacing.sm),
+        Row(
+          children: <Widget>[
+            Expanded(
+              child: TextField(
+                controller: _nameCtrl,
+                decoration: InputDecoration(
+                  hintText: l10n.playSavesCreateHint,
+                  isDense: true,
+                  border: const OutlineInputBorder(),
+                ),
+              ),
+            ),
+            const SizedBox(width: YggSpacing.sm),
+            FilledButton(
+              onPressed: () async {
+                await widget.onCreateSave(_nameCtrl.text.trim());
+                if (context.mounted) Navigator.of(context).pop();
+              },
+              child: Text(l10n.playSavesCreateAction),
+            ),
+          ],
+        ),
+      ],
+    );
+
+    if (widget.asDialog) {
+      return Dialog(
+        key: const Key('play-saves-dialog'),
+        backgroundColor: tokens.canvas,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(YggRadii.lg),
+          side: BorderSide(color: tokens.borderSubtle),
+        ),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 460, maxHeight: 540),
+          child: Padding(
+            padding: const EdgeInsets.all(YggSpacing.lg),
+            child: content,
+          ),
+        ),
+      );
+    }
+
     return SafeArea(
       child: Container(
         padding: const EdgeInsets.all(YggSpacing.md),
@@ -1444,63 +1996,7 @@ class _SavesSheetState extends State<_SavesSheet> {
           ),
           border: Border(top: BorderSide(color: tokens.borderSubtle)),
         ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
-            Text(
-              l10n.playSavesSheetTitle,
-              style: Theme.of(context).textTheme.titleLarge,
-            ),
-            const SizedBox(height: YggSpacing.md),
-            for (final slot in widget.saves)
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text(slot.name),
-                subtitle: Text(
-                  <String>[
-                    if (slot.currentFloor > 0)
-                      l10n.playFloorTag(slot.currentFloor),
-                    if (slot.currentTime.isNotEmpty) slot.currentTime,
-                  ].join(' · '),
-                ),
-                trailing: slot.isActive
-                    ? YggPill(
-                        label: l10n.playSavesActiveTag,
-                        foreground: tokens.inkPrimary,
-                        background: tokens.surfaceSubtle,
-                      )
-                    : null,
-                onTap: () async {
-                  await widget.onSwitchSave(slot.saveId);
-                  if (context.mounted) Navigator.of(context).pop();
-                },
-              ),
-            const Divider(),
-            Row(
-              children: <Widget>[
-                Expanded(
-                  child: TextField(
-                    controller: _nameCtrl,
-                    decoration: InputDecoration(
-                      hintText: l10n.playSavesCreateHint,
-                      isDense: true,
-                      border: const OutlineInputBorder(),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: YggSpacing.sm),
-                FilledButton(
-                  onPressed: () async {
-                    await widget.onCreateSave(_nameCtrl.text.trim());
-                    if (context.mounted) Navigator.of(context).pop();
-                  },
-                  child: Text(l10n.playSavesCreateAction),
-                ),
-              ],
-            ),
-          ],
-        ),
+        child: content,
       ),
     );
   }

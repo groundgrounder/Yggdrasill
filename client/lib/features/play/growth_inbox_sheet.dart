@@ -21,10 +21,12 @@ class GrowthInboxSheet extends StatefulWidget {
     super.key,
     required this.items,
     required this.onResolve,
+    this.asDialog = false,
   });
 
   final List<GrowthInboxItemModel> items;
   final GrowthActionCallback onResolve;
+  final bool asDialog;
 
   @override
   State<GrowthInboxSheet> createState() => _GrowthInboxSheetState();
@@ -107,6 +109,204 @@ class _GrowthInboxSheetState extends State<GrowthInboxSheet> {
       ...widget.items.where((i) => !i.isPending).toList().reversed,
     ];
 
+    final content = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        if (!widget.asDialog)
+          Center(
+            child: Container(
+              width: 36,
+              height: 4,
+              margin: const EdgeInsets.only(bottom: YggSpacing.sm + 4),
+              decoration: BoxDecoration(
+                color: tokens.borderStrong,
+                borderRadius: BorderRadius.circular(YggRadii.pill),
+              ),
+            ),
+          ),
+        Row(
+          children: <Widget>[
+            Expanded(
+              child: Row(
+                children: <Widget>[
+                  Text(
+                    l10n.growthSheetTitle,
+                    style: Theme.of(context).textTheme.titleLarge,
+                  ),
+                  const SizedBox(width: YggSpacing.sm),
+                  YggPill(
+                    label: l10n.growthPendingCountLabel(pendingCount),
+                    foreground: pendingCount > 0
+                        ? tokens.semanticWarning
+                        : tokens.inkSecondary,
+                    background: pendingCount > 0
+                        ? tokens.semanticWarningSoft
+                        : tokens.surfaceSubtle,
+                  ),
+                ],
+              ),
+            ),
+            IconButton(
+              onPressed: () => Navigator.of(context).pop(),
+              icon: const Icon(YggIcons.close, size: 18),
+            ),
+          ],
+        ),
+        if (_errorMessage != null) ...<Widget>[
+          const SizedBox(height: YggSpacing.sm),
+          Container(
+            padding: const EdgeInsets.all(YggSpacing.sm),
+            decoration: BoxDecoration(
+              color: tokens.semanticError.withValues(alpha: 0.1),
+              borderRadius: BorderRadius.circular(YggRadii.sm),
+            ),
+            child: Text(
+              _errorMessage!,
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: tokens.semanticError,
+              ),
+            ),
+          ),
+        ],
+        const SizedBox(height: YggSpacing.md),
+        if (ordered.isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: YggSpacing.xl),
+            child: Text(
+              l10n.growthSheetEmpty,
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          )
+        else
+          Flexible(
+            child: ListView.separated(
+              shrinkWrap: true,
+              itemCount: ordered.length,
+              separatorBuilder: (_, _) =>
+                  const SizedBox(height: YggSpacing.sm + 4),
+              itemBuilder: (BuildContext ctx, int index) {
+                final item = ordered[index];
+                final busy = _busyItemId == item.id;
+                final accent = item.isPending
+                    ? tokens.semanticWarning
+                    : (item.status == 'discarded'
+                          ? tokens.inkTertiary
+                          : tokens.inkPrimary);
+                return YggCard(
+                  key: Key('growth-card-${item.id}'),
+                  borderColor: item.isPending
+                      ? tokens.semanticWarning.withValues(alpha: 0.45)
+                      : tokens.borderSubtle,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Wrap(
+                        spacing: YggSpacing.sm,
+                        runSpacing: YggSpacing.xs,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: <Widget>[
+                          YggPill(
+                            label: _kindLabel(l10n, item.kind),
+                            foreground: accent,
+                            background: item.isPending
+                                ? tokens.semanticWarningSoft
+                                : tokens.surfaceSubtle,
+                          ),
+                          YggPill(
+                            label: l10n.playFloorTag(item.floor),
+                            foreground: tokens.inkSecondary,
+                            background: tokens.surfaceSubtle,
+                            borderColor: tokens.borderSubtle,
+                          ),
+                          YggPill(
+                            label: _statusLabel(l10n, item.status),
+                            foreground: item.isPending
+                                ? tokens.semanticWarning
+                                : tokens.inkSecondary,
+                            background: tokens.surfaceElevated,
+                            borderColor: tokens.borderSubtle,
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: YggSpacing.sm),
+                      Text(
+                        item.title,
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
+                      if (item.summary.isNotEmpty) ...<Widget>[
+                        const SizedBox(height: YggSpacing.xs),
+                        Text(
+                          item.summary,
+                          style: Theme.of(context).textTheme.bodyMedium
+                              ?.copyWith(color: tokens.inkSecondary),
+                        ),
+                      ],
+                      if (item.isPending) ...<Widget>[
+                        const SizedBox(height: YggSpacing.sm + 4),
+                        Wrap(
+                          spacing: YggSpacing.sm,
+                          runSpacing: YggSpacing.sm,
+                          children: <Widget>[
+                            FilledButton.icon(
+                              key: Key('growth-accept-${item.id}'),
+                              onPressed: busy
+                                  ? null
+                                  : () => _handleAction(item, 'accept'),
+                              icon: const Icon(YggIcons.check, size: 15),
+                              label: Text(l10n.growthActionAccept),
+                            ),
+                            OutlinedButton.icon(
+                              key: Key('growth-edit-${item.id}'),
+                              onPressed: busy
+                                  ? null
+                                  : () => _openEditDialog(item),
+                              icon: const Icon(YggIcons.edit, size: 15),
+                              label: Text(l10n.growthActionEdit),
+                            ),
+                            OutlinedButton.icon(
+                              key: Key('growth-discard-${item.id}'),
+                              onPressed: busy
+                                  ? null
+                                  : () => _handleAction(item, 'discard'),
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: tokens.semanticError,
+                              ),
+                              icon: const Icon(YggIcons.trash, size: 15),
+                              label: Text(l10n.growthActionDiscard),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ],
+                  ),
+                );
+              },
+            ),
+          ),
+      ],
+    );
+
+    if (widget.asDialog) {
+      return Dialog(
+        key: const Key('growth-inbox-dialog'),
+        backgroundColor: tokens.canvas,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(YggRadii.lg),
+          side: BorderSide(color: tokens.borderSubtle),
+        ),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 560, maxHeight: 600),
+          child: Padding(
+            padding: const EdgeInsets.all(YggSpacing.lg),
+            child: content,
+          ),
+        ),
+      );
+    }
+
     return SafeArea(
       child: Container(
         constraints: BoxConstraints(
@@ -125,183 +325,7 @@ class _GrowthInboxSheetState extends State<GrowthInboxSheet> {
           ),
           border: Border(top: BorderSide(color: tokens.borderSubtle)),
         ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            Center(
-              child: Container(
-                width: 36,
-                height: 4,
-                margin: const EdgeInsets.only(bottom: YggSpacing.sm + 4),
-                decoration: BoxDecoration(
-                  color: tokens.borderStrong,
-                  borderRadius: BorderRadius.circular(YggRadii.pill),
-                ),
-              ),
-            ),
-            Row(
-              children: <Widget>[
-                Expanded(
-                  child: Row(
-                    children: <Widget>[
-                      Text(
-                        l10n.growthSheetTitle,
-                        style: Theme.of(context).textTheme.titleLarge,
-                      ),
-                      const SizedBox(width: YggSpacing.sm),
-                      YggPill(
-                        label: l10n.growthPendingCountLabel(pendingCount),
-                        foreground: pendingCount > 0
-                            ? tokens.semanticWarning
-                            : tokens.inkSecondary,
-                        background: pendingCount > 0
-                            ? tokens.semanticWarningSoft
-                            : tokens.surfaceSubtle,
-                      ),
-                    ],
-                  ),
-                ),
-                IconButton(
-                  onPressed: () => Navigator.of(context).pop(),
-                  icon: const Icon(YggIcons.close, size: 18),
-                ),
-              ],
-            ),
-            if (_errorMessage != null) ...<Widget>[
-              const SizedBox(height: YggSpacing.sm),
-              Container(
-                padding: const EdgeInsets.all(YggSpacing.sm),
-                decoration: BoxDecoration(
-                  color: tokens.semanticError.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(YggRadii.sm),
-                ),
-                child: Text(
-                  _errorMessage!,
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: tokens.semanticError,
-                  ),
-                ),
-              ),
-            ],
-            const SizedBox(height: YggSpacing.md),
-            if (ordered.isEmpty)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: YggSpacing.xl),
-                child: Text(
-                  l10n.growthSheetEmpty,
-                  textAlign: TextAlign.center,
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-              )
-            else
-              Flexible(
-                child: ListView.separated(
-                  shrinkWrap: true,
-                  itemCount: ordered.length,
-                  separatorBuilder: (_, _) =>
-                      const SizedBox(height: YggSpacing.sm + 4),
-                  itemBuilder: (BuildContext ctx, int index) {
-                    final item = ordered[index];
-                    final busy = _busyItemId == item.id;
-                    final accent = item.isPending
-                        ? tokens.semanticWarning
-                        : (item.status == 'discarded'
-                              ? tokens.inkTertiary
-                              : tokens.inkPrimary);
-                    return YggCard(
-                      key: Key('growth-card-${item.id}'),
-                      borderColor: item.isPending
-                          ? tokens.semanticWarning.withValues(alpha: 0.45)
-                          : tokens.borderSubtle,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: <Widget>[
-                          Wrap(
-                            spacing: YggSpacing.sm,
-                            runSpacing: YggSpacing.xs,
-                            crossAxisAlignment: WrapCrossAlignment.center,
-                            children: <Widget>[
-                              YggPill(
-                                label: _kindLabel(l10n, item.kind),
-                                foreground: accent,
-                                background: item.isPending
-                                    ? tokens.semanticWarningSoft
-                                    : tokens.surfaceSubtle,
-                              ),
-                              YggPill(
-                                label: l10n.playFloorTag(item.floor),
-                                foreground: tokens.inkSecondary,
-                                background: tokens.surfaceSubtle,
-                                borderColor: tokens.borderSubtle,
-                              ),
-                              YggPill(
-                                label: _statusLabel(l10n, item.status),
-                                foreground: item.isPending
-                                    ? tokens.semanticWarning
-                                    : tokens.inkSecondary,
-                                background: tokens.surfaceElevated,
-                                borderColor: tokens.borderSubtle,
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: YggSpacing.sm),
-                          Text(
-                            item.title,
-                            style: Theme.of(context).textTheme.titleMedium,
-                          ),
-                          if (item.summary.isNotEmpty) ...<Widget>[
-                            const SizedBox(height: YggSpacing.xs),
-                            Text(
-                              item.summary,
-                              style: Theme.of(context).textTheme.bodyMedium
-                                  ?.copyWith(color: tokens.inkSecondary),
-                            ),
-                          ],
-                          if (item.isPending) ...<Widget>[
-                            const SizedBox(height: YggSpacing.sm + 4),
-                            Wrap(
-                              spacing: YggSpacing.sm,
-                              runSpacing: YggSpacing.sm,
-                              children: <Widget>[
-                                FilledButton.icon(
-                                  key: Key('growth-accept-${item.id}'),
-                                  onPressed: busy
-                                      ? null
-                                      : () => _handleAction(item, 'accept'),
-                                  icon: const Icon(YggIcons.check, size: 15),
-                                  label: Text(l10n.growthActionAccept),
-                                ),
-                                OutlinedButton.icon(
-                                  key: Key('growth-edit-${item.id}'),
-                                  onPressed: busy
-                                      ? null
-                                      : () => _openEditDialog(item),
-                                  icon: const Icon(YggIcons.edit, size: 15),
-                                  label: Text(l10n.growthActionEdit),
-                                ),
-                                OutlinedButton.icon(
-                                  key: Key('growth-discard-${item.id}'),
-                                  onPressed: busy
-                                      ? null
-                                      : () => _handleAction(item, 'discard'),
-                                  style: OutlinedButton.styleFrom(
-                                    foregroundColor: tokens.semanticError,
-                                  ),
-                                  icon: const Icon(YggIcons.trash, size: 15),
-                                  label: Text(l10n.growthActionDiscard),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ],
-                      ),
-                    );
-                  },
-                ),
-              ),
-          ],
-        ),
+        child: content,
       ),
     );
   }

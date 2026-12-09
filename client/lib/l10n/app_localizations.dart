@@ -328,6 +328,12 @@ abstract class AppLocalizations {
   /// **'{kb} KB'**
   String bundleBytesFormat(String kb);
 
+  /// No description provided for @commonBack.
+  ///
+  /// In zh, this message translates to:
+  /// **'返回'**
+  String get commonBack;
+
   /// No description provided for @commonCancel.
   ///
   /// In zh, this message translates to:
@@ -562,11 +568,23 @@ abstract class AppLocalizations {
   /// **'设置'**
   String get settingsTitle;
 
-  /// No description provided for @settingsSavedToast.
+  /// No description provided for @settingsAutoSavingStatus.
   ///
   /// In zh, this message translates to:
-  /// **'设置已保存'**
-  String get settingsSavedToast;
+  /// **'保存中…'**
+  String get settingsAutoSavingStatus;
+
+  /// No description provided for @settingsAutoSavedStatus.
+  ///
+  /// In zh, this message translates to:
+  /// **'已自动保存'**
+  String get settingsAutoSavedStatus;
+
+  /// No description provided for @settingsAutoSaveFailedStatus.
+  ///
+  /// In zh, this message translates to:
+  /// **'自动保存失败'**
+  String get settingsAutoSaveFailedStatus;
 
   /// No description provided for @settingsSectionPrimary.
   ///
@@ -577,7 +595,7 @@ abstract class AppLocalizations {
   /// No description provided for @settingsSectionPrimaryLead.
   ///
   /// In zh, this message translates to:
-  /// **'填写以下 3 项即可使用；未开启独立记账时默认复用主力模型。'**
+  /// **'填写以下 3 项即可使用；未开启独立后台模型时默认复用主力模型。'**
   String get settingsSectionPrimaryLead;
 
   /// No description provided for @settingsFieldBaseUrl.
@@ -616,6 +634,60 @@ abstract class AppLocalizations {
   /// **'例如：gpt-4o, deepseek-chat, gemini-2.5-pro'**
   String get settingsFieldModelHint;
 
+  /// No description provided for @settingsModelsRefreshTooltip.
+  ///
+  /// In zh, this message translates to:
+  /// **'刷新可用模型列表'**
+  String get settingsModelsRefreshTooltip;
+
+  /// No description provided for @settingsModelsSelectTooltip.
+  ///
+  /// In zh, this message translates to:
+  /// **'选择可用模型'**
+  String get settingsModelsSelectTooltip;
+
+  /// No description provided for @settingsModelsFetchFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'读取模型列表失败：{detail}'**
+  String settingsModelsFetchFailed(String detail);
+
+  /// No description provided for @settingsReasoningEffortLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'思考档位'**
+  String get settingsReasoningEffortLabel;
+
+  /// No description provided for @settingsReasoningEffortPrefix.
+  ///
+  /// In zh, this message translates to:
+  /// **'思考档位：'**
+  String get settingsReasoningEffortPrefix;
+
+  /// No description provided for @reasoningEffortDefault.
+  ///
+  /// In zh, this message translates to:
+  /// **'默认'**
+  String get reasoningEffortDefault;
+
+  /// No description provided for @reasoningEffortLow.
+  ///
+  /// In zh, this message translates to:
+  /// **'低'**
+  String get reasoningEffortLow;
+
+  /// No description provided for @reasoningEffortMedium.
+  ///
+  /// In zh, this message translates to:
+  /// **'中'**
+  String get reasoningEffortMedium;
+
+  /// No description provided for @reasoningEffortHigh.
+  ///
+  /// In zh, this message translates to:
+  /// **'高'**
+  String get reasoningEffortHigh;
+
   /// No description provided for @settingsTestConnection.
   ///
   /// In zh, this message translates to:
@@ -649,43 +721,43 @@ abstract class AppLocalizations {
   /// No description provided for @settingsSectionAdvancedLead.
   ///
   /// In zh, this message translates to:
-  /// **'设置独立记账模型、应答格式与采样参数。'**
+  /// **'设置独立后台模型、应答格式与采样参数。'**
   String get settingsSectionAdvancedLead;
 
   /// No description provided for @settingsSeparateBookkeeper.
   ///
   /// In zh, this message translates to:
-  /// **'使用独立记账模型'**
+  /// **'使用独立后台模型'**
   String get settingsSeparateBookkeeper;
 
   /// No description provided for @settingsSeparateBookkeeperDesc.
   ///
   /// In zh, this message translates to:
-  /// **'后台记账不携带聊天历史，可单独指定轻量模型。'**
+  /// **'后台状态同步与轻量任务不携带聊天历史，可单独指定轻量模型。'**
   String get settingsSeparateBookkeeperDesc;
 
   /// No description provided for @settingsBookkeeperBaseUrl.
   ///
   /// In zh, this message translates to:
-  /// **'记账模型 API Base URL'**
+  /// **'后台模型 API Base URL'**
   String get settingsBookkeeperBaseUrl;
 
   /// No description provided for @settingsBookkeeperApiKey.
   ///
   /// In zh, this message translates to:
-  /// **'记账模型 API Key'**
+  /// **'后台模型 API Key'**
   String get settingsBookkeeperApiKey;
 
   /// No description provided for @settingsBookkeeperModel.
   ///
   /// In zh, this message translates to:
-  /// **'记账模型名称'**
+  /// **'后台模型名称'**
   String get settingsBookkeeperModel;
 
   /// No description provided for @settingsResponseModeLabel.
   ///
   /// In zh, this message translates to:
-  /// **'记账应答格式'**
+  /// **'后台模型应答格式'**
   String get settingsResponseModeLabel;
 
   /// No description provided for @settingsResponseModePromptJson.
@@ -829,7 +901,7 @@ abstract class AppLocalizations {
   /// No description provided for @playBookkeepingStatus.
   ///
   /// In zh, this message translates to:
-  /// **'后台记账中…'**
+  /// **'正在同步状态…'**
   String get playBookkeepingStatus;
 
   /// No description provided for @playStopGeneration.
@@ -895,7 +967,7 @@ abstract class AppLocalizations {
   /// No description provided for @playBookkeeperWarningPrefix.
   ///
   /// In zh, this message translates to:
-  /// **'叙事已保留，后台记账提示：'**
+  /// **'正文已保留，状态同步提示：'**
   String get playBookkeeperWarningPrefix;
 
   /// No description provided for @playSavesSheetTitle.
@@ -1051,7 +1123,7 @@ abstract class AppLocalizations {
   /// No description provided for @stateSectionAnchor.
   ///
   /// In zh, this message translates to:
-  /// **'时空锚点'**
+  /// **'当前时空'**
   String get stateSectionAnchor;
 
   /// No description provided for @stateLabelWorldline.
@@ -1081,7 +1153,7 @@ abstract class AppLocalizations {
   /// No description provided for @stateSectionPresent.
   ///
   /// In zh, this message translates to:
-  /// **'出场人物'**
+  /// **'出场角色'**
   String get stateSectionPresent;
 
   /// No description provided for @statePresentTag.
@@ -1105,19 +1177,19 @@ abstract class AppLocalizations {
   /// No description provided for @stateSectionVariables.
   ///
   /// In zh, this message translates to:
-  /// **'状态变量'**
+  /// **'本局变量'**
   String get stateSectionVariables;
 
   /// No description provided for @stateSectionHooks.
   ///
   /// In zh, this message translates to:
-  /// **'当前伏笔'**
+  /// **'活跃伏笔'**
   String get stateSectionHooks;
 
   /// No description provided for @stateSectionReceipts.
   ///
   /// In zh, this message translates to:
-  /// **'近期事件记录'**
+  /// **'近期记录'**
   String get stateSectionReceipts;
 
   /// No description provided for @viewerReadonlyBadge.
@@ -1369,7 +1441,7 @@ abstract class AppLocalizations {
   /// No description provided for @novelTitleFallback.
   ///
   /// In zh, this message translates to:
-  /// **'小说写作'**
+  /// **'写作'**
   String get novelTitleFallback;
 
   /// No description provided for @novelDrawerTooltip.
@@ -1399,7 +1471,7 @@ abstract class AppLocalizations {
   /// No description provided for @novelEmptyBody.
   ///
   /// In zh, this message translates to:
-  /// **'稿件独立存放在作品内的「小说/」文件夹中，不影响世界书校验与角色卡导出。'**
+  /// **'稿件独立存放在作品内的正文目录中，不影响世界书校验与角色卡导出。'**
   String get novelEmptyBody;
 
   /// No description provided for @novelCreateFirstChapter.
@@ -1491,6 +1563,12 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'按视角续写'**
   String get novelToolPovContinue;
+
+  /// No description provided for @novelToolContinueShort.
+  ///
+  /// In zh, this message translates to:
+  /// **'续写'**
+  String get novelToolContinueShort;
 
   /// No description provided for @novelToolConsistency.
   ///
@@ -1639,7 +1717,7 @@ abstract class AppLocalizations {
   /// No description provided for @novelDialogDeleteChapterBody.
   ///
   /// In zh, this message translates to:
-  /// **'将从「小说/」永久移除《{title}》及其正文文件，不影响世界书本体。'**
+  /// **'将从正文目录永久移除《{title}》及其正文文件，不影响世界书本体。'**
   String novelDialogDeleteChapterBody(String title);
 
   /// No description provided for @novelDialogNewBranchTitle.
@@ -1717,7 +1795,7 @@ abstract class AppLocalizations {
   /// No description provided for @novelDialogAuthorNoteLabel.
   ///
   /// In zh, this message translates to:
-  /// **'作者注（导出小说时附于卷首）'**
+  /// **'作者注（导出书稿时附于卷首）'**
   String get novelDialogAuthorNoteLabel;
 
   /// No description provided for @novelDialogDefaultStyleLabel.
@@ -2005,7 +2083,7 @@ abstract class AppLocalizations {
   /// No description provided for @novelExportDialogTitle.
   ///
   /// In zh, this message translates to:
-  /// **'导出小说'**
+  /// **'导出书稿'**
   String get novelExportDialogTitle;
 
   /// No description provided for @novelExportScopeLabel.
@@ -2215,7 +2293,7 @@ abstract class AppLocalizations {
   /// No description provided for @ideExplorerSectionNovel.
   ///
   /// In zh, this message translates to:
-  /// **'小说稿件'**
+  /// **'写作稿件'**
   String get ideExplorerSectionNovel;
 
   /// No description provided for @ideExplorerEmptyFilter.
@@ -3271,7 +3349,7 @@ abstract class AppLocalizations {
   /// No description provided for @ideVisCtxBookkeeping.
   ///
   /// In zh, this message translates to:
-  /// **'包含后台记账指令'**
+  /// **'包含状态同步指令'**
   String get ideVisCtxBookkeeping;
 
   /// No description provided for @ideVisCtxRun.
@@ -3505,7 +3583,7 @@ abstract class AppLocalizations {
   /// No description provided for @wbRailNovel.
   ///
   /// In zh, this message translates to:
-  /// **'小说'**
+  /// **'写作'**
   String get wbRailNovel;
 
   /// No description provided for @wbRailPlay.
@@ -3531,6 +3609,30 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'工具'**
   String get wbRailTools;
+
+  /// No description provided for @wbDrawerNovelTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'写作目录'**
+  String get wbDrawerNovelTitle;
+
+  /// No description provided for @wbDrawerPlayTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'游玩'**
+  String get wbDrawerPlayTitle;
+
+  /// No description provided for @wbDrawerPlaySectionSaves.
+  ///
+  /// In zh, this message translates to:
+  /// **'存档'**
+  String get wbDrawerPlaySectionSaves;
+
+  /// No description provided for @wbDrawerPlayOpenWorldTree.
+  ///
+  /// In zh, this message translates to:
+  /// **'打开事件树'**
+  String get wbDrawerPlayOpenWorldTree;
 
   /// No description provided for @wbDrawerWorldTitle.
   ///
@@ -3679,13 +3781,13 @@ abstract class AppLocalizations {
   /// No description provided for @wbTabNovelTitle.
   ///
   /// In zh, this message translates to:
-  /// **'小说写作'**
+  /// **'写作'**
   String get wbTabNovelTitle;
 
   /// No description provided for @wbTabPlayTitle.
   ///
   /// In zh, this message translates to:
-  /// **'沉浸游玩'**
+  /// **'游玩'**
   String get wbTabPlayTitle;
 
   /// No description provided for @wbPaneEmptyTitle.
@@ -3697,7 +3799,7 @@ abstract class AppLocalizations {
   /// No description provided for @wbPaneEmptyHint.
   ///
   /// In zh, this message translates to:
-  /// **'从导航栏打开小说、游玩、世界或文件，或按 {shortcut} 搜索。'**
+  /// **'从导航栏打开写作、游玩、世界或文件，或按 {shortcut} 搜索。'**
   String wbPaneEmptyHint(String shortcut);
 
   /// No description provided for @wbDropCenterHint.
@@ -3925,7 +4027,7 @@ abstract class AppLocalizations {
   /// No description provided for @aboutLicenseNotice.
   ///
   /// In zh, this message translates to:
-  /// **'客户端与核心引擎采用 GNU AGPL-3.0-only 与商业双许可；你创作的小说与世界书版权归你本人所有。'**
+  /// **'客户端与核心引擎采用 GNU AGPL-3.0-only 与商业双许可；你创作的作品与世界书版权归你本人所有。'**
   String get aboutLicenseNotice;
 
   /// No description provided for @settingsSectionAbout.
@@ -3963,6 +4065,792 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'移出列表'**
   String get ideWelcomeRemoveRecent;
+
+  /// No description provided for @wbToggleAgentPanel.
+  ///
+  /// In zh, this message translates to:
+  /// **'切换 AI 助手'**
+  String get wbToggleAgentPanel;
+
+  /// No description provided for @menuViewToggleAgent.
+  ///
+  /// In zh, this message translates to:
+  /// **'切换 AI 助手'**
+  String get menuViewToggleAgent;
+
+  /// No description provided for @agentPanelTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'AI 助手'**
+  String get agentPanelTitle;
+
+  /// No description provided for @agentSkillsBtn.
+  ///
+  /// In zh, this message translates to:
+  /// **'内置技能'**
+  String get agentSkillsBtn;
+
+  /// No description provided for @agentHistoryBtn.
+  ///
+  /// In zh, this message translates to:
+  /// **'历史改动'**
+  String get agentHistoryBtn;
+
+  /// No description provided for @agentClearChatTooltip.
+  ///
+  /// In zh, this message translates to:
+  /// **'清空对话'**
+  String get agentClearChatTooltip;
+
+  /// No description provided for @agentCollapseTooltip.
+  ///
+  /// In zh, this message translates to:
+  /// **'收起面板'**
+  String get agentCollapseTooltip;
+
+  /// No description provided for @agentInputHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'输入指令…'**
+  String get agentInputHint;
+
+  /// No description provided for @agentSendTooltip.
+  ///
+  /// In zh, this message translates to:
+  /// **'发送指令'**
+  String get agentSendTooltip;
+
+  /// No description provided for @agentStopAction.
+  ///
+  /// In zh, this message translates to:
+  /// **'停止'**
+  String get agentStopAction;
+
+  /// No description provided for @agentRunningStatus.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在处理…'**
+  String get agentRunningStatus;
+
+  /// No description provided for @agentSubcallRunning.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在调用模型：{model}'**
+  String agentSubcallRunning(String model);
+
+  /// No description provided for @agentSubcallDone.
+  ///
+  /// In zh, this message translates to:
+  /// **'模型调用完成：{model}'**
+  String agentSubcallDone(String model);
+
+  /// No description provided for @agentSubcallFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'模型调用未通过：{model}'**
+  String agentSubcallFailed(String model);
+
+  /// No description provided for @agentSkillLoadedTag.
+  ///
+  /// In zh, this message translates to:
+  /// **'已加载技能：{skill}'**
+  String agentSkillLoadedTag(String skill);
+
+  /// No description provided for @agentToolRunning.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在执行：{tool}'**
+  String agentToolRunning(String tool);
+
+  /// No description provided for @agentToolSuccess.
+  ///
+  /// In zh, this message translates to:
+  /// **'已完成：{tool}'**
+  String agentToolSuccess(String tool);
+
+  /// No description provided for @agentToolFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'未通过：{tool}'**
+  String agentToolFailed(String tool);
+
+  /// No description provided for @agentStepSummary.
+  ///
+  /// In zh, this message translates to:
+  /// **'共执行 {steps} 步'**
+  String agentStepSummary(int steps);
+
+  /// No description provided for @agentStepLimitReached.
+  ///
+  /// In zh, this message translates to:
+  /// **'已达步数上限，可继续发送指令推进。'**
+  String get agentStepLimitReached;
+
+  /// No description provided for @agentCancelledNotice.
+  ///
+  /// In zh, this message translates to:
+  /// **'已停止本次对话。'**
+  String get agentCancelledNotice;
+
+  /// No description provided for @agentModelNotConfiguredBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'配置主力模型后，可在此直接调用内置技能、编辑世界书文件并审阅每轮改动。'**
+  String get agentModelNotConfiguredBody;
+
+  /// No description provided for @agentQuickStartHeading.
+  ///
+  /// In zh, this message translates to:
+  /// **'快捷起步'**
+  String get agentQuickStartHeading;
+
+  /// No description provided for @agentQuickGroupWorld.
+  ///
+  /// In zh, this message translates to:
+  /// **'构筑世界'**
+  String get agentQuickGroupWorld;
+
+  /// No description provided for @agentQuickGroupNovel.
+  ///
+  /// In zh, this message translates to:
+  /// **'写作'**
+  String get agentQuickGroupNovel;
+
+  /// No description provided for @agentQuickGroupPlay.
+  ///
+  /// In zh, this message translates to:
+  /// **'游玩'**
+  String get agentQuickGroupPlay;
+
+  /// No description provided for @agentQuickPromptWorldCheck.
+  ///
+  /// In zh, this message translates to:
+  /// **'检查当前作品的世界书，列出需要修复的问题并给出修改方案。'**
+  String get agentQuickPromptWorldCheck;
+
+  /// No description provided for @agentQuickPromptWorldRole.
+  ///
+  /// In zh, this message translates to:
+  /// **'帮我构思一位新出场角色，并按规范创建对应的角色档案文件。'**
+  String get agentQuickPromptWorldRole;
+
+  /// No description provided for @agentQuickPromptNovelOutline.
+  ///
+  /// In zh, this message translates to:
+  /// **'扫描当前写作目录，梳理下一章的场景梗概与出场人物安排。'**
+  String get agentQuickPromptNovelOutline;
+
+  /// No description provided for @agentQuickPromptNovelReview.
+  ///
+  /// In zh, this message translates to:
+  /// **'对当前章节执行防吃书检查，指出时间线或人物设定的潜在矛盾。'**
+  String get agentQuickPromptNovelReview;
+
+  /// No description provided for @agentQuickPromptPlayStatus.
+  ///
+  /// In zh, this message translates to:
+  /// **'查看当前游玩进度与在场角色状态，推荐接下来的剧情推进方向。'**
+  String get agentQuickPromptPlayStatus;
+
+  /// No description provided for @agentQuickPromptPlayAdapt.
+  ///
+  /// In zh, this message translates to:
+  /// **'整理最近的游玩记录，准备改编为正式章节草案。'**
+  String get agentQuickPromptPlayAdapt;
+
+  /// No description provided for @agentChangesCardTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'本轮文件改动'**
+  String get agentChangesCardTitle;
+
+  /// No description provided for @agentChangesCountBadge.
+  ///
+  /// In zh, this message translates to:
+  /// **'{count} 份文件'**
+  String agentChangesCountBadge(int count);
+
+  /// No description provided for @agentChangeKindCreated.
+  ///
+  /// In zh, this message translates to:
+  /// **'新增'**
+  String get agentChangeKindCreated;
+
+  /// No description provided for @agentChangeKindModified.
+  ///
+  /// In zh, this message translates to:
+  /// **'修改'**
+  String get agentChangeKindModified;
+
+  /// No description provided for @agentChangeKindDeleted.
+  ///
+  /// In zh, this message translates to:
+  /// **'删除'**
+  String get agentChangeKindDeleted;
+
+  /// No description provided for @agentRollbackAction.
+  ///
+  /// In zh, this message translates to:
+  /// **'撤销本轮改动'**
+  String get agentRollbackAction;
+
+  /// No description provided for @agentRolledBackBadge.
+  ///
+  /// In zh, this message translates to:
+  /// **'已撤销'**
+  String get agentRolledBackBadge;
+
+  /// No description provided for @agentRollbackConfirmTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'撤销本轮改动？'**
+  String get agentRollbackConfirmTitle;
+
+  /// No description provided for @agentRollbackConfirmBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'将把本轮改动的 {count} 份文件恢复至执行前内容。'**
+  String agentRollbackConfirmBody(int count);
+
+  /// No description provided for @agentRollbackSuccessToast.
+  ///
+  /// In zh, this message translates to:
+  /// **'已撤销 {count} 份文件改动'**
+  String agentRollbackSuccessToast(int count);
+
+  /// No description provided for @agentHistorySheetTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'历史改动'**
+  String get agentHistorySheetTitle;
+
+  /// No description provided for @agentHistoryEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前作品尚无 AI 助手文件改动记录。'**
+  String get agentHistoryEmpty;
+
+  /// No description provided for @agentSkillsSheetTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'内置技能'**
+  String get agentSkillsSheetTitle;
+
+  /// No description provided for @agentSkillsVersionBadge.
+  ///
+  /// In zh, this message translates to:
+  /// **'版本 {tag} · {count} 项技能'**
+  String agentSkillsVersionBadge(String tag, int count);
+
+  /// No description provided for @agentSkillsOptionalTag.
+  ///
+  /// In zh, this message translates to:
+  /// **'可选'**
+  String get agentSkillsOptionalTag;
+
+  /// No description provided for @agentSkillCatWorldbuildingTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'世界构筑'**
+  String get agentSkillCatWorldbuildingTitle;
+
+  /// No description provided for @agentSkillCatWorldbuildingDesc.
+  ///
+  /// In zh, this message translates to:
+  /// **'从零搭建或整理作品设定，建立角色、地点与事件脉络。'**
+  String get agentSkillCatWorldbuildingDesc;
+
+  /// No description provided for @agentSkillCatPlayTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'游玩'**
+  String get agentSkillCatPlayTitle;
+
+  /// No description provided for @agentSkillCatPlayDesc.
+  ///
+  /// In zh, this message translates to:
+  /// **'按世界设定推进互动剧情，同步更新角色位置与事件状态。'**
+  String get agentSkillCatPlayDesc;
+
+  /// No description provided for @agentSkillCatNovelTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'写作'**
+  String get agentSkillCatNovelTitle;
+
+  /// No description provided for @agentSkillCatNovelDesc.
+  ///
+  /// In zh, this message translates to:
+  /// **'按章与故事线推进正文写作，检查设定冲突并导出成书。'**
+  String get agentSkillCatNovelDesc;
+
+  /// No description provided for @agentSkillCatCardExportTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'角色卡导出'**
+  String get agentSkillCatCardExportTitle;
+
+  /// No description provided for @agentSkillCatCardExportDesc.
+  ///
+  /// In zh, this message translates to:
+  /// **'可选扩展，用于导入已有角色卡、定制外观并打包检查。'**
+  String get agentSkillCatCardExportDesc;
+
+  /// No description provided for @agentSkillGuideName.
+  ///
+  /// In zh, this message translates to:
+  /// **'创作引导'**
+  String get agentSkillGuideName;
+
+  /// No description provided for @agentSkillGuideSummary.
+  ///
+  /// In zh, this message translates to:
+  /// **'检查当前作品进度与缺口，引导选择合适的起步或整理步骤。'**
+  String get agentSkillGuideSummary;
+
+  /// No description provided for @agentSkillReadName.
+  ///
+  /// In zh, this message translates to:
+  /// **'资料通读'**
+  String get agentSkillReadName;
+
+  /// No description provided for @agentSkillReadSummary.
+  ///
+  /// In zh, this message translates to:
+  /// **'通读长篇素材或大纲，整理人物、地点、势力与时间清单。'**
+  String get agentSkillReadSummary;
+
+  /// No description provided for @agentSkillFoundationName.
+  ///
+  /// In zh, this message translates to:
+  /// **'基础设定'**
+  String get agentSkillFoundationName;
+
+  /// No description provided for @agentSkillFoundationSummary.
+  ///
+  /// In zh, this message translates to:
+  /// **'建立作品纪年、规则分类、常用变量与世界概况等基础文件。'**
+  String get agentSkillFoundationSummary;
+
+  /// No description provided for @agentSkillEntriesName.
+  ///
+  /// In zh, this message translates to:
+  /// **'公共条目'**
+  String get agentSkillEntriesName;
+
+  /// No description provided for @agentSkillEntriesSummary.
+  ///
+  /// In zh, this message translates to:
+  /// **'整理地点、势力、物品与能力等公共条目，保持一物一文件。'**
+  String get agentSkillEntriesSummary;
+
+  /// No description provided for @agentSkillSkeletonName.
+  ///
+  /// In zh, this message translates to:
+  /// **'故事骨架'**
+  String get agentSkillSkeletonName;
+
+  /// No description provided for @agentSkillSkeletonSummary.
+  ///
+  /// In zh, this message translates to:
+  /// **'搭建角色分组、事件因果关系、故事线与开局方案。'**
+  String get agentSkillSkeletonSummary;
+
+  /// No description provided for @agentSkillProfileName.
+  ///
+  /// In zh, this message translates to:
+  /// **'角色档案'**
+  String get agentSkillProfileName;
+
+  /// No description provided for @agentSkillProfileSummary.
+  ///
+  /// In zh, this message translates to:
+  /// **'按阶段编写角色基本信息与人物关系，保持当前阶段视角一致。'**
+  String get agentSkillProfileSummary;
+
+  /// No description provided for @agentSkillScenesName.
+  ///
+  /// In zh, this message translates to:
+  /// **'事件正文'**
+  String get agentSkillScenesName;
+
+  /// No description provided for @agentSkillScenesSummary.
+  ///
+  /// In zh, this message translates to:
+  /// **'补充事件详细经过、人物位置与经典对白，完善场景细节。'**
+  String get agentSkillScenesSummary;
+
+  /// No description provided for @agentSkillEditName.
+  ///
+  /// In zh, this message translates to:
+  /// **'局部修订'**
+  String get agentSkillEditName;
+
+  /// No description provided for @agentSkillEditSummary.
+  ///
+  /// In zh, this message translates to:
+  /// **'按改动影响范围局部修改既有设定或正文，并执行必要校验。'**
+  String get agentSkillEditSummary;
+
+  /// No description provided for @agentSkillPlayName.
+  ///
+  /// In zh, this message translates to:
+  /// **'游玩'**
+  String get agentSkillPlayName;
+
+  /// No description provided for @agentSkillPlaySummary.
+  ///
+  /// In zh, this message translates to:
+  /// **'开始自由互动游玩，支持中途撤销改动、同步状态与续写章节。'**
+  String get agentSkillPlaySummary;
+
+  /// No description provided for @agentSkillNovelName.
+  ///
+  /// In zh, this message translates to:
+  /// **'写作'**
+  String get agentSkillNovelName;
+
+  /// No description provided for @agentSkillNovelSummary.
+  ///
+  /// In zh, this message translates to:
+  /// **'编排章节与分支故事线，按当前角色视角续写、检查并导出。'**
+  String get agentSkillNovelSummary;
+
+  /// No description provided for @agentSkillMigrateName.
+  ///
+  /// In zh, this message translates to:
+  /// **'角色卡迁移'**
+  String get agentSkillMigrateName;
+
+  /// No description provided for @agentSkillMigrateSummary.
+  ///
+  /// In zh, this message translates to:
+  /// **'将已有角色卡或独立世界书拆解整理为当前作品设定目录。'**
+  String get agentSkillMigrateSummary;
+
+  /// No description provided for @agentSkillThemeName.
+  ///
+  /// In zh, this message translates to:
+  /// **'外观定制'**
+  String get agentSkillThemeName;
+
+  /// No description provided for @agentSkillThemeSummary.
+  ///
+  /// In zh, this message translates to:
+  /// **'为导出角色卡配置界面配色与样式，并支持本地多端预览。'**
+  String get agentSkillThemeSummary;
+
+  /// No description provided for @agentSkillPackName.
+  ///
+  /// In zh, this message translates to:
+  /// **'角色卡打包'**
+  String get agentSkillPackName;
+
+  /// No description provided for @agentSkillPackSummary.
+  ///
+  /// In zh, this message translates to:
+  /// **'确认卡面信息后离线打包角色卡文件，并核对输出完整性。'**
+  String get agentSkillPackSummary;
+
+  /// No description provided for @agentSkillPlaytestName.
+  ///
+  /// In zh, this message translates to:
+  /// **'角色卡检查'**
+  String get agentSkillPlaytestName;
+
+  /// No description provided for @agentSkillPlaytestSummary.
+  ///
+  /// In zh, this message translates to:
+  /// **'离线检查已打包的角色卡，验证触发条件与基础运行状态。'**
+  String get agentSkillPlaytestSummary;
+
+  /// No description provided for @agentSkillCanonizeName.
+  ///
+  /// In zh, this message translates to:
+  /// **'导入聊天记录'**
+  String get agentSkillCanonizeName;
+
+  /// No description provided for @agentSkillCanonizeSummary.
+  ///
+  /// In zh, this message translates to:
+  /// **'从外部聊天记录中提取新事件与人物变化，经确认后写入设定。'**
+  String get agentSkillCanonizeSummary;
+
+  /// No description provided for @agentModelUnset.
+  ///
+  /// In zh, this message translates to:
+  /// **'未选择模型'**
+  String get agentModelUnset;
+
+  /// No description provided for @agentModelRefreshAction.
+  ///
+  /// In zh, this message translates to:
+  /// **'刷新模型列表'**
+  String get agentModelRefreshAction;
+
+  /// No description provided for @agentModelDropdownTooltip.
+  ///
+  /// In zh, this message translates to:
+  /// **'切换当前模型'**
+  String get agentModelDropdownTooltip;
+
+  /// No description provided for @agentEffortDropdownTooltip.
+  ///
+  /// In zh, this message translates to:
+  /// **'切换思考档位'**
+  String get agentEffortDropdownTooltip;
+
+  /// No description provided for @agentToolNameReadFile.
+  ///
+  /// In zh, this message translates to:
+  /// **'读取文件'**
+  String get agentToolNameReadFile;
+
+  /// No description provided for @agentToolNameWriteFile.
+  ///
+  /// In zh, this message translates to:
+  /// **'写入文件'**
+  String get agentToolNameWriteFile;
+
+  /// No description provided for @agentToolNameEditFile.
+  ///
+  /// In zh, this message translates to:
+  /// **'编辑文件'**
+  String get agentToolNameEditFile;
+
+  /// No description provided for @agentToolNameDeleteFile.
+  ///
+  /// In zh, this message translates to:
+  /// **'删除文件'**
+  String get agentToolNameDeleteFile;
+
+  /// No description provided for @agentToolNameListFiles.
+  ///
+  /// In zh, this message translates to:
+  /// **'列出文件'**
+  String get agentToolNameListFiles;
+
+  /// No description provided for @agentToolNameSearchFiles.
+  ///
+  /// In zh, this message translates to:
+  /// **'检索文件'**
+  String get agentToolNameSearchFiles;
+
+  /// No description provided for @agentToolNameListSkills.
+  ///
+  /// In zh, this message translates to:
+  /// **'查看技能目录'**
+  String get agentToolNameListSkills;
+
+  /// No description provided for @agentToolNameLoadSkill.
+  ///
+  /// In zh, this message translates to:
+  /// **'加载技能说明'**
+  String get agentToolNameLoadSkill;
+
+  /// No description provided for @agentToolNameCheck.
+  ///
+  /// In zh, this message translates to:
+  /// **'世界书校验'**
+  String get agentToolNameCheck;
+
+  /// No description provided for @agentToolNameStatus.
+  ///
+  /// In zh, this message translates to:
+  /// **'项目进度盘点'**
+  String get agentToolNameStatus;
+
+  /// No description provided for @agentToolNameContext.
+  ///
+  /// In zh, this message translates to:
+  /// **'预览上下文'**
+  String get agentToolNameContext;
+
+  /// No description provided for @agentToolNameWhatIf.
+  ///
+  /// In zh, this message translates to:
+  /// **'推演事件分支'**
+  String get agentToolNameWhatIf;
+
+  /// No description provided for @agentToolNameTree.
+  ///
+  /// In zh, this message translates to:
+  /// **'生成事件树'**
+  String get agentToolNameTree;
+
+  /// No description provided for @agentToolNameFormat.
+  ///
+  /// In zh, this message translates to:
+  /// **'规范化格式'**
+  String get agentToolNameFormat;
+
+  /// No description provided for @agentToolNameMigrate.
+  ///
+  /// In zh, this message translates to:
+  /// **'迁移角色档案'**
+  String get agentToolNameMigrate;
+
+  /// No description provided for @agentToolNamePlay.
+  ///
+  /// In zh, this message translates to:
+  /// **'处理游玩引擎'**
+  String get agentToolNamePlay;
+
+  /// No description provided for @agentToolNameNovel.
+  ///
+  /// In zh, this message translates to:
+  /// **'处理写作引擎'**
+  String get agentToolNameNovel;
+
+  /// No description provided for @agentToolNamePack.
+  ///
+  /// In zh, this message translates to:
+  /// **'打包角色卡'**
+  String get agentToolNamePack;
+
+  /// No description provided for @agentToolNameSubcall.
+  ///
+  /// In zh, this message translates to:
+  /// **'独立模型调用'**
+  String get agentToolNameSubcall;
+
+  /// No description provided for @novelToolSync.
+  ///
+  /// In zh, this message translates to:
+  /// **'同步设定'**
+  String get novelToolSync;
+
+  /// No description provided for @novelToolPlayFromChapter.
+  ///
+  /// In zh, this message translates to:
+  /// **'从本章游玩'**
+  String get novelToolPlayFromChapter;
+
+  /// No description provided for @novelAccountedBadge.
+  ///
+  /// In zh, this message translates to:
+  /// **'已同步'**
+  String get novelAccountedBadge;
+
+  /// No description provided for @novelSyncSheetTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'同步设定'**
+  String get novelSyncSheetTitle;
+
+  /// No description provided for @novelSyncExtracting.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在整理本章设定变更…'**
+  String get novelSyncExtracting;
+
+  /// No description provided for @novelSyncValidating.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在校验提案并生成预览…'**
+  String get novelSyncValidating;
+
+  /// No description provided for @novelSyncApplying.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在写入世界书并标记本章…'**
+  String get novelSyncApplying;
+
+  /// No description provided for @novelSyncRetryExtract.
+  ///
+  /// In zh, this message translates to:
+  /// **'重新整理'**
+  String get novelSyncRetryExtract;
+
+  /// No description provided for @novelSyncApplyAction.
+  ///
+  /// In zh, this message translates to:
+  /// **'确认更新世界书'**
+  String get novelSyncApplyAction;
+
+  /// No description provided for @novelSyncEmptyProposal.
+  ///
+  /// In zh, this message translates to:
+  /// **'本章正文未发现需要新增或更新的世界书事实。'**
+  String get novelSyncEmptyProposal;
+
+  /// No description provided for @novelSyncCheckPassedBadge.
+  ///
+  /// In zh, this message translates to:
+  /// **'世界书校验 0 错'**
+  String get novelSyncCheckPassedBadge;
+
+  /// No description provided for @novelSyncSectionRoles.
+  ///
+  /// In zh, this message translates to:
+  /// **'新增角色'**
+  String get novelSyncSectionRoles;
+
+  /// No description provided for @novelSyncSectionEntries.
+  ///
+  /// In zh, this message translates to:
+  /// **'新增条目'**
+  String get novelSyncSectionEntries;
+
+  /// No description provided for @novelSyncSectionEvents.
+  ///
+  /// In zh, this message translates to:
+  /// **'动态事件'**
+  String get novelSyncSectionEvents;
+
+  /// No description provided for @novelSyncSectionConfirm.
+  ///
+  /// In zh, this message translates to:
+  /// **'确认事件'**
+  String get novelSyncSectionConfirm;
+
+  /// No description provided for @novelSyncSectionFiles.
+  ///
+  /// In zh, this message translates to:
+  /// **'待写入文件（{count} 份）'**
+  String novelSyncSectionFiles(int count);
+
+  /// No description provided for @novelSyncAppliedToast.
+  ///
+  /// In zh, this message translates to:
+  /// **'已同步设定并写入 {count} 份文件'**
+  String novelSyncAppliedToast(int count);
+
+  /// No description provided for @novelSyncNoModelNotice.
+  ///
+  /// In zh, this message translates to:
+  /// **'请先设置主力模型，再执行同步设定。'**
+  String get novelSyncNoModelNotice;
+
+  /// No description provided for @novelStartPlaySuccessToast.
+  ///
+  /// In zh, this message translates to:
+  /// **'已基于本章创建游玩存档：{name}'**
+  String novelStartPlaySuccessToast(String name);
+
+  /// No description provided for @novelStartPlayDialogTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'从本章开始游玩'**
+  String get novelStartPlayDialogTitle;
+
+  /// No description provided for @novelStartPlaySaveNameLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'存档名称（可选）'**
+  String get novelStartPlaySaveNameLabel;
+
+  /// No description provided for @novelStartPlaySaveNameHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'留空默认以章节标题命名'**
+  String get novelStartPlaySaveNameHint;
+
+  /// No description provided for @novelStartPlayConfirmAction.
+  ///
+  /// In zh, this message translates to:
+  /// **'开始游玩'**
+  String get novelStartPlayConfirmAction;
 }
 
 class _AppLocalizationsDelegate

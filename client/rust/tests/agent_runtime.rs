@@ -837,3 +837,32 @@ async fn snapshot_after_model_error_and_conflicting_rollback_are_safe() {
         "人工第二稿"
     );
 }
+
+#[tokio::test]
+async fn agent_forwards_reasoning_effort_when_set_and_omits_when_default() {
+    let fixture = Fixture::new(false);
+    let (endpoint, server) = mock(vec![
+        Reply::sse(vec![delta("高档位完成。")]),
+        Reply::sse(vec![delta("默认档位完成。")]),
+    ])
+    .await;
+
+    let mut req_high = fixture.request(endpoint.clone(), AgentToolProtocol::Native);
+    req_high.primary_model.as_mut().unwrap().reasoning_effort = Some("high".into());
+    let events_high = run(req_high).await;
+    completed(&events_high);
+
+    let mut req_default = fixture.request(endpoint, AgentToolProtocol::Native);
+    req_default.primary_model.as_mut().unwrap().reasoning_effort = None;
+    let events_default = run(req_default).await;
+    completed(&events_default);
+
+    let requests = server.await.unwrap();
+    assert_eq!(requests.len(), 2);
+    assert_eq!(requests[0]["reasoning_effort"], "high");
+    assert!(
+        requests[1].get("reasoning_effort").is_none(),
+        "默认思考档位不应在 Agent 请求体中附带 reasoning_effort：{}",
+        requests[1]
+    );
+}

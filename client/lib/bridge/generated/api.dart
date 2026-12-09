@@ -103,6 +103,14 @@ Future<LlmConnectionTestResult> llmTestConnection({
   model: model,
 );
 
+Future<List<String>> llmListModels({
+  required String endpointUrl,
+  required String apiKey,
+}) => RustLib.instance.api.crateApiLlmListModels(
+  endpointUrl: endpointUrl,
+  apiKey: apiKey,
+);
+
 Future<List<WorldMeta>> storageInitWorkspace({
   required String appDataDir,
   Uint8List? bundledSanguoZip,
@@ -559,6 +567,42 @@ Future<NovelExportResult> novelExportBook({
   format: format,
   scope: scope,
   outputPath: outputPath,
+);
+
+Future<String> novelPrepareSyncPrompt({
+  required String appDataDir,
+  required String worldId,
+  required String chapterId,
+}) => RustLib.instance.api.crateApiNovelPrepareSyncPrompt(
+  appDataDir: appDataDir,
+  worldId: worldId,
+  chapterId: chapterId,
+);
+
+Future<String> novelApplySyncProposal({
+  required String appDataDir,
+  required String worldId,
+  required String chapterId,
+  required String proposalJson,
+  required bool dryRun,
+}) => RustLib.instance.api.crateApiNovelApplySyncProposal(
+  appDataDir: appDataDir,
+  worldId: worldId,
+  chapterId: chapterId,
+  proposalJson: proposalJson,
+  dryRun: dryRun,
+);
+
+Future<String> novelStartPlayFromChapter({
+  required String appDataDir,
+  required String worldId,
+  required String chapterId,
+  String? saveName,
+}) => RustLib.instance.api.crateApiNovelStartPlayFromChapter(
+  appDataDir: appDataDir,
+  worldId: worldId,
+  chapterId: chapterId,
+  saveName: saveName,
 );
 
 Future<String> ideInspectProject({

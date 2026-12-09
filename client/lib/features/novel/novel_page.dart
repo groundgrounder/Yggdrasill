@@ -20,6 +20,7 @@ import 'novel_anchor_sheet.dart';
 import 'novel_consistency_sheet.dart';
 import 'novel_drawer.dart';
 import 'novel_export_dialog.dart';
+import 'novel_sync_sheet.dart';
 import 'novel_world_ref_sheet.dart';
 
 /// 嵌入桌面 IDE 时同步给顶栏的写作态轻量元信息。
@@ -51,25 +52,129 @@ class NovelHeaderState {
       Object.hash(previewMode, hasActiveChapter, bookTitle, isSaving);
 }
 
-/// 嵌入桌面 IDE 时，由唯一一层顶栏直接托管写作动作（编辑/预览切换、导出成书）的轻量控制器。
-class NovelPageController {
+/// 嵌入桌面工作台时，将写作目录状态与操作同步至左侧「小说目录」常驻面板的控制器。
+class NovelPageController extends ChangeNotifier {
+  Object? _owner;
   VoidCallback? _togglePreview;
   Future<void> Function()? _openExportDialog;
+  Future<void> Function(String chapterId)? _selectChapter;
+  Future<void> Function(String branchId)? _createChapter;
+  Future<void> Function(NovelChapterMetaModel chapter)? _renameChapter;
+  Future<void> Function(NovelChapterMetaModel chapter, int delta)? _moveChapter;
+  Future<void> Function(NovelChapterMetaModel chapter, String status)?
+  _changeStatus;
+  Future<void> Function(NovelChapterMetaModel chapter)? _deleteChapter;
+  Future<void> Function()? _createBranch;
+  Future<void> Function(NovelWhatIfBranchModel branch)? _editBranch;
+  Future<void> Function(NovelWhatIfBranchModel branch)? _deleteBranch;
+  Future<void> Function()? _openBookMeta;
+  Future<void> Function()? _openPlayAdapt;
+  Future<void> Function(NovelChapterMetaModel chapter)? _startPlayFromChapter;
+  Future<void> Function()? _reload;
+
+  NovelWorkspaceModel? _workspace;
+  String? _activeChapterId;
+  bool _loading = true;
+  String? _error;
+
+  NovelWorkspaceModel? get workspace => _workspace;
+  String? get activeChapterId => _activeChapterId;
+  bool get loading => _loading;
+  String? get error => _error;
+  bool get isAttached => _selectChapter != null;
 
   void togglePreview() => _togglePreview?.call();
   void openExportDialog() => _openExportDialog?.call();
+  void selectChapter(String chapterId) => _selectChapter?.call(chapterId);
+  void createChapter(String branchId) => _createChapter?.call(branchId);
+  void renameChapter(NovelChapterMetaModel chapter) =>
+      _renameChapter?.call(chapter);
+  void moveChapter(NovelChapterMetaModel chapter, int delta) =>
+      _moveChapter?.call(chapter, delta);
+  void changeStatus(NovelChapterMetaModel chapter, String status) =>
+      _changeStatus?.call(chapter, status);
+  void deleteChapter(NovelChapterMetaModel chapter) =>
+      _deleteChapter?.call(chapter);
+  void createBranch() => _createBranch?.call();
+  void editBranch(NovelWhatIfBranchModel branch) => _editBranch?.call(branch);
+  void deleteBranch(NovelWhatIfBranchModel branch) =>
+      _deleteBranch?.call(branch);
+  void openBookMeta() => _openBookMeta?.call();
+  void openPlayAdapt() => _openPlayAdapt?.call();
+  void startPlayFromChapter(NovelChapterMetaModel chapter) =>
+      _startPlayFromChapter?.call(chapter);
+  void reload() => _reload?.call();
 
-  void _attach({
-    required VoidCallback togglePreview,
-    required Future<void> Function() openExportDialog,
+  void _updateState({
+    required NovelWorkspaceModel? workspace,
+    required String? activeChapterId,
+    required bool loading,
+    required String? error,
   }) {
-    _togglePreview = togglePreview;
-    _openExportDialog = openExportDialog;
+    _workspace = workspace;
+    _activeChapterId = activeChapterId;
+    _loading = loading;
+    _error = error;
+    notifyListeners();
   }
 
-  void _detach() {
+  void _attach(
+    Object owner, {
+    required VoidCallback togglePreview,
+    required Future<void> Function() openExportDialog,
+    required Future<void> Function(String chapterId) selectChapter,
+    required Future<void> Function(String branchId) createChapter,
+    required Future<void> Function(NovelChapterMetaModel chapter) renameChapter,
+    required Future<void> Function(NovelChapterMetaModel chapter, int delta)
+    moveChapter,
+    required Future<void> Function(NovelChapterMetaModel chapter, String status)
+    changeStatus,
+    required Future<void> Function(NovelChapterMetaModel chapter) deleteChapter,
+    required Future<void> Function() createBranch,
+    required Future<void> Function(NovelWhatIfBranchModel branch) editBranch,
+    required Future<void> Function(NovelWhatIfBranchModel branch) deleteBranch,
+    required Future<void> Function() openBookMeta,
+    required Future<void> Function() openPlayAdapt,
+    required Future<void> Function(NovelChapterMetaModel chapter)
+    startPlayFromChapter,
+    required Future<void> Function() reload,
+  }) {
+    _owner = owner;
+    _togglePreview = togglePreview;
+    _openExportDialog = openExportDialog;
+    _selectChapter = selectChapter;
+    _createChapter = createChapter;
+    _renameChapter = renameChapter;
+    _moveChapter = moveChapter;
+    _changeStatus = changeStatus;
+    _deleteChapter = deleteChapter;
+    _createBranch = createBranch;
+    _editBranch = editBranch;
+    _deleteBranch = deleteBranch;
+    _openBookMeta = openBookMeta;
+    _openPlayAdapt = openPlayAdapt;
+    _startPlayFromChapter = startPlayFromChapter;
+    _reload = reload;
+  }
+
+  void _detach(Object owner) {
+    if (!identical(_owner, owner)) return;
+    _owner = null;
     _togglePreview = null;
     _openExportDialog = null;
+    _selectChapter = null;
+    _createChapter = null;
+    _renameChapter = null;
+    _moveChapter = null;
+    _changeStatus = null;
+    _deleteChapter = null;
+    _createBranch = null;
+    _editBranch = null;
+    _deleteBranch = null;
+    _openBookMeta = null;
+    _openPlayAdapt = null;
+    _startPlayFromChapter = null;
+    _reload = null;
   }
 }
 
@@ -94,6 +199,9 @@ class NovelPage extends StatefulWidget {
     this.embeddedInIde = false,
     this.controller,
     this.onHeaderStateChanged,
+    this.onStartPlayFromChapter,
+    this.onWorldbookMutated,
+    this.onOpenAgentAssistant,
   });
 
   final YggEngineGateway gateway;
@@ -109,6 +217,9 @@ class NovelPage extends StatefulWidget {
   final bool embeddedInIde;
   final NovelPageController? controller;
   final ValueChanged<NovelHeaderState>? onHeaderStateChanged;
+  final ValueChanged<NovelStartPlayResultModel>? onStartPlayFromChapter;
+  final VoidCallback? onWorldbookMutated;
+  final VoidCallback? onOpenAgentAssistant;
 
   @override
   State<NovelPage> createState() => _NovelPageState();
@@ -164,14 +275,14 @@ class _NovelPageState extends State<NovelPage> {
     super.didUpdateWidget(oldWidget);
     _settings = widget.settings;
     if (oldWidget.controller != widget.controller) {
-      oldWidget.controller?._detach();
+      oldWidget.controller?._detach(this);
       _attachController(widget.controller);
     }
   }
 
   @override
   void dispose() {
-    widget.controller?._detach();
+    widget.controller?._detach(this);
     _saveDebounce?.cancel();
     _streamSub?.cancel();
     _titleCtrl.dispose();
@@ -181,16 +292,40 @@ class _NovelPageState extends State<NovelPage> {
 
   void _attachController(NovelPageController? ctrl) {
     ctrl?._attach(
+      this,
       togglePreview: () {
         if (!mounted || _activeChapter == null) return;
         setState(() => _previewMode = !_previewMode);
         _emitHeaderState();
       },
       openExportDialog: _openExportDialog,
+      selectChapter: _selectChapter,
+      createChapter: _promptCreateChapter,
+      renameChapter: _promptRenameChapter,
+      moveChapter: _moveChapter,
+      changeStatus: _changeChapterStatus,
+      deleteChapter: _confirmDeleteChapter,
+      createBranch: () => _openBranchDialog(),
+      editBranch: (NovelWhatIfBranchModel b) => _openBranchDialog(existing: b),
+      deleteBranch: _confirmDeleteBranch,
+      openBookMeta: _openBookMetaDialog,
+      openPlayAdapt: _openPlayAdaptDialog,
+      startPlayFromChapter: _startPlayFromChapter,
+      reload: _loadAll,
+    );
+  }
+
+  void _syncControllerState() {
+    widget.controller?._updateState(
+      workspace: _workspace,
+      activeChapterId: _activeChapterId,
+      loading: _loading,
+      error: _error,
     );
   }
 
   void _emitHeaderState() {
+    _syncControllerState();
     final cb = widget.onHeaderStateChanged;
     if (cb == null) return;
     cb(
@@ -223,6 +358,7 @@ class _NovelPageState extends State<NovelPage> {
   }
 
   Future<void> _loadAll() async {
+    final preferredChapterId = _activeChapterId;
     setState(() {
       _loading = true;
       _error = null;
@@ -233,6 +369,20 @@ class _NovelPageState extends State<NovelPage> {
         worldId: widget.worldId,
       );
       final ws = NovelWorkspaceModel.parse(wsRaw);
+      String? restoredChapterId;
+      String? restoredContent;
+      if (preferredChapterId != null &&
+          ws.chapterById(preferredChapterId) != null &&
+          ws.activeChapterId != preferredChapterId) {
+        final chapRaw = await widget.gateway.novelReadChapter(
+          appDataDir: widget.appDataDir,
+          worldId: widget.worldId,
+          chapterId: preferredChapterId,
+        );
+        final map = jsonDecode(chapRaw) as Map<String, dynamic>;
+        restoredChapterId = preferredChapterId;
+        restoredContent = (map['content'] ?? '').toString();
+      }
       WorldGraphModel? graph;
       try {
         final graphRaw = await widget.gateway.storageInspectWorldGraph(
@@ -249,7 +399,15 @@ class _NovelPageState extends State<NovelPage> {
         _graph = graph;
         _loading = false;
       });
-      _syncEditorsFromWorkspace(ws);
+      if (restoredChapterId != null) {
+        _suppressAutoSave = true;
+        _activeChapterId = restoredChapterId;
+        _titleCtrl.text = ws.chapterById(restoredChapterId)?.title ?? '';
+        _bodyCtrl.text = restoredContent ?? '';
+        _suppressAutoSave = false;
+      } else {
+        _syncEditorsFromWorkspace(ws);
+      }
       _emitHeaderState();
     } catch (err) {
       if (!mounted) return;
@@ -257,6 +415,7 @@ class _NovelPageState extends State<NovelPage> {
         _error = err.toString();
         _loading = false;
       });
+      _syncControllerState();
     }
   }
 
@@ -314,6 +473,7 @@ class _NovelPageState extends State<NovelPage> {
         _bodyCtrl.text = content;
       });
       _suppressAutoSave = false;
+      _syncControllerState();
       _closeDrawerIfOpen();
     } catch (err) {
       _showSnack(err.toString());
@@ -411,6 +571,7 @@ class _NovelPageState extends State<NovelPage> {
         _titleCtrl.text = nextTitle;
         _suppressAutoSave = false;
       }
+      _syncControllerState();
     } catch (err) {
       _showSnack(err.toString());
     }
@@ -435,6 +596,7 @@ class _NovelPageState extends State<NovelPage> {
       );
       if (!mounted) return;
       setState(() => _workspace = NovelWorkspaceModel.parse(raw));
+      _syncControllerState();
     } catch (err) {
       _showSnack(err.toString());
     }
@@ -453,6 +615,7 @@ class _NovelPageState extends State<NovelPage> {
       );
       if (!mounted) return;
       setState(() => _workspace = NovelWorkspaceModel.parse(raw));
+      _syncControllerState();
     } catch (err) {
       _showSnack(err.toString());
     }
@@ -491,6 +654,7 @@ class _NovelPageState extends State<NovelPage> {
       if (!mounted) return;
       setState(() => _workspace = ws);
       _syncEditorsFromWorkspace(ws);
+      _emitHeaderState();
     } catch (err) {
       _showSnack(err.toString());
     }
@@ -531,6 +695,7 @@ class _NovelPageState extends State<NovelPage> {
             );
       if (!mounted) return;
       setState(() => _workspace = NovelWorkspaceModel.parse(raw));
+      _syncControllerState();
     } catch (err) {
       _showSnack(err.toString());
     }
@@ -569,6 +734,7 @@ class _NovelPageState extends State<NovelPage> {
       if (!mounted) return;
       setState(() => _workspace = ws);
       _syncEditorsFromWorkspace(ws);
+      _emitHeaderState();
     } catch (err) {
       _showSnack(err.toString());
     }
@@ -596,6 +762,7 @@ class _NovelPageState extends State<NovelPage> {
       );
       if (!mounted) return;
       setState(() => _workspace = NovelWorkspaceModel.parse(raw));
+      _emitHeaderState();
     } catch (err) {
       _showSnack(err.toString());
     }
@@ -605,13 +772,22 @@ class _NovelPageState extends State<NovelPage> {
     final chapter = _activeChapter;
     if (chapter == null) return;
     final l10n = AppLocalizations.of(context)!;
-    final updated = await showModalBottomSheet<NovelAnchorModel>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (_) =>
-          NovelAnchorSheet(initialAnchor: chapter.anchor, graph: _graph),
-    );
+    final updated = widget.embeddedInIde
+        ? await showDialog<NovelAnchorModel>(
+            context: context,
+            builder: (_) => NovelAnchorSheet(
+              initialAnchor: chapter.anchor,
+              graph: _graph,
+              asDialog: true,
+            ),
+          )
+        : await showModalBottomSheet<NovelAnchorModel>(
+            context: context,
+            isScrollControlled: true,
+            backgroundColor: Colors.transparent,
+            builder: (_) =>
+                NovelAnchorSheet(initialAnchor: chapter.anchor, graph: _graph),
+          );
     if (updated == null) return;
     await _flushSave();
     try {
@@ -623,6 +799,7 @@ class _NovelPageState extends State<NovelPage> {
       );
       if (!mounted) return;
       setState(() => _workspace = NovelWorkspaceModel.parse(raw));
+      _syncControllerState();
       _showSnack(l10n.novelAnchorSavedToast);
     } catch (err) {
       _showSnack(err.toString());
@@ -669,6 +846,7 @@ class _NovelPageState extends State<NovelPage> {
         messages: ctx.messages,
         temperature: model.temperature ?? 0.8,
         maxTokens: model.maxTokens ?? 1536,
+        reasoningEffort: model.reasoningEffort,
         responseMode: LlmResponseMode.text,
         extraHeaders: const <(String, String)>[],
       );
@@ -753,20 +931,36 @@ class _NovelPageState extends State<NovelPage> {
       );
       final report = NovelConsistencyReportModel.parse(raw);
       if (!mounted) return;
-      await showModalBottomSheet<void>(
-        context: context,
-        isScrollControlled: true,
-        backgroundColor: Colors.transparent,
-        builder: (_) => NovelConsistencySheet(
-          gateway: widget.gateway,
-          settings: _settings,
-          report: report,
-          onOpenSettings: () {
-            Navigator.of(context).pop();
-            _openSettings();
-          },
-        ),
-      );
+      if (widget.embeddedInIde) {
+        await showDialog<void>(
+          context: context,
+          builder: (_) => NovelConsistencySheet(
+            gateway: widget.gateway,
+            settings: _settings,
+            report: report,
+            asDialog: true,
+            onOpenSettings: () {
+              Navigator.of(context).pop();
+              _openSettings();
+            },
+          ),
+        );
+      } else {
+        await showModalBottomSheet<void>(
+          context: context,
+          isScrollControlled: true,
+          backgroundColor: Colors.transparent,
+          builder: (_) => NovelConsistencySheet(
+            gateway: widget.gateway,
+            settings: _settings,
+            report: report,
+            onOpenSettings: () {
+              Navigator.of(context).pop();
+              _openSettings();
+            },
+          ),
+        );
+      }
     } catch (err) {
       _showSnack(err.toString());
     }
@@ -785,12 +979,19 @@ class _NovelPageState extends State<NovelPage> {
       );
       final ctx = NovelPovContextModel.parse(raw);
       if (!mounted) return;
-      await showModalBottomSheet<void>(
-        context: context,
-        isScrollControlled: true,
-        backgroundColor: Colors.transparent,
-        builder: (_) => NovelWorldRefSheet(povContext: ctx),
-      );
+      if (widget.embeddedInIde) {
+        await showDialog<void>(
+          context: context,
+          builder: (_) => NovelWorldRefSheet(povContext: ctx, asDialog: true),
+        );
+      } else {
+        await showModalBottomSheet<void>(
+          context: context,
+          isScrollControlled: true,
+          backgroundColor: Colors.transparent,
+          builder: (_) => NovelWorldRefSheet(povContext: ctx),
+        );
+      }
     } catch (err) {
       _showSnack(err.toString());
     }
@@ -813,8 +1014,85 @@ class _NovelPageState extends State<NovelPage> {
     if (updatedWs != null && mounted) {
       setState(() => _workspace = updatedWs);
       _syncEditorsFromWorkspace(updatedWs);
+      _emitHeaderState();
       final title = updatedWs.chapterById(updatedWs.activeChapterId)?.title ?? '';
       _showSnack(l10n.novelAdaptCreatedToast(title));
+    }
+  }
+
+  Future<void> _openSyncSheet() async {
+    final chapter = _activeChapter;
+    if (chapter == null) return;
+    await _flushSave();
+    if (!mounted) return;
+    if (widget.embeddedInIde) {
+      await showDialog<bool>(
+        context: context,
+        builder: (_) => NovelSyncSheet(
+          gateway: widget.gateway,
+          appDataDir: widget.appDataDir,
+          worldId: widget.worldId,
+          chapter: chapter,
+          settings: _settings,
+          onOpenSettings: _openSettings,
+          asDialog: true,
+          onApplied: () {
+            _loadAll();
+            widget.onWorldbookMutated?.call();
+          },
+        ),
+      );
+      return;
+    }
+    await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => NovelSyncSheet(
+        gateway: widget.gateway,
+        appDataDir: widget.appDataDir,
+        worldId: widget.worldId,
+        chapter: chapter,
+        settings: _settings,
+        onOpenSettings: _openSettings,
+        onApplied: () {
+          _loadAll();
+          widget.onWorldbookMutated?.call();
+        },
+      ),
+    );
+  }
+
+  Future<void> _startPlayFromChapter(NovelChapterMetaModel chapter) async {
+    final l10n = AppLocalizations.of(context)!;
+    await _flushSave();
+    if (!mounted) return;
+    final saveName = await showDialog<String>(
+      context: context,
+      builder: (_) => _SingleTextInputDialog(
+        title: l10n.novelStartPlayDialogTitle,
+        label: l10n.novelStartPlaySaveNameLabel,
+        hint: l10n.novelStartPlaySaveNameHint,
+        confirmLabel: l10n.novelStartPlayConfirmAction,
+        fieldKey: const Key('novel-start-play-name-field'),
+        confirmKey: const Key('novel-start-play-confirm-button'),
+      ),
+    );
+    if (saveName == null || !mounted) return;
+    try {
+      final raw = await widget.gateway.novelStartPlayFromChapter(
+        appDataDir: widget.appDataDir,
+        worldId: widget.worldId,
+        chapterId: chapter.id,
+        saveName: saveName.trim().isEmpty ? null : saveName.trim(),
+      );
+      final res = NovelStartPlayResultModel.parse(raw);
+      if (!mounted) return;
+      _closeDrawerIfOpen();
+      _showSnack(l10n.novelStartPlaySuccessToast(res.saveName));
+      widget.onStartPlayFromChapter?.call(res);
+    } catch (err) {
+      _showSnack(err.toString());
     }
   }
 
@@ -916,6 +1194,7 @@ class _NovelPageState extends State<NovelPage> {
       onDeleteBranch: _confirmDeleteBranch,
       onOpenBookMeta: _openBookMetaDialog,
       onOpenPlayAdapt: _openPlayAdaptDialog,
+      onStartPlayFromChapter: _startPlayFromChapter,
     );
   }
 
@@ -928,12 +1207,12 @@ class _NovelPageState extends State<NovelPage> {
 
     return LayoutBuilder(
       builder: (BuildContext ctx, BoxConstraints constraints) {
-        final isWide = constraints.maxWidth >= 820;
+        final isWide = !widget.embeddedInIde && constraints.maxWidth >= 820;
 
         return Scaffold(
           key: _scaffoldKey,
           backgroundColor: tokens.canvas,
-          drawer: (!isWide && ws != null)
+          drawer: (!widget.embeddedInIde && !isWide && ws != null)
               ? Drawer(width: 304, child: _buildDrawerContent())
               : null,
           appBar: widget.embeddedInIde
@@ -965,6 +1244,13 @@ class _NovelPageState extends State<NovelPage> {
                     ],
                   ),
                   actions: <Widget>[
+                    if (widget.onOpenAgentAssistant != null)
+                      IconButton(
+                        key: const Key('novel-open-agent-button'),
+                        tooltip: l10n.agentPanelTitle,
+                        onPressed: widget.onOpenAgentAssistant,
+                        icon: const Icon(YggIcons.bot, size: 18),
+                      ),
                     if (activeChapter != null)
                       IconButton(
                         key: const Key('novel-toggle-preview-button'),
@@ -1035,7 +1321,10 @@ class _NovelPageState extends State<NovelPage> {
                   ],
                 ),
           bottomNavigationBar:
-              (!_loading && _error == null && activeChapter != null)
+              (!widget.embeddedInIde &&
+                  !_loading &&
+                  _error == null &&
+                  activeChapter != null)
               ? _buildBottomToolbar(context, l10n, tokens)
               : null,
         );
@@ -1076,6 +1365,24 @@ class _NovelPageState extends State<NovelPage> {
                 icon: YggIcons.success,
                 label: l10n.novelToolConsistency,
                 onTap: _openConsistencySheet,
+              ),
+            ),
+            Expanded(
+              child: _NovelToolButton(
+                buttonKey: const Key('novel-tool-sync'),
+                icon: YggIcons.bookCheck,
+                label: l10n.novelToolSync,
+                onTap: _openSyncSheet,
+              ),
+            ),
+            Expanded(
+              child: _NovelToolButton(
+                buttonKey: const Key('novel-tool-play-from-chapter'),
+                icon: YggIcons.playAction,
+                label: l10n.novelToolPlayFromChapter,
+                onTap: _activeChapter == null
+                    ? null
+                    : () => _startPlayFromChapter(_activeChapter!),
               ),
             ),
             Expanded(
@@ -1178,83 +1485,62 @@ class _NovelPageState extends State<NovelPage> {
 
     return Column(
       children: <Widget>[
-        // 锚点绑定与写作控制条（在自由分屏窗格中同时承载编辑/预览分段与导出按钮，窄窗格零溢出）
-        Container(
-          key: const Key('novel-anchor-bar'),
-          width: double.infinity,
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-          decoration: BoxDecoration(
-            color: tokens.surfaceElevated,
-            border: Border(bottom: BorderSide(color: tokens.borderSubtle)),
-          ),
-          child: Row(
-            children: <Widget>[
-              if (widget.embeddedInIde && !paneWide && _workspace != null) ...<Widget>[
-                YggChromeIconButton(
-                  key: const Key('novel-open-drawer-button'),
-                  tooltip: l10n.novelDrawerTooltip,
-                  size: 26,
-                  iconSize: 15,
-                  onPressed: () => _scaffoldKey.currentState?.openDrawer(),
-                  icon: YggIcons.bookOpen,
-                ),
-                const SizedBox(width: 6),
-              ],
-              Expanded(
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(YggRadii.sm),
-                  onTap: _openAnchorSheet,
-                  child: SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
-                      children: <Widget>[
-                        YggPill(
-                          icon: YggIcons.whatIf,
-                          label: storylineLabel,
-                          foreground: tokens.inkPrimary,
-                          background: tokens.surfaceSubtle,
-                        ),
-                        const SizedBox(width: 6),
-                        YggPill(
-                          icon: YggIcons.clock,
-                          label: timeLabel,
-                          foreground: tokens.inkPrimary,
-                          background: tokens.surfaceSubtle,
-                        ),
-                        const SizedBox(width: 6),
-                        YggPill(
-                          icon: YggIcons.preview,
-                          label: povLabel,
-                          foreground: tokens.inkPrimary,
-                          background: tokens.surfaceSubtle,
-                        ),
-                      ],
+        // 顶部锚点绑定与紧凑桌面工具条（桌面端单层 36 px 自适应动作组 + ⋯ 溢出菜单，严格 0 溢出）
+        if (widget.embeddedInIde)
+          _buildDesktopActionToolbar(
+            context,
+            l10n,
+            tokens,
+            chapter: chapter,
+            storylineLabel: storylineLabel,
+            timeLabel: timeLabel,
+            povLabel: povLabel,
+          )
+        else
+          Container(
+            key: const Key('novel-anchor-bar'),
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            decoration: BoxDecoration(
+              color: tokens.surfaceElevated,
+              border: Border(bottom: BorderSide(color: tokens.borderSubtle)),
+            ),
+            child: Row(
+              children: <Widget>[
+                Expanded(
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(YggRadii.sm),
+                    onTap: _openAnchorSheet,
+                    child: SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: <Widget>[
+                          YggPill(
+                            icon: YggIcons.whatIf,
+                            label: storylineLabel,
+                            foreground: tokens.inkPrimary,
+                            background: tokens.surfaceSubtle,
+                          ),
+                          const SizedBox(width: 6),
+                          YggPill(
+                            icon: YggIcons.clock,
+                            label: timeLabel,
+                            foreground: tokens.inkPrimary,
+                            background: tokens.surfaceSubtle,
+                          ),
+                          const SizedBox(width: 6),
+                          YggPill(
+                            icon: YggIcons.preview,
+                            label: povLabel,
+                            foreground: tokens.inkPrimary,
+                            background: tokens.surfaceSubtle,
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
-              ),
-              const SizedBox(width: 6),
-              if (widget.embeddedInIde)
-                YggSegmentedControl<bool>(
-                  key: const Key('ide-novel-toggle-preview-btn'),
-                  compact: true,
-                  value: _previewMode,
-                  onChanged: (bool v) {
-                    setState(() => _previewMode = v);
-                    _emitHeaderState();
-                  },
-                  options: <YggSegmentedOption<bool>>[
-                    YggSegmentedOption<bool>(
-                      value: false,
-                      label: l10n.novelModeEdit,
-                    ),
-                    YggSegmentedOption<bool>(
-                      value: true,
-                      label: l10n.novelModePreview,
-                    ),
-                  ],
-                )
-              else
+                const SizedBox(width: 6),
                 InkWell(
                   borderRadius: BorderRadius.circular(YggRadii.sm),
                   onTap: _openAnchorSheet,
@@ -1270,9 +1556,9 @@ class _NovelPageState extends State<NovelPage> {
                     ),
                   ),
                 ),
-            ],
+              ],
+            ),
           ),
-        ),
         // 专注编辑 / 阅读预览主舞台
         Expanded(
           child: Center(
@@ -1382,6 +1668,14 @@ class _NovelPageState extends State<NovelPage> {
                               : tokens.inkTertiary,
                         ),
                       ),
+                      if (chapter.accounted)
+                        YggPill(
+                          key: const Key('novel-accounted-badge'),
+                          icon: YggIcons.bookCheck,
+                          label: l10n.novelAccountedBadge,
+                          foreground: tokens.inkSecondary,
+                          background: tokens.surfaceSubtle,
+                        ),
                       if (chapter.sourceFromFloor != null &&
                           chapter.sourceToFloor != null)
                         YggPill(
@@ -1533,6 +1827,302 @@ class _NovelPageState extends State<NovelPage> {
       ],
     );
   }
+  Widget _buildDesktopActionToolbar(
+    BuildContext context,
+    AppLocalizations l10n,
+    YggThemeTokens tokens, {
+    required NovelChapterMetaModel chapter,
+    required String storylineLabel,
+    required String timeLabel,
+    required String povLabel,
+  }) {
+    final actions = <_DesktopIconToolbarAction>[
+      _DesktopIconToolbarAction(
+        id: 'continue',
+        buttonKey: const Key('novel-tool-pov-continue'),
+        menuItemKey: const Key('novel-more-continue'),
+        icon: _isStreaming ? YggIcons.stop : YggIcons.sparkles,
+        tooltip: _isStreaming
+            ? l10n.novelStreamingStop
+            : l10n.novelToolContinueShort,
+        menuLabel: _isStreaming
+            ? l10n.novelStreamingStop
+            : l10n.novelToolPovContinue,
+        active: _isStreaming,
+        loading: _isStreaming,
+        onTap: _isStreaming ? _stopStreaming : _startPovContinuation,
+      ),
+      _DesktopIconToolbarAction(
+        id: 'consistency',
+        buttonKey: const Key('novel-tool-consistency'),
+        menuItemKey: const Key('novel-more-consistency'),
+        icon: YggIcons.success,
+        tooltip: l10n.novelToolConsistency,
+        menuLabel: l10n.novelToolConsistency,
+        onTap: _openConsistencySheet,
+      ),
+      _DesktopIconToolbarAction(
+        id: 'sync',
+        buttonKey: const Key('novel-tool-sync'),
+        menuItemKey: const Key('novel-more-sync'),
+        icon: YggIcons.bookCheck,
+        tooltip: l10n.novelToolSync,
+        menuLabel: l10n.novelToolSync,
+        active: chapter.accounted,
+        onTap: _openSyncSheet,
+      ),
+      _DesktopIconToolbarAction(
+        id: 'play_from_chapter',
+        buttonKey: const Key('novel-tool-play-from-chapter'),
+        menuItemKey: const Key('novel-more-play-from-chapter'),
+        icon: YggIcons.playAction,
+        tooltip: l10n.novelToolPlayFromChapter,
+        menuLabel: l10n.novelToolPlayFromChapter,
+        onTap: () => _startPlayFromChapter(chapter),
+      ),
+      _DesktopIconToolbarAction(
+        id: 'world_ref',
+        buttonKey: const Key('novel-tool-world-ref'),
+        menuItemKey: const Key('novel-more-world-ref'),
+        icon: YggIcons.bookOpen,
+        tooltip: l10n.novelToolWorldRef,
+        menuLabel: l10n.novelToolWorldRef,
+        onTap: _openWorldRefSheet,
+      ),
+      _DesktopIconToolbarAction(
+        id: 'export',
+        buttonKey: const Key('novel-tool-export'),
+        menuItemKey: const Key('novel-more-export'),
+        icon: YggIcons.exportFile,
+        tooltip: l10n.novelToolExport,
+        menuLabel: l10n.novelToolExport,
+        onTap: _openExportDialog,
+      ),
+    ];
+
+    return Container(
+      key: const Key('novel-anchor-bar'),
+      height: 36,
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      decoration: BoxDecoration(
+        color: tokens.surfaceElevated,
+        border: Border(bottom: BorderSide(color: tokens.borderSubtle)),
+      ),
+      child: LayoutBuilder(
+        builder: (BuildContext ctx, BoxConstraints box) {
+          final w = box.maxWidth;
+          final int visibleCount;
+          if (w >= 440) {
+            visibleCount = actions.length;
+          } else if (w >= 390) {
+            visibleCount = 4;
+          } else if (w >= 330) {
+            visibleCount = 2;
+          } else {
+            visibleCount = 0;
+          }
+          final visibleActions = actions.take(visibleCount).toList();
+          final overflowActions = actions.skip(visibleCount).toList();
+          final compactPills = w < 620;
+
+          return Row(
+            children: <Widget>[
+              Expanded(
+                child: InkWell(
+                  key: const Key('novel-anchor-pills-trigger'),
+                  borderRadius: BorderRadius.circular(YggRadii.sm),
+                  onTap: _openAnchorSheet,
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: <Widget>[
+                        YggPill(
+                          icon: YggIcons.whatIf,
+                          label: storylineLabel,
+                          foreground: tokens.inkPrimary,
+                          background: tokens.surfaceSubtle,
+                          compact: compactPills,
+                        ),
+                        SizedBox(width: compactPills ? 4 : 6),
+                        YggPill(
+                          icon: YggIcons.clock,
+                          label: timeLabel,
+                          foreground: tokens.inkPrimary,
+                          background: tokens.surfaceSubtle,
+                          compact: compactPills,
+                        ),
+                        SizedBox(width: compactPills ? 4 : 6),
+                        YggPill(
+                          icon: YggIcons.preview,
+                          label: povLabel,
+                          foreground: tokens.inkPrimary,
+                          background: tokens.surfaceSubtle,
+                          compact: compactPills,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              SizedBox(width: compactPills ? 4 : 8),
+              YggSegmentedControl<bool>(
+                key: const Key('ide-novel-toggle-preview-btn'),
+                compact: true,
+                value: _previewMode,
+                onChanged: (bool v) {
+                  setState(() => _previewMode = v);
+                  _emitHeaderState();
+                },
+                options: <YggSegmentedOption<bool>>[
+                  YggSegmentedOption<bool>(
+                    value: false,
+                    label: l10n.novelModeEdit,
+                  ),
+                  YggSegmentedOption<bool>(
+                    value: true,
+                    label: l10n.novelModePreview,
+                  ),
+                ],
+              ),
+              Container(
+                width: 1,
+                height: 16,
+                margin: EdgeInsets.symmetric(horizontal: compactPills ? 4 : 6),
+                color: tokens.borderSubtle,
+              ),
+              for (var i = 0; i < visibleActions.length; i++) ...<Widget>[
+                if (i > 0 && !compactPills) const SizedBox(width: 2),
+                _buildDesktopIconAction(tokens, visibleActions[i]),
+              ],
+              if (overflowActions.isNotEmpty) ...<Widget>[
+                if (visibleActions.isNotEmpty) const SizedBox(width: 2),
+                PopupMenuButton<String>(
+                  key: const Key('novel-desktop-more-menu'),
+                  tooltip: l10n.commonMore,
+                  padding: EdgeInsets.zero,
+                  color: tokens.surface,
+                  surfaceTintColor: Colors.transparent,
+                  elevation: 2,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(YggRadii.md),
+                    side: BorderSide(color: tokens.borderSubtle),
+                  ),
+                  onSelected: (String id) {
+                    for (final act in overflowActions) {
+                      if (act.id == id) {
+                        act.onTap?.call();
+                        break;
+                      }
+                    }
+                  },
+                  itemBuilder: (BuildContext ctx) => overflowActions
+                      .map(
+                        (act) => PopupMenuItem<String>(
+                          key: act.menuItemKey,
+                          value: act.id,
+                          child: Row(
+                            children: <Widget>[
+                              Icon(
+                                act.icon,
+                                size: 14,
+                                color: tokens.inkSecondary,
+                              ),
+                              const SizedBox(width: 8),
+                              Text(act.menuLabel),
+                            ],
+                          ),
+                        ),
+                      )
+                      .toList(),
+                  child: SizedBox(
+                    width: 28,
+                    height: 28,
+                    child: Icon(
+                      YggIcons.more,
+                      size: 15,
+                      color: tokens.inkSecondary,
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildDesktopIconAction(
+    YggThemeTokens tokens,
+    _DesktopIconToolbarAction act,
+  ) {
+    if (act.loading) {
+      return Tooltip(
+        message: act.tooltip,
+        child: Material(
+          color: tokens.accentPrimarySoft,
+          borderRadius: BorderRadius.circular(YggRadii.sm),
+          child: InkWell(
+            key: act.buttonKey,
+            borderRadius: BorderRadius.circular(YggRadii.sm),
+            onTap: act.onTap,
+            child: SizedBox(
+              width: 28,
+              height: 28,
+              child: Stack(
+                alignment: Alignment.center,
+                children: <Widget>[
+                  SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 1.5,
+                      color: tokens.accentPrimary,
+                    ),
+                  ),
+                  Icon(YggIcons.stop, size: 8, color: tokens.accentPrimary),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+    return YggChromeIconButton(
+      key: act.buttonKey,
+      icon: act.icon,
+      tooltip: act.tooltip,
+      active: act.active,
+      size: 28,
+      iconSize: 15,
+      onPressed: act.onTap,
+    );
+  }
+}
+
+class _DesktopIconToolbarAction {
+  const _DesktopIconToolbarAction({
+    required this.id,
+    required this.buttonKey,
+    required this.menuItemKey,
+    required this.icon,
+    required this.tooltip,
+    required this.menuLabel,
+    required this.onTap,
+    this.active = false,
+    this.loading = false,
+  });
+
+  final String id;
+  final Key buttonKey;
+  final Key menuItemKey;
+  final IconData icon;
+  final String tooltip;
+  final String menuLabel;
+  final VoidCallback? onTap;
+  final bool active;
+  final bool loading;
 }
 
 class _NovelToolButton extends StatelessWidget {
@@ -1559,17 +2149,18 @@ class _NovelToolButton extends StatelessWidget {
       onTap: onTap,
       borderRadius: BorderRadius.circular(YggRadii.md),
       child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
+        padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 2),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
-            Icon(icon, size: 19, color: fg),
+            Icon(icon, size: 17.5, color: fg),
             const SizedBox(height: 2),
             Text(
               label,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                fontSize: 10.5,
                 color: fg,
                 fontWeight: accent ? FontWeight.w600 : FontWeight.w500,
               ),

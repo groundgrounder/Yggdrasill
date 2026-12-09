@@ -1,0 +1,601 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:yggdrasill_client/bridge/ygg_bridge.dart';
+import 'package:yggdrasill_client/features/agent/agent_assistant_panel.dart';
+import 'package:yggdrasill_client/features/ide/ide_shell_page.dart';
+import 'package:yggdrasill_client/features/novel/world_workspace_page.dart';
+import 'package:yggdrasill_client/l10n/app_localizations.dart';
+import 'package:yggdrasill_client/models/ide_models.dart';
+import 'package:yggdrasill_client/theme/ygg_theme.dart';
+
+import 'ide_gateway_stub_mixin.dart';
+
+class _AgentTestGateway with IdeGatewayStubMixin implements YggEngineGateway {
+  _AgentTestGateway();
+
+  final List<String> cancelledRunIds = <String>[];
+  final List<String> rolledBackSnapshotIds = <String>[];
+  final List<AgentRunRequest> receivedRequests = <AgentRunRequest>[];
+  final List<AppSettings> savedSettingsLog = <AppSettings>[];
+  int listModelsCalls = 0;
+  List<String> stubModels = <String>[
+    'claude-3-7-sonnet',
+    'deepseek-reasoner',
+    'gpt-4o',
+  ];
+  bool holdStreamOpen = false;
+  StreamController<AgentStreamEvent>? activeController;
+
+  @override
+  Future<List<String>> llmListModels({
+    required String endpointUrl,
+    required String apiKey,
+  }) async {
+    listModelsCalls++;
+    return List<String>.from(stubModels);
+  }
+
+  @override
+  Future<void> storageSaveSettings({
+    required String appDataDir,
+    required AppSettings settings,
+  }) async {
+    savedSettingsLog.add(settings);
+  }
+
+  List<AgentTurnChangeSummary> snapshots = <AgentTurnChangeSummary>[
+    const AgentTurnChangeSummary(
+      snapshotId: 'snap-hist-1',
+      createdAt: '2026-12-09T10:30:00Z',
+      userPromptPreview: '补全涿县地点条目并校准时间线',
+      files: <AgentFileChange>[
+        AgentFileChange(
+          path: '世界书/地点/涿县.txt',
+          kind: AgentFileChangeKind.modified,
+          linesAdded: 6,
+          linesRemoved: 1,
+        ),
+      ],
+      rolledBack: false,
+    ),
+  ];
+
+  @override
+  Future<String> workspaceOpenLocal({
+    required String appDataDir,
+    required String rootPath,
+  }) async =>
+      '{"rootPath":"/tmp/sample-world","title":"雾港纪事","fileCount":2,"nodes":[],"files":{}}';
+
+  @override
+  Future<AgentSkillsCatalog> agentSkillsCatalog() async {
+    return const AgentSkillsCatalog(
+      schemaVersion: 1,
+      tag: 'v0.2.0',
+      commit: 'dc0b7ef',
+      bundleSha256: 'abc',
+      categories: <AgentSkillCategory>[
+        AgentSkillCategory(
+          id: 'worldbuilding',
+          displayName: '世界构筑',
+          description: '分层搭建世界书',
+          optional: false,
+        ),
+        AgentSkillCategory(
+          id: 'play',
+          displayName: '游玩',
+          description: '交互式扮演',
+          optional: false,
+        ),
+        AgentSkillCategory(
+          id: 'novel',
+          displayName: '写作',
+          description: '长篇大纲与写作',
+          optional: false,
+        ),
+        AgentSkillCategory(
+          id: 'sillytavern',
+          displayName: 'SillyTavern 扩展',
+          description: '角色卡打包与迁移',
+          optional: true,
+        ),
+      ],
+      skills: <AgentSkillSummary>[
+        AgentSkillSummary(
+          id: 'ygg-guide',
+          category: 'worldbuilding',
+          displayName: '世界树·统筹',
+          summary: '原始旧简介（含填景与第 4b 层）',
+          optional: false,
+        ),
+        AgentSkillSummary(
+          id: 'ygg-scenes',
+          category: 'worldbuilding',
+          displayName: '世界树·填景',
+          summary: '第 4b 层热生长旧简介',
+          optional: false,
+        ),
+        AgentSkillSummary(
+          id: 'ygg-play',
+          category: 'play',
+          displayName: '世界树·游玩',
+          summary: '独立记账与无损旧简介',
+          optional: false,
+        ),
+        AgentSkillSummary(
+          id: 'ygg-novel',
+          category: 'novel',
+          displayName: '世界树·写作',
+          summary: '试戏与章末记账旧简介',
+          optional: false,
+        ),
+        AgentSkillSummary(
+          id: 'ygg-pack',
+          category: 'sillytavern',
+          displayName: '世界树·打包',
+          summary: 'SillyTavern 旧简介',
+          optional: true,
+        ),
+      ],
+    );
+  }
+
+  @override
+  Stream<AgentStreamEvent> agentRunTurn(AgentRunRequest request) {
+    receivedRequests.add(request);
+    final controller = StreamController<AgentStreamEvent>();
+    activeController = controller;
+    if (holdStreamOpen) {
+      Future<void>.microtask(() {
+        if (!controller.isClosed) {
+          controller.add(
+            const AgentStreamEvent.toolCallStarted(
+              callId: 'c-hold',
+              name: 'ygg_check',
+            ),
+          );
+        }
+      });
+    } else {
+      Future<void>.microtask(() {
+        if (controller.isClosed) return;
+        controller.add(
+          const AgentStreamEvent.skillLoaded(skillId: 'ygg-novel'),
+        );
+        controller.add(
+          const AgentStreamEvent.toolCallStarted(
+            callId: 'call-1',
+            name: 'write_file',
+          ),
+        );
+        controller.add(
+          const AgentStreamEvent.toolCallFinished(
+            callId: 'call-1',
+            name: 'write_file',
+            ok: true,
+            outputJson: '{"ok":true,"path":"小说/正文/001-开篇.md"}',
+          ),
+        );
+        controller.add(
+          const AgentStreamEvent.assistantDelta(delta: '已为你起草第一章并校验通过。'),
+        );
+        const turnSummary = AgentTurnChangeSummary(
+          snapshotId: 'snap-turn-1',
+          createdAt: '2026-12-09T11:00:00Z',
+          userPromptPreview: '写第一章',
+          files: <AgentFileChange>[
+            AgentFileChange(
+              path: '小说/正文/001-开篇.md',
+              kind: AgentFileChangeKind.created,
+              linesAdded: 18,
+              linesRemoved: 0,
+            ),
+          ],
+          rolledBack: false,
+        );
+        snapshots = <AgentTurnChangeSummary>[turnSummary, ...snapshots];
+        controller.add(
+          const AgentStreamEvent.turnChangesReady(summary: turnSummary),
+        );
+        controller.add(
+          const AgentStreamEvent.done(
+            summary: '完成',
+            steps: 2,
+            stepLimitReached: false,
+          ),
+        );
+        controller.close();
+      });
+    }
+    return controller.stream;
+  }
+
+  @override
+  Future<bool> agentCancelRun(String runId) async {
+    cancelledRunIds.add(runId);
+    final ctrl = activeController;
+    if (ctrl != null && !ctrl.isClosed) {
+      ctrl.add(const AgentStreamEvent.cancelled());
+      await ctrl.close();
+    }
+    return true;
+  }
+
+  @override
+  Future<List<AgentTurnChangeSummary>> agentListTurnSnapshots({
+    required String appDataDir,
+    required AgentProjectTarget target,
+  }) async => snapshots;
+
+  @override
+  Future<AgentRollbackResult> agentRollbackTurn({
+    required String appDataDir,
+    required AgentProjectTarget target,
+    required String snapshotId,
+  }) async {
+    rolledBackSnapshotIds.add(snapshotId);
+    snapshots = snapshots
+        .map(
+          (s) => s.snapshotId == snapshotId
+              ? AgentTurnChangeSummary(
+                  snapshotId: s.snapshotId,
+                  createdAt: s.createdAt,
+                  userPromptPreview: s.userPromptPreview,
+                  files: s.files,
+                  rolledBack: true,
+                )
+              : s,
+        )
+        .toList();
+    return AgentRollbackResult(
+      snapshotId: snapshotId,
+      restoredPaths: const <String>['小说/正文/001-开篇.md'],
+      rolledBack: true,
+    );
+  }
+
+  @override
+  Future<String> storageLoadWorldSession({
+    required String appDataDir,
+    required String worldId,
+  }) async =>
+      '{"meta":{"id":"$worldId","title":"雾港","subtitle":"","source_type":"sandbox","created_at":"2026-12-09T00:00:00Z","updated_at":"2026-12-09T00:00:00Z","active_save_id":"main","current_floor":0,"current_time":"纪元0001年01月01日","current_location":"灯塔","pending_growth_count":0,"has_origin_card":false,"novel_chapter_count":0},"save":{"save_id":"main","name":"默认存档","session":{"currentFloor":0},"state":{},"floors":[{"floor":0,"timestamp":"2026-12-09T00:00:00Z","input":"","narration":"海雾弥漫。"}],"chat_lines":[],"growth_inbox":[],"updated_at":"2026-12-09T00:00:00Z"},"saves":[]}';
+
+  @override
+  Future<String> novelLoadWorkspace({
+    required String appDataDir,
+    required String worldId,
+  }) async =>
+      '{"world_id":"$worldId","world_title":"雾港","manifest":{"book_title":"雾港","author_note":"","default_style":"","chapters":[],"updated_at":"2026-12-09T00:00:00Z"},"branches":[],"active_chapter_id":null,"active_content":""}';
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+AppSettings _configuredSettings() => const AppSettings(
+  themeMode: 'light',
+  fontSize: 16,
+  lineHeight: 1.75,
+  primaryModel: ModelProfile(
+    baseUrl: 'https://api.example.com/v1',
+    apiKey: 'test-key',
+    model: 'gpt-4o',
+    temperature: 0.7,
+    maxTokens: 2048,
+    reasoningEffort: null,
+    availableModels: <String>[],
+  ),
+  separateBookkeeper: false,
+  bookkeeperModel: ModelProfile(
+    baseUrl: '',
+    apiKey: '',
+    model: '',
+    availableModels: <String>[],
+  ),
+  bookkeeperResponseMode: 'prompt_json',
+  recentLocalProjects: <RecentLocalProject>[],
+);
+
+Widget _wrapApp(Widget home, {ThemeMode mode = ThemeMode.light}) {
+  return MaterialApp(
+    theme: YggTheme.light(),
+    darkTheme: YggTheme.dark(),
+    themeMode: mode,
+    locale: const Locale('zh'),
+    localizationsDelegates: const <LocalizationsDelegate<dynamic>>[
+      AppLocalizations.delegate,
+      GlobalMaterialLocalizations.delegate,
+      GlobalWidgetsLocalizations.delegate,
+      GlobalCupertinoLocalizations.delegate,
+    ],
+    supportedLocales: const <Locale>[Locale('zh')],
+    home: home,
+  );
+}
+
+IdeWorkspaceSnapshot _sampleSnapshot() {
+  return const IdeWorkspaceSnapshot(
+    rootPath: '/tmp/sample-world',
+    title: '雾港纪事',
+    fileCount: 2,
+    nodes: <IdeFileNode>[
+      IdeFileNode(
+        path: '卡面.yaml',
+        name: '卡面.yaml',
+        section: '卡面.yaml',
+        isDir: false,
+        size: 40,
+        fingerprint: 'fp1',
+      ),
+      IdeFileNode(
+        path: '小说/正文/001-开篇.md',
+        name: '001-开篇.md',
+        section: '小说',
+        isDir: false,
+        size: 80,
+        fingerprint: 'fp2',
+      ),
+    ],
+    files: <String, String>{
+      '卡面.yaml': '名称: 雾港纪事\n',
+      '小说/正文/001-开篇.md': '---\n标题: 开篇\n---\n\n海雾漫过石堤。\n',
+    },
+    fingerprints: <String, String>{
+      '卡面.yaml': 'fp1',
+      '小说/正文/001-开篇.md': 'fp2',
+    },
+    recentProjects: <RecentLocalProject>[],
+  );
+}
+
+void main() {
+  group('Built-in AI Assistant UI (Desktop & Mobile)', () {
+    testWidgets('桌面顶栏按钮与 ⌘I 快捷键可收折右侧 AI 助手栏，流式对话 + 工具进度 + 改动卡片 + 撤销闭环', (
+      WidgetTester tester,
+    ) async {
+      tester.view.physicalSize = const Size(1360, 860);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final gw = _AgentTestGateway();
+      await tester.pumpWidget(
+        _wrapApp(
+          IdeShellPage(
+            gateway: gw,
+            appDataDir: '/tmp/app',
+            settings: _configuredSettings(),
+            onSettingsUpdated: (_) {},
+            themeMode: ThemeMode.light,
+            onToggleTheme: () {},
+            initialRootPath: '/tmp/sample-world',
+            initialSnapshot: _sampleSnapshot(),
+            initialInspection: IdeInspectionResult.empty(),
+            enableExternalPolling: false,
+            isMacOsOverride: true,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 初始折叠，点击顶栏按钮展开
+      expect(find.byKey(const Key('agent-assistant-panel')), findsNothing);
+      await tester.tap(find.byKey(const Key('wb-toggle-agent')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('agent-assistant-panel')), findsOneWidget);
+
+      // 打开内置技能只读目录弹窗：验证通俗大白话名称与 0 晦涩历史词
+      await tester.tap(find.byKey(const Key('agent-skills-button')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('agent-skills-dialog')), findsOneWidget);
+      expect(find.textContaining('版本 v0.2.0'), findsOneWidget);
+      expect(find.text('创作引导'), findsOneWidget);
+      expect(find.text('事件正文'), findsOneWidget);
+      expect(find.text('角色卡导出'), findsOneWidget);
+      expect(find.text('角色卡打包'), findsOneWidget);
+      expect(find.textContaining('锁版'), findsNothing);
+      expect(find.textContaining('填景'), findsNothing);
+      expect(find.textContaining('试戏'), findsNothing);
+      expect(find.textContaining('记账'), findsNothing);
+      expect(find.textContaining('SillyTavern'), findsNothing);
+      expect(find.text('ygg-scenes'), findsNothing);
+      expect(find.byKey(const Key('agent-skill-item-ygg-novel')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('agent-skills-close-btn')));
+      await tester.pumpAndSettle();
+
+      // 一体化复合输入框：无多余「模型：」「档位：」前缀，精简占位文案
+      expect(find.byKey(const Key('agent-unified-composer')), findsOneWidget);
+      expect(find.textContaining('模型：'), findsNothing);
+      expect(find.textContaining('档位：'), findsNothing);
+
+      // 内联模型与思考档位下拉切换（自动拉取模型列表 + 切换后直接透传到下轮 agentRunTurn）
+      expect(gw.listModelsCalls, greaterThanOrEqualTo(1));
+      await tester.tap(find.byKey(const Key('agent-model-dropdown')));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const Key('agent-model-opt-deepseek-reasoner')),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('agent-effort-dropdown')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('agent-effort-opt-high')));
+      await tester.pumpAndSettle();
+
+      expect(gw.savedSettingsLog.last.primaryModel.model, 'deepseek-reasoner');
+      expect(gw.savedSettingsLog.last.primaryModel.reasoningEffort, 'high');
+
+      // 发送指令并验证技能加载映射为通俗中文、工具完成、正文回复、透传模型与档位及文件改动卡片
+      await tester.enterText(
+        find.byKey(const Key('agent-prompt-input')),
+        '帮我起草第一章',
+      );
+      await tester.tap(find.byKey(const Key('agent-send-button')));
+      await tester.pumpAndSettle();
+
+      expect(gw.receivedRequests.length, 1);
+      expect(gw.receivedRequests.last.primaryModel?.model, 'deepseek-reasoner');
+      expect(gw.receivedRequests.last.primaryModel?.reasoningEffort, 'high');
+      expect(find.text('已加载技能：写作'), findsOneWidget);
+      expect(find.textContaining('ygg-novel'), findsNothing);
+      expect(find.textContaining('已为你起草第一章'), findsOneWidget);
+      expect(
+        find.byKey(const Key('agent-change-card-snap-turn-1')),
+        findsOneWidget,
+      );
+      expect(find.text('小说/正文/001-开篇.md'), findsWidgets);
+
+      // 点击撤销本轮改动并确认
+      await tester.tap(find.byKey(const Key('agent-rollback-btn-snap-turn-1')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('agent-rollback-confirm-btn')));
+      await tester.pumpAndSettle();
+
+      expect(gw.rolledBackSnapshotIds, contains('snap-turn-1'));
+      expect(
+        find.byKey(const Key('agent-rolled-back-badge-snap-turn-1')),
+        findsOneWidget,
+      );
+
+      // 打开历史改动面板验证历史记录展示
+      await tester.tap(find.byKey(const Key('agent-history-button')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('agent-history-sheet')), findsOneWidget);
+      expect(find.text('补全涿县地点条目并校准时间线'), findsOneWidget);
+      Navigator.of(tester.element(find.byKey(const Key('agent-history-sheet')))).pop();
+      await tester.pumpAndSettle();
+
+      // ⌘I 快捷键收起助手栏
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.keyI);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.keyI);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('agent-assistant-panel')), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('停止按钮与组件 dispose 均显式调用 agentCancelRun 防止后台流泄漏', (
+      WidgetTester tester,
+    ) async {
+      final gw = _AgentTestGateway()..holdStreamOpen = true;
+      await tester.pumpWidget(
+        _wrapApp(
+          Scaffold(
+            body: AgentAssistantPanel(
+              gateway: gw,
+              appDataDir: '/tmp/app',
+              target: const AgentProjectTarget.managedWorld(
+                appDataDir: '/tmp/app',
+                worldId: 'w-1',
+              ),
+              settings: _configuredSettings(),
+              onOpenSettings: () {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 1. 发送后点击停止 -> 显式调用 agentCancelRun
+      await tester.enterText(
+        find.byKey(const Key('agent-prompt-input')),
+        '检查设定',
+      );
+      await tester.tap(find.byKey(const Key('agent-send-button')));
+      await tester.pump();
+      expect(find.byKey(const Key('agent-stop-button')), findsOneWidget);
+      final firstRunId = gw.receivedRequests.last.runId;
+      await tester.tap(find.byKey(const Key('agent-stop-button')));
+      await tester.pumpAndSettle();
+      expect(gw.cancelledRunIds, contains(firstRunId));
+
+      // 2. 再次启动运行中直接销毁组件 -> dispose 显式调用 agentCancelRun
+      await tester.enterText(
+        find.byKey(const Key('agent-prompt-input')),
+        '再次检查',
+      );
+      await tester.tap(find.byKey(const Key('agent-send-button')));
+      await tester.pump();
+      final secondRunId = gw.receivedRequests.last.runId;
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+      expect(gw.cancelledRunIds, contains(secondRunId));
+    });
+
+    testWidgets('480x720 窄屏助手面板与移动端 412x892 顶栏入口零溢出', (
+      WidgetTester tester,
+    ) async {
+      // 480x720 窄分屏验证 AgentAssistantPanel 零溢出
+      tester.view.physicalSize = const Size(480, 720);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final gw = _AgentTestGateway();
+      await tester.pumpWidget(
+        _wrapApp(
+          Scaffold(
+            body: AgentAssistantPanel(
+              gateway: gw,
+              appDataDir: '/tmp/app',
+              target: const AgentProjectTarget.managedWorld(
+                appDataDir: '/tmp/app',
+                worldId: 'w-narrow',
+              ),
+              settings: const AppSettings(
+                themeMode: 'light',
+                fontSize: 16,
+                lineHeight: 1.75,
+                primaryModel: ModelProfile(
+                  baseUrl: '',
+                  apiKey: '',
+                  model: '',
+                  availableModels: <String>[],
+                ),
+                separateBookkeeper: false,
+                bookkeeperModel: ModelProfile(
+                  baseUrl: '',
+                  apiKey: '',
+                  model: '',
+                  availableModels: <String>[],
+                ),
+                bookkeeperResponseMode: 'prompt_json',
+                recentLocalProjects: <RecentLocalProject>[],
+              ),
+              onOpenSettings: () {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('agent-model-config-card')), findsOneWidget);
+      expect(find.byKey(const Key('agent-quick-start')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      // 移动端 412x892 WorldWorkspacePage 顶栏 AI 助手按钮可呼出全屏助手页且零溢出
+      tester.view.physicalSize = const Size(412, 892);
+      await tester.pumpWidget(
+        _wrapApp(
+          WorldWorkspacePage(
+            gateway: gw,
+            appDataDir: '/tmp/app',
+            worldId: 'w-mobile',
+            settings: _configuredSettings(),
+            onSettingsUpdated: (_) {},
+            themeMode: ThemeMode.light,
+            onToggleTheme: () {},
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('play-open-agent-button')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('play-open-agent-button')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('agent-mobile-assistant-page')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  });
+}

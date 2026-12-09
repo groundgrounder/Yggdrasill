@@ -988,7 +988,7 @@ void main() {
     expect(gw.spawnedSessionIds.length, 2);
   });
 
-  testWidgets('全平权标签页：同屏左写小说 + 右开沉浸游玩零嵌套 AppBar，且热重载与预览独立可用', (
+  testWidgets('全平权标签页：同屏左写作 + 右游玩零嵌套 AppBar，统一纯图标顶栏与平铺侧栏', (
     WidgetTester tester,
   ) async {
     tester.view.physicalSize = const Size(1440, 900);
@@ -1017,16 +1017,55 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // 1. 左侧主导航点击「小说」在当前窗格打开小说写作
+    // 1. 左侧主导航点击「写作」展开左侧「写作目录」常驻面板并打开写作窗格（6 枚纯图标动作全部直达）
     await tester.tap(find.byKey(const Key('wb-rail-novel')));
     await tester.pumpAndSettle();
+    expect(find.byKey(const Key('wb-drawer-novel')), findsOneWidget);
+    expect(find.text('写作目录'), findsOneWidget);
+    expect(find.byKey(const Key('novel-chapter-drawer')), findsOneWidget);
     expect(find.byKey(const Key('ide-embedded-write-stage')), findsOneWidget);
     expect(find.byType(AppBar), findsNothing);
+    expect(find.byKey(const Key('novel-open-drawer-button')), findsNothing);
+    expect(find.byKey(const Key('novel-tool-pov-continue')), findsOneWidget);
+    expect(find.byKey(const Key('novel-tool-consistency')), findsOneWidget);
+    expect(find.byKey(const Key('novel-tool-sync')), findsOneWidget);
+    expect(
+      find.byKey(const Key('novel-tool-play-from-chapter')),
+      findsOneWidget,
+    );
+    expect(find.byKey(const Key('novel-tool-world-ref')), findsOneWidget);
+    expect(find.byKey(const Key('novel-tool-export')), findsOneWidget);
+    expect(find.byKey(const Key('novel-desktop-more-menu')), findsNothing);
     expect(find.text('第一回 · 宴桃园豪杰三结义'), findsWidgets);
 
-    // 2. 点击「游玩」并向右拆分窗格：左侧保留小说写作 + 右侧独立呈现沉浸游玩，同屏并排协作！
+    // 桌面写作章节设定弹层采用居中 Dialog（非手机 BottomSheet）
+    await tester.tap(find.byKey(const Key('novel-anchor-pills-trigger')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('novel-anchor-dialog')), findsOneWidget);
+    expect(find.byType(Dialog), findsOneWidget);
+    Navigator.of(tester.element(find.byKey(const Key('novel-anchor-dialog')))).pop();
+    await tester.pumpAndSettle();
+
+    // 2. 点击「游玩」切换左侧「游玩」平铺侧栏并向右拆分窗格：同屏左写作 + 右游玩（统一 36px 纯图标顶栏）
     await tester.tap(find.byKey(const Key('wb-rail-play')));
     await tester.pumpAndSettle();
+    expect(find.byKey(const Key('wb-drawer-play')), findsOneWidget);
+    // 游玩侧栏取消「当前状态」总标题、取消状态详情弹窗钮、取消底部操作组
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('wb-drawer-play')),
+        matching: find.text('当前状态'),
+      ),
+      findsNothing,
+    );
+    expect(find.byKey(const Key('wb-play-state-detail-btn')), findsNothing);
+    expect(find.byKey(const Key('wb-play-open-world-tree-btn')), findsNothing);
+    expect(find.byKey(const Key('wb-play-section-anchor')), findsOneWidget);
+    expect(find.byKey(const Key('wb-play-section-cast')), findsOneWidget);
+    expect(find.text('当前时空'), findsOneWidget);
+    expect(find.text('出场角色'), findsOneWidget);
+    expect(find.text('存档'), findsOneWidget);
+
     await tester.tap(find.byKey(const Key('wb-pane-split-menu-pane-1')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('wb-pane-split-right-pane-1')));
@@ -1034,17 +1073,40 @@ void main() {
 
     expect(find.byKey(const Key('ide-embedded-write-stage')), findsOneWidget);
     expect(find.byKey(const Key('ide-embedded-play-stage')), findsOneWidget);
+    expect(find.byKey(const Key('play-unified-composer')), findsOneWidget);
     expect(find.byType(AppBar), findsNothing);
-    expect(find.byKey(const Key('ide-play-hot-reload-btn')), findsOneWidget);
-    expect(find.byKey(const Key('ide-play-growth-inbox-btn')), findsOneWidget);
+    expect(find.byKey(const Key('wb-play-hot-reload-btn')), findsOneWidget);
+    expect(find.byKey(const Key('wb-play-growth-inbox-btn')), findsOneWidget);
     expect(find.byKey(const Key('ide-novel-toggle-preview-btn')), findsOneWidget);
-    expect(find.byKey(const Key('ide-novel-export-btn')), findsNothing);
     expect(find.byKey(const Key('novel-tool-export')), findsOneWidget);
+    expect(find.byKey(const Key('play-tool-world-tree')), findsOneWidget);
+    expect(find.byKey(const Key('play-tool-canonize')), findsOneWidget);
+    expect(find.byKey(const Key('play-tool-export')), findsOneWidget);
     expect(gw.prepareLocalReloadFlags, <bool>[false]);
 
-    await tester.tap(find.byKey(const Key('ide-play-hot-reload-btn')));
+    // 左侧游玩面板顶部操作位「重新加载世界书」与「设定变更」图标钮打开居中 Dialog
+    await tester.tap(find.byKey(const Key('wb-play-hot-reload-btn')));
     await tester.pumpAndSettle();
     expect(gw.prepareLocalReloadFlags, <bool>[false, true]);
+
+    await tester.tap(find.byKey(const Key('wb-play-growth-inbox-btn')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('growth-inbox-dialog')), findsOneWidget);
+    Navigator.of(tester.element(find.byKey(const Key('growth-inbox-dialog')))).pop();
+    await tester.pumpAndSettle();
+
+    // 游玩窗格 36px 顶栏「打开事件树」图标钮直接在桌面工作台打开事件树标签页
+    await tester.tap(find.byKey(const Key('play-tool-world-tree')));
+    await tester.pumpAndSettle();
+    expect(find.text('事件树'), findsWidgets);
+
+    // 重复点击当前激活的「游玩」左轨项折叠左栏，与其他 4 项行为一致
+    await tester.tap(find.byKey(const Key('wb-rail-play')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('wb-drawer-play')), findsNothing);
+    await tester.tap(find.byKey(const Key('wb-rail-play')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('wb-drawer-play')), findsOneWidget);
   });
 
   test('定制编辑部终端色板、暗色 SnackBar 主题与高中心度关系图边标签防重叠策略单测', () {

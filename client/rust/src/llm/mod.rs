@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
@@ -32,6 +32,8 @@ pub struct LlmStreamRequest {
     pub messages: Vec<LlmMessage>,
     pub temperature: Option<f64>,
     pub max_tokens: Option<u32>,
+    #[serde(default)]
+    pub reasoning_effort: Option<String>,
     pub response_mode: LlmResponseMode,
     pub json_schema_name: Option<String>,
     pub json_schema_json: Option<String>,
@@ -67,6 +69,7 @@ impl fmt::Debug for LlmStreamRequest {
             .field("messages_len", &self.messages.len())
             .field("temperature", &self.temperature)
             .field("max_tokens", &self.max_tokens)
+            .field("reasoning_effort", &self.reasoning_effort)
             .field("response_mode", &self.response_mode)
             .field(
                 "json_schema_name",
@@ -194,6 +197,102 @@ pub fn normalize_chat_endpoint(raw_url: &str) -> String {
     }
 }
 
+/// 规范化 OpenAI 兼容模型列表端点 URL（将 `/v1`、`/v1/` 或 `/v1/chat/completions` 统一归一为 `/v1/models`）。
+pub fn normalize_models_endpoint(raw_url: &str) -> String {
+    let trimmed = raw_url.trim().trim_end_matches('/');
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    if trimmed.ends_with("/models") {
+        return trimmed.to_string();
+    }
+    if let Some(base) = trimmed.strip_suffix("/chat/completions") {
+        let base = base.trim_end_matches('/');
+        if base.is_empty() {
+            return String::new();
+        }
+        return format!("{base}/models");
+    }
+    format!("{trimmed}/models")
+}
+
+/// 规范化思考档位值：仅当为 `"low"` / `"medium"` / `"high"` 时返回有效值；默认或空值返回 `None`。
+pub fn normalize_reasoning_effort(raw: Option<&str>) -> Option<&'static str> {
+    match raw?.trim().to_ascii_lowercase().as_str() {
+        "low" => Some("low"),
+        "medium" => Some("medium"),
+        "high" => Some("high"),
+        _ => None,
+    }
+}
+
+/// 读取 OpenAI 兼容端点可用模型 ID 列表（去重并稳定排序，严禁泄露 API Key）。
+pub async fn list_models(endpoint_url: &str, api_key: &str) -> Result<Vec<String>, String> {
+    list_models_inner(endpoint_url, api_key)
+        .await
+        .map_err(|msg| redact_key(&msg, api_key))
+}
+
+async fn list_models_inner(endpoint_url: &str, api_key: &str) -> Result<Vec<String>, String> {
+    let endpoint = normalize_models_endpoint(endpoint_url);
+    if endpoint.is_empty() {
+        return Err("请先填写 API Base URL".to_string());
+    }
+
+    let mut headers = HeaderMap::new();
+    headers.insert(ACCEPT, HeaderValue::from_static("application/json"));
+    if !api_key.trim().is_empty() {
+        let auth_value = HeaderValue::from_str(&format!("Bearer {}", api_key.trim()))
+            .map_err(|_| "API Key 包含无效 HTTP 头字符，请检查是否含换行或控制字符".to_string())?;
+        headers.insert(AUTHORIZATION, auth_value);
+    }
+
+    let client = shared_http_client()?;
+    let response = client
+        .get(&endpoint)
+        .timeout(Duration::from_secs(15))
+        .headers(headers)
+        .send()
+        .await
+        .map_err(|e| format!("读取模型列表失败：{e}"))?;
+
+    let status = response.status();
+    if !status.is_success() {
+        let detail = response
+            .text()
+            .await
+            .unwrap_or_else(|_| "<无法读取错误体>".to_string());
+        let trimmed: String = detail.trim().chars().take(240).collect();
+        return Err(format!("HTTP {}：{}", status.as_u16(), trimmed));
+    }
+
+    let payload: Value = response
+        .json()
+        .await
+        .map_err(|e| format!("解析模型列表 JSON 失败：{e}"))?;
+
+    let items = payload
+        .get("data")
+        .and_then(Value::as_array)
+        .or_else(|| payload.as_array())
+        .ok_or_else(|| "模型列表响应缺少 data 数组".to_string())?;
+
+    let mut unique = BTreeSet::new();
+    for item in items {
+        let id = item
+            .get("id")
+            .and_then(Value::as_str)
+            .or_else(|| item.as_str())
+            .map(str::trim)
+            .unwrap_or_default();
+        if !id.is_empty() {
+            unique.insert(id.to_string());
+        }
+    }
+
+    Ok(unique.into_iter().collect())
+}
+
 pub fn build_request_body(req: &LlmStreamRequest) -> Result<Value, String> {
     if req.model.trim().is_empty() {
         return Err("LLM 请求缺少 model".to_string());
@@ -247,6 +346,9 @@ pub fn build_request_body(req: &LlmStreamRequest) -> Result<Value, String> {
     }
     if let Some(max_tokens) = req.max_tokens {
         body["max_tokens"] = json!(max_tokens);
+    }
+    if let Some(effort) = normalize_reasoning_effort(req.reasoning_effort.as_deref()) {
+        body["reasoning_effort"] = json!(effort);
     }
 
     if req.response_mode == LlmResponseMode::JsonSchema {
@@ -851,6 +953,7 @@ pub async fn test_connection(
         }],
         temperature: Some(0.0),
         max_tokens: Some(16),
+        reasoning_effort: None,
         response_mode: LlmResponseMode::Text,
         json_schema_name: None,
         json_schema_json: None,
@@ -964,6 +1067,7 @@ mod unit_tests {
             }],
             temperature: Some(0.7),
             max_tokens: Some(128),
+            reasoning_effort: None,
             response_mode: LlmResponseMode::Text,
             json_schema_name: None,
             json_schema_json: None,

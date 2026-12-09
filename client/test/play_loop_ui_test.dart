@@ -473,6 +473,22 @@ class _InMemoryPlayGateway with IdeGatewayStubMixin implements YggEngineGateway 
     preview: 'OK',
   );
 
+  int listModelsCalls = 0;
+  List<String> stubModels = <String>[
+    'claude-3-7-sonnet',
+    'deepseek-reasoner',
+    'gpt-4o',
+  ];
+
+  @override
+  Future<List<String>> llmListModels({
+    required String endpointUrl,
+    required String apiKey,
+  }) async {
+    listModelsCalls++;
+    return List<String>.from(stubModels);
+  }
+
   @override
   Future<bool> llmCancelStream(String requestId) async => true;
 
@@ -864,65 +880,125 @@ void main() {
     expect(find.byType(YggPill), findsOneWidget);
   });
 
-  testWidgets('Settings supports primary model test and advanced dual-model separation', (
-    WidgetTester tester,
-  ) async {
-    await tester.binding.setSurfaceSize(const Size(430, 900));
-    addTearDown(() => tester.binding.setSurfaceSize(null));
+  testWidgets(
+    'Settings removes save button, autosaves with dispose flush, fetches models and selects reasoning effort',
+    (WidgetTester tester) async {
+      await tester.binding.setSurfaceSize(const Size(430, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
 
-    final gw = _InMemoryPlayGateway();
-    AppSettings? updated;
-    await tester.pumpWidget(
-      YggdrasillApp(
-        gateway: gw,
-        appDataDir: '/tmp/ygg-ui-settings',
-        homeOverride: SettingsPage(
+      final gw = _InMemoryPlayGateway();
+      AppSettings? updated;
+      await tester.pumpWidget(
+        YggdrasillApp(
           gateway: gw,
           appDataDir: '/tmp/ygg-ui-settings',
-          initialSettings: defaultAppSettings(),
-          onSettingsUpdated: (AppSettings s) => updated = s,
-          themeMode: ThemeMode.light,
-          onToggleTheme: () {},
+          homeOverride: SettingsPage(
+            gateway: gw,
+            appDataDir: '/tmp/ygg-ui-settings',
+            initialSettings: defaultAppSettings(),
+            onSettingsUpdated: (AppSettings s) => updated = s,
+            themeMode: ThemeMode.light,
+            onToggleTheme: () {},
+          ),
         ),
-      ),
-    );
-    await tester.pumpAndSettle();
+      );
+      await tester.pumpAndSettle();
 
-    await tester.enterText(
-      find.byKey(const Key('settings-primary-url')),
-      'https://api.example.com/v1',
-    );
-    await tester.enterText(
-      find.byKey(const Key('settings-primary-key')),
-      'sk-demo',
-    );
-    await tester.enterText(
-      find.byKey(const Key('settings-primary-model')),
-      'gpt-4o',
-    );
+      // 无右上角保存按钮
+      expect(find.byKey(const Key('settings-save-button')), findsNothing);
 
-    await tester.tap(find.byKey(const Key('settings-test-connection-button')));
-    await tester.pumpAndSettle();
-    expect(find.textContaining('连接成功'), findsOneWidget);
+      await tester.enterText(
+        find.byKey(const Key('settings-primary-url')),
+        'https://api.example.com/v1',
+      );
+      await tester.enterText(
+        find.byKey(const Key('settings-primary-key')),
+        'sk-demo',
+      );
+      // 等待防抖自动保存与自动拉取模型列表
+      await tester.pump(const Duration(milliseconds: 650));
+      await tester.pumpAndSettle();
 
-    // 展开进阶设置并开启双模型分离
-    final advTile = find.byKey(const Key('settings-advanced-tile'));
-    await tester.ensureVisible(advTile);
-    await tester.tap(advTile);
-    await tester.pumpAndSettle();
-    final keeperSwitch = find.byKey(
-      const Key('settings-separate-bookkeeper-switch'),
-    );
-    await tester.ensureVisible(keeperSwitch);
-    await tester.tap(keeperSwitch);
-    await tester.pumpAndSettle();
-    expect(find.byKey(const Key('settings-keeper-model')), findsOneWidget);
+      expect(gw.listModelsCalls, greaterThanOrEqualTo(1));
+      expect(
+        find.byKey(const Key('settings-primary-model-dropdown')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('settings-autosave-status')), findsOneWidget);
+      expect(find.text('已自动保存'), findsOneWidget);
+      expect(find.textContaining('已读模型'), findsNothing);
+      expect(find.textContaining('兼容普通模型'), findsNothing);
 
-    await tester.tap(find.byKey(const Key('settings-save-button')));
-    await tester.pumpAndSettle();
-    expect(updated?.primaryModel.model, 'gpt-4o');
-    expect(updated?.separateBookkeeper, isTrue);
-  });
+      // 从模型框内嵌下拉选择模型，立即自动保存
+      await tester.tap(
+        find.byKey(const Key('settings-primary-model-dropdown')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const Key('settings-model-opt-deepseek-reasoner')),
+      );
+      await tester.pumpAndSettle();
+      expect(updated?.primaryModel.model, 'deepseek-reasoner');
+      expect(updated?.primaryModel.availableModels, contains('gpt-4o'));
+
+      // 切换思考档位下拉为「高」，立即自动保存
+      await tester.tap(
+        find.byKey(const Key('settings-reasoning-effort-control')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('settings-effort-high')));
+      await tester.pumpAndSettle();
+      expect(updated?.primaryModel.reasoningEffort, 'high');
+
+      // 宽屏下模型输入框与思考档位合并成单行（Row）
+      await tester.binding.setSurfaceSize(const Size(960, 900));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('settings-primary-model-effort-row')),
+        findsOneWidget,
+      );
+      await tester.binding.setSurfaceSize(const Size(430, 900));
+      await tester.pumpAndSettle();
+
+      await tester.tap(
+        find.byKey(const Key('settings-test-connection-button')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining('连接成功'), findsOneWidget);
+
+      // 展开进阶设置并开启独立后台模型，采用同款内嵌下拉+刷新单行模型框
+      final advTile = find.byKey(const Key('settings-advanced-tile'));
+      await tester.ensureVisible(advTile);
+      await tester.tap(advTile);
+      await tester.pumpAndSettle();
+      final keeperSwitch = find.byKey(
+        const Key('settings-separate-bookkeeper-switch'),
+      );
+      await tester.ensureVisible(keeperSwitch);
+      await tester.tap(keeperSwitch);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('settings-keeper-model')), findsOneWidget);
+      expect(
+        find.byKey(const Key('settings-keeper-models-refresh')),
+        findsOneWidget,
+      );
+      expect(updated?.separateBookkeeper, isTrue);
+
+      // 未过防抖周期时直接销毁页面（dispose），立即 flush 落盘不丢数据
+      await tester.ensureVisible(
+        find.byKey(const Key('settings-primary-model')),
+      );
+      await tester.enterText(
+        find.byKey(const Key('settings-primary-model')),
+        'custom-flushed-model',
+      );
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+      expect(updated?.primaryModel.model, 'custom-flushed-model');
+      expect(gw._settings.primaryModel.model, 'custom-flushed-model');
+    },
+  );
 
   testWidgets(
     'PlayPage handles unconfigured banner, streaming turn, growth inbox accept/edit/discard, state drawer & world viewer',
@@ -969,9 +1045,15 @@ void main() {
           baseUrl: 'http://127.0.0.1:9999/v1',
           apiKey: 'sk-test',
           model: 'mock-narrator',
+          availableModels: <String>[],
         ),
         separateBookkeeper: false,
-        bookkeeperModel: ModelProfile(baseUrl: '', apiKey: '', model: ''),
+        bookkeeperModel: ModelProfile(
+          baseUrl: '',
+          apiKey: '',
+          model: '',
+          availableModels: <String>[],
+        ),
         bookkeeperResponseMode: 'prompt_json',
         recentLocalProjects: <RecentLocalProject>[],
       );

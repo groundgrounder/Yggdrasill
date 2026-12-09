@@ -20,12 +20,14 @@ class NovelConsistencySheet extends StatefulWidget {
     required this.settings,
     required this.report,
     required this.onOpenSettings,
+    this.asDialog = false,
   });
 
   final YggEngineGateway gateway;
   final AppSettings settings;
   final NovelConsistencyReportModel report;
   final VoidCallback onOpenSettings;
+  final bool asDialog;
 
   @override
   State<NovelConsistencySheet> createState() => _NovelConsistencySheetState();
@@ -84,6 +86,7 @@ class _NovelConsistencySheetState extends State<NovelConsistencySheet> {
       messages: widget.report.deepCheckMessages,
       temperature: 0.0,
       maxTokens: profile.maxTokens ?? 1536,
+      reasoningEffort: profile.reasoningEffort,
       responseMode: responseMode,
       jsonSchemaName: 'novel_consistency_check',
       jsonSchemaJson: widget.report.deepCheckSchemaJson,
@@ -159,6 +162,193 @@ class _NovelConsistencySheetState extends State<NovelConsistencySheet> {
     final tokens = context.yggTokens;
     final issues = widget.report.deterministicIssues;
 
+    final content = Column(
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        Padding(
+          padding: const EdgeInsets.fromLTRB(
+            YggSpacing.lg,
+            YggSpacing.md,
+            YggSpacing.sm,
+            YggSpacing.sm,
+          ),
+          child: Row(
+            children: <Widget>[
+              Icon(
+                YggIcons.listChecks,
+                size: 20,
+                color: tokens.inkPrimary,
+              ),
+              const SizedBox(width: YggSpacing.sm),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      l10n.novelCheckSheetTitle,
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
+                    Text(
+                      l10n.novelCheckStatsSummary(
+                        widget.report.checkedFutureEvents,
+                        widget.report.checkedCharacters,
+                      ),
+                      style: Theme.of(context).textTheme.labelSmall,
+                    ),
+                  ],
+                ),
+              ),
+              IconButton(
+                onPressed: () => Navigator.of(context).pop(),
+                icon: const Icon(YggIcons.close, size: 18),
+              ),
+            ],
+          ),
+        ),
+        Divider(height: 1, color: tokens.borderSubtle),
+        Flexible(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(YggSpacing.lg),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                Text(
+                  l10n.novelCheckDeterministicHeader,
+                  style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                    color: tokens.inkPrimary,
+                  ),
+                ),
+                const SizedBox(height: YggSpacing.sm),
+                if (issues.isEmpty)
+                  YggCard(
+                    backgroundColor: tokens.surfaceSubtle,
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Icon(
+                          YggIcons.success,
+                          size: 20,
+                          color: tokens.inkPrimary,
+                        ),
+                        const SizedBox(width: YggSpacing.sm + 2),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: <Widget>[
+                              Text(
+                                l10n.novelCheckAllClearTitle,
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .titleSmall
+                                    ?.copyWith(color: tokens.inkPrimary),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                l10n.novelCheckAllClearBody,
+                                style: Theme.of(
+                                  context,
+                                ).textTheme.bodySmall,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  )
+                else
+                  for (final issue in issues)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: YggSpacing.sm),
+                      child: _ConsistencyIssueCard(issue: issue),
+                    ),
+                const SizedBox(height: YggSpacing.lg),
+                Row(
+                  children: <Widget>[
+                    Expanded(
+                      child: Text(
+                        l10n.novelCheckDeepHeader,
+                        style: Theme.of(context).textTheme.labelLarge
+                            ?.copyWith(color: tokens.inkPrimary),
+                      ),
+                    ),
+                    OutlinedButton.icon(
+                      key: const Key('novel-run-deep-check-button'),
+                      onPressed: _runningDeep ? null : _runDeepCheck,
+                      icon: _runningDeep
+                          ? SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: tokens.accentPrimary,
+                              ),
+                            )
+                          : const Icon(YggIcons.sparkles, size: 16),
+                      label: Text(
+                        _runningDeep
+                            ? l10n.novelCheckDeepRunning
+                            : l10n.novelCheckRunDeepAction,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: YggSpacing.sm),
+                if (_deepError != null)
+                  YggCard(
+                    borderColor: tokens.semanticError.withValues(
+                      alpha: 0.4,
+                    ),
+                    child: Text(
+                      _deepError!,
+                      style: Theme.of(context).textTheme.bodySmall
+                          ?.copyWith(color: tokens.semanticError),
+                    ),
+                  ),
+                if (_deepSummary != null && _deepSummary!.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: YggSpacing.sm),
+                    child: YggCard(
+                      backgroundColor: tokens.surfaceElevated,
+                      child: Text(
+                        _deepSummary!,
+                        style: Theme.of(context).textTheme.bodyMedium,
+                      ),
+                    ),
+                  ),
+                if (_deepIssues != null && _deepIssues!.isEmpty)
+                  Text(
+                    l10n.novelCheckDeepEmpty,
+                    style: Theme.of(context).textTheme.bodySmall,
+                  )
+                else if (_deepIssues != null)
+                  for (final issue in _deepIssues!)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: YggSpacing.sm),
+                      child: _ConsistencyIssueCard(issue: issue),
+                    ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+
+    if (widget.asDialog) {
+      return Dialog(
+        key: const Key('novel-consistency-sheet'),
+        backgroundColor: tokens.canvas,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(YggRadii.lg),
+          side: BorderSide(color: tokens.borderSubtle),
+        ),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 580, maxHeight: 620),
+          child: content,
+        ),
+      );
+    }
+
     return SafeArea(
       child: Container(
         key: const Key('novel-consistency-sheet'),
@@ -172,176 +362,7 @@ class _NovelConsistencySheetState extends State<NovelConsistencySheet> {
           ),
           border: Border(top: BorderSide(color: tokens.borderSubtle)),
         ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                YggSpacing.lg,
-                YggSpacing.md,
-                YggSpacing.sm,
-                YggSpacing.sm,
-              ),
-              child: Row(
-                children: <Widget>[
-                  Icon(
-                    YggIcons.listChecks,
-                    size: 20,
-                    color: tokens.inkPrimary,
-                  ),
-                  const SizedBox(width: YggSpacing.sm),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: <Widget>[
-                        Text(
-                          l10n.novelCheckSheetTitle,
-                          style: Theme.of(context).textTheme.titleLarge,
-                        ),
-                        Text(
-                          l10n.novelCheckStatsSummary(
-                            widget.report.checkedFutureEvents,
-                            widget.report.checkedCharacters,
-                          ),
-                          style: Theme.of(context).textTheme.labelSmall,
-                        ),
-                      ],
-                    ),
-                  ),
-                  IconButton(
-                    onPressed: () => Navigator.of(context).pop(),
-                    icon: const Icon(YggIcons.close, size: 18),
-                  ),
-                ],
-              ),
-            ),
-            Divider(height: 1, color: tokens.borderSubtle),
-            Flexible(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.all(YggSpacing.lg),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: <Widget>[
-                    Text(
-                      l10n.novelCheckDeterministicHeader,
-                      style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                        color: tokens.inkPrimary,
-                      ),
-                    ),
-                    const SizedBox(height: YggSpacing.sm),
-                    if (issues.isEmpty)
-                      YggCard(
-                        backgroundColor: tokens.surfaceSubtle,
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: <Widget>[
-                            Icon(
-                              YggIcons.success,
-                              size: 20,
-                              color: tokens.inkPrimary,
-                            ),
-                            const SizedBox(width: YggSpacing.sm + 2),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: <Widget>[
-                                  Text(
-                                    l10n.novelCheckAllClearTitle,
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .titleSmall
-                                        ?.copyWith(color: tokens.inkPrimary),
-                                  ),
-                                  const SizedBox(height: 4),
-                                  Text(
-                                    l10n.novelCheckAllClearBody,
-                                    style: Theme.of(
-                                      context,
-                                    ).textTheme.bodySmall,
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                      )
-                    else
-                      for (final issue in issues)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: YggSpacing.sm),
-                          child: _ConsistencyIssueCard(issue: issue),
-                        ),
-                    const SizedBox(height: YggSpacing.lg),
-                    Row(
-                      children: <Widget>[
-                        Expanded(
-                          child: Text(
-                            l10n.novelCheckDeepHeader,
-                            style: Theme.of(context).textTheme.labelLarge
-                                ?.copyWith(color: tokens.inkPrimary),
-                          ),
-                        ),
-                        OutlinedButton.icon(
-                          key: const Key('novel-run-deep-check-button'),
-                          onPressed: _runningDeep ? null : _runDeepCheck,
-                          icon: _runningDeep
-                              ? SizedBox(
-                                  width: 14,
-                                  height: 14,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    color: tokens.accentPrimary,
-                                  ),
-                                )
-                              : const Icon(YggIcons.sparkles, size: 16),
-                          label: Text(
-                            _runningDeep
-                                ? l10n.novelCheckDeepRunning
-                                : l10n.novelCheckRunDeepAction,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: YggSpacing.sm),
-                    if (_deepError != null)
-                      YggCard(
-                        borderColor: tokens.semanticError.withValues(
-                          alpha: 0.4,
-                        ),
-                        child: Text(
-                          _deepError!,
-                          style: Theme.of(context).textTheme.bodySmall
-                              ?.copyWith(color: tokens.semanticError),
-                        ),
-                      ),
-                    if (_deepSummary != null && _deepSummary!.isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: YggSpacing.sm),
-                        child: YggCard(
-                          backgroundColor: tokens.surfaceElevated,
-                          child: Text(
-                            _deepSummary!,
-                            style: Theme.of(context).textTheme.bodyMedium,
-                          ),
-                        ),
-                      ),
-                    if (_deepIssues != null && _deepIssues!.isEmpty)
-                      Text(
-                        l10n.novelCheckDeepEmpty,
-                        style: Theme.of(context).textTheme.bodySmall,
-                      )
-                    else if (_deepIssues != null)
-                      for (final issue in _deepIssues!)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: YggSpacing.sm),
-                          child: _ConsistencyIssueCard(issue: issue),
-                        ),
-                  ],
-                ),
-              ),
-            ),
-          ],
-        ),
+        child: content,
       ),
     );
   }

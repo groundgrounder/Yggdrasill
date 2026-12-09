@@ -29,10 +29,18 @@ abstract final class YggWindowChannel {
   }
 }
 
+/// 当前构建上下文是否为桌面平台（macOS / Windows / Linux），与 `DesktopTitleBar` 平台判定同源。
+bool isDesktopTargetPlatform(BuildContext context) {
+  final platform = Theme.of(context).platform;
+  return platform == TargetPlatform.macOS ||
+      platform == TargetPlatform.windows ||
+      platform == TargetPlatform.linux;
+}
+
 /// 共享桌面一体式顶栏容器（42px 高）：
 /// - macOS 自动预留左侧 78px 交通灯安全区；
 /// - 空白区域支持左键拖拽移窗与双击缩放窗口；
-/// - 统一复用于桌面欢迎页与主工作台，彻底消除系统黑条割裂。
+/// - 统一复用于桌面欢迎页、主工作台、设置页与引擎诊断页，彻底消除系统黑条割裂。
 class DesktopTitleBar extends StatelessWidget {
   const DesktopTitleBar({
     super.key,

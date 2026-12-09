@@ -433,18 +433,18 @@ fn test_local_project_play_hot_reload_and_direct_novel_isolation() {
     let created: Value = serde_json::from_str(&created_raw).unwrap();
     let chapter_id = created["active_chapter_id"].as_str().unwrap().to_string();
 
-    // 验证稿件真实落在 <local_root>/小说/
+    // 验证稿件真实按标准 小说/ 格式落在 <local_root>/小说/
     assert!(
-        local_proj.join("小说").join("manifest.json").is_file(),
-        "manifest.json 应直接落在本地项目 小说/ 下"
+        local_proj.join("小说").join("书目.yaml").is_file(),
+        "书目.yaml 应直接落在本地项目 小说/ 下"
     );
     assert!(
-        local_proj
-            .join("小说")
-            .join("chapters")
-            .join(format!("{chapter_id}.md"))
-            .is_file(),
-        "章节正文应直接落在本地项目 小说/chapters/ 下"
+        local_proj.join("小说").join(&chapter_id).is_file(),
+        "章节正文应直接落在本地项目 小说/{chapter_id} 下"
+    );
+    assert!(
+        chapter_id.starts_with("正文/") && chapter_id.ends_with(".md"),
+        "标准章节 ID 应为相对路径 正文/*.md：{chapter_id}"
     );
 
     // 验证 POV 上下文构建直读实时本地世界书成功

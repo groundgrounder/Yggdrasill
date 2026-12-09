@@ -59,6 +59,8 @@ class ModelProfile {
   final String model;
   final double? temperature;
   final int? maxTokens;
+  final String? reasoningEffort;
+  final List<String> availableModels;
 
   const ModelProfile({
     required this.baseUrl,
@@ -66,6 +68,8 @@ class ModelProfile {
     required this.model,
     this.temperature,
     this.maxTokens,
+    this.reasoningEffort,
+    required this.availableModels,
   });
 
   @override
@@ -74,7 +78,9 @@ class ModelProfile {
       apiKey.hashCode ^
       model.hashCode ^
       temperature.hashCode ^
-      maxTokens.hashCode;
+      maxTokens.hashCode ^
+      reasoningEffort.hashCode ^
+      availableModels.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -85,7 +91,9 @@ class ModelProfile {
           apiKey == other.apiKey &&
           model == other.model &&
           temperature == other.temperature &&
-          maxTokens == other.maxTokens;
+          maxTokens == other.maxTokens &&
+          reasoningEffort == other.reasoningEffort &&
+          availableModels == other.availableModels;
 }
 
 class RecentLocalProject {

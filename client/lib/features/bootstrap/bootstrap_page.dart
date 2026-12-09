@@ -2,9 +2,11 @@ import 'package:flutter/material.dart';
 
 import '../../bridge/ygg_bridge.dart';
 import '../../l10n/app_localizations.dart';
+import '../../theme/ygg_controls.dart';
 import '../../theme/ygg_icons.dart';
 import '../../theme/ygg_tokens.dart';
 import '../../theme/ygg_widgets.dart';
+import '../../widgets/desktop_title_bar.dart';
 
 /// 引擎诊断页：
 /// 呈现暖纸亮 / 深炭暗纯墨白主题，并真实连通 FRB → QuickJS 内核。
@@ -91,119 +93,157 @@ class _BootstrapPageState extends State<BootstrapPage> {
     final l10n = AppLocalizations.of(context)!;
     final tokens = context.yggTokens;
     final isDark = Theme.of(context).brightness == Brightness.dark;
-
+    final isDesktop = isDesktopTargetPlatform(context);
     final isCompact = MediaQuery.sizeOf(context).width < 540;
+
+    final bodyContent = LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints constraints) {
+        final isWide = constraints.maxWidth >= 820;
+        final horizontalPadding = isWide ? YggSpacing.xl : YggSpacing.md;
+        return SingleChildScrollView(
+          padding: EdgeInsets.symmetric(
+            horizontal: horizontalPadding,
+            vertical: YggSpacing.lg,
+          ),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 1080),
+              child: isWide
+                  ? Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Expanded(
+                          flex: 5,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: <Widget>[
+                              _buildEngineCard(context, l10n, tokens),
+                              const SizedBox(height: YggSpacing.md),
+                              _buildReadingSpecimenCard(context, l10n, tokens),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: YggSpacing.lg),
+                        Expanded(
+                          flex: 7,
+                          child: _buildSelfCheckCard(context, l10n, tokens),
+                        ),
+                      ],
+                    )
+                  : Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: <Widget>[
+                        _buildEngineCard(context, l10n, tokens),
+                        const SizedBox(height: YggSpacing.md),
+                        _buildSelfCheckCard(context, l10n, tokens),
+                        const SizedBox(height: YggSpacing.md),
+                        _buildReadingSpecimenCard(context, l10n, tokens),
+                      ],
+                    ),
+            ),
+          ),
+        );
+      },
+    );
 
     return Scaffold(
       backgroundColor: tokens.canvas,
-      appBar: AppBar(
-        toolbarHeight: 64,
-        titleSpacing: isCompact ? YggSpacing.md : YggSpacing.lg,
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                Flexible(
-                  child: Text(
-                    l10n.appTitle,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.titleLarge,
+      appBar: isDesktop
+          ? null
+          : AppBar(
+              toolbarHeight: 64,
+              titleSpacing: isCompact ? YggSpacing.md : YggSpacing.lg,
+              title: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      Flexible(
+                        child: Text(
+                          l10n.appTitle,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.titleLarge,
+                        ),
+                      ),
+                      if (!isCompact) ...<Widget>[
+                        const SizedBox(width: YggSpacing.sm),
+                        _EditorialPill(
+                          label: l10n.bootstrapEditionBadge,
+                          foreground: tokens.inkSecondary,
+                          background: tokens.surfaceSubtle,
+                          borderColor: tokens.borderSubtle,
+                        ),
+                      ],
+                    ],
                   ),
-                ),
-                if (!isCompact) ...<Widget>[
-                  const SizedBox(width: YggSpacing.sm),
-                  _EditorialPill(
-                    label: l10n.bootstrapEditionBadge,
-                    foreground: tokens.inkSecondary,
-                    background: tokens.surfaceSubtle,
-                    borderColor: tokens.borderSubtle,
+                  Text(
+                    l10n.bootstrapSubtitle,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.bodySmall,
                   ),
                 ],
+              ),
+              actions: <Widget>[
+                Padding(
+                  padding: EdgeInsets.only(
+                    right: isCompact ? YggSpacing.md : YggSpacing.lg,
+                  ),
+                  child: OutlinedButton.icon(
+                    key: const Key('theme-toggle-button'),
+                    onPressed: widget.onToggleTheme,
+                    icon: Icon(
+                      isDark ? YggIcons.sun : YggIcons.moon,
+                      size: 15.5,
+                      color: tokens.inkPrimary,
+                    ),
+                    label: Text(
+                      isDark ? l10n.themeLabelLight : l10n.themeLabelDark,
+                    ),
+                  ),
+                ),
               ],
             ),
-            Text(
-              l10n.bootstrapSubtitle,
-              overflow: TextOverflow.ellipsis,
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
-          ],
-        ),
-        actions: <Widget>[
-          Padding(
-            padding: EdgeInsets.only(
-              right: isCompact ? YggSpacing.md : YggSpacing.lg,
-            ),
-            child: OutlinedButton.icon(
-              key: const Key('theme-toggle-button'),
-              onPressed: widget.onToggleTheme,
-              icon: Icon(
-                isDark ? YggIcons.sun : YggIcons.moon,
-                size: 15.5,
-                color: tokens.inkPrimary,
-              ),
-              label: Text(
-                isDark ? l10n.themeLabelLight : l10n.themeLabelDark,
-              ),
-            ),
-          ),
-        ],
-      ),
-      body: LayoutBuilder(
-        builder: (BuildContext context, BoxConstraints constraints) {
-          final isWide = constraints.maxWidth >= 820;
-          final horizontalPadding = isWide ? YggSpacing.xl : YggSpacing.md;
-          return SingleChildScrollView(
-            padding: EdgeInsets.symmetric(
-              horizontal: horizontalPadding,
-              vertical: YggSpacing.lg,
-            ),
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 1080),
-                child: isWide
-                    ? Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: <Widget>[
-                          Expanded(
-                            flex: 5,
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: <Widget>[
-                                _buildEngineCard(context, l10n, tokens),
-                                const SizedBox(height: YggSpacing.md),
-                                _buildReadingSpecimenCard(
-                                  context,
-                                  l10n,
-                                  tokens,
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(width: YggSpacing.lg),
-                          Expanded(
-                            flex: 7,
-                            child: _buildSelfCheckCard(context, l10n, tokens),
-                          ),
-                        ],
-                      )
-                    : Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: <Widget>[
-                          _buildEngineCard(context, l10n, tokens),
-                          const SizedBox(height: YggSpacing.md),
-                          _buildSelfCheckCard(context, l10n, tokens),
-                          const SizedBox(height: YggSpacing.md),
-                          _buildReadingSpecimenCard(context, l10n, tokens),
-                        ],
+      body: isDesktop
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                DesktopTitleBar(
+                  barKey: const Key('bootstrap-desktop-titlebar'),
+                  leading: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      if (Navigator.of(context).canPop()) ...<Widget>[
+                        YggChromeIconButton(
+                          key: const Key('bootstrap-back-button'),
+                          icon: YggIcons.chevronLeft,
+                          tooltip: l10n.commonBack,
+                          onPressed: () => Navigator.of(context).maybePop(),
+                        ),
+                        const SizedBox(width: 4),
+                      ],
+                      Text(
+                        l10n.settingsSectionDiagnostics,
+                        style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
-              ),
-            ),
-          );
-        },
-      ),
+                    ],
+                  ),
+                  trailing: YggChromeIconButton(
+                    key: const Key('theme-toggle-button'),
+                    icon: isDark ? YggIcons.sun : YggIcons.moon,
+                    tooltip: isDark
+                        ? l10n.themeSwitchToLight
+                        : l10n.themeSwitchToDark,
+                    onPressed: widget.onToggleTheme,
+                  ),
+                ),
+                Expanded(child: bodyContent),
+              ],
+            )
+          : bodyContent,
     );
   }
 

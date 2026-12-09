@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'ygg_icons.dart';
 import 'ygg_tokens.dart';
@@ -128,6 +129,7 @@ class YggCompactDropdown<T> extends StatelessWidget {
     this.tooltip,
     this.maxWidth = 180,
     this.height = 28,
+    this.ghost = false,
   });
 
   final List<YggDropdownOption<T>> options;
@@ -138,6 +140,7 @@ class YggCompactDropdown<T> extends StatelessWidget {
   final String? tooltip;
   final double maxWidth;
   final double height;
+  final bool ghost;
 
   @override
   Widget build(BuildContext context) {
@@ -237,26 +240,78 @@ class YggCompactDropdown<T> extends StatelessWidget {
           );
         });
       },
-      child: Container(
+      child: _YggDropdownTrigger(
         height: height,
-        constraints: BoxConstraints(maxWidth: maxWidth),
-        padding: const EdgeInsets.symmetric(horizontal: 8),
+        maxWidth: maxWidth,
+        ghost: ghost,
+        leadingIcon: leadingIcon,
+        dotColor: current?.dotColor,
+        displayText: displayText,
+      ),
+    );
+  }
+}
+
+class _YggDropdownTrigger extends StatefulWidget {
+  const _YggDropdownTrigger({
+    required this.height,
+    required this.maxWidth,
+    required this.ghost,
+    required this.leadingIcon,
+    required this.dotColor,
+    required this.displayText,
+  });
+
+  final double height;
+  final double maxWidth;
+  final bool ghost;
+  final IconData? leadingIcon;
+  final Color? dotColor;
+  final String displayText;
+
+  @override
+  State<_YggDropdownTrigger> createState() => _YggDropdownTriggerState();
+}
+
+class _YggDropdownTriggerState extends State<_YggDropdownTrigger> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.yggTokens;
+    final bg = widget.ghost
+        ? (_hovered ? tokens.surfaceSubtle : Colors.transparent)
+        : (_hovered ? tokens.surfaceElevated : tokens.surfaceSubtle);
+    final fg = widget.ghost
+        ? (_hovered ? tokens.inkPrimary : tokens.inkSecondary)
+        : tokens.inkPrimary;
+
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 150),
+        curve: Curves.easeOut,
+        height: widget.height,
+        constraints: BoxConstraints(maxWidth: widget.maxWidth),
+        padding: EdgeInsets.symmetric(horizontal: widget.ghost ? 6 : 8),
         decoration: BoxDecoration(
-          color: tokens.surfaceSubtle,
+          color: bg,
           borderRadius: BorderRadius.circular(YggRadii.sm),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
-            if (leadingIcon != null) ...<Widget>[
-              Icon(leadingIcon, size: 13, color: tokens.inkSecondary),
+            if (widget.leadingIcon != null) ...<Widget>[
+              Icon(widget.leadingIcon, size: 13, color: tokens.inkSecondary),
               const SizedBox(width: 5),
-            ] else if (current?.dotColor != null) ...<Widget>[
+            ] else if (widget.dotColor != null) ...<Widget>[
               Container(
                 width: 6,
                 height: 6,
                 decoration: BoxDecoration(
-                  color: current!.dotColor,
+                  color: widget.dotColor,
                   shape: BoxShape.circle,
                 ),
               ),
@@ -264,12 +319,12 @@ class YggCompactDropdown<T> extends StatelessWidget {
             ],
             Flexible(
               child: Text(
-                displayText,
+                widget.displayText,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                  fontSize: 11.5,
-                  color: tokens.inkPrimary,
+                  fontSize: widget.ghost ? 11.5 : 12,
+                  color: fg,
                   fontWeight: FontWeight.w500,
                 ),
               ),
@@ -277,11 +332,195 @@ class YggCompactDropdown<T> extends StatelessWidget {
             const SizedBox(width: 3),
             Icon(
               YggIcons.chevronDown,
-              size: 13,
+              size: 12.5,
               color: tokens.inkTertiary,
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// AI 助手与桌面游玩共用的单一圆角纸面一体化复合输入框（Unified Composer）：
+/// - 上半区：无内框多行输入，支持 Enter 发送、Shift+Enter 换行（中文输入法组字时不误发）；
+/// - 下半区：34 px 内嵌底栏，左侧放无底色微缩触发器或次要操作，右侧内嵌 28×28 纯墨白发送/停止按钮。
+class YggUnifiedComposer extends StatefulWidget {
+  const YggUnifiedComposer({
+    super.key,
+    required this.controller,
+    required this.hintText,
+    required this.trailingFooter,
+    this.fieldKey,
+    this.focusNode,
+    this.enabled = true,
+    this.minLines = 2,
+    this.maxLines = 5,
+    this.submitOnEnter = true,
+    this.onSubmit,
+    this.leadingFooter,
+  });
+
+  final TextEditingController controller;
+  final String hintText;
+  final Widget trailingFooter;
+  final Key? fieldKey;
+  final FocusNode? focusNode;
+  final bool enabled;
+  final int minLines;
+  final int maxLines;
+  final bool submitOnEnter;
+  final VoidCallback? onSubmit;
+  final Widget? leadingFooter;
+
+  @override
+  State<YggUnifiedComposer> createState() => _YggUnifiedComposerState();
+}
+
+class _YggUnifiedComposerState extends State<YggUnifiedComposer> {
+  FocusNode? _ownedFocusNode;
+  bool _focused = false;
+
+  FocusNode get _effectiveFocusNode => widget.focusNode ?? _ownedFocusNode!;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.focusNode == null) {
+      _ownedFocusNode = FocusNode();
+    }
+    _attachFocus(_effectiveFocusNode);
+  }
+
+  @override
+  void didUpdateWidget(covariant YggUnifiedComposer oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.focusNode != widget.focusNode) {
+      (oldWidget.focusNode ?? _ownedFocusNode)?.removeListener(_onFocusChange);
+      if (widget.focusNode != null) {
+        _ownedFocusNode?.dispose();
+        _ownedFocusNode = null;
+      } else {
+        _ownedFocusNode ??= FocusNode();
+      }
+      _attachFocus(_effectiveFocusNode);
+    }
+  }
+
+  void _attachFocus(FocusNode node) {
+    node.onKeyEvent = _handleKeyEvent;
+    node.addListener(_onFocusChange);
+    _focused = node.hasFocus;
+  }
+
+  void _onFocusChange() {
+    if (!mounted) return;
+    final next = _effectiveFocusNode.hasFocus;
+    if (next != _focused) {
+      setState(() => _focused = next);
+    }
+  }
+
+  KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
+    if (!widget.submitOnEnter || !widget.enabled || widget.onSubmit == null) {
+      return KeyEventResult.ignored;
+    }
+    if (event is! KeyDownEvent) {
+      return KeyEventResult.ignored;
+    }
+    final isEnter =
+        event.logicalKey == LogicalKeyboardKey.enter ||
+        event.logicalKey == LogicalKeyboardKey.numpadEnter;
+    if (!isEnter) {
+      return KeyEventResult.ignored;
+    }
+    final keys = HardwareKeyboard.instance;
+    if (keys.isShiftPressed ||
+        keys.isControlPressed ||
+        keys.isAltPressed ||
+        keys.isMetaPressed) {
+      return KeyEventResult.ignored;
+    }
+    if (!widget.controller.value.composing.isCollapsed) {
+      return KeyEventResult.ignored;
+    }
+    widget.onSubmit!();
+    return KeyEventResult.handled;
+  }
+
+  @override
+  void dispose() {
+    _effectiveFocusNode.removeListener(_onFocusChange);
+    if (widget.focusNode != null &&
+        widget.focusNode!.onKeyEvent == _handleKeyEvent) {
+      widget.focusNode!.onKeyEvent = null;
+    }
+    _ownedFocusNode?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.yggTokens;
+
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 160),
+      curve: Curves.easeOut,
+      decoration: BoxDecoration(
+        color: tokens.surface,
+        borderRadius: BorderRadius.circular(YggRadii.md + 2),
+        border: Border.all(
+          color: _focused ? tokens.borderStrong : tokens.borderSubtle,
+          width: 1,
+        ),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
+            child: TextField(
+              key: widget.fieldKey,
+              controller: widget.controller,
+              focusNode: _effectiveFocusNode,
+              enabled: widget.enabled,
+              minLines: widget.minLines,
+              maxLines: widget.maxLines,
+              keyboardType: TextInputType.multiline,
+              textInputAction: TextInputAction.newline,
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: tokens.inkPrimary,
+                fontSize: 13,
+                height: 1.5,
+              ),
+              decoration: InputDecoration(
+                hintText: widget.hintText,
+                hintStyle: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: tokens.inkTertiary,
+                  fontSize: 13,
+                ),
+                isDense: true,
+                border: InputBorder.none,
+                enabledBorder: InputBorder.none,
+                focusedBorder: InputBorder.none,
+                disabledBorder: InputBorder.none,
+                contentPadding: EdgeInsets.zero,
+              ),
+            ),
+          ),
+          Container(
+            height: 36,
+            padding: const EdgeInsets.fromLTRB(6, 0, 6, 4),
+            child: Row(
+              children: <Widget>[
+                Expanded(child: widget.leadingFooter ?? const SizedBox.shrink()),
+                const SizedBox(width: 6),
+                widget.trailingFooter,
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }

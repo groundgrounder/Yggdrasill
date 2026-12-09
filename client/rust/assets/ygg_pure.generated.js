@@ -21141,6 +21141,95 @@ ${nextFiles[basicPath]}
       warnings: []
     };
   }
+  async function buildNovelPlaySeed(worldFiles, novelTree, chapterPath, options = {}) {
+    const chapter = findNovelChapter(novelTree, chapterPath);
+    if (!chapter) {
+      return { ok: false, errors: [`找不到指定章节：${normalizeNovelPath(chapterPath) || String(chapterPath)}`] };
+    }
+    let compiled;
+    try {
+      compiled = await compileNovelWorldbook(worldFiles);
+    } catch (err) {
+      return { ok: false, errors: [`世界书编译失败：${err.message}`] };
+    }
+    const { calendar, eventMap, groupMap, locationMap, worldlineIds } = compiled;
+    const anchor = extractChapterAnchor(novelTree, chapter, options);
+    const errors = [];
+    if (anchor.worldline && !worldlineIds.has(anchor.worldline)) {
+      errors.push(`世界线「${anchor.worldline}」在世界书中不存在`);
+    }
+    if (anchor.time && calendar && !calendar.time(anchor.time)) {
+      errors.push(`章节时间「${anchor.time}」不符合纪年声明（${calendar.pattern}）`);
+    }
+    if (anchor.location && !locationMap.has(anchor.location)) {
+      errors.push(`章节地点「${anchor.location}」在世界书中不存在`);
+    }
+    if (anchor.pov && !groupMap.has(anchor.pov)) {
+      errors.push(`视角角色「${anchor.pov}」在世界书中不存在`);
+    }
+    for (const roleId of anchor.present) {
+      if (!groupMap.has(roleId)) errors.push(`出场角色「${roleId}」在世界书中不存在`);
+    }
+    for (const [evId, choice] of Object.entries(anchor.rawChoices ?? {})) {
+      const ev = eventMap.get(evId);
+      if (!ev) errors.push(`支线历史选择事件「${evId}」不存在`);
+      else if (choice !== "未发生" && !list(ev.内容?.分支).some((b) => b?.分支ID === choice)) {
+        errors.push(`支线历史选择事件「${evId}」不存在分支「${choice}」`);
+      }
+    }
+    if (errors.length) return { ok: false, errors };
+    const snap = resolveChapterSnapshot(compiled, anchor);
+    const { state, resolvedWorldline, resolvedTime, validChoices, warnings } = snap;
+    const roleplay = anchor.pov ?? null;
+    const presentForScene = anchor.present.filter((id) => id !== roleplay && state?.开局?.角色组?.[id]?.启用 !== false);
+    const openingCommands = [];
+    for (const id of presentForScene) {
+      if (state?.角色?.[id]?.已初始化 !== true) {
+        openingCommands.push({ 确认初始化: { 角色组ID: id } });
+      }
+    }
+    const sceneCmd = {};
+    if (anchor.location) {
+      sceneCmd.当前地点 = { 地标: anchor.location, 场景: anchor.scene || anchor.location };
+    }
+    if (presentForScene.length > 0) {
+      sceneCmd.在场 = Object.fromEntries(presentForScene.map((id) => [id, true]));
+    }
+    if (Object.keys(sceneCmd).length > 0) {
+      openingCommands.push({ 写场景: sceneCmd });
+    }
+    const cleanBody = stripAuthorComments(chapter.body);
+    const openingSummary = [
+      `试戏来源章节：${chapter.title}（${chapter.path}）`,
+      anchor.whatIfPremise ? `支线前提：${anchor.whatIfPremise}` : "",
+      chapter.outline ? `章节梗概：${chapter.outline}` : "",
+      cleanBody ? cleanBody.slice(0, 420) : ""
+    ].filter(Boolean).join("\n\n") || `从章节《${chapter.title}》开局试戏。`;
+    const sealOptions = {
+      开局时间: resolvedTime,
+      ...resolvedWorldline ? { 世界线: resolvedWorldline } : {},
+      ...Object.keys(validChoices).length > 0 ? { 历史选择: validChoices } : {},
+      玩家: roleplay ? { 模式: "扮演", 扮演角色组: roleplay } : { 模式: "自建", 档案: {} }
+    };
+    return {
+      ok: true,
+      chapterPath: chapter.path,
+      seed: {
+        title: chapter.title,
+        worldline: resolvedWorldline,
+        time: resolvedTime,
+        location: anchor.location,
+        scene: anchor.scene || anchor.location || "",
+        present: anchor.present,
+        roleplay,
+        historyChoices: validChoices,
+        openingSummary,
+        sealOptions,
+        openingCommands
+      },
+      warnings
+    };
+  }
 
   // core/novel-export.mjs
   function escapeXml(text3) {
@@ -26736,6 +26825,79 @@ ${yamlText}`;
         throw new Error("小说导出格式须为 md、txt 或 epub");
     }
   }
+  async function novelBuildPlaySeedCore(filesJson, chapterPath, optionsJson = "{}") {
+    const files = JSON.parse(filesJson);
+    const options = parseOptionalJson(optionsJson, {}) ?? {};
+    const tree = scanNovelTree(files);
+    const seedResult = await buildNovelPlaySeed(files, tree, chapterPath, options);
+    if (!seedResult.ok) return seedResult;
+    const { seed } = seedResult;
+    const compiled = await compileNovelWorldbook(files);
+    const protocol = createProtocol({ catalog: compiled.catalog, decl: compiled.decl });
+    let state = protocol.seal(seed.sealOptions);
+    const appliedCommands = [];
+    if (Array.isArray(seed.openingCommands) && seed.openingCommands.length > 0) {
+      const applied = applyCommands(protocol, state, seed.openingCommands);
+      if (applied.失败?.length > 0) {
+        const errs = applied.失败.map((item) => `${item.命令} ${item.错误码}：${item.说明}`);
+        return { ok: false, stage: "protocol", errors: errs };
+      }
+      state = applied.state;
+      appliedCommands.push(...seed.openingCommands);
+    }
+    const now = typeof options.nowIso === "string" && options.nowIso ? options.nowIso : (/* @__PURE__ */ new Date()).toISOString();
+    const saveId = typeof options.saveId === "string" && options.saveId ? options.saveId : "play-seed";
+    const bookTitle = typeof options.bookTitle === "string" && options.bookTitle.trim() ? options.bookTitle.trim() : typeof tree.book?.书名 === "string" ? tree.book.书名.trim() : "";
+    const sessionTitle = bookTitle ? `${bookTitle} · ${seed.title}` : seed.title;
+    const session = {
+      saveId,
+      title: sessionTitle,
+      mode: "card",
+      living: options.living !== false,
+      preferences: normalizePlayPreferences(),
+      currentFloor: 0,
+      createdAt: now,
+      updatedAt: now,
+      sourceChapter: seedResult.chapterPath
+    };
+    const floorRecord = {
+      floor: 0,
+      timestamp: now,
+      input: "",
+      narration: seed.openingSummary,
+      keepJson: null,
+      expansions: null,
+      createdFiles: [],
+      movedFiles: [],
+      commands: appliedCommands,
+      applied: [],
+      warnings: seedResult.warnings ?? [],
+      state
+    };
+    const chatLines = [
+      { is_user: false, name: sessionTitle, mes: seed.openingSummary, send_date: now, floor: 0 }
+    ];
+    return {
+      ok: true,
+      chapterPath: seedResult.chapterPath,
+      seed,
+      session,
+      state,
+      floorRecord,
+      chatLines,
+      summary: summarizePlayState(session, state, compiled.catalog),
+      warnings: seedResult.warnings ?? []
+    };
+  }
+  function novelStringifyMarkdownCore(frontmatterJson, body = "") {
+    return stringifyNovelMarkdown(JSON.parse(frontmatterJson), body);
+  }
+  function novelParseMarkdownCore(markdownText = "") {
+    return parseNovelMarkdown(markdownText);
+  }
+  function novelStringifyYamlCore(valueJson) {
+    return stringifyYaml(JSON.parse(valueJson), { lineWidth: 0 });
+  }
   function playStatus(payloadJson) {
     const { state, session } = JSON.parse(payloadJson);
     return { ok: true, ...summarizePlayState(session, state) };
@@ -26754,6 +26916,10 @@ ${yamlText}`;
     novelBuildSyncPromptCore,
     novelApplySyncProposalCore,
     novelExportCore,
+    novelBuildPlaySeedCore,
+    novelStringifyMarkdownCore,
+    novelParseMarkdownCore,
+    novelStringifyYamlCore,
     playStatus,
     searchTextLines,
     checkWorldbook,

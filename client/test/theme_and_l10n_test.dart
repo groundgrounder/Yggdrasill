@@ -6,8 +6,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:yggdrasill_client/app.dart';
 import 'package:yggdrasill_client/bridge/ygg_bridge.dart';
 import 'package:yggdrasill_client/features/bootstrap/bootstrap_page.dart';
+import 'package:yggdrasill_client/features/settings/settings_page.dart';
 import 'package:yggdrasill_client/theme/ygg_theme.dart';
 import 'package:yggdrasill_client/theme/ygg_tokens.dart';
+import 'package:yggdrasill_client/widgets/desktop_title_bar.dart';
 
 import 'ide_gateway_stub_mixin.dart';
 
@@ -576,5 +578,79 @@ void main() {
       expect(find.text('自检执行未通过'), findsOneWidget);
       expect(find.textContaining('模拟沙盒初始化异常'), findsOneWidget);
     });
+
+    testWidgets(
+      'desktop BootstrapPage and SettingsPage use 42px DesktopTitleBar with 返回 tooltip',
+      (WidgetTester tester) async {
+        await tester.binding.setSurfaceSize(const Size(1200, 860));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        final gw = _FakeBootstrapGateway();
+        await tester.pumpWidget(
+          YggdrasillApp(
+            gateway: gw,
+            appDataDir: '/tmp/ygg-test-desktop-bars',
+            initialSettings: defaultAppSettings(),
+            homeOverride: Builder(
+              builder: (BuildContext ctx) => Scaffold(
+                body: Center(
+                  child: TextButton(
+                    key: const Key('push-settings-btn'),
+                    onPressed: () {
+                      Navigator.of(ctx).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => SettingsPage(
+                            gateway: gw,
+                            appDataDir: '/tmp/ygg-test-desktop-bars',
+                            initialSettings: defaultAppSettings(),
+                            onSettingsUpdated: (_) {},
+                            themeMode: ThemeMode.light,
+                            onToggleTheme: () {},
+                          ),
+                        ),
+                      );
+                    },
+                    child: const Text('open'),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // 1. 桌面 SettingsPage 使用 DesktopTitleBar，无 AppBar，返回按钮 tooltip 为「返回」
+        await tester.tap(find.byKey(const Key('push-settings-btn')));
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const Key('settings-desktop-titlebar')),
+          findsOneWidget,
+        );
+        expect(find.byType(DesktopTitleBar), findsOneWidget);
+        expect(find.byType(AppBar), findsNothing);
+        expect(find.byTooltip('返回'), findsOneWidget);
+        expect(find.byTooltip('取消'), findsNothing);
+
+        // 2. 从设置页推入桌面 BootstrapPage：使用 42px DesktopTitleBar，无移动 AppBar，返回 tooltip 为「返回」
+        final openDiagBtn = find.byKey(
+          const Key('settings-open-diagnostics-button'),
+        );
+        await tester.ensureVisible(openDiagBtn);
+        await tester.tap(openDiagBtn);
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const Key('bootstrap-desktop-titlebar')),
+          findsOneWidget,
+        );
+        expect(find.byType(AppBar), findsNothing);
+        expect(find.byKey(const Key('bootstrap-back-button')), findsOneWidget);
+        expect(find.byTooltip('返回'), findsOneWidget);
+        expect(find.byKey(const Key('theme-toggle-button')), findsOneWidget);
+        expect(find.text('引擎诊断'), findsOneWidget);
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+    );
   });
 }

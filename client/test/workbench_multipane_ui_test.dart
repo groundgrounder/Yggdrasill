@@ -648,7 +648,7 @@ void main() {
 
       // 3. 左侧 56px 主导航轨 5 项 2 字中文短标签齐全
       expect(find.byKey(const Key('wb-nav-rail')), findsOneWidget);
-      for (final label in const <String>['小说', '游玩', '世界', '文件', '工具']) {
+      for (final label in const <String>['写作', '游玩', '世界', '文件', '工具']) {
         expect(
           find.descendant(
             of: find.byKey(const Key('wb-nav-rail')),
@@ -862,7 +862,7 @@ void main() {
       );
       expect(find.byKey(const Key('ide-vis-context-preview')), findsOneWidget);
 
-      // 6. 嵌入式小说写作窗格（480px 自动折叠章节侧栏为抽屉按钮）
+      // 6. 嵌入式写作窗格（480px 分屏下 6 枚纯图标动作全部直达；极窄 360px 渐进折入 ⋯ 零溢出）
       await pumpNarrow(
         NovelPage(
           gateway: gw,
@@ -875,9 +875,45 @@ void main() {
           embeddedInIde: true,
         ),
       );
-      expect(find.byKey(const Key('novel-open-drawer-button')), findsOneWidget);
+      expect(find.byKey(const Key('novel-open-drawer-button')), findsNothing);
+      expect(find.byKey(const Key('novel-tool-pov-continue')), findsOneWidget);
+      expect(find.byKey(const Key('novel-tool-consistency')), findsOneWidget);
+      expect(find.byKey(const Key('novel-tool-sync')), findsOneWidget);
+      expect(
+        find.byKey(const Key('novel-tool-play-from-chapter')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('novel-tool-world-ref')), findsOneWidget);
+      expect(find.byKey(const Key('novel-tool-export')), findsOneWidget);
+      expect(find.byKey(const Key('novel-desktop-more-menu')), findsNothing);
 
-      // 7. 嵌入式沉浸游玩窗格
+      await tester.pumpWidget(
+        _wrapApp(
+          Scaffold(
+            body: Center(
+              child: SizedBox(
+                width: 360,
+                height: 720,
+                child: NovelPage(
+                  gateway: gw,
+                  appDataDir: '/tmp/ygg-ultra-narrow-novel',
+                  worldId: 'local-sanguo-1',
+                  settings: defaultAppSettings(),
+                  onSettingsUpdated: (_) {},
+                  themeMode: ThemeMode.light,
+                  onToggleTheme: () {},
+                  embeddedInIde: true,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('novel-desktop-more-menu')), findsOneWidget);
+      expect(find.byKey(const Key('novel-tool-export')), findsNothing);
+
+      // 7. 嵌入式游玩窗格（36px 纯图标顶栏 + 一体化圆角复合输入框，极窄自动折叠进 ⋯）
       await pumpNarrow(
         PlayPage(
           gateway: gw,
@@ -889,9 +925,41 @@ void main() {
           onToggleTheme: () {},
           embeddedInIde: true,
           onHotReloadWorldbook: () {},
+          onOpenWorldTreeTab: () {},
         ),
       );
       expect(find.byKey(const Key('ide-play-pane-header')), findsOneWidget);
+      expect(find.byKey(const Key('play-tool-world-tree')), findsOneWidget);
+      expect(find.byKey(const Key('play-tool-canonize')), findsOneWidget);
+      expect(find.byKey(const Key('play-tool-export')), findsOneWidget);
+      expect(find.byKey(const Key('play-unified-composer')), findsOneWidget);
+
+      await tester.pumpWidget(
+        _wrapApp(
+          Scaffold(
+            body: Center(
+              child: SizedBox(
+                width: 300,
+                height: 720,
+                child: PlayPage(
+                  gateway: gw,
+                  appDataDir: '/tmp/ygg-ultra-narrow-play',
+                  worldId: 'local-sanguo-1',
+                  settings: defaultAppSettings(),
+                  onSettingsUpdated: (_) {},
+                  themeMode: ThemeMode.light,
+                  onToggleTheme: () {},
+                  embeddedInIde: true,
+                  onHotReloadWorldbook: () {},
+                  onOpenWorldTreeTab: () {},
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('play-desktop-more-menu')), findsOneWidget);
 
       expect(
         errors,

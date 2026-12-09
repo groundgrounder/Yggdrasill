@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../bridge/ygg_bridge.dart';
@@ -9,7 +11,9 @@ import '../../theme/ygg_widgets.dart';
 import '../../widgets/desktop_title_bar.dart';
 import '../bootstrap/bootstrap_page.dart';
 
-/// 模型连接、双模型分离、阅读外观与引擎诊断设置页。
+enum _AutoSaveState { idle, saving, saved, failed }
+
+/// 模型连接、双模型分离、阅读外观与引擎诊断设置页（全部设置项边修改边自动保存）。
 class SettingsPage extends StatefulWidget {
   const SettingsPage({
     super.key,
@@ -33,6 +37,9 @@ class SettingsPage extends StatefulWidget {
 }
 
 class _SettingsPageState extends State<SettingsPage> {
+  static const Duration _saveDebounceDuration = Duration(milliseconds: 380);
+  static const Duration _modelsDebounceDuration = Duration(milliseconds: 520);
+
   late final TextEditingController _primaryUrlCtrl;
   late final TextEditingController _primaryKeyCtrl;
   late final TextEditingController _primaryModelCtrl;
@@ -48,12 +55,34 @@ class _SettingsPageState extends State<SettingsPage> {
   late double _lineHeight;
   late bool _separateBookkeeper;
   late String _responseMode;
+  String? _primaryReasoningEffort;
+  String? _keeperReasoningEffort;
+  late List<String> _primaryAvailableModels;
+  late List<String> _keeperAvailableModels;
 
   bool _obscurePrimaryKey = true;
   bool _obscureKeeperKey = true;
+  bool _advancedExpanded = false;
   bool _testingConnection = false;
-  bool _saving = false;
   LlmConnectionTestResult? _testResult;
+
+  bool _loadingPrimaryModels = false;
+  String? _primaryModelsError;
+  String _lastFetchedPrimarySignature = '';
+
+  bool _loadingKeeperModels = false;
+  String? _keeperModelsError;
+  String _lastFetchedKeeperSignature = '';
+
+  _AutoSaveState _autoSaveState = _AutoSaveState.idle;
+  bool _dirtyPendingSave = false;
+  bool _saveInFlight = false;
+  bool _saveAgainQueued = false;
+  bool _suppressTextCallbacks = false;
+
+  Timer? _saveDebounce;
+  Timer? _primaryModelsDebounce;
+  Timer? _keeperModelsDebounce;
 
   @override
   void initState() {
@@ -78,10 +107,59 @@ class _SettingsPageState extends State<SettingsPage> {
     _lineHeight = s.lineHeight.clamp(1.45, 2.1);
     _separateBookkeeper = s.separateBookkeeper;
     _responseMode = s.bookkeeperResponseMode;
+    _primaryReasoningEffort = _normalizeEffort(s.primaryModel.reasoningEffort);
+    _keeperReasoningEffort = _normalizeEffort(
+      s.bookkeeperModel.reasoningEffort,
+    );
+    _primaryAvailableModels = List<String>.from(s.primaryModel.availableModels);
+    _keeperAvailableModels = List<String>.from(
+      s.bookkeeperModel.availableModels,
+    );
+
+    _primaryUrlCtrl.addListener(_onPrimaryCredentialsChanged);
+    _primaryKeyCtrl.addListener(_onPrimaryCredentialsChanged);
+    _primaryModelCtrl.addListener(_onTextFieldChanged);
+    _tempCtrl.addListener(_onTextFieldChanged);
+    _maxTokensCtrl.addListener(_onTextFieldChanged);
+
+    _keeperUrlCtrl.addListener(_onKeeperCredentialsChanged);
+    _keeperKeyCtrl.addListener(_onKeeperCredentialsChanged);
+    _keeperModelCtrl.addListener(_onTextFieldChanged);
+
+    if (_primaryUrlCtrl.text.trim().isNotEmpty &&
+        _primaryKeyCtrl.text.trim().isNotEmpty &&
+        _primaryAvailableModels.isEmpty) {
+      unawaited(_fetchPrimaryModels(silent: true));
+    }
+    if (_separateBookkeeper &&
+        _keeperUrlCtrl.text.trim().isNotEmpty &&
+        _keeperKeyCtrl.text.trim().isNotEmpty &&
+        _keeperAvailableModels.isEmpty) {
+      unawaited(_fetchKeeperModels(silent: true));
+    }
   }
 
   @override
   void dispose() {
+    _primaryModelsDebounce?.cancel();
+    _keeperModelsDebounce?.cancel();
+    if ((_saveDebounce?.isActive ?? false) || _dirtyPendingSave) {
+      _saveDebounce?.cancel();
+      _dirtyPendingSave = false;
+      final snapshot = _buildSettings();
+      widget.onSettingsUpdated(snapshot);
+      unawaited(
+        widget.gateway
+            .storageSaveSettings(
+              appDataDir: widget.appDataDir,
+              settings: snapshot,
+            )
+            .catchError((_) {}),
+      );
+    } else {
+      _saveDebounce?.cancel();
+    }
+
     _primaryUrlCtrl.dispose();
     _primaryKeyCtrl.dispose();
     _primaryModelCtrl.dispose();
@@ -91,6 +169,53 @@ class _SettingsPageState extends State<SettingsPage> {
     _keeperKeyCtrl.dispose();
     _keeperModelCtrl.dispose();
     super.dispose();
+  }
+
+  String? _normalizeEffort(String? raw) {
+    final trimmed = raw?.trim().toLowerCase() ?? '';
+    if (trimmed == 'low' || trimmed == 'medium' || trimmed == 'high') {
+      return trimmed;
+    }
+    return null;
+  }
+
+  void _onTextFieldChanged() {
+    if (_suppressTextCallbacks) return;
+    _scheduleDebouncedSave();
+  }
+
+  void _onPrimaryCredentialsChanged() {
+    if (_suppressTextCallbacks) return;
+    _scheduleDebouncedSave();
+    final url = _primaryUrlCtrl.text.trim();
+    final key = _primaryKeyCtrl.text.trim();
+    _primaryModelsDebounce?.cancel();
+    if (url.isNotEmpty && key.isNotEmpty) {
+      final sig = '$url|$key';
+      if (sig != _lastFetchedPrimarySignature) {
+        _primaryModelsDebounce = Timer(_modelsDebounceDuration, () {
+          if (!mounted) return;
+          unawaited(_fetchPrimaryModels(silent: true));
+        });
+      }
+    }
+  }
+
+  void _onKeeperCredentialsChanged() {
+    if (_suppressTextCallbacks) return;
+    _scheduleDebouncedSave();
+    final url = _keeperUrlCtrl.text.trim();
+    final key = _keeperKeyCtrl.text.trim();
+    _keeperModelsDebounce?.cancel();
+    if (_separateBookkeeper && url.isNotEmpty && key.isNotEmpty) {
+      final sig = '$url|$key';
+      if (sig != _lastFetchedKeeperSignature) {
+        _keeperModelsDebounce = Timer(_modelsDebounceDuration, () {
+          if (!mounted) return;
+          unawaited(_fetchKeeperModels(silent: true));
+        });
+      }
+    }
   }
 
   AppSettings _buildSettings() {
@@ -106,6 +231,8 @@ class _SettingsPageState extends State<SettingsPage> {
         model: _primaryModelCtrl.text.trim(),
         temperature: temp,
         maxTokens: maxTok,
+        reasoningEffort: _primaryReasoningEffort,
+        availableModels: List<String>.unmodifiable(_primaryAvailableModels),
       ),
       separateBookkeeper: _separateBookkeeper,
       bookkeeperModel: ModelProfile(
@@ -114,15 +241,43 @@ class _SettingsPageState extends State<SettingsPage> {
         model: _keeperModelCtrl.text.trim(),
         temperature: 0.0,
         maxTokens: 1536,
+        reasoningEffort: _keeperReasoningEffort,
+        availableModels: List<String>.unmodifiable(_keeperAvailableModels),
       ),
       bookkeeperResponseMode: _responseMode,
       recentLocalProjects: widget.initialSettings.recentLocalProjects,
     );
   }
 
-  Future<void> _saveSettings() async {
-    if (_saving) return;
-    setState(() => _saving = true);
+  void _scheduleDebouncedSave() {
+    _dirtyPendingSave = true;
+    _saveDebounce?.cancel();
+    if (mounted && _autoSaveState != _AutoSaveState.saving) {
+      setState(() => _autoSaveState = _AutoSaveState.saving);
+    }
+    _saveDebounce = Timer(_saveDebounceDuration, () {
+      if (!mounted) return;
+      unawaited(_persistCurrentSettings());
+    });
+  }
+
+  void _saveSettingsImmediate() {
+    _saveDebounce?.cancel();
+    _dirtyPendingSave = true;
+    unawaited(_persistCurrentSettings());
+  }
+
+  Future<void> _persistCurrentSettings() async {
+    if (_saveInFlight) {
+      _saveAgainQueued = true;
+      return;
+    }
+    _saveInFlight = true;
+    _dirtyPendingSave = false;
+    if (mounted) {
+      setState(() => _autoSaveState = _AutoSaveState.saving);
+    }
+
     final next = _buildSettings();
     try {
       await widget.gateway.storageSaveSettings(
@@ -130,14 +285,104 @@ class _SettingsPageState extends State<SettingsPage> {
         settings: next,
       );
       widget.onSettingsUpdated(next);
-      if (!mounted) return;
-      final l10n = AppLocalizations.of(context)!;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(l10n.settingsSavedToast)),
-      );
+      if (mounted) {
+        setState(() => _autoSaveState = _AutoSaveState.saved);
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() => _autoSaveState = _AutoSaveState.failed);
+      }
     } finally {
-      if (mounted) setState(() => _saving = false);
+      _saveInFlight = false;
+      if (_saveAgainQueued) {
+        _saveAgainQueued = false;
+        if (mounted) {
+          unawaited(_persistCurrentSettings());
+        }
+      }
     }
+  }
+
+  Future<void> _fetchPrimaryModels({bool silent = false}) async {
+    final url = _primaryUrlCtrl.text.trim();
+    final key = _primaryKeyCtrl.text.trim();
+    if (url.isEmpty || _loadingPrimaryModels) return;
+    _lastFetchedPrimarySignature = '$url|$key';
+    setState(() {
+      _loadingPrimaryModels = true;
+      if (!silent) _primaryModelsError = null;
+    });
+    try {
+      final models = await widget.gateway.llmListModels(
+        endpointUrl: url,
+        apiKey: key,
+      );
+      if (!mounted) return;
+      setState(() {
+        _primaryAvailableModels = models;
+        _primaryModelsError = null;
+        _loadingPrimaryModels = false;
+      });
+      _saveSettingsImmediate();
+    } catch (err) {
+      if (!mounted) return;
+      setState(() {
+        _loadingPrimaryModels = false;
+        if (!silent) {
+          _primaryModelsError = err.toString();
+        }
+      });
+    }
+  }
+
+  Future<void> _fetchKeeperModels({bool silent = false}) async {
+    final url = _keeperUrlCtrl.text.trim();
+    final key = _keeperKeyCtrl.text.trim();
+    if (url.isEmpty || _loadingKeeperModels) return;
+    _lastFetchedKeeperSignature = '$url|$key';
+    setState(() {
+      _loadingKeeperModels = true;
+      if (!silent) _keeperModelsError = null;
+    });
+    try {
+      final models = await widget.gateway.llmListModels(
+        endpointUrl: url,
+        apiKey: key,
+      );
+      if (!mounted) return;
+      setState(() {
+        _keeperAvailableModels = models;
+        _keeperModelsError = null;
+        _loadingKeeperModels = false;
+      });
+      _saveSettingsImmediate();
+    } catch (err) {
+      if (!mounted) return;
+      setState(() {
+        _loadingKeeperModels = false;
+        if (!silent) {
+          _keeperModelsError = err.toString();
+        }
+      });
+    }
+  }
+
+  void _selectPrimaryModel(String model) {
+    _suppressTextCallbacks = true;
+    _primaryModelCtrl.text = model;
+    _primaryModelCtrl.selection = TextSelection.collapsed(offset: model.length);
+    _suppressTextCallbacks = false;
+    setState(() {});
+    _saveSettingsImmediate();
+  }
+
+  void _selectKeeperModel(String model) {
+    _suppressTextCallbacks = true;
+    _keeperModelCtrl.text = model;
+    _keeperModelCtrl.selection = TextSelection.collapsed(offset: model.length);
+    _suppressTextCallbacks = false;
+    setState(() {});
+    _saveSettingsImmediate();
   }
 
   Future<void> _runConnectionTest() async {
@@ -156,6 +401,181 @@ class _SettingsPageState extends State<SettingsPage> {
       _testingConnection = false;
       _testResult = res;
     });
+    if (res.ok && _primaryUrlCtrl.text.trim().isNotEmpty) {
+      unawaited(_fetchPrimaryModels(silent: true));
+    }
+  }
+
+  Widget _buildAutoSaveStatus(
+    BuildContext context,
+    AppLocalizations l10n,
+    YggThemeTokens tokens,
+  ) {
+    final String? label;
+    final Color color;
+    switch (_autoSaveState) {
+      case _AutoSaveState.idle:
+        return const SizedBox.shrink();
+      case _AutoSaveState.saving:
+        label = l10n.settingsAutoSavingStatus;
+        color = tokens.inkTertiary;
+        break;
+      case _AutoSaveState.saved:
+        label = l10n.settingsAutoSavedStatus;
+        color = tokens.inkTertiary;
+        break;
+      case _AutoSaveState.failed:
+        label = l10n.settingsAutoSaveFailedStatus;
+        color = tokens.semanticError;
+        break;
+    }
+    return Text(
+      label,
+      key: const Key('settings-autosave-status'),
+      style: Theme.of(context).textTheme.labelSmall?.copyWith(
+        color: color,
+        fontWeight: FontWeight.w500,
+      ),
+    );
+  }
+
+  Widget _buildInlineModelField({
+    required BuildContext context,
+    required AppLocalizations l10n,
+    required YggThemeTokens tokens,
+    required Key fieldKey,
+    required TextEditingController controller,
+    required String labelText,
+    String? hintText,
+    required List<String> availableModels,
+    required bool loading,
+    required bool canRefresh,
+    required VoidCallback onRefresh,
+    required ValueChanged<String> onSelected,
+    required Key dropdownKey,
+    required Key refreshKey,
+  }) {
+    final trimmedCurrent = controller.text.trim();
+    final options = <String>[
+      if (trimmedCurrent.isNotEmpty && !availableModels.contains(trimmedCurrent))
+        trimmedCurrent,
+      ...availableModels,
+    ];
+
+    return TextField(
+      key: fieldKey,
+      controller: controller,
+      decoration: InputDecoration(
+        labelText: labelText,
+        hintText: hintText,
+        isDense: true,
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 12,
+          vertical: 14,
+        ),
+        border: const OutlineInputBorder(),
+        suffixIconConstraints: const BoxConstraints(
+          minHeight: 36,
+          minWidth: 36,
+        ),
+        suffixIcon: Padding(
+          padding: const EdgeInsets.only(right: 4),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              if (availableModels.isNotEmpty)
+                PopupMenuButton<String>(
+                  key: dropdownKey,
+                  tooltip: l10n.settingsModelsSelectTooltip,
+                  padding: EdgeInsets.zero,
+                  color: tokens.surface,
+                  surfaceTintColor: Colors.transparent,
+                  elevation: 2,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(YggRadii.md),
+                    side: BorderSide(color: tokens.borderSubtle),
+                  ),
+                  onSelected: onSelected,
+                  itemBuilder: (BuildContext ctx) => options
+                      .map(
+                        (String id) => PopupMenuItem<String>(
+                          key: Key('settings-model-opt-$id'),
+                          value: id,
+                          height: 34,
+                          child: Row(
+                            children: <Widget>[
+                              SizedBox(
+                                width: 16,
+                                child: id == trimmedCurrent
+                                    ? Icon(
+                                        YggIcons.check,
+                                        size: 13.5,
+                                        color: tokens.accentPrimary,
+                                      )
+                                    : null,
+                              ),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Text(
+                                  id,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: Theme.of(context).textTheme.bodySmall
+                                      ?.copyWith(
+                                        fontSize: 12.5,
+                                        color: id == trimmedCurrent
+                                            ? tokens.accentPrimary
+                                            : tokens.inkPrimary,
+                                        fontWeight: id == trimmedCurrent
+                                            ? FontWeight.w600
+                                            : FontWeight.w400,
+                                      ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      )
+                      .toList(),
+                  child: SizedBox(
+                    width: 28,
+                    height: 28,
+                    child: Icon(
+                      YggIcons.chevronDown,
+                      size: 15,
+                      color: tokens.inkSecondary,
+                    ),
+                  ),
+                ),
+              if (loading)
+                SizedBox(
+                  width: 28,
+                  height: 28,
+                  child: Center(
+                    child: SizedBox(
+                      width: 13,
+                      height: 13,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 1.8,
+                        color: tokens.inkSecondary,
+                      ),
+                    ),
+                  ),
+                )
+              else
+                YggChromeIconButton(
+                  key: refreshKey,
+                  icon: YggIcons.refresh,
+                  tooltip: l10n.settingsModelsRefreshTooltip,
+                  size: 28,
+                  iconSize: 14,
+                  onPressed: canRefresh ? onRefresh : null,
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   @override
@@ -163,7 +583,8 @@ class _SettingsPageState extends State<SettingsPage> {
     final l10n = AppLocalizations.of(context)!;
     final tokens = context.yggTokens;
 
-    final isMac = Theme.of(context).platform == TargetPlatform.macOS;
+    final isDesktop = isDesktopTargetPlatform(context);
+    final statusWidget = _buildAutoSaveStatus(context, l10n, tokens);
     final bodyContent = SingleChildScrollView(
       padding: const EdgeInsets.all(YggSpacing.md),
       child: Center(
@@ -190,33 +611,31 @@ class _SettingsPageState extends State<SettingsPage> {
 
     return Scaffold(
       backgroundColor: tokens.canvas,
-      appBar: isMac
+      appBar: isDesktop
           ? null
           : AppBar(
               title: Text(l10n.settingsTitle),
               actions: <Widget>[
                 Padding(
                   padding: const EdgeInsets.only(right: YggSpacing.md),
-                  child: FilledButton(
-                    key: const Key('settings-save-button'),
-                    onPressed: _saving ? null : _saveSettings,
-                    child: Text(l10n.commonSave),
-                  ),
+                  child: Center(child: statusWidget),
                 ),
               ],
             ),
-      body: isMac
+      body: isDesktop
           ? Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
                 DesktopTitleBar(
+                  barKey: const Key('settings-desktop-titlebar'),
                   leading: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: <Widget>[
                       if (Navigator.of(context).canPop()) ...<Widget>[
                         YggChromeIconButton(
+                          key: const Key('settings-back-button'),
                           icon: YggIcons.chevronLeft,
-                          tooltip: l10n.commonCancel,
+                          tooltip: l10n.commonBack,
                           onPressed: () => Navigator.of(context).maybePop(),
                         ),
                         const SizedBox(width: 4),
@@ -229,21 +648,9 @@ class _SettingsPageState extends State<SettingsPage> {
                       ),
                     ],
                   ),
-                  trailing: FilledButton(
-                    key: const Key('settings-save-button'),
-                    style: FilledButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 5,
-                      ),
-                      minimumSize: Size.zero,
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    ),
-                    onPressed: _saving ? null : _saveSettings,
-                    child: Text(
-                      l10n.commonSave,
-                      style: const TextStyle(fontSize: 12),
-                    ),
+                  trailing: Padding(
+                    padding: const EdgeInsets.only(right: 4),
+                    child: statusWidget,
                   ),
                 ),
                 Expanded(child: bodyContent),
@@ -328,15 +735,94 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
           ),
           const SizedBox(height: YggSpacing.md),
-          TextField(
-            key: const Key('settings-primary-model'),
-            controller: _primaryModelCtrl,
-            decoration: InputDecoration(
-              labelText: l10n.settingsFieldModel,
-              hintText: l10n.settingsFieldModelHint,
-              border: const OutlineInputBorder(),
-            ),
+          LayoutBuilder(
+            builder: (BuildContext ctx, BoxConstraints box) {
+              final narrow = box.maxWidth < 520;
+              final modelField = _buildInlineModelField(
+                context: context,
+                l10n: l10n,
+                tokens: tokens,
+                fieldKey: const Key('settings-primary-model'),
+                controller: _primaryModelCtrl,
+                labelText: l10n.settingsFieldModel,
+                hintText: l10n.settingsFieldModelHint,
+                availableModels: _primaryAvailableModels,
+                loading: _loadingPrimaryModels,
+                canRefresh: _primaryUrlCtrl.text.trim().isNotEmpty,
+                onRefresh: () => unawaited(_fetchPrimaryModels(silent: false)),
+                onSelected: _selectPrimaryModel,
+                dropdownKey: const Key('settings-primary-model-dropdown'),
+                refreshKey: const Key('settings-primary-models-refresh'),
+              );
+              final effortDropdown = YggCompactDropdown<String>(
+                key: const Key('settings-reasoning-effort-control'),
+                value: _primaryReasoningEffort ?? '',
+                prefixLabel: l10n.settingsReasoningEffortPrefix,
+                tooltip: l10n.settingsReasoningEffortLabel,
+                height: narrow ? 38 : 48,
+                maxWidth: 168,
+                onSelected: (String next) {
+                  setState(() {
+                    _primaryReasoningEffort = next.isEmpty ? null : next;
+                  });
+                  _saveSettingsImmediate();
+                },
+                options: <YggDropdownOption<String>>[
+                  YggDropdownOption<String>(
+                    value: '',
+                    label: l10n.reasoningEffortDefault,
+                    itemKey: const Key('settings-effort-default'),
+                  ),
+                  YggDropdownOption<String>(
+                    value: 'low',
+                    label: l10n.reasoningEffortLow,
+                    itemKey: const Key('settings-effort-low'),
+                  ),
+                  YggDropdownOption<String>(
+                    value: 'medium',
+                    label: l10n.reasoningEffortMedium,
+                    itemKey: const Key('settings-effort-medium'),
+                  ),
+                  YggDropdownOption<String>(
+                    value: 'high',
+                    label: l10n.reasoningEffortHigh,
+                    itemKey: const Key('settings-effort-high'),
+                  ),
+                ],
+              );
+
+              if (narrow) {
+                return Wrap(
+                  spacing: YggSpacing.sm,
+                  runSpacing: YggSpacing.sm,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: <Widget>[
+                    SizedBox(width: box.maxWidth, child: modelField),
+                    effortDropdown,
+                  ],
+                );
+              }
+              return Row(
+                key: const Key('settings-primary-model-effort-row'),
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: <Widget>[
+                  Expanded(child: modelField),
+                  const SizedBox(width: YggSpacing.sm + 2),
+                  effortDropdown,
+                ],
+              );
+            },
           ),
+          if (_primaryModelsError != null &&
+              _primaryModelsError!.trim().isNotEmpty) ...<Widget>[
+            const SizedBox(height: 6),
+            Text(
+              l10n.settingsModelsFetchFailed(_primaryModelsError!),
+              style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                color: tokens.semanticError,
+              ),
+            ),
+          ],
           if (_testResult != null) ...<Widget>[
             const SizedBox(height: YggSpacing.md),
             Container(
@@ -388,6 +874,17 @@ class _SettingsPageState extends State<SettingsPage> {
         child: ExpansionTile(
           key: const Key('settings-advanced-tile'),
           initiallyExpanded: false,
+          onExpansionChanged: (bool expanded) =>
+              setState(() => _advancedExpanded = expanded),
+          trailing: AnimatedRotation(
+            turns: _advancedExpanded ? 0.5 : 0.0,
+            duration: const Duration(milliseconds: 160),
+            child: Icon(
+              YggIcons.chevronDown,
+              size: 16,
+              color: tokens.inkSecondary,
+            ),
+          ),
           tilePadding: const EdgeInsets.symmetric(
             horizontal: YggSpacing.lg,
             vertical: YggSpacing.xs,
@@ -425,6 +922,13 @@ class _SettingsPageState extends State<SettingsPage> {
               ),
               onChanged: (bool value) {
                 setState(() => _separateBookkeeper = value);
+                _saveSettingsImmediate();
+                if (value &&
+                    _keeperUrlCtrl.text.trim().isNotEmpty &&
+                    _keeperKeyCtrl.text.trim().isNotEmpty &&
+                    _keeperAvailableModels.isEmpty) {
+                  unawaited(_fetchKeeperModels(silent: true));
+                }
               },
             ),
             if (_separateBookkeeper) ...<Widget>[
@@ -457,14 +961,31 @@ class _SettingsPageState extends State<SettingsPage> {
                 ),
               ),
               const SizedBox(height: YggSpacing.sm + 4),
-              TextField(
-                key: const Key('settings-keeper-model'),
+              _buildInlineModelField(
+                context: context,
+                l10n: l10n,
+                tokens: tokens,
+                fieldKey: const Key('settings-keeper-model'),
                 controller: _keeperModelCtrl,
-                decoration: InputDecoration(
-                  labelText: l10n.settingsBookkeeperModel,
-                  border: const OutlineInputBorder(),
-                ),
+                labelText: l10n.settingsBookkeeperModel,
+                availableModels: _keeperAvailableModels,
+                loading: _loadingKeeperModels,
+                canRefresh: _keeperUrlCtrl.text.trim().isNotEmpty,
+                onRefresh: () => unawaited(_fetchKeeperModels(silent: false)),
+                onSelected: _selectKeeperModel,
+                dropdownKey: const Key('settings-keeper-model-dropdown'),
+                refreshKey: const Key('settings-keeper-models-refresh'),
               ),
+              if (_keeperModelsError != null &&
+                  _keeperModelsError!.trim().isNotEmpty) ...<Widget>[
+                const SizedBox(height: 6),
+                Text(
+                  l10n.settingsModelsFetchFailed(_keeperModelsError!),
+                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                    color: tokens.semanticError,
+                  ),
+                ),
+              ],
             ],
             const SizedBox(height: YggSpacing.md),
             Align(
@@ -478,7 +999,10 @@ class _SettingsPageState extends State<SettingsPage> {
             RadioGroup<String>(
               groupValue: _responseMode,
               onChanged: (String? value) {
-                if (value != null) setState(() => _responseMode = value);
+                if (value != null) {
+                  setState(() => _responseMode = value);
+                  _saveSettingsImmediate();
+                }
               },
               child: Column(
                 children: <Widget>[
@@ -560,7 +1084,7 @@ class _SettingsPageState extends State<SettingsPage> {
             value: _themeModeValue,
             onChanged: (String next) {
               setState(() => _themeModeValue = next);
-              widget.onSettingsUpdated(_buildSettings());
+              _saveSettingsImmediate();
             },
             options: <YggSegmentedOption<String>>[
               YggSegmentedOption<String>(
@@ -589,7 +1113,7 @@ class _SettingsPageState extends State<SettingsPage> {
             divisions: 18,
             onChanged: (double v) {
               setState(() => _fontSize = v);
-              widget.onSettingsUpdated(_buildSettings());
+              _saveSettingsImmediate();
             },
           ),
           Text(
@@ -603,7 +1127,7 @@ class _SettingsPageState extends State<SettingsPage> {
             divisions: 13,
             onChanged: (double v) {
               setState(() => _lineHeight = v);
-              widget.onSettingsUpdated(_buildSettings());
+              _saveSettingsImmediate();
             },
           ),
           const SizedBox(height: YggSpacing.sm),

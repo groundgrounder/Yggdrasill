@@ -27,6 +27,7 @@ class _InMemoryNovelGateway with IdeGatewayStubMixin implements YggEngineGateway
               model: 'writer-pro',
               temperature: 0.7,
               maxTokens: 1024,
+              availableModels: <String>[],
             ),
             separateBookkeeper: true,
             bookkeeperModel: ModelProfile(
@@ -35,6 +36,7 @@ class _InMemoryNovelGateway with IdeGatewayStubMixin implements YggEngineGateway
               model: 'checker-lite',
               temperature: 0.0,
               maxTokens: 1024,
+              availableModels: <String>[],
             ),
             bookkeeperResponseMode: 'prompt_json',
             recentLocalProjects: <RecentLocalProject>[],
@@ -628,8 +630,98 @@ class _InMemoryNovelGateway with IdeGatewayStubMixin implements YggEngineGateway
   }
 
   @override
+  Future<String> novelPrepareSyncPrompt({
+    required String appDataDir,
+    required String worldId,
+    required String chapterId,
+  }) async {
+    actions.add('sync_prompt:$chapterId');
+    return jsonEncode(<String, Object?>{
+      'ok': true,
+      'chapterPath': chapterId,
+      'messages': <Map<String, String>>[
+        <String, String>{'role': 'system', 'content': '章末记账系统提示'},
+        <String, String>{'role': 'user', 'content': '请提炼世界书变更'},
+      ],
+      'schema': <String, Object?>{'type': 'object'},
+    });
+  }
+
+  @override
+  Future<String> novelApplySyncProposal({
+    required String appDataDir,
+    required String worldId,
+    required String chapterId,
+    required String proposalJson,
+    required bool dryRun,
+  }) async {
+    actions.add('sync_apply:$chapterId:${dryRun ? "dry" : "write"}');
+    if (!dryRun) {
+      for (final ch in chapters) {
+        if (ch['id'] == chapterId) {
+          ch['accounted'] = true;
+        }
+      }
+    }
+    return jsonEncode(<String, Object?>{
+      'ok': true,
+      'dryRun': dryRun,
+      'applied': <String, Object?>{
+        'newRoles': <String>['张飞'],
+        'newEntries': <Map<String, String>>[
+          <String, String>{'library': '地点', 'id': '望柳茶肆'},
+        ],
+        'dynamicEvents': const <Object>[],
+        'confirmEvents': const <Object>[],
+      },
+      'writtenFiles': <String, String>{
+        '世界书/地点/涿县/望柳茶肆.txt': '地点ID: 望柳茶肆\n',
+      },
+      'deletedFiles': const <String>[],
+      'movedFiles': const <Object>[],
+      'checkSummary': <String, int>{'错误': 0},
+    });
+  }
+
+  @override
+  Future<String> novelStartPlayFromChapter({
+    required String appDataDir,
+    required String worldId,
+    required String chapterId,
+    String? saveName,
+  }) async {
+    actions.add('start_play:$chapterId:${saveName ?? ""}');
+    return jsonEncode(<String, Object?>{
+      'ok': true,
+      'save_id': 'save-from-$chapterId',
+      'save_name': (saveName != null && saveName.isNotEmpty)
+          ? saveName
+          : '试戏 · 第一章',
+      'chapter_path': chapterId,
+      'seed': <String, Object?>{
+        'time': '中平001年04月02日',
+        'worldline': '正史线',
+        'roleplay': '刘备',
+      },
+    });
+  }
+
+  @override
   Stream<LlmStreamEvent> llmStreamChat(LlmStreamRequest request) async* {
-    if (request.requestId.startsWith('novel-check-')) {
+    if (request.requestId.startsWith('novel-sync-')) {
+      yield LlmStreamEvent(
+        requestId: request.requestId,
+        kind: LlmStreamEventKind.delta,
+        delta: jsonEncode(<String, Object?>{
+          'newRoles': const <Object>[],
+          'newEntries': <Map<String, Object?>>[
+            <String, Object?>{'库名': '地点', 'id': '望柳茶肆'},
+          ],
+          'dynamicEvents': const <Object>[],
+          'confirmEvents': const <Object>[],
+        }),
+      );
+    } else if (request.requestId.startsWith('novel-check-')) {
       yield LlmStreamEvent(
         requestId: request.requestId,
         kind: LlmStreamEventKind.delta,
@@ -1084,6 +1176,35 @@ void main() {
         expect(find.byKey(const Key('novel-export-format-txt')), findsOneWidget);
         await tester.tap(find.text('取消'));
         await tester.pumpAndSettle();
+
+        // 9. 同步设定预览与确认回写世界书 → 更新章节「已同步」状态标记
+        await tester.tap(find.byKey(const Key('novel-tool-sync')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('novel-sync-sheet')), findsOneWidget);
+        expect(find.text('同步设定'), findsWidgets);
+        expect(find.text('世界书校验 0 错'), findsOneWidget);
+        expect(find.text('地点：望柳茶肆'), findsOneWidget);
+        expect(find.text('世界书/地点/涿县/望柳茶肆.txt'), findsOneWidget);
+
+        await tester.tap(find.byKey(const Key('novel-sync-apply-button')));
+        await tester.pumpAndSettle();
+        expect(gw.actions, contains('sync_apply:chap-2:dry'));
+        expect(gw.actions, contains('sync_apply:chap-2:write'));
+        expect(find.byKey(const Key('novel-accounted-badge')), findsOneWidget);
+        expect(find.text('已同步'), findsOneWidget);
+
+        // 10. 从本章游玩 → 创建锚定存档并切入游玩态
+        await tester.tap(find.byKey(const Key('novel-tool-play-from-chapter')));
+        await tester.pumpAndSettle();
+        expect(find.text('从本章开始游玩'), findsOneWidget);
+        await tester.enterText(
+          find.byKey(const Key('novel-start-play-name-field')),
+          '榜前游玩线',
+        );
+        await tester.tap(find.byKey(const Key('novel-start-play-confirm-button')));
+        await tester.pumpAndSettle();
+        expect(gw.actions, contains('start_play:chap-2:榜前游玩线'));
+        expect(find.byKey(const Key('play-input-field')), findsOneWidget);
       },
     );
   });

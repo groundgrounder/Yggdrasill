@@ -10,9 +10,10 @@ use tokio::net::TcpListener;
 
 use ygg_rust_core::engine;
 use ygg_rust_core::llm::{
-    cancel_request, stream_chat_completion, LlmMessage, LlmResponseMode, LlmStreamEvent,
-    LlmStreamEventKind, LlmStreamRequest,
+    cancel_request, list_models, normalize_models_endpoint, stream_chat_completion, LlmMessage,
+    LlmResponseMode, LlmStreamEvent, LlmStreamEventKind, LlmStreamRequest,
 };
+use ygg_rust_core::storage;
 
 fn repo_root() -> PathBuf {
     // CARGO_MANIFEST_DIR = <repo>/client/rust
@@ -359,6 +360,7 @@ async fn test_llm_sse_streaming_and_split_chunks() {
         }],
         temperature: Some(0.7),
         max_tokens: Some(128),
+        reasoning_effort: None,
         response_mode: LlmResponseMode::Text,
         json_schema_name: None,
         json_schema_json: None,
@@ -440,6 +442,7 @@ async fn test_llm_prompt_json_vs_json_schema_bodies() {
         messages: base_messages.clone(),
         temperature: Some(0.0),
         max_tokens: None,
+        reasoning_effort: None,
         response_mode: LlmResponseMode::JsonSchema,
         json_schema_name: Some("bookkeeper".to_string()),
         json_schema_json: Some(schema.clone()),
@@ -457,6 +460,7 @@ async fn test_llm_prompt_json_vs_json_schema_bodies() {
         messages: base_messages,
         temperature: Some(0.0),
         max_tokens: None,
+        reasoning_effort: None,
         response_mode: LlmResponseMode::PromptJson,
         json_schema_name: Some("bookkeeper".to_string()),
         json_schema_json: Some(schema),
@@ -526,6 +530,7 @@ async fn test_llm_non_2xx_error_propagation() {
         }],
         temperature: None,
         max_tokens: None,
+        reasoning_effort: None,
         response_mode: LlmResponseMode::Text,
         json_schema_name: None,
         json_schema_json: None,
@@ -583,6 +588,7 @@ async fn test_llm_mid_stream_cancellation() {
         }],
         temperature: None,
         max_tokens: None,
+        reasoning_effort: None,
         response_mode: LlmResponseMode::Text,
         json_schema_name: None,
         json_schema_json: None,
@@ -615,4 +621,231 @@ async fn test_llm_mid_stream_cancellation() {
         events.last().map(|e| e.kind),
         Some(LlmStreamEventKind::Cancelled)
     );
+}
+
+#[tokio::test]
+async fn test_llm_list_models_normalization_dedup_and_redaction() {
+    assert_eq!(
+        normalize_models_endpoint("https://api.example.com/v1"),
+        "https://api.example.com/v1/models"
+    );
+    assert_eq!(
+        normalize_models_endpoint("https://api.example.com/v1/"),
+        "https://api.example.com/v1/models"
+    );
+    assert_eq!(
+        normalize_models_endpoint("https://api.example.com/v1/chat/completions"),
+        "https://api.example.com/v1/models"
+    );
+    assert_eq!(
+        normalize_models_endpoint("https://api.example.com/v1/models"),
+        "https://api.example.com/v1/models"
+    );
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let seen_paths: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let seen_paths_srv = Arc::clone(&seen_paths);
+    let secret = "sk-models-secret-token-xyz";
+    let secret_srv = secret.to_string();
+
+    let server = tokio::spawn(async move {
+        for idx in 0..3 {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut buf = [0u8; 4096];
+            let n = socket.read(&mut buf).await.unwrap();
+            let req_text = String::from_utf8_lossy(&buf[..n]).to_string();
+            let first_line = req_text.lines().next().unwrap_or_default().to_string();
+            seen_paths_srv.lock().unwrap().push(first_line);
+
+            if idx < 2 {
+                assert!(
+                    req_text.contains(&format!("Bearer {secret_srv}")),
+                    "应携带 Authorization Bearer 头：{req_text}"
+                );
+                let payload = json!({
+                    "object": "list",
+                    "data": [
+                        { "id": "gpt-4o-mini" },
+                        { "id": "deepseek-reasoner" },
+                        { "id": "" },
+                        { "id": "  " },
+                        { "id": "gpt-4o-mini" },
+                        { "id": "claude-3-7-sonnet" }
+                    ]
+                })
+                .to_string();
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    payload.len(),
+                    payload
+                );
+                socket.write_all(resp.as_bytes()).await.unwrap();
+            } else {
+                let payload = format!(
+                    "{{\"error\":{{\"message\":\"invalid api key {secret_srv} rejected\"}}}}"
+                );
+                let resp = format!(
+                    "HTTP/1.1 401 Unauthorized\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    payload.len(),
+                    payload
+                );
+                socket.write_all(resp.as_bytes()).await.unwrap();
+            }
+            socket.flush().await.unwrap();
+        }
+    });
+
+    // 1. /v1 基地址归一
+    let models_a = list_models(&format!("http://{addr}/v1"), secret)
+        .await
+        .expect("/v1 读取模型列表应成功");
+    assert_eq!(
+        models_a,
+        vec![
+            "claude-3-7-sonnet".to_string(),
+            "deepseek-reasoner".to_string(),
+            "gpt-4o-mini".to_string(),
+        ]
+    );
+
+    // 2. /v1/chat/completions 归一
+    let models_b = list_models(&format!("http://{addr}/v1/chat/completions"), secret)
+        .await
+        .expect("/v1/chat/completions 读取模型列表应成功");
+    assert_eq!(models_b, models_a);
+
+    // 3. HTTP 错误必须严格脱敏 api_key
+    let err = list_models(&format!("http://{addr}/v1"), secret)
+        .await
+        .expect_err("HTTP 401 应返回错误");
+    assert!(err.contains("401"), "错误应含状态码：{err}");
+    assert!(!err.contains(secret), "模型列表错误严禁泄露 API Key：{err}");
+    assert!(err.contains("<redacted>"), "错误应脱敏为 <redacted>：{err}");
+
+    server.await.unwrap();
+    let paths = seen_paths.lock().unwrap();
+    assert_eq!(paths.len(), 3);
+    for line in paths.iter() {
+        assert!(
+            line.starts_with("GET /v1/models "),
+            "请求路径应归一为 GET /v1/models：{line}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn test_llm_reasoning_effort_injection_and_omission() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let captured: Arc<Mutex<Vec<Value>>> = Arc::new(Mutex::new(Vec::new()));
+    let captured_srv = Arc::clone(&captured);
+
+    let server = tokio::spawn(async move {
+        for _ in 0..3 {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let body_text = read_http_request_body(&mut socket).await;
+            let parsed: Value = serde_json::from_str(&body_text).unwrap();
+            captured_srv.lock().unwrap().push(parsed);
+
+            let resp = concat!(
+                "HTTP/1.1 200 OK\r\n",
+                "Content-Type: text/event-stream\r\n",
+                "Connection: close\r\n\r\n",
+                "data: {\"choices\":[{\"delta\":{\"content\":\"OK\"},\"finish_reason\":\"stop\"}]}\n\n",
+                "data: [DONE]\n\n"
+            );
+            socket.write_all(resp.as_bytes()).await.unwrap();
+            socket.flush().await.unwrap();
+        }
+    });
+
+    for (idx, effort) in [Some("high".to_string()), None, Some("default".to_string())]
+        .into_iter()
+        .enumerate()
+    {
+        let req = LlmStreamRequest {
+            request_id: format!("req-effort-{idx}"),
+            endpoint_url: format!("http://{addr}/v1"),
+            api_key: String::new(),
+            model: "o3-mini".to_string(),
+            messages: vec![LlmMessage {
+                role: "user".to_string(),
+                content: "hi".to_string(),
+            }],
+            temperature: None,
+            max_tokens: Some(64),
+            reasoning_effort: effort,
+            response_mode: LlmResponseMode::Text,
+            json_schema_name: None,
+            json_schema_json: None,
+            extra_headers: vec![],
+        };
+        stream_chat_completion(req, |_| Ok(()))
+            .await
+            .expect("请求应成功");
+    }
+
+    server.await.unwrap();
+    let bodies = captured.lock().unwrap();
+    assert_eq!(bodies.len(), 3);
+    assert_eq!(bodies[0]["reasoning_effort"], "high");
+    assert!(
+        bodies[1].get("reasoning_effort").is_none(),
+        "None 时不得注入 reasoning_effort：{}",
+        bodies[1]
+    );
+    assert!(
+        bodies[2].get("reasoning_effort").is_none(),
+        "default 时不得注入 reasoning_effort：{}",
+        bodies[2]
+    );
+}
+
+#[test]
+fn test_legacy_settings_json_loads_without_new_model_profile_fields() {
+    let tmp_dir = std::env::temp_dir().join(format!(
+        "ygg-legacy-settings-{}",
+        storage::generate_id("test")
+    ));
+    fs::create_dir_all(&tmp_dir).unwrap();
+    let legacy_json = json!({
+        "theme_mode": "dark",
+        "font_size": 17.0,
+        "line_height": 1.8,
+        "primary_model": {
+            "base_url": "https://api.example.com/v1",
+            "api_key": "sk-legacy-secret",
+            "model": "gpt-4o",
+            "temperature": 0.7,
+            "max_tokens": 2048
+        },
+        "separate_bookkeeper": false,
+        "bookkeeper_model": {
+            "base_url": "",
+            "api_key": "",
+            "model": "",
+            "temperature": 0.0,
+            "max_tokens": 1536
+        },
+        "bookkeeper_response_mode": "prompt_json"
+    });
+    fs::write(
+        tmp_dir.join("settings.json"),
+        serde_json::to_string_pretty(&legacy_json).unwrap(),
+    )
+    .unwrap();
+
+    let loaded = storage::load_settings(tmp_dir.to_str().unwrap())
+        .expect("旧版 settings.json 应向后兼容加载");
+    assert_eq!(loaded.theme_mode, "dark");
+    assert_eq!(loaded.primary_model.model, "gpt-4o");
+    assert_eq!(loaded.primary_model.reasoning_effort, None);
+    assert!(loaded.primary_model.available_models.is_empty());
+
+    let dbg = format!("{:?}", loaded.primary_model);
+    assert!(!dbg.contains("sk-legacy-secret"));
+    assert!(dbg.contains("<redacted>"));
+
+    let _ = fs::remove_dir_all(&tmp_dir);
 }

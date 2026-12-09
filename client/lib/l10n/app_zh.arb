@@ -86,6 +86,7 @@
       }
     }
   },
+  "commonBack": "返回",
   "commonCancel": "取消",
   "commonConfirm": "确认",
   "commonSave": "保存",
@@ -177,15 +178,33 @@
   "libraryNewTitleRequired": "请填写作品名称或开场设定",
   "libraryImportDialogTitle": "选择要导入的文件",
   "settingsTitle": "设置",
-  "settingsSavedToast": "设置已保存",
+  "settingsAutoSavingStatus": "保存中…",
+  "settingsAutoSavedStatus": "已自动保存",
+  "settingsAutoSaveFailedStatus": "自动保存失败",
   "settingsSectionPrimary": "主力模型",
-  "settingsSectionPrimaryLead": "填写以下 3 项即可使用；未开启独立记账时默认复用主力模型。",
+  "settingsSectionPrimaryLead": "填写以下 3 项即可使用；未开启独立后台模型时默认复用主力模型。",
   "settingsFieldBaseUrl": "API Base URL",
   "settingsFieldBaseUrlHint": "https://api.openai.com/v1",
   "settingsFieldApiKey": "API Key",
   "settingsFieldApiKeyHint": "仅保存在本机设置文件中，不写入日志",
   "settingsFieldModel": "模型名称",
   "settingsFieldModelHint": "例如：gpt-4o, deepseek-chat, gemini-2.5-pro",
+  "settingsModelsRefreshTooltip": "刷新可用模型列表",
+  "settingsModelsSelectTooltip": "选择可用模型",
+  "settingsModelsFetchFailed": "读取模型列表失败：{detail}",
+  "@settingsModelsFetchFailed": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsReasoningEffortLabel": "思考档位",
+  "settingsReasoningEffortPrefix": "思考档位：",
+  "reasoningEffortDefault": "默认",
+  "reasoningEffortLow": "低",
+  "reasoningEffortMedium": "中",
+  "reasoningEffortHigh": "高",
   "settingsTestConnection": "测试连接",
   "settingsTestingConnection": "正在测试…",
   "settingsTestPassed": "连接成功（{ms} 毫秒）：{preview}",
@@ -208,13 +227,13 @@
     }
   },
   "settingsSectionAdvanced": "进阶设置",
-  "settingsSectionAdvancedLead": "设置独立记账模型、应答格式与采样参数。",
-  "settingsSeparateBookkeeper": "使用独立记账模型",
-  "settingsSeparateBookkeeperDesc": "后台记账不携带聊天历史，可单独指定轻量模型。",
-  "settingsBookkeeperBaseUrl": "记账模型 API Base URL",
-  "settingsBookkeeperApiKey": "记账模型 API Key",
-  "settingsBookkeeperModel": "记账模型名称",
-  "settingsResponseModeLabel": "记账应答格式",
+  "settingsSectionAdvancedLead": "设置独立后台模型、应答格式与采样参数。",
+  "settingsSeparateBookkeeper": "使用独立后台模型",
+  "settingsSeparateBookkeeperDesc": "后台状态同步与轻量任务不携带聊天历史，可单独指定轻量模型。",
+  "settingsBookkeeperBaseUrl": "后台模型 API Base URL",
+  "settingsBookkeeperApiKey": "后台模型 API Key",
+  "settingsBookkeeperModel": "后台模型名称",
+  "settingsResponseModeLabel": "后台模型应答格式",
   "settingsResponseModePromptJson": "提示词要求 JSON（推荐）",
   "settingsResponseModeJsonSchema": "结构化输出 json_schema",
   "settingsTemperatureLabel": "叙事温度（Temperature）",
@@ -259,7 +278,7 @@
     }
   },
   "playStreamingStatus": "正在续写叙事…",
-  "playBookkeepingStatus": "后台记账中…",
+  "playBookkeepingStatus": "正在同步状态…",
   "playStopGeneration": "停止生成",
   "playInputHint": "写下你的行动…",
   "playSendTooltip": "发送行动",
@@ -277,7 +296,7 @@
   "playModelNotConfiguredTitle": "尚未配置模型连接",
   "playModelNotConfiguredBody": "可以浏览开场白、当前状态与世界设定；如需开始互动叙事，请先填写 API 地址、密钥与模型名称。",
   "playGoConfigureModel": "去配置模型",
-  "playBookkeeperWarningPrefix": "叙事已保留，后台记账提示：",
+  "playBookkeeperWarningPrefix": "正文已保留，状态同步提示：",
   "playSavesSheetTitle": "存档管理",
   "playSavesCreateAction": "新建存档",
   "playSavesCreateHint": "存档名称（例如：分支二）",
@@ -310,18 +329,18 @@
   "growthEditFieldSummary": "说明",
   "stateDrawerTitle": "当前状态",
   "stateDrawerReadonlyBadge": "只读",
-  "stateSectionAnchor": "时空锚点",
+  "stateSectionAnchor": "当前时空",
   "stateLabelWorldline": "世界线",
   "stateLabelWorldlineDefault": "初始故事线",
   "stateLabelTime": "当前时间",
   "stateLabelLocation": "当前位置",
-  "stateSectionPresent": "出场人物",
+  "stateSectionPresent": "出场角色",
   "statePresentTag": "在场",
   "stateAppearedTag": "已出场",
   "statePlayerTag": "玩家",
-  "stateSectionVariables": "状态变量",
-  "stateSectionHooks": "当前伏笔",
-  "stateSectionReceipts": "近期事件记录",
+  "stateSectionVariables": "本局变量",
+  "stateSectionHooks": "活跃伏笔",
+  "stateSectionReceipts": "近期记录",
   "viewerReadonlyBadge": "只读",
   "viewerTabTree": "事件树",
   "viewerTabCharacters": "角色档案",
@@ -404,12 +423,12 @@
   },
   "worldModePlay": "游玩",
   "worldModeNovel": "写作",
-  "novelTitleFallback": "小说写作",
+  "novelTitleFallback": "写作",
   "novelDrawerTooltip": "目录",
   "novelModeEdit": "编辑",
   "novelModePreview": "阅读",
   "novelEmptyTitle": "暂无章节",
-  "novelEmptyBody": "稿件独立存放在作品内的「小说/」文件夹中，不影响世界书校验与角色卡导出。",
+  "novelEmptyBody": "稿件独立存放在作品内的正文目录中，不影响世界书校验与角色卡导出。",
   "novelCreateFirstChapter": "新建第一章",
   "novelChapterTitleHint": "输入章节标题…",
   "novelBodyHint": "开始写作，支持 Markdown 格式。",
@@ -449,6 +468,7 @@
     }
   },
   "novelToolPovContinue": "按视角续写",
+  "novelToolContinueShort": "续写",
   "novelToolConsistency": "防吃书",
   "novelToolWorldRef": "世界参考",
   "novelToolExport": "导出",
@@ -480,7 +500,7 @@
   "novelDialogChapterTitleLabel": "章节标题",
   "novelDialogChapterTitleHint": "例如：第一章 涿县榜文",
   "novelDialogDeleteChapterTitle": "删除章节？",
-  "novelDialogDeleteChapterBody": "将从「小说/」永久移除《{title}》及其正文文件，不影响世界书本体。",
+  "novelDialogDeleteChapterBody": "将从正文目录永久移除《{title}》及其正文文件，不影响世界书本体。",
   "@novelDialogDeleteChapterBody": {
     "placeholders": {
       "title": {
@@ -507,7 +527,7 @@
   },
   "novelDialogBookMetaTitle": "书目设置",
   "novelDialogBookTitleLabel": "书名",
-  "novelDialogAuthorNoteLabel": "作者注（导出小说时附于卷首）",
+  "novelDialogAuthorNoteLabel": "作者注（导出书稿时附于卷首）",
   "novelDialogDefaultStyleLabel": "默认写作风格指引",
   "novelAnchorSheetTitle": "章节设定",
   "novelAnchorFieldWorldline": "绑定世界线",
@@ -592,7 +612,7 @@
       }
     }
   },
-  "novelExportDialogTitle": "导出小说",
+  "novelExportDialogTitle": "导出书稿",
   "novelExportScopeLabel": "导出范围",
   "novelExportScopeAll": "全部故事线",
   "novelExportScopeCurrentChapter": "仅当前章",
@@ -647,7 +667,7 @@
   "ideExplorerSectionWorldbook": "世界书",
   "ideExplorerSectionFace": "卡面设置",
   "ideExplorerSectionAppearance": "外观主题",
-  "ideExplorerSectionNovel": "小说稿件",
+  "ideExplorerSectionNovel": "写作稿件",
   "ideExplorerEmptyFilter": "未找到匹配的文件",
   "ideExplorerMenuNewHere": "新建设定",
   "ideExplorerMenuRename": "重命名",
@@ -1015,7 +1035,7 @@
   "ideVisCtxPresentGroups": "在场角色组",
   "ideVisCtxInputLabel": "模拟玩家输入",
   "ideVisCtxInputHint": "输入一段对话或行动以触发关键词与角色提及…",
-  "ideVisCtxBookkeeping": "包含后台记账指令",
+  "ideVisCtxBookkeeping": "包含状态同步指令",
   "ideVisCtxRun": "更新预览",
   "ideVisCtxTotalChars": "总字符数：{count}",
   "@ideVisCtxTotalChars": {
@@ -1082,11 +1102,15 @@
   "ideSwitchProjectOpenFolder": "打开目录…",
   "idePlayHotReloadShort": "重新加载世界书",
   "ideVisRelDenseLabelsHint": "连线较多，可放大画布或悬停列表查看关系名称。",
-  "wbRailNovel": "小说",
+  "wbRailNovel": "写作",
   "wbRailPlay": "游玩",
   "wbRailWorld": "世界",
   "wbRailFiles": "文件",
   "wbRailTools": "工具",
+  "wbDrawerNovelTitle": "写作目录",
+  "wbDrawerPlayTitle": "游玩",
+  "wbDrawerPlaySectionSaves": "存档",
+  "wbDrawerPlayOpenWorldTree": "打开事件树",
   "wbDrawerWorldTitle": "世界",
   "wbDrawerWorldSplitRightTooltip": "在分屏中打开",
   "wbDrawerToolsTitle": "工具",
@@ -1142,10 +1166,10 @@
   "wbTabMenuSplitRight": "向右拆分",
   "wbTabMenuSplitDown": "向下拆分",
   "wbTabMenuMoveToOtherPane": "移至另一窗格",
-  "wbTabNovelTitle": "小说写作",
-  "wbTabPlayTitle": "沉浸游玩",
+  "wbTabNovelTitle": "写作",
+  "wbTabPlayTitle": "游玩",
   "wbPaneEmptyTitle": "空窗格",
-  "wbPaneEmptyHint": "从导航栏打开小说、游玩、世界或文件，或按 {shortcut} 搜索。",
+  "wbPaneEmptyHint": "从导航栏打开写作、游玩、世界或文件，或按 {shortcut} 搜索。",
   "@wbPaneEmptyHint": {
     "placeholders": {
       "shortcut": {
@@ -1190,7 +1214,7 @@
   "menuViewToggleTheme": "切换明暗主题",
   "menuWindow": "窗口",
   "menuWindowZoom": "缩放窗口",
-  "aboutLicenseNotice": "客户端与核心引擎采用 GNU AGPL-3.0-only 与商业双许可；你创作的小说与世界书版权归你本人所有。",
+  "aboutLicenseNotice": "客户端与核心引擎采用 GNU AGPL-3.0-only 与商业双许可；你创作的作品与世界书版权归你本人所有。",
   "settingsSectionAbout": "关于",
   "novelStorylineDefault": "初始故事线",
   "novelDrawerStorylinesSection": "故事线",
@@ -1203,5 +1227,244 @@
       }
     }
   },
-  "ideWelcomeRemoveRecent": "移出列表"
+  "ideWelcomeRemoveRecent": "移出列表",
+  "wbToggleAgentPanel": "切换 AI 助手",
+  "menuViewToggleAgent": "切换 AI 助手",
+  "agentPanelTitle": "AI 助手",
+  "agentSkillsBtn": "内置技能",
+  "agentHistoryBtn": "历史改动",
+  "agentClearChatTooltip": "清空对话",
+  "agentCollapseTooltip": "收起面板",
+  "agentInputHint": "输入指令…",
+  "agentSendTooltip": "发送指令",
+  "agentStopAction": "停止",
+  "agentRunningStatus": "正在处理…",
+  "agentSubcallRunning": "正在调用模型：{model}",
+  "@agentSubcallRunning": {
+    "placeholders": {
+      "model": {
+        "type": "String"
+      }
+    }
+  },
+  "agentSubcallDone": "模型调用完成：{model}",
+  "@agentSubcallDone": {
+    "placeholders": {
+      "model": {
+        "type": "String"
+      }
+    }
+  },
+  "agentSubcallFailed": "模型调用未通过：{model}",
+  "@agentSubcallFailed": {
+    "placeholders": {
+      "model": {
+        "type": "String"
+      }
+    }
+  },
+  "agentSkillLoadedTag": "已加载技能：{skill}",
+  "@agentSkillLoadedTag": {
+    "placeholders": {
+      "skill": {
+        "type": "String"
+      }
+    }
+  },
+  "agentToolRunning": "正在执行：{tool}",
+  "@agentToolRunning": {
+    "placeholders": {
+      "tool": {
+        "type": "String"
+      }
+    }
+  },
+  "agentToolSuccess": "已完成：{tool}",
+  "@agentToolSuccess": {
+    "placeholders": {
+      "tool": {
+        "type": "String"
+      }
+    }
+  },
+  "agentToolFailed": "未通过：{tool}",
+  "@agentToolFailed": {
+    "placeholders": {
+      "tool": {
+        "type": "String"
+      }
+    }
+  },
+  "agentStepSummary": "共执行 {steps} 步",
+  "@agentStepSummary": {
+    "placeholders": {
+      "steps": {
+        "type": "int"
+      }
+    }
+  },
+  "agentStepLimitReached": "已达步数上限，可继续发送指令推进。",
+  "agentCancelledNotice": "已停止本次对话。",
+  "agentModelNotConfiguredBody": "配置主力模型后，可在此直接调用内置技能、编辑世界书文件并审阅每轮改动。",
+  "agentQuickStartHeading": "快捷起步",
+  "agentQuickGroupWorld": "构筑世界",
+  "agentQuickGroupNovel": "写作",
+  "agentQuickGroupPlay": "游玩",
+  "agentQuickPromptWorldCheck": "检查当前作品的世界书，列出需要修复的问题并给出修改方案。",
+  "agentQuickPromptWorldRole": "帮我构思一位新出场角色，并按规范创建对应的角色档案文件。",
+  "agentQuickPromptNovelOutline": "扫描当前写作目录，梳理下一章的场景梗概与出场人物安排。",
+  "agentQuickPromptNovelReview": "对当前章节执行防吃书检查，指出时间线或人物设定的潜在矛盾。",
+  "agentQuickPromptPlayStatus": "查看当前游玩进度与在场角色状态，推荐接下来的剧情推进方向。",
+  "agentQuickPromptPlayAdapt": "整理最近的游玩记录，准备改编为正式章节草案。",
+  "agentChangesCardTitle": "本轮文件改动",
+  "agentChangesCountBadge": "{count} 份文件",
+  "@agentChangesCountBadge": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "agentChangeKindCreated": "新增",
+  "agentChangeKindModified": "修改",
+  "agentChangeKindDeleted": "删除",
+  "agentRollbackAction": "撤销本轮改动",
+  "agentRolledBackBadge": "已撤销",
+  "agentRollbackConfirmTitle": "撤销本轮改动？",
+  "agentRollbackConfirmBody": "将把本轮改动的 {count} 份文件恢复至执行前内容。",
+  "@agentRollbackConfirmBody": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "agentRollbackSuccessToast": "已撤销 {count} 份文件改动",
+  "@agentRollbackSuccessToast": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "agentHistorySheetTitle": "历史改动",
+  "agentHistoryEmpty": "当前作品尚无 AI 助手文件改动记录。",
+  "agentSkillsSheetTitle": "内置技能",
+  "agentSkillsVersionBadge": "版本 {tag} · {count} 项技能",
+  "@agentSkillsVersionBadge": {
+    "placeholders": {
+      "tag": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "agentSkillsOptionalTag": "可选",
+  "agentSkillCatWorldbuildingTitle": "世界构筑",
+  "agentSkillCatWorldbuildingDesc": "从零搭建或整理作品设定，建立角色、地点与事件脉络。",
+  "agentSkillCatPlayTitle": "游玩",
+  "agentSkillCatPlayDesc": "按世界设定推进互动剧情，同步更新角色位置与事件状态。",
+  "agentSkillCatNovelTitle": "写作",
+  "agentSkillCatNovelDesc": "按章与故事线推进正文写作，检查设定冲突并导出成书。",
+  "agentSkillCatCardExportTitle": "角色卡导出",
+  "agentSkillCatCardExportDesc": "可选扩展，用于导入已有角色卡、定制外观并打包检查。",
+  "agentSkillGuideName": "创作引导",
+  "agentSkillGuideSummary": "检查当前作品进度与缺口，引导选择合适的起步或整理步骤。",
+  "agentSkillReadName": "资料通读",
+  "agentSkillReadSummary": "通读长篇素材或大纲，整理人物、地点、势力与时间清单。",
+  "agentSkillFoundationName": "基础设定",
+  "agentSkillFoundationSummary": "建立作品纪年、规则分类、常用变量与世界概况等基础文件。",
+  "agentSkillEntriesName": "公共条目",
+  "agentSkillEntriesSummary": "整理地点、势力、物品与能力等公共条目，保持一物一文件。",
+  "agentSkillSkeletonName": "故事骨架",
+  "agentSkillSkeletonSummary": "搭建角色分组、事件因果关系、故事线与开局方案。",
+  "agentSkillProfileName": "角色档案",
+  "agentSkillProfileSummary": "按阶段编写角色基本信息与人物关系，保持当前阶段视角一致。",
+  "agentSkillScenesName": "事件正文",
+  "agentSkillScenesSummary": "补充事件详细经过、人物位置与经典对白，完善场景细节。",
+  "agentSkillEditName": "局部修订",
+  "agentSkillEditSummary": "按改动影响范围局部修改既有设定或正文，并执行必要校验。",
+  "agentSkillPlayName": "游玩",
+  "agentSkillPlaySummary": "开始自由互动游玩，支持中途撤销改动、同步状态与续写章节。",
+  "agentSkillNovelName": "写作",
+  "agentSkillNovelSummary": "编排章节与分支故事线，按当前角色视角续写、检查并导出。",
+  "agentSkillMigrateName": "角色卡迁移",
+  "agentSkillMigrateSummary": "将已有角色卡或独立世界书拆解整理为当前作品设定目录。",
+  "agentSkillThemeName": "外观定制",
+  "agentSkillThemeSummary": "为导出角色卡配置界面配色与样式，并支持本地多端预览。",
+  "agentSkillPackName": "角色卡打包",
+  "agentSkillPackSummary": "确认卡面信息后离线打包角色卡文件，并核对输出完整性。",
+  "agentSkillPlaytestName": "角色卡检查",
+  "agentSkillPlaytestSummary": "离线检查已打包的角色卡，验证触发条件与基础运行状态。",
+  "agentSkillCanonizeName": "导入聊天记录",
+  "agentSkillCanonizeSummary": "从外部聊天记录中提取新事件与人物变化，经确认后写入设定。",
+  "agentModelUnset": "未选择模型",
+  "agentModelRefreshAction": "刷新模型列表",
+  "agentModelDropdownTooltip": "切换当前模型",
+  "agentEffortDropdownTooltip": "切换思考档位",
+  "agentToolNameReadFile": "读取文件",
+  "agentToolNameWriteFile": "写入文件",
+  "agentToolNameEditFile": "编辑文件",
+  "agentToolNameDeleteFile": "删除文件",
+  "agentToolNameListFiles": "列出文件",
+  "agentToolNameSearchFiles": "检索文件",
+  "agentToolNameListSkills": "查看技能目录",
+  "agentToolNameLoadSkill": "加载技能说明",
+  "agentToolNameCheck": "世界书校验",
+  "agentToolNameStatus": "项目进度盘点",
+  "agentToolNameContext": "预览上下文",
+  "agentToolNameWhatIf": "推演事件分支",
+  "agentToolNameTree": "生成事件树",
+  "agentToolNameFormat": "规范化格式",
+  "agentToolNameMigrate": "迁移角色档案",
+  "agentToolNamePlay": "处理游玩引擎",
+  "agentToolNameNovel": "处理写作引擎",
+  "agentToolNamePack": "打包角色卡",
+  "agentToolNameSubcall": "独立模型调用",
+  "novelToolSync": "同步设定",
+  "novelToolPlayFromChapter": "从本章游玩",
+  "novelAccountedBadge": "已同步",
+  "novelSyncSheetTitle": "同步设定",
+  "novelSyncExtracting": "正在整理本章设定变更…",
+  "novelSyncValidating": "正在校验提案并生成预览…",
+  "novelSyncApplying": "正在写入世界书并标记本章…",
+  "novelSyncRetryExtract": "重新整理",
+  "novelSyncApplyAction": "确认更新世界书",
+  "novelSyncEmptyProposal": "本章正文未发现需要新增或更新的世界书事实。",
+  "novelSyncCheckPassedBadge": "世界书校验 0 错",
+  "novelSyncSectionRoles": "新增角色",
+  "novelSyncSectionEntries": "新增条目",
+  "novelSyncSectionEvents": "动态事件",
+  "novelSyncSectionConfirm": "确认事件",
+  "novelSyncSectionFiles": "待写入文件（{count} 份）",
+  "@novelSyncSectionFiles": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "novelSyncAppliedToast": "已同步设定并写入 {count} 份文件",
+  "@novelSyncAppliedToast": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "novelSyncNoModelNotice": "请先设置主力模型，再执行同步设定。",
+  "novelStartPlaySuccessToast": "已基于本章创建游玩存档：{name}",
+  "@novelStartPlaySuccessToast": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "novelStartPlayDialogTitle": "从本章开始游玩",
+  "novelStartPlaySaveNameLabel": "存档名称（可选）",
+  "novelStartPlaySaveNameHint": "留空默认以章节标题命名",
+  "novelStartPlayConfirmAction": "开始游玩"
 }

@@ -218,6 +218,7 @@ fn model_request(profile: &ModelProfile, id: &str, messages: Vec<LlmMessage>) ->
         messages,
         temperature: profile.temperature,
         max_tokens: profile.max_tokens,
+        reasoning_effort: profile.reasoning_effort.clone(),
         response_mode: LlmResponseMode::Text,
         json_schema_name: None,
         json_schema_json: None,

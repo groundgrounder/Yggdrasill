@@ -12,10 +12,12 @@ class ReadonlyStateDrawer extends StatelessWidget {
     super.key,
     required this.graph,
     this.isSideSheet = false,
+    this.asDialog = false,
   });
 
   final WorldGraphModel graph;
   final bool isSideSheet;
+  final bool asDialog;
 
   @override
   Widget build(BuildContext context) {
@@ -29,6 +31,273 @@ class ReadonlyStateDrawer extends StatelessWidget {
               graph.currentLocationChain.last != graph.currentScene))
         graph.currentScene,
     ].join(' / ');
+
+    final body = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Row(
+          children: <Widget>[
+            Text(
+              l10n.stateDrawerTitle,
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
+            const SizedBox(width: YggSpacing.sm),
+            YggPill(
+              label: l10n.stateDrawerReadonlyBadge,
+              foreground: tokens.inkSecondary,
+              background: tokens.surfaceSubtle,
+            ),
+            const Spacer(),
+            IconButton(
+              onPressed: () => Navigator.of(context).pop(),
+              icon: const Icon(YggIcons.close, size: 18),
+            ),
+          ],
+        ),
+        const SizedBox(height: YggSpacing.sm),
+        Expanded(
+          child: ListView(
+            children: <Widget>[
+              YggCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      l10n.stateSectionAnchor,
+                      style: Theme.of(context).textTheme.labelLarge
+                          ?.copyWith(color: tokens.inkPrimary),
+                    ),
+                    const SizedBox(height: YggSpacing.sm),
+                    _KeyValRow(
+                      label: l10n.stateLabelWorldline,
+                      value:
+                          (graph.worldline != null &&
+                              graph.worldline!.isNotEmpty)
+                          ? graph.worldline!
+                          : l10n.stateLabelWorldlineDefault,
+                    ),
+                    const Divider(height: YggSpacing.md),
+                    _KeyValRow(
+                      label: l10n.stateLabelTime,
+                      value: graph.currentTime.isEmpty
+                          ? l10n.commonEmpty
+                          : graph.currentTime,
+                    ),
+                    const Divider(height: YggSpacing.md),
+                    _KeyValRow(
+                      label: l10n.stateLabelLocation,
+                      value: locationDisplay.isEmpty
+                          ? l10n.commonEmpty
+                          : locationDisplay,
+                    ),
+                    if (graph.receipt.isNotEmpty) ...<Widget>[
+                      const SizedBox(height: YggSpacing.sm),
+                      Text(
+                        graph.receipt,
+                        style: Theme.of(context).textTheme.labelSmall,
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(height: YggSpacing.md),
+              YggCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      l10n.stateSectionPresent,
+                      style: Theme.of(context).textTheme.labelLarge
+                          ?.copyWith(color: tokens.inkPrimary),
+                    ),
+                    const SizedBox(height: YggSpacing.sm),
+                    if (graph.cast.isEmpty)
+                      Text(
+                        l10n.commonEmpty,
+                        style: Theme.of(context).textTheme.bodySmall,
+                      )
+                    else
+                      for (final role in graph.cast) ...<Widget>[
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 6),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: <Widget>[
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.start,
+                                  children: <Widget>[
+                                    Wrap(
+                                      spacing: 6,
+                                      runSpacing: 4,
+                                      crossAxisAlignment:
+                                          WrapCrossAlignment.center,
+                                      children: <Widget>[
+                                        Text(
+                                          role.displayName,
+                                          style: Theme.of(
+                                            context,
+                                          ).textTheme.titleMedium,
+                                        ),
+                                        if (role.isPlayer)
+                                          YggPill(
+                                            label: l10n.statePlayerTag,
+                                            foreground: tokens.inkPrimary,
+                                            background:
+                                                tokens.accentPrimarySoft,
+                                          ),
+                                        YggPill(
+                                          label: role.present
+                                              ? l10n.statePresentTag
+                                              : l10n.stateAppearedTag,
+                                          foreground: role.present
+                                              ? tokens.inkPrimary
+                                              : tokens.inkSecondary,
+                                          background: tokens.surfaceSubtle,
+                                        ),
+                                      ],
+                                    ),
+                                    if (role.location != null &&
+                                        role.location!.isNotEmpty) ...<Widget>[
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        role.location!,
+                                        style: Theme.of(
+                                          context,
+                                        ).textTheme.bodySmall,
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        if (role != graph.cast.last) const Divider(),
+                      ],
+                  ],
+                ),
+              ),
+              if (graph.worldVariables.isNotEmpty ||
+                  graph.storyFlags.isNotEmpty) ...<Widget>[
+                const SizedBox(height: YggSpacing.md),
+                YggCard(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Text(
+                        l10n.stateSectionVariables,
+                        style: Theme.of(context).textTheme.labelLarge
+                            ?.copyWith(color: tokens.inkPrimary),
+                      ),
+                      const SizedBox(height: YggSpacing.sm),
+                      for (final entry in graph.worldVariables.entries)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 6),
+                          child: _KeyValRow(
+                            label: entry.key,
+                            value: entry.value.toString(),
+                          ),
+                        ),
+                      for (final entry in graph.storyFlags.entries)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 6),
+                          child: _KeyValRow(
+                            label: entry.key,
+                            value: entry.value.toString(),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+              if (graph.dynamicHooks.isNotEmpty) ...<Widget>[
+                const SizedBox(height: YggSpacing.md),
+                YggCard(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Text(
+                        l10n.stateSectionHooks,
+                        style: Theme.of(context).textTheme.labelLarge
+                            ?.copyWith(color: tokens.inkPrimary),
+                      ),
+                      const SizedBox(height: YggSpacing.sm),
+                      for (final hook in graph.dynamicHooks)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: Text(
+                            '${hook.id} · ${hook.content}',
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+              if (graph.recentEvents.isNotEmpty) ...<Widget>[
+                const SizedBox(height: YggSpacing.md),
+                YggCard(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Text(
+                        l10n.stateSectionReceipts,
+                        style: Theme.of(context).textTheme.labelLarge
+                            ?.copyWith(color: tokens.inkPrimary),
+                      ),
+                      const SizedBox(height: YggSpacing.sm),
+                      for (final ev in graph.recentEvents)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: <Widget>[
+                              Text(
+                                '${ev.id} · ${ev.time}',
+                                style: Theme.of(
+                                  context,
+                                ).textTheme.labelLarge,
+                              ),
+                              if (ev.summary.isNotEmpty)
+                                Text(
+                                  ev.summary,
+                                  style: Theme.of(
+                                    context,
+                                  ).textTheme.bodySmall,
+                                ),
+                            ],
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ],
+    );
+
+    if (asDialog) {
+      return Dialog(
+        key: const Key('play-state-dialog'),
+        backgroundColor: tokens.canvas,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(YggRadii.lg),
+          side: BorderSide(color: tokens.borderSubtle),
+        ),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 520, maxHeight: 620),
+          child: Padding(
+            padding: const EdgeInsets.all(YggSpacing.lg),
+            child: body,
+          ),
+        ),
+      );
+    }
 
     return SafeArea(
       child: Container(
@@ -52,255 +321,7 @@ class ReadonlyStateDrawer extends StatelessWidget {
                 : BorderSide.none,
           ),
         ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
-            Row(
-              children: <Widget>[
-                Text(
-                  l10n.stateDrawerTitle,
-                  style: Theme.of(context).textTheme.titleLarge,
-                ),
-                const SizedBox(width: YggSpacing.sm),
-                YggPill(
-                  label: l10n.stateDrawerReadonlyBadge,
-                  foreground: tokens.inkSecondary,
-                  background: tokens.surfaceSubtle,
-                ),
-                const Spacer(),
-                IconButton(
-                  onPressed: () => Navigator.of(context).pop(),
-                  icon: const Icon(YggIcons.close, size: 18),
-                ),
-              ],
-            ),
-            const SizedBox(height: YggSpacing.sm),
-            Expanded(
-              child: ListView(
-                children: <Widget>[
-                  YggCard(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: <Widget>[
-                        Text(
-                          l10n.stateSectionAnchor,
-                          style: Theme.of(context).textTheme.labelLarge
-                              ?.copyWith(color: tokens.inkPrimary),
-                        ),
-                        const SizedBox(height: YggSpacing.sm),
-                        _KeyValRow(
-                          label: l10n.stateLabelWorldline,
-                          value:
-                              (graph.worldline != null &&
-                                  graph.worldline!.isNotEmpty)
-                              ? graph.worldline!
-                              : l10n.stateLabelWorldlineDefault,
-                        ),
-                        const Divider(height: YggSpacing.md),
-                        _KeyValRow(
-                          label: l10n.stateLabelTime,
-                          value: graph.currentTime.isEmpty
-                              ? l10n.commonEmpty
-                              : graph.currentTime,
-                        ),
-                        const Divider(height: YggSpacing.md),
-                        _KeyValRow(
-                          label: l10n.stateLabelLocation,
-                          value: locationDisplay.isEmpty
-                              ? l10n.commonEmpty
-                              : locationDisplay,
-                        ),
-                        if (graph.receipt.isNotEmpty) ...<Widget>[
-                          const SizedBox(height: YggSpacing.sm),
-                          Text(
-                            graph.receipt,
-                            style: Theme.of(context).textTheme.labelSmall,
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: YggSpacing.md),
-                  YggCard(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: <Widget>[
-                        Text(
-                          l10n.stateSectionPresent,
-                          style: Theme.of(context).textTheme.labelLarge
-                              ?.copyWith(color: tokens.inkPrimary),
-                        ),
-                        const SizedBox(height: YggSpacing.sm),
-                        if (graph.cast.isEmpty)
-                          Text(
-                            l10n.commonEmpty,
-                            style: Theme.of(context).textTheme.bodySmall,
-                          )
-                        else
-                          for (final role in graph.cast) ...<Widget>[
-                            Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 6),
-                              child: Row(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: <Widget>[
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: <Widget>[
-                                        Wrap(
-                                          spacing: 6,
-                                          runSpacing: 4,
-                                          crossAxisAlignment:
-                                              WrapCrossAlignment.center,
-                                          children: <Widget>[
-                                            Text(
-                                              role.displayName,
-                                              style: Theme.of(
-                                                context,
-                                              ).textTheme.titleMedium,
-                                            ),
-                                            if (role.isPlayer)
-                                              YggPill(
-                                                label: l10n.statePlayerTag,
-                                                foreground: tokens.inkPrimary,
-                                                background:
-                                                    tokens.accentPrimarySoft,
-                                              ),
-                                            YggPill(
-                                              label: role.present
-                                                  ? l10n.statePresentTag
-                                                  : l10n.stateAppearedTag,
-                                              foreground: role.present
-                                                  ? tokens.inkPrimary
-                                                  : tokens.inkSecondary,
-                                              background: tokens.surfaceSubtle,
-                                            ),
-                                          ],
-                                        ),
-                                        if (role.location != null &&
-                                            role.location!.isNotEmpty) ...<
-                                          Widget
-                                        >[
-                                          const SizedBox(height: 2),
-                                          Text(
-                                            role.location!,
-                                            style: Theme.of(
-                                              context,
-                                            ).textTheme.bodySmall,
-                                          ),
-                                        ],
-                                      ],
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            if (role != graph.cast.last) const Divider(),
-                          ],
-                      ],
-                    ),
-                  ),
-                  if (graph.worldVariables.isNotEmpty ||
-                      graph.storyFlags.isNotEmpty) ...<Widget>[
-                    const SizedBox(height: YggSpacing.md),
-                    YggCard(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: <Widget>[
-                          Text(
-                            l10n.stateSectionVariables,
-                            style: Theme.of(context).textTheme.labelLarge
-                                ?.copyWith(color: tokens.inkPrimary),
-                          ),
-                          const SizedBox(height: YggSpacing.sm),
-                          for (final entry in graph.worldVariables.entries)
-                            Padding(
-                              padding: const EdgeInsets.only(bottom: 6),
-                              child: _KeyValRow(
-                                label: entry.key,
-                                value: entry.value.toString(),
-                              ),
-                            ),
-                          for (final entry in graph.storyFlags.entries)
-                            Padding(
-                              padding: const EdgeInsets.only(bottom: 6),
-                              child: _KeyValRow(
-                                label: entry.key,
-                                value: entry.value.toString(),
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
-                  ],
-                  if (graph.dynamicHooks.isNotEmpty) ...<Widget>[
-                    const SizedBox(height: YggSpacing.md),
-                    YggCard(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: <Widget>[
-                          Text(
-                            l10n.stateSectionHooks,
-                            style: Theme.of(context).textTheme.labelLarge
-                                ?.copyWith(color: tokens.inkPrimary),
-                          ),
-                          const SizedBox(height: YggSpacing.sm),
-                          for (final hook in graph.dynamicHooks)
-                            Padding(
-                              padding: const EdgeInsets.only(bottom: 8),
-                              child: Text(
-                                '${hook.id} · ${hook.content}',
-                                style: Theme.of(context).textTheme.bodySmall,
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
-                  ],
-                  if (graph.recentEvents.isNotEmpty) ...<Widget>[
-                    const SizedBox(height: YggSpacing.md),
-                    YggCard(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: <Widget>[
-                          Text(
-                            l10n.stateSectionReceipts,
-                            style: Theme.of(context).textTheme.labelLarge
-                                ?.copyWith(color: tokens.inkPrimary),
-                          ),
-                          const SizedBox(height: YggSpacing.sm),
-                          for (final ev in graph.recentEvents)
-                            Padding(
-                              padding: const EdgeInsets.only(bottom: 8),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: <Widget>[
-                                  Text(
-                                    '${ev.id} · ${ev.time}',
-                                    style: Theme.of(
-                                      context,
-                                    ).textTheme.labelLarge,
-                                  ),
-                                  if (ev.summary.isNotEmpty)
-                                    Text(
-                                      ev.summary,
-                                      style: Theme.of(
-                                        context,
-                                      ).textTheme.bodySmall,
-                                    ),
-                                ],
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          ],
-        ),
+        child: body,
       ),
     );
   }

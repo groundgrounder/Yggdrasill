@@ -122,6 +122,11 @@ abstract class YggEngineGateway {
     required String model,
   });
 
+  Future<List<String>> llmListModels({
+    required String endpointUrl,
+    required String apiKey,
+  });
+
   // ---------- 本地工作区存储 ----------
 
   Future<List<WorldMeta>> storageInitWorkspace({
@@ -375,6 +380,27 @@ abstract class YggEngineGateway {
     required String format,
     required String scope,
     required String outputPath,
+  });
+
+  Future<String> novelPrepareSyncPrompt({
+    required String appDataDir,
+    required String worldId,
+    required String chapterId,
+  });
+
+  Future<String> novelApplySyncProposal({
+    required String appDataDir,
+    required String worldId,
+    required String chapterId,
+    required String proposalJson,
+    required bool dryRun,
+  });
+
+  Future<String> novelStartPlayFromChapter({
+    required String appDataDir,
+    required String worldId,
+    required String chapterId,
+    String? saveName,
   });
 
   // ---------- 桌面世界树 IDE：纯 JS 语义桥接与本地项目工作区 ----------
@@ -673,6 +699,12 @@ class FrbYggEngineGateway implements YggEngineGateway {
     apiKey: apiKey,
     model: model,
   );
+
+  @override
+  Future<List<String>> llmListModels({
+    required String endpointUrl,
+    required String apiKey,
+  }) => frb_api.llmListModels(endpointUrl: endpointUrl, apiKey: apiKey);
 
   @override
   Future<List<WorldMeta>> storageInitWorkspace({
@@ -1117,6 +1149,45 @@ class FrbYggEngineGateway implements YggEngineGateway {
     format: format,
     scope: scope,
     outputPath: outputPath,
+  );
+
+  @override
+  Future<String> novelPrepareSyncPrompt({
+    required String appDataDir,
+    required String worldId,
+    required String chapterId,
+  }) => frb_api.novelPrepareSyncPrompt(
+    appDataDir: appDataDir,
+    worldId: worldId,
+    chapterId: chapterId,
+  );
+
+  @override
+  Future<String> novelApplySyncProposal({
+    required String appDataDir,
+    required String worldId,
+    required String chapterId,
+    required String proposalJson,
+    required bool dryRun,
+  }) => frb_api.novelApplySyncProposal(
+    appDataDir: appDataDir,
+    worldId: worldId,
+    chapterId: chapterId,
+    proposalJson: proposalJson,
+    dryRun: dryRun,
+  );
+
+  @override
+  Future<String> novelStartPlayFromChapter({
+    required String appDataDir,
+    required String worldId,
+    required String chapterId,
+    String? saveName,
+  }) => frb_api.novelStartPlayFromChapter(
+    appDataDir: appDataDir,
+    worldId: worldId,
+    chapterId: chapterId,
+    saveName: saveName,
   );
 
   @override

@@ -25,6 +25,8 @@ class NovelChapterDrawerContent extends StatelessWidget {
     required this.onDeleteBranch,
     required this.onOpenBookMeta,
     required this.onOpenPlayAdapt,
+    this.onStartPlayFromChapter,
+    this.embeddedInSidebar = false,
   });
 
   final NovelWorkspaceModel workspace;
@@ -41,6 +43,8 @@ class NovelChapterDrawerContent extends StatelessWidget {
   final ValueChanged<NovelWhatIfBranchModel> onDeleteBranch;
   final VoidCallback onOpenBookMeta;
   final VoidCallback onOpenPlayAdapt;
+  final ValueChanged<NovelChapterMetaModel>? onStartPlayFromChapter;
+  final bool embeddedInSidebar;
 
   String _statusLabel(AppLocalizations l10n, String status) {
     switch (status) {
@@ -79,164 +83,178 @@ class NovelChapterDrawerContent extends StatelessWidget {
 
     final activeBranchId = workspace.chapterById(activeChapterId)?.branchId;
 
+    final column = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Padding(
+          padding: EdgeInsets.fromLTRB(
+            embeddedInSidebar ? 10 : YggSpacing.md,
+            embeddedInSidebar ? 10 : YggSpacing.md,
+            YggSpacing.sm,
+            YggSpacing.sm,
+          ),
+          child: Row(
+            children: <Widget>[
+              if (!embeddedInSidebar) ...<Widget>[
+                Icon(
+                  YggIcons.novel,
+                  size: 18,
+                  color: tokens.inkPrimary,
+                ),
+                const SizedBox(width: YggSpacing.sm),
+              ],
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      workspace.bookTitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: embeddedInSidebar
+                          ? Theme.of(context).textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.w600,
+                              color: tokens.inkPrimary,
+                            )
+                          : Theme.of(context).textTheme.titleMedium,
+                    ),
+                    Text(
+                      l10n.libraryNovelChapterBadge(
+                        workspace.chapters.length,
+                      ),
+                      style: Theme.of(context).textTheme.labelSmall,
+                    ),
+                  ],
+                ),
+              ),
+              YggChromeIconButton(
+                key: const Key('novel-book-meta-button'),
+                tooltip: l10n.novelDrawerHeaderBookMeta,
+                onPressed: onOpenBookMeta,
+                icon: YggIcons.edit,
+                size: 26,
+                iconSize: 15,
+              ),
+            ],
+          ),
+        ),
+        Padding(
+          padding: EdgeInsets.fromLTRB(
+            embeddedInSidebar ? 10 : YggSpacing.md,
+            0,
+            embeddedInSidebar ? 10 : YggSpacing.md,
+            YggSpacing.sm,
+          ),
+          child: OutlinedButton.icon(
+            key: const Key('novel-drawer-adapt-play-button'),
+            onPressed: onOpenPlayAdapt,
+            icon: const Icon(YggIcons.bookOpen, size: 14.5),
+            label: Text(l10n.novelDrawerAdaptFromPlay),
+          ),
+        ),
+        Divider(height: 1, color: tokens.borderSubtle),
+        Expanded(
+          child: ListView(
+            padding: EdgeInsets.symmetric(
+              horizontal: embeddedInSidebar ? 8 : YggSpacing.sm + 4,
+              vertical: YggSpacing.sm,
+            ),
+            children: <Widget>[
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Row(
+                  children: <Widget>[
+                    Expanded(
+                      child: Text(
+                        l10n.novelDrawerStorylinesSection,
+                        style: Theme.of(context).textTheme.labelLarge
+                            ?.copyWith(color: tokens.inkSecondary),
+                      ),
+                    ),
+                    TextButton.icon(
+                      key: const Key('novel-new-branch-button'),
+                      style: TextButton.styleFrom(
+                        foregroundColor: tokens.inkPrimary,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 4,
+                        ),
+                        minimumSize: Size.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      onPressed: onCreateBranch,
+                      icon: const Icon(YggIcons.plus, size: 14),
+                      label: Text(l10n.novelDrawerNewBranch),
+                    ),
+                  ],
+                ),
+              ),
+              for (final storyline in storylines) ...<Widget>[
+                _StorylineGroupHeader(
+                  entry: storyline,
+                  isActiveStoryline: storyline.id == activeBranchId,
+                  onAddChapter: () => onCreateChapter(storyline.id),
+                  onEditBranch: storyline.customBranch != null
+                      ? () => onEditBranch(storyline.customBranch!)
+                      : null,
+                  onDeleteBranch: storyline.customBranch != null
+                      ? () => onDeleteBranch(storyline.customBranch!)
+                      : null,
+                ),
+                if (storyline.chapters.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: YggSpacing.sm + 2,
+                      vertical: YggSpacing.xs + 2,
+                    ),
+                    child: Text(
+                      l10n.novelDrawerEmptyBranch,
+                      style: Theme.of(context).textTheme.labelSmall
+                          ?.copyWith(color: tokens.inkTertiary),
+                    ),
+                  )
+                else
+                  for (var i = 0; i < storyline.chapters.length; i++)
+                    _ChapterTreeTile(
+                      chapter: storyline.chapters[i],
+                      selected: storyline.chapters[i].id == activeChapterId,
+                      canMoveUp: i > 0,
+                      canMoveDown: i < storyline.chapters.length - 1,
+                      statusLabel: _statusLabel(
+                        l10n,
+                        storyline.chapters[i].status,
+                      ),
+                      onTap: () =>
+                          onSelectChapter(storyline.chapters[i].id),
+                      onRename: () =>
+                          onRenameChapter(storyline.chapters[i]),
+                      onMoveUp: () =>
+                          onMoveChapter(storyline.chapters[i], -1),
+                      onMoveDown: () =>
+                          onMoveChapter(storyline.chapters[i], 1),
+                      onChangeStatus: (String s) =>
+                          onChangeStatus(storyline.chapters[i], s),
+                      onStartPlay: onStartPlayFromChapter != null
+                          ? () =>
+                                onStartPlayFromChapter!(
+                                  storyline.chapters[i],
+                                )
+                          : null,
+                      onDelete: () =>
+                          onDeleteChapter(storyline.chapters[i]),
+                    ),
+                const SizedBox(height: YggSpacing.sm + 2),
+              ],
+            ],
+          ),
+        ),
+      ],
+    );
+
     return Container(
       key: const Key('novel-chapter-drawer'),
-      color: tokens.canvas,
-      child: SafeArea(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                YggSpacing.md,
-                YggSpacing.md,
-                YggSpacing.sm,
-                YggSpacing.sm,
-              ),
-              child: Row(
-                children: <Widget>[
-                  Icon(
-                    YggIcons.novel,
-                    size: 18,
-                    color: tokens.inkPrimary,
-                  ),
-                  const SizedBox(width: YggSpacing.sm),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: <Widget>[
-                        Text(
-                          workspace.bookTitle,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.titleMedium,
-                        ),
-                        Text(
-                          l10n.libraryNovelChapterBadge(
-                            workspace.chapters.length,
-                          ),
-                          style: Theme.of(context).textTheme.labelSmall,
-                        ),
-                      ],
-                    ),
-                  ),
-                  YggChromeIconButton(
-                    key: const Key('novel-book-meta-button'),
-                    tooltip: l10n.novelDrawerHeaderBookMeta,
-                    onPressed: onOpenBookMeta,
-                    icon: YggIcons.edit,
-                    iconSize: 16,
-                  ),
-                ],
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                YggSpacing.md,
-                0,
-                YggSpacing.md,
-                YggSpacing.sm,
-              ),
-              child: OutlinedButton.icon(
-                key: const Key('novel-drawer-adapt-play-button'),
-                onPressed: onOpenPlayAdapt,
-                icon: const Icon(YggIcons.bookOpen, size: 15),
-                label: Text(l10n.novelDrawerAdaptFromPlay),
-              ),
-            ),
-            Divider(height: 1, color: tokens.borderSubtle),
-            Expanded(
-              child: ListView(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: YggSpacing.sm + 4,
-                  vertical: YggSpacing.sm,
-                ),
-                children: <Widget>[
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 6),
-                    child: Row(
-                      children: <Widget>[
-                        Expanded(
-                          child: Text(
-                            l10n.novelDrawerStorylinesSection,
-                            style: Theme.of(context).textTheme.labelLarge
-                                ?.copyWith(color: tokens.inkSecondary),
-                          ),
-                        ),
-                        TextButton.icon(
-                          key: const Key('novel-new-branch-button'),
-                          style: TextButton.styleFrom(
-                            foregroundColor: tokens.inkPrimary,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 4,
-                            ),
-                            minimumSize: Size.zero,
-                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                          ),
-                          onPressed: onCreateBranch,
-                          icon: const Icon(YggIcons.plus, size: 14),
-                          label: Text(l10n.novelDrawerNewBranch),
-                        ),
-                      ],
-                    ),
-                  ),
-                  for (final storyline in storylines) ...<Widget>[
-                    _StorylineGroupHeader(
-                      entry: storyline,
-                      isActiveStoryline: storyline.id == activeBranchId,
-                      onAddChapter: () => onCreateChapter(storyline.id),
-                      onEditBranch: storyline.customBranch != null
-                          ? () => onEditBranch(storyline.customBranch!)
-                          : null,
-                      onDeleteBranch: storyline.customBranch != null
-                          ? () => onDeleteBranch(storyline.customBranch!)
-                          : null,
-                    ),
-                    if (storyline.chapters.isEmpty)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: YggSpacing.sm + 2,
-                          vertical: YggSpacing.xs + 2,
-                        ),
-                        child: Text(
-                          l10n.novelDrawerEmptyBranch,
-                          style: Theme.of(context).textTheme.labelSmall
-                              ?.copyWith(color: tokens.inkTertiary),
-                        ),
-                      )
-                    else
-                      for (var i = 0; i < storyline.chapters.length; i++)
-                        _ChapterTreeTile(
-                          chapter: storyline.chapters[i],
-                          selected: storyline.chapters[i].id == activeChapterId,
-                          canMoveUp: i > 0,
-                          canMoveDown: i < storyline.chapters.length - 1,
-                          statusLabel: _statusLabel(
-                            l10n,
-                            storyline.chapters[i].status,
-                          ),
-                          onTap: () =>
-                              onSelectChapter(storyline.chapters[i].id),
-                          onRename: () =>
-                              onRenameChapter(storyline.chapters[i]),
-                          onMoveUp: () =>
-                              onMoveChapter(storyline.chapters[i], -1),
-                          onMoveDown: () =>
-                              onMoveChapter(storyline.chapters[i], 1),
-                          onChangeStatus: (String s) =>
-                              onChangeStatus(storyline.chapters[i], s),
-                          onDelete: () =>
-                              onDeleteChapter(storyline.chapters[i]),
-                        ),
-                    const SizedBox(height: YggSpacing.sm + 2),
-                  ],
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
+      color: embeddedInSidebar ? tokens.surfaceSubtle : tokens.canvas,
+      child: embeddedInSidebar ? column : SafeArea(child: column),
     );
   }
 }
@@ -384,6 +402,7 @@ class _ChapterTreeTile extends StatelessWidget {
     required this.onMoveUp,
     required this.onMoveDown,
     required this.onChangeStatus,
+    this.onStartPlay,
     required this.onDelete,
   });
 
@@ -397,6 +416,7 @@ class _ChapterTreeTile extends StatelessWidget {
   final VoidCallback onMoveUp;
   final VoidCallback onMoveDown;
   final ValueChanged<String> onChangeStatus;
+  final VoidCallback? onStartPlay;
   final VoidCallback onDelete;
 
   @override
@@ -447,6 +467,12 @@ class _ChapterTreeTile extends StatelessWidget {
                                 : tokens.inkSecondary,
                             background: tokens.surfaceSubtle,
                           ),
+                          if (chapter.accounted)
+                            YggPill(
+                              label: l10n.novelAccountedBadge,
+                              foreground: tokens.inkSecondary,
+                              background: tokens.surfaceSubtle,
+                            ),
                           Text(
                             l10n.novelWordCount(chapter.wordCount),
                             style: Theme.of(context).textTheme.labelSmall,
@@ -488,6 +514,9 @@ class _ChapterTreeTile extends StatelessWidget {
                       case 'status_final':
                         onChangeStatus('final');
                         break;
+                      case 'start_play':
+                        onStartPlay?.call();
+                        break;
                       case 'delete':
                         onDelete();
                         break;
@@ -498,6 +527,12 @@ class _ChapterTreeTile extends StatelessWidget {
                       value: 'rename',
                       child: Text(l10n.novelMenuRename),
                     ),
+                    if (onStartPlay != null)
+                      PopupMenuItem<String>(
+                        key: Key('novel-chapter-play-menu-${chapter.id}'),
+                        value: 'start_play',
+                        child: Text(l10n.novelToolPlayFromChapter),
+                      ),
                     if (canMoveUp)
                       PopupMenuItem<String>(
                         value: 'up',

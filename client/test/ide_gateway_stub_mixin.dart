@@ -3,6 +3,12 @@ import 'package:yggdrasill_client/bridge/ygg_bridge.dart';
 /// 为非 IDE 测试替身提供的 IDE / 本地工作区方法默认空实现。
 mixin IdeGatewayStubMixin implements YggEngineGateway {
   @override
+  Future<List<String>> llmListModels({
+    required String endpointUrl,
+    required String apiKey,
+  }) async => const <String>[];
+
+  @override
   Future<AgentSkillsCatalog> agentSkillsCatalog() async =>
       throw UnimplementedError();
 
@@ -213,4 +219,31 @@ mixin IdeGatewayStubMixin implements YggEngineGateway {
 
   @override
   Future<bool> terminalKill({required String sessionId}) async => true;
+
+  @override
+  Future<String> novelPrepareSyncPrompt({
+    required String appDataDir,
+    required String worldId,
+    required String chapterId,
+  }) async =>
+      '{"ok":true,"chapterPath":"","messages":[],"schema":{}}';
+
+  @override
+  Future<String> novelApplySyncProposal({
+    required String appDataDir,
+    required String worldId,
+    required String chapterId,
+    required String proposalJson,
+    required bool dryRun,
+  }) async =>
+      '{"ok":true,"dryRun":true,"applied":{"newRoles":[],"newEntries":[],"dynamicEvents":[],"confirmEvents":[]},"writtenFiles":{},"deletedFiles":[],"movedFiles":[],"checkSummary":{"错误":0}}';
+
+  @override
+  Future<String> novelStartPlayFromChapter({
+    required String appDataDir,
+    required String worldId,
+    required String chapterId,
+    String? saveName,
+  }) async =>
+      '{"ok":true,"save_id":"save-stub","save_name":"试戏存档","chapter_path":"","seed":{"time":"","worldline":"","roleplay":""}}';
 }

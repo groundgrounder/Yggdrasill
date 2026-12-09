@@ -99,6 +99,7 @@ class LlmStreamRequest {
   final List<LlmMessage> messages;
   final double? temperature;
   final int? maxTokens;
+  final String? reasoningEffort;
   final LlmResponseMode responseMode;
   final String? jsonSchemaName;
   final String? jsonSchemaJson;
@@ -112,6 +113,7 @@ class LlmStreamRequest {
     required this.messages,
     this.temperature,
     this.maxTokens,
+    this.reasoningEffort,
     required this.responseMode,
     this.jsonSchemaName,
     this.jsonSchemaJson,
@@ -127,6 +129,7 @@ class LlmStreamRequest {
       messages.hashCode ^
       temperature.hashCode ^
       maxTokens.hashCode ^
+      reasoningEffort.hashCode ^
       responseMode.hashCode ^
       jsonSchemaName.hashCode ^
       jsonSchemaJson.hashCode ^
@@ -144,6 +147,7 @@ class LlmStreamRequest {
           messages == other.messages &&
           temperature == other.temperature &&
           maxTokens == other.maxTokens &&
+          reasoningEffort == other.reasoningEffort &&
           responseMode == other.responseMode &&
           jsonSchemaName == other.jsonSchemaName &&
           jsonSchemaJson == other.jsonSchemaJson &&

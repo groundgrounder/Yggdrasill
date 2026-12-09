@@ -5,13 +5,15 @@ import '../../l10n/app_localizations.dart';
 import '../../models/novel_models.dart';
 import '../../models/play_models.dart';
 import '../../theme/ygg_tokens.dart';
+import '../agent/agent_assistant_panel.dart';
 import '../play/play_page.dart';
+import '../settings/settings_page.dart';
 import 'novel_page.dart';
 
 enum WorldWorkspaceMode { play, novel }
 
-/// 移动端「游玩 ⇄ 写作」双态同核工作区容器：
-/// 通过 IndexedStack 保持双态独立状态，顶栏胶囊一键无损切换。
+/// 移动端「游玩 ⇄ 写作」双态工作区容器：
+/// 通过 IndexedStack 保持双态独立状态，顶栏提供统一切换胶囊与内置 AI 助手呼出入口。
 class WorldWorkspacePage extends StatefulWidget {
   const WorldWorkspacePage({
     super.key,
@@ -47,6 +49,8 @@ class WorldWorkspacePage extends StatefulWidget {
 class _WorldWorkspacePageState extends State<WorldWorkspacePage> {
   late WorldWorkspaceMode _mode;
   late AppSettings _settings;
+  int _playReloadGeneration = 0;
+  int _novelReloadGeneration = 0;
 
   @override
   void initState() {
@@ -66,6 +70,57 @@ class _WorldWorkspacePageState extends State<WorldWorkspacePage> {
     widget.onSettingsUpdated(next);
   }
 
+  Future<void> _openSettings() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => SettingsPage(
+          gateway: widget.gateway,
+          appDataDir: widget.appDataDir,
+          initialSettings: _settings,
+          onSettingsUpdated: _handleSettingsUpdated,
+          themeMode: widget.themeMode,
+          onToggleTheme: widget.onToggleTheme,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openMobileAgentAssistant() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        fullscreenDialog: true,
+        builder: (_) => AgentMobileAssistantPage(
+          gateway: widget.gateway,
+          appDataDir: widget.appDataDir,
+          worldId: widget.worldId,
+          settings: _settings,
+          onOpenSettings: _openSettings,
+          onSettingsUpdated: _handleSettingsUpdated,
+          onWorkspaceMutated: () {
+            if (!mounted) return;
+            setState(() {
+              _playReloadGeneration++;
+              _novelReloadGeneration++;
+            });
+          },
+        ),
+      ),
+    );
+  }
+
+  void _handleStartPlayFromChapter(NovelStartPlayResultModel result) {
+    setState(() {
+      _playReloadGeneration++;
+      _mode = WorldWorkspaceMode.play;
+    });
+  }
+
+  void _handleWorldbookMutated() {
+    setState(() {
+      _playReloadGeneration++;
+    });
+  }
+
   Widget _buildModeSwitcher(BuildContext context) {
     return WorldModeSwitcherPill(
       mode: _mode,
@@ -82,6 +137,9 @@ class _WorldWorkspacePageState extends State<WorldWorkspacePage> {
       index: _mode == WorldWorkspaceMode.play ? 0 : 1,
       children: <Widget>[
         PlayPage(
+          key: ValueKey<String>(
+            'mobile-play-${widget.worldId}-$_playReloadGeneration',
+          ),
           gateway: widget.gateway,
           appDataDir: widget.appDataDir,
           worldId: widget.worldId,
@@ -90,9 +148,15 @@ class _WorldWorkspacePageState extends State<WorldWorkspacePage> {
           themeMode: widget.themeMode,
           onToggleTheme: widget.onToggleTheme,
           modeSwitcher: switcher,
-          initialSession: widget.initialSession,
+          initialSession: _playReloadGeneration == 0
+              ? widget.initialSession
+              : null,
+          onOpenAgentAssistant: _openMobileAgentAssistant,
         ),
         NovelPage(
+          key: ValueKey<String>(
+            'mobile-novel-${widget.worldId}-$_novelReloadGeneration',
+          ),
           gateway: widget.gateway,
           appDataDir: widget.appDataDir,
           worldId: widget.worldId,
@@ -101,15 +165,22 @@ class _WorldWorkspacePageState extends State<WorldWorkspacePage> {
           themeMode: widget.themeMode,
           onToggleTheme: widget.onToggleTheme,
           modeSwitcher: switcher,
-          initialWorkspace: widget.initialNovelWorkspace,
-          initialGraph: widget.initialGraph,
+          initialWorkspace: _novelReloadGeneration == 0
+              ? widget.initialNovelWorkspace
+              : null,
+          initialGraph: _novelReloadGeneration == 0
+              ? widget.initialGraph
+              : null,
+          onOpenAgentAssistant: _openMobileAgentAssistant,
+          onStartPlayFromChapter: _handleStartPlayFromChapter,
+          onWorldbookMutated: _handleWorldbookMutated,
         ),
       ],
     );
   }
 }
 
-/// 精致紧凑的顶栏双态切换胶囊（「游玩 ⇄ 写作」），适配 412px 窄屏不挤压标题。
+/// 精致紧凑的顶栏双态切换胶囊（「游玩 / 写作」），适配 412px 窄屏不挤压标题。
 class WorldModeSwitcherPill extends StatelessWidget {
   const WorldModeSwitcherPill({
     super.key,

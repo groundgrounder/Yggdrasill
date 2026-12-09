@@ -15,6 +15,7 @@ import '../../theme/ygg_icons.dart';
 import '../../theme/ygg_tokens.dart';
 import '../../utils/filename_utils.dart';
 import '../../widgets/desktop_title_bar.dart';
+import '../agent/agent_assistant_panel.dart';
 import '../novel/novel_page.dart';
 import '../play/play_page.dart';
 import '../settings/settings_page.dart';
@@ -91,6 +92,8 @@ class IdeShellPage extends StatefulWidget {
     this.initialSidebarExpanded = true,
     this.initialSidebarSection = WorkbenchSidebarSection.files,
     this.initialBottomExpanded = false,
+    this.initialAgentExpanded = false,
+    this.initialAgentTurns,
     this.enableExternalPolling = true,
     this.onSendDiagnosticToTerminal,
     this.isMacOsOverride,
@@ -121,6 +124,8 @@ class IdeShellPage extends StatefulWidget {
   final bool initialSidebarExpanded;
   final WorkbenchSidebarSection initialSidebarSection;
   final bool initialBottomExpanded;
+  final bool initialAgentExpanded;
+  final List<AgentChatTurn>? initialAgentTurns;
   final bool enableExternalPolling;
   final ValueChanged<IdeDiagnostic>? onSendDiagnosticToTerminal;
   final bool? isMacOsOverride;
@@ -135,6 +140,7 @@ class IdeShellPage extends StatefulWidget {
 }
 
 class _IdeShellPageState extends State<IdeShellPage> {
+  late AppSettings _settings;
   String? _activeRootPath;
   String? _activeSandboxWorldId;
   List<WorldMeta> _availableWorlds = <WorldMeta>[];
@@ -164,6 +170,10 @@ class _IdeShellPageState extends State<IdeShellPage> {
   double _bottomHeight = 220;
   IdeBottomTab _bottomTab = IdeBottomTab.diagnostics;
 
+  // 右侧可收折内置 AI 助手面板
+  late bool _agentExpanded;
+  double _agentWidth = 360;
+
   // 可视化数据缓存
   IdeWorldVisualsModel? _visuals;
   bool _visualsLoading = false;
@@ -182,6 +192,8 @@ class _IdeShellPageState extends State<IdeShellPage> {
   int _writeReloadGeneration = 0;
   PlayHeaderState _playHeaderState = const PlayHeaderState();
   NovelHeaderState _novelHeaderState = const NovelHeaderState();
+  final NovelPageController _novelController = NovelPageController();
+  final PlayPageController _playController = PlayPageController();
 
   // 编辑器偏好与批量规范工具状态
   bool _softWrap = true;
@@ -197,12 +209,14 @@ class _IdeShellPageState extends State<IdeShellPage> {
   @override
   void initState() {
     super.initState();
+    _settings = widget.settings;
     _activeRootPath = widget.initialRootPath;
     _activeSandboxWorldId = widget.initialSandboxWorldId;
     _availableWorlds = List<WorldMeta>.from(widget.availableWorlds);
     _sidebarExpanded = widget.initialSidebarExpanded;
     _sidebarSection = widget.initialSidebarSection;
     _bottomExpanded = widget.initialBottomExpanded;
+    _agentExpanded = widget.initialAgentExpanded;
     _visuals = widget.initialVisuals;
     _embeddedWorldId = widget.initialSandboxWorldId;
     _layout = widget.initialLayout ?? WorkbenchLayoutState.initial();
@@ -226,6 +240,19 @@ class _IdeShellPageState extends State<IdeShellPage> {
     } else {
       _loadWorkspace();
     }
+  }
+
+  @override
+  void didUpdateWidget(covariant IdeShellPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.settings != widget.settings) {
+      _settings = widget.settings;
+    }
+  }
+
+  void _handleSettingsUpdated(AppSettings next) {
+    setState(() => _settings = next);
+    widget.onSettingsUpdated(next);
   }
 
   void _bootstrapInitialTabs() {
@@ -311,6 +338,8 @@ class _IdeShellPageState extends State<IdeShellPage> {
       unawaited(session.close());
     }
     _terminalSessions.clear();
+    _novelController.dispose();
+    _playController.dispose();
     super.dispose();
   }
 
@@ -1367,8 +1396,8 @@ class _IdeShellPageState extends State<IdeShellPage> {
         builder: (_) => SettingsPage(
           gateway: widget.gateway,
           appDataDir: widget.appDataDir,
-          initialSettings: widget.settings,
-          onSettingsUpdated: widget.onSettingsUpdated,
+          initialSettings: _settings,
+          onSettingsUpdated: _handleSettingsUpdated,
           themeMode: widget.themeMode,
           onToggleTheme: widget.onToggleTheme,
         ),
@@ -1513,6 +1542,13 @@ class _IdeShellPageState extends State<IdeShellPage> {
         subtitle: l10n.ideTabDiagnostics,
         icon: YggIcons.panelBottom,
         onExecute: () => setState(() => _bottomExpanded = !_bottomExpanded),
+      ),
+      IdePaletteCommand(
+        id: 'toggle_agent',
+        title: l10n.wbToggleAgentPanel,
+        subtitle: l10n.agentPanelTitle,
+        icon: YggIcons.bot,
+        onExecute: () => setState(() => _agentExpanded = !_agentExpanded),
       ),
       IdePaletteCommand(
         id: 'vis_world_tree',
@@ -1846,6 +1882,15 @@ class _IdeShellPageState extends State<IdeShellPage> {
                 setState(() => _bottomExpanded = !_bottomExpanded),
           ),
           PlatformMenuItem(
+            label: l10n.menuViewToggleAgent,
+            shortcut: const SingleActivator(
+              LogicalKeyboardKey.keyI,
+              meta: true,
+            ),
+            onSelected: () =>
+                setState(() => _agentExpanded = !_agentExpanded),
+          ),
+          PlatformMenuItem(
             label: l10n.menuViewToggleTheme,
             onSelected: widget.onToggleTheme,
           ),
@@ -1975,6 +2020,10 @@ class _IdeShellPageState extends State<IdeShellPage> {
             setState(() => _bottomExpanded = !_bottomExpanded),
         const SingleActivator(LogicalKeyboardKey.keyJ, control: true): () =>
             setState(() => _bottomExpanded = !_bottomExpanded),
+        const SingleActivator(LogicalKeyboardKey.keyI, meta: true): () =>
+            setState(() => _agentExpanded = !_agentExpanded),
+        const SingleActivator(LogicalKeyboardKey.keyI, control: true): () =>
+            setState(() => _agentExpanded = !_agentExpanded),
         const SingleActivator(LogicalKeyboardKey.comma, meta: true):
             _openSettings,
         const SingleActivator(LogicalKeyboardKey.comma, control: true):
@@ -2081,6 +2130,14 @@ class _IdeShellPageState extends State<IdeShellPage> {
           ),
           const SizedBox(width: 2),
           YggChromeIconButton(
+            key: const Key('wb-toggle-agent'),
+            icon: YggIcons.bot,
+            tooltip: l10n.wbToggleAgentPanel,
+            active: _agentExpanded,
+            onPressed: () => setState(() => _agentExpanded = !_agentExpanded),
+          ),
+          const SizedBox(width: 2),
+          YggChromeIconButton(
             key: const Key('ide-theme-toggle'),
             icon: isDark ? YggIcons.sun : YggIcons.moon,
             tooltip: isDark ? l10n.themeSwitchToLight : l10n.themeSwitchToDark,
@@ -2104,7 +2161,7 @@ class _IdeShellPageState extends State<IdeShellPage> {
     YggThemeTokens tokens,
     String title,
   ) {
-    final recentLocals = widget.settings.recentLocalProjects;
+    final recentLocals = _settings.recentLocalProjects;
     final hasAnyWorks = recentLocals.isNotEmpty || _availableWorlds.isNotEmpty;
     return PopupMenuButton<String>(
       key: const Key('ide-project-switcher'),
@@ -2259,6 +2316,89 @@ class _IdeShellPageState extends State<IdeShellPage> {
     );
   }
 
+  AgentProjectTarget? _currentAgentTarget() {
+    if (!_isLocalProject &&
+        _activeSandboxWorldId != null &&
+        _activeSandboxWorldId!.isNotEmpty) {
+      return AgentProjectTarget.managedWorld(
+        appDataDir: widget.appDataDir,
+        worldId: _activeSandboxWorldId!,
+      );
+    }
+    final root = _snapshot?.rootPath ?? _activeRootPath;
+    if (root != null && root.trim().isNotEmpty) {
+      return AgentProjectTarget.localDirectory(rootPath: root);
+    }
+    return null;
+  }
+
+  String? _buildAgentContextSummary() {
+    final parts = <String>[];
+    final title = _snapshot?.title;
+    if (title != null && title.isNotEmpty) {
+      parts.add('project: $title');
+    }
+    final tab = _layout.activeTab;
+    if (tab != null) {
+      switch (tab.kind) {
+        case WorkbenchTabKind.file:
+          if (tab.filePath != null && tab.filePath!.isNotEmpty) {
+            parts.add('active_file: ${tab.filePath}');
+          }
+          break;
+        case WorkbenchTabKind.novel:
+          parts.add('active_view: novel');
+          break;
+        case WorkbenchTabKind.play:
+          parts.add('active_view: play');
+          break;
+        case WorkbenchTabKind.visual:
+          parts.add('active_view: ${tab.visualTab?.name ?? "worldTree"}');
+          break;
+      }
+    }
+    return parts.isEmpty ? null : parts.join('\n');
+  }
+
+  Future<void> _handleWorkspaceMutatedByAgentOrSync() async {
+    await _reloadDiskSnapshotPreserveTabs();
+    await _runInspect();
+    if (_visuals != null && !_visualsLoading) {
+      unawaited(_loadWorldVisuals());
+    }
+    if (!mounted) return;
+    setState(() {
+      _writeReloadGeneration++;
+      _playReloadGeneration++;
+    });
+  }
+
+  Future<void> _openFileFromAgent(String relPath) async {
+    if (!_allFiles.containsKey(relPath)) {
+      await _reloadDiskSnapshotPreserveTabs();
+    }
+    if (!mounted) return;
+    if (_allFiles.containsKey(relPath)) {
+      await _openFileTab(relPath);
+    }
+  }
+
+  void _handleSelectSidebarSection(WorkbenchSidebarSection section) {
+    if (_sidebarExpanded && _sidebarSection == section) {
+      setState(() => _sidebarExpanded = false);
+      return;
+    }
+    setState(() {
+      _sidebarSection = section;
+      _sidebarExpanded = true;
+    });
+    if (section == WorkbenchSidebarSection.novel) {
+      _openNovelTab();
+    } else if (section == WorkbenchSidebarSection.play) {
+      _openPlayTab();
+    }
+  }
+
   Widget _buildWorkbenchBody(
     BuildContext context,
     AppLocalizations l10n,
@@ -2268,166 +2408,199 @@ class _IdeShellPageState extends State<IdeShellPage> {
     final activeVisual = activeTab?.kind == WorkbenchTabKind.visual
         ? activeTab?.visualTab
         : null;
+    final agentTarget = _currentAgentTarget();
 
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: <Widget>[
-        // 56px 左侧主导航轨（小说 / 游玩 / 世界 / 文件 / 工具）
-        WorkbenchNavRail(
-          activeSidebarSection: _sidebarSection,
-          sidebarExpanded: _sidebarExpanded,
-          novelActive: activeTab?.kind == WorkbenchTabKind.novel,
-          playActive: activeTab?.kind == WorkbenchTabKind.play,
-          onTapNovel: _openNovelTab,
-          onTapPlay: _openPlayTab,
-          onSelectSidebarSection: (WorkbenchSidebarSection section) {
-            setState(() {
-              if (_sidebarExpanded && _sidebarSection == section) {
-                _sidebarExpanded = false;
-              } else {
-                _sidebarSection = section;
-                _sidebarExpanded = true;
-              }
-            });
-          },
-        ),
-        // 可折叠/调宽左侧抽屉（世界观画布 / 文件树 / 项目工具）
-        if (_sidebarExpanded) ...<Widget>[
-          SizedBox(
-            width: _sidebarWidth,
-            child: _buildSidebarDrawer(context, activeVisual),
-          ),
-          _ShellDivider(
-            vertical: true,
-            onDrag: (double delta) {
-              setState(() {
-                _sidebarWidth = (_sidebarWidth + delta).clamp(180.0, 380.0);
-              });
-            },
-          ),
-        ],
-        // 中心自由多窗格区 + 可折叠底部面板
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              Expanded(
-                child: _activeToolDiff != null && _lastToolRun != null
-                    ? _buildToolDiffOverlay(context, l10n)
-                    : WorkbenchPaneTreeView(
-                        layout: _layout,
-                        tabTitleBuilder: (WorkbenchTab t) => _tabTitle(l10n, t),
-                        tabIconBuilder: _tabIcon,
-                        isTabDirty: (WorkbenchTab t) {
-                          if (t.kind != WorkbenchTabKind.file ||
-                              t.filePath == null) {
-                            return false;
-                          }
-                          return _fileBuffers[t.filePath!]?.isDirty ?? false;
-                        },
-                        contentBuilder: _buildPaneTabContent,
-                        onFocusPane: (String paneId) => setState(() {
-                          _layout = _layout.focusPane(paneId);
-                        }),
-                        onSelectTab: (String paneId, String tabId) {
-                          setState(() {
-                            _activeToolDiff = null;
-                            _layout = _layout.selectTab(paneId, tabId);
-                          });
-                        },
-                        onCloseTab: _closeTabInPane,
-                        onCloseOtherTabs: _closeOtherTabsInPane,
-                        onSplitPane: (String paneId, Axis axis, {String? tabId}) {
-                          setState(() {
-                            _layout = _layout.splitPane(
-                              paneId,
-                              axis: axis,
-                              tabId: tabId,
-                            );
-                          });
-                        },
-                        onClosePane: _closePane,
-                        onMoveTab:
-                            (
-                              String fromPaneId,
-                              String tabId,
-                              String toPaneId,
-                              WorkbenchDropZone zone,
-                            ) {
+    return LayoutBuilder(
+      builder: (BuildContext ctx, BoxConstraints constraints) {
+        final totalWidth = constraints.maxWidth;
+        final safeSidebarWidth = _sidebarExpanded
+            ? _sidebarWidth.clamp(180.0, (totalWidth * 0.30).clamp(180.0, 380.0))
+            : 0.0;
+        final maxAgentBudget =
+            (totalWidth - 56.0 - safeSidebarWidth - 240.0).clamp(240.0, 520.0);
+        final safeAgentWidth = _agentWidth.clamp(240.0, maxAgentBudget);
+
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            // 56px 左侧主导航轨（小说 / 游玩 / 世界 / 文件 / 工具，5 项行为完全一致）
+            WorkbenchNavRail(
+              activeSidebarSection: _sidebarSection,
+              sidebarExpanded: _sidebarExpanded,
+              onSelectSidebarSection: _handleSelectSidebarSection,
+            ),
+            // 可折叠/调宽左侧面板（小说目录 / 游玩 / 世界 / 文件 / 工具）
+            if (_sidebarExpanded) ...<Widget>[
+              SizedBox(
+                width: safeSidebarWidth,
+                child: _buildSidebarDrawer(context, activeVisual),
+              ),
+              _ShellDivider(
+                vertical: true,
+                onDrag: (double delta) {
+                  setState(() {
+                    _sidebarWidth = (_sidebarWidth + delta).clamp(180.0, 380.0);
+                  });
+                },
+              ),
+            ],
+            // 中心自由多窗格区 + 可折叠底部面板
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  Expanded(
+                    child: _activeToolDiff != null && _lastToolRun != null
+                        ? _buildToolDiffOverlay(context, l10n)
+                        : WorkbenchPaneTreeView(
+                            layout: _layout,
+                            tabTitleBuilder: (WorkbenchTab t) =>
+                                _tabTitle(l10n, t),
+                            tabIconBuilder: _tabIcon,
+                            isTabDirty: (WorkbenchTab t) {
+                              if (t.kind != WorkbenchTabKind.file ||
+                                  t.filePath == null) {
+                                return false;
+                              }
+                              return _fileBuffers[t.filePath!]?.isDirty ?? false;
+                            },
+                            contentBuilder: _buildPaneTabContent,
+                            onFocusPane: (String paneId) => setState(() {
+                              _layout = _layout.focusPane(paneId);
+                            }),
+                            onSelectTab: (String paneId, String tabId) {
                               setState(() {
-                                _layout = _layout.moveTab(
-                                  fromPaneId: fromPaneId,
-                                  tabId: tabId,
-                                  toPaneId: toPaneId,
-                                  zone: zone,
+                                _activeToolDiff = null;
+                                _layout = _layout.selectTab(paneId, tabId);
+                              });
+                            },
+                            onCloseTab: _closeTabInPane,
+                            onCloseOtherTabs: _closeOtherTabsInPane,
+                            onSplitPane:
+                                (String paneId, Axis axis, {String? tabId}) {
+                                  setState(() {
+                                    _layout = _layout.splitPane(
+                                      paneId,
+                                      axis: axis,
+                                      tabId: tabId,
+                                    );
+                                  });
+                                },
+                            onClosePane: _closePane,
+                            onMoveTab:
+                                (
+                                  String fromPaneId,
+                                  String tabId,
+                                  String toPaneId,
+                                  WorkbenchDropZone zone,
+                                ) {
+                                  setState(() {
+                                    _layout = _layout.moveTab(
+                                      fromPaneId: fromPaneId,
+                                      tabId: tabId,
+                                      toPaneId: toPaneId,
+                                      zone: zone,
+                                    );
+                                  });
+                                },
+                            onUpdateSplitRatio: (String splitId, double ratio) {
+                              setState(() {
+                                _layout = _layout.updateSplitRatio(
+                                  splitId,
+                                  ratio,
                                 );
                               });
                             },
-                        onUpdateSplitRatio: (String splitId, double ratio) {
-                          setState(() {
-                            _layout = _layout.updateSplitRatio(splitId, ratio);
-                          });
-                        },
-                      ),
-              ),
-              if (_bottomExpanded) ...<Widget>[
-                _ShellDivider(
-                  vertical: false,
-                  onDrag: (double delta) {
-                    setState(() {
-                      _bottomHeight = (_bottomHeight - delta).clamp(
-                        120.0,
-                        420.0,
-                      );
-                    });
-                  },
-                ),
-                SizedBox(
-                  height: _bottomHeight,
-                  child: IdeBottomPanel(
-                    activeTab: _bottomTab,
-                    onTabChanged: (IdeBottomTab tab) {
-                      setState(() => _bottomTab = tab);
-                      if (tab == IdeBottomTab.terminal &&
-                          _terminalSessions.isEmpty) {
-                        _spawnTerminalSession(focusDock: true);
-                      }
-                    },
-                    diagnostics: _inspection.diagnostics,
-                    toolRun: _lastToolRun,
-                    onJumpToDiagnostic: (IdeDiagnostic d) {
-                      if (d.file.isNotEmpty) {
-                        _openFileTab(d.file, jumpToLine: d.line);
-                      }
-                    },
-                    onInspectToolDiff: (IdeBatchDiffItem item) {
-                      setState(() => _activeToolDiff = item);
-                    },
-                    onApplyToolRun: _applyLastToolRun,
-                    onClearToolRun: () => setState(() {
-                      _lastToolRun = null;
-                      _activeToolDiff = null;
-                    }),
-                    onCollapse: () => setState(() => _bottomExpanded = false),
-                    onSendToTerminal: _handleSendDiagnosticToTerminal,
-                    showTerminalTab: true,
-                    terminalCount: _terminalSessions.length,
-                    terminalChild: IdeTerminalDock(
-                      sessions: _terminalSessions,
-                      activeSessionId: _activeTerminalId,
-                      onSelectSession: (String id) =>
-                          setState(() => _activeTerminalId = id),
-                      onCreateSession: () =>
-                          _spawnTerminalSession(focusDock: true),
-                      onCloseSession: _closeTerminalSession,
-                    ),
+                          ),
                   ),
+                  if (_bottomExpanded) ...<Widget>[
+                    _ShellDivider(
+                      vertical: false,
+                      onDrag: (double delta) {
+                        setState(() {
+                          _bottomHeight = (_bottomHeight - delta).clamp(
+                            120.0,
+                            420.0,
+                          );
+                        });
+                      },
+                    ),
+                    SizedBox(
+                      height: _bottomHeight,
+                      child: IdeBottomPanel(
+                        activeTab: _bottomTab,
+                        onTabChanged: (IdeBottomTab tab) {
+                          setState(() => _bottomTab = tab);
+                          if (tab == IdeBottomTab.terminal &&
+                              _terminalSessions.isEmpty) {
+                            _spawnTerminalSession(focusDock: true);
+                          }
+                        },
+                        diagnostics: _inspection.diagnostics,
+                        toolRun: _lastToolRun,
+                        onJumpToDiagnostic: (IdeDiagnostic d) {
+                          if (d.file.isNotEmpty) {
+                            _openFileTab(d.file, jumpToLine: d.line);
+                          }
+                        },
+                        onInspectToolDiff: (IdeBatchDiffItem item) {
+                          setState(() => _activeToolDiff = item);
+                        },
+                        onApplyToolRun: _applyLastToolRun,
+                        onClearToolRun: () => setState(() {
+                          _lastToolRun = null;
+                          _activeToolDiff = null;
+                        }),
+                        onCollapse: () =>
+                            setState(() => _bottomExpanded = false),
+                        onSendToTerminal: _handleSendDiagnosticToTerminal,
+                        showTerminalTab: true,
+                        terminalCount: _terminalSessions.length,
+                        terminalChild: IdeTerminalDock(
+                          sessions: _terminalSessions,
+                          activeSessionId: _activeTerminalId,
+                          onSelectSession: (String id) =>
+                              setState(() => _activeTerminalId = id),
+                          onCreateSession: () =>
+                              _spawnTerminalSession(focusDock: true),
+                          onCloseSession: _closeTerminalSession,
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            // 右侧可收折调宽内置 AI 助手面板（默认 360 px，可调 300–520 px，窄窗自动安全限宽）
+            if (_agentExpanded && agentTarget != null) ...<Widget>[
+              _ShellDivider(
+                vertical: true,
+                onDrag: (double delta) {
+                  setState(() {
+                    _agentWidth = (_agentWidth - delta).clamp(300.0, 520.0);
+                  });
+                },
+              ),
+              SizedBox(
+                width: safeAgentWidth,
+                child: AgentAssistantPanel(
+                  gateway: widget.gateway,
+                  appDataDir: widget.appDataDir,
+                  target: agentTarget,
+                  settings: _settings,
+                  onOpenSettings: _openSettings,
+                  onSettingsUpdated: _handleSettingsUpdated,
+                  projectContextSummaryBuilder: _buildAgentContextSummary,
+                  onOpenFile: _openFileFromAgent,
+                  onWorkspaceMutated: _handleWorkspaceMutatedByAgentOrSync,
+                  onCollapse: () => setState(() => _agentExpanded = false),
+                  initialTurns: widget.initialAgentTurns,
                 ),
-              ],
+              ),
             ],
-          ),
-        ),
-      ],
+          ],
+        );
+      },
     );
   }
 
@@ -2436,6 +2609,21 @@ class _IdeShellPageState extends State<IdeShellPage> {
     IdeVisualTab? activeVisual,
   ) {
     switch (_sidebarSection) {
+      case WorkbenchSidebarSection.novel:
+        return WorkbenchNovelDrawer(
+          controller: _novelController,
+          onEnsureNovelTab: _openNovelTab,
+          onCollapse: () => setState(() => _sidebarExpanded = false),
+        );
+      case WorkbenchSidebarSection.play:
+        return WorkbenchPlayDrawer(
+          controller: _playController,
+          onEnsurePlayTab: _openPlayTab,
+          onHotReloadWorldbook: _isLocalProject
+              ? () => _ensureEmbeddedWorldSession(reload: true)
+              : null,
+          onCollapse: () => setState(() => _sidebarExpanded = false),
+        );
       case WorkbenchSidebarSection.world:
         return WorkbenchWorldDrawer(
           activeVisualTab: activeVisual,
@@ -2586,15 +2774,21 @@ class _IdeShellPageState extends State<IdeShellPage> {
               gateway: widget.gateway,
               appDataDir: widget.appDataDir,
               worldId: _embeddedWorldId!,
-              settings: widget.settings,
-              onSettingsUpdated: widget.onSettingsUpdated,
+              settings: _settings,
+              onSettingsUpdated: _handleSettingsUpdated,
               themeMode: widget.themeMode,
               onToggleTheme: widget.onToggleTheme,
               embeddedInIde: true,
+              controller: _novelController,
               onHeaderStateChanged: (NovelHeaderState next) {
                 if (!mounted || next == _novelHeaderState) return;
                 setState(() => _novelHeaderState = next);
               },
+              onStartPlayFromChapter: (_) {
+                setState(() => _playReloadGeneration++);
+                _openPlayTab();
+              },
+              onWorldbookMutated: _handleWorkspaceMutatedByAgentOrSync,
             ),
     );
   }
@@ -2636,11 +2830,13 @@ class _IdeShellPageState extends State<IdeShellPage> {
               gateway: widget.gateway,
               appDataDir: widget.appDataDir,
               worldId: _embeddedWorldId!,
-              settings: widget.settings,
-              onSettingsUpdated: widget.onSettingsUpdated,
+              settings: _settings,
+              onSettingsUpdated: _handleSettingsUpdated,
               themeMode: widget.themeMode,
               onToggleTheme: widget.onToggleTheme,
               embeddedInIde: true,
+              controller: _playController,
+              onOpenWorldTreeTab: () => _openVisualTab(IdeVisualTab.worldTree),
               onHotReloadWorldbook: _isLocalProject
                   ? () => _ensureEmbeddedWorldSession(reload: true)
                   : null,

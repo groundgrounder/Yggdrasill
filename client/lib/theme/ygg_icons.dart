@@ -102,4 +102,12 @@ abstract final class YggIcons {
   static const IconData arrowUp = LucideIcons.arrowUp;
   static const IconData undo = LucideIcons.undo2;
   static const IconData openExternal = LucideIcons.arrowUpRight;
+
+  // 内置 AI 助手与章末记账
+  static const IconData bot = LucideIcons.bot;
+  static const IconData history = LucideIcons.history;
+  static const IconData bookCheck = LucideIcons.bookCheck;
+  static const IconData filePlus = LucideIcons.filePlus;
+  static const IconData filePen = LucideIcons.filePen;
+  static const IconData fileMinus = LucideIcons.fileMinus;
 }

@@ -2,18 +2,21 @@ use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::time::UNIX_EPOCH;
 
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipWriter};
 
 use crate::engine;
 use crate::storage::{
-    engine_files_subset, generate_id, novel_dir_for_world, novel_worldbook_root, now_iso_utc,
-    read_save_data, read_world_files_dir, read_world_meta, validate_safe_id, world_dir,
-    write_world_meta,
+    engine_files_subset, generate_id, local_binding_root, novel_dir_for_world,
+    novel_worldbook_root, now_iso_utc, read_save_data, read_world_files_dir, read_world_meta,
+    sync_engine_files_to_disk, update_meta_from_save, validate_rel_path, validate_safe_id,
+    world_dir, write_save_data, write_world_meta, SaveData,
 };
+use crate::workspace::{atomic_write_contained, resolve_managed_target};
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct NovelAnchor {
@@ -24,17 +27,31 @@ pub struct NovelAnchor {
     pub target_event_id: Option<String>,
     #[serde(default)]
     pub scene_outline: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub location: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scene: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub present: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub narrative_order: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct NovelChapterMeta {
     pub id: String,
+    #[serde(default)]
+    pub file_path: String,
     pub title: String,
     pub branch_id: String,
     #[serde(default)]
     pub volume_title: String,
     pub order: u32,
     pub status: String,
+    #[serde(default)]
+    pub accounted: bool,
+    #[serde(default)]
+    pub is_multi_scene: bool,
     #[serde(default)]
     pub anchor: NovelAnchor,
     pub source_save_id: Option<String>,
@@ -80,25 +97,91 @@ pub struct NovelExportResult {
     pub bytes: u64,
 }
 
+// ---------- 旧版 manifest.json / branches.json 平滑迁移反序列化结构 ----------
+
+#[derive(Debug, Deserialize)]
+struct LegacyNovelManifest {
+    #[serde(default)]
+    book_title: String,
+    #[serde(default)]
+    author_note: String,
+    #[serde(default)]
+    default_style: String,
+    #[serde(default)]
+    chapters: Vec<LegacyNovelChapterMeta>,
+}
+
+#[derive(Debug, Deserialize)]
+struct LegacyNovelChapterMeta {
+    id: String,
+    title: String,
+    #[serde(default = "default_main_branch")]
+    branch_id: String,
+    #[serde(default)]
+    order: u32,
+    #[serde(default)]
+    status: String,
+    #[serde(default)]
+    anchor: NovelAnchor,
+    source_save_id: Option<String>,
+    source_from_floor: Option<u32>,
+    source_to_floor: Option<u32>,
+}
+
+#[derive(Debug, Deserialize)]
+struct LegacyNovelBranch {
+    id: String,
+    title: String,
+    base_worldline_id: Option<String>,
+    base_anchor_time: Option<String>,
+    base_anchor_event_id: Option<String>,
+    #[serde(default)]
+    premise: String,
+    #[serde(default)]
+    history_choices: BTreeMap<String, String>,
+}
+
+fn default_main_branch() -> String {
+    "main".to_string()
+}
+
 fn novel_root(wdir: &Path) -> PathBuf {
     novel_dir_for_world(wdir)
 }
 
-fn manifest_path(wdir: &Path) -> PathBuf {
-    novel_root(wdir).join("manifest.json")
+fn book_meta_path(wdir: &Path) -> PathBuf {
+    novel_root(wdir).join("书目.yaml")
 }
 
-fn branches_path(wdir: &Path) -> PathBuf {
-    novel_root(wdir).join("branches.json")
+fn main_dir(wdir: &Path) -> PathBuf {
+    novel_root(wdir).join("正文")
 }
 
-fn chapters_dir(wdir: &Path) -> PathBuf {
-    novel_root(wdir).join("chapters")
+fn branches_dir(wdir: &Path) -> PathBuf {
+    novel_root(wdir).join("番外")
 }
 
-fn chapter_file_path(wdir: &Path, chapter_id: &str) -> Result<PathBuf, String> {
-    validate_safe_id(chapter_id)?;
-    Ok(chapters_dir(wdir).join(format!("{chapter_id}.md")))
+fn validate_branch_id(branch_id: &str) -> Result<String, String> {
+    let trimmed = branch_id.trim();
+    validate_safe_id(trimmed)?;
+    if trimmed.contains(':') || trimmed == "main" || trimmed.starts_with('.') {
+        return Err(format!("非法支线标识符：{branch_id}"));
+    }
+    Ok(trimmed.to_string())
+}
+
+fn branch_dir(wdir: &Path, branch_id: &str) -> Result<PathBuf, String> {
+    let safe = validate_branch_id(branch_id)?;
+    Ok(branches_dir(wdir).join(safe))
+}
+
+fn normalize_chapter_rel_path(chapter_id: &str) -> Result<String, String> {
+    let trimmed = chapter_id.trim().replace('\\', "/");
+    let stripped = trimmed
+        .strip_prefix("小说/")
+        .unwrap_or(&trimmed)
+        .trim_start_matches('/');
+    validate_rel_path(stripped)
 }
 
 pub fn count_novel_words(text: &str) -> u32 {
@@ -107,9 +190,17 @@ pub fn count_novel_words(text: &str) -> u32 {
 
 pub fn normalize_chapter_status(raw: &str) -> String {
     match raw.trim() {
-        "polishing" => "polishing".to_string(),
-        "final" => "final".to_string(),
+        "polishing" | "润色" => "polishing".to_string(),
+        "final" | "定稿" => "final".to_string(),
         _ => "draft".to_string(),
+    }
+}
+
+fn status_to_zh(raw: &str) -> &'static str {
+    match raw.trim() {
+        "polishing" | "润色" => "润色",
+        "final" | "定稿" => "定稿",
+        _ => "草稿",
     }
 }
 
@@ -149,89 +240,852 @@ pub fn sanitize_export_filename(raw: &str, fallback: &str) -> String {
     }
 }
 
-fn read_manifest_or_default(wdir: &Path, fallback_title: &str) -> Result<NovelManifest, String> {
-    let path = manifest_path(wdir);
-    if !path.is_file() {
-        return Ok(NovelManifest {
-            book_title: fallback_title.to_string(),
-            author_note: String::new(),
-            default_style: "温润细腻的长篇叙事".to_string(),
-            chapters: Vec::new(),
-            updated_at: now_iso_utc(),
-        });
+fn sanitize_chapter_segment(title: &str) -> String {
+    let seg = sanitize_export_filename(title, "未命名");
+    let short: String = seg.chars().take(48).collect();
+    let trimmed =
+        short.trim_matches(|c: char| c.is_whitespace() || c == '.' || c == '_' || c == '-');
+    if trimmed.is_empty() {
+        "未命名".to_string()
+    } else {
+        trimmed.to_string()
     }
-    let raw = fs::read_to_string(&path).map_err(|e| format!("读取小说目录失败：{e}"))?;
-    serde_json::from_str(&raw).map_err(|e| format!("解析小说 manifest.json 失败：{e}"))
 }
 
-fn write_manifest(wdir: &Path, manifest: &NovelManifest) -> Result<(), String> {
-    let root = novel_root(wdir);
-    fs::create_dir_all(chapters_dir(wdir)).map_err(|e| format!("创建小说目录失败：{e}"))?;
-    let json_text = serde_json::to_string_pretty(manifest)
-        .map_err(|e| format!("序列化小说 manifest.json 失败：{e}"))?;
-    fs::write(root.join("manifest.json"), format!("{json_text}\n"))
-        .map_err(|e| format!("写入小说 manifest.json 失败：{e}"))?;
-
-    if let Ok(mut meta) = read_world_meta(wdir) {
-        meta.novel_chapter_count = manifest.chapters.len() as u32;
-        meta.updated_at = now_iso_utc();
-        let _ = write_world_meta(wdir, &meta);
+fn sanitize_branch_dir_id(raw: &str) -> String {
+    let mut out = String::new();
+    for ch in raw.chars() {
+        if ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' {
+            out.push(ch);
+        } else if (ch == ':' || ch.is_whitespace()) && !out.ends_with('-') {
+            out.push('-');
+        }
     }
+    let trimmed = out.trim_matches(|c: char| c == '-' || c == '_' || c == '.');
+    if trimmed.is_empty() || trimmed == "main" {
+        generate_id("br")
+    } else {
+        trimmed.chars().take(64).collect()
+    }
+}
+
+fn next_numbered_prefix(dir: &Path) -> u32 {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return 1;
+    };
+    let mut max_num = 0u32;
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        if name.starts_with('.') {
+            continue;
+        }
+        let digits: String = name.chars().take_while(|c| c.is_ascii_digit()).collect();
+        if digits.is_empty() {
+            continue;
+        }
+        let rest = &name[digits.len()..];
+        if rest.starts_with(['-', '_', '.', ' ']) {
+            if let Ok(n) = digits.parse::<u32>() {
+                if n > max_num {
+                    max_num = n;
+                }
+            }
+        }
+    }
+    max_num + 1
+}
+
+fn unique_chapter_filename(dir: &Path, order: u32, title: &str) -> String {
+    let base = sanitize_chapter_segment(title);
+    let candidate = format!("{order:03}-{base}.md");
+    if !dir.join(&candidate).exists() {
+        return candidate;
+    }
+    for suffix in 2u32..1000 {
+        let next = format!("{order:03}-{base}-{suffix}.md");
+        if !dir.join(&next).exists() {
+            return next;
+        }
+    }
+    format!("{order:03}-{}.md", generate_id("ch"))
+}
+
+fn file_mtime_iso(path: &Path) -> String {
+    let Ok(meta) = fs::metadata(path) else {
+        return now_iso_utc();
+    };
+    let Ok(modified) = meta.modified() else {
+        return now_iso_utc();
+    };
+    let Ok(dur) = modified.duration_since(UNIX_EPOCH) else {
+        return now_iso_utc();
+    };
+    let secs = dur.as_secs() as i64;
+    let days = secs.div_euclid(86_400);
+    let rem = secs.rem_euclid(86_400);
+    let hour = rem / 3_600;
+    let minute = (rem % 3_600) / 60;
+    let second = rem % 60;
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = (z - era * 146_097) as u64;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = (yoe as i64) + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = y + if m <= 2 { 1 } else { 0 };
+    format!("{year:04}-{m:02}-{d:02}T{hour:02}:{minute:02}:{second:02}Z")
+}
+
+/// 统计标准 `小说/` 目录中的章节数（兼容旧版 `manifest.json` 未迁移前的回退）。
+pub fn count_chapters_in_novel_dir(novel_dir: &Path) -> u32 {
+    if !novel_dir.is_dir() {
+        return 0;
+    }
+
+    fn is_volume_dir_name(name: &str) -> bool {
+        let lower = name.to_ascii_lowercase();
+        if lower.starts_with("vol") {
+            return true;
+        }
+        let has_num_prefix = {
+            let d: String = name.chars().take_while(|c| c.is_ascii_digit()).collect();
+            !d.is_empty() && name[d.len()..].starts_with(['-', '_', '.', ' '])
+        };
+        if has_num_prefix {
+            return false;
+        }
+        name.chars().any(|c| matches!(c, '卷' | '部' | '篇' | '幕'))
+    }
+
+    fn count_chapter_container(dir: &Path) -> u32 {
+        let Ok(entries) = fs::read_dir(dir) else {
+            return 0;
+        };
+        let mut count = 0u32;
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if name.starts_with('.') {
+                continue;
+            }
+            let path = entry.path();
+            let Ok(meta) = fs::symlink_metadata(&path) else {
+                continue;
+            };
+            if meta.file_type().is_symlink() {
+                continue;
+            }
+            if meta.is_file() && name.to_ascii_lowercase().ends_with(".md") {
+                count += 1;
+            } else if meta.is_dir() {
+                let has_scene_or_meta = fs::read_dir(&path)
+                    .ok()
+                    .map(|it| {
+                        it.flatten().any(|sub| {
+                            let sn = sub.file_name().to_string_lossy().to_string();
+                            !sn.starts_with('.')
+                                && (sn == "章节.yaml" || sn.to_ascii_lowercase().ends_with(".md"))
+                        })
+                    })
+                    .unwrap_or(false);
+                if has_scene_or_meta {
+                    count += 1;
+                }
+            }
+        }
+        count
+    }
+
+    let mut total = 0u32;
+    let main = novel_dir.join("正文");
+    if main.is_dir() {
+        if let Ok(entries) = fs::read_dir(&main) {
+            for entry in entries.flatten() {
+                let name = entry.file_name().to_string_lossy().to_string();
+                if name.starts_with('.') {
+                    continue;
+                }
+                let path = entry.path();
+                let Ok(meta) = fs::symlink_metadata(&path) else {
+                    continue;
+                };
+                if meta.file_type().is_symlink() {
+                    continue;
+                }
+                if meta.is_file() && name.to_ascii_lowercase().ends_with(".md") {
+                    total += 1;
+                } else if meta.is_dir() {
+                    let has_chapter_yaml = path.join("章节.yaml").is_file();
+                    let has_vol_yaml = path.join("卷.yaml").is_file();
+                    let has_child_dir = fs::read_dir(&path)
+                        .ok()
+                        .map(|it| {
+                            it.flatten().any(|sub| {
+                                !sub.file_name().to_string_lossy().starts_with('.')
+                                    && fs::symlink_metadata(sub.path())
+                                        .map(|m| !m.file_type().is_symlink() && m.is_dir())
+                                        .unwrap_or(false)
+                            })
+                        })
+                        .unwrap_or(false);
+                    let is_volume = !has_chapter_yaml
+                        && (has_vol_yaml || has_child_dir || is_volume_dir_name(&name));
+                    if is_volume {
+                        total += count_chapter_container(&path);
+                    } else {
+                        let has_scene_or_meta = has_chapter_yaml
+                            || fs::read_dir(&path)
+                                .ok()
+                                .map(|it| {
+                                    it.flatten().any(|sub| {
+                                        let sn = sub.file_name().to_string_lossy().to_string();
+                                        !sn.starts_with('.')
+                                            && sn.to_ascii_lowercase().ends_with(".md")
+                                    })
+                                })
+                                .unwrap_or(false);
+                        if has_scene_or_meta {
+                            total += 1;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    let branches = novel_dir.join("番外");
+    if branches.is_dir() {
+        if let Ok(entries) = fs::read_dir(&branches) {
+            for entry in entries.flatten() {
+                let name = entry.file_name().to_string_lossy().to_string();
+                if name.starts_with('.') {
+                    continue;
+                }
+                let path = entry.path();
+                let Ok(meta) = fs::symlink_metadata(&path) else {
+                    continue;
+                };
+                if !meta.file_type().is_symlink() && meta.is_dir() {
+                    total += count_chapter_container(&path);
+                }
+            }
+        }
+    }
+
+    if total > 0 || novel_dir.join("书目.yaml").is_file() {
+        return total;
+    }
+
+    // 尚未迁移的旧版目录回退读取 manifest.json
+    let legacy = novel_dir.join("manifest.json");
+    let Ok(raw) = fs::read_to_string(&legacy) else {
+        return 0;
+    };
+    let Ok(val) = serde_json::from_str::<Value>(&raw) else {
+        return 0;
+    };
+    val.get("chapters")
+        .and_then(Value::as_array)
+        .map(|arr| arr.len() as u32)
+        .unwrap_or(0)
+}
+
+fn write_yaml_file(path: &Path, value: &Value) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|e| format!("创建目录失败：{e}"))?;
+    }
+    let yaml_text = engine::novel_stringify_yaml_core(value.to_string())?;
+    let out = if yaml_text.ends_with('\n') {
+        yaml_text
+    } else {
+        format!("{yaml_text}\n")
+    };
+    fs::write(path, out).map_err(|e| format!("写入 YAML 文件失败：{e}"))
+}
+
+fn write_markdown_file(path: &Path, frontmatter: &Value, body: &str) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|e| format!("创建章节目录失败：{e}"))?;
+    }
+    let md_text = engine::novel_stringify_markdown_core(frontmatter.to_string(), body.to_string())?;
+    fs::write(path, md_text).map_err(|e| format!("写入章节文件失败：{e}"))
+}
+
+fn build_chapter_frontmatter(
+    title: &str,
+    status: &str,
+    anchor: &NovelAnchor,
+    source_save_id: Option<&str>,
+    source_from_floor: Option<u32>,
+    source_to_floor: Option<u32>,
+    accounted: bool,
+) -> Value {
+    let mut map = Map::new();
+    map.insert("标题".to_string(), Value::String(title.to_string()));
+    map.insert(
+        "状态".to_string(),
+        Value::String(status_to_zh(status).to_string()),
+    );
+    if !anchor.scene_outline.trim().is_empty() {
+        map.insert(
+            "梗概".to_string(),
+            Value::String(anchor.scene_outline.trim().to_string()),
+        );
+    }
+    if let Some(t) = anchor
+        .anchor_time
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        map.insert("时间".to_string(), Value::String(t.to_string()));
+    }
+    if let Some(wl) = anchor
+        .worldline_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        map.insert("世界线".to_string(), Value::String(wl.to_string()));
+    }
+    if let Some(loc) = anchor
+        .location
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        map.insert("地点".to_string(), Value::String(loc.to_string()));
+    }
+    if let Some(sc) = anchor
+        .scene
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        map.insert("场景".to_string(), Value::String(sc.to_string()));
+    }
+    if let Some(pov) = anchor
+        .pov_group_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        map.insert("视角".to_string(), Value::String(pov.to_string()));
+    }
+    if !anchor.present.is_empty() {
+        map.insert(
+            "出场".to_string(),
+            Value::Array(
+                anchor
+                    .present
+                    .iter()
+                    .filter(|s| !s.trim().is_empty())
+                    .map(|s| Value::String(s.trim().to_string()))
+                    .collect(),
+            ),
+        );
+    }
+    if let Some(ev) = anchor
+        .anchor_event_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        map.insert("锚点事件".to_string(), Value::String(ev.to_string()));
+    }
+    if let Some(ev) = anchor
+        .target_event_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        map.insert("目标事件".to_string(), Value::String(ev.to_string()));
+    }
+    if let Some(order) = anchor
+        .narrative_order
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        map.insert("叙事顺序".to_string(), Value::String(order.to_string()));
+    }
+    if let Some(save_id) = source_save_id.map(str::trim).filter(|s| !s.is_empty()) {
+        let mut src = Map::new();
+        src.insert("存档ID".to_string(), Value::String(save_id.to_string()));
+        if let (Some(f), Some(t)) = (source_from_floor, source_to_floor) {
+            src.insert("楼层".to_string(), json!([f, t]));
+        }
+        map.insert("来源存档".to_string(), Value::Object(src));
+    }
+    map.insert("已记账".to_string(), Value::Bool(accounted));
+    Value::Object(map)
+}
+
+/// 若检测到旧版 `manifest.json` / `branches.json` / `chapters/*.md` 且尚无标准 `小说/` 目录，
+/// 自动一次性无损迁移为标准 YAML Frontmatter `.md` 与 `书目.yaml` / `番外/<ID>/支线.yaml`。
+fn ensure_standard_novel_layout(wdir: &Path, fallback_title: &str) -> Result<(), String> {
+    let root = novel_root(wdir);
+    let legacy_manifest_path = root.join("manifest.json");
+    let legacy_branches_path = root.join("branches.json");
+    let legacy_chapters_dir = root.join("chapters");
+
+    if !legacy_manifest_path.is_file() && !legacy_branches_path.is_file() {
+        return Ok(());
+    }
+    if book_meta_path(wdir).is_file() {
+        return Ok(());
+    }
+    if main_dir(wdir).is_dir() && count_chapters_in_novel_dir(&root) > 0 {
+        // 标准正文已存在时不再触发迁移
+        let has_standard_md = fs::read_dir(main_dir(wdir))
+            .ok()
+            .map(|it| {
+                it.flatten()
+                    .any(|e| !e.file_name().to_string_lossy().starts_with('.'))
+            })
+            .unwrap_or(false);
+        if has_standard_md {
+            return Ok(());
+        }
+    }
+
+    let legacy_manifest: LegacyNovelManifest = if legacy_manifest_path.is_file() {
+        let raw = fs::read_to_string(&legacy_manifest_path)
+            .map_err(|e| format!("读取旧版小说 manifest.json 失败：{e}"))?;
+        serde_json::from_str(&raw).map_err(|e| format!("解析旧版 manifest.json 失败：{e}"))?
+    } else {
+        LegacyNovelManifest {
+            book_title: fallback_title.to_string(),
+            author_note: String::new(),
+            default_style: String::new(),
+            chapters: Vec::new(),
+        }
+    };
+
+    let legacy_branches: Vec<LegacyNovelBranch> = if legacy_branches_path.is_file() {
+        let raw = fs::read_to_string(&legacy_branches_path)
+            .map_err(|e| format!("读取旧版 branches.json 失败：{e}"))?;
+        serde_json::from_str(&raw).map_err(|e| format!("解析旧版 branches.json 失败：{e}"))?
+    } else {
+        Vec::new()
+    };
+
+    fs::create_dir_all(main_dir(wdir)).map_err(|e| format!("创建标准正文目录失败：{e}"))?;
+
+    // 1. 迁移支线并记录旧 ID -> 新安全目录 ID 映射
+    let mut branch_id_map: HashMap<String, String> = HashMap::new();
+    let mut used_ids: Vec<String> = Vec::new();
+    for br in &legacy_branches {
+        let mut candidate = sanitize_branch_dir_id(&br.id);
+        let mut suffix = 2u32;
+        while used_ids.contains(&candidate) {
+            candidate = format!("{}-{suffix}", sanitize_branch_dir_id(&br.id));
+            suffix += 1;
+        }
+        used_ids.push(candidate.clone());
+        branch_id_map.insert(br.id.clone(), candidate.clone());
+
+        let mut meta = Map::new();
+        meta.insert("标题".to_string(), Value::String(br.title.clone()));
+        meta.insert("简介".to_string(), Value::String(br.premise.clone()));
+        if let Some(wl) = br
+            .base_worldline_id
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())
+        {
+            meta.insert("基准世界线".to_string(), Value::String(wl.to_string()));
+        }
+        if let Some(t) = br
+            .base_anchor_time
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())
+        {
+            meta.insert("基准时间".to_string(), Value::String(t.to_string()));
+        }
+        if let Some(ev) = br
+            .base_anchor_event_id
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())
+        {
+            meta.insert("锚点事件".to_string(), Value::String(ev.to_string()));
+        }
+        if !br.history_choices.is_empty() {
+            let choices: Map<String, Value> = br
+                .history_choices
+                .iter()
+                .map(|(k, v)| (k.clone(), Value::String(v.clone())))
+                .collect();
+            meta.insert("历史选择".to_string(), Value::Object(choices));
+        }
+        let bdir = branches_dir(wdir).join(&candidate);
+        write_yaml_file(&bdir.join("支线.yaml"), &Value::Object(meta))?;
+    }
+
+    // 2. 迁移所有章节至标准 YAML Frontmatter .md
+    let mut by_branch: BTreeMap<String, Vec<&LegacyNovelChapterMeta>> = BTreeMap::new();
+    for ch in &legacy_manifest.chapters {
+        by_branch.entry(ch.branch_id.clone()).or_default().push(ch);
+    }
+
+    for (orig_branch, mut chaps) in by_branch {
+        chaps.sort_by(|a, b| a.order.cmp(&b.order).then(a.id.cmp(&b.id)));
+        let target_dir = if orig_branch == "main" {
+            main_dir(wdir)
+        } else {
+            let mapped = branch_id_map
+                .get(&orig_branch)
+                .cloned()
+                .unwrap_or_else(|| sanitize_branch_dir_id(&orig_branch));
+            branches_dir(wdir).join(mapped)
+        };
+        fs::create_dir_all(&target_dir).map_err(|e| format!("创建迁移目标目录失败：{e}"))?;
+
+        for (idx, ch) in chaps.iter().enumerate() {
+            let order = (idx + 1) as u32;
+            let body = if validate_safe_id(&ch.id).is_ok() {
+                fs::read_to_string(legacy_chapters_dir.join(format!("{}.md", ch.id)))
+                    .unwrap_or_default()
+            } else {
+                String::new()
+            };
+            let fm = build_chapter_frontmatter(
+                &ch.title,
+                &ch.status,
+                &ch.anchor,
+                ch.source_save_id.as_deref(),
+                ch.source_from_floor,
+                ch.source_to_floor,
+                false,
+            );
+            let file_name = unique_chapter_filename(&target_dir, order, &ch.title);
+            write_markdown_file(&target_dir.join(file_name), &fm, &body)?;
+        }
+    }
+
+    // 3. 写入标准 书目.yaml
+    let resolved_title = if legacy_manifest.book_title.trim().is_empty() {
+        fallback_title.to_string()
+    } else {
+        legacy_manifest.book_title.trim().to_string()
+    };
+    let mut book = Map::new();
+    book.insert("书名".to_string(), Value::String(resolved_title));
+    book.insert("作者".to_string(), Value::String(String::new()));
+    book.insert(
+        "简介".to_string(),
+        Value::String(legacy_manifest.author_note.trim().to_string()),
+    );
+    if !legacy_manifest.default_style.trim().is_empty() {
+        book.insert(
+            "默认文风".to_string(),
+            Value::String(legacy_manifest.default_style.trim().to_string()),
+        );
+    }
+    book.insert(
+        "导出".to_string(),
+        json!({"格式": ["md", "txt", "epub"], "语言": "zh-CN"}),
+    );
+    write_yaml_file(&book_meta_path(wdir), &Value::Object(book))?;
+
+    // 4. 清理旧版文件避免双份冲突
+    if legacy_manifest_path.is_file() {
+        let _ = fs::remove_file(&legacy_manifest_path);
+    }
+    if legacy_branches_path.is_file() {
+        let _ = fs::remove_file(&legacy_branches_path);
+    }
+    if legacy_chapters_dir.is_dir() {
+        let _ = fs::remove_dir_all(&legacy_chapters_dir);
+    }
+
+    sync_meta_chapter_count(wdir);
     Ok(())
 }
 
-fn read_branches_or_empty(wdir: &Path) -> Result<Vec<NovelWhatIfBranch>, String> {
-    let path = branches_path(wdir);
-    if !path.is_file() {
-        return Ok(Vec::new());
+fn sync_meta_chapter_count(wdir: &Path) {
+    if let Ok(mut meta) = read_world_meta(wdir) {
+        meta.novel_chapter_count = count_chapters_in_novel_dir(&novel_root(wdir));
+        meta.updated_at = now_iso_utc();
+        let _ = write_world_meta(wdir, &meta);
     }
-    let raw = fs::read_to_string(&path).map_err(|e| format!("读取番外分支配置失败：{e}"))?;
-    serde_json::from_str(&raw).map_err(|e| format!("解析 branches.json 失败：{e}"))
 }
 
-fn write_branches(wdir: &Path, branches: &[NovelWhatIfBranch]) -> Result<(), String> {
+fn read_novel_files_map(wdir: &Path) -> Result<BTreeMap<String, String>, String> {
     let root = novel_root(wdir);
-    fs::create_dir_all(&root).map_err(|e| format!("创建小说目录失败：{e}"))?;
-    let json_text = serde_json::to_string_pretty(branches)
-        .map_err(|e| format!("序列化 branches.json 失败：{e}"))?;
-    fs::write(root.join("branches.json"), format!("{json_text}\n"))
-        .map_err(|e| format!("写入 branches.json 失败：{e}"))
-}
-
-fn read_chapter_content(wdir: &Path, chapter_id: &str) -> Result<String, String> {
-    let path = chapter_file_path(wdir, chapter_id)?;
-    if !path.is_file() {
-        return Ok(String::new());
+    if !root.is_dir() {
+        return Ok(BTreeMap::new());
     }
-    fs::read_to_string(&path).map_err(|e| format!("读取章节正文失败：{e}"))
+    let raw = read_world_files_dir(&root)?;
+    let mut out = BTreeMap::new();
+    for (rel, content) in raw {
+        if rel.starts_with("导出/") {
+            continue;
+        }
+        out.insert(format!("小说/{rel}"), content);
+    }
+    Ok(out)
 }
 
-fn write_chapter_content(wdir: &Path, chapter_id: &str, content: &str) -> Result<(), String> {
-    fs::create_dir_all(chapters_dir(wdir)).map_err(|e| format!("创建章节目录失败：{e}"))?;
-    let path = chapter_file_path(wdir, chapter_id)?;
-    fs::write(&path, content).map_err(|e| format!("写入章节正文失败：{e}"))
+fn read_combined_project_files(wdir: &Path) -> Result<BTreeMap<String, String>, String> {
+    let wb_root = novel_worldbook_root(wdir);
+    let mut all = engine_files_subset(&read_world_files_dir(&wb_root)?);
+    for (k, v) in read_novel_files_map(wdir)? {
+        all.insert(k, v);
+    }
+    Ok(all)
 }
 
-fn sort_manifest_chapters(manifest: &mut NovelManifest) {
-    manifest.chapters.sort_by(|a, b| {
-        a.branch_id
-            .cmp(&b.branch_id)
-            .then(a.order.cmp(&b.order))
-            .then(a.id.cmp(&b.id))
-    });
+fn scan_novel_tree_value(wdir: &Path) -> Result<Value, String> {
+    let novel_files = read_novel_files_map(wdir)?;
+    let files_json =
+        serde_json::to_string(&novel_files).map_err(|e| format!("序列化小说文件映射失败：{e}"))?;
+    let raw = engine::novel_scan_tree(files_json)?;
+    serde_json::from_str(&raw).map_err(|e| format!("解析 scanNovelTree 返回失败：{e}"))
+}
+
+fn opt_str_val(v: Option<&Value>) -> Option<String> {
+    v.and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToString::to_string)
+}
+
+fn first_str_or_list(v: Option<&Value>) -> Option<String> {
+    match v {
+        Some(Value::String(s)) => {
+            let t = s.trim();
+            if t.is_empty() {
+                None
+            } else {
+                Some(t.to_string())
+            }
+        }
+        Some(Value::Array(arr)) => arr
+            .iter()
+            .filter_map(Value::as_str)
+            .map(str::trim)
+            .find(|s| !s.is_empty())
+            .map(ToString::to_string),
+        _ => None,
+    }
+}
+
+fn string_list_val(v: Option<&Value>) -> Vec<String> {
+    match v {
+        Some(Value::String(s)) => {
+            let t = s.trim();
+            if t.is_empty() {
+                Vec::new()
+            } else {
+                vec![t.to_string()]
+            }
+        }
+        Some(Value::Array(arr)) => arr
+            .iter()
+            .filter_map(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToString::to_string)
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+fn parse_source_save(fm: &Value) -> (Option<String>, Option<u32>, Option<u32>) {
+    match fm.get("来源存档") {
+        Some(Value::String(s)) => {
+            let t = s.trim();
+            if t.is_empty() {
+                (None, None, None)
+            } else {
+                (Some(t.to_string()), None, None)
+            }
+        }
+        Some(Value::Object(obj)) => {
+            let save_id = opt_str_val(obj.get("存档ID").or_else(|| obj.get("存档")));
+            let floors = obj.get("楼层").and_then(Value::as_array);
+            let from = floors
+                .and_then(|arr| arr.first())
+                .and_then(Value::as_u64)
+                .map(|n| n as u32)
+                .or_else(|| {
+                    obj.get("起始楼层")
+                        .and_then(Value::as_u64)
+                        .map(|n| n as u32)
+                });
+            let to = floors
+                .and_then(|arr| arr.get(1))
+                .and_then(Value::as_u64)
+                .map(|n| n as u32)
+                .or_else(|| {
+                    obj.get("结束楼层")
+                        .and_then(Value::as_u64)
+                        .map(|n| n as u32)
+                });
+            (save_id, from, to)
+        }
+        _ => (None, None, None),
+    }
+}
+
+fn chapter_meta_from_tree_node(
+    wdir: &Path,
+    node: &Value,
+    branch_id: &str,
+    order: u32,
+) -> NovelChapterMeta {
+    let rel_path = node["path"].as_str().unwrap_or_default().to_string();
+    let title = node["title"].as_str().unwrap_or("未命名").to_string();
+    let volume_title = node["volume"].as_str().unwrap_or_default().to_string();
+    let status = normalize_chapter_status(node["status"].as_str().unwrap_or("草稿"));
+    let accounted = node["accounted"].as_bool().unwrap_or(false);
+    let is_multi_scene = node["isMultiScene"].as_bool().unwrap_or(false);
+    let words = node["words"].as_u64().unwrap_or(0) as u32;
+    let fm = node
+        .get("effectiveFrontmatter")
+        .or_else(|| node.get("frontmatter"))
+        .unwrap_or(&Value::Null);
+
+    let anchor = NovelAnchor {
+        worldline_id: opt_str_val(fm.get("世界线")),
+        anchor_time: opt_str_val(fm.get("时间")),
+        anchor_event_id: first_str_or_list(fm.get("锚点事件")),
+        pov_group_id: opt_str_val(fm.get("视角")),
+        target_event_id: first_str_or_list(fm.get("目标事件")),
+        scene_outline: opt_str_val(fm.get("梗概")).unwrap_or_default(),
+        location: opt_str_val(fm.get("地点")),
+        scene: opt_str_val(fm.get("场景")),
+        present: string_list_val(fm.get("出场")),
+        narrative_order: opt_str_val(fm.get("叙事顺序")),
+    };
+    let (source_save_id, source_from_floor, source_to_floor) = parse_source_save(fm);
+    let full_path = novel_root(wdir).join(&rel_path);
+
+    NovelChapterMeta {
+        id: rel_path.clone(),
+        file_path: format!("小说/{rel_path}"),
+        title,
+        branch_id: branch_id.to_string(),
+        volume_title,
+        order,
+        status,
+        accounted,
+        is_multi_scene,
+        anchor,
+        source_save_id,
+        source_from_floor,
+        source_to_floor,
+        word_count: words,
+        updated_at: file_mtime_iso(&full_path),
+    }
+}
+
+fn workspace_from_tree(
+    wdir: &Path,
+    fallback_title: &str,
+    tree: &Value,
+) -> (
+    NovelManifest,
+    Vec<NovelWhatIfBranch>,
+    HashMap<String, String>,
+) {
+    let book = tree.get("book").unwrap_or(&Value::Null);
+    let book_title = opt_str_val(book.get("书名")).unwrap_or_else(|| fallback_title.to_string());
+    let author_note =
+        opt_str_val(book.get("简介").or_else(|| book.get("作者注"))).unwrap_or_default();
+    let default_style =
+        opt_str_val(book.get("默认文风")).unwrap_or_else(|| "克制流畅的长篇叙事".to_string());
+
+    let mut chapters = Vec::new();
+    let mut bodies = HashMap::new();
+
+    if let Some(main_list) = tree.get("mainChapters").and_then(Value::as_array) {
+        for (idx, node) in main_list.iter().enumerate() {
+            let meta = chapter_meta_from_tree_node(wdir, node, "main", (idx + 1) as u32);
+            bodies.insert(
+                meta.id.clone(),
+                node["body"].as_str().unwrap_or_default().to_string(),
+            );
+            chapters.push(meta);
+        }
+    }
+
+    let mut branches = Vec::new();
+    if let Some(br_list) = tree.get("branches").and_then(Value::as_array) {
+        for br in br_list {
+            let id = br["id"].as_str().unwrap_or_default().to_string();
+            if id.is_empty() {
+                continue;
+            }
+            let title = br["title"].as_str().unwrap_or(&id).to_string();
+            let meta = br.get("meta").unwrap_or(&Value::Null);
+            let premise =
+                opt_str_val(meta.get("前提").or_else(|| meta.get("简介"))).unwrap_or_default();
+            let mut history_choices = BTreeMap::new();
+            if let Some(obj) = meta.get("历史选择").and_then(Value::as_object) {
+                for (k, v) in obj {
+                    if let Some(vs) = v.as_str() {
+                        history_choices.insert(k.clone(), vs.to_string());
+                    }
+                }
+            }
+            let yaml_path = branches_dir(wdir).join(&id).join("支线.yaml");
+            let ts = file_mtime_iso(&yaml_path);
+            branches.push(NovelWhatIfBranch {
+                id: id.clone(),
+                title,
+                base_worldline_id: opt_str_val(meta.get("基准世界线")),
+                base_anchor_time: opt_str_val(meta.get("基准时间")),
+                base_anchor_event_id: first_str_or_list(meta.get("锚点事件")),
+                premise,
+                history_choices,
+                created_at: ts.clone(),
+                updated_at: ts,
+            });
+
+            if let Some(br_chaps) = br.get("chapters").and_then(Value::as_array) {
+                for (idx, node) in br_chaps.iter().enumerate() {
+                    let ch_meta = chapter_meta_from_tree_node(wdir, node, &id, (idx + 1) as u32);
+                    bodies.insert(
+                        ch_meta.id.clone(),
+                        node["body"].as_str().unwrap_or_default().to_string(),
+                    );
+                    chapters.push(ch_meta);
+                }
+            }
+        }
+    }
+
+    let updated_at = if book_meta_path(wdir).is_file() {
+        file_mtime_iso(&book_meta_path(wdir))
+    } else {
+        now_iso_utc()
+    };
+
+    let manifest = NovelManifest {
+        book_title,
+        author_note,
+        default_style,
+        chapters,
+        updated_at,
+    };
+    (manifest, branches, bodies)
 }
 
 fn build_workspace_payload(
     wdir: &Path,
     world_id: &str,
     world_title: &str,
-    manifest: &NovelManifest,
-    branches: &[NovelWhatIfBranch],
     active_chapter_id: Option<&str>,
 ) -> Result<String, String> {
+    let tree = scan_novel_tree_value(wdir)?;
+    let (manifest, branches, bodies) = workspace_from_tree(wdir, world_title, &tree);
+
     let resolved_active = active_chapter_id
+        .and_then(|raw| normalize_chapter_rel_path(raw).ok())
         .filter(|id| manifest.chapters.iter().any(|c| c.id == *id))
-        .map(ToString::to_string)
         .or_else(|| {
             manifest
                 .chapters
@@ -241,10 +1095,11 @@ fn build_workspace_payload(
                 .map(|c| c.id.clone())
         });
 
-    let active_content = match resolved_active.as_deref() {
-        Some(cid) => read_chapter_content(wdir, cid)?,
-        None => String::new(),
-    };
+    let active_content = resolved_active
+        .as_deref()
+        .and_then(|cid| bodies.get(cid))
+        .cloned()
+        .unwrap_or_default();
 
     let payload = json!({
         "world_id": world_id,
@@ -257,13 +1112,26 @@ fn build_workspace_payload(
     serde_json::to_string(&payload).map_err(|e| format!("序列化写作工作区失败：{e}"))
 }
 
+fn ensure_book_yaml_exists(wdir: &Path, fallback_title: &str) -> Result<(), String> {
+    let path = book_meta_path(wdir);
+    if path.is_file() {
+        return Ok(());
+    }
+    let book = json!({
+        "书名": fallback_title,
+        "作者": "",
+        "简介": "",
+        "默认文风": "克制流畅的长篇叙事",
+        "导出": {"格式": ["md", "txt", "epub"], "语言": "zh-CN"}
+    });
+    write_yaml_file(&path, &book)
+}
+
 pub fn load_workspace_json(app_data_dir: &str, world_id: &str) -> Result<String, String> {
     let wdir = world_dir(app_data_dir, world_id)?;
     let meta = read_world_meta(&wdir)?;
-    let mut manifest = read_manifest_or_default(&wdir, &meta.title)?;
-    sort_manifest_chapters(&mut manifest);
-    let branches = read_branches_or_empty(&wdir)?;
-    build_workspace_payload(&wdir, world_id, &meta.title, &manifest, &branches, None)
+    ensure_standard_novel_layout(&wdir, &meta.title)?;
+    build_workspace_payload(&wdir, world_id, &meta.title, None)
 }
 
 pub fn update_book_meta(
@@ -275,16 +1143,43 @@ pub fn update_book_meta(
 ) -> Result<String, String> {
     let wdir = world_dir(app_data_dir, world_id)?;
     let meta = read_world_meta(&wdir)?;
-    let mut manifest = read_manifest_or_default(&wdir, &meta.title)?;
-    if !book_title.trim().is_empty() {
-        manifest.book_title = book_title.trim().to_string();
+    ensure_standard_novel_layout(&wdir, &meta.title)?;
+
+    let tree = scan_novel_tree_value(&wdir)?;
+    let mut book_obj = tree
+        .get("book")
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default();
+
+    let resolved_title = if book_title.trim().is_empty() {
+        opt_str_val(book_obj.get("书名")).unwrap_or_else(|| meta.title.clone())
+    } else {
+        book_title.trim().to_string()
+    };
+    book_obj.insert("书名".to_string(), Value::String(resolved_title));
+    book_obj
+        .entry("作者".to_string())
+        .or_insert_with(|| Value::String(String::new()));
+    book_obj.insert(
+        "简介".to_string(),
+        Value::String(author_note.trim().to_string()),
+    );
+    book_obj.remove("作者注");
+    if default_style.trim().is_empty() {
+        book_obj.remove("默认文风");
+    } else {
+        book_obj.insert(
+            "默认文风".to_string(),
+            Value::String(default_style.trim().to_string()),
+        );
     }
-    manifest.author_note = author_note.trim().to_string();
-    manifest.default_style = default_style.trim().to_string();
-    manifest.updated_at = now_iso_utc();
-    write_manifest(&wdir, &manifest)?;
-    let branches = read_branches_or_empty(&wdir)?;
-    build_workspace_payload(&wdir, world_id, &meta.title, &manifest, &branches, None)
+    book_obj
+        .entry("导出".to_string())
+        .or_insert_with(|| json!({"格式": ["md", "txt", "epub"], "语言": "zh-CN"}));
+
+    write_yaml_file(&book_meta_path(&wdir), &Value::Object(book_obj))?;
+    build_workspace_payload(&wdir, world_id, &meta.title, None)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -301,17 +1196,28 @@ pub fn create_chapter(
 ) -> Result<String, String> {
     let wdir = world_dir(app_data_dir, world_id)?;
     let meta = read_world_meta(&wdir)?;
-    let mut manifest = read_manifest_or_default(&wdir, &meta.title)?;
-    let branches = read_branches_or_empty(&wdir)?;
+    ensure_standard_novel_layout(&wdir, &meta.title)?;
+    ensure_book_yaml_exists(&wdir, &meta.title)?;
+
+    let tree = scan_novel_tree_value(&wdir)?;
+    let (_, branches, _) = workspace_from_tree(&wdir, &meta.title, &tree);
 
     let clean_branch = if branch_id.trim().is_empty() {
         "main".to_string()
     } else {
         branch_id.trim().to_string()
     };
-    if clean_branch != "main" && !branches.iter().any(|b| b.id == clean_branch) {
-        return Err(format!("番外分支不存在：{clean_branch}"));
-    }
+
+    let (target_dir, rel_prefix) = if clean_branch == "main" {
+        (main_dir(&wdir), "正文".to_string())
+    } else {
+        let safe_id = validate_branch_id(&clean_branch)?;
+        let dir = branch_dir(&wdir, &safe_id)?;
+        if !dir.is_dir() && !branches.iter().any(|b| b.id == safe_id) {
+            return Err(format!("故事线分支不存在：{clean_branch}"));
+        }
+        (dir, format!("番外/{safe_id}"))
+    };
 
     let mut anchor: NovelAnchor = if anchor_json.trim().is_empty() {
         NovelAnchor::default()
@@ -319,7 +1225,7 @@ pub fn create_chapter(
         serde_json::from_str(&anchor_json).map_err(|e| format!("解析章节锚点 JSON 失败：{e}"))?
     };
 
-    // 默认填充世界当前锚点或番外分支基准锚点
+    // 默认继承支线或世界当前锚点
     if anchor
         .anchor_time
         .as_deref()
@@ -357,52 +1263,29 @@ pub fn create_chapter(
         anchor.worldline_id = meta.worldline.clone();
     }
 
-    let next_order = manifest
-        .chapters
-        .iter()
-        .filter(|c| c.branch_id == clean_branch)
-        .map(|c| c.order)
-        .max()
-        .map(|m| m + 1)
-        .unwrap_or(1);
-
+    fs::create_dir_all(&target_dir).map_err(|e| format!("创建章节目录失败：{e}"))?;
+    let next_order = next_numbered_prefix(&target_dir);
     let resolved_title = if title.trim().is_empty() {
         format!("第 {next_order} 章")
     } else {
         title.trim().to_string()
     };
 
-    let chapter_id = generate_id("chap");
-    let now = now_iso_utc();
-    let chapter = NovelChapterMeta {
-        id: chapter_id.clone(),
-        title: resolved_title,
-        branch_id: clean_branch,
-        volume_title: String::new(),
-        order: next_order,
-        status: "draft".to_string(),
-        anchor,
-        source_save_id,
+    let file_name = unique_chapter_filename(&target_dir, next_order, &resolved_title);
+    let chapter_rel_path = format!("{rel_prefix}/{file_name}");
+    let fm = build_chapter_frontmatter(
+        &resolved_title,
+        "draft",
+        &anchor,
+        source_save_id.as_deref(),
         source_from_floor,
         source_to_floor,
-        word_count: count_novel_words(&initial_content),
-        updated_at: now.clone(),
-    };
+        false,
+    );
+    write_markdown_file(&target_dir.join(&file_name), &fm, &initial_content)?;
+    sync_meta_chapter_count(&wdir);
 
-    write_chapter_content(&wdir, &chapter_id, &initial_content)?;
-    manifest.chapters.push(chapter);
-    sort_manifest_chapters(&mut manifest);
-    manifest.updated_at = now;
-    write_manifest(&wdir, &manifest)?;
-
-    build_workspace_payload(
-        &wdir,
-        world_id,
-        &meta.title,
-        &manifest,
-        &branches,
-        Some(&chapter_id),
-    )
+    build_workspace_payload(&wdir, world_id, &meta.title, Some(&chapter_rel_path))
 }
 
 pub fn read_chapter_json(
@@ -412,13 +1295,19 @@ pub fn read_chapter_json(
 ) -> Result<String, String> {
     let wdir = world_dir(app_data_dir, world_id)?;
     let meta = read_world_meta(&wdir)?;
-    let manifest = read_manifest_or_default(&wdir, &meta.title)?;
+    ensure_standard_novel_layout(&wdir, &meta.title)?;
+
+    let norm_id = normalize_chapter_rel_path(chapter_id)?;
+    let tree = scan_novel_tree_value(&wdir)?;
+    let (manifest, _, bodies) = workspace_from_tree(&wdir, &meta.title, &tree);
+
     let chapter = manifest
         .chapters
         .iter()
-        .find(|c| c.id == chapter_id)
+        .find(|c| c.id == norm_id)
         .ok_or_else(|| format!("章节不存在：{chapter_id}"))?;
-    let content = read_chapter_content(&wdir, chapter_id)?;
+    let content = bodies.get(&chapter.id).cloned().unwrap_or_default();
+
     let payload = json!({
         "chapter": chapter,
         "content": content,
@@ -437,47 +1326,137 @@ pub fn save_chapter(
 ) -> Result<String, String> {
     let wdir = world_dir(app_data_dir, world_id)?;
     let meta = read_world_meta(&wdir)?;
-    let mut manifest = read_manifest_or_default(&wdir, &meta.title)?;
-    let branches = read_branches_or_empty(&wdir)?;
+    ensure_standard_novel_layout(&wdir, &meta.title)?;
 
-    let idx = manifest
-        .chapters
-        .iter()
-        .position(|c| c.id == chapter_id)
-        .ok_or_else(|| format!("章节不存在：{chapter_id}"))?;
+    let norm_id = normalize_chapter_rel_path(&chapter_id)?;
+    let target = novel_root(&wdir).join(&norm_id);
+    if !target.exists() {
+        return Err(format!("章节不存在：{chapter_id}"));
+    }
 
-    let now = now_iso_utc();
-    if let Some(new_title) = title {
-        if !new_title.trim().is_empty() {
-            manifest.chapters[idx].title = new_title.trim().to_string();
+    if target.is_dir() {
+        // 多场景章节目录：更新 章节.yaml 元数据（不破坏场景拆分子文件）
+        let meta_file = target.join("章节.yaml");
+        let existing_tree = scan_novel_tree_value(&wdir)?;
+        let mut fm = existing_tree["chaptersByPath"][&norm_id]["frontmatter"]
+            .as_object()
+            .cloned()
+            .unwrap_or_default();
+        if let Some(new_title) = title.filter(|s| !s.trim().is_empty()) {
+            fm.insert(
+                "标题".to_string(),
+                Value::String(new_title.trim().to_string()),
+            );
         }
-    }
-    if let Some(new_status) = status {
-        manifest.chapters[idx].status = normalize_chapter_status(&new_status);
-    }
-    if let Some(raw_anchor) = anchor_json {
-        if !raw_anchor.trim().is_empty() {
+        if let Some(new_status) = status {
+            fm.insert(
+                "状态".to_string(),
+                Value::String(status_to_zh(&new_status).to_string()),
+            );
+        }
+        if let Some(raw_anchor) = anchor_json.filter(|s| !s.trim().is_empty()) {
             let parsed: NovelAnchor = serde_json::from_str(&raw_anchor)
                 .map_err(|e| format!("解析章节锚点 JSON 失败：{e}"))?;
-            manifest.chapters[idx].anchor = parsed;
+            apply_anchor_to_frontmatter(&mut fm, &parsed);
         }
+        write_yaml_file(&meta_file, &Value::Object(fm))?;
+        return build_workspace_payload(&wdir, world_id, &meta.title, Some(&norm_id));
     }
-    if let Some(new_content) = content {
-        write_chapter_content(&wdir, &chapter_id, &new_content)?;
-        manifest.chapters[idx].word_count = count_novel_words(&new_content);
-    }
-    manifest.chapters[idx].updated_at = now.clone();
-    manifest.updated_at = now;
-    write_manifest(&wdir, &manifest)?;
 
-    build_workspace_payload(
-        &wdir,
-        world_id,
-        &meta.title,
-        &manifest,
-        &branches,
-        Some(&chapter_id),
-    )
+    let raw_md = fs::read_to_string(&target).map_err(|e| format!("读取章节文件失败：{e}"))?;
+    let parsed_raw = engine::novel_parse_markdown_core(raw_md)?;
+    let parsed: Value =
+        serde_json::from_str(&parsed_raw).map_err(|e| format!("解析章节 Frontmatter 失败：{e}"))?;
+
+    let mut fm = parsed["frontmatter"]
+        .as_object()
+        .cloned()
+        .unwrap_or_default();
+    let existing_body = parsed["body"].as_str().unwrap_or_default().to_string();
+
+    if let Some(new_title) = title.filter(|s| !s.trim().is_empty()) {
+        fm.insert(
+            "标题".to_string(),
+            Value::String(new_title.trim().to_string()),
+        );
+    }
+    if let Some(new_status) = status {
+        fm.insert(
+            "状态".to_string(),
+            Value::String(status_to_zh(&new_status).to_string()),
+        );
+    }
+    if let Some(raw_anchor) = anchor_json.filter(|s| !s.trim().is_empty()) {
+        let parsed_anchor: NovelAnchor = serde_json::from_str(&raw_anchor)
+            .map_err(|e| format!("解析章节锚点 JSON 失败：{e}"))?;
+        apply_anchor_to_frontmatter(&mut fm, &parsed_anchor);
+    }
+
+    let next_body = content.unwrap_or(existing_body);
+    write_markdown_file(&target, &Value::Object(fm), &next_body)?;
+    sync_meta_chapter_count(&wdir);
+
+    build_workspace_payload(&wdir, world_id, &meta.title, Some(&norm_id))
+}
+
+fn apply_anchor_to_frontmatter(fm: &mut Map<String, Value>, anchor: &NovelAnchor) {
+    let set_opt = |m: &mut Map<String, Value>, key: &str, val: Option<&str>| {
+        if let Some(s) = val.map(str::trim).filter(|s| !s.is_empty()) {
+            m.insert(key.to_string(), Value::String(s.to_string()));
+        } else {
+            m.remove(key);
+        }
+    };
+    set_opt(fm, "世界线", anchor.worldline_id.as_deref());
+    set_opt(fm, "时间", anchor.anchor_time.as_deref());
+    set_opt(fm, "锚点事件", anchor.anchor_event_id.as_deref());
+    set_opt(fm, "视角", anchor.pov_group_id.as_deref());
+    set_opt(fm, "目标事件", anchor.target_event_id.as_deref());
+    if anchor.scene_outline.trim().is_empty() {
+        fm.remove("梗概");
+    } else {
+        fm.insert(
+            "梗概".to_string(),
+            Value::String(anchor.scene_outline.trim().to_string()),
+        );
+    }
+    if let Some(loc) = anchor
+        .location
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        fm.insert("地点".to_string(), Value::String(loc.to_string()));
+    }
+    if let Some(sc) = anchor
+        .scene
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        fm.insert("场景".to_string(), Value::String(sc.to_string()));
+    }
+    if !anchor.present.is_empty() {
+        fm.insert(
+            "出场".to_string(),
+            Value::Array(
+                anchor
+                    .present
+                    .iter()
+                    .filter(|s| !s.trim().is_empty())
+                    .map(|s| Value::String(s.trim().to_string()))
+                    .collect(),
+            ),
+        );
+    }
+    if let Some(ord) = anchor
+        .narrative_order
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        fm.insert("叙事顺序".to_string(), Value::String(ord.to_string()));
+    }
 }
 
 pub fn reorder_chapters(
@@ -488,38 +1467,53 @@ pub fn reorder_chapters(
 ) -> Result<String, String> {
     let wdir = world_dir(app_data_dir, world_id)?;
     let meta = read_world_meta(&wdir)?;
-    let mut manifest = read_manifest_or_default(&wdir, &meta.title)?;
-    let branches = read_branches_or_empty(&wdir)?;
+    ensure_standard_novel_layout(&wdir, &meta.title)?;
+    ensure_book_yaml_exists(&wdir, &meta.title)?;
 
-    let order_map: HashMap<String, u32> = ordered_chapter_ids
+    let normalized_ids: Vec<String> = ordered_chapter_ids
         .iter()
-        .enumerate()
-        .map(|(i, id)| (id.clone(), (i + 1) as u32))
+        .filter_map(|id| normalize_chapter_rel_path(id).ok())
         .collect();
-    let mut fallback_order = (ordered_chapter_ids.len() + 1) as u32;
+    let tree = scan_novel_tree_value(&wdir)?;
 
-    for ch in &mut manifest.chapters {
-        if ch.branch_id != branch_id {
-            continue;
-        }
-        if let Some(&pos) = order_map.get(&ch.id) {
-            ch.order = pos;
-        } else {
-            ch.order = fallback_order;
-            fallback_order += 1;
-        }
+    if branch_id.trim().is_empty() || branch_id.trim() == "main" {
+        let mut book_obj = tree
+            .get("book")
+            .and_then(Value::as_object)
+            .cloned()
+            .unwrap_or_default();
+        book_obj
+            .entry("书名".to_string())
+            .or_insert_with(|| Value::String(meta.title.clone()));
+        book_obj.insert(
+            "排序".to_string(),
+            Value::Array(normalized_ids.iter().cloned().map(Value::String).collect()),
+        );
+        write_yaml_file(&book_meta_path(&wdir), &Value::Object(book_obj))?;
+    } else {
+        let safe_id = validate_branch_id(&branch_id)?;
+        let bdir = branch_dir(&wdir, &safe_id)?;
+        let existing_meta = tree
+            .get("branches")
+            .and_then(Value::as_array)
+            .and_then(|arr| arr.iter().find(|b| b["id"].as_str() == Some(&safe_id)))
+            .and_then(|b| b.get("meta"))
+            .and_then(Value::as_object)
+            .cloned()
+            .unwrap_or_default();
+        let mut next_meta = existing_meta;
+        next_meta.insert(
+            "排序".to_string(),
+            Value::Array(normalized_ids.iter().cloned().map(Value::String).collect()),
+        );
+        write_yaml_file(&bdir.join("支线.yaml"), &Value::Object(next_meta))?;
     }
-    sort_manifest_chapters(&mut manifest);
-    manifest.updated_at = now_iso_utc();
-    write_manifest(&wdir, &manifest)?;
 
     build_workspace_payload(
         &wdir,
         world_id,
         &meta.title,
-        &manifest,
-        &branches,
-        ordered_chapter_ids.first().map(String::as_str),
+        normalized_ids.first().map(String::as_str),
     )
 }
 
@@ -530,32 +1524,36 @@ pub fn delete_chapter(
 ) -> Result<String, String> {
     let wdir = world_dir(app_data_dir, world_id)?;
     let meta = read_world_meta(&wdir)?;
-    let mut manifest = read_manifest_or_default(&wdir, &meta.title)?;
-    let branches = read_branches_or_empty(&wdir)?;
+    ensure_standard_novel_layout(&wdir, &meta.title)?;
 
-    let before = manifest.chapters.len();
-    manifest.chapters.retain(|c| c.id != chapter_id);
-    if manifest.chapters.len() == before {
+    let norm_id = normalize_chapter_rel_path(&chapter_id)?;
+    let target = novel_root(&wdir).join(&norm_id);
+    if !target.exists() {
         return Err(format!("章节不存在：{chapter_id}"));
     }
-
-    let path = chapter_file_path(&wdir, &chapter_id)?;
-    if path.is_file() {
-        let _ = fs::remove_file(&path);
+    if target.is_dir() {
+        fs::remove_dir_all(&target).map_err(|e| format!("删除章节目录失败：{e}"))?;
+    } else {
+        fs::remove_file(&target).map_err(|e| format!("删除章节文件失败：{e}"))?;
     }
 
-    // 重排同分支序号
-    let mut per_branch: HashMap<String, u32> = HashMap::new();
-    sort_manifest_chapters(&mut manifest);
-    for ch in &mut manifest.chapters {
-        let counter = per_branch.entry(ch.branch_id.clone()).or_insert(0);
-        *counter += 1;
-        ch.order = *counter;
+    // 若 书目.yaml 的 排序 中包含已删章节，顺手清理
+    if book_meta_path(&wdir).is_file() {
+        if let Ok(tree) = scan_novel_tree_value(&wdir) {
+            if let Some(mut book_obj) = tree.get("book").and_then(Value::as_object).cloned() {
+                if let Some(arr) = book_obj.get_mut("排序").and_then(Value::as_array_mut) {
+                    let before_len = arr.len();
+                    arr.retain(|v| v.as_str() != Some(norm_id.as_str()));
+                    if arr.len() != before_len {
+                        let _ = write_yaml_file(&book_meta_path(&wdir), &Value::Object(book_obj));
+                    }
+                }
+            }
+        }
     }
-    manifest.updated_at = now_iso_utc();
-    write_manifest(&wdir, &manifest)?;
 
-    build_workspace_payload(&wdir, world_id, &meta.title, &manifest, &branches, None)
+    sync_meta_chapter_count(&wdir);
+    build_workspace_payload(&wdir, world_id, &meta.title, None)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -571,38 +1569,60 @@ pub fn create_branch(
 ) -> Result<String, String> {
     let wdir = world_dir(app_data_dir, world_id)?;
     let meta = read_world_meta(&wdir)?;
-    let manifest = read_manifest_or_default(&wdir, &meta.title)?;
-    let mut branches = read_branches_or_empty(&wdir)?;
+    ensure_standard_novel_layout(&wdir, &meta.title)?;
+    ensure_book_yaml_exists(&wdir, &meta.title)?;
 
     let clean_title = title.trim();
     if clean_title.is_empty() {
-        return Err("What-If 番外分支标题不能为空".to_string());
+        return Err("故事线标题不能为空".to_string());
     }
     let history_choices: BTreeMap<String, String> = if history_choices_json.trim().is_empty() {
         BTreeMap::new()
     } else {
         serde_json::from_str(&history_choices_json)
-            .map_err(|e| format!("解析分支历史选择 JSON 失败：{e}"))?
+            .map_err(|e| format!("解析故事线历史选择 JSON 失败：{e}"))?
     };
 
-    let now = now_iso_utc();
-    let branch_id = format!("whatif:{}", generate_id("br"));
-    let branch = NovelWhatIfBranch {
-        id: branch_id.clone(),
-        title: clean_title.to_string(),
-        base_worldline_id: base_worldline_id.filter(|s| !s.trim().is_empty()),
-        base_anchor_time: base_anchor_time.filter(|s| !s.trim().is_empty()),
-        base_anchor_event_id: base_anchor_event_id.filter(|s| !s.trim().is_empty()),
-        premise: premise.trim().to_string(),
-        history_choices,
-        created_at: now.clone(),
-        updated_at: now,
-    };
-    branches.push(branch);
-    write_branches(&wdir, &branches)?;
+    let branch_id = generate_id("br");
+    let bdir = branch_dir(&wdir, &branch_id)?;
+    let mut bmeta = Map::new();
+    bmeta.insert("标题".to_string(), Value::String(clean_title.to_string()));
+    bmeta.insert(
+        "简介".to_string(),
+        Value::String(premise.trim().to_string()),
+    );
+    if let Some(wl) = base_worldline_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        bmeta.insert("基准世界线".to_string(), Value::String(wl.to_string()));
+    }
+    if let Some(t) = base_anchor_time
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        bmeta.insert("基准时间".to_string(), Value::String(t.to_string()));
+    }
+    if let Some(ev) = base_anchor_event_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        bmeta.insert("锚点事件".to_string(), Value::String(ev.to_string()));
+    }
+    if !history_choices.is_empty() {
+        let map: Map<String, Value> = history_choices
+            .into_iter()
+            .map(|(k, v)| (k, Value::String(v)))
+            .collect();
+        bmeta.insert("历史选择".to_string(), Value::Object(map));
+    }
 
-    let workspace_raw =
-        build_workspace_payload(&wdir, world_id, &meta.title, &manifest, &branches, None)?;
+    write_yaml_file(&bdir.join("支线.yaml"), &Value::Object(bmeta))?;
+
+    let workspace_raw = build_workspace_payload(&wdir, world_id, &meta.title, None)?;
     let mut parsed: Value =
         serde_json::from_str(&workspace_raw).map_err(|e| format!("解析工作区 JSON 失败：{e}"))?;
     if let Some(obj) = parsed.as_object_mut() {
@@ -625,28 +1645,76 @@ pub fn update_branch(
 ) -> Result<String, String> {
     let wdir = world_dir(app_data_dir, world_id)?;
     let meta = read_world_meta(&wdir)?;
-    let manifest = read_manifest_or_default(&wdir, &meta.title)?;
-    let mut branches = read_branches_or_empty(&wdir)?;
+    ensure_standard_novel_layout(&wdir, &meta.title)?;
 
-    let target = branches
-        .iter_mut()
-        .find(|b| b.id == branch_id)
-        .ok_or_else(|| format!("番外分支不存在：{branch_id}"))?;
+    let safe_id = validate_branch_id(&branch_id)?;
+    let bdir = branch_dir(&wdir, &safe_id)?;
+    if !bdir.is_dir() {
+        return Err(format!("故事线不存在：{branch_id}"));
+    }
+
+    let tree = scan_novel_tree_value(&wdir)?;
+    let mut bmeta = tree
+        .get("branches")
+        .and_then(Value::as_array)
+        .and_then(|arr| arr.iter().find(|b| b["id"].as_str() == Some(&safe_id)))
+        .and_then(|b| b.get("meta"))
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default();
+
     if !title.trim().is_empty() {
-        target.title = title.trim().to_string();
+        bmeta.insert("标题".to_string(), Value::String(title.trim().to_string()));
     }
-    target.base_worldline_id = base_worldline_id.filter(|s| !s.trim().is_empty());
-    target.base_anchor_time = base_anchor_time.filter(|s| !s.trim().is_empty());
-    target.base_anchor_event_id = base_anchor_event_id.filter(|s| !s.trim().is_empty());
-    target.premise = premise.trim().to_string();
-    if !history_choices_json.trim().is_empty() {
-        target.history_choices = serde_json::from_str(&history_choices_json)
-            .map_err(|e| format!("解析分支历史选择 JSON 失败：{e}"))?;
-    }
-    target.updated_at = now_iso_utc();
-    write_branches(&wdir, &branches)?;
+    bmeta.insert(
+        "简介".to_string(),
+        Value::String(premise.trim().to_string()),
+    );
+    bmeta.remove("前提");
 
-    build_workspace_payload(&wdir, world_id, &meta.title, &manifest, &branches, None)
+    if let Some(wl) = base_worldline_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        bmeta.insert("基准世界线".to_string(), Value::String(wl.to_string()));
+    } else {
+        bmeta.remove("基准世界线");
+    }
+    if let Some(t) = base_anchor_time
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        bmeta.insert("基准时间".to_string(), Value::String(t.to_string()));
+    } else {
+        bmeta.remove("基准时间");
+    }
+    if let Some(ev) = base_anchor_event_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        bmeta.insert("锚点事件".to_string(), Value::String(ev.to_string()));
+    } else {
+        bmeta.remove("锚点事件");
+    }
+    if !history_choices_json.trim().is_empty() {
+        let choices: BTreeMap<String, String> = serde_json::from_str(&history_choices_json)
+            .map_err(|e| format!("解析故事线历史选择 JSON 失败：{e}"))?;
+        if choices.is_empty() {
+            bmeta.remove("历史选择");
+        } else {
+            let map: Map<String, Value> = choices
+                .into_iter()
+                .map(|(k, v)| (k, Value::String(v)))
+                .collect();
+            bmeta.insert("历史选择".to_string(), Value::Object(map));
+        }
+    }
+
+    write_yaml_file(&bdir.join("支线.yaml"), &Value::Object(bmeta))?;
+    build_workspace_payload(&wdir, world_id, &meta.title, None)
 }
 
 pub fn delete_branch(
@@ -654,75 +1722,24 @@ pub fn delete_branch(
     world_id: &str,
     branch_id: String,
 ) -> Result<String, String> {
-    if branch_id == "main" {
-        return Err("不能删除主线分支".to_string());
+    if branch_id.trim() == "main" {
+        return Err("不能删除初始故事线".to_string());
     }
     let wdir = world_dir(app_data_dir, world_id)?;
     let meta = read_world_meta(&wdir)?;
-    let mut manifest = read_manifest_or_default(&wdir, &meta.title)?;
-    let mut branches = read_branches_or_empty(&wdir)?;
+    ensure_standard_novel_layout(&wdir, &meta.title)?;
 
-    let before = branches.len();
-    branches.retain(|b| b.id != branch_id);
-    if branches.len() == before {
-        return Err(format!("番外分支不存在：{branch_id}"));
+    let safe_id = validate_branch_id(&branch_id)?;
+    let bdir = branch_dir(&wdir, &safe_id)?;
+    if !bdir.is_dir() {
+        return Err(format!("故事线不存在：{branch_id}"));
     }
-
-    let removed_ids: Vec<String> = manifest
-        .chapters
-        .iter()
-        .filter(|c| c.branch_id == branch_id)
-        .map(|c| c.id.clone())
-        .collect();
-    manifest.chapters.retain(|c| c.branch_id != branch_id);
-    for cid in removed_ids {
-        if let Ok(path) = chapter_file_path(&wdir, &cid) {
-            if path.is_file() {
-                let _ = fs::remove_file(&path);
-            }
-        }
-    }
-
-    manifest.updated_at = now_iso_utc();
-    write_branches(&wdir, &branches)?;
-    write_manifest(&wdir, &manifest)?;
-
-    build_workspace_payload(&wdir, world_id, &meta.title, &manifest, &branches, None)
+    fs::remove_dir_all(&bdir).map_err(|e| format!("删除故事线目录失败：{e}"))?;
+    sync_meta_chapter_count(&wdir);
+    build_workspace_payload(&wdir, world_id, &meta.title, None)
 }
 
-fn build_merged_anchor_json(chapter: &NovelChapterMeta, branches: &[NovelWhatIfBranch]) -> Value {
-    let branch = branches.iter().find(|b| b.id == chapter.branch_id);
-    let worldline = chapter
-        .anchor
-        .worldline_id
-        .clone()
-        .or_else(|| branch.and_then(|b| b.base_worldline_id.clone()));
-    let anchor_time = chapter
-        .anchor
-        .anchor_time
-        .clone()
-        .or_else(|| branch.and_then(|b| b.base_anchor_time.clone()));
-    let anchor_event = chapter
-        .anchor
-        .anchor_event_id
-        .clone()
-        .or_else(|| branch.and_then(|b| b.base_anchor_event_id.clone()));
-    let premise = branch.map(|b| b.premise.clone()).unwrap_or_default();
-    let history_choices = branch
-        .map(|b| b.history_choices.clone())
-        .unwrap_or_default();
-
-    json!({
-        "worldlineId": worldline,
-        "anchorTime": anchor_time,
-        "anchorEventId": anchor_event,
-        "povGroupId": chapter.anchor.pov_group_id,
-        "targetEventId": chapter.anchor.target_event_id,
-        "sceneOutline": chapter.anchor.scene_outline,
-        "whatIfPremise": premise,
-        "historyChoices": history_choices,
-    })
-}
+// ---------- 单源调用 core/novel* 引擎 ----------
 
 pub fn prepare_pov_context(
     app_data_dir: &str,
@@ -732,60 +1749,29 @@ pub fn prepare_pov_context(
 ) -> Result<String, String> {
     let wdir = world_dir(app_data_dir, world_id)?;
     let meta = read_world_meta(&wdir)?;
-    let manifest = read_manifest_or_default(&wdir, &meta.title)?;
-    let branches = read_branches_or_empty(&wdir)?;
-    let chapter = manifest
-        .chapters
-        .iter()
-        .find(|c| c.id == chapter_id)
-        .ok_or_else(|| format!("章节不存在：{chapter_id}"))?;
+    ensure_standard_novel_layout(&wdir, &meta.title)?;
 
-    let engine_files = engine_files_subset(&read_world_files_dir(&novel_worldbook_root(&wdir))?);
+    let chapter_path = normalize_chapter_rel_path(chapter_id)?;
+    let combined = read_combined_project_files(&wdir)?;
     let files_json =
-        serde_json::to_string(&engine_files).map_err(|e| format!("序列化世界书失败：{e}"))?;
-
-    // 汇总同分支前文摘要（至多前 3 章）
-    let mut prev_chapters: Vec<&NovelChapterMeta> = manifest
-        .chapters
-        .iter()
-        .filter(|c| c.branch_id == chapter.branch_id && c.order < chapter.order)
-        .collect();
-    prev_chapters.sort_by_key(|c| c.order);
-    let mut prev_parts = Vec::new();
-    for prev in prev_chapters.iter().rev().take(3).rev() {
-        let snippet = if !prev.anchor.scene_outline.trim().is_empty() {
-            prev.anchor.scene_outline.trim().to_string()
-        } else {
-            let body = read_chapter_content(&wdir, &prev.id).unwrap_or_default();
-            body.chars().take(120).collect::<String>()
-        };
-        if !snippet.is_empty() {
-            prev_parts.push(format!("《{}》：{}", prev.title, snippet));
-        }
-    }
-
-    let body = read_chapter_content(&wdir, &chapter.id)?;
-    let tail_chars: Vec<char> = body.chars().collect();
-    let tail_start = tail_chars.len().saturating_sub(1200);
-    let chapter_tail: String = tail_chars[tail_start..].iter().collect();
-
-    let branch_title = branches
-        .iter()
-        .find(|b| b.id == chapter.branch_id)
-        .map(|b| format!("What-If 番外 · {}", b.title))
-        .unwrap_or_else(|| "主线".to_string());
-
-    let anchor_val = build_merged_anchor_json(chapter, &branches);
-    let draft_val = json!({
-        "chapterTitle": chapter.title,
-        "branchTitle": branch_title,
-        "previousSummary": prev_parts.join("\n"),
-        "chapterTail": chapter_tail,
-        "writingStyle": manifest.default_style,
+        serde_json::to_string(&combined).map_err(|e| format!("序列化项目文件失败：{e}"))?;
+    let opts = json!({
         "instruction": instruction,
     });
+    let raw = engine::novel_build_context_core(files_json, chapter_path, opts.to_string())?;
+    let mut val: Value =
+        serde_json::from_str(&raw).map_err(|e| format!("解析 POV 上下文结果失败：{e}"))?;
 
-    engine::build_novel_pov_context(files_json, anchor_val.to_string(), draft_val.to_string())
+    // 兼容既有客户端读取 anchor.povGroupId / anchor.anchorTime 字段
+    if let Some(anchor) = val.get_mut("anchor").and_then(Value::as_object_mut) {
+        if let Some(pov) = anchor.get("pov").cloned() {
+            anchor.entry("povGroupId".to_string()).or_insert(pov);
+        }
+        if let Some(t) = anchor.get("time").cloned() {
+            anchor.entry("anchorTime".to_string()).or_insert(t);
+        }
+    }
+    serde_json::to_string(&val).map_err(|e| format!("序列化 POV 上下文失败：{e}"))
 }
 
 pub fn check_chapter_consistency(
@@ -796,28 +1782,80 @@ pub fn check_chapter_consistency(
 ) -> Result<String, String> {
     let wdir = world_dir(app_data_dir, world_id)?;
     let meta = read_world_meta(&wdir)?;
-    let manifest = read_manifest_or_default(&wdir, &meta.title)?;
-    let branches = read_branches_or_empty(&wdir)?;
-    let chapter = manifest
-        .chapters
-        .iter()
-        .find(|c| c.id == chapter_id)
-        .ok_or_else(|| format!("章节不存在：{chapter_id}"))?;
+    ensure_standard_novel_layout(&wdir, &meta.title)?;
 
-    let engine_files = engine_files_subset(&read_world_files_dir(&novel_worldbook_root(&wdir))?);
+    let chapter_path = normalize_chapter_rel_path(chapter_id)?;
+    let mut combined = read_combined_project_files(&wdir)?;
+    let map_key = format!("小说/{chapter_path}");
+
+    // 将当前未保存正文叠加到内存章节（保留既有 Frontmatter）供单源规则引擎校对
+    if let Some(existing_md) = combined.get(&map_key).cloned() {
+        let parsed_raw = engine::novel_parse_markdown_core(existing_md)?;
+        let parsed: Value = serde_json::from_str(&parsed_raw)
+            .map_err(|e| format!("解析章节 Frontmatter 失败：{e}"))?;
+        let fm = parsed
+            .get("frontmatter")
+            .cloned()
+            .unwrap_or_else(|| json!({}));
+        let overlaid = engine::novel_stringify_markdown_core(fm.to_string(), chapter_text)?;
+        combined.insert(map_key, overlaid);
+    }
+
     let files_json =
-        serde_json::to_string(&engine_files).map_err(|e| format!("序列化世界书失败：{e}"))?;
-    let anchor_val = build_merged_anchor_json(chapter, &branches);
-    let options_val = json!({
-        "chapterTitle": chapter.title,
-    });
+        serde_json::to_string(&combined).map_err(|e| format!("序列化项目文件失败：{e}"))?;
+    let fast_raw = engine::novel_check_consistency_core(files_json.clone(), chapter_path.clone())?;
+    let review_raw =
+        engine::novel_build_review_prompt_core(files_json, chapter_path.clone(), fast_raw.clone())?;
 
-    engine::check_novel_consistency(
-        files_json,
-        anchor_val.to_string(),
-        chapter_text,
-        options_val.to_string(),
-    )
+    let fast: Value =
+        serde_json::from_str(&fast_raw).map_err(|e| format!("解析快检结果失败：{e}"))?;
+    let review: Value =
+        serde_json::from_str(&review_raw).map_err(|e| format!("解析深校提示词失败：{e}"))?;
+
+    let issues = fast
+        .get("issues")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let error_count = fast
+        .pointer("/stats/errorCount")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let warning_count = fast
+        .pointer("/stats/warningCount")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let excluded_future = review
+        .pointer("/anchor/excludedFutureEventCount")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let checked_chars = review
+        .pointer("/messages/0/content")
+        .and_then(Value::as_str)
+        .map(|s| s.matches("（ID:").count() as u64)
+        .unwrap_or(0);
+
+    let merged = json!({
+        "ok": true,
+        "hasErrors": error_count > 0,
+        "chapterPath": chapter_path,
+        "anchorTime": review.pointer("/anchor/time").cloned().unwrap_or(Value::String(String::new())),
+        "worldlineId": review.pointer("/anchor/worldline").cloned().unwrap_or(Value::Null),
+        "povGroupId": review.pointer("/anchor/pov").cloned().unwrap_or(Value::Null),
+        "deterministicIssues": issues,
+        "issues": fast.get("issues").cloned().unwrap_or_else(|| json!([])),
+        "stats": {
+            "chapters": fast.pointer("/stats/chapters").and_then(Value::as_u64).unwrap_or(1),
+            "errorCount": error_count,
+            "warningCount": warning_count,
+            "byCategory": fast.pointer("/stats/byCategory").cloned().unwrap_or_else(|| json!({})),
+            "checkedFutureEvents": excluded_future,
+            "checkedCharacters": checked_chars,
+        },
+        "deepCheckMessages": review.get("messages").cloned().unwrap_or_else(|| json!([])),
+        "deepCheckSchema": review.get("schema").cloned().unwrap_or_else(|| json!({})),
+    });
+    serde_json::to_string(&merged).map_err(|e| format!("序列化校对结果失败：{e}"))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -854,92 +1892,270 @@ pub fn prepare_play_adaptation(
     engine::build_play_to_novel_prompt(files_json, session_json, options.to_string())
 }
 
-fn xml_escape(raw: &str) -> String {
-    let mut out = String::with_capacity(raw.len());
-    for ch in raw.chars() {
-        match ch {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            '"' => out.push_str("&quot;"),
-            '\'' => out.push_str("&apos;"),
-            _ => out.push(ch),
-        }
-    }
-    out
+// ---------- 双向通道 1：章末记账回写世界书 ----------
+
+pub fn prepare_sync_prompt(
+    app_data_dir: &str,
+    world_id: &str,
+    chapter_id: &str,
+) -> Result<String, String> {
+    let wdir = world_dir(app_data_dir, world_id)?;
+    let meta = read_world_meta(&wdir)?;
+    ensure_standard_novel_layout(&wdir, &meta.title)?;
+
+    let chapter_path = normalize_chapter_rel_path(chapter_id)?;
+    let combined = read_combined_project_files(&wdir)?;
+    let files_json =
+        serde_json::to_string(&combined).map_err(|e| format!("序列化项目文件失败：{e}"))?;
+    engine::novel_build_sync_prompt_core(files_json, chapter_path, "{}".to_string())
 }
 
-fn markdown_to_xhtml_body(md: &str) -> String {
-    let mut html = String::new();
-    let mut para_lines: Vec<String> = Vec::new();
+pub fn apply_sync_proposal(
+    app_data_dir: &str,
+    world_id: &str,
+    chapter_id: &str,
+    proposal_json: String,
+    dry_run: bool,
+) -> Result<String, String> {
+    let wdir = world_dir(app_data_dir, world_id)?;
+    let meta = read_world_meta(&wdir)?;
+    ensure_standard_novel_layout(&wdir, &meta.title)?;
 
-    let flush_para = |buf: &mut Vec<String>, out: &mut String| {
-        if buf.is_empty() {
-            return;
+    let chapter_path = normalize_chapter_rel_path(chapter_id)?;
+    let combined = read_combined_project_files(&wdir)?;
+    let files_json =
+        serde_json::to_string(&combined).map_err(|e| format!("序列化项目文件失败：{e}"))?;
+    let options = json!({
+        "dryRun": dry_run,
+        "chapterPath": chapter_path,
+    });
+
+    let raw =
+        engine::novel_apply_sync_proposal_core(files_json, proposal_json, options.to_string())?;
+    let parsed: Value =
+        serde_json::from_str(&raw).map_err(|e| format!("解析章末记账结果失败：{e}"))?;
+
+    if dry_run || parsed.get("ok").and_then(Value::as_bool) != Some(true) {
+        return Ok(raw);
+    }
+
+    // 真实写入：先全量校验所有目标路径均在受管目录内，再原子写入世界书与章节 Frontmatter
+    let wb_root = novel_worldbook_root(&wdir);
+    fs::create_dir_all(&wb_root).map_err(|e| format!("准备项目根目录失败：{e}"))?;
+    let canonical_root =
+        fs::canonicalize(&wb_root).map_err(|e| format!("规范化项目根目录失败：{e}"))?;
+
+    let mut writes: Vec<(String, String)> = Vec::new();
+    if let Some(obj) = parsed.get("writtenFiles").and_then(Value::as_object) {
+        for (rel, val) in obj {
+            let text = val
+                .as_str()
+                .ok_or_else(|| format!("待写入文件内容类型无效：{rel}"))?;
+            let (norm, _) = resolve_managed_target(&canonical_root, rel, false)?;
+            writes.push((norm, text.to_string()));
         }
-        let joined = buf.join("<br/>");
-        out.push_str("  <p>");
-        out.push_str(&joined);
-        out.push_str("</p>\n");
-        buf.clear();
+    }
+
+    let mut deletes: Vec<String> = Vec::new();
+    if let Some(arr) = parsed.get("deletedFiles").and_then(Value::as_array) {
+        for item in arr {
+            if let Some(rel) = item.as_str() {
+                let (norm, _) = resolve_managed_target(&canonical_root, rel, false)?;
+                deletes.push(norm);
+            }
+        }
+    }
+
+    let mut moves: Vec<(String, String)> = Vec::new();
+    if let Some(arr) = parsed.get("movedFiles").and_then(Value::as_array) {
+        for item in arr {
+            if let (Some(from), Some(to)) = (
+                item.get("from").and_then(Value::as_str),
+                item.get("to").and_then(Value::as_str),
+            ) {
+                let (from_norm, _) = resolve_managed_target(&canonical_root, from, false)?;
+                let (to_norm, _) = resolve_managed_target(&canonical_root, to, false)?;
+                moves.push((from_norm, to_norm));
+            }
+        }
+    }
+
+    let updated_chapter = if let (Some(rel), Some(md)) = (
+        parsed.get("updatedChapterPath").and_then(Value::as_str),
+        parsed.get("updatedChapterMarkdown").and_then(Value::as_str),
+    ) {
+        let full_rel = if rel.starts_with("小说/") {
+            rel.to_string()
+        } else {
+            format!("小说/{rel}")
+        };
+        let (norm, _) = resolve_managed_target(&canonical_root, &full_rel, false)?;
+        Some((norm, md.to_string()))
+    } else {
+        None
     };
 
-    for raw_line in md.lines() {
-        let trimmed = raw_line.trim();
-        if trimmed.is_empty() {
-            flush_para(&mut para_lines, &mut html);
-            continue;
+    // 执行移动（先写新位置，若不在写入集合内则搬运旧内容，再删旧位置）
+    for (from_norm, to_norm) in &moves {
+        let from_path = canonical_root.join(from_norm);
+        let to_path = canonical_root.join(to_norm);
+        if from_path.is_file() && !to_path.exists() {
+            let bytes = fs::read(&from_path).map_err(|e| format!("读取迁移文件失败：{e}"))?;
+            atomic_write_contained(&canonical_root, to_norm, &bytes)?;
         }
-        if let Some(rest) = trimmed.strip_prefix("### ") {
-            flush_para(&mut para_lines, &mut html);
-            html.push_str(&format!("  <h3>{}</h3>\n", xml_escape(rest.trim())));
-        } else if let Some(rest) = trimmed.strip_prefix("## ") {
-            flush_para(&mut para_lines, &mut html);
-            html.push_str(&format!("  <h2>{}</h2>\n", xml_escape(rest.trim())));
-        } else if let Some(rest) = trimmed.strip_prefix("# ") {
-            flush_para(&mut para_lines, &mut html);
-            html.push_str(&format!("  <h2>{}</h2>\n", xml_escape(rest.trim())));
-        } else if let Some(rest) = trimmed.strip_prefix("> ") {
-            flush_para(&mut para_lines, &mut html);
-            html.push_str(&format!(
-                "  <blockquote><p>{}</p></blockquote>\n",
-                xml_escape(rest.trim())
-            ));
-        } else if trimmed == "---" || trimmed == "***" {
-            flush_para(&mut para_lines, &mut html);
-            html.push_str("  <hr/>\n");
-        } else {
-            para_lines.push(xml_escape(trimmed));
+        if from_path.is_file() {
+            let _ = fs::remove_file(&from_path);
         }
     }
-    flush_para(&mut para_lines, &mut html);
 
-    if html.is_empty() {
-        html.push_str("  <p>（本章尚无正文）</p>\n");
+    for del_norm in &deletes {
+        let p = canonical_root.join(del_norm);
+        if p.is_file() {
+            fs::remove_file(&p).map_err(|e| format!("删除文件失败 {del_norm}：{e}"))?;
+        }
     }
-    html
+
+    for (norm, text) in &writes {
+        atomic_write_contained(&canonical_root, norm, text.as_bytes())?;
+    }
+
+    if let Some((chap_norm, chap_md)) = &updated_chapter {
+        atomic_write_contained(&canonical_root, chap_norm, chap_md.as_bytes())?;
+    }
+
+    // 若为本地目录项目，同步刷新隔离试玩快照目录
+    if local_binding_root(&wdir).is_some() {
+        let refreshed = engine_files_subset(&read_world_files_dir(&canonical_root)?);
+        if !refreshed.is_empty() {
+            sync_engine_files_to_disk(&wdir.join("files"), &refreshed)?;
+        }
+    }
+
+    Ok(raw)
 }
 
-fn strip_markdown_for_txt(md: &str) -> String {
-    let mut lines = Vec::new();
-    for line in md.lines() {
-        let trimmed = line.trim();
-        if let Some(rest) = trimmed.strip_prefix("### ") {
-            lines.push(rest.trim().to_string());
-        } else if let Some(rest) = trimmed.strip_prefix("## ") {
-            lines.push(rest.trim().to_string());
-        } else if let Some(rest) = trimmed.strip_prefix("# ") {
-            lines.push(rest.trim().to_string());
-        } else if let Some(rest) = trimmed.strip_prefix("> ") {
-            lines.push(format!("「{}」", rest.trim()));
-        } else {
-            lines.push(line.trim_end().to_string());
+// ---------- 双向通道 2：从某章开局试戏 ----------
+
+pub fn start_play_from_chapter(
+    app_data_dir: &str,
+    world_id: &str,
+    chapter_id: &str,
+    save_name: Option<String>,
+) -> Result<String, String> {
+    let wdir = world_dir(app_data_dir, world_id)?;
+    let mut meta = read_world_meta(&wdir)?;
+    ensure_standard_novel_layout(&wdir, &meta.title)?;
+
+    let chapter_path = normalize_chapter_rel_path(chapter_id)?;
+    let combined = read_combined_project_files(&wdir)?;
+    let files_json =
+        serde_json::to_string(&combined).map_err(|e| format!("序列化项目文件失败：{e}"))?;
+
+    let save_id = generate_id("save");
+    let now = now_iso_utc();
+    let opts = json!({
+        "saveId": save_id,
+        "nowIso": now,
+        "bookTitle": meta.title,
+        "living": true,
+    });
+    let raw =
+        engine::novel_build_play_seed_core(files_json, chapter_path.clone(), opts.to_string())?;
+    let parsed: Value =
+        serde_json::from_str(&raw).map_err(|e| format!("解析试戏开局种子失败：{e}"))?;
+    if parsed.get("ok").and_then(Value::as_bool) != Some(true) {
+        let errs = parsed
+            .get("errors")
+            .and_then(Value::as_array)
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(Value::as_str)
+                    .collect::<Vec<_>>()
+                    .join("；")
+            })
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| raw.clone());
+        return Err(format!("从章节开局试戏失败：{errs}"));
+    }
+
+    let chapter_title = parsed
+        .pointer("/seed/title")
+        .and_then(Value::as_str)
+        .unwrap_or(&chapter_path);
+    let resolved_name = save_name
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToString::to_string)
+        .unwrap_or_else(|| format!("游玩 · {chapter_title}"));
+
+    fn normalize_play_opening_text(val: &mut Value) {
+        if let Some(s) = val.as_str() {
+            let cleaned = s
+                .replace("试戏来源章节：", "来源章节：")
+                .replace("开局试戏", "开始游玩");
+            if cleaned != s {
+                *val = Value::String(cleaned);
+            }
         }
     }
-    lines.join("\n")
+
+    let mut floor_record = parsed["floorRecord"].clone();
+    if let Some(obj) = floor_record.as_object_mut() {
+        if let Some(narration) = obj.get_mut("narration") {
+            normalize_play_opening_text(narration);
+        }
+    }
+    let mut chat_lines = parsed["chatLines"].as_array().cloned().unwrap_or_default();
+    for line in &mut chat_lines {
+        if let Some(obj) = line.as_object_mut() {
+            for field in ["text", "content", "mes", "narration"] {
+                if let Some(v) = obj.get_mut(field) {
+                    normalize_play_opening_text(v);
+                }
+            }
+        }
+    }
+
+    let save = SaveData {
+        save_id: save_id.clone(),
+        name: resolved_name.clone(),
+        session: parsed["session"].clone(),
+        state: parsed["state"].clone(),
+        floors: vec![floor_record],
+        chat_lines,
+        growth_inbox: Vec::new(),
+        updated_at: now,
+    };
+
+    // 若为本地目录项目，同步刷新试玩快照以防世界书刚有改动
+    if let Some(local_root) = local_binding_root(&wdir) {
+        let refreshed = engine_files_subset(&read_world_files_dir(&local_root)?);
+        if !refreshed.is_empty() {
+            sync_engine_files_to_disk(&wdir.join("files"), &refreshed)?;
+        }
+    }
+
+    write_save_data(&wdir, &save)?;
+    update_meta_from_save(&mut meta, &save);
+    write_world_meta(&wdir, &meta)?;
+
+    let response = json!({
+        "ok": true,
+        "save_id": save_id,
+        "save_name": resolved_name,
+        "chapter_path": parsed["chapterPath"],
+        "seed": parsed["seed"],
+        "summary": parsed["summary"],
+        "warnings": parsed["warnings"],
+    });
+    serde_json::to_string(&response).map_err(|e| format!("序列化试戏开局结果失败：{e}"))
 }
 
-/// 导出小说成稿：支持 `md` / `txt` / 标准 EPUB 3 `epub`，范围支持 `main` / `branch:<id>` / `whatif:<id>` / `chapter:<id>` / `all`。
+// ---------- 成书导出（单源调用 core/novel-export.mjs） ----------
+
+/// 导出小说成稿：单源复用 `core/novel-export.mjs`，支持 `md` / `txt` / 标准 EPUB 3 `epub`，
+/// 范围支持 `main` / `branch:<id>` / `chapter:<path>` / `all`。
 pub fn export_book(
     app_data_dir: &str,
     world_id: &str,
@@ -949,9 +2165,7 @@ pub fn export_book(
 ) -> Result<NovelExportResult, String> {
     let wdir = world_dir(app_data_dir, world_id)?;
     let meta = read_world_meta(&wdir)?;
-    let mut manifest = read_manifest_or_default(&wdir, &meta.title)?;
-    sort_manifest_chapters(&mut manifest);
-    let branches = read_branches_or_empty(&wdir)?;
+    ensure_standard_novel_layout(&wdir, &meta.title)?;
 
     let clean_format = format.trim().to_ascii_lowercase();
     if !matches!(clean_format.as_str(), "md" | "txt" | "epub") {
@@ -960,65 +2174,37 @@ pub fn export_book(
         ));
     }
 
-    let clean_scope = if scope.trim().is_empty() {
+    let raw_scope = scope.trim();
+    let clean_scope = if raw_scope.is_empty() || raw_scope == "main" {
         "main".to_string()
+    } else if raw_scope == "all"
+        || raw_scope.starts_with("branch:")
+        || raw_scope.starts_with("chapter:")
+    {
+        raw_scope.to_string()
     } else {
-        scope.trim().to_string()
+        format!("branch:{raw_scope}")
     };
 
-    let (scope_label, branch_premise, selected_chapters): (
-        String,
-        Option<String>,
-        Vec<NovelChapterMeta>,
-    ) = if clean_scope == "main" {
-        let list = manifest
-            .chapters
-            .iter()
-            .filter(|c| c.branch_id == "main")
-            .cloned()
-            .collect();
-        ("主线正文".to_string(), None, list)
-    } else if clean_scope == "all" {
-        (
-            "全书（含番外）".to_string(),
-            None,
-            manifest.chapters.clone(),
-        )
-    } else if let Some(cid) = clean_scope.strip_prefix("chapter:") {
-        let found = manifest
-            .chapters
-            .iter()
-            .find(|c| c.id == cid)
-            .cloned()
-            .ok_or_else(|| format!("待导出章节不存在：{cid}"))?;
-        (found.title.clone(), None, vec![found])
-    } else {
-        let branch_key = clean_scope.strip_prefix("branch:").unwrap_or(&clean_scope);
-        let branch = branches.iter().find(|b| b.id == branch_key);
-        let label = branch
-            .map(|b| format!("What-If 番外 · {}", b.title))
-            .unwrap_or_else(|| branch_key.to_string());
-        let premise = branch
-            .map(|b| b.premise.clone())
-            .filter(|p| !p.trim().is_empty());
-        let list = manifest
-            .chapters
-            .iter()
-            .filter(|c| c.branch_id == branch_key)
-            .cloned()
-            .collect();
-        (label, premise, list)
-    };
+    let novel_files = read_novel_files_map(&wdir)?;
+    let files_json =
+        serde_json::to_string(&novel_files).map_err(|e| format!("序列化小说文件失败：{e}"))?;
+    let options = json!({
+        "format": clean_format,
+        "scope": clean_scope,
+        "bookId": format!("urn:yggdrasill:novel:{world_id}"),
+        "modifiedIso": now_iso_utc(),
+    });
+    let raw = engine::novel_export_core(files_json, options.to_string())?;
+    let parsed: Value =
+        serde_json::from_str(&raw).map_err(|e| format!("解析小说导出结果失败：{e}"))?;
 
-    if selected_chapters.is_empty() {
+    let chapter_count = parsed
+        .pointer("/stats/chapters")
+        .and_then(Value::as_u64)
+        .unwrap_or(0) as u32;
+    if chapter_count == 0 {
         return Err("所选导出范围内暂无章节可导出".to_string());
-    }
-
-    let mut chapter_bodies: Vec<(NovelChapterMeta, String)> =
-        Vec::with_capacity(selected_chapters.len());
-    for ch in selected_chapters {
-        let body = read_chapter_content(&wdir, &ch.id)?;
-        chapter_bodies.push((ch, body));
     }
 
     let out_file = Path::new(&output_path);
@@ -1028,70 +2214,18 @@ pub fn export_book(
         }
     }
 
-    let book_title = if manifest.book_title.trim().is_empty() {
-        meta.title.clone()
-    } else {
-        manifest.book_title.clone()
-    };
-
     match clean_format.as_str() {
-        "md" => {
-            let mut md = String::new();
-            md.push_str(&format!("# {book_title}\n\n"));
-            md.push_str(&format!("> 导出范围：{scope_label}\n"));
-            if let Some(premise) = &branch_premise {
-                md.push_str(&format!("> 平行分支前提：{premise}\n"));
-            }
-            if !manifest.author_note.trim().is_empty() {
-                md.push_str(&format!("> 作者注：{}\n", manifest.author_note.trim()));
-            }
-            md.push('\n');
-            if chapter_bodies.len() > 1 {
-                md.push_str("## 目录\n\n");
-                for (i, (ch, _)) in chapter_bodies.iter().enumerate() {
-                    md.push_str(&format!("{}. {}\n", i + 1, ch.title));
-                }
-                md.push_str("\n---\n\n");
-            }
-            for (ch, body) in &chapter_bodies {
-                md.push_str(&format!("## {}\n\n", ch.title));
-                if let Some(t) = ch.anchor.anchor_time.as_deref().filter(|s| !s.is_empty()) {
-                    md.push_str(&format!("*时间锚点：{t}*\n\n"));
-                }
-                md.push_str(body.trim());
-                md.push_str("\n\n");
-            }
-            fs::write(out_file, md).map_err(|e| format!("写入 Markdown 失败：{e}"))?;
-        }
-        "txt" => {
-            let mut txt = String::new();
-            txt.push_str(&format!("{book_title}\n"));
-            txt.push_str(&format!("导出范围：{scope_label}\n"));
-            if let Some(premise) = &branch_premise {
-                txt.push_str(&format!("平行分支前提：{premise}\n"));
-            }
-            if !manifest.author_note.trim().is_empty() {
-                txt.push_str(&format!("作者注：{}\n", manifest.author_note.trim()));
-            }
-            txt.push_str("========================================\n\n");
-            for (ch, body) in &chapter_bodies {
-                txt.push_str(&format!("{}\n", ch.title));
-                txt.push_str("----------------------------------------\n\n");
-                txt.push_str(strip_markdown_for_txt(body).trim());
-                txt.push_str("\n\n\n");
-            }
-            fs::write(out_file, txt).map_err(|e| format!("写入纯文本失败：{e}"))?;
+        "md" | "txt" => {
+            let content = parsed["content"]
+                .as_str()
+                .ok_or_else(|| "导出引擎未返回正文内容".to_string())?;
+            fs::write(out_file, content).map_err(|e| format!("写入导出文件失败：{e}"))?;
         }
         "epub" => {
-            write_epub3_file(
-                out_file,
-                world_id,
-                &book_title,
-                &scope_label,
-                branch_premise.as_deref(),
-                &manifest.author_note,
-                &chapter_bodies,
-            )?;
+            let entries = parsed["entries"]
+                .as_array()
+                .ok_or_else(|| "导出引擎未返回 EPUB 文档条目".to_string())?;
+            write_epub_entries_to_file(out_file, entries)?;
         }
         _ => unreachable!(),
     }
@@ -1101,249 +2235,32 @@ pub fn export_book(
         output_path,
         format: clean_format,
         scope: clean_scope,
-        chapter_count: chapter_bodies.len() as u32,
+        chapter_count,
         bytes,
     })
 }
 
-fn write_epub3_file(
-    out_file: &Path,
-    world_id: &str,
-    book_title: &str,
-    scope_label: &str,
-    branch_premise: Option<&str>,
-    author_note: &str,
-    chapters: &[(NovelChapterMeta, String)],
-) -> Result<(), String> {
+fn write_epub_entries_to_file(out_file: &Path, entries: &[Value]) -> Result<(), String> {
     let file = fs::File::create(out_file).map_err(|e| format!("创建 EPUB 文件失败：{e}"))?;
     let mut writer = ZipWriter::new(file);
-
-    // 1. EPUB 规范硬性要求：mimetype 必须是首个条目且无压缩（Stored），不含多余字段
     let stored = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
-    writer
-        .start_file("mimetype", stored)
-        .map_err(|e| format!("写入 EPUB mimetype 失败：{e}"))?;
-    writer
-        .write_all(b"application/epub+zip")
-        .map_err(|e| format!("写入 EPUB mimetype 内容失败：{e}"))?;
-
     let deflated = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
 
-    // 2. META-INF/container.xml
-    let container_xml = r#"<?xml version="1.0" encoding="UTF-8"?>
-<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
-  <rootfiles>
-    <rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/>
-  </rootfiles>
-</container>
-"#;
-    writer
-        .start_file("META-INF/container.xml", deflated)
-        .map_err(|e| format!("写入 container.xml 失败：{e}"))?;
-    writer
-        .write_all(container_xml.as_bytes())
-        .map_err(|e| format!("写入 container.xml 内容失败：{e}"))?;
-
-    // 3. OEBPS/style.css（温润编辑部阅读排版样式）
-    let style_css = r#"body {
-  font-family: "Songti SC", "Noto Serif CJK SC", "Source Han Serif SC", serif;
-  line-height: 1.82;
-  color: #26231F;
-  background-color: #FAF8F3;
-  margin: 1.4em 1.2em;
-}
-h1, h2, h3 {
-  font-weight: 600;
-  color: #1F4536;
-  line-height: 1.4;
-  margin-top: 1.2em;
-  margin-bottom: 0.7em;
-}
-.meta-note {
-  font-size: 0.88em;
-  color: #6B655D;
-  border-left: 3px solid #B07B32;
-  padding-left: 0.8em;
-  margin: 0.8em 0 1.4em 0;
-}
-p {
-  text-indent: 2em;
-  margin: 0.65em 0;
-}
-blockquote {
-  margin: 1em 0;
-  padding: 0.5em 0.9em;
-  border-left: 3px solid #2F5D4B;
-  background-color: #F2EFE7;
-  color: #3D3831;
-}
-blockquote p {
-  text-indent: 0;
-}
-hr {
-  border: none;
-  border-top: 1px solid #D8D0C2;
-  margin: 1.4em 0;
-}
-nav ol {
-  padding-left: 1.4em;
-}
-nav li {
-  margin: 0.45em 0;
-}
-"#;
-    writer
-        .start_file("OEBPS/style.css", deflated)
-        .map_err(|e| format!("写入 style.css 失败：{e}"))?;
-    writer
-        .write_all(style_css.as_bytes())
-        .map_err(|e| format!("写入 style.css 内容失败：{e}"))?;
-
-    // 4. 逐章 XHTML
-    let mut manifest_items = String::new();
-    let mut spine_items = String::new();
-    let mut nav_items = String::new();
-    let mut ncx_points = String::new();
-
-    for (idx, (ch, body)) in chapters.iter().enumerate() {
-        let num = idx + 1;
-        let file_name = format!("chapter_{num:03}.xhtml");
-        let item_id = format!("chap_{num:03}");
-        let escaped_title = xml_escape(&ch.title);
-
-        let mut meta_note = String::new();
-        if idx == 0 {
-            let mut notes = vec![format!("范围：{}", xml_escape(scope_label))];
-            if let Some(p) = branch_premise {
-                notes.push(format!("前提：{}", xml_escape(p)));
-            }
-            if !author_note.trim().is_empty() {
-                notes.push(format!("作者注：{}", xml_escape(author_note.trim())));
-            }
-            meta_note = format!("  <div class=\"meta-note\">{}</div>\n", notes.join(" · "));
-        } else if let Some(t) = ch.anchor.anchor_time.as_deref().filter(|s| !s.is_empty()) {
-            meta_note = format!(
-                "  <div class=\"meta-note\">时间锚点：{}</div>\n",
-                xml_escape(t)
-            );
-        }
-
-        let xhtml_body = markdown_to_xhtml_body(body);
-        let chapter_xhtml = format!(
-            r#"<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE html>
-<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="zh" lang="zh">
-<head>
-  <meta charset="UTF-8"/>
-  <title>{escaped_title}</title>
-  <link rel="stylesheet" type="text/css" href="style.css"/>
-</head>
-<body>
-  <h1>{escaped_title}</h1>
-{meta_note}{xhtml_body}</body>
-</html>
-"#
-        );
-
+    for entry in entries {
+        let name = entry["name"]
+            .as_str()
+            .ok_or_else(|| "EPUB 条目缺少名称".to_string())?;
+        let content = entry["content"]
+            .as_str()
+            .ok_or_else(|| format!("EPUB 条目 {name} 缺少内容"))?;
+        let is_store = entry["store"].as_bool().unwrap_or(false);
         writer
-            .start_file(format!("OEBPS/{file_name}"), deflated)
-            .map_err(|e| format!("写入章节 {file_name} 失败：{e}"))?;
+            .start_file(name, if is_store { stored } else { deflated })
+            .map_err(|e| format!("写入 EPUB 条目 {name} 失败：{e}"))?;
         writer
-            .write_all(chapter_xhtml.as_bytes())
-            .map_err(|e| format!("写入章节 {file_name} 内容失败：{e}"))?;
-
-        manifest_items.push_str(&format!(
-            "    <item id=\"{item_id}\" href=\"{file_name}\" media-type=\"application/xhtml+xml\"/>\n"
-        ));
-        spine_items.push_str(&format!("    <itemref idref=\"{item_id}\"/>\n"));
-        nav_items.push_str(&format!(
-            "      <li><a href=\"{file_name}\">{escaped_title}</a></li>\n"
-        ));
-        ncx_points.push_str(&format!(
-            "    <navPoint id=\"navPoint-{num}\" playOrder=\"{num}\">\n      <navLabel><text>{escaped_title}</text></navLabel>\n      <content src=\"{file_name}\"/>\n    </navPoint>\n"
-        ));
+            .write_all(content.as_bytes())
+            .map_err(|e| format!("写入 EPUB 条目内容 {name} 失败：{e}"))?;
     }
-
-    // 5. OEBPS/nav.xhtml (EPUB 3 Navigation Document)
-    let escaped_book_title = xml_escape(book_title);
-    let nav_xhtml = format!(
-        r#"<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE html>
-<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" xml:lang="zh" lang="zh">
-<head>
-  <meta charset="UTF-8"/>
-  <title>{escaped_book_title} · 目录</title>
-  <link rel="stylesheet" type="text/css" href="style.css"/>
-</head>
-<body>
-  <nav epub:type="toc" id="toc">
-    <h1>目录</h1>
-    <ol>
-{nav_items}    </ol>
-  </nav>
-</body>
-</html>
-"#
-    );
-    writer
-        .start_file("OEBPS/nav.xhtml", deflated)
-        .map_err(|e| format!("写入 nav.xhtml 失败：{e}"))?;
-    writer
-        .write_all(nav_xhtml.as_bytes())
-        .map_err(|e| format!("写入 nav.xhtml 内容失败：{e}"))?;
-
-    // 6. OEBPS/toc.ncx (EPUB 2 兼容目录)
-    let book_uid = format!("urn:yggdrasill:novel:{}", xml_escape(world_id));
-    let toc_ncx = format!(
-        r#"<?xml version="1.0" encoding="UTF-8"?>
-<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1">
-  <head>
-    <meta name="dtb:uid" content="{book_uid}"/>
-    <meta name="dtb:depth" content="1"/>
-    <meta name="dtb:totalPageCount" content="0"/>
-    <meta name="dtb:maxPageNumber" content="0"/>
-  </head>
-  <docTitle><text>{escaped_book_title}</text></docTitle>
-  <navMap>
-{ncx_points}  </navMap>
-</ncx>
-"#
-    );
-    writer
-        .start_file("OEBPS/toc.ncx", deflated)
-        .map_err(|e| format!("写入 toc.ncx 失败：{e}"))?;
-    writer
-        .write_all(toc_ncx.as_bytes())
-        .map_err(|e| format!("写入 toc.ncx 内容失败：{e}"))?;
-
-    // 7. OEBPS/content.opf
-    let modified = now_iso_utc();
-    let content_opf = format!(
-        r#"<?xml version="1.0" encoding="UTF-8"?>
-<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="bookid" xml:lang="zh">
-  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
-    <dc:identifier id="bookid">{book_uid}</dc:identifier>
-    <dc:title>{escaped_book_title}</dc:title>
-    <dc:language>zh</dc:language>
-    <dc:creator>Yggdrasill NovelWriter</dc:creator>
-    <meta property="dcterms:modified">{modified}</meta>
-  </metadata>
-  <manifest>
-    <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
-    <item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>
-    <item id="css" href="style.css" media-type="text/css"/>
-{manifest_items}  </manifest>
-  <spine toc="ncx">
-{spine_items}  </spine>
-</package>
-"#
-    );
-    writer
-        .start_file("OEBPS/content.opf", deflated)
-        .map_err(|e| format!("写入 content.opf 失败：{e}"))?;
-    writer
-        .write_all(content_opf.as_bytes())
-        .map_err(|e| format!("写入 content.opf 内容失败：{e}"))?;
 
     writer
         .finish()

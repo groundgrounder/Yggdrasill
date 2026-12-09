@@ -166,6 +166,7 @@ class _NovelPlayAdaptDialogState extends State<NovelPlayAdaptDialog> {
         messages: activePlan.messages,
         temperature: model.temperature ?? 0.7,
         maxTokens: model.maxTokens ?? 2048,
+        reasoningEffort: model.reasoningEffort,
         responseMode: LlmResponseMode.text,
         extraHeaders: const <(String, String)>[],
       );

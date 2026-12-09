@@ -20,6 +20,10 @@ pub struct ModelProfile {
     pub model: String,
     pub temperature: Option<f64>,
     pub max_tokens: Option<u32>,
+    #[serde(default)]
+    pub reasoning_effort: Option<String>,
+    #[serde(default)]
+    pub available_models: Vec<String>,
 }
 
 impl fmt::Debug for ModelProfile {
@@ -37,6 +41,8 @@ impl fmt::Debug for ModelProfile {
             .field("model", &self.model)
             .field("temperature", &self.temperature)
             .field("max_tokens", &self.max_tokens)
+            .field("reasoning_effort", &self.reasoning_effort)
+            .field("available_models_len", &self.available_models.len())
             .finish()
     }
 }
@@ -74,6 +80,8 @@ impl Default for AppSettings {
                 model: String::new(),
                 temperature: Some(0.8),
                 max_tokens: Some(2048),
+                reasoning_effort: None,
+                available_models: Vec::new(),
             },
             separate_bookkeeper: false,
             bookkeeper_model: ModelProfile {
@@ -82,6 +90,8 @@ impl Default for AppSettings {
                 model: String::new(),
                 temperature: Some(0.0),
                 max_tokens: Some(1536),
+                reasoning_effort: None,
+                available_models: Vec::new(),
             },
             bookkeeper_response_mode: "prompt_json".to_string(),
             recent_local_projects: Vec::new(),
@@ -426,17 +436,7 @@ pub fn write_all_files_to_disk(
 }
 
 pub fn count_novel_chapters(wdir: &Path) -> u32 {
-    let manifest_path = novel_dir_for_world(wdir).join("manifest.json");
-    let Ok(raw) = fs::read_to_string(&manifest_path) else {
-        return 0;
-    };
-    let Ok(val) = serde_json::from_str::<Value>(&raw) else {
-        return 0;
-    };
-    val.get("chapters")
-        .and_then(Value::as_array)
-        .map(|arr| arr.len() as u32)
-        .unwrap_or(0)
+    crate::novel::count_chapters_in_novel_dir(&novel_dir_for_world(wdir))
 }
 
 pub fn read_world_meta(wdir: &Path) -> Result<WorldMeta, String> {

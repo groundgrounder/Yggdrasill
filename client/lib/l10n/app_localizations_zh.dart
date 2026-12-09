@@ -136,6 +136,9 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String get commonBack => '返回';
+
+  @override
   String get commonCancel => '取消';
 
   @override
@@ -267,13 +270,19 @@ class AppLocalizationsZh extends AppLocalizations {
   String get settingsTitle => '设置';
 
   @override
-  String get settingsSavedToast => '设置已保存';
+  String get settingsAutoSavingStatus => '保存中…';
+
+  @override
+  String get settingsAutoSavedStatus => '已自动保存';
+
+  @override
+  String get settingsAutoSaveFailedStatus => '自动保存失败';
 
   @override
   String get settingsSectionPrimary => '主力模型';
 
   @override
-  String get settingsSectionPrimaryLead => '填写以下 3 项即可使用；未开启独立记账时默认复用主力模型。';
+  String get settingsSectionPrimaryLead => '填写以下 3 项即可使用；未开启独立后台模型时默认复用主力模型。';
 
   @override
   String get settingsFieldBaseUrl => 'API Base URL';
@@ -295,6 +304,35 @@ class AppLocalizationsZh extends AppLocalizations {
       '例如：gpt-4o, deepseek-chat, gemini-2.5-pro';
 
   @override
+  String get settingsModelsRefreshTooltip => '刷新可用模型列表';
+
+  @override
+  String get settingsModelsSelectTooltip => '选择可用模型';
+
+  @override
+  String settingsModelsFetchFailed(String detail) {
+    return '读取模型列表失败：$detail';
+  }
+
+  @override
+  String get settingsReasoningEffortLabel => '思考档位';
+
+  @override
+  String get settingsReasoningEffortPrefix => '思考档位：';
+
+  @override
+  String get reasoningEffortDefault => '默认';
+
+  @override
+  String get reasoningEffortLow => '低';
+
+  @override
+  String get reasoningEffortMedium => '中';
+
+  @override
+  String get reasoningEffortHigh => '高';
+
+  @override
   String get settingsTestConnection => '测试连接';
 
   @override
@@ -314,25 +352,25 @@ class AppLocalizationsZh extends AppLocalizations {
   String get settingsSectionAdvanced => '进阶设置';
 
   @override
-  String get settingsSectionAdvancedLead => '设置独立记账模型、应答格式与采样参数。';
+  String get settingsSectionAdvancedLead => '设置独立后台模型、应答格式与采样参数。';
 
   @override
-  String get settingsSeparateBookkeeper => '使用独立记账模型';
+  String get settingsSeparateBookkeeper => '使用独立后台模型';
 
   @override
-  String get settingsSeparateBookkeeperDesc => '后台记账不携带聊天历史，可单独指定轻量模型。';
+  String get settingsSeparateBookkeeperDesc => '后台状态同步与轻量任务不携带聊天历史，可单独指定轻量模型。';
 
   @override
-  String get settingsBookkeeperBaseUrl => '记账模型 API Base URL';
+  String get settingsBookkeeperBaseUrl => '后台模型 API Base URL';
 
   @override
-  String get settingsBookkeeperApiKey => '记账模型 API Key';
+  String get settingsBookkeeperApiKey => '后台模型 API Key';
 
   @override
-  String get settingsBookkeeperModel => '记账模型名称';
+  String get settingsBookkeeperModel => '后台模型名称';
 
   @override
-  String get settingsResponseModeLabel => '记账应答格式';
+  String get settingsResponseModeLabel => '后台模型应答格式';
 
   @override
   String get settingsResponseModePromptJson => '提示词要求 JSON（推荐）';
@@ -411,7 +449,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get playStreamingStatus => '正在续写叙事…';
 
   @override
-  String get playBookkeepingStatus => '后台记账中…';
+  String get playBookkeepingStatus => '正在同步状态…';
 
   @override
   String get playStopGeneration => '停止生成';
@@ -447,7 +485,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get playGoConfigureModel => '去配置模型';
 
   @override
-  String get playBookkeeperWarningPrefix => '叙事已保留，后台记账提示：';
+  String get playBookkeeperWarningPrefix => '正文已保留，状态同步提示：';
 
   @override
   String get playSavesSheetTitle => '存档管理';
@@ -527,7 +565,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get stateDrawerReadonlyBadge => '只读';
 
   @override
-  String get stateSectionAnchor => '时空锚点';
+  String get stateSectionAnchor => '当前时空';
 
   @override
   String get stateLabelWorldline => '世界线';
@@ -542,7 +580,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get stateLabelLocation => '当前位置';
 
   @override
-  String get stateSectionPresent => '出场人物';
+  String get stateSectionPresent => '出场角色';
 
   @override
   String get statePresentTag => '在场';
@@ -554,13 +592,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String get statePlayerTag => '玩家';
 
   @override
-  String get stateSectionVariables => '状态变量';
+  String get stateSectionVariables => '本局变量';
 
   @override
-  String get stateSectionHooks => '当前伏笔';
+  String get stateSectionHooks => '活跃伏笔';
 
   @override
-  String get stateSectionReceipts => '近期事件记录';
+  String get stateSectionReceipts => '近期记录';
 
   @override
   String get viewerReadonlyBadge => '只读';
@@ -697,7 +735,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get worldModeNovel => '写作';
 
   @override
-  String get novelTitleFallback => '小说写作';
+  String get novelTitleFallback => '写作';
 
   @override
   String get novelDrawerTooltip => '目录';
@@ -712,7 +750,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get novelEmptyTitle => '暂无章节';
 
   @override
-  String get novelEmptyBody => '稿件独立存放在作品内的「小说/」文件夹中，不影响世界书校验与角色卡导出。';
+  String get novelEmptyBody => '稿件独立存放在作品内的正文目录中，不影响世界书校验与角色卡导出。';
 
   @override
   String get novelCreateFirstChapter => '新建第一章';
@@ -764,6 +802,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get novelToolPovContinue => '按视角续写';
+
+  @override
+  String get novelToolContinueShort => '续写';
 
   @override
   String get novelToolConsistency => '防吃书';
@@ -842,7 +883,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String novelDialogDeleteChapterBody(String title) {
-    return '将从「小说/」永久移除《$title》及其正文文件，不影响世界书本体。';
+    return '将从正文目录永久移除《$title》及其正文文件，不影响世界书本体。';
   }
 
   @override
@@ -884,7 +925,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get novelDialogBookTitleLabel => '书名';
 
   @override
-  String get novelDialogAuthorNoteLabel => '作者注（导出小说时附于卷首）';
+  String get novelDialogAuthorNoteLabel => '作者注（导出书稿时附于卷首）';
 
   @override
   String get novelDialogDefaultStyleLabel => '默认写作风格指引';
@@ -1036,7 +1077,7 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get novelExportDialogTitle => '导出小说';
+  String get novelExportDialogTitle => '导出书稿';
 
   @override
   String get novelExportScopeLabel => '导出范围';
@@ -1145,7 +1186,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get ideExplorerSectionAppearance => '外观主题';
 
   @override
-  String get ideExplorerSectionNovel => '小说稿件';
+  String get ideExplorerSectionNovel => '写作稿件';
 
   @override
   String get ideExplorerEmptyFilter => '未找到匹配的文件';
@@ -1721,7 +1762,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get ideVisCtxInputHint => '输入一段对话或行动以触发关键词与角色提及…';
 
   @override
-  String get ideVisCtxBookkeeping => '包含后台记账指令';
+  String get ideVisCtxBookkeeping => '包含状态同步指令';
 
   @override
   String get ideVisCtxRun => '更新预览';
@@ -1846,7 +1887,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get ideVisRelDenseLabelsHint => '连线较多，可放大画布或悬停列表查看关系名称。';
 
   @override
-  String get wbRailNovel => '小说';
+  String get wbRailNovel => '写作';
 
   @override
   String get wbRailPlay => '游玩';
@@ -1859,6 +1900,18 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get wbRailTools => '工具';
+
+  @override
+  String get wbDrawerNovelTitle => '写作目录';
+
+  @override
+  String get wbDrawerPlayTitle => '游玩';
+
+  @override
+  String get wbDrawerPlaySectionSaves => '存档';
+
+  @override
+  String get wbDrawerPlayOpenWorldTree => '打开事件树';
 
   @override
   String get wbDrawerWorldTitle => '世界';
@@ -1941,17 +1994,17 @@ class AppLocalizationsZh extends AppLocalizations {
   String get wbTabMenuMoveToOtherPane => '移至另一窗格';
 
   @override
-  String get wbTabNovelTitle => '小说写作';
+  String get wbTabNovelTitle => '写作';
 
   @override
-  String get wbTabPlayTitle => '沉浸游玩';
+  String get wbTabPlayTitle => '游玩';
 
   @override
   String get wbPaneEmptyTitle => '空窗格';
 
   @override
   String wbPaneEmptyHint(String shortcut) {
-    return '从导航栏打开小说、游玩、世界或文件，或按 $shortcut 搜索。';
+    return '从导航栏打开写作、游玩、世界或文件，或按 $shortcut 搜索。';
   }
 
   @override
@@ -2067,7 +2120,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get aboutLicenseNotice =>
-      '客户端与核心引擎采用 GNU AGPL-3.0-only 与商业双许可；你创作的小说与世界书版权归你本人所有。';
+      '客户端与核心引擎采用 GNU AGPL-3.0-only 与商业双许可；你创作的作品与世界书版权归你本人所有。';
 
   @override
   String get settingsSectionAbout => '关于';
@@ -2088,4 +2141,428 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get ideWelcomeRemoveRecent => '移出列表';
+
+  @override
+  String get wbToggleAgentPanel => '切换 AI 助手';
+
+  @override
+  String get menuViewToggleAgent => '切换 AI 助手';
+
+  @override
+  String get agentPanelTitle => 'AI 助手';
+
+  @override
+  String get agentSkillsBtn => '内置技能';
+
+  @override
+  String get agentHistoryBtn => '历史改动';
+
+  @override
+  String get agentClearChatTooltip => '清空对话';
+
+  @override
+  String get agentCollapseTooltip => '收起面板';
+
+  @override
+  String get agentInputHint => '输入指令…';
+
+  @override
+  String get agentSendTooltip => '发送指令';
+
+  @override
+  String get agentStopAction => '停止';
+
+  @override
+  String get agentRunningStatus => '正在处理…';
+
+  @override
+  String agentSubcallRunning(String model) {
+    return '正在调用模型：$model';
+  }
+
+  @override
+  String agentSubcallDone(String model) {
+    return '模型调用完成：$model';
+  }
+
+  @override
+  String agentSubcallFailed(String model) {
+    return '模型调用未通过：$model';
+  }
+
+  @override
+  String agentSkillLoadedTag(String skill) {
+    return '已加载技能：$skill';
+  }
+
+  @override
+  String agentToolRunning(String tool) {
+    return '正在执行：$tool';
+  }
+
+  @override
+  String agentToolSuccess(String tool) {
+    return '已完成：$tool';
+  }
+
+  @override
+  String agentToolFailed(String tool) {
+    return '未通过：$tool';
+  }
+
+  @override
+  String agentStepSummary(int steps) {
+    return '共执行 $steps 步';
+  }
+
+  @override
+  String get agentStepLimitReached => '已达步数上限，可继续发送指令推进。';
+
+  @override
+  String get agentCancelledNotice => '已停止本次对话。';
+
+  @override
+  String get agentModelNotConfiguredBody =>
+      '配置主力模型后，可在此直接调用内置技能、编辑世界书文件并审阅每轮改动。';
+
+  @override
+  String get agentQuickStartHeading => '快捷起步';
+
+  @override
+  String get agentQuickGroupWorld => '构筑世界';
+
+  @override
+  String get agentQuickGroupNovel => '写作';
+
+  @override
+  String get agentQuickGroupPlay => '游玩';
+
+  @override
+  String get agentQuickPromptWorldCheck => '检查当前作品的世界书，列出需要修复的问题并给出修改方案。';
+
+  @override
+  String get agentQuickPromptWorldRole => '帮我构思一位新出场角色，并按规范创建对应的角色档案文件。';
+
+  @override
+  String get agentQuickPromptNovelOutline => '扫描当前写作目录，梳理下一章的场景梗概与出场人物安排。';
+
+  @override
+  String get agentQuickPromptNovelReview => '对当前章节执行防吃书检查，指出时间线或人物设定的潜在矛盾。';
+
+  @override
+  String get agentQuickPromptPlayStatus => '查看当前游玩进度与在场角色状态，推荐接下来的剧情推进方向。';
+
+  @override
+  String get agentQuickPromptPlayAdapt => '整理最近的游玩记录，准备改编为正式章节草案。';
+
+  @override
+  String get agentChangesCardTitle => '本轮文件改动';
+
+  @override
+  String agentChangesCountBadge(int count) {
+    return '$count 份文件';
+  }
+
+  @override
+  String get agentChangeKindCreated => '新增';
+
+  @override
+  String get agentChangeKindModified => '修改';
+
+  @override
+  String get agentChangeKindDeleted => '删除';
+
+  @override
+  String get agentRollbackAction => '撤销本轮改动';
+
+  @override
+  String get agentRolledBackBadge => '已撤销';
+
+  @override
+  String get agentRollbackConfirmTitle => '撤销本轮改动？';
+
+  @override
+  String agentRollbackConfirmBody(int count) {
+    return '将把本轮改动的 $count 份文件恢复至执行前内容。';
+  }
+
+  @override
+  String agentRollbackSuccessToast(int count) {
+    return '已撤销 $count 份文件改动';
+  }
+
+  @override
+  String get agentHistorySheetTitle => '历史改动';
+
+  @override
+  String get agentHistoryEmpty => '当前作品尚无 AI 助手文件改动记录。';
+
+  @override
+  String get agentSkillsSheetTitle => '内置技能';
+
+  @override
+  String agentSkillsVersionBadge(String tag, int count) {
+    return '版本 $tag · $count 项技能';
+  }
+
+  @override
+  String get agentSkillsOptionalTag => '可选';
+
+  @override
+  String get agentSkillCatWorldbuildingTitle => '世界构筑';
+
+  @override
+  String get agentSkillCatWorldbuildingDesc => '从零搭建或整理作品设定，建立角色、地点与事件脉络。';
+
+  @override
+  String get agentSkillCatPlayTitle => '游玩';
+
+  @override
+  String get agentSkillCatPlayDesc => '按世界设定推进互动剧情，同步更新角色位置与事件状态。';
+
+  @override
+  String get agentSkillCatNovelTitle => '写作';
+
+  @override
+  String get agentSkillCatNovelDesc => '按章与故事线推进正文写作，检查设定冲突并导出成书。';
+
+  @override
+  String get agentSkillCatCardExportTitle => '角色卡导出';
+
+  @override
+  String get agentSkillCatCardExportDesc => '可选扩展，用于导入已有角色卡、定制外观并打包检查。';
+
+  @override
+  String get agentSkillGuideName => '创作引导';
+
+  @override
+  String get agentSkillGuideSummary => '检查当前作品进度与缺口，引导选择合适的起步或整理步骤。';
+
+  @override
+  String get agentSkillReadName => '资料通读';
+
+  @override
+  String get agentSkillReadSummary => '通读长篇素材或大纲，整理人物、地点、势力与时间清单。';
+
+  @override
+  String get agentSkillFoundationName => '基础设定';
+
+  @override
+  String get agentSkillFoundationSummary => '建立作品纪年、规则分类、常用变量与世界概况等基础文件。';
+
+  @override
+  String get agentSkillEntriesName => '公共条目';
+
+  @override
+  String get agentSkillEntriesSummary => '整理地点、势力、物品与能力等公共条目，保持一物一文件。';
+
+  @override
+  String get agentSkillSkeletonName => '故事骨架';
+
+  @override
+  String get agentSkillSkeletonSummary => '搭建角色分组、事件因果关系、故事线与开局方案。';
+
+  @override
+  String get agentSkillProfileName => '角色档案';
+
+  @override
+  String get agentSkillProfileSummary => '按阶段编写角色基本信息与人物关系，保持当前阶段视角一致。';
+
+  @override
+  String get agentSkillScenesName => '事件正文';
+
+  @override
+  String get agentSkillScenesSummary => '补充事件详细经过、人物位置与经典对白，完善场景细节。';
+
+  @override
+  String get agentSkillEditName => '局部修订';
+
+  @override
+  String get agentSkillEditSummary => '按改动影响范围局部修改既有设定或正文，并执行必要校验。';
+
+  @override
+  String get agentSkillPlayName => '游玩';
+
+  @override
+  String get agentSkillPlaySummary => '开始自由互动游玩，支持中途撤销改动、同步状态与续写章节。';
+
+  @override
+  String get agentSkillNovelName => '写作';
+
+  @override
+  String get agentSkillNovelSummary => '编排章节与分支故事线，按当前角色视角续写、检查并导出。';
+
+  @override
+  String get agentSkillMigrateName => '角色卡迁移';
+
+  @override
+  String get agentSkillMigrateSummary => '将已有角色卡或独立世界书拆解整理为当前作品设定目录。';
+
+  @override
+  String get agentSkillThemeName => '外观定制';
+
+  @override
+  String get agentSkillThemeSummary => '为导出角色卡配置界面配色与样式，并支持本地多端预览。';
+
+  @override
+  String get agentSkillPackName => '角色卡打包';
+
+  @override
+  String get agentSkillPackSummary => '确认卡面信息后离线打包角色卡文件，并核对输出完整性。';
+
+  @override
+  String get agentSkillPlaytestName => '角色卡检查';
+
+  @override
+  String get agentSkillPlaytestSummary => '离线检查已打包的角色卡，验证触发条件与基础运行状态。';
+
+  @override
+  String get agentSkillCanonizeName => '导入聊天记录';
+
+  @override
+  String get agentSkillCanonizeSummary => '从外部聊天记录中提取新事件与人物变化，经确认后写入设定。';
+
+  @override
+  String get agentModelUnset => '未选择模型';
+
+  @override
+  String get agentModelRefreshAction => '刷新模型列表';
+
+  @override
+  String get agentModelDropdownTooltip => '切换当前模型';
+
+  @override
+  String get agentEffortDropdownTooltip => '切换思考档位';
+
+  @override
+  String get agentToolNameReadFile => '读取文件';
+
+  @override
+  String get agentToolNameWriteFile => '写入文件';
+
+  @override
+  String get agentToolNameEditFile => '编辑文件';
+
+  @override
+  String get agentToolNameDeleteFile => '删除文件';
+
+  @override
+  String get agentToolNameListFiles => '列出文件';
+
+  @override
+  String get agentToolNameSearchFiles => '检索文件';
+
+  @override
+  String get agentToolNameListSkills => '查看技能目录';
+
+  @override
+  String get agentToolNameLoadSkill => '加载技能说明';
+
+  @override
+  String get agentToolNameCheck => '世界书校验';
+
+  @override
+  String get agentToolNameStatus => '项目进度盘点';
+
+  @override
+  String get agentToolNameContext => '预览上下文';
+
+  @override
+  String get agentToolNameWhatIf => '推演事件分支';
+
+  @override
+  String get agentToolNameTree => '生成事件树';
+
+  @override
+  String get agentToolNameFormat => '规范化格式';
+
+  @override
+  String get agentToolNameMigrate => '迁移角色档案';
+
+  @override
+  String get agentToolNamePlay => '处理游玩引擎';
+
+  @override
+  String get agentToolNameNovel => '处理写作引擎';
+
+  @override
+  String get agentToolNamePack => '打包角色卡';
+
+  @override
+  String get agentToolNameSubcall => '独立模型调用';
+
+  @override
+  String get novelToolSync => '同步设定';
+
+  @override
+  String get novelToolPlayFromChapter => '从本章游玩';
+
+  @override
+  String get novelAccountedBadge => '已同步';
+
+  @override
+  String get novelSyncSheetTitle => '同步设定';
+
+  @override
+  String get novelSyncExtracting => '正在整理本章设定变更…';
+
+  @override
+  String get novelSyncValidating => '正在校验提案并生成预览…';
+
+  @override
+  String get novelSyncApplying => '正在写入世界书并标记本章…';
+
+  @override
+  String get novelSyncRetryExtract => '重新整理';
+
+  @override
+  String get novelSyncApplyAction => '确认更新世界书';
+
+  @override
+  String get novelSyncEmptyProposal => '本章正文未发现需要新增或更新的世界书事实。';
+
+  @override
+  String get novelSyncCheckPassedBadge => '世界书校验 0 错';
+
+  @override
+  String get novelSyncSectionRoles => '新增角色';
+
+  @override
+  String get novelSyncSectionEntries => '新增条目';
+
+  @override
+  String get novelSyncSectionEvents => '动态事件';
+
+  @override
+  String get novelSyncSectionConfirm => '确认事件';
+
+  @override
+  String novelSyncSectionFiles(int count) {
+    return '待写入文件（$count 份）';
+  }
+
+  @override
+  String novelSyncAppliedToast(int count) {
+    return '已同步设定并写入 $count 份文件';
+  }
+
+  @override
+  String get novelSyncNoModelNotice => '请先设置主力模型，再执行同步设定。';
+
+  @override
+  String novelStartPlaySuccessToast(String name) {
+    return '已基于本章创建游玩存档：$name';
+  }
+
+  @override
+  String get novelStartPlayDialogTitle => '从本章开始游玩';
+
+  @override
+  String get novelStartPlaySaveNameLabel => '存档名称（可选）';
+
+  @override
+  String get novelStartPlaySaveNameHint => '留空默认以章节标题命名';
+
+  @override
+  String get novelStartPlayConfirmAction => '开始游玩';
 }

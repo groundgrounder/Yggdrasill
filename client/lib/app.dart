@@ -25,6 +25,8 @@ AppSettings defaultAppSettings() => const AppSettings(
     model: '',
     temperature: 0.8,
     maxTokens: 2048,
+    reasoningEffort: null,
+    availableModels: <String>[],
   ),
   separateBookkeeper: false,
   bookkeeperModel: ModelProfile(
@@ -33,6 +35,8 @@ AppSettings defaultAppSettings() => const AppSettings(
     model: '',
     temperature: 0.0,
     maxTokens: 1536,
+    reasoningEffort: null,
+    availableModels: <String>[],
   ),
   bookkeeperResponseMode: 'prompt_json',
   recentLocalProjects: <RecentLocalProject>[],
