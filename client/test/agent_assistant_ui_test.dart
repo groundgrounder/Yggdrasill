@@ -75,8 +75,8 @@ class _AgentTestGateway with IdeGatewayStubMixin implements YggEngineGateway {
   Future<AgentSkillsCatalog> agentSkillsCatalog() async {
     return const AgentSkillsCatalog(
       schemaVersion: 1,
-      tag: 'v0.2.0',
-      commit: 'dc0b7ef',
+      tag: 'v0.2.1',
+      commit: 'afacdf0',
       bundleSha256: 'abc',
       categories: <AgentSkillCategory>[
         AgentSkillCategory(
@@ -391,7 +391,7 @@ void main() {
       await tester.tap(find.byKey(const Key('agent-skills-button')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('agent-skills-dialog')), findsOneWidget);
-      expect(find.textContaining('版本 v0.2.0'), findsOneWidget);
+      expect(find.textContaining('版本 v0.2.1'), findsOneWidget);
       expect(find.text('创作引导'), findsOneWidget);
       expect(find.text('事件正文'), findsOneWidget);
       expect(find.text('角色卡导出'), findsOneWidget);

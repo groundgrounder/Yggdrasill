@@ -1,40 +1,64 @@
-# Yggdrasill v1.0.0 Client (`client/`)
+# Yggdrasill Client (`client/`)
 
-Yggdrasill 全平台 Flutter + Rust（`flutter_rust_bridge` + `rquickjs` + `rustls`）客户端底座工程。
+Yggdrasill 全平台客户端工程，采用 Flutter 与 Rust（`flutter_rust_bridge`, `rquickjs`, `rustls`）构建，面向 macOS, Linux, Windows 桌面端与 Android, iOS 移动端提供统一的写作与游玩工作台。界面与交互细则见 [`DESIGN.md`](DESIGN.md)。
 
-- **单源纯 JS 内核**：构建期由 `node client/scripts/prepare-engine.mjs` 复用根仓锁定的 `esbuild@0.28.2` 打包 `core/pure.mjs`，产出 `client/rust/assets/ygg_pure.generated.js` 与 `client/rust/assets/ygg_defaults.generated.json`（不改写既有纯 JS 内核，不破坏 64 文件酒馆程序指纹）。
-- **Rust 原生底座（`client/rust/`）**：
-  - `src/engine/`：专用 QuickJS 工作线程加载并执行纯 JS 内核；
-  - `src/llm/`：零 OpenSSL 的纯 `rustls` OpenAI-compatible SSE 流式客户端（支持取消与 `text` / `json_schema` / `prompt_json` 应答格式切换）；
-  - `src/api/`：`flutter_rust_bridge` v2 对外桥接层。
-- **Flutter UI 骨架（`client/lib/`）**：
-  - `lib/theme/`：「温润编辑部 / 现代书卷风」暖纸亮色（Paper Light）与深炭暗色（Charcoal Dark）双主题 Design System；
-  - `lib/l10n/`：`flutter_localizations` + `app_zh.arb` 中文骨架；
-  - `lib/bridge/`：FRB 桥接网关与底座自检流程；
-  - `lib/features/bootstrap/`：底座自检壳页面。
+## 核心架构
 
-## 常用本地命令
+- **内嵌纯 JS 内核**：构建期由 `node client/scripts/prepare-engine.mjs` 复用根仓锁定的 `esbuild@0.28.2` 打包 `core/pure.mjs`，产出 `client/rust/assets/ygg_pure.generated.js`、`ygg_defaults.generated.json`、`ygg_card_shell.generated.json.gz` 与示例包 `sanguo.generated.zip`，不改写既有纯 JS 内核，保持 64 文件酒馆程序指纹不变。
+- **内置官方技能包**：构建期由 `node client/scripts/prepare-skills.mjs` 按 `client/skills-lock.json` 锁定 [`groundgrounder/yggdrasill-skills`](https://github.com/groundgrounder/yggdrasill-skills) 的 `v0.2.1`（15 项技能、33 个文件），确定性打包至 `client/rust/assets/ygg_skills.generated.json.gz`，支持完全离线校验与客户端内置 Agent 按需加载。
+- **Rust 原生运行时（`client/rust/`）**：
+  - `src/engine/`：在专用 QuickJS 工作线程中加载并执行纯 JS 内核，提供世界书校验、路由、游玩与写作引擎能力。
+  - `src/llm/`：无 OpenSSL 依赖的纯 `rustls` OpenAI-compatible SSE 客户端，支持请求取消、`/models` 模型列表拉取、思考档位（`reasoning_effort`）及 `text`, `json_schema`, `prompt_json` 应答格式切换。
+  - `src/agent/`：内置双轨 Tool-Calling AI 助手（原生 Function Calling 与文本结构化调用自动回退），支持渐进加载内置技能、轻量后台模型子调用、项目文件读写、轮次改动统计与撤销。
+  - `src/api/`：`flutter_rust_bridge` v2 桥接层。
+- **Flutter 工作台界面（`client/lib/`）**：
+  - **桌面多窗格工作台**：macOS 一体透明顶栏与居中红绿灯、自由递归多窗格标签组、左侧 5 项常驻面板（`写作`、`游玩`、`世界`、`文件`、`工具`）、5 大可视化视图（`事件树`、`关系图`、`角色档案`、`分支推演`、`上下文预览`）与右侧内置 AI 助手栏。
+  - **移动端双态界面**：按操作系统分流进入「我的作品」书架、写作与游玩双态工作区以及全屏 AI 助手。
+  - **主题视觉**：暖纸亮色（Paper Light）与深炭暗色（Charcoal Dark）无边框平面书页主题。
+  - **自动保存设置**：设置页边改边自动保存，支持单行模型下拉刷新与思考档位切换。
+  - **文案治理门禁**：`lib/l10n/copy-glossary.json` 与 `test/copy_governance_test.dart` 守卫术语、标点、单点标题与 `YggIcons` 线性图标覆盖。
+- **四端应用图标**：`node client/scripts/generate-app-icons.mjs` 以确定性数学矢量生成 `M2-C`「纯平暖纸·书页生树」13 份系统启动图标（macOS 7 档 PNG，Windows 多分辨率 `.ico`，Android 5 档 `mipmap`）。
 
-在仓库根目录：
+## 构建资产准备
+
+在仓库根目录执行：
 
 ```sh
 npm ci
 node client/scripts/prepare-engine.mjs
+node client/scripts/prepare-skills.mjs
 ```
 
-Rust 检查与测试（`client/rust/`）：
+如需在更新锁定提交后重新生成内置技能锁文件与离线包，或重新生成四端应用图标：
+
+```sh
+node client/scripts/prepare-skills.mjs --refresh
+node client/scripts/generate-app-icons.mjs
+```
+
+## Rust 本地检查
+
+在 `client/rust/` 目录执行：
 
 ```sh
 cargo fmt --check
 cargo clippy --all-targets -- -D warnings
+cargo tree -i openssl-sys
 cargo test
 ```
 
-Flutter 检查与测试（`client/`）：
+其中 `cargo tree -i openssl-sys` 须返回空匹配，确保保持纯 `rustls` 依赖。如需运行 Release 模式的 Dart FFI 冒烟测试，先在 `client/rust/` 执行 `cargo build --release`。
+
+## Flutter 本地检查
+
+在 `client/` 目录执行：
 
 ```sh
 flutter pub get
 flutter gen-l10n
 flutter analyze
-flutter test
+flutter test -r expanded
+YGG_FFI_RELEASE=1 flutter test test/ffi_smoke_test.dart -r expanded
 ```
+
+其中 `flutter test` 包含 `copy_governance_test.dart` 文案治理门禁；`YGG_FFI_RELEASE=1 flutter test test/ffi_smoke_test.dart` 针对 Release 动态库实测 Dart 到 Rust 的 FFI 调用与内置 `yggdrasill-skills v0.2.1` 目录读取。
