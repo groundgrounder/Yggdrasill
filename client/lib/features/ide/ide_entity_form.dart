@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../../models/ide_models.dart';
+import '../../theme/ygg_icons.dart';
 import '../../theme/ygg_tokens.dart';
 import '../../theme/ygg_widgets.dart';
 
@@ -115,7 +116,7 @@ class _IdeEntityFormViewState extends State<IdeEntityFormView> {
                       onChanged: (v) => setLocal(() => query = v),
                       decoration: InputDecoration(
                         isDense: true,
-                        prefixIcon: const Icon(Icons.search_rounded, size: 17),
+                        prefixIcon: const Icon(YggIcons.search, size: 17),
                         hintText: l10n.ideExplorerFilterHint,
                         border: const OutlineInputBorder(),
                       ),
@@ -182,7 +183,7 @@ class _IdeEntityFormViewState extends State<IdeEntityFormView> {
                 Row(
                   children: <Widget>[
                     Icon(
-                      Icons.warning_amber_rounded,
+                      YggIcons.warning,
                       color: tokens.semanticError,
                       size: 20,
                     ),
@@ -208,7 +209,7 @@ class _IdeEntityFormViewState extends State<IdeEntityFormView> {
                 FilledButton.icon(
                   key: const Key('ide-form-back-to-yaml'),
                   onPressed: widget.onBackToYaml,
-                  icon: const Icon(Icons.code_rounded, size: 16),
+                  icon: const Icon(YggIcons.fileCode, size: 16),
                   label: Text(l10n.ideFormBackToYaml),
                 ),
               ],
@@ -237,7 +238,7 @@ class _IdeEntityFormViewState extends State<IdeEntityFormView> {
               Row(
                 children: <Widget>[
                   YggPill(
-                    icon: Icons.view_agenda_outlined,
+                    icon: YggIcons.layoutList,
                     label: form.kindLabel,
                     foreground: tokens.inkSecondary,
                     background: tokens.surfaceSubtle,
@@ -269,7 +270,7 @@ class _IdeEntityFormViewState extends State<IdeEntityFormView> {
                   child: Row(
                     children: <Widget>[
                       Icon(
-                        Icons.shield_outlined,
+                        YggIcons.faction,
                         size: 16,
                         color: tokens.semanticWarning,
                       ),
@@ -460,7 +461,7 @@ class _IdeEntityFormViewState extends State<IdeEntityFormView> {
                     final picked = await _pickSymbol(context, field.refType);
                     if (picked != null) addItem(picked);
                   },
-                  icon: const Icon(Icons.search_rounded, size: 15),
+                  icon: const Icon(YggIcons.search, size: 15),
                   label: Text(l10n.ideFormPickRef),
                 ),
               ],
@@ -542,7 +543,7 @@ class _IdeEntityFormViewState extends State<IdeEntityFormView> {
                 _emitUpdate();
               }
             },
-            icon: const Icon(Icons.search_rounded, size: 15),
+            icon: const Icon(YggIcons.search, size: 15),
             label: Text(l10n.ideFormPickRef),
           ),
         ],

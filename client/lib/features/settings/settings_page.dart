@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 
 import '../../bridge/ygg_bridge.dart';
 import '../../l10n/app_localizations.dart';
-import '../../theme/ygg_brand_mark.dart';
 import '../../theme/ygg_controls.dart';
 import '../../theme/ygg_icons.dart';
 import '../../theme/ygg_tokens.dart';
@@ -322,9 +321,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 onPressed: () =>
                     setState(() => _obscurePrimaryKey = !_obscurePrimaryKey),
                 icon: Icon(
-                  _obscurePrimaryKey
-                      ? Icons.visibility_outlined
-                      : Icons.visibility_off_outlined,
+                  _obscurePrimaryKey ? YggIcons.preview : YggIcons.eyeOff,
                   size: 18,
                 ),
               ),
@@ -453,9 +450,7 @@ class _SettingsPageState extends State<SettingsPage> {
                     onPressed: () =>
                         setState(() => _obscureKeeperKey = !_obscureKeeperKey),
                     icon: Icon(
-                      _obscureKeeperKey
-                          ? Icons.visibility_outlined
-                          : Icons.visibility_off_outlined,
+                      _obscureKeeperKey ? YggIcons.preview : YggIcons.eyeOff,
                       size: 18,
                     ),
                   ),
@@ -681,39 +676,14 @@ class _SettingsPageState extends State<SettingsPage> {
             style: Theme.of(context).textTheme.titleMedium,
           ),
           const SizedBox(height: YggSpacing.md),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              const YggBrandMark(
-                key: Key('settings-about-brand-mark'),
-                size: 44,
-                borderRadius: 11,
-              ),
-              const SizedBox(width: YggSpacing.md),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    Text(
-                      l10n.appTitle,
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      l10n.aboutTagline,
-                      style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                        color: tokens.inkSecondary,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      l10n.aboutLicenseNotice,
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
-                  ],
-                ),
-              ),
-            ],
+          Text(
+            l10n.appTitle,
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+          const SizedBox(height: 6),
+          Text(
+            l10n.aboutLicenseNotice,
+            style: Theme.of(context).textTheme.bodySmall,
           ),
         ],
       ),

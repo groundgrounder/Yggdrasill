@@ -5,9 +5,10 @@ import 'package:flutter/services.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../../models/ide_models.dart';
+import '../../theme/ygg_icons.dart';
 import '../../theme/ygg_tokens.dart';
 
-/// 定制「温润编辑部」Yggdrasill YAML 语法高亮 TextEditingController（纯 Dart 零 WebView）。
+/// Yggdrasill YAML 语法高亮 TextEditingController（纯 Dart 零 WebView）。
 class YggYamlTextController extends TextEditingController {
   YggYamlTextController({
     super.text,
@@ -757,10 +758,8 @@ class _IdeYamlEditorState extends State<IdeYamlEditor> {
                                                 },
                                                 child: Icon(
                                                   isFolded
-                                                      ? Icons
-                                                            .keyboard_arrow_right_rounded
-                                                      : Icons
-                                                            .keyboard_arrow_down_rounded,
+                                                      ? YggIcons.chevronRight
+                                                      : YggIcons.chevronDown,
                                                   size: 13,
                                                   color: tokens.inkTertiary,
                                                 ),
@@ -845,7 +844,7 @@ class _IdeYamlEditorState extends State<IdeYamlEditor> {
                   child: Row(
                     children: <Widget>[
                       Text(
-                        'Ln $_cursorLine · ${lines.length}L',
+                        l10n.ideYamlStatusLine(_cursorLine, lines.length),
                         style: Theme.of(context).textTheme.labelSmall?.copyWith(
                           fontFamily: 'Menlo',
                           fontFamilyFallback: kYggMonoFontFallback,
@@ -886,8 +885,8 @@ class _IdeYamlEditorState extends State<IdeYamlEditor> {
                             children: <Widget>[
                               Icon(
                                 activeLineDiags.first.severity == 'error'
-                                    ? Icons.error_outline_rounded
-                                    : Icons.info_outline_rounded,
+                                    ? YggIcons.error
+                                    : YggIcons.info,
                                 size: 12,
                                 color: activeLineDiags.first.severity == 'error'
                                     ? tokens.semanticError
@@ -972,7 +971,7 @@ class _IdeYamlEditorState extends State<IdeYamlEditor> {
                                 onTap: () =>
                                     setState(() => _showCompletion = false),
                                 child: Icon(
-                                  Icons.close_rounded,
+                                  YggIcons.close,
                                   size: 14,
                                   color: tokens.inkTertiary,
                                 ),

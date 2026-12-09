@@ -143,31 +143,21 @@ class _GrowthInboxSheetState extends State<GrowthInboxSheet> {
             Row(
               children: <Widget>[
                 Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                  child: Row(
                     children: <Widget>[
-                      Row(
-                        children: <Widget>[
-                          Text(
-                            l10n.growthSheetTitle,
-                            style: Theme.of(context).textTheme.titleLarge,
-                          ),
-                          const SizedBox(width: YggSpacing.sm),
-                          YggPill(
-                            label: l10n.growthPendingCountLabel(pendingCount),
-                            foreground: pendingCount > 0
-                                ? tokens.semanticWarning
-                                : tokens.inkSecondary,
-                            background: pendingCount > 0
-                                ? tokens.semanticWarningSoft
-                                : tokens.surfaceSubtle,
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 2),
                       Text(
-                        l10n.growthSheetSubtitle,
-                        style: Theme.of(context).textTheme.bodySmall,
+                        l10n.growthSheetTitle,
+                        style: Theme.of(context).textTheme.titleLarge,
+                      ),
+                      const SizedBox(width: YggSpacing.sm),
+                      YggPill(
+                        label: l10n.growthPendingCountLabel(pendingCount),
+                        foreground: pendingCount > 0
+                            ? tokens.semanticWarning
+                            : tokens.inkSecondary,
+                        background: pendingCount > 0
+                            ? tokens.semanticWarningSoft
+                            : tokens.surfaceSubtle,
                       ),
                     ],
                   ),

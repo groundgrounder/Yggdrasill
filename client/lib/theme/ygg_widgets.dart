@@ -140,18 +140,18 @@ class YggResponsiveCardHeader extends StatelessWidget {
   }
 }
 
-/// 精致书脊质感封面：有自定义封面文件时优先展示图片，否则按书名稳定映射克制编辑部书脊样式。
+/// 书脊质感封面：有自定义封面文件时优先展示图片，否则按书名稳定映射中性书脊样式。
 class YggBookSpineCover extends StatelessWidget {
   const YggBookSpineCover({
     super.key,
     required this.title,
-    required this.sourceLabel,
+    this.sourceLabel,
     this.coverAbsPath,
     this.height = 136,
   });
 
   final String title;
-  final String sourceLabel;
+  final String? sourceLabel;
   final String? coverAbsPath;
   final double height;
 
@@ -225,17 +225,21 @@ class YggBookSpineCover extends StatelessWidget {
               padding: const EdgeInsets.all(YggSpacing.md - 2),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                mainAxisAlignment:
+                    sourceLabel != null && sourceLabel!.isNotEmpty
+                    ? MainAxisAlignment.spaceBetween
+                    : MainAxisAlignment.end,
                 children: <Widget>[
-                  Text(
-                    sourceLabel,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                      color: tokens.inkSecondary,
-                      letterSpacing: 0.6,
+                  if (sourceLabel != null && sourceLabel!.isNotEmpty)
+                    Text(
+                      sourceLabel!,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                        color: tokens.inkSecondary,
+                        letterSpacing: 0.6,
+                      ),
                     ),
-                  ),
                   Text(
                     title,
                     maxLines: 2,
@@ -245,6 +249,7 @@ class YggBookSpineCover extends StatelessWidget {
                       height: 1.35,
                     ),
                   ),
+                  const SizedBox(height: YggSpacing.sm + 2),
                   Container(
                     height: 1,
                     width: 44,

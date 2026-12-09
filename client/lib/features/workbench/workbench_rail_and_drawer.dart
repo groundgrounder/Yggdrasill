@@ -238,19 +238,9 @@ class WorkbenchWorldDrawer extends StatelessWidget {
               ),
             ],
           ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
-            child: Text(
-              l10n.wbDrawerWorldLead,
-              style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                color: tokens.inkTertiary,
-                height: 1.4,
-              ),
-            ),
-          ),
           Expanded(
             child: ListView(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
               children: IdeVisualTab.values.map((tab) {
                 final selected = activeVisualTab == tab;
                 return Padding(

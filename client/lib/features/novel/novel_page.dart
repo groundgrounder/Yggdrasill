@@ -1139,13 +1139,13 @@ class _NovelPageState extends State<NovelPage> {
                   FilledButton.icon(
                     key: const Key('novel-create-first-chapter-button'),
                     onPressed: () => _promptCreateChapter('main'),
-                    icon: const Icon(Icons.add_rounded, size: 18),
+                    icon: const Icon(YggIcons.plus, size: 17),
                     label: Text(l10n.novelCreateFirstChapter),
                   ),
                   OutlinedButton.icon(
                     key: const Key('novel-empty-adapt-button'),
                     onPressed: _openPlayAdaptDialog,
-                    icon: const Icon(Icons.auto_stories_outlined, size: 17),
+                    icon: const Icon(YggIcons.bookOpen, size: 16),
                     label: Text(l10n.novelDrawerAdaptFromPlay),
                   ),
                 ],
@@ -1234,7 +1234,7 @@ class _NovelPageState extends State<NovelPage> {
                 ),
               ),
               const SizedBox(width: 6),
-              if (widget.embeddedInIde) ...<Widget>[
+              if (widget.embeddedInIde)
                 YggSegmentedControl<bool>(
                   key: const Key('ide-novel-toggle-preview-btn'),
                   compact: true,
@@ -1253,17 +1253,8 @@ class _NovelPageState extends State<NovelPage> {
                       label: l10n.novelModePreview,
                     ),
                   ],
-                ),
-                const SizedBox(width: 4),
-                YggChromeIconButton(
-                  key: const Key('ide-novel-export-btn'),
-                  tooltip: l10n.ideNovelExportShort,
-                  size: 26,
-                  iconSize: 14.5,
-                  onPressed: _openExportDialog,
-                  icon: YggIcons.exportFile,
-                ),
-              ] else
+                )
+              else
                 InkWell(
                   borderRadius: BorderRadius.circular(YggRadii.sm),
                   onTap: _openAnchorSheet,
@@ -1530,7 +1521,7 @@ class _NovelPageState extends State<NovelPage> {
                       FilledButton.icon(
                         key: const Key('novel-accept-draft-button'),
                         onPressed: _acceptStreamingDraft,
-                        icon: const Icon(Icons.add_task_rounded, size: 16),
+                        icon: const Icon(YggIcons.check, size: 16),
                         label: Text(l10n.novelStreamingAccept),
                       ),
                     ],

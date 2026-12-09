@@ -3,9 +3,10 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
-/// UI 文案治理自动化门禁（遵循 `ui-copy-guidelines` 与 `D-2026-12-09-02`）：
+/// UI 文案治理与视觉卫生自动化门禁（遵循 `copy-standards`、`ui-copy-guidelines` 与 `D-2026-12-09-04`）：
 /// 直接消费 `lib/l10n/copy-glossary.json`、`lib/l10n/app_zh.arb` 与生产源码，
-/// 机械校验词典禁词、诊断域隔离、单点聚焦、标点/单位/方位词、零死 key 与零硬编码中文。
+/// 机械校验词典禁词、诊断域隔离、单点聚焦与禁 `·` 拼盘、标点/括号/中英空格、
+/// 零死 key、零硬编码中文、零应用内 `YggBrandMark` 与零残余 Material `Icons.*`。
 void main() {
   final glossaryFile = File('lib/l10n/copy-glossary.json');
   final arbFile = File('lib/l10n/app_zh.arb');
@@ -15,9 +16,14 @@ void main() {
   late Map<String, String> entries;
 
   setUpAll(() {
-    expect(glossaryFile.existsSync(), isTrue, reason: '缺少 lib/l10n/copy-glossary.json');
+    expect(
+      glossaryFile.existsSync(),
+      isTrue,
+      reason: '缺少 lib/l10n/copy-glossary.json',
+    );
     expect(arbFile.existsSync(), isTrue, reason: '缺少 lib/l10n/app_zh.arb');
-    glossary = jsonDecode(glossaryFile.readAsStringSync()) as Map<String, dynamic>;
+    glossary =
+        jsonDecode(glossaryFile.readAsStringSync()) as Map<String, dynamic>;
     arbRaw = jsonDecode(arbFile.readAsStringSync()) as Map<String, dynamic>;
     entries = <String, String>{
       for (final e in arbRaw.entries)
@@ -41,6 +47,9 @@ void main() {
   String stripPlaceholders(String value) =>
       value.replaceAll(RegExp(r'\{[A-Za-z0-9_]+\}'), '');
 
+  bool hasPlaceholder(String value) =>
+      RegExp(r'\{[A-Za-z0-9_]+\}').hasMatch(value);
+
   bool isDiagnosticKey(String key, List<String> prefixes) =>
       prefixes.any((p) => key.startsWith(p));
 
@@ -55,7 +64,7 @@ void main() {
     return plain.runes.length <= 16;
   }
 
-  group('UI Copy Governance Gate (copy-glossary.json)', () {
+  group('UI Copy Governance & Visual Hygiene Gate (copy-glossary.json)', () {
     test('1. 词典规范与禁词检查（含诊断域严格隔离与带理由白名单）', () {
       final preferred = (glossary['preferred'] as Map<String, dynamic>).map(
         (k, v) => MapEntry<String, List<String>>(
@@ -66,9 +75,10 @@ void main() {
       final forbidden = (glossary['forbidden'] as List<dynamic>)
           .map((e) => e.toString())
           .toList();
-      final diagPrefixes = (glossary['diagnostic_scope_prefixes'] as List<dynamic>)
-          .map((e) => e.toString())
-          .toList();
+      final diagPrefixes =
+          (glossary['diagnostic_scope_prefixes'] as List<dynamic>)
+              .map((e) => e.toString())
+              .toList();
       final diagTerms = (glossary['diagnostic_terms'] as List<dynamic>)
           .map((e) => e.toString())
           .toList();
@@ -77,7 +87,6 @@ void main() {
                   const <String, dynamic>{})
               .map((k, v) => MapEntry<String, String>(k, v.toString()));
 
-      // 验证每条 allowlist 均有非空理由
       for (final allow in keyAllowlists.entries) {
         expect(
           allow.value.trim().isNotEmpty,
@@ -91,7 +100,6 @@ void main() {
         final key = entry.key;
         final val = entry.value;
         final allowlisted = keyAllowlists.containsKey(key);
-
         final visibleVal = stripPlaceholders(val);
 
         if (!allowlisted) {
@@ -127,7 +135,7 @@ void main() {
       );
     });
 
-    test('2. 单点聚焦标签检查（0 处违规「A 与 B / A 和 B / A 及 B / A / B」并列短标签与菜单手写快捷键）', () {
+    test('2. 单点聚焦、单名品牌、禁 `·` 双概念拼盘与禁原生菜单手写快捷键', () {
       final patterns =
           (glossary['single_point_label_patterns'] as List<dynamic>)
               .map((e) => e.toString())
@@ -149,6 +157,13 @@ void main() {
         );
       }
 
+      // 应用名称统一单点只叫 Yggdrasill，严禁中英双写
+      expect(
+        entries['appTitle'],
+        equals('Yggdrasill'),
+        reason: 'appTitle 必须严格为单名 Yggdrasill',
+      );
+
       final violations = <String>[];
       final shortcutInMenu = RegExp(r'[（(]\s*(⌘|Ctrl\+|Alt\+|Shift\+)');
 
@@ -158,6 +173,11 @@ void main() {
 
         if (key.startsWith('menu') && shortcutInMenu.hasMatch(val)) {
           violations.add('$key: 原生菜单文案不得手写括号快捷键 -> $val');
+        }
+
+        // 禁止在非含占位符统计拼接词条中使用 `·` 双概念短标题/标语拼盘
+        if (val.contains('·') && !hasPlaceholder(val)) {
+          violations.add('$key: 禁止在静态标题/标签/标语中使用 `·` 拼盘 -> $val');
         }
 
         if (allowlist.containsKey(key)) continue;
@@ -174,11 +194,11 @@ void main() {
       expect(
         violations,
         isEmpty,
-        reason: '发现 ${violations.length} 处单点聚焦违规：\n${violations.join('\n')}',
+        reason: '发现 ${violations.length} 处单点聚焦/拼盘违规：\n${violations.join('\n')}',
       );
     });
 
-    test('3. 标点、单位与过时方位词检查（0 弯引号/……/.../KiB/MiB/磅/短语尾句号/方位词）', () {
+    test('3. 标点、括号、中英空格、句末标点、单位与过时方位词检查', () {
       final forbiddenDirs = (glossary['forbidden_directions'] as List<dynamic>)
           .map((e) => e.toString())
           .toList();
@@ -189,6 +209,22 @@ void main() {
 
       final violations = <String>[];
       final badUnits = RegExp(r'\b(KiB|MiB)\b|磅');
+      final hasCjk = RegExp(r'[\u4e00-\u9fff]');
+      final nestedColon = RegExp(r'：[^。\n]*：');
+      final nestedCnParen = RegExp(r'（[^）\n]*（');
+      final nestedEnParen = RegExp(r'\([^)\n]*\(');
+      final cjkBeforeAscii = RegExp(r'[\u4e00-\u9fff][A-Za-z0-9]');
+      final asciiBeforeCjk = RegExp(r'[A-Za-z0-9][\u4e00-\u9fff]');
+      final eraDateLiteral = RegExp(r'[\u4e00-\u9fff]{1,3}\d{3,4}年\d{2}月\d{2}日');
+      final sentenceKeySuffixes = <String>[
+        'Body',
+        'Lead',
+        'Desc',
+        'Notice',
+        'NoDiff',
+        'Prompt',
+        'Subtitle',
+      ];
 
       for (final entry in entries.entries) {
         final key = entry.key;
@@ -198,8 +234,20 @@ void main() {
         if (val.contains('“') || val.contains('”')) {
           violations.add('$key: 禁止使用弯引号 “”，应统一为「」 -> $val');
         }
+        if (val.contains('！')) {
+          violations.add('$key: 禁止使用感叹号 ！ -> $val');
+        }
         if (val.contains('……') || val.contains('...')) {
           violations.add('$key: 禁止使用 …… 或 ...，应统一为单字符 … -> $val');
+        }
+        if (nestedColon.hasMatch(val)) {
+          violations.add('$key: 禁止冒号套冒号 -> $val');
+        }
+        if (nestedCnParen.hasMatch(val) || nestedEnParen.hasMatch(val)) {
+          violations.add('$key: 禁止括号套括号 -> $val');
+        }
+        if (hasCjk.hasMatch(val) && (val.contains('(') || val.contains(')'))) {
+          violations.add('$key: 中文文案禁止混用英文半角括号 ()，应使用全角（） -> $val');
         }
         if (badUnits.hasMatch(val)) {
           violations.add('$key: 命中禁用单位（KiB/MiB/磅） -> $val');
@@ -209,14 +257,38 @@ void main() {
             violations.add('$key: 命中过时方位词「$dir」 -> $val');
           }
         }
+
+        // 中英/中数间留 1 个半角空格（允许占位符、纪年日期字面量如「汉末0184年02月01日」）
+        final spacingProbe = val
+            .replaceAll(RegExp(r'\{[A-Za-z0-9_]+\}'), ' ')
+            .replaceAll(eraDateLiteral, ' ');
+        if (cjkBeforeAscii.hasMatch(spacingProbe) ||
+            asciiBeforeCjk.hasMatch(spacingProbe)) {
+          violations.add('$key: 中英或中数间缺少半角空格 -> $val');
+        }
+
+        // 短标签与简短空态不带尾句号；完整说明长句须带句末标点
         if (val.endsWith('。')) {
           final isShortOrLabel =
               suffixes.any((s) => key.endsWith(s)) ||
               key.startsWith('menu') ||
-              (key.contains('Empty') && plain.runes.length <= 20) ||
-              plain.runes.length <= 16;
+              (key.contains('Empty') && plain.runes.length <= 10) ||
+              (plain.runes.length <= 10 &&
+                  !sentenceKeySuffixes.any((s) => key.endsWith(s)));
           if (isShortOrLabel) {
             violations.add('$key: 短标签或简短空态不得带尾句号 -> $val');
+          }
+        } else {
+          final isLongSentenceKey =
+              (sentenceKeySuffixes.any((s) => key.endsWith(s)) ||
+                  key.endsWith('Empty')) &&
+              !key.endsWith('Subtitle') &&
+              plain.runes.length > 16;
+          if (isLongSentenceKey &&
+              !val.endsWith('。') &&
+              !val.endsWith('？') &&
+              !val.endsWith('…')) {
+            violations.add('$key: 完整长句缺少句末标点 -> $val');
           }
         }
       }
@@ -224,7 +296,7 @@ void main() {
       expect(
         violations,
         isEmpty,
-        reason: '发现 ${violations.length} 处标点/单位/方位词违规：\n${violations.join('\n')}',
+        reason: '发现 ${violations.length} 处标点/括号/空格/单位违规：\n${violations.join('\n')}',
       );
     });
 
@@ -257,10 +329,76 @@ void main() {
       );
     });
 
-    test('5. 生产 UI 源码 0 处非注释硬编码中文', () {
+    test('5. 生产源码卫生：0 硬编码中文、0 应用内 YggBrandMark、0 残余 Material Icons.*', () {
       final cjk = RegExp(r'[\u4e00-\u9fff]');
-      final hits = <String>[];
+      final materialIcons = RegExp(r'\b(?:Icons|CupertinoIcons)\s*\.');
+      final brandMark = RegExp(r'\bYggBrandMark\b|ygg_brand_mark');
 
+      expect(
+        File('lib/theme/ygg_brand_mark.dart').existsSync(),
+        isFalse,
+        reason: '应用内品牌图标文件 lib/theme/ygg_brand_mark.dart 必须已删除',
+      );
+
+      final allLibFiles = Directory('lib')
+          .listSync(recursive: true)
+          .whereType<File>()
+          .where(
+            (f) =>
+                f.path.endsWith('.dart') &&
+                !f.path.startsWith('lib/l10n/') &&
+                !f.path.startsWith('lib/bridge/generated/'),
+          )
+          .toList();
+
+      final brandHits = <String>[];
+      final materialIconHits = <String>[];
+
+      for (final file in allLibFiles) {
+        final content = file.readAsStringSync();
+        final withoutBlockComments = content.replaceAllMapped(
+          RegExp(r'/\*[\s\S]*?\*/'),
+          (m) => m.group(0)!.replaceAll(RegExp(r'[^\n]'), ''),
+        );
+        final withoutComments = withoutBlockComments.replaceAll(
+          RegExp(r'//[^\n]*'),
+          '',
+        );
+        final lines = withoutComments.split('\n');
+        for (var i = 0; i < lines.length; i++) {
+          final codeOnly = lines[i];
+          if (brandMark.hasMatch(codeOnly)) {
+            brandHits.add('${file.path}:${i + 1}: ${codeOnly.trim()}');
+          }
+        }
+        for (final match in materialIcons.allMatches(withoutComments)) {
+          final lineNo =
+              '\n'.allMatches(withoutComments.substring(0, match.start)).length +
+              1;
+          final excerpt = withoutComments
+              .substring(
+                match.start,
+                (match.end + 40).clamp(0, withoutComments.length),
+              )
+              .replaceAll(RegExp(r'\s+'), ' ')
+              .trim();
+          materialIconHits.add('${file.path}:$lineNo: $excerpt');
+        }
+      }
+
+      expect(
+        brandHits,
+        isEmpty,
+        reason: '发现 ${brandHits.length} 处应用内 YggBrandMark 引用：\n${brandHits.join('\n')}',
+      );
+      expect(
+        materialIconHits,
+        isEmpty,
+        reason:
+            '发现 ${materialIconHits.length} 处残余 Material Icons.* 引用：\n${materialIconHits.join('\n')}',
+      );
+
+      final cjkHits = <String>[];
       final uiTargets = <File>[
         for (final rootFile in <String>['lib/app.dart', 'lib/main.dart'])
           if (File(rootFile).existsSync()) File(rootFile),
@@ -279,7 +417,6 @@ void main() {
 
       for (final file in uiTargets) {
         final content = file.readAsStringSync();
-        // 剥离块注释 /* ... */ 与行注释 // ...
         final withoutBlockComments = content.replaceAll(
           RegExp(r'/\*[\s\S]*?\*/'),
           '',
@@ -288,15 +425,15 @@ void main() {
         for (var i = 0; i < lines.length; i++) {
           final codeOnly = lines[i].replaceFirst(RegExp(r'//.*$'), '');
           if (cjk.hasMatch(codeOnly)) {
-            hits.add('${file.path}:${i + 1}: ${codeOnly.trim()}');
+            cjkHits.add('${file.path}:${i + 1}: ${codeOnly.trim()}');
           }
         }
       }
 
       expect(
-        hits,
+        cjkHits,
         isEmpty,
-        reason: '发现 ${hits.length} 处生产 UI 非注释硬编码中文：\n${hits.join('\n')}',
+        reason: '发现 ${cjkHits.length} 处生产 UI 非注释硬编码中文：\n${cjkHits.join('\n')}',
       );
     });
   });

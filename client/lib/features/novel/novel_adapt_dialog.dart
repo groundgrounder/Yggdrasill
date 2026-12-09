@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../../bridge/ygg_bridge.dart';
 import '../../l10n/app_localizations.dart';
 import '../../models/novel_models.dart';
+import '../../theme/ygg_icons.dart';
 import '../../theme/ygg_tokens.dart';
 import '../../theme/ygg_widgets.dart';
 
@@ -272,7 +273,9 @@ class _NovelPlayAdaptDialogState extends State<NovelPlayAdaptDialog> {
                         DropdownMenuItem<String>(
                           value: s.saveId,
                           child: Text(
-                            '${s.name} (${l10n.libraryFloorCount(s.currentFloor)})',
+                            s.currentFloor > 0
+                                ? '${s.name}（${l10n.libraryFloorCount(s.currentFloor)}）'
+                                : s.name,
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),
@@ -342,7 +345,7 @@ class _NovelPlayAdaptDialogState extends State<NovelPlayAdaptDialog> {
                             color: tokens.accentPrimary,
                           ),
                         )
-                      : const Icon(Icons.view_agenda_outlined, size: 16),
+                      : const Icon(YggIcons.layoutList, size: 16),
                   label: Text(l10n.novelAdaptPreviewPlanAction),
                 ),
                 if (_plan != null) ...<Widget>[

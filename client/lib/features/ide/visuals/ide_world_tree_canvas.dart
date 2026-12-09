@@ -903,6 +903,7 @@ class _IdeWorldTreeCanvasState extends State<IdeWorldTreeCanvas> {
     IdeWorldTreeNode node,
   ) {
     return ListView(
+      key: const Key('ide-tree-detail-panel'),
       padding: const EdgeInsets.all(14),
       children: <Widget>[
         Row(
@@ -919,15 +920,17 @@ class _IdeWorldTreeCanvasState extends State<IdeWorldTreeCanvas> {
                       fontWeight: FontWeight.w700,
                     ),
                   ),
-                  const SizedBox(height: 3),
-                  Text(
-                    node.id,
-                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                      color: tokens.inkTertiary,
-                      fontFamily: 'Menlo',
-                      fontFamilyFallback: kYggMonoFontFallback,
+                  if (node.id != node.title) ...<Widget>[
+                    const SizedBox(height: 3),
+                    Text(
+                      node.id,
+                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                        color: tokens.inkTertiary,
+                        fontFamily: 'Menlo',
+                        fontFamilyFallback: kYggMonoFontFallback,
+                      ),
                     ),
-                  ),
+                  ],
                 ],
               ),
             ),

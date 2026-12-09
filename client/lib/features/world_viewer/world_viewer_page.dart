@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../bridge/ygg_bridge.dart';
 import '../../l10n/app_localizations.dart';
 import '../../models/play_models.dart';
+import '../../theme/ygg_icons.dart';
 import '../../theme/ygg_tokens.dart';
 import '../../theme/ygg_widgets.dart';
 
@@ -139,7 +140,7 @@ class _WorldViewerPageState extends State<WorldViewerPage> {
               key: const Key('viewer-reset-zoom-button'),
               tooltip: l10n.viewerResetZoom,
               onPressed: _resetZoom,
-              icon: const Icon(Icons.center_focus_strong_outlined, size: 20),
+              icon: const Icon(YggIcons.fitAll, size: 18),
             ),
         ],
       ),
@@ -157,17 +158,17 @@ class _WorldViewerPageState extends State<WorldViewerPage> {
               segments: <ButtonSegment<int>>[
                 ButtonSegment<int>(
                   value: 0,
-                  icon: const Icon(Icons.account_tree_outlined, size: 16),
+                  icon: const Icon(YggIcons.worldTree, size: 16),
                   label: Text(l10n.viewerTabTree),
                 ),
                 ButtonSegment<int>(
                   value: 1,
-                  icon: const Icon(Icons.people_outline_rounded, size: 16),
+                  icon: const Icon(YggIcons.characters, size: 16),
                   label: Text(l10n.viewerTabCharacters),
                 ),
                 ButtonSegment<int>(
                   value: 2,
-                  icon: const Icon(Icons.public_outlined, size: 16),
+                  icon: const Icon(YggIcons.world, size: 16),
                   label: Text(l10n.viewerTabWorld),
                 ),
               ],
@@ -421,7 +422,7 @@ class _WorldViewerPageState extends State<WorldViewerPage> {
                       ),
                       IconButton(
                         onPressed: () => Navigator.of(ctx).pop(),
-                        icon: const Icon(Icons.close_rounded),
+                        icon: const Icon(YggIcons.close, size: 18),
                       ),
                     ],
                   ),
@@ -486,7 +487,7 @@ class _WorldViewerPageState extends State<WorldViewerPage> {
             setState(() => _searchQuery = v.trim().toLowerCase()),
         decoration: InputDecoration(
           hintText: l10n.viewerSearchHint,
-          prefixIcon: const Icon(Icons.search_rounded, size: 18),
+          prefixIcon: const Icon(YggIcons.search, size: 17),
           suffixIcon: _searchQuery.isEmpty
               ? null
               : IconButton(
@@ -494,7 +495,7 @@ class _WorldViewerPageState extends State<WorldViewerPage> {
                     _searchCtrl.clear();
                     setState(() => _searchQuery = '');
                   },
-                  icon: const Icon(Icons.clear_rounded, size: 16),
+                  icon: const Icon(YggIcons.close, size: 16),
                 ),
           isDense: true,
           border: const OutlineInputBorder(),

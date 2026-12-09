@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../../bridge/ygg_bridge.dart';
 import '../../l10n/app_localizations.dart';
 import '../../models/novel_models.dart';
+import '../../theme/ygg_icons.dart';
 import '../../theme/ygg_tokens.dart';
 import '../../theme/ygg_widgets.dart';
 
@@ -184,7 +185,7 @@ class _NovelConsistencySheetState extends State<NovelConsistencySheet> {
               child: Row(
                 children: <Widget>[
                   Icon(
-                    Icons.fact_check_outlined,
+                    YggIcons.listChecks,
                     size: 20,
                     color: tokens.inkPrimary,
                   ),
@@ -209,7 +210,7 @@ class _NovelConsistencySheetState extends State<NovelConsistencySheet> {
                   ),
                   IconButton(
                     onPressed: () => Navigator.of(context).pop(),
-                    icon: const Icon(Icons.close_rounded),
+                    icon: const Icon(YggIcons.close, size: 18),
                   ),
                 ],
               ),
@@ -235,7 +236,7 @@ class _NovelConsistencySheetState extends State<NovelConsistencySheet> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: <Widget>[
                             Icon(
-                              Icons.verified_outlined,
+                              YggIcons.success,
                               size: 20,
                               color: tokens.inkPrimary,
                             ),
@@ -292,10 +293,7 @@ class _NovelConsistencySheetState extends State<NovelConsistencySheet> {
                                     color: tokens.accentPrimary,
                                   ),
                                 )
-                              : const Icon(
-                                  Icons.psychology_alt_outlined,
-                                  size: 16,
-                                ),
+                              : const Icon(YggIcons.sparkles, size: 16),
                           label: Text(
                             _runningDeep
                                 ? l10n.novelCheckDeepRunning

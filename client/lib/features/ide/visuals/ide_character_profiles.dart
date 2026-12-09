@@ -406,7 +406,7 @@ class _IdeCharacterProfilesViewState extends State<IdeCharacterProfilesView> {
                       key: const Key('ide-char-open-group-source-btn'),
                       onPressed: () =>
                           widget.onOpenSource(group.file, group.line),
-                      icon: const Icon(Icons.code_rounded, size: 15),
+                      icon: const Icon(YggIcons.fileCode, size: 15),
                       label: Text(l10n.ideVisOpenSource),
                     ),
                 ],
@@ -524,7 +524,7 @@ class _IdeCharacterProfilesViewState extends State<IdeCharacterProfilesView> {
                         ),
                         onPressed: () =>
                             widget.onOpenSource(group.groupBasicInfoFile, 1),
-                        icon: const Icon(Icons.code_rounded, size: 13),
+                        icon: const Icon(YggIcons.fileCode, size: 13),
                         label: Text(
                           l10n.ideVisOpenSource,
                           style: const TextStyle(fontSize: 11),
@@ -569,7 +569,7 @@ class _IdeCharacterProfilesViewState extends State<IdeCharacterProfilesView> {
         // 分期时间轴标题
         const SizedBox(height: 18),
         Text(
-          '${l10n.ideVisCharTimelineTitle} (${visibleProfiles.length})',
+          '${l10n.ideVisCharTimelineTitle}（${visibleProfiles.length}）',
           style: Theme.of(context).textTheme.titleSmall?.copyWith(
             color: tokens.inkPrimary,
             fontWeight: FontWeight.w700,
@@ -684,7 +684,7 @@ class _IdeCharacterProfilesViewState extends State<IdeCharacterProfilesView> {
                           ),
                           onPressed: () =>
                               widget.onOpenSource(period.file, period.line),
-                          icon: const Icon(Icons.code_rounded, size: 13.5),
+                          icon: const Icon(YggIcons.fileCode, size: 13.5),
                           label: Text(
                             l10n.ideVisOpenSource,
                             style: const TextStyle(fontSize: 11.5),

@@ -6,7 +6,6 @@ import 'package:flutter/services.dart';
 
 import '../../bridge/ygg_bridge.dart';
 import '../../l10n/app_localizations.dart';
-import '../../theme/ygg_brand_mark.dart';
 import '../../theme/ygg_icons.dart';
 import '../../theme/ygg_tokens.dart';
 import '../../theme/ygg_widgets.dart';
@@ -14,9 +13,9 @@ import '../../utils/filename_utils.dart';
 import '../novel/world_workspace_page.dart';
 import '../settings/settings_page.dart';
 
-/// 移动端首页 · 世界书架（纯游玩 ⇄ 写作双态入口，零 IDE / 零终端暴露）：
-/// - 启动自动装入随包体验世界《三国演义》；
-/// - 支持「一句开世界（零预设热生长）」、「导入世界（.png / .json / .zip）」、导出成品卡/世界包、删除与主题切换。
+/// 移动端首页 · 我的作品（游玩 ⇄ 写作双态入口，不暴露桌面多窗格与终端）：
+/// - 启动自动装入示例作品《三国演义》；
+/// - 支持新建作品（快速开局）、导入（.png / .json / .zip）、导出、删除与主题切换。
 class LibraryPage extends StatefulWidget {
   const LibraryPage({
     super.key,
@@ -283,19 +282,6 @@ class _LibraryPageState extends State<LibraryPage> {
     await _reloadWorlds();
   }
 
-  String _sourceLabel(AppLocalizations l10n, String sourceType) {
-    switch (sourceType) {
-      case 'bundled':
-        return l10n.librarySourceBundled;
-      case 'imported_card':
-        return l10n.librarySourceCard;
-      case 'imported_zip':
-        return l10n.librarySourceZip;
-      default:
-        return l10n.librarySourceSandbox;
-    }
-  }
-
   String? _coverPathFor(WorldMeta world) {
     if (world.coverPath == null || world.coverPath!.isEmpty) return null;
     final p =
@@ -317,34 +303,10 @@ class _LibraryPageState extends State<LibraryPage> {
       appBar: AppBar(
         toolbarHeight: 64,
         titleSpacing: isCompact ? YggSpacing.md : YggSpacing.lg,
-        title: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            const YggBrandMark(
-              key: Key('library-brand-mark'),
-              size: 30,
-              borderRadius: 8,
-            ),
-            const SizedBox(width: YggSpacing.sm + 2),
-            Flexible(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: <Widget>[
-                  Text(
-                    l10n.libraryTitle,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.titleLarge,
-                  ),
-                  Text(
-                    l10n.appTitle,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.labelSmall,
-                  ),
-                ],
-              ),
-            ),
-          ],
+        title: Text(
+          l10n.libraryTitle,
+          overflow: TextOverflow.ellipsis,
+          style: Theme.of(context).textTheme.titleLarge,
         ),
         actions: <Widget>[
           IconButton(
@@ -403,35 +365,26 @@ class _LibraryPageState extends State<LibraryPage> {
                           isCompact ? YggSpacing.md : YggSpacing.lg,
                           YggSpacing.md,
                         ),
-                        child: YggCard(
-                          backgroundColor: tokens.surfaceElevated,
-                          child: YggResponsiveCardHeader(
-                            title: Text(
-                              l10n.librarySubtitle,
-                              style: Theme.of(context).textTheme.titleMedium,
+                        child: Wrap(
+                          spacing: YggSpacing.sm,
+                          runSpacing: YggSpacing.sm,
+                          children: <Widget>[
+                            FilledButton.icon(
+                              key: const Key('library-new-world-button'),
+                              onPressed: _showCreateSandboxDialog,
+                              icon: const Icon(YggIcons.plus, size: 16),
+                              label: Text(l10n.libraryActionNewWorld),
                             ),
-                            trailing: Wrap(
-                              spacing: YggSpacing.sm,
-                              runSpacing: YggSpacing.sm,
-                              children: <Widget>[
-                                FilledButton.icon(
-                                  key: const Key('library-new-world-button'),
-                                  onPressed: _showCreateSandboxDialog,
-                                  icon: const Icon(YggIcons.sparkles, size: 16),
-                                  label: Text(l10n.libraryActionNewWorld),
-                                ),
-                                OutlinedButton.icon(
-                                  key: const Key('library-import-button'),
-                                  onPressed: _importWorldFile,
-                                  icon: const Icon(
-                                    YggIcons.importFile,
-                                    size: 16,
-                                  ),
-                                  label: Text(l10n.libraryActionImport),
-                                ),
-                              ],
+                            OutlinedButton.icon(
+                              key: const Key('library-import-button'),
+                              onPressed: _importWorldFile,
+                              icon: const Icon(
+                                YggIcons.importFile,
+                                size: 16,
+                              ),
+                              label: Text(l10n.libraryActionImport),
                             ),
-                          ),
+                          ],
                         ),
                       ),
                     ),
@@ -511,10 +464,6 @@ class _LibraryPageState extends State<LibraryPage> {
                                             width: itemWidth,
                                             child: _WorldShelfCard(
                                               world: world,
-                                              sourceLabel: _sourceLabel(
-                                                l10n,
-                                                world.sourceType,
-                                              ),
                                               coverAbsPath: _coverPathFor(world),
                                               compactCard: itemWidth < 220,
                                               onTap: () => _openWorld(world),
@@ -550,7 +499,7 @@ class _LibraryPageState extends State<LibraryPage> {
   }
 }
 
-/// 一句开世界（热生长）通用弹窗：供移动端书架与桌面欢迎页共享。
+/// 快速开局新建作品弹窗：供移动端首页使用。
 class CreateSandboxWorldDialog extends StatefulWidget {
   const CreateSandboxWorldDialog({
     super.key,
@@ -626,11 +575,6 @@ class _CreateSandboxWorldDialogState extends State<CreateSandboxWorldDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
-              Text(
-                l10n.libraryNewDialogSubtitle,
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
-              const SizedBox(height: YggSpacing.md),
               TextField(
                 key: const Key('new-world-title-field'),
                 controller: _titleCtrl,
@@ -703,7 +647,6 @@ class _CreateSandboxWorldDialogState extends State<CreateSandboxWorldDialog> {
 class _WorldShelfCard extends StatelessWidget {
   const _WorldShelfCard({
     required this.world,
-    required this.sourceLabel,
     required this.coverAbsPath,
     required this.onTap,
     required this.onEnterNovel,
@@ -714,7 +657,6 @@ class _WorldShelfCard extends StatelessWidget {
   });
 
   final WorldMeta world;
-  final String sourceLabel;
   final String? coverAbsPath;
   final VoidCallback onTap;
   final VoidCallback onEnterNovel;
@@ -754,7 +696,6 @@ class _WorldShelfCard extends StatelessWidget {
             children: <Widget>[
               YggBookSpineCover(
                 title: world.title,
-                sourceLabel: sourceLabel,
                 coverAbsPath: coverAbsPath,
                 height: 128,
               ),
@@ -827,41 +768,40 @@ class _WorldShelfCard extends StatelessWidget {
                   ),
                 ],
               ),
-              const SizedBox(height: YggSpacing.xs),
-              Wrap(
-                spacing: 6,
-                runSpacing: 4,
-                children: <Widget>[
-                  YggPill(
-                    label: sourceLabel,
-                    foreground: tokens.inkSecondary,
-                    background: tokens.surfaceSubtle,
-                  ),
-                  YggPill(
-                    label: l10n.libraryFloorCount(world.currentFloor),
-                    foreground: tokens.inkSecondary,
-                    background: tokens.surfaceSubtle,
-                    borderColor: tokens.borderSubtle,
-                  ),
-                  if (world.novelChapterCount > 0)
-                    YggPill(
-                      icon: YggIcons.edit,
-                      label: l10n.libraryNovelChapterBadge(
-                        world.novelChapterCount,
+              if (world.currentFloor > 0 ||
+                  world.novelChapterCount > 0 ||
+                  world.pendingGrowthCount > 0) ...<Widget>[
+                const SizedBox(height: YggSpacing.xs),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: <Widget>[
+                    if (world.currentFloor > 0)
+                      Text(
+                        l10n.libraryFloorCount(world.currentFloor),
+                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                          color: tokens.inkTertiary,
+                        ),
                       ),
-                      foreground: tokens.inkSecondary,
-                      background: tokens.surfaceSubtle,
-                    ),
-                  if (world.pendingGrowthCount > 0)
-                    YggPill(
-                      label: l10n.libraryPendingGrowthBadge(
-                        world.pendingGrowthCount,
+                    if (world.novelChapterCount > 0)
+                      Text(
+                        l10n.libraryNovelChapterBadge(world.novelChapterCount),
+                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                          color: tokens.inkTertiary,
+                        ),
                       ),
-                      foreground: tokens.semanticWarning,
-                      background: tokens.semanticWarningSoft,
-                    ),
-                ],
-              ),
+                    if (world.pendingGrowthCount > 0)
+                      YggPill(
+                        label: l10n.libraryPendingGrowthBadge(
+                          world.pendingGrowthCount,
+                        ),
+                        foreground: tokens.semanticWarning,
+                        background: tokens.semanticWarningSoft,
+                      ),
+                  ],
+                ),
+              ],
               if (footerText.isNotEmpty) ...<Widget>[
                 const SizedBox(height: YggSpacing.sm),
                 Text(

@@ -8,6 +8,7 @@ import 'package:yggdrasill_client/bridge/ygg_bridge.dart';
 import 'package:yggdrasill_client/features/novel/novel_page.dart';
 import 'package:yggdrasill_client/features/novel/world_workspace_page.dart';
 import 'package:yggdrasill_client/features/play/play_page.dart';
+import 'package:yggdrasill_client/theme/ygg_icons.dart';
 import 'package:yggdrasill_client/utils/filename_utils.dart';
 
 import 'ide_gateway_stub_mixin.dart';
@@ -1016,7 +1017,7 @@ void main() {
         await tester.tap(find.byKey(const Key('novel-run-deep-check-button')));
         await tester.pumpAndSettle();
         expect(find.textContaining('张飞心理活动略显越界'), findsOneWidget);
-        await tester.tap(find.byIcon(Icons.close_rounded));
+        await tester.tap(find.byIcon(YggIcons.close));
         await tester.pumpAndSettle();
 
         // 5. 只读世界参考面板
@@ -1025,7 +1026,7 @@ void main() {
         expect(find.byKey(const Key('novel-world-ref-sheet')), findsOneWidget);
         expect(find.text('已屏蔽 14 项未来事件'), findsOneWidget);
         expect(find.text('榜前长叹'), findsOneWidget);
-        await tester.tap(find.byIcon(Icons.close_rounded));
+        await tester.tap(find.byIcon(YggIcons.close));
         await tester.pumpAndSettle();
 
         // 6. 打开平权「故事线」目录抽屉 → 验证无主线/番外分层并新建故事线

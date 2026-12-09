@@ -10,7 +10,6 @@ import '../../bridge/ygg_bridge.dart';
 import '../../l10n/app_localizations.dart';
 import '../../models/ide_models.dart';
 import '../../models/ide_visual_models.dart';
-import '../../theme/ygg_brand_mark.dart';
 import '../../theme/ygg_controls.dart';
 import '../../theme/ygg_icons.dart';
 import '../../theme/ygg_tokens.dart';
@@ -1379,7 +1378,6 @@ class _IdeShellPageState extends State<IdeShellPage> {
 
   void _showAboutDialog() {
     final l10n = AppLocalizations.of(context)!;
-    final tokens = context.yggTokens;
     showDialog<void>(
       context: context,
       builder: (BuildContext ctx) => AlertDialog(
@@ -1388,18 +1386,9 @@ class _IdeShellPageState extends State<IdeShellPage> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
-              const YggBrandMark(size: 56, borderRadius: 14),
-              const SizedBox(height: 12),
               Text(
                 l10n.appTitle,
                 style: Theme.of(context).textTheme.titleLarge,
-              ),
-              const SizedBox(height: 4),
-              Text(
-                l10n.aboutTagline,
-                style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                  color: tokens.inkSecondary,
-                ),
               ),
               const SizedBox(height: 12),
               Text(
@@ -2243,7 +2232,11 @@ class _IdeShellPageState extends State<IdeShellPage> {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
-            const YggBrandMark(size: 16, borderRadius: 4),
+            Icon(
+              YggIcons.bookOpen,
+              size: 14,
+              color: tokens.inkSecondary,
+            ),
             const SizedBox(width: 6),
             ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 160),

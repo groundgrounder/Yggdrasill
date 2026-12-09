@@ -878,7 +878,7 @@ class _EventDiffCard extends StatelessWidget {
             TextButton.icon(
               key: Key('ide-whatif-open-${item.id}'),
               onPressed: () => onOpenSource(item.file, item.line),
-              icon: const Icon(Icons.code_rounded, size: 14),
+              icon: const Icon(YggIcons.fileCode, size: 14),
               label: Text(openLabel, style: const TextStyle(fontSize: 11.5)),
             ),
         ],

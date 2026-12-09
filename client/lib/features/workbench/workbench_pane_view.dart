@@ -730,6 +730,10 @@ class _WorkbenchLeafPaneViewState extends State<_WorkbenchLeafPaneView> {
     AppLocalizations l10n,
     YggThemeTokens tokens,
   ) {
+    final isMac = Theme.of(context).platform == TargetPlatform.macOS;
+    final shortcut = isMac
+        ? l10n.ideSearchShortcutHintMac
+        : l10n.ideSearchShortcutHint;
     return Container(
       color: tokens.surface,
       child: Center(
@@ -754,7 +758,7 @@ class _WorkbenchLeafPaneViewState extends State<_WorkbenchLeafPaneView> {
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  l10n.wbPaneEmptyHint,
+                  l10n.wbPaneEmptyHint(shortcut),
                   textAlign: TextAlign.center,
                   style: Theme.of(context).textTheme.bodySmall?.copyWith(
                     color: tokens.inkSecondary,

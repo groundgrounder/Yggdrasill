@@ -2,13 +2,12 @@ import 'package:flutter/material.dart';
 
 import '../../bridge/ygg_bridge.dart';
 import '../../l10n/app_localizations.dart';
-import '../../theme/ygg_brand_mark.dart';
 import '../../theme/ygg_icons.dart';
 import '../../theme/ygg_tokens.dart';
 import '../../theme/ygg_widgets.dart';
 
-/// 第 1 波底座自检诊断页：
-/// 呈现「温润编辑部 / 现代书卷风」明暗双主题视觉质感，并真实连通 FRB → QuickJS 内核。
+/// 引擎诊断页：
+/// 呈现暖纸亮 / 深炭暗纯墨白主题，并真实连通 FRB → QuickJS 内核。
 class BootstrapPage extends StatefulWidget {
   const BootstrapPage({
     super.key,
@@ -100,44 +99,35 @@ class _BootstrapPageState extends State<BootstrapPage> {
       appBar: AppBar(
         toolbarHeight: 64,
         titleSpacing: isCompact ? YggSpacing.md : YggSpacing.lg,
-        title: Row(
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
-            const YggBrandMark(size: 30, borderRadius: 8),
-            const SizedBox(width: YggSpacing.sm + 4),
-            Flexible(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: <Widget>[
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: <Widget>[
-                      Flexible(
-                        child: Text(
-                          l10n.appTitle,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.titleLarge,
-                        ),
-                      ),
-                      if (!isCompact) ...<Widget>[
-                        const SizedBox(width: YggSpacing.sm),
-                        _EditorialPill(
-                          label: l10n.bootstrapEditionBadge,
-                          foreground: tokens.inkSecondary,
-                          background: tokens.surfaceSubtle,
-                          borderColor: tokens.borderSubtle,
-                        ),
-                      ],
-                    ],
-                  ),
-                  Text(
-                    l10n.bootstrapSubtitle,
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                Flexible(
+                  child: Text(
+                    l10n.appTitle,
                     overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.bodySmall,
+                    style: Theme.of(context).textTheme.titleLarge,
+                  ),
+                ),
+                if (!isCompact) ...<Widget>[
+                  const SizedBox(width: YggSpacing.sm),
+                  _EditorialPill(
+                    label: l10n.bootstrapEditionBadge,
+                    foreground: tokens.inkSecondary,
+                    background: tokens.surfaceSubtle,
+                    borderColor: tokens.borderSubtle,
                   ),
                 ],
-              ),
+              ],
+            ),
+            Text(
+              l10n.bootstrapSubtitle,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.bodySmall,
             ),
           ],
         ),
@@ -268,7 +258,7 @@ class _BootstrapPageState extends State<BootstrapPage> {
           const SizedBox(height: YggSpacing.md),
           if (_engineError != null)
             _InlineNoticeBox(
-              icon: Icons.error_outline,
+              icon: YggIcons.error,
               accent: tokens.semanticError,
               title: l10n.engineStatusError,
               body: _engineError!,
@@ -387,7 +377,7 @@ class _BootstrapPageState extends State<BootstrapPage> {
                         color: Theme.of(context).colorScheme.onPrimary,
                       ),
                     )
-                  : const Icon(Icons.play_arrow_rounded, size: 18),
+                  : const Icon(YggIcons.playAction, size: 16),
               label: Text(
                 _runningSelfCheck
                     ? l10n.selfCheckRunningAction
@@ -400,7 +390,7 @@ class _BootstrapPageState extends State<BootstrapPage> {
           const SizedBox(height: YggSpacing.md),
           if (_selfCheckError != null)
             _InlineNoticeBox(
-              icon: Icons.warning_amber_rounded,
+              icon: YggIcons.warning,
               accent: tokens.semanticError,
               title: l10n.selfCheckErrorTitle,
               body: _selfCheckError!,

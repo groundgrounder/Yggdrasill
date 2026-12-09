@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../../theme/ygg_icons.dart';
 import '../../theme/ygg_tokens.dart';
 
 enum IdeDiffLineKind { equal, added, removed, empty }
@@ -199,7 +200,7 @@ IdeSideBySideDiff computeSideBySideDiff(String before, String after) {
   );
 }
 
-/// 温润编辑部双列并排 Diff 对比视图。
+/// 双列并排 Diff 对比视图。
 class IdeDiffViewer extends StatelessWidget {
   const IdeDiffViewer({
     super.key,
@@ -262,7 +263,7 @@ class IdeDiffViewer extends StatelessWidget {
             child: Row(
               children: <Widget>[
                 Icon(
-                  Icons.compare_arrows_rounded,
+                  YggIcons.diff,
                   size: 16,
                   color: tokens.inkSecondary,
                 ),

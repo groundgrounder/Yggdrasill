@@ -12,6 +12,7 @@ import 'package:yggdrasill_client/features/world_viewer/world_viewer_page.dart';
 import 'package:yggdrasill_client/models/play_models.dart';
 import 'package:yggdrasill_client/theme/ygg_icons.dart';
 import 'package:yggdrasill_client/theme/ygg_tokens.dart';
+import 'package:yggdrasill_client/theme/ygg_widgets.dart';
 
 import 'ide_gateway_stub_mixin.dart';
 
@@ -782,10 +783,16 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.byKey(const Key('library-brand-mark')), findsOneWidget);
+    expect(find.byKey(const Key('library-brand-mark')), findsNothing);
     expect(find.text('我的作品'), findsOneWidget);
     expect(find.text('三国演义·第一至三回'), findsWidgets);
-    expect(find.text('示例作品'), findsWidgets);
+    expect(find.text('示例作品'), findsNothing);
+    expect(find.text('快速开局'), findsNothing);
+    expect(find.text('角色卡'), findsNothing);
+    expect(find.text('世界包'), findsNothing);
+    expect(find.byType(YggPill), findsNothing);
+    expect(find.text('第 0 轮'), findsNothing);
+    expect(find.text('第 0 楼'), findsNothing);
 
     // 切换深炭暗色主题
     await tester.tap(find.byKey(const Key('theme-toggle-button')));
@@ -809,6 +816,52 @@ void main() {
 
     expect(gw.recordedActions, contains('create_sandbox:潮汐灯塔镇'));
     expect(find.byType(PlayPage), findsOneWidget);
+  });
+
+  testWidgets('Mobile library cards omit source pills, show plain counts, and keep pending warning pill', (
+    WidgetTester tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(412, 892));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    final gw = _InMemoryPlayGateway();
+    gw.worlds.add(
+      const WorldMeta(
+        id: 'imported-card-1',
+        title: '雾港旧事',
+        subtitle: '',
+        sourceType: 'imported_card',
+        createdAt: '2026-12-08T00:00:00Z',
+        updatedAt: '2026-12-09T00:00:00Z',
+        activeSaveId: 'main',
+        currentFloor: 3,
+        currentTime: '雾历002年03月12日',
+        currentLocation: '旧码头',
+        pendingGrowthCount: 1,
+        hasOriginCard: true,
+        novelChapterCount: 2,
+      ),
+    );
+
+    await tester.pumpWidget(
+      YggdrasillApp(
+        gateway: gw,
+        appDataDir: '/tmp/ygg-ui-lib-v6',
+        forceDesktopShell: false,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('示例作品'), findsNothing);
+    expect(find.text('快速开局'), findsNothing);
+    expect(find.text('角色卡'), findsNothing);
+    expect(find.text('世界包'), findsNothing);
+    expect(find.text('本地目录'), findsNothing);
+    expect(find.text('第 3 轮'), findsOneWidget);
+    expect(find.text('2 章'), findsOneWidget);
+    expect(find.text('1 项待审'), findsOneWidget);
+    // 仅保留 pendingGrowthCount > 0 的语义待审提醒胶囊，无多余灰胶囊
+    expect(find.byType(YggPill), findsOneWidget);
   });
 
   testWidgets('Settings supports primary model test and advanced dual-model separation', (
@@ -949,10 +1002,10 @@ void main() {
       expect(find.textContaining('不如同往村店共饮一杯'), findsOneWidget);
       expect(gw.recordedActions, contains('commit_turn:上前向二人拱手问礼'));
 
-      // 3. 打开热生长收件箱，依次执行 接受 / 轻改 / 丢弃
+      // 3. 打开设定变更面板，依次执行 接受 / 编辑 / 丢弃
       await tester.tap(find.byKey(const Key('play-growth-inbox-button')));
       await tester.pumpAndSettle();
-      expect(find.text('热生长收件箱'), findsOneWidget);
+      expect(find.text('设定变更'), findsOneWidget);
       expect(find.text('守灯人阿澄'), findsOneWidget);
       expect(find.text('灯塔石阶'), findsOneWidget);
 
@@ -988,10 +1041,10 @@ void main() {
       await tester.tap(find.byIcon(YggIcons.close));
       await tester.pumpAndSettle();
 
-      // 4. 打开只读状态抽屉
+      // 4. 打开只读状态面板
       await tester.tap(find.byKey(const Key('play-state-drawer-button')));
       await tester.pumpAndSettle();
-      expect(find.text('当前世界状态'), findsOneWidget);
+      expect(find.text('当前状态'), findsOneWidget);
       expect(find.textContaining('幽州 · 涿郡 · 涿县'), findsOneWidget);
       await tester.tap(find.byIcon(YggIcons.close));
       await tester.pumpAndSettle();
@@ -1007,7 +1060,7 @@ void main() {
       await tester.tap(find.byKey(const Key('event-node-桃园结义')));
       await tester.pumpAndSettle();
       expect(find.textContaining('焚香结义'), findsOneWidget);
-      await tester.tap(find.byIcon(Icons.close_rounded));
+      await tester.tap(find.byIcon(YggIcons.close));
       await tester.pumpAndSettle();
 
       // 切至角色档案 & 世界设定标签

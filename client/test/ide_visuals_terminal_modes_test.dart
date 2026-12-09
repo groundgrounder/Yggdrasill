@@ -1038,7 +1038,8 @@ void main() {
     expect(find.byKey(const Key('ide-play-hot-reload-btn')), findsOneWidget);
     expect(find.byKey(const Key('ide-play-growth-inbox-btn')), findsOneWidget);
     expect(find.byKey(const Key('ide-novel-toggle-preview-btn')), findsOneWidget);
-    expect(find.byKey(const Key('ide-novel-export-btn')), findsOneWidget);
+    expect(find.byKey(const Key('ide-novel-export-btn')), findsNothing);
+    expect(find.byKey(const Key('novel-tool-export')), findsOneWidget);
     expect(gw.prepareLocalReloadFlags, <bool>[false]);
 
     await tester.tap(find.byKey(const Key('ide-play-hot-reload-btn')));

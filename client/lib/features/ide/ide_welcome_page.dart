@@ -6,22 +6,19 @@ import 'package:flutter/services.dart';
 
 import '../../bridge/ygg_bridge.dart';
 import '../../l10n/app_localizations.dart';
-import '../../theme/ygg_brand_mark.dart';
 import '../../theme/ygg_controls.dart';
 import '../../theme/ygg_icons.dart';
 import '../../theme/ygg_tokens.dart';
-import '../../theme/ygg_widgets.dart';
 import '../../utils/filename_utils.dart';
 import '../../widgets/desktop_title_bar.dart';
-import '../library/library_page.dart';
 import '../settings/settings_page.dart';
 import '../workbench/workbench_pane_tree.dart';
 import 'ide_shell_page.dart';
 
 /// 桌面端欢迎页（单主列聚焦布局 + 无边框平面书页风）：
-/// - 42px 一体式顶栏（macOS 左侧 78px 交通灯安全区 + 空白区拖拽/双击缩放）；
-/// - 顶部区：简化 `YggBrandMark` + 应用名 + 紧凑主操作按钮组（新建作品 / 打开目录 / 导入 / 一句开世界）；
-/// - 主体区：单一平权「我的作品」列表，融合本地目录作品与随包/应用内作品，单击直入工作台。
+/// - 42px 一体式顶栏（macOS 左侧 78px 交通灯安全区 + 空白区拖拽/双击缩放 + 主题/设置按钮）；
+/// - 顶部区：应用名 `Yggdrasill` + 3 枚主操作按钮（新建作品 / 打开目录 / 导入）；
+/// - 主体区：单一平权「我的作品」列表，融合本地目录作品与示例/快速开局作品，单击直入工作台。
 class IdeWelcomePage extends StatefulWidget {
   const IdeWelcomePage({
     super.key,
@@ -205,96 +202,37 @@ class _IdeWelcomePageState extends State<IdeWelcomePage> {
     await _openLocalProjectInIde(dirPath.trim());
   }
 
-  Future<void> _showNewLocalProjectDialog() async {
+  Future<void> _showNewWorkDialog() async {
     final l10n = AppLocalizations.of(context)!;
-    final dirCtrl = TextEditingController();
-    final titleCtrl = TextEditingController();
-    final result = await showDialog<({String dir, String title})>(
+    final outcome = await showDialog<_NewWorkDialogResult>(
       context: context,
-      builder: (BuildContext ctx) => AlertDialog(
-        title: Text(l10n.libraryNewLocalDialogTitle),
-        content: SizedBox(
-          width: 440,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              Row(
-                children: <Widget>[
-                  Expanded(
-                    child: TextField(
-                      key: const Key('new-local-project-dir'),
-                      controller: dirCtrl,
-                      decoration: InputDecoration(
-                        labelText: l10n.libraryNewLocalDirLabel,
-                        hintText: l10n.libraryNewLocalDirHint,
-                        border: const OutlineInputBorder(),
-                        isDense: true,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  OutlinedButton(
-                    onPressed: () async {
-                      final pickedUri = await FilePicker.pickDirectory(
-                        dialogTitle: l10n.libraryOpenLocalDialogTitle,
-                      );
-                      if (pickedUri != null) {
-                        dirCtrl.text = pickedUri.scheme == 'file'
-                            ? pickedUri.toFilePath()
-                            : pickedUri.toString();
-                      }
-                    },
-                    child: Text(l10n.libraryNewLocalPickDir),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                key: const Key('new-local-project-title'),
-                controller: titleCtrl,
-                decoration: InputDecoration(
-                  labelText: l10n.libraryNewLocalTitleLabel,
-                  hintText: l10n.libraryNewLocalTitleHint,
-                  border: const OutlineInputBorder(),
-                  isDense: true,
-                ),
-              ),
-            ],
-          ),
-        ),
-        actions: <Widget>[
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: Text(l10n.commonCancel),
-          ),
-          FilledButton(
-            key: const Key('new-local-project-submit'),
-            onPressed: () {
-              final d = dirCtrl.text.trim();
-              if (d.isEmpty) return;
-              Navigator.of(ctx).pop((dir: d, title: titleCtrl.text.trim()));
-            },
-            child: Text(l10n.libraryNewLocalCreateAction),
-          ),
-        ],
+      builder: (_) => _NewWorkDialog(
+        gateway: widget.gateway,
+        appDataDir: widget.appDataDir,
       ),
     );
-    dirCtrl.dispose();
-    titleCtrl.dispose();
-    if (result == null || !mounted) return;
-    try {
-      await widget.gateway.workspaceInitLocalProject(
-        appDataDir: widget.appDataDir,
-        rootPath: result.dir,
-        title: result.title,
-      );
-      if (!mounted) return;
-      await _openLocalProjectInIde(result.dir);
-    } catch (err) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(l10n.ideToastOperationError(err.toString()))),
-      );
+    if (outcome == null || !mounted) return;
+
+    switch (outcome) {
+      case _NewLocalDirOutcome(:final dir, :final title):
+        try {
+          await widget.gateway.workspaceInitLocalProject(
+            appDataDir: widget.appDataDir,
+            rootPath: dir,
+            title: title,
+          );
+          if (!mounted) return;
+          await _openLocalProjectInIde(dir);
+        } catch (err) {
+          if (!mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(l10n.ideToastOperationError(err.toString()))),
+          );
+        }
+      case _NewQuickStartOutcome(:final world):
+        await _refreshSettingsAndWorlds();
+        if (!mounted) return;
+        await _openWorldInIde(world, initialTab: WorkbenchTab.play());
     }
   }
 
@@ -334,21 +272,6 @@ class _IdeWelcomePageState extends State<IdeWelcomePage> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(l10n.libraryImportError(err.toString()))),
       );
-    }
-  }
-
-  Future<void> _showCreateHotGrowthDialog() async {
-    final created = await showDialog<WorldMeta>(
-      context: context,
-      builder: (_) => CreateSandboxWorldDialog(
-        gateway: widget.gateway,
-        appDataDir: widget.appDataDir,
-      ),
-    );
-    if (created != null && mounted) {
-      await _refreshSettingsAndWorlds();
-      if (!mounted) return;
-      await _openWorldInIde(created, initialTab: WorkbenchTab.play());
     }
   }
 
@@ -468,19 +391,6 @@ class _IdeWelcomePageState extends State<IdeWelcomePage> {
     );
   }
 
-  String _worldSourceTag(AppLocalizations l10n, String sourceType) {
-    switch (sourceType) {
-      case 'bundled':
-        return l10n.librarySourceBundled;
-      case 'imported_card':
-        return l10n.librarySourceCard;
-      case 'imported_zip':
-        return l10n.librarySourceZip;
-      default:
-        return l10n.librarySourceSandbox;
-    }
-  }
-
   List<_UnifiedWorkEntry> _buildUnifiedEntries() {
     final entries = <_UnifiedWorkEntry>[
       for (final p in widget.settings.recentLocalProjects)
@@ -505,24 +415,6 @@ class _IdeWelcomePageState extends State<IdeWelcomePage> {
         children: <Widget>[
           DesktopTitleBar(
             barKey: const Key('ide-welcome-top-bar'),
-            leading: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                const YggBrandMark(
-                  key: Key('ide-welcome-brand-mark'),
-                  size: 22,
-                  borderRadius: 6,
-                ),
-                const SizedBox(width: 8),
-                Text(
-                  l10n.appTitle,
-                  style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                    color: tokens.inkPrimary,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ],
-            ),
             trailing: Row(
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[
@@ -610,36 +502,15 @@ class _IdeWelcomePageState extends State<IdeWelcomePage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: <Widget>[
-            const YggBrandMark(size: 44, borderRadius: 11),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Text(
-                    l10n.appTitle,
-                    style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                      fontSize: 22,
-                      color: tokens.inkPrimary,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    l10n.ideWelcomeTopSubtitle,
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: tokens.inkSecondary,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
+        Text(
+          l10n.appTitle,
+          style: Theme.of(context).textTheme.headlineMedium?.copyWith(
+            fontSize: 24,
+            color: tokens.inkPrimary,
+            fontWeight: FontWeight.w600,
+          ),
         ),
-        const SizedBox(height: 20),
+        const SizedBox(height: 18),
         Wrap(
           key: const Key('ide-welcome-action-bar'),
           spacing: 8,
@@ -647,7 +518,7 @@ class _IdeWelcomePageState extends State<IdeWelcomePage> {
           children: <Widget>[
             FilledButton.icon(
               key: const Key('ide-welcome-new-local-btn'),
-              onPressed: _showNewLocalProjectDialog,
+              onPressed: _showNewWorkDialog,
               icon: const Icon(YggIcons.plus, size: 15),
               label: Text(l10n.ideWelcomeActionNewLocalTitle),
             ),
@@ -670,16 +541,6 @@ class _IdeWelcomePageState extends State<IdeWelcomePage> {
                 color: tokens.inkSecondary,
               ),
               label: Text(l10n.ideWelcomeActionImportTitle),
-            ),
-            OutlinedButton.icon(
-              key: const Key('ide-welcome-hot-growth-btn'),
-              onPressed: _showCreateHotGrowthDialog,
-              icon: Icon(
-                YggIcons.sparkles,
-                size: 15,
-                color: tokens.inkSecondary,
-              ),
-              label: Text(l10n.ideWelcomeActionHotGrowthTitle),
             ),
           ],
         ),
@@ -764,7 +625,6 @@ class _IdeWelcomePageState extends State<IdeWelcomePage> {
                 final row = switch (entry) {
                   _LocalDirWorkEntry(:final project) => _LocalWorkRow(
                     project: project,
-                    tagLabel: l10n.ideWelcomeTagLocalDir,
                     fileCountLabel: l10n.libraryRecentLocalFileCount(
                       project.fileCount,
                     ),
@@ -773,7 +633,6 @@ class _IdeWelcomePageState extends State<IdeWelcomePage> {
                   ),
                   _ManagedWorldWorkEntry(:final world) => _ManagedWorkRow(
                     world: world,
-                    sourceTag: _worldSourceTag(l10n, world.sourceType),
                     onOpen: () => _openWorldInIde(world),
                     onExportPng: () => _exportWorld(world, asPng: true),
                     onExportZip: () => _exportWorld(world, asPng: false),
@@ -803,14 +662,12 @@ class _IdeWelcomePageState extends State<IdeWelcomePage> {
 class _LocalWorkRow extends StatelessWidget {
   const _LocalWorkRow({
     required this.project,
-    required this.tagLabel,
     required this.fileCountLabel,
     required this.onOpen,
     required this.onRemove,
   });
 
   final RecentLocalProject project;
-  final String tagLabel;
   final String fileCountLabel;
   final VoidCallback onOpen;
   final VoidCallback onRemove;
@@ -863,11 +720,6 @@ class _LocalWorkRow extends StatelessWidget {
                                 color: tokens.inkPrimary,
                                 fontWeight: FontWeight.w600,
                               ),
-                        ),
-                        YggPill(
-                          label: tagLabel,
-                          foreground: tokens.inkSecondary,
-                          background: tokens.surfaceSubtle,
                         ),
                         Text(
                           fileCountLabel,
@@ -922,7 +774,6 @@ class _LocalWorkRow extends StatelessWidget {
 class _ManagedWorkRow extends StatelessWidget {
   const _ManagedWorkRow({
     required this.world,
-    required this.sourceTag,
     required this.onOpen,
     required this.onExportPng,
     required this.onExportZip,
@@ -930,7 +781,6 @@ class _ManagedWorkRow extends StatelessWidget {
   });
 
   final WorldMeta world;
-  final String sourceTag;
   final VoidCallback onOpen;
   final VoidCallback onExportPng;
   final VoidCallback onExportZip;
@@ -990,26 +840,19 @@ class _ManagedWorkRow extends StatelessWidget {
                                 fontWeight: FontWeight.w600,
                               ),
                         ),
-                        YggPill(
-                          label: sourceTag,
-                          foreground: tokens.inkSecondary,
-                          background: tokens.surfaceSubtle,
-                        ),
-                        Text(
-                          l10n.libraryFloorCount(world.currentFloor),
-                          style: Theme.of(context).textTheme.labelSmall
-                              ?.copyWith(color: tokens.inkTertiary),
-                        ),
+                        if (world.currentFloor > 0)
+                          Text(
+                            l10n.libraryFloorCount(world.currentFloor),
+                            style: Theme.of(context).textTheme.labelSmall
+                                ?.copyWith(color: tokens.inkTertiary),
+                          ),
                         if (world.novelChapterCount > 0)
                           Text(
                             l10n.libraryNovelChapterBadge(
                               world.novelChapterCount,
                             ),
                             style: Theme.of(context).textTheme.labelSmall
-                                ?.copyWith(
-                                  color: tokens.inkSecondary,
-                                  fontWeight: FontWeight.w500,
-                                ),
+                                ?.copyWith(color: tokens.inkTertiary),
                           ),
                       ],
                     ),
@@ -1071,6 +914,263 @@ class _ManagedWorkRow extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+enum _NewWorkMode { localDir, quickStart }
+
+sealed class _NewWorkDialogResult {
+  const _NewWorkDialogResult();
+}
+
+class _NewLocalDirOutcome extends _NewWorkDialogResult {
+  const _NewLocalDirOutcome({required this.dir, required this.title});
+
+  final String dir;
+  final String title;
+}
+
+class _NewQuickStartOutcome extends _NewWorkDialogResult {
+  const _NewQuickStartOutcome(this.world);
+
+  final WorldMeta world;
+}
+
+class _NewWorkDialog extends StatefulWidget {
+  const _NewWorkDialog({required this.gateway, required this.appDataDir});
+
+  final YggEngineGateway gateway;
+  final String appDataDir;
+
+  @override
+  State<_NewWorkDialog> createState() => _NewWorkDialogState();
+}
+
+class _NewWorkDialogState extends State<_NewWorkDialog> {
+  _NewWorkMode _mode = _NewWorkMode.localDir;
+
+  final TextEditingController _dirCtrl = TextEditingController();
+  final TextEditingController _localTitleCtrl = TextEditingController();
+
+  final TextEditingController _quickTitleCtrl = TextEditingController();
+  final TextEditingController _premiseCtrl = TextEditingController();
+  final TextEditingController _protagonistCtrl = TextEditingController();
+  final TextEditingController _openingCtrl = TextEditingController();
+
+  String? _validationErr;
+  bool _submitting = false;
+
+  @override
+  void dispose() {
+    _dirCtrl.dispose();
+    _localTitleCtrl.dispose();
+    _quickTitleCtrl.dispose();
+    _premiseCtrl.dispose();
+    _protagonistCtrl.dispose();
+    _openingCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submitQuickStart() async {
+    final l10n = AppLocalizations.of(context)!;
+    final title = _quickTitleCtrl.text.trim();
+    final premise = _premiseCtrl.text.trim();
+    if (title.isEmpty && premise.isEmpty) {
+      setState(() => _validationErr = l10n.libraryNewTitleRequired);
+      return;
+    }
+    setState(() {
+      _submitting = true;
+      _validationErr = null;
+    });
+    try {
+      final meta = await widget.gateway.storageCreateSandboxWorld(
+        appDataDir: widget.appDataDir,
+        title: title.isEmpty ? truncateByRunes(premise, 16) : title,
+        premise: premise,
+        protagonistName: _protagonistCtrl.text.trim(),
+        openingGreeting: _openingCtrl.text.trim(),
+      );
+      if (mounted) {
+        Navigator.of(context).pop(_NewQuickStartOutcome(meta));
+      }
+    } catch (err) {
+      if (mounted) {
+        setState(() {
+          _submitting = false;
+          _validationErr = err.toString();
+        });
+      }
+    }
+  }
+
+  void _submitLocalDir() {
+    final dir = _dirCtrl.text.trim();
+    if (dir.isEmpty) return;
+    Navigator.of(context).pop(
+      _NewLocalDirOutcome(dir: dir, title: _localTitleCtrl.text.trim()),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final tokens = context.yggTokens;
+
+    return AlertDialog(
+      key: const Key('new-work-dialog'),
+      title: Text(l10n.libraryNewLocalDialogTitle),
+      content: SizedBox(
+        width: 460,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              Align(
+                alignment: Alignment.centerLeft,
+                child: YggSegmentedControl<_NewWorkMode>(
+                  key: const Key('new-work-mode-segmented'),
+                  value: _mode,
+                  onChanged: (next) {
+                    if (_submitting) return;
+                    setState(() {
+                      _mode = next;
+                      _validationErr = null;
+                    });
+                  },
+                  options: <YggSegmentedOption<_NewWorkMode>>[
+                    YggSegmentedOption<_NewWorkMode>(
+                      value: _NewWorkMode.localDir,
+                      label: l10n.ideWelcomeTagLocalDir,
+                    ),
+                    YggSegmentedOption<_NewWorkMode>(
+                      value: _NewWorkMode.quickStart,
+                      label: l10n.librarySourceSandbox,
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: YggSpacing.md),
+              if (_mode == _NewWorkMode.localDir) ...<Widget>[
+                Row(
+                  children: <Widget>[
+                    Expanded(
+                      child: TextField(
+                        key: const Key('new-local-project-dir'),
+                        controller: _dirCtrl,
+                        decoration: InputDecoration(
+                          labelText: l10n.libraryNewLocalDirLabel,
+                          hintText: l10n.libraryNewLocalDirHint,
+                          border: const OutlineInputBorder(),
+                          isDense: true,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    OutlinedButton(
+                      onPressed: () async {
+                        final pickedUri = await FilePicker.pickDirectory(
+                          dialogTitle: l10n.libraryOpenLocalDialogTitle,
+                        );
+                        if (pickedUri != null) {
+                          _dirCtrl.text = pickedUri.scheme == 'file'
+                              ? pickedUri.toFilePath()
+                              : pickedUri.toString();
+                        }
+                      },
+                      child: Text(l10n.libraryNewLocalPickDir),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  key: const Key('new-local-project-title'),
+                  controller: _localTitleCtrl,
+                  decoration: InputDecoration(
+                    labelText: l10n.libraryNewLocalTitleLabel,
+                    hintText: l10n.libraryNewLocalTitleHint,
+                    border: const OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                ),
+              ] else ...<Widget>[
+                TextField(
+                  key: const Key('new-world-title-field'),
+                  controller: _quickTitleCtrl,
+                  decoration: InputDecoration(
+                    labelText: l10n.libraryNewFieldTitle,
+                    hintText: l10n.libraryNewFieldTitleHint,
+                    border: const OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  key: const Key('new-world-premise-field'),
+                  controller: _premiseCtrl,
+                  maxLines: 3,
+                  decoration: InputDecoration(
+                    labelText: l10n.libraryNewFieldPremise,
+                    hintText: l10n.libraryNewFieldPremiseHint,
+                    border: const OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  key: const Key('new-world-protagonist-field'),
+                  controller: _protagonistCtrl,
+                  decoration: InputDecoration(
+                    labelText: l10n.libraryNewFieldProtagonist,
+                    hintText: l10n.libraryNewFieldProtagonistHint,
+                    border: const OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  key: const Key('new-world-opening-field'),
+                  controller: _openingCtrl,
+                  maxLines: 2,
+                  decoration: InputDecoration(
+                    labelText: l10n.libraryNewFieldOpening,
+                    hintText: l10n.libraryNewFieldOpeningHint,
+                    border: const OutlineInputBorder(),
+                  ),
+                ),
+              ],
+              if (_validationErr != null) ...<Widget>[
+                const SizedBox(height: YggSpacing.sm),
+                Text(
+                  _validationErr!,
+                  style: Theme.of(
+                    context,
+                  ).textTheme.bodySmall?.copyWith(color: tokens.semanticError),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+      actions: <Widget>[
+        TextButton(
+          onPressed: _submitting ? null : () => Navigator.of(context).pop(),
+          child: Text(l10n.commonCancel),
+        ),
+        if (_mode == _NewWorkMode.localDir)
+          FilledButton(
+            key: const Key('new-local-project-submit'),
+            onPressed: _submitLocalDir,
+            child: Text(l10n.libraryNewLocalCreateAction),
+          )
+        else
+          FilledButton(
+            key: const Key('new-world-submit-button'),
+            onPressed: _submitting ? null : _submitQuickStart,
+            child: Text(l10n.libraryNewCreateAction),
+          ),
+      ],
     );
   }
 }

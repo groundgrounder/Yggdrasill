@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'ygg_tokens.dart';
 
-/// 构建「温润编辑部 / 现代书卷风」明暗双主题。
+/// 构建「暖纸亮 / 深炭暗」纯墨白明暗双主题。
 /// 显式装配 ColorScheme 与组件皮肤，彻底关闭默认 Material 3 紫灰底色与厚重阴影。
 abstract final class YggTheme {
   static ThemeData light({YggReadingTypography? reading}) => _build(

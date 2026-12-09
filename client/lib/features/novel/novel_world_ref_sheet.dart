@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../../models/novel_models.dart';
+import '../../theme/ygg_icons.dart';
 import '../../theme/ygg_tokens.dart';
 import '../../theme/ygg_widgets.dart';
 
@@ -42,7 +43,7 @@ class NovelWorldRefSheet extends StatelessWidget {
               child: Row(
                 children: <Widget>[
                   Icon(
-                    Icons.menu_book_outlined,
+                    YggIcons.bookOpen,
                     size: 20,
                     color: tokens.inkPrimary,
                   ),
@@ -55,7 +56,7 @@ class NovelWorldRefSheet extends StatelessWidget {
                   ),
                   IconButton(
                     onPressed: () => Navigator.of(context).pop(),
-                    icon: const Icon(Icons.close_rounded),
+                    icon: const Icon(YggIcons.close, size: 18),
                   ),
                 ],
               ),
@@ -95,7 +96,7 @@ class NovelWorldRefSheet extends StatelessWidget {
                           background: tokens.surfaceSubtle,
                         ),
                         YggPill(
-                          icon: Icons.visibility_off_outlined,
+                          icon: YggIcons.eyeOff,
                           label: l10n.novelWorldRefZeroSpoilerBadge(
                             povContext.excludedFutureEventCount,
                           ),

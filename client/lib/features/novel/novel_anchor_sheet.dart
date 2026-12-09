@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../l10n/app_localizations.dart';
 import '../../models/novel_models.dart';
 import '../../models/play_models.dart';
+import '../../theme/ygg_icons.dart';
 import '../../theme/ygg_tokens.dart';
 
 /// 章节锚点与场景大纲配置抽屉：数据源实时来自只读世界图谱。
@@ -118,7 +119,7 @@ class _NovelAnchorSheetState extends State<NovelAnchorSheet> {
                 child: Row(
                   children: <Widget>[
                     Icon(
-                      Icons.explore_outlined,
+                      YggIcons.play,
                       size: 20,
                       color: tokens.inkPrimary,
                     ),
@@ -131,7 +132,7 @@ class _NovelAnchorSheetState extends State<NovelAnchorSheet> {
                     ),
                     IconButton(
                       onPressed: () => Navigator.of(context).pop(),
-                      icon: const Icon(Icons.close_rounded),
+                      icon: const Icon(YggIcons.close, size: 18),
                     ),
                   ],
                 ),
@@ -202,7 +203,7 @@ class _NovelAnchorSheetState extends State<NovelAnchorSheet> {
                                 value: ev.id,
                                 child: Text(
                                   ev.earliestTime.isNotEmpty
-                                      ? '${ev.title} (${ev.earliestTime})'
+                                      ? '${ev.title}（${ev.earliestTime}）'
                                       : ev.title,
                                   overflow: TextOverflow.ellipsis,
                                 ),
@@ -310,7 +311,7 @@ class _NovelAnchorSheetState extends State<NovelAnchorSheet> {
                   child: FilledButton.icon(
                     key: const Key('anchor-save-button'),
                     onPressed: _save,
-                    icon: const Icon(Icons.check_rounded, size: 18),
+                    icon: const Icon(YggIcons.check, size: 18),
                     label: Text(l10n.novelAnchorSaveAction),
                   ),
                 ),

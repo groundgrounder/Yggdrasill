@@ -61,6 +61,9 @@ abstract final class YggIcons {
   static const IconData sparkles = LucideIcons.sparkles;
   static const IconData edit = LucideIcons.penLine;
   static const IconData preview = LucideIcons.eye;
+  static const IconData eyeOff = LucideIcons.eyeOff;
+  static const IconData layoutList = LucideIcons.layoutList;
+  static const IconData listChecks = LucideIcons.listChecks;
   static const IconData trash = LucideIcons.trash2;
   static const IconData rename = LucideIcons.pencil;
   static const IconData copy = LucideIcons.copy;

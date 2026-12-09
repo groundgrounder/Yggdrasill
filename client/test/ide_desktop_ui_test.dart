@@ -566,7 +566,7 @@ void main() {
     },
   );
 
-  testWidgets('第 3 波收口：默认世界线回退称谓统一经 l10n（主世界线）', (WidgetTester tester) async {
+  testWidgets('第 3 波收口：默认世界线回退称谓统一经 l10n（初始故事线）', (WidgetTester tester) async {
     await tester.pumpWidget(
       MaterialApp(
         theme: YggTheme.light(),
@@ -591,7 +591,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('主世界线'), findsOneWidget);
+    expect(find.text('初始故事线'), findsOneWidget);
   });
 
   test('UI 源码（lib/features/**、lib/widgets/**、lib/theme/** 与 lib/app.dart）严格 0 处非注释硬编码中文', () {

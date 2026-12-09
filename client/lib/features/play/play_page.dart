@@ -96,9 +96,9 @@ class PlayPageController {
 }
 
 /// 沉浸游玩态主界面：
-/// - 温润编辑部无气泡通栏段落阅读流（FontWeight.w400、行高 1.75、玩家行动用左侧深林绿细竖线引用块区分）；
+/// - 无气泡通栏段落阅读流（FontWeight.w400、行高 1.75、玩家行动用左侧细竖线引用块区分）；
 /// - 双模型协同（主力模型流式叙事 + 后台独立记账不带聊天历史）；
-/// - 轻量热生长收件箱角标卡片（接受 / 轻改 / 丢弃）、只读状态抽屉与只读世界树/档案入口。
+/// - 轻量设定变更角标卡片（接受 / 编辑 / 丢弃）、只读状态面板与只读世界浏览入口。
 class PlayPage extends StatefulWidget {
   const PlayPage({
     super.key,
@@ -1186,7 +1186,9 @@ class _PlayPageState extends State<PlayPage> {
                       paragraphSpacing: tokens.reading.paragraphSpacing,
                     ),
                   _FloorReceiptDivider(
-                    floorLabel: l10n.playFloorTag(floor.floor),
+                    floorLabel: floor.floor > 0
+                        ? l10n.playFloorTag(floor.floor)
+                        : '',
                     time: floor.stateTime,
                     location: floor.stateLocation,
                   ),
@@ -1456,7 +1458,11 @@ class _SavesSheetState extends State<_SavesSheet> {
                 contentPadding: EdgeInsets.zero,
                 title: Text(slot.name),
                 subtitle: Text(
-                  '${l10n.playFloorTag(slot.currentFloor)} · ${slot.currentTime}',
+                  <String>[
+                    if (slot.currentFloor > 0)
+                      l10n.playFloorTag(slot.currentFloor),
+                    if (slot.currentTime.isNotEmpty) slot.currentTime,
+                  ].join(' · '),
                 ),
                 trailing: slot.isActive
                     ? YggPill(
@@ -1619,10 +1625,11 @@ class _FloorReceiptDivider extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = context.yggTokens;
     final parts = <String>[
-      floorLabel,
+      if (floorLabel.isNotEmpty) floorLabel,
       if (time.isNotEmpty) time,
       if (location.isNotEmpty) location,
     ];
+    if (parts.isEmpty) return const SizedBox.shrink();
     return Padding(
       padding: const EdgeInsets.only(top: YggSpacing.md),
       child: Row(

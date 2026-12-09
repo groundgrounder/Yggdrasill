@@ -8,6 +8,7 @@ import 'package:yggdrasill_client/app.dart';
 import 'package:yggdrasill_client/bridge/ygg_bridge.dart';
 import 'package:yggdrasill_client/features/ide/ide_shell_page.dart';
 import 'package:yggdrasill_client/features/ide/ide_welcome_page.dart';
+import 'package:yggdrasill_client/features/ide/ide_yaml_editor.dart';
 import 'package:yggdrasill_client/features/ide/visuals/ide_character_profiles.dart';
 import 'package:yggdrasill_client/features/ide/visuals/ide_context_preview.dart';
 import 'package:yggdrasill_client/features/ide/visuals/ide_relation_graph.dart';
@@ -18,10 +19,12 @@ import 'package:yggdrasill_client/features/novel/novel_page.dart';
 import 'package:yggdrasill_client/features/play/play_page.dart';
 import 'package:yggdrasill_client/features/settings/settings_page.dart';
 import 'package:yggdrasill_client/features/workbench/workbench_pane_tree.dart';
+import 'package:yggdrasill_client/features/workbench/workbench_pane_view.dart';
 import 'package:yggdrasill_client/l10n/app_localizations.dart';
 import 'package:yggdrasill_client/models/ide_models.dart';
 import 'package:yggdrasill_client/models/ide_visual_models.dart';
 import 'package:yggdrasill_client/theme/ygg_theme.dart';
+import 'package:yggdrasill_client/theme/ygg_widgets.dart';
 import 'package:yggdrasill_client/widgets/desktop_title_bar.dart';
 
 import 'ide_gateway_stub_mixin.dart';
@@ -43,6 +46,48 @@ class _WorkbenchTestGateway with IdeGatewayStubMixin implements YggEngineGateway
   }
 
   final Map<String, String> files = <String, String>{};
+  final List<String> recordedActions = <String>[];
+
+  @override
+  Future<String> workspaceInitLocalProject({
+    required String appDataDir,
+    required String rootPath,
+    required String title,
+  }) async {
+    recordedActions.add('init_local:$rootPath:$title');
+    return jsonEncode(<String, Object?>{
+      'ok': true,
+      'rootPath': rootPath,
+      'title': title,
+      'createdFiles': const <String>[],
+    });
+  }
+
+  @override
+  Future<WorldMeta> storageCreateSandboxWorld({
+    required String appDataDir,
+    required String title,
+    required String premise,
+    required String protagonistName,
+    required String openingGreeting,
+  }) async {
+    recordedActions.add('create_quick:$title:$premise');
+    return WorldMeta(
+      id: 'quick-1',
+      title: title,
+      subtitle: premise,
+      sourceType: 'sandbox',
+      createdAt: '2026-12-09T00:00:00Z',
+      updatedAt: '2026-12-09T00:00:00Z',
+      activeSaveId: 'save-1',
+      currentFloor: 0,
+      currentTime: '',
+      currentLocation: '',
+      pendingGrowthCount: 0,
+      hasOriginCard: false,
+      novelChapterCount: 0,
+    );
+  }
 
   IdeWorkspaceSnapshot buildSnapshot() {
     final nodes = files.keys
@@ -673,7 +718,7 @@ void main() {
 
       final gw = _WorkbenchTestGateway();
 
-      // 1. 欢迎页采用共享 DesktopTitleBar、品牌徽标与「AI 小说工作台 · 造梦工具」新定位
+      // 1. 欢迎页采用共享 DesktopTitleBar，无应用内品牌图标、无重复名称与宣传口号
       await tester.pumpWidget(
         _wrapApp(
           IdeWelcomePage(
@@ -689,8 +734,9 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.byType(DesktopTitleBar), findsOneWidget);
-      expect(find.byKey(const Key('ide-welcome-brand-mark')), findsOneWidget);
-      expect(find.text('AI 小说工作台 · 造梦工具'), findsWidgets);
+      expect(find.byKey(const Key('ide-welcome-brand-mark')), findsNothing);
+      expect(find.text('Yggdrasill'), findsOneWidget);
+      expect(find.text('AI 小说工作台 · 造梦工具'), findsNothing);
 
       // 2. 工作台内右键点击标签页打开上下文菜单 -> 向右拆分 -> 再移至另一窗格自动收拢
       await tester.pumpWidget(
@@ -898,6 +944,21 @@ void main() {
         hasOriginCard: false,
         novelChapterCount: 2,
       );
+      const activeWorld = WorldMeta(
+        id: 'card-world',
+        title: '雾港旧事',
+        subtitle: '',
+        sourceType: 'imported_card',
+        createdAt: '2026-12-08T00:00:00Z',
+        updatedAt: '2026-12-08T11:00:00Z',
+        activeSaveId: 'main',
+        currentFloor: 5,
+        currentTime: '雾历002年03月12日',
+        currentLocation: '旧码头',
+        pendingGrowthCount: 0,
+        hasOriginCard: true,
+        novelChapterCount: 0,
+      );
 
       await tester.pumpWidget(
         _wrapApp(
@@ -908,7 +969,7 @@ void main() {
             onSettingsUpdated: (_) {},
             themeMode: ThemeMode.light,
             onToggleTheme: () {},
-            initialWorlds: const <WorldMeta>[sampleWorld],
+            initialWorlds: const <WorldMeta>[sampleWorld, activeWorld],
           ),
         ),
       );
@@ -920,11 +981,261 @@ void main() {
       expect(find.text('新建作品'), findsOneWidget);
       expect(find.text('打开目录'), findsOneWidget);
       expect(find.text('导入'), findsOneWidget);
-      expect(find.text('一句开世界'), findsOneWidget);
+      expect(find.text('一句开世界'), findsNothing);
+      expect(find.text('第 0 轮'), findsNothing);
+      expect(find.text('第 0 楼'), findsNothing);
       expect(find.text('青岚纪事'), findsOneWidget);
       expect(find.text('三国演义'), findsOneWidget);
+      expect(find.text('雾港旧事'), findsOneWidget);
+      expect(find.text('42 个文件'), findsOneWidget);
+      expect(find.text('2 章'), findsOneWidget);
+      expect(find.text('第 5 轮'), findsOneWidget);
+      // 桌面欢迎页作品列表不渲染任何来源胶囊
+      expect(find.text('本地目录'), findsNothing);
+      expect(find.text('示例作品'), findsNothing);
+      expect(find.text('快速开局'), findsNothing);
+      expect(find.text('角色卡'), findsNothing);
+      expect(find.text('世界包'), findsNothing);
+      expect(find.byType(YggPill), findsNothing);
       expect(find.text('最近本地作品'), findsNothing);
       expect(find.text('内置体验与应用内世界'), findsNothing);
+    });
+
+    testWidgets('v4 收口：新建作品弹窗支持「本地目录」与「快速开局」双模式提交', (
+      WidgetTester tester,
+    ) async {
+      tester.view.physicalSize = const Size(1280, 820);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final gw = _WorkbenchTestGateway();
+
+      await tester.pumpWidget(
+        _wrapApp(
+          IdeWelcomePage(
+            gateway: gw,
+            appDataDir: '/tmp/ygg-ui-01-v4-newwork',
+            settings: defaultAppSettings(),
+            onSettingsUpdated: (_) {},
+            themeMode: ThemeMode.light,
+            onToggleTheme: () {},
+            initialWorlds: const <WorldMeta>[],
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 路径 1：本地目录模式
+      await tester.tap(find.byKey(const Key('ide-welcome-new-local-btn')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('new-work-dialog')), findsOneWidget);
+      expect(find.byKey(const Key('new-work-mode-segmented')), findsOneWidget);
+      expect(find.text('本地目录'), findsOneWidget);
+      expect(find.text('快速开局'), findsOneWidget);
+
+      await tester.enterText(
+        find.byKey(const Key('new-local-project-dir')),
+        '/tmp/new-local-work',
+      );
+      await tester.enterText(
+        find.byKey(const Key('new-local-project-title')),
+        '青岚纪事',
+      );
+      await tester.tap(find.byKey(const Key('new-local-project-submit')));
+      await tester.pumpAndSettle();
+      expect(gw.recordedActions, contains('init_local:/tmp/new-local-work:青岚纪事'));
+
+      // 切回欢迎页验证路径 2：快速开局模式
+      await tester.pumpWidget(
+        KeyedSubtree(
+          key: const ValueKey<String>('v4-newwork-quickstart'),
+          child: _wrapApp(
+            IdeWelcomePage(
+              gateway: gw,
+              appDataDir: '/tmp/ygg-ui-01-v4-newwork-2',
+              settings: defaultAppSettings(),
+              onSettingsUpdated: (_) {},
+              themeMode: ThemeMode.light,
+              onToggleTheme: () {},
+              initialWorlds: const <WorldMeta>[],
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('ide-welcome-new-local-btn')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('快速开局'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('new-world-title-field')), findsOneWidget);
+      expect(find.byKey(const Key('new-world-premise-field')), findsOneWidget);
+
+      await tester.enterText(
+        find.byKey(const Key('new-world-title-field')),
+        '潮汐灯塔镇',
+      );
+      await tester.enterText(
+        find.byKey(const Key('new-world-premise-field')),
+        '海雾常年不散的群岛港城',
+      );
+      await tester.tap(find.byKey(const Key('new-world-submit-button')));
+      await tester.pumpAndSettle();
+      expect(gw.recordedActions, contains('create_quick:潮汐灯塔镇:海雾常年不散的群岛港城'));
+    });
+
+    testWidgets('v4 收口：事件树同值 ID 隐藏、空窗格按平台区分快捷键、YAML 行号本地化', (
+      WidgetTester tester,
+    ) async {
+      tester.view.physicalSize = const Size(1280, 820);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      // 1. 事件树详情卡：node.id == node.title 时隐藏重复 ID
+      final sameIdTree = IdeWorldTreeModel.fromJson(<String, Object?>{
+        'worldlines': const <Object>[],
+        'nodes': <Map<String, Object?>>[
+          <String, Object?>{
+            'id': '雷雹坏屋',
+            'title': '雷雹坏屋',
+            'summary': '暴雨雷雹损毁屋舍',
+            'chainId': '',
+            'worldlines': const <String>[],
+            'earliest': '中平001年04月01日',
+            'latest': '',
+            'mainType': '环境',
+            'confirmationPolicy': '自动确认',
+            'isDynamic': false,
+            'reachable': true,
+            'defaultBranch': '默认',
+            'branches': const <Object>[],
+            'participants': const <String>[],
+            'locations': const <String>[],
+            'tags': const <String>[],
+            'file': '世界书/历史/事件/雷雹坏屋/事件.txt',
+            'line': 1,
+            'column': 0,
+            'row': 0,
+          },
+        ],
+        'edges': const <Object>[],
+        'maxColumn': 0,
+        'maxRow': 0,
+      });
+
+      await tester.pumpWidget(
+        _wrapApp(
+          Scaffold(
+            body: IdeWorldTreeCanvas(
+              worldTree: sameIdTree,
+              onOpenSource: (_, _) {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      // 点击节点展开详情卡：标题与 ID 同值时详情卡内仅展示 1 次「雷雹坏屋」
+      await tester.tap(find.byKey(const Key('ide-tree-node-雷雹坏屋')));
+      await tester.pumpAndSettle();
+      final detailCard = find.byKey(const Key('ide-tree-detail-panel'));
+      expect(detailCard, findsOneWidget);
+      expect(
+        find.descendant(of: detailCard, matching: find.text('雷雹坏屋')),
+        findsOneWidget,
+      );
+
+      // 2. 空窗格提示：按平台只显示对应快捷键，不混写 ⌘P / Ctrl+P
+      final emptyLayout = WorkbenchLayoutState.initial(
+        tabs: const <WorkbenchTab>[],
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: YggTheme.light().copyWith(platform: TargetPlatform.macOS),
+          locale: const Locale('zh'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: WorkbenchPaneTreeView(
+              layout: emptyLayout,
+              tabTitleBuilder: (t) => t.id,
+              tabIconBuilder: (_) => Icons.circle,
+              isTabDirty: (_) => false,
+              contentBuilder: (_, _, _) => const SizedBox.shrink(),
+              onFocusPane: (_) {},
+              onSelectTab: (_, _) {},
+              onCloseTab: (_, _) {},
+              onCloseOtherTabs: (_, _) {},
+              onSplitPane: (_, _, {String? tabId}) {},
+              onClosePane: (_) {},
+              onMoveTab: (_, _, _, _) {},
+              onUpdateSplitRatio: (_, _) {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining('⌘P'), findsOneWidget);
+      expect(find.textContaining('Ctrl+P'), findsNothing);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: YggTheme.light().copyWith(platform: TargetPlatform.windows),
+          locale: const Locale('zh'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: WorkbenchPaneTreeView(
+              layout: emptyLayout,
+              tabTitleBuilder: (t) => t.id,
+              tabIconBuilder: (_) => Icons.circle,
+              isTabDirty: (_) => false,
+              contentBuilder: (_, _, _) => const SizedBox.shrink(),
+              onFocusPane: (_) {},
+              onSelectTab: (_, _) {},
+              onCloseTab: (_, _) {},
+              onCloseOtherTabs: (_, _) {},
+              onSplitPane: (_, _, {String? tabId}) {},
+              onClosePane: (_) {},
+              onMoveTab: (_, _, _, _) {},
+              onUpdateSplitRatio: (_, _) {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Ctrl+P'), findsOneWidget);
+      expect(find.textContaining('⌘P'), findsNothing);
+
+      // 3. YAML 编辑器左下角状态行本地化
+      final yamlCtrl = YggYamlTextController(
+        text: '事件ID: 桃园结义\n事件标题: 桃园三结义\n',
+      );
+      final yamlScroll = ScrollController();
+      addTearDown(yamlCtrl.dispose);
+      addTearDown(yamlScroll.dispose);
+      await tester.pumpWidget(
+        _wrapApp(
+          Scaffold(
+            body: IdeYamlEditor(
+              filePath: '世界书/历史/事件/桃园结义/事件.txt',
+              controller: yamlCtrl,
+              scrollController: yamlScroll,
+              symbols: const <IdeSymbol>[],
+              references: const <IdeReference>[],
+              diagnostics: const <IdeDiagnostic>[],
+              softWrap: true,
+              onChanged: (_) {},
+              onSaveShortcut: () {},
+              onJumpToSymbol: (_, _) {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining('第 1 行 · 共 3 行'), findsOneWidget);
+      expect(find.textContaining('Ln 1'), findsNothing);
     });
 
     testWidgets('世界主树宽窗格统计仅展示节点与因果边，不与缩放控件重复显示百分比', (

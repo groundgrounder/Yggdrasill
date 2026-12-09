@@ -530,7 +530,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Yggdrasill · 世界树'), findsOneWidget);
+      expect(find.text('Yggdrasill'), findsOneWidget);
       expect(find.text('引擎状态'), findsOneWidget);
       expect(find.text('QuickJS 已就绪'), findsOneWidget);
       expect(find.text('v0.8.1'), findsOneWidget);
@@ -539,7 +539,7 @@ void main() {
       await tester.tap(find.byKey(const Key('run-self-check-button')));
       await tester.pumpAndSettle();
 
-      expect(find.text('链路自检全部通过'), findsOneWidget);
+      expect(find.text('引擎自检全部通过'), findsOneWidget);
       expect(find.text('1. 世界开局初始化'), findsOneWidget);
       expect(find.text('2. 上下文构建'), findsOneWidget);
       expect(find.text('3. 世界书规则检查'), findsOneWidget);

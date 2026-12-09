@@ -477,7 +477,7 @@ class _IdeContextPreviewPanelState extends State<IdeContextPreviewPanel> {
                         SnackBar(content: Text(l10n.ideVisCtxCopiedToast)),
                       );
                     },
-                    icon: const Icon(Icons.copy_rounded, size: 14),
+                    icon: const Icon(YggIcons.copy, size: 14),
                     label: Text(l10n.ideVisCtxCopy),
                   ),
                 ],
