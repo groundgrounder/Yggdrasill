@@ -120,7 +120,7 @@ class YggThemeTokens extends ThemeExtension<YggThemeTokens> {
     inkPrimary: Color(0xFFEDEAE2),
     inkSecondary: Color(0xFF9C968B),
     inkTertiary: Color(0xFF767066),
-    borderSubtle: Color(0x1FEDEAE2),
+    borderSubtle: Color(0xFF2B2925),
     borderStrong: Color(0x38EDEAE2),
     accentPrimary: Color(0xFFEDEAE2),
     accentPrimarySoft: Color(0x1FEDEAE2),

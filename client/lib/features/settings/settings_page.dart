@@ -4,12 +4,14 @@ import 'package:flutter/material.dart';
 
 import '../../bridge/ygg_bridge.dart';
 import '../../l10n/app_localizations.dart';
+import '../../models/llm_provider_presets.dart';
 import '../../theme/ygg_controls.dart';
 import '../../theme/ygg_icons.dart';
 import '../../theme/ygg_tokens.dart';
 import '../../theme/ygg_widgets.dart';
 import '../../widgets/desktop_title_bar.dart';
 import '../bootstrap/bootstrap_page.dart';
+import '../onboarding/onboarding_dialog.dart';
 
 enum _AutoSaveState { idle, saving, saved, failed }
 
@@ -23,6 +25,7 @@ class SettingsPage extends StatefulWidget {
     required this.onSettingsUpdated,
     required this.themeMode,
     required this.onToggleTheme,
+    this.onOpenSampleWorld,
   });
 
   final YggEngineGateway gateway;
@@ -31,6 +34,7 @@ class SettingsPage extends StatefulWidget {
   final ValueChanged<AppSettings> onSettingsUpdated;
   final ThemeMode themeMode;
   final VoidCallback onToggleTheme;
+  final VoidCallback? onOpenSampleWorld;
 
   @override
   State<SettingsPage> createState() => _SettingsPageState();
@@ -215,6 +219,84 @@ class _SettingsPageState extends State<SettingsPage> {
           unawaited(_fetchKeeperModels(silent: true));
         });
       }
+    }
+  }
+
+  void _applyPrimaryProviderPreset(LlmProviderPreset preset) {
+    _primaryModelsDebounce?.cancel();
+    _suppressTextCallbacks = true;
+    _primaryUrlCtrl.text = preset.baseUrl;
+    _primaryUrlCtrl.selection = TextSelection.collapsed(
+      offset: preset.baseUrl.length,
+    );
+    _suppressTextCallbacks = false;
+
+    setState(() {
+      _primaryAvailableModels = <String>[];
+      _primaryModelsError = null;
+      _lastFetchedPrimarySignature = '';
+      _testResult = null;
+    });
+    _saveSettingsImmediate();
+    if (_primaryKeyCtrl.text.trim().isNotEmpty) {
+      unawaited(_fetchPrimaryModels(silent: true));
+    }
+  }
+
+  void _applyKeeperProviderPreset(LlmProviderPreset preset) {
+    _keeperModelsDebounce?.cancel();
+    _suppressTextCallbacks = true;
+    _keeperUrlCtrl.text = preset.baseUrl;
+    _keeperUrlCtrl.selection = TextSelection.collapsed(
+      offset: preset.baseUrl.length,
+    );
+    _suppressTextCallbacks = false;
+
+    setState(() {
+      _keeperAvailableModels = <String>[];
+      _keeperModelsError = null;
+      _lastFetchedKeeperSignature = '';
+    });
+    _saveSettingsImmediate();
+    if (_keeperKeyCtrl.text.trim().isNotEmpty) {
+      unawaited(_fetchKeeperModels(silent: true));
+    }
+  }
+
+  void _syncPrimaryFromExternal(AppSettings next) {
+    _suppressTextCallbacks = true;
+    _primaryUrlCtrl.text = next.primaryModel.baseUrl;
+    _primaryKeyCtrl.text = next.primaryModel.apiKey;
+    _primaryModelCtrl.text = next.primaryModel.model;
+    _suppressTextCallbacks = false;
+    if (mounted) {
+      setState(() {
+        _primaryAvailableModels = List<String>.from(
+          next.primaryModel.availableModels,
+        );
+        _primaryReasoningEffort = _normalizeEffort(
+          next.primaryModel.reasoningEffort,
+        );
+      });
+    }
+    widget.onSettingsUpdated(next);
+  }
+
+  Future<void> _openOnboardingDialog() async {
+    final outcome = await showOnboardingFlow(
+      context: context,
+      gateway: widget.gateway,
+      appDataDir: widget.appDataDir,
+      initialSettings: _buildSettings(),
+      onSettingsUpdated: _syncPrimaryFromExternal,
+      hasSampleWorldAction: widget.onOpenSampleWorld != null,
+      preferBottomSheet: !isDesktopTargetPlatform(context),
+    );
+    if (!mounted) return;
+    if (outcome == OnboardingOutcome.openSampleWorld &&
+        widget.onOpenSampleWorld != null) {
+      Navigator.of(context).pop();
+      widget.onOpenSampleWorld!();
     }
   }
 
@@ -435,6 +517,127 @@ class _SettingsPageState extends State<SettingsPage> {
       style: Theme.of(context).textTheme.labelSmall?.copyWith(
         color: color,
         fontWeight: FontWeight.w500,
+      ),
+    );
+  }
+
+  Widget _buildInlineBaseUrlField({
+    required BuildContext context,
+    required AppLocalizations l10n,
+    required YggThemeTokens tokens,
+    required Key fieldKey,
+    required TextEditingController controller,
+    required String labelText,
+    required String hintText,
+    required String keyPrefix,
+    required ValueChanged<LlmProviderPreset> onPresetSelected,
+  }) {
+    return TextField(
+      key: fieldKey,
+      controller: controller,
+      decoration: InputDecoration(
+        labelText: labelText,
+        hintText: hintText,
+        border: const OutlineInputBorder(),
+        suffixIconConstraints: const BoxConstraints(
+          minHeight: 36,
+          minWidth: 36,
+        ),
+        suffixIcon: Padding(
+          padding: const EdgeInsets.only(right: 6),
+          child: PopupMenuButton<LlmProviderPreset>(
+            key: Key('$keyPrefix-preset-dropdown'),
+            tooltip: l10n.settingsProviderPresetTooltip,
+            padding: EdgeInsets.zero,
+            color: tokens.surface,
+            surfaceTintColor: Colors.transparent,
+            elevation: 2,
+            constraints: const BoxConstraints(minWidth: 240, maxWidth: 320),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(YggRadii.md),
+              side: BorderSide(color: tokens.borderSubtle),
+            ),
+            onSelected: onPresetSelected,
+            itemBuilder: (BuildContext ctx) {
+              final matchedId = LlmProviderPresets.matchByBaseUrl(
+                controller.text,
+              )?.id;
+              return LlmProviderPresets.builtIn.map((LlmProviderPreset preset) {
+                final selected = matchedId == preset.id;
+                return PopupMenuItem<LlmProviderPreset>(
+                  key: Key('$keyPrefix-preset-${preset.id}'),
+                  value: preset,
+                  height: 44,
+                  child: Semantics(
+                    selected: selected,
+                    child: Row(
+                      children: <Widget>[
+                        SizedBox(
+                          width: 16,
+                          child: selected
+                              ? Icon(
+                                  YggIcons.check,
+                                  key: Key(
+                                    '$keyPrefix-preset-check-${preset.id}',
+                                  ),
+                                  size: 13.5,
+                                  color: tokens.accentPrimary,
+                                )
+                              : null,
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: <Widget>[
+                              Text(
+                                preset.localizedLabel(l10n),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: Theme.of(context).textTheme.bodySmall
+                                    ?.copyWith(
+                                      fontSize: 12.5,
+                                      height: 1.25,
+                                      color: selected
+                                          ? tokens.accentPrimary
+                                          : tokens.inkPrimary,
+                                      fontWeight: selected
+                                          ? FontWeight.w600
+                                          : FontWeight.w400,
+                                    ),
+                              ),
+                              Text(
+                                preset.hostDisplay,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: Theme.of(context).textTheme.labelSmall
+                                    ?.copyWith(
+                                      fontSize: 10.5,
+                                      height: 1.2,
+                                      color: tokens.inkTertiary,
+                                    ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              }).toList();
+            },
+            child: SizedBox(
+              width: 30,
+              height: 30,
+              child: Icon(
+                YggIcons.chevronDown,
+                size: 15,
+                color: tokens.inkSecondary,
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -706,14 +909,16 @@ class _SettingsPageState extends State<SettingsPage> {
           const SizedBox(height: YggSpacing.md),
           const Divider(),
           const SizedBox(height: YggSpacing.md),
-          TextField(
-            key: const Key('settings-primary-url'),
+          _buildInlineBaseUrlField(
+            context: context,
+            l10n: l10n,
+            tokens: tokens,
+            fieldKey: const Key('settings-primary-url'),
             controller: _primaryUrlCtrl,
-            decoration: InputDecoration(
-              labelText: l10n.settingsFieldBaseUrl,
-              hintText: l10n.settingsFieldBaseUrlHint,
-              border: const OutlineInputBorder(),
-            ),
+            labelText: l10n.settingsFieldBaseUrl,
+            hintText: l10n.settingsFieldBaseUrlHint,
+            keyPrefix: 'settings-primary',
+            onPresetSelected: _applyPrimaryProviderPreset,
           ),
           const SizedBox(height: YggSpacing.md),
           TextField(
@@ -933,14 +1138,16 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
             if (_separateBookkeeper) ...<Widget>[
               const SizedBox(height: YggSpacing.sm),
-              TextField(
-                key: const Key('settings-keeper-url'),
+              _buildInlineBaseUrlField(
+                context: context,
+                l10n: l10n,
+                tokens: tokens,
+                fieldKey: const Key('settings-keeper-url'),
                 controller: _keeperUrlCtrl,
-                decoration: InputDecoration(
-                  labelText: l10n.settingsBookkeeperBaseUrl,
-                  hintText: l10n.settingsFieldBaseUrlHint,
-                  border: const OutlineInputBorder(),
-                ),
+                labelText: l10n.settingsBookkeeperBaseUrl,
+                hintText: l10n.settingsFieldBaseUrlHint,
+                keyPrefix: 'settings-keeper',
+                onPresetSelected: _applyKeeperProviderPreset,
               ),
               const SizedBox(height: YggSpacing.sm + 4),
               TextField(
@@ -1195,9 +1402,21 @@ class _SettingsPageState extends State<SettingsPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          Text(
-            l10n.settingsSectionAbout,
-            style: Theme.of(context).textTheme.titleMedium,
+          YggResponsiveCardHeader(
+            title: Text(
+              l10n.settingsSectionAbout,
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            trailing: OutlinedButton.icon(
+              key: const Key('settings-open-onboarding-button'),
+              onPressed: _openOnboardingDialog,
+              icon: Icon(
+                YggIcons.bookOpen,
+                size: 15,
+                color: tokens.inkSecondary,
+              ),
+              label: Text(l10n.settingsOnboardingAction),
+            ),
           ),
           const SizedBox(height: YggSpacing.md),
           Text(

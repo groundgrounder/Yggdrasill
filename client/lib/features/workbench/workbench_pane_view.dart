@@ -8,7 +8,7 @@ import 'workbench_pane_tree.dart';
 
 /// 递归自由多窗格渲染容器：
 /// - `PaneSplit`：水平/垂直分屏 + 流畅可拖拽分隔条；
-/// - `PaneLeaf`：活跃态 1.5px 纯墨白顶边指示 + 34px 极简标签栏（拆分 ▾ / 关闭窗格）+ 拖拽落区高亮 + 右键上下文菜单。
+/// - `PaneLeaf`：34px 极简标签栏（拆分 ▾ / 关闭窗格）+ 拖拽落区高亮 + 右键上下文菜单（活跃窗格通过标签视觉对比表达，无顶部强调色横线）。
 class WorkbenchPaneTreeView extends StatelessWidget {
   const WorkbenchPaneTreeView({
     super.key,
@@ -354,18 +354,7 @@ class _WorkbenchLeafPaneViewState extends State<_WorkbenchLeafPaneView> {
       onPointerDown: (_) => widget.onFocusPane(),
       child: Container(
         key: Key('wb-pane-${widget.pane.paneId}'),
-        decoration: BoxDecoration(
-          color: tokens.canvas,
-          // 活跃窗格 1.5px 纯墨白顶边指示，无厚重外框
-          border: Border(
-            top: BorderSide(
-              color: widget.isActivePane
-                  ? tokens.accentPrimary
-                  : Colors.transparent,
-              width: 1.5,
-            ),
-          ),
-        ),
+        color: tokens.canvas,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[

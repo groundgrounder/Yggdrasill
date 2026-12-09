@@ -13,6 +13,7 @@ import '../../theme/ygg_icons.dart';
 import '../../theme/ygg_tokens.dart';
 import '../../theme/ygg_widgets.dart';
 import '../../utils/filename_utils.dart';
+import '../../widgets/model_effort_controls.dart';
 import '../settings/settings_page.dart';
 import '../world_viewer/world_viewer_page.dart';
 import 'canonize_dialog.dart';
@@ -228,11 +229,22 @@ class _PlayPageState extends State<PlayPage> {
   @override
   void didUpdateWidget(covariant PlayPage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    _settings = widget.settings;
+    if (oldWidget.settings != widget.settings) {
+      _settings = widget.settings;
+      if (_isPrimaryModelConfigured) _showConfigPrompt = false;
+    }
     if (oldWidget.controller != widget.controller) {
       oldWidget.controller?._detach(this);
       _attachController(widget.controller);
     }
+  }
+
+  void _handleSettingsUpdated(AppSettings next) {
+    setState(() {
+      _settings = next;
+      if (_isPrimaryModelConfigured) _showConfigPrompt = false;
+    });
+    widget.onSettingsUpdated(next);
   }
 
   @override
@@ -349,13 +361,7 @@ class _PlayPageState extends State<PlayPage> {
           gateway: widget.gateway,
           appDataDir: widget.appDataDir,
           initialSettings: _settings,
-          onSettingsUpdated: (AppSettings next) {
-            setState(() {
-              _settings = next;
-              if (_isPrimaryModelConfigured) _showConfigPrompt = false;
-            });
-            widget.onSettingsUpdated(next);
-          },
+          onSettingsUpdated: _handleSettingsUpdated,
           themeMode: widget.themeMode,
           onToggleTheme: widget.onToggleTheme,
         ),
@@ -1564,61 +1570,79 @@ class _PlayPageState extends State<PlayPage> {
     final canFloorOps = !busy && session.currentFloor > 0;
     final onPrimary = Theme.of(context).colorScheme.onPrimary;
 
-    final Widget leadingFooter;
-    if (canFloorOps) {
-      leadingFooter = SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            _PlayComposerGhostAction(
-              actionKey: const Key('play-regenerate-button'),
-              icon: YggIcons.refresh,
-              label: l10n.playActionRegenerate,
-              onTap: _regenerateLastFloor,
-            ),
-            const SizedBox(width: 2),
-            _PlayComposerGhostAction(
-              actionKey: const Key('play-rollback-button'),
-              icon: YggIcons.undo,
-              label: l10n.playActionRollback,
-              onTap: _confirmRollback,
-            ),
-          ],
-        ),
-      );
-    } else if (busy) {
-      leadingFooter = Row(
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          const SizedBox(width: 4),
-          SizedBox(
-            width: 11,
-            height: 11,
-            child: CircularProgressIndicator(
-              strokeWidth: 1.6,
-              color: tokens.inkSecondary,
-            ),
-          ),
-          const SizedBox(width: 6),
-          Flexible(
-            child: Text(
-              _isBookkeeping
-                  ? l10n.playBookkeepingStatus
-                  : l10n.playStreamingStatus,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                color: tokens.inkSecondary,
-                fontSize: 11.5,
+    final Widget leadingFooter = LayoutBuilder(
+      builder: (BuildContext ctx, BoxConstraints constraints) {
+        final hasExtra = canFloorOps || busy;
+        final modelMaxW = hasExtra
+            ? (constraints.maxWidth * 0.38).clamp(88.0, 152.0)
+            : (constraints.maxWidth - 84).clamp(88.0, 176.0);
+        return SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              ModelEffortControls(
+                gateway: widget.gateway,
+                appDataDir: widget.appDataDir,
+                settings: _settings,
+                onSettingsUpdated: _handleSettingsUpdated,
+                onOpenSettings: _openSettings,
+                keyPrefix: 'play',
+                modelMaxWidth: modelMaxW,
               ),
-            ),
+              if (canFloorOps) ...<Widget>[
+                Container(
+                  width: 1,
+                  height: 14,
+                  margin: const EdgeInsets.symmetric(horizontal: 5),
+                  color: tokens.borderSubtle,
+                ),
+                _PlayComposerGhostAction(
+                  actionKey: const Key('play-regenerate-button'),
+                  icon: YggIcons.refresh,
+                  label: l10n.playActionRegenerate,
+                  onTap: _regenerateLastFloor,
+                ),
+                const SizedBox(width: 2),
+                _PlayComposerGhostAction(
+                  actionKey: const Key('play-rollback-button'),
+                  icon: YggIcons.undo,
+                  label: l10n.playActionRollback,
+                  onTap: _confirmRollback,
+                ),
+              ] else if (busy) ...<Widget>[
+                Container(
+                  width: 1,
+                  height: 14,
+                  margin: const EdgeInsets.symmetric(horizontal: 6),
+                  color: tokens.borderSubtle,
+                ),
+                SizedBox(
+                  width: 11,
+                  height: 11,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 1.6,
+                    color: tokens.inkSecondary,
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  _isBookkeeping
+                      ? l10n.playBookkeepingStatus
+                      : l10n.playStreamingStatus,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                    color: tokens.inkSecondary,
+                    fontSize: 11.5,
+                  ),
+                ),
+              ],
+            ],
           ),
-        ],
-      );
-    } else {
-      leadingFooter = const SizedBox.shrink();
-    }
+        );
+      },
+    );
 
     final trailingFooter = _isStreaming
         ? Tooltip(
@@ -1723,35 +1747,50 @@ class _PlayPageState extends State<PlayPage> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[
-                if (canFloorOps)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: YggSpacing.xs + 2),
-                    child: Row(
-                      children: <Widget>[
-                        TextButton.icon(
-                          key: const Key('play-regenerate-button'),
-                          onPressed: _regenerateLastFloor,
-                          style: TextButton.styleFrom(
-                            visualDensity: VisualDensity.compact,
-                            foregroundColor: tokens.inkSecondary,
+                Padding(
+                  padding: const EdgeInsets.only(bottom: YggSpacing.xs + 2),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          ModelEffortControls(
+                            gateway: widget.gateway,
+                            appDataDir: widget.appDataDir,
+                            settings: _settings,
+                            onSettingsUpdated: _handleSettingsUpdated,
+                            onOpenSettings: _openSettings,
+                            keyPrefix: 'play',
+                            modelMaxWidth: 148,
                           ),
-                          icon: const Icon(YggIcons.refresh, size: 14.5),
-                          label: Text(l10n.playActionRegenerate),
-                        ),
-                        const SizedBox(width: YggSpacing.xs),
-                        TextButton.icon(
-                          key: const Key('play-rollback-button'),
-                          onPressed: _confirmRollback,
-                          style: TextButton.styleFrom(
-                            visualDensity: VisualDensity.compact,
-                            foregroundColor: tokens.inkSecondary,
-                          ),
-                          icon: const Icon(YggIcons.undo, size: 14.5),
-                          label: Text(l10n.playActionRollback),
-                        ),
-                      ],
+                          if (canFloorOps) ...<Widget>[
+                            Container(
+                              width: 1,
+                              height: 14,
+                              margin: const EdgeInsets.symmetric(horizontal: 5),
+                              color: tokens.borderSubtle,
+                            ),
+                            _PlayComposerGhostAction(
+                              actionKey: const Key('play-regenerate-button'),
+                              icon: YggIcons.refresh,
+                              label: l10n.playActionRegenerate,
+                              onTap: _regenerateLastFloor,
+                            ),
+                            const SizedBox(width: 2),
+                            _PlayComposerGhostAction(
+                              actionKey: const Key('play-rollback-button'),
+                              icon: YggIcons.undo,
+                              label: l10n.playActionRollback,
+                              onTap: _confirmRollback,
+                            ),
+                          ],
+                        ],
+                      ),
                     ),
                   ),
+                ),
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: <Widget>[

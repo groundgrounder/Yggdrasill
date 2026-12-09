@@ -8,6 +8,7 @@ import 'features/library/library_page.dart';
 import 'l10n/app_localizations.dart';
 import 'theme/ygg_theme.dart';
 import 'theme/ygg_tokens.dart';
+import 'utils/onboarding_store.dart';
 
 /// 平台分流铁律：按操作系统区分桌面 IDE 与移动端书架，绝不因窗口窄而隐藏桌面 IDE。
 bool isDesktopPlatform({bool? forceDesktopShell}) {
@@ -55,6 +56,7 @@ class YggdrasillApp extends StatefulWidget {
     this.initialWorlds,
     this.homeOverride,
     this.forceDesktopShell,
+    this.forceShowOnboarding = false,
   });
 
   final YggEngineGateway gateway;
@@ -64,6 +66,7 @@ class YggdrasillApp extends StatefulWidget {
   final List<WorldMeta>? initialWorlds;
   final Widget? homeOverride;
   final bool? forceDesktopShell;
+  final bool forceShowOnboarding;
 
   @override
   State<YggdrasillApp> createState() => _YggdrasillAppState();
@@ -72,6 +75,8 @@ class YggdrasillApp extends StatefulWidget {
 class _YggdrasillAppState extends State<YggdrasillApp> {
   late AppSettings _settings;
   late ThemeMode _themeMode;
+  bool _shouldAutoShowOnboarding = false;
+  bool _onboardingDismissedThisSession = false;
 
   @override
   void initState() {
@@ -79,6 +84,9 @@ class _YggdrasillAppState extends State<YggdrasillApp> {
     _settings = widget.initialSettings ?? defaultAppSettings();
     _themeMode =
         widget.initialThemeMode ?? _parseThemeMode(_settings.themeMode);
+    if (widget.homeOverride == null && widget.forceShowOnboarding) {
+      _shouldAutoShowOnboarding = true;
+    }
     if (widget.initialSettings == null) {
       _loadPersistedSettings();
     }
@@ -112,11 +120,13 @@ class _YggdrasillAppState extends State<YggdrasillApp> {
   }
 
   Future<void> _loadPersistedSettings() async {
+    AppSettings effective = _settings;
     try {
       final loaded = await widget.gateway.storageLoadSettings(
         widget.appDataDir,
       );
       if (!mounted) return;
+      effective = loaded;
       setState(() {
         _settings = loaded;
         if (widget.initialThemeMode == null) {
@@ -126,6 +136,27 @@ class _YggdrasillAppState extends State<YggdrasillApp> {
     } catch (_) {
       // 首次启动未存在 settings.json 时沿用默认值
     }
+    if (!mounted ||
+        widget.homeOverride != null ||
+        widget.forceShowOnboarding ||
+        _onboardingDismissedThisSession) {
+      return;
+    }
+    final isFreshUser =
+        effective.primaryModel.apiKey.trim().isEmpty &&
+        effective.recentLocalProjects.isEmpty;
+    if (!isFreshUser) return;
+    final completed = await OnboardingStore.isCompleted(widget.appDataDir);
+    if (!mounted || completed || _onboardingDismissedThisSession) return;
+    setState(() => _shouldAutoShowOnboarding = true);
+  }
+
+  void _handleOnboardingHandled() {
+    if (!mounted) return;
+    setState(() {
+      _shouldAutoShowOnboarding = false;
+      _onboardingDismissedThisSession = true;
+    });
   }
 
   void _onSettingsUpdated(AppSettings next) {
@@ -188,6 +219,8 @@ class _YggdrasillAppState extends State<YggdrasillApp> {
                   themeMode: _themeMode,
                   onToggleTheme: _toggleTheme,
                   initialWorlds: widget.initialWorlds,
+                  showOnboardingOnReady: _shouldAutoShowOnboarding,
+                  onOnboardingHandled: _handleOnboardingHandled,
                 )
               : LibraryPage(
                   gateway: widget.gateway,
@@ -197,6 +230,8 @@ class _YggdrasillAppState extends State<YggdrasillApp> {
                   themeMode: _themeMode,
                   onToggleTheme: _toggleTheme,
                   initialWorlds: widget.initialWorlds,
+                  showOnboardingOnReady: _shouldAutoShowOnboarding,
+                  onOnboardingHandled: _handleOnboardingHandled,
                 )),
     );
   }

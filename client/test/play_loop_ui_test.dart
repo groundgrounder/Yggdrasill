@@ -794,6 +794,7 @@ void main() {
       YggdrasillApp(
         gateway: gw,
         appDataDir: '/tmp/ygg-ui-lib',
+        initialSettings: defaultAppSettings(),
         forceDesktopShell: false,
       ),
     );
@@ -863,6 +864,7 @@ void main() {
       YggdrasillApp(
         gateway: gw,
         appDataDir: '/tmp/ygg-ui-lib-v6',
+        initialSettings: defaultAppSettings(),
         forceDesktopShell: false,
       ),
     );

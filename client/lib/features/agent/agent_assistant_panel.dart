@@ -9,6 +9,7 @@ import '../../theme/ygg_controls.dart';
 import '../../theme/ygg_icons.dart';
 import '../../theme/ygg_tokens.dart';
 import '../../theme/ygg_widgets.dart';
+import '../../widgets/model_effort_controls.dart';
 import 'agent_change_review_card.dart';
 import 'agent_skills_sheet.dart';
 
@@ -113,8 +114,6 @@ class _AgentAssistantPanelState extends State<AgentAssistantPanel> {
   StreamSubscription<AgentStreamEvent>? _runSub;
   String? _rollingSnapshotId;
   int _runSeq = 0;
-  bool _refreshingModels = false;
-  String _autoFetchedSignature = '';
 
   bool get _isRunning => _activeRunId != null;
 
@@ -129,7 +128,6 @@ class _AgentAssistantPanelState extends State<AgentAssistantPanel> {
     _turns = widget.initialTurns != null
         ? List<AgentChatTurn>.from(widget.initialTurns!)
         : <AgentChatTurn>[];
-    _maybeAutoFetchModels();
   }
 
   @override
@@ -137,7 +135,6 @@ class _AgentAssistantPanelState extends State<AgentAssistantPanel> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.settings != widget.settings) {
       _settings = widget.settings;
-      _maybeAutoFetchModels();
     }
     if (!_sameTarget(oldWidget.target, widget.target)) {
       _cancelActiveRunSilently();
@@ -148,89 +145,9 @@ class _AgentAssistantPanelState extends State<AgentAssistantPanel> {
     }
   }
 
-  void _maybeAutoFetchModels() {
-    final p = _settings.primaryModel;
-    final url = p.baseUrl.trim();
-    final key = p.apiKey.trim();
-    if (url.isEmpty || key.isEmpty || p.availableModels.isNotEmpty) {
-      return;
-    }
-    final sig = '$url|$key';
-    if (sig == _autoFetchedSignature) return;
-    _autoFetchedSignature = sig;
-    unawaited(_refreshAvailableModels(silent: true));
-  }
-
-  String? _normalizeEffort(String? raw) {
-    final trimmed = raw?.trim().toLowerCase() ?? '';
-    if (trimmed == 'low' || trimmed == 'medium' || trimmed == 'high') {
-      return trimmed;
-    }
-    return null;
-  }
-
-  void _updatePrimaryModel({
-    String? model,
-    String? reasoningEffort,
-    bool updateEffort = false,
-    List<String>? availableModels,
-  }) {
-    final p = _settings.primaryModel;
-    final nextPrimary = ModelProfile(
-      baseUrl: p.baseUrl,
-      apiKey: p.apiKey,
-      model: model ?? p.model,
-      temperature: p.temperature,
-      maxTokens: p.maxTokens,
-      reasoningEffort: updateEffort
-          ? _normalizeEffort(reasoningEffort)
-          : p.reasoningEffort,
-      availableModels: availableModels ?? p.availableModels,
-    );
-    final next = AppSettings(
-      themeMode: _settings.themeMode,
-      fontSize: _settings.fontSize,
-      lineHeight: _settings.lineHeight,
-      primaryModel: nextPrimary,
-      separateBookkeeper: _settings.separateBookkeeper,
-      bookkeeperModel: _settings.bookkeeperModel,
-      bookkeeperResponseMode: _settings.bookkeeperResponseMode,
-      recentLocalProjects: _settings.recentLocalProjects,
-    );
+  void _handleSettingsUpdated(AppSettings next) {
     setState(() => _settings = next);
     widget.onSettingsUpdated?.call(next);
-    unawaited(
-      widget.gateway
-          .storageSaveSettings(appDataDir: widget.appDataDir, settings: next)
-          .catchError((_) {}),
-    );
-  }
-
-  Future<void> _refreshAvailableModels({bool silent = false}) async {
-    final url = _settings.primaryModel.baseUrl.trim();
-    final key = _settings.primaryModel.apiKey.trim();
-    if (url.isEmpty || _refreshingModels) return;
-    setState(() => _refreshingModels = true);
-    try {
-      final models = await widget.gateway.llmListModels(
-        endpointUrl: url,
-        apiKey: key,
-      );
-      if (!mounted) return;
-      setState(() => _refreshingModels = false);
-      _updatePrimaryModel(availableModels: models);
-    } catch (err) {
-      if (!mounted) return;
-      setState(() => _refreshingModels = false);
-      if (!silent) {
-        final l10n = AppLocalizations.of(context)!;
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(l10n.settingsModelsFetchFailed(err.toString())),
-          ),
-        );
-      }
-    }
   }
 
   @override
@@ -1077,120 +994,17 @@ class _AgentAssistantPanelState extends State<AgentAssistantPanel> {
     );
   }
 
-  Widget _buildComposerFooterLeading(
-    BuildContext context,
-    AppLocalizations l10n,
-    YggThemeTokens tokens,
-  ) {
-    final p = _settings.primaryModel;
-    final currentModel = p.model.trim();
-    final canRefresh = p.baseUrl.trim().isNotEmpty;
-    final modelIds = <String>[
-      if (currentModel.isNotEmpty && !p.availableModels.contains(currentModel))
-        currentModel,
-      ...p.availableModels,
-    ];
-
-    final modelOptions = <YggDropdownOption<String>>[
-      if (modelIds.isEmpty)
-        YggDropdownOption<String>(
-          value: '',
-          label: l10n.agentModelUnset,
-          itemKey: const Key('agent-model-opt-unset'),
-        )
-      else
-        for (final id in modelIds)
-          YggDropdownOption<String>(
-            value: id,
-            label: id,
-            itemKey: Key('agent-model-opt-$id'),
-          ),
-      if (canRefresh)
-        YggDropdownOption<String>(
-          value: '__refresh__',
-          label: l10n.agentModelRefreshAction,
-          icon: YggIcons.refresh,
-          itemKey: const Key('agent-model-opt-refresh'),
-        ),
-    ];
-
-    final effortValue = _normalizeEffort(p.reasoningEffort) ?? '';
-
-    return Row(
-      children: <Widget>[
-        Flexible(
-          child: YggCompactDropdown<String>(
-            key: const Key('agent-model-dropdown'),
-            ghost: true,
-            value: currentModel.isNotEmpty
-                ? currentModel
-                : (modelIds.isNotEmpty ? modelIds.first : ''),
-            tooltip: l10n.agentModelDropdownTooltip,
-            maxWidth: 168,
-            height: 26,
-            options: modelOptions,
-            onSelected: (String value) {
-              if (value == '__refresh__') {
-                unawaited(_refreshAvailableModels(silent: false));
-                return;
-              }
-              if (value.isEmpty) {
-                widget.onOpenSettings();
-                return;
-              }
-              _updatePrimaryModel(model: value);
-            },
-          ),
-        ),
-        const SizedBox(width: 2),
-        YggCompactDropdown<String>(
-          key: const Key('agent-effort-dropdown'),
-          ghost: true,
-          value: effortValue,
-          tooltip: l10n.agentEffortDropdownTooltip,
-          maxWidth: 72,
-          height: 26,
-          options: <YggDropdownOption<String>>[
-            YggDropdownOption<String>(
-              value: '',
-              label: l10n.reasoningEffortDefault,
-              itemKey: const Key('agent-effort-opt-default'),
-            ),
-            YggDropdownOption<String>(
-              value: 'low',
-              label: l10n.reasoningEffortLow,
-              itemKey: const Key('agent-effort-opt-low'),
-            ),
-            YggDropdownOption<String>(
-              value: 'medium',
-              label: l10n.reasoningEffortMedium,
-              itemKey: const Key('agent-effort-opt-medium'),
-            ),
-            YggDropdownOption<String>(
-              value: 'high',
-              label: l10n.reasoningEffortHigh,
-              itemKey: const Key('agent-effort-opt-high'),
-            ),
-          ],
-          onSelected: (String value) {
-            _updatePrimaryModel(
-              reasoningEffort: value.isEmpty ? null : value,
-              updateEffort: true,
-            );
-          },
-        ),
-        if (_refreshingModels) ...<Widget>[
-          const SizedBox(width: 6),
-          SizedBox(
-            width: 12,
-            height: 12,
-            child: CircularProgressIndicator(
-              strokeWidth: 1.6,
-              color: tokens.inkSecondary,
-            ),
-          ),
-        ],
-      ],
+  Widget _buildComposerFooterLeading() {
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: ModelEffortControls(
+        gateway: widget.gateway,
+        appDataDir: widget.appDataDir,
+        settings: _settings,
+        onSettingsUpdated: _handleSettingsUpdated,
+        onOpenSettings: widget.onOpenSettings,
+        keyPrefix: 'agent',
+      ),
     );
   }
 
@@ -1249,7 +1063,7 @@ class _AgentAssistantPanelState extends State<AgentAssistantPanel> {
           minLines: 2,
           maxLines: 5,
           onSubmit: _sendPrompt,
-          leadingFooter: _buildComposerFooterLeading(context, l10n, tokens),
+          leadingFooter: _buildComposerFooterLeading(),
           trailingFooter: actionButton,
         ),
       ),

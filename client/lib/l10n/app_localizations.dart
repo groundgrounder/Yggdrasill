@@ -4851,6 +4851,180 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'开始游玩'**
   String get novelStartPlayConfirmAction;
+
+  /// No description provided for @settingsProviderPresetTooltip.
+  ///
+  /// In zh, this message translates to:
+  /// **'选择常用服务商'**
+  String get settingsProviderPresetTooltip;
+
+  /// No description provided for @providerPresetDeepSeek.
+  ///
+  /// In zh, this message translates to:
+  /// **'DeepSeek'**
+  String get providerPresetDeepSeek;
+
+  /// No description provided for @providerPresetMiniMax.
+  ///
+  /// In zh, this message translates to:
+  /// **'MiniMax'**
+  String get providerPresetMiniMax;
+
+  /// No description provided for @providerPresetGoogleAiStudio.
+  ///
+  /// In zh, this message translates to:
+  /// **'Google AI Studio'**
+  String get providerPresetGoogleAiStudio;
+
+  /// No description provided for @providerPresetOpenAi.
+  ///
+  /// In zh, this message translates to:
+  /// **'OpenAI'**
+  String get providerPresetOpenAi;
+
+  /// No description provided for @providerPresetOpenRouter.
+  ///
+  /// In zh, this message translates to:
+  /// **'OpenRouter'**
+  String get providerPresetOpenRouter;
+
+  /// No description provided for @providerPresetSiliconFlow.
+  ///
+  /// In zh, this message translates to:
+  /// **'硅基流动'**
+  String get providerPresetSiliconFlow;
+
+  /// No description provided for @settingsOnboardingAction.
+  ///
+  /// In zh, this message translates to:
+  /// **'新手引导'**
+  String get settingsOnboardingAction;
+
+  /// No description provided for @onboardingStepProgress.
+  ///
+  /// In zh, this message translates to:
+  /// **'第 {current} 步，共 {total} 步'**
+  String onboardingStepProgress(int current, int total);
+
+  /// No description provided for @onboardingSkipAction.
+  ///
+  /// In zh, this message translates to:
+  /// **'跳过'**
+  String get onboardingSkipAction;
+
+  /// No description provided for @onboardingLaterAction.
+  ///
+  /// In zh, this message translates to:
+  /// **'稍后配置'**
+  String get onboardingLaterAction;
+
+  /// No description provided for @onboardingPrevAction.
+  ///
+  /// In zh, this message translates to:
+  /// **'上一步'**
+  String get onboardingPrevAction;
+
+  /// No description provided for @onboardingNextAction.
+  ///
+  /// In zh, this message translates to:
+  /// **'下一步'**
+  String get onboardingNextAction;
+
+  /// No description provided for @onboardingStep1Title.
+  ///
+  /// In zh, this message translates to:
+  /// **'欢迎使用 Yggdrasill'**
+  String get onboardingStep1Title;
+
+  /// No description provided for @onboardingStep1Lead.
+  ///
+  /// In zh, this message translates to:
+  /// **'在一个工作台内完成写作、游玩与世界书整理。'**
+  String get onboardingStep1Lead;
+
+  /// No description provided for @onboardingFeatureNovelTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'写作'**
+  String get onboardingFeatureNovelTitle;
+
+  /// No description provided for @onboardingFeatureNovelDesc.
+  ///
+  /// In zh, this message translates to:
+  /// **'按章节与故事线推进正文，随时执行防吃书检查。'**
+  String get onboardingFeatureNovelDesc;
+
+  /// No description provided for @onboardingFeaturePlayTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'游玩'**
+  String get onboardingFeaturePlayTitle;
+
+  /// No description provided for @onboardingFeaturePlayDesc.
+  ///
+  /// In zh, this message translates to:
+  /// **'围绕世界设定自由互动，同步记录角色与事件变化。'**
+  String get onboardingFeaturePlayDesc;
+
+  /// No description provided for @onboardingFeatureWorldTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'世界书'**
+  String get onboardingFeatureWorldTitle;
+
+  /// No description provided for @onboardingFeatureWorldDesc.
+  ///
+  /// In zh, this message translates to:
+  /// **'用角色档案、事件树与关系图梳理完整世界设定。'**
+  String get onboardingFeatureWorldDesc;
+
+  /// No description provided for @onboardingStep2Title.
+  ///
+  /// In zh, this message translates to:
+  /// **'配置模型'**
+  String get onboardingStep2Title;
+
+  /// No description provided for @onboardingStep2Lead.
+  ///
+  /// In zh, this message translates to:
+  /// **'选择常用服务商并填写密钥，也可跳过稍后再在设置中配置。'**
+  String get onboardingStep2Lead;
+
+  /// No description provided for @onboardingStep3Title.
+  ///
+  /// In zh, this message translates to:
+  /// **'开始创作'**
+  String get onboardingStep3Title;
+
+  /// No description provided for @onboardingStep3Body.
+  ///
+  /// In zh, this message translates to:
+  /// **'现在可以打开内置示例作品熟悉界面，或直接进入工作台开始创作。'**
+  String get onboardingStep3Body;
+
+  /// No description provided for @onboardingModelReadyNotice.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前主力模型已就绪：{model}。'**
+  String onboardingModelReadyNotice(String model);
+
+  /// No description provided for @onboardingModelPendingNotice.
+  ///
+  /// In zh, this message translates to:
+  /// **'尚未配置主力模型，之后可随时在设置中填写。'**
+  String get onboardingModelPendingNotice;
+
+  /// No description provided for @onboardingOpenSampleAction.
+  ///
+  /// In zh, this message translates to:
+  /// **'打开示例作品'**
+  String get onboardingOpenSampleAction;
+
+  /// No description provided for @onboardingEnterWorkbenchAction.
+  ///
+  /// In zh, this message translates to:
+  /// **'进入工作台'**
+  String get onboardingEnterWorkbenchAction;
 }
 
 class _AppLocalizationsDelegate

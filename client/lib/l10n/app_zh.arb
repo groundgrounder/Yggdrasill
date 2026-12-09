@@ -1466,5 +1466,51 @@
   "novelStartPlayDialogTitle": "从本章开始游玩",
   "novelStartPlaySaveNameLabel": "存档名称（可选）",
   "novelStartPlaySaveNameHint": "留空默认以章节标题命名",
-  "novelStartPlayConfirmAction": "开始游玩"
+  "novelStartPlayConfirmAction": "开始游玩",
+  "settingsProviderPresetTooltip": "选择常用服务商",
+  "providerPresetDeepSeek": "DeepSeek",
+  "providerPresetMiniMax": "MiniMax",
+  "providerPresetGoogleAiStudio": "Google AI Studio",
+  "providerPresetOpenAi": "OpenAI",
+  "providerPresetOpenRouter": "OpenRouter",
+  "providerPresetSiliconFlow": "硅基流动",
+  "settingsOnboardingAction": "新手引导",
+  "onboardingStepProgress": "第 {current} 步，共 {total} 步",
+  "@onboardingStepProgress": {
+    "placeholders": {
+      "current": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "onboardingSkipAction": "跳过",
+  "onboardingLaterAction": "稍后配置",
+  "onboardingPrevAction": "上一步",
+  "onboardingNextAction": "下一步",
+  "onboardingStep1Title": "欢迎使用 Yggdrasill",
+  "onboardingStep1Lead": "在一个工作台内完成写作、游玩与世界书整理。",
+  "onboardingFeatureNovelTitle": "写作",
+  "onboardingFeatureNovelDesc": "按章节与故事线推进正文，随时执行防吃书检查。",
+  "onboardingFeaturePlayTitle": "游玩",
+  "onboardingFeaturePlayDesc": "围绕世界设定自由互动，同步记录角色与事件变化。",
+  "onboardingFeatureWorldTitle": "世界书",
+  "onboardingFeatureWorldDesc": "用角色档案、事件树与关系图梳理完整世界设定。",
+  "onboardingStep2Title": "配置模型",
+  "onboardingStep2Lead": "选择常用服务商并填写密钥，也可跳过稍后再在设置中配置。",
+  "onboardingStep3Title": "开始创作",
+  "onboardingStep3Body": "现在可以打开内置示例作品熟悉界面，或直接进入工作台开始创作。",
+  "onboardingModelReadyNotice": "当前主力模型已就绪：{model}。",
+  "@onboardingModelReadyNotice": {
+    "placeholders": {
+      "model": {
+        "type": "String"
+      }
+    }
+  },
+  "onboardingModelPendingNotice": "尚未配置主力模型，之后可随时在设置中填写。",
+  "onboardingOpenSampleAction": "打开示例作品",
+  "onboardingEnterWorkbenchAction": "进入工作台"
 }

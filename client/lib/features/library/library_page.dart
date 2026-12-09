@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
@@ -11,6 +12,7 @@ import '../../theme/ygg_tokens.dart';
 import '../../theme/ygg_widgets.dart';
 import '../../utils/filename_utils.dart';
 import '../novel/world_workspace_page.dart';
+import '../onboarding/onboarding_dialog.dart';
 import '../settings/settings_page.dart';
 
 /// 移动端首页 · 我的作品（游玩 ⇄ 写作双态入口，不暴露桌面多窗格与终端）：
@@ -26,6 +28,8 @@ class LibraryPage extends StatefulWidget {
     required this.themeMode,
     required this.onToggleTheme,
     this.initialWorlds,
+    this.showOnboardingOnReady = false,
+    this.onOnboardingHandled,
   });
 
   final YggEngineGateway gateway;
@@ -35,6 +39,8 @@ class LibraryPage extends StatefulWidget {
   final ThemeMode themeMode;
   final VoidCallback onToggleTheme;
   final List<WorldMeta>? initialWorlds;
+  final bool showOnboardingOnReady;
+  final VoidCallback? onOnboardingHandled;
 
   @override
   State<LibraryPage> createState() => _LibraryPageState();
@@ -44,6 +50,7 @@ class _LibraryPageState extends State<LibraryPage> {
   List<WorldMeta> _worlds = <WorldMeta>[];
   bool _loading = true;
   String? _error;
+  bool _onboardingPresented = false;
 
   @override
   void initState() {
@@ -53,6 +60,56 @@ class _LibraryPageState extends State<LibraryPage> {
       _loading = false;
     } else {
       _initWorkspace();
+    }
+    _maybeScheduleOnboarding();
+  }
+
+  @override
+  void didUpdateWidget(covariant LibraryPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.showOnboardingOnReady && !oldWidget.showOnboardingOnReady) {
+      _maybeScheduleOnboarding();
+    }
+  }
+
+  void _maybeScheduleOnboarding() {
+    if (!widget.showOnboardingOnReady || _onboardingPresented) return;
+    _onboardingPresented = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      unawaited(_presentOnboarding());
+    });
+  }
+
+  Future<void> _openSampleWorld() async {
+    WorldMeta? sample = _worlds
+        .where((w) => w.sourceType == 'bundled')
+        .firstOrNull;
+    sample ??= _worlds.firstOrNull;
+    if (sample == null) {
+      await _restoreBundledWorld();
+      if (!mounted) return;
+      sample = _worlds.where((w) => w.sourceType == 'bundled').firstOrNull;
+      sample ??= _worlds.firstOrNull;
+    }
+    if (sample == null || !mounted) return;
+    await _openWorld(sample);
+  }
+
+  Future<void> _presentOnboarding() async {
+    final outcome = await showOnboardingFlow(
+      context: context,
+      gateway: widget.gateway,
+      appDataDir: widget.appDataDir,
+      initialSettings: widget.settings,
+      onSettingsUpdated: widget.onSettingsUpdated,
+      hasSampleWorldAction: true,
+      preferBottomSheet: true,
+    );
+    widget.onOnboardingHandled?.call();
+    if (!mounted) return;
+    if (outcome == OnboardingOutcome.openSampleWorld) {
+      await _openSampleWorld();
     }
   }
 
@@ -147,6 +204,7 @@ class _LibraryPageState extends State<LibraryPage> {
           onSettingsUpdated: widget.onSettingsUpdated,
           themeMode: widget.themeMode,
           onToggleTheme: widget.onToggleTheme,
+          onOpenSampleWorld: () => unawaited(_openSampleWorld()),
         ),
       ),
     );

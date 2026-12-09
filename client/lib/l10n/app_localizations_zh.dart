@@ -2565,4 +2565,95 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get novelStartPlayConfirmAction => '开始游玩';
+
+  @override
+  String get settingsProviderPresetTooltip => '选择常用服务商';
+
+  @override
+  String get providerPresetDeepSeek => 'DeepSeek';
+
+  @override
+  String get providerPresetMiniMax => 'MiniMax';
+
+  @override
+  String get providerPresetGoogleAiStudio => 'Google AI Studio';
+
+  @override
+  String get providerPresetOpenAi => 'OpenAI';
+
+  @override
+  String get providerPresetOpenRouter => 'OpenRouter';
+
+  @override
+  String get providerPresetSiliconFlow => '硅基流动';
+
+  @override
+  String get settingsOnboardingAction => '新手引导';
+
+  @override
+  String onboardingStepProgress(int current, int total) {
+    return '第 $current 步，共 $total 步';
+  }
+
+  @override
+  String get onboardingSkipAction => '跳过';
+
+  @override
+  String get onboardingLaterAction => '稍后配置';
+
+  @override
+  String get onboardingPrevAction => '上一步';
+
+  @override
+  String get onboardingNextAction => '下一步';
+
+  @override
+  String get onboardingStep1Title => '欢迎使用 Yggdrasill';
+
+  @override
+  String get onboardingStep1Lead => '在一个工作台内完成写作、游玩与世界书整理。';
+
+  @override
+  String get onboardingFeatureNovelTitle => '写作';
+
+  @override
+  String get onboardingFeatureNovelDesc => '按章节与故事线推进正文，随时执行防吃书检查。';
+
+  @override
+  String get onboardingFeaturePlayTitle => '游玩';
+
+  @override
+  String get onboardingFeaturePlayDesc => '围绕世界设定自由互动，同步记录角色与事件变化。';
+
+  @override
+  String get onboardingFeatureWorldTitle => '世界书';
+
+  @override
+  String get onboardingFeatureWorldDesc => '用角色档案、事件树与关系图梳理完整世界设定。';
+
+  @override
+  String get onboardingStep2Title => '配置模型';
+
+  @override
+  String get onboardingStep2Lead => '选择常用服务商并填写密钥，也可跳过稍后再在设置中配置。';
+
+  @override
+  String get onboardingStep3Title => '开始创作';
+
+  @override
+  String get onboardingStep3Body => '现在可以打开内置示例作品熟悉界面，或直接进入工作台开始创作。';
+
+  @override
+  String onboardingModelReadyNotice(String model) {
+    return '当前主力模型已就绪：$model。';
+  }
+
+  @override
+  String get onboardingModelPendingNotice => '尚未配置主力模型，之后可随时在设置中填写。';
+
+  @override
+  String get onboardingOpenSampleAction => '打开示例作品';
+
+  @override
+  String get onboardingEnterWorkbenchAction => '进入工作台';
 }

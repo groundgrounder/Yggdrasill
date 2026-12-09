@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
@@ -11,6 +12,7 @@ import '../../theme/ygg_icons.dart';
 import '../../theme/ygg_tokens.dart';
 import '../../utils/filename_utils.dart';
 import '../../widgets/desktop_title_bar.dart';
+import '../onboarding/onboarding_dialog.dart';
 import '../settings/settings_page.dart';
 import '../workbench/workbench_pane_tree.dart';
 import 'ide_shell_page.dart';
@@ -29,6 +31,8 @@ class IdeWelcomePage extends StatefulWidget {
     required this.themeMode,
     required this.onToggleTheme,
     this.initialWorlds,
+    this.showOnboardingOnReady = false,
+    this.onOnboardingHandled,
   });
 
   final YggEngineGateway gateway;
@@ -38,6 +42,8 @@ class IdeWelcomePage extends StatefulWidget {
   final ThemeMode themeMode;
   final VoidCallback onToggleTheme;
   final List<WorldMeta>? initialWorlds;
+  final bool showOnboardingOnReady;
+  final VoidCallback? onOnboardingHandled;
 
   @override
   State<IdeWelcomePage> createState() => _IdeWelcomePageState();
@@ -65,6 +71,7 @@ class _IdeWelcomePageState extends State<IdeWelcomePage> {
   List<WorldMeta> _worlds = <WorldMeta>[];
   bool _loading = true;
   String? _error;
+  bool _onboardingPresented = false;
 
   @override
   void initState() {
@@ -74,6 +81,56 @@ class _IdeWelcomePageState extends State<IdeWelcomePage> {
       _loading = false;
     } else {
       _initWorkspace();
+    }
+    _maybeScheduleOnboarding();
+  }
+
+  @override
+  void didUpdateWidget(covariant IdeWelcomePage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.showOnboardingOnReady && !oldWidget.showOnboardingOnReady) {
+      _maybeScheduleOnboarding();
+    }
+  }
+
+  void _maybeScheduleOnboarding() {
+    if (!widget.showOnboardingOnReady || _onboardingPresented) return;
+    _onboardingPresented = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      unawaited(_presentOnboarding());
+    });
+  }
+
+  Future<void> _openSampleWorld() async {
+    WorldMeta? sample = _worlds
+        .where((w) => w.sourceType == 'bundled')
+        .firstOrNull;
+    sample ??= _worlds.firstOrNull;
+    if (sample == null) {
+      await _restoreBundledWorld();
+      if (!mounted) return;
+      sample = _worlds.where((w) => w.sourceType == 'bundled').firstOrNull;
+      sample ??= _worlds.firstOrNull;
+    }
+    if (sample == null || !mounted) return;
+    await _openWorldInIde(sample);
+  }
+
+  Future<void> _presentOnboarding() async {
+    final outcome = await showOnboardingFlow(
+      context: context,
+      gateway: widget.gateway,
+      appDataDir: widget.appDataDir,
+      initialSettings: widget.settings,
+      onSettingsUpdated: widget.onSettingsUpdated,
+      hasSampleWorldAction: true,
+      preferBottomSheet: false,
+    );
+    widget.onOnboardingHandled?.call();
+    if (!mounted) return;
+    if (outcome == OnboardingOutcome.openSampleWorld) {
+      await _openSampleWorld();
     }
   }
 
@@ -386,6 +443,7 @@ class _IdeWelcomePageState extends State<IdeWelcomePage> {
           onSettingsUpdated: widget.onSettingsUpdated,
           themeMode: widget.themeMode,
           onToggleTheme: widget.onToggleTheme,
+          onOpenSampleWorld: () => unawaited(_openSampleWorld()),
         ),
       ),
     );
