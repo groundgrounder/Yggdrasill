@@ -1,128 +1,82 @@
 # Yggdrasill
 
-基于结构化世界书的 AI 写作与游玩工作台。Yggdrasill 将时间线、地点层级、人物分期与事件因果交给纯 JS 确定性引擎维护，防止长篇创作前后冲突，让创作者与 AI 专注叙事本身。
+**创造故事，创造世界。**
 
-- **双态工作台**：写作与游玩共用同一份纯文本世界书。创作者既可以从一句灵感开始游玩并导出标准世界书，也可以在长篇写作中按故事线与章节推进正文，随时从任意一章进入游玩寻找灵感。
-- **确定性世界书**：角色档案、地点层级、事件因果与多条故事线均为开放纯文本 YAML 与 TXT 文件。每轮按当前时间、地点链、在场角色与字符预算动态抽取上下文，避免提前泄露未发生剧情，并支持撤销改动与导出续章。
-- **全平台客户端**：[`client/`](client/README.md) 基于 Flutter 与 Rust（`flutter_rust_bridge`, `rquickjs`, `rustls`）直接运行纯 JS 内核 [`core/pure.mjs`](core/pure.mjs)，提供桌面端（macOS, Linux, Windows）与移动端（Android, iOS）统一工作台、内置双轨 Tool-Calling AI 助手与自动保存设置，并内置 `yggdrasill-skills v0.2.1` 离线资产。
-- **SillyTavern 导出**：保留在主仓 `adapter/` 与 `presets/` 中，作为可选扩展将世界书离线打包为增强角色卡，不介入日常写作或游玩。
+Yggdrasill 是基于开放纯文本世界书的 AI 写作与游玩工作台，把时间线、地点层级、人物阶段与事件因果交给确定性引擎管理，让 AI 在同一套世界里自由写作与游玩而不前后矛盾。工作台支持 macOS, Linux, Windows, Android, iOS 客户端与命令行使用，采用 `AGPL-3.0-only` 开源许可。
 
-内置公版示例《三国演义·第一至三回》（[`examples/三国演义/`](examples/三国演义/)，含 744 个世界书文件、约 **15.7 万字符**、37 个角色组、45 份分期档案、80 个公共条目与 150 个事件）。在方案 `榜前长叹`、地点 `涿县`、在场角色 `刘备` 与 `张飞` 条件下运行 `ygg context`，单轮抽取约 **9,344 字符**进入上下文（约占全库 6%；44 条已发生经历选入 6 条，候选事件 1 条）。
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/workbench-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/workbench-light.png">
+  <img alt="Yggdrasill 桌面端实机界面（公版示例《三国演义·第一至三回》）" src="docs/assets/workbench-light.png">
+</picture>
+
+公版示例《三国演义·第一至三回》桌面端实机界面：左侧展示游玩当前状态与存档，右侧为写作与游玩双分屏（[亮色界面](docs/assets/workbench-light.png)、[暗色界面](docs/assets/workbench-dark.png)）。
+
+仓库内置公版示例《三国演义·第一至三回》（[`examples/三国演义/`](examples/三国演义/)），包含 744 个世界书文件、约 15.7 万字符。在开局方案 `榜前长叹`、地点 `涿县`、在场角色 `刘备` 与 `张飞` 条件下运行上下文抽取，单轮仅送入约 9,344 字符（约占全库 6%），按需加载当前时空与在场人物信息。
+
+## 核心能力
+
+- **写作**：按章节与分支故事线推进长篇正文，依据当前时间与角色视角过滤未发生剧情，运行防吃书检查排查设定冲突。章末可将新角色、新条目与新事件同步回世界书，也可从任意章节直接进入游玩，或导出 Markdown, TXT, EPUB 3 文件。
+- **游玩**：支持从零设定开玩，或挂载既有世界书与角色卡开局。引擎自动追踪角色位置与事件推进，支持随时撤销改动与多存档切换；一局结束后，可将整局经历改编成章节，或导出为新的标准世界书。
+- **世界书**：角色档案、地点层级、事件因果与多条故事线全部保存为开放纯文本文件。角色档案随事件推进切换阶段，改写上游节点后冲突下游自动截断；单轮上下文按当前时空与在场人物动态抽取，长度与世界总规模解耦。
+- **SillyTavern 导出**：可选扩展模块，按需将世界书离线打包为增强角色卡，或将成品卡还原为本地作品。在 SillyTavern 中游玩时，可选导入仓库附带的「可选开箱预设」[`presets/yggdrasill.json`](presets/yggdrasill.json)，详见[预设说明](presets/README.md)与[第六章「酒馆适配」](docs/06-酒馆适配.md)。
 
 ## 快速上手
 
-### 1. 客户端工作台
+### 客户端
 
-主仓 `client/` 已落地全平台客户端工作台，桌面端提供自由多窗格标签组、写作与游玩统一工具条、右侧内置 AI 助手、边改边自动保存设置以及 5 大世界视图（`事件树`、`关系图`、`角色档案`、`分支推演`、`上下文预览`），移动端提供「我的作品」书架、写作与游玩双态以及全屏 AI 助手。填入 API 配置即可离线调用内置的 `yggdrasill-skills v0.2.1` 全套技能，无需额外配置命令行。
+面向桌面端与移动端创作者。打开应用并在设置中填写模型接口后，即可在同一工作台内写作、游玩、浏览 5 大世界视图（`事件树`、`关系图`、`角色档案`、`分支推演`、`上下文预览`），并离线调用内置 AI 助手与全部 15 项官方技能。本地构建与运行步骤见 [`client/README.md`](client/README.md)。
 
-本地构建、图标生成与测试方法见 [`client/README.md`](client/README.md)。
+### 命令行
 
-### 2. 命令行工具
-
-使用命令行 `ygg` 需 **Node.js >= 20**，可全局安装：
+面向终端用户与外部 AI Agent，需 Node.js >= 20。安装 `ygg` 命令行工具后，可按需从官方技能仓 [`groundgrounder/yggdrasill-skills`](https://github.com/groundgrounder/yggdrasill-skills)（`v0.2.1`，15 项技能）安装 Agent Skills：
 
 ```bash
+# 全局安装命令行工具
 npm install -g github:groundgrounder/Yggdrasill
-```
 
-NixOS 或 Nix 用户可通过 Flake 安装 `ygg`：
-
-```bash
+# Nix 用户安装方式
 nix profile add github:groundgrounder/Yggdrasill
-```
 
-### 3. 官方技能集
-
-官方 AI Agent 技能集独立维护于公开仓库 [`groundgrounder/yggdrasill-skills`](https://github.com/groundgrounder/yggdrasill-skills)（当前版本 `v0.2.1`，共 15 项独立技能，按世界构筑 8 项、游玩 1 项、写作 1 项、SillyTavern 适配 5 项归组）。在任意支持 Agent Skills 的 AI Agent（如 Antigravity, Claude Code, Codex）中，可通过 `npx skills add` 安装全套或单个技能：
-
-```bash
-# 全套安装
+# 为 AI Agent 安装全套官方技能
 npx skills add groundgrounder/yggdrasill-skills
-
-# 按需单装写作或游玩技能
-npx skills add groundgrounder/yggdrasill-skills --skill ygg-novel
-npx skills add groundgrounder/yggdrasill-skills --skill ygg-play
 ```
 
-### 4. 游玩入口
+常用入口如下：
 
-在空文件夹中安装 `ygg` 与 `ygg-play` 后，开启 AI Agent 即可直接游玩：
-
-1. 新建用于游玩的空文件夹（例如 `dream-play`）。
-2. 在该文件夹中用一句话零设定开玩，或导入已有世界书与角色卡（兼容世界树成品卡与普通 SillyTavern 角色卡）直接开局。
-3. 游玩中可随时调整文风、查看不含剧透的角色状态、撤销回退，或运行 `ygg play export` 将整局经历与新增角色、地点、事件导出为标准世界书作品。
-
-详细用法见 [`ygg play` 命令参考](docs/参考/命令.md#play)，技能说明见 [`ygg-play` 入口](https://github.com/groundgrounder/yggdrasill-skills/blob/main/skills/ygg-play/SKILL.md)。
-
-### 5. 写作入口
-
-在任意世界书作品中，使用 `ygg novel` 维护 `<项目目录>/小说/` 开放纯文本写作目录（与 `世界书/` 平级，打包角色卡时不纳入）：
-
-- `ygg novel init`, `new`, `branch`, `list`：按文件系统自然数字序管理卷、章、多场景与分支故事线。
-- `ygg novel context`, `check`：按章节 YAML Frontmatter 封卷路由，剥离锚点后的未来事件并过滤非当前视角私密信息，执行 5 类确定性防吃书检查并生成审校提示词。
-- `ygg novel sync-prompt`, `sync-apply`：章末提炼新角色、新条目与动态事件，经 `checkWorldbookCore` 复检 0 错误后同步回 `世界书/`。
-- `ygg novel play` 与 `ygg novel adapt`：从任意章节创建真实 `ygg play` 游玩存档，或将游玩记录改编为带 `来源存档` 溯源的标准章节 `.md`。
-- `ygg novel export`：导出剥离作者注释的 Markdown, TXT 或无外部依赖的合规 EPUB 3 文件。
-
-详细契约见「[写作目录参考](docs/参考/小说.md)」与 [`ygg novel` 命令参考](docs/参考/命令.md#novel)。
-
-### 6. 世界构筑
-
-使用 `ygg-guide`（创作引导）与其余 7 项世界构筑技能，可从轻量原创起步，也可按 `0→4b` 分层流程搭建长篇世界书：
-
-1. 新建作品文件夹（例如 `my-world`），安装 `ygg` 与全套官方技能。
-2. 在作品文件夹中启动 AI Agent，先由 `ygg-guide` 检查进度并规划后续步骤。
-3. 随时运行 `ygg check` 做静态检查与抽样，用 `ygg if` 推演分支影响面，用 `ygg context` 核对单轮路由与预算。
-
-完整实战流程见[作者指南](docs/作者指南.md)。
-
-### 7. SillyTavern 导出
-
-如需将世界书导出为可在 SillyTavern 离线游玩的增强角色卡（不含酒馆原生世界书，不改动全局列表，支持声明式外观主题与导出进度），可在克隆本仓库并执行 `npm ci` 后（或通过 Nix 安装）运行 `ygg pack <项目目录>`；已有世界树成品卡（JSON 或 PNG）可用 `ygg unpack <角色卡文件> -o <输出目录>` 纯静态还原为本地作品目录。
-
-在 SillyTavern 中游玩时，可选导入本仓库附带的「可选开箱预设」[`presets/yggdrasill.json`](presets/yggdrasill.json)；若沿用自有预设，请关闭要求模型输出变量或状态块的规则，避免与后台状态更新冲突。详细说明见[第六章「酒馆适配」](docs/06-酒馆适配.md)与[预设说明](presets/README.md)。
-
-## 核心机制
-
-- **事件树**：事件按时间窗口、门槛与排斥构成因果网络，所有故事线与 `if` 线共用同一结构，改写上游节点后冲突下游自动截断。
-- **角色档案**：角色档案随关键事件与世界线推进自动切换，人物设定不会停留在开局快照。
-- **动态路由**：每轮仅按当前时间、地点链、在场角色与最近提及抽取内容；在场角色载入当前分期完整档案，未到场角色只保留基本称呼，世界规模与单轮上下文长度解耦。
-- **状态分离**：叙事模型专注正文输出，不夹带状态更新规则；后台状态更新独立于对话历史（可指定独立后台模型），提炼变更并经协议逐条校验后保存，状态按命令确定性重放，支持回退与分级兼容升级。
-- **续章导出**：支持从零设定开玩，在游玩中记录新角色、地点、势力与事件，并导出为标准纯文本世界书。
+- **写作**：使用 `ygg novel` 管理卷章、分支故事线、防吃书检查、设定同步与导出，详见「[写作目录参考](docs/参考/小说.md)」与 [`ygg novel` 命令参考](docs/参考/命令.md#novel)。
+- **游玩**：使用 `ygg play` 从零开局或载入世界书与角色卡，支持多存档、撤销改动与导出世界书，详见 [`ygg play` 命令参考](docs/参考/命令.md#play)。
+- **构筑**：使用 `ygg check`, `ygg if`, `ygg context` 校验世界书、推演分支影响并核对单轮抽取预算，详见[作者指南](docs/作者指南.md)。
+- **打包**：使用 `ygg pack` 与 `ygg unpack` 导出或还原 SillyTavern 增强角色卡，详见[第六章「酒馆适配」](docs/06-酒馆适配.md)。
 
 ## 文档导航
 
-| 需求 | 推荐文档 |
+| 用途 | 文档 |
 |---|---|
-| 安装官方 Agent Skills（全套或按板块） | [`groundgrounder/yggdrasill-skills`](https://github.com/groundgrounder/yggdrasill-skills) |
-| 构建与测试全平台客户端（`client/`） | [客户端文档](client/README.md) |
-| 客户端界面与交互设计基线 | [客户端设计规范](client/DESIGN.md) |
-| 长篇写作、防吃书检查与多格式导出 | 「[写作目录参考](docs/参考/小说.md)」、[`ygg novel` 命令参考](docs/参考/命令.md#novel) |
-| 游玩工作流与存档命令 | [`ygg play` 命令参考](docs/参考/命令.md#play)、[`ygg-play` 入口](https://github.com/groundgrounder/yggdrasill-skills/blob/main/skills/ygg-play/SKILL.md) |
-| 构筑与维护世界书 | [作者指南](docs/作者指南.md)、[写作规范](docs/写作规范.md) |
-| 规范正本与字段参考 | [规范正本](docs/README.md)、[命令参考](docs/参考/命令.md) |
+| 构建与运行全平台客户端 | [客户端文档](client/README.md) |
+| 查阅客户端界面设计基线 | [客户端设计规范](client/DESIGN.md) |
+| 了解长篇写作目录与导出格式 | 「[写作目录参考](docs/参考/小说.md)」 |
+| 查阅全部命令行用法与参数 | [命令参考](docs/参考/命令.md) |
+| 借助 AI 构筑与维护世界书 | [作者指南](docs/作者指南.md) |
+| 了解世界书文本写法约定 | [写作规范](docs/写作规范.md) |
+| 查阅世界书规范正本与机制 | [规范正本](docs/README.md) |
+| 安装官方 AI Agent 技能集 | [`groundgrounder/yggdrasill-skills`](https://github.com/groundgrounder/yggdrasill-skills) |
 | 导出至 SillyTavern（可选扩展） | [第六章「酒馆适配」](docs/06-酒馆适配.md)、[预设说明](presets/README.md) |
 
-## 仓库结构
+## 仓库概览
 
 ```text
 Yggdrasill/
-├── core/              # 内核：协议、条件求值、路由、if 推演、游玩（core/play*）、写作（core/novel*）及纯 JS 入口 core/pure.mjs
-├── checker/           # 静态检查与抽样检查器（含零 node:* 纯逻辑 checker/core.mjs）
-├── cli/               # 命令行入口（ygg.mjs，14 个全英文参数子命令与 cli/play/、cli/novel/ 子模块）
-├── client/            # v1.0.0 全平台原生客户端（Flutter + Rust / QuickJS，内置 AI 助手与 yggdrasill-skills v0.2.1）
-├── adapter/           # SillyTavern 兼容适配运行时（可选扩展）、打包解包与冒烟脚本
-├── presets/           # SillyTavern 兼容出口配套补全预设（可选）
-├── templates/         # 协议文本模板
-├── defaults/设定/     # 默认基础声明
-├── examples/三国演义/ # 公开示例世界书（公版《三国演义》第一至三回，744 个世界书文件与示范外观）
-├── docs/              # 规范正本、作者指南、写作规范与字段参考表
-├── flake.nix          # NixOS / Nix 打包（ygg CLI）与开发环境入口
-├── nix/               # Nix 纯沙箱构建定义（ygg）与锁文件哈希
-└── test/              # 自动化测试（node:test）与内部测试夹具
+├── core/              # 确定性核心引擎（协议、条件求值、路由、分支推演、游玩与写作）
+├── checker/           # 静态检查与抽样检查器
+├── cli/               # ygg 命令行工具与子命令模块
+├── client/            # 全平台原生客户端（桌面端与移动端工作台）
+├── adapter/           # SillyTavern 兼容导出扩展、打包解包与冒烟脚本
+├── presets/           # SillyTavern 可选对话补全预设
+├── examples/三国演义/ # 公版示例世界书（744 个世界书文件）
+├── docs/              # 规范正本、作者指南、写作规范与参考表
+└── test/              # 自动化测试套件
 ```
-
-## 本地测试
 
 ```bash
 npm test
@@ -131,7 +85,7 @@ npm run prepare:adapter
 npm run smoke:adapter
 ```
 
-测试基于 Node.js 内置 `node:test`。`npm run check:docs` 校验全仓 Markdown 相对链接、锚点、术语规范与隐私路径；`npm run smoke:adapter` 覆盖打包清单、状态修补、兼容升级与空楼删楼恢复等场景。客户端 Rust 与 Flutter 测试见 [`client/README.md`](client/README.md)。
+上述命令用于运行核心引擎测试、全仓文档校验与酒馆导出冒烟测试。客户端的构建与测试命令见 [`client/README.md`](client/README.md)。
 
 ## 许可协议
 
