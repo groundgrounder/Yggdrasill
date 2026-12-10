@@ -1225,7 +1225,7 @@ class _NovelPageState extends State<NovelPage> {
                           tooltip: l10n.novelDrawerTooltip,
                           onPressed: () =>
                               _scaffoldKey.currentState?.openDrawer(),
-                          icon: const Icon(YggIcons.bookOpen, size: 19),
+                          icon: const Icon(YggIcons.layoutList, size: 19),
                         )
                       : null,
                   title: Row(
@@ -1370,7 +1370,7 @@ class _NovelPageState extends State<NovelPage> {
             Expanded(
               child: _NovelToolButton(
                 buttonKey: const Key('novel-tool-sync'),
-                icon: YggIcons.bookCheck,
+                icon: YggIcons.syncSettings,
                 label: l10n.novelToolSync,
                 onTap: _openSyncSheet,
               ),
@@ -1378,7 +1378,7 @@ class _NovelPageState extends State<NovelPage> {
             Expanded(
               child: _NovelToolButton(
                 buttonKey: const Key('novel-tool-play-from-chapter'),
-                icon: YggIcons.playAction,
+                icon: YggIcons.play,
                 label: l10n.novelToolPlayFromChapter,
                 onTap: _activeChapter == null
                     ? null
@@ -1388,7 +1388,7 @@ class _NovelPageState extends State<NovelPage> {
             Expanded(
               child: _NovelToolButton(
                 buttonKey: const Key('novel-tool-world-ref'),
-                icon: YggIcons.bookOpen,
+                icon: YggIcons.worldRef,
                 label: l10n.novelToolWorldRef,
                 onTap: _openWorldRefSheet,
               ),
@@ -1452,7 +1452,7 @@ class _NovelPageState extends State<NovelPage> {
                   OutlinedButton.icon(
                     key: const Key('novel-empty-adapt-button'),
                     onPressed: _openPlayAdaptDialog,
-                    icon: const Icon(YggIcons.bookOpen, size: 16),
+                    icon: const Icon(YggIcons.play, size: 16),
                     label: Text(l10n.novelDrawerAdaptFromPlay),
                   ),
                 ],
@@ -1671,7 +1671,7 @@ class _NovelPageState extends State<NovelPage> {
                       if (chapter.accounted)
                         YggPill(
                           key: const Key('novel-accounted-badge'),
-                          icon: YggIcons.bookCheck,
+                          icon: YggIcons.syncSettings,
                           label: l10n.novelAccountedBadge,
                           foreground: tokens.inkSecondary,
                           background: tokens.surfaceSubtle,
@@ -1865,7 +1865,7 @@ class _NovelPageState extends State<NovelPage> {
         id: 'sync',
         buttonKey: const Key('novel-tool-sync'),
         menuItemKey: const Key('novel-more-sync'),
-        icon: YggIcons.bookCheck,
+        icon: YggIcons.syncSettings,
         tooltip: l10n.novelToolSync,
         menuLabel: l10n.novelToolSync,
         active: chapter.accounted,
@@ -1875,7 +1875,7 @@ class _NovelPageState extends State<NovelPage> {
         id: 'play_from_chapter',
         buttonKey: const Key('novel-tool-play-from-chapter'),
         menuItemKey: const Key('novel-more-play-from-chapter'),
-        icon: YggIcons.playAction,
+        icon: YggIcons.play,
         tooltip: l10n.novelToolPlayFromChapter,
         menuLabel: l10n.novelToolPlayFromChapter,
         onTap: () => _startPlayFromChapter(chapter),
@@ -1884,7 +1884,7 @@ class _NovelPageState extends State<NovelPage> {
         id: 'world_ref',
         buttonKey: const Key('novel-tool-world-ref'),
         menuItemKey: const Key('novel-more-world-ref'),
-        icon: YggIcons.bookOpen,
+        icon: YggIcons.worldRef,
         tooltip: l10n.novelToolWorldRef,
         menuLabel: l10n.novelToolWorldRef,
         onTap: _openWorldRefSheet,

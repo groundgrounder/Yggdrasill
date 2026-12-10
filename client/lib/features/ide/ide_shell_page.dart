@@ -2207,7 +2207,7 @@ class _IdeShellPageState extends State<IdeShellPage> {
                 height: 36,
                 child: Row(
                   children: <Widget>[
-                    Icon(YggIcons.folder, size: 14, color: tokens.inkSecondary),
+                    Icon(YggIcons.work, size: 14, color: tokens.inkSecondary),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
@@ -2229,9 +2229,7 @@ class _IdeShellPageState extends State<IdeShellPage> {
                 child: Row(
                   children: <Widget>[
                     Icon(
-                      w.sourceType == 'bundled'
-                          ? YggIcons.bookOpen
-                          : YggIcons.world,
+                      YggIcons.work,
                       size: 14,
                       color: tokens.inkSecondary,
                     ),
@@ -2290,7 +2288,7 @@ class _IdeShellPageState extends State<IdeShellPage> {
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
             Icon(
-              YggIcons.bookOpen,
+              YggIcons.work,
               size: 14,
               color: tokens.inkSecondary,
             ),
@@ -2556,9 +2554,17 @@ class _IdeShellPageState extends State<IdeShellPage> {
                         onSendToTerminal: _handleSendDiagnosticToTerminal,
                         showTerminalTab: true,
                         terminalCount: _terminalSessions.length,
+                        terminalSessions: _terminalSessions,
+                        activeTerminalId: _activeTerminalId,
+                        onSelectTerminalSession: (String id) =>
+                            setState(() => _activeTerminalId = id),
+                        onCreateTerminalSession: () =>
+                            _spawnTerminalSession(focusDock: true),
+                        onCloseTerminalSession: _closeTerminalSession,
                         terminalChild: IdeTerminalDock(
                           sessions: _terminalSessions,
                           activeSessionId: _activeTerminalId,
+                          embeddedInBottomPanel: true,
                           onSelectSession: (String id) =>
                               setState(() => _activeTerminalId = id),
                           onCreateSession: () =>
@@ -3041,7 +3047,7 @@ class _IdeShellPageState extends State<IdeShellPage> {
                 ),
                 YggChromeIconButton(
                   key: const Key('ide-yaml-autocomplete-btn'),
-                  icon: YggIcons.sparkles,
+                  icon: YggIcons.autocomplete,
                   tooltip: l10n.ideActionAutocomplete,
                   size: 26,
                   iconSize: 14,

@@ -88,7 +88,7 @@ class _AgentSkillsSheetState extends State<AgentSkillsSheet> {
               ),
               child: Row(
                 children: <Widget>[
-                  Icon(YggIcons.bookOpen, size: 18, color: tokens.inkPrimary),
+                  Icon(YggIcons.skills, size: 18, color: tokens.inkPrimary),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Column(

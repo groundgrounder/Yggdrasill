@@ -204,6 +204,15 @@ pub fn storage_create_save(
     storage::create_new_save(&app_data_dir, &world_id, save_name)
 }
 
+pub fn storage_create_save_with_opening(
+    app_data_dir: String,
+    world_id: String,
+    save_name: String,
+    opening_options_json: String,
+) -> Result<String, String> {
+    storage::create_save_with_opening(&app_data_dir, &world_id, save_name, opening_options_json)
+}
+
 pub fn storage_switch_save(
     app_data_dir: String,
     world_id: String,
@@ -628,6 +637,24 @@ pub fn workspace_init_local_project(
     title: String,
 ) -> Result<String, String> {
     workspace::workspace_init_local_project(&app_data_dir, &root_path, &title)
+}
+
+pub fn workspace_init_local_project_with_options(
+    app_data_dir: String,
+    root_path: String,
+    title: String,
+    premise: String,
+    protagonist_name: String,
+    opening_greeting: String,
+) -> Result<String, String> {
+    workspace::workspace_init_local_project_with_options(
+        &app_data_dir,
+        &root_path,
+        &title,
+        &premise,
+        &protagonist_name,
+        &opening_greeting,
+    )
 }
 
 pub fn workspace_read_file(root_path: String, rel_path: String) -> Result<String, String> {

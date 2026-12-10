@@ -5,10 +5,11 @@ import '../../models/ide_models.dart';
 import '../../theme/ygg_controls.dart';
 import '../../theme/ygg_icons.dart';
 import '../../theme/ygg_tokens.dart';
+import 'ide_terminal_dock.dart';
 
 enum IdeBottomTab { diagnostics, toolOutput, terminal }
 
-/// 底部可折叠面板：支持「诊断分组面板」（含发往终端）、「工具输出 / Diff 摘要」与底区停靠的「内置多终端」。
+/// 底部可折叠面板：支持「诊断」、「输出」与单层顶栏的「终端」。
 class IdeBottomPanel extends StatefulWidget {
   const IdeBottomPanel({
     super.key,
@@ -25,6 +26,11 @@ class IdeBottomPanel extends StatefulWidget {
     this.showTerminalTab = false,
     this.terminalCount = 0,
     this.terminalChild,
+    this.terminalSessions = const <IdeTerminalSession>[],
+    this.activeTerminalId,
+    this.onSelectTerminalSession,
+    this.onCreateTerminalSession,
+    this.onCloseTerminalSession,
   });
 
   final IdeBottomTab activeTab;
@@ -42,6 +48,11 @@ class IdeBottomPanel extends StatefulWidget {
   final bool showTerminalTab;
   final int terminalCount;
   final Widget? terminalChild;
+  final List<IdeTerminalSession> terminalSessions;
+  final String? activeTerminalId;
+  final ValueChanged<String>? onSelectTerminalSession;
+  final VoidCallback? onCreateTerminalSession;
+  final ValueChanged<String>? onCloseTerminalSession;
 
   @override
   State<IdeBottomPanel> createState() => _IdeBottomPanelState();
@@ -228,9 +239,16 @@ class _IdeBottomPanelState extends State<IdeBottomPanel> {
                             ],
                           ),
                           const SizedBox(width: 8),
-                          SizedBox(
-                            width: 148,
+                          Container(
+                            key: const Key('ide-diag-filter-container'),
+                            width: 104,
                             height: 24,
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                            decoration: BoxDecoration(
+                              color: tokens.surfaceSubtle,
+                              borderRadius: BorderRadius.circular(YggRadii.sm),
+                            ),
+                            alignment: Alignment.center,
                             child: TextField(
                               key: const Key('ide-diag-filter-input'),
                               controller: _filterCtrl,
@@ -239,33 +257,17 @@ class _IdeBottomPanelState extends State<IdeBottomPanel> {
                                   ?.copyWith(color: tokens.inkPrimary),
                               decoration: InputDecoration(
                                 isDense: true,
-                                filled: true,
-                                fillColor: tokens.surface,
+                                isCollapsed: true,
+                                filled: false,
                                 hintText: l10n.ideDiagSearchHint,
                                 hintStyle: TextStyle(
                                   fontSize: 11,
                                   color: tokens.inkTertiary,
                                 ),
-                                contentPadding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                  vertical: 4,
-                                ),
-                                border: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(
-                                    YggRadii.sm,
-                                  ),
-                                  borderSide: BorderSide(
-                                    color: tokens.borderSubtle,
-                                  ),
-                                ),
-                                enabledBorder: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(
-                                    YggRadii.sm,
-                                  ),
-                                  borderSide: BorderSide(
-                                    color: tokens.borderSubtle,
-                                  ),
-                                ),
+                                border: InputBorder.none,
+                                enabledBorder: InputBorder.none,
+                                focusedBorder: InputBorder.none,
+                                contentPadding: EdgeInsets.zero,
                               ),
                             ),
                           ),
@@ -274,7 +276,63 @@ class _IdeBottomPanelState extends State<IdeBottomPanel> {
                     ),
                   ),
                 ),
-                const SizedBox(width: 6),
+                if (widget.activeTab == IdeBottomTab.terminal &&
+                    widget.showTerminalTab) ...<Widget>[
+                  const SizedBox(width: 6),
+                  Flexible(
+                    flex: 0,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 360),
+                      child: SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: <Widget>[
+                            for (final s in widget.terminalSessions)
+                              IdeTerminalTabChip(
+                                session: s,
+                                selected:
+                                    (widget.activeTerminalId ??
+                                        widget.terminalSessions.first.id) ==
+                                    s.id,
+                                label: l10n.ideTerminalSessionTitle(s.index),
+                                closeTooltip: l10n.ideTerminalClose,
+                                onSelect: () =>
+                                    widget.onSelectTerminalSession?.call(s.id),
+                                onClose: () =>
+                                    widget.onCloseTerminalSession?.call(s.id),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (widget.onCreateTerminalSession != null)
+                    YggChromeIconButton(
+                      key: const Key('ide-terminal-new-btn'),
+                      tooltip: l10n.ideTerminalNew,
+                      size: 26,
+                      iconSize: 14.5,
+                      onPressed: widget.onCreateTerminalSession,
+                      icon: YggIcons.plus,
+                    ),
+                  if (widget.onCloseTerminalSession != null &&
+                      widget.terminalSessions.isNotEmpty)
+                    YggChromeIconButton(
+                      key: const Key('ide-terminal-close-active-btn'),
+                      tooltip: l10n.ideTerminalCloseActive,
+                      size: 26,
+                      iconSize: 14,
+                      onPressed: () {
+                        final targetId =
+                            widget.activeTerminalId ??
+                            widget.terminalSessions.first.id;
+                        widget.onCloseTerminalSession!(targetId);
+                      },
+                      icon: YggIcons.trash,
+                    ),
+                ],
+                const SizedBox(width: 4),
                 YggChromeIconButton(
                   key: const Key('ide-bottom-collapse-button'),
                   tooltip: l10n.wbToggleBottomPanel,

@@ -176,7 +176,7 @@ class IdeTerminalSession {
   }
 }
 
-/// 内置多终端停靠组件：支持多标签创建、切换与关闭（统一归属底部面板）。
+/// 内置多终端停靠组件：支持多标签创建、切换与关闭（嵌入底栏时隐去独立第二层顶栏，与底栏合为单层）。
 class IdeTerminalDock extends StatelessWidget {
   const IdeTerminalDock({
     super.key,
@@ -188,6 +188,7 @@ class IdeTerminalDock extends StatelessWidget {
     this.dockLocation = IdeTerminalDockLocation.bottom,
     this.onToggleDockLocation,
     this.onCollapse,
+    this.embeddedInBottomPanel = false,
   });
 
   final List<IdeTerminalSession> sessions;
@@ -198,6 +199,7 @@ class IdeTerminalDock extends StatelessWidget {
   final ValueChanged<String> onCloseSession;
   final VoidCallback? onToggleDockLocation;
   final VoidCallback? onCollapse;
+  final bool embeddedInBottomPanel;
 
   @override
   Widget build(BuildContext context) {
@@ -221,65 +223,67 @@ class IdeTerminalDock extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          // 终端会话标签与停靠控制栏
-          Container(
-            height: 32,
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            decoration: BoxDecoration(
-              color: tokens.surfaceElevated,
-              border: Border(bottom: BorderSide(color: tokens.borderSubtle)),
-            ),
-            child: Row(
-              children: <Widget>[
-                Expanded(
-                  child: ListView(
-                    scrollDirection: Axis.horizontal,
-                    children: <Widget>[
-                      for (final s in sessions)
-                        _TerminalTabChip(
-                          session: s,
-                          selected: active?.id == s.id,
-                          label: l10n.ideTerminalSessionTitle(s.index),
-                          closeTooltip: l10n.ideTerminalClose,
-                          onSelect: () => onSelectSession(s.id),
-                          onClose: () => onCloseSession(s.id),
-                        ),
-                    ],
+          if (!embeddedInBottomPanel)
+            // 独立使用时的终端会话标签与停靠控制栏（嵌入底部面板时由 IdeBottomPanel 单层顶栏统一承载）
+            Container(
+              key: const Key('ide-terminal-standalone-header'),
+              height: 32,
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              decoration: BoxDecoration(
+                color: tokens.surfaceElevated,
+                border: Border(bottom: BorderSide(color: tokens.borderSubtle)),
+              ),
+              child: Row(
+                children: <Widget>[
+                  Expanded(
+                    child: ListView(
+                      scrollDirection: Axis.horizontal,
+                      children: <Widget>[
+                        for (final s in sessions)
+                          IdeTerminalTabChip(
+                            session: s,
+                            selected: active?.id == s.id,
+                            label: l10n.ideTerminalSessionTitle(s.index),
+                            closeTooltip: l10n.ideTerminalClose,
+                            onSelect: () => onSelectSession(s.id),
+                            onClose: () => onCloseSession(s.id),
+                          ),
+                      ],
+                    ),
                   ),
-                ),
-                YggChromeIconButton(
-                  key: const Key('ide-terminal-new-btn'),
-                  tooltip: l10n.ideTerminalNew,
-                  size: 26,
-                  iconSize: 14.5,
-                  onPressed: onCreateSession,
-                  icon: YggIcons.plus,
-                ),
-                if (onToggleDockLocation != null)
                   YggChromeIconButton(
-                    key: const Key('ide-terminal-toggle-dock-btn'),
-                    tooltip: dockLocation == IdeTerminalDockLocation.bottom
-                        ? l10n.ideTerminalDockToRight
-                        : l10n.ideTerminalDockToBottom,
+                    key: const Key('ide-terminal-new-btn'),
+                    tooltip: l10n.ideTerminalNew,
                     size: 26,
                     iconSize: 14.5,
-                    onPressed: onToggleDockLocation,
-                    icon: dockLocation == IdeTerminalDockLocation.bottom
-                        ? YggIcons.panelRight
-                        : YggIcons.panelBottom,
+                    onPressed: onCreateSession,
+                    icon: YggIcons.plus,
                   ),
-                if (onCollapse != null)
-                  YggChromeIconButton(
-                    key: const Key('ide-terminal-collapse-btn'),
-                    tooltip: l10n.wbToggleBottomPanel,
-                    size: 26,
-                    iconSize: 14.5,
-                    onPressed: onCollapse,
-                    icon: YggIcons.close,
-                  ),
-              ],
+                  if (onToggleDockLocation != null)
+                    YggChromeIconButton(
+                      key: const Key('ide-terminal-toggle-dock-btn'),
+                      tooltip: dockLocation == IdeTerminalDockLocation.bottom
+                          ? l10n.ideTerminalDockToRight
+                          : l10n.ideTerminalDockToBottom,
+                      size: 26,
+                      iconSize: 14.5,
+                      onPressed: onToggleDockLocation,
+                      icon: dockLocation == IdeTerminalDockLocation.bottom
+                          ? YggIcons.panelRight
+                          : YggIcons.panelBottom,
+                    ),
+                  if (onCollapse != null)
+                    YggChromeIconButton(
+                      key: const Key('ide-terminal-collapse-btn'),
+                      tooltip: l10n.wbToggleBottomPanel,
+                      size: 26,
+                      iconSize: 14.5,
+                      onPressed: onCollapse,
+                      icon: YggIcons.close,
+                    ),
+                ],
+              ),
             ),
-          ),
           // 终端渲染画布
           Expanded(
             child: active == null
@@ -331,8 +335,10 @@ class IdeTerminalDock extends StatelessWidget {
   }
 }
 
-class _TerminalTabChip extends StatelessWidget {
-  const _TerminalTabChip({
+/// 终端会话标签芯片（供 `IdeBottomPanel` 单层顶栏与独立 `IdeTerminalDock` 共享复用）。
+class IdeTerminalTabChip extends StatelessWidget {
+  const IdeTerminalTabChip({
+    super.key,
     required this.session,
     required this.selected,
     required this.label,

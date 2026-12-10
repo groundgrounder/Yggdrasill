@@ -693,7 +693,7 @@ class _AgentAssistantPanelState extends State<AgentAssistantPanel> {
           ),
           YggChromeIconButton(
             key: const Key('agent-skills-button'),
-            icon: YggIcons.bookOpen,
+            icon: YggIcons.skills,
             tooltip: l10n.agentSkillsBtn,
             size: 26,
             iconSize: 14.5,
@@ -1105,7 +1105,7 @@ class _AgentActivityRowState extends State<_AgentActivityRow> {
               ? '$friendlySkill（${rec.referencePath}）'
               : friendlySkill,
         );
-        icon = YggIcons.bookOpen;
+        icon = YggIcons.skills;
         iconColor = tokens.inkSecondary;
         break;
       case AgentActivityKind.subcall:
@@ -1295,7 +1295,7 @@ class _AgentMobileAssistantPageState extends State<AgentMobileAssistantPage> {
               context: context,
               builder: (_) => AgentSkillsSheet(gateway: widget.gateway),
             ),
-            icon: const Icon(YggIcons.bookOpen, size: 18),
+            icon: const Icon(YggIcons.skills, size: 18),
           ),
           IconButton(
             key: const Key('agent-mobile-history-btn'),

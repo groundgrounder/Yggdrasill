@@ -648,7 +648,7 @@ void main() {
 
       // 3. 左侧 56px 主导航轨 5 项 2 字中文短标签齐全
       expect(find.byKey(const Key('wb-nav-rail')), findsOneWidget);
-      for (final label in const <String>['写作', '游玩', '世界', '文件', '工具']) {
+      for (final label in const <String>['写作', '扮演', '世界', '文件', '工具']) {
         expect(
           find.descendant(
             of: find.byKey(const Key('wb-nav-rail')),
@@ -1069,7 +1069,7 @@ void main() {
       expect(find.text('内置体验与应用内世界'), findsNothing);
     });
 
-    testWidgets('v4 收口：新建作品弹窗支持「本地目录」与「快速开局」双模式提交', (
+    testWidgets('新建作品弹窗单表单直出创作字段，默认折叠「高级」支持指定目录初始化', (
       WidgetTester tester,
     ) async {
       tester.view.physicalSize = const Size(1280, 820);
@@ -1094,30 +1094,31 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // 路径 1：本地目录模式
+      // 路径 1：默认单表单直接创建应用内作品（无顶部双模式分段条，「高级」默认折叠）
       await tester.tap(find.byKey(const Key('ide-welcome-new-local-btn')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('new-work-dialog')), findsOneWidget);
-      expect(find.byKey(const Key('new-work-mode-segmented')), findsOneWidget);
-      expect(find.text('本地目录'), findsOneWidget);
-      expect(find.text('快速开局'), findsOneWidget);
+      expect(find.byKey(const Key('new-work-mode-segmented')), findsNothing);
+      expect(find.byKey(const Key('new-world-title-field')), findsOneWidget);
+      expect(find.byKey(const Key('new-world-premise-field')), findsOneWidget);
+      expect(find.byKey(const Key('new-local-project-dir')), findsNothing);
 
       await tester.enterText(
-        find.byKey(const Key('new-local-project-dir')),
-        '/tmp/new-local-work',
+        find.byKey(const Key('new-world-title-field')),
+        '潮汐灯塔镇',
       );
       await tester.enterText(
-        find.byKey(const Key('new-local-project-title')),
-        '青岚纪事',
+        find.byKey(const Key('new-world-premise-field')),
+        '海雾常年不散的群岛港城',
       );
-      await tester.tap(find.byKey(const Key('new-local-project-submit')));
+      await tester.tap(find.byKey(const Key('new-world-submit-button')));
       await tester.pumpAndSettle();
-      expect(gw.recordedActions, contains('init_local:/tmp/new-local-work:青岚纪事'));
+      expect(gw.recordedActions, contains('create_quick:潮汐灯塔镇:海雾常年不散的群岛港城'));
 
-      // 切回欢迎页验证路径 2：快速开局模式
+      // 路径 2：展开「高级」填写指定目录，连同创作字段一并初始化本地目录
       await tester.pumpWidget(
         KeyedSubtree(
-          key: const ValueKey<String>('v4-newwork-quickstart'),
+          key: const ValueKey<String>('v4-newwork-advanced-dir'),
           child: _wrapApp(
             IdeWelcomePage(
               gateway: gw,
@@ -1135,22 +1136,21 @@ void main() {
 
       await tester.tap(find.byKey(const Key('ide-welcome-new-local-btn')));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('快速开局'));
+      await tester.tap(find.byKey(const Key('new-work-advanced-toggle')));
       await tester.pumpAndSettle();
-      expect(find.byKey(const Key('new-world-title-field')), findsOneWidget);
-      expect(find.byKey(const Key('new-world-premise-field')), findsOneWidget);
+      expect(find.byKey(const Key('new-local-project-dir')), findsOneWidget);
 
       await tester.enterText(
         find.byKey(const Key('new-world-title-field')),
-        '潮汐灯塔镇',
+        '青岚纪事',
       );
       await tester.enterText(
-        find.byKey(const Key('new-world-premise-field')),
-        '海雾常年不散的群岛港城',
+        find.byKey(const Key('new-local-project-dir')),
+        '/tmp/new-local-work',
       );
       await tester.tap(find.byKey(const Key('new-world-submit-button')));
       await tester.pumpAndSettle();
-      expect(gw.recordedActions, contains('create_quick:潮汐灯塔镇:海雾常年不散的群岛港城'));
+      expect(gw.recordedActions, contains('init_local:/tmp/new-local-work:青岚纪事'));
     });
 
     testWidgets('v4 收口：事件树同值 ID 隐藏、空窗格按平台区分快捷键、YAML 行号本地化', (

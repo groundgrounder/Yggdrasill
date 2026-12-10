@@ -177,6 +177,13 @@ abstract class YggEngineGateway {
     required String saveName,
   });
 
+  Future<String> storageCreateSaveWithOpening({
+    required String appDataDir,
+    required String worldId,
+    required String saveName,
+    required String openingOptionsJson,
+  });
+
   Future<String> storageSwitchSave({
     required String appDataDir,
     required String worldId,
@@ -450,6 +457,15 @@ abstract class YggEngineGateway {
     required String appDataDir,
     required String rootPath,
     required String title,
+  });
+
+  Future<String> workspaceInitLocalProjectWithOptions({
+    required String appDataDir,
+    required String rootPath,
+    required String title,
+    required String premise,
+    required String protagonistName,
+    required String openingGreeting,
   });
 
   Future<String> workspaceReadFile({
@@ -783,6 +799,19 @@ class FrbYggEngineGateway implements YggEngineGateway {
     appDataDir: appDataDir,
     worldId: worldId,
     saveName: saveName,
+  );
+
+  @override
+  Future<String> storageCreateSaveWithOpening({
+    required String appDataDir,
+    required String worldId,
+    required String saveName,
+    required String openingOptionsJson,
+  }) => frb_api.storageCreateSaveWithOpening(
+    appDataDir: appDataDir,
+    worldId: worldId,
+    saveName: saveName,
+    openingOptionsJson: openingOptionsJson,
   );
 
   @override
@@ -1267,6 +1296,23 @@ class FrbYggEngineGateway implements YggEngineGateway {
     appDataDir: appDataDir,
     rootPath: rootPath,
     title: title,
+  );
+
+  @override
+  Future<String> workspaceInitLocalProjectWithOptions({
+    required String appDataDir,
+    required String rootPath,
+    required String title,
+    required String premise,
+    required String protagonistName,
+    required String openingGreeting,
+  }) => frb_api.workspaceInitLocalProjectWithOptions(
+    appDataDir: appDataDir,
+    rootPath: rootPath,
+    title: title,
+    premise: premise,
+    protagonistName: protagonistName,
+    openingGreeting: openingGreeting,
   );
 
   @override

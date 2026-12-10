@@ -1193,17 +1193,17 @@ void main() {
         expect(find.byKey(const Key('novel-accounted-badge')), findsOneWidget);
         expect(find.text('已同步'), findsOneWidget);
 
-        // 10. 从本章游玩 → 创建锚定存档并切入游玩态
+        // 10. 从本章扮演 → 创建锚定存档并切入扮演态
         await tester.tap(find.byKey(const Key('novel-tool-play-from-chapter')));
         await tester.pumpAndSettle();
-        expect(find.text('从本章开始游玩'), findsOneWidget);
+        expect(find.text('从本章开始扮演'), findsOneWidget);
         await tester.enterText(
           find.byKey(const Key('novel-start-play-name-field')),
-          '榜前游玩线',
+          '榜前扮演线',
         );
         await tester.tap(find.byKey(const Key('novel-start-play-confirm-button')));
         await tester.pumpAndSettle();
-        expect(gw.actions, contains('start_play:chap-2:榜前游玩线'));
+        expect(gw.actions, contains('start_play:chap-2:榜前扮演线'));
         expect(find.byKey(const Key('play-input-field')), findsOneWidget);
       },
     );

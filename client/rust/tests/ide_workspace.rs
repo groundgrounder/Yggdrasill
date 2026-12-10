@@ -499,3 +499,47 @@ fn test_local_workspace_export_png_and_zip_roundtrip() {
 
     let _ = fs::remove_dir_all(&tmp);
 }
+
+#[test]
+fn init_local_project_with_options_preserves_premise_protagonist_and_opening() {
+    let tmp = make_temp_dir("init-with-options");
+    let app_data = tmp.join("app_data");
+    let proj_dir = tmp.join("tide_lighthouse");
+    fs::create_dir_all(&app_data).unwrap();
+
+    let raw = workspace::workspace_init_local_project_with_options(
+        app_data.to_str().unwrap(),
+        proj_dir.to_str().unwrap(),
+        "潮汐灯塔镇",
+        "海雾常年不散的群岛港城，旧灯塔每逢满潮都会响起钟声。",
+        "林墨",
+        "暮色降临，木栈道尽头的铜灯次第亮起。",
+    )
+    .expect("带创作参数初始化本地目录失败");
+    let parsed: Value = serde_json::from_str(&raw).unwrap();
+    assert_eq!(parsed["ok"], Value::Bool(true));
+    assert_eq!(parsed["title"].as_str(), Some("潮汐灯塔镇"));
+
+    let bg = fs::read_to_string(proj_dir.join("世界书/世界概况/世界概况.txt")).unwrap();
+    assert!(bg.contains("旧灯塔每逢满潮都会响起钟声"));
+
+    let face = fs::read_to_string(proj_dir.join("卡面.yaml")).unwrap();
+    assert!(face.contains("潮汐灯塔镇"));
+    assert!(face.contains("林墨"));
+    assert!(face.contains("木栈道尽头的铜灯次第亮起"));
+
+    // 校验 0 错误且可直接进入本地扮演会话并正确解析玩家姓名
+    let prep_raw = workspace::workspace_prepare_local_play_session(
+        app_data.to_str().unwrap(),
+        proj_dir.to_str().unwrap(),
+        false,
+    )
+    .expect("本地项目准备扮演会话失败");
+    let prep: Value = serde_json::from_str(&prep_raw).unwrap();
+    assert_eq!(
+        prep["session"]["player_identity"]["display_name"].as_str(),
+        Some("林墨")
+    );
+
+    let _ = fs::remove_dir_all(&tmp);
+}

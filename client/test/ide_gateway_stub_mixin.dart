@@ -88,11 +88,37 @@ mixin IdeGatewayStubMixin implements YggEngineGateway {
   }) async => '{"ok":true,"rootPath":"","title":"","fileCount":0,"nodes":[],"files":{},"fingerprints":{},"recentProjects":[]}';
 
   @override
+  Future<String> storageCreateSaveWithOpening({
+    required String appDataDir,
+    required String worldId,
+    required String saveName,
+    required String openingOptionsJson,
+  }) => storageCreateSave(
+    appDataDir: appDataDir,
+    worldId: worldId,
+    saveName: saveName,
+  );
+
+  @override
   Future<String> workspaceInitLocalProject({
     required String appDataDir,
     required String rootPath,
     required String title,
   }) async => '{"ok":true,"rootPath":"","title":"","fileCount":0,"nodes":[],"files":{},"fingerprints":{},"recentProjects":[]}';
+
+  @override
+  Future<String> workspaceInitLocalProjectWithOptions({
+    required String appDataDir,
+    required String rootPath,
+    required String title,
+    required String premise,
+    required String protagonistName,
+    required String openingGreeting,
+  }) => workspaceInitLocalProject(
+    appDataDir: appDataDir,
+    rootPath: rootPath,
+    title: title,
+  );
 
   @override
   Future<String> workspaceReadFile({

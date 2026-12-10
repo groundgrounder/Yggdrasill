@@ -2431,6 +2431,47 @@ fn wire__crate__api__storage_create_save_impl(
         },
     )
 }
+fn wire__crate__api__storage_create_save_with_opening_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "storage_create_save_with_opening",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_app_data_dir = <String>::sse_decode(&mut deserializer);
+            let api_world_id = <String>::sse_decode(&mut deserializer);
+            let api_save_name = <String>::sse_decode(&mut deserializer);
+            let api_opening_options_json = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, String>((move || {
+                    let output_ok = crate::api::storage_create_save_with_opening(
+                        api_app_data_dir,
+                        api_world_id,
+                        api_save_name,
+                        api_opening_options_json,
+                    )?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
 fn wire__crate__api__storage_delete_world_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -3379,6 +3420,51 @@ fn wire__crate__api__workspace_init_local_project_impl(
                         api_app_data_dir,
                         api_root_path,
                         api_title,
+                    )?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__workspace_init_local_project_with_options_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "workspace_init_local_project_with_options",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_app_data_dir = <String>::sse_decode(&mut deserializer);
+            let api_root_path = <String>::sse_decode(&mut deserializer);
+            let api_title = <String>::sse_decode(&mut deserializer);
+            let api_premise = <String>::sse_decode(&mut deserializer);
+            let api_protagonist_name = <String>::sse_decode(&mut deserializer);
+            let api_opening_greeting = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, String>((move || {
+                    let output_ok = crate::api::workspace_init_local_project_with_options(
+                        api_app_data_dir,
+                        api_root_path,
+                        api_title,
+                        api_premise,
+                        api_protagonist_name,
+                        api_opening_greeting,
                     )?;
                     std::result::Result::Ok(output_ok)
                 })())
@@ -4733,6 +4819,18 @@ fn pde_ffi_dispatcher_primary_impl(
         93 => wire__crate__api__workspace_read_file_impl(port, ptr, rust_vec_len, data_len),
         94 => wire__crate__api__workspace_rename_file_impl(port, ptr, rust_vec_len, data_len),
         95 => wire__crate__api__workspace_write_file_impl(port, ptr, rust_vec_len, data_len),
+        96 => wire__crate__api__storage_create_save_with_opening_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        97 => wire__crate__api__workspace_init_local_project_with_options_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
         _ => unreachable!(),
     }
 }

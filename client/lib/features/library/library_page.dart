@@ -460,7 +460,7 @@ class _LibraryPageState extends State<LibraryPage> {
                             mainAxisSize: MainAxisSize.min,
                             children: <Widget>[
                               Icon(
-                                YggIcons.bookOpen,
+                                YggIcons.work,
                                 size: 34,
                                 color: tokens.inkSecondary,
                               ),
@@ -479,7 +479,7 @@ class _LibraryPageState extends State<LibraryPage> {
                               OutlinedButton.icon(
                                 key: const Key('library-restore-bundled-button'),
                                 onPressed: _restoreBundledWorld,
-                                icon: const Icon(YggIcons.bookOpen, size: 16),
+                                icon: const Icon(YggIcons.work, size: 16),
                                 label: Text(l10n.libraryRestoreBundled),
                               ),
                             ],

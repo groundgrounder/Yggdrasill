@@ -18,6 +18,7 @@ import '../settings/settings_page.dart';
 import '../world_viewer/world_viewer_page.dart';
 import 'canonize_dialog.dart';
 import 'growth_inbox_sheet.dart';
+import 'roleplay_opening_dialog.dart';
 import 'state_drawer.dart';
 
 /// 嵌入桌面 IDE 时同步给顶栏的游玩态只读元信息。
@@ -59,6 +60,7 @@ class PlayPageController extends ChangeNotifier {
   Future<void> Function()? _exportPng;
   Future<void> Function()? _exportZip;
   Future<void> Function()? _openSavesSheet;
+  Future<void> Function({bool replaceActiveIfUnused})? _openOpeningDialog;
   Future<void> Function(String saveId)? _switchSave;
   Future<void> Function(String saveName)? _createSave;
 
@@ -80,6 +82,8 @@ class PlayPageController extends ChangeNotifier {
   void exportPng() => _exportPng?.call();
   void exportZip() => _exportZip?.call();
   void openSavesSheet() => _openSavesSheet?.call();
+  void openOpeningDialog({bool replaceActiveIfUnused = false}) =>
+      _openOpeningDialog?.call(replaceActiveIfUnused: replaceActiveIfUnused);
   void switchSave(String saveId) => _switchSave?.call(saveId);
   void createSave(String saveName) => _createSave?.call(saveName);
 
@@ -105,6 +109,8 @@ class PlayPageController extends ChangeNotifier {
     required Future<void> Function() exportPng,
     required Future<void> Function() exportZip,
     required Future<void> Function() openSavesSheet,
+    required Future<void> Function({bool replaceActiveIfUnused})
+    openOpeningDialog,
     required Future<void> Function(String saveId) switchSave,
     required Future<void> Function(String saveName) createSave,
   }) {
@@ -116,6 +122,7 @@ class PlayPageController extends ChangeNotifier {
     _exportPng = exportPng;
     _exportZip = exportZip;
     _openSavesSheet = openSavesSheet;
+    _openOpeningDialog = openOpeningDialog;
     _switchSave = switchSave;
     _createSave = createSave;
   }
@@ -130,6 +137,7 @@ class PlayPageController extends ChangeNotifier {
     _exportPng = null;
     _exportZip = null;
     _openSavesSheet = null;
+    _openOpeningDialog = null;
     _switchSave = null;
     _createSave = null;
   }
@@ -266,6 +274,7 @@ class _PlayPageState extends State<PlayPage> {
       exportPng: () => _exportPackage(asPng: true),
       exportZip: () => _exportPackage(asPng: false),
       openSavesSheet: _openSavesSheet,
+      openOpeningDialog: _openOpeningDialog,
       switchSave: _switchSaveById,
       createSave: _createSaveByName,
     );
@@ -898,6 +907,79 @@ class _PlayPageState extends State<PlayPage> {
     _scrollToBottom();
   }
 
+  String _identityLabel(AppLocalizations l10n, PlayerIdentityModel identity) {
+    if (identity.isRoleplay && identity.displayName.isNotEmpty) {
+      return l10n.playIdentityRoleplayTag(identity.displayName);
+    }
+    if (identity.displayName.isNotEmpty) {
+      return l10n.playIdentityCustomTag(identity.displayName);
+    }
+    return l10n.playIdentityCustomUnnamed;
+  }
+
+  Future<void> _openOpeningDialog({bool replaceActiveIfUnused = false}) async {
+    if (_graph == null) {
+      await _refreshGraphQuietly();
+      if (!mounted) return;
+    }
+    final plans = _graph?.openingPlans ?? const <OpeningPlanItem>[];
+    final characters = _graph?.characters ?? const <WorldCharacterGroup>[];
+    final session = _session;
+
+    final RoleplayOpeningResult? result;
+    if (widget.embeddedInIde) {
+      result = await showDialog<RoleplayOpeningResult>(
+        context: context,
+        builder: (_) => RoleplayOpeningDialog(
+          openingPlans: plans,
+          characters: characters,
+          initialPlanId: session?.openingPlanId,
+          initialIdentity: session?.playerIdentity,
+          showSaveNameField: !replaceActiveIfUnused,
+          replaceActiveIfUnused: replaceActiveIfUnused,
+          asDialog: true,
+        ),
+      );
+    } else {
+      result = await showModalBottomSheet<RoleplayOpeningResult>(
+        context: context,
+        isScrollControlled: true,
+        backgroundColor: Colors.transparent,
+        builder: (_) => RoleplayOpeningDialog(
+          openingPlans: plans,
+          characters: characters,
+          initialPlanId: session?.openingPlanId,
+          initialIdentity: session?.playerIdentity,
+          showSaveNameField: !replaceActiveIfUnused,
+          replaceActiveIfUnused: replaceActiveIfUnused,
+          asDialog: false,
+        ),
+      );
+    }
+    if (result == null || !mounted) return;
+
+    try {
+      final raw = await widget.gateway.storageCreateSaveWithOpening(
+        appDataDir: widget.appDataDir,
+        worldId: widget.worldId,
+        saveName: result.saveName,
+        openingOptionsJson: result.toOpeningOptionsJson(),
+      );
+      if (!mounted) return;
+      setState(() => _session = WorldSessionBundle.parse(raw));
+      _emitHeaderState();
+      if (widget.embeddedInIde) {
+        unawaited(_refreshGraphQuietly());
+      }
+      _scrollToBottom();
+    } catch (err) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(err.toString())));
+    }
+  }
+
   Future<void> _openSavesSheet() async {
     if (widget.embeddedInIde) {
       await showDialog<void>(
@@ -907,6 +989,8 @@ class _PlayPageState extends State<PlayPage> {
           asDialog: true,
           onSwitchSave: _switchSaveById,
           onCreateSave: _createSaveByName,
+          onCreateWithOpening: () =>
+              _openOpeningDialog(replaceActiveIfUnused: false),
         ),
       );
       return;
@@ -919,6 +1003,8 @@ class _PlayPageState extends State<PlayPage> {
         saves: _session?.saves ?? const <SaveSlotItem>[],
         onSwitchSave: _switchSaveById,
         onCreateSave: _createSaveByName,
+        onCreateWithOpening: () =>
+            _openOpeningDialog(replaceActiveIfUnused: false),
       ),
     );
   }
@@ -980,6 +1066,16 @@ class _PlayPageState extends State<PlayPage> {
               icon: const Icon(YggIcons.bot, size: 18),
             ),
           IconButton(
+            key: const Key('play-opening-button'),
+            tooltip: l10n.playOpeningActionTooltip,
+            visualDensity: VisualDensity.compact,
+            constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
+            onPressed: () => _openOpeningDialog(
+              replaceActiveIfUnused: (session?.currentFloor ?? 0) == 0,
+            ),
+            icon: const Icon(YggIcons.character, size: 18),
+          ),
+          IconButton(
             key: const Key('play-growth-inbox-button'),
             tooltip: l10n.playTooltipGrowthInbox,
             visualDensity: VisualDensity.compact,
@@ -990,7 +1086,7 @@ class _PlayPageState extends State<PlayPage> {
               backgroundColor: tokens.semanticWarning,
               label: Text('$pendingCount'),
               child: Icon(
-                YggIcons.sparkles,
+                YggIcons.syncSettings,
                 size: 18,
                 color: pendingCount > 0
                     ? tokens.semanticWarning
@@ -1120,6 +1216,8 @@ class _PlayPageState extends State<PlayPage> {
         : l10n.stateLabelWorldlineDefault;
     final currentTime = session?.currentTime.trim() ?? '';
     final activeSave = session?.saves.where((s) => s.isActive).firstOrNull;
+    final identity = session?.playerIdentity ?? const PlayerIdentityModel();
+    final identityText = _identityLabel(l10n, identity);
 
     return Container(
       key: const Key('ide-play-pane-header'),
@@ -1131,7 +1229,7 @@ class _PlayPageState extends State<PlayPage> {
       ),
       child: LayoutBuilder(
         builder: (BuildContext ctx, BoxConstraints box) {
-          final collapseToMenu = box.maxWidth < 320;
+          final collapseToMenu = box.maxWidth < 360;
           return Row(
             children: <Widget>[
               Expanded(
@@ -1139,6 +1237,21 @@ class _PlayPageState extends State<PlayPage> {
                   scrollDirection: Axis.horizontal,
                   child: Row(
                     children: <Widget>[
+                      InkWell(
+                        key: const Key('play-header-identity-pill'),
+                        borderRadius: BorderRadius.circular(YggRadii.pill),
+                        onTap: () => _openOpeningDialog(
+                          replaceActiveIfUnused:
+                              (session?.currentFloor ?? 0) == 0,
+                        ),
+                        child: YggPill(
+                          icon: YggIcons.character,
+                          label: identityText,
+                          foreground: tokens.inkPrimary,
+                          background: tokens.surfaceSubtle,
+                        ),
+                      ),
+                      const SizedBox(width: 6),
                       YggPill(
                         icon: YggIcons.whatIf,
                         label: worldlineLabel,
@@ -1188,6 +1301,15 @@ class _PlayPageState extends State<PlayPage> {
                   ),
                   onSelected: (String value) {
                     switch (value) {
+                      case 'opening':
+                        _openOpeningDialog(
+                          replaceActiveIfUnused:
+                              (session?.currentFloor ?? 0) == 0,
+                        );
+                        break;
+                      case 'growth_inbox':
+                        _openGrowthInbox();
+                        break;
                       case 'world_tree':
                         _openWorldViewer();
                         break;
@@ -1203,6 +1325,47 @@ class _PlayPageState extends State<PlayPage> {
                     }
                   },
                   itemBuilder: (BuildContext ctx) => <PopupMenuEntry<String>>[
+                    PopupMenuItem<String>(
+                      key: const Key('play-more-opening'),
+                      value: 'opening',
+                      child: Row(
+                        children: <Widget>[
+                          Icon(
+                            YggIcons.character,
+                            size: 14,
+                            color: tokens.inkSecondary,
+                          ),
+                          const SizedBox(width: 8),
+                          Text(l10n.playOpeningActionTooltip),
+                        ],
+                      ),
+                    ),
+                    PopupMenuItem<String>(
+                      key: const Key('play-more-growth-inbox'),
+                      value: 'growth_inbox',
+                      child: Row(
+                        children: <Widget>[
+                          Icon(
+                            YggIcons.syncSettings,
+                            size: 14,
+                            color: pendingCount > 0
+                                ? tokens.semanticWarning
+                                : tokens.inkSecondary,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(child: Text(l10n.playTooltipGrowthInbox)),
+                          if (pendingCount > 0)
+                            Text(
+                              '$pendingCount',
+                              style: Theme.of(ctx).textTheme.labelSmall
+                                  ?.copyWith(
+                                    color: tokens.semanticWarning,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                            ),
+                        ],
+                      ),
+                    ),
                     PopupMenuItem<String>(
                       key: const Key('play-more-world-tree'),
                       value: 'world_tree',
@@ -1276,6 +1439,24 @@ class _PlayPageState extends State<PlayPage> {
                   ),
                 )
               else ...<Widget>[
+                YggChromeIconButton(
+                  key: const Key('play-tool-opening'),
+                  icon: YggIcons.character,
+                  tooltip: l10n.playOpeningActionTooltip,
+                  size: 28,
+                  iconSize: 15,
+                  onPressed: () => _openOpeningDialog(
+                    replaceActiveIfUnused: (session?.currentFloor ?? 0) == 0,
+                  ),
+                ),
+                const SizedBox(width: 2),
+                _PlayHeaderGrowthButton(
+                  buttonKey: const Key('play-tool-growth-inbox'),
+                  tooltip: l10n.playTooltipGrowthInbox,
+                  pendingCount: pendingCount,
+                  onPressed: _openGrowthInbox,
+                ),
+                const SizedBox(width: 2),
                 YggChromeIconButton(
                   key: const Key('play-tool-world-tree'),
                   icon: YggIcons.worldTree,
@@ -1415,6 +1596,9 @@ class _PlayPageState extends State<PlayPage> {
   ) {
     final readingStyle = tokens.reading.bodyStyle(tokens.inkPrimary);
     final pendingItems = session.growthInbox.where((i) => i.isPending).toList();
+    final playerQuoteLabel = session.playerIdentity.displayName.isNotEmpty
+        ? session.playerIdentity.displayName
+        : l10n.playPlayerLabel;
 
     return ListView(
       controller: _scrollCtrl,
@@ -1429,10 +1613,51 @@ class _PlayPageState extends State<PlayPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
+                if (session.currentFloor == 0 &&
+                    !_isStreaming &&
+                    !_isBookkeeping) ...<Widget>[
+                  Container(
+                    key: const Key('play-opening-identity-prompt'),
+                    margin: const EdgeInsets.only(bottom: YggSpacing.md),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 11,
+                    ),
+                    decoration: BoxDecoration(
+                      color: tokens.surface,
+                      borderRadius: BorderRadius.circular(YggRadii.md),
+                      border: Border.all(color: tokens.borderSubtle),
+                    ),
+                    child: YggResponsiveCardHeader(
+                      title: Text(
+                        session.playerIdentity.configured
+                            ? _identityLabel(l10n, session.playerIdentity)
+                            : l10n.playOpeningPromptTitle,
+                        style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                          color: tokens.inkPrimary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      subtitle: Text(
+                        l10n.playOpeningPromptBody,
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: tokens.inkSecondary,
+                        ),
+                      ),
+                      trailing: OutlinedButton.icon(
+                        key: const Key('play-opening-identity-cta'),
+                        onPressed: () =>
+                            _openOpeningDialog(replaceActiveIfUnused: true),
+                        icon: const Icon(YggIcons.character, size: 15),
+                        label: Text(l10n.playOpeningPromptAction),
+                      ),
+                    ),
+                  ),
+                ],
                 for (final floor in session.floors) ...<Widget>[
                   if (floor.input.trim().isNotEmpty) ...<Widget>[
                     _PlayerActionQuoteBlock(
-                      label: l10n.playPlayerLabel,
+                      label: playerQuoteLabel,
                       text: floor.input,
                     ),
                     SizedBox(height: tokens.reading.paragraphSpacing),
@@ -1466,7 +1691,7 @@ class _PlayPageState extends State<PlayPage> {
                 if (_isStreaming || _isBookkeeping) ...<Widget>[
                   if (_streamingInput.isNotEmpty) ...<Widget>[
                     _PlayerActionQuoteBlock(
-                      label: l10n.playPlayerLabel,
+                      label: playerQuoteLabel,
                       text: _streamingInput,
                     ),
                     SizedBox(height: tokens.reading.paragraphSpacing),
@@ -1529,7 +1754,7 @@ class _PlayPageState extends State<PlayPage> {
                       child: Row(
                         children: <Widget>[
                           Icon(
-                            YggIcons.sparkles,
+                            YggIcons.syncSettings,
                             size: 16,
                             color: tokens.semanticWarning,
                           ),
@@ -1897,17 +2122,79 @@ class _PlayComposerGhostAction extends StatelessWidget {
   }
 }
 
+class _PlayHeaderGrowthButton extends StatelessWidget {
+  const _PlayHeaderGrowthButton({
+    required this.buttonKey,
+    required this.tooltip,
+    required this.pendingCount,
+    required this.onPressed,
+  });
+
+  final Key buttonKey;
+  final String tooltip;
+  final int pendingCount;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.yggTokens;
+    final hasPending = pendingCount > 0;
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: hasPending ? tokens.semanticWarningSoft : Colors.transparent,
+        borderRadius: BorderRadius.circular(YggRadii.sm),
+        child: InkWell(
+          key: buttonKey,
+          borderRadius: BorderRadius.circular(YggRadii.sm),
+          hoverColor: hasPending
+              ? tokens.semanticWarningSoft
+              : tokens.surfaceSubtle,
+          onTap: onPressed,
+          child: SizedBox(
+            width: 28,
+            height: 28,
+            child: Center(
+              child: Badge(
+                isLabelVisible: hasPending,
+                backgroundColor: tokens.semanticWarning,
+                textColor: Theme.of(context).colorScheme.onPrimary,
+                label: Text(
+                  pendingCount > 99 ? '99+' : '$pendingCount',
+                  style: const TextStyle(
+                    fontSize: 9.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                child: Icon(
+                  YggIcons.syncSettings,
+                  size: 15,
+                  color: hasPending
+                      ? tokens.semanticWarning
+                      : tokens.inkSecondary,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _SavesSheet extends StatefulWidget {
   const _SavesSheet({
     required this.saves,
     required this.onSwitchSave,
     required this.onCreateSave,
+    this.onCreateWithOpening,
     this.asDialog = false,
   });
 
   final List<SaveSlotItem> saves;
   final Future<void> Function(String saveId) onSwitchSave;
   final Future<void> Function(String saveName) onCreateSave;
+  final Future<void> Function()? onCreateWithOpening;
   final bool asDialog;
 
   @override
@@ -1996,6 +2283,12 @@ class _SavesSheetState extends State<_SavesSheet> {
             const SizedBox(width: YggSpacing.sm),
             FilledButton(
               onPressed: () async {
+                final opening = widget.onCreateWithOpening;
+                if (opening != null && _nameCtrl.text.trim().isEmpty) {
+                  Navigator.of(context).pop();
+                  await opening();
+                  return;
+                }
                 await widget.onCreateSave(_nameCtrl.text.trim());
                 if (context.mounted) Navigator.of(context).pop();
               },

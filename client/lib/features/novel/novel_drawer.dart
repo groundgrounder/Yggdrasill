@@ -148,7 +148,7 @@ class NovelChapterDrawerContent extends StatelessWidget {
           child: OutlinedButton.icon(
             key: const Key('novel-drawer-adapt-play-button'),
             onPressed: onOpenPlayAdapt,
-            icon: const Icon(YggIcons.bookOpen, size: 14.5),
+            icon: const Icon(YggIcons.play, size: 14.5),
             label: Text(l10n.novelDrawerAdaptFromPlay),
           ),
         ),

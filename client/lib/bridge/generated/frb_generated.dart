@@ -438,6 +438,13 @@ abstract class RustLibApi extends BaseApi {
     required String saveName,
   });
 
+  Future<String> crateApiStorageCreateSaveWithOpening({
+    required String appDataDir,
+    required String worldId,
+    required String saveName,
+    required String openingOptionsJson,
+  });
+
   Future<void> crateApiStorageDeleteWorld({
     required String appDataDir,
     required String worldId,
@@ -571,6 +578,15 @@ abstract class RustLibApi extends BaseApi {
     required String appDataDir,
     required String rootPath,
     required String title,
+  });
+
+  Future<String> crateApiWorkspaceInitLocalProjectWithOptions({
+    required String appDataDir,
+    required String rootPath,
+    required String title,
+    required String premise,
+    required String protagonistName,
+    required String openingGreeting,
   });
 
   Future<String> crateApiWorkspaceOpenLocal({
@@ -2985,6 +3001,45 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   );
 
   @override
+  Future<String> crateApiStorageCreateSaveWithOpening({
+    required String appDataDir,
+    required String worldId,
+    required String saveName,
+    required String openingOptionsJson,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(appDataDir, serializer);
+          sse_encode_String(worldId, serializer);
+          sse_encode_String(saveName, serializer);
+          sse_encode_String(openingOptionsJson, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 96,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_String,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiStorageCreateSaveWithOpeningConstMeta,
+        argValues: [appDataDir, worldId, saveName, openingOptionsJson],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiStorageCreateSaveWithOpeningConstMeta =>
+      const TaskConstMeta(
+        debugName: "storage_create_save_with_opening",
+        argNames: ["appDataDir", "worldId", "saveName", "openingOptionsJson"],
+      );
+
+  @override
   Future<void> crateApiStorageDeleteWorld({
     required String appDataDir,
     required String worldId,
@@ -3903,6 +3958,63 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(
         debugName: "workspace_init_local_project",
         argNames: ["appDataDir", "rootPath", "title"],
+      );
+
+  @override
+  Future<String> crateApiWorkspaceInitLocalProjectWithOptions({
+    required String appDataDir,
+    required String rootPath,
+    required String title,
+    required String premise,
+    required String protagonistName,
+    required String openingGreeting,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(appDataDir, serializer);
+          sse_encode_String(rootPath, serializer);
+          sse_encode_String(title, serializer);
+          sse_encode_String(premise, serializer);
+          sse_encode_String(protagonistName, serializer);
+          sse_encode_String(openingGreeting, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 97,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_String,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiWorkspaceInitLocalProjectWithOptionsConstMeta,
+        argValues: [
+          appDataDir,
+          rootPath,
+          title,
+          premise,
+          protagonistName,
+          openingGreeting,
+        ],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWorkspaceInitLocalProjectWithOptionsConstMeta =>
+      const TaskConstMeta(
+        debugName: "workspace_init_local_project_with_options",
+        argNames: [
+          "appDataDir",
+          "rootPath",
+          "title",
+          "premise",
+          "protagonistName",
+          "openingGreeting",
+        ],
       );
 
   @override

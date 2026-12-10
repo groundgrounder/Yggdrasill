@@ -433,4 +433,100 @@ void main() {
       expect(await file.readAsBytes(), original);
     },
   );
+
+  test(
+    'Dart → Rust (FRB) roleplay opening plans, identity switch & local init with options',
+    () async {
+      final tmpDir = await Directory.systemTemp.createTemp('ygg-ffi-polish02-');
+      addTearDown(() async {
+        if (tmpDir.existsSync()) await tmpDir.delete(recursive: true);
+      });
+
+      final sanguoBytes = await File(
+        'assets/bundled/sanguo.generated.zip',
+      ).readAsBytes();
+      final worlds = await gateway.storageInitWorkspace(
+        appDataDir: tmpDir.path,
+        bundledSanguoZip: sanguoBytes,
+      );
+      final worldId = worlds.first.id;
+
+      // 1. 验证 openingPlans 透出
+      final graphRaw = await gateway.storageInspectWorldGraph(
+        appDataDir: tmpDir.path,
+        worldId: worldId,
+      );
+      final graph = jsonDecode(graphRaw) as Map<String, dynamic>;
+      final plans = graph['openingPlans'] as List;
+      expect(plans.length, greaterThanOrEqualTo(2));
+
+      // 2. 验证扮演已有角色（刘备）+ chat.jsonl user_name
+      final rpRaw = await gateway.storageCreateSaveWithOpening(
+        appDataDir: tmpDir.path,
+        worldId: worldId,
+        saveName: '刘备开局',
+        openingOptionsJson: jsonEncode(<String, Object?>{
+          'planId': '榜前长叹',
+          'playerMode': 'roleplay',
+          'roleId': '刘备',
+          'replaceActiveIfUnused': true,
+        }),
+      );
+      final rpBundle = jsonDecode(rpRaw) as Map<String, dynamic>;
+      final rpIdentity = rpBundle['player_identity'] as Map<String, dynamic>;
+      expect(rpIdentity['mode'], 'roleplay');
+      expect(rpIdentity['role_id'], '刘备');
+      expect(rpIdentity['display_name'], '刘备');
+      expect((rpBundle['saves'] as List).length, 1);
+
+      final rpSaveId = (rpBundle['meta'] as Map)['active_save_id'] as String;
+      final rpJsonl = await File(
+        '${tmpDir.path}/worlds/$worldId/saves/$rpSaveId.chat.jsonl',
+      ).readAsString();
+      final rpHeader =
+          jsonDecode(rpJsonl.split('\n').first) as Map<String, dynamic>;
+      expect(rpHeader['user_name'], '刘备');
+
+      // 3. 验证自建角色（林渊）新建存档 + chat.jsonl user_name
+      final customRaw = await gateway.storageCreateSaveWithOpening(
+        appDataDir: tmpDir.path,
+        worldId: worldId,
+        saveName: '林渊开局',
+        openingOptionsJson: jsonEncode(<String, Object?>{
+          'planId': '温明园盛宴',
+          'playerMode': 'custom',
+          'customProfile': <String, Object?>{
+            'name': '林渊',
+            'bio': '游学洛阳的寒门士子',
+            'appearance': '青衫束发，目光沉静',
+          },
+          'replaceActiveIfUnused': false,
+        }),
+      );
+      final customBundle = jsonDecode(customRaw) as Map<String, dynamic>;
+      final customIdentity =
+          customBundle['player_identity'] as Map<String, dynamic>;
+      expect(customIdentity['mode'], 'custom');
+      expect(customIdentity['display_name'], '林渊');
+      expect((customBundle['saves'] as List).length, 2);
+
+      // 4. 验证桌面高级指定目录带完整创作字段初始化
+      final localDir = '${tmpDir.path}/custom_local_work';
+      final initRaw = await gateway.workspaceInitLocalProjectWithOptions(
+        appDataDir: tmpDir.path,
+        rootPath: localDir,
+        title: '潮汐灯塔镇',
+        premise: '海雾常年不散的群岛港城',
+        protagonistName: '林墨',
+        openingGreeting: '暮色降临，木栈道尽头的铜灯次第亮起。',
+      );
+      final initMap = jsonDecode(initRaw) as Map<String, dynamic>;
+      expect(initMap['ok'], isTrue);
+      expect(initMap['title'], '潮汐灯塔镇');
+      final faceYaml = await File('$localDir/卡面.yaml').readAsString();
+      expect(faceYaml, contains('林墨'));
+      expect(faceYaml, contains('木栈道尽头的铜灯次第亮起'));
+    },
+    timeout: const Timeout(Duration(seconds: 120)),
+  );
 }

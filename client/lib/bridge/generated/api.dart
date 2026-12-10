@@ -189,6 +189,18 @@ Future<String> storageCreateSave({
   saveName: saveName,
 );
 
+Future<String> storageCreateSaveWithOpening({
+  required String appDataDir,
+  required String worldId,
+  required String saveName,
+  required String openingOptionsJson,
+}) => RustLib.instance.api.crateApiStorageCreateSaveWithOpening(
+  appDataDir: appDataDir,
+  worldId: worldId,
+  saveName: saveName,
+  openingOptionsJson: openingOptionsJson,
+);
+
 Future<String> storageSwitchSave({
   required String appDataDir,
   required String worldId,
@@ -679,6 +691,22 @@ Future<String> workspaceInitLocalProject({
   appDataDir: appDataDir,
   rootPath: rootPath,
   title: title,
+);
+
+Future<String> workspaceInitLocalProjectWithOptions({
+  required String appDataDir,
+  required String rootPath,
+  required String title,
+  required String premise,
+  required String protagonistName,
+  required String openingGreeting,
+}) => RustLib.instance.api.crateApiWorkspaceInitLocalProjectWithOptions(
+  appDataDir: appDataDir,
+  rootPath: rootPath,
+  title: title,
+  premise: premise,
+  protagonistName: protagonistName,
+  openingGreeting: openingGreeting,
 );
 
 Future<String> workspaceReadFile({

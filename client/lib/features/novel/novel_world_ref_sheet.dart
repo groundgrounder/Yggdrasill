@@ -35,7 +35,7 @@ class NovelWorldRefSheet extends StatelessWidget {
           child: Row(
             children: <Widget>[
               Icon(
-                YggIcons.bookOpen,
+                YggIcons.worldRef,
                 size: 20,
                 color: tokens.inkPrimary,
               ),

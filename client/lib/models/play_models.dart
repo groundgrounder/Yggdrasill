@@ -102,6 +102,79 @@ class FloorRecordModel {
   }
 }
 
+/// 当前扮演玩家身份摘要（扮演世界书角色 / 自建角色）。
+@immutable
+class PlayerIdentityModel {
+  const PlayerIdentityModel({
+    this.mode = 'custom',
+    this.roleId,
+    this.displayName = '',
+    this.bio,
+    this.appearance,
+    this.configured = false,
+  });
+
+  final String mode; // 'roleplay' | 'custom'
+  final String? roleId;
+  final String displayName;
+  final String? bio;
+  final String? appearance;
+  final bool configured;
+
+  bool get isRoleplay => mode == 'roleplay';
+
+  factory PlayerIdentityModel.fromJson(Map<String, dynamic> json) {
+    return PlayerIdentityModel(
+      mode: (json['mode'] as String?) ?? 'custom',
+      roleId: json['role_id'] as String?,
+      displayName: (json['display_name'] as String?) ?? '',
+      bio: json['bio'] as String?,
+      appearance: json['appearance'] as String?,
+      configured: json['configured'] == true,
+    );
+  }
+
+  factory PlayerIdentityModel.fromState(Map<String, dynamic> state) {
+    final opening = state['开局'] is Map
+        ? Map<String, dynamic>.from(state['开局'] as Map)
+        : const <String, dynamic>{};
+    final player = opening['玩家'] is Map
+        ? Map<String, dynamic>.from(opening['玩家'] as Map)
+        : const <String, dynamic>{};
+    final rawMode = (player['模式'] as String?) ?? '自建';
+    if (rawMode == '扮演') {
+      final rid = (player['扮演角色组'] as String?)?.trim() ?? '';
+      return PlayerIdentityModel(
+        mode: 'roleplay',
+        roleId: rid.isEmpty ? null : rid,
+        displayName: rid,
+        configured: rid.isNotEmpty,
+      );
+    }
+    final archive = player['档案'] is Map
+        ? Map<String, dynamic>.from(player['档案'] as Map)
+        : const <String, dynamic>{};
+    final name = (archive['姓名'] as String?)?.trim() ?? '';
+    final bio = (archive['出身'] as String?)?.trim();
+    final body = archive['稳定体貌'] is Map
+        ? Map<String, dynamic>.from(archive['稳定体貌'] as Map)
+        : const <String, dynamic>{};
+    final appearance = (body['体型'] as String?)?.trim();
+    return PlayerIdentityModel(
+      mode: 'custom',
+      displayName: name,
+      bio: (bio != null && bio.isNotEmpty) ? bio : null,
+      appearance: (appearance != null && appearance.isNotEmpty)
+          ? appearance
+          : null,
+      configured:
+          name.isNotEmpty ||
+          (bio != null && bio.isNotEmpty) ||
+          (appearance != null && appearance.isNotEmpty),
+    );
+  }
+}
+
 /// 游玩会话完整包（Rust `storage_load_world_session` 解析结果）。
 @immutable
 class WorldSessionBundle {
@@ -120,6 +193,8 @@ class WorldSessionBundle {
     required this.growthInbox,
     required this.saves,
     this.coverAbsPath,
+    this.playerIdentity = const PlayerIdentityModel(),
+    this.openingPlanId,
   });
 
   final String worldId;
@@ -136,6 +211,8 @@ class WorldSessionBundle {
   final List<GrowthInboxItemModel> growthInbox;
   final List<SaveSlotItem> saves;
   final String? coverAbsPath;
+  final PlayerIdentityModel playerIdentity;
+  final String? openingPlanId;
 
   factory WorldSessionBundle.parse(String rawJson) {
     final map = jsonDecode(rawJson) as Map<String, dynamic>;
@@ -145,6 +222,19 @@ class WorldSessionBundle {
     final rawInbox =
         save['growth_inbox'] as List<dynamic>? ?? const <dynamic>[];
     final rawSaves = map['saves'] as List<dynamic>? ?? const <dynamic>[];
+    final saveState = save['state'] is Map
+        ? Map<String, dynamic>.from(save['state'] as Map)
+        : const <String, dynamic>{};
+    final identity = map['player_identity'] is Map
+        ? PlayerIdentityModel.fromJson(
+            Map<String, dynamic>.from(map['player_identity'] as Map),
+          )
+        : PlayerIdentityModel.fromState(saveState);
+    final opening = saveState['开局'] is Map
+        ? Map<String, dynamic>.from(saveState['开局'] as Map)
+        : const <String, dynamic>{};
+    final planId =
+        (map['opening_plan_id'] as String?) ?? (opening['方案'] as String?);
 
     return WorldSessionBundle(
       worldId: (meta['id'] as String?) ?? '',
@@ -172,6 +262,8 @@ class WorldSessionBundle {
           .map((m) => SaveSlotItem.fromJson(Map<String, dynamic>.from(m)))
           .toList(),
       coverAbsPath: map['cover_abs_path'] as String?,
+      playerIdentity: identity,
+      openingPlanId: planId,
     );
   }
 }
@@ -206,7 +298,41 @@ class SaveSlotItem {
   }
 }
 
-/// 只读世界图谱（事件树 + 角色分期档案 + 世界设定 + 当前状态快照）。
+/// 世界书声明的开局方案条目。
+@immutable
+class OpeningPlanItem {
+  const OpeningPlanItem({
+    required this.id,
+    required this.title,
+    required this.summary,
+    this.worldline,
+    this.startTime = '',
+    this.greeting = '',
+    this.isDefault = false,
+  });
+
+  final String id;
+  final String title;
+  final String summary;
+  final String? worldline;
+  final String startTime;
+  final String greeting;
+  final bool isDefault;
+
+  factory OpeningPlanItem.fromJson(Map<String, dynamic> json) {
+    return OpeningPlanItem(
+      id: (json['id'] as String?) ?? '',
+      title: (json['title'] as String?) ?? (json['id'] as String?) ?? '',
+      summary: (json['summary'] as String?) ?? '',
+      worldline: json['worldline'] as String?,
+      startTime: (json['startTime'] as String?) ?? '',
+      greeting: (json['greeting'] as String?) ?? '',
+      isDefault: json['isDefault'] == true,
+    );
+  }
+}
+
+/// 只读世界图谱（事件树 + 角色分期档案 + 世界设定 + 当前状态快照 + 开局方案）。
 @immutable
 class WorldGraphModel {
   const WorldGraphModel({
@@ -216,6 +342,7 @@ class WorldGraphModel {
     required this.receipt,
     required this.worldline,
     required this.worldlines,
+    this.openingPlans = const <OpeningPlanItem>[],
     required this.events,
     required this.edges,
     required this.characters,
@@ -236,6 +363,7 @@ class WorldGraphModel {
   final String receipt;
   final String? worldline;
   final List<WorldlineItem> worldlines;
+  final List<OpeningPlanItem> openingPlans;
   final List<WorldEventNode> events;
   final List<WorldEventEdge> edges;
   final List<WorldCharacterGroup> characters;
@@ -271,6 +399,13 @@ class WorldGraphModel {
           .whereType<Map<dynamic, dynamic>>()
           .map((m) => WorldlineItem.fromJson(Map<String, dynamic>.from(m)))
           .toList(),
+      openingPlans:
+          (map['openingPlans'] as List<dynamic>? ?? const <dynamic>[])
+              .whereType<Map<dynamic, dynamic>>()
+              .map(
+                (m) => OpeningPlanItem.fromJson(Map<String, dynamic>.from(m)),
+              )
+              .toList(),
       events: (map['events'] as List<dynamic>? ?? const <dynamic>[])
           .whereType<Map<dynamic, dynamic>>()
           .map((m) => WorldEventNode.fromJson(Map<String, dynamic>.from(m)))
@@ -494,6 +629,33 @@ class WorldCharacterGroup {
   final String? location;
   final String? currentProfileId;
   final List<WorldCharacterProfile> profiles;
+
+  /// 提取角色简要档案摘要（优先当前/默认分期的核心身份与出身，供选角弹窗展示）。
+  String get briefSummary {
+    if (profiles.isEmpty) return '';
+    final prof =
+        profiles.where((p) => p.isActive).firstOrNull ??
+        profiles.where((p) => p.isDefault).firstOrNull ??
+        profiles.first;
+    final parts = <String>[];
+    final coreIdentity = prof.impression['核心身份'];
+    if (coreIdentity is List && coreIdentity.isNotEmpty) {
+      parts.add(coreIdentity.take(2).map((e) => e.toString().trim()).where((s) => s.isNotEmpty).join(' / '));
+    } else if (coreIdentity is String && coreIdentity.trim().isNotEmpty) {
+      parts.add(coreIdentity.trim());
+    }
+    final origin = prof.basicInfo['出身'];
+    if (origin is String && origin.trim().isNotEmpty) {
+      parts.add(origin.trim());
+    }
+    if (parts.isEmpty) {
+      final titles = prof.basicInfo['称号'];
+      if (titles is List && titles.isNotEmpty) {
+        parts.add(titles.take(2).map((e) => e.toString().trim()).where((s) => s.isNotEmpty).join(' / '));
+      }
+    }
+    return parts.join(' · ');
+  }
 
   factory WorldCharacterGroup.fromJson(Map<String, dynamic> json) {
     return WorldCharacterGroup(

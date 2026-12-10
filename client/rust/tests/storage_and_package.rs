@@ -722,3 +722,135 @@ async fn test_dual_model_play_turn_growth_review_and_rollback() {
 
     server.await.unwrap();
 }
+
+#[test]
+fn roleplay_opening_plans_and_player_identity_switch() {
+    let tmp = TempGuard(temp_test_dir("roleplay-opening"));
+    let app_dir = tmp.0.to_string_lossy().to_string();
+    let sanguo_zip = fs::read(client_root().join("assets/bundled/sanguo.generated.zip")).unwrap();
+
+    let worlds = storage::init_workspace(&app_dir, Some(&sanguo_zip)).expect("初始化三国世界失败");
+    let world_id = worlds[0].id.clone();
+
+    // 1. inspect_world_graph 透出 openingPlans（含榜前长叹与温明园盛宴）与角色列表
+    let graph_raw = storage::inspect_world_graph(&app_dir, &world_id).expect("图谱解析失败");
+    let graph: Value = serde_json::from_str(&graph_raw).unwrap();
+    let plans = graph["openingPlans"]
+        .as_array()
+        .expect("openingPlans 应为数组");
+    assert!(plans.len() >= 2, "三国示例应至少包含 2 个开局方案");
+    assert!(plans.iter().any(|p| p["id"].as_str() == Some("榜前长叹")));
+    assert!(plans.iter().any(|p| p["id"].as_str() == Some("温明园盛宴")));
+
+    // 2. 在 0 楼原地重置为扮演刘备（replaceActiveIfUnused = true 不产生废档）
+    let rp_raw = storage::create_save_with_opening(
+        &app_dir,
+        &world_id,
+        "刘备开局".to_string(),
+        json!({
+            "planId": "榜前长叹",
+            "playerMode": "roleplay",
+            "roleId": "刘备",
+            "replaceActiveIfUnused": true
+        })
+        .to_string(),
+    )
+    .expect("扮演刘备开局失败");
+    let rp_bundle: Value = serde_json::from_str(&rp_raw).unwrap();
+    assert_eq!(rp_bundle["saves"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        rp_bundle["player_identity"]["mode"].as_str(),
+        Some("roleplay")
+    );
+    assert_eq!(
+        rp_bundle["player_identity"]["role_id"].as_str(),
+        Some("刘备")
+    );
+    assert_eq!(
+        rp_bundle["player_identity"]["display_name"].as_str(),
+        Some("刘备")
+    );
+    assert_eq!(
+        rp_bundle["player_identity"]["configured"].as_bool(),
+        Some(true)
+    );
+    assert_eq!(
+        rp_bundle["save"]["state"]["开局"]["玩家"]["模式"].as_str(),
+        Some("扮演")
+    );
+    assert_eq!(
+        rp_bundle["save"]["state"]["开局"]["玩家"]["扮演角色组"].as_str(),
+        Some("刘备")
+    );
+
+    // 验证 chat.jsonl 头部 user_name 已更新为「刘备」
+    let rp_save_id = rp_bundle["meta"]["active_save_id"].as_str().unwrap();
+    let rp_jsonl = fs::read_to_string(
+        tmp.0
+            .join("worlds")
+            .join(&world_id)
+            .join("saves")
+            .join(format!("{rp_save_id}.chat.jsonl")),
+    )
+    .unwrap();
+    let rp_header: Value = serde_json::from_str(rp_jsonl.lines().next().unwrap()).unwrap();
+    assert_eq!(rp_header["user_name"].as_str(), Some("刘备"));
+
+    // 3. 新建自建角色存档（林渊 + 身份简介 + 外貌 + 温明园盛宴方案）
+    let custom_raw = storage::create_save_with_opening(
+        &app_dir,
+        &world_id,
+        "林渊洛阳行".to_string(),
+        json!({
+            "planId": "温明园盛宴",
+            "playerMode": "custom",
+            "customProfile": {
+                "name": "林渊",
+                "bio": "游学洛阳的寒门士子",
+                "appearance": "青衫束发，目光沉静。"
+            },
+            "openingGreeting": "洛阳城外鼓角微闻，林渊整衣步入温明园。",
+            "replaceActiveIfUnused": false
+        })
+        .to_string(),
+    )
+    .expect("自建角色林渊开局失败");
+    let custom_bundle: Value = serde_json::from_str(&custom_raw).unwrap();
+    assert_eq!(custom_bundle["saves"].as_array().unwrap().len(), 2);
+    assert_eq!(
+        custom_bundle["player_identity"]["mode"].as_str(),
+        Some("custom")
+    );
+    assert_eq!(
+        custom_bundle["player_identity"]["display_name"].as_str(),
+        Some("林渊")
+    );
+    assert_eq!(
+        custom_bundle["player_identity"]["bio"].as_str(),
+        Some("游学洛阳的寒门士子")
+    );
+    assert_eq!(
+        custom_bundle["player_identity"]["appearance"].as_str(),
+        Some("青衫束发，目光沉静。")
+    );
+    assert_eq!(
+        custom_bundle["opening_plan_id"].as_str(),
+        Some("温明园盛宴")
+    );
+    assert_eq!(
+        custom_bundle["save"]["floors"][0]["narration"].as_str(),
+        Some("洛阳城外鼓角微闻，林渊整衣步入温明园。")
+    );
+
+    let custom_save_id = custom_bundle["meta"]["active_save_id"].as_str().unwrap();
+    let custom_jsonl = fs::read_to_string(
+        tmp.0
+            .join("worlds")
+            .join(&world_id)
+            .join("saves")
+            .join(format!("{custom_save_id}.chat.jsonl")),
+    )
+    .unwrap();
+    let custom_header: Value = serde_json::from_str(custom_jsonl.lines().next().unwrap()).unwrap();
+    assert_eq!(custom_header["user_name"].as_str(), Some("林渊"));
+}

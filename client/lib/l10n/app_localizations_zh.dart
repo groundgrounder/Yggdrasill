@@ -172,9 +172,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get libraryActionSettings => '设置';
 
   @override
-  String get librarySourceSandbox => '快速开局';
-
-  @override
   String libraryFloorCount(int floor) {
     return '第 $floor 轮';
   }
@@ -207,7 +204,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String libraryDeleteConfirmBody(String title) {
-    return '将永久移除「$title」的本地世界书文件与全部游玩存档，此操作不可撤销。';
+    return '将永久移除「$title」的本地世界书文件与全部扮演存档，此操作不可撤销。';
   }
 
   @override
@@ -240,19 +237,19 @@ class AppLocalizationsZh extends AppLocalizations {
   String get libraryNewFieldTitleHint => '例如：潮汐灯塔镇';
 
   @override
-  String get libraryNewFieldPremise => '开场设定';
+  String get libraryNewFieldPremise => '世界背景（可选）';
 
   @override
   String get libraryNewFieldPremiseHint => '例如：海雾常年不散的群岛港城，旧灯塔每逢满潮便会响起无人敲击的铜钟。';
 
   @override
-  String get libraryNewFieldProtagonist => '主角姓名（可选）';
+  String get libraryNewFieldProtagonist => '主角（可选）';
 
   @override
   String get libraryNewFieldProtagonistHint => '例如：林墨';
 
   @override
-  String get libraryNewFieldOpening => '开场白（可选，留空自动生成）';
+  String get libraryNewFieldOpening => '开场白（可选）';
 
   @override
   String get libraryNewFieldOpeningHint => '暮色降临，木栈道尽头的铜灯次第亮起…';
@@ -261,7 +258,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get libraryNewCreateAction => '创建并开始';
 
   @override
-  String get libraryNewTitleRequired => '请填写作品名称或开场设定';
+  String get libraryNewTitleRequired => '请填写作品名称或世界背景';
+
+  @override
+  String get libraryNewAdvancedToggle => '高级';
 
   @override
   String get libraryImportDialogTitle => '选择要导入的文件';
@@ -652,7 +652,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get viewerSearchHint => '按名称、别名或关键词筛选…';
 
   @override
-  String get viewerEmptyTree => '当前作品尚无事件节点，随着游玩推进会自动记录。';
+  String get viewerEmptyTree => '当前作品尚无事件节点，随着扮演推进会自动记录。';
 
   @override
   String get viewerEmptyCharacters => '未找到匹配的角色档案';
@@ -729,7 +729,7 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get worldModePlay => '游玩';
+  String get worldModePlay => '扮演';
 
   @override
   String get worldModeNovel => '写作';
@@ -843,7 +843,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get novelDrawerHeaderBookMeta => '书目设置';
 
   @override
-  String get novelDrawerAdaptFromPlay => '从游玩记录改编成章';
+  String get novelDrawerAdaptFromPlay => '从扮演记录改编成章';
 
   @override
   String get novelDrawerNewChapter => '新建章';
@@ -1034,13 +1034,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String get novelWorldRefEmptyChars => '当前视角下暂无可见角色档案';
 
   @override
-  String get novelAdaptTitle => '从游玩记录改编成章';
+  String get novelAdaptTitle => '从扮演记录改编成章';
 
   @override
-  String get novelAdaptSubtitle => '选择游玩存档与轮次区间，系统将整理分章草案并生成正文。';
+  String get novelAdaptSubtitle => '选择扮演存档与轮次区间，系统将整理分章草案并生成正文。';
 
   @override
-  String get novelAdaptSaveLabel => '来源游玩存档';
+  String get novelAdaptSaveLabel => '来源扮演存档';
 
   @override
   String get novelAdaptFromFloor => '起始轮次';
@@ -1114,25 +1114,13 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get libraryNewLocalDialogTitle => '新建作品';
-
-  @override
-  String get libraryNewLocalDirLabel => '作品目录';
+  String get libraryNewLocalDirLabel => '使用指定目录';
 
   @override
   String get libraryNewLocalDirHint => '选择空目录或输入新建文件夹路径';
 
   @override
   String get libraryNewLocalPickDir => '选择目录';
-
-  @override
-  String get libraryNewLocalTitleLabel => '作品名称';
-
-  @override
-  String get libraryNewLocalTitleHint => '例如：青岚纪事';
-
-  @override
-  String get libraryNewLocalCreateAction => '创建并打开';
 
   @override
   String get libraryOpenLocalDialogTitle => '选择作品目录';
@@ -1324,7 +1312,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get ideTabDiagnostics => '诊断';
 
   @override
-  String get ideTabToolOutput => '工具输出';
+  String get ideTabToolOutput => '输出';
 
   @override
   String get ideDiagFilterAll => '全部';
@@ -1345,7 +1333,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get ideDiagGroupBySeverity => '按级别';
 
   @override
-  String get ideDiagSearchHint => '筛选规则码或说明…';
+  String get ideDiagSearchHint => '筛选';
 
   @override
   String get ideDiagEmpty => '当前筛选条件下没有问题。';
@@ -1869,9 +1857,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get ideWelcomeProjectsTitle => '我的作品';
 
   @override
-  String get ideWelcomeTagLocalDir => '本地目录';
-
-  @override
   String get ideBackToWelcome => '返回欢迎页';
 
   @override
@@ -1890,7 +1875,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get wbRailNovel => '写作';
 
   @override
-  String get wbRailPlay => '游玩';
+  String get wbRailPlay => '扮演';
 
   @override
   String get wbRailWorld => '世界';
@@ -1905,7 +1890,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get wbDrawerNovelTitle => '写作目录';
 
   @override
-  String get wbDrawerPlayTitle => '游玩';
+  String get wbDrawerPlayTitle => '扮演';
 
   @override
   String get wbDrawerPlaySectionSaves => '存档';
@@ -1997,14 +1982,14 @@ class AppLocalizationsZh extends AppLocalizations {
   String get wbTabNovelTitle => '写作';
 
   @override
-  String get wbTabPlayTitle => '游玩';
+  String get wbTabPlayTitle => '扮演';
 
   @override
   String get wbPaneEmptyTitle => '空窗格';
 
   @override
   String wbPaneEmptyHint(String shortcut) {
-    return '从导航栏打开写作、游玩、世界或文件，或按 $shortcut 搜索。';
+    return '从导航栏打开写作、扮演、世界或文件，或按 $shortcut 搜索。';
   }
 
   @override
@@ -2235,7 +2220,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get agentQuickGroupNovel => '写作';
 
   @override
-  String get agentQuickGroupPlay => '游玩';
+  String get agentQuickGroupPlay => '扮演';
 
   @override
   String get agentQuickPromptWorldCheck => '检查当前作品的世界书，列出需要修复的问题并给出修改方案。';
@@ -2250,10 +2235,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get agentQuickPromptNovelReview => '对当前章节执行防吃书检查，指出时间线或人物设定的潜在矛盾。';
 
   @override
-  String get agentQuickPromptPlayStatus => '查看当前游玩进度与在场角色状态，推荐接下来的剧情推进方向。';
+  String get agentQuickPromptPlayStatus => '查看当前扮演进度与在场角色状态，推荐接下来的剧情推进方向。';
 
   @override
-  String get agentQuickPromptPlayAdapt => '整理最近的游玩记录，准备改编为正式章节草案。';
+  String get agentQuickPromptPlayAdapt => '整理最近的扮演记录，准备改编为正式章节草案。';
 
   @override
   String get agentChangesCardTitle => '本轮文件改动';
@@ -2315,7 +2300,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get agentSkillCatWorldbuildingDesc => '从零搭建或整理作品设定，建立角色、地点与事件脉络。';
 
   @override
-  String get agentSkillCatPlayTitle => '游玩';
+  String get agentSkillCatPlayTitle => '扮演';
 
   @override
   String get agentSkillCatPlayDesc => '按世界设定推进互动剧情，同步更新角色位置与事件状态。';
@@ -2381,10 +2366,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get agentSkillEditSummary => '按改动影响范围局部修改既有设定或正文，并执行必要校验。';
 
   @override
-  String get agentSkillPlayName => '游玩';
+  String get agentSkillPlayName => '扮演';
 
   @override
-  String get agentSkillPlaySummary => '开始自由互动游玩，支持中途撤销改动、同步状态与续写章节。';
+  String get agentSkillPlaySummary => '开始自由互动扮演，支持中途撤销改动、同步状态与续写章节。';
 
   @override
   String get agentSkillNovelName => '写作';
@@ -2480,7 +2465,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get agentToolNameMigrate => '迁移角色档案';
 
   @override
-  String get agentToolNamePlay => '处理游玩引擎';
+  String get agentToolNamePlay => '处理扮演引擎';
 
   @override
   String get agentToolNameNovel => '处理写作引擎';
@@ -2495,7 +2480,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get novelToolSync => '同步设定';
 
   @override
-  String get novelToolPlayFromChapter => '从本章游玩';
+  String get novelToolPlayFromChapter => '从本章扮演';
 
   @override
   String get novelAccountedBadge => '已同步';
@@ -2551,11 +2536,11 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String novelStartPlaySuccessToast(String name) {
-    return '已基于本章创建游玩存档：$name';
+    return '已基于本章创建扮演存档：$name';
   }
 
   @override
-  String get novelStartPlayDialogTitle => '从本章开始游玩';
+  String get novelStartPlayDialogTitle => '从本章开始扮演';
 
   @override
   String get novelStartPlaySaveNameLabel => '存档名称（可选）';
@@ -2564,7 +2549,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get novelStartPlaySaveNameHint => '留空默认以章节标题命名';
 
   @override
-  String get novelStartPlayConfirmAction => '开始游玩';
+  String get novelStartPlayConfirmAction => '开始扮演';
 
   @override
   String get settingsProviderPresetTooltip => '选择常用服务商';
@@ -2611,7 +2596,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get onboardingStep1Title => '欢迎使用 Yggdrasill';
 
   @override
-  String get onboardingStep1Lead => '在一个工作台内完成写作、游玩与世界书整理。';
+  String get onboardingStep1Lead => '在一个工作台内完成写作、扮演与世界书整理。';
 
   @override
   String get onboardingFeatureNovelTitle => '写作';
@@ -2620,7 +2605,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get onboardingFeatureNovelDesc => '按章节与故事线推进正文，随时执行防吃书检查。';
 
   @override
-  String get onboardingFeaturePlayTitle => '游玩';
+  String get onboardingFeaturePlayTitle => '扮演';
 
   @override
   String get onboardingFeaturePlayDesc => '围绕世界设定自由互动，同步记录角色与事件变化。';
@@ -2656,4 +2641,86 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get onboardingEnterWorkbenchAction => '进入工作台';
+
+  @override
+  String get ideTerminalCloseActive => '关闭当前终端';
+
+  @override
+  String get playOpeningDialogTitle => '扮演开局';
+
+  @override
+  String get playOpeningPlanSection => '开局方案';
+
+  @override
+  String get playOpeningModeRoleplay => '扮演角色';
+
+  @override
+  String get playOpeningModeCustom => '新建角色';
+
+  @override
+  String get playOpeningRoleSearchHint => '搜索角色';
+
+  @override
+  String get playOpeningRoleEmpty => '当前作品暂无可扮演角色，可切换新建角色。';
+
+  @override
+  String get playOpeningCustomNameLabel => '角色姓名';
+
+  @override
+  String get playOpeningCustomNameHint => '例如：林渊';
+
+  @override
+  String get playOpeningCustomBioLabel => '身份简介（可选）';
+
+  @override
+  String get playOpeningCustomBioHint => '例如：游学四方的寒门士子';
+
+  @override
+  String get playOpeningCustomAppearanceLabel => '外貌特征（可选）';
+
+  @override
+  String get playOpeningCustomAppearanceHint => '例如：青衫束发，目光沉静';
+
+  @override
+  String get playOpeningSaveNameLabel => '存档名称（可选）';
+
+  @override
+  String get playOpeningSaveNameHint => '留空按角色名自动命名';
+
+  @override
+  String get playOpeningPreviewSection => '开局预览';
+
+  @override
+  String get playOpeningSubmitAction => '开始扮演';
+
+  @override
+  String get playOpeningRoleRequired => '请选择一位扮演角色';
+
+  @override
+  String get playOpeningActionTooltip => '扮演开局';
+
+  @override
+  String get playIdentitySection => '当前身份';
+
+  @override
+  String playIdentityRoleplayTag(String name) {
+    return '扮演：$name';
+  }
+
+  @override
+  String playIdentityCustomTag(String name) {
+    return '自建：$name';
+  }
+
+  @override
+  String get playIdentityCustomUnnamed => '自建角色';
+
+  @override
+  String get playOpeningPromptTitle => '尚未选定扮演身份';
+
+  @override
+  String get playOpeningPromptBody => '选择一位世界书角色扮演，或新建自建角色重新开局。';
+
+  @override
+  String get playOpeningPromptAction => '选择身份';
 }

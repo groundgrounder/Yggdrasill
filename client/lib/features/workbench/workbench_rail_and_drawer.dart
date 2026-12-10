@@ -313,7 +313,7 @@ class WorkbenchNovelDrawer extends StatelessWidget {
   }
 }
 
-/// 左侧面板 — 「游玩」：按各自小标题平铺完整只读状态与存档列表，顶部操作位放置「设定变更」图标钮。
+/// 左侧面板 — 「扮演」：标题栏仅保留标题、刷新与收折（与写作目录侧栏对称），下方平铺当前身份、时空、角色、变量、伏笔、记录与存档。
 class WorkbenchPlayDrawer extends StatelessWidget {
   const WorkbenchPlayDrawer({
     super.key,
@@ -341,7 +341,6 @@ class WorkbenchPlayDrawer extends StatelessWidget {
         builder: (BuildContext ctx, _) {
           final session = controller.session;
           final graph = controller.graph;
-          final pendingCount = session?.pendingGrowthCount ?? 0;
 
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -349,17 +348,6 @@ class WorkbenchPlayDrawer extends StatelessWidget {
               _DrawerHeader(
                 title: l10n.wbDrawerPlayTitle,
                 actions: <Widget>[
-                  _PlayGrowthIconButton(
-                    buttonKey: const Key('wb-play-growth-inbox-btn'),
-                    tooltip: l10n.playTooltipGrowthInbox,
-                    pendingCount: pendingCount,
-                    onPressed: session == null
-                        ? null
-                        : () {
-                            onEnsurePlayTab();
-                            controller.openGrowthInbox();
-                          },
-                  ),
                   if (onHotReloadWorldbook != null)
                     YggChromeIconButton(
                       key: const Key('wb-play-hot-reload-btn'),
@@ -452,9 +440,79 @@ class WorkbenchPlayDrawer extends StatelessWidget {
     final hooks = graph?.dynamicHooks ?? const <DynamicHookItem>[];
     final recentEvents = graph?.recentEvents ?? const <RecentEventItem>[];
 
+    final identity = session.playerIdentity;
+    final identityLabel = identity.isRoleplay && identity.displayName.isNotEmpty
+        ? l10n.playIdentityRoleplayTag(identity.displayName)
+        : (identity.displayName.isNotEmpty
+              ? l10n.playIdentityCustomTag(identity.displayName)
+              : l10n.playIdentityCustomUnnamed);
+
     return ListView(
       padding: const EdgeInsets.fromLTRB(8, 10, 8, 16),
       children: <Widget>[
+        // 0. 当前身份
+        _SectionHeader(label: l10n.playIdentitySection),
+        Container(
+          key: const Key('wb-play-section-identity'),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          decoration: BoxDecoration(
+            color: tokens.surface,
+            borderRadius: BorderRadius.circular(YggRadii.sm),
+          ),
+          child: Row(
+            children: <Widget>[
+              Icon(
+                YggIcons.character,
+                size: 14,
+                color: tokens.inkSecondary,
+              ),
+              const SizedBox(width: 7),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      identityLabel,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
+                        fontWeight: FontWeight.w600,
+                        color: tokens.inkPrimary,
+                      ),
+                    ),
+                    if (identity.bio != null &&
+                        identity.bio!.trim().isNotEmpty) ...<Widget>[
+                      const SizedBox(height: 2),
+                      Text(
+                        identity.bio!.trim(),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(ctx).textTheme.labelSmall?.copyWith(
+                          color: tokens.inkTertiary,
+                          fontSize: 11,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              YggChromeIconButton(
+                key: const Key('wb-play-switch-identity-btn'),
+                icon: YggIcons.sliders,
+                tooltip: l10n.playOpeningActionTooltip,
+                size: 24,
+                iconSize: 13.5,
+                onPressed: () {
+                  onEnsurePlayTab();
+                  controller.openOpeningDialog(
+                    replaceActiveIfUnused: session.currentFloor == 0,
+                  );
+                },
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
         // 1. 当前时空
         _SectionHeader(label: l10n.stateSectionAnchor),
         Container(
@@ -687,7 +745,7 @@ class WorkbenchPlayDrawer extends StatelessWidget {
               iconSize: 14,
               onPressed: () {
                 onEnsurePlayTab();
-                controller.openSavesSheet();
+                controller.openOpeningDialog(replaceActiveIfUnused: false);
               },
             ),
           ],
@@ -776,97 +834,6 @@ class WorkbenchPlayDrawer extends StatelessWidget {
               ),
             ),
       ],
-    );
-  }
-}
-
-class _PlayGrowthIconButton extends StatelessWidget {
-  const _PlayGrowthIconButton({
-    required this.buttonKey,
-    required this.tooltip,
-    required this.pendingCount,
-    required this.onPressed,
-  });
-
-  final Key buttonKey;
-  final String tooltip;
-  final int pendingCount;
-  final VoidCallback? onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.yggTokens;
-    final hasPending = pendingCount > 0;
-    return Padding(
-      padding: const EdgeInsets.only(right: 3),
-      child: Tooltip(
-        message: tooltip,
-        child: Material(
-          color: hasPending ? tokens.semanticWarningSoft : Colors.transparent,
-          borderRadius: BorderRadius.circular(YggRadii.sm),
-          child: InkWell(
-            key: buttonKey,
-            borderRadius: BorderRadius.circular(YggRadii.sm),
-            hoverColor: hasPending
-                ? tokens.semanticWarningSoft
-                : tokens.surfaceElevated,
-            onTap: onPressed,
-            child: SizedBox(
-              width: 26,
-              height: 26,
-              child: Stack(
-                clipBehavior: Clip.none,
-                alignment: Alignment.center,
-                children: <Widget>[
-                  Icon(
-                    YggIcons.sparkles,
-                    size: 14,
-                    color: onPressed == null
-                        ? tokens.inkTertiary
-                        : (hasPending
-                              ? tokens.semanticWarning
-                              : tokens.inkSecondary),
-                  ),
-                  if (hasPending)
-                    Positioned(
-                      right: -4,
-                      top: -3,
-                      child: Container(
-                        key: const Key('wb-play-growth-badge'),
-                        constraints: const BoxConstraints(
-                          minWidth: 14,
-                          minHeight: 14,
-                        ),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 3,
-                          vertical: 1,
-                        ),
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          color: tokens.semanticWarning,
-                          borderRadius: BorderRadius.circular(YggRadii.pill),
-                          border: Border.all(
-                            color: tokens.surfaceSubtle,
-                            width: 1.2,
-                          ),
-                        ),
-                        child: Text(
-                          pendingCount > 99 ? '99+' : '$pendingCount',
-                          style: TextStyle(
-                            fontSize: 8.5,
-                            height: 1.0,
-                            fontWeight: FontWeight.w700,
-                            color: tokens.surface,
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
     );
   }
 }

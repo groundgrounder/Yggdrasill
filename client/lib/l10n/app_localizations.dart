@@ -400,12 +400,6 @@ abstract class AppLocalizations {
   /// **'设置'**
   String get libraryActionSettings;
 
-  /// No description provided for @librarySourceSandbox.
-  ///
-  /// In zh, this message translates to:
-  /// **'快速开局'**
-  String get librarySourceSandbox;
-
   /// No description provided for @libraryFloorCount.
   ///
   /// In zh, this message translates to:
@@ -463,7 +457,7 @@ abstract class AppLocalizations {
   /// No description provided for @libraryDeleteConfirmBody.
   ///
   /// In zh, this message translates to:
-  /// **'将永久移除「{title}」的本地世界书文件与全部游玩存档，此操作不可撤销。'**
+  /// **'将永久移除「{title}」的本地世界书文件与全部扮演存档，此操作不可撤销。'**
   String libraryDeleteConfirmBody(String title);
 
   /// No description provided for @libraryImportSuccess.
@@ -511,7 +505,7 @@ abstract class AppLocalizations {
   /// No description provided for @libraryNewFieldPremise.
   ///
   /// In zh, this message translates to:
-  /// **'开场设定'**
+  /// **'世界背景（可选）'**
   String get libraryNewFieldPremise;
 
   /// No description provided for @libraryNewFieldPremiseHint.
@@ -523,7 +517,7 @@ abstract class AppLocalizations {
   /// No description provided for @libraryNewFieldProtagonist.
   ///
   /// In zh, this message translates to:
-  /// **'主角姓名（可选）'**
+  /// **'主角（可选）'**
   String get libraryNewFieldProtagonist;
 
   /// No description provided for @libraryNewFieldProtagonistHint.
@@ -535,7 +529,7 @@ abstract class AppLocalizations {
   /// No description provided for @libraryNewFieldOpening.
   ///
   /// In zh, this message translates to:
-  /// **'开场白（可选，留空自动生成）'**
+  /// **'开场白（可选）'**
   String get libraryNewFieldOpening;
 
   /// No description provided for @libraryNewFieldOpeningHint.
@@ -553,8 +547,14 @@ abstract class AppLocalizations {
   /// No description provided for @libraryNewTitleRequired.
   ///
   /// In zh, this message translates to:
-  /// **'请填写作品名称或开场设定'**
+  /// **'请填写作品名称或世界背景'**
   String get libraryNewTitleRequired;
+
+  /// No description provided for @libraryNewAdvancedToggle.
+  ///
+  /// In zh, this message translates to:
+  /// **'高级'**
+  String get libraryNewAdvancedToggle;
 
   /// No description provided for @libraryImportDialogTitle.
   ///
@@ -1297,7 +1297,7 @@ abstract class AppLocalizations {
   /// No description provided for @viewerEmptyTree.
   ///
   /// In zh, this message translates to:
-  /// **'当前作品尚无事件节点，随着游玩推进会自动记录。'**
+  /// **'当前作品尚无事件节点，随着扮演推进会自动记录。'**
   String get viewerEmptyTree;
 
   /// No description provided for @viewerEmptyCharacters.
@@ -1429,7 +1429,7 @@ abstract class AppLocalizations {
   /// No description provided for @worldModePlay.
   ///
   /// In zh, this message translates to:
-  /// **'游玩'**
+  /// **'扮演'**
   String get worldModePlay;
 
   /// No description provided for @worldModeNovel.
@@ -1639,7 +1639,7 @@ abstract class AppLocalizations {
   /// No description provided for @novelDrawerAdaptFromPlay.
   ///
   /// In zh, this message translates to:
-  /// **'从游玩记录改编成章'**
+  /// **'从扮演记录改编成章'**
   String get novelDrawerAdaptFromPlay;
 
   /// No description provided for @novelDrawerNewChapter.
@@ -2005,19 +2005,19 @@ abstract class AppLocalizations {
   /// No description provided for @novelAdaptTitle.
   ///
   /// In zh, this message translates to:
-  /// **'从游玩记录改编成章'**
+  /// **'从扮演记录改编成章'**
   String get novelAdaptTitle;
 
   /// No description provided for @novelAdaptSubtitle.
   ///
   /// In zh, this message translates to:
-  /// **'选择游玩存档与轮次区间，系统将整理分章草案并生成正文。'**
+  /// **'选择扮演存档与轮次区间，系统将整理分章草案并生成正文。'**
   String get novelAdaptSubtitle;
 
   /// No description provided for @novelAdaptSaveLabel.
   ///
   /// In zh, this message translates to:
-  /// **'来源游玩存档'**
+  /// **'来源扮演存档'**
   String get novelAdaptSaveLabel;
 
   /// No description provided for @novelAdaptFromFloor.
@@ -2146,16 +2146,10 @@ abstract class AppLocalizations {
   /// **'{count} 个文件'**
   String libraryRecentLocalFileCount(int count);
 
-  /// No description provided for @libraryNewLocalDialogTitle.
-  ///
-  /// In zh, this message translates to:
-  /// **'新建作品'**
-  String get libraryNewLocalDialogTitle;
-
   /// No description provided for @libraryNewLocalDirLabel.
   ///
   /// In zh, this message translates to:
-  /// **'作品目录'**
+  /// **'使用指定目录'**
   String get libraryNewLocalDirLabel;
 
   /// No description provided for @libraryNewLocalDirHint.
@@ -2169,24 +2163,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'选择目录'**
   String get libraryNewLocalPickDir;
-
-  /// No description provided for @libraryNewLocalTitleLabel.
-  ///
-  /// In zh, this message translates to:
-  /// **'作品名称'**
-  String get libraryNewLocalTitleLabel;
-
-  /// No description provided for @libraryNewLocalTitleHint.
-  ///
-  /// In zh, this message translates to:
-  /// **'例如：青岚纪事'**
-  String get libraryNewLocalTitleHint;
-
-  /// No description provided for @libraryNewLocalCreateAction.
-  ///
-  /// In zh, this message translates to:
-  /// **'创建并打开'**
-  String get libraryNewLocalCreateAction;
 
   /// No description provided for @libraryOpenLocalDialogTitle.
   ///
@@ -2545,7 +2521,7 @@ abstract class AppLocalizations {
   /// No description provided for @ideTabToolOutput.
   ///
   /// In zh, this message translates to:
-  /// **'工具输出'**
+  /// **'输出'**
   String get ideTabToolOutput;
 
   /// No description provided for @ideDiagFilterAll.
@@ -2587,7 +2563,7 @@ abstract class AppLocalizations {
   /// No description provided for @ideDiagSearchHint.
   ///
   /// In zh, this message translates to:
-  /// **'筛选规则码或说明…'**
+  /// **'筛选'**
   String get ideDiagSearchHint;
 
   /// No description provided for @ideDiagEmpty.
@@ -3544,12 +3520,6 @@ abstract class AppLocalizations {
   /// **'我的作品'**
   String get ideWelcomeProjectsTitle;
 
-  /// No description provided for @ideWelcomeTagLocalDir.
-  ///
-  /// In zh, this message translates to:
-  /// **'本地目录'**
-  String get ideWelcomeTagLocalDir;
-
   /// No description provided for @ideBackToWelcome.
   ///
   /// In zh, this message translates to:
@@ -3589,7 +3559,7 @@ abstract class AppLocalizations {
   /// No description provided for @wbRailPlay.
   ///
   /// In zh, this message translates to:
-  /// **'游玩'**
+  /// **'扮演'**
   String get wbRailPlay;
 
   /// No description provided for @wbRailWorld.
@@ -3619,7 +3589,7 @@ abstract class AppLocalizations {
   /// No description provided for @wbDrawerPlayTitle.
   ///
   /// In zh, this message translates to:
-  /// **'游玩'**
+  /// **'扮演'**
   String get wbDrawerPlayTitle;
 
   /// No description provided for @wbDrawerPlaySectionSaves.
@@ -3787,7 +3757,7 @@ abstract class AppLocalizations {
   /// No description provided for @wbTabPlayTitle.
   ///
   /// In zh, this message translates to:
-  /// **'游玩'**
+  /// **'扮演'**
   String get wbTabPlayTitle;
 
   /// No description provided for @wbPaneEmptyTitle.
@@ -3799,7 +3769,7 @@ abstract class AppLocalizations {
   /// No description provided for @wbPaneEmptyHint.
   ///
   /// In zh, this message translates to:
-  /// **'从导航栏打开写作、游玩、世界或文件，或按 {shortcut} 搜索。'**
+  /// **'从导航栏打开写作、扮演、世界或文件，或按 {shortcut} 搜索。'**
   String wbPaneEmptyHint(String shortcut);
 
   /// No description provided for @wbDropCenterHint.
@@ -4219,7 +4189,7 @@ abstract class AppLocalizations {
   /// No description provided for @agentQuickGroupPlay.
   ///
   /// In zh, this message translates to:
-  /// **'游玩'**
+  /// **'扮演'**
   String get agentQuickGroupPlay;
 
   /// No description provided for @agentQuickPromptWorldCheck.
@@ -4249,13 +4219,13 @@ abstract class AppLocalizations {
   /// No description provided for @agentQuickPromptPlayStatus.
   ///
   /// In zh, this message translates to:
-  /// **'查看当前游玩进度与在场角色状态，推荐接下来的剧情推进方向。'**
+  /// **'查看当前扮演进度与在场角色状态，推荐接下来的剧情推进方向。'**
   String get agentQuickPromptPlayStatus;
 
   /// No description provided for @agentQuickPromptPlayAdapt.
   ///
   /// In zh, this message translates to:
-  /// **'整理最近的游玩记录，准备改编为正式章节草案。'**
+  /// **'整理最近的扮演记录，准备改编为正式章节草案。'**
   String get agentQuickPromptPlayAdapt;
 
   /// No description provided for @agentChangesCardTitle.
@@ -4363,7 +4333,7 @@ abstract class AppLocalizations {
   /// No description provided for @agentSkillCatPlayTitle.
   ///
   /// In zh, this message translates to:
-  /// **'游玩'**
+  /// **'扮演'**
   String get agentSkillCatPlayTitle;
 
   /// No description provided for @agentSkillCatPlayDesc.
@@ -4495,13 +4465,13 @@ abstract class AppLocalizations {
   /// No description provided for @agentSkillPlayName.
   ///
   /// In zh, this message translates to:
-  /// **'游玩'**
+  /// **'扮演'**
   String get agentSkillPlayName;
 
   /// No description provided for @agentSkillPlaySummary.
   ///
   /// In zh, this message translates to:
-  /// **'开始自由互动游玩，支持中途撤销改动、同步状态与续写章节。'**
+  /// **'开始自由互动扮演，支持中途撤销改动、同步状态与续写章节。'**
   String get agentSkillPlaySummary;
 
   /// No description provided for @agentSkillNovelName.
@@ -4693,7 +4663,7 @@ abstract class AppLocalizations {
   /// No description provided for @agentToolNamePlay.
   ///
   /// In zh, this message translates to:
-  /// **'处理游玩引擎'**
+  /// **'处理扮演引擎'**
   String get agentToolNamePlay;
 
   /// No description provided for @agentToolNameNovel.
@@ -4723,7 +4693,7 @@ abstract class AppLocalizations {
   /// No description provided for @novelToolPlayFromChapter.
   ///
   /// In zh, this message translates to:
-  /// **'从本章游玩'**
+  /// **'从本章扮演'**
   String get novelToolPlayFromChapter;
 
   /// No description provided for @novelAccountedBadge.
@@ -4825,13 +4795,13 @@ abstract class AppLocalizations {
   /// No description provided for @novelStartPlaySuccessToast.
   ///
   /// In zh, this message translates to:
-  /// **'已基于本章创建游玩存档：{name}'**
+  /// **'已基于本章创建扮演存档：{name}'**
   String novelStartPlaySuccessToast(String name);
 
   /// No description provided for @novelStartPlayDialogTitle.
   ///
   /// In zh, this message translates to:
-  /// **'从本章开始游玩'**
+  /// **'从本章开始扮演'**
   String get novelStartPlayDialogTitle;
 
   /// No description provided for @novelStartPlaySaveNameLabel.
@@ -4849,7 +4819,7 @@ abstract class AppLocalizations {
   /// No description provided for @novelStartPlayConfirmAction.
   ///
   /// In zh, this message translates to:
-  /// **'开始游玩'**
+  /// **'开始扮演'**
   String get novelStartPlayConfirmAction;
 
   /// No description provided for @settingsProviderPresetTooltip.
@@ -4939,7 +4909,7 @@ abstract class AppLocalizations {
   /// No description provided for @onboardingStep1Lead.
   ///
   /// In zh, this message translates to:
-  /// **'在一个工作台内完成写作、游玩与世界书整理。'**
+  /// **'在一个工作台内完成写作、扮演与世界书整理。'**
   String get onboardingStep1Lead;
 
   /// No description provided for @onboardingFeatureNovelTitle.
@@ -4957,7 +4927,7 @@ abstract class AppLocalizations {
   /// No description provided for @onboardingFeaturePlayTitle.
   ///
   /// In zh, this message translates to:
-  /// **'游玩'**
+  /// **'扮演'**
   String get onboardingFeaturePlayTitle;
 
   /// No description provided for @onboardingFeaturePlayDesc.
@@ -5025,6 +4995,162 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'进入工作台'**
   String get onboardingEnterWorkbenchAction;
+
+  /// No description provided for @ideTerminalCloseActive.
+  ///
+  /// In zh, this message translates to:
+  /// **'关闭当前终端'**
+  String get ideTerminalCloseActive;
+
+  /// No description provided for @playOpeningDialogTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'扮演开局'**
+  String get playOpeningDialogTitle;
+
+  /// No description provided for @playOpeningPlanSection.
+  ///
+  /// In zh, this message translates to:
+  /// **'开局方案'**
+  String get playOpeningPlanSection;
+
+  /// No description provided for @playOpeningModeRoleplay.
+  ///
+  /// In zh, this message translates to:
+  /// **'扮演角色'**
+  String get playOpeningModeRoleplay;
+
+  /// No description provided for @playOpeningModeCustom.
+  ///
+  /// In zh, this message translates to:
+  /// **'新建角色'**
+  String get playOpeningModeCustom;
+
+  /// No description provided for @playOpeningRoleSearchHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'搜索角色'**
+  String get playOpeningRoleSearchHint;
+
+  /// No description provided for @playOpeningRoleEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前作品暂无可扮演角色，可切换新建角色。'**
+  String get playOpeningRoleEmpty;
+
+  /// No description provided for @playOpeningCustomNameLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'角色姓名'**
+  String get playOpeningCustomNameLabel;
+
+  /// No description provided for @playOpeningCustomNameHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'例如：林渊'**
+  String get playOpeningCustomNameHint;
+
+  /// No description provided for @playOpeningCustomBioLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'身份简介（可选）'**
+  String get playOpeningCustomBioLabel;
+
+  /// No description provided for @playOpeningCustomBioHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'例如：游学四方的寒门士子'**
+  String get playOpeningCustomBioHint;
+
+  /// No description provided for @playOpeningCustomAppearanceLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'外貌特征（可选）'**
+  String get playOpeningCustomAppearanceLabel;
+
+  /// No description provided for @playOpeningCustomAppearanceHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'例如：青衫束发，目光沉静'**
+  String get playOpeningCustomAppearanceHint;
+
+  /// No description provided for @playOpeningSaveNameLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'存档名称（可选）'**
+  String get playOpeningSaveNameLabel;
+
+  /// No description provided for @playOpeningSaveNameHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'留空按角色名自动命名'**
+  String get playOpeningSaveNameHint;
+
+  /// No description provided for @playOpeningPreviewSection.
+  ///
+  /// In zh, this message translates to:
+  /// **'开局预览'**
+  String get playOpeningPreviewSection;
+
+  /// No description provided for @playOpeningSubmitAction.
+  ///
+  /// In zh, this message translates to:
+  /// **'开始扮演'**
+  String get playOpeningSubmitAction;
+
+  /// No description provided for @playOpeningRoleRequired.
+  ///
+  /// In zh, this message translates to:
+  /// **'请选择一位扮演角色'**
+  String get playOpeningRoleRequired;
+
+  /// No description provided for @playOpeningActionTooltip.
+  ///
+  /// In zh, this message translates to:
+  /// **'扮演开局'**
+  String get playOpeningActionTooltip;
+
+  /// No description provided for @playIdentitySection.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前身份'**
+  String get playIdentitySection;
+
+  /// No description provided for @playIdentityRoleplayTag.
+  ///
+  /// In zh, this message translates to:
+  /// **'扮演：{name}'**
+  String playIdentityRoleplayTag(String name);
+
+  /// No description provided for @playIdentityCustomTag.
+  ///
+  /// In zh, this message translates to:
+  /// **'自建：{name}'**
+  String playIdentityCustomTag(String name);
+
+  /// No description provided for @playIdentityCustomUnnamed.
+  ///
+  /// In zh, this message translates to:
+  /// **'自建角色'**
+  String get playIdentityCustomUnnamed;
+
+  /// No description provided for @playOpeningPromptTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'尚未选定扮演身份'**
+  String get playOpeningPromptTitle;
+
+  /// No description provided for @playOpeningPromptBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'选择一位世界书角色扮演，或新建自建角色重新开局。'**
+  String get playOpeningPromptBody;
+
+  /// No description provided for @playOpeningPromptAction.
+  ///
+  /// In zh, this message translates to:
+  /// **'选择身份'**
+  String get playOpeningPromptAction;
 }
 
 class _AppLocalizationsDelegate

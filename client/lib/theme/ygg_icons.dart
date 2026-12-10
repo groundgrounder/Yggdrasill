@@ -3,8 +3,18 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 /// Yggdrasill 统一线性语义图标表（基于纯 Dart 零原生依赖的 `lucide_icons_flutter`）。
 ///
-/// 全应用所有工作台导航、窗格标签、工具动作、诊断与子视图图标一律从本类引用，
-/// 杜绝散落混用风格不一的默认 Material 实心/粗线图标。
+/// 全应用严格遵循「1 图标 = 1 语义」映射原则，所有导航、作品、窗格标签、工具动作与诊断图标
+/// 一律从本类引用，杜绝跨语义撞车或散落混用 Material 图标：
+/// - 作品（所有本地/应用内/内置作品卡片与顶栏切换器）：[work] (`bookOpen`)
+/// - 写作：[novel] (`bookOpenText`)
+/// - 扮演 / 从本章扮演：[play] (`compass`)
+/// - 世界：[world] (`trees`)
+/// - 文件：[files] (`folderTree`) / [folder] (`folder`)
+/// - AI 生成（写作续写 + 防吃书 AI 深度校对）：[sparkles] (`sparkles`)
+/// - 设定同步 / 设定变更（写作「同步设定」+ 扮演「设定变更」）：[syncSettings] (`bookCheck`)
+/// - 内置技能列表（AI 助手技能按钮、弹窗与活动行）：[skills] (`blocks`)
+/// - 世界参考（写作工具栏与参考弹窗）：[worldRef] (`bookMarked`)
+/// - 引擎自检运行动作：[playAction] (`play`)
 abstract final class YggIcons {
   // 主导航轨（56px）五大唯一入口
   static const IconData novel = LucideIcons.bookOpenText;
@@ -12,6 +22,13 @@ abstract final class YggIcons {
   static const IconData world = LucideIcons.trees;
   static const IconData files = LucideIcons.folderTree;
   static const IconData tools = LucideIcons.wrench;
+
+  // 统一核心语义图标（1 图标 = 1 语义，零撞车）
+  static const IconData work = LucideIcons.bookOpen;
+  static const IconData syncSettings = LucideIcons.bookCheck;
+  static const IconData skills = LucideIcons.blocks;
+  static const IconData worldRef = LucideIcons.bookMarked;
+  static const IconData autocomplete = LucideIcons.codeXml;
 
   // 五大世界观可视化视图
   static const IconData worldTree = LucideIcons.gitFork;

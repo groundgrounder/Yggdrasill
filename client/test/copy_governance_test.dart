@@ -78,9 +78,14 @@ void main() {
         reason: 'copy-glossary.json 须锁定「写作」为首选术语并禁「小说写作/小说目录/小说」',
       );
       expect(
-        preferred['游玩'],
-        contains('沉浸游玩'),
-        reason: 'copy-glossary.json 须锁定「游玩」为首选术语并禁「沉浸游玩」',
+        preferred['扮演'],
+        containsAll(<String>['沉浸游玩', '游玩']),
+        reason: 'copy-glossary.json 须锁定「扮演」为首选术语并禁「沉浸游玩/游玩」',
+      );
+      expect(
+        preferred['从本章扮演'],
+        containsAll(<String>['从本章试戏', '从本章游玩']),
+        reason: 'copy-glossary.json 须锁定「从本章扮演」为首选术语并禁「从本章试戏/从本章游玩」',
       );
       final forbidden = (glossary['forbidden'] as List<dynamic>)
           .map((e) => e.toString())

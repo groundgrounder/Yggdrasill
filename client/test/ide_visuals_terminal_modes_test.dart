@@ -1076,7 +1076,9 @@ void main() {
     expect(find.byKey(const Key('play-unified-composer')), findsOneWidget);
     expect(find.byType(AppBar), findsNothing);
     expect(find.byKey(const Key('wb-play-hot-reload-btn')), findsOneWidget);
-    expect(find.byKey(const Key('wb-play-growth-inbox-btn')), findsOneWidget);
+    expect(find.byKey(const Key('wb-play-growth-inbox-btn')), findsNothing);
+    expect(find.byKey(const Key('play-tool-growth-inbox')), findsOneWidget);
+    expect(find.byKey(const Key('play-tool-opening')), findsOneWidget);
     expect(find.byKey(const Key('ide-novel-toggle-preview-btn')), findsOneWidget);
     expect(find.byKey(const Key('novel-tool-export')), findsOneWidget);
     expect(find.byKey(const Key('play-tool-world-tree')), findsOneWidget);
@@ -1084,12 +1086,12 @@ void main() {
     expect(find.byKey(const Key('play-tool-export')), findsOneWidget);
     expect(gw.prepareLocalReloadFlags, <bool>[false]);
 
-    // 左侧游玩面板顶部操作位「重新加载世界书」与「设定变更」图标钮打开居中 Dialog
+    // 左侧扮演面板顶部「重新加载世界书」与扮演窗格 36px 顶栏「设定变更」图标钮打开居中 Dialog
     await tester.tap(find.byKey(const Key('wb-play-hot-reload-btn')));
     await tester.pumpAndSettle();
     expect(gw.prepareLocalReloadFlags, <bool>[false, true]);
 
-    await tester.tap(find.byKey(const Key('wb-play-growth-inbox-btn')));
+    await tester.tap(find.byKey(const Key('play-tool-growth-inbox')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('growth-inbox-dialog')), findsOneWidget);
     Navigator.of(tester.element(find.byKey(const Key('growth-inbox-dialog')))).pop();

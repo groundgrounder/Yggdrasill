@@ -271,12 +271,21 @@ class _IdeWelcomePageState extends State<IdeWelcomePage> {
     if (outcome == null || !mounted) return;
 
     switch (outcome) {
-      case _NewLocalDirOutcome(:final dir, :final title):
+      case _NewLocalDirOutcome(
+        :final dir,
+        :final title,
+        :final premise,
+        :final protagonistName,
+        :final openingGreeting,
+      ):
         try {
-          await widget.gateway.workspaceInitLocalProject(
+          await widget.gateway.workspaceInitLocalProjectWithOptions(
             appDataDir: widget.appDataDir,
             rootPath: dir,
             title: title,
+            premise: premise,
+            protagonistName: protagonistName,
+            openingGreeting: openingGreeting,
           );
           if (!mounted) return;
           await _openLocalProjectInIde(dir);
@@ -631,7 +640,7 @@ class _IdeWelcomePageState extends State<IdeWelcomePage> {
                 key: const Key('ide-welcome-restore-bundled-btn'),
                 onPressed: _restoreBundledWorld,
                 icon: Icon(
-                  YggIcons.bookOpen,
+                  YggIcons.work,
                   size: 14.5,
                   color: tokens.inkPrimary,
                 ),
@@ -754,7 +763,7 @@ class _LocalWorkRow extends StatelessWidget {
                   borderRadius: BorderRadius.circular(YggRadii.sm),
                 ),
                 child: Icon(
-                  YggIcons.folder,
+                  YggIcons.work,
                   size: 16,
                   color: tokens.inkSecondary,
                 ),
@@ -848,7 +857,6 @@ class _ManagedWorkRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final tokens = context.yggTokens;
-    final isBundled = world.sourceType == 'bundled';
     final metaLine = <String>[
       if (world.currentTime.isNotEmpty) world.currentTime,
       if (world.currentLocation.isNotEmpty) world.currentLocation,
@@ -873,7 +881,7 @@ class _ManagedWorkRow extends StatelessWidget {
                   borderRadius: BorderRadius.circular(YggRadii.sm),
                 ),
                 child: Icon(
-                  isBundled ? YggIcons.bookOpen : YggIcons.world,
+                  YggIcons.work,
                   size: 16,
                   color: tokens.inkSecondary,
                 ),
@@ -976,17 +984,24 @@ class _ManagedWorkRow extends StatelessWidget {
   }
 }
 
-enum _NewWorkMode { localDir, quickStart }
-
 sealed class _NewWorkDialogResult {
   const _NewWorkDialogResult();
 }
 
 class _NewLocalDirOutcome extends _NewWorkDialogResult {
-  const _NewLocalDirOutcome({required this.dir, required this.title});
+  const _NewLocalDirOutcome({
+    required this.dir,
+    required this.title,
+    required this.premise,
+    required this.protagonistName,
+    required this.openingGreeting,
+  });
 
   final String dir;
   final String title;
+  final String premise;
+  final String protagonistName;
+  final String openingGreeting;
 }
 
 class _NewQuickStartOutcome extends _NewWorkDialogResult {
@@ -1006,38 +1021,53 @@ class _NewWorkDialog extends StatefulWidget {
 }
 
 class _NewWorkDialogState extends State<_NewWorkDialog> {
-  _NewWorkMode _mode = _NewWorkMode.localDir;
-
-  final TextEditingController _dirCtrl = TextEditingController();
-  final TextEditingController _localTitleCtrl = TextEditingController();
-
-  final TextEditingController _quickTitleCtrl = TextEditingController();
+  final TextEditingController _titleCtrl = TextEditingController();
   final TextEditingController _premiseCtrl = TextEditingController();
   final TextEditingController _protagonistCtrl = TextEditingController();
   final TextEditingController _openingCtrl = TextEditingController();
+  final TextEditingController _dirCtrl = TextEditingController();
 
+  bool _advancedExpanded = false;
   String? _validationErr;
   bool _submitting = false;
 
   @override
   void dispose() {
-    _dirCtrl.dispose();
-    _localTitleCtrl.dispose();
-    _quickTitleCtrl.dispose();
+    _titleCtrl.dispose();
     _premiseCtrl.dispose();
     _protagonistCtrl.dispose();
     _openingCtrl.dispose();
+    _dirCtrl.dispose();
     super.dispose();
   }
 
-  Future<void> _submitQuickStart() async {
+  Future<void> _submit() async {
     final l10n = AppLocalizations.of(context)!;
-    final title = _quickTitleCtrl.text.trim();
+    final title = _titleCtrl.text.trim();
     final premise = _premiseCtrl.text.trim();
+    final protagonist = _protagonistCtrl.text.trim();
+    final opening = _openingCtrl.text.trim();
+    final customDir = _dirCtrl.text.trim();
+
     if (title.isEmpty && premise.isEmpty) {
       setState(() => _validationErr = l10n.libraryNewTitleRequired);
       return;
     }
+
+    final resolvedTitle = title.isEmpty ? truncateByRunes(premise, 16) : title;
+    if (customDir.isNotEmpty) {
+      Navigator.of(context).pop(
+        _NewLocalDirOutcome(
+          dir: customDir,
+          title: resolvedTitle,
+          premise: premise,
+          protagonistName: protagonist,
+          openingGreeting: opening,
+        ),
+      );
+      return;
+    }
+
     setState(() {
       _submitting = true;
       _validationErr = null;
@@ -1045,10 +1075,10 @@ class _NewWorkDialogState extends State<_NewWorkDialog> {
     try {
       final meta = await widget.gateway.storageCreateSandboxWorld(
         appDataDir: widget.appDataDir,
-        title: title.isEmpty ? truncateByRunes(premise, 16) : title,
+        title: resolvedTitle,
         premise: premise,
-        protagonistName: _protagonistCtrl.text.trim(),
-        openingGreeting: _openingCtrl.text.trim(),
+        protagonistName: protagonist,
+        openingGreeting: opening,
       );
       if (mounted) {
         Navigator.of(context).pop(_NewQuickStartOutcome(meta));
@@ -1063,14 +1093,6 @@ class _NewWorkDialogState extends State<_NewWorkDialog> {
     }
   }
 
-  void _submitLocalDir() {
-    final dir = _dirCtrl.text.trim();
-    if (dir.isEmpty) return;
-    Navigator.of(context).pop(
-      _NewLocalDirOutcome(dir: dir, title: _localTitleCtrl.text.trim()),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
@@ -1078,7 +1100,7 @@ class _NewWorkDialogState extends State<_NewWorkDialog> {
 
     return AlertDialog(
       key: const Key('new-work-dialog'),
-      title: Text(l10n.libraryNewLocalDialogTitle),
+      title: Text(l10n.libraryNewDialogTitle),
       content: SizedBox(
         width: 460,
         child: SingleChildScrollView(
@@ -1086,32 +1108,82 @@ class _NewWorkDialogState extends State<_NewWorkDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
-              Align(
-                alignment: Alignment.centerLeft,
-                child: YggSegmentedControl<_NewWorkMode>(
-                  key: const Key('new-work-mode-segmented'),
-                  value: _mode,
-                  onChanged: (next) {
-                    if (_submitting) return;
-                    setState(() {
-                      _mode = next;
-                      _validationErr = null;
-                    });
-                  },
-                  options: <YggSegmentedOption<_NewWorkMode>>[
-                    YggSegmentedOption<_NewWorkMode>(
-                      value: _NewWorkMode.localDir,
-                      label: l10n.ideWelcomeTagLocalDir,
-                    ),
-                    YggSegmentedOption<_NewWorkMode>(
-                      value: _NewWorkMode.quickStart,
-                      label: l10n.librarySourceSandbox,
-                    ),
-                  ],
+              TextField(
+                key: const Key('new-world-title-field'),
+                controller: _titleCtrl,
+                decoration: InputDecoration(
+                  labelText: l10n.libraryNewFieldTitle,
+                  hintText: l10n.libraryNewFieldTitleHint,
+                  border: const OutlineInputBorder(),
+                  isDense: true,
                 ),
               ),
-              const SizedBox(height: YggSpacing.md),
-              if (_mode == _NewWorkMode.localDir) ...<Widget>[
+              const SizedBox(height: 12),
+              TextField(
+                key: const Key('new-world-premise-field'),
+                controller: _premiseCtrl,
+                maxLines: 3,
+                decoration: InputDecoration(
+                  labelText: l10n.libraryNewFieldPremise,
+                  hintText: l10n.libraryNewFieldPremiseHint,
+                  border: const OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                key: const Key('new-world-protagonist-field'),
+                controller: _protagonistCtrl,
+                decoration: InputDecoration(
+                  labelText: l10n.libraryNewFieldProtagonist,
+                  hintText: l10n.libraryNewFieldProtagonistHint,
+                  border: const OutlineInputBorder(),
+                  isDense: true,
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                key: const Key('new-world-opening-field'),
+                controller: _openingCtrl,
+                maxLines: 2,
+                decoration: InputDecoration(
+                  labelText: l10n.libraryNewFieldOpening,
+                  hintText: l10n.libraryNewFieldOpeningHint,
+                  border: const OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 14),
+              InkWell(
+                key: const Key('new-work-advanced-toggle'),
+                borderRadius: BorderRadius.circular(YggRadii.sm),
+                onTap: _submitting
+                    ? null
+                    : () => setState(
+                        () => _advancedExpanded = !_advancedExpanded,
+                      ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      Icon(
+                        _advancedExpanded
+                            ? YggIcons.chevronDown
+                            : YggIcons.chevronRight,
+                        size: 14,
+                        color: tokens.inkSecondary,
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        l10n.libraryNewAdvancedToggle,
+                        style: Theme.of(context).textTheme.labelMedium
+                            ?.copyWith(color: tokens.inkSecondary),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              if (_advancedExpanded) ...<Widget>[
+                const SizedBox(height: 8),
                 Row(
                   children: <Widget>[
                     Expanded(
@@ -1128,74 +1200,22 @@ class _NewWorkDialogState extends State<_NewWorkDialog> {
                     ),
                     const SizedBox(width: 8),
                     OutlinedButton(
-                      onPressed: () async {
-                        final pickedUri = await FilePicker.pickDirectory(
-                          dialogTitle: l10n.libraryOpenLocalDialogTitle,
-                        );
-                        if (pickedUri != null) {
-                          _dirCtrl.text = pickedUri.scheme == 'file'
-                              ? pickedUri.toFilePath()
-                              : pickedUri.toString();
-                        }
-                      },
+                      key: const Key('new-local-project-pick-dir'),
+                      onPressed: _submitting
+                          ? null
+                          : () async {
+                              final pickedUri = await FilePicker.pickDirectory(
+                                dialogTitle: l10n.libraryOpenLocalDialogTitle,
+                              );
+                              if (pickedUri != null) {
+                                _dirCtrl.text = pickedUri.scheme == 'file'
+                                    ? pickedUri.toFilePath()
+                                    : pickedUri.toString();
+                              }
+                            },
                       child: Text(l10n.libraryNewLocalPickDir),
                     ),
                   ],
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  key: const Key('new-local-project-title'),
-                  controller: _localTitleCtrl,
-                  decoration: InputDecoration(
-                    labelText: l10n.libraryNewLocalTitleLabel,
-                    hintText: l10n.libraryNewLocalTitleHint,
-                    border: const OutlineInputBorder(),
-                    isDense: true,
-                  ),
-                ),
-              ] else ...<Widget>[
-                TextField(
-                  key: const Key('new-world-title-field'),
-                  controller: _quickTitleCtrl,
-                  decoration: InputDecoration(
-                    labelText: l10n.libraryNewFieldTitle,
-                    hintText: l10n.libraryNewFieldTitleHint,
-                    border: const OutlineInputBorder(),
-                    isDense: true,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  key: const Key('new-world-premise-field'),
-                  controller: _premiseCtrl,
-                  maxLines: 3,
-                  decoration: InputDecoration(
-                    labelText: l10n.libraryNewFieldPremise,
-                    hintText: l10n.libraryNewFieldPremiseHint,
-                    border: const OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  key: const Key('new-world-protagonist-field'),
-                  controller: _protagonistCtrl,
-                  decoration: InputDecoration(
-                    labelText: l10n.libraryNewFieldProtagonist,
-                    hintText: l10n.libraryNewFieldProtagonistHint,
-                    border: const OutlineInputBorder(),
-                    isDense: true,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  key: const Key('new-world-opening-field'),
-                  controller: _openingCtrl,
-                  maxLines: 2,
-                  decoration: InputDecoration(
-                    labelText: l10n.libraryNewFieldOpening,
-                    hintText: l10n.libraryNewFieldOpeningHint,
-                    border: const OutlineInputBorder(),
-                  ),
                 ),
               ],
               if (_validationErr != null) ...<Widget>[
@@ -1216,18 +1236,11 @@ class _NewWorkDialogState extends State<_NewWorkDialog> {
           onPressed: _submitting ? null : () => Navigator.of(context).pop(),
           child: Text(l10n.commonCancel),
         ),
-        if (_mode == _NewWorkMode.localDir)
-          FilledButton(
-            key: const Key('new-local-project-submit'),
-            onPressed: _submitLocalDir,
-            child: Text(l10n.libraryNewLocalCreateAction),
-          )
-        else
-          FilledButton(
-            key: const Key('new-world-submit-button'),
-            onPressed: _submitting ? null : _submitQuickStart,
-            child: Text(l10n.libraryNewCreateAction),
-          ),
+        FilledButton(
+          key: const Key('new-world-submit-button'),
+          onPressed: _submitting ? null : _submit,
+          child: Text(l10n.libraryNewCreateAction),
+        ),
       ],
     );
   }

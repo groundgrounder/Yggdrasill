@@ -783,6 +783,31 @@ async function inspectWorldGraph(filesJson, stateJson = '', optionsJson = '{}') 
   const storyFlags = state?.世界?.剧情标记 && typeof state.世界.剧情标记 === 'object' ? state.世界.剧情标记 : {};
   const dynamicHooks = Array.isArray(state?.动态伏笔) ? state.动态伏笔 : [];
 
+  // 开局方案列表（供客户端扮演开局弹窗读取）
+  const faceRaw = mount.table.get(`${PROJECT_ROOT}/卡面.yaml`);
+  const face = typeof faceRaw === 'string' ? parseYaml(faceRaw) : null;
+  const defaultPlanId = typeof face?.开局?.方案 === 'string' ? face.开局.方案 : null;
+  const openingPlans = (catalog.openingPlans ?? []).map(plan => {
+    const content = plan.内容 ?? {};
+    const byPlan = face?.按方案?.[plan.id];
+    const defaultPlayer = byPlan?.玩家 ?? content.玩家 ?? face?.开局?.玩家 ?? null;
+    const greeting = typeof byPlan?.开场白 === 'string'
+      ? byPlan.开场白
+      : typeof face?.开场白 === 'string'
+        ? face.开场白
+        : '';
+    return {
+      id: plan.id,
+      title: typeof content.名称 === 'string' && content.名称.trim() ? content.名称.trim() : plan.id,
+      summary: firstTextField(content, ['概述', '简介', '说明', '描述']),
+      worldline: typeof content.世界线 === 'string' ? content.世界线 : (typeof face?.开局?.世界线 === 'string' ? face.开局.世界线 : null),
+      startTime: typeof content.开局时间 === 'string' ? content.开局时间 : (typeof face?.开局?.开局时间 === 'string' ? face.开局.开局时间 : ''),
+      defaultPlayer,
+      greeting,
+      isDefault: defaultPlanId === plan.id,
+    };
+  });
+
   return JSON.stringify({
     ok: true,
     currentTime: state?.世界?.当前时间 ?? '',
@@ -791,6 +816,7 @@ async function inspectWorldGraph(filesJson, stateJson = '', optionsJson = '{}') 
     receipt: playSummary.落档回执 ?? '',
     worldline: activeWorldline,
     worldlines,
+    openingPlans,
     events,
     edges,
     characters,

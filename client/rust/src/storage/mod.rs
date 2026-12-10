@@ -454,6 +454,84 @@ pub fn write_world_meta(wdir: &Path, meta: &WorldMeta) -> Result<(), String> {
         .map_err(|e| format!("写入世界元数据失败：{e}"))
 }
 
+pub fn resolve_player_user_name(state: &Value) -> String {
+    let mode = state
+        .pointer("/开局/玩家/模式")
+        .and_then(Value::as_str)
+        .unwrap_or("自建");
+    if mode == "扮演" {
+        if let Some(role_id) = state
+            .pointer("/开局/玩家/扮演角色组")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            return role_id.to_string();
+        }
+    }
+    if let Some(name) = state
+        .pointer("/开局/玩家/档案/姓名")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        return name.to_string();
+    }
+    "玩家".to_string()
+}
+
+pub fn extract_player_identity(state: &Value) -> Value {
+    let player = state.pointer("/开局/玩家");
+    let raw_mode = player
+        .and_then(|p| p.get("模式"))
+        .and_then(Value::as_str)
+        .unwrap_or("自建");
+    if raw_mode == "扮演" {
+        let role_id = player
+            .and_then(|p| p.get("扮演角色组"))
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToString::to_string);
+        let display_name = role_id.clone().unwrap_or_default();
+        return json!({
+            "mode": "roleplay",
+            "role_id": role_id,
+            "display_name": display_name,
+            "bio": Value::Null,
+            "appearance": Value::Null,
+            "configured": !display_name.is_empty(),
+        });
+    }
+    let name = player
+        .and_then(|p| p.pointer("/档案/姓名"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToString::to_string);
+    let bio = player
+        .and_then(|p| p.pointer("/档案/出身"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToString::to_string);
+    let appearance = player
+        .and_then(|p| p.pointer("/档案/稳定体貌/体型"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToString::to_string);
+    let configured = name.is_some() || bio.is_some() || appearance.is_some();
+    json!({
+        "mode": "custom",
+        "role_id": Value::Null,
+        "display_name": name.unwrap_or_default(),
+        "bio": bio,
+        "appearance": appearance,
+        "configured": configured,
+    })
+}
+
 pub fn write_save_data(wdir: &Path, save: &SaveData) -> Result<(), String> {
     validate_safe_id(&save.save_id)?;
     let saves_dir = wdir.join("saves");
@@ -468,8 +546,9 @@ pub fn write_save_data(wdir: &Path, save: &SaveData) -> Result<(), String> {
 
     // 同步镜像 chat.jsonl（第 1 行放头元信息，后续每行一条聊天消息）
     let mut jsonl_lines = Vec::with_capacity(save.chat_lines.len() + 1);
+    let user_name = resolve_player_user_name(&save.state);
     let header = json!({
-        "user_name": "玩家",
+        "user_name": user_name,
         "character_name": save.session.get("title").and_then(Value::as_str).unwrap_or("世界树"),
         "create_date": save.updated_at,
         "chat_metadata": { "save_id": save.save_id }
@@ -549,17 +628,33 @@ pub fn build_initial_save_from_files(
     save_name: &str,
     living: bool,
 ) -> Result<SaveData, String> {
+    build_initial_save_from_files_with_opening(files, title, save_id, save_name, living, None, None)
+}
+
+pub fn build_initial_save_from_files_with_opening(
+    files: &BTreeMap<String, String>,
+    title: &str,
+    save_id: &str,
+    save_name: &str,
+    living: bool,
+    seal_options: Option<&Value>,
+    opening_greeting_override: Option<&str>,
+) -> Result<SaveData, String> {
     let engine_files = engine_files_subset(files);
     let files_json =
         serde_json::to_string(&engine_files).map_err(|e| format!("序列化文件映射失败：{e}"))?;
     let now = now_iso_utc();
-    let opts = json!({
-        "title": title,
-        "saveId": save_id,
-        "living": living,
-        "nowIso": now,
-    });
-    let raw = engine::play_init_card(files_json, opts.to_string())?;
+    let mut opts = serde_json::Map::new();
+    opts.insert("title".to_string(), Value::String(title.to_string()));
+    opts.insert("saveId".to_string(), Value::String(save_id.to_string()));
+    opts.insert("living".to_string(), Value::Bool(living));
+    opts.insert("nowIso".to_string(), Value::String(now.clone()));
+    if let Some(seal) = seal_options {
+        if seal.as_object().is_some_and(|m| !m.is_empty()) {
+            opts.insert("sealOptions".to_string(), seal.clone());
+        }
+    }
+    let raw = engine::play_init_card(files_json, Value::Object(opts).to_string())?;
     let parsed: Value =
         serde_json::from_str(&raw).map_err(|e| format!("解析 play_init_card 返回失败：{e}"))?;
     if parsed.get("ok").and_then(Value::as_bool) != Some(true) {
@@ -570,8 +665,31 @@ pub fn build_initial_save_from_files(
         return Err(format!("初始化世界存档失败：{errs}"));
     }
 
-    let floor0 = parsed["floorRecord"].clone();
-    let chat_lines = parsed["chatLines"].as_array().cloned().unwrap_or_default();
+    let mut floor0 = parsed["floorRecord"].clone();
+    let mut chat_lines = parsed["chatLines"].as_array().cloned().unwrap_or_default();
+    if let Some(custom_greeting) = opening_greeting_override
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        if let Some(obj) = floor0.as_object_mut() {
+            obj.insert(
+                "narration".to_string(),
+                Value::String(custom_greeting.to_string()),
+            );
+        }
+        let session_title = parsed
+            .pointer("/session/title")
+            .and_then(Value::as_str)
+            .unwrap_or(title);
+        chat_lines = vec![json!({
+            "is_user": false,
+            "name": session_title,
+            "mes": custom_greeting,
+            "send_date": now,
+            "floor": 0,
+        })];
+    }
+
     Ok(SaveData {
         save_id: save_id.to_string(),
         name: save_name.to_string(),
@@ -829,13 +947,26 @@ pub fn load_world_session_json(app_data_dir: &str, world_id: &str) -> Result<Str
         .filter(|p| p.exists())
         .map(|p| p.to_string_lossy().to_string());
 
+    let player_identity = extract_player_identity(&save.state);
+    let opening_plan_id = save
+        .state
+        .pointer("/开局/方案")
+        .and_then(Value::as_str)
+        .map(ToString::to_string);
+
     let payload = json!({
         "meta": meta,
         "save": save,
         "saves": saves,
         "cover_abs_path": cover_abs_path,
+        "player_identity": player_identity,
+        "opening_plan_id": opening_plan_id,
     });
     serde_json::to_string(&payload).map_err(|e| format!("序列化会话详情失败：{e}"))
+}
+
+fn clean_single_line(raw: &str) -> String {
+    raw.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 pub fn create_new_save(
@@ -843,16 +974,187 @@ pub fn create_new_save(
     world_id: &str,
     save_name: String,
 ) -> Result<String, String> {
+    create_save_with_opening(app_data_dir, world_id, save_name, "{}".to_string())
+}
+
+pub fn create_save_with_opening(
+    app_data_dir: &str,
+    world_id: &str,
+    save_name: String,
+    opening_options_json: String,
+) -> Result<String, String> {
     let wdir = world_dir(app_data_dir, world_id)?;
     let mut meta = read_world_meta(&wdir)?;
     let files = read_world_files_dir(&wdir.join("files"))?;
-    let save_id = generate_id("save");
-    let display_name = if save_name.trim().is_empty() {
-        "新存档".to_string()
+
+    let opts: Value = if opening_options_json.trim().is_empty() {
+        json!({})
     } else {
-        save_name.trim().to_string()
+        serde_json::from_str(&opening_options_json)
+            .map_err(|e| format!("解析开局配置 JSON 失败：{e}"))?
     };
-    let save = build_initial_save_from_files(&files, &meta.title, &save_id, &display_name, true)?;
+
+    let plan_id = opts
+        .get("planId")
+        .or_else(|| opts.get("方案"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToString::to_string);
+
+    let player_mode_raw = opts
+        .get("playerMode")
+        .or_else(|| opts.get("mode"))
+        .or_else(|| opts.get("模式"))
+        .and_then(Value::as_str)
+        .map(str::trim);
+
+    let role_id = opts
+        .get("roleId")
+        .or_else(|| opts.get("roleGroupId"))
+        .or_else(|| opts.get("扮演角色组"))
+        .or_else(|| opts.get("角色组"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToString::to_string);
+
+    let opening_greeting = opts
+        .get("openingGreeting")
+        .or_else(|| opts.get("开场白"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToString::to_string);
+
+    let replace_active_if_unused = opts
+        .get("replaceActiveIfUnused")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+
+    let mut seal_map = serde_json::Map::new();
+    if let Some(ref pid) = plan_id {
+        seal_map.insert("方案".to_string(), Value::String(pid.clone()));
+    }
+
+    let mut default_slot_label: Option<String> = None;
+    match player_mode_raw {
+        Some("roleplay" | "扮演") => {
+            let rid = role_id
+                .clone()
+                .ok_or_else(|| "扮演模式必须指定角色组 ID".to_string())?;
+            seal_map.insert(
+                "玩家".to_string(),
+                json!({
+                    "模式": "扮演",
+                    "扮演角色组": rid,
+                }),
+            );
+            let mut group_choice = serde_json::Map::new();
+            group_choice.insert(rid.clone(), json!({ "启用": true }));
+            seal_map.insert("角色组".to_string(), Value::Object(group_choice));
+            default_slot_label = Some(format!("扮演：{rid}"));
+        }
+        Some("custom" | "自建") => {
+            let profile_src = opts
+                .get("customProfile")
+                .or_else(|| opts.get("档案"))
+                .unwrap_or(&opts);
+            let mut archive = serde_json::Map::new();
+            let custom_name = profile_src
+                .get("name")
+                .or_else(|| profile_src.get("姓名"))
+                .and_then(Value::as_str)
+                .map(clean_single_line)
+                .filter(|s| !s.is_empty());
+            if let Some(ref n) = custom_name {
+                archive.insert("姓名".to_string(), Value::String(n.clone()));
+                default_slot_label = Some(n.clone());
+            }
+            if let Some(gender) = profile_src
+                .get("gender")
+                .or_else(|| profile_src.get("性别"))
+                .and_then(Value::as_str)
+                .map(clean_single_line)
+                .filter(|s| !s.is_empty())
+            {
+                archive.insert("性别".to_string(), Value::String(gender));
+            }
+            if let Some(bio) = profile_src
+                .get("bio")
+                .or_else(|| profile_src.get("summary"))
+                .or_else(|| profile_src.get("简介"))
+                .or_else(|| profile_src.get("出身"))
+                .and_then(Value::as_str)
+                .map(clean_single_line)
+                .filter(|s| !s.is_empty())
+            {
+                archive.insert("出身".to_string(), Value::String(bio));
+            }
+            if let Some(appearance) = profile_src
+                .get("appearance")
+                .or_else(|| profile_src.get("外貌"))
+                .and_then(Value::as_str)
+                .map(clean_single_line)
+                .filter(|s| !s.is_empty())
+            {
+                archive.insert("稳定体貌".to_string(), json!({ "体型": appearance }));
+            }
+            seal_map.insert(
+                "玩家".to_string(),
+                json!({
+                    "模式": "自建",
+                    "档案": Value::Object(archive),
+                }),
+            );
+        }
+        Some(other) => {
+            return Err(format!("不支持的扮演开局模式：{other}"));
+        }
+        None => {}
+    }
+
+    let existing_unused_save = if replace_active_if_unused && !meta.active_save_id.is_empty() {
+        read_save_data(&wdir, &meta.active_save_id)
+            .ok()
+            .filter(|s| {
+                s.session
+                    .get("currentFloor")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(0)
+                    == 0
+            })
+    } else {
+        None
+    };
+
+    let (save_id, display_name) = if let Some(existing) = existing_unused_save {
+        let name = if save_name.trim().is_empty() {
+            existing.name
+        } else {
+            save_name.trim().to_string()
+        };
+        (existing.save_id, name)
+    } else {
+        let new_id = generate_id("save");
+        let name = if !save_name.trim().is_empty() {
+            save_name.trim().to_string()
+        } else {
+            default_slot_label.unwrap_or_else(|| "新存档".to_string())
+        };
+        (new_id, name)
+    };
+
+    let seal_val = Value::Object(seal_map);
+    let save = build_initial_save_from_files_with_opening(
+        &files,
+        &meta.title,
+        &save_id,
+        &display_name,
+        true,
+        Some(&seal_val),
+        opening_greeting.as_deref(),
+    )?;
     write_save_data(&wdir, &save)?;
     update_meta_from_save(&mut meta, &save);
     write_world_meta(&wdir, &meta)?;
@@ -1279,12 +1581,7 @@ pub fn commit_narration_only(
     });
     save.floors.push(floor_record);
 
-    let player_name = save
-        .state
-        .pointer("/开局/玩家/档案/姓名")
-        .and_then(Value::as_str)
-        .unwrap_or("玩家")
-        .to_string();
+    let player_name = resolve_player_user_name(&save.state);
     if !input.is_empty() {
         save.chat_lines.push(json!({
             "is_user": true,

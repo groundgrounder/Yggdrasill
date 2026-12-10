@@ -432,11 +432,28 @@ pub fn workspace_open_sandbox_world(app_data_dir: &str, world_id: &str) -> Resul
     workspace_open_local(app_data_dir, &files_dir.to_string_lossy())
 }
 
+fn yaml_scalar(raw: &str) -> String {
+    let cleaned = raw.split_whitespace().collect::<Vec<_>>().join(" ");
+    serde_json::to_string(&cleaned).unwrap_or_else(|_| "\"\"".to_string())
+}
+
 /// 在指定空目录初始化 0 错误最小规范世界树项目并打开。
 pub fn workspace_init_local_project(
     app_data_dir: &str,
     root_path: &str,
     title: &str,
+) -> Result<String, String> {
+    workspace_init_local_project_with_options(app_data_dir, root_path, title, "", "", "")
+}
+
+/// 在指定目录按统一作品表单（名称、世界背景、主角、开场白）初始化 0 错误世界树项目并打开。
+pub fn workspace_init_local_project_with_options(
+    app_data_dir: &str,
+    root_path: &str,
+    title: &str,
+    premise: &str,
+    protagonist_name: &str,
+    opening_greeting: &str,
 ) -> Result<String, String> {
     let trimmed = root_path.trim();
     if trimmed.is_empty() {
@@ -446,15 +463,46 @@ pub fn workspace_init_local_project(
     fs::create_dir_all(root).map_err(|e| format!("创建项目目录失败：{e}"))?;
     let canonical_root = fs::canonicalize(root).map_err(|e| format!("规范化项目目录失败：{e}"))?;
 
-    let clean_title = if title.trim().is_empty() {
+    let clean_premise = premise.trim();
+    let clean_title = if !title.trim().is_empty() {
+        title.trim().to_string()
+    } else if !clean_premise.is_empty() {
+        clean_premise.chars().take(16).collect()
+    } else {
         canonical_root
             .file_name()
             .and_then(|s| s.to_str())
             .filter(|s| !s.trim().is_empty())
             .unwrap_or("新世界")
             .to_string()
+    };
+
+    let world_bg_text = if clean_premise.is_empty() {
+        format!("「{clean_title}」是一处等待落笔铺陈的广阔天地，山河风物与世情百态将在此徐徐展开。")
     } else {
-        title.trim().to_string()
+        clean_premise.to_string()
+    };
+    let face_desc_text = if clean_premise.is_empty() {
+        format!("你是「{clean_title}」这个世界的叙述者，依照局势演变与人物言行推进长篇故事。")
+    } else {
+        clean_premise.to_string()
+    };
+    let face_opening_text = if opening_greeting.trim().is_empty() {
+        if clean_premise.is_empty() {
+            format!("初入「{clean_title}」，远山薄雾未散，一段新旅程自此刻启程。")
+        } else {
+            format!("初入「{clean_title}」。{clean_premise}")
+        }
+    } else {
+        opening_greeting.trim().to_string()
+    };
+    let player_archive_yaml = if protagonist_name.trim().is_empty() {
+        "    档案: {}".to_string()
+    } else {
+        format!(
+            "    档案:\n      姓名: {}",
+            yaml_scalar(protagonist_name.trim())
+        )
     };
 
     // 读取随包默认声明
@@ -520,7 +568,7 @@ pub fn workspace_init_local_project(
         ),
         (
             "世界书/世界概况/世界概况.txt",
-            format!("背景: 「{clean_title}」是一处等待落笔铺陈的广阔天地，山河风物与世情百态将在此徐徐展开。\n"),
+            format!("背景: {}\n", yaml_scalar(&world_bg_text)),
         ),
         (
             "世界书/扮演准则/扮演准则.txt",
@@ -529,7 +577,11 @@ pub fn workspace_init_local_project(
         (
             "卡面.yaml",
             format!(
-                "卡ID: yggdrasill.local.project\n卡版本: 1.0.0\n名称: {clean_title}\n描述: 你是「{clean_title}」这个世界的叙述者，依照局势演变与人物言行推进长篇故事。\n开局:\n  开局时间: 纪元0001年01月01日\n  玩家:\n    模式: 自建\n    档案: {{}}\n开场白: 初入「{clean_title}」，远山薄雾未散，一段新旅程自此刻启程。\n"
+                "卡ID: yggdrasill.local.project\n卡版本: 1.0.0\n名称: {}\n描述: {}\n开局:\n  开局时间: 纪元0001年01月01日\n  玩家:\n    模式: 自建\n{}\n开场白: {}\n",
+                yaml_scalar(&clean_title),
+                yaml_scalar(&face_desc_text),
+                player_archive_yaml,
+                yaml_scalar(&face_opening_text),
             ),
         ),
     ];
