@@ -1,6 +1,7 @@
 // 零 node:* 纯 JS 小说写作上下文路由、确定性 5 类防吃书检查与无剧透审校提示词引擎。
 import {createCalendar} from './calendar.mjs';
 import {compileWorldbook} from './catalog.mjs';
+import {evaluateCondition} from './conditions.mjs';
 import {DEFAULT_PLAY_TEMPLATES} from './play/constants.mjs';
 import {ensureClone, jsonClone, mountFiles, normalizeFiles, PROJECT_ROOT, readFace, WORLDBOOK_ROOT} from './play/helpers.mjs';
 import {groupDisplayName, resolveEffectiveProfile} from './profiles.mjs';
@@ -78,23 +79,48 @@ export async function compileNovelWorldbook(worldFiles) {
   };
 }
 
-function buildWorldlineEventIndex(catalog) {
-  const map = new Map();
-  for (const wl of catalog.worldlines ?? []) {
-    for (const evId of list(wl.内容?.事件)) {
-      if (!map.has(evId)) map.set(evId, new Set());
-      map.get(evId).add(wl.id);
-    }
+function worldlineAllowsEvent(worldline, event, branchId = null) {
+  const possible = condition => !condition || evaluateCondition(condition, (type, value, negative) => {
+    if (type !== '世界线') return null;
+    return (value?.世界线ID === worldline.id) !== negative;
+  }) !== false;
+  const content = event.内容;
+  const branches = list(content?.分支);
+  return !list(content?.核心参与者).some(id => worldline.内容?.角色组?.[id]?.启用 === false)
+    && possible(content?.门槛)
+    && (!branches.length || branches.some(branch => (!branchId || branch?.分支ID === branchId) && possible(branch?.门槛)));
+}
+
+export function buildWorldlineEventIndex(catalog) {
+  const index = new Map();
+  const worldlines = list(catalog.worldlines);
+  for (const event of list(catalog.events)) {
+    const allowed = worldlines.filter(worldline => worldlineAllowsEvent(worldline, event));
+    if (allowed.length < worldlines.length) index.set(event.id, new Set(allowed.map(worldline => worldline.id)));
   }
-  for (const ev of catalog.events ?? []) {
-    const wlTag = ev.内容?.世界线;
-    if (!wlTag) continue;
-    for (const id of normalizeStringList(wlTag)) {
-      if (!map.has(ev.id)) map.set(ev.id, new Set());
-      map.get(ev.id).add(id);
+  return index;
+}
+
+export function sanitizeNovelEventContext(context, state, blockedEventIds, povGroupId) {
+  if (!isMap(context.事件)) return;
+  delete context.事件.候选;
+  delete context.事件.待登记;
+  delete context.事件.待初始化;
+  if (Array.isArray(context.事件.已确认经历)) {
+    const history = context.事件.已确认经历.filter(item => !blockedEventIds.has(item?.事件ID));
+    if (povGroupId) {
+      for (const event of history) {
+        const povPositions = list(event.角色位置).filter(position => position?.角色组ID === povGroupId);
+        if (povPositions.length) event.角色位置 = povPositions;
+        else delete event.角色位置;
+        if (!povPositions.length && !list(state?.事件?.[event.事件ID]?.实际参与者).includes(povGroupId))
+          delete event.隐秘信息;
+      }
     }
+    if (history.length) context.事件.已确认经历 = history;
+    else delete context.事件.已确认经历;
   }
-  return map;
+  if (!Object.keys(context.事件).length) delete context.事件;
 }
 
 function resolveCalendarInterval(calendar, rawTime) {
@@ -242,7 +268,7 @@ export function resolveChapterSnapshot(compiled, anchor) {
     resolvedTime = `${prefix}${String(1).padStart(width, '0')}年01月01日`;
   }
 
-  const validChoices = {};
+  const validChoices = Object.create(null);
   const excludedByChoice = new Set();
   const forcedBranches = [];
   for (const [evId, choice] of Object.entries(anchor.rawChoices ?? {})) {
@@ -266,9 +292,13 @@ export function resolveChapterSnapshot(compiled, anchor) {
     玩家: {模式: '自建', 档案: {}},
   };
   let state;
+  let effectiveChoices = validChoices;
   try {
     state = protocol.seal(sealPayload);
   } catch (err) {
+    effectiveChoices = {};
+    excludedByChoice.clear();
+    forcedBranches.length = 0;
     warnings.push(`锚点封卷回退：${err?.message ?? String(err)}`);
     state = protocol.seal({
       开局时间: resolvedTime,
@@ -310,7 +340,7 @@ export function resolveChapterSnapshot(compiled, anchor) {
     const record = stateEvents[ev.id];
     const occurred = record?.状态 === 1;
     const evWls = worldlineEventIndex.get(ev.id);
-    const incompatibleWorldline = Boolean(resolvedWorldline && evWls && evWls.size > 0 && !evWls.has(resolvedWorldline));
+    const incompatibleWorldline = Boolean(resolvedWorldline && evWls && !evWls.has(resolvedWorldline));
     const earliest = ev.内容?.触发时间?.最早 ?? '';
     const latest = ev.内容?.触发时间?.最晚 ?? earliest;
     const earliestRange = resolveCalendarInterval(calendar, earliest);
@@ -351,7 +381,8 @@ export function resolveChapterSnapshot(compiled, anchor) {
     primaryAnchorEvent,
     povGroup,
     povGroupId: povGroup ? povGroup.id : null,
-    validChoices,
+    validChoices: effectiveChoices,
+    effectiveChoices,
     excludedByChoice,
     occurredEvents,
     futureEvents,
@@ -445,7 +476,7 @@ export async function buildNovelContext(worldFiles, novelTree, chapterPath, opti
     chapterTail,
     String(options.instruction ?? ''),
   ].filter(s => isText(s));
-  const routed = route(router, routingState, queryPieces);
+  const routed = route(router, routingState, queryPieces.length ? [queryPieces.join('\n')] : []);
 
   const blockedEventIds = new Set([
     ...futureEvents.map(item => item.event.id),
@@ -455,28 +486,7 @@ export async function buildNovelContext(worldFiles, novelTree, chapterPath, opti
   delete safeContext.协议;
   delete safeContext.回溯锚点;
   delete safeContext.回溯记忆;
-  if (isMap(safeContext.事件)) {
-    delete safeContext.事件.候选;
-    delete safeContext.事件.待登记;
-    if (Array.isArray(safeContext.事件.历史)) {
-      safeContext.事件.历史 = safeContext.事件.历史
-        .filter(item => !blockedEventIds.has(item?.事件ID))
-        .map(item => {
-          if (!povGroupId) return item;
-          const evCopy = jsonClone(item);
-          const posList = Array.isArray(evCopy.角色位置) ? evCopy.角色位置 : [];
-          const povPos = posList.filter(p => p?.角色组ID === povGroupId);
-          if (povPos.length) evCopy.角色位置 = povPos;
-          else delete evCopy.角色位置;
-          const evRecord = state?.事件?.[evCopy.事件ID];
-          const participants = list(evRecord?.实际参与者);
-          if (!participants.includes(povGroupId) && !povPos.length) delete evCopy.隐秘信息;
-          return evCopy;
-        });
-      if (!safeContext.事件.历史.length) delete safeContext.事件.历史;
-    }
-    if (!Object.keys(safeContext.事件).length) delete safeContext.事件;
-  }
+  sanitizeNovelEventContext(safeContext, state, blockedEventIds, povGroupId);
 
   const povFilteredRoles = [];
   if (povGroupId) {
@@ -673,7 +683,7 @@ function extractMatchExcerpt(text, index, matchLength) {
 
 export async function checkNovelConsistency(worldFiles, novelTree, targetChapterPathOrAll = null) {
   const compiled = await compileNovelWorldbook(worldFiles);
-  const {catalog, decl, calendar, eventMap, groupMap, locationMap, worldlineIds, worldlineEventIndex} = compiled;
+  const {catalog, decl, calendar, eventMap, groupMap, locationMap, worldlineIds} = compiled;
   const isAll = !targetChapterPathOrAll || targetChapterPathOrAll === 'all';
   let targetChapters;
   if (isAll) {
@@ -754,11 +764,13 @@ export async function checkNovelConsistency(worldFiles, novelTree, targetChapter
             entityId: evId,
           });
         }
-        const evWls = worldlineEventIndex.get(evId);
-        if (baseWl && trimmed !== '未发生' && evWls && evWls.size > 0 && !evWls.has(baseWl)) {
+        const selectedWorldline = list(catalog.worldlines).find(worldline => worldline.id === baseWl);
+        if (selectedWorldline && validBranchIds.includes(trimmed) && !worldlineAllowsEvent(selectedWorldline, ev, trimmed)) {
+          const allowed = list(catalog.worldlines).filter(worldline => worldlineAllowsEvent(worldline, ev, trimmed));
+          const allowedNames = allowed.map(worldline => worldline.id).join('、') || '无';
           push(branchFile, 'branch_choices', 'branch_choices.worldline_mismatch', 'error', {
             title: `支线历史选择事件「${evId}」不属于基准世界线「${baseWl}」`,
-            evidence: `事件「${evId}」仅属于世界线：${[...evWls].join('、')}。`,
+            evidence: `事件「${evId}」的分支「${trimmed}」可用于世界线：${allowedNames}。`,
             suggestion: '将该事件设为「未发生」或切换支线基准世界线。',
             entityId: evId,
           });

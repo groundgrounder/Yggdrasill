@@ -15,6 +15,20 @@ import {adaptOpeningCommands} from './opening.mjs';
 import {assertProgramMatches, collectProgram, collectWorldbook, createManifest, PROGRAM_TEMPLATES, RUNTIME_ROOT} from './manifest.mjs';
 import {validateThemeEntry} from './themes.mjs';
 
+export function safeCardFileStem(name) {
+  const stem = String(name).trim().replace(/[<>:"/\\|?*\u0000-\u001f]/gu, '-').replace(/^[.\s]+|[.\s]+$/gu, '');
+  if (!stem) return '角色卡';
+  return /^(?:con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(?:\s*\.|$)/iu.test(stem) ? `_${stem}` : stem;
+}
+
+async function assertPackFile(target) {
+  const info = await fs.lstat(target).catch(error => {
+    if (error.code !== 'ENOENT') throw error;
+    return null;
+  });
+  if (info && !info.isFile()) throw new PackError('打包输出目标必须是普通文件');
+}
+
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_REPO = path.resolve(HERE, '..');
 const ESBUILD = 'esbuild@0.28.2';
@@ -347,6 +361,7 @@ export async function packCard({
   const resolvedOutputDir = await resolvePackOutputDir(adapterDir, outputDir);
   await fs.mkdir(resolvedOutputDir, {recursive: true});
   const bundleFile = path.join(resolvedOutputDir, 'bundle.generated.json');
+  await assertPackFile(bundleFile);
   await fs.writeFile(bundleFile, `${JSON.stringify(bundle, null, 2)}\n`);
   if (prepareOnly) {
     stdout.write(`bundle.generated.json：${worldbook.length} 个世界书文件，${program.length} 个程序文件；世界书 ${manifest.世界书哈希.slice(0, 12)}…，程序 ${manifest.程序指纹.slice(0, 12)}…；未打包脚本\n`);
@@ -367,7 +382,14 @@ export async function packCard({
 
   const dist = path.join(resolvedOutputDir, 'dist');
   await fs.mkdir(dist, {recursive: true});
-  const out = path.join(dist, 'runtime.js');
+  if (!(await fs.lstat(dist)).isDirectory()) throw new PackError('dist 须为普通目录');
+  const realDist = await fs.realpath(dist);
+  const out = path.join(realDist, 'runtime.js');
+  const cardFile = path.resolve(realDist, `${safeCardFileStem(face.名称)}.json`);
+  const relativeCard = path.relative(realDist, cardFile);
+  if (!relativeCard || relativeCard === '..' || relativeCard.startsWith(`..${path.sep}`) || path.isAbsolute(relativeCard))
+    throw new PackError('角色卡输出路径必须位于 dist 内');
+  await Promise.all([assertPackFile(out), assertPackFile(cardFile)]);
   const defaultBundleFile = path.resolve(adapterDir, 'bundle.generated.json');
   const plugins = path.resolve(bundleFile) === defaultBundleFile
     ? []
@@ -421,7 +443,6 @@ export async function packCard({
     ...Object.fromEntries(['name', 'description', 'personality', 'scenario', 'first_mes', 'mes_example'].map(key => [key, data[key]])),
     data,
   };
-  const cardFile = path.join(dist, `${face.名称}.json`);
   const cardText = `${JSON.stringify(card, null, 2)}\n`;
   await fs.writeFile(cardFile, cardText);
 

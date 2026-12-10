@@ -272,7 +272,11 @@ export function assessWorldbookCompat({list, end = list.length, skip = null, ign
 
 // B 级待升级事务执行器：在串行队列中重新校验归属与 B 级前置，逐楼写入新快照与清单，中途失败即停。
 export function createUpgradeFlow({manifest, recordKey, recordFormat, validateRecord, ownershipOf, sanitizeText,
-  messages, chatId, enqueue, audit, clearCache, refresh, session, status}) {
+  messages, chatId, enqueue, audit, clearCache, refresh, session, status, emptyTailAssistant = () => null}) {
+  const effectiveMessages = () => {
+    const list = messages();
+    return list.slice(0, emptyTailAssistant(list)?.message_id ?? list.length);
+  };
   async function upgrade() {
     if (!session.upgrade) return false;
     const originChatId = session.upgrade.chatId;
@@ -283,7 +287,7 @@ export function createUpgradeFlow({manifest, recordKey, recordFormat, validateRe
         status.toastError('聊天已切换，已取消升级本局存档。', '世界树：升级失败');
         return false;
       }
-      const list = messages();
+      const list = effectiveMessages();
       const liveSnapshots = list.filter(item => item.role === 'assistant').map(item => ownershipOf(item));
       if (originSnapshots?.length && !sameSnapshot(liveSnapshots, originSnapshots)) {
         const rechecked = audit(list);
@@ -332,7 +336,7 @@ export function createUpgradeFlow({manifest, recordKey, recordFormat, validateRe
       session.integrity = null;
       // 写入已全部提交；丢弃升级前的旧前缀快照，再让整局校验重建新清单下的已验真前缀。
       clearCache?.();
-      const verified = audit(messages());
+      const verified = audit(effectiveMessages());
       if (!verified.ok) {
         if (verified.级别 === 'B') status.upgradePending(verified);
         else status.blocked(verified);

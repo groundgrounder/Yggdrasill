@@ -1,5 +1,4 @@
 import {CHAIN_FIELDS} from '../../core/contract.mjs';
-import {conditionReferences} from '../../core/conditions.mjs';
 import {chainStructure} from '../../core/graph.mjs';
 import {has, isMap, isText, list, issue} from '../../core/utils.mjs';
 

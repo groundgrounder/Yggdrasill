@@ -35,6 +35,12 @@ function fileEntries(files) {
   return entries;
 }
 
+export function assertBundleWorldbookHash(bundle) {
+  validateManifest(bundle.manifest, bundle.files);
+  if (digestWorldbookEntries(fileEntries(bundle.files)) !== bundle.manifest.世界书哈希)
+    reject('repack.卡', '原卡的世界书哈希校验失败');
+}
+
 function staticJSON(value) {
   return JSON.stringify(value)
     .replace(/<\/script/giu, text => `<\\${text.slice(1)}`)
@@ -67,9 +73,17 @@ function updateOverrides(card, bundle, overrides) {
     const planFile = `${root}/历史/开局方案/${overrides.默认方案}.yaml`;
     if (!has(bundle.files, planFile)) reject('repack.卡面', '默认方案不存在');
     const plan = parseYaml(bundle.files[planFile]);
-    for (const key of ['世界线', '开局时间', '角色组', '历史选择'])
+    for (const key of ['世界线', '开局时间', '角色组', '历史选择']) {
       if (has(plan, key)) bundle.opening[key] = plan[key];
-    const greeting = bundle.planOpenings[overrides.默认方案]?.开场白;
+      else delete bundle.opening[key];
+    }
+    const spec = bundle.planOpenings[overrides.默认方案];
+    if (has(spec, '玩家')) bundle.opening.玩家 = structuredClone(spec.玩家);
+    else delete bundle.opening.玩家;
+    bundle.openingCommands = structuredClone(spec?.开场命令 ?? []);
+    bundle.openingOptionalPresent = [...(spec?.可选在场 ?? [])];
+    bundle.openingRequiredGroups = [...(spec?.必需角色组 ?? [])];
+    const greeting = spec?.开场白;
     if (isText(greeting)) bundle.openingGreeting = greeting;
   }
   if (has(overrides, '玩家')) bundle.opening.玩家 = overrides.玩家;
@@ -97,13 +111,11 @@ export async function repackCardInMemory({
     const {start, end, value: prevBundle} = locateBundleLiteralSpan(script.content);
     if (prevBundle.root !== root || !isMap(prevBundle.files) || !isMap(prevBundle.opening))
       reject('repack.卡', '角色卡缺少有效的世界书或默认开局');
-    validateManifest(prevBundle.manifest, prevBundle.files);
-    if (digestWorldbookEntries(fileEntries(prevBundle.files)) !== prevBundle.manifest.世界书哈希)
-      reject('repack.卡', '原卡的世界书哈希校验失败');
+    assertBundleWorldbookHash(prevBundle);
     if (has(prevBundle, 'themes')) {
       if (!Array.isArray(prevBundle.themes)) reject('repack.卡', '外观主题须为列表');
       const existingIds = new Set();
-      for (const theme of prevBundle.themes) validateThemeEntry(theme, {existingIds});
+      for (const theme of prevBundle.themes) existingIds.add(validateThemeEntry(theme, {existingIds}).id);
     }
     if (!isMap(planOpenings) || (opening !== undefined && !isMap(opening)))
       reject('repack.卡面', '方案开场和默认开局须为映射');

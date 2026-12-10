@@ -1,6 +1,6 @@
 import {createCalendar} from './calendar.mjs';
 import {analyzeEventTree, chainStructure} from './graph.mjs';
-import {codepointCompare, isMap, isText, list, pairs} from './utils.mjs';
+import {codepointCompare, isMap, isText, list} from './utils.mjs';
 
 export class TreeExportError extends Error {
   constructor(code, message) {

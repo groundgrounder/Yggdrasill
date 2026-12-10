@@ -5,6 +5,8 @@ import {analyzeEventTree, chainStructure} from '../core/graph.mjs';
 import {exportEventTreeMarkdown, summarizeQuotes, TreeExportError} from '../core/tree-export.mjs';
 import {codepointCompare, isText, list} from '../core/utils.mjs';
 
+import {isInsidePath, realTarget} from './paths.mjs';
+
 const USAGE = '用法：ygg tree <世界书目录> [--out <文件路径>] [--stats-only] [--json]';
 
 export async function runTree(args, {cwd = process.cwd(), stdout = process.stdout, stderr = process.stderr,
@@ -121,21 +123,13 @@ function chainSummaries(catalog, analysis) {
 // 符号链接防护：解析 root 与 target 最近已存在祖先的真实路径，防止经链接写进世界书内部。
 async function assertOutsideWorldbook(target, root, out, {fs, path}) {
   if (typeof fs.realpath !== 'function') return;
-  let realRoot = root;
-  try { realRoot = await fs.realpath(root); } catch { realRoot = root; }
-  let ancestor = target;
-  for (;;) {
-    try { await fs.stat(ancestor); break; }
-    catch {
-      const parent = path.dirname(ancestor);
-      if (parent === ancestor) return;
-      ancestor = parent;
-    }
+  let realRoot, resolvedTarget;
+  try {
+    [realRoot, resolvedTarget] = await Promise.all([fs.realpath(root), realTarget(target, {fs, path})]);
+  } catch (error) {
+    throw new TreeExportError('事件树导出.路径', `无法解析导出路径：${out}（${error.code ?? error.message}）`);
   }
-  let realAncestor = ancestor;
-  try { realAncestor = await fs.realpath(ancestor); } catch { return; }
-  const realTarget = path.join(realAncestor, path.relative(ancestor, target));
-  if (realTarget === realRoot || realTarget.startsWith(`${realRoot}${path.sep}`))
+  if (isInsidePath(realRoot, resolvedTarget, path))
     throw new TreeExportError('事件树导出.路径', `导出路径不能落在世界书目录内：${out}`);
 }
 

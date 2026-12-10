@@ -2,7 +2,7 @@
 // 世界树成品卡解包命令：将世界树打包的 JSON 或 PNG 角色卡静态还原为本地可编辑、可重打的项目目录。
 import defaultFs from 'node:fs/promises';
 import defaultPath from 'node:path';
-import {fileURLToPath} from 'node:url';
+import {isDirectEntry} from './paths.mjs';
 import {unpackCard, UnpackError} from '../adapter/unpack.mjs';
 
 export const USAGE = '用法：ygg unpack <角色卡文件> -o <输出目录> [--force] [--json]\n'
@@ -126,6 +126,6 @@ export async function runUnpack(args, {
   }
 }
 
-if (process.argv[1] && defaultPath.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isDirectEntry(process.argv[1], import.meta.url)) {
   process.exitCode = await runUnpack(process.argv.slice(2));
 }

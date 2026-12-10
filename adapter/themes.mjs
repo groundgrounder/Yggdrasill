@@ -262,104 +262,164 @@ const utf8ByteLength = text => new TextEncoder().encode(String(text)).length;
 const DANGEROUS_PATTERNS = [
   {pattern: /https?:\/\//i, reason: '禁止包含外链 URL（http:// 或 https://）'},
   {pattern: /@import\b/i, reason: '禁止使用 @import 规则'},
-  {pattern: /<\/style/i, reason: '禁止包含 </style 标签片段'},
   {pattern: /javascript\s*:/i, reason: '禁止包含 javascript: 协议'},
   {pattern: /expression\s*\(/i, reason: '禁止使用 expression()'},
   {pattern: /behavior\s*:/i, reason: '禁止使用 behavior: 属性'},
   {pattern: /-moz-binding\b/i, reason: '禁止使用 -moz-binding 属性'},
 ];
 
-const BARE_GLOBAL_SELECTOR = /^(?:html|body|\*|:root|#chat|#sheld|#top-bar|\.mes)(?=$|[\s>+~.:[#])/i;
-const YGG_SCOPE_PREFIX = /^(?:\.ygg-|\[data-ygg-theme)/;
+const SCOPED_SELECTOR = /^(?:\.ygg-[\w-]+|\[data-ygg-theme(?=\s|[=~|^$*\]]))/u;
+const GROUPING_RULE = /^@(?:media|supports|container|layer)\b/iu;
+const STYLE_END = /<\/style/i;
+const CSS_STRING = /"(?:\\(?:\r\n|[\s\S])|[^"\\\r\n\f])*"|'(?:\\(?:\r\n|[\s\S])|[^'\\\r\n\f])*'/uy;
+const CSS_ESCAPE = /\\(?:([\da-f]{1,6})(?:\r\n|[\t\n\f\r ])?|(\r\n|[\s\S]|$))/giu;
+const CSS_LEXEME = new RegExp(
+  [
+    /\/\*[\s\S]*?(?:\*\/|$)/u.source,
+    CSS_STRING.source,
+    /<!--|-->/u.source,
+    `(?<name>(?:[a-zA-Z0-9_-]|${CSS_ESCAPE.source})+)`,
+    /["']/u.source,
+  ].join('|'),
+  'giu',
+);
+const CSS_URL_OPEN = /[\t\n\f\r ]*\([\t\n\f\r ]*/uy;
+const CSS_RASTER_URL = /^(['"]?)data:image\/(?:png|jpe?g|gif|webp|avif);base64,[a-z0-9+/=]+\1[\t\n\f\r ]*$/i;
+const CSS_TOKEN_DELIMITER = /[;\r\n\f{}]/u;
 
 function stripCssComments(css) {
-  return css.replace(/\/\*[\s\S]*?\*\//g, '');
+  let withoutComments = '', selectorSource = '', end = 0;
+  let hasBadString = false;
+  let hasUnclosedComment = false;
+  let hasUnsafeUrl = false;
+  const lexemes = new RegExp(CSS_LEXEME);
+  let match;
+  while ((match = lexemes.exec(css))) {
+    const preceding = css.slice(end, match.index);
+    withoutComments += preceding;
+    selectorSource += preceding;
+    end = lexemes.lastIndex;
+    const [lexeme] = match;
+    if (lexeme.startsWith('/*')) {
+      if (lexeme.length < 4 || !lexeme.endsWith('*/')) hasUnclosedComment = true;
+      withoutComments += ' ';
+      selectorSource += ' ';
+      continue;
+    }
+    if (match.groups.name && normalizeCss(lexeme).toLowerCase() === 'url') {
+      CSS_URL_OPEN.lastIndex = end;
+      if (CSS_URL_OPEN.test(css)) {
+        const start = CSS_URL_OPEN.lastIndex;
+        // Consume a quoted argument as one string, or scan an unquoted URL to its closing parenthesis.
+        CSS_STRING.lastIndex = start;
+        const close = css.indexOf(')', CSS_STRING.test(css) ? CSS_STRING.lastIndex : start);
+        if (close < 0 || !CSS_RASTER_URL.test(css.slice(start, close))) hasUnsafeUrl = true;
+        end = close < 0 ? css.length : close + 1;
+        lexemes.lastIndex = end;
+        withoutComments += css.slice(match.index, end);
+        selectorSource += 'url()';
+        continue;
+      }
+    }
+    const quoted = lexeme.startsWith('"') || lexeme.startsWith("'");
+    if (quoted && lexeme.length === 1) hasBadString = true;
+    withoutComments += lexeme;
+    selectorSource += quoted ? '""' : lexeme;
+  }
+  const rest = css.slice(end);
+  return {
+    withoutComments: withoutComments + rest, selectorSource: selectorSource + rest,
+    hasBadString, hasUnclosedComment, hasUnsafeUrl,
+  };
 }
 
-// 递归提取样式规则中的顶层选择器，拦截直接裸写 html / body / * / #chat 等破坏酒馆界面的选择器。
-function findBareGlobalSelectors(css) {
-  const clean = stripCssComments(css);
-  const bad = [];
+function normalizeCss(css) {
+  return css.replace(CSS_ESCAPE, (_, hex, literal) => {
+    if (!hex) return literal;
+    const point = Number.parseInt(hex, 16);
+    return point && point <= 0x10ffff && !(point >= 0xd800 && point <= 0xdfff)
+      ? String.fromCodePoint(point) : '\ufffd';
+  });
+}
 
-  function scan(source, start = 0, end = source.length) {
-    let i = start;
-    let preludeStart = start;
-    while (i < end) {
-      const ch = source[i];
-      if (ch === '"' || ch === "'") {
-        const q = ch;
-        i += 1;
-        while (i < end) {
-          if (source[i] === '\\') { i += 2; continue; }
-          if (source[i] === q) { i += 1; break; }
-          i += 1;
-        }
-        continue;
-      }
-      if (ch === ';') {
-        preludeStart = i + 1;
-        i += 1;
-        continue;
-      }
-      if (ch === '{') {
-        const prelude = source.slice(preludeStart, i).trim();
-        let depth = 1;
-        let j = i + 1;
-        while (j < end && depth > 0) {
-          const inner = source[j];
-          if (inner === '"' || inner === "'") {
-            const q = inner;
-            j += 1;
-            while (j < end) {
-              if (source[j] === '\\') { j += 2; continue; }
-              if (source[j] === q) { j += 1; break; }
-              j += 1;
-            }
-            continue;
-          }
-          if (inner === '{') depth += 1;
-          else if (inner === '}') depth -= 1;
-          j += 1;
-        }
-        const blockStart = i + 1;
-        const blockEnd = Math.max(blockStart, j - 1);
-        if (prelude.startsWith('@')) {
-          if (/^@(?:media|supports|container|layer)\b/i.test(prelude)) {
-            scan(source, blockStart, blockEnd);
-          }
-        } else if (prelude) {
-          const selectors = prelude.split(',').map(s => s.trim()).filter(Boolean);
-          for (const sel of selectors) {
-            if (!YGG_SCOPE_PREFIX.test(sel) && BARE_GLOBAL_SELECTOR.test(sel)) {
-              bad.push(sel);
-            }
-          }
-        }
-        i = j;
-        preludeStart = j;
-        continue;
-      }
-      i += 1;
-    }
+function hasEscapedCssDelimiter(css) {
+  for (const [, hex, literal] of css.matchAll(CSS_ESCAPE)) {
+    if (!hex && (!literal || /[\r\n\f]/u.test(literal))) return true;
+    const point = hex ? Number.parseInt(hex, 16) : literal.codePointAt(0);
+    if (point <= 127 && /["'\\{}[\]();,\/*]/u.test(String.fromCodePoint(point))) return true;
   }
+  return false;
+}
 
-  scan(clean);
-  return bad;
+function unsafeCssResource(css) {
+  return /(?:^|<!--|-->|[^\w-])(?:src|(?:-webkit-)?image-set|image)\s*\(/iu.test(css);
+}
+
+// Syntactic separators inside strings and functional selectors do not delimit CSS rules.
+function findUnscopedSelectors(selectorSource) {
+  const source = normalizeCss(selectorSource);
+  const stack = [];
+  const invalid = [];
+  let prelude = '', nested = 0;
+
+  for (const ch of source) {
+    if ('(['.includes(ch)) nested += 1;
+    if (')]'.includes(ch)) nested = Math.max(0, nested - 1);
+    if (!nested && ch === '{') {
+      const rule = prelude.trim();
+      const grouping = GROUPING_RULE.test(rule);
+      if (stack.at(-1) === 'declarations' || (!grouping && !selectorsScoped(rule)))
+        invalid.push(rule || '{');
+      stack.push(grouping ? 'group' : 'declarations');
+      prelude = '';
+    } else if (!nested && ch === '}') {
+      stack.pop();
+      prelude = '';
+    } else if (!nested && ch === ';') {
+      const rule = prelude.trim();
+      if (stack.at(-1) !== 'declarations' && rule && !/^@layer\s+[\w.,\s-]+$/iu.test(rule))
+        invalid.push(rule);
+      prelude = '';
+    } else prelude += ch;
+  }
+  return invalid;
+}
+
+function selectorsScoped(rule) {
+  // Flatten matched attribute and functional arguments before checking selector boundaries.
+  const selectors = rule.replace(/\([^()]*\)/gu, '()').replace(/\[[^\]]*\]/gu, attr =>
+    /^\[data-ygg-theme(?=\s|[=~|^$*\]])/u.test(attr) ? '[data-ygg-theme]' : '[]');
+  return selectors.split(',').every(selector => SCOPED_SELECTOR.test(selector.trim()) && !/[+~|]/u.test(selector));
 }
 
 export function validateThemeCss(css, {strict = true} = {}) {
-  const errors = [];
   if (typeof css !== 'string') {
     return {ok: false, errors: ['主题样式须为字符串']};
   }
+  return checkThemeCss(css, {strict});
+}
+
+function checkThemeCss(css, {strict, token = false}) {
+  const errors = [];
   if (utf8ByteLength(css) > MAX_THEME_CSS_BYTES) {
     errors.push(`主题 CSS 超过大小上限（最大 ${MAX_THEME_CSS_BYTES} 字节）`);
   }
+  const {withoutComments, selectorSource, hasBadString, hasUnclosedComment, hasUnsafeUrl} =
+    stripCssComments(token ? css.trim() : css);
+  if (hasBadString) errors.push('样式含未闭合或未转义换行的字符串');
+  if (hasUnclosedComment) errors.push('样式含未闭合的注释');
+  if (hasEscapedCssDelimiter(withoutComments)) errors.push('样式含转义的结构分隔符');
+  const normalized = normalizeCss(withoutComments);
+  if (token && (CSS_TOKEN_DELIMITER.test(css) || CSS_TOKEN_DELIMITER.test(normalized))) {
+    errors.push('不得包含分号、换行或花括号');
+  }
+  if (STYLE_END.test(css) || STYLE_END.test(normalized)) errors.push('禁止包含 </style 标签片段');
+  if (hasUnsafeUrl || unsafeCssResource(normalized)) errors.push('样式 URL 仅允许内嵌 base64 光栅图像');
   for (const {pattern, reason} of DANGEROUS_PATTERNS) {
-    if (pattern.test(css)) errors.push(reason);
+    if (pattern.test(normalized)) errors.push(reason);
   }
   if (strict && css.trim()) {
-    const globals = findBareGlobalSelectors(css);
+    const globals = findUnscopedSelectors(selectorSource);
     if (globals.length) {
       errors.push(`禁止顶层裸全局选择器（请限定在 .ygg-panel / .ygg-floor / .ygg-prose-host 或 [data-ygg-theme] 内）：${globals.slice(0, 3).join('、')}`);
     }
@@ -370,10 +430,11 @@ export function validateThemeCss(css, {strict = true} = {}) {
 export function sanitizeCustomCss(css) {
   if (typeof css !== 'string' || !css) return '';
   let out = css;
-  out = out.replace(/<\/style[^>]*>/gi, '');
-  out = out.replace(/<\/style/gi, '');
+  while (STYLE_END.test(out)) {
+    out = out.replace(/<\/style[^>]*>/gi, '').replace(/<\/style/gi, '');
+  }
   out = out.replace(/@import\b[^;}\n]*;?/gi, '');
-  out = out.replace(/url\(\s*['"]?\s*(?:https?:|javascript:)[^)]*\)/gi, 'none');
+  out = out.replace(/url\(\s*['"]?\s*(?:https?:|javascript:|\/\/)[^)]*\)/gi, 'none');
   out = out.replace(/https?:\/\/[^\s'"();}]*/gi, '');
   out = out.replace(/javascript\s*:[^\s'"();}]*/gi, '');
   out = out.replace(/expression\s*\([^)]*\)/gi, '');
@@ -390,7 +451,7 @@ export function sanitizeCustomCss(css) {
     }
     out = chars.slice(0, lo).join('');
   }
-  return out;
+  return validateThemeCss(out, {strict: false}).ok ? out : '';
 }
 
 const isPlainObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -453,10 +514,7 @@ export function validateThemeEntry(raw, {existingIds = new Set()} = {}) {
       if (typeof value !== 'string' || !value.trim()) {
         throw new Error(`主题“${trimmedId}”的令牌“${key}”值须为非空文本`);
       }
-      if (/[{}]/.test(value)) {
-        throw new Error(`主题“${trimmedId}”的令牌“${key}”不得包含花括号`);
-      }
-      const check = validateThemeCss(value, {strict: false});
+      const check = checkThemeCss(value, {strict: false, token: true});
       if (!check.ok) {
         throw new Error(`主题“${trimmedId}”的令牌“${key}”不安全：${check.errors.join('；')}`);
       }

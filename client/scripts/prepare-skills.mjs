@@ -51,7 +51,8 @@ export async function prepareSkills(args = process.argv.slice(2)) {
   }
   const source = selected || process.env.YGG_SKILLS_DIR || await defaultSource();
   const existing = await readIfPresent(bundlePath);
-  const lockBytes = await readIfPresent(lockPath);
+  const lockSource = await readIfPresent(lockPath);
+  const lockBytes = lockSource && Buffer.from(lockSource.toString('utf8').replace(/\r\n/gu, '\n'));
   const lock = lockBytes && JSON.parse(lockBytes);
   if (!source) {
     if (refresh || !existing || !lock) throw new Error('缺少锁定的 Skills 源仓或离线资产');

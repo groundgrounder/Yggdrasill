@@ -1,7 +1,7 @@
 import {EVENT_FIELDS, EVENT_BRANCH_FIELDS, CONFIRMATION_POLICIES} from '../../core/contract.mjs';
 import {createCalendar} from '../../core/calendar.mjs';
 import {checkCondition, conditionReferences, evaluateCondition} from '../../core/conditions.mjs';
-import {checkChange, changedFields} from '../../core/changes.mjs';
+import {checkChange, changedFields, changeRoleReferences} from '../../core/changes.mjs';
 import {has, isMap, isText, list, pairs, texts, issue} from '../../core/utils.mjs';
 
 const HIGH_CONFIDENCE_COMPOUND_RE = /\S\s*(?:[、+/&＆]|以及|及其|并与|暨)\s*\S/u;
@@ -181,7 +181,7 @@ function checkTime(content, file, decl, add) {
   if (Object.keys(content.触发时间).some(key => !['最早', '最晚'].includes(key))) add('事件.触发时间', file, '触发时间只能含最早与最晚');
   const calendar = decl.calendar ? createCalendar(decl.calendar) : null;
   const earliest = calendar?.time(content.触发时间.最早), latest = calendar?.time(content.触发时间.最晚);
-  if (!earliest || !latest || earliest[0] >= latest[1]) add('事件.触发时间', file, '最早、最晚必须是合法且非空的时间窗口');
+  if (!earliest || !latest || earliest[0] > latest[0]) add('事件.触发时间', file, '最早、最晚必须是合法且非空的时间窗口');
 }
 
 function combine(first, second) {
@@ -197,15 +197,8 @@ function conditionInvolvesRole(type, value, id) {
 
 function changedRoleIDs(changes, decl, catalog) {
   const groups = new Set(catalog.groups.map(group => group.id));
-  const result = new Set();
-  for (const change of list(changes)) {
-    const parts = typeof change?.路径 === 'string' ? change.路径.split('.') : [];
-    if (parts[0] !== '角色') continue;
-    if (groups.has(parts[1]) || parts[1] === '玩家') result.add(parts[1]);
-    const schema = decl.variables?.角色?.[parts[2]];
-    if (schema?.映射?.键?.引用 === '角色组' && groups.has(parts[3])) result.add(parts[3]);
-  }
-  return [...result];
+  const ids = list(changes).flatMap(change => changeRoleReferences(change, decl));
+  return [...new Set(ids.filter(id => groups.has(id) || id === '玩家'))];
 }
 
 function collectWrittenValues(catalog, decl) {

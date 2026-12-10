@@ -19,6 +19,7 @@ function normalizeUnpackHint(error) {
   return error;
 }
 
+const MAX_PNG_TEXT_BYTES = 64 * 1024 * 1024;
 const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const WORLDBOOK_ROOT = `${RUNTIME_ROOT}/世界书`;
 const WORLDBOOK_PREFIX = `${WORLDBOOK_ROOT}/`;
@@ -85,12 +86,13 @@ function decodeBase64Json(base64Text, chunkLabel) {
   if (!trimmed) {
     throw new UnpackError('unpack.失败', `PNG 区块 ${chunkLabel} 内容为空，无法解码角色卡 JSON`);
   }
-  if (!/^[A-Za-z0-9+/=_-]+$/u.test(trimmed)) {
+  const base64 = trimmed.replace(/-/gu, '+').replace(/_/gu, '/').replace(/=+$/u, '');
+  if (!/^[A-Za-z0-9+/]+={0,2}$/u.test(trimmed.replace(/-/gu, '+').replace(/_/gu, '/')) || base64.length % 4 === 1) {
     throw new UnpackError('unpack.失败', `PNG 区块 ${chunkLabel} 不是合法的 Base64 编码`);
   }
   let rawBytes;
   try {
-    rawBytes = Buffer.from(trimmed, 'base64');
+    rawBytes = Buffer.from(base64.padEnd(Math.ceil(base64.length / 4) * 4, '='), 'base64');
   } catch (error) {
     throw new UnpackError('unpack.失败', `PNG 区块 ${chunkLabel} Base64 解码失败：${error.message}`);
   }
@@ -125,7 +127,7 @@ function parseTextChunk(type, data) {
       throw new UnpackError('unpack.失败', `PNG zTXt 区块（${keyword}）使用了不支持的压缩方法：${method}`);
     }
     try {
-      const inflated = zlib.inflateSync(data.subarray(nullIdx + 2));
+      const inflated = zlib.inflateSync(data.subarray(nullIdx + 2), {maxOutputLength: MAX_PNG_TEXT_BYTES});
       return {keyword, text: inflated.toString('latin1')};
     } catch (error) {
       throw new UnpackError('unpack.失败', `PNG zTXt 区块（${keyword}）zlib 解压失败：${error.message}`);
@@ -151,7 +153,7 @@ function parseTextChunk(type, data) {
       throw new UnpackError('unpack.失败', `PNG iTXt 区块（${keyword}）使用了不支持的压缩方法：${compressionMethod}`);
     }
     try {
-      const inflated = zlib.inflateSync(payload);
+      const inflated = zlib.inflateSync(payload, {maxOutputLength: MAX_PNG_TEXT_BYTES});
       return {keyword, text: inflated.toString('utf8')};
     } catch (error) {
       throw new UnpackError('unpack.失败', `PNG iTXt 区块（${keyword}）zlib 解压失败：${error.message}`);
@@ -191,10 +193,14 @@ export function parsePngCard(buffer) {
       throw new UnpackError('unpack.失败', `PNG 区块 ${type} 数据越界（声明长度 ${length}，剩余 ${buffer.length - dataStart} 字节）`);
     }
     if (type === 'tEXt' || type === 'zTXt' || type === 'iTXt') {
-      const {keyword, text} = parseTextChunk(type, buffer.subarray(dataStart, dataEnd));
-      const key = keyword.toLowerCase();
-      if (key === 'ccv3' || key === 'chara') {
-        found.set(key, {keyword: key, chunkType: type, text});
+      const data = buffer.subarray(dataStart, dataEnd);
+      const keywordEnd = data.indexOf(0);
+      if (keywordEnd === 4 || keywordEnd === 5) {
+        const key = data.subarray(0, keywordEnd).toString('latin1').toLowerCase();
+        if (key === 'ccv3' || key === 'chara') {
+          const {text} = parseTextChunk(type, data);
+          found.set(key, {keyword: key, chunkType: type, text});
+        }
       }
     }
     offset = nextOffset;
@@ -455,7 +461,7 @@ function inspectDecodedCard(read, cardPath) {
 const notFound = target => Object.assign(new Error(`ENOENT: ${target}`), {code: 'ENOENT'});
 
 /**
- * 基于 adapter/memfs.mjs 封装供 core/、checker/、view/data.mjs、context-preview 与 what-if 共用的只读 {fs, path}。
+ * 基于 adapter/memfs.mjs 封装供 core/、checker/、context-preview 与 what-if 共用的只读 {fs, path}。
  */
 export function createCardMemFs(files) {
   const baseFs = createMemFs(files);
@@ -680,18 +686,10 @@ async function assertNotSymlinkFile(fsImpl, target) {
   }
 }
 
-async function safeCleanSubdir(fsImpl, pathImpl, realOutRoot, subName) {
-  const subPath = pathImpl.join(realOutRoot, subName);
-  const stat = await lstatOrNull(fsImpl, subPath);
-  if (!stat) return;
-  if (stat.isSymbolicLink()) {
-    throw new UnpackError('unpack.失败', `输出目录内“${subName}”为符号链接，拒绝清理：${subPath}`);
-  }
-  const realSub = await fsImpl.realpath(subPath);
-  if (!isInside(realOutRoot, realSub, pathImpl) || realSub === realOutRoot) {
-    throw new UnpackError('unpack.失败', `输出目录内“${subName}”越出目标目录，拒绝清理：${subPath}`);
-  }
-  await fsImpl.rm(subPath, {recursive: true, force: true});
+async function assertOutputSubdir(fs, target) {
+  const stat = await lstatOrNull(fs, target);
+  if (stat && !stat.isDirectory())
+    throw new UnpackError('unpack.失败', `目标已存在且不是普通目录（禁止符号链接）：${target}`);
 }
 
 /**
@@ -766,42 +764,57 @@ export async function unpackCard(cardPath, outDir, {force = false, fs = defaultF
     writes.push({rel: '封面.png', content: inspected.pngBuffer, binary: true});
   }
 
-  // 输出目录护栏检查。
+  // 先检查全部受管目标，再在同卷隔离副本中完成写盘。
   const outStat = await lstatOrNull(fs, resolvedOut);
   if (outStat) {
-    if (outStat.isSymbolicLink() || !outStat.isDirectory()) {
+    if (!outStat.isDirectory())
       throw new UnpackError('unpack.失败', `输出路径已存在且不是普通目录：${resolvedOut}`);
-    }
-    const existing = await fs.readdir(resolvedOut);
-    if (existing.length > 0 && !force) {
+    if (!force && (await fs.readdir(resolvedOut)).length)
       throw new UnpackError('unpack.已存在', `输出目录非空，未写入任何文件（如需覆盖还原文件请传 --force）：${resolvedOut}`);
-    }
-    if (existing.length > 0 && force) {
-      const realOut = await fs.realpath(resolvedOut);
-      await safeCleanSubdir(fs, path, realOut, '世界书');
-      await safeCleanSubdir(fs, path, realOut, '外观');
-      await assertNotSymlinkFile(fs, path.join(realOut, '卡面.yaml'));
-      if (hasSettings) await assertNotSymlinkFile(fs, path.join(realOut, 'yggdrasill.yaml'));
-      if (hasCover) await assertNotSymlinkFile(fs, path.join(realOut, '封面.png'));
-    }
-  } else {
-    await fs.mkdir(resolvedOut, {recursive: true});
+    for (const key of ['世界书', '外观']) await assertOutputSubdir(fs, path.join(resolvedOut, key));
+    for (const key of ['卡面.yaml', ...(hasSettings ? ['yggdrasill.yaml'] : []), ...(hasCover ? ['封面.png'] : [])])
+      await assertNotSymlinkFile(fs, path.join(resolvedOut, key));
   }
 
-  const realOutRoot = await fs.realpath(resolvedOut);
   const writtenFiles = [];
-  for (const item of writes) {
-    const absTarget = path.join(realOutRoot, ...item.rel.split('/'));
-    if (!isInside(realOutRoot, absTarget, path) || absTarget === realOutRoot) {
-      throw new UnpackError('unpack.校验失败', `拟写路径越出输出目录：${item.rel}`);
+  const parent = path.dirname(resolvedOut);
+  await fs.mkdir(parent, {recursive: true});
+  const staging = await fs.mkdtemp(path.join(parent, '.unpack-'));
+  const next = path.join(staging, 'next'), backup = path.join(staging, 'previous');
+  let preserveBackup = false;
+  try {
+    await fs.mkdir(next);
+    if (outStat) {
+      for (const name of await fs.readdir(resolvedOut)) {
+        if (['世界书', '外观'].includes(name)) continue;
+        await fs.cp(path.join(resolvedOut, name), path.join(next, name), {recursive: true, verbatimSymlinks: true, preserveTimestamps: true});
+      }
     }
-    await fs.mkdir(path.dirname(absTarget), {recursive: true});
-    if (item.binary) {
-      await fs.writeFile(absTarget, item.content);
-    } else {
-      await fs.writeFile(absTarget, item.content, 'utf8');
+    for (const item of writes) {
+      const target = path.join(next, ...item.rel.split('/'));
+      if (!isInside(next, target, path) || target === next)
+        throw new UnpackError('unpack.校验失败', `拟写路径越出输出目录：${item.rel}`);
+      await fs.mkdir(path.dirname(target), {recursive: true});
+      await fs.writeFile(target, item.content, item.binary ? undefined : 'utf8');
+      writtenFiles.push(item.rel);
     }
-    writtenFiles.push(item.rel);
+    const current = await lstatOrNull(fs, resolvedOut);
+    if (current?.dev !== outStat?.dev || current?.ino !== outStat?.ino)
+      throw new UnpackError('unpack.失败', '输出目录在暂存期间已变化');
+    if (outStat) await fs.rename(resolvedOut, backup);
+    try { await fs.rename(next, resolvedOut); }
+    catch (error) {
+      if (outStat) {
+        try { await fs.rename(backup, resolvedOut); }
+        catch (restoreError) {
+          preserveBackup = true;
+          throw new UnpackError('unpack.失败', `发布失败：${error.message}；已保留原目录 ${backup}：${restoreError.message}`);
+        }
+      }
+      throw error;
+    }
+  } finally {
+    if (!preserveBackup) await fs.rm(staging, {recursive: true, force: true});
   }
   writtenFiles.sort(codepointCompare);
 

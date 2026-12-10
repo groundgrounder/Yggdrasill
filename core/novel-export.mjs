@@ -4,6 +4,7 @@ import {isText} from './utils.mjs';
 
 export function escapeXml(text) {
   return String(text ?? '')
+    .replace(/[^\u0009\u000a\u000d\u0020-\ud7ff\ue000-\ufffd\u{10000}-\u{10ffff}]/gu, '')
     .replace(/&/gu, '&amp;')
     .replace(/</gu, '&lt;')
     .replace(/>/gu, '&gt;')
@@ -241,6 +242,7 @@ function bodyToXhtmlParagraphs(body) {
 }
 
 export function buildEpubDocumentEntries(model, {bookId = 'urn:yggdrasill:novel', modifiedIso = '2026-01-01T00:00:00Z'} = {}) {
+  if (!model.flatChapters.length) throw new Error('没有可导出的章节，无法生成 EPUB');
   const lang = escapeXml(model.meta.language || 'zh-CN');
   const title = escapeXml(model.meta.title);
   const author = escapeXml(model.meta.author || '佚名');

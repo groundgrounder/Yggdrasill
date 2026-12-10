@@ -268,8 +268,11 @@ export async function runAction(action, saveId, flags, io) {
       await store.write(path.dirname(out), path.basename(out), json(prompt));
       return emit({ok: true, out, floor: session.currentFloor});
     }
-    if (session.living && path.resolve(session.worldbookDir) !== path.join(saveDir, '世界书'))
-      return reject({ok: false, stage: 'storage', errors: ['热生长需要存档内独立的世界书副本']});
+    if (session.living) {
+      const [worldbook, root] = await Promise.all([fs.realpath(session.worldbookDir), fs.realpath(saveDir)]);
+      if (path.relative(root, worldbook) !== '世界书')
+        return reject({ok: false, stage: 'storage', errors: ['热生长需要存档内独立的世界书副本']});
+    }
     const result = await commitPlayTurn({files, session, state, input, narration, keepJson: await read(flags['keep-file']),
       allowPartial: flags['allow-partial']});
     if (!result.ok) {

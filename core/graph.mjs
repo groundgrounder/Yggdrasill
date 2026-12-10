@@ -26,7 +26,7 @@ export function analyzeEventTree(catalog, decl = {}) {
       return !value?.分支ID || branchAvailable.get(id)?.has(value.分支ID);
     }
     if (type === '事件串状态') {
-      if (negative) return true;
+      if (negative || value?.状态 === '未开始') return true;
       const chain = list(catalog.chains).find(item => item.id === value?.事件串ID);
       if (!chain) return true;
       const members = list(chain.内容?.事件);
@@ -127,11 +127,6 @@ function eventReferences(event) {
   const refs = conditionReferences(content?.门槛);
   for (const branch of list(content?.分支)) refs.push(...conditionReferences(branch?.门槛, false, `分支.${branch?.分支ID ?? '?'}.门槛`));
   return refs;
-}
-
-function chainMemberDependsOn(id, chain, byID) {
-  const refs = conditionReferences(byID.get(id)?.内容?.门槛).filter(ref => !ref.排斥);
-  return refs.some(ref => list(chain.事件).includes(ref.事件ID));
 }
 
 export function chainStructure(catalog, chain, analysis = null) {

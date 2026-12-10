@@ -6,6 +6,8 @@ import {FIXED_ROOTS} from '../../core/contract.mjs';
 import {DEFAULT_SANDBOX_FILES} from '../../core/play.mjs';
 import {parseYaml} from '../../core/yaml.mjs';
 
+import {isInsidePath, realTarget} from '../paths.mjs';
+
 const repo = fileURLToPath(new URL('../..', import.meta.url));
 
 export const json = value => `${JSON.stringify(value, null, 2)}\n`;
@@ -169,23 +171,9 @@ export function formatLastErrorHint(lastError) {
   return [`上次提交失败阶段：${lastError.stage}`, ...items.map(line => `- ${line}`)].join('\n');
 }
 
-function inside(parent, child, path) {
-  const relative = path.relative(parent, child);
-  return !relative || (!path.isAbsolute(relative) && relative !== '..' && !relative.startsWith(`..${path.sep}`));
-}
-
-async function realTarget(file, {fs, path}) {
-  try { return await fs.realpath(file); }
-  catch (error) {
-    const parent = path.dirname(file);
-    if (error.code !== 'ENOENT' || parent === file) throw error;
-    return path.join(await realTarget(parent, {fs, path}), path.basename(file));
-  }
-}
-
 export async function assertSeparate(a, b, io) {
   const [left, right] = await Promise.all([realTarget(a, io), realTarget(b, io)]);
-  if (inside(left, right, io.path) || inside(right, left, io.path))
+  if (isInsidePath(left, right, io.path) || isInsidePath(right, left, io.path))
     throw new Error(`输入和输出目录不能重叠：${a}、${b}`);
 }
 

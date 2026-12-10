@@ -2,7 +2,9 @@
 import defaultFs from 'node:fs/promises';
 import defaultPath from 'node:path';
 import zlib from 'node:zlib';
+import {isInsidePath, realTarget} from '../cli/paths.mjs';
 
+const MAX_PNG_TEXT_BYTES = 64 * 1024 * 1024;
 const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
 function toPosix(relPath, pathImpl) {
@@ -39,12 +41,13 @@ function decodeBase64Json(base64Text, chunkName) {
   if (!trimmed) {
     throw new Error(`PNG 区块 ${chunkName} 内容为空，无法解码角色卡 JSON`);
   }
-  if (!/^[A-Za-z0-9+/=_-]+$/u.test(trimmed)) {
+  const base64 = trimmed.replace(/-/gu, '+').replace(/_/gu, '/').replace(/=+$/u, '');
+  if (!/^[A-Za-z0-9+/]+={0,2}$/u.test(trimmed.replace(/-/gu, '+').replace(/_/gu, '/')) || base64.length % 4 === 1) {
     throw new Error(`PNG 区块 ${chunkName} 不是合法的 Base64 编码`);
   }
   let utf8Text;
   try {
-    utf8Text = Buffer.from(trimmed, 'base64').toString('utf8');
+    utf8Text = Buffer.from(base64.padEnd(Math.ceil(base64.length / 4) * 4, '='), 'base64').toString('utf8');
   } catch (error) {
     throw new Error(`PNG 区块 ${chunkName} Base64 解码失败：${error.message}`);
   }
@@ -77,7 +80,7 @@ function parseTextChunk(type, data) {
       throw new Error(`PNG zTXt 区块（${keyword}）使用了不支持的压缩方法：${method}`);
     }
     try {
-      const inflated = zlib.inflateSync(data.subarray(nullIdx + 2));
+      const inflated = zlib.inflateSync(data.subarray(nullIdx + 2), {maxOutputLength: MAX_PNG_TEXT_BYTES});
       return {keyword, text: inflated.toString('latin1')};
     } catch (error) {
       throw new Error(`PNG zTXt 区块（${keyword}）zlib 解压失败：${error.message}`);
@@ -103,7 +106,7 @@ function parseTextChunk(type, data) {
       throw new Error(`PNG iTXt 区块（${keyword}）使用了不支持的压缩方法：${compressionMethod}`);
     }
     try {
-      const inflated = zlib.inflateSync(payload);
+      const inflated = zlib.inflateSync(payload, {maxOutputLength: MAX_PNG_TEXT_BYTES});
       return {keyword, text: inflated.toString('utf8')};
     } catch (error) {
       throw new Error(`PNG iTXt 区块（${keyword}）zlib 解压失败：${error.message}`);
@@ -143,10 +146,14 @@ export function parsePngCard(buffer) {
       throw new Error(`PNG 区块 ${type} 数据越界（声明长度 ${length}，剩余 ${buffer.length - dataStart} 字节）`);
     }
     if (type === 'tEXt' || type === 'zTXt' || type === 'iTXt') {
-      const {keyword, text} = parseTextChunk(type, buffer.subarray(dataStart, dataEnd));
-      const key = keyword.toLowerCase();
-      if (key === 'ccv3' || key === 'chara') {
-        found.set(key, {keyword: key, chunkType: type, text});
+      const data = buffer.subarray(dataStart, dataEnd);
+      const keywordEnd = data.indexOf(0);
+      if (keywordEnd === 4 || keywordEnd === 5) {
+        const key = data.subarray(0, keywordEnd).toString('latin1').toLowerCase();
+        if (key === 'ccv3' || key === 'chara') {
+          const {text} = parseTextChunk(type, data);
+          found.set(key, {keyword: key, chunkType: type, text});
+        }
       }
     }
     offset = nextOffset;
@@ -535,6 +542,15 @@ export async function unpackCards(inputFiles, outputDir, options = {}) {
   }
   if (!outputDir || typeof outputDir !== 'string') {
     throw new Error('请通过 --out <输出目录> 指定输出目录');
+  }
+
+  if (options.force) {
+    const target = await realTarget(path.resolve(outputDir), {fs, path});
+    for (const filePath of inputFiles) {
+      const input = await fs.realpath(filePath);
+      if (isInsidePath(target, input, path) || isInsidePath(path.resolve(outputDir), path.resolve(filePath), path))
+        throw new Error('输出目录不能包含输入角色卡或世界书文件');
+    }
   }
 
   const parsedInputs = [];

@@ -10,10 +10,13 @@ export async function lstatOrNull(fs, target) {
 }
 
 export function assertSafeSegment(value, label = '名称') {
-  if (typeof value !== 'string' || !value.trim() || /[\\/\0]/u.test(value) || value === '.' || value === '..') {
+  const segment = typeof value === 'string' ? value.trim() : '';
+  if (!segment || segment === '.' || segment === '..' || segment.endsWith('.')
+    || /[<>:"/\\|?*\u0000-\u001f]/u.test(segment)
+    || /^(?:con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(?:\s*\.|$)/iu.test(segment)) {
     throw new Error(`非法${label}：${String(value)}`);
   }
-  return value.trim();
+  return segment;
 }
 
 export function sanitizeFileSegment(title) {
@@ -38,13 +41,14 @@ export function resolveSafeSubpath(path, rootDir, relativePath, label = '路径'
     throw new Error(`${label}不得为绝对路径：${relativePath}`);
   }
   const parts = normalized.split('/').filter(Boolean);
-  if (!parts.length || parts.some(part => part === '.' || part === '..')) {
+  if (!parts.length || parts.some(part => part.trim() === '.' || part.trim() === '..')) {
     throw new Error(`${label}不得包含 . 或 ..：${relativePath}`);
   }
+  for (const part of parts) assertSafeSegment(part, label);
   const resolvedRoot = path.resolve(rootDir);
   const full = path.resolve(resolvedRoot, ...parts);
   const rel = path.relative(resolvedRoot, full);
-  if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) {
+  if (!rel || rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) {
     throw new Error(`${label}越出允许目录：${relativePath}`);
   }
   return {full, rel: parts.join('/')};
@@ -132,24 +136,73 @@ export async function writeTextFile(fs, path, fullPath, content) {
 export async function applyWorldbookPatch(fs, path, projectDir, {writtenFiles = {}, deletedFiles = []}) {
   const worldRoot = path.resolve(projectDir, '世界书');
   const fixedDirs = new Set(FIXED_ROOTS.map(name => path.join(worldRoot, name)));
-  for (const rel of deletedFiles) {
-    const clean = rel.startsWith('世界书/') ? rel.slice('世界书/'.length) : rel;
-    const {full} = resolveSafeSubpath(path, worldRoot, clean, '删除路径');
-    await fs.unlink(full);
+  const target = rel => resolveSafeSubpath(path, worldRoot, rel.replace(/^世界书\//u, '')).full;
+  const edits = new Map(deletedFiles.map(rel => [target(rel), {remove: true}]));
+  for (const [rel, content] of Object.entries(writtenFiles)) edits.set(target(rel), {remove: false, content});
+  if (!edits.size) return;
+
+  const lock = path.join(worldRoot, '.novel-patch-lock');
+  await fs.mkdir(lock);
+  let staging, preserveBackup = false;
+  const published = [];
+  try {
+    staging = await fs.mkdtemp(path.join(worldRoot, '.novel-patch-'));
+    let index = 0;
+    for (const [file, edit] of edits) {
+      index += 1;
+      edit.next = path.join(staging, `next-${index}`);
+      edit.backup = path.join(staging, `previous-${index}`);
+      for (let dir = path.dirname(file); dir !== worldRoot; dir = path.dirname(dir)) {
+        const info = await lstatOrNull(fs, dir);
+        if (info && !info.isDirectory()) throw new Error(`写入路径的上级不是目录：${dir}`);
+      }
+      const previous = await lstatOrNull(fs, file);
+      if (previous && !previous.isFile()) throw new Error(`更新目标不是普通文件：${file}`);
+      edit.existed = Boolean(previous);
+      if (edit.remove && !previous) throw new Error(`待删除文件不存在：${file}`);
+      if (!edit.remove) {
+        await fs.writeFile(edit.next, edit.content, 'utf8');
+        if (previous) await fs.copyFile(file, edit.backup);
+      }
+    }
+    for (const [file, edit] of edits) {
+      if (edit.remove) continue;
+      await fs.mkdir(path.dirname(file), {recursive: true});
+      await fs.rename(edit.next, file);
+      published.push([file, edit]);
+    }
+    for (const [file, edit] of edits) {
+      if (!edit.remove) continue;
+      await fs.rename(file, edit.backup);
+      published.push([file, edit]);
+    }
+  } catch (error) {
+    const rollbackErrors = [];
+    for (const [file, edit] of published.reverse()) {
+      try {
+        if (edit.existed) await fs.rename(edit.backup, file);
+        else await fs.unlink(file);
+      } catch (restoreError) { rollbackErrors.push(restoreError); }
+    }
+    if (rollbackErrors.length) {
+      preserveBackup = true;
+      throw new AggregateError([error, ...rollbackErrors], `世界书回滚失败，备份位于 ${staging}`);
+    }
+    throw error;
+  } finally {
+    try {
+      if (staging && !preserveBackup) await fs.rm(staging, {recursive: true, force: true});
+    } finally { await fs.rmdir(lock); }
   }
-  for (const [rel, content] of Object.entries(writtenFiles)) {
-    const clean = rel.startsWith('世界书/') ? rel.slice('世界书/'.length) : rel;
-    const {full} = resolveSafeSubpath(path, worldRoot, clean, '写入路径');
-    await writeTextFile(fs, path, full, content);
-  }
-  for (const rel of deletedFiles) {
-    const clean = rel.startsWith('世界书/') ? rel.slice('世界书/'.length) : rel;
-    let dir = path.dirname(resolveSafeSubpath(path, worldRoot, clean, '清理路径').full);
+
+  for (const [file, {remove}] of edits) {
+    if (!remove) continue;
+    let dir = path.dirname(file);
     while (dir !== worldRoot && !fixedDirs.has(dir)) {
       try { await fs.rmdir(dir); }
-      catch (err) {
-        if (err.code === 'ENOTEMPTY' || err.code === 'EEXIST' || err.code === 'ENOENT') break;
-        throw err;
+      catch (error) {
+        if (['ENOTEMPTY', 'EEXIST', 'ENOENT'].includes(error.code)) break;
+        throw error;
       }
       dir = path.dirname(dir);
     }

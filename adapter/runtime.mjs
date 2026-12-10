@@ -25,7 +25,7 @@ import {
   validateThemeEntry, sanitizeCustomCss, enhanceProseNode, clearProseEnhancements,
 } from './themes.mjs';
 import {createOpeningDraft, createOpeningFlow, isDynamicOpening, dynamicOpeningBase, ensureOpeningCheckpoint} from './opening.mjs';
-import {RECORD_KEY, RECORD_FORMAT, ownershipOf, swipeOf, validateRecord, validateManifest, storedManifest, sanitizeText,
+import {RECORD_KEY, RECORD_FORMAT, ownershipOf, swipeOf, validateRecord, validateManifest, storedManifest, sanitizeText, escapeHtml,
   recordOf, createHistoryAudit, emptyTailAssistant} from './records.mjs';
 import {createUpgradeFlow} from './upgrade.mjs';
 import {keeperSettings, appearanceSettings, saveAppearance, showSettings, permissionFailure, createOpeningStorage} from './settings.mjs';
@@ -169,18 +169,18 @@ async function store(id, record, task) {
 }
 
 // ---------- 记账 ----------
-let keeping = false;
+let keeping = 0;
 
 async function callKeeper({prompts, schema}, config) {
   const structured = config.应答格式 !== '提示词';
   const ordered = structured ? prompts : [{...prompts[0], content: prompts[0].content
     + '\n\n只输出一个 JSON 对象，不要其它文字。它须符合下面的 JSON Schema：\n' + JSON.stringify(schema.value)}, prompts[1]];
-  keeping = true;
-  uninjectPrompts([INJECT_ID]);
+  keeping += 1;
   try {
+    uninjectPrompts([INJECT_ID]);
     return await generateRaw({ordered_prompts: ordered, should_stream: false,
       ...(structured ? {json_schema: schema} : {}), custom_api: customApi(config)});
-  } finally { keeping = false; }
+  } finally { keeping -= 1; }
 }
 
 async function keepWith(base, {input, narration}, config, attempts, task, isCurrent = null) {
@@ -212,9 +212,9 @@ async function generateOpening({state, mode, hint}) {
     ? `请将以下开场提示自然融入本局第一幕开篇正文：${hint}`
     : '请以当前开局的时间、地点与主角身份直接开启本局第一幕正文。';
   const shouldStream = resolveOpeningStream();
-  keeping = true;
-  uninjectPrompts([INJECT_ID]);
+  keeping += 1;
   try {
+    uninjectPrompts([INJECT_ID]);
     const text = typeof globalThis.generate === 'function'
       ? await globalThis.generate({
         user_input: usr,
@@ -238,7 +238,7 @@ async function generateOpening({state, mode, hint}) {
       throw Object.assign(new Error('叙事模型未返回有效开场白'), {code: '开局.生成失败'});
     }
     return trimmed;
-  } finally { keeping = false; }
+  } finally { keeping -= 1; }
 }
 
 async function bookkeepOpening(baseState, greeting, {isCurrent = null} = {}) {
@@ -282,7 +282,7 @@ async function replayFrom(from, base, {fresh = false, kind = '重放', shifted =
         const keep = bookkeeping() ? await bookkeep(list, 0, baseState, task) : fromText(protocol, baseState, message.message ?? '');
         if (keep.stale || !taskCurrent(task)) return false;
         record = keep.命令 === null
-          ? {...keep, 本局: baseState, 命令: null, 已写入: baseWritten, 记账: {...keep.记账, 方式: originRecord.记账.方式}}
+          ? {...keep, 本局: baseState, 命令: baseCommands.length ? [...baseCommands] : null, 已写入: baseWritten, 记账: {...keep.记账, 方式: originRecord.记账.方式}}
           : {...keep, 命令: [...baseCommands, ...keep.命令], 已写入: [...baseWritten, ...(keep.已写入 ?? [])],
             记账: {...keep.记账, 方式: originRecord.记账.方式}};
         if (record.命令 !== null) {
@@ -308,10 +308,10 @@ async function replayFrom(from, base, {fresh = false, kind = '重放', shifted =
     state = record.本局;
     if (record.失败?.length) {
       const plain = debugging() || record.失败.every(item => item.错误码 === '记账.调用' || item.错误码 === '记账.JSON');
-      toastr.warning(plain ? record.失败.map(item => (item.命令 ?? '记账') + '：' + item.说明).join('<br>')
-        : '可在这一楼下方重新记账', '世界树：第 ' + id + ' 楼有 ' + record.失败.length + ' 项没记上');
+      toastr.warning(plain ? record.失败.map(item => escapeHtml((item.命令 ?? '记账') + '：' + item.说明)).join('<br>')
+        : '可在这一楼下方重新记账', escapeHtml(`世界树：第 ${id} 楼有 ${record.失败.length} 项没记上`));
     } else if (fresh && id === from && record.记账 && record.已写入.length && !keeperSettings().每楼记录) {
-      toastr.success(record.已写入.join('、'), '世界树：第 ' + id + ' 楼已记账');
+      toastr.success(escapeHtml(record.已写入.join('、')), escapeHtml(`世界树：第 ${id} 楼已记账`));
     }
     if (record.replayFailed) return status.blocked({code: '重放.下游失效', 说明: '第 ' + id + ' 楼重放时有命令失败，已保留部分状态', 楼号: id});
     list = messages();
@@ -378,7 +378,7 @@ const enqueue = job => {
   const run = queue.then(job);
   queue = run.catch(error => {
     const safe = sanitizeText(error.message);
-    toastr.error(safe, '世界树：任务失败');
+    toastr.error(escapeHtml(safe), '世界树：任务失败');
     status.blocked({code: '提交.失败', 说明: safe});
   });
   return run;
@@ -386,7 +386,7 @@ const enqueue = job => {
 
 async function rekeepFloor(list, id) {
   const busy = isGeneratingOrEmptyTail(list, id);
-  if (busy) return toastr.warning(busy, '世界树');
+  if (busy) return toastr.warning(escapeHtml(busy), '世界树');
   if (id === 0 && !isDynamicOpening(recordOf(list[0]))) return;
   const prefix = id === 0 ? {ok: true, state: null} : history.audit(list, {end: id});
   if (!prefix.ok) return status.blocked(prefix);
@@ -418,7 +418,7 @@ function buildRepairTarget(list, id, curRecord) {
 async function openRepair(id) {
   if (session.openingPending || session.integrity || session.upgrade || !bookkeeping() || id < 0) return;
   const list = messages(), busy = isGeneratingOrEmptyTail(list, id);
-  if (busy) return toastr.warning(busy, '世界树');
+  if (busy) return toastr.warning(escapeHtml(busy), '世界树');
   const message = list[id], record = recordOf(message);
   if (!message || message.role !== 'assistant' || !checkCompatRecord(record, message).ok) return;
   if (id === 0 && !isDynamicOpening(record)) return;
@@ -440,7 +440,7 @@ async function openRepair(id) {
       return enqueue(async () => {
         if (session.openingPending || session.integrity || session.upgrade || !bookkeeping()) { dialog.setError('当前状态不可修补'); return false; }
         const nowList = messages(), nowMsg = nowList[id], nowBusy = isGeneratingOrEmptyTail(nowList, id);
-        if (nowBusy) { dialog.setError(nowBusy); toastr.warning(nowBusy, '世界树'); return false; }
+        if (nowBusy) { dialog.setError(nowBusy); toastr.warning(escapeHtml(nowBusy), '世界树'); return false; }
         if (chatId() !== origin.聊天ID || !nowMsg || nowMsg.role !== 'assistant'
           || swipeOf(nowMsg) !== origin.swipe || ownershipOf(nowMsg).正文指纹 !== origin.正文指纹) return true;
         const curRecord = recordOf(nowMsg);
@@ -502,7 +502,7 @@ async function openRepair(id) {
         }
         if (!(await replayFrom(id + 1, finalRecord.本局, {kind: '修补后重放'}))) return true;
         refresh();
-        toastr.success(finalRecord.已写入.length ? finalRecord.已写入.join('、') : '已修补', `世界树：第 ${id} 楼已修补`);
+        toastr.success(escapeHtml(finalRecord.已写入.length ? finalRecord.已写入.join('、') : '已修补'), escapeHtml(`世界树：第 ${id} 楼已修补`));
         return true;
       });
     },
@@ -512,7 +512,17 @@ async function openRepair(id) {
   });
 }
 
-const cardThemes = Array.isArray(bundle.themes) ? bundle.themes : [];
+const cardThemes = [];
+if (Array.isArray(bundle.themes)) {
+  const existingIds = new Set();
+  for (const theme of bundle.themes) {
+    try {
+      const validated = validateThemeEntry(theme, {existingIds});
+      existingIds.add(validated.id);
+      cardThemes.push(validated);
+    } catch (error) { console.warn('世界树：已忽略无效外观主题', error.message); }
+  }
+}
 const currentAppearance = () => resolveAppearance(appearanceSettings(), cardThemes);
 
 let upgradeFlow = null;
@@ -529,7 +539,7 @@ function applyCurrentAppearance(overrideConfig = null) {
   return resolved;
 }
 upgradeFlow = createUpgradeFlow({manifest, recordKey: KEY, recordFormat: RECORD_FORMAT, validateRecord, ownershipOf,
-  sanitizeText, messages, chatId, enqueue, audit: history.audit, clearCache: history.clearCache, refresh, session, status});
+  sanitizeText, messages, chatId, enqueue, emptyTailAssistant, audit: history.audit, clearCache: history.clearCache, refresh, session, status});
 
 function refreshOpening0(originRecord) {
   if (!checkPermission()) return false;
@@ -588,8 +598,8 @@ const foreshadowFlow = createForeshadowFlow({
 });
 const canonizeFlow = createCanonizeFlow({
   bundle, manifest, catalog, decl, protocol, messages, chatId, keeperSettings,
-  callKeeper, parseJson, popup: modalPopup, dialogNode: canonizeDialogNode, toastr,
-  session, isKeeping: () => keeping, isGeneratingOrEmptyTail,
+  callKeeper, parseJson, refresh, popup: modalPopup, dialogNode: canonizeDialogNode, toastr,
+  session, isKeeping: () => keeping > 0, isGeneratingOrEmptyTail,
 });
 
 registerAdapterEvents({
@@ -598,7 +608,7 @@ registerAdapterEvents({
   foreshadowPanel: foreshadowFlow,
   canonizeFlow,
   history, session, messages, invalidateTasks, enqueue,
-  checkPermission, isGeneratingOrEmptyTail, stopHostGeneration, isKeeping: () => keeping, bookkeeping, debugging,
+  checkPermission, isGeneratingOrEmptyTail, stopHostGeneration, isKeeping: () => keeping > 0, bookkeeping, debugging,
   refresh, refreshOpening0, isDynamicOpening, replayFrom, rekeepFloor, openRepair, init, checkCompatRecord,
   openingFlow, status, recordOf, emptyTailAssistant, callKeeper, parseJson, showSettings, cardThemes,
   onAppearanceChange: nextConfig => applyCurrentAppearance(nextConfig), stringifyYaml, seal, ownershipOf,
@@ -606,7 +616,7 @@ registerAdapterEvents({
 
 installStyle(currentAppearance());
 await init();
-toastr.success(catalog.groups.length + ' 角色组，' + catalog.events.length + ' 事件', '世界树已启动');
+toastr.success(escapeHtml(`${catalog.groups.length} 角色组，${catalog.events.length} 事件`), '世界树已启动');
 if (typeof globalThis.__YGG_PLAYTEST_HOOK__ === 'function') {
   globalThis.__YGG_PLAYTEST_HOOK__(Object.freeze({
     bundle, manifest, loaded, decl, catalog, settings, protocol, router, quietRouter, keeper, worldTree, view,

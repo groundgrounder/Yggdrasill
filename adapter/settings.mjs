@@ -1,5 +1,6 @@
 // 记账设置与宿主权限自检：设置存在酒馆的全局变量里，不随卡导出；权限只检查宿主实际暴露的状态。
 // 本模块不缓存本局状态；卡内脚本、局部正则与当前模式由调用方以 {permissionIds, bookkeeping} 显式传入。
+import {escapeHtml} from './records.mjs';
 import {codepointCompare, isMap} from '../core/utils.mjs';
 import {DEFAULT_APPEARANCE} from './themes.mjs';
 import {popup, settingsNode} from './ui.mjs';
@@ -289,8 +290,16 @@ async function testKeeper(config, {queue, call, parse, refresh}) {
   if (config.方式 === '关闭') throw new Error('记账已关闭');
   const prompts = [{role: 'system', content: '这是连接测试，只输出 JSON。'}, {role: 'user', content: '把“回答”填为“可以”。'}];
   const started = Date.now();
-  const result = await new Promise((resolve, reject) => queue(() =>
-    call({prompts, schema: PROBE}, config).then(text => parse(text)).finally(refresh)).then(resolve, reject));
+  const outcome = await queue(async () => {
+    try {
+      try { return {result: parse(await call({prompts, schema: PROBE}, config))}; }
+      finally { refresh(); }
+    } catch (error) {
+      return {error: error instanceof Error ? error : new Error(String(error))};
+    }
+  });
+  if (outcome.error) throw outcome.error;
+  const {result} = outcome;
   const seconds = ((Date.now() - started) / 1000).toFixed(1);
   return {文本: JSON.stringify(result) + '（' + seconds + ' 秒'
     + (config.方式 === '另设模型' && config.模型 ? '，' + config.模型 : '') + '）'};
@@ -309,7 +318,7 @@ export async function showSettings({call, parse, queue, refresh, cardThemes = []
     wide: true, large: false,
     onClosing: async () => {
       try { await flushSettings(); return true; }
-      catch (error) { toastr.error(error.message, '世界树：设置未保存'); return false; }
+      catch (error) { toastr.error(escapeHtml(error.message), '世界树：设置未保存'); return false; }
     },
   });
   refresh();

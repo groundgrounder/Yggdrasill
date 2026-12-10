@@ -1,5 +1,6 @@
 // 开局草稿：把卡面初值、世界线、方案与玩家改动整理成 seal 的输入，并在内存中预演或准备第 0 楼记录。
 // 这里不处理历史求解、排斥检查或命令语义；这些仍由 protocol.seal 与 applyCommands 决定。
+import {escapeHtml} from './records.mjs';
 import {createCalendar} from '../core/calendar.mjs';
 import {applyCommands} from '../core/commands.mjs';
 import {conditionReferences} from '../core/conditions.mjs';
@@ -2123,7 +2124,7 @@ export function createOpeningFlow({protocol, catalog, decl, defaults, commands, 
     const failure = {code: error?.code ?? '开局.失败', 说明: formatFailureText(message, error)};
     draft.fail(failure);
     status.pendingOpening(failure.说明);
-    toastr.error(failure.说明, '世界树：无法开局');
+    toastr.error(escapeHtml(failure.说明), '世界树：无法开局');
     return false;
   }
 
@@ -2146,7 +2147,7 @@ export function createOpeningFlow({protocol, catalog, decl, defaults, commands, 
     session.openingSubmitting = null;
     session.openingPending = true;
     status.pendingOpening(text);
-    toastr.error(text, '世界树：无法开局');
+    toastr.error(escapeHtml(text), '世界树：无法开局');
     return false;
   }
 
@@ -2387,7 +2388,7 @@ export function createOpeningFlow({protocol, catalog, decl, defaults, commands, 
 
   async function open() {
     if (session.openingSubmitting) {
-      toastr.info(submittingMessage(session.openingSubmitting), '世界树：正在开局');
+      toastr.info(escapeHtml(submittingMessage(session.openingSubmitting)), '世界树：正在开局');
       status.renderFloors();
       return false;
     }
@@ -2434,7 +2435,7 @@ export function createOpeningFlow({protocol, catalog, decl, defaults, commands, 
             return true;
           }
           if (session.openingSubmitting) {
-            toastr.info(submittingMessage(session.openingSubmitting), '世界树：正在开局');
+            toastr.info(escapeHtml(submittingMessage(session.openingSubmitting)), '世界树：正在开局');
             return true;
           }
           const check = validateBeforeSubmit(draft, origin);
