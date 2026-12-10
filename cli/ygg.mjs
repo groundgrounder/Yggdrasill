@@ -1,8 +1,6 @@
 #!/usr/bin/env node
-import {realpathSync} from 'node:fs';
 import defaultFs from 'node:fs/promises';
-import path from 'node:path';
-import {fileURLToPath, pathToFileURL} from 'node:url';
+import {isDirectEntry} from './paths.mjs';
 import {runCheck, USAGE} from './check.mjs';
 import {runIf} from './if.mjs';
 import {runTrace} from './trace.mjs';
@@ -37,13 +35,4 @@ export async function runCli(args, {cwd = process.cwd(), stdout = process.stdout
   return runCheck(args, context);
 }
 
-function isDirectEntry(argv1) {
-  if (!argv1) return false;
-  try {
-    return realpathSync(argv1) === realpathSync(fileURLToPath(import.meta.url));
-  } catch {
-    return pathToFileURL(path.resolve(argv1)).href === import.meta.url;
-  }
-}
-
-if (isDirectEntry(process.argv[1])) process.exitCode = await runCli(process.argv.slice(2));
+if (isDirectEntry(process.argv[1], import.meta.url)) process.exitCode = await runCli(process.argv.slice(2));

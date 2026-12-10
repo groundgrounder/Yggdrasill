@@ -379,6 +379,7 @@ test('A4 两轮续章检查、打包和成品卡静态解包及热生长', async
   await command(cwd, 'commit', 'test', ...commitArgs);
   const isolatedRepo = await createTempPackRepo(t);
   await fs.mkdir(path.join(isolatedRepo, 'cli'));
+  await fs.copyFile(path.join(repo, 'cli', 'paths.mjs'), path.join(isolatedRepo, 'cli', 'paths.mjs'));
   const isolatedPlay = path.join(isolatedRepo, 'cli', 'play.mjs');
   await fs.copyFile(path.join(repo, 'cli', 'play.mjs'), isolatedPlay);
   await fs.cp(path.join(repo, 'cli', 'play'), path.join(isolatedRepo, 'cli', 'play'), {recursive: true});
@@ -771,6 +772,7 @@ test('inspect 世界树项目与成品卡静态探测、只读零写入与参数
   // 2. 世界树成品卡（.json 与 .png）静态探测，零落盘
   const isolatedRepo = await createTempPackRepo(t);
   await fs.mkdir(path.join(isolatedRepo, 'cli'));
+  await fs.copyFile(path.join(repo, 'cli', 'paths.mjs'), path.join(isolatedRepo, 'cli', 'paths.mjs'));
   const isolatedPlay = path.join(isolatedRepo, 'cli', 'play.mjs');
   await fs.copyFile(path.join(repo, 'cli', 'play.mjs'), isolatedPlay);
   await fs.cp(path.join(repo, 'cli', 'play'), path.join(isolatedRepo, 'cli', 'play'), {recursive: true});

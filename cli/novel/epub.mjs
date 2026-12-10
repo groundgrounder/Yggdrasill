@@ -104,8 +104,9 @@ export async function runExportAction({projectDir, flags, cwd, stdout, fs, path}
     await writeTextFile(fs, path, outPath, content);
     bytes = Buffer.byteLength(content, 'utf8');
   } else {
+    if (!model.flatChapters.length) throw new Error('没有可导出的章节，无法生成 EPUB');
     const docs = buildEpubDocumentEntries(model, {
-      bookId: `urn:yggdrasill:novel:${encodeURIComponent(model.meta.title)}`,
+      bookId: `urn:yggdrasill:novel:${encodeURIComponent(model.meta.title.toWellFormed())}`,
       modifiedIso: new Date().toISOString(),
     });
     const zipBuffer = buildEpubZipBuffer(docs);

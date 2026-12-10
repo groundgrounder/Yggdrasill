@@ -1,4 +1,5 @@
 // 酒馆事件与按钮监听注册：仅负责把宿主生命周期与按钮动作转发给运行时状态与队列。
+import {escapeHtml} from './records.mjs';
 import {resolveTimeLoopSubjects} from '../core/protocol.mjs';
 import {appendTimeLoopCommand, appendForeshadowCommand} from './opening.mjs';
 
@@ -49,10 +50,10 @@ export function createTimeLoopFlow({
       if (typeof globalThis.toastr?.success === 'function') {
         const cp = applied.state.时间回溯?.当前存档点;
         if (action === '设立存档点') {
-          globalThis.toastr.success(`已设立存档点「${cp?.名称 ?? params.名称}」（第 ${id} 楼）。`, '世界树：存档点已更新');
+          globalThis.toastr.success(escapeHtml(`已设立存档点「${cp?.名称 ?? params.名称}」（第 ${id} 楼）。`), '世界树：存档点已更新');
         } else {
           const count = applied.state.时间回溯?.累计回溯次数 ?? 0;
-          globalThis.toastr.success(`已回溯至「${cp?.名称 ?? '存档点'}」（第 ${count} 次）。`, '世界树：时间回溯完成');
+          globalThis.toastr.success(escapeHtml(`已回溯至「${cp?.名称 ?? '存档点'}」（第 ${count} 次）。`), '世界树：时间回溯完成');
         }
       }
       return {ok: true, id, state: applied.state, record: applied.record, command: applied.command};
@@ -84,7 +85,7 @@ export function createTimeLoopFlow({
         lastResult = res;
         if (!res.ok) {
           dialog.setError(res.说明);
-          if (typeof globalThis.toastr?.error === 'function') globalThis.toastr.error(res.说明, '世界树：设立存档点失败');
+          if (typeof globalThis.toastr?.error === 'function') globalThis.toastr.error(escapeHtml(res.说明), '世界树：设立存档点失败');
           return false;
         }
         return true;
@@ -93,7 +94,7 @@ export function createTimeLoopFlow({
     if (!handled && (popupResult === affirmative || popupResult === true)) {
       lastResult = await applyTimeLoopAction('设立存档点', dialog.getValues());
       if (!lastResult.ok && typeof globalThis.toastr?.error === 'function') {
-        globalThis.toastr.error(lastResult.说明, '世界树：设立存档点失败');
+        globalThis.toastr.error(escapeHtml(lastResult.说明), '世界树：设立存档点失败');
       }
     }
     return lastResult;
@@ -106,7 +107,7 @@ export function createTimeLoopFlow({
     const subjects = state ? resolveTimeLoopSubjects(state, decl) : [];
     if (!cp || !subjects.length) {
       const reason = !cp ? '尚未设立存档点，无法回溯' : '当前局没有已启用的有效回溯主体';
-      if (typeof globalThis.toastr?.warning === 'function') globalThis.toastr.warning(reason, '世界树');
+      if (typeof globalThis.toastr?.warning === 'function') globalThis.toastr.warning(escapeHtml(reason), '世界树');
       return {ok: false, code: '协议.时间回溯', 说明: reason};
     }
     const dialog = rollbackDialogNode({checkpoint: cp, count: state?.时间回溯?.累计回溯次数 ?? 0});
@@ -123,7 +124,7 @@ export function createTimeLoopFlow({
         lastResult = res;
         if (!res.ok) {
           dialog.setError(res.说明);
-          if (typeof globalThis.toastr?.error === 'function') globalThis.toastr.error(res.说明, '世界树：回溯失败');
+          if (typeof globalThis.toastr?.error === 'function') globalThis.toastr.error(escapeHtml(res.说明), '世界树：回溯失败');
           return false;
         }
         return true;
@@ -132,7 +133,7 @@ export function createTimeLoopFlow({
     if (!handled && (popupResult === affirmative || popupResult === true)) {
       lastResult = await applyTimeLoopAction('触发回溯', dialog.getValues());
       if (!lastResult.ok && typeof globalThis.toastr?.error === 'function') {
-        globalThis.toastr.error(lastResult.说明, '世界树：回溯失败');
+        globalThis.toastr.error(escapeHtml(lastResult.说明), '世界树：回溯失败');
       }
     }
     return lastResult;
@@ -193,7 +194,7 @@ export function createForeshadowFlow({
       }
       refresh();
       if (typeof globalThis.toastr?.success === 'function') {
-        globalThis.toastr.success(`已完结未竟线索「${String(foreshadowId).trim()}」（第 ${floorId} 楼）。`, '世界树：线索已完结');
+        globalThis.toastr.success(escapeHtml(`已完结未竟线索「${String(foreshadowId).trim()}」（第 ${floorId} 楼）。`), '世界树：线索已完结');
       }
       return {ok: true, id: floorId, state: applied.state, record: applied.record, command: applied.command};
     });
@@ -428,8 +429,19 @@ export function registerAdapterEvents({
         const checked = history.checkRecords(effective, {shifted: true, allowWorldbookDiff: true});
         if (!checked.ok) return status.blocked(checked);
         if (effective[0]?.role !== 'assistant') return status.blocked({code: '记录.缺失', 说明: '这里没有可用的世界树记录', 楼号: 0});
-        const opening = recordOf(effective[0]), rootAudit = history.audit(effective.slice(0, 1));
-        if (!rootAudit.ok) return status.blocked(rootAudit);
+        const opening = recordOf(effective[0]);
+        const differentWorldbook = effective.some(message => message.role === 'assistant'
+          && recordOf(message)?.运行清单?.世界书哈希 !== manifest.世界书哈希);
+        const audited = differentWorldbook
+          ? history.audit(effective, {shifted: true})
+          : history.audit(effective.slice(0, 1));
+        if (!audited.ok) {
+          if (audited.级别 === 'B' && !history.checkRecords(effective, {allowWorldbookDiff: true}).ok)
+            return status.blocked({...audited, 级别: 'C', 说明: '存档需要升级，且删楼后记录归属已变化，已保留原楼层记录。'});
+          return status.blocked(audited);
+        }
+        if (differentWorldbook && audited.worldbook?.级别 !== 'A')
+          return status.blocked({code: '运行清单.世界书哈希', 说明: '删楼后未确认整局完全兼容。'});
         if (!(await replayFrom(1, opening.本局, {kind: '删除楼层后传播', shifted: true, end})) || !refresh()) return;
       }
       if (wasBlocked && !session.integrity && !session.upgrade)
@@ -509,15 +521,15 @@ export function registerAdapterEvents({
 
   eventOn(getButtonEvent('重新记账'), () => {
     if (session.openingSubmitting) {
-      toastr.info(submittingHint('请稍候完成后再操作。'), '世界树');
+      toastr.info(escapeHtml(submittingHint('请稍候完成后再操作。')), '世界树');
       return;
     }
     return enqueue(async () => {
-      if (session.openingSubmitting) return toastr.info(submittingHint('请稍候完成后再操作。'), '世界树');
+      if (session.openingSubmitting) return toastr.info(escapeHtml(submittingHint('请稍候完成后再操作。')), '世界树');
       if (session.openingPending) return toastr.warning('尚未开局，没有可以记账的楼', '世界树');
       if (session.integrity || session.upgrade) return status.renderFloors();
       const list = messages(), busy = isGeneratingOrEmptyTail(list);
-      if (busy) return toastr.warning(busy, '世界树');
+      if (busy) return toastr.warning(escapeHtml(busy), '世界树');
       const id = [...list].reverse().find(message => message.role === 'assistant'
         && (message.message_id > 0 || isDynamicOpening?.(recordOf(message))))?.message_id;
       if (id === undefined) return toastr.warning('没有可以记账的楼', '世界树');

@@ -176,11 +176,18 @@ export function replayRecord(record, base, applyCommands) {
     失败: result.失败 ?? [], 命令数: commands.length};
 }
 
+export function escapeHtml(value) {
+  return String(value ?? '').replace(/[&<>"']/gu, char => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  })[char]);
+}
+
 export function sanitizeText(value) {
   return String(value ?? '')
     .replace(/Bearer\s+[A-Za-z0-9._~+\/-]+/gi, 'Bearer [已隐藏]')
     .replace(/\bsk-[A-Za-z0-9_-]{6,}\b/g, '[已隐藏]')
-    .replace(/\b(?:api[_-]?key|token|secret)\s*[=:]\s*[^\s,;]+/gi, '$1=[已隐藏]');
+    .replace(/(["']?)\b(api[_-]?key|token|secret)\1\s*[=:]\s*(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\s,;}\]]+)/giu,
+      (_, quote, key) => quote ? `${quote}${key}${quote}: ${quote}[已隐藏]${quote}` : `${key}=[已隐藏]`);
 }
 
 // 原始记账结果只在调试开启时写进记录；递归删除常见的连接凭据键和值，避免把设置误带进楼层变量。
@@ -273,13 +280,17 @@ export function createHistoryAudit({protocol, manifest}) {
   }
 
   // 载入只读校验：先过硬门禁；若存在世界书哈希差异则走内存只读试重放分级（A/B/C），同哈希仍按原严格重放。
-  function audit(list, {end = list.length, skip = null, ignoreOwnership = null} = {}) {
+  function audit(list, {end = list.length, skip = null, ignoreOwnership = null, shifted = false} = {}) {
+    const readRecord = message => {
+      const record = recordOf(message);
+      return shifted && isMap(record?.归属) ? {...record, 归属: {...record.归属, 楼号: message.message_id}} : record;
+    };
     let hasAssistant0 = false, hasWorldbookDiff = false;
     const floors = [];
     for (let id = 0; id < end; id++) {
       const message = list[id];
       if (message.role !== 'assistant' || id === skip) continue;
-      const record = recordOf(message);
+      const record = readRecord(message);
       const candidate = id === ignoreOwnership && record?.归属 && typeof record.归属 === 'object'
         ? {...record, 归属: ownershipOf(message)} : record;
       const checked = validateRecord(candidate, message, manifest, RECORD_FORMAT, {allowWorldbookDiff: true});
@@ -297,11 +308,11 @@ export function createHistoryAudit({protocol, manifest}) {
     if (hasWorldbookDiff) {
       return assessWorldbookCompat({
         list, end, skip, ignoreOwnership, protocol, manifest,
-        recordOf, replayRecord, storedManifest, ownershipOf, recordFormat: RECORD_FORMAT,
+        recordOf: readRecord, replayRecord, storedManifest, ownershipOf, recordFormat: RECORD_FORMAT,
       });
     }
     // 常规严格路径（ignoreOwnership === null）才读写缓存；试重放分级与忽略归属路径不碰缓存。
-    const cached = ignoreOwnership === null, keys = cached ? floors.map(floor => stepKey(floor.record, floor.id)) : null;
+    const cached = ignoreOwnership === null && !shifted, keys = cached ? floors.map(floor => stepKey(floor.record, floor.id)) : null;
     let start = 0, state = null;
     if (cached) {
       while (start < floors.length && start < prefixCache.length

@@ -2,7 +2,7 @@ const WORLDBOOK_ROOT = '/项目/世界书';
 const DANGEROUS_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const MAX_LITERAL_DEPTH = 64;
 
-export const NON_YGG_HINT = '该文件不是世界树打包角色卡；如需将普通酒馆卡或世界书迁移为世界树，请使用 `世界树·迁移`（`skills/ygg-migrate/`）';
+export const NON_YGG_HINT = '该文件不是世界树打包角色卡；如需将普通酒馆卡或世界书迁移为世界树，请使用 `世界树·迁移`';
 
 export class UnpackError extends Error {
   constructor(code, message) {

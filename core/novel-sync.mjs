@@ -10,6 +10,7 @@ import {
   FORBIDDEN_TERMS,
   WRITING_TERMS,
 } from './contract.mjs';
+import {isRoleAlive} from './protocol/history.mjs';
 import {resolveDomain} from './fields.mjs';
 import {detectKind, formatAsYaml} from './format-text.mjs';
 import {isValidId} from './ids.mjs';
@@ -384,7 +385,7 @@ function buildDynamicEventYaml(item, {decl, calendar, knownRoles, knownLocations
   if (!earliest || !latest || (calendar && (!calendar.time(earliest) || !calendar.time(latest)))) {
     throw new Error(`动态事件「${id}」的触发时间不合法：${JSON.stringify(item.触发时间 ?? fallbackTime)}`);
   }
-  if (calendar && calendar.time(earliest)[0] >= calendar.time(latest)[1]) {
+  if (calendar && calendar.time(earliest)[0] > calendar.time(latest)[0]) {
     throw new Error(`动态事件「${id}」的触发时间窗口为空`);
   }
 
@@ -735,9 +736,10 @@ export async function buildNovelPlaySeed(worldFiles, novelTree, chapterPath, opt
   if (errors.length) return {ok: false, errors};
 
   const snap = resolveChapterSnapshot(compiled, anchor);
-  const {state, resolvedWorldline, resolvedTime, validChoices, warnings} = snap;
+  const {state, resolvedWorldline, resolvedTime, effectiveChoices, warnings} = snap;
   const roleplay = anchor.pov ?? null;
-  const presentForScene = anchor.present.filter(id => id !== roleplay && state?.开局?.角色组?.[id]?.启用 !== false);
+  const presentForScene = anchor.present.filter(id => id !== roleplay
+    && state?.开局?.角色组?.[id]?.启用 !== false && isRoleAlive(state, id));
 
   const openingCommands = [];
   for (const id of presentForScene) {
@@ -767,7 +769,8 @@ export async function buildNovelPlaySeed(worldFiles, novelTree, chapterPath, opt
   const sealOptions = {
     开局时间: resolvedTime,
     ...(resolvedWorldline ? {世界线: resolvedWorldline} : {}),
-    ...(Object.keys(validChoices).length > 0 ? {历史选择: validChoices} : {}),
+    ...(Object.keys(effectiveChoices).length > 0 ? {历史选择: effectiveChoices} : {}),
+    ...(roleplay && state.开局.角色组[roleplay]?.启用 !== true ? {角色组: {[roleplay]: {启用: true}}} : {}),
     玩家: roleplay ? {模式: '扮演', 扮演角色组: roleplay} : {模式: '自建', 档案: {}},
   };
 
@@ -780,9 +783,9 @@ export async function buildNovelPlaySeed(worldFiles, novelTree, chapterPath, opt
       time: resolvedTime,
       location: anchor.location,
       scene: anchor.scene || anchor.location || '',
-      present: anchor.present,
+      present: presentForScene,
       roleplay,
-      historyChoices: validChoices,
+      historyChoices: effectiveChoices,
       openingSummary,
       sealOptions,
       openingCommands,
@@ -791,7 +794,7 @@ export async function buildNovelPlaySeed(worldFiles, novelTree, chapterPath, opt
   };
 }
 
-function stripPlayMetaTags(text) {
+export function stripPlayMetaTags(text) {
   return String(text ?? '')
     .replace(/<命令>[\s\S]*?<\/命令>/giu, '')
     .replace(/<\/?命令>/giu, '')
@@ -799,6 +802,12 @@ function stripPlayMetaTags(text) {
     .replace(/<think>[\s\S]*?<\/think>/giu, '')
     .replace(/<!--[\s\S]*?-->/gu, '')
     .trim();
+}
+
+export function optionalPlayFloor(value, fallback = null) {
+  if (value == null || value === '') return fallback;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : fallback;
 }
 
 export function buildPlayToNovelDraft(playSession, chatEntries = [], options = {}) {
@@ -854,8 +863,8 @@ export function buildPlayToNovelDraft(playSession, chatEntries = [], options = {
 
   const minFloor = normalizedFloors[0].floor;
   const maxFloor = normalizedFloors.at(-1).floor;
-  const fromFloor = Number.isFinite(Number(options.fromFloor)) ? Number(options.fromFloor) : minFloor;
-  const toFloor = Number.isFinite(Number(options.toFloor)) ? Number(options.toFloor) : maxFloor;
+  const fromFloor = optionalPlayFloor(options.fromFloor, minFloor);
+  const toFloor = optionalPlayFloor(options.toFloor, maxFloor);
   if (fromFloor > toFloor) throw new Error(`楼层范围不合法：${fromFloor} > ${toFloor}`);
 
   const selectedFloors = normalizedFloors.filter(fl => fl.floor >= fromFloor && fl.floor <= toFloor);

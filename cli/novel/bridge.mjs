@@ -136,6 +136,7 @@ export async function runNovelPlayAction({projectDir, chapterPath, flags, cwd, e
         warnings: seedResult.warnings ?? [],
       };
     });
+    if (flags.force) await fs.rm(path.join(savesDir, '.tmp', saveId), {recursive: true, force: true});
     return result;
   });
 

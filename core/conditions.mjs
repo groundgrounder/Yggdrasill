@@ -1,6 +1,6 @@
 import {createCalendar} from './calendar.mjs';
 import {CONDITION_COMBINATORS, CONDITION_TYPES, ROLE_LIFE_STATES, UNSEALABLE_CONDITIONS} from './contract.mjs';
-import {dimensionKeys, resolveDomain} from './fields.mjs';
+import {referenceExists, resolveDomain} from './fields.mjs';
 import {has, isMap, isText, list, pairs, issue} from './utils.mjs';
 
 export const unsealableTypes = new Set(UNSEALABLE_CONDITIONS);
@@ -176,24 +176,10 @@ export function checkCondition(condition, context = {}, position = '门槛') {
       for (const item of value.属于) if (!ROLE_LIFE_STATES.includes(item)) add('条件.引用', `字段“存亡”没有取值“${item}”`);
       return;
     }
-    const [root, ...tail] = value.字段.split('.');
-    const schema = decl.variables?.角色?.[root];
-    let current = schema;
-    if (!schema) { add('条件.角色状态字段', `字段“${value.字段}”不是有取值表的角色字段`); return; }
-    if (tail.length) {
-      if (isMap(current?.映射) && tail.length === 1) {
-        const mapKey = tail[0];
-        if (!isText(mapKey) || !validReferenceKey(current.映射.键, mapKey, catalog)) add('条件.引用', `角色状态映射键“${mapKey}”不存在`);
-        current = current.映射.值;
-      } else {
-        for (const key of tail) {
-          if (!isMap(current?.子字段) || !has(current.子字段, key)) { add('条件.角色状态字段', `字段“${value.字段}”不是有取值表的角色字段`); return; }
-          current = current.子字段[key];
-        }
-      }
-    }
+    const current = roleField(value.字段, key => add('条件.引用', `角色状态映射键“${key}”不存在`));
     const domain = current?.取值 ? resolveDomain(current.取值, decl) : [];
     if (!domain.length) add('条件.角色状态字段', `字段“${value.字段}”不是有取值表的角色字段`);
+    if (!current) return;
     for (const item of value.属于) if (!domain.includes(item)) add('条件.引用', `字段“${value.字段}”没有取值“${item}”`);
   }
   function checkValueSources(value, path, written) {
@@ -206,11 +192,21 @@ export function checkCondition(condition, context = {}, position = '门槛') {
   }
   function stateDomain(field) {
     if (field === '存亡') return ROLE_LIFE_STATES;
-    const [root, ...tail] = String(field).split('.');
-    let current = decl.variables?.角色?.[root];
-    if (tail.length && isMap(current?.映射) && tail.length === 1) current = current.映射.值;
-    else for (const key of tail) current = current?.子字段?.[key];
+    const current = roleField(field);
     return current?.取值 ? resolveDomain(current.取值, decl) : [];
+  }
+  function roleField(field, invalidKey = null) {
+    const [root, ...tail] = field.split('.');
+    let current = has(decl.variables?.角色, root) ? decl.variables.角色[root] : undefined;
+    for (const key of tail) {
+      if (isMap(current?.映射)) {
+        if (invalidKey && !validReferenceKey(current.映射.键, key, catalog)) invalidKey(key);
+        current = current.映射.值;
+      } else {
+        current = has(current?.子字段, key) ? current.子字段[key] : undefined;
+      }
+    }
+    return current;
   }
   check(condition, position);
   return issues;
@@ -224,7 +220,6 @@ function conditionParameters(type) {
 }
 
 function validReferenceKey(schema, key, catalog) {
-  if (schema?.引用 === '角色组') return list(catalog.groups).some(group => group.id === key);
-  if (schema?.引用) return list(catalog.entries?.[schema.引用]).some(entry => entry.id === key);
+  if (schema?.引用) return referenceExists(key, schema.引用, catalog);
   return isText(key);
 }

@@ -327,7 +327,7 @@ export function validateDeclarations(input) {
     && (!isText(decl.classification.世界事件) || !list(decl.classification.主类型).includes(decl.classification.世界事件)))
     add('设定.格式', '事件分类', '世界事件须为主类型中的文本');
   if (has(decl.classification, '事件结果') && !isMap(decl.classification.事件结果)) add('设定.格式', '事件分类', '事件结果须为支撑字段映射');
-  const support = [...SKELETON_FIELDS.角色, ...SKELETON_FIELDS.世界, ...Object.keys(dimensions), ...Object.keys(decl.variables.角色), '剧情标记', '档案切期'];
+  const support = [...SKELETON_FIELDS.角色, ...SKELETON_FIELDS.世界, ...Object.keys(dimensions), ...Object.keys(decl.variables.角色), ...Object.keys(decl.variables.世界), '剧情标记', '档案切期'];
   for (const [name, values] of pairs(decl.classification.事件结果)) {
     textList(values, '事件分类', name, '设定.格式', true);
     for (const value of list(values)) if (!support.includes(value)) add('设定.事件结果支撑', '事件分类', `${name}支撑字段“${value}”未声明`);

@@ -15,7 +15,7 @@ export class StatusError extends Error {
 
 const LEDGER_FILES = ['世界体系汇总.yaml', '人物总名单与分期方案.yaml', '全书年表与因果事件表.yaml',
   'if分岔与开局提案.yaml', '待作者拍板清单.md'];
-const STAGE_SKILLS = ['世界树·通读', '世界树·地基', '世界树·条目', '世界树·骨架', '世界树·档案', '世界树·填景', '世界树·打包'];
+const STAGE_SKILLS = ['世界树·通读', '世界树·地基', '世界树·条目', '世界树·骨架', '世界树·档案', '世界树·打包'];
 
 function baseNameOf(file, path) {
   if (typeof path.basename === 'function') return path.basename(file);

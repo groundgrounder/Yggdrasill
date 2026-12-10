@@ -7139,7 +7139,7 @@ ${end.comment}` : end.comment;
     if (has(decl.classification, "世界事件") && (!isText(decl.classification.世界事件) || !list(decl.classification.主类型).includes(decl.classification.世界事件)))
       add2("设定.格式", "事件分类", "世界事件须为主类型中的文本");
     if (has(decl.classification, "事件结果") && !isMap2(decl.classification.事件结果)) add2("设定.格式", "事件分类", "事件结果须为支撑字段映射");
-    const support = [...SKELETON_FIELDS.角色, ...SKELETON_FIELDS.世界, ...Object.keys(dimensions), ...Object.keys(decl.variables.角色), "剧情标记", "档案切期"];
+    const support = [...SKELETON_FIELDS.角色, ...SKELETON_FIELDS.世界, ...Object.keys(dimensions), ...Object.keys(decl.variables.角色), ...Object.keys(decl.variables.世界), "剧情标记", "档案切期"];
     for (const [name, values] of pairs2(decl.classification.事件结果)) {
       textList3(values, "事件分类", name, "设定.格式", true);
       for (const value of list(values)) if (!support.includes(value)) add2("设定.事件结果支撑", "事件分类", `${name}支撑字段“${value}”未声明`);
@@ -7873,30 +7873,10 @@ ${end.comment}` : end.comment;
         for (const item of value.属于) if (!ROLE_LIFE_STATES.includes(item)) add2("条件.引用", `字段“存亡”没有取值“${item}”`);
         return;
       }
-      const [root2, ...tail] = value.字段.split(".");
-      const schema4 = decl.variables?.角色?.[root2];
-      let current = schema4;
-      if (!schema4) {
-        add2("条件.角色状态字段", `字段“${value.字段}”不是有取值表的角色字段`);
-        return;
-      }
-      if (tail.length) {
-        if (isMap2(current?.映射) && tail.length === 1) {
-          const mapKey = tail[0];
-          if (!isText(mapKey) || !validReferenceKey(current.映射.键, mapKey, catalog)) add2("条件.引用", `角色状态映射键“${mapKey}”不存在`);
-          current = current.映射.值;
-        } else {
-          for (const key of tail) {
-            if (!isMap2(current?.子字段) || !has(current.子字段, key)) {
-              add2("条件.角色状态字段", `字段“${value.字段}”不是有取值表的角色字段`);
-              return;
-            }
-            current = current.子字段[key];
-          }
-        }
-      }
+      const current = roleField(value.字段, (key) => add2("条件.引用", `角色状态映射键“${key}”不存在`));
       const domain = current?.取值 ? resolveDomain(current.取值, decl) : [];
       if (!domain.length) add2("条件.角色状态字段", `字段“${value.字段}”不是有取值表的角色字段`);
+      if (!current) return;
       for (const item of value.属于) if (!domain.includes(item)) add2("条件.引用", `字段“${value.字段}”没有取值“${item}”`);
     }
     function checkValueSources(value, path, written) {
@@ -7909,11 +7889,21 @@ ${end.comment}` : end.comment;
     }
     function stateDomain(field) {
       if (field === "存亡") return ROLE_LIFE_STATES;
-      const [root2, ...tail] = String(field).split(".");
-      let current = decl.variables?.角色?.[root2];
-      if (tail.length && isMap2(current?.映射) && tail.length === 1) current = current.映射.值;
-      else for (const key of tail) current = current?.子字段?.[key];
+      const current = roleField(field);
       return current?.取值 ? resolveDomain(current.取值, decl) : [];
+    }
+    function roleField(field, invalidKey = null) {
+      const [root2, ...tail] = field.split(".");
+      let current = has(decl.variables?.角色, root2) ? decl.variables.角色[root2] : void 0;
+      for (const key of tail) {
+        if (isMap2(current?.映射)) {
+          if (invalidKey && !validReferenceKey(current.映射.键, key, catalog)) invalidKey(key);
+          current = current.映射.值;
+        } else {
+          current = has(current?.子字段, key) ? current.子字段[key] : void 0;
+        }
+      }
+      return current;
     }
     check(condition, position);
     return issues;
@@ -7935,8 +7925,7 @@ ${end.comment}` : end.comment;
     }[type] ?? [];
   }
   function validReferenceKey(schema4, key, catalog) {
-    if (schema4?.引用 === "角色组") return list(catalog.groups).some((group) => group.id === key);
-    if (schema4?.引用) return list(catalog.entries?.[schema4.引用]).some((entry) => entry.id === key);
+    if (schema4?.引用) return referenceExists(key, schema4.引用, catalog);
     return isText(key);
   }
 
@@ -9218,7 +9207,7 @@ ${end.comment}` : end.comment;
     if (Object.keys(content.触发时间).some((key) => !["最早", "最晚"].includes(key))) add2("事件.触发时间", file, "触发时间只能含最早与最晚");
     const calendar = decl.calendar ? createCalendar(decl.calendar) : null;
     const earliest = calendar?.time(content.触发时间.最早), latest = calendar?.time(content.触发时间.最晚);
-    if (!earliest || !latest || earliest[0] >= latest[1]) add2("事件.触发时间", file, "最早、最晚必须是合法且非空的时间窗口");
+    if (!earliest || !latest || earliest[0] > latest[0]) add2("事件.触发时间", file, "最早、最晚必须是合法且非空的时间窗口");
   }
   function combine(first, second) {
     if (first && second) return { all: [first, second] };
@@ -9231,15 +9220,8 @@ ${end.comment}` : end.comment;
   }
   function changedRoleIDs(changes, decl, catalog) {
     const groups = new Set(catalog.groups.map((group) => group.id));
-    const result = /* @__PURE__ */ new Set();
-    for (const change2 of list(changes)) {
-      const parts = typeof change2?.路径 === "string" ? change2.路径.split(".") : [];
-      if (parts[0] !== "角色") continue;
-      if (groups.has(parts[1]) || parts[1] === "玩家") result.add(parts[1]);
-      const schema4 = decl.variables?.角色?.[parts[2]];
-      if (schema4?.映射?.键?.引用 === "角色组" && groups.has(parts[3])) result.add(parts[3]);
-    }
-    return [...result];
+    const ids = list(changes).flatMap((change2) => changeRoleReferences(change2, decl));
+    return [...new Set(ids.filter((id) => groups.has(id) || id === "玩家"))];
   }
   function collectWrittenValues(catalog, decl) {
     const values = /* @__PURE__ */ new Map();
@@ -9354,7 +9336,7 @@ ${end.comment}` : end.comment;
         return !value?.分支ID || branchAvailable.get(id)?.has(value.分支ID);
       }
       if (type === "事件串状态") {
-        if (negative) return true;
+        if (negative || value?.状态 === "未开始") return true;
         const chain = list(catalog.chains).find((item) => item.id === value?.事件串ID);
         if (!chain) return true;
         const members = list(chain.内容?.事件);
@@ -9683,14 +9665,6 @@ ${end.comment}` : end.comment;
   function checkGraph(catalog, decl) {
     const analysis = analyzeEventTree(catalog, decl);
     const issues = [...analysis.issues];
-    for (const event of catalog.events) {
-      const file = event.文件;
-      for (const branch of list(event.内容?.分支)) {
-        const refs = conditionReferences(branch?.门槛).filter((ref) => !ref.排斥);
-        for (const ref of refs) if (has(event.内容, "触发时间")) {
-        }
-      }
-    }
     return { issues, analysis };
   }
 
@@ -11637,7 +11611,7 @@ ${end.comment}` : end.comment;
     for (const event of catalog.events) for (const end of ["最早", "最晚"]) {
       const year = calendar.year(event.内容.触发时间[end]);
       years.add(year);
-      years.add(year + 1);
+      if (calendar.format(year + 1) !== null) years.add(year + 1);
     }
     if (years.size) {
       const min = Math.min(...years);
@@ -11676,7 +11650,14 @@ ${end.comment}` : end.comment;
     const events = new Map(catalog.events.map((event) => [event.id, event]));
     const worldlines = list(catalog.worldlines);
     const worldlineIDs = worldlines.length ? worldlines.map((worldline) => worldline.id) : [null];
-    const empty = seal(protocol, { 开局时间: calendar.format(0) });
+    const baseline = calendar.format(Math.min(0, years[0] ?? 0));
+    let empty;
+    try {
+      empty = seal(protocol, { 开局时间: baseline });
+    } catch (error) {
+      if (!(error instanceof ProtocolError)) throw error;
+      add2("抽样.封卷失败", "错误", "历史", `基线 ${baseline}：${error.code}：${error.message}`);
+    }
     for (const group of catalog.groups) for (const version of group.版本清单) {
       const profiles = list(group.内容.档案).filter((profile) => !has(group.内容, "版本") || profile.适用版本.includes(version));
       const references = new Set(profiles.flatMap((profile) => conditionReferences(profile.生效条件).map((reference) => reference.事件ID)));
@@ -11686,6 +11667,7 @@ ${end.comment}` : end.comment;
         add2("抽样.组合过多", "提示", group.文件, `角色组“${group.id}”版本“${version}”有 ${count2} 种事件状态组合，超过 4096，跳过该版本`);
         continue;
       }
+      if (!empty) continue;
       for (const worldlineID of worldlineIDs) for (const year of years) {
         let reported = false;
         for (const records of combinations(selectedEvents)) {
@@ -11749,7 +11731,7 @@ ${end.comment}` : end.comment;
     for (const plan of catalog.openingPlans) {
       const selected = Object.keys(plan.内容.历史选择 ?? {}).map((id) => events.get(id));
       const year = selected.length ? Math.max(...selected.map((event) => calendar.year(event.内容.触发时间.最晚))) + 1 : years.at(-1);
-      const time = plan.内容.开局时间 ?? calendar.format(year);
+      const time = plan.内容.开局时间 ?? calendar.format(year) ?? calendar.format(year - 1) ?? baseline;
       try {
         seal(protocol, { 方案: plan.id, 开局时间: time });
       } catch (error) {
@@ -11759,6 +11741,7 @@ ${end.comment}` : end.comment;
     }
     for (const option of list(catalog.openingOptions?.内容?.选项)) {
       const event = events.get(option.事件ID), year = calendar.year(event.内容.触发时间.最晚) + 1;
+      if (calendar.format(year) === null) continue;
       for (const branchID of Object.keys(option.选项)) {
         if (!worldlines.length) {
           try {
@@ -16602,7 +16585,7 @@ ${value}
         }
       }
     }
-    const scenePresent = present.filter((id) => id !== "玩家");
+    const scenePresent = present.filter((id) => id !== "玩家" && id !== playerID(state));
     if (location || scene || scenePresent.length) {
       const params = {};
       if (location || scene) params.当前地点 = { 地标: location ?? state?.世界?.当前地点?.地标, 场景: scene };
@@ -16633,7 +16616,7 @@ ${value}
         throw new ContextError("上下文.读取失败", `无法读取运行参数：${error?.message ?? error}`);
       }
     }
-    const router = createRouter({ catalog, decl, protocol, settings, templates });
+    const router = createRouter({ catalog, decl, protocol, settings, templates, bookkeeping: options.bookkeeping === true });
     const messages = list(options.消息).filter((value) => typeof value === "string");
     let routed;
     try {
@@ -16728,7 +16711,7 @@ ${value}
     "if分岔与开局提案.yaml",
     "待作者拍板清单.md"
   ];
-  var STAGE_SKILLS = ["世界树·通读", "世界树·地基", "世界树·条目", "世界树·骨架", "世界树·档案", "世界树·填景", "世界树·打包"];
+  var STAGE_SKILLS = ["世界树·通读", "世界树·地基", "世界树·条目", "世界树·骨架", "世界树·档案", "世界树·打包"];
   function baseNameOf3(file, path) {
     if (typeof path.basename === "function") return path.basename(file);
     const trimmed = String(file).replace(/[\\/]+$/u, "");
@@ -18339,7 +18322,7 @@ ${hint}` : ""}`;
       const locationSet = new Set((catalog.entries?.地点 ?? []).map((entry) => entry.id));
       if (result?.地点?.地标) {
         const landmark = result.地点.地标, previous = state.世界.当前地点;
-        const scene = result.地点.场景 || (landmark === previous?.地标 ? previous?.场景 : "") || landmark;
+        const scene = result.地点.场景?.trim() || (landmark === previous?.地标 ? previous?.场景 : "") || landmark;
         commands.push({ 写场景: { 当前地点: { 地标: landmark, 场景: scene } } });
       } else if (typeof result?.地点?.场景 === "string") {
         const trimmedScene = result.地点.场景.trim();
@@ -19537,23 +19520,44 @@ ${bodyOut}`;
       worldlineEventIndex
     };
   }
+  function worldlineAllowsEvent(worldline, event, branchId = null) {
+    const possible = (condition) => !condition || evaluateCondition(condition, (type, value, negative) => {
+      if (type !== "世界线") return null;
+      return value?.世界线ID === worldline.id !== negative;
+    }) !== false;
+    const content = event.内容;
+    const branches = list(content?.分支);
+    return !list(content?.核心参与者).some((id) => worldline.内容?.角色组?.[id]?.启用 === false) && possible(content?.门槛) && (!branches.length || branches.some((branch) => (!branchId || branch?.分支ID === branchId) && possible(branch?.门槛)));
+  }
   function buildWorldlineEventIndex(catalog) {
-    const map2 = /* @__PURE__ */ new Map();
-    for (const wl of catalog.worldlines ?? []) {
-      for (const evId of list(wl.内容?.事件)) {
-        if (!map2.has(evId)) map2.set(evId, /* @__PURE__ */ new Set());
-        map2.get(evId).add(wl.id);
-      }
+    const index = /* @__PURE__ */ new Map();
+    const worldlines = list(catalog.worldlines);
+    for (const event of list(catalog.events)) {
+      const allowed = worldlines.filter((worldline) => worldlineAllowsEvent(worldline, event));
+      if (allowed.length < worldlines.length) index.set(event.id, new Set(allowed.map((worldline) => worldline.id)));
     }
-    for (const ev of catalog.events ?? []) {
-      const wlTag = ev.内容?.世界线;
-      if (!wlTag) continue;
-      for (const id of normalizeStringList(wlTag)) {
-        if (!map2.has(ev.id)) map2.set(ev.id, /* @__PURE__ */ new Set());
-        map2.get(ev.id).add(id);
+    return index;
+  }
+  function sanitizeNovelEventContext(context, state, blockedEventIds, povGroupId) {
+    if (!isMap2(context.事件)) return;
+    delete context.事件.候选;
+    delete context.事件.待登记;
+    delete context.事件.待初始化;
+    if (Array.isArray(context.事件.已确认经历)) {
+      const history = context.事件.已确认经历.filter((item) => !blockedEventIds.has(item?.事件ID));
+      if (povGroupId) {
+        for (const event of history) {
+          const povPositions = list(event.角色位置).filter((position) => position?.角色组ID === povGroupId);
+          if (povPositions.length) event.角色位置 = povPositions;
+          else delete event.角色位置;
+          if (!povPositions.length && !list(state?.事件?.[event.事件ID]?.实际参与者).includes(povGroupId))
+            delete event.隐秘信息;
+        }
       }
+      if (history.length) context.事件.已确认经历 = history;
+      else delete context.事件.已确认经历;
     }
-    return map2;
+    if (!Object.keys(context.事件).length) delete context.事件;
   }
   function resolveCalendarInterval(calendar, rawTime) {
     if (!calendar || !isText(rawTime)) return null;
@@ -19682,7 +19686,7 @@ ${bodyOut}`;
       const width = Number(decl.calendar?.年位数 ?? 4);
       resolvedTime = `${prefix}${String(1).padStart(width, "0")}年01月01日`;
     }
-    const validChoices = {};
+    const validChoices = /* @__PURE__ */ Object.create(null);
     const excludedByChoice = /* @__PURE__ */ new Set();
     const forcedBranches = [];
     for (const [evId, choice] of Object.entries(anchor.rawChoices ?? {})) {
@@ -19705,9 +19709,13 @@ ${bodyOut}`;
       玩家: { 模式: "自建", 档案: {} }
     };
     let state;
+    let effectiveChoices = validChoices;
     try {
       state = protocol.seal(sealPayload);
     } catch (err) {
+      effectiveChoices = {};
+      excludedByChoice.clear();
+      forcedBranches.length = 0;
       warnings.push(`锚点封卷回退：${err?.message ?? String(err)}`);
       state = protocol.seal({
         开局时间: resolvedTime,
@@ -19745,7 +19753,7 @@ ${bodyOut}`;
       const record = stateEvents[ev.id];
       const occurred = record?.状态 === 1;
       const evWls = worldlineEventIndex.get(ev.id);
-      const incompatibleWorldline = Boolean(resolvedWorldline && evWls && evWls.size > 0 && !evWls.has(resolvedWorldline));
+      const incompatibleWorldline = Boolean(resolvedWorldline && evWls && !evWls.has(resolvedWorldline));
       const earliest = ev.内容?.触发时间?.最早 ?? "";
       const latest = ev.内容?.触发时间?.最晚 ?? earliest;
       const earliestRange = resolveCalendarInterval(calendar, earliest);
@@ -19783,7 +19791,8 @@ ${bodyOut}`;
       primaryAnchorEvent,
       povGroup,
       povGroupId: povGroup ? povGroup.id : null,
-      validChoices,
+      validChoices: effectiveChoices,
+      effectiveChoices,
       excludedByChoice,
       occurredEvents,
       futureEvents,
@@ -19869,7 +19878,7 @@ ${bodyOut}`;
       chapterTail,
       String(options.instruction ?? "")
     ].filter((s) => isText(s));
-    const routed = route(router, routingState, queryPieces);
+    const routed = route(router, routingState, queryPieces.length ? [queryPieces.join("\n")] : []);
     const blockedEventIds = /* @__PURE__ */ new Set([
       ...futureEvents.map((item) => item.event.id),
       ...excludedBranchEvents.map((item) => item.event.id)
@@ -19878,26 +19887,7 @@ ${bodyOut}`;
     delete safeContext.协议;
     delete safeContext.回溯锚点;
     delete safeContext.回溯记忆;
-    if (isMap2(safeContext.事件)) {
-      delete safeContext.事件.候选;
-      delete safeContext.事件.待登记;
-      if (Array.isArray(safeContext.事件.历史)) {
-        safeContext.事件.历史 = safeContext.事件.历史.filter((item) => !blockedEventIds.has(item?.事件ID)).map((item) => {
-          if (!povGroupId) return item;
-          const evCopy = jsonClone(item);
-          const posList = Array.isArray(evCopy.角色位置) ? evCopy.角色位置 : [];
-          const povPos = posList.filter((p) => p?.角色组ID === povGroupId);
-          if (povPos.length) evCopy.角色位置 = povPos;
-          else delete evCopy.角色位置;
-          const evRecord = state?.事件?.[evCopy.事件ID];
-          const participants = list(evRecord?.实际参与者);
-          if (!participants.includes(povGroupId) && !povPos.length) delete evCopy.隐秘信息;
-          return evCopy;
-        });
-        if (!safeContext.事件.历史.length) delete safeContext.事件.历史;
-      }
-      if (!Object.keys(safeContext.事件).length) delete safeContext.事件;
-    }
+    sanitizeNovelEventContext(safeContext, state, blockedEventIds, povGroupId);
     const povFilteredRoles = [];
     if (povGroupId) {
       for (const key of ["在场角色", "被提及角色"]) {
@@ -20083,7 +20073,7 @@ ${chapterTail}`);
   }
   async function checkNovelConsistency(worldFiles, novelTree, targetChapterPathOrAll = null) {
     const compiled = await compileNovelWorldbook(worldFiles);
-    const { catalog, decl, calendar, eventMap, groupMap, locationMap, worldlineIds, worldlineEventIndex } = compiled;
+    const { catalog, decl, calendar, eventMap, groupMap, locationMap, worldlineIds } = compiled;
     const isAll = !targetChapterPathOrAll || targetChapterPathOrAll === "all";
     let targetChapters;
     if (isAll) {
@@ -20159,11 +20149,13 @@ ${chapterTail}`);
               entityId: evId
             });
           }
-          const evWls = worldlineEventIndex.get(evId);
-          if (baseWl && trimmed !== "未发生" && evWls && evWls.size > 0 && !evWls.has(baseWl)) {
+          const selectedWorldline = list(catalog.worldlines).find((worldline) => worldline.id === baseWl);
+          if (selectedWorldline && validBranchIds.includes(trimmed) && !worldlineAllowsEvent(selectedWorldline, ev, trimmed)) {
+            const allowed = list(catalog.worldlines).filter((worldline) => worldlineAllowsEvent(worldline, ev, trimmed));
+            const allowedNames = allowed.map((worldline) => worldline.id).join("、") || "无";
             push(branchFile, "branch_choices", "branch_choices.worldline_mismatch", "error", {
               title: `支线历史选择事件「${evId}」不属于基准世界线「${baseWl}」`,
-              evidence: `事件「${evId}」仅属于世界线：${[...evWls].join("、")}。`,
+              evidence: `事件「${evId}」的分支「${trimmed}」可用于世界线：${allowedNames}。`,
               suggestion: "将该事件设为「未发生」或切换支线基准世界线。",
               entityId: evId
             });
@@ -20862,7 +20854,7 @@ ${options.hint.trim()}`] : []
     if (!earliest || !latest || calendar && (!calendar.time(earliest) || !calendar.time(latest))) {
       throw new Error(`动态事件「${id}」的触发时间不合法：${JSON.stringify(item.触发时间 ?? fallbackTime)}`);
     }
-    if (calendar && calendar.time(earliest)[0] >= calendar.time(latest)[1]) {
+    if (calendar && calendar.time(earliest)[0] > calendar.time(latest)[0]) {
       throw new Error(`动态事件「${id}」的触发时间窗口为空`);
     }
     const changes = Array.isArray(item.变化) ? item.变化 : [];
@@ -21179,9 +21171,9 @@ ${nextFiles[basicPath]}
     }
     if (errors.length) return { ok: false, errors };
     const snap = resolveChapterSnapshot(compiled, anchor);
-    const { state, resolvedWorldline, resolvedTime, validChoices, warnings } = snap;
+    const { state, resolvedWorldline, resolvedTime, effectiveChoices, warnings } = snap;
     const roleplay = anchor.pov ?? null;
-    const presentForScene = anchor.present.filter((id) => id !== roleplay && state?.开局?.角色组?.[id]?.启用 !== false);
+    const presentForScene = anchor.present.filter((id) => id !== roleplay && state?.开局?.角色组?.[id]?.启用 !== false && isRoleAlive(state, id));
     const openingCommands = [];
     for (const id of presentForScene) {
       if (state?.角色?.[id]?.已初始化 !== true) {
@@ -21208,7 +21200,8 @@ ${nextFiles[basicPath]}
     const sealOptions = {
       开局时间: resolvedTime,
       ...resolvedWorldline ? { 世界线: resolvedWorldline } : {},
-      ...Object.keys(validChoices).length > 0 ? { 历史选择: validChoices } : {},
+      ...Object.keys(effectiveChoices).length > 0 ? { 历史选择: effectiveChoices } : {},
+      ...roleplay && state.开局.角色组[roleplay]?.启用 !== true ? { 角色组: { [roleplay]: { 启用: true } } } : {},
       玩家: roleplay ? { 模式: "扮演", 扮演角色组: roleplay } : { 模式: "自建", 档案: {} }
     };
     return {
@@ -21220,9 +21213,9 @@ ${nextFiles[basicPath]}
         time: resolvedTime,
         location: anchor.location,
         scene: anchor.scene || anchor.location || "",
-        present: anchor.present,
+        present: presentForScene,
         roleplay,
-        historyChoices: validChoices,
+        historyChoices: effectiveChoices,
         openingSummary,
         sealOptions,
         openingCommands
@@ -21230,10 +21223,18 @@ ${nextFiles[basicPath]}
       warnings
     };
   }
+  function stripPlayMetaTags(text3) {
+    return String(text3 ?? "").replace(/<命令>[\s\S]*?<\/命令>/giu, "").replace(/<\/?命令>/giu, "").replace(/<世界状态>[\s\S]*?<\/世界状态>/giu, "").replace(/<think>[\s\S]*?<\/think>/giu, "").replace(/<!--[\s\S]*?-->/gu, "").trim();
+  }
+  function optionalPlayFloor(value, fallback = null) {
+    if (value == null || value === "") return fallback;
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : fallback;
+  }
 
   // core/novel-export.mjs
   function escapeXml(text3) {
-    return String(text3 ?? "").replace(/&/gu, "&amp;").replace(/</gu, "&lt;").replace(/>/gu, "&gt;").replace(/"/gu, "&quot;").replace(/'/gu, "&#39;");
+    return String(text3 ?? "").replace(/[^\u0009\u000a\u000d\u0020-\ud7ff\ue000-\ufffd\u{10000}-\u{10ffff}]/gu, "").replace(/&/gu, "&amp;").replace(/</gu, "&lt;").replace(/>/gu, "&gt;").replace(/"/gu, "&quot;").replace(/'/gu, "&#39;");
   }
   function cleanChapterForExport(chapter) {
     if (chapter.isMultiScene && chapter.scenes.length > 0) {
@@ -21448,6 +21449,7 @@ ${nextFiles[basicPath]}
     return out.join("\n");
   }
   function buildEpubDocumentEntries(model, { bookId = "urn:yggdrasill:novel", modifiedIso = "2026-01-01T00:00:00Z" } = {}) {
+    if (!model.flatChapters.length) throw new Error("没有可导出的章节，无法生成 EPUB");
     const lang = escapeXml(model.meta.language || "zh-CN");
     const title = escapeXml(model.meta.title);
     const author = escapeXml(model.meta.author || "佚名");
@@ -21595,7 +21597,7 @@ ${nextFiles[basicPath]}
   var WORLDBOOK_ROOT2 = "/项目/世界书";
   var DANGEROUS_KEYS = /* @__PURE__ */ new Set(["__proto__", "constructor", "prototype"]);
   var MAX_LITERAL_DEPTH = 64;
-  var NON_YGG_HINT = "该文件不是世界树打包角色卡；如需将普通酒馆卡或世界书迁移为世界树，请使用 `世界树·迁移`（`skills/ygg-migrate/`）";
+  var NON_YGG_HINT = "该文件不是世界树打包角色卡；如需将普通酒馆卡或世界书迁移为世界树，请使用 `世界树·迁移`";
   var UnpackError = class extends Error {
     constructor(code, message) {
       super(message);
@@ -22235,109 +22237,151 @@ ${nextFiles[basicPath]}
   var DANGEROUS_PATTERNS = [
     { pattern: /https?:\/\//i, reason: "禁止包含外链 URL（http:// 或 https://）" },
     { pattern: /@import\b/i, reason: "禁止使用 @import 规则" },
-    { pattern: /<\/style/i, reason: "禁止包含 </style 标签片段" },
     { pattern: /javascript\s*:/i, reason: "禁止包含 javascript: 协议" },
     { pattern: /expression\s*\(/i, reason: "禁止使用 expression()" },
     { pattern: /behavior\s*:/i, reason: "禁止使用 behavior: 属性" },
     { pattern: /-moz-binding\b/i, reason: "禁止使用 -moz-binding 属性" }
   ];
-  var BARE_GLOBAL_SELECTOR = /^(?:html|body|\*|:root|#chat|#sheld|#top-bar|\.mes)(?=$|[\s>+~.:[#])/i;
-  var YGG_SCOPE_PREFIX = /^(?:\.ygg-|\[data-ygg-theme)/;
+  var SCOPED_SELECTOR = /^(?:\.ygg-[\w-]+|\[data-ygg-theme(?=\s|[=~|^$*\]]))/u;
+  var GROUPING_RULE = /^@(?:media|supports|container|layer)\b/iu;
+  var STYLE_END = /<\/style/i;
+  var CSS_STRING = /"(?:\\(?:\r\n|[\s\S])|[^"\\\r\n\f])*"|'(?:\\(?:\r\n|[\s\S])|[^'\\\r\n\f])*'/uy;
+  var CSS_ESCAPE = /\\(?:([\da-f]{1,6})(?:\r\n|[\t\n\f\r ])?|(\r\n|[\s\S]|$))/giu;
+  var CSS_LEXEME = new RegExp(
+    [
+      /\/\*[\s\S]*?(?:\*\/|$)/u.source,
+      CSS_STRING.source,
+      /<!--|-->/u.source,
+      `(?<name>(?:[a-zA-Z0-9_-]|${CSS_ESCAPE.source})+)`,
+      /["']/u.source
+    ].join("|"),
+    "giu"
+  );
+  var CSS_URL_OPEN = /[\t\n\f\r ]*\([\t\n\f\r ]*/uy;
+  var CSS_RASTER_URL = /^(['"]?)data:image\/(?:png|jpe?g|gif|webp|avif);base64,[a-z0-9+/=]+\1[\t\n\f\r ]*$/i;
+  var CSS_TOKEN_DELIMITER = /[;\r\n\f{}]/u;
   function stripCssComments(css) {
-    return css.replace(/\/\*[\s\S]*?\*\//g, "");
-  }
-  function findBareGlobalSelectors(css) {
-    const clean2 = stripCssComments(css);
-    const bad = [];
-    function scan(source, start = 0, end = source.length) {
-      let i = start;
-      let preludeStart = start;
-      while (i < end) {
-        const ch = source[i];
-        if (ch === '"' || ch === "'") {
-          const q = ch;
-          i += 1;
-          while (i < end) {
-            if (source[i] === "\\") {
-              i += 2;
-              continue;
-            }
-            if (source[i] === q) {
-              i += 1;
-              break;
-            }
-            i += 1;
-          }
-          continue;
-        }
-        if (ch === ";") {
-          preludeStart = i + 1;
-          i += 1;
-          continue;
-        }
-        if (ch === "{") {
-          const prelude = source.slice(preludeStart, i).trim();
-          let depth = 1;
-          let j = i + 1;
-          while (j < end && depth > 0) {
-            const inner = source[j];
-            if (inner === '"' || inner === "'") {
-              const q = inner;
-              j += 1;
-              while (j < end) {
-                if (source[j] === "\\") {
-                  j += 2;
-                  continue;
-                }
-                if (source[j] === q) {
-                  j += 1;
-                  break;
-                }
-                j += 1;
-              }
-              continue;
-            }
-            if (inner === "{") depth += 1;
-            else if (inner === "}") depth -= 1;
-            j += 1;
-          }
-          const blockStart = i + 1;
-          const blockEnd = Math.max(blockStart, j - 1);
-          if (prelude.startsWith("@")) {
-            if (/^@(?:media|supports|container|layer)\b/i.test(prelude)) {
-              scan(source, blockStart, blockEnd);
-            }
-          } else if (prelude) {
-            const selectors = prelude.split(",").map((s) => s.trim()).filter(Boolean);
-            for (const sel of selectors) {
-              if (!YGG_SCOPE_PREFIX.test(sel) && BARE_GLOBAL_SELECTOR.test(sel)) {
-                bad.push(sel);
-              }
-            }
-          }
-          i = j;
-          preludeStart = j;
-          continue;
-        }
-        i += 1;
+    let withoutComments = "", selectorSource = "", end = 0;
+    let hasBadString = false;
+    let hasUnclosedComment = false;
+    let hasUnsafeUrl = false;
+    const lexemes = new RegExp(CSS_LEXEME);
+    let match;
+    while (match = lexemes.exec(css)) {
+      const preceding = css.slice(end, match.index);
+      withoutComments += preceding;
+      selectorSource += preceding;
+      end = lexemes.lastIndex;
+      const [lexeme] = match;
+      if (lexeme.startsWith("/*")) {
+        if (lexeme.length < 4 || !lexeme.endsWith("*/")) hasUnclosedComment = true;
+        withoutComments += " ";
+        selectorSource += " ";
+        continue;
       }
+      if (match.groups.name && normalizeCss(lexeme).toLowerCase() === "url") {
+        CSS_URL_OPEN.lastIndex = end;
+        if (CSS_URL_OPEN.test(css)) {
+          const start = CSS_URL_OPEN.lastIndex;
+          CSS_STRING.lastIndex = start;
+          const close = css.indexOf(")", CSS_STRING.test(css) ? CSS_STRING.lastIndex : start);
+          if (close < 0 || !CSS_RASTER_URL.test(css.slice(start, close))) hasUnsafeUrl = true;
+          end = close < 0 ? css.length : close + 1;
+          lexemes.lastIndex = end;
+          withoutComments += css.slice(match.index, end);
+          selectorSource += "url()";
+          continue;
+        }
+      }
+      const quoted = lexeme.startsWith('"') || lexeme.startsWith("'");
+      if (quoted && lexeme.length === 1) hasBadString = true;
+      withoutComments += lexeme;
+      selectorSource += quoted ? '""' : lexeme;
     }
-    scan(clean2);
-    return bad;
+    const rest = css.slice(end);
+    return {
+      withoutComments: withoutComments + rest,
+      selectorSource: selectorSource + rest,
+      hasBadString,
+      hasUnclosedComment,
+      hasUnsafeUrl
+    };
+  }
+  function normalizeCss(css) {
+    return css.replace(CSS_ESCAPE, (_, hex2, literal) => {
+      if (!hex2) return literal;
+      const point = Number.parseInt(hex2, 16);
+      return point && point <= 1114111 && !(point >= 55296 && point <= 57343) ? String.fromCodePoint(point) : "�";
+    });
+  }
+  function hasEscapedCssDelimiter(css) {
+    for (const [, hex2, literal] of css.matchAll(CSS_ESCAPE)) {
+      if (!hex2 && (!literal || /[\r\n\f]/u.test(literal))) return true;
+      const point = hex2 ? Number.parseInt(hex2, 16) : literal.codePointAt(0);
+      if (point <= 127 && /["'\\{}[\]();,\/*]/u.test(String.fromCodePoint(point))) return true;
+    }
+    return false;
+  }
+  function unsafeCssResource(css) {
+    return /(?:^|<!--|-->|[^\w-])(?:src|(?:-webkit-)?image-set|image)\s*\(/iu.test(css);
+  }
+  function findUnscopedSelectors(selectorSource) {
+    const source = normalizeCss(selectorSource);
+    const stack = [];
+    const invalid = [];
+    let prelude = "", nested = 0;
+    for (const ch of source) {
+      if ("([".includes(ch)) nested += 1;
+      if (")]".includes(ch)) nested = Math.max(0, nested - 1);
+      if (!nested && ch === "{") {
+        const rule = prelude.trim();
+        const grouping = GROUPING_RULE.test(rule);
+        if (stack.at(-1) === "declarations" || !grouping && !selectorsScoped(rule))
+          invalid.push(rule || "{");
+        stack.push(grouping ? "group" : "declarations");
+        prelude = "";
+      } else if (!nested && ch === "}") {
+        stack.pop();
+        prelude = "";
+      } else if (!nested && ch === ";") {
+        const rule = prelude.trim();
+        if (stack.at(-1) !== "declarations" && rule && !/^@layer\s+[\w.,\s-]+$/iu.test(rule))
+          invalid.push(rule);
+        prelude = "";
+      } else prelude += ch;
+    }
+    return invalid;
+  }
+  function selectorsScoped(rule) {
+    const selectors = rule.replace(/\([^()]*\)/gu, "()").replace(/\[[^\]]*\]/gu, (attr) => /^\[data-ygg-theme(?=\s|[=~|^$*\]])/u.test(attr) ? "[data-ygg-theme]" : "[]");
+    return selectors.split(",").every((selector) => SCOPED_SELECTOR.test(selector.trim()) && !/[+~|]/u.test(selector));
   }
   function validateThemeCss(css, { strict = true } = {}) {
-    const errors = [];
     if (typeof css !== "string") {
       return { ok: false, errors: ["主题样式须为字符串"] };
     }
+    return checkThemeCss(css, { strict });
+  }
+  function checkThemeCss(css, { strict, token = false }) {
+    const errors = [];
     if (utf8ByteLength(css) > MAX_THEME_CSS_BYTES) {
       errors.push(`主题 CSS 超过大小上限（最大 ${MAX_THEME_CSS_BYTES} 字节）`);
     }
+    const { withoutComments, selectorSource, hasBadString, hasUnclosedComment, hasUnsafeUrl } = stripCssComments(token ? css.trim() : css);
+    if (hasBadString) errors.push("样式含未闭合或未转义换行的字符串");
+    if (hasUnclosedComment) errors.push("样式含未闭合的注释");
+    if (hasEscapedCssDelimiter(withoutComments)) errors.push("样式含转义的结构分隔符");
+    const normalized = normalizeCss(withoutComments);
+    if (token && (CSS_TOKEN_DELIMITER.test(css) || CSS_TOKEN_DELIMITER.test(normalized))) {
+      errors.push("不得包含分号、换行或花括号");
+    }
+    if (STYLE_END.test(css) || STYLE_END.test(normalized)) errors.push("禁止包含 </style 标签片段");
+    if (hasUnsafeUrl || unsafeCssResource(normalized)) errors.push("样式 URL 仅允许内嵌 base64 光栅图像");
     for (const { pattern, reason } of DANGEROUS_PATTERNS) {
-      if (pattern.test(css)) errors.push(reason);
+      if (pattern.test(normalized)) errors.push(reason);
     }
     if (strict && css.trim()) {
-      const globals = findBareGlobalSelectors(css);
+      const globals = findUnscopedSelectors(selectorSource);
       if (globals.length) {
         errors.push(`禁止顶层裸全局选择器（请限定在 .ygg-panel / .ygg-floor / .ygg-prose-host 或 [data-ygg-theme] 内）：${globals.slice(0, 3).join("、")}`);
       }
@@ -22396,10 +22440,7 @@ ${nextFiles[basicPath]}
         if (typeof value !== "string" || !value.trim()) {
           throw new Error(`主题“${trimmedId}”的令牌“${key}”值须为非空文本`);
         }
-        if (/[{}]/.test(value)) {
-          throw new Error(`主题“${trimmedId}”的令牌“${key}”不得包含花括号`);
-        }
-        const check = validateThemeCss(value, { strict: false });
+        const check = checkThemeCss(value, { strict: false, token: true });
         if (!check.ok) {
           throw new Error(`主题“${trimmedId}”的令牌“${key}”不安全：${check.errors.join("；")}`);
         }
@@ -22481,6 +22522,11 @@ ${nextFiles[basicPath]}
       reject("repack.文件", "文件表须包含世界书文件");
     return entries;
   }
+  function assertBundleWorldbookHash(bundle) {
+    validateManifest(bundle.manifest, bundle.files);
+    if (digestWorldbookEntries(fileEntries(bundle.files)) !== bundle.manifest.世界书哈希)
+      reject("repack.卡", "原卡的世界书哈希校验失败");
+  }
   function staticJSON(value) {
     return JSON.stringify(value).replace(/<\/script/giu, (text3) => `<\\${text3.slice(1)}`).replace(/\u2028/gu, "\\u2028").replace(/\u2029/gu, "\\u2029");
   }
@@ -22508,9 +22554,17 @@ ${nextFiles[basicPath]}
       const planFile = `${root}/历史/开局方案/${overrides.默认方案}.yaml`;
       if (!has(bundle.files, planFile)) reject("repack.卡面", "默认方案不存在");
       const plan = parseYaml(bundle.files[planFile]);
-      for (const key of ["世界线", "开局时间", "角色组", "历史选择"])
+      for (const key of ["世界线", "开局时间", "角色组", "历史选择"]) {
         if (has(plan, key)) bundle.opening[key] = plan[key];
-      const greeting = bundle.planOpenings[overrides.默认方案]?.开场白;
+        else delete bundle.opening[key];
+      }
+      const spec = bundle.planOpenings[overrides.默认方案];
+      if (has(spec, "玩家")) bundle.opening.玩家 = structuredClone(spec.玩家);
+      else delete bundle.opening.玩家;
+      bundle.openingCommands = structuredClone(spec?.开场命令 ?? []);
+      bundle.openingOptionalPresent = [...spec?.可选在场 ?? []];
+      bundle.openingRequiredGroups = [...spec?.必需角色组 ?? []];
+      const greeting = spec?.开场白;
       if (isText(greeting)) bundle.openingGreeting = greeting;
     }
     if (has(overrides, "玩家")) bundle.opening.玩家 = overrides.玩家;
@@ -22541,13 +22595,11 @@ ${nextFiles[basicPath]}
       const { start, end, value: prevBundle } = locateBundleLiteralSpan(script.content);
       if (prevBundle.root !== root || !isMap2(prevBundle.files) || !isMap2(prevBundle.opening))
         reject("repack.卡", "角色卡缺少有效的世界书或默认开局");
-      validateManifest(prevBundle.manifest, prevBundle.files);
-      if (digestWorldbookEntries(fileEntries(prevBundle.files)) !== prevBundle.manifest.世界书哈希)
-        reject("repack.卡", "原卡的世界书哈希校验失败");
+      assertBundleWorldbookHash(prevBundle);
       if (has(prevBundle, "themes")) {
         if (!Array.isArray(prevBundle.themes)) reject("repack.卡", "外观主题须为列表");
         const existingIds = /* @__PURE__ */ new Set();
-        for (const theme of prevBundle.themes) validateThemeEntry(theme, { existingIds });
+        for (const theme of prevBundle.themes) existingIds.add(validateThemeEntry(theme, { existingIds }).id);
       }
       if (!isMap2(planOpenings) || opening !== void 0 && !isMap2(opening))
         reject("repack.卡面", "方案开场和默认开局须为映射");
@@ -22904,19 +22956,6 @@ ${nextFiles[basicPath]}
     const rendered = renderContext(context, options.tags);
     return JSON.stringify({ state, context, audit, rendered });
   }
-  async function previewContext(filesJson, optionsJson = "{}") {
-    const files = JSON.parse(filesJson);
-    const options = parseOptionalJson(optionsJson, {}) ?? {};
-    const mount = createVirtualMount(files, { includeFixedRoots: true });
-    const bundled = getBundledDefaults();
-    const result = await previewContextCore(WORLDBOOK_ROOT3, {
-      ...options,
-      fs: mount.fs,
-      path: mount.path,
-      templates: { ...bundled.templates, ...options.templates ?? {} }
-    });
-    return JSON.stringify(result);
-  }
   async function playInitSandbox(optionsJson = "{}") {
     const payload = parseOptionalJson(optionsJson, {}) ?? {};
     const bundled = getBundledDefaults();
@@ -23019,14 +23058,7 @@ ${nextFiles[basicPath]}
       description: firstTextField2(wl.内容, ["概述", "简介", "说明", "背景"]),
       active: activeWorldline === wl.id
     }));
-    const worldlineEventMap = /* @__PURE__ */ new Map();
-    for (const wl of catalog.worldlines ?? []) {
-      const listed = Array.isArray(wl.内容?.事件) ? wl.内容.事件 : [];
-      for (const evId of listed) {
-        if (!worldlineEventMap.has(evId)) worldlineEventMap.set(evId, []);
-        worldlineEventMap.get(evId).push(wl.id);
-      }
-    }
+    const worldlineEventMap = buildWorldlineEventIndex(catalog);
     const timeOrderOf = (text3) => {
       if (!calendar || typeof text3 !== "string" || !text3.trim()) return 0;
       try {
@@ -23058,8 +23090,7 @@ ${nextFiles[basicPath]}
           edges.push({ from: fromId, to: ev.id, kind: "precondition" });
         }
       }
-      const wlTag = content?.世界线 ? Array.isArray(content.世界线) ? content.世界线 : [content.世界线] : [];
-      const evWorldlines = [.../* @__PURE__ */ new Set([...worldlineEventMap.get(ev.id) ?? [], ...wlTag])];
+      const evWorldlines = [...worldlineEventMap.get(ev.id) ?? []];
       events.push({
         id: ev.id,
         title: content.事件标题 ?? ev.id,
@@ -23445,7 +23476,8 @@ ${nextFiles[basicPath]}
     try {
       const script = locateYggScript(card);
       const { value: bundle } = locateBundleLiteralSpan(script.content);
-      if (bundle && typeof bundle === "object" && bundle.files && typeof bundle.files === "object") {
+      if (bundle && typeof bundle === "object") {
+        assertBundleWorldbookHash(bundle);
         const files2 = {};
         for (const [fullPath, content] of Object.entries(bundle.files)) {
           if (typeof content !== "string") continue;
@@ -23487,7 +23519,7 @@ ${nextFiles[basicPath]}
         });
       }
     } catch (err) {
-      if (err?.code && err.code !== "unpack.非世界树卡") {
+      if (err?.code !== "unpack.非世界树卡") {
         throw err;
       }
     }
@@ -23501,7 +23533,9 @@ ${nextFiles[basicPath]}
     const overviewParts = [scenario, description, loreSummary].filter(Boolean);
     const overview = overviewParts.length ? overviewParts.join("\n\n") : `${title}的故事世界。`;
     const guidelineParts = [personality, sanitizeCardText(data.system_prompt ?? card.system_prompt)].filter(Boolean);
-    const roleId = makeSafeRoleId(title);
+    const singleLine = (text3) => text3.replace(/\s+/gu, " ").trim();
+    const roleTitle = singleLine(title);
+    const roleId = makeSafeRoleId(roleTitle);
     const bundled = getBundledDefaults();
     const spec = {
       标题: title,
@@ -23511,9 +23545,9 @@ ${nextFiles[basicPath]}
       初始角色: [
         {
           id: roleId,
-          显示名: title,
-          出身: description ? description.slice(0, 120) : "来自导入角色卡的主要人物。",
-          核心身份: [title]
+          显示名: roleTitle,
+          出身: singleLine(description).slice(0, 120).trimEnd() || "来自导入角色卡的主要人物。",
+          核心身份: [roleTitle]
         }
       ],
       初始场景: {
@@ -23654,13 +23688,20 @@ ${nextFiles[basicPath]}
       summary: result.summary
     });
   }
-  function setNestedPath(obj, dotPath, value) {
+  var RESERVED_OBJECT_KEYS = /* @__PURE__ */ new Set(["__proto__", "constructor", "prototype"]);
+  function writableStatePath(dotPath) {
     const parts = String(dotPath).split(".").filter(Boolean);
+    if (parts.some((key) => RESERVED_OBJECT_KEYS.has(key)))
+      throw new Error("状态路径含保留字段");
+    return parts;
+  }
+  function setNestedPath(obj, dotPath, value) {
+    const parts = writableStatePath(dotPath);
     if (!parts.length) return;
     let cur = obj;
     for (let i = 0; i < parts.length - 1; i++) {
       const key = parts[i];
-      if (!cur[key] || typeof cur[key] !== "object") cur[key] = {};
+      if (!Object.hasOwn(cur, key) || !cur[key] || typeof cur[key] !== "object") cur[key] = {};
       cur = cur[key];
     }
     cur[parts.at(-1)] = value;
@@ -23677,12 +23718,12 @@ ${nextFiles[basicPath]}
     return cur;
   }
   function deleteNestedPath(obj, dotPath) {
-    const parts = String(dotPath).split(".").filter(Boolean);
+    const parts = writableStatePath(dotPath);
     if (!parts.length) return;
     let cur = obj;
     for (let i = 0; i < parts.length - 1; i++) {
       const key = parts[i];
-      if (!cur || typeof cur !== "object") return;
+      if (!cur || typeof cur !== "object" || !Object.hasOwn(cur, key)) return;
       cur = cur[key];
     }
     if (cur && typeof cur === "object") {
@@ -23696,7 +23737,7 @@ ${nextFiles[basicPath]}
     const item = payload.item ?? {};
     const edits = payload.edits ?? {};
     const mount = createVirtualMount(files, { includeFixedRoots: true });
-    const { decl } = await compileWorldbook(WORLDBOOK_ROOT3, { fs: mount.fs, path: mount.path });
+    const { catalog, decl } = await compileWorldbook(WORLDBOOK_ROOT3, { fs: mount.fs, path: mount.path });
     const formatFile = (relPath, obj) => {
       const inner = relPath.startsWith("世界书/") ? relPath.slice("世界书/".length) : relPath;
       const kind = detectKind(inner, decl.libraries);
@@ -23729,7 +23770,7 @@ ${nextFiles[basicPath]}
         files[basicFile] = formatFile(basicFile, basicObj);
       }
     } else if (item.kind === "location" || item.kind === "faction" || item.kind === "equipment") {
-      const targetFile = (Array.isArray(item.filePaths) ? item.filePaths : []).find((p) => Boolean(files[p]));
+      const targetFile = (Array.isArray(item.filePaths) ? item.filePaths : []).find((p) => Object.hasOwn(files, p) && Boolean(files[p]));
       if (!targetFile) {
         throw new Error(`未找到待轻改的目标文件（${item.entityId}）`);
       }
@@ -23743,15 +23784,23 @@ ${nextFiles[basicPath]}
       }
       if (edits.fields && typeof edits.fields === "object") {
         for (const [k, v] of Object.entries(edits.fields)) {
+          if (RESERVED_OBJECT_KEYS.has(k)) {
+            return JSON.stringify({ ok: false, errors: ["轻改字段含保留字段"] });
+          }
           if (k.endsWith("ID")) continue;
           obj[k] = v;
         }
       }
       files[targetFile] = formatFile(targetFile, obj);
     } else if (item.kind === "event") {
-      const ev = state?.事件?.[item.entityId];
+      const eventId = item.entityId;
+      if (typeof eventId !== "string" || RESERVED_OBJECT_KEYS.has(eventId)) {
+        return JSON.stringify({ ok: false, errors: ["轻改事件 ID 无效或使用了保留字段"] });
+      }
+      const events = state.事件;
+      const ev = events && Object.hasOwn(events, eventId) ? events[eventId] : void 0;
       if (ev && typeof ev === "object") {
-        if (typeof edits.title === "string" && edits.title.trim()) {
+        if (catalog.events.some((event) => event.id === eventId) && ev.状态 === 1 && typeof edits.title === "string" && edits.title.trim()) {
           ev.显示标题 = edits.title.trim();
         }
         if (typeof edits.summary === "string" && edits.summary.trim()) {
@@ -23767,7 +23816,9 @@ ${nextFiles[basicPath]}
         setNestedPath(state, item.statePath, raw !== "" && Number.isFinite(asNum) && /^-?\d+(\.\d+)?$/u.test(raw) ? asNum : raw);
       }
     }
-    const verifyMount = createVirtualMount(files, { includeFixedRoots: true });
+    return validateGrowthResult(files, state);
+  }
+  async function validateGrowthResult(files, state, verifyMount = createVirtualMount(files, { includeFixedRoots: true })) {
     const checked = await checkWorldbookCore(WORLDBOOK_ROOT3, {
       fs: verifyMount.fs,
       path: verifyMount.path,
@@ -23778,6 +23829,12 @@ ${nextFiles[basicPath]}
         ok: false,
         errors: checked.errors.map((e) => `${e.文件} [${e.规则}] ${e.说明}`)
       });
+    }
+    try {
+      const { catalog, decl } = await compileWorldbook(WORLDBOOK_ROOT3, verifyMount);
+      createProtocol({ catalog, decl }).createReadView(state);
+    } catch (error) {
+      return JSON.stringify({ ok: false, errors: [error.message] });
     }
     return JSON.stringify({ ok: true, files, state });
   }
@@ -23803,6 +23860,7 @@ ${nextFiles[basicPath]}
       if (state?.开局?.角色组) delete state.开局.角色组[roleId];
       if (state?.角色) delete state.角色[roleId];
       if (state?.事件 && typeof state.事件 === "object") {
+        delete state.事件[`${DEBUT_PREFIX}${roleId}`];
         for (const ev of Object.values(state.事件)) {
           if (Array.isArray(ev?.实际参与者)) {
             ev.实际参与者 = ev.实际参与者.filter((id) => id !== roleId);
@@ -23813,6 +23871,7 @@ ${nextFiles[basicPath]}
         for (const hook of state.动态伏笔) {
           if (Array.isArray(hook?.相关角色)) {
             hook.相关角色 = hook.相关角色.filter((id) => id !== roleId);
+            if (!hook.相关角色.length) delete hook.相关角色;
           }
         }
       }
@@ -23846,19 +23905,38 @@ ${nextFiles[basicPath]}
         setNestedPath(state, item.statePath, structuredClone(prevVal));
       }
     }
+    const referenceTypes = { role: "角色组", equipment: "装备", faction: "势力" };
+    const referenceType = Object.hasOwn(referenceTypes, item.kind) ? referenceTypes[item.kind] : void 0;
     const verifyMount = createVirtualMount(files, { includeFixedRoots: true });
-    const checked = await checkWorldbookCore(WORLDBOOK_ROOT3, {
-      fs: verifyMount.fs,
-      path: verifyMount.path,
-      sampling: false
-    });
-    if (checked.errors.length > 0) {
-      return JSON.stringify({
-        ok: false,
-        errors: checked.errors.map((e) => `${e.文件} [${e.规则}] ${e.说明}`)
-      });
+    if (referenceType) {
+      const { decl } = await compileWorldbook(WORLDBOOK_ROOT3, verifyMount);
+      const id = item.entityId;
+      for (const role of Object.values(state.角色 ?? {})) {
+        if (item.kind === "equipment" && Object.hasOwn(role.装备 ?? {}, id)) delete role.装备[id];
+        discardGrowthReferences(role, { 子字段: decl.variables.角色 }, referenceType, id);
+      }
+      discardGrowthReferences(state.世界, { 子字段: decl.variables.世界 }, referenceType, id);
     }
-    return JSON.stringify({ ok: true, files, state });
+    return validateGrowthResult(files, state, verifyMount);
+  }
+  function discardGrowthReferences(value, schema4, type, id) {
+    if (schema4?.引用 === type) {
+      if (Array.isArray(value)) {
+        const next = value.filter((entry) => entry !== id);
+        return next.length ? next : void 0;
+      }
+      if (value === id) return void 0;
+    }
+    if (schema4?.集合 && Array.isArray(value))
+      return value.map((entry) => discardGrowthReferences(entry, schema4.集合, type, id)).filter((entry) => entry !== void 0);
+    if (value && typeof value === "object" && (schema4?.子字段 || schema4?.映射)) {
+      for (const [key, entry] of Object.entries(value)) {
+        const next = schema4.映射?.键?.引用 === type && key === id ? void 0 : discardGrowthReferences(entry, schema4.映射?.值 ?? schema4.子字段?.[key], type, id);
+        if (next === void 0) delete value[key];
+        else value[key] = next;
+      }
+    }
+    return value;
   }
   var PRIVATE_PROFILE_KEY_PATTERN2 = /(秘密|隐藏|隐秘|内心|底牌|弱点|阴谋|暗中|真实身份|深层动机|表现禁区)/u;
   function escapeRegexLiteral2(text3) {
@@ -23894,26 +23972,6 @@ ${nextFiles[basicPath]}
       return null;
     }
   }
-  function buildWorldlineEventIndex2(catalog) {
-    const map2 = /* @__PURE__ */ new Map();
-    for (const wl of catalog.worldlines ?? []) {
-      const listed = Array.isArray(wl.内容?.事件) ? wl.内容.事件 : [];
-      for (const evId of listed) {
-        if (!map2.has(evId)) map2.set(evId, /* @__PURE__ */ new Set());
-        map2.get(evId).add(wl.id);
-      }
-    }
-    for (const ev of catalog.events ?? []) {
-      const wlTag = ev.内容?.世界线;
-      if (!wlTag) continue;
-      const list2 = Array.isArray(wlTag) ? wlTag : [wlTag];
-      if (!map2.has(ev.id)) map2.set(ev.id, /* @__PURE__ */ new Set());
-      for (const id of list2) {
-        if (typeof id === "string" && id) map2.get(ev.id).add(id);
-      }
-    }
-    return map2;
-  }
   async function resolveNovelAnchorSnapshot(filesInput, anchorInput = {}) {
     const cleanFiles = stripNovelFiles(filesInput);
     const mount = createVirtualMount(cleanFiles, { includeFixedRoots: true });
@@ -23930,7 +23988,7 @@ ${nextFiles[basicPath]}
     const face = typeof faceRaw === "string" ? parseYaml(faceRaw) : null;
     const eventMap = new Map((catalog.events ?? []).map((ev) => [ev.id, ev]));
     const worldlineIds = new Set((catalog.worldlines ?? []).map((wl) => wl.id));
-    const worldlineEventIndex = buildWorldlineEventIndex2(catalog);
+    const worldlineEventIndex = buildWorldlineEventIndex(catalog);
     const requestedWl = typeof anchorInput?.worldlineId === "string" && anchorInput.worldlineId.trim() ? anchorInput.worldlineId.trim() : null;
     const anchorEventId = typeof anchorInput?.anchorEventId === "string" && anchorInput.anchorEventId.trim() ? anchorInput.anchorEventId.trim() : null;
     const anchorEvent = anchorEventId ? eventMap.get(anchorEventId) ?? null : null;
@@ -23991,6 +24049,8 @@ ${nextFiles[basicPath]}
     try {
       state = protocol.seal(sealPayload);
     } catch (err) {
+      excludedByChoice.clear();
+      forcedBranches.length = 0;
       warnings.push(`锚点封卷回退：${err?.message ?? String(err)}`);
       state = protocol.seal({
         开局时间: resolvedTime,
@@ -24028,7 +24088,7 @@ ${nextFiles[basicPath]}
       const occurred = record?.状态 === 1;
       const evWls = worldlineEventIndex.get(ev.id);
       const incompatibleWorldline = Boolean(
-        resolvedWorldline && evWls && evWls.size > 0 && !evWls.has(resolvedWorldline)
+        resolvedWorldline && evWls && !evWls.has(resolvedWorldline)
       );
       const earliest = ev.内容?.触发时间?.最早 ?? "";
       const latest = ev.内容?.触发时间?.最晚 ?? earliest;
@@ -24182,7 +24242,7 @@ ${nextFiles[basicPath]}
       String(draft.chapterTail ?? ""),
       String(draft.instruction ?? "")
     ].filter((s) => s.trim().length > 0);
-    const routed = route(router, routingState, queryPieces);
+    const routed = route(router, routingState, queryPieces.length ? [queryPieces.join("\n")] : []);
     const blockedEventIds = /* @__PURE__ */ new Set([
       ...futureEvents.map((item) => item.event.id),
       ...excludedBranchEvents.map((item) => item.event.id)
@@ -24191,15 +24251,7 @@ ${nextFiles[basicPath]}
     delete safeContext.协议;
     delete safeContext.回溯锚点;
     delete safeContext.回溯记忆;
-    if (safeContext.事件 && typeof safeContext.事件 === "object") {
-      delete safeContext.事件.候选;
-      delete safeContext.事件.待登记;
-      if (Array.isArray(safeContext.事件.历史)) {
-        safeContext.事件.历史 = safeContext.事件.历史.filter((item) => !blockedEventIds.has(item?.事件ID));
-        if (!safeContext.事件.历史.length) delete safeContext.事件.历史;
-      }
-      if (!Object.keys(safeContext.事件).length) delete safeContext.事件;
-    }
+    sanitizeNovelEventContext(safeContext, state, blockedEventIds, povGroupId);
     const sanitizeRoutedChars = (arr) => {
       if (!Array.isArray(arr)) return arr;
       return arr.map((ch) => {
@@ -24631,9 +24683,6 @@ ${draft.chapterTail.trim()}`);
       deepCheckSchema
     });
   }
-  function stripPlayMetaTags(text3) {
-    return String(text3 ?? "").replace(/<命令>[\s\S]*?<\/命令>/giu, "").replace(/<\/?命令>/giu, "").replace(/<世界状态>[\s\S]*?<\/世界状态>/giu, "").trim();
-  }
   async function buildPlayToNovelPrompt(filesJson, playSessionJson, optionsJson = "{}") {
     const files = JSON.parse(filesJson);
     const sessionData = parseOptionalJson(playSessionJson, {}) ?? {};
@@ -24660,8 +24709,8 @@ ${draft.chapterTail.trim()}`);
     }
     const minFloor = normalizedFloors[0].floor;
     const maxFloor = normalizedFloors[normalizedFloors.length - 1].floor;
-    const fromFloor = Number.isFinite(Number(options.fromFloor)) ? Number(options.fromFloor) : minFloor;
-    const toFloor = Number.isFinite(Number(options.toFloor)) ? Number(options.toFloor) : maxFloor;
+    const fromFloor = optionalPlayFloor(options.fromFloor, minFloor);
+    const toFloor = optionalPlayFloor(options.toFloor, maxFloor);
     const selectedFloors = normalizedFloors.filter((fl) => fl.floor >= fromFloor && fl.floor <= toFloor);
     if (selectedFloors.length === 0) {
       throw new Error(`楼层范围 ${fromFloor}–${toFloor} 内没有可用剧情记录`);
@@ -24702,7 +24751,7 @@ ${draft.chapterTail.trim()}`);
       bucket.push(fl);
     }
     flushBucket();
-    const targetSectionIndex = Number.isFinite(Number(options.targetSectionIndex)) ? Number(options.targetSectionIndex) : null;
+    const targetSectionIndex = optionalPlayFloor(options.targetSectionIndex);
     const activeSection = targetSectionIndex !== null && plan[targetSectionIndex] ? plan[targetSectionIndex] : {
       index: 0,
       title: plan[0].title,
@@ -25176,7 +25225,9 @@ ${overviewText}` : ""
       rolePackage: "主线",
       roleClass: "主角",
       worldlineIds: [],
-      libraries: {}
+      libraries: {},
+      availableEventIds: [],
+      decl: {}
     };
     if (!filesInput || typeof filesInput !== "object") return ctx;
     const normalized = normalizeProjectFilesMap(filesInput);
@@ -25193,6 +25244,22 @@ ${overviewText}` : ""
       } catch {
         return null;
       }
+    };
+    const usedEvents = /* @__PURE__ */ new Set();
+    for (const key of Object.keys(normalized)) {
+      if (/^世界书\/历史\/事件串\/[^/]+\.yaml$/u.test(key)) {
+        const members = tryParse(key)?.事件;
+        if (Array.isArray(members)) for (const id of members) usedEvents.add(id);
+      }
+    }
+    ctx.availableEventIds = Object.keys(normalized).flatMap((key) => {
+      const id = /^世界书\/历史\/事件\/([^/]+)\/事件\.txt$/u.exec(key)?.[1];
+      return id && !usedEvents.has(id) ? [id] : [];
+    }).sort(ideCodepointCompare);
+    ctx.decl = {
+      variables: tryParse("世界书/设定/本局变量.yaml"),
+      ladders: tryParse("世界书/设定/等级.yaml"),
+      ability: tryParse("世界书/设定/能力.yaml")
     };
     const cal = tryParse("世界书/设定/纪年.yaml");
     if (cal && typeof cal === "object") {
@@ -25301,11 +25368,23 @@ ${overviewText}` : ""
       files[primaryPath] = formatYamlText(stringifyYaml(obj), { kind: { 种类: "事件" } }).text;
     } else if (canonicalKind === "事件串") {
       const id = sanitizeEntityId(payload.id, "新事件串");
-      const eventIds = Array.isArray(payload.eventIds) ? payload.eventIds.filter(Boolean) : [];
+      const eventIds = [...new Set(Array.isArray(payload.eventIds) ? payload.eventIds.filter(isValidId) : [])];
+      if (!eventIds.length) {
+        if (ctx.availableEventIds.length) eventIds.push(ctx.availableEventIds[0]);
+        else {
+          const knownFiles = normalizeProjectFilesMap(payload.files ?? {});
+          const stem = `${id}·起始`;
+          let eventId = stem, number = 2;
+          while (Object.hasOwn(knownFiles, `世界书/历史/事件/${eventId}/事件.txt`)) eventId = `${stem}${number++}`;
+          const event = JSON.parse(await ideCreateEntityTemplate("事件", JSON.stringify({ id: eventId, files: payload.files })));
+          Object.assign(files, event.files);
+          eventIds.push(eventId);
+        }
+      }
       const obj = {
         概述: String(payload.summary ?? `围绕「${id}」先后相连的一组往事脉络。`),
         事件: eventIds,
-        结局: eventIds.length > 0 ? [{ 事件ID: eventIds[eventIds.length - 1] }] : []
+        结局: [{ 事件ID: eventIds.at(-1) }]
       };
       primaryPath = `世界书/历史/事件串/${id}.yaml`;
       files[primaryPath] = formatYamlText(stringifyYaml(obj), { kind: { 种类: "事件串" } }).text;
@@ -25428,6 +25507,7 @@ ${overviewText}` : ""
       const libSchema = ctx.libraries?.[library];
       const isHierarchical = libSchema?.分法 === "按上下级";
       const category = payload.category ? sanitizeEntityId(payload.category, "") : "";
+      const levels = Array.isArray(libSchema?.分级) ? libSchema.分级 : [];
       const idField = library === "装备" ? "装备ID" : `${library}ID`;
       const obj = {
         [idField]: id
@@ -25445,9 +25525,13 @@ ${overviewText}` : ""
         }
         for (const [fname, fschema] of Object.entries(fieldsSchema)) {
           if (!fschema || typeof fschema !== "object") continue;
-          const enumValues = Array.isArray(fschema.取值) ? fschema.取值 : Array.isArray(fschema.枚举) ? fschema.枚举 : null;
-          if (fname === "类型") {
-            obj[fname] = rootAllowedType ?? (enumValues && enumValues.length > 0 ? enumValues[0] : library === "地点" ? "区域" : "常规");
+          if (fschema.适用类型 && obj.类型 && !fschema.适用类型.includes(obj.类型)) continue;
+          const enumValues = resolveDomain(fschema.取值, ctx.decl);
+          if (levels.includes(fname)) {
+            obj[fname] = fname === levels[0] && enumValues.includes(category) ? category : enumValues[0];
+            if (!obj[fname]) throw new Error(`条目库「${library}」的分级字段「${fname}」没有可用取值`);
+          } else if (fname === "类型") {
+            obj[fname] = rootAllowedType ?? enumValues[0] ?? (library === "地点" ? "区域" : "常规");
           } else if (fname === "概况" || fname === "简介" || fname === "说明") {
             obj[fname] = `${id}风物清雅，往来人烟不绝。`;
           } else if (fschema.必填) {
@@ -25463,8 +25547,8 @@ ${overviewText}` : ""
       }
       if (isHierarchical) {
         primaryPath = `世界书/${library}/${id}/${id}.txt`;
-      } else if (category) {
-        primaryPath = `世界书/${library}/${category}/${id}.txt`;
+      } else if (levels.length) {
+        primaryPath = `世界书/${library}/${levels.map((field) => obj[field]).join("/")}/${id}.txt`;
       } else {
         primaryPath = `世界书/${library}/${id}.txt`;
       }
@@ -25535,7 +25619,7 @@ ${overviewText}` : ""
     }
     return comments.join("\n");
   }
-  function buildFormFieldDefs(kindName, obj, libraries2) {
+  function buildFormFieldDefs(kindName, obj, libraries2, decl) {
     const mk = (key, label, section, fieldType, extra = {}) => ({
       key,
       label,
@@ -25636,11 +25720,11 @@ ${overviewText}` : ""
         mk("事件ID", "事件 ID", "基础信息", "ref", { required: true, refType: "事件" }),
         mk("角色组ID", "角色组 ID", "基础信息", "ref", { required: true, refType: "角色组" }),
         mk("角色概要", "角色概要", "叙事内容", "multiline"),
-        mk("角色定位", "角色定位", "叙事内容", "text"),
+        mk("角色定位", "角色定位", "叙事内容", "stringList"),
         mk("适用分支", "适用分支", "叙事内容", "stringList"),
         mk("介入条件", "介入条件", "叙事内容", "multiline"),
         mk("角色知情", "角色知情", "叙事内容", "stringList"),
-        mk("主观记忆", "主观记忆", "叙事内容", "multiline"),
+        mk("主观记忆", "主观记忆", "叙事内容", "stringList"),
         mk("按分支", "按分支细化", "结构配置", "yaml"),
         mk("事件触发语料", "事件触发语料", "结构配置", "yaml")
       ];
@@ -25659,18 +25743,21 @@ ${overviewText}` : ""
     const keys = Object.keys(obj);
     const libSchema = kindName.startsWith("条目:") ? libraries2?.[kindName.slice(3)] : null;
     const knownSchemaFields = libSchema?.字段 && typeof libSchema.字段 === "object" ? libSchema.字段 : {};
-    return keys.map((k) => {
+    return [.../* @__PURE__ */ new Set([...keys, ...Object.keys(knownSchemaFields)])].map((k) => {
       const val = obj[k];
       const fschema = knownSchemaFields[k];
+      const domain = resolveDomain(fschema?.取值, decl);
       let fieldType = "text";
-      if (typeof val === "boolean") fieldType = "bool";
+      if (fschema?.列表 || ["文本列表", "短语列表"].includes(fschema?.形态)) fieldType = "stringList";
+      else if (domain.length) fieldType = "enum";
+      else if (typeof val === "boolean") fieldType = "bool";
       else if (typeof val === "number") fieldType = "number";
       else if (Array.isArray(val) && val.every((item) => typeof item === "string")) fieldType = "stringList";
       else if (val !== null && typeof val === "object") fieldType = "yaml";
       else if (typeof val === "string" && (val.includes("\n") || val.length > 60)) fieldType = "multiline";
-      else if (fschema?.枚举 && Array.isArray(fschema.枚举)) fieldType = "enum";
       return mk(k, k, "属性字段", fieldType, {
-        options: Array.isArray(fschema?.枚举) ? fschema.枚举 : null,
+        options: domain.length ? domain : null,
+        required: fschema?.必填 === true && (!fschema.适用类型 || fschema.适用类型.includes(obj.类型)),
         refType: typeof fschema?.引用 === "string" ? fschema.引用 : null
       });
     });
@@ -25740,7 +25827,7 @@ ${overviewText}` : ""
       });
     }
     const headerComment = extractLeadingComments(content);
-    const fields = buildFormFieldDefs(detected.kindName, parsed, libraries2);
+    const fields = buildFormFieldDefs(detected.kindName, parsed, libraries2, options.decl);
     const knownKeySet = new Set(fields.map((f) => f.key));
     const extraFields = {};
     for (const [k, v] of Object.entries(parsed)) {
@@ -25803,7 +25890,7 @@ ${overviewText}` : ""
       } else if (field.fieldType === "stringList" || field.fieldType === "refList") {
         if (Array.isArray(field.value)) {
           const cleaned = field.value.map((v) => String(v ?? "").trim()).filter(Boolean);
-          if (cleaned.length > 0 || field.required || field.present) {
+          if (cleaned.length > 0 || field.required) {
             out[key] = cleaned;
           }
         }
@@ -26010,6 +26097,8 @@ ${yamlText}`;
         }
       }
     }
+    const worldlineEventIndex = buildWorldlineEventIndex(catalog);
+    const listWorldlineIds = (catalog.worldlines ?? []).map((worldline) => worldline.id);
     const rawNodes = (catalog.events ?? []).map((ev) => {
       const content = ev.内容 ?? {};
       const earliest = typeof content.触发时间?.最早 === "string" ? content.触发时间.最早 : "";
@@ -26019,7 +26108,7 @@ ${yamlText}`;
         const interval = calendar.time(earliest);
         if (interval) sortKey = interval[0];
       }
-      const rawWls = Array.isArray(content.世界线) ? content.世界线.filter((w) => typeof w === "string" && w.trim()) : typeof content.世界线 === "string" && content.世界线.trim() ? [content.世界线.trim()] : [];
+      const rawWls = [...worldlineEventIndex.get(ev.id) ?? listWorldlineIds];
       const file = toProjectRelPath(ev.文件, mount.normalized);
       const line = findSymbolLine(mount.normalized[file] ?? "", "事件", ev.id);
       const branches = (Array.isArray(content.分支) ? content.分支 : []).map((br) => ({
@@ -26334,7 +26423,7 @@ ${yamlText}`;
       const versions = (Array.isArray(group.内容?.版本) ? group.内容.版本 : []).map((v) => ({
         id: String(v?.版本ID ?? ""),
         displayName: String(v?.显示名 ?? v?.版本ID ?? ""),
-        description: String(v?.说明 ?? ""),
+        description: String(v?.简介 ?? ""),
         defaultProfile: String(v?.默认档案 ?? "")
       }));
       const orderedRegIds = regs.map((r) => r?.档案ID).filter(Boolean);
@@ -26360,16 +26449,16 @@ ${yamlText}`;
           summary: summarizeValue(val),
           inheritedFrom: predecessorId && Object.prototype.hasOwnProperty.call(prevAbil, dim) ? predecessorId : pid
         }));
-        const basicFile = rawProf?.基本信息文件 ? toProjectRelPath(rawProf.基本信息文件, mount.normalized) : "";
-        const impFile = rawProf?.角色印象文件 ? toProjectRelPath(rawProf.角色印象文件, mount.normalized) : "";
+        const basicFile = rawProf?.原文?.基本信息 != null ? toProjectRelPath(`${rawProf.目录}/基本信息.txt`, mount.normalized) : "";
+        const impFile = rawProf?.原文?.角色印象 != null ? toProjectRelPath(`${rawProf.目录}/角色印象.txt`, mount.normalized) : "";
         const targetFile = impFile || basicFile || groupFile;
         const targetLine = targetFile === groupFile ? findSymbolLine(mount.normalized[groupFile] ?? "", "档案", `${group.id}:${pid}`) : 1;
         const imp = eff.角色印象 ?? {};
         return {
           profileId: pid,
           isDefault: reg.默认 === true,
-          versionId: typeof reg.版本ID === "string" ? reg.版本ID : "",
-          applicableCondition: formatConditionReadable(reg.适用条件),
+          versionId: Array.isArray(reg.适用版本) ? reg.适用版本.join("、") : "",
+          applicableCondition: formatConditionReadable(reg.生效条件),
           predecessorId: predecessorId ?? "",
           isOverride: Boolean(eff.分期覆写),
           basicInfoFile: basicFile,
@@ -26627,6 +26716,7 @@ ${yamlText}`;
       path: mount.path,
       templates,
       raw: true,
+      bookkeeping: options.bookkeeping === true,
       消息: messages
     };
     if (typeof options.worldline === "string" && options.worldline.trim()) {
@@ -26648,67 +26738,12 @@ ${yamlText}`;
       coreOptions.在场 = options.presentGroups.map(String).filter(Boolean);
     }
     const coreResult = await previewContextCore(WORLDBOOK_ROOT3, coreOptions);
-    const { catalog, decl } = await compileWorldbook(WORLDBOOK_ROOT3, {
-      fs: mount.fs,
-      path: mount.path
-    });
+    const { catalog } = await compileWorldbook(WORLDBOOK_ROOT3, mount);
     const eventMap = new Map((catalog.events ?? []).map((ev) => [ev.id, ev]));
     const groupMap = new Map((catalog.groups ?? []).map((g) => [g.id, g]));
-    let rendered = String(coreResult.正文 ?? "");
-    let sectionCharsMap = coreResult.汇总?.分块字符 ?? {};
-    let totalChars = Number(coreResult.汇总?.总字符 ?? [...rendered].length);
-    if (options.bookkeeping === true) {
-      const protocol = createProtocol({ catalog, decl });
-      const sealCfg = { 开局时间: coreResult.输入?.开局 };
-      if (coreResult.输入?.世界线) sealCfg.世界线 = coreResult.输入.世界线;
-      if (coreResult.输入?.方案) sealCfg.方案 = coreResult.输入.方案;
-      let state = protocol.seal(sealCfg);
-      const present = (coreResult.输入?.在场 ?? []).filter((id) => id !== "玩家");
-      if (coreResult.输入?.地点 || present.length > 0) {
-        const sceneParams = {};
-        if (coreResult.输入?.地点) {
-          sceneParams.当前地点 = {
-            地标: coreResult.输入.地点,
-            场景: coreResult.输入.场景 || coreResult.输入.地点
-          };
-        }
-        if (present.length > 0) {
-          for (const gid of present) {
-            const g = groupMap.get(gid);
-            if (g && g.内容?.初始化方式 !== "出场自动") {
-              try {
-                state = protocol.confirmInitialization(state, gid).state;
-              } catch {
-              }
-            }
-          }
-          sceneParams.在场 = Object.fromEntries(present.map((id) => [id, true]));
-        }
-        try {
-          state = protocol.writeScene(state, sceneParams).state;
-        } catch {
-        }
-      }
-      const settings = await readSettings(PROJECT_ROOT2, { fs: mount.fs, path: mount.path, decl });
-      const bkRouter = createRouter({
-        catalog,
-        decl,
-        protocol,
-        settings,
-        templates,
-        bookkeeping: true
-      });
-      const bkRouted = route(bkRouter, state, messages);
-      rendered = renderContext(bkRouted.context);
-      totalChars = [...rendered].length;
-      const nextMap = {};
-      for (const key of Object.keys(DEFAULT_TAGS)) {
-        if (Object.prototype.hasOwnProperty.call(bkRouted.context, key)) {
-          nextMap[key] = [...renderContext({ [key]: bkRouted.context[key] })].length;
-        }
-      }
-      sectionCharsMap = nextMap;
-    }
+    const rendered = String(coreResult.正文 ?? "");
+    const sectionCharsMap = coreResult.汇总?.分块字符 ?? {};
+    const totalChars = Number(coreResult.汇总?.总字符 ?? [...rendered].length);
     const sections = Object.entries(sectionCharsMap).map(([tag, chars2]) => {
       const n = Number(chars2) || 0;
       return {
@@ -26944,7 +26979,6 @@ ${yamlText}`;
     searchTextLines,
     checkWorldbook,
     compileAndRoute,
-    previewContext,
     playInitSandbox,
     playInitCard,
     playBuildContext,

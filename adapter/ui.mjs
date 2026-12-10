@@ -1,5 +1,6 @@
 // 页面上的画法：样式、本局面板的段落、每楼一行、设置表单。依赖酒馆页面的 jQuery（$）；数据见 view.mjs，逻辑在 runtime.mjs。
 // 颜色都取酒馆主题的变量，换主题时随之变化；全量兼容极简 DOM 桩（仅用白名单方法）。
+import {escapeHtml} from './records.mjs';
 import {isDynamicOpening} from './opening.mjs';
 import {TREE_CSS} from './tree-ui.mjs';
 import {CANONIZE_CSS} from './canonize-ui.mjs';
@@ -773,7 +774,7 @@ function foreshadowListNode(clues, {foreshadow = null, countTag = null} = {}) {
           busy = false;
           doneBtn.prop('disabled', false).text('完结');
           if (typeof globalThis.toastr?.error === 'function') {
-            globalThis.toastr.error(res?.说明 ?? '完结线索失败', '世界树：完结线索失败');
+            globalThis.toastr.error(escapeHtml(res?.说明 ?? '完结线索失败'), '世界树：完结线索失败');
           }
           return res;
         });
@@ -858,7 +859,7 @@ export function timeLoopBarNode(timeLoop) {
     event?.preventDefault?.();
     if (!current.canRollback) {
       if (typeof globalThis.toastr?.warning === 'function') {
-        globalThis.toastr.warning(current.disabledReason || '当前不可回溯', '世界树');
+        globalThis.toastr.warning(escapeHtml(current.disabledReason || '当前不可回溯'), '世界树');
       }
       return {ok: false, 说明: current.disabledReason || '当前不可回溯'};
     }
@@ -1327,8 +1328,8 @@ export function settingsNode({
       const models = await pull(settings);
       picker.empty().append($('<option>').val('').text(`选择模型（共 ${models.length} 个）`), models.map(id => $('<option>').val(id).text(id)))
         .val(models.includes(settings.模型) ? settings.模型 : '').show();
-      toastr.success(`共 ${models.length} 个模型`, '世界树：拉取模型');
-    } catch (error) { toastr.error(error.message, '世界树：拉取模型失败'); }
+      toastr.success(escapeHtml(`共 ${models.length} 个模型`), '世界树：拉取模型');
+    } catch (error) { toastr.error(escapeHtml(error.message), '世界树：拉取模型失败'); }
     finally { pullButton.prop('disabled', false).text('拉取模型'); }
   });
   const other = section('另设模型', true,
@@ -1601,7 +1602,7 @@ export function createStatusView({session, injectId, messages, chatId, recordOf,
   // 权限诊断自身可能运行在残缺宿主上：toast 缺失时保留控制台诊断，不把诊断变成新的异常。
   function toastError(body, title) {
     try {
-      if (typeof globalThis.toastr?.error === 'function') { globalThis.toastr.error(body, title); return; }
+      if (typeof globalThis.toastr?.error === 'function') { globalThis.toastr.error(escapeHtml(body), escapeHtml(title)); return; }
     } catch (error) { console.warn('世界树：toast 失败', error); }
     console.error(title + '：' + body);
   }
@@ -1727,7 +1728,7 @@ export function createStatusView({session, injectId, messages, chatId, recordOf,
     session.last = {error: session.integrity.说明, code: session.integrity.code, floor: session.integrity.楼号};
     uninjectPrompts([injectId]);
     renderFloors();
-    toastr.error(session.integrity.说明, '世界树：存档只读（' + session.integrity.code + '）');
+    toastr.error(escapeHtml(session.integrity.说明), escapeHtml(`世界树：存档只读（${session.integrity.code}）`));
     return false;
   }
 

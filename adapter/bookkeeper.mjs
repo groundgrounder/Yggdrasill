@@ -422,7 +422,7 @@ export function createBookkeeper({protocol, catalog, decl}) {
     // 若地标留空但提供了不同的具体场景且当前地标合法，自动沿用当前地标切换子场景。
     if (result?.地点?.地标) {
       const landmark = result.地点.地标, previous = state.世界.当前地点;
-      const scene = result.地点.场景 || (landmark === previous?.地标 ? previous?.场景 : '') || landmark;
+      const scene = result.地点.场景?.trim() || (landmark === previous?.地标 ? previous?.场景 : '') || landmark;
       commands.push({写场景: {当前地点: {地标: landmark, 场景: scene}}});
     } else if (typeof result?.地点?.场景 === 'string') {
       const trimmedScene = result.地点.场景.trim();

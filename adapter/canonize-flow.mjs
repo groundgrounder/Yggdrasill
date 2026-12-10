@@ -12,7 +12,7 @@ import {formatCalendar} from '../core/text.mjs';
 import {codepointCompare, has, isMap, isText, list, pairs} from '../core/utils.mjs';
 import {locateBundleLiteralSpan, locateYggScript} from './bundle-locator.mjs';
 import {createMemFs, memPath} from './memfs.mjs';
-import {sanitizeText} from './records.mjs';
+import {escapeHtml, sanitizeText} from './records.mjs';
 import {repackCardInMemory} from './repack.mjs';
 
 export const DRAFT_KEY_PREFIX = 'yggdrasill:canonize-draft';
@@ -527,6 +527,7 @@ export function createCanonizeFlow({
   keeperSettings,
   callKeeper,
   parseJson,
+  refresh = null,
   popup,
   dialogNode,
   toastr = globalThis.toastr,
@@ -557,23 +558,23 @@ export function createCanonizeFlow({
     }
   };
 
-  const draftKey = () => `${DRAFT_KEY_PREFIX}:${manifest?.卡ID ?? bundle?.manifest?.卡ID ?? 'card'}:${resolveChatId()}`;
+  const draftKey = (id = resolveChatId()) => `${DRAFT_KEY_PREFIX}:${manifest?.卡ID ?? bundle?.manifest?.卡ID ?? 'card'}:${id}`;
 
-  function loadDraft() {
-    const data = safeStorageGet(getStorage(), draftKey());
+  function loadDraft(id) {
+    const data = safeStorageGet(getStorage(), draftKey(id));
     if (!data || data.version !== 1) return null;
     return data;
   }
 
-  function saveDraft(patch) {
-    const existing = loadDraft() ?? {version: 1};
+  function saveDraft(patch, id) {
+    const existing = loadDraft(id) ?? {version: 1};
     const next = {
       ...existing,
       ...patch,
       version: 1,
       updatedAt: new Date().toISOString(),
     };
-    safeStorageSet(getStorage(), draftKey(), next);
+    safeStorageSet(getStorage(), draftKey(id), next);
     return next;
   }
 
@@ -884,6 +885,11 @@ export function createCanonizeFlow({
     if (busy) return {ok: false, code: '合流.进行中', message: '已有合流操作正在执行，请稍候。'};
     const avail = checkAvailable({requireModel: true});
     if (!avail.ok) return avail;
+    const originChatId = resolveChatId();
+    const checkOriginChat = () => {
+      if (resolveChatId() !== originChatId)
+        throw Object.assign(new Error('聊天已切换，已取消本次 AI 提炼。'), {code: '合流.聊天已切换'});
+    };
     busy = true;
     try {
       const normalized = normalizeChatMessages(getRawMessages());
@@ -910,7 +916,7 @@ export function createCanonizeFlow({
       let callsUsed = 0;
 
       // 暂存初始配置，防手机切屏中断。
-      saveDraft({mode: 'B', config: {...config, fromFloor, toFloor}, stage: 'extracting'});
+      saveDraft({mode: 'B', config: {...config, fromFloor, toFloor}, stage: 'extracting'}, originChatId);
 
       let dialogueText = chunks[0];
       if (chunks.length > 1) {
@@ -929,6 +935,7 @@ export function createCanonizeFlow({
             value: {type: 'object', properties: {摘要: {type: 'string'}}, required: ['摘要']},
           };
           const digestRaw = await callKeeper({prompts: digestPrompts, schema: digestSchema}, {...modelConfig, 应答格式: '提示词'});
+          checkOriginChat();
           callsUsed += 1;
           let digestText = String(digestRaw ?? '').trim();
           try {
@@ -970,6 +977,7 @@ export function createCanonizeFlow({
           callsUsed += 1;
           lastRawText = String(rawText ?? '');
         } catch (error) {
+          checkOriginChat();
           callsUsed += 1;
           compiled = {
             ok: false,
@@ -981,6 +989,7 @@ export function createCanonizeFlow({
           if (attempt >= limit) break;
           continue;
         }
+        checkOriginChat();
         try {
           proposal = normalizeProposalObject(parseJson(lastRawText));
         } catch (error) {
@@ -1006,6 +1015,7 @@ export function createCanonizeFlow({
             defaults: defaultsFromBundle(targetBundle),
           },
         });
+        checkOriginChat();
         if (compiled.ok) break;
       }
 
@@ -1025,7 +1035,7 @@ export function createCanonizeFlow({
         validationSummary,
         repairRounds: repairRound,
         stage: compiled?.ok ? 'ready' : 'failed',
-      });
+      }, originChatId);
       return {
         ok: Boolean(compiled?.ok),
         proposal: proposal ?? {},
@@ -1045,6 +1055,7 @@ export function createCanonizeFlow({
       return {ok: false, code: error?.code ?? '合流.提炼失败', message: sanitizeText(error?.message ?? 'AI 提炼失败')};
     } finally {
       busy = false;
+      refresh?.();
     }
   }
 
@@ -1220,7 +1231,7 @@ export function createCanonizeFlow({
     exportModeB,
     isBusy: () => busy,
     notify: (level, message, title = '世界树：合流导出') => {
-      try { toastr?.[level]?.(message, title); } catch {}
+      try { toastr?.[level]?.(escapeHtml(message), escapeHtml(title)); } catch {}
     },
   };
 

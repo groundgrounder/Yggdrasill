@@ -8,7 +8,7 @@ export function samplingYears(catalog, decl) {
   for (const event of catalog.events) for (const end of ['最早', '最晚']) {
     const year = calendar.year(event.内容.触发时间[end]);
     years.add(year);
-    years.add(year + 1);
+    if (calendar.format(year + 1) !== null) years.add(year + 1);
   }
   if (years.size) {
     const min = Math.min(...years);
@@ -43,7 +43,13 @@ export function checkSampling(catalog, decl) {
   const events = new Map(catalog.events.map(event => [event.id, event]));
   const worldlines = list(catalog.worldlines);
   const worldlineIDs = worldlines.length ? worldlines.map(worldline => worldline.id) : [null];
-  const empty = seal(protocol, {开局时间: calendar.format(0)});
+  const baseline = calendar.format(Math.min(0, years[0] ?? 0));
+  let empty;
+  try { empty = seal(protocol, {开局时间: baseline}); }
+  catch (error) {
+    if (!(error instanceof ProtocolError)) throw error;
+    add('抽样.封卷失败', '错误', '历史', `基线 ${baseline}：${error.code}：${error.message}`);
+  }
   for (const group of catalog.groups) for (const version of group.版本清单) {
     const profiles = list(group.内容.档案).filter(profile => !has(group.内容, '版本') || profile.适用版本.includes(version));
     const references = new Set(profiles.flatMap(profile => conditionReferences(profile.生效条件).map(reference => reference.事件ID)));
@@ -53,6 +59,7 @@ export function checkSampling(catalog, decl) {
       add('抽样.组合过多', '提示', group.文件, `角色组“${group.id}”版本“${version}”有 ${count} 种事件状态组合，超过 4096，跳过该版本`);
       continue;
     }
+    if (!empty) continue;
     for (const worldlineID of worldlineIDs) for (const year of years) {
       let reported = false;
       for (const records of combinations(selectedEvents)) {
@@ -100,7 +107,7 @@ export function checkSampling(catalog, decl) {
   for (const plan of catalog.openingPlans) {
     const selected = Object.keys(plan.内容.历史选择 ?? {}).map(id => events.get(id));
     const year = selected.length ? Math.max(...selected.map(event => calendar.year(event.内容.触发时间.最晚))) + 1 : years.at(-1);
-    const time = plan.内容.开局时间 ?? calendar.format(year);
+    const time = plan.内容.开局时间 ?? calendar.format(year) ?? calendar.format(year - 1) ?? baseline;
     try { seal(protocol, {方案: plan.id, 开局时间: time}); }
     catch (error) {
       if (!(error instanceof ProtocolError)) throw error;
@@ -109,6 +116,7 @@ export function checkSampling(catalog, decl) {
   }
   for (const option of list(catalog.openingOptions?.内容?.选项)) {
     const event = events.get(option.事件ID), year = calendar.year(event.内容.触发时间.最晚) + 1;
+    if (calendar.format(year) === null) continue;
     for (const branchID of Object.keys(option.选项)) {
       if (!worldlines.length) {
         try { seal(protocol, {开局时间: calendar.format(year), 历史选择: {[event.id]: branchID}}); }

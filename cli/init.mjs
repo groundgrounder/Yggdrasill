@@ -2,6 +2,7 @@ import * as defaultFs from 'node:fs/promises';
 import defaultPath from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {createCalendar} from '../core/calendar.mjs';
+import {stringifyYaml} from '../core/yaml.mjs';
 
 const USAGE = '用法：ygg init <项目目录> [--era-prefix <前缀>] [--year-digits <整数>] [--months <整数>] '
   + '[--days-per-month <整数>] [--force] [--json]';
@@ -71,10 +72,8 @@ async function scaffold(target, parsed, {fs, path, defaultsDir}) {
     if (error?.code !== 'ENOENT') throw new InitError('初始化.路径', `无法访问目标目录：${error?.message ?? error}`);
   }
 
-  const settingsDir = path.join(target, '世界书', '设定');
   const files = {
-    '世界书/设定/纪年.yaml': `前缀: ${parsed.纪年.前缀}\n年位数: ${parsed.纪年.年位数}\n`
-      + `月数: ${parsed.纪年.月数}\n每月天数: ${parsed.纪年.每月天数}\n`,
+    '世界书/设定/纪年.yaml': stringifyYaml(parsed.纪年),
     '世界书/设定/事件分类.yaml': await readDefault('事件分类.yaml', {fs, path, defaultsDir}),
     '世界书/设定/本局变量.yaml': await readDefault('本局变量.yaml', {fs, path, defaultsDir}),
     '世界书/设定/条目库.yaml': MINIMAL_LIBRARIES,

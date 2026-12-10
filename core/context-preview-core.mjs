@@ -110,7 +110,7 @@ export async function previewContextCore(root, options = {}) {
   }
 
   // 只在需要设置或变更 当前地点/在场 时写场景；自建模式玩家随当前地点自动在场，不写入 在场 映射。
-  const scenePresent = present.filter(id => id !== '玩家');
+  const scenePresent = present.filter(id => id !== '玩家' && id !== playerID(state));
   if (location || scene || scenePresent.length) {
     const params = {};
     if (location || scene) params.当前地点 = {地标: location ?? state?.世界?.当前地点?.地标, 场景: scene};
@@ -138,7 +138,7 @@ export async function previewContextCore(root, options = {}) {
     catch (error) { throw new ContextError('上下文.读取失败', `无法读取运行参数：${error?.message ?? error}`); }
   }
 
-  const router = createRouter({catalog, decl, protocol, settings, templates});
+  const router = createRouter({catalog, decl, protocol, settings, templates, bookkeeping: options.bookkeeping === true});
   const messages = list(options.消息).filter(value => typeof value === 'string');
   let routed;
   try { routed = route(router, state, messages); }
