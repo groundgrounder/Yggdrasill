@@ -5,7 +5,7 @@ use serde_json::{json, Value};
 use ygg_rust_core::{engine, package, storage, workspace};
 
 const EXPECTED_PROGRAM_FINGERPRINT: &str =
-    "e429981c0e152c4f07d66e99260f04bc05d73161baa85e028deea40271414b5a";
+    "17af913a480d75ecccb7d0079c64878a8dcc770f51ba629ed4c525a3879a15a5";
 
 fn repo_root() -> PathBuf {
     // client/rust -> repo root
