@@ -4,6 +4,7 @@ pub mod llm;
 pub mod novel;
 pub mod package;
 pub mod storage;
+pub mod sync;
 pub mod terminal;
 pub mod workspace;
 

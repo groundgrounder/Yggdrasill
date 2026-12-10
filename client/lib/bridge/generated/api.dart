@@ -898,3 +898,49 @@ Future<AgentRollbackResult> agentRollbackTurn({
   target: target,
   snapshotId: snapshotId,
 );
+
+Future<String> syncLoadConfig({required String appDataDir}) =>
+    RustLib.instance.api.crateApiSyncLoadConfig(appDataDir: appDataDir);
+
+Future<void> syncSaveConfig({
+  required String appDataDir,
+  required String configJson,
+}) => RustLib.instance.api.crateApiSyncSaveConfig(
+  appDataDir: appDataDir,
+  configJson: configJson,
+);
+
+Future<void> syncTestConnection({required String appDataDir}) =>
+    RustLib.instance.api.crateApiSyncTestConnection(appDataDir: appDataDir);
+
+Future<String> syncRun({required String appDataDir}) =>
+    RustLib.instance.api.crateApiSyncRun(appDataDir: appDataDir);
+
+Future<String> syncBackupWork({
+  required String appDataDir,
+  String? workId,
+  String? localRoot,
+}) => RustLib.instance.api.crateApiSyncBackupWork(
+  appDataDir: appDataDir,
+  workId: workId,
+  localRoot: localRoot,
+);
+
+Future<String> syncListBackups({required String appDataDir}) =>
+    RustLib.instance.api.crateApiSyncListBackups(appDataDir: appDataDir);
+
+Future<WorldMeta> syncRestoreBackup({
+  required String appDataDir,
+  required String name,
+}) => RustLib.instance.api.crateApiSyncRestoreBackup(
+  appDataDir: appDataDir,
+  name: name,
+);
+
+Future<WorldMeta> storageConvertLocalToManaged({
+  required String appDataDir,
+  required String rootPath,
+}) => RustLib.instance.api.crateApiStorageConvertLocalToManaged(
+  appDataDir: appDataDir,
+  rootPath: rootPath,
+);

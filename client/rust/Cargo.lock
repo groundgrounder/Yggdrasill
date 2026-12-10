@@ -2226,6 +2226,7 @@ dependencies = [
  "futures-util",
  "portable-pty",
  "reqwest",
+ "ring",
  "rquickjs",
  "serde",
  "serde_json",

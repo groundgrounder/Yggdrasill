@@ -14,6 +14,8 @@ import '../../utils/filename_utils.dart';
 import '../../widgets/desktop_title_bar.dart';
 import '../onboarding/onboarding_dialog.dart';
 import '../settings/settings_page.dart';
+import '../settings/webdav_controller.dart';
+import '../settings/webdav_controls.dart';
 import '../workbench/workbench_pane_tree.dart';
 import 'ide_shell_page.dart';
 
@@ -31,6 +33,7 @@ class IdeWelcomePage extends StatefulWidget {
     required this.themeMode,
     required this.onToggleTheme,
     this.initialWorlds,
+    this.onWorkspaceReady,
     this.showOnboardingOnReady = false,
     this.onOnboardingHandled,
   });
@@ -42,6 +45,7 @@ class IdeWelcomePage extends StatefulWidget {
   final ThemeMode themeMode;
   final VoidCallback onToggleTheme;
   final List<WorldMeta>? initialWorlds;
+  final Future<void> Function()? onWorkspaceReady;
   final bool showOnboardingOnReady;
   final VoidCallback? onOnboardingHandled;
 
@@ -72,6 +76,7 @@ class _IdeWelcomePageState extends State<IdeWelcomePage> {
   bool _loading = true;
   String? _error;
   bool _onboardingPresented = false;
+  int _cloudRevision = 0;
 
   @override
   void initState() {
@@ -79,10 +84,31 @@ class _IdeWelcomePageState extends State<IdeWelcomePage> {
     if (widget.initialWorlds != null) {
       _worlds = List<WorldMeta>.from(widget.initialWorlds!);
       _loading = false;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _workspaceReady();
+      });
     } else {
       _initWorkspace();
     }
     _maybeScheduleOnboarding();
+  }
+
+  void _workspaceReady() {
+    final ready = widget.onWorkspaceReady;
+    if (ready != null) unawaited(ready());
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final controller = WebDavScope.maybeOf(context);
+    final revision = controller?.worldRevision ?? 0;
+    if (revision != _cloudRevision) {
+      _cloudRevision = revision;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(_refreshSettingsAndWorlds());
+      });
+    }
   }
 
   @override
@@ -159,6 +185,7 @@ class _IdeWelcomePageState extends State<IdeWelcomePage> {
         _worlds = worlds;
         _loading = false;
       });
+      _workspaceReady();
     } catch (err) {
       if (!mounted) return;
       setState(() {
@@ -442,6 +469,25 @@ class _IdeWelcomePageState extends State<IdeWelcomePage> {
         .catchError((_) {});
   }
 
+  Future<void> _convertLocalWork(
+    RecentLocalProject project,
+    WebDavController cloud,
+  ) async {
+    final l10n = AppLocalizations.of(context)!;
+    try {
+      final world = await cloud.convert(project.rootPath);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(l10n.webdavConverted(world.title))),
+      );
+    } catch (err) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(webDavError(l10n, err))));
+    }
+  }
+
   Future<void> _openSettings() async {
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
@@ -485,6 +531,7 @@ class _IdeWelcomePageState extends State<IdeWelcomePage> {
             trailing: Row(
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[
+                const WebDavSyncButton(desktop: true),
                 YggChromeIconButton(
                   key: const Key('ide-welcome-theme-toggle'),
                   tooltip: isDark
@@ -622,6 +669,7 @@ class _IdeWelcomePageState extends State<IdeWelcomePage> {
   ) {
     final entries = _buildUnifiedEntries();
 
+    final cloud = WebDavScope.maybeOf(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
@@ -695,6 +743,16 @@ class _IdeWelcomePageState extends State<IdeWelcomePage> {
                     fileCountLabel: l10n.libraryRecentLocalFileCount(
                       project.fileCount,
                     ),
+                    onBackup: cloud == null
+                        ? null
+                        : () => backupToCloud(
+                            context,
+                            cloud,
+                            localRoot: project.rootPath,
+                          ),
+                    onConvert: cloud == null
+                        ? null
+                        : () => _convertLocalWork(project, cloud),
                     onOpen: () => _openLocalProjectInIde(project.rootPath),
                     onRemove: () => _removeRecentLocalProject(project),
                   ),
@@ -702,6 +760,9 @@ class _IdeWelcomePageState extends State<IdeWelcomePage> {
                     world: world,
                     onOpen: () => _openWorldInIde(world),
                     onExportPng: () => _exportWorld(world, asPng: true),
+                    onBackup: cloud == null
+                        ? null
+                        : () => backupToCloud(context, cloud, workId: world.id),
                     onExportZip: () => _exportWorld(world, asPng: false),
                     onDelete: () => _confirmDeleteWorld(world),
                   ),
@@ -730,12 +791,16 @@ class _LocalWorkRow extends StatelessWidget {
   const _LocalWorkRow({
     required this.project,
     required this.fileCountLabel,
+    this.onBackup,
+    this.onConvert,
     required this.onOpen,
     required this.onRemove,
   });
 
   final RecentLocalProject project;
   final String fileCountLabel;
+  final VoidCallback? onBackup;
+  final VoidCallback? onConvert;
   final VoidCallback onOpen;
   final VoidCallback onRemove;
 
@@ -811,11 +876,31 @@ class _LocalWorkRow extends StatelessWidget {
                 ),
               ),
               PopupMenuButton<String>(
+                key: const Key('ide-welcome-local-work-menu'),
                 tooltip: l10n.commonMore,
                 onSelected: (String value) {
-                  if (value == 'remove') onRemove();
+                  switch (value) {
+                    case 'backup':
+                      onBackup?.call();
+                    case 'convert':
+                      onConvert?.call();
+                    case 'remove':
+                      onRemove();
+                  }
                 },
                 itemBuilder: (BuildContext ctx) => <PopupMenuEntry<String>>[
+                  if (onBackup != null)
+                    PopupMenuItem<String>(
+                      value: 'backup',
+                      child: Text(l10n.webdavBackupAction),
+                    ),
+                  if (onConvert != null)
+                    PopupMenuItem<String>(
+                      value: 'convert',
+                      child: Text(l10n.webdavConvertAction),
+                    ),
+                  if (onBackup != null || onConvert != null)
+                    const PopupMenuDivider(),
                   PopupMenuItem<String>(
                     value: 'remove',
                     child: Text(
@@ -845,6 +930,7 @@ class _ManagedWorkRow extends StatelessWidget {
     required this.onExportPng,
     required this.onExportZip,
     required this.onDelete,
+    this.onBackup,
   });
 
   final WorldMeta world;
@@ -852,6 +938,7 @@ class _ManagedWorkRow extends StatelessWidget {
   final VoidCallback onExportPng;
   final VoidCallback onExportZip;
   final VoidCallback onDelete;
+  final VoidCallback? onBackup;
 
   @override
   Widget build(BuildContext context) {
@@ -941,6 +1028,9 @@ class _ManagedWorkRow extends StatelessWidget {
                 tooltip: l10n.commonMore,
                 onSelected: (String action) {
                   switch (action) {
+                    case 'backup':
+                      onBackup?.call();
+                      break;
                     case 'png':
                       onExportPng();
                       break;
@@ -961,6 +1051,11 @@ class _ManagedWorkRow extends StatelessWidget {
                     value: 'zip',
                     child: Text(l10n.libraryMenuExportZip),
                   ),
+                  if (onBackup != null)
+                    PopupMenuItem<String>(
+                      value: 'backup',
+                      child: Text(l10n.webdavBackupAction),
+                    ),
                   const PopupMenuDivider(),
                   PopupMenuItem<String>(
                     value: 'delete',

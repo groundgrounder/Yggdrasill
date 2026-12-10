@@ -164,7 +164,11 @@ pub struct SaveSlotSummary {
 }
 
 pub fn now_iso_utc() -> String {
-    let secs = SystemTime::now()
+    iso_utc(SystemTime::now())
+}
+
+pub(crate) fn iso_utc(time: SystemTime) -> String {
+    let secs = time
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_secs() as i64;
@@ -196,6 +200,20 @@ pub fn generate_id(prefix: &str) -> String {
         .as_millis();
     let seq = NEXT_ID_SEQ.fetch_add(1, Ordering::Relaxed);
     format!("{prefix}-{ms:x}-{seq:04x}")
+}
+
+pub(crate) fn generate_world_id() -> Result<String, String> {
+    use ring::rand::{SecureRandom, SystemRandom};
+    use std::fmt::Write;
+    let mut random = [0; 16];
+    SystemRandom::new()
+        .fill(&mut random)
+        .map_err(|_| "sync_randomness_failed")?;
+    let mut id = String::from("world-");
+    for byte in random {
+        let _ = write!(id, "{byte:02x}");
+    }
+    Ok(id)
 }
 
 pub fn validate_safe_id(id: &str) -> Result<(), String> {
@@ -538,13 +556,17 @@ pub fn write_save_data(wdir: &Path, save: &SaveData) -> Result<(), String> {
     fs::create_dir_all(&saves_dir).map_err(|e| format!("创建存档目录失败：{e}"))?;
     let json_text =
         serde_json::to_string_pretty(save).map_err(|e| format!("序列化存档失败：{e}"))?;
-    fs::write(
-        saves_dir.join(format!("{}.json", save.save_id)),
-        format!("{json_text}\n"),
-    )
-    .map_err(|e| format!("写入存档文件失败：{e}"))?;
+    let root = wdir.canonicalize().map_err(|e| e.to_string())?;
+    crate::workspace::atomic_write_contained(
+        &root,
+        &format!("saves/{}.json", save.save_id),
+        format!("{json_text}\n").as_bytes(),
+    )?;
+    write_save_chat_mirror(&root, save)
+}
 
-    // 同步镜像 chat.jsonl（第 1 行放头元信息，后续每行一条聊天消息）
+pub(crate) fn write_save_chat_mirror(root: &Path, save: &SaveData) -> Result<(), String> {
+    validate_safe_id(&save.save_id)?;
     let mut jsonl_lines = Vec::with_capacity(save.chat_lines.len() + 1);
     let user_name = resolve_player_user_name(&save.state);
     let header = json!({
@@ -557,12 +579,11 @@ pub fn write_save_data(wdir: &Path, save: &SaveData) -> Result<(), String> {
     for line in &save.chat_lines {
         jsonl_lines.push(line.to_string());
     }
-    fs::write(
-        saves_dir.join(format!("{}.chat.jsonl", save.save_id)),
-        format!("{}\n", jsonl_lines.join("\n")),
+    crate::workspace::atomic_write_contained(
+        root,
+        &format!("saves/{}.chat.jsonl", save.save_id),
+        format!("{}\n", jsonl_lines.join("\n")).as_bytes(),
     )
-    .map_err(|e| format!("写入聊天镜像失败：{e}"))?;
-    Ok(())
 }
 
 pub fn read_save_data(wdir: &Path, save_id: &str) -> Result<SaveData, String> {
@@ -796,7 +817,7 @@ pub fn create_sandbox_world(
     }
 
     let now = now_iso_utc();
-    let world_id = generate_id("world");
+    let world_id = generate_world_id()?;
     let save_id = "main".to_string();
 
     let payload = json!({
@@ -1829,4 +1850,39 @@ pub fn inspect_world_graph(app_data_dir: &str, world_id: &str) -> Result<String,
         "currentFloor": meta.current_floor,
     });
     engine::inspect_world_graph(files_json, state_json, options.to_string())
+}
+
+pub fn convert_local_to_managed_world(
+    app_data_dir: &str,
+    root_path: &str,
+) -> Result<WorldMeta, String> {
+    let (_, entries) = crate::workspace::local_sync_snapshot(app_data_dir, root_path)?;
+    let zip = package::snapshot_zip(entries)?;
+    import_sync_snapshot(app_data_dir, &zip, "converted_local")
+}
+
+pub(crate) fn import_sync_snapshot(
+    app_data_dir: &str,
+    bytes: &[u8],
+    source: &str,
+) -> Result<WorldMeta, String> {
+    let root = Path::new(app_data_dir);
+    fs::create_dir_all(worlds_root(app_data_dir)).map_err(|e| e.to_string())?;
+    let temporary = root.join(format!(".{}", generate_id("world-import")));
+    fs::create_dir(&temporary).map_err(|e| e.to_string())?;
+    let result = (|| {
+        let temp_dir = temporary.to_str().ok_or("sync_local_path_invalid")?;
+        let world_id = generate_world_id()?;
+        let meta = package::import_world_zip_bytes(temp_dir, bytes, Some(source), Some(&world_id))?;
+        let staged = world_dir(temp_dir, &world_id)?;
+        for slot in list_saves(temp_dir, &world_id)? {
+            let save = read_save_data(&staged, &slot.save_id)?;
+            write_save_chat_mirror(&staged, &save)?;
+        }
+        let dest = world_dir(app_data_dir, &world_id)?;
+        fs::rename(staged, dest).map_err(|e| e.to_string())?;
+        Ok(meta)
+    })();
+    let _ = fs::remove_dir_all(&temporary);
+    result
 }

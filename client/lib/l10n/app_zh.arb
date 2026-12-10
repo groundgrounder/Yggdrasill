@@ -186,7 +186,7 @@
   "settingsFieldBaseUrl": "API Base URL",
   "settingsFieldBaseUrlHint": "https://api.openai.com/v1",
   "settingsFieldApiKey": "API Key",
-  "settingsFieldApiKeyHint": "仅保存在本机设置文件中，不写入日志",
+  "settingsFieldApiKeyHint": "启用云端同步后，密钥会随设置加密同步。",
   "settingsFieldModel": "模型名称",
   "settingsFieldModelHint": "例如：gpt-4o, deepseek-chat, gemini-2.5-pro",
   "settingsModelsRefreshTooltip": "刷新可用模型列表",
@@ -1547,5 +1547,117 @@
   "playIdentityCustomUnnamed": "自建角色",
   "playOpeningPromptTitle": "尚未选定扮演身份",
   "playOpeningPromptBody": "选择一位世界书角色扮演，或新建自建角色重新开局。",
-  "playOpeningPromptAction": "选择身份"
+  "playOpeningPromptAction": "选择身份",
+  "webdavTitle": "云端同步",
+  "webdavEndpoint": "WebDAV 地址",
+  "webdavUsername": "用户名",
+  "webdavPassword": "密码",
+  "webdavPassphrase": "同步口令",
+  "webdavShowSecret": "显示输入内容",
+  "webdavHideSecret": "隐藏输入内容",
+  "webdavStartup": "启动时自动同步",
+  "webdavEncryptWorks": "加密作品内容",
+  "webdavEncryptDesc": "设置和密钥始终加密。开启后，作品正文、世界书和存档也会加密。",
+  "webdavPassphraseDesc": "在每台设备使用同一口令，才能读取加密内容。",
+  "webdavTest": "测试连接",
+  "webdavConnected": "连接成功",
+  "webdavSyncNow": "立即同步",
+  "webdavRunning": "正在同步…",
+  "webdavBackups": "云端备份",
+  "webdavBackupAction": "备份到云端",
+  "webdavConvertAction": "转为同步作品",
+  "webdavBackupsEmpty": "还没有云端备份",
+  "webdavBackupsDesc": "备份为 ZIP 文件。恢复时会创建一部新作品。",
+  "webdavBackupConfirmDesc": "云端将保存一份可直接打开的 ZIP 文件，其中包含作品文件和存档。",
+  "webdavRestoreAction": "恢复",
+  "webdavLoadingBackups": "正在读取云端备份…",
+  "webdavRestoring": "正在恢复…",
+  "webdavNotSynced": "尚未同步",
+  "webdavConflictDetails": "冲突明细",
+  "webdavConfigReadFailed": "无法读取云端同步设置",
+  "webdavConfigSaveFailed": "无法保存云端同步设置",
+  "webdavNeedEndpoint": "请先填写 WebDAV 地址",
+  "webdavBadEndpoint": "请输入有效的 WebDAV 地址",
+  "webdavNeedPassphrase": "请先填写同步口令",
+  "webdavAuthenticationFailed": "同步口令不匹配，或云端加密文件已损坏。",
+  "webdavNetworkFailed": "无法连接 WebDAV，请检查地址和网络。",
+  "webdavRemoteBusy": "云端正在同步，请稍后重试。",
+  "webdavLocalBusy": "设备正在同步",
+  "webdavLocalChanged": "设备上的内容已更新，请重新同步。",
+  "webdavInvalidData": "云端文件无法校验，请检查备份或同步文件。",
+  "webdavOperationFailed": "操作未完成，请重试",
+  "webdavMergedConflict": "已合并冲突项",
+  "@webdavObjects": {
+    "placeholders": {
+      "works": {
+        "type": "int"
+      },
+      "uploaded": {
+        "type": "int"
+      },
+      "downloaded": {
+        "type": "int"
+      },
+      "deleted": {
+        "type": "int"
+      }
+    }
+  },
+  "webdavObjects": "已同步 {works} 部作品。上传 {uploaded} 项，下载 {downloaded} 项，删除 {deleted} 项。",
+  "@webdavConflictCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "webdavConflictCount": "发现 {count} 项冲突",
+  "@webdavLastRun": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "webdavLastRun": "最近同步 {time}",
+  "@webdavHttpError": {
+    "placeholders": {
+      "code": {
+        "type": "String"
+      }
+    }
+  },
+  "webdavHttpError": "WebDAV 返回状态码 {code}",
+  "@webdavBackupCreated": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "webdavBackupCreated": "已备份「{name}」",
+  "@webdavRestored": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "webdavRestored": "已恢复为「{title}」",
+  "@webdavConverted": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "webdavConverted": "已转为同步作品「{title}」",
+  "@webdavBackupSize": {
+    "placeholders": {
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "webdavBackupSize": "{size} KB"
 }

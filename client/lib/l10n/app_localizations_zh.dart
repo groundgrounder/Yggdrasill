@@ -294,7 +294,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get settingsFieldApiKey => 'API Key';
 
   @override
-  String get settingsFieldApiKeyHint => '仅保存在本机设置文件中，不写入日志';
+  String get settingsFieldApiKeyHint => '启用云端同步后，密钥会随设置加密同步。';
 
   @override
   String get settingsFieldModel => '模型名称';
@@ -2723,4 +2723,161 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get playOpeningPromptAction => '选择身份';
+
+  @override
+  String get webdavTitle => '云端同步';
+
+  @override
+  String get webdavEndpoint => 'WebDAV 地址';
+
+  @override
+  String get webdavUsername => '用户名';
+
+  @override
+  String get webdavPassword => '密码';
+
+  @override
+  String get webdavPassphrase => '同步口令';
+
+  @override
+  String get webdavShowSecret => '显示输入内容';
+
+  @override
+  String get webdavHideSecret => '隐藏输入内容';
+
+  @override
+  String get webdavStartup => '启动时自动同步';
+
+  @override
+  String get webdavEncryptWorks => '加密作品内容';
+
+  @override
+  String get webdavEncryptDesc => '设置和密钥始终加密。开启后，作品正文、世界书和存档也会加密。';
+
+  @override
+  String get webdavPassphraseDesc => '在每台设备使用同一口令，才能读取加密内容。';
+
+  @override
+  String get webdavTest => '测试连接';
+
+  @override
+  String get webdavConnected => '连接成功';
+
+  @override
+  String get webdavSyncNow => '立即同步';
+
+  @override
+  String get webdavRunning => '正在同步…';
+
+  @override
+  String get webdavBackups => '云端备份';
+
+  @override
+  String get webdavBackupAction => '备份到云端';
+
+  @override
+  String get webdavConvertAction => '转为同步作品';
+
+  @override
+  String get webdavBackupsEmpty => '还没有云端备份';
+
+  @override
+  String get webdavBackupsDesc => '备份为 ZIP 文件。恢复时会创建一部新作品。';
+
+  @override
+  String get webdavBackupConfirmDesc => '云端将保存一份可直接打开的 ZIP 文件，其中包含作品文件和存档。';
+
+  @override
+  String get webdavRestoreAction => '恢复';
+
+  @override
+  String get webdavLoadingBackups => '正在读取云端备份…';
+
+  @override
+  String get webdavRestoring => '正在恢复…';
+
+  @override
+  String get webdavNotSynced => '尚未同步';
+
+  @override
+  String get webdavConflictDetails => '冲突明细';
+
+  @override
+  String get webdavConfigReadFailed => '无法读取云端同步设置';
+
+  @override
+  String get webdavConfigSaveFailed => '无法保存云端同步设置';
+
+  @override
+  String get webdavNeedEndpoint => '请先填写 WebDAV 地址';
+
+  @override
+  String get webdavBadEndpoint => '请输入有效的 WebDAV 地址';
+
+  @override
+  String get webdavNeedPassphrase => '请先填写同步口令';
+
+  @override
+  String get webdavAuthenticationFailed => '同步口令不匹配，或云端加密文件已损坏。';
+
+  @override
+  String get webdavNetworkFailed => '无法连接 WebDAV，请检查地址和网络。';
+
+  @override
+  String get webdavRemoteBusy => '云端正在同步，请稍后重试。';
+
+  @override
+  String get webdavLocalBusy => '设备正在同步';
+
+  @override
+  String get webdavLocalChanged => '设备上的内容已更新，请重新同步。';
+
+  @override
+  String get webdavInvalidData => '云端文件无法校验，请检查备份或同步文件。';
+
+  @override
+  String get webdavOperationFailed => '操作未完成，请重试';
+
+  @override
+  String get webdavMergedConflict => '已合并冲突项';
+
+  @override
+  String webdavObjects(int works, int uploaded, int downloaded, int deleted) {
+    return '已同步 $works 部作品。上传 $uploaded 项，下载 $downloaded 项，删除 $deleted 项。';
+  }
+
+  @override
+  String webdavConflictCount(int count) {
+    return '发现 $count 项冲突';
+  }
+
+  @override
+  String webdavLastRun(String time) {
+    return '最近同步 $time';
+  }
+
+  @override
+  String webdavHttpError(String code) {
+    return 'WebDAV 返回状态码 $code';
+  }
+
+  @override
+  String webdavBackupCreated(String name) {
+    return '已备份「$name」';
+  }
+
+  @override
+  String webdavRestored(String title) {
+    return '已恢复为「$title」';
+  }
+
+  @override
+  String webdavConverted(String title) {
+    return '已转为同步作品「$title」';
+  }
+
+  @override
+  String webdavBackupSize(String size) {
+    return '$size KB';
+  }
 }

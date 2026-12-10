@@ -1,0 +1,939 @@
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs,
+    io::ErrorKind,
+    path::Path,
+};
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::{
+    package,
+    storage::{self, AppSettings, SaveData, WorldMeta},
+    workspace::{self, atomic_write_contained, resolve_contained_target, sha256_bytes_hex},
+};
+
+use super::{
+    config::{self, WebDavConfig},
+    crypto,
+    webdav::WebDav,
+};
+
+type Manifest = BTreeMap<String, FileEntry>;
+type Index = BTreeMap<String, WorkEntry>;
+type Hashes = BTreeMap<String, String>;
+type Files = BTreeMap<String, Vec<u8>>;
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct FileEntry {
+    plain_sha256: String,
+    encrypted: bool,
+    updated_at: String,
+    deleted: bool,
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct WorkEntry {
+    title: String,
+    updated_at: String,
+    deleted: bool,
+}
+
+#[derive(Serialize, Deserialize)]
+struct SettingsDoc {
+    updated_at: String,
+    plain_sha256: String,
+    envelope: crypto::Envelope,
+}
+
+#[derive(Default, Serialize, Deserialize)]
+struct Baseline {
+    scope: String,
+    works: BTreeMap<String, Hashes>,
+    settings_fields: Option<Hashes>,
+    works_encryption: Option<bool>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct SyncConflict {
+    pub work_id: Option<String>,
+    pub path: String,
+    pub copy_path: Option<String>,
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+pub struct SyncRunReport {
+    pub uploaded: u32,
+    pub downloaded: u32,
+    pub deleted: u32,
+    pub conflicts: Vec<SyncConflict>,
+    pub settings_synced: bool,
+    pub synced_works: u32,
+    pub completed_at: String,
+    pub summary: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Action {
+    Equal,
+    Upload,
+    Download,
+    Conflict,
+}
+
+fn compare(local: Option<&str>, base: Option<&str>, remote: Option<&str>) -> Action {
+    if local == remote {
+        Action::Equal
+    } else if local == base || local.is_none() && remote != base {
+        Action::Download
+    } else if remote == base || remote.is_none() {
+        Action::Upload
+    } else {
+        Action::Conflict
+    }
+}
+
+pub(super) async fn sync_all(
+    app_data_dir: &str,
+    dav: &mut WebDav,
+    config: &WebDavConfig,
+) -> Result<SyncRunReport, String> {
+    let scope = sha256_bytes_hex(
+        format!(
+            "{}\n{}",
+            config.endpoint_url.trim().trim_end_matches('/'),
+            config.username
+        )
+        .as_bytes(),
+    );
+    let mut state = config::read_state::<Baseline>(app_data_dir)?
+        .filter(|baseline| baseline.scope == scope)
+        .unwrap_or_else(|| Baseline {
+            scope,
+            ..Baseline::default()
+        });
+
+    let mut report = SyncRunReport::default();
+    let fields = sync_settings(
+        app_data_dir,
+        dav,
+        config,
+        state.settings_fields.as_ref(),
+        &mut report,
+    )
+    .await?;
+    state.settings_fields = Some(fields);
+    config::write_state(app_data_dir, &state)?;
+
+    let root = storage::worlds_root(app_data_dir);
+    fs::create_dir_all(&root).map_err(|e| e.to_string())?;
+    let root = root.canonicalize().map_err(|e| e.to_string())?;
+    let mut index = dav
+        .get_json::<Index>("index.json")
+        .await?
+        .unwrap_or_default();
+    let local_worlds = storage::list_worlds(app_data_dir)?;
+    let ids: BTreeSet<_> = local_worlds
+        .into_iter()
+        .map(|meta| meta.id)
+        .chain(index.keys().cloned())
+        .chain(state.works.keys().cloned())
+        .collect();
+
+    for id in ids {
+        validate_work_id(&id)?;
+        let dir = resolve_contained_target(&root, &id)?;
+        let index_entry = index.get(&id).cloned();
+        let mut work = WorkSync {
+            dav,
+            config,
+            id: &id,
+            dir: &dir,
+            report: &mut report,
+            index_entry,
+            encryption_change: match state.works_encryption {
+                Some(previous) if previous != config.encrypt_works => Some(config.encrypt_works),
+                None if config.encrypt_works => Some(true),
+                _ => None,
+            },
+        };
+        let (entry, hashes) = work.run(&mut index, state.works.get(&id)).await?;
+        if let Some(entry) = entry {
+            if index.get(&id) != Some(&entry) {
+                index.insert(id.clone(), entry);
+                dav.put_json("index.json", &index).await?;
+            }
+        }
+        if hashes.is_empty() {
+            state.works.remove(&id);
+        } else {
+            state.works.insert(id, hashes);
+        }
+        config::write_state(app_data_dir, &state)?;
+    }
+
+    state.works_encryption = Some(config.encrypt_works);
+    config::write_state(app_data_dir, &state)?;
+    report.completed_at = storage::now_iso_utc();
+    report.summary = if report.conflicts.is_empty() {
+        "completed"
+    } else {
+        "conflicts_preserved"
+    }
+    .into();
+    Ok(report)
+}
+
+fn validate_work_id(id: &str) -> Result<(), String> {
+    storage::validate_safe_id(id)?;
+    if id.starts_with('.') || storage::is_local_world_id(id) {
+        return Err("sync_remote_work_invalid".into());
+    }
+    Ok(())
+}
+
+fn supported_path(path: &str) -> bool {
+    if path.split('/').any(|name| {
+        name.starts_with('.')
+            || name.ends_with(['~', ' '])
+            || name.ends_with(".tmp")
+            || name.chars().any(char::is_control)
+    }) {
+        return false;
+    }
+    match path {
+        "meta.json" | "cover.png" | "origin_card.json" => true,
+        _ => {
+            if let Some(file) = path.strip_prefix("files/") {
+                return workspace::ensure_managed_rel_path(file, false).is_ok();
+            }
+            path.strip_prefix("saves/")
+                .and_then(|p| p.strip_suffix(".json"))
+                .is_some_and(|id| storage::validate_safe_id(id).is_ok())
+        }
+    }
+}
+
+fn validate_path(path: &str) -> Result<(), String> {
+    if path.contains('\\') || !supported_path(path) {
+        return Err("sync_remote_path_invalid".into());
+    }
+    Ok(())
+}
+
+fn local_files(dir: &Path) -> Result<Files, String> {
+    let mut files = Files::new();
+    for folder in ["files", "saves"] {
+        let folder_path = dir.join(folder);
+        if fs::symlink_metadata(&folder_path).is_ok_and(|meta| meta.is_symlink()) {
+            return Err("sync_local_path_invalid".into());
+        }
+        for (rel, bytes) in package::read_all_files_raw(&folder_path)? {
+            let path = format!("{folder}/{rel}");
+            if supported_path(&path) {
+                files.insert(path, bytes);
+            }
+        }
+    }
+    for rel in ["meta.json", "cover.png", "origin_card.json"] {
+        if let Some(bytes) = read_file(dir, rel)? {
+            files.insert(rel.into(), bytes);
+        }
+    }
+    Ok(files)
+}
+
+fn read_file(dir: &Path, path: &str) -> Result<Option<Vec<u8>>, String> {
+    if !dir.exists() {
+        return Ok(None);
+    }
+    let target = resolve_contained_target(dir, path)?;
+    match fs::read(target) {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(err) if err.kind() == ErrorKind::NotFound => Ok(None),
+        Err(err) => Err(err.to_string()),
+    }
+}
+
+fn active(entry: Option<&FileEntry>) -> Option<&FileEntry> {
+    entry.filter(|entry| !entry.deleted)
+}
+
+fn file_hashes(files: &Files) -> Hashes {
+    files
+        .iter()
+        .map(|(path, bytes)| (path.clone(), sha256_bytes_hex(bytes)))
+        .collect()
+}
+
+fn remote_hashes(manifest: &Manifest) -> Hashes {
+    manifest
+        .iter()
+        .filter(|(_, entry)| !entry.deleted)
+        .map(|(path, entry)| (path.clone(), entry.plain_sha256.clone()))
+        .collect()
+}
+
+struct WorkSync<'a> {
+    dav: &'a mut WebDav,
+    config: &'a WebDavConfig,
+    id: &'a str,
+    dir: &'a Path,
+    report: &'a mut SyncRunReport,
+    index_entry: Option<WorkEntry>,
+    encryption_change: Option<bool>,
+}
+
+#[derive(Default, Serialize, Deserialize)]
+struct Pending {
+    entries: Manifest,
+}
+
+struct RemoteChange {
+    path: String,
+    entry: FileEntry,
+    bytes: Option<Vec<u8>>,
+}
+
+impl WorkSync<'_> {
+    fn work_path(&self, path: &str) -> String {
+        format!("works/{}/{path}", self.id)
+    }
+
+    fn remote_file(&self, path: &str) -> String {
+        self.work_path(&format!("files/{path}"))
+    }
+
+    fn aad(&self, path: &str) -> String {
+        format!("{}:{}/{}", crypto::WORK_FILE, self.id, path)
+    }
+
+    async fn run(
+        &mut self,
+        index: &mut Index,
+        baseline: Option<&Hashes>,
+    ) -> Result<(Option<WorkEntry>, Hashes), String> {
+        let files = local_files(self.dir)?;
+        let local = file_hashes(&files);
+        let mut manifest = if self.index_entry.is_some() {
+            self.dav
+                .get_json::<Manifest>(&self.work_path("manifest.json"))
+                .await?
+                .unwrap_or_default()
+        } else {
+            Manifest::new()
+        };
+        for path in manifest.keys() {
+            validate_path(path)?;
+        }
+        if self.index_entry.is_some() {
+            self.recover_pending(&mut manifest).await?;
+        }
+        if !manifest.is_empty() {
+            self.dav.note_file_parent(&self.work_path("manifest.json"));
+            for (path, entry) in &manifest {
+                if !entry.deleted {
+                    self.dav.note_file_parent(&self.remote_file(path));
+                }
+            }
+        }
+        let remote = remote_hashes(&manifest);
+        let empty = Hashes::new();
+        let base = baseline.unwrap_or(&empty);
+        let have_local = local.contains_key("meta.json");
+        let have_remote = remote.contains_key("meta.json");
+        let had_world = base.contains_key("meta.json");
+
+        // A whole-work deletion racing with a file edit restores the complete edited work.
+        let preserve_local = had_world && have_local && !have_remote && &local != base;
+        let preserve_remote = had_world && !have_local && have_remote && &remote != base;
+        let effective_base = if preserve_local || preserve_remote {
+            &empty
+        } else {
+            base
+        };
+        if !have_local && !have_remote && files.is_empty() {
+            let entry = self.index_entry.clone().map(|mut entry| {
+                if !entry.deleted && manifest.get("meta.json").is_some_and(|meta| meta.deleted) {
+                    entry.deleted = true;
+                    entry.updated_at = storage::now_iso_utc();
+                }
+                entry
+            });
+            return Ok((entry, empty));
+        }
+        let mut paths: Vec<_> = local
+            .keys()
+            .chain(remote.keys())
+            .chain(base.keys())
+            .cloned()
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        paths.sort_by_key(|path| path == "meta.json");
+        let inherited_encryption = self.config.encrypt_works
+            || manifest
+                .values()
+                .any(|entry| !entry.deleted && entry.encrypted);
+        let mut changes = Vec::new();
+        let mut copies = BTreeMap::new();
+        let mut resulting = local.clone();
+        let mut title = self
+            .index_entry
+            .as_ref()
+            .map(|entry| entry.title.clone())
+            .unwrap_or_default();
+        let touched = local != remote;
+        for path in paths {
+            validate_path(&path)?;
+            let l = local.get(&path).map(String::as_str);
+            let r = remote.get(&path).map(String::as_str);
+            let b = effective_base.get(&path).map(String::as_str);
+            let remote_entry = active(manifest.get(&path));
+            let action = compare(l, b, r);
+            let should_encrypt = self.encryption_change.unwrap_or_else(|| {
+                remote_entry.map_or(inherited_encryption, |entry| entry.encrypted)
+            });
+            let reencrypt = remote_entry.is_some_and(|entry| entry.encrypted != should_encrypt);
+            if action == Action::Equal && !reencrypt && path != "meta.json" {
+                continue;
+            }
+            let mut bytes = match action {
+                Action::Equal | Action::Upload | Action::Conflict => files.get(&path).cloned(),
+                Action::Download => self.fetch(&path, remote_entry).await?,
+            };
+            if action == Action::Conflict {
+                let from_cloud = self
+                    .fetch(&path, remote_entry)
+                    .await?
+                    .ok_or("sync_remote_file_missing")?;
+                if path == "meta.json" {
+                    let from_disk = bytes.as_ref().ok_or("sync_local_read_failed")?;
+                    bytes = Some(merge_meta(from_disk, &from_cloud)?);
+                    self.report.conflicts.push(SyncConflict {
+                        work_id: Some(self.id.into()),
+                        path: path.clone(),
+                        copy_path: None,
+                    });
+                } else {
+                    let (candidate, copy) = self.keep_conflict(
+                        &path,
+                        &from_cloud,
+                        remote_entry.ok_or("sync_remote_file_missing")?,
+                        &manifest,
+                    )?;
+                    let hash = sha256_bytes_hex(&copy);
+                    let prior = active(manifest.get(&candidate));
+                    if prior.is_none_or(|entry| {
+                        entry.plain_sha256 != hash || entry.encrypted != should_encrypt
+                    }) {
+                        copies.insert(
+                            candidate.clone(),
+                            RemoteChange {
+                                path: candidate.clone(),
+                                entry: FileEntry {
+                                    plain_sha256: hash.clone(),
+                                    encrypted: should_encrypt,
+                                    updated_at: storage::now_iso_utc(),
+                                    deleted: false,
+                                },
+                                bytes: Some(copy),
+                            },
+                        );
+                    }
+                    resulting.insert(candidate.clone(), hash);
+                    self.report.conflicts.push(SyncConflict {
+                        work_id: Some(self.id.into()),
+                        path: path.clone(),
+                        copy_path: Some(candidate),
+                    });
+                }
+            }
+            if path == "meta.json" {
+                if let Some(data) = &mut bytes {
+                    let mut meta: WorldMeta =
+                        serde_json::from_slice(data).map_err(|_| "sync_work_meta_invalid")?;
+                    if meta.id != self.id {
+                        return Err("sync_work_meta_invalid".into());
+                    }
+                    let save_path = format!("saves/{}.json", meta.active_save_id);
+                    if !resulting.contains_key(&save_path) {
+                        if let Some(slot) = resulting.keys().find_map(|p| {
+                            p.strip_prefix("saves/")
+                                .and_then(|p| p.strip_suffix(".json"))
+                        }) {
+                            let save = storage::read_save_data(self.dir, slot)?;
+                            storage::update_meta_from_save(&mut meta, &save);
+                            *data = pretty_json(&meta)?;
+                        }
+                    }
+                    title = meta.title;
+                }
+            }
+            let next_hash = bytes.as_ref().map(|data| sha256_bytes_hex(data));
+            if l != next_hash.as_deref() {
+                self.apply_local(&path, l, bytes.as_deref())?;
+                if let Some(hash) = &next_hash {
+                    resulting.insert(path.clone(), hash.clone());
+                    self.report.downloaded += 1;
+                } else {
+                    resulting.remove(&path);
+                    self.report.deleted += 1;
+                }
+            }
+            if r != next_hash.as_deref() || bytes.is_some() && reencrypt {
+                changes.push(RemoteChange {
+                    path,
+                    entry: FileEntry {
+                        deleted: bytes.is_none(),
+                        plain_sha256: next_hash.unwrap_or_default(),
+                        encrypted: should_encrypt && bytes.is_some(),
+                        updated_at: storage::now_iso_utc(),
+                    },
+                    bytes,
+                });
+            }
+        }
+
+        let deleted = !resulting.contains_key("meta.json");
+        if !deleted && self.index_entry.is_none() {
+            let entry = WorkEntry {
+                title: title.clone(),
+                updated_at: storage::now_iso_utc(),
+                deleted: false,
+            };
+            index.insert(self.id.into(), entry.clone());
+            self.dav.put_json("index.json", index).await?;
+            self.index_entry = Some(entry);
+        }
+        changes.retain(|change| !copies.contains_key(&change.path));
+        let changes = copies.into_values().chain(changes).collect::<Vec<_>>();
+        if !changes.is_empty() {
+            self.publish(&mut manifest, changes).await?;
+        }
+        let entry = self.index_entry.as_ref().map(|entry| {
+            if entry.title == title && entry.deleted == deleted && !touched {
+                entry.clone()
+            } else {
+                WorkEntry {
+                    title,
+                    deleted,
+                    updated_at: storage::now_iso_utc(),
+                }
+            }
+        });
+        if !deleted {
+            self.report.synced_works += 1;
+        }
+        Ok((entry, resulting))
+    }
+
+    async fn fetch(
+        &self,
+        path: &str,
+        entry: Option<&FileEntry>,
+    ) -> Result<Option<Vec<u8>>, String> {
+        let Some(entry) = entry else {
+            return Ok(None);
+        };
+        let data = self
+            .dav
+            .get_bytes(&self.remote_file(path))
+            .await?
+            .ok_or("sync_remote_file_missing")?;
+        self.check_remote_bytes(path, &data, entry).map(Some)
+    }
+
+    fn check_remote_bytes(
+        &self,
+        path: &str,
+        bytes: &[u8],
+        entry: &FileEntry,
+    ) -> Result<Vec<u8>, String> {
+        let data = if entry.encrypted {
+            let envelope =
+                serde_json::from_slice(bytes).map_err(|_| crypto::AUTHENTICATION_FAILED)?;
+            crypto::decrypt(&self.config.passphrase, &self.aad(path), envelope)?
+        } else {
+            bytes.to_vec()
+        };
+        if sha256_bytes_hex(&data) != entry.plain_sha256 {
+            return Err("sync_remote_hash_mismatch".into());
+        }
+        Ok(data)
+    }
+
+    fn apply_local(
+        &self,
+        path: &str,
+        expected: Option<&str>,
+        bytes: Option<&[u8]>,
+    ) -> Result<(), String> {
+        let current = read_file(self.dir, path)?.map(|data| sha256_bytes_hex(&data));
+        if current.as_deref() != expected {
+            return Err("sync_local_changed".into());
+        }
+        if let Some(bytes) = bytes {
+            fs::create_dir_all(self.dir).map_err(|e| e.to_string())?;
+            if let Some(id) = path
+                .strip_prefix("saves/")
+                .and_then(|p| p.strip_suffix(".json"))
+            {
+                let save: SaveData =
+                    serde_json::from_slice(bytes).map_err(|_| "sync_save_invalid")?;
+                if save.save_id != id {
+                    return Err("sync_save_invalid".into());
+                }
+                storage::write_save_chat_mirror(self.dir, &save)?;
+            }
+            atomic_write_contained(self.dir, path, bytes)
+        } else {
+            if let Some(id) = path
+                .strip_prefix("saves/")
+                .and_then(|p| p.strip_suffix(".json"))
+            {
+                let mirror = resolve_contained_target(self.dir, &format!("saves/{id}.chat.jsonl"))?;
+                match fs::remove_file(mirror) {
+                    Ok(()) => {}
+                    Err(err) if err.kind() == ErrorKind::NotFound => {}
+                    Err(err) => return Err(err.to_string()),
+                }
+            }
+            fs::remove_file(resolve_contained_target(self.dir, path)?).map_err(|e| e.to_string())
+        }
+    }
+
+    fn keep_conflict(
+        &self,
+        path: &str,
+        bytes: &[u8],
+        entry: &FileEntry,
+        manifest: &Manifest,
+    ) -> Result<(String, Vec<u8>), String> {
+        let timestamp = super::compact_time(&entry.updated_at).ok_or("sync_remote_date_invalid")?;
+        let (directory, name) = path.rsplit_once('/').unwrap_or(("files/外观", path));
+        let (stem, extension) = name.rsplit_once('.').unwrap_or((name, ""));
+        let extension = if extension.is_empty() {
+            String::new()
+        } else {
+            format!(".{extension}")
+        };
+        for n in 0..1000 {
+            let suffix = if n == 0 {
+                format!("-conflict-{timestamp}")
+            } else {
+                format!("-conflict-{timestamp}-{n}")
+            };
+            let stem = &stem[..stem.floor_char_boundary(100 - suffix.len())];
+            let separator = if directory.is_empty() { "" } else { "/" };
+            let leaf = if directory == "saves" {
+                format!("{stem}{suffix}")
+            } else {
+                format!("{stem}.{}", &suffix[1..])
+            };
+            let candidate = format!("{directory}{separator}{leaf}{extension}");
+            let copy = if directory == "saves" {
+                let mut save: SaveData =
+                    serde_json::from_slice(bytes).map_err(|_| "sync_save_invalid")?;
+                save.save_id = leaf.clone();
+                save.name = format!("{} ({timestamp})", save.name);
+                if let Some(session) = save.session.as_object_mut() {
+                    session.insert("saveId".into(), Value::String(leaf));
+                }
+                pretty_json(&save)?
+            } else {
+                bytes.to_vec()
+            };
+            let copy_hash = sha256_bytes_hex(&copy);
+            if active(manifest.get(&candidate)).is_some_and(|item| item.plain_sha256 != copy_hash) {
+                continue;
+            }
+            match read_file(self.dir, &candidate)? {
+                Some(existing) if existing == copy => return Ok((candidate, copy)),
+                Some(_) => {}
+                None => {
+                    self.apply_local(&candidate, None, Some(&copy))?;
+                    return Ok((candidate, copy));
+                }
+            }
+        }
+        Err("sync_conflict_name_unavailable".into())
+    }
+
+    async fn publish(
+        &mut self,
+        manifest: &mut Manifest,
+        changes: Vec<RemoteChange>,
+    ) -> Result<(), String> {
+        self.dav
+            .ensure_dir(self.work_path("").trim_end_matches('/'))
+            .await?;
+        let pending = Pending {
+            entries: changes
+                .iter()
+                .map(|change| (change.path.clone(), change.entry.clone()))
+                .collect(),
+        };
+        self.dav
+            .put_json(&self.work_path("pending.json"), &pending)
+            .await?;
+        for change in changes {
+            let target = self.remote_file(&change.path);
+            if let Some(bytes) = change.bytes {
+                let content = if change.entry.encrypted {
+                    serde_json::to_vec(&crypto::encrypt(
+                        &self.config.passphrase,
+                        &self.aad(&change.path),
+                        &bytes,
+                    )?)
+                    .map_err(|_| "sync_remote_json_invalid")?
+                } else {
+                    bytes
+                };
+                let parent = target.rsplit_once('/').ok_or("sync_remote_path_invalid")?.0;
+                self.dav.ensure_dir(parent).await?;
+                self.dav.put_bytes(&target, content).await?;
+                self.report.uploaded += 1;
+            } else {
+                self.dav.delete(&target).await?;
+                self.report.deleted += 1;
+            }
+            manifest.insert(change.path, change.entry);
+        }
+        self.dav
+            .put_json(&self.work_path("manifest.json"), manifest)
+            .await?;
+        self.dav.delete(&self.work_path("pending.json")).await
+    }
+
+    async fn recover_pending(&self, manifest: &mut Manifest) -> Result<(), String> {
+        let pending_path = self.work_path("pending.json");
+        let Some(pending) = self.dav.get_json::<Pending>(&pending_path).await? else {
+            return Ok(());
+        };
+        for (path, next) in pending.entries {
+            validate_path(&path)?;
+            let bytes = self.dav.get_bytes(&self.remote_file(&path)).await?;
+            let matches = |entry: Option<&FileEntry>| match (bytes.as_deref(), active(entry)) {
+                (None, None) => true,
+                (Some(bytes), Some(entry)) => self.check_remote_bytes(&path, bytes, entry).is_ok(),
+                _ => false,
+            };
+            if matches(Some(&next)) {
+                manifest.insert(path, next);
+            } else if !matches(manifest.get(&path)) {
+                return Err("sync_remote_hash_mismatch".into());
+            }
+        }
+        self.dav
+            .put_json(&self.work_path("manifest.json"), manifest)
+            .await?;
+        self.dav.delete(&pending_path).await
+    }
+}
+
+fn pretty_json(value: &impl Serialize) -> Result<Vec<u8>, String> {
+    let mut data = serde_json::to_vec_pretty(value).map_err(|_| "sync_local_json_invalid")?;
+    data.push(b'\n');
+    Ok(data)
+}
+
+fn merge_meta(local: &[u8], remote: &[u8]) -> Result<Vec<u8>, String> {
+    let mut local: WorldMeta =
+        serde_json::from_slice(local).map_err(|_| "sync_work_meta_invalid")?;
+    let remote: WorldMeta = serde_json::from_slice(remote).map_err(|_| "sync_work_meta_invalid")?;
+    if local.id != remote.id {
+        return Err("sync_work_meta_invalid".into());
+    }
+    if remote.updated_at > local.updated_at {
+        return pretty_json(&remote);
+    }
+    if local.subtitle.is_empty() {
+        local.subtitle = remote.subtitle;
+    }
+    if local.active_save_id.is_empty() {
+        local.active_save_id = remote.active_save_id;
+    }
+    pretty_json(&local)
+}
+
+fn settings_value(settings: &AppSettings) -> Result<Value, String> {
+    let mut portable = serde_json::to_value(settings).map_err(|_| "sync_local_json_invalid")?;
+    if let Some(object) = portable.as_object_mut() {
+        object.remove("recent_local_projects");
+    }
+    Ok(portable)
+}
+
+fn hash_value(value: &Value) -> String {
+    sha256_bytes_hex(value.to_string().as_bytes())
+}
+
+fn leaf_hashes(prefix: &str, value: &Value, fields: &mut Hashes) {
+    if let Some(object) = value.as_object() {
+        for (key, value) in object {
+            leaf_hashes(&format!("{prefix}/{key}"), value, fields);
+        }
+    } else {
+        fields.insert(prefix.into(), hash_value(value));
+    }
+}
+
+fn merge_fields(
+    prefix: &str,
+    local: &Value,
+    remote: &Value,
+    baseline: &Hashes,
+    prefer_local: bool,
+    conflicts: &mut Vec<SyncConflict>,
+) -> Value {
+    if let (Some(local), Some(remote)) = (local.as_object(), remote.as_object()) {
+        return Value::Object(
+            local
+                .iter()
+                .map(|(key, value)| {
+                    let merged = remote.get(key).map_or_else(
+                        || value.clone(),
+                        |other| {
+                            merge_fields(
+                                &format!("{prefix}/{key}"),
+                                value,
+                                other,
+                                baseline,
+                                prefer_local,
+                                conflicts,
+                            )
+                        },
+                    );
+                    (key.clone(), merged)
+                })
+                .collect(),
+        );
+    }
+    if local == remote {
+        return local.clone();
+    }
+    if prefix.ends_with("/api_key") {
+        if local.as_str() == Some("") {
+            return remote.clone();
+        }
+        if remote.as_str() == Some("") {
+            return local.clone();
+        }
+    }
+    let l = hash_value(local);
+    let r = hash_value(remote);
+    match compare(Some(&l), baseline.get(prefix).map(String::as_str), Some(&r)) {
+        Action::Download => remote.clone(),
+        Action::Equal | Action::Upload => local.clone(),
+        Action::Conflict => {
+            conflicts.push(SyncConflict {
+                work_id: None,
+                path: format!("settings.enc.json{prefix}"),
+                copy_path: None,
+            });
+            if prefer_local {
+                local.clone()
+            } else {
+                remote.clone()
+            }
+        }
+    }
+}
+
+// Independent field edits must not pair a key with a server it did not belong to.
+fn keep_model_credentials_together(merged: &mut Value, local: &Value, remote: &Value) {
+    let local_url = &local["base_url"];
+    let remote_url = &remote["base_url"];
+    if local_url == remote_url {
+        return;
+    }
+    let (selected, alternate) = if &merged["base_url"] == local_url {
+        (local, remote)
+    } else {
+        (remote, local)
+    };
+    if selected["api_key"].as_str() == Some("")
+        && alternate["api_key"]
+            .as_str()
+            .is_some_and(|key| !key.is_empty())
+    {
+        merged["base_url"] = alternate["base_url"].clone();
+        merged["api_key"] = alternate["api_key"].clone();
+    } else {
+        merged["api_key"] = selected["api_key"].clone();
+    }
+}
+
+async fn sync_settings(
+    app_data_dir: &str,
+    dav: &WebDav,
+    config: &WebDavConfig,
+    fields: Option<&Hashes>,
+    report: &mut SyncRunReport,
+) -> Result<Hashes, String> {
+    let local = storage::load_settings(app_data_dir)?;
+    let portable = settings_value(&local)?;
+    let mut next = portable.clone();
+    let mut defaults = Hashes::new();
+    leaf_hashes("", &settings_value(&AppSettings::default())?, &mut defaults);
+    let at = Path::new(app_data_dir)
+        .join("settings.json")
+        .metadata()
+        .and_then(|meta| meta.modified())
+        .map(storage::iso_utc)
+        .unwrap_or_default();
+    let mut remote_hash = None;
+    if let Some(doc) = dav.get_json::<SettingsDoc>("settings.enc.json").await? {
+        let bytes = crypto::decrypt(&config.passphrase, crypto::SETTINGS, doc.envelope)?;
+        if sha256_bytes_hex(&bytes) != doc.plain_sha256 {
+            return Err("sync_remote_hash_mismatch".into());
+        }
+        let remote: AppSettings =
+            serde_json::from_slice(&bytes).map_err(|_| "sync_remote_json_invalid")?;
+        let remote = settings_value(&remote)?;
+        remote_hash = Some(sha256_bytes_hex(
+            &serde_json::to_vec(&remote).map_err(|_| "sync_remote_json_invalid")?,
+        ));
+        next = merge_fields(
+            "",
+            &portable,
+            &remote,
+            fields.unwrap_or(&defaults),
+            at >= doc.updated_at,
+            &mut report.conflicts,
+        );
+        for field in ["primary_model", "bookkeeper_model"] {
+            keep_model_credentials_together(&mut next[field], &portable[field], &remote[field]);
+        }
+    }
+    let json = serde_json::to_vec(&next).map_err(|_| "sync_local_json_invalid")?;
+    let plain_sha256 = sha256_bytes_hex(&json);
+    if remote_hash.as_deref() != Some(&plain_sha256) {
+        let envelope = crypto::encrypt(&config.passphrase, crypto::SETTINGS, &json)?;
+        dav.put_json(
+            "settings.enc.json",
+            &SettingsDoc {
+                updated_at: storage::now_iso_utc(),
+                plain_sha256,
+                envelope,
+            },
+        )
+        .await?;
+    }
+    if next != portable {
+        let newest = storage::load_settings(app_data_dir)?;
+        if settings_value(&newest)? != portable {
+            return Err("sync_local_changed".into());
+        }
+        let mut settings: AppSettings =
+            serde_json::from_value(next.clone()).map_err(|_| "sync_remote_json_invalid")?;
+        settings.recent_local_projects = newest.recent_local_projects;
+        storage::save_settings(app_data_dir, &settings)?;
+    }
+    report.settings_synced = true;
+    let mut hashes = Hashes::new();
+    leaf_hashes("", &next, &mut hashes);
+    Ok(hashes)
+}

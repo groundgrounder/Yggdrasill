@@ -76,7 +76,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => -1717106327;
+  int get rustContentHash => -1571267103;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -88,6 +88,35 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
 }
 
 abstract class RustLibApi extends BaseApi {
+  Future<String> crateApiSyncLoadConfig({required String appDataDir});
+
+  Future<void> crateApiSyncSaveConfig({
+    required String appDataDir,
+    required String configJson,
+  });
+
+  Future<void> crateApiSyncTestConnection({required String appDataDir});
+
+  Future<String> crateApiSyncRun({required String appDataDir});
+
+  Future<String> crateApiSyncBackupWork({
+    required String appDataDir,
+    String? workId,
+    String? localRoot,
+  });
+
+  Future<String> crateApiSyncListBackups({required String appDataDir});
+
+  Future<WorldMeta> crateApiSyncRestoreBackup({
+    required String appDataDir,
+    required String name,
+  });
+
+  Future<WorldMeta> crateApiStorageConvertLocalToManaged({
+    required String appDataDir,
+    required String rootPath,
+  });
+
   Future<bool> crateApiAgentCancelRun({required String runId});
 
   Future<List<AgentTurnChangeSummary>> crateApiAgentListTurnSnapshots({
@@ -635,6 +664,256 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     required super.generalizedFrbRustBinding,
     required super.portManager,
   });
+
+  @override
+  Future<String> crateApiSyncLoadConfig({required String appDataDir}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(appDataDir, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 98,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_String,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiSyncLoadConfigConstMeta,
+        argValues: [appDataDir],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSyncLoadConfigConstMeta => const TaskConstMeta(
+    debugName: "sync_load_config",
+    argNames: ["appDataDir"],
+  );
+  @override
+  Future<void> crateApiSyncSaveConfig({
+    required String appDataDir,
+    required String configJson,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(appDataDir, serializer);
+          sse_encode_String(configJson, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 99,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiSyncSaveConfigConstMeta,
+        argValues: [appDataDir, configJson],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSyncSaveConfigConstMeta => const TaskConstMeta(
+    debugName: "sync_save_config",
+    argNames: ["appDataDir", "configJson"],
+  );
+  @override
+  Future<void> crateApiSyncTestConnection({required String appDataDir}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(appDataDir, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 100,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiSyncTestConnectionConstMeta,
+        argValues: [appDataDir],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSyncTestConnectionConstMeta => const TaskConstMeta(
+    debugName: "sync_test_connection",
+    argNames: ["appDataDir"],
+  );
+  @override
+  Future<String> crateApiSyncRun({required String appDataDir}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(appDataDir, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 101,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_String,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiSyncRunConstMeta,
+        argValues: [appDataDir],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSyncRunConstMeta =>
+      const TaskConstMeta(debugName: "sync_run", argNames: ["appDataDir"]);
+  @override
+  Future<String> crateApiSyncBackupWork({
+    required String appDataDir,
+    String? workId,
+    String? localRoot,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(appDataDir, serializer);
+          sse_encode_opt_String(workId, serializer);
+          sse_encode_opt_String(localRoot, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 102,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_String,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiSyncBackupWorkConstMeta,
+        argValues: [appDataDir, workId, localRoot],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSyncBackupWorkConstMeta => const TaskConstMeta(
+    debugName: "sync_backup_work",
+    argNames: ["appDataDir", "workId", "localRoot"],
+  );
+  @override
+  Future<String> crateApiSyncListBackups({required String appDataDir}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(appDataDir, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 103,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_String,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiSyncListBackupsConstMeta,
+        argValues: [appDataDir],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSyncListBackupsConstMeta => const TaskConstMeta(
+    debugName: "sync_list_backups",
+    argNames: ["appDataDir"],
+  );
+  @override
+  Future<WorldMeta> crateApiSyncRestoreBackup({
+    required String appDataDir,
+    required String name,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(appDataDir, serializer);
+          sse_encode_String(name, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 104,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_world_meta,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiSyncRestoreBackupConstMeta,
+        argValues: [appDataDir, name],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSyncRestoreBackupConstMeta => const TaskConstMeta(
+    debugName: "sync_restore_backup",
+    argNames: ["appDataDir", "name"],
+  );
+  @override
+  Future<WorldMeta> crateApiStorageConvertLocalToManaged({
+    required String appDataDir,
+    required String rootPath,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(appDataDir, serializer);
+          sse_encode_String(rootPath, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 105,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_world_meta,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiStorageConvertLocalToManagedConstMeta,
+        argValues: [appDataDir, rootPath],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiStorageConvertLocalToManagedConstMeta =>
+      const TaskConstMeta(
+        debugName: "storage_convert_local_to_managed",
+        argNames: ["appDataDir", "rootPath"],
+      );
 
   @override
   Future<bool> crateApiAgentCancelRun({required String runId}) {

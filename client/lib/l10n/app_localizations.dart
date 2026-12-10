@@ -619,7 +619,7 @@ abstract class AppLocalizations {
   /// No description provided for @settingsFieldApiKeyHint.
   ///
   /// In zh, this message translates to:
-  /// **'仅保存在本机设置文件中，不写入日志'**
+  /// **'启用云端同步后，密钥会随设置加密同步。'**
   String get settingsFieldApiKeyHint;
 
   /// No description provided for @settingsFieldModel.
@@ -5151,6 +5151,288 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'选择身份'**
   String get playOpeningPromptAction;
+
+  /// No description provided for @webdavTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'云端同步'**
+  String get webdavTitle;
+
+  /// No description provided for @webdavEndpoint.
+  ///
+  /// In zh, this message translates to:
+  /// **'WebDAV 地址'**
+  String get webdavEndpoint;
+
+  /// No description provided for @webdavUsername.
+  ///
+  /// In zh, this message translates to:
+  /// **'用户名'**
+  String get webdavUsername;
+
+  /// No description provided for @webdavPassword.
+  ///
+  /// In zh, this message translates to:
+  /// **'密码'**
+  String get webdavPassword;
+
+  /// No description provided for @webdavPassphrase.
+  ///
+  /// In zh, this message translates to:
+  /// **'同步口令'**
+  String get webdavPassphrase;
+
+  /// No description provided for @webdavShowSecret.
+  ///
+  /// In zh, this message translates to:
+  /// **'显示输入内容'**
+  String get webdavShowSecret;
+
+  /// No description provided for @webdavHideSecret.
+  ///
+  /// In zh, this message translates to:
+  /// **'隐藏输入内容'**
+  String get webdavHideSecret;
+
+  /// No description provided for @webdavStartup.
+  ///
+  /// In zh, this message translates to:
+  /// **'启动时自动同步'**
+  String get webdavStartup;
+
+  /// No description provided for @webdavEncryptWorks.
+  ///
+  /// In zh, this message translates to:
+  /// **'加密作品内容'**
+  String get webdavEncryptWorks;
+
+  /// No description provided for @webdavEncryptDesc.
+  ///
+  /// In zh, this message translates to:
+  /// **'设置和密钥始终加密。开启后，作品正文、世界书和存档也会加密。'**
+  String get webdavEncryptDesc;
+
+  /// No description provided for @webdavPassphraseDesc.
+  ///
+  /// In zh, this message translates to:
+  /// **'在每台设备使用同一口令，才能读取加密内容。'**
+  String get webdavPassphraseDesc;
+
+  /// No description provided for @webdavTest.
+  ///
+  /// In zh, this message translates to:
+  /// **'测试连接'**
+  String get webdavTest;
+
+  /// No description provided for @webdavConnected.
+  ///
+  /// In zh, this message translates to:
+  /// **'连接成功'**
+  String get webdavConnected;
+
+  /// No description provided for @webdavSyncNow.
+  ///
+  /// In zh, this message translates to:
+  /// **'立即同步'**
+  String get webdavSyncNow;
+
+  /// No description provided for @webdavRunning.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在同步…'**
+  String get webdavRunning;
+
+  /// No description provided for @webdavBackups.
+  ///
+  /// In zh, this message translates to:
+  /// **'云端备份'**
+  String get webdavBackups;
+
+  /// No description provided for @webdavBackupAction.
+  ///
+  /// In zh, this message translates to:
+  /// **'备份到云端'**
+  String get webdavBackupAction;
+
+  /// No description provided for @webdavConvertAction.
+  ///
+  /// In zh, this message translates to:
+  /// **'转为同步作品'**
+  String get webdavConvertAction;
+
+  /// No description provided for @webdavBackupsEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'还没有云端备份'**
+  String get webdavBackupsEmpty;
+
+  /// No description provided for @webdavBackupsDesc.
+  ///
+  /// In zh, this message translates to:
+  /// **'备份为 ZIP 文件。恢复时会创建一部新作品。'**
+  String get webdavBackupsDesc;
+
+  /// No description provided for @webdavBackupConfirmDesc.
+  ///
+  /// In zh, this message translates to:
+  /// **'云端将保存一份可直接打开的 ZIP 文件，其中包含作品文件和存档。'**
+  String get webdavBackupConfirmDesc;
+
+  /// No description provided for @webdavRestoreAction.
+  ///
+  /// In zh, this message translates to:
+  /// **'恢复'**
+  String get webdavRestoreAction;
+
+  /// No description provided for @webdavLoadingBackups.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在读取云端备份…'**
+  String get webdavLoadingBackups;
+
+  /// No description provided for @webdavRestoring.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在恢复…'**
+  String get webdavRestoring;
+
+  /// No description provided for @webdavNotSynced.
+  ///
+  /// In zh, this message translates to:
+  /// **'尚未同步'**
+  String get webdavNotSynced;
+
+  /// No description provided for @webdavConflictDetails.
+  ///
+  /// In zh, this message translates to:
+  /// **'冲突明细'**
+  String get webdavConflictDetails;
+
+  /// No description provided for @webdavConfigReadFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'无法读取云端同步设置'**
+  String get webdavConfigReadFailed;
+
+  /// No description provided for @webdavConfigSaveFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'无法保存云端同步设置'**
+  String get webdavConfigSaveFailed;
+
+  /// No description provided for @webdavNeedEndpoint.
+  ///
+  /// In zh, this message translates to:
+  /// **'请先填写 WebDAV 地址'**
+  String get webdavNeedEndpoint;
+
+  /// No description provided for @webdavBadEndpoint.
+  ///
+  /// In zh, this message translates to:
+  /// **'请输入有效的 WebDAV 地址'**
+  String get webdavBadEndpoint;
+
+  /// No description provided for @webdavNeedPassphrase.
+  ///
+  /// In zh, this message translates to:
+  /// **'请先填写同步口令'**
+  String get webdavNeedPassphrase;
+
+  /// No description provided for @webdavAuthenticationFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'同步口令不匹配，或云端加密文件已损坏。'**
+  String get webdavAuthenticationFailed;
+
+  /// No description provided for @webdavNetworkFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'无法连接 WebDAV，请检查地址和网络。'**
+  String get webdavNetworkFailed;
+
+  /// No description provided for @webdavRemoteBusy.
+  ///
+  /// In zh, this message translates to:
+  /// **'云端正在同步，请稍后重试。'**
+  String get webdavRemoteBusy;
+
+  /// No description provided for @webdavLocalBusy.
+  ///
+  /// In zh, this message translates to:
+  /// **'设备正在同步'**
+  String get webdavLocalBusy;
+
+  /// No description provided for @webdavLocalChanged.
+  ///
+  /// In zh, this message translates to:
+  /// **'设备上的内容已更新，请重新同步。'**
+  String get webdavLocalChanged;
+
+  /// No description provided for @webdavInvalidData.
+  ///
+  /// In zh, this message translates to:
+  /// **'云端文件无法校验，请检查备份或同步文件。'**
+  String get webdavInvalidData;
+
+  /// No description provided for @webdavOperationFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'操作未完成，请重试'**
+  String get webdavOperationFailed;
+
+  /// No description provided for @webdavMergedConflict.
+  ///
+  /// In zh, this message translates to:
+  /// **'已合并冲突项'**
+  String get webdavMergedConflict;
+
+  /// No description provided for @webdavObjects.
+  ///
+  /// In zh, this message translates to:
+  /// **'已同步 {works} 部作品。上传 {uploaded} 项，下载 {downloaded} 项，删除 {deleted} 项。'**
+  String webdavObjects(int works, int uploaded, int downloaded, int deleted);
+
+  /// No description provided for @webdavConflictCount.
+  ///
+  /// In zh, this message translates to:
+  /// **'发现 {count} 项冲突'**
+  String webdavConflictCount(int count);
+
+  /// No description provided for @webdavLastRun.
+  ///
+  /// In zh, this message translates to:
+  /// **'最近同步 {time}'**
+  String webdavLastRun(String time);
+
+  /// No description provided for @webdavHttpError.
+  ///
+  /// In zh, this message translates to:
+  /// **'WebDAV 返回状态码 {code}'**
+  String webdavHttpError(String code);
+
+  /// No description provided for @webdavBackupCreated.
+  ///
+  /// In zh, this message translates to:
+  /// **'已备份「{name}」'**
+  String webdavBackupCreated(String name);
+
+  /// No description provided for @webdavRestored.
+  ///
+  /// In zh, this message translates to:
+  /// **'已恢复为「{title}」'**
+  String webdavRestored(String title);
+
+  /// No description provided for @webdavConverted.
+  ///
+  /// In zh, this message translates to:
+  /// **'已转为同步作品「{title}」'**
+  String webdavConverted(String title);
+
+  /// No description provided for @webdavBackupSize.
+  ///
+  /// In zh, this message translates to:
+  /// **'{size} KB'**
+  String webdavBackupSize(String size);
 }
 
 class _AppLocalizationsDelegate

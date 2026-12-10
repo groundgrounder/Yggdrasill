@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:yggdrasill_client/bridge/ygg_bridge.dart';
+import 'package:yggdrasill_client/models/sync_models.dart';
 
 String _resolveHostNativeLib() {
   final fileName = Platform.isMacOS
@@ -56,6 +57,79 @@ void main() {
     final decoded = jsonDecode(raw) as Map<String, dynamic>;
     expect(decoded['ok'], isTrue);
   });
+
+  test(
+    'Release FRB round-trips WebDAV configuration and converts a desktop work',
+    () async {
+      final tmp = await Directory.systemTemp.createTemp('ygg-sync-ffi-');
+      addTearDown(() => tmp.delete(recursive: true));
+      final appDataDir = '${tmp.path}/app';
+      final project = '${tmp.path}/work';
+      final initial = await gateway.syncLoadConfig(appDataDir);
+      expect(initial.enabled, isFalse);
+      expect(initial.encryptWorks, isFalse);
+      expect(initial.syncOnStartup, isFalse);
+      await gateway.syncSaveConfig(
+        appDataDir,
+        const WebDavConfig(
+          enabled: true,
+          endpointUrl: 'https://dav.example.test/work',
+          username: 'fixture-user',
+          password: 'fixture-password',
+          passphrase: 'fixture-passphrase',
+          syncOnStartup: true,
+          encryptWorks: true,
+        ),
+      );
+      final config = await gateway.syncLoadConfig(appDataDir);
+      expect(config.password, 'fixture-password');
+      expect(config.passphrase, 'fixture-passphrase');
+      expect(
+        config.configured && config.syncOnStartup && config.encryptWorks,
+        isTrue,
+      );
+
+      await gateway.storageInitWorkspace(appDataDir: appDataDir);
+      await gateway.workspaceInitLocalProject(
+        appDataDir: appDataDir,
+        rootPath: project,
+        title: '渡口札记',
+      );
+      await gateway.workspacePrepareLocalPlaySession(
+        appDataDir: appDataDir,
+        rootPath: project,
+        reloadWorldbook: false,
+      );
+      final chapter = await File('$project/小说/章节.md').create(recursive: true);
+      await chapter.writeAsString('潮声远了。');
+      final meta = await gateway.storageConvertLocalToManaged(
+        appDataDir,
+        project,
+      );
+      expect(meta.title, '渡口札记');
+      expect(meta.sourceType, 'converted_local');
+      expect(await chapter.readAsString(), '潮声远了。');
+      expect(
+        await File(
+          '$appDataDir/worlds/${meta.id}/files/小说/章节.md',
+        ).readAsString(),
+        '潮声远了。',
+      );
+      expect(
+        (await gateway.storageListSaves(
+          appDataDir: appDataDir,
+          worldId: meta.id,
+        )).length,
+        1,
+      );
+      expect(await File('$project/meta.json').exists(), isFalse);
+      final storageSettings = await File(
+        '$appDataDir/settings.json',
+      ).readAsString();
+      expect(storageSettings, isNot(contains('fixture-password')));
+      expect(storageSettings, isNot(contains('fixture-passphrase')));
+    },
+  );
 
   test('Dart → Rust (FRB) storage init with bundled Sanguo & world graph', () async {
     final tmpDir = await Directory.systemTemp.createTemp('ygg-ffi-storage-');

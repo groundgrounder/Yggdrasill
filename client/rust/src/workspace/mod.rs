@@ -992,6 +992,38 @@ pub fn workspace_import_card_into_dir(card_path: &str, target_dir: &str) -> Resu
 ///   严禁向用户本地项目 `世界书/` 写任何临时存档或热生长垃圾文件；
 /// - 同步写入 `binding.json` 使 NovelWriter 直接读写 `<root_path>/小说/` 与实时读取 `<root_path>/世界书/`；
 /// - 当 `reload_worldbook == true` 时从磁盘重新读取最新世界书并热更新当前试玩会话。
+pub(crate) fn local_sync_snapshot(
+    app_data_dir: &str,
+    root_path: &str,
+) -> Result<(String, BTreeMap<String, Vec<u8>>), String> {
+    let root = resolve_project_root(root_path)?;
+    let snapshot = scan_managed_workspace(&root)?;
+    let title = infer_project_title(&root, &snapshot.text_files);
+    let session = world_dir(app_data_dir, &local_session_id(&root))?;
+    let mut entries = snapshot.raw_files;
+    for (path, bytes) in crate::package::read_all_files_raw(&session.join("saves"))? {
+        if !path.contains('/') && path.ends_with(".json") {
+            entries.insert(format!("saves/{path}"), bytes);
+        }
+    }
+    if let Ok(meta) = storage::read_world_meta(&session) {
+        entries.insert(
+            "meta.json".into(),
+            serde_json::to_vec(&storage::WorldMeta {
+                title: title.clone(),
+                ..meta
+            })
+            .map_err(|e| e.to_string())?,
+        );
+    }
+    Ok((title, entries))
+}
+
+fn local_session_id(root: &Path) -> String {
+    let hash = sha256_bytes_hex(root.to_string_lossy().as_bytes());
+    format!("{}{}", storage::LOCAL_WORLD_ID_PREFIX, &hash[..16])
+}
+
 pub fn workspace_prepare_local_play_session(
     app_data_dir: &str,
     root_path: &str,
@@ -1002,8 +1034,7 @@ pub fn workspace_prepare_local_play_session(
     }
     let canonical_root = resolve_project_root(root_path)?;
     let root_str = canonical_root.to_string_lossy().to_string();
-    let root_hash = sha256_bytes_hex(root_str.as_bytes())[..16].to_string();
-    let world_id = format!("{}{}", storage::LOCAL_WORLD_ID_PREFIX, root_hash);
+    let world_id = local_session_id(&canonical_root);
     let session_dir = storage::world_dir(app_data_dir, &world_id)?;
 
     fs::create_dir_all(session_dir.join("files"))

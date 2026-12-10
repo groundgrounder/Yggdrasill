@@ -12,6 +12,8 @@ import '../../theme/ygg_widgets.dart';
 import '../../widgets/desktop_title_bar.dart';
 import '../bootstrap/bootstrap_page.dart';
 import '../onboarding/onboarding_dialog.dart';
+import 'webdav_controller.dart';
+import 'webdav_controls.dart';
 
 enum _AutoSaveState { idle, saving, saved, failed }
 
@@ -87,6 +89,8 @@ class _SettingsPageState extends State<SettingsPage> {
   Timer? _saveDebounce;
   Timer? _primaryModelsDebounce;
   Timer? _keeperModelsDebounce;
+  AppSettings? _seenSyncedSettings;
+  bool _watchingCloud = false;
 
   @override
   void initState() {
@@ -140,6 +144,60 @@ class _SettingsPageState extends State<SettingsPage> {
         _keeperKeyCtrl.text.trim().isNotEmpty &&
         _keeperAvailableModels.isEmpty) {
       unawaited(_fetchKeeperModels(silent: true));
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final incoming = WebDavScope.maybeOf(context)?.syncedSettings;
+    if (!_watchingCloud) {
+      _watchingCloud = true;
+      _seenSyncedSettings = incoming;
+      return;
+    }
+    if (incoming == null || identical(incoming, _seenSyncedSettings)) return;
+    _seenSyncedSettings = incoming;
+    if (_dirtyPendingSave || _saveInFlight) return;
+    _primaryModelsDebounce?.cancel();
+    _keeperModelsDebounce?.cancel();
+    _suppressTextCallbacks = true;
+    _primaryUrlCtrl.text = incoming.primaryModel.baseUrl;
+    _primaryKeyCtrl.text = incoming.primaryModel.apiKey;
+    _primaryModelCtrl.text = incoming.primaryModel.model;
+    _tempCtrl.text = (incoming.primaryModel.temperature ?? 0.8).toString();
+    _maxTokensCtrl.text = (incoming.primaryModel.maxTokens ?? 2048).toString();
+    _keeperUrlCtrl.text = incoming.bookkeeperModel.baseUrl;
+    _keeperKeyCtrl.text = incoming.bookkeeperModel.apiKey;
+    _keeperModelCtrl.text = incoming.bookkeeperModel.model;
+    _suppressTextCallbacks = false;
+    _themeModeValue = incoming.themeMode;
+    _fontSize = incoming.fontSize.clamp(13.0, 22.0);
+    _lineHeight = incoming.lineHeight.clamp(1.45, 2.1);
+    _separateBookkeeper = incoming.separateBookkeeper;
+    _responseMode = incoming.bookkeeperResponseMode;
+    _primaryReasoningEffort = _normalizeEffort(
+      incoming.primaryModel.reasoningEffort,
+    );
+    _keeperReasoningEffort = _normalizeEffort(
+      incoming.bookkeeperModel.reasoningEffort,
+    );
+    _primaryAvailableModels = List<String>.from(
+      incoming.primaryModel.availableModels,
+    );
+    _keeperAvailableModels = List<String>.from(
+      incoming.bookkeeperModel.availableModels,
+    );
+  }
+
+  Future<void> _saveSettingsBeforeSync() async {
+    if (_saveInFlight) throw StateError('sync_local_busy');
+    if (_dirtyPendingSave) {
+      _saveDebounce?.cancel();
+      await _persistCurrentSettings();
+      if (_autoSaveState == _AutoSaveState.failed) {
+        throw StateError('sync_local_write_failed');
+      }
     }
   }
 
@@ -784,6 +842,7 @@ class _SettingsPageState extends State<SettingsPage> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
+    final cloud = WebDavScope.maybeOf(context);
     final tokens = context.yggTokens;
 
     final isDesktop = isDesktopTargetPlatform(context);
@@ -802,6 +861,13 @@ class _SettingsPageState extends State<SettingsPage> {
               const SizedBox(height: YggSpacing.md),
               _buildReadingAppearanceCard(context, l10n, tokens),
               const SizedBox(height: YggSpacing.md),
+              if (cloud != null) ...[
+                WebDavSettingsCard(
+                  controller: cloud,
+                  beforeSync: _saveSettingsBeforeSync,
+                ),
+                const SizedBox(height: YggSpacing.md),
+              ],
               _buildDiagnosticsCard(context, l10n, tokens),
               const SizedBox(height: YggSpacing.md),
               _buildAboutCard(context, l10n, tokens),

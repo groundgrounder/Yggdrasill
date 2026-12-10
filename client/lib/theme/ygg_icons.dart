@@ -25,6 +25,9 @@ abstract final class YggIcons {
 
   // 统一核心语义图标（1 图标 = 1 语义，零撞车）
   static const IconData work = LucideIcons.bookOpen;
+  static const IconData cloudSync = LucideIcons.cloud;
+  static const IconData cloudBackup = LucideIcons.cloudUpload;
+  static const IconData cloudRestore = LucideIcons.cloudDownload;
   static const IconData syncSettings = LucideIcons.bookCheck;
   static const IconData skills = LucideIcons.blocks;
   static const IconData worldRef = LucideIcons.bookMarked;

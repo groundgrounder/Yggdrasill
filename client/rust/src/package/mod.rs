@@ -15,10 +15,10 @@ use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
 use crate::engine;
 use crate::storage::{
-    self, build_initial_save_from_files, engine_files_subset, generate_id, now_iso_utc,
-    read_save_data, read_world_files_dir, read_world_meta, sync_engine_files_to_disk,
-    update_meta_from_save, validate_rel_path, world_dir, write_all_files_to_disk, write_save_data,
-    write_world_meta, SaveData, WorldMeta,
+    self, build_initial_save_from_files, engine_files_subset, now_iso_utc, read_save_data,
+    read_world_files_dir, read_world_meta, sync_engine_files_to_disk, update_meta_from_save,
+    validate_rel_path, world_dir, write_all_files_to_disk, write_save_data, write_world_meta,
+    SaveData, WorldMeta,
 };
 
 const PNG_MAGIC: &[u8; 8] = b"\x89PNG\r\n\x1a\n";
@@ -69,7 +69,7 @@ pub fn validate_zip_entry_name(raw_name: &str, unix_mode: Option<u32>) -> Result
     Ok(trimmed.to_string())
 }
 
-fn read_all_files_raw(root: &Path) -> Result<BTreeMap<String, Vec<u8>>, String> {
+pub(crate) fn read_all_files_raw(root: &Path) -> Result<BTreeMap<String, Vec<u8>>, String> {
     fn walk(
         base: &Path,
         current: &Path,
@@ -129,6 +129,19 @@ pub fn export_world_zip(
         }
     }
 
+    let entries = world_zip_entries(&wdir)?;
+    let file = fs::File::create(out_file).map_err(|e| format!("创建 ZIP 文件失败：{e}"))?;
+    write_zip(file, entries)?;
+    let size = fs::metadata(out_file).map(|m| m.len()).unwrap_or_default();
+    Ok(ExportPackageResult {
+        output_path: output_path.to_string(),
+        bytes: size,
+        worldbook_hash: None,
+        program_fingerprint: None,
+        source_kind: "zip".to_string(),
+    })
+}
+pub(crate) fn world_zip_entries(wdir: &Path) -> Result<BTreeMap<String, Vec<u8>>, String> {
     let mut entries: BTreeMap<String, Vec<u8>> = BTreeMap::new();
     // 1. 世界文件（世界书/、卡面.yaml、外观/、yggdrasill.yaml、小说/ 完整透传）
     for (rel, bytes) in read_all_files_raw(&wdir.join("files"))? {
@@ -147,7 +160,30 @@ pub fn export_world_zip(
         }
     }
 
-    let file = fs::File::create(out_file).map_err(|e| format!("创建 ZIP 文件失败：{e}"))?;
+    Ok(entries)
+}
+
+pub(crate) fn snapshot_zip(entries: BTreeMap<String, Vec<u8>>) -> Result<Vec<u8>, String> {
+    let total: u64 = entries.values().map(|bytes| bytes.len() as u64).sum();
+    if entries.len() > MAX_ZIP_ENTRIES
+        || total > MAX_ZIP_TOTAL_BYTES
+        || entries
+            .values()
+            .any(|bytes| bytes.len() as u64 > MAX_ZIP_SINGLE_FILE_BYTES)
+        || !entries.keys().any(|path| path.starts_with("世界书/"))
+    {
+        return Err("sync_backup_invalid".into());
+    }
+    for path in entries.keys() {
+        validate_zip_entry_name(path, None)?;
+    }
+    write_zip(Cursor::new(Vec::new()), entries).map(Cursor::into_inner)
+}
+
+fn write_zip<W: Write + std::io::Seek>(
+    file: W,
+    entries: BTreeMap<String, Vec<u8>>,
+) -> Result<W, String> {
     let mut writer = ZipWriter::new(file);
     let options = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
 
@@ -161,16 +197,7 @@ pub fn export_world_zip(
     }
     writer
         .finish()
-        .map_err(|e| format!("完成 ZIP 归档失败：{e}"))?;
-
-    let size = fs::metadata(out_file).map(|m| m.len()).unwrap_or_default();
-    Ok(ExportPackageResult {
-        output_path: output_path.to_string(),
-        bytes: size,
-        worldbook_hash: None,
-        program_fingerprint: None,
-        source_kind: "zip".to_string(),
-    })
+        .map_err(|e| format!("完成 ZIP 归档失败：{e}"))
 }
 
 fn parse_face_title_and_desc(files: &BTreeMap<String, String>) -> (Option<String>, Option<String>) {
@@ -335,7 +362,7 @@ pub fn import_world_zip_bytes(
             storage::validate_safe_id(id)?;
             id.to_string()
         }
-        None => generate_id("world"),
+        None => storage::generate_world_id()?,
     };
     let wdir = world_dir(app_data_dir, &world_id)?;
     fs::create_dir_all(wdir.join("files")).map_err(|e| format!("创建世界目录失败：{e}"))?;
@@ -732,7 +759,7 @@ pub fn import_card_bytes(
         .unwrap_or("")
         .to_string();
 
-    let world_id = generate_id("world");
+    let world_id = storage::generate_world_id()?;
     let wdir = world_dir(app_data_dir, &world_id)?;
     fs::create_dir_all(wdir.join("files")).map_err(|e| format!("创建世界目录失败：{e}"))?;
     sync_engine_files_to_disk(&wdir.join("files"), &files_map)?;

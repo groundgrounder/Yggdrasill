@@ -14,6 +14,8 @@ import '../../utils/filename_utils.dart';
 import '../novel/world_workspace_page.dart';
 import '../onboarding/onboarding_dialog.dart';
 import '../settings/settings_page.dart';
+import '../settings/webdav_controller.dart';
+import '../settings/webdav_controls.dart';
 
 /// 移动端首页 · 我的作品（游玩 ⇄ 写作双态入口，不暴露桌面多窗格与终端）：
 /// - 启动自动装入示例作品《三国演义》；
@@ -28,6 +30,7 @@ class LibraryPage extends StatefulWidget {
     required this.themeMode,
     required this.onToggleTheme,
     this.initialWorlds,
+    this.onWorkspaceReady,
     this.showOnboardingOnReady = false,
     this.onOnboardingHandled,
   });
@@ -39,6 +42,7 @@ class LibraryPage extends StatefulWidget {
   final ThemeMode themeMode;
   final VoidCallback onToggleTheme;
   final List<WorldMeta>? initialWorlds;
+  final Future<void> Function()? onWorkspaceReady;
   final bool showOnboardingOnReady;
   final VoidCallback? onOnboardingHandled;
 
@@ -51,6 +55,7 @@ class _LibraryPageState extends State<LibraryPage> {
   bool _loading = true;
   String? _error;
   bool _onboardingPresented = false;
+  int _cloudRevision = 0;
 
   @override
   void initState() {
@@ -58,10 +63,31 @@ class _LibraryPageState extends State<LibraryPage> {
     if (widget.initialWorlds != null) {
       _worlds = List<WorldMeta>.from(widget.initialWorlds!);
       _loading = false;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _workspaceReady();
+      });
     } else {
       _initWorkspace();
     }
     _maybeScheduleOnboarding();
+  }
+
+  void _workspaceReady() {
+    final ready = widget.onWorkspaceReady;
+    if (ready != null) unawaited(ready());
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final controller = WebDavScope.maybeOf(context);
+    final revision = controller?.worldRevision ?? 0;
+    if (revision != _cloudRevision) {
+      _cloudRevision = revision;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(_reloadWorlds());
+      });
+    }
   }
 
   @override
@@ -138,6 +164,7 @@ class _LibraryPageState extends State<LibraryPage> {
         _worlds = worlds;
         _loading = false;
       });
+      _workspaceReady();
     } catch (err) {
       if (!mounted) return;
       setState(() {
@@ -349,6 +376,7 @@ class _LibraryPageState extends State<LibraryPage> {
 
   @override
   Widget build(BuildContext context) {
+    final cloud = WebDavScope.maybeOf(context);
     final l10n = AppLocalizations.of(context)!;
     final tokens = context.yggTokens;
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -367,6 +395,7 @@ class _LibraryPageState extends State<LibraryPage> {
           style: Theme.of(context).textTheme.titleLarge,
         ),
         actions: <Widget>[
+          const WebDavSyncButton(),
           IconButton(
             key: const Key('theme-toggle-button'),
             tooltip: isDark ? l10n.themeSwitchToLight : l10n.themeSwitchToDark,
@@ -538,6 +567,13 @@ class _LibraryPageState extends State<LibraryPage> {
                                                 world,
                                                 asPng: false,
                                               ),
+                                              onBackup: cloud == null
+                                                  ? null
+                                                  : () => backupToCloud(
+                                                      context,
+                                                      cloud,
+                                                      workId: world.id,
+                                                    ),
                                               onDelete: () =>
                                                   _confirmDeleteWorld(world),
                                             ),
@@ -711,6 +747,7 @@ class _WorldShelfCard extends StatelessWidget {
     required this.onExportPng,
     required this.onExportZip,
     required this.onDelete,
+    this.onBackup,
     this.compactCard = false,
   });
 
@@ -722,6 +759,8 @@ class _WorldShelfCard extends StatelessWidget {
   final VoidCallback onExportZip;
   final VoidCallback onDelete;
   final bool compactCard;
+
+  final VoidCallback? onBackup;
 
   @override
   Widget build(BuildContext context) {
@@ -787,6 +826,9 @@ class _WorldShelfCard extends StatelessWidget {
                         case 'delete':
                           onDelete();
                           break;
+                        case 'backup':
+                          onBackup?.call();
+                          break;
                       }
                     },
                     itemBuilder: (BuildContext ctx) => <PopupMenuEntry<String>>[
@@ -804,6 +846,11 @@ class _WorldShelfCard extends StatelessWidget {
                         value: 'zip',
                         child: Text(l10n.libraryMenuExportZip),
                       ),
+                      if (onBackup != null)
+                        PopupMenuItem<String>(
+                          value: 'backup',
+                          child: Text(l10n.webdavBackupAction),
+                        ),
                       PopupMenuItem<String>(
                         value: 'delete',
                         child: Text(

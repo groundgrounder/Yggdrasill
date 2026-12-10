@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -5,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'bridge/ygg_bridge.dart';
 import 'features/ide/ide_welcome_page.dart';
 import 'features/library/library_page.dart';
+import 'features/settings/webdav_controller.dart';
 import 'l10n/app_localizations.dart';
 import 'theme/ygg_theme.dart';
 import 'theme/ygg_tokens.dart';
@@ -75,6 +77,8 @@ class YggdrasillApp extends StatefulWidget {
 class _YggdrasillAppState extends State<YggdrasillApp> {
   late AppSettings _settings;
   late ThemeMode _themeMode;
+  WebDavController? _webDav;
+  Future<void>? _initialSettingsLoad;
   bool _shouldAutoShowOnboarding = false;
   bool _onboardingDismissedThisSession = false;
 
@@ -88,8 +92,34 @@ class _YggdrasillAppState extends State<YggdrasillApp> {
       _shouldAutoShowOnboarding = true;
     }
     if (widget.initialSettings == null) {
-      _loadPersistedSettings();
+      _initialSettingsLoad = _loadPersistedSettings();
     }
+    final gateway = widget.gateway;
+    if (gateway is WebDavGateway) {
+      _webDav = WebDavController(
+        gateway: gateway as WebDavGateway,
+        appDataDir: widget.appDataDir,
+        reloadSettings: _reloadSyncedSettings,
+      );
+      unawaited(_webDav!.load());
+    }
+  }
+
+  Future<AppSettings> _reloadSyncedSettings() async {
+    final loaded = await widget.gateway.storageLoadSettings(widget.appDataDir);
+    if (mounted) _onSettingsUpdated(loaded);
+    return loaded;
+  }
+
+  Future<void> _onWorkspaceReady() async {
+    await _initialSettingsLoad;
+    if (mounted) await _webDav?.startWhenReady();
+  }
+
+  @override
+  void dispose() {
+    _webDav?.dispose();
+    super.dispose();
   }
 
   @override
@@ -201,6 +231,11 @@ class _YggdrasillAppState extends State<YggdrasillApp> {
 
     return MaterialApp(
       debugShowCheckedModeBanner: false,
+      builder: (context, child) {
+        final controller = _webDav;
+        if (controller == null) return child!;
+        return WebDavScope(controller: controller, child: child!);
+      },
       onGenerateTitle: (BuildContext ctx) => AppLocalizations.of(ctx)!.appTitle,
       theme: YggTheme.light(reading: reading),
       darkTheme: YggTheme.dark(reading: reading),
@@ -219,6 +254,7 @@ class _YggdrasillAppState extends State<YggdrasillApp> {
                   themeMode: _themeMode,
                   onToggleTheme: _toggleTheme,
                   initialWorlds: widget.initialWorlds,
+                  onWorkspaceReady: _onWorkspaceReady,
                   showOnboardingOnReady: _shouldAutoShowOnboarding,
                   onOnboardingHandled: _handleOnboardingHandled,
                 )
@@ -230,6 +266,7 @@ class _YggdrasillAppState extends State<YggdrasillApp> {
                   themeMode: _themeMode,
                   onToggleTheme: _toggleTheme,
                   initialWorlds: widget.initialWorlds,
+                  onWorkspaceReady: _onWorkspaceReady,
                   showOnboardingOnReady: _shouldAutoShowOnboarding,
                   onOnboardingHandled: _handleOnboardingHandled,
                 )),

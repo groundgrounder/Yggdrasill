@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
+import '../models/sync_models.dart';
 import 'generated/api.dart' as frb_api;
 import 'generated/api/agent.dart';
 import 'generated/api/agent/skills.dart';
@@ -567,8 +568,76 @@ abstract class YggEngineGateway {
   Future<bool> terminalKill({required String sessionId});
 }
 
+abstract interface class WebDavGateway {
+  Future<WebDavConfig> syncLoadConfig(String appDataDir);
+  Future<void> syncSaveConfig(String appDataDir, WebDavConfig config);
+  Future<void> syncTestConnection(String appDataDir);
+  Future<SyncRunReport> syncRun(String appDataDir);
+  Future<String> syncBackupWork(
+    String appDataDir, {
+    String? workId,
+    String? localRoot,
+  });
+  Future<List<CloudBackup>> syncListBackups(String appDataDir);
+  Future<WorldMeta> syncRestoreBackup(String appDataDir, String name);
+  Future<WorldMeta> storageConvertLocalToManaged(
+    String appDataDir,
+    String rootPath,
+  );
+}
+
 /// 真实 flutter_rust_bridge (Rust + QuickJS + rustls) 网关实现。
-class FrbYggEngineGateway implements YggEngineGateway {
+class FrbYggEngineGateway implements YggEngineGateway, WebDavGateway {
+  @override
+  Future<WebDavConfig> syncLoadConfig(String appDataDir) async =>
+      WebDavConfig.fromJson(
+        await frb_api.syncLoadConfig(appDataDir: appDataDir),
+      );
+
+  @override
+  Future<void> syncSaveConfig(String appDataDir, WebDavConfig config) => frb_api
+      .syncSaveConfig(appDataDir: appDataDir, configJson: config.toJson());
+
+  @override
+  Future<void> syncTestConnection(String appDataDir) =>
+      frb_api.syncTestConnection(appDataDir: appDataDir);
+
+  @override
+  Future<SyncRunReport> syncRun(String appDataDir) async =>
+      SyncRunReport.fromJson(await frb_api.syncRun(appDataDir: appDataDir));
+
+  @override
+  Future<String> syncBackupWork(
+    String appDataDir, {
+    String? workId,
+    String? localRoot,
+  }) => frb_api.syncBackupWork(
+    appDataDir: appDataDir,
+    workId: workId,
+    localRoot: localRoot,
+  );
+
+  @override
+  Future<List<CloudBackup>> syncListBackups(String appDataDir) async =>
+      (jsonDecode(await frb_api.syncListBackups(appDataDir: appDataDir))
+              as List<dynamic>)
+          .cast<Map<String, dynamic>>()
+          .map(CloudBackup.fromJson)
+          .toList(growable: false);
+
+  @override
+  Future<WorldMeta> syncRestoreBackup(String appDataDir, String name) =>
+      frb_api.syncRestoreBackup(appDataDir: appDataDir, name: name);
+
+  @override
+  Future<WorldMeta> storageConvertLocalToManaged(
+    String appDataDir,
+    String rootPath,
+  ) => frb_api.storageConvertLocalToManaged(
+    appDataDir: appDataDir,
+    rootPath: rootPath,
+  );
+
   FrbYggEngineGateway();
 
   static bool _initialized = false;

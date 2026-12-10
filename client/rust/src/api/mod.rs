@@ -815,3 +815,53 @@ pub fn agent_rollback_turn(
 ) -> Result<AgentRollbackResult, String> {
     agent::rollback_turn_snapshot(&app_data_dir, &target, &snapshot_id)
 }
+
+pub fn sync_load_config(app_data_dir: String) -> Result<String, String> {
+    let config = crate::sync::config::load(&app_data_dir)?;
+    serde_json::to_string(&config).map_err(|_| "sync_local_json_invalid".into())
+}
+
+pub fn sync_save_config(app_data_dir: String, config_json: String) -> Result<(), String> {
+    let config = serde_json::from_str(&config_json).map_err(|_| "sync_local_json_invalid")?;
+    crate::sync::config::save(&app_data_dir, config)
+}
+
+pub async fn sync_test_connection(app_data_dir: String) -> Result<(), String> {
+    crate::sync::test_connection(&app_data_dir).await
+}
+
+pub async fn sync_run(app_data_dir: String) -> Result<String, String> {
+    let report = crate::sync::run(&app_data_dir)
+        .await
+        .map_err(|err| crate::sync::user_error(&err).to_string())?;
+    serde_json::to_string(&report).map_err(|_| "sync_local_json_invalid".into())
+}
+
+pub async fn sync_backup_work(
+    app_data_dir: String,
+    work_id: Option<String>,
+    local_root: Option<String>,
+) -> Result<String, String> {
+    crate::sync::backup_work(&app_data_dir, work_id.as_deref(), local_root.as_deref())
+        .await
+        .map_err(|err| crate::sync::user_error(&err).to_string())
+}
+
+pub async fn sync_list_backups(app_data_dir: String) -> Result<String, String> {
+    let entries = crate::sync::list_backups(&app_data_dir).await?;
+    serde_json::to_string(&entries).map_err(|_| "sync_remote_json_invalid".into())
+}
+
+pub async fn sync_restore_backup(app_data_dir: String, name: String) -> Result<WorldMeta, String> {
+    crate::sync::restore_backup(&app_data_dir, &name)
+        .await
+        .map_err(|err| crate::sync::user_error(&err).to_string())
+}
+
+pub fn storage_convert_local_to_managed(
+    app_data_dir: String,
+    root_path: String,
+) -> Result<WorldMeta, String> {
+    storage::convert_local_to_managed_world(&app_data_dir, &root_path)
+        .map_err(|err| crate::sync::user_error(&err).to_string())
+}
