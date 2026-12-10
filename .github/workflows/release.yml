@@ -87,7 +87,8 @@ jobs:
         run: |
           node client/scripts/prepare-engine.mjs
           node client/scripts/prepare-engine.mjs | tee "$RUNNER_TEMP/prepare-engine.log"
-          test "$(grep -c '(up-to-date)$' "$RUNNER_TEMP/prepare-engine.log")" -eq 5
+          test "$(grep -c '(up-to-date)$' "$RUNNER_TEMP/prepare-engine.log")" -eq 4
+          grep -Fq '(up-to-date, offline)' "$RUNNER_TEMP/prepare-engine.log"
           node client/scripts/prepare-skills.mjs | tee "$RUNNER_TEMP/prepare-skills.log"
           grep -Fq '(up-to-date, offline)' "$RUNNER_TEMP/prepare-skills.log"
 
@@ -219,7 +220,6 @@ jobs:
         run: |
           npm ci
           node client/scripts/prepare-engine.mjs
-          node client/scripts/prepare-skills.mjs
 
       - name: Build Flutter desktop host (${{ matrix.platform }})
         working-directory: client
@@ -236,12 +236,80 @@ jobs:
           mkdir -p dist
           tar -czf "dist/Yggdrasill-${VERSION}-linux-x64.tar.gz" -C client/build/linux/x64/release bundle
 
-      - name: Package Windows zip
+      - name: Package Windows portable ZIP and installer
         if: matrix.platform == 'windows'
         shell: pwsh
+        env:
+          WINDOWS_PACKAGE_NAME: Yggdrasill-${{ env.VERSION }}-windows-x64
         run: |
-          New-Item -ItemType Directory -Force -Path dist | Out-Null
-          Compress-Archive -Path "client/build/windows/x64/runner/Release/*" -DestinationPath "dist/Yggdrasill-${env:VERSION}-windows-x64.zip" -Force
+          $releaseDir = (Resolve-Path 'client/build/windows/x64/runner/Release').Path
+          $crtDlls = @('vcruntime140.dll', 'vcruntime140_1.dll', 'msvcp140.dll')
+          $missing = $crtDlls | Where-Object {
+            -not (Test-Path (Join-Path $releaseDir $_) -PathType Leaf)
+          }
+          if ($missing) {
+            $redistRoots = @($env:VCToolsRedistDir)
+            $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+            if (Test-Path $vswhere -PathType Leaf) {
+              $vsPath = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+              if ($vsPath) {
+                $redistRoots += Get-ChildItem -Path (Join-Path $vsPath 'VC\Redist\MSVC') -Directory |
+                  Where-Object { $_.Name -as [version] } |
+                  Sort-Object { [version]$_.Name } -Descending |
+                  Select-Object -ExpandProperty FullName
+              }
+            }
+            $crtDirs = foreach ($root in $redistRoots) {
+              if ($root) {
+                Join-Path $root 'x64\Microsoft.VC143.CRT'
+                Join-Path $root 'x64\Microsoft.VC142.CRT'
+              }
+            }
+            $crtDir = $crtDirs | Where-Object {
+              $candidate = $_
+              $absent = $crtDlls | Where-Object {
+                -not (Test-Path (Join-Path $candidate $_) -PathType Leaf)
+              }
+              -not $absent
+            } | Select-Object -First 1
+            if (-not $crtDir) { throw 'Visual Studio x64 MSVC CRT files were not found' }
+            foreach ($dll in $crtDlls) {
+              Copy-Item -LiteralPath (Join-Path $crtDir $dll) -Destination $releaseDir -Force
+            }
+          }
+          foreach ($dll in $crtDlls) {
+            if (-not (Test-Path (Join-Path $releaseDir $dll) -PathType Leaf)) {
+              throw "Windows release directory is missing $dll"
+            }
+          }
+
+          $distDir = (New-Item -ItemType Directory -Force -Path dist).FullName
+          $zipPath = Join-Path $distDir "$env:WINDOWS_PACKAGE_NAME.zip"
+          Compress-Archive -Path (Join-Path $releaseDir '*') -DestinationPath $zipPath -Force
+          $zip = [System.IO.Compression.ZipFile]::OpenRead($zipPath)
+          try {
+            $zipEntryNames = $zip.Entries.FullName
+            foreach ($dll in $crtDlls) {
+              if ($zipEntryNames -inotcontains $dll) { throw "Windows portable ZIP is missing $dll" }
+            }
+          } finally {
+            $zip.Dispose()
+          }
+
+          $iscc = (Get-Command ISCC.exe -CommandType Application -ErrorAction SilentlyContinue).Source
+          if (-not $iscc) {
+            $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+            if (-not (Test-Path $iscc -PathType Leaf)) {
+              choco install innosetup -y
+              if ($LASTEXITCODE -ne 0) { throw 'Inno Setup installation failed' }
+            }
+          }
+          $appVersion = $env:VERSION
+          $setupName = "$env:WINDOWS_PACKAGE_NAME-setup"
+          & $iscc "/DAppVersion=$appVersion" "/DSourceDir=$releaseDir" "/DOutputDir=$distDir" "/DOutputBaseFilename=$setupName" 'client/windows/installer/yggdrasill.iss'
+          if ($LASTEXITCODE -ne 0 -or -not (Test-Path (Join-Path $distDir "$setupName.exe") -PathType Leaf)) {
+            throw 'Inno Setup did not produce the Windows installer'
+          }
 
       - name: Sign, strictly verify, and package macOS DMG
         if: matrix.platform == 'macos'
@@ -272,12 +340,13 @@ jobs:
             echo "Using Apple Developer ID signing identity"
             KEYCHAIN_PATH="${RUNNER_TEMP}/ygg-signing.keychain-db"
             CERT_PATH="${RUNNER_TEMP}/ygg-cert.p12"
-            printf '%s' "$APPLE_CERTIFICATE_P12_BASE64" | base64 --decode > "$CERT_PATH"
-            security create-keychain -p "temp-ygg-ci" "$KEYCHAIN_PATH"
+            KEYCHAIN_PASSWORD="$(openssl rand -hex 24)"
+            (umask 077; printf '%s' "$APPLE_CERTIFICATE_P12_BASE64" | base64 --decode > "$CERT_PATH")
+            security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
             security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
-            security unlock-keychain -p "temp-ygg-ci" "$KEYCHAIN_PATH"
+            security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
             security import "$CERT_PATH" -P "${APPLE_CERTIFICATE_PASSWORD:-}" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
-            security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "temp-ygg-ci" "$KEYCHAIN_PATH"
+            security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
             security list-keychains -d user -s "$KEYCHAIN_PATH"
             codesign --force --deep --options runtime --timestamp --entitlements client/macos/Runner/Release.entitlements --sign "$APPLE_SIGNING_IDENTITY" "$APP_BUNDLE"
           else
@@ -305,6 +374,14 @@ jobs:
         with:
           name: ${{ matrix.artifact_name }}
           path: dist/Yggdrasill-${{ env.VERSION }}-${{ matrix.artifact_suffix }}
+          if-no-files-found: error
+
+      - name: Upload Windows installer
+        if: matrix.platform == 'windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-windows-x64-setup
+          path: dist/Yggdrasill-${{ env.VERSION }}-windows-x64-setup.exe
           if-no-files-found: error
 
   build-android:
@@ -357,15 +434,47 @@ jobs:
         run: |
           npm ci
           node client/scripts/prepare-engine.mjs
-          node client/scripts/prepare-skills.mjs
 
       - name: Build Android release APK (arm64-v8a + x86_64)
         working-directory: client
         shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_REQUIRE_RELEASE_SIGNING: 'true'
         run: |
+          set -euo pipefail
+          : "${ANDROID_KEYSTORE_BASE64:?Missing ANDROID_KEYSTORE_BASE64 secret}"
+          export ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/ygg-android-release.jks"
+          trap 'rm -f -- "$ANDROID_KEYSTORE_PATH"' EXIT
+          (umask 077; printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '\r\n\t ' | base64 --decode > "$ANDROID_KEYSTORE_PATH")
+          unset ANDROID_KEYSTORE_BASE64
           flutter pub get
           flutter gen-l10n
           flutter build apk --release --target-platform android-arm64,android-x64
+
+      - name: Verify Android release certificate
+        working-directory: client
+        run: |
+          set -euo pipefail
+          sdk_dir="${ANDROID_SDK_ROOT:-${ANDROID_HOME:?Android SDK path is missing}}"
+          apksigner="$(find "$sdk_dir/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          if [ ! -x "$apksigner" ]; then
+            echo "Android SDK apksigner was not found" >&2
+            exit 1
+          fi
+
+          cert_report="$("$apksigner" verify --print-certs build/app/outputs/flutter-apk/app-release.apk)"
+          digest="$(sed -nE 's/^Signer #[0-9]+ certificate SHA-256 digest: ([[:xdigit:]:]+)$/\1/p' <<< "$cert_report")"
+          expected='2E:BD:28:F3:77:78:0B:65:10:60:5D:5F:85:10:08:3B:0C:53:67:7D:03:24:53:18:57:64:57:06:83:B7:7D:AE'
+          digest="${digest//:/}"
+          if [ "${digest^^}" != "${expected//:/}" ]; then
+            echo "Android APK must have exactly one signer matching the release certificate SHA-256" >&2
+            exit 1
+          fi
+          echo "Verified Android release certificate SHA-256"
 
       - name: Verify embedded Rust libraries and bundled world
         working-directory: client
@@ -416,7 +525,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Download all six release assets
+      - name: Download all seven release assets
         uses: actions/download-artifact@v4
         with:
           pattern: release-*
@@ -429,6 +538,7 @@ jobs:
           files=(
             "Yggdrasill-${VERSION}-macos-arm64.dmg"
             "Yggdrasill-${VERSION}-windows-x64.zip"
+            "Yggdrasill-${VERSION}-windows-x64-setup.exe"
             "Yggdrasill-${VERSION}-linux-x64.tar.gz"
             "Yggdrasill-${VERSION}-android.apk"
             sanguo-yanyi-ch01-03.json
@@ -482,7 +592,7 @@ jobs:
           while read -r _ file; do
             files+=("$file")
           done < SHA256SUMS.txt
-          test "${#files[@]}" -eq 6
+          test "${#files[@]}" -eq 7
           files+=(SHA256SUMS.txt)
           if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
             gh release upload "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --clobber "${files[@]}"

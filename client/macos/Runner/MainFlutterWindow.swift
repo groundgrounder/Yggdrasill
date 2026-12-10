@@ -21,8 +21,12 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
     self.titleVisibility = .hidden
     self.isMovableByWindowBackground = false
     self.collectionBehavior.insert(.fullScreenPrimary)
-    self.setFrameAutosaveName("YggdrasillMainWindow")
-    self.center()
+    let autosaveName = "YggdrasillMainWindow"
+    let restoredFrame = self.setFrameUsingName(autosaveName)
+    self.setFrameAutosaveName(autosaveName)
+    if !restoredFrame {
+      self.center()
+    }
     self.delegate = self
 
     RegisterGeneratedPlugins(registry: flutterViewController)

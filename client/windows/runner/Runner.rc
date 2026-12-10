@@ -90,12 +90,12 @@ BEGIN
         BLOCK "040904e4"
         BEGIN
             VALUE "CompanyName", "dev.groundgrounder" "\0"
-            VALUE "FileDescription", "yggdrasill_client" "\0"
+            VALUE "FileDescription", "Yggdrasill" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
             VALUE "InternalName", "yggdrasill_client" "\0"
             VALUE "LegalCopyright", "Copyright (C) 2026 dev.groundgrounder. All rights reserved." "\0"
             VALUE "OriginalFilename", "yggdrasill_client.exe" "\0"
-            VALUE "ProductName", "yggdrasill_client" "\0"
+            VALUE "ProductName", "Yggdrasill" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END

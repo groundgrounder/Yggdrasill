@@ -28,6 +28,7 @@
 
 - `Yggdrasill-1.0.0-macos-arm64.dmg`
 - `Yggdrasill-1.0.0-windows-x64.zip`
+- `Yggdrasill-1.0.0-windows-x64-setup.exe`
 - `Yggdrasill-1.0.0-linux-x64.tar.gz`
 - `Yggdrasill-1.0.0-android.apk`
 - `sanguo-yanyi-ch01-03.json`

@@ -60,7 +60,6 @@ jobs:
           node client/scripts/prepare-engine.mjs
           # 二次执行校验幂等性
           node client/scripts/prepare-engine.mjs
-          node client/scripts/prepare-skills.mjs
 
       - name: Verify zero OpenSSL dependency in Rust crate graph
         working-directory: client/rust
@@ -111,7 +110,6 @@ jobs:
         run: |
           npm ci
           node client/scripts/prepare-engine.mjs
-          node client/scripts/prepare-skills.mjs
           cargo build --manifest-path client/rust/Cargo.toml --lib
 
       - name: Run flutter pub get, gen-l10n, analyze, and test
@@ -168,7 +166,6 @@ jobs:
         run: |
           npm ci
           node client/scripts/prepare-engine.mjs
-          node client/scripts/prepare-skills.mjs
 
       - name: Build Android release APK (arm64-v8a + x86_64)
         working-directory: client
@@ -200,7 +197,7 @@ jobs:
             exit 1
           fi
 
-      - name: Upload Android Release APK artifact
+      - name: Upload unsigned Android APK for CI
         uses: actions/upload-artifact@v4
         with:
           name: yggdrasill-android-apk
@@ -225,7 +222,7 @@ jobs:
             artifact_name: yggdrasill-macos-arm64
             artifact_path: dist/yggdrasill-macos-arm64.dmg
           - label: Windows x64
-            os: windows-latest
+            os: windows-2025
             platform: windows
             artifact_name: yggdrasill-windows-x64
             artifact_path: dist/yggdrasill-windows-x64.zip
@@ -270,7 +267,6 @@ jobs:
         run: |
           npm ci
           node client/scripts/prepare-engine.mjs
-          node client/scripts/prepare-skills.mjs
 
       - name: Build Flutter desktop host (${{ matrix.platform }})
         working-directory: client
@@ -287,12 +283,80 @@ jobs:
           mkdir -p dist
           tar -czf dist/yggdrasill-linux-x64.tar.gz -C client/build/linux/x64/release bundle
 
-      - name: Package Windows zip
+      - name: Package Windows portable ZIP and installer
         if: matrix.platform == 'windows'
         shell: pwsh
+        env:
+          WINDOWS_PACKAGE_NAME: yggdrasill-windows-x64
         run: |
-          New-Item -ItemType Directory -Force -Path dist | Out-Null
-          Compress-Archive -Path "client/build/windows/x64/runner/Release/*" -DestinationPath "dist/yggdrasill-windows-x64.zip" -Force
+          $releaseDir = (Resolve-Path 'client/build/windows/x64/runner/Release').Path
+          $crtDlls = @('vcruntime140.dll', 'vcruntime140_1.dll', 'msvcp140.dll')
+          $missing = $crtDlls | Where-Object {
+            -not (Test-Path (Join-Path $releaseDir $_) -PathType Leaf)
+          }
+          if ($missing) {
+            $redistRoots = @($env:VCToolsRedistDir)
+            $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+            if (Test-Path $vswhere -PathType Leaf) {
+              $vsPath = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+              if ($vsPath) {
+                $redistRoots += Get-ChildItem -Path (Join-Path $vsPath 'VC\Redist\MSVC') -Directory |
+                  Where-Object { $_.Name -as [version] } |
+                  Sort-Object { [version]$_.Name } -Descending |
+                  Select-Object -ExpandProperty FullName
+              }
+            }
+            $crtDirs = foreach ($root in $redistRoots) {
+              if ($root) {
+                Join-Path $root 'x64\Microsoft.VC143.CRT'
+                Join-Path $root 'x64\Microsoft.VC142.CRT'
+              }
+            }
+            $crtDir = $crtDirs | Where-Object {
+              $candidate = $_
+              $absent = $crtDlls | Where-Object {
+                -not (Test-Path (Join-Path $candidate $_) -PathType Leaf)
+              }
+              -not $absent
+            } | Select-Object -First 1
+            if (-not $crtDir) { throw 'Visual Studio x64 MSVC CRT files were not found' }
+            foreach ($dll in $crtDlls) {
+              Copy-Item -LiteralPath (Join-Path $crtDir $dll) -Destination $releaseDir -Force
+            }
+          }
+          foreach ($dll in $crtDlls) {
+            if (-not (Test-Path (Join-Path $releaseDir $dll) -PathType Leaf)) {
+              throw "Windows release directory is missing $dll"
+            }
+          }
+
+          $distDir = (New-Item -ItemType Directory -Force -Path dist).FullName
+          $zipPath = Join-Path $distDir "$env:WINDOWS_PACKAGE_NAME.zip"
+          Compress-Archive -Path (Join-Path $releaseDir '*') -DestinationPath $zipPath -Force
+          $zip = [System.IO.Compression.ZipFile]::OpenRead($zipPath)
+          try {
+            $zipEntryNames = $zip.Entries.FullName
+            foreach ($dll in $crtDlls) {
+              if ($zipEntryNames -inotcontains $dll) { throw "Windows portable ZIP is missing $dll" }
+            }
+          } finally {
+            $zip.Dispose()
+          }
+
+          $iscc = (Get-Command ISCC.exe -CommandType Application -ErrorAction SilentlyContinue).Source
+          if (-not $iscc) {
+            $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+            if (-not (Test-Path $iscc -PathType Leaf)) {
+              choco install innosetup -y
+              if ($LASTEXITCODE -ne 0) { throw 'Inno Setup installation failed' }
+            }
+          }
+          $appVersion = node -p "require('./package.json').version"
+          $setupName = "$env:WINDOWS_PACKAGE_NAME-setup"
+          & $iscc "/DAppVersion=$appVersion" "/DSourceDir=$releaseDir" "/DOutputDir=$distDir" "/DOutputBaseFilename=$setupName" 'client/windows/installer/yggdrasill.iss'
+          if ($LASTEXITCODE -ne 0 -or -not (Test-Path (Join-Path $distDir "$setupName.exe") -PathType Leaf)) {
+            throw 'Inno Setup did not produce the Windows installer'
+          }
 
       - name: Sign, strictly verify, and package macOS DMG
         if: matrix.platform == 'macos'
@@ -307,9 +371,13 @@ jobs:
           test -d "$APP_BUNDLE"
 
           KEYCHAIN_PATH=""
+          CERT_PATH=""
           cleanup_keychain() {
             if [ -n "$KEYCHAIN_PATH" ] && [ -f "$KEYCHAIN_PATH" ]; then
               security delete-keychain "$KEYCHAIN_PATH" || true
+            fi
+            if [ -n "$CERT_PATH" ]; then
+              rm -f "$CERT_PATH"
             fi
           }
           trap cleanup_keychain EXIT
@@ -318,30 +386,26 @@ jobs:
             echo "Using Apple Developer ID signing identity"
             KEYCHAIN_PATH="${RUNNER_TEMP}/ygg-signing.keychain-db"
             CERT_PATH="${RUNNER_TEMP}/ygg-cert.p12"
-            printf '%s' "$APPLE_CERTIFICATE_P12_BASE64" | base64 --decode > "$CERT_PATH"
-            security create-keychain -p "temp-ygg-ci" "$KEYCHAIN_PATH"
+            KEYCHAIN_PASSWORD="$(openssl rand -hex 24)"
+            (umask 077; printf '%s' "$APPLE_CERTIFICATE_P12_BASE64" | base64 --decode > "$CERT_PATH")
+            security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
             security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
-            security unlock-keychain -p "temp-ygg-ci" "$KEYCHAIN_PATH"
+            security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
             security import "$CERT_PATH" -P "${APPLE_CERTIFICATE_PASSWORD:-}" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
-            security list-keychain -d user -s "$KEYCHAIN_PATH"
+            security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+            security list-keychains -d user -s "$KEYCHAIN_PATH"
             codesign --force --deep --options runtime --timestamp --entitlements client/macos/Runner/Release.entitlements --sign "$APPLE_SIGNING_IDENTITY" "$APP_BUNDLE"
           else
             echo "No Developer ID secrets configured; applying package-level ad-hoc signature"
             codesign --force --deep --entitlements client/macos/Runner/Release.entitlements --sign - "$APP_BUNDLE"
           fi
 
-          # 强制包级签名严格门禁（严禁产出裸 linker-signed 包）与非沙箱 entitlements 实证
           codesign --verify --deep --strict --verbose=2 "$APP_BUNDLE"
-          ENTITLEMENTS_DUMP="$(codesign -d --entitlements :- "$APP_BUNDLE" 2>&1)"
-          echo "$ENTITLEMENTS_DUMP"
-          if echo "$ENTITLEMENTS_DUMP" | grep -q "<key>com.apple.security.app-sandbox</key><true/>"; then
-            echo "ERROR: macOS release bundle must not enable com.apple.security.app-sandbox" >&2
-            exit 1
-          fi
-          if ! echo "$ENTITLEMENTS_DUMP" | tr -d '\n\r\t ' | grep -q "<key>com.apple.security.app-sandbox</key><false/>"; then
-            echo "ERROR: macOS release bundle entitlements must explicitly declare app-sandbox=false" >&2
-            exit 1
-          fi
+          ENTITLEMENTS_PATH="${RUNNER_TEMP}/ygg-release-entitlements.plist"
+          codesign -d --entitlements - --xml "$APP_BUNDLE" > "$ENTITLEMENTS_PATH"
+          plutil -lint "$ENTITLEMENTS_PATH"
+          SANDBOX=$(/usr/libexec/PlistBuddy -c 'Print :com.apple.security.app-sandbox' "$ENTITLEMENTS_PATH")
+          test "$SANDBOX" = false
 
           mkdir -p dist
           STAGE_DIR="${RUNNER_TEMP}/ygg-dmg-stage"
@@ -356,4 +420,12 @@ jobs:
         with:
           name: ${{ matrix.artifact_name }}
           path: ${{ matrix.artifact_path }}
+          if-no-files-found: error
+
+      - name: Upload Windows installer
+        if: matrix.platform == 'windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: yggdrasill-windows-x64-setup
+          path: dist/yggdrasill-windows-x64-setup.exe
           if-no-files-found: error
