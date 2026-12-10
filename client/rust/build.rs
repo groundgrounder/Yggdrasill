@@ -1,9 +1,12 @@
 use std::path::Path;
 
 fn main() {
+    println!("cargo:rerun-if-changed=../skills-lock.json");
     let assets = [
         "assets/ygg_pure.generated.js",
         "assets/ygg_defaults.generated.json",
+        "assets/ygg_card_shell.generated.json.gz",
+        "assets/ygg_skills.generated.json.gz",
     ];
 
     for rel in assets {

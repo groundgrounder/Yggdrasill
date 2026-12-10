@@ -41,11 +41,35 @@ android {
         versionName = flutter.versionName
     }
 
+    val signingEnv = listOf(
+        "ANDROID_KEYSTORE_PATH",
+        "ANDROID_KEYSTORE_PASSWORD",
+        "ANDROID_KEY_ALIAS",
+        "ANDROID_KEY_PASSWORD",
+    ).associateWith { System.getenv(it)?.takeUnless { value -> value.isBlank() } }
+    val missingSigningEnv = signingEnv.filterValues { it == null }.keys
+    val requireReleaseSigning = System.getenv("ANDROID_REQUIRE_RELEASE_SIGNING").equals("true", ignoreCase = true)
+    if (requireReleaseSigning && missingSigningEnv.isNotEmpty()) {
+        throw GradleException("Android release signing requires: ${missingSigningEnv.joinToString()}")
+    }
+
+    if (missingSigningEnv.isEmpty()) {
+        signingConfigs.create("release") {
+            storeFile = file(checkNotNull(signingEnv.getValue("ANDROID_KEYSTORE_PATH")))
+            storePassword = signingEnv.getValue("ANDROID_KEYSTORE_PASSWORD")
+            keyAlias = signingEnv.getValue("ANDROID_KEY_ALIAS")
+            keyPassword = signingEnv.getValue("ANDROID_KEY_PASSWORD")
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = when {
+                missingSigningEnv.isEmpty() -> signingConfigs.getByName("release")
+                // Build-only CI verifies the APK contents without signing credentials.
+                System.getenv("CI").equals("true", ignoreCase = true) -> null
+                else -> signingConfigs.getByName("debug")
+            }
         }
     }
 }
