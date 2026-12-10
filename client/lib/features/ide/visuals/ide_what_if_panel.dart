@@ -40,6 +40,7 @@ class _IdeWhatIfPanelState extends State<IdeWhatIfPanel> {
   final Set<String> _disabledGroups = <String>{};
 
   bool _running = false;
+  int _simReqSeq = 0;
   bool _narrowShowResults = false;
   String? _error;
   IdeWhatIfResultModel? _result;
@@ -49,6 +50,7 @@ class _IdeWhatIfPanelState extends State<IdeWhatIfPanel> {
     super.initState();
     _worldline = widget.visuals.defaultWorldlineId;
     _excludedEvents.addAll(widget.initialExcludedEvents);
+    _sanitizeSelections();
     if (widget.initialResult != null) {
       _result = widget.initialResult;
     } else if (widget.visuals.worldTree.nodes.isNotEmpty) {
@@ -58,7 +60,45 @@ class _IdeWhatIfPanelState extends State<IdeWhatIfPanel> {
     }
   }
 
+  @override
+  void didUpdateWidget(covariant IdeWhatIfPanel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.visuals != widget.visuals) {
+      _sanitizeSelections();
+    }
+  }
+
+  void _sanitizeSelections() {
+    final validWorldlines = widget.visuals.worldlines
+        .map((w) => w.id)
+        .toSet();
+    if (_worldline.isNotEmpty && !validWorldlines.contains(_worldline)) {
+      _worldline = widget.visuals.defaultWorldlineId;
+      if (_worldline.isNotEmpty && !validWorldlines.contains(_worldline)) {
+        _worldline = '';
+      }
+    }
+    final validPlans = widget.visuals.openingPlans.map((p) => p.id).toSet();
+    if (_plan.isNotEmpty && !validPlans.contains(_plan)) {
+      _plan = '';
+    }
+    final eventsById = <String, dynamic>{
+      for (final ev in widget.visuals.worldTree.nodes) ev.id: ev,
+    };
+    _excludedEvents.removeWhere((id) => !eventsById.containsKey(id));
+    _branchOverrides.removeWhere((evId, brId) {
+      final ev = eventsById[evId];
+      if (ev == null) return true;
+      return !ev.branches.any((b) => b.id == brId && b.id != ev.defaultBranch);
+    });
+    final validGroups = widget.visuals.characterProfiles
+        .map((g) => g.groupId)
+        .toSet();
+    _disabledGroups.removeWhere((gid) => !validGroups.contains(gid));
+  }
+
   Future<void> _runSimulation() async {
+    final seq = ++_simReqSeq;
     setState(() {
       _running = true;
       _error = null;
@@ -76,14 +116,14 @@ class _IdeWhatIfPanelState extends State<IdeWhatIfPanel> {
         optionsJson: jsonEncode(options),
       );
       final parsed = IdeWhatIfResultModel.parse(raw);
-      if (!mounted) return;
+      if (!mounted || seq != _simReqSeq) return;
       setState(() {
         _result = parsed;
         _running = false;
         _narrowShowResults = true;
       });
     } catch (err) {
-      if (!mounted) return;
+      if (!mounted || seq != _simReqSeq) return;
       setState(() {
         _error = err.toString();
         _running = false;
@@ -92,12 +132,14 @@ class _IdeWhatIfPanelState extends State<IdeWhatIfPanel> {
   }
 
   void _resetControls() {
+    if (_running) return;
     setState(() {
       _worldline = widget.visuals.defaultWorldlineId;
       _plan = '';
       _excludedEvents.clear();
       _branchOverrides.clear();
       _disabledGroups.clear();
+      _sanitizeSelections();
     });
     _runSimulation();
   }
@@ -150,7 +192,7 @@ class _IdeWhatIfPanelState extends State<IdeWhatIfPanel> {
                       minimumSize: Size.zero,
                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     ),
-                    onPressed: _resetControls,
+                    onPressed: _running ? null : _resetControls,
                     child: Text(
                       l10n.ideVisWhatIfReset,
                       style: TextStyle(
@@ -200,7 +242,10 @@ class _IdeWhatIfPanelState extends State<IdeWhatIfPanel> {
                     const SizedBox(height: 6),
                     DropdownButtonFormField<String>(
                       key: const Key('ide-whatif-plan-select'),
-                      initialValue: _plan,
+                      initialValue:
+                          widget.visuals.openingPlans.any((p) => p.id == _plan)
+                          ? _plan
+                          : '',
                       isDense: true,
                       decoration: _fieldDeco(tokens),
                       items: <DropdownMenuItem<String>>[
@@ -274,7 +319,14 @@ class _IdeWhatIfPanelState extends State<IdeWhatIfPanel> {
                             ),
                             const SizedBox(width: 8),
                             DropdownButton<String>(
-                              value: _branchOverrides[ev.id] ?? '',
+                              value:
+                                  ev.branches.any(
+                                    (b) =>
+                                        b.id == _branchOverrides[ev.id] &&
+                                        b.id != ev.defaultBranch,
+                                  )
+                                  ? (_branchOverrides[ev.id] ?? '')
+                                  : '',
                               isDense: true,
                               underline: const SizedBox.shrink(),
                               style: Theme.of(context).textTheme.labelSmall

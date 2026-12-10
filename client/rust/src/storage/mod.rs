@@ -1,8 +1,9 @@
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{LazyLock, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
@@ -12,6 +13,16 @@ use crate::engine;
 use crate::package;
 
 static NEXT_ID_SEQ: AtomicU64 = AtomicU64::new(1);
+static SETTINGS_LOCK: Mutex<()> = Mutex::new(());
+static PENDING_TURN_TARGETS: LazyLock<Mutex<HashMap<PathBuf, (String, u32)>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+const SETTINGS_PORTABLE_META: &str = ".settings_portable_meta.json";
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct SettingsPortableMeta {
+    updated_at: String,
+    portable_sha256: String,
+}
 
 #[derive(Clone, Serialize, Deserialize, Default)]
 pub struct ModelProfile {
@@ -223,7 +234,9 @@ pub fn validate_safe_id(id: &str) -> Result<(), String> {
         || id == ".."
         || id.contains('/')
         || id.contains('\\')
+        || id.contains(':')
         || id.contains('\0')
+        || id.ends_with(['.', ' '])
         || id.chars().any(|c| c.is_control())
     {
         return Err(format!("非法标识符：{id}"));
@@ -305,6 +318,61 @@ pub fn novel_worldbook_root(wdir: &Path) -> PathBuf {
     wdir.join("files")
 }
 
+fn portable_settings_sha256(settings: &AppSettings) -> Result<String, String> {
+    let mut val = serde_json::to_value(settings).map_err(|e| format!("序列化设置失败：{e}"))?;
+    if let Some(obj) = val.as_object_mut() {
+        obj.remove("recent_local_projects");
+    }
+    let bytes = serde_json::to_vec(&val).map_err(|e| format!("序列化设置失败：{e}"))?;
+    Ok(crate::workspace::sha256_bytes_hex(&bytes))
+}
+
+fn read_settings_portable_meta(app_data_dir: &str) -> Option<SettingsPortableMeta> {
+    let raw = fs::read_to_string(Path::new(app_data_dir).join(SETTINGS_PORTABLE_META)).ok()?;
+    serde_json::from_str(&raw).ok()
+}
+
+fn write_settings_portable_meta(
+    app_data_dir: &str,
+    portable_sha256: String,
+    updated_at: String,
+) -> Result<(), String> {
+    let path = Path::new(app_data_dir).join(SETTINGS_PORTABLE_META);
+    let meta = SettingsPortableMeta {
+        updated_at,
+        portable_sha256,
+    };
+    let text =
+        serde_json::to_string_pretty(&meta).map_err(|e| format!("序列化设置元信息失败：{e}"))?;
+    crate::workspace::atomic_write_path_with_mode(&path, format!("{text}\n").as_bytes(), true)
+}
+
+pub(crate) fn settings_portable_updated_at(app_data_dir: &str, settings: &AppSettings) -> String {
+    if let Ok(hash) = portable_settings_sha256(settings) {
+        if let Some(meta) = read_settings_portable_meta(app_data_dir) {
+            if meta.portable_sha256 == hash && !meta.updated_at.is_empty() {
+                return meta.updated_at;
+            }
+        }
+    }
+    Path::new(app_data_dir)
+        .join("settings.json")
+        .metadata()
+        .and_then(|meta| meta.modified())
+        .map(iso_utc)
+        .unwrap_or_default()
+}
+
+fn save_settings_file_raw(app_data_dir: &str, settings: &AppSettings) -> Result<(), String> {
+    let root = Path::new(app_data_dir);
+    fs::create_dir_all(root).map_err(|e| format!("创建应用数据目录失败：{e}"))?;
+    let path = root.join("settings.json");
+    let json_text =
+        serde_json::to_string_pretty(settings).map_err(|e| format!("序列化设置失败：{e}"))?;
+    crate::workspace::atomic_write_path_with_mode(&path, format!("{json_text}\n").as_bytes(), true)
+        .map_err(|e| format!("写入设置文件失败：{e}"))
+}
+
 pub fn load_settings(app_data_dir: &str) -> Result<AppSettings, String> {
     let path = Path::new(app_data_dir).join("settings.json");
     if !path.exists() {
@@ -315,12 +383,36 @@ pub fn load_settings(app_data_dir: &str) -> Result<AppSettings, String> {
 }
 
 pub fn save_settings(app_data_dir: &str, settings: &AppSettings) -> Result<(), String> {
-    let root = Path::new(app_data_dir);
-    fs::create_dir_all(root).map_err(|e| format!("创建应用数据目录失败：{e}"))?;
-    let path = root.join("settings.json");
-    let json_text =
-        serde_json::to_string_pretty(settings).map_err(|e| format!("序列化设置失败：{e}"))?;
-    fs::write(&path, format!("{json_text}\n")).map_err(|e| format!("写入设置文件失败：{e}"))
+    let _guard = SETTINGS_LOCK
+        .lock()
+        .map_err(|_| "锁定设置文件失败".to_string())?;
+    let prev_hash = load_settings(app_data_dir)
+        .ok()
+        .and_then(|prev| portable_settings_sha256(&prev).ok());
+    let settings_existed = Path::new(app_data_dir).join("settings.json").exists();
+    let next_hash = portable_settings_sha256(settings)?;
+    save_settings_file_raw(app_data_dir, settings)?;
+    let portable_changed = !settings_existed
+        || prev_hash.as_deref() != Some(next_hash.as_str())
+        || read_settings_portable_meta(app_data_dir).is_none();
+    if portable_changed {
+        let _ = write_settings_portable_meta(app_data_dir, next_hash, now_iso_utc());
+    }
+    Ok(())
+}
+
+pub(crate) fn save_settings_from_sync(
+    app_data_dir: &str,
+    settings: &AppSettings,
+    updated_at: &str,
+) -> Result<(), String> {
+    let _guard = SETTINGS_LOCK
+        .lock()
+        .map_err(|_| "锁定设置文件失败".to_string())?;
+    let next_hash = portable_settings_sha256(settings)?;
+    save_settings_file_raw(app_data_dir, settings)?;
+    let _ = write_settings_portable_meta(app_data_dir, next_hash, updated_at.to_string());
+    Ok(())
 }
 
 pub fn record_recent_local_project(
@@ -329,7 +421,22 @@ pub fn record_recent_local_project(
     title: &str,
     file_count: u32,
 ) -> Result<Vec<RecentLocalProject>, String> {
-    let mut settings = load_settings(app_data_dir).unwrap_or_default();
+    let _guard = SETTINGS_LOCK
+        .lock()
+        .map_err(|_| "锁定设置文件失败".to_string())?;
+    let mut settings = load_settings(app_data_dir)?;
+    // 若尚无独立可同步设置时间戳，在改写 settings.json 前先固化既有 mtime，避免本地近期项目抬高同步时间
+    if read_settings_portable_meta(app_data_dir).is_none() {
+        let existing_mtime = Path::new(app_data_dir)
+            .join("settings.json")
+            .metadata()
+            .and_then(|m| m.modified())
+            .map(iso_utc)
+            .unwrap_or_else(|_| now_iso_utc());
+        if let Ok(hash) = portable_settings_sha256(&settings) {
+            let _ = write_settings_portable_meta(app_data_dir, hash, existing_mtime);
+        }
+    }
     let now = now_iso_utc();
     settings
         .recent_local_projects
@@ -344,7 +451,7 @@ pub fn record_recent_local_project(
         },
     );
     settings.recent_local_projects.truncate(12);
-    save_settings(app_data_dir, &settings)?;
+    save_settings_file_raw(app_data_dir, &settings)?;
     Ok(settings.recent_local_projects)
 }
 
@@ -419,7 +526,7 @@ pub fn sync_engine_files_to_disk(
     for old_key in existing_engine_keys {
         if !new_engine_files.contains_key(&old_key) {
             let safe = validate_rel_path(&old_key)?;
-            let target = files_root.join(&safe);
+            let target = crate::workspace::join_rel_path(files_root, &safe);
             if target.exists() {
                 let _ = fs::remove_file(&target);
             }
@@ -428,7 +535,7 @@ pub fn sync_engine_files_to_disk(
 
     for (rel, content) in new_engine_files {
         let safe = validate_rel_path(rel)?;
-        let target = files_root.join(&safe);
+        let target = crate::workspace::join_rel_path(files_root, &safe);
         if let Some(parent) = target.parent() {
             fs::create_dir_all(parent).map_err(|e| format!("创建父目录失败：{e}"))?;
         }
@@ -444,7 +551,7 @@ pub fn write_all_files_to_disk(
     fs::create_dir_all(files_root).map_err(|e| format!("创建文件目录失败：{e}"))?;
     for (rel, bytes) in all_files {
         let safe = validate_rel_path(rel)?;
-        let target = files_root.join(&safe);
+        let target = crate::workspace::join_rel_path(files_root, &safe);
         if let Some(parent) = target.parent() {
             fs::create_dir_all(parent).map_err(|e| format!("创建父目录失败：{e}"))?;
         }
@@ -468,8 +575,24 @@ pub fn read_world_meta(wdir: &Path) -> Result<WorldMeta, String> {
 
 pub fn write_world_meta(wdir: &Path, meta: &WorldMeta) -> Result<(), String> {
     let text = serde_json::to_string_pretty(meta).map_err(|e| format!("序列化元数据失败：{e}"))?;
-    fs::write(wdir.join("meta.json"), format!("{text}\n"))
+    fs::create_dir_all(wdir).map_err(|e| format!("创建世界目录失败：{e}"))?;
+    let root = wdir
+        .canonicalize()
+        .map_err(|e| format!("规范化世界目录失败：{e}"))?;
+    crate::workspace::atomic_write_contained(&root, "meta.json", format!("{text}\n").as_bytes())
         .map_err(|e| format!("写入世界元数据失败：{e}"))
+}
+
+pub(crate) fn resolve_safe_cover_path(wdir: &Path, cover_path: Option<&str>) -> Option<PathBuf> {
+    let rel = cover_path.map(str::trim).filter(|s| !s.is_empty())?;
+    let norm = validate_rel_path(rel).ok()?;
+    let canonical_root = wdir.canonicalize().ok()?;
+    let target = crate::workspace::resolve_contained_target(&canonical_root, &norm).ok()?;
+    if target.is_file() {
+        Some(target)
+    } else {
+        None
+    }
 }
 
 pub fn resolve_player_user_name(state: &Value) -> String {
@@ -567,6 +690,9 @@ pub fn write_save_data(wdir: &Path, save: &SaveData) -> Result<(), String> {
 
 pub(crate) fn write_save_chat_mirror(root: &Path, save: &SaveData) -> Result<(), String> {
     validate_safe_id(&save.save_id)?;
+    let canonical_root = root
+        .canonicalize()
+        .map_err(|e| format!("规范化作品目录失败：{e}"))?;
     let mut jsonl_lines = Vec::with_capacity(save.chat_lines.len() + 1);
     let user_name = resolve_player_user_name(&save.state);
     let header = json!({
@@ -580,7 +706,7 @@ pub(crate) fn write_save_chat_mirror(root: &Path, save: &SaveData) -> Result<(),
         jsonl_lines.push(line.to_string());
     }
     crate::workspace::atomic_write_contained(
-        root,
+        &canonical_root,
         &format!("saves/{}.chat.jsonl", save.save_id),
         format!("{}\n", jsonl_lines.join("\n")).as_bytes(),
     )
@@ -912,6 +1038,7 @@ fn yaml_inline(raw: &str) -> String {
 
 pub fn delete_world(app_data_dir: &str, world_id: &str) -> Result<(), String> {
     let wdir = world_dir(app_data_dir, world_id)?;
+    clear_pending_turn_target(&wdir);
     if wdir.exists() {
         fs::remove_dir_all(&wdir).map_err(|e| format!("删除世界目录失败：{e}"))?;
     }
@@ -961,12 +1088,11 @@ pub fn load_world_session_json(app_data_dir: &str, world_id: &str) -> Result<Str
     let meta = read_world_meta(&wdir)?;
     let save = read_save_data(&wdir, &meta.active_save_id)?;
     let saves = list_saves(app_data_dir, world_id)?;
-    let cover_abs_path = meta
-        .cover_path
-        .as_deref()
-        .map(|rel| wdir.join(rel))
-        .filter(|p| p.exists())
-        .map(|p| p.to_string_lossy().to_string());
+    let cover_abs_path = resolve_safe_cover_path(&wdir, meta.cover_path.as_deref()).map(|p| {
+        crate::workspace::strip_windows_verbatim_prefix(&p)
+            .to_string_lossy()
+            .to_string()
+    });
 
     let player_identity = extract_player_identity(&save.state);
     let opening_plan_id = save
@@ -1191,6 +1317,42 @@ pub fn switch_save(app_data_dir: &str, world_id: &str, save_id: &str) -> Result<
     load_world_session_json(app_data_dir, world_id)
 }
 
+fn turn_target_key(wdir: &Path) -> PathBuf {
+    wdir.canonicalize().unwrap_or_else(|_| wdir.to_path_buf())
+}
+
+fn save_current_floor(save: &SaveData) -> u32 {
+    save.session
+        .get("currentFloor")
+        .and_then(Value::as_u64)
+        .unwrap_or(0) as u32
+}
+
+fn record_pending_turn_target(wdir: &Path, save_id: &str, floor: u32) {
+    if let Ok(mut map) = PENDING_TURN_TARGETS.lock() {
+        map.insert(turn_target_key(wdir), (save_id.to_string(), floor));
+    }
+}
+
+fn verify_pending_turn_target(wdir: &Path, active_save_id: &str, floor: u32) -> Result<(), String> {
+    if let Ok(map) = PENDING_TURN_TARGETS.lock() {
+        if let Some((expected_save_id, expected_floor)) = map.get(&turn_target_key(wdir)) {
+            if expected_save_id != active_save_id || *expected_floor != floor {
+                return Err(format!(
+                    "当前活动存档或回合进度已变更（预期 {expected_save_id}@{expected_floor}，当前 {active_save_id}@{floor}），已拦截跨存档写入"
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn clear_pending_turn_target(wdir: &Path) {
+    if let Ok(mut map) = PENDING_TURN_TARGETS.lock() {
+        map.remove(&turn_target_key(wdir));
+    }
+}
+
 pub fn prepare_turn_context(
     app_data_dir: &str,
     world_id: &str,
@@ -1199,6 +1361,7 @@ pub fn prepare_turn_context(
     let wdir = world_dir(app_data_dir, world_id)?;
     let meta = read_world_meta(&wdir)?;
     let save = read_save_data(&wdir, &meta.active_save_id)?;
+    record_pending_turn_target(&wdir, &save.save_id, save_current_floor(&save));
     let files = engine_files_subset(&read_world_files_dir(&wdir.join("files"))?);
     let recent: Vec<Value> = save
         .chat_lines
@@ -1230,6 +1393,7 @@ pub fn prepare_bookkeeper_prompt(
     let wdir = world_dir(app_data_dir, world_id)?;
     let meta = read_world_meta(&wdir)?;
     let save = read_save_data(&wdir, &meta.active_save_id)?;
+    verify_pending_turn_target(&wdir, &save.save_id, save_current_floor(&save))?;
     let files = engine_files_subset(&read_world_files_dir(&wdir.join("files"))?);
     let living = save
         .session
@@ -1497,6 +1661,7 @@ pub fn commit_turn(
     let wdir = world_dir(app_data_dir, world_id)?;
     let mut meta = read_world_meta(&wdir)?;
     let mut save = read_save_data(&wdir, &meta.active_save_id)?;
+    verify_pending_turn_target(&wdir, &save.save_id, save_current_floor(&save))?;
     let files = engine_files_subset(&read_world_files_dir(&wdir.join("files"))?);
     let now = now_iso_utc();
 
@@ -1550,6 +1715,7 @@ pub fn commit_turn(
     write_save_data(&wdir, &save)?;
     update_meta_from_save(&mut meta, &save);
     write_world_meta(&wdir, &meta)?;
+    clear_pending_turn_target(&wdir);
 
     let response = json!({
         "ok": true,
@@ -1573,6 +1739,7 @@ pub fn commit_narration_only(
     let wdir = world_dir(app_data_dir, world_id)?;
     let mut meta = read_world_meta(&wdir)?;
     let mut save = read_save_data(&wdir, &meta.active_save_id)?;
+    verify_pending_turn_target(&wdir, &save.save_id, save_current_floor(&save))?;
     let now = now_iso_utc();
 
     let next_floor = save
@@ -1624,6 +1791,7 @@ pub fn commit_narration_only(
     write_save_data(&wdir, &save)?;
     update_meta_from_save(&mut meta, &save);
     write_world_meta(&wdir, &meta)?;
+    clear_pending_turn_target(&wdir);
 
     let response = json!({
         "ok": true,
@@ -1641,6 +1809,7 @@ pub fn rollback_turn(
     target_floor: u32,
 ) -> Result<String, String> {
     let wdir = world_dir(app_data_dir, world_id)?;
+    clear_pending_turn_target(&wdir);
     let mut meta = read_world_meta(&wdir)?;
     let mut save = read_save_data(&wdir, &meta.active_save_id)?;
     let files = engine_files_subset(&read_world_files_dir(&wdir.join("files"))?);
@@ -1875,9 +2044,12 @@ pub(crate) fn import_sync_snapshot(
         let world_id = generate_world_id()?;
         let meta = package::import_world_zip_bytes(temp_dir, bytes, Some(source), Some(&world_id))?;
         let staged = world_dir(temp_dir, &world_id)?;
+        let canonical_staged = staged
+            .canonicalize()
+            .map_err(|e| format!("无法规范化暂存作品目录：{e}"))?;
         for slot in list_saves(temp_dir, &world_id)? {
-            let save = read_save_data(&staged, &slot.save_id)?;
-            write_save_chat_mirror(&staged, &save)?;
+            let save = read_save_data(&canonical_staged, &slot.save_id)?;
+            write_save_chat_mirror(&canonical_staged, &save)?;
         }
         let dest = world_dir(app_data_dir, &world_id)?;
         fs::rename(staged, dest).map_err(|e| e.to_string())?;

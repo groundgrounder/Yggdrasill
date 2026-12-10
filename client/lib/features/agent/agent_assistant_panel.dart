@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 
+import '../../app.dart';
 import '../../bridge/ygg_bridge.dart';
 import '../../l10n/app_localizations.dart';
 import '../../theme/ygg_controls.dart';
@@ -111,11 +112,14 @@ class _AgentAssistantPanelState extends State<AgentAssistantPanel> {
   late AppSettings _settings;
   late List<AgentChatTurn> _turns;
   String? _activeRunId;
+  String? _stoppingRunId;
+  AgentChatTurn? _activeTurn;
   StreamSubscription<AgentStreamEvent>? _runSub;
+  StreamSubscription<AgentStreamEvent>? _drainingSub;
   String? _rollingSnapshotId;
   int _runSeq = 0;
 
-  bool get _isRunning => _activeRunId != null;
+  bool get _isRunning => _activeRunId != null || _stoppingRunId != null;
 
   bool get _isPrimaryModelConfigured =>
       _settings.primaryModel.baseUrl.trim().isNotEmpty &&
@@ -151,6 +155,15 @@ class _AgentAssistantPanelState extends State<AgentAssistantPanel> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final globalSettings = YggSettingsScope.maybeOf(context);
+    if (globalSettings != null) {
+      _settings = globalSettings;
+    }
+  }
+
+  @override
   void dispose() {
     _cancelActiveRunSilently();
     _inputCtrl.dispose();
@@ -172,15 +185,22 @@ class _AgentAssistantPanelState extends State<AgentAssistantPanel> {
   }
 
   void _cancelActiveRunSilently() {
-    final runId = _activeRunId;
+    final runId = _activeRunId ?? _stoppingRunId;
     _activeRunId = null;
+    _stoppingRunId = null;
+    _activeTurn = null;
     if (runId != null) {
-      unawaited(widget.gateway.agentCancelRun(runId));
+      unawaited(widget.gateway.agentCancelRun(runId).catchError((_) => false));
     }
     final sub = _runSub;
     _runSub = null;
     if (sub != null) {
       unawaited(sub.cancel());
+    }
+    final draining = _drainingSub;
+    _drainingSub = null;
+    if (draining != null) {
+      unawaited(draining.cancel());
     }
   }
 
@@ -195,19 +215,40 @@ class _AgentAssistantPanelState extends State<AgentAssistantPanel> {
 
   Future<void> _stopActiveRun() async {
     final runId = _activeRunId;
-    if (runId == null) return;
-    _activeRunId = null;
-    await widget.gateway.agentCancelRun(runId);
-    await _runSub?.cancel();
-    _runSub = null;
-    if (!mounted) return;
-    setState(() {
-      if (_turns.isNotEmpty && _turns.last.isRunning) {
-        _turns.last.isRunning = false;
-        _turns.last.cancelled = true;
-        _finalizePendingActivities(_turns.last, ok: false);
+    final turn = _activeTurn;
+    final sub = _runSub;
+    if (runId == null || _stoppingRunId == runId) return;
+    _stoppingRunId = runId;
+    if (mounted) setState(() {});
+    try {
+      await widget.gateway.agentCancelRun(runId);
+    } catch (_) {
+      // 忽略已自然结束的 run 取消异常
+    } finally {
+      if (_runSub == sub) {
+        _runSub = null;
+        // 若后台流尚未关闭，暂留为仅接收本轮 TurnChangesReady 尾包的排空订阅，下一次发送或销毁时清理
+        if (sub != null && turn != null) {
+          final prevDraining = _drainingSub;
+          _drainingSub = sub;
+          if (prevDraining != null && !identical(prevDraining, sub)) {
+            unawaited(prevDraining.cancel());
+          }
+        }
       }
-    });
+      if (_activeRunId == runId) _activeRunId = null;
+      if (_activeTurn == turn) _activeTurn = null;
+      if (_stoppingRunId == runId) _stoppingRunId = null;
+      if (mounted) {
+        setState(() {
+          if (turn != null && turn.isRunning) {
+            turn.isRunning = false;
+            turn.cancelled = true;
+            _finalizePendingActivities(turn, ok: false);
+          }
+        });
+      }
+    }
   }
 
   void _scrollToBottom() {
@@ -251,9 +292,15 @@ class _AgentAssistantPanelState extends State<AgentAssistantPanel> {
       isRunning: true,
     );
 
+    final prevDraining = _drainingSub;
+    _drainingSub = null;
+    if (prevDraining != null) {
+      unawaited(prevDraining.cancel());
+    }
     _inputCtrl.clear();
     setState(() {
       _activeRunId = runId;
+      _activeTurn = turn;
       _turns.add(turn);
     });
     _scrollToBottom();
@@ -271,15 +318,37 @@ class _AgentAssistantPanelState extends State<AgentAssistantPanel> {
       protocol: AgentToolProtocol.auto,
     );
 
-    _runSub = widget.gateway.agentRunTurn(request).listen(
+    late final StreamSubscription<AgentStreamEvent> sub;
+    sub = widget.gateway.agentRunTurn(request).listen(
       (AgentStreamEvent event) {
         if (!mounted) return;
+        final isActive = _activeRunId == runId || _stoppingRunId == runId;
+        if (!isActive) {
+          // 已停止的旧流仅允许接收其自身的改动摘要用于展示回滚卡片，并在终止事件后自动清理
+          if (event is AgentStreamEventTurnChangesReady) {
+            setState(() => turn.changeSummary = event.summary);
+            if (event.summary.files.isNotEmpty) {
+              widget.onWorkspaceMutated?.call();
+            }
+          } else if (event is AgentStreamEventCancelled ||
+              event is AgentStreamEventDone ||
+              event is AgentStreamEventError) {
+            if (identical(_drainingSub, sub)) {
+              _drainingSub = null;
+              unawaited(sub.cancel());
+            }
+          }
+          return;
+        }
         _handleStreamEvent(turn, runId, event);
       },
       onError: (Object err) {
+        if (identical(_drainingSub, sub)) _drainingSub = null;
         if (!mounted) return;
+        if (_activeRunId != runId && _stoppingRunId != runId) return;
         setState(() {
           if (_activeRunId == runId) _activeRunId = null;
+          if (_activeTurn == turn) _activeTurn = null;
           turn.isRunning = false;
           turn.errorMessage = err.toString();
           _finalizePendingActivities(turn, ok: false);
@@ -287,14 +356,21 @@ class _AgentAssistantPanelState extends State<AgentAssistantPanel> {
         _scrollToBottom();
       },
       onDone: () {
+        if (identical(_drainingSub, sub)) _drainingSub = null;
         if (!mounted) return;
+        if (_activeRunId != runId && _stoppingRunId != runId) return;
         setState(() {
           if (_activeRunId == runId) _activeRunId = null;
+          if (_activeTurn == turn) _activeTurn = null;
           turn.isRunning = false;
-          _finalizePendingActivities(turn, ok: !turn.cancelled && turn.errorMessage == null);
+          _finalizePendingActivities(
+            turn,
+            ok: !turn.cancelled && turn.errorMessage == null,
+          );
         });
       },
     );
+    _runSub = sub;
   }
 
   void _handleStreamEvent(
@@ -463,6 +539,7 @@ class _AgentAssistantPanelState extends State<AgentAssistantPanel> {
   }
 
   Future<void> _rollbackTurnSummary(AgentTurnChangeSummary summary) async {
+    final target = widget.target;
     final l10n = AppLocalizations.of(context)!;
     final confirmed = await showDialog<bool>(
       context: context,
@@ -482,16 +559,18 @@ class _AgentAssistantPanelState extends State<AgentAssistantPanel> {
         ],
       ),
     );
-    if (confirmed != true || !mounted) return;
+    if (confirmed != true || !mounted || !_sameTarget(target, widget.target)) {
+      return;
+    }
 
     setState(() => _rollingSnapshotId = summary.snapshotId);
     try {
       final res = await widget.gateway.agentRollbackTurn(
         appDataDir: widget.appDataDir,
-        target: widget.target,
+        target: target,
         snapshotId: summary.snapshotId,
       );
-      if (!mounted) return;
+      if (!mounted || !_sameTarget(target, widget.target)) return;
       _markSnapshotRolledBack(summary.snapshotId);
       setState(() => _rollingSnapshotId = null);
       widget.onWorkspaceMutated?.call();

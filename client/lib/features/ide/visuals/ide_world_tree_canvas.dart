@@ -1,6 +1,5 @@
 import 'dart:math' as math;
 
-import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 import '../../../l10n/app_localizations.dart';
@@ -77,8 +76,17 @@ class _IdeWorldTreeCanvasState extends State<IdeWorldTreeCanvas> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.worldTree != widget.worldTree) {
       _initialFitApplied = false;
-      if (_selectedNodeId == null && widget.worldTree.nodes.isNotEmpty) {
-        _selectedNodeId = widget.worldTree.nodes.first.id;
+      if (_selectedWorldline.isNotEmpty &&
+          !widget.worldTree.worldlines.any((w) => w.id == _selectedWorldline)) {
+        _selectedWorldline = '';
+      }
+      final hasSelected =
+          _selectedNodeId != null &&
+          widget.worldTree.nodes.any((n) => n.id == _selectedNodeId);
+      if (!hasSelected) {
+        _selectedNodeId = widget.worldTree.nodes.isNotEmpty
+            ? widget.worldTree.nodes.first.id
+            : null;
       }
     }
   }
@@ -508,53 +516,41 @@ class _IdeWorldTreeCanvasState extends State<IdeWorldTreeCanvas> {
                             });
                           }
 
-                          return Listener(
-                            onPointerSignal: (PointerSignalEvent signal) {
-                              if (signal is PointerScrollEvent) {
-                                final factor =
-                                    signal.scrollDelta.dy > 0 ? 0.90 : 1.11;
-                                _applyScaleAnchored(
-                                  _currentScale * factor,
-                                  viewportFocal: signal.localPosition,
-                                );
-                              }
-                            },
-                            child: InteractiveViewer(
-                              key: const Key('ide-tree-interactive-viewer'),
-                              transformationController: _transformCtrl,
-                              constrained: false,
-                              boundaryMargin: const EdgeInsets.all(420),
-                              minScale: math.min(_fitScale * 0.75, 0.12),
-                              maxScale: _maxScale,
-                              child: SizedBox(
-                                width: canvasSize.width,
-                                height: canvasSize.height,
-                                child: Stack(
-                                  clipBehavior: Clip.none,
-                                  children: <Widget>[
-                                    Positioned.fill(
-                                      child: CustomPaint(
-                                        painter: _WorldTreeEdgePainter(
-                                          nodes: nodeMap,
-                                          edges: visibleEdges,
-                                          positionOf: _nodePosition,
-                                          density: effectiveDensity,
-                                          selectedNodeId: _selectedNodeId,
-                                          tokens: tokens,
-                                        ),
+                          return InteractiveViewer(
+                            key: const Key('ide-tree-interactive-viewer'),
+                            transformationController: _transformCtrl,
+                            constrained: false,
+                            boundaryMargin: const EdgeInsets.all(420),
+                            minScale: math.min(_fitScale * 0.75, 0.12),
+                            maxScale: _maxScale,
+                            child: SizedBox(
+                              width: canvasSize.width,
+                              height: canvasSize.height,
+                              child: Stack(
+                                clipBehavior: Clip.none,
+                                children: <Widget>[
+                                  Positioned.fill(
+                                    child: CustomPaint(
+                                      painter: _WorldTreeEdgePainter(
+                                        nodes: nodeMap,
+                                        edges: visibleEdges,
+                                        positionOf: _nodePosition,
+                                        density: effectiveDensity,
+                                        selectedNodeId: _selectedNodeId,
+                                        tokens: tokens,
                                       ),
                                     ),
-                                    for (final node in nodes)
-                                      _buildTreeNodeWidget(
-                                        context,
-                                        node,
-                                        tokens,
-                                        effectiveDensity,
-                                        selected: node.id == _selectedNodeId,
-                                        highlighted: _matchesSearch(node),
-                                      ),
-                                  ],
-                                ),
+                                  ),
+                                  for (final node in nodes)
+                                    _buildTreeNodeWidget(
+                                      context,
+                                      node,
+                                      tokens,
+                                      effectiveDensity,
+                                      selected: node.id == _selectedNodeId,
+                                      highlighted: _matchesSearch(node),
+                                    ),
+                                ],
                               ),
                             ),
                           );

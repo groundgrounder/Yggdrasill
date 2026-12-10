@@ -38,10 +38,16 @@ class _NovelConsistencySheetState extends State<NovelConsistencySheet> {
   String? _deepSummary;
   List<NovelConsistencyIssueModel>? _deepIssues;
   String? _deepError;
+  String? _activeRequestId;
   StreamSubscription<LlmStreamEvent>? _sub;
 
   @override
   void dispose() {
+    final reqId = _activeRequestId;
+    _activeRequestId = null;
+    if (reqId != null) {
+      unawaited(widget.gateway.llmCancelStream(reqId).catchError((_) => false));
+    }
     _sub?.cancel();
     super.dispose();
   }
@@ -78,8 +84,10 @@ class _NovelConsistencySheetState extends State<NovelConsistencySheet> {
         ? LlmResponseMode.jsonSchema
         : LlmResponseMode.promptJson;
 
+    final reqId = 'novel-check-${DateTime.now().microsecondsSinceEpoch}';
+    _activeRequestId = reqId;
     final req = LlmStreamRequest(
-      requestId: 'novel-check-${DateTime.now().microsecondsSinceEpoch}',
+      requestId: reqId,
       endpointUrl: profile.baseUrl.trim(),
       apiKey: profile.apiKey.trim(),
       model: profile.model.trim(),
@@ -119,6 +127,8 @@ class _NovelConsistencySheetState extends State<NovelConsistencySheet> {
 
     try {
       await completer.future;
+      _activeRequestId = null;
+      if (!mounted) return;
       final raw = _extractJsonObject(buf.toString());
       final decoded = jsonDecode(raw) as Map<String, dynamic>;
       final summary = (decoded['summary'] ?? '').toString().trim();
@@ -138,6 +148,7 @@ class _NovelConsistencySheetState extends State<NovelConsistencySheet> {
         _runningDeep = false;
       });
     } catch (err) {
+      _activeRequestId = null;
       if (!mounted) return;
       setState(() {
         _deepError = err.toString();

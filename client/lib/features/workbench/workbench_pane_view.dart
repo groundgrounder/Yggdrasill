@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../../l10n/app_localizations.dart';
@@ -112,9 +114,13 @@ class _WorkbenchSplitView extends StatelessWidget {
         final totalMain = isHorizontal
             ? constraints.maxWidth
             : constraints.maxHeight;
-        final usable = (totalMain - 5).clamp(1.0, double.infinity);
-        final firstSize = (usable * split.ratio).clamp(120.0, usable - 120.0);
-        final secondSize = (usable - firstSize).clamp(1.0, double.infinity);
+        final usable = math.max(2.0, totalMain - 5);
+        final minPane = math.min(120.0, usable / 2.0);
+        final firstSize = (usable * split.ratio).clamp(
+          minPane,
+          usable - minPane,
+        );
+        final secondSize = math.max(1.0, usable - firstSize);
 
         final divider = MouseRegion(
           cursor: isHorizontal
@@ -432,10 +438,14 @@ class _WorkbenchLeafPaneViewState extends State<_WorkbenchLeafPaneView> {
         color: tokens.canvas,
         border: Border(bottom: BorderSide(color: tokens.borderSubtle)),
       ),
-      child: Row(
-        children: <Widget>[
-          Expanded(
-            child: DragTarget<WorkbenchTabDragData>(
+      child: LayoutBuilder(
+        builder: (BuildContext context, BoxConstraints tabBarConstraints) {
+          final isNarrow = tabBarConstraints.maxWidth < 140;
+          final hideActions = tabBarConstraints.maxWidth < 68;
+          return Row(
+            children: <Widget>[
+              Expanded(
+                child: DragTarget<WorkbenchTabDragData>(
               onWillAcceptWithDetails: (_) => true,
               onAcceptWithDetails:
                   (DragTargetDetails<WorkbenchTabDragData> details) {
@@ -609,107 +619,119 @@ class _WorkbenchLeafPaneViewState extends State<_WorkbenchLeafPaneView> {
                   },
             ),
           ),
-          // 窗格标签栏右侧：仅保留统一紧凑的「拆分 ▾」与（多窗格时）「关闭窗格」
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 6),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                PopupMenuButton<Axis>(
-                  key: Key('wb-pane-split-menu-${widget.pane.paneId}'),
-                  tooltip: l10n.wbPaneSplitTooltip,
-                  padding: EdgeInsets.zero,
-                  color: tokens.surface,
-                  surfaceTintColor: Colors.transparent,
-                  elevation: 2,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(YggRadii.md),
-                    side: BorderSide(color: tokens.borderSubtle),
-                  ),
-                  onSelected: (Axis axis) => widget.onSplitPane(axis),
-                  itemBuilder: (BuildContext ctx) => <PopupMenuEntry<Axis>>[
-                    PopupMenuItem<Axis>(
-                      key: Key('wb-pane-split-right-${widget.pane.paneId}'),
-                      value: Axis.horizontal,
-                      height: 34,
-                      child: Row(
-                        children: <Widget>[
-                          Icon(
-                            YggIcons.splitRight,
-                            size: 14,
-                            color: tokens.inkSecondary,
-                          ),
-                          const SizedBox(width: 8),
-                          Text(l10n.wbPaneSplitRight),
-                        ],
-                      ),
-                    ),
-                    PopupMenuItem<Axis>(
-                      key: Key('wb-pane-split-down-${widget.pane.paneId}'),
-                      value: Axis.vertical,
-                      height: 34,
-                      child: Row(
-                        children: <Widget>[
-                          Icon(
-                            YggIcons.splitDown,
-                            size: 14,
-                            color: tokens.inkSecondary,
-                          ),
-                          const SizedBox(width: 8),
-                          Text(l10n.wbPaneSplitDown),
-                        ],
-                      ),
-                    ),
-                  ],
-                  child: Container(
-                    height: 24,
-                    padding: const EdgeInsets.symmetric(horizontal: 7),
-                    decoration: BoxDecoration(
-                      color: tokens.surfaceSubtle,
-                      borderRadius: BorderRadius.circular(YggRadii.sm),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: <Widget>[
-                        Icon(
-                          YggIcons.splitRight,
-                          size: 12.5,
-                          color: tokens.inkSecondary,
+              // 窗格标签栏右侧：仅保留统一紧凑的「拆分 ▾」与（多窗格时）「关闭窗格」
+              if (!hideActions)
+                Padding(
+                  padding: EdgeInsets.symmetric(horizontal: isNarrow ? 2 : 6),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      PopupMenuButton<Axis>(
+                        key: Key('wb-pane-split-menu-${widget.pane.paneId}'),
+                        tooltip: l10n.wbPaneSplitTooltip,
+                        padding: EdgeInsets.zero,
+                        color: tokens.surface,
+                        surfaceTintColor: Colors.transparent,
+                        elevation: 2,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(YggRadii.md),
+                          side: BorderSide(color: tokens.borderSubtle),
                         ),
-                        const SizedBox(width: 4),
-                        Text(
-                          l10n.wbPaneSplitLabel,
-                          style: Theme.of(context).textTheme.labelSmall
-                              ?.copyWith(
-                                fontSize: 11,
+                        onSelected: (Axis axis) => widget.onSplitPane(axis),
+                        itemBuilder: (BuildContext ctx) =>
+                            <PopupMenuEntry<Axis>>[
+                              PopupMenuItem<Axis>(
+                                key: Key(
+                                  'wb-pane-split-right-${widget.pane.paneId}',
+                                ),
+                                value: Axis.horizontal,
+                                height: 34,
+                                child: Row(
+                                  children: <Widget>[
+                                    Icon(
+                                      YggIcons.splitRight,
+                                      size: 14,
+                                      color: tokens.inkSecondary,
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Text(l10n.wbPaneSplitRight),
+                                  ],
+                                ),
+                              ),
+                              PopupMenuItem<Axis>(
+                                key: Key(
+                                  'wb-pane-split-down-${widget.pane.paneId}',
+                                ),
+                                value: Axis.vertical,
+                                height: 34,
+                                child: Row(
+                                  children: <Widget>[
+                                    Icon(
+                                      YggIcons.splitDown,
+                                      size: 14,
+                                      color: tokens.inkSecondary,
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Text(l10n.wbPaneSplitDown),
+                                  ],
+                                ),
+                              ),
+                            ],
+                        child: Container(
+                          height: 24,
+                          padding: EdgeInsets.symmetric(
+                            horizontal: isNarrow ? 5 : 7,
+                          ),
+                          decoration: BoxDecoration(
+                            color: tokens.surfaceSubtle,
+                            borderRadius: BorderRadius.circular(YggRadii.sm),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: <Widget>[
+                              Icon(
+                                YggIcons.splitRight,
+                                size: 12.5,
                                 color: tokens.inkSecondary,
                               ),
+                              if (!isNarrow) ...<Widget>[
+                                const SizedBox(width: 4),
+                                Text(
+                                  l10n.wbPaneSplitLabel,
+                                  style: Theme.of(context).textTheme.labelSmall
+                                      ?.copyWith(
+                                        fontSize: 11,
+                                        color: tokens.inkSecondary,
+                                      ),
+                                ),
+                                const SizedBox(width: 2),
+                                Icon(
+                                  YggIcons.chevronDown,
+                                  size: 11.5,
+                                  color: tokens.inkTertiary,
+                                ),
+                              ],
+                            ],
+                          ),
                         ),
-                        const SizedBox(width: 2),
-                        Icon(
-                          YggIcons.chevronDown,
-                          size: 11.5,
-                          color: tokens.inkTertiary,
+                      ),
+                      if (widget.totalPaneCount > 1) ...<Widget>[
+                        const SizedBox(width: 3),
+                        YggChromeIconButton(
+                          key: Key('wb-pane-close-${widget.pane.paneId}'),
+                          icon: YggIcons.close,
+                          tooltip: l10n.wbPaneClosePane,
+                          size: 24,
+                          iconSize: 13.5,
+                          onPressed: widget.onClosePane,
                         ),
                       ],
-                    ),
+                    ],
                   ),
                 ),
-                if (widget.totalPaneCount > 1) ...<Widget>[
-                  const SizedBox(width: 3),
-                  YggChromeIconButton(
-                    key: Key('wb-pane-close-${widget.pane.paneId}'),
-                    icon: YggIcons.close,
-                    tooltip: l10n.wbPaneClosePane,
-                    size: 24,
-                    iconSize: 13.5,
-                    onPressed: widget.onClosePane,
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ],
+            ],
+          );
+        },
       ),
     );
   }

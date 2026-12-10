@@ -1,4 +1,7 @@
-use std::{collections::HashSet, time::Duration};
+use std::{
+    collections::HashSet,
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
 
 use reqwest::{redirect, Client, Method, Response, StatusCode, Url};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
@@ -7,7 +10,17 @@ use super::config::WebDavConfig;
 
 const MAX_OBJECT_BYTES: usize = 192 * 1024 * 1024;
 const MAX_LIST_BYTES: usize = 8 * 1024 * 1024;
+pub const LOCK_DIR: &str = "ygg-sync-lock";
+pub const LOCK_LEASE_PATH: &str = "ygg-sync-lock/lock.json";
+pub const DEFAULT_LOCK_TTL_SECS: u64 = 600;
 const PROPERTIES: &str = r#"<?xml version="1.0" encoding="utf-8"?><D:propfind xmlns:D="DAV:"><D:prop><D:resourcetype/><D:getcontentlength/><D:getlastmodified/></D:prop></D:propfind>"#;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(super) struct LockLease {
+    pub owner: String,
+    pub acquired_at_ms: u64,
+    pub ttl_secs: u64,
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BackupEntry {
@@ -22,6 +35,7 @@ pub struct WebDav {
     username: String,
     password: String,
     dirs: HashSet<String>,
+    lock_owner: Option<String>,
 }
 
 impl WebDav {
@@ -51,6 +65,7 @@ impl WebDav {
             username: config.username.clone(),
             password: config.password.clone(),
             dirs: HashSet::new(),
+            lock_owner: None,
         })
     }
 
@@ -166,18 +181,119 @@ impl WebDav {
         Ok(())
     }
 
-    pub(super) async fn acquire(&self) -> Result<(), String> {
-        match self.mkcol("ygg-sync-lock").await? {
-            StatusCode::CREATED => Ok(()),
-            StatusCode::METHOD_NOT_ALLOWED | StatusCode::MOVED_PERMANENTLY | StatusCode::LOCKED => {
-                Err("sync_remote_busy".into())
+    pub(super) async fn acquire(&mut self, force_unlock: bool) -> Result<(), String> {
+        let owner = crate::storage::generate_id("lock");
+        let lease = LockLease {
+            owner: owner.clone(),
+            acquired_at_ms: now_unix_ms(),
+            ttl_secs: DEFAULT_LOCK_TTL_SECS,
+        };
+        match self.mkcol(LOCK_DIR).await? {
+            StatusCode::CREATED => {
+                if let Err(err) = self.put_json(LOCK_LEASE_PATH, &lease).await {
+                    let _ = self.delete(LOCK_DIR).await;
+                    return Err(err);
+                }
+                self.lock_owner = Some(owner);
+                Ok(())
+            }
+            StatusCode::METHOD_NOT_ALLOWED
+            | StatusCode::MOVED_PERMANENTLY
+            | StatusCode::LOCKED
+            | StatusCode::CONFLICT => {
+                let can_takeover = if force_unlock {
+                    true
+                } else {
+                    self.is_remote_lock_expired().await?
+                };
+                if !can_takeover {
+                    return Err("sync_remote_busy".into());
+                }
+                let _ = self.delete(LOCK_LEASE_PATH).await;
+                self.delete(LOCK_DIR).await?;
+                match self.mkcol(LOCK_DIR).await? {
+                    StatusCode::CREATED => {
+                        let next_lease = LockLease {
+                            owner: owner.clone(),
+                            acquired_at_ms: now_unix_ms(),
+                            ttl_secs: DEFAULT_LOCK_TTL_SECS,
+                        };
+                        if let Err(err) = self.put_json(LOCK_LEASE_PATH, &next_lease).await {
+                            let _ = self.delete(LOCK_DIR).await;
+                            return Err(err);
+                        }
+                        self.lock_owner = Some(owner);
+                        Ok(())
+                    }
+                    StatusCode::METHOD_NOT_ALLOWED
+                    | StatusCode::MOVED_PERMANENTLY
+                    | StatusCode::LOCKED
+                    | StatusCode::CONFLICT => Err("sync_remote_busy".into()),
+                    status => Err(http_error(status)),
+                }
             }
             status => Err(http_error(status)),
         }
     }
 
-    pub(super) async fn release(&self) -> Result<(), String> {
-        self.delete("ygg-sync-lock").await
+    async fn is_remote_lock_expired(&self) -> Result<bool, String> {
+        if let Ok(Some(lease)) = self.get_json::<LockLease>(LOCK_LEASE_PATH).await {
+            let age_ms = now_unix_ms().saturating_sub(lease.acquired_at_ms);
+            let ttl_ms = lease.ttl_secs.saturating_mul(1000);
+            return Ok(age_ms >= ttl_ms);
+        }
+        // 回退：旧版仅创建目录无 lock.json，或崩溃于 MKCOL 与 PUT 之间时检查服务端 getlastmodified
+        let Some(modified) = self.lock_dir_last_modified().await else {
+            return Ok(false);
+        };
+        let Some(modified_secs) = parse_http_date_unix_secs(&modified) else {
+            return Ok(false);
+        };
+        let now_secs = now_unix_ms() / 1000;
+        Ok(now_secs.saturating_sub(modified_secs) >= DEFAULT_LOCK_TTL_SECS)
+    }
+
+    async fn lock_dir_last_modified(&self) -> Option<String> {
+        let response = Self::send(
+            self.request(
+                Method::from_bytes(b"PROPFIND").expect("static DAV method"),
+                LOCK_DIR,
+            )
+            .header("Depth", "0")
+            .header("Content-Type", "application/xml")
+            .body(PROPERTIES),
+        )
+        .await
+        .ok()?;
+        if !response.status().is_success() {
+            return None;
+        }
+        let bytes = bounded_bytes(response, 64 * 1024).await.ok()?;
+        let xml = std::str::from_utf8(&bytes).ok()?;
+        extract_first_last_modified(xml)
+    }
+
+    pub(super) async fn release(&mut self) -> Result<(), String> {
+        if let Some(expected_owner) = self.lock_owner.as_deref() {
+            if let Ok(Some(current)) = self.get_json::<LockLease>(LOCK_LEASE_PATH).await {
+                if current.owner != expected_owner {
+                    // 锁已被其他设备在过期后合法接管，不再误删新持锁者目录
+                    self.lock_owner = None;
+                    return Ok(());
+                }
+            }
+        }
+        let _ = self.delete(LOCK_LEASE_PATH).await;
+        self.delete(LOCK_DIR).await?;
+        self.lock_owner = None;
+        Ok(())
+    }
+
+    pub(super) async fn force_unlock_remote(&mut self) -> Result<(), String> {
+        let _ = self.delete(LOCK_LEASE_PATH).await;
+        self.delete(LOCK_DIR).await?;
+        self.lock_owner = None;
+        Ok(())
     }
 
     pub async fn get_bytes(&self, rel: &str) -> Result<Option<Vec<u8>>, String> {
@@ -279,6 +395,90 @@ impl WebDav {
             std::str::from_utf8(&bytes).map_err(|_| "sync_listing_invalid")?,
         )
     }
+}
+
+fn now_unix_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as u64
+}
+
+fn extract_first_last_modified(mut xml: &str) -> Option<String> {
+    let mut stack: Vec<&str> = Vec::new();
+    while let Some((content, after)) = xml.split_once('<') {
+        if stack.last().copied() == Some("getlastmodified") && !content.trim().is_empty() {
+            return unescape_xml(content.trim());
+        }
+        if let Some(comment) = after.strip_prefix("!--") {
+            xml = comment.split_once("-->")?.1;
+            continue;
+        }
+        let (tag, rest) = after.split_once('>')?;
+        xml = rest;
+        if tag.starts_with('?') || tag.starts_with('!') {
+            continue;
+        }
+        let name = tag
+            .trim_start_matches('/')
+            .split_whitespace()
+            .next()?
+            .trim_end_matches('/')
+            .rsplit(':')
+            .next()?;
+        if tag.starts_with('/') {
+            let _ = stack.pop();
+        } else if !tag.ends_with('/') {
+            stack.push(name);
+        }
+    }
+    None
+}
+
+fn parse_http_date_unix_secs(raw: &str) -> Option<u64> {
+    // RFC 1123: "Thu, 10 Dec 2026 12:00:00 GMT"
+    let parts: Vec<&str> = raw.split_whitespace().collect();
+    if parts.len() < 5 {
+        return None;
+    }
+    let day: i64 = parts[1].parse().ok()?;
+    let month: i64 = match parts[2] {
+        "Jan" => 1,
+        "Feb" => 2,
+        "Mar" => 3,
+        "Apr" => 4,
+        "May" => 5,
+        "Jun" => 6,
+        "Jul" => 7,
+        "Aug" => 8,
+        "Sep" => 9,
+        "Oct" => 10,
+        "Nov" => 11,
+        "Dec" => 12,
+        _ => return None,
+    };
+    let year: i64 = parts[3].parse().ok()?;
+    let mut hms = parts[4].split(':');
+    let hour: i64 = hms.next()?.parse().ok()?;
+    let minute: i64 = hms.next()?.parse().ok()?;
+    let second: i64 = hms.next()?.parse().ok()?;
+    if !(1..=31).contains(&day)
+        || !(0..=23).contains(&hour)
+        || !(0..=59).contains(&minute)
+        || !(0..=60).contains(&second)
+    {
+        return None;
+    }
+    // Howard Hinnant days-from-civil algorithm
+    let y = year - if month <= 2 { 1 } else { 0 };
+    let era = if y >= 0 { y } else { y - 399 } / 400;
+    let yoe = (y - era * 400) as u64;
+    let m_adj = if month > 2 { month - 3 } else { month + 9 } as u64;
+    let doy = (153 * m_adj + 2) / 5 + (day as u64) - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146_097 + (doe as i64) - 719_468;
+    let total = days * 86_400 + hour * 3_600 + minute * 60 + second;
+    u64::try_from(total).ok()
 }
 
 fn http_error(status: StatusCode) -> String {

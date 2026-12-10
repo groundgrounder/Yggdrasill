@@ -42,8 +42,14 @@ class IdeSideBySideDiff {
 
 /// 纯 Dart 确定性双列逐行 LCS Diff 计算（针对超长文件自动退化为前缀/后缀窗口以保证零卡顿）。
 IdeSideBySideDiff computeSideBySideDiff(String before, String after) {
-  final leftLines = before.isEmpty ? const <String>[] : before.split('\n');
-  final rightLines = after.isEmpty ? const <String>[] : after.split('\n');
+  final normBefore = before.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
+  final normAfter = after.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
+  final leftLines = normBefore.isEmpty
+      ? const <String>[]
+      : normBefore.split('\n');
+  final rightLines = normAfter.isEmpty
+      ? const <String>[]
+      : normAfter.split('\n');
 
   // 裁剪公共前后缀以极大缩小 DP 矩阵
   var prefix = 0;

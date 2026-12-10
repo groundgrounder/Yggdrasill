@@ -48,6 +48,7 @@ class _NovelPlayAdaptDialogState extends State<NovelPlayAdaptDialog> {
   int _selectedSectionIdx = 0;
   String _streamPreview = '';
   String? _error;
+  String? _activeRequestId;
   StreamSubscription<LlmStreamEvent>? _sub;
 
   @override
@@ -58,6 +59,11 @@ class _NovelPlayAdaptDialogState extends State<NovelPlayAdaptDialog> {
 
   @override
   void dispose() {
+    final reqId = _activeRequestId;
+    _activeRequestId = null;
+    if (reqId != null) {
+      unawaited(widget.gateway.llmCancelStream(reqId).catchError((_) => false));
+    }
     _sub?.cancel();
     _fromCtrl.dispose();
     _toCtrl.dispose();
@@ -86,6 +92,7 @@ class _NovelPlayAdaptDialogState extends State<NovelPlayAdaptDialog> {
         _loadingSaves = false;
       });
     } catch (err) {
+      _activeRequestId = null;
       if (!mounted) return;
       setState(() {
         _error = err.toString();
@@ -119,6 +126,7 @@ class _NovelPlayAdaptDialogState extends State<NovelPlayAdaptDialog> {
         _loadingPlan = false;
       });
     } catch (err) {
+      _activeRequestId = null;
       if (!mounted) return;
       setState(() {
         _error = err.toString();
@@ -158,8 +166,10 @@ class _NovelPlayAdaptDialogState extends State<NovelPlayAdaptDialog> {
       final section = activePlan.selectedSection;
 
       final model = widget.settings.primaryModel;
+      final reqId = 'novel-adapt-${DateTime.now().microsecondsSinceEpoch}';
+      _activeRequestId = reqId;
       final req = LlmStreamRequest(
-        requestId: 'novel-adapt-${DateTime.now().microsecondsSinceEpoch}',
+        requestId: reqId,
         endpointUrl: model.baseUrl.trim(),
         apiKey: model.apiKey.trim(),
         model: model.model.trim(),
@@ -198,6 +208,8 @@ class _NovelPlayAdaptDialogState extends State<NovelPlayAdaptDialog> {
       );
 
       await completer.future;
+      _activeRequestId = null;
+      if (!mounted) return;
       final content = buf.toString().trim();
       if (content.isEmpty) {
         throw StateError('Empty response');
@@ -221,6 +233,7 @@ class _NovelPlayAdaptDialogState extends State<NovelPlayAdaptDialog> {
       if (!mounted) return;
       Navigator.of(context).pop(NovelWorkspaceModel.parse(createdRaw));
     } catch (err) {
+      _activeRequestId = null;
       if (!mounted) return;
       setState(() {
         _error = err.toString();

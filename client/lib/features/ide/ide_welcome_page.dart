@@ -5,11 +5,13 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../app.dart';
 import '../../bridge/ygg_bridge.dart';
 import '../../l10n/app_localizations.dart';
 import '../../theme/ygg_controls.dart';
 import '../../theme/ygg_icons.dart';
 import '../../theme/ygg_tokens.dart';
+import '../../utils/export_file_helper.dart';
 import '../../utils/filename_utils.dart';
 import '../../widgets/desktop_title_bar.dart';
 import '../onboarding/onboarding_dialog.dart';
@@ -77,6 +79,10 @@ class _IdeWelcomePageState extends State<IdeWelcomePage> {
   String? _error;
   bool _onboardingPresented = false;
   int _cloudRevision = 0;
+  Future<void>? _initFuture;
+
+  AppSettings get _currentSettings =>
+      YggSettingsScope.maybeOf(context) ?? widget.settings;
 
   @override
   void initState() {
@@ -129,6 +135,10 @@ class _IdeWelcomePageState extends State<IdeWelcomePage> {
   }
 
   Future<void> _openSampleWorld() async {
+    if (_initFuture != null) {
+      await _initFuture;
+      if (!mounted) return;
+    }
     WorldMeta? sample = _worlds
         .where((w) => w.sourceType == 'bundled')
         .firstOrNull;
@@ -148,7 +158,7 @@ class _IdeWelcomePageState extends State<IdeWelcomePage> {
       context: context,
       gateway: widget.gateway,
       appDataDir: widget.appDataDir,
-      initialSettings: widget.settings,
+      initialSettings: _currentSettings,
       onSettingsUpdated: widget.onSettingsUpdated,
       hasSampleWorldAction: true,
       preferBottomSheet: false,
@@ -169,7 +179,13 @@ class _IdeWelcomePageState extends State<IdeWelcomePage> {
     }
   }
 
-  Future<void> _initWorkspace() async {
+  Future<void> _initWorkspace() {
+    final fut = _doInitWorkspace();
+    _initFuture = fut;
+    return fut;
+  }
+
+  Future<void> _doInitWorkspace() async {
     setState(() {
       _loading = true;
       _error = null;
@@ -183,6 +199,7 @@ class _IdeWelcomePageState extends State<IdeWelcomePage> {
       if (!mounted) return;
       setState(() {
         _worlds = worlds;
+        _error = null;
         _loading = false;
       });
       _workspaceReady();
@@ -207,7 +224,10 @@ class _IdeWelcomePageState extends State<IdeWelcomePage> {
     try {
       final worlds = await widget.gateway.storageListWorlds(widget.appDataDir);
       if (!mounted) return;
-      setState(() => _worlds = worlds);
+      setState(() {
+        _worlds = worlds;
+        _error = null;
+      });
     } catch (err) {
       if (!mounted) return;
       setState(() => _error = err.toString());
@@ -216,7 +236,7 @@ class _IdeWelcomePageState extends State<IdeWelcomePage> {
 
   Future<void> _restoreBundledWorld() async {
     final bundled = await _loadBundledSanguoBytes();
-    if (bundled == null || bundled.isEmpty) return;
+    if (bundled == null || bundled.isEmpty || !mounted) return;
     setState(() => _loading = true);
     try {
       await widget.gateway.storageInstallBundledWorld(
@@ -224,6 +244,12 @@ class _IdeWelcomePageState extends State<IdeWelcomePage> {
         bundledSanguoZip: bundled,
       );
       await _refreshSettingsAndWorlds();
+    } catch (err) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(err.toString())));
+      }
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -238,7 +264,7 @@ class _IdeWelcomePageState extends State<IdeWelcomePage> {
         builder: (_) => IdeShellPage(
           gateway: widget.gateway,
           appDataDir: widget.appDataDir,
-          settings: widget.settings,
+          settings: _currentSettings,
           onSettingsUpdated: widget.onSettingsUpdated,
           themeMode: widget.themeMode,
           onToggleTheme: widget.onToggleTheme,
@@ -260,7 +286,7 @@ class _IdeWelcomePageState extends State<IdeWelcomePage> {
         builder: (_) => IdeShellPage(
           gateway: widget.gateway,
           appDataDir: widget.appDataDir,
-          settings: widget.settings,
+          settings: _currentSettings,
           onSettingsUpdated: widget.onSettingsUpdated,
           themeMode: widget.themeMode,
           onToggleTheme: widget.onToggleTheme,
@@ -379,31 +405,29 @@ class _IdeWelcomePageState extends State<IdeWelcomePage> {
     final stagePath =
         '${widget.appDataDir}${Platform.pathSeparator}exports${Platform.pathSeparator}${world.id}.$ext';
     try {
-      final res = asPng
-          ? await widget.gateway.packageExportCardPng(
-              appDataDir: widget.appDataDir,
-              worldId: world.id,
-              outputPath: stagePath,
-            )
-          : await widget.gateway.packageExportWorldZip(
-              appDataDir: widget.appDataDir,
-              worldId: world.id,
-              outputPath: stagePath,
-            );
-      final bytes = await File(stagePath).readAsBytes();
-      final savedUri = await FilePicker.saveFile(
+      final exported = await exportStagedFile(
+        stagePath: stagePath,
         fileName: fileName,
-        bytes: bytes,
         mimeType: asPng ? 'image/png' : 'application/zip',
+        produceStageFile: (String path) => asPng
+            ? widget.gateway.packageExportCardPng(
+                appDataDir: widget.appDataDir,
+                worldId: world.id,
+                outputPath: path,
+              )
+            : widget.gateway.packageExportWorldZip(
+                appDataDir: widget.appDataDir,
+                worldId: world.id,
+                outputPath: path,
+              ),
       );
-      if (!mounted) return;
-      final destLabel = savedUri?.toString() ?? res.outputPath;
+      if (!mounted || exported == null) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
             l10n.libraryExportSuccess(
-              destLabel,
-              (res.bytes.toDouble() / 1024).toStringAsFixed(1),
+              exported.destinationLabel,
+              (exported.artifact.bytes.toDouble() / 1024).toStringAsFixed(1),
             ),
           ),
         ),
@@ -438,26 +462,34 @@ class _IdeWelcomePageState extends State<IdeWelcomePage> {
         ],
       ),
     );
-    if (ok != true) return;
-    await widget.gateway.storageDeleteWorld(
-      appDataDir: widget.appDataDir,
-      worldId: world.id,
-    );
-    await _refreshSettingsAndWorlds();
+    if (ok != true || !mounted) return;
+    try {
+      await widget.gateway.storageDeleteWorld(
+        appDataDir: widget.appDataDir,
+        worldId: world.id,
+      );
+      await _refreshSettingsAndWorlds();
+    } catch (err) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(err.toString())));
+    }
   }
 
   Future<void> _removeRecentLocalProject(RecentLocalProject project) async {
-    final nextRecent = widget.settings.recentLocalProjects
+    final current = _currentSettings;
+    final nextRecent = current.recentLocalProjects
         .where((p) => p.rootPath != project.rootPath)
         .toList();
     final nextSettings = AppSettings(
-      themeMode: widget.settings.themeMode,
-      fontSize: widget.settings.fontSize,
-      lineHeight: widget.settings.lineHeight,
-      primaryModel: widget.settings.primaryModel,
-      separateBookkeeper: widget.settings.separateBookkeeper,
-      bookkeeperModel: widget.settings.bookkeeperModel,
-      bookkeeperResponseMode: widget.settings.bookkeeperResponseMode,
+      themeMode: current.themeMode,
+      fontSize: current.fontSize,
+      lineHeight: current.lineHeight,
+      primaryModel: current.primaryModel,
+      separateBookkeeper: current.separateBookkeeper,
+      bookkeeperModel: current.bookkeeperModel,
+      bookkeeperResponseMode: current.bookkeeperResponseMode,
       recentLocalProjects: nextRecent,
     );
     widget.onSettingsUpdated(nextSettings);
@@ -494,7 +526,7 @@ class _IdeWelcomePageState extends State<IdeWelcomePage> {
         builder: (_) => SettingsPage(
           gateway: widget.gateway,
           appDataDir: widget.appDataDir,
-          initialSettings: widget.settings,
+          initialSettings: _currentSettings,
           onSettingsUpdated: widget.onSettingsUpdated,
           themeMode: widget.themeMode,
           onToggleTheme: widget.onToggleTheme,
@@ -506,7 +538,7 @@ class _IdeWelcomePageState extends State<IdeWelcomePage> {
 
   List<_UnifiedWorkEntry> _buildUnifiedEntries() {
     final entries = <_UnifiedWorkEntry>[
-      for (final p in widget.settings.recentLocalProjects)
+      for (final p in _currentSettings.recentLocalProjects)
         _LocalDirWorkEntry(p),
       for (final w in _worlds) _ManagedWorldWorkEntry(w),
     ];

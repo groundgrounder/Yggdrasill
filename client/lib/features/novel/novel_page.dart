@@ -2,9 +2,9 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
+import '../../app.dart';
 import '../../bridge/ygg_bridge.dart';
 import '../../l10n/app_localizations.dart';
 import '../../models/novel_models.dart';
@@ -13,6 +13,7 @@ import '../../theme/ygg_controls.dart';
 import '../../theme/ygg_icons.dart';
 import '../../theme/ygg_tokens.dart';
 import '../../theme/ygg_widgets.dart';
+import '../../utils/export_file_helper.dart';
 import '../../utils/filename_utils.dart';
 import '../settings/settings_page.dart';
 import 'novel_adapt_dialog.dart';
@@ -76,6 +77,7 @@ class NovelPageController extends ChangeNotifier {
   String? _activeChapterId;
   bool _loading = true;
   String? _error;
+  VoidCallback? _pendingAction;
 
   NovelWorkspaceModel? get workspace => _workspace;
   String? get activeChapterId => _activeChapterId;
@@ -83,27 +85,48 @@ class NovelPageController extends ChangeNotifier {
   String? get error => _error;
   bool get isAttached => _selectChapter != null;
 
-  void togglePreview() => _togglePreview?.call();
-  void openExportDialog() => _openExportDialog?.call();
-  void selectChapter(String chapterId) => _selectChapter?.call(chapterId);
-  void createChapter(String branchId) => _createChapter?.call(branchId);
+  void _runOrQueue(VoidCallback action) {
+    if (isAttached) {
+      action();
+    } else {
+      _pendingAction = action;
+    }
+  }
+
+  /// 切换作品或重置工作区时清空旧目录与待执行动作队列，避免跨作品残留。
+  void reset() {
+    _workspace = null;
+    _activeChapterId = null;
+    _loading = true;
+    _error = null;
+    _pendingAction = null;
+    notifyListeners();
+  }
+
+  void togglePreview() => _runOrQueue(() => _togglePreview?.call());
+  void openExportDialog() => _runOrQueue(() => _openExportDialog?.call());
+  void selectChapter(String chapterId) =>
+      _runOrQueue(() => _selectChapter?.call(chapterId));
+  void createChapter(String branchId) =>
+      _runOrQueue(() => _createChapter?.call(branchId));
   void renameChapter(NovelChapterMetaModel chapter) =>
-      _renameChapter?.call(chapter);
+      _runOrQueue(() => _renameChapter?.call(chapter));
   void moveChapter(NovelChapterMetaModel chapter, int delta) =>
-      _moveChapter?.call(chapter, delta);
+      _runOrQueue(() => _moveChapter?.call(chapter, delta));
   void changeStatus(NovelChapterMetaModel chapter, String status) =>
-      _changeStatus?.call(chapter, status);
+      _runOrQueue(() => _changeStatus?.call(chapter, status));
   void deleteChapter(NovelChapterMetaModel chapter) =>
-      _deleteChapter?.call(chapter);
-  void createBranch() => _createBranch?.call();
-  void editBranch(NovelWhatIfBranchModel branch) => _editBranch?.call(branch);
+      _runOrQueue(() => _deleteChapter?.call(chapter));
+  void createBranch() => _runOrQueue(() => _createBranch?.call());
+  void editBranch(NovelWhatIfBranchModel branch) =>
+      _runOrQueue(() => _editBranch?.call(branch));
   void deleteBranch(NovelWhatIfBranchModel branch) =>
-      _deleteBranch?.call(branch);
-  void openBookMeta() => _openBookMeta?.call();
-  void openPlayAdapt() => _openPlayAdapt?.call();
+      _runOrQueue(() => _deleteBranch?.call(branch));
+  void openBookMeta() => _runOrQueue(() => _openBookMeta?.call());
+  void openPlayAdapt() => _runOrQueue(() => _openPlayAdapt?.call());
   void startPlayFromChapter(NovelChapterMetaModel chapter) =>
-      _startPlayFromChapter?.call(chapter);
-  void reload() => _reload?.call();
+      _runOrQueue(() => _startPlayFromChapter?.call(chapter));
+  void reload() => _runOrQueue(() => _reload?.call());
 
   void _updateState({
     required NovelWorkspaceModel? workspace,
@@ -155,6 +178,11 @@ class NovelPageController extends ChangeNotifier {
     _openPlayAdapt = openPlayAdapt;
     _startPlayFromChapter = startPlayFromChapter;
     _reload = reload;
+    final pending = _pendingAction;
+    _pendingAction = null;
+    if (pending != null) {
+      Future<void>.microtask(pending);
+    }
   }
 
   void _detach(Object owner) {
@@ -239,9 +267,16 @@ class _NovelPageState extends State<NovelPage> {
   String? _activeChapterId;
   bool _previewMode = false;
   bool _isSaving = false;
+  bool _dirty = false;
+  bool _saveInFlight = false;
+  bool _saveAgainQueued = false;
+  Future<bool>? _activeSaveFuture;
+  String? _saveError;
   bool _suppressAutoSave = false;
   Timer? _saveDebounce;
 
+  int _chapterEpoch = 0;
+  int _streamEpoch = 0;
   bool _isStreaming = false;
   String _streamingDraft = '';
   int _streamingExcludedCount = 0;
@@ -271,6 +306,16 @@ class _NovelPageState extends State<NovelPage> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final globalSettings = YggSettingsScope.maybeOf(context);
+    if (globalSettings != null) {
+      _settings = globalSettings;
+      if (_isPrimaryModelConfigured) _showModelPrompt = false;
+    }
+  }
+
+  @override
   void didUpdateWidget(covariant NovelPage oldWidget) {
     super.didUpdateWidget(oldWidget);
     _settings = widget.settings;
@@ -282,8 +327,33 @@ class _NovelPageState extends State<NovelPage> {
 
   @override
   void dispose() {
+    _chapterEpoch++;
+    _streamEpoch++;
     widget.controller?._detach(this);
+    final hadPendingSave = (_saveDebounce?.isActive ?? false) || _dirty;
     _saveDebounce?.cancel();
+    if (hadPendingSave && _activeChapterId != null && _workspace != null) {
+      final cid = _activeChapterId!;
+      final chapter = _workspace!.chapterById(cid);
+      final titleText = _titleCtrl.text.trim();
+      final bodyText = (chapter?.isMultiScene ?? false) ? null : _bodyCtrl.text;
+      unawaited(
+        widget.gateway
+            .novelSaveChapter(
+              appDataDir: widget.appDataDir,
+              worldId: widget.worldId,
+              chapterId: cid,
+              title: titleText.isEmpty ? null : titleText,
+              content: bodyText,
+            )
+            .catchError((_) => ''),
+      );
+    }
+    final reqId = _activeRequestId;
+    _activeRequestId = null;
+    if (reqId != null) {
+      unawaited(widget.gateway.llmCancelStream(reqId).catchError((_) => false));
+    }
     _streamSub?.cancel();
     _titleCtrl.dispose();
     _bodyCtrl.dispose();
@@ -354,6 +424,9 @@ class _NovelPageState extends State<NovelPage> {
     final active = ws.chapterById(_activeChapterId);
     _titleCtrl.text = active?.title ?? '';
     _bodyCtrl.text = ws.activeContent;
+    _dirty = false;
+    _isSaving = false;
+    _saveError = null;
     _suppressAutoSave = false;
   }
 
@@ -422,31 +495,105 @@ class _NovelPageState extends State<NovelPage> {
   void _onEditorChanged() {
     if (_suppressAutoSave || _activeChapterId == null) return;
     _saveDebounce?.cancel();
-    setState(() => _isSaving = true);
+    _dirty = true;
+    setState(() {
+      _isSaving = true;
+      _saveError = null;
+    });
     _emitHeaderState();
-    _saveDebounce = Timer(const Duration(milliseconds: 550), _flushSave);
+    _saveDebounce = Timer(
+      const Duration(milliseconds: 550),
+      () => unawaited(_flushSave()),
+    );
   }
 
-  Future<void> _flushSave() async {
-    final cid = _activeChapterId;
-    if (cid == null || _workspace == null) return;
+  Future<bool> _flushSave() async {
     _saveDebounce?.cancel();
+    final cid = _activeChapterId;
+    if (cid == null || _workspace == null) return true;
+    if (!_dirty && _saveError == null && !_saveInFlight) return true;
+    if (_saveInFlight) {
+      _saveAgainQueued = true;
+      return await (_activeSaveFuture ?? Future<bool>.value(true));
+    }
+
+    final future = _runSerializedSaveLoop();
+    _activeSaveFuture = future;
     try {
-      final raw = await widget.gateway.novelSaveChapter(
-        appDataDir: widget.appDataDir,
-        worldId: widget.worldId,
-        chapterId: cid,
-        title: _titleCtrl.text.trim().isEmpty ? null : _titleCtrl.text.trim(),
-        content: _bodyCtrl.text,
-      );
-      if (!mounted) return;
-      setState(() {
-        _workspace = NovelWorkspaceModel.parse(raw);
-        _isSaving = false;
-      });
-      _emitHeaderState();
-    } catch (_) {
-      if (mounted) setState(() => _isSaving = false);
+      return await future;
+    } finally {
+      if (identical(_activeSaveFuture, future)) {
+        _activeSaveFuture = null;
+      }
+    }
+  }
+
+  Future<bool> _runSerializedSaveLoop() async {
+    _saveInFlight = true;
+    var lastOk = true;
+    try {
+      while (true) {
+        _saveAgainQueued = false;
+        final cid = _activeChapterId;
+        final ws = _workspace;
+        if (cid == null || ws == null) break;
+        final epoch = _chapterEpoch;
+        final chapter = ws.chapterById(cid);
+        final titleSnap = _titleCtrl.text.trim();
+        final bodySnap = (chapter?.isMultiScene ?? false)
+            ? null
+            : _bodyCtrl.text;
+        _dirty = false;
+        if (mounted) {
+          setState(() {
+            _isSaving = true;
+            _saveError = null;
+          });
+          _emitHeaderState();
+        }
+        try {
+          final raw = await widget.gateway.novelSaveChapter(
+            appDataDir: widget.appDataDir,
+            worldId: widget.worldId,
+            chapterId: cid,
+            title: titleSnap.isEmpty ? null : titleSnap,
+            content: bodySnap,
+          );
+          if (!mounted) return true;
+          final parsed = NovelWorkspaceModel.parse(raw);
+          final textChangedDuringSave =
+              epoch == _chapterEpoch &&
+              cid == _activeChapterId &&
+              (_titleCtrl.text.trim() != titleSnap ||
+                  (bodySnap != null && _bodyCtrl.text != bodySnap));
+          if (textChangedDuringSave) {
+            _dirty = true;
+            _saveAgainQueued = true;
+          }
+          setState(() {
+            _workspace = parsed;
+            _saveError = null;
+            _isSaving = _dirty || _saveAgainQueued;
+          });
+          _emitHeaderState();
+          lastOk = true;
+        } catch (err) {
+          _dirty = true;
+          lastOk = false;
+          if (mounted) {
+            setState(() {
+              _isSaving = false;
+              _saveError = err.toString();
+            });
+            _emitHeaderState();
+          }
+          break;
+        }
+        if (!_saveAgainQueued && !_dirty) break;
+      }
+      return lastOk;
+    } finally {
+      _saveInFlight = false;
     }
   }
 
@@ -455,25 +602,39 @@ class _NovelPageState extends State<NovelPage> {
       _closeDrawerIfOpen();
       return;
     }
-    await _flushSave();
+    final l10n = AppLocalizations.of(context)!;
+    final saved = await _flushSave();
+    if (!mounted) return;
+    if (!saved) {
+      _showSnack(l10n.novelSaveFailedSwitchBlocked);
+      return;
+    }
+    if (_isStreaming) {
+      await _stopStreaming();
+      if (!mounted) return;
+    }
+    final epoch = ++_chapterEpoch;
     try {
       final raw = await widget.gateway.novelReadChapter(
         appDataDir: widget.appDataDir,
         worldId: widget.worldId,
         chapterId: chapterId,
       );
+      if (!mounted || epoch != _chapterEpoch) return;
       final map = jsonDecode(raw) as Map<String, dynamic>;
       final content = (map['content'] ?? '').toString();
-      if (!mounted) return;
       _suppressAutoSave = true;
       setState(() {
         _activeChapterId = chapterId;
         _streamingDraft = '';
+        _dirty = false;
+        _isSaving = false;
+        _saveError = null;
         _titleCtrl.text = _workspace?.chapterById(chapterId)?.title ?? '';
         _bodyCtrl.text = content;
       });
       _suppressAutoSave = false;
-      _syncControllerState();
+      _emitHeaderState();
       _closeDrawerIfOpen();
     } catch (err) {
       _showSnack(err.toString());
@@ -522,7 +683,17 @@ class _NovelPageState extends State<NovelPage> {
     );
     if (title == null) return;
 
-    await _flushSave();
+    final saved = await _flushSave();
+    if (!mounted) return;
+    if (!saved) {
+      _showSnack(l10n.novelSaveFailedSwitchBlocked);
+      return;
+    }
+    if (_isStreaming) {
+      await _stopStreaming();
+      if (!mounted) return;
+    }
+    _chapterEpoch++;
     try {
       final raw = await widget.gateway.novelCreateChapter(
         appDataDir: widget.appDataDir,
@@ -643,7 +814,24 @@ class _NovelPageState extends State<NovelPage> {
         ],
       ),
     );
-    if (ok != true) return;
+    if (ok != true || !mounted) return;
+    if (chapter.id == _activeChapterId) {
+      _saveDebounce?.cancel();
+      _dirty = false;
+      _saveError = null;
+      if (_isStreaming) {
+        await _stopStreaming();
+        if (!mounted) return;
+      }
+      _chapterEpoch++;
+    } else {
+      final saved = await _flushSave();
+      if (!mounted) return;
+      if (!saved) {
+        _showSnack(l10n.novelSaveFailedSwitchBlocked);
+        return;
+      }
+    }
     try {
       final raw = await widget.gateway.novelDeleteChapter(
         appDataDir: widget.appDataDir,
@@ -668,6 +856,10 @@ class _NovelPageState extends State<NovelPage> {
     if (result == null || result.title.isEmpty) return;
 
     final choicesMap = <String, String>{
+      if (existing != null)
+        for (final entry in existing.historyChoices.entries)
+          if (entry.value != NovelWhatIfBranchModel.excludedEventValue)
+            entry.key: entry.value,
       for (final evId in result.excludedEvents)
         evId: NovelWhatIfBranchModel.excludedEventValue,
     };
@@ -690,6 +882,7 @@ class _NovelPageState extends State<NovelPage> {
               title: result.title,
               baseWorldlineId: result.worldlineId,
               baseAnchorTime: result.baseTime.isEmpty ? null : result.baseTime,
+              baseAnchorEventId: existing.baseAnchorEventId,
               premise: result.premise,
               historyChoicesJson: jsonEncode(choicesMap),
             );
@@ -723,7 +916,24 @@ class _NovelPageState extends State<NovelPage> {
         ],
       ),
     );
-    if (ok != true) return;
+    if (ok != true || !mounted) return;
+    if (_activeChapter?.branchId == branch.id) {
+      _saveDebounce?.cancel();
+      _dirty = false;
+      _saveError = null;
+      if (_isStreaming) {
+        await _stopStreaming();
+        if (!mounted) return;
+      }
+      _chapterEpoch++;
+    } else {
+      final saved = await _flushSave();
+      if (!mounted) return;
+      if (!saved) {
+        _showSnack(l10n.novelSaveFailedSwitchBlocked);
+        return;
+      }
+    }
     try {
       final raw = await widget.gateway.novelDeleteBranch(
         appDataDir: widget.appDataDir,
@@ -808,14 +1018,16 @@ class _NovelPageState extends State<NovelPage> {
 
   Future<void> _startPovContinuation() async {
     final chapter = _activeChapter;
-    if (chapter == null || _isStreaming) return;
+    if (chapter == null || _isStreaming || chapter.isMultiScene) return;
     if (!_isPrimaryModelConfigured) {
       setState(() => _showModelPrompt = true);
       return;
     }
 
-    await _flushSave();
-    if (!mounted) return;
+    final saved = await _flushSave();
+    if (!mounted || !saved) return;
+    final chapEpoch = _chapterEpoch;
+    final stEpoch = ++_streamEpoch;
     ScaffoldMessenger.of(context).hideCurrentSnackBar();
     setState(() {
       _showModelPrompt = false;
@@ -831,8 +1043,10 @@ class _NovelPageState extends State<NovelPage> {
         chapterId: chapter.id,
         instruction: '',
       );
+      if (!mounted || chapEpoch != _chapterEpoch || stEpoch != _streamEpoch) {
+        return;
+      }
       final ctx = NovelPovContextModel.parse(ctxRaw);
-      if (!mounted) return;
       setState(() => _streamingExcludedCount = ctx.excludedFutureEventCount);
 
       final model = _settings.primaryModel;
@@ -855,9 +1069,15 @@ class _NovelPageState extends State<NovelPage> {
       final completer = Completer<void>();
       _streamSub = widget.gateway.llmStreamChat(req).listen(
         (LlmStreamEvent ev) {
+          if (!mounted ||
+              chapEpoch != _chapterEpoch ||
+              stEpoch != _streamEpoch) {
+            if (!completer.isCompleted) completer.complete();
+            return;
+          }
           if (ev.kind == LlmStreamEventKind.delta) {
             buf.write(ev.delta);
-            if (mounted) setState(() => _streamingDraft = buf.toString());
+            setState(() => _streamingDraft = buf.toString());
           } else if (ev.kind == LlmStreamEventKind.error) {
             if (!completer.isCompleted) {
               completer.completeError(ev.error ?? 'LLM Error');
@@ -876,13 +1096,13 @@ class _NovelPageState extends State<NovelPage> {
       );
 
       await completer.future;
-      if (!mounted) return;
+      if (!mounted || stEpoch != _streamEpoch) return;
       setState(() {
         _isStreaming = false;
-        _activeRequestId = null;
+        if (_activeRequestId == reqId) _activeRequestId = null;
       });
     } catch (err) {
-      if (!mounted) return;
+      if (!mounted || stEpoch != _streamEpoch) return;
       setState(() {
         _isStreaming = false;
         _activeRequestId = null;
@@ -892,20 +1112,23 @@ class _NovelPageState extends State<NovelPage> {
   }
 
   Future<void> _stopStreaming() async {
+    _streamEpoch++;
     final reqId = _activeRequestId;
+    _activeRequestId = null;
     if (reqId != null) {
-      await widget.gateway.llmCancelStream(reqId);
+      await widget.gateway.llmCancelStream(reqId).catchError((_) => false);
     }
     await _streamSub?.cancel();
+    _streamSub = null;
     if (mounted) {
       setState(() {
         _isStreaming = false;
-        _activeRequestId = null;
       });
     }
   }
 
   void _acceptStreamingDraft() {
+    if (_activeChapter?.isMultiScene == true) return;
     final l10n = AppLocalizations.of(context)!;
     final draft = _streamingDraft.trim();
     if (draft.isEmpty) return;
@@ -914,7 +1137,7 @@ class _NovelPageState extends State<NovelPage> {
     _bodyCtrl.text = merged;
     _bodyCtrl.selection = TextSelection.collapsed(offset: merged.length);
     setState(() => _streamingDraft = '');
-    _flushSave();
+    unawaited(_flushSave());
     _showSnack(l10n.novelStreamingAppendedToast);
   }
 
@@ -1117,30 +1340,28 @@ class _NovelPageState extends State<NovelPage> {
     );
     final stagePath =
         '${widget.appDataDir}${Platform.pathSeparator}exports${Platform.pathSeparator}${widget.worldId}_novel.${choice.format}';
+    final mime = choice.format == 'epub'
+        ? 'application/epub+zip'
+        : (choice.format == 'md' ? 'text/markdown' : 'text/plain');
     try {
-      final res = await widget.gateway.novelExportBook(
-        appDataDir: widget.appDataDir,
-        worldId: widget.worldId,
-        format: choice.format,
-        scope: choice.scope,
-        outputPath: stagePath,
-      );
-      final bytes = await File(stagePath).readAsBytes();
-      final mime = choice.format == 'epub'
-          ? 'application/epub+zip'
-          : (choice.format == 'md' ? 'text/markdown' : 'text/plain');
-      final savedUri = await FilePicker.saveFile(
+      final exported = await exportStagedFile(
+        stagePath: stagePath,
         fileName: fileName,
-        bytes: bytes,
         mimeType: mime,
+        produceStageFile: (String path) => widget.gateway.novelExportBook(
+          appDataDir: widget.appDataDir,
+          worldId: widget.worldId,
+          format: choice.format,
+          scope: choice.scope,
+          outputPath: path,
+        ),
       );
-      if (!mounted) return;
-      final dest = savedUri?.toString() ?? res.outputPath;
+      if (!mounted || exported == null) return;
       _showSnack(
         l10n.novelExportSuccess(
-          res.chapterCount,
-          (res.bytes.toDouble() / 1024).toStringAsFixed(1),
-          dest,
+          exported.artifact.chapterCount,
+          (exported.artifact.bytes.toDouble() / 1024).toStringAsFixed(1),
+          exported.destinationLabel,
         ),
       );
     } catch (err) {
@@ -1356,7 +1577,9 @@ class _NovelPageState extends State<NovelPage> {
                 icon: YggIcons.sparkles,
                 label: l10n.novelToolPovContinue,
                 accent: true,
-                onTap: _isStreaming ? null : _startPovContinuation,
+                onTap: (_isStreaming || (_activeChapter?.isMultiScene ?? false))
+                    ? null
+                    : _startPovContinuation,
               ),
             ),
             Expanded(
@@ -1658,16 +1881,31 @@ class _NovelPageState extends State<NovelPage> {
                         l10n.novelWordCount(wordCount),
                         style: Theme.of(context).textTheme.labelSmall,
                       ),
-                      Text(
-                        _isSaving
-                            ? l10n.novelSaveStatusSaving
-                            : l10n.novelSaveStatusSaved,
-                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                          color: _isSaving
-                              ? tokens.inkSecondary
-                              : tokens.inkTertiary,
+                      if (_saveError != null)
+                        InkWell(
+                          key: const Key('novel-save-failed-retry'),
+                          onTap: () => unawaited(_flushSave()),
+                          child: Text(
+                            l10n.novelSaveStatusFailed,
+                            style: Theme.of(context).textTheme.labelSmall
+                                ?.copyWith(
+                                  color: tokens.semanticError,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                          ),
+                        )
+                      else
+                        Text(
+                          _isSaving
+                              ? l10n.novelSaveStatusSaving
+                              : l10n.novelSaveStatusSaved,
+                          style: Theme.of(context).textTheme.labelSmall
+                              ?.copyWith(
+                                color: _isSaving
+                                    ? tokens.inkSecondary
+                                    : tokens.inkTertiary,
+                              ),
                         ),
-                      ),
                       if (chapter.accounted)
                         YggPill(
                           key: const Key('novel-accounted-badge'),
@@ -1714,7 +1952,39 @@ class _NovelPageState extends State<NovelPage> {
                   const SizedBox(height: YggSpacing.md),
                   Divider(height: 1, color: tokens.borderSubtle),
                   const SizedBox(height: YggSpacing.md),
-                  // 正文区：编辑 / 阅读预览双切
+                  if (chapter.isMultiScene) ...<Widget>[
+                    Container(
+                      key: const Key('novel-multiscene-readonly-banner'),
+                      margin: const EdgeInsets.only(bottom: YggSpacing.md),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
+                      decoration: BoxDecoration(
+                        color: tokens.surfaceSubtle,
+                        borderRadius: BorderRadius.circular(YggRadii.md),
+                        border: Border.all(color: tokens.borderSubtle),
+                      ),
+                      child: Row(
+                        children: <Widget>[
+                          Icon(
+                            YggIcons.preview,
+                            size: 15,
+                            color: tokens.inkSecondary,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              l10n.novelMultiSceneReadonlyNotice,
+                              style: Theme.of(context).textTheme.bodySmall
+                                  ?.copyWith(color: tokens.inkSecondary),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                  // 正文区：编辑 / 阅读预览双切（多场景章节强制只读防止覆盖子场景文件）
                   if (_previewMode)
                     _NovelMarkdownPreview(
                       key: const Key('novel-reading-preview'),
@@ -1724,6 +1994,7 @@ class _NovelPageState extends State<NovelPage> {
                     TextField(
                       key: const Key('novel-body-editor'),
                       controller: _bodyCtrl,
+                      readOnly: chapter.isMultiScene,
                       maxLines: null,
                       minLines: 14,
                       keyboardType: TextInputType.multiline,
@@ -1850,7 +2121,9 @@ class _NovelPageState extends State<NovelPage> {
             : l10n.novelToolPovContinue,
         active: _isStreaming,
         loading: _isStreaming,
-        onTap: _isStreaming ? _stopStreaming : _startPovContinuation,
+        onTap: _isStreaming
+            ? _stopStreaming
+            : (chapter.isMultiScene ? null : _startPovContinuation),
       ),
       _DesktopIconToolbarAction(
         id: 'consistency',

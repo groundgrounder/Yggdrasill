@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/widgets.dart';
 
@@ -41,9 +42,15 @@ class WebDavController extends ChangeNotifier {
       config = await gateway.syncLoadConfig(appDataDir);
       final summary = config.lastSyncSummary;
       if (summary != null) {
-        final status = jsonDecode(summary) as Map<String, dynamic>;
-        runError = status['error'] as String?;
-        if (runError == null) report = SyncRunReport.fromMap(status);
+        try {
+          final status = jsonDecode(summary) as Map<String, dynamic>;
+          runError = status['error'] as String?;
+          if (runError == null) report = SyncRunReport.fromMap(status);
+        } catch (_) {
+          // 忽略损坏的最近同步摘要 JSON，不阻断整个同步设置卡片加载
+          runError = null;
+          report = null;
+        }
       }
     } catch (_) {
       configurationFailed = true;
@@ -134,6 +141,22 @@ class WebDavController extends ChangeNotifier {
       isSyncing = false;
       _notify();
     }
+  }
+
+  /// 写入一次性强制解锁标记后立刻触发同步，供异常残留云端锁场景经用户确认后接管。
+  Future<SyncRunReport> forceUnlockAndSync() async {
+    try {
+      final dir = Directory(appDataDir);
+      if (dir.existsSync()) {
+        final marker = File(
+          '$appDataDir${Platform.pathSeparator}.webdav_force_unlock',
+        );
+        marker.writeAsStringSync('force_unlock');
+      }
+    } catch (_) {
+      // 测试虚拟路径或无写入权限时仍允许继续交由同步后端处理
+    }
+    return syncNow();
   }
 
   Future<String> backup({String? workId, String? localRoot}) async {

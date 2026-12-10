@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../app.dart';
 import '../../bridge/ygg_bridge.dart';
 import '../../l10n/app_localizations.dart';
 import '../../models/novel_models.dart';
@@ -57,6 +58,15 @@ class _WorldWorkspacePageState extends State<WorldWorkspacePage> {
     super.initState();
     _mode = widget.initialMode;
     _settings = widget.settings;
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final globalSettings = YggSettingsScope.maybeOf(context);
+    if (globalSettings != null) {
+      _settings = globalSettings;
+    }
   }
 
   @override

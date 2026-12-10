@@ -33,6 +33,131 @@ pub struct WorkspaceFileNode {
     pub fingerprint: String,
 }
 
+/// 检测是否为 Windows 保留设备名（忽略扩展名与大小写，如 `CON`、`NUL.txt`、`COM1`、`LPT9.md`）。
+pub fn is_windows_reserved_device_name(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or(name).trim();
+    if stem.is_empty() {
+        return false;
+    }
+    let upper = stem.to_ascii_uppercase();
+    matches!(
+        upper.as_str(),
+        "CON"
+            | "PRN"
+            | "AUX"
+            | "NUL"
+            | "COM1"
+            | "COM2"
+            | "COM3"
+            | "COM4"
+            | "COM5"
+            | "COM6"
+            | "COM7"
+            | "COM8"
+            | "COM9"
+            | "LPT1"
+            | "LPT2"
+            | "LPT3"
+            | "LPT4"
+            | "LPT5"
+            | "LPT6"
+            | "LPT7"
+            | "LPT8"
+            | "LPT9"
+    )
+}
+
+/// 按 `/` 或 `\` 逐段拼接相对路径，避免 Windows `\\?\` verbatim 根路径上直接 `.join("a/b")` 触发 `ERROR_INVALID_NAME`。
+pub fn join_rel_path(root: &Path, rel: &str) -> PathBuf {
+    let mut out = root.to_path_buf();
+    for seg in rel.split(['/', '\\']) {
+        if !seg.is_empty() {
+            out.push(seg);
+        }
+    }
+    out
+}
+
+/// 剥离 Windows `fs::canonicalize` 产出的 verbatim 扩展前缀：
+/// - `\\?\C:\...` -> `C:\...`
+/// - `\\?\UNC\server\share\...` -> `\\server\share\...`
+///
+/// 其余路径（含 Linux/macOS 路径与 `\\?\Volume{...}` 设备路径）原样返回。
+pub fn strip_windows_verbatim_prefix(path: &Path) -> PathBuf {
+    let Some(raw) = path.to_str() else {
+        return path.to_path_buf();
+    };
+    if raw.len() > 8 && raw[..8].eq_ignore_ascii_case(r"\\?\UNC\") {
+        let rest = &raw[8..];
+        if !rest.is_empty() && !rest.starts_with('\\') {
+            return PathBuf::from(format!(r"\\{rest}"));
+        }
+    }
+    if let Some(rest) = raw.strip_prefix(r"\\?\") {
+        let bytes = rest.as_bytes();
+        if bytes.len() >= 2
+            && bytes[0].is_ascii_alphabetic()
+            && bytes[1] == b':'
+            && (bytes.len() == 2 || bytes[2] == b'\\' || bytes[2] == b'/')
+        {
+            return PathBuf::from(rest);
+        }
+    }
+    path.to_path_buf()
+}
+
+pub(crate) fn atomic_write_path_with_mode(
+    target: &Path,
+    bytes: &[u8],
+    private_mode: bool,
+) -> Result<(), String> {
+    if let Some(parent) = target.parent() {
+        if !parent.as_os_str().is_empty() {
+            fs::create_dir_all(parent).map_err(|e| format!("创建目录失败：{e}"))?;
+        }
+    }
+    let file_name = target
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("file");
+    let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let pid = std::process::id();
+    let tmp_name = format!(".{file_name}.ygg-tmp-{pid}-{seq}");
+    let tmp_path = match target.parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => parent.join(tmp_name),
+        _ => PathBuf::from(tmp_name),
+    };
+
+    let mut opts = OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    if private_mode {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    #[cfg(not(unix))]
+    let _ = private_mode;
+
+    let mut f = opts
+        .open(&tmp_path)
+        .map_err(|e| format!("创建原子临时文件失败：{e}"))?;
+    let write_res: Result<(), String> = (|| {
+        f.write_all(bytes)
+            .map_err(|e| format!("写入临时文件失败：{e}"))?;
+        f.sync_all().map_err(|e| format!("刷新磁盘缓冲失败：{e}"))?;
+        drop(f);
+        fs::rename(&tmp_path, target).map_err(|e| format!("原子替换目标文件失败：{e}"))?;
+        Ok(())
+    })();
+
+    if let Err(err) = write_res {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(err);
+    }
+
+    Ok(())
+}
+
 /// 校验相对路径是否位于桌面 IDE 受管范围内（`世界书/**`、`卡面.yaml`、`外观/**`、`yggdrasill.yaml`、`小说/**`）。
 pub(crate) fn ensure_managed_rel_path(
     rel_path: &str,
@@ -395,16 +520,28 @@ fn infer_project_title(canonical_root: &Path, text_files: &BTreeMap<String, Stri
         .to_string()
 }
 
-/// 打开任意本地世界树项目目录（或直接打开 `世界书/`），扫描受管文件并记入 `recent_local_projects`。
-pub fn workspace_open_local(app_data_dir: &str, root_path: &str) -> Result<String, String> {
+fn open_workspace_dir(
+    app_data_dir: &str,
+    root_path: &str,
+    record_recent: bool,
+) -> Result<String, String> {
     let canonical_root = resolve_project_root(root_path)?;
     let snapshot = scan_managed_workspace(&canonical_root)?;
     let title = infer_project_title(&canonical_root, &snapshot.text_files);
-    let root_str = canonical_root.to_string_lossy().to_string();
+    let root_str = strip_windows_verbatim_prefix(&canonical_root)
+        .to_string_lossy()
+        .to_string();
     let file_count = snapshot.fingerprints.len() as u32;
 
     let recent: Vec<RecentLocalProject> = if !app_data_dir.trim().is_empty() {
-        record_recent_local_project(app_data_dir, &root_str, &title, file_count).unwrap_or_default()
+        if record_recent {
+            record_recent_local_project(app_data_dir, &root_str, &title, file_count)
+                .unwrap_or_default()
+        } else {
+            storage::load_settings(app_data_dir)
+                .map(|s| s.recent_local_projects)
+                .unwrap_or_default()
+        }
     } else {
         Vec::new()
     };
@@ -422,14 +559,19 @@ pub fn workspace_open_local(app_data_dir: &str, root_path: &str) -> Result<Strin
     serde_json::to_string(&payload).map_err(|e| format!("序列化本地工作区失败：{e}"))
 }
 
-/// 打开现有书架世界（`worlds/<world_id>/files`）作为桌面 IDE 工作区。
+/// 打开任意本地世界树项目目录（或直接打开 `世界书/`），扫描受管文件并记入 `recent_local_projects`。
+pub fn workspace_open_local(app_data_dir: &str, root_path: &str) -> Result<String, String> {
+    open_workspace_dir(app_data_dir, root_path, true)
+}
+
+/// 打开现有书架世界（`worlds/<world_id>/files`）作为桌面 IDE 工作区（不污染 `recent_local_projects`）。
 pub fn workspace_open_sandbox_world(app_data_dir: &str, world_id: &str) -> Result<String, String> {
     let wdir = world_dir(app_data_dir, world_id)?;
     let files_dir = wdir.join("files");
     if !files_dir.is_dir() {
         return Err(format!("世界目录不存在：{world_id}"));
     }
-    workspace_open_local(app_data_dir, &files_dir.to_string_lossy())
+    open_workspace_dir(app_data_dir, &files_dir.to_string_lossy(), false)
 }
 
 fn yaml_scalar(raw: &str) -> String {
@@ -533,7 +675,7 @@ pub fn workspace_init_local_project_with_options(
         "世界书/势力",
         "世界书/装备",
     ] {
-        fs::create_dir_all(canonical_root.join(sub))
+        fs::create_dir_all(join_rel_path(&canonical_root, sub))
             .map_err(|e| format!("创建标准目录失败 {sub}：{e}"))?;
     }
 
@@ -587,7 +729,7 @@ pub fn workspace_init_local_project_with_options(
     ];
 
     for (rel, content) in initial_files {
-        let target = canonical_root.join(rel);
+        let target = join_rel_path(&canonical_root, rel);
         if !target.exists() {
             atomic_write_bytes(&canonical_root, rel, content.as_bytes())?;
         }
@@ -652,6 +794,50 @@ pub fn workspace_create_file(
     .map_err(|e| format!("序列化创建结果失败：{e}"))
 }
 
+fn is_same_existing_file(a: &Path, b: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        match (fs::metadata(a), fs::metadata(b)) {
+            (Ok(ma), Ok(mb)) => ma.dev() == mb.dev() && ma.ino() == mb.ino(),
+            _ => false,
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        match (fs::canonicalize(a), fs::canonicalize(b)) {
+            (Ok(ca), Ok(cb)) => ca == cb,
+            _ => false,
+        }
+    }
+}
+
+fn rename_case_only_via_temp(
+    old_target: &Path,
+    new_target: &Path,
+    old_norm: &str,
+    new_norm: &str,
+) -> Result<(), String> {
+    let parent = old_target
+        .parent()
+        .ok_or_else(|| format!("重命名文件失败：无法解析父目录 {old_norm}"))?;
+    let pid = std::process::id();
+    let tmp_target = loop {
+        let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+        let candidate = parent.join(format!(".ygg-rename-tmp-{pid}-{seq}"));
+        if !candidate.exists() {
+            break candidate;
+        }
+    };
+    fs::rename(old_target, &tmp_target)
+        .map_err(|e| format!("重命名文件失败（中转阶段） {old_norm} -> {new_norm}：{e}"))?;
+    if let Err(e) = fs::rename(&tmp_target, new_target) {
+        let _ = fs::rename(&tmp_target, old_target);
+        return Err(format!("重命名文件失败 {old_norm} -> {new_norm}：{e}"));
+    }
+    Ok(())
+}
+
 pub fn workspace_rename_file(
     root_path: &str,
     old_rel_path: &str,
@@ -663,7 +849,11 @@ pub fn workspace_rename_file(
     if !old_target.is_file() {
         return Err(format!("源文件不存在：{old_norm}"));
     }
-    if new_target.exists() {
+    let is_case_only_same_file = old_norm != new_norm
+        && old_norm.to_lowercase() == new_norm.to_lowercase()
+        && new_target.exists()
+        && is_same_existing_file(&old_target, &new_target);
+    if new_target.exists() && !is_case_only_same_file {
         return Err(format!("目标路径已存在：{new_norm}"));
     }
     if let Some(parent) = new_target.parent() {
@@ -674,8 +864,12 @@ pub fn workspace_rename_file(
             return Err(format!("安全拦截：目标父目录越界 {new_norm}"));
         }
     }
-    fs::rename(&old_target, &new_target)
-        .map_err(|e| format!("重命名文件失败 {old_norm} -> {new_norm}：{e}"))?;
+    if is_case_only_same_file {
+        rename_case_only_via_temp(&old_target, &new_target, &old_norm, &new_norm)?;
+    } else {
+        fs::rename(&old_target, &new_target)
+            .map_err(|e| format!("重命名文件失败 {old_norm} -> {new_norm}：{e}"))?;
+    }
     let bytes = fs::read(&new_target).unwrap_or_default();
     let fp = fingerprint_for_bytes(&bytes);
     serde_json::to_string(&json!({
@@ -977,10 +1171,10 @@ pub fn workspace_import_card_into_dir(card_path: &str, target_dir: &str) -> Resu
         .filter(|s| !s.trim().is_empty())
         .unwrap_or("导入角色卡");
 
-    let _ = storage::now_iso_utc();
+    let display_root = strip_windows_verbatim_prefix(&canonical_root);
     serde_json::to_string(&json!({
         "ok": true,
-        "rootPath": canonical_root.to_string_lossy().to_string(),
+        "rootPath": display_root.to_string_lossy().to_string(),
         "title": title,
         "fileCount": written_count,
     }))
@@ -1020,7 +1214,8 @@ pub(crate) fn local_sync_snapshot(
 }
 
 fn local_session_id(root: &Path) -> String {
-    let hash = sha256_bytes_hex(root.to_string_lossy().as_bytes());
+    let display = strip_windows_verbatim_prefix(root);
+    let hash = sha256_bytes_hex(display.to_string_lossy().as_bytes());
     format!("{}{}", storage::LOCAL_WORLD_ID_PREFIX, &hash[..16])
 }
 
@@ -1033,7 +1228,9 @@ pub fn workspace_prepare_local_play_session(
         return Err("app_data_dir 不能为空".to_string());
     }
     let canonical_root = resolve_project_root(root_path)?;
-    let root_str = canonical_root.to_string_lossy().to_string();
+    let root_str = strip_windows_verbatim_prefix(&canonical_root)
+        .to_string_lossy()
+        .to_string();
     let world_id = local_session_id(&canonical_root);
     let session_dir = storage::world_dir(app_data_dir, &world_id)?;
 

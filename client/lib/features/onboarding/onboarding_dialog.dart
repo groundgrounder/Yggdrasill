@@ -104,6 +104,7 @@ class _OnboardingDialogState extends State<OnboardingDialog> {
   bool _testingConnection = false;
   LlmConnectionTestResult? _testResult;
   bool _loadingModels = false;
+  int _modelsReqSeq = 0;
   String? _modelsError;
   String _lastFetchedSig = '';
 
@@ -136,7 +137,7 @@ class _OnboardingDialogState extends State<OnboardingDialog> {
       _saveDebounce?.cancel();
       _dirtyPendingSave = false;
       final snapshot = _buildUpdatedSettings();
-      widget.onSettingsUpdated(snapshot);
+      Future<void>.microtask(() => widget.onSettingsUpdated(snapshot));
       unawaited(
         widget.gateway
             .storageSaveSettings(
@@ -243,7 +244,8 @@ class _OnboardingDialogState extends State<OnboardingDialog> {
   Future<void> _fetchModels({bool silent = false}) async {
     final url = _urlCtrl.text.trim();
     final key = _keyCtrl.text.trim();
-    if (url.isEmpty || _loadingModels) return;
+    if (url.isEmpty) return;
+    final seq = ++_modelsReqSeq;
     _lastFetchedSig = '$url|$key';
     setState(() {
       _loadingModels = true;
@@ -254,7 +256,7 @@ class _OnboardingDialogState extends State<OnboardingDialog> {
         endpointUrl: url,
         apiKey: key,
       );
-      if (!mounted) return;
+      if (!mounted || seq != _modelsReqSeq) return;
       setState(() {
         _availableModels = models;
         _modelsError = null;
@@ -262,7 +264,7 @@ class _OnboardingDialogState extends State<OnboardingDialog> {
       });
       _saveImmediate();
     } catch (err) {
-      if (!mounted) return;
+      if (!mounted || seq != _modelsReqSeq) return;
       setState(() {
         _loadingModels = false;
         if (!silent) _modelsError = err.toString();
@@ -286,17 +288,29 @@ class _OnboardingDialogState extends State<OnboardingDialog> {
       _testingConnection = true;
       _testResult = null;
     });
-    final res = await widget.gateway.llmTestConnection(
-      endpointUrl: _urlCtrl.text.trim(),
-      apiKey: _keyCtrl.text.trim(),
-      model: _modelCtrl.text.trim(),
-    );
-    if (!mounted) return;
-    setState(() {
-      _testingConnection = false;
-      _testResult = res;
-    });
-    if (res.ok && _urlCtrl.text.trim().isNotEmpty) {
+    LlmConnectionTestResult? res;
+    try {
+      res = await widget.gateway.llmTestConnection(
+        endpointUrl: _urlCtrl.text.trim(),
+        apiKey: _keyCtrl.text.trim(),
+        model: _modelCtrl.text.trim(),
+      );
+    } catch (err) {
+      res = LlmConnectionTestResult(
+        ok: false,
+        elapsedMs: BigInt.zero,
+        preview: '',
+        error: err.toString(),
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          _testingConnection = false;
+          _testResult = res;
+        });
+      }
+    }
+    if (mounted && res.ok && _urlCtrl.text.trim().isNotEmpty) {
       unawaited(_fetchModels(silent: true));
     }
   }

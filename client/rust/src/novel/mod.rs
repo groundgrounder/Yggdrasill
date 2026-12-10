@@ -208,7 +208,7 @@ pub fn sanitize_export_filename(raw: &str, fallback: &str) -> String {
     let mut cleaned = String::new();
     let mut prev_space = false;
     for ch in raw.chars() {
-        if ch.is_control() || matches!(ch, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>') {
+        if ch.is_control() || matches!(ch, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') {
             if !cleaned.ends_with('_') {
                 cleaned.push('_');
             }
@@ -233,10 +233,15 @@ pub fn sanitize_export_filename(raw: &str, fallback: &str) -> String {
     let truncated: String = candidate.chars().take(80).collect();
     let final_str =
         truncated.trim_matches(|c: char| c.is_whitespace() || c == '.' || c == '_' || c == '-');
-    if final_str.is_empty() {
+    let resolved = if final_str.is_empty() {
         fallback.to_string()
     } else {
         final_str.to_string()
+    };
+    if crate::workspace::is_windows_reserved_device_name(&resolved) {
+        format!("_{resolved}")
+    } else {
+        resolved
     }
 }
 
@@ -492,25 +497,30 @@ pub fn count_chapters_in_novel_dir(novel_dir: &Path) -> u32 {
         .unwrap_or(0)
 }
 
-fn write_yaml_file(path: &Path, value: &Value) -> Result<(), String> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).map_err(|e| format!("创建目录失败：{e}"))?;
+fn resolve_novel_target(wdir: &Path, norm_rel: &str) -> Result<PathBuf, String> {
+    let root = novel_root(wdir);
+    if !root.exists() {
+        return Err(format!("章节不存在：{norm_rel}"));
     }
+    let canonical_root = fs::canonicalize(&root).map_err(|e| format!("无法规范化写作目录：{e}"))?;
+    crate::workspace::resolve_contained_target(&canonical_root, norm_rel)
+}
+
+fn write_yaml_file(path: &Path, value: &Value) -> Result<(), String> {
     let yaml_text = engine::novel_stringify_yaml_core(value.to_string())?;
     let out = if yaml_text.ends_with('\n') {
         yaml_text
     } else {
         format!("{yaml_text}\n")
     };
-    fs::write(path, out).map_err(|e| format!("写入 YAML 文件失败：{e}"))
+    crate::workspace::atomic_write_path_with_mode(path, out.as_bytes(), false)
+        .map_err(|e| format!("写入 YAML 文件失败：{e}"))
 }
 
 fn write_markdown_file(path: &Path, frontmatter: &Value, body: &str) -> Result<(), String> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).map_err(|e| format!("创建章节目录失败：{e}"))?;
-    }
     let md_text = engine::novel_stringify_markdown_core(frontmatter.to_string(), body.to_string())?;
-    fs::write(path, md_text).map_err(|e| format!("写入章节文件失败：{e}"))
+    crate::workspace::atomic_write_path_with_mode(path, md_text.as_bytes(), false)
+        .map_err(|e| format!("写入章节文件失败：{e}"))
 }
 
 fn build_chapter_frontmatter(
@@ -961,7 +971,7 @@ fn chapter_meta_from_tree_node(
         narrative_order: opt_str_val(fm.get("叙事顺序")),
     };
     let (source_save_id, source_from_floor, source_to_floor) = parse_source_save(fm);
-    let full_path = novel_root(wdir).join(&rel_path);
+    let full_path = crate::workspace::join_rel_path(&novel_root(wdir), &rel_path);
 
     NovelChapterMeta {
         id: rel_path.clone(),
@@ -1329,12 +1339,18 @@ pub fn save_chapter(
     ensure_standard_novel_layout(&wdir, &meta.title)?;
 
     let norm_id = normalize_chapter_rel_path(&chapter_id)?;
-    let target = novel_root(&wdir).join(&norm_id);
+    let target = resolve_novel_target(&wdir, &norm_id)?;
     if !target.exists() {
         return Err(format!("章节不存在：{chapter_id}"));
     }
 
     if target.is_dir() {
+        if content.as_deref().is_some_and(|c| !c.is_empty()) {
+            return Err(
+                "多场景目录章节不支持直接保存聚合正文，请分别编辑各场景子文件（仅允许更新标题、状态与锚点元数据）"
+                    .to_string(),
+            );
+        }
         // 多场景章节目录：更新 章节.yaml 元数据（不破坏场景拆分子文件）
         let meta_file = target.join("章节.yaml");
         let existing_tree = scan_novel_tree_value(&wdir)?;
@@ -1420,43 +1436,20 @@ fn apply_anchor_to_frontmatter(fm: &mut Map<String, Value>, anchor: &NovelAnchor
             Value::String(anchor.scene_outline.trim().to_string()),
         );
     }
-    if let Some(loc) = anchor
-        .location
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-    {
-        fm.insert("地点".to_string(), Value::String(loc.to_string()));
+    set_opt(fm, "地点", anchor.location.as_deref());
+    set_opt(fm, "场景", anchor.scene.as_deref());
+    let clean_present: Vec<Value> = anchor
+        .present
+        .iter()
+        .filter(|s| !s.trim().is_empty())
+        .map(|s| Value::String(s.trim().to_string()))
+        .collect();
+    if clean_present.is_empty() {
+        fm.remove("出场");
+    } else {
+        fm.insert("出场".to_string(), Value::Array(clean_present));
     }
-    if let Some(sc) = anchor
-        .scene
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-    {
-        fm.insert("场景".to_string(), Value::String(sc.to_string()));
-    }
-    if !anchor.present.is_empty() {
-        fm.insert(
-            "出场".to_string(),
-            Value::Array(
-                anchor
-                    .present
-                    .iter()
-                    .filter(|s| !s.trim().is_empty())
-                    .map(|s| Value::String(s.trim().to_string()))
-                    .collect(),
-            ),
-        );
-    }
-    if let Some(ord) = anchor
-        .narrative_order
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-    {
-        fm.insert("叙事顺序".to_string(), Value::String(ord.to_string()));
-    }
+    set_opt(fm, "叙事顺序", anchor.narrative_order.as_deref());
 }
 
 pub fn reorder_chapters(
@@ -1527,11 +1520,24 @@ pub fn delete_chapter(
     ensure_standard_novel_layout(&wdir, &meta.title)?;
 
     let norm_id = normalize_chapter_rel_path(&chapter_id)?;
-    let target = novel_root(&wdir).join(&norm_id);
-    if !target.exists() {
-        return Err(format!("章节不存在：{chapter_id}"));
+    if matches!(
+        norm_id.as_str(),
+        "正文" | "番外" | "书目.yaml" | "卷.yaml" | "支线.yaml"
+    ) {
+        return Err(format!("禁止删除写作目录或元数据保留路径：{chapter_id}"));
     }
-    if target.is_dir() {
+    let existing_tree = scan_novel_tree_value(&wdir)?;
+    let (manifest, _, _) = workspace_from_tree(&wdir, &meta.title, &existing_tree);
+    if !manifest.chapters.iter().any(|c| c.id == norm_id) {
+        return Err(format!("仅允许删除章节树中的合法章节：{chapter_id}"));
+    }
+    let target = resolve_novel_target(&wdir, &norm_id)?;
+    let target_meta =
+        fs::symlink_metadata(&target).map_err(|_| format!("章节不存在：{chapter_id}"))?;
+    if target_meta.file_type().is_symlink() {
+        return Err(format!("安全拦截：禁止删除符号链接目标 {chapter_id}"));
+    }
+    if target_meta.is_dir() {
         fs::remove_dir_all(&target).map_err(|e| format!("删除章节目录失败：{e}"))?;
     } else {
         fs::remove_file(&target).map_err(|e| format!("删除章节文件失败：{e}"))?;
@@ -1945,37 +1951,37 @@ pub fn apply_sync_proposal(
     let canonical_root =
         fs::canonicalize(&wb_root).map_err(|e| format!("规范化项目根目录失败：{e}"))?;
 
-    let mut writes: Vec<(String, String)> = Vec::new();
+    let mut writes: Vec<(String, PathBuf, String)> = Vec::new();
     if let Some(obj) = parsed.get("writtenFiles").and_then(Value::as_object) {
         for (rel, val) in obj {
             let text = val
                 .as_str()
                 .ok_or_else(|| format!("待写入文件内容类型无效：{rel}"))?;
-            let (norm, _) = resolve_managed_target(&canonical_root, rel, false)?;
-            writes.push((norm, text.to_string()));
+            let (norm, target) = resolve_managed_target(&canonical_root, rel, false)?;
+            writes.push((norm, target, text.to_string()));
         }
     }
 
-    let mut deletes: Vec<String> = Vec::new();
+    let mut deletes: Vec<(String, PathBuf)> = Vec::new();
     if let Some(arr) = parsed.get("deletedFiles").and_then(Value::as_array) {
         for item in arr {
             if let Some(rel) = item.as_str() {
-                let (norm, _) = resolve_managed_target(&canonical_root, rel, false)?;
-                deletes.push(norm);
+                let (norm, target) = resolve_managed_target(&canonical_root, rel, false)?;
+                deletes.push((norm, target));
             }
         }
     }
 
-    let mut moves: Vec<(String, String)> = Vec::new();
+    let mut moves: Vec<(String, PathBuf, String, PathBuf)> = Vec::new();
     if let Some(arr) = parsed.get("movedFiles").and_then(Value::as_array) {
         for item in arr {
             if let (Some(from), Some(to)) = (
                 item.get("from").and_then(Value::as_str),
                 item.get("to").and_then(Value::as_str),
             ) {
-                let (from_norm, _) = resolve_managed_target(&canonical_root, from, false)?;
-                let (to_norm, _) = resolve_managed_target(&canonical_root, to, false)?;
-                moves.push((from_norm, to_norm));
+                let (from_norm, from_path) = resolve_managed_target(&canonical_root, from, false)?;
+                let (to_norm, to_path) = resolve_managed_target(&canonical_root, to, false)?;
+                moves.push((from_norm, from_path, to_norm, to_path));
             }
         }
     }
@@ -1989,38 +1995,84 @@ pub fn apply_sync_proposal(
         } else {
             format!("小说/{rel}")
         };
-        let (norm, _) = resolve_managed_target(&canonical_root, &full_rel, false)?;
-        Some((norm, md.to_string()))
+        let (norm, target) = resolve_managed_target(&canonical_root, &full_rel, false)?;
+        Some((norm, target, md.to_string()))
     } else {
         None
     };
 
-    // 执行移动（先写新位置，若不在写入集合内则搬运旧内容，再删旧位置）
-    for (from_norm, to_norm) in &moves {
-        let from_path = canonical_root.join(from_norm);
-        let to_path = canonical_root.join(to_norm);
-        if from_path.is_file() && !to_path.exists() {
-            let bytes = fs::read(&from_path).map_err(|e| format!("读取迁移文件失败：{e}"))?;
-            atomic_write_contained(&canonical_root, to_norm, &bytes)?;
+    // 事务前快照：记录所有涉及路径的原始内容，任一步移动/删除/写入失败时全量还原，避免残留重复副本
+    let mut backups: BTreeMap<String, (PathBuf, Option<Vec<u8>>)> = BTreeMap::new();
+    let mut record_backup = |norm: &str, path: &Path| -> Result<(), String> {
+        if backups.contains_key(norm) {
+            return Ok(());
         }
-        if from_path.is_file() {
-            let _ = fs::remove_file(&from_path);
-        }
+        let existing = if path.is_file() {
+            Some(fs::read(path).map_err(|e| format!("读取回滚快照失败 {norm}：{e}"))?)
+        } else {
+            None
+        };
+        backups.insert(norm.to_string(), (path.to_path_buf(), existing));
+        Ok(())
+    };
+    for (from_norm, from_path, to_norm, to_path) in &moves {
+        record_backup(from_norm, from_path)?;
+        record_backup(to_norm, to_path)?;
+    }
+    for (del_norm, del_path) in &deletes {
+        record_backup(del_norm, del_path)?;
+    }
+    for (norm, target, _) in &writes {
+        record_backup(norm, target)?;
+    }
+    if let Some((chap_norm, chap_path, _)) = &updated_chapter {
+        record_backup(chap_norm, chap_path)?;
     }
 
-    for del_norm in &deletes {
-        let p = canonical_root.join(del_norm);
-        if p.is_file() {
-            fs::remove_file(&p).map_err(|e| format!("删除文件失败 {del_norm}：{e}"))?;
+    let apply_res: Result<(), String> = (|| {
+        // 执行移动：先写目标位置，再强制校验旧位置删除结果（绝不吞错导致双份残留）
+        for (from_norm, from_path, to_norm, to_path) in &moves {
+            if from_path.is_file() && !to_path.exists() {
+                let bytes = fs::read(from_path)
+                    .map_err(|e| format!("读取迁移文件失败 {from_norm}：{e}"))?;
+                atomic_write_contained(&canonical_root, to_norm, &bytes)?;
+            }
+            if from_path.is_file() {
+                fs::remove_file(from_path)
+                    .map_err(|e| format!("删除迁移源文件失败 {from_norm}：{e}"))?;
+            }
         }
-    }
 
-    for (norm, text) in &writes {
-        atomic_write_contained(&canonical_root, norm, text.as_bytes())?;
-    }
+        for (del_norm, del_path) in &deletes {
+            if del_path.is_file() {
+                fs::remove_file(del_path).map_err(|e| format!("删除文件失败 {del_norm}：{e}"))?;
+            }
+        }
 
-    if let Some((chap_norm, chap_md)) = &updated_chapter {
-        atomic_write_contained(&canonical_root, chap_norm, chap_md.as_bytes())?;
+        for (norm, _, text) in &writes {
+            atomic_write_contained(&canonical_root, norm, text.as_bytes())?;
+        }
+
+        if let Some((chap_norm, _, chap_md)) = &updated_chapter {
+            atomic_write_contained(&canonical_root, chap_norm, chap_md.as_bytes())?;
+        }
+        Ok(())
+    })();
+
+    if let Err(err) = apply_res {
+        for (norm, (path, original)) in backups {
+            match original {
+                Some(bytes) => {
+                    let _ = atomic_write_contained(&canonical_root, &norm, &bytes);
+                }
+                None => {
+                    if path.is_file() {
+                        let _ = fs::remove_file(&path);
+                    }
+                }
+            }
+        }
+        return Err(err);
     }
 
     // 若为本地目录项目，同步刷新隔离试玩快照目录
@@ -2270,7 +2322,7 @@ fn write_epub_entries_to_file(out_file: &Path, entries: &[Value]) -> Result<(), 
 
 #[cfg(test)]
 mod unit_tests {
-    use super::sanitize_export_filename;
+    use super::{fs, generate_id, json, sanitize_export_filename, SaveData};
 
     #[test]
     fn test_sanitize_export_filename_illegal_path_and_control_chars() {
@@ -2309,5 +2361,35 @@ mod unit_tests {
         let sanitized = sanitize_export_filename(&long_cjk, "fallback");
         assert!(sanitized.chars().count() <= 80);
         assert!(sanitized.starts_with("桃园结义🌳"));
+    }
+
+    #[test]
+    fn test_write_save_chat_mirror_with_uncanonicalized_root() {
+        let world = std::env::temp_dir().join(generate_id("yg-chat-mirror"));
+        let saves = world.join("saves");
+        fs::create_dir_all(&saves).unwrap();
+        let chat_line = json!({ "name": "玩家", "mes": "继续探索" });
+        let save = SaveData {
+            save_id: "main".into(),
+            name: "路径测试".into(),
+            session: json!({ "title": "路径测试" }),
+            state: json!({}),
+            floors: vec![],
+            chat_lines: vec![chat_line.clone()],
+            growth_inbox: vec![],
+            updated_at: "2026-01-01T00:00:00Z".into(),
+        };
+
+        let written = crate::storage::write_save_chat_mirror(&saves.join(".."), &save);
+        let mirror = fs::read_to_string(saves.join("main.chat.jsonl"));
+        fs::remove_dir_all(world).unwrap();
+
+        written.unwrap();
+        let mirror = mirror.unwrap();
+        let mut lines = mirror.lines();
+        let header: serde_json::Value = serde_json::from_str(lines.next().unwrap()).unwrap();
+        assert_eq!(header["chat_metadata"]["save_id"], "main");
+        assert_eq!(lines.next().unwrap(), chat_line.to_string());
+        assert_eq!(lines.next(), None);
     }
 }
