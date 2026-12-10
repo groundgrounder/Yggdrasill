@@ -624,11 +624,7 @@ impl Dialogue {
                 if request.response_mode == LlmResponseMode::Text {
                     return Ok(json!({"ok":true, "content":content}));
                 }
-                let object: Value =
-                    serde_json::from_str(&content).map_err(|_| "隔离模型未返回合法 JSON")?;
-                if !object.is_object() {
-                    return Err("隔离模型的 JSON 响应须为对象".into());
-                }
+                let object = parse_prompt_json_object(&content)?;
                 Ok(json!({"ok":true, "content":content, "json":object}))
             });
         emit(AgentStreamEvent::SubcallFinished {
@@ -637,4 +633,31 @@ impl Dialogue {
         });
         result
     }
+}
+
+fn strip_markdown_json_fence(raw: &str) -> &str {
+    let trimmed = raw.trim();
+    if let Some(rest) = trimmed.strip_prefix("```") {
+        let after_lang = rest.find('\n').map(|idx| &rest[idx + 1..]).unwrap_or(rest);
+        if let Some(body) = after_lang.trim_end().strip_suffix("```") {
+            return body.trim();
+        }
+    }
+    trimmed
+}
+
+fn parse_prompt_json_object(raw: &str) -> Result<Value, String> {
+    let stripped = strip_markdown_json_fence(raw);
+    let parsed = serde_json::from_str::<Value>(stripped).or_else(|_| {
+        let start = stripped.find('{').ok_or("隔离模型未返回合法 JSON")?;
+        let end = stripped.rfind('}').ok_or("隔离模型未返回合法 JSON")?;
+        if end < start {
+            return Err("隔离模型未返回合法 JSON");
+        }
+        serde_json::from_str::<Value>(&stripped[start..=end]).map_err(|_| "隔离模型未返回合法 JSON")
+    })?;
+    if !parsed.is_object() {
+        return Err("隔离模型的 JSON 响应须为对象".into());
+    }
+    Ok(parsed)
 }

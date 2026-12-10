@@ -195,10 +195,14 @@ fn validate_work_id(id: &str) -> Result<(), String> {
 
 fn supported_path(path: &str) -> bool {
     if path.split('/').any(|name| {
-        name.starts_with('.')
-            || name.ends_with(['~', ' '])
+        name.is_empty()
+            || name.starts_with('.')
+            || name.ends_with(['~', ' ', '.'])
             || name.ends_with(".tmp")
-            || name.chars().any(char::is_control)
+            || name
+                .chars()
+                .any(|c| c.is_control() || matches!(c, ':' | '*' | '?' | '"' | '<' | '>' | '|'))
+            || workspace::is_windows_reserved_device_name(name)
     }) {
         return false;
     }
@@ -213,6 +217,61 @@ fn supported_path(path: &str) -> bool {
                 .is_some_and(|id| storage::validate_safe_id(id).is_ok())
         }
     }
+}
+
+fn is_pristine_bundled_world(id: &str, files: &Files) -> bool {
+    if id != "sanguo-bundled" {
+        return false;
+    }
+    let Some(meta_bytes) = files.get("meta.json") else {
+        return false;
+    };
+    let Ok(meta) = serde_json::from_slice::<WorldMeta>(meta_bytes) else {
+        return false;
+    };
+    if meta.source_type != "bundled"
+        || meta.current_floor != 0
+        || meta.novel_chapter_count != 0
+        || meta.pending_growth_count != 0
+    {
+        return false;
+    }
+    if files.keys().any(|k| k.starts_with("files/小说/")) {
+        return false;
+    }
+    let save_entries: Vec<(&String, &Vec<u8>)> = files
+        .iter()
+        .filter(|(k, _)| k.starts_with("saves/") && k.ends_with(".json"))
+        .collect();
+    if save_entries.len() != 1 {
+        return false;
+    }
+    let Ok(save) = serde_json::from_slice::<SaveData>(save_entries[0].1) else {
+        return false;
+    };
+    save.floors.len() <= 1
+        && save.growth_inbox.is_empty()
+        && save
+            .session
+            .get("currentFloor")
+            .and_then(Value::as_u64)
+            .unwrap_or(0)
+            == 0
+}
+
+fn has_non_delete_diff(current: &Hashes, base: &Hashes) -> bool {
+    current
+        .iter()
+        .any(|(path, hash)| base.get(path) != Some(hash))
+}
+
+fn validate_cover_path(cover_path: Option<&str>) -> Result<(), String> {
+    if let Some(rel) = cover_path {
+        if rel != "cover.png" {
+            return Err("sync_work_meta_invalid".into());
+        }
+    }
+    Ok(())
 }
 
 fn validate_path(path: &str) -> Result<(), String> {
@@ -345,10 +404,19 @@ impl WorkSync<'_> {
         let have_remote = remote.contains_key("meta.json");
         let had_world = base.contains_key("meta.json");
 
+        // 无基线新设备的未游玩 0 轮内置示例主动让步于远端进度或删除墓碑，避免覆盖云端进度或复活已删示例
+        let yield_bundled_to_remote = baseline.is_none()
+            && self.index_entry.is_some()
+            && is_pristine_bundled_world(self.id, &files);
+
         // A whole-work deletion racing with a file edit restores the complete edited work.
-        let preserve_local = had_world && have_local && !have_remote && &local != base;
-        let preserve_remote = had_world && !have_local && have_remote && &remote != base;
-        let effective_base = if preserve_local || preserve_remote {
+        let preserve_local =
+            had_world && have_local && !have_remote && has_non_delete_diff(&local, base);
+        let preserve_remote =
+            had_world && !have_local && have_remote && has_non_delete_diff(&remote, base);
+        let effective_base = if yield_bundled_to_remote {
+            &local
+        } else if preserve_local || preserve_remote {
             &empty
         } else {
             base
@@ -392,9 +460,13 @@ impl WorkSync<'_> {
             let b = effective_base.get(&path).map(String::as_str);
             let remote_entry = active(manifest.get(&path));
             let action = compare(l, b, r);
-            let should_encrypt = self.encryption_change.unwrap_or_else(|| {
-                remote_entry.map_or(inherited_encryption, |entry| entry.encrypted)
-            });
+            let should_encrypt = if self.config.encrypt_works {
+                true
+            } else {
+                self.encryption_change.unwrap_or_else(|| {
+                    remote_entry.map_or(inherited_encryption, |entry| entry.encrypted)
+                })
+            };
             let reencrypt = remote_entry.is_some_and(|entry| entry.encrypted != should_encrypt);
             if action == Action::Equal && !reencrypt && path != "meta.json" {
                 continue;
@@ -457,6 +529,7 @@ impl WorkSync<'_> {
                     if meta.id != self.id {
                         return Err("sync_work_meta_invalid".into());
                     }
+                    validate_cover_path(meta.cover_path.as_deref())?;
                     let save_path = format!("saves/{}.json", meta.active_save_id);
                     if !resulting.contains_key(&save_path) {
                         if let Some(slot) = resulting.keys().find_map(|p| {
@@ -497,6 +570,9 @@ impl WorkSync<'_> {
         }
 
         let deleted = !resulting.contains_key("meta.json");
+        if deleted && resulting.is_empty() && yield_bundled_to_remote && self.dir.exists() {
+            let _ = fs::remove_dir_all(self.dir);
+        }
         if !deleted && self.index_entry.is_none() {
             let entry = WorkEntry {
                 title: title.clone(),
@@ -612,7 +688,12 @@ impl WorkSync<'_> {
         manifest: &Manifest,
     ) -> Result<(String, Vec<u8>), String> {
         let timestamp = super::compact_time(&entry.updated_at).ok_or("sync_remote_date_invalid")?;
-        let (directory, name) = path.rsplit_once('/').unwrap_or(("files/外观", path));
+        let (raw_dir, name) = path.rsplit_once('/').unwrap_or(("files/外观", path));
+        let directory = if raw_dir == "files" {
+            "files/外观"
+        } else {
+            raw_dir
+        };
         let (stem, extension) = name.rsplit_once('.').unwrap_or((name, ""));
         let extension = if extension.is_empty() {
             String::new()
@@ -633,6 +714,7 @@ impl WorkSync<'_> {
                 format!("{stem}.{}", &suffix[1..])
             };
             let candidate = format!("{directory}{separator}{leaf}{extension}");
+            validate_path(&candidate)?;
             let copy = if directory == "saves" {
                 let mut save: SaveData =
                     serde_json::from_slice(bytes).map_err(|_| "sync_save_invalid")?;
@@ -664,8 +746,15 @@ impl WorkSync<'_> {
     async fn publish(
         &mut self,
         manifest: &mut Manifest,
-        changes: Vec<RemoteChange>,
+        mut changes: Vec<RemoteChange>,
     ) -> Result<(), String> {
+        // 整部作品删除时必须先删 meta.json，防止中途断网后留下“有 meta.json 但缺文件”的残缺状态
+        if changes
+            .iter()
+            .any(|change| change.path == "meta.json" && change.entry.deleted)
+        {
+            changes.sort_by_key(|change| change.path != "meta.json");
+        }
         self.dav
             .ensure_dir(self.work_path("").trim_end_matches('/'))
             .await?;
@@ -712,6 +801,42 @@ impl WorkSync<'_> {
         let Some(pending) = self.dav.get_json::<Pending>(&pending_path).await? else {
             return Ok(());
         };
+        if pending
+            .entries
+            .get("meta.json")
+            .is_some_and(|entry| entry.deleted)
+        {
+            let mut any_deleted_missing = self
+                .dav
+                .get_bytes(&self.remote_file("meta.json"))
+                .await?
+                .is_none();
+            if !any_deleted_missing {
+                for (path, next) in &pending.entries {
+                    validate_path(path)?;
+                    if next.deleted && self.dav.get_bytes(&self.remote_file(path)).await?.is_none()
+                    {
+                        any_deleted_missing = true;
+                        break;
+                    }
+                }
+            }
+            if any_deleted_missing {
+                let mut ordered: Vec<_> = pending.entries.into_iter().collect();
+                ordered.sort_by_key(|(path, _)| path != "meta.json");
+                for (path, next) in ordered {
+                    validate_path(&path)?;
+                    if next.deleted {
+                        self.dav.delete(&self.remote_file(&path)).await?;
+                        manifest.insert(path, next);
+                    }
+                }
+                self.dav
+                    .put_json(&self.work_path("manifest.json"), manifest)
+                    .await?;
+            }
+            return self.dav.delete(&pending_path).await;
+        }
         for (path, next) in pending.entries {
             validate_path(&path)?;
             let bytes = self.dav.get_bytes(&self.remote_file(&path)).await?;
@@ -746,6 +871,8 @@ fn merge_meta(local: &[u8], remote: &[u8]) -> Result<Vec<u8>, String> {
     if local.id != remote.id {
         return Err("sync_work_meta_invalid".into());
     }
+    validate_cover_path(local.cover_path.as_deref())?;
+    validate_cover_path(remote.cover_path.as_deref())?;
     if remote.updated_at > local.updated_at {
         return pretty_json(&remote);
     }
@@ -814,14 +941,6 @@ fn merge_fields(
     if local == remote {
         return local.clone();
     }
-    if prefix.ends_with("/api_key") {
-        if local.as_str() == Some("") {
-            return remote.clone();
-        }
-        if remote.as_str() == Some("") {
-            return local.clone();
-        }
-    }
     let l = hash_value(local);
     let r = hash_value(remote);
     match compare(Some(&l), baseline.get(prefix).map(String::as_str), Some(&r)) {
@@ -833,6 +952,14 @@ fn merge_fields(
                 path: format!("settings.enc.json{prefix}"),
                 copy_path: None,
             });
+            if prefix.ends_with("/api_key") {
+                if local.as_str() == Some("") {
+                    return remote.clone();
+                }
+                if remote.as_str() == Some("") {
+                    return local.clone();
+                }
+            }
             if prefer_local {
                 local.clone()
             } else {
@@ -843,7 +970,12 @@ fn merge_fields(
 }
 
 // Independent field edits must not pair a key with a server it did not belong to.
-fn keep_model_credentials_together(merged: &mut Value, local: &Value, remote: &Value) {
+fn keep_model_credentials_together(
+    merged: &mut Value,
+    local: &Value,
+    remote: &Value,
+    url_conflicted: bool,
+) {
     let local_url = &local["base_url"];
     let remote_url = &remote["base_url"];
     if local_url == remote_url {
@@ -854,7 +986,8 @@ fn keep_model_credentials_together(merged: &mut Value, local: &Value, remote: &V
     } else {
         (remote, local)
     };
-    if selected["api_key"].as_str() == Some("")
+    if url_conflicted
+        && selected["api_key"].as_str() == Some("")
         && alternate["api_key"]
             .as_str()
             .is_some_and(|key| !key.is_empty())
@@ -878,13 +1011,10 @@ async fn sync_settings(
     let mut next = portable.clone();
     let mut defaults = Hashes::new();
     leaf_hashes("", &settings_value(&AppSettings::default())?, &mut defaults);
-    let at = Path::new(app_data_dir)
-        .join("settings.json")
-        .metadata()
-        .and_then(|meta| meta.modified())
-        .map(storage::iso_utc)
-        .unwrap_or_default();
+    let baseline_fields = fields.unwrap_or(&defaults);
+    let at = storage::settings_portable_updated_at(app_data_dir, &local);
     let mut remote_hash = None;
+    let mut synced_updated_at = storage::now_iso_utc();
     if let Some(doc) = dav.get_json::<SettingsDoc>("settings.enc.json").await? {
         let bytes = crypto::decrypt(&config.passphrase, crypto::SETTINGS, doc.envelope)?;
         if sha256_bytes_hex(&bytes) != doc.plain_sha256 {
@@ -900,22 +1030,35 @@ async fn sync_settings(
             "",
             &portable,
             &remote,
-            fields.unwrap_or(&defaults),
+            baseline_fields,
             at >= doc.updated_at,
             &mut report.conflicts,
         );
         for field in ["primary_model", "bookkeeper_model"] {
-            keep_model_credentials_together(&mut next[field], &portable[field], &remote[field]);
+            let url_path = format!("/{field}/base_url");
+            let url_conflicted = compare(
+                Some(&hash_value(&portable[field]["base_url"])),
+                baseline_fields.get(&url_path).map(String::as_str),
+                Some(&hash_value(&remote[field]["base_url"])),
+            ) == Action::Conflict;
+            keep_model_credentials_together(
+                &mut next[field],
+                &portable[field],
+                &remote[field],
+                url_conflicted,
+            );
         }
+        synced_updated_at = doc.updated_at;
     }
     let json = serde_json::to_vec(&next).map_err(|_| "sync_local_json_invalid")?;
     let plain_sha256 = sha256_bytes_hex(&json);
     if remote_hash.as_deref() != Some(&plain_sha256) {
+        synced_updated_at = storage::now_iso_utc();
         let envelope = crypto::encrypt(&config.passphrase, crypto::SETTINGS, &json)?;
         dav.put_json(
             "settings.enc.json",
             &SettingsDoc {
-                updated_at: storage::now_iso_utc(),
+                updated_at: synced_updated_at.clone(),
                 plain_sha256,
                 envelope,
             },
@@ -930,7 +1073,7 @@ async fn sync_settings(
         let mut settings: AppSettings =
             serde_json::from_value(next.clone()).map_err(|_| "sync_remote_json_invalid")?;
         settings.recent_local_projects = newest.recent_local_projects;
-        storage::save_settings(app_data_dir, &settings)?;
+        storage::save_settings_from_sync(app_data_dir, &settings, &synced_updated_at)?;
     }
     report.settings_synced = true;
     let mut hashes = Hashes::new();

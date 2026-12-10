@@ -18,9 +18,9 @@ class YggYamlTextController extends TextEditingController {
   Set<String> knownSymbolTokens;
 
   static final RegExp _keyValueRe = RegExp(
-    r'^(\s*(?:-\s+)?)([^#:\r\n]+?)(:)(\s*)(.*)$',
+    r'^(\s*(?:-\s+)?)([^#:\r\n]+?)(:)(\s*)([^\r\n]*)$',
   );
-  static final RegExp _listItemRe = RegExp(r'^(\s*)(-)(\s+)(.*)$');
+  static final RegExp _listItemRe = RegExp(r'^(\s*)(-)(\s+)([^\r\n]*)$');
   static final RegExp _numOrBoolRe = RegExp(
     r'^(?:true|false|null|~|-?\d+(?:\.\d+)?)$',
   );
@@ -68,12 +68,18 @@ class YggYamlTextController extends TextEditingController {
     final spans = <InlineSpan>[];
 
     for (var i = 0; i < lines.length; i++) {
-      final line = lines[i];
+      final rawLine = lines[i];
+      final hasCr = rawLine.endsWith('\r');
+      final line = hasCr ? rawLine.substring(0, rawLine.length - 1) : rawLine;
+      final crSuffix = hasCr ? '\r' : '';
       if (i > 0) spans.add(TextSpan(text: '\n', style: baseStyle));
 
       final trimmed = line.trimLeft();
       if (trimmed.startsWith('#')) {
         spans.add(TextSpan(text: line, style: commentStyle));
+        if (crSuffix.isNotEmpty) {
+          spans.add(TextSpan(text: crSuffix, style: baseStyle));
+        }
         continue;
       }
 
@@ -136,6 +142,9 @@ class YggYamlTextController extends TextEditingController {
 
       if (commentPart.isNotEmpty) {
         spans.add(TextSpan(text: commentPart, style: commentStyle));
+      }
+      if (crSuffix.isNotEmpty) {
+        spans.add(TextSpan(text: crSuffix, style: baseStyle));
       }
     }
 
@@ -358,6 +367,13 @@ class _IdeYamlEditorState extends State<IdeYamlEditor> {
       triggerGotoDefinition: _triggerGotoDefinition,
     );
     _syncCursorLine();
+    if (widget.highlightedLine != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && widget.highlightedLine != null) {
+          _scrollToLine(widget.highlightedLine!);
+        }
+      });
+    }
   }
 
   @override
@@ -393,6 +409,13 @@ class _IdeYamlEditorState extends State<IdeYamlEditor> {
 
   void _onControllerTick() {
     _syncCursorLine();
+    if (widget.highlightedLine != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && widget.highlightedLine != null) {
+          _scrollToLine(widget.highlightedLine!);
+        }
+      });
+    }
   }
 
   void _syncCursorLine() {

@@ -5433,6 +5433,66 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'{size} KB'**
   String webdavBackupSize(String size);
+
+  /// No description provided for @webdavForceUnlockAction.
+  ///
+  /// In zh, this message translates to:
+  /// **'解除云端锁'**
+  String get webdavForceUnlockAction;
+
+  /// No description provided for @webdavForceUnlockConfirmTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'确认解除云端锁'**
+  String get webdavForceUnlockConfirmTitle;
+
+  /// No description provided for @webdavForceUnlockConfirmBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'请先确认没有其他设备正在同步，再解除旧锁并继续同步。'**
+  String get webdavForceUnlockConfirmBody;
+
+  /// No description provided for @ideUnsavedConfirmTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'保存修改'**
+  String get ideUnsavedConfirmTitle;
+
+  /// No description provided for @ideUnsavedConfirmBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前有未保存的修改（{files}），关闭前是否先保存？'**
+  String ideUnsavedConfirmBody(String files);
+
+  /// No description provided for @ideUnsavedDiscardAction.
+  ///
+  /// In zh, this message translates to:
+  /// **'不保存'**
+  String get ideUnsavedDiscardAction;
+
+  /// No description provided for @novelMultiSceneReadonlyNotice.
+  ///
+  /// In zh, this message translates to:
+  /// **'本章包含多个子场文件，此处仅支持只读浏览，请前往文件列表编辑各子场。'**
+  String get novelMultiSceneReadonlyNotice;
+
+  /// No description provided for @novelSaveStatusFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'保存失败'**
+  String get novelSaveStatusFailed;
+
+  /// No description provided for @novelSaveFailedSwitchBlocked.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前章节保存失败，请先重试保存后再切换章节。'**
+  String get novelSaveFailedSwitchBlocked;
+
+  /// No description provided for @playBusySwitchSaveBlocked.
+  ///
+  /// In zh, this message translates to:
+  /// **'本轮内容仍在生成，请等待完成或停止后再切换存档。'**
+  String get playBusySwitchSaveBlocked;
 }
 
 class _AppLocalizationsDelegate

@@ -5,14 +5,18 @@ pub mod webdav;
 
 use std::{
     collections::HashSet,
+    fs,
     path::{Path, PathBuf},
     sync::{LazyLock, Mutex},
+    time::Duration,
 };
 
 use crate::{package, storage, workspace};
 
 use engine::SyncRunReport;
 use webdav::{BackupEntry, WebDav};
+
+pub const FORCE_UNLOCK_MARKER: &str = ".webdav_force_unlock";
 
 static ACTIVE_RUNS: LazyLock<Mutex<HashSet<PathBuf>>> =
     LazyLock::new(|| Mutex::new(HashSet::new()));
@@ -46,6 +50,27 @@ pub async fn test_connection(app_data_dir: &str) -> Result<(), String> {
         .await
 }
 
+fn take_force_unlock_marker(app_data_dir: &str) -> bool {
+    let path = Path::new(app_data_dir).join(FORCE_UNLOCK_MARKER);
+    if fs::symlink_metadata(&path)
+        .is_ok_and(|meta| !meta.file_type().is_symlink() && meta.is_file())
+    {
+        let _ = fs::remove_file(&path);
+        return true;
+    }
+    false
+}
+
+pub async fn force_unlock(app_data_dir: &str) -> Result<(), String> {
+    let config = config::load(app_data_dir)?;
+    if !config.enabled {
+        return Err("sync_not_enabled".into());
+    }
+    let _guard = RunGuard::acquire(app_data_dir)?;
+    let mut dav = WebDav::new(&config)?;
+    dav.force_unlock_remote().await
+}
+
 pub async fn run(app_data_dir: &str) -> Result<SyncRunReport, String> {
     let config = config::load(app_data_dir)?;
     if !config.enabled {
@@ -55,12 +80,17 @@ pub async fn run(app_data_dir: &str) -> Result<SyncRunReport, String> {
         return Err(crypto::PASSPHRASE_REQUIRED.into());
     }
     let _guard = RunGuard::acquire(app_data_dir)?;
+    let force_unlock = take_force_unlock_marker(app_data_dir);
     let mut dav = WebDav::new(&config)?;
-    let result = match dav.acquire().await {
+    let result = match dav.acquire(force_unlock).await {
         Ok(()) => {
             let run = engine::sync_all(app_data_dir, &mut dav, &config).await;
             let mut released = dav.release().await;
-            if released.is_err() {
+            for delay_ms in [150u64, 400] {
+                if released.is_ok() {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(delay_ms)).await;
                 released = dav.release().await;
             }
             run.and_then(|report| released.map(|()| report))

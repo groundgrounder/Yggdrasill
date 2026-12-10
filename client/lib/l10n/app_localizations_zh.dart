@@ -2880,4 +2880,37 @@ class AppLocalizationsZh extends AppLocalizations {
   String webdavBackupSize(String size) {
     return '$size KB';
   }
+
+  @override
+  String get webdavForceUnlockAction => '解除云端锁';
+
+  @override
+  String get webdavForceUnlockConfirmTitle => '确认解除云端锁';
+
+  @override
+  String get webdavForceUnlockConfirmBody => '请先确认没有其他设备正在同步，再解除旧锁并继续同步。';
+
+  @override
+  String get ideUnsavedConfirmTitle => '保存修改';
+
+  @override
+  String ideUnsavedConfirmBody(String files) {
+    return '当前有未保存的修改（$files），关闭前是否先保存？';
+  }
+
+  @override
+  String get ideUnsavedDiscardAction => '不保存';
+
+  @override
+  String get novelMultiSceneReadonlyNotice =>
+      '本章包含多个子场文件，此处仅支持只读浏览，请前往文件列表编辑各子场。';
+
+  @override
+  String get novelSaveStatusFailed => '保存失败';
+
+  @override
+  String get novelSaveFailedSwitchBlocked => '当前章节保存失败，请先重试保存后再切换章节。';
+
+  @override
+  String get playBusySwitchSaveBlocked => '本轮内容仍在生成，请等待完成或停止后再切换存档。';
 }

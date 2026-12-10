@@ -326,6 +326,17 @@ pub fn import_world_zip_bytes(
         return Err("ZIP 包中未找到 `世界书/` 目录，不是有效的 Yggdrasill 世界包".to_string());
     }
 
+    // 大小写不敏感文件名碰撞预检（防止 Windows / macOS APFS 大小写不敏感卷上静默覆盖）
+    let mut seen_folded: BTreeMap<String, String> = BTreeMap::new();
+    for path in normalized_entries.keys() {
+        let folded = path.to_lowercase();
+        if let Some(prev) = seen_folded.insert(folded, path.clone()) {
+            return Err(format!(
+                "ZIP 安全拦截：存在仅大小写不同的重名条目，跨平台导入会发生静默覆盖（{prev} 与 {path}）"
+            ));
+        }
+    }
+
     let mut project_files: BTreeMap<String, Vec<u8>> = BTreeMap::new();
     let mut text_files: BTreeMap<String, String> = BTreeMap::new();
     let mut save_files: BTreeMap<String, Vec<u8>> = BTreeMap::new();
@@ -364,94 +375,115 @@ pub fn import_world_zip_bytes(
         }
         None => storage::generate_world_id()?,
     };
-    let wdir = world_dir(app_data_dir, &world_id)?;
-    fs::create_dir_all(wdir.join("files")).map_err(|e| format!("创建世界目录失败：{e}"))?;
-    write_all_files_to_disk(&wdir.join("files"), &project_files)?;
+    let dest_dir = world_dir(app_data_dir, &world_id)?;
+    let worlds_parent = dest_dir
+        .parent()
+        .ok_or_else(|| "无法定位作品存储根目录".to_string())?;
+    fs::create_dir_all(worlds_parent).map_err(|e| format!("创建作品存储根目录失败：{e}"))?;
+    let staged_dir =
+        worlds_parent.join(format!(".{world_id}.{}", storage::generate_id("zip-stage")));
+    fs::create_dir_all(staged_dir.join("files"))
+        .map_err(|e| format!("创建暂存世界目录失败：{e}"))?;
 
-    let has_origin_card = if let Some(card_bytes) = origin_card {
-        fs::write(wdir.join("origin_card.json"), card_bytes)
-            .map_err(|e| format!("写入原卡数据失败：{e}"))?;
-        true
-    } else {
-        false
-    };
+    let staged_result: Result<WorldMeta, String> = (|| {
+        write_all_files_to_disk(&staged_dir.join("files"), &project_files)?;
 
-    let cover_path = if let Some(png) = cover_png {
-        fs::write(wdir.join("cover.png"), png).map_err(|e| format!("写入封面失败：{e}"))?;
-        Some("cover.png".to_string())
-    } else {
-        None
-    };
+        let has_origin_card = if let Some(card_bytes) = origin_card {
+            fs::write(staged_dir.join("origin_card.json"), card_bytes)
+                .map_err(|e| format!("写入原卡数据失败：{e}"))?;
+            true
+        } else {
+            false
+        };
 
-    let (face_title, face_desc) = parse_face_title_and_desc(&text_files);
-    let title = imported_meta
-        .as_ref()
-        .map(|m| m.title.clone())
-        .filter(|s| !s.trim().is_empty())
-        .or(face_title)
-        .unwrap_or_else(|| "导入世界".to_string());
-    let subtitle = imported_meta
-        .as_ref()
-        .map(|m| m.subtitle.clone())
-        .filter(|s| !s.trim().is_empty())
-        .or(face_desc)
-        .unwrap_or_else(|| "Yggdrasill 完整世界包".to_string());
+        let cover_path = if let Some(png) = cover_png {
+            fs::write(staged_dir.join("cover.png"), png)
+                .map_err(|e| format!("写入封面失败：{e}"))?;
+            Some("cover.png".to_string())
+        } else {
+            None
+        };
 
-    let mut active_save: Option<SaveData> = None;
-    if !save_files.is_empty() {
-        write_all_files_to_disk(&wdir.join("saves"), &save_files)?;
-        if let Some(ref im) = imported_meta {
-            if let Ok(s) = read_save_data(&wdir, &im.active_save_id) {
-                active_save = Some(s);
+        let (face_title, face_desc) = parse_face_title_and_desc(&text_files);
+        let title = imported_meta
+            .as_ref()
+            .map(|m| m.title.clone())
+            .filter(|s| !s.trim().is_empty())
+            .or(face_title)
+            .unwrap_or_else(|| "导入世界".to_string());
+        let subtitle = imported_meta
+            .as_ref()
+            .map(|m| m.subtitle.clone())
+            .filter(|s| !s.trim().is_empty())
+            .or(face_desc)
+            .unwrap_or_else(|| "Yggdrasill 完整世界包".to_string());
+
+        let mut active_save: Option<SaveData> = None;
+        if !save_files.is_empty() {
+            write_all_files_to_disk(&staged_dir.join("saves"), &save_files)?;
+            if let Some(ref im) = imported_meta {
+                if let Ok(s) = read_save_data(&staged_dir, &im.active_save_id) {
+                    active_save = Some(s);
+                }
             }
-        }
-        if active_save.is_none() {
-            for rel in save_files.keys() {
-                if let Some(stem) = rel.strip_suffix(".json") {
-                    if let Ok(s) = read_save_data(&wdir, stem) {
-                        active_save = Some(s);
-                        break;
+            if active_save.is_none() {
+                for rel in save_files.keys() {
+                    if let Some(stem) = rel.strip_suffix(".json") {
+                        if let Ok(s) = read_save_data(&staged_dir, stem) {
+                            active_save = Some(s);
+                            break;
+                        }
                     }
                 }
             }
         }
-    }
 
-    let save = match active_save {
-        Some(s) => s,
-        None => {
-            let created =
-                build_initial_save_from_files(&text_files, &title, "main", "默认存档", true)?;
-            write_save_data(&wdir, &created)?;
-            created
+        let save = match active_save {
+            Some(s) => s,
+            None => {
+                let created =
+                    build_initial_save_from_files(&text_files, &title, "main", "默认存档", true)?;
+                write_save_data(&staged_dir, &created)?;
+                created
+            }
+        };
+
+        let now = now_iso_utc();
+        let source_type = source_type_override
+            .map(ToString::to_string)
+            .unwrap_or_else(|| "imported_zip".to_string());
+
+        let mut meta = WorldMeta {
+            id: world_id.clone(),
+            title,
+            subtitle: subtitle.chars().take(72).collect(),
+            source_type,
+            cover_path,
+            created_at: now.clone(),
+            updated_at: now,
+            active_save_id: save.save_id.clone(),
+            current_floor: 0,
+            current_time: String::new(),
+            current_location: String::new(),
+            worldline: None,
+            pending_growth_count: 0,
+            has_origin_card,
+            novel_chapter_count: storage::count_novel_chapters(&staged_dir),
+        };
+        update_meta_from_save(&mut meta, &save);
+        write_world_meta(&staged_dir, &meta)?;
+
+        if dest_dir.exists() {
+            return Err(format!("目标作品目录已存在：{world_id}"));
         }
-    };
+        fs::rename(&staged_dir, &dest_dir).map_err(|e| format!("提交导入世界目录失败：{e}"))?;
+        Ok(meta)
+    })();
 
-    let now = now_iso_utc();
-    let source_type = source_type_override
-        .map(ToString::to_string)
-        .unwrap_or_else(|| "imported_zip".to_string());
-
-    let mut meta = WorldMeta {
-        id: world_id,
-        title,
-        subtitle: subtitle.chars().take(72).collect(),
-        source_type,
-        cover_path,
-        created_at: now.clone(),
-        updated_at: now,
-        active_save_id: save.save_id.clone(),
-        current_floor: 0,
-        current_time: String::new(),
-        current_location: String::new(),
-        worldline: None,
-        pending_growth_count: 0,
-        has_origin_card,
-        novel_chapter_count: storage::count_novel_chapters(&wdir),
-    };
-    update_meta_from_save(&mut meta, &save);
-    write_world_meta(&wdir, &meta)?;
-    Ok(meta)
+    if staged_result.is_err() {
+        let _ = fs::remove_dir_all(&staged_dir);
+    }
+    staged_result
 }
 
 fn decode_base64_utf8(raw: &str, label: &str) -> Result<String, String> {
@@ -850,11 +882,9 @@ pub fn export_world_card_png(
         (val, true, "template_shell".to_string())
     };
 
-    let cover_bytes = match meta.cover_path.as_deref() {
-        Some(rel) if wdir.join(rel).is_file() => {
-            fs::read(wdir.join(rel)).map_err(|e| format!("读取封面 PNG 失败：{e}"))?
-        }
-        _ => generate_default_cover_png(240, 320),
+    let cover_bytes = match storage::resolve_safe_cover_path(&wdir, meta.cover_path.as_deref()) {
+        Some(path) => fs::read(path).map_err(|e| format!("读取封面 PNG 失败：{e}"))?,
+        None => generate_default_cover_png(240, 320),
     };
     let cover_b64 = B64_STD.encode(&cover_bytes);
 

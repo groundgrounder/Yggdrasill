@@ -44,6 +44,7 @@ class _IdeContextPreviewPanelState extends State<IdeContextPreviewPanel> {
   bool _bookkeeping = false;
 
   bool _loading = false;
+  int _previewReqSeq = 0;
   bool _narrowShowResults = false;
   String? _error;
   IdeContextPreviewModel? _preview;
@@ -53,6 +54,7 @@ class _IdeContextPreviewPanelState extends State<IdeContextPreviewPanel> {
     super.initState();
     _worldline = widget.visuals.defaultWorldlineId;
     _inputCtrl.text = widget.initialInputText;
+    _sanitizeSelections();
     if (widget.initialPreview != null) {
       _preview = widget.initialPreview;
     } else if (widget.visuals.worldTree.nodes.isNotEmpty) {
@@ -63,6 +65,41 @@ class _IdeContextPreviewPanelState extends State<IdeContextPreviewPanel> {
   }
 
   @override
+  void didUpdateWidget(covariant IdeContextPreviewPanel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.visuals != widget.visuals) {
+      _sanitizeSelections();
+    }
+  }
+
+  void _sanitizeSelections() {
+    final validWorldlines = widget.visuals.worldlines
+        .map((w) => w.id)
+        .toSet();
+    if (_worldline.isNotEmpty && !validWorldlines.contains(_worldline)) {
+      _worldline = widget.visuals.defaultWorldlineId;
+      if (_worldline.isNotEmpty && !validWorldlines.contains(_worldline)) {
+        _worldline = '';
+      }
+    }
+    final validPlans = widget.visuals.openingPlans.map((p) => p.id).toSet();
+    if (_plan.isNotEmpty && !validPlans.contains(_plan)) {
+      _plan = '';
+    }
+    final validLocations = widget.visuals.locations
+        .take(40)
+        .map((l) => l.id)
+        .toSet();
+    if (_location.isNotEmpty && !validLocations.contains(_location)) {
+      _location = '';
+    }
+    final validGroups = widget.visuals.characterProfiles
+        .map((g) => g.groupId)
+        .toSet();
+    _presentGroups.removeWhere((gid) => !validGroups.contains(gid));
+  }
+
+  @override
   void dispose() {
     _timeCtrl.dispose();
     _inputCtrl.dispose();
@@ -70,6 +107,7 @@ class _IdeContextPreviewPanelState extends State<IdeContextPreviewPanel> {
   }
 
   Future<void> _runPreview() async {
+    final seq = ++_previewReqSeq;
     setState(() {
       _loading = true;
       _error = null;
@@ -89,14 +127,14 @@ class _IdeContextPreviewPanelState extends State<IdeContextPreviewPanel> {
         optionsJson: jsonEncode(options),
       );
       final parsed = IdeContextPreviewModel.parse(raw);
-      if (!mounted) return;
+      if (!mounted || seq != _previewReqSeq) return;
       setState(() {
         _preview = parsed;
         _loading = false;
         _narrowShowResults = true;
       });
     } catch (err) {
-      if (!mounted) return;
+      if (!mounted || seq != _previewReqSeq) return;
       setState(() {
         _error = err.toString();
         _loading = false;
@@ -183,7 +221,10 @@ class _IdeContextPreviewPanelState extends State<IdeContextPreviewPanel> {
                     _CtxLabel(text: l10n.ideVisWhatIfPlan),
                     const SizedBox(height: 5),
                     DropdownButtonFormField<String>(
-                      initialValue: _plan,
+                      initialValue:
+                          widget.visuals.openingPlans.any((p) => p.id == _plan)
+                          ? _plan
+                          : '',
                       isDense: true,
                       decoration: _deco(tokens),
                       items: <DropdownMenuItem<String>>[
@@ -216,7 +257,12 @@ class _IdeContextPreviewPanelState extends State<IdeContextPreviewPanel> {
                     _CtxLabel(text: l10n.ideVisCtxLocation),
                     const SizedBox(height: 5),
                     DropdownButtonFormField<String>(
-                      initialValue: _location,
+                      initialValue:
+                          widget.visuals.locations
+                              .take(40)
+                              .any((l) => l.id == _location)
+                          ? _location
+                          : '',
                       isDense: true,
                       decoration: _deco(tokens),
                       items: <DropdownMenuItem<String>>[

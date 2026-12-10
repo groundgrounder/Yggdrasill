@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../../app.dart';
 import '../../bridge/ygg_bridge.dart';
 import '../../l10n/app_localizations.dart';
 import '../../models/llm_provider_presets.dart';
@@ -73,10 +74,12 @@ class _SettingsPageState extends State<SettingsPage> {
   LlmConnectionTestResult? _testResult;
 
   bool _loadingPrimaryModels = false;
+  int _primaryModelsReqSeq = 0;
   String? _primaryModelsError;
   String _lastFetchedPrimarySignature = '';
 
   bool _loadingKeeperModels = false;
+  int _keeperModelsReqSeq = 0;
   String? _keeperModelsError;
   String _lastFetchedKeeperSignature = '';
 
@@ -91,6 +94,7 @@ class _SettingsPageState extends State<SettingsPage> {
   Timer? _keeperModelsDebounce;
   AppSettings? _seenSyncedSettings;
   bool _watchingCloud = false;
+  late List<RecentLocalProject> _latestRecentLocalProjects;
 
   @override
   void initState() {
@@ -123,6 +127,9 @@ class _SettingsPageState extends State<SettingsPage> {
     _keeperAvailableModels = List<String>.from(
       s.bookkeeperModel.availableModels,
     );
+    _latestRecentLocalProjects = List<RecentLocalProject>.from(
+      s.recentLocalProjects,
+    );
 
     _primaryUrlCtrl.addListener(_onPrimaryCredentialsChanged);
     _primaryKeyCtrl.addListener(_onPrimaryCredentialsChanged);
@@ -150,6 +157,15 @@ class _SettingsPageState extends State<SettingsPage> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final globalSettings = YggSettingsScope.maybeOf(context);
+    if (globalSettings != null) {
+      _latestRecentLocalProjects = List<RecentLocalProject>.from(
+        globalSettings.recentLocalProjects,
+      );
+      if (!_dirtyPendingSave && !_saveInFlight) {
+        _themeModeValue = globalSettings.themeMode;
+      }
+    }
     final incoming = WebDavScope.maybeOf(context)?.syncedSettings;
     if (!_watchingCloud) {
       _watchingCloud = true;
@@ -158,6 +174,9 @@ class _SettingsPageState extends State<SettingsPage> {
     }
     if (incoming == null || identical(incoming, _seenSyncedSettings)) return;
     _seenSyncedSettings = incoming;
+    _latestRecentLocalProjects = List<RecentLocalProject>.from(
+      incoming.recentLocalProjects,
+    );
     if (_dirtyPendingSave || _saveInFlight) return;
     _primaryModelsDebounce?.cancel();
     _keeperModelsDebounce?.cancel();
@@ -209,7 +228,7 @@ class _SettingsPageState extends State<SettingsPage> {
       _saveDebounce?.cancel();
       _dirtyPendingSave = false;
       final snapshot = _buildSettings();
-      widget.onSettingsUpdated(snapshot);
+      Future<void>.microtask(() => widget.onSettingsUpdated(snapshot));
       unawaited(
         widget.gateway
             .storageSaveSettings(
@@ -385,7 +404,9 @@ class _SettingsPageState extends State<SettingsPage> {
         availableModels: List<String>.unmodifiable(_keeperAvailableModels),
       ),
       bookkeeperResponseMode: _responseMode,
-      recentLocalProjects: widget.initialSettings.recentLocalProjects,
+      recentLocalProjects: List<RecentLocalProject>.unmodifiable(
+        _latestRecentLocalProjects,
+      ),
     );
   }
 
@@ -446,7 +467,8 @@ class _SettingsPageState extends State<SettingsPage> {
   Future<void> _fetchPrimaryModels({bool silent = false}) async {
     final url = _primaryUrlCtrl.text.trim();
     final key = _primaryKeyCtrl.text.trim();
-    if (url.isEmpty || _loadingPrimaryModels) return;
+    if (url.isEmpty) return;
+    final seq = ++_primaryModelsReqSeq;
     _lastFetchedPrimarySignature = '$url|$key';
     setState(() {
       _loadingPrimaryModels = true;
@@ -457,7 +479,7 @@ class _SettingsPageState extends State<SettingsPage> {
         endpointUrl: url,
         apiKey: key,
       );
-      if (!mounted) return;
+      if (!mounted || seq != _primaryModelsReqSeq) return;
       setState(() {
         _primaryAvailableModels = models;
         _primaryModelsError = null;
@@ -465,7 +487,7 @@ class _SettingsPageState extends State<SettingsPage> {
       });
       _saveSettingsImmediate();
     } catch (err) {
-      if (!mounted) return;
+      if (!mounted || seq != _primaryModelsReqSeq) return;
       setState(() {
         _loadingPrimaryModels = false;
         if (!silent) {
@@ -478,7 +500,8 @@ class _SettingsPageState extends State<SettingsPage> {
   Future<void> _fetchKeeperModels({bool silent = false}) async {
     final url = _keeperUrlCtrl.text.trim();
     final key = _keeperKeyCtrl.text.trim();
-    if (url.isEmpty || _loadingKeeperModels) return;
+    if (url.isEmpty) return;
+    final seq = ++_keeperModelsReqSeq;
     _lastFetchedKeeperSignature = '$url|$key';
     setState(() {
       _loadingKeeperModels = true;
@@ -489,7 +512,7 @@ class _SettingsPageState extends State<SettingsPage> {
         endpointUrl: url,
         apiKey: key,
       );
-      if (!mounted) return;
+      if (!mounted || seq != _keeperModelsReqSeq) return;
       setState(() {
         _keeperAvailableModels = models;
         _keeperModelsError = null;
@@ -497,7 +520,7 @@ class _SettingsPageState extends State<SettingsPage> {
       });
       _saveSettingsImmediate();
     } catch (err) {
-      if (!mounted) return;
+      if (!mounted || seq != _keeperModelsReqSeq) return;
       setState(() {
         _loadingKeeperModels = false;
         if (!silent) {
@@ -531,17 +554,29 @@ class _SettingsPageState extends State<SettingsPage> {
       _testingConnection = true;
       _testResult = null;
     });
-    final res = await widget.gateway.llmTestConnection(
-      endpointUrl: _primaryUrlCtrl.text.trim(),
-      apiKey: _primaryKeyCtrl.text.trim(),
-      model: _primaryModelCtrl.text.trim(),
-    );
-    if (!mounted) return;
-    setState(() {
-      _testingConnection = false;
-      _testResult = res;
-    });
-    if (res.ok && _primaryUrlCtrl.text.trim().isNotEmpty) {
+    LlmConnectionTestResult? res;
+    try {
+      res = await widget.gateway.llmTestConnection(
+        endpointUrl: _primaryUrlCtrl.text.trim(),
+        apiKey: _primaryKeyCtrl.text.trim(),
+        model: _primaryModelCtrl.text.trim(),
+      );
+    } catch (err) {
+      res = LlmConnectionTestResult(
+        ok: false,
+        elapsedMs: BigInt.zero,
+        preview: '',
+        error: err.toString(),
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          _testingConnection = false;
+          _testResult = res;
+        });
+      }
+    }
+    if (mounted && (res.ok) && _primaryUrlCtrl.text.trim().isNotEmpty) {
       unawaited(_fetchPrimaryModels(silent: true));
     }
   }

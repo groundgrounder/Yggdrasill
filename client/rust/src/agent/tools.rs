@@ -14,7 +14,7 @@ use super::snapshot::{Project, TurnSnapshot};
 use crate::engine;
 use crate::package::generate_default_cover_png;
 use crate::storage::{engine_files_subset, now_iso_utc, validate_rel_path};
-use crate::workspace::ensure_managed_rel_path;
+use crate::workspace::{ensure_managed_rel_path, join_rel_path};
 
 pub(super) const MAX_TOOL_OUTPUT: usize = 48 * 1024;
 const MAX_PROJECT_TEXT: usize = 24 * 1024 * 1024;
@@ -345,6 +345,7 @@ pub(super) struct TurnTools {
     play: Value,
     play_files: Option<TextFiles>,
     play_initial_disk: Option<TextFiles>,
+    play_disk_backed: bool,
 }
 
 impl TurnTools {
@@ -354,6 +355,7 @@ impl TurnTools {
             play: json!({"floors": [], "chatLines": []}),
             play_files: None,
             play_initial_disk: None,
+            play_disk_backed: false,
         }
     }
 
@@ -611,6 +613,33 @@ impl TurnTools {
                 payload[key] = value.clone();
             }
         }
+        // 透传会话顶层 living / preferences / recentMessages，避免热生长与上下文路由丢失配置
+        if let Some(session_obj) = payload.get("session").and_then(Value::as_object).cloned() {
+            if payload.get("living").is_none() {
+                if let Some(living) = session_obj.get("living") {
+                    payload["living"] = living.clone();
+                }
+            }
+            if payload.get("preferences").is_none() {
+                if let Some(prefs) = session_obj.get("preferences") {
+                    payload["preferences"] = prefs.clone();
+                }
+            }
+        }
+        if payload.get("recentMessages").is_none() {
+            if let Some(lines) = payload.get("chatLines").and_then(Value::as_array) {
+                let recent: Vec<Value> = lines
+                    .iter()
+                    .rev()
+                    .take(12)
+                    .cloned()
+                    .collect::<Vec<_>>()
+                    .into_iter()
+                    .rev()
+                    .collect();
+                payload["recentMessages"] = Value::Array(recent);
+            }
+        }
         payload["files"] = json!(base);
         payload["nowIso"] = json!(now_iso_utc());
         let raw_payload = payload.to_string();
@@ -632,23 +661,46 @@ impl TurnTools {
         if value["ok"] == false {
             return Ok(value);
         }
+        let mut advance_session = name.starts_with("ygg_play_init_");
+        if name == "ygg_play_init_card" {
+            self.play_disk_backed = true;
+        }
         if let Some(files) = value.as_object_mut().and_then(|v| v.remove("files")) {
             let files: TextFiles =
                 serde_json::from_value(files).map_err(|_| "游玩引擎文件表无效")?;
-            let dry = args["dry_run"]
-                .as_bool()
-                .unwrap_or(!matches!(name, "ygg_play_commit" | "ygg_play_rollback"));
+            let session_disk_backed = self.play_disk_backed || self.play_files.is_none();
+            let default_dry = match name {
+                "ygg_play_commit" | "ygg_play_rollback" => !session_disk_backed,
+                _ => true,
+            };
+            let dry = args["dry_run"].as_bool().unwrap_or(default_dry);
             let write = !dry;
+            if write
+                && !session_disk_backed
+                && matches!(name, "ygg_play_commit" | "ygg_play_rollback")
+            {
+                return Err(
+                    "当前游玩会话为内存沙箱（未落盘），禁止直接覆写项目磁盘文件；请保持 dry_run=true 或先落盘初始化"
+                        .into(),
+                );
+            }
             if write {
+                // 使用与当前游玩会话一致的基线做 diff，避免沙箱游玩写盘时误删项目原有世界书文件
                 let before = if name == "ygg_play_init_sandbox" {
                     TextFiles::new()
                 } else {
-                    disk.clone()
+                    base.clone()
                 };
                 let changes = file_diff(&before, &files);
                 self.apply(project, changes, cancel)?;
             }
-            if name != "ygg_play_export" && (write || name.starts_with("ygg_play_init_")) {
+            if name == "ygg_play_init_sandbox" {
+                self.play_disk_backed = write;
+            }
+            advance_session = write
+                || name.starts_with("ygg_play_init_")
+                || (!session_disk_backed && args.get("dry_run").is_none());
+            if name != "ygg_play_export" && advance_session {
                 self.play_files = Some(files.clone());
                 self.play_initial_disk = Some(if write {
                     engine_files_subset(&project_text_files(project, cancel)?)
@@ -659,10 +711,7 @@ impl TurnTools {
             value["file_paths"] = json!(files.keys().collect::<Vec<_>>());
             value["dry_run"] = json!(!write);
         }
-        if value["session"].is_object()
-            && name != "ygg_play_export"
-            && (value["dry_run"] == false || name.starts_with("ygg_play_init_"))
-        {
+        if value["session"].is_object() && name != "ygg_play_export" && advance_session {
             let play = self.play.as_object_mut().expect("play state is an object");
             play.insert("session".into(), value["session"].clone());
             play.insert("state".into(), value["state"].clone());
@@ -697,7 +746,7 @@ impl TurnTools {
 }
 
 fn children(project: &Project, relative: &str, out: &mut Vec<String>) -> Result<(), String> {
-    let path = project.root.join(relative);
+    let path = join_rel_path(&project.root, relative);
     let entries = match fs::read_dir(path) {
         Ok(entries) => entries,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
@@ -729,7 +778,7 @@ fn children(project: &Project, relative: &str, out: &mut Vec<String>) -> Result<
 pub(super) fn list_paths(project: &Project, prefix: Option<&str>) -> Result<Vec<String>, String> {
     let prefix = prefix
         .filter(|p| !p.is_empty())
-        .map(|p| validate_rel_path(p.trim_end_matches('/')))
+        .map(|p| validate_rel_path(p.trim_end_matches(['/', '\\'])))
         .transpose()?;
     if let Some(prefix) = &prefix {
         if !DIRECTORIES.contains(&prefix.as_str()) {
@@ -851,8 +900,36 @@ fn project_text_files(project: &Project, cancel: &CancellationToken) -> Result<T
         if cancel.is_cancelled() {
             return Err("轮次已取消".into());
         }
+        // 引擎仅消费世界书、卡面、外观配置与小说文稿；跳过作者资料及外观中的大体积非文本资产
+        if path.starts_with("作者资料/") {
+            continue;
+        }
         let (_, file) = project.resolve(&path)?;
         let metadata = fs::metadata(&file).map_err(|e| format!("无法检查引擎文件 {path}：{e}"))?;
+        if path.starts_with("外观/")
+            && Path::new(&path)
+                .extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|ext| {
+                    matches!(
+                        ext.to_ascii_lowercase().as_str(),
+                        "png"
+                            | "jpg"
+                            | "jpeg"
+                            | "webp"
+                            | "gif"
+                            | "bmp"
+                            | "ico"
+                            | "psd"
+                            | "ttf"
+                            | "otf"
+                            | "woff"
+                            | "woff2"
+                    )
+                })
+        {
+            continue;
+        }
         if metadata.len() > (MAX_PROJECT_TEXT - bytes) as u64 {
             return Err("项目引擎输入超过大小上限".into());
         }

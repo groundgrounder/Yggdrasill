@@ -164,13 +164,13 @@ class IdeTerminalSession {
     if (_disposed) return;
     _disposed = true;
     isRunning = false;
-    await _sub?.cancel();
-    _sub = null;
     try {
       await gateway.terminalKill(sessionId: id);
     } catch (_) {
       // 忽略已退出会话的清理异常
     }
+    await _sub?.cancel();
+    _sub = null;
     controller.dispose();
     focusNode.dispose();
   }

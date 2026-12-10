@@ -45,6 +45,21 @@ AppSettings defaultAppSettings() => const AppSettings(
   recentLocalProjects: <RecentLocalProject>[],
 );
 
+/// 向所有子树路由实时广播最新全局 `AppSettings`，避免推入子路由后仍持有过期设置快照。
+class YggSettingsScope extends InheritedNotifier<ValueNotifier<AppSettings>> {
+  const YggSettingsScope({
+    super.key,
+    required ValueNotifier<AppSettings> notifier,
+    required super.child,
+  }) : super(notifier: notifier);
+
+  static AppSettings? maybeOf(BuildContext context) =>
+      context
+          .dependOnInheritedWidgetOfExactType<YggSettingsScope>()
+          ?.notifier
+          ?.value;
+}
+
 /// Yggdrasill v1.0.0 全平台客户端根组件：
 /// - 桌面 OS（macOS / Linux / Windows）直入桌面 IDE 欢迎页；
 /// - 移动 OS（Android / iOS）保持极简「世界书架 → 游玩 ⇄ 写作」双态。
@@ -76,6 +91,7 @@ class YggdrasillApp extends StatefulWidget {
 
 class _YggdrasillAppState extends State<YggdrasillApp> {
   late AppSettings _settings;
+  late final ValueNotifier<AppSettings> _settingsNotifier;
   late ThemeMode _themeMode;
   WebDavController? _webDav;
   Future<void>? _initialSettingsLoad;
@@ -86,6 +102,7 @@ class _YggdrasillAppState extends State<YggdrasillApp> {
   void initState() {
     super.initState();
     _settings = widget.initialSettings ?? defaultAppSettings();
+    _settingsNotifier = ValueNotifier<AppSettings>(_settings);
     _themeMode =
         widget.initialThemeMode ?? _parseThemeMode(_settings.themeMode);
     if (widget.homeOverride == null && widget.forceShowOnboarding) {
@@ -119,6 +136,7 @@ class _YggdrasillAppState extends State<YggdrasillApp> {
   @override
   void dispose() {
     _webDav?.dispose();
+    _settingsNotifier.dispose();
     super.dispose();
   }
 
@@ -128,6 +146,7 @@ class _YggdrasillAppState extends State<YggdrasillApp> {
     if (widget.initialSettings != null &&
         widget.initialSettings != oldWidget.initialSettings) {
       _settings = widget.initialSettings!;
+      _settingsNotifier.value = _settings;
       if (widget.initialThemeMode == null) {
         _themeMode = _parseThemeMode(_settings.themeMode);
       }
@@ -157,6 +176,7 @@ class _YggdrasillAppState extends State<YggdrasillApp> {
       );
       if (!mounted) return;
       effective = loaded;
+      _settingsNotifier.value = loaded;
       setState(() {
         _settings = loaded;
         if (widget.initialThemeMode == null) {
@@ -190,6 +210,8 @@ class _YggdrasillAppState extends State<YggdrasillApp> {
   }
 
   void _onSettingsUpdated(AppSettings next) {
+    if (!mounted) return;
+    _settingsNotifier.value = next;
     setState(() {
       _settings = next;
       _themeMode = _parseThemeMode(next.themeMode);
@@ -210,6 +232,7 @@ class _YggdrasillAppState extends State<YggdrasillApp> {
       bookkeeperResponseMode: _settings.bookkeeperResponseMode,
       recentLocalProjects: _settings.recentLocalProjects,
     );
+    _settingsNotifier.value = nextSettings;
     setState(() {
       _themeMode = nextMode;
       _settings = nextSettings;
@@ -233,8 +256,12 @@ class _YggdrasillAppState extends State<YggdrasillApp> {
       debugShowCheckedModeBanner: false,
       builder: (context, child) {
         final controller = _webDav;
-        if (controller == null) return child!;
-        return WebDavScope(controller: controller, child: child!);
+        final wrapped = YggSettingsScope(
+          notifier: _settingsNotifier,
+          child: child!,
+        );
+        if (controller == null) return wrapped;
+        return WebDavScope(controller: controller, child: wrapped);
       },
       onGenerateTitle: (BuildContext ctx) => AppLocalizations.of(ctx)!.appTitle,
       theme: YggTheme.light(reading: reading),

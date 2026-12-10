@@ -2,9 +2,9 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
+import '../../app.dart';
 import '../../bridge/ygg_bridge.dart';
 import '../../l10n/app_localizations.dart';
 import '../../models/play_models.dart';
@@ -12,6 +12,7 @@ import '../../theme/ygg_controls.dart';
 import '../../theme/ygg_icons.dart';
 import '../../theme/ygg_tokens.dart';
 import '../../theme/ygg_widgets.dart';
+import '../../utils/export_file_helper.dart';
 import '../../utils/filename_utils.dart';
 import '../../widgets/model_effort_controls.dart';
 import '../settings/settings_page.dart';
@@ -68,6 +69,7 @@ class PlayPageController extends ChangeNotifier {
   WorldGraphModel? _graph;
   bool _loading = true;
   String? _error;
+  VoidCallback? _pendingAction;
 
   WorldSessionBundle? get session => _session;
   WorldGraphModel? get graph => _graph;
@@ -75,17 +77,40 @@ class PlayPageController extends ChangeNotifier {
   String? get error => _error;
   bool get isAttached => _openGrowthInbox != null;
 
-  void openGrowthInbox() => _openGrowthInbox?.call();
-  void openStateDrawer() => _openStateDrawer?.call();
-  void openWorldViewer() => _openWorldViewer?.call();
-  void openCanonizeDialog() => _openCanonizeDialog?.call();
-  void exportPng() => _exportPng?.call();
-  void exportZip() => _exportZip?.call();
-  void openSavesSheet() => _openSavesSheet?.call();
-  void openOpeningDialog({bool replaceActiveIfUnused = false}) =>
-      _openOpeningDialog?.call(replaceActiveIfUnused: replaceActiveIfUnused);
-  void switchSave(String saveId) => _switchSave?.call(saveId);
-  void createSave(String saveName) => _createSave?.call(saveName);
+  void _runOrQueue(VoidCallback action) {
+    if (isAttached) {
+      action();
+    } else {
+      _pendingAction = action;
+    }
+  }
+
+  /// 切换作品或重置工作区时清空旧游玩状态与待执行队列，避免左侧面板短暂展示上一作品存档。
+  void reset() {
+    _session = null;
+    _graph = null;
+    _loading = true;
+    _error = null;
+    _pendingAction = null;
+    notifyListeners();
+  }
+
+  void openGrowthInbox() => _runOrQueue(() => _openGrowthInbox?.call());
+  void openStateDrawer() => _runOrQueue(() => _openStateDrawer?.call());
+  void openWorldViewer() => _runOrQueue(() => _openWorldViewer?.call());
+  void openCanonizeDialog() => _runOrQueue(() => _openCanonizeDialog?.call());
+  void exportPng() => _runOrQueue(() => _exportPng?.call());
+  void exportZip() => _runOrQueue(() => _exportZip?.call());
+  void openSavesSheet() => _runOrQueue(() => _openSavesSheet?.call());
+  void openOpeningDialog({bool replaceActiveIfUnused = false}) => _runOrQueue(
+    () => _openOpeningDialog?.call(
+      replaceActiveIfUnused: replaceActiveIfUnused,
+    ),
+  );
+  void switchSave(String saveId) =>
+      _runOrQueue(() => _switchSave?.call(saveId));
+  void createSave(String saveName) =>
+      _runOrQueue(() => _createSave?.call(saveName));
 
   void _updateState({
     required WorldSessionBundle? session,
@@ -125,6 +150,11 @@ class PlayPageController extends ChangeNotifier {
     _openOpeningDialog = openOpeningDialog;
     _switchSave = switchSave;
     _createSave = createSave;
+    final pending = _pendingAction;
+    _pendingAction = null;
+    if (pending != null) {
+      Future<void>.microtask(pending);
+    }
   }
 
   void _detach(Object owner) {
@@ -203,7 +233,10 @@ class _PlayPageState extends State<PlayPage> {
   String _streamingInput = '';
   String _streamingText = '';
   String? _activeRequestId;
+  String? _activeBookkeeperRequestId;
   StreamSubscription<LlmStreamEvent>? _streamSub;
+  StreamSubscription<LlmStreamEvent>? _bookkeeperSub;
+  int _turnEpoch = 0;
   bool _showConfigPrompt = false;
   String? _turnWarning;
   late AppSettings _settings;
@@ -235,6 +268,16 @@ class _PlayPageState extends State<PlayPage> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final globalSettings = YggSettingsScope.maybeOf(context);
+    if (globalSettings != null) {
+      _settings = globalSettings;
+      if (_isPrimaryModelConfigured) _showConfigPrompt = false;
+    }
+  }
+
+  @override
   void didUpdateWidget(covariant PlayPage oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.settings != widget.settings) {
@@ -257,8 +300,22 @@ class _PlayPageState extends State<PlayPage> {
 
   @override
   void dispose() {
+    _turnEpoch++;
     widget.controller?._detach(this);
+    final reqId = _activeRequestId;
+    _activeRequestId = null;
+    if (reqId != null) {
+      unawaited(widget.gateway.llmCancelStream(reqId).catchError((_) => false));
+    }
+    final keepReqId = _activeBookkeeperRequestId;
+    _activeBookkeeperRequestId = null;
+    if (keepReqId != null) {
+      unawaited(
+        widget.gateway.llmCancelStream(keepReqId).catchError((_) => false),
+      );
+    }
     _streamSub?.cancel();
+    _bookkeeperSub?.cancel();
     _inputCtrl.dispose();
     _scrollCtrl.dispose();
     super.dispose();
@@ -391,6 +448,8 @@ class _PlayPageState extends State<PlayPage> {
     if (overrideInput == null) {
       _inputCtrl.clear();
     }
+    final epoch = ++_turnEpoch;
+    final targetSaveId = _session?.activeSaveId;
     setState(() {
       _showConfigPrompt = false;
       _turnWarning = null;
@@ -407,6 +466,11 @@ class _PlayPageState extends State<PlayPage> {
         worldId: widget.worldId,
         input: text,
       );
+      if (!mounted ||
+          epoch != _turnEpoch ||
+          _session?.activeSaveId != targetSaveId) {
+        return;
+      }
       final ctxMap = jsonDecode(ctxRaw) as Map<String, dynamic>;
       final renderedSystem = (ctxMap['rendered'] as String?) ?? '';
 
@@ -441,19 +505,25 @@ class _PlayPageState extends State<PlayPage> {
           )
           .listen(
             (LlmStreamEvent ev) {
-              if (!mounted) return;
+              if (!mounted || epoch != _turnEpoch) return;
               if (ev.kind == LlmStreamEventKind.delta && ev.delta.isNotEmpty) {
                 buffer.write(ev.delta);
                 setState(() => _streamingText = buffer.toString());
                 _scrollToBottom();
               } else if (ev.kind == LlmStreamEventKind.cancelled) {
                 cancelled = true;
-                if (!completer.isCompleted) completer.complete(buffer.toString());
+                if (!completer.isCompleted) {
+                  completer.complete(buffer.toString());
+                }
               } else if (ev.kind == LlmStreamEventKind.error) {
                 streamErr = ev.error ?? 'Stream error';
-                if (!completer.isCompleted) completer.complete(buffer.toString());
+                if (!completer.isCompleted) {
+                  completer.complete(buffer.toString());
+                }
               } else if (ev.kind == LlmStreamEventKind.done) {
-                if (!completer.isCompleted) completer.complete(buffer.toString());
+                if (!completer.isCompleted) {
+                  completer.complete(buffer.toString());
+                }
               }
             },
             onError: (Object err) {
@@ -468,9 +538,13 @@ class _PlayPageState extends State<PlayPage> {
       final narration = (await completer.future).trim();
       await _streamSub?.cancel();
       _streamSub = null;
-      _activeRequestId = null;
+      if (_activeRequestId == reqId) _activeRequestId = null;
 
-      if (!mounted) return;
+      if (!mounted ||
+          epoch != _turnEpoch ||
+          _session?.activeSaveId != targetSaveId) {
+        return;
+      }
       if (narration.isEmpty) {
         setState(() {
           _isStreaming = false;
@@ -481,15 +555,18 @@ class _PlayPageState extends State<PlayPage> {
         return;
       }
 
-      if (cancelled) {
-        // 中途停止仍保留已生成正文落盘（跳过记账）
+      if (cancelled || streamErr != null) {
+        // 中途停止或上游异常时绝不将截断正文送入记账，仅保守落盘已生成正文
         await widget.gateway.storageCommitNarrationOnly(
           appDataDir: widget.appDataDir,
           worldId: widget.worldId,
           input: text,
           narration: narration,
-          warning: '',
+          warning: streamErr ?? '',
         );
+        if (mounted && streamErr != null) {
+          setState(() => _turnWarning = streamErr);
+        }
         await _refreshSessionAfterTurn();
         return;
       }
@@ -499,9 +576,14 @@ class _PlayPageState extends State<PlayPage> {
         _isStreaming = false;
         _isBookkeeping = true;
       });
-      await _runBookkeeperAndCommit(text, narration);
+      await _runBookkeeperAndCommit(
+        text,
+        narration,
+        epoch: epoch,
+        targetSaveId: targetSaveId,
+      );
     } catch (err) {
-      if (!mounted) return;
+      if (!mounted || epoch != _turnEpoch) return;
       setState(() {
         _isStreaming = false;
         _isBookkeeping = false;
@@ -529,7 +611,13 @@ class _PlayPageState extends State<PlayPage> {
     return out;
   }
 
-  Future<void> _runBookkeeperAndCommit(String input, String narration) async {
+  Future<void> _runBookkeeperAndCommit(
+    String input,
+    String narration, {
+    required int epoch,
+    required String? targetSaveId,
+  }) async {
+    var committed = false;
     try {
       final keeperRaw = await widget.gateway.storagePrepareBookkeeperPrompt(
         appDataDir: widget.appDataDir,
@@ -537,6 +625,11 @@ class _PlayPageState extends State<PlayPage> {
         input: input,
         narration: narration,
       );
+      if (!mounted ||
+          epoch != _turnEpoch ||
+          _session?.activeSaveId != targetSaveId) {
+        return;
+      }
       final keeperMap = jsonDecode(keeperRaw) as Map<String, dynamic>;
       final systemPrompt = (keeperMap['system'] as String?) ?? '';
       final userPrompt = (keeperMap['user'] as String?) ?? '';
@@ -555,55 +648,128 @@ class _PlayPageState extends State<PlayPage> {
 
       final keepBuf = StringBuffer();
       final reqId = 'keep-${DateTime.now().microsecondsSinceEpoch}';
-      await for (final ev in widget.gateway.llmStreamChat(
-        LlmStreamRequest(
-          requestId: reqId,
-          endpointUrl: profile.baseUrl,
-          apiKey: profile.apiKey,
-          model: profile.model,
-          messages: <LlmMessage>[
-            LlmMessage(role: 'system', content: systemPrompt),
-            LlmMessage(role: 'user', content: userPrompt),
-          ],
-          temperature: 0.0,
-          maxTokens: profile.maxTokens ?? 1536,
-          reasoningEffort: profile.reasoningEffort,
-          responseMode: responseMode,
-          jsonSchemaName: 'ygg_bookkeeper',
-          jsonSchemaJson: schemaJson,
-          extraHeaders: const <(String, String)>[],
-        ),
-      )) {
-        if (ev.kind == LlmStreamEventKind.delta) {
-          keepBuf.write(ev.delta);
-        } else if (ev.kind == LlmStreamEventKind.error) {
-          throw StateError(ev.error ?? 'Bookkeeper stream error');
-        }
+      _activeBookkeeperRequestId = reqId;
+      final completer = Completer<void>();
+      var cancelled = false;
+
+      _bookkeeperSub = widget.gateway
+          .llmStreamChat(
+            LlmStreamRequest(
+              requestId: reqId,
+              endpointUrl: profile.baseUrl,
+              apiKey: profile.apiKey,
+              model: profile.model,
+              messages: <LlmMessage>[
+                LlmMessage(role: 'system', content: systemPrompt),
+                LlmMessage(role: 'user', content: userPrompt),
+              ],
+              temperature: 0.0,
+              maxTokens: profile.maxTokens ?? 1536,
+              reasoningEffort: profile.reasoningEffort,
+              responseMode: responseMode,
+              jsonSchemaName: 'ygg_bookkeeper',
+              jsonSchemaJson: schemaJson,
+              extraHeaders: const <(String, String)>[],
+            ),
+          )
+          .listen(
+            (LlmStreamEvent ev) {
+              if (ev.kind == LlmStreamEventKind.delta) {
+                keepBuf.write(ev.delta);
+              } else if (ev.kind == LlmStreamEventKind.cancelled) {
+                cancelled = true;
+                if (!completer.isCompleted) completer.complete();
+              } else if (ev.kind == LlmStreamEventKind.error) {
+                if (!completer.isCompleted) {
+                  completer.completeError(
+                    StateError(ev.error ?? 'Bookkeeper stream error'),
+                  );
+                }
+              } else if (ev.kind == LlmStreamEventKind.done) {
+                if (!completer.isCompleted) completer.complete();
+              }
+            },
+            onError: (Object err) {
+              if (!completer.isCompleted) completer.completeError(err);
+            },
+            onDone: () {
+              if (!completer.isCompleted) completer.complete();
+            },
+          );
+
+      await completer.future;
+      await _bookkeeperSub?.cancel();
+      _bookkeeperSub = null;
+      if (_activeBookkeeperRequestId == reqId) {
+        _activeBookkeeperRequestId = null;
       }
 
-      await widget.gateway.storageCommitTurn(
-        appDataDir: widget.appDataDir,
-        worldId: widget.worldId,
-        input: input,
-        narration: narration,
-        keepJsonText: keepBuf.toString().trim(),
-        allowPartial: true,
-      );
+      if (!mounted ||
+          epoch != _turnEpoch ||
+          _session?.activeSaveId != targetSaveId) {
+        return;
+      }
+
+      if (cancelled) {
+        await widget.gateway.storageCommitNarrationOnly(
+          appDataDir: widget.appDataDir,
+          worldId: widget.worldId,
+          input: input,
+          narration: narration,
+          warning: '',
+        );
+        committed = true;
+      } else {
+        await widget.gateway.storageCommitTurn(
+          appDataDir: widget.appDataDir,
+          worldId: widget.worldId,
+          input: input,
+          narration: narration,
+          keepJsonText: keepBuf.toString().trim(),
+          allowPartial: true,
+        );
+        committed = true;
+      }
+    } catch (err) {
+      await _bookkeeperSub?.cancel();
+      _bookkeeperSub = null;
+      _activeBookkeeperRequestId = null;
+      if (!committed &&
+          mounted &&
+          epoch == _turnEpoch &&
+          _session?.activeSaveId == targetSaveId) {
+        // 记账失败时绝不丢弃叙事正文，保守落盘并给出温和提示
+        await widget.gateway.storageCommitNarrationOnly(
+          appDataDir: widget.appDataDir,
+          worldId: widget.worldId,
+          input: input,
+          narration: narration,
+          warning: err.toString(),
+        );
+        committed = true;
+        if (mounted) {
+          final l10n = AppLocalizations.of(context)!;
+          setState(
+            () => _turnWarning = '${l10n.playBookkeeperWarningPrefix}$err',
+          );
+        }
+      } else if (mounted) {
+        setState(() => _turnWarning = err.toString());
+      }
+    }
+
+    if (!mounted || epoch != _turnEpoch) return;
+    try {
       await _refreshSessionAfterTurn();
     } catch (err) {
-      // 记账失败时绝不丢弃叙事正文，保守落盘并给出温和提示
-      await widget.gateway.storageCommitNarrationOnly(
-        appDataDir: widget.appDataDir,
-        worldId: widget.worldId,
-        input: input,
-        narration: narration,
-        warning: err.toString(),
-      );
-      if (mounted) {
-        final l10n = AppLocalizations.of(context)!;
-        setState(() => _turnWarning = '${l10n.playBookkeeperWarningPrefix}$err');
-      }
-      await _refreshSessionAfterTurn();
+      if (!mounted || epoch != _turnEpoch) return;
+      setState(() {
+        _isStreaming = false;
+        _isBookkeeping = false;
+        _streamingInput = '';
+        _streamingText = '';
+        _turnWarning = err.toString();
+      });
     }
   }
 
@@ -630,7 +796,11 @@ class _PlayPageState extends State<PlayPage> {
   Future<void> _stopGeneration() async {
     final reqId = _activeRequestId;
     if (reqId != null) {
-      await widget.gateway.llmCancelStream(reqId);
+      await widget.gateway.llmCancelStream(reqId).catchError((_) => false);
+    }
+    final keepReqId = _activeBookkeeperRequestId;
+    if (keepReqId != null) {
+      await widget.gateway.llmCancelStream(keepReqId).catchError((_) => false);
     }
   }
 
@@ -671,8 +841,13 @@ class _PlayPageState extends State<PlayPage> {
   }
 
   Future<void> _regenerateLastFloor() async {
+    if (_isStreaming || _isBookkeeping) return;
     final session = _session;
     if (session == null || session.currentFloor <= 0) return;
+    if (!_isPrimaryModelConfigured) {
+      setState(() => _showConfigPrompt = true);
+      return;
+    }
     final lastFloor = session.floors.last;
     final lastInput = lastFloor.input.trim();
     if (lastInput.isEmpty) return;
@@ -840,31 +1015,29 @@ class _PlayPageState extends State<PlayPage> {
     final stagePath =
         '${widget.appDataDir}${Platform.pathSeparator}exports${Platform.pathSeparator}${widget.worldId}.$ext';
     try {
-      final res = asPng
-          ? await widget.gateway.packageExportCardPng(
-              appDataDir: widget.appDataDir,
-              worldId: widget.worldId,
-              outputPath: stagePath,
-            )
-          : await widget.gateway.packageExportWorldZip(
-              appDataDir: widget.appDataDir,
-              worldId: widget.worldId,
-              outputPath: stagePath,
-            );
-      final bytes = await File(stagePath).readAsBytes();
-      final savedUri = await FilePicker.saveFile(
+      final exported = await exportStagedFile(
+        stagePath: stagePath,
         fileName: fileName,
-        bytes: bytes,
         mimeType: asPng ? 'image/png' : 'application/zip',
+        produceStageFile: (String path) => asPng
+            ? widget.gateway.packageExportCardPng(
+                appDataDir: widget.appDataDir,
+                worldId: widget.worldId,
+                outputPath: path,
+              )
+            : widget.gateway.packageExportWorldZip(
+                appDataDir: widget.appDataDir,
+                worldId: widget.worldId,
+                outputPath: path,
+              ),
       );
-      if (!mounted) return;
-      final destLabel = savedUri?.toString() ?? res.outputPath;
+      if (!mounted || exported == null) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
             l10n.libraryExportSuccess(
-              destLabel,
-              (res.bytes.toDouble() / 1024).toStringAsFixed(1),
+              exported.destinationLabel,
+              (exported.artifact.bytes.toDouble() / 1024).toStringAsFixed(1),
             ),
           ),
         ),
@@ -877,7 +1050,19 @@ class _PlayPageState extends State<PlayPage> {
     }
   }
 
+  bool _blockSaveSwitchIfBusy() {
+    if (!_isStreaming && !_isBookkeeping) return false;
+    if (mounted) {
+      final l10n = AppLocalizations.of(context)!;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(l10n.playBusySwitchSaveBlocked)),
+      );
+    }
+    return true;
+  }
+
   Future<void> _switchSaveById(String saveId) async {
+    if (_blockSaveSwitchIfBusy()) return;
     final raw = await widget.gateway.storageSwitchSave(
       appDataDir: widget.appDataDir,
       worldId: widget.worldId,
@@ -893,6 +1078,7 @@ class _PlayPageState extends State<PlayPage> {
   }
 
   Future<void> _createSaveByName(String saveName) async {
+    if (_blockSaveSwitchIfBusy()) return;
     final raw = await widget.gateway.storageCreateSave(
       appDataDir: widget.appDataDir,
       worldId: widget.worldId,
@@ -918,6 +1104,7 @@ class _PlayPageState extends State<PlayPage> {
   }
 
   Future<void> _openOpeningDialog({bool replaceActiveIfUnused = false}) async {
+    if (_blockSaveSwitchIfBusy()) return;
     if (_graph == null) {
       await _refreshGraphQuietly();
       if (!mounted) return;
@@ -1723,7 +1910,7 @@ class _PlayPageState extends State<PlayPage> {
                             ?.copyWith(color: tokens.inkSecondary),
                       ),
                       const Spacer(),
-                      if (_isStreaming)
+                      if (_isStreaming || _isBookkeeping)
                         OutlinedButton.icon(
                           key: const Key('play-stop-generation-button'),
                           onPressed: _stopGeneration,
@@ -1869,7 +2056,7 @@ class _PlayPageState extends State<PlayPage> {
       },
     );
 
-    final trailingFooter = _isStreaming
+    final trailingFooter = (_isStreaming || _isBookkeeping)
         ? Tooltip(
             message: l10n.playStopGeneration,
             child: Material(

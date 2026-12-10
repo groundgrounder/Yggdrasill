@@ -6,6 +6,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../app.dart';
 import '../../bridge/ygg_bridge.dart';
 import '../../l10n/app_localizations.dart';
 import '../../models/ide_models.dart';
@@ -13,6 +14,7 @@ import '../../models/ide_visual_models.dart';
 import '../../theme/ygg_controls.dart';
 import '../../theme/ygg_icons.dart';
 import '../../theme/ygg_tokens.dart';
+import '../../utils/export_file_helper.dart';
 import '../../utils/filename_utils.dart';
 import '../../widgets/desktop_title_bar.dart';
 import '../agent/agent_assistant_panel.dart';
@@ -203,8 +205,16 @@ class _IdeShellPageState extends State<IdeShellPage> {
   Timer? _inspectDebounce;
   Timer? _pollTimer;
 
+  int _workspaceEpoch = 0;
+  int _inspectReqSeq = 0;
+  int _visualsReqSeq = 0;
+  int _embeddedWorldReqSeq = 0;
+
   bool get _isLocalProject =>
       _activeSandboxWorldId == null || _activeSandboxWorldId!.isEmpty;
+
+  bool get _isTerminalFocused =>
+      _terminalSessions.any((s) => s.focusNode.hasFocus);
 
   @override
   void initState() {
@@ -239,6 +249,15 @@ class _IdeShellPageState extends State<IdeShellPage> {
       _postWorkspaceReadyHooks();
     } else {
       _loadWorkspace();
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final globalSettings = YggSettingsScope.maybeOf(context);
+    if (globalSettings != null) {
+      _settings = globalSettings;
     }
   }
 
@@ -353,12 +372,99 @@ class _IdeShellPageState extends State<IdeShellPage> {
     return _paneFileScrolls.putIfAbsent(key, ScrollController.new);
   }
 
+  List<_IdeFileBufferState> _dirtyBuffersClosedBy(
+    WorkbenchLayoutState nextLayout,
+  ) {
+    final remaining = nextLayout.allOpenTabs
+        .where((t) => t.kind == WorkbenchTabKind.file && t.filePath != null)
+        .map((t) => t.filePath!)
+        .toSet();
+    return _fileBuffers.values
+        .where((b) => b.isDirty && !remaining.contains(b.path))
+        .toList();
+  }
+
+  Future<bool> _confirmDirtyBuffers(
+    List<_IdeFileBufferState> dirtyBuffers,
+  ) async {
+    if (dirtyBuffers.isEmpty) return true;
+    final l10n = AppLocalizations.of(context)!;
+    final names = dirtyBuffers
+        .map((b) => b.path.split('/').last)
+        .take(3)
+        .join('、');
+    final display = dirtyBuffers.length > 3 ? '$names…' : names;
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (BuildContext ctx) => AlertDialog(
+        key: const Key('ide-unsaved-confirm-dialog'),
+        title: Text(l10n.ideUnsavedConfirmTitle),
+        content: Text(l10n.ideUnsavedConfirmBody(display)),
+        actions: <Widget>[
+          TextButton(
+            key: const Key('ide-unsaved-cancel-btn'),
+            onPressed: () => Navigator.of(ctx).pop('cancel'),
+            child: Text(l10n.commonCancel),
+          ),
+          TextButton(
+            key: const Key('ide-unsaved-discard-btn'),
+            onPressed: () => Navigator.of(ctx).pop('discard'),
+            child: Text(l10n.ideUnsavedDiscardAction),
+          ),
+          FilledButton(
+            key: const Key('ide-unsaved-save-btn'),
+            onPressed: () => Navigator.of(ctx).pop('save'),
+            child: Text(l10n.commonSave),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || choice == null || choice == 'cancel') return false;
+    if (choice == 'save') {
+      for (final buf in dirtyBuffers) {
+        if (_fileBuffers[buf.path] != buf || !buf.isDirty) continue;
+        final ok = await _saveBuffer(buf);
+        if (!ok || !mounted) return false;
+      }
+    }
+    return true;
+  }
+
+  Future<void> _handleBackToWelcome() async {
+    final dirty = _fileBuffers.values.where((b) => b.isDirty).toList();
+    if (dirty.isNotEmpty) {
+      final ok = await _confirmDirtyBuffers(dirty);
+      if (!ok || !mounted) return;
+      // 放弃修改离开前清空脏标记，避免 PopScope 再次拦截 pop
+      for (final b in dirty) {
+        if (_fileBuffers[b.path] == b) {
+          b.controller.text = b.diskContent;
+        }
+      }
+    }
+    if (mounted) {
+      Navigator.of(context).pop();
+    }
+  }
+
   Future<void> _switchProject({
     String? localRootPath,
     String? sandboxWorldId,
   }) async {
+    final dirty = _fileBuffers.values.where((b) => b.isDirty).toList();
+    if (dirty.isNotEmpty) {
+      final ok = await _confirmDirtyBuffers(dirty);
+      if (!ok || !mounted) return;
+    }
+
+    _workspaceEpoch++;
+    _inspectReqSeq++;
+    _visualsReqSeq++;
+    _embeddedWorldReqSeq++;
     _inspectDebounce?.cancel();
     _pollTimer?.cancel();
+    _novelController.reset();
+    _playController.reset();
     for (final buf in _fileBuffers.values) {
       buf.dispose();
     }
@@ -380,10 +486,12 @@ class _IdeShellPageState extends State<IdeShellPage> {
       _snapshot = null;
       _inspection = IdeInspectionResult.empty();
       _visuals = null;
+      _visualsLoading = false;
       _visualsError = null;
       _lastToolRun = null;
       _activeToolDiff = null;
       _embeddedWorldId = sandboxWorldId;
+      _preparingLocalWorld = false;
       _localWorldError = null;
       _playHeaderState = const PlayHeaderState();
       _novelHeaderState = const NovelHeaderState();
@@ -406,6 +514,8 @@ class _IdeShellPageState extends State<IdeShellPage> {
 
   Future<void> _loadWorldVisuals() async {
     if (_allFiles.isEmpty) return;
+    final epoch = _workspaceEpoch;
+    final seq = ++_visualsReqSeq;
     setState(() {
       _visualsLoading = true;
       _visualsError = null;
@@ -416,13 +526,13 @@ class _IdeShellPageState extends State<IdeShellPage> {
         optionsJson: '{}',
       );
       final parsed = IdeWorldVisualsModel.parse(raw);
-      if (!mounted) return;
+      if (!mounted || epoch != _workspaceEpoch || seq != _visualsReqSeq) return;
       setState(() {
         _visuals = parsed;
         _visualsLoading = false;
       });
     } catch (err) {
-      if (!mounted) return;
+      if (!mounted || epoch != _workspaceEpoch || seq != _visualsReqSeq) return;
       setState(() {
         _visualsError = err.toString();
         _visualsLoading = false;
@@ -446,6 +556,8 @@ class _IdeShellPageState extends State<IdeShellPage> {
     if (!reload && _embeddedWorldId != null && _embeddedWorldId!.isNotEmpty) {
       return;
     }
+    final epoch = _workspaceEpoch;
+    final seq = ++_embeddedWorldReqSeq;
     setState(() {
       _preparingLocalWorld = true;
       _localWorldError = null;
@@ -459,7 +571,9 @@ class _IdeShellPageState extends State<IdeShellPage> {
       final map = jsonDecode(raw) as Map<String, dynamic>;
       final wid = (map['worldId'] ?? '').toString();
       final fileCount = (map['fileCount'] as num?)?.toInt() ?? 0;
-      if (!mounted) return;
+      if (!mounted || epoch != _workspaceEpoch || seq != _embeddedWorldReqSeq) {
+        return;
+      }
       setState(() {
         _embeddedWorldId = wid;
         _preparingLocalWorld = false;
@@ -473,7 +587,9 @@ class _IdeShellPageState extends State<IdeShellPage> {
         _showSnack(l10n.idePlayReloadedToast(fileCount));
       }
     } catch (err) {
-      if (!mounted) return;
+      if (!mounted || epoch != _workspaceEpoch || seq != _embeddedWorldReqSeq) {
+        return;
+      }
       setState(() {
         _localWorldError = err.toString();
         _preparingLocalWorld = false;
@@ -567,6 +683,7 @@ class _IdeShellPageState extends State<IdeShellPage> {
     IdeEditorViewMode? preferredViewMode,
     String? targetPaneId,
   }) async {
+    final epoch = _workspaceEpoch;
     var content = _allFiles[path];
     if (content == null && _snapshot != null) {
       try {
@@ -574,6 +691,7 @@ class _IdeShellPageState extends State<IdeShellPage> {
           rootPath: _snapshot!.rootPath,
           relPath: path,
         );
+        if (!mounted || epoch != _workspaceEpoch) return;
         final map = jsonDecode(raw) as Map<String, dynamic>;
         content = (map['content'] ?? '').toString();
         _allFiles[path] = content;
@@ -582,6 +700,7 @@ class _IdeShellPageState extends State<IdeShellPage> {
         return;
       }
     }
+    if (!mounted || epoch != _workspaceEpoch) return;
     final buf = _ensureFileBuffer(path, initialContent: content ?? '');
     if (jumpToLine != null) {
       buf.highlightedLine = jumpToLine;
@@ -589,7 +708,6 @@ class _IdeShellPageState extends State<IdeShellPage> {
     } else if (preferredViewMode != null) {
       buf.viewMode = preferredViewMode;
     }
-    if (!mounted) return;
     setState(() {
       _activeToolDiff = null;
       _layout = _layout.openTab(
@@ -602,21 +720,39 @@ class _IdeShellPageState extends State<IdeShellPage> {
     }
   }
 
-  void _closeTabInPane(String paneId, String tabId) {
+  Future<void> _closeTabInPane(String paneId, String tabId) async {
+    final previewNext = _layout.closeTab(paneId, tabId);
+    final dirty = _dirtyBuffersClosedBy(previewNext);
+    if (dirty.isNotEmpty) {
+      final ok = await _confirmDirtyBuffers(dirty);
+      if (!ok || !mounted) return;
+    }
     setState(() {
       _layout = _layout.closeTab(paneId, tabId);
       _pruneUnusedFileBuffers();
     });
   }
 
-  void _closeOtherTabsInPane(String paneId, String keepTabId) {
+  Future<void> _closeOtherTabsInPane(String paneId, String keepTabId) async {
+    final previewNext = _layout.closeOtherTabs(paneId, keepTabId);
+    final dirty = _dirtyBuffersClosedBy(previewNext);
+    if (dirty.isNotEmpty) {
+      final ok = await _confirmDirtyBuffers(dirty);
+      if (!ok || !mounted) return;
+    }
     setState(() {
       _layout = _layout.closeOtherTabs(paneId, keepTabId);
       _pruneUnusedFileBuffers();
     });
   }
 
-  void _closePane(String paneId) {
+  Future<void> _closePane(String paneId) async {
+    final previewNext = _layout.closePane(paneId);
+    final dirty = _dirtyBuffersClosedBy(previewNext);
+    if (dirty.isNotEmpty) {
+      final ok = await _confirmDirtyBuffers(dirty);
+      if (!ok || !mounted) return;
+    }
     setState(() {
       _layout = _layout.closePane(paneId);
       _pruneUnusedFileBuffers();
@@ -777,6 +913,7 @@ class _IdeShellPageState extends State<IdeShellPage> {
   }
 
   Future<void> _loadWorkspace() async {
+    final epoch = _workspaceEpoch;
     setState(() {
       _loading = true;
       _loadError = null;
@@ -795,18 +932,18 @@ class _IdeShellPageState extends State<IdeShellPage> {
         );
       }
       final snap = IdeWorkspaceSnapshot.parse(raw);
-      if (!mounted) return;
+      if (!mounted || epoch != _workspaceEpoch) return;
       setState(() {
         _applyLoadedSnapshot(snap);
         _loading = false;
       });
       await _runInspect();
-      if (!mounted) return;
+      if (!mounted || epoch != _workspaceEpoch) return;
       _bootstrapInitialTabs();
       _startExternalPollingIfNeeded();
       _postWorkspaceReadyHooks();
     } catch (err) {
-      if (!mounted) return;
+      if (!mounted || epoch != _workspaceEpoch) return;
       setState(() {
         _loadError = err.toString();
         _loading = false;
@@ -834,6 +971,8 @@ class _IdeShellPageState extends State<IdeShellPage> {
 
   Future<void> _runInspect() async {
     if (_allFiles.isEmpty) return;
+    final epoch = _workspaceEpoch;
+    final seq = ++_inspectReqSeq;
     setState(() => _inspecting = true);
     try {
       final raw = await widget.gateway.ideInspectProject(
@@ -841,14 +980,16 @@ class _IdeShellPageState extends State<IdeShellPage> {
         optionsJson: '{}',
       );
       final parsed = IdeInspectionResult.parse(raw);
-      if (!mounted) return;
+      if (!mounted || epoch != _workspaceEpoch || seq != _inspectReqSeq) return;
       setState(() {
         _inspection = parsed;
         _inspecting = false;
       });
       _syncSymbolTokensToBuffers();
     } catch (_) {
-      if (mounted) setState(() => _inspecting = false);
+      if (mounted && epoch == _workspaceEpoch && seq == _inspectReqSeq) {
+        setState(() => _inspecting = false);
+      }
     }
   }
 
@@ -873,6 +1014,7 @@ class _IdeShellPageState extends State<IdeShellPage> {
   }
 
   Future<void> _loadFormForBuffer(_IdeFileBufferState buf) async {
+    final epoch = _workspaceEpoch;
     try {
       final raw = await widget.gateway.ideParseEntityForm(
         filePath: buf.path,
@@ -880,10 +1022,14 @@ class _IdeShellPageState extends State<IdeShellPage> {
         optionsJson: '{}',
       );
       final parsed = IdeEntityFormModel.parse(raw);
-      if (!mounted) return;
+      if (!mounted || epoch != _workspaceEpoch || _fileBuffers[buf.path] != buf) {
+        return;
+      }
       setState(() => buf.formModel = parsed);
     } catch (err) {
-      if (!mounted) return;
+      if (!mounted || epoch != _workspaceEpoch || _fileBuffers[buf.path] != buf) {
+        return;
+      }
       setState(() {
         buf.formModel = IdeEntityFormModel(
           ok: false,
@@ -904,6 +1050,7 @@ class _IdeShellPageState extends State<IdeShellPage> {
     _IdeFileBufferState buf,
     IdeEntityFormModel mutated,
   ) async {
+    final epoch = _workspaceEpoch;
     try {
       final raw = await widget.gateway.ideSerializeEntityForm(
         filePath: buf.path,
@@ -911,10 +1058,14 @@ class _IdeShellPageState extends State<IdeShellPage> {
       );
       final map = jsonDecode(raw) as Map<String, dynamic>;
       final nextYaml = (map['yaml'] ?? '').toString();
-      if (!mounted || nextYaml.isEmpty) return;
+      if (!mounted ||
+          epoch != _workspaceEpoch ||
+          _fileBuffers[buf.path] != buf ||
+          nextYaml.isEmpty) {
+        return;
+      }
       if (buf.controller.text != nextYaml) {
         buf.controller.text = nextYaml;
-        _allFiles[buf.path] = nextYaml;
         setState(() {});
         _scheduleInspect();
       }
@@ -923,35 +1074,42 @@ class _IdeShellPageState extends State<IdeShellPage> {
     }
   }
 
-  Future<void> _saveBuffer(_IdeFileBufferState buf) async {
+  Future<bool> _saveBuffer(_IdeFileBufferState buf) async {
     final snap = _snapshot;
-    if (snap == null) return;
+    if (snap == null) return false;
     final l10n = AppLocalizations.of(context)!;
+    final savedText = buf.controller.text;
+    final epoch = _workspaceEpoch;
     try {
       final raw = await widget.gateway.workspaceWriteFile(
         rootPath: snap.rootPath,
         relPath: buf.path,
-        content: buf.controller.text,
+        content: savedText,
       );
       final map = jsonDecode(raw) as Map<String, dynamic>;
       final fp = (map['fingerprint'] ?? '').toString();
-      if (!mounted) return;
+      if (!mounted || epoch != _workspaceEpoch || _fileBuffers[buf.path] != buf) {
+        return false;
+      }
       setState(() {
-        buf.diskContent = buf.controller.text;
+        buf.diskContent = savedText;
         buf.externalChanged = false;
         buf.externalDiskPreview = null;
-        _allFiles[buf.path] = buf.controller.text;
+        _allFiles[buf.path] = savedText;
         if (fp.isNotEmpty) _fingerprints[buf.path] = fp;
       });
       _showSnack(l10n.ideToastSaved(buf.path));
       await _runInspect();
+      return true;
     } catch (err) {
       _showSnack(l10n.ideToastOperationError(err.toString()));
+      return false;
     }
   }
 
   Future<void> _formatBuffer(_IdeFileBufferState buf) async {
     final l10n = AppLocalizations.of(context)!;
+    final epoch = _workspaceEpoch;
     try {
       final singleMap = <String, String>{
         if (_allFiles.containsKey(YggIdeSchema.fileLibrariesDecl))
@@ -963,6 +1121,9 @@ class _IdeShellPageState extends State<IdeShellPage> {
         filesJson: jsonEncode(singleMap),
         optionsJson: jsonEncode(<String, Object?>{'dryRun': true}),
       );
+      if (!mounted || epoch != _workspaceEpoch || _fileBuffers[buf.path] != buf) {
+        return;
+      }
       final map = jsonDecode(raw) as Map<String, dynamic>;
       final updated = map['updatedFiles'] is Map
           ? Map<String, dynamic>.from(map['updatedFiles'] as Map)
@@ -1117,20 +1278,37 @@ class _IdeShellPageState extends State<IdeShellPage> {
   Future<void> _reloadDiskSnapshotPreserveTabs() async {
     final snap = _snapshot;
     if (snap == null) return;
-    final raw = await widget.gateway.workspaceOpenLocal(
-      appDataDir: widget.appDataDir,
-      rootPath: snap.rootPath,
-    );
+    final epoch = _workspaceEpoch;
+    final String raw;
+    if (!_isLocalProject &&
+        _activeSandboxWorldId != null &&
+        _activeSandboxWorldId!.isNotEmpty) {
+      raw = await widget.gateway.workspaceOpenSandboxWorld(
+        appDataDir: widget.appDataDir,
+        worldId: _activeSandboxWorldId!,
+      );
+    } else {
+      raw = await widget.gateway.workspaceOpenLocal(
+        appDataDir: widget.appDataDir,
+        rootPath: snap.rootPath,
+      );
+    }
     final next = IdeWorkspaceSnapshot.parse(raw);
-    if (!mounted) return;
+    if (!mounted || epoch != _workspaceEpoch) return;
     setState(() {
       _applyLoadedSnapshot(next);
       for (final buf in _fileBuffers.values) {
         final diskText = next.files[buf.path];
-        if (diskText != null && !buf.isDirty) {
+        if (diskText == null) continue;
+        if (!buf.isDirty) {
           buf.diskContent = diskText;
           buf.controller.text = diskText;
           buf.externalChanged = false;
+          buf.externalDiskPreview = null;
+        } else if (diskText != buf.diskContent &&
+            diskText != buf.controller.text) {
+          buf.externalChanged = true;
+          buf.externalDiskPreview = diskText;
         }
       }
     });
@@ -1139,13 +1317,14 @@ class _IdeShellPageState extends State<IdeShellPage> {
   Future<void> _pollExternalChanges() async {
     final snap = _snapshot;
     if (snap == null || !mounted) return;
+    final epoch = _workspaceEpoch;
     try {
       final raw = await widget.gateway.workspacePollChanges(
         rootPath: snap.rootPath,
         knownFingerprintMapJson: jsonEncode(_fingerprints),
       );
       final poll = IdePollChangesResult.parse(raw);
-      if (!poll.hasChanges || !mounted) return;
+      if (!poll.hasChanges || !mounted || epoch != _workspaceEpoch) return;
 
       _fingerprints = poll.fingerprints;
       _nodes = poll.nodes;
@@ -1159,6 +1338,7 @@ class _IdeShellPageState extends State<IdeShellPage> {
             rootPath: snap.rootPath,
             relPath: changedPath,
           );
+          if (!mounted || epoch != _workspaceEpoch) return;
           final map = jsonDecode(readRaw) as Map<String, dynamic>;
           final nextDisk = (map['content'] ?? '').toString();
           _allFiles[changedPath] = nextDisk;
@@ -1168,6 +1348,7 @@ class _IdeShellPageState extends State<IdeShellPage> {
               buf.diskContent = nextDisk;
               buf.controller.text = nextDisk;
               buf.externalChanged = false;
+              buf.externalDiskPreview = null;
             } else if (nextDisk != buf.controller.text) {
               buf.externalChanged = true;
               buf.externalDiskPreview = nextDisk;
@@ -1177,7 +1358,7 @@ class _IdeShellPageState extends State<IdeShellPage> {
           // 忽略非 UTF-8 二进制资源
         }
       }
-      if (mounted) {
+      if (mounted && epoch == _workspaceEpoch) {
         setState(() {});
         _scheduleInspect();
       }
@@ -1234,6 +1415,11 @@ class _IdeShellPageState extends State<IdeShellPage> {
   Future<void> _promptRenameFile(String oldPath) async {
     final snap = _snapshot;
     if (snap == null) return;
+    final dirtyBuf = _fileBuffers[oldPath];
+    if (dirtyBuf != null && dirtyBuf.isDirty) {
+      final ok = await _confirmDirtyBuffers(<_IdeFileBufferState>[dirtyBuf]);
+      if (!ok || !mounted) return;
+    }
     final l10n = AppLocalizations.of(context)!;
     final ctrl = TextEditingController(text: oldPath);
     final nextPath = await showDialog<String>(
@@ -1261,20 +1447,38 @@ class _IdeShellPageState extends State<IdeShellPage> {
       ),
     );
     ctrl.dispose();
-    if (nextPath == null || nextPath.isEmpty || nextPath == oldPath) return;
+    if (!mounted ||
+        nextPath == null ||
+        nextPath.isEmpty ||
+        nextPath == oldPath) {
+      return;
+    }
 
+    final epoch = _workspaceEpoch;
     try {
-      await widget.gateway.workspaceRenameFile(
+      final renameRaw = await widget.gateway.workspaceRenameFile(
         rootPath: snap.rootPath,
         oldRelPath: oldPath,
         newRelPath: nextPath,
       );
+      if (!mounted || epoch != _workspaceEpoch) return;
+      var normalizedNewPath = nextPath;
+      try {
+        final decoded = jsonDecode(renameRaw);
+        if (decoded is Map && decoded['newPath'] is String) {
+          final returned = (decoded['newPath'] as String).trim();
+          if (returned.isNotEmpty) normalizedNewPath = returned;
+        }
+      } catch (_) {
+        // 兼容测试替身返回非 JSON 占位值
+      }
       setState(() {
         _layout = _layout.closeTabEverywhere(WorkbenchTab.file(oldPath).id);
         _pruneUnusedFileBuffers();
       });
       await _reloadDiskSnapshotPreserveTabs();
-      await _openFileTab(nextPath);
+      if (!mounted || epoch != _workspaceEpoch) return;
+      await _openFileTab(normalizedNewPath);
       await _runInspect();
     } catch (err) {
       _showSnack(l10n.ideToastOperationError(err.toString()));
@@ -1363,26 +1567,25 @@ class _IdeShellPageState extends State<IdeShellPage> {
     final stagePath =
         '${widget.appDataDir}${Platform.pathSeparator}exports${Platform.pathSeparator}ide_export.$ext';
     try {
-      final res = asPng
-          ? await widget.gateway.workspaceExportCardPng(
-              rootPath: snap.rootPath,
-              outputPath: stagePath,
-            )
-          : await widget.gateway.workspaceExportZip(
-              rootPath: snap.rootPath,
-              outputPath: stagePath,
-            );
-      final bytes = await File(stagePath).readAsBytes();
-      final saved = await FilePicker.saveFile(
+      final exported = await exportStagedFile(
+        stagePath: stagePath,
         fileName: fileName,
-        bytes: bytes,
         mimeType: asPng ? 'image/png' : 'application/zip',
+        produceStageFile: (String path) => asPng
+            ? widget.gateway.workspaceExportCardPng(
+                rootPath: snap.rootPath,
+                outputPath: path,
+              )
+            : widget.gateway.workspaceExportZip(
+                rootPath: snap.rootPath,
+                outputPath: path,
+              ),
       );
-      final dest = saved?.toString() ?? res.outputPath;
+      if (!mounted || exported == null) return;
       _showSnack(
         l10n.ideToastExported(
-          dest,
-          (res.bytes.toDouble() / 1024).toStringAsFixed(1),
+          exported.destinationLabel,
+          (exported.artifact.bytes.toDouble() / 1024).toStringAsFixed(1),
         ),
       );
     } catch (err) {
@@ -1726,12 +1929,90 @@ class _IdeShellPageState extends State<IdeShellPage> {
 
   // --- 快捷键与 macOS 原生菜单栏 ---
 
-  void _handleCloseActiveTabShortcut() {
+  Future<void> _handleCloseActiveTabShortcut() async {
     final activePane = _layout.activePane;
     final tab = activePane.activeTab;
     if (tab != null) {
-      _closeTabInPane(activePane.paneId, tab.id);
+      await _closeTabInPane(activePane.paneId, tab.id);
     }
+  }
+
+  KeyEventResult _handleWorkbenchKeyEvent(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    final isMac = _isMacPlatform(context);
+    final pressed = HardwareKeyboard.instance.logicalKeysPressed;
+    final primaryModifier = isMac
+        ? (pressed.contains(LogicalKeyboardKey.metaLeft) ||
+              pressed.contains(LogicalKeyboardKey.metaRight))
+        : (pressed.contains(LogicalKeyboardKey.controlLeft) ||
+              pressed.contains(LogicalKeyboardKey.controlRight));
+    if (!primaryModifier) return KeyEventResult.ignored;
+    final hasAlt =
+        pressed.contains(LogicalKeyboardKey.altLeft) ||
+        pressed.contains(LogicalKeyboardKey.altRight);
+    if (hasAlt) return KeyEventResult.ignored;
+    final hasOtherPrimary = isMac
+        ? (pressed.contains(LogicalKeyboardKey.controlLeft) ||
+              pressed.contains(LogicalKeyboardKey.controlRight))
+        : (pressed.contains(LogicalKeyboardKey.metaLeft) ||
+              pressed.contains(LogicalKeyboardKey.metaRight));
+    if (hasOtherPrimary) return KeyEventResult.ignored;
+
+    final hasShift =
+        pressed.contains(LogicalKeyboardKey.shiftLeft) ||
+        pressed.contains(LogicalKeyboardKey.shiftRight);
+    final key = event.logicalKey;
+
+    // 终端获得焦点时放行 Ctrl+W/P/B/J/I/S 给终端自身
+    if (!isMac && _isTerminalFocused) {
+      if (key == LogicalKeyboardKey.keyW ||
+          key == LogicalKeyboardKey.keyP ||
+          key == LogicalKeyboardKey.keyB ||
+          key == LogicalKeyboardKey.keyJ ||
+          key == LogicalKeyboardKey.keyI ||
+          key == LogicalKeyboardKey.keyS) {
+        return KeyEventResult.ignored;
+      }
+    }
+
+    if (key == LogicalKeyboardKey.keyP && !hasShift) {
+      _openCommandPalette();
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.keyS && !hasShift) {
+      final activeFile = _activeFileBuffer;
+      if (activeFile != null) unawaited(_saveBuffer(activeFile));
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.keyW && !hasShift) {
+      unawaited(_handleCloseActiveTabShortcut());
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.backslash) {
+      if (hasShift) {
+        _handleSplitDownShortcut();
+      } else {
+        _handleSplitRightShortcut();
+      }
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.keyB && !hasShift) {
+      setState(() => _sidebarExpanded = !_sidebarExpanded);
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.keyJ && !hasShift) {
+      setState(() => _bottomExpanded = !_bottomExpanded);
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.keyI && !hasShift) {
+      setState(() => _agentExpanded = !_agentExpanded);
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.comma && !hasShift) {
+      unawaited(_openSettings());
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
   }
 
   void _handleSplitRightShortcut() {
@@ -1820,7 +2101,7 @@ class _IdeShellPageState extends State<IdeShellPage> {
           ),
           PlatformMenuItem(
             label: l10n.menuFileBackWelcome,
-            onSelected: () => Navigator.of(context).maybePop(),
+            onSelected: () => unawaited(_handleBackToWelcome()),
           ),
         ],
       ),
@@ -1926,110 +2207,73 @@ class _IdeShellPageState extends State<IdeShellPage> {
     final l10n = AppLocalizations.of(context)!;
     final tokens = context.yggTokens;
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final activeFile = _activeFileBuffer;
     final dirtyCount = _fileBuffers.values.where((b) => b.isDirty).length;
     final hintCount = _inspection.warningCount + _inspection.hintCount;
 
-    final scaffold = Scaffold(
-      key: const Key('ide-shell-page'),
-      backgroundColor: tokens.canvas,
-      body: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
-          // 唯一 42px 一体式无黑条顶栏（严禁重复按钮）
-          _buildTopTitleBar(context, l10n, tokens, isDark: isDark),
-          // 主工作区
-          Expanded(
-            child: _loading
-                ? Center(
-                    child: CircularProgressIndicator(
-                      color: tokens.accentPrimary,
-                    ),
-                  )
-                : _loadError != null
-                ? Center(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: <Widget>[
-                        Text(
-                          _loadError!,
-                          style: TextStyle(color: tokens.semanticError),
-                        ),
-                        const SizedBox(height: 12),
-                        OutlinedButton(
-                          onPressed: _loadWorkspace,
-                          child: Text(l10n.commonRetry),
-                        ),
-                      ],
-                    ),
-                  )
-                : _buildWorkbenchBody(context, l10n, tokens),
-          ),
-        ],
-      ),
-      // 24px 极静底部状态栏（置于 bottomNavigationBar，确保浮动 SnackBar 永不遮挡状态栏）
-      bottomNavigationBar: WorkbenchStatusBar(
-        errorCount: _inspection.errorCount,
-        hintCount: hintCount,
-        inspecting: _inspecting,
-        dirtyCount: dirtyCount,
-        activeContextText: _activeStatusContextText(l10n),
-        terminalCount: _terminalSessions.length,
-        terminalVisible:
-            _bottomExpanded && _bottomTab == IdeBottomTab.terminal,
-        onTapDiagnostics: _toggleBottomDiagnostics,
-        onTapTerminal: _toggleBottomTerminal,
+    final scaffold = PopScope(
+      canPop: dirtyCount == 0,
+      onPopInvokedWithResult: (bool didPop, Object? _) {
+        if (!didPop) {
+          unawaited(_handleBackToWelcome());
+        }
+      },
+      child: Scaffold(
+        key: const Key('ide-shell-page'),
+        backgroundColor: tokens.canvas,
+        body: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            // 唯一 42px 一体式无黑条顶栏（严禁重复按钮）
+            _buildTopTitleBar(context, l10n, tokens, isDark: isDark),
+            // 主工作区
+            Expanded(
+              child: _loading
+                  ? Center(
+                      child: CircularProgressIndicator(
+                        color: tokens.accentPrimary,
+                      ),
+                    )
+                  : _loadError != null
+                  ? Center(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          Text(
+                            _loadError!,
+                            style: TextStyle(color: tokens.semanticError),
+                          ),
+                          const SizedBox(height: 12),
+                          OutlinedButton(
+                            onPressed: _loadWorkspace,
+                            child: Text(l10n.commonRetry),
+                          ),
+                        ],
+                      ),
+                    )
+                  : _buildWorkbenchBody(context, l10n, tokens),
+            ),
+          ],
+        ),
+        // 24px 极静底部状态栏（置于 bottomNavigationBar，确保浮动 SnackBar 永不遮挡状态栏）
+        bottomNavigationBar: WorkbenchStatusBar(
+          errorCount: _inspection.errorCount,
+          hintCount: hintCount,
+          inspecting: _inspecting,
+          dirtyCount: dirtyCount,
+          activeContextText: _activeStatusContextText(l10n),
+          terminalCount: _terminalSessions.length,
+          terminalVisible:
+              _bottomExpanded && _bottomTab == IdeBottomTab.terminal,
+          onTapDiagnostics: _toggleBottomDiagnostics,
+          onTapTerminal: _toggleBottomTerminal,
+        ),
       ),
     );
 
-    final withShortcuts = CallbackShortcuts(
-      bindings: <ShortcutActivator, VoidCallback>{
-        const SingleActivator(LogicalKeyboardKey.keyP, meta: true): () =>
-            _openCommandPalette(),
-        const SingleActivator(LogicalKeyboardKey.keyP, control: true): () =>
-            _openCommandPalette(),
-        const SingleActivator(LogicalKeyboardKey.keyS, meta: true): () {
-          if (activeFile != null) _saveBuffer(activeFile);
-        },
-        const SingleActivator(LogicalKeyboardKey.keyS, control: true): () {
-          if (activeFile != null) _saveBuffer(activeFile);
-        },
-        const SingleActivator(LogicalKeyboardKey.keyW, meta: true):
-            _handleCloseActiveTabShortcut,
-        const SingleActivator(LogicalKeyboardKey.keyW, control: true):
-            _handleCloseActiveTabShortcut,
-        const SingleActivator(LogicalKeyboardKey.backslash, meta: true):
-            _handleSplitRightShortcut,
-        const SingleActivator(LogicalKeyboardKey.backslash, control: true):
-            _handleSplitRightShortcut,
-        const SingleActivator(
-          LogicalKeyboardKey.backslash,
-          meta: true,
-          shift: true,
-        ): _handleSplitDownShortcut,
-        const SingleActivator(
-          LogicalKeyboardKey.backslash,
-          control: true,
-          shift: true,
-        ): _handleSplitDownShortcut,
-        const SingleActivator(LogicalKeyboardKey.keyB, meta: true): () =>
-            setState(() => _sidebarExpanded = !_sidebarExpanded),
-        const SingleActivator(LogicalKeyboardKey.keyB, control: true): () =>
-            setState(() => _sidebarExpanded = !_sidebarExpanded),
-        const SingleActivator(LogicalKeyboardKey.keyJ, meta: true): () =>
-            setState(() => _bottomExpanded = !_bottomExpanded),
-        const SingleActivator(LogicalKeyboardKey.keyJ, control: true): () =>
-            setState(() => _bottomExpanded = !_bottomExpanded),
-        const SingleActivator(LogicalKeyboardKey.keyI, meta: true): () =>
-            setState(() => _agentExpanded = !_agentExpanded),
-        const SingleActivator(LogicalKeyboardKey.keyI, control: true): () =>
-            setState(() => _agentExpanded = !_agentExpanded),
-        const SingleActivator(LogicalKeyboardKey.comma, meta: true):
-            _openSettings,
-        const SingleActivator(LogicalKeyboardKey.comma, control: true):
-            _openSettings,
-      },
-      child: Focus(autofocus: true, child: scaffold),
+    final withShortcuts = Focus(
+      autofocus: true,
+      onKeyEvent: _handleWorkbenchKeyEvent,
+      child: scaffold,
     );
 
     return PlatformMenuBar(
@@ -2175,7 +2419,7 @@ class _IdeShellPageState extends State<IdeShellPage> {
       ),
       onSelected: (String value) {
         if (value == '__welcome__') {
-          Navigator.of(context).maybePop();
+          unawaited(_handleBackToWelcome());
         } else if (value == '__open_local__') {
           _pickAndSwitchLocalProject();
         } else if (value.startsWith('local:')) {
@@ -2577,30 +2821,34 @@ class _IdeShellPageState extends State<IdeShellPage> {
                 ],
               ),
             ),
-            // 右侧可收折调宽内置 AI 助手面板（默认 360 px，可调 300–520 px，窄窗自动安全限宽）
-            if (_agentExpanded && agentTarget != null) ...<Widget>[
-              _ShellDivider(
-                vertical: true,
-                onDrag: (double delta) {
-                  setState(() {
-                    _agentWidth = (_agentWidth - delta).clamp(300.0, 520.0);
-                  });
-                },
-              ),
-              SizedBox(
-                width: safeAgentWidth,
-                child: AgentAssistantPanel(
-                  gateway: widget.gateway,
-                  appDataDir: widget.appDataDir,
-                  target: agentTarget,
-                  settings: _settings,
-                  onOpenSettings: _openSettings,
-                  onSettingsUpdated: _handleSettingsUpdated,
-                  projectContextSummaryBuilder: _buildAgentContextSummary,
-                  onOpenFile: _openFileFromAgent,
-                  onWorkspaceMutated: _handleWorkspaceMutatedByAgentOrSync,
-                  onCollapse: () => setState(() => _agentExpanded = false),
-                  initialTurns: widget.initialAgentTurns,
+            // 右侧可收折调宽内置 AI 助手面板（通过 Offstage 保活，收折不中断运行中对话与历史）
+            if (agentTarget != null) ...<Widget>[
+              if (_agentExpanded)
+                _ShellDivider(
+                  vertical: true,
+                  onDrag: (double delta) {
+                    setState(() {
+                      _agentWidth = (_agentWidth - delta).clamp(300.0, 520.0);
+                    });
+                  },
+                ),
+              Offstage(
+                offstage: !_agentExpanded,
+                child: SizedBox(
+                  width: safeAgentWidth,
+                  child: AgentAssistantPanel(
+                    gateway: widget.gateway,
+                    appDataDir: widget.appDataDir,
+                    target: agentTarget,
+                    settings: _settings,
+                    onOpenSettings: _openSettings,
+                    onSettingsUpdated: _handleSettingsUpdated,
+                    projectContextSummaryBuilder: _buildAgentContextSummary,
+                    onOpenFile: _openFileFromAgent,
+                    onWorkspaceMutated: _handleWorkspaceMutatedByAgentOrSync,
+                    onCollapse: () => setState(() => _agentExpanded = false),
+                    initialTurns: widget.initialAgentTurns,
+                  ),
                 ),
               ),
             ],
@@ -2906,7 +3154,6 @@ class _IdeShellPageState extends State<IdeShellPage> {
         highlightedLine: buf.highlightedLine,
         actions: buf.yamlActions,
         onChanged: (String nextText) {
-          _allFiles[buf.path] = nextText;
           setState(() {});
           _scheduleInspect();
         },

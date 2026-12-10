@@ -157,6 +157,36 @@ class _WebDavSettingsCardState extends State<WebDavSettingsCard> {
     }
   }
 
+  Future<void> _forceUnlockAndSync() async {
+    final l10n = AppLocalizations.of(context)!;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext ctx) => AlertDialog(
+        title: Text(l10n.webdavForceUnlockConfirmTitle),
+        content: Text(l10n.webdavForceUnlockConfirmBody),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: Text(l10n.commonCancel),
+          ),
+          FilledButton(
+            key: const Key('webdav-force-unlock-confirm-btn'),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: Text(l10n.commonConfirm),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      await widget.beforeSync();
+      if (!mounted) return;
+      await widget.controller.forceUnlockAndSync();
+    } catch (err) {
+      if (mounted) _notify(context, webDavError(l10n, err));
+    }
+  }
+
   Future<void> _backups() async {
     final title = await showDialog<String>(
       context: context,
@@ -359,6 +389,20 @@ class _WebDavSettingsCardState extends State<WebDavSettingsCard> {
               style: Theme.of(context).textTheme.labelMedium,
             ),
             if (runError != null) Text(webDavError(l10n, runError)),
+            if (runError != null &&
+                runError.contains('sync_remote_busy') &&
+                !busy)
+              Padding(
+                padding: const EdgeInsets.only(top: YggSpacing.xs),
+                child: Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: OutlinedButton(
+                    key: const Key('webdav-force-unlock-btn'),
+                    onPressed: _forceUnlockAndSync,
+                    child: Text(l10n.webdavForceUnlockAction),
+                  ),
+                ),
+              ),
             if (report != null) Text(syncResult(l10n, report)),
             if (report != null && report.conflicts.isNotEmpty)
               ExpansionTile(

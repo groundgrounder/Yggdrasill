@@ -319,12 +319,12 @@ void main() {
       final prodFiles = Directory('lib')
           .listSync(recursive: true)
           .whereType<File>()
-          .where(
-            (f) =>
-                f.path.endsWith('.dart') &&
-                !f.path.startsWith('lib/l10n/') &&
-                !f.path.startsWith('lib/bridge/generated/'),
-          )
+          .where((f) {
+            final norm = f.path.replaceAll('\\', '/');
+            return norm.endsWith('.dart') &&
+                !norm.startsWith('lib/l10n/') &&
+                !norm.startsWith('lib/bridge/generated/');
+          })
           .toList();
 
       final allCode = prodFiles.map((f) => f.readAsStringSync()).join('\n');
@@ -358,12 +358,12 @@ void main() {
       final allLibFiles = Directory('lib')
           .listSync(recursive: true)
           .whereType<File>()
-          .where(
-            (f) =>
-                f.path.endsWith('.dart') &&
-                !f.path.startsWith('lib/l10n/') &&
-                !f.path.startsWith('lib/bridge/generated/'),
-          )
+          .where((f) {
+            final norm = f.path.replaceAll('\\', '/');
+            return norm.endsWith('.dart') &&
+                !norm.startsWith('lib/l10n/') &&
+                !norm.startsWith('lib/bridge/generated/');
+          })
           .toList();
 
       final brandHits = <String>[];

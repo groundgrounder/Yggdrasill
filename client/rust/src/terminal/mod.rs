@@ -78,7 +78,7 @@ mod desktop {
     use std::fs;
     use std::io::{Read, Write};
     use std::path::Path;
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
     use std::sync::{Arc, Mutex, OnceLock};
     use std::thread;
 
@@ -86,7 +86,10 @@ mod desktop {
 
     use super::{IncrementalUtf8Decoder, TerminalOutputEvent, TerminalOutputEventKind};
 
+    static NEXT_INSTANCE_ID: AtomicU64 = AtomicU64::new(1);
+
     struct TerminalSession {
+        instance_id: u64,
         master: Box<dyn MasterPty + Send>,
         writer: Box<dyn Write + Send>,
         child: Arc<Mutex<Box<dyn Child + Send + Sync>>>,
@@ -140,7 +143,9 @@ mod desktop {
         if !meta.is_dir() {
             return Err(format!("终端工作目录不是普通目录：{trimmed}"));
         }
-        fs::canonicalize(path).map_err(|e| format!("无法规范化终端工作目录 {trimmed}：{e}"))
+        let canonical =
+            fs::canonicalize(path).map_err(|e| format!("无法规范化终端工作目录 {trimmed}：{e}"))?;
+        Ok(crate::workspace::strip_windows_verbatim_prefix(&canonical))
     }
 
     pub fn spawn_with_callback<F>(
@@ -202,6 +207,7 @@ mod desktop {
 
         let child_arc: Arc<Mutex<Box<dyn Child + Send + Sync>>> = Arc::new(Mutex::new(child));
         let closed_flag = Arc::new(AtomicBool::new(false));
+        let instance_id = NEXT_INSTANCE_ID.fetch_add(1, Ordering::Relaxed);
 
         // 若复用同一 session_id，先终止旧会话
         let _ = kill_session(&clean_id);
@@ -213,6 +219,7 @@ mod desktop {
             map.insert(
                 clean_id.clone(),
                 TerminalSession {
+                    instance_id,
                     master: pair.master,
                     writer,
                     child: Arc::clone(&child_arc),
@@ -225,11 +232,12 @@ mod desktop {
         let reader_child = Arc::clone(&child_arc);
         let reader_closed = Arc::clone(&closed_flag);
 
-        thread::Builder::new()
+        let spawn_result = thread::Builder::new()
             .name(format!("ygg-pty-reader-{reader_session_id}"))
             .spawn(move || {
                 let mut decoder = IncrementalUtf8Decoder::default();
                 let mut buf = [0u8; 4096];
+                let mut sink_closed = false;
 
                 loop {
                     match reader.read(&mut buf) {
@@ -245,39 +253,54 @@ mod desktop {
                                 })
                                 .is_err()
                             {
+                                sink_closed = true;
+                                reader_closed.store(true, Ordering::SeqCst);
                                 break;
                             }
                         }
                         Err(err) => {
-                            if !reader_closed.load(Ordering::SeqCst) {
-                                let _ = on_event(TerminalOutputEvent {
+                            if !reader_closed.load(Ordering::SeqCst)
+                                && on_event(TerminalOutputEvent {
                                     session_id: reader_session_id.clone(),
                                     kind: TerminalOutputEventKind::Error,
                                     data: format!("PTY 读取结束：{err}"),
                                     exit_code: None,
-                                });
+                                })
+                                .is_err()
+                            {
+                                sink_closed = true;
+                                reader_closed.store(true, Ordering::SeqCst);
                             }
                             break;
                         }
                     }
                 }
 
-                let tail = decoder.flush();
-                if !tail.is_empty() {
-                    let _ = on_event(TerminalOutputEvent {
-                        session_id: reader_session_id.clone(),
-                        kind: TerminalOutputEventKind::Output,
-                        data: tail,
-                        exit_code: None,
-                    });
+                // 先释放 master reader 句柄再回收子进程，避免读句柄阻塞子进程退出或与 kill_session 死锁
+                drop(reader);
+
+                if !sink_closed {
+                    let tail = decoder.flush();
+                    if !tail.is_empty()
+                        && on_event(TerminalOutputEvent {
+                            session_id: reader_session_id.clone(),
+                            kind: TerminalOutputEventKind::Output,
+                            data: tail,
+                            exit_code: None,
+                        })
+                        .is_err()
+                    {
+                        sink_closed = true;
+                        reader_closed.store(true, Ordering::SeqCst);
+                    }
                 }
 
-                // 回收子进程退出码，防止僵尸进程
+                // 回收子进程退出码，防止僵尸进程；若下游流已断开或已请求关闭，先强杀再 wait 彻底杜绝死锁
                 let exit_code = if let Ok(mut guard) = reader_child.lock() {
                     match guard.try_wait() {
                         Ok(Some(status)) => Some(status.exit_code() as i32),
                         Ok(None) => {
-                            if reader_closed.load(Ordering::SeqCst) {
+                            if sink_closed || reader_closed.load(Ordering::SeqCst) {
                                 let _ = guard.kill();
                             }
                             guard.wait().ok().map(|s| s.exit_code() as i32)
@@ -288,18 +311,41 @@ mod desktop {
                     None
                 };
 
+                // 严格按 instance_id + Arc::ptr_eq 校验身份，防止旧读线程误删已复用的同名新会话
                 if let Ok(mut map) = registry().lock() {
-                    map.remove(&reader_session_id);
+                    if map.get(&reader_session_id).is_some_and(|s| {
+                        s.instance_id == instance_id && Arc::ptr_eq(&s.closed, &reader_closed)
+                    }) {
+                        map.remove(&reader_session_id);
+                    }
                 }
 
-                let _ = on_event(TerminalOutputEvent {
-                    session_id: reader_session_id,
-                    kind: TerminalOutputEventKind::Exited,
-                    data: String::new(),
-                    exit_code,
-                });
-            })
-            .map_err(|e| format!("启动 PTY 后台读线程失败：{e}"))?;
+                if !sink_closed {
+                    let _ = on_event(TerminalOutputEvent {
+                        session_id: reader_session_id,
+                        kind: TerminalOutputEventKind::Exited,
+                        data: String::new(),
+                        exit_code,
+                    });
+                }
+            });
+
+        if let Err(e) = spawn_result {
+            closed_flag.store(true, Ordering::SeqCst);
+            if let Ok(mut map) = registry().lock() {
+                if map
+                    .get(&clean_id)
+                    .is_some_and(|s| s.instance_id == instance_id)
+                {
+                    map.remove(&clean_id);
+                }
+            }
+            if let Ok(mut guard) = child_arc.lock() {
+                let _ = guard.kill();
+                let _ = guard.wait();
+            }
+            return Err(format!("启动 PTY 后台读线程失败：{e}"));
+        }
 
         Ok(())
     }

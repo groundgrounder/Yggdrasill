@@ -5,11 +5,13 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../app.dart';
 import '../../bridge/ygg_bridge.dart';
 import '../../l10n/app_localizations.dart';
 import '../../theme/ygg_icons.dart';
 import '../../theme/ygg_tokens.dart';
 import '../../theme/ygg_widgets.dart';
+import '../../utils/export_file_helper.dart';
 import '../../utils/filename_utils.dart';
 import '../novel/world_workspace_page.dart';
 import '../onboarding/onboarding_dialog.dart';
@@ -56,6 +58,10 @@ class _LibraryPageState extends State<LibraryPage> {
   String? _error;
   bool _onboardingPresented = false;
   int _cloudRevision = 0;
+  Future<void>? _initFuture;
+
+  AppSettings get _currentSettings =>
+      YggSettingsScope.maybeOf(context) ?? widget.settings;
 
   @override
   void initState() {
@@ -108,6 +114,10 @@ class _LibraryPageState extends State<LibraryPage> {
   }
 
   Future<void> _openSampleWorld() async {
+    if (_initFuture != null) {
+      await _initFuture;
+      if (!mounted) return;
+    }
     WorldMeta? sample = _worlds
         .where((w) => w.sourceType == 'bundled')
         .firstOrNull;
@@ -127,7 +137,7 @@ class _LibraryPageState extends State<LibraryPage> {
       context: context,
       gateway: widget.gateway,
       appDataDir: widget.appDataDir,
-      initialSettings: widget.settings,
+      initialSettings: _currentSettings,
       onSettingsUpdated: widget.onSettingsUpdated,
       hasSampleWorldAction: true,
       preferBottomSheet: true,
@@ -148,7 +158,13 @@ class _LibraryPageState extends State<LibraryPage> {
     }
   }
 
-  Future<void> _initWorkspace() async {
+  Future<void> _initWorkspace() {
+    final fut = _doInitWorkspace();
+    _initFuture = fut;
+    return fut;
+  }
+
+  Future<void> _doInitWorkspace() async {
     setState(() {
       _loading = true;
       _error = null;
@@ -162,6 +178,7 @@ class _LibraryPageState extends State<LibraryPage> {
       if (!mounted) return;
       setState(() {
         _worlds = worlds;
+        _error = null;
         _loading = false;
       });
       _workspaceReady();
@@ -178,7 +195,10 @@ class _LibraryPageState extends State<LibraryPage> {
     try {
       final worlds = await widget.gateway.storageListWorlds(widget.appDataDir);
       if (!mounted) return;
-      setState(() => _worlds = worlds);
+      setState(() {
+        _worlds = worlds;
+        _error = null;
+      });
     } catch (err) {
       if (!mounted) return;
       setState(() => _error = err.toString());
@@ -187,7 +207,7 @@ class _LibraryPageState extends State<LibraryPage> {
 
   Future<void> _restoreBundledWorld() async {
     final bundled = await _loadBundledSanguoBytes();
-    if (bundled == null || bundled.isEmpty) return;
+    if (bundled == null || bundled.isEmpty || !mounted) return;
     setState(() => _loading = true);
     try {
       await widget.gateway.storageInstallBundledWorld(
@@ -195,6 +215,12 @@ class _LibraryPageState extends State<LibraryPage> {
         bundledSanguoZip: bundled,
       );
       await _reloadWorlds();
+    } catch (err) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(err.toString())));
+      }
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -210,7 +236,7 @@ class _LibraryPageState extends State<LibraryPage> {
           gateway: widget.gateway,
           appDataDir: widget.appDataDir,
           worldId: world.id,
-          settings: widget.settings,
+          settings: _currentSettings,
           onSettingsUpdated: widget.onSettingsUpdated,
           themeMode: widget.themeMode,
           onToggleTheme: widget.onToggleTheme,
@@ -227,7 +253,7 @@ class _LibraryPageState extends State<LibraryPage> {
         builder: (_) => SettingsPage(
           gateway: widget.gateway,
           appDataDir: widget.appDataDir,
-          initialSettings: widget.settings,
+          initialSettings: _currentSettings,
           onSettingsUpdated: widget.onSettingsUpdated,
           themeMode: widget.themeMode,
           onToggleTheme: widget.onToggleTheme,
@@ -300,31 +326,29 @@ class _LibraryPageState extends State<LibraryPage> {
     final stagePath =
         '${widget.appDataDir}${Platform.pathSeparator}exports${Platform.pathSeparator}${world.id}.$ext';
     try {
-      final res = asPng
-          ? await widget.gateway.packageExportCardPng(
-              appDataDir: widget.appDataDir,
-              worldId: world.id,
-              outputPath: stagePath,
-            )
-          : await widget.gateway.packageExportWorldZip(
-              appDataDir: widget.appDataDir,
-              worldId: world.id,
-              outputPath: stagePath,
-            );
-      final bytes = await File(stagePath).readAsBytes();
-      final savedUri = await FilePicker.saveFile(
+      final exported = await exportStagedFile(
+        stagePath: stagePath,
         fileName: fileName,
-        bytes: bytes,
         mimeType: asPng ? 'image/png' : 'application/zip',
+        produceStageFile: (String path) => asPng
+            ? widget.gateway.packageExportCardPng(
+                appDataDir: widget.appDataDir,
+                worldId: world.id,
+                outputPath: path,
+              )
+            : widget.gateway.packageExportWorldZip(
+                appDataDir: widget.appDataDir,
+                worldId: world.id,
+                outputPath: path,
+              ),
       );
-      if (!mounted) return;
-      final destLabel = savedUri?.toString() ?? res.outputPath;
+      if (!mounted || exported == null) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
             l10n.libraryExportSuccess(
-              destLabel,
-              (res.bytes.toDouble() / 1024).toStringAsFixed(1),
+              exported.destinationLabel,
+              (exported.artifact.bytes.toDouble() / 1024).toStringAsFixed(1),
             ),
           ),
         ),
@@ -359,12 +383,19 @@ class _LibraryPageState extends State<LibraryPage> {
         ],
       ),
     );
-    if (ok != true) return;
-    await widget.gateway.storageDeleteWorld(
-      appDataDir: widget.appDataDir,
-      worldId: world.id,
-    );
-    await _reloadWorlds();
+    if (ok != true || !mounted) return;
+    try {
+      await widget.gateway.storageDeleteWorld(
+        appDataDir: widget.appDataDir,
+        worldId: world.id,
+      );
+      await _reloadWorlds();
+    } catch (err) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(err.toString())));
+    }
   }
 
   String? _coverPathFor(WorldMeta world) {

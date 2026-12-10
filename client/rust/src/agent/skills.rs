@@ -241,7 +241,11 @@ pub fn load_skill_doc(
     let references = assets.references.get(skill_id).ok_or("未知 Skill ID")?;
     let reference_path = reference_path
         .map(|path| -> Result<String, String> {
-            let norm = validate_rel_path(path)?;
+            let mut normalized_input = path.trim().replace('\\', "/");
+            while let Some(rest) = normalized_input.strip_prefix("./") {
+                normalized_input = rest.to_string();
+            }
+            let norm = validate_rel_path(&normalized_input)?;
             let norm = if norm.starts_with("references/") {
                 norm
             } else {

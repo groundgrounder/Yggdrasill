@@ -12,8 +12,8 @@ use tokio::sync::{Mutex as AsyncMutex, OwnedMutexGuard};
 
 use crate::storage::{now_iso_utc, validate_safe_id, world_dir};
 use crate::workspace::{
-    atomic_write_contained, resolve_contained_target, resolve_managed_target, resolve_project_root,
-    sha256_bytes_hex,
+    atomic_write_contained, join_rel_path, resolve_contained_target, resolve_managed_target,
+    resolve_project_root, sha256_bytes_hex,
 };
 
 const RETAIN_TURNS: usize = 20;
@@ -162,7 +162,9 @@ impl Project {
                 .to_str()
                 .and_then(|name| name.strip_suffix(".json"))
             {
-                records.push(self.snapshot_record(id)?);
+                if let Ok(record) = self.snapshot_record(id) {
+                    records.push(record);
+                }
             }
         }
         records.sort_by(|a, b| b.summary.snapshot_id.cmp(&a.summary.snapshot_id));
@@ -239,6 +241,7 @@ type Changes = BTreeMap<String, Option<Vec<u8>>>;
 
 pub(super) struct TurnSnapshot {
     before: Changes,
+    written: Changes,
     created_dirs: BTreeSet<String>,
 }
 
@@ -246,6 +249,7 @@ impl TurnSnapshot {
     pub(super) fn new() -> Self {
         Self {
             before: Changes::new(),
+            written: Changes::new(),
             created_dirs: BTreeSet::new(),
         }
     }
@@ -265,6 +269,15 @@ impl TurnSnapshot {
             }) {
                 return Err(format!("同一轮次不能把文件与其子路径互相替换：{norm}"));
             }
+            if cfg!(any(target_os = "windows", target_os = "macos"))
+                && self
+                    .before
+                    .keys()
+                    .chain(before.keys())
+                    .any(|path| path != &norm && path.to_lowercase() == norm.to_lowercase())
+            {
+                return Err(format!("同一轮次存在仅大小写不同的冲突路径：{norm}"));
+            }
             let data = project.read(&norm)?;
             if data == value {
                 continue;
@@ -275,7 +288,7 @@ impl TurnSnapshot {
             if value.is_some() {
                 let mut parent = norm.as_str();
                 while let Some((dir, _)) = parent.rsplit_once('/') {
-                    if project.root.join(dir).exists() {
+                    if join_rel_path(&project.root, dir).exists() {
                         break;
                     }
                     created_dirs.insert(dir.to_owned());
@@ -295,6 +308,10 @@ impl TurnSnapshot {
             prune_empty_dirs(project, &created_dirs);
             return Err(e);
         }
+        // 记录工具实际写入磁盘的目标字节，确保撤销比对哈希不会被轮次中用户外部编辑污染
+        for (rel, value) in next {
+            self.written.insert(rel, value);
+        }
         Ok(())
     }
 
@@ -307,7 +324,10 @@ impl TurnSnapshot {
         let mut files = Vec::new();
         let mut final_state = Changes::new();
         for (path, before) in &self.before {
-            let after = project.read(path)?;
+            let after = match self.written.get(path) {
+                Some(written) => written.clone(),
+                None => project.read(path)?,
+            };
             if *before == after {
                 continue;
             }
@@ -352,16 +372,21 @@ impl TurnSnapshot {
             created_dirs: self.created_dirs,
         };
         if let Err(e) = project.save_snapshot(&record) {
-            let before = self
-                .before
-                .into_iter()
-                .filter(|(path, _)| final_state.contains_key(path))
-                .collect();
-            apply_changes(project, &before, &final_state)?;
+            let mut revert_before = Changes::new();
+            let mut revert_current = Changes::new();
+            for (path, before_bytes) in self.before {
+                if let Some(expected_after) = final_state.get(&path) {
+                    if project.read(&path).ok().as_ref() == Some(expected_after) {
+                        revert_before.insert(path.clone(), before_bytes);
+                        revert_current.insert(path, expected_after.clone());
+                    }
+                }
+            }
+            apply_changes(project, &revert_before, &revert_current)?;
             prune_empty_dirs(project, &record.created_dirs);
             return Err(format!("无法保存轮次快照，已还原本轮文件：{e}"));
         }
-        project.prune()?;
+        let _ = project.prune();
         Ok(Some(record.summary))
     }
 }

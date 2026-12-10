@@ -119,10 +119,18 @@ fn active_registry() -> &'static Mutex<HashMap<String, ActiveEntry>> {
     ACTIVE_REQUESTS.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
+const LLM_CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
+const LLM_FIRST_RESPONSE_TIMEOUT: Duration = Duration::from_secs(120);
+const LLM_CHUNK_IDLE_TIMEOUT: Duration = Duration::from_secs(120);
+const LLM_ERROR_BODY_TIMEOUT: Duration = Duration::from_secs(15);
+const LLM_ERROR_BODY_LIMIT: usize = 16 * 1024;
+const LLM_TEST_CONNECTION_TIMEOUT: Duration = Duration::from_secs(30);
+
 fn shared_http_client() -> Result<&'static reqwest::Client, String> {
     let client = HTTP_CLIENT.get_or_init(|| {
         reqwest::Client::builder()
             .use_rustls_tls()
+            .connect_timeout(LLM_CONNECT_TIMEOUT)
             .build()
             .map_err(|e| format!("初始化 rustls HTTP 客户端失败：{e}"))
     });
@@ -524,7 +532,7 @@ fn interpret_sse_frame(
     let payload: Value = serde_json::from_str(trimmed)
         .map_err(|e| format!("SSE JSON 解析失败：{e}（原文：{trimmed}）"))?;
 
-    if let Some(err_obj) = payload.get("error") {
+    if let Some(err_obj) = payload.get("error").filter(|v| !v.is_null()) {
         let msg = err_obj
             .get("message")
             .and_then(Value::as_str)
@@ -611,9 +619,13 @@ where
     }
 
     let client = shared_http_client()?;
-    let request_future = client.post(&endpoint).headers(headers).json(&body).send();
+    let request_future = tokio::time::timeout(
+        LLM_FIRST_RESPONSE_TIMEOUT,
+        client.post(&endpoint).headers(headers).json(&body).send(),
+    );
 
     let response = tokio::select! {
+        biased;
         _ = cancel_token.cancelled() => {
             let _ = on_event(LlmStreamEvent {
                 request_id: req.request_id.clone(),
@@ -624,15 +636,45 @@ where
             });
             return Ok(());
         }
-        res = request_future => res.map_err(|e| format!("HTTP 请求失败：{e}"))?,
+        res = request_future => match res {
+            Ok(Ok(resp)) => resp,
+            Ok(Err(e)) => return Err(format!("HTTP 请求失败：{e}")),
+            Err(_) => return Err("HTTP 请求等待响应超时".to_string()),
+        },
     };
 
     let status = response.status();
     if !status.is_success() {
-        let detail = response
-            .text()
-            .await
-            .unwrap_or_else(|_| "<无法读取错误体>".to_string());
+        let mut err_stream = response.bytes_stream();
+        let mut detail_bytes = Vec::new();
+        while detail_bytes.len() < LLM_ERROR_BODY_LIMIT {
+            let chunk = tokio::select! {
+                biased;
+                _ = cancel_token.cancelled() => {
+                    let _ = on_event(LlmStreamEvent {
+                        request_id: req.request_id.clone(),
+                        kind: LlmStreamEventKind::Cancelled,
+                        delta: String::new(),
+                        finish_reason: Some("cancelled".to_string()),
+                        error: None,
+                    });
+                    return Ok(());
+                }
+                chunk = tokio::time::timeout(LLM_ERROR_BODY_TIMEOUT, err_stream.next()) => {
+                    match chunk {
+                        Ok(Some(Ok(bytes))) => bytes,
+                        _ => break,
+                    }
+                }
+            };
+            let take = (LLM_ERROR_BODY_LIMIT - detail_bytes.len()).min(chunk.len());
+            detail_bytes.extend_from_slice(&chunk[..take]);
+        }
+        let detail = if detail_bytes.is_empty() {
+            "<无错误详情>".to_string()
+        } else {
+            String::from_utf8_lossy(&detail_bytes).into_owned()
+        };
         let err_text = format!("HTTP {}：{}", status.as_u16(), detail.trim());
         let _ = on_event(LlmStreamEvent {
             request_id: req.request_id.clone(),
@@ -661,7 +703,21 @@ where
                 });
                 return Ok(());
             }
-            next_chunk = stream.next() => {
+            next_chunk = tokio::time::timeout(LLM_CHUNK_IDLE_TIMEOUT, stream.next()) => {
+                let next_chunk = match next_chunk {
+                    Ok(item) => item,
+                    Err(_) => {
+                        let err_msg = "读取 SSE 流空闲超时（长时间未收到数据）".to_string();
+                        let _ = on_event(LlmStreamEvent {
+                            request_id: req.request_id.clone(),
+                            kind: LlmStreamEventKind::Error,
+                            delta: String::new(),
+                            finish_reason: None,
+                            error: Some(err_msg.clone()),
+                        });
+                        return Err(err_msg);
+                    }
+                };
                 match next_chunk {
                     Some(Ok(bytes)) => {
                         for frame in parser.push_bytes(&bytes) {
@@ -801,7 +857,9 @@ impl StreamingChatResponse {
         }
         let data: Value = serde_json::from_str(frame.data.trim())
             .map_err(|_| ChatStreamError::Failed("模型返回了无效的 SSE JSON".into()))?;
-        if frame.event.as_deref() == Some("error") || data.get("error").is_some() {
+        if frame.event.as_deref() == Some("error")
+            || data.get("error").is_some_and(|v| !v.is_null())
+        {
             return Err(ChatStreamError::Failed("模型返回了 SSE 错误".into()));
         }
         let delta = &data["choices"][0]["delta"];
@@ -809,12 +867,27 @@ impl StreamingChatResponse {
             self.content.push_str(text);
             on_delta(text);
         }
-        for call in delta["tool_calls"].as_array().into_iter().flatten() {
-            let index = call["index"]
-                .as_u64()
-                .and_then(|v| u32::try_from(v).ok())
-                .filter(|index| *index < 64)
-                .ok_or_else(|| ChatStreamError::Failed("模型返回了无效的工具调用索引".into()))?;
+        for (pos, call) in delta["tool_calls"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .enumerate()
+        {
+            let index = match call.get("index") {
+                Some(val) if !val.is_null() => val
+                    .as_u64()
+                    .and_then(|v| u32::try_from(v).ok())
+                    .filter(|index| *index < 64)
+                    .ok_or_else(|| {
+                        ChatStreamError::Failed("模型返回了无效的工具调用索引".into())
+                    })?,
+                _ => u32::try_from(pos)
+                    .ok()
+                    .filter(|index| *index < 64)
+                    .ok_or_else(|| {
+                        ChatStreamError::Failed("模型返回了无效的工具调用索引".into())
+                    })?,
+            };
             let pending = self.calls.entry(index).or_default();
             pending.kind = "function";
             pending.id.push_str(call["id"].as_str().unwrap_or_default());
@@ -845,7 +918,6 @@ pub(crate) async fn stream_agent_chat(
     let client = shared_http_client().map_err(ChatStreamError::Failed)?;
     let mut http = client
         .post(endpoint)
-        .timeout(Duration::from_secs(120))
         .header(ACCEPT, "text/event-stream")
         .json(&body);
     if !request.api_key.trim().is_empty() {
@@ -854,24 +926,33 @@ pub(crate) async fn stream_agent_chat(
     let response = tokio::select! {
         biased;
         _ = cancel.cancelled() => return Err(ChatStreamError::Cancelled),
-        response = http.send() => response.map_err(|e| {
-            let kind = if e.is_timeout() { "超时" } else if e.is_connect() { "连接失败" } else { "请求失败" };
-            ChatStreamError::Failed(format!("模型 HTTP {kind}"))
-        })?,
+        response = tokio::time::timeout(LLM_FIRST_RESPONSE_TIMEOUT, http.send()) => match response {
+            Ok(Ok(resp)) => resp,
+            Ok(Err(e)) => {
+                let kind = if e.is_timeout() { "超时" } else if e.is_connect() { "连接失败" } else { "请求失败" };
+                return Err(ChatStreamError::Failed(format!("模型 HTTP {kind}")));
+            }
+            Err(_) => return Err(ChatStreamError::Failed("模型 HTTP 响应超时".into())),
+        },
     };
     let status = response.status();
     let mut bytes = response.bytes_stream();
     if !status.is_success() {
         if has_tools && matches!(status.as_u16(), 400 | 404 | 422) {
             let mut detail = Vec::new();
-            while detail.len() < 16 * 1024 {
+            while detail.len() < LLM_ERROR_BODY_LIMIT {
                 let chunk = tokio::select! {
                     biased;
                     _ = cancel.cancelled() => return Err(ChatStreamError::Cancelled),
-                    chunk = bytes.next() => chunk,
+                    chunk = tokio::time::timeout(LLM_ERROR_BODY_TIMEOUT, bytes.next()) => {
+                        match chunk {
+                            Ok(item) => item,
+                            Err(_) => break,
+                        }
+                    }
                 };
                 let Some(Ok(chunk)) = chunk else { break };
-                let take = (16 * 1024 - detail.len()).min(chunk.len());
+                let take = (LLM_ERROR_BODY_LIMIT - detail.len()).min(chunk.len());
                 detail.extend_from_slice(&chunk[..take]);
             }
             if unsupported_tools(&String::from_utf8_lossy(&detail)) {
@@ -891,7 +972,10 @@ pub(crate) async fn stream_agent_chat(
         let chunk = tokio::select! {
             biased;
             _ = cancel.cancelled() => return Err(ChatStreamError::Cancelled),
-            chunk = bytes.next() => chunk,
+            chunk = tokio::time::timeout(LLM_CHUNK_IDLE_TIMEOUT, bytes.next()) => match chunk {
+                Ok(item) => item,
+                Err(_) => return Err(ChatStreamError::Failed("模型 SSE 流空闲超时".into())),
+            },
         };
         let Some(chunk) = chunk else {
             for frame in parser.flush() {
@@ -960,17 +1044,21 @@ pub async fn test_connection(
         extra_headers: vec![],
     };
 
+    let req_id = req.request_id.clone();
     let api_key = req.api_key.clone();
     let mut preview = String::new();
-    match stream_chat_completion(req, |ev| {
-        if ev.kind == LlmStreamEventKind::Delta {
-            preview.push_str(&ev.delta);
-        }
-        Ok(())
-    })
-    .await
-    {
-        Ok(()) => LlmConnectionTestResult {
+    let result = tokio::time::timeout(
+        LLM_TEST_CONNECTION_TIMEOUT,
+        stream_chat_completion(req, |ev| {
+            if ev.kind == LlmStreamEventKind::Delta {
+                preview.push_str(&ev.delta);
+            }
+            Ok(())
+        }),
+    )
+    .await;
+    match result {
+        Ok(Ok(())) => LlmConnectionTestResult {
             ok: true,
             elapsed_ms: started.elapsed().as_millis() as u64,
             preview: redact_key(preview.trim(), &api_key)
@@ -979,12 +1067,21 @@ pub async fn test_connection(
                 .collect(),
             error: None,
         },
-        Err(err) => LlmConnectionTestResult {
+        Ok(Err(err)) => LlmConnectionTestResult {
             ok: false,
             elapsed_ms: started.elapsed().as_millis() as u64,
             preview: String::new(),
             error: Some(err),
         },
+        Err(_) => {
+            cancel_request(&req_id);
+            LlmConnectionTestResult {
+                ok: false,
+                elapsed_ms: started.elapsed().as_millis() as u64,
+                preview: String::new(),
+                error: Some("连接测试超时（30 秒内未收到响应）".to_string()),
+            }
+        }
     }
 }
 

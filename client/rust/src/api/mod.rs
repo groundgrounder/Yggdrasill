@@ -790,8 +790,11 @@ pub async fn agent_run_turn(
     request: AgentRunRequest,
     sink: StreamSink<AgentStreamEvent>,
 ) -> Result<(), String> {
+    let run_id = request.run_id.clone();
     agent::run_turn(request, |event| {
-        let _ = sink.add(event);
+        if sink.add(event).is_err() {
+            let _ = agent::cancel_run(&run_id);
+        }
     })
     .await;
     Ok(())
