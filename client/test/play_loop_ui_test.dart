@@ -494,7 +494,7 @@ class _InMemoryPlayGateway with IdeGatewayStubMixin implements YggEngineGateway 
 
   @override
   Future<EngineInfo> getEngineInfo() async => EngineInfo(
-    engineVersion: '0.8.1',
+    engineVersion: '1.0.0',
     bundleSha256: '0' * 64,
     bundleBytes: BigInt.from(880000),
     quickjsReady: true,

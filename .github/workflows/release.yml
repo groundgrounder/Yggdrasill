@@ -1,0 +1,492 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to verify (dispatch from that tag to publish)
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Verify release versions
+        id: version
+        env:
+          DISPATCH_TAG: ${{ inputs.tag }}
+        run: |
+          node --input-type=module <<'NODE'
+          import {appendFileSync, readFileSync} from 'node:fs';
+          import assert from 'node:assert/strict';
+
+          const {version} = JSON.parse(readFileSync('package.json', 'utf8'));
+          const lock = JSON.parse(readFileSync('package-lock.json', 'utf8'));
+          const pubspec = readFileSync('client/pubspec.yaml', 'utf8');
+          const cargo = readFileSync('client/rust/Cargo.toml', 'utf8');
+          const cargoPackage = cargo.split(/^\[/m)[1];
+          const cargoVersion = cargoPackage?.match(/^version\s*=\s*"([^"]+)"\s*$/m)?.[1];
+          const clientVersion = pubspec.match(/^version:\s*(\S+)\s*$/m)?.[1];
+          assert.match(version, /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/);
+          assert.equal(lock.version, version, 'package-lock.json version');
+          assert.equal(lock.packages[''].version, version, 'package-lock.json root package version');
+          assert.match(clientVersion ?? '', /^\d+\.\d+\.\d+\+[1-9]\d*$/, 'Flutter version and build number');
+          assert.equal(clientVersion.split('+')[0], version, 'Flutter release version');
+          assert.equal(cargoVersion, version, 'Rust core release version');
+
+          const tag = `v${version}`;
+          if (process.env.GITHUB_REF_TYPE === 'tag') {
+            assert.equal(process.env.GITHUB_REF_NAME, tag, 'Checked-out tag must match release version');
+          }
+          if (process.env.DISPATCH_TAG) {
+            assert.equal(process.env.DISPATCH_TAG, tag, 'Dispatch input must match release version');
+          }
+          appendFileSync(process.env.GITHUB_OUTPUT, `version=${version}\ntag=${tag}\n`);
+          console.log(`Verified ${tag} (Flutter ${clientVersion})`);
+          NODE
+
+      - name: Verify JavaScript and SillyTavern adapter
+        run: |
+          npm ci
+          npm test
+          npm run check:docs
+          node cli/ygg.mjs check examples/三国演义/世界书
+          node cli/ygg.mjs format examples/三国演义/世界书 --check
+          npm run prepare:adapter
+          npm run smoke:adapter
+
+      - name: Verify offline assets and engine idempotence
+        run: |
+          node client/scripts/prepare-engine.mjs
+          node client/scripts/prepare-engine.mjs | tee "$RUNNER_TEMP/prepare-engine.log"
+          test "$(grep -c '(up-to-date)$' "$RUNNER_TEMP/prepare-engine.log")" -eq 5
+          node client/scripts/prepare-skills.mjs | tee "$RUNNER_TEMP/prepare-skills.log"
+          grep -Fq '(up-to-date, offline)' "$RUNNER_TEMP/prepare-skills.log"
+
+      - name: Set up Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache Rust build artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: client/rust -> target
+
+      - name: Verify Rust core
+        working-directory: client/rust
+        run: |
+          cargo tree --locked > /dev/null
+          if openssl_tree=$(cargo tree --locked -i openssl-sys 2>&1); then
+            echo "OpenSSL is present in the Rust dependency graph" >&2
+            printf '%s\n' "$openssl_tree" >&2
+            exit 1
+          fi
+          printf '%s\n' "$openssl_tree"
+          grep -Fq 'package ID specification `openssl-sys` did not match any packages' <<< "$openssl_tree"
+          cargo fmt --check
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo test --locked
+          cargo build --locked --lib
+          cargo build --locked --release
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.44.5'
+          cache: true
+
+      - name: Verify Flutter and Release FFI
+        working-directory: client
+        run: |
+          flutter pub get
+          flutter gen-l10n
+          flutter analyze
+          flutter test -r expanded
+          YGG_FFI_RELEASE=1 flutter test test/ffi_smoke_test.dart -r expanded
+
+      - name: Pack SillyTavern downloads
+        run: |
+          node cli/ygg.mjs pack examples/三国演义
+          mkdir -p dist
+          cp 'adapter/dist/三国演义·第一至三回.json' dist/sanguo-yanyi-ch01-03.json
+          cp presets/yggdrasill.json dist/yggdrasill.json
+          test -s dist/sanguo-yanyi-ch01-03.json
+          test -s dist/yggdrasill.json
+
+      - name: Upload SillyTavern downloads
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-sillytavern
+          path: |
+            dist/sanguo-yanyi-ch01-03.json
+            dist/yggdrasill.json
+          if-no-files-found: error
+
+  build-desktop:
+    name: Desktop Build (${{ matrix.label }})
+    needs: verify
+    runs-on: ${{ matrix.os }}
+    env:
+      VERSION: ${{ needs.verify.outputs.version }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: Linux x86_64
+            os: ubuntu-24.04
+            platform: linux
+            artifact_name: release-linux-x64
+            artifact_suffix: linux-x64.tar.gz
+          - label: macOS Apple Silicon
+            os: macos-15
+            platform: macos
+            artifact_name: release-macos-arm64
+            artifact_suffix: macos-arm64.dmg
+          - label: Windows x64
+            os: windows-2025
+            platform: windows
+            artifact_name: release-windows-x64
+            artifact_suffix: windows-x64.zip
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust build artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: client/rust -> target
+
+      - name: Install Linux Flutter desktop dependencies
+        if: matrix.platform == 'linux'
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            clang \
+            cmake \
+            ninja-build \
+            pkg-config \
+            libgtk-3-dev \
+            liblzma-dev
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.44.5'
+          cache: true
+
+      - name: Prepare engine bundle
+        shell: bash
+        run: |
+          npm ci
+          node client/scripts/prepare-engine.mjs
+          node client/scripts/prepare-skills.mjs
+
+      - name: Build Flutter desktop host (${{ matrix.platform }})
+        working-directory: client
+        shell: bash
+        run: |
+          flutter pub get
+          flutter gen-l10n
+          flutter build ${{ matrix.platform }} --release
+
+      - name: Package Linux tarball
+        if: matrix.platform == 'linux'
+        shell: bash
+        run: |
+          mkdir -p dist
+          tar -czf "dist/Yggdrasill-${VERSION}-linux-x64.tar.gz" -C client/build/linux/x64/release bundle
+
+      - name: Package Windows zip
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Compress-Archive -Path "client/build/windows/x64/runner/Release/*" -DestinationPath "dist/Yggdrasill-${env:VERSION}-windows-x64.zip" -Force
+
+      - name: Sign, strictly verify, and package macOS DMG
+        if: matrix.platform == 'macos'
+        shell: bash
+        env:
+          APPLE_CERTIFICATE_P12_BASE64: ${{ secrets.APPLE_CERTIFICATE_P12_BASE64 }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+        run: |
+          set -euo pipefail
+          APP_BUNDLE="client/build/macos/Build/Products/Release/Yggdrasill.app"
+          test -d "$APP_BUNDLE"
+
+          test "$(uname -m)" = arm64
+          KEYCHAIN_PATH=""
+          CERT_PATH=""
+          cleanup_keychain() {
+            if [ -n "$KEYCHAIN_PATH" ] && [ -f "$KEYCHAIN_PATH" ]; then
+              security delete-keychain "$KEYCHAIN_PATH" || true
+            fi
+            if [ -n "$CERT_PATH" ]; then
+              rm -f "$CERT_PATH"
+            fi
+          }
+          trap cleanup_keychain EXIT
+
+          if [ -n "${APPLE_CERTIFICATE_P12_BASE64:-}" ] && [ -n "${APPLE_SIGNING_IDENTITY:-}" ]; then
+            echo "Using Apple Developer ID signing identity"
+            KEYCHAIN_PATH="${RUNNER_TEMP}/ygg-signing.keychain-db"
+            CERT_PATH="${RUNNER_TEMP}/ygg-cert.p12"
+            printf '%s' "$APPLE_CERTIFICATE_P12_BASE64" | base64 --decode > "$CERT_PATH"
+            security create-keychain -p "temp-ygg-ci" "$KEYCHAIN_PATH"
+            security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+            security unlock-keychain -p "temp-ygg-ci" "$KEYCHAIN_PATH"
+            security import "$CERT_PATH" -P "${APPLE_CERTIFICATE_PASSWORD:-}" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+            security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "temp-ygg-ci" "$KEYCHAIN_PATH"
+            security list-keychains -d user -s "$KEYCHAIN_PATH"
+            codesign --force --deep --options runtime --timestamp --entitlements client/macos/Runner/Release.entitlements --sign "$APPLE_SIGNING_IDENTITY" "$APP_BUNDLE"
+          else
+            echo "No Developer ID secrets configured; applying package-level ad-hoc signature"
+            codesign --force --deep --entitlements client/macos/Runner/Release.entitlements --sign - "$APP_BUNDLE"
+          fi
+
+          codesign --verify --deep --strict --verbose=2 "$APP_BUNDLE"
+          ENTITLEMENTS_PATH="${RUNNER_TEMP}/ygg-release-entitlements.plist"
+          codesign -d --entitlements - --xml "$APP_BUNDLE" > "$ENTITLEMENTS_PATH"
+          plutil -lint "$ENTITLEMENTS_PATH"
+          SANDBOX=$(/usr/libexec/PlistBuddy -c 'Print :com.apple.security.app-sandbox' "$ENTITLEMENTS_PATH")
+          test "$SANDBOX" = false
+
+          mkdir -p dist
+          STAGE_DIR="${RUNNER_TEMP}/ygg-dmg-stage"
+          rm -rf "$STAGE_DIR"
+          mkdir -p "$STAGE_DIR"
+          cp -R "$APP_BUNDLE" "$STAGE_DIR/Yggdrasill.app"
+          ln -s /Applications "$STAGE_DIR/Applications"
+          hdiutil create -volname "Yggdrasill" -srcfolder "$STAGE_DIR" -ov -format UDZO "dist/Yggdrasill-${VERSION}-macos-arm64.dmg"
+
+      - name: Upload Desktop release artifact (${{ matrix.label }})
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact_name }}
+          path: dist/Yggdrasill-${{ env.VERSION }}-${{ matrix.artifact_suffix }}
+          if-no-files-found: error
+
+  build-android:
+    name: Android APK Build (arm64-v8a + x86_64)
+    needs: verify
+    runs-on: ubuntu-24.04
+    env:
+      VERSION: ${{ needs.verify.outputs.version }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Setup Rust toolchain with Android targets
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android, x86_64-linux-android
+
+      - name: Cache Rust build artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: client/rust -> target
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.44.5'
+          cache: true
+
+      - name: Install libclang for Android QuickJS bindgen
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libclang-dev
+
+      - name: Prepare engine bundle
+        shell: bash
+        run: |
+          npm ci
+          node client/scripts/prepare-engine.mjs
+          node client/scripts/prepare-skills.mjs
+
+      - name: Build Android release APK (arm64-v8a + x86_64)
+        working-directory: client
+        shell: bash
+        run: |
+          flutter pub get
+          flutter gen-l10n
+          flutter build apk --release --target-platform android-arm64,android-x64
+
+      - name: Verify embedded Rust libraries and bundled world
+        working-directory: client
+        run: |
+          APK=build/app/outputs/flutter-apk/app-release.apk
+          test -s "$APK"
+          unzip -Z1 "$APK" | tee "$RUNNER_TEMP/apk-contents.txt"
+          grep -Fx 'lib/arm64-v8a/libygg_rust_core.so' "$RUNNER_TEMP/apk-contents.txt"
+          grep -Fx 'lib/x86_64/libygg_rust_core.so' "$RUNNER_TEMP/apk-contents.txt"
+          grep -Fx 'assets/flutter_assets/assets/bundled/sanguo.generated.zip' "$RUNNER_TEMP/apk-contents.txt"
+
+      - name: Verify zero portable-pty dependencies for both Android targets
+        working-directory: client/rust
+        run: |
+          for target in aarch64-linux-android x86_64-linux-android; do
+            echo "Checking $target"
+            cargo tree --locked --target "$target" > "$RUNNER_TEMP/android-tree.txt"
+            if grep -F 'portable-pty' "$RUNNER_TEMP/android-tree.txt"; then
+              echo "portable-pty is present in the Android dependency graph" >&2
+              exit 1
+            fi
+          done
+
+      - name: Stage Android APK
+        run: |
+          mkdir -p dist
+          cp client/build/app/outputs/flutter-apk/app-release.apk "dist/Yggdrasill-${VERSION}-android.apk"
+
+      - name: Upload Android APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-android
+          path: dist/Yggdrasill-${{ env.VERSION }}-android.apk
+          if-no-files-found: error
+
+  publish-release:
+    needs: [verify, build-desktop, build-android]
+    if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.verify.outputs.version }}
+      RELEASE_TAG: ${{ needs.verify.outputs.tag }}
+    steps:
+      - name: Checkout release notes
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Download all six release assets
+        uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          path: dist
+          merge-multiple: true
+
+      - name: Create and verify SHA256SUMS.txt
+        working-directory: dist
+        run: |
+          files=(
+            "Yggdrasill-${VERSION}-macos-arm64.dmg"
+            "Yggdrasill-${VERSION}-windows-x64.zip"
+            "Yggdrasill-${VERSION}-linux-x64.tar.gz"
+            "Yggdrasill-${VERSION}-android.apk"
+            sanguo-yanyi-ch01-03.json
+            yggdrasill.json
+          )
+          for file in "${files[@]}"; do
+            test -s "$file"
+          done
+          sha256sum "${files[@]}" > SHA256SUMS.txt
+          sha256sum --check --strict SHA256SUMS.txt
+
+      - name: Extract release notes from CHANGELOG.md
+        run: |
+          awk -v version="$VERSION" '
+            /^## / {
+              if (in_section) exit
+              in_section = ($2 == "[" version "]")
+            }
+            in_section { print }
+          ' CHANGELOG.md > "$RUNNER_TEMP/release-notes.md"
+          test -s "$RUNNER_TEMP/release-notes.md"
+          head -n 1 "$RUNNER_TEMP/release-notes.md" | grep -F "## [$VERSION] - "
+
+      - name: Summarize release assets
+        run: |
+          {
+            printf '## %s\n\n' "$RELEASE_TAG"
+            if [[ "$GITHUB_REF_TYPE" != tag ]]; then
+              printf 'Dry run from a branch. The GitHub Release is not updated.\n\n'
+            fi
+            printf '```text\n'
+            cat dist/SHA256SUMS.txt
+            printf '```\n\n'
+            cat "$RUNNER_TEMP/release-notes.md"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload verified checksums
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-checksums
+          path: dist/SHA256SUMS.txt
+          if-no-files-found: error
+
+      - name: Publish GitHub Release
+        if: github.ref_type == 'tag'
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          files=()
+          while read -r _ file; do
+            files+=("$file")
+          done < SHA256SUMS.txt
+          test "${#files[@]}" -eq 6
+          files+=(SHA256SUMS.txt)
+          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --clobber "${files[@]}"
+            gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft=false --notes-file "$RUNNER_TEMP/release-notes.md"
+          else
+            gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$RELEASE_TAG" --notes-file "$RUNNER_TEMP/release-notes.md" "${files[@]}"
+          fi

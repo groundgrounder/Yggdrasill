@@ -2,6 +2,38 @@
 
 本文件记录 Yggdrasill（世界树）各版本的公开变更。
 
+## [1.0.0] - 2026-12-10
+
+### 新增
+
+- Yggdrasill 提供 macOS, Linux, Windows, Android 和 iOS 原生客户端，采用暖纸亮色和深炭暗色两套无边框平面书页主题。桌面端使用一体式顶栏和单层底部面板，可像 VS Code 一样拆分窗格、拖动标签，并打开事件树、关系图、角色档案、分支推演和上下文预览 5 个世界视图。
+- 共享引擎、`ygg novel`、客户端和官方技能均支持写作，扮演在这四层保有对应入口。作品按标准 `小说/` 格式保存书稿，可导出 Markdown, TXT 或 EPUB 3。从章节可进入扮演，也可把扮演经历改编成章。在扮演开局中，选择开局方案后可扮演现有角色或新建角色。
+- 内置 AI 助手离线随包提供 `yggdrasill-skills v0.2.1` 的全部 15 项技能。助手优先使用模型原生工具调用，并在需要时改用结构化文本调用。每轮改动可逐项查看，也可恢复整轮改动前的文件。
+- WebDAV 同步对设置和 API Key 强制使用端到端加密，对作品内容可单独开启加密。应用通过 PBKDF2 派生密钥，并使用 AES-256-GCM 加密。应用内作品按改动增量双向同步，遇到冲突时保留副本。桌面本地目录可上传 ZIP 快照备份，也可转为同步作品。云端快照可恢复为新作品。
+- 初次打开客户端时，三步引导依次介绍工作台、配置模型和开始创作。可跳过模型配置，也可打开内置示例熟悉界面。
+- Linux 客户端可通过 Nix Flake 在 NixOS 的纯沙箱中构建，并用 `nix run github:groundgrounder/Yggdrasill` 启动，或用 `nix profile add github:groundgrounder/Yggdrasill` 安装。
+
+### 变更
+
+- Yggdrasill 以「创造故事，创造世界」为定位，在同一 AI 工作台内提供写作和扮演。SillyTavern 适配保留为可选扩展。64 个程序文件的指纹保持 `e429981c0e152c4f07d66e99260f04bc05d73161baa85e028deea40271414b5a`，延续对 `v0.1.1` 至 `v0.8.1` 历史存档的 100% 向后兼容。重新打包时，可用 `ygg pack --compatible` 加入旧卡的程序指纹。
+- 模型设置提供常用服务商下拉预设，修改后自动保存。扮演和 AI 助手的输入区可切换模型和思考档位。
+- 应用内相同语义的操作统一使用同一图标。macOS, Linux, Windows 和 Android 的系统启动图标采用 `M2-C` 书页设计。
+
+### 版本迁移
+
+- 0.x 的 Tauri Studio（`app/`）、`studio-ui/`、`ygg view`（`view/`）和原 GitHub Pages 网页版退役。历史源码和安装包可在 `v0.8.x` 标签及对应的 Releases 中查阅，后续创作可在新客户端中打开现有作品。
+- 原主仓 `skills/` 已迁至 [groundgrounder/yggdrasill-skills](https://github.com/groundgrounder/yggdrasill-skills)。外部 Agent 可通过 `npx skills add groundgrounder/yggdrasill-skills` 安装官方技能。
+
+### 发布产物
+
+- `Yggdrasill-1.0.0-macos-arm64.dmg`
+- `Yggdrasill-1.0.0-windows-x64.zip`
+- `Yggdrasill-1.0.0-linux-x64.tar.gz`
+- `Yggdrasill-1.0.0-android.apk`
+- `sanguo-yanyi-ch01-03.json`
+- `yggdrasill.json`
+- `SHA256SUMS.txt`
+
 ## [0.8.1] - 2026-12-05
 
 `v0.8.1` 为 `v0.8.0` 卡内自进化（合流导出）实机补丁版本，修复在真实 SillyTavern 宿主中暴露的 3 项导出与校验缺陷，并优化模式 A 默认续章概览生成；不改动世界书与本局存档 Schema，历史存档保持 100% 向后兼容重放。

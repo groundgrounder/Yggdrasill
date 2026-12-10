@@ -2,7 +2,7 @@
 
 **创造故事，创造世界。**
 
-Yggdrasill 是基于开放纯文本世界书的 AI 写作与游玩工作台，把时间线、地点层级、人物阶段与事件因果交给确定性引擎管理，让 AI 在同一套世界里自由写作与游玩而不前后矛盾。工作台支持 macOS, Linux, Windows, Android, iOS 客户端与命令行使用，采用 `AGPL-3.0-only` 开源许可。
+Yggdrasill 是基于开放纯文本世界书的 AI 写作与扮演工作台。时间线、地点层级、人物阶段与事件因果为 AI 提供当前场景的设定，便于在同一世界中续写书稿、展开扮演。工作台支持 macOS, Linux, Windows, Android 和 iOS，也可通过命令行使用，采用 `AGPL-3.0-only` 开源许可。
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/workbench-dark.png">
@@ -10,22 +10,35 @@ Yggdrasill 是基于开放纯文本世界书的 AI 写作与游玩工作台，�
   <img alt="Yggdrasill 桌面端实机界面（公版示例《三国演义·第一至三回》）" src="docs/assets/workbench-light.png">
 </picture>
 
-公版示例《三国演义·第一至三回》桌面端实机界面：左侧展示游玩当前状态与存档，右侧为写作与游玩双分屏（[亮色界面](docs/assets/workbench-light.png)、[暗色界面](docs/assets/workbench-dark.png)）。
+桌面端以双分屏打开公版示例《三国演义·第一至三回》的写作与扮演页，侧栏显示当前扮演状态和存档。[亮色界面](docs/assets/workbench-light.png) · [暗色界面](docs/assets/workbench-dark.png)
 
 仓库内置公版示例《三国演义·第一至三回》（[`examples/三国演义/`](examples/三国演义/)），包含 744 个世界书文件、约 15.7 万字符。在开局方案 `榜前长叹`、地点 `涿县`、在场角色 `刘备` 与 `张飞` 条件下运行上下文抽取，单轮仅送入约 9,344 字符（约占全库 6%），按需加载当前时空与在场人物信息。
 
 ## 核心能力
 
-- **写作**：按章节与分支故事线推进长篇正文，依据当前时间与角色视角过滤未发生剧情，运行防吃书检查排查设定冲突。章末可将新角色、新条目与新事件同步回世界书，也可从任意章节直接进入游玩，或导出 Markdown, TXT, EPUB 3 文件。
-- **游玩**：支持从零设定开玩，或挂载既有世界书与角色卡开局。引擎自动追踪角色位置与事件推进，支持随时撤销改动与多存档切换；一局结束后，可将整局经历改编成章节，或导出为新的标准世界书。
+- **写作**：按章节与分支故事线推进长篇正文，依据当前时间与角色视角过滤未发生剧情，运行防吃书检查排查设定冲突。章末可将新角色、新条目与新事件同步回世界书，也可从任意章节直接进入扮演，或导出 Markdown, TXT, EPUB 3 文件。
+- **扮演**：可从零建立世界，也可使用既有世界书或角色卡。在「扮演开局」中选择方案，再选择现有角色或新建角色。引擎记录角色位置与事件进展，支持撤销改动和切换存档。一局结束后，可将经历改编成章，或导出为标准世界书。
 - **世界书**：角色档案、地点层级、事件因果与多条故事线全部保存为开放纯文本文件。角色档案随事件推进切换阶段，改写上游节点后冲突下游自动截断；单轮上下文按当前时空与在场人物动态抽取，长度与世界总规模解耦。
-- **SillyTavern 导出**：可选扩展模块，按需将世界书离线打包为增强角色卡，或将成品卡还原为本地作品。在 SillyTavern 中游玩时，可选导入仓库附带的「可选开箱预设」[`presets/yggdrasill.json`](presets/yggdrasill.json)，详见[预设说明](presets/README.md)与[第六章「酒馆适配」](docs/06-酒馆适配.md)。
+- **云端同步**：在设置中连接 WebDAV 后，可加密同步应用内作品、设置和 API Key。作品按改动双向同步，有冲突时保留副本。桌面端的本地目录可上传 ZIP 快照，或转为同步作品。云端备份可恢复为新作品。
+- **SillyTavern 导出**：可选扩展模块，按需将世界书离线打包为增强角色卡，或将成品卡还原为本地作品。对话补全预设可从仓库导入，旧版文档称「可选开箱预设」。[`presets/yggdrasill.json`](presets/yggdrasill.json) · [预设说明](presets/README.md) · [第六章「酒馆适配」](docs/06-酒馆适配.md)
 
 ## 快速上手
 
 ### 客户端
 
-面向桌面端与移动端创作者。打开应用并在设置中填写模型接口后，即可在同一工作台内写作、游玩、浏览 5 大世界视图（`事件树`、`关系图`、`角色档案`、`分支推演`、`上下文预览`），并离线调用内置 AI 助手与全部 15 项官方技能。本地构建与运行步骤见 [`client/README.md`](client/README.md)。
+桌面端和 Android 安装包可在项目 Releases 获取。本地构建步骤见客户端文档。[客户端文档](client/README.md) · [Releases](https://github.com/groundgrounder/Yggdrasill/releases)
+
+初次打开时，三步引导会介绍工作台、协助配置模型，并提供内置示例。可在引导或设置中选择常用服务商预设并填入 API Key，也可稍后配置。工作台提供事件树、关系图、角色档案、分支推演和上下文预览。配置模型后可使用内置 AI 助手，其 15 项官方技能随应用离线提供。
+
+Linux 用户可通过 Nix Flake 启动或安装桌面客户端。
+
+```bash
+# 启动桌面客户端
+nix run github:groundgrounder/Yggdrasill
+
+# 安装桌面客户端
+nix profile add github:groundgrounder/Yggdrasill
+```
 
 ### 命令行
 
@@ -35,8 +48,8 @@ Yggdrasill 是基于开放纯文本世界书的 AI 写作与游玩工作台，�
 # 全局安装命令行工具
 npm install -g github:groundgrounder/Yggdrasill
 
-# Nix 用户安装方式
-nix profile add github:groundgrounder/Yggdrasill
+# 使用 Nix 安装命令行工具
+nix profile add github:groundgrounder/Yggdrasill#ygg
 
 # 为 AI Agent 安装全套官方技能
 npx skills add groundgrounder/yggdrasill-skills
@@ -45,7 +58,7 @@ npx skills add groundgrounder/yggdrasill-skills
 常用入口如下：
 
 - **写作**：使用 `ygg novel` 管理卷章、分支故事线、防吃书检查、设定同步与导出，详见「[写作目录参考](docs/参考/小说.md)」与 [`ygg novel` 命令参考](docs/参考/命令.md#novel)。
-- **游玩**：使用 `ygg play` 从零开局或载入世界书与角色卡，支持多存档、撤销改动与导出世界书，详见 [`ygg play` 命令参考](docs/参考/命令.md#play)。
+- **扮演**：使用 `ygg play` 从零开局或载入世界书与角色卡，支持多存档、撤销改动与导出世界书，详见 [`ygg play` 命令参考](docs/参考/命令.md#play)。
 - **构筑**：使用 `ygg check`, `ygg if`, `ygg context` 校验世界书、推演分支影响并核对单轮抽取预算，详见[作者指南](docs/作者指南.md)。
 - **打包**：使用 `ygg pack` 与 `ygg unpack` 导出或还原 SillyTavern 增强角色卡，详见[第六章「酒馆适配」](docs/06-酒馆适配.md)。
 
@@ -67,7 +80,7 @@ npx skills add groundgrounder/yggdrasill-skills
 
 ```text
 Yggdrasill/
-├── core/              # 确定性核心引擎（协议、条件求值、路由、分支推演、游玩与写作）
+├── core/              # 确定性核心引擎（协议、条件求值、路由、分支推演、扮演与写作）
 ├── checker/           # 静态检查与抽样检查器
 ├── cli/               # ygg 命令行工具与子命令模块
 ├── client/            # 全平台原生客户端（桌面端与移动端工作台）

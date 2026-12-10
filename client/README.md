@@ -1,23 +1,40 @@
 # Yggdrasill Client (`client/`)
 
-Yggdrasill 全平台客户端工程，采用 Flutter 与 Rust（`flutter_rust_bridge`, `rquickjs`, `rustls`）构建，面向 macOS, Linux, Windows 桌面端与 Android, iOS 移动端提供统一的写作与游玩工作台。界面与交互细则见 [`DESIGN.md`](DESIGN.md)。
+Yggdrasill 全平台客户端工程，采用 Flutter 与 Rust（`flutter_rust_bridge`, `rquickjs`, `rustls`）构建，面向 macOS, Linux, Windows 桌面端与 Android, iOS 移动端提供统一的写作与扮演工作台。界面与交互细则见 [`DESIGN.md`](DESIGN.md)。
 
 ## 核心架构
 
 - **内嵌纯 JS 内核**：构建期由 `node client/scripts/prepare-engine.mjs` 复用根仓锁定的 `esbuild@0.28.2` 打包 `core/pure.mjs`，产出 `client/rust/assets/ygg_pure.generated.js`、`ygg_defaults.generated.json`、`ygg_card_shell.generated.json.gz` 与示例包 `sanguo.generated.zip`，不改写既有纯 JS 内核，保持 64 文件酒馆程序指纹不变。
 - **内置官方技能包**：构建期由 `node client/scripts/prepare-skills.mjs` 按 `client/skills-lock.json` 锁定 [`groundgrounder/yggdrasill-skills`](https://github.com/groundgrounder/yggdrasill-skills) 的 `v0.2.1`（15 项技能、33 个文件），确定性打包至 `client/rust/assets/ygg_skills.generated.json.gz`，支持完全离线校验与客户端内置 Agent 按需加载。
 - **Rust 原生运行时（`client/rust/`）**：
-  - `src/engine/`：在专用 QuickJS 工作线程中加载并执行纯 JS 内核，提供世界书校验、路由、游玩与写作引擎能力。
+  - `src/engine/`：在专用 QuickJS 工作线程中加载并执行纯 JS 内核，提供世界书校验、路由、扮演与写作引擎能力。
   - `src/llm/`：无 OpenSSL 依赖的纯 `rustls` OpenAI-compatible SSE 客户端，支持请求取消、`/models` 模型列表拉取、思考档位（`reasoning_effort`）及 `text`, `json_schema`, `prompt_json` 应答格式切换。
   - `src/agent/`：内置双轨 Tool-Calling AI 助手（原生 Function Calling 与文本结构化调用自动回退），支持渐进加载内置技能、轻量后台模型子调用、项目文件读写、轮次改动统计与撤销。
   - `src/api/`：`flutter_rust_bridge` v2 桥接层。
 - **Flutter 工作台界面（`client/lib/`）**：
-  - **桌面多窗格工作台**：macOS 一体透明顶栏与居中红绿灯、自由递归多窗格标签组、左侧 5 项常驻面板（`写作`、`游玩`、`世界`、`文件`、`工具`）、5 大可视化视图（`事件树`、`关系图`、`角色档案`、`分支推演`、`上下文预览`）与右侧内置 AI 助手栏。
-  - **移动端双态界面**：按操作系统分流进入「我的作品」书架、写作与游玩双态工作区以及全屏 AI 助手。
+  - **桌面多窗格工作台**：macOS 一体透明顶栏与居中红绿灯、自由递归多窗格标签组、左侧 5 项常驻面板（`写作`、`扮演`、`世界`、`文件`、`工具`）、5 大可视化视图（`事件树`、`关系图`、`角色档案`、`分支推演`、`上下文预览`）与右侧内置 AI 助手栏。
+  - **移动端双态界面**：按操作系统分流进入「我的作品」书架、写作与扮演双态工作区以及全屏 AI 助手。
   - **主题视觉**：暖纸亮色（Paper Light）与深炭暗色（Charcoal Dark）无边框平面书页主题。
-  - **自动保存设置**：设置页边改边自动保存，支持单行模型下拉刷新与思考档位切换。
+  - **模型设置**：常用服务商可从下拉列表选择。设置页边改边保存，并支持刷新模型列表和切换思考档位。
+  - **扮演开局**：选择开局方案后可选择世界书中的角色，或填写新角色身份。确认后应用创建存档并打开扮演界面。
+  - **首次引导**：首次打开客户端时，三步引导依次介绍工作台、配置模型和开始创作，最后可打开示例作品或进入工作台。
   - **文案治理门禁**：`lib/l10n/copy-glossary.json` 与 `test/copy_governance_test.dart` 守卫术语、标点、单点标题与 `YggIcons` 线性图标覆盖。
 - **四端应用图标**：`node client/scripts/generate-app-icons.mjs` 以确定性数学矢量生成 `M2-C`「纯平暖纸·书页生树」13 份系统启动图标（macOS 7 档 PNG，Windows 多分辨率 `.ico`，Android 5 档 `mipmap`）。
+
+## 云端同步
+
+在设置的「云端同步」中填写 WebDAV 地址、凭据与同步口令，再测试连接。设置和 API Key 始终以 PBKDF2 派生密钥和 AES-256-GCM 加密。开启「加密作品内容」后，应用内作品文件也会加密。各设备使用同一个同步口令。
+
+应用内作品按文件改动双向同步，遇到冲突时会保留副本。桌面本地目录可通过「备份到云端」上传可直接打开的 ZIP 快照，也可通过「转为同步作品」复制成独立的应用内作品。云端备份可从「云端备份」列表恢复为新作品。
+
+## Linux 客户端
+
+开启 Nix Flake 支持后，Linux 用户可直接运行或安装桌面客户端。
+
+```sh
+nix run github:groundgrounder/Yggdrasill
+nix profile add github:groundgrounder/Yggdrasill
+```
 
 ## 构建资产准备
 

@@ -28,7 +28,7 @@ class _FakeBootstrapGateway with IdeGatewayStubMixin implements YggEngineGateway
       throw StateError('模拟 QuickJS 初始化失败');
     }
     return EngineInfo(
-      engineVersion: '0.8.1',
+      engineVersion: '1.0.0',
       bundleSha256:
           'a3f2ee79c146d208d1faaa2730156ffea5b7d781cfa2a01e91aa480e2e89dd51',
       bundleBytes: BigInt.from(781210),
@@ -535,7 +535,7 @@ void main() {
       expect(find.text('Yggdrasill'), findsOneWidget);
       expect(find.text('引擎状态'), findsOneWidget);
       expect(find.text('QuickJS 已就绪'), findsOneWidget);
-      expect(find.text('v0.8.1'), findsOneWidget);
+      expect(find.text('v1.0.0'), findsOneWidget);
       expect(find.text('尚未运行自检'), findsOneWidget);
 
       await tester.tap(find.byKey(const Key('run-self-check-button')));
