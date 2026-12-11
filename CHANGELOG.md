@@ -2,6 +2,34 @@
 
 本文件记录 Yggdrasill（世界树）各版本的公开变更。
 
+## [1.0.1] - 2026-12-11
+
+### 新增
+
+- Linux x86_64 桌面端随 `.tar.gz` 压缩包发布官方 `.deb` 和 `.rpm` 安装包。安装包将客户端装入 `/opt/yggdrasill/`，提供 `/usr/bin/yggdrasill` 启动脚本、桌面快捷方式和多尺寸图标。Linux 发布包在 `ubuntu-22.04`（glibc 2.35）上构建，兼容 Ubuntu 22.04 及以上版本、Debian 12 及以上版本和 RHEL 9 及以上版本，也支持 Fedora 和 openSUSE。
+
+### 修复
+
+- 在 Android 和 iOS 上进入作品后，扮演页与写作页的顶栏统一为左侧返回、居中的「扮演 | 写作」切换胶囊和右侧精简操作入口。下方对称的第二层提供紧凑的上下文信息和快捷操作，让窄屏上的模式切换与功能按钮各有空间。
+
+### 变更
+
+- 统一规范正文和对外文档中的术语，更新 Linux 桌面工作台的亮色及暗色实机截图。
+- 酒馆适配仍使用原有的 64 个程序文件，指纹为 `17af913a480d75ecccb7d0079c64878a8dcc770f51ba629ed4c525a3879a15a5`，继续兼容 `v0.1.1` 至 `v1.0.0` 的全部历史存档。
+
+### 发布产物
+
+- `Yggdrasill-1.0.1-macos-arm64.dmg`
+- `Yggdrasill-1.0.1-windows-x64.zip`
+- `Yggdrasill-1.0.1-windows-x64-setup.exe`
+- `Yggdrasill-1.0.1-linux-x64.tar.gz`
+- `Yggdrasill-1.0.1-linux-x64.deb`
+- `Yggdrasill-1.0.1-linux-x64.rpm`
+- `Yggdrasill-1.0.1-android.apk`
+- `sanguo-yanyi-ch01-03.json`
+- `yggdrasill.json`
+- `SHA256SUMS.txt`
+
 ## [1.0.0] - 2026-12-11
 
 ### 新增

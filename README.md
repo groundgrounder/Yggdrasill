@@ -26,7 +26,7 @@ Yggdrasill 是基于开放纯文本世界书的 AI 写作与扮演工作台。�
 
 ### 客户端
 
-桌面端与 Android 安装包可在项目 Releases 下载：Windows 提供标准安装程序（`*-setup.exe`）与便携压缩包（`*.zip`，均内置运行库），macOS 提供 Apple Silicon（`arm64`）`.dmg`，Linux 提供 `.tar.gz`，Android 提供 `.apk`；iOS 客户端及本地源码构建步骤见客户端文档。[客户端文档](client/README.md) · [Releases](https://github.com/groundgrounder/Yggdrasill/releases)
+桌面端与 Android 安装包可在项目 Releases 下载。Windows 提供标准安装程序（`*-setup.exe`）与便携压缩包（`*.zip`，均内置运行库），macOS 提供 Apple Silicon（`arm64`）`.dmg`，Linux 提供 `.deb`、`.rpm` 和 `.tar.gz`，Android 提供 `.apk`。iOS 客户端及本地源码构建步骤见客户端文档。[客户端文档](client/README.md) · [Releases](https://github.com/groundgrounder/Yggdrasill/releases)
 
 macOS 安装包当前采用本地临时签名（ad-hoc）；首次打开如遇系统提示，可在「系统设置 → 隐私与安全性」点击「仍要打开」，或在终端执行 `xattr -dr com.apple.quarantine /Applications/Yggdrasill.app`。
 

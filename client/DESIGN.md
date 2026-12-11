@@ -139,6 +139,7 @@
 
 - 平台分流严格按操作系统（`isDesktopPlatform`）判定：Android 与 iOS 进入「我的作品（`LibraryPage`）→ 扮演 / 写作双态（`WorldWorkspacePage`）」，不暴露桌面多窗格、左侧导航轨与终端；
 - 移动端 `LibraryPage` 顶栏仅展示标题 `我的作品` 与主题/设置图标（无应用图标、无双写副标题）；顶部操作区去掉抒情副标题，保留 `新建作品`（单表单不展示目录选项）与 `导入` 两个按钮；书卡封面移除与底部重复的来源标签，0 轮作品隐藏轮次徽标；全部图标统一采用 `YggIcons`；
+- 移动端进入作品后，`PlayPage` 与 `NovelPage` 使用双层顶栏（方案 A）。第一层左侧返回，居中放置「扮演 | 写作」切换胶囊，右侧最多放置 2 枚按钮。第二层为左右对称的上下文信息和快捷条，最小高度为 40 px。
 - 移动端 `PlayPage` 与 `NovelPage` 顶栏均提供统一 `AI 助手` 图标按钮，点击呼出全屏 `AgentMobileAssistantPage`（含内置技能只读目录、历史改动与撤销卡片），不暴露桌面终端或 YAML 源码编辑器。
 
 ---
@@ -174,4 +175,5 @@
 
 ## 12. Linux 分发
 
+- 官方 Releases 提供 x86_64 的 `.deb`、`.rpm` 安装包和 `.tar.gz` 压缩包。`.deb` 和 `.rpm` 共用安装布局，客户端位于 `/opt/yggdrasill/`，通过 `/usr/bin/yggdrasill` 或桌面快捷方式启动。
 - Nix Flake 默认入口为 Linux 桌面工作台，提供与发布安装包一致的写作和扮演入口。可执行 `nix run github:groundgrounder/Yggdrasill` 启动，或执行 `nix profile add github:groundgrounder/Yggdrasill` 安装。

@@ -38,6 +38,8 @@ nix profile add github:groundgrounder/Yggdrasill
 
 ## 打包分发
 
+- **Linux 安装包**
+  发布工作流在 `ubuntu-22.04`（glibc 2.35）上运行 `client/linux/packaging/package-linux.sh`，生成 `.deb`、`.rpm` 和 `.tar.gz`。前两种安装包将客户端装入 `/opt/yggdrasill/`，并提供 `/usr/bin/yggdrasill` 启动脚本、桌面入口和多尺寸图标。
 - **Windows 安装程序**：Inno Setup 6 脚本位于 `client/windows/installer/yggdrasill.iss`，发版工作流同时产出标准安装程序（`*-windows-x64-setup.exe`）与便携压缩包（`*-windows-x64.zip`），均内置 MSVC CRT 运行库（`vcruntime140.dll`, `vcruntime140_1.dll`, `msvcp140.dll`）。
 - **Android 正式签名**：`client/android/app/build.gradle.kts` 读取 `ANDROID_KEYSTORE_PATH`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` 环境变量执行 Release 签名，并支持 `ANDROID_REQUIRE_RELEASE_SIGNING=true` 强制缺参报错；`AndroidManifest.xml` 已设 `android:allowBackup="false"`。
 - **macOS 桌面包**：`client/lib/main.dart` 在桌面端启用 `FilePicker.skipEntitlementsChecks()` 以适配无沙箱分发；无 Developer ID 凭据时采用包级 ad-hoc 签名并校验 `Release.entitlements`。

@@ -1,8 +1,8 @@
 # Licensed under GNU AGPL-3.0-only (see repository root LICENSE & NOTICE).
 name: yggdrasill_client
-description: "Yggdrasill v1.0.0 全平台 Flutter + Rust (QuickJS) 客户端"
+description: "Yggdrasill 全平台 Flutter + Rust (QuickJS) 客户端"
 publish_to: 'none'
-version: 1.0.0+1
+version: 1.0.1+2
 
 environment:
   sdk: ^3.12.2

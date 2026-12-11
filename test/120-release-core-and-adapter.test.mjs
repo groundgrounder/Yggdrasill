@@ -512,7 +512,8 @@ test('100C 打包卡显式兼容 v0.8.1，历史逐楼重放通过，解包预�
   assert.equal(path.relative(path.join(repo, 'adapter/dist'), packed.cardFile), '雾港- 灯塔-.json');
   const inspected = await inspectCard(packed.cardFile);
   assert.equal(inspected.manifest.程序文件.length, 64);
-  assert.equal(inspected.manifest.程序版本, '1.0.0');
+  const {version} = JSON.parse(await fs.readFile(path.join(repo, 'package.json'), 'utf8'));
+  assert.equal(inspected.manifest.程序版本, version);
   assert.deepEqual(inspected.manifest.兼容程序, [legacyFingerprint]);
   const protocol = createProtocol(await compileNovelWorldbook(await readNodeFiles(fixtureProject)));
   const seed = protocol.seal(inspected.bundle.opening);
