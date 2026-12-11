@@ -451,6 +451,7 @@ jobs:
           trap 'rm -f -- "$ANDROID_KEYSTORE_PATH"' EXIT
           (umask 077; printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '\r\n\t ' | base64 --decode > "$ANDROID_KEYSTORE_PATH")
           unset ANDROID_KEYSTORE_BASE64
+          keytool -list -v -keystore "$ANDROID_KEYSTORE_PATH" -storepass:env ANDROID_KEYSTORE_PASSWORD -alias "$ANDROID_KEY_ALIAS" | grep -E '^[[:space:]]*SHA256:'
           flutter pub get
           flutter gen-l10n
           flutter build apk --release --target-platform android-arm64,android-x64
@@ -466,12 +467,31 @@ jobs:
             exit 1
           fi
 
-          cert_report="$("$apksigner" verify --print-certs build/app/outputs/flutter-apk/app-release.apk)"
-          digest="$(sed -nE 's/^Signer #[0-9]+ certificate SHA-256 digest: ([[:xdigit:]:]+)$/\1/p' <<< "$cert_report")"
+          cert_report="$("$apksigner" verify --verbose --print-certs build/app/outputs/flutter-apk/app-release.apk)"
+          signer_count="$(printf '%s\n' "$cert_report" | tr -d '\r' | sed -nE 's/^Number of signers:[[:space:]]*([0-9]+)[[:space:]]*$/\1/p')"
+          digests=()
+          while IFS= read -r line; do
+            if [ -n "$line" ]; then
+              digests+=("${line//:/}")
+            fi
+          done < <(printf '%s\n' "$cert_report" | tr -d '\r' | sed -nE 's/^((V[0-9]+(\.[0-9]+)?[[:space:]]+)?Signer([[:space:]]+#[0-9]+|[[:space:]]+\([^)]+\))?:?)[[:space:]]+certificate SHA-256 digest:[[:space:]]*([[:xdigit:]:]+)[[:space:]]*$/\5/p')
           expected='2E:BD:28:F3:77:78:0B:65:10:60:5D:5F:85:10:08:3B:0C:53:67:7D:03:24:53:18:57:64:57:06:83:B7:7D:AE'
-          digest="${digest//:/}"
-          if [ "${digest^^}" != "${expected//:/}" ]; then
+          expected_norm="${expected//:/}"
+          mismatch=false
+          if [ "$signer_count" != "1" ] || [ "${#digests[@]}" -lt 1 ]; then
+            mismatch=true
+          else
+            for digest in "${digests[@]}"; do
+              if [ "${digest^^}" != "$expected_norm" ]; then
+                mismatch=true
+              fi
+            done
+          fi
+          if [ "$mismatch" = true ]; then
             echo "Android APK must have exactly one signer matching the release certificate SHA-256" >&2
+            echo "apksigner: $apksigner" >&2
+            printf '%s\n' "$cert_report" >&2
+            echo "Detected signer count: ${signer_count:-missing}, extracted digests: ${#digests[@]}" >&2
             exit 1
           fi
           echo "Verified Android release certificate SHA-256"
