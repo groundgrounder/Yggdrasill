@@ -909,6 +909,17 @@ pub fn install_bundled_world(
     )
 }
 
+pub(crate) fn validate_worldbook_role_id(raw: &str) -> Result<String, String> {
+    let id = raw.trim();
+    if ["玩家", "__proto__", "constructor", "prototype"].contains(&id) {
+        return Err(format!("主角名称不能使用保留词「{id}」"));
+    }
+    if id.contains(['.', '/', '\\']) || id.chars().any(char::is_control) {
+        return Err("主角名称不能包含路径字符或控制字符".to_string());
+    }
+    Ok(id.to_string())
+}
+
 pub fn create_sandbox_world(
     app_data_dir: &str,
     title: String,
@@ -934,32 +945,40 @@ pub fn create_sandbox_world(
         opening_greeting.trim().to_string()
     };
 
-    let mut player_profile = serde_json::Map::new();
-    if !protagonist_name.trim().is_empty() {
-        player_profile.insert(
-            "姓名".to_string(),
-            Value::String(protagonist_name.trim().to_string()),
-        );
-    }
+    let protagonist = validate_worldbook_role_id(&protagonist_name)?;
+    let (player, player_yaml) = if protagonist.is_empty() {
+        (
+            json!({"模式": "自建", "档案": {}}),
+            "    模式: 自建\n    档案: {}".to_string(),
+        )
+    } else {
+        (
+            json!({"模式": "扮演", "扮演角色组": protagonist}),
+            format!(
+                "    模式: 扮演\n    扮演角色组: {}",
+                yaml_inline(&protagonist)
+            ),
+        )
+    };
 
     let now = now_iso_utc();
     let world_id = generate_world_id()?;
     let save_id = "main".to_string();
 
-    let payload = json!({
+    let mut payload = json!({
         "spec": {
             "saveId": save_id,
             "标题": resolved_title,
             "开局时间": "纪元0001年01月01日",
             "世界概况": resolved_premise,
-            "玩家": {
-                "模式": "自建",
-                "档案": Value::Object(player_profile)
-            },
+            "玩家": player,
             "开场白": resolved_opening
         },
         "nowIso": now
     });
+    if !protagonist.is_empty() {
+        payload["spec"]["初始角色"] = json!([{"id": protagonist, "显示名": protagonist}]);
+    }
 
     let raw = engine::play_init_sandbox(payload.to_string())?;
     let parsed: Value =
@@ -981,14 +1000,9 @@ pub fn create_sandbox_world(
 
     // 生成干净的卡面.yaml，便于后续零 WASM 导出 .png 成品卡
     let face_yaml = format!(
-        "卡ID: yggdrasill.sandbox.{world_id}\n卡版本: 1.0.0\n名称: {}\n描述: {}\n开局:\n  开局时间: 纪元0001年01月01日\n  玩家:\n    模式: 自建\n    档案:\n      {}\n开场白: {}\n",
+        "卡ID: yggdrasill.sandbox.{world_id}\n卡版本: 1.0.0\n名称: {}\n描述: {}\n开局:\n  开局时间: 纪元0001年01月01日\n  玩家:\n{player_yaml}\n开场白: {}\n",
         yaml_inline(&resolved_title),
         yaml_inline(&resolved_premise),
-        if protagonist_name.trim().is_empty() {
-            "{}".to_string()
-        } else {
-            format!("姓名: {}", yaml_inline(protagonist_name.trim()))
-        },
         yaml_inline(&resolved_opening),
     );
     files_map.insert("卡面.yaml".to_string(), face_yaml);
@@ -1031,7 +1045,7 @@ pub fn create_sandbox_world(
     Ok(meta)
 }
 
-fn yaml_inline(raw: &str) -> String {
+pub(crate) fn yaml_inline(raw: &str) -> String {
     let cleaned = raw.replace(['\r', '\n'], " ");
     serde_json::to_string(&cleaned).unwrap_or_else(|_| "\"\"".to_string())
 }

@@ -258,7 +258,7 @@ test('YG-DYN-02B-A2-3：toCommands() 动态伏笔新增/更新/完结与写入�
   const env = await setupWorld(t);
   const selfState = openingState(env);
 
-  // 1) 自建模式允许 '玩家'；同轮先新增再更新，并夹杂多类非法项（均单独跳过不拖垮合法项）
+  // 1) 自建模式使用已启用角色组；同轮先新增再更新，并夹杂多类非法项（均单独跳过不拖垮合法项）
   const conv1 = env.keeper.toCommands(selfState, baseResult({
     动态伏笔: [
       {操作: '新增', 伏笔ID: '', 内容: '缺ID', 相关角色: [], 相关地点: [], 预计时间: '', 结果: ''},
@@ -270,7 +270,7 @@ test('YG-DYN-02B-A2-3：toCommands() 动态伏笔新增/更新/完结与写入�
         操作: '新增',
         伏笔ID: '港务约期',
         内容: '与秦守约定在码头查验灯油账册。',
-        相关角色: ['玩家', '秦守', '', '秦守'],
+        相关角色: ['秦守', '', '秦守'],
         相关地点: ['码头区', '', '码头区'],
         预计时间: '潮历071年04月15日',
         结果: '',
@@ -285,7 +285,7 @@ test('YG-DYN-02B-A2-3：toCommands() 动态伏笔新增/更新/完结与写入�
       操作: '新增',
       伏笔ID: '港务约期',
       内容: '与秦守约定在码头查验灯油账册。',
-      相关角色: ['玩家', '秦守'],
+      相关角色: ['秦守'],
       相关地点: ['码头区'],
       预计时间: '潮历071年04月15日',
     },
@@ -309,7 +309,7 @@ test('YG-DYN-02B-A2-3：toCommands() 动态伏笔新增/更新/完结与写入�
   }]);
   const s2 = applyCommands(env.protocol, s1, conv2.commands).state;
   assert.equal(s2.动态伏笔[0].内容, '改约在码头区南仓核账。');
-  assert.deepEqual(s2.动态伏笔[0].相关角色, ['玩家', '秦守'], '更新留空列表绝不得误清空原相关角色');
+  assert.deepEqual(s2.动态伏笔[0].相关角色, ['秦守'], '更新留空列表绝不得误清空原相关角色');
   assert.deepEqual(s2.动态伏笔[0].相关地点, ['码头区'], '更新留空列表绝不得误清空原相关地点');
   assert.equal(s2.动态伏笔[0].预计时间, '潮历071年04月15日', '更新留空串绝不得误清空原预计时间');
 
@@ -341,7 +341,7 @@ test('YG-DYN-02B-A2-3：toCommands() 动态伏笔新增/更新/完结与写入�
     ],
   }));
   assert.equal(rpConv.errors.length, 2);
-  assert.match(rpConv.errors[0], /扮演模式下不能填“玩家”/);
+  assert.match(rpConv.errors[0], /不能填“玩家”/);
   assert.match(rpConv.errors[1], /不是已启用角色组：白棠/);
   assert.equal(rpConv.commands.length, 1);
   assert.equal(rpConv.commands[0].动态伏笔.伏笔ID, '扮演合法线索');

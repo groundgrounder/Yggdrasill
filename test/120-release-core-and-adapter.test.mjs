@@ -11,6 +11,7 @@ import {
 import {parsePngCard as parseStPng} from '../adapter/st-unpack.mjs';
 import {sanitizeCustomCss, validateThemeCss, validateThemeEntry} from '../adapter/themes.mjs';
 import {inspectCard, parsePngCard, unpackCard} from '../adapter/unpack.mjs';
+import {parsePackArgs} from '../cli/pack.mjs';
 import {applyWorldbookPatch, assertSafeSegment, readWorldbookFiles} from '../cli/novel/fs.mjs';
 import {applyCommands} from '../core/commands.mjs';
 import {checkCondition} from '../core/conditions.mjs';
@@ -541,4 +542,51 @@ test('100C 打包卡显式兼容 v0.8.1，历史逐楼重放通过，解包预�
   await fs.mkdir(path.join(dir, '卡面.yaml'));
   await assert.rejects(unpackCard(packed.cardFile, dir, {force: true}), /不是普通文件/u);
   assert.equal(await fs.readFile(old, 'utf8'), '旧世界书');
+});
+
+
+test('v1.0.0 与 v1.0.1 自建存档通过兼容程序指纹逐楼重放', async t => {
+  const previous = '17af913a480d75ecccb7d0079c64878a8dcc770f51ba629ed4c525a3879a15a5';
+  const repo = await createTempPackRepo(t);
+  const {compatible} = parsePackArgs(['--compatible', previous]);
+  const packed = await packCard({
+    repo, adapterDir: path.join(repo, 'adapter'), projectDir: fixtureProject,
+    faceFile: path.join(fixtureProject, '卡面.yaml'), compatible, stdout: {write() {}},
+  });
+  const {manifest, bundle} = await inspectCard(packed.cardFile);
+  assert.equal(manifest.程序文件.length, 64);
+  assert.notEqual(manifest.程序指纹, previous);
+  assert.deepEqual(manifest.兼容程序, [previous]);
+  const protocol = createProtocol(await compileNovelWorldbook(await readNodeFiles(fixtureProject)));
+  const opening = {...bundle.opening, 玩家: {模式: '自建', 档案: {姓名: '旅人'}}};
+  const floors = [
+    [],
+    [{动态事件: {
+      事件ID: '旧局听潮', 摘要: '旅人在灯塔听出潮声。', 实际参与者: ['玩家'],
+      变化: [{路径: '角色.玩家.知识', 操作: '新增', 值: '潮声渐急'}],
+    }}],
+    [{写场景: {当前地点: {地标: '灯塔', 场景: '值守室'}}}],
+  ];
+  for (const version of ['1.0.0', '1.0.1']) {
+    let state = protocol.seal(opening);
+    const oldManifest = storedManifest({
+      ...manifest, 程序指纹: previous, 程序版本: version, 兼容程序: [],
+    });
+    const history = floors.map((commands, floor) => {
+      const applied = applyCommands(protocol, state, commands);
+      assert.deepEqual(applied.失败, []);
+      state = applied.state;
+      const message = {role: 'assistant', message_id: floor, message: `旧存档第 ${floor} 楼`};
+      message.data = {[RECORD_KEY]: {
+        记录格式: RECORD_FORMAT, 运行清单: oldManifest, 归属: ownershipOf(message),
+        本局: state, 命令: commands, 已写入: applied.已写入, 失败: [],
+        记账: bookkeepingMeta('历史模型', '提示词', '成功', 1),
+      }};
+      return message;
+    });
+    assert.deepEqual(state.角色.玩家.知识, ['潮声渐急']);
+    assert.deepEqual(state.事件.旧局听潮.实际参与者, ['玩家']);
+    assert.deepEqual(createHistoryAudit({protocol, manifest}).audit(history), {ok: true, state});
+    t.diagnostic(`v${version}：兼容程序指纹已声明，${floors.length} 楼快照一致`);
+  }
 });

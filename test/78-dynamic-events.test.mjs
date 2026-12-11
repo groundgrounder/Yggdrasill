@@ -40,11 +40,11 @@ test('YG-DYN-01-A2：实际参与者 Schema 枚举与端到端路由召回（自
   const {protocol, router} = await loadRouter(path.join(project, 'test/fixtures/雾港/世界书'), {fs, path});
   const keeper = createBookkeeper({protocol, catalog: router.catalog, decl: router.decl});
 
-  // 1. 自建模式 Schema：包含所有已启用角色组与 '玩家'，不含未启用角色组
+  // 1. 自建模式 Schema：只包含已启用角色组
   const selfState = S(protocol, '071-04-01', {角色组: {周岚: {启用: false}}});
   const selfReq = keeper.request(selfState, {input: '', narration: '玩家与学徒在灯室约定暗号。'});
   const selfEnum = selfReq.schema.value.properties.新情况.items.properties.实际参与者.items.enum;
-  assert.ok(selfEnum.includes('玩家'), '自建模式实际参与者应包含 玩家');
+  assert.ok(!selfEnum.includes('玩家'), '自建模式实际参与者不得包含 玩家');
   assert.ok(selfEnum.includes('灯塔学徒') && selfEnum.includes('秦守'), '应包含已启用角色组');
   assert.ok(!selfEnum.includes('周岚'), '未启用角色组不得进入实际参与者枚举');
 
@@ -69,14 +69,14 @@ test('YG-DYN-01-A2：实际参与者 Schema 枚举与端到端路由召回（自
     新情况: [{
       事件ID: '灯室立约',
       摘要: '学徒与玩家在灯室定下守夜暗号。',
-      实际参与者: ['玩家', '灯塔学徒', '灯塔学徒'],
+      实际参与者: ['灯塔学徒', '灯塔学徒'],
       结束事件串: '',
       变化: [],
     }],
   }));
   assert.deepEqual(selfRun.失败, []);
   assert.ok(selfRun.已写入.includes('灯室立约'));
-  assert.deepEqual(selfRun.state.事件.灯室立约.实际参与者, ['玩家', '灯塔学徒'], '实际参与者应去重保序');
+  assert.deepEqual(selfRun.state.事件.灯室立约.实际参与者, ['灯塔学徒'], '实际参与者应去重保序');
   const selfRouted = route(router, selfRun.state, ['今晚浪声很大，海风有些凉。']);
   const selfPicked = selfRouted.context.事件?.已确认经历?.find(item => item.事件ID === '灯室立约');
   assert.deepEqual(selfPicked, {
@@ -84,7 +84,7 @@ test('YG-DYN-01-A2：实际参与者 Schema 枚举与端到端路由召回（自
     摘要: '学徒与玩家在灯室定下守夜暗号。',
     实际时间: '潮历071年04月01日',
     地点: '灯塔',
-    实际参与者: ['玩家', '灯塔学徒'],
+    实际参与者: ['灯塔学徒'],
   });
   assert.equal(selfRouted.audit.经历.选入.find(item => item.事件ID === '灯室立约')?.理由, '近期动态');
 

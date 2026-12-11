@@ -148,31 +148,24 @@ test('YG-FIX-04-A2：记账自定义装备当前持有、状态/位置格式与�
     {写场景: {当前地点: {地标: '灯塔', 场景: '值守室'}, 在场: {秦守: true}}},
   ]).state;
 
-  // 1) 开局后提示词的 自定义装备 包含 当前持有（玩家、状态、位置），格式统一为 状态/位置，RULES 含移交同步移除原主提示
+  // 1) 开局后提示词的 自定义装备 包含当前持有且排除自建档案，格式统一为 状态/位置，RULES 含移交同步移除原主提示
   const req1 = keeper.request(opened, {input: '查看随身物品', narration: '阿客摸了摸颈间的旧银哨。'});
   const sys1 = req1.prompts[0].content;
-  assert.match(sys1, /自定义装备:[\s\S]*名称: 旧银哨[\s\S]*当前持有:[\s\S]*角色: 玩家[\s\S]*状态: 完好[\s\S]*位置: 颈间/);
+  assert.match(sys1, /自定义装备:[\s\S]*名称: 旧银哨[\s\S]*当前持有: \[\]/);
   assert.match(sys1, /角色\.<角色组ID>\.装备\.<自定义装备名称>：新增、设定、移除；状态为 [^（\n]+，写作“状态\/位置”/);
   assert.doesNotMatch(sys1, /角色\.<角色组ID>\.装备\.<自定义装备名称>[^\n]*值为 \{状态:/);
   assert.match(sys1, /移交唯一自定义装备或物品给他人时，须在“变化”中同时移除原持有者并向新持有者新增或设定/);
 
-  // 2) 动态事件移除玩家装备并新增到秦守后，下一轮准确反映当前持有变更
-  const transfer = keeper.run(opened, {
-    时间: {方式: '不变', 日期: '', 事件ID: ''},
-    地点: {地标: '', 场景: ''},
-    在场: ['秦守'],
-    发生的事件: [],
-    新情况: [{
-      事件ID: '转交旧银哨',
-      摘要: '阿客把旧银哨交给秦守保管。',
-      实际参与者: ['玩家', '秦守'],
-      结束事件串: '',
-      变化: [
-        {路径: '角色.玩家.装备.旧银哨', 操作: '移除', 值: ''},
-        {路径: '角色.秦守.装备.旧银哨', 操作: '新增', 值: '破损/腰带'},
-      ],
-    }],
-  });
+  // 2) 历史命令移交旧银哨后，下一轮提示显示世界书中的持有者。
+  const transfer = applyCommands(protocol, opened, [{动态事件: {
+    事件ID: '转交旧银哨',
+    摘要: '阿客把旧银哨交给秦守保管。',
+    实际参与者: ['玩家', '秦守'],
+    变化: [
+      {路径: '角色.玩家.装备.旧银哨', 操作: '移除'},
+      {路径: '角色.秦守.装备.旧银哨', 操作: '新增', 值: {状态: '破损', 位置: '腰带'}},
+    ],
+  }}]);
   assert.deepEqual(transfer.失败, []);
   const req2 = keeper.request(transfer.state, {input: '继续交谈', narration: '秦守将旧银哨系在腰带上。'});
   const sys2 = req2.prompts[0].content;
@@ -197,7 +190,7 @@ test('YG-FIX-04-A2：记账自定义装备当前持有、状态/位置格式与�
   const req3 = keeper.request(dropped.state, {input: '望向海面', narration: '海浪吞没了银哨。'});
   assert.match(req3.prompts[0].content, /名称: 旧银哨[\s\S]*当前持有: \[\]/);
 
-  // 4) 内核不强制唯一：未移除原主时向另一角色新增同一自定义装备仍放行，且当前持有排序稳定（玩家优先）
+  // 4) 内核不强制唯一：未移除原主时向另一角色新增同一自定义装备仍放行，且提示中仅显示世界书角色
   const shared = applyCommands(protocol, opened, [{
     动态事件: {
       事件ID: '共持银哨',
@@ -211,7 +204,8 @@ test('YG-FIX-04-A2：记账自定义装备当前持有、状态/位置格式与�
   assert.deepEqual(shared.state.角色.秦守.装备['旧银哨'], {状态: '完好', 位置: '工具箱'});
   const req4 = keeper.request(shared.state, {input: '', narration: '二人各自留着银哨。'});
   const sys4 = req4.prompts[0].content;
-  assert.ok(sys4.indexOf('角色: 玩家') < sys4.indexOf('角色: 秦守'));
+  assert.match(sys4, /当前持有:[\s\S]*角色: 秦守/);
+  assert.doesNotMatch(sys4, /角色: 玩家/);
 });
 
 test('YG-FIX-04-A3：记账可写字段补列角色.所在并支持动态事件修改离场角色所在', async t => {

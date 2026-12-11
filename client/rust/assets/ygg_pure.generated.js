@@ -17564,7 +17564,13 @@ ${value}
   }
   function buildLivingExtensionRules(decl) {
     const caps = extractLivingCapabilities(decl);
-    const rules = ["## 世界扩展", "只登记本轮正文确立且将持续使用的新对象。已经登记的对象沿用已有 ID。"];
+    const rules = [
+      "## 世界扩展",
+      "只登记本轮正文确立且将持续使用的新对象。已经登记的对象沿用已有 ID。",
+      "- 新增条目与角色的 id、名称、显示名必须与作品正文语言一致。中文作品一律使用简洁自然的中文短语（如“雾港码头”“老渔夫”），严禁使用英文、拼音或下划线（如 old_harbor、lin_yan）。",
+      "- 世界书已存在的角色组（尤其是当前扮演角色）严禁重复写入新增角色，严禁以“玩家”作为 id 或显示名。",
+      "- 只输出 Schema 定义的字段，严禁添加额外备注或说明键（如“新增角色备注”）。"
+    ];
     for (const { key, name, action } of libraries) {
       const cap = caps[key];
       if (!cap.enabled) continue;
@@ -17642,7 +17648,7 @@ ${value}
       const id = entryId(item.id);
       if (roleIDs.has(id)) throw new Error(`角色组 ID 已存在：${id}`);
       const dir = `世界书/角色/${id}`, profileID = `${id}·初遇期`;
-      const name = clean(item.显示名, id);
+      const name = initial && item.显示名 === id ? id : clean(item.显示名, id);
       const aliases = texts3(item.别名, (cleanValue) => clean(cleanValue)).filter((alias) => alias !== name && alias !== id);
       const traits = texts3(item.体貌特征, phrase), attire = texts3(item.穿着习惯, sentence);
       const identities = texts3(item.核心身份, phrase);
@@ -17900,6 +17906,10 @@ ${value}
   var REFERENCE_PATHS = /* @__PURE__ */ new Set(["时间.事件ID", "发生的事件[].事件ID", "发生的事件[].分支ID"]);
   var OPTIONAL_COMPAT_PATHS = /* @__PURE__ */ new Set(["动态伏笔", "新情况[].关键词", "发生的事件[].显示标题"]);
   var joinPath = (path, key) => path ? `${path}.${key}` : key;
+  function referencesCustomPlayer(path) {
+    const parts = String(path ?? "").split(".");
+    return parts[0] === "角色" && (parts[1] === "玩家" || parts.length >= 4 && parts.at(-1) === "玩家");
+  }
   function validateNode(value, node, path, template, issues) {
     const label = path || "根";
     if (node.type === "object") {
@@ -17943,10 +17953,10 @@ ${value}
 
 - 时间：没有过去时间，方式填“不变”。正文写出了具体日期，或能算出日期，填“写日期”。正文停在某个将到事件开始的那一刻，填“到事件开始”并填事件ID。正文已经越过某个将到事件、写到了它之后，填“越过事件”并填事件ID；跨过好几个事件时，填正文确实写到其后的最远一个。拿不准时宁早勿晚。
 - 地点：地标从地点列表中选，场景是一个短语；没有换地标时地标留空；若同一地标内切换具体场景，地标留空或填当前地标、场景填新短语。
-- 在场：正文结束时在场的全部存活角色组，扮演角色组及已故或退场角色不填。
+- 在场：只填正文结束时在场的全部存活且已启用的角色组 ID；扮演角色组、已故或退场角色均不填。切勿填写“玩家”或世界书未登记的名称。
 - 发生的事件：只填候选、待登记与将到的事件中，正文写明确实发生了的，并选所走的分支。待登记事件只能填协议给出的分支；“窗口内暂不可确认事件”当前门槛未满足或核心参与者已故/退场，除非本轮前置事件同时发生使门槛成立，否则不可填入“发生的事件”；只被提到、计划要做、还没发生的不填。每项可填写 4–14 字短文本“显示标题”（留空字符串则沿用预设标题），仅据本轮正文与玩家当下可见事实概括刚经历的表象，严禁写入正文尚未揭露的幕后真相、隐藏身份或剧透性预设标题。
-- 新情况：宁缺毋滥，日常寒暄、普通赶路、无后果闲聊一律不记；只记候选与将到事件之外、会留下长期结果、冲突、受伤、得失物品、关系转变、角色死亡/退场、长期体貌变化或影响后续行为的独立事件（每轮通常 0 条）。新情况每项的“事件ID”与“摘要”必填且非空，事件ID须为新拟简短词组，不得与任何预设事件ID重名。“实际参与者”填实际参与该事件的已启用角色组（自建模式含自己时填“玩家”，扮演模式填扮演角色组ID）；“结束事件串”仅在正文使某个“进行中事件串”提前中止或收尾时填其事件串ID，否则填空字符串。“变化”可为空列表（仅在确有长期叙事意义但无对应可写字段时留空）；路径与操作只用可写字段中的，ID 只用已有的、世界书里没有的不瞎编，装备路径可写世界书装备或本局已声明的自定义装备，装备的值写作“状态/位置”（例如“完好/随身”）；世界书声明唯一（唯一: true）的装备对新持有者执行新增或设定时，协议会自动剥离原持有者（先移除原主再新增亦等价）；本局自定义装备无内建唯一约束，移交唯一自定义装备或物品给他人时，须在“变化”中同时移除原持有者并向新持有者新增或设定；角色在正文内明确死亡或永久退场时设“角色.<角色组ID>.存亡”为“已故”或“退场”（协议自动离场），出现与静态稳定体貌冲突的长期外伤、残缺、易容、变装或重塑时用“角色.<角色组ID>.体貌变化”新增或移除；若正文已实质改变了某项已声明的剧情标记、角色关系、所在、能力或装备，按正文事实据实填写；将到事件已安排好的成长与结果不要提前另记。单纯口头约定或尚未落地的隐患记入“动态伏笔”而非“新情况”；“关键词”填 0–3 个简短检索词（无则空列表）；已在“近期动态事件”记录过的同一件事勿重复建新事件或复用旧事件ID；动态伏笔兑现并产生长期后果时，完结该伏笔并可记入“新情况”，若只是取消或无后续影响仅完结伏笔即可。
-- 动态伏笔：宁缺毋滥（每轮通常 0 条），仅记正文明确立下的重要约定、潜伏隐患、暗中调查、悬赏追踪或限时倒计时；候选或将到预设事件已涵盖的剧情不要另建伏笔；已有同类活跃伏笔优先“更新”不重复新建，正文已兑现或彻底失效时及时“完结”。“新增”填新拟简短伏笔ID、非空内容及可选相关角色/相关地点/预计时间（结果留空）；“更新”填已有活跃伏笔ID，仅填写确实变化的字段，未变项留空字符串或空列表（结果留空）；“完结”填已有活跃伏笔ID与可选结果（其余留空）。
+- 新情况：宁缺毋滥，日常寒暄、普通赶路、无后果闲聊一律不记；只记候选与将到事件之外、会留下长期结果、冲突、受伤、得失物品、关系转变、角色死亡/退场、长期体貌变化或影响后续行为的独立事件（每轮通常 0 条）。新情况每项的“事件ID”与“摘要”必填且非空，事件ID须为新拟简短词组，不得与任何预设事件ID重名。“实际参与者”只填实际参与该事件的已启用角色组ID（含扮演角色组；无对应已启用角色组时留空列表，切勿填写“玩家”）；“结束事件串”仅在正文使某个“进行中事件串”提前中止或收尾时填其事件串ID，否则填空字符串。“变化”可为空列表（仅在确有长期叙事意义但无对应可写字段时留空）；路径与操作只用可写字段中的，<角色组ID> 只能填已启用角色组 ID，严禁使用“玩家”；其余 ID 只用已有的、世界书里没有的不瞎编，装备路径可写世界书装备或本局已声明的自定义装备，装备的值写作“状态/位置”（例如“完好/随身”）；世界书声明唯一（唯一: true）的装备对新持有者执行新增或设定时，协议会自动剥离原持有者（先移除原主再新增亦等价）；本局自定义装备无内建唯一约束，移交唯一自定义装备或物品给他人时，须在“变化”中同时移除原持有者并向新持有者新增或设定；角色在正文内明确死亡或永久退场时设“角色.<角色组ID>.存亡”为“已故”或“退场”（协议自动离场），出现与静态稳定体貌冲突的长期外伤、残缺、易容、变装或重塑时用“角色.<角色组ID>.体貌变化”新增或移除；若正文已实质改变了某项已声明的剧情标记、角色关系、所在、能力或装备，按正文事实据实填写；将到事件已安排好的成长与结果不要提前另记。单纯口头约定或尚未落地的隐患记入“动态伏笔”而非“新情况”；“关键词”填 0–3 个简短检索词（无则空列表）；已在“近期动态事件”记录过的同一件事勿重复建新事件或复用旧事件ID；动态伏笔兑现并产生长期后果时，完结该伏笔并可记入“新情况”，若只是取消或无后续影响仅完结伏笔即可。
+- 动态伏笔：宁缺毋滥（每轮通常 0 条），仅记正文明确立下的重要约定、潜伏隐患、暗中调查、悬赏追踪或限时倒计时；候选或将到预设事件已涵盖的剧情不要另建伏笔；已有同类活跃伏笔优先“更新”不重复新建，正文已兑现或彻底失效时及时“完结”。“相关角色”仅填已启用角色组 ID，切勿填写“玩家”。“新增”填新拟简短伏笔ID、非空内容及可选相关角色/相关地点/预计时间（结果留空）；“更新”填已有活跃伏笔ID，仅填写确实变化的字段，未变项留空字符串或空列表（结果留空）；“完结”填已有活跃伏笔ID与可选结果（其余留空）。
 - 没有的项填空列表或空字符串。
 - 若待记账文本外仍夹带预设生成的思考过程、行动选项、场外平行线、吐槽留言、时间或状态装饰栏，一律忽略，只按实际发生的剧情正文记账。`;
   var TIME_LOOP_RULE = `
@@ -17979,11 +17989,12 @@ ${value}
       return start && end ? { start: start[0], end: end[1] } : null;
     };
     const now = (state) => calendar.time(state.世界.当前时间)?.[0] ?? 0;
-    const roleplayOf = (state) => {
-      const id = playerID(state);
-      return id && id !== "玩家" ? id : null;
-    };
+    const roleplayOf = (state) => state.开局?.玩家?.模式 === "扮演" ? state.开局.玩家.扮演角色组 : null;
     const enabled = (state) => [...groups.keys()].filter((id) => state.开局?.角色组?.[id]?.启用 === true);
+    const loopActors = (state) => {
+      const enabledIDs = new Set(enabled(state));
+      return resolveTimeLoopSubjects(state, decl).filter((id) => enabledIDs.has(id));
+    };
     const chainStatusOf = (state, id) => {
       try {
         return protocol.chainStatus(state, id);
@@ -18061,12 +18072,12 @@ ${value}
         ...[...candidates, ...later, ...blocked].flatMap((item) => itemOf(item).分支.map((branch) => branch.分支ID))
       ])].filter(Boolean);
       const roleplay = roleplayOf(state), present = enabled(state).filter((id) => id !== roleplay && isRoleAlive(state, id));
-      const participants = roleplay ? enabled(state) : [...enabled(state), "玩家"];
+      const participants = enabled(state);
       const ongoingChainIDs = ongoingChains(state).map((chain) => chain.id);
       const places = catalog.entries?.地点?.map((entry) => entry.id) ?? [];
       const text3 = { type: "string" }, list2 = (items) => ({ type: "array", items });
       const object2 = (properties) => ({ type: "object", properties, required: Object.keys(properties), additionalProperties: false });
-      const loopSubjects = hasTimeLoop ? resolveTimeLoopSubjects(state, decl) : [];
+      const loopSubjects = hasTimeLoop ? loopActors(state) : [];
       return object2({
         时间: object2({ 方式: { type: "string", enum: ["不变", "写日期", "到事件开始", "越过事件"] }, 日期: text3, 事件ID: { type: "string", enum: ["", ...ids] } }),
         地点: object2({ 地标: { type: "string", enum: ["", ...places] }, 场景: text3 }),
@@ -18119,7 +18130,7 @@ ${referenceLines.join("\n")}
       const customEquips = Array.isArray(state.开局?.玩家?.自定义装备) ? state.开局.玩家.自定义装备 : [];
       const equipHoldersOf = (name) => {
         const roles = state.角色 ?? {};
-        const roleIDs = Object.keys(roles).sort((a, b) => a === "玩家" ? -1 : b === "玩家" ? 1 : codepointCompare(a, b));
+        const roleIDs = enabled(state).sort(codepointCompare);
         const holders = [];
         for (const roleID of roleIDs) {
           const equip = roles[roleID]?.装备;
@@ -18131,10 +18142,8 @@ ${referenceLines.join("\n")}
         return holders;
       };
       const heldUniqueEquips = (catalog.entries?.装备 ?? []).filter((entry) => entry?.内容?.唯一 === true).sort((a, b) => codepointCompare(a.id, b.id)).map((entry) => ({ 装备ID: entry.id, 当前持有: equipHoldersOf(entry.id) })).filter((item) => item.当前持有.length > 0);
-      const inactiveRoles = [
-        ...enabled(state).filter((id) => !isRoleAlive(state, id)).sort(codepointCompare),
-        ...!roleplay && !isRoleAlive(state, "玩家") ? ["玩家"] : []
-      ].map((id) => ({ 角色组ID: id, 存亡: state.角色?.[id]?.存亡 }));
+      const enabledIDs = enabled(state);
+      const inactiveRoles = enabledIDs.filter((id) => !isRoleAlive(state, id)).sort(codepointCompare).map((id) => ({ 角色组ID: id, 存亡: state.角色?.[id]?.存亡 }));
       const activeForeshadows = Array.isArray(state.动态伏笔) ? state.动态伏笔 : [];
       const recentDynamicFacts = Object.entries(state.事件 ?? {}).filter(([id, rec]) => !events.has(id) && !id.startsWith(DEBUT_PREFIX) && rec?.状态 === 1).reverse().slice(0, 8).map(([id, rec]) => ({
         事件ID: id,
@@ -18142,14 +18151,14 @@ ${referenceLines.join("\n")}
         摘要: rec.摘要,
         ...rec.地点 ? { 地点: rec.地点 } : {}
       }));
-      const loopSubjects = hasTimeLoop ? resolveTimeLoopSubjects(state, decl) : [];
+      const loopSubjects = hasTimeLoop ? loopActors(state) : [];
       const cp = hasTimeLoop ? state.时间回溯?.当前存档点 ?? null : null;
-      const retainedPreview = hasTimeLoop ? expandRetainedPaths(state, decl, loopSubjects[0]) : [];
+      const retainedPreview = hasTimeLoop ? expandRetainedPaths(state, decl, loopSubjects[0]).filter((path) => !referencesCustomPlayer(path)) : [];
       const facts = {
         当前时间: state.世界.当前时间,
         当前地点: state.世界.当前地点 ?? "未写",
-        在场: enabled(state).filter((id) => id !== roleplay && isRoleAlive(state, id) && state.角色?.[id]?.在场 === true),
-        扮演角色组: roleplay ?? "无（自建玩家）",
+        在场: enabledIDs.filter((id) => id !== roleplay && isRoleAlive(state, id) && state.角色?.[id]?.在场 === true),
+        ...roleplay ? { 扮演角色组: roleplay } : {},
         ...inactiveRoles.length ? { 已故或退场角色: inactiveRoles } : {},
         纪年: formatCalendar(decl.calendar),
         进行中事件串: ongoingChains(state).map((chain) => ({ 事件串ID: chain.id, 概述: chain.内容?.概述 ?? "" })),
@@ -18158,13 +18167,16 @@ ${referenceLines.join("\n")}
         将到的事件: scope.later.map(itemOf),
         ...scope.blocked.length ? { 窗口内暂不可确认事件: scope.blocked.map(blockedItemOf) } : {},
         ...recentDynamicFacts.length ? { 近期动态事件: recentDynamicFacts } : {},
-        ...activeForeshadows.length ? { 活跃动态伏笔: activeForeshadows.map((item) => ({
-          伏笔ID: item.伏笔ID,
-          内容: item.内容,
-          ...item.相关角色?.length ? { 相关角色: item.相关角色 } : {},
-          ...item.相关地点?.length ? { 相关地点: item.相关地点 } : {},
-          ...item.预计时间 ? { 预计时间: item.预计时间 } : {}
-        })) } : {},
+        ...activeForeshadows.length ? { 活跃动态伏笔: activeForeshadows.map((item) => {
+          const roles = item.相关角色?.filter((id) => enabledIDs.includes(id)) ?? [];
+          return {
+            伏笔ID: item.伏笔ID,
+            内容: item.内容,
+            ...roles.length ? { 相关角色: roles } : {},
+            ...item.相关地点?.length ? { 相关地点: item.相关地点 } : {},
+            ...item.预计时间 ? { 预计时间: item.预计时间 } : {}
+          };
+        }) } : {},
         ...heldUniqueEquips.length ? { 当前持有唯一装备: heldUniqueEquips } : {},
         ...customEquips.length ? { 自定义装备: customEquips.map((item) => ({
           名称: item.名称,
@@ -18197,7 +18209,7 @@ ${locationList(catalog)}${referenceSection}
 
 ## 可写字段
 ${writableFields(decl)}${locationField}${customEquipField}${lifecycleFields}`;
-      const user = `## 玩家的输入
+      const user = `## 本轮输入
 ${input || "（无）"}
 
 ## 要记账的正文
@@ -18242,6 +18254,11 @@ ${hint}` : ""}`;
         操作: change2.操作,
         ...change2.操作 === "移除" && !change2.值 ? {} : { 值: value(change2.路径, change2.值) }
       });
+      const convertChanges = (changes) => changes.filter((change2) => {
+        if (!referencesCustomPlayer(change2?.路径)) return true;
+        errors.push(`记账变化不能使用“玩家”作为角色组ID：${change2.路径}`);
+        return false;
+      }).map(convertChange);
       const loop = hasTimeLoop && isMap2(result?.时间回溯) ? result.时间回溯 : null;
       if (hasTimeLoop && loop && loop.操作 === "触发回溯") {
         const summary = typeof loop.摘要 === "string" ? loop.摘要.trim() : "";
@@ -18250,7 +18267,11 @@ ${hint}` : ""}`;
           return { commands: [], errors };
         }
         const subject = typeof loop.主体 === "string" ? loop.主体.trim() : "";
-        const changes = (Array.isArray(loop.保留变化) ? loop.保留变化 : []).map(convertChange);
+        if (subject === "玩家") {
+          errors.push("时间回溯的主体不能填“玩家”，请填写已启用的回溯主体或留空");
+          return { commands: [], errors };
+        }
+        const changes = convertChanges(Array.isArray(loop.保留变化) ? loop.保留变化 : []);
         return {
           commands: [{
             触发回溯: {
@@ -18370,9 +18391,9 @@ ${hint}` : ""}`;
           for (const entry of rawParticipants ?? []) {
             const who = typeof entry === "string" ? entry.trim() : "";
             if (!who || seenParticipants.has(who)) continue;
-            const allowed = roleplay ? enabledSet.has(who) : who === "玩家" || enabledSet.has(who);
+            const allowed = enabledSet.has(who);
             if (!allowed) {
-              errors.push(who === "玩家" && roleplay ? `新情况的实际参与者在扮演模式下不能填“玩家”（事件ID：${id || "空"}）` : `新情况的实际参与者不是已启用角色组：${who}（事件ID：${id || "空"}）`);
+              errors.push(who === "玩家" ? `新情况的实际参与者不能填“玩家”，请仅填已启用角色组ID（事件ID：${id || "空"}）` : `新情况的实际参与者不是已启用角色组：${who}（事件ID：${id || "空"}）`);
               valid = false;
               continue;
             }
@@ -18397,7 +18418,7 @@ ${hint}` : ""}`;
             if (keywords.length >= 3) break;
           }
         }
-        const changes = (item?.变化 ?? []).map(convertChange);
+        const changes = convertChanges(item?.变化 ?? []);
         const command = { 事件ID: id, 摘要: summary, 变化: changes };
         if (participants.length) command.实际参与者 = participants;
         if (endChain) command.结束事件串 = endChain;
@@ -18428,9 +18449,9 @@ ${hint}` : ""}`;
           for (const entry of item?.相关角色 ?? []) {
             const who = typeof entry === "string" ? entry.trim() : "";
             if (!who || seenRoles.has(who)) continue;
-            const allowed = roleplay ? enabledSet.has(who) : who === "玩家" || enabledSet.has(who);
+            const allowed = enabledSet.has(who);
             if (!allowed) {
-              errors.push(who === "玩家" && roleplay ? `动态伏笔的相关角色在扮演模式下不能填“玩家”（伏笔ID：${id || "空"}）` : `动态伏笔的相关角色不是已启用角色组：${who}（伏笔ID：${id || "空"}）`);
+              errors.push(who === "玩家" ? `动态伏笔的相关角色不能填“玩家”，请仅填已启用角色组ID（伏笔ID：${id || "空"}）` : `动态伏笔的相关角色不是已启用角色组：${who}（伏笔ID：${id || "空"}）`);
               valid = false;
               continue;
             }
@@ -18591,6 +18612,70 @@ ${hint}` : ""}`;
     }
     return jsonClone(value);
   }
+  function pruneUnknownFields(value, schema4) {
+    if (schema4?.type === "array" && Array.isArray(value)) {
+      return value.map((item) => pruneUnknownFields(item, schema4.items));
+    }
+    if (schema4?.type !== "object" || !isMap2(value)) return value;
+    return Object.fromEntries(Object.entries(value).flatMap(([key, child]) => {
+      if (has(schema4.properties, key)) return [[key, pruneUnknownFields(child, schema4.properties[key])]];
+      if (schema4.additionalProperties === false) return [];
+      return [[key, pruneUnknownFields(child, schema4.additionalProperties)]];
+    }));
+  }
+  function protagonistOf(state, catalog) {
+    const player = state.开局?.玩家;
+    const roleplay = player?.模式 === "扮演" ? player.扮演角色组 : null;
+    const group = catalog.groups.find((group2) => group2.id === roleplay);
+    const names = new Set(["玩家", roleplay, group?.内容?.显示名, player?.档案?.姓名].filter(isText).map((name) => name.trim()));
+    return { roleplay, names };
+  }
+  function cleanExtension(value, schema4, { catalog }, protagonistNames) {
+    const extension = pruneUnknownFields(value, schema4);
+    if (!isMap2(extension)) return extension;
+    for (const [action, entries] of [
+      ["新增角色", catalog.groups],
+      ["新增地点", catalog.entries.地点],
+      ["新增势力", catalog.entries.势力],
+      ["新增装备", catalog.entries.装备]
+    ]) {
+      if (!Array.isArray(extension[action])) continue;
+      const role = action === "新增角色";
+      const seen = new Set((entries ?? []).map((entry) => entry.id));
+      const itemSchema = schema4.properties[action].items;
+      extension[action] = extension[action].filter((item) => {
+        if (validateSchema(item, itemSchema).length) return true;
+        if (seen.has(item.id) || role && (protagonistNames.has(item.id) || protagonistNames.has(item.显示名?.trim()))) return false;
+        seen.add(item.id);
+        return true;
+      });
+    }
+    return extension;
+  }
+  function cleanRoleIDs(value, resolve) {
+    if (!Array.isArray(value)) return value;
+    const seen = /* @__PURE__ */ new Set();
+    return value.flatMap((item) => {
+      if (typeof item !== "string") return [item];
+      const id = resolve(item.trim());
+      if (!id || seen.has(id)) return [];
+      seen.add(id);
+      return [id];
+    });
+  }
+  function cleanBookkeeperOutput(value, schema4, { roleplay, names }) {
+    const output = pruneUnknownFields(value, schema4);
+    if (has(output, "在场")) {
+      output.在场 = cleanRoleIDs(output.在场, (id) => names.has(id) ? null : id);
+    }
+    for (const [key, field] of [["新情况", "实际参与者"], ["动态伏笔", "相关角色"]]) {
+      if (!Array.isArray(output[key])) continue;
+      for (const item of output[key]) {
+        if (has(item, field)) item[field] = cleanRoleIDs(item[field], (id) => id === "玩家" ? roleplay : id);
+      }
+    }
+    return output;
+  }
   async function initSandboxSession(spec, { defaults, preferences, nowIso } = {}) {
     ensureClone();
     try {
@@ -18739,6 +18824,7 @@ ${formatPlayPreferencesBlock(preferences)}`;
     const request = bookkeeper.request(state, { input, narration, hint });
     const schema4 = jsonClone(request.schema.value);
     let system = request.prompts[0].content;
+    const knownRoles = catalog.groups.map((group) => group.id);
     if (living) {
       schema4.properties.世界扩展 = buildLivingExtensionSchema(decl);
       schema4.required.push("世界扩展");
@@ -18755,6 +18841,8 @@ ${formatPlayPreferencesBlock(preferences)}`;
       system += `
 
 ${buildLivingExtensionRules(decl)}`;
+      if (knownRoles.length) system += `
+当前已登记角色组（严禁重复写入新增角色）：${knownRoles.join("、")}`;
     }
     if (prefs.narratorPersona.enabled) {
       system += `
@@ -18763,7 +18851,7 @@ ${formatNarratorIsolationBlock(prefs.narratorPersona)}`;
     }
     return {
       living,
-      knownRoles: Object.keys(state.开局.角色组),
+      knownRoles,
       knownLocations: (catalog.entries.地点 ?? []).map((entry) => entry.id),
       system,
       user: request.prompts[1].content,
@@ -18784,11 +18872,14 @@ ${formatNarratorIsolationBlock(prefs.narratorPersona)}`;
       const before = normalizeFiles(files), nextFiles = { ...before };
       let runtime = await compilePlayFiles(before);
       const nextBase = jsonClone(state);
-      const { 世界扩展: extension, ...coreKeep } = parsed;
-      let expansions = {}, moved = [];
+      const { 世界扩展: rawExtension, ...rawCoreKeep } = parsed;
+      const protagonist = protagonistOf(state, runtime.catalog);
+      let expansions = {}, moved = [], extension;
       if (has(parsed, "世界扩展")) {
         if (session.living !== true) return failure3("extension-schema", ["本局未启用世界扩展"]);
-        const issues2 = validateSchema(extension, buildLivingExtensionSchema(runtime.decl));
+        const schema4 = buildLivingExtensionSchema(runtime.decl);
+        extension = cleanExtension(rawExtension, schema4, runtime, protagonist.names);
+        const issues2 = validateSchema(extension, schema4);
         if (issues2.length) return failure3("extension-schema", issues2);
         const written = expansionWriter(nextFiles, runtime).apply(extension);
         ({ expansions, moved } = written);
@@ -18807,6 +18898,7 @@ ${formatNarratorIsolationBlock(prefs.narratorPersona)}`;
       }
       const { protocol, bookkeeper } = keeperFor(runtime);
       const request = bookkeeper.request(nextBase, { input, narration });
+      const coreKeep = cleanBookkeeperOutput(rawCoreKeep, request.schema.value, protagonist);
       const issues = validateSchema(coreKeep, request.schema.value);
       if (issues.length) return failure3("schema", issues, { commands: [] });
       const { commands, errors } = bookkeeper.toCommands(nextBase, coreKeep);
@@ -18816,12 +18908,13 @@ ${formatNarratorIsolationBlock(prefs.narratorPersona)}`;
       const nextSession = { ...session, currentFloor: session.currentFloor + 1, updatedAt: timestamp2(nowIso) };
       const nextState = result.state;
       const fileOps = differences(before, nextFiles, moved);
+      const recordedKeep = extension === void 0 ? coreKeep : { ...coreKeep, 世界扩展: extension };
       const floorRecord = {
         floor: nextSession.currentFloor,
         timestamp: nextSession.updatedAt,
         input,
         narration,
-        keepJson: parsed,
+        keepJson: recordedKeep,
         expansions,
         createdFiles: fileOps.created,
         movedFiles: fileOps.moved,

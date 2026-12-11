@@ -35,7 +35,7 @@ const gear = {id: '铜铃', 类型: '器物', 说明: '船靠岸时响三下。'
 const faction = {id: '渡船行', 类型: '组织', 概况: '负责接送来往的旅客。'};
 const event = {
   事件ID: '约定看塔', 摘要: '阿青交出旧塔钥匙。', 实际参与者: ['阿青'], 结束事件串: '', 关键词: ['钥匙'],
-  变化: [{路径: '角色.玩家.关系.阿青', 操作: '设定', 值: '相识'}],
+  变化: [{路径: '角色.阿青.知识', 操作: '新增', 值: '钥匙已交出'}],
 };
 const clue = {操作: '新增', 伏笔ID: '暮色铃声', 内容: '退潮时再到塔下核对铃声。', 相关角色: ['阿青'],
   相关地点: ['旧塔'], 预计时间: '', 结果: ''};
@@ -180,7 +180,7 @@ test('A1 纯 JS 闭包、默认数据与浏览器 ESM 单文件完整内存游�
   const played = success(await engine.commitPlayTurn({...start, narration: '阿青在旧塔交出钥匙。', input: '我随你去。',
     keepJson: '```json\n' + JSON.stringify(turn) + '\n```', nowIso: iso}));
   assert.equal(JSON.stringify(start), snapshot);
-  assert.equal(played.state.角色.玩家.关系.阿青, '相识');
+  assert.deepEqual(played.state.角色.阿青.知识, ['钥匙已交出']);
   assert.equal(played.state.事件.约定看塔.状态, 1);
   assert.equal(played.state.动态伏笔[0].伏笔ID, clue.伏笔ID);
   assert.deepEqual(played.fileOps.moved, [{from: '世界书/地点/滨城.txt', to: '世界书/地点/滨城/滨城.txt'}]);
@@ -191,7 +191,7 @@ test('A1 纯 JS 闭包、默认数据与浏览器 ESM 单文件完整内存游�
   assert.equal(cast.presentCount, 2);
   assert.equal(cast.knownCount, 2);
   assert.deepEqual(cast.roles.map(item => item.id), ['玩家', role.id]);
-  assert.equal(cast.roles[0].variables.关系.阿青, '相识');
+  assert.deepEqual(cast.roles[1].variables.知识, ['钥匙已交出']);
   const castText = engine.formatPlayCast(cast);
   assert.match(castText, /滨城·旧塔 · 石阶/u);
   assert.match(castText, /### 阿青 \[在场\]/u);
@@ -1285,17 +1285,17 @@ test('ygg play cast 既有世界书（雾港）零剧透动态角色面板、动
     在场: ['灯塔学徒', '白棠'],
     新情况: [{
       事件ID: '商会馆初会',
-      摘要: '小满在商会馆结识白棠，获赠防风灯并在途中擦伤左颊。',
-      实际参与者: ['玩家', '灯塔学徒', '白棠'],
+      摘要: '学徒在商会馆结识白棠，获赠防风灯并在途中擦伤左颊。',
+      实际参与者: ['灯塔学徒', '白棠'],
       结束事件串: '',
       关键词: ['商会馆', '白棠'],
       变化: [
-        {路径: '角色.玩家.技艺.灯语', 操作: '设定', 值: '学徒'},
-        {路径: '角色.玩家.装备.灯具·风暴灯', 操作: '新增', 值: '完好/随身'},
-        {路径: '角色.玩家.关系.白棠', 操作: '设定', 值: '相识'},
-        {路径: '角色.玩家.好感度.白棠', 操作: '增加', 值: '25'},
-        {路径: '角色.玩家.体貌变化', 操作: '新增', 值: '左颊贴着一道海风擦伤的布条'},
-        {路径: '角色.白棠.关系.玩家', 操作: '设定', 值: '友好'},
+        {路径: '角色.灯塔学徒.技艺.灯语', 操作: '设定', 值: '学徒'},
+        {路径: '角色.灯塔学徒.装备.灯具·风暴灯', 操作: '新增', 值: '完好/随身'},
+        {路径: '角色.灯塔学徒.关系.白棠', 操作: '设定', 值: '相识'},
+        {路径: '角色.灯塔学徒.好感度.白棠', 操作: '增加', 值: '25'},
+        {路径: '角色.灯塔学徒.体貌变化', 操作: '新增', 值: '左颊贴着一道海风擦伤的布条'},
+        {路径: '角色.白棠.关系.灯塔学徒', 操作: '设定', 值: '友好'},
       ],
     }],
     世界扩展: extension(),
@@ -1317,19 +1317,19 @@ test('ygg play cast 既有世界书（雾港）零剧透动态角色面板、动
   assert.equal(self1.age, 21);
   assert.deepEqual(self1.locationChain, ['北湾', '雾港', '上城', '商会馆']);
   assert.equal(self1.scene, '二楼账房');
-  assert.deepEqual(self1.appearanceChanges, ['左颊贴着一道海风擦伤的布条']);
-  assert.equal(self1.abilities.技艺.灯语, '学徒');
-  assert.ok(self1.availableSkills.includes('灯语·短讯'));
-  assert.deepEqual(self1.equipment['灯具·风暴灯'], {状态: '完好', 位置: '随身'});
-  assert.equal(self1.variables.关系.白棠, '相识');
-  assert.equal(self1.variables.好感度.白棠, 25);
+  assert.deepEqual(apprentice1.appearanceChanges, ['左颊贴着一道海风擦伤的布条']);
+  assert.equal(apprentice1.abilities.技艺.灯语, '学徒');
+  assert.ok(apprentice1.availableSkills.includes('灯语·短讯'));
+  assert.deepEqual(apprentice1.equipment['灯具·风暴灯'], {状态: '完好', 位置: '随身'});
+  assert.equal(apprentice1.variables.关系.白棠, '相识');
+  assert.equal(apprentice1.variables.好感度.白棠, 25);
 
   assert.equal(apprentice1.age, 14);
   assert.equal(bai1.displayName, '白棠');
   assert.equal(bai1.present, true);
   assert.equal(bai1.profileId, '白棠·商会期');
   assert.equal(bai1.age, null);
-  assert.equal(bai1.variables.关系.玩家, '友好');
+  assert.equal(bai1.variables.关系.灯塔学徒, '友好');
 
   assert.equal(qin1.present, false);
   assert.equal(qin1.age, 63);
@@ -1358,8 +1358,8 @@ test('ygg play cast 既有世界书（雾港）零剧透动态角色面板、动
   assert.match(text1Res.stdout, /北湾·雾港·上城·商会馆 · 二楼账房 · 在场 3 \/ 已出场 4/u);
   assert.match(text1Res.stdout, /左颊贴着一道海风擦伤的布条/u);
   assert.match(text1Res.stdout, /灯具·风暴灯（完好，随身）/u);
-  assert.match(text1Res.stdout, /好感度：白棠：25/u);
-  assert.match(text1Res.stdout, /关系：白棠：相识/u);
+  assert.match(text1Res.stdout, /好感度：[^\n]*白棠：25/u);
+  assert.match(text1Res.stdout, /关系：[^\n]*白棠：相识/u);
   assert.match(text1Res.stdout, /### 秦守 \[已出场\]/u);
   assert.match(text1Res.stdout, /所在：北湾·雾港·灯塔\n/u);
 
@@ -1387,11 +1387,12 @@ test('ygg play cast 沙盒热生长、存亡状态标签与 pending 期间只读
       {id: '菲托亚领', 上级: '阿斯拉王国', 类型: '区域', 概况: '东北边境领地。'},
     ],
     初始角色: [
+      {id: '鲁迪'},
       {id: '保罗', 显示名: '格雷拉特·保罗', 别名: ['保罗大人'], 核心身份: ['村口骑士']},
       {id: '潜伏者', 显示名: '幕后黑影', 别名: ['黑影'], 核心身份: ['尚未登场的旅人']},
     ],
     初始场景: {地标: '菲托亚领', 场景: '领主大道', 在场: ['保罗']},
-    玩家: {模式: '自建', 档案: {姓名: '鲁迪'}},
+    玩家: {模式: '扮演', 扮演角色组: '鲁迪'},
   };
   await fs.writeFile(path.join(cwd, 'sandbox-cast.json'), JSON.stringify(spec, null, 2));
   const init = await command(cwd, 'sandbox-init', 'sb-cast', '--spec', 'sandbox-cast.json');
@@ -1401,7 +1402,7 @@ test('ygg play cast 沙盒热生长、存亡状态标签与 pending 期间只读
   const cast0 = await command(cwd, 'cast', 'sb-cast', '--json');
   assert.equal(cast0.presentCount, 2);
   assert.equal(cast0.knownCount, 2);
-  assert.deepEqual(cast0.roles.map(item => item.id), ['玩家', '保罗']);
+  assert.deepEqual(cast0.roles.map(item => item.id), ['鲁迪', '保罗']);
 
   const hidden = await run(cwd, ['play', 'cast', 'sb-cast', '--role', '幕后黑影']);
   assert.equal(hidden.code, 2);
@@ -1416,13 +1417,13 @@ test('ygg play cast 沙盒热生长、存亡状态标签与 pending 期间只读
     新情况: [{
       事件ID: '赠剑退场',
       摘要: '保罗赠出旧木剑并永久退场。',
-      实际参与者: ['玩家', '保罗'],
+      实际参与者: ['鲁迪', '保罗'],
       结束事件串: '',
       关键词: ['旧木剑'],
       变化: [
-        {路径: '角色.玩家.装备.旧木剑', 操作: '新增', 值: '完好/腰间'},
-        {路径: '角色.玩家.关系.保罗', 操作: '设定', 值: '信任'},
-        {路径: '角色.玩家.身份', 操作: '新增', 值: '布耶纳村少年'},
+        {路径: '角色.鲁迪.装备.旧木剑', 操作: '新增', 值: '完好/腰间'},
+        {路径: '角色.鲁迪.关系.保罗', 操作: '设定', 值: '信任'},
+        {路径: '角色.鲁迪.身份', 操作: '新增', 值: '布耶纳村少年'},
         {路径: '角色.保罗.存亡', 操作: '设定', 值: '退场'},
       ],
     }],
@@ -1449,7 +1450,7 @@ test('ygg play cast 沙盒热生长、存亡状态标签与 pending 期间只读
   assert.equal(castPendingJson.pending.stale, false);
   assert.equal(castPendingJson.presentCount, 1);
   assert.equal(castPendingJson.knownCount, 2);
-  assert.deepEqual(castPendingJson.roles.map(item => item.id), ['玩家', '保罗']);
+  assert.deepEqual(castPendingJson.roles.map(item => item.id), ['鲁迪', '保罗']);
   assert.equal(castPendingJson.roles[0].equipment.旧木剑.位置, '腰间');
   assert.deepEqual(castPendingJson.roles[0].variables.身份, ['布耶纳村少年']);
   assert.equal(castPendingJson.roles[1].displayName, '格雷拉特·保罗');

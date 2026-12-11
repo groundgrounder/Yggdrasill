@@ -5,7 +5,7 @@ use serde_json::{json, Value};
 use ygg_rust_core::{engine, package, storage, workspace};
 
 const EXPECTED_PROGRAM_FINGERPRINT: &str =
-    "17af913a480d75ecccb7d0079c64878a8dcc770f51ba629ed4c525a3879a15a5";
+    "9f8f8d6029fa897d71067048aed93e16e0553c56ed689331e0b5ae2b5052bd43";
 
 fn repo_root() -> PathBuf {
     // client/rust -> repo root
@@ -528,6 +528,22 @@ fn init_local_project_with_options_preserves_premise_protagonist_and_opening() {
     assert!(face.contains("林墨"));
     assert!(face.contains("木栈道尽头的铜灯次第亮起"));
 
+    assert!(face.contains("模式: 扮演"));
+    let role = proj_dir.join("世界书/角色/林墨");
+    for file in [
+        "角色组.yaml",
+        "基本信息.txt",
+        "档案/林墨·初遇期/角色印象.txt",
+    ] {
+        assert!(role.join(file).is_file(), "{file}");
+    }
+    let files = storage::read_world_files_dir(&proj_dir).unwrap();
+    let checked: Value = serde_json::from_str(
+        &engine::check_worldbook(serde_json::to_string(&files).unwrap()).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(checked["summary"]["错误"].as_u64(), Some(0), "{checked}");
+
     // 校验 0 错误且可直接进入本地扮演会话并正确解析玩家姓名
     let prep_raw = workspace::workspace_prepare_local_play_session(
         app_data.to_str().unwrap(),
@@ -540,6 +556,44 @@ fn init_local_project_with_options_preserves_premise_protagonist_and_opening() {
         prep["session"]["player_identity"]["display_name"].as_str(),
         Some("林墨")
     );
+
+    assert_eq!(prep["session"]["player_identity"]["mode"], "roleplay");
+    assert_eq!(prep["session"]["player_identity"]["role_id"], "林墨");
+
+    let anonymous_dir = tmp.join("anonymous");
+    workspace::workspace_init_local_project_with_options(
+        app_data.to_str().unwrap(),
+        anonymous_dir.to_str().unwrap(),
+        "无名世界",
+        "",
+        " ",
+        "",
+    )
+    .unwrap();
+    let anonymous_face = fs::read_to_string(anonymous_dir.join("卡面.yaml")).unwrap();
+    assert!(anonymous_face.contains("模式: 自建"));
+    assert!(anonymous_face.contains("档案: {}"));
+    assert_eq!(
+        fs::read_dir(anonymous_dir.join("世界书/角色"))
+            .unwrap()
+            .count(),
+        0
+    );
+
+    let invalid_dir = tmp.join("invalid");
+    for (name, message) in [("玩家", "保留词"), ("林/墨", "路径字符")] {
+        let err = workspace::workspace_init_local_project_with_options(
+            app_data.to_str().unwrap(),
+            invalid_dir.to_str().unwrap(),
+            "未创建",
+            "",
+            name,
+            "",
+        )
+        .unwrap_err();
+        assert!(err.contains(message), "{err}");
+        assert!(!invalid_dir.exists());
+    }
 
     let _ = fs::remove_dir_all(&tmp);
 }

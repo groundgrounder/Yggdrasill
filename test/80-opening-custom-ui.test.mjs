@@ -1,3 +1,4 @@
+import {applyCommands} from '../core/commands.mjs';
 import {test, assert, fs, path, fixture} from './helpers.mjs';
 import {compileWorldbook} from '../core/catalog.mjs';
 import {createProtocol} from '../core/protocol.mjs';
@@ -321,7 +322,7 @@ test('YG-CUST-02-A6：记账器自定义装备透出、动态记账追踪与玩�
   const plainPanel = view.player(plainState);
   assert.equal(plainPanel[1].项.some(([k]) => k === '自定义技能'), false);
 
-  // 2) 有自定义装备与自定义技能时：request 透出自定义装备清单与可写字段行；run 支持改态与移交 NPC
+  // 2) 有自定义装备与自定义技能时：request 透出自定义装备清单与可写字段行；协议支持历史自建装备改态，记账支持真实角色组之间的移交
   const customState = protocol.seal({
     开局时间: '潮历071年04月01日',
     玩家: {
@@ -340,42 +341,46 @@ test('YG-CUST-02-A6：记账器自定义装备透出、动态记账追踪与玩�
   assert.match(customReq.prompts[0].content, /黄铜旧怀表，表盖刻有航标/);
   assert.match(customReq.prompts[0].content, /角色\.<角色组ID>\.装备\.<自定义装备名称>：新增、设定、移除；状态为 .+，写作“状态\/位置”（仅限本局已声明自定义装备：祖传怀表）/);
 
-  // 改态：完好/随身 → 破损/木盒
-  const damaged = keeper.run(customState, {
-    时间: {方式: '不变', 日期: '', 事件ID: ''},
-    地点: {地标: '', 场景: ''},
-    在场: [],
-    发生的事件: [],
-    新情况: [{
-      事件ID: '怀表摔裂',
-      摘要: '祖传怀表摔裂后收进木盒。',
-      实际参与者: ['玩家'],
-      结束事件串: '',
-      变化: [{路径: '角色.玩家.装备.祖传怀表', 操作: '设定', 值: '破损/木盒'}],
-    }],
-  });
+  // 历史协议命令仍可修改自建角色装备，并移交给世界书角色。
+  const damaged = applyCommands(protocol, customState, [{动态事件: {
+    事件ID: '怀表摔裂',
+    摘要: '祖传怀表摔裂后收进木盒。',
+    实际参与者: ['玩家'],
+    变化: [{路径: '角色.玩家.装备.祖传怀表', 操作: '设定', 值: {状态: '破损', 位置: '木盒'}}],
+  }}]);
   assert.deepEqual(damaged.失败, []);
   assert.deepEqual(damaged.state.角色.玩家.装备['祖传怀表'], {状态: '破损', 位置: '木盒'});
 
-  // 移除玩家并移交给 NPC 秦守
-  const transferred = keeper.run(damaged.state, {
+  const legacyTransfer = applyCommands(protocol, damaged.state, [{动态事件: {
+    事件ID: '交表给学徒',
+    摘要: '学徒接过怀表。',
+    实际参与者: ['玩家', '灯塔学徒'],
+    变化: [
+      {路径: '角色.玩家.装备.祖传怀表', 操作: '移除'},
+      {路径: '角色.灯塔学徒.装备.祖传怀表', 操作: '新增', 值: {状态: '破损', 位置: '木盒'}},
+    ],
+  }}]);
+  assert.deepEqual(legacyTransfer.失败, []);
+  assert.equal(Object.hasOwn(legacyTransfer.state.角色.玩家.装备, '祖传怀表'), false);
+
+  const transferred = keeper.run(legacyTransfer.state, {
     时间: {方式: '不变', 日期: '', 事件ID: ''},
     地点: {地标: '', 场景: ''},
     在场: ['秦守'],
     发生的事件: [],
     新情况: [{
       事件ID: '托付怀表',
-      摘要: '玩家将受损怀表交给秦守保管。',
-      实际参与者: ['玩家', '秦守'],
+      摘要: '学徒将受损怀表交给秦守保管。',
+      实际参与者: ['灯塔学徒', '秦守'],
       结束事件串: '',
       变化: [
-        {路径: '角色.玩家.装备.祖传怀表', 操作: '移除', 值: ''},
+        {路径: '角色.灯塔学徒.装备.祖传怀表', 操作: '移除', 值: ''},
         {路径: '角色.秦守.装备.祖传怀表', 操作: '新增', 值: '破损/灯塔抽屉'},
       ],
     }],
   });
   assert.deepEqual(transferred.失败, []);
-  assert.equal(Object.hasOwn(transferred.state.角色.玩家.装备, '祖传怀表'), false);
+  assert.equal(Object.hasOwn(transferred.state.角色.灯塔学徒.装备, '祖传怀表'), false);
   assert.deepEqual(transferred.state.角色.秦守.装备['祖传怀表'], {状态: '破损', 位置: '灯塔抽屉'});
 
   // 3) 玩家面板正确展示 自定义技能 与 自定义装备

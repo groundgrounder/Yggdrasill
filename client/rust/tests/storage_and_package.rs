@@ -20,7 +20,7 @@ use ygg_rust_core::package;
 use ygg_rust_core::storage;
 
 const EXPECTED_PROGRAM_FINGERPRINT: &str =
-    "17af913a480d75ecccb7d0079c64878a8dcc770f51ba629ed4c525a3879a15a5";
+    "9f8f8d6029fa897d71067048aed93e16e0553c56ed689331e0b5ae2b5052bd43";
 
 fn client_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -208,6 +208,77 @@ fn test_zip_world_roundtrip_with_novel_passthrough_and_zip_slip_blocking() {
             err.contains("安全拦截"),
             "错误消息应明确提示安全拦截（symlink）：{err}"
         );
+    }
+}
+
+#[test]
+fn sandbox_protagonist_creates_worldbook_role_or_anonymous_opening() {
+    let tmp = TempGuard(temp_test_dir("sandbox-protagonist"));
+    let app_dir = tmp.0.to_str().unwrap();
+    let create = |name: &str| {
+        storage::create_sandbox_world(
+            app_dir,
+            "雾港".to_string(),
+            String::new(),
+            name.to_string(),
+            String::new(),
+        )
+    };
+
+    let world = create("  林砚  ").unwrap();
+    let assert_role_world = |id: &str| {
+        let root = tmp.0.join("worlds").join(id).join("files");
+        let role = root.join("世界书/角色/林砚");
+        for file in [
+            "角色组.yaml",
+            "基本信息.txt",
+            "档案/林砚·初遇期/角色印象.txt",
+        ] {
+            assert!(role.join(file).is_file(), "{file}");
+        }
+        let face = fs::read_to_string(root.join("卡面.yaml")).unwrap();
+        assert!(face.contains("模式: 扮演") && face.contains("扮演角色组:"));
+        let files = storage::read_world_files_dir(&root).unwrap();
+        let checked: Value = serde_json::from_str(
+            &engine::check_worldbook(serde_json::to_string(&files).unwrap()).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(checked["summary"]["错误"].as_u64(), Some(0), "{checked}");
+        let session: Value =
+            serde_json::from_str(&storage::load_world_session_json(app_dir, id).unwrap()).unwrap();
+        assert_eq!(session["player_identity"]["mode"], "roleplay");
+        assert_eq!(session["player_identity"]["role_id"], "林砚");
+        assert_eq!(session["player_identity"]["display_name"], "林砚");
+    };
+    assert_role_world(&world.id);
+
+    let png = tmp.0.join("wugang.png");
+    let exported =
+        package::export_world_card_png(app_dir, &world.id, png.to_str().unwrap()).unwrap();
+    assert_eq!(
+        exported.program_fingerprint.as_deref(),
+        Some(EXPECTED_PROGRAM_FINGERPRINT)
+    );
+    let imported = package::import_card_file(app_dir, png.to_str().unwrap()).unwrap();
+    assert_role_world(&imported.id);
+
+    let anonymous = create("  ").unwrap();
+    let raw = storage::load_world_session_json(app_dir, &anonymous.id).unwrap();
+    let session: Value = serde_json::from_str(&raw).unwrap();
+    assert_eq!(
+        session["save"]["state"]["开局"]["玩家"],
+        json!({"模式": "自建", "档案": {}})
+    );
+    assert!(session["save"]["state"]["开局"]["角色组"]
+        .as_object()
+        .unwrap()
+        .is_empty());
+
+    for name in ["玩家", "__proto__", "constructor", "prototype"] {
+        assert!(create(name).unwrap_err().contains("保留词"));
+    }
+    for name in ["林/砚", "林.砚", "林\\砚", "林\0砚", "林\t砚"] {
+        assert!(create(name).unwrap_err().contains("路径字符或控制字符"));
     }
 }
 
@@ -437,7 +508,7 @@ async fn test_dual_model_play_turn_growth_review_and_rollback() {
                     {
                         "事件ID": "初遇守灯人",
                         "摘要": "玩家次日清晨登上灯塔石阶并结识守灯人阿澄。",
-                        "实际参与者": ["玩家", "阿澄"],
+                        "实际参与者": ["苏航", "阿澄"],
                         "结束事件串": "",
                         "关键词": ["灯塔", "阿澄"],
                         "变化": []

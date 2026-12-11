@@ -601,6 +601,7 @@ pub fn workspace_init_local_project_with_options(
     if trimmed.is_empty() {
         return Err("新建项目目录路径不能为空".to_string());
     }
+    let protagonist = storage::validate_worldbook_role_id(protagonist_name)?;
     let root = Path::new(trimmed);
     fs::create_dir_all(root).map_err(|e| format!("创建项目目录失败：{e}"))?;
     let canonical_root = fs::canonicalize(root).map_err(|e| format!("规范化项目目录失败：{e}"))?;
@@ -638,12 +639,12 @@ pub fn workspace_init_local_project_with_options(
     } else {
         opening_greeting.trim().to_string()
     };
-    let player_archive_yaml = if protagonist_name.trim().is_empty() {
-        "    档案: {}".to_string()
+    let player_yaml = if protagonist.is_empty() {
+        "    模式: 自建\n    档案: {}".to_string()
     } else {
         format!(
-            "    档案:\n      姓名: {}",
-            yaml_scalar(protagonist_name.trim())
+            "    模式: 扮演\n    扮演角色组: {}",
+            storage::yaml_inline(&protagonist)
         )
     };
 
@@ -677,6 +678,40 @@ pub fn workspace_init_local_project_with_options(
     ] {
         fs::create_dir_all(join_rel_path(&canonical_root, sub))
             .map_err(|e| format!("创建标准目录失败 {sub}：{e}"))?;
+    }
+
+    if !protagonist.is_empty() {
+        let dir = format!("世界书/角色/{protagonist}");
+        let profile_id = format!("{protagonist}·初遇期");
+        let profile = storage::yaml_inline(&profile_id);
+        let name = storage::yaml_inline(&protagonist);
+        let profile_file = format!("档案/{profile_id}/角色印象.txt");
+        let role_files = [
+            (
+                "角色组.yaml",
+                format!(
+                    "显示名: {name}\n角色包: 主线\n分类: 主角\n默认启用: true\n初始化方式: 出场自动\n档案:\n  - 档案ID: {profile}\n    默认: true\n"
+                ),
+            ),
+            (
+                "基本信息.txt",
+                format!(
+                    "姓名: {name}\n性别: 未知\n种族: 人类\n出身: 来历尚待展开。\n稳定体貌:\n  体型: 寻常身形。\n能力特征:\n  特征: []\n  技能补充: []\n"
+                ),
+            ),
+            (
+                profile_file.as_str(),
+                format!(
+                    "核心身份: [{name}]\n行为准则:\n  - 按当下处境与自身利害行事。\n  - 依据实际相处态度回应他人。\n价值优先: [自身安危, 眼前目标]\n表达规律:\n  自称与称呼: 按常理自称与称呼他人。\n通用反应:\n  - 面对陌生试探: 保持观察。\n  - 面对突发变故: 先稳住局面再作决断。\n表现禁区: [不提前断言未知之事。]\n"
+                ),
+            ),
+        ];
+        for (name, content) in role_files {
+            let rel = format!("{dir}/{name}");
+            if !join_rel_path(&canonical_root, &rel).exists() {
+                atomic_write_bytes(&canonical_root, &rel, content.as_bytes())?;
+            }
+        }
     }
 
     let initial_files: Vec<(&str, String)> = vec![
@@ -719,10 +754,9 @@ pub fn workspace_init_local_project_with_options(
         (
             "卡面.yaml",
             format!(
-                "卡ID: yggdrasill.local.project\n卡版本: 1.0.0\n名称: {}\n描述: {}\n开局:\n  开局时间: 纪元0001年01月01日\n  玩家:\n    模式: 自建\n{}\n开场白: {}\n",
+                "卡ID: yggdrasill.local.project\n卡版本: 1.0.0\n名称: {}\n描述: {}\n开局:\n  开局时间: 纪元0001年01月01日\n  玩家:\n{player_yaml}\n开场白: {}\n",
                 yaml_scalar(&clean_title),
                 yaml_scalar(&face_desc_text),
-                player_archive_yaml,
                 yaml_scalar(&face_opening_text),
             ),
         ),

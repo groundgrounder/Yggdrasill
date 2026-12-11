@@ -100,7 +100,13 @@ export function buildLivingExtensionSchema(decl) {
 
 export function buildLivingExtensionRules(decl) {
   const caps = extractLivingCapabilities(decl);
-  const rules = ['## 世界扩展', '只登记本轮正文确立且将持续使用的新对象。已经登记的对象沿用已有 ID。'];
+  const rules = [
+    '## 世界扩展',
+    '只登记本轮正文确立且将持续使用的新对象。已经登记的对象沿用已有 ID。',
+    '- 新增条目与角色的 id、名称、显示名必须与作品正文语言一致。中文作品一律使用简洁自然的中文短语（如“雾港码头”“老渔夫”），严禁使用英文、拼音或下划线（如 old_harbor、lin_yan）。',
+    '- 世界书已存在的角色组（尤其是当前扮演角色）严禁重复写入新增角色，严禁以“玩家”作为 id 或显示名。',
+    '- 只输出 Schema 定义的字段，严禁添加额外备注或说明键（如“新增角色备注”）。',
+  ];
   for (const {key, name, action} of libraries) {
     const cap = caps[key];
     if (!cap.enabled) continue;
@@ -179,7 +185,7 @@ export function expansionWriter(files, {catalog, decl}, {initial = false} = {}) 
     const id = entryId(item.id);
     if (roleIDs.has(id)) throw new Error(`角色组 ID 已存在：${id}`);
     const dir = `世界书/角色/${id}`, profileID = `${id}·初遇期`;
-    const name = clean(item.显示名, id);
+    const name = initial && item.显示名 === id ? id : clean(item.显示名, id);
     const aliases = texts(item.别名, cleanValue => clean(cleanValue)).filter(alias => alias !== name && alias !== id);
     const traits = texts(item.体貌特征, phrase), attire = texts(item.穿着习惯, sentence);
     const identities = texts(item.核心身份, phrase);

@@ -94,6 +94,46 @@ fn test_visuals_what_if_and_context_preview_on_sanguo_and_wugang() {
     });
     assert!(has_multi_period, "三国角色应存在多分期档案与增量对比");
 
+    let locations = sanguo_vis["meta"]["locations"].as_array().unwrap();
+    assert!(locations.iter().any(|location| location["id"] == "涿县"));
+    for id in ["刘备", "张飞"] {
+        assert!(sg_profiles.iter().any(|profile| profile["groupId"] == id));
+    }
+
+    let late_roles_options = json!({
+        "plan": "榜前长叹",
+        "location": "涿县",
+        "presentGroups": ["刘备", "张飞"],
+    });
+    let late_roles: Value = serde_json::from_str(
+        &engine::ide_preview_context(sanguo_json.clone(), late_roles_options.to_string()).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(late_roles["ok"], true);
+    assert_eq!(late_roles["input"]["plan"], "榜前长叹");
+    assert_eq!(late_roles["input"]["location"], "涿县");
+    for id in ["刘备", "张飞"] {
+        assert!(late_roles["hitCharacters"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|hit| {
+                hit["groupId"] == id
+                    && hit["form"] == "完整"
+                    && hit["file"].as_str().is_some_and(|p| !p.is_empty())
+            }));
+    }
+    assert!(late_roles["hitEntries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|hit| { hit["id"] == "涿县" && hit["library"] == "地点" }));
+    assert_eq!(late_roles["totalChars"], 9344);
+    println!(
+        "榜前长叹 / 涿县 / 刘备、张飞：{} 字符",
+        late_roles["totalChars"]
+    );
+
     // 选一个三国演义前置事件做 What-If 排除，验证产生明确分岔 Diff
     let sample_event_id = sg_tree_edges
         .iter()

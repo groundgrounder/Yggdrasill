@@ -1392,10 +1392,10 @@ assert.ok(Object.hasOwn(protocolFail.失败[0], '序号'), '协议执行错误�
 assert.equal(protocol.chainStatus(direct10, '学徒修习'), '进行中');
 const dynSmokeReq = directKeeper.request(direct10, {input: '', narration: '学徒与我约定告别灯塔。'});
 assert.match(dynSmokeReq.prompts[0].content, /进行中事件串[\s\S]*学徒修习/);
-assert.ok(dynSmokeReq.schema.value.properties.新情况.items.properties.实际参与者.items.enum.includes('玩家'));
+assert.ok(!dynSmokeReq.schema.value.properties.新情况.items.properties.实际参与者.items.enum.includes('玩家'));
 assert.ok(dynSmokeReq.schema.value.properties.新情况.items.properties.结束事件串.enum.includes('学徒修习'));
 const dynSmoke = directKeeper.run(direct10, {...directFull(direct10),
-  新情况: [{事件ID: '码头告别', 摘要: '学徒与玩家约定提前告别灯塔修习。', 实际参与者: ['玩家', '灯塔学徒'], 结束事件串: '学徒修习', 变化: []}]});
+  新情况: [{事件ID: '码头告别', 摘要: '学徒与玩家约定提前告别灯塔修习。', 实际参与者: ['灯塔学徒'], 结束事件串: '学徒修习', 变化: []}]});
 assert.deepEqual(dynSmoke.失败, []);
 assert.ok(dynSmoke.已写入.includes('码头告别'));
 assert.equal(protocol.chainStatus(dynSmoke.state, '学徒修习'), '已结束');
@@ -2905,7 +2905,7 @@ keeperReplies.push(JSON.stringify({
   在场: ['秦守'],
   发生的事件: [],
   新情况: [
-    {事件ID: '灯塔晨雾', 摘要: '陆离在灯塔门前见到晨雾。', 实际参与者: ['玩家'], 结束事件串: '', 变化: [{路径: '角色.灯塔学徒.知识', 操作: '新增', 值: '陆离到访灯塔'}]},
+    {事件ID: '灯塔晨雾', 摘要: '陆离在灯塔门前见到晨雾。', 实际参与者: [], 结束事件串: '', 变化: [{路径: '角色.灯塔学徒.知识', 操作: '新增', 值: '陆离到访灯塔'}]},
     {事件ID: '开场坏项', 摘要: '触发协议失败。', 实际参与者: [], 结束事件串: '', 变化: [{路径: '角色.秦守.姓名', 操作: '设定', 值: 'x'}]},
   ],
 }));
@@ -2956,7 +2956,7 @@ assert.equal(JSON.stringify(chat), snapBeforeFloor0Repair);
 
 keeperReplies.push(JSON.stringify({
   时间: {方式: '不变', 日期: '', 事件ID: ''}, 地点: {地标: '', 场景: ''}, 在场: ['秦守'], 发生的事件: [],
-  新情况: [{事件ID: '晨雾补记', 摘要: '补记晨雾线索。', 实际参与者: ['玩家'], 结束事件串: '', 变化: [{路径: '角色.灯塔学徒.知识', 操作: '新增', 值: '灯塔铁门微潮'}]}],
+  新情况: [{事件ID: '晨雾补记', 摘要: '补记晨雾线索。', 实际参与者: [], 结束事件串: '', 变化: [{路径: '角色.灯塔学徒.知识', 操作: '新增', 值: '灯塔铁门微潮'}]}],
 }));
 assert.equal(await closePopup(1), true, '第 0 楼留空增量修补应成功');
 await open0Inc;

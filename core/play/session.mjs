@@ -53,6 +53,77 @@ function parseKeep(value) {
   return jsonClone(value);
 }
 
+// 仅递归裁剪封闭对象的表外键。保留声明字段的类型和取值，交给校验处理。
+function pruneUnknownFields(value, schema) {
+  if (schema?.type === 'array' && Array.isArray(value)) {
+    return value.map(item => pruneUnknownFields(item, schema.items));
+  }
+  if (schema?.type !== 'object' || !isMap(value)) return value;
+  return Object.fromEntries(Object.entries(value).flatMap(([key, child]) => {
+    if (has(schema.properties, key)) return [[key, pruneUnknownFields(child, schema.properties[key])]];
+    if (schema.additionalProperties === false) return [];
+    return [[key, pruneUnknownFields(child, schema.additionalProperties)]];
+  }));
+}
+
+function protagonistOf(state, catalog) {
+  const player = state.开局?.玩家;
+  const roleplay = player?.模式 === '扮演' ? player.扮演角色组 : null;
+  const group = catalog.groups.find(group => group.id === roleplay);
+  const names = new Set(['玩家', roleplay, group?.内容?.显示名, player?.档案?.姓名]
+    .filter(isText).map(name => name.trim()));
+  return {roleplay, names};
+}
+
+function cleanExtension(value, schema, {catalog}, protagonistNames) {
+  const extension = pruneUnknownFields(value, schema);
+  if (!isMap(extension)) return extension;
+  for (const [action, entries] of [
+    ['新增角色', catalog.groups], ['新增地点', catalog.entries.地点],
+    ['新增势力', catalog.entries.势力], ['新增装备', catalog.entries.装备],
+  ]) {
+    if (!Array.isArray(extension[action])) continue;
+    const role = action === '新增角色';
+    const seen = new Set((entries ?? []).map(entry => entry.id));
+    const itemSchema = schema.properties[action].items;
+    extension[action] = extension[action].filter(item => {
+      // 有真实校验错误的项即使重名，也须由后续校验报错。
+      if (validateSchema(item, itemSchema).length) return true;
+      if (seen.has(item.id) || (role && (protagonistNames.has(item.id) ||
+          protagonistNames.has(item.显示名?.trim())))) return false;
+      seen.add(item.id);
+      return true;
+    });
+  }
+  return extension;
+}
+
+function cleanRoleIDs(value, resolve) {
+  if (!Array.isArray(value)) return value;
+  const seen = new Set();
+  return value.flatMap(item => {
+    if (typeof item !== 'string') return [item];
+    const id = resolve(item.trim());
+    if (!id || seen.has(id)) return [];
+    seen.add(id);
+    return [id];
+  });
+}
+
+function cleanBookkeeperOutput(value, schema, {roleplay, names}) {
+  const output = pruneUnknownFields(value, schema);
+  if (has(output, '在场')) {
+    output.在场 = cleanRoleIDs(output.在场, id => names.has(id) ? null : id);
+  }
+  for (const [key, field] of [['新情况', '实际参与者'], ['动态伏笔', '相关角色']]) {
+    if (!Array.isArray(output[key])) continue;
+    for (const item of output[key]) {
+      if (has(item, field)) item[field] = cleanRoleIDs(item[field], id => id === '玩家' ? roleplay : id);
+    }
+  }
+  return output;
+}
+
 export async function initSandboxSession(spec, {defaults, preferences, nowIso} = {}) {
   ensureClone();
   try {
@@ -170,6 +241,7 @@ export async function buildPlayBookkeeperPrompt({files, state, input = '', narra
   const request = bookkeeper.request(state, {input, narration, hint});
   const schema = jsonClone(request.schema.value);
   let system = request.prompts[0].content;
+  const knownRoles = catalog.groups.map(group => group.id);
   if (living) {
     schema.properties.世界扩展 = buildLivingExtensionSchema(decl);
     schema.required.push('世界扩展');
@@ -185,11 +257,12 @@ export async function buildPlayBookkeeperPrompt({files, state, input = '', narra
       delete fields.动态伏笔.items.properties.相关地点.items.enum;
     }
     system += `\n\n${buildLivingExtensionRules(decl)}`;
+    if (knownRoles.length) system += `\n当前已登记角色组（严禁重复写入新增角色）：${knownRoles.join('、')}`;
   }
   if (prefs.narratorPersona.enabled) {
     system += `\n\n${formatNarratorIsolationBlock(prefs.narratorPersona)}`;
   }
-  return {living, knownRoles: Object.keys(state.开局.角色组), knownLocations: (catalog.entries.地点 ?? []).map(entry => entry.id),
+  return {living, knownRoles, knownLocations: (catalog.entries.地点 ?? []).map(entry => entry.id),
     system, user: request.prompts[1].content, schema};
 }
 
@@ -204,11 +277,14 @@ export async function commitPlayTurn({files, session, state, input = '', narrati
     const before = normalizeFiles(files), nextFiles = {...before};
     let runtime = await compilePlayFiles(before);
     const nextBase = jsonClone(state);
-    const {世界扩展: extension, ...coreKeep} = parsed;
-    let expansions = {}, moved = [];
+    const {世界扩展: rawExtension, ...rawCoreKeep} = parsed;
+    const protagonist = protagonistOf(state, runtime.catalog);
+    let expansions = {}, moved = [], extension;
     if (has(parsed, '世界扩展')) {
       if (session.living !== true) return failure('extension-schema', ['本局未启用世界扩展']);
-      const issues = validateSchema(extension, buildLivingExtensionSchema(runtime.decl));
+      const schema = buildLivingExtensionSchema(runtime.decl);
+      extension = cleanExtension(rawExtension, schema, runtime, protagonist.names);
+      const issues = validateSchema(extension, schema);
       if (issues.length) return failure('extension-schema', issues);
       const written = expansionWriter(nextFiles, runtime).apply(extension);
       ({expansions, moved} = written);
@@ -223,6 +299,7 @@ export async function commitPlayTurn({files, session, state, input = '', narrati
     }
     const {protocol, bookkeeper} = keeperFor(runtime);
     const request = bookkeeper.request(nextBase, {input, narration});
+    const coreKeep = cleanBookkeeperOutput(rawCoreKeep, request.schema.value, protagonist);
     const issues = validateSchema(coreKeep, request.schema.value);
     if (issues.length) return failure('schema', issues, {commands: []});
     const {commands, errors} = bookkeeper.toCommands(nextBase, coreKeep);
@@ -232,7 +309,8 @@ export async function commitPlayTurn({files, session, state, input = '', narrati
     const nextSession = {...session, currentFloor: session.currentFloor + 1, updatedAt: timestamp(nowIso)};
     const nextState = result.state;
     const fileOps = differences(before, nextFiles, moved);
-    const floorRecord = {floor: nextSession.currentFloor, timestamp: nextSession.updatedAt, input, narration, keepJson: parsed,
+    const recordedKeep = extension === undefined ? coreKeep : {...coreKeep, 世界扩展: extension};
+    const floorRecord = {floor: nextSession.currentFloor, timestamp: nextSession.updatedAt, input, narration, keepJson: recordedKeep,
       expansions, createdFiles: fileOps.created, movedFiles: fileOps.moved, commands, applied: result.已写入, warnings, state: nextState};
     return {ok: true, files: nextFiles, fileOps, session: nextSession, state: nextState, floorRecord,
       chatLines: floorChat(nextSession, nextState, narration, input), expansions, applied: result.已写入, warnings,
