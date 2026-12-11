@@ -7,6 +7,7 @@ import {fileURLToPath} from 'node:url';
 import {createBookkeeper, validateSchema} from '../adapter/bookkeeper.mjs';
 import {buildLivingExtensionSchema, buildPlayBookkeeperPrompt, commitPlayTurn, initCardSession, initSandboxSession} from '../core/play.mjs';
 import {WORLDBOOK_ROOT, checkPlayFiles, clearPlayCompileCache, compilePlayFiles} from '../core/play/helpers.mjs';
+import {fillBookkeeperDefaults} from '../core/play/normalize.mjs';
 import {createProtocol} from '../core/protocol.mjs';
 import {writableFields} from '../core/text.mjs';
 import {parseYaml} from '../core/yaml.mjs';
@@ -76,6 +77,47 @@ test('空白沙盒与三国演义的记账请求按能力裁剪并达成体量�
   for (const [name, result] of [['沙盒', prompt], ['三国演义', large]]) {
     assert.ok(result.promptGuide.length <= 950, `${name} promptGuide: ${result.promptGuide.length}`);
     t.diagnostic(`${name} system=${result.system.length} schema=${JSON.stringify(result.schema).length} promptGuide=${result.promptGuide.length}`);
+  }
+});
+
+test('非热生长紧凑记账仅列启用角色，在本局已列唯一扮演组时省略清单', async () => {
+  const blank = await sandbox({初始角色: [{id: '守塔人'}, {id: '船夫'}, {id: '禁用角色'}]});
+  const base = success(await initCardSession({
+    files: blank.files, nowIso: iso,
+    sealOptions: {开局时间: day, 角色组: {禁用角色: {启用: false}}},
+  }));
+  assert.equal(base.session.living, false);
+  const prompt = await promptFor(base, {living: base.session.living});
+  assert.deepEqual(prompt.knownRoles, ['守塔人', '禁用角色', '船夫']);
+  assert.doesNotMatch(prompt.system, /守塔人|船夫|当前已登记角色组/u);
+  assert.deepEqual(prompt.promptGuide.split('\n').filter(line => line.startsWith('可用角色组：')),
+    ['可用角色组：守塔人、船夫']);
+  assert.doesNotMatch(prompt.promptGuide, /禁用角色|与已登记角色组/u);
+
+  const solo = await sandbox({初始角色: [{id: '林砚'}], 玩家: {模式: '扮演', 扮演角色组: '林砚'}});
+  const soloPrompt = await promptFor(solo, {living: false});
+  assert.match(soloPrompt.system, /扮演角色组: 林砚/u);
+  assert.doesNotMatch(soloPrompt.promptGuide, /林砚|可用角色组|与已登记角色组/u);
+});
+
+test('自建玩家的旧扮演字段不影响角色组清单', async () => {
+  const base = await sandbox({初始角色: [{id: '船夫'}]});
+  assert.equal(base.state.开局.玩家.模式, '自建');
+  base.state.开局.玩家.扮演角色组 = '船夫';
+  const living = await promptFor(base);
+  assert.doesNotMatch(living.system, /扮演角色组: 船夫/u);
+  assert.match(living.system, /当前已登记角色组（严禁重复写入新增角色）：船夫/u);
+  const fixed = await promptFor(base, {living: false});
+  assert.match(fixed.promptGuide, /^可用角色组：船夫$/mu);
+});
+
+test('无预设事件 Schema 时直接填默认值可接收空或非空事件列表', async () => {
+  const {schema: noEventsSchema} = await promptFor(await sandbox(), {living: false});
+  assert.equal('发生的事件' in noEventsSchema.properties, false);
+  for (const events of [[], [{事件ID: '报信', 分支ID: '发生'}]]) {
+    const value = {发生的事件: structuredClone(events)};
+    assert.doesNotThrow(() => fillBookkeeperDefaults(value, noEventsSchema));
+    assert.deepEqual(value.发生的事件, events);
   }
 });
 

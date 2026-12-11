@@ -28,7 +28,7 @@ export function fillBookkeeperDefaults(value, {properties}) {
     fillChanges(value.时间回溯.保留变化, properties.时间回溯.properties.保留变化);
   }
 
-  if (Array.isArray(value.发生的事件)) {
+  if (Array.isArray(value.发生的事件) && properties.发生的事件) {
     for (const event of value.发生的事件) fillObject(event, properties.发生的事件.items.properties, {显示标题: ''});
   }
   if (Array.isArray(value.新情况)) {

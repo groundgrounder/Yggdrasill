@@ -18747,7 +18747,7 @@ ${hint}` : ""}`;
         return "";
     }
   }
-  function buildPromptGuide({ properties }) {
+  function buildPromptGuide({ properties }, { enabledRoles = [], hasKnownRoleList = false } = {}) {
     const { 世界扩展: extension, ...core } = properties;
     const skeleton = shape({ type: "object", properties: core });
     const choices = [
@@ -18756,13 +18756,18 @@ ${hint}` : ""}`;
       ["动态伏笔.操作", core.动态伏笔.items.properties.操作],
       ["时间回溯.操作", core.时间回溯?.properties.操作]
     ];
+    const listRoles = !hasKnownRoleList && enabledRoles.length > 0;
+    let references = "上方「本局」「地点列表」「可写字段」";
+    if (hasKnownRoleList) references += "与已登记角色组";
+    if (listRoles) references += "及下方「可用角色组」";
     const lines = [
       "## 输出 JSON 格式",
       '只输出一个 JSON 对象。仅填写本轮有变动的字段，无变动的字段或空列表可省略，全无变化时可输出 {}。若原在场角色全部离场，明确写 "在场":[]。',
       JSON.stringify(skeleton),
       choices.filter(([, field]) => field).map(([path, field]) => `${path}：${field.enum.join("/")}`).join("；"),
-      "地标、角色组 ID 和变化路径参照上方「本局」「地点列表」「可写字段」与已登记角色组。"
+      `地标、角色组 ID 和变化路径参照${references}。`
     ];
+    if (listRoles) lines.push(`可用角色组：${enabledRoles.join("、")}`);
     if (extension) {
       lines.push("世界扩展为对象，以下各项为对象列表（无新增可省略）：");
       for (const [name, { items }] of Object.entries(extension.properties)) {
@@ -18808,7 +18813,7 @@ ${hint}` : ""}`;
     if (isMap2(value.时间回溯) && properties.时间回溯) {
       fillChanges(value.时间回溯.保留变化, properties.时间回溯.properties.保留变化);
     }
-    if (Array.isArray(value.发生的事件)) {
+    if (Array.isArray(value.发生的事件) && properties.发生的事件) {
       for (const event of value.发生的事件) fillObject(event, properties.发生的事件.items.properties, { 显示标题: "" });
     }
     if (Array.isArray(value.新情况)) {
@@ -19091,6 +19096,10 @@ ${formatPlayPreferencesBlock(preferences)}`;
     const schema4 = jsonClone(request.schema.value);
     let system = request.prompts[0].content;
     const knownRoles = catalog.groups.map((group) => group.id);
+    const enabledRoles = knownRoles.filter((id) => state.开局?.角色组?.[id]?.启用 === true);
+    const roleplay = state.开局?.玩家?.模式 === "扮演" ? state.开局.玩家.扮演角色组 : null;
+    const hasKnownRoleList = living && knownRoles.length > 0 && !(knownRoles.length === 1 && knownRoles[0] === roleplay);
+    const guideRoles = enabledRoles.length === 1 && enabledRoles[0] === roleplay ? [] : enabledRoles;
     if (living) {
       schema4.properties.世界扩展 = buildLivingExtensionSchema(decl);
       schema4.required.push("世界扩展");
@@ -19107,8 +19116,7 @@ ${formatPlayPreferencesBlock(preferences)}`;
       system += `
 
 ${buildLivingExtensionRules(decl)}`;
-      const roleplay = state.开局?.玩家?.扮演角色组;
-      if (knownRoles.length && !(knownRoles.length === 1 && knownRoles[0] === roleplay)) {
+      if (hasKnownRoleList) {
         system += `
 当前已登记角色组（严禁重复写入新增角色）：${knownRoles.join("、")}`;
       }
@@ -19125,7 +19133,7 @@ ${formatNarratorIsolationBlock(prefs.narratorPersona)}`;
       system,
       user: request.prompts[1].content,
       schema: schema4,
-      promptGuide: buildPromptGuide(schema4)
+      promptGuide: buildPromptGuide(schema4, { enabledRoles: guideRoles, hasKnownRoleList })
     };
   }
   async function commitPlayTurn({ files, session, state, input = "", narration, keepJson, allowPartial = false, nowIso }) {

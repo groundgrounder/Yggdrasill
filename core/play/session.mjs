@@ -245,6 +245,11 @@ export async function buildPlayBookkeeperPrompt({files, state, input = '', narra
   const schema = jsonClone(request.schema.value);
   let system = request.prompts[0].content;
   const knownRoles = catalog.groups.map(group => group.id);
+  const enabledRoles = knownRoles.filter(id => state.开局?.角色组?.[id]?.启用 === true);
+  const roleplay = state.开局?.玩家?.模式 === '扮演' ? state.开局.玩家.扮演角色组 : null;
+  // 扮演组已在本局事实中列出。在只有扮演组的空白作品中无需重复列举。
+  const hasKnownRoleList = living && knownRoles.length > 0 && !(knownRoles.length === 1 && knownRoles[0] === roleplay);
+  const guideRoles = enabledRoles.length === 1 && enabledRoles[0] === roleplay ? [] : enabledRoles;
   if (living) {
     schema.properties.世界扩展 = buildLivingExtensionSchema(decl);
     schema.required.push('世界扩展');
@@ -260,9 +265,7 @@ export async function buildPlayBookkeeperPrompt({files, state, input = '', narra
       delete fields.动态伏笔.items.properties.相关地点.items.enum;
     }
     system += `\n\n${buildLivingExtensionRules(decl)}`;
-    // 扮演组已在本局事实中列出。在只有扮演组的空白作品中无需重复列举。
-    const roleplay = state.开局?.玩家?.扮演角色组;
-    if (knownRoles.length && !(knownRoles.length === 1 && knownRoles[0] === roleplay)) {
+    if (hasKnownRoleList) {
       system += `\n当前已登记角色组（严禁重复写入新增角色）：${knownRoles.join('、')}`;
     }
   }
@@ -270,7 +273,8 @@ export async function buildPlayBookkeeperPrompt({files, state, input = '', narra
     system += `\n\n${formatNarratorIsolationBlock(prefs.narratorPersona)}`;
   }
   return {living, knownRoles, knownLocations: (catalog.entries.地点 ?? []).map(entry => entry.id),
-    system, user: request.prompts[1].content, schema, promptGuide: buildPromptGuide(schema)};
+    system, user: request.prompts[1].content, schema,
+    promptGuide: buildPromptGuide(schema, {enabledRoles: guideRoles, hasKnownRoleList})};
 }
 
 export async function commitPlayTurn({files, session, state, input = '', narration, keepJson, allowPartial = false, nowIso}) {

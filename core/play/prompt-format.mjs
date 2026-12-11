@@ -6,7 +6,7 @@ function shape({type, properties, items}) {
   }
 }
 
-export function buildPromptGuide({properties}) {
+export function buildPromptGuide({properties}, {enabledRoles = [], hasKnownRoleList = false} = {}) {
   const {世界扩展: extension, ...core} = properties;
   const skeleton = shape({type: 'object', properties: core});
   const choices = [
@@ -15,13 +15,18 @@ export function buildPromptGuide({properties}) {
     ['动态伏笔.操作', core.动态伏笔.items.properties.操作],
     ['时间回溯.操作', core.时间回溯?.properties.操作],
   ];
+  const listRoles = !hasKnownRoleList && enabledRoles.length > 0;
+  let references = '上方「本局」「地点列表」「可写字段」';
+  if (hasKnownRoleList) references += '与已登记角色组';
+  if (listRoles) references += '及下方「可用角色组」';
   const lines = [
     '## 输出 JSON 格式',
     '只输出一个 JSON 对象。仅填写本轮有变动的字段，无变动的字段或空列表可省略，全无变化时可输出 {}。若原在场角色全部离场，明确写 "在场":[]。',
     JSON.stringify(skeleton),
     choices.filter(([, field]) => field).map(([path, field]) => `${path}：${field.enum.join('/')}`).join('；'),
-    '地标、角色组 ID 和变化路径参照上方「本局」「地点列表」「可写字段」与已登记角色组。',
+    `地标、角色组 ID 和变化路径参照${references}。`,
   ];
+  if (listRoles) lines.push(`可用角色组：${enabledRoles.join('、')}`);
   if (extension) {
     lines.push('世界扩展为对象，以下各项为对象列表（无新增可省略）：');
     for (const [name, {items}] of Object.entries(extension.properties)) {
