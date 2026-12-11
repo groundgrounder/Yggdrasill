@@ -368,10 +368,10 @@ class _IdeWorldTreeCanvasState extends State<IdeWorldTreeCanvas> {
                           nodes.length,
                           visibleEdges.length,
                         ),
-                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                        style: yggMonoTextStyle(
+                          base: Theme.of(context).textTheme.labelSmall,
+                          platform: Theme.of(context).platform,
                           color: tokens.inkSecondary,
-                          fontFamily: 'Menlo',
-                          fontFamilyFallback: kYggMonoFontFallback,
                           fontSize: 11,
                         ),
                       ),
@@ -413,13 +413,12 @@ class _IdeWorldTreeCanvasState extends State<IdeWorldTreeCanvas> {
                             padding: const EdgeInsets.symmetric(horizontal: 5),
                             child: Text(
                               '${(_currentScale * 100).round()}%',
-                              style: Theme.of(context).textTheme.labelSmall
-                                  ?.copyWith(
-                                    fontSize: 11,
-                                    color: tokens.inkPrimary,
-                                    fontFamily: 'Menlo',
-                                    fontFamilyFallback: kYggMonoFontFallback,
-                                  ),
+                              style: yggMonoTextStyle(
+                                base: Theme.of(context).textTheme.labelSmall,
+                                platform: Theme.of(context).platform,
+                                fontSize: 11,
+                                color: tokens.inkPrimary,
+                              ),
                             ),
                           ),
                           Tooltip(
@@ -748,10 +747,10 @@ class _IdeWorldTreeCanvasState extends State<IdeWorldTreeCanvas> {
                 node.earliest.isNotEmpty ? node.earliest : node.id,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                style: yggMonoTextStyle(
+                  base: Theme.of(context).textTheme.labelSmall,
+                  platform: Theme.of(context).platform,
                   color: tokens.inkTertiary,
-                  fontFamily: 'Menlo',
-                  fontFamilyFallback: kYggMonoFontFallback,
                   fontSize: 10.5,
                 ),
               ),
@@ -784,10 +783,11 @@ class _IdeWorldTreeCanvasState extends State<IdeWorldTreeCanvas> {
                   if (node.branches.length > 1)
                     Text(
                       '${node.branches.length}B',
-                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                      style: yggMonoTextStyle(
+                        base: Theme.of(context).textTheme.labelSmall,
+                        platform: Theme.of(context).platform,
                         fontSize: 10,
                         color: tokens.inkSecondary,
-                        fontFamily: 'Menlo',
                       ),
                     ),
                 ],
@@ -849,10 +849,10 @@ class _IdeWorldTreeCanvasState extends State<IdeWorldTreeCanvas> {
                 node.earliest,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                style: yggMonoTextStyle(
+                  base: Theme.of(context).textTheme.labelSmall,
+                  platform: Theme.of(context).platform,
                   fontSize: 10,
-                  fontFamily: 'Menlo',
-                  fontFamilyFallback: kYggMonoFontFallback,
                   color: tokens.inkTertiary,
                 ),
               ),
@@ -920,10 +920,10 @@ class _IdeWorldTreeCanvasState extends State<IdeWorldTreeCanvas> {
                     const SizedBox(height: 3),
                     Text(
                       node.id,
-                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                      style: yggMonoTextStyle(
+                        base: Theme.of(context).textTheme.labelSmall,
+                        platform: Theme.of(context).platform,
                         color: tokens.inkTertiary,
-                        fontFamily: 'Menlo',
-                        fontFamilyFallback: kYggMonoFontFallback,
                       ),
                     ),
                   ],
@@ -974,9 +974,9 @@ class _IdeWorldTreeCanvasState extends State<IdeWorldTreeCanvas> {
               node.latest.isNotEmpty && node.latest != node.earliest
                   ? '${node.earliest} → ${node.latest}'
                   : node.earliest,
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                fontFamily: 'Menlo',
-                fontFamilyFallback: kYggMonoFontFallback,
+              style: yggMonoTextStyle(
+                base: Theme.of(context).textTheme.bodySmall,
+                platform: Theme.of(context).platform,
                 color: tokens.inkPrimary,
               ),
             ),

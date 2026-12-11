@@ -1,5 +1,6 @@
 import 'dart:ui' show lerpDouble;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 /// 4/8pt 统一间距网格。
@@ -39,9 +40,15 @@ class YggReadingTypography {
   final double minTextScale;
   final double maxTextScale;
 
-  TextStyle bodyStyle(Color color, {double scale = 1.0}) {
+  TextStyle bodyStyle(
+    Color color, {
+    double scale = 1.0,
+    TargetPlatform? platform,
+  }) {
     final clamped = scale.clamp(minTextScale, maxTextScale);
     return TextStyle(
+      fontFamily: yggUiFontFamily(platform: platform),
+      fontFamilyFallback: yggUiFontFallback(platform: platform),
       fontSize: baseFontSize * clamped,
       fontWeight: FontWeight.w400,
       height: lineHeight,
@@ -236,18 +243,152 @@ class YggThemeTokens extends ThemeExtension<YggThemeTokens> {
   }
 }
 
-/// 等宽字体跨平台回退链（确保中英混排代码、路径、日期与终端零缺字）。
-const List<String> kYggMonoFontFallback = <String>[
-  'SF Mono',
-  'Consolas',
-  'PingFang SC',
-  'Hiragino Sans GB',
+/// Windows UI 无衬线中文回退链（英数走 Segoe UI，中文走 Microsoft YaHei UI 对齐基线，避免回退 SimSun）。
+const List<String> kYggUiFontFallbackWindows = <String>[
+  'Microsoft YaHei UI',
   'Microsoft YaHei',
   'Noto Sans CJK SC',
-  'YggSans',
+  'sans-serif',
+];
+
+/// macOS / iOS UI 中文回退链（主字体保持原生 SF Pro）。
+const List<String> kYggUiFontFallbackApple = <String>[
+  'PingFang SC',
+  'Hiragino Sans GB',
+  'Noto Sans CJK SC',
+  'sans-serif',
+];
+
+/// Linux / Android 及其他平台 UI 中文回退链。
+const List<String> kYggUiFontFallbackOther = <String>[
+  'Noto Sans CJK SC',
+  'Source Han Sans SC',
+  'WenQuanYi Micro Hei',
+  'PingFang SC',
+  'Microsoft YaHei UI',
+  'Microsoft YaHei',
+  'sans-serif',
+];
+
+/// Windows 等宽字体回退链（主字体 Cascadia Mono，依次回退 Consolas 与微软雅黑 UI）。
+const List<String> kYggMonoFontFallbackWindows = <String>[
+  'Consolas',
+  'Microsoft YaHei UI',
+  'Microsoft YaHei',
+  'Noto Sans CJK SC',
   'monospace',
   'sans-serif',
 ];
+
+/// macOS / iOS 等宽字体回退链（主字体 SF Mono，依次回退 Menlo 与苹方）。
+const List<String> kYggMonoFontFallbackApple = <String>[
+  'Menlo',
+  'PingFang SC',
+  'Hiragino Sans GB',
+  'Noto Sans CJK SC',
+  'monospace',
+  'sans-serif',
+];
+
+/// Linux / Android 及其他平台等宽字体回退链。
+const List<String> kYggMonoFontFallbackOther = <String>[
+  'Noto Sans Mono CJK SC',
+  'DejaVu Sans Mono',
+  'Liberation Mono',
+  'Noto Sans CJK SC',
+  'Source Han Sans SC',
+  'sans-serif',
+];
+
+/// 兼容保留的通用等宽字体跨平台回退链（确保中英混排代码、路径、日期与终端零缺字）。
+const List<String> kYggMonoFontFallback = <String>[
+  'Cascadia Mono',
+  'SF Mono',
+  'Consolas',
+  'Menlo',
+  'Microsoft YaHei UI',
+  'Microsoft YaHei',
+  'PingFang SC',
+  'Hiragino Sans GB',
+  'Noto Sans Mono CJK SC',
+  'Noto Sans CJK SC',
+  'monospace',
+  'sans-serif',
+];
+
+/// 按目标平台解析 UI 主字体（Windows 显式使用 Segoe UI，macOS / iOS 与其他平台保持系统默认）。
+String? yggUiFontFamily({TargetPlatform? platform}) {
+  final resolved = platform ?? defaultTargetPlatform;
+  return switch (resolved) {
+    TargetPlatform.windows => 'Segoe UI',
+    TargetPlatform.macOS || TargetPlatform.iOS => null,
+    _ => null,
+  };
+}
+
+/// 按目标平台解析 UI 字体回退链。
+List<String> yggUiFontFallback({TargetPlatform? platform}) {
+  final resolved = platform ?? defaultTargetPlatform;
+  return switch (resolved) {
+    TargetPlatform.windows => kYggUiFontFallbackWindows,
+    TargetPlatform.macOS || TargetPlatform.iOS => kYggUiFontFallbackApple,
+    _ => kYggUiFontFallbackOther,
+  };
+}
+
+/// 按目标平台解析等宽主字体。
+String yggMonoFontFamily({TargetPlatform? platform}) {
+  final resolved = platform ?? defaultTargetPlatform;
+  return switch (resolved) {
+    TargetPlatform.windows => 'Cascadia Mono',
+    TargetPlatform.macOS || TargetPlatform.iOS => 'SF Mono',
+    _ => 'monospace',
+  };
+}
+
+/// 按目标平台解析等宽字体回退链。
+List<String> yggMonoFontFallback({TargetPlatform? platform}) {
+  final resolved = platform ?? defaultTargetPlatform;
+  return switch (resolved) {
+    TargetPlatform.windows => kYggMonoFontFallbackWindows,
+    TargetPlatform.macOS || TargetPlatform.iOS => kYggMonoFontFallbackApple,
+    _ => kYggMonoFontFallbackOther,
+  };
+}
+
+/// 构造跨平台等宽文本样式（可基于已有 [base] 合并，或独立创建）。
+TextStyle yggMonoTextStyle({
+  TextStyle? base,
+  double? fontSize,
+  double? height,
+  FontWeight? fontWeight,
+  Color? color,
+  double? letterSpacing,
+  TargetPlatform? platform,
+}) {
+  final family = yggMonoFontFamily(platform: platform);
+  final fallback = yggMonoFontFallback(platform: platform);
+  if (base != null) {
+    return base.copyWith(
+      fontFamily: family,
+      fontFamilyFallback: fallback,
+      fontSize: fontSize,
+      height: height,
+      fontWeight: fontWeight,
+      color: color,
+      letterSpacing: letterSpacing,
+    );
+  }
+  return TextStyle(
+    fontFamily: family,
+    fontFamilyFallback: fallback,
+    fontSize: fontSize,
+    height: height,
+    fontWeight: fontWeight,
+    color: color,
+    letterSpacing: letterSpacing,
+  );
+}
 
 extension YggThemeContextX on BuildContext {
   YggThemeTokens get yggTokens {

@@ -370,8 +370,8 @@ class _BootstrapPageState extends State<BootstrapPage> {
                   ),
                   child: SelectableText(
                     info.bundleSha256,
-                    style: TextStyle(
-                      fontFamily: 'monospace',
+                    style: yggMonoTextStyle(
+                      platform: Theme.of(context).platform,
                       fontSize: 11.5,
                       height: 1.45,
                       color: tokens.inkSecondary,
@@ -502,8 +502,8 @@ class _BootstrapPageState extends State<BootstrapPage> {
                       ),
                       Text(
                         l10n.selfCheckDurationMs(report.totalMs),
-                        style: TextStyle(
-                          fontFamily: 'monospace',
+                        style: yggMonoTextStyle(
+                          platform: Theme.of(context).platform,
                           fontSize: 12.5,
                           fontWeight: FontWeight.w600,
                           color: tokens.inkPrimary,
@@ -557,8 +557,8 @@ class _BootstrapPageState extends State<BootstrapPage> {
                   ),
                   child: SelectableText(
                     report.renderedExcerpt,
-                    style: TextStyle(
-                      fontFamily: 'monospace',
+                    style: yggMonoTextStyle(
+                      platform: Theme.of(context).platform,
                       fontSize: 12,
                       height: 1.55,
                       color: tokens.inkSecondary,
@@ -779,8 +779,8 @@ class _SelfCheckStepRow extends StatelessWidget {
           ),
           child: Text(
             duration,
-            style: TextStyle(
-              fontFamily: 'monospace',
+            style: yggMonoTextStyle(
+              platform: Theme.of(context).platform,
               fontSize: 11.5,
               color: tokens.inkSecondary,
             ),

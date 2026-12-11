@@ -245,9 +245,8 @@ class IdeDiffViewer extends StatelessWidget {
       alpha: isDark ? 0.16 : 0.11,
     );
     final emptyBg = tokens.surfaceSubtle.withValues(alpha: 0.45);
-    final monoStyle = TextStyle(
-      fontFamily: 'Menlo',
-      fontFamilyFallback: const <String>['SF Mono', 'Consolas', 'monospace'],
+    final monoStyle = yggMonoTextStyle(
+      platform: Theme.of(context).platform,
       fontSize: 12.5,
       height: 1.55,
       color: tokens.inkPrimary,
@@ -297,8 +296,9 @@ class IdeDiffViewer extends StatelessWidget {
                   ),
                   child: Text(
                     l10n.ideDiffStats(diff.addedLines, diff.removedLines),
-                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                      fontFamily: 'Menlo',
+                    style: yggMonoTextStyle(
+                      base: Theme.of(context).textTheme.labelSmall,
+                      platform: Theme.of(context).platform,
                       color: diff.hasChanges
                           ? tokens.inkPrimary
                           : tokens.inkSecondary,

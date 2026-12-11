@@ -77,8 +77,6 @@ class _NovelSyncSheetState extends State<NovelSyncSheet> {
       _preview = widget.initialPreview;
       _proposalJson = widget.initialProposalJson ?? '{}';
       _phase = _SyncPhase.preview;
-    } else if (_hasConfiguredModel) {
-      _extractAndPreview();
     }
   }
 
@@ -436,6 +434,32 @@ class _NovelSyncSheetState extends State<NovelSyncSheet> {
     }
 
     final preview = _preview;
+    if (_phase == _SyncPhase.idle && preview == null) {
+      return YggCard(
+        key: const Key('novel-sync-ready-card'),
+        backgroundColor: tokens.surfaceElevated,
+        borderColor: tokens.borderSubtle,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Text(
+              l10n.novelSyncReadyNotice(_effectiveModel().model.trim()),
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: tokens.inkPrimary,
+                height: 1.55,
+              ),
+            ),
+            const SizedBox(height: 14),
+            FilledButton.icon(
+              key: const Key('novel-sync-start-button'),
+              onPressed: _extractAndPreview,
+              icon: const Icon(YggIcons.syncSettings, size: 15),
+              label: Text(l10n.novelSyncStartAction),
+            ),
+          ],
+        ),
+      );
+    }
     if (preview == null) {
       return const SizedBox.shrink();
     }
@@ -557,12 +581,11 @@ class _NovelSyncSheetState extends State<NovelSyncSheet> {
                             path,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: Theme.of(context).textTheme.labelSmall
-                                ?.copyWith(
-                                  fontFamily: 'Menlo',
-                                  fontFamilyFallback: kYggMonoFontFallback,
-                                  color: tokens.inkPrimary,
-                                ),
+                            style: yggMonoTextStyle(
+                              base: Theme.of(context).textTheme.labelSmall,
+                              platform: Theme.of(context).platform,
+                              color: tokens.inkPrimary,
+                            ),
                           ),
                         ),
                       ],

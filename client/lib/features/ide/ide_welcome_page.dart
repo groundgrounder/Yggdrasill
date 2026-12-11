@@ -897,9 +897,9 @@ class _LocalWorkRow extends StatelessWidget {
                       project.rootPath,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                        fontFamily: 'Menlo',
-                        fontFamilyFallback: kYggMonoFontFallback,
+                      style: yggMonoTextStyle(
+                        base: Theme.of(context).textTheme.labelSmall,
+                        platform: Theme.of(context).platform,
                         fontSize: 11,
                         color: tokens.inkTertiary,
                       ),

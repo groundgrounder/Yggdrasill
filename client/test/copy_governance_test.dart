@@ -87,6 +87,26 @@ void main() {
         containsAll(<String>['从本章试戏', '从本章游玩']),
         reason: 'copy-glossary.json 须锁定「从本章扮演」为首选术语并禁「从本章试戏/从本章游玩」',
       );
+      expect(
+        preferred['极简'],
+        containsAll(<String>['微缩点', '极简点']),
+        reason: 'copy-glossary.json 须锁定「极简」为首选术语并禁「微缩点/极简点」',
+      );
+      expect(
+        preferred['紧凑'],
+        containsAll(<String>['紧凑块', '极简块']),
+        reason: 'copy-glossary.json 须锁定「紧凑」为首选术语并禁「紧凑块/极简块」',
+      );
+      expect(
+        preferred['标准'],
+        contains('标准节点'),
+        reason: 'copy-glossary.json 须锁定「标准」为首选术语并禁「标准节点」',
+      );
+      expect(
+        preferred['详细'],
+        contains('详情卡'),
+        reason: 'copy-glossary.json 须锁定「详细」为首选术语并禁「详情卡」',
+      );
       final forbidden = (glossary['forbidden'] as List<dynamic>)
           .map((e) => e.toString())
           .toList();

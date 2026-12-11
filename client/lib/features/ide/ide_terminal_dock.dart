@@ -320,9 +320,13 @@ class IdeTerminalDock extends StatelessWidget {
                       theme: termTheme,
                       autofocus: false,
                       alwaysShowCursor: true,
-                      textStyle: const TerminalStyle(
-                        fontFamily: 'Menlo',
-                        fontFamilyFallback: kYggMonoFontFallback,
+                      textStyle: TerminalStyle(
+                        fontFamily: yggMonoFontFamily(
+                          platform: Theme.of(context).platform,
+                        ),
+                        fontFamilyFallback: yggMonoFontFallback(
+                          platform: Theme.of(context).platform,
+                        ),
                         fontSize: 12.5,
                         height: 1.35,
                       ),

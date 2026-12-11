@@ -215,22 +215,22 @@ class _AgentFileChangeRow extends StatelessWidget {
               file.path,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+              style: yggMonoTextStyle(
+                base: Theme.of(context).textTheme.bodySmall,
+                platform: Theme.of(context).platform,
                 fontSize: 11.5,
                 color: onTap != null ? tokens.inkPrimary : tokens.inkSecondary,
-                fontFamily: 'Menlo',
-                fontFamilyFallback: kYggMonoFontFallback,
               ),
             ),
           ),
           const SizedBox(width: 6),
           Text(
             l10n.ideDiffStats(file.linesAdded, file.linesRemoved),
-            style: Theme.of(context).textTheme.labelSmall?.copyWith(
+            style: yggMonoTextStyle(
+              base: Theme.of(context).textTheme.labelSmall,
+              platform: Theme.of(context).platform,
               fontSize: 10.5,
               color: tokens.inkTertiary,
-              fontFamily: 'Menlo',
-              fontFamilyFallback: kYggMonoFontFallback,
             ),
           ),
         ],

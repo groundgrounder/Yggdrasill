@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'ygg_tokens.dart';
@@ -5,21 +6,36 @@ import 'ygg_tokens.dart';
 /// 构建「暖纸亮 / 深炭暗」纯墨白明暗双主题。
 /// 显式装配 ColorScheme 与组件皮肤，彻底关闭默认 Material 3 紫灰底色与厚重阴影。
 abstract final class YggTheme {
-  static ThemeData light({YggReadingTypography? reading}) => _build(
+  static ThemeData light({
+    YggReadingTypography? reading,
+    TargetPlatform? platform,
+  }) => _build(
     Brightness.light,
     reading != null
         ? YggThemeTokens.paperLight.copyWith(reading: reading)
         : YggThemeTokens.paperLight,
+    platform: platform,
   );
 
-  static ThemeData dark({YggReadingTypography? reading}) => _build(
+  static ThemeData dark({
+    YggReadingTypography? reading,
+    TargetPlatform? platform,
+  }) => _build(
     Brightness.dark,
     reading != null
         ? YggThemeTokens.charcoalDark.copyWith(reading: reading)
         : YggThemeTokens.charcoalDark,
+    platform: platform,
   );
 
-  static ThemeData _build(Brightness brightness, YggThemeTokens tokens) {
+  static ThemeData _build(
+    Brightness brightness,
+    YggThemeTokens tokens, {
+    TargetPlatform? platform,
+  }) {
+    final resolvedPlatform = platform ?? defaultTargetPlatform;
+    final uiFontFamily = yggUiFontFamily(platform: resolvedPlatform);
+    final uiFontFallback = yggUiFontFallback(platform: resolvedPlatform);
     final isDark = brightness == Brightness.dark;
     final onPrimary = isDark
         ? const Color(0xFF171614)
@@ -63,9 +79,14 @@ abstract final class YggTheme {
       surfaceTint: Colors.transparent,
     );
 
-    final baseTextTheme = ThemeData(brightness: brightness).textTheme;
+    final baseTextTheme = ThemeData(
+      brightness: brightness,
+      platform: resolvedPlatform,
+    ).textTheme;
     final textTheme = baseTextTheme.copyWith(
       headlineMedium: TextStyle(
+        fontFamily: uiFontFamily,
+        fontFamilyFallback: uiFontFallback,
         fontSize: 24,
         fontWeight: FontWeight.w600,
         height: 1.3,
@@ -73,40 +94,57 @@ abstract final class YggTheme {
         color: tokens.inkPrimary,
       ),
       titleLarge: TextStyle(
+        fontFamily: uiFontFamily,
+        fontFamilyFallback: uiFontFallback,
         fontSize: 18,
         fontWeight: FontWeight.w600,
         height: 1.35,
         color: tokens.inkPrimary,
       ),
       titleMedium: TextStyle(
+        fontFamily: uiFontFamily,
+        fontFamilyFallback: uiFontFallback,
         fontSize: 15,
         fontWeight: FontWeight.w600,
         height: 1.4,
         color: tokens.inkPrimary,
       ),
-      bodyLarge: tokens.reading.bodyStyle(tokens.inkPrimary),
+      bodyLarge: tokens.reading.bodyStyle(
+        tokens.inkPrimary,
+        platform: resolvedPlatform,
+      ),
       bodyMedium: TextStyle(
+        fontFamily: uiFontFamily,
+        fontFamilyFallback: uiFontFallback,
         fontSize: 14,
         height: 1.6,
         color: tokens.inkPrimary,
       ),
       bodySmall: TextStyle(
+        fontFamily: uiFontFamily,
+        fontFamilyFallback: uiFontFallback,
         fontSize: 12.5,
         height: 1.5,
         color: tokens.inkSecondary,
       ),
       labelLarge: TextStyle(
+        fontFamily: uiFontFamily,
+        fontFamilyFallback: uiFontFallback,
         fontSize: 13.5,
         fontWeight: FontWeight.w600,
         letterSpacing: 0.2,
         color: tokens.inkPrimary,
       ),
       labelMedium: TextStyle(
+        fontFamily: uiFontFamily,
+        fontFamilyFallback: uiFontFallback,
         fontSize: 12,
         fontWeight: FontWeight.w500,
         color: tokens.inkSecondary,
       ),
       labelSmall: TextStyle(
+        fontFamily: uiFontFamily,
+        fontFamilyFallback: uiFontFallback,
         fontSize: 11,
         fontWeight: FontWeight.w500,
         letterSpacing: 0.3,
@@ -116,7 +154,10 @@ abstract final class YggTheme {
 
     return ThemeData(
       useMaterial3: true,
+      platform: resolvedPlatform,
       brightness: brightness,
+      fontFamily: uiFontFamily,
+      fontFamilyFallback: uiFontFallback,
       colorScheme: colorScheme,
       scaffoldBackgroundColor: tokens.canvas,
       canvasColor: tokens.canvas,
@@ -249,7 +290,12 @@ abstract final class YggTheme {
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(YggRadii.sm),
         ),
-        labelStyle: TextStyle(fontSize: 12.5, color: tokens.inkPrimary),
+        labelStyle: TextStyle(
+          fontFamily: uiFontFamily,
+          fontFamilyFallback: uiFontFallback,
+          fontSize: 12.5,
+          color: tokens.inkPrimary,
+        ),
       ),
       popupMenuTheme: PopupMenuThemeData(
         color: tokens.surface,
@@ -272,18 +318,11 @@ abstract final class YggTheme {
             ? const Color(0xFF2A2824)
             : const Color(0xFF262420),
         contentTextStyle: TextStyle(
-          fontFamily: baseTextTheme.bodyMedium?.fontFamily ?? 'Roboto',
+          fontFamily: uiFontFamily,
+          fontFamilyFallback: uiFontFallback,
           fontSize: 13,
           height: 1.45,
           color: isDark ? const Color(0xFFEDEAE2) : const Color(0xFFFCFBF8),
-          fontFamilyFallback: const <String>[
-            'PingFang SC',
-            'Hiragino Sans GB',
-            'Microsoft YaHei',
-            'Noto Sans CJK SC',
-            'YggSans',
-            'sans-serif',
-          ],
         ),
         actionTextColor: isDark
             ? tokens.accentPrimary

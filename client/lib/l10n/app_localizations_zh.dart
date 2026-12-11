@@ -1705,6 +1705,9 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String get ideVisWhatIfIdleNotice => '调整推演条件后，点击「运行推演」查看结果。';
+
+  @override
   String get ideVisWhatIfNoDiff => '当前推演与默认时间轴一致，可尝试排除事件、改选分支或停用角色组后再次运行。';
 
   @override
@@ -1754,6 +1757,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get ideVisCtxRun => '更新预览';
+
+  @override
+  String get ideVisCtxIdleNotice => '调整预览设置后，点击「更新预览」查看上下文预览。';
 
   @override
   String ideVisCtxTotalChars(int count) {
@@ -2008,22 +2014,22 @@ class AppLocalizationsZh extends AppLocalizations {
   String get wbDropBottomHint => '向下拆分';
 
   @override
-  String get ideVisDensityPrefix => '密度：';
+  String get ideVisDensityPrefix => '显示：';
 
   @override
   String get ideVisDensityAutoShort => '自动';
 
   @override
-  String get ideVisDensityMicroShort => '微缩点';
+  String get ideVisDensityMicroShort => '极简';
 
   @override
-  String get ideVisDensityCompactShort => '紧凑块';
+  String get ideVisDensityCompactShort => '紧凑';
 
   @override
-  String get ideVisDensityStandardShort => '标准节点';
+  String get ideVisDensityStandardShort => '标准';
 
   @override
-  String get ideVisDensityDetailShort => '详情卡';
+  String get ideVisDensityDetailShort => '详细';
 
   @override
   String get ideVisZoomInTooltip => '放大画布';
@@ -2487,6 +2493,14 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get novelSyncSheetTitle => '同步设定';
+
+  @override
+  String novelSyncReadyNotice(String model) {
+    return '将使用当前模型「$model」提取本章新增或变更的世界书设定，经确认后再写入。';
+  }
+
+  @override
+  String get novelSyncStartAction => '开始同步';
 
   @override
   String get novelSyncExtracting => '正在整理本章设定变更…';

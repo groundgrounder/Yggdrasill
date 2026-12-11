@@ -1016,6 +1016,7 @@
       }
     }
   },
+  "ideVisWhatIfIdleNotice": "调整推演条件后，点击「运行推演」查看结果。",
   "ideVisWhatIfNoDiff": "当前推演与默认时间轴一致，可尝试排除事件、改选分支或停用角色组后再次运行。",
   "ideVisWhatIfSectionRemoved": "推演中未发生",
   "ideVisWhatIfSectionAdded": "推演新发生事件",
@@ -1033,6 +1034,7 @@
   "ideVisCtxInputHint": "输入一段对话或行动以触发关键词与角色提及…",
   "ideVisCtxBookkeeping": "包含状态同步指令",
   "ideVisCtxRun": "更新预览",
+  "ideVisCtxIdleNotice": "调整预览设置后，点击「更新预览」查看上下文预览。",
   "ideVisCtxTotalChars": "总字符数：{count}",
   "@ideVisCtxTotalChars": {
     "placeholders": {
@@ -1177,12 +1179,12 @@
   "wbDropRightHint": "向右拆分",
   "wbDropTopHint": "向上拆分",
   "wbDropBottomHint": "向下拆分",
-  "ideVisDensityPrefix": "密度：",
+  "ideVisDensityPrefix": "显示：",
   "ideVisDensityAutoShort": "自动",
-  "ideVisDensityMicroShort": "微缩点",
-  "ideVisDensityCompactShort": "紧凑块",
-  "ideVisDensityStandardShort": "标准节点",
-  "ideVisDensityDetailShort": "详情卡",
+  "ideVisDensityMicroShort": "极简",
+  "ideVisDensityCompactShort": "紧凑",
+  "ideVisDensityStandardShort": "标准",
+  "ideVisDensityDetailShort": "详细",
   "ideVisZoomInTooltip": "放大画布",
   "ideVisZoomOutTooltip": "缩小画布",
   "ideVisZoomFitShort": "适应",
@@ -1422,6 +1424,15 @@
   "novelToolPlayFromChapter": "从本章扮演",
   "novelAccountedBadge": "已同步",
   "novelSyncSheetTitle": "同步设定",
+  "novelSyncReadyNotice": "将使用当前模型「{model}」提取本章新增或变更的世界书设定，经确认后再写入。",
+  "@novelSyncReadyNotice": {
+    "placeholders": {
+      "model": {
+        "type": "String"
+      }
+    }
+  },
+  "novelSyncStartAction": "开始同步",
   "novelSyncExtracting": "正在整理本章设定变更…",
   "novelSyncValidating": "正在校验提案并生成预览…",
   "novelSyncApplying": "正在写入世界书并标记本章…",

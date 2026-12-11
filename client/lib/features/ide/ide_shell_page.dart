@@ -2340,11 +2340,11 @@ class _IdeShellPageState extends State<IdeShellPage> {
                     _isMacPlatform(context)
                         ? l10n.ideSearchShortcutHintMac
                         : l10n.ideSearchShortcutHint,
-                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                    style: yggMonoTextStyle(
+                      base: Theme.of(context).textTheme.labelSmall,
+                      platform: Theme.of(context).platform,
                       fontSize: 10,
                       color: tokens.inkSecondary,
-                      fontFamily: 'Menlo',
-                      fontFamilyFallback: kYggMonoFontFallback,
                     ),
                   ),
                 ),
@@ -3272,9 +3272,9 @@ class _IdeShellPageState extends State<IdeShellPage> {
                     buf.path,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                      fontFamily: 'Menlo',
-                      fontFamilyFallback: kYggMonoFontFallback,
+                    style: yggMonoTextStyle(
+                      base: Theme.of(context).textTheme.labelSmall,
+                      platform: Theme.of(context).platform,
                       color: tokens.inkSecondary,
                     ),
                   ),

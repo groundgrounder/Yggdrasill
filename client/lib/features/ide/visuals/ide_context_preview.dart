@@ -57,10 +57,6 @@ class _IdeContextPreviewPanelState extends State<IdeContextPreviewPanel> {
     _sanitizeSelections();
     if (widget.initialPreview != null) {
       _preview = widget.initialPreview;
-    } else if (widget.visuals.worldTree.nodes.isNotEmpty) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _runPreview();
-      });
     }
   }
 
@@ -467,11 +463,44 @@ class _IdeContextPreviewPanelState extends State<IdeContextPreviewPanel> {
     }
     final data = _preview;
     if (data == null) {
+      if (_loading) {
+        return Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              CircularProgressIndicator(color: tokens.accentPrimary),
+              const SizedBox(height: 12),
+              Text(
+                l10n.ideVisLoading,
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                  color: tokens.inkSecondary,
+                ),
+              ),
+            ],
+          ),
+        );
+      }
       return Center(
-        child: Text(
-          l10n.ideVisLoading,
-          style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-            color: tokens.inkSecondary,
+        key: const Key('ide-ctx-idle-empty'),
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Icon(
+                YggIcons.contextPreview,
+                size: 28,
+                color: tokens.inkTertiary,
+              ),
+              const SizedBox(height: 10),
+              Text(
+                l10n.ideVisCtxIdleNotice,
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                  color: tokens.inkSecondary,
+                ),
+              ),
+            ],
           ),
         ),
       );
@@ -505,9 +534,9 @@ class _IdeContextPreviewPanelState extends State<IdeContextPreviewPanel> {
                   if (data.resolvedTime.isNotEmpty)
                     Text(
                       data.resolvedTime,
-                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                        fontFamily: 'Menlo',
-                        fontFamilyFallback: kYggMonoFontFallback,
+                      style: yggMonoTextStyle(
+                        base: Theme.of(context).textTheme.labelSmall,
+                        platform: Theme.of(context).platform,
                         color: tokens.inkTertiary,
                       ),
                     ),
@@ -576,13 +605,12 @@ class _IdeContextPreviewPanelState extends State<IdeContextPreviewPanel> {
                           width: 118,
                           child: Text(
                             '<${data.sections[i].tag}>',
-                            style: Theme.of(context).textTheme.labelSmall
-                                ?.copyWith(
-                                  fontFamily: 'Menlo',
-                                  fontFamilyFallback: kYggMonoFontFallback,
-                                  color: tokens.inkPrimary,
-                                  fontWeight: FontWeight.w600,
-                                ),
+                            style: yggMonoTextStyle(
+                              base: Theme.of(context).textTheme.labelSmall,
+                              platform: Theme.of(context).platform,
+                              color: tokens.inkPrimary,
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
                         ),
                         Expanded(
@@ -604,12 +632,12 @@ class _IdeContextPreviewPanelState extends State<IdeContextPreviewPanel> {
                           child: Text(
                             '${data.sections[i].chars} (${(data.sections[i].ratio * 100).toStringAsFixed(1)}%)',
                             textAlign: TextAlign.right,
-                            style: Theme.of(context).textTheme.labelSmall
-                                ?.copyWith(
-                                  fontFamily: 'Menlo',
-                                  color: tokens.inkSecondary,
-                                  fontSize: 10.5,
-                                ),
+                            style: yggMonoTextStyle(
+                              base: Theme.of(context).textTheme.labelSmall,
+                              platform: Theme.of(context).platform,
+                              color: tokens.inkSecondary,
+                              fontSize: 10.5,
+                            ),
                           ),
                         ),
                       ],
@@ -687,9 +715,9 @@ class _IdeContextPreviewPanelState extends State<IdeContextPreviewPanel> {
               SelectableText(
                 data.rendered,
                 key: const Key('ide-ctx-rendered-text'),
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  fontFamily: 'Menlo',
-                  fontFamilyFallback: kYggMonoFontFallback,
+                style: yggMonoTextStyle(
+                  base: Theme.of(context).textTheme.bodySmall,
+                  platform: Theme.of(context).platform,
                   fontSize: 12,
                   height: 1.55,
                   color: tokens.inkPrimary,

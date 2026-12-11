@@ -8,7 +8,9 @@ import 'package:yggdrasill_client/bridge/ygg_bridge.dart';
 import 'package:yggdrasill_client/features/ide/ide_shell_page.dart';
 import 'package:yggdrasill_client/features/ide/ide_terminal_dock.dart';
 import 'package:yggdrasill_client/features/ide/ide_yaml_editor.dart';
+import 'package:yggdrasill_client/features/ide/visuals/ide_context_preview.dart';
 import 'package:yggdrasill_client/features/ide/visuals/ide_relation_graph.dart';
+import 'package:yggdrasill_client/features/ide/visuals/ide_what_if_panel.dart';
 import 'package:yggdrasill_client/features/ide/visuals/ide_world_tree_canvas.dart';
 import 'package:yggdrasill_client/l10n/app_localizations.dart';
 import 'package:yggdrasill_client/models/ide_models.dart';
@@ -53,6 +55,8 @@ class _Wave4BTestGateway with IdeGatewayStubMixin implements YggEngineGateway {
   final Map<String, StreamController<TerminalOutputEvent>> terminalStreams =
       <String, StreamController<TerminalOutputEvent>>{};
   final List<bool> prepareLocalReloadFlags = <bool>[];
+  int whatIfCallCount = 0;
+  int contextPreviewCallCount = 0;
   bool lastContextBookkeeping = false;
 
   void disposeStreams() {
@@ -399,6 +403,7 @@ class _Wave4BTestGateway with IdeGatewayStubMixin implements YggEngineGateway {
     required String filesJson,
     String optionsJson = '{}',
   }) async {
+    whatIfCallCount++;
     final opts = jsonDecode(optionsJson) as Map<String, dynamic>;
     final excluded = (opts['excludedEvents'] as List<dynamic>? ?? const <dynamic>[])
         .map((e) => e.toString())
@@ -471,6 +476,7 @@ class _Wave4BTestGateway with IdeGatewayStubMixin implements YggEngineGateway {
     required String filesJson,
     String optionsJson = '{}',
   }) async {
+    contextPreviewCallCount++;
     final opts = jsonDecode(optionsJson) as Map<String, dynamic>;
     lastContextBookkeeping = opts['bookkeeping'] == true;
     return jsonEncode(<String, Object?>{
@@ -858,15 +864,45 @@ void main() {
       expect(find.byKey(const Key('ide-tree-density-auto')), findsNothing);
       expect(find.byKey(const Key('ide-tree-density-micro')), findsNothing);
 
-      // 通过单一下拉切换微缩点与详情卡
+      // 通过单一下拉校验「显示：自动 / 极简 / 紧凑 / 标准 / 详细」并切换显示模式
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('ide-tree-density-dropdown')),
+          matching: find.text('显示：自动'),
+        ),
+        findsOneWidget,
+      );
       await tester.tap(find.byKey(const Key('ide-tree-density-dropdown')));
       await tester.pumpAndSettle();
+      expect(find.text('自动'), findsOneWidget);
+      expect(find.text('极简'), findsOneWidget);
+      expect(find.text('紧凑'), findsOneWidget);
+      expect(find.text('标准'), findsOneWidget);
+      expect(find.text('详细'), findsOneWidget);
+      expect(find.text('微缩点'), findsNothing);
+      expect(find.text('紧凑块'), findsNothing);
+      expect(find.text('标准节点'), findsNothing);
+      expect(find.text('详情卡'), findsNothing);
       await tester.tap(find.byKey(const Key('ide-tree-density-opt-micro')));
       await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('ide-tree-density-dropdown')),
+          matching: find.text('显示：极简'),
+        ),
+        findsOneWidget,
+      );
       await tester.tap(find.byKey(const Key('ide-tree-density-dropdown')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('ide-tree-density-opt-detail')));
       await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('ide-tree-density-dropdown')),
+          matching: find.text('显示：详细'),
+        ),
+        findsOneWidget,
+      );
       expect(find.byKey(const Key('ide-tree-open-source-btn')), findsOneWidget);
 
       // 2. 打开「关系图」并聚焦一跳邻接
@@ -890,29 +926,39 @@ void main() {
       );
       expect(find.byKey(const Key('ide-char-period-刘备·征讨')), findsOneWidget);
 
-      // 4. What-If 推演
+      // 4. 分支推演：打开后不自动触发推演，手动点击运行按钮后再调用 gateway 并渲染结果
       await tester.tap(find.byKey(const Key('wb-world-item-whatIf')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('ide-vis-what-if')), findsOneWidget);
+      expect(gw.whatIfCallCount, 0);
+      expect(find.byKey(const Key('ide-whatif-idle-empty')), findsOneWidget);
+      expect(find.byKey(const Key('ide-whatif-diff-card-桃园结义')), findsNothing);
       await tester.tap(find.byKey(const Key('ide-whatif-exclude-桃园结义')));
       await tester.pumpAndSettle();
+      expect(gw.whatIfCallCount, 0);
       await tester.tap(find.byKey(const Key('ide-whatif-run-btn')));
       await tester.pumpAndSettle();
+      expect(gw.whatIfCallCount, 1);
       expect(find.byKey(const Key('ide-whatif-diff-card-桃园结义')), findsOneWidget);
       expect(
         find.byKey(const Key('ide-whatif-diff-card-大兴山首战')),
         findsOneWidget,
       );
 
-      // 5. 动态上下文路由预览
+      // 5. 上下文预览：打开后不自动触发预览，手动点击运行按钮后再调用 gateway 并展示总字符数
       await tester.tap(find.byKey(const Key('wb-world-item-contextPreview')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('ide-vis-context-preview')), findsOneWidget);
-      expect(find.byKey(const Key('ide-ctx-total-chars')), findsOneWidget);
+      expect(gw.contextPreviewCallCount, 0);
+      expect(find.byKey(const Key('ide-ctx-idle-empty')), findsOneWidget);
+      expect(find.byKey(const Key('ide-ctx-total-chars')), findsNothing);
       await tester.tap(find.byKey(const Key('ide-ctx-bookkeeping-switch')));
       await tester.pumpAndSettle();
+      expect(gw.contextPreviewCallCount, 0);
       await tester.tap(find.byKey(const Key('ide-ctx-run-btn')));
       await tester.pumpAndSettle();
+      expect(gw.contextPreviewCallCount, 1);
+      expect(find.byKey(const Key('ide-ctx-total-chars')), findsOneWidget);
       expect(gw.lastContextBookkeeping, isTrue);
 
       // 6. 点击「世界主树」右侧分屏图标：自由拆出右侧新窗格，同时保留左侧 YAML 编辑器
@@ -1236,4 +1282,67 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('ide-rel-edge-row-e-0')), findsOneWidget);
   });
+
+  testWidgets(
+    '分支推演与上下文预览显式传入 initialResult / initialPreview 时直接展示且不自动请求 gateway',
+    (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final gw = _Wave4BTestGateway();
+      addTearDown(gw.disposeStreams);
+      final visuals = IdeWorldVisualsModel.parse(
+        await gw.ideBuildWorldVisuals(filesJson: jsonEncode(gw.files)),
+      );
+      final precomputedWhatIf = IdeWhatIfResultModel.parse(
+        await gw.ideRunWhatIf(
+          filesJson: jsonEncode(gw.files),
+          optionsJson: jsonEncode(<String, Object?>{
+            'excludedEvents': <String>['桃园结义'],
+          }),
+        ),
+      );
+      final precomputedCtx = IdeContextPreviewModel.parse(
+        await gw.idePreviewContext(filesJson: jsonEncode(gw.files)),
+      );
+      gw.whatIfCallCount = 0;
+      gw.contextPreviewCallCount = 0;
+
+      await tester.pumpWidget(
+        _wrapTestApp(
+          Scaffold(
+            body: IdeWhatIfPanel(
+              gateway: gw,
+              filesProvider: () => gw.files,
+              visuals: visuals,
+              onOpenSource: (_, _) {},
+              initialResult: precomputedWhatIf,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(gw.whatIfCallCount, 0);
+      expect(find.byKey(const Key('ide-whatif-diff-card-桃园结义')), findsOneWidget);
+
+      await tester.pumpWidget(
+        _wrapTestApp(
+          Scaffold(
+            body: IdeContextPreviewPanel(
+              gateway: gw,
+              filesProvider: () => gw.files,
+              visuals: visuals,
+              onOpenSource: (_, _) {},
+              initialPreview: precomputedCtx,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(gw.contextPreviewCallCount, 0);
+      expect(find.byKey(const Key('ide-ctx-total-chars')), findsOneWidget);
+    },
+  );
 }

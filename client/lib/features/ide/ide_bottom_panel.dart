@@ -445,20 +445,20 @@ class _IdeBottomPanelState extends State<IdeBottomPanel> {
                       const SizedBox(width: 8),
                       Text(
                         d.rule,
-                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                        style: yggMonoTextStyle(
+                          base: Theme.of(context).textTheme.labelSmall,
+                          platform: Theme.of(context).platform,
                           color: tokens.inkTertiary,
-                          fontFamily: 'Menlo',
-                          fontFamilyFallback: kYggMonoFontFallback,
                           fontSize: 10.5,
                         ),
                       ),
                       const SizedBox(width: 10),
                       Text(
                         '${d.file}:${d.line}',
-                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                        style: yggMonoTextStyle(
+                          base: Theme.of(context).textTheme.labelSmall,
+                          platform: Theme.of(context).platform,
                           color: tokens.inkSecondary,
-                          fontFamily: 'Menlo',
-                          fontFamilyFallback: kYggMonoFontFallback,
                           fontSize: 10.5,
                         ),
                       ),
@@ -663,15 +663,12 @@ class _IdeBottomPanelState extends State<IdeBottomPanel> {
                                 item.path,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .bodySmall
-                                    ?.copyWith(
-                                      color: tokens.inkPrimary,
-                                      fontFamily: 'Menlo',
-                                      fontFamilyFallback: kYggMonoFontFallback,
-                                      fontSize: 12,
-                                    ),
+                                style: yggMonoTextStyle(
+                                  base: Theme.of(context).textTheme.bodySmall,
+                                  platform: Theme.of(context).platform,
+                                  color: tokens.inkPrimary,
+                                  fontSize: 12,
+                                ),
                               ),
                             ),
                             Icon(

@@ -53,10 +53,6 @@ class _IdeWhatIfPanelState extends State<IdeWhatIfPanel> {
     _sanitizeSelections();
     if (widget.initialResult != null) {
       _result = widget.initialResult;
-    } else if (widget.visuals.worldTree.nodes.isNotEmpty) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _runSimulation();
-      });
     }
   }
 
@@ -139,9 +135,10 @@ class _IdeWhatIfPanelState extends State<IdeWhatIfPanel> {
       _excludedEvents.clear();
       _branchOverrides.clear();
       _disabledGroups.clear();
+      _result = null;
+      _error = null;
       _sanitizeSelections();
     });
-    _runSimulation();
   }
 
   @override
@@ -517,11 +514,40 @@ class _IdeWhatIfPanelState extends State<IdeWhatIfPanel> {
     }
     final res = _result;
     if (res == null) {
+      if (_running) {
+        return Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              CircularProgressIndicator(color: tokens.accentPrimary),
+              const SizedBox(height: 12),
+              Text(
+                l10n.ideVisLoading,
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                  color: tokens.inkSecondary,
+                ),
+              ),
+            ],
+          ),
+        );
+      }
       return Center(
-        child: Text(
-          l10n.ideVisLoading,
-          style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-            color: tokens.inkSecondary,
+        key: const Key('ide-whatif-idle-empty'),
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Icon(YggIcons.whatIf, size: 28, color: tokens.inkTertiary),
+              const SizedBox(height: 10),
+              Text(
+                l10n.ideVisWhatIfIdleNotice,
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                  color: tokens.inkSecondary,
+                ),
+              ),
+            ],
           ),
         ),
       );
@@ -564,10 +590,10 @@ class _IdeWhatIfPanelState extends State<IdeWhatIfPanel> {
             if (res.axisEnd.isNotEmpty)
               Text(
                 l10n.ideVisWhatIfAxisEnd(res.axisEnd),
-                style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                style: yggMonoTextStyle(
+                  base: Theme.of(context).textTheme.labelSmall,
+                  platform: Theme.of(context).platform,
                   color: tokens.inkTertiary,
-                  fontFamily: 'Menlo',
-                  fontFamilyFallback: kYggMonoFontFallback,
                 ),
               ),
           ],
@@ -905,10 +931,10 @@ class _EventDiffCard extends StatelessWidget {
                   const SizedBox(height: 3),
                   Text(
                     item.earliest,
-                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                    style: yggMonoTextStyle(
+                      base: Theme.of(context).textTheme.labelSmall,
+                      platform: Theme.of(context).platform,
                       color: tokens.inkTertiary,
-                      fontFamily: 'Menlo',
-                      fontFamilyFallback: kYggMonoFontFallback,
                     ),
                   ),
                 ],

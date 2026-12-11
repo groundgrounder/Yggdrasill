@@ -6,9 +6,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:yggdrasill_client/app.dart';
 import 'package:yggdrasill_client/bridge/ygg_bridge.dart';
 import 'package:yggdrasill_client/features/novel/novel_page.dart';
+import 'package:yggdrasill_client/features/novel/novel_sync_sheet.dart';
 import 'package:yggdrasill_client/features/novel/world_workspace_page.dart';
 import 'package:yggdrasill_client/features/play/play_page.dart';
+import 'package:yggdrasill_client/l10n/app_localizations.dart';
+import 'package:yggdrasill_client/models/novel_models.dart';
 import 'package:yggdrasill_client/theme/ygg_icons.dart';
+import 'package:yggdrasill_client/theme/ygg_theme.dart';
 import 'package:yggdrasill_client/utils/filename_utils.dart';
 
 import 'ide_gateway_stub_mixin.dart';
@@ -44,6 +48,7 @@ class _InMemoryNovelGateway with IdeGatewayStubMixin implements YggEngineGateway
 
   AppSettings _settings;
   final List<String> actions = <String>[];
+  int syncLlmRequestCount = 0;
 
   String bookTitle = '三国演义 · 桃园新编';
   String authorNote = '忠实世界书时间轴的长篇改写。';
@@ -709,6 +714,7 @@ class _InMemoryNovelGateway with IdeGatewayStubMixin implements YggEngineGateway
   @override
   Stream<LlmStreamEvent> llmStreamChat(LlmStreamRequest request) async* {
     if (request.requestId.startsWith('novel-sync-')) {
+      syncLlmRequestCount++;
       yield LlmStreamEvent(
         requestId: request.requestId,
         kind: LlmStreamEventKind.delta,
@@ -1177,11 +1183,22 @@ void main() {
         await tester.tap(find.text('取消'));
         await tester.pumpAndSettle();
 
-        // 9. 同步设定预览与确认回写世界书 → 更新章节「已同步」状态标记
+        // 9. 同步设定：打开弹窗后不自动发起模型请求，点击「开始同步」后再预览并确认写入
         await tester.tap(find.byKey(const Key('novel-tool-sync')));
         await tester.pumpAndSettle();
         expect(find.byKey(const Key('novel-sync-sheet')), findsOneWidget);
         expect(find.text('同步设定'), findsWidgets);
+        expect(gw.syncLlmRequestCount, 0);
+        expect(gw.actions, isNot(contains('sync_prompt:chap-2')));
+        expect(find.byKey(const Key('novel-sync-ready-card')), findsOneWidget);
+        expect(find.byKey(const Key('novel-sync-start-button')), findsOneWidget);
+        expect(find.text('开始同步'), findsOneWidget);
+        expect(find.byKey(const Key('novel-sync-apply-button')), findsNothing);
+
+        await tester.tap(find.byKey(const Key('novel-sync-start-button')));
+        await tester.pumpAndSettle();
+        expect(gw.syncLlmRequestCount, 1);
+        expect(gw.actions, contains('sync_prompt:chap-2'));
         expect(find.text('世界书校验 0 错'), findsOneWidget);
         expect(find.text('地点：望柳茶肆'), findsOneWidget);
         expect(find.text('世界书/地点/涿县/望柳茶肆.txt'), findsOneWidget);
@@ -1205,6 +1222,63 @@ void main() {
         await tester.pumpAndSettle();
         expect(gw.actions, contains('start_play:chap-2:榜前扮演线'));
         expect(find.byKey(const Key('play-input-field')), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'NovelSyncSheet 显式传入 initialPreview 时直接进入预览态且不自动请求模型',
+      (WidgetTester tester) async {
+        final gw = _InMemoryNovelGateway();
+        final preview = NovelSyncProposalResultModel.parse(
+          await gw.novelApplySyncProposal(
+            appDataDir: '/tmp/ygg-novel-sync-preview',
+            worldId: 'sanguo-bundled',
+            chapterId: 'chap-1',
+            proposalJson: '{}',
+            dryRun: true,
+          ),
+        );
+        gw.actions.clear();
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: YggTheme.light(),
+            locale: const Locale('zh'),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(
+              body: NovelSyncSheet(
+                gateway: gw,
+                appDataDir: '/tmp/ygg-novel-sync-preview',
+                worldId: 'sanguo-bundled',
+                chapter: const NovelChapterMetaModel(
+                  id: 'chap-1',
+                  title: '第一章 · 涿县榜前',
+                  branchId: 'main',
+                  volumeTitle: '',
+                  order: 1,
+                  status: 'draft',
+                  anchor: NovelAnchorModel(),
+                  wordCount: 42,
+                  updatedAt: '2026-12-06T12:00:00Z',
+                ),
+                settings: await gw.storageLoadSettings('/tmp/ygg-novel-sync-preview'),
+                onOpenSettings: () {},
+                onApplied: () {},
+                initialPreview: preview,
+                asDialog: true,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(gw.syncLlmRequestCount, 0);
+        expect(gw.actions, isEmpty);
+        expect(find.byKey(const Key('novel-sync-start-button')), findsNothing);
+        expect(find.byKey(const Key('novel-sync-apply-button')), findsOneWidget);
+        expect(find.text('世界书校验 0 错'), findsOneWidget);
+        expect(find.text('地点：望柳茶肆'), findsOneWidget);
       },
     );
   });

@@ -1276,11 +1276,11 @@ class _AgentActivityRowState extends State<_AgentActivityRow> {
               padding: const EdgeInsets.fromLTRB(26, 0, 8, 6),
               child: Text(
                 rec.outputPreview,
-                style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                style: yggMonoTextStyle(
+                  base: Theme.of(context).textTheme.labelSmall,
+                  platform: Theme.of(context).platform,
                   fontSize: 10.5,
                   color: tokens.inkTertiary,
-                  fontFamily: 'Menlo',
-                  fontFamilyFallback: kYggMonoFontFallback,
                 ),
               ),
             ),

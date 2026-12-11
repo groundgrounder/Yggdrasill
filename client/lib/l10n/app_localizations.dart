@@ -3232,6 +3232,12 @@ abstract class AppLocalizations {
   /// **'受影响角色 {count}'**
   String ideVisWhatIfStatChars(int count);
 
+  /// No description provided for @ideVisWhatIfIdleNotice.
+  ///
+  /// In zh, this message translates to:
+  /// **'调整推演条件后，点击「运行推演」查看结果。'**
+  String get ideVisWhatIfIdleNotice;
+
   /// No description provided for @ideVisWhatIfNoDiff.
   ///
   /// In zh, this message translates to:
@@ -3333,6 +3339,12 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'更新预览'**
   String get ideVisCtxRun;
+
+  /// No description provided for @ideVisCtxIdleNotice.
+  ///
+  /// In zh, this message translates to:
+  /// **'调整预览设置后，点击「更新预览」查看上下文预览。'**
+  String get ideVisCtxIdleNotice;
 
   /// No description provided for @ideVisCtxTotalChars.
   ///
@@ -3805,7 +3817,7 @@ abstract class AppLocalizations {
   /// No description provided for @ideVisDensityPrefix.
   ///
   /// In zh, this message translates to:
-  /// **'密度：'**
+  /// **'显示：'**
   String get ideVisDensityPrefix;
 
   /// No description provided for @ideVisDensityAutoShort.
@@ -3817,25 +3829,25 @@ abstract class AppLocalizations {
   /// No description provided for @ideVisDensityMicroShort.
   ///
   /// In zh, this message translates to:
-  /// **'微缩点'**
+  /// **'极简'**
   String get ideVisDensityMicroShort;
 
   /// No description provided for @ideVisDensityCompactShort.
   ///
   /// In zh, this message translates to:
-  /// **'紧凑块'**
+  /// **'紧凑'**
   String get ideVisDensityCompactShort;
 
   /// No description provided for @ideVisDensityStandardShort.
   ///
   /// In zh, this message translates to:
-  /// **'标准节点'**
+  /// **'标准'**
   String get ideVisDensityStandardShort;
 
   /// No description provided for @ideVisDensityDetailShort.
   ///
   /// In zh, this message translates to:
-  /// **'详情卡'**
+  /// **'详细'**
   String get ideVisDensityDetailShort;
 
   /// No description provided for @ideVisZoomInTooltip.
@@ -4707,6 +4719,18 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'同步设定'**
   String get novelSyncSheetTitle;
+
+  /// No description provided for @novelSyncReadyNotice.
+  ///
+  /// In zh, this message translates to:
+  /// **'将使用当前模型「{model}」提取本章新增或变更的世界书设定，经确认后再写入。'**
+  String novelSyncReadyNotice(String model);
+
+  /// No description provided for @novelSyncStartAction.
+  ///
+  /// In zh, this message translates to:
+  /// **'开始同步'**
+  String get novelSyncStartAction;
 
   /// No description provided for @novelSyncExtracting.
   ///

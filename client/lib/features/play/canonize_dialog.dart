@@ -203,8 +203,8 @@ class _CanonizeChatDialogState extends State<CanonizeChatDialog> {
                       for (final file in _preview!.patchedFiles.take(8))
                         Text(
                           '• $file',
-                          style: const TextStyle(
-                            fontFamily: 'monospace',
+                          style: yggMonoTextStyle(
+                            platform: Theme.of(context).platform,
                             fontSize: 11.5,
                           ),
                         ),

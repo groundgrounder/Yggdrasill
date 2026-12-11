@@ -696,9 +696,9 @@ class _IdeCharacterProfilesViewState extends State<IdeCharacterProfilesView> {
                     const SizedBox(height: 6),
                     Text(
                       '${l10n.ideVisCharConditionLabel}: ${period.applicableCondition}',
-                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                        fontFamily: 'Menlo',
-                        fontFamilyFallback: kYggMonoFontFallback,
+                      style: yggMonoTextStyle(
+                        base: Theme.of(context).textTheme.labelSmall,
+                        platform: Theme.of(context).platform,
                         color: tokens.inkSecondary,
                       ),
                     ),

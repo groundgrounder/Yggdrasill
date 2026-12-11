@@ -36,9 +36,8 @@ class YggYamlTextController extends TextEditingController {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final baseStyle =
         style ??
-        TextStyle(
-          fontFamily: 'Menlo',
-          fontFamilyFallback: kYggMonoFontFallback,
+        yggMonoTextStyle(
+          platform: Theme.of(context).platform,
           fontSize: 13.5,
           height: 1.62,
           color: tokens.inkPrimary,
@@ -576,12 +575,19 @@ class _IdeYamlEditorState extends State<IdeYamlEditor> {
     // 折叠状态下隐藏块统计（使用去重可见行差值，避免嵌套折叠重复计数）
     final hiddenLineCount = lines.length - visibleLineNumbers.length;
 
-    final codeTextStyle = TextStyle(
-      fontFamily: 'Menlo',
-      fontFamilyFallback: kYggMonoFontFallback,
+    final platform = Theme.of(context).platform;
+    final codeTextStyle = yggMonoTextStyle(
+      platform: platform,
       fontSize: 13.5,
       height: _lineHeightPx / 13.5,
       color: tokens.inkPrimary,
+    );
+    final codeStrutStyle = StrutStyle(
+      fontFamily: yggMonoFontFamily(platform: platform),
+      fontFamilyFallback: yggMonoFontFallback(platform: platform),
+      fontSize: 13.5,
+      height: _lineHeightPx / 13.5,
+      forceStrutHeight: true,
     );
 
     final editorField = TextField(
@@ -591,6 +597,7 @@ class _IdeYamlEditorState extends State<IdeYamlEditor> {
       maxLines: null,
       keyboardType: TextInputType.multiline,
       style: codeTextStyle,
+      strutStyle: codeStrutStyle,
       onChanged: (String value) {
         widget.onChanged(value);
         if (_showCompletion) {
@@ -744,8 +751,8 @@ class _IdeYamlEditorState extends State<IdeYamlEditor> {
                                         child: Text(
                                           '$lineNo',
                                           textAlign: TextAlign.right,
-                                          style: TextStyle(
-                                            fontFamily: 'Menlo',
+                                          style: yggMonoTextStyle(
+                                            platform: platform,
                                             fontSize: 11,
                                             height: 1.2,
                                             color: hasError
@@ -868,9 +875,9 @@ class _IdeYamlEditorState extends State<IdeYamlEditor> {
                     children: <Widget>[
                       Text(
                         l10n.ideYamlStatusLine(_cursorLine, lines.length),
-                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                          fontFamily: 'Menlo',
-                          fontFamilyFallback: kYggMonoFontFallback,
+                        style: yggMonoTextStyle(
+                          base: Theme.of(context).textTheme.labelSmall,
+                          platform: platform,
                           fontSize: 11,
                           color: tokens.inkTertiary,
                         ),

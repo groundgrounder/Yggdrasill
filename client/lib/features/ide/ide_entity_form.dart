@@ -249,8 +249,9 @@ class _IdeEntityFormViewState extends State<IdeEntityFormView> {
                       form.filePath,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                        fontFamily: 'Menlo',
+                      style: yggMonoTextStyle(
+                        base: Theme.of(context).textTheme.labelSmall,
+                        platform: Theme.of(context).platform,
                         color: tokens.inkSecondary,
                       ),
                     ),
@@ -481,8 +482,8 @@ class _IdeEntityFormViewState extends State<IdeEntityFormView> {
         controller: ctrl,
         minLines: 3,
         maxLines: 10,
-        style: TextStyle(
-          fontFamily: 'Menlo',
+        style: yggMonoTextStyle(
+          platform: Theme.of(context).platform,
           fontSize: 12.5,
           height: 1.5,
           color: tokens.inkPrimary,

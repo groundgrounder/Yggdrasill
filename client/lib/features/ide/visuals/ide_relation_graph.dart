@@ -403,7 +403,15 @@ class _IdeRelationGraphViewState extends State<IdeRelationGraphView> {
                                           context,
                                         ).textTheme.labelSmall?.fontFamily,
                                         labelFontFamilyFallback:
-                                            kYggMonoFontFallback,
+                                            Theme.of(context)
+                                                .textTheme
+                                                .labelSmall
+                                                ?.fontFamilyFallback ??
+                                            yggUiFontFallback(
+                                              platform: Theme.of(
+                                                context,
+                                              ).platform,
+                                            ),
                                       ),
                                     ),
                                   ),
@@ -582,9 +590,10 @@ class _IdeRelationGraphViewState extends State<IdeRelationGraphView> {
                   const Spacer(),
                   Text(
                     '${widget.graph.nodes.where((n) => n.type == t).length}',
-                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                    style: yggMonoTextStyle(
+                      base: Theme.of(context).textTheme.labelSmall,
+                      platform: Theme.of(context).platform,
                       color: tokens.inkTertiary,
-                      fontFamily: 'Menlo',
                     ),
                   ),
                 ],
@@ -899,6 +908,8 @@ class _RelationEdgePainter extends CustomPainter {
         oldDelegate.adjacentEdgeCount != adjacentEdgeCount ||
         (oldDelegate.scale - scale).abs() > 0.01 ||
         oldDelegate.highlightedEdgeId != highlightedEdgeId ||
-        oldDelegate.tokens != tokens;
+        oldDelegate.tokens != tokens ||
+        oldDelegate.labelFontFamily != labelFontFamily ||
+        oldDelegate.labelFontFamilyFallback != labelFontFamilyFallback;
   }
 }
