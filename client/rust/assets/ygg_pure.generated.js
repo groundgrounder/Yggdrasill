@@ -23204,13 +23204,13 @@ ${nextFiles[basicPath]}
       return {
         templates: { ...DEFAULT_PLAY_TEMPLATES, ...injected.templates ?? {} },
         defaults: { ...DEFAULT_SANDBOX_FILES, ...injected.defaults ?? {} },
-        engineVersion: typeof injected.engineVersion === "string" ? injected.engineVersion : "1.0.1"
+        engineVersion: typeof injected.engineVersion === "string" ? injected.engineVersion : "1.0.2"
       };
     }
     return {
       templates: { ...DEFAULT_PLAY_TEMPLATES },
       defaults: { ...DEFAULT_SANDBOX_FILES },
-      engineVersion: "1.0.1"
+      engineVersion: "1.0.2"
     };
   }
   function parseOptionalJson(text3, fallback) {

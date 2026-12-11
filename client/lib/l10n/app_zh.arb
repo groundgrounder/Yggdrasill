@@ -1,7 +1,7 @@
 {
   "@@locale": "zh",
   "appTitle": "Yggdrasill",
-  "bootstrapSubtitle": "v1.0.1 引擎诊断",
+  "bootstrapSubtitle": "v1.0.2 引擎诊断",
   "bootstrapEditionBadge": "本地引擎",
   "themeSwitchToDark": "切换深炭暗色",
   "themeSwitchToLight": "切换暖纸亮色",

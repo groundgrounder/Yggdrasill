@@ -1,6 +1,6 @@
 [package]
 name = "ygg_rust_core"
-version = "1.0.1"
+version = "1.0.2"
 edition = "2021"
 license = "AGPL-3.0-only"
 description = "Yggdrasill native Rust core: QuickJS pure-JS engine bridge and rustls streaming LLM proxy"

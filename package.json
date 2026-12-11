@@ -1,6 +1,6 @@
 {
   "name": "yggdrasill",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "基于结构化世界书的 AI 写作与扮演工作台、确定性引擎与命令行工具",
   "type": "module",
   "private": true,
