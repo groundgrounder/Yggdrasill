@@ -4,7 +4,7 @@ Yggdrasill 全平台客户端工程，采用 Flutter 与 Rust（`flutter_rust_br
 
 ## 核心架构
 
-- **内嵌纯 JS 内核**：构建期由 `node client/scripts/prepare-engine.mjs` 复用根仓锁定的 `esbuild@0.28.2` 打包 `core/pure.mjs`，产出 `client/rust/assets/ygg_pure.generated.js`、`ygg_defaults.generated.json`、`ygg_card_shell.generated.json.gz` 与示例包 `sanguo.generated.zip`，不改写既有纯 JS 内核，保持 64 文件酒馆程序指纹不变。
+- **内嵌纯 JS 内核**：构建期由 `node client/scripts/prepare-engine.mjs` 复用根仓锁定的 `esbuild@0.28.2` 打包 `core/pure.mjs`，产出 `client/rust/assets/ygg_pure.generated.js`, `ygg_defaults.generated.json`, `ygg_card_shell.generated.json.gz` 与示例包 `sanguo.generated.zip`，打包过程不改写纯 JS 内核源码。
 - **内置官方技能包**：构建期由 `node client/scripts/prepare-skills.mjs` 按 `client/skills-lock.json` 锁定 [`groundgrounder/yggdrasill-skills`](https://github.com/groundgrounder/yggdrasill-skills) 的 `v0.2.1`（15 项技能、33 个文件），确定性打包至 `client/rust/assets/ygg_skills.generated.json.gz`，支持完全离线校验与客户端内置 Agent 按需加载。
 - **Rust 原生运行时（`client/rust/`）**：
   - `src/engine/`：在专用 QuickJS 工作线程中加载并执行纯 JS 内核，提供世界书校验、路由、扮演与写作引擎能力。
@@ -35,6 +35,12 @@ Yggdrasill 全平台客户端工程，采用 Flutter 与 Rust（`flutter_rust_br
 nix run github:groundgrounder/Yggdrasill
 nix profile add github:groundgrounder/Yggdrasill
 ```
+
+## 打包分发
+
+- **Windows 安装程序**：Inno Setup 6 脚本位于 `client/windows/installer/yggdrasill.iss`，发版工作流同时产出标准安装程序（`*-windows-x64-setup.exe`）与便携压缩包（`*-windows-x64.zip`），均内置 MSVC CRT 运行库（`vcruntime140.dll`, `vcruntime140_1.dll`, `msvcp140.dll`）。
+- **Android 正式签名**：`client/android/app/build.gradle.kts` 读取 `ANDROID_KEYSTORE_PATH`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` 环境变量执行 Release 签名，并支持 `ANDROID_REQUIRE_RELEASE_SIGNING=true` 强制缺参报错；`AndroidManifest.xml` 已设 `android:allowBackup="false"`。
+- **macOS 桌面包**：`client/lib/main.dart` 在桌面端启用 `FilePicker.skipEntitlementsChecks()` 以适配无沙箱分发；无 Developer ID 凭据时采用包级 ad-hoc 签名并校验 `Release.entitlements`。
 
 ## 构建资产准备
 

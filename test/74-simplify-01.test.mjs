@@ -158,13 +158,13 @@ test('YG-OPEN-01-A1：卡面按方案字段、逐方案干跑与 alternate_greet
     /方案“码头少年”开场命令执行存在/u);
 });
 
-test('SIMPLIFY-01-A4：node-url-shim 已清除「原型」字样且 presets 口径为可选开箱预设', async () => {
+test('SIMPLIFY-01-A4：node-url-shim 已清除「原型」字样且 presets 口径为可选对话补全预设', async () => {
   const shim = await fs.readFile(path.join(project, 'adapter', 'node-url-shim.mjs'), 'utf8');
   assert.doesNotMatch(shim, /原型/u);
   assert.match(shim, /浏览器环境中不可用：fileURLToPath/u);
 
   for (const rel of ['README.md', 'docs/作者指南.md', 'docs/06-酒馆适配.md']) {
     const text = await fs.readFile(path.join(project, rel), 'utf8');
-    assert.match(text, /可选开箱预设/u, `${rel} 应标明 presets/yggdrasill.json 为可选开箱预设`);
+    assert.match(text, /可选对话补全预设/u, `${rel} 应标明 presets/yggdrasill.json 为可选对话补全预设`);
   }
 });

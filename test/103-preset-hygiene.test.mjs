@@ -567,7 +567,7 @@ test('YG-PRESET-03-4：presets/README.md 零断链、零禁用词/隐私泄露�
   const lines = readme.split(/\r?\n/);
 
   assert.ok(lines.length >= 40 && lines.length <= 120, `presets/README.md 应简明易读，实际 ${lines.length} 行`);
-  assert.match(readme, /可选开箱预设/u, 'presets/README.md 应标明可选开箱预设定位');
+  assert.match(readme, /可选对话补全预设/u, 'presets/README.md 应标明可选对话补全预设定位');
   assert.match(readme, /7 条核心/u, 'presets/README.md 应写明默认 7 条核心模块');
 
   const promptMap = new Map(data.prompts.map(item => [item.identifier, item]));

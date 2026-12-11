@@ -20,13 +20,15 @@ Yggdrasill 是基于开放纯文本世界书的 AI 写作与扮演工作台。�
 - **扮演**：可从零建立世界，也可使用既有世界书或角色卡。在「扮演开局」中选择方案，再选择现有角色或新建角色。引擎记录角色位置与事件进展，支持撤销改动和切换存档。一局结束后，可将经历改编成章，或导出为标准世界书。
 - **世界书**：角色档案、地点层级、事件因果与多条故事线全部保存为开放纯文本文件。角色档案随事件推进切换阶段，改写上游节点后冲突下游自动截断；单轮上下文按当前时空与在场人物动态抽取，长度与世界总规模解耦。
 - **云端同步**：在设置中连接 WebDAV 后，可加密同步应用内作品、设置和 API Key。作品按改动双向同步，有冲突时保留副本。桌面端的本地目录可上传 ZIP 快照，或转为同步作品。云端备份可恢复为新作品。
-- **SillyTavern 导出**：可选扩展模块，按需将世界书离线打包为增强角色卡，或将成品卡还原为本地作品。对话补全预设可从仓库导入，旧版文档称「可选开箱预设」。[`presets/yggdrasill.json`](presets/yggdrasill.json) · [预设说明](presets/README.md) · [第六章「酒馆适配」](docs/06-酒馆适配.md)
+- **SillyTavern 导出**：可选扩展模块，按需将世界书离线打包为增强角色卡，或将成品卡还原为本地作品。仓库提供可选对话补全预设 [`presets/yggdrasill.json`](presets/yggdrasill.json)，详见[预设说明](presets/README.md)与[第六章「酒馆适配」](docs/06-酒馆适配.md)。
 
 ## 快速上手
 
 ### 客户端
 
-桌面端和 Android 安装包可在项目 Releases 获取。本地构建步骤见客户端文档。[客户端文档](client/README.md) · [Releases](https://github.com/groundgrounder/Yggdrasill/releases)
+桌面端与 Android 安装包可在项目 Releases 下载：Windows 提供标准安装程序（`*-setup.exe`）与便携压缩包（`*.zip`，均内置运行库），macOS 提供 Apple Silicon（`arm64`）`.dmg`，Linux 提供 `.tar.gz`，Android 提供 `.apk`；iOS 客户端及本地源码构建步骤见客户端文档。[客户端文档](client/README.md) · [Releases](https://github.com/groundgrounder/Yggdrasill/releases)
+
+macOS 安装包当前采用本地临时签名（ad-hoc）；首次打开如遇系统提示，可在「系统设置 → 隐私与安全性」点击「仍要打开」，或在终端执行 `xattr -dr com.apple.quarantine /Applications/Yggdrasill.app`。
 
 初次打开时，三步引导会介绍工作台、协助配置模型，并提供内置示例。可在引导或设置中选择常用服务商预设并填入 API Key，也可稍后配置。工作台提供事件树、关系图、角色档案、分支推演和上下文预览。配置模型后可使用内置 AI 助手，其 15 项官方技能随应用离线提供。
 
@@ -60,7 +62,7 @@ npx skills add groundgrounder/yggdrasill-skills
 - **写作**：使用 `ygg novel` 管理卷章、分支故事线、防吃书检查、设定同步与导出，详见「[写作目录参考](docs/参考/小说.md)」与 [`ygg novel` 命令参考](docs/参考/命令.md#novel)。
 - **扮演**：使用 `ygg play` 从零开局或载入世界书与角色卡，支持多存档、撤销改动与导出世界书，详见 [`ygg play` 命令参考](docs/参考/命令.md#play)。
 - **构筑**：使用 `ygg check`, `ygg if`, `ygg context` 校验世界书、推演分支影响并核对单轮抽取预算，详见[作者指南](docs/作者指南.md)。
-- **打包**：使用 `ygg pack` 与 `ygg unpack` 导出或还原 SillyTavern 增强角色卡，详见[第六章「酒馆适配」](docs/06-酒馆适配.md)。
+- **打包**：使用 `ygg pack` 与 `ygg unpack` 导出或还原 SillyTavern 增强角色卡（`ygg pack` 依赖仓库 `devDependencies` 中的 `esbuild`，需克隆仓库执行 `npm ci` 后运行），详见[第六章「酒馆适配」](docs/06-酒馆适配.md)。
 
 ## 文档导航
 

@@ -1,8 +1,8 @@
 # Yggdrasill 文档
 
-本目录是 Yggdrasill 世界书规范正本。第零章概述 Yggdrasill 作为 AI 写作与游玩工作台、确定性世界状态引擎与世界书规范的定位和现状；第一至第五章说明世界书结构、角色、事件、状态协议与防剧透路由机制；第六章说明 SillyTavern 兼容导出与适配层（可选扩展）。参考目录逐项列出字段与取值，写作规范规定作者怎样书写，术语表是各部分共用的附录。
+本目录是 Yggdrasill 世界书规范正本。第零章概述 Yggdrasill 作为 AI 写作与扮演工作台、确定性世界状态引擎与世界书规范的定位和现状；第一至第五章说明世界书结构、角色、事件、状态协议与防剧透路由机制；第六章说明 SillyTavern 兼容导出与适配层（可选扩展）。参考目录逐项列出字段与取值，写作规范规定作者怎样书写，术语表是各部分共用的附录。
 
-命令行游玩用法见 [`ygg play` 命令参考](参考/命令.md#play)，写作目录用法见 [`ygg novel` 命令参考](参考/命令.md#novel)。官方 AI Agent 技能集（`v0.2.1`，共 15 项技能）独立维护于 [`groundgrounder/yggdrasill-skills`](https://github.com/groundgrounder/yggdrasill-skills)。
+命令行扮演用法见 [`ygg play` 命令参考](参考/命令.md#play)，写作目录用法见 [`ygg novel` 命令参考](参考/命令.md#novel)。官方 AI Agent 技能集（`v0.2.1`，共 15 项技能）独立维护于 [`groundgrounder/yggdrasill-skills`](https://github.com/groundgrounder/yggdrasill-skills)。
 
 | 文件 | 内容 | 读者 |
 |---|---|---|
@@ -20,9 +20,9 @@
 
 ## 推荐阅读路径
 
-- **开始创作**：使用全平台客户端（见[客户端文档](../client/README.md)），或在终端配合 [`ygg novel` 命令参考](参考/命令.md#novel)与 [`ygg play` 命令参考](参考/命令.md#play)启动写作与游玩。
+- **开始创作**：使用全平台客户端（见[客户端文档](../client/README.md)），或在终端配合 [`ygg novel` 命令参考](参考/命令.md#novel)与 [`ygg play` 命令参考](参考/命令.md#play)启动写作与扮演。
   - 写作技能说明见 [`ygg-novel` 入口](https://github.com/groundgrounder/yggdrasill-skills/blob/main/skills/ygg-novel/SKILL.md)。
-  - 游玩技能说明见 [`ygg-play` 入口](https://github.com/groundgrounder/yggdrasill-skills/blob/main/skills/ygg-play/SKILL.md)。
+  - 扮演技能说明见 [`ygg-play` 入口](https://github.com/groundgrounder/yggdrasill-skills/blob/main/skills/ygg-play/SKILL.md)。
 - **构筑世界书**：从[作者指南](作者指南.md)与[写作规范](写作规范.md)起步，命令行与按级编辑查[命令参考](参考/命令.md)，[第一章](01-世界书.md)与各参考表按需查阅。官方技能与检查速查见 [`groundgrounder/yggdrasill-skills`](https://github.com/groundgrounder/yggdrasill-skills) 仓库。
 - **机制原理**：依序阅读[第零章](00-概述.md)至第五章；涉及 SillyTavern 兼容导出再阅读[第六章](06-酒馆适配.md)；术语与统一用语随时查[术语](术语.md)。
 
