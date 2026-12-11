@@ -2,6 +2,41 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
+/// 构造后台模型的重试输入，避免把诊断中的凭据送回模型。
+String buildBookkeeperRepairPrompt(
+  String baseUserPrompt, {
+  required String lastOutput,
+  required String errorMessage,
+}) {
+  const outputLimit = 2000;
+  final output = _redactBookkeeperCredentials(lastOutput);
+  final excerpt = output.length > outputLimit
+      ? output.substring(0, outputLimit)
+      : output;
+  final error = _redactBookkeeperCredentials(errorMessage);
+  return '''$baseUserPrompt
+
+## 上一次填写的问题，请改正
+上一次输出（节选）：
+$excerpt
+
+提交报错：
+$error
+
+请严格按系统提示的 JSON Schema 修正上述问题，保留已经合理的变化，仅输出一个合法的完整 JSON 对象。''';
+}
+
+String _redactBookkeeperCredentials(String value) {
+  final credentials = RegExp(
+    r'''(\bBearer\s+|\b(?:api[-_ ]?key|(?:access[-_])?token)["']?\s*[=:]\s*["']?)[^\s"',;&}\]]+|\bsk-[\w-]+''',
+    caseSensitive: false,
+  );
+  return value.replaceAllMapped(
+    credentials,
+    (match) => '${match.group(1) ?? ''}[REDACTED]',
+  );
+}
+
 /// 单条热生长审阅卡片模型。
 @immutable
 class GrowthInboxItemModel {

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -782,7 +783,256 @@ class _InMemoryPlayGateway with IdeGatewayStubMixin implements YggEngineGateway 
   );
 }
 
+
+class _RetryingPlayGateway extends _InMemoryPlayGateway {
+  _RetryingPlayGateway({
+    required this.failureCount,
+    this.pauseSecondAttempt = false,
+  });
+
+  final int failureCount;
+  final bool pauseSecondAttempt;
+  final requests = <LlmStreamRequest>[];
+  final fallbackWarnings = <String>[];
+  int prepareCount = 0;
+  StreamController<LlmStreamEvent>? _paused;
+
+  @override
+  Future<String> storagePrepareBookkeeperPrompt({
+    required String appDataDir,
+    required String worldId,
+    required String input,
+    required String narration,
+  }) {
+    prepareCount++;
+    return super.storagePrepareBookkeeperPrompt(
+      appDataDir: appDataDir,
+      worldId: worldId,
+      input: input,
+      narration: narration,
+    );
+  }
+
+  @override
+  Stream<LlmStreamEvent> llmStreamChat(LlmStreamRequest request) {
+    if (request.responseMode == LlmResponseMode.text) {
+      return super.llmStreamChat(request);
+    }
+    requests.add(request);
+    if (pauseSecondAttempt && requests.length == 2) {
+      _paused = StreamController<LlmStreamEvent>();
+      return _paused!.stream;
+    }
+    if (failureCount == 3) {
+      if (requests.length == 1) {
+        return Stream<LlmStreamEvent>.error(StateError('Stream interrupted sk-stub'));
+      }
+      if (requests.length == 2) return const Stream<LlmStreamEvent>.empty();
+    }
+    return Stream<LlmStreamEvent>.value(
+      LlmStreamEvent(
+        requestId: request.requestId,
+        kind: LlmStreamEventKind.delta,
+        delta: requests.length <= failureCount
+            ? 'bad JSON sk-demo output token=private-output'
+            : '{"ok":true}',
+      ),
+    );
+  }
+
+  @override
+  Future<bool> llmCancelStream(String requestId) async {
+    if (_paused == null || requestId != requests.last.requestId) return false;
+    _paused!.add(
+      LlmStreamEvent(
+        requestId: requestId,
+        kind: LlmStreamEventKind.cancelled,
+        delta: '',
+      ),
+    );
+    unawaited(_paused!.close());
+    return true;
+  }
+
+  @override
+  Future<String> storageCommitTurn({
+    required String appDataDir,
+    required String worldId,
+    required String input,
+    required String narration,
+    required String keepJsonText,
+    bool allowPartial = false,
+  }) async {
+    if (keepJsonText != '{"ok":true}') {
+      throw const FormatException('invalid JSON Bearer private-error');
+    }
+    return super.storageCommitTurn(
+      appDataDir: appDataDir,
+      worldId: worldId,
+      input: input,
+      narration: narration,
+      keepJsonText: keepJsonText,
+      allowPartial: allowPartial,
+    );
+  }
+
+  @override
+  Future<String> storageCommitNarrationOnly({
+    required String appDataDir,
+    required String worldId,
+    required String input,
+    required String narration,
+    required String warning,
+  }) async {
+    fallbackWarnings.add(warning);
+    floors.add(<String, dynamic>{
+      ...floors.last,
+      'floor': floors.length,
+      'input': input,
+      'narration': narration,
+      'warnings': <String>[if (warning.isNotEmpty) warning],
+    });
+    return _buildSessionJson(worldId);
+  }
+}
+
+Future<void> _sendTurnWithRetry(
+  WidgetTester tester,
+  _RetryingPlayGateway gateway,
+) async {
+  await tester.binding.setSurfaceSize(const Size(430, 900));
+  addTearDown(() => tester.binding.setSurfaceSize(null));
+  final defaults = defaultAppSettings();
+  final settings = AppSettings(
+    themeMode: defaults.themeMode,
+    fontSize: defaults.fontSize,
+    lineHeight: defaults.lineHeight,
+    separateBookkeeper: false,
+    bookkeeperModel: defaults.bookkeeperModel,
+    bookkeeperResponseMode: 'prompt_json',
+    recentLocalProjects: defaults.recentLocalProjects,
+    primaryModel: const ModelProfile(
+      baseUrl: 'http://127.0.0.1:9999/v1',
+      apiKey: 'sk-test',
+      model: 'retry-test',
+      availableModels: <String>[],
+    ),
+  );
+  await tester.pumpWidget(
+    YggdrasillApp(
+      gateway: gateway,
+      appDataDir: '/tmp/ygg-ui-play',
+      initialSettings: settings,
+      homeOverride: PlayPage(
+        gateway: gateway,
+        appDataDir: '/tmp/ygg-ui-play',
+        worldId: 'sanguo-bundled',
+        settings: settings,
+        onSettingsUpdated: (_) {},
+        themeMode: ThemeMode.light,
+        onToggleTheme: () {},
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+  await tester.enterText(find.byKey(const Key('play-input-field')), '向张飞致意');
+  await tester.tap(find.byKey(const Key('play-send-button')));
+}
+
 void main() {
+  test(
+    'Bookkeeper repair prompt redacts credential forms and limits excerpt length',
+    () {
+      final prompt = buildBookkeeperRepairPrompt(
+        'base',
+        lastOutput: 'sk-example token=private-token ${'字' * 2500}',
+        errorMessage: 'Bearer private-bearer {"api_key":"private-key"}',
+      );
+      final excerpt = prompt.split('上一次输出（节选）：\n')[1].split('\n\n提交报错')[0];
+      expect(excerpt.length, lessThanOrEqualTo(2000));
+      expect(prompt, startsWith('base\n\n## 上一次填写的问题，请改正'));
+      for (final secret in [
+        'sk-example',
+        'private-token',
+        'private-bearer',
+        'private-key',
+      ]) {
+        expect(prompt, isNot(contains(secret)));
+      }
+      expect('[REDACTED]'.allMatches(prompt), hasLength(4));
+    },
+  );
+
+  testWidgets(
+    'Bookkeeper repairs the first failed submission and commits on attempt two',
+    (tester) async {
+      final gateway = _RetryingPlayGateway(failureCount: 1);
+      await _sendTurnWithRetry(tester, gateway);
+      await tester.pumpAndSettle();
+      expect(gateway.prepareCount, 1);
+      expect(gateway.requests, hasLength(2));
+      expect(gateway.requests[0].requestId, startsWith('keep-1-'));
+      expect(gateway.requests[1].requestId, startsWith('keep-2-'));
+      final firstPrompt = gateway.requests.first.messages.last.content;
+      final repair = gateway.requests.last.messages.last.content;
+      expect(repair, startsWith(firstPrompt));
+      expect(repair, contains('## 上一次填写的问题，请改正'));
+      expect(repair, contains('invalid JSON'));
+      for (final secret in ['sk-demo', 'private-output', 'private-error']) {
+        expect(repair, isNot(contains(secret)));
+      }
+      expect(gateway.recordedActions, contains('commit_turn:向张飞致意'));
+      expect(gateway.fallbackWarnings, isEmpty);
+      expect(find.textContaining('正文已保留'), findsNothing);
+      expect(gateway.floors, hasLength(2));
+    },
+  );
+
+  testWidgets(
+    'Bookkeeper preserves narration with a warning after three failures',
+    (tester) async {
+      final gateway = _RetryingPlayGateway(failureCount: 3);
+      await _sendTurnWithRetry(tester, gateway);
+      await tester.pumpAndSettle();
+      expect(gateway.prepareCount, 1);
+      expect(gateway.requests, hasLength(3));
+      final streamRepair = gateway.requests[1].messages.last.content;
+      expect(streamRepair, contains('Stream interrupted'));
+      expect(streamRepair, isNot(contains('sk-stub')));
+      expect(gateway.requests[2].messages.last.content, contains('Empty bookkeeper response'));
+      expect(gateway.fallbackWarnings.single, contains('invalid JSON'));
+      expect(find.textContaining('正文已保留'), findsOneWidget);
+      expect(
+        gateway.recordedActions.where(
+          (action) => action.startsWith('commit_turn:'),
+        ),
+        isEmpty,
+      );
+      expect(gateway.floors.last['narration'], contains('不如同往村店共饮一杯'));
+    },
+  );
+
+  testWidgets(
+    'Cancelling the second bookkeeper request stops retrying without a warning',
+    (tester) async {
+      final gateway = _RetryingPlayGateway(
+        failureCount: 1,
+        pauseSecondAttempt: true,
+      );
+      await _sendTurnWithRetry(tester, gateway);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(gateway.requests, hasLength(2));
+      expect(gateway.fallbackWarnings, isEmpty);
+      await tester.tap(find.byKey(const Key('play-stop-generation-button')));
+      await tester.pumpAndSettle();
+      expect(gateway.requests, hasLength(2));
+      expect(gateway.fallbackWarnings, ['']);
+      expect(find.textContaining('正文已保留'), findsNothing);
+      expect(gateway.floors.last['narration'], contains('不如同往村店共饮一杯'));
+    },
+  );
+
   testWidgets('Library initializes Sanguo, toggles theme, and creates hot-growth world', (
     WidgetTester tester,
   ) async {

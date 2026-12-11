@@ -234,6 +234,8 @@ class _PlayPageState extends State<PlayPage> {
   String _streamingText = '';
   String? _activeRequestId;
   String? _activeBookkeeperRequestId;
+  int? _bookkeeperCancelledEpoch;
+  Completer<void>? _bookkeeperCompletion;
   StreamSubscription<LlmStreamEvent>? _streamSub;
   StreamSubscription<LlmStreamEvent>? _bookkeeperSub;
   int _turnEpoch = 0;
@@ -316,6 +318,8 @@ class _PlayPageState extends State<PlayPage> {
     }
     _streamSub?.cancel();
     _bookkeeperSub?.cancel();
+    final completion = _bookkeeperCompletion;
+    if (completion != null && !completion.isCompleted) completion.complete();
     _inputCtrl.dispose();
     _scrollCtrl.dispose();
     super.dispose();
@@ -567,7 +571,10 @@ class _PlayPageState extends State<PlayPage> {
         if (mounted && streamErr != null) {
           setState(() => _turnWarning = streamErr);
         }
-        await _refreshSessionAfterTurn();
+        await _refreshSessionAfterTurn(
+          epoch: epoch,
+          targetSaveId: targetSaveId,
+        );
         return;
       }
 
@@ -617,7 +624,16 @@ class _PlayPageState extends State<PlayPage> {
     required int epoch,
     required String? targetSaveId,
   }) async {
+    const maxAttempts = 3;
+    bool isCurrent() =>
+        mounted &&
+        epoch == _turnEpoch &&
+        _session?.activeSaveId == targetSaveId;
+    bool wasStopped() => _bookkeeperCancelledEpoch == epoch;
+
     var committed = false;
+    var cancelled = false;
+    Object? lastError;
     try {
       final keeperRaw = await widget.gateway.storagePrepareBookkeeperPrompt(
         appDataDir: widget.appDataDir,
@@ -625,14 +641,10 @@ class _PlayPageState extends State<PlayPage> {
         input: input,
         narration: narration,
       );
-      if (!mounted ||
-          epoch != _turnEpoch ||
-          _session?.activeSaveId != targetSaveId) {
-        return;
-      }
+      if (!isCurrent()) return;
       final keeperMap = jsonDecode(keeperRaw) as Map<String, dynamic>;
       final systemPrompt = (keeperMap['system'] as String?) ?? '';
-      final userPrompt = (keeperMap['user'] as String?) ?? '';
+      final baseUserPrompt = (keeperMap['user'] as String?) ?? '';
       final schemaJson = jsonEncode(keeperMap['schema']);
 
       final useSeparate =
@@ -646,139 +658,140 @@ class _PlayPageState extends State<PlayPage> {
           ? LlmResponseMode.jsonSchema
           : LlmResponseMode.promptJson;
 
-      final keepBuf = StringBuffer();
-      final reqId = 'keep-${DateTime.now().microsecondsSinceEpoch}';
-      _activeBookkeeperRequestId = reqId;
-      final completer = Completer<void>();
-      var cancelled = false;
-
-      _bookkeeperSub = widget.gateway
-          .llmStreamChat(
-            LlmStreamRequest(
-              requestId: reqId,
-              endpointUrl: profile.baseUrl,
-              apiKey: profile.apiKey,
-              model: profile.model,
-              messages: <LlmMessage>[
-                LlmMessage(role: 'system', content: systemPrompt),
-                LlmMessage(role: 'user', content: userPrompt),
-              ],
-              temperature: 0.0,
-              maxTokens: profile.maxTokens ?? 1536,
-              reasoningEffort: profile.reasoningEffort,
-              responseMode: responseMode,
-              jsonSchemaName: 'ygg_bookkeeper',
-              jsonSchemaJson: schemaJson,
-              extraHeaders: const <(String, String)>[],
-            ),
-          )
-          .listen(
-            (LlmStreamEvent ev) {
-              if (ev.kind == LlmStreamEventKind.delta) {
-                keepBuf.write(ev.delta);
-              } else if (ev.kind == LlmStreamEventKind.cancelled) {
-                cancelled = true;
-                if (!completer.isCompleted) completer.complete();
-              } else if (ev.kind == LlmStreamEventKind.error) {
-                if (!completer.isCompleted) {
-                  completer.completeError(
-                    StateError(ev.error ?? 'Bookkeeper stream error'),
-                  );
-                }
-              } else if (ev.kind == LlmStreamEventKind.done) {
-                if (!completer.isCompleted) completer.complete();
-              }
-            },
-            onError: (Object err) {
-              if (!completer.isCompleted) completer.completeError(err);
-            },
-            onDone: () {
-              if (!completer.isCompleted) completer.complete();
-            },
-          );
-
-      await completer.future;
-      await _bookkeeperSub?.cancel();
-      _bookkeeperSub = null;
-      if (_activeBookkeeperRequestId == reqId) {
-        _activeBookkeeperRequestId = null;
-      }
-
-      if (!mounted ||
-          epoch != _turnEpoch ||
-          _session?.activeSaveId != targetSaveId) {
-        return;
-      }
-
-      if (cancelled) {
-        await widget.gateway.storageCommitNarrationOnly(
-          appDataDir: widget.appDataDir,
-          worldId: widget.worldId,
-          input: input,
-          narration: narration,
-          warning: '',
-        );
-        committed = true;
-      } else {
-        await widget.gateway.storageCommitTurn(
-          appDataDir: widget.appDataDir,
-          worldId: widget.worldId,
-          input: input,
-          narration: narration,
-          keepJsonText: keepBuf.toString().trim(),
-          allowPartial: true,
-        );
-        committed = true;
-      }
-    } catch (err) {
-      await _bookkeeperSub?.cancel();
-      _bookkeeperSub = null;
-      _activeBookkeeperRequestId = null;
-      if (!committed &&
-          mounted &&
-          epoch == _turnEpoch &&
-          _session?.activeSaveId == targetSaveId) {
-        // 记账失败时绝不丢弃叙事正文，保守落盘并给出温和提示
-        await widget.gateway.storageCommitNarrationOnly(
-          appDataDir: widget.appDataDir,
-          worldId: widget.worldId,
-          input: input,
-          narration: narration,
-          warning: err.toString(),
-        );
-        committed = true;
-        if (mounted) {
-          final l10n = AppLocalizations.of(context)!;
-          setState(
-            () => _turnWarning = '${l10n.playBookkeeperWarningPrefix}$err',
-          );
+      var attemptUserPrompt = baseUserPrompt;
+      for (var attempt = 1; attempt <= maxAttempts; attempt++) {
+        if (!isCurrent()) return;
+        if (wasStopped()) break;
+        final buffer = StringBuffer();
+        final reqId = 'keep-$attempt-${DateTime.now().microsecondsSinceEpoch}';
+        final completion = Completer<void>();
+        _bookkeeperCompletion = completion;
+        _activeBookkeeperRequestId = reqId;
+        try {
+          _bookkeeperSub = widget.gateway
+              .llmStreamChat(
+                LlmStreamRequest(
+                  requestId: reqId,
+                  endpointUrl: profile.baseUrl,
+                  apiKey: profile.apiKey,
+                  model: profile.model,
+                  messages: <LlmMessage>[
+                    LlmMessage(role: 'system', content: systemPrompt),
+                    LlmMessage(role: 'user', content: attemptUserPrompt),
+                  ],
+                  temperature: 0.0,
+                  maxTokens: profile.maxTokens ?? 1536,
+                  reasoningEffort: profile.reasoningEffort,
+                  responseMode: responseMode,
+                  jsonSchemaName: 'ygg_bookkeeper',
+                  jsonSchemaJson: schemaJson,
+                  extraHeaders: const <(String, String)>[],
+                ),
+              )
+              .listen(
+                (event) {
+                  if (completion.isCompleted) return;
+                  switch (event.kind) {
+                    case LlmStreamEventKind.delta:
+                      buffer.write(event.delta);
+                    case LlmStreamEventKind.cancelled:
+                      cancelled = true;
+                      completion.complete();
+                    case LlmStreamEventKind.error:
+                      completion.completeError(
+                        StateError(event.error ?? 'Bookkeeper stream error'),
+                      );
+                    case LlmStreamEventKind.done:
+                      completion.complete();
+                  }
+                },
+                onError: (Object err) {
+                  if (!completion.isCompleted) completion.completeError(err);
+                },
+                onDone: () {
+                  if (!completion.isCompleted) completion.complete();
+                },
+              );
+          await completion.future;
+        } catch (err) {
+          lastError = err;
+        } finally {
+          final subscription = _bookkeeperSub;
+          _bookkeeperSub = null;
+          _bookkeeperCompletion = null;
+          if (_activeBookkeeperRequestId == reqId) {
+            _activeBookkeeperRequestId = null;
+          }
+          if (subscription != null) {
+            unawaited(subscription.cancel().catchError((_) {}));
+          }
         }
-      } else if (mounted) {
-        setState(() => _turnWarning = err.toString());
+
+        if (!isCurrent()) return;
+        if (cancelled || wasStopped()) break;
+        final output = buffer.toString().trim();
+        if (lastError == null) {
+          try {
+            if (output.isEmpty) throw StateError('Empty bookkeeper response');
+            await widget.gateway.storageCommitTurn(
+              appDataDir: widget.appDataDir,
+              worldId: widget.worldId,
+              input: input,
+              narration: narration,
+              keepJsonText: output,
+              allowPartial: true,
+            );
+            committed = true;
+            break;
+          } catch (err) {
+            lastError = err;
+          }
+        }
+        if (attempt < maxAttempts && !wasStopped()) {
+          attemptUserPrompt = buildBookkeeperRepairPrompt(
+            baseUserPrompt,
+            lastOutput: output,
+            errorMessage: lastError.toString(),
+          );
+          lastError = null;
+        }
       }
+    } catch (err) {
+      lastError = err;
     }
 
-    if (!mounted || epoch != _turnEpoch) return;
-    try {
-      await _refreshSessionAfterTurn();
-    } catch (err) {
-      if (!mounted || epoch != _turnEpoch) return;
-      setState(() {
-        _isStreaming = false;
-        _isBookkeeping = false;
-        _streamingInput = '';
-        _streamingText = '';
-        _turnWarning = err.toString();
-      });
+    if (!isCurrent()) return;
+    if (!committed) {
+      final warning = cancelled || wasStopped() ? '' : lastError.toString();
+      await widget.gateway.storageCommitNarrationOnly(
+        appDataDir: widget.appDataDir,
+        worldId: widget.worldId,
+        input: input,
+        narration: narration,
+        warning: warning,
+      );
+      if (!mounted || !isCurrent()) return;
+      if (warning.isNotEmpty) {
+        final l10n = AppLocalizations.of(context)!;
+        setState(
+          () => _turnWarning = '${l10n.playBookkeeperWarningPrefix}$warning',
+        );
+      }
     }
+    await _refreshSessionAfterTurn(epoch: epoch, targetSaveId: targetSaveId);
   }
 
-  Future<void> _refreshSessionAfterTurn() async {
+  Future<void> _refreshSessionAfterTurn({
+    required int epoch,
+    required String? targetSaveId,
+  }) async {
     final raw = await widget.gateway.storageLoadWorldSession(
       appDataDir: widget.appDataDir,
       worldId: widget.worldId,
     );
-    if (!mounted) return;
+    if (!mounted || epoch != _turnEpoch || _session?.activeSaveId != targetSaveId) {
+      return;
+    }
     setState(() {
       _session = WorldSessionBundle.parse(raw);
       _isStreaming = false;
@@ -794,12 +807,15 @@ class _PlayPageState extends State<PlayPage> {
   }
 
   Future<void> _stopGeneration() async {
+    if (_isBookkeeping) _bookkeeperCancelledEpoch = _turnEpoch;
     final reqId = _activeRequestId;
     if (reqId != null) {
       await widget.gateway.llmCancelStream(reqId).catchError((_) => false);
     }
     final keepReqId = _activeBookkeeperRequestId;
     if (keepReqId != null) {
+      final completion = _bookkeeperCompletion;
+      if (completion != null && !completion.isCompleted) completion.complete();
       await widget.gateway.llmCancelStream(keepReqId).catchError((_) => false);
     }
   }
