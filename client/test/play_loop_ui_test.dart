@@ -18,10 +18,11 @@ import 'package:yggdrasill_client/theme/ygg_widgets.dart';
 import 'ide_gateway_stub_mixin.dart';
 
 class _InMemoryPlayGateway with IdeGatewayStubMixin implements YggEngineGateway {
-  _InMemoryPlayGateway({AppSettings? settings})
+  _InMemoryPlayGateway({AppSettings? settings, this.promptGuide})
     : _settings = settings ?? defaultAppSettings();
 
   AppSettings _settings;
+  final String? promptGuide;
   final List<WorldMeta> worlds = <WorldMeta>[
     const WorldMeta(
       id: 'sanguo-bundled',
@@ -220,6 +221,7 @@ class _InMemoryPlayGateway with IdeGatewayStubMixin implements YggEngineGateway 
     'system': '记账系统提示',
     'user': narration,
     'schema': <String, Object?>{'type': 'object'},
+    if (promptGuide != null) 'promptGuide': promptGuide,
   });
 
   @override
@@ -788,6 +790,7 @@ class _RetryingPlayGateway extends _InMemoryPlayGateway {
   _RetryingPlayGateway({
     required this.failureCount,
     this.pauseSecondAttempt = false,
+    super.promptGuide,
   });
 
   final int failureCount;
@@ -898,8 +901,9 @@ class _RetryingPlayGateway extends _InMemoryPlayGateway {
 
 Future<void> _sendTurnWithRetry(
   WidgetTester tester,
-  _RetryingPlayGateway gateway,
-) async {
+  _RetryingPlayGateway gateway, {
+  String responseMode = 'prompt_json',
+}) async {
   await tester.binding.setSurfaceSize(const Size(430, 900));
   addTearDown(() => tester.binding.setSurfaceSize(null));
   final defaults = defaultAppSettings();
@@ -909,7 +913,7 @@ Future<void> _sendTurnWithRetry(
     lineHeight: defaults.lineHeight,
     separateBookkeeper: false,
     bookkeeperModel: defaults.bookkeeperModel,
-    bookkeeperResponseMode: 'prompt_json',
+    bookkeeperResponseMode: responseMode,
     recentLocalProjects: defaults.recentLocalProjects,
     primaryModel: const ModelProfile(
       baseUrl: 'http://127.0.0.1:9999/v1',
@@ -962,6 +966,38 @@ void main() {
       expect('[REDACTED]'.allMatches(prompt), hasLength(4));
     },
   );
+
+  for (final (mode, guide, attachesGuide) in [
+    (LlmResponseMode.promptJson, '  ## 输出 JSON 格式  ', true),
+    (LlmResponseMode.jsonSchema, '## 输出 JSON 格式', false),
+    (LlmResponseMode.promptJson, null, false),
+  ]) {
+    testWidgets('Bookkeeper uses ${mode.name} with guide present: ${guide != null}', (
+      tester,
+    ) async {
+      final gateway = _RetryingPlayGateway(failureCount: 0, promptGuide: guide);
+      await _sendTurnWithRetry(
+        tester,
+        gateway,
+        responseMode: mode == LlmResponseMode.jsonSchema
+            ? 'json_schema'
+            : 'prompt_json',
+      );
+      await tester.pumpAndSettle();
+
+      final request = gateway.requests.single;
+      expect(request.responseMode, mode);
+      expect(
+        request.messages.first.content,
+        attachesGuide ? '记账系统提示\n\n## 输出 JSON 格式' : '记账系统提示',
+      );
+      expect(
+        request.jsonSchemaJson,
+        attachesGuide ? isNull : '{"type":"object"}',
+      );
+      expect(gateway.floors, hasLength(2));
+    });
+  }
 
   testWidgets(
     'Bookkeeper repairs the first failed submission and commits on attempt two',

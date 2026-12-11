@@ -646,6 +646,7 @@ class _PlayPageState extends State<PlayPage> {
       final systemPrompt = (keeperMap['system'] as String?) ?? '';
       final baseUserPrompt = (keeperMap['user'] as String?) ?? '';
       final schemaJson = jsonEncode(keeperMap['schema']);
+      final promptGuide = (keeperMap['promptGuide'] as String?)?.trim() ?? '';
 
       final useSeparate =
           _settings.separateBookkeeper &&
@@ -657,6 +658,11 @@ class _PlayPageState extends State<PlayPage> {
       final responseMode = _settings.bookkeeperResponseMode == 'json_schema'
           ? LlmResponseMode.jsonSchema
           : LlmResponseMode.promptJson;
+      final useGuide =
+          responseMode == LlmResponseMode.promptJson && promptGuide.isNotEmpty;
+      final effectiveSystemPrompt = useGuide
+          ? '$systemPrompt\n\n$promptGuide'
+          : systemPrompt;
 
       var attemptUserPrompt = baseUserPrompt;
       for (var attempt = 1; attempt <= maxAttempts; attempt++) {
@@ -676,7 +682,7 @@ class _PlayPageState extends State<PlayPage> {
                   apiKey: profile.apiKey,
                   model: profile.model,
                   messages: <LlmMessage>[
-                    LlmMessage(role: 'system', content: systemPrompt),
+                    LlmMessage(role: 'system', content: effectiveSystemPrompt),
                     LlmMessage(role: 'user', content: attemptUserPrompt),
                   ],
                   temperature: 0.0,
@@ -684,7 +690,7 @@ class _PlayPageState extends State<PlayPage> {
                   reasoningEffort: profile.reasoningEffort,
                   responseMode: responseMode,
                   jsonSchemaName: 'ygg_bookkeeper',
-                  jsonSchemaJson: schemaJson,
+                  jsonSchemaJson: useGuide ? null : schemaJson,
                   extraHeaders: const <(String, String)>[],
                 ),
               )

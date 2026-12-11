@@ -1618,49 +1618,6 @@ fn extract_growth_items(
         }
     }
 
-    // 4. 状态变更回执（数值/标记类变化）
-    if let Some(commands) = commit
-        .pointer("/floorRecord/commands")
-        .and_then(Value::as_array)
-    {
-        for cmd in commands {
-            let Some(changes) = cmd.get("变更").and_then(Value::as_array) else {
-                continue;
-            };
-            for ch in changes {
-                let Some(path) = ch.get("路径").and_then(Value::as_str) else {
-                    continue;
-                };
-                let op = ch.get("操作").and_then(Value::as_str).unwrap_or("设定");
-                let val_str = ch.get("值").map(|v| match v {
-                    Value::String(s) => s.clone(),
-                    other => other.to_string(),
-                });
-                let mut editable = BTreeMap::new();
-                if let Some(v) = ch.get("值") {
-                    editable.insert("值".to_string(), v.clone());
-                }
-                items.push(GrowthInboxItem {
-                    id: generate_id("grow"),
-                    floor,
-                    kind: "state_change".to_string(),
-                    entity_id: path.to_string(),
-                    title: path.to_string(),
-                    summary: match val_str {
-                        Some(v) => format!("{op}：{v}"),
-                        None => op.to_string(),
-                    },
-                    status: "pending".to_string(),
-                    file_paths: Vec::new(),
-                    moved_files: Vec::new(),
-                    state_path: Some(path.to_string()),
-                    editable_fields: editable,
-                    created_at: now.to_string(),
-                });
-            }
-        }
-    }
-
     items
 }
 
