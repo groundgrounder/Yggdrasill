@@ -412,7 +412,11 @@ test('A4：记账器 upcoming 防饿死、暂不可确认标注、唯一装备�
   assert.match(sys, /不可直接确认（门槛未满足）/);
   assert.match(sys, /不可直接确认（核心参与者已故或退场）/);
   assert.match(sys, /世界书声明唯一（唯一: true）的装备对新持有者执行新增或设定时，协议会自动剥离原持有者/);
-  assert.match(sys, /移交唯一自定义装备或物品给他人时，须在“变化”中同时移除原持有者并向新持有者新增或设定/);
+  const customTransfer = /移交唯一自定义装备或物品给他人时，须在“变化”中同时移除原持有者并向新持有者新增或设定/;
+  assert.doesNotMatch(sys, customTransfer);
+  const customState = structuredClone(state);
+  customState.开局.玩家.自定义装备 = [{名称: '旧怀表', 说明: '黄铜表壳。', 状态: '完好', 位置: '随身'}];
+  assert.match(keeper.request(customState, {narration: '秦守递出怀表。'}).prompts[0].content, customTransfer);
   assert.match(sys, /当前持有唯一装备:[\s\S]*潮汐号角[\s\S]*秦守/);
   assert.match(sys, /已故或退场角色:[\s\S]*白棠[\s\S]*已故/);
   assert.match(sys, /角色\.<角色组ID>\.存亡：/);

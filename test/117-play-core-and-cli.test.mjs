@@ -1621,7 +1621,7 @@ test('游玩偏好纯函数：normalizePlayPreferences、updatePlayPreferences �
 
   // buildLivingExtensionRules 正面角色提炼指引
   const decl = {libraries: {}, roleClasses: {角色包: ['自由登场'], 分类: ['人物']}};
-  assert.match(play.buildLivingExtensionRules(decl), /行为准则、价值优先与通用反应优先提炼角色在正文中显露的真实诉求、行事习惯与待人分寸/u);
+  assert.match(play.buildLivingExtensionRules(decl), /新增角色：只填正文已明确显现的标识、称谓、外貌、出身与核心身份/u);
 });
 
 test('sandbox-init / card-init 偏好优先级、零污染世界书、ygg play config 与 pending 兼容', async t => {

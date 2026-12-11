@@ -17,7 +17,7 @@ use ygg_rust_core::package;
 use ygg_rust_core::storage;
 
 const EXPECTED_PROGRAM_FINGERPRINT: &str =
-    "9f8f8d6029fa897d71067048aed93e16e0553c56ed689331e0b5ae2b5052bd43";
+    "0d5e8b0141fccb1934a3d0e837038949a417ac96129775236efb40a2179e905b";
 
 fn client_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))

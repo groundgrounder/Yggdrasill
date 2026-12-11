@@ -23,6 +23,12 @@ const expectedPlaces = `北湾（海域）
     码头区（街区）`;
 const expectedCalendar = '潮历YYY年或潮历YYY年MM月DD日（年份 3 位，每年 4 个月，各月 91、91、91、92 天）';
 test('文本-1：可写字段按声明顺序逐行展开', () => assert.equal(writableFields(decl), expectedFields));
+test('记账的可写字段仅替换装备值格式', () => {
+  assert.equal(writableFields(decl, {compactEquipment: true}), expectedFields.replace(
+    '值为 {状态: 完好 / 破损 / 报废, 位置: 文本}',
+    '状态为 完好 / 破损 / 报废，写作“状态/位置”（例如“完好/随身”）',
+  ));
+});
 test('文本-2：地点列表按上下级与码点排序', () => assert.equal(locationList(catalog), expectedPlaces));
 test('文本-3：雾港不等长月份纪年格式', () => assert.equal(formatCalendar(decl.calendar), expectedCalendar));
 test('文本-4：等长月份纪年格式', () => assert.equal(formatCalendar({前缀: '潮历', 年位数: 4, 月数: 12, 每月天数: 30}),

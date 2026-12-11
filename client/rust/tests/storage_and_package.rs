@@ -20,7 +20,7 @@ use ygg_rust_core::package;
 use ygg_rust_core::storage;
 
 const EXPECTED_PROGRAM_FINGERPRINT: &str =
-    "9f8f8d6029fa897d71067048aed93e16e0553c56ed689331e0b5ae2b5052bd43";
+    "0d5e8b0141fccb1934a3d0e837038949a417ac96129775236efb40a2179e905b";
 
 fn client_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -498,23 +498,24 @@ async fn test_dual_model_play_turn_growth_review_and_rollback() {
                 "默认 PromptJson 模式不应发送 response_format"
             );
             assert!(req_body.contains("守灯人阿澄"));
+            let system_prompt = parsed_req["messages"][0]["content"].as_str().unwrap();
+            assert!(system_prompt.contains("## 输出 JSON 格式"));
+            assert!(!system_prompt.contains("additionalProperties"));
 
             let keep_payload = json!({
-                "时间": { "方式": "写日期", "日期": "纪元0001年01月02日", "事件ID": "" },
+                "时间": { "方式": "写日期", "日期": "纪元0001年01月02日" },
                 "地点": { "地标": "灯塔石阶", "场景": "塔门前" },
                 "在场": ["阿澄"],
-                "发生的事件": [],
                 "新情况": [
                     {
                         "事件ID": "初遇守灯人",
                         "摘要": "玩家次日清晨登上灯塔石阶并结识守灯人阿澄。",
                         "实际参与者": ["苏航", "阿澄"],
-                        "结束事件串": "",
-                        "关键词": ["灯塔", "阿澄"],
-                        "变化": []
+                        "变化": [
+                            { "路径": "角色.阿澄.知识", "操作": "新增", "值": "苏航来访" }
+                        ]
                     }
                 ],
-                "动态伏笔": [],
                 "世界扩展": {
                     "新增地点": [
                         {
@@ -524,8 +525,6 @@ async fn test_dual_model_play_turn_growth_review_and_rollback() {
                             "概况": "通往灯塔顶层的石砌阶梯。"
                         }
                     ],
-                    "新增势力": [],
-                    "新增装备": [],
                     "新增角色": [
                         {
                             "id": "阿澄",
@@ -612,6 +611,9 @@ async fn test_dual_model_play_turn_growth_review_and_rollback() {
     )
     .expect("构建记账提示词失败");
     let keeper: Value = serde_json::from_str(&keeper_raw).unwrap();
+    let guide = keeper["promptGuide"].as_str().expect("缺少紧凑格式指南");
+    assert!(guide.starts_with("## 输出 JSON 格式"));
+    assert!(guide.chars().count() <= 950);
 
     let mut keep_json_text = String::new();
     stream_chat_completion(
@@ -623,7 +625,7 @@ async fn test_dual_model_play_turn_growth_review_and_rollback() {
             messages: vec![
                 LlmMessage {
                     role: "system".to_string(),
-                    content: keeper["system"].as_str().unwrap().to_string(),
+                    content: format!("{}\n\n{guide}", keeper["system"].as_str().unwrap()),
                 },
                 LlmMessage {
                     role: "user".to_string(),
@@ -635,7 +637,7 @@ async fn test_dual_model_play_turn_growth_review_and_rollback() {
             reasoning_effort: None,
             response_mode: LlmResponseMode::PromptJson,
             json_schema_name: Some("bookkeeper".to_string()),
-            json_schema_json: Some(keeper["schema"].to_string()),
+            json_schema_json: None,
             extra_headers: vec![],
         },
         |ev| {
@@ -661,6 +663,7 @@ async fn test_dual_model_play_turn_growth_review_and_rollback() {
     let commit: Value = serde_json::from_str(&commit_raw).unwrap();
     assert_eq!(commit["meta"]["current_floor"].as_u64(), Some(1));
     let inbox = commit["new_growth_items"].as_array().unwrap();
+    assert!(inbox.iter().all(|item| item["kind"] != "state_change"));
     assert_eq!(
         inbox.len(),
         3,

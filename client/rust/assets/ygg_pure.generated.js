@@ -6615,11 +6615,11 @@ ${end.comment}` : end.comment;
     }
     const child = (next, nextSchema, name, extra = {}) => issues.push(...checkField(next, nextSchema, { ...context, allowEmpty: false, label: name, ...extra }));
     if (has(schema4, "形态")) {
-      const shape = schema4.形态;
-      if (shape === "文本") {
+      const shape2 = schema4.形态;
+      if (shape2 === "文本") {
         if (!isText(value) || /[\r\n]/.test(value.trim())) add2("形态", "须为非空的一句话");
       } else if (!Array.isArray(value) || !allowEmpty && value.length === 0) add2("形态", "须为非空列表");
-      else if (shape === "情境列表") {
+      else if (shape2 === "情境列表") {
         for (const item of value) {
           const entries = pairs2(item);
           if (!isMap2(item) || entries.length !== 1 || !isText(entries[0][0]) || !isText(entries[0][1]) || /[\r\n]/.test(entries[0][1].trim())) add2("形态", "情境列表每项须为单键文本映射");
@@ -6630,8 +6630,8 @@ ${end.comment}` : end.comment;
             add2("形态", "列表每项须为非空的一句话");
             continue;
           }
-          if (shape === "短语列表" && /[。．.!！?？;；]$/.test(item.trim())) add2("形态", "短语不能以句号等句末标点结尾");
-          if (shape === "禁区列表" && !item.trim().startsWith("不")) add2("形态", "禁区每项须以“不”开头");
+          if (shape2 === "短语列表" && /[。．.!！?？;；]$/.test(item.trim())) add2("形态", "短语不能以句号等句末标点结尾");
+          if (shape2 === "禁区列表" && !item.trim().startsWith("不")) add2("形态", "禁区每项须以“不”开头");
           if (schema4.最长 && [...item].length > schema4.最长) add2("形态", `每项不得超过${schema4.最长}字`);
         }
       }
@@ -13220,7 +13220,7 @@ ${end.comment}` : end.comment;
     if (schema4?.子字段) return `值为 {${pairs2(schema4.子字段).map(([name, child]) => `${name}: ${valueText2(child, decl)}`).join(", ")}}`;
     return "文本";
   }
-  function writableFields(decl) {
+  function writableFields(decl, { compactEquipment = false } = {}) {
     const lines = [];
     const append = (path, operation, values) => lines.push(`${path}：${operation}；${values}`);
     function visit3(path, schema4, mapped = false) {
@@ -13243,11 +13243,10 @@ ${end.comment}` : end.comment;
         append(mapped ? `${root2}.<键>` : root2, "提升、设定、移除", resolveDomain(`等级.${dimension.等级}`, decl).join(" / ") + (mapped ? `；键为 ${dimensionKeys(dimension).join(" / ")}` : ""));
       }
     }
-    if (has(decl.libraries, "装备")) append(
-      "角色.<角色组ID>.装备.<装备ID>",
-      "新增、设定、移除",
-      `值为 {状态: ${resolveDomain("词表.装备状态", decl).join(" / ")}, 位置: 文本}`
-    );
+    if (has(decl.libraries, "装备")) {
+      const statuses = resolveDomain("词表.装备状态", decl).join(" / ");
+      append("角色.<角色组ID>.装备.<装备ID>", "新增、设定、移除", compactEquipment ? `状态为 ${statuses}，写作“状态/位置”（例如“完好/随身”）` : `值为 {状态: ${statuses}, 位置: 文本}`);
+    }
     return lines.join("\n");
   }
   function locationList(catalog) {
@@ -13768,12 +13767,111 @@ ${timeLoopSection(decl.timeLoop, { bookkeeping: bookkeeping === true })}` : base
   }
 
   // adapter/commands-parser.mjs
+  var COMMAND_BLOCK = /<命令>\s*\n?([\s\S]*?)<\/命令>/g;
+  var stripCommands = (text3) => text3.replace(COMMAND_BLOCK, "").trim();
+  var HTML_COMMENT_BLOCK = /<!--[\s\S]*?-->/g;
   var THINK_TAG_PATTERN = "think|thinking|thought|cot|reasoning|think_[a-z0-9_~-]+|report_[a-z0-9_~-]+|[a-z0-9_-]+_planning[a-z0-9_~-]*";
   var ORPHAN_THINK_TAG_PATTERN = "think|thinking|thought|cot|reasoning|think_[a-z0-9_~-]+|[a-z0-9_-]+_planning[a-z0-9_~-]*";
   var AUX_TAG_PATTERN = "options|choices|advice|summary|status|progress|wlog|memory_log|affinity|parallel_line|background|tucao|danmu|comment|draft|current_event|htmlcontent|disclaimer|time|details|style|script|guifan|os|fox|fox_[a-z0-9_]+";
   var PAIRED_THINK_BLOCK = new RegExp(`<(${THINK_TAG_PATTERN})(?:\\s[^>]*)?>[\\s\\S]*?<\\/\\1\\s*>`, "gi");
   var ORPHAN_THINK_CLOSE = new RegExp(`<\\/(${ORPHAN_THINK_TAG_PATTERN})\\s*>`, "gi");
   var PAIRED_STORY_NOISE_BLOCK = new RegExp(`<(${THINK_TAG_PATTERN}|${AUX_TAG_PATTERN})(?:\\s[^>]*)?>[\\s\\S]*?<\\/\\1\\s*>`, "gi");
+  var SMALL_BLOCK = /<small(?:\s[^>]*)?>([\s\S]*?)<\/small\s*>/gi;
+  var OPTION_SMALL_HINT = /(?:1️⃣|2️⃣|选项|行动|建议|(?:^|\n)\s*1\.\s)/u;
+  var STORY_CONTAINER_TAG = /<\/?(?:content|game|story_scene)(?:\s[^>]*)?>/gi;
+  var USER_AUX_BLOCK = /<(fox_input|fox_tip|advice|preset_input|comment|style|script)(?:\s[^>]*)?>[\s\S]*?<\/\1\s*>/gi;
+  var ORPHAN_COMMENT_CLOSE = /<\/comment\s*>/gi;
+  var escapeRegExp = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  function stripFixedPoint(text3, pattern, maxPasses = 6) {
+    let cur = text3, changed = false;
+    for (let pass = 0; pass < maxPasses; pass++) {
+      const next = cur.replace(pattern, "");
+      if (next === cur) break;
+      cur = next;
+      changed = true;
+    }
+    return { text: cur, changed };
+  }
+  function extractStoryText(text3, { fallbackToBase = true } = {}) {
+    const base = stripCommands(String(text3 ?? ""));
+    if (!base || !base.includes("<")) return base;
+    let cur = base, changed = false;
+    const noComments = cur.replace(HTML_COMMENT_BLOCK, "");
+    if (noComments !== cur) {
+      cur = noComments;
+      changed = true;
+    }
+    const pairedThink = stripFixedPoint(cur, PAIRED_THINK_BLOCK, 6);
+    if (pairedThink.changed) {
+      cur = pairedThink.text;
+      changed = true;
+    }
+    for (let pass = 0; pass < 4; pass++) {
+      ORPHAN_THINK_CLOSE.lastIndex = 0;
+      let cut = false, match;
+      while ((match = ORPHAN_THINK_CLOSE.exec(cur)) !== null) {
+        const before = cur.slice(0, match.index);
+        const openRe = new RegExp(`<${escapeRegExp(match[1])}(?:\\s[^>]*)?>`, "i");
+        if (openRe.test(before)) continue;
+        const after = cur.slice(match.index + match[0].length);
+        if (!after.trim() && fallbackToBase) continue;
+        cur = after;
+        changed = true;
+        cut = true;
+        break;
+      }
+      if (!cut) break;
+    }
+    const pairedNoise = stripFixedPoint(cur, PAIRED_STORY_NOISE_BLOCK, 6);
+    if (pairedNoise.changed) {
+      cur = pairedNoise.text;
+      changed = true;
+    }
+    const noOrphanComment = cur.replace(ORPHAN_COMMENT_CLOSE, "");
+    if (noOrphanComment !== cur) {
+      cur = noOrphanComment;
+      changed = true;
+    }
+    const noOptionSmall = cur.replace(SMALL_BLOCK, (full, inner) => {
+      if (OPTION_SMALL_HINT.test(inner)) {
+        changed = true;
+        return "";
+      }
+      return full;
+    });
+    cur = noOptionSmall;
+    const unwrapped = cur.replace(STORY_CONTAINER_TAG, "");
+    if (unwrapped !== cur) {
+      cur = unwrapped;
+      changed = true;
+    }
+    if (!changed) return base;
+    const cleaned = cur.replace(/(?:\r?\n[ \t]*){3,}/g, "\n\n").trim();
+    return fallbackToBase ? cleaned || base : cleaned;
+  }
+  function extractUserText(text3) {
+    const base = stripCommands(String(text3 ?? ""));
+    if (!base || !base.includes("<")) return base;
+    let cur = base, changed = false;
+    const noComments = cur.replace(HTML_COMMENT_BLOCK, "");
+    if (noComments !== cur) {
+      cur = noComments;
+      changed = true;
+    }
+    const paired = stripFixedPoint(cur, USER_AUX_BLOCK, 4);
+    if (paired.changed) {
+      cur = paired.text;
+      changed = true;
+    }
+    const noOrphanComment = cur.replace(ORPHAN_COMMENT_CLOSE, "");
+    if (noOrphanComment !== cur) {
+      cur = noOrphanComment;
+      changed = true;
+    }
+    if (!changed) return base;
+    const cleaned = cur.replace(/(?:\r?\n[ \t]*){3,}/g, "\n\n").trim();
+    return cleaned || base;
+  }
 
   // adapter/opening.mjs
   var has2 = (value, key) => Object.hasOwn(value ?? {}, key);
@@ -17207,11 +17305,43 @@ ${value}
     }
     return { fs: { ...fs, readdir }, path: memPath };
   }
+  var compileCache = [];
+  var COMPILE_CACHE_LIMIT = 4;
+  function contentSignature(entries) {
+    let length = 0, first = 2166136261, second = 5381;
+    for (const entry of entries) {
+      for (const text3 of entry) {
+        length += text3.length;
+        first = Math.imul(first ^ text3.length, 16777619);
+        second = Math.imul(second, 33) ^ text3.length;
+        for (let i = 0; i < text3.length; i++) {
+          const code = text3.charCodeAt(i);
+          first = Math.imul(first ^ code, 16777619);
+          second = Math.imul(second, 33) ^ code;
+        }
+      }
+    }
+    return `${entries.length}:${length}:${first >>> 0}:${second >>> 0}`;
+  }
   async function compilePlayFiles(files) {
     const mount = mountFiles(files);
-    const { catalog, decl, readIssues, loadIssues } = await compileWorldbook(WORLDBOOK_ROOT, mount);
+    const paths = Object.entries(files).map(([file, content]) => [memPath.join(`${PROJECT_ROOT}/${file}`), content]);
+    const entries = paths.filter(([file]) => file.startsWith(`${WORLDBOOK_ROOT}/`)).sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0);
+    const cacheable = !paths.some(([file]) => file.startsWith(`${PROJECT_ROOT}/作者资料/出处/`));
+    const signature = cacheable ? contentSignature(entries) : null;
+    const index = cacheable ? compileCache.findIndex((cached) => cached.signature === signature && entries.every(([file, content], i) => cached.entries[i][0] === file && cached.entries[i][1] === content)) : -1;
+    if (index !== -1) {
+      const [cached] = compileCache.splice(index, 1);
+      compileCache.push(cached);
+      return { catalog: cached.catalog, decl: cached.decl, mount };
+    }
+    const { catalog, decl, readIssues, loadIssues, issues } = await compileWorldbook(WORLDBOOK_ROOT, mount);
     const errors = [...readIssues, ...loadIssues].filter((item) => item.级别 === "错误");
     if (errors.length) fail4("worldbook", errors);
+    if (cacheable && !issues.some((item) => item.级别 === "错误")) {
+      compileCache.push({ signature, entries, catalog, decl });
+      if (compileCache.length > COMPILE_CACHE_LIMIT) compileCache.shift();
+    }
     return { catalog, decl, mount };
   }
   async function checkPlayFiles(files, sampling) {
@@ -17461,7 +17591,7 @@ ${value}
   var text2 = { type: "string" };
   var array = (items) => ({ type: "array", items });
   var object = (properties, required = Object.keys(properties)) => ({ type: "object", properties, required, additionalProperties: false });
-  var knownRoleFields = {
+  var livingRoleFields = {
     id: text2,
     显示名: text2,
     别名: array(text2),
@@ -17469,10 +17599,13 @@ ${value}
     种族: text2,
     出身: text2,
     体型或外貌: text2,
+    核心身份: array(text2)
+  };
+  var knownRoleFields = {
+    ...livingRoleFields,
     体貌特征: array(text2),
     穿着习惯: array(text2),
     初始所在: text2,
-    核心身份: array(text2),
     行为准则: array(text2),
     价值优先: array(text2),
     自称与称呼: text2,
@@ -17515,7 +17648,7 @@ ${value}
     return result;
   }
   function entryFieldSchema(field, decl) {
-    const { 取值: domain, 列表: many, 形态: shape, 子字段: children, 映射: mapping } = field;
+    const { 取值: domain, 列表: many, 形态: shape2, 子字段: children, 映射: mapping } = field;
     const values = resolveDomain(domain, decl);
     const item = values.length ? { ...text2, enum: [...values] } : text2;
     if (children) return object(
@@ -17527,10 +17660,10 @@ ${value}
       propertyNames: entryFieldSchema(mapping.键, decl),
       additionalProperties: entryFieldSchema(mapping.值, decl)
     };
-    if (shape === "情境列表") return array({ type: "object", minProperties: 1, maxProperties: 1, additionalProperties: text2 });
-    return many || shape?.endsWith("列表") ? array(item) : item;
+    if (shape2 === "情境列表") return array({ type: "object", minProperties: 1, maxProperties: 1, additionalProperties: text2 });
+    return many || shape2?.endsWith("列表") ? array(item) : item;
   }
-  function buildLivingExtensionSchema(decl) {
+  function buildLivingExtensionSchema(decl, { initial = false } = {}) {
     const caps = extractLivingCapabilities(decl);
     const properties = {};
     for (const { key, name, action } of libraries) {
@@ -17559,34 +17692,34 @@ ${value}
       if (conditional.length) schema4.allOf = conditional;
       properties[action] = array(schema4);
     }
-    if (caps.rolePackage && caps.roleCategory) properties.新增角色 = array(object(knownRoleFields, ["id"]));
+    if (caps.rolePackage && caps.roleCategory) {
+      properties.新增角色 = array(object(initial ? knownRoleFields : livingRoleFields, ["id"]));
+    }
     return jsonClone(object(properties));
   }
   function buildLivingExtensionRules(decl) {
     const caps = extractLivingCapabilities(decl);
     const rules = [
       "## 世界扩展",
-      "只登记本轮正文确立且将持续使用的新对象。已经登记的对象沿用已有 ID。",
-      "- 新增条目与角色的 id、名称、显示名必须与作品正文语言一致。中文作品一律使用简洁自然的中文短语（如“雾港码头”“老渔夫”），严禁使用英文、拼音或下划线（如 old_harbor、lin_yan）。",
-      "- 世界书已存在的角色组（尤其是当前扮演角色）严禁重复写入新增角色，严禁以“玩家”作为 id 或显示名。",
-      "- 只输出 Schema 定义的字段，严禁添加额外备注或说明键（如“新增角色备注”）。"
+      "只登记正文确立的持久对象，已有ID沿用，禁用“玩家”。",
+      "中文作品一律使用简洁自然的中文短语，禁用英文、拼音及下划线。严禁添加额外备注或说明键。"
     ];
     for (const { key, name, action } of libraries) {
       const cap = caps[key];
       if (!cap.enabled) continue;
       const library = decl.libraries[name];
       const details = [
-        cap.types.length ? `类型可取 ${cap.types.join("、")}` : cap.defaultType ? `类型可用自由文本，建议 ${cap.defaultType}` : "",
-        cap.requiredFields.length ? `按 Schema 填写必填字段 ${cap.requiredFields.join("、")}` : "",
-        cap.byKind ? `分类目录由 ${cap.levels.join("、")} 决定` : "有上级时用上级字段填写其 ID",
+        !cap.types.length && cap.defaultType ? `类型可用自由文本，建议 ${cap.defaultType}` : "",
+        cap.types.length > 8 ? `类型可取 ${cap.types.join("、")}` : "",
+        !cap.byKind ? "上级填其ID" : "",
         library.上级类型 ? `上下级类型约束 ${JSON.stringify(library.上级类型)}，空列表表示放在库根` : ""
       ].filter(Boolean);
-      rules.push(`- ${action}${details.length ? `：${details.join("，")}。` : "。"}`);
+      if (details.length) rules.push(`- ${action}：${details.join("，")}。`);
     }
     if (caps.rolePackage && caps.roleCategory) {
-      rules.push(`- 新增角色：登记具名角色，自动使用角色包“${caps.rolePackage}”与分类“${caps.roleCategory}”；行为准则、价值优先与通用反应优先提炼角色在正文中显露的真实诉求、行事习惯与待人分寸。`);
+      rules.push("- 新增角色：只填正文已明确显现的标识、称谓、外貌、出身与核心身份。");
     }
-    rules.push("新角色与地点的 ID 可在同一份 JSON 的在场、事件、伏笔及角色关系中引用。无需扩展时，各项填空列表。");
+    rules.push("同轮可引用新增角色、地点ID。");
     return rules.join("\n");
   }
   function expansionWriter(files, { catalog, decl }, { initial = false } = {}) {
@@ -17949,16 +18082,33 @@ ${value}
     return issues;
   }
   var jsonFailure = (message) => Object.assign(new Error(message), { code: "记账.JSON" });
-  var RULES = `你是本局的记账员，不是叙述者。读最新的一段正文，把其中确实发生的变化填成 JSON。只记正文写明的，不推测，不补写。
-
-- 时间：没有过去时间，方式填“不变”。正文写出了具体日期，或能算出日期，填“写日期”。正文停在某个将到事件开始的那一刻，填“到事件开始”并填事件ID。正文已经越过某个将到事件、写到了它之后，填“越过事件”并填事件ID；跨过好几个事件时，填正文确实写到其后的最远一个。拿不准时宁早勿晚。
-- 地点：地标从地点列表中选，场景是一个短语；没有换地标时地标留空；若同一地标内切换具体场景，地标留空或填当前地标、场景填新短语。
-- 在场：只填正文结束时在场的全部存活且已启用的角色组 ID；扮演角色组、已故或退场角色均不填。切勿填写“玩家”或世界书未登记的名称。
-- 发生的事件：只填候选、待登记与将到的事件中，正文写明确实发生了的，并选所走的分支。待登记事件只能填协议给出的分支；“窗口内暂不可确认事件”当前门槛未满足或核心参与者已故/退场，除非本轮前置事件同时发生使门槛成立，否则不可填入“发生的事件”；只被提到、计划要做、还没发生的不填。每项可填写 4–14 字短文本“显示标题”（留空字符串则沿用预设标题），仅据本轮正文与玩家当下可见事实概括刚经历的表象，严禁写入正文尚未揭露的幕后真相、隐藏身份或剧透性预设标题。
-- 新情况：宁缺毋滥，日常寒暄、普通赶路、无后果闲聊一律不记；只记候选与将到事件之外、会留下长期结果、冲突、受伤、得失物品、关系转变、角色死亡/退场、长期体貌变化或影响后续行为的独立事件（每轮通常 0 条）。新情况每项的“事件ID”与“摘要”必填且非空，事件ID须为新拟简短词组，不得与任何预设事件ID重名。“实际参与者”只填实际参与该事件的已启用角色组ID（含扮演角色组；无对应已启用角色组时留空列表，切勿填写“玩家”）；“结束事件串”仅在正文使某个“进行中事件串”提前中止或收尾时填其事件串ID，否则填空字符串。“变化”可为空列表（仅在确有长期叙事意义但无对应可写字段时留空）；路径与操作只用可写字段中的，<角色组ID> 只能填已启用角色组 ID，严禁使用“玩家”；其余 ID 只用已有的、世界书里没有的不瞎编，装备路径可写世界书装备或本局已声明的自定义装备，装备的值写作“状态/位置”（例如“完好/随身”）；世界书声明唯一（唯一: true）的装备对新持有者执行新增或设定时，协议会自动剥离原持有者（先移除原主再新增亦等价）；本局自定义装备无内建唯一约束，移交唯一自定义装备或物品给他人时，须在“变化”中同时移除原持有者并向新持有者新增或设定；角色在正文内明确死亡或永久退场时设“角色.<角色组ID>.存亡”为“已故”或“退场”（协议自动离场），出现与静态稳定体貌冲突的长期外伤、残缺、易容、变装或重塑时用“角色.<角色组ID>.体貌变化”新增或移除；若正文已实质改变了某项已声明的剧情标记、角色关系、所在、能力或装备，按正文事实据实填写；将到事件已安排好的成长与结果不要提前另记。单纯口头约定或尚未落地的隐患记入“动态伏笔”而非“新情况”；“关键词”填 0–3 个简短检索词（无则空列表）；已在“近期动态事件”记录过的同一件事勿重复建新事件或复用旧事件ID；动态伏笔兑现并产生长期后果时，完结该伏笔并可记入“新情况”，若只是取消或无后续影响仅完结伏笔即可。
-- 动态伏笔：宁缺毋滥（每轮通常 0 条），仅记正文明确立下的重要约定、潜伏隐患、暗中调查、悬赏追踪或限时倒计时；候选或将到预设事件已涵盖的剧情不要另建伏笔；已有同类活跃伏笔优先“更新”不重复新建，正文已兑现或彻底失效时及时“完结”。“相关角色”仅填已启用角色组 ID，切勿填写“玩家”。“新增”填新拟简短伏笔ID、非空内容及可选相关角色/相关地点/预计时间（结果留空）；“更新”填已有活跃伏笔ID，仅填写确实变化的字段，未变项留空字符串或空列表（结果留空）；“完结”填已有活跃伏笔ID与可选结果（其余留空）。
-- 没有的项填空列表或空字符串。
-- 若待记账文本外仍夹带预设生成的思考过程、行动选项、场外平行线、吐槽留言、时间或状态装饰栏，一律忽略，只按实际发生的剧情正文记账。`;
+  function buildRules({ hasPresetEvents, hasChains, hasEquipLib, hasUniqueEquip, hasCustomEquips, hasTimeLoop }) {
+    const equipSources = [
+      ...hasEquipLib ? ["世界书装备"] : [],
+      ...hasCustomEquips ? ["本局已声明的自定义装备"] : []
+    ];
+    const newEventRule = [
+      `- 新情况：宁缺毋滥，只记${hasPresetEvents ? "候选与将到事件之外、" : ""}有长远后果的独立事件。新情况每项的“事件ID”与“摘要”必填且非空，事件ID须为新拟简短词组${hasPresetEvents ? "，不得与任何预设事件ID重名" : ""}。`,
+      "实际参与者限已启用组（含扮演组，排除玩家）。",
+      hasChains ? "“结束事件串”仅在正文使某个“进行中事件串”提前中止或收尾时填其事件串ID，否则填空字符串。" : "",
+      "变化按可写字段用已有ID，可为空列表。",
+      equipSources.length ? `装备路径可写${equipSources.join("或")}，装备的值写作“状态/位置”（例如“完好/随身”）。` : "",
+      hasUniqueEquip ? "世界书声明唯一（唯一: true）的装备对新持有者执行新增或设定时，协议会自动剥离原持有者（先移除原主再新增亦等价）。" : "",
+      hasCustomEquips ? "本局自定义装备无内建唯一约束，移交唯一自定义装备或物品给他人时，须在“变化”中同时移除原持有者并向新持有者新增或设定。" : "",
+      hasPresetEvents ? "将到事件已安排好的成长与结果不要提前另记。" : "",
+      "关键词0–3个。已在“近期动态事件”记录过的同一件事勿重复建新事件或复用旧事件ID。动态伏笔兑现并产生长期后果时可另记事件。"
+    ].join("");
+    return [
+      "据正文记录变化，输出 JSON。",
+      `- 时间：没有过去时间，方式填“不变”。正文写出了具体日期，或能算出日期，填“写日期”。${hasPresetEvents ? "正文停在某个将到事件开始的那一刻，填“到事件开始”并填事件ID。正文已经越过某个将到事件、写到了它之后，填“越过事件”并填事件ID；跨过好几个事件时，填正文确实写到其后的最远一个。" : ""}拿不准时宁早勿晚。`,
+      "- 地点：地标从列表选，未换留空；若同一地标内切换具体场景，地标留空或填原值，场景填短语。",
+      "- 在场：填正文末全部在场且存活的已启用角色组 ID，排除扮演组、已故或退场者；切勿填写“玩家”或未登记名。",
+      ...hasPresetEvents ? ["- 发生的事件：只填候选、待登记与将到的事件中，正文写明确实发生了的，并选所走的分支。待登记事件只能填协议给出的分支；“窗口内暂不可确认事件”当前门槛未满足或核心参与者已故/退场，除非本轮前置事件同时发生使门槛成立，否则不可填入“发生的事件”；只被提到、计划要做、还没发生的不填。每项可填写 4–14 字短文本“显示标题”（留空字符串则沿用预设标题），仅据本轮正文与玩家当下可见事实概括刚经历的表象，严禁写入正文尚未揭露的幕后真相、隐藏身份或剧透性预设标题。"] : [],
+      newEventRule,
+      `- 动态伏笔：记明确约定、隐患或限时事项。${hasPresetEvents ? "候选或将到预设事件已涵盖的剧情不要另建伏笔；" : ""}更新或完结用活跃ID。新增填新短ID和内容；同类优先更新，仅填改动；兑现或失效即完结，可填结果。相关角色限已启用组，排除玩家。`,
+      "- 空项填空串或空列表。思考过程、行动选项、场外平行线、吐槽留言、时间或状态装饰栏，一律忽略，只按实际发生的剧情正文记账。"
+    ].join("\n") + (hasTimeLoop ? TIME_LOOP_RULE : "");
+  }
   var TIME_LOOP_RULE = `
 - 时间回溯：正文未涉及设立存档点或触发时间回溯时，“时间回溯.操作”填“无”。正文明确写出回溯主体触发时间回溯（如死亡或触发条件回到存档点）时，“时间回溯.操作”填“触发回溯”，在“摘要”简述失败周目关键经历，在“保留变化”中仅填写“本局.时间回溯.跨周目保留字段”白名单内的新增记忆或状态更新，不要把失败周目发生的临时事件或变化留在“发生的事件”或“新情况”中。若正文已明确写出有效回溯主体（含玩家扮演的回溯主体）死亡或触发回溯条件（即使正文停在断气或触发瞬间、尚未于同段写出回到存档点醒来），只要正文未明确说明该回溯机制已彻底失效，一律将“时间回溯.操作”填为“触发回溯”而非在“新情况”中将该主体设为 存亡: 已故，避免主体因死亡标记离场并中断回溯闭环。正文明确推进至新的安全锚点阶段时，“时间回溯.操作”填“设立存档点”，填写简短“名称”（及可选“说明”）。`;
   var EXCLUDED_REF_LIBS = /* @__PURE__ */ new Set(["地点", "装备", "角色组"]);
@@ -17980,6 +18130,10 @@ ${value}
   }
   function createBookkeeper({ protocol, catalog, decl }) {
     const hasTimeLoop = decl?.timeLoop?.启用 === true;
+    const hasPresetEvents = catalog.events.length > 0;
+    const hasChains = (catalog.chains?.length ?? 0) > 0;
+    const hasEquipLib = Boolean(decl?.libraries?.装备);
+    const hasUniqueEquip = (catalog.entries?.装备 ?? []).some((entry) => entry?.内容?.唯一 === true);
     const calendar = createCalendar(decl.calendar);
     const dayText = (day) => calendar.formatDay(day);
     const events = new Map(catalog.events.map((event) => [event.id, event]));
@@ -18059,8 +18213,14 @@ ${value}
         分支: { 分支ID: item.分支ID, ...branch?.分支条件 ? { 分支条件: branch.分支条件 } : {} }
       };
     };
-    function schema4(state, { candidates, later, blocked = [] }) {
-      const pending = protocol.pendingEvents(state);
+    function requestScope(state) {
+      return {
+        ...hasPresetEvents ? upcoming(state) : { candidates: [], later: [], blocked: [] },
+        pending: hasPresetEvents ? protocol.pendingEvents(state) : [],
+        ongoing: hasChains ? ongoingChains(state) : []
+      };
+    }
+    function schema4(state, { candidates, later, blocked, pending, ongoing }) {
       const ids = [.../* @__PURE__ */ new Set([
         ...pending.map((item) => item.事件ID),
         ...candidates.map((item) => item.event.id),
@@ -18073,21 +18233,30 @@ ${value}
       ])].filter(Boolean);
       const roleplay = roleplayOf(state), present = enabled(state).filter((id) => id !== roleplay && isRoleAlive(state, id));
       const participants = enabled(state);
-      const ongoingChainIDs = ongoingChains(state).map((chain) => chain.id);
       const places = catalog.entries?.地点?.map((entry) => entry.id) ?? [];
       const text3 = { type: "string" }, list2 = (items) => ({ type: "array", items });
       const object2 = (properties) => ({ type: "object", properties, required: Object.keys(properties), additionalProperties: false });
       const loopSubjects = hasTimeLoop ? loopActors(state) : [];
       return object2({
-        时间: object2({ 方式: { type: "string", enum: ["不变", "写日期", "到事件开始", "越过事件"] }, 日期: text3, 事件ID: { type: "string", enum: ["", ...ids] } }),
+        时间: object2({
+          方式: { type: "string", enum: hasPresetEvents ? ["不变", "写日期", "到事件开始", "越过事件"] : ["不变", "写日期"] },
+          日期: text3,
+          ...hasPresetEvents ? { 事件ID: { type: "string", enum: ["", ...ids] } } : {}
+        }),
         地点: object2({ 地标: { type: "string", enum: ["", ...places] }, 场景: text3 }),
         在场: list2({ type: "string", enum: present.length ? present : [""] }),
-        发生的事件: list2(object2({ 事件ID: { type: "string", enum: ids.length ? ids : [""] }, 分支ID: { type: "string", enum: branches.length ? branches : [""] }, 显示标题: text3 })),
+        ...hasPresetEvents ? {
+          发生的事件: list2(object2({
+            事件ID: { type: "string", enum: ids.length ? ids : [""] },
+            分支ID: { type: "string", enum: branches.length ? branches : [""] },
+            显示标题: text3
+          }))
+        } : {},
         新情况: list2(object2({
           事件ID: text3,
           摘要: text3,
           实际参与者: list2({ type: "string", enum: participants.length ? participants : [""] }),
-          结束事件串: { type: "string", enum: ["", ...ongoingChainIDs] },
+          ...hasChains ? { 结束事件串: { type: "string", enum: ["", ...ongoing.map((chain) => chain.id)] } } : {},
           关键词: list2(text3),
           变化: list2(object2({ 路径: text3, 操作: { type: "string", enum: ["设定", "新增", "移除", "提升", "增加", "减少"] }, 值: text3 }))
         })),
@@ -18124,10 +18293,13 @@ ${value}
 ${referenceLines.join("\n")}
 映射键与引用值仅可使用以上已声明 ID；剧情中新出现且未在库中的组织/条目勿作为映射键，改记入身份或事件摘要。` : "";
     const locationField = Array.isArray(catalog.entries?.地点) && catalog.entries.地点.length > 0 ? "\n角色.<角色组ID>.所在：设定；<地点ID>（仅用于不在场角色位置变更）" : "";
-    const lifecycleFields = "\n角色.<角色组ID>.存亡：设定；存续 / 已故 / 退场（角色死亡或永久退场时设为已故或退场并自动离场，复活或回归时可设回存续）\n角色.<角色组ID>.体貌变化：新增、移除；文本（记录与静态稳定体貌冲突的外伤、残缺、易容、变装、重塑等长期外貌变化，恢复时移除）";
+    const lifecycleFields = "\n角色.<角色组ID>.存亡：设定；存续 / 已故 / 退场（死亡/永久退场设已故/退场并离场；复活回归设存续）\n角色.<角色组ID>.体貌变化：新增、移除；文本（外伤、残缺、易容、变装、重塑等长期变化，恢复则移除）";
     function request(state, { input = "", narration, hint = "" }) {
-      const scope = upcoming(state), roleplay = roleplayOf(state), pending = protocol.pendingEvents(state);
+      const scope = requestScope(state);
+      const { pending, ongoing } = scope;
+      const roleplay = roleplayOf(state);
       const customEquips = Array.isArray(state.开局?.玩家?.自定义装备) ? state.开局.玩家.自定义装备 : [];
+      const hasCustomEquips = customEquips.length > 0;
       const equipHoldersOf = (name) => {
         const roles = state.角色 ?? {};
         const roleIDs = enabled(state).sort(codepointCompare);
@@ -18161,11 +18333,11 @@ ${referenceLines.join("\n")}
         ...roleplay ? { 扮演角色组: roleplay } : {},
         ...inactiveRoles.length ? { 已故或退场角色: inactiveRoles } : {},
         纪年: formatCalendar(decl.calendar),
-        进行中事件串: ongoingChains(state).map((chain) => ({ 事件串ID: chain.id, 概述: chain.内容?.概述 ?? "" })),
-        候选事件: scope.candidates.map(itemOf),
-        待登记事件: pending.map(pendingItemOf),
-        将到的事件: scope.later.map(itemOf),
-        ...scope.blocked.length ? { 窗口内暂不可确认事件: scope.blocked.map(blockedItemOf) } : {},
+        ...hasChains ? { 进行中事件串: ongoing.map((chain) => ({ 事件串ID: chain.id, 概述: chain.内容?.概述 ?? "" })) } : {},
+        ...hasPresetEvents && scope.candidates.length ? { 候选事件: scope.candidates.map(itemOf) } : {},
+        ...hasPresetEvents && pending.length ? { 待登记事件: pending.map(pendingItemOf) } : {},
+        ...hasPresetEvents && scope.later.length ? { 将到的事件: scope.later.map(itemOf) } : {},
+        ...hasPresetEvents && scope.blocked.length ? { 窗口内暂不可确认事件: scope.blocked.map(blockedItemOf) } : {},
         ...recentDynamicFacts.length ? { 近期动态事件: recentDynamicFacts } : {},
         ...activeForeshadows.length ? { 活跃动态伏笔: activeForeshadows.map((item) => {
           const roles = item.相关角色?.filter((id) => enabledIDs.includes(id)) ?? [];
@@ -18178,7 +18350,7 @@ ${referenceLines.join("\n")}
           };
         }) } : {},
         ...heldUniqueEquips.length ? { 当前持有唯一装备: heldUniqueEquips } : {},
-        ...customEquips.length ? { 自定义装备: customEquips.map((item) => ({
+        ...hasCustomEquips ? { 自定义装备: customEquips.map((item) => ({
           名称: item.名称,
           说明: item.说明,
           当前持有: equipHoldersOf(item.名称)
@@ -18197,9 +18369,9 @@ ${referenceLines.join("\n")}
           }
         } : {}
       };
-      const customEquipField = customEquips.length ? `
+      const customEquipField = hasCustomEquips ? `
 角色.<角色组ID>.装备.<自定义装备名称>：新增、设定、移除；状态为 ${resolveDomain("词表.装备状态", decl).join(" / ")}，写作“状态/位置”（仅限本局已声明自定义装备：${customEquips.map((item) => item.名称).join(" / ")}）` : "";
-      const rulesText = hasTimeLoop ? `${RULES}${TIME_LOOP_RULE}` : RULES;
+      const rulesText = buildRules({ hasPresetEvents, hasChains, hasEquipLib, hasUniqueEquip, hasCustomEquips, hasTimeLoop });
       const system = `${rulesText}
 
 ## 本局
@@ -18208,7 +18380,7 @@ ${stringifyYaml(facts)}
 ${locationList(catalog)}${referenceSection}
 
 ## 可写字段
-${writableFields(decl)}${locationField}${customEquipField}${lifecycleFields}`;
+${writableFields(decl, { compactEquipment: true })}${locationField}${customEquipField}${lifecycleFields}`;
       const user = `## 本轮输入
 ${input || "（无）"}
 
@@ -18548,7 +18720,7 @@ ${hint}` : ""}`;
       return { commands, errors };
     }
     function run(state, result) {
-      const issues = validateSchema(result, schema4(state, upcoming(state)));
+      const issues = validateSchema(result, schema4(state, requestScope(state)));
       if (issues.length) throw jsonFailure(`记账结果不符合 Schema：${issues.slice(0, 5).join("；")}${issues.length > 5 ? `；另有 ${issues.length - 5} 项` : ""}`);
       const { commands, errors } = toCommands(state, result);
       const applied = applyCommands(protocol, state, commands);
@@ -18562,6 +18734,100 @@ ${hint}` : ""}`;
       };
     }
     return { request, run, toCommands, upcoming };
+  }
+
+  // core/play/prompt-format.mjs
+  function shape({ type, properties, items }) {
+    switch (type) {
+      case "object":
+        return Object.fromEntries(Object.entries(properties).map(([key, field]) => [key, shape(field)]));
+      case "array":
+        return items.type === "object" ? [shape(items)] : [];
+      default:
+        return "";
+    }
+  }
+  function buildPromptGuide({ properties }) {
+    const { 世界扩展: extension, ...core } = properties;
+    const skeleton = shape({ type: "object", properties: core });
+    const choices = [
+      ["时间.方式", core.时间.properties.方式],
+      [core.时间回溯 ? "变化及保留变化.操作" : "变化.操作", core.新情况.items.properties.变化.items.properties.操作],
+      ["动态伏笔.操作", core.动态伏笔.items.properties.操作],
+      ["时间回溯.操作", core.时间回溯?.properties.操作]
+    ];
+    const lines = [
+      "## 输出 JSON 格式",
+      '只输出一个 JSON 对象。仅填写本轮有变动的字段，无变动的字段或空列表可省略，全无变化时可输出 {}。若原在场角色全部离场，明确写 "在场":[]。',
+      JSON.stringify(skeleton),
+      choices.filter(([, field]) => field).map(([path, field]) => `${path}：${field.enum.join("/")}`).join("；"),
+      "地标、角色组 ID 和变化路径参照上方「本局」「地点列表」「可写字段」与已登记角色组。"
+    ];
+    if (extension) {
+      lines.push("世界扩展为对象，以下各项为对象列表（无新增可省略）：");
+      for (const [name, { items }] of Object.entries(extension.properties)) {
+        const fields = name === "新增角色" ? Object.keys(items.properties) : items.required;
+        const types = items.properties.类型?.enum;
+        const typeHint = types?.length && types.length <= 8 ? `；类型：${types.join("/")}` : "";
+        lines.push(`${name}：${fields.join("、")}${name === "新增角色" ? "（仅 id 必填）" : `（必填${typeHint}）`}`);
+        for (const { if: condition, then } of items.allOf ?? []) {
+          if (then.required.length) lines.push(`类型为${condition.properties.类型.const}时还须填${then.required.join("、")}`);
+        }
+      }
+    }
+    return lines.join("\n");
+  }
+
+  // core/play/normalize.mjs
+  function fillObject(value, fields, defaults) {
+    if (!isMap2(value)) return;
+    for (const [key, fallback] of Object.entries(defaults)) {
+      if (has(fields, key) && !has(value, key)) value[key] = fallback;
+    }
+  }
+  function fillChanges(changes, schema4) {
+    if (!Array.isArray(changes)) return;
+    for (const change2 of changes) {
+      if (change2?.操作 === "移除") fillObject(change2, schema4.items.properties, { 值: "" });
+    }
+  }
+  function fillBookkeeperDefaults(value, { properties }) {
+    const loopDefaults = { 名称: "", 说明: "", 摘要: "", 主体: "", 保留变化: [] };
+    fillObject(value, properties, {
+      时间: { 方式: "不变" },
+      地点: {},
+      在场: [],
+      发生的事件: [],
+      新情况: [],
+      动态伏笔: [],
+      时间回溯: { 操作: "无" }
+    });
+    fillObject(value.时间, properties.时间?.properties, { 日期: "", 事件ID: "" });
+    fillObject(value.地点, properties.地点?.properties, { 地标: "", 场景: "" });
+    fillObject(value.时间回溯, properties.时间回溯?.properties, loopDefaults);
+    if (isMap2(value.时间回溯) && properties.时间回溯) {
+      fillChanges(value.时间回溯.保留变化, properties.时间回溯.properties.保留变化);
+    }
+    if (Array.isArray(value.发生的事件)) {
+      for (const event of value.发生的事件) fillObject(event, properties.发生的事件.items.properties, { 显示标题: "" });
+    }
+    if (Array.isArray(value.新情况)) {
+      const fields = properties.新情况.items.properties;
+      for (const event of value.新情况) {
+        fillObject(event, fields, { 实际参与者: [], 关键词: [], 变化: [], 结束事件串: "" });
+        if (isMap2(event)) fillChanges(event.变化, fields.变化);
+      }
+    }
+    if (Array.isArray(value.动态伏笔)) {
+      const fields = properties.动态伏笔.items.properties;
+      for (const clue of value.动态伏笔) {
+        fillObject(clue, fields, { 内容: "", 相关角色: [], 相关地点: [], 预计时间: "", 结果: "" });
+      }
+    }
+  }
+  function fillExtensionDefaults(value, { properties }) {
+    const defaults = Object.fromEntries(Object.entries(properties).filter(([, field]) => field.type === "array").map(([key]) => [key, []]));
+    fillObject(value, properties, defaults);
   }
 
   // core/play/session.mjs
@@ -18703,7 +18969,7 @@ ${hint}` : ""}`;
       const base = await compilePlayFiles(files);
       const fields = { 初始地点: "新增地点", 初始势力: "新增势力", 初始装备: "新增装备", 初始角色: "新增角色" };
       const seed = Object.fromEntries(Object.entries(fields).filter(([key]) => has(spec, key)).map(([key, action]) => [action, spec[key]]));
-      const schema4 = buildLivingExtensionSchema(base.decl);
+      const schema4 = buildLivingExtensionSchema(base.decl, { initial: true });
       for (const action of Object.keys(seed)) {
         if (!has(schema4.properties, action)) fail4("spec", [`当前声明不支持 ${action}`]);
         const items = schema4.properties[action].items;
@@ -18821,7 +19087,7 @@ ${formatPlayPreferencesBlock(preferences)}`;
     const runtime = await compilePlayFiles(normalizeFiles(files));
     const { catalog, decl } = runtime;
     const { bookkeeper } = keeperFor(runtime);
-    const request = bookkeeper.request(state, { input, narration, hint });
+    const request = bookkeeper.request(state, { input: extractUserText(input), narration: extractStoryText(narration, { fallbackToBase: false }), hint });
     const schema4 = jsonClone(request.schema.value);
     let system = request.prompts[0].content;
     const knownRoles = catalog.groups.map((group) => group.id);
@@ -18841,8 +19107,11 @@ ${formatPlayPreferencesBlock(preferences)}`;
       system += `
 
 ${buildLivingExtensionRules(decl)}`;
-      if (knownRoles.length) system += `
+      const roleplay = state.开局?.玩家?.扮演角色组;
+      if (knownRoles.length && !(knownRoles.length === 1 && knownRoles[0] === roleplay)) {
+        system += `
 当前已登记角色组（严禁重复写入新增角色）：${knownRoles.join("、")}`;
+      }
     }
     if (prefs.narratorPersona.enabled) {
       system += `
@@ -18855,7 +19124,8 @@ ${formatNarratorIsolationBlock(prefs.narratorPersona)}`;
       knownLocations: (catalog.entries.地点 ?? []).map((entry) => entry.id),
       system,
       user: request.prompts[1].content,
-      schema: schema4
+      schema: schema4,
+      promptGuide: buildPromptGuide(schema4)
     };
   }
   async function commitPlayTurn({ files, session, state, input = "", narration, keepJson, allowPartial = false, nowIso }) {
@@ -18877,9 +19147,10 @@ ${formatNarratorIsolationBlock(prefs.narratorPersona)}`;
       let expansions = {}, moved = [], extension;
       if (has(parsed, "世界扩展")) {
         if (session.living !== true) return failure3("extension-schema", ["本局未启用世界扩展"]);
-        const schema4 = buildLivingExtensionSchema(runtime.decl);
-        extension = cleanExtension(rawExtension, schema4, runtime, protagonist.names);
-        const issues2 = validateSchema(extension, schema4);
+        const schema5 = buildLivingExtensionSchema(runtime.decl);
+        extension = cleanExtension(rawExtension, schema5, runtime, protagonist.names);
+        fillExtensionDefaults(extension, schema5);
+        const issues2 = validateSchema(extension, schema5);
         if (issues2.length) return failure3("extension-schema", issues2);
         const written = expansionWriter(nextFiles, runtime).apply(extension);
         ({ expansions, moved } = written);
@@ -18897,10 +19168,15 @@ ${formatNarratorIsolationBlock(prefs.narratorPersona)}`;
         }
       }
       const { protocol, bookkeeper } = keeperFor(runtime);
-      const request = bookkeeper.request(nextBase, { input, narration });
-      const coreKeep = cleanBookkeeperOutput(rawCoreKeep, request.schema.value, protagonist);
-      const issues = validateSchema(coreKeep, request.schema.value);
+      const request = bookkeeper.request(nextBase, { input: extractUserText(input), narration: extractStoryText(narration, { fallbackToBase: false }) });
+      const schema4 = request.schema.value;
+      const coreKeep = cleanBookkeeperOutput(rawCoreKeep, schema4, protagonist);
+      fillBookkeeperDefaults(coreKeep, schema4);
+      const issues = validateSchema(coreKeep, schema4);
       if (issues.length) return failure3("schema", issues, { commands: [] });
+      if (!has(rawCoreKeep, "在场")) {
+        coreKeep.在场 = schema4.properties.在场.items.enum.filter((id) => nextBase.角色?.[id]?.在场 === true);
+      }
       const { commands, errors } = bookkeeper.toCommands(nextBase, coreKeep);
       const result = applyCommands(protocol, nextBase, commands);
       const warnings = [...errors, ...result.失败.map((item) => `${item.命令} (#${item.序号}) ${item.错误码}：${item.说明}`)];

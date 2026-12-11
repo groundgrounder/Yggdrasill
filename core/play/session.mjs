@@ -1,5 +1,6 @@
 import {adaptOpeningCommands} from '../../adapter/opening.mjs';
 import {createBookkeeper, validateSchema} from '../../adapter/bookkeeper.mjs';
+import {extractStoryText, extractUserText} from '../../adapter/commands-parser.mjs';
 import {createCalendar} from '../calendar.mjs';
 import {buildContinuationPatch} from '../canonize.mjs';
 import {applyCommands} from '../commands.mjs';
@@ -20,6 +21,8 @@ import {
 } from './preferences.mjs';
 import {buildLivingExtensionRules, buildLivingExtensionSchema, expansionWriter, sentence} from './living.mjs';
 import {summarizePlayState} from './cast.mjs';
+import {buildPromptGuide} from './prompt-format.mjs';
+import {fillBookkeeperDefaults, fillExtensionDefaults} from './normalize.mjs';
 
 function floorChat(session, state, narration, input = '') {
   const makeLine = (is_user, name, mes) => ({is_user, name, mes, send_date: session.updatedAt, floor: session.currentFloor});
@@ -149,7 +152,7 @@ export async function initSandboxSession(spec, {defaults, preferences, nowIso} =
     const base = await compilePlayFiles(files);
     const fields = {初始地点: '新增地点', 初始势力: '新增势力', 初始装备: '新增装备', 初始角色: '新增角色'};
     const seed = Object.fromEntries(Object.entries(fields).filter(([key]) => has(spec, key)).map(([key, action]) => [action, spec[key]]));
-    const schema = buildLivingExtensionSchema(base.decl);
+    const schema = buildLivingExtensionSchema(base.decl, {initial: true});
     for (const action of Object.keys(seed)) {
       if (!has(schema.properties, action)) fail('spec', [`当前声明不支持 ${action}`]);
       const items = schema.properties[action].items;
@@ -238,7 +241,7 @@ export async function buildPlayBookkeeperPrompt({files, state, input = '', narra
   const runtime = await compilePlayFiles(normalizeFiles(files));
   const {catalog, decl} = runtime;
   const {bookkeeper} = keeperFor(runtime);
-  const request = bookkeeper.request(state, {input, narration, hint});
+  const request = bookkeeper.request(state, {input: extractUserText(input), narration: extractStoryText(narration, {fallbackToBase: false}), hint});
   const schema = jsonClone(request.schema.value);
   let system = request.prompts[0].content;
   const knownRoles = catalog.groups.map(group => group.id);
@@ -257,13 +260,17 @@ export async function buildPlayBookkeeperPrompt({files, state, input = '', narra
       delete fields.动态伏笔.items.properties.相关地点.items.enum;
     }
     system += `\n\n${buildLivingExtensionRules(decl)}`;
-    if (knownRoles.length) system += `\n当前已登记角色组（严禁重复写入新增角色）：${knownRoles.join('、')}`;
+    // 扮演组已在本局事实中列出。在只有扮演组的空白作品中无需重复列举。
+    const roleplay = state.开局?.玩家?.扮演角色组;
+    if (knownRoles.length && !(knownRoles.length === 1 && knownRoles[0] === roleplay)) {
+      system += `\n当前已登记角色组（严禁重复写入新增角色）：${knownRoles.join('、')}`;
+    }
   }
   if (prefs.narratorPersona.enabled) {
     system += `\n\n${formatNarratorIsolationBlock(prefs.narratorPersona)}`;
   }
   return {living, knownRoles, knownLocations: (catalog.entries.地点 ?? []).map(entry => entry.id),
-    system, user: request.prompts[1].content, schema};
+    system, user: request.prompts[1].content, schema, promptGuide: buildPromptGuide(schema)};
 }
 
 export async function commitPlayTurn({files, session, state, input = '', narration, keepJson, allowPartial = false, nowIso}) {
@@ -284,6 +291,7 @@ export async function commitPlayTurn({files, session, state, input = '', narrati
       if (session.living !== true) return failure('extension-schema', ['本局未启用世界扩展']);
       const schema = buildLivingExtensionSchema(runtime.decl);
       extension = cleanExtension(rawExtension, schema, runtime, protagonist.names);
+      fillExtensionDefaults(extension, schema);
       const issues = validateSchema(extension, schema);
       if (issues.length) return failure('extension-schema', issues);
       const written = expansionWriter(nextFiles, runtime).apply(extension);
@@ -298,10 +306,16 @@ export async function commitPlayTurn({files, session, state, input = '', narrati
       }
     }
     const {protocol, bookkeeper} = keeperFor(runtime);
-    const request = bookkeeper.request(nextBase, {input, narration});
-    const coreKeep = cleanBookkeeperOutput(rawCoreKeep, request.schema.value, protagonist);
-    const issues = validateSchema(coreKeep, request.schema.value);
+    const request = bookkeeper.request(nextBase, {input: extractUserText(input), narration: extractStoryText(narration, {fallbackToBase: false})});
+    const schema = request.schema.value;
+    const coreKeep = cleanBookkeeperOutput(rawCoreKeep, schema, protagonist);
+    fillBookkeeperDefaults(coreKeep, schema);
+    const issues = validateSchema(coreKeep, schema);
     if (issues.length) return failure('schema', issues, {commands: []});
+    // 省略在场表示维持现状，显式空列表表示所有非扮演角色离场。
+    if (!has(rawCoreKeep, '在场')) {
+      coreKeep.在场 = schema.properties.在场.items.enum.filter(id => nextBase.角色?.[id]?.在场 === true);
+    }
     const {commands, errors} = bookkeeper.toCommands(nextBase, coreKeep);
     const result = applyCommands(protocol, nextBase, commands);
     const warnings = [...errors, ...result.失败.map(item => `${item.命令} (#${item.序号}) ${item.错误码}：${item.说明}`)];

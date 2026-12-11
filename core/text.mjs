@@ -40,7 +40,7 @@ function valueText(schema, decl) {
   return '文本';
 }
 
-export function writableFields(decl) {
+export function writableFields(decl, {compactEquipment = false} = {}) {
   const lines = [];
   const append = (path, operation, values) => lines.push(`${path}：${operation}；${values}`);
   function visit(path, schema, mapped = false) {
@@ -64,8 +64,12 @@ export function writableFields(decl) {
         + (mapped ? `；键为 ${dimensionKeys(dimension).join(' / ')}` : ''));
     }
   }
-  if (has(decl.libraries, '装备')) append('角色.<角色组ID>.装备.<装备ID>', '新增、设定、移除',
-    `值为 {状态: ${resolveDomain('词表.装备状态', decl).join(' / ')}, 位置: 文本}`);
+  if (has(decl.libraries, '装备')) {
+    const statuses = resolveDomain('词表.装备状态', decl).join(' / ');
+    append('角色.<角色组ID>.装备.<装备ID>', '新增、设定、移除', compactEquipment
+      ? `状态为 ${statuses}，写作“状态/位置”（例如“完好/随身”）`
+      : `值为 {状态: ${statuses}, 位置: 文本}`);
+  }
   return lines.join('\n');
 }
 

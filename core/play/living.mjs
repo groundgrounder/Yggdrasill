@@ -15,9 +15,11 @@ const text = {type: 'string'};
 const array = items => ({type: 'array', items});
 const object = (properties, required = Object.keys(properties)) =>
   ({type: 'object', properties, required, additionalProperties: false});
+const livingRoleFields = {
+  id: text, 显示名: text, 别名: array(text), 性别: text, 种族: text, 出身: text, 体型或外貌: text, 核心身份: array(text),
+};
 const knownRoleFields = {
-  id: text, 显示名: text, 别名: array(text), 性别: text, 种族: text, 出身: text, 体型或外貌: text,
-  体貌特征: array(text), 穿着习惯: array(text), 初始所在: text, 核心身份: array(text), 行为准则: array(text),
+  ...livingRoleFields, 体貌特征: array(text), 穿着习惯: array(text), 初始所在: text, 行为准则: array(text),
   价值优先: array(text), 自称与称呼: text, 通用反应: array(object({情境: text, 表现: text})), 表现禁区: array(text),
 };
 
@@ -70,7 +72,7 @@ function entryFieldSchema(field, decl) {
   return many || shape?.endsWith('列表') ? array(item) : item;
 }
 
-export function buildLivingExtensionSchema(decl) {
+export function buildLivingExtensionSchema(decl, {initial = false} = {}) {
   const caps = extractLivingCapabilities(decl);
   const properties = {};
   for (const {key, name, action} of libraries) {
@@ -94,7 +96,9 @@ export function buildLivingExtensionSchema(decl) {
     if (conditional.length) schema.allOf = conditional;
     properties[action] = array(schema);
   }
-  if (caps.rolePackage && caps.roleCategory) properties.新增角色 = array(object(knownRoleFields, ['id']));
+  if (caps.rolePackage && caps.roleCategory) {
+    properties.新增角色 = array(object(initial ? knownRoleFields : livingRoleFields, ['id']));
+  }
   return jsonClone(object(properties));
 }
 
@@ -102,27 +106,25 @@ export function buildLivingExtensionRules(decl) {
   const caps = extractLivingCapabilities(decl);
   const rules = [
     '## 世界扩展',
-    '只登记本轮正文确立且将持续使用的新对象。已经登记的对象沿用已有 ID。',
-    '- 新增条目与角色的 id、名称、显示名必须与作品正文语言一致。中文作品一律使用简洁自然的中文短语（如“雾港码头”“老渔夫”），严禁使用英文、拼音或下划线（如 old_harbor、lin_yan）。',
-    '- 世界书已存在的角色组（尤其是当前扮演角色）严禁重复写入新增角色，严禁以“玩家”作为 id 或显示名。',
-    '- 只输出 Schema 定义的字段，严禁添加额外备注或说明键（如“新增角色备注”）。',
+    '只登记正文确立的持久对象，已有ID沿用，禁用“玩家”。',
+    '中文作品一律使用简洁自然的中文短语，禁用英文、拼音及下划线。严禁添加额外备注或说明键。',
   ];
   for (const {key, name, action} of libraries) {
     const cap = caps[key];
     if (!cap.enabled) continue;
     const library = decl.libraries[name];
     const details = [
-      cap.types.length ? `类型可取 ${cap.types.join('、')}` : cap.defaultType ? `类型可用自由文本，建议 ${cap.defaultType}` : '',
-      cap.requiredFields.length ? `按 Schema 填写必填字段 ${cap.requiredFields.join('、')}` : '',
-      cap.byKind ? `分类目录由 ${cap.levels.join('、')} 决定` : '有上级时用上级字段填写其 ID',
+      !cap.types.length && cap.defaultType ? `类型可用自由文本，建议 ${cap.defaultType}` : '',
+      cap.types.length > 8 ? `类型可取 ${cap.types.join('、')}` : '',
+      !cap.byKind ? '上级填其ID' : '',
       library.上级类型 ? `上下级类型约束 ${JSON.stringify(library.上级类型)}，空列表表示放在库根` : '',
     ].filter(Boolean);
-    rules.push(`- ${action}${details.length ? `：${details.join('，')}。` : '。'}`);
+    if (details.length) rules.push(`- ${action}：${details.join('，')}。`);
   }
   if (caps.rolePackage && caps.roleCategory) {
-    rules.push(`- 新增角色：登记具名角色，自动使用角色包“${caps.rolePackage}”与分类“${caps.roleCategory}”；行为准则、价值优先与通用反应优先提炼角色在正文中显露的真实诉求、行事习惯与待人分寸。`);
+    rules.push('- 新增角色：只填正文已明确显现的标识、称谓、外貌、出身与核心身份。');
   }
-  rules.push('新角色与地点的 ID 可在同一份 JSON 的在场、事件、伏笔及角色关系中引用。无需扩展时，各项填空列表。');
+  rules.push('同轮可引用新增角色、地点ID。');
   return rules.join('\n');
 }
 

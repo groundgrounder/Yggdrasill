@@ -78,11 +78,52 @@ export function mountFiles(files) {
   return {fs: {...fs, readdir}, path: memPath};
 }
 
+const compileCache = [];
+const COMPILE_CACHE_LIMIT = 4;
+
+export function clearPlayCompileCache() {
+  compileCache.length = 0;
+}
+
+function contentSignature(entries) {
+  let length = 0, first = 2166136261, second = 5381;
+  for (const entry of entries) {
+    for (const text of entry) {
+      length += text.length;
+      first = Math.imul(first ^ text.length, 16777619);
+      second = Math.imul(second, 33) ^ text.length;
+      for (let i = 0; i < text.length; i++) {
+        const code = text.charCodeAt(i);
+        first = Math.imul(first ^ code, 16777619);
+        second = Math.imul(second, 33) ^ code;
+      }
+    }
+  }
+  return `${entries.length}:${length}:${first >>> 0}:${second >>> 0}`;
+}
+
 export async function compilePlayFiles(files) {
   const mount = mountFiles(files);
-  const {catalog, decl, readIssues, loadIssues} = await compileWorldbook(WORLDBOOK_ROOT, mount);
+  const paths = Object.entries(files).map(([file, content]) => [memPath.join(`${PROJECT_ROOT}/${file}`), content]);
+  const entries = paths.filter(([file]) => file.startsWith(`${WORLDBOOK_ROOT}/`))
+    .sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0);
+  // 直接调用可能挂载作者出处资料，编译器会读取它们。常规游玩文件表不包含这个外部目录。
+  const cacheable = !paths.some(([file]) => file.startsWith(`${PROJECT_ROOT}/作者资料/出处/`));
+  const signature = cacheable ? contentSignature(entries) : null;
+  const index = cacheable ? compileCache.findIndex(cached => cached.signature === signature &&
+    entries.every(([file, content], i) => cached.entries[i][0] === file && cached.entries[i][1] === content)) : -1;
+  if (index !== -1) {
+    const [cached] = compileCache.splice(index, 1);
+    compileCache.push(cached);
+    return {catalog: cached.catalog, decl: cached.decl, mount};
+  }
+  const {catalog, decl, readIssues, loadIssues, issues} = await compileWorldbook(WORLDBOOK_ROOT, mount);
   const errors = [...readIssues, ...loadIssues].filter(item => item.级别 === '错误');
   if (errors.length) fail('worldbook', errors);
+  if (cacheable && !issues.some(item => item.级别 === '错误')) {
+    compileCache.push({signature, entries, catalog, decl});
+    if (compileCache.length > COMPILE_CACHE_LIMIT) compileCache.shift();
+  }
   return {catalog, decl, mount};
 }
 
