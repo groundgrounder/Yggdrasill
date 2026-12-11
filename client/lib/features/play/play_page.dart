@@ -1214,131 +1214,153 @@ class _PlayPageState extends State<PlayPage> {
       appBar: widget.embeddedInIde
           ? null
           : AppBar(
-              titleSpacing: 0,
-              title: Row(
-          children: <Widget>[
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: <Widget>[
+              automaticallyImplyLeading: false,
+              centerTitle: true,
+              titleSpacing: 8,
+              leading: Navigator.of(context).canPop()
+                  ? IconButton(
+                      key: const Key('play-back-button'),
+                      tooltip: l10n.commonBack,
+                      onPressed: () => Navigator.of(context).maybePop(),
+                      icon: const Icon(YggIcons.chevronLeft, size: 20),
+                    )
+                  : null,
+              title:
+                  widget.modeSwitcher ??
                   Text(
                     session?.title ?? l10n.appTitle,
                     overflow: TextOverflow.ellipsis,
                     style: Theme.of(context).textTheme.titleMedium,
                   ),
-                  if (subtitleParts.isNotEmpty)
-                    Text(
-                      subtitleParts.join(' · '),
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.labelSmall,
+              actions: <Widget>[
+                if (widget.onOpenAgentAssistant != null)
+                  IconButton(
+                    key: const Key('play-open-agent-button'),
+                    tooltip: l10n.agentPanelTitle,
+                    visualDensity: VisualDensity.compact,
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(
+                      minWidth: 36,
+                      minHeight: 36,
                     ),
-                ],
-              ),
+                    style: const ButtonStyle(
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    onPressed: widget.onOpenAgentAssistant,
+                    icon: const Icon(YggIcons.bot, size: 18),
+                  ),
+                PopupMenuButton<String>(
+                  key: const Key('play-more-menu'),
+                  tooltip: l10n.commonMore,
+                  padding: EdgeInsets.zero,
+                  style: IconButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    minimumSize: const Size(36, 36),
+                    fixedSize: const Size(36, 36),
+                    padding: EdgeInsets.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  icon: const Icon(YggIcons.more, size: 18),
+                  onSelected: (String value) {
+                    switch (value) {
+                      case 'opening':
+                        _openOpeningDialog(
+                          replaceActiveIfUnused:
+                              (session?.currentFloor ?? 0) == 0,
+                        );
+                        break;
+                      case 'saves':
+                        _openSavesSheet();
+                        break;
+                      case 'canonize':
+                        _openCanonizeDialog();
+                        break;
+                      case 'export_png':
+                        _exportPackage(asPng: true);
+                        break;
+                      case 'export_zip':
+                        _exportPackage(asPng: false);
+                        break;
+                    }
+                  },
+                  itemBuilder: (BuildContext ctx) => <PopupMenuEntry<String>>[
+                    PopupMenuItem<String>(
+                      key: const Key('play-menu-opening'),
+                      value: 'opening',
+                      child: Row(
+                        children: <Widget>[
+                          Icon(
+                            YggIcons.character,
+                            size: 14,
+                            color: tokens.inkSecondary,
+                          ),
+                          const SizedBox(width: 8),
+                          Text(l10n.playOpeningActionTooltip),
+                        ],
+                      ),
+                    ),
+                    PopupMenuItem<String>(
+                      value: 'saves',
+                      child: Row(
+                        children: <Widget>[
+                          Icon(
+                            YggIcons.bookmark,
+                            size: 14,
+                            color: tokens.inkSecondary,
+                          ),
+                          const SizedBox(width: 8),
+                          Text(l10n.playMenuSaves),
+                        ],
+                      ),
+                    ),
+                    PopupMenuItem<String>(
+                      value: 'canonize',
+                      child: Row(
+                        children: <Widget>[
+                          Icon(
+                            YggIcons.importFile,
+                            size: 14,
+                            color: tokens.inkSecondary,
+                          ),
+                          const SizedBox(width: 8),
+                          Text(l10n.playMenuCanonize),
+                        ],
+                      ),
+                    ),
+                    const PopupMenuDivider(),
+                    PopupMenuItem<String>(
+                      value: 'export_png',
+                      child: Row(
+                        children: <Widget>[
+                          Icon(
+                            YggIcons.exportPng,
+                            size: 14,
+                            color: tokens.inkSecondary,
+                          ),
+                          const SizedBox(width: 8),
+                          Text(l10n.playMenuExportPng),
+                        ],
+                      ),
+                    ),
+                    PopupMenuItem<String>(
+                      value: 'export_zip',
+                      child: Row(
+                        children: <Widget>[
+                          Icon(
+                            YggIcons.exportZip,
+                            size: 14,
+                            color: tokens.inkSecondary,
+                          ),
+                          const SizedBox(width: 8),
+                          Text(l10n.playMenuExportZip),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(width: 4),
+              ],
             ),
-            if (widget.modeSwitcher != null) ...<Widget>[
-              const SizedBox(width: YggSpacing.xs),
-              widget.modeSwitcher!,
-            ],
-          ],
-        ),
-        actions: <Widget>[
-          if (widget.onOpenAgentAssistant != null)
-            IconButton(
-              key: const Key('play-open-agent-button'),
-              tooltip: l10n.agentPanelTitle,
-              visualDensity: VisualDensity.compact,
-              constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
-              onPressed: widget.onOpenAgentAssistant,
-              icon: const Icon(YggIcons.bot, size: 18),
-            ),
-          IconButton(
-            key: const Key('play-opening-button'),
-            tooltip: l10n.playOpeningActionTooltip,
-            visualDensity: VisualDensity.compact,
-            constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
-            onPressed: () => _openOpeningDialog(
-              replaceActiveIfUnused: (session?.currentFloor ?? 0) == 0,
-            ),
-            icon: const Icon(YggIcons.character, size: 18),
-          ),
-          IconButton(
-            key: const Key('play-growth-inbox-button'),
-            tooltip: l10n.playTooltipGrowthInbox,
-            visualDensity: VisualDensity.compact,
-            constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
-            onPressed: _openGrowthInbox,
-            icon: Badge(
-              isLabelVisible: pendingCount > 0,
-              backgroundColor: tokens.semanticWarning,
-              label: Text('$pendingCount'),
-              child: Icon(
-                YggIcons.syncSettings,
-                size: 18,
-                color: pendingCount > 0
-                    ? tokens.semanticWarning
-                    : tokens.inkPrimary,
-              ),
-            ),
-          ),
-          IconButton(
-            key: const Key('play-state-drawer-button'),
-            tooltip: l10n.playTooltipStateDrawer,
-            visualDensity: VisualDensity.compact,
-            constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
-            onPressed: _openStateDrawer,
-            icon: const Icon(YggIcons.sliders, size: 18),
-          ),
-          IconButton(
-            key: const Key('play-world-viewer-button'),
-            tooltip: l10n.playTooltipWorldViewer,
-            visualDensity: VisualDensity.compact,
-            constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
-            onPressed: _openWorldViewer,
-            icon: const Icon(YggIcons.worldTree, size: 18),
-          ),
-          PopupMenuButton<String>(
-            key: const Key('play-more-menu'),
-            tooltip: l10n.commonMore,
-            padding: EdgeInsets.zero,
-            icon: const Icon(YggIcons.more, size: 18),
-            onSelected: (String value) {
-              switch (value) {
-                case 'canonize':
-                  _openCanonizeDialog();
-                  break;
-                case 'export_png':
-                  _exportPackage(asPng: true);
-                  break;
-                case 'export_zip':
-                  _exportPackage(asPng: false);
-                  break;
-                case 'saves':
-                  _openSavesSheet();
-                  break;
-              }
-            },
-            itemBuilder: (BuildContext ctx) => <PopupMenuEntry<String>>[
-              PopupMenuItem<String>(
-                value: 'canonize',
-                child: Text(l10n.playMenuCanonize),
-              ),
-              PopupMenuItem<String>(
-                value: 'export_png',
-                child: Text(l10n.playMenuExportPng),
-              ),
-              PopupMenuItem<String>(
-                value: 'export_zip',
-                child: Text(l10n.playMenuExportZip),
-              ),
-              PopupMenuItem<String>(
-                value: 'saves',
-                child: Text(l10n.playMenuSaves),
-              ),
-            ],
-          ),
-        ],
-      ),
       body: _loading
           ? Center(child: CircularProgressIndicator(color: tokens.accentPrimary))
           : _loadError != null
@@ -1361,6 +1383,14 @@ class _PlayPageState extends State<PlayPage> {
                     l10n,
                     tokens,
                     subtitleParts: subtitleParts,
+                    pendingCount: pendingCount,
+                  )
+                else if (session != null)
+                  _buildMobileContextBar(
+                    context,
+                    l10n,
+                    tokens,
+                    session,
                     pendingCount: pendingCount,
                   ),
                 if (_showConfigPrompt)
@@ -1386,6 +1416,142 @@ class _PlayPageState extends State<PlayPage> {
                 _buildBottomInputBar(context, l10n, tokens, session),
               ],
             ),
+    );
+  }
+
+  Widget _buildMobileContextBar(
+    BuildContext context,
+    AppLocalizations l10n,
+    YggThemeTokens tokens,
+    WorldSessionBundle session, {
+    required int pendingCount,
+  }) {
+    final identityLabel = session.playerIdentity.configured
+        ? _identityLabel(l10n, session.playerIdentity)
+        : session.title;
+    final currentTime = session.currentTime.trim();
+    final currentLocation = session.currentLocation.trim();
+
+    return Container(
+      key: const Key('play-mobile-context-bar'),
+      constraints: const BoxConstraints(minHeight: 40),
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+      decoration: BoxDecoration(
+        color: tokens.surfaceElevated,
+        border: Border(bottom: BorderSide(color: tokens.borderSubtle)),
+      ),
+      child: Row(
+        children: <Widget>[
+          Expanded(
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: <Widget>[
+                  Tooltip(
+                    message: l10n.playOpeningActionTooltip,
+                    child: Material(
+                      color: Colors.transparent,
+                      borderRadius: BorderRadius.circular(YggRadii.pill),
+                      child: InkWell(
+                        key: const Key('play-opening-button'),
+                        borderRadius: BorderRadius.circular(YggRadii.pill),
+                        onTap: () => _openOpeningDialog(
+                          replaceActiveIfUnused: session.currentFloor == 0,
+                        ),
+                        child: YggPill(
+                          icon: YggIcons.character,
+                          label: identityLabel,
+                          foreground: tokens.inkPrimary,
+                          background: tokens.surfaceSubtle,
+                          compact: true,
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (currentTime.isNotEmpty) ...<Widget>[
+                    const SizedBox(width: 6),
+                    Tooltip(
+                      message: l10n.playTooltipStateDrawer,
+                      child: Material(
+                        color: Colors.transparent,
+                        borderRadius: BorderRadius.circular(YggRadii.pill),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(YggRadii.pill),
+                          onTap: _openStateDrawer,
+                          child: YggPill(
+                            icon: YggIcons.clock,
+                            label: currentTime,
+                            foreground: tokens.inkSecondary,
+                            background: tokens.surfaceSubtle,
+                            compact: true,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                  if (currentLocation.isNotEmpty) ...<Widget>[
+                    const SizedBox(width: 6),
+                    Tooltip(
+                      message: l10n.playTooltipStateDrawer,
+                      child: Material(
+                        color: Colors.transparent,
+                        borderRadius: BorderRadius.circular(YggRadii.pill),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(YggRadii.pill),
+                          onTap: _openStateDrawer,
+                          child: YggPill(
+                            icon: YggIcons.location,
+                            label: currentLocation,
+                            foreground: tokens.inkSecondary,
+                            background: tokens.surfaceSubtle,
+                            compact: true,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+          Container(
+            width: 1,
+            height: 16,
+            margin: const EdgeInsets.symmetric(horizontal: 6),
+            color: tokens.borderSubtle,
+          ),
+          _PlayHeaderGrowthButton(
+            buttonKey: const Key('play-growth-inbox-button'),
+            tooltip: l10n.playTooltipGrowthInbox,
+            pendingCount: pendingCount,
+            size: 32,
+            iconSize: 17,
+            defaultIconColor: tokens.inkPrimary,
+            onPressed: _openGrowthInbox,
+          ),
+          const SizedBox(width: 2),
+          YggChromeIconButton(
+            key: const Key('play-state-drawer-button'),
+            icon: YggIcons.sliders,
+            tooltip: l10n.playTooltipStateDrawer,
+            size: 32,
+            iconSize: 17,
+            iconColor: tokens.inkPrimary,
+            onPressed: _openStateDrawer,
+          ),
+          const SizedBox(width: 2),
+          YggChromeIconButton(
+            key: const Key('play-world-viewer-button'),
+            icon: YggIcons.worldTree,
+            tooltip: l10n.playTooltipWorldViewer,
+            size: 32,
+            iconSize: 17,
+            iconColor: tokens.inkPrimary,
+            onPressed: _openWorldViewer,
+          ),
+        ],
+      ),
     );
   }
 
@@ -2315,12 +2481,18 @@ class _PlayHeaderGrowthButton extends StatelessWidget {
     required this.tooltip,
     required this.pendingCount,
     required this.onPressed,
+    this.size = 28,
+    this.iconSize = 15,
+    this.defaultIconColor,
   });
 
   final Key buttonKey;
   final String tooltip;
   final int pendingCount;
   final VoidCallback? onPressed;
+  final double size;
+  final double iconSize;
+  final Color? defaultIconColor;
 
   @override
   Widget build(BuildContext context) {
@@ -2339,8 +2511,8 @@ class _PlayHeaderGrowthButton extends StatelessWidget {
               : tokens.surfaceSubtle,
           onTap: onPressed,
           child: SizedBox(
-            width: 28,
-            height: 28,
+            width: size,
+            height: size,
             child: Center(
               child: Badge(
                 isLabelVisible: hasPending,
@@ -2355,10 +2527,10 @@ class _PlayHeaderGrowthButton extends StatelessWidget {
                 ),
                 child: Icon(
                   YggIcons.syncSettings,
-                  size: 15,
+                  size: iconSize,
                   color: hasPending
                       ? tokens.semanticWarning
-                      : tokens.inkSecondary,
+                      : (defaultIconColor ?? tokens.inkSecondary),
                 ),
               ),
             ),

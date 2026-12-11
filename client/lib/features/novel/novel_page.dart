@@ -1439,36 +1439,38 @@ class _NovelPageState extends State<NovelPage> {
           appBar: widget.embeddedInIde
               ? null
               : AppBar(
-                  titleSpacing: 0,
-                  leading: (!isWide && ws != null)
+                  automaticallyImplyLeading: false,
+                  centerTitle: true,
+                  titleSpacing: 8,
+                  leading: Navigator.of(context).canPop()
                       ? IconButton(
-                          key: const Key('novel-open-drawer-button'),
-                          tooltip: l10n.novelDrawerTooltip,
-                          onPressed: () =>
-                              _scaffoldKey.currentState?.openDrawer(),
-                          icon: const Icon(YggIcons.layoutList, size: 19),
+                          key: const Key('novel-back-to-library-button'),
+                          tooltip: l10n.commonBack,
+                          onPressed: () => Navigator.of(context).maybePop(),
+                          icon: const Icon(YggIcons.chevronLeft, size: 20),
                         )
                       : null,
-                  title: Row(
-                    children: <Widget>[
-                      Expanded(
-                        child: Text(
-                          ws?.bookTitle ?? l10n.novelTitleFallback,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.titleMedium,
-                        ),
+                  title:
+                      widget.modeSwitcher ??
+                      Text(
+                        ws?.bookTitle ?? l10n.novelTitleFallback,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.titleMedium,
                       ),
-                      if (widget.modeSwitcher != null) ...<Widget>[
-                        const SizedBox(width: YggSpacing.xs),
-                        widget.modeSwitcher!,
-                      ],
-                    ],
-                  ),
                   actions: <Widget>[
                     if (widget.onOpenAgentAssistant != null)
                       IconButton(
                         key: const Key('novel-open-agent-button'),
                         tooltip: l10n.agentPanelTitle,
+                        visualDensity: VisualDensity.compact,
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(
+                          minWidth: 36,
+                          minHeight: 36,
+                        ),
+                        style: const ButtonStyle(
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
                         onPressed: widget.onOpenAgentAssistant,
                         icon: const Icon(YggIcons.bot, size: 18),
                       ),
@@ -1478,6 +1480,15 @@ class _NovelPageState extends State<NovelPage> {
                         tooltip: _previewMode
                             ? l10n.novelModeEdit
                             : l10n.novelModePreview,
+                        visualDensity: VisualDensity.compact,
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(
+                          minWidth: 36,
+                          minHeight: 36,
+                        ),
+                        style: const ButtonStyle(
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
                         onPressed: () =>
                             setState(() => _previewMode = !_previewMode),
                         icon: Icon(
@@ -1488,13 +1499,7 @@ class _NovelPageState extends State<NovelPage> {
                               : tokens.inkPrimary,
                         ),
                       ),
-                    if (Navigator.of(context).canPop())
-                      IconButton(
-                        key: const Key('novel-back-to-library-button'),
-                        tooltip: l10n.libraryTitle,
-                        onPressed: () => Navigator.of(context).maybePop(),
-                        icon: const Icon(YggIcons.home, size: 18),
-                      ),
+                    const SizedBox(width: 4),
                   ],
                 ),
           body: _loading
@@ -1522,22 +1527,40 @@ class _NovelPageState extends State<NovelPage> {
                     ),
                   ),
                 )
-              : Row(
+              : Column(
                   children: <Widget>[
-                    if (isWide && ws != null) ...<Widget>[
-                      SizedBox(width: 268, child: _buildDrawerContent()),
-                      VerticalDivider(width: 1, color: tokens.borderSubtle),
-                    ],
+                    if (!widget.embeddedInIde)
+                      _buildMobileContextBar(
+                        context,
+                        l10n,
+                        tokens,
+                        ws: ws,
+                        activeChapter: activeChapter,
+                        isWide: isWide,
+                      ),
                     Expanded(
-                      child: activeChapter == null
-                          ? _buildEmptyState(context, l10n, tokens)
-                          : _buildEditorBody(
-                              context,
-                              l10n,
-                              tokens,
-                              activeChapter,
-                              paneWide: isWide,
+                      child: Row(
+                        children: <Widget>[
+                          if (isWide && ws != null) ...<Widget>[
+                            SizedBox(width: 268, child: _buildDrawerContent()),
+                            VerticalDivider(
+                              width: 1,
+                              color: tokens.borderSubtle,
                             ),
+                          ],
+                          Expanded(
+                            child: activeChapter == null
+                                ? _buildEmptyState(context, l10n, tokens)
+                                : _buildEditorBody(
+                                    context,
+                                    l10n,
+                                    tokens,
+                                    activeChapter,
+                                    paneWide: isWide,
+                                  ),
+                          ),
+                        ],
+                      ),
                     ),
                   ],
                 ),
@@ -1687,13 +1710,11 @@ class _NovelPageState extends State<NovelPage> {
     );
   }
 
-  Widget _buildEditorBody(
-    BuildContext context,
+  ({String storylineLabel, String timeLabel, String povLabel})
+  _resolveChapterAnchorLabels(
     AppLocalizations l10n,
-    YggThemeTokens tokens,
-    NovelChapterMetaModel chapter, {
-    required bool paneWide,
-  }) {
+    NovelChapterMetaModel chapter,
+  ) {
     final branch = chapter.branchId == 'main'
         ? null
         : _workspace?.branchById(chapter.branchId);
@@ -1704,83 +1725,153 @@ class _NovelPageState extends State<NovelPage> {
         ? chapter.anchor.anchorTime!
         : l10n.novelAnchorTimeUnset;
     final povLabel = _povDisplayLabel(l10n, chapter.anchor.povGroupId);
+    return (
+      storylineLabel: storylineLabel,
+      timeLabel: timeLabel,
+      povLabel: povLabel,
+    );
+  }
+
+  Widget _buildMobileContextBar(
+    BuildContext context,
+    AppLocalizations l10n,
+    YggThemeTokens tokens, {
+    required NovelWorkspaceModel? ws,
+    required NovelChapterMetaModel? activeChapter,
+    required bool isWide,
+  }) {
+    final anchorLabels = activeChapter == null
+        ? null
+        : _resolveChapterAnchorLabels(l10n, activeChapter);
+
+    return Container(
+      key: const Key('novel-mobile-context-bar'),
+      constraints: const BoxConstraints(minHeight: 40),
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+      decoration: BoxDecoration(
+        color: tokens.surfaceElevated,
+        border: Border(bottom: BorderSide(color: tokens.borderSubtle)),
+      ),
+      child: Row(
+        children: <Widget>[
+          if (!isWide && ws != null) ...<Widget>[
+            YggChromeIconButton(
+              key: const Key('novel-open-drawer-button'),
+              icon: YggIcons.layoutList,
+              tooltip: l10n.novelDrawerTooltip,
+              size: 32,
+              iconSize: 17,
+              iconColor: tokens.inkPrimary,
+              onPressed: () => _scaffoldKey.currentState?.openDrawer(),
+            ),
+            Container(
+              width: 1,
+              height: 16,
+              margin: const EdgeInsets.symmetric(horizontal: 6),
+              color: tokens.borderSubtle,
+            ),
+          ],
+          Expanded(
+            child: activeChapter != null && anchorLabels != null
+                ? Material(
+                    color: Colors.transparent,
+                    borderRadius: BorderRadius.circular(YggRadii.sm),
+                    child: InkWell(
+                      key: const Key('novel-anchor-bar'),
+                      borderRadius: BorderRadius.circular(YggRadii.sm),
+                      onTap: _openAnchorSheet,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 2),
+                        child: Row(
+                          children: <Widget>[
+                            Expanded(
+                              child: SingleChildScrollView(
+                                scrollDirection: Axis.horizontal,
+                                child: Row(
+                                  children: <Widget>[
+                                    YggPill(
+                                      icon: YggIcons.whatIf,
+                                      label: anchorLabels.storylineLabel,
+                                      foreground: tokens.inkPrimary,
+                                      background: tokens.surfaceSubtle,
+                                      compact: true,
+                                    ),
+                                    const SizedBox(width: 6),
+                                    YggPill(
+                                      icon: YggIcons.clock,
+                                      label: anchorLabels.timeLabel,
+                                      foreground: tokens.inkPrimary,
+                                      background: tokens.surfaceSubtle,
+                                      compact: true,
+                                    ),
+                                    const SizedBox(width: 6),
+                                    YggPill(
+                                      icon: YggIcons.preview,
+                                      label: anchorLabels.povLabel,
+                                      foreground: tokens.inkPrimary,
+                                      background: tokens.surfaceSubtle,
+                                      compact: true,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Tooltip(
+                              message: l10n.novelAnchorEditTooltip,
+                              child: Padding(
+                                padding: const EdgeInsets.all(4),
+                                child: Icon(
+                                  YggIcons.sliders,
+                                  size: 16,
+                                  color: tokens.inkSecondary,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  )
+                : Text(
+                    ws?.bookTitle ?? l10n.novelTitleFallback,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                      color: tokens.inkSecondary,
+                    ),
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildEditorBody(
+    BuildContext context,
+    AppLocalizations l10n,
+    YggThemeTokens tokens,
+    NovelChapterMetaModel chapter, {
+    required bool paneWide,
+  }) {
+    final anchorLabels = widget.embeddedInIde
+        ? _resolveChapterAnchorLabels(l10n, chapter)
+        : null;
     final wordCount = _countWords(_bodyCtrl.text);
 
     return Column(
       children: <Widget>[
         // 顶部锚点绑定与紧凑桌面工具条（桌面端单层 36 px 自适应动作组 + ⋯ 溢出菜单，严格 0 溢出）
-        if (widget.embeddedInIde)
+        if (widget.embeddedInIde && anchorLabels != null)
           _buildDesktopActionToolbar(
             context,
             l10n,
             tokens,
             chapter: chapter,
-            storylineLabel: storylineLabel,
-            timeLabel: timeLabel,
-            povLabel: povLabel,
-          )
-        else
-          Container(
-            key: const Key('novel-anchor-bar'),
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-            decoration: BoxDecoration(
-              color: tokens.surfaceElevated,
-              border: Border(bottom: BorderSide(color: tokens.borderSubtle)),
-            ),
-            child: Row(
-              children: <Widget>[
-                Expanded(
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(YggRadii.sm),
-                    onTap: _openAnchorSheet,
-                    child: SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: Row(
-                        children: <Widget>[
-                          YggPill(
-                            icon: YggIcons.whatIf,
-                            label: storylineLabel,
-                            foreground: tokens.inkPrimary,
-                            background: tokens.surfaceSubtle,
-                          ),
-                          const SizedBox(width: 6),
-                          YggPill(
-                            icon: YggIcons.clock,
-                            label: timeLabel,
-                            foreground: tokens.inkPrimary,
-                            background: tokens.surfaceSubtle,
-                          ),
-                          const SizedBox(width: 6),
-                          YggPill(
-                            icon: YggIcons.preview,
-                            label: povLabel,
-                            foreground: tokens.inkPrimary,
-                            background: tokens.surfaceSubtle,
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 6),
-                InkWell(
-                  borderRadius: BorderRadius.circular(YggRadii.sm),
-                  onTap: _openAnchorSheet,
-                  child: Tooltip(
-                    message: l10n.novelAnchorEditTooltip,
-                    child: Padding(
-                      padding: const EdgeInsets.all(4),
-                      child: Icon(
-                        YggIcons.sliders,
-                        size: 16,
-                        color: tokens.inkSecondary,
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
+            storylineLabel: anchorLabels.storylineLabel,
+            timeLabel: anchorLabels.timeLabel,
+            povLabel: anchorLabels.povLabel,
           ),
         // 专注编辑 / 阅读预览主舞台
         Expanded(

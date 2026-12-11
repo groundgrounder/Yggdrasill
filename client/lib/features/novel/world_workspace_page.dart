@@ -250,23 +250,31 @@ class _ModeChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.yggTokens;
-    return GestureDetector(
-      key: chipKey,
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-        decoration: BoxDecoration(
-          color: selected ? tokens.accentPrimary : Colors.transparent,
-          borderRadius: BorderRadius.circular(YggRadii.pill),
-        ),
-        child: Text(
-          label,
-          style: Theme.of(context).textTheme.labelSmall?.copyWith(
-            fontSize: 11.5,
-            fontWeight: FontWeight.w600,
-            color: selected
-                ? Theme.of(context).colorScheme.onPrimary
-                : tokens.inkSecondary,
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(
+        key: chipKey,
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          curve: Curves.easeOut,
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+          decoration: BoxDecoration(
+            color: selected ? tokens.accentPrimary : Colors.transparent,
+            borderRadius: BorderRadius.circular(YggRadii.pill),
+          ),
+          child: Text(
+            label,
+            maxLines: 1,
+            softWrap: false,
+            style: Theme.of(context).textTheme.labelSmall?.copyWith(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w600,
+              color: selected
+                  ? Theme.of(context).colorScheme.onPrimary
+                  : tokens.inkSecondary,
+            ),
           ),
         ),
       ),

@@ -163,7 +163,7 @@ jobs:
       matrix:
         include:
           - label: Linux x86_64
-            os: ubuntu-24.04
+            os: ubuntu-22.04
             platform: linux
             artifact_name: release-linux-x64
             artifact_suffix: linux-x64.tar.gz
@@ -207,7 +207,8 @@ jobs:
             ninja-build \
             pkg-config \
             libgtk-3-dev \
-            liblzma-dev
+            liblzma-dev \
+            rpm
 
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
@@ -229,12 +230,15 @@ jobs:
           flutter gen-l10n
           flutter build ${{ matrix.platform }} --release
 
-      - name: Package Linux tarball
+      - name: Package Linux tarball, DEB, and RPM
         if: matrix.platform == 'linux'
         shell: bash
         run: |
-          mkdir -p dist
-          tar -czf "dist/Yggdrasill-${VERSION}-linux-x64.tar.gz" -C client/build/linux/x64/release bundle
+          bash client/linux/packaging/package-linux.sh \
+            --version "${VERSION}" \
+            --bundle-dir client/build/linux/x64/release/bundle \
+            --out-dir dist \
+            --name-prefix "Yggdrasill-${VERSION}-linux-x64"
 
       - name: Package Windows portable ZIP and installer
         if: matrix.platform == 'windows'
@@ -374,6 +378,22 @@ jobs:
         with:
           name: ${{ matrix.artifact_name }}
           path: dist/Yggdrasill-${{ env.VERSION }}-${{ matrix.artifact_suffix }}
+          if-no-files-found: error
+
+      - name: Upload Linux DEB package
+        if: matrix.platform == 'linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-linux-x64-deb
+          path: dist/Yggdrasill-${{ env.VERSION }}-linux-x64.deb
+          if-no-files-found: error
+
+      - name: Upload Linux RPM package
+        if: matrix.platform == 'linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-linux-x64-rpm
+          path: dist/Yggdrasill-${{ env.VERSION }}-linux-x64.rpm
           if-no-files-found: error
 
       - name: Upload Windows installer
@@ -545,7 +565,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Download all seven release assets
+      - name: Download all nine release assets
         uses: actions/download-artifact@v4
         with:
           pattern: release-*
@@ -560,6 +580,8 @@ jobs:
             "Yggdrasill-${VERSION}-windows-x64.zip"
             "Yggdrasill-${VERSION}-windows-x64-setup.exe"
             "Yggdrasill-${VERSION}-linux-x64.tar.gz"
+            "Yggdrasill-${VERSION}-linux-x64.deb"
+            "Yggdrasill-${VERSION}-linux-x64.rpm"
             "Yggdrasill-${VERSION}-android.apk"
             sanguo-yanyi-ch01-03.json
             yggdrasill.json
@@ -612,7 +634,7 @@ jobs:
           while read -r _ file; do
             files+=("$file")
           done < SHA256SUMS.txt
-          test "${#files[@]}" -eq 7
+          test "${#files[@]}" -eq 9
           files+=(SHA256SUMS.txt)
           if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
             gh release upload "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --clobber "${files[@]}"

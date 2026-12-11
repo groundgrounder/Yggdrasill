@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Yggdrasill
+Comment=AI writing and roleplay workbench
+Exec=/usr/bin/yggdrasill %U
+Icon=dev.groundgrounder.yggdrasill_client
+Terminal=false
+Categories=Office;
+StartupWMClass=dev.groundgrounder.yggdrasill_client
+StartupNotify=true
