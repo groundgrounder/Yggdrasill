@@ -3310,6 +3310,24 @@ abstract class AppLocalizations {
   /// **'自动（默认开局地点）'**
   String get ideVisCtxLocationAuto;
 
+  /// No description provided for @ideVisCtxLocationFilter.
+  ///
+  /// In zh, this message translates to:
+  /// **'按地点名称或 ID 筛选…'**
+  String get ideVisCtxLocationFilter;
+
+  /// No description provided for @ideVisCtxCharacterFilter.
+  ///
+  /// In zh, this message translates to:
+  /// **'按角色名称、别名或 ID 筛选…'**
+  String get ideVisCtxCharacterFilter;
+
+  /// No description provided for @ideVisCtxFilterEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'没有匹配项'**
+  String get ideVisCtxFilterEmpty;
+
   /// No description provided for @ideVisCtxPresentGroups.
   ///
   /// In zh, this message translates to:
@@ -3363,6 +3381,18 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'命中明细'**
   String get ideVisCtxHitsTitle;
+
+  /// No description provided for @ideVisCtxHitsExpand.
+  ///
+  /// In zh, this message translates to:
+  /// **'展开全部'**
+  String get ideVisCtxHitsExpand;
+
+  /// No description provided for @ideVisCtxHitsCollapse.
+  ///
+  /// In zh, this message translates to:
+  /// **'收起明细'**
+  String get ideVisCtxHitsCollapse;
 
   /// No description provided for @ideVisCtxHitExperienced.
   ///

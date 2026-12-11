@@ -20,7 +20,7 @@ import 'package:yggdrasill_client/theme/ygg_theme.dart';
 import 'ide_gateway_stub_mixin.dart';
 
 class _Wave4BTestGateway with IdeGatewayStubMixin implements YggEngineGateway {
-  _Wave4BTestGateway() {
+  _Wave4BTestGateway({this.largeContextFixture = false}) {
     files['世界书/历史/事件/桃园结义/事件.txt'] = '''事件ID: 桃园结义
 事件标题: 桃园三结义
 事件概要: 刘备、关羽、张飞在涿县桃园焚香结拜。
@@ -58,6 +58,8 @@ class _Wave4BTestGateway with IdeGatewayStubMixin implements YggEngineGateway {
   int whatIfCallCount = 0;
   int contextPreviewCallCount = 0;
   bool lastContextBookkeeping = false;
+  final bool largeContextFixture;
+  Map<String, dynamic>? lastContextOptions;
 
   void disposeStreams() {
     for (final c in terminalStreams.values) {
@@ -143,7 +145,7 @@ class _Wave4BTestGateway with IdeGatewayStubMixin implements YggEngineGateway {
         ],
         'openingPlans': <Map<String, Object?>>[
           <String, Object?>{
-            'id': '涿县起兵',
+            'id': largeContextFixture ? '榜前长叹' : '涿县起兵',
             'worldline': '正史线',
             'startTime': '汉末0184年02月01日',
             'summary': '自涿县桃园启程',
@@ -151,7 +153,11 @@ class _Wave4BTestGateway with IdeGatewayStubMixin implements YggEngineGateway {
           },
         ],
         'locations': <Map<String, Object?>>[
+          if (largeContextFixture)
+            for (var i = 0; i < 44; i++) {'id': 'loc-$i', 'name': '地点 $i'},
           <String, Object?>{'id': '涿县', 'name': '涿县'},
+          if (largeContextFixture)
+            for (var i = 44; i < 54; i++) {'id': 'loc-$i', 'name': '地点 $i'},
         ],
       },
       'worldTree': <String, Object?>{
@@ -305,6 +311,17 @@ class _Wave4BTestGateway with IdeGatewayStubMixin implements YggEngineGateway {
         ],
       },
       'characterProfiles': <Map<String, Object?>>[
+        if (largeContextFixture) ...[
+          for (var i = 0; i < 24; i++)
+            {'groupId': 'role-$i', 'displayName': '角色 $i'},
+          {
+            'groupId': '张飞',
+            'displayName': '张飞',
+            'aliases': ['张益德', 'Yide'],
+          },
+          for (var i = 24; i < 32; i++)
+            {'groupId': 'role-$i', 'displayName': '角色 $i'},
+        ],
         <String, Object?>{
           'groupId': '刘备',
           'displayName': '刘备',
@@ -478,6 +495,7 @@ class _Wave4BTestGateway with IdeGatewayStubMixin implements YggEngineGateway {
   }) async {
     contextPreviewCallCount++;
     final opts = jsonDecode(optionsJson) as Map<String, dynamic>;
+    lastContextOptions = opts;
     lastContextBookkeeping = opts['bookkeeping'] == true;
     return jsonEncode(<String, Object?>{
       'ok': true,
@@ -521,7 +539,17 @@ class _Wave4BTestGateway with IdeGatewayStubMixin implements YggEngineGateway {
           'line': 1,
         },
       ],
-      'hitEntries': const <Object>[],
+      'hitEntries': <Object>[
+        if (largeContextFixture)
+          for (var i = 1; i <= 27; i++)
+            {
+              'id': '命中条目 $i',
+              'library': '地点',
+              'chars': 0,
+              'file': '世界书/地点/条目$i.txt',
+              'line': i,
+            },
+      ],
       'mentions': const <Object>[],
       'anomalies': const <Object>[],
       'rendered':
@@ -714,6 +742,109 @@ Widget _wrapTestApp(Widget child) {
 }
 
 void main() {
+  for (final size in [
+    const Size(1100, 800),
+    const Size(480, 720),
+    const Size(300, 720),
+  ]) {
+    testWidgets(
+      'Context preview filters the full catalog and opens all hits at $size',
+      (tester) async {
+        await tester.binding.setSurfaceSize(size);
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        final gateway = _Wave4BTestGateway(largeContextFixture: true);
+        final visuals = IdeWorldVisualsModel.parse(
+          await gateway.ideBuildWorldVisuals(
+            filesJson: jsonEncode(gateway.files),
+          ),
+        );
+        final opened = <(String, int)>[];
+        await tester.pumpWidget(
+          _wrapTestApp(
+            Scaffold(
+              body: IdeContextPreviewPanel(
+                gateway: gateway,
+                visuals: visuals,
+                filesProvider: () => gateway.files,
+                onOpenSource: (file, line) => opened.add((file, line)),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(visuals.locations.length, greaterThan(50));
+        expect(visuals.characterProfiles.length, greaterThan(30));
+
+        await tester.tap(find.text('默认（不指定方案）'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('榜前长叹').last);
+        await tester.pumpAndSettle();
+
+        final locationFilter = find.byKey(
+          const Key('ide-ctx-location-filter-input'),
+        );
+        await tester.ensureVisible(locationFilter);
+        await tester.enterText(locationFilter, '涿县');
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('ide-ctx-location-menu')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('ide-ctx-location-涿县')));
+        await tester.pumpAndSettle();
+
+        final roleFilter = find.byKey(const Key('ide-ctx-char-filter-input'));
+        await tester.ensureVisible(roleFilter);
+        await tester.enterText(roleFilter, 'YIDE');
+        await tester.pumpAndSettle();
+        final zhang = find.byKey(const Key('ide-ctx-char-chip-张飞'));
+        await tester.ensureVisible(zhang);
+        await tester.tap(zhang);
+        await tester.pumpAndSettle();
+        await tester.enterText(roleFilter, '刘玄德');
+        await tester.pumpAndSettle();
+        expect(tester.widget<FilterChip>(zhang).selected, isTrue);
+        final liu = find.byKey(const Key('ide-ctx-char-chip-刘备'));
+        await tester.ensureVisible(liu);
+        await tester.tap(liu);
+        await tester.pumpAndSettle();
+        await tester.enterText(roleFilter, '无匹配角色');
+        await tester.pumpAndSettle();
+        expect(find.text('没有匹配项'), findsOneWidget);
+        expect(tester.widget<FilterChip>(liu).selected, isTrue);
+        await tester.tap(find.byKey(const Key('ide-ctx-run-btn')));
+        await tester.pumpAndSettle();
+        expect(gateway.lastContextOptions?['plan'], '榜前长叹');
+        expect(gateway.lastContextOptions?['location'], '涿县');
+        expect(
+          gateway.lastContextOptions?['presentGroups'],
+          unorderedEquals(['刘备', '张飞']),
+        );
+
+        final toggle = find.byKey(const Key('ide-ctx-hit-toggle-命中条目'));
+        final laterHit = find.text('命中条目 27');
+        expect(laterHit, findsNothing);
+        final results = find.descendant(
+          of: find.byKey(const Key('ide-ctx-results-list')),
+          matching: find.byType(Scrollable),
+        ).first;
+        await tester.scrollUntilVisible(toggle.hitTestable(), 150, scrollable: results);
+        await tester.pumpAndSettle();
+        await tester.tap(toggle);
+        await tester.pumpAndSettle();
+        expect(laterHit, findsOneWidget);
+        await tester.scrollUntilVisible(laterHit.hitTestable(), 90, scrollable: results);
+        await tester.pumpAndSettle();
+        await tester.tap(laterHit);
+        expect(opened, [('世界书/地点/条目27.txt', 27)]);
+        await tester.scrollUntilVisible(toggle.hitTestable(), 90, scrollable: results);
+        await tester.pumpAndSettle();
+        await tester.tap(toggle);
+        await tester.pumpAndSettle();
+        expect(laterHit, findsNothing);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
   test('第 4A 波打磨 #2 单测：computeVisibleYamlLineNumbers 折叠后严格跳过内部行号', () {
     const yaml = '''事件ID: 桃园结义
 核心参与者:

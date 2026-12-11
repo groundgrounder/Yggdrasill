@@ -1744,6 +1744,15 @@ class AppLocalizationsZh extends AppLocalizations {
   String get ideVisCtxLocationAuto => '自动（默认开局地点）';
 
   @override
+  String get ideVisCtxLocationFilter => '按地点名称或 ID 筛选…';
+
+  @override
+  String get ideVisCtxCharacterFilter => '按角色名称、别名或 ID 筛选…';
+
+  @override
+  String get ideVisCtxFilterEmpty => '没有匹配项';
+
+  @override
   String get ideVisCtxPresentGroups => '在场角色组';
 
   @override
@@ -1771,6 +1780,12 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get ideVisCtxHitsTitle => '命中明细';
+
+  @override
+  String get ideVisCtxHitsExpand => '展开全部';
+
+  @override
+  String get ideVisCtxHitsCollapse => '收起明细';
 
   @override
   String get ideVisCtxHitExperienced => '已发生经历';
