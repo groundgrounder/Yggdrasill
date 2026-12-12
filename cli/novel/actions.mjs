@@ -357,12 +357,14 @@ export async function runSyncApplyAction({projectDir, chapterPath, flags, cwd, s
     deletedFiles: result.deletedFiles,
     movedFiles: result.movedFiles,
     checkSummary: result.checkSummary,
+    warnings: result.warnings ?? [],
   };
   if (flags.json) stdout.write(json(payload));
   else {
     stdout.write(
       `${dryRun ? '[试运行] ' : ''}章末记账完成：新增角色 ${result.applied.newRoles.length}、新条目 ${result.applied.newEntries.length}、动态事件 ${result.applied.dynamicEvents.length}、确认事件 ${result.applied.confirmEvents.length}，写入世界书文件 ${payload.writtenFiles.length} 个${dryRun ? '（未落盘）' : `，已标记 ${relChapter} 为 已记账: true`}\n`,
     );
+    for (const warning of payload.warnings) stdout.write(`提示：${warning}\n`);
   }
   return 0;
 }

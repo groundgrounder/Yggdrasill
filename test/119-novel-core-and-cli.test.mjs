@@ -472,17 +472,28 @@ test('NOVEL-5：章末记账 sync-prompt / sync-apply（dry-run、真实回写+0
   assert.deepEqual(promptData.schema.required, ['newRoles', 'newEntries', 'dynamicEvents', 'confirmEvents']);
   assert.ok(promptData.knownIds.roles.includes('秦守'));
 
-  // 2. 非法提案（含禁词 / 不存在库 / 重复 ID）必须被拒绝且零写盘
-  const badProposalFile = path.join(tmpDir, 'bad-proposal.json');
-  await fs.writeFile(badProposalFile, JSON.stringify({
-    newRoles: [{id: '秦守', 显示名: '重名测试'}],
-    newEntries: [],
-    dynamicEvents: [],
-    confirmEvents: [],
-  }), 'utf8');
-  const badRes = await cli(['novel', 'sync-apply', fogCopy, chRel, '--proposal', badProposalFile, '--json']);
+  // 2. 重复角色跳过，核心结构错误和红线仍拒写。
+  const roleFile = path.join(fogCopy, '世界书/角色/秦守/角色组.yaml');
+  const originalRole = await fs.readFile(roleFile);
+  const proposalFile = path.join(tmpDir, 'existing-role.json');
+  await fs.writeFile(proposalFile, JSON.stringify({newRoles: [{id: '秦守', 显示名: '重名测试'}]}));
+  const skipped = await cli(['novel', 'sync-apply', fogCopy, chRel, '--proposal', proposalFile, '--dry-run', '--json']);
+  assert.equal(skipped.code, 0, skipped.stderr);
+  const skippedJson = JSON.parse(skipped.stdout);
+  assert.equal(skippedJson.ok, true);
+  assert.match(skippedJson.warnings.join('\n'), /秦守/);
+  assert.deepEqual(skippedJson.writtenFiles, []);
+  assert.deepEqual(await fs.readFile(roleFile), originalRole);
+
+  const chapterFile = path.join(fogCopy, '小说', chRel);
+  const originalChapter = await fs.readFile(chapterFile);
+  const originalWorld = await readWorldFilesMap(fogCopy);
+  await fs.writeFile(proposalFile, JSON.stringify({newEntries: [{库名: '未声明库', id: '新对象'}]}));
+  const badRes = await cli(['novel', 'sync-apply', fogCopy, chRel, '--proposal', proposalFile, '--json']);
   assert.equal(badRes.code, 1);
-  assert.equal(JSON.parse(badRes.stderr).ok, false);
+  assert.equal(JSON.parse(badRes.stderr).stage, 'proposal');
+  assert.deepEqual(await fs.readFile(chapterFile), originalChapter);
+  assert.deepEqual(await readWorldFilesMap(fogCopy), originalWorld);
 
   const redlineProposalFile = path.join(tmpDir, 'redline-proposal.json');
   await fs.writeFile(redlineProposalFile, JSON.stringify({
@@ -494,6 +505,8 @@ test('NOVEL-5：章末记账 sync-prompt / sync-apply（dry-run、真实回写+0
   const redlineRes = await cli(['novel', 'sync-apply', fogCopy, chRel, '--proposal', redlineProposalFile, '--json']);
   assert.equal(redlineRes.code, 1);
   assert.equal(JSON.parse(redlineRes.stderr).stage, 'redline');
+  assert.deepEqual(await fs.readFile(chapterFile), originalChapter);
+  assert.deepEqual(await readWorldFilesMap(fogCopy), originalWorld);
 
   // 3. 合法提案先 --dry-run（不写盘、不改 已记账）
   const goodProposalFile = path.join(tmpDir, 'good-proposal.json');

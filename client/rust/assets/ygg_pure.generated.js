@@ -20914,15 +20914,56 @@ ${chapterTail}`);
   var SYNC_TOP_KEYS = /* @__PURE__ */ new Set(["newRoles", "newEntries", "dynamicEvents", "confirmEvents"]);
   function parseJsonOrObject(input) {
     if (isMap2(input)) return jsonClone(input);
-    if (typeof input === "string") {
-      const raw = input.trim();
-      const fenced = raw.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/iu);
-      const parsed = JSON.parse(fenced ? fenced[1] : raw);
-      if (!isMap2(parsed)) throw new Error("同步提案须为 JSON 对象");
-      return parsed;
+    if (typeof input !== "string") throw new Error("同步提案须为对象或 JSON 字符串");
+    const raw = input.replace(/<think>[\s\S]*?<\/think>/giu, "").trim().replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/iu, "$1");
+    let decoded;
+    try {
+      decoded = JSON.parse(raw);
+    } catch {
     }
-    throw new Error("同步提案须为对象或 JSON 字符串");
+    if (decoded !== void 0) {
+      if (isMap2(decoded)) return decoded;
+      throw new Error("同步提案须为 JSON 对象");
+    }
+    let depth = 0, start = 0, quoted = false, escaped = false;
+    for (let i = 0; i < raw.length; i++) {
+      const ch = raw[i];
+      if (quoted) {
+        if (escaped) escaped = false;
+        else if (ch === "\\") escaped = true;
+        else if (ch === '"') quoted = false;
+      } else if (ch === '"' && depth > 0) {
+        quoted = true;
+      } else if (ch === "{") {
+        if (depth++ === 0) start = i;
+      } else if (ch === "}" && depth > 0 && --depth === 0) {
+        try {
+          return JSON.parse(raw.slice(start, i + 1));
+        } catch {
+        }
+      }
+    }
+    throw new Error("同步提案须为完整的 JSON 对象");
   }
+  var SYNC_ROLE_FIELDS = [
+    "id",
+    "显示名",
+    "别名",
+    "性别",
+    "出生年",
+    "种族",
+    "出身",
+    "体型或外貌",
+    "体貌特征",
+    "穿着习惯",
+    "初始所在",
+    "核心身份",
+    "行为准则",
+    "价值优先",
+    "自称与称呼",
+    "通用反应",
+    "表现禁区"
+  ];
   function entryFieldSchema2(field, decl) {
     const values = resolveDomain(field?.取值, decl);
     const base = values.length ? { type: "string", enum: [...values] } : { type: "string" };
@@ -21059,7 +21100,7 @@ ${chapterTail}`);
                   required: ["路径", "操作"],
                   properties: {
                     路径: { type: "string" },
-                    操作: { type: "string", enum: ["设定", "增加", "减少", "新增", "移除"] },
+                    操作: { type: "string", enum: ["设定", "提升", "增加", "减少", "新增", "移除"] },
                     值: {}
                   }
                 }
@@ -21090,6 +21131,23 @@ ${chapterTail}`);
         Object.fromEntries(Object.entries(decl.libraries[name]?.字段 ?? {}).map(([k, v]) => [k, entryFieldSchema2(v, decl)]))
       ])
     );
+    const fm = parsed.frontmatter ?? {};
+    const body = stripAuthorComments(parsed.body);
+    const chapterText = [parsed.title, fm.标题, fm.时间, fm.地点, fm.视角, ...normalizeStringList(fm.出场), fm.梗概, body].filter(isText).join("\n");
+    const matchesChapter = (id) => isText(id) && chapterText.includes(id);
+    const idLists = [["角色", knownIds.roles], ...Object.entries(knownIds.libraries), ["事件", knownIds.events]];
+    const matchedLines = idLists.map(([name, ids]) => `- ${name}：${ids.filter(matchesChapter).join("、") || "无"}`);
+    const otherLines = idLists.map(([name, ids]) => {
+      const limit = ["角色", "地点"].includes(name) ? 120 : 40;
+      return `- ${name}（共 ${ids.length} 个）：${ids.filter((id) => !matchesChapter(id)).slice(0, limit).join("、") || "无"}`;
+    });
+    const time = calendar?.time(fm.时间);
+    const candidates = catalog.events.filter((event) => {
+      const content = event.内容 ?? {};
+      const start = calendar?.time(content.触发时间?.最早);
+      const end = calendar?.time(content.触发时间?.最晚);
+      return matchesChapter(event.id) || matchesChapter(content.事件标题) || normalizeStringList(content.核心参与者).some(matchesChapter) || normalizeStringList(content.地点).some(matchesChapter) || time && start && end && time[0] < end[1] && time[1] > start[0];
+    }).map((event) => `- ${event.id}：${list(event.内容?.分支).map((branch) => branch.分支ID).join("、")}`);
     const system = [
       "你是 Yggdrasill 小说章末事实提炼与世界书同步记账员（隔离子代理模式）。",
       "请从本章已确立的正文事实中，提炼需要沉淀回写世界书的 4 类增量提案：newRoles（新登场且有持续价值的具名角色）、newEntries（新地点/势力/装备/技能/自定义库条目）、dynamicEvents（本章确立的新事件与状态变化）、confirmEvents（本章已确认发生的预设事件及分支）。",
@@ -21106,23 +21164,34 @@ ${chapterTail}`);
       "【已声明条目库与必填字段】",
       ...libraryRules.length ? libraryRules : ["- （无条目库声明）"],
       "",
-      "【已有对象 ID（避免重名）】",
-      `- 已有角色（${knownIds.roles.length}）：${knownIds.roles.slice(0, 40).join("、") || "无"}`,
-      `- 已有地点（${(knownIds.libraries.地点 ?? []).length}）：${(knownIds.libraries.地点 ?? []).slice(0, 40).join("、") || "无"}`,
-      `- 已有事件数：${knownIds.events.length}`,
+      "【本章命中的已有对象 ID】",
+      "下列已存在 ID 严禁重复输出到 newRoles / newEntries / dynamicEvents。",
+      ...matchedLines,
+      "",
+      "【其他已有对象 ID】",
+      ...otherLines,
+      "- newRoles[].id、newEntries[].id、dynamicEvents[].id 须为简短自然的中文词组。严禁使用「玩家」、斜杠、空段或英文拼音拼造。",
+      "",
+      "【动态事件 变化[].路径 允许写入字段】",
+      writableFields(decl),
+      "- 仅当正文发生确切对应上述已声明字段的状态、数值、装备或标记变化时才填写变化。普通剧情推进、口头约定或心理印象无对应字段时，变化必须输出空数组 []。严禁自行编造未声明字段路径，例如未声明关系时不得写角色.<ID>.关系.*。",
+      "",
+      "【本章候选预设事件与合法分支ID】",
+      ...candidates.length ? candidates : ["- 无"],
       ...isText(options.hint) ? ["", `【补充提示】
 ${options.hint.trim()}`] : []
     ].join("\n");
-    const fm = parsed.frontmatter ?? {};
     const user = [
       `章节路径：${parsed.path || "（未指定）"}`,
       `章节标题：${parsed.title || fm.标题 || "（未指定）"}`,
       `章节时间：${fm.时间 ?? "（未指定）"}`,
       `章节地点：${fm.地点 ?? "（未指定）"}`,
       `出场角色：${normalizeStringList(fm.出场).join("、") || "（未指定）"}`,
+      `视角角色：${fm.视角 ?? "（未指定）"}`,
+      `章节梗概：${fm.梗概 ?? "（未指定）"}`,
       "",
       "【待提炼小说正文】",
-      stripAuthorComments(parsed.body) || "（正文为空）"
+      body || "（正文为空）"
     ].join("\n");
     return {
       ok: true,
@@ -21155,27 +21224,54 @@ ${options.hint.trim()}`] : []
     }
     return hits;
   }
-  function writeCustomLibraryEntry(files, catalog, decl, item, created, moved, entriesByLib) {
-    const libName = item.库名 ?? item.library;
-    if (!isText(libName) || !has(decl.libraries, libName)) {
-      throw new Error(`未声明的条目库：${String(libName)}`);
+  function keepSyncFields(item, keys, label, warnings) {
+    const excess = Object.keys(item).filter((key) => !keys.includes(key));
+    if (excess.length) warnings.push(`${label}已忽略未声明字段：${excess.join("、")}`);
+    return pick3(item, keys);
+  }
+  function filterSyncReferences(value, accepts, label, warnings) {
+    const valid = [];
+    for (const id of normalizeStringList(value)) {
+      if (accepts(id)) valid.push(id);
+      else warnings.push(`${label}已忽略「${id}」`);
     }
-    const id = item.id;
-    if (!isValidId(id) || id.includes("\0")) throw new Error(`非法条目 ID：${JSON.stringify(id)}`);
-    const library = decl.libraries[libName];
-    if (!entriesByLib.has(libName)) {
-      entriesByLib.set(libName, new Map((catalog.entries[libName] ?? []).map((entry) => [entry.id, worldbookFile(entry.文件)])));
-    }
-    const paths = entriesByLib.get(libName);
-    if (paths.has(id)) throw new Error(`${libName} ID 已存在：${id}`);
-    const rawFields = isMap2(item.字段) ? { ...item, ...item.字段 } : item;
+    return valid;
+  }
+  function prepareEntries(items, decl, catalog, warnings) {
+    const pathsByLibrary = /* @__PURE__ */ new Map();
+    const seenByLibrary = /* @__PURE__ */ new Map();
+    return {
+      pathsByLibrary,
+      pending: items.flatMap((item) => {
+        const libName = item?.库名 ?? item?.library;
+        if (!has(decl.libraries, libName)) throw new Error(`未声明的条目库：${String(libName)}`);
+        const id = item.id;
+        if (!isValidId(id) || id.includes("\0")) throw new Error(`非法条目 ID：${JSON.stringify(id)}`);
+        if (!pathsByLibrary.has(libName)) {
+          const paths = new Map((catalog.entries[libName] ?? []).map((entry) => [entry.id, worldbookFile(entry.文件)]));
+          pathsByLibrary.set(libName, paths);
+          seenByLibrary.set(libName, new Set(paths.keys()));
+        }
+        const seen = seenByLibrary.get(libName);
+        if (seen.has(id)) {
+          warnings.push(`已跳过已存在的${libName}「${id}」`);
+          return [];
+        }
+        seen.add(id);
+        const library = decl.libraries[libName];
+        const fields = { ...item, ...isMap2(item.字段) ? item.字段 : {} };
+        const allowed = ["库名", "library", "id", "名称", "上级", "唯一", "字段", ...Object.keys(library.字段 ?? {})];
+        const cleaned = keepSyncFields(fields, allowed, `${libName}「${id}」`, warnings);
+        const parent = isText(cleaned.上级) ? cleaned.上级.trim() : "";
+        const allowedParents = library.上级类型;
+        const mayUseRoot = !isMap2(allowedParents) || has(allowedParents, cleaned.类型) && !list(allowedParents[cleaned.类型]).length;
+        return [{ libName, id, library, cleaned, parent, mayUseRoot }];
+      })
+    };
+  }
+  function writeCustomLibraryEntry(files, decl, item, created, moved, paths) {
+    const { libName, id, library, cleaned: rawFields, parent } = item;
     const declaredFieldNames = Object.keys(library.字段 ?? {});
-    const extraUnknownKeys = Object.keys(rawFields).filter(
-      (k) => !["库名", "library", "id", "名称", "上级", "唯一", "字段", ...declaredFieldNames].includes(k)
-    );
-    if (extraUnknownKeys.length) {
-      throw new Error(`${libName}「${id}」包含未声明字段：${extraUnknownKeys.join("、")}`);
-    }
     const fields = pick3(rawFields, declaredFieldNames);
     const value = {
       [`${libName}ID`]: id,
@@ -21192,8 +21288,7 @@ ${options.hint.trim()}`] : []
         }
         directory = `${directory}/${levelVal}`;
       }
-    } else if (isText(rawFields.上级)) {
-      const parent = rawFields.上级.trim();
+    } else if (parent) {
       if (!isValidId(parent)) throw new Error(`非法上级 ID：${parent}`);
       const from = paths.get(parent);
       if (!from) throw new Error(`${libName}「${id}」的上级不存在：${parent}`);
@@ -21219,74 +21314,73 @@ ${options.hint.trim()}`] : []
     paths.set(id, file);
     return { library: libName, id, file };
   }
-  function buildDynamicEventYaml(item, { decl, calendar, knownRoles, knownLocations, knownEvents, fallbackTime }) {
-    const id = item?.id;
-    if (!isValidId(id) || id.includes("\0") || id.startsWith(DEBUT_PREFIX)) {
-      throw new Error(`非法动态事件 ID：${JSON.stringify(id)}`);
-    }
-    if (knownEvents.has(id)) throw new Error(`事件 ID 已存在：${id}`);
-    if (!isText(item.事件概要)) throw new Error(`动态事件「${id}」缺少非空 事件概要`);
-    const earliest = isText(item.触发时间?.最早) ? item.触发时间.最早.trim() : fallbackTime;
-    const latest = isText(item.触发时间?.最晚) ? item.触发时间.最晚.trim() : earliest;
-    if (!earliest || !latest || calendar && (!calendar.time(earliest) || !calendar.time(latest))) {
-      throw new Error(`动态事件「${id}」的触发时间不合法：${JSON.stringify(item.触发时间 ?? fallbackTime)}`);
-    }
-    if (calendar && calendar.time(earliest)[0] > calendar.time(latest)[0]) {
-      throw new Error(`动态事件「${id}」的触发时间窗口为空`);
-    }
-    const changes = Array.isArray(item.变化) ? item.变化 : [];
-    const participants = new Set(normalizeStringList(item.核心参与者));
-    for (const ch of changes) {
-      const parts = typeof ch?.路径 === "string" ? ch.路径.split(".") : [];
-      if (parts[0] === "角色" && parts[1] && parts[1] !== "玩家") participants.add(parts[1]);
-    }
-    const participantList = [...participants];
-    for (const pid of participantList) {
-      if (!knownRoles.has(pid) || pid === "玩家") {
-        throw new Error(`动态事件「${id}」的核心参与者未在世界书登记：${pid}`);
+  function cleanEventChanges(items, { decl, catalog }, label, warnings) {
+    return list(items).flatMap((item) => {
+      if (!isMap2(item) || !isText(item.路径) || !isText(item.操作)) {
+        warnings.push(`${label}已忽略缺少有效路径或操作的变化`);
+        return [];
       }
-    }
-    const locations = normalizeStringList(item.地点);
-    for (const loc of locations) {
-      if (!knownLocations.has(loc)) {
-        throw new Error(`动态事件「${id}」引用了不存在的地点：${loc}`);
+      const ch = pick3(item, ["路径", "操作", "值"]);
+      if (ch.操作 === "移除" && (ch.值 == null || ch.值 === "")) delete ch.值;
+      if (/^角色\.[^.]+\.装备\.[^.]+$/u.test(ch.路径) && ch.操作 !== "移除" && typeof ch.值 === "string" && ch.值.includes("/")) {
+        const split = ch.值.indexOf("/");
+        ch.值 = { 状态: ch.值.slice(0, split).trim(), 位置: ch.值.slice(split + 1).trim() };
       }
+      const errors = checkChange(ch, { decl, catalog, preset: true }).filter((issue3) => issue3.级别 === "错误");
+      if (errors.length) {
+        warnings.push(`${label}已忽略变化「${ch.路径}」：${errors.map((issue3) => issue3.说明).join("；")}`);
+        return [];
+      }
+      return [ch];
+    });
+  }
+  function buildDynamicEventYaml(item, runtime, { calendar, knownRoles, knownLocations, fallbackTime }, warnings) {
+    const { id } = item;
+    const { decl } = runtime;
+    const label = `动态事件「${id}」`;
+    let earliest = isText(item.触发时间?.最早) ? item.触发时间.最早.trim() : "";
+    let latest = isText(item.触发时间?.最晚) ? item.触发时间.最晚.trim() : "";
+    const start = calendar ? calendar.time(earliest)?.[0] : earliest;
+    const end = calendar ? calendar.time(latest)?.[0] : latest;
+    if (!earliest || !latest || start == null || end == null || start > end) {
+      if (!fallbackTime) throw new Error(`${label}的触发时间不合法：${JSON.stringify(item.触发时间 ?? null)}`);
+      earliest = latest = fallbackTime;
+      warnings.push(`${label}触发时间缺失或无效，已使用本章时间「${fallbackTime}」`);
     }
+    const changes = cleanEventChanges(item.变化, runtime, label, warnings);
+    const branches = list(item.分支).map((branch) => {
+      const cleaned = pick3(branch, EVENT_BRANCH_FIELDS);
+      if (has(cleaned, "变化")) cleaned.变化 = cleanEventChanges(cleaned.变化, runtime, label, warnings);
+      return cleaned;
+    });
+    const eventChanges = branches.length ? branches.flatMap((branch) => list(branch.变化)) : changes;
+    const participants = filterSyncReferences(item.核心参与者, (id2) => id2 !== "玩家" && knownRoles.has(id2), `${label}核心参与者`, warnings);
+    const referenced = eventChanges.flatMap((ch) => changeRoleReferences(ch, decl)).filter((id2) => id2 !== "玩家" && knownRoles.has(id2));
+    const participantList = [.../* @__PURE__ */ new Set([...participants, ...referenced])];
+    const locations = filterSyncReferences(item.地点, (id2) => knownLocations.has(id2), `${label}地点`, warnings);
     const allowedMain = list(decl.classification?.主类型);
     const worldType = decl.classification?.世界事件;
     let mainType = item.主类型;
-    if (mainType !== void 0) {
-      if (!allowedMain.includes(mainType)) throw new Error(`动态事件「${id}」主类型「${mainType}」未在事件分类声明`);
-    } else {
+    if (!allowedMain.includes(mainType)) {
+      if (has(item, "主类型")) warnings.push(`${label}已忽略未声明的主类型「${mainType}」`);
       mainType = participantList.length > 0 ? allowedMain.find((t) => t !== worldType) ?? allowedMain[0] : worldType ?? allowedMain[0];
     }
     const allowedTags = list(decl.classification?.标签);
-    const tags = normalizeStringList(item.标签);
-    if (tags.length) {
-      for (const tag of tags) {
-        if (!allowedTags.includes(tag)) throw new Error(`动态事件「${id}」标签「${tag}」未在事件分类声明`);
-      }
-    } else if (allowedTags.length) {
+    const tags = filterSyncReferences(item.标签, (tag) => allowedTags.includes(tag), `${label}标签`, warnings);
+    if (!tags.length && allowedTags.length) {
       tags.push(allowedTags.find((t) => /其他|日常|旅行|品鉴|悬置/u.test(t)) ?? allowedTags[0]);
     }
     const resultDecl = decl.classification?.事件结果 ?? {};
     const allowedResults = Object.keys(resultDecl);
-    let results = normalizeStringList(item.事件结果);
-    if (results.length) {
-      for (const res of results) {
-        if (!allowedResults.includes(res)) throw new Error(`动态事件「${id}」事件结果「${res}」未在事件分类声明`);
-      }
-    } else {
-      const touched = new Set(changedFields(changes));
+    let results = filterSyncReferences(item.事件结果, (result) => allowedResults.includes(result), `${label}事件结果`, warnings);
+    if (!results.length) {
+      const touched = new Set(changedFields(eventChanges));
       const matched = Object.entries(resultDecl).filter(([, supports]) => list(supports).some((f) => touched.has(f))).map(([name]) => name);
-      if (matched.length) results = matched;
-      else {
-        const zeroSupport = Object.entries(resultDecl).find(([, supports]) => !list(supports).length)?.[0];
-        results = [zeroSupport ?? allowedResults[0]].filter(Boolean);
-      }
+      const zeroSupport = Object.entries(resultDecl).find(([, supports]) => !list(supports).length)?.[0];
+      results = matched.length ? matched : [zeroSupport ?? allowedResults[0]].filter(Boolean);
     }
     const synopsis = sentence(item.事件概要);
-    const rawBranches = Array.isArray(item.分支) && item.分支.length > 0 ? item.分支.map((b) => pick3(b, EVENT_BRANCH_FIELDS)) : [{
+    const rawBranches = branches.length ? branches : [{
       分支ID: "发生",
       分支条件: "依正文经过发生。",
       分支结果: synopsis,
@@ -21316,49 +21410,32 @@ ${options.hint.trim()}`] : []
   }
   async function applyNovelSyncProposal(worldFiles, proposalInput, options = {}) {
     ensureClone();
+    const warnings = [];
+    const reject2 = (stage, errors, details = {}) => ({
+      ok: false,
+      stage,
+      errors,
+      warnings,
+      ...details,
+      writtenFiles: {},
+      deletedFiles: [],
+      movedFiles: [],
+      updatedChapterMarkdown: null
+    });
     let proposal;
     try {
       proposal = parseJsonOrObject(proposalInput);
     } catch (err) {
-      return { ok: false, stage: "json", errors: [err.message], writtenFiles: {}, deletedFiles: [], movedFiles: [], updatedChapterMarkdown: null };
-    }
-    const unknownKeys = Object.keys(proposal).filter((k) => !SYNC_TOP_KEYS.has(k));
-    if (unknownKeys.length) {
-      return {
-        ok: false,
-        stage: "schema",
-        errors: [`提案包含未知顶层键：${unknownKeys.join("、")}`],
-        writtenFiles: {},
-        deletedFiles: [],
-        movedFiles: [],
-        updatedChapterMarkdown: null
-      };
+      return reject2("json", [err.message]);
     }
     for (const key of SYNC_TOP_KEYS) {
-      if (has(proposal, key) && !Array.isArray(proposal[key])) {
-        return {
-          ok: false,
-          stage: "schema",
-          errors: [`提案字段 ${key} 须为数组`],
-          writtenFiles: {},
-          deletedFiles: [],
-          movedFiles: [],
-          updatedChapterMarkdown: null
-        };
-      }
+      if (!has(proposal, key)) proposal[key] = [];
+      if (!Array.isArray(proposal[key])) return reject2("schema", [`提案字段 ${key} 须为数组`]);
     }
     const forbiddenHits = findForbiddenTerms(proposal, "proposal");
-    if (forbiddenHits.length) {
-      return {
-        ok: false,
-        stage: "redline",
-        errors: forbiddenHits,
-        writtenFiles: {},
-        deletedFiles: [],
-        movedFiles: [],
-        updatedChapterMarkdown: null
-      };
-    }
+    if (forbiddenHits.length) return reject2("redline", forbiddenHits);
+    const unknownKeys = Object.keys(proposal).filter((k) => !SYNC_TOP_KEYS.has(k));
+    if (unknownKeys.length) warnings.push(`已忽略提案中的未知顶层键：${unknownKeys.join("、")}`);
     const before = stripNovelFromWorldFiles(worldFiles);
     const nextFiles = { ...before };
     const beforeCheck = await checkWorldbookCore(WORLDBOOK_ROOT, { ...mountFiles(before), sampling: false });
@@ -21367,7 +21444,7 @@ ${options.hint.trim()}`] : []
     try {
       runtime = await compilePlayFiles(before);
     } catch (err) {
-      return { ok: false, stage: "worldbook", errors: [err.message], writtenFiles: {}, deletedFiles: [], movedFiles: [], updatedChapterMarkdown: null };
+      return reject2("worldbook", [err.message]);
     }
     const { catalog, decl } = runtime;
     const calendar = decl.calendar ? createCalendar(decl.calendar) : null;
@@ -21375,42 +21452,58 @@ ${options.hint.trim()}`] : []
     const moved = [];
     const applied = { newRoles: [], newEntries: [], dynamicEvents: [], confirmEvents: [] };
     try {
-      const entriesByLib = /* @__PURE__ */ new Map();
-      const pendingEntries = [...proposal.newEntries ?? []];
-      while (pendingEntries.length) {
-        const idx = pendingEntries.findIndex((item) => {
-          const lib = item?.库名 ?? item?.library;
-          const parent = item?.上级 ?? item?.字段?.上级;
-          if (!parent || !has(decl.libraries, lib)) return true;
-          if (!entriesByLib.has(lib)) {
-            entriesByLib.set(lib, new Map((catalog.entries[lib] ?? []).map((e) => [e.id, worldbookFile(e.文件)])));
-          }
-          return entriesByLib.get(lib).has(parent);
-        });
-        const current = pendingEntries.splice(Math.max(0, idx), 1)[0];
-        const written = writeCustomLibraryEntry(nextFiles, catalog, decl, current, created, moved, entriesByLib);
+      const { pathsByLibrary, pending } = prepareEntries(proposal.newEntries, decl, catalog, warnings);
+      while (pending.length) {
+        const ready = pending.findIndex(
+          ({ libName, library, parent }) => library.分法 === "按种类" || !parent || pathsByLibrary.get(libName).has(parent)
+        );
+        const missingParent = ready < 0 ? pending.findIndex(
+          ({ libName, parent, mayUseRoot }) => mayUseRoot && !pending.some((item2) => item2.libName === libName && item2.id === parent)
+        ) : -1;
+        const [item] = pending.splice(Math.max(0, ready, missingParent), 1);
+        if (missingParent >= 0) {
+          warnings.push(`${item.libName}「${item.id}」已忽略不存在的上级「${item.parent}」`);
+          item.parent = "";
+        }
+        const written = writeCustomLibraryEntry(nextFiles, decl, item, created, moved, pathsByLibrary.get(item.libName));
         applied.newEntries.push(written);
       }
-      const newRoles = proposal.newRoles ?? [];
-      if (newRoles.length) {
+      if (proposal.newRoles.length) {
         const currentRuntime = await compilePlayFiles(nextFiles);
+        const roles = new Set(currentRuntime.catalog.groups.map((group) => group.id));
+        const locations = new Set((currentRuntime.catalog.entries?.地点 ?? []).map((entry) => entry.id));
+        const newRoles = proposal.newRoles.flatMap((item) => {
+          const id = item?.id;
+          if (id === "玩家" || roles.has(id)) {
+            warnings.push(`已跳过已有或保留的角色「${id}」`);
+            return [];
+          }
+          if (!isValidId(id) || id.includes("\0")) throw new Error(`非法角色 ID：${JSON.stringify(id)}`);
+          roles.add(id);
+          const label = `新角色「${id}」`;
+          const role = keepSyncFields(item, SYNC_ROLE_FIELDS, label, warnings);
+          if (has(role, "初始所在") && !locations.has(role.初始所在)) {
+            warnings.push(`${label}已忽略未知的初始所在「${role.初始所在}」`);
+            delete role.初始所在;
+          }
+          if (has(role, "出生年") && (!isText(role.出生年) || calendar && !calendar.time(role.出生年.trim()))) {
+            warnings.push(`${label}已忽略无效的出生年「${role.出生年}」`);
+            delete role.出生年;
+          }
+          return [role];
+        });
         const roleRes = expansionWriter(nextFiles, currentRuntime).apply({ 新增角色: newRoles });
         for (const file of roleRes.created) created.add(file);
-        for (const id of roleRes.expansions.新增角色 ?? []) applied.newRoles.push(id);
-        for (const roleItem of newRoles) {
-          if (isText(roleItem.出生年)) {
-            if (calendar && !calendar.time(roleItem.出生年.trim())) {
-              throw new Error(`新角色「${roleItem.id}」的出生年不符合纪年声明：${roleItem.出生年}`);
-            }
-            const basicPath = `世界书/角色/${roleItem.id}/基本信息.txt`;
-            if (has(nextFiles, basicPath)) {
-              const parsedBasic = parseNovelMarkdown(`---
+        applied.newRoles.push(...roleRes.expansions.新增角色 ?? []);
+        for (const role of newRoles) {
+          const basicPath = `世界书/角色/${role.id}/基本信息.txt`;
+          if (role.出生年 && has(nextFiles, basicPath)) {
+            const parsedBasic = parseNovelMarkdown(`---
 ${nextFiles[basicPath]}
 ---
 `).frontmatter;
-              parsedBasic.出生年 = roleItem.出生年.trim();
-              nextFiles[basicPath] = formatAsYaml(parsedBasic, { kind: { 种类: "基本信息" }, libraries: decl.libraries });
-            }
+            parsedBasic.出生年 = role.出生年.trim();
+            nextFiles[basicPath] = formatAsYaml(parsedBasic, { kind: { 种类: "基本信息" }, libraries: decl.libraries });
           }
         }
       }
@@ -21418,22 +21511,19 @@ ${nextFiles[basicPath]}
       const knownRoles = new Set(midRuntime.catalog.groups.map((g) => g.id));
       const knownLocations = new Set((midRuntime.catalog.entries?.地点 ?? []).map((e) => e.id));
       const knownEvents = new Set(midRuntime.catalog.events.map((ev) => ev.id));
-      let fallbackTime = isText(options.anchorTime) ? options.anchorTime.trim() : null;
-      if (!fallbackTime && isText(options.chapterText)) {
-        const chFm = parseNovelMarkdown(options.chapterText).frontmatter;
-        if (isText(chFm.时间)) fallbackTime = chFm.时间.trim();
-      } else if (!fallbackTime && isText(options.chapterDoc?.frontmatter?.时间)) {
-        fallbackTime = options.chapterDoc.frontmatter.时间.trim();
-      }
-      for (const evItem of proposal.dynamicEvents ?? []) {
-        const yamlText = buildDynamicEventYaml(evItem, {
-          decl: midRuntime.decl,
-          calendar,
-          knownRoles,
-          knownLocations,
-          knownEvents,
-          fallbackTime
-        });
+      const chapterFrontmatter = typeof options.chapterText === "string" ? parseNovelMarkdown(options.chapterText).frontmatter : options.chapterDoc?.effectiveFrontmatter ?? options.chapterDoc?.frontmatter;
+      const fallbackTime = [options.anchorTime, chapterFrontmatter?.时间].filter(isText).map((time) => time.trim()).find((time) => !calendar || calendar.time(time));
+      for (const evItem of proposal.dynamicEvents) {
+        const id = evItem?.id;
+        if (!isValidId(id) || id.includes("\0") || id.startsWith(DEBUT_PREFIX)) {
+          throw new Error(`非法动态事件 ID：${JSON.stringify(id)}`);
+        }
+        if (!isText(evItem.事件概要)) throw new Error(`动态事件「${id}」缺少非空 事件概要`);
+        if (knownEvents.has(id)) {
+          warnings.push(`已跳过已存在的事件「${id}」`);
+          continue;
+        }
+        const yamlText = buildDynamicEventYaml(evItem, midRuntime, { calendar, knownRoles, knownLocations, fallbackTime }, warnings);
         const file = `世界书/历史/事件/${evItem.id}/事件.txt`;
         if (has(nextFiles, file)) throw new Error(`事件文件已存在：${file}`);
         nextFiles[file] = yamlText;
@@ -21442,50 +21532,40 @@ ${nextFiles[basicPath]}
         applied.dynamicEvents.push({ id: evItem.id, file });
       }
       const eventById = new Map(midRuntime.catalog.events.map((ev) => [ev.id, ev]));
-      for (const conf of proposal.confirmEvents ?? []) {
+      for (const conf of proposal.confirmEvents) {
         if (!isMap2(conf) || !isText(conf.事件ID) || !isText(conf.分支ID)) {
-          throw new Error("confirmEvents 每项须含非空 事件ID 与 分支ID");
+          warnings.push("已跳过缺少有效事件或分支的预设事件确认");
+          continue;
         }
         const ev = eventById.get(conf.事件ID.trim());
-        if (!ev) throw new Error(`确认的预设事件不存在：${conf.事件ID}`);
+        if (!ev) {
+          warnings.push(`已跳过不存在的预设事件「${conf.事件ID}」`);
+          continue;
+        }
         const branches = list(ev.内容?.分支).map((b) => b?.分支ID);
         if (!branches.includes(conf.分支ID.trim())) {
-          throw new Error(`预设事件「${ev.id}」不存在分支「${conf.分支ID}」`);
+          warnings.push(`已跳过预设事件「${ev.id}」不存在的分支「${conf.分支ID}」`);
+          continue;
         }
-        if (isText(conf.实际时间) && calendar && !calendar.time(conf.实际时间.trim())) {
-          throw new Error(`预设事件「${ev.id}」的实际时间不合法：${conf.实际时间}`);
+        let actualTime = isText(conf.实际时间) ? conf.实际时间.trim() : "";
+        if (has(conf, "实际时间") && (!actualTime || calendar && !calendar.time(actualTime))) {
+          warnings.push(`预设事件「${ev.id}」已忽略无效的实际时间「${conf.实际时间}」`);
+          actualTime = "";
         }
         applied.confirmEvents.push({
           事件ID: ev.id,
           分支ID: conf.分支ID.trim(),
-          ...isText(conf.实际时间) ? { 实际时间: conf.实际时间.trim() } : {},
+          ...actualTime ? { 实际时间: actualTime } : {},
           ...Array.isArray(conf.实际参与者) ? { 实际参与者: normalizeStringList(conf.实际参与者) } : {}
         });
       }
     } catch (err) {
-      return {
-        ok: false,
-        stage: "proposal",
-        errors: [err.message],
-        writtenFiles: {},
-        deletedFiles: [],
-        movedFiles: [],
-        updatedChapterMarkdown: null
-      };
+      return reject2("proposal", [err.message]);
     }
     const afterCheck = await checkWorldbookCore(WORLDBOOK_ROOT, { ...mountFiles(nextFiles), sampling: false });
     const newErrors = afterCheck.errors.filter((e) => !baseErrors.has(`${e.规则}|${e.文件}|${e.说明}`));
     if (newErrors.length > 0) {
-      return {
-        ok: false,
-        stage: "worldbook-check",
-        errors: newErrors.map((e) => `${e.规则} ${e.文件}：${e.说明}`),
-        checkErrors: newErrors,
-        writtenFiles: {},
-        deletedFiles: [],
-        movedFiles: [],
-        updatedChapterMarkdown: null
-      };
+      return reject2("worldbook-check", newErrors.map((e) => `${e.规则} ${e.文件}：${e.说明}`), { checkErrors: newErrors });
     }
     const diff = differences(before, nextFiles, moved);
     let updatedChapterMarkdown = null;
@@ -21507,7 +21587,7 @@ ${nextFiles[basicPath]}
       checkSummary: afterCheck.summary,
       updatedChapterPath: options.chapterPath ?? null,
       updatedChapterMarkdown,
-      warnings: []
+      warnings
     };
   }
   async function buildNovelPlaySeed(worldFiles, novelTree, chapterPath, options = {}) {
@@ -21569,11 +21649,11 @@ ${nextFiles[basicPath]}
     }
     const cleanBody = stripAuthorComments(chapter.body);
     const openingSummary = [
-      `试戏来源章节：${chapter.title}（${chapter.path}）`,
+      `来源章节：${chapter.title}（${chapter.path}）`,
       anchor.whatIfPremise ? `支线前提：${anchor.whatIfPremise}` : "",
       chapter.outline ? `章节梗概：${chapter.outline}` : "",
       cleanBody ? cleanBody.slice(0, 420) : ""
-    ].filter(Boolean).join("\n\n") || `从章节《${chapter.title}》开局试戏。`;
+    ].filter(Boolean).join("\n\n") || `从章节《${chapter.title}》开始扮演。`;
     const sealOptions = {
       开局时间: resolvedTime,
       ...resolvedWorldline ? { 世界线: resolvedWorldline } : {},
