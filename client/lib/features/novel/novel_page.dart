@@ -1059,7 +1059,7 @@ class _NovelPageState extends State<NovelPage> {
         model: model.model.trim(),
         messages: ctx.messages,
         temperature: model.temperature ?? 0.8,
-        maxTokens: model.maxTokens ?? 1536,
+        maxTokens: model.maxTokens,
         reasoningEffort: model.reasoningEffort,
         responseMode: LlmResponseMode.text,
         extraHeaders: const <(String, String)>[],

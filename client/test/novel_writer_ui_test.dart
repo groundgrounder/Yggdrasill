@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -5,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:yggdrasill_client/app.dart';
 import 'package:yggdrasill_client/bridge/ygg_bridge.dart';
+import 'package:yggdrasill_client/features/novel/novel_consistency_sheet.dart';
 import 'package:yggdrasill_client/features/novel/novel_page.dart';
 import 'package:yggdrasill_client/features/novel/novel_sync_sheet.dart';
 import 'package:yggdrasill_client/features/novel/world_workspace_page.dart';
@@ -30,7 +32,7 @@ class _InMemoryNovelGateway with IdeGatewayStubMixin implements YggEngineGateway
               apiKey: 'sk-test',
               model: 'writer-pro',
               temperature: 0.7,
-              maxTokens: 1024,
+              maxTokens: null,
               availableModels: <String>[],
             ),
             separateBookkeeper: true,
@@ -39,7 +41,7 @@ class _InMemoryNovelGateway with IdeGatewayStubMixin implements YggEngineGateway
               apiKey: 'sk-test',
               model: 'checker-lite',
               temperature: 0.0,
-              maxTokens: 1024,
+              maxTokens: null,
               availableModels: <String>[],
             ),
             bookkeeperResponseMode: 'prompt_json',
@@ -49,6 +51,13 @@ class _InMemoryNovelGateway with IdeGatewayStubMixin implements YggEngineGateway
   AppSettings _settings;
   final List<String> actions = <String>[];
   int syncLlmRequestCount = 0;
+  final requests = <LlmStreamRequest>[];
+  final cancelledRequests = <String>[];
+  final responses = <({String output, bool truncated})>[];
+  final syncPreviews = <Map<String, Object?>>[];
+  List<String> syncWarnings = [];
+  bool emptySyncProposal = false;
+  StreamController<LlmStreamEvent>? pendingResponse;
 
   String bookTitle = '三国演义 · 桃园新编';
   String authorNote = '忠实世界书时间轴的长篇改写。';
@@ -668,9 +677,20 @@ class _InMemoryNovelGateway with IdeGatewayStubMixin implements YggEngineGateway
         }
       }
     }
+    if (dryRun && syncPreviews.isNotEmpty) {
+      return jsonEncode(syncPreviews.removeAt(0));
+    }
+    if (emptySyncProposal) {
+      return jsonEncode({
+        'ok': true,
+        'dryRun': dryRun,
+        'warnings': syncWarnings,
+      });
+    }
     return jsonEncode(<String, Object?>{
       'ok': true,
       'dryRun': dryRun,
+      'warnings': syncWarnings,
       'applied': <String, Object?>{
         'newRoles': <String>['张飞'],
         'newEntries': <Map<String, String>>[
@@ -679,9 +699,7 @@ class _InMemoryNovelGateway with IdeGatewayStubMixin implements YggEngineGateway
         'dynamicEvents': const <Object>[],
         'confirmEvents': const <Object>[],
       },
-      'writtenFiles': <String, String>{
-        '世界书/地点/涿县/望柳茶肆.txt': '地点ID: 望柳茶肆\n',
-      },
+      'writtenFiles': <String, String>{'世界书/地点/涿县/望柳茶肆.txt': '地点ID: 望柳茶肆\n'},
       'deletedFiles': const <String>[],
       'movedFiles': const <Object>[],
       'checkSummary': <String, int>{'错误': 0},
@@ -701,7 +719,7 @@ class _InMemoryNovelGateway with IdeGatewayStubMixin implements YggEngineGateway
       'save_id': 'save-from-$chapterId',
       'save_name': (saveName != null && saveName.isNotEmpty)
           ? saveName
-          : '试戏 · 第一章',
+          : '扮演 · 第一章',
       'chapter_path': chapterId,
       'seed': <String, Object?>{
         'time': '中平001年04月02日',
@@ -713,8 +731,22 @@ class _InMemoryNovelGateway with IdeGatewayStubMixin implements YggEngineGateway
 
   @override
   Stream<LlmStreamEvent> llmStreamChat(LlmStreamRequest request) async* {
-    if (request.requestId.startsWith('novel-sync-')) {
-      syncLlmRequestCount++;
+    requests.add(request);
+    if (request.requestId.startsWith('novel-sync-')) syncLlmRequestCount++;
+    final pending = pendingResponse;
+    if (pending != null) {
+      yield* pending.stream;
+      return;
+    }
+    if (responses.isNotEmpty) {
+      final response = responses.removeAt(0);
+      yield LlmStreamEvent(
+        requestId: request.requestId,
+        kind: LlmStreamEventKind.delta,
+        delta: response.output,
+        finishReason: response.truncated ? 'length' : null,
+      );
+    } else if (request.requestId.startsWith('novel-sync-')) {
       yield LlmStreamEvent(
         requestId: request.requestId,
         kind: LlmStreamEventKind.delta,
@@ -767,7 +799,10 @@ class _InMemoryNovelGateway with IdeGatewayStubMixin implements YggEngineGateway
   }
 
   @override
-  Future<bool> llmCancelStream(String requestId) async => true;
+  Future<bool> llmCancelStream(String requestId) async {
+    cancelledRequests.add(requestId);
+    return true;
+  }
 
   @override
   Future<LlmConnectionTestResult> llmTestConnection({
@@ -972,7 +1007,228 @@ class _InMemoryNovelGateway with IdeGatewayStubMixin implements YggEngineGateway
   }) async => '{}';
 }
 
+const _syncChapter = NovelChapterMetaModel(
+  id: 'chap-1',
+  title: '第一章',
+  branchId: 'main',
+  volumeTitle: '',
+  order: 1,
+  status: 'draft',
+  anchor: NovelAnchorModel(),
+  wordCount: 42,
+  updatedAt: '',
+);
+
+Future<void> _openJsonSheet(
+  WidgetTester tester,
+  _InMemoryNovelGateway gateway, {
+  required bool sync,
+}) async {
+  final settings = await gateway.storageLoadSettings('/tmp/ygg-json-sheet');
+  await tester.pumpWidget(
+    MaterialApp(
+      theme: YggTheme.light(),
+      locale: const Locale('zh'),
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      home: Scaffold(
+        body: Builder(
+          builder: (context) {
+            return TextButton(
+              onPressed: () => showDialog<void>(
+                context: context,
+                builder: (context) => sync
+                    ? NovelSyncSheet(
+                        gateway: gateway,
+                        appDataDir: '/tmp/ygg-json-sheet',
+                        worldId: 'sanguo-bundled',
+                        chapter: _syncChapter,
+                        settings: settings,
+                        onOpenSettings: () {},
+                        onApplied: () {},
+                        asDialog: true,
+                      )
+                    : NovelConsistencySheet(
+                        gateway: gateway,
+                        settings: settings,
+                        report: NovelConsistencyReportModel.parse('{}'),
+                        onOpenSettings: () {},
+                        asDialog: true,
+                      ),
+              ),
+              child: const Text('Open test sheet'),
+            );
+          },
+        ),
+      ),
+    ),
+  );
+  await tester.tap(find.text('Open test sheet'));
+  await tester.pumpAndSettle();
+}
+
 void main() {
+  test(
+    'balanced JSON handles thinking, fences, prose, escapes and damaged output',
+    () {
+      const object = r'{"summary":"括号 {} 与引号 \" 保持，反斜线 \\ 保持","issues":[]}';
+      expect(extractBalancedJsonObject(object), object);
+      expect(
+        extractBalancedJsonObject(
+          '<think>{"nested":true}</think>前言\n```json\n$object\n```\n后记',
+        ),
+        object,
+      );
+      expect(extractBalancedJsonObject('```\n$object\n```'), object);
+      expect(extractBalancedJsonObject('{bad} Then $object'), object);
+      expect(extractBalancedJsonObject('{"issues":[{"title":"ok"},'), isNull);
+      expect(extractBalancedJsonObject('[$object]'), isNull);
+    },
+  );
+
+  for (final sync in [true, false]) {
+    final button = find.byKey(
+      Key(sync ? 'novel-sync-start-button' : 'novel-run-deep-check-button'),
+    );
+
+    testWidgets('${sync ? '同步设定' : '深度校对'}：长度标记在 Delta，重试后可预览完整结果', (
+      tester,
+    ) async {
+      final gateway = _InMemoryNovelGateway()
+        ..emptySyncProposal = true
+        ..syncWarnings = ['已跳过已有地点「桃园」']
+        ..responses.addAll([
+          (output: '{"issues":[{"title":"partial"}', truncated: true),
+          (
+            output: sync
+                ? '提案如下：\n```json\n{}\n```'
+                : '<think>分析</think>结论如下：\n```json\n{"summary":"深度校对完成","issues":[]}\n```',
+            truncated: false,
+          ),
+        ]);
+      await _openJsonSheet(tester, gateway, sync: sync);
+      expect(gateway.requests, isEmpty);
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      expect(gateway.requests, hasLength(2));
+      expect(
+        gateway.requests.map((request) => request.requestId).toSet(),
+        hasLength(2),
+      );
+      expect(
+        gateway.requests.every((request) => request.maxTokens == null),
+        isTrue,
+      );
+      expect(gateway.requests.last.messages.last.content, contains('长度上限'));
+      expect(find.textContaining('FormatException'), findsNothing);
+      if (sync) {
+        expect(
+          find.byKey(const Key('novel-sync-warnings-card')),
+          findsOneWidget,
+        );
+        expect(find.text('同步提示（1 项）'), findsOneWidget);
+        expect(find.text('已跳过已有地点「桃园」'), findsOneWidget);
+        final apply = find.byKey(const Key('novel-sync-apply-button'));
+        expect(tester.widget<FilledButton>(apply).onPressed, isNotNull);
+        await tester.tap(apply);
+        await tester.pumpAndSettle();
+        expect(gateway.actions, contains('sync_apply:chap-1:write'));
+        expect(gateway.chapters.first['accounted'], true);
+      } else {
+        expect(find.text('深度校对完成'), findsOneWidget);
+      }
+    });
+
+    for (final truncated in [true, false]) {
+      testWidgets(
+        '${sync ? '同步设定' : '深度校对'}：三次${truncated ? '截断' : '格式异常'}后显示提示，可手动重试',
+        (tester) async {
+          final gateway = _InMemoryNovelGateway()
+            ..responses.addAll(
+              List.filled(3, (
+                output: truncated
+                    ? '{"broken":'
+                    : (sync ? '{bad}' : '{"issues":"invalid"}'),
+                truncated: truncated,
+              )),
+            );
+          await _openJsonSheet(tester, gateway, sync: sync);
+          await tester.tap(button);
+          await tester.pumpAndSettle();
+          expect(gateway.requests, hasLength(3));
+          expect(find.textContaining('FormatException'), findsNothing);
+          final l10n = AppLocalizations.of(
+            tester.element(
+              find.byKey(
+                Key(sync ? 'novel-sync-sheet' : 'novel-consistency-sheet'),
+              ),
+            ),
+          )!;
+          final expected = sync
+              ? (truncated
+                    ? l10n.novelSyncTruncatedNotice
+                    : l10n.novelSyncExtractFailedNotice)
+              : (truncated
+                    ? l10n.novelCheckDeepTruncatedNotice
+                    : l10n.novelCheckDeepFailedNotice);
+          expect(find.text(expected), findsOneWidget);
+          await tester.tap(sync ? find.text(l10n.commonRetry) : button);
+          await tester.pumpAndSettle();
+          expect(gateway.requests, hasLength(4));
+          expect(find.text(expected), findsNothing);
+        },
+      );
+    }
+
+    testWidgets('${sync ? '同步设定' : '深度校对'}：关闭时取消当前请求', (tester) async {
+      final stream = StreamController<LlmStreamEvent>();
+      final gateway = _InMemoryNovelGateway()..pendingResponse = stream;
+      await _openJsonSheet(tester, gateway, sync: sync);
+      await tester.tap(button);
+      await tester.pump();
+      expect(gateway.requests, hasLength(1));
+      await tester.tap(find.byIcon(YggIcons.close));
+      await tester.pumpAndSettle();
+      expect(gateway.cancelledRequests, [gateway.requests.single.requestId]);
+      expect(stream.hasListener, isFalse);
+      unawaited(stream.close());
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('同步设定用校验错误修补，连续业务失败保留最终错误卡片', (tester) async {
+    final gateway = _InMemoryNovelGateway()
+      ..syncPreviews.addAll([
+        {
+          'ok': false,
+          'errors': ['第一次校验未通过'],
+        },
+        {
+          'ok': false,
+          'errors': ['第二次校验未通过'],
+        },
+        {
+          'ok': false,
+          'errors': ['第三次校验未通过'],
+        },
+      ]);
+    await _openJsonSheet(tester, gateway, sync: true);
+    await tester.tap(find.byKey(const Key('novel-sync-start-button')));
+    await tester.pumpAndSettle();
+    expect(gateway.requests, hasLength(3));
+    expect(gateway.requests[1].messages.last.content, contains('第一次校验未通过'));
+    expect(gateway.requests[2].messages.last.content, contains('第二次校验未通过'));
+    expect(find.text('第三次校验未通过'), findsOneWidget);
+    expect(
+      tester
+          .widget<FilledButton>(
+            find.byKey(const Key('novel-sync-apply-button')),
+          )
+          .onPressed,
+      isNull,
+    );
+  });
+
   group('Wave 2 hardening: filename sanitization & runes-safe truncation', () {
     test('sanitizeFileName strips illegal characters, controls, and falls back safely', () {
       expect(
@@ -1106,6 +1362,12 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.byKey(const Key('novel-streaming-draft-card')), findsNothing);
         expect(gw.chapterContents['chap-1'], contains('豹头环眼的壮汉'));
+        expect(
+          gw.requests
+              .singleWhere((r) => r.requestId.startsWith('novel-pov-'))
+              .maxTokens,
+          isNull,
+        );
 
         // 4. 防吃书校对面板（确定性快检 + AI 深度校对）
         await tester.tap(find.byKey(const Key('novel-tool-consistency')));
@@ -1115,6 +1377,12 @@ void main() {
         await tester.tap(find.byKey(const Key('novel-run-deep-check-button')));
         await tester.pumpAndSettle();
         expect(find.textContaining('张飞心理活动略显越界'), findsOneWidget);
+        expect(
+          gw.requests
+              .singleWhere((r) => r.requestId.startsWith('novel-check-'))
+              .maxTokens,
+          isNull,
+        );
         await tester.tap(find.byIcon(YggIcons.close));
         await tester.pumpAndSettle();
 
@@ -1169,6 +1437,12 @@ void main() {
         await tester.tap(find.byKey(const Key('adapt-generate-button')));
         await tester.pumpAndSettle();
         expect(gw.actions, contains('create_chapter:main:第 1 章 · 涿县初会'));
+        expect(
+          gw.requests
+              .singleWhere((r) => r.requestId.startsWith('novel-adapt-'))
+              .maxTokens,
+          isNull,
+        );
         expect(find.text('第 1 章 · 涿县初会'), findsOneWidget);
 
         // 8. 导出成书弹窗入口（平权故事线范围 & MD / EPUB / TXT 分段切换）
@@ -1198,6 +1472,12 @@ void main() {
         await tester.tap(find.byKey(const Key('novel-sync-start-button')));
         await tester.pumpAndSettle();
         expect(gw.syncLlmRequestCount, 1);
+        expect(
+          gw.requests
+              .singleWhere((r) => r.requestId.startsWith('novel-sync-'))
+              .maxTokens,
+          isNull,
+        );
         expect(gw.actions, contains('sync_prompt:chap-2'));
         expect(find.text('世界书校验 0 错'), findsOneWidget);
         expect(find.text('地点：望柳茶肆'), findsOneWidget);

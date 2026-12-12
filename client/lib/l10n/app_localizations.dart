@@ -778,6 +778,12 @@ abstract class AppLocalizations {
   /// **'叙事温度（Temperature）'**
   String get settingsTemperatureLabel;
 
+  /// No description provided for @settingsMaxTokensHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'留空由模型默认决定'**
+  String get settingsMaxTokensHint;
+
   /// No description provided for @settingsMaxTokensLabel.
   ///
   /// In zh, this message translates to:
@@ -5529,6 +5535,36 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'本章包含多个子场文件，此处仅支持只读浏览，请前往文件列表编辑各子场。'**
   String get novelMultiSceneReadonlyNotice;
+
+  /// No description provided for @novelSyncWarningsTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'同步提示（{count} 项）'**
+  String novelSyncWarningsTitle(int count);
+
+  /// No description provided for @novelSyncExtractFailedNotice.
+  ///
+  /// In zh, this message translates to:
+  /// **'模型返回的内容格式不完整，已重试仍无法整理同步提案，请稍后重试。'**
+  String get novelSyncExtractFailedNotice;
+
+  /// No description provided for @novelSyncTruncatedNotice.
+  ///
+  /// In zh, this message translates to:
+  /// **'模型输出达到长度上限被截断，未能完成同步提案整理，请在设置中留空或调大最大输出长度后重试。'**
+  String get novelSyncTruncatedNotice;
+
+  /// No description provided for @novelCheckDeepFailedNotice.
+  ///
+  /// In zh, this message translates to:
+  /// **'模型返回的校对结果格式异常，已重试仍无法解析，请稍后重试。'**
+  String get novelCheckDeepFailedNotice;
+
+  /// No description provided for @novelCheckDeepTruncatedNotice.
+  ///
+  /// In zh, this message translates to:
+  /// **'模型输出达到长度上限被截断，校对结果未返回完整，请在设置中留空或调大最大输出长度后重试。'**
+  String get novelCheckDeepTruncatedNotice;
 
   /// No description provided for @novelSaveStatusFailed.
   ///

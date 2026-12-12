@@ -38,17 +38,11 @@ class _NovelConsistencySheetState extends State<NovelConsistencySheet> {
   String? _deepSummary;
   List<NovelConsistencyIssueModel>? _deepIssues;
   String? _deepError;
-  String? _activeRequestId;
-  StreamSubscription<LlmStreamEvent>? _sub;
+  NovelJsonResponseStream? _responseStream;
 
   @override
   void dispose() {
-    final reqId = _activeRequestId;
-    _activeRequestId = null;
-    if (reqId != null) {
-      unawaited(widget.gateway.llmCancelStream(reqId).catchError((_) => false));
-    }
-    _sub?.cancel();
+    unawaited(_responseStream?.cancel());
     super.dispose();
   }
 
@@ -73,98 +67,103 @@ class _NovelConsistencySheetState extends State<NovelConsistencySheet> {
       widget.onOpenSettings();
       return;
     }
+    final l10n = AppLocalizations.of(context)!;
     setState(() {
       _runningDeep = true;
       _deepError = null;
     });
 
     final profile = _effectiveCheckerModel();
-    final responseMode =
-        widget.settings.bookkeeperResponseMode == 'json_schema'
+    final responseMode = widget.settings.bookkeeperResponseMode == 'json_schema'
         ? LlmResponseMode.jsonSchema
         : LlmResponseMode.promptJson;
 
-    final reqId = 'novel-check-${DateTime.now().microsecondsSinceEpoch}';
-    _activeRequestId = reqId;
-    final req = LlmStreamRequest(
-      requestId: reqId,
-      endpointUrl: profile.baseUrl.trim(),
-      apiKey: profile.apiKey.trim(),
-      model: profile.model.trim(),
-      messages: widget.report.deepCheckMessages,
-      temperature: 0.0,
-      maxTokens: profile.maxTokens ?? 1536,
-      reasoningEffort: profile.reasoningEffort,
-      responseMode: responseMode,
-      jsonSchemaName: 'novel_consistency_check',
-      jsonSchemaJson: widget.report.deepCheckSchemaJson,
-      extraHeaders: const <(String, String)>[],
-    );
-
-    final buf = StringBuffer();
-    final completer = Completer<void>();
-
-    _sub = widget.gateway.llmStreamChat(req).listen(
-      (LlmStreamEvent ev) {
-        if (ev.kind == LlmStreamEventKind.delta) {
-          buf.write(ev.delta);
-        } else if (ev.kind == LlmStreamEventKind.error) {
-          if (!completer.isCompleted) {
-            completer.completeError(ev.error ?? 'LLM Error');
-          }
-        } else if (ev.kind == LlmStreamEventKind.done ||
-            ev.kind == LlmStreamEventKind.cancelled) {
-          if (!completer.isCompleted) completer.complete();
-        }
-      },
-      onError: (Object err) {
-        if (!completer.isCompleted) completer.completeError(err);
-      },
-      onDone: () {
-        if (!completer.isCompleted) completer.complete();
-      },
-    );
-
+    final baseMessages = widget.report.deepCheckMessages;
+    var messages = baseMessages;
+    var sawTruncation = false;
+    const maxAttempts = 3;
     try {
-      await completer.future;
-      _activeRequestId = null;
-      if (!mounted) return;
-      final raw = _extractJsonObject(buf.toString());
-      final decoded = jsonDecode(raw) as Map<String, dynamic>;
-      final summary = (decoded['summary'] ?? '').toString().trim();
-      final issues = (decoded['issues'] as List<dynamic>? ?? const <dynamic>[])
-          .whereType<Map<dynamic, dynamic>>()
-          .map(
-            (m) => NovelConsistencyIssueModel.fromJson(
-              Map<String, dynamic>.from(m),
-              defaultSource: 'ai',
-            ),
-          )
-          .toList();
-      if (!mounted) return;
+      for (var attempt = 0; attempt < maxAttempts; attempt++) {
+        final stream = NovelJsonResponseStream(
+          widget.gateway,
+          LlmStreamRequest(
+            requestId:
+                'novel-check-${DateTime.now().microsecondsSinceEpoch}-$attempt',
+            endpointUrl: profile.baseUrl.trim(),
+            apiKey: profile.apiKey.trim(),
+            model: profile.model.trim(),
+            messages: messages,
+            temperature: 0.0,
+            maxTokens: profile.maxTokens,
+            reasoningEffort: profile.reasoningEffort,
+            responseMode: responseMode,
+            jsonSchemaName: 'novel_consistency_check',
+            jsonSchemaJson: widget.report.deepCheckSchemaJson,
+            extraHeaders: const <(String, String)>[],
+          ),
+        );
+        _responseStream = stream;
+        final response = await stream.read();
+        _responseStream = null;
+        if (!mounted) return;
+
+        sawTruncation |= response.truncated;
+        final extracted = response.truncated
+            ? null
+            : extractBalancedJsonObject(response.raw);
+        final decoded = extracted == null
+            ? null
+            : jsonDecode(extracted) as Map<String, dynamic>;
+        final summary = decoded?['summary'];
+        final issues = decoded?['issues'];
+        final validIssues =
+            issues is List &&
+            issues.every((item) => item is Map<String, dynamic>);
+        if ((summary is String && summary.trim().isNotEmpty) || validIssues) {
+          setState(() {
+            _deepSummary = summary is String ? summary.trim() : '';
+            _deepIssues = validIssues
+                ? issues
+                      .cast<Map<String, dynamic>>()
+                      .map(
+                        (item) => NovelConsistencyIssueModel.fromJson(
+                          item,
+                          defaultSource: 'ai',
+                        ),
+                      )
+                      .toList()
+                : const <NovelConsistencyIssueModel>[];
+          });
+          return;
+        }
+
+        if (attempt + 1 < maxAttempts) {
+          messages = buildNovelDeepCheckRepairPrompt(
+            baseMessages: baseMessages,
+            invalidOutput: response.raw,
+            errorDetail:
+                'Expected a JSON object with a summary or an issues list.',
+            truncated: response.truncated,
+          );
+        }
+      }
       setState(() {
-        _deepSummary = summary;
-        _deepIssues = issues;
-        _runningDeep = false;
+        _deepError = sawTruncation
+            ? l10n.novelCheckDeepTruncatedNotice
+            : l10n.novelCheckDeepFailedNotice;
       });
     } catch (err) {
-      _activeRequestId = null;
       if (!mounted) return;
       setState(() {
-        _deepError = err.toString();
-        _runningDeep = false;
+        _deepError = err is FormatException
+            ? l10n.novelCheckDeepFailedNotice
+            : err.toString();
       });
+    } finally {
+      await _responseStream?.cancel();
+      _responseStream = null;
+      if (mounted) setState(() => _runningDeep = false);
     }
-  }
-
-  String _extractJsonObject(String raw) {
-    final trimmed = raw.trim();
-    final first = trimmed.indexOf('{');
-    final last = trimmed.lastIndexOf('}');
-    if (first >= 0 && last > first) {
-      return trimmed.substring(first, last + 1);
-    }
-    return trimmed;
   }
 
   @override

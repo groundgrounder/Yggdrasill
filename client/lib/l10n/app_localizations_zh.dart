@@ -382,6 +382,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get settingsTemperatureLabel => '叙事温度（Temperature）';
 
   @override
+  String get settingsMaxTokensHint => '留空由模型默认决定';
+
+  @override
   String get settingsMaxTokensLabel => '最大输出长度（Max Tokens）';
 
   @override
@@ -2933,6 +2936,25 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String get novelMultiSceneReadonlyNotice =>
       '本章包含多个子场文件，此处仅支持只读浏览，请前往文件列表编辑各子场。';
+
+  @override
+  String novelSyncWarningsTitle(int count) {
+    return '同步提示（$count 项）';
+  }
+
+  @override
+  String get novelSyncExtractFailedNotice => '模型返回的内容格式不完整，已重试仍无法整理同步提案，请稍后重试。';
+
+  @override
+  String get novelSyncTruncatedNotice =>
+      '模型输出达到长度上限被截断，未能完成同步提案整理，请在设置中留空或调大最大输出长度后重试。';
+
+  @override
+  String get novelCheckDeepFailedNotice => '模型返回的校对结果格式异常，已重试仍无法解析，请稍后重试。';
+
+  @override
+  String get novelCheckDeepTruncatedNotice =>
+      '模型输出达到长度上限被截断，校对结果未返回完整，请在设置中留空或调大最大输出长度后重试。';
 
   @override
   String get novelSaveStatusFailed => '保存失败';

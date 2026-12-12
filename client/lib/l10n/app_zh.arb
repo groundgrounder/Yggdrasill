@@ -237,6 +237,7 @@
   "settingsResponseModePromptJson": "提示词要求 JSON（推荐）",
   "settingsResponseModeJsonSchema": "结构化输出 json_schema",
   "settingsTemperatureLabel": "叙事温度（Temperature）",
+  "settingsMaxTokensHint": "留空由模型默认决定",
   "settingsMaxTokensLabel": "最大输出长度（Max Tokens）",
   "settingsSectionReading": "阅读",
   "settingsThemeModeLabel": "色彩主题",
@@ -1690,6 +1691,16 @@
   "ideUnsavedConfirmBody": "当前有未保存的修改（{files}），关闭前是否先保存？",
   "ideUnsavedDiscardAction": "不保存",
   "novelMultiSceneReadonlyNotice": "本章包含多个子场文件，此处仅支持只读浏览，请前往文件列表编辑各子场。",
+  "novelSyncWarningsTitle": "同步提示（{count} 项）",
+  "@novelSyncWarningsTitle": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
+  "novelSyncExtractFailedNotice": "模型返回的内容格式不完整，已重试仍无法整理同步提案，请稍后重试。",
+  "novelSyncTruncatedNotice": "模型输出达到长度上限被截断，未能完成同步提案整理，请在设置中留空或调大最大输出长度后重试。",
+  "novelCheckDeepFailedNotice": "模型返回的校对结果格式异常，已重试仍无法解析，请稍后重试。",
+  "novelCheckDeepTruncatedNotice": "模型输出达到长度上限被截断，校对结果未返回完整，请在设置中留空或调大最大输出长度后重试。",
   "novelSaveStatusFailed": "保存失败",
   "novelSaveFailedSwitchBlocked": "当前章节保存失败，请先重试保存后再切换章节。",
   "playBusySwitchSaveBlocked": "本轮内容仍在生成，请等待完成或停止后再切换存档。"

@@ -1,6 +1,166 @@
+import 'dart:async';
 import 'dart:convert';
 
 import '../bridge/ygg_bridge.dart';
+
+String? extractBalancedJsonObject(String raw) {
+  final text = raw
+      .replaceAll(RegExp(r'<think>[\s\S]*?</think>', caseSensitive: false), '')
+      .trim()
+      .replaceFirstMapped(
+        RegExp(
+          r'^\x60\x60\x60(?:json)?\s*([\s\S]*?)\s*\x60\x60\x60$',
+          caseSensitive: false,
+        ),
+        (match) => match.group(1)!,
+      );
+  try {
+    return jsonDecode(text) is Map<String, dynamic> ? text : null;
+  } on FormatException {
+    // The model may have wrapped the object in prose or a Markdown block.
+  }
+  // Leave nested objects inside a truncated outer object unparsed.
+  var depth = 0;
+  var start = 0;
+  var quoted = false;
+  var escaped = false;
+  for (var i = 0; i < text.length; i++) {
+    final char = text.codeUnitAt(i);
+    if (quoted) {
+      if (escaped) {
+        escaped = false;
+      } else if (char == 0x5c) {
+        escaped = true;
+      } else if (char == 0x22) {
+        quoted = false;
+      }
+    } else if (char == 0x22 && depth > 0) {
+      quoted = true;
+    } else if (char == 0x7b) {
+      if (depth == 0) start = i;
+      depth++;
+    } else if (char == 0x7d && depth > 0) {
+      depth--;
+      if (depth == 0) {
+        final candidate = text.substring(start, i + 1);
+        try {
+          if (jsonDecode(candidate) is Map<String, dynamic>) return candidate;
+        } on FormatException {
+          // Continue with the next top-level object.
+        }
+      }
+    }
+  }
+  return null;
+}
+
+List<LlmMessage> buildNovelSyncRepairPrompt({
+  required List<LlmMessage> baseMessages,
+  required String invalidOutput,
+  required String errorDetail,
+  required bool truncated,
+}) => _buildNovelJsonRepairPrompt(
+  baseMessages,
+  invalidOutput,
+  errorDetail,
+  truncated,
+  '保留已符合规则的提案，按同步设定的 JSON Schema 修正。',
+);
+
+List<LlmMessage> buildNovelDeepCheckRepairPrompt({
+  required List<LlmMessage> baseMessages,
+  required String invalidOutput,
+  required String errorDetail,
+  required bool truncated,
+}) => _buildNovelJsonRepairPrompt(
+  baseMessages,
+  invalidOutput,
+  errorDetail,
+  truncated,
+  '保留已完成的校对结论，按深度校对的 JSON Schema 修正。',
+);
+
+List<LlmMessage> _buildNovelJsonRepairPrompt(
+  List<LlmMessage> baseMessages,
+  String invalidOutput,
+  String errorDetail,
+  bool truncated,
+  String instruction,
+) {
+  final excerpt = String.fromCharCodes(invalidOutput.runes.take(2000));
+  final detail = String.fromCharCodes(errorDetail.runes.take(1000));
+  final reason = truncated ? '上次输出达到长度上限。请缩短描述和列表。' : detail;
+  return [
+    ...baseMessages,
+    LlmMessage(
+      role: 'user',
+      content:
+          '请修正上一次输出。$reason\n\n上次输出节选：\n$excerpt\n\n'
+          '$instruction 只输出一个简明完整的 JSON 对象，不要输出解释或 Markdown 围栏。',
+    ),
+  ];
+}
+
+class NovelJsonResponseStream {
+  NovelJsonResponseStream(this._gateway, LlmStreamRequest request)
+    : requestId = request.requestId {
+    _subscription = _gateway
+        .llmStreamChat(request)
+        .listen(
+          (event) {
+            if (_completed.isCompleted) return;
+            if (event.finishReason == 'length') _truncated = true;
+            switch (event.kind) {
+              case LlmStreamEventKind.delta:
+                _buffer.write(event.delta);
+              case LlmStreamEventKind.error:
+                _completed.completeError(
+                  event.error ?? StateError('LLM Error'),
+                );
+              case LlmStreamEventKind.done:
+              case LlmStreamEventKind.cancelled:
+                _completed.complete();
+            }
+          },
+          onError: (Object error, StackTrace stack) {
+            if (!_completed.isCompleted) _completed.completeError(error, stack);
+          },
+          onDone: () {
+            if (!_completed.isCompleted) _completed.complete();
+          },
+        );
+  }
+
+  final YggEngineGateway _gateway;
+  final String requestId;
+  final _buffer = StringBuffer();
+  final _completed = Completer<void>();
+  late final StreamSubscription<LlmStreamEvent> _subscription;
+  bool _truncated = false;
+  Future<void>? _closing;
+
+  Future<({String raw, bool truncated})> read() async {
+    try {
+      await _completed.future;
+      return (raw: _buffer.toString(), truncated: _truncated);
+    } finally {
+      await cancel();
+    }
+  }
+
+  Future<void> cancel() => _closing ??= _close();
+
+  Future<void> _close() async {
+    if (!_completed.isCompleted) _completed.complete();
+    await Future.wait<void>([
+      _subscription.cancel().catchError((Object _) {}),
+      _gateway
+          .llmCancelStream(requestId)
+          .then<void>((_) {})
+          .catchError((Object _) {}),
+    ]);
+  }
+}
 
 class NovelAnchorModel {
   const NovelAnchorModel({
@@ -619,6 +779,7 @@ class NovelSyncProposalResultModel {
     required this.dryRun,
     required this.stage,
     required this.errors,
+    this.warnings = const <String>[],
     required this.newRoles,
     required this.newEntries,
     required this.dynamicEvents,
@@ -673,15 +834,17 @@ class NovelSyncProposalResultModel {
       errors: (map['errors'] as List<dynamic>? ?? const <dynamic>[])
           .map((e) => e.toString())
           .toList(),
+      warnings:
+          (map['warnings'] as List?)?.whereType<String>().toList() ??
+          const <String>[],
       newRoles: extractIds(applied['newRoles']),
       newEntries: extractIds(applied['newEntries']),
       dynamicEvents: extractIds(applied['dynamicEvents']),
       confirmEvents: extractIds(applied['confirmEvents']),
       writtenFiles: writtenRaw.keys.toList()..sort(),
-      deletedFiles:
-          (map['deletedFiles'] as List<dynamic>? ?? const <dynamic>[])
-              .map((e) => e.toString())
-              .toList(),
+      deletedFiles: (map['deletedFiles'] as List<dynamic>? ?? const <dynamic>[])
+          .map((e) => e.toString())
+          .toList(),
       checkErrorCount: (checkSummary['错误'] as num?)?.toInt() ?? 0,
     );
   }
@@ -690,6 +853,7 @@ class NovelSyncProposalResultModel {
   final bool dryRun;
   final String stage;
   final List<String> errors;
+  final List<String> warnings;
   final List<String> newRoles;
   final List<String> newEntries;
   final List<String> dynamicEvents;

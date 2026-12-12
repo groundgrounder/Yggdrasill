@@ -52,8 +52,7 @@ class _NovelSyncSheetState extends State<NovelSyncSheet> {
   String _proposalJson = '';
   NovelSyncProposalResultModel? _preview;
   String? _error;
-  String? _activeRequestId;
-  StreamSubscription<LlmStreamEvent>? _streamSub;
+  NovelJsonResponseStream? _responseStream;
 
   ModelProfile _effectiveModel() {
     final bk = widget.settings.bookkeeperModel;
@@ -82,27 +81,13 @@ class _NovelSyncSheetState extends State<NovelSyncSheet> {
 
   @override
   void dispose() {
-    final reqId = _activeRequestId;
-    _activeRequestId = null;
-    if (reqId != null) {
-      unawaited(widget.gateway.llmCancelStream(reqId));
-    }
-    _streamSub?.cancel();
+    unawaited(_responseStream?.cancel());
     super.dispose();
   }
 
-  String _extractJsonObject(String raw) {
-    final trimmed = raw.trim();
-    final first = trimmed.indexOf('{');
-    final last = trimmed.lastIndexOf('}');
-    if (first >= 0 && last > first) {
-      return trimmed.substring(first, last + 1);
-    }
-    return trimmed;
-  }
-
   Future<void> _extractAndPreview() async {
-    if (!_hasConfiguredModel) return;
+    if (!_hasConfiguredModel || _responseStream != null) return;
+    final l10n = AppLocalizations.of(context)!;
     setState(() {
       _phase = _SyncPhase.extracting;
       _error = null;
@@ -121,77 +106,97 @@ class _NovelSyncSheetState extends State<NovelSyncSheet> {
           widget.settings.bookkeeperResponseMode == 'json_schema'
           ? LlmResponseMode.jsonSchema
           : LlmResponseMode.promptJson;
-      final reqId = 'novel-sync-${DateTime.now().microsecondsSinceEpoch}';
-      _activeRequestId = reqId;
+      if (!mounted) return;
+      var messages = prompt.messages;
+      var sawTruncation = false;
+      var allBusinessFailures = true;
+      NovelSyncProposalResultModel? lastPreview;
+      const maxAttempts = 3;
+      for (var attempt = 0; attempt < maxAttempts; attempt++) {
+        setState(() => _phase = _SyncPhase.extracting);
+        final stream = NovelJsonResponseStream(
+          widget.gateway,
+          LlmStreamRequest(
+            requestId:
+                'novel-sync-${DateTime.now().microsecondsSinceEpoch}-$attempt',
+            endpointUrl: profile.baseUrl.trim(),
+            apiKey: profile.apiKey.trim(),
+            model: profile.model.trim(),
+            messages: messages,
+            temperature: 0.0,
+            maxTokens: profile.maxTokens,
+            reasoningEffort: profile.reasoningEffort,
+            responseMode: responseMode,
+            jsonSchemaName: 'novel_sync_proposal',
+            jsonSchemaJson: prompt.schemaJson,
+            extraHeaders: const <(String, String)>[],
+          ),
+        );
+        _responseStream = stream;
+        final response = await stream.read();
+        _responseStream = null;
+        if (!mounted) return;
 
-      final req = LlmStreamRequest(
-        requestId: reqId,
-        endpointUrl: profile.baseUrl.trim(),
-        apiKey: profile.apiKey.trim(),
-        model: profile.model.trim(),
-        messages: prompt.messages,
-        temperature: 0.0,
-        maxTokens: profile.maxTokens ?? 1536,
-        reasoningEffort: profile.reasoningEffort,
-        responseMode: responseMode,
-        jsonSchemaName: 'novel_sync_proposal',
-        jsonSchemaJson: prompt.schemaJson,
-        extraHeaders: const <(String, String)>[],
-      );
-
-      final buf = StringBuffer();
-      final completer = Completer<void>();
-      _streamSub = widget.gateway.llmStreamChat(req).listen(
-        (LlmStreamEvent ev) {
-          if (ev.kind == LlmStreamEventKind.delta) {
-            buf.write(ev.delta);
-          } else if (ev.kind == LlmStreamEventKind.error) {
-            if (!completer.isCompleted) {
-              completer.completeError(ev.error ?? 'LLM Error');
-            }
-          } else if (ev.kind == LlmStreamEventKind.done ||
-              ev.kind == LlmStreamEventKind.cancelled) {
-            if (!completer.isCompleted) completer.complete();
+        sawTruncation |= response.truncated;
+        final proposalJson = response.truncated
+            ? null
+            : extractBalancedJsonObject(response.raw);
+        var errorDetail = 'Expected a complete JSON object.';
+        if (proposalJson == null) {
+          allBusinessFailures = false;
+        } else {
+          setState(() => _phase = _SyncPhase.validating);
+          final dryRaw = await widget.gateway.novelApplySyncProposal(
+            appDataDir: widget.appDataDir,
+            worldId: widget.worldId,
+            chapterId: widget.chapter.id,
+            proposalJson: proposalJson,
+            dryRun: true,
+          );
+          if (!mounted) return;
+          final parsed = NovelSyncProposalResultModel.parse(dryRaw);
+          if (parsed.ok) {
+            setState(() {
+              _proposalJson = proposalJson;
+              _preview = parsed;
+              _phase = _SyncPhase.preview;
+            });
+            return;
           }
-        },
-        onError: (Object err) {
-          if (!completer.isCompleted) completer.completeError(err);
-        },
-        onDone: () {
-          if (!completer.isCompleted) completer.complete();
-        },
-      );
+          lastPreview = parsed;
+          errorDetail = parsed.errors.join('\n');
+        }
 
-      await completer.future;
-      _activeRequestId = null;
-      if (!mounted) return;
-
-      final proposalJson = _extractJsonObject(buf.toString());
+        if (attempt + 1 < maxAttempts) {
+          messages = buildNovelSyncRepairPrompt(
+            baseMessages: prompt.messages,
+            invalidOutput: response.raw,
+            errorDetail: errorDetail,
+            truncated: response.truncated,
+          );
+        }
+      }
       setState(() {
-        _proposalJson = proposalJson;
-        _phase = _SyncPhase.validating;
-      });
-
-      final dryRaw = await widget.gateway.novelApplySyncProposal(
-        appDataDir: widget.appDataDir,
-        worldId: widget.worldId,
-        chapterId: widget.chapter.id,
-        proposalJson: proposalJson,
-        dryRun: true,
-      );
-      final parsed = NovelSyncProposalResultModel.parse(dryRaw);
-      if (!mounted) return;
-      setState(() {
-        _preview = parsed;
         _phase = _SyncPhase.preview;
+        if (allBusinessFailures) {
+          _preview = lastPreview;
+        } else {
+          _error = sawTruncation
+              ? l10n.novelSyncTruncatedNotice
+              : l10n.novelSyncExtractFailedNotice;
+        }
       });
     } catch (err) {
-      _activeRequestId = null;
       if (!mounted) return;
       setState(() {
-        _error = err.toString();
+        _error = err is FormatException
+            ? l10n.novelSyncExtractFailedNotice
+            : err.toString();
         _phase = _SyncPhase.preview;
       });
+    } finally {
+      await _responseStream?.cancel();
+      _responseStream = null;
     }
   }
 
@@ -227,7 +232,9 @@ class _NovelSyncSheetState extends State<NovelSyncSheet> {
     } catch (err) {
       if (!mounted) return;
       setState(() {
-        _error = err.toString();
+        _error = err is FormatException
+            ? l10n.novelSyncExtractFailedNotice
+            : err.toString();
         _phase = _SyncPhase.preview;
       });
     }
@@ -402,9 +409,9 @@ class _NovelSyncSheetState extends State<NovelSyncSheet> {
             const SizedBox(height: YggSpacing.md),
             Text(
               statusLabel,
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                color: tokens.inkSecondary,
-              ),
+              style: Theme.of(
+                context,
+              ).textTheme.bodySmall?.copyWith(color: tokens.inkSecondary),
             ),
           ],
         ),
@@ -419,9 +426,9 @@ class _NovelSyncSheetState extends State<NovelSyncSheet> {
           children: <Widget>[
             Text(
               _error!,
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                color: tokens.semanticError,
-              ),
+              style: Theme.of(
+                context,
+              ).textTheme.bodySmall?.copyWith(color: tokens.semanticError),
             ),
             const SizedBox(height: 12),
             OutlinedButton(
@@ -494,106 +501,127 @@ class _NovelSyncSheetState extends State<NovelSyncSheet> {
       );
     }
 
-    if (preview.isEmptyProposal) {
-      return YggCard(
-        backgroundColor: tokens.surfaceSubtle,
-        child: Text(
-          l10n.novelSyncEmptyProposal,
-          style: Theme.of(context).textTheme.bodySmall?.copyWith(
-            color: tokens.inkSecondary,
-          ),
-        ),
-      );
-    }
-
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        Wrap(
-          spacing: 8,
-          runSpacing: 6,
-          children: <Widget>[
-            YggPill(
-              icon: YggIcons.success,
-              label: l10n.novelSyncCheckPassedBadge,
-              foreground: tokens.inkPrimary,
-              background: tokens.surfaceSubtle,
-            ),
-          ],
-        ),
-        const SizedBox(height: YggSpacing.md),
-        if (preview.newRoles.isNotEmpty)
-          _SyncGroupBlock(
-            title: l10n.novelSyncSectionRoles,
-            icon: YggIcons.character,
-            items: preview.newRoles,
-          ),
-        if (preview.newEntries.isNotEmpty)
-          _SyncGroupBlock(
-            title: l10n.novelSyncSectionEntries,
-            icon: YggIcons.location,
-            items: preview.newEntries,
-          ),
-        if (preview.dynamicEvents.isNotEmpty)
-          _SyncGroupBlock(
-            title: l10n.novelSyncSectionEvents,
-            icon: YggIcons.event,
-            items: preview.dynamicEvents,
-          ),
-        if (preview.confirmEvents.isNotEmpty)
-          _SyncGroupBlock(
-            title: l10n.novelSyncSectionConfirm,
-            icon: YggIcons.check,
-            items: preview.confirmEvents,
-          ),
-        if (preview.writtenFiles.isNotEmpty) ...<Widget>[
-          Text(
-            l10n.novelSyncSectionFiles(preview.writtenFiles.length),
-            style: Theme.of(context).textTheme.labelMedium?.copyWith(
-              color: tokens.inkSecondary,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-          const SizedBox(height: 6),
-          Container(
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: tokens.surface,
-              borderRadius: BorderRadius.circular(YggRadii.sm),
-              border: Border.all(color: tokens.borderSubtle),
-            ),
+        if (preview.warnings.isNotEmpty) ...<Widget>[
+          YggCard(
+            key: const Key('novel-sync-warnings-card'),
+            backgroundColor: tokens.surfaceSubtle,
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
-                for (final path in preview.writtenFiles)
+                Text(
+                  l10n.novelSyncWarningsTitle(preview.warnings.length),
+                  style: Theme.of(context).textTheme.titleSmall,
+                ),
+                for (final warning in preview.warnings)
                   Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 3),
-                    child: Row(
-                      children: <Widget>[
-                        Icon(
-                          YggIcons.filePlus,
-                          size: 13,
-                          color: tokens.semanticSuccess,
-                        ),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: Text(
-                            path,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: yggMonoTextStyle(
-                              base: Theme.of(context).textTheme.labelSmall,
-                              platform: Theme.of(context).platform,
-                              color: tokens.inkPrimary,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
+                    padding: const EdgeInsets.only(top: YggSpacing.sm),
+                    child: Text(warning),
                   ),
               ],
             ),
           ),
+          const SizedBox(height: YggSpacing.md),
+        ],
+        if (preview.isEmptyProposal)
+          YggCard(
+            backgroundColor: tokens.surfaceSubtle,
+            child: Text(
+              l10n.novelSyncEmptyProposal,
+              style: Theme.of(
+                context,
+              ).textTheme.bodySmall?.copyWith(color: tokens.inkSecondary),
+            ),
+          )
+        else ...<Widget>[
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: <Widget>[
+              YggPill(
+                icon: YggIcons.success,
+                label: l10n.novelSyncCheckPassedBadge,
+                foreground: tokens.inkPrimary,
+                background: tokens.surfaceSubtle,
+              ),
+            ],
+          ),
+          const SizedBox(height: YggSpacing.md),
+          if (preview.newRoles.isNotEmpty)
+            _SyncGroupBlock(
+              title: l10n.novelSyncSectionRoles,
+              icon: YggIcons.character,
+              items: preview.newRoles,
+            ),
+          if (preview.newEntries.isNotEmpty)
+            _SyncGroupBlock(
+              title: l10n.novelSyncSectionEntries,
+              icon: YggIcons.location,
+              items: preview.newEntries,
+            ),
+          if (preview.dynamicEvents.isNotEmpty)
+            _SyncGroupBlock(
+              title: l10n.novelSyncSectionEvents,
+              icon: YggIcons.event,
+              items: preview.dynamicEvents,
+            ),
+          if (preview.confirmEvents.isNotEmpty)
+            _SyncGroupBlock(
+              title: l10n.novelSyncSectionConfirm,
+              icon: YggIcons.check,
+              items: preview.confirmEvents,
+            ),
+          if (preview.writtenFiles.isNotEmpty) ...<Widget>[
+            Text(
+              l10n.novelSyncSectionFiles(preview.writtenFiles.length),
+              style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                color: tokens.inkSecondary,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: tokens.surface,
+                borderRadius: BorderRadius.circular(YggRadii.sm),
+                border: Border.all(color: tokens.borderSubtle),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  for (final path in preview.writtenFiles)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 3),
+                      child: Row(
+                        children: <Widget>[
+                          Icon(
+                            YggIcons.filePlus,
+                            size: 13,
+                            color: tokens.semanticSuccess,
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              path,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: yggMonoTextStyle(
+                                base: Theme.of(context).textTheme.labelSmall,
+                                platform: Theme.of(context).platform,
+                                color: tokens.inkPrimary,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
         ],
       ],
     );

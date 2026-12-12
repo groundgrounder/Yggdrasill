@@ -107,7 +107,7 @@ class _SettingsPageState extends State<SettingsPage> {
       text: (s.primaryModel.temperature ?? 0.8).toString(),
     );
     _maxTokensCtrl = TextEditingController(
-      text: (s.primaryModel.maxTokens ?? 2048).toString(),
+      text: s.primaryModel.maxTokens?.toString() ?? '',
     );
 
     _keeperUrlCtrl = TextEditingController(text: s.bookkeeperModel.baseUrl);
@@ -185,7 +185,7 @@ class _SettingsPageState extends State<SettingsPage> {
     _primaryKeyCtrl.text = incoming.primaryModel.apiKey;
     _primaryModelCtrl.text = incoming.primaryModel.model;
     _tempCtrl.text = (incoming.primaryModel.temperature ?? 0.8).toString();
-    _maxTokensCtrl.text = (incoming.primaryModel.maxTokens ?? 2048).toString();
+    _maxTokensCtrl.text = incoming.primaryModel.maxTokens?.toString() ?? '';
     _keeperUrlCtrl.text = incoming.bookkeeperModel.baseUrl;
     _keeperKeyCtrl.text = incoming.bookkeeperModel.apiKey;
     _keeperModelCtrl.text = incoming.bookkeeperModel.model;
@@ -379,7 +379,7 @@ class _SettingsPageState extends State<SettingsPage> {
 
   AppSettings _buildSettings() {
     final temp = double.tryParse(_tempCtrl.text.trim());
-    final maxTok = int.tryParse(_maxTokensCtrl.text.trim());
+    final maxTok = int.tryParse(_maxTokensCtrl.text.trim(), radix: 10);
     return AppSettings(
       themeMode: _themeModeValue,
       fontSize: _fontSize,
@@ -389,7 +389,7 @@ class _SettingsPageState extends State<SettingsPage> {
         apiKey: _primaryKeyCtrl.text.trim(),
         model: _primaryModelCtrl.text.trim(),
         temperature: temp,
-        maxTokens: maxTok,
+        maxTokens: maxTok != null && maxTok > 0 ? maxTok : null,
         reasoningEffort: _primaryReasoningEffort,
         availableModels: List<String>.unmodifiable(_primaryAvailableModels),
       ),
@@ -399,7 +399,7 @@ class _SettingsPageState extends State<SettingsPage> {
         apiKey: _keeperKeyCtrl.text.trim(),
         model: _keeperModelCtrl.text.trim(),
         temperature: 0.0,
-        maxTokens: 1536,
+        maxTokens: null,
         reasoningEffort: _keeperReasoningEffort,
         availableModels: List<String>.unmodifiable(_keeperAvailableModels),
       ),
@@ -1347,10 +1347,12 @@ class _SettingsPageState extends State<SettingsPage> {
                 const SizedBox(width: YggSpacing.md),
                 Expanded(
                   child: TextField(
+                    key: const Key('settings-primary-max-tokens'),
                     controller: _maxTokensCtrl,
                     keyboardType: TextInputType.number,
                     decoration: InputDecoration(
                       labelText: l10n.settingsMaxTokensLabel,
+                      hintText: l10n.settingsMaxTokensHint,
                       border: const OutlineInputBorder(),
                     ),
                   ),

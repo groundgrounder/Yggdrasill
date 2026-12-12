@@ -686,7 +686,7 @@ class _PlayPageState extends State<PlayPage> {
                     LlmMessage(role: 'user', content: attemptUserPrompt),
                   ],
                   temperature: 0.0,
-                  maxTokens: profile.maxTokens ?? 1536,
+                  maxTokens: profile.maxTokens,
                   reasoningEffort: profile.reasoningEffort,
                   responseMode: responseMode,
                   jsonSchemaName: 'ygg_bookkeeper',

@@ -555,6 +555,56 @@ void main() {
     );
   });
 
+  testWidgets('最大输出长度默认留空，仅保存正整数', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(850, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final initial = defaultAppSettings();
+    expect(initial.primaryModel.maxTokens, isNull);
+    expect(initial.bookkeeperModel.maxTokens, isNull);
+    final gateway = _PolishTestGateway();
+    AppSettings? saved;
+    await tester.pumpWidget(
+      YggdrasillApp(
+        gateway: gateway,
+        appDataDir: '/tmp/ygg-settings-output-limit',
+        initialSettings: initial,
+        homeOverride: SettingsPage(
+          gateway: gateway,
+          appDataDir: '/tmp/ygg-settings-output-limit',
+          initialSettings: initial,
+          onSettingsUpdated: (settings) => saved = settings,
+          themeMode: ThemeMode.light,
+          onToggleTheme: () {},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final advanced = find.byKey(const Key('settings-advanced-tile'));
+    await tester.ensureVisible(advanced);
+    await tester.tap(advanced);
+    await tester.pumpAndSettle();
+    final field = find.byKey(const Key('settings-primary-max-tokens'));
+    await tester.ensureVisible(field);
+    final widget = tester.widget<TextField>(field);
+    expect(widget.controller!.text, isEmpty);
+    expect(widget.decoration!.hintText, '留空由模型默认决定');
+    for (final (input, expected) in [
+      ('4096', 4096),
+      ('', null),
+      ('0', null),
+      ('abc', null),
+      ('-1', null),
+    ]) {
+      saved = null;
+      await tester.enterText(field, input);
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pumpAndSettle();
+      expect(saved, isNotNull, reason: input);
+      expect(saved?.primaryModel.maxTokens, expected, reason: input);
+      expect(saved?.bookkeeperModel.maxTokens, isNull);
+    }
+  });
+
   group('A4/R2: Inline LLM provider preset dropdown in SettingsPage', () {
     test('LlmProviderPresets resolves 6 built-in providers and trailing slashes', () {
       expect(LlmProviderPresets.builtIn.length, 6);

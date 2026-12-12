@@ -987,6 +987,7 @@ void main() {
 
       final request = gateway.requests.single;
       expect(request.responseMode, mode);
+      expect(request.maxTokens, isNull);
       expect(
         request.messages.first.content,
         attachesGuide ? '记账系统提示\n\n## 输出 JSON 格式' : '记账系统提示',
