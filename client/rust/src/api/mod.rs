@@ -819,6 +819,92 @@ pub fn agent_rollback_turn(
     agent::rollback_turn_snapshot(&app_data_dir, &target, &snapshot_id)
 }
 
+pub fn agent_extensions_overview(app_data_dir: String) -> Result<String, String> {
+    agent::extensions_overview_json(&app_data_dir)
+}
+
+pub fn agent_read_skill_file(
+    app_data_dir: String,
+    skill_id: String,
+    reference_path: Option<String>,
+    official_only: bool,
+) -> Result<String, String> {
+    agent::read_skill_file_json(
+        &app_data_dir,
+        &skill_id,
+        reference_path.as_deref(),
+        official_only,
+    )
+}
+
+pub fn agent_save_custom_skill_file(
+    app_data_dir: String,
+    skill_id: String,
+    rel_path: String,
+    content: String,
+) -> Result<String, String> {
+    agent::save_custom_skill_file(&app_data_dir, &skill_id, &rel_path, &content)
+}
+
+pub fn agent_delete_custom_skill(app_data_dir: String, skill_id: String) -> Result<(), String> {
+    agent::delete_custom_skill(&app_data_dir, &skill_id)
+}
+
+pub fn agent_delete_custom_skill_reference(
+    app_data_dir: String,
+    skill_id: String,
+    reference_path: String,
+) -> Result<(), String> {
+    agent::delete_custom_skill_reference(&app_data_dir, &skill_id, &reference_path)
+}
+
+pub fn agent_import_custom_skill(
+    app_data_dir: String,
+    source_path: Option<String>,
+    file_name: Option<String>,
+    bytes: Option<Vec<u8>>,
+    skill_id_override: Option<String>,
+    overwrite: bool,
+) -> Result<String, String> {
+    agent::import_custom_skill_json(
+        &app_data_dir,
+        source_path.as_deref(),
+        file_name.as_deref(),
+        bytes.as_deref(),
+        skill_id_override.as_deref(),
+        overwrite,
+    )
+}
+
+pub fn agent_save_builtin_override_file(
+    app_data_dir: String,
+    skill_id: String,
+    rel_path: String,
+    content: String,
+) -> Result<String, String> {
+    agent::save_builtin_override_file(&app_data_dir, &skill_id, &rel_path, &content)
+}
+
+pub fn agent_reset_builtin_override(app_data_dir: String, skill_id: String) -> Result<(), String> {
+    agent::reset_builtin_override(&app_data_dir, &skill_id)
+}
+
+pub fn agent_load_instructions(
+    app_data_dir: String,
+    target: Option<AgentProjectTarget>,
+) -> Result<String, String> {
+    agent::load_instructions_json(&app_data_dir, target.as_ref())
+}
+
+pub fn agent_save_instructions(
+    app_data_dir: String,
+    scope: String,
+    target: Option<AgentProjectTarget>,
+    content: String,
+) -> Result<String, String> {
+    agent::save_instructions(&app_data_dir, &scope, target.as_ref(), &content)
+}
+
 pub fn sync_load_config(app_data_dir: String) -> Result<String, String> {
     let config = crate::sync::config::load(&app_data_dir)?;
     serde_json::to_string(&config).map_err(|_| "sync_local_json_invalid".into())

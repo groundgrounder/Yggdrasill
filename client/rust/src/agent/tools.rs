@@ -9,7 +9,7 @@ use serde_json::{json, Map, Value};
 use tokio_util::sync::CancellationToken;
 use zip::{write::SimpleFileOptions, CompressionMethod, ZipWriter};
 
-use super::skills::{load_skill_doc, skills_catalog};
+use super::extensions::{effective_skills_catalog, load_effective_skill_doc};
 use super::snapshot::{Project, TurnSnapshot};
 use crate::engine;
 use crate::package::generate_default_cover_png;
@@ -20,7 +20,7 @@ pub(super) const MAX_TOOL_OUTPUT: usize = 48 * 1024;
 const MAX_PROJECT_TEXT: usize = 24 * 1024 * 1024;
 const MAX_SEARCH_MATCHES: usize = 200;
 const DIRECTORIES: &[&str] = &["世界书", "外观", "小说", "作者资料"];
-const TOP_LEVEL_FILES: &[&str] = &["卡面.yaml", "yggdrasill.yaml"];
+const TOP_LEVEL_FILES: &[&str] = &["卡面.yaml", "yggdrasill.yaml", "AGENTS.md"];
 
 type TextFiles = BTreeMap<String, String>;
 
@@ -64,7 +64,12 @@ const TOOLS: &[Tool] = &[
         ["query"],
         ["prefix", "regex", "limit"]
     ),
-    tool!("list_skills", "列出嵌入版本的全部 Skill。", [], []),
+    tool!(
+        "list_skills",
+        "列出当前可用的全部 Skill（含内置与自定义技能）。",
+        [],
+        []
+    ),
     tool!(
         "load_skill",
         "读取指定 Skill 的操作说明及参考清单。",
@@ -342,6 +347,8 @@ pub(super) fn bounded_output(value: Value, max_bytes: usize) -> Value {
 
 pub(super) struct TurnTools {
     pub(super) snapshot: TurnSnapshot,
+    app_data_dir: String,
+    allow_edit_builtin_skills: bool,
     play: Value,
     play_files: Option<TextFiles>,
     play_initial_disk: Option<TextFiles>,
@@ -349,9 +356,11 @@ pub(super) struct TurnTools {
 }
 
 impl TurnTools {
-    pub(super) fn new() -> Self {
+    pub(super) fn new(app_data_dir: String, allow_edit_builtin_skills: bool) -> Self {
         Self {
             snapshot: TurnSnapshot::new(),
+            app_data_dir,
+            allow_edit_builtin_skills,
             play: json!({"floors": [], "chatLines": []}),
             play_files: None,
             play_initial_disk: None,
@@ -378,11 +387,21 @@ impl TurnTools {
                 Ok(json!({"ok": true, "files": list_paths(project, args["prefix"].as_str())?}))
             }
             "search_files" => search(project, args, cancel),
-            "list_skills" => serde_json::to_value(skills_catalog()?).map_err(|e| e.to_string()),
+            "list_skills" => serde_json::to_value(effective_skills_catalog(
+                &self.app_data_dir,
+                self.allow_edit_builtin_skills,
+            )?)
+            .map_err(|e| e.to_string()),
             "load_skill" | "load_skill_reference" => {
                 let id = string_arg(args, "skill_id")?;
                 let reference = args["reference_path"].as_str();
-                serde_json::to_value(load_skill_doc(id, reference)?).map_err(|e| e.to_string())
+                serde_json::to_value(load_effective_skill_doc(
+                    &self.app_data_dir,
+                    self.allow_edit_builtin_skills,
+                    id,
+                    reference,
+                )?)
+                .map_err(|e| e.to_string())
             }
             "ygg_play_init_sandbox"
             | "ygg_play_init_card"
@@ -900,8 +919,8 @@ fn project_text_files(project: &Project, cancel: &CancellationToken) -> Result<T
         if cancel.is_cancelled() {
             return Err("轮次已取消".into());
         }
-        // 引擎仅消费世界书、卡面、外观配置与小说文稿；跳过作者资料及外观中的大体积非文本资产
-        if path.starts_with("作者资料/") {
+        // 引擎仅消费世界书、卡面、外观配置与小说文稿；跳过作者资料、作品指令 AGENTS.md 及外观中的大体积非文本资产
+        if path.starts_with("作者资料/") || path == "AGENTS.md" {
             continue;
         }
         let (_, file) = project.resolve(&path)?;

@@ -78,6 +78,8 @@ pub struct AppSettings {
     pub bookkeeper_response_mode: String,
     #[serde(default)]
     pub recent_local_projects: Vec<RecentLocalProject>,
+    #[serde(default)]
+    pub allow_edit_builtin_skills: bool,
 }
 
 impl Default for AppSettings {
@@ -107,6 +109,7 @@ impl Default for AppSettings {
             },
             bookkeeper_response_mode: "prompt_json".to_string(),
             recent_local_projects: Vec::new(),
+            allow_edit_builtin_skills: false,
         }
     }
 }

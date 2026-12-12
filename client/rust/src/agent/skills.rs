@@ -228,6 +228,46 @@ pub fn skills_catalog() -> Result<AgentSkillsCatalog, String> {
 }
 
 #[flutter_rust_bridge::frb(ignore)]
+pub(crate) fn builtin_catalog_ref() -> Result<&'static AgentSkillsCatalog, String> {
+    Ok(&assets()?.catalog)
+}
+
+#[flutter_rust_bridge::frb(ignore)]
+pub(crate) fn is_builtin_skill_id(skill_id: &str) -> bool {
+    assets()
+        .map(|a| a.references.contains_key(skill_id))
+        .unwrap_or(false)
+}
+
+#[flutter_rust_bridge::frb(ignore)]
+pub(crate) fn builtin_skill_references(skill_id: &str) -> Result<Vec<String>, String> {
+    Ok(assets()?
+        .references
+        .get(skill_id)
+        .ok_or("未知 Skill ID")?
+        .clone())
+}
+
+#[flutter_rust_bridge::frb(ignore)]
+pub(crate) fn builtin_skill_file_content(skill_id: &str, rel_path: &str) -> Result<String, String> {
+    let assets = assets()?;
+    if !assets.references.contains_key(skill_id) {
+        return Err("未知 Skill ID".into());
+    }
+    assets
+        .files
+        .get(&format!("skills/{skill_id}/{rel_path}"))
+        .cloned()
+        .ok_or_else(|| "Skill 文档缺失".into())
+}
+
+#[flutter_rust_bridge::frb(ignore)]
+pub(crate) fn builtin_skill_file_sha256(skill_id: &str, rel_path: &str) -> Result<String, String> {
+    let content = builtin_skill_file_content(skill_id, rel_path)?;
+    Ok(sha256_bytes_hex(content.as_bytes()))
+}
+
+#[flutter_rust_bridge::frb(ignore)]
 pub fn skills_catalog_json() -> Result<String, String> {
     serde_json::to_string(&assets()?.catalog).map_err(|e| e.to_string())
 }

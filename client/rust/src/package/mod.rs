@@ -360,6 +360,7 @@ pub fn import_world_zip_bytes(
             || rel.starts_with("小说/")
             || rel == "卡面.yaml"
             || rel == "yggdrasill.yaml"
+            || rel == "AGENTS.md"
         {
             if let Ok(text) = String::from_utf8(bytes.clone()) {
                 text_files.insert(rel.clone(), text);
