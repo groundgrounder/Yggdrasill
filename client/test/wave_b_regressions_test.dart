@@ -496,6 +496,7 @@ void main() {
         bookkeeperModel: defaultAppSettings().bookkeeperModel,
         bookkeeperResponseMode: 'prompt_json',
         recentLocalProjects: const <RecentLocalProject>[],
+        allowEditBuiltinSkills: false,
       );
 
       final session = WorldSessionBundle(

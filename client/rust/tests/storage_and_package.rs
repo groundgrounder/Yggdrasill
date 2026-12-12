@@ -1073,3 +1073,79 @@ fn roleplay_opening_plans_and_player_identity_switch() {
     let custom_header: Value = serde_json::from_str(custom_jsonl.lines().next().unwrap()).unwrap();
     assert_eq!(custom_header["user_name"].as_str(), Some("林渊"));
 }
+
+#[test]
+fn test_allow_edit_builtin_skills_legacy_settings_and_agents_md_package_isolation() {
+    let tmp = TempGuard(temp_test_dir("settings-agents-pkg"));
+    let app_dir = tmp.0.to_str().unwrap();
+
+    // 1. 缺省 allow_edit_builtin_skills 的旧版 settings.json 向后兼容为 false
+    let mut legacy_json = serde_json::to_value(storage::AppSettings::default()).unwrap();
+    legacy_json
+        .as_object_mut()
+        .unwrap()
+        .remove("allow_edit_builtin_skills");
+    fs::write(
+        tmp.0.join("settings.json"),
+        serde_json::to_string_pretty(&legacy_json).unwrap(),
+    )
+    .unwrap();
+
+    let loaded = storage::load_settings(app_dir).unwrap();
+    assert!(!loaded.allow_edit_builtin_skills);
+
+    let mut updated = loaded.clone();
+    updated.allow_edit_builtin_skills = true;
+    storage::save_settings(app_dir, &updated).unwrap();
+    let reloaded = storage::load_settings(app_dir).unwrap();
+    assert!(reloaded.allow_edit_builtin_skills);
+    let raw_saved: Value =
+        serde_json::from_str(&fs::read_to_string(tmp.0.join("settings.json")).unwrap()).unwrap();
+    assert_eq!(raw_saved["allow_edit_builtin_skills"], json!(true));
+
+    // 2. 作品级 AGENTS.md 不进入引擎文件子集或 .png 成品卡，但随 .zip 无损往返
+    let world = storage::create_sandbox_world(
+        app_dir,
+        "沧海记".to_string(),
+        "群岛古国".to_string(),
+        "陆沉".to_string(),
+        "潮声拍岸。".to_string(),
+    )
+    .unwrap();
+    let files_dir = tmp.0.join("worlds").join(&world.id).join("files");
+    let png_before = tmp.0.join("before.png");
+    let exp_before =
+        package::export_world_card_png(app_dir, &world.id, png_before.to_str().unwrap()).unwrap();
+
+    fs::write(files_dir.join("AGENTS.md"), "# 作品指令\n避免剧透。").unwrap();
+    let raw_files = storage::read_world_files_dir(&files_dir).unwrap();
+    assert!(raw_files.contains_key("AGENTS.md"));
+    let engine_files = storage::engine_files_subset(&raw_files);
+    assert!(!engine_files.contains_key("AGENTS.md"));
+
+    let png_after = tmp.0.join("after.png");
+    let exp_after =
+        package::export_world_card_png(app_dir, &world.id, png_after.to_str().unwrap()).unwrap();
+    assert_eq!(
+        exp_after.program_fingerprint.as_deref(),
+        Some(EXPECTED_PROGRAM_FINGERPRINT)
+    );
+    assert_eq!(exp_after.worldbook_hash, exp_before.worldbook_hash);
+
+    let zip_path = tmp.0.join("canghai.zip");
+    package::export_world_zip(app_dir, &world.id, zip_path.to_str().unwrap()).unwrap();
+    let tmp2 = TempGuard(temp_test_dir("settings-agents-pkg-reimport"));
+    let reimported =
+        package::import_world_zip_file(tmp2.0.to_str().unwrap(), zip_path.to_str().unwrap())
+            .unwrap();
+    assert_eq!(
+        fs::read_to_string(
+            tmp2.0
+                .join("worlds")
+                .join(&reimported.id)
+                .join("files/AGENTS.md")
+        )
+        .unwrap(),
+        "# 作品指令\n避免剧透。"
+    );
+}

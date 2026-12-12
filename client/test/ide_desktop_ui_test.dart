@@ -527,6 +527,7 @@ void main() {
             fileCount: 744,
           ),
         ],
+        allowEditBuiltinSkills: false,
       );
       await tester.pumpWidget(
         YggdrasillApp(

@@ -36,6 +36,7 @@ AppSettings _mobileTestSettings() => const AppSettings(
   ),
   bookkeeperResponseMode: 'prompt_json',
   recentLocalProjects: <RecentLocalProject>[],
+  allowEditBuiltinSkills: false,
 );
 
 class _MobileTopbarGateway

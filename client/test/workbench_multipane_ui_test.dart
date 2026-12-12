@@ -996,6 +996,7 @@ void main() {
             fileCount: 42,
           ),
         ],
+        allowEditBuiltinSkills: false,
       );
       const sampleWorld = WorldMeta(
         id: 'sanguo-bundled',

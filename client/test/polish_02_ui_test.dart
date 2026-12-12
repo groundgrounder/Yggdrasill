@@ -39,6 +39,7 @@ AppSettings defaultAppSettings() => const AppSettings(
   ),
   bookkeeperResponseMode: 'auto',
   recentLocalProjects: <RecentLocalProject>[],
+  allowEditBuiltinSkills: false,
 );
 
 class _Polish02Gateway with IdeGatewayStubMixin implements YggEngineGateway {
@@ -797,6 +798,7 @@ void main() {
             fileCount: 12,
           ),
         ],
+        allowEditBuiltinSkills: false,
       );
       const worlds = <WorldMeta>[
         WorldMeta(

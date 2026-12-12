@@ -298,6 +298,7 @@ AppSettings _configuredSettings() => const AppSettings(
   ),
   bookkeeperResponseMode: 'prompt_json',
   recentLocalProjects: <RecentLocalProject>[],
+  allowEditBuiltinSkills: false,
 );
 
 Widget _wrapApp(Widget home, {ThemeMode mode = ThemeMode.light}) {
@@ -564,6 +565,7 @@ void main() {
                 ),
                 bookkeeperResponseMode: 'prompt_json',
                 recentLocalProjects: <RecentLocalProject>[],
+                allowEditBuiltinSkills: false,
               ),
               onOpenSettings: () {},
             ),

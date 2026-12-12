@@ -56,6 +56,7 @@ AppSettings _settings({String theme = 'light'}) => AppSettings(
       fileCount: 27,
     ),
   ],
+  allowEditBuiltinSkills: false,
 );
 
 const _example = WorldMeta(

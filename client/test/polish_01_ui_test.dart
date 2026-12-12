@@ -251,6 +251,7 @@ AppSettings _configuredSettings({
     ),
     bookkeeperResponseMode: 'prompt_json',
     recentLocalProjects: recentLocalProjects,
+    allowEditBuiltinSkills: false,
   );
 }
 

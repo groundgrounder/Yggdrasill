@@ -12,10 +12,12 @@ use tokio::{
     task::JoinHandle,
 };
 use ygg_rust_core::{
+    api::agent as agent_api,
     storage::{self, AppSettings, RecentLocalProject, WorldMeta},
     sync::{
         self,
         config::{self, WebDavConfig},
+        crypto,
     },
     workspace,
 };
@@ -585,4 +587,257 @@ async fn desktop_conversion_leaves_original_and_recovers_interrupted_publish() {
     b.sync().await;
     assert_eq!(b.read(&world.id, "files/小说/章节.md"), before);
     assert_eq!(a.sync().await.uploaded, 0);
+}
+
+#[tokio::test]
+async fn agent_extensions_and_project_agents_md_sync_plaintext_encrypted_and_delete() {
+    let dav = MockDav::start().await;
+    let a = dav.device();
+    let b = dav.device();
+
+    // 1. 设备 A 开启允许编辑内置技能，并写入全局 AGENTS.md、自定义技能、内置覆盖与作品级 AGENTS.md
+    let mut settings = storage::load_settings(a.path()).unwrap();
+    assert!(!settings.allow_edit_builtin_skills);
+    settings.allow_edit_builtin_skills = true;
+    storage::save_settings(a.path(), &settings).unwrap();
+
+    agent_api::save_instructions(
+        a.path(),
+        "global",
+        None,
+        "# 全局规则\n叙事保持克制，禁用现代网络用语。\n",
+    )
+    .unwrap();
+    agent_api::save_custom_skill_file(
+        a.path(),
+        "my-rhythm",
+        "SKILL.md",
+        "---\nname: 节奏控制\ndescription: 保持短句紧凑。\n---\n\n# 节奏控制\n正文。\n",
+    )
+    .unwrap();
+    agent_api::save_custom_skill_file(
+        a.path(),
+        "my-rhythm",
+        "references/tips.md",
+        "# 技巧\n多用留白。\n",
+    )
+    .unwrap();
+    agent_api::save_builtin_override_file(
+        a.path(),
+        "ygg-novel",
+        "SKILL.md",
+        "# 定制小说写作规范\n注重古风白描。\n",
+    )
+    .unwrap();
+
+    // 同时写入非白名单文件，验证绝不上传到 WebDAV
+    fs::write(a.0.join("agent/.DS_Store"), b"junk").unwrap();
+    fs::write(a.0.join("agent/skills/my-rhythm/bin.png"), b"\x89PNG").unwrap();
+    let evil_dir = a.0.join("agent/skills/ygg-evil");
+    fs::create_dir_all(&evil_dir).unwrap();
+    fs::write(evil_dir.join("SKILL.md"), b"forbidden").unwrap();
+
+    let work = a.work().id;
+    a.write(
+        &work,
+        "files/AGENTS.md",
+        "# 作品指令\n本作品采用汉末编年叙事。\n".as_bytes(),
+    );
+
+    // 2. 明文模式双设备同步
+    a.sync().await;
+    let remote_agents = dav.get("agent/files/AGENTS.md");
+    assert_eq!(
+        String::from_utf8_lossy(&remote_agents),
+        "# 全局规则\n叙事保持克制，禁用现代网络用语。\n"
+    );
+    {
+        let files = dav.state.lock().unwrap().files.clone();
+        assert!(!files.keys().any(|k| k.contains(".DS_Store")));
+        assert!(!files.keys().any(|k| k.contains("bin.png")));
+        assert!(!files.keys().any(|k| k.contains("ygg-evil")));
+    }
+
+    b.sync().await;
+    let b_settings = storage::load_settings(b.path()).unwrap();
+    assert!(b_settings.allow_edit_builtin_skills);
+    assert_eq!(
+        fs::read_to_string(b.0.join("agent/AGENTS.md")).unwrap(),
+        "# 全局规则\n叙事保持克制，禁用现代网络用语。\n"
+    );
+    assert_eq!(
+        fs::read_to_string(b.0.join("agent/skills/my-rhythm/SKILL.md")).unwrap(),
+        "---\nname: 节奏控制\ndescription: 保持短句紧凑。\n---\n\n# 节奏控制\n正文。\n"
+    );
+    assert_eq!(
+        fs::read_to_string(b.0.join("agent/skills/my-rhythm/references/tips.md")).unwrap(),
+        "# 技巧\n多用留白。\n"
+    );
+    assert_eq!(
+        fs::read_to_string(b.0.join("agent/overrides/ygg-novel/SKILL.md")).unwrap(),
+        "# 定制小说写作规范\n注重古风白描。\n"
+    );
+    assert!(b
+        .0
+        .join("agent/overrides/ygg-novel/override-meta.json")
+        .is_file());
+    assert_eq!(
+        String::from_utf8(b.read(&work, "files/AGENTS.md")).unwrap(),
+        "# 作品指令\n本作品采用汉末编年叙事。\n"
+    );
+
+    // 3. 切换加密模式：云端 agent/files/** 改写为 ygg-enc-v1 密文，另一端透明解密
+    a.update_config(|cfg| cfg.encrypt_works = true);
+    a.sync().await;
+    let enc_agents = dav.get("agent/files/AGENTS.md");
+    let enc_skill = dav.get("agent/files/skills/my-rhythm/SKILL.md");
+    assert!(!String::from_utf8_lossy(&enc_agents).contains("叙事保持克制"));
+    assert!(!String::from_utf8_lossy(&enc_skill).contains("节奏控制"));
+    let enc_json: Value = serde_json::from_slice(&enc_agents).unwrap();
+    assert_eq!(enc_json["format"], "ygg-enc-v1");
+
+    // A 在加密模式下再做增量修改，B 解密拉取
+    agent_api::save_instructions(a.path(), "global", None, "# 全局规则 v2\n已加密同步。\n")
+        .unwrap();
+    a.sync().await;
+    b.sync().await;
+    assert_eq!(
+        fs::read_to_string(b.0.join("agent/AGENTS.md")).unwrap(),
+        "# 全局规则 v2\n已加密同步。\n"
+    );
+
+    // 切回明文模式，云端重写回明文
+    a.update_config(|cfg| cfg.encrypt_works = false);
+    a.sync().await;
+    assert_eq!(
+        String::from_utf8_lossy(&dav.get("agent/files/AGENTS.md")),
+        "# 全局规则 v2\n已加密同步。\n"
+    );
+
+    // 4. 删除传播与空父目录自动清理
+    agent_api::delete_custom_skill(a.path(), "my-rhythm").unwrap();
+    agent_api::reset_builtin_override(a.path(), "ygg-novel").unwrap();
+    a.sync().await;
+    b.sync().await;
+    assert!(!b.0.join("agent/skills/my-rhythm").exists());
+    assert!(!b.0.join("agent/overrides/ygg-novel").exists());
+}
+
+#[tokio::test]
+async fn agent_extensions_conflicts_and_legacy_settings_cloud_compat() {
+    let dav = MockDav::start().await;
+    let a = dav.device();
+    let b = dav.device();
+
+    // 1. 构造不含 allow_edit_builtin_skills 的旧版云端 settings.enc.json，验证向后兼容默认 false
+    let mut legacy_portable = serde_json::to_value(AppSettings::default()).unwrap();
+    let obj = legacy_portable.as_object_mut().unwrap();
+    obj.remove("recent_local_projects");
+    obj.remove("allow_edit_builtin_skills");
+    obj.insert("theme_mode".into(), json!("dark"));
+    let legacy_bytes = serde_json::to_vec(&legacy_portable).unwrap();
+    let plain_sha256 = {
+        use sha2::{Digest, Sha256};
+        let mut h = Sha256::new();
+        h.update(&legacy_bytes);
+        h.finalize()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<String>()
+    };
+    let envelope = crypto::encrypt("fixture-passphrase", crypto::SETTINGS, &legacy_bytes).unwrap();
+    let cloud_settings = json!({
+        "updated_at": "2026-12-13T04:00:00Z",
+        "plain_sha256": plain_sha256,
+        "envelope": envelope,
+    });
+    dav.state.lock().unwrap().files.insert(
+        "/dav/%E4%BA%91/settings.enc.json".into(),
+        serde_json::to_vec(&cloud_settings).unwrap(),
+    );
+    b.sync().await;
+    let pulled = storage::load_settings(b.path()).unwrap();
+    assert_eq!(pulled.theme_mode, "dark");
+    assert!(!pulled.allow_edit_builtin_skills);
+
+    // 2. 初始化共享基线（全局 AGENTS.md、自定义技能、作品级 AGENTS.md）
+    let work = a.work().id;
+    agent_api::save_instructions(a.path(), "global", None, "base global").unwrap();
+    agent_api::save_custom_skill_file(a.path(), "my-style", "SKILL.md", "# base skill").unwrap();
+    a.write(&work, "files/AGENTS.md", b"base project");
+    a.sync().await;
+    b.sync().await;
+
+    // 3. 并发冲突修改
+    agent_api::save_instructions(a.path(), "global", None, "local global").unwrap();
+    agent_api::save_custom_skill_file(a.path(), "my-style", "SKILL.md", "# local skill").unwrap();
+    a.write(&work, "files/AGENTS.md", b"local project");
+
+    agent_api::save_instructions(b.path(), "global", None, "cloud global").unwrap();
+    agent_api::save_custom_skill_file(b.path(), "my-style", "SKILL.md", "# cloud skill").unwrap();
+    b.write(&work, "files/AGENTS.md", b"cloud project");
+
+    b.sync().await;
+    let report = a.sync().await;
+    assert_eq!(report.summary, "conflicts_preserved");
+    assert_eq!(
+        report.conflicts.len(),
+        3,
+        "conflicts: {:?}",
+        report.conflicts
+    );
+
+    let global_conflict = report
+        .conflicts
+        .iter()
+        .find(|c| c.work_id.is_none() && c.path == "agent/AGENTS.md")
+        .expect("应报告 agent/AGENTS.md 冲突");
+    let global_copy = global_conflict.copy_path.as_deref().unwrap();
+    assert!(global_copy.starts_with("agent/AGENTS.conflict-"));
+    assert_eq!(
+        fs::read_to_string(a.0.join("agent/AGENTS.md")).unwrap(),
+        "local global"
+    );
+    assert_eq!(
+        fs::read_to_string(a.0.join(global_copy)).unwrap(),
+        "cloud global"
+    );
+
+    let skill_conflict = report
+        .conflicts
+        .iter()
+        .find(|c| c.work_id.is_none() && c.path == "agent/skills/my-style/SKILL.md")
+        .expect("应报告自定义技能 SKILL.md 冲突");
+    let skill_copy = skill_conflict.copy_path.as_deref().unwrap();
+    assert!(skill_copy.starts_with("agent/skills/my-style/SKILL.conflict-"));
+    assert_eq!(
+        fs::read_to_string(a.0.join("agent/skills/my-style/SKILL.md")).unwrap(),
+        "# local skill"
+    );
+    assert_eq!(
+        fs::read_to_string(a.0.join(skill_copy)).unwrap(),
+        "# cloud skill"
+    );
+
+    let project_conflict = report
+        .conflicts
+        .iter()
+        .find(|c| c.work_id.as_deref() == Some(work.as_str()) && c.path == "files/AGENTS.md")
+        .expect("应报告作品级 files/AGENTS.md 冲突");
+    let project_copy = project_conflict.copy_path.as_deref().unwrap();
+    assert!(project_copy.contains("AGENTS.conflict-"));
+    assert_eq!(a.read(&work, "files/AGENTS.md"), b"local project");
+    assert_eq!(a.read(&work, project_copy), b"cloud project");
+
+    // 冲突副本同步回另一台设备，双端零丢稿
+    b.sync().await;
+    assert_eq!(
+        fs::read_to_string(b.0.join(global_copy)).unwrap(),
+        "cloud global"
+    );
+    assert_eq!(
+        fs::read_to_string(b.0.join(skill_copy)).unwrap(),
+        "# cloud skill"
+    );
+    assert_eq!(b.read(&work, project_copy), b"cloud project");
 }

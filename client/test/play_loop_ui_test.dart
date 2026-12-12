@@ -915,6 +915,7 @@ Future<void> _sendTurnWithRetry(
     bookkeeperModel: defaults.bookkeeperModel,
     bookkeeperResponseMode: responseMode,
     recentLocalProjects: defaults.recentLocalProjects,
+    allowEditBuiltinSkills: false,
     primaryModel: const ModelProfile(
       baseUrl: 'http://127.0.0.1:9999/v1',
       apiKey: 'sk-test',
@@ -1345,6 +1346,7 @@ void main() {
         ),
         bookkeeperResponseMode: 'prompt_json',
         recentLocalProjects: <RecentLocalProject>[],
+        allowEditBuiltinSkills: false,
       );
       await tester.pumpWidget(
         YggdrasillApp(

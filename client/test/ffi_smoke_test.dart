@@ -603,4 +603,183 @@ void main() {
     },
     timeout: const Timeout(Duration(seconds: 120)),
   );
+
+  test(
+    'Dart → FRB → Rust Agent custom skills, builtin override Scheme A, and dual-layer AGENTS.md',
+    () async {
+      final tmpDir = await Directory.systemTemp.createTemp('ygg-ffi-agent-ext-');
+      addTearDown(() async {
+        if (tmpDir.existsSync()) await tmpDir.delete(recursive: true);
+      });
+      final appDir = '${tmpDir.path}/app';
+      final localDir = '${tmpDir.path}/local_work';
+      await Directory(appDir).create(recursive: true);
+
+      // 1. 默认设置关闭允许编辑内置技能，覆写被后端强拒
+      final initSettings = await gateway.storageLoadSettings(appDir);
+      expect(initSettings.allowEditBuiltinSkills, isFalse);
+      await expectLater(
+        () => gateway.agentSaveBuiltinOverrideFile(
+          appDataDir: appDir,
+          skillId: 'ygg-novel',
+          relPath: 'SKILL.md',
+          content: '# forbidden',
+        ),
+        throwsA(anything),
+      );
+
+      // 2. 自定义技能新建、读取、参考文件管理、文件导入与删除
+      await gateway.agentSaveCustomSkillFile(
+        appDataDir: appDir,
+        skillId: 'pace-helper',
+        relPath: 'SKILL.md',
+        content: '---\nname: 节奏助手\ndescription: 保持叙事张力。\n---\n\n# 节奏助手\n',
+      );
+      await gateway.agentSaveCustomSkillFile(
+        appDataDir: appDir,
+        skillId: 'pace-helper',
+        relPath: 'references/checklist.md',
+        content: '# 核对表\n短句收尾。\n',
+      );
+      final overview1 =
+          jsonDecode(await gateway.agentExtensionsOverview(appDataDir: appDir))
+              as Map<String, dynamic>;
+      expect(overview1['allow_edit_builtin_skills'], isFalse);
+      final customSkill = (overview1['skills'] as List)
+          .cast<Map<String, dynamic>>()
+          .firstWhere((s) => s['id'] == 'pace-helper');
+      expect(customSkill['source'], 'custom');
+      expect(customSkill['display_name'], '节奏助手');
+      expect(customSkill['references'], <String>['references/checklist.md']);
+
+      final readSkill =
+          jsonDecode(
+                await gateway.agentReadSkillFile(
+                  appDataDir: appDir,
+                  skillId: 'pace-helper',
+                  referencePath: 'references/checklist.md',
+                  officialOnly: false,
+                ),
+              )
+              as Map<String, dynamic>;
+      expect(readSkill['content'], contains('短句收尾'));
+
+      final importRes =
+          jsonDecode(
+                await gateway.agentImportCustomSkill(
+                  appDataDir: appDir,
+                  fileName: 'imported-voice.md',
+                  bytes: Uint8List.fromList(
+                    utf8.encode('---\nname: 口吻模板\n---\n\n# 口吻模板\n'),
+                  ),
+                  overwrite: false,
+                ),
+              )
+              as Map<String, dynamic>;
+      expect(importRes['skill_id'], 'imported-voice');
+
+      await gateway.agentDeleteCustomSkillReference(
+        appDataDir: appDir,
+        skillId: 'pace-helper',
+        referencePath: 'references/checklist.md',
+      );
+      await gateway.agentDeleteCustomSkill(
+        appDataDir: appDir,
+        skillId: 'imported-voice',
+      );
+
+      // 3. 开启允许编辑内置技能 → 覆写生效 → 查看官方版 → 恢复默认
+      final enabledSettings = AppSettings(
+        themeMode: initSettings.themeMode,
+        fontSize: initSettings.fontSize,
+        lineHeight: initSettings.lineHeight,
+        primaryModel: initSettings.primaryModel,
+        separateBookkeeper: initSettings.separateBookkeeper,
+        bookkeeperModel: initSettings.bookkeeperModel,
+        bookkeeperResponseMode: initSettings.bookkeeperResponseMode,
+        recentLocalProjects: initSettings.recentLocalProjects,
+        allowEditBuiltinSkills: true,
+      );
+      await gateway.storageSaveSettings(
+        appDataDir: appDir,
+        settings: enabledSettings,
+      );
+      await gateway.agentSaveBuiltinOverrideFile(
+        appDataDir: appDir,
+        skillId: 'ygg-novel',
+        relPath: 'SKILL.md',
+        content: '# 覆写小说技能\n自定义规则。\n',
+      );
+      final overriddenView =
+          jsonDecode(
+                await gateway.agentReadSkillFile(
+                  appDataDir: appDir,
+                  skillId: 'ygg-novel',
+                  officialOnly: false,
+                ),
+              )
+              as Map<String, dynamic>;
+      expect(overriddenView['overridden'], isTrue);
+      expect(overriddenView['override_active'], isTrue);
+      expect(overriddenView['content'], contains('自定义规则'));
+
+      final officialView =
+          jsonDecode(
+                await gateway.agentReadSkillFile(
+                  appDataDir: appDir,
+                  skillId: 'ygg-novel',
+                  officialOnly: true,
+                ),
+              )
+              as Map<String, dynamic>;
+      expect(officialView['is_official_view'], isTrue);
+      expect(officialView['content'], isNot(contains('自定义规则')));
+
+      await gateway.agentResetBuiltinOverride(
+        appDataDir: appDir,
+        skillId: 'ygg-novel',
+      );
+      final resetView =
+          jsonDecode(
+                await gateway.agentReadSkillFile(
+                  appDataDir: appDir,
+                  skillId: 'ygg-novel',
+                  officialOnly: false,
+                ),
+              )
+              as Map<String, dynamic>;
+      expect(resetView['overridden'], isFalse);
+
+      // 4. 双层 AGENTS.md（全局 + 本地项目根目录）往返
+      await gateway.workspaceInitLocalProject(
+        appDataDir: appDir,
+        rootPath: localDir,
+        title: '雾港纪事',
+      );
+      final target = AgentProjectTarget.localDirectory(rootPath: localDir);
+      await gateway.agentSaveInstructions(
+        appDataDir: appDir,
+        scope: 'global',
+        content: '# 全局指令\n保持古雅。\n',
+      );
+      await gateway.agentSaveInstructions(
+        appDataDir: appDir,
+        scope: 'project',
+        target: target,
+        content: '# 作品指令\n遵循雾港纪年。\n',
+      );
+      final loadedInstr =
+          jsonDecode(
+                await gateway.agentLoadInstructions(
+                  appDataDir: appDir,
+                  target: target,
+                ),
+              )
+              as Map<String, dynamic>;
+      expect(loadedInstr['global_content'], contains('保持古雅'));
+      expect(loadedInstr['project_content'], contains('遵循雾港纪年'));
+      expect(await File('$localDir/AGENTS.md').readAsString(), contains('遵循雾港纪年'));
+    },
+    timeout: const Timeout(Duration(seconds: 60)),
+  );
 }

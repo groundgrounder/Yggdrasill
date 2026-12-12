@@ -1,4 +1,7 @@
+import 'dart:typed_data';
+
 import 'package:yggdrasill_client/bridge/ygg_bridge.dart';
+import 'package:yggdrasill_client/models/agent_extensions_models.dart';
 
 /// 为非 IDE 测试替身提供的 IDE / 本地工作区方法默认空实现。
 mixin IdeGatewayStubMixin implements YggEngineGateway {
@@ -37,6 +40,82 @@ mixin IdeGatewayStubMixin implements YggEngineGateway {
     required AgentProjectTarget target,
     required String snapshotId,
   }) async => throw UnimplementedError();
+
+  @override
+  Future<String> agentExtensionsOverview({required String appDataDir}) async {
+    final catalog = await agentSkillsCatalog();
+    return AgentExtensionsOverview.fromBuiltinCatalog(catalog).toJson();
+  }
+
+  @override
+  Future<String> agentReadSkillFile({
+    required String appDataDir,
+    required String skillId,
+    String? referencePath,
+    bool officialOnly = false,
+  }) async =>
+      '{"skill_id":"$skillId","source":"builtin","path":"SKILL.md","reference_path":null,"content":"","references":[],"overridden":false,"override_active":false,"official_updated":false,"allow_edit_builtin_skills":false,"is_official_view":true,"base_tag":null}';
+
+  @override
+  Future<String> agentSaveCustomSkillFile({
+    required String appDataDir,
+    required String skillId,
+    required String relPath,
+    required String content,
+  }) async => '{"ok":true,"skill_id":"$skillId","path":"$relPath","references":[]}';
+
+  @override
+  Future<void> agentDeleteCustomSkill({
+    required String appDataDir,
+    required String skillId,
+  }) async {}
+
+  @override
+  Future<void> agentDeleteCustomSkillReference({
+    required String appDataDir,
+    required String skillId,
+    required String referencePath,
+  }) async {}
+
+  @override
+  Future<String> agentImportCustomSkill({
+    required String appDataDir,
+    String? sourcePath,
+    String? fileName,
+    Uint8List? bytes,
+    String? skillIdOverride,
+    bool overwrite = false,
+  }) async =>
+      '{"skill_id":"imported-skill","display_name":"imported-skill","summary":"","file_count":1,"references_count":0,"skipped_count":0,"skipped_files":[],"overwritten":false}';
+
+  @override
+  Future<String> agentSaveBuiltinOverrideFile({
+    required String appDataDir,
+    required String skillId,
+    required String relPath,
+    required String content,
+  }) async => '{"ok":true,"skill_id":"$skillId","path":"$relPath","base_tag":"v0.2.1"}';
+
+  @override
+  Future<void> agentResetBuiltinOverride({
+    required String appDataDir,
+    required String skillId,
+  }) async {}
+
+  @override
+  Future<String> agentLoadInstructions({
+    required String appDataDir,
+    AgentProjectTarget? target,
+  }) async =>
+      '{"global_content":"","global_bytes":0,"project_content":"","project_bytes":0,"max_prompt_bytes":16384}';
+
+  @override
+  Future<String> agentSaveInstructions({
+    required String appDataDir,
+    required String scope,
+    AgentProjectTarget? target,
+    required String content,
+  }) async => '{"ok":true,"scope":"$scope","bytes":0,"max_prompt_bytes":16384}';
 
   @override
   Future<String> ideInspectProject({

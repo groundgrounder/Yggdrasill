@@ -46,6 +46,7 @@ class _InMemoryNovelGateway with IdeGatewayStubMixin implements YggEngineGateway
             ),
             bookkeeperResponseMode: 'prompt_json',
             recentLocalProjects: <RecentLocalProject>[],
+            allowEditBuiltinSkills: false,
           );
 
   AppSettings _settings;
