@@ -44,7 +44,16 @@ nix profile add github:groundgrounder/Yggdrasill
 
 ### 命令行
 
-面向终端用户与外部 AI Agent，需 Node.js >= 20。安装 `ygg` 命令行工具后，可按需从官方技能仓 [`groundgrounder/yggdrasill-skills`](https://github.com/groundgrounder/yggdrasill-skills)（`v0.2.1`，15 项技能）安装 Agent Skills：
+面向终端用户与外部 AI Agent，需 Node.js >= 20。在 Antigravity, Claude Code, Codex, Cursor 等外部 AI Agent 中发送下面这句话，即可一次配齐 `ygg` 命令行工具与官方技能仓 [`groundgrounder/yggdrasill-skills`](https://github.com/groundgrounder/yggdrasill-skills)（15 项技能）：
+
+```text
+请阅读 https://github.com/groundgrounder/yggdrasill-skills 中的 INSTALL.md，为我安装 Yggdrasill 官方技能与 ygg 命令行工具。
+```
+
+按需选装时可在句尾补充场景（如「只安装写作和扮演技能」「只安装写作技能」「只安装世界构筑技能」「同时安装 SillyTavern 适配技能」），完整步骤与回退方式见 [`INSTALL.md`](https://github.com/groundgrounder/yggdrasill-skills/blob/main/INSTALL.md)。
+
+<details>
+<summary>手动命令行安装</summary>
 
 ```bash
 # 全局安装命令行工具
@@ -56,6 +65,8 @@ nix profile add github:groundgrounder/Yggdrasill#ygg
 # 为 AI Agent 安装全套官方技能
 npx skills add groundgrounder/yggdrasill-skills
 ```
+
+</details>
 
 常用入口如下：
 
