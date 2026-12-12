@@ -114,6 +114,33 @@ test('真实三国世界书：跳过重复、清除杂项、保留有效变化�
   assert.deepEqual(check.errors, []);
 });
 
+test('条目可回退库根并继续解析同轮父子，装备变化规范化后保留', async () => {
+  const result = await applyNovelSyncProposal(files, {
+    newEntries: [
+      {库名: '地点', id: '渡口茶棚', 上级: '青石渡口', 类型: '庄园', 概况: '渡人暂歇的草棚。'},
+      {库名: '地点', id: '青石渡口', 上级: '陌生郡县', 类型: '村落', 概况: '青石小径通往江边渡船。'},
+    ],
+    dynamicEvents: [{
+      id: '收整兵器',
+      事件概要: '吕布将手中兵器收置鞍侧。',
+      变化: [
+        {路径: '角色.吕布.装备.方天画戟', 操作: '设定', 值: '完好/鞍侧'},
+        {路径: '角色.吕布.装备.方天画戟', 操作: '移除', 值: null},
+      ],
+    }],
+  }, chapterOptions);
+  assert.equal(result.ok, true, JSON.stringify(result.errors));
+  assert.match(result.warnings.join('\n'), /已忽略不存在的上级「陌生郡县」/u);
+  assert.ok(result.writtenFiles['世界书/地点/青石渡口/青石渡口.txt']);
+  assert.ok(result.writtenFiles['世界书/地点/青石渡口/渡口茶棚.txt']);
+  const event = parse(result.writtenFiles['世界书/历史/事件/收整兵器/事件.txt']);
+  assert.deepEqual(event.核心参与者, ['吕布']);
+  assert.deepEqual(event.分支[0].变化, [
+    {路径: '角色.吕布.装备.方天画戟', 操作: '设定', 值: {状态: '完好', 位置: '鞍侧'}},
+    {路径: '角色.吕布.装备.方天画戟', 操作: '移除'},
+  ]);
+});
+
 test('所有重复项跳过也可标记章节，核心结构与红线失败一律无文件差异', async () => {
   const onlyDuplicates = await applyNovelSyncProposal(files, {newEntries: [{库名: '地点', id: '桃园'}]}, chapterOptions);
   assert.equal(onlyDuplicates.ok, true);

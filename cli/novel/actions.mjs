@@ -336,7 +336,10 @@ export async function runSyncApplyAction({projectDir, chapterPath, flags, cwd, s
 
   if (!result.ok) {
     if (flags.json) stderr.write(json(result));
-    else stderr.write(`章末记账回写被拒绝（${result.stage}）：\n${result.errors.map(e => `- ${e}`).join('\n')}\n`);
+    else {
+      stderr.write(`章末记账回写被拒绝（${result.stage}）：\n${result.errors.map(e => `- ${e}`).join('\n')}\n`);
+      for (const warning of result.warnings ?? []) stderr.write(`提示：${warning}\n`);
+    }
     return 1;
   }
 
