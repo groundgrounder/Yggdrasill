@@ -1886,7 +1886,7 @@ pub fn prepare_play_adaptation(
     let files_json =
         serde_json::to_string(&engine_files).map_err(|e| format!("序列化世界书失败：{e}"))?;
     let session_json =
-        serde_json::to_string(&save).map_err(|e| format!("序列化游玩存档失败：{e}"))?;
+        serde_json::to_string(&save).map_err(|e| format!("序列化扮演存档失败：{e}"))?;
     let options = json!({
         "fromFloor": from_floor,
         "toFloor": to_floor,
@@ -2086,7 +2086,7 @@ pub fn apply_sync_proposal(
     Ok(raw)
 }
 
-// ---------- 双向通道 2：从某章开局试戏 ----------
+// ---------- 双向通道 2：从章节开始扮演 ----------
 
 pub fn start_play_from_chapter(
     app_data_dir: &str,
@@ -2114,7 +2114,7 @@ pub fn start_play_from_chapter(
     let raw =
         engine::novel_build_play_seed_core(files_json, chapter_path.clone(), opts.to_string())?;
     let parsed: Value =
-        serde_json::from_str(&raw).map_err(|e| format!("解析试戏开局种子失败：{e}"))?;
+        serde_json::from_str(&raw).map_err(|e| format!("解析章节扮演开局种子失败：{e}"))?;
     if parsed.get("ok").and_then(Value::as_bool) != Some(true) {
         let errs = parsed
             .get("errors")
@@ -2127,7 +2127,7 @@ pub fn start_play_from_chapter(
             })
             .filter(|s| !s.is_empty())
             .unwrap_or_else(|| raw.clone());
-        return Err(format!("从章节开局试戏失败：{errs}"));
+        return Err(format!("从章节开始扮演失败：{errs}"));
     }
 
     let chapter_title = parsed
@@ -2139,13 +2139,18 @@ pub fn start_play_from_chapter(
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(ToString::to_string)
-        .unwrap_or_else(|| format!("游玩 · {chapter_title}"));
+        .unwrap_or_else(|| format!("扮演 · {chapter_title}"));
 
     fn normalize_play_opening_text(val: &mut Value) {
         if let Some(s) = val.as_str() {
+            if s.trim().is_empty() {
+                *val = Value::String("开始扮演".to_string());
+                return;
+            }
             let cleaned = s
                 .replace("试戏来源章节：", "来源章节：")
-                .replace("开局试戏", "开始游玩");
+                .replace("开局试戏", "开始扮演")
+                .replace("开始游玩", "开始扮演");
             if cleaned != s {
                 *val = Value::String(cleaned);
             }
@@ -2201,7 +2206,7 @@ pub fn start_play_from_chapter(
         "summary": parsed["summary"],
         "warnings": parsed["warnings"],
     });
-    serde_json::to_string(&response).map_err(|e| format!("序列化试戏开局结果失败：{e}"))
+    serde_json::to_string(&response).map_err(|e| format!("序列化扮演开局结果失败：{e}"))
 }
 
 // ---------- 成书导出（单源调用 core/novel-export.mjs） ----------

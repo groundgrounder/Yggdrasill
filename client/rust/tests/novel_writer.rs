@@ -847,7 +847,62 @@ fn test_novel_sync_prompt_dry_run_and_apply_roundtrip() {
     assert_eq!(check_val["errors"].as_array().unwrap().len(), 0);
 }
 
-/// ⑧ 从某章开局试戏：在 `saves/` 创建锚定该章时间/世界线/视角的新存档并激活。
+#[test]
+fn test_sanguo_sync_filters_existing_entries_and_invalid_event_changes() {
+    let tmp = TempGuard(temp_test_dir("sanguo-sync-hardening"));
+    let app_dir = tmp.0.to_string_lossy();
+    let world = init_sanguo_workspace(&app_dir);
+    let time = "中平001年04月03日";
+    let workspace = novel::create_chapter(
+        &app_dir,
+        &world.id,
+        "main".to_string(),
+        "桃园相议".to_string(),
+        json!({"anchor_time": time, "pov_group_id": "刘备"}).to_string(),
+        "刘备与张飞在桃园相议。".to_string(),
+        None,
+        None,
+        None,
+    )
+    .unwrap();
+    let workspace: Value = serde_json::from_str(&workspace).unwrap();
+    let chapter_id = workspace["active_chapter_id"].as_str().unwrap();
+    let directory = storage::world_dir(&app_dir, &world.id)
+        .unwrap()
+        .join("files");
+    let original = storage::read_world_files_dir(&directory).unwrap();
+    let peach = original
+        .iter()
+        .find(|(key, _)| key.ends_with("/桃园.txt"))
+        .unwrap();
+    let proposal = json!({
+        "newEntries": [{"库名": "地点", "id": "桃园", "名称": "其他"}],
+        "dynamicEvents": [{
+            "id": "桃园相议",
+            "事件概要": "刘备与张飞在桃园商议。",
+            "变化": [
+                {"路径": "角色.刘备.关系.张飞", "操作": "设定", "值": "知交"},
+                {"路径": "角色.刘备.关系.张飞", "操作": "设定", "值": "结义"}
+            ]
+        }]
+    });
+    let result =
+        novel::apply_sync_proposal(&app_dir, &world.id, chapter_id, proposal.to_string(), false)
+            .unwrap();
+    let result: Value = serde_json::from_str(&result).unwrap();
+    assert_eq!(result["ok"], true, "{result}");
+    let warnings = result["warnings"].to_string();
+    assert!(warnings.contains("桃园") && warnings.contains("角色.刘备.关系.张飞"));
+    let after = storage::read_world_files_dir(&directory).unwrap();
+    assert_eq!(after.get(peach.0), Some(peach.1));
+    assert!(after.keys().any(|key| key.ends_with("/桃园相议/事件.txt")));
+    let engine_files = storage::engine_files_subset(&after);
+    let check = engine::check_worldbook(serde_json::to_string(&engine_files).unwrap()).unwrap();
+    let check: Value = serde_json::from_str(&check).unwrap();
+    assert_eq!(check["errors"], json!([]));
+}
+
+/// ⑧ 从本章开始扮演：在 `saves/` 创建锚定该章时间/世界线/视角的新存档并激活。
 #[test]
 fn test_novel_start_play_from_chapter_creates_and_activates_save() {
     let tmp = TempGuard(temp_test_dir("start-play"));
@@ -858,7 +913,7 @@ fn test_novel_start_play_from_chapter_creates_and_activates_save() {
         &app_dir,
         &sanguo.id,
         "main".to_string(),
-        "第一章 · 榜前试戏".to_string(),
+        "第一章 · 榜前相见".to_string(),
         json!({
             "anchor_time": "中平001年04月02日",
             "pov_group_id": "刘备",
@@ -874,17 +929,22 @@ fn test_novel_start_play_from_chapter_creates_and_activates_save() {
     let ws: Value = serde_json::from_str(&ws_raw).unwrap();
     let chap_id = ws["active_chapter_id"].as_str().unwrap().to_string();
 
-    let res_raw = novel::start_play_from_chapter(
+    let custom_raw = novel::start_play_from_chapter(
         &app_dir,
         &sanguo.id,
         &chap_id,
-        Some("榜前试戏存档".to_string()),
+        Some("榜前相见存档".to_string()),
     )
-    .expect("从章节开局试戏失败");
+    .unwrap();
+    let custom: Value = serde_json::from_str(&custom_raw).unwrap();
+    assert_eq!(custom["save_name"], "榜前相见存档");
+
+    let res_raw = novel::start_play_from_chapter(&app_dir, &sanguo.id, &chap_id, None)
+        .expect("从章节开始扮演失败");
     let res: Value = serde_json::from_str(&res_raw).unwrap();
     assert_eq!(res["ok"], true);
     let new_save_id = res["save_id"].as_str().unwrap().to_string();
-    assert_eq!(res["save_name"], "榜前试戏存档");
+    assert_eq!(res["save_name"], "扮演 · 第一章 · 榜前相见");
     assert_eq!(res["seed"]["roleplay"], "刘备");
     assert_eq!(res["seed"]["time"], "中平001年04月02日");
 
@@ -902,10 +962,16 @@ fn test_novel_start_play_from_chapter_creates_and_activates_save() {
     let session_raw = storage::load_world_session_json(&app_dir, &sanguo.id).unwrap();
     let session: Value = serde_json::from_str(&session_raw).unwrap();
     assert_eq!(session["save"]["save_id"], new_save_id);
-    assert!(session["save"]["floors"][0]["narration"]
-        .as_str()
-        .unwrap()
-        .contains("榜前试戏"));
+    let narration = session["save"]["floors"][0]["narration"].as_str().unwrap();
+    assert!(narration.contains("来源章节：第一章 · 榜前相见"));
+    assert!(!session["save"]["chat_lines"].as_array().unwrap().is_empty());
+    for text in [
+        res["save_name"].to_string(),
+        narration.to_string(),
+        session["save"]["chat_lines"].to_string(),
+    ] {
+        assert!(!text.contains("试戏") && !text.contains("游玩"), "{text}");
+    }
 }
 
 /// ⑨ 章末记账遇非法提案（违禁字段/未声明取值）原子拒写，磁盘世界书与章节 `已记账: false` 保持原样。

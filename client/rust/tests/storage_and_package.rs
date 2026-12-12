@@ -85,6 +85,71 @@ async fn read_http_request_body(socket: &mut tokio::net::TcpStream) -> String {
 }
 
 #[test]
+fn test_default_output_limit_and_legacy_settings() {
+    let defaults = storage::AppSettings::default();
+    assert_eq!(defaults.primary_model.max_tokens, None);
+    assert_eq!(defaults.bookkeeper_model.max_tokens, None);
+
+    let mut legacy = serde_json::to_value(defaults).unwrap();
+    legacy["primary_model"]["max_tokens"] = json!(4096);
+    legacy["bookkeeper_model"]["max_tokens"] = json!(1536);
+    let restored: storage::AppSettings = serde_json::from_value(legacy).unwrap();
+    assert_eq!(restored.primary_model.max_tokens, Some(4096));
+    assert_eq!(restored.bookkeeper_model.max_tokens, Some(1536));
+}
+
+#[tokio::test]
+async fn test_unset_output_limit_is_omitted_from_chat_request() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move {
+        for limit in [None, Some(4096)] {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let body = read_http_request_body(&mut socket).await;
+            let body: Value = serde_json::from_str(&body).unwrap();
+            assert_eq!(
+                body.get("max_tokens"),
+                limit.map(|value| json!(value)).as_ref()
+            );
+            socket
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\ndata: [DONE]\n\n")
+                .await
+                .unwrap();
+        }
+    });
+    for (attempt, max_tokens) in [None, Some(4096)].into_iter().enumerate() {
+        let mut done = false;
+        stream_chat_completion(
+            LlmStreamRequest {
+                request_id: format!("output-limit-{attempt}"),
+                endpoint_url: format!("http://{addr}/v1"),
+                api_key: String::new(),
+                model: "test-model".to_string(),
+                messages: vec![LlmMessage {
+                    role: "user".to_string(),
+                    content: "hello".to_string(),
+                }],
+                temperature: None,
+                max_tokens,
+                reasoning_effort: None,
+                response_mode: LlmResponseMode::Text,
+                json_schema_name: None,
+                json_schema_json: None,
+                extra_headers: vec![],
+            },
+            |event| {
+                done |= event.kind == LlmStreamEventKind::Done;
+                Ok(())
+            },
+        )
+        .await
+        .unwrap();
+        assert!(done);
+    }
+    server.await.unwrap();
+}
+
+#[test]
 fn test_bundled_sanguo_init_and_world_graph() {
     let tmp = TempGuard(temp_test_dir("sanguo"));
     let app_dir = tmp.0.to_string_lossy().to_string();
