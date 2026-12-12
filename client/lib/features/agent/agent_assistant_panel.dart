@@ -610,7 +610,12 @@ class _AgentAssistantPanelState extends State<AgentAssistantPanel> {
   Future<void> _openSkillsSheet() async {
     await showDialog<void>(
       context: context,
-      builder: (_) => AgentSkillsSheet(gateway: widget.gateway),
+      builder: (_) => AgentSkillsSheet(
+        gateway: widget.gateway,
+        appDataDir: widget.appDataDir,
+        target: widget.target,
+        onWorkspaceMutated: widget.onWorkspaceMutated,
+      ),
     );
   }
 
@@ -1372,7 +1377,12 @@ class _AgentMobileAssistantPageState extends State<AgentMobileAssistantPage> {
             tooltip: l10n.agentSkillsBtn,
             onPressed: () => showDialog<void>(
               context: context,
-              builder: (_) => AgentSkillsSheet(gateway: widget.gateway),
+              builder: (_) => AgentSkillsSheet(
+                gateway: widget.gateway,
+                appDataDir: widget.appDataDir,
+                target: target,
+                onWorkspaceMutated: widget.onWorkspaceMutated,
+              ),
             ),
             icon: const Icon(YggIcons.skills, size: 18),
           ),

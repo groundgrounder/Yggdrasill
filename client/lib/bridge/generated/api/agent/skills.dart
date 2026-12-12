@@ -6,7 +6,7 @@
 import '../../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `assets`, `decode_assets`
+// These functions are ignored because they are not marked as `pub`: `assets`, `builtin_catalog_ref`, `builtin_skill_file_content`, `builtin_skill_file_sha256`, `builtin_skill_references`, `decode_assets`, `is_builtin_skill_id`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Bundle`, `CatalogCategory`, `CatalogSkill`, `Catalog`, `Lock`, `LockedFile`, `SkillAssets`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`
 // These functions are ignored (category: IgnoreBecauseExplicitAttribute): `load_skill_doc`, `skills_catalog_json`, `skills_catalog`

@@ -9,6 +9,7 @@ abstract final class YggIdeSchema {
   static const String dirNovel = '小说';
   static const String fileCardFace = '卡面.yaml';
   static const String fileConfig = 'yggdrasill.yaml';
+  static const String fileAgentsInstructions = 'AGENTS.md';
   static const String fileLibrariesDecl = '世界书/设定/条目库.yaml';
   static const String suffixEventFile = '/事件.txt';
   static const String defaultLibraryLocation = '地点';
@@ -43,7 +44,9 @@ abstract final class YggIdeSchema {
   static const String kindFace = 'face';
 
   static bool isTopConfigFile(String path) =>
-      path == fileCardFace || path == fileConfig;
+      path == fileCardFace ||
+      path == fileConfig ||
+      path == fileAgentsInstructions;
 
   static List<IdeSymbol> filterSymbolsByRefType(
     List<IdeSymbol> symbols,

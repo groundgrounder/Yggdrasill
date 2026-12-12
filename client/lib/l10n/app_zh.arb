@@ -1234,7 +1234,7 @@
   "wbToggleAgentPanel": "切换 AI 助手",
   "menuViewToggleAgent": "切换 AI 助手",
   "agentPanelTitle": "AI 助手",
-  "agentSkillsBtn": "内置技能",
+  "agentSkillsBtn": "技能",
   "agentHistoryBtn": "历史改动",
   "agentClearChatTooltip": "清空对话",
   "agentCollapseTooltip": "收起面板",
@@ -1352,7 +1352,7 @@
   },
   "agentHistorySheetTitle": "历史改动",
   "agentHistoryEmpty": "当前作品尚无 AI 助手文件改动记录。",
-  "agentSkillsSheetTitle": "内置技能",
+  "agentSkillsSheetTitle": "技能",
   "agentSkillsVersionBadge": "版本 {tag} · {count} 项技能",
   "@agentSkillsVersionBadge": {
     "placeholders": {
@@ -1703,5 +1703,82 @@
   "novelCheckDeepTruncatedNotice": "模型输出达到长度上限被截断，校对结果未返回完整，请在设置中留空或调大最大输出长度后重试。",
   "novelSaveStatusFailed": "保存失败",
   "novelSaveFailedSwitchBlocked": "当前章节保存失败，请先重试保存后再切换章节。",
-  "playBusySwitchSaveBlocked": "本轮内容仍在生成，请等待完成或停止后再切换存档。"
+  "playBusySwitchSaveBlocked": "本轮内容仍在生成，请等待完成或停止后再切换存档。",
+  "settingsAllowEditBuiltinSkills": "允许编辑内置技能",
+  "settingsAllowEditBuiltinSkillsDesc": "日常规则建议使用 AGENTS.md 或自定义技能。开启后可编辑内置技能，关闭时立即恢复默认内容。",
+  "agentExtTabSkills": "技能",
+  "agentExtTabInstructions": "指令",
+  "agentExtImportAction": "导入",
+  "agentExtNewSkillAction": "新建",
+  "agentExtImportFolderAction": "选择文件夹",
+  "agentExtImportFileAction": "选择文件",
+  "agentSkillCatCustomTitle": "自定义技能",
+  "agentSkillCatCustomDesc": "由创作者在应用内新建或导入的自定义技能。",
+  "agentExtCustomEmpty": "尚未添加自定义技能，可点击新建或导入。",
+  "agentExtOverriddenBadge": "已修改",
+  "agentExtOfficialUpdatedBadge": "官方已更新",
+  "agentExtReadonlyBadge": "只读",
+  "agentExtOfficialViewBadge": "官方版本",
+  "agentExtViewOfficialAction": "查看官方版本",
+  "agentExtBackToEditedAction": "返回已修改版本",
+  "agentExtResetDefaultAction": "恢复默认",
+  "agentExtResetConfirmTitle": "恢复默认内容",
+  "agentExtResetConfirmBody": "将移除该内置技能的本地修改，并恢复为官方默认内容。",
+  "agentExtDeleteSkillAction": "删除技能",
+  "agentExtDeleteSkillConfirmTitle": "删除自定义技能",
+  "agentExtDeleteSkillConfirmBody": "删除后将移除「{name}」及其全部参考文档，是否继续？",
+  "@agentExtDeleteSkillConfirmBody": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "agentExtAddRefAction": "新增参考",
+  "agentExtDeleteRefAction": "删除参考",
+  "agentExtRefPathLabel": "参考路径",
+  "agentExtRefPathHint": "例如：references/guide.md",
+  "agentExtNewSkillTitle": "新建自定义技能",
+  "agentExtSkillIdLabel": "技能 ID",
+  "agentExtSkillIdHint": "小写字母、数字或连字符，不以 ygg- 开头",
+  "agentExtSkillNameLabel": "显示名称",
+  "agentExtSkillSummaryLabel": "简短说明",
+  "agentExtOverwriteOption": "同名时覆盖已有技能",
+  "agentExtImportSummaryToast": "已导入「{skillId}」（共 {files} 份文件，跳过 {skipped} 项）",
+  "@agentExtImportSummaryToast": {
+    "placeholders": {
+      "skillId": {
+        "type": "String"
+      },
+      "files": {
+        "type": "int"
+      },
+      "skipped": {
+        "type": "int"
+      }
+    }
+  },
+  "agentExtSavedToast": "已保存",
+  "agentExtResetDoneToast": "已恢复默认内容",
+  "agentExtDeletedToast": "已删除",
+  "agentExtReadonlyNotice": "内置技能当前为只读，如需修改可在设置中开启「允许编辑内置技能」。",
+  "agentExtOfficialUpdatedNotice": "内置官方版本已更新，可查看官方版本或恢复默认。",
+  "agentExtScopeGlobalTab": "全局指令",
+  "agentExtScopeProjectTab": "作品指令",
+  "agentExtGlobalDesc": "对全部作品生效，作为 AI 助手的长期补充指令。",
+  "agentExtProjectDesc": "仅对当前作品生效，存在冲突时优先于全局指令。",
+  "agentExtInstructionsHint": "输入补充指令（Markdown 纯文本）…",
+  "agentExtInstructionsSizeMeta": "{used} KB（上限 {limit} KB）",
+  "@agentExtInstructionsSizeMeta": {
+    "placeholders": {
+      "used": {
+        "type": "String"
+      },
+      "limit": {
+        "type": "int"
+      }
+    }
+  },
+  "agentExtInstructionsTruncateWarn": "当前内容超过 16 KB 上限，对话时超出部分会被截断。",
+  "agentExtNoProjectNotice": "当前未打开作品，仅可编辑全局指令。"
 }

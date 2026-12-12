@@ -43,6 +43,7 @@ AppSettings defaultAppSettings() => const AppSettings(
   ),
   bookkeeperResponseMode: 'prompt_json',
   recentLocalProjects: <RecentLocalProject>[],
+  allowEditBuiltinSkills: false,
 );
 
 /// 向所有子树路由实时广播最新全局 `AppSettings`，避免推入子路由后仍持有过期设置快照。
@@ -231,6 +232,7 @@ class _YggdrasillAppState extends State<YggdrasillApp> {
       bookkeeperModel: _settings.bookkeeperModel,
       bookkeeperResponseMode: _settings.bookkeeperResponseMode,
       recentLocalProjects: _settings.recentLocalProjects,
+      allowEditBuiltinSkills: _settings.allowEditBuiltinSkills,
     );
     _settingsNotifier.value = nextSettings;
     setState(() {

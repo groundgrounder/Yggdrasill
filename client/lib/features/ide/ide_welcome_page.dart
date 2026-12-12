@@ -491,6 +491,7 @@ class _IdeWelcomePageState extends State<IdeWelcomePage> {
       bookkeeperModel: current.bookkeeperModel,
       bookkeeperResponseMode: current.bookkeeperResponseMode,
       recentLocalProjects: nextRecent,
+      allowEditBuiltinSkills: current.allowEditBuiltinSkills,
     );
     widget.onSettingsUpdated(nextSettings);
     await widget.gateway

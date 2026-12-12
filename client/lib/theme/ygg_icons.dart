@@ -130,4 +130,6 @@ abstract final class YggIcons {
   static const IconData filePlus = LucideIcons.filePlus;
   static const IconData filePen = LucideIcons.filePen;
   static const IconData fileMinus = LucideIcons.fileMinus;
+  static const IconData instructions = LucideIcons.scrollText;
+  static const IconData resetDefault = LucideIcons.rotateCcw;
 }

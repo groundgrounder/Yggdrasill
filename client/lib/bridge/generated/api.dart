@@ -899,6 +899,109 @@ Future<AgentRollbackResult> agentRollbackTurn({
   snapshotId: snapshotId,
 );
 
+Future<String> agentExtensionsOverview({required String appDataDir}) => RustLib
+    .instance
+    .api
+    .crateApiAgentExtensionsOverview(appDataDir: appDataDir);
+
+Future<String> agentReadSkillFile({
+  required String appDataDir,
+  required String skillId,
+  String? referencePath,
+  required bool officialOnly,
+}) => RustLib.instance.api.crateApiAgentReadSkillFile(
+  appDataDir: appDataDir,
+  skillId: skillId,
+  referencePath: referencePath,
+  officialOnly: officialOnly,
+);
+
+Future<String> agentSaveCustomSkillFile({
+  required String appDataDir,
+  required String skillId,
+  required String relPath,
+  required String content,
+}) => RustLib.instance.api.crateApiAgentSaveCustomSkillFile(
+  appDataDir: appDataDir,
+  skillId: skillId,
+  relPath: relPath,
+  content: content,
+);
+
+Future<void> agentDeleteCustomSkill({
+  required String appDataDir,
+  required String skillId,
+}) => RustLib.instance.api.crateApiAgentDeleteCustomSkill(
+  appDataDir: appDataDir,
+  skillId: skillId,
+);
+
+Future<void> agentDeleteCustomSkillReference({
+  required String appDataDir,
+  required String skillId,
+  required String referencePath,
+}) => RustLib.instance.api.crateApiAgentDeleteCustomSkillReference(
+  appDataDir: appDataDir,
+  skillId: skillId,
+  referencePath: referencePath,
+);
+
+Future<String> agentImportCustomSkill({
+  required String appDataDir,
+  String? sourcePath,
+  String? fileName,
+  Uint8List? bytes,
+  String? skillIdOverride,
+  required bool overwrite,
+}) => RustLib.instance.api.crateApiAgentImportCustomSkill(
+  appDataDir: appDataDir,
+  sourcePath: sourcePath,
+  fileName: fileName,
+  bytes: bytes,
+  skillIdOverride: skillIdOverride,
+  overwrite: overwrite,
+);
+
+Future<String> agentSaveBuiltinOverrideFile({
+  required String appDataDir,
+  required String skillId,
+  required String relPath,
+  required String content,
+}) => RustLib.instance.api.crateApiAgentSaveBuiltinOverrideFile(
+  appDataDir: appDataDir,
+  skillId: skillId,
+  relPath: relPath,
+  content: content,
+);
+
+Future<void> agentResetBuiltinOverride({
+  required String appDataDir,
+  required String skillId,
+}) => RustLib.instance.api.crateApiAgentResetBuiltinOverride(
+  appDataDir: appDataDir,
+  skillId: skillId,
+);
+
+Future<String> agentLoadInstructions({
+  required String appDataDir,
+  AgentProjectTarget? target,
+}) => RustLib.instance.api.crateApiAgentLoadInstructions(
+  appDataDir: appDataDir,
+  target: target,
+);
+
+Future<String> agentSaveInstructions({
+  required String appDataDir,
+  required String scope,
+  AgentProjectTarget? target,
+  required String content,
+}) => RustLib.instance.api.crateApiAgentSaveInstructions(
+  appDataDir: appDataDir,
+  scope: scope,
+  target: target,
+  content: content,
+);
+
 Future<String> syncLoadConfig({required String appDataDir}) =>
     RustLib.instance.api.crateApiSyncLoadConfig(appDataDir: appDataDir);
 

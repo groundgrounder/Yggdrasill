@@ -61,6 +61,7 @@ class _SettingsPageState extends State<SettingsPage> {
   late double _fontSize;
   late double _lineHeight;
   late bool _separateBookkeeper;
+  late bool _allowEditBuiltinSkills;
   late String _responseMode;
   String? _primaryReasoningEffort;
   String? _keeperReasoningEffort;
@@ -118,6 +119,7 @@ class _SettingsPageState extends State<SettingsPage> {
     _fontSize = s.fontSize.clamp(13.0, 22.0);
     _lineHeight = s.lineHeight.clamp(1.45, 2.1);
     _separateBookkeeper = s.separateBookkeeper;
+    _allowEditBuiltinSkills = s.allowEditBuiltinSkills;
     _responseMode = s.bookkeeperResponseMode;
     _primaryReasoningEffort = _normalizeEffort(s.primaryModel.reasoningEffort);
     _keeperReasoningEffort = _normalizeEffort(
@@ -164,6 +166,7 @@ class _SettingsPageState extends State<SettingsPage> {
       );
       if (!_dirtyPendingSave && !_saveInFlight) {
         _themeModeValue = globalSettings.themeMode;
+        _allowEditBuiltinSkills = globalSettings.allowEditBuiltinSkills;
       }
     }
     final incoming = WebDavScope.maybeOf(context)?.syncedSettings;
@@ -194,6 +197,7 @@ class _SettingsPageState extends State<SettingsPage> {
     _fontSize = incoming.fontSize.clamp(13.0, 22.0);
     _lineHeight = incoming.lineHeight.clamp(1.45, 2.1);
     _separateBookkeeper = incoming.separateBookkeeper;
+    _allowEditBuiltinSkills = incoming.allowEditBuiltinSkills;
     _responseMode = incoming.bookkeeperResponseMode;
     _primaryReasoningEffort = _normalizeEffort(
       incoming.primaryModel.reasoningEffort,
@@ -407,6 +411,7 @@ class _SettingsPageState extends State<SettingsPage> {
       recentLocalProjects: List<RecentLocalProject>.unmodifiable(
         _latestRecentLocalProjects,
       ),
+      allowEditBuiltinSkills: _allowEditBuiltinSkills,
     );
   }
 
@@ -1358,6 +1363,28 @@ class _SettingsPageState extends State<SettingsPage> {
                   ),
                 ),
               ],
+            ),
+            const SizedBox(height: YggSpacing.md),
+            const Divider(),
+            const SizedBox(height: YggSpacing.xs),
+            SwitchListTile.adaptive(
+              key: const Key('settings-allow-edit-builtin-skills-switch'),
+              contentPadding: EdgeInsets.zero,
+              value: _allowEditBuiltinSkills,
+              title: Text(
+                l10n.settingsAllowEditBuiltinSkills,
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              subtitle: Text(
+                l10n.settingsAllowEditBuiltinSkillsDesc,
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+              onChanged: (bool value) {
+                setState(() => _allowEditBuiltinSkills = value);
+                _saveSettingsImmediate();
+              },
             ),
           ],
         ),

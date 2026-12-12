@@ -15,6 +15,7 @@ class AppSettings {
   final ModelProfile bookkeeperModel;
   final String bookkeeperResponseMode;
   final List<RecentLocalProject> recentLocalProjects;
+  final bool allowEditBuiltinSkills;
 
   const AppSettings({
     required this.themeMode,
@@ -25,6 +26,7 @@ class AppSettings {
     required this.bookkeeperModel,
     required this.bookkeeperResponseMode,
     required this.recentLocalProjects,
+    required this.allowEditBuiltinSkills,
   });
 
   @override
@@ -36,7 +38,8 @@ class AppSettings {
       separateBookkeeper.hashCode ^
       bookkeeperModel.hashCode ^
       bookkeeperResponseMode.hashCode ^
-      recentLocalProjects.hashCode;
+      recentLocalProjects.hashCode ^
+      allowEditBuiltinSkills.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -50,7 +53,8 @@ class AppSettings {
           separateBookkeeper == other.separateBookkeeper &&
           bookkeeperModel == other.bookkeeperModel &&
           bookkeeperResponseMode == other.bookkeeperResponseMode &&
-          recentLocalProjects == other.recentLocalProjects;
+          recentLocalProjects == other.recentLocalProjects &&
+          allowEditBuiltinSkills == other.allowEditBuiltinSkills;
 }
 
 class ModelProfile {

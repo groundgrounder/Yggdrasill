@@ -203,6 +203,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   String? dco_decode_opt_String(dynamic raw);
 
   @protected
+  AgentProjectTarget? dco_decode_opt_box_autoadd_agent_project_target(
+    dynamic raw,
+  );
+
+  @protected
   AgentToolProtocol? dco_decode_opt_box_autoadd_agent_tool_protocol(
     dynamic raw,
   );
@@ -477,6 +482,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   String? sse_decode_opt_String(SseDeserializer deserializer);
+
+  @protected
+  AgentProjectTarget? sse_decode_opt_box_autoadd_agent_project_target(
+    SseDeserializer deserializer,
+  );
 
   @protected
   AgentToolProtocol? sse_decode_opt_box_autoadd_agent_tool_protocol(
@@ -825,6 +835,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_opt_String(String? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_agent_project_target(
+    AgentProjectTarget? self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_opt_box_autoadd_agent_tool_protocol(

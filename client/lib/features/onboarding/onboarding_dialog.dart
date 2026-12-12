@@ -216,6 +216,7 @@ class _OnboardingDialogState extends State<OnboardingDialog> {
       bookkeeperModel: _settings.bookkeeperModel,
       bookkeeperResponseMode: _settings.bookkeeperResponseMode,
       recentLocalProjects: _settings.recentLocalProjects,
+      allowEditBuiltinSkills: _settings.allowEditBuiltinSkills,
     );
   }
 

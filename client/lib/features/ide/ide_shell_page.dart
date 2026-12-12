@@ -706,7 +706,11 @@ class _IdeShellPageState extends State<IdeShellPage> {
       buf.highlightedLine = jumpToLine;
       buf.viewMode = IdeEditorViewMode.yaml;
     } else if (preferredViewMode != null) {
-      buf.viewMode = preferredViewMode;
+      final isMarkdown = path.toLowerCase().endsWith('.md');
+      buf.viewMode =
+          isMarkdown && preferredViewMode == IdeEditorViewMode.form
+          ? IdeEditorViewMode.yaml
+          : preferredViewMode;
     }
     setState(() {
       _activeToolDiff = null;
@@ -966,6 +970,7 @@ class _IdeShellPageState extends State<IdeShellPage> {
     for (final buf in _fileBuffers.values) {
       map[buf.path] = buf.controller.text;
     }
+    map.remove(YggIdeSchema.fileAgentsInstructions);
     return map;
   }
 
@@ -3227,9 +3232,12 @@ class _IdeShellPageState extends State<IdeShellPage> {
     YggThemeTokens tokens,
     _IdeFileBufferState buf,
   ) {
+    final isMarkdown = buf.path.toLowerCase().endsWith('.md');
     final modeSegment = YggSegmentedControl<IdeEditorViewMode>(
       compact: true,
-      value: buf.viewMode,
+      value: isMarkdown && buf.viewMode == IdeEditorViewMode.form
+          ? IdeEditorViewMode.yaml
+          : buf.viewMode,
       onChanged: (IdeEditorViewMode m) => _switchViewMode(buf, m),
       options: <YggSegmentedOption<IdeEditorViewMode>>[
         YggSegmentedOption<IdeEditorViewMode>(
@@ -3237,11 +3245,12 @@ class _IdeShellPageState extends State<IdeShellPage> {
           label: l10n.ideViewYaml,
           itemKey: const Key('ide-view-yaml-btn'),
         ),
-        YggSegmentedOption<IdeEditorViewMode>(
-          value: IdeEditorViewMode.form,
-          label: l10n.ideViewForm,
-          itemKey: const Key('ide-view-form-btn'),
-        ),
+        if (!isMarkdown)
+          YggSegmentedOption<IdeEditorViewMode>(
+            value: IdeEditorViewMode.form,
+            label: l10n.ideViewForm,
+            itemKey: const Key('ide-view-form-btn'),
+          ),
         YggSegmentedOption<IdeEditorViewMode>(
           value: IdeEditorViewMode.diff,
           label: l10n.ideViewDiff,

@@ -10,7 +10,7 @@ import 'agent/protocol.dart';
 import 'agent/snapshot.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `clean_value`, `clean`, `configured`, `display_chat_error`, `drain`, `execute`, `isolated`, `model_request`, `new`, `prepare_dialogue`, `request_key`, `run`, `system_prompt`
+// These functions are ignored because they are not marked as `pub`: `clean_value`, `clean`, `configured`, `display_chat_error`, `drain`, `execute`, `isolated`, `model_request`, `new`, `parse_prompt_json_object`, `prepare_dialogue`, `request_key`, `run`, `strip_markdown_json_fence`, `system_prompt`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Call`, `Dialogue`, `Secrets`, `TurnOutcome`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `fmt`, `fmt`
 // These functions are ignored (category: IgnoreBecauseExplicitAttribute): `cancel_run`, `run_turn`

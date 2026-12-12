@@ -2161,7 +2161,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get agentPanelTitle => 'AI 助手';
 
   @override
-  String get agentSkillsBtn => '内置技能';
+  String get agentSkillsBtn => '技能';
 
   @override
   String get agentHistoryBtn => '历史改动';
@@ -2307,7 +2307,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get agentHistoryEmpty => '当前作品尚无 AI 助手文件改动记录。';
 
   @override
-  String get agentSkillsSheetTitle => '内置技能';
+  String get agentSkillsSheetTitle => '技能';
 
   @override
   String agentSkillsVersionBadge(String tag, int count) {
@@ -2964,4 +2964,152 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get playBusySwitchSaveBlocked => '本轮内容仍在生成，请等待完成或停止后再切换存档。';
+
+  @override
+  String get settingsAllowEditBuiltinSkills => '允许编辑内置技能';
+
+  @override
+  String get settingsAllowEditBuiltinSkillsDesc =>
+      '日常规则建议使用 AGENTS.md 或自定义技能。开启后可编辑内置技能，关闭时立即恢复默认内容。';
+
+  @override
+  String get agentExtTabSkills => '技能';
+
+  @override
+  String get agentExtTabInstructions => '指令';
+
+  @override
+  String get agentExtImportAction => '导入';
+
+  @override
+  String get agentExtNewSkillAction => '新建';
+
+  @override
+  String get agentExtImportFolderAction => '选择文件夹';
+
+  @override
+  String get agentExtImportFileAction => '选择文件';
+
+  @override
+  String get agentSkillCatCustomTitle => '自定义技能';
+
+  @override
+  String get agentSkillCatCustomDesc => '由创作者在应用内新建或导入的自定义技能。';
+
+  @override
+  String get agentExtCustomEmpty => '尚未添加自定义技能，可点击新建或导入。';
+
+  @override
+  String get agentExtOverriddenBadge => '已修改';
+
+  @override
+  String get agentExtOfficialUpdatedBadge => '官方已更新';
+
+  @override
+  String get agentExtReadonlyBadge => '只读';
+
+  @override
+  String get agentExtOfficialViewBadge => '官方版本';
+
+  @override
+  String get agentExtViewOfficialAction => '查看官方版本';
+
+  @override
+  String get agentExtBackToEditedAction => '返回已修改版本';
+
+  @override
+  String get agentExtResetDefaultAction => '恢复默认';
+
+  @override
+  String get agentExtResetConfirmTitle => '恢复默认内容';
+
+  @override
+  String get agentExtResetConfirmBody => '将移除该内置技能的本地修改，并恢复为官方默认内容。';
+
+  @override
+  String get agentExtDeleteSkillAction => '删除技能';
+
+  @override
+  String get agentExtDeleteSkillConfirmTitle => '删除自定义技能';
+
+  @override
+  String agentExtDeleteSkillConfirmBody(String name) {
+    return '删除后将移除「$name」及其全部参考文档，是否继续？';
+  }
+
+  @override
+  String get agentExtAddRefAction => '新增参考';
+
+  @override
+  String get agentExtDeleteRefAction => '删除参考';
+
+  @override
+  String get agentExtRefPathLabel => '参考路径';
+
+  @override
+  String get agentExtRefPathHint => '例如：references/guide.md';
+
+  @override
+  String get agentExtNewSkillTitle => '新建自定义技能';
+
+  @override
+  String get agentExtSkillIdLabel => '技能 ID';
+
+  @override
+  String get agentExtSkillIdHint => '小写字母、数字或连字符，不以 ygg- 开头';
+
+  @override
+  String get agentExtSkillNameLabel => '显示名称';
+
+  @override
+  String get agentExtSkillSummaryLabel => '简短说明';
+
+  @override
+  String get agentExtOverwriteOption => '同名时覆盖已有技能';
+
+  @override
+  String agentExtImportSummaryToast(String skillId, int files, int skipped) {
+    return '已导入「$skillId」（共 $files 份文件，跳过 $skipped 项）';
+  }
+
+  @override
+  String get agentExtSavedToast => '已保存';
+
+  @override
+  String get agentExtResetDoneToast => '已恢复默认内容';
+
+  @override
+  String get agentExtDeletedToast => '已删除';
+
+  @override
+  String get agentExtReadonlyNotice => '内置技能当前为只读，如需修改可在设置中开启「允许编辑内置技能」。';
+
+  @override
+  String get agentExtOfficialUpdatedNotice => '内置官方版本已更新，可查看官方版本或恢复默认。';
+
+  @override
+  String get agentExtScopeGlobalTab => '全局指令';
+
+  @override
+  String get agentExtScopeProjectTab => '作品指令';
+
+  @override
+  String get agentExtGlobalDesc => '对全部作品生效，作为 AI 助手的长期补充指令。';
+
+  @override
+  String get agentExtProjectDesc => '仅对当前作品生效，存在冲突时优先于全局指令。';
+
+  @override
+  String get agentExtInstructionsHint => '输入补充指令（Markdown 纯文本）…';
+
+  @override
+  String agentExtInstructionsSizeMeta(String used, int limit) {
+    return '$used KB（上限 $limit KB）';
+  }
+
+  @override
+  String get agentExtInstructionsTruncateWarn => '当前内容超过 16 KB 上限，对话时超出部分会被截断。';
+
+  @override
+  String get agentExtNoProjectNotice => '当前未打开作品，仅可编辑全局指令。';
 }

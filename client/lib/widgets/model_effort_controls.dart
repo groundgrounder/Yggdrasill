@@ -46,6 +46,7 @@ AppSettings copySettingsWithPrimaryModel(
     bookkeeperModel: base.bookkeeperModel,
     bookkeeperResponseMode: base.bookkeeperResponseMode,
     recentLocalProjects: base.recentLocalProjects,
+    allowEditBuiltinSkills: base.allowEditBuiltinSkills,
   );
 }
 

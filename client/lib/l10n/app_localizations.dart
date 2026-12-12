@@ -4105,7 +4105,7 @@ abstract class AppLocalizations {
   /// No description provided for @agentSkillsBtn.
   ///
   /// In zh, this message translates to:
-  /// **'内置技能'**
+  /// **'技能'**
   String get agentSkillsBtn;
 
   /// No description provided for @agentHistoryBtn.
@@ -4351,7 +4351,7 @@ abstract class AppLocalizations {
   /// No description provided for @agentSkillsSheetTitle.
   ///
   /// In zh, this message translates to:
-  /// **'内置技能'**
+  /// **'技能'**
   String get agentSkillsSheetTitle;
 
   /// No description provided for @agentSkillsVersionBadge.
@@ -5583,6 +5583,288 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'本轮内容仍在生成，请等待完成或停止后再切换存档。'**
   String get playBusySwitchSaveBlocked;
+
+  /// No description provided for @settingsAllowEditBuiltinSkills.
+  ///
+  /// In zh, this message translates to:
+  /// **'允许编辑内置技能'**
+  String get settingsAllowEditBuiltinSkills;
+
+  /// No description provided for @settingsAllowEditBuiltinSkillsDesc.
+  ///
+  /// In zh, this message translates to:
+  /// **'日常规则建议使用 AGENTS.md 或自定义技能。开启后可编辑内置技能，关闭时立即恢复默认内容。'**
+  String get settingsAllowEditBuiltinSkillsDesc;
+
+  /// No description provided for @agentExtTabSkills.
+  ///
+  /// In zh, this message translates to:
+  /// **'技能'**
+  String get agentExtTabSkills;
+
+  /// No description provided for @agentExtTabInstructions.
+  ///
+  /// In zh, this message translates to:
+  /// **'指令'**
+  String get agentExtTabInstructions;
+
+  /// No description provided for @agentExtImportAction.
+  ///
+  /// In zh, this message translates to:
+  /// **'导入'**
+  String get agentExtImportAction;
+
+  /// No description provided for @agentExtNewSkillAction.
+  ///
+  /// In zh, this message translates to:
+  /// **'新建'**
+  String get agentExtNewSkillAction;
+
+  /// No description provided for @agentExtImportFolderAction.
+  ///
+  /// In zh, this message translates to:
+  /// **'选择文件夹'**
+  String get agentExtImportFolderAction;
+
+  /// No description provided for @agentExtImportFileAction.
+  ///
+  /// In zh, this message translates to:
+  /// **'选择文件'**
+  String get agentExtImportFileAction;
+
+  /// No description provided for @agentSkillCatCustomTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'自定义技能'**
+  String get agentSkillCatCustomTitle;
+
+  /// No description provided for @agentSkillCatCustomDesc.
+  ///
+  /// In zh, this message translates to:
+  /// **'由创作者在应用内新建或导入的自定义技能。'**
+  String get agentSkillCatCustomDesc;
+
+  /// No description provided for @agentExtCustomEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'尚未添加自定义技能，可点击新建或导入。'**
+  String get agentExtCustomEmpty;
+
+  /// No description provided for @agentExtOverriddenBadge.
+  ///
+  /// In zh, this message translates to:
+  /// **'已修改'**
+  String get agentExtOverriddenBadge;
+
+  /// No description provided for @agentExtOfficialUpdatedBadge.
+  ///
+  /// In zh, this message translates to:
+  /// **'官方已更新'**
+  String get agentExtOfficialUpdatedBadge;
+
+  /// No description provided for @agentExtReadonlyBadge.
+  ///
+  /// In zh, this message translates to:
+  /// **'只读'**
+  String get agentExtReadonlyBadge;
+
+  /// No description provided for @agentExtOfficialViewBadge.
+  ///
+  /// In zh, this message translates to:
+  /// **'官方版本'**
+  String get agentExtOfficialViewBadge;
+
+  /// No description provided for @agentExtViewOfficialAction.
+  ///
+  /// In zh, this message translates to:
+  /// **'查看官方版本'**
+  String get agentExtViewOfficialAction;
+
+  /// No description provided for @agentExtBackToEditedAction.
+  ///
+  /// In zh, this message translates to:
+  /// **'返回已修改版本'**
+  String get agentExtBackToEditedAction;
+
+  /// No description provided for @agentExtResetDefaultAction.
+  ///
+  /// In zh, this message translates to:
+  /// **'恢复默认'**
+  String get agentExtResetDefaultAction;
+
+  /// No description provided for @agentExtResetConfirmTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'恢复默认内容'**
+  String get agentExtResetConfirmTitle;
+
+  /// No description provided for @agentExtResetConfirmBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'将移除该内置技能的本地修改，并恢复为官方默认内容。'**
+  String get agentExtResetConfirmBody;
+
+  /// No description provided for @agentExtDeleteSkillAction.
+  ///
+  /// In zh, this message translates to:
+  /// **'删除技能'**
+  String get agentExtDeleteSkillAction;
+
+  /// No description provided for @agentExtDeleteSkillConfirmTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'删除自定义技能'**
+  String get agentExtDeleteSkillConfirmTitle;
+
+  /// No description provided for @agentExtDeleteSkillConfirmBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'删除后将移除「{name}」及其全部参考文档，是否继续？'**
+  String agentExtDeleteSkillConfirmBody(String name);
+
+  /// No description provided for @agentExtAddRefAction.
+  ///
+  /// In zh, this message translates to:
+  /// **'新增参考'**
+  String get agentExtAddRefAction;
+
+  /// No description provided for @agentExtDeleteRefAction.
+  ///
+  /// In zh, this message translates to:
+  /// **'删除参考'**
+  String get agentExtDeleteRefAction;
+
+  /// No description provided for @agentExtRefPathLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'参考路径'**
+  String get agentExtRefPathLabel;
+
+  /// No description provided for @agentExtRefPathHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'例如：references/guide.md'**
+  String get agentExtRefPathHint;
+
+  /// No description provided for @agentExtNewSkillTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'新建自定义技能'**
+  String get agentExtNewSkillTitle;
+
+  /// No description provided for @agentExtSkillIdLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'技能 ID'**
+  String get agentExtSkillIdLabel;
+
+  /// No description provided for @agentExtSkillIdHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'小写字母、数字或连字符，不以 ygg- 开头'**
+  String get agentExtSkillIdHint;
+
+  /// No description provided for @agentExtSkillNameLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'显示名称'**
+  String get agentExtSkillNameLabel;
+
+  /// No description provided for @agentExtSkillSummaryLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'简短说明'**
+  String get agentExtSkillSummaryLabel;
+
+  /// No description provided for @agentExtOverwriteOption.
+  ///
+  /// In zh, this message translates to:
+  /// **'同名时覆盖已有技能'**
+  String get agentExtOverwriteOption;
+
+  /// No description provided for @agentExtImportSummaryToast.
+  ///
+  /// In zh, this message translates to:
+  /// **'已导入「{skillId}」（共 {files} 份文件，跳过 {skipped} 项）'**
+  String agentExtImportSummaryToast(String skillId, int files, int skipped);
+
+  /// No description provided for @agentExtSavedToast.
+  ///
+  /// In zh, this message translates to:
+  /// **'已保存'**
+  String get agentExtSavedToast;
+
+  /// No description provided for @agentExtResetDoneToast.
+  ///
+  /// In zh, this message translates to:
+  /// **'已恢复默认内容'**
+  String get agentExtResetDoneToast;
+
+  /// No description provided for @agentExtDeletedToast.
+  ///
+  /// In zh, this message translates to:
+  /// **'已删除'**
+  String get agentExtDeletedToast;
+
+  /// No description provided for @agentExtReadonlyNotice.
+  ///
+  /// In zh, this message translates to:
+  /// **'内置技能当前为只读，如需修改可在设置中开启「允许编辑内置技能」。'**
+  String get agentExtReadonlyNotice;
+
+  /// No description provided for @agentExtOfficialUpdatedNotice.
+  ///
+  /// In zh, this message translates to:
+  /// **'内置官方版本已更新，可查看官方版本或恢复默认。'**
+  String get agentExtOfficialUpdatedNotice;
+
+  /// No description provided for @agentExtScopeGlobalTab.
+  ///
+  /// In zh, this message translates to:
+  /// **'全局指令'**
+  String get agentExtScopeGlobalTab;
+
+  /// No description provided for @agentExtScopeProjectTab.
+  ///
+  /// In zh, this message translates to:
+  /// **'作品指令'**
+  String get agentExtScopeProjectTab;
+
+  /// No description provided for @agentExtGlobalDesc.
+  ///
+  /// In zh, this message translates to:
+  /// **'对全部作品生效，作为 AI 助手的长期补充指令。'**
+  String get agentExtGlobalDesc;
+
+  /// No description provided for @agentExtProjectDesc.
+  ///
+  /// In zh, this message translates to:
+  /// **'仅对当前作品生效，存在冲突时优先于全局指令。'**
+  String get agentExtProjectDesc;
+
+  /// No description provided for @agentExtInstructionsHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'输入补充指令（Markdown 纯文本）…'**
+  String get agentExtInstructionsHint;
+
+  /// No description provided for @agentExtInstructionsSizeMeta.
+  ///
+  /// In zh, this message translates to:
+  /// **'{used} KB（上限 {limit} KB）'**
+  String agentExtInstructionsSizeMeta(String used, int limit);
+
+  /// No description provided for @agentExtInstructionsTruncateWarn.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前内容超过 16 KB 上限，对话时超出部分会被截断。'**
+  String get agentExtInstructionsTruncateWarn;
+
+  /// No description provided for @agentExtNoProjectNotice.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前未打开作品，仅可编辑全局指令。'**
+  String get agentExtNoProjectNotice;
 }
 
 class _AppLocalizationsDelegate

@@ -69,6 +69,66 @@ abstract class YggEngineGateway {
     required String snapshotId,
   });
 
+  Future<String> agentExtensionsOverview({required String appDataDir});
+
+  Future<String> agentReadSkillFile({
+    required String appDataDir,
+    required String skillId,
+    String? referencePath,
+    bool officialOnly = false,
+  });
+
+  Future<String> agentSaveCustomSkillFile({
+    required String appDataDir,
+    required String skillId,
+    required String relPath,
+    required String content,
+  });
+
+  Future<void> agentDeleteCustomSkill({
+    required String appDataDir,
+    required String skillId,
+  });
+
+  Future<void> agentDeleteCustomSkillReference({
+    required String appDataDir,
+    required String skillId,
+    required String referencePath,
+  });
+
+  Future<String> agentImportCustomSkill({
+    required String appDataDir,
+    String? sourcePath,
+    String? fileName,
+    Uint8List? bytes,
+    String? skillIdOverride,
+    bool overwrite = false,
+  });
+
+  Future<String> agentSaveBuiltinOverrideFile({
+    required String appDataDir,
+    required String skillId,
+    required String relPath,
+    required String content,
+  });
+
+  Future<void> agentResetBuiltinOverride({
+    required String appDataDir,
+    required String skillId,
+  });
+
+  Future<String> agentLoadInstructions({
+    required String appDataDir,
+    AgentProjectTarget? target,
+  });
+
+  Future<String> agentSaveInstructions({
+    required String appDataDir,
+    required String scope,
+    AgentProjectTarget? target,
+    required String content,
+  });
+
   Future<EngineInfo> getEngineInfo();
 
   Future<String> checkWorldbook(String filesJson);
@@ -684,6 +744,114 @@ class FrbYggEngineGateway implements YggEngineGateway, WebDavGateway {
     appDataDir: appDataDir,
     target: target,
     snapshotId: snapshotId,
+  );
+
+  @override
+  Future<String> agentExtensionsOverview({required String appDataDir}) =>
+      frb_api.agentExtensionsOverview(appDataDir: appDataDir);
+
+  @override
+  Future<String> agentReadSkillFile({
+    required String appDataDir,
+    required String skillId,
+    String? referencePath,
+    bool officialOnly = false,
+  }) => frb_api.agentReadSkillFile(
+    appDataDir: appDataDir,
+    skillId: skillId,
+    referencePath: referencePath,
+    officialOnly: officialOnly,
+  );
+
+  @override
+  Future<String> agentSaveCustomSkillFile({
+    required String appDataDir,
+    required String skillId,
+    required String relPath,
+    required String content,
+  }) => frb_api.agentSaveCustomSkillFile(
+    appDataDir: appDataDir,
+    skillId: skillId,
+    relPath: relPath,
+    content: content,
+  );
+
+  @override
+  Future<void> agentDeleteCustomSkill({
+    required String appDataDir,
+    required String skillId,
+  }) => frb_api.agentDeleteCustomSkill(
+    appDataDir: appDataDir,
+    skillId: skillId,
+  );
+
+  @override
+  Future<void> agentDeleteCustomSkillReference({
+    required String appDataDir,
+    required String skillId,
+    required String referencePath,
+  }) => frb_api.agentDeleteCustomSkillReference(
+    appDataDir: appDataDir,
+    skillId: skillId,
+    referencePath: referencePath,
+  );
+
+  @override
+  Future<String> agentImportCustomSkill({
+    required String appDataDir,
+    String? sourcePath,
+    String? fileName,
+    Uint8List? bytes,
+    String? skillIdOverride,
+    bool overwrite = false,
+  }) => frb_api.agentImportCustomSkill(
+    appDataDir: appDataDir,
+    sourcePath: sourcePath,
+    fileName: fileName,
+    bytes: bytes,
+    skillIdOverride: skillIdOverride,
+    overwrite: overwrite,
+  );
+
+  @override
+  Future<String> agentSaveBuiltinOverrideFile({
+    required String appDataDir,
+    required String skillId,
+    required String relPath,
+    required String content,
+  }) => frb_api.agentSaveBuiltinOverrideFile(
+    appDataDir: appDataDir,
+    skillId: skillId,
+    relPath: relPath,
+    content: content,
+  );
+
+  @override
+  Future<void> agentResetBuiltinOverride({
+    required String appDataDir,
+    required String skillId,
+  }) => frb_api.agentResetBuiltinOverride(
+    appDataDir: appDataDir,
+    skillId: skillId,
+  );
+
+  @override
+  Future<String> agentLoadInstructions({
+    required String appDataDir,
+    AgentProjectTarget? target,
+  }) => frb_api.agentLoadInstructions(appDataDir: appDataDir, target: target);
+
+  @override
+  Future<String> agentSaveInstructions({
+    required String appDataDir,
+    required String scope,
+    AgentProjectTarget? target,
+    required String content,
+  }) => frb_api.agentSaveInstructions(
+    appDataDir: appDataDir,
+    scope: scope,
+    target: target,
+    content: content,
   );
 
   @override
