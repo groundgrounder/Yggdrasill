@@ -1,6 +1,7 @@
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::time::Duration;
 
 use base64::engine::general_purpose::STANDARD as B64_STD;
@@ -37,6 +38,29 @@ fn temp_test_dir(label: &str) -> PathBuf {
     ));
     fs::create_dir_all(&dir).expect("创建临时测试目录失败");
     dir
+}
+
+fn assert_cli_worldbook_is_clean(worldbook: &Path) {
+    let client_dir = client_root();
+    let repo_root = client_dir.parent().expect("无法定位仓库根目录");
+    assert!(
+        repo_root.join("node_modules").is_dir(),
+        "真实 CLI 交叉断言需要先在仓库根目录执行 npm ci"
+    );
+    let output = Command::new("node")
+        .current_dir(repo_root)
+        .args(["cli/ygg.mjs", "check"])
+        .arg(worldbook)
+        .arg("--json")
+        .output()
+        .expect("启动真实 ygg check CLI 失败");
+    assert!(
+        output.status.success(),
+        "真实 ygg check 应退出 0：{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let result: Value = serde_json::from_slice(&output.stdout).expect("解析 ygg check JSON 失败");
+    assert_eq!(result["errors"], json!([]), "真实 ygg check 不应有错误");
 }
 
 struct TempGuard(PathBuf);
@@ -231,6 +255,11 @@ fn test_zip_world_roundtrip_with_novel_passthrough_and_zip_slip_blocking() {
         .join("files/小说/第一章-潮汐.md");
     let novel_text = fs::read_to_string(&imported_novel).expect("导入后应无损保留 小说/ 目录文件");
     assert!(novel_text.contains("灯塔在雾中亮起。"));
+    let imported_files = tmp2.0.join("worlds").join(&imported.id).join("files");
+    for root in ["角色", "历史", "设定"] {
+        assert!(imported_files.join("世界书").join(root).is_dir());
+    }
+    assert_cli_worldbook_is_clean(&imported_files.join("世界书"));
 
     // 安全拦截测试：构造包含 `../`、绝对路径、反斜杠与符号链接的恶意 ZIP
     for (label, evil_name) in [
@@ -301,6 +330,9 @@ fn sandbox_protagonist_creates_worldbook_role_or_anonymous_opening() {
         ] {
             assert!(role.join(file).is_file(), "{file}");
         }
+        for fixed_root in ["角色", "历史", "设定"] {
+            assert!(root.join("世界书").join(fixed_root).is_dir());
+        }
         let face = fs::read_to_string(root.join("卡面.yaml")).unwrap();
         assert!(face.contains("模式: 扮演") && face.contains("扮演角色组:"));
         let files = storage::read_world_files_dir(&root).unwrap();
@@ -309,6 +341,7 @@ fn sandbox_protagonist_creates_worldbook_role_or_anonymous_opening() {
         )
         .unwrap();
         assert_eq!(checked["summary"]["错误"].as_u64(), Some(0), "{checked}");
+        assert_cli_worldbook_is_clean(&root.join("世界书"));
         let session: Value =
             serde_json::from_str(&storage::load_world_session_json(app_dir, id).unwrap()).unwrap();
         assert_eq!(session["player_identity"]["mode"], "roleplay");
@@ -328,6 +361,11 @@ fn sandbox_protagonist_creates_worldbook_role_or_anonymous_opening() {
     assert_role_world(&imported.id);
 
     let anonymous = create("  ").unwrap();
+    let anonymous_root = tmp.0.join("worlds").join(&anonymous.id).join("files");
+    for fixed_root in ["角色", "历史", "设定"] {
+        assert!(anonymous_root.join("世界书").join(fixed_root).is_dir());
+    }
+    assert_cli_worldbook_is_clean(&anonymous_root.join("世界书"));
     let raw = storage::load_world_session_json(app_dir, &anonymous.id).unwrap();
     let session: Value = serde_json::from_str(&raw).unwrap();
     assert_eq!(
@@ -361,7 +399,6 @@ fn test_png_card_zero_wasm_export_and_reimport_source_a_and_b() {
         "气闸门缓缓开启，远处舷窗映出淡淡星尘。".to_string(),
     )
     .expect("创建热生长世界失败");
-
     let png_b_path = tmp.0.join("sandbox-export.png");
     let export_b = package::export_world_card_png(
         &app_dir,
@@ -522,6 +559,17 @@ async fn test_dual_model_play_turn_growth_review_and_rollback() {
         "潮水退去，灯塔的铜钟敲响第一下。".to_string(),
     )
     .expect("创建热生长世界失败");
+
+    let files_root = tmp.0.join("worlds").join(&world.id).join("files");
+    let sentinel_novel = files_root.join("小说/sentinel.md");
+    let sentinel_theme = files_root.join("外观/theme.css");
+    fs::create_dir_all(sentinel_novel.parent().unwrap()).unwrap();
+    fs::create_dir_all(sentinel_theme.parent().unwrap()).unwrap();
+    fs::write(&sentinel_novel, "sentinel novel\n").unwrap();
+    fs::write(&sentinel_theme, ":root { color: red; }\n").unwrap();
+    let sentinel_novel_bytes = fs::read(&sentinel_novel).unwrap();
+    let sentinel_theme_bytes = fs::read(&sentinel_theme).unwrap();
+    assert_cli_worldbook_is_clean(&files_root.join("世界书"));
 
     // 启动本地 mock 双模型 SSE 服务器：
     // 请求 1: 主力叙事模型（故意跨分片切开 3 字节汉字）
@@ -756,6 +804,22 @@ async fn test_dual_model_play_turn_growth_review_and_rollback() {
         .as_str()
         .unwrap()
         .to_string();
+    let role_item = inbox.iter().find(|i| i["id"] == role_item_id).unwrap();
+    let role_paths: Vec<PathBuf> = role_item["file_paths"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_str)
+        .map(|path| files_root.join(path))
+        .collect();
+    let location_item = inbox.iter().find(|i| i["id"] == loc_item_id).unwrap();
+    let location_paths: Vec<PathBuf> = location_item["file_paths"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_str)
+        .map(|path| files_root.join(path))
+        .collect();
 
     // 3a. 接受动态事件卡片
     let after_accept: Value = serde_json::from_str(
@@ -824,6 +888,12 @@ async fn test_dual_model_play_turn_growth_review_and_rollback() {
             .exists(),
         "丢弃后应删除该角色新增文件"
     );
+    for path in &role_paths {
+        assert!(!path.exists(), "丢弃后角色文件应删除：{}", path.display());
+    }
+    assert!(!files_root.join("世界书/角色/阿澄").exists());
+    assert!(!files_root.join("世界书/角色/阿澄/档案").exists());
+    assert_cli_worldbook_is_clean(&files_root.join("世界书"));
     assert_eq!(
         after_discard["save"]["floors"][1]["narration"].as_str(),
         Some(narration.as_str()),
@@ -848,6 +918,16 @@ async fn test_dual_model_play_turn_growth_review_and_rollback() {
             .exists(),
         "回退至 0 楼后新增地点文件应被移除"
     );
+    for path in &location_paths {
+        assert!(!path.exists(), "回退后地点文件应删除：{}", path.display());
+    }
+    assert!(!files_root.join("世界书/地点").exists());
+    assert_eq!(fs::read(&sentinel_novel).unwrap(), sentinel_novel_bytes);
+    assert_eq!(fs::read(&sentinel_theme).unwrap(), sentinel_theme_bytes);
+    for fixed_root in ["角色", "历史", "设定"] {
+        assert!(files_root.join("世界书").join(fixed_root).is_dir());
+    }
+    assert_cli_worldbook_is_clean(&files_root.join("世界书"));
 
     // Step 5: 最小连通性测试
     let ping = test_connection(

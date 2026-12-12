@@ -17,6 +17,7 @@ static SETTINGS_LOCK: Mutex<()> = Mutex::new(());
 static PENDING_TURN_TARGETS: LazyLock<Mutex<HashMap<PathBuf, (String, u32)>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 const SETTINGS_PORTABLE_META: &str = ".settings_portable_meta.json";
+const WORLD_BOOK_FIXED_ROOTS: [&str; 3] = ["角色", "历史", "设定"];
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct SettingsPortableMeta {
@@ -508,6 +509,39 @@ pub fn engine_files_subset(all_files: &BTreeMap<String, String>) -> BTreeMap<Str
         .collect()
 }
 
+fn ensure_worldbook_fixed_roots(files_root: &Path) -> Result<(), String> {
+    let worldbook_root = files_root.join("世界书");
+    for root in WORLD_BOOK_FIXED_ROOTS {
+        fs::create_dir_all(worldbook_root.join(root))
+            .map_err(|e| format!("创建世界书固定根失败 {root}：{e}"))?;
+    }
+    Ok(())
+}
+
+fn prune_empty_worldbook_ancestors(files_root: &Path, removed_file: &Path) {
+    let worldbook_root = files_root.join("世界书");
+    let fixed_roots: Vec<PathBuf> = WORLD_BOOK_FIXED_ROOTS
+        .iter()
+        .map(|root| worldbook_root.join(root))
+        .collect();
+    let mut dir = removed_file.parent();
+    while let Some(current) = dir {
+        if current == worldbook_root || !current.starts_with(&worldbook_root) {
+            break;
+        }
+        if fixed_roots.iter().any(|fixed| current == fixed) {
+            break;
+        }
+        match fs::remove_dir(current) {
+            Ok(()) => dir = current.parent(),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                dir = current.parent();
+            }
+            Err(_) => break,
+        }
+    }
+}
+
 /// 将新版本世界书文件集合同步写入 `worlds/<id>/files/`，保留 `小说/` 与 `外观/` 透传目录不动。
 pub fn sync_engine_files_to_disk(
     files_root: &Path,
@@ -523,12 +557,18 @@ pub fn sync_engine_files_to_disk(
         .cloned()
         .collect();
 
+    let mut deleted_worldbook_files = Vec::new();
     for old_key in existing_engine_keys {
         if !new_engine_files.contains_key(&old_key) {
             let safe = validate_rel_path(&old_key)?;
             let target = crate::workspace::join_rel_path(files_root, &safe);
-            if target.exists() {
-                let _ = fs::remove_file(&target);
+            if old_key.starts_with("世界书/") {
+                deleted_worldbook_files.push(target.clone());
+            }
+            match fs::remove_file(&target) {
+                Ok(()) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => return Err(format!("删除旧文件失败 {safe}：{error}")),
             }
         }
     }
@@ -540,6 +580,16 @@ pub fn sync_engine_files_to_disk(
             fs::create_dir_all(parent).map_err(|e| format!("创建父目录失败：{e}"))?;
         }
         fs::write(&target, content).map_err(|e| format!("写入文件失败 {safe}：{e}"))?;
+    }
+    for target in deleted_worldbook_files {
+        prune_empty_worldbook_ancestors(files_root, &target);
+    }
+    if new_engine_files
+        .keys()
+        .any(|key| key.starts_with("世界书/"))
+        || files_root.join("世界书").exists()
+    {
+        ensure_worldbook_fixed_roots(files_root)?;
     }
     Ok(())
 }
@@ -556,6 +606,9 @@ pub fn write_all_files_to_disk(
             fs::create_dir_all(parent).map_err(|e| format!("创建父目录失败：{e}"))?;
         }
         fs::write(&target, bytes).map_err(|e| format!("写入文件失败 {safe}：{e}"))?;
+    }
+    if all_files.keys().any(|key| key.starts_with("世界书/")) {
+        ensure_worldbook_fixed_roots(files_root)?;
     }
     Ok(())
 }
