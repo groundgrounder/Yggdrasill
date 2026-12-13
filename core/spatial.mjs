@@ -264,36 +264,43 @@ export function renderLocationSlice(graph, focusId, {state, catalog, presentIds 
   return {slice, text};
 }
 
-// 按是否已用过特殊通道分别记录可达地点，避免普通路径先到时漏掉另一条路径。
-function hasMethodPath(graph, from, to) {
-  const plain = new Set([from]), special = new Set();
-  const pending = [[from, plain]];
-  while (pending.length) {
-    const [id, seen] = pending.pop();
-    for (const edge of graph.adjacency.get(id).values()) {
-      const next = edge.method ? special : seen;
-      if (edge.to === from || next.has(edge.to)) continue;
-      if (edge.to === to) {
-        if (next === special) return true;
-        continue;
-      }
-      next.add(edge.to);
-      pending.push([edge.to, next]);
+// 分别记录使用特殊通道前后的最低普通路程。特殊通道和未测量段按零耗时估算。
+function minPlainDistanceWithMethod(graph, from, to) {
+  const start = {id: from, usedMethod: false, cost: 0};
+  const plain = new Map([[from, start]]), special = new Map();
+  const pending = new Set([start]);
+  while (pending.size) {
+    let next;
+    for (const row of pending) if (!next || row.cost < next.cost) next = row;
+    pending.delete(next);
+    if (next.usedMethod && next.id === to) return next.cost;
+    for (const edge of graph.adjacency.get(next.id).values()) {
+      const usedMethod = next.usedMethod || Boolean(edge.method);
+      const best = usedMethod ? special : plain;
+      const cost = next.cost + (edge.method || !edge.measured ? 0 : edge.effectiveDistance);
+      const previous = best.get(edge.to);
+      if (!(cost < (previous?.cost ?? Infinity))) continue;
+      if (previous) pending.delete(previous);
+      const candidate = {id: edge.to, usedMethod, cost};
+      best.set(edge.to, candidate);
+      pending.add(candidate);
     }
   }
-  return false;
+  return Infinity;
 }
 
-// 时间轴和小说共用宽松窗口。特殊通行方式没有可靠耗时，不作推断。
+// 时间轴和小说共用宽松窗口，普通路程的下界也超出窗口时才提示。
 export function travelWarning(graph, previous, current) {
   const {spatial} = graph, units = perDay.get(spatial?.时间基准);
   if (!units || !previous || previous.place === current.place || previous.start > current.start) return null;
   if (!graph.nodes.get(previous.place)?.positioned || !graph.nodes.get(current.place)?.positioned) return null;
   const {straight, route} = querySpatialDistance(graph, previous.place, current.place);
-  if (!straight || route.crossSpace || route.segments.some(edge => edge.method)) return null;
+  if (!straight || route.crossSpace) return null;
   const distance = Math.min(straight.distanceBase, route.effectiveDistanceBase ?? Infinity);
-  const required = distance / (Math.max(...Object.values(spatial.行程速率)) * units);
+  const maxPerDay = Math.max(...Object.values(spatial.行程速率)) * units;
+  const required = distance / maxPerDay;
   const available = Math.max(1, current.end - previous.start);
-  if (required <= available || (route.reachable && hasMethodPath(graph, previous.place, current.place))) return null;
+  if (required <= available) return null;
+  if (route.reachable && minPlainDistanceWithMethod(graph, previous.place, current.place) / maxPerDay <= available) return null;
   return `${previous.place}至${current.place}相距 ${straight.distanceText}，最快约需 ${concise(required)} 天，可用 ${available} 天，请核对行程`;
 }

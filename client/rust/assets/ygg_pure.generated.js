@@ -7253,34 +7253,41 @@ ${end.comment}` : end.comment;
     const text3 = pairs2(slice).filter(([, value]) => value.length).map(([key, value]) => `${key}：${Array.isArray(value) ? value.join("；") : value}`).join("\n");
     return { slice, text: text3 };
   }
-  function hasMethodPath(graph, from, to) {
-    const plain = /* @__PURE__ */ new Set([from]), special = /* @__PURE__ */ new Set();
-    const pending = [[from, plain]];
-    while (pending.length) {
-      const [id, seen] = pending.pop();
-      for (const edge of graph.adjacency.get(id).values()) {
-        const next = edge.method ? special : seen;
-        if (edge.to === from || next.has(edge.to)) continue;
-        if (edge.to === to) {
-          if (next === special) return true;
-          continue;
-        }
-        next.add(edge.to);
-        pending.push([edge.to, next]);
+  function minPlainDistanceWithMethod(graph, from, to) {
+    const start = { id: from, usedMethod: false, cost: 0 };
+    const plain = /* @__PURE__ */ new Map([[from, start]]), special = /* @__PURE__ */ new Map();
+    const pending = /* @__PURE__ */ new Set([start]);
+    while (pending.size) {
+      let next;
+      for (const row of pending) if (!next || row.cost < next.cost) next = row;
+      pending.delete(next);
+      if (next.usedMethod && next.id === to) return next.cost;
+      for (const edge of graph.adjacency.get(next.id).values()) {
+        const usedMethod = next.usedMethod || Boolean(edge.method);
+        const best = usedMethod ? special : plain;
+        const cost = next.cost + (edge.method || !edge.measured ? 0 : edge.effectiveDistance);
+        const previous = best.get(edge.to);
+        if (!(cost < (previous?.cost ?? Infinity))) continue;
+        if (previous) pending.delete(previous);
+        const candidate = { id: edge.to, usedMethod, cost };
+        best.set(edge.to, candidate);
+        pending.add(candidate);
       }
     }
-    return false;
+    return Infinity;
   }
   function travelWarning(graph, previous, current) {
     const { spatial } = graph, units = perDay.get(spatial?.时间基准);
     if (!units || !previous || previous.place === current.place || previous.start > current.start) return null;
     if (!graph.nodes.get(previous.place)?.positioned || !graph.nodes.get(current.place)?.positioned) return null;
     const { straight, route: route2 } = querySpatialDistance(graph, previous.place, current.place);
-    if (!straight || route2.crossSpace || route2.segments.some((edge) => edge.method)) return null;
+    if (!straight || route2.crossSpace) return null;
     const distance = Math.min(straight.distanceBase, route2.effectiveDistanceBase ?? Infinity);
-    const required = distance / (Math.max(...Object.values(spatial.行程速率)) * units);
+    const maxPerDay = Math.max(...Object.values(spatial.行程速率)) * units;
+    const required = distance / maxPerDay;
     const available = Math.max(1, current.end - previous.start);
-    if (required <= available || route2.reachable && hasMethodPath(graph, previous.place, current.place)) return null;
+    if (required <= available) return null;
+    if (route2.reachable && minPlainDistanceWithMethod(graph, previous.place, current.place) / maxPerDay <= available) return null;
     return `${previous.place}至${current.place}相距 ${straight.distanceText}，最快约需 ${concise(required)} 天，可用 ${available} 天，请核对行程`;
   }
 

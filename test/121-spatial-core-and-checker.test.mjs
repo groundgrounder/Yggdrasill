@@ -1,6 +1,7 @@
 import {test, assert, fixture, fs, path, edit, write, read, port, lighthouse, district} from './helpers.mjs';
 import {checkWorldbook} from '../checker/index.mjs';
 import {checkSpatial} from '../checker/rules/spatial.mjs';
+import {travelWarning} from '../core/spatial.mjs';
 import {runCli} from '../cli/ygg.mjs';
 import {readWorldbookFiles} from '../cli/novel/fs.mjs';
 import {checkNovelConsistency} from '../core/novel-engine.mjs';
@@ -266,16 +267,18 @@ test('倒叙和插叙保留上一顺叙章行程，全书及单章均只提示�
   }
 });
 
+const road = 目标 => ({目标, 地形: '官道'});
+const teleport = 目标 => ({目标, 方式: '传送', 双向: false});
+const walking = {...raw, 行程速率: {步行: '20里/日'}};
+const journeyEvents = (from, to) => [from, to].map((id, i) => ({文件: String(i), 内容: {
+  地点: [id], 核心参与者: ['秦守'], 触发时间: {最早: day, 最晚: day},
+}}));
+
 test('低系数官道不掩盖直连或多跳特殊通道，事件与小说均按方向判断', async t => {
   const root = await fixture(t), calendar = await read(root, '设定/纪年.yaml');
-  const config = {...raw, 行程速率: {步行: '20里/日'}};
-  const {spatial} = validateSpatialDeclaration(config);
-  await write(root, declaration, config);
-  const road = 目标 => ({目标, 地形: '官道'});
-  const teleport = 目标 => ({目标, 方式: '传送', 双向: false});
-  const events = ['灯塔', '码头区'].map((id, i) => ({文件: String(i), 内容: {
-    地点: [id], 核心参与者: ['秦守'], 触发时间: {最早: day, 最晚: day},
-  }}));
+  const {spatial} = validateSpatialDeclaration(walking);
+  await write(root, declaration, walking);
+  const events = journeyEvents('灯塔', '码头区');
   const chapters = [chapter(1, '灯塔'), chapter(2, '码头区')];
   for (const [extra, exit, expected, reverse] of [
     [[{目标: '码头区', 方式: '传送'}], [], 0, 0], [[teleport('码头区')], [], 0, 1],
@@ -298,3 +301,67 @@ test('低系数官道不掩盖直连或多跳特殊通道，事件与小说均�
     assert.equal((await travelIssues(root, [chapter(1, '码头区'), chapter(2, '灯塔')])).length, reverse);
   }
 });
+
+const station = (id, x, ...通道) => place(id, {坐标: [x + '里', 0], 通道});
+
+function checkJourney(name, from, to, 地点, tooFast) {
+  test(name, async t => {
+    const root = await fixture(t), calendar = await read(root, '设定/纪年.yaml');
+    const {spatial} = validateSpatialDeclaration(walking);
+    const events = journeyEvents(from, to);
+    const catalog = {entries: {地点}, descriptions: [], groups: [{id: '秦守'}], events};
+    const graph = buildSpatialGraph(catalog, {spatial});
+    const visit = place => ({place, start: 1, end: 1});
+    const warning = travelWarning(graph, visit(from), visit(to));
+    const findings = await checkSpatial(catalog, {calendar, spatial}, {});
+
+    await write(root, declaration, walking);
+    const existing = new Map([['灯塔', lighthouse], ['码头区', district], ['上城', '地点/北湾/雾港/上城/上城.txt']]);
+    for (const {id, 内容} of 地点) {
+      if (existing.has(id)) await edit(root, existing.get(id), data => Object.assign(data, 内容));
+      else await write(root, `地点/${id}/${id}.txt`, {名称: id, ...内容});
+    }
+    const issues = await travelIssues(root, [chapter(1, from), chapter(2, to)]);
+    assert.deepEqual({
+      内核: warning !== null,
+      事件: findings.map(i => [i.规则, i.级别, i.文件]),
+      小说: issues.map(i => [i.rule, i.severity, i.chapterPath]),
+    }, {
+      内核: tooFast,
+      事件: tooFast ? [['空间.行程过快', '提示', '1']] : [],
+      小说: tooFast ? [['spatial.travel_too_fast', 'warning', '正文/02.md']] : [],
+    });
+    if (tooFast) {
+      assert.ok(warning.startsWith(from + '至' + to) && warning.includes('可用 1 天'));
+      assert.equal(findings[0].说明, '秦守：' + warning);
+      assert.equal(issues[0].evidence, warning);
+    }
+  });
+}
+
+checkJourney('中途往返钟楼的双向升降梯不能缩短官道行程', 'A', 'B', [
+  station('A', 0, road('M')), station('M', 50, road('B'), {目标: '钟楼顶', 方式: '升降梯'}),
+  place('钟楼顶', {坐标: ['50里', 0, '10步']}), station('B', 300),
+], true);
+
+checkJourney('远处赤壁渡船不影响洛阳至成都的行程', '洛阳', '成都', [
+  station('洛阳', 0, road('长安')), station('长安', 300, road('成都'), road('赤壁')), station('成都', 600),
+  place('赤壁', {坐标: ['300里', '-300里'], 通道: [{目标: '乌林', 方式: '渡船'}]}),
+  place('乌林', {坐标: ['301里', '-300里']}),
+], true);
+
+checkJourney('沿途逆向单向传送不能豁免正向行程', '远港2', '远港', [
+  station('远港2', 0, road('码头区')), station('码头区', 100, road('上城')), station('上城', 200, road('灯塔')),
+  station('灯塔', 300, road('远港'), teleport('码头区')), station('远港', 400),
+], true);
+
+checkJourney('末段一里渡船不能豁免前段二百里官道', 'A', 'B', [
+  station('A', 0, {...road('P'), 双向: false}), station('P', 200, {目标: 'B', 方式: '渡船', 双向: false}), station('B', 201),
+], true);
+
+for (const last of [8, 17, 18]) {
+  checkJourney(`多跳传送前后官道合计 ${8 + last} 里，按等效距离判断一天窗口`, 'A', 'B', [
+    station('A', 0, road('P')), station('P', 8, teleport('Q')), station('Q', 150, teleport('R')),
+    station('R', 300, road('B')), station('B', 300 + last),
+  ], last > 17);
+}

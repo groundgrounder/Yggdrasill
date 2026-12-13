@@ -15,7 +15,7 @@ import {createTempPackRepo} from './helpers.mjs';
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const fogProject = path.join(repo, 'test/fixtures/雾港');
 const sanguoProject = path.join(repo, 'examples/三国演义');
-const EXPECTED_PROGRAM_FINGERPRINT = '688d32f94f134cf96054bc3587e341018448fcebab063c5a5827ce5ff9048693';
+const EXPECTED_PROGRAM_FINGERPRINT = 'de5d34d72bea7c7460639f54bc764613c60c75e73bea887d55bdf7550a9cd9fd';
 
 async function makeTempDir(t, prefix = 'ygg-novel-test-') {
   const dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), prefix)));
