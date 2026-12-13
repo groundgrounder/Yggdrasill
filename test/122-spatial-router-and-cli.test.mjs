@@ -109,6 +109,11 @@ test('map 三种文本与 JSON，行程筛选、在场排除、封卷、世界�
   await fs.writeFile(file, bytes);
   assert.match((await cli(...slice,'--state',file)).stdout, /秦守/u);
   assert.equal(await fs.readFile(file,'utf8'), bytes);
+  state.角色.秦守.在场 = true;
+  await fs.writeFile(file, JSON.stringify(state));
+  const inScene = await cli(...slice, '--state', file);
+  assert.equal(inScene.code, 0, inScene.stderr);
+  assert.doesNotMatch(inScene.stdout, /秦守/u);
   await write(root, '历史/世界线/正史.yaml', {默认: true, 概述: '海面平静。'});
   for (const flags of [['--plan','码头少年'],['--time','潮历072年','--worldline','正史']]) {
     const response = await cli(...slice,...flags,'--json');

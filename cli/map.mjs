@@ -42,7 +42,7 @@ function parse([action, ...args]) {
   return {action, directory, ids, present, maxNearby: Number(limit), options};
 }
 
-async function loadState(options, catalog, decl, {fs, path, cwd}) {
+async function loadView(options, catalog, decl, {fs, path, cwd}) {
   const {'--state': file, '--time': time, '--plan': plan, '--worldline': worldline} = options;
   if (!file && !time && !plan && !worldline) return undefined;
   try {
@@ -50,14 +50,14 @@ async function loadState(options, catalog, decl, {fs, path, cwd}) {
     if (file) {
       const state = JSON.parse(await fs.readFile(path.resolve(cwd, file), 'utf8'));
       if (state?.开局?.已封卷 !== true) fail('本局', '本局须已封卷');
-      protocol.createReadView(state);
-      return state;
+      return protocol.createReadView(state);
     }
     const opening = catalog.openingPlans.find(row => row.id === plan);
     if (plan && !opening) fail('本局', `方案不存在：${plan}`);
     if (worldline && !catalog.worldlines.some(row => row.id === worldline)) fail('本局', `世界线不存在：${worldline}`);
-    return protocol.seal({开局时间: time ?? opening?.内容.开局时间 ?? timelineEnd(catalog, decl),
+    const state = protocol.seal({开局时间: time ?? opening?.内容.开局时间 ?? timelineEnd(catalog, decl),
       ...(worldline && {世界线: worldline}), ...(plan && {方案: plan})});
+    return protocol.createReadView(state);
   } catch (error) { fail('本局', error.message); }
 }
 
@@ -117,8 +117,9 @@ export async function runMap(args, {cwd = process.cwd(), stdout = process.stdout
       return output({世界书: root, 起点: from, 终点: to, 同空间: sameSpace, 直线: straight, 通道路径: route, 摘要: summary},
         [summary, ...segments].join('\n'));
     }
-    const state = await loadState(options, catalog, decl, {fs, path, cwd});
-    const {slice, text} = renderLocationSlice(graph, from, {catalog, state, presentIds: present, maxNearby});
+    const view = await loadView(options, catalog, decl, {fs, path, cwd});
+    const presentIds = [...present, ...(view?.presentIDs() ?? [])];
+    const {slice, text} = renderLocationSlice(graph, from, {catalog, state: view?.state, presentIds, maxNearby});
     return output({世界书: root, 焦点地点: from, 切片: slice, 文本: text}, text);
   } catch (error) {
     const rule = error.rule ?? '地图.读取失败';
