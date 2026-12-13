@@ -224,6 +224,7 @@ function normalizeProjectFilesMap(filesInput) {
       key === 'yggdrasill.yaml' ||
       key.startsWith('世界书/') ||
       key.startsWith('作者资料/') ||
+      key.startsWith('地图/') ||
       key.startsWith('外观/') ||
       key.startsWith('小说/');
     const normalizedKey = hasWorldbookPrefix || isProjectMeta ? key : `世界书/${key}`;

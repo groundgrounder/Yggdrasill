@@ -21,7 +21,7 @@ use ygg_rust_core::package;
 use ygg_rust_core::storage;
 
 const EXPECTED_PROGRAM_FINGERPRINT: &str =
-    "0d5e8b0141fccb1934a3d0e837038949a417ac96129775236efb40a2179e905b";
+    "fddfb2a3ee5b46e4af484bba525b87d8d0d214951986b3d12463d55bf7e141e4";
 
 fn client_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -411,7 +411,7 @@ fn test_png_card_zero_wasm_export_and_reimport_source_a_and_b() {
     assert_eq!(
         export_b.program_fingerprint.as_deref(),
         Some(EXPECTED_PROGRAM_FINGERPRINT),
-        "导出成品卡必须严格保持 64 文件酒馆程序指纹不变"
+        "导出成品卡必须严格保持 66 文件酒馆程序指纹不变"
     );
     let hash_b = export_b.worldbook_hash.clone().expect("应返回世界书哈希");
     assert_eq!(hash_b.len(), 64);

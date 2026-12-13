@@ -21,7 +21,7 @@ use ygg_rust_core::api::agent::{
 use ygg_rust_core::{package, storage, workspace};
 
 const EXPECTED_PROGRAM_FINGERPRINT: &str =
-    "0d5e8b0141fccb1934a3d0e837038949a417ac96129775236efb40a2179e905b";
+    "fddfb2a3ee5b46e4af484bba525b87d8d0d214951986b3d12463d55bf7e141e4";
 
 struct TempDir(PathBuf);
 

@@ -6683,7 +6683,8 @@ ${end.comment}` : end.comment;
   var TEXT_CONTAINERS = freeze(["世界概况", "扮演准则"]);
   var RESERVED_IDS = freeze(["玩家", "__proto__", "constructor", "prototype"]);
   var DEBUT_PREFIX = "初次登场·";
-  var DECLARATION_FILES = freeze(["纪年", "等级", "能力", "事件分类", "条目库", "本局变量", "剧情标记", "角色分类", "文本规范", "时间回溯"]);
+  var DECLARATION_FILES = freeze(["纪年", "等级", "能力", "事件分类", "条目库", "本局变量", "剧情标记", "角色分类", "文本规范", "时间回溯", "空间"]);
+  var LOCATION_SPATIAL_FIELDS = freeze(["坐标", "独立空间", "通道", "底图"]);
   var REQUIRED_DECLARATIONS = freeze(["纪年", "事件分类", "本局变量"]);
   var TIME_LOOP_STRATEGIES = freeze(["单向不可逆前移", "自由锚定"]);
   var TIME_LOOP_DEFAULT_LIMITS = freeze({ 条数: 8, 字符: 2400 });
@@ -6782,6 +6783,473 @@ ${end.comment}` : end.comment;
   var WRITING_TERMS = freeze(["似乎", "几乎", "仿佛", "如同", "宛如", "嘴角微微上扬", "眼中闪过一丝", "心湖泛起涟漪", "万念俱灰"]);
   var LENGTH_BUDGETS = freeze({ 同名说明: 300, 基本信息: 500, 角色印象: 600, 事件: 800 });
   var MACHINE_FIELDS = freeze(["门槛", "确认策略", "默认分支", "变化", "前置档案", "生效条件", "默认", "适用分支", "适用版本", "关联事件"]);
+
+  // core/profiles.mjs
+  function hasGroupBasicInfo(group) {
+    return Boolean(group?.基本信息文件);
+  }
+  function basicInfoSchemas(decl = {}) {
+    const additions = Object.fromEntries(
+      pairs2(decl?.textRules?.档案追加字段?.基本信息).filter(([name]) => !has(PROFILE_FIELDS.基本信息, name))
+    );
+    return { ...PROFILE_FIELDS.基本信息, ...additions };
+  }
+  function isListFieldSchema(schema4) {
+    if (!isMap2(schema4)) return false;
+    if (has(schema4, "形态") && schema4.形态 !== "文本") return true;
+    if ((has(schema4, "取值") || has(schema4, "引用")) && schema4.列表 === true) return true;
+    if (has(schema4, "集合")) return true;
+    return false;
+  }
+  function deepEqual(left, right) {
+    if (Object.is(left, right)) return true;
+    if (typeof left !== typeof right || left === null || right === null) return false;
+    if (Array.isArray(left) || Array.isArray(right)) {
+      if (!Array.isArray(left) || !Array.isArray(right) || left.length !== right.length) return false;
+      return left.every((item, index) => deepEqual(item, right[index]));
+    }
+    if (isMap2(left) && isMap2(right)) {
+      const leftKeys = Object.keys(left), rightKeys = Object.keys(right);
+      if (leftKeys.length !== rightKeys.length) return false;
+      return leftKeys.every((key) => has(right, key) && deepEqual(left[key], right[key]));
+    }
+    return false;
+  }
+  function mergeSkillSupplements(baseList, deltaList) {
+    if (!Array.isArray(deltaList)) return Array.isArray(baseList) ? structuredClone(baseList) : [];
+    if (deltaList.length === 0) return [];
+    const deltaById = /* @__PURE__ */ new Map();
+    for (const item of deltaList) {
+      if (isMap2(item) && isText(item.技能ID)) deltaById.set(item.技能ID, item);
+    }
+    const merged = [];
+    const consumed = /* @__PURE__ */ new Set();
+    for (const item of list(baseList)) {
+      if (isMap2(item) && isText(item.技能ID) && deltaById.has(item.技能ID)) {
+        merged.push(structuredClone(deltaById.get(item.技能ID)));
+        consumed.add(item.技能ID);
+      } else {
+        merged.push(structuredClone(item));
+      }
+    }
+    for (const item of deltaList) {
+      if (isMap2(item) && isText(item.技能ID) && consumed.has(item.技能ID)) continue;
+      merged.push(structuredClone(item));
+    }
+    return merged;
+  }
+  function mergeLayer(base, delta, schemas2, path = []) {
+    const result = {};
+    const orderedKeys = [
+      ...Object.keys(schemas2 ?? {}),
+      ...Object.keys(base).filter((key) => !has(schemas2, key)),
+      ...Object.keys(delta).filter((key) => !has(schemas2, key) && !has(base, key))
+    ];
+    for (const key of orderedKeys) {
+      const inBase = has(base, key);
+      const inDelta = has(delta, key);
+      if (!inBase && !inDelta) continue;
+      const schema4 = has(schemas2, key) ? schemas2[key] : null;
+      const isSkillSupplement = path.length === 1 && path[0] === "能力特征" && key === "技能补充";
+      if (!inDelta) {
+        result[key] = structuredClone(base[key]);
+        continue;
+      }
+      const deltaVal = delta[key];
+      if (isSkillSupplement) {
+        result[key] = mergeSkillSupplements(inBase ? base[key] : [], deltaVal);
+        continue;
+      }
+      if (isMap2(schema4?.子字段)) {
+        if (isMap2(deltaVal)) {
+          const baseSub = inBase && isMap2(base[key]) ? base[key] : {};
+          const mergedSub = mergeLayer(baseSub, deltaVal, schema4.子字段, [...path, key]);
+          if (Object.keys(mergedSub).length > 0 || schema4.必填) result[key] = mergedSub;
+        } else {
+          result[key] = structuredClone(deltaVal);
+        }
+        continue;
+      }
+      if (isListFieldSchema(schema4)) {
+        if (Array.isArray(deltaVal) && deltaVal.length === 0) {
+          if (schema4.必填) result[key] = [];
+        } else {
+          result[key] = structuredClone(deltaVal);
+        }
+        continue;
+      }
+      result[key] = structuredClone(deltaVal);
+    }
+    return result;
+  }
+  function mergeBasicInfo(base, delta, decl = {}) {
+    if (!isMap2(base)) return isMap2(delta) ? structuredClone(delta) : null;
+    if (!isMap2(delta)) return structuredClone(base);
+    return mergeLayer(base, delta, basicInfoSchemas(decl));
+  }
+  function resolveEffectiveBasicInfo(group, profileID, decl = {}) {
+    if (!isMap2(group) || !isText(profileID)) return null;
+    const profile = list(group.档案).find((item) => item?.id === profileID);
+    if (!profile) return null;
+    return mergeBasicInfo(hasGroupBasicInfo(group) ? group.基本信息 : null, profile.基本信息, decl);
+  }
+  function resolveEffectiveProfile(group, profileID, decl = {}) {
+    const profile = isMap2(group) && isText(profileID) ? list(group.档案).find((item) => item?.id === profileID) ?? null : null;
+    const mergedBasic = profile ? mergeBasicInfo(hasGroupBasicInfo(group) ? group.基本信息 : null, profile.基本信息, decl) : null;
+    return {
+      基本信息: mergedBasic,
+      角色印象: isMap2(profile?.角色印象) ? structuredClone(profile.角色印象) : null,
+      组级模式: hasGroupBasicInfo(group),
+      分期覆写: Boolean(profile && isMap2(profile.基本信息))
+    };
+  }
+  function resolveEffectiveInitialAbility(group, profileID, decl = {}) {
+    if (!isMap2(group) || !isText(profileID)) return {};
+    const registrations = list(group.内容?.档案).filter(isMap2);
+    const byID3 = new Map(registrations.filter((item) => isText(item.档案ID)).map((item) => [item.档案ID, item]));
+    const chain = [];
+    const visited = /* @__PURE__ */ new Set();
+    let current = byID3.get(profileID);
+    while (current && !visited.has(current.档案ID)) {
+      visited.add(current.档案ID);
+      chain.push(current);
+      current = isText(current.前置档案) ? byID3.get(current.前置档案) : null;
+    }
+    chain.reverse();
+    const dimensions = decl?.ability?.维度 ?? {};
+    const result = {};
+    for (const item of chain) {
+      if (!isMap2(item.初始能力)) continue;
+      for (const [name, initial] of pairs2(item.初始能力)) {
+        const dimension = has(dimensions, name) ? dimensions[name] : null;
+        const type = dimension?.类型;
+        if (type === "等级映射" || !type && isMap2(initial)) {
+          if (!isMap2(initial)) continue;
+          const target = isMap2(result[name]) ? result[name] : {};
+          for (const [key, rank] of pairs2(initial)) target[key] = rank;
+          result[name] = target;
+        } else if (type === "集合" || !type && Array.isArray(initial)) {
+          if (!Array.isArray(initial)) continue;
+          result[name] = structuredClone(initial);
+        } else {
+          result[name] = structuredClone(initial);
+        }
+      }
+    }
+    return result;
+  }
+  function groupDisplayName(group, state) {
+    if (!isMap2(group)) return null;
+    const versionID = state?.开局?.角色组?.[group.id]?.版本ID;
+    const version = list(group.内容?.版本).find((item) => item?.版本ID === versionID);
+    if (isText(version?.显示名)) return version.显示名;
+    if (isText(group.内容?.显示名)) return group.内容.显示名;
+    return isText(group.id) ? group.id : null;
+  }
+
+  // core/spatial.mjs
+  var SPATIAL_KEYS = Object.freeze(["基准单位", "单位换算", "时间基准", "行程速率", "默认行程", "地形系数"]);
+  var perDay = new Map(Object.entries({ 日: 1, 天: 1, 时辰: 12, 小时: 24, 时: 24, 分钟: 1440, 分: 1440 }));
+  var unit = (name) => isText(name) && !/[\s/]/u.test(name) && !/^\d+$/u.test(name);
+  var positive = (n) => Number.isFinite(n) && n > 0;
+  var decimal = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/u;
+  function validateSpatialDeclaration(raw) {
+    const issues = [];
+    const fail5 = (message) => issues.push(issue("设定.空间", "错误", "设定/空间.yaml", message));
+    if (!isMap2(raw)) {
+      fail5("空间声明须为映射");
+      return { spatial: null, issues };
+    }
+    for (const key of Object.keys(raw)) if (!SPATIAL_KEYS.includes(key)) fail5(`未知字段“${key}”`);
+    for (const key of SPATIAL_KEYS.slice(0, 5)) if (!has(raw, key)) fail5(`缺少字段“${key}”`);
+    for (const key of ["基准单位", "时间基准"]) if (!unit(raw[key])) fail5(`${key}须为非数字单位名，不含空白或斜线`);
+    for (const key of ["单位换算", "行程速率", "地形系数"]) {
+      if (key === "地形系数" && !has(raw, key)) continue;
+      if (!isMap2(raw[key]) || key !== "地形系数" && !pairs2(raw[key]).length) fail5(`${key}须为${key === "地形系数" ? "" : "非空"}映射`);
+      for (const [name, value] of pairs2(raw[key])) {
+        if (!(key === "单位换算" ? unit(name) : isText(name))) fail5(`${key}名称“${name}”不合法`);
+        if (key !== "行程速率" && !positive(value)) fail5(`${key}.${name}须为有限正数`);
+      }
+    }
+    if (!unit(raw.基准单位) || raw.单位换算?.[raw.基准单位] !== 1) fail5("单位换算须包含基准单位且倍率为 1");
+    if (!isText(raw.默认行程) || !has(raw.行程速率, raw.默认行程)) fail5("默认行程须为已声明的行程名");
+    const rates = [];
+    for (const [name, rate] of pairs2(raw.行程速率)) {
+      const [length, time, extra] = isText(rate) ? rate.split("/") : [];
+      const parsed = parseLengthValue(length, raw);
+      const factor = time === raw.时间基准 ? 1 : perDay.get(time) / perDay.get(raw.时间基准);
+      const speed = parsed.value * factor;
+      if (extra !== void 0 || !time || !positive(speed)) fail5(`行程速率.${name}须为正数和已声明长度单位/可换算时间单位`);
+      else rates.push([name, speed]);
+    }
+    return { issues, spatial: issues.length ? null : { ...raw, 行程速率: Object.fromEntries(rates), 地形系数: raw.地形系数 ?? {} } };
+  }
+  function parseLengthValue(raw, spatial) {
+    if (Number.isFinite(raw)) return { ok: true, value: raw };
+    if (isText(raw)) {
+      for (const [name, scale] of pairs2(spatial?.单位换算).sort(([a], [b]) => b.length - a.length)) {
+        if (!name || !raw.endsWith(name)) continue;
+        const number = raw.slice(0, -name.length).trimEnd();
+        if (!decimal.test(number) || !positive(scale)) continue;
+        const value = Number(number) * scale;
+        if (Number.isFinite(value)) return { ok: true, value };
+      }
+    }
+    return { ok: false, error: "长度须为有限数字或带已声明单位的数值" };
+  }
+  var concise = (n) => String(Number(n.toPrecision(6)));
+  function formatDistance(value, spatial) {
+    if (!spatial) return concise(value);
+    const units = pairs2(spatial.单位换算).sort(([, a], [, b]) => b - a);
+    const [name, scale] = units.find(([, factor]) => Math.abs(value) >= factor) ?? [spatial.基准单位, 1];
+    return `${concise(value / scale)} ${name}`;
+  }
+  function times(distance, spatial, mode) {
+    if (!spatial || distance == null) return [];
+    const rates = spatial.行程速率;
+    const names = mode != null ? [mode] : [.../* @__PURE__ */ new Set([spatial.默认行程, ...Object.keys(rates)])];
+    return names.filter((name) => has(rates, name)).map((name) => {
+      const duration = distance / rates[name];
+      const label = duration > 0 && duration < 0.1 ? "不足 0.1" : `约 ${Number(duration.toFixed(1))}`;
+      return { mode: name, duration, unit: spatial.时间基准, text: `${name}${label} ${spatial.时间基准}` };
+    });
+  }
+  function formatDuration(distance, spatial, mode) {
+    return times(distance, spatial, mode).map((item) => item.text).join(" / ");
+  }
+  function compassBearing(dx, dy) {
+    if (!dx && !dy) return "同点";
+    return ["正东", "东北", "正北", "西北", "正西", "西南", "正南", "东南"][(Math.round(Math.atan2(dy, dx) * 4 / Math.PI) + 8) % 8];
+  }
+  function formatVerticalDiff(dz, spatial) {
+    return dz === 0 ? null : `${dz > 0 ? "高" : "低"} ${formatDistance(Math.abs(dz), spatial)}`;
+  }
+  function validateSafeSvg(text3) {
+    const errors = [];
+    const source = typeof text3 === "string" ? text3 : "";
+    const body = source.replace(/^\s*<\?xml\s[^?]*\?>/iu, "").replace(/<!--[\s\S]*?-->/gu, "").trim();
+    if (!/^<svg(?=[\s/>])[^>]*>/iu.test(body) || !/(?:<\/svg\s*>|^<svg[^>]*\/>)$/iu.test(body))
+      errors.push("底图须以 svg 为根元素");
+    if (/<(?:[^\s<>:]+:)?(?:script|foreignObject|iframe|object|embed|animate\w*|set|discard)\b|<!\s*(?:ENTITY|DOCTYPE)|<\?xml-stylesheet/iu.test(source))
+      errors.push("禁止活动元素与外部声明");
+    if (/\bon[a-z]+\s*=/iu.test(source)) errors.push("禁止事件属性");
+    const external = /\b(?:href|src)\s*=(?!\s*["']#)|url\((?!\s*["']?#)/iu;
+    const unsafe = /https?:\/\/|(?:java|vb)script\s*:|data\s*:\s*(?:text\/html|image\/svg\+xml)|@import|\\|&#|xml:base\s*=/iu;
+    if (unsafe.test(source) || external.test(source)) errors.push("禁止外链或危险资源");
+    return { ok: !errors.length, errors };
+  }
+  function displacement(a, b) {
+    if (!a.positioned || !b.positioned || a.spaceId !== b.spaceId) return null;
+    return b.globalCoord.map((value, i) => value - a.globalCoord[i]);
+  }
+  function buildSpatialGraph(catalog, decl) {
+    const spatial = decl?.spatial ?? null;
+    const entries = new Map(list(catalog.entries?.地点).map((entry) => [entry.id, entry]));
+    const root2 = list(catalog.descriptions).find((row) => row.文件 === "地点/地点.txt")?.内容;
+    const nodes = /* @__PURE__ */ new Map(), adjacency = /* @__PURE__ */ new Map(), spaces = /* @__PURE__ */ new Map([["__world__", []]]);
+    const graph = {
+      spatial,
+      nodes,
+      adjacency,
+      spaces,
+      rootBasemap: root2?.底图 ?? null,
+      hasSpatialConfig: Boolean(spatial),
+      hasAnySpatialFields: has(root2, "底图"),
+      hasSpatialRouting: Boolean(spatial)
+    };
+    const visiting = /* @__PURE__ */ new Set();
+    function visit3(id) {
+      if (nodes.has(id)) return nodes.get(id);
+      if (!entries.has(id) || visiting.has(id)) return null;
+      visiting.add(id);
+      const entry = entries.get(id), data = entry.内容 ?? {}, parent = visit3(entry.上级);
+      const independent = data.独立空间 === true;
+      const spaceId = independent ? id : parent?.spaceId ?? "__world__";
+      const origin = independent || !parent ? [0, 0, 0] : parent.origin;
+      const values = list(data.坐标).map((v) => parseLengthValue(v, spatial).value);
+      const positioned = [2, 3].includes(values.length) && values.every(Number.isFinite);
+      const offset = positioned ? [values[0], values[1], values[2] ?? 0] : null;
+      const globalCoord = offset?.map((v, i) => v + origin[i]) ?? null;
+      const item = {
+        id,
+        name: data.名称 || id,
+        parentId: parent?.id ?? null,
+        spaceId,
+        independent,
+        positioned,
+        offset,
+        globalCoord,
+        origin: globalCoord ?? origin,
+        basemap: data.底图 ?? null,
+        missingParentCoord: Boolean(positioned && parent && !parent.independent && !has(entries.get(parent.id).内容, "坐标"))
+      };
+      nodes.set(id, item);
+      if (!spaces.has(spaceId)) spaces.set(spaceId, []);
+      spaces.get(spaceId).push(id);
+      adjacency.set(id, /* @__PURE__ */ new Map());
+      graph.hasAnySpatialFields ||= LOCATION_SPATIAL_FIELDS.some((key) => has(data, key));
+      graph.hasSpatialRouting ||= has(data, "坐标") || has(data, "通道");
+      visiting.delete(id);
+      return item;
+    }
+    for (const id of entries.keys()) visit3(id);
+    for (const [from, entry] of entries) for (const channel of list(entry.内容?.通道)) {
+      const to = isText(channel) ? channel : channel?.目标;
+      if (from === to || !nodes.has(to)) continue;
+      const a = nodes.get(from), b = nodes.get(to), delta = displacement(a, b);
+      const terrain = channel.地形 ?? null, terrainFactor = terrain && has(spatial?.地形系数, terrain) ? spatial.地形系数[terrain] : 1;
+      const physicalDistance = delta ? Math.hypot(...delta) : null;
+      const edge = {
+        from,
+        to,
+        terrain,
+        terrainFactor,
+        method: channel.方式 ?? null,
+        crossSpace: a.spaceId !== b.spaceId,
+        measured: !!delta,
+        physicalDistance,
+        effectiveDistance: delta ? physicalDistance * terrainFactor : null,
+        explicit: true
+      };
+      adjacency.get(from).set(to, edge);
+      if (channel.双向 !== false && !adjacency.get(to).has(from)) adjacency.get(to).set(from, { ...edge, from: to, to: from, explicit: false });
+    }
+    return graph;
+  }
+  function shortestPaths(graph, start) {
+    const pending = /* @__PURE__ */ new Map([[start, { id: start, cost: 0, hops: 0 }]]), settled = /* @__PURE__ */ new Map();
+    const compare = (a, b) => a.cost - b.cost || a.hops - b.hops || codepointCompare(a.id, b.id);
+    while (pending.size) {
+      let next;
+      for (const row of pending.values()) if (!next || compare(row, next) < 0) next = row;
+      settled.set(next.id, next);
+      pending.delete(next.id);
+      for (const edge of graph.adjacency.get(next.id).values()) {
+        if (settled.has(edge.to)) continue;
+        const candidate = { id: edge.to, cost: next.cost + (edge.effectiveDistance ?? Infinity), hops: next.hops + 1, edge };
+        if (!pending.has(edge.to) || compare(candidate, pending.get(edge.to)) < 0) pending.set(edge.to, candidate);
+      }
+    }
+    return settled;
+  }
+  var join = (parts) => parts.filter(Boolean).join(" · ");
+  function straightLine(a, b, spatial, rate) {
+    const delta = a === b ? [0, 0, 0] : displacement(a, b);
+    if (!delta) return null;
+    const [dx, dy, dz] = delta, distanceBase = Math.hypot(...delta);
+    const distanceText = formatDistance(distanceBase, spatial), bearing = compassBearing(dx, dy);
+    const vertical = formatVerticalDiff(dz, spatial);
+    return {
+      distanceBase,
+      distanceText,
+      bearing,
+      dz,
+      vertical,
+      travelTimes: times(distanceBase, spatial, rate),
+      summary: join([`${bearing} ${distanceText}`, vertical, formatDuration(distanceBase, spatial, rate)])
+    };
+  }
+  function routeInfo(paths, from, to, spatial, rate) {
+    const segments = [], reachable = paths.has(to);
+    for (let row = paths.get(to); row?.edge; row = paths.get(row.edge.from)) segments.push(row.edge);
+    segments.reverse();
+    const path = reachable ? [from, ...segments.map((edge) => edge.to)] : [];
+    const hasUnmeasuredSegment = segments.some((edge) => !edge.measured);
+    const measured = reachable && !hasUnmeasuredSegment;
+    const physicalDistanceBase = measured ? segments.reduce((sum, edge) => sum + edge.physicalDistance, 0) : null;
+    const effectiveDistanceBase = measured ? paths.get(to).cost : null;
+    const physicalDistanceText = measured ? formatDistance(physicalDistanceBase, spatial) : null;
+    const effectiveDistanceText = measured ? formatDistance(effectiveDistanceBase, spatial) : null;
+    const summary = reachable ? join([
+      path.join(" → "),
+      measured ? `路程 ${physicalDistanceText}，等效 ${effectiveDistanceText}` : "距离未知",
+      formatDuration(effectiveDistanceBase, spatial, rate)
+    ]) : "通道不可达";
+    return {
+      reachable,
+      path,
+      via: path.slice(1, -1),
+      segments,
+      physicalDistanceBase,
+      physicalDistanceText,
+      effectiveDistanceBase,
+      effectiveDistanceText,
+      crossSpace: segments.some((edge) => edge.crossSpace),
+      hasUnmeasuredSegment,
+      travelTimes: times(effectiveDistanceBase, spatial, rate),
+      summary
+    };
+  }
+  function querySpatialDistance(graph, from, to, { rate } = {}) {
+    const a = graph.nodes.get(from), b = graph.nodes.get(to);
+    if (!a || !b) throw new Error(`地点不存在：${!a ? from : to}`);
+    const straight = straightLine(a, b, graph.spatial, rate);
+    const route2 = routeInfo(shortestPaths(graph, from), from, to, graph.spatial, rate);
+    return {
+      sameSpace: a.spaceId === b.spaceId,
+      straight,
+      route: route2,
+      summary: `直线：${straight?.summary ?? "无法测距"}
+通道：${route2.summary}`
+    };
+  }
+  function renderLocationSlice(graph, focusId, { state, catalog, presentIds = [], maxNearby = 6, excludePresent = true } = {}) {
+    const { nodes, spatial } = graph, focus = nodes.get(focusId);
+    if (!focus) return null;
+    const chain = [], nearby = [], children = [];
+    for (let n = focus; n; n = nodes.get(n.parentId)) chain.unshift(n.name);
+    const paths = shortestPaths(graph, focusId);
+    for (const target of nodes.values()) {
+      if (target === focus) continue;
+      const child = target.parentId === focusId, exit = graph.adjacency.get(focusId).has(target.id);
+      if (!child && !exit && focus.parentId !== target.parentId) continue;
+      const line = straightLine(focus, target, spatial);
+      if (!child && !exit && !(line && focus.parentId === target.parentId)) continue;
+      const route2 = paths.has(target.id) ? routeInfo(paths, focusId, target.id, spatial) : null;
+      const distance = route2?.effectiveDistanceBase ?? line?.distanceBase;
+      const details = join([
+        line && `${line.bearing} ${line.distanceText}`,
+        line?.vertical,
+        focus.spaceId !== target.spaceId && "跨空间",
+        route2?.via.length && `经${route2.via.join("、")}`,
+        ...new Set((route2?.segments ?? []).flatMap((edge) => [edge.terrain, edge.method])),
+        formatDuration(distance, spatial)
+      ]);
+      const row = { id: target.id, distance: distance ?? Infinity, text: details ? `${target.name}（${details}）` : target.name };
+      if (child) children.push({ ...row, distance: line?.distanceBase ?? Infinity });
+      else nearby.push(row);
+    }
+    const compare = (a, b) => a.distance - b.distance || codepointCompare(a.id, b.id);
+    const shown = nearby.sort(compare).slice(0, maxNearby);
+    children.sort(compare);
+    const places = new Map([...shown, ...children].map((row) => [row.id, []]));
+    for (const group of list(catalog?.groups)) {
+      const { id, 内容: data } = group, run = state?.角色?.[id];
+      if (excludePresent && presentIds.includes(id)) continue;
+      if (state && (state.开局?.角色组?.[id]?.启用 !== true || run?.存亡 !== "存续")) continue;
+      places.get(state ? run.所在 : data?.初始所在)?.push(groupDisplayName(group, state));
+    }
+    const distribution = [...places].filter(([, names]) => names.length).map(([id, names]) => `${nodes.get(id).name}：${names.join("、")}`);
+    const slice = {
+      当前位置链: chain.join(" > "),
+      邻近与出口: shown.map((row) => row.text),
+      下级区域: children.map((row) => row.text),
+      角色分布: distribution
+    };
+    const text3 = pairs2(slice).filter(([, value]) => value.length).map(([key, value]) => `${key}：${Array.isArray(value) ? value.join("；") : value}`).join("\n");
+    return { slice, text: text3 };
+  }
+  function travelWarning(graph, previous, current) {
+    const { spatial } = graph, units = perDay.get(spatial?.时间基准);
+    if (!units || !previous || previous.place === current.place || previous.start > current.start) return null;
+    if (!graph.nodes.get(previous.place)?.positioned || !graph.nodes.get(current.place)?.positioned) return null;
+    const { straight, route: route2 } = querySpatialDistance(graph, previous.place, current.place);
+    if (!straight || route2.crossSpace || route2.segments.some((edge) => edge.method)) return null;
+    const distance = Math.min(straight.distanceBase, route2.effectiveDistanceBase ?? Infinity);
+    const required = distance / (Math.max(...Object.values(spatial.行程速率)) * units);
+    const available = Math.max(1, current.end - previous.start);
+    return required > available ? `${previous.place}至${current.place}相距 ${straight.distanceText}，最快约需 ${concise(required)} 天，可用 ${available} 天，请核对行程` : null;
+  }
 
   // core/declarations.mjs
   var PROTOTYPE_KEYS = /* @__PURE__ */ new Set(["__proto__", "constructor", "prototype"]);
@@ -6926,7 +7394,7 @@ ${end.comment}` : end.comment;
       if (!texts(value, allowEmpty)) add2(rule, name, `${label}须为${allowEmpty ? "" : "非空"}无重复文本列表`);
     }
     for (const name of REQUIRED_DECLARATIONS) requireFile(name);
-    for (const name of DECLARATION_FILES) if (has(raw, name) && !isMap2(raw[name])) add2("设定.格式", name, "声明须为映射");
+    for (const name of DECLARATION_FILES) if (name !== "空间" && has(raw, name) && !isMap2(raw[name])) add2("设定.格式", name, "声明须为映射");
     let calendar = null;
     if (has(raw, "纪年")) {
       try {
@@ -7055,6 +7523,8 @@ ${end.comment}` : end.comment;
       }
       for (const [name, schema4] of pairs2(value)) {
         if (!isText(name) || name === "名称" || name === "ID" || name === `${label}ID`) add2("设定.字段声明", file, `${label}不能声明空字段名、自身ID或名称`);
+        if (file === "条目库" && label === "地点" && LOCATION_SPATIAL_FIELDS.includes(name))
+          add2("设定.字段声明", file, `地点不能重复声明内建字段“${name}”`);
         if (file === "条目库" && label === "装备" && name === "唯一") add2("设定.字段声明", file, "装备不能重复声明内建字段“唯一”");
         field(schema4, file, `${label}.${name}`, variables, types);
       }
@@ -7245,6 +7715,9 @@ ${end.comment}` : end.comment;
         decl.timeLoop = { 启用: false };
       }
     }
+    const space = has(raw, "空间") ? validateSpatialDeclaration(raw.空间) : { spatial: null, issues: [] };
+    decl.spatial = space.spatial;
+    issues.push(...space.issues);
     return { decl: structuredClone(decl), issues };
   }
 
@@ -7597,6 +8070,91 @@ ${end.comment}` : end.comment;
     return { decl, issues };
   }
 
+  // checker/rules/spatial.mjs
+  async function checkSpatial(catalog, decl, options) {
+    const issues = [], graph = buildSpatialGraph(catalog, decl);
+    const report = (rule, file, message, level = "错误") => issues.push(issue(`空间.${rule}`, level, file, message));
+    const length = (value) => parseLengthValue(value, decl.spatial).value;
+    const root2 = catalog.descriptions.find((row) => row.文件 === "地点/地点.txt");
+    if (has(root2?.内容, "底图")) await checkMap(root2);
+    for (const entry of list(catalog.entries.地点)) {
+      const { id, 文件: file, 内容: data } = entry;
+      if (has(data, "坐标")) {
+        if (!Array.isArray(data.坐标) || ![2, 3].includes(data.坐标.length) || !data.坐标.every((v) => Number.isFinite(length(v))))
+          report("坐标", file, "坐标须含两个或三个合法长度");
+        if (graph.nodes.get(id)?.missingParentCoord) report("上级缺坐标", file, `上级“${entry.上级}”缺坐标`, "提示");
+      }
+      if (has(data, "独立空间") && typeof data.独立空间 !== "boolean") report("独立空间", file, "独立空间须为布尔值");
+      if (has(data, "底图")) await checkMap(entry);
+      if (!has(data, "通道")) continue;
+      if (!Array.isArray(data.通道)) report("通道", file, "通道须为列表");
+      const seen = /* @__PURE__ */ new Set();
+      for (const [index, item] of list(data.通道).entries()) {
+        const fail5 = (message) => report("通道", file, `通道[${index + 1}]：${message}`);
+        const edge = isText(item) ? { 目标: item } : item;
+        if (!isMap2(edge)) {
+          fail5("须为地点ID或映射");
+          continue;
+        }
+        for (const key of Object.keys(edge)) if (!["目标", "地形", "双向", "方式"].includes(key)) fail5(`未知键“${key}”`);
+        const to = edge.目标;
+        if (!isText(to) || !graph.nodes.has(to)) fail5("目标须为已有地点ID");
+        if (to === id) fail5("不能指向自身");
+        if (isText(to) && seen.has(to)) fail5(`重复目标“${to}”`);
+        seen.add(to);
+        if (has(edge, "地形") && (!isText(edge.地形) || !has(decl.spatial?.地形系数, edge.地形))) fail5("地形未声明");
+        if (has(edge, "双向") && typeof edge.双向 !== "boolean") fail5("双向须为布尔值");
+        if (has(edge, "方式") && !isText(edge.方式)) fail5("方式须为非空文本");
+        const reverse = graph.adjacency.get(to)?.get(id);
+        if (reverse?.explicit && codepointCompare(id, to) < 0 && reverse.terrain !== (edge.地形 ?? null))
+          report("通道冲突", file, `${id}与${to}往返地形不一致`, "提示");
+      }
+    }
+    if (decl.spatial && decl.calendar) checkTravel(catalog, graph, createCalendar(decl.calendar), report);
+    return issues;
+    async function checkMap({ 文件: file, 内容: { 底图: map2 } }) {
+      const name = map2?.文件, bounds = list(map2?.范围).map(length);
+      if (!isMap2(map2) || Object.keys(map2).length !== 2 || !isText(name) || /^(?:\/|[a-z]:)|[\\\0]|\.\./iu.test(name) || !/\.(svg|png|jpe?g|webp)$/iu.test(name) || bounds.length !== 4 || !(bounds[0] < bounds[2] && bounds[1] < bounds[3])) {
+        report("底图", file, "底图须含安全的相对图片文件名和有效范围 [西, 南, 东, 北]");
+        return;
+      }
+      const { root: root3, fs, path, checkBasemapFiles } = options;
+      if (checkBasemapFiles === false) return;
+      try {
+        const project = path.dirname(root3);
+        const base = path.resolve(project, "地图"), target = path.resolve(base, name);
+        const inside = (dir, value) => value.startsWith(dir + (path.sep ?? "/"));
+        if (!inside(base, target)) throw new Error("路径越界");
+        if (fs.realpath) {
+          const realBase = path.join(await fs.realpath(project), "地图");
+          if (!inside(realBase, await fs.realpath(target))) throw new Error("链接越界");
+        }
+        const svg = /\.svg$/iu.test(name);
+        const content = await fs.readFile(target, svg ? "utf8" : void 0);
+        if (svg) for (const message of validateSafeSvg(content).errors) report("SVG安全", file, `${name}：${message}`);
+      } catch {
+        report("底图文件", file, `无法安全读取地图/${name}`);
+      }
+    }
+  }
+  function checkTravel(catalog, graph, calendar, report) {
+    const visits = new Map(catalog.groups.map((group) => [group.id, []]));
+    for (const event of catalog.events) {
+      const data = event.内容, window = data?.触发时间;
+      const first = calendar.time(window?.最早), last = calendar.time(window?.最晚);
+      const place = list(data?.地点).find((id) => graph.nodes.get(id)?.positioned);
+      if (!place || !first || !last || first[0] > last[0]) continue;
+      for (const id of list(data.核心参与者)) visits.get(id)?.push({ place, start: first[0], end: last[1], file: event.文件 });
+    }
+    for (const [id, rows] of visits) {
+      rows.sort((a, b) => a.start - b.start || codepointCompare(a.file, b.file));
+      rows.forEach((row, index) => {
+        const warning = travelWarning(graph, rows[index - 1], row);
+        if (warning) report("行程过快", row.file, `${id}：${warning}`, "提示");
+      });
+    }
+  }
+
   // checker/rules/entries.mjs
   function checkEntries(catalog, decl) {
     const issues = [], add2 = (rule, file, message) => issues.push(issue(rule, "错误", file, message));
@@ -7618,6 +8176,7 @@ ${end.comment}` : end.comment;
         if (ids[library].has(entry.id)) add2("条目.重复ID", file, `ID“${entry.id}”重复，首次出现于${ids[library].get(entry.id)}`);
         else ids[library].set(entry.id, file);
         const allowedKeys = library === "装备" ? [idKey, "名称", "唯一", ...Object.keys(fields)] : [idKey, "名称", ...Object.keys(fields)];
+        if (library === "地点") allowedKeys.push(...LOCATION_SPATIAL_FIELDS);
         for (const key of Object.keys(value)) if (!allowedKeys.includes(key)) add2("条目.未声明字段", file, `字段“${key}”未声明`);
         if (!has(value, idKey)) add2("条目.缺必填", file, `缺少必填字段“${idKey}”`);
         else if (value[idKey] !== entry.id) add2("命名.文件名不符", file, `${idKey}必须等于文件名“${entry.id}”`);
@@ -8088,169 +8647,6 @@ ${end.comment}` : end.comment;
     }
   }
 
-  // core/profiles.mjs
-  function hasGroupBasicInfo(group) {
-    return Boolean(group?.基本信息文件);
-  }
-  function basicInfoSchemas(decl = {}) {
-    const additions = Object.fromEntries(
-      pairs2(decl?.textRules?.档案追加字段?.基本信息).filter(([name]) => !has(PROFILE_FIELDS.基本信息, name))
-    );
-    return { ...PROFILE_FIELDS.基本信息, ...additions };
-  }
-  function isListFieldSchema(schema4) {
-    if (!isMap2(schema4)) return false;
-    if (has(schema4, "形态") && schema4.形态 !== "文本") return true;
-    if ((has(schema4, "取值") || has(schema4, "引用")) && schema4.列表 === true) return true;
-    if (has(schema4, "集合")) return true;
-    return false;
-  }
-  function deepEqual(left, right) {
-    if (Object.is(left, right)) return true;
-    if (typeof left !== typeof right || left === null || right === null) return false;
-    if (Array.isArray(left) || Array.isArray(right)) {
-      if (!Array.isArray(left) || !Array.isArray(right) || left.length !== right.length) return false;
-      return left.every((item, index) => deepEqual(item, right[index]));
-    }
-    if (isMap2(left) && isMap2(right)) {
-      const leftKeys = Object.keys(left), rightKeys = Object.keys(right);
-      if (leftKeys.length !== rightKeys.length) return false;
-      return leftKeys.every((key) => has(right, key) && deepEqual(left[key], right[key]));
-    }
-    return false;
-  }
-  function mergeSkillSupplements(baseList, deltaList) {
-    if (!Array.isArray(deltaList)) return Array.isArray(baseList) ? structuredClone(baseList) : [];
-    if (deltaList.length === 0) return [];
-    const deltaById = /* @__PURE__ */ new Map();
-    for (const item of deltaList) {
-      if (isMap2(item) && isText(item.技能ID)) deltaById.set(item.技能ID, item);
-    }
-    const merged = [];
-    const consumed = /* @__PURE__ */ new Set();
-    for (const item of list(baseList)) {
-      if (isMap2(item) && isText(item.技能ID) && deltaById.has(item.技能ID)) {
-        merged.push(structuredClone(deltaById.get(item.技能ID)));
-        consumed.add(item.技能ID);
-      } else {
-        merged.push(structuredClone(item));
-      }
-    }
-    for (const item of deltaList) {
-      if (isMap2(item) && isText(item.技能ID) && consumed.has(item.技能ID)) continue;
-      merged.push(structuredClone(item));
-    }
-    return merged;
-  }
-  function mergeLayer(base, delta, schemas2, path = []) {
-    const result = {};
-    const orderedKeys = [
-      ...Object.keys(schemas2 ?? {}),
-      ...Object.keys(base).filter((key) => !has(schemas2, key)),
-      ...Object.keys(delta).filter((key) => !has(schemas2, key) && !has(base, key))
-    ];
-    for (const key of orderedKeys) {
-      const inBase = has(base, key);
-      const inDelta = has(delta, key);
-      if (!inBase && !inDelta) continue;
-      const schema4 = has(schemas2, key) ? schemas2[key] : null;
-      const isSkillSupplement = path.length === 1 && path[0] === "能力特征" && key === "技能补充";
-      if (!inDelta) {
-        result[key] = structuredClone(base[key]);
-        continue;
-      }
-      const deltaVal = delta[key];
-      if (isSkillSupplement) {
-        result[key] = mergeSkillSupplements(inBase ? base[key] : [], deltaVal);
-        continue;
-      }
-      if (isMap2(schema4?.子字段)) {
-        if (isMap2(deltaVal)) {
-          const baseSub = inBase && isMap2(base[key]) ? base[key] : {};
-          const mergedSub = mergeLayer(baseSub, deltaVal, schema4.子字段, [...path, key]);
-          if (Object.keys(mergedSub).length > 0 || schema4.必填) result[key] = mergedSub;
-        } else {
-          result[key] = structuredClone(deltaVal);
-        }
-        continue;
-      }
-      if (isListFieldSchema(schema4)) {
-        if (Array.isArray(deltaVal) && deltaVal.length === 0) {
-          if (schema4.必填) result[key] = [];
-        } else {
-          result[key] = structuredClone(deltaVal);
-        }
-        continue;
-      }
-      result[key] = structuredClone(deltaVal);
-    }
-    return result;
-  }
-  function mergeBasicInfo(base, delta, decl = {}) {
-    if (!isMap2(base)) return isMap2(delta) ? structuredClone(delta) : null;
-    if (!isMap2(delta)) return structuredClone(base);
-    return mergeLayer(base, delta, basicInfoSchemas(decl));
-  }
-  function resolveEffectiveBasicInfo(group, profileID, decl = {}) {
-    if (!isMap2(group) || !isText(profileID)) return null;
-    const profile = list(group.档案).find((item) => item?.id === profileID);
-    if (!profile) return null;
-    return mergeBasicInfo(hasGroupBasicInfo(group) ? group.基本信息 : null, profile.基本信息, decl);
-  }
-  function resolveEffectiveProfile(group, profileID, decl = {}) {
-    const profile = isMap2(group) && isText(profileID) ? list(group.档案).find((item) => item?.id === profileID) ?? null : null;
-    const mergedBasic = profile ? mergeBasicInfo(hasGroupBasicInfo(group) ? group.基本信息 : null, profile.基本信息, decl) : null;
-    return {
-      基本信息: mergedBasic,
-      角色印象: isMap2(profile?.角色印象) ? structuredClone(profile.角色印象) : null,
-      组级模式: hasGroupBasicInfo(group),
-      分期覆写: Boolean(profile && isMap2(profile.基本信息))
-    };
-  }
-  function resolveEffectiveInitialAbility(group, profileID, decl = {}) {
-    if (!isMap2(group) || !isText(profileID)) return {};
-    const registrations = list(group.内容?.档案).filter(isMap2);
-    const byID3 = new Map(registrations.filter((item) => isText(item.档案ID)).map((item) => [item.档案ID, item]));
-    const chain = [];
-    const visited = /* @__PURE__ */ new Set();
-    let current = byID3.get(profileID);
-    while (current && !visited.has(current.档案ID)) {
-      visited.add(current.档案ID);
-      chain.push(current);
-      current = isText(current.前置档案) ? byID3.get(current.前置档案) : null;
-    }
-    chain.reverse();
-    const dimensions = decl?.ability?.维度 ?? {};
-    const result = {};
-    for (const item of chain) {
-      if (!isMap2(item.初始能力)) continue;
-      for (const [name, initial] of pairs2(item.初始能力)) {
-        const dimension = has(dimensions, name) ? dimensions[name] : null;
-        const type = dimension?.类型;
-        if (type === "等级映射" || !type && isMap2(initial)) {
-          if (!isMap2(initial)) continue;
-          const target = isMap2(result[name]) ? result[name] : {};
-          for (const [key, rank] of pairs2(initial)) target[key] = rank;
-          result[name] = target;
-        } else if (type === "集合" || !type && Array.isArray(initial)) {
-          if (!Array.isArray(initial)) continue;
-          result[name] = structuredClone(initial);
-        } else {
-          result[name] = structuredClone(initial);
-        }
-      }
-    }
-    return result;
-  }
-  function groupDisplayName(group, state) {
-    if (!isMap2(group)) return null;
-    const versionID = state?.开局?.角色组?.[group.id]?.版本ID;
-    const version = list(group.内容?.版本).find((item) => item?.版本ID === versionID);
-    if (isText(version?.显示名)) return version.显示名;
-    if (isText(group.内容?.显示名)) return group.内容.显示名;
-    return isText(group.id) ? group.id : null;
-  }
-
   // checker/rules/text.mjs
   function visibleStrings(value, schema4 = {}, includeKeys = false) {
     if (typeof value === "string") return [value];
@@ -8274,7 +8670,8 @@ ${end.comment}` : end.comment;
       if (!["条目库实例", "条目库说明", "档案文件", "文本容器文件"].includes(record.种类) || record.扩展名 !== ".txt") continue;
       const profileKind = record.种类 === "档案文件" ? record.文件.split("/").at(-1).slice(0, -4) : null;
       const skipRawLength = profileKind === "基本信息" && layeredGroups.has(record.文件.split("/")[1]);
-      checkValues(record.文件, record.内容, visibleStrings(record.内容, profileKind ? { 子字段: { ...decl.textRules?.档案追加字段?.[profileKind], ...PROFILE_FIELDS[profileKind] } } : { 子字段: decl.libraries[record.文件.split("/")[0]]?.字段 }, ["条目库说明", "文本容器文件"].includes(record.种类)), skipRawLength ? null : profileKind ?? (descriptions.has(record.文件) ? "同名说明" : null));
+      const content = record.文件.startsWith("地点/") ? Object.fromEntries(pairs2(record.内容).filter(([key]) => !LOCATION_SPATIAL_FIELDS.includes(key))) : record.内容;
+      checkValues(record.文件, record.内容, visibleStrings(content, profileKind ? { 子字段: { ...decl.textRules?.档案追加字段?.[profileKind], ...PROFILE_FIELDS[profileKind] } } : { 子字段: decl.libraries[record.文件.split("/")[0]]?.字段 }, ["条目库说明", "文本容器文件"].includes(record.种类)), skipRawLength ? null : profileKind ?? (descriptions.has(record.文件) ? "同名说明" : null));
     }
     const basicSchema = { 子字段: { ...decl.textRules?.档案追加字段?.基本信息, ...PROFILE_FIELDS.基本信息 } };
     for (const group of catalog.groups) {
@@ -11887,7 +12284,7 @@ ${end.comment}` : end.comment;
   }
 
   // checker/core.mjs
-  async function checkWorldbookCore(root2, { fs, path, sampling = true }) {
+  async function checkWorldbookCore(root2, { fs, path, sampling = true, checkBasemapFiles = true }) {
     const { raw, compiled, decl, catalog, readIssues, loadIssues } = await compileWorldbook(root2, { fs, path });
     const issues = [...readIssues, ...loadIssues];
     const run = async (stage, module, callback) => {
@@ -11902,6 +12299,7 @@ ${end.comment}` : end.comment;
     issues.push(...await run("设定核对", "checkDeclarations", () => checkDeclarations(raw, catalog, compiled)));
     issues.push(...await run("目录与布局", "checkLayout", () => checkLayout(catalog, decl)));
     issues.push(...await run("条目", "checkEntries", () => checkEntries(catalog, decl)));
+    issues.push(...await run("空间", "checkSpatial", () => checkSpatial(catalog, decl, { root: root2, fs, path, checkBasemapFiles })));
     issues.push(...await run("角色组", "checkGroups", () => checkGroups(catalog, decl)));
     issues.push(...await run("档案", "checkProfiles", () => checkProfiles(catalog, decl)));
     issues.push(...await run("事件", "checkEvents", () => checkEvents(catalog, decl)));
@@ -12683,6 +13081,16 @@ ${end.comment}` : end.comment;
     }
     function indexEntry(library, entry) {
       const sourceKey = entryKey(library, entry.id), sourceType = "条目", sourceFile = entry.文件;
+      if (library === "地点") list(entry.内容?.通道).forEach((edge, i) => addTarget({
+        sourceKey,
+        sourceType,
+        sourceFile,
+        field: `通道[${i + 1}]${isMap2(edge) ? ".目标" : ""}`,
+        kind: "通道",
+        type: "条目",
+        id: isMap2(edge) ? edge.目标 : edge,
+        library
+      }));
       if (isText(entry.上级)) addTarget({
         sourceKey,
         sourceType,
@@ -14019,6 +14427,7 @@ ${timeLoopSection(decl.timeLoop, { bookkeeping: bookkeeping === true })}` : base
     世界线: freeze(["世界线ID"])
   });
   var mapSpec = (order, children = {}) => ({ order, children });
+  var basemapSpec = mapSpec(["文件", "范围"]);
   var seqSpec = (items) => ({ items });
   var BASIC_SPEC = mapSpec(Object.keys(PROFILE_FIELDS.基本信息), {
     稳定体貌: mapSpec(Object.keys(PROFILE_FIELDS.基本信息.稳定体貌.子字段)),
@@ -14114,7 +14523,7 @@ ${timeLoopSection(decl.timeLoop, { bookkeeping: bookkeeping === true })}` : base
   function specFor(kind, libraries2) {
     switch (kind?.种类) {
       case "声明":
-        return kind.名称 === "时间回溯" ? TIME_LOOP_SPEC : null;
+        return kind.名称 === "空间" ? mapSpec(SPATIAL_KEYS) : kind.名称 === "时间回溯" ? TIME_LOOP_SPEC : null;
       case "角色组":
         return GROUP_SPEC;
       case "事件":
@@ -14136,6 +14545,7 @@ ${timeLoopSection(decl.timeLoop, { bookkeeping: bookkeeping === true })}` : base
       case "条目": {
         const schema4 = libraries2[kind.库], parts = kind.路径, stem = kind.文件名;
         const description = schema4?.分法 === "按上下级" ? parts.length === 2 && stem === kind.库 : stem === (parts.length === 2 ? kind.库 : parts.at(-2));
+        if (description && kind.库 === "地点") return { children: { 底图: basemapSpec } };
         return description ? null : entrySpec(kind.库, schema4);
       }
       default:
@@ -14147,6 +14557,11 @@ ${timeLoopSection(decl.timeLoop, { bookkeeping: bookkeeping === true })}` : base
     const names = Object.keys(fields);
     const children = /* @__PURE__ */ Object.create(null);
     for (const name of names) children[name] = fieldSpec(fields[name]);
+    if (library === "地点") return mapSpec(["地点ID", "名称", ...names, ...LOCATION_SPATIAL_FIELDS], {
+      ...children,
+      通道: seqSpec(mapSpec(["目标", "地形", "双向", "方式"])),
+      底图: basemapSpec
+    });
     return mapSpec(library === "装备" ? ["装备ID", "名称", "唯一", ...names] : [`${library}ID`, "名称", ...names], children);
   }
   function fieldSpec(schema4) {
@@ -14550,7 +14965,7 @@ ${comment}` : comment;
     try {
       if (!isMap2(planOpenings) || !isMap2(defaults)) throw new TypeError("方案开场配置与缺省值须为映射");
       const fs = createMemFs(files), path = memPath;
-      const checked = await checkWorldbookCore(root2, { fs, path, sampling: !skipSampling });
+      const checked = await checkWorldbookCore(root2, { fs, path, sampling: !skipSampling, checkBasemapFiles: false });
       const { errors, hints, summary } = checked;
       if (errors.length) return validationResult(errors, hints, [], summary);
       const { catalog, decl } = await compileWorldbook(root2, { fs, path });
@@ -15722,6 +16137,7 @@ ${comment}` : comment;
       decl: declaration,
       protocol,
       settings: freeze(normalizeSettings(settings, declaration.libraries)),
+      spatial: buildSpatialGraph(source, declaration),
       bookkeeping: isBookkeeping,
       text: protocolText({ catalog: source, decl: declaration, templates, bookkeeping: isBookkeeping }),
       overview: containerText(source, "世界概况"),
@@ -15998,9 +16414,13 @@ ${comment}` : comment;
           const directory = directories.slice(0, index + 1).join("/"), file = `${directory}/${directories[index]}.txt`;
           if (descriptions.has(file)) continue;
           const record = router.descriptions.get(file);
-          if (record && nonempty(record.内容)) added.push({ file, item: { 说明: directories[index], 内容: clone4(record.内容) } });
+          const content = clone4(record?.内容);
+          if (file === "地点/地点.txt" && isMap2(content)) delete content.底图;
+          if (nonempty(content)) added.push({ file, item: { 说明: directories[index], 内容: content } });
         }
-        const item = clone4(entry.内容), size = chars(item) + added.reduce((sum, row) => sum + chars(row.item), 0);
+        const item = clone4(entry.内容);
+        if (name === "地点") for (const key of LOCATION_SPATIAL_FIELDS) delete item[key];
+        const size = chars(item) + added.reduce((sum, row) => sum + chars(row.item), 0);
         if (log.字符 + size > budget) {
           log.略过.push({ 条目ID: id, 原因: "超出字符" });
           continue;
@@ -16012,6 +16432,22 @@ ${comment}` : comment;
         items.push(item);
         log.字符 += size;
         log.选入.push({ 条目ID: id, 理由: reason, 字符: size });
+      }
+      if (name === "地点" && router.spatial.hasSpatialRouting && places.length && router.spatial.nodes.has(places[0])) {
+        const { slice } = renderLocationSlice(router.spatial, places[0], {
+          state: view.state,
+          catalog: router.catalog,
+          presentIds: present,
+          excludePresent: true
+        });
+        const item = { 空间切片: slice };
+        if (log.字符 + chars(item) > budget) delete slice.角色分布;
+        const size = chars(item);
+        if (log.字符 + size <= budget) {
+          items.push(item);
+          log.字符 += size;
+          log.选入.push({ 条目ID: "空间切片", 理由: "空间切片", 字符: size });
+        } else log.略过.push({ 条目ID: "空间切片", 原因: "超出字符" });
       }
       audit[name] = log;
       if (items.length) output[name] = items;
@@ -16515,7 +16951,7 @@ ${value}
     if (!event) return ["（事件不存在）"];
     const content = event.内容 ?? {};
     const references = analysis.references.get(event.id) ?? [];
-    const positive = [...new Set(references.filter((item) => !item.排斥).map((item) => item.事件ID))].sort(codepointCompare);
+    const positive2 = [...new Set(references.filter((item) => !item.排斥).map((item) => item.事件ID))].sort(codepointCompare);
     const excluded = [...new Set(references.filter((item) => item.排斥).map((item) => item.事件ID))].sort(codepointCompare);
     const branches = list(content.分支);
     const reachableBranches = branches.filter((branch) => analysis.branchReachable.get(event.id)?.has(branch?.分支ID)).map((branch) => branch.分支ID);
@@ -16530,7 +16966,7 @@ ${value}
       `- 确认策略：${text(content.确认策略) ?? "未知"}`,
       `- 核心参与者：${texts2(content.核心参与者)}`,
       `- 地点：${texts2(content.地点)}`,
-      `- 正向前置：${positive.length ? positive.map((id) => `事件:${id}`).join("、") : "无"}`,
+      `- 正向前置：${positive2.length ? positive2.map((id) => `事件:${id}`).join("、") : "无"}`,
       `- 排斥依赖：${excluded.length ? excluded.map((id) => `事件:${id}`).join("、") : "无"}`,
       `- 可达状态：${analysis.reachable.has(event.id) ? "可达" : "不可达"}（分支可达：${reachableBranches.length ? reachableBranches.join("、") : "无"}）`,
       "- 分支："
@@ -20545,6 +20981,29 @@ ${chapterTail}`);
       { key: "main", chapters: novelTree.mainChapters ?? [] },
       ...(novelTree.branches ?? []).map((b) => ({ key: `branch:${b.id}`, chapters: b.chapters ?? [] }))
     ] : [{ key: "single", chapters: targetChapters }];
+    if (decl.spatial) {
+      const graph = buildSpatialGraph(catalog, decl);
+      const targets = new Set(targetChapters.map((ch) => ch.path));
+      for (const chapters of [novelTree.mainChapters ?? [], ...(novelTree.branches ?? []).map((b) => b.chapters ?? [])]) {
+        const previous = /* @__PURE__ */ new Map();
+        for (const chapter of chapters) {
+          const { location, time, present, narrativeOrder } = extractChapterAnchor(novelTree, chapter);
+          const interval = resolveCalendarInterval(calendar, time);
+          const visit3 = interval && narrativeOrder === "顺叙" && graph.nodes.get(location)?.positioned ? { place: location, start: interval[0], end: interval[1] } : null;
+          for (const id of present) {
+            if (!groupMap.has(id)) continue;
+            const warning = visit3 && targets.has(chapter.path) && travelWarning(graph, previous.get(id), visit3);
+            if (warning) push(chapter.path, "spatial", "spatial.travel_too_fast", "warning", {
+              title: `角色「${id}」行程可能过快`,
+              evidence: warning,
+              entityId: id,
+              suggestion: "请核对两章的时间、地点或特殊通行方式。"
+            });
+            previous.set(id, visit3);
+          }
+        }
+      }
+    }
     const regressionMap = /* @__PURE__ */ new Map();
     if (isAll) {
       for (const seqGroup of sequences) {
@@ -20800,6 +21259,7 @@ ${chapterTail}`);
       }
     }
     const byCategory = { reference: 0, timeline: 0, character_lifecycle: 0, spoiler: 0, branch_choices: 0 };
+    if (decl.spatial) byCategory.spatial = 0;
     for (const item of issues) {
       if (has(byCategory, item.category)) byCategory[item.category] += 1;
     }
@@ -23228,7 +23688,7 @@ ${nextFiles[basicPath]}
     const hasWorldbookPrefix = normalizedPairs.some(([key]) => key.startsWith("世界书/"));
     const out = {};
     for (const [key, content] of normalizedPairs) {
-      const isProjectMeta = key === "卡面.yaml" || key === "yggdrasill.yaml" || key.startsWith("世界书/") || key.startsWith("作者资料/") || key.startsWith("外观/") || key.startsWith("小说/");
+      const isProjectMeta = key === "卡面.yaml" || key === "yggdrasill.yaml" || key.startsWith("世界书/") || key.startsWith("作者资料/") || key.startsWith("地图/") || key.startsWith("外观/") || key.startsWith("小说/");
       const normalizedKey = hasWorldbookPrefix || isProjectMeta ? key : `世界书/${key}`;
       out[normalizedKey] = content;
     }

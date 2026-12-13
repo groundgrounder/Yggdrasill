@@ -19,7 +19,7 @@ import {createTempPackRepo} from './helpers.mjs';
 const execFileAsync = promisify(execFile);
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const fogProject = path.join(repo, 'test/fixtures/雾港');
-const EXPECTED_PROGRAM_FINGERPRINT = '0d5e8b0141fccb1934a3d0e837038949a417ac96129775236efb40a2179e905b';
+const EXPECTED_PROGRAM_FINGERPRINT = 'fddfb2a3ee5b46e4af484bba525b87d8d0d214951986b3d12463d55bf7e141e4';
 
 async function makeTempDir(t, prefix = 'ygg-clean-test-') {
   const dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), prefix)));
@@ -81,6 +81,7 @@ function createWritableMemFs(initialFiles) {
 
 test('纯 JS 内核静态扫描、零 alias 打包与完整 core/pure.mjs 内存实跑', async t => {
   const pureFiles = [
+    'core/spatial.mjs', 'checker/rules/spatial.mjs',
     'core/format-core.mjs',
     'core/migrate-core.mjs',
     'core/context-preview-core.mjs',
@@ -320,9 +321,9 @@ test('adapter/pack.mjs 支持只读安装目录自动回退 cwd 与显式 output
   assert.match(flakeNix, /"\$ygg" pack/u);
   assert.match(flakeNix, /"\$ygg" play inspect/u);
 
-  // 2. 64 文件程序指纹严格不变
+  // 2. 66 文件程序指纹严格不变
   const program = await collectProgram(repo);
-  assert.equal(program.length, 64);
+  assert.equal(program.length, 66);
   assert.equal(digestEntries(program), EXPECTED_PROGRAM_FINGERPRINT);
 
   // 3. 显式 outputDir 打包

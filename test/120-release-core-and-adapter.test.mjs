@@ -512,7 +512,7 @@ test('100C 打包卡显式兼容 v0.8.1，历史逐楼重放通过，解包预�
   });
   assert.equal(path.relative(path.join(repo, 'adapter/dist'), packed.cardFile), '雾港- 灯塔-.json');
   const inspected = await inspectCard(packed.cardFile);
-  assert.equal(inspected.manifest.程序文件.length, 64);
+  assert.equal(inspected.manifest.程序文件.length, 66);
   const {version} = JSON.parse(await fs.readFile(path.join(repo, 'package.json'), 'utf8'));
   assert.equal(inspected.manifest.程序版本, version);
   assert.deepEqual(inspected.manifest.兼容程序, [legacyFingerprint]);
@@ -545,8 +545,10 @@ test('100C 打包卡显式兼容 v0.8.1，历史逐楼重放通过，解包预�
 });
 
 
-test('v1.0.0 与 v1.0.1 自建存档通过兼容程序指纹逐楼重放', async t => {
-  const previous = '17af913a480d75ecccb7d0079c64878a8dcc770f51ba629ed4c525a3879a15a5';
+for (const [versions, previous] of [
+  [['1.0.0', '1.0.1'], '17af913a480d75ecccb7d0079c64878a8dcc770f51ba629ed4c525a3879a15a5'],
+  [['1.0.2', '1.0.3'], '0d5e8b0141fccb1934a3d0e837038949a417ac96129775236efb40a2179e905b'],
+]) test(`v${versions.join(' 与 v')} 自建存档通过兼容程序指纹逐楼重放`, async t => {
   const repo = await createTempPackRepo(t);
   const {compatible} = parsePackArgs(['--compatible', previous]);
   const packed = await packCard({
@@ -554,7 +556,7 @@ test('v1.0.0 与 v1.0.1 自建存档通过兼容程序指纹逐楼重放', async
     faceFile: path.join(fixtureProject, '卡面.yaml'), compatible, stdout: {write() {}},
   });
   const {manifest, bundle} = await inspectCard(packed.cardFile);
-  assert.equal(manifest.程序文件.length, 64);
+  assert.equal(manifest.程序文件.length, 66);
   assert.notEqual(manifest.程序指纹, previous);
   assert.deepEqual(manifest.兼容程序, [previous]);
   const protocol = createProtocol(await compileNovelWorldbook(await readNodeFiles(fixtureProject)));
@@ -567,7 +569,7 @@ test('v1.0.0 与 v1.0.1 自建存档通过兼容程序指纹逐楼重放', async
     }}],
     [{写场景: {当前地点: {地标: '灯塔', 场景: '值守室'}}}],
   ];
-  for (const version of ['1.0.0', '1.0.1']) {
+  for (const version of versions) {
     let state = protocol.seal(opening);
     const oldManifest = storedManifest({
       ...manifest, 程序指纹: previous, 程序版本: version, 兼容程序: [],

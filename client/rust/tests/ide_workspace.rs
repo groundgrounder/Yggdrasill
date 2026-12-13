@@ -5,7 +5,7 @@ use serde_json::{json, Value};
 use ygg_rust_core::{engine, package, storage, workspace};
 
 const EXPECTED_PROGRAM_FINGERPRINT: &str =
-    "0d5e8b0141fccb1934a3d0e837038949a417ac96129775236efb40a2179e905b";
+    "fddfb2a3ee5b46e4af484bba525b87d8d0d214951986b3d12463d55bf7e141e4";
 
 fn repo_root() -> PathBuf {
     // client/rust -> repo root
@@ -465,7 +465,7 @@ fn test_local_workspace_export_png_and_zip_roundtrip() {
     assert_eq!(
         png_res.program_fingerprint.as_deref(),
         Some(EXPECTED_PROGRAM_FINGERPRINT),
-        "导出成品卡的 64 文件酒馆程序指纹必须严格锁死"
+        "导出成品卡的 66 文件酒馆程序指纹必须严格锁死"
     );
 
     // 从导出的 PNG 提取并导入到新的本地目录，验证往返完整性

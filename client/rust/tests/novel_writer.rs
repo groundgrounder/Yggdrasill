@@ -17,7 +17,7 @@ use ygg_rust_core::package;
 use ygg_rust_core::storage;
 
 const EXPECTED_PROGRAM_FINGERPRINT: &str =
-    "0d5e8b0141fccb1934a3d0e837038949a417ac96129775236efb40a2179e905b";
+    "fddfb2a3ee5b46e4af484bba525b87d8d0d214951986b3d12463d55bf7e141e4";
 
 fn client_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -237,7 +237,7 @@ fn test_novel_isolation_check_png_and_zip_roundtrip() {
     let checked: Value = serde_json::from_str(&checked_raw).unwrap();
     assert_eq!(checked["errors"].as_array().unwrap().len(), 0);
 
-    // 2. 导出 PNG 成品卡：世界书哈希与 64 文件指纹严格不变，且拆包不含 小说/
+    // 2. 导出 PNG 成品卡：世界书哈希与 66 文件指纹严格不变，且拆包不含 小说/
     let after_png = tmp.0.join("after-novel-sanguo.png");
     let after_export =
         package::export_world_card_png(&app_dir, &sanguo.id, after_png.to_str().unwrap())

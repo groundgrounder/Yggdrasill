@@ -493,7 +493,7 @@ test('A5 真实打包卡叠加双模式补丁，原地替换后 JSON 与大卡 P
     for (const key of ['程序文件', '程序指纹', '程序版本', '记录格式', '兼容程序'])
       assert.deepEqual(unpacked.manifest[key], original.manifest[key]);
     for (const key of ['权限', 'templates', 'themes']) assert.deepEqual(unpacked.bundle[key], original.bundle[key]);
-    assert.equal(unpacked.manifest.程序文件.length, 64);
+    assert.equal(unpacked.manifest.程序文件.length, 66);
     assert.equal(unpacked.manifest.程序指纹, programFingerprint);
     assert.equal(original.manifest.世界书哈希, baselineHashes[0]);
     const entries = Object.entries(files).map(([路径, text]) => ({路径, SHA256: digest(text), 长度: Buffer.byteLength(text)}));

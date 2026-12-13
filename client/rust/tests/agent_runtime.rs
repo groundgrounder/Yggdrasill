@@ -17,7 +17,7 @@ use ygg_rust_core::{engine, llm::LlmMessage, storage, workspace};
 const NOVEL: &str = "小说/正文/01.md";
 const NOTES: &str = "作者资料/大纲.md";
 const SECRET: &str = "mock-agent-private-credential";
-const FINGERPRINT: &str = "0d5e8b0141fccb1934a3d0e837038949a417ac96129775236efb40a2179e905b";
+const FINGERPRINT: &str = "fddfb2a3ee5b46e4af484bba525b87d8d0d214951986b3d12463d55bf7e141e4";
 
 struct Fixture {
     dir: PathBuf,
