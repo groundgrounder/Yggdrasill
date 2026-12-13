@@ -33,12 +33,22 @@ abstract final class YggIcons {
   static const IconData worldRef = LucideIcons.bookMarked;
   static const IconData autocomplete = LucideIcons.codeXml;
 
-  // 五大世界观可视化视图
+  // 六大世界观可视化视图
   static const IconData worldTree = LucideIcons.gitFork;
   static const IconData relationGraph = LucideIcons.network;
   static const IconData characterProfiles = LucideIcons.contactRound;
   static const IconData whatIf = LucideIcons.gitBranch;
   static const IconData contextPreview = LucideIcons.scanSearch;
+  static const IconData worldMap = LucideIcons.map;
+
+  // 地图测距、空间编辑与联动动作
+  static const IconData ruler = LucideIcons.ruler;
+  static const IconData movePosition = LucideIcons.move;
+  static const IconData elevation = LucideIcons.building2;
+  static const IconData spacePartition = LucideIcons.globe;
+  static const IconData routePath = LucideIcons.route;
+  static const IconData travelTo = LucideIcons.navigation;
+  static const IconData pinLocation = LucideIcons.locateFixed;
 
   // 顶栏与布局开关
   static const IconData sidebarLeft = LucideIcons.panelLeft;

@@ -3112,4 +3112,302 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get agentExtNoProjectNotice => '当前未打开作品，仅可编辑全局指令。';
+
+  @override
+  String get ideVisWorldMap => '地图';
+
+  @override
+  String get ideCmdOpenWorldMap => '打开地图';
+
+  @override
+  String get ideMapWorldRoot => '世界';
+
+  @override
+  String get ideMapSpacePrefix => '空间：';
+
+  @override
+  String get ideMapFloorPrefix => '高度：';
+
+  @override
+  String get ideMapFloorAll => '全部';
+
+  @override
+  String get ideMapEditToggle => '编辑位置';
+
+  @override
+  String get ideMapMeasureToggle => '测距';
+
+  @override
+  String get ideMapEmpty => '当前世界书暂无可展示的地点';
+
+  @override
+  String get ideMapAutoLayoutNotice => '当前层含未定位地点，已按结构自动排布，可开启「编辑位置」拖拽保存坐标。';
+
+  @override
+  String get ideMapAutoLayoutBadge => '自动排布';
+
+  @override
+  String get ideMapPositionedBadge => '已定位';
+
+  @override
+  String get ideMapIndependentBadge => '独立空间';
+
+  @override
+  String get ideMapMissingParentBadge => '上级缺坐标';
+
+  @override
+  String get ideMapActiveNovelBadge => '本章地点';
+
+  @override
+  String get ideMapActivePlayBadge => '当前所在';
+
+  @override
+  String get ideMapVisitedBadge => '已探索';
+
+  @override
+  String get ideMapNorthShort => '北';
+
+  @override
+  String ideMapScaleUnitFallback(String value) {
+    return '$value 单位';
+  }
+
+  @override
+  String ideMapNodeStatsBadge(int chars, int events) {
+    return '$chars 人 · $events 事件';
+  }
+
+  @override
+  String ideMapExitToLabel(String name) {
+    return '通往 $name';
+  }
+
+  @override
+  String get ideMapCrossSpaceTag => '跨空间';
+
+  @override
+  String get ideMapEnterSublevel => '进入下层';
+
+  @override
+  String get ideMapBackToParent => '返回上层';
+
+  @override
+  String get ideMapSetNovelLocation => '设为本章地点';
+
+  @override
+  String get ideMapSetNovelLocationNotice => '请先在写作视图打开章节，再设置本章地点。';
+
+  @override
+  String ideMapSetNovelLocationToast(String name) {
+    return '已将本章地点设为「$name」';
+  }
+
+  @override
+  String get ideMapTravelHere => '前往此地';
+
+  @override
+  String ideMapTravelCommand(String name) {
+    return '前往 $name';
+  }
+
+  @override
+  String ideMapTravelPrefilledToast(String command) {
+    return '已在扮演输入框填入「$command」';
+  }
+
+  @override
+  String get ideMapSectionCoords => '空间坐标';
+
+  @override
+  String ideMapCoordOffset(String coord) {
+    return '相对偏移：$coord';
+  }
+
+  @override
+  String ideMapCoordGlobal(String coord) {
+    return '全局坐标：$coord';
+  }
+
+  @override
+  String get ideMapCoordUnset => '尚未设置坐标';
+
+  @override
+  String get ideMapSectionSlice => '周边概览';
+
+  @override
+  String get ideMapSliceLoading => '正在读取周边概览…';
+
+  @override
+  String get ideMapSliceEmpty => '暂无周边地点信息';
+
+  @override
+  String ideMapSectionDirectChars(int count) {
+    return '本地角色（$count）';
+  }
+
+  @override
+  String ideMapSectionSubChars(int count) {
+    return '下级角色（$count）';
+  }
+
+  @override
+  String ideMapSectionDirectEvents(int count) {
+    return '本地事件（$count）';
+  }
+
+  @override
+  String ideMapSectionSubEvents(int count) {
+    return '下级事件（$count）';
+  }
+
+  @override
+  String ideMapFromChildTag(String name) {
+    return '位于 $name';
+  }
+
+  @override
+  String ideMapSectionSubLocations(int count) {
+    return '下级地点（$count）';
+  }
+
+  @override
+  String get ideMapTimelineAll => '全时期';
+
+  @override
+  String get ideMapTimelineFilter => '按时间筛选';
+
+  @override
+  String ideMapTimelinePointLabel(String label, int count) {
+    return '$label · $count 事件';
+  }
+
+  @override
+  String get ideMapMeasurePromptStart => '点击地图上任意地点作为测距起点。';
+
+  @override
+  String ideMapMeasurePromptEnd(String name) {
+    return '起点已选「$name」，再点击另一地点查看测距对比。';
+  }
+
+  @override
+  String get ideMapMeasureTitle => '测距对比';
+
+  @override
+  String get ideMapMeasureClear => '清除测距';
+
+  @override
+  String get ideMapMeasureStraight => '直线';
+
+  @override
+  String get ideMapMeasureRoute => '通道';
+
+  @override
+  String get ideMapMeasureUnreachable => '通道不可达';
+
+  @override
+  String get ideMapMeasureCrossSpace => '跨独立空间无法直算直线距离';
+
+  @override
+  String ideMapMeasureVia(String nodes) {
+    return '经由：$nodes';
+  }
+
+  @override
+  String ideMapMeasureDistancePair(String physical, String effective) {
+    return '路程 $physical · 等效 $effective';
+  }
+
+  @override
+  String get ideMapMeasureLoading => '正在计算距离…';
+
+  @override
+  String ideMapDragOffsetPreview(String offset) {
+    return '偏移 $offset';
+  }
+
+  @override
+  String ideMapDragNearestPreview(
+    String name,
+    String bearing,
+    String distance,
+  ) {
+    return '距「$name」$bearing $distance';
+  }
+
+  @override
+  String ideMapSavedCoordToast(String name) {
+    return '已更新「$name」坐标';
+  }
+
+  @override
+  String get ideMapInitSpatialTitle => '初始化空间设定';
+
+  @override
+  String get ideMapInitSpatialBody =>
+      '当前作品尚未创建空间单位设定，可选择预设生成「设定/空间.yaml」并保存本次坐标，或仅写入纯数字坐标。';
+
+  @override
+  String get ideMapPresetAncientTitle => '古风尺度';
+
+  @override
+  String get ideMapPresetAncientDesc => '步、丈、里；步行、骑行、行军；官道、山路、水路。';
+
+  @override
+  String get ideMapPresetModernTitle => '现代尺度';
+
+  @override
+  String get ideMapPresetModernDesc => '米、公里；步行、驾车、高铁；公路、山路、航线。';
+
+  @override
+  String get ideMapPresetScifiTitle => '星际尺度';
+
+  @override
+  String get ideMapPresetScifiDesc => '天文单位、光年；亚光速、跃迁；航道、星云。';
+
+  @override
+  String get ideMapInitSpatialConfirm => '套用预设并保存';
+
+  @override
+  String get ideMapInitSpatialNumericOnly => '仅保存纯数字坐标';
+
+  @override
+  String ideMapInitSpatialSavedToast(String name) {
+    return '已创建空间设定并保存「$name」坐标';
+  }
+
+  @override
+  String get ideMapPresentHereTag => '在场';
+
+  @override
+  String get ideMapDetailsCollapse => '收起信息';
+
+  @override
+  String get ideMapDetailsExpand => '展开信息';
+
+  @override
+  String get ideMapBearingEast => '正东';
+
+  @override
+  String get ideMapBearingNortheast => '东北';
+
+  @override
+  String get ideMapBearingNorth => '正北';
+
+  @override
+  String get ideMapBearingNorthwest => '西北';
+
+  @override
+  String get ideMapBearingWest => '正西';
+
+  @override
+  String get ideMapBearingSouthwest => '西南';
+
+  @override
+  String get ideMapBearingSouth => '正南';
+
+  @override
+  String get ideMapBearingSoutheast => '东南';
+
+  @override
+  String get ideMapBearingSame => '同点';
 }

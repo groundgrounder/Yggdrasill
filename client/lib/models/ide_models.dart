@@ -11,9 +11,15 @@ abstract final class YggIdeSchema {
   static const String fileConfig = 'yggdrasill.yaml';
   static const String fileAgentsInstructions = 'AGENTS.md';
   static const String fileLibrariesDecl = '世界书/设定/条目库.yaml';
+  static const String fileSpatialDecl = '世界书/设定/空间.yaml';
   static const String suffixEventFile = '/事件.txt';
   static const String defaultLibraryLocation = '地点';
   static const String migrateTotalGroupsKey = '总角色组';
+  static const String spaceWorldId = '__world__';
+  static const String spatialSliceChainKey = '当前位置链';
+  static const String spatialSliceNearbyKey = '邻近与出口';
+  static const String spatialSliceChildrenKey = '下级区域';
+  static const String spatialSliceCharactersKey = '角色分布';
 
   static const Set<String> defaultExpandedDirs = <String>{
     '世界书',

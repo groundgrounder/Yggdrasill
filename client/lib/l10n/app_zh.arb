@@ -1780,5 +1780,257 @@
     }
   },
   "agentExtInstructionsTruncateWarn": "当前内容超过 16 KB 上限，对话时超出部分会被截断。",
-  "agentExtNoProjectNotice": "当前未打开作品，仅可编辑全局指令。"
+  "agentExtNoProjectNotice": "当前未打开作品，仅可编辑全局指令。",
+  "ideVisWorldMap": "地图",
+  "ideCmdOpenWorldMap": "打开地图",
+  "ideMapWorldRoot": "世界",
+  "ideMapSpacePrefix": "空间：",
+  "ideMapFloorPrefix": "高度：",
+  "ideMapFloorAll": "全部",
+  "ideMapEditToggle": "编辑位置",
+  "ideMapMeasureToggle": "测距",
+  "ideMapEmpty": "当前世界书暂无可展示的地点",
+  "ideMapAutoLayoutNotice": "当前层含未定位地点，已按结构自动排布，可开启「编辑位置」拖拽保存坐标。",
+  "ideMapAutoLayoutBadge": "自动排布",
+  "ideMapPositionedBadge": "已定位",
+  "ideMapIndependentBadge": "独立空间",
+  "ideMapMissingParentBadge": "上级缺坐标",
+  "ideMapActiveNovelBadge": "本章地点",
+  "ideMapActivePlayBadge": "当前所在",
+  "ideMapVisitedBadge": "已探索",
+  "ideMapNorthShort": "北",
+  "ideMapScaleUnitFallback": "{value} 单位",
+  "@ideMapScaleUnitFallback": {
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "ideMapNodeStatsBadge": "{chars} 人 · {events} 事件",
+  "@ideMapNodeStatsBadge": {
+    "placeholders": {
+      "chars": {
+        "type": "int"
+      },
+      "events": {
+        "type": "int"
+      }
+    }
+  },
+  "ideMapExitToLabel": "通往 {name}",
+  "@ideMapExitToLabel": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "ideMapCrossSpaceTag": "跨空间",
+  "ideMapEnterSublevel": "进入下层",
+  "ideMapBackToParent": "返回上层",
+  "ideMapSetNovelLocation": "设为本章地点",
+  "ideMapSetNovelLocationNotice": "请先在写作视图打开章节，再设置本章地点。",
+  "ideMapSetNovelLocationToast": "已将本章地点设为「{name}」",
+  "@ideMapSetNovelLocationToast": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "ideMapTravelHere": "前往此地",
+  "ideMapTravelCommand": "前往 {name}",
+  "@ideMapTravelCommand": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "ideMapTravelPrefilledToast": "已在扮演输入框填入「{command}」",
+  "@ideMapTravelPrefilledToast": {
+    "placeholders": {
+      "command": {
+        "type": "String"
+      }
+    }
+  },
+  "ideMapSectionCoords": "空间坐标",
+  "ideMapCoordOffset": "相对偏移：{coord}",
+  "@ideMapCoordOffset": {
+    "placeholders": {
+      "coord": {
+        "type": "String"
+      }
+    }
+  },
+  "ideMapCoordGlobal": "全局坐标：{coord}",
+  "@ideMapCoordGlobal": {
+    "placeholders": {
+      "coord": {
+        "type": "String"
+      }
+    }
+  },
+  "ideMapCoordUnset": "尚未设置坐标",
+  "ideMapSectionSlice": "周边概览",
+  "ideMapSliceLoading": "正在读取周边概览…",
+  "ideMapSliceEmpty": "暂无周边地点信息",
+  "ideMapSectionDirectChars": "本地角色（{count}）",
+  "@ideMapSectionDirectChars": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ideMapSectionSubChars": "下级角色（{count}）",
+  "@ideMapSectionSubChars": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ideMapSectionDirectEvents": "本地事件（{count}）",
+  "@ideMapSectionDirectEvents": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ideMapSectionSubEvents": "下级事件（{count}）",
+  "@ideMapSectionSubEvents": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ideMapFromChildTag": "位于 {name}",
+  "@ideMapFromChildTag": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "ideMapSectionSubLocations": "下级地点（{count}）",
+  "@ideMapSectionSubLocations": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ideMapTimelineAll": "全时期",
+  "ideMapTimelineFilter": "按时间筛选",
+  "ideMapTimelinePointLabel": "{label} · {count} 事件",
+  "@ideMapTimelinePointLabel": {
+    "placeholders": {
+      "label": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ideMapMeasurePromptStart": "点击地图上任意地点作为测距起点。",
+  "ideMapMeasurePromptEnd": "起点已选「{name}」，再点击另一地点查看测距对比。",
+  "@ideMapMeasurePromptEnd": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "ideMapMeasureTitle": "测距对比",
+  "ideMapMeasureClear": "清除测距",
+  "ideMapMeasureStraight": "直线",
+  "ideMapMeasureRoute": "通道",
+  "ideMapMeasureUnreachable": "通道不可达",
+  "ideMapMeasureCrossSpace": "跨独立空间无法直算直线距离",
+  "ideMapMeasureVia": "经由：{nodes}",
+  "@ideMapMeasureVia": {
+    "placeholders": {
+      "nodes": {
+        "type": "String"
+      }
+    }
+  },
+  "ideMapMeasureDistancePair": "路程 {physical} · 等效 {effective}",
+  "@ideMapMeasureDistancePair": {
+    "placeholders": {
+      "physical": {
+        "type": "String"
+      },
+      "effective": {
+        "type": "String"
+      }
+    }
+  },
+  "ideMapMeasureLoading": "正在计算距离…",
+  "ideMapDragOffsetPreview": "偏移 {offset}",
+  "@ideMapDragOffsetPreview": {
+    "placeholders": {
+      "offset": {
+        "type": "String"
+      }
+    }
+  },
+  "ideMapDragNearestPreview": "距「{name}」{bearing} {distance}",
+  "@ideMapDragNearestPreview": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "bearing": {
+        "type": "String"
+      },
+      "distance": {
+        "type": "String"
+      }
+    }
+  },
+  "ideMapSavedCoordToast": "已更新「{name}」坐标",
+  "@ideMapSavedCoordToast": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "ideMapInitSpatialTitle": "初始化空间设定",
+  "ideMapInitSpatialBody": "当前作品尚未创建空间单位设定，可选择预设生成「设定/空间.yaml」并保存本次坐标，或仅写入纯数字坐标。",
+  "ideMapPresetAncientTitle": "古风尺度",
+  "ideMapPresetAncientDesc": "步、丈、里；步行、骑行、行军；官道、山路、水路。",
+  "ideMapPresetModernTitle": "现代尺度",
+  "ideMapPresetModernDesc": "米、公里；步行、驾车、高铁；公路、山路、航线。",
+  "ideMapPresetScifiTitle": "星际尺度",
+  "ideMapPresetScifiDesc": "天文单位、光年；亚光速、跃迁；航道、星云。",
+  "ideMapInitSpatialConfirm": "套用预设并保存",
+  "ideMapInitSpatialNumericOnly": "仅保存纯数字坐标",
+  "ideMapInitSpatialSavedToast": "已创建空间设定并保存「{name}」坐标",
+  "@ideMapInitSpatialSavedToast": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "ideMapPresentHereTag": "在场",
+  "ideMapDetailsCollapse": "收起信息",
+  "ideMapDetailsExpand": "展开信息",
+  "ideMapBearingEast": "正东",
+  "ideMapBearingNortheast": "东北",
+  "ideMapBearingNorth": "正北",
+  "ideMapBearingNorthwest": "西北",
+  "ideMapBearingWest": "正西",
+  "ideMapBearingSouthwest": "西南",
+  "ideMapBearingSouth": "正南",
+  "ideMapBearingSoutheast": "东南",
+  "ideMapBearingSame": "同点"
 }

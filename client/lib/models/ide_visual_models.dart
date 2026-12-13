@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'ide_models.dart';
+
 /// 桌面端第 4B 波可视化画布、What-If 推演与动态上下文路由预览的数据模型。
 class IdeWorldlineItem {
   const IdeWorldlineItem({
@@ -129,9 +131,7 @@ class IdeWorldTreeNode {
       defaultBranch: (map['defaultBranch'] ?? '').toString(),
       branches: (map['branches'] as List<dynamic>? ?? const <dynamic>[])
           .whereType<Map<dynamic, dynamic>>()
-          .map(
-            (e) => IdeWorldTreeBranch.fromJson(Map<String, dynamic>.from(e)),
-          )
+          .map((e) => IdeWorldTreeBranch.fromJson(Map<String, dynamic>.from(e)))
           .toList(),
       participants: (map['participants'] as List<dynamic>? ?? const <dynamic>[])
           .map((e) => e.toString())
@@ -318,7 +318,8 @@ class IdeRelationEdge {
   final String id;
   final String from;
   final String to;
-  final String relationType; // character_relation | co_occurrence | event_participation | affiliation
+  final String
+  relationType; // character_relation | co_occurrence | event_participation | affiliation
   final String label;
   final bool directed;
   final String file;
@@ -485,15 +486,16 @@ class IdeCharacterPeriodProfile {
           (map['inheritedAbilities'] as List<dynamic>? ?? const <dynamic>[])
               .whereType<Map<dynamic, dynamic>>()
               .map(
-                (e) => IdeInheritedAbility.fromJson(
-                  Map<String, dynamic>.from(e),
-                ),
+                (e) =>
+                    IdeInheritedAbility.fromJson(Map<String, dynamic>.from(e)),
               )
               .toList(),
       deltaFromPrevious:
           (map['deltaFromPrevious'] as List<dynamic>? ?? const <dynamic>[])
               .whereType<Map<dynamic, dynamic>>()
-              .map((e) => IdeProfileDelta.fromJson(Map<String, dynamic>.from(e)))
+              .map(
+                (e) => IdeProfileDelta.fromJson(Map<String, dynamic>.from(e)),
+              )
               .toList(),
     );
   }
@@ -597,6 +599,7 @@ class IdeWorldVisualsModel {
     required this.worldTree,
     required this.relationGraph,
     required this.characterProfiles,
+    this.worldMap = const IdeWorldMapModel.empty(),
   });
 
   factory IdeWorldVisualsModel.empty() => IdeWorldVisualsModel(
@@ -607,6 +610,7 @@ class IdeWorldVisualsModel {
     worldTree: IdeWorldTreeModel.empty(),
     relationGraph: IdeRelationGraphModel.empty(),
     characterProfiles: const <IdeCharacterProfileGroup>[],
+    worldMap: const IdeWorldMapModel.empty(),
   );
 
   factory IdeWorldVisualsModel.parse(String rawJson) {
@@ -651,6 +655,11 @@ class IdeWorldVisualsModel {
                 ),
               )
               .toList(),
+      worldMap: map['worldMap'] is Map
+          ? IdeWorldMapModel.fromJson(
+              Map<String, dynamic>.from(map['worldMap'] as Map),
+            )
+          : const IdeWorldMapModel.empty(),
     );
   }
 
@@ -661,6 +670,7 @@ class IdeWorldVisualsModel {
   final IdeWorldTreeModel worldTree;
   final IdeRelationGraphModel relationGraph;
   final List<IdeCharacterProfileGroup> characterProfiles;
+  final IdeWorldMapModel worldMap;
 }
 
 class IdeWhatIfEventDiff {
@@ -1009,4 +1019,722 @@ class IdeContextPreviewModel {
   final List<IdeContextHitItem> hitCharacters;
   final List<IdeContextHitItem> hitEntries;
   final String rendered;
+}
+
+/// 第 6 世界视图「地图」空间声明、节点、通道、角色迁徙与测距/切片模型。
+class IdeSpatialConfigModel {
+  const IdeSpatialConfigModel({
+    required this.baseUnit,
+    required this.units,
+    required this.timeBase,
+    required this.rates,
+    required this.defaultRate,
+    required this.terrainFactors,
+  });
+
+  factory IdeSpatialConfigModel.fromJson(Map<String, dynamic> map) {
+    Map<String, double> parseNumMap(dynamic raw) {
+      if (raw is! Map) return const <String, double>{};
+      final out = <String, double>{};
+      for (final entry in raw.entries) {
+        final v = entry.value;
+        if (v is num && v.isFinite) {
+          out[entry.key.toString()] = v.toDouble();
+        }
+      }
+      return out;
+    }
+
+    return IdeSpatialConfigModel(
+      baseUnit: (map['baseUnit'] ?? '').toString(),
+      units: parseNumMap(map['units']),
+      timeBase: (map['timeBase'] ?? '').toString(),
+      rates: parseNumMap(map['rates']),
+      defaultRate: (map['defaultRate'] ?? '').toString(),
+      terrainFactors: parseNumMap(map['terrainFactors']),
+    );
+  }
+
+  final String baseUnit;
+  final Map<String, double> units;
+  final String timeBase;
+  final Map<String, double> rates;
+  final String defaultRate;
+  final Map<String, double> terrainFactors;
+
+  /// 将基准单位物理长度转为当前世界最可读的单位文本（仅用于标尺与实时拖拽显示）。
+  String formatBaseLength(double baseValue) {
+    final sorted = units.entries.where((e) => e.value > 0).toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
+    MapEntry<String, double>? chosen;
+    for (final entry in sorted) {
+      if (baseValue.abs() >= entry.value) {
+        chosen = entry;
+        break;
+      }
+    }
+    final unitName = chosen?.key ?? baseUnit;
+    final factor = chosen?.value ?? 1.0;
+    final scaled = baseValue / factor;
+    return '${_formatConciseNumber(scaled)} $unitName';
+  }
+
+  /// 选出与当前标尺量级匹配的单位名称与基准倍率。
+  ({String unit, double factor}) pickUnitForMagnitude(double baseValue) {
+    final sorted = units.entries.where((e) => e.value > 0).toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
+    for (final entry in sorted) {
+      if (baseValue.abs() >= entry.value) {
+        return (unit: entry.key, factor: entry.value);
+      }
+    }
+    return (unit: baseUnit, factor: 1.0);
+  }
+
+  static String _formatConciseNumber(double value) {
+    final clean = value.abs() < 1e-9 ? 0.0 : value;
+    final rounded = double.parse(clean.toStringAsPrecision(4));
+    if (rounded == rounded.roundToDouble()) {
+      return rounded.round().toString();
+    }
+    return rounded.toString();
+  }
+}
+
+class IdeWorldMapSpace {
+  const IdeWorldMapSpace({
+    required this.id,
+    required this.name,
+    required this.rootNodeIds,
+  });
+
+  factory IdeWorldMapSpace.fromJson(Map<String, dynamic> map) {
+    return IdeWorldMapSpace(
+      id: (map['id'] ?? YggIdeSchema.spaceWorldId).toString(),
+      name: (map['name'] ?? map['id'] ?? '').toString(),
+      rootNodeIds: (map['rootNodeIds'] as List<dynamic>? ?? const <dynamic>[])
+          .map((e) => e.toString())
+          .toList(),
+    );
+  }
+
+  final String id;
+  final String name;
+  final List<String> rootNodeIds;
+}
+
+class IdeWorldMapTimelinePoint {
+  const IdeWorldMapTimelinePoint({
+    required this.order,
+    required this.label,
+    required this.eventCount,
+  });
+
+  factory IdeWorldMapTimelinePoint.fromJson(Map<String, dynamic> map) {
+    return IdeWorldMapTimelinePoint(
+      order: (map['order'] as num?)?.toInt() ?? 0,
+      label: (map['label'] ?? '').toString(),
+      eventCount: (map['eventCount'] as num?)?.toInt() ?? 0,
+    );
+  }
+
+  final int order;
+  final String label;
+  final int eventCount;
+}
+
+class IdeWorldMapDirectEvent {
+  const IdeWorldMapDirectEvent({
+    required this.id,
+    required this.title,
+    required this.earliest,
+    required this.latest,
+    required this.timeOrder,
+    required this.worldlines,
+    required this.file,
+    required this.line,
+  });
+
+  factory IdeWorldMapDirectEvent.fromJson(Map<String, dynamic> map) {
+    return IdeWorldMapDirectEvent(
+      id: (map['id'] ?? '').toString(),
+      title: (map['title'] ?? map['id'] ?? '').toString(),
+      earliest: (map['earliest'] ?? '').toString(),
+      latest: (map['latest'] ?? '').toString(),
+      timeOrder: (map['timeOrder'] as num?)?.toInt(),
+      worldlines: (map['worldlines'] as List<dynamic>? ?? const <dynamic>[])
+          .map((e) => e.toString())
+          .toList(),
+      file: (map['file'] ?? '').toString(),
+      line: (map['line'] as num?)?.toInt() ?? 1,
+    );
+  }
+
+  final String id;
+  final String title;
+  final String earliest;
+  final String latest;
+  final int? timeOrder;
+  final List<String> worldlines;
+  final String file;
+  final int line;
+}
+
+class IdeWorldMapCharTimelineEntry {
+  const IdeWorldMapCharTimelineEntry({
+    required this.timeOrder,
+    required this.timeLabel,
+    required this.locationId,
+    required this.eventId,
+  });
+
+  factory IdeWorldMapCharTimelineEntry.fromJson(Map<String, dynamic> map) {
+    return IdeWorldMapCharTimelineEntry(
+      timeOrder: (map['timeOrder'] as num?)?.toInt() ?? 0,
+      timeLabel: (map['timeLabel'] ?? '').toString(),
+      locationId: (map['locationId'] ?? '').toString(),
+      eventId: (map['eventId'] ?? '').toString(),
+    );
+  }
+
+  final int timeOrder;
+  final String timeLabel;
+  final String locationId;
+  final String eventId;
+}
+
+class IdeWorldMapCharacter {
+  const IdeWorldMapCharacter({
+    required this.id,
+    required this.displayName,
+    required this.initialLocation,
+    required this.file,
+    required this.line,
+    required this.locationTimeline,
+  });
+
+  factory IdeWorldMapCharacter.fromJson(Map<String, dynamic> map) {
+    return IdeWorldMapCharacter(
+      id: (map['id'] ?? '').toString(),
+      displayName: (map['displayName'] ?? map['id'] ?? '').toString(),
+      initialLocation: (map['initialLocation'] ?? '').toString(),
+      file: (map['file'] ?? '').toString(),
+      line: (map['line'] as num?)?.toInt() ?? 1,
+      locationTimeline:
+          (map['locationTimeline'] as List<dynamic>? ?? const <dynamic>[])
+              .whereType<Map<dynamic, dynamic>>()
+              .map(
+                (e) => IdeWorldMapCharTimelineEntry.fromJson(
+                  Map<String, dynamic>.from(e),
+                ),
+              )
+              .toList(),
+    );
+  }
+
+  final String id;
+  final String displayName;
+  final String initialLocation;
+  final String file;
+  final int line;
+  final List<IdeWorldMapCharTimelineEntry> locationTimeline;
+
+  /// 计算角色在指定纪年序（`null` 表示全时期/初始态）下的所在地点 ID。
+  String locationAtTime(int? maxTimeOrder) {
+    if (maxTimeOrder == null || locationTimeline.isEmpty) {
+      return initialLocation;
+    }
+    String resolved = initialLocation;
+    for (final entry in locationTimeline) {
+      if (entry.timeOrder <= maxTimeOrder) {
+        resolved = entry.locationId;
+      } else {
+        break;
+      }
+    }
+    return resolved;
+  }
+}
+
+class IdeWorldMapNode {
+  const IdeWorldMapNode({
+    required this.id,
+    required this.name,
+    required this.type,
+    required this.summary,
+    required this.parentId,
+    required this.childrenIds,
+    required this.ancestors,
+    required this.spaceId,
+    required this.independent,
+    required this.positioned,
+    required this.offset,
+    required this.rawCoord,
+    required this.globalCoord,
+    required this.origin,
+    required this.zLevel,
+    required this.missingParentCoord,
+    required this.file,
+    required this.line,
+    required this.directCharacters,
+    required this.directEvents,
+  });
+
+  factory IdeWorldMapNode.fromJson(Map<String, dynamic> map) {
+    List<double>? parseVec3(dynamic raw) {
+      if (raw is! List || raw.length < 2) return null;
+      final out = <double>[];
+      for (final item in raw) {
+        if (item is! num || !item.isFinite) return null;
+        out.add(item.toDouble());
+      }
+      if (out.length == 2) out.add(0.0);
+      return out.take(3).toList();
+    }
+
+    final rawDirectChars =
+        map['directCharacters'] as List<dynamic>? ?? const <dynamic>[];
+    final directChars = <String>[
+      for (final item in rawDirectChars)
+        if (item is Map) (item['id'] ?? '').toString() else item.toString(),
+    ].where((s) => s.isNotEmpty).toList();
+
+    final globalCoord = parseVec3(map['globalCoord']);
+    return IdeWorldMapNode(
+      id: (map['id'] ?? '').toString(),
+      name: (map['name'] ?? map['id'] ?? '').toString(),
+      type: (map['type'] ?? '').toString(),
+      summary: (map['summary'] ?? '').toString(),
+      parentId: map['parentId']?.toString(),
+      childrenIds: (map['childrenIds'] as List<dynamic>? ?? const <dynamic>[])
+          .map((e) => e.toString())
+          .toList(),
+      ancestors: (map['ancestors'] as List<dynamic>? ?? const <dynamic>[])
+          .map((e) => e.toString())
+          .toList(),
+      spaceId: (map['spaceId'] ?? YggIdeSchema.spaceWorldId).toString(),
+      independent: map['independent'] == true,
+      positioned: map['positioned'] == true,
+      offset: parseVec3(map['offset']),
+      rawCoord: map['rawCoord'],
+      globalCoord: globalCoord,
+      origin: parseVec3(map['origin']) ?? const <double>[0.0, 0.0, 0.0],
+      zLevel: (map['zLevel'] as num?)?.toDouble() ?? (globalCoord?[2] ?? 0.0),
+      missingParentCoord: map['missingParentCoord'] == true,
+      file: (map['file'] ?? '').toString(),
+      line: (map['line'] as num?)?.toInt() ?? 1,
+      directCharacters: directChars,
+      directEvents: (map['directEvents'] as List<dynamic>? ?? const <dynamic>[])
+          .whereType<Map<dynamic, dynamic>>()
+          .map(
+            (e) =>
+                IdeWorldMapDirectEvent.fromJson(Map<String, dynamic>.from(e)),
+          )
+          .toList(),
+    );
+  }
+
+  final String id;
+  final String name;
+  final String type;
+  final String summary;
+  final String? parentId;
+  final List<String> childrenIds;
+  final List<String> ancestors;
+  final String spaceId;
+  final bool independent;
+  final bool positioned;
+  final List<double>? offset;
+  final Object? rawCoord;
+  final List<double>? globalCoord;
+  final List<double> origin;
+  final double zLevel;
+  final bool missingParentCoord;
+  final String file;
+  final int line;
+  final List<String> directCharacters;
+  final List<IdeWorldMapDirectEvent> directEvents;
+}
+
+class IdeWorldMapEdge {
+  const IdeWorldMapEdge({
+    required this.from,
+    required this.to,
+    required this.terrain,
+    required this.terrainFactor,
+    required this.method,
+    required this.bidirectional,
+    required this.crossSpace,
+    required this.measured,
+    required this.physicalDistanceBase,
+    required this.physicalDistanceText,
+    required this.effectiveDistanceBase,
+    required this.effectiveDistanceText,
+    required this.durationText,
+  });
+
+  factory IdeWorldMapEdge.fromJson(Map<String, dynamic> map) {
+    return IdeWorldMapEdge(
+      from: (map['from'] ?? '').toString(),
+      to: (map['to'] ?? '').toString(),
+      terrain: map['terrain']?.toString(),
+      terrainFactor: (map['terrainFactor'] as num?)?.toDouble() ?? 1.0,
+      method: map['method']?.toString(),
+      bidirectional: map['bidirectional'] == true,
+      crossSpace: map['crossSpace'] == true,
+      measured: map['measured'] == true,
+      physicalDistanceBase: (map['physicalDistanceBase'] as num?)?.toDouble(),
+      physicalDistanceText: map['physicalDistanceText']?.toString(),
+      effectiveDistanceBase: (map['effectiveDistanceBase'] as num?)?.toDouble(),
+      effectiveDistanceText: map['effectiveDistanceText']?.toString(),
+      durationText: map['durationText']?.toString(),
+    );
+  }
+
+  final String from;
+  final String to;
+  final String? terrain;
+  final double terrainFactor;
+  final String? method;
+  final bool bidirectional;
+  final bool crossSpace;
+  final bool measured;
+  final double? physicalDistanceBase;
+  final String? physicalDistanceText;
+  final double? effectiveDistanceBase;
+  final String? effectiveDistanceText;
+  final String? durationText;
+}
+
+class IdeWorldMapModel {
+  const IdeWorldMapModel({
+    required this.hasSpatialConfig,
+    required this.hasAnySpatialFields,
+    required this.spatial,
+    required this.spaces,
+    required this.timelinePoints,
+    required this.nodes,
+    required this.edges,
+    required this.characters,
+  });
+
+  const IdeWorldMapModel.empty()
+    : hasSpatialConfig = false,
+      hasAnySpatialFields = false,
+      spatial = null,
+      spaces = const <IdeWorldMapSpace>[],
+      timelinePoints = const <IdeWorldMapTimelinePoint>[],
+      nodes = const <IdeWorldMapNode>[],
+      edges = const <IdeWorldMapEdge>[],
+      characters = const <IdeWorldMapCharacter>[];
+
+  factory IdeWorldMapModel.fromJson(Map<String, dynamic> map) {
+    return IdeWorldMapModel(
+      hasSpatialConfig: map['hasSpatialConfig'] == true,
+      hasAnySpatialFields: map['hasAnySpatialFields'] == true,
+      spatial: map['spatial'] is Map
+          ? IdeSpatialConfigModel.fromJson(
+              Map<String, dynamic>.from(map['spatial'] as Map),
+            )
+          : null,
+      spaces: (map['spaces'] as List<dynamic>? ?? const <dynamic>[])
+          .whereType<Map<dynamic, dynamic>>()
+          .map((e) => IdeWorldMapSpace.fromJson(Map<String, dynamic>.from(e)))
+          .toList(),
+      timelinePoints:
+          (map['timelinePoints'] as List<dynamic>? ?? const <dynamic>[])
+              .whereType<Map<dynamic, dynamic>>()
+              .map(
+                (e) => IdeWorldMapTimelinePoint.fromJson(
+                  Map<String, dynamic>.from(e),
+                ),
+              )
+              .toList(),
+      nodes: (map['nodes'] as List<dynamic>? ?? const <dynamic>[])
+          .whereType<Map<dynamic, dynamic>>()
+          .map((e) => IdeWorldMapNode.fromJson(Map<String, dynamic>.from(e)))
+          .toList(),
+      edges: (map['edges'] as List<dynamic>? ?? const <dynamic>[])
+          .whereType<Map<dynamic, dynamic>>()
+          .map((e) => IdeWorldMapEdge.fromJson(Map<String, dynamic>.from(e)))
+          .toList(),
+      characters: (map['characters'] as List<dynamic>? ?? const <dynamic>[])
+          .whereType<Map<dynamic, dynamic>>()
+          .map(
+            (e) => IdeWorldMapCharacter.fromJson(Map<String, dynamic>.from(e)),
+          )
+          .toList(),
+    );
+  }
+
+  final bool hasSpatialConfig;
+  final bool hasAnySpatialFields;
+  final IdeSpatialConfigModel? spatial;
+  final List<IdeWorldMapSpace> spaces;
+  final List<IdeWorldMapTimelinePoint> timelinePoints;
+  final List<IdeWorldMapNode> nodes;
+  final List<IdeWorldMapEdge> edges;
+  final List<IdeWorldMapCharacter> characters;
+
+  IdeWorldMapNode? nodeById(String? id) {
+    if (id == null || id.isEmpty) return null;
+    for (final n in nodes) {
+      if (n.id == id) return n;
+    }
+    return null;
+  }
+
+  IdeWorldMapCharacter? characterById(String? id) {
+    if (id == null || id.isEmpty) return null;
+    for (final c in characters) {
+      if (c.id == id) return c;
+    }
+    return null;
+  }
+}
+
+class IdeSpatialTravelTime {
+  const IdeSpatialTravelTime({
+    required this.mode,
+    required this.duration,
+    required this.unit,
+    required this.text,
+  });
+
+  factory IdeSpatialTravelTime.fromJson(Map<String, dynamic> map) {
+    return IdeSpatialTravelTime(
+      mode: (map['mode'] ?? '').toString(),
+      duration: (map['duration'] as num?)?.toDouble() ?? 0.0,
+      unit: (map['unit'] ?? '').toString(),
+      text: (map['text'] ?? '').toString(),
+    );
+  }
+
+  final String mode;
+  final double duration;
+  final String unit;
+  final String text;
+}
+
+class IdeSpatialStraightInfo {
+  const IdeSpatialStraightInfo({
+    required this.distanceBase,
+    required this.distanceText,
+    required this.bearing,
+    required this.dz,
+    required this.vertical,
+    required this.travelTimes,
+    required this.summary,
+  });
+
+  factory IdeSpatialStraightInfo.fromJson(Map<String, dynamic> map) {
+    return IdeSpatialStraightInfo(
+      distanceBase: (map['distanceBase'] as num?)?.toDouble() ?? 0.0,
+      distanceText: (map['distanceText'] ?? '').toString(),
+      bearing: (map['bearing'] ?? '').toString(),
+      dz: (map['dz'] as num?)?.toDouble() ?? 0.0,
+      vertical: map['vertical']?.toString(),
+      travelTimes: (map['travelTimes'] as List<dynamic>? ?? const <dynamic>[])
+          .whereType<Map<dynamic, dynamic>>()
+          .map(
+            (e) => IdeSpatialTravelTime.fromJson(Map<String, dynamic>.from(e)),
+          )
+          .toList(),
+      summary: (map['summary'] ?? '').toString(),
+    );
+  }
+
+  final double distanceBase;
+  final String distanceText;
+  final String bearing;
+  final double dz;
+  final String? vertical;
+  final List<IdeSpatialTravelTime> travelTimes;
+  final String summary;
+}
+
+class IdeSpatialRouteSegment {
+  const IdeSpatialRouteSegment({
+    required this.from,
+    required this.fromName,
+    required this.to,
+    required this.toName,
+    required this.terrain,
+    required this.terrainFactor,
+    required this.method,
+    required this.crossSpace,
+    required this.measured,
+    required this.physicalDistanceText,
+    required this.effectiveDistanceText,
+    required this.durationText,
+  });
+
+  factory IdeSpatialRouteSegment.fromJson(Map<String, dynamic> map) {
+    return IdeSpatialRouteSegment(
+      from: (map['from'] ?? '').toString(),
+      fromName: (map['fromName'] ?? map['from'] ?? '').toString(),
+      to: (map['to'] ?? '').toString(),
+      toName: (map['toName'] ?? map['to'] ?? '').toString(),
+      terrain: map['terrain']?.toString(),
+      terrainFactor: (map['terrainFactor'] as num?)?.toDouble() ?? 1.0,
+      method: map['method']?.toString(),
+      crossSpace: map['crossSpace'] == true,
+      measured: map['measured'] == true,
+      physicalDistanceText: map['physicalDistanceText']?.toString(),
+      effectiveDistanceText: map['effectiveDistanceText']?.toString(),
+      durationText: map['durationText']?.toString(),
+    );
+  }
+
+  final String from;
+  final String fromName;
+  final String to;
+  final String toName;
+  final String? terrain;
+  final double terrainFactor;
+  final String? method;
+  final bool crossSpace;
+  final bool measured;
+  final String? physicalDistanceText;
+  final String? effectiveDistanceText;
+  final String? durationText;
+}
+
+class IdeSpatialRouteInfo {
+  const IdeSpatialRouteInfo({
+    required this.reachable,
+    required this.path,
+    required this.via,
+    required this.crossSpace,
+    required this.measured,
+    required this.physicalDistanceText,
+    required this.effectiveDistanceText,
+    required this.travelTimes,
+    required this.segments,
+    required this.summary,
+  });
+
+  factory IdeSpatialRouteInfo.fromJson(Map<String, dynamic> map) {
+    return IdeSpatialRouteInfo(
+      reachable: map['reachable'] == true,
+      path: (map['path'] as List<dynamic>? ?? const <dynamic>[])
+          .map((e) => e.toString())
+          .toList(),
+      via: (map['via'] as List<dynamic>? ?? const <dynamic>[])
+          .map((e) => e.toString())
+          .toList(),
+      crossSpace: map['crossSpace'] == true,
+      measured: map['measured'] == true,
+      physicalDistanceText: map['physicalDistanceText']?.toString(),
+      effectiveDistanceText: map['effectiveDistanceText']?.toString(),
+      travelTimes: (map['travelTimes'] as List<dynamic>? ?? const <dynamic>[])
+          .whereType<Map<dynamic, dynamic>>()
+          .map(
+            (e) => IdeSpatialTravelTime.fromJson(Map<String, dynamic>.from(e)),
+          )
+          .toList(),
+      segments: (map['segments'] as List<dynamic>? ?? const <dynamic>[])
+          .whereType<Map<dynamic, dynamic>>()
+          .map(
+            (e) =>
+                IdeSpatialRouteSegment.fromJson(Map<String, dynamic>.from(e)),
+          )
+          .toList(),
+      summary: (map['summary'] ?? '').toString(),
+    );
+  }
+
+  final bool reachable;
+  final List<String> path;
+  final List<String> via;
+  final bool crossSpace;
+  final bool measured;
+  final String? physicalDistanceText;
+  final String? effectiveDistanceText;
+  final List<IdeSpatialTravelTime> travelTimes;
+  final List<IdeSpatialRouteSegment> segments;
+  final String summary;
+}
+
+class IdeSpatialDistanceResultModel {
+  const IdeSpatialDistanceResultModel({
+    required this.ok,
+    required this.from,
+    required this.to,
+    required this.sameSpace,
+    required this.straight,
+    required this.route,
+    required this.summary,
+  });
+
+  factory IdeSpatialDistanceResultModel.parse(String rawJson) {
+    final map = jsonDecode(rawJson) as Map<String, dynamic>;
+    return IdeSpatialDistanceResultModel(
+      ok: map['ok'] != false,
+      from: (map['from'] ?? '').toString(),
+      to: (map['to'] ?? '').toString(),
+      sameSpace: map['sameSpace'] == true,
+      straight: map['straight'] is Map
+          ? IdeSpatialStraightInfo.fromJson(
+              Map<String, dynamic>.from(map['straight'] as Map),
+            )
+          : null,
+      route: IdeSpatialRouteInfo.fromJson(
+        map['route'] is Map
+            ? Map<String, dynamic>.from(map['route'] as Map)
+            : const <String, dynamic>{},
+      ),
+      summary: (map['summary'] ?? '').toString(),
+    );
+  }
+
+  final bool ok;
+  final String from;
+  final String to;
+  final bool sameSpace;
+  final IdeSpatialStraightInfo? straight;
+  final IdeSpatialRouteInfo route;
+  final String summary;
+}
+
+class IdeLocationSliceResultModel {
+  const IdeLocationSliceResultModel({
+    required this.ok,
+    required this.focusId,
+    required this.locationChain,
+    required this.nearby,
+    required this.children,
+    required this.characters,
+    required this.text,
+  });
+
+  factory IdeLocationSliceResultModel.parse(String rawJson) {
+    final map = jsonDecode(rawJson) as Map<String, dynamic>;
+    final slice = map['slice'] is Map
+        ? Map<String, dynamic>.from(map['slice'] as Map)
+        : const <String, dynamic>{};
+    List<String> strList(dynamic raw) =>
+        (raw as List<dynamic>? ?? const <dynamic>[])
+            .map((e) => e.toString())
+            .where((s) => s.isNotEmpty)
+            .toList();
+    return IdeLocationSliceResultModel(
+      ok: map['ok'] != false,
+      focusId: (map['focusId'] ?? '').toString(),
+      locationChain: (slice[YggIdeSchema.spatialSliceChainKey] ?? '')
+          .toString(),
+      nearby: strList(slice[YggIdeSchema.spatialSliceNearbyKey]),
+      children: strList(slice[YggIdeSchema.spatialSliceChildrenKey]),
+      characters: strList(slice[YggIdeSchema.spatialSliceCharactersKey]),
+      text: (map['text'] ?? '').toString(),
+    );
+  }
+
+  final bool ok;
+  final String focusId;
+  final String locationChain;
+  final List<String> nearby;
+  final List<String> children;
+  final List<String> characters;
+  final String text;
 }

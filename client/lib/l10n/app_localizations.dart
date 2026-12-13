@@ -5865,6 +5865,504 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'当前未打开作品，仅可编辑全局指令。'**
   String get agentExtNoProjectNotice;
+
+  /// No description provided for @ideVisWorldMap.
+  ///
+  /// In zh, this message translates to:
+  /// **'地图'**
+  String get ideVisWorldMap;
+
+  /// No description provided for @ideCmdOpenWorldMap.
+  ///
+  /// In zh, this message translates to:
+  /// **'打开地图'**
+  String get ideCmdOpenWorldMap;
+
+  /// No description provided for @ideMapWorldRoot.
+  ///
+  /// In zh, this message translates to:
+  /// **'世界'**
+  String get ideMapWorldRoot;
+
+  /// No description provided for @ideMapSpacePrefix.
+  ///
+  /// In zh, this message translates to:
+  /// **'空间：'**
+  String get ideMapSpacePrefix;
+
+  /// No description provided for @ideMapFloorPrefix.
+  ///
+  /// In zh, this message translates to:
+  /// **'高度：'**
+  String get ideMapFloorPrefix;
+
+  /// No description provided for @ideMapFloorAll.
+  ///
+  /// In zh, this message translates to:
+  /// **'全部'**
+  String get ideMapFloorAll;
+
+  /// No description provided for @ideMapEditToggle.
+  ///
+  /// In zh, this message translates to:
+  /// **'编辑位置'**
+  String get ideMapEditToggle;
+
+  /// No description provided for @ideMapMeasureToggle.
+  ///
+  /// In zh, this message translates to:
+  /// **'测距'**
+  String get ideMapMeasureToggle;
+
+  /// No description provided for @ideMapEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前世界书暂无可展示的地点'**
+  String get ideMapEmpty;
+
+  /// No description provided for @ideMapAutoLayoutNotice.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前层含未定位地点，已按结构自动排布，可开启「编辑位置」拖拽保存坐标。'**
+  String get ideMapAutoLayoutNotice;
+
+  /// No description provided for @ideMapAutoLayoutBadge.
+  ///
+  /// In zh, this message translates to:
+  /// **'自动排布'**
+  String get ideMapAutoLayoutBadge;
+
+  /// No description provided for @ideMapPositionedBadge.
+  ///
+  /// In zh, this message translates to:
+  /// **'已定位'**
+  String get ideMapPositionedBadge;
+
+  /// No description provided for @ideMapIndependentBadge.
+  ///
+  /// In zh, this message translates to:
+  /// **'独立空间'**
+  String get ideMapIndependentBadge;
+
+  /// No description provided for @ideMapMissingParentBadge.
+  ///
+  /// In zh, this message translates to:
+  /// **'上级缺坐标'**
+  String get ideMapMissingParentBadge;
+
+  /// No description provided for @ideMapActiveNovelBadge.
+  ///
+  /// In zh, this message translates to:
+  /// **'本章地点'**
+  String get ideMapActiveNovelBadge;
+
+  /// No description provided for @ideMapActivePlayBadge.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前所在'**
+  String get ideMapActivePlayBadge;
+
+  /// No description provided for @ideMapVisitedBadge.
+  ///
+  /// In zh, this message translates to:
+  /// **'已探索'**
+  String get ideMapVisitedBadge;
+
+  /// No description provided for @ideMapNorthShort.
+  ///
+  /// In zh, this message translates to:
+  /// **'北'**
+  String get ideMapNorthShort;
+
+  /// No description provided for @ideMapScaleUnitFallback.
+  ///
+  /// In zh, this message translates to:
+  /// **'{value} 单位'**
+  String ideMapScaleUnitFallback(String value);
+
+  /// No description provided for @ideMapNodeStatsBadge.
+  ///
+  /// In zh, this message translates to:
+  /// **'{chars} 人 · {events} 事件'**
+  String ideMapNodeStatsBadge(int chars, int events);
+
+  /// No description provided for @ideMapExitToLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'通往 {name}'**
+  String ideMapExitToLabel(String name);
+
+  /// No description provided for @ideMapCrossSpaceTag.
+  ///
+  /// In zh, this message translates to:
+  /// **'跨空间'**
+  String get ideMapCrossSpaceTag;
+
+  /// No description provided for @ideMapEnterSublevel.
+  ///
+  /// In zh, this message translates to:
+  /// **'进入下层'**
+  String get ideMapEnterSublevel;
+
+  /// No description provided for @ideMapBackToParent.
+  ///
+  /// In zh, this message translates to:
+  /// **'返回上层'**
+  String get ideMapBackToParent;
+
+  /// No description provided for @ideMapSetNovelLocation.
+  ///
+  /// In zh, this message translates to:
+  /// **'设为本章地点'**
+  String get ideMapSetNovelLocation;
+
+  /// No description provided for @ideMapSetNovelLocationNotice.
+  ///
+  /// In zh, this message translates to:
+  /// **'请先在写作视图打开章节，再设置本章地点。'**
+  String get ideMapSetNovelLocationNotice;
+
+  /// No description provided for @ideMapSetNovelLocationToast.
+  ///
+  /// In zh, this message translates to:
+  /// **'已将本章地点设为「{name}」'**
+  String ideMapSetNovelLocationToast(String name);
+
+  /// No description provided for @ideMapTravelHere.
+  ///
+  /// In zh, this message translates to:
+  /// **'前往此地'**
+  String get ideMapTravelHere;
+
+  /// No description provided for @ideMapTravelCommand.
+  ///
+  /// In zh, this message translates to:
+  /// **'前往 {name}'**
+  String ideMapTravelCommand(String name);
+
+  /// No description provided for @ideMapTravelPrefilledToast.
+  ///
+  /// In zh, this message translates to:
+  /// **'已在扮演输入框填入「{command}」'**
+  String ideMapTravelPrefilledToast(String command);
+
+  /// No description provided for @ideMapSectionCoords.
+  ///
+  /// In zh, this message translates to:
+  /// **'空间坐标'**
+  String get ideMapSectionCoords;
+
+  /// No description provided for @ideMapCoordOffset.
+  ///
+  /// In zh, this message translates to:
+  /// **'相对偏移：{coord}'**
+  String ideMapCoordOffset(String coord);
+
+  /// No description provided for @ideMapCoordGlobal.
+  ///
+  /// In zh, this message translates to:
+  /// **'全局坐标：{coord}'**
+  String ideMapCoordGlobal(String coord);
+
+  /// No description provided for @ideMapCoordUnset.
+  ///
+  /// In zh, this message translates to:
+  /// **'尚未设置坐标'**
+  String get ideMapCoordUnset;
+
+  /// No description provided for @ideMapSectionSlice.
+  ///
+  /// In zh, this message translates to:
+  /// **'周边概览'**
+  String get ideMapSectionSlice;
+
+  /// No description provided for @ideMapSliceLoading.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在读取周边概览…'**
+  String get ideMapSliceLoading;
+
+  /// No description provided for @ideMapSliceEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'暂无周边地点信息'**
+  String get ideMapSliceEmpty;
+
+  /// No description provided for @ideMapSectionDirectChars.
+  ///
+  /// In zh, this message translates to:
+  /// **'本地角色（{count}）'**
+  String ideMapSectionDirectChars(int count);
+
+  /// No description provided for @ideMapSectionSubChars.
+  ///
+  /// In zh, this message translates to:
+  /// **'下级角色（{count}）'**
+  String ideMapSectionSubChars(int count);
+
+  /// No description provided for @ideMapSectionDirectEvents.
+  ///
+  /// In zh, this message translates to:
+  /// **'本地事件（{count}）'**
+  String ideMapSectionDirectEvents(int count);
+
+  /// No description provided for @ideMapSectionSubEvents.
+  ///
+  /// In zh, this message translates to:
+  /// **'下级事件（{count}）'**
+  String ideMapSectionSubEvents(int count);
+
+  /// No description provided for @ideMapFromChildTag.
+  ///
+  /// In zh, this message translates to:
+  /// **'位于 {name}'**
+  String ideMapFromChildTag(String name);
+
+  /// No description provided for @ideMapSectionSubLocations.
+  ///
+  /// In zh, this message translates to:
+  /// **'下级地点（{count}）'**
+  String ideMapSectionSubLocations(int count);
+
+  /// No description provided for @ideMapTimelineAll.
+  ///
+  /// In zh, this message translates to:
+  /// **'全时期'**
+  String get ideMapTimelineAll;
+
+  /// No description provided for @ideMapTimelineFilter.
+  ///
+  /// In zh, this message translates to:
+  /// **'按时间筛选'**
+  String get ideMapTimelineFilter;
+
+  /// No description provided for @ideMapTimelinePointLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'{label} · {count} 事件'**
+  String ideMapTimelinePointLabel(String label, int count);
+
+  /// No description provided for @ideMapMeasurePromptStart.
+  ///
+  /// In zh, this message translates to:
+  /// **'点击地图上任意地点作为测距起点。'**
+  String get ideMapMeasurePromptStart;
+
+  /// No description provided for @ideMapMeasurePromptEnd.
+  ///
+  /// In zh, this message translates to:
+  /// **'起点已选「{name}」，再点击另一地点查看测距对比。'**
+  String ideMapMeasurePromptEnd(String name);
+
+  /// No description provided for @ideMapMeasureTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'测距对比'**
+  String get ideMapMeasureTitle;
+
+  /// No description provided for @ideMapMeasureClear.
+  ///
+  /// In zh, this message translates to:
+  /// **'清除测距'**
+  String get ideMapMeasureClear;
+
+  /// No description provided for @ideMapMeasureStraight.
+  ///
+  /// In zh, this message translates to:
+  /// **'直线'**
+  String get ideMapMeasureStraight;
+
+  /// No description provided for @ideMapMeasureRoute.
+  ///
+  /// In zh, this message translates to:
+  /// **'通道'**
+  String get ideMapMeasureRoute;
+
+  /// No description provided for @ideMapMeasureUnreachable.
+  ///
+  /// In zh, this message translates to:
+  /// **'通道不可达'**
+  String get ideMapMeasureUnreachable;
+
+  /// No description provided for @ideMapMeasureCrossSpace.
+  ///
+  /// In zh, this message translates to:
+  /// **'跨独立空间无法直算直线距离'**
+  String get ideMapMeasureCrossSpace;
+
+  /// No description provided for @ideMapMeasureVia.
+  ///
+  /// In zh, this message translates to:
+  /// **'经由：{nodes}'**
+  String ideMapMeasureVia(String nodes);
+
+  /// No description provided for @ideMapMeasureDistancePair.
+  ///
+  /// In zh, this message translates to:
+  /// **'路程 {physical} · 等效 {effective}'**
+  String ideMapMeasureDistancePair(String physical, String effective);
+
+  /// No description provided for @ideMapMeasureLoading.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在计算距离…'**
+  String get ideMapMeasureLoading;
+
+  /// No description provided for @ideMapDragOffsetPreview.
+  ///
+  /// In zh, this message translates to:
+  /// **'偏移 {offset}'**
+  String ideMapDragOffsetPreview(String offset);
+
+  /// No description provided for @ideMapDragNearestPreview.
+  ///
+  /// In zh, this message translates to:
+  /// **'距「{name}」{bearing} {distance}'**
+  String ideMapDragNearestPreview(String name, String bearing, String distance);
+
+  /// No description provided for @ideMapSavedCoordToast.
+  ///
+  /// In zh, this message translates to:
+  /// **'已更新「{name}」坐标'**
+  String ideMapSavedCoordToast(String name);
+
+  /// No description provided for @ideMapInitSpatialTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'初始化空间设定'**
+  String get ideMapInitSpatialTitle;
+
+  /// No description provided for @ideMapInitSpatialBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前作品尚未创建空间单位设定，可选择预设生成「设定/空间.yaml」并保存本次坐标，或仅写入纯数字坐标。'**
+  String get ideMapInitSpatialBody;
+
+  /// No description provided for @ideMapPresetAncientTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'古风尺度'**
+  String get ideMapPresetAncientTitle;
+
+  /// No description provided for @ideMapPresetAncientDesc.
+  ///
+  /// In zh, this message translates to:
+  /// **'步、丈、里；步行、骑行、行军；官道、山路、水路。'**
+  String get ideMapPresetAncientDesc;
+
+  /// No description provided for @ideMapPresetModernTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'现代尺度'**
+  String get ideMapPresetModernTitle;
+
+  /// No description provided for @ideMapPresetModernDesc.
+  ///
+  /// In zh, this message translates to:
+  /// **'米、公里；步行、驾车、高铁；公路、山路、航线。'**
+  String get ideMapPresetModernDesc;
+
+  /// No description provided for @ideMapPresetScifiTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'星际尺度'**
+  String get ideMapPresetScifiTitle;
+
+  /// No description provided for @ideMapPresetScifiDesc.
+  ///
+  /// In zh, this message translates to:
+  /// **'天文单位、光年；亚光速、跃迁；航道、星云。'**
+  String get ideMapPresetScifiDesc;
+
+  /// No description provided for @ideMapInitSpatialConfirm.
+  ///
+  /// In zh, this message translates to:
+  /// **'套用预设并保存'**
+  String get ideMapInitSpatialConfirm;
+
+  /// No description provided for @ideMapInitSpatialNumericOnly.
+  ///
+  /// In zh, this message translates to:
+  /// **'仅保存纯数字坐标'**
+  String get ideMapInitSpatialNumericOnly;
+
+  /// No description provided for @ideMapInitSpatialSavedToast.
+  ///
+  /// In zh, this message translates to:
+  /// **'已创建空间设定并保存「{name}」坐标'**
+  String ideMapInitSpatialSavedToast(String name);
+
+  /// No description provided for @ideMapPresentHereTag.
+  ///
+  /// In zh, this message translates to:
+  /// **'在场'**
+  String get ideMapPresentHereTag;
+
+  /// No description provided for @ideMapDetailsCollapse.
+  ///
+  /// In zh, this message translates to:
+  /// **'收起信息'**
+  String get ideMapDetailsCollapse;
+
+  /// No description provided for @ideMapDetailsExpand.
+  ///
+  /// In zh, this message translates to:
+  /// **'展开信息'**
+  String get ideMapDetailsExpand;
+
+  /// No description provided for @ideMapBearingEast.
+  ///
+  /// In zh, this message translates to:
+  /// **'正东'**
+  String get ideMapBearingEast;
+
+  /// No description provided for @ideMapBearingNortheast.
+  ///
+  /// In zh, this message translates to:
+  /// **'东北'**
+  String get ideMapBearingNortheast;
+
+  /// No description provided for @ideMapBearingNorth.
+  ///
+  /// In zh, this message translates to:
+  /// **'正北'**
+  String get ideMapBearingNorth;
+
+  /// No description provided for @ideMapBearingNorthwest.
+  ///
+  /// In zh, this message translates to:
+  /// **'西北'**
+  String get ideMapBearingNorthwest;
+
+  /// No description provided for @ideMapBearingWest.
+  ///
+  /// In zh, this message translates to:
+  /// **'正西'**
+  String get ideMapBearingWest;
+
+  /// No description provided for @ideMapBearingSouthwest.
+  ///
+  /// In zh, this message translates to:
+  /// **'西南'**
+  String get ideMapBearingSouthwest;
+
+  /// No description provided for @ideMapBearingSouth.
+  ///
+  /// In zh, this message translates to:
+  /// **'正南'**
+  String get ideMapBearingSouth;
+
+  /// No description provided for @ideMapBearingSoutheast.
+  ///
+  /// In zh, this message translates to:
+  /// **'东南'**
+  String get ideMapBearingSoutheast;
+
+  /// No description provided for @ideMapBearingSame.
+  ///
+  /// In zh, this message translates to:
+  /// **'同点'**
+  String get ideMapBearingSame;
 }
 
 class _AppLocalizationsDelegate
