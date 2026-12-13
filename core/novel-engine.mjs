@@ -1,5 +1,5 @@
 import {buildSpatialGraph, travelWarning} from './spatial.mjs';
-// 零 node:* 纯 JS 小说写作上下文路由、确定性 5 类防吃书检查与无剧透审校提示词引擎。
+// 零 node:* 纯 JS 小说写作上下文路由、确定性防吃书检查与无剧透审校提示词引擎。
 import {createCalendar} from './calendar.mjs';
 import {compileWorldbook} from './catalog.mjs';
 import {evaluateCondition} from './conditions.mjs';

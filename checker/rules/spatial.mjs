@@ -28,7 +28,7 @@ export async function checkSpatial(catalog, decl, options) {
       const to = edge.目标;
       if (!isText(to) || !graph.nodes.has(to)) fail('目标须为已有地点ID');
       if (to === id) fail('不能指向自身');
-      if (seen.has(to)) fail(`重复目标“${to}”`);
+      if (isText(to) && seen.has(to)) fail(`重复目标“${to}”`);
       seen.add(to);
       if (has(edge, '地形') && (!isText(edge.地形) || !has(decl.spatial?.地形系数, edge.地形))) fail('地形未声明');
       if (has(edge, '双向') && typeof edge.双向 !== 'boolean') fail('双向须为布尔值');

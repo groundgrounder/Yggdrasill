@@ -2,7 +2,7 @@ import {groupDisplayName} from './profiles.mjs';
 import {LOCATION_SPATIAL_FIELDS} from './contract.mjs';
 import {codepointCompare, has, isMap, isText, issue, list, pairs} from './utils.mjs';
 
-export const SPATIAL_KEYS = ['基准单位', '单位换算', '时间基准', '行程速率', '默认行程', '地形系数'];
+export const SPATIAL_KEYS = Object.freeze(['基准单位', '单位换算', '时间基准', '行程速率', '默认行程', '地形系数']);
 const perDay = new Map(Object.entries({日: 1, 天: 1, 时辰: 12, 小时: 24, 时: 24, 分钟: 1440, 分: 1440}));
 const unit = name => isText(name) && !/[\s/]/u.test(name) && !/^\d+$/u.test(name);
 const positive = n => Number.isFinite(n) && n > 0;
@@ -26,7 +26,7 @@ export function validateSpatialDeclaration(raw) {
       if (key !== '行程速率' && !positive(value)) fail(`${key}.${name}须为有限正数`);
     }
   }
-  if (raw.单位换算?.[raw.基准单位] !== 1) fail('单位换算须包含基准单位且倍率为 1');
+  if (!unit(raw.基准单位) || raw.单位换算?.[raw.基准单位] !== 1) fail('单位换算须包含基准单位且倍率为 1');
   if (!isText(raw.默认行程) || !has(raw.行程速率, raw.默认行程)) fail('默认行程须为已声明的行程名');
   const rates = [];
   for (const [name, rate] of pairs(raw.行程速率)) {
@@ -88,16 +88,17 @@ export function formatVerticalDiff(dz, spatial) {
 
 export function validateSafeSvg(text) {
   const errors = [];
-  if (!isText(text) || !/^\s*(?:<\?xml\s[^?]*\?>\s*)?(?:<!--[\s\S]*?-->\s*)*<svg(?=[\s/>])[^>]*>/iu.test(text))
+  const source = typeof text === 'string' ? text : '';
+  const body = source.replace(/^\s*<\?xml\s[^?]*\?>/iu, '').replace(/<!--[\s\S]*?-->/gu, '').trim();
+  if (!/^<svg(?=[\s/>])[^>]*>/iu.test(body) || !/(?:<\/svg\s*>|^<svg[^>]*\/>)$/iu.test(body))
     errors.push('底图须以 svg 为根元素');
-  if (typeof text === 'string') {
-    if (/<(?:[\w.-]+:)?(?:script|foreignObject|iframe|object|embed|animate\w*|set|discard)\b|<!\s*(?:ENTITY|DOCTYPE)|<\?xml-stylesheet/iu.test(text))
-      errors.push('禁止活动元素与外部声明');
-    if (/\bon[a-z]+\s*=/iu.test(text)) errors.push('禁止事件属性');
-    // 仅允许本地片段引用，拒绝转义、样式导入及编码后的资源地址。
-    if (/https?:\/\/|(?:java|vb)script\s*:|data\s*:\s*(?:text\/html|image\/svg\+xml)|@import|\\|&#|\b(?:href|src)\s*=\s*(?!["']#)|url\(\s*(?!["']?#)/iu.test(text.replace(/\s+(?=[#'"])/gu, '')))
-      errors.push('禁止外链或危险资源');
-  }
+  if (/<(?:[^\s<>:]+:)?(?:script|foreignObject|iframe|object|embed|animate\w*|set|discard)\b|<!\s*(?:ENTITY|DOCTYPE)|<\?xml-stylesheet/iu.test(source))
+    errors.push('禁止活动元素与外部声明');
+  if (/\bon[a-z]+\s*=/iu.test(source)) errors.push('禁止事件属性');
+  // 引用只允许本地片段，禁用外链、样式导入和转义形式。
+  const external = /\b(?:href|src)\s*=(?!\s*["']#)|url\((?!\s*["']?#)/iu;
+  const unsafe = /https?:\/\/|(?:java|vb)script\s*:|data\s*:\s*(?:text\/html|image\/svg\+xml)|@import|\\|&#|xml:base\s*=/iu;
+  if (unsafe.test(source) || external.test(source)) errors.push('禁止外链或危险资源');
   return {ok: !errors.length, errors};
 }
 
@@ -128,7 +129,7 @@ export function buildSpatialGraph(catalog, decl) {
     const globalCoord = offset?.map((v, i) => v + origin[i]) ?? null;
     const item = {id, name: data.名称 || id, parentId: parent?.id ?? null, spaceId, independent, positioned,
       offset, globalCoord, origin: globalCoord ?? origin, basemap: data.底图 ?? null,
-      missingParentCoord: Boolean(positioned && parent && !parent.independent && !parent.positioned)};
+      missingParentCoord: Boolean(positioned && parent && !parent.independent && !has(entries.get(parent.id).内容, '坐标'))};
     nodes.set(id, item);
     if (!spaces.has(spaceId)) spaces.set(spaceId, []);
     spaces.get(spaceId).push(id);
@@ -218,6 +219,7 @@ export function renderLocationSlice(graph, focusId, {state, catalog, presentIds 
   for (const target of nodes.values()) {
     if (target === focus) continue;
     const child = target.parentId === focusId, exit = graph.adjacency.get(focusId).has(target.id);
+    if (!child && !exit && focus.parentId !== target.parentId) continue;
     const line = straightLine(focus, target, spatial);
     if (!child && !exit && !(line && focus.parentId === target.parentId)) continue;
     const route = paths.has(target.id) ? routeInfo(paths, focusId, target.id, spatial) : null;
@@ -227,8 +229,8 @@ export function renderLocationSlice(graph, focusId, {state, catalog, presentIds 
       ...new Set((route?.segments ?? []).flatMap(edge => [edge.terrain, edge.method])),
       formatDuration(distance, spatial)]);
     const row = {id: target.id, distance: distance ?? Infinity, text: details ? `${target.name}（${details}）` : target.name};
-    if (child) children.push(row);
-    if (exit || (!child && line)) nearby.push(row);
+    if (child) children.push({...row, distance: line?.distanceBase ?? Infinity});
+    else nearby.push(row);
   }
   const compare = (a, b) => a.distance - b.distance || codepointCompare(a.id, b.id);
   const shown = nearby.sort(compare).slice(0, maxNearby);
@@ -237,7 +239,7 @@ export function renderLocationSlice(graph, focusId, {state, catalog, presentIds 
   for (const group of list(catalog?.groups)) {
     const {id, 内容: data} = group, run = state?.角色?.[id];
     if (excludePresent && presentIds.includes(id)) continue;
-    if (state && (!state.开局?.角色组?.[id]?.启用 || run?.存亡 !== '存续')) continue;
+    if (state && (state.开局?.角色组?.[id]?.启用 !== true || run?.存亡 !== '存续')) continue;
     places.get(state ? run.所在 : data?.初始所在)?.push(groupDisplayName(group, state));
   }
   const distribution = [...places].filter(([, names]) => names.length).map(([id, names]) =>
