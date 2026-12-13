@@ -831,6 +831,36 @@ Future<String> idePreviewContext({
   optionsJson: optionsJson,
 );
 
+Future<String> ideQuerySpatialDistance({
+  required String filesJson,
+  required String fromId,
+  required String toId,
+  required String optionsJson,
+}) => RustLib.instance.api.crateApiIdeQuerySpatialDistance(
+  filesJson: filesJson,
+  fromId: fromId,
+  toId: toId,
+  optionsJson: optionsJson,
+);
+
+Future<String> ideRenderLocationSlice({
+  required String filesJson,
+  required String focusId,
+  required String optionsJson,
+}) => RustLib.instance.api.crateApiIdeRenderLocationSlice(
+  filesJson: filesJson,
+  focusId: focusId,
+  optionsJson: optionsJson,
+);
+
+Future<String> ideUpdateLocationSpatial({
+  required String filesJson,
+  required String payloadJson,
+}) => RustLib.instance.api.crateApiIdeUpdateLocationSpatial(
+  filesJson: filesJson,
+  payloadJson: payloadJson,
+);
+
 Stream<TerminalOutputEvent> terminalSpawn({
   required String sessionId,
   required String cwd,

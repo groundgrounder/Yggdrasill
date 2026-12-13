@@ -27467,6 +27467,14 @@ ${yamlText}`;
       id: loc.id,
       name: String(loc.内容?.名称 || loc.id)
     }));
+    const worldMap = buildWorldMapPayload(
+      catalog,
+      decl,
+      mount,
+      calendar,
+      worldlineEventIndex,
+      listWorldlineIds
+    );
     return JSON.stringify({
       ok: true,
       meta: {
@@ -27494,7 +27502,487 @@ ${yamlText}`;
         totalNodes: relNodes.length,
         totalEdges: keptRelEdges.length
       },
-      characterProfiles
+      characterProfiles,
+      worldMap
+    });
+  }
+  function buildWorldMapPayload(catalog, decl, mount, calendar, worldlineEventIndex, listWorldlineIds) {
+    const graph = buildSpatialGraph(catalog, decl);
+    const spatial = graph.spatial ? {
+      baseUnit: String(graph.spatial.基准单位),
+      units: Object.fromEntries(
+        Object.entries(graph.spatial.单位换算 ?? {}).map(([k, v]) => [k, Number(v)])
+      ),
+      timeBase: String(graph.spatial.时间基准),
+      rates: Object.fromEntries(
+        Object.entries(graph.spatial.行程速率 ?? {}).map(([k, v]) => [k, Number(v)])
+      ),
+      defaultRate: String(graph.spatial.默认行程),
+      terrainFactors: Object.fromEntries(
+        Object.entries(graph.spatial.地形系数 ?? {}).map(([k, v]) => [k, Number(v)])
+      )
+    } : null;
+    const locEntryMap = new Map((catalog.entries?.地点 ?? []).map((entry) => [entry.id, entry]));
+    const childrenByParent = /* @__PURE__ */ new Map();
+    for (const node of graph.nodes.values()) {
+      if (node.parentId && graph.nodes.has(node.parentId)) {
+        if (!childrenByParent.has(node.parentId)) childrenByParent.set(node.parentId, []);
+        childrenByParent.get(node.parentId).push(node.id);
+      }
+    }
+    for (const list2 of childrenByParent.values()) list2.sort(ideCodepointCompare);
+    const ancestorsOf = (id) => {
+      const chain = [];
+      const seen = /* @__PURE__ */ new Set();
+      let cur = graph.nodes.get(id);
+      while (cur && !seen.has(cur.id)) {
+        seen.add(cur.id);
+        chain.unshift(cur.id);
+        cur = cur.parentId ? graph.nodes.get(cur.parentId) : null;
+      }
+      return chain;
+    };
+    const timeBuckets = /* @__PURE__ */ new Map();
+    const directEventsByLoc = /* @__PURE__ */ new Map();
+    const charTimelineByGroup = /* @__PURE__ */ new Map();
+    for (const ev of catalog.events ?? []) {
+      const content = ev.内容 ?? {};
+      const earliest = typeof content.触发时间?.最早 === "string" ? content.触发时间.最早.trim() : "";
+      const latest = typeof content.触发时间?.最晚 === "string" ? content.触发时间.最晚.trim() : "";
+      let timeOrder = null;
+      if (calendar && earliest) {
+        const interval = calendar.time(earliest);
+        if (Array.isArray(interval) && Number.isFinite(interval[0])) {
+          timeOrder = interval[0];
+        }
+      }
+      if (timeOrder !== null) {
+        const bucket = timeBuckets.get(timeOrder);
+        if (!bucket) {
+          timeBuckets.set(timeOrder, { order: timeOrder, label: earliest, eventCount: 1 });
+        } else {
+          bucket.eventCount += 1;
+          if (ideCodepointCompare(earliest, bucket.label) < 0) {
+            bucket.label = earliest;
+          }
+        }
+      }
+      const evLocations = Array.isArray(content.地点) ? content.地点.filter((x) => typeof x === "string") : typeof content.地点 === "string" ? [content.地点] : [];
+      const evWorldlines = [...worldlineEventIndex.get(ev.id) ?? listWorldlineIds];
+      const evFile = toProjectRelPath(ev.文件, mount.normalized);
+      const evLine = findSymbolLine(mount.normalized[evFile] ?? "", "事件", ev.id);
+      const evSummary = {
+        id: ev.id,
+        title: String(content.事件标题 || ev.id),
+        earliest,
+        latest,
+        timeOrder,
+        worldlines: evWorldlines,
+        file: evFile,
+        line: evLine
+      };
+      const seenEvLocs = /* @__PURE__ */ new Set();
+      for (const locId of evLocations) {
+        if (!graph.nodes.has(locId) || seenEvLocs.has(locId)) continue;
+        seenEvLocs.add(locId);
+        if (!directEventsByLoc.has(locId)) directEventsByLoc.set(locId, []);
+        directEventsByLoc.get(locId).push(evSummary);
+      }
+      const firstValidLoc = evLocations.find((locId) => graph.nodes.has(locId));
+      if (timeOrder !== null && firstValidLoc) {
+        const participants = Array.isArray(content.核心参与者) ? content.核心参与者.filter((x) => typeof x === "string") : [];
+        for (const gid of participants) {
+          if (!charTimelineByGroup.has(gid)) charTimelineByGroup.set(gid, []);
+          charTimelineByGroup.get(gid).push({
+            timeOrder,
+            timeLabel: earliest,
+            locationId: firstValidLoc,
+            eventId: ev.id
+          });
+        }
+      }
+    }
+    const timelinePoints = [...timeBuckets.values()].sort((a, b) => a.order - b.order);
+    for (const list2 of directEventsByLoc.values()) {
+      list2.sort(
+        (a, b) => (a.timeOrder ?? Number.MAX_SAFE_INTEGER) - (b.timeOrder ?? Number.MAX_SAFE_INTEGER) || ideCodepointCompare(a.id, b.id)
+      );
+    }
+    const directCharsByLoc = /* @__PURE__ */ new Map();
+    const characters = (catalog.groups ?? []).map((group) => {
+      const initialLocation = typeof group.内容?.初始所在 === "string" ? group.内容.初始所在 : "";
+      if (initialLocation && graph.nodes.has(initialLocation)) {
+        if (!directCharsByLoc.has(initialLocation)) directCharsByLoc.set(initialLocation, []);
+        directCharsByLoc.get(initialLocation).push(group.id);
+      }
+      const gFile = toProjectRelPath(group.文件, mount.normalized);
+      const gLine = findSymbolLine(mount.normalized[gFile] ?? "", "角色组", group.id);
+      const locationTimeline = [...charTimelineByGroup.get(group.id) ?? []].sort(
+        (a, b) => a.timeOrder - b.timeOrder || ideCodepointCompare(a.eventId, b.eventId)
+      );
+      return {
+        id: group.id,
+        displayName: String(group.内容?.显示名 || group.id),
+        initialLocation,
+        file: gFile,
+        line: gLine,
+        locationTimeline
+      };
+    }).sort((a, b) => ideCodepointCompare(a.id, b.id));
+    for (const list2 of directCharsByLoc.values()) list2.sort(ideCodepointCompare);
+    const spaces = [];
+    for (const [spaceId, memberIds] of graph.spaces.entries()) {
+      const spaceNode = spaceId === "__world__" ? null : graph.nodes.get(spaceId);
+      const rootNodeIds = memberIds.filter((id) => {
+        const node = graph.nodes.get(id);
+        if (!node) return false;
+        if (spaceId === "__world__") return node.parentId === null;
+        return node.independent || !node.parentId || graph.nodes.get(node.parentId)?.spaceId !== spaceId;
+      }).sort(ideCodepointCompare);
+      spaces.push({
+        id: spaceId,
+        name: spaceId === "__world__" ? "世界" : String(spaceNode?.name || spaceId),
+        rootNodeIds
+      });
+    }
+    const nodes = [...graph.nodes.values()].sort((a, b) => ideCodepointCompare(a.id, b.id)).map((node) => {
+      const entry = locEntryMap.get(node.id);
+      const file = entry ? toProjectRelPath(entry.文件, mount.normalized) : "";
+      const line = file ? findSymbolLine(mount.normalized[file] ?? "", "条目", `地点:${node.id}`) : 1;
+      const rawCoord = entry?.内容 && Object.prototype.hasOwnProperty.call(entry.内容, "坐标") ? entry.内容.坐标 : null;
+      return {
+        id: node.id,
+        name: node.name,
+        type: String(entry?.内容?.类型 || ""),
+        summary: firstTextField2(entry?.内容).slice(0, 260),
+        parentId: node.parentId,
+        childrenIds: childrenByParent.get(node.id) ?? [],
+        ancestors: ancestorsOf(node.id),
+        spaceId: node.spaceId,
+        independent: node.independent,
+        positioned: node.positioned,
+        offset: node.offset ? [...node.offset] : null,
+        rawCoord,
+        globalCoord: node.globalCoord ? [...node.globalCoord] : null,
+        origin: node.origin ? [...node.origin] : [0, 0, 0],
+        zLevel: node.globalCoord?.[2] ?? 0,
+        missingParentCoord: node.missingParentCoord,
+        file,
+        line,
+        directCharacters: directCharsByLoc.get(node.id) ?? [],
+        directEvents: directEventsByLoc.get(node.id) ?? []
+      };
+    });
+    const edges = [];
+    const handledEdges = /* @__PURE__ */ new Set();
+    const sortedFromIds = [...graph.adjacency.keys()].sort(ideCodepointCompare);
+    for (const fromId of sortedFromIds) {
+      const outMap = graph.adjacency.get(fromId);
+      const sortedToIds = [...outMap.keys()].sort(ideCodepointCompare);
+      for (const toId of sortedToIds) {
+        const forwardKey = `${fromId}->${toId}`;
+        if (handledEdges.has(forwardKey)) continue;
+        const edge = outMap.get(toId);
+        const rev = graph.adjacency.get(toId)?.get(fromId) ?? null;
+        const sameAttrs = Boolean(rev) && rev.terrain === edge.terrain && rev.terrainFactor === edge.terrainFactor && rev.method === edge.method;
+        let bidirectional = false;
+        if (sameAttrs) {
+          if (!edge.explicit && rev.explicit) {
+            continue;
+          }
+          bidirectional = true;
+          handledEdges.add(`${toId}->${fromId}`);
+        }
+        handledEdges.add(forwardKey);
+        const durationText = edge.measured && graph.spatial ? formatDuration(edge.effectiveDistance, graph.spatial) || null : null;
+        edges.push({
+          from: edge.from,
+          to: edge.to,
+          terrain: edge.terrain,
+          terrainFactor: edge.terrainFactor,
+          method: edge.method,
+          bidirectional,
+          crossSpace: edge.crossSpace,
+          measured: edge.measured,
+          physicalDistanceBase: edge.physicalDistance,
+          physicalDistanceText: edge.measured ? formatDistance(edge.physicalDistance, graph.spatial) : null,
+          effectiveDistanceBase: edge.effectiveDistance,
+          effectiveDistanceText: edge.measured ? formatDistance(edge.effectiveDistance, graph.spatial) : null,
+          durationText
+        });
+      }
+    }
+    return {
+      hasSpatialConfig: Boolean(graph.hasSpatialConfig),
+      hasAnySpatialFields: Boolean(graph.hasAnySpatialFields),
+      spatial,
+      spaces,
+      timelinePoints,
+      nodes,
+      edges,
+      characters
+    };
+  }
+  var SPATIAL_PRESETS = Object.freeze({
+    ancient: Object.freeze({
+      基准单位: "步",
+      单位换算: { 步: 1, 丈: 2, 里: 300 },
+      时间基准: "日",
+      行程速率: { 步行: "20 里/日", 骑行: "100 里/日", 行军: "40 里/日" },
+      默认行程: "步行",
+      地形系数: { 官道: 0.8, 山路: 1.5, 水路: 0.7 }
+    }),
+    modern: Object.freeze({
+      基准单位: "米",
+      单位换算: { 米: 1, 公里: 1e3 },
+      时间基准: "小时",
+      行程速率: { 步行: "5 公里/小时", 驾车: "60 公里/小时", 高铁: "250 公里/小时" },
+      默认行程: "步行",
+      地形系数: { 公路: 1, 山路: 1.6, 航线: 0.4 }
+    }),
+    scifi: Object.freeze({
+      基准单位: "天文单位",
+      单位换算: { 天文单位: 1, 光年: 63241 },
+      时间基准: "日",
+      行程速率: { 亚光速: "1000 天文单位/日", 跃迁: "10 光年/日" },
+      默认行程: "跃迁",
+      地形系数: { 航道: 0.8, 星云: 1.8 }
+    })
+  });
+  var MAX_SPATIAL_COORD_ABS = 1e12;
+  function roundSpatialNumber(value) {
+    const rounded = Number(value.toFixed(4));
+    return Object.is(rounded, -0) ? 0 : rounded;
+  }
+  async function ideQuerySpatialDistance(filesJson, fromId, toId, optionsJson = "{}") {
+    const rawFiles = JSON.parse(filesJson);
+    const options = parseOptionalJson(optionsJson, {}) ?? {};
+    const cleanFiles = stripNovelFiles(rawFiles);
+    const mount = createVirtualMount(cleanFiles, { includeFixedRoots: true });
+    const { catalog, decl } = await compileWorldbook(WORLDBOOK_ROOT3, {
+      fs: mount.fs,
+      path: mount.path
+    });
+    const graph = buildSpatialGraph(catalog, decl);
+    const from = String(fromId ?? "").trim();
+    const to = String(toId ?? "").trim();
+    if (!from || !to) {
+      throw new Error("起点与终点地点不能为空");
+    }
+    const rate = typeof options.rate === "string" && options.rate.trim() ? options.rate.trim() : void 0;
+    if (rate && !Object.prototype.hasOwnProperty.call(graph.spatial?.行程速率 ?? {}, rate)) {
+      throw new Error(`行程速率未声明：${rate}`);
+    }
+    const result = querySpatialDistance(graph, from, to, { rate });
+    const segments = (result.route.segments ?? []).map((edge) => ({
+      from: edge.from,
+      fromName: graph.nodes.get(edge.from)?.name ?? edge.from,
+      to: edge.to,
+      toName: graph.nodes.get(edge.to)?.name ?? edge.to,
+      terrain: edge.terrain,
+      terrainFactor: edge.terrainFactor,
+      method: edge.method,
+      crossSpace: edge.crossSpace,
+      measured: edge.measured,
+      physicalDistanceBase: edge.physicalDistance,
+      physicalDistanceText: edge.measured ? formatDistance(edge.physicalDistance, graph.spatial) : null,
+      effectiveDistanceBase: edge.effectiveDistance,
+      effectiveDistanceText: edge.measured ? formatDistance(edge.effectiveDistance, graph.spatial) : null,
+      durationText: edge.measured && graph.spatial ? formatDuration(edge.effectiveDistance, graph.spatial, rate) || null : null
+    }));
+    const measured = Boolean(result.route.reachable && !result.route.hasUnmeasuredSegment);
+    return JSON.stringify({
+      ok: true,
+      from,
+      to,
+      sameSpace: result.sameSpace,
+      straight: result.straight,
+      route: {
+        reachable: result.route.reachable,
+        path: result.route.path,
+        via: result.route.via,
+        crossSpace: result.route.crossSpace,
+        measured,
+        hasUnmeasuredSegment: result.route.hasUnmeasuredSegment,
+        physicalDistanceBase: result.route.physicalDistanceBase,
+        physicalDistanceText: result.route.physicalDistanceText,
+        effectiveDistanceBase: result.route.effectiveDistanceBase,
+        effectiveDistanceText: result.route.effectiveDistanceText,
+        travelTimes: result.route.travelTimes,
+        segments,
+        summary: result.route.summary
+      },
+      summary: result.summary
+    });
+  }
+  async function ideRenderLocationSlice(filesJson, focusId, optionsJson = "{}") {
+    const rawFiles = JSON.parse(filesJson);
+    const options = parseOptionalJson(optionsJson, {}) ?? {};
+    const cleanFiles = stripNovelFiles(rawFiles);
+    const mount = createVirtualMount(cleanFiles, { includeFixedRoots: true });
+    const { catalog, decl } = await compileWorldbook(WORLDBOOK_ROOT3, {
+      fs: mount.fs,
+      path: mount.path
+    });
+    const graph = buildSpatialGraph(catalog, decl);
+    const focus = String(focusId ?? "").trim();
+    if (!focus || !graph.nodes.has(focus)) {
+      throw new Error(`地点不存在：${focus}`);
+    }
+    const presentIds = Array.isArray(options.presentIds) ? options.presentIds.map(String).filter(Boolean) : [];
+    const maxNearby = Number.isInteger(options.maxNearby) && options.maxNearby > 0 ? options.maxNearby : 6;
+    const rendered = renderLocationSlice(graph, focus, {
+      catalog,
+      state: options.state && typeof options.state === "object" ? options.state : void 0,
+      presentIds,
+      maxNearby,
+      excludePresent: options.excludePresent !== false
+    });
+    if (!rendered) {
+      throw new Error(`无法渲染地点切片：${focus}`);
+    }
+    return JSON.stringify({
+      ok: true,
+      focusId: focus,
+      slice: rendered.slice,
+      text: rendered.text
+    });
+  }
+  async function ideUpdateLocationSpatial(filesJson, payloadJson) {
+    let rawFiles;
+    let payload;
+    try {
+      rawFiles = JSON.parse(filesJson);
+      payload = JSON.parse(payloadJson);
+    } catch (err) {
+      return JSON.stringify({
+        ok: false,
+        error: `参数 JSON 解析失败：${err?.message ?? String(err)}`
+      });
+    }
+    if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+      return JSON.stringify({ ok: false, error: "请求载荷须为 JSON 对象" });
+    }
+    const cleanFiles = stripNovelFiles(rawFiles);
+    const mount = createVirtualMount(cleanFiles, { includeFixedRoots: true });
+    const { catalog, decl } = await compileWorldbook(WORLDBOOK_ROOT3, {
+      fs: mount.fs,
+      path: mount.path
+    });
+    const action = typeof payload.action === "string" ? payload.action.trim() : "";
+    if (action === "initSpatialConfig") {
+      const presetKey = typeof payload.preset === "string" ? payload.preset.trim() : "";
+      const presetRaw = Object.prototype.hasOwnProperty.call(SPATIAL_PRESETS, presetKey) ? SPATIAL_PRESETS[presetKey] : null;
+      if (!presetRaw) {
+        return JSON.stringify({
+          ok: false,
+          error: `不支持的空间预设：${presetKey || "空"}（可选 ancient / modern / scifi）`
+        });
+      }
+      const check = validateSpatialDeclaration(presetRaw);
+      if (check.issues.length > 0 || !check.spatial) {
+        return JSON.stringify({
+          ok: false,
+          error: `空间预设校验失败：${check.issues.map((i) => i.说明).join("；")}`
+        });
+      }
+      const content = formatAsYaml(structuredClone(presetRaw), {
+        kind: { 种类: "声明", 名称: "空间" },
+        libraries: decl?.libraries ?? {}
+      });
+      return JSON.stringify({
+        ok: true,
+        file: "世界书/设定/空间.yaml",
+        preset: presetKey,
+        content
+      });
+    }
+    if (action === "setCoord") {
+      const locationId = typeof payload.locationId === "string" ? payload.locationId.trim() : "";
+      if (!locationId) {
+        return JSON.stringify({ ok: false, error: "locationId 不能为空" });
+      }
+      const rawOffset = payload.offset;
+      if (!Array.isArray(rawOffset) || rawOffset.length !== 2 && rawOffset.length !== 3 || rawOffset.some(
+        (v) => typeof v !== "number" || !Number.isFinite(v) || Math.abs(v) > MAX_SPATIAL_COORD_ABS
+      )) {
+        return JSON.stringify({
+          ok: false,
+          error: "offset 须为长度 2 或 3 的有限数值数组且不得越界"
+        });
+      }
+      const entry = (catalog.entries?.地点 ?? []).find((item) => item.id === locationId);
+      if (!entry) {
+        return JSON.stringify({ ok: false, error: `地点不存在：${locationId}` });
+      }
+      const relPath = toProjectRelPath(entry.文件, mount.normalized);
+      const originalText = mount.normalized[relPath];
+      if (typeof originalText !== "string") {
+        return JSON.stringify({ ok: false, error: `地点文件不存在：${relPath}` });
+      }
+      let parsed;
+      try {
+        parsed = parseYaml(originalText);
+      } catch (err) {
+        return JSON.stringify({
+          ok: false,
+          error: `地点 YAML 解析失败：${err?.message ?? String(err)}`
+        });
+      }
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        return JSON.stringify({ ok: false, error: `地点文件根节点须为 YAML 映射：${relPath}` });
+      }
+      const graph = buildSpatialGraph(catalog, decl);
+      const spatial = graph.spatial;
+      let formattedCoord;
+      if (spatial) {
+        let chosenUnit = spatial.基准单位;
+        let chosenScale = 1;
+        const preferUnit = typeof payload.preferUnit === "string" ? payload.preferUnit.trim() : "";
+        if (preferUnit) {
+          if (!Object.prototype.hasOwnProperty.call(spatial.单位换算 ?? {}, preferUnit)) {
+            return JSON.stringify({ ok: false, error: `未声明的长度单位：${preferUnit}` });
+          }
+          chosenUnit = preferUnit;
+          chosenScale = Number(spatial.单位换算[preferUnit]);
+        } else {
+          const unitsDesc = Object.entries(spatial.单位换算 ?? {}).map(([name, factor]) => [name, Number(factor)]).filter(([, factor]) => Number.isFinite(factor) && factor > 0).sort((a, b) => b[1] - a[1]);
+          const maxAbs = Math.max(...rawOffset.map((v) => Math.abs(v)));
+          const matched = unitsDesc.find(([, factor]) => maxAbs >= factor);
+          if (matched) {
+            chosenUnit = matched[0];
+            chosenScale = matched[1];
+          }
+        }
+        formattedCoord = rawOffset.map((v) => `${roundSpatialNumber(v / chosenScale)}${chosenUnit}`);
+        for (const item of formattedCoord) {
+          if (!parseLengthValue(item, spatial).ok) {
+            return JSON.stringify({ ok: false, error: `格式化坐标无法解析：${item}` });
+          }
+        }
+      } else {
+        formattedCoord = rawOffset.map((v) => roundSpatialNumber(v));
+      }
+      const updatedObj = { ...parsed, 坐标: formattedCoord };
+      const wbRel = relPath.startsWith("世界书/") ? relPath.slice("世界书/".length) : relPath;
+      const libraries2 = decl?.libraries ?? {};
+      const kind = recognizeWorldbookFile(wbRel, libraries2);
+      let formattedText = formatAsYaml(updatedObj, { kind, libraries: libraries2 });
+      const leadingComments = extractLeadingComments(originalText).trimEnd();
+      if (leadingComments) {
+        formattedText = `${leadingComments}
+${formattedText}`;
+      }
+      return JSON.stringify({
+        ok: true,
+        file: relPath,
+        content: formattedText,
+        formattedCoord
+      });
+    }
+    return JSON.stringify({
+      ok: false,
+      error: `不支持的空间编辑动作：${action || "空"}`
     });
   }
   async function ideRunWhatIf(filesJson, optionsJson = "{}") {
@@ -27961,7 +28449,10 @@ ${yamlText}`;
     ideSerializeEntityForm,
     ideBuildWorldVisuals,
     ideRunWhatIf,
-    idePreviewContext
+    idePreviewContext,
+    ideQuerySpatialDistance,
+    ideRenderLocationSlice,
+    ideUpdateLocationSpatial
   });
   function formatError(error) {
     if (error && typeof error === "object") {

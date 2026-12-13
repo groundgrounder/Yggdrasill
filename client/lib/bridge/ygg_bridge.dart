@@ -606,6 +606,24 @@ abstract class YggEngineGateway {
     String optionsJson = '{}',
   });
 
+  Future<String> ideQuerySpatialDistance({
+    required String filesJson,
+    required String fromId,
+    required String toId,
+    String optionsJson = '{}',
+  });
+
+  Future<String> ideRenderLocationSlice({
+    required String filesJson,
+    required String focusId,
+    String optionsJson = '{}',
+  });
+
+  Future<String> ideUpdateLocationSpatial({
+    required String filesJson,
+    required String payloadJson,
+  });
+
   Stream<TerminalOutputEvent> terminalSpawn({
     required String sessionId,
     required String cwd,
@@ -614,10 +632,7 @@ abstract class YggEngineGateway {
     String? shellOverride,
   });
 
-  Future<void> terminalWrite({
-    required String sessionId,
-    required String data,
-  });
+  Future<void> terminalWrite({required String sessionId, required String data});
 
   Future<void> terminalResize({
     required String sessionId,
@@ -780,10 +795,8 @@ class FrbYggEngineGateway implements YggEngineGateway, WebDavGateway {
   Future<void> agentDeleteCustomSkill({
     required String appDataDir,
     required String skillId,
-  }) => frb_api.agentDeleteCustomSkill(
-    appDataDir: appDataDir,
-    skillId: skillId,
-  );
+  }) =>
+      frb_api.agentDeleteCustomSkill(appDataDir: appDataDir, skillId: skillId);
 
   @override
   Future<void> agentDeleteCustomSkillReference({
@@ -1016,10 +1029,8 @@ class FrbYggEngineGateway implements YggEngineGateway, WebDavGateway {
   Future<String> storageLoadWorldSession({
     required String appDataDir,
     required String worldId,
-  }) => frb_api.storageLoadWorldSession(
-    appDataDir: appDataDir,
-    worldId: worldId,
-  );
+  }) =>
+      frb_api.storageLoadWorldSession(appDataDir: appDataDir, worldId: worldId);
 
   @override
   Future<List<SaveSlotSummary>> storageListSaves({
@@ -1460,10 +1471,8 @@ class FrbYggEngineGateway implements YggEngineGateway, WebDavGateway {
   Future<String> ideInspectProject({
     required String filesJson,
     String optionsJson = '{}',
-  }) => frb_api.ideInspectProject(
-    filesJson: filesJson,
-    optionsJson: optionsJson,
-  );
+  }) =>
+      frb_api.ideInspectProject(filesJson: filesJson, optionsJson: optionsJson);
 
   @override
   Future<String> ideFormatWorldbook({
@@ -1675,6 +1684,39 @@ class FrbYggEngineGateway implements YggEngineGateway, WebDavGateway {
       frb_api.idePreviewContext(filesJson: filesJson, optionsJson: optionsJson);
 
   @override
+  Future<String> ideQuerySpatialDistance({
+    required String filesJson,
+    required String fromId,
+    required String toId,
+    String optionsJson = '{}',
+  }) => frb_api.ideQuerySpatialDistance(
+    filesJson: filesJson,
+    fromId: fromId,
+    toId: toId,
+    optionsJson: optionsJson,
+  );
+
+  @override
+  Future<String> ideRenderLocationSlice({
+    required String filesJson,
+    required String focusId,
+    String optionsJson = '{}',
+  }) => frb_api.ideRenderLocationSlice(
+    filesJson: filesJson,
+    focusId: focusId,
+    optionsJson: optionsJson,
+  );
+
+  @override
+  Future<String> ideUpdateLocationSpatial({
+    required String filesJson,
+    required String payloadJson,
+  }) => frb_api.ideUpdateLocationSpatial(
+    filesJson: filesJson,
+    payloadJson: payloadJson,
+  );
+
+  @override
   Stream<TerminalOutputEvent> terminalSpawn({
     required String sessionId,
     required String cwd,
@@ -1773,7 +1815,9 @@ Future<BootstrapSelfCheckReport> runBootstrapSelfCheck(
 
   final sandboxMap = jsonDecode(sandboxRaw) as Map<String, dynamic>;
   if (sandboxMap['ok'] != true) {
-    throw StateError('Sandbox init failed: ${sandboxMap['errors'] ?? sandboxRaw}');
+    throw StateError(
+      'Sandbox init failed: ${sandboxMap['errors'] ?? sandboxRaw}',
+    );
   }
   final files = Map<String, dynamic>.from(sandboxMap['files'] as Map);
   final state = Map<String, dynamic>.from(sandboxMap['state'] as Map);

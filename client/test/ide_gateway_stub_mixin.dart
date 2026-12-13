@@ -62,7 +62,8 @@ mixin IdeGatewayStubMixin implements YggEngineGateway {
     required String skillId,
     required String relPath,
     required String content,
-  }) async => '{"ok":true,"skill_id":"$skillId","path":"$relPath","references":[]}';
+  }) async =>
+      '{"ok":true,"skill_id":"$skillId","path":"$relPath","references":[]}';
 
   @override
   Future<void> agentDeleteCustomSkill({
@@ -94,7 +95,8 @@ mixin IdeGatewayStubMixin implements YggEngineGateway {
     required String skillId,
     required String relPath,
     required String content,
-  }) async => '{"ok":true,"skill_id":"$skillId","path":"$relPath","base_tag":"v0.2.1"}';
+  }) async =>
+      '{"ok":true,"skill_id":"$skillId","path":"$relPath","base_tag":"v0.2.1"}';
 
   @override
   Future<void> agentResetBuiltinOverride({
@@ -121,25 +123,29 @@ mixin IdeGatewayStubMixin implements YggEngineGateway {
   Future<String> ideInspectProject({
     required String filesJson,
     String optionsJson = '{}',
-  }) async => '{"ok":true,"diagnostics":[],"symbols":[],"references":[],"summary":{}}';
+  }) async =>
+      '{"ok":true,"diagnostics":[],"symbols":[],"references":[],"summary":{}}';
 
   @override
   Future<String> ideFormatWorldbook({
     required String filesJson,
     String optionsJson = '{}',
-  }) async => '{"ok":true,"dryRun":true,"summary":{"totalFiles":0,"changedFiles":0,"errorCount":0},"files":[],"updatedFiles":{}}';
+  }) async =>
+      '{"ok":true,"dryRun":true,"summary":{"totalFiles":0,"changedFiles":0,"errorCount":0},"files":[],"updatedFiles":{}}';
 
   @override
   Future<String> ideMigrateProfiles({
     required String filesJson,
     String optionsJson = '{}',
-  }) async => '{"ok":true,"dryRun":true,"summary":{},"groups":[],"diffs":[],"updatedFiles":{},"deletedFiles":[]}';
+  }) async =>
+      '{"ok":true,"dryRun":true,"summary":{},"groups":[],"diffs":[],"updatedFiles":{},"deletedFiles":[]}';
 
   @override
   Future<String> ideCreateEntityTemplate({
     required String entityKind,
     String payloadJson = '{}',
-  }) async => '{"ok":true,"entityKind":"","primaryPath":"","content":"","files":{}}';
+  }) async =>
+      '{"ok":true,"entityKind":"","primaryPath":"","content":"","files":{}}';
 
   @override
   Future<String> ideParseEntityForm({
@@ -158,13 +164,15 @@ mixin IdeGatewayStubMixin implements YggEngineGateway {
   Future<String> workspaceOpenLocal({
     required String appDataDir,
     required String rootPath,
-  }) async => '{"ok":true,"rootPath":"","title":"","fileCount":0,"nodes":[],"files":{},"fingerprints":{},"recentProjects":[]}';
+  }) async =>
+      '{"ok":true,"rootPath":"","title":"","fileCount":0,"nodes":[],"files":{},"fingerprints":{},"recentProjects":[]}';
 
   @override
   Future<String> workspaceOpenSandboxWorld({
     required String appDataDir,
     required String worldId,
-  }) async => '{"ok":true,"rootPath":"","title":"","fileCount":0,"nodes":[],"files":{},"fingerprints":{},"recentProjects":[]}';
+  }) async =>
+      '{"ok":true,"rootPath":"","title":"","fileCount":0,"nodes":[],"files":{},"fingerprints":{},"recentProjects":[]}';
 
   @override
   Future<String> storageCreateSaveWithOpening({
@@ -183,7 +191,8 @@ mixin IdeGatewayStubMixin implements YggEngineGateway {
     required String appDataDir,
     required String rootPath,
     required String title,
-  }) async => '{"ok":true,"rootPath":"","title":"","fileCount":0,"nodes":[],"files":{},"fingerprints":{},"recentProjects":[]}';
+  }) async =>
+      '{"ok":true,"rootPath":"","title":"","fileCount":0,"nodes":[],"files":{},"fingerprints":{},"recentProjects":[]}';
 
   @override
   Future<String> workspaceInitLocalProjectWithOptions({
@@ -243,7 +252,8 @@ mixin IdeGatewayStubMixin implements YggEngineGateway {
   Future<String> workspacePollChanges({
     required String rootPath,
     required String knownFingerprintMapJson,
-  }) async => '{"ok":true,"hasChanges":false,"created":[],"modified":[],"deleted":[],"fingerprints":{},"nodes":[]}';
+  }) async =>
+      '{"ok":true,"hasChanges":false,"created":[],"modified":[],"deleted":[],"fingerprints":{},"nodes":[]}';
 
   @override
   Future<ExportPackageResult> workspaceExportCardPng({
@@ -301,6 +311,29 @@ mixin IdeGatewayStubMixin implements YggEngineGateway {
       '{"ok":true,"input":{"worldline":"","plan":"","time":"","location":"","scene":"","presentGroups":[],"bookkeeping":false,"messages":[]},"totalChars":0,"sections":[],"budget":{},"hitEvents":{"experienced":[],"candidates":[]},"hitCharacters":[],"hitEntries":[],"mentions":[],"anomalies":[],"rendered":""}';
 
   @override
+  Future<String> ideQuerySpatialDistance({
+    required String filesJson,
+    required String fromId,
+    required String toId,
+    String optionsJson = '{}',
+  }) async =>
+      '{"ok":true,"from":"$fromId","to":"$toId","sameSpace":true,"straight":null,"route":{"reachable":false,"path":[],"via":[],"crossSpace":false,"measured":false,"hasUnmeasuredSegment":false,"physicalDistanceBase":null,"physicalDistanceText":null,"effectiveDistanceBase":null,"effectiveDistanceText":null,"travelTimes":[],"segments":[],"summary":"通道不可达"},"summary":"直线：无法测距\\n通道：通道不可达"}';
+
+  @override
+  Future<String> ideRenderLocationSlice({
+    required String filesJson,
+    required String focusId,
+    String optionsJson = '{}',
+  }) async =>
+      '{"ok":true,"focusId":"$focusId","slice":{"当前位置链":"$focusId","邻近与出口":[],"下级区域":[],"角色分布":[]},"text":"当前位置链：$focusId"}';
+
+  @override
+  Future<String> ideUpdateLocationSpatial({
+    required String filesJson,
+    required String payloadJson,
+  }) async => '{"ok":true,"file":"","content":"","formattedCoord":[]}';
+
+  @override
   Stream<TerminalOutputEvent> terminalSpawn({
     required String sessionId,
     required String cwd,
@@ -330,8 +363,7 @@ mixin IdeGatewayStubMixin implements YggEngineGateway {
     required String appDataDir,
     required String worldId,
     required String chapterId,
-  }) async =>
-      '{"ok":true,"chapterPath":"","messages":[],"schema":{}}';
+  }) async => '{"ok":true,"chapterPath":"","messages":[],"schema":{}}';
 
   @override
   Future<String> novelApplySyncProposal({

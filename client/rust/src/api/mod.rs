@@ -747,6 +747,30 @@ pub fn ide_preview_context(files_json: String, options_json: String) -> Result<S
     engine::ide_preview_context(files_json, options_json)
 }
 
+pub fn ide_query_spatial_distance(
+    files_json: String,
+    from_id: String,
+    to_id: String,
+    options_json: String,
+) -> Result<String, String> {
+    engine::ide_query_spatial_distance(files_json, from_id, to_id, options_json)
+}
+
+pub fn ide_render_location_slice(
+    files_json: String,
+    focus_id: String,
+    options_json: String,
+) -> Result<String, String> {
+    engine::ide_render_location_slice(files_json, focus_id, options_json)
+}
+
+pub fn ide_update_location_spatial(
+    files_json: String,
+    payload_json: String,
+) -> Result<String, String> {
+    engine::ide_update_location_spatial(files_json, payload_json)
+}
+
 pub fn terminal_spawn(
     session_id: String,
     cwd: String,
