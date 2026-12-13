@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:yggdrasill_client/bridge/ygg_bridge.dart';
+import 'package:yggdrasill_client/models/ide_visual_models.dart';
 import 'package:yggdrasill_client/models/sync_models.dart';
 
 String _resolveHostNativeLib() {
@@ -38,25 +39,28 @@ void main() {
     gateway = FrbYggEngineGateway();
   });
 
-  test('Dart → Rust (FRB) → QuickJS engine_info & sandbox self-check smoke', () async {
-    final info = await gateway.getEngineInfo();
-    expect(info.quickjsReady, isTrue);
-    expect(info.engineVersion, isNotEmpty);
-    expect(info.bundleSha256.length, 64);
-    expect(info.bundleBytes.toInt(), greaterThan(100000));
+  test(
+    'Dart → Rust (FRB) → QuickJS engine_info & sandbox self-check smoke',
+    () async {
+      final info = await gateway.getEngineInfo();
+      expect(info.quickjsReady, isTrue);
+      expect(info.engineVersion, isNotEmpty);
+      expect(info.bundleSha256.length, 64);
+      expect(info.bundleBytes.toInt(), greaterThan(100000));
 
-    final report = await runBootstrapSelfCheck(gateway);
-    expect(report.initialFloor, 0);
-    expect(report.sandboxFileCount, greaterThanOrEqualTo(6));
-    expect(report.currentTime, '纪元0001年01月01日');
-    expect(report.renderedCharCount, greaterThan(500));
-    expect(report.checkErrors, 0);
-    expect(report.renderedExcerpt, contains('<协议>'));
+      final report = await runBootstrapSelfCheck(gateway);
+      expect(report.initialFloor, 0);
+      expect(report.sandboxFileCount, greaterThanOrEqualTo(6));
+      expect(report.currentTime, '纪元0001年01月01日');
+      expect(report.renderedCharCount, greaterThan(500));
+      expect(report.checkErrors, 0);
+      expect(report.renderedExcerpt, contains('<协议>'));
 
-    final raw = await gateway.playInitSandbox('{}');
-    final decoded = jsonDecode(raw) as Map<String, dynamic>;
-    expect(decoded['ok'], isTrue);
-  });
+      final raw = await gateway.playInitSandbox('{}');
+      final decoded = jsonDecode(raw) as Map<String, dynamic>;
+      expect(decoded['ok'], isTrue);
+    },
+  );
 
   test(
     'Release FRB round-trips WebDAV configuration and converts a desktop work',
@@ -131,32 +135,36 @@ void main() {
     },
   );
 
-  test('Dart → Rust (FRB) storage init with bundled Sanguo & world graph', () async {
-    final tmpDir = await Directory.systemTemp.createTemp('ygg-ffi-storage-');
-    addTearDown(() async {
-      if (tmpDir.existsSync()) await tmpDir.delete(recursive: true);
-    });
+  test(
+    'Dart → Rust (FRB) storage init with bundled Sanguo & world graph',
+    () async {
+      final tmpDir = await Directory.systemTemp.createTemp('ygg-ffi-storage-');
+      addTearDown(() async {
+        if (tmpDir.existsSync()) await tmpDir.delete(recursive: true);
+      });
 
-    final sanguoBytes = await File(
-      'assets/bundled/sanguo.generated.zip',
-    ).readAsBytes();
-    final worlds = await gateway.storageInitWorkspace(
-      appDataDir: tmpDir.path,
-      bundledSanguoZip: sanguoBytes,
-    );
-    expect(worlds.length, 1);
-    expect(worlds.first.sourceType, 'bundled');
-    expect(worlds.first.title, contains('三国演义'));
+      final sanguoBytes = await File(
+        'assets/bundled/sanguo.generated.zip',
+      ).readAsBytes();
+      final worlds = await gateway.storageInitWorkspace(
+        appDataDir: tmpDir.path,
+        bundledSanguoZip: sanguoBytes,
+      );
+      expect(worlds.length, 1);
+      expect(worlds.first.sourceType, 'bundled');
+      expect(worlds.first.title, contains('三国演义'));
 
-    final graphRaw = await gateway.storageInspectWorldGraph(
-      appDataDir: tmpDir.path,
-      worldId: worlds.first.id,
-    );
-    final graph = jsonDecode(graphRaw) as Map<String, dynamic>;
-    expect(graph['ok'], isTrue);
-    expect((graph['events'] as List).length, greaterThanOrEqualTo(10));
-    expect((graph['characters'] as List).length, greaterThanOrEqualTo(10));
-  }, timeout: const Timeout(Duration(seconds: 60)));
+      final graphRaw = await gateway.storageInspectWorldGraph(
+        appDataDir: tmpDir.path,
+        worldId: worlds.first.id,
+      );
+      final graph = jsonDecode(graphRaw) as Map<String, dynamic>;
+      expect(graph['ok'], isTrue);
+      expect((graph['events'] as List).length, greaterThanOrEqualTo(10));
+      expect((graph['characters'] as List).length, greaterThanOrEqualTo(10));
+    },
+    timeout: const Timeout(Duration(seconds: 60)),
+  );
 
   test(
     'Dart → Rust (FRB) NovelWriter POV context, consistency check, and EPUB 3 export',
@@ -243,7 +251,10 @@ void main() {
           ((syncPrompt['knownIds'] as Map)['libraries'] as Map)['地点'] as List;
       final parentLoc = locs
           .map((e) => e.toString())
-          .firstWhere((e) => e.contains('涿'), orElse: () => locs.first.toString());
+          .firstWhere(
+            (e) => e.contains('涿'),
+            orElse: () => locs.first.toString(),
+          );
       final proposalJson = jsonEncode(<String, Object?>{
         'newRoles': const <Object>[],
         'newEntries': <Map<String, Object?>>[
@@ -252,10 +263,7 @@ void main() {
             'id': '清风茶棚',
             '名称': '清风茶棚',
             '上级': parentLoc,
-            '字段': <String, Object?>{
-              '类型': '庄园',
-              '概况': '涿县官道旁的简朴茶棚，过客常在此歇脚。',
-            },
+            '字段': <String, Object?>{'类型': '庄园', '概况': '涿县官道旁的简朴茶棚，过客常在此歇脚。'},
           },
         ],
         'dynamicEvents': const <Object>[],
@@ -607,7 +615,9 @@ void main() {
   test(
     'Dart → FRB → Rust Agent custom skills, builtin override Scheme A, and dual-layer AGENTS.md',
     () async {
-      final tmpDir = await Directory.systemTemp.createTemp('ygg-ffi-agent-ext-');
+      final tmpDir = await Directory.systemTemp.createTemp(
+        'ygg-ffi-agent-ext-',
+      );
       addTearDown(() async {
         if (tmpDir.existsSync()) await tmpDir.delete(recursive: true);
       });
@@ -778,7 +788,107 @@ void main() {
               as Map<String, dynamic>;
       expect(loadedInstr['global_content'], contains('保持古雅'));
       expect(loadedInstr['project_content'], contains('遵循雾港纪年'));
-      expect(await File('$localDir/AGENTS.md').readAsString(), contains('遵循雾港纪年'));
+      expect(
+        await File('$localDir/AGENTS.md').readAsString(),
+        contains('遵循雾港纪年'),
+      );
+    },
+    timeout: const Timeout(Duration(seconds: 60)),
+  );
+
+  test(
+    'Dart → Rust (FRB) → QuickJS spatial worldMap, distance, slice & update roundtrip',
+    () async {
+      final tmpDir = await Directory.systemTemp.createTemp('ygg-ffi-spatial-');
+      addTearDown(() async {
+        if (tmpDir.existsSync()) await tmpDir.delete(recursive: true);
+      });
+
+      final projDir = '${tmpDir.path}/spatial_work';
+      final initRaw = await gateway.workspaceInitLocalProject(
+        appDataDir: tmpDir.path,
+        rootPath: projDir,
+        title: '雾港测绘',
+      );
+      final initMap = jsonDecode(initRaw) as Map<String, dynamic>;
+      expect(initMap['ok'], isTrue);
+      final files = Map<String, String>.from(
+        (initMap['files'] as Map).map(
+          (dynamic k, dynamic v) => MapEntry(k.toString(), v.toString()),
+        ),
+      );
+      files['世界书/地点/青石街/青石街.txt'] =
+          '地点ID: 青石街\n类型: 区域\n概况: 雨后反光的青石长街。\n通道:\n  - 目标: 钟楼\n    地形: 公路\n    双向: true\n';
+      files['世界书/地点/钟楼/钟楼.txt'] = '地点ID: 钟楼\n类型: 区域\n概况: 俯瞰全城的石砌钟楼。\n';
+
+      // 1. 初始化 modern 空间预设
+      final cfgRaw = await gateway.ideUpdateLocationSpatial(
+        filesJson: jsonEncode(files),
+        payloadJson: jsonEncode(<String, Object?>{
+          'action': 'initSpatialConfig',
+          'preset': 'modern',
+        }),
+      );
+      final cfgMap = jsonDecode(cfgRaw) as Map<String, dynamic>;
+      expect(cfgMap['ok'], isTrue);
+      expect(cfgMap['file'], '世界书/设定/空间.yaml');
+      files[cfgMap['file'] as String] = cfgMap['content'] as String;
+
+      // 2. 分别写入两地坐标
+      for (final entry in <String, List<num>>{
+        '青石街': <num>[0, 0],
+        '钟楼': <num>[1500, 2000],
+      }.entries) {
+        final updRaw = await gateway.ideUpdateLocationSpatial(
+          filesJson: jsonEncode(files),
+          payloadJson: jsonEncode(<String, Object?>{
+            'action': 'setCoord',
+            'locationId': entry.key,
+            'offset': entry.value,
+          }),
+        );
+        final updMap = jsonDecode(updRaw) as Map<String, dynamic>;
+        expect(updMap['ok'], isTrue, reason: updRaw);
+        files[updMap['file'] as String] = updMap['content'] as String;
+      }
+
+      // 3. checkWorldbook 0 错误闭环
+      final checkRaw = await gateway.checkWorldbook(jsonEncode(files));
+      final checkMap = jsonDecode(checkRaw) as Map<String, dynamic>;
+      expect((checkMap['errors'] as List?) ?? const <dynamic>[], isEmpty);
+
+      // 4. ideBuildWorldVisuals -> worldMap 模型完整解析
+      final visRaw = await gateway.ideBuildWorldVisuals(
+        filesJson: jsonEncode(files),
+      );
+      final visuals = IdeWorldVisualsModel.parse(visRaw);
+      expect(visuals.worldMap.hasSpatialConfig, isTrue);
+      expect(visuals.worldMap.spatial?.baseUnit, '米');
+      expect(visuals.worldMap.nodeById('青石街')?.positioned, isTrue);
+      expect(visuals.worldMap.nodeById('钟楼')?.positioned, isTrue);
+      expect(visuals.worldMap.edges, isNotEmpty);
+
+      // 5. ideQuerySpatialDistance 两点测距
+      final distRaw = await gateway.ideQuerySpatialDistance(
+        filesJson: jsonEncode(files),
+        fromId: '青石街',
+        toId: '钟楼',
+      );
+      final dist = IdeSpatialDistanceResultModel.parse(distRaw);
+      expect(dist.sameSpace, isTrue);
+      expect(dist.straight?.distanceBase, closeTo(2500.0, 1e-3));
+      expect(dist.route.reachable, isTrue);
+      expect(dist.route.travelTimes, isNotEmpty);
+
+      // 6. ideRenderLocationSlice 焦点地点空间切片
+      final sliceRaw = await gateway.ideRenderLocationSlice(
+        filesJson: jsonEncode(files),
+        focusId: '青石街',
+      );
+      final slice = IdeLocationSliceResultModel.parse(sliceRaw);
+      expect(slice.focusId, '青石街');
+      expect(slice.nearby, isNotEmpty);
+      expect(slice.text, contains('钟楼'));
     },
     timeout: const Timeout(Duration(seconds: 60)),
   );
