@@ -1,0 +1,876 @@
+import 'dart:math' as math;
+
+import 'package:flutter/material.dart';
+
+import '../../../models/ide_visual_models.dart';
+
+/// 地图单层内每个可见地点的确定性逻辑坐标与是否采用自动排布标记。
+@immutable
+class WorldMapNodePlacement {
+  const WorldMapNodePlacement({
+    required this.nodeId,
+    required this.worldPos,
+    required this.isAutoLayout,
+  });
+
+  final String nodeId;
+
+  /// 相对当前层原点的二维物理坐标（`dx` 东正、`dy` 北正）。
+  final Offset worldPos;
+  final bool isAutoLayout;
+}
+
+/// 地图单层逻辑布局结果（确定性、无随机数）。
+@immutable
+class WorldMapLayerLayout {
+  const WorldMapLayerLayout({
+    required this.placements,
+    required this.minX,
+    required this.maxX,
+    required this.minY,
+    required this.maxY,
+    required this.basePxPerWorldUnit,
+    required this.canvasSize,
+    required this.hasAutoLayoutNodes,
+  });
+
+  final Map<String, WorldMapNodePlacement> placements;
+  final double minX;
+  final double maxX;
+  final double minY;
+  final double maxY;
+  final double basePxPerWorldUnit;
+  final Size canvasSize;
+  final bool hasAutoLayoutNodes;
+
+  static const double padX = 180.0;
+  static const double padY = 140.0;
+
+  /// 将逻辑世界坐标（`x` 东正、`y` 北正）映射到画布屏幕像素坐标（`y` 向下）。
+  Offset worldToCanvas(Offset world) {
+    final cx = padX + (world.dx - minX) * basePxPerWorldUnit;
+    final cy = padY + (maxY - world.dy) * basePxPerWorldUnit;
+    return Offset(cx, cy);
+  }
+
+  /// 将画布屏幕像素位移换算为世界坐标位移（注意 Y 轴取反以保证向上为北）。
+  Offset canvasDeltaToWorldDelta(Offset canvasDelta, double zoomScale) {
+    final denom = math.max(1e-9, basePxPerWorldUnit * zoomScale);
+    return Offset(canvasDelta.dx / denom, -canvasDelta.dy / denom);
+  }
+}
+
+/// 跨层或跨独立空间的画布边界「出口锚点」。
+@immutable
+class WorldMapExitAnchor {
+  const WorldMapExitAnchor({
+    required this.fromNodeId,
+    required this.targetNodeId,
+    required this.targetNodeName,
+    required this.targetParentId,
+    required this.targetSpaceId,
+    required this.crossSpace,
+    required this.canvasPosition,
+    this.terrain,
+    this.method,
+    this.distanceText,
+  });
+
+  final String fromNodeId;
+  final String targetNodeId;
+  final String targetNodeName;
+  final String? targetParentId;
+  final String targetSpaceId;
+  final bool crossSpace;
+  final Offset canvasPosition;
+  final String? terrain;
+  final String? method;
+  final String? distanceText;
+}
+
+/// 节点在当前时间点下本地与下级聚合后的人物与事件快照。
+@immutable
+class WorldMapAggregatedCharacter {
+  const WorldMapAggregatedCharacter({
+    required this.character,
+    required this.locationId,
+    required this.locationName,
+    required this.isDirect,
+  });
+
+  final IdeWorldMapCharacter character;
+  final String locationId;
+  final String locationName;
+  final bool isDirect;
+}
+
+@immutable
+class WorldMapAggregatedEvent {
+  const WorldMapAggregatedEvent({
+    required this.event,
+    required this.locationId,
+    required this.locationName,
+    required this.isDirect,
+    required this.isExactTimeMatch,
+  });
+
+  final IdeWorldMapDirectEvent event;
+  final String locationId;
+  final String locationName;
+  final bool isDirect;
+  final bool isExactTimeMatch;
+}
+
+@immutable
+class WorldMapNodeAggregation {
+  const WorldMapNodeAggregation({
+    required this.directCharacters,
+    required this.subCharacters,
+    required this.directEvents,
+    required this.subEvents,
+    required this.hasExactTimeEvent,
+  });
+
+  final List<WorldMapAggregatedCharacter> directCharacters;
+  final List<WorldMapAggregatedCharacter> subCharacters;
+  final List<WorldMapAggregatedEvent> directEvents;
+  final List<WorldMapAggregatedEvent> subEvents;
+  final bool hasExactTimeEvent;
+
+  int get totalCharacters => directCharacters.length + subCharacters.length;
+  int get totalEvents => directEvents.length + subEvents.length;
+}
+
+/// 动态物理比例尺计算结果。
+@immutable
+class WorldMapScaleBarSpec {
+  const WorldMapScaleBarSpec({
+    required this.barPixels,
+    required this.numericValue,
+    required this.unitName,
+    required this.hasSpatialUnit,
+  });
+
+  final double barPixels;
+  final String numericValue;
+  final String unitName;
+  final bool hasSpatialUnit;
+}
+
+int _codepointCompare(String a, String b) {
+  final minLen = math.min(a.length, b.length);
+  for (var i = 0; i < minLen; i++) {
+    final diff = a.codeUnitAt(i) - b.codeUnitAt(i);
+    if (diff != 0) return diff;
+  }
+  return a.length - b.length;
+}
+
+/// 计算任意二维偏移的八方位索引（与 `core/spatial.mjs::compassBearing` 保持完全一致）：
+/// -1 = 同点；0 = 正东；1 = 东北；2 = 正北；3 = 西北；4 = 正西；5 = 西南；6 = 正南；7 = 东南。
+int computeCompassBearingIndex(double dx, double dy) {
+  if (dx.abs() < 1e-9 && dy.abs() < 1e-9) return -1;
+  final sector = (math.atan2(dy, dx) * 4 / math.pi).round();
+  return (sector % 8 + 8) % 8;
+}
+
+/// 为当前地图层的所有可见地点计算 100% 确定性的逻辑排布与画布映射。
+///
+/// - 已标注坐标的地点严格保留真实相对坐标（`x` 东正、`y` 北正）；
+/// - 缺坐标地点（含无 `设定/空间.yaml` 的旧世界书）按层级与通道拓扑确定性自动排布，
+///   不依赖任何随机数，保证相同输入多次打开结果 100% 一致。
+WorldMapLayerLayout computeWorldMapLayerLayout({
+  required IdeWorldMapModel worldMap,
+  required List<IdeWorldMapNode> visibleNodes,
+  required IdeWorldMapNode? parentNode,
+}) {
+  if (visibleNodes.isEmpty) {
+    return const WorldMapLayerLayout(
+      placements: <String, WorldMapNodePlacement>{},
+      minX: -100,
+      maxX: 100,
+      minY: -100,
+      maxY: 100,
+      basePxPerWorldUnit: 2.0,
+      canvasSize: Size(1000, 680),
+      hasAutoLayoutNodes: false,
+    );
+  }
+
+  final sorted = List<IdeWorldMapNode>.from(visibleNodes)
+    ..sort((a, b) => _codepointCompare(a.id, b.id));
+  final visibleIdSet = sorted.map((n) => n.id).toSet();
+
+  // 将所有节点向上映射到其所属当前层代表节点，以发现下级通道带来的拓扑连通性
+  final representativeOf = <String, String>{};
+  for (final node in worldMap.nodes) {
+    for (final anc in node.ancestors) {
+      if (visibleIdSet.contains(anc)) {
+        representativeOf[node.id] = anc;
+        break;
+      }
+    }
+  }
+
+  final adj = <String, Set<String>>{for (final n in sorted) n.id: <String>{}};
+  for (final edge in worldMap.edges) {
+    final a = representativeOf[edge.from];
+    final b = representativeOf[edge.to];
+    if (a != null && b != null && a != b) {
+      adj[a]!.add(b);
+      adj[b]!.add(a);
+    }
+  }
+
+  final parentOrigin = parentNode?.origin ?? const <double>[0.0, 0.0, 0.0];
+  final positioned = <IdeWorldMapNode>[];
+  final unpositioned = <IdeWorldMapNode>[];
+  final worldCoords = <String, Offset>{};
+  final autoFlags = <String, bool>{};
+
+  for (final n in sorted) {
+    if (n.positioned) {
+      final offset = n.offset;
+      final global = n.globalCoord;
+      if (offset != null && offset.length >= 2) {
+        worldCoords[n.id] = Offset(offset[0], offset[1]);
+      } else if (global != null && global.length >= 2) {
+        worldCoords[n.id] = Offset(
+          global[0] - parentOrigin[0],
+          global[1] - parentOrigin[1],
+        );
+      } else {
+        unpositioned.add(n);
+        continue;
+      }
+      positioned.add(n);
+      autoFlags[n.id] = false;
+    } else {
+      unpositioned.add(n);
+    }
+  }
+
+  // 为所有无坐标节点执行确定性拓扑排布
+  if (unpositioned.isNotEmpty) {
+    final baseStep = _chooseAutoStep(positioned, worldCoords, worldMap.spatial);
+    if (positioned.isEmpty) {
+      _layoutAllUnpositioned(
+        nodes: unpositioned,
+        adj: adj,
+        step: baseStep,
+        outCoords: worldCoords,
+      );
+    } else {
+      _layoutMixedUnpositioned(
+        positioned: positioned,
+        unpositioned: unpositioned,
+        adj: adj,
+        step: baseStep,
+        coords: worldCoords,
+      );
+    }
+    for (final n in unpositioned) {
+      autoFlags[n.id] = true;
+    }
+  }
+
+  var minX = double.infinity;
+  var maxX = double.negativeInfinity;
+  var minY = double.infinity;
+  var maxY = double.negativeInfinity;
+  for (final pt in worldCoords.values) {
+    if (pt.dx < minX) minX = pt.dx;
+    if (pt.dx > maxX) maxX = pt.dx;
+    if (pt.dy < minY) minY = pt.dy;
+    if (pt.dy > maxY) maxY = pt.dy;
+  }
+
+  // 单节点或共线节点补充对称物理视野范围
+  final spanX = maxX - minX;
+  final spanY = maxY - minY;
+  final maxSpan = math.max(spanX, spanY);
+  final fallbackUnit = _defaultVisualSpan(worldMap.spatial);
+  final effectiveSpan = maxSpan > 1e-6 ? maxSpan : fallbackUnit;
+  final padWorldX = spanX < 1e-6 ? effectiveSpan * 0.5 : effectiveSpan * 0.14;
+  final padWorldY = spanY < 1e-6 ? effectiveSpan * 0.5 : effectiveSpan * 0.14;
+  minX -= padWorldX;
+  maxX += padWorldX;
+  minY -= padWorldY;
+  maxY += padWorldY;
+
+  final worldW = math.max(1e-6, maxX - minX);
+  final worldH = math.max(1e-6, maxY - minY);
+  // 目标内容区宽度约 960–1360 px，保证任意尺度（步/里/光年）都具有舒适画布尺寸
+  final targetMainPx = math.min(
+    1440.0,
+    math.max(820.0, 620.0 + sorted.length * 42.0),
+  );
+  final basePxPerWorldUnit = targetMainPx / math.max(worldW, worldH);
+  final canvasW = math.max(
+    960.0,
+    WorldMapLayerLayout.padX * 2 + worldW * basePxPerWorldUnit,
+  );
+  final canvasH = math.max(
+    640.0,
+    WorldMapLayerLayout.padY * 2 + worldH * basePxPerWorldUnit,
+  );
+
+  final placements = <String, WorldMapNodePlacement>{
+    for (final n in sorted)
+      n.id: WorldMapNodePlacement(
+        nodeId: n.id,
+        worldPos: worldCoords[n.id] ?? Offset.zero,
+        isAutoLayout: autoFlags[n.id] ?? false,
+      ),
+  };
+
+  return WorldMapLayerLayout(
+    placements: placements,
+    minX: minX,
+    maxX: maxX,
+    minY: minY,
+    maxY: maxY,
+    basePxPerWorldUnit: basePxPerWorldUnit,
+    canvasSize: Size(canvasW, canvasH),
+    hasAutoLayoutNodes: unpositioned.isNotEmpty,
+  );
+}
+
+double _defaultVisualSpan(IdeSpatialConfigModel? spatial) {
+  if (spatial == null) return 200.0;
+  final maxFactor = spatial.units.values.fold<double>(
+    1.0,
+    (acc, v) => v > acc ? v : acc,
+  );
+  return maxFactor * 20.0;
+}
+
+double _chooseAutoStep(
+  List<IdeWorldMapNode> positioned,
+  Map<String, Offset> worldCoords,
+  IdeSpatialConfigModel? spatial,
+) {
+  if (positioned.length >= 2) {
+    var minX = double.infinity;
+    var maxX = double.negativeInfinity;
+    var minY = double.infinity;
+    var maxY = double.negativeInfinity;
+    for (final n in positioned) {
+      final p = worldCoords[n.id]!;
+      minX = math.min(minX, p.dx);
+      maxX = math.max(maxX, p.dx);
+      minY = math.min(minY, p.dy);
+      maxY = math.max(maxY, p.dy);
+    }
+    final span = math.max(maxX - minX, maxY - minY);
+    if (span > 1e-6) {
+      return math.max(
+        span / math.max(3.0, math.sqrt(positioned.length) + 1),
+        1.0,
+      );
+    }
+  }
+  if (spatial != null) {
+    final maxFactor = spatial.units.values.fold<double>(
+      1.0,
+      (acc, v) => v > acc ? v : acc,
+    );
+    return maxFactor * 10.0;
+  }
+  return 100.0;
+}
+
+void _layoutAllUnpositioned({
+  required List<IdeWorldMapNode> nodes,
+  required Map<String, Set<String>> adj,
+  required double step,
+  required Map<String, Offset> outCoords,
+}) {
+  final idSet = nodes.map((n) => n.id).toSet();
+  final visited = <String>{};
+  final components = <List<String>>[];
+
+  for (final n in nodes) {
+    if (visited.contains(n.id)) continue;
+    final comp = <String>[];
+    final queue = <String>[n.id];
+    visited.add(n.id);
+    while (queue.isNotEmpty) {
+      final cur = queue.removeAt(0);
+      comp.add(cur);
+      final neighbors =
+          (adj[cur] ?? const <String>{})
+              .where((nb) => idSet.contains(nb) && !visited.contains(nb))
+              .toList()
+            ..sort(_codepointCompare);
+      for (final nb in neighbors) {
+        visited.add(nb);
+        queue.add(nb);
+      }
+    }
+    comp.sort(_codepointCompare);
+    components.add(comp);
+  }
+
+  // 按连通分量大小降序、最小 ID 升序稳定排序
+  components.sort((a, b) {
+    if (b.length != a.length) return b.length - a.length;
+    return _codepointCompare(a.first, b.first);
+  });
+
+  // 若全部是单节点（旧世界书无显式通道），直接按确定性网格均布，视觉最规整
+  final allSingletons = components.every((c) => c.length == 1);
+  if (allSingletons) {
+    final cols = math.max(1, math.sqrt(nodes.length).ceil());
+    final rows = (nodes.length / cols).ceil();
+    for (var i = 0; i < nodes.length; i++) {
+      final col = i % cols;
+      final row = i ~/ cols;
+      final x = (col - (cols - 1) / 2.0) * step * 1.45;
+      final y = ((rows - 1) / 2.0 - row) * step * 1.15;
+      outCoords[nodes[i].id] = Offset(x, y);
+    }
+    return;
+  }
+
+  // 每个连通分量先做 BFS 同心环初始化 + 确定性弹簧排斥微调，再按网格摆放各分量
+  final compBoxes =
+      <({List<String> ids, Map<String, Offset> pos, double w, double h})>[];
+  for (final comp in components) {
+    final pos = <String, Offset>{};
+    if (comp.length == 1) {
+      pos[comp.first] = Offset.zero;
+    } else {
+      // 选度数最大、ID 最小的枢纽作为中心
+      final hub = comp.reduce((best, cand) {
+        final db = (adj[best] ?? const <String>{}).where(comp.contains).length;
+        final dc = (adj[cand] ?? const <String>{}).where(comp.contains).length;
+        if (dc != db) return dc > db ? cand : best;
+        return _codepointCompare(cand, best) < 0 ? cand : best;
+      });
+      final depth = <String, int>{hub: 0};
+      final q = <String>[hub];
+      final byDepth = <int, List<String>>{
+        0: <String>[hub],
+      };
+      while (q.isNotEmpty) {
+        final u = q.removeAt(0);
+        final d = depth[u]!;
+        final nbs =
+            (adj[u] ?? const <String>{})
+                .where((v) => comp.contains(v) && !depth.containsKey(v))
+                .toList()
+              ..sort(_codepointCompare);
+        for (final v in nbs) {
+          depth[v] = d + 1;
+          byDepth.putIfAbsent(d + 1, () => <String>[]).add(v);
+          q.add(v);
+        }
+      }
+      pos[hub] = Offset.zero;
+      for (final entry in byDepth.entries) {
+        if (entry.key == 0) continue;
+        final ring = entry.value;
+        final radius = entry.key * step * 1.25;
+        for (var i = 0; i < ring.length; i++) {
+          final angle = (math.pi / 2) - (2 * math.pi * i) / ring.length;
+          pos[ring[i]] = Offset(
+            math.cos(angle) * radius,
+            math.sin(angle) * radius,
+          );
+        }
+      }
+      // 36 轮确定性斥力 + 通道引力松弛（零随机、稳定收敛）
+      final ideal = step * 1.2;
+      for (var iter = 0; iter < 36; iter++) {
+        final disp = <String, Offset>{for (final id in comp) id: Offset.zero};
+        for (var i = 0; i < comp.length; i++) {
+          for (var j = i + 1; j < comp.length; j++) {
+            final u = comp[i];
+            final v = comp[j];
+            var delta = pos[u]! - pos[v]!;
+            var dist = delta.distance;
+            if (dist < 1e-3) {
+              delta = Offset(0.01 * (i + 1), -0.01 * (j + 1));
+              dist = delta.distance;
+            }
+            final rep = (ideal * ideal) / dist;
+            final push = Offset(delta.dx / dist * rep, delta.dy / dist * rep);
+            disp[u] = disp[u]! + push;
+            disp[v] = disp[v]! - push;
+          }
+        }
+        for (final u in comp) {
+          for (final v in adj[u] ?? const <String>{}) {
+            if (!comp.contains(v) || _codepointCompare(u, v) >= 0) continue;
+            final delta = pos[u]! - pos[v]!;
+            final dist = math.max(1e-3, delta.distance);
+            final attr = (dist * dist) / ideal;
+            final pull = Offset(delta.dx / dist * attr, delta.dy / dist * attr);
+            disp[u] = disp[u]! - pull;
+            disp[v] = disp[v]! + pull;
+          }
+        }
+        final temp = step * 0.35 * (1.0 - iter / 36.0);
+        for (final id in comp) {
+          final d = disp[id]!;
+          final mag = d.distance;
+          if (mag > 1e-6) {
+            final capped = math.min(mag, temp);
+            pos[id] =
+                pos[id]! + Offset(d.dx / mag * capped, d.dy / mag * capped);
+          }
+        }
+      }
+    }
+
+    var loX = double.infinity;
+    var hiX = double.negativeInfinity;
+    var loY = double.infinity;
+    var hiY = double.negativeInfinity;
+    for (final p in pos.values) {
+      loX = math.min(loX, p.dx);
+      hiX = math.max(hiX, p.dx);
+      loY = math.min(loY, p.dy);
+      hiY = math.max(hiY, p.dy);
+    }
+    final cx = (loX + hiX) / 2;
+    final cy = (loY + hiY) / 2;
+    final centered = <String, Offset>{
+      for (final e in pos.entries)
+        e.key: Offset(e.value.dx - cx, e.value.dy - cy),
+    };
+    compBoxes.add((
+      ids: comp,
+      pos: centered,
+      w: math.max(step, hiX - loX + step * 1.1),
+      h: math.max(step, hiY - loY + step * 1.1),
+    ));
+  }
+
+  final cols = math.max(1, math.sqrt(compBoxes.length).ceil());
+  final gap = step * 0.9;
+  var cursorX = 0.0;
+  var cursorY = 0.0;
+  var rowHeight = 0.0;
+  for (var i = 0; i < compBoxes.length; i++) {
+    final box = compBoxes[i];
+    if (i > 0 && i % cols == 0) {
+      cursorX = 0.0;
+      cursorY -= rowHeight + gap;
+      rowHeight = 0.0;
+    }
+    final originX = cursorX + box.w / 2;
+    final originY = cursorY - box.h / 2;
+    for (final e in box.pos.entries) {
+      outCoords[e.key] = Offset(originX + e.value.dx, originY + e.value.dy);
+    }
+    cursorX += box.w + gap;
+    rowHeight = math.max(rowHeight, box.h);
+  }
+}
+
+void _layoutMixedUnpositioned({
+  required List<IdeWorldMapNode> positioned,
+  required List<IdeWorldMapNode> unpositioned,
+  required Map<String, Set<String>> adj,
+  required double step,
+  required Map<String, Offset> coords,
+}) {
+  var minX = double.infinity;
+  var maxX = double.negativeInfinity;
+  var minY = double.infinity;
+  for (final n in positioned) {
+    final p = coords[n.id]!;
+    minX = math.min(minX, p.dx);
+    maxX = math.max(maxX, p.dx);
+    minY = math.min(minY, p.dy);
+  }
+  final centerX = (minX + maxX) / 2;
+  final baseRowY = minY - step * 1.35;
+  for (var i = 0; i < unpositioned.length; i++) {
+    final node = unpositioned[i];
+    final posNbs =
+        (adj[node.id] ?? const <String>{}).where(coords.containsKey).toList()
+          ..sort(_codepointCompare);
+    double targetX;
+    if (posNbs.isNotEmpty) {
+      targetX =
+          posNbs.map((id) => coords[id]!.dx).reduce((a, b) => a + b) /
+          posNbs.length;
+    } else {
+      targetX = centerX + (i - (unpositioned.length - 1) / 2.0) * step * 1.3;
+    }
+    var candidate = Offset(targetX, baseRowY);
+    // 确定性避让，避免与已有节点重叠
+    var attempts = 0;
+    while (attempts < 48 &&
+        coords.values.any(
+          (existing) => (existing - candidate).distance < step * 0.75,
+        )) {
+      attempts++;
+      final dir = attempts.isOdd ? 1 : -1;
+      final shift = ((attempts + 1) ~/ 2) * step * 0.85;
+      candidate = Offset(targetX + dir * shift, baseRowY);
+    }
+    coords[node.id] = candidate;
+  }
+}
+
+/// 根据当前缩放倍率计算整洁的 `1 / 2 / 5 × 10^n` 物理比例尺规格。
+WorldMapScaleBarSpec computeNiceScaleBar({
+  required double pixelsPerBaseUnit,
+  required IdeSpatialConfigModel? spatial,
+  double targetPixels = 96.0,
+}) {
+  final safePpu = math.max(1e-9, pixelsPerBaseUnit);
+  final rawBase = targetPixels / safePpu;
+
+  final unitChoice = spatial?.pickUnitForMagnitude(rawBase);
+  final unitName = unitChoice?.unit ?? '';
+  final factor = unitChoice?.factor ?? 1.0;
+  final rawInUnit = math.max(1e-9, rawBase / factor);
+
+  final exp = (math.log(rawInUnit) / math.ln10).floor();
+  final pow10 = math.pow(10.0, exp).toDouble();
+  final normalized = rawInUnit / pow10;
+  final double niceMantissa;
+  if (normalized < 1.5) {
+    niceMantissa = 1.0;
+  } else if (normalized < 3.5) {
+    niceMantissa = 2.0;
+  } else if (normalized < 7.5) {
+    niceMantissa = 5.0;
+  } else {
+    niceMantissa = 10.0;
+  }
+  final niceInUnit = niceMantissa * pow10;
+  final barPixels = (niceInUnit * factor * safePpu).clamp(44.0, 180.0);
+
+  final formattedNumber =
+      niceInUnit >= 1.0 &&
+          (niceInUnit - niceInUnit.roundToDouble()).abs() < 1e-6
+      ? niceInUnit.round().toString()
+      : double.parse(niceInUnit.toStringAsPrecision(3)).toString();
+
+  return WorldMapScaleBarSpec(
+    barPixels: barPixels,
+    numericValue: formattedNumber,
+    unitName: unitName,
+    hasSpatialUnit: spatial != null && unitName.isNotEmpty,
+  );
+}
+
+/// 计算当前层每个可见节点在选定时间点（或全时期）下的本地与下级聚合人物及事件。
+Map<String, WorldMapNodeAggregation> computeWorldMapAggregations({
+  required IdeWorldMapModel worldMap,
+  required List<IdeWorldMapNode> visibleNodes,
+  required int? activeTimeOrder,
+}) {
+  final visibleIds = visibleNodes.map((n) => n.id).toSet();
+  final nodeById = <String, IdeWorldMapNode>{
+    for (final n in worldMap.nodes) n.id: n,
+  };
+
+  String? ancestorInLayer(String locId) {
+    final node = nodeById[locId];
+    if (node == null) return null;
+    for (final anc in node.ancestors) {
+      if (visibleIds.contains(anc)) return anc;
+    }
+    return null;
+  }
+
+  final directChars = <String, List<WorldMapAggregatedCharacter>>{
+    for (final id in visibleIds) id: <WorldMapAggregatedCharacter>[],
+  };
+  final subChars = <String, List<WorldMapAggregatedCharacter>>{
+    for (final id in visibleIds) id: <WorldMapAggregatedCharacter>[],
+  };
+  final directEvs = <String, List<WorldMapAggregatedEvent>>{
+    for (final id in visibleIds) id: <WorldMapAggregatedEvent>[],
+  };
+  final subEvs = <String, List<WorldMapAggregatedEvent>>{
+    for (final id in visibleIds) id: <WorldMapAggregatedEvent>[],
+  };
+  final exactHit = <String, bool>{for (final id in visibleIds) id: false};
+
+  for (final ch in worldMap.characters) {
+    final locId = ch.locationAtTime(activeTimeOrder);
+    if (locId.isEmpty) continue;
+    final repId = ancestorInLayer(locId);
+    if (repId == null) continue;
+    final locName = nodeById[locId]?.name ?? locId;
+    final isDirect = locId == repId;
+    final entry = WorldMapAggregatedCharacter(
+      character: ch,
+      locationId: locId,
+      locationName: locName,
+      isDirect: isDirect,
+    );
+    if (isDirect) {
+      directChars[repId]!.add(entry);
+    } else {
+      subChars[repId]!.add(entry);
+    }
+  }
+
+  for (final node in worldMap.nodes) {
+    final repId = ancestorInLayer(node.id);
+    if (repId == null) continue;
+    final isDirect = node.id == repId;
+    for (final ev in node.directEvents) {
+      if (activeTimeOrder != null) {
+        if (ev.timeOrder == null || ev.timeOrder! > activeTimeOrder) continue;
+      }
+      final isExact =
+          activeTimeOrder != null && ev.timeOrder == activeTimeOrder;
+      if (isExact) exactHit[repId] = true;
+      final item = WorldMapAggregatedEvent(
+        event: ev,
+        locationId: node.id,
+        locationName: node.name,
+        isDirect: isDirect,
+        isExactTimeMatch: isExact,
+      );
+      if (isDirect) {
+        directEvs[repId]!.add(item);
+      } else {
+        subEvs[repId]!.add(item);
+      }
+    }
+  }
+
+  return <String, WorldMapNodeAggregation>{
+    for (final id in visibleIds)
+      id: WorldMapNodeAggregation(
+        directCharacters: directChars[id]!,
+        subCharacters: subChars[id]!,
+        directEvents: directEvs[id]!,
+        subEvents: subEvs[id]!,
+        hasExactTimeEvent: exactHit[id] ?? false,
+      ),
+  };
+}
+
+/// 拆分同层直接通道与跨父层/跨独立空间出口锚点。
+({List<IdeWorldMapEdge> inLayerEdges, List<WorldMapExitAnchor> exitAnchors})
+computeLayerEdgesAndExits({
+  required IdeWorldMapModel worldMap,
+  required List<IdeWorldMapNode> visibleNodes,
+  required WorldMapLayerLayout layout,
+  required String currentSpaceId,
+}) {
+  final visibleIds = visibleNodes.map((n) => n.id).toSet();
+  final nodeById = <String, IdeWorldMapNode>{
+    for (final n in worldMap.nodes) n.id: n,
+  };
+
+  final inLayerEdges = <IdeWorldMapEdge>[];
+  final exitDedup = <String>{};
+  final rawExits =
+      <({String fromId, IdeWorldMapNode target, IdeWorldMapEdge edge})>[];
+
+  for (final edge in worldMap.edges) {
+    final fromIn = visibleIds.contains(edge.from);
+    final toIn = visibleIds.contains(edge.to);
+    if (fromIn && toIn) {
+      inLayerEdges.add(edge);
+      continue;
+    }
+    if (fromIn && !toIn) {
+      final target = nodeById[edge.to];
+      if (target != null && exitDedup.add('${edge.from}->${target.id}')) {
+        rawExits.add((fromId: edge.from, target: target, edge: edge));
+      }
+    } else if (toIn && !fromIn && edge.bidirectional) {
+      final target = nodeById[edge.from];
+      if (target != null && exitDedup.add('${edge.to}->${target.id}')) {
+        rawExits.add((fromId: edge.to, target: target, edge: edge));
+      }
+    }
+  }
+
+  final exits = <WorldMapExitAnchor>[];
+  final w = layout.canvasSize.width;
+  final h = layout.canvasSize.height;
+  const edgeMarginX = 96.0;
+  const edgeMarginY = 58.0;
+
+  for (var idx = 0; idx < rawExits.length; idx++) {
+    final item = rawExits[idx];
+    final fromPlacement = layout.placements[item.fromId];
+    if (fromPlacement == null) continue;
+    final fromCanvas = layout.worldToCanvas(fromPlacement.worldPos);
+    final fromNode = nodeById[item.fromId];
+    final targetNode = item.target;
+
+    // 计算出口锚点贴靠画布边界的方向
+    double dirX;
+    double dirY;
+    if (fromNode != null &&
+        fromNode.positioned &&
+        targetNode.positioned &&
+        fromNode.spaceId == targetNode.spaceId &&
+        fromNode.globalCoord != null &&
+        targetNode.globalCoord != null) {
+      dirX = targetNode.globalCoord![0] - fromNode.globalCoord![0];
+      // 屏幕坐标 Y 向下，地理北正需翻转
+      dirY = -(targetNode.globalCoord![1] - fromNode.globalCoord![1]);
+    } else {
+      final angle = -math.pi / 4 + idx * (math.pi / 3.2);
+      dirX = math.cos(angle);
+      dirY = math.sin(angle);
+    }
+    if (dirX.abs() < 1e-6 && dirY.abs() < 1e-6) {
+      dirX = 1.0;
+      dirY = 0.0;
+    }
+
+    // 沿射线落到画布安全边框，避免遮挡中央节点
+    final tx = dirX > 0
+        ? (w - edgeMarginX - fromCanvas.dx) / dirX
+        : (dirX < 0 ? (edgeMarginX - fromCanvas.dx) / dirX : double.infinity);
+    final ty = dirY > 0
+        ? (h - edgeMarginY - fromCanvas.dy) / dirY
+        : (dirY < 0 ? (edgeMarginY - fromCanvas.dy) / dirY : double.infinity);
+    final t = math.min(tx.abs(), ty.abs()).clamp(80.0, 260.0);
+    final norm = math.sqrt(dirX * dirX + dirY * dirY);
+    var anchorPos = Offset(
+      (fromCanvas.dx + (dirX / norm) * t).clamp(edgeMarginX, w - edgeMarginX),
+      (fromCanvas.dy + (dirY / norm) * t).clamp(edgeMarginY, h - edgeMarginY),
+    );
+    // 确定性防重叠错开
+    for (var bump = 0; bump < 12; bump++) {
+      final collides = exits.any(
+        (e) => (e.canvasPosition - anchorPos).distance < 52,
+      );
+      if (!collides) break;
+      anchorPos = Offset(
+        anchorPos.dx,
+        (anchorPos.dy + 42.0 * (bump.isEven ? 1 : -1)).clamp(
+          edgeMarginY,
+          h - edgeMarginY,
+        ),
+      );
+    }
+
+    exits.add(
+      WorldMapExitAnchor(
+        fromNodeId: item.fromId,
+        targetNodeId: targetNode.id,
+        targetNodeName: targetNode.name,
+        targetParentId: targetNode.parentId,
+        targetSpaceId: targetNode.spaceId,
+        crossSpace:
+            item.edge.crossSpace || targetNode.spaceId != currentSpaceId,
+        canvasPosition: anchorPos,
+        terrain: item.edge.terrain,
+        method: item.edge.method,
+        distanceText: item.edge.physicalDistanceText,
+      ),
+    );
+  }
+
+  return (inLayerEdges: inLayerEdges, exitAnchors: exits);
+}

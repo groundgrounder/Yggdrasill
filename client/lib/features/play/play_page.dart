@@ -64,6 +64,7 @@ class PlayPageController extends ChangeNotifier {
   Future<void> Function({bool replaceActiveIfUnused})? _openOpeningDialog;
   Future<void> Function(String saveId)? _switchSave;
   Future<void> Function(String saveName)? _createSave;
+  void Function(String text, {bool focus})? _prefillInput;
 
   WorldSessionBundle? _session;
   WorldGraphModel? _graph;
@@ -73,6 +74,25 @@ class PlayPageController extends ChangeNotifier {
 
   WorldSessionBundle? get session => _session;
   WorldGraphModel? get graph => _graph;
+  String? get activeLocationId {
+    final chain = _graph?.currentLocationChain;
+    if (chain != null && chain.isNotEmpty) {
+      final leaf = chain.last.trim();
+      if (leaf.isNotEmpty) return leaf;
+    }
+    final loc = _session?.currentLocation.trim();
+    return (loc == null || loc.isEmpty) ? null : loc;
+  }
+
+  List<String> get presentCharacterIds {
+    final cast = _graph?.cast;
+    if (cast == null || cast.isEmpty) return const <String>[];
+    return cast
+        .where((CastRoleModel c) => c.present && c.id.trim().isNotEmpty)
+        .map((CastRoleModel c) => c.id.trim())
+        .toList(growable: false);
+  }
+
   bool get loading => _loading;
   String? get error => _error;
   bool get isAttached => _openGrowthInbox != null;
@@ -103,14 +123,17 @@ class PlayPageController extends ChangeNotifier {
   void exportZip() => _runOrQueue(() => _exportZip?.call());
   void openSavesSheet() => _runOrQueue(() => _openSavesSheet?.call());
   void openOpeningDialog({bool replaceActiveIfUnused = false}) => _runOrQueue(
-    () => _openOpeningDialog?.call(
-      replaceActiveIfUnused: replaceActiveIfUnused,
-    ),
+    () =>
+        _openOpeningDialog?.call(replaceActiveIfUnused: replaceActiveIfUnused),
   );
   void switchSave(String saveId) =>
       _runOrQueue(() => _switchSave?.call(saveId));
   void createSave(String saveName) =>
       _runOrQueue(() => _createSave?.call(saveName));
+
+  /// 在扮演输入框预填文本并聚焦，严禁自动发送（将发送权留给用户）。
+  void prefillInput(String text, {bool focus = true}) =>
+      _runOrQueue(() => _prefillInput?.call(text, focus: focus));
 
   void _updateState({
     required WorldSessionBundle? session,
@@ -138,6 +161,7 @@ class PlayPageController extends ChangeNotifier {
     openOpeningDialog,
     required Future<void> Function(String saveId) switchSave,
     required Future<void> Function(String saveName) createSave,
+    required void Function(String text, {bool focus}) prefillInput,
   }) {
     _owner = owner;
     _openGrowthInbox = openGrowthInbox;
@@ -150,6 +174,7 @@ class PlayPageController extends ChangeNotifier {
     _openOpeningDialog = openOpeningDialog;
     _switchSave = switchSave;
     _createSave = createSave;
+    _prefillInput = prefillInput;
     final pending = _pendingAction;
     _pendingAction = null;
     if (pending != null) {
@@ -170,6 +195,7 @@ class PlayPageController extends ChangeNotifier {
     _openOpeningDialog = null;
     _switchSave = null;
     _createSave = null;
+    _prefillInput = null;
   }
 }
 
@@ -221,7 +247,9 @@ class PlayPage extends StatefulWidget {
 
 class _PlayPageState extends State<PlayPage> {
   final TextEditingController _inputCtrl = TextEditingController();
+  final FocusNode _inputFocusNode = FocusNode();
   final ScrollController _scrollCtrl = ScrollController();
+  bool _pendingFocusInput = false;
 
   WorldSessionBundle? _session;
   WorldGraphModel? _graph;
@@ -321,8 +349,28 @@ class _PlayPageState extends State<PlayPage> {
     final completion = _bookkeeperCompletion;
     if (completion != null && !completion.isCompleted) completion.complete();
     _inputCtrl.dispose();
+    _inputFocusNode.dispose();
     _scrollCtrl.dispose();
     super.dispose();
+  }
+
+  void _prefillInput(String text, {bool focus = true}) {
+    if (!mounted) return;
+    _inputCtrl.value = TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: text.length),
+    );
+    if (focus) {
+      if (_session == null) {
+        _pendingFocusInput = true;
+      } else {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) {
+            _inputFocusNode.requestFocus();
+          }
+        });
+      }
+    }
   }
 
   void _attachController(PlayPageController? ctrl) {
@@ -338,6 +386,7 @@ class _PlayPageState extends State<PlayPage> {
       openOpeningDialog: _openOpeningDialog,
       switchSave: _switchSaveById,
       createSave: _createSaveByName,
+      prefillInput: _prefillInput,
     );
   }
 
@@ -399,6 +448,14 @@ class _PlayPageState extends State<PlayPage> {
         _loading = false;
       });
       _emitHeaderState();
+      if (_pendingFocusInput) {
+        _pendingFocusInput = false;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) {
+            _inputFocusNode.requestFocus();
+          }
+        });
+      }
       if (widget.embeddedInIde) {
         unawaited(_refreshGraphQuietly());
       }
@@ -795,7 +852,9 @@ class _PlayPageState extends State<PlayPage> {
       appDataDir: widget.appDataDir,
       worldId: widget.worldId,
     );
-    if (!mounted || epoch != _turnEpoch || _session?.activeSaveId != targetSaveId) {
+    if (!mounted ||
+        epoch != _turnEpoch ||
+        _session?.activeSaveId != targetSaveId) {
       return;
     }
     setState(() {
@@ -1076,9 +1135,9 @@ class _PlayPageState extends State<PlayPage> {
     if (!_isStreaming && !_isBookkeeping) return false;
     if (mounted) {
       final l10n = AppLocalizations.of(context)!;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(l10n.playBusySwitchSaveBlocked)),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(l10n.playBusySwitchSaveBlocked)));
     }
     return true;
   }
@@ -1384,7 +1443,9 @@ class _PlayPageState extends State<PlayPage> {
               ],
             ),
       body: _loading
-          ? Center(child: CircularProgressIndicator(color: tokens.accentPrimary))
+          ? Center(
+              child: CircularProgressIndicator(color: tokens.accentPrimary),
+            )
           : _loadError != null
           ? Center(
               child: Padding(
@@ -2265,9 +2326,7 @@ class _PlayPageState extends State<PlayPage> {
         : Tooltip(
             message: l10n.playSendTooltip,
             child: Material(
-              color: busy
-                  ? tokens.surfaceSubtle
-                  : tokens.accentPrimary,
+              color: busy ? tokens.surfaceSubtle : tokens.accentPrimary,
               borderRadius: BorderRadius.circular(YggRadii.sm),
               child: InkWell(
                 key: const Key('play-send-button'),
@@ -2302,6 +2361,7 @@ class _PlayPageState extends State<PlayPage> {
               key: const Key('play-unified-composer'),
               fieldKey: const Key('play-input-field'),
               controller: _inputCtrl,
+              focusNode: _inputFocusNode,
               enabled: !busy,
               hintText: l10n.playInputHint,
               minLines: 2,
@@ -2398,6 +2458,7 @@ class _PlayPageState extends State<PlayPage> {
                       child: TextField(
                         key: const Key('play-input-field'),
                         controller: _inputCtrl,
+                        focusNode: _inputFocusNode,
                         enabled: !busy,
                         minLines: 1,
                         maxLines: 5,

@@ -1,0 +1,2723 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:math' as math;
+
+import 'package:flutter/gestures.dart';
+import 'package:flutter/material.dart';
+
+import '../../../bridge/ygg_bridge.dart';
+import '../../../l10n/app_localizations.dart';
+import '../../../models/ide_models.dart';
+import '../../../models/ide_visual_models.dart';
+import '../../../theme/ygg_controls.dart';
+import '../../../theme/ygg_icons.dart';
+import '../../../theme/ygg_tokens.dart';
+import '../../../theme/ygg_widgets.dart';
+import 'ide_world_map_layout.dart';
+import 'ide_world_map_painter.dart';
+
+/// 桌面工作台第 6 世界视图「地图」：
+/// - 逐层下钻、独立空间切换与面包屑回退
+/// - 多 z 轴自动显现楼层切换条
+/// - 暖纸/深炭点阵画布、通道线型、跨层出口锚点、动态物理比例尺与指北针
+/// - 无坐标旧世界书确定性自动排布 + 「编辑位置」所见即所得拖拽保存与预设初始化弹窗
+/// - 深层人物与事件向上聚合 + 底部紧凑纪年时间滑块
+/// - 两点测距工具（直线 vs 通道最短路与各速率耗时对比）
+/// - 写作章节地点与扮演行动联动（预留 `visitedLocations` 迷雾接口）
+class IdeWorldMapView extends StatefulWidget {
+  const IdeWorldMapView({
+    super.key,
+    required this.worldMap,
+    required this.gateway,
+    required this.filesProvider,
+    required this.onOpenSource,
+    this.onSaveSpatialFiles,
+    this.activeNovelLocationId,
+    this.activeNovelTime,
+    this.hasActiveNovelChapter = false,
+    this.onSetNovelChapterLocation,
+    this.activePlayLocationId,
+    this.activePlayPresentIds = const <String>[],
+    this.visitedLocations,
+    this.onPlayTravelTo,
+    this.initialSpaceId,
+    this.initialParentId,
+    this.initialSelectedNodeId,
+    this.initialFloorFilter,
+    this.initialEditMode = false,
+    this.initialMeasureMode = false,
+    this.initialMeasureFromId,
+    this.initialMeasureToId,
+    this.initialShowDetails = true,
+  });
+
+  final IdeWorldMapModel worldMap;
+  final YggEngineGateway gateway;
+  final Map<String, String> Function() filesProvider;
+  final void Function(String file, int line) onOpenSource;
+  final Future<void> Function(Map<String, String> updatedFiles)?
+  onSaveSpatialFiles;
+
+  // 写作联动
+  final String? activeNovelLocationId;
+  final String? activeNovelTime;
+  final bool hasActiveNovelChapter;
+  final Future<bool> Function(String locationId)? onSetNovelChapterLocation;
+
+  // 扮演联动（预留 visitedLocations 迷雾接口；null 表示全知可见）
+  final String? activePlayLocationId;
+  final List<String> activePlayPresentIds;
+  final Set<String>? visitedLocations;
+  final void Function(String locationId, String commandText)? onPlayTravelTo;
+
+  // 可选初始定位与交互态
+  final String? initialSpaceId;
+  final String? initialParentId;
+  final String? initialSelectedNodeId;
+  final double? initialFloorFilter;
+  final bool initialEditMode;
+  final bool initialMeasureMode;
+  final String? initialMeasureFromId;
+  final String? initialMeasureToId;
+  final bool initialShowDetails;
+
+  @override
+  State<IdeWorldMapView> createState() => _IdeWorldMapViewState();
+}
+
+class _IdeWorldMapViewState extends State<IdeWorldMapView> {
+  final TransformationController _transformCtrl = TransformationController();
+
+  late String _activeSpaceId;
+  String? _currentParentId;
+  String? _selectedNodeId;
+  double? _selectedZLevel;
+  late bool _editMode;
+  late bool _measureMode;
+  late bool _showDetails;
+
+  // 纪年时间滑块状态
+  bool _timelineFilterEnabled = false;
+  int _timelineIndex = 0;
+
+  // 两点测距状态
+  String? _measureFromId;
+  String? _measureToId;
+  bool _measureLoading = false;
+  IdeSpatialDistanceResultModel? _measureResult;
+  String? _measureError;
+  int _measureReqSeq = 0;
+
+  // 焦点地点切片缓存
+  IdeLocationSliceResultModel? _sliceResult;
+  bool _sliceLoading = false;
+  int _sliceReqSeq = 0;
+
+  // 拖拽编辑状态
+  String? _draggingNodeId;
+  Offset? _dragWorldPos;
+  bool _savingCoord = false;
+
+  // 缩放与双击检测状态
+  double _currentScale = 0.85;
+  double _fitScale = 0.65;
+  bool _needsFit = true;
+  Size _lastViewport = Size.zero;
+  String? _lastTapNodeId;
+  DateTime? _lastTapAt;
+
+  static const double _minScale = 0.20;
+  static const double _maxScale = 3.20;
+
+  @override
+  void initState() {
+    super.initState();
+    _activeSpaceId = _resolveInitialSpaceId();
+    _currentParentId = widget.initialParentId;
+    if (_currentParentId == null &&
+        _activeSpaceId != YggIdeSchema.spaceWorldId) {
+      final spaceNode = widget.worldMap.nodeById(_activeSpaceId);
+      if (spaceNode != null && _sameSpaceChildrenOf(spaceNode).isNotEmpty) {
+        _currentParentId = spaceNode.id;
+      }
+    }
+    _selectedNodeId = widget.initialSelectedNodeId;
+    _selectedZLevel = widget.initialFloorFilter;
+    _editMode = widget.initialEditMode;
+    _measureMode = widget.initialMeasureMode;
+    _showDetails = widget.initialShowDetails;
+    _measureFromId = widget.initialMeasureFromId;
+    _measureToId = widget.initialMeasureToId;
+    if (widget.worldMap.timelinePoints.isNotEmpty) {
+      _timelineIndex = widget.worldMap.timelinePoints.length - 1;
+    }
+    _transformCtrl.addListener(_onTransformChanged);
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _ensureValidSelection();
+      if (_selectedNodeId != null) {
+        unawaited(_loadLocationSlice(_selectedNodeId!));
+      }
+      if (_measureMode && _measureFromId != null && _measureToId != null) {
+        unawaited(_runMeasureQuery(_measureFromId!, _measureToId!));
+      }
+    });
+  }
+
+  @override
+  void didUpdateWidget(covariant IdeWorldMapView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.worldMap != widget.worldMap) {
+      if (!widget.worldMap.spaces.any((s) => s.id == _activeSpaceId)) {
+        _activeSpaceId = _resolveInitialSpaceId();
+        _currentParentId = null;
+      }
+      if (_currentParentId != null &&
+          widget.worldMap.nodeById(_currentParentId) == null) {
+        _currentParentId = null;
+      }
+      if (widget.worldMap.timelinePoints.isEmpty) {
+        _timelineFilterEnabled = false;
+        _timelineIndex = 0;
+      } else if (_timelineIndex >= widget.worldMap.timelinePoints.length) {
+        _timelineIndex = widget.worldMap.timelinePoints.length - 1;
+      }
+      _ensureValidSelection();
+      if (_selectedNodeId != null) {
+        unawaited(_loadLocationSlice(_selectedNodeId!));
+      }
+      _needsFit = true;
+    }
+  }
+
+  @override
+  void dispose() {
+    _transformCtrl.removeListener(_onTransformChanged);
+    _transformCtrl.dispose();
+    super.dispose();
+  }
+
+  String _resolveInitialSpaceId() {
+    if (widget.initialSpaceId != null &&
+        widget.worldMap.spaces.any((s) => s.id == widget.initialSpaceId)) {
+      return widget.initialSpaceId!;
+    }
+    for (final s in widget.worldMap.spaces) {
+      if (s.id == YggIdeSchema.spaceWorldId && s.rootNodeIds.isNotEmpty) {
+        return s.id;
+      }
+    }
+    if (widget.worldMap.spaces.isNotEmpty) {
+      return widget.worldMap.spaces.first.id;
+    }
+    return YggIdeSchema.spaceWorldId;
+  }
+
+  List<IdeWorldMapNode> _sameSpaceChildrenOf(IdeWorldMapNode parent) {
+    return widget.worldMap.nodes
+        .where((n) => n.parentId == parent.id && n.spaceId == parent.spaceId)
+        .toList();
+  }
+
+  List<IdeWorldMapNode> _currentLayerNodes() {
+    final wm = widget.worldMap;
+    if (wm.nodes.isEmpty) return const <IdeWorldMapNode>[];
+
+    if (_currentParentId != null) {
+      final children = wm.nodes
+          .where((n) => n.parentId == _currentParentId)
+          .toList();
+      if (children.isNotEmpty) return children;
+    }
+
+    if (_activeSpaceId == YggIdeSchema.spaceWorldId) {
+      final roots = wm.nodes
+          .where(
+            (n) => n.spaceId == YggIdeSchema.spaceWorldId && n.parentId == null,
+          )
+          .toList();
+      if (roots.isNotEmpty) return roots;
+      return wm.nodes.where((n) => n.parentId == null).toList();
+    }
+
+    final spaceNode = wm.nodeById(_activeSpaceId);
+    if (spaceNode != null) {
+      final inner = _sameSpaceChildrenOf(spaceNode);
+      if (inner.isNotEmpty) return inner;
+      return <IdeWorldMapNode>[spaceNode];
+    }
+    return wm.nodes.where((n) => n.spaceId == _activeSpaceId).toList();
+  }
+
+  List<double> _distinctZLevels(List<IdeWorldMapNode> nodes) {
+    final set = <double>{};
+    for (final n in nodes) {
+      set.add(double.parse(n.zLevel.toStringAsFixed(4)));
+    }
+    final list = set.toList()..sort();
+    return list;
+  }
+
+  void _ensureValidSelection() {
+    final layer = _currentLayerNodes();
+    if (_selectedNodeId != null &&
+        widget.worldMap.nodeById(_selectedNodeId) != null) {
+      return;
+    }
+    if (layer.isNotEmpty) {
+      setState(() => _selectedNodeId = layer.first.id);
+    } else {
+      setState(() => _selectedNodeId = null);
+    }
+  }
+
+  void _onTransformChanged() {
+    final s = _transformCtrl.value.getMaxScaleOnAxis();
+    if ((s - _currentScale).abs() > 0.005 && mounted) {
+      setState(() => _currentScale = s);
+    }
+  }
+
+  void _fitCanvas(Size viewport, Size canvasSize) {
+    if (viewport.width <= 0 || viewport.height <= 0) return;
+    final sx = (viewport.width - 40) / canvasSize.width;
+    final sy = (viewport.height - 40) / canvasSize.height;
+    final fit = math.min(sx, sy).clamp(_minScale, 1.05);
+    final tx = (viewport.width - canvasSize.width * fit) / 2;
+    final ty = (viewport.height - canvasSize.height * fit) / 2;
+    _transformCtrl.value = Matrix4.identity()
+      ..storage[0] = fit
+      ..storage[5] = fit
+      ..storage[12] = tx
+      ..storage[13] = ty;
+    _fitScale = fit;
+    _currentScale = fit;
+  }
+
+  void _applyScaleAnchored(double nextScale, {Offset? viewportFocal}) {
+    final clamped = nextScale
+        .clamp(math.min(_minScale, _fitScale * 0.7), _maxScale)
+        .toDouble();
+    final current = _transformCtrl.value;
+    final oldScale = current.getMaxScaleOnAxis();
+    if (oldScale <= 0) return;
+    final focal =
+        viewportFocal ??
+        Offset(_lastViewport.width / 2, _lastViewport.height / 2);
+    final ratio = clamped / oldScale;
+    final tx = current.storage[12];
+    final ty = current.storage[13];
+    final newTx = focal.dx - (focal.dx - tx) * ratio;
+    final newTy = focal.dy - (focal.dy - ty) * ratio;
+    _transformCtrl.value = Matrix4.identity()
+      ..storage[0] = clamped
+      ..storage[5] = clamped
+      ..storage[12] = newTx
+      ..storage[13] = newTy;
+    setState(() => _currentScale = clamped);
+  }
+
+  void _panCanvasBy(Offset screenDelta) {
+    final m = Matrix4.copy(_transformCtrl.value);
+    m.storage[12] += screenDelta.dx;
+    m.storage[13] += screenDelta.dy;
+    _transformCtrl.value = m;
+  }
+
+  void _selectSpace(String spaceId) {
+    if (spaceId == _activeSpaceId) return;
+    String? nextParent;
+    if (spaceId != YggIdeSchema.spaceWorldId) {
+      final spaceNode = widget.worldMap.nodeById(spaceId);
+      if (spaceNode != null && _sameSpaceChildrenOf(spaceNode).isNotEmpty) {
+        nextParent = spaceNode.id;
+      }
+    }
+    setState(() {
+      _activeSpaceId = spaceId;
+      _currentParentId = nextParent;
+      _selectedZLevel = null;
+      _draggingNodeId = null;
+      _dragWorldPos = null;
+      _needsFit = true;
+    });
+    final layer = _currentLayerNodes();
+    if (layer.isNotEmpty) {
+      _selectNode(layer.first.id);
+    }
+  }
+
+  void _navigateToParent(String? parentId, {String? spaceId}) {
+    setState(() {
+      if (spaceId != null) {
+        _activeSpaceId = spaceId;
+      }
+      _currentParentId = parentId;
+      _selectedZLevel = null;
+      _draggingNodeId = null;
+      _dragWorldPos = null;
+      _needsFit = true;
+    });
+    final layer = _currentLayerNodes();
+    if (layer.isNotEmpty &&
+        (_selectedNodeId == null ||
+            !layer.any((n) => n.id == _selectedNodeId))) {
+      _selectNode(layer.first.id);
+    }
+  }
+
+  void _drillIntoNode(IdeWorldMapNode node) {
+    if (node.independent && node.spaceId != _activeSpaceId) {
+      _selectSpace(node.spaceId);
+      return;
+    }
+    if (node.childrenIds.isEmpty) return;
+    setState(() {
+      _activeSpaceId = node.spaceId;
+      _currentParentId = node.id;
+      _selectedZLevel = null;
+      _draggingNodeId = null;
+      _dragWorldPos = null;
+      _needsFit = true;
+    });
+    final layer = _currentLayerNodes();
+    if (layer.isNotEmpty) {
+      _selectNode(layer.first.id);
+    }
+  }
+
+  void _jumpToExitAnchor(WorldMapExitAnchor anchor) {
+    final target = widget.worldMap.nodeById(anchor.targetNodeId);
+    if (target == null) return;
+    String? nextParent = target.parentId;
+    if (target.independent &&
+        target.spaceId == target.id &&
+        _sameSpaceChildrenOf(target).isEmpty) {
+      nextParent = null;
+    }
+    setState(() {
+      _activeSpaceId = target.spaceId;
+      _currentParentId = nextParent;
+      _selectedZLevel = null;
+      _selectedNodeId = target.id;
+      _showDetails = true;
+      _needsFit = true;
+    });
+    unawaited(_loadLocationSlice(target.id));
+  }
+
+  void _selectNode(String nodeId) {
+    setState(() {
+      _selectedNodeId = nodeId;
+      _showDetails = true;
+    });
+    unawaited(_loadLocationSlice(nodeId));
+  }
+
+  void _handleNodeTap(IdeWorldMapNode node) {
+    if (_measureMode) {
+      _handleMeasureTap(node);
+      return;
+    }
+    final now = DateTime.now();
+    final isDoubleTap =
+        _lastTapNodeId == node.id &&
+        _lastTapAt != null &&
+        now.difference(_lastTapAt!) < const Duration(milliseconds: 340);
+    _lastTapNodeId = node.id;
+    _lastTapAt = now;
+
+    if (isDoubleTap && (node.childrenIds.isNotEmpty || node.independent)) {
+      _drillIntoNode(node);
+      return;
+    }
+    _selectNode(node.id);
+  }
+
+  void _handleMeasureTap(IdeWorldMapNode node) {
+    if (_measureFromId == null ||
+        (_measureFromId != null && _measureToId != null)) {
+      setState(() {
+        _measureFromId = node.id;
+        _measureToId = null;
+        _measureResult = null;
+        _measureError = null;
+        _selectedNodeId = node.id;
+      });
+      return;
+    }
+    if (_measureFromId == node.id) return;
+    setState(() {
+      _measureToId = node.id;
+      _selectedNodeId = node.id;
+    });
+    unawaited(_runMeasureQuery(_measureFromId!, node.id));
+  }
+
+  Future<void> _runMeasureQuery(String fromId, String toId) async {
+    final seq = ++_measureReqSeq;
+    setState(() {
+      _measureLoading = true;
+      _measureError = null;
+    });
+    try {
+      final raw = await widget.gateway.ideQuerySpatialDistance(
+        filesJson: jsonEncode(widget.filesProvider()),
+        fromId: fromId,
+        toId: toId,
+        optionsJson: '{}',
+      );
+      final parsed = IdeSpatialDistanceResultModel.parse(raw);
+      if (!mounted || seq != _measureReqSeq) return;
+      setState(() {
+        _measureResult = parsed;
+        _measureLoading = false;
+      });
+    } catch (err) {
+      if (!mounted || seq != _measureReqSeq) return;
+      setState(() {
+        _measureError = err.toString();
+        _measureLoading = false;
+      });
+    }
+  }
+
+  Future<void> _loadLocationSlice(String focusId) async {
+    final seq = ++_sliceReqSeq;
+    setState(() => _sliceLoading = true);
+    try {
+      final raw = await widget.gateway.ideRenderLocationSlice(
+        filesJson: jsonEncode(widget.filesProvider()),
+        focusId: focusId,
+        optionsJson: jsonEncode(<String, Object?>{
+          'presentIds': widget.activePlayPresentIds,
+          'maxNearby': 6,
+          'excludePresent': false,
+        }),
+      );
+      final parsed = IdeLocationSliceResultModel.parse(raw);
+      if (!mounted || seq != _sliceReqSeq) return;
+      setState(() {
+        _sliceResult = parsed;
+        _sliceLoading = false;
+      });
+    } catch (_) {
+      if (!mounted || seq != _sliceReqSeq) return;
+      setState(() {
+        _sliceResult = null;
+        _sliceLoading = false;
+      });
+    }
+  }
+
+  Future<void> _commitDraggedCoordinate(
+    IdeWorldMapNode node,
+    Offset newWorldPos,
+  ) async {
+    if (_savingCoord) return;
+    final l10n = AppLocalizations.of(context)!;
+    final files = Map<String, String>.from(widget.filesProvider());
+    final hasConfig =
+        widget.worldMap.hasSpatialConfig ||
+        files.containsKey(YggIdeSchema.fileSpatialDecl);
+    final offsetPayload = node.zLevel.abs() > 1e-6
+        ? <double>[newWorldPos.dx, newWorldPos.dy, node.zLevel]
+        : <double>[newWorldPos.dx, newWorldPos.dy];
+
+    setState(() => _savingCoord = true);
+    try {
+      final filesToSave = <String, String>{};
+      var initializedConfig = false;
+
+      if (!hasConfig) {
+        final choice = await _showInitSpatialDialog(context);
+        if (!mounted || choice == null) {
+          return;
+        }
+        if (choice.preset != null) {
+          final initRaw = await widget.gateway.ideUpdateLocationSpatial(
+            filesJson: jsonEncode(files),
+            payloadJson: jsonEncode(<String, Object?>{
+              'action': 'initSpatialConfig',
+              'preset': choice.preset,
+            }),
+          );
+          final initMap = jsonDecode(initRaw) as Map<String, dynamic>;
+          if (initMap['ok'] != true) {
+            throw StateError((initMap['error'] ?? '').toString());
+          }
+          final cfgFile = (initMap['file'] ?? YggIdeSchema.fileSpatialDecl)
+              .toString();
+          final cfgContent = (initMap['content'] ?? '').toString();
+          files[cfgFile] = cfgContent;
+          filesToSave[cfgFile] = cfgContent;
+          initializedConfig = true;
+        }
+      }
+
+      final coordRaw = await widget.gateway.ideUpdateLocationSpatial(
+        filesJson: jsonEncode(files),
+        payloadJson: jsonEncode(<String, Object?>{
+          'action': 'setCoord',
+          'locationId': node.id,
+          'offset': offsetPayload,
+        }),
+      );
+      final coordMap = jsonDecode(coordRaw) as Map<String, dynamic>;
+      if (coordMap['ok'] != true) {
+        throw StateError((coordMap['error'] ?? '').toString());
+      }
+      final locFile = (coordMap['file'] ?? node.file).toString();
+      final locContent = (coordMap['content'] ?? '').toString();
+      if (locFile.isNotEmpty) {
+        filesToSave[locFile] = locContent;
+      }
+
+      if (filesToSave.isNotEmpty && widget.onSaveSpatialFiles != null) {
+        await widget.onSaveSpatialFiles!(filesToSave);
+      }
+      if (!mounted) return;
+      final msg = initializedConfig
+          ? l10n.ideMapInitSpatialSavedToast(node.name)
+          : l10n.ideMapSavedCoordToast(node.name);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+    } catch (err) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(l10n.ideToastOperationError(err.toString()))),
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          _savingCoord = false;
+          _draggingNodeId = null;
+          _dragWorldPos = null;
+        });
+      }
+    }
+  }
+
+  Future<_SpatialInitChoice?> _showInitSpatialDialog(BuildContext context) {
+    return showDialog<_SpatialInitChoice>(
+      context: context,
+      builder: (_) => const _InitSpatialConfigDialog(),
+    );
+  }
+
+  String? _resolveLocationId(String? raw) {
+    final trimmed = raw?.trim();
+    if (trimmed == null || trimmed.isEmpty) return null;
+    if (widget.worldMap.nodeById(trimmed) != null) return trimmed;
+    for (final n in widget.worldMap.nodes) {
+      if (n.name == trimmed) return n.id;
+    }
+    return trimmed;
+  }
+
+  String? get _resolvedNovelLocationId =>
+      _resolveLocationId(widget.activeNovelLocationId);
+
+  String? get _resolvedPlayLocationId =>
+      _resolveLocationId(widget.activePlayLocationId);
+
+  bool _isReachablePlayTarget(IdeWorldMapNode target) {
+    final currentId = _resolvedPlayLocationId;
+    if (currentId == null || currentId.isEmpty || target.id == currentId) {
+      return false;
+    }
+    for (final e in widget.worldMap.edges) {
+      if (e.from == currentId && e.to == target.id) return true;
+      if (e.bidirectional && e.to == currentId && e.from == target.id) {
+        return true;
+      }
+    }
+    final currentNode = widget.worldMap.nodeById(currentId);
+    if (currentNode == null) return false;
+    if (currentNode.spaceId != target.spaceId) return false;
+    if (currentNode.parentId == target.parentId) return true;
+    if (target.parentId == currentNode.id) return true;
+    if (currentNode.parentId == target.id) return true;
+    return false;
+  }
+
+  String _formatCoordList(List<double> coord) {
+    final spatial = widget.worldMap.spatial;
+    final parts = <String>[];
+    final count = coord.length >= 3 && coord[2].abs() > 1e-6 ? 3 : 2;
+    for (var i = 0; i < count && i < coord.length; i++) {
+      final v = coord[i];
+      if (spatial != null) {
+        parts.add(spatial.formatBaseLength(v));
+      } else {
+        final rounded = double.parse(v.toStringAsPrecision(4));
+        parts.add(
+          rounded == rounded.roundToDouble()
+              ? rounded.round().toString()
+              : rounded.toString(),
+        );
+      }
+    }
+    return parts.join(', ');
+  }
+
+  String _formatZLevel(double z) {
+    final spatial = widget.worldMap.spatial;
+    if (spatial != null) {
+      return spatial.formatBaseLength(z);
+    }
+    final rounded = double.parse(z.toStringAsPrecision(4));
+    return rounded == rounded.roundToDouble()
+        ? rounded.round().toString()
+        : rounded.toString();
+  }
+
+  String _bearingLabel(AppLocalizations l10n, int index) {
+    switch (index) {
+      case 0:
+        return l10n.ideMapBearingEast;
+      case 1:
+        return l10n.ideMapBearingNortheast;
+      case 2:
+        return l10n.ideMapBearingNorth;
+      case 3:
+        return l10n.ideMapBearingNorthwest;
+      case 4:
+        return l10n.ideMapBearingWest;
+      case 5:
+        return l10n.ideMapBearingSouthwest;
+      case 6:
+        return l10n.ideMapBearingSouth;
+      case 7:
+        return l10n.ideMapBearingSoutheast;
+      default:
+        return l10n.ideMapBearingSame;
+    }
+  }
+
+  String _formatDragPreview(
+    AppLocalizations l10n,
+    IdeWorldMapNode draggedNode,
+    Offset worldPos,
+    List<IdeWorldMapNode> layerNodes,
+    WorldMapLayerLayout layout,
+  ) {
+    final offsetText = _formatCoordList(<double>[worldPos.dx, worldPos.dy]);
+    final baseLine = l10n.ideMapDragOffsetPreview(offsetText);
+
+    IdeWorldMapNode? nearest;
+    Offset? nearestDelta;
+    double nearestDist = double.infinity;
+    for (final other in layerNodes) {
+      if (other.id == draggedNode.id) continue;
+      final otherPos = layout.placements[other.id]?.worldPos;
+      if (otherPos == null) continue;
+      final delta = worldPos - otherPos;
+      final d = delta.distance;
+      if (d < nearestDist) {
+        nearestDist = d;
+        nearest = other;
+        nearestDelta = delta;
+      }
+    }
+    if (nearest == null || nearestDelta == null || !nearestDist.isFinite) {
+      return baseLine;
+    }
+    final bearing = _bearingLabel(
+      l10n,
+      computeCompassBearingIndex(nearestDelta.dx, nearestDelta.dy),
+    );
+    final spatial = widget.worldMap.spatial;
+    final distText = spatial != null
+        ? spatial.formatBaseLength(nearestDist)
+        : l10n.ideMapScaleUnitFallback(
+            double.parse(nearestDist.toStringAsPrecision(3)).toString(),
+          );
+    final nearestLine = l10n.ideMapDragNearestPreview(
+      nearest.name,
+      bearing,
+      distText,
+    );
+    return '$baseLine · $nearestLine';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final tokens = context.yggTokens;
+    final wm = widget.worldMap;
+
+    if (wm.nodes.isEmpty) {
+      return Container(
+        key: const Key('ide-vis-world-map'),
+        color: tokens.canvas,
+        alignment: Alignment.center,
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Icon(YggIcons.worldMap, size: 28, color: tokens.inkTertiary),
+            const SizedBox(height: 10),
+            Text(
+              l10n.ideMapEmpty,
+              style: Theme.of(
+                context,
+              ).textTheme.bodyMedium?.copyWith(color: tokens.inkSecondary),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final parentNode = wm.nodeById(_currentParentId);
+    final layerNodes = _currentLayerNodes();
+    final distinctZ = _distinctZLevels(layerNodes);
+    final showFloorFilter = distinctZ.length >= 2;
+    if (!showFloorFilter && _selectedZLevel != null) {
+      _selectedZLevel = null;
+    }
+
+    final activeTimeOrder =
+        _timelineFilterEnabled && wm.timelinePoints.isNotEmpty
+        ? wm
+              .timelinePoints[_timelineIndex.clamp(
+                0,
+                wm.timelinePoints.length - 1,
+              )]
+              .order
+        : null;
+
+    final layout = computeWorldMapLayerLayout(
+      worldMap: wm,
+      visibleNodes: layerNodes,
+      parentNode: parentNode,
+    );
+    final aggregations = computeWorldMapAggregations(
+      worldMap: wm,
+      visibleNodes: layerNodes,
+      activeTimeOrder: activeTimeOrder,
+    );
+    final edgeData = computeLayerEdgesAndExits(
+      worldMap: wm,
+      visibleNodes: layerNodes,
+      layout: layout,
+      currentSpaceId: _activeSpaceId,
+    );
+
+    final nodePositions = <String, Offset>{};
+    final nodeZLevels = <String, double>{};
+    for (final n in layerNodes) {
+      final placement = layout.placements[n.id];
+      final worldPos = (_draggingNodeId == n.id && _dragWorldPos != null)
+          ? _dragWorldPos!
+          : (placement?.worldPos ?? Offset.zero);
+      nodePositions[n.id] = layout.worldToCanvas(worldPos);
+      nodeZLevels[n.id] = n.zLevel;
+    }
+
+    final selectedNode = wm.nodeById(_selectedNodeId);
+
+    return Container(
+      key: const Key('ide-vis-world-map'),
+      color: tokens.canvas,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          _buildTopToolbar(
+            context,
+            l10n,
+            tokens,
+            parentNode: parentNode,
+            distinctZ: distinctZ,
+            showFloorFilter: showFloorFilter,
+            layout: layout,
+          ),
+          if (layout.hasAutoLayoutNodes)
+            Container(
+              key: const Key('ide-map-auto-layout-banner'),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+              decoration: BoxDecoration(
+                color: tokens.surfaceSubtle,
+                border: Border(bottom: BorderSide(color: tokens.borderSubtle)),
+              ),
+              child: Row(
+                children: <Widget>[
+                  Icon(YggIcons.info, size: 13.5, color: tokens.inkSecondary),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      l10n.ideMapAutoLayoutNotice,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                        color: tokens.inkSecondary,
+                        fontSize: 11.5,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          Expanded(
+            child: LayoutBuilder(
+              builder: (BuildContext ctx, BoxConstraints bodyBox) {
+                final wide = bodyBox.maxWidth >= 680;
+                final canvasArea = _buildInteractiveCanvas(
+                  ctx,
+                  l10n,
+                  tokens,
+                  layout: layout,
+                  layerNodes: layerNodes,
+                  nodePositions: nodePositions,
+                  nodeZLevels: nodeZLevels,
+                  aggregations: aggregations,
+                  inLayerEdges: edgeData.inLayerEdges,
+                  exitAnchors: edgeData.exitAnchors,
+                );
+                if (!_showDetails || selectedNode == null) {
+                  return canvasArea;
+                }
+                final details = _buildDetailsPanel(
+                  ctx,
+                  l10n,
+                  tokens,
+                  node: selectedNode,
+                  aggregation: aggregations[selectedNode.id],
+                  compact: !wide,
+                );
+                if (wide) {
+                  return Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: <Widget>[
+                      Expanded(child: canvasArea),
+                      Container(
+                        width: 288,
+                        decoration: BoxDecoration(
+                          color: tokens.surface,
+                          border: Border(
+                            left: BorderSide(color: tokens.borderSubtle),
+                          ),
+                        ),
+                        child: details,
+                      ),
+                    ],
+                  );
+                }
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: <Widget>[
+                    Expanded(child: canvasArea),
+                    Container(
+                      height: math.min(220.0, bodyBox.maxHeight * 0.42),
+                      decoration: BoxDecoration(
+                        color: tokens.surface,
+                        border: Border(
+                          top: BorderSide(color: tokens.borderSubtle),
+                        ),
+                      ),
+                      child: details,
+                    ),
+                  ],
+                );
+              },
+            ),
+          ),
+          if (wm.timelinePoints.isNotEmpty)
+            _buildTimelineBar(context, l10n, tokens, wm.timelinePoints),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTopToolbar(
+    BuildContext context,
+    AppLocalizations l10n,
+    YggThemeTokens tokens, {
+    required IdeWorldMapNode? parentNode,
+    required List<double> distinctZ,
+    required bool showFloorFilter,
+    required WorldMapLayerLayout layout,
+  }) {
+    final wm = widget.worldMap;
+    final breadcrumbs = <({String? parentId, String label})>[];
+    if (_activeSpaceId == YggIdeSchema.spaceWorldId) {
+      breadcrumbs.add((parentId: null, label: l10n.ideMapWorldRoot));
+    }
+    if (parentNode != null) {
+      for (final ancId in parentNode.ancestors) {
+        final anc = wm.nodeById(ancId);
+        if (anc == null) continue;
+        if (_activeSpaceId != YggIdeSchema.spaceWorldId &&
+            anc.spaceId != _activeSpaceId) {
+          continue;
+        }
+        breadcrumbs.add((parentId: anc.id, label: anc.name));
+      }
+    } else if (_activeSpaceId != YggIdeSchema.spaceWorldId) {
+      final sp = wm.nodeById(_activeSpaceId);
+      breadcrumbs.add((parentId: null, label: sp?.name ?? _activeSpaceId));
+    }
+
+    return Container(
+      key: const Key('ide-map-toolbar'),
+      height: 42,
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      decoration: BoxDecoration(
+        color: tokens.surfaceElevated,
+        border: Border(bottom: BorderSide(color: tokens.borderSubtle)),
+      ),
+      child: LayoutBuilder(
+        builder: (BuildContext ctx, BoxConstraints barBox) {
+          final narrow = barBox.maxWidth < 580;
+          final compactZoom = barBox.maxWidth < 460;
+          return Row(
+            children: <Widget>[
+              if (wm.spaces.length > 1) ...<Widget>[
+                YggCompactDropdown<String>(
+                  key: const Key('ide-map-space-dropdown'),
+                  leadingIcon: YggIcons.spacePartition,
+                  prefixLabel: narrow ? null : l10n.ideMapSpacePrefix,
+                  maxWidth: narrow ? 92 : 148,
+                  value: _activeSpaceId,
+                  onSelected: _selectSpace,
+                  options: wm.spaces
+                      .map(
+                        (s) => YggDropdownOption<String>(
+                          value: s.id,
+                          label: s.id == YggIdeSchema.spaceWorldId
+                              ? l10n.ideMapWorldRoot
+                              : s.name,
+                          itemKey: Key('ide-map-space-opt-${s.id}'),
+                        ),
+                      )
+                      .toList(),
+                ),
+                const SizedBox(width: 6),
+              ],
+              if (_currentParentId != null) ...<Widget>[
+                YggChromeIconButton(
+                  key: const Key('ide-map-back-parent-btn'),
+                  icon: YggIcons.chevronLeft,
+                  tooltip: l10n.ideMapBackToParent,
+                  size: 26,
+                  iconSize: 15,
+                  onPressed: () {
+                    final grandParent = parentNode?.parentId;
+                    if (_activeSpaceId != YggIdeSchema.spaceWorldId &&
+                        parentNode?.id == _activeSpaceId) {
+                      _navigateToParent(null);
+                    } else {
+                      _navigateToParent(grandParent);
+                    }
+                  },
+                ),
+                const SizedBox(width: 2),
+              ],
+              Expanded(
+                child: SingleChildScrollView(
+                  key: const Key('ide-map-breadcrumbs'),
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: <Widget>[
+                      for (var i = 0; i < breadcrumbs.length; i++) ...<Widget>[
+                        if (i > 0)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 2),
+                            child: Icon(
+                              YggIcons.chevronRight,
+                              size: 12,
+                              color: tokens.inkTertiary,
+                            ),
+                          ),
+                        InkWell(
+                          key: Key(
+                            'ide-map-crumb-${breadcrumbs[i].parentId ?? "root"}',
+                          ),
+                          borderRadius: BorderRadius.circular(4),
+                          onTap: i == breadcrumbs.length - 1
+                              ? null
+                              : () =>
+                                    _navigateToParent(breadcrumbs[i].parentId),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 5,
+                              vertical: 3,
+                            ),
+                            child: Text(
+                              breadcrumbs[i].label,
+                              style: Theme.of(context).textTheme.labelSmall
+                                  ?.copyWith(
+                                    fontSize: 12,
+                                    color: i == breadcrumbs.length - 1
+                                        ? tokens.inkPrimary
+                                        : tokens.inkSecondary,
+                                    fontWeight: i == breadcrumbs.length - 1
+                                        ? FontWeight.w600
+                                        : FontWeight.w500,
+                                  ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+              if (showFloorFilter) ...<Widget>[
+                YggCompactDropdown<String>(
+                  key: const Key('ide-map-floor-dropdown'),
+                  leadingIcon: YggIcons.elevation,
+                  prefixLabel: narrow ? null : l10n.ideMapFloorPrefix,
+                  maxWidth: narrow ? 82 : 126,
+                  value: _selectedZLevel == null
+                      ? '__all__'
+                      : _selectedZLevel!.toStringAsFixed(4),
+                  onSelected: (String v) {
+                    setState(() {
+                      _selectedZLevel = v == '__all__'
+                          ? null
+                          : double.tryParse(v);
+                    });
+                  },
+                  options: <YggDropdownOption<String>>[
+                    YggDropdownOption<String>(
+                      value: '__all__',
+                      label: l10n.ideMapFloorAll,
+                      itemKey: const Key('ide-map-floor-opt-all'),
+                    ),
+                    for (final z in distinctZ)
+                      YggDropdownOption<String>(
+                        value: z.toStringAsFixed(4),
+                        label: _formatZLevel(z),
+                        itemKey: Key(
+                          'ide-map-floor-opt-${z.toStringAsFixed(4)}',
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(width: 4),
+              ],
+              _ToolbarToggleChip(
+                chipKey: const Key('ide-map-edit-toggle'),
+                icon: YggIcons.movePosition,
+                label: narrow ? null : l10n.ideMapEditToggle,
+                tooltip: l10n.ideMapEditToggle,
+                active: _editMode,
+                onTap: () => setState(() {
+                  _editMode = !_editMode;
+                  if (_editMode) {
+                    _measureMode = false;
+                  }
+                }),
+              ),
+              const SizedBox(width: 4),
+              _ToolbarToggleChip(
+                chipKey: const Key('ide-map-measure-toggle'),
+                icon: YggIcons.ruler,
+                label: narrow ? null : l10n.ideMapMeasureToggle,
+                tooltip: l10n.ideMapMeasureToggle,
+                active: _measureMode,
+                onTap: () => setState(() {
+                  _measureMode = !_measureMode;
+                  if (_measureMode) {
+                    _editMode = false;
+                  } else {
+                    _measureFromId = null;
+                    _measureToId = null;
+                    _measureResult = null;
+                    _measureError = null;
+                  }
+                }),
+              ),
+              const SizedBox(width: 4),
+              if (!compactZoom) ...<Widget>[
+                YggChromeIconButton(
+                  key: const Key('ide-map-zoom-out'),
+                  icon: YggIcons.zoomOut,
+                  tooltip: l10n.ideVisZoomOutTooltip,
+                  size: 26,
+                  iconSize: 14,
+                  onPressed: () => _applyScaleAnchored(_currentScale * 0.8),
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 2),
+                  child: Text(
+                    '${(_currentScale * 100).round()}%',
+                    key: const Key('ide-map-zoom-pct'),
+                    style: yggMonoTextStyle(
+                      base: Theme.of(context).textTheme.labelSmall,
+                      platform: Theme.of(context).platform,
+                      fontSize: 11,
+                      color: tokens.inkSecondary,
+                    ),
+                  ),
+                ),
+                YggChromeIconButton(
+                  key: const Key('ide-map-zoom-in'),
+                  icon: YggIcons.zoomIn,
+                  tooltip: l10n.ideVisZoomInTooltip,
+                  size: 26,
+                  iconSize: 14,
+                  onPressed: () => _applyScaleAnchored(_currentScale * 1.25),
+                ),
+              ],
+              YggChromeIconButton(
+                key: const Key('ide-map-zoom-fit'),
+                icon: YggIcons.fitAll,
+                tooltip: l10n.ideVisZoomFitAll,
+                size: 26,
+                iconSize: 14,
+                onPressed: () => setState(() {
+                  _fitCanvas(_lastViewport, layout.canvasSize);
+                }),
+              ),
+              YggChromeIconButton(
+                key: const Key('ide-map-details-toggle'),
+                icon: YggIcons.panelRight,
+                tooltip: _showDetails
+                    ? l10n.ideMapDetailsCollapse
+                    : l10n.ideMapDetailsExpand,
+                active: _showDetails,
+                size: 26,
+                iconSize: 14,
+                onPressed: () => setState(() => _showDetails = !_showDetails),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildInteractiveCanvas(
+    BuildContext context,
+    AppLocalizations l10n,
+    YggThemeTokens tokens, {
+    required WorldMapLayerLayout layout,
+    required List<IdeWorldMapNode> layerNodes,
+    required Map<String, Offset> nodePositions,
+    required Map<String, double> nodeZLevels,
+    required Map<String, WorldMapNodeAggregation> aggregations,
+    required List<IdeWorldMapEdge> inLayerEdges,
+    required List<WorldMapExitAnchor> exitAnchors,
+  }) {
+    final scaleSpec = computeNiceScaleBar(
+      pixelsPerBaseUnit: layout.basePxPerWorldUnit * _currentScale,
+      spatial: widget.worldMap.spatial,
+    );
+    final scaleLabel = scaleSpec.hasSpatialUnit
+        ? '${scaleSpec.numericValue} ${scaleSpec.unitName}'
+        : l10n.ideMapScaleUnitFallback(scaleSpec.numericValue);
+
+    final draggedNode = _draggingNodeId != null
+        ? widget.worldMap.nodeById(_draggingNodeId)
+        : null;
+
+    return LayoutBuilder(
+      builder: (BuildContext ctx, BoxConstraints vp) {
+        final viewport = Size(vp.maxWidth, vp.maxHeight);
+        _lastViewport = viewport;
+        if (_needsFit && viewport.width > 0 && viewport.height > 0) {
+          _needsFit = false;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted) return;
+            setState(() => _fitCanvas(viewport, layout.canvasSize));
+          });
+        }
+
+        return Stack(
+          children: <Widget>[
+            Positioned.fill(
+              child: Listener(
+                onPointerSignal: (PointerSignalEvent event) {
+                  if (event is PointerScrollEvent) {
+                    final factor = event.scrollDelta.dy < 0 ? 1.16 : 0.86;
+                    _applyScaleAnchored(
+                      _currentScale * factor,
+                      viewportFocal: event.localPosition,
+                    );
+                  }
+                },
+                child: InteractiveViewer(
+                  key: const Key('ide-map-interactive-viewer'),
+                  transformationController: _transformCtrl,
+                  constrained: false,
+                  panEnabled: !_editMode,
+                  scaleEnabled: true,
+                  minScale: math.min(_minScale, _fitScale * 0.7),
+                  maxScale: _maxScale,
+                  boundaryMargin: const EdgeInsets.all(600),
+                  child: SizedBox(
+                    width: layout.canvasSize.width,
+                    height: layout.canvasSize.height,
+                    child: Stack(
+                      clipBehavior: Clip.none,
+                      children: <Widget>[
+                        Positioned.fill(
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.translucent,
+                            onPanUpdate: _editMode
+                                ? (DragUpdateDetails d) => _panCanvasBy(d.delta)
+                                : null,
+                            child: CustomPaint(
+                              painter: WorldMapCanvasPainter(
+                                layout: layout,
+                                inLayerEdges: inLayerEdges,
+                                exitAnchors: exitAnchors,
+                                nodePositions: nodePositions,
+                                nodeZLevels: nodeZLevels,
+                                tokens: tokens,
+                                scale: _currentScale,
+                                selectedZLevel: _selectedZLevel,
+                                measureFromId: _measureFromId,
+                                measureToId: _measureToId,
+                                measureResult: _measureResult,
+                              ),
+                            ),
+                          ),
+                        ),
+                        // 跨层与跨独立空间出口锚点
+                        for (final anchor in exitAnchors)
+                          Positioned(
+                            left: anchor.canvasPosition.dx - 64,
+                            top: anchor.canvasPosition.dy - 16,
+                            child: _ExitAnchorChip(
+                              anchor: anchor,
+                              l10n: l10n,
+                              onTap: () => _jumpToExitAnchor(anchor),
+                            ),
+                          ),
+                        // 地点节点卡片
+                        for (final node in layerNodes)
+                          _buildNodeWidget(
+                            ctx,
+                            l10n,
+                            tokens,
+                            node: node,
+                            canvasPos: nodePositions[node.id] ?? Offset.zero,
+                            placement: layout.placements[node.id],
+                            aggregation: aggregations[node.id],
+                            layout: layout,
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            // 顶部测距提示/对比悬浮卡
+            if (_measureMode)
+              Positioned(
+                top: 10,
+                left: 12,
+                right: 68,
+                child: Align(
+                  alignment: Alignment.topLeft,
+                  child: _buildMeasureOverlayCard(ctx, l10n, tokens),
+                ),
+              ),
+            // 拖拽实时物理偏移与近邻浮标
+            if (draggedNode != null && _dragWorldPos != null)
+              Positioned(
+                top: 10,
+                left: 12,
+                right: 68,
+                child: Align(
+                  alignment: Alignment.topCenter,
+                  child: Container(
+                    key: const Key('ide-map-drag-preview'),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: tokens.accentPrimary,
+                      borderRadius: BorderRadius.circular(YggRadii.sm),
+                    ),
+                    child: Text(
+                      _formatDragPreview(
+                        l10n,
+                        draggedNode,
+                        _dragWorldPos!,
+                        layerNodes,
+                        layout,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                        color: Theme.of(context).colorScheme.onPrimary,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            // 右上角极简指北针
+            Positioned(
+              top: 12,
+              right: 12,
+              child: WorldMapCompassWidget(northLabel: l10n.ideMapNorthShort),
+            ),
+            // 左下角实时动态物理比例尺
+            Positioned(
+              left: 12,
+              bottom: 12,
+              child: WorldMapScaleBarWidget(
+                spec: scaleSpec,
+                displayLabel: scaleLabel,
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildNodeWidget(
+    BuildContext context,
+    AppLocalizations l10n,
+    YggThemeTokens tokens, {
+    required IdeWorldMapNode node,
+    required Offset canvasPos,
+    required WorldMapNodePlacement? placement,
+    required WorldMapNodeAggregation? aggregation,
+    required WorldMapLayerLayout layout,
+  }) {
+    const cardW = 148.0;
+    const cardH = 60.0;
+    final selected = _selectedNodeId == node.id;
+    final isAuto = placement?.isAutoLayout ?? !node.positioned;
+    final isNovelLoc = _resolvedNovelLocationId == node.id;
+    final isPlayLoc = _resolvedPlayLocationId == node.id;
+    final isMeasureEndpoint =
+        _measureMode && (_measureFromId == node.id || _measureToId == node.id);
+    final isMeasureVia =
+        _measureMode && (_measureResult?.route.via.contains(node.id) ?? false);
+    final isOffFloor =
+        _selectedZLevel != null &&
+        (node.zLevel - _selectedZLevel!).abs() > 1e-6;
+    final isFogUnvisited =
+        widget.visitedLocations != null &&
+        !widget.visitedLocations!.contains(node.id);
+    final isTimeHot = aggregation?.hasExactTimeEvent ?? false;
+
+    final opacity = isOffFloor ? 0.28 : (isFogUnvisited ? 0.55 : 1.0);
+
+    Color borderColor = tokens.borderSubtle;
+    double borderWidth = 1.0;
+    if (isMeasureEndpoint || isMeasureVia) {
+      borderColor = tokens.semanticWarning;
+      borderWidth = 1.8;
+    } else if (isPlayLoc) {
+      borderColor = tokens.semanticSuccess;
+      borderWidth = 1.8;
+    } else if (isNovelLoc || isTimeHot) {
+      borderColor = tokens.semanticWarning;
+      borderWidth = 1.6;
+    } else if (selected) {
+      borderColor = tokens.accentPrimary;
+      borderWidth = 1.6;
+    } else if (isAuto) {
+      borderColor = tokens.borderStrong;
+    }
+
+    final totalChars = aggregation?.totalCharacters ?? 0;
+    final totalEvents = aggregation?.totalEvents ?? 0;
+
+    return Positioned(
+      left: canvasPos.dx - cardW / 2,
+      top: canvasPos.dy - cardH / 2,
+      child: Opacity(
+        opacity: opacity,
+        child: MouseRegion(
+          cursor: _editMode
+              ? SystemMouseCursors.grab
+              : SystemMouseCursors.click,
+          child: GestureDetector(
+            key: Key('ide-map-node-${node.id}'),
+            onTap: () => _handleNodeTap(node),
+            onPanStart: _editMode
+                ? (_) {
+                    setState(() {
+                      _draggingNodeId = node.id;
+                      _dragWorldPos = placement?.worldPos ?? Offset.zero;
+                      _selectedNodeId = node.id;
+                    });
+                  }
+                : null,
+            onPanUpdate: _editMode
+                ? (DragUpdateDetails d) {
+                    if (_draggingNodeId != node.id) return;
+                    final cur =
+                        _dragWorldPos ?? placement?.worldPos ?? Offset.zero;
+                    final deltaWorld = layout.canvasDeltaToWorldDelta(
+                      d.delta,
+                      _currentScale,
+                    );
+                    setState(() {
+                      _dragWorldPos = cur + deltaWorld;
+                    });
+                  }
+                : null,
+            onPanEnd: _editMode
+                ? (_) {
+                    if (_draggingNodeId != node.id || _dragWorldPos == null) {
+                      return;
+                    }
+                    final targetPos = _dragWorldPos!;
+                    unawaited(_commitDraggedCoordinate(node, targetPos));
+                  }
+                : null,
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 160),
+              curve: Curves.easeOut,
+              width: cardW,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+              decoration: BoxDecoration(
+                color: selected
+                    ? tokens.surfaceElevated
+                    : (isAuto
+                          ? tokens.surfaceSubtle.withValues(alpha: 0.94)
+                          : tokens.surface),
+                borderRadius: BorderRadius.circular(YggRadii.md),
+                border: Border.all(color: borderColor, width: borderWidth),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Row(
+                    children: <Widget>[
+                      Icon(
+                        node.independent
+                            ? YggIcons.spacePartition
+                            : YggIcons.location,
+                        size: 13,
+                        color: isPlayLoc
+                            ? tokens.semanticSuccess
+                            : (isNovelLoc || isTimeHot)
+                            ? tokens.semanticWarning
+                            : (selected
+                                  ? tokens.accentPrimary
+                                  : tokens.inkSecondary),
+                      ),
+                      const SizedBox(width: 5),
+                      Expanded(
+                        child: Text(
+                          node.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.bodySmall
+                              ?.copyWith(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                                color: tokens.inkPrimary,
+                              ),
+                        ),
+                      ),
+                      if (node.childrenIds.isNotEmpty)
+                        Icon(
+                          YggIcons.chevronRight,
+                          size: 12.5,
+                          color: tokens.inkTertiary,
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Wrap(
+                    spacing: 4,
+                    runSpacing: 2,
+                    children: <Widget>[
+                      if (isPlayLoc)
+                        YggPill(
+                          label: l10n.ideMapActivePlayBadge,
+                          foreground: tokens.semanticSuccess,
+                          background: tokens.semanticSuccess.withValues(
+                            alpha: 0.12,
+                          ),
+                        ),
+                      if (isNovelLoc)
+                        YggPill(
+                          label: l10n.ideMapActiveNovelBadge,
+                          foreground: tokens.semanticWarning,
+                          background: tokens.semanticWarningSoft,
+                        ),
+                      if (isAuto)
+                        YggPill(
+                          label: l10n.ideMapAutoLayoutBadge,
+                          foreground: tokens.inkSecondary,
+                          background: tokens.canvas,
+                        ),
+                      if (totalChars > 0 || totalEvents > 0)
+                        YggPill(
+                          label: l10n.ideMapNodeStatsBadge(
+                            totalChars,
+                            totalEvents,
+                          ),
+                          foreground: tokens.inkPrimary,
+                          background: tokens.surfaceSubtle,
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildMeasureOverlayCard(
+    BuildContext context,
+    AppLocalizations l10n,
+    YggThemeTokens tokens,
+  ) {
+    final wm = widget.worldMap;
+    final fromNode = wm.nodeById(_measureFromId);
+    final toNode = wm.nodeById(_measureToId);
+
+    Widget body;
+    if (fromNode == null) {
+      body = Text(
+        l10n.ideMapMeasurePromptStart,
+        style: Theme.of(
+          context,
+        ).textTheme.labelSmall?.copyWith(color: tokens.inkSecondary),
+      );
+    } else if (toNode == null) {
+      body = Text(
+        l10n.ideMapMeasurePromptEnd(fromNode.name),
+        style: Theme.of(
+          context,
+        ).textTheme.labelSmall?.copyWith(color: tokens.inkSecondary),
+      );
+    } else if (_measureLoading) {
+      body = Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          SizedBox(
+            width: 12,
+            height: 12,
+            child: CircularProgressIndicator(
+              strokeWidth: 1.8,
+              color: tokens.accentPrimary,
+            ),
+          ),
+          const SizedBox(width: 8),
+          Text(
+            l10n.ideMapMeasureLoading,
+            style: Theme.of(
+              context,
+            ).textTheme.labelSmall?.copyWith(color: tokens.inkSecondary),
+          ),
+        ],
+      );
+    } else if (_measureError != null) {
+      body = Text(
+        _measureError!,
+        style: Theme.of(
+          context,
+        ).textTheme.labelSmall?.copyWith(color: tokens.semanticError),
+      );
+    } else if (_measureResult != null) {
+      final res = _measureResult!;
+      final straight = res.straight;
+      final route = res.route;
+      body = Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Text(
+            '${fromNode.name} → ${toNode.name}',
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+              fontWeight: FontWeight.w600,
+              color: tokens.inkPrimary,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              YggPill(
+                label: l10n.ideMapMeasureStraight,
+                foreground: tokens.semanticInfo,
+                background: tokens.semanticInfo.withValues(alpha: 0.12),
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  !res.sameSpace
+                      ? l10n.ideMapMeasureCrossSpace
+                      : (straight?.summary ?? l10n.ideMapCoordUnset),
+                  style: Theme.of(
+                    context,
+                  ).textTheme.labelSmall?.copyWith(color: tokens.inkPrimary),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 5),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              YggPill(
+                label: l10n.ideMapMeasureRoute,
+                foreground: tokens.semanticWarning,
+                background: tokens.semanticWarningSoft,
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      route.reachable
+                          ? (route.measured &&
+                                    route.physicalDistanceText != null &&
+                                    route.effectiveDistanceText != null
+                                ? l10n.ideMapMeasureDistancePair(
+                                    route.physicalDistanceText!,
+                                    route.effectiveDistanceText!,
+                                  )
+                                : route.summary)
+                          : l10n.ideMapMeasureUnreachable,
+                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                        color: tokens.inkPrimary,
+                      ),
+                    ),
+                    if (route.via.isNotEmpty) ...<Widget>[
+                      const SizedBox(height: 2),
+                      Text(
+                        l10n.ideMapMeasureVia(
+                          route.via
+                              .map((id) => wm.nodeById(id)?.name ?? id)
+                              .join(' → '),
+                        ),
+                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                          color: tokens.inkSecondary,
+                          fontSize: 11,
+                        ),
+                      ),
+                    ],
+                    if (route.travelTimes.isNotEmpty) ...<Widget>[
+                      const SizedBox(height: 2),
+                      Text(
+                        route.travelTimes.map((t) => t.text).join(' · '),
+                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                          color: tokens.inkSecondary,
+                          fontSize: 11,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ],
+      );
+    } else {
+      body = const SizedBox.shrink();
+    }
+
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 420),
+      child: Container(
+        key: const Key('ide-map-measure-card'),
+        padding: const EdgeInsets.fromLTRB(12, 8, 8, 10),
+        decoration: BoxDecoration(
+          color: tokens.surface.withValues(alpha: 0.96),
+          borderRadius: BorderRadius.circular(YggRadii.md),
+          border: Border.all(color: tokens.borderSubtle),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Row(
+              children: <Widget>[
+                Icon(YggIcons.ruler, size: 13.5, color: tokens.inkSecondary),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    l10n.ideMapMeasureTitle,
+                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                      fontWeight: FontWeight.w600,
+                      color: tokens.inkPrimary,
+                    ),
+                  ),
+                ),
+                YggChromeIconButton(
+                  key: const Key('ide-map-measure-clear-btn'),
+                  icon: YggIcons.close,
+                  tooltip: l10n.ideMapMeasureClear,
+                  size: 22,
+                  iconSize: 13,
+                  onPressed: () => setState(() {
+                    _measureFromId = null;
+                    _measureToId = null;
+                    _measureResult = null;
+                    _measureError = null;
+                  }),
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            body,
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDetailsPanel(
+    BuildContext context,
+    AppLocalizations l10n,
+    YggThemeTokens tokens, {
+    required IdeWorldMapNode node,
+    required WorldMapNodeAggregation? aggregation,
+    required bool compact,
+  }) {
+    final wm = widget.worldMap;
+    final canTravelPlay =
+        widget.onPlayTravelTo != null && _isReachablePlayTarget(node);
+    final isVisited =
+        widget.visitedLocations != null &&
+        widget.visitedLocations!.contains(node.id);
+    final directChars =
+        aggregation?.directCharacters ?? const <WorldMapAggregatedCharacter>[];
+    final subChars =
+        aggregation?.subCharacters ?? const <WorldMapAggregatedCharacter>[];
+    final directEvents =
+        aggregation?.directEvents ?? const <WorldMapAggregatedEvent>[];
+    final subEvents =
+        aggregation?.subEvents ?? const <WorldMapAggregatedEvent>[];
+    final childNodes = node.childrenIds
+        .map(wm.nodeById)
+        .whereType<IdeWorldMapNode>()
+        .toList();
+
+    return ListView(
+      key: const Key('ide-map-details-panel'),
+      padding: EdgeInsets.all(compact ? 10 : 14),
+      children: <Widget>[
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Text(
+                    node.name,
+                    key: const Key('ide-map-detail-title'),
+                    style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w600,
+                      color: tokens.inkPrimary,
+                    ),
+                  ),
+                  if (node.type.isNotEmpty || node.id != node.name)
+                    Text(
+                      <String>[
+                        if (node.type.isNotEmpty) node.type,
+                        if (node.id != node.name) node.id,
+                      ].join(' · '),
+                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                        color: tokens.inkTertiary,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            YggChromeIconButton(
+              icon: YggIcons.close,
+              tooltip: l10n.ideMapDetailsCollapse,
+              size: 24,
+              iconSize: 13.5,
+              onPressed: () => setState(() => _showDetails = false),
+            ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        Wrap(
+          spacing: 5,
+          runSpacing: 4,
+          children: <Widget>[
+            YggPill(
+              label: node.positioned
+                  ? l10n.ideMapPositionedBadge
+                  : l10n.ideMapAutoLayoutBadge,
+              foreground: tokens.inkSecondary,
+              background: tokens.surfaceSubtle,
+            ),
+            if (node.independent)
+              YggPill(
+                label: l10n.ideMapIndependentBadge,
+                foreground: tokens.semanticInfo,
+                background: tokens.semanticInfo.withValues(alpha: 0.12),
+              ),
+            if (node.missingParentCoord)
+              YggPill(
+                label: l10n.ideMapMissingParentBadge,
+                foreground: tokens.semanticWarning,
+                background: tokens.semanticWarningSoft,
+              ),
+            if (_resolvedNovelLocationId == node.id)
+              YggPill(
+                label: l10n.ideMapActiveNovelBadge,
+                foreground: tokens.semanticWarning,
+                background: tokens.semanticWarningSoft,
+              ),
+            if (_resolvedPlayLocationId == node.id)
+              YggPill(
+                label: l10n.ideMapActivePlayBadge,
+                foreground: tokens.semanticSuccess,
+                background: tokens.semanticSuccess.withValues(alpha: 0.12),
+              ),
+            if (isVisited)
+              YggPill(
+                label: l10n.ideMapVisitedBadge,
+                foreground: tokens.inkPrimary,
+                background: tokens.surfaceSubtle,
+              ),
+          ],
+        ),
+        if (node.summary.isNotEmpty) ...<Widget>[
+          const SizedBox(height: 8),
+          Text(
+            node.summary,
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+              color: tokens.inkSecondary,
+              height: 1.5,
+            ),
+          ),
+        ],
+        const SizedBox(height: 10),
+        // 动作按钮组（无边框平面风格）
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          children: <Widget>[
+            if (node.childrenIds.isNotEmpty || node.independent)
+              _DetailFlatAction(
+                btnKey: const Key('ide-map-enter-sublevel-btn'),
+                icon: YggIcons.chevronRight,
+                label: l10n.ideMapEnterSublevel,
+                onTap: () => _drillIntoNode(node),
+              ),
+            if (node.file.isNotEmpty)
+              _DetailFlatAction(
+                btnKey: const Key('ide-map-open-source-btn'),
+                icon: YggIcons.fileCode,
+                label: l10n.ideVisOpenSource,
+                onTap: () => widget.onOpenSource(node.file, node.line),
+              ),
+            if (widget.onSetNovelChapterLocation != null)
+              Tooltip(
+                message: widget.hasActiveNovelChapter
+                    ? l10n.ideMapSetNovelLocation
+                    : l10n.ideMapSetNovelLocationNotice,
+                child: _DetailFlatAction(
+                  btnKey: const Key('ide-map-set-novel-loc-btn'),
+                  icon: YggIcons.pinLocation,
+                  label: l10n.ideMapSetNovelLocation,
+                  onTap: widget.hasActiveNovelChapter
+                      ? () async {
+                          final ok = await widget.onSetNovelChapterLocation!(
+                            node.id,
+                          );
+                          if (ok && context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  l10n.ideMapSetNovelLocationToast(node.name),
+                                ),
+                              ),
+                            );
+                          }
+                        }
+                      : null,
+                ),
+              ),
+            if (canTravelPlay)
+              _DetailFlatAction(
+                btnKey: const Key('ide-map-travel-here-btn'),
+                icon: YggIcons.travelTo,
+                label: l10n.ideMapTravelHere,
+                emphasized: true,
+                onTap: () {
+                  final cmd = l10n.ideMapTravelCommand(node.name);
+                  widget.onPlayTravelTo!(node.id, cmd);
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(l10n.ideMapTravelPrefilledToast(cmd)),
+                    ),
+                  );
+                },
+              ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        // 空间坐标段
+        _DetailSectionLabel(text: l10n.ideMapSectionCoords),
+        Container(
+          padding: const EdgeInsets.all(8),
+          decoration: BoxDecoration(
+            color: tokens.surfaceSubtle,
+            borderRadius: BorderRadius.circular(YggRadii.sm),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              if (node.positioned && node.offset != null) ...<Widget>[
+                Text(
+                  l10n.ideMapCoordOffset(_formatCoordList(node.offset!)),
+                  style: Theme.of(
+                    context,
+                  ).textTheme.labelSmall?.copyWith(color: tokens.inkPrimary),
+                ),
+                if (node.globalCoord != null) ...<Widget>[
+                  const SizedBox(height: 2),
+                  Text(
+                    l10n.ideMapCoordGlobal(_formatCoordList(node.globalCoord!)),
+                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                      color: tokens.inkSecondary,
+                    ),
+                  ),
+                ],
+              ] else
+                Text(
+                  l10n.ideMapCoordUnset,
+                  style: Theme.of(
+                    context,
+                  ).textTheme.labelSmall?.copyWith(color: tokens.inkTertiary),
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        // 焦点空间切片概览
+        _DetailSectionLabel(text: l10n.ideMapSectionSlice),
+        if (_sliceLoading && _sliceResult?.focusId != node.id)
+          Text(
+            l10n.ideMapSliceLoading,
+            style: Theme.of(
+              context,
+            ).textTheme.labelSmall?.copyWith(color: tokens.inkTertiary),
+          )
+        else if (_sliceResult != null &&
+            _sliceResult!.focusId == node.id &&
+            (_sliceResult!.nearby.isNotEmpty ||
+                _sliceResult!.locationChain.isNotEmpty))
+          Container(
+            key: const Key('ide-map-slice-box'),
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: tokens.surfaceSubtle,
+              borderRadius: BorderRadius.circular(YggRadii.sm),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                if (_sliceResult!.locationChain.isNotEmpty)
+                  Text(
+                    _sliceResult!.locationChain,
+                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                      color: tokens.inkPrimary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                for (final line in _sliceResult!.nearby) ...<Widget>[
+                  const SizedBox(height: 3),
+                  Text(
+                    line,
+                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                      color: tokens.inkSecondary,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          )
+        else
+          Text(
+            l10n.ideMapSliceEmpty,
+            style: Theme.of(
+              context,
+            ).textTheme.labelSmall?.copyWith(color: tokens.inkTertiary),
+          ),
+        // 本地角色与下级聚合角色
+        if (directChars.isNotEmpty) ...<Widget>[
+          const SizedBox(height: 12),
+          _DetailSectionLabel(
+            text: l10n.ideMapSectionDirectChars(directChars.length),
+          ),
+          for (final item in directChars)
+            _DetailListItem(
+              icon: YggIcons.character,
+              title: item.character.displayName,
+              badge: widget.activePlayPresentIds.contains(item.character.id)
+                  ? l10n.ideMapPresentHereTag
+                  : null,
+              onTap: item.character.file.isNotEmpty
+                  ? () => widget.onOpenSource(
+                      item.character.file,
+                      item.character.line,
+                    )
+                  : null,
+            ),
+        ],
+        if (subChars.isNotEmpty) ...<Widget>[
+          const SizedBox(height: 12),
+          _DetailSectionLabel(
+            text: l10n.ideMapSectionSubChars(subChars.length),
+          ),
+          for (final item in subChars)
+            _DetailListItem(
+              icon: YggIcons.characters,
+              title: item.character.displayName,
+              subtitle: l10n.ideMapFromChildTag(item.locationName),
+              badge: widget.activePlayPresentIds.contains(item.character.id)
+                  ? l10n.ideMapPresentHereTag
+                  : null,
+              onTap: () {
+                final locNode = wm.nodeById(item.locationId);
+                if (locNode != null && node.childrenIds.isNotEmpty) {
+                  _drillIntoNode(node);
+                }
+              },
+            ),
+        ],
+        // 本地事件与下级聚合事件
+        if (directEvents.isNotEmpty) ...<Widget>[
+          const SizedBox(height: 12),
+          _DetailSectionLabel(
+            text: l10n.ideMapSectionDirectEvents(directEvents.length),
+          ),
+          for (final item in directEvents)
+            _DetailListItem(
+              icon: YggIcons.event,
+              title: item.event.title,
+              subtitle: item.event.earliest.isNotEmpty
+                  ? item.event.earliest
+                  : null,
+              onTap: item.event.file.isNotEmpty
+                  ? () => widget.onOpenSource(item.event.file, item.event.line)
+                  : null,
+            ),
+        ],
+        if (subEvents.isNotEmpty) ...<Widget>[
+          const SizedBox(height: 12),
+          _DetailSectionLabel(
+            text: l10n.ideMapSectionSubEvents(subEvents.length),
+          ),
+          for (final item in subEvents)
+            _DetailListItem(
+              icon: YggIcons.event,
+              title: item.event.title,
+              subtitle: l10n.ideMapFromChildTag(item.locationName),
+              onTap: () {
+                if (node.childrenIds.isNotEmpty) {
+                  _drillIntoNode(node);
+                }
+              },
+            ),
+        ],
+        // 下级地点清单
+        if (childNodes.isNotEmpty) ...<Widget>[
+          const SizedBox(height: 12),
+          _DetailSectionLabel(
+            text: l10n.ideMapSectionSubLocations(childNodes.length),
+          ),
+          for (final child in childNodes)
+            _DetailListItem(
+              icon: child.independent
+                  ? YggIcons.spacePartition
+                  : YggIcons.location,
+              title: child.name,
+              subtitle: child.type.isNotEmpty ? child.type : null,
+              onTap: () {
+                if (child.independent) {
+                  _selectSpace(child.spaceId);
+                } else {
+                  _drillIntoNode(node);
+                  _selectNode(child.id);
+                }
+              },
+            ),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildTimelineBar(
+    BuildContext context,
+    AppLocalizations l10n,
+    YggThemeTokens tokens,
+    List<IdeWorldMapTimelinePoint> points,
+  ) {
+    final safeIdx = _timelineIndex.clamp(0, points.length - 1);
+    final activePoint = points[safeIdx];
+
+    return Container(
+      key: const Key('ide-map-timeline-bar'),
+      height: 40,
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      decoration: BoxDecoration(
+        color: tokens.surfaceElevated,
+        border: Border(top: BorderSide(color: tokens.borderSubtle)),
+      ),
+      child: Row(
+        children: <Widget>[
+          YggSegmentedControl<bool>(
+            compact: true,
+            value: _timelineFilterEnabled,
+            onChanged: (bool enabled) {
+              setState(() => _timelineFilterEnabled = enabled);
+            },
+            options: <YggSegmentedOption<bool>>[
+              YggSegmentedOption<bool>(
+                value: false,
+                label: l10n.ideMapTimelineAll,
+                itemKey: const Key('ide-map-timeline-all-btn'),
+              ),
+              YggSegmentedOption<bool>(
+                value: true,
+                label: l10n.ideMapTimelineFilter,
+                itemKey: const Key('ide-map-timeline-filter-btn'),
+              ),
+            ],
+          ),
+          const SizedBox(width: 8),
+          if (_timelineFilterEnabled) ...<Widget>[
+            if (points.length > 1)
+              Expanded(
+                child: SliderTheme(
+                  data: SliderTheme.of(context).copyWith(
+                    trackHeight: 2.5,
+                    thumbShape: const RoundSliderThumbShape(
+                      enabledThumbRadius: 6,
+                    ),
+                    overlayShape: const RoundSliderOverlayShape(
+                      overlayRadius: 12,
+                    ),
+                    activeTrackColor: tokens.accentPrimary,
+                    inactiveTrackColor: tokens.borderStrong,
+                    thumbColor: tokens.accentPrimary,
+                  ),
+                  child: Slider(
+                    key: const Key('ide-map-timeline-slider'),
+                    min: 0,
+                    max: (points.length - 1).toDouble(),
+                    divisions: points.length - 1,
+                    value: safeIdx.toDouble(),
+                    onChanged: (double v) {
+                      setState(() => _timelineIndex = v.round());
+                    },
+                  ),
+                ),
+              )
+            else
+              const Spacer(),
+            const SizedBox(width: 6),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 180),
+              child: Text(
+                l10n.ideMapTimelinePointLabel(
+                  activePoint.label,
+                  activePoint.eventCount,
+                ),
+                key: const Key('ide-map-timeline-label'),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                  color: tokens.inkPrimary,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ),
+          ] else if (widget.activeNovelTime != null &&
+              widget.activeNovelTime!.trim().isNotEmpty) ...<Widget>[
+            const Spacer(),
+            Icon(YggIcons.clock, size: 12.5, color: tokens.inkTertiary),
+            const SizedBox(width: 4),
+            Text(
+              widget.activeNovelTime!.trim(),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(
+                context,
+              ).textTheme.labelSmall?.copyWith(color: tokens.inkSecondary),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _ToolbarToggleChip extends StatelessWidget {
+  const _ToolbarToggleChip({
+    required this.chipKey,
+    required this.icon,
+    required this.tooltip,
+    required this.active,
+    required this.onTap,
+    this.label,
+  });
+
+  final Key chipKey;
+  final IconData icon;
+  final String tooltip;
+  final bool active;
+  final VoidCallback onTap;
+  final String? label;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.yggTokens;
+    return Tooltip(
+      message: tooltip,
+      waitDuration: const Duration(milliseconds: 360),
+      child: Material(
+        color: active ? tokens.accentPrimarySoft : Colors.transparent,
+        borderRadius: BorderRadius.circular(YggRadii.sm),
+        child: InkWell(
+          key: chipKey,
+          borderRadius: BorderRadius.circular(YggRadii.sm),
+          hoverColor: tokens.inkPrimary.withValues(alpha: 0.05),
+          onTap: onTap,
+          child: Container(
+            height: 28,
+            padding: EdgeInsets.symmetric(horizontal: label != null ? 8 : 6),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                Icon(
+                  icon,
+                  size: 14,
+                  color: active ? tokens.accentPrimary : tokens.inkSecondary,
+                ),
+                if (label != null) ...<Widget>[
+                  const SizedBox(width: 5),
+                  Text(
+                    label!,
+                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                      fontSize: 12,
+                      color: active
+                          ? tokens.accentPrimary
+                          : tokens.inkSecondary,
+                      fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ExitAnchorChip extends StatelessWidget {
+  const _ExitAnchorChip({
+    required this.anchor,
+    required this.l10n,
+    required this.onTap,
+  });
+
+  final WorldMapExitAnchor anchor;
+  final AppLocalizations l10n;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.yggTokens;
+    return Material(
+      color: tokens.surface,
+      borderRadius: BorderRadius.circular(YggRadii.sm),
+      child: InkWell(
+        key: Key('ide-map-exit-${anchor.targetNodeId}'),
+        borderRadius: BorderRadius.circular(YggRadii.sm),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(YggRadii.sm),
+            border: Border.all(
+              color: anchor.crossSpace
+                  ? tokens.semanticInfo.withValues(alpha: 0.6)
+                  : tokens.borderStrong,
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Icon(
+                YggIcons.routePath,
+                size: 12.5,
+                color: anchor.crossSpace
+                    ? tokens.semanticInfo
+                    : tokens.inkSecondary,
+              ),
+              const SizedBox(width: 5),
+              Text(
+                l10n.ideMapExitToLabel(anchor.targetNodeName),
+                style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                  color: tokens.inkPrimary,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+              if (anchor.crossSpace) ...<Widget>[
+                const SizedBox(width: 5),
+                YggPill(
+                  label: l10n.ideMapCrossSpaceTag,
+                  foreground: tokens.semanticInfo,
+                  background: tokens.semanticInfo.withValues(alpha: 0.12),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _DetailFlatAction extends StatelessWidget {
+  const _DetailFlatAction({
+    required this.btnKey,
+    required this.icon,
+    required this.label,
+    required this.onTap,
+    this.emphasized = false,
+  });
+
+  final Key btnKey;
+  final IconData icon;
+  final String label;
+  final VoidCallback? onTap;
+  final bool emphasized;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.yggTokens;
+    final disabled = onTap == null;
+    final bg = emphasized && !disabled
+        ? tokens.accentPrimary
+        : tokens.surfaceSubtle;
+    final fg = emphasized && !disabled
+        ? Theme.of(context).colorScheme.onPrimary
+        : (disabled ? tokens.inkTertiary : tokens.inkPrimary);
+
+    return Material(
+      color: bg,
+      borderRadius: BorderRadius.circular(YggRadii.sm),
+      child: InkWell(
+        key: btnKey,
+        borderRadius: BorderRadius.circular(YggRadii.sm),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Icon(icon, size: 13, color: fg),
+              const SizedBox(width: 5),
+              Text(
+                label,
+                style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                  fontSize: 11.5,
+                  color: fg,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _DetailSectionLabel extends StatelessWidget {
+  const _DetailSectionLabel({required this.text});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.yggTokens;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 5),
+      child: Text(
+        text,
+        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+          color: tokens.inkTertiary,
+          fontSize: 11,
+          fontWeight: FontWeight.w600,
+          letterSpacing: 0.3,
+        ),
+      ),
+    );
+  }
+}
+
+class _DetailListItem extends StatelessWidget {
+  const _DetailListItem({
+    required this.icon,
+    required this.title,
+    this.subtitle,
+    this.badge,
+    this.onTap,
+  });
+
+  final IconData icon;
+  final String title;
+  final String? subtitle;
+  final String? badge;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.yggTokens;
+    return InkWell(
+      borderRadius: BorderRadius.circular(YggRadii.sm),
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
+        child: Row(
+          children: <Widget>[
+            Icon(icon, size: 13.5, color: tokens.inkSecondary),
+            const SizedBox(width: 7),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      fontSize: 12.5,
+                      color: tokens.inkPrimary,
+                    ),
+                  ),
+                  if (subtitle != null && subtitle!.isNotEmpty)
+                    Text(
+                      subtitle!,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                        fontSize: 10.5,
+                        color: tokens.inkTertiary,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            if (badge != null) ...<Widget>[
+              const SizedBox(width: 6),
+              YggPill(
+                label: badge!,
+                foreground: tokens.semanticSuccess,
+                background: tokens.semanticSuccess.withValues(alpha: 0.12),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SpatialInitChoice {
+  const _SpatialInitChoice({this.preset});
+
+  /// `ancient` / `modern` / `scifi`，为 `null` 表示仅保存纯数字坐标。
+  final String? preset;
+}
+
+class _InitSpatialConfigDialog extends StatefulWidget {
+  const _InitSpatialConfigDialog();
+
+  @override
+  State<_InitSpatialConfigDialog> createState() =>
+      _InitSpatialConfigDialogState();
+}
+
+class _InitSpatialConfigDialogState extends State<_InitSpatialConfigDialog> {
+  String _selectedPreset = 'ancient';
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final tokens = context.yggTokens;
+    final presets = <({String id, String title, String desc})>[
+      (
+        id: 'ancient',
+        title: l10n.ideMapPresetAncientTitle,
+        desc: l10n.ideMapPresetAncientDesc,
+      ),
+      (
+        id: 'modern',
+        title: l10n.ideMapPresetModernTitle,
+        desc: l10n.ideMapPresetModernDesc,
+      ),
+      (
+        id: 'scifi',
+        title: l10n.ideMapPresetScifiTitle,
+        desc: l10n.ideMapPresetScifiDesc,
+      ),
+    ];
+
+    return Dialog(
+      key: const Key('ide-map-init-spatial-dialog'),
+      backgroundColor: tokens.canvas,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(YggRadii.lg),
+        side: BorderSide(color: tokens.borderSubtle),
+      ),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 460),
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              Row(
+                children: <Widget>[
+                  Icon(YggIcons.worldMap, size: 18, color: tokens.inkPrimary),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      l10n.ideMapInitSpatialTitle,
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w600,
+                        color: tokens.inkPrimary,
+                      ),
+                    ),
+                  ),
+                  YggChromeIconButton(
+                    icon: YggIcons.close,
+                    tooltip: l10n.commonCancel,
+                    size: 26,
+                    iconSize: 15,
+                    onPressed: () => Navigator.of(context).pop(),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Text(
+                l10n.ideMapInitSpatialBody,
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: tokens.inkSecondary,
+                  height: 1.5,
+                ),
+              ),
+              const SizedBox(height: 14),
+              for (final preset in presets)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Material(
+                    color: _selectedPreset == preset.id
+                        ? tokens.accentPrimarySoft
+                        : tokens.surface,
+                    borderRadius: BorderRadius.circular(YggRadii.md),
+                    child: InkWell(
+                      key: Key('ide-map-preset-${preset.id}'),
+                      borderRadius: BorderRadius.circular(YggRadii.md),
+                      onTap: () => setState(() => _selectedPreset = preset.id),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 10,
+                        ),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(YggRadii.md),
+                          border: Border.all(
+                            color: _selectedPreset == preset.id
+                                ? tokens.accentPrimary
+                                : tokens.borderSubtle,
+                          ),
+                        ),
+                        child: Row(
+                          children: <Widget>[
+                            Icon(
+                              _selectedPreset == preset.id
+                                  ? YggIcons.success
+                                  : YggIcons.worldMap,
+                              size: 15,
+                              color: _selectedPreset == preset.id
+                                  ? tokens.accentPrimary
+                                  : tokens.inkTertiary,
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: <Widget>[
+                                  Text(
+                                    preset.title,
+                                    style: Theme.of(context).textTheme.bodySmall
+                                        ?.copyWith(
+                                          fontWeight: FontWeight.w600,
+                                          color: tokens.inkPrimary,
+                                        ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    preset.desc,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .labelSmall
+                                        ?.copyWith(color: tokens.inkSecondary),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              const SizedBox(height: 8),
+              Wrap(
+                alignment: WrapAlignment.end,
+                spacing: 8,
+                runSpacing: 8,
+                children: <Widget>[
+                  TextButton(
+                    key: const Key('ide-map-init-cancel-btn'),
+                    onPressed: () => Navigator.of(context).pop(),
+                    child: Text(l10n.commonCancel),
+                  ),
+                  TextButton(
+                    key: const Key('ide-map-init-numeric-btn'),
+                    onPressed: () => Navigator.of(
+                      context,
+                    ).pop(const _SpatialInitChoice(preset: null)),
+                    child: Text(l10n.ideMapInitSpatialNumericOnly),
+                  ),
+                  FilledButton(
+                    key: const Key('ide-map-init-confirm-btn'),
+                    onPressed: () => Navigator.of(
+                      context,
+                    ).pop(_SpatialInitChoice(preset: _selectedPreset)),
+                    child: Text(l10n.ideMapInitSpatialConfirm),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

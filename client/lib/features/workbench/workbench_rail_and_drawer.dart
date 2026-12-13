@@ -418,8 +418,7 @@ class WorkbenchPlayDrawer extends StatelessWidget {
     final worldline = rawWorldline.isNotEmpty
         ? rawWorldline
         : l10n.stateLabelWorldlineDefault;
-    final currentTime =
-        (graph != null && graph.currentTime.trim().isNotEmpty)
+    final currentTime = (graph != null && graph.currentTime.trim().isNotEmpty)
         ? graph.currentTime.trim()
         : session.currentTime.trim();
     final locationParts = <String>[
@@ -461,11 +460,7 @@ class WorkbenchPlayDrawer extends StatelessWidget {
           ),
           child: Row(
             children: <Widget>[
-              Icon(
-                YggIcons.character,
-                size: 14,
-                color: tokens.inkSecondary,
-              ),
+              Icon(YggIcons.character, size: 14, color: tokens.inkSecondary),
               const SizedBox(width: 7),
               Expanded(
                 child: Column(
@@ -527,11 +522,7 @@ class WorkbenchPlayDrawer extends StatelessWidget {
             children: <Widget>[
               Row(
                 children: <Widget>[
-                  Icon(
-                    YggIcons.whatIf,
-                    size: 13,
-                    color: tokens.inkSecondary,
-                  ),
+                  Icon(YggIcons.whatIf, size: 13, color: tokens.inkSecondary),
                   const SizedBox(width: 6),
                   Expanded(
                     child: Text(
@@ -550,11 +541,7 @@ class WorkbenchPlayDrawer extends StatelessWidget {
                 const SizedBox(height: 5),
                 Row(
                   children: <Widget>[
-                    Icon(
-                      YggIcons.clock,
-                      size: 12.5,
-                      color: tokens.inkTertiary,
-                    ),
+                    Icon(YggIcons.clock, size: 12.5, color: tokens.inkTertiary),
                     const SizedBox(width: 6),
                     Expanded(
                       child: Text(
@@ -612,9 +599,9 @@ class WorkbenchPlayDrawer extends StatelessWidget {
           child: cast.isEmpty
               ? Text(
                   l10n.commonEmpty,
-                  style: Theme.of(ctx).textTheme.labelSmall?.copyWith(
-                    color: tokens.inkTertiary,
-                  ),
+                  style: Theme.of(
+                    ctx,
+                  ).textTheme.labelSmall?.copyWith(color: tokens.inkTertiary),
                 )
               : Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -880,7 +867,8 @@ class _CompactCastTile extends StatelessWidget {
             ),
           ],
         ),
-        if (role.location != null && role.location!.trim().isNotEmpty) ...<Widget>[
+        if (role.location != null &&
+            role.location!.trim().isNotEmpty) ...<Widget>[
           const SizedBox(height: 2),
           Text(
             role.location!.trim(),
@@ -917,9 +905,9 @@ class _CompactKvRow extends StatelessWidget {
               label,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                color: tokens.inkTertiary,
-              ),
+              style: Theme.of(
+                context,
+              ).textTheme.labelSmall?.copyWith(color: tokens.inkTertiary),
             ),
           ),
           const SizedBox(width: 6),
@@ -942,7 +930,7 @@ class _CompactKvRow extends StatelessWidget {
   }
 }
 
-/// 左侧抽屉 — 「世界」面板：5 大可视化入口（单击在活跃窗格打开 + 右侧小图标「向右分屏打开」）。
+/// 左侧抽屉 — 「世界」面板：6 大可视化入口（单击在活跃窗格打开 + 右侧小图标「向右分屏打开」）。
 class WorkbenchWorldDrawer extends StatelessWidget {
   const WorkbenchWorldDrawer({
     super.key,
@@ -963,6 +951,8 @@ class WorkbenchWorldDrawer extends StatelessWidget {
     switch (tab) {
       case IdeVisualTab.worldTree:
         return YggIcons.worldTree;
+      case IdeVisualTab.worldMap:
+        return YggIcons.worldMap;
       case IdeVisualTab.relationGraph:
         return YggIcons.relationGraph;
       case IdeVisualTab.characterProfiles:
@@ -978,6 +968,8 @@ class WorkbenchWorldDrawer extends StatelessWidget {
     switch (tab) {
       case IdeVisualTab.worldTree:
         return l10n.ideVisWorldTree;
+      case IdeVisualTab.worldMap:
+        return l10n.ideVisWorldMap;
       case IdeVisualTab.relationGraph:
         return l10n.ideVisRelationGraph;
       case IdeVisualTab.characterProfiles:

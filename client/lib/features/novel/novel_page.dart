@@ -53,6 +53,40 @@ class NovelHeaderState {
       Object.hash(previewMode, hasActiveChapter, bookTitle, isSaving);
 }
 
+Map<String, Map<String, dynamic>> _extractChapterAnchorExtras(String rawJson) {
+  final out = <String, Map<String, dynamic>>{};
+  try {
+    final decoded = jsonDecode(rawJson);
+    if (decoded is! Map) return out;
+    final manifest = decoded['manifest'];
+    if (manifest is! Map) return out;
+    final chapters = manifest['chapters'];
+    if (chapters is! List) return out;
+    for (final item in chapters) {
+      if (item is! Map) continue;
+      final id = (item['id'] ?? '').toString();
+      if (id.isEmpty) continue;
+      final anchor = item['anchor'];
+      if (anchor is! Map) continue;
+      final extras = <String, dynamic>{};
+      for (final key in const <String>[
+        'location',
+        'scene',
+        'present',
+        'narrative_order',
+      ]) {
+        if (anchor.containsKey(key) && anchor[key] != null) {
+          extras[key] = anchor[key];
+        }
+      }
+      out[id] = extras;
+    }
+  } catch (_) {
+    // 忽略非标准测试占位 JSON
+  }
+  return out;
+}
+
 /// 嵌入桌面工作台时，将写作目录状态与操作同步至左侧「小说目录」常驻面板的控制器。
 class NovelPageController extends ChangeNotifier {
   Object? _owner;
@@ -72,15 +106,38 @@ class NovelPageController extends ChangeNotifier {
   Future<void> Function()? _openPlayAdapt;
   Future<void> Function(NovelChapterMetaModel chapter)? _startPlayFromChapter;
   Future<void> Function()? _reload;
+  Future<bool> Function(String locationId)? _setActiveChapterLocation;
 
   NovelWorkspaceModel? _workspace;
   String? _activeChapterId;
+  Map<String, Map<String, dynamic>> _anchorExtrasByChapterId =
+      const <String, Map<String, dynamic>>{};
   bool _loading = true;
   String? _error;
   VoidCallback? _pendingAction;
 
   NovelWorkspaceModel? get workspace => _workspace;
   String? get activeChapterId => _activeChapterId;
+  NovelChapterMetaModel? get activeChapter =>
+      _workspace?.chapterById(_activeChapterId);
+  bool get hasActiveChapter => activeChapter != null;
+  String? get activeChapterTime {
+    final t = activeChapter?.anchor.anchorTime?.trim();
+    return (t == null || t.isEmpty) ? null : t;
+  }
+
+  String? get activeChapterLocation {
+    final cid = _activeChapterId;
+    if (cid == null) return null;
+    final raw = _anchorExtrasByChapterId[cid]?['location']?.toString().trim();
+    return (raw == null || raw.isEmpty) ? null : raw;
+  }
+
+  Map<String, dynamic> anchorExtrasFor(String chapterId) =>
+      Map<String, dynamic>.from(
+        _anchorExtrasByChapterId[chapterId] ?? const <String, dynamic>{},
+      );
+
   bool get loading => _loading;
   String? get error => _error;
   bool get isAttached => _selectChapter != null;
@@ -97,9 +154,38 @@ class NovelPageController extends ChangeNotifier {
   void reset() {
     _workspace = null;
     _activeChapterId = null;
+    _anchorExtrasByChapterId = const <String, Map<String, dynamic>>{};
     _loading = true;
     _error = null;
     _pendingAction = null;
+    notifyListeners();
+  }
+
+  /// 更新当前活跃章节前言中的 `location` 字段并落盘保存（供地图视图写作联动调用）。
+  Future<bool> setActiveChapterLocation(String locationId) async {
+    final handler = _setActiveChapterLocation;
+    if (handler == null) return false;
+    return handler(locationId);
+  }
+
+  /// 当写作页暂未挂载时，由工作台写回前沿地点后同步控制器缓存。
+  void applyExternalChapterLocationSave({
+    required String rawWorkspaceJson,
+    required String chapterId,
+    required String locationId,
+  }) {
+    final ws = NovelWorkspaceModel.parse(rawWorkspaceJson);
+    final extras = _extractChapterAnchorExtras(rawWorkspaceJson);
+    final merged = Map<String, Map<String, dynamic>>.from(
+      _anchorExtrasByChapterId,
+    )..addAll(extras);
+    final chapterMap = Map<String, dynamic>.from(
+      merged[chapterId] ?? const <String, dynamic>{},
+    );
+    chapterMap['location'] = locationId;
+    merged[chapterId] = chapterMap;
+    _workspace = ws;
+    _anchorExtrasByChapterId = merged;
     notifyListeners();
   }
 
@@ -131,11 +217,16 @@ class NovelPageController extends ChangeNotifier {
   void _updateState({
     required NovelWorkspaceModel? workspace,
     required String? activeChapterId,
+    required Map<String, Map<String, dynamic>> anchorExtrasByChapterId,
     required bool loading,
     required String? error,
   }) {
     _workspace = workspace;
     _activeChapterId = activeChapterId;
+    _anchorExtrasByChapterId = anchorExtrasByChapterId.map(
+      (String k, Map<String, dynamic> v) =>
+          MapEntry(k, Map<String, dynamic>.from(v)),
+    );
     _loading = loading;
     _error = error;
     notifyListeners();
@@ -161,6 +252,7 @@ class NovelPageController extends ChangeNotifier {
     required Future<void> Function(NovelChapterMetaModel chapter)
     startPlayFromChapter,
     required Future<void> Function() reload,
+    required Future<bool> Function(String locationId) setActiveChapterLocation,
   }) {
     _owner = owner;
     _togglePreview = togglePreview;
@@ -178,6 +270,7 @@ class NovelPageController extends ChangeNotifier {
     _openPlayAdapt = openPlayAdapt;
     _startPlayFromChapter = startPlayFromChapter;
     _reload = reload;
+    _setActiveChapterLocation = setActiveChapterLocation;
     final pending = _pendingAction;
     _pendingAction = null;
     if (pending != null) {
@@ -203,6 +296,7 @@ class NovelPageController extends ChangeNotifier {
     _openPlayAdapt = null;
     _startPlayFromChapter = null;
     _reload = null;
+    _setActiveChapterLocation = null;
   }
 }
 
@@ -265,6 +359,8 @@ class _NovelPageState extends State<NovelPage> {
   String? _error;
 
   String? _activeChapterId;
+  final Map<String, Map<String, dynamic>> _anchorExtrasByChapterId =
+      <String, Map<String, dynamic>>{};
   bool _previewMode = false;
   bool _isSaving = false;
   bool _dirty = false;
@@ -382,13 +478,26 @@ class _NovelPageState extends State<NovelPage> {
       openPlayAdapt: _openPlayAdaptDialog,
       startPlayFromChapter: _startPlayFromChapter,
       reload: _loadAll,
+      setActiveChapterLocation: _setActiveChapterLocation,
     );
+  }
+
+  NovelWorkspaceModel _parseWorkspaceAndExtras(String rawJson) {
+    final parsed = NovelWorkspaceModel.parse(rawJson);
+    final extras = _extractChapterAnchorExtras(rawJson);
+    if (extras.isNotEmpty) {
+      _anchorExtrasByChapterId
+        ..clear()
+        ..addAll(extras);
+    }
+    return parsed;
   }
 
   void _syncControllerState() {
     widget.controller?._updateState(
       workspace: _workspace,
       activeChapterId: _activeChapterId,
+      anchorExtrasByChapterId: _anchorExtrasByChapterId,
       loading: _loading,
       error: _error,
     );
@@ -441,7 +550,7 @@ class _NovelPageState extends State<NovelPage> {
         appDataDir: widget.appDataDir,
         worldId: widget.worldId,
       );
-      final ws = NovelWorkspaceModel.parse(wsRaw);
+      final ws = _parseWorkspaceAndExtras(wsRaw);
       String? restoredChapterId;
       String? restoredContent;
       if (preferredChapterId != null &&
@@ -560,7 +669,7 @@ class _NovelPageState extends State<NovelPage> {
             content: bodySnap,
           );
           if (!mounted) return true;
-          final parsed = NovelWorkspaceModel.parse(raw);
+          final parsed = _parseWorkspaceAndExtras(raw);
           final textChangedDuringSave =
               epoch == _chapterEpoch &&
               cid == _activeChapterId &&
@@ -703,7 +812,7 @@ class _NovelPageState extends State<NovelPage> {
         anchorJson: '{}',
         initialContent: '',
       );
-      final ws = NovelWorkspaceModel.parse(raw);
+      final ws = _parseWorkspaceAndExtras(raw);
       if (!mounted) return;
       setState(() => _workspace = ws);
       _syncEditorsFromWorkspace(ws);
@@ -734,7 +843,7 @@ class _NovelPageState extends State<NovelPage> {
         chapterId: chapter.id,
         title: nextTitle,
       );
-      final ws = NovelWorkspaceModel.parse(raw);
+      final ws = _parseWorkspaceAndExtras(raw);
       if (!mounted) return;
       setState(() => _workspace = ws);
       if (chapter.id == _activeChapterId) {
@@ -766,7 +875,7 @@ class _NovelPageState extends State<NovelPage> {
         orderedChapterIds: ids,
       );
       if (!mounted) return;
-      setState(() => _workspace = NovelWorkspaceModel.parse(raw));
+      setState(() => _workspace = _parseWorkspaceAndExtras(raw));
       _syncControllerState();
     } catch (err) {
       _showSnack(err.toString());
@@ -785,7 +894,7 @@ class _NovelPageState extends State<NovelPage> {
         status: status,
       );
       if (!mounted) return;
-      setState(() => _workspace = NovelWorkspaceModel.parse(raw));
+      setState(() => _workspace = _parseWorkspaceAndExtras(raw));
       _syncControllerState();
     } catch (err) {
       _showSnack(err.toString());
@@ -838,7 +947,7 @@ class _NovelPageState extends State<NovelPage> {
         worldId: widget.worldId,
         chapterId: chapter.id,
       );
-      final ws = NovelWorkspaceModel.parse(raw);
+      final ws = _parseWorkspaceAndExtras(raw);
       if (!mounted) return;
       setState(() => _workspace = ws);
       _syncEditorsFromWorkspace(ws);
@@ -887,7 +996,7 @@ class _NovelPageState extends State<NovelPage> {
               historyChoicesJson: jsonEncode(choicesMap),
             );
       if (!mounted) return;
-      setState(() => _workspace = NovelWorkspaceModel.parse(raw));
+      setState(() => _workspace = _parseWorkspaceAndExtras(raw));
       _syncControllerState();
     } catch (err) {
       _showSnack(err.toString());
@@ -940,7 +1049,7 @@ class _NovelPageState extends State<NovelPage> {
         worldId: widget.worldId,
         branchId: branch.id,
       );
-      final ws = NovelWorkspaceModel.parse(raw);
+      final ws = _parseWorkspaceAndExtras(raw);
       if (!mounted) return;
       setState(() => _workspace = ws);
       _syncEditorsFromWorkspace(ws);
@@ -971,7 +1080,7 @@ class _NovelPageState extends State<NovelPage> {
         defaultStyle: res.defaultStyle,
       );
       if (!mounted) return;
-      setState(() => _workspace = NovelWorkspaceModel.parse(raw));
+      setState(() => _workspace = _parseWorkspaceAndExtras(raw));
       _emitHeaderState();
     } catch (err) {
       _showSnack(err.toString());
@@ -1000,19 +1109,58 @@ class _NovelPageState extends State<NovelPage> {
           );
     if (updated == null) return;
     await _flushSave();
+    final mergedAnchor = <String, dynamic>{
+      ...updated.toJson(),
+      ...?_anchorExtrasByChapterId[chapter.id],
+    };
     try {
       final raw = await widget.gateway.novelSaveChapter(
         appDataDir: widget.appDataDir,
         worldId: widget.worldId,
         chapterId: chapter.id,
-        anchorJson: jsonEncode(updated.toJson()),
+        anchorJson: jsonEncode(mergedAnchor),
       );
       if (!mounted) return;
-      setState(() => _workspace = NovelWorkspaceModel.parse(raw));
+      setState(() => _workspace = _parseWorkspaceAndExtras(raw));
       _syncControllerState();
       _showSnack(l10n.novelAnchorSavedToast);
     } catch (err) {
       _showSnack(err.toString());
+    }
+  }
+
+  Future<bool> _setActiveChapterLocation(String locationId) async {
+    final chapter = _activeChapter;
+    if (chapter == null) return false;
+    final trimmed = locationId.trim();
+    if (trimmed.isEmpty) return false;
+    await _flushSave();
+    if (!mounted) return false;
+    final mergedAnchor = <String, dynamic>{
+      ...chapter.anchor.toJson(),
+      ...?_anchorExtrasByChapterId[chapter.id],
+      'location': trimmed,
+    };
+    try {
+      final raw = await widget.gateway.novelSaveChapter(
+        appDataDir: widget.appDataDir,
+        worldId: widget.worldId,
+        chapterId: chapter.id,
+        anchorJson: jsonEncode(mergedAnchor),
+      );
+      if (!mounted) return false;
+      final ws = _parseWorkspaceAndExtras(raw);
+      final chapterExtras = Map<String, dynamic>.from(
+        _anchorExtrasByChapterId[chapter.id] ?? const <String, dynamic>{},
+      );
+      chapterExtras['location'] = trimmed;
+      _anchorExtrasByChapterId[chapter.id] = chapterExtras;
+      setState(() => _workspace = ws);
+      _emitHeaderState();
+      return true;
+    } catch (err) {
+      if (mounted) _showSnack(err.toString());
+      return false;
     }
   }
 
@@ -1067,33 +1215,35 @@ class _NovelPageState extends State<NovelPage> {
 
       final buf = StringBuffer();
       final completer = Completer<void>();
-      _streamSub = widget.gateway.llmStreamChat(req).listen(
-        (LlmStreamEvent ev) {
-          if (!mounted ||
-              chapEpoch != _chapterEpoch ||
-              stEpoch != _streamEpoch) {
-            if (!completer.isCompleted) completer.complete();
-            return;
-          }
-          if (ev.kind == LlmStreamEventKind.delta) {
-            buf.write(ev.delta);
-            setState(() => _streamingDraft = buf.toString());
-          } else if (ev.kind == LlmStreamEventKind.error) {
-            if (!completer.isCompleted) {
-              completer.completeError(ev.error ?? 'LLM Error');
-            }
-          } else if (ev.kind == LlmStreamEventKind.done ||
-              ev.kind == LlmStreamEventKind.cancelled) {
-            if (!completer.isCompleted) completer.complete();
-          }
-        },
-        onError: (Object err) {
-          if (!completer.isCompleted) completer.completeError(err);
-        },
-        onDone: () {
-          if (!completer.isCompleted) completer.complete();
-        },
-      );
+      _streamSub = widget.gateway
+          .llmStreamChat(req)
+          .listen(
+            (LlmStreamEvent ev) {
+              if (!mounted ||
+                  chapEpoch != _chapterEpoch ||
+                  stEpoch != _streamEpoch) {
+                if (!completer.isCompleted) completer.complete();
+                return;
+              }
+              if (ev.kind == LlmStreamEventKind.delta) {
+                buf.write(ev.delta);
+                setState(() => _streamingDraft = buf.toString());
+              } else if (ev.kind == LlmStreamEventKind.error) {
+                if (!completer.isCompleted) {
+                  completer.completeError(ev.error ?? 'LLM Error');
+                }
+              } else if (ev.kind == LlmStreamEventKind.done ||
+                  ev.kind == LlmStreamEventKind.cancelled) {
+                if (!completer.isCompleted) completer.complete();
+              }
+            },
+            onError: (Object err) {
+              if (!completer.isCompleted) completer.completeError(err);
+            },
+            onDone: () {
+              if (!completer.isCompleted) completer.complete();
+            },
+          );
 
       await completer.future;
       if (!mounted || stEpoch != _streamEpoch) return;
@@ -1238,7 +1388,8 @@ class _NovelPageState extends State<NovelPage> {
       setState(() => _workspace = updatedWs);
       _syncEditorsFromWorkspace(updatedWs);
       _emitHeaderState();
-      final title = updatedWs.chapterById(updatedWs.activeChapterId)?.title ?? '';
+      final title =
+          updatedWs.chapterById(updatedWs.activeChapterId)?.title ?? '';
       _showSnack(l10n.novelAdaptCreatedToast(title));
     }
   }
@@ -1374,10 +1525,7 @@ class _NovelPageState extends State<NovelPage> {
     final messenger = ScaffoldMessenger.of(context);
     messenger.hideCurrentSnackBar();
     messenger.showSnackBar(
-      SnackBar(
-        content: Text(message),
-        duration: const Duration(seconds: 2),
-      ),
+      SnackBar(content: Text(message), duration: const Duration(seconds: 2)),
     );
   }
 
@@ -1666,11 +1814,7 @@ class _NovelPageState extends State<NovelPage> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
-              Icon(
-                YggIcons.novel,
-                size: 38,
-                color: tokens.inkSecondary,
-              ),
+              Icon(YggIcons.novel, size: 38, color: tokens.inkSecondary),
               const SizedBox(height: YggSpacing.md),
               Text(
                 l10n.novelEmptyTitle,
@@ -2123,11 +2267,7 @@ class _NovelPageState extends State<NovelPage> {
               children: <Widget>[
                 Row(
                   children: <Widget>[
-                    Icon(
-                      YggIcons.sparkles,
-                      size: 16,
-                      color: tokens.inkPrimary,
-                    ),
+                    Icon(YggIcons.sparkles, size: 16, color: tokens.inkPrimary),
                     const SizedBox(width: 6),
                     Expanded(
                       child: Text(
@@ -2189,6 +2329,7 @@ class _NovelPageState extends State<NovelPage> {
       ],
     );
   }
+
   Widget _buildDesktopActionToolbar(
     BuildContext context,
     AppLocalizations l10n,
@@ -2734,9 +2875,9 @@ class _BranchEditorDialogState extends State<_BranchEditorDialog> {
     );
     _worldlineId = widget.existing?.baseWorldlineId ?? widget.graph?.worldline;
     _excludedEvents = <String>{
-      for (final e in (widget.existing?.historyChoices ??
-              const <String, String>{})
-          .entries)
+      for (final e
+          in (widget.existing?.historyChoices ?? const <String, String>{})
+              .entries)
         if (e.value == NovelWhatIfBranchModel.excludedEventValue) e.key,
     };
   }

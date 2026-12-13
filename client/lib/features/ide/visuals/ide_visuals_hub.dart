@@ -10,17 +10,19 @@ import 'ide_character_profiles.dart';
 import 'ide_context_preview.dart';
 import 'ide_relation_graph.dart';
 import 'ide_what_if_panel.dart';
+import 'ide_world_map_view.dart';
 import 'ide_world_tree_canvas.dart';
 
 enum IdeVisualTab {
   worldTree,
+  worldMap,
   relationGraph,
   characterProfiles,
   whatIf,
   contextPreview,
 }
 
-/// 桌面 5 大可视化画布聚合工作台。
+/// 桌面 6 大可视化画布聚合工作台。
 class IdeVisualsHub extends StatelessWidget {
   const IdeVisualsHub({
     super.key,
@@ -33,6 +35,15 @@ class IdeVisualsHub extends StatelessWidget {
     required this.gateway,
     required this.filesProvider,
     required this.onOpenSource,
+    this.onSaveSpatialFiles,
+    this.activeNovelLocationId,
+    this.activeNovelTime,
+    this.hasActiveNovelChapter = false,
+    this.onSetNovelChapterLocation,
+    this.activePlayLocationId,
+    this.activePlayPresentIds = const <String>[],
+    this.visitedLocations,
+    this.onPlayTravelTo,
     this.initialWhatIfExcludedEvents = const <String>[],
     this.initialContextInputText = '',
     this.initialFocusedRelationNodeId,
@@ -50,6 +61,16 @@ class IdeVisualsHub extends StatelessWidget {
   final YggEngineGateway gateway;
   final Map<String, String> Function() filesProvider;
   final void Function(String file, int line) onOpenSource;
+  final Future<void> Function(Map<String, String> updatedFiles)?
+  onSaveSpatialFiles;
+  final String? activeNovelLocationId;
+  final String? activeNovelTime;
+  final bool hasActiveNovelChapter;
+  final Future<bool> Function(String locationId)? onSetNovelChapterLocation;
+  final String? activePlayLocationId;
+  final List<String> activePlayPresentIds;
+  final Set<String>? visitedLocations;
+  final void Function(String locationId, String commandText)? onPlayTravelTo;
   final List<String> initialWhatIfExcludedEvents;
   final String initialContextInputText;
   final String? initialFocusedRelationNodeId;
@@ -68,7 +89,7 @@ class IdeVisualsHub extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          // 5 大视图子导航条（在右侧分屏时显示，在中心单视图标签页时隐藏避免叠横条）
+          // 6 大视图子导航条（在右侧分屏时显示，在中心单视图标签页时隐藏避免叠横条）
           if (showTabBar)
             Container(
               height: 36,
@@ -90,6 +111,14 @@ class IdeVisualsHub extends StatelessWidget {
                             icon: YggIcons.worldTree,
                             label: l10n.ideVisWorldTree,
                             onTap: () => onTabChanged(IdeVisualTab.worldTree),
+                          ),
+                          const SizedBox(width: 4),
+                          _VisualTabBtn(
+                            btnKey: const Key('ide-vis-tab-world-map'),
+                            selected: activeTab == IdeVisualTab.worldMap,
+                            icon: YggIcons.worldMap,
+                            label: l10n.ideVisWorldMap,
+                            onTap: () => onTabChanged(IdeVisualTab.worldMap),
                           ),
                           const SizedBox(width: 4),
                           _VisualTabBtn(
@@ -192,6 +221,22 @@ class IdeVisualsHub extends StatelessWidget {
         return IdeWorldTreeCanvas(
           worldTree: data.worldTree,
           onOpenSource: onOpenSource,
+        );
+      case IdeVisualTab.worldMap:
+        return IdeWorldMapView(
+          worldMap: data.worldMap,
+          gateway: gateway,
+          filesProvider: filesProvider,
+          onOpenSource: onOpenSource,
+          onSaveSpatialFiles: onSaveSpatialFiles,
+          activeNovelLocationId: activeNovelLocationId,
+          activeNovelTime: activeNovelTime,
+          hasActiveNovelChapter: hasActiveNovelChapter,
+          onSetNovelChapterLocation: onSetNovelChapterLocation,
+          activePlayLocationId: activePlayLocationId,
+          activePlayPresentIds: activePlayPresentIds,
+          visitedLocations: visitedLocations,
+          onPlayTravelTo: onPlayTravelTo,
         );
       case IdeVisualTab.relationGraph:
         return IdeRelationGraphView(

@@ -2,7 +2,7 @@ import 'package:flutter/widgets.dart';
 
 import '../ide/visuals/ide_visuals_hub.dart';
 
-/// 全平权工作台标签页类型：小说、游玩、五大世界观可视化与受管文件彻底平权，可置入任意窗格。
+/// 全平权工作台标签页类型：小说、游玩、六大世界观可视化与受管文件彻底平权，可置入任意窗格。
 enum WorkbenchTabKind { novel, play, visual, file }
 
 /// 拖拽标签落入目标窗格时的 5 向落区判定（中部合入，四周 25% 边缘触发拆分）。
@@ -127,10 +127,7 @@ class PaneSplit extends WorkbenchPaneNode {
 /// 拖拽跨窗格载荷。
 @immutable
 class WorkbenchTabDragData {
-  const WorkbenchTabDragData({
-    required this.sourcePaneId,
-    required this.tab,
-  });
+  const WorkbenchTabDragData({required this.sourcePaneId, required this.tab});
 
   final String sourcePaneId;
   final WorkbenchTab tab;
@@ -147,9 +144,12 @@ WorkbenchDropZone computeWorkbenchDropZone(Offset localPosition, Size size) {
   final dRight = 1.0 - rx;
   final dTop = ry;
   final dBottom = 1.0 - ry;
-  final minEdge = <double>[dLeft, dRight, dTop, dBottom].reduce(
-    (a, b) => a < b ? a : b,
-  );
+  final minEdge = <double>[
+    dLeft,
+    dRight,
+    dTop,
+    dBottom,
+  ].reduce((a, b) => a < b ? a : b);
   if (minEdge > edge) return WorkbenchDropZone.center;
   if (minEdge == dLeft) return WorkbenchDropZone.left;
   if (minEdge == dRight) return WorkbenchDropZone.right;
@@ -170,7 +170,8 @@ class WorkbenchLayoutState {
     List<WorkbenchTab> tabs = const <WorkbenchTab>[],
     String? activeTabId,
   }) {
-    final resolvedActive = activeTabId ?? (tabs.isNotEmpty ? tabs.first.id : null);
+    final resolvedActive =
+        activeTabId ?? (tabs.isNotEmpty ? tabs.first.id : null);
     return WorkbenchLayoutState(
       root: PaneLeaf(
         paneId: 'pane-1',
@@ -197,14 +198,14 @@ class WorkbenchLayoutState {
           visit(second);
       }
     }
+
     visit(root);
     return out;
   }
 
   int get paneCount => leaves.length;
 
-  PaneLeaf get activePane =>
-      findLeaf(activePaneId) ?? leaves.first;
+  PaneLeaf get activePane => findLeaf(activePaneId) ?? leaves.first;
 
   WorkbenchTab? get activeTab => activePane.activeTab;
 
@@ -261,10 +262,7 @@ class WorkbenchLayoutState {
   /// 在指定窗格（默认活跃窗格）打开或聚焦某标签；
   /// 若为单实例视图（小说/游玩）且已在其他窗格打开，且目标窗格非空时直接聚焦原窗格，
   /// 若目标窗格为空则迁移至该空窗格，避免冲突又顺手满足“先拆窗再点小说/游玩”。
-  WorkbenchLayoutState openTab(
-    WorkbenchTab tab, {
-    String? targetPaneId,
-  }) {
+  WorkbenchLayoutState openTab(WorkbenchTab tab, {String? targetPaneId}) {
     final paneId = targetPaneId ?? activePaneId;
     final targetLeaf = findLeaf(paneId) ?? leaves.first;
 
@@ -543,8 +541,8 @@ class WorkbenchLayoutState {
       }
       final axis =
           (zone == WorkbenchDropZone.left || zone == WorkbenchDropZone.right)
-              ? Axis.horizontal
-              : Axis.vertical;
+          ? Axis.horizontal
+          : Axis.vertical;
       final insertBefore =
           zone == WorkbenchDropZone.left || zone == WorkbenchDropZone.top;
       final afterRemove = closeTab(fromPaneId, tabId);
@@ -562,7 +560,10 @@ class WorkbenchLayoutState {
         final exists = leaf.tabs.any((t) => t.id == tab.id);
         final nextTabs = exists
             ? leaf.tabs
-            : List<WorkbenchTab>.unmodifiable(<WorkbenchTab>[...leaf.tabs, tab]);
+            : List<WorkbenchTab>.unmodifiable(<WorkbenchTab>[
+                ...leaf.tabs,
+                tab,
+              ]);
         return leaf.copyWith(tabs: nextTabs, activeTabId: tab.id);
       });
       final intermediate = WorkbenchLayoutState(
@@ -576,8 +577,8 @@ class WorkbenchLayoutState {
     // 跨窗格边缘拆分
     final axis =
         (zone == WorkbenchDropZone.left || zone == WorkbenchDropZone.right)
-            ? Axis.horizontal
-            : Axis.vertical;
+        ? Axis.horizontal
+        : Axis.vertical;
     final insertBefore =
         zone == WorkbenchDropZone.left || zone == WorkbenchDropZone.top;
 

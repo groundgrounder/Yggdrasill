@@ -68,7 +68,7 @@ class _IdeFileBufferState {
 /// Yggdrasill 桌面主工作台（`YG-UI-01` 架构）：
 /// - 42px 一体式无黑条顶栏（项目切换 + 居中 ⌘P 命令面板 + 左栏/底栏/主题/设置，零重复按钮）
 /// - 56px 左侧语义主导航轨（`小说` / `游玩` / `世界` / `文件` / `工具`，统一线性图标 + 2 字短标签）
-/// - 自由递归多窗格标签组（小说 / 游玩 / 5 大世界观可视化 / 文件全平权，支持任意水平/垂直拆分、拖拽移动与右键菜单）
+/// - 自由递归多窗格标签组（小说 / 游玩 / 6 大世界观可视化 / 文件全平权，支持任意水平/垂直拆分、拖拽移动与右键菜单）
 /// - 24px 极静底部状态栏（诊断遥测、未保存数、当前窗格上下文与终端状态归一处）
 /// - macOS 原生 `PlatformMenuBar` + 跨平台标准快捷键
 class IdeShellPage extends StatefulWidget {
@@ -230,6 +230,8 @@ class _IdeShellPageState extends State<IdeShellPage> {
     _visuals = widget.initialVisuals;
     _embeddedWorldId = widget.initialSandboxWorldId;
     _layout = widget.initialLayout ?? WorkbenchLayoutState.initial();
+    _novelController.addListener(_onEmbeddedControllerChanged);
+    _playController.addListener(_onEmbeddedControllerChanged);
 
     if (_availableWorlds.isEmpty) {
       _loadAvailableWorldsQuietly();
@@ -332,7 +334,8 @@ class _IdeShellPageState extends State<IdeShellPage> {
       _loadWorldVisuals();
     }
     if (openTabs.any(
-      (t) => t.kind == WorkbenchTabKind.play || t.kind == WorkbenchTabKind.novel,
+      (t) =>
+          t.kind == WorkbenchTabKind.play || t.kind == WorkbenchTabKind.novel,
     )) {
       _ensureEmbeddedWorldSession(reload: false);
     }
@@ -341,10 +344,18 @@ class _IdeShellPageState extends State<IdeShellPage> {
     }
   }
 
+  void _onEmbeddedControllerChanged() {
+    if (mounted) {
+      setState(() {});
+    }
+  }
+
   @override
   void dispose() {
     _inspectDebounce?.cancel();
     _pollTimer?.cancel();
+    _novelController.removeListener(_onEmbeddedControllerChanged);
+    _playController.removeListener(_onEmbeddedControllerChanged);
     for (final buf in _fileBuffers.values) {
       buf.dispose();
     }
@@ -510,6 +521,127 @@ class _IdeShellPageState extends State<IdeShellPage> {
         : pickedUri.toString();
     if (dirPath.trim().isEmpty) return;
     await _switchProject(localRootPath: dirPath.trim());
+  }
+
+  Future<void> _handleSaveSpatialFiles(Map<String, String> updatedFiles) async {
+    if (updatedFiles.isEmpty) return;
+    final snap = _snapshot;
+    final epoch = _workspaceEpoch;
+    if (snap != null) {
+      final batchRaw = await widget.gateway.workspaceApplyBatch(
+        rootPath: snap.rootPath,
+        writesJson: jsonEncode(updatedFiles),
+        deletesJson: '[]',
+      );
+      if (!mounted || epoch != _workspaceEpoch) return;
+      try {
+        final decoded = jsonDecode(batchRaw);
+        if (decoded is Map && decoded['fingerprints'] is Map) {
+          final nextFp = Map<String, String>.from(
+            (decoded['fingerprints'] as Map).map(
+              (dynamic k, dynamic v) => MapEntry(k.toString(), v.toString()),
+            ),
+          );
+          if (nextFp.isNotEmpty) {
+            _fingerprints = nextFp;
+          }
+        }
+      } catch (_) {
+        // 兼容轻量测试替身
+      }
+    }
+    if (!mounted || epoch != _workspaceEpoch) return;
+    final hadNewPaths = updatedFiles.keys.any(
+      (String p) => !_allFiles.containsKey(p),
+    );
+    setState(() {
+      for (final entry in updatedFiles.entries) {
+        _allFiles[entry.key] = entry.value;
+        final buf = _fileBuffers[entry.key];
+        if (buf != null) {
+          buf.diskContent = entry.value;
+          buf.controller.text = entry.value;
+          buf.externalChanged = false;
+          buf.externalDiskPreview = null;
+        }
+      }
+    });
+    if (hadNewPaths && snap != null) {
+      try {
+        final String raw;
+        if (!_isLocalProject &&
+            _activeSandboxWorldId != null &&
+            _activeSandboxWorldId!.isNotEmpty) {
+          raw = await widget.gateway.workspaceOpenSandboxWorld(
+            appDataDir: widget.appDataDir,
+            worldId: _activeSandboxWorldId!,
+          );
+        } else {
+          raw = await widget.gateway.workspaceOpenLocal(
+            appDataDir: widget.appDataDir,
+            rootPath: snap.rootPath,
+          );
+        }
+        final next = IdeWorkspaceSnapshot.parse(raw);
+        if (mounted && epoch == _workspaceEpoch && next.files.isNotEmpty) {
+          setState(() {
+            _applyLoadedSnapshot(next);
+            for (final entry in updatedFiles.entries) {
+              final buf = _fileBuffers[entry.key];
+              if (buf != null) {
+                buf.diskContent = next.files[entry.key] ?? entry.value;
+                buf.controller.text = buf.diskContent;
+                buf.externalChanged = false;
+                buf.externalDiskPreview = null;
+              }
+            }
+          });
+        }
+      } catch (_) {
+        // 忽略测试替身未实现快照重载
+      }
+    }
+    await _loadWorldVisuals();
+    await _runInspect();
+  }
+
+  Future<bool> _handleSetNovelChapterLocation(String locationId) async {
+    if (_novelController.isAttached) {
+      return _novelController.setActiveChapterLocation(locationId);
+    }
+    final chapter = _novelController.activeChapter;
+    final wid = _embeddedWorldId;
+    if (chapter == null || wid == null || wid.isEmpty) return false;
+    final trimmed = locationId.trim();
+    if (trimmed.isEmpty) return false;
+    final mergedAnchor = <String, dynamic>{
+      ...chapter.anchor.toJson(),
+      ..._novelController.anchorExtrasFor(chapter.id),
+      'location': trimmed,
+    };
+    try {
+      final raw = await widget.gateway.novelSaveChapter(
+        appDataDir: widget.appDataDir,
+        worldId: wid,
+        chapterId: chapter.id,
+        anchorJson: jsonEncode(mergedAnchor),
+      );
+      if (!mounted) return false;
+      _novelController.applyExternalChapterLocationSave(
+        rawWorkspaceJson: raw,
+        chapterId: chapter.id,
+        locationId: trimmed,
+      );
+      return true;
+    } catch (err) {
+      if (mounted) _showSnack(err.toString());
+      return false;
+    }
+  }
+
+  void _handlePlayTravelFromMap(String locationId, String commandText) {
+    _openPlayTab();
+    _playController.prefillInput(commandText, focus: true);
   }
 
   Future<void> _loadWorldVisuals() async {
@@ -707,8 +839,7 @@ class _IdeShellPageState extends State<IdeShellPage> {
       buf.viewMode = IdeEditorViewMode.yaml;
     } else if (preferredViewMode != null) {
       final isMarkdown = path.toLowerCase().endsWith('.md');
-      buf.viewMode =
-          isMarkdown && preferredViewMode == IdeEditorViewMode.form
+      buf.viewMode = isMarkdown && preferredViewMode == IdeEditorViewMode.form
           ? IdeEditorViewMode.yaml
           : preferredViewMode;
     }
@@ -778,7 +909,9 @@ class _IdeShellPageState extends State<IdeShellPage> {
 
   _IdeFileBufferState? get _activeFileBuffer {
     final tab = _layout.activeTab;
-    if (tab == null || tab.kind != WorkbenchTabKind.file || tab.filePath == null) {
+    if (tab == null ||
+        tab.kind != WorkbenchTabKind.file ||
+        tab.filePath == null) {
       return null;
     }
     return _fileBuffers[tab.filePath!];
@@ -1027,12 +1160,16 @@ class _IdeShellPageState extends State<IdeShellPage> {
         optionsJson: '{}',
       );
       final parsed = IdeEntityFormModel.parse(raw);
-      if (!mounted || epoch != _workspaceEpoch || _fileBuffers[buf.path] != buf) {
+      if (!mounted ||
+          epoch != _workspaceEpoch ||
+          _fileBuffers[buf.path] != buf) {
         return;
       }
       setState(() => buf.formModel = parsed);
     } catch (err) {
-      if (!mounted || epoch != _workspaceEpoch || _fileBuffers[buf.path] != buf) {
+      if (!mounted ||
+          epoch != _workspaceEpoch ||
+          _fileBuffers[buf.path] != buf) {
         return;
       }
       setState(() {
@@ -1093,7 +1230,9 @@ class _IdeShellPageState extends State<IdeShellPage> {
       );
       final map = jsonDecode(raw) as Map<String, dynamic>;
       final fp = (map['fingerprint'] ?? '').toString();
-      if (!mounted || epoch != _workspaceEpoch || _fileBuffers[buf.path] != buf) {
+      if (!mounted ||
+          epoch != _workspaceEpoch ||
+          _fileBuffers[buf.path] != buf) {
         return false;
       }
       setState(() {
@@ -1126,7 +1265,9 @@ class _IdeShellPageState extends State<IdeShellPage> {
         filesJson: jsonEncode(singleMap),
         optionsJson: jsonEncode(<String, Object?>{'dryRun': true}),
       );
-      if (!mounted || epoch != _workspaceEpoch || _fileBuffers[buf.path] != buf) {
+      if (!mounted ||
+          epoch != _workspaceEpoch ||
+          _fileBuffers[buf.path] != buf) {
         return;
       }
       final map = jsonDecode(raw) as Map<String, dynamic>;
@@ -1766,6 +1907,13 @@ class _IdeShellPageState extends State<IdeShellPage> {
         onExecute: () => _openVisualTab(IdeVisualTab.worldTree),
       ),
       IdePaletteCommand(
+        id: 'vis_world_map',
+        title: l10n.ideCmdOpenWorldMap,
+        subtitle: l10n.ideVisWorldMap,
+        icon: YggIcons.worldMap,
+        onExecute: () => _openVisualTab(IdeVisualTab.worldMap),
+      ),
+      IdePaletteCommand(
         id: 'vis_relation_graph',
         title: l10n.ideCmdOpenRelationGraph,
         subtitle: l10n.ideVisRelationGraph,
@@ -1835,8 +1983,9 @@ class _IdeShellPageState extends State<IdeShellPage> {
         .where((t) => t.kind == WorkbenchTabKind.file && t.filePath != null)
         .map((t) => t.filePath!)
         .toList();
-    final duplicateCount =
-        openFilePaths.where((p) => p.split('/').last == baseName).length;
+    final duplicateCount = openFilePaths
+        .where((p) => p.split('/').last == baseName)
+        .length;
     if (duplicateCount <= 1 || parts.length < 2) {
       return baseName;
     }
@@ -1848,6 +1997,8 @@ class _IdeShellPageState extends State<IdeShellPage> {
     switch (tab) {
       case IdeVisualTab.worldTree:
         return l10n.ideVisWorldTree;
+      case IdeVisualTab.worldMap:
+        return l10n.ideVisWorldMap;
       case IdeVisualTab.relationGraph:
         return l10n.ideVisRelationGraph;
       case IdeVisualTab.characterProfiles:
@@ -1863,6 +2014,8 @@ class _IdeShellPageState extends State<IdeShellPage> {
     switch (tab) {
       case IdeVisualTab.worldTree:
         return YggIcons.worldTree;
+      case IdeVisualTab.worldMap:
+        return YggIcons.worldMap;
       case IdeVisualTab.relationGraph:
         return YggIcons.relationGraph;
       case IdeVisualTab.characterProfiles:
@@ -1929,7 +2082,9 @@ class _IdeShellPageState extends State<IdeShellPage> {
 
   void _showSnack(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
   }
 
   // --- 快捷键与 macOS 原生菜单栏 ---
@@ -2092,7 +2247,9 @@ class _IdeShellPageState extends State<IdeShellPage> {
               LogicalKeyboardKey.keyS,
               meta: true,
             ),
-            onSelected: activeFile != null ? () => _saveBuffer(activeFile) : null,
+            onSelected: activeFile != null
+                ? () => _saveBuffer(activeFile)
+                : null,
           ),
           PlatformMenuItem(
             label: l10n.menuFileCloseTab,
@@ -2173,8 +2330,7 @@ class _IdeShellPageState extends State<IdeShellPage> {
               LogicalKeyboardKey.keyI,
               meta: true,
             ),
-            onSelected: () =>
-                setState(() => _agentExpanded = !_agentExpanded),
+            onSelected: () => setState(() => _agentExpanded = !_agentExpanded),
           ),
           PlatformMenuItem(
             label: l10n.menuViewToggleTheme,
@@ -2477,11 +2633,7 @@ class _IdeShellPageState extends State<IdeShellPage> {
                 height: 36,
                 child: Row(
                   children: <Widget>[
-                    Icon(
-                      YggIcons.work,
-                      size: 14,
-                      color: tokens.inkSecondary,
-                    ),
+                    Icon(YggIcons.work, size: 14, color: tokens.inkSecondary),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
@@ -2536,11 +2688,7 @@ class _IdeShellPageState extends State<IdeShellPage> {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
-            Icon(
-              YggIcons.work,
-              size: 14,
-              color: tokens.inkSecondary,
-            ),
+            Icon(YggIcons.work, size: 14, color: tokens.inkSecondary),
             const SizedBox(width: 6),
             ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 160),
@@ -2661,10 +2809,13 @@ class _IdeShellPageState extends State<IdeShellPage> {
       builder: (BuildContext ctx, BoxConstraints constraints) {
         final totalWidth = constraints.maxWidth;
         final safeSidebarWidth = _sidebarExpanded
-            ? _sidebarWidth.clamp(180.0, (totalWidth * 0.30).clamp(180.0, 380.0))
+            ? _sidebarWidth.clamp(
+                180.0,
+                (totalWidth * 0.30).clamp(180.0, 380.0),
+              )
             : 0.0;
-        final maxAgentBudget =
-            (totalWidth - 56.0 - safeSidebarWidth - 240.0).clamp(240.0, 520.0);
+        final maxAgentBudget = (totalWidth - 56.0 - safeSidebarWidth - 240.0)
+            .clamp(240.0, 520.0);
         final safeAgentWidth = _agentWidth.clamp(240.0, maxAgentBudget);
 
         return Row(
@@ -2709,7 +2860,8 @@ class _IdeShellPageState extends State<IdeShellPage> {
                                   t.filePath == null) {
                                 return false;
                               }
-                              return _fileBuffers[t.filePath!]?.isDirty ?? false;
+                              return _fileBuffers[t.filePath!]?.isDirty ??
+                                  false;
                             },
                             contentBuilder: _buildPaneTabContent,
                             onFocusPane: (String paneId) => setState(() {
@@ -2863,10 +3015,7 @@ class _IdeShellPageState extends State<IdeShellPage> {
     );
   }
 
-  Widget _buildSidebarDrawer(
-    BuildContext context,
-    IdeVisualTab? activeVisual,
-  ) {
+  Widget _buildSidebarDrawer(BuildContext context, IdeVisualTab? activeVisual) {
     switch (_sidebarSection) {
       case WorkbenchSidebarSection.novel:
         return WorkbenchNovelDrawer(
@@ -2984,6 +3133,15 @@ class _IdeShellPageState extends State<IdeShellPage> {
               );
             }
           },
+          onSaveSpatialFiles: _handleSaveSpatialFiles,
+          activeNovelLocationId: _novelController.activeChapterLocation,
+          activeNovelTime: _novelController.activeChapterTime,
+          hasActiveNovelChapter: _novelController.hasActiveChapter,
+          onSetNovelChapterLocation: _handleSetNovelChapterLocation,
+          activePlayLocationId: _playController.activeLocationId,
+          activePlayPresentIds: _playController.presentCharacterIds,
+          visitedLocations: null,
+          onPlayTravelTo: _handlePlayTravelFromMap,
           initialWhatIfExcludedEvents: widget.initialWhatIfExcludedEvents,
           initialContextInputText: widget.initialContextInputText,
           initialFocusedRelationNodeId: widget.initialFocusedRelationNodeId,
@@ -3331,7 +3489,9 @@ class _IdeShellPageState extends State<IdeShellPage> {
                 YggChromeIconButton(
                   key: const Key('ide-save-file-button'),
                   icon: YggIcons.save,
-                  tooltip: buf.isDirty ? l10n.ideActionSave : l10n.ideActionSaved,
+                  tooltip: buf.isDirty
+                      ? l10n.ideActionSave
+                      : l10n.ideActionSaved,
                   active: buf.isDirty,
                   size: 26,
                   iconSize: 14,
