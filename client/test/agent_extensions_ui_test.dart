@@ -16,6 +16,7 @@ import 'package:yggdrasill_client/models/ide_models.dart';
 import 'package:yggdrasill_client/models/sync_models.dart';
 import 'package:yggdrasill_client/theme/ygg_icons.dart';
 import 'package:yggdrasill_client/theme/ygg_theme.dart';
+import 'package:yggdrasill_client/theme/ygg_tokens.dart';
 
 import 'ide_gateway_stub_mixin.dart';
 
@@ -506,7 +507,7 @@ class _AgentExtTestGateway
   }
 }
 
-Widget _wrapSheet(Widget child) {
+Widget _wrapSheet(Widget child, {TargetPlatform? platform}) {
   return RepaintBoundary(
     key: _captureKey,
     child: MaterialApp(
@@ -519,7 +520,7 @@ Widget _wrapSheet(Widget child) {
         GlobalWidgetsLocalizations.delegate,
         GlobalCupertinoLocalizations.delegate,
       ],
-      theme: YggTheme.light(),
+      theme: YggTheme.light(platform: platform),
       home: Scaffold(body: Center(child: child)),
     ),
   );
@@ -996,6 +997,142 @@ void main() {
       expect(find.byKey(const Key('ide-view-yaml-btn')), findsOneWidget);
       expect(find.byKey(const Key('ide-view-diff-btn')), findsOneWidget);
       expect(find.byKey(const Key('ide-view-form-btn')), findsNothing);
+    },
+  );
+
+  testWidgets(
+    '指令编辑框、技能编辑框与参考文件标签均使用无衬线 UI 字体回退链而非 monospace',
+    (WidgetTester tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(900, 740);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+
+      final gateway = _AgentExtTestGateway(allowEditBuiltinSkills: false)
+        ..globalInstructions = '';
+      gateway.skills['ygg-guide']!.officialFiles['references/合流规范与兼容矩阵.md'] =
+          '# 合流规范与兼容矩阵\n';
+      gateway.skills['ygg-guide']!.files['references/合流规范与兼容矩阵.md'] =
+          '# 合流规范与兼容矩阵\n';
+
+      final expectedUiFallback = yggUiFontFallback(
+        platform: TargetPlatform.linux,
+      );
+
+      // 1. 验证「指令」编辑框 style 与 decoration.hintStyle 均不使用 monospace 且继承 UI 字体回退链
+      await tester.pumpWidget(
+        _wrapSheet(
+          AgentSkillsSheet(
+            gateway: gateway,
+            appDataDir: '/fixtures/app-data',
+            initialTab: AgentSkillsSheetTab.instructions,
+            forceDesktopImport: true,
+          ),
+          platform: TargetPlatform.linux,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final instructionsFinder = find.byKey(
+        const Key('agent-ext-instructions-editor'),
+      );
+      final instructionsTheme = Theme.of(tester.element(instructionsFinder));
+      final instructionsEditor = tester.widget<TextField>(instructionsFinder);
+      expect(instructionsEditor.style, isNotNull);
+      expect(
+        instructionsEditor.style!.fontFamily,
+        equals(instructionsTheme.textTheme.bodyMedium?.fontFamily),
+      );
+      expect(instructionsEditor.style!.fontFamily, isNot('monospace'));
+      expect(
+        instructionsEditor.style!.fontFamilyFallback,
+        equals(expectedUiFallback),
+      );
+      expect(
+        instructionsEditor.style!.fontFamilyFallback,
+        isNot(contains('monospace')),
+      );
+
+      final instructionsHintStyle = instructionsEditor.decoration?.hintStyle;
+      expect(instructionsHintStyle, isNotNull);
+      expect(
+        instructionsHintStyle!.fontFamily,
+        equals(instructionsTheme.textTheme.bodyMedium?.fontFamily),
+      );
+      expect(instructionsHintStyle.fontFamily, isNot('monospace'));
+      expect(
+        instructionsHintStyle.fontFamilyFallback,
+        equals(expectedUiFallback),
+      );
+      expect(
+        instructionsHintStyle.fontFamilyFallback,
+        isNot(contains('monospace')),
+      );
+
+      // 2. 切换至「技能」并打开含中文参考文件名的技能详情，验证编辑框与 _FileChip 均不使用 monospace
+      await tester.tap(find.byKey(const Key('agent-ext-tab-skills')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('agent-skill-item-ygg-guide')));
+      await tester.pumpAndSettle();
+
+      final skillEditorFinder = find.byKey(const Key('agent-ext-skill-editor'));
+      final skillTheme = Theme.of(tester.element(skillEditorFinder));
+      final skillEditor = tester.widget<TextField>(skillEditorFinder);
+      expect(skillEditor.style, isNotNull);
+      expect(
+        skillEditor.style!.fontFamily,
+        equals(skillTheme.textTheme.bodyMedium?.fontFamily),
+      );
+      expect(skillEditor.style!.fontFamily, isNot('monospace'));
+      expect(skillEditor.style!.fontFamilyFallback, equals(expectedUiFallback));
+      expect(
+        skillEditor.style!.fontFamilyFallback,
+        isNot(contains('monospace')),
+      );
+
+      final skillMdChipText = tester.widget<Text>(
+        find.descendant(
+          of: find.byKey(const Key('agent-ext-file-SKILL.md')),
+          matching: find.byType(Text),
+        ),
+      );
+      expect(skillMdChipText.style, isNotNull);
+      expect(
+        skillMdChipText.style!.fontFamily,
+        equals(skillTheme.textTheme.labelSmall?.fontFamily),
+      );
+      expect(skillMdChipText.style!.fontFamily, isNot('monospace'));
+      expect(
+        skillMdChipText.style!.fontFamilyFallback,
+        equals(expectedUiFallback),
+      );
+      expect(
+        skillMdChipText.style!.fontFamilyFallback,
+        isNot(contains('monospace')),
+      );
+
+      final cnRefChipText = tester.widget<Text>(
+        find.descendant(
+          of: find.byKey(
+            const Key('agent-ext-file-references/合流规范与兼容矩阵.md'),
+          ),
+          matching: find.byType(Text),
+        ),
+      );
+      expect(cnRefChipText.style, isNotNull);
+      expect(
+        cnRefChipText.style!.fontFamily,
+        equals(skillTheme.textTheme.labelSmall?.fontFamily),
+      );
+      expect(cnRefChipText.style!.fontFamily, isNot('monospace'));
+      expect(
+        cnRefChipText.style!.fontFamilyFallback,
+        equals(expectedUiFallback),
+      );
+      expect(
+        cnRefChipText.style!.fontFamilyFallback,
+        isNot(contains('monospace')),
+      );
     },
   );
 }

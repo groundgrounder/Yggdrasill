@@ -263,15 +263,19 @@ class _AgentInstructionsViewState extends State<AgentInstructionsView> {
                       minLines: null,
                       textAlignVertical: TextAlignVertical.top,
                       onChanged: (_) => setState(() => _statusMessage = null),
-                      style: yggMonoTextStyle(
-                        base: Theme.of(context).textTheme.bodySmall,
-                        platform: Theme.of(context).platform,
-                        fontSize: 12.5,
-                        height: 1.55,
+                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                        fontSize: 13.5,
+                        height: 1.6,
                         color: tokens.inkPrimary,
                       ),
                       decoration: InputDecoration(
                         hintText: l10n.agentExtInstructionsHint,
+                        hintStyle: Theme.of(context).textTheme.bodyMedium
+                            ?.copyWith(
+                              fontSize: 13.5,
+                              height: 1.6,
+                              color: tokens.inkTertiary,
+                            ),
                         border: InputBorder.none,
                         enabledBorder: InputBorder.none,
                         focusedBorder: InputBorder.none,
