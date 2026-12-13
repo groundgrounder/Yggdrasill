@@ -74,12 +74,37 @@ test('偏移累加、独立原点、加权最短路、单向与反向覆盖、�
   assert.doesNotMatch(renderLocationSlice(graph, '甲', {catalog, presentIds: ['张']}).text, /张三/u);
 });
 
+const standardSvg = '<?xml version="1.0" encoding="UTF-8"?><svg xmlns="http://www.w3.org/2000/svg" ' +
+  'xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 100 100"><text id="a">灯塔</text><use xlink:href="#a"/></svg>';
+
+test('SVG 和 XLink 标准 URI 仅允许用于命名空间声明', () => {
+  for (const svg of [standardSvg, "<svg\nxmlns = 'http://www.w3.org/2000/svg'/>", '<svg><g xmlns:x="http://www.w3.org/1999/xlink"/></svg>'])
+    assert.deepEqual(validateSafeSvg(svg), {ok: true, errors: []});
+  for (const svg of ['<svg xmlns="http://www.w3.org/1999/xhtml"/>', '<svg xmlns="https://www.w3.org/2000/svg"/>',
+    '<svg href="http://www.w3.org/2000/svg"/>', '<svg xlink:href="http://www.w3.org/1999/xlink"/>',
+    '<svg src="http://www.w3.org/2000/svg"/>', '<svg fill="url(http://www.w3.org/2000/svg)"/>',
+    '<svg data-xmlns="http://www.w3.org/2000/svg"/>', '<svg> xmlns="http://www.w3.org/2000/svg"</svg>',
+    '<svg title=\' xmlns="http://www.w3.org/2000/svg"\'/>'])
+    assert.equal(validateSafeSvg(svg).ok, false, svg);
+});
+
+test('SVG 禁止样式表和内联样式中的 image-set', () => {
+  for (const name of ['image-set', '-webkit-image-set', 'IMAGE-SET ', '-WebKit-Image-Set\n']) {
+    const css = name + "('//evil.com/a.png' 1x)";
+    assert.equal(validateSafeSvg('<svg><style>.a{background:' + css + '}</style></svg>').ok, false, name);
+    assert.equal(validateSafeSvg('<svg style="background:' + css + '"/>').ok, false, name);
+  }
+});
+
 test('离线 SVG 拒绝活动内容、事件、实体和外链', () => {
   for (const bad of ['<SCRIPT/>','<svg:script/>','<foreignObject/>','<iframe/>','<object/>','<embed/>','<!ENTITY a>',
     'onload =','onclick=','onerror=','http://a','https://a','href="//a"','xlink:href="//a"','url(//a)',
-    'javascript:', 'vbscript:', 'data:text/html', 'data:image/svg+xml', 'href="a.png"', 'url(https://a)'])
+    'javascript:', 'vbscript:', 'data:text/html', 'data:image/svg+xml', 'href="a.png"', 'url(https://a)',
+    '<ScRiPt\n/>','<x:foreignObject/>','<animate/>','<set/>','<?xml-stylesheet?>','&#65;',
+    'onload\n=', 'onMouseOver=', '/onload=', 'data: text/html', '@import', '@IMPORT', '\\',
+    'url(\n //a)', 'href="&#65;"', '@\\69mport', 'href=a', 'xml:base=', '<g xmlns="http://www.w3.org/1999/xhtml"/>'])
     assert.equal(validateSafeSvg(`<svg>${bad}</svg>`).ok, false, bad);
-  for (const bad of ['', null, '<html><svg/></html>']) assert.equal(validateSafeSvg(bad).ok, false);
+  for (const bad of ['', null, '<html><svg/></html>', '<svg/>extra']) assert.equal(validateSafeSvg(bad).ok, false);
   assert.equal(validateSafeSvg('<svg><path fill="url(#a)"/></svg>').ok, true);
 });
 
@@ -113,7 +138,7 @@ test('底图只在项目检查中读取，正文与长度预算排除空间字�
   const file = path.join(project, '地图', map.文件);
   await fs.writeFile(file, '<svg onload="bad"/>');
   assert.deepEqual((await check()).map(i => i.规则), ['空间.SVG安全', '空间.SVG安全']);
-  await fs.writeFile(file, '<svg/>');
+  await fs.writeFile(file, standardSvg);
   const checked = await checkWorldbook(root);
   assert.deepEqual(checked.errors, []);
   assert.ok(!checked.hints.some(i => i.规则.startsWith('文本.')));
@@ -184,4 +209,92 @@ test('底图拒绝非法边界、越界路径与越界链接，允许本地位�
   assert.deepEqual(await check({...map, 文件: '图.webp'}), []);
   await fs.symlink(path.join(root, port), path.join(dir, '外.jpg'));
   assert.deepEqual(await check({...map, 文件: '外.jpg'}), ['空间.底图文件']);
+});
+
+test('无坐标父地点只对共用坐标系的已定位子地点提示', async t => {
+  const root = await fixture(t);
+  for (const 独立空间 of [true, false]) {
+    const data = {独立空间, 坐标: [1, 2]};
+    const graph = buildSpatialGraph({entries: {地点: [place('根城', {}), place('秘境', data, '根城')]}});
+    const node = graph.nodes.get('秘境');
+    assert.deepEqual(node.globalCoord, [1, 2, 0]);
+    assert.equal(node.missingParentCoord, !独立空间);
+    await edit(root, lighthouse, d => Object.assign(d, data));
+    const {errors, hints} = await checkWorldbook(root, {sampling: false});
+    assert.deepEqual(errors, []);
+    assert.deepEqual(hints.filter(i => i.规则 === '空间.上级缺坐标').map(i => i.文件), 独立空间 ? [] : [lighthouse]);
+  }
+});
+
+test('等权等跳路径按完整地点序列破平，不受前缀长度和录入顺序影响', () => {
+  const entries = [place('A', {坐标: [0, 0], 通道: ['C', 'B']}), place('B', {坐标: [3, 0], 通道: ['D']}),
+    place('C', {坐标: [1, 0], 通道: ['D']}), place('D', {坐标: [4, 0]})];
+  for (const 地点 of [entries, [...entries].reverse()]) {
+    const graph = buildSpatialGraph({entries: {地点}});
+    const {route} = querySpatialDistance(graph, 'A', 'D');
+    assert.equal(route.effectiveDistanceBase, 4);
+    assert.deepEqual(route.path, ['A', 'B', 'D']);
+  }
+});
+
+const day = '潮历072年01月01日';
+const chapter = (i, 地点, 叙事顺序 = '顺叙', 时间 = day) => ({
+  path: '正文/0' + i + '.md', body: '', frontmatter: {地点, 时间, 叙事顺序, 视角: '秦守'},
+});
+async function travelIssues(root, chapters, target) {
+  const {files} = await readWorldbookFiles(fs, path, path.dirname(root));
+  const chaptersByPath = Object.fromEntries(chapters.map(ch => [ch.path, ch]));
+  const tree = {allChapters: chapters, mainChapters: chapters, chaptersByPath, branches: []};
+  const result = await checkNovelConsistency(files, tree, target);
+  return result.issues.filter(i => i.rule === 'spatial.travel_too_fast');
+}
+
+test('倒叙和插叙保留上一顺叙章行程，全书及单章均只提示第三章', async t => {
+  const root = await fixture(t);
+  await write(root, declaration, raw);
+  await edit(root, lighthouse, d => { d.坐标 = [0, 0]; });
+  await edit(root, district, d => { d.坐标 = ['300里', 0]; });
+  await edit(root, '地点/北湾/雾港/上城/上城.txt', d => { d.坐标 = ['500里', 0]; });
+  for (const order of ['倒叙', '插叙']) {
+    const chapters = [chapter(1, '灯塔'), chapter(2, '上城', order, '潮历070年01月01日'), chapter(3, '码头区')];
+    for (const target of [null, '正文/03.md']) {
+      const issues = await travelIssues(root, chapters, target);
+      assert.deepEqual(issues.map(i => [i.chapterPath, i.severity, i.entityId]), [['正文/03.md', 'warning', '秦守']]);
+      assert.match(issues[0].evidence, /灯塔至码头区/u);
+    }
+    assert.deepEqual(await travelIssues(root, chapters, '正文/02.md'), []);
+  }
+});
+
+test('低系数官道不掩盖直连或多跳特殊通道，事件与小说均按方向判断', async t => {
+  const root = await fixture(t), calendar = await read(root, '设定/纪年.yaml');
+  const config = {...raw, 行程速率: {步行: '20里/日'}};
+  const {spatial} = validateSpatialDeclaration(config);
+  await write(root, declaration, config);
+  const road = 目标 => ({目标, 地形: '官道'});
+  const teleport = 目标 => ({目标, 方式: '传送', 双向: false});
+  const events = ['灯塔', '码头区'].map((id, i) => ({文件: String(i), 内容: {
+    地点: [id], 核心参与者: ['秦守'], 触发时间: {最早: day, 最晚: day},
+  }}));
+  const chapters = [chapter(1, '灯塔'), chapter(2, '码头区')];
+  for (const [extra, exit, expected, reverse] of [
+    [[{目标: '码头区', 方式: '传送'}], [], 0, 0], [[teleport('码头区')], [], 0, 1],
+    [['雾港'], [teleport('码头区')], 0, 1], [[], [teleport('码头区')], 1, 1], [[], [], 1, 1],
+  ]) {
+    const a = {坐标: [0, 0], 通道: [road('上城'), ...extra]};
+    const c = {坐标: ['50里', 0], 通道: [road('码头区')]};
+    const b = {坐标: ['100里', 0]}, hub = {通道: exit};
+    const 地点 = [place('灯塔', a), place('上城', c), place('码头区', b), place('雾港', hub)];
+    const catalog = {entries: {地点}, descriptions: [], groups: [{id: '秦守'}], events};
+    const graph = buildSpatialGraph(catalog, {spatial});
+    const {route} = querySpatialDistance(graph, '灯塔', '码头区');
+    assert.deepEqual(route.path, ['灯塔', '上城', '码头区']);
+    assert.equal(route.effectiveDistanceBase, 80 * 300);
+    const findings = await checkSpatial(catalog, {calendar, spatial}, {});
+    assert.equal(findings.filter(i => i.规则 === '空间.行程过快').length, expected);
+    for (const [file, data] of [[lighthouse, a], [district, b], ['地点/北湾/雾港/上城/上城.txt', c], [port, hub]])
+      await edit(root, file, d => Object.assign(d, data));
+    assert.equal((await travelIssues(root, chapters)).length, expected);
+    assert.equal((await travelIssues(root, [chapter(1, '码头区'), chapter(2, '灯塔')])).length, reverse);
+  }
 });

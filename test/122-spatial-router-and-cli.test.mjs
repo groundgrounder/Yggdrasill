@@ -140,7 +140,11 @@ test('嵌入式引擎挂载项目地图并检查 SVG', async t => {
   const root = await setup(t), {files} = await readWorldbookFiles(fs, path, path.dirname(root));
   const sandbox = {structuredClone, TextEncoder, TextDecoder};
   runInNewContext(await fs.readFile(path.resolve(project,'client/rust/assets/ygg_pure.generated.js'),'utf8'), sandbox);
-  for (const [svg, expected] of [[null,'空间.底图文件'],['<svg/>',null],['<svg><script/></svg>','空间.SVG安全']]) {
+  const standard = '<?xml version="1.0" encoding="UTF-8"?><svg xmlns="http://www.w3.org/2000/svg" ' +
+    'xmlns:xlink="http://www.w3.org/1999/xlink"><rect id="a"/><use xlink:href="#a"/></svg>';
+  for (const [svg, expected] of [[null,'空间.底图文件'],['<svg/>',null],[standard,null],
+    ['<svg><script/></svg>','空间.SVG安全'], ['<svg xmlns="http://www.w3.org/1999/xhtml"/>','空间.SVG安全'],
+    ["<svg><style>.a{background:image-set('//evil.com/a.png' 1x)}</style></svg>",'空间.SVG安全']]) {
     if (svg) files['地图/图.svg'] = svg;
     const {errors} = JSON.parse(await sandbox.__ygg.checkWorldbook(JSON.stringify(files), '{"sampling":false}'));
     assert.deepEqual([...new Set(errors.map(i => i.规则))], expected ? [expected] : []);

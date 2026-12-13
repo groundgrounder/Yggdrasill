@@ -795,8 +795,9 @@ export async function checkNovelConsistency(worldFiles, novelTree, targetChapter
       const previous = new Map();
       for (const chapter of chapters) {
         const {location, time, present, narrativeOrder} = extractChapterAnchor(novelTree, chapter);
+        if (narrativeOrder !== '顺叙') continue;
         const interval = resolveCalendarInterval(calendar, time);
-        const visit = interval && narrativeOrder === '顺叙' && graph.nodes.get(location)?.positioned
+        const visit = interval && graph.nodes.get(location)?.positioned
           ? {place: location, start: interval[0], end: interval[1]} : null;
         for (const id of present) {
           if (!groupMap.has(id)) continue;

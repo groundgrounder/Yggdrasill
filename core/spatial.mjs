@@ -97,8 +97,13 @@ export function validateSafeSvg(text) {
   if (/\bon[a-z]+\s*=/iu.test(source)) errors.push('禁止事件属性');
   // 引用只允许本地片段，禁用外链、样式导入和转义形式。
   const external = /\b(?:href|src)\s*=(?!\s*["']#)|url\((?!\s*["']?#)/iu;
-  const unsafe = /https?:\/\/|(?:java|vb)script\s*:|data\s*:\s*(?:text\/html|image\/svg\+xml)|@import|\\|&#|xml:base\s*=/iu;
-  if (unsafe.test(source) || external.test(source)) errors.push('禁止外链或危险资源');
+  // 仅跳过起始标签内的标准命名空间声明，保留其他属性值、文本和注释中的 URI。
+  const markup = /<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<\?[\s\S]*?\?>|<[a-zA-Z_:](?:[^<>"']|"[^"<]*"|'[^'<]*')*>/gu;
+  const attributes = /"[^"]*"|'[^']*'|\sxmlns(?::[a-z0-9_-]+)?\s*=\s*(["'])http:\/\/www\.w3\.org\/(?:2000\/svg|1999\/xlink)\1(?=[\s/>])/gu;
+  const scanSource = source.replace(markup, tag => /^<[!?]/u.test(tag) ? tag :
+    tag.replace(attributes, (value, quote) => quote ? ' ' : value));
+  const unsafe = /https?:\/\/|(?:java|vb)script\s*:|data\s*:\s*(?:text\/html|image\/svg\+xml)|@import|\\|&#|xml:base\s*=|(?:^|[^\w-])(?:-webkit-)?image-set\s*\(/iu;
+  if (unsafe.test(scanSource) || external.test(source)) errors.push('禁止外链或危险资源');
   return {ok: !errors.length, errors};
 }
 
@@ -129,7 +134,7 @@ export function buildSpatialGraph(catalog, decl) {
     const globalCoord = offset?.map((v, i) => v + origin[i]) ?? null;
     const item = {id, name: data.名称 || id, parentId: parent?.id ?? null, spaceId, independent, positioned,
       offset, globalCoord, origin: globalCoord ?? origin, basemap: data.底图 ?? null,
-      missingParentCoord: Boolean(positioned && parent && !parent.independent && !has(entries.get(parent.id).内容, '坐标'))};
+      missingParentCoord: Boolean(positioned && !independent && parent && !parent.independent && !has(entries.get(parent.id).内容, '坐标'))};
     nodes.set(id, item);
     if (!spaces.has(spaceId)) spaces.set(spaceId, []);
     spaces.get(spaceId).push(id);
@@ -154,10 +159,17 @@ export function buildSpatialGraph(catalog, decl) {
   return graph;
 }
 
+function comparePath(a, b) {
+  for (let index = 0; index < Math.min(a.length, b.length); index++) {
+    if (a[index] !== b[index]) return codepointCompare(a[index], b[index]);
+  }
+  return a.length - b.length;
+}
+
 // 未测量边仅用于拓扑可达性。有限路径优先，未知总长的路径按跳数破平。
 function shortestPaths(graph, start) {
-  const pending = new Map([[start, {id: start, cost: 0, hops: 0}]]), settled = new Map();
-  const compare = (a, b) => a.cost - b.cost || a.hops - b.hops || codepointCompare(a.id, b.id);
+  const pending = new Map([[start, {id: start, cost: 0, path: [start]}]]), settled = new Map();
+  const compare = (a, b) => a.cost - b.cost || a.path.length - b.path.length || comparePath(a.path, b.path);
   while (pending.size) {
     let next;
     for (const row of pending.values()) if (!next || compare(row, next) < 0) next = row;
@@ -165,7 +177,8 @@ function shortestPaths(graph, start) {
     pending.delete(next.id);
     for (const edge of graph.adjacency.get(next.id).values()) {
       if (settled.has(edge.to)) continue;
-      const candidate = {id: edge.to, cost: next.cost + (edge.effectiveDistance ?? Infinity), hops: next.hops + 1, edge};
+      const candidate = {id: edge.to, cost: next.cost + (edge.effectiveDistance ?? Infinity),
+        path: [...next.path, edge.to], edge};
       if (!pending.has(edge.to) || compare(candidate, pending.get(edge.to)) < 0) pending.set(edge.to, candidate);
     }
   }
@@ -183,11 +196,11 @@ function straightLine(a, b, spatial, rate) {
     summary: join([`${bearing} ${distanceText}`, vertical, formatDuration(distanceBase, spatial, rate)])};
 }
 
-function routeInfo(paths, from, to, spatial, rate) {
+function routeInfo(paths, to, spatial, rate) {
   const segments = [], reachable = paths.has(to);
   for (let row = paths.get(to); row?.edge; row = paths.get(row.edge.from)) segments.push(row.edge);
   segments.reverse();
-  const path = reachable ? [from, ...segments.map(edge => edge.to)] : [];
+  const path = paths.get(to)?.path ?? [];
   const hasUnmeasuredSegment = segments.some(edge => !edge.measured);
   const measured = reachable && !hasUnmeasuredSegment;
   const physicalDistanceBase = measured ? segments.reduce((sum, edge) => sum + edge.physicalDistance, 0) : null;
@@ -205,7 +218,7 @@ export function querySpatialDistance(graph, from, to, {rate} = {}) {
   const a = graph.nodes.get(from), b = graph.nodes.get(to);
   if (!a || !b) throw new Error(`地点不存在：${!a ? from : to}`);
   const straight = straightLine(a, b, graph.spatial, rate);
-  const route = routeInfo(shortestPaths(graph, from), from, to, graph.spatial, rate);
+  const route = routeInfo(shortestPaths(graph, from), to, graph.spatial, rate);
   return {sameSpace: a.spaceId === b.spaceId, straight, route,
     summary: `直线：${straight?.summary ?? '无法测距'}\n通道：${route.summary}`};
 }
@@ -222,7 +235,7 @@ export function renderLocationSlice(graph, focusId, {state, catalog, presentIds 
     if (!child && !exit && focus.parentId !== target.parentId) continue;
     const line = straightLine(focus, target, spatial);
     if (!child && !exit && !(line && focus.parentId === target.parentId)) continue;
-    const route = paths.has(target.id) ? routeInfo(paths, focusId, target.id, spatial) : null;
+    const route = paths.has(target.id) ? routeInfo(paths, target.id, spatial) : null;
     const distance = route?.effectiveDistanceBase ?? line?.distanceBase;
     const details = join([line && `${line.bearing} ${line.distanceText}`, line?.vertical,
       focus.spaceId !== target.spaceId && '跨空间', route?.via.length && `经${route.via.join('、')}`,
@@ -251,6 +264,26 @@ export function renderLocationSlice(graph, focusId, {state, catalog, presentIds 
   return {slice, text};
 }
 
+// 按是否已用过特殊通道分别记录可达地点，避免普通路径先到时漏掉另一条路径。
+function hasMethodPath(graph, from, to) {
+  const plain = new Set([from]), special = new Set();
+  const pending = [[from, plain]];
+  while (pending.length) {
+    const [id, seen] = pending.pop();
+    for (const edge of graph.adjacency.get(id).values()) {
+      const next = edge.method ? special : seen;
+      if (edge.to === from || next.has(edge.to)) continue;
+      if (edge.to === to) {
+        if (next === special) return true;
+        continue;
+      }
+      next.add(edge.to);
+      pending.push([edge.to, next]);
+    }
+  }
+  return false;
+}
+
 // 时间轴和小说共用宽松窗口。特殊通行方式没有可靠耗时，不作推断。
 export function travelWarning(graph, previous, current) {
   const {spatial} = graph, units = perDay.get(spatial?.时间基准);
@@ -261,5 +294,6 @@ export function travelWarning(graph, previous, current) {
   const distance = Math.min(straight.distanceBase, route.effectiveDistanceBase ?? Infinity);
   const required = distance / (Math.max(...Object.values(spatial.行程速率)) * units);
   const available = Math.max(1, current.end - previous.start);
-  return required > available ? `${previous.place}至${current.place}相距 ${straight.distanceText}，最快约需 ${concise(required)} 天，可用 ${available} 天，请核对行程` : null;
+  if (required <= available || (route.reachable && hasMethodPath(graph, previous.place, current.place))) return null;
+  return `${previous.place}至${current.place}相距 ${straight.distanceText}，最快约需 ${concise(required)} 天，可用 ${available} 天，请核对行程`;
 }
