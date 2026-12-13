@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import {runMap} from './map.mjs';
 import defaultFs from 'node:fs/promises';
 import {isDirectEntry} from './paths.mjs';
 import {runCheck, USAGE} from './check.mjs';
@@ -16,7 +17,7 @@ import {runUnpack} from './unpack.mjs';
 import {runPlay} from './play.mjs';
 import {runNovel} from './novel.mjs';
 
-const SUBCOMMANDS = {pack: runPack, unpack: runUnpack, if: runIf, trace: runTrace, preview: runPreview, context: runContext,
+const SUBCOMMANDS = {map: runMap, pack: runPack, unpack: runUnpack, if: runIf, trace: runTrace, preview: runPreview, context: runContext,
   tree: runTree, status: runStatus, init: runInit, format: runFormat, migrate: runMigrate, play: runPlay, novel: runNovel};
 
 export async function runCli(args, {cwd = process.cwd(), stdout = process.stdout, stderr = process.stderr, fs, path: injectedPath} = {}) {

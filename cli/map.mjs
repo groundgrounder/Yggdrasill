@@ -1,0 +1,129 @@
+import defaultFs from 'node:fs/promises';
+import defaultPath from 'node:path';
+import {compileWorldbook} from '../core/catalog.mjs';
+import {createProtocol} from '../core/protocol.mjs';
+import {timelineEnd} from '../core/what-if.mjs';
+import {buildSpatialGraph, formatDistance, querySpatialDistance, renderLocationSlice} from '../core/spatial.mjs';
+
+const usage = `用法：ygg map tree <世界书目录> [--json]
+      ygg map distance <世界书目录> <起点地点ID> <终点地点ID> [--rate <行程名>] [--json]
+      ygg map slice <世界书目录> <焦点地点ID> [--worldline <世界线ID>] [--time <纪年>] [--plan <方案ID>]
+        [--state <本局JSON>] [--present <角色组ID>]... [--max-nearby <正整数>] [--json]
+      ygg map [--help | -h]
+`;
+
+function fail(kind, message) {
+  throw Object.assign(new Error(message), {rule: `地图.${kind}`});
+}
+
+function parse([action, ...args]) {
+  const counts = {tree: 1, distance: 3, slice: 2};
+  if (!Object.hasOwn(counts, action)) fail('参数', `未知子动作：${action ?? '未指定'}`);
+  const allowed = action === 'slice' ? ['--worldline', '--time', '--plan', '--state', '--present', '--max-nearby']
+    : action === 'distance' ? ['--rate'] : [];
+  const options = {}, positional = [], present = [];
+  for (let i = 0; i < args.length; i++) {
+    const key = args[i];
+    if (!key.startsWith('-')) { positional.push(key); continue; }
+    if (Object.hasOwn(options, key)) fail('参数', `重复选项：${key}`);
+    if (key === '--json') { options[key] = true; continue; }
+    if (!allowed.includes(key)) fail('参数', `未知选项：${key}`);
+    const value = args[++i];
+    if (!value?.trim() || value.startsWith('-')) fail('参数', `${key} 缺少值`);
+    if (key === '--present') present.push(value);
+    else options[key] = value;
+  }
+  if (positional.length !== counts[action] || positional.some(arg => !arg.trim())) fail('参数', '请核对世界书目录与地点参数数量');
+  const limit = options['--max-nearby'] ?? '6';
+  if (!/^[1-9]\d*$/u.test(limit) || !Number.isSafeInteger(Number(limit))) fail('参数', '--max-nearby 须为正整数');
+  if (options['--state'] && (options['--plan'] || options['--worldline'] || options['--time']))
+    fail('参数', '--state 不能与开局选项同用');
+  const [directory, ...ids] = positional;
+  return {action, directory, ids, present, maxNearby: Number(limit), options};
+}
+
+async function loadState(options, catalog, decl, {fs, path, cwd}) {
+  const {'--state': file, '--time': time, '--plan': plan, '--worldline': worldline} = options;
+  if (!file && !time && !plan && !worldline) return undefined;
+  try {
+    const protocol = createProtocol({catalog, decl});
+    if (file) {
+      const state = JSON.parse(await fs.readFile(path.resolve(cwd, file), 'utf8'));
+      if (state?.开局?.已封卷 !== true) fail('本局', '本局须已封卷');
+      protocol.createReadView(state);
+      return state;
+    }
+    const opening = catalog.openingPlans.find(row => row.id === plan);
+    if (plan && !opening) fail('本局', `方案不存在：${plan}`);
+    if (worldline && !catalog.worldlines.some(row => row.id === worldline)) fail('本局', `世界线不存在：${worldline}`);
+    return protocol.seal({开局时间: time ?? opening?.内容.开局时间 ?? timelineEnd(catalog, decl),
+      ...(worldline && {世界线: worldline}), ...(plan && {方案: plan})});
+  } catch (error) { fail('本局', error.message); }
+}
+
+function treeText(graph) {
+  const lines = graph.rootBasemap ? [`世界 [底图] ${graph.rootBasemap.文件}`] : [];
+  const coord = point => point ? point.map(n => formatDistance(n, graph.spatial)).join(', ') : '未定位';
+  const children = new Map();
+  for (const item of graph.nodes.values()) {
+    if (!children.has(item.parentId)) children.set(item.parentId, []);
+    children.get(item.parentId).push(item);
+  }
+  function visit(item, indent) {
+    const edges = [...graph.adjacency.get(item.id).keys()];
+    lines.push([`${indent}${item.id}`, item.independent && '[独立空间]', item.basemap && `[底图] ${item.basemap.文件}`,
+      `相对 (${coord(item.offset)}) 全局 (${coord(item.globalCoord)})`, edges.length && `通道 → ${edges.join('、')}`].filter(Boolean).join(' '));
+    for (const child of children.get(item.id) ?? []) if (!child.independent) visit(child, indent + '  ');
+  }
+  for (const [space, ids] of graph.spaces) {
+    lines.push(`空间分区：${space}`);
+    for (const id of ids) {
+      const item = graph.nodes.get(id);
+      if (!item.parentId || item.independent) visit(item, '');
+    }
+  }
+  return lines.join('\n');
+}
+
+export async function runMap(args, {cwd = process.cwd(), stdout = process.stdout, stderr = process.stderr,
+  fs = defaultFs, path = defaultPath} = {}) {
+  if (args.includes('--help') || args.includes('-h')) { stdout.write(usage); return 0; }
+  const json = args.includes('--json');
+  function output(result, text) {
+    stdout.write((json ? JSON.stringify({...result, 异常: []}, null, 2) : text) + '\n');
+    return 0;
+  }
+  try {
+    const {action, directory, ids, options, present, maxNearby} = parse(args);
+    const root = path.resolve(cwd, directory);
+    const {catalog, decl, issues} = await compileWorldbook(root, {fs, path});
+    const errors = issues.filter(item => item.级别 === '错误');
+    if (errors.length) fail('读取失败', errors.map(item => `${item.文件}：${item.说明}`).join('；'));
+    const graph = buildSpatialGraph(catalog, decl);
+    if (!graph.nodes.size) fail('地点库', '世界书没有可查询的地点');
+    for (const id of ids) if (!graph.nodes.has(id)) fail('地点', `地点不存在：${id}`);
+    const [from, to] = ids;
+    if (action === 'tree') {
+      return output({世界书: root, 空间配置: graph.spatial, 根底图: graph.rootBasemap,
+        空间分区: Object.fromEntries(graph.spaces), 节点: [...graph.nodes.values()],
+        通道边: [...graph.adjacency.values()].flatMap(edges => [...edges.values()])}, treeText(graph));
+    }
+    if (action === 'distance') {
+      const rate = options['--rate'];
+      if (rate && !Object.hasOwn(graph.spatial?.行程速率 ?? {}, rate)) fail('行程', `行程未声明：${rate}`);
+      const {sameSpace, straight, route, summary} = querySpatialDistance(graph, from, to, {rate});
+      const segments = route.segments.map(edge => [`${edge.from} → ${edge.to}`, edge.terrain, edge.method,
+        edge.measured ? formatDistance(edge.physicalDistance, graph.spatial) : '距离未知'].filter(Boolean).join(' · '));
+      return output({世界书: root, 起点: from, 终点: to, 同空间: sameSpace, 直线: straight, 通道路径: route, 摘要: summary},
+        [summary, ...segments].join('\n'));
+    }
+    const state = await loadState(options, catalog, decl, {fs, path, cwd});
+    const {slice, text} = renderLocationSlice(graph, from, {catalog, state, presentIds: present, maxNearby});
+    return output({世界书: root, 焦点地点: from, 切片: slice, 文本: text}, text);
+  } catch (error) {
+    const rule = error.rule ?? '地图.读取失败';
+    stderr.write(`${rule === '地图.参数' ? usage : ''}错误 ${rule}：${error.message}\n`);
+    if (json) stdout.write(JSON.stringify({异常: [{规则: rule, 说明: error.message}]}) + '\n');
+    return 1;
+  }
+}
