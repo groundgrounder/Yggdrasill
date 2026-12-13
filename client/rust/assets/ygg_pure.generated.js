@@ -7034,8 +7034,11 @@ ${end.comment}` : end.comment;
       errors.push("禁止活动元素与外部声明");
     if (/\bon[a-z]+\s*=/iu.test(source)) errors.push("禁止事件属性");
     const external = /\b(?:href|src)\s*=(?!\s*["']#)|url\((?!\s*["']?#)/iu;
-    const unsafe = /https?:\/\/|(?:java|vb)script\s*:|data\s*:\s*(?:text\/html|image\/svg\+xml)|@import|\\|&#|xml:base\s*=/iu;
-    if (unsafe.test(source) || external.test(source)) errors.push("禁止外链或危险资源");
+    const markup = /<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<\?[\s\S]*?\?>|<[a-zA-Z_:](?:[^<>"']|"[^"<]*"|'[^'<]*')*>/gu;
+    const attributes = /"[^"]*"|'[^']*'|\sxmlns(?::[a-z0-9_-]+)?\s*=\s*(["'])http:\/\/www\.w3\.org\/(?:2000\/svg|1999\/xlink)\1(?=[\s/>])/gu;
+    const scanSource = source.replace(markup, (tag) => /^<[!?]/u.test(tag) ? tag : tag.replace(attributes, (value, quote) => quote ? " " : value));
+    const unsafe = /https?:\/\/|(?:java|vb)script\s*:|data\s*:\s*(?:text\/html|image\/svg\+xml)|@import|\\|&#|xml:base\s*=|(?:^|[^\w-])(?:-webkit-)?image-set\s*\(/iu;
+    if (unsafe.test(scanSource) || external.test(source)) errors.push("禁止外链或危险资源");
     return { ok: !errors.length, errors };
   }
   function displacement(a, b) {
@@ -7081,7 +7084,7 @@ ${end.comment}` : end.comment;
         globalCoord,
         origin: globalCoord ?? origin,
         basemap: data.底图 ?? null,
-        missingParentCoord: Boolean(positioned && parent && !parent.independent && !has(entries.get(parent.id).内容, "坐标"))
+        missingParentCoord: Boolean(positioned && !independent && parent && !parent.independent && !has(entries.get(parent.id).内容, "坐标"))
       };
       nodes.set(id, item);
       if (!spaces.has(spaceId)) spaces.set(spaceId, []);
@@ -7116,9 +7119,15 @@ ${end.comment}` : end.comment;
     }
     return graph;
   }
+  function comparePath(a, b) {
+    for (let index = 0; index < Math.min(a.length, b.length); index++) {
+      if (a[index] !== b[index]) return codepointCompare(a[index], b[index]);
+    }
+    return a.length - b.length;
+  }
   function shortestPaths(graph, start) {
-    const pending = /* @__PURE__ */ new Map([[start, { id: start, cost: 0, hops: 0 }]]), settled = /* @__PURE__ */ new Map();
-    const compare = (a, b) => a.cost - b.cost || a.hops - b.hops || codepointCompare(a.id, b.id);
+    const pending = /* @__PURE__ */ new Map([[start, { id: start, cost: 0, path: [start] }]]), settled = /* @__PURE__ */ new Map();
+    const compare = (a, b) => a.cost - b.cost || a.path.length - b.path.length || comparePath(a.path, b.path);
     while (pending.size) {
       let next;
       for (const row of pending.values()) if (!next || compare(row, next) < 0) next = row;
@@ -7126,7 +7135,12 @@ ${end.comment}` : end.comment;
       pending.delete(next.id);
       for (const edge of graph.adjacency.get(next.id).values()) {
         if (settled.has(edge.to)) continue;
-        const candidate = { id: edge.to, cost: next.cost + (edge.effectiveDistance ?? Infinity), hops: next.hops + 1, edge };
+        const candidate = {
+          id: edge.to,
+          cost: next.cost + (edge.effectiveDistance ?? Infinity),
+          path: [...next.path, edge.to],
+          edge
+        };
         if (!pending.has(edge.to) || compare(candidate, pending.get(edge.to)) < 0) pending.set(edge.to, candidate);
       }
     }
@@ -7149,11 +7163,11 @@ ${end.comment}` : end.comment;
       summary: join([`${bearing} ${distanceText}`, vertical, formatDuration(distanceBase, spatial, rate)])
     };
   }
-  function routeInfo(paths, from, to, spatial, rate) {
+  function routeInfo(paths, to, spatial, rate) {
     const segments = [], reachable = paths.has(to);
     for (let row = paths.get(to); row?.edge; row = paths.get(row.edge.from)) segments.push(row.edge);
     segments.reverse();
-    const path = reachable ? [from, ...segments.map((edge) => edge.to)] : [];
+    const path = paths.get(to)?.path ?? [];
     const hasUnmeasuredSegment = segments.some((edge) => !edge.measured);
     const measured = reachable && !hasUnmeasuredSegment;
     const physicalDistanceBase = measured ? segments.reduce((sum, edge) => sum + edge.physicalDistance, 0) : null;
@@ -7184,7 +7198,7 @@ ${end.comment}` : end.comment;
     const a = graph.nodes.get(from), b = graph.nodes.get(to);
     if (!a || !b) throw new Error(`地点不存在：${!a ? from : to}`);
     const straight = straightLine(a, b, graph.spatial, rate);
-    const route2 = routeInfo(shortestPaths(graph, from), from, to, graph.spatial, rate);
+    const route2 = routeInfo(shortestPaths(graph, from), to, graph.spatial, rate);
     return {
       sameSpace: a.spaceId === b.spaceId,
       straight,
@@ -7205,7 +7219,7 @@ ${end.comment}` : end.comment;
       if (!child && !exit && focus.parentId !== target.parentId) continue;
       const line = straightLine(focus, target, spatial);
       if (!child && !exit && !(line && focus.parentId === target.parentId)) continue;
-      const route2 = paths.has(target.id) ? routeInfo(paths, focusId, target.id, spatial) : null;
+      const route2 = paths.has(target.id) ? routeInfo(paths, target.id, spatial) : null;
       const distance = route2?.effectiveDistanceBase ?? line?.distanceBase;
       const details = join([
         line && `${line.bearing} ${line.distanceText}`,
@@ -7239,6 +7253,24 @@ ${end.comment}` : end.comment;
     const text3 = pairs2(slice).filter(([, value]) => value.length).map(([key, value]) => `${key}：${Array.isArray(value) ? value.join("；") : value}`).join("\n");
     return { slice, text: text3 };
   }
+  function hasMethodPath(graph, from, to) {
+    const plain = /* @__PURE__ */ new Set([from]), special = /* @__PURE__ */ new Set();
+    const pending = [[from, plain]];
+    while (pending.length) {
+      const [id, seen] = pending.pop();
+      for (const edge of graph.adjacency.get(id).values()) {
+        const next = edge.method ? special : seen;
+        if (edge.to === from || next.has(edge.to)) continue;
+        if (edge.to === to) {
+          if (next === special) return true;
+          continue;
+        }
+        next.add(edge.to);
+        pending.push([edge.to, next]);
+      }
+    }
+    return false;
+  }
   function travelWarning(graph, previous, current) {
     const { spatial } = graph, units = perDay.get(spatial?.时间基准);
     if (!units || !previous || previous.place === current.place || previous.start > current.start) return null;
@@ -7248,7 +7280,8 @@ ${end.comment}` : end.comment;
     const distance = Math.min(straight.distanceBase, route2.effectiveDistanceBase ?? Infinity);
     const required = distance / (Math.max(...Object.values(spatial.行程速率)) * units);
     const available = Math.max(1, current.end - previous.start);
-    return required > available ? `${previous.place}至${current.place}相距 ${straight.distanceText}，最快约需 ${concise(required)} 天，可用 ${available} 天，请核对行程` : null;
+    if (required <= available || route2.reachable && hasMethodPath(graph, previous.place, current.place)) return null;
+    return `${previous.place}至${current.place}相距 ${straight.distanceText}，最快约需 ${concise(required)} 天，可用 ${available} 天，请核对行程`;
   }
 
   // core/declarations.mjs
@@ -20988,8 +21021,9 @@ ${chapterTail}`);
         const previous = /* @__PURE__ */ new Map();
         for (const chapter of chapters) {
           const { location, time, present, narrativeOrder } = extractChapterAnchor(novelTree, chapter);
+          if (narrativeOrder !== "顺叙") continue;
           const interval = resolveCalendarInterval(calendar, time);
-          const visit3 = interval && narrativeOrder === "顺叙" && graph.nodes.get(location)?.positioned ? { place: location, start: interval[0], end: interval[1] } : null;
+          const visit3 = interval && graph.nodes.get(location)?.positioned ? { place: location, start: interval[0], end: interval[1] } : null;
           for (const id of present) {
             if (!groupMap.has(id)) continue;
             const warning = visit3 && targets.has(chapter.path) && travelWarning(graph, previous.get(id), visit3);

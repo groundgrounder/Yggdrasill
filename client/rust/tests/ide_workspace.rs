@@ -5,7 +5,7 @@ use serde_json::{json, Value};
 use ygg_rust_core::{engine, package, storage, workspace};
 
 const EXPECTED_PROGRAM_FINGERPRINT: &str =
-    "fddfb2a3ee5b46e4af484bba525b87d8d0d214951986b3d12463d55bf7e141e4";
+    "688d32f94f134cf96054bc3587e341018448fcebab063c5a5827ce5ff9048693";
 
 fn repo_root() -> PathBuf {
     // client/rust -> repo root
@@ -45,6 +45,32 @@ fn copy_dir_recursive(src: &Path, dst: &Path) {
             copy_dir_recursive(&entry.path(), &target);
         } else if meta.is_file() {
             fs::copy(entry.path(), &target).unwrap();
+        }
+    }
+}
+
+#[test]
+fn quickjs_checks_svg_namespaces_and_external_images() {
+    let mut files = storage::read_world_files_dir(&repo_root().join("test/fixtures/雾港")).unwrap();
+    files.insert(
+        "世界书/地点/地点.txt".into(),
+        "底图: {文件: map.svg, 范围: [0, 0, 1, 1]}\n".into(),
+    );
+    let standard = r##"<?xml version="1.0" encoding="UTF-8"?><svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"><rect id="a"/><use xlink:href="#a"/></svg>"##;
+    for (svg, safe) in [
+        (standard, true),
+        (r#"<svg xmlns="http://www.w3.org/1999/xhtml"/>"#, false),
+        ("<svg><style>.a{background:image-set('//evil.com/a.png' 1x)}</style></svg>", false),
+    ] {
+        files.insert("地图/map.svg".into(), svg.into());
+        let raw = engine::check_worldbook(serde_json::to_string(&files).unwrap()).unwrap();
+        let checked: Value = serde_json::from_str(&raw).unwrap();
+        let errors = checked["errors"].as_array().unwrap();
+        if safe {
+            assert!(errors.is_empty(), "{errors:?}");
+        } else {
+            assert_eq!(errors.len(), 1, "{errors:?}");
+            assert_eq!(errors[0]["规则"], "空间.SVG安全");
         }
     }
 }
