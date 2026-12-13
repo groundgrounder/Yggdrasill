@@ -1,3 +1,4 @@
+import {buildSpatialGraph, travelWarning} from './spatial.mjs';
 // 零 node:* 纯 JS 小说写作上下文路由、确定性 5 类防吃书检查与无剧透审校提示词引擎。
 import {createCalendar} from './calendar.mjs';
 import {compileWorldbook} from './catalog.mjs';
@@ -787,6 +788,28 @@ export async function checkNovelConsistency(worldFiles, novelTree, targetChapter
         ...(novelTree.branches ?? []).map(b => ({key: `branch:${b.id}`, chapters: b.chapters ?? []})),
       ]
     : [{key: 'single', chapters: targetChapters}];
+  if (decl.spatial) {
+    const graph = buildSpatialGraph(catalog, decl);
+    const targets = new Set(targetChapters.map(ch => ch.path));
+    for (const chapters of [novelTree.mainChapters ?? [], ...(novelTree.branches ?? []).map(b => b.chapters ?? [])]) {
+      const previous = new Map();
+      for (const chapter of chapters) {
+        const {location, time, present, narrativeOrder} = extractChapterAnchor(novelTree, chapter);
+        const interval = resolveCalendarInterval(calendar, time);
+        const visit = interval && narrativeOrder === '顺叙' && graph.nodes.get(location)?.positioned
+          ? {place: location, start: interval[0], end: interval[1]} : null;
+        for (const id of present) {
+          if (!groupMap.has(id)) continue;
+          const warning = visit && targets.has(chapter.path) && travelWarning(graph, previous.get(id), visit);
+          if (warning) push(chapter.path, 'spatial', 'spatial.travel_too_fast', 'warning', {
+            title: `角色「${id}」行程可能过快`, evidence: warning, entityId: id,
+            suggestion: '请核对两章的时间、地点或特殊通行方式。',
+          });
+          previous.set(id, visit);
+        }
+      }
+    }
+  }
   const regressionMap = new Map();
   if (isAll) {
     for (const seqGroup of sequences) {
@@ -1063,6 +1086,7 @@ export async function checkNovelConsistency(worldFiles, novelTree, targetChapter
   }
 
   const byCategory = {reference: 0, timeline: 0, character_lifecycle: 0, spoiler: 0, branch_choices: 0};
+  if (decl.spatial) byCategory.spatial = 0;
   for (const item of issues) {
     if (has(byCategory, item.category)) byCategory[item.category] += 1;
   }

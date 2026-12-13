@@ -1,3 +1,4 @@
+import {LOCATION_SPATIAL_FIELDS} from '../../core/contract.mjs';
 import {checkField, dimensionKeys} from '../../core/fields.mjs';
 import {has, isMap, isText, list, pairs, issue, matches} from '../../core/utils.mjs';
 
@@ -18,6 +19,7 @@ export function checkEntries(catalog, decl) {
       if (ids[library].has(entry.id)) add('条目.重复ID', file, `ID“${entry.id}”重复，首次出现于${ids[library].get(entry.id)}`);
       else ids[library].set(entry.id, file);
       const allowedKeys = library === '装备' ? [idKey, '名称', '唯一', ...Object.keys(fields)] : [idKey, '名称', ...Object.keys(fields)];
+      if (library === '地点') allowedKeys.push(...LOCATION_SPATIAL_FIELDS);
       for (const key of Object.keys(value)) if (!allowedKeys.includes(key)) add('条目.未声明字段', file, `字段“${key}”未声明`);
       if (!has(value, idKey)) add('条目.缺必填', file, `缺少必填字段“${idKey}”`);
       else if (value[idKey] !== entry.id) add('命名.文件名不符', file, `${idKey}必须等于文件名“${entry.id}”`);

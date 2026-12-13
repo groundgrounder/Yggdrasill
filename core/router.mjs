@@ -1,4 +1,5 @@
-import {DEBUT_PREFIX, FORESHADOW_DUE_WINDOW_DAYS, PROFILE_FIELDS} from './contract.mjs';
+import {buildSpatialGraph, renderLocationSlice} from './spatial.mjs';
+import {LOCATION_SPATIAL_FIELDS, DEBUT_PREFIX, FORESHADOW_DUE_WINDOW_DAYS, PROFILE_FIELDS} from './contract.mjs';
 import {evaluateCondition} from './conditions.mjs';
 import {createCalendar} from './calendar.mjs';
 import {protocolText, containerText, worldOverview, trimNewlines} from './text.mjs';
@@ -60,7 +61,7 @@ export function createRouter({catalog, decl, protocol, settings = {}, templates,
   const source = freeze(clone(catalog)), declaration = freeze(clone(decl));
   const isBookkeeping = bookkeeping === true;
   return Object.freeze({catalog: source, decl: declaration, protocol, settings: freeze(normalizeSettings(settings, declaration.libraries)),
-    bookkeeping: isBookkeeping,
+    spatial: buildSpatialGraph(source, declaration), bookkeeping: isBookkeeping,
     text: protocolText({catalog: source, decl: declaration, templates, bookkeeping: isBookkeeping}), overview: containerText(source, '世界概况'),
     calendar: createCalendar(declaration.calendar), groups: [...source.groups].sort(byID),
     entries: new Map(pairs(source.entries).map(([name, entries]) => [name, new Map(entries.map(entry => [entry.id, entry]))])),
@@ -309,13 +310,30 @@ function entryContext(router, view, present, places, mentions, audit) {
         const directory = directories.slice(0, index + 1).join('/'), file = `${directory}/${directories[index]}.txt`;
         if (descriptions.has(file)) continue;
         const record = router.descriptions.get(file);
-        if (record && nonempty(record.内容)) added.push({file, item: {说明: directories[index], 内容: clone(record.内容)}});
+        const content = clone(record?.内容);
+        if (file === '地点/地点.txt' && isMap(content)) delete content.底图;
+        if (nonempty(content)) added.push({file, item: {说明: directories[index], 内容: content}});
       }
-      const item = clone(entry.内容), size = chars(item) + added.reduce((sum, row) => sum + chars(row.item), 0);
+      const item = clone(entry.内容);
+      if (name === '地点') for (const key of LOCATION_SPATIAL_FIELDS) delete item[key];
+      const size = chars(item) + added.reduce((sum, row) => sum + chars(row.item), 0);
       if (log.字符 + size > budget) { log.略过.push({条目ID: id, 原因: '超出字符'}); continue; }
       for (const row of added) { descriptions.add(row.file); items.push(row.item); }
       items.push(item); log.字符 += size;
       log.选入.push({条目ID: id, 理由: reason, 字符: size});
+    }
+    if (name === '地点' && router.spatial.hasSpatialRouting && places.length && router.spatial.nodes.has(places[0])) {
+      const {slice} = renderLocationSlice(router.spatial, places[0], {
+        state: view.state, catalog: router.catalog, presentIds: present, excludePresent: true,
+      });
+      const item = {空间切片: slice};
+      if (log.字符 + chars(item) > budget) delete slice.角色分布;
+      const size = chars(item);
+      if (log.字符 + size <= budget) {
+        items.push(item);
+        log.字符 += size;
+        log.选入.push({条目ID: '空间切片', 理由: '空间切片', 字符: size});
+      } else log.略过.push({条目ID: '空间切片', 原因: '超出字符'});
     }
     audit[name] = log;
     if (items.length) output[name] = items;

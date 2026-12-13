@@ -1,6 +1,7 @@
 import {compileWorldbook} from '../core/catalog.mjs';
 import {checkLayout} from './rules/layout.mjs';
 import {checkDeclarations} from './rules/declarations.mjs';
+import {checkSpatial} from './rules/spatial.mjs';
 import {checkEntries} from './rules/entries.mjs';
 import {checkGroups} from './rules/groups.mjs';
 import {checkProfiles} from './rules/profiles.mjs';
@@ -18,7 +19,7 @@ import {issue} from './issue.mjs';
 export {issue} from './issue.mjs';
 export {checkSampling, samplingYears} from './rules/sampling.mjs';
 
-export async function checkWorldbookCore(root, {fs, path, sampling = true}) {
+export async function checkWorldbookCore(root, {fs, path, sampling = true, checkBasemapFiles = true}) {
   const {raw, compiled, decl, catalog, readIssues, loadIssues} = await compileWorldbook(root, {fs, path});
   const issues = [...readIssues, ...loadIssues];
   const run = async (stage, module, callback) => {
@@ -34,6 +35,7 @@ export async function checkWorldbookCore(root, {fs, path, sampling = true}) {
   issues.push(...await run('设定核对', 'checkDeclarations', () => checkDeclarations(raw, catalog, compiled)));
   issues.push(...await run('目录与布局', 'checkLayout', () => checkLayout(catalog, decl)));
   issues.push(...await run('条目', 'checkEntries', () => checkEntries(catalog, decl)));
+  issues.push(...await run('空间', 'checkSpatial', () => checkSpatial(catalog, decl, {root, fs, path, checkBasemapFiles})));
   issues.push(...await run('角色组', 'checkGroups', () => checkGroups(catalog, decl)));
   issues.push(...await run('档案', 'checkProfiles', () => checkProfiles(catalog, decl)));
   issues.push(...await run('事件', 'checkEvents', () => checkEvents(catalog, decl)));

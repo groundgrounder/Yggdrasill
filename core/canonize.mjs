@@ -214,7 +214,7 @@ export async function validateCanonizedWorldbook({
   try {
     if (!isMap(planOpenings) || !isMap(defaults)) throw new TypeError('方案开场配置与缺省值须为映射');
     const fs = createMemFs(files), path = memPath;
-    const checked = await checkWorldbookCore(root, {fs, path, sampling: !skipSampling});
+    const checked = await checkWorldbookCore(root, {fs, path, sampling: !skipSampling, checkBasemapFiles: false});
     const {errors, hints, summary} = checked;
     if (errors.length) return validationResult(errors, hints, [], summary);
     const {catalog, decl} = await compileWorldbook(root, {fs, path});

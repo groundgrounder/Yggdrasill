@@ -1,3 +1,4 @@
+import {groupDisplayName} from './profiles.mjs';
 import {LOCATION_SPATIAL_FIELDS} from './contract.mjs';
 import {codepointCompare, has, isMap, isText, issue, list, pairs} from './utils.mjs';
 
@@ -237,7 +238,7 @@ export function renderLocationSlice(graph, focusId, {state, catalog, presentIds 
     const {id, 内容: data} = group, run = state?.角色?.[id];
     if (excludePresent && presentIds.includes(id)) continue;
     if (state && (!state.开局?.角色组?.[id]?.启用 || run?.存亡 !== '存续')) continue;
-    places.get(state ? run.所在 : data?.初始所在)?.push(data?.显示名 || id);
+    places.get(state ? run.所在 : data?.初始所在)?.push(groupDisplayName(group, state));
   }
   const distribution = [...places].filter(([, names]) => names.length).map(([id, names]) =>
     `${nodes.get(id).name}：${names.join('、')}`);
