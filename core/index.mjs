@@ -20,3 +20,4 @@ export {TreeExportError, summarizeQuotes, exportEventTreeMarkdown} from './tree-
 export {ContextError, previewContext} from './context-preview.mjs';
 export {inspectProjectStatus, StatusError} from './project-status.mjs';
 export * from './novel.mjs';
+export * from './spatial.mjs';

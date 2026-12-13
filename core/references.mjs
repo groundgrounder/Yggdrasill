@@ -439,6 +439,10 @@ export function buildReferenceIndex(catalog = {}, decl = {}, options = {}) {
 
   function indexEntry(library, entry) {
     const sourceKey = entryKey(library, entry.id), sourceType = '条目', sourceFile = entry.文件;
+    if (library === '地点') list(entry.内容?.通道).forEach((edge, i) => addTarget({
+      sourceKey, sourceType, sourceFile, field: `通道[${i + 1}]${isMap(edge) ? '.目标' : ''}`, kind: '通道',
+      type: '条目', id: isMap(edge) ? edge.目标 : edge, library,
+    }));
     if (isText(entry.上级)) addTarget({sourceKey, sourceType, sourceFile, field: '上级', kind: '条目上级',
       type: '条目', id: entry.上级, library,
     });

@@ -1,7 +1,8 @@
+import {SPATIAL_KEYS} from './spatial.mjs';
 import {isAlias, isMap, isPair, isScalar, isSeq, parseDocument} from 'yaml';
 import {parseYaml, stringifyYaml} from './yaml.mjs';
 import {
-  CHAIN_FIELDS, DECLARATION_FILES, DIALOGUE_FIELDS, EVENT_BRANCH_FIELDS, EVENT_FIELDS, GROUP_FIELDS,
+  CHAIN_FIELDS, LOCATION_SPATIAL_FIELDS, DECLARATION_FILES, DIALOGUE_FIELDS, EVENT_BRANCH_FIELDS, EVENT_FIELDS, GROUP_FIELDS,
   OPENING_OPTION_FIELDS, OPENING_PLAN_FIELDS, POSITION_FIELDS, PROFILE_FIELDS, PROFILE_ITEM_FIELDS,
   TEXT_CONTAINERS, VERSION_FIELDS, WORLDLINE_FIELDS,
 } from './contract.mjs';
@@ -33,6 +34,7 @@ const CONDITION_PARAM_FIELDS = freeze({
 });
 
 const mapSpec = (order, children = {}) => ({order, children});
+const basemapSpec = mapSpec(['文件', '范围']);
 const seqSpec = items => ({items});
 
 const BASIC_SPEC = mapSpec(Object.keys(PROFILE_FIELDS.基本信息), {
@@ -127,7 +129,7 @@ export function formatYamlText(text, {kind, libraries = {}} = {}) {
 
 function specFor(kind, libraries) {
   switch (kind?.种类) {
-    case '声明': return kind.名称 === '时间回溯' ? TIME_LOOP_SPEC : null;
+    case '声明': return kind.名称 === '空间' ? mapSpec(SPATIAL_KEYS) : kind.名称 === '时间回溯' ? TIME_LOOP_SPEC : null;
     case '角色组': return GROUP_SPEC;
     case '事件': return EVENT_SPEC;
     case '角色位置': return POSITION_SPEC;
@@ -142,6 +144,7 @@ function specFor(kind, libraries) {
       const description = schema?.分法 === '按上下级'
         ? parts.length === 2 && stem === kind.库
         : stem === (parts.length === 2 ? kind.库 : parts.at(-2));
+      if (description && kind.库 === '地点') return {children: {底图: basemapSpec}};
       return description ? null : entrySpec(kind.库, schema);
     }
     default: return null;
@@ -153,6 +156,9 @@ function entrySpec(library, schema) {
   const names = Object.keys(fields);
   const children = Object.create(null);
   for (const name of names) children[name] = fieldSpec(fields[name]);
+  if (library === '地点') return mapSpec(['地点ID', '名称', ...names, ...LOCATION_SPATIAL_FIELDS], {
+    ...children, 通道: seqSpec(mapSpec(['目标', '地形', '双向', '方式'])), 底图: basemapSpec,
+  });
   return mapSpec(library === '装备' ? ['装备ID', '名称', '唯一', ...names] : [`${library}ID`, '名称', ...names], children);
 }
 

@@ -1,7 +1,8 @@
 import {parseYaml} from './yaml.mjs';
 import {createCalendar} from './calendar.mjs';
 import {dimensionKeys, referenceExists, resolveDomain} from './fields.mjs';
-import {DECLARATION_FILES, REQUIRED_DECLARATIONS, FIXED_ROOTS, TEXT_CONTAINERS, SKELETON_FIELDS,
+import {validateSpatialDeclaration} from './spatial.mjs';
+import {LOCATION_SPATIAL_FIELDS, DECLARATION_FILES, REQUIRED_DECLARATIONS, FIXED_ROOTS, TEXT_CONTAINERS, SKELETON_FIELDS,
   FIELD_KINDS, SHAPES, PROFILE_FIELDS, LENGTH_BUDGETS, RESERVED_IDS,
   TIME_LOOP_STRATEGIES, TIME_LOOP_DEFAULT_LIMITS, TIME_LOOP_FORBIDDEN_ROLE_FIELDS} from './contract.mjs';
 import {has, isMap, isText, texts, pairs, list, dict, issue} from './utils.mjs';
@@ -145,7 +146,7 @@ export function validateDeclarations(input) {
     if (!texts(value, allowEmpty)) add(rule, name, `${label}须为${allowEmpty ? '' : '非空'}无重复文本列表`);
   }
   for (const name of REQUIRED_DECLARATIONS) requireFile(name);
-  for (const name of DECLARATION_FILES) if (has(raw, name) && !isMap(raw[name])) add('设定.格式', name, '声明须为映射');
+  for (const name of DECLARATION_FILES) if (name !== '空间' && has(raw, name) && !isMap(raw[name])) add('设定.格式', name, '声明须为映射');
   let calendar = null;
   if (has(raw, '纪年')) {
     try { createCalendar(raw.纪年); calendar = structuredClone(raw.纪年); }
@@ -250,6 +251,8 @@ export function validateDeclarations(input) {
     if (!isMap(value)) { add('设定.字段声明', file, `${label}须为字段映射`); return; }
     for (const [name, schema] of pairs(value)) {
       if (!isText(name) || name === '名称' || name === 'ID' || name === `${label}ID`) add('设定.字段声明', file, `${label}不能声明空字段名、自身ID或名称`);
+      if (file === '条目库' && label === '地点' && LOCATION_SPATIAL_FIELDS.includes(name))
+        add('设定.字段声明', file, `地点不能重复声明内建字段“${name}”`);
       if (file === '条目库' && label === '装备' && name === '唯一') add('设定.字段声明', file, '装备不能重复声明内建字段“唯一”');
       field(schema, file, `${label}.${name}`, variables, types);
     }
@@ -432,5 +435,8 @@ export function validateDeclarations(input) {
       decl.timeLoop = {启用: false};
     }
   }
+  const space = has(raw, '空间') ? validateSpatialDeclaration(raw.空间) : {spatial: null, issues: []};
+  decl.spatial = space.spatial;
+  issues.push(...space.issues);
   return {decl: structuredClone(decl), issues};
 }

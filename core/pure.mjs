@@ -27,3 +27,4 @@ export {ContextError, previewContextCore, TEMPLATE_NAMES} from './context-previe
 export {StatusError, inspectProjectStatusCore} from './project-status-core.mjs';
 export * from './play.mjs';
 export * from './novel.mjs';
+export * from './spatial.mjs';
