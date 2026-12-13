@@ -944,7 +944,11 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
       breadcrumbs.add((parentId: null, label: l10n.ideMapWorldRoot));
     }
     if (parentNode != null) {
-      for (final ancId in parentNode.ancestors) {
+      final chainIds = <String>[
+        ...parentNode.ancestors,
+        if (!parentNode.ancestors.contains(parentNode.id)) parentNode.id,
+      ];
+      for (final ancId in chainIds) {
         final anc = wm.nodeById(ancId);
         if (anc == null) continue;
         if (_activeSpaceId != YggIdeSchema.spaceWorldId &&
@@ -1258,7 +1262,8 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
                           child: GestureDetector(
                             behavior: HitTestBehavior.translucent,
                             onPanUpdate: _editMode
-                                ? (DragUpdateDetails d) => _panCanvasBy(d.delta)
+                                ? (DragUpdateDetails d) =>
+                                      _panCanvasBy(d.delta * _currentScale)
                                 : null,
                             child: CustomPaint(
                               painter: WorldMapCanvasPainter(
@@ -1269,6 +1274,7 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
                                 nodeZLevels: nodeZLevels,
                                 tokens: tokens,
                                 scale: _currentScale,
+                                labelStyle: Theme.of(ctx).textTheme.labelSmall,
                                 selectedZLevel: _selectedZLevel,
                                 measureFromId: _measureFromId,
                                 measureToId: _measureToId,
@@ -1384,7 +1390,7 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
     required WorldMapNodeAggregation? aggregation,
     required WorldMapLayerLayout layout,
   }) {
-    const cardW = 148.0;
+    const cardW = 168.0;
     const cardH = 60.0;
     final selected = _selectedNodeId == node.id;
     final isAuto = placement?.isAutoLayout ?? !node.positioned;
@@ -1453,7 +1459,7 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
                         _dragWorldPos ?? placement?.worldPos ?? Offset.zero;
                     final deltaWorld = layout.canvasDeltaToWorldDelta(
                       d.delta,
-                      _currentScale,
+                      1.0,
                     );
                     setState(() {
                       _dragWorldPos = cur + deltaWorld;
@@ -1530,7 +1536,7 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
                     runSpacing: 2,
                     children: <Widget>[
                       if (isPlayLoc)
-                        YggPill(
+                        _MapCardTag(
                           label: l10n.ideMapActivePlayBadge,
                           foreground: tokens.semanticSuccess,
                           background: tokens.semanticSuccess.withValues(
@@ -1538,19 +1544,19 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
                           ),
                         ),
                       if (isNovelLoc)
-                        YggPill(
+                        _MapCardTag(
                           label: l10n.ideMapActiveNovelBadge,
                           foreground: tokens.semanticWarning,
                           background: tokens.semanticWarningSoft,
                         ),
                       if (isAuto)
-                        YggPill(
+                        _MapCardTag(
                           label: l10n.ideMapAutoLayoutBadge,
                           foreground: tokens.inkSecondary,
                           background: tokens.canvas,
                         ),
                       if (totalChars > 0 || totalEvents > 0)
-                        YggPill(
+                        _MapCardTag(
                           label: l10n.ideMapNodeStatsBadge(
                             totalChars,
                             totalEvents,
@@ -1929,13 +1935,15 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
                             node.id,
                           );
                           if (ok && context.mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text(
-                                  l10n.ideMapSetNovelLocationToast(node.name),
+                            ScaffoldMessenger.of(context)
+                              ..hideCurrentSnackBar()
+                              ..showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    l10n.ideMapSetNovelLocationToast(node.name),
+                                  ),
                                 ),
-                              ),
-                            );
+                              );
                           }
                         }
                       : null,
@@ -1950,11 +1958,13 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
                 onTap: () {
                   final cmd = l10n.ideMapTravelCommand(node.name);
                   widget.onPlayTravelTo!(node.id, cmd);
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text(l10n.ideMapTravelPrefilledToast(cmd)),
-                    ),
-                  );
+                  ScaffoldMessenger.of(context)
+                    ..hideCurrentSnackBar()
+                    ..showSnackBar(
+                      SnackBar(
+                        content: Text(l10n.ideMapTravelPrefilledToast(cmd)),
+                      ),
+                    );
                 },
               ),
           ],
@@ -2253,6 +2263,40 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
             ),
           ],
         ],
+      ),
+    );
+  }
+}
+
+class _MapCardTag extends StatelessWidget {
+  const _MapCardTag({
+    required this.label,
+    required this.foreground,
+    required this.background,
+  });
+
+  final String label;
+  final Color foreground;
+  final Color background;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: background,
+        borderRadius: BorderRadius.circular(YggRadii.pill),
+      ),
+      child: Text(
+        label,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+          fontSize: 10.5,
+          height: 1.2,
+          color: foreground,
+          fontWeight: FontWeight.w500,
+        ),
       ),
     );
   }

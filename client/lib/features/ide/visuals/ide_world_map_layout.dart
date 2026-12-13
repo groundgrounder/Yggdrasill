@@ -204,6 +204,10 @@ WorldMapLayerLayout computeWorldMapLayerLayout({
   // 将所有节点向上映射到其所属当前层代表节点，以发现下级通道带来的拓扑连通性
   final representativeOf = <String, String>{};
   for (final node in worldMap.nodes) {
+    if (visibleIdSet.contains(node.id)) {
+      representativeOf[node.id] = node.id;
+      continue;
+    }
     for (final anc in node.ancestors) {
       if (visibleIdSet.contains(anc)) {
         representativeOf[node.id] = anc;
@@ -673,6 +677,7 @@ Map<String, WorldMapNodeAggregation> computeWorldMapAggregations({
   };
 
   String? ancestorInLayer(String locId) {
+    if (visibleIds.contains(locId)) return locId;
     final node = nodeById[locId];
     if (node == null) return null;
     for (final anc in node.ancestors) {

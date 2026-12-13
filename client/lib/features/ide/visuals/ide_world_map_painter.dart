@@ -20,6 +20,7 @@ class WorldMapCanvasPainter extends CustomPainter {
     required this.nodeZLevels,
     required this.tokens,
     required this.scale,
+    this.labelStyle,
     this.selectedZLevel,
     this.measureFromId,
     this.measureToId,
@@ -33,6 +34,7 @@ class WorldMapCanvasPainter extends CustomPainter {
   final Map<String, double> nodeZLevels;
   final YggThemeTokens tokens;
   final double scale;
+  final TextStyle? labelStyle;
   final double? selectedZLevel;
   final String? measureFromId;
   final String? measureToId;
@@ -242,7 +244,7 @@ class WorldMapCanvasPainter extends CustomPainter {
     final painter = TextPainter(
       text: TextSpan(
         text: text,
-        style: TextStyle(
+        style: (labelStyle ?? const TextStyle()).copyWith(
           fontSize: 10.5,
           color: tokens.inkSecondary,
           fontWeight: FontWeight.w500,
@@ -278,6 +280,7 @@ class WorldMapCanvasPainter extends CustomPainter {
         oldDelegate.nodePositions != nodePositions ||
         oldDelegate.tokens != tokens ||
         (oldDelegate.scale - scale).abs() > 0.01 ||
+        oldDelegate.labelStyle != labelStyle ||
         oldDelegate.selectedZLevel != selectedZLevel ||
         oldDelegate.measureFromId != measureFromId ||
         oldDelegate.measureToId != measureToId ||
