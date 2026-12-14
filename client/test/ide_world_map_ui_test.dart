@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
@@ -2749,7 +2750,8 @@ void main() {
     expect(indepTip, contains('独立空间'));
   });
 
-  testWidgets('R1-v4 回归：锁定本层坐标系零跳动拖拽（自定义缩放/异步刷新/越界扩边平移补偿/主动适应画布）', (
+  final dragZoom = ValueVariant<String>(<String>{'放大', '缩小'});
+  testWidgets('R1-v5 回归：锁定本层坐标系零跳动拖拽（自定义缩放/异步刷新/越界扩边平移补偿/主动适应画布）', (
     WidgetTester tester,
   ) async {
     tester.view.devicePixelRatio = 1;
@@ -2829,22 +2831,36 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // 放大并微调视角至自定义缩放与平移态
-    await tester.tap(find.byKey(const Key('ide-map-zoom-in')));
-    await tester.tap(find.byKey(const Key('ide-map-zoom-in')));
+    // 分别从放大与缩小状态验证扩边，保留原有的放大态覆盖。
+    final zoomOut = dragZoom.currentValue == '缩小';
+    final zoomButton = find.byKey(
+      Key(zoomOut ? 'ide-map-zoom-out' : 'ide-map-zoom-in'),
+    );
+    await tester.tap(zoomButton);
+    await tester.tap(zoomButton);
     await tester.pumpAndSettle();
 
     final viewerFinder = find.byKey(const Key('ide-map-interactive-viewer'));
     final ctrl = tester
         .widget<InteractiveViewer>(viewerFinder)
         .transformationController!;
-    final customMatrix = Matrix4.copy(ctrl.value);
-    customMatrix.storage[12] += 28.0;
-    customMatrix.storage[13] -= 16.0;
-    ctrl.value = customMatrix;
-    await tester.pumpAndSettle();
+    if (!zoomOut) {
+      final customMatrix = Matrix4.copy(ctrl.value);
+      customMatrix.storage[12] += 28.0;
+      customMatrix.storage[13] -= 16.0;
+      ctrl.value = customMatrix;
+      await tester.pumpAndSettle();
+    }
 
-    final scaleBefore = ctrl.value.getMaxScaleOnAxis();
+    final scaleBefore = ctrl.value.storage[0];
+    final zoomLabel = find.byKey(const Key('ide-map-zoom-pct'));
+    final zoomBefore = tester.widget<Text>(zoomLabel).data;
+    final scaleBar = find.byKey(const Key('ide-map-scale-bar-label'));
+    final scaleBarBefore = tester.widget<Text>(scaleBar).data;
+    if (zoomOut) {
+      expect(scaleBefore, closeTo(0.672, 1e-6));
+    }
+    expect(zoomBefore, '${(scaleBefore * 100).round()}%');
     final cShangBefore = tester.getCenter(
       find.byKey(const Key('ide-map-node-marker-上城')),
     );
@@ -2874,7 +2890,7 @@ void main() {
     await tester.pumpAndSettle();
 
     // ① 缩放倍率严格不变（无 _needsFit 重置）
-    expect(ctrl.value.getMaxScaleOnAxis(), closeTo(scaleBefore, 1e-6));
+    expect(ctrl.value.storage[0], closeTo(scaleBefore, 1e-6));
     // ② 未拖动节点屏幕几何中心位移 < 0.5 px
     final cShangAfter1 = tester.getCenter(
       find.byKey(const Key('ide-map-node-marker-上城')),
@@ -2908,7 +2924,6 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(nodeOffsets['上城']![0], lessThan(-252.0));
     expect(nodeOffsets['上城']![1], greaterThan(852.0));
-    expect(ctrl.value.getMaxScaleOnAxis(), closeTo(scaleBefore, 1e-6));
     final cDockAfter2 = tester.getCenter(
       find.byKey(const Key('ide-map-node-marker-码头区')),
     );
@@ -2921,6 +2936,9 @@ void main() {
     expect((cDockAfter2 - cDockAfter1).distance, lessThan(0.5));
     expect((cLightAfter2 - cLightAfter1).distance, lessThan(0.5));
     expect((cShangAfter2 - cShangAtRelease).distance, lessThan(1.0));
+    expect(tester.widget<Text>(zoomLabel).data, zoomBefore);
+    expect(tester.widget<Text>(scaleBar).data, scaleBarBefore);
+    expect(ctrl.value.getMaxScaleOnAxis(), closeTo(scaleBefore, 1e-6));
 
     // ⑤ 主动点击顶栏「适应画布」按钮后才解锁重算居中布局
     await tester.tap(find.byKey(const Key('ide-map-zoom-fit')));
@@ -2929,7 +2947,258 @@ void main() {
       (ctrl.value.getMaxScaleOnAxis() - scaleBefore).abs(),
       greaterThan(0.05),
     );
+  }, variant: dragZoom);
+
+  Finder nodeMarker(String id) => find.byKey(Key('ide-map-node-marker-$id'));
+
+  List<String> xyInputs(WidgetTester tester) => <String>[
+    for (final axis in <String>['x', 'y'])
+      tester
+          .widget<TextField>(find.byKey(Key('ide-map-coord-input-$axis')))
+          .controller!
+          .text,
+  ];
+
+  Future<TestGesture> moveNode(WidgetTester tester, String id) async {
+    final gesture = await tester.startGesture(
+      tester.getCenter(nodeMarker(id)),
+      kind: PointerDeviceKind.mouse,
+    );
+    await gesture.moveBy(const Offset(18, -12));
+    await gesture.moveBy(const Offset(40, -30));
+    await tester.pump();
+    return gesture;
+  }
+
+  Future<void> openEditableMap(
+    WidgetTester tester,
+    _WorldMapTestGateway gateway, {
+    Future<void> Function(Map<String, String>)? onSave,
+  }) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1280, 820);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    await tester.pumpWidget(
+      _wrapMapApp(
+        child: Scaffold(
+          body: IdeWorldMapView(
+            worldMap: _buildVisualsModel(
+              includeSpatialConfig: gateway.hasSpatialConfig,
+              positioned: gateway.positioned,
+            ).worldMap,
+            gateway: gateway,
+            filesProvider: () => gateway.files,
+            onOpenSource: (_, _) {},
+            initialEditMode: true,
+            onSaveSpatialFiles: onSave,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('R2-v5 回归：取消空间初始化后节点归位且 X/Y 立即恢复', (WidgetTester tester) async {
+    final gateway = _WorldMapTestGateway(
+      files: <String, String>{},
+      hasSpatialConfig: false,
+      positioned: false,
+    );
+    await openEditableMap(tester, gateway);
+    await tester.tap(nodeMarker('灯塔'));
+    await tester.pumpAndSettle();
+    final start = tester.getCenter(nodeMarker('灯塔'));
+    final original = xyInputs(tester);
+
+    final drag = await moveNode(tester, '灯塔');
+    final preview = xyInputs(tester);
+    expect(preview[0], isNot(original[0]));
+    expect(preview[1], isNot(original[1]));
+    await drag.up();
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const Key('ide-map-init-spatial-dialog')),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const Key('ide-map-init-cancel-btn')));
+    await tester.pump();
+
+    expect(tester.getCenter(nodeMarker('灯塔')), start);
+    expect(xyInputs(tester), original);
+    expect(gateway.spatialUpdateCalls, isEmpty);
   });
+
+  testWidgets('R3-v5 回归：手势取消恢复节点和 X/Y，下一次拖拽可以保存', (WidgetTester tester) async {
+    final gateway = _WorldMapTestGateway(files: <String, String>{});
+    await openEditableMap(tester, gateway);
+    await tester.tap(nodeMarker('灯塔'));
+    await tester.pumpAndSettle();
+    final start = tester.getCenter(nodeMarker('灯塔'));
+    final original = xyInputs(tester);
+
+    final drag = await moveNode(tester, '灯塔');
+    expect(tester.getCenter(nodeMarker('灯塔')), isNot(start));
+    expect(xyInputs(tester), isNot(original));
+    expect(find.byKey(const Key('ide-map-drag-preview')), findsOneWidget);
+    await drag.cancel();
+    await tester.pump();
+
+    expect(tester.getCenter(nodeMarker('灯塔')), start);
+    expect(xyInputs(tester), original);
+    expect(find.byKey(const Key('ide-map-drag-preview')), findsNothing);
+    expect(gateway.spatialUpdateCalls, isEmpty);
+
+    final retry = await moveNode(tester, '灯塔');
+    await retry.up();
+    await tester.pumpAndSettle();
+    expect(gateway.spatialUpdateCalls.single['locationId'], '灯塔');
+  });
+
+  testWidgets('R3-v5 回归：保存挂起期间另一节点无预览、无假落位，完成后可再次拖拽', (
+    WidgetTester tester,
+  ) async {
+    final gateway = _WorldMapTestGateway(files: <String, String>{});
+    final releaseSave = Completer<void>();
+    await openEditableMap(
+      tester,
+      gateway,
+      onSave: (updated) async {
+        await releaseSave.future;
+        gateway.files.addAll(updated);
+      },
+    );
+    final lighthouseStart = tester.getCenter(nodeMarker('灯塔'));
+    final first = await moveNode(tester, '上城');
+    final upperTownDrop = tester.getCenter(nodeMarker('上城'));
+    await first.up();
+    await tester.pumpAndSettle();
+    expect(gateway.spatialUpdateCalls.single['locationId'], '上城');
+    expect(gateway.files, isEmpty);
+    final savingInputs = xyInputs(tester);
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const Key('ide-map-coord-input-x')))
+          .enabled,
+      isFalse,
+    );
+
+    final blocked = await moveNode(tester, '灯塔');
+    final blockedCenter = tester.getCenter(nodeMarker('灯塔'));
+    final blockedInputs = xyInputs(tester);
+    await blocked.up();
+    await tester.pumpAndSettle();
+    expect(tester.getCenter(nodeMarker('灯塔')), lighthouseStart);
+    expect(blockedCenter, lighthouseStart);
+    expect(blockedInputs, savingInputs);
+    expect(gateway.spatialUpdateCalls.single['locationId'], '上城');
+
+    releaseSave.complete();
+    await tester.pumpAndSettle();
+    expect(gateway.files.keys.single, endsWith('/上城/上城.txt'));
+    expect(
+      (tester.getCenter(nodeMarker('上城')) - upperTownDrop).distance,
+      lessThan(1.0),
+    );
+
+    final retry = await moveNode(tester, '灯塔');
+    await retry.up();
+    await tester.pumpAndSettle();
+    expect(
+      gateway.spatialUpdateCalls.map((call) => call['locationId']),
+      <String>['上城', '灯塔'],
+    );
+    expect(gateway.files, hasLength(2));
+  });
+
+  final presetEntry = ValueVariant<String>(<String>{'拖拽', '表单'});
+  testWidgets('R4-v5 回归：先保存纯数字再套用古风预设，已定位节点保持原位', (WidgetTester tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1280, 820);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    final files = <String, String>{};
+    final gateway = _WorldMapTestGateway(
+      files: files,
+      hasSpatialConfig: false,
+      positioned: false,
+    );
+    final savedOffsets = <String, List<double>>{};
+    await tester.pumpWidget(
+      _wrapMapApp(
+        child: Scaffold(
+          body: StatefulBuilder(
+            builder: (context, setState) {
+              final raw = _buildPositionedWorldMapJson(
+                includeSpatialConfig: gateway.hasSpatialConfig,
+                positioned: false,
+              );
+              raw['hasAnySpatialFields'] = savedOffsets.isNotEmpty;
+              for (final node
+                  in (raw['nodes'] as List).cast<Map<String, dynamic>>()) {
+                final saved = savedOffsets[node['id']];
+                if (saved != null) {
+                  node['positioned'] = true;
+                  node['offset'] = saved;
+                  node['globalCoord'] = saved;
+                }
+              }
+              return IdeWorldMapView(
+                worldMap: IdeWorldMapModel.fromJson(raw),
+                gateway: gateway,
+                filesProvider: () => files,
+                onOpenSource: (_, _) {},
+                initialEditMode: true,
+                onSaveSpatialFiles: (updated) async {
+                  files.addAll(updated);
+                  final call = gateway.spatialUpdateCalls.last;
+                  final id = call['locationId'] as String;
+                  final offset = (call['offset'] as List)
+                      .map((axis) => double.parse(axis.toString()))
+                      .toList();
+                  setState(() => savedOffsets[id] = offset);
+                },
+              );
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final first = await moveNode(tester, '灯塔');
+    await first.up();
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('ide-map-init-numeric-btn')));
+    await tester.pumpAndSettle();
+    final lighthouseBefore = tester.getCenter(nodeMarker('灯塔'));
+    final lighthouseFile = files.keys.single;
+    final savedLighthouseContent = files[lighthouseFile];
+    expect(savedOffsets.keys.single, '灯塔');
+    expect(files, isNot(contains(YggIdeSchema.fileSpatialDecl)));
+
+    if (presetEntry.currentValue == '拖拽') {
+      final second = await moveNode(tester, '码头区');
+      await second.up();
+    } else {
+      await tester.tap(nodeMarker('码头区'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('ide-map-coord-apply-btn')));
+    }
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('ide-map-preset-ancient')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('ide-map-init-confirm-btn')));
+    await tester.pumpAndSettle();
+
+    expect(files, contains(YggIdeSchema.fileSpatialDecl));
+    expect(savedOffsets, contains('码头区'));
+    expect(files[lighthouseFile], savedLighthouseContent);
+    expect(
+      (tester.getCenter(nodeMarker('灯塔')) - lighthouseBefore).distance,
+      lessThan(0.5),
+    );
+  }, variant: presetEntry);
 
   testWidgets('R2-v4 回归：无坐标旧世界书拖拽第 1 个节点双分支零洗牌（仅纯数字 / 古风预设逆变换）与 2× 截图实证', (
     WidgetTester tester,

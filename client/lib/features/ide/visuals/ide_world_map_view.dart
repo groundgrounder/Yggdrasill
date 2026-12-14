@@ -339,6 +339,10 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
   List<IdeWorldMapNode> _currentLayerNodes() =>
       _layerNodesFor(widget.worldMap, _activeSpaceId, _currentParentId);
 
+  bool get _allCurrentLayerNodesUnpositioned => _currentLayerNodes().every(
+    (node) => !node.positioned && !_optimisticOffsets.containsKey(node.id),
+  );
+
   void _clearLayerLock({bool clearOptimistic = true}) {
     _lockedLayerKey = null;
     _lockedLayout = null;
@@ -431,7 +435,7 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
     if (compensateTransform &&
         (nextLayout.expandLeftPx.abs() > 1e-9 ||
             nextLayout.expandTopPx.abs() > 1e-9)) {
-      final scale = _transformCtrl.value.getMaxScaleOnAxis();
+      final scale = _matrixPlanarScale(_transformCtrl.value);
       final dx = -nextLayout.expandLeftPx * scale;
       final dy = -nextLayout.expandTopPx * scale;
       if (mutateTransformInPlace) {
@@ -640,8 +644,14 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
     });
   }
 
+  double _matrixPlanarScale(Matrix4 matrix) {
+    final x = matrix.storage[0];
+    final y = matrix.storage[1];
+    return math.sqrt(x * x + y * y);
+  }
+
   void _onTransformChanged() {
-    final s = _transformCtrl.value.getMaxScaleOnAxis();
+    final s = _matrixPlanarScale(_transformCtrl.value);
     if ((s - _currentScale).abs() > 0.005 && mounted) {
       setState(() => _currentScale = s);
     }
@@ -657,6 +667,7 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
     _transformCtrl.value = Matrix4.identity()
       ..storage[0] = fit
       ..storage[5] = fit
+      ..storage[10] = fit
       ..storage[12] = tx
       ..storage[13] = ty;
     _fitScale = fit;
@@ -668,7 +679,7 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
         .clamp(math.min(_minScale, _fitScale * 0.7), _maxScale)
         .toDouble();
     final current = _transformCtrl.value;
-    final oldScale = current.getMaxScaleOnAxis();
+    final oldScale = _matrixPlanarScale(current);
     if (oldScale <= 0) return;
     final focal =
         viewportFocal ??
@@ -681,6 +692,7 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
     _transformCtrl.value = Matrix4.identity()
       ..storage[0] = clamped
       ..storage[5] = clamped
+      ..storage[10] = clamped
       ..storage[12] = newTx
       ..storage[13] = newTy;
     setState(() => _currentScale = clamped);
@@ -979,6 +991,13 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
     }
   }
 
+  void _discardDragPreview() {
+    if (_draggingNodeId == null) return;
+    _draggingNodeId = null;
+    _dragWorldPos = null;
+    _syncCoordInputsFromSelection();
+  }
+
   Future<void> _commitDraggedCoordinate(
     IdeWorldMapNode node,
     Offset newWorldPos,
@@ -1028,7 +1047,9 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
         if (!mounted || choice == null) {
           return;
         }
-        scaleFactor = spatialPresetScaleFactor(choice.preset);
+        if (_allCurrentLayerNodesUnpositioned) {
+          scaleFactor = spatialPresetScaleFactor(choice.preset);
+        }
         if (choice.preset != null) {
           final initRaw = await widget.gateway.ideUpdateLocationSpatial(
             filesJson: jsonEncode(files),
@@ -1126,7 +1147,7 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
           ..clear()
           ..addAll(prevOptimistic);
         _transformCtrl.value = prevTransform;
-        if (_selectedNodeId == node.id) {
+        if (_draggingNodeId == null && _selectedNodeId == node.id) {
           _syncCoordInputsFromSelection();
         }
       });
@@ -1139,8 +1160,7 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
       if (mounted) {
         setState(() {
           _savingCoord = false;
-          _draggingNodeId = null;
-          _dragWorldPos = null;
+          _discardDragPreview();
         });
       }
     }
@@ -1164,7 +1184,6 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
       _optimisticOffsets,
     );
     final prevTransform = Matrix4.copy(_transformCtrl.value);
-    final hadAutoLayoutNodes = _lockedLayout?.hasAutoLayoutNodes ?? false;
 
     setState(() {
       _savingCoord = true;
@@ -1184,7 +1203,9 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
         if (!mounted || choice == null) {
           return;
         }
-        scaleFactor = spatialPresetScaleFactor(choice.preset);
+        if (_allCurrentLayerNodesUnpositioned) {
+          scaleFactor = spatialPresetScaleFactor(choice.preset);
+        }
         if (choice.preset != null) {
           final initRaw = await widget.gateway.ideUpdateLocationSpatial(
             filesJson: jsonEncode(files),
@@ -1212,7 +1233,7 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
 
           // 若用户保留了未定位自动排布预填的纯数字 X/Y，按预设尺度因子平滑放大以实现零跳动
           final prevPlacement = _lockedLayout?.placements[node.id];
-          if (!node.positioned &&
+          if (scaleFactor != 1.0 &&
               prevPlacement != null &&
               prevPlacement.isAutoLayout) {
             final xNum = double.tryParse(xRaw);
@@ -1278,7 +1299,7 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
       if (mounted) {
         setState(() {
           _coordEditorError = null;
-          if (initializedConfig && scaleFactor != 1.0 && hadAutoLayoutNodes) {
+          if (initializedConfig && scaleFactor != 1.0) {
             _applyPresetInverseScale(scaleFactor);
           }
           _frozenUnpositionedCoords.remove(node.id);
@@ -2317,6 +2338,7 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
             onTap: () => _handleNodeTap(node),
             onPanStart: _editMode
                 ? (_) {
+                    if (_savingCoord) return;
                     final changedSelection = _selectedNodeId != node.id;
                     final startWorld = placement?.worldPos ?? Offset.zero;
                     setState(() {
@@ -2332,7 +2354,7 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
                 : null,
             onPanUpdate: _editMode
                 ? (DragUpdateDetails d) {
-                    if (_draggingNodeId != node.id) return;
+                    if (_savingCoord || _draggingNodeId != node.id) return;
                     final cur =
                         _dragWorldPos ?? placement?.worldPos ?? Offset.zero;
                     final deltaWorld = layout.canvasDeltaToWorldDelta(
@@ -2350,11 +2372,19 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
                 : null,
             onPanEnd: _editMode
                 ? (_) {
-                    if (_draggingNodeId != node.id || _dragWorldPos == null) {
+                    if (_savingCoord ||
+                        _draggingNodeId != node.id ||
+                        _dragWorldPos == null) {
                       return;
                     }
                     final targetPos = _dragWorldPos!;
                     unawaited(_commitDraggedCoordinate(node, targetPos));
+                  }
+                : null,
+            onPanCancel: _editMode
+                ? () {
+                    if (_savingCoord || _draggingNodeId != node.id) return;
+                    setState(_discardDragPreview);
                   }
                 : null,
           ),
@@ -3259,6 +3289,7 @@ class _MapLocationNode extends StatefulWidget {
     this.onPanStart,
     this.onPanUpdate,
     this.onPanEnd,
+    this.onPanCancel,
   });
 
   final Key nodeKey;
@@ -3282,6 +3313,7 @@ class _MapLocationNode extends StatefulWidget {
   final GestureDragStartCallback? onPanStart;
   final GestureDragUpdateCallback? onPanUpdate;
   final GestureDragEndCallback? onPanEnd;
+  final GestureDragCancelCallback? onPanCancel;
 
   @override
   State<_MapLocationNode> createState() => _MapLocationNodeState();
@@ -3309,7 +3341,7 @@ class _MapLocationNodeState extends State<_MapLocationNode> {
         ? tokens.semanticWarning
         : tokens.inkPrimary;
 
-    return MouseRegion(
+    final node = MouseRegion(
       cursor: widget.editMode
           ? SystemMouseCursors.grab
           : SystemMouseCursors.click,
@@ -3322,6 +3354,7 @@ class _MapLocationNodeState extends State<_MapLocationNode> {
         onPanStart: widget.onPanStart,
         onPanUpdate: widget.onPanUpdate,
         onPanEnd: widget.onPanEnd,
+        onPanCancel: widget.onPanCancel,
         child: Tooltip(
           message: widget.tooltip,
           waitDuration: const Duration(milliseconds: 300),
@@ -3434,6 +3467,11 @@ class _MapLocationNodeState extends State<_MapLocationNode> {
           ),
         ),
       ),
+    );
+    return Listener(
+      // Flutter 会对已识别拖拽的 PointerCancelEvent 调用 onPanEnd，先清除预览以免写盘。
+      onPointerCancel: (_) => widget.onPanCancel?.call(),
+      child: node,
     );
   }
 }
