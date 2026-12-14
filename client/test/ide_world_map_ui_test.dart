@@ -835,21 +835,104 @@ class _WorldMapTestGateway
     }
     if (action == 'setCoord') {
       final locId = (payload['locationId'] ?? '').toString();
-      final rawOff = (payload['offset'] as List<dynamic>)
-          .map((dynamic e) => (e as num).toDouble())
-          .toList();
+      final rawList = payload['offset'];
+      if (rawList is! List || (rawList.length != 2 && rawList.length != 3)) {
+        return jsonEncode(<String, dynamic>{
+          'ok': false,
+          'error': 'offset 须为长度 2 或 3 的数组',
+        });
+      }
+      const units = <String, double>{'里': 300.0, '丈': 2.0, '步': 1.0};
+      final parsed = <double>[];
+      for (var i = 0; i < rawList.length; i++) {
+        final item = rawList[i];
+        if (item is num && item.isFinite) {
+          parsed.add(item.toDouble());
+          continue;
+        }
+        if (item is String) {
+          final trimmed = item.trim();
+          if (trimmed.isEmpty) {
+            return jsonEncode(<String, dynamic>{
+              'ok': false,
+              'error': '坐标分量不能为空',
+            });
+          }
+          final pure = double.tryParse(trimmed);
+          if (pure != null && pure.isFinite) {
+            parsed.add(pure);
+            continue;
+          }
+          if (hasSpatialConfig) {
+            double? matched;
+            for (final entry in units.entries) {
+              if (trimmed.endsWith(entry.key)) {
+                final numPart = trimmed
+                    .substring(0, trimmed.length - entry.key.length)
+                    .trimRight();
+                final val = double.tryParse(numPart);
+                if (val != null && val.isFinite) {
+                  matched = val * entry.value;
+                  break;
+                }
+              }
+            }
+            if (matched != null) {
+              parsed.add(matched);
+              continue;
+            }
+          }
+          return jsonEncode(<String, dynamic>{
+            'ok': false,
+            'error': '无法解析坐标「$trimmed」：长度须为有限数字或带已声明单位的数值',
+          });
+        }
+        return jsonEncode(<String, dynamic>{'ok': false, 'error': '坐标分量类型非法'});
+      }
+
+      final hasNonZeroZ = parsed.length >= 3 && parsed[2].abs() > 1e-9;
+      final norm = hasNonZeroZ
+          ? <double>[parsed[0], parsed[1], parsed[2]]
+          : <double>[parsed[0], parsed[1]];
+      final resolved = <double>[
+        parsed[0],
+        parsed[1],
+        hasNonZeroZ ? parsed[2] : 0.0,
+      ];
       positioned = true;
       if (locId == '灯塔') {
-        lastSavedLighthouseOffset = rawOff;
+        lastSavedLighthouseOffset = resolved;
       }
+
+      String fmtAxis(double v, {required bool isZ}) {
+        String concise(double n) {
+          final clean = n.abs() < 1e-9 ? 0.0 : n;
+          final r = double.parse(clean.toStringAsFixed(4));
+          return r == r.roundToDouble() ? r.round().toString() : r.toString();
+        }
+
+        final absV = v.abs();
+        if (absV <= 1e-9) {
+          return isZ ? '0步' : '0步';
+        }
+        for (final entry in units.entries) {
+          if (absV >= entry.value) {
+            return '${concise(v / entry.value)}${entry.key}';
+          }
+        }
+        return '${concise(v)}步';
+      }
+
       final formatted = hasSpatialConfig
-          ? <String>[
-              '${(rawOff[0] / 300).toStringAsFixed(1)}里',
-              '${(rawOff[1] / 300).toStringAsFixed(1)}里',
+          ? <Object>[
+              fmtAxis(norm[0], isZ: false),
+              fmtAxis(norm[1], isZ: false),
+              if (norm.length >= 3) fmtAxis(norm[2], isZ: true),
             ]
-          : <num>[
-              double.parse(rawOff[0].toStringAsFixed(1)),
-              double.parse(rawOff[1].toStringAsFixed(1)),
+          : <Object>[
+              double.parse(norm[0].toStringAsFixed(4)),
+              double.parse(norm[1].toStringAsFixed(4)),
+              if (norm.length >= 3) double.parse(norm[2].toStringAsFixed(4)),
             ];
       final targetPath = '世界书/地点/雾港/$locId/$locId.txt';
       final coordYaml = formatted.join(', ');
@@ -857,6 +940,7 @@ class _WorldMapTestGateway
         'ok': true,
         'file': targetPath,
         'formattedCoord': formatted,
+        'resolvedOffset': resolved,
         'content': '地点ID: $locId\n类型: 地标\n概况: 已通过地图拖拽更新坐标。\n坐标: [$coordYaml]\n',
       });
     }
@@ -2322,348 +2406,1069 @@ void main() {
     expect(fullGateway.sliceCalls.last, equals('议事阁'));
   });
 
-  testWidgets(
-    'R1-v3 回归：地图顶栏统一为 36px 轻量纯图标 + 中文悬停提示与单一紧凑缩放组（宽/窄屏均无静态文字按钮）',
-    (WidgetTester tester) async {
-      final cjk = RegExp(r'[\u4e00-\u9fff]');
+  testWidgets('R1-v3 回归：地图顶栏统一为 36px 轻量纯图标 + 中文悬停提示与单一紧凑缩放组（宽/窄屏均无静态文字按钮）', (
+    WidgetTester tester,
+  ) async {
+    final cjk = RegExp(r'[\u4e00-\u9fff]');
 
-      void expectPureIconWithChineseTooltip(Key buttonKey, String expectedTip) {
-        final finder = find.byKey(buttonKey);
-        expect(finder, findsOneWidget);
-        expect(
-          find.descendant(of: finder, matching: find.byType(Text)),
-          findsNothing,
-          reason: '$buttonKey 必须为纯图标按钮，不得包含静态 Text 子组件',
-        );
-        expect(
-          find.descendant(of: finder, matching: find.byType(Icon)),
-          findsOneWidget,
-        );
-        final tooltipFinder = find.descendant(
-          of: finder,
-          matching: find.byType(Tooltip),
-        );
-        expect(tooltipFinder, findsOneWidget);
-        final msg = tester.widget<Tooltip>(tooltipFinder).message ?? '';
-        expect(msg, isNotEmpty);
-        expect(cjk.hasMatch(msg), isTrue);
-        expect(msg, equals(expectedTip));
-      }
+    void expectPureIconWithChineseTooltip(Key buttonKey, String expectedTip) {
+      final finder = find.byKey(buttonKey);
+      expect(finder, findsOneWidget);
+      expect(
+        find.descendant(of: finder, matching: find.byType(Text)),
+        findsNothing,
+        reason: '$buttonKey 必须为纯图标按钮，不得包含静态 Text 子组件',
+      );
+      expect(
+        find.descendant(of: finder, matching: find.byType(Icon)),
+        findsOneWidget,
+      );
+      final tooltipFinder = find.descendant(
+        of: finder,
+        matching: find.byType(Tooltip),
+      );
+      expect(tooltipFinder, findsOneWidget);
+      final msg = tester.widget<Tooltip>(tooltipFinder).message ?? '';
+      expect(msg, isNotEmpty);
+      expect(cjk.hasMatch(msg), isTrue);
+      expect(msg, equals(expectedTip));
+    }
 
-      // 1. 宽屏（1280×820）：验证 36px 高度、surface 底色、纯图标按钮与紧凑缩放组
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = const Size(1280, 820);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      addTearDown(tester.view.resetPhysicalSize);
+    // 1. 宽屏（1280×820）：验证 36px 高度、surface 底色、纯图标按钮与紧凑缩放组
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1280, 820);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
 
-      final files = <String, String>{};
-      final gateway = _WorldMapTestGateway(files: files);
+    final files = <String, String>{};
+    final gateway = _WorldMapTestGateway(files: files);
 
-      await tester.pumpWidget(
-        _wrapMapApp(
-          child: Scaffold(
-            body: IdeWorldMapView(
-              worldMap: _buildVisualsModel().worldMap,
-              gateway: gateway,
-              filesProvider: () => files,
-              onOpenSource: (_, _) {},
-            ),
+    await tester.pumpWidget(
+      _wrapMapApp(
+        child: Scaffold(
+          body: IdeWorldMapView(
+            worldMap: _buildVisualsModel().worldMap,
+            gateway: gateway,
+            filesProvider: () => files,
+            onOpenSource: (_, _) {},
           ),
         ),
-      );
-      await tester.pumpAndSettle();
+      ),
+    );
+    await tester.pumpAndSettle();
 
-      final toolbarFinder = find.byKey(const Key('ide-map-toolbar'));
-      expect(toolbarFinder, findsOneWidget);
-      expect(tester.getSize(toolbarFinder).height, closeTo(36.0, 0.1));
+    final toolbarFinder = find.byKey(const Key('ide-map-toolbar'));
+    expect(toolbarFinder, findsOneWidget);
+    expect(tester.getSize(toolbarFinder).height, closeTo(36.0, 0.1));
 
-      expectPureIconWithChineseTooltip(const Key('ide-map-edit-toggle'), '编辑位置');
-      expectPureIconWithChineseTooltip(const Key('ide-map-measure-toggle'), '测距');
-      expectPureIconWithChineseTooltip(const Key('ide-map-zoom-fit'), '适应画布');
-      expectPureIconWithChineseTooltip(
-        const Key('ide-map-details-toggle'),
-        '收起信息',
-      );
+    expectPureIconWithChineseTooltip(const Key('ide-map-edit-toggle'), '编辑位置');
+    expectPureIconWithChineseTooltip(const Key('ide-map-measure-toggle'), '测距');
+    expectPureIconWithChineseTooltip(const Key('ide-map-zoom-fit'), '适应画布');
+    expectPureIconWithChineseTooltip(
+      const Key('ide-map-details-toggle'),
+      '收起信息',
+    );
 
-      // 缩放控制收拢至单一 ide-map-zoom-group 容器内
-      final zoomGroup = find.byKey(const Key('ide-map-zoom-group'));
-      expect(zoomGroup, findsOneWidget);
-      expect(
-        find.descendant(
-          of: zoomGroup,
-          matching: find.byKey(const Key('ide-map-zoom-out')),
-        ),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(
-          of: zoomGroup,
-          matching: find.byKey(const Key('ide-map-zoom-pct')),
-        ),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(
-          of: zoomGroup,
-          matching: find.byKey(const Key('ide-map-zoom-in')),
-        ),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(
-          of: zoomGroup,
-          matching: find.byKey(const Key('ide-map-zoom-fit')),
-        ),
-        findsOneWidget,
-      );
+    // 缩放控制收拢至单一 ide-map-zoom-group 容器内
+    final zoomGroup = find.byKey(const Key('ide-map-zoom-group'));
+    expect(zoomGroup, findsOneWidget);
+    expect(
+      find.descendant(
+        of: zoomGroup,
+        matching: find.byKey(const Key('ide-map-zoom-out')),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: zoomGroup,
+        matching: find.byKey(const Key('ide-map-zoom-pct')),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: zoomGroup,
+        matching: find.byKey(const Key('ide-map-zoom-in')),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: zoomGroup,
+        matching: find.byKey(const Key('ide-map-zoom-fit')),
+      ),
+      findsOneWidget,
+    );
 
-      // 2. 极窄宽度（420×720 < 460px）：保留纯图标适应画布且 0 溢出
-      tester.view.physicalSize = const Size(420, 720);
-      await tester.pumpAndSettle();
-      expect(tester.takeException(), isNull);
-      expect(find.byKey(const Key('ide-map-zoom-group')), findsNothing);
-      expectPureIconWithChineseTooltip(const Key('ide-map-edit-toggle'), '编辑位置');
-      expectPureIconWithChineseTooltip(const Key('ide-map-measure-toggle'), '测距');
-      expectPureIconWithChineseTooltip(const Key('ide-map-zoom-fit'), '适应画布');
-      expectPureIconWithChineseTooltip(
-        const Key('ide-map-details-toggle'),
-        '收起信息',
-      );
-    },
-  );
+    // 2. 极窄宽度（420×720 < 460px）：保留纯图标适应画布且 0 溢出
+    tester.view.physicalSize = const Size(420, 720);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.byKey(const Key('ide-map-zoom-group')), findsNothing);
+    expectPureIconWithChineseTooltip(const Key('ide-map-edit-toggle'), '编辑位置');
+    expectPureIconWithChineseTooltip(const Key('ide-map-measure-toggle'), '测距');
+    expectPureIconWithChineseTooltip(const Key('ide-map-zoom-fit'), '适应画布');
+    expectPureIconWithChineseTooltip(
+      const Key('ide-map-details-toggle'),
+      '收起信息',
+    );
+  });
 
-  testWidgets(
-    'R2-v3 回归：地点去卡片化为精准对心 4 种地图节点形态、极小角标与完整悬停 Tooltip 承接',
-    (WidgetTester tester) async {
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = const Size(1280, 820);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      addTearDown(tester.view.resetPhysicalSize);
+  testWidgets('R2-v3 回归：地点去卡片化为精准对心 4 种地图节点形态、极小角标与完整悬停 Tooltip 承接', (
+    WidgetTester tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1280, 820);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
 
-      final files = <String, String>{};
-      final gateway = _WorldMapTestGateway(files: files);
+    final files = <String, String>{};
+    final gateway = _WorldMapTestGateway(files: files);
 
-      // 1. 已定位世界层：验证普通实心点（码头区/灯塔）、可下钻双环点（上城）、精准几何对心与悬停 Tooltip
-      await tester.pumpWidget(
-        _wrapMapApp(
-          child: Scaffold(
-            body: IdeWorldMapView(
-              worldMap: _buildVisualsModel().worldMap,
-              gateway: gateway,
-              filesProvider: () => files,
-              onOpenSource: (_, _) {},
-              activePlayLocationId: '上城',
-              activeNovelLocationId: '码头区',
-            ),
+    // 1. 已定位世界层：验证普通实心点（码头区/灯塔）、可下钻双环点（上城）、精准几何对心与悬停 Tooltip
+    await tester.pumpWidget(
+      _wrapMapApp(
+        child: Scaffold(
+          body: IdeWorldMapView(
+            worldMap: _buildVisualsModel().worldMap,
+            gateway: gateway,
+            filesProvider: () => files,
+            onOpenSource: (_, _) {},
+            activePlayLocationId: '上城',
+            activeNovelLocationId: '码头区',
           ),
         ),
-      );
-      await tester.pumpAndSettle();
+      ),
+    );
+    await tester.pumpAndSettle();
 
-      final shangchengMarker = tester.widget<WorldMapNodeMarker>(
-        find.byKey(const Key('ide-map-node-marker-上城')),
-      );
-      expect(shangchengMarker.shape, equals(WorldMapNodeShape.compound));
-      expect(shangchengMarker.hasChildren, isTrue);
-      expect(shangchengMarker.isPlayLocation, isTrue);
+    final shangchengMarker = tester.widget<WorldMapNodeMarker>(
+      find.byKey(const Key('ide-map-node-marker-上城')),
+    );
+    expect(shangchengMarker.shape, equals(WorldMapNodeShape.compound));
+    expect(shangchengMarker.hasChildren, isTrue);
+    expect(shangchengMarker.isPlayLocation, isTrue);
 
-      final dockMarker = tester.widget<WorldMapNodeMarker>(
-        find.byKey(const Key('ide-map-node-marker-码头区')),
-      );
-      expect(dockMarker.shape, equals(WorldMapNodeShape.standard));
-      expect(dockMarker.isNovelLocation, isTrue);
+    final dockMarker = tester.widget<WorldMapNodeMarker>(
+      find.byKey(const Key('ide-map-node-marker-码头区')),
+    );
+    expect(dockMarker.shape, equals(WorldMapNodeShape.standard));
+    expect(dockMarker.isNovelLocation, isTrue);
 
-      final lighthouseMarker = tester.widget<WorldMapNodeMarker>(
-        find.byKey(const Key('ide-map-node-marker-灯塔')),
-      );
-      expect(lighthouseMarker.shape, equals(WorldMapNodeShape.standard));
+    final lighthouseMarker = tester.widget<WorldMapNodeMarker>(
+      find.byKey(const Key('ide-map-node-marker-灯塔')),
+    );
+    expect(lighthouseMarker.shape, equals(WorldMapNodeShape.standard));
 
-      // 节点不再是 168px 矩形卡片，且热区 >= 36×36；节点内不再堆叠「当前所在 / 本章地点」胶囊墙
-      final shangchengBox = tester.getSize(
-        find.byKey(const Key('ide-map-node-上城')),
-      );
-      expect(shangchengBox.width, greaterThanOrEqualTo(36));
-      expect(shangchengBox.width, lessThan(130));
-      expect(shangchengBox.height, greaterThanOrEqualTo(36));
-      expect(
-        find.descendant(
-          of: find.byKey(const Key('ide-map-node-上城')),
-          matching: find.text('当前所在'),
-        ),
-        findsNothing,
-      );
-      expect(
-        find.descendant(
-          of: find.byKey(const Key('ide-map-node-码头区')),
-          matching: find.text('本章地点'),
-        ),
-        findsNothing,
-      );
+    // 节点不再是 168px 矩形卡片，且热区 >= 36×36；节点内不再堆叠「当前所在 / 本章地点」胶囊墙
+    final shangchengBox = tester.getSize(
+      find.byKey(const Key('ide-map-node-上城')),
+    );
+    expect(shangchengBox.width, greaterThanOrEqualTo(36));
+    expect(shangchengBox.width, lessThan(130));
+    expect(shangchengBox.height, greaterThanOrEqualTo(36));
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('ide-map-node-上城')),
+        matching: find.text('当前所在'),
+      ),
+      findsNothing,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('ide-map-node-码头区')),
+        matching: find.text('本章地点'),
+      ),
+      findsNothing,
+    );
 
-      // 右上角极小数量角标：上城共 2 人 + 1 事件 = 3
-      expect(
-        find.descendant(
-          of: find.byKey(const Key('ide-map-node-badge-上城')),
-          matching: find.text('3'),
-        ),
-        findsOneWidget,
-      );
+    // 右上角极小数量角标：上城共 2 人 + 1 事件 = 3
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('ide-map-node-badge-上城')),
+        matching: find.text('3'),
+      ),
+      findsOneWidget,
+    );
 
-      // 悬停 Tooltip 完整承接地名、状态标签、下级提示与人物/事件统计
-      final shangchengTip = tester
-          .widget<Tooltip>(
-            find.descendant(
-              of: find.byKey(const Key('ide-map-node-上城')),
-              matching: find.byType(Tooltip),
-            ),
-          )
-          .message!;
-      expect(shangchengTip, contains('上城'));
-      expect(shangchengTip, contains('当前所在'));
-      expect(shangchengTip, contains('含 1 处下级地点'));
-      expect(shangchengTip, contains('2 人 · 1 事件'));
+    // 悬停 Tooltip 完整承接地名、状态标签、下级提示与人物/事件统计
+    final shangchengTip = tester
+        .widget<Tooltip>(
+          find.descendant(
+            of: find.byKey(const Key('ide-map-node-上城')),
+            matching: find.byType(Tooltip),
+          ),
+        )
+        .message!;
+    expect(shangchengTip, contains('上城'));
+    expect(shangchengTip, contains('当前所在'));
+    expect(shangchengTip, contains('含 1 处下级地点'));
+    expect(shangchengTip, contains('2 人 · 1 事件'));
 
-      final dockTip = tester
-          .widget<Tooltip>(
-            find.descendant(
-              of: find.byKey(const Key('ide-map-node-码头区')),
-              matching: find.byType(Tooltip),
-            ),
-          )
-          .message!;
-      expect(dockTip, contains('码头区'));
-      expect(dockTip, contains('本章地点'));
-      expect(dockTip, contains('0 人 · 1 事件'));
+    final dockTip = tester
+        .widget<Tooltip>(
+          find.descendant(
+            of: find.byKey(const Key('ide-map-node-码头区')),
+            matching: find.byType(Tooltip),
+          ),
+        )
+        .message!;
+    expect(dockTip, contains('码头区'));
+    expect(dockTip, contains('本章地点'));
+    expect(dockTip, contains('0 人 · 1 事件'));
 
-      // 节点圆心严格按真实坐标对心：上城(0,600) 与 灯塔(1800,600) 同纬，码头区(900,0) 居中偏南
-      final cShang = tester.getCenter(
-        find.byKey(const Key('ide-map-node-marker-上城')),
-      );
-      final cLight = tester.getCenter(
-        find.byKey(const Key('ide-map-node-marker-灯塔')),
-      );
-      final cDock = tester.getCenter(
-        find.byKey(const Key('ide-map-node-marker-码头区')),
-      );
-      expect((cShang.dy - cLight.dy).abs(), lessThan(0.5));
-      expect((cDock.dx - (cShang.dx + cLight.dx) / 2).abs(), lessThan(0.5));
-      expect(cDock.dy, greaterThan(cShang.dy));
+    // 节点圆心严格按真实坐标对心：上城(0,600) 与 灯塔(1800,600) 同纬，码头区(900,0) 居中偏南
+    final cShang = tester.getCenter(
+      find.byKey(const Key('ide-map-node-marker-上城')),
+    );
+    final cLight = tester.getCenter(
+      find.byKey(const Key('ide-map-node-marker-灯塔')),
+    );
+    final cDock = tester.getCenter(
+      find.byKey(const Key('ide-map-node-marker-码头区')),
+    );
+    expect((cShang.dy - cLight.dy).abs(), lessThan(0.5));
+    expect((cDock.dx - (cShang.dx + cLight.dx) / 2).abs(), lessThan(0.5));
+    expect(cDock.dy, greaterThan(cShang.dy));
 
-      // 2. 未定位自动排布层：节点呈空心虚线圆环且状态由 Tooltip + 右侧详情栏承接（节点内无「自动排布」胶囊）
-      await tester.pumpWidget(
-        _wrapMapApp(
-          child: Scaffold(
-            body: IdeWorldMapView(
-              key: const ValueKey<String>('r2-v3-unpositioned'),
-              worldMap: _buildVisualsModel(
-                includeSpatialConfig: false,
-                positioned: false,
-              ).worldMap,
-              gateway: gateway,
-              filesProvider: () => files,
-              onOpenSource: (_, _) {},
-            ),
+    // 2. 未定位自动排布层：节点呈空心虚线圆环且状态由 Tooltip + 右侧详情栏承接（节点内无「自动排布」胶囊）
+    await tester.pumpWidget(
+      _wrapMapApp(
+        child: Scaffold(
+          body: IdeWorldMapView(
+            key: const ValueKey<String>('r2-v3-unpositioned'),
+            worldMap: _buildVisualsModel(
+              includeSpatialConfig: false,
+              positioned: false,
+            ).worldMap,
+            gateway: gateway,
+            filesProvider: () => files,
+            onOpenSource: (_, _) {},
           ),
         ),
-      );
-      await tester.pumpAndSettle();
+      ),
+    );
+    await tester.pumpAndSettle();
 
-      final autoMarker = tester.widget<WorldMapNodeMarker>(
-        find.byKey(const Key('ide-map-node-marker-灯塔')),
-      );
-      expect(autoMarker.shape, equals(WorldMapNodeShape.unpositioned));
-      expect(autoMarker.isAutoLayout, isTrue);
-      expect(
-        find.descendant(
-          of: find.byKey(const Key('ide-map-node-灯塔')),
-          matching: find.text('自动排布'),
-        ),
-        findsNothing,
-      );
-      final autoTip = tester
-          .widget<Tooltip>(
-            find.descendant(
-              of: find.byKey(const Key('ide-map-node-灯塔')),
-              matching: find.byType(Tooltip),
-            ),
-          )
-          .message!;
-      expect(autoTip, contains('自动排布'));
+    final autoMarker = tester.widget<WorldMapNodeMarker>(
+      find.byKey(const Key('ide-map-node-marker-灯塔')),
+    );
+    expect(autoMarker.shape, equals(WorldMapNodeShape.unpositioned));
+    expect(autoMarker.isAutoLayout, isTrue);
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('ide-map-node-灯塔')),
+        matching: find.text('自动排布'),
+      ),
+      findsNothing,
+    );
+    final autoTip = tester
+        .widget<Tooltip>(
+          find.descendant(
+            of: find.byKey(const Key('ide-map-node-灯塔')),
+            matching: find.byType(Tooltip),
+          ),
+        )
+        .message!;
+    expect(autoTip, contains('自动排布'));
 
-      // 3. 独立空间入口节点：渲染为旋转 45° 菱形地标点（WorldMapNodeShape.independent）
-      final indepLeafMap = IdeWorldMapModel.fromJson(<String, dynamic>{
-        'hasSpatialConfig': true,
-        'hasAnySpatialFields': true,
-        'spatial': <String, dynamic>{
-          'baseUnit': '步',
-          'units': <String, dynamic>{'步': 1, '里': 300},
-          'timeBase': '日',
-          'defaultRate': '步行',
-          'rates': <String, dynamic>{'步行': 6000},
-          'terrainFactors': const <String, dynamic>{},
+    // 3. 独立空间入口节点：渲染为旋转 45° 菱形地标点（WorldMapNodeShape.independent）
+    final indepLeafMap = IdeWorldMapModel.fromJson(<String, dynamic>{
+      'hasSpatialConfig': true,
+      'hasAnySpatialFields': true,
+      'spatial': <String, dynamic>{
+        'baseUnit': '步',
+        'units': <String, dynamic>{'步': 1, '里': 300},
+        'timeBase': '日',
+        'defaultRate': '步行',
+        'rates': <String, dynamic>{'步行': 6000},
+        'terrainFactors': const <String, dynamic>{},
+      },
+      'spaces': <Map<String, dynamic>>[
+        <String, dynamic>{
+          'id': '雾境裂隙',
+          'name': '雾境裂隙',
+          'rootNodeIds': const <String>['雾境裂隙'],
         },
+      ],
+      'timelinePoints': const <dynamic>[],
+      'nodes': <Map<String, dynamic>>[
+        <String, dynamic>{
+          'id': '雾境裂隙',
+          'name': '雾境裂隙',
+          'type': '异界',
+          'summary': '独立秘境入口。',
+          'parentId': null,
+          'ancestors': const <String>[],
+          'spaceId': '雾境裂隙',
+          'independent': true,
+          'positioned': true,
+          'offset': const <double>[0, 0],
+          'globalCoord': const <double>[0, 0],
+          'zLevel': 0,
+          'missingParentCoord': false,
+          'childrenIds': const <String>[],
+          'directCharacters': const <String>[],
+          'directEvents': const <dynamic>[],
+          'file': '世界书/地点/雾境裂隙.txt',
+          'line': 1,
+        },
+      ],
+      'edges': const <dynamic>[],
+      'characters': const <dynamic>[],
+    });
+
+    await tester.pumpWidget(
+      _wrapMapApp(
+        child: Scaffold(
+          body: IdeWorldMapView(
+            key: const ValueKey<String>('r2-v3-independent'),
+            worldMap: indepLeafMap,
+            gateway: gateway,
+            filesProvider: () => files,
+            onOpenSource: (_, _) {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final indepMarker = tester.widget<WorldMapNodeMarker>(
+      find.byKey(const Key('ide-map-node-marker-雾境裂隙')),
+    );
+    expect(indepMarker.shape, equals(WorldMapNodeShape.independent));
+    final indepTip = tester
+        .widget<Tooltip>(
+          find.descendant(
+            of: find.byKey(const Key('ide-map-node-雾境裂隙')),
+            matching: find.byType(Tooltip),
+          ),
+        )
+        .message!;
+    expect(indepTip, contains('独立空间'));
+  });
+
+  testWidgets('R1-v4 回归：锁定本层坐标系零跳动拖拽（自定义缩放/异步刷新/越界扩边平移补偿/主动适应画布）', (
+    WidgetTester tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1280, 820);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+
+    final nodeOffsets = <String, List<double>>{
+      '上城': <double>[0, 600, 0],
+      '码头区': <double>[900, 0, 0],
+      '灯塔': <double>[1800, 600, 0],
+    };
+
+    IdeWorldMapModel buildDynamicMap() {
+      final raw = _buildPositionedWorldMapJson();
+      final nodes = (raw['nodes'] as List<dynamic>)
+          .cast<Map<String, dynamic>>();
+      for (final node in nodes) {
+        final id = node['id'].toString();
+        final custom = nodeOffsets[id];
+        if (custom != null) {
+          node['offset'] = custom;
+          node['globalCoord'] = custom;
+          node['zLevel'] = custom[2];
+        }
+      }
+      return IdeWorldMapModel.fromJson(raw);
+    }
+
+    final files = <String, String>{
+      '世界书/设定/空间.yaml': '基准单位: 步\n',
+      '世界书/地点/雾港/上城/上城.txt': '地点ID: 上城\n坐标: [0里, 2里]\n',
+      '世界书/地点/雾港/码头区/码头区.txt': '地点ID: 码头区\n坐标: [3里, 0里]\n',
+      '世界书/地点/雾港/灯塔/灯塔.txt': '地点ID: 灯塔\n坐标: [6里, 2里]\n',
+    };
+    final gateway = _WorldMapTestGateway(files: files);
+
+    var currentMap = buildDynamicMap();
+    late StateSetter hostSetState;
+
+    await tester.pumpWidget(
+      _wrapMapApp(
+        child: Scaffold(
+          body: StatefulBuilder(
+            builder: (BuildContext context, StateSetter setState) {
+              hostSetState = setState;
+              return IdeWorldMapView(
+                worldMap: currentMap,
+                gateway: gateway,
+                filesProvider: () => files,
+                onOpenSource: (_, _) {},
+                onSaveSpatialFiles: (Map<String, String> updated) async {
+                  files.addAll(updated);
+                  // 模拟异步写盘延迟后回传全新 worldMap
+                  await Future<void>.delayed(const Duration(milliseconds: 24));
+                  final last = gateway.spatialUpdateCalls.lastWhere(
+                    (c) => c['action'] == 'setCoord',
+                  );
+                  final id = last['locationId'].toString();
+                  final off = (last['offset'] as List<dynamic>)
+                      .map((dynamic e) => (e as num).toDouble())
+                      .toList();
+                  nodeOffsets[id] = <double>[
+                    off[0],
+                    off[1],
+                    off.length >= 3 ? off[2] : 0.0,
+                  ];
+                  hostSetState(() {
+                    currentMap = buildDynamicMap();
+                  });
+                },
+              );
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // 放大并微调视角至自定义缩放与平移态
+    await tester.tap(find.byKey(const Key('ide-map-zoom-in')));
+    await tester.tap(find.byKey(const Key('ide-map-zoom-in')));
+    await tester.pumpAndSettle();
+
+    final viewerFinder = find.byKey(const Key('ide-map-interactive-viewer'));
+    final ctrl = tester
+        .widget<InteractiveViewer>(viewerFinder)
+        .transformationController!;
+    final customMatrix = Matrix4.copy(ctrl.value);
+    customMatrix.storage[12] += 28.0;
+    customMatrix.storage[13] -= 16.0;
+    ctrl.value = customMatrix;
+    await tester.pumpAndSettle();
+
+    final scaleBefore = ctrl.value.getMaxScaleOnAxis();
+    final cShangBefore = tester.getCenter(
+      find.byKey(const Key('ide-map-node-marker-上城')),
+    );
+    final cDockBefore = tester.getCenter(
+      find.byKey(const Key('ide-map-node-marker-码头区')),
+    );
+    final cLightBefore = tester.getCenter(
+      find.byKey(const Key('ide-map-node-marker-灯塔')),
+    );
+
+    // 开启编辑模式，在边界内拖拽「灯塔」
+    await tester.tap(find.byKey(const Key('ide-map-edit-toggle')));
+    await tester.pumpAndSettle();
+
+    final drag1 = await tester.startGesture(
+      cLightBefore,
+      kind: PointerDeviceKind.mouse,
+    );
+    await drag1.moveBy(const Offset(18, -12));
+    await drag1.moveBy(const Offset(36, -24));
+    await tester.pump();
+    final cLightAtRelease = tester.getCenter(
+      find.byKey(const Key('ide-map-node-marker-灯塔')),
+    );
+    expect((cLightAtRelease - cLightBefore).distance, greaterThan(20.0));
+    await drag1.up();
+    await tester.pumpAndSettle();
+
+    // ① 缩放倍率严格不变（无 _needsFit 重置）
+    expect(ctrl.value.getMaxScaleOnAxis(), closeTo(scaleBefore, 1e-6));
+    // ② 未拖动节点屏幕几何中心位移 < 0.5 px
+    final cShangAfter1 = tester.getCenter(
+      find.byKey(const Key('ide-map-node-marker-上城')),
+    );
+    final cDockAfter1 = tester.getCenter(
+      find.byKey(const Key('ide-map-node-marker-码头区')),
+    );
+    expect((cShangAfter1 - cShangBefore).distance, lessThan(0.5));
+    expect((cDockAfter1 - cDockBefore).distance, lessThan(0.5));
+    // ③ 被拖节点精准停在松手屏幕位置（< 1.0 px）
+    final cLightAfter1 = tester.getCenter(
+      find.byKey(const Key('ide-map-node-marker-灯塔')),
+    );
+    expect((cLightAfter1 - cLightAtRelease).distance, lessThan(1.0));
+
+    // ④ 向左上拖出原画布边界，触发 expandLeftPx > 0 & expandTopPx > 0 静默扩边平移补偿
+    final drag2 = await tester.startGesture(
+      cShangAfter1,
+      kind: PointerDeviceKind.mouse,
+    );
+    for (var i = 0; i < 8; i++) {
+      await drag2.moveBy(const Offset(-34, -26));
+    }
+    await tester.pump();
+    final cShangAtRelease = tester.getCenter(
+      find.byKey(const Key('ide-map-node-marker-上城')),
+    );
+    await drag2.up();
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(nodeOffsets['上城']![0], lessThan(-252.0));
+    expect(nodeOffsets['上城']![1], greaterThan(852.0));
+    expect(ctrl.value.getMaxScaleOnAxis(), closeTo(scaleBefore, 1e-6));
+    final cDockAfter2 = tester.getCenter(
+      find.byKey(const Key('ide-map-node-marker-码头区')),
+    );
+    final cLightAfter2 = tester.getCenter(
+      find.byKey(const Key('ide-map-node-marker-灯塔')),
+    );
+    final cShangAfter2 = tester.getCenter(
+      find.byKey(const Key('ide-map-node-marker-上城')),
+    );
+    expect((cDockAfter2 - cDockAfter1).distance, lessThan(0.5));
+    expect((cLightAfter2 - cLightAfter1).distance, lessThan(0.5));
+    expect((cShangAfter2 - cShangAtRelease).distance, lessThan(1.0));
+
+    // ⑤ 主动点击顶栏「适应画布」按钮后才解锁重算居中布局
+    await tester.tap(find.byKey(const Key('ide-map-zoom-fit')));
+    await tester.pumpAndSettle();
+    expect(
+      (ctrl.value.getMaxScaleOnAxis() - scaleBefore).abs(),
+      greaterThan(0.05),
+    );
+  });
+
+  testWidgets('R2-v4 回归：无坐标旧世界书拖拽第 1 个节点双分支零洗牌（仅纯数字 / 古风预设逆变换）与 2× 截图实证', (
+    WidgetTester tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1360, 860);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    await _loadCaptureFonts(tester);
+
+    IdeWorldMapModel buildLegacyWorldMap({
+      required bool hasSpatialConfig,
+      required Map<String, List<double>> positionedOverrides,
+    }) {
+      final specs = <({String id, String type, String summary})>[
+        (id: '上城', type: '街区', summary: '陡坡上的石砌街区，窄巷挡风。'),
+        (id: '码头区', type: '街区', summary: '栈桥之间夹着晒网场，石阶旁留有潮痕。'),
+        (id: '灯塔', type: '地标', summary: '灰石塔立在东岬，旋梯通向灯室。'),
+        (id: '西市', type: '市集', summary: '晨间鱼获与干货交易之地。'),
+        (id: '北关', type: '关隘', summary: '扼守陆路山谷的旧石关门。'),
+      ];
+      return IdeWorldMapModel.fromJson(<String, dynamic>{
+        'hasSpatialConfig': hasSpatialConfig,
+        'hasAnySpatialFields': positionedOverrides.isNotEmpty,
+        'spatial': hasSpatialConfig
+            ? <String, dynamic>{
+                'baseUnit': '步',
+                'units': <String, dynamic>{'步': 1, '丈': 2, '里': 300},
+                'timeBase': '日',
+                'defaultRate': '步行',
+                'rates': <String, dynamic>{'步行': 6000, '骑行': 30000},
+                'terrainFactors': <String, dynamic>{'官道': 0.8, '山路': 1.5},
+              }
+            : null,
         'spaces': <Map<String, dynamic>>[
           <String, dynamic>{
-            'id': '雾境裂隙',
-            'name': '雾境裂隙',
-            'rootNodeIds': const <String>['雾境裂隙'],
+            'id': '__world__',
+            'name': '世界',
+            'rootNodeIds': specs.map((s) => s.id).toList(),
           },
         ],
         'timelinePoints': const <dynamic>[],
         'nodes': <Map<String, dynamic>>[
-          <String, dynamic>{
-            'id': '雾境裂隙',
-            'name': '雾境裂隙',
-            'type': '异界',
-            'summary': '独立秘境入口。',
-            'parentId': null,
-            'ancestors': const <String>[],
-            'spaceId': '雾境裂隙',
-            'independent': true,
-            'positioned': true,
-            'offset': const <double>[0, 0],
-            'globalCoord': const <double>[0, 0],
-            'zLevel': 0,
-            'missingParentCoord': false,
-            'childrenIds': const <String>[],
-            'directCharacters': const <String>[],
-            'directEvents': const <dynamic>[],
-            'file': '世界书/地点/雾境裂隙.txt',
-            'line': 1,
-          },
+          for (final s in specs)
+            <String, dynamic>{
+              'id': s.id,
+              'name': s.id,
+              'type': s.type,
+              'summary': s.summary,
+              'parentId': null,
+              'ancestors': const <String>[],
+              'spaceId': '__world__',
+              'independent': false,
+              'positioned': positionedOverrides.containsKey(s.id),
+              'offset': positionedOverrides[s.id],
+              'globalCoord': positionedOverrides[s.id],
+              'zLevel': positionedOverrides[s.id]?.elementAtOrNull(2) ?? 0.0,
+              'missingParentCoord': false,
+              'childrenIds': const <String>[],
+              'directCharacters': const <String>[],
+              'directEvents': const <dynamic>[],
+              'file': '世界书/地点/雾港/${s.id}/${s.id}.txt',
+              'line': 1,
+            },
         ],
         'edges': const <dynamic>[],
         'characters': const <dynamic>[],
       });
+    }
+
+    // 分支 A：全未定位旧世界书拖拽第 1 个节点 -> 选择「仅保存纯数字坐标」
+    final filesA = <String, String>{
+      for (final id in const <String>['上城', '码头区', '灯塔', '西市', '北关'])
+        '世界书/地点/雾港/$id/$id.txt': '地点ID: $id\n类型: 地标\n概况: 旧世界书无坐标。\n',
+    };
+    final gatewayA = _WorldMapTestGateway(
+      files: filesA,
+      hasSpatialConfig: false,
+      positioned: false,
+    );
+    final positionedA = <String, List<double>>{};
+    var mapA = buildLegacyWorldMap(
+      hasSpatialConfig: false,
+      positionedOverrides: positionedA,
+    );
+    late StateSetter setStateA;
+
+    await tester.pumpWidget(
+      _wrapMapApp(
+        child: Scaffold(
+          body: StatefulBuilder(
+            builder: (BuildContext context, StateSetter setState) {
+              setStateA = setState;
+              return IdeWorldMapView(
+                key: const ValueKey<String>('r2-v4-numeric'),
+                worldMap: mapA,
+                gateway: gatewayA,
+                filesProvider: () => filesA,
+                onOpenSource: (_, _) {},
+                initialEditMode: true,
+                onSaveSpatialFiles: (Map<String, String> updated) async {
+                  filesA.addAll(updated);
+                  final last = gatewayA.spatialUpdateCalls.lastWhere(
+                    (c) => c['action'] == 'setCoord',
+                  );
+                  final id = last['locationId'].toString();
+                  final off = (last['offset'] as List<dynamic>)
+                      .map((dynamic e) => (e as num).toDouble())
+                      .toList();
+                  positionedA[id] = <double>[
+                    off[0],
+                    off[1],
+                    off.length >= 3 ? off[2] : 0.0,
+                  ];
+                  setStateA(() {
+                    mapA = buildLegacyWorldMap(
+                      hasSpatialConfig: gatewayA.hasSpatialConfig,
+                      positionedOverrides: positionedA,
+                    );
+                  });
+                },
+              );
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    const unmovedIds = <String>['上城', '码头区', '西市', '北关'];
+    final beforeA = <String, Offset>{
+      for (final id in <String>[...unmovedIds, '灯塔'])
+        id: tester.getCenter(find.byKey(Key('ide-map-node-marker-$id'))),
+    };
+
+    final dragA = await tester.startGesture(
+      beforeA['灯塔']!,
+      kind: PointerDeviceKind.mouse,
+    );
+    await dragA.moveBy(const Offset(36, -24));
+    await dragA.moveBy(const Offset(36, -24));
+    await tester.pump();
+    final dropA = tester.getCenter(
+      find.byKey(const Key('ide-map-node-marker-灯塔')),
+    );
+    await dragA.up();
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const Key('ide-map-init-spatial-dialog')),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const Key('ide-map-init-numeric-btn')));
+    await tester.pumpAndSettle();
+
+    for (final id in unmovedIds) {
+      final after = tester.getCenter(
+        find.byKey(Key('ide-map-node-marker-$id')),
+      );
+      expect(
+        (after - beforeA[id]!).distance,
+        lessThan(0.5),
+        reason: '纯数字分支下未定位节点「$id」必须原地冻结不得洗牌',
+      );
+      final marker = tester.widget<WorldMapNodeMarker>(
+        find.byKey(Key('ide-map-node-marker-$id')),
+      );
+      expect(marker.shape, equals(WorldMapNodeShape.unpositioned));
+    }
+    final lightAfterA = tester.getCenter(
+      find.byKey(const Key('ide-map-node-marker-灯塔')),
+    );
+    expect((lightAfterA - dropA).distance, lessThan(1.0));
+    expect(
+      tester
+          .widget<WorldMapNodeMarker>(
+            find.byKey(const Key('ide-map-node-marker-灯塔')),
+          )
+          .shape,
+      equals(WorldMapNodeShape.standard),
+    );
+
+    // 分支 B：全未定位旧世界书拖拽第 1 个节点 -> 套用古风预设（等比逆变换 0 像素跳动 + 物理比例尺切为「里」）
+    final filesB = <String, String>{
+      for (final id in const <String>['上城', '码头区', '灯塔', '西市', '北关'])
+        '世界书/地点/雾港/$id/$id.txt': '地点ID: $id\n类型: 地标\n概况: 旧世界书无坐标。\n',
+    };
+    final gatewayB = _WorldMapTestGateway(
+      files: filesB,
+      hasSpatialConfig: false,
+      positioned: false,
+    );
+    final positionedB = <String, List<double>>{};
+    var mapB = buildLegacyWorldMap(
+      hasSpatialConfig: false,
+      positionedOverrides: positionedB,
+    );
+    late StateSetter setStateB;
+
+    await tester.pumpWidget(
+      _wrapMapApp(
+        child: Scaffold(
+          body: StatefulBuilder(
+            builder: (BuildContext context, StateSetter setState) {
+              setStateB = setState;
+              return IdeWorldMapView(
+                key: const ValueKey<String>('r2-v4-ancient'),
+                worldMap: mapB,
+                gateway: gatewayB,
+                filesProvider: () => filesB,
+                onOpenSource: (_, _) {},
+                initialEditMode: true,
+                onSaveSpatialFiles: (Map<String, String> updated) async {
+                  filesB.addAll(updated);
+                  final last = gatewayB.spatialUpdateCalls.lastWhere(
+                    (c) => c['action'] == 'setCoord',
+                  );
+                  final id = last['locationId'].toString();
+                  final off = (last['offset'] as List<dynamic>)
+                      .map((dynamic e) => (e as num).toDouble())
+                      .toList();
+                  positionedB[id] = <double>[
+                    off[0],
+                    off[1],
+                    off.length >= 3 ? off[2] : 0.0,
+                  ];
+                  setStateB(() {
+                    mapB = buildLegacyWorldMap(
+                      hasSpatialConfig: gatewayB.hasSpatialConfig,
+                      positionedOverrides: positionedB,
+                    );
+                  });
+                },
+              );
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final scaleLabelBefore = tester
+        .widget<Text>(find.byKey(const Key('ide-map-scale-bar-label')))
+        .data!;
+    expect(scaleLabelBefore, contains('单位'));
+
+    final beforeB = <String, Offset>{
+      for (final id in <String>[...unmovedIds, '灯塔'])
+        id: tester.getCenter(find.byKey(Key('ide-map-node-marker-$id'))),
+    };
+
+    final dragB = await tester.startGesture(
+      beforeB['灯塔']!,
+      kind: PointerDeviceKind.mouse,
+    );
+    await dragB.moveBy(const Offset(36, -24));
+    await dragB.moveBy(const Offset(36, -24));
+    await tester.pump();
+    final dropB = tester.getCenter(
+      find.byKey(const Key('ide-map-node-marker-灯塔')),
+    );
+    await dragB.up();
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('ide-map-preset-ancient')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('ide-map-init-confirm-btn')));
+    await tester.pumpAndSettle();
+
+    // 验证古风预设按平滑尺度（×300 -> 自然「里」尺度）写盘且其余未定位节点 0 洗牌、0 尺度崩塌
+    final savedCoordB = positionedB['灯塔']!;
+    expect(
+      math.max(savedCoordB[0].abs(), savedCoordB[1].abs()),
+      greaterThan(5000.0),
+    );
+    for (final id in unmovedIds) {
+      final after = tester.getCenter(
+        find.byKey(Key('ide-map-node-marker-$id')),
+      );
+      expect(
+        (after - beforeB[id]!).distance,
+        lessThan(0.5),
+        reason: '古风预设分支下未定位节点「$id」必须原地冻结且零尺度跳动',
+      );
+      final marker = tester.widget<WorldMapNodeMarker>(
+        find.byKey(Key('ide-map-node-marker-$id')),
+      );
+      expect(marker.shape, equals(WorldMapNodeShape.unpositioned));
+    }
+    final lightAfterB = tester.getCenter(
+      find.byKey(const Key('ide-map-node-marker-灯塔')),
+    );
+    expect((lightAfterB - dropB).distance, lessThan(1.0));
+    expect(
+      tester
+          .widget<WorldMapNodeMarker>(
+            find.byKey(const Key('ide-map-node-marker-灯塔')),
+          )
+          .shape,
+      equals(WorldMapNodeShape.standard),
+    );
+    final scaleLabelAfter = tester
+        .widget<Text>(find.byKey(const Key('ide-map-scale-bar-label')))
+        .data!;
+    expect(scaleLabelAfter, contains('里'));
+
+    // 等待保存提示条淡出后截取 2× 视觉证据 2
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    expect(find.byType(SnackBar), findsNothing);
+    await _captureScreenshot(tester, '02-unpositioned-drag-no-jump-2x.png');
+  });
+
+  testWidgets(
+    'R3-v4 回归：编辑态右侧详情栏 X/Y/Z 高度编辑、非法单位内联报错、顶栏楼层下拉自动显现、窄分屏 0 溢出与 2× 截图实证',
+    (WidgetTester tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1360, 860);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      await _loadCaptureFonts(tester);
+
+      final nodeOffsets = <String, List<double>>{
+        '上城': <double>[0, 600, 0],
+        '码头区': <double>[900, 0, 0],
+        '灯塔': <double>[1800, 600, 0],
+      };
+      final nodeRawCoords = <String, List<String>>{
+        '上城': <String>['0里', '2里'],
+        '码头区': <String>['3里', '0里'],
+        '灯塔': <String>['6里', '2里'],
+      };
+
+      IdeWorldMapModel buildMap() {
+        final raw = _buildPositionedWorldMapJson();
+        final nodes = (raw['nodes'] as List<dynamic>)
+            .cast<Map<String, dynamic>>();
+        for (final node in nodes) {
+          final id = node['id'].toString();
+          if (nodeOffsets.containsKey(id)) {
+            final off = nodeOffsets[id]!;
+            node['offset'] = off;
+            node['globalCoord'] = off;
+            node['rawCoord'] = nodeRawCoords[id];
+            node['zLevel'] = off[2];
+          }
+        }
+        return IdeWorldMapModel.fromJson(raw);
+      }
+
+      final files = <String, String>{
+        '世界书/设定/空间.yaml': '基准单位: 步\n',
+        '世界书/地点/雾港/上城/上城.txt': '地点ID: 上城\n坐标: [0里, 2里]\n',
+        '世界书/地点/雾港/码头区/码头区.txt': '地点ID: 码头区\n坐标: [3里, 0里]\n',
+        '世界书/地点/雾港/灯塔/灯塔.txt': '地点ID: 灯塔\n坐标: [6里, 2里]\n',
+      };
+      final gateway = _WorldMapTestGateway(files: files);
+
+      var currentMap = buildMap();
+      late StateSetter hostSetState;
 
       await tester.pumpWidget(
         _wrapMapApp(
           child: Scaffold(
-            body: IdeWorldMapView(
-              key: const ValueKey<String>('r2-v3-independent'),
-              worldMap: indepLeafMap,
-              gateway: gateway,
-              filesProvider: () => files,
-              onOpenSource: (_, _) {},
+            body: StatefulBuilder(
+              builder: (BuildContext context, StateSetter setState) {
+                hostSetState = setState;
+                return IdeWorldMapView(
+                  worldMap: currentMap,
+                  gateway: gateway,
+                  filesProvider: () => files,
+                  onOpenSource: (_, _) {},
+                  initialSelectedNodeId: '灯塔',
+                  onSaveSpatialFiles: (Map<String, String> updated) async {
+                    files.addAll(updated);
+                    final lastCall = gateway.spatialUpdateCalls.lastWhere(
+                      (c) => c['action'] == 'setCoord',
+                    );
+                    final targetId = lastCall['locationId'].toString();
+                    final rawResp = await gateway.ideUpdateLocationSpatial(
+                      filesJson: jsonEncode(files),
+                      payloadJson: jsonEncode(lastCall),
+                    );
+                    gateway.spatialUpdateCalls.removeLast();
+                    final parsed = jsonDecode(rawResp) as Map<String, dynamic>;
+                    final resolved = (parsed['resolvedOffset'] as List<dynamic>)
+                        .map((dynamic e) => (e as num).toDouble())
+                        .toList();
+                    final formatted =
+                        (parsed['formattedCoord'] as List<dynamic>)
+                            .map((dynamic e) => e.toString())
+                            .toList();
+                    nodeOffsets[targetId] = resolved;
+                    nodeRawCoords[targetId] = formatted;
+                    hostSetState(() {
+                      currentMap = buildMap();
+                    });
+                  },
+                );
+              },
             ),
           ),
         ),
       );
       await tester.pumpAndSettle();
 
-      final indepMarker = tester.widget<WorldMapNodeMarker>(
-        find.byKey(const Key('ide-map-node-marker-雾境裂隙')),
+      // ① 浏览态下不渲染坐标编辑表单，且同层全 z=0 时不显现楼层下拉
+      expect(find.byKey(const Key('ide-map-coord-editor')), findsNothing);
+      expect(find.byKey(const Key('ide-map-floor-dropdown')), findsNothing);
+
+      // ② 开启编辑模式，详情栏显现 X/Y/Z 表单并预填灯塔坐标
+      await tester.tap(find.byKey(const Key('ide-map-edit-toggle')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('ide-map-coord-editor')), findsOneWidget);
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const Key('ide-map-coord-input-x')))
+            .controller
+            ?.text,
+        equals('6里'),
       );
-      expect(indepMarker.shape, equals(WorldMapNodeShape.independent));
-      final indepTip = tester
-          .widget<Tooltip>(
-            find.descendant(
-              of: find.byKey(const Key('ide-map-node-雾境裂隙')),
-              matching: find.byType(Tooltip),
-            ),
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const Key('ide-map-coord-input-y')))
+            .controller
+            ?.text,
+        equals('2里'),
+      );
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const Key('ide-map-coord-input-z')))
+            .controller
+            ?.text,
+        equals('0步'),
+      );
+
+      // ③ 输入非法未声明单位 -> 表单下方展示清晰内联错误提示，不崩溃、不写盘
+      await tester.enterText(
+        find.byKey(const Key('ide-map-coord-input-z')),
+        '5英尺',
+      );
+      await tester.tap(find.byKey(const Key('ide-map-coord-apply-btn')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('ide-map-coord-error')), findsOneWidget);
+      expect(find.byKey(const Key('ide-map-floor-dropdown')), findsNothing);
+      expect(tester.takeException(), isNull);
+
+      // 记录修改 Z 前视角与节点屏幕位置
+      final ctrl = tester
+          .widget<InteractiveViewer>(
+            find.byKey(const Key('ide-map-interactive-viewer')),
           )
-          .message!;
-      expect(indepTip, contains('独立空间'));
+          .transformationController!;
+      final scaleBefore = ctrl.value.getMaxScaleOnAxis();
+      final cLightBefore = tester.getCenter(
+        find.byKey(const Key('ide-map-node-marker-灯塔')),
+      );
+      final cShangBefore = tester.getCenter(
+        find.byKey(const Key('ide-map-node-marker-上城')),
+      );
+
+      // ④ 修改 Z 为「2丈」并提交 -> 正确调用引擎解析写盘、视角零跳动、顶栏楼层下拉立即自动显现
+      await tester.enterText(
+        find.byKey(const Key('ide-map-coord-input-z')),
+        '2丈',
+      );
+      await tester.tap(find.byKey(const Key('ide-map-coord-apply-btn')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('ide-map-coord-error')), findsNothing);
+      final lastCall = gateway.spatialUpdateCalls.last;
+      expect(lastCall['action'], equals('setCoord'));
+      expect(lastCall['locationId'], equals('灯塔'));
+      expect(lastCall['offset'], equals(<dynamic>['6里', '2里', '2丈']));
+
+      // 视角与节点屏幕坐标纹丝不动
+      expect(ctrl.value.getMaxScaleOnAxis(), closeTo(scaleBefore, 1e-6));
+      expect(
+        (tester.getCenter(find.byKey(const Key('ide-map-node-marker-灯塔'))) -
+                cLightBefore)
+            .distance,
+        lessThan(0.5),
+      );
+      expect(
+        (tester.getCenter(find.byKey(const Key('ide-map-node-marker-上城'))) -
+                cShangBefore)
+            .distance,
+        lessThan(0.5),
+      );
+
+      // 顶栏「高度」楼层切换下拉自动显现并可立刻筛选楼层
+      expect(find.byKey(const Key('ide-map-floor-dropdown')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('ide-map-floor-dropdown')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('ide-map-floor-opt-0.0000')), findsOneWidget);
+      expect(find.byKey(const Key('ide-map-floor-opt-4.0000')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('ide-map-floor-opt-4.0000')));
+      await tester.pumpAndSettle();
+
+      final shangOffOpacity = tester.widget<Opacity>(
+        find
+            .ancestor(
+              of: find.byKey(const Key('ide-map-node-上城')),
+              matching: find.byType(Opacity),
+            )
+            .first,
+      );
+      expect(shangOffOpacity.opacity, lessThan(0.5));
+
+      // 切回「全部」高度并等待提示条淡出后截取 2× 视觉证据 1
+      await tester.tap(find.byKey(const Key('ide-map-floor-dropdown')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('ide-map-floor-opt-all')));
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+      expect(find.byType(SnackBar), findsNothing);
+      await _captureScreenshot(tester, '01-edit-mode-xyz-and-floor-2x.png');
+
+      // ⑤ 480×720 窄分屏编辑态底部详情卡展开 X/Y/Z 表单 -> 0 RenderFlex overflow
+      tester.view.physicalSize = const Size(480, 720);
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('ide-map-coord-editor')),
+        120,
+        scrollable: find
+            .descendant(
+              of: find.byKey(const Key('ide-map-details-panel')),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('ide-map-coord-editor')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      // ⑥ 关闭编辑模式 -> 表单完整隐藏恢复浏览态清爽
+      await tester.tap(find.byKey(const Key('ide-map-edit-toggle')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('ide-map-coord-editor')), findsNothing);
     },
   );
 }
