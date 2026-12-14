@@ -1995,6 +1995,31 @@
       }
     }
   },
+  "ideMapDragDurationApprox": "{mode}约 {duration} {unit}",
+  "@ideMapDragDurationApprox": {
+    "placeholders": {
+      "mode": {
+        "type": "String"
+      },
+      "duration": {
+        "type": "String"
+      },
+      "unit": {
+        "type": "String"
+      }
+    }
+  },
+  "ideMapDragDurationLessThan": "{mode}不足 0.1 {unit}",
+  "@ideMapDragDurationLessThan": {
+    "placeholders": {
+      "mode": {
+        "type": "String"
+      },
+      "unit": {
+        "type": "String"
+      }
+    }
+  },
   "ideMapSavedCoordToast": "已更新「{name}」坐标",
   "@ideMapSavedCoordToast": {
     "placeholders": {

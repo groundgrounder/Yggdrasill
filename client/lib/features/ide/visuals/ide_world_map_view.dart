@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 
-import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 import '../../../bridge/ygg_bridge.dart';
@@ -226,7 +225,10 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
 
     if (_currentParentId != null) {
       final children = wm.nodes
-          .where((n) => n.parentId == _currentParentId)
+          .where(
+            (n) =>
+                n.parentId == _currentParentId && n.spaceId == _activeSpaceId,
+          )
           .toList();
       if (children.isNotEmpty) return children;
     }
@@ -372,7 +374,18 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
       _selectSpace(node.spaceId);
       return;
     }
-    if (node.childrenIds.isEmpty) return;
+    final sameSpaceChildren = _sameSpaceChildrenOf(node);
+    if (sameSpaceChildren.isEmpty) {
+      final firstIndepChild = node.childrenIds
+          .map(widget.worldMap.nodeById)
+          .whereType<IdeWorldMapNode>()
+          .where((c) => c.independent)
+          .firstOrNull;
+      if (firstIndepChild != null) {
+        _navigateToNode(firstIndepChild);
+      }
+      return;
+    }
     setState(() {
       _activeSpaceId = node.spaceId;
       _currentParentId = node.id;
@@ -387,24 +400,29 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
     }
   }
 
-  void _jumpToExitAnchor(WorldMapExitAnchor anchor) {
-    final target = widget.worldMap.nodeById(anchor.targetNodeId);
-    if (target == null) return;
-    String? nextParent = target.parentId;
-    if (target.independent &&
-        target.spaceId == target.id &&
-        _sameSpaceChildrenOf(target).isEmpty) {
-      nextParent = null;
-    }
+  void _navigateToNode(IdeWorldMapNode target) {
+    final isIndependentRoot =
+        target.independent && target.spaceId == target.id;
+    final String? nextParent = isIndependentRoot
+        ? (_sameSpaceChildrenOf(target).isNotEmpty ? target.id : null)
+        : target.parentId;
     setState(() {
-      _activeSpaceId = target.spaceId;
+      _activeSpaceId = isIndependentRoot ? target.id : target.spaceId;
       _currentParentId = nextParent;
       _selectedZLevel = null;
+      _draggingNodeId = null;
+      _dragWorldPos = null;
       _selectedNodeId = target.id;
       _showDetails = true;
       _needsFit = true;
     });
     unawaited(_loadLocationSlice(target.id));
+  }
+
+  void _jumpToExitAnchor(WorldMapExitAnchor anchor) {
+    final target = widget.worldMap.nodeById(anchor.targetNodeId);
+    if (target == null) return;
+    _navigateToNode(target);
   }
 
   void _selectNode(String nodeId) {
@@ -445,6 +463,7 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
         _measureError = null;
         _selectedNodeId = node.id;
       });
+      unawaited(_loadLocationSlice(node.id));
       return;
     }
     if (_measureFromId == node.id) return;
@@ -452,6 +471,7 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
       _measureToId = node.id;
       _selectedNodeId = node.id;
     });
+    unawaited(_loadLocationSlice(node.id));
     unawaited(_runMeasureQuery(_measureFromId!, node.id));
   }
 
@@ -521,8 +541,11 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
     final hasConfig =
         widget.worldMap.hasSpatialConfig ||
         files.containsKey(YggIdeSchema.fileSpatialDecl);
-    final offsetPayload = node.zLevel.abs() > 1e-6
-        ? <double>[newWorldPos.dx, newWorldPos.dy, node.zLevel]
+    final relZ = (node.offset != null && node.offset!.length >= 3)
+        ? node.offset![2]
+        : 0.0;
+    final offsetPayload = relZ.abs() > 1e-6
+        ? <double>[newWorldPos.dx, newWorldPos.dy, relZ]
         : <double>[newWorldPos.dx, newWorldPos.dy];
 
     setState(() => _savingCoord = true);
@@ -695,6 +718,47 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
     }
   }
 
+  String? _formatDragDuration(
+    AppLocalizations l10n,
+    double distanceBase,
+    IdeSpatialConfigModel? spatial,
+  ) {
+    if (spatial == null ||
+        !distanceBase.isFinite ||
+        distanceBase < 0 ||
+        spatial.timeBase.isEmpty ||
+        spatial.rates.isEmpty) {
+      return null;
+    }
+    String? rateName;
+    double? rateValue;
+    final defName = spatial.defaultRate;
+    final defVal = spatial.rates[defName];
+    if (defName.isNotEmpty && defVal != null && defVal.isFinite && defVal > 0) {
+      rateName = defName;
+      rateValue = defVal;
+    } else {
+      for (final entry in spatial.rates.entries) {
+        if (entry.key.isNotEmpty && entry.value.isFinite && entry.value > 0) {
+          rateName = entry.key;
+          rateValue = entry.value;
+          break;
+        }
+      }
+    }
+    if (rateName == null || rateValue == null) return null;
+    final duration = distanceBase / rateValue;
+    if (!duration.isFinite) return null;
+    if (duration > 0 && duration < 0.1) {
+      return l10n.ideMapDragDurationLessThan(rateName, spatial.timeBase);
+    }
+    final rounded = double.parse(duration.toStringAsFixed(1));
+    final numLabel = rounded == rounded.roundToDouble()
+        ? rounded.round().toString()
+        : rounded.toStringAsFixed(1);
+    return l10n.ideMapDragDurationApprox(rateName, numLabel, spatial.timeBase);
+  }
+
   String _formatDragPreview(
     AppLocalizations l10n,
     IdeWorldMapNode draggedNode,
@@ -702,7 +766,14 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
     List<IdeWorldMapNode> layerNodes,
     WorldMapLayerLayout layout,
   ) {
-    final offsetText = _formatCoordList(<double>[worldPos.dx, worldPos.dy]);
+    final relZ = (draggedNode.offset != null && draggedNode.offset!.length >= 3)
+        ? draggedNode.offset![2]
+        : 0.0;
+    final offsetText = _formatCoordList(<double>[
+      worldPos.dx,
+      worldPos.dy,
+      relZ,
+    ]);
     final baseLine = l10n.ideMapDragOffsetPreview(offsetText);
 
     IdeWorldMapNode? nearest;
@@ -713,7 +784,8 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
       final otherPos = layout.placements[other.id]?.worldPos;
       if (otherPos == null) continue;
       final delta = worldPos - otherPos;
-      final d = delta.distance;
+      final dz = draggedNode.zLevel - other.zLevel;
+      final d = math.sqrt(delta.dx * delta.dx + delta.dy * delta.dy + dz * dz);
       if (d < nearestDist) {
         nearestDist = d;
         nearest = other;
@@ -738,6 +810,10 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
       bearing,
       distText,
     );
+    final durationText = _formatDragDuration(l10n, nearestDist, spatial);
+    if (durationText != null) {
+      return '$baseLine · $nearestLine · $durationText';
+    }
     return '$baseLine · $nearestLine';
   }
 
@@ -962,6 +1038,11 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
       breadcrumbs.add((parentId: null, label: sp?.name ?? _activeSpaceId));
     }
 
+    final canBackToParent =
+        _currentParentId != null &&
+        !(_activeSpaceId != YggIdeSchema.spaceWorldId &&
+            _currentParentId == _activeSpaceId);
+
     return Container(
       key: const Key('ide-map-toolbar'),
       height: 42,
@@ -998,7 +1079,7 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
                 ),
                 const SizedBox(width: 6),
               ],
-              if (_currentParentId != null) ...<Widget>[
+              if (canBackToParent) ...<Widget>[
                 YggChromeIconButton(
                   key: const Key('ide-map-back-parent-btn'),
                   icon: YggIcons.chevronLeft,
@@ -1008,8 +1089,9 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
                   onPressed: () {
                     final grandParent = parentNode?.parentId;
                     if (_activeSpaceId != YggIdeSchema.spaceWorldId &&
-                        parentNode?.id == _activeSpaceId) {
-                      _navigateToParent(null);
+                        grandParent != null &&
+                        wm.nodeById(grandParent)?.spaceId != _activeSpaceId) {
+                      _navigateToParent(_activeSpaceId);
                     } else {
                       _navigateToParent(grandParent);
                     }
@@ -1233,81 +1315,70 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
         return Stack(
           children: <Widget>[
             Positioned.fill(
-              child: Listener(
-                onPointerSignal: (PointerSignalEvent event) {
-                  if (event is PointerScrollEvent) {
-                    final factor = event.scrollDelta.dy < 0 ? 1.16 : 0.86;
-                    _applyScaleAnchored(
-                      _currentScale * factor,
-                      viewportFocal: event.localPosition,
-                    );
-                  }
-                },
-                child: InteractiveViewer(
-                  key: const Key('ide-map-interactive-viewer'),
-                  transformationController: _transformCtrl,
-                  constrained: false,
-                  panEnabled: !_editMode,
-                  scaleEnabled: true,
-                  minScale: math.min(_minScale, _fitScale * 0.7),
-                  maxScale: _maxScale,
-                  boundaryMargin: const EdgeInsets.all(600),
-                  child: SizedBox(
-                    width: layout.canvasSize.width,
-                    height: layout.canvasSize.height,
-                    child: Stack(
-                      clipBehavior: Clip.none,
-                      children: <Widget>[
-                        Positioned.fill(
-                          child: GestureDetector(
-                            behavior: HitTestBehavior.translucent,
-                            onPanUpdate: _editMode
-                                ? (DragUpdateDetails d) =>
-                                      _panCanvasBy(d.delta * _currentScale)
-                                : null,
-                            child: CustomPaint(
-                              painter: WorldMapCanvasPainter(
-                                layout: layout,
-                                inLayerEdges: inLayerEdges,
-                                exitAnchors: exitAnchors,
-                                nodePositions: nodePositions,
-                                nodeZLevels: nodeZLevels,
-                                tokens: tokens,
-                                scale: _currentScale,
-                                labelStyle: Theme.of(ctx).textTheme.labelSmall,
-                                selectedZLevel: _selectedZLevel,
-                                measureFromId: _measureFromId,
-                                measureToId: _measureToId,
-                                measureResult: _measureResult,
-                              ),
+              child: InteractiveViewer(
+                key: const Key('ide-map-interactive-viewer'),
+                transformationController: _transformCtrl,
+                constrained: false,
+                panEnabled: !_editMode,
+                scaleEnabled: true,
+                minScale: math.min(_minScale, _fitScale * 0.7),
+                maxScale: _maxScale,
+                boundaryMargin: const EdgeInsets.all(600),
+                child: SizedBox(
+                  width: layout.canvasSize.width,
+                  height: layout.canvasSize.height,
+                  child: Stack(
+                    clipBehavior: Clip.none,
+                    children: <Widget>[
+                      Positioned.fill(
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.translucent,
+                          onPanUpdate: _editMode
+                              ? (DragUpdateDetails d) =>
+                                    _panCanvasBy(d.delta * _currentScale)
+                              : null,
+                          child: CustomPaint(
+                            painter: WorldMapCanvasPainter(
+                              layout: layout,
+                              inLayerEdges: inLayerEdges,
+                              exitAnchors: exitAnchors,
+                              nodePositions: nodePositions,
+                              nodeZLevels: nodeZLevels,
+                              tokens: tokens,
+                              scale: _currentScale,
+                              labelStyle: Theme.of(ctx).textTheme.labelSmall,
+                              selectedZLevel: _selectedZLevel,
+                              measureFromId: _measureFromId,
+                              measureToId: _measureToId,
+                              measureResult: _measureResult,
                             ),
                           ),
                         ),
-                        // 跨层与跨独立空间出口锚点
-                        for (final anchor in exitAnchors)
-                          Positioned(
-                            left: anchor.canvasPosition.dx - 64,
-                            top: anchor.canvasPosition.dy - 16,
-                            child: _ExitAnchorChip(
-                              anchor: anchor,
-                              l10n: l10n,
-                              onTap: () => _jumpToExitAnchor(anchor),
-                            ),
+                      ),
+                      // 跨层与跨独立空间出口锚点
+                      for (final anchor in exitAnchors)
+                        Positioned(
+                          left: anchor.canvasPosition.dx - 64,
+                          top: anchor.canvasPosition.dy - 16,
+                          child: _ExitAnchorChip(
+                            anchor: anchor,
+                            l10n: l10n,
+                            onTap: () => _jumpToExitAnchor(anchor),
                           ),
-                        // 地点节点卡片
-                        for (final node in layerNodes)
-                          _buildNodeWidget(
-                            ctx,
-                            l10n,
-                            tokens,
-                            node: node,
-                            canvasPos: nodePositions[node.id] ?? Offset.zero,
-                            placement: layout.placements[node.id],
-                            aggregation: aggregations[node.id],
-                            layout: layout,
-                          ),
-                      ],
-                    ),
+                        ),
+                      // 地点节点卡片
+                      for (final node in layerNodes)
+                        _buildNodeWidget(
+                          ctx,
+                          l10n,
+                          tokens,
+                          node: node,
+                          canvasPos: nodePositions[node.id] ?? Offset.zero,
+                          placement: layout.placements[node.id],
+                          aggregation: aggregations[node.id],
+                          layout: layout,
+                        ),
+                    ],
                   ),
                 ),
               ),
@@ -1323,8 +1394,8 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
                   child: _buildMeasureOverlayCard(ctx, l10n, tokens),
                 ),
               ),
-            // 拖拽实时物理偏移与近邻浮标
-            if (draggedNode != null && _dragWorldPos != null)
+            // 拖拽实时物理偏移与近邻浮标（弹窗或保存期间隐藏，避免滞留遮罩背后）
+            if (draggedNode != null && _dragWorldPos != null && !_savingCoord)
               Positioned(
                 top: 10,
                 left: 12,
@@ -1445,11 +1516,15 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
             onTap: () => _handleNodeTap(node),
             onPanStart: _editMode
                 ? (_) {
+                    final changedSelection = _selectedNodeId != node.id;
                     setState(() {
                       _draggingNodeId = node.id;
                       _dragWorldPos = placement?.worldPos ?? Offset.zero;
                       _selectedNodeId = node.id;
                     });
+                    if (changedSelection || _sliceResult?.focusId != node.id) {
+                      unawaited(_loadLocationSlice(node.id));
+                    }
                   }
                 : null,
             onPanUpdate: _editMode
@@ -2086,6 +2161,9 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
           ),
           for (final item in subChars)
             _DetailListItem(
+              itemKey: Key(
+                'ide-map-sub-char-${item.character.id}-${item.locationId}',
+              ),
               icon: YggIcons.characters,
               title: item.character.displayName,
               subtitle: l10n.ideMapFromChildTag(item.locationName),
@@ -2094,8 +2172,8 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
                   : null,
               onTap: () {
                 final locNode = wm.nodeById(item.locationId);
-                if (locNode != null && node.childrenIds.isNotEmpty) {
-                  _drillIntoNode(node);
+                if (locNode != null) {
+                  _navigateToNode(locNode);
                 }
               },
             ),
@@ -2125,12 +2203,16 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
           ),
           for (final item in subEvents)
             _DetailListItem(
+              itemKey: Key(
+                'ide-map-sub-event-${item.event.id}-${item.locationId}',
+              ),
               icon: YggIcons.event,
               title: item.event.title,
               subtitle: l10n.ideMapFromChildTag(item.locationName),
               onTap: () {
-                if (node.childrenIds.isNotEmpty) {
-                  _drillIntoNode(node);
+                final locNode = wm.nodeById(item.locationId);
+                if (locNode != null) {
+                  _navigateToNode(locNode);
                 }
               },
             ),
@@ -2148,14 +2230,7 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
                   : YggIcons.location,
               title: child.name,
               subtitle: child.type.isNotEmpty ? child.type : null,
-              onTap: () {
-                if (child.independent) {
-                  _selectSpace(child.spaceId);
-                } else {
-                  _drillIntoNode(node);
-                  _selectNode(child.id);
-                }
-              },
+              onTap: () => _navigateToNode(child),
             ),
         ],
       ],
@@ -2512,6 +2587,7 @@ class _DetailSectionLabel extends StatelessWidget {
 
 class _DetailListItem extends StatelessWidget {
   const _DetailListItem({
+    this.itemKey,
     required this.icon,
     required this.title,
     this.subtitle,
@@ -2519,6 +2595,7 @@ class _DetailListItem extends StatelessWidget {
     this.onTap,
   });
 
+  final Key? itemKey;
   final IconData icon;
   final String title;
   final String? subtitle;
@@ -2529,6 +2606,7 @@ class _DetailListItem extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = context.yggTokens;
     return InkWell(
+      key: itemKey,
       borderRadius: BorderRadius.circular(YggRadii.sm),
       onTap: onTap,
       child: Padding(

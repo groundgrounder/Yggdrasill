@@ -3335,6 +3335,16 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String ideMapDragDurationApprox(String mode, String duration, String unit) {
+    return '$mode约 $duration $unit';
+  }
+
+  @override
+  String ideMapDragDurationLessThan(String mode, String unit) {
+    return '$mode不足 0.1 $unit';
+  }
+
+  @override
   String ideMapSavedCoordToast(String name) {
     return '已更新「$name」坐标';
   }

@@ -6220,6 +6220,18 @@ abstract class AppLocalizations {
   /// **'距「{name}」{bearing} {distance}'**
   String ideMapDragNearestPreview(String name, String bearing, String distance);
 
+  /// No description provided for @ideMapDragDurationApprox.
+  ///
+  /// In zh, this message translates to:
+  /// **'{mode}约 {duration} {unit}'**
+  String ideMapDragDurationApprox(String mode, String duration, String unit);
+
+  /// No description provided for @ideMapDragDurationLessThan.
+  ///
+  /// In zh, this message translates to:
+  /// **'{mode}不足 0.1 {unit}'**
+  String ideMapDragDurationLessThan(String mode, String unit);
+
   /// No description provided for @ideMapSavedCoordToast.
   ///
   /// In zh, this message translates to:
