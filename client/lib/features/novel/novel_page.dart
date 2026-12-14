@@ -2677,6 +2677,17 @@ class _NovelToolButton extends StatelessWidget {
   }
 }
 
+/// 与 `core/novel-format.mjs::stripAuthorComments` 同口径剥离 HTML 注释，
+/// 仅用于阅读预览显示，不改动编辑态正文与磁盘原文。
+String _stripAuthorCommentsForPreview(String body) {
+  final normalized = body.replaceAll('\r\n', '\n');
+  final stripped = normalized.replaceAll(RegExp(r'<!--[\s\S]*?-->'), '');
+  return stripped
+      .replaceAll(RegExp(r'[ \t]+\n'), '\n')
+      .replaceAll(RegExp(r'\n{3,}'), '\n\n')
+      .trim();
+}
+
 class _NovelMarkdownPreview extends StatelessWidget {
   const _NovelMarkdownPreview({super.key, required this.text});
 
@@ -2685,7 +2696,9 @@ class _NovelMarkdownPreview extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.yggTokens;
-    final lines = text.split('\n');
+    final visible = _stripAuthorCommentsForPreview(text);
+    if (visible.isEmpty) return const SizedBox.shrink();
+    final lines = visible.split('\n');
     final widgets = <Widget>[];
     final paraBuf = <String>[];
 

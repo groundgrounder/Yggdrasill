@@ -1562,5 +1562,86 @@ void main() {
         expect(find.text('地点：望柳茶肆'), findsOneWidget);
       },
     );
+
+    testWidgets(
+      'NovelWriter 阅读预览剥离单行与跨行 HTML 注释且编辑态原文无损',
+      (WidgetTester tester) async {
+        await tester.binding.setSurfaceSize(const Size(412, 892));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        const body =
+            '刘备立在招军榜前，望着榜文长叹。\n\n'
+            '<!-- 来源存档：sanguo-try，轮次 0–1；以下为扮演实录净文本骨架，请润色改编为正式章节 -->\n'
+            '<!--\n作者备注：\n本章需补写张飞出场时的声势。\n-->\n\n'
+            '张飞从人群后大踏步走出，声若巨雷。\n';
+
+        final gw = _InMemoryNovelGateway();
+        gw.chapterContents['chap-1'] = body;
+        await tester.pumpWidget(
+          YggdrasillApp(
+            gateway: gw,
+            appDataDir: '/tmp/ygg-novel-ui-comment',
+            initialSettings: gw._settings,
+            homeOverride: WorldWorkspacePage(
+              gateway: gw,
+              appDataDir: '/tmp/ygg-novel-ui-comment',
+              worldId: 'sanguo-bundled',
+              settings: gw._settings,
+              onSettingsUpdated: (_) {},
+              themeMode: ThemeMode.light,
+              onToggleTheme: () {},
+              initialMode: WorldWorkspaceMode.novel,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // 编辑态：正文含单行与跨行 HTML 注释
+        final editor = tester.widget<TextField>(
+          find.byKey(const Key('novel-body-editor')),
+        );
+        expect(editor.controller!.text, body);
+
+        // 阅读模式：注释不按字面渲染，正文段落正常保留
+        await tester.tap(find.byKey(const Key('novel-toggle-preview-button')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('novel-reading-preview')), findsOneWidget);
+        expect(find.textContaining('来源存档'), findsNothing);
+        expect(find.textContaining('作者备注'), findsNothing);
+        expect(find.textContaining('本章需补写张飞出场时的声势'), findsNothing);
+        expect(find.textContaining('刘备立在招军榜前'), findsOneWidget);
+        expect(find.textContaining('张飞从人群后大踏步走出'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        // 切回编辑模式：正文与注释 100% 无损
+        await tester.tap(find.byKey(const Key('novel-toggle-preview-button')));
+        await tester.pumpAndSettle();
+        final restored = tester.widget<TextField>(
+          find.byKey(const Key('novel-body-editor')),
+        );
+        expect(restored.controller!.text, body);
+        expect(gw.chapterContents['chap-1'], body);
+
+        // 纯注释章节：阅读模式渲染空视图不崩溃，切回编辑模式注释仍完整保留
+        const commentOnly = '<!-- 只有注释 -->\n<!--\n跨行注释\n-->\n';
+        await tester.enterText(
+          find.byKey(const Key('novel-body-editor')),
+          commentOnly,
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('novel-toggle-preview-button')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('novel-reading-preview')), findsOneWidget);
+        expect(find.textContaining('只有注释'), findsNothing);
+        expect(find.textContaining('跨行注释'), findsNothing);
+        expect(tester.takeException(), isNull);
+        await tester.tap(find.byKey(const Key('novel-toggle-preview-button')));
+        await tester.pumpAndSettle();
+        final afterComments = tester.widget<TextField>(
+          find.byKey(const Key('novel-body-editor')),
+        );
+        expect(afterComments.controller!.text, commentOnly);
+      },
+    );
   });
 }

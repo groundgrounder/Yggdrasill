@@ -309,7 +309,7 @@ class _InMemoryPlayGateway with IdeGatewayStubMixin implements YggEngineGateway 
     'currentTime': '中平001年04月02日',
     'currentLocation': <String, String>{'地标': '涿县', '场景': '招军榜文之前'},
     'currentLocationChain': <String>['幽州', '涿郡', '涿县'],
-    'receipt': '（已落档 · 第 1 楼 · 中平001年04月02日 · 幽州·涿郡·涿县）',
+    'receipt': '（已保存 · 第 1 轮 · 中平001年04月02日 · 幽州·涿郡·涿县）',
     'worldline': '正史线',
     'worldlines': <Map<String, Object?>>[
       <String, Object?>{
