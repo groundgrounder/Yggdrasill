@@ -87,7 +87,7 @@ const ACTIONS = {
     flags: ['prompt-only', 'json'],
     minPos: 0,
     maxPos: 1,
-    usage: '[项目目录] --save <saveId> [--saves-dir <目录>] [--from <起楼>] [--to <止楼>] [--out-chapter <章节相对路径>] [--prompt-only] [--json]',
+    usage: '[项目目录] --save <saveId> [--saves-dir <目录>] [--from <起始轮次>] [--to <结束轮次>] [--out-chapter <章节相对路径>] [--prompt-only] [--json]',
   },
   export: {
     required: ['format', 'out'],

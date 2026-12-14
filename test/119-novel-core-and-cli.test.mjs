@@ -452,7 +452,7 @@ test('NOVEL-4：全 5 类确定性防吃书检查（正反例与倒叙豁免）�
 test('NOVEL-5：章末记账 sync-prompt / sync-apply（dry-run、真实回写+0错误+已记账标记、非法提案拒写）', async t => {
   const fogCopy = await copyProject(t, fogProject);
   const tmpDir = await makeTempDir(t, 'ygg-sync-');
-  await cli(['novel', 'init', fogCopy, '--title', '雾港记账测试']);
+  await cli(['novel', 'init', fogCopy, '--title', '雾港同步测试']);
   const chRel = '正文/001-新遇修船匠.md';
   await fs.writeFile(
     path.join(fogCopy, '小说', chRel),
@@ -471,6 +471,14 @@ test('NOVEL-5：章末记账 sync-prompt / sync-apply（dry-run、真实回写+0
   assert.equal(promptData.ok, true);
   assert.deepEqual(promptData.schema.required, ['newRoles', 'newEntries', 'dynamicEvents', 'confirmEvents']);
   assert.ok(promptData.knownIds.roles.includes('秦守'));
+  assert.match(promptData.system, /小说章节设定同步提取助手/u);
+  assert.doesNotMatch(promptData.system, /已落档|楼层|第 \d+ 楼|游玩|试戏|热生长|章末记账/u);
+  assert.doesNotMatch(promptData.user, /已落档|楼层|第 \d+ 楼|游玩|试戏|热生长|章末记账/u);
+
+  const promptTextRes = await cli(['novel', 'sync-prompt', fogCopy, chRel]);
+  assert.equal(promptTextRes.code, 0, promptTextRes.stderr);
+  assert.match(promptTextRes.stdout, /小说章节设定同步提取助手/u);
+  assert.doesNotMatch(promptTextRes.stdout, /已落档|楼层|第 \d+ 楼|游玩|试戏|热生长|章末记账/u);
 
   // 2. 重复角色跳过，核心结构错误和红线仍拒写。
   const roleFile = path.join(fogCopy, '世界书/角色/秦守/角色组.yaml');
@@ -561,6 +569,10 @@ test('NOVEL-5：章末记账 sync-prompt / sync-apply（dry-run、真实回写+0
   assert.equal(dryJson.dryRun, true);
   assert.equal(dryJson.accounted, false);
   assert.ok(dryJson.writtenFiles.length >= 5);
+  const dryText = await cli(['novel', 'sync-apply', fogCopy, chRel, '--proposal', goodProposalFile, '--dry-run']);
+  assert.equal(dryText.code, 0, dryText.stderr);
+  assert.match(dryText.stdout, /^\[试运行\] 设定同步完成：/u);
+  assert.doesNotMatch(dryText.stdout, /已落档|楼层|第 \d+ 楼|游玩|试戏|热生长|章末记账/u);
   await assert.rejects(() => fs.access(path.join(fogCopy, '世界书/角色/周木/角色组.yaml')));
   assert.equal(corePure.parseNovelMarkdown(await fs.readFile(path.join(fogCopy, '小说', chRel), 'utf8')).frontmatter.已记账, false);
 
@@ -586,7 +598,7 @@ test('NOVEL-5：章末记账 sync-prompt / sync-apply（dry-run、真实回写+0
 test('NOVEL-6：端到端「写 ⇄ 玩」双向闭环（ygg novel play -> ygg play status/context -> ygg novel adapt）', async t => {
   const sanguoCopy = await copyProject(t, sanguoProject);
   const savesDir = await makeTempDir(t, 'ygg-novel-saves-');
-  await cli(['novel', 'init', sanguoCopy, '--title', '涿县试戏传']);
+  await cli(['novel', 'init', sanguoCopy, '--title', '涿县初见传']);
 
   const chRel = '正文/001-涿县酒肆.md';
   await fs.writeFile(
@@ -673,6 +685,17 @@ test('NOVEL-6：端到端「写 ⇄ 玩」双向闭环（ygg novel play -> ygg p
   assert.equal(parsedAdapted.frontmatter.视角, '刘备');
   assert.ok(!parsedAdapted.body.includes('<命令>'), '改编输出应剥离系统命令标签');
   assert.ok(parsedAdapted.body.includes('张飞拍案而起'));
+  assert.ok(parsedAdapted.body.includes(
+    '<!-- 来源存档：sanguo-try，轮次 0–1；以下为扮演实录净文本骨架，请润色改编为正式章节 -->',
+  ));
+  assert.doesNotMatch(parsedAdapted.body, /已落档|楼层|第 \d+ 楼|游玩|试戏|热生长|章末记账/u);
+  for (const message of adaptJson.messages) {
+    assert.doesNotMatch(message.content, /已落档|楼层|第 \d+ 楼|游玩|试戏|热生长|章末记账/u, message.role);
+  }
+  const adaptTextRes = await cli(['novel', 'adapt', sanguoCopy, '--save', 'sanguo-try', '--saves-dir', savesDir,
+    '--from', '0', '--to', '1', '--prompt-only']);
+  assert.equal(adaptTextRes.code, 0, adaptTextRes.stderr);
+  assert.doesNotMatch(adaptTextRes.stdout, /已落档|楼层|第 \d+ 楼|游玩|试戏|热生长|章末记账/u);
 });
 
 test('NOVEL-7：多格式导出（MD / TXT / 合规 EPUB 3）与范围/注释/笔记剥离校验', async t => {

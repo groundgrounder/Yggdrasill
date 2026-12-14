@@ -79,7 +79,7 @@ export async function runListAction({projectDir, flags, stdout, fs, path}) {
     else {
       stdout.write(`支线：${branch.title}（${branch.id}，${branch.stats.chapters} 章，${branch.stats.words} 字）\n`);
       for (const ch of branch.chapters) {
-        stdout.write(`  - ${ch.path} | ${ch.title} [${ch.status}] ${ch.words}字${ch.accounted ? ' 已记账' : ''}\n`);
+        stdout.write(`  - ${ch.path} | ${ch.title} [${ch.status}] ${ch.words}字${ch.accounted ? ' 已同步' : ''}\n`);
       }
     }
     return 0;
@@ -132,10 +132,10 @@ export async function runListAction({projectDir, flags, stdout, fs, path}) {
       if (item.kind === 'volume') {
         stdout.write(`[卷] ${item.title}（${item.path}，${item.words} 字）\n`);
         for (const ch of item.chapters) {
-          stdout.write(`  - ${ch.path} | ${ch.title} [${ch.status}] ${ch.words}字${ch.accounted ? ' 已记账' : ''}\n`);
+          stdout.write(`  - ${ch.path} | ${ch.title} [${ch.status}] ${ch.words}字${ch.accounted ? ' 已同步' : ''}\n`);
         }
       } else {
-        stdout.write(`- ${item.path} | ${item.title} [${item.status}] ${item.words}字${item.accounted ? ' 已记账' : ''}\n`);
+        stdout.write(`- ${item.path} | ${item.title} [${item.status}] ${item.words}字${item.accounted ? ' 已同步' : ''}\n`);
       }
     }
     for (const b of tree.branches) {
@@ -308,7 +308,7 @@ export async function runSyncPromptAction({projectDir, chapterPath, flags, cwd, 
     await writeTextFile(fs, path, outPath, json(result));
     const summary = {ok: true, chapterPath: relChapter, out: outPath};
     if (flags.json) stdout.write(json(summary));
-    else stdout.write(`已写入章末记账提示词：${outPath}\n`);
+    else stdout.write(`已写入设定同步提示词：${outPath}\n`);
     return 0;
   }
   if (flags.json) stdout.write(json(result));
@@ -337,7 +337,7 @@ export async function runSyncApplyAction({projectDir, chapterPath, flags, cwd, s
   if (!result.ok) {
     if (flags.json) stderr.write(json(result));
     else {
-      stderr.write(`章末记账回写被拒绝（${result.stage}）：\n${result.errors.map(e => `- ${e}`).join('\n')}\n`);
+      stderr.write(`设定同步回写被拒绝（${result.stage}）：\n${result.errors.map(e => `- ${e}`).join('\n')}\n`);
       for (const warning of result.warnings ?? []) stderr.write(`提示：${warning}\n`);
     }
     return 1;
@@ -365,7 +365,7 @@ export async function runSyncApplyAction({projectDir, chapterPath, flags, cwd, s
   if (flags.json) stdout.write(json(payload));
   else {
     stdout.write(
-      `${dryRun ? '[试运行] ' : ''}章末记账完成：新增角色 ${result.applied.newRoles.length}、新条目 ${result.applied.newEntries.length}、动态事件 ${result.applied.dynamicEvents.length}、确认事件 ${result.applied.confirmEvents.length}，写入世界书文件 ${payload.writtenFiles.length} 个${dryRun ? '（未落盘）' : `，已标记 ${relChapter} 为 已记账: true`}\n`,
+      `${dryRun ? '[试运行] ' : ''}设定同步完成：新增角色 ${result.applied.newRoles.length}、新条目 ${result.applied.newEntries.length}、动态事件 ${result.applied.dynamicEvents.length}、确认事件 ${result.applied.confirmEvents.length}，写入世界书文件 ${payload.writtenFiles.length} 个${dryRun ? '（未落盘）' : `，已标记 ${relChapter} 为已同步`}\n`,
     );
     for (const warning of payload.warnings) stdout.write(`提示：${warning}\n`);
   }

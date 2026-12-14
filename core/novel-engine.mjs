@@ -889,7 +889,7 @@ export async function checkNovelConsistency(worldFiles, novelTree, targetChapter
         push(chapter.path, 'reference', 'reference.present', 'error', {
           title: `出场角色「${roleId}」在世界书中不存在`,
           evidence: `角色库中未找到角色组「${roleId}」。`,
-          suggestion: '修正 frontmatter 的 出场 列表，或先经章末记账新增该角色。',
+          suggestion: '修正 frontmatter 的 出场 列表，或先经设定同步新增该角色。',
           entityId: roleId,
         });
       }

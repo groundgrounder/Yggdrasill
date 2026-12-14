@@ -43,7 +43,7 @@ export async function runNovelPlayAction({projectDir, chapterPath, flags, cwd, e
   if (!seedResult.ok) {
     const payload = {ok: false, stage: 'seed', errors: seedResult.errors};
     if (flags.json) stderr.write(json(payload));
-    else stderr.write(`试戏开局校验失败：\n${seedResult.errors.map(e => `- ${e}`).join('\n')}\n`);
+    else stderr.write(`从本章扮演开局校验失败：\n${seedResult.errors.map(e => `- ${e}`).join('\n')}\n`);
     return 1;
   }
 
@@ -144,7 +144,7 @@ export async function runNovelPlayAction({projectDir, chapterPath, flags, cwd, e
     stdout.write(json(created));
   } else {
     stdout.write(
-      `已从章节「${relChapter}」初始化游玩存档：${saveId}（目录：${saveDir}，时间：${seed.time}${seed.location ? `，地点：${seed.location}` : ''}）\n`,
+      `已从章节「${relChapter}」初始化扮演存档：${saveId}（目录：${saveDir}，时间：${seed.time}${seed.location ? `，地点：${seed.location}` : ''}）\n`,
     );
   }
   return 0;
@@ -156,7 +156,7 @@ export async function runNovelAdaptAction({projectDir, flags, cwd, env, stdout, 
   const saveDir = path.join(savesDir, saveId);
   const sessionPath = path.join(saveDir, 'session.json');
   if (!await lstatOrNull(fs, sessionPath)) {
-    throw new Error(`找不到游玩存档：${saveDir}`);
+    throw new Error(`找不到扮演存档：${saveDir}`);
   }
 
   const session = JSON.parse(await fs.readFile(sessionPath, 'utf8'));
@@ -212,7 +212,7 @@ export async function runNovelAdaptAction({projectDir, flags, cwd, env, stdout, 
     stdout.write(`${draft.messages[0].content}\n\n---\n\n${draft.messages[1].content}\n`);
   } else {
     stdout.write(
-      `已解析存档「${saveId}」第 ${draft.range.fromFloor}–${draft.range.toFloor} 楼（规划 ${draft.plan.length} 章）`
+      `已解析存档「${saveId}」第 ${draft.range.fromFloor}–${draft.range.toFloor} 轮（规划 ${draft.plan.length} 章）`
       + `${writtenChapterPath ? `，已写入 ${writtenChapterPath}` : ''}\n`,
     );
   }

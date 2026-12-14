@@ -191,6 +191,8 @@ test('CLI 同时输出结构化与文本提示，纯跳过可以确认，扮演�
   stdout = '';
   assert.equal(await runCli(args, streams), 0, stderr);
   assert.match(stdout, /提示：.*桃园/u);
+  assert.match(stdout, /设定同步完成：/u);
+  assert.doesNotMatch(stdout, /已落档|楼层|第 \d+ 楼|游玩|试戏|热生长|章末记账/u);
   assert.equal(parseNovelMarkdown(await fs.readFile(chapterFile, 'utf8')).frontmatter.已记账, true);
 
   const tree = scanNovelTree({[`小说/${chapterPath}`]: chapterText});

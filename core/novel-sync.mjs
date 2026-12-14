@@ -283,7 +283,7 @@ export async function buildNovelSyncPrompt(worldFiles, chapterDoc, options = {})
   }).map(event => `- ${event.id}：${list(event.内容?.分支).map(branch => branch.分支ID).join('、')}`);
 
   const system = [
-    '你是 Yggdrasill 小说章末事实提炼与世界书同步记账员（隔离子代理模式）。',
+    '你是 Yggdrasill 小说章节设定同步提取助手（隔离子代理模式）。',
     '请从本章已确立的正文事实中，提炼需要沉淀回写世界书的 4 类增量提案：newRoles（新登场且有持续价值的具名角色）、newEntries（新地点/势力/装备/技能/自定义库条目）、dynamicEvents（本章确立的新事件与状态变化）、confirmEvents（本章已确认发生的预设事件及分支）。',
     '若某类无新增，输出空数组 []；严禁重复登记世界书中已存在的角色/条目/事件 ID。',
     '',
@@ -925,18 +925,18 @@ export function buildPlayToNovelDraft(playSession, chatEntries = [], options = {
   }
 
   if (normalizedFloors.length === 0) {
-    throw new Error('所选游玩存档中没有可改编的剧情楼层');
+    throw new Error('所选扮演存档中没有可改编的剧情轮次');
   }
 
   const minFloor = normalizedFloors[0].floor;
   const maxFloor = normalizedFloors.at(-1).floor;
   const fromFloor = optionalPlayFloor(options.fromFloor, minFloor);
   const toFloor = optionalPlayFloor(options.toFloor, maxFloor);
-  if (fromFloor > toFloor) throw new Error(`楼层范围不合法：${fromFloor} > ${toFloor}`);
+  if (fromFloor > toFloor) throw new Error(`轮次范围不合法：${fromFloor} > ${toFloor}`);
 
   const selectedFloors = normalizedFloors.filter(fl => fl.floor >= fromFloor && fl.floor <= toFloor);
   if (selectedFloors.length === 0) {
-    throw new Error(`楼层范围 ${fromFloor}–${toFloor} 内没有可用剧情记录`);
+    throw new Error(`轮次范围 ${fromFloor}–${toFloor} 内没有可用剧情记录`);
   }
 
   const maxPerChapter = Math.max(1, Math.min(12, Number(options.maxFloorsPerChapter ?? 4)));
@@ -949,7 +949,7 @@ export function buildPlayToNovelDraft(playSession, chatEntries = [], options = {
     const last = bucket.at(-1);
     const title = first.landmark
       ? `第 ${idx} 章 · ${first.landmark}`
-      : `第 ${idx} 章 · 游历纪事（${first.floor}–${last.floor} 楼）`;
+      : `第 ${idx} 章 · 游历纪事（第 ${first.floor}–${last.floor} 轮）`;
     plan.push({
       index: idx - 1,
       title,
@@ -988,7 +988,7 @@ export function buildPlayToNovelDraft(playSession, chatEntries = [], options = {
   const present = [...presentSet];
 
   const chapterTitle = isText(options.title) ? options.title.trim() : plan[0].title;
-  const outline = phrase(plan[0].summary) || `改编自存档 ${saveId} 第 ${firstFloor.floor}–${lastFloor.floor} 楼`;
+  const outline = phrase(plan[0].summary) || `改编自存档 ${saveId} 第 ${firstFloor.floor}–${lastFloor.floor} 轮`;
   const frontmatter = {
     标题: chapterTitle,
     状态: '草稿',
@@ -1004,7 +1004,7 @@ export function buildPlayToNovelDraft(playSession, chatEntries = [], options = {
   };
 
   const transcriptBlocks = selectedFloors.map(fl => {
-    const header = [`[第 ${fl.floor} 楼]`, fl.time, fl.landmark].filter(Boolean).join(' · ');
+    const header = [`[第 ${fl.floor} 轮]`, fl.time, fl.landmark].filter(Boolean).join(' · ');
     const parts = [header];
     if (fl.input) parts.push(`行动：${fl.input}`);
     if (fl.narration) parts.push(fl.narration);
@@ -1012,7 +1012,7 @@ export function buildPlayToNovelDraft(playSession, chatEntries = [], options = {
   });
 
   const bodyParts = [
-    `<!-- 来源存档：${saveId}，楼层 ${firstFloor.floor}–${lastFloor.floor}；以下为游玩实录净文本骨架，请润色改编为正式章节 -->`,
+    `<!-- 来源存档：${saveId}，轮次 ${firstFloor.floor}–${lastFloor.floor}；以下为扮演实录净文本骨架，请润色改编为正式章节 -->`,
     ...selectedFloors.map(fl => fl.narration || fl.input).filter(Boolean),
   ];
   const body = bodyParts.join('\n\n');
@@ -1020,15 +1020,15 @@ export function buildPlayToNovelDraft(playSession, chatEntries = [], options = {
 
   const style = isText(options.style) ? options.style.trim() : '克制流畅的长篇文学叙事';
   const systemPrompt = [
-    '你是一位资深小说改编编辑，负责将 Yggdrasill 交互式游玩记录润色改编为正式长篇小说章节。',
-    '1. 忠实保留原游玩记录中的人物言行、抉择、因果转折与时间/地点状态，不得篡改既定事实。',
-    '2. 彻底剥离交互提示、选项编号、楼层标记与第二人称操控腔，融合成完整文学叙事。',
+    '你是一位资深小说改编编辑，负责将 Yggdrasill 交互式扮演记录润色改编为正式长篇小说章节。',
+    '1. 忠实保留原扮演记录中的人物言行、抉择、因果转折与时间/地点状态，不得篡改既定事实。',
+    '2. 彻底剥离交互提示、选项编号、轮次标记与第二人称操控腔，融合成完整文学叙事。',
     `3. 叙事视点：${pov ? `以「${pov}」为 POV 视点` : '第三人称贴近主角视点'}。`,
     `4. 目标文风：${style}。`,
     '5. 直接输出润色后的小说正文，不要附带元说明或系统标签。',
   ].join('\n');
   const userPrompt = [
-    `改编来源：存档 ${saveId}（第 ${firstFloor.floor} 楼 至 第 ${lastFloor.floor} 楼，共 ${selectedFloors.length} 楼）`,
+    `改编来源：存档 ${saveId}（第 ${firstFloor.floor} 轮 至 第 ${lastFloor.floor} 轮，共 ${selectedFloors.length} 轮）`,
     `拟定章节：${chapterTitle}`,
     '',
     transcriptBlocks.join('\n\n---\n\n'),

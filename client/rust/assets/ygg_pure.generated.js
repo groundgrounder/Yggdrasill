@@ -17733,30 +17733,30 @@ ${value}
   }
   function fileKey(file) {
     if (typeof file !== "string" || /^[\\/]|^[A-Za-z]:/.test(file) || file.split("/").includes("..")) {
-      throw new Error(`非法游玩文件路径：${file}`);
+      throw new Error(`非法扮演文件路径：${file}`);
     }
     const key = memPath.join(file);
-    if (!key || key === "世界书") throw new Error(`非法游玩文件路径：${file}`);
+    if (!key || key === "世界书") throw new Error(`非法扮演文件路径：${file}`);
     if (key.startsWith("世界书/") || ["卡面.yaml", "yggdrasill.yaml"].includes(key) || key.startsWith("外观/")) return key;
     return worldbookFile(key);
   }
   function historyFile(file) {
     const key = fileKey(file);
-    if (!key.startsWith("世界书/")) throw new Error(`楼层文件变更须在世界书目录内：${file}`);
+    if (!key.startsWith("世界书/")) throw new Error(`轮次文件变更须在世界书目录内：${file}`);
     return key;
   }
   function normalizeFiles(files) {
-    if (!isMap2(files)) throw new Error("游玩文件表须为路径到文本的映射");
+    if (!isMap2(files)) throw new Error("扮演文件表须为路径到文本的映射");
     const result = /* @__PURE__ */ Object.create(null);
     for (const [file, text3] of Object.entries(files)) {
       const key = fileKey(file);
-      if (has(result, key) || typeof text3 !== "string") throw new Error(`游玩文件重复或内容不是文本：${key}`);
+      if (has(result, key) || typeof text3 !== "string") throw new Error(`扮演文件重复或内容不是文本：${key}`);
       result[key] = text3;
     }
     for (const file of Object.keys(result)) {
       const parts = file.split("/");
       for (let depth = 1; depth < parts.length; depth++) {
-        if (has(result, parts.slice(0, depth).join("/"))) throw new Error(`游玩文件与目录同名：${file}`);
+        if (has(result, parts.slice(0, depth).join("/"))) throw new Error(`扮演文件与目录同名：${file}`);
       }
     }
     return { ...result };
@@ -17859,20 +17859,20 @@ ${value}
     return value.trim();
   }
   function readTurnOptionsMode(value) {
-    if (typeof value !== "string") fail4("preferences", ["游玩偏好 turnOptionsMode 须为 text 或 native"]);
+    if (typeof value !== "string") fail4("preferences", ["扮演偏好 turnOptionsMode 须为 text 或 native"]);
     const normalized = value.trim().toLowerCase();
-    if (!TURN_OPTIONS_MODES.has(normalized)) fail4("preferences", ["游玩偏好 turnOptionsMode 须为 text 或 native"]);
+    if (!TURN_OPTIONS_MODES.has(normalized)) fail4("preferences", ["扮演偏好 turnOptionsMode 须为 text 或 native"]);
     return normalized;
   }
   function normalizePlayPreferences(raw = null) {
     if (raw === null || raw === void 0) return defaultPreferencesCopy();
-    if (!isMap2(raw)) fail4("preferences", ["游玩偏好须为映射对象"]);
+    if (!isMap2(raw)) fail4("preferences", ["扮演偏好须为映射对象"]);
     for (const key of Object.keys(raw)) {
-      if (!PREF_TOP_KEYS.has(key)) fail4("preferences", [`未知游玩偏好字段：${key}`]);
+      if (!PREF_TOP_KEYS.has(key)) fail4("preferences", [`未知扮演偏好字段：${key}`]);
     }
     let turnOptions = DEFAULT_PLAY_PREFERENCES.turnOptions;
     if (has(raw, "turnOptions") && raw.turnOptions !== void 0) {
-      if (typeof raw.turnOptions !== "boolean") fail4("preferences", ["游玩偏好 turnOptions 须为布尔值"]);
+      if (typeof raw.turnOptions !== "boolean") fail4("preferences", ["扮演偏好 turnOptions 须为布尔值"]);
       turnOptions = raw.turnOptions;
     }
     let turnOptionsMode = DEFAULT_PLAY_PREFERENCES.turnOptionsMode;
@@ -17893,12 +17893,12 @@ ${value}
           }
         }
       } else {
-        fail4("preferences", ["游玩偏好 style 须为对象或字符串"]);
+        fail4("preferences", ["扮演偏好 style 须为对象或字符串"]);
       }
     }
     const narratorPersona = { ...DEFAULT_PLAY_PREFERENCES.narratorPersona };
     if (has(raw, "narratorPersona") && raw.narratorPersona !== void 0) {
-      if (!isMap2(raw.narratorPersona)) fail4("preferences", ["游玩偏好 narratorPersona 须为对象"]);
+      if (!isMap2(raw.narratorPersona)) fail4("preferences", ["扮演偏好 narratorPersona 须为对象"]);
       for (const key of Object.keys(raw.narratorPersona)) {
         if (!NARRATOR_KEYS.has(key)) fail4("preferences", [`未知旁白角色字段：narratorPersona.${key}`]);
       }
@@ -17921,9 +17921,9 @@ ${value}
   function updatePlayPreferences(session, patch, { nowIso } = {}) {
     try {
       if (!isMap2(session)) fail4("preferences", ["session 须为映射对象"]);
-      if (!isMap2(patch)) fail4("preferences", ["游玩偏好更新补丁须为映射对象"]);
+      if (!isMap2(patch)) fail4("preferences", ["扮演偏好更新补丁须为映射对象"]);
       for (const key of Object.keys(patch)) {
-        if (!PREF_PATCH_KEYS.has(key)) fail4("preferences", [`未知游玩偏好更新字段：${key}`]);
+        if (!PREF_PATCH_KEYS.has(key)) fail4("preferences", [`未知扮演偏好更新字段：${key}`]);
       }
       if (has(patch, "clearStyle") && patch.clearStyle !== void 0 && typeof patch.clearStyle !== "boolean") {
         fail4("preferences", ["clearStyle 须为布尔值"]);
@@ -17940,7 +17940,7 @@ ${value}
       const base = normalizePlayPreferences(session.preferences);
       let nextTurnOptions = base.turnOptions;
       if (has(patch, "turnOptions") && patch.turnOptions !== void 0) {
-        if (typeof patch.turnOptions !== "boolean") fail4("preferences", ["游玩偏好 turnOptions 须为布尔值"]);
+        if (typeof patch.turnOptions !== "boolean") fail4("preferences", ["扮演偏好 turnOptions 须为布尔值"]);
         nextTurnOptions = patch.turnOptions;
       }
       let nextTurnOptionsMode = base.turnOptionsMode;
@@ -17963,14 +17963,14 @@ ${value}
             }
           }
         } else {
-          fail4("preferences", ["游玩偏好 style 须为对象、字符串或 null"]);
+          fail4("preferences", ["扮演偏好 style 须为对象、字符串或 null"]);
         }
       }
       let nextNarrator = { ...base.narratorPersona };
       if (patch.clearNarrator === true || has(patch, "narratorPersona") && patch.narratorPersona === null) {
         nextNarrator = { ...DEFAULT_PLAY_PREFERENCES.narratorPersona };
       } else if (has(patch, "narratorPersona") && patch.narratorPersona !== void 0) {
-        if (!isMap2(patch.narratorPersona)) fail4("preferences", ["游玩偏好 narratorPersona 须为对象或 null"]);
+        if (!isMap2(patch.narratorPersona)) fail4("preferences", ["扮演偏好 narratorPersona 须为对象或 null"]);
         for (const key of Object.keys(patch.narratorPersona)) {
           if (!NARRATOR_KEYS.has(key)) fail4("preferences", [`未知旁白角色字段：narratorPersona.${key}`]);
         }
@@ -18034,7 +18034,7 @@ ${value}
       narratorLines = ["- 旁白角色：未启用（使用常规客观旁白）。"];
     }
     return [
-      "## 游玩叙事与本局偏好",
+      "## 扮演叙事与本局偏好",
       "",
       "### 人物心智与背景分工",
       "- 在场人物发言与行动从此刻的心理模型出发（当下欲求、对玩家的实时判断、当下身心状态），每一句台词都服务于他自己的目的（试探、讲条件、套话、敷衍、辩解、施压、宣泄或推进自身安排），说完做完按自身节奏顺势往下走，让画面自然停在有张力的现场状态。",
@@ -18335,8 +18335,8 @@ ${value}
     const chain = (Array.isArray(locationChain2) ? locationChain2 : []).map((item) => typeof item === "string" ? item.trim() : "").filter(Boolean);
     const trimmedScene = typeof scene === "string" ? scene.trim() : "";
     const parts = [
-      "已落档",
-      `第 ${floor} 楼`,
+      "已保存",
+      `第 ${floor} 轮`,
       ...trimmedTime ? [trimmedTime] : [],
       ...chain.length ? [chain.join("·")] : [],
       ...trimmedScene && trimmedScene !== chain.at(-1) ? [trimmedScene] : []
@@ -19428,9 +19428,10 @@ ${hint}` : ""}`;
     try {
       if (!isMap2(spec) || !isText(spec.开局时间)) fail4("spec", ["spec 缺少开局时间"]);
       let resolvedPreferences = defaultPreferencesCopy();
-      if (has(spec, "游玩偏好") && spec.游玩偏好 !== void 0) {
+      const specPreferences = has(spec, "扮演偏好") && spec.扮演偏好 !== void 0 ? spec.扮演偏好 : spec.游玩偏好;
+      if (specPreferences !== void 0) {
         try {
-          resolvedPreferences = normalizePlayPreferences(spec.游玩偏好);
+          resolvedPreferences = normalizePlayPreferences(specPreferences);
         } catch (error) {
           fail4("spec", error.errors ?? [error.message]);
         }
@@ -19542,7 +19543,7 @@ ${formatPlayPreferencesBlock(preferences)}`;
       mergedTemplates.变量更新规则 = [
         "# 本局",
         "",
-        "只写故事正文。系统独立更新本局状态，数值和协议命令留给记账。",
+        "只写故事正文。系统独立更新本局状态，数值和协议命令留给后台同步。",
         "待登记事件已经发生。候选事件随剧情自然展开，动态伏笔顺着现场线索推进。",
         "",
         "## 地点",
@@ -19702,17 +19703,17 @@ ${formatNarratorIsolationBlock(prefs.narratorPersona)}`;
   }
   function rollbackPlaySession({ files, session, floors, targetFloor, chatLines = [], nowIso }) {
     if (!Number.isInteger(targetFloor) || targetFloor < 0 || targetFloor >= session.currentFloor) {
-      return failure3("undo", [`目标楼层须为 0 至 ${session.currentFloor - 1} 的整数`]);
+      return failure3("undo", [`目标轮次须为 0 至 ${session.currentFloor - 1} 的整数`]);
     }
     try {
       const before = normalizeFiles(files), nextFiles = { ...before };
       const byFloor = new Map(Object.values(floors).map((record) => [record.floor, record]));
       const target = byFloor.get(targetFloor);
-      if (!isMap2(target?.state)) throw new Error(`缺少目标楼层快照：${targetFloor}`);
+      if (!isMap2(target?.state)) throw new Error(`缺少目标轮次快照：${targetFloor}`);
       const removedFloors = [], moved = [];
       for (let floor = session.currentFloor; floor > targetFloor; floor--) {
         const record = byFloor.get(floor);
-        if (!record) throw new Error(`缺少楼层快照：${floor}`);
+        if (!record) throw new Error(`缺少轮次快照：${floor}`);
         for (const file of record.createdFiles ?? []) delete nextFiles[historyFile(file)];
         for (const { from, to } of [...record.movedFiles ?? []].reverse()) {
           const oldPath = historyFile(from), newPath = historyFile(to);
@@ -19767,7 +19768,7 @@ ${formatNarratorIsolationBlock(prefs.narratorPersona)}`;
           卡ID: session.saveId,
           卡版本: "1.0.0",
           名称: session.title,
-          描述: "从游玩存档延续的世界书。",
+          描述: "从扮演存档延续的世界书。",
           开局: { 方案: planID, 玩家: opening.玩家 },
           开场白: greeting,
           开场命令: opening.开场命令
@@ -21117,7 +21118,7 @@ ${chapterTail}`);
           push(chapter.path, "reference", "reference.present", "error", {
             title: `出场角色「${roleId}」在世界书中不存在`,
             evidence: `角色库中未找到角色组「${roleId}」。`,
-            suggestion: "修正 frontmatter 的 出场 列表，或先经章末记账新增该角色。",
+            suggestion: "修正 frontmatter 的 出场 列表，或先经设定同步新增该角色。",
             entityId: roleId
           });
         }
@@ -21650,7 +21651,7 @@ ${chapterTail}`);
       return matchesChapter(event.id) || matchesChapter(content.事件标题) || normalizeStringList(content.核心参与者).some(matchesChapter) || normalizeStringList(content.地点).some(matchesChapter) || time && start && end && time[0] < end[1] && time[1] > start[0];
     }).map((event) => `- ${event.id}：${list(event.内容?.分支).map((branch) => branch.分支ID).join("、")}`);
     const system = [
-      "你是 Yggdrasill 小说章末事实提炼与世界书同步记账员（隔离子代理模式）。",
+      "你是 Yggdrasill 小说章节设定同步提取助手（隔离子代理模式）。",
       "请从本章已确立的正文事实中，提炼需要沉淀回写世界书的 4 类增量提案：newRoles（新登场且有持续价值的具名角色）、newEntries（新地点/势力/装备/技能/自定义库条目）、dynamicEvents（本章确立的新事件与状态变化）、confirmEvents（本章已确认发生的预设事件及分支）。",
       "若某类无新增，输出空数组 []；严禁重复登记世界书中已存在的角色/条目/事件 ID。",
       "",
