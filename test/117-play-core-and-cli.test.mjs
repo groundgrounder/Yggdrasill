@@ -145,14 +145,14 @@ test('A1 纯 JS 闭包、默认数据与浏览器 ESM 单文件完整内存游�
     初始场景: {地标: parent.id, 场景: '码头'}}, {nowIso: iso}));
   assert.equal(start.state.世界.当前地点.地标, parent.id);
   assert.deepEqual(start.summary.当前地点链, [parent.id]);
-  assert.equal(start.summary.落档回执, '（已落档 · 第 0 楼 · 纪元0001年01月01日 · 滨城 · 码头）');
+  assert.equal(start.summary.落档回执, '（已保存 · 第 0 轮 · 纪元0001年01月01日 · 滨城 · 码头）');
   assert.deepEqual(start.summary.preferences, engine.DEFAULT_PLAY_PREFERENCES);
   assert.equal(engine.DEFAULT_PLAY_PREFERENCES.turnOptionsMode, 'text');
   assert.equal(Object.keys(start.state.事件).length, 0);
   const snapshot = JSON.stringify(start);
   const context = await engine.buildPlayContext({...start, input: '我想去塔边。', preferences: start.session.preferences});
   assert.match(context.rendered, /<世界状态>/u);
-  assert.match(context.rendered, /## 游玩叙事与本局偏好/u);
+  assert.match(context.rendered, /## 扮演叙事与本局偏好/u);
   assert.match(context.rendered, /文字形式：纯净正文发完后在场外分隔线后附 2–4 条编号行动参考并立刻结束本轮/u);
   assert.ok(context.audit.在场角色);
   const prompt = await engine.buildPlayBookkeeperPrompt({...start, narration: '阿青走进石塔。', living: true, preferences: start.session.preferences});
@@ -186,14 +186,17 @@ test('A1 纯 JS 闭包、默认数据与浏览器 ESM 单文件完整内存游�
   assert.deepEqual(played.fileOps.moved, [{from: '世界书/地点/滨城.txt', to: '世界书/地点/滨城/滨城.txt'}]);
   assert.deepEqual(played.fileOps.deleted, ['世界书/地点/滨城.txt']);
   assert.deepEqual(played.summary.当前地点链, [parent.id, child.id]);
-  assert.equal(played.summary.落档回执, '（已落档 · 第 1 楼 · 纪元0001年01月01日 · 滨城·旧塔 · 石阶）');
+  assert.equal(played.summary.落档回执, '（已保存 · 第 1 轮 · 纪元0001年01月01日 · 滨城·旧塔 · 石阶）');
   const cast = success(await engine.inspectPlayCast({files: played.files, session: played.session, state: played.state}));
   assert.equal(cast.presentCount, 2);
   assert.equal(cast.knownCount, 2);
   assert.deepEqual(cast.roles.map(item => item.id), ['玩家', role.id]);
   assert.deepEqual(cast.roles[1].variables.知识, ['钥匙已交出']);
   const castText = engine.formatPlayCast(cast);
+  assert.match(castText, /滨城 · 第 1 轮 · 纪元0001年01月01日/u);
   assert.match(castText, /滨城·旧塔 · 石阶/u);
+  assert.doesNotMatch(castText, /已落档|第 \d+ 楼|游玩|热生长|世界树·迁移/u);
+  assert.doesNotMatch(start.summary.落档回执, /已落档|第 \d+ 楼/u);
   assert.match(castText, /### 阿青 \[在场\]/u);
   const undo = success(engine.rollbackPlaySession({...played, floors: [start.floorRecord, played.floorRecord],
     chatLines: [...start.chatLines, ...played.chatLines], targetFloor: 0}));
@@ -1056,7 +1059,7 @@ test('resolveLocationChain 与 formatPlayReceipt 纯函数覆盖单级、三级�
       locationChain: ['阿斯拉王国', '菲托亚领', '布耶纳村'],
       scene: '格雷拉特家客厅',
     }),
-    '（已落档 · 第 3 楼 · 甲龙历407年04月03日 · 阿斯拉王国·菲托亚领·布耶纳村 · 格雷拉特家客厅）',
+    '（已保存 · 第 3 轮 · 甲龙历407年04月03日 · 阿斯拉王国·菲托亚领·布耶纳村 · 格雷拉特家客厅）',
   );
   assert.equal(
     play.formatPlayReceipt({
@@ -1065,7 +1068,7 @@ test('resolveLocationChain 与 formatPlayReceipt 纯函数覆盖单级、三级�
       locationChain: ['阿斯拉王国', '菲托亚领', '布耶纳村'],
       scene: '布耶纳村',
     }),
-    '（已落档 · 第 3 楼 · 甲龙历407年04月03日 · 阿斯拉王国·菲托亚领·布耶纳村）',
+    '（已保存 · 第 3 轮 · 甲龙历407年04月03日 · 阿斯拉王国·菲托亚领·布耶纳村）',
   );
   assert.equal(
     play.formatPlayReceipt({
@@ -1074,7 +1077,7 @@ test('resolveLocationChain 与 formatPlayReceipt 纯函数覆盖单级、三级�
       locationChain: ['阿斯拉王国', '菲托亚领', '布耶纳村'],
       scene: '',
     }),
-    '（已落档 · 第 3 楼 · 甲龙历407年04月03日 · 阿斯拉王国·菲托亚领·布耶纳村）',
+    '（已保存 · 第 3 轮 · 甲龙历407年04月03日 · 阿斯拉王国·菲托亚领·布耶纳村）',
   );
   assert.equal(
     play.formatPlayReceipt({
@@ -1083,7 +1086,7 @@ test('resolveLocationChain 与 formatPlayReceipt 纯函数覆盖单级、三级�
       locationChain: [],
       scene: '',
     }),
-    '（已落档 · 第 3 楼 · 甲龙历407年04月03日）',
+    '（已保存 · 第 3 轮 · 甲龙历407年04月03日）',
   );
 
   // summarizePlayState 保持 2 参数向后兼容
@@ -1097,10 +1100,10 @@ test('resolveLocationChain 与 formatPlayReceipt 纯函数覆盖单级、三级�
   };
   const compatSummary = play.summarizePlayState(mockSession, mockState);
   assert.deepEqual(compatSummary.当前地点链, ['布耶纳村']);
-  assert.equal(compatSummary.落档回执, '（已落档 · 第 3 楼 · 甲龙历407年04月03日 · 布耶纳村 · 格雷拉特家客厅）');
+  assert.equal(compatSummary.落档回执, '（已保存 · 第 3 轮 · 甲龙历407年04月03日 · 布耶纳村 · 格雷拉特家客厅）');
   const fullSummary = play.summarizePlayState(mockSession, mockState, catalog);
   assert.deepEqual(fullSummary.当前地点链, ['阿斯拉王国', '菲托亚领', '布耶纳村']);
-  assert.equal(fullSummary.落档回执, '（已落档 · 第 3 楼 · 甲龙历407年04月03日 · 阿斯拉王国·菲托亚领·布耶纳村 · 格雷拉特家客厅）');
+  assert.equal(fullSummary.落档回执, '（已保存 · 第 3 轮 · 甲龙历407年04月03日 · 阿斯拉王国·菲托亚领·布耶纳村 · 格雷拉特家客厅）');
 });
 
 test('沙盒热生长三级嵌套地点目录提升后 commit --pending 与 status 均返回完整当前地点链与落档回执', async t => {
@@ -1122,7 +1125,7 @@ test('沙盒热生长三级嵌套地点目录提升后 commit --pending 与 stat
   const init = await command(cwd, 'sandbox-init', 'nested', '--spec', 'nested-spec.json');
   assert.equal(init.ok, true);
   assert.deepEqual(init.当前地点链, ['阿斯拉王国', '菲托亚领']);
-  assert.equal(init.落档回执, '（已落档 · 第 0 楼 · 甲龙历407年04月01日 · 阿斯拉王国·菲托亚领）');
+  assert.equal(init.落档回执, '（已保存 · 第 0 轮 · 甲龙历407年04月01日 · 阿斯拉王国·菲托亚领）');
 
   // 第 1 轮：热生长同轮新增三级子地点 布耶纳村（触发 菲托亚领.txt 提升为目录）并切换至 格雷拉特家客厅
   await fs.writeFile(path.join(cwd, 'turn1.txt'), '马车在两天后驶入布耶纳村，众人在格雷拉特家客厅落座。');
@@ -1139,7 +1142,7 @@ test('沙盒热生长三级嵌套地点目录提升后 commit --pending 与 stat
   assert.equal(commit1.ok, true);
   assert.equal(commit1.floor, 1);
   assert.deepEqual(commit1.当前地点链, ['阿斯拉王国', '菲托亚领', '布耶纳村']);
-  assert.equal(commit1.落档回执, '（已落档 · 第 1 楼 · 甲龙历407年04月03日 · 阿斯拉王国·菲托亚领·布耶纳村 · 格雷拉特家客厅）');
+  assert.equal(commit1.落档回执, '（已保存 · 第 1 轮 · 甲龙历407年04月03日 · 阿斯拉王国·菲托亚领·布耶纳村 · 格雷拉特家客厅）');
 
   const wbDir = path.join(cwd, 'saves', 'nested', '世界书');
   assert.equal(await exists(path.join(wbDir, '地点/阿斯拉王国/菲托亚领/菲托亚领.txt')), true);
@@ -1147,12 +1150,12 @@ test('沙盒热生长三级嵌套地点目录提升后 commit --pending 与 stat
 
   const status1 = await command(cwd, 'status', 'nested');
   assert.deepEqual(status1.当前地点链, ['阿斯拉王国', '菲托亚领', '布耶纳村']);
-  assert.equal(status1.落档回执, '（已落档 · 第 1 楼 · 甲龙历407年04月03日 · 阿斯拉王国·菲托亚领·布耶纳村 · 格雷拉特家客厅）');
+  assert.equal(status1.落档回执, '（已保存 · 第 1 轮 · 甲龙历407年04月03日 · 阿斯拉王国·菲托亚领·布耶纳村 · 格雷拉特家客厅）');
 
   // list 保持轻量免编译，返回单级地标与回执
   const list1 = await command(cwd, 'list');
   assert.deepEqual(list1[0].当前地点链, ['布耶纳村']);
-  assert.equal(list1[0].落档回执, '（已落档 · 第 1 楼 · 甲龙历407年04月03日 · 布耶纳村 · 格雷拉特家客厅）');
+  assert.equal(list1[0].落档回执, '（已保存 · 第 1 轮 · 甲龙历407年04月03日 · 布耶纳村 · 格雷拉特家客厅）');
 
   // 第 2 轮：场景与地标同名时自动去重
   await fs.writeFile(path.join(cwd, 'turn2.txt'), '众人走出屋子，在村中主街漫步。');
@@ -1165,11 +1168,11 @@ test('沙盒热生长三级嵌套地点目录提升后 commit --pending 与 stat
   assert.equal(commit2.ok, true);
   assert.equal(commit2.floor, 2);
   assert.deepEqual(commit2.当前地点链, ['阿斯拉王国', '菲托亚领', '布耶纳村']);
-  assert.equal(commit2.落档回执, '（已落档 · 第 2 楼 · 甲龙历407年04月03日 · 阿斯拉王国·菲托亚领·布耶纳村）');
+  assert.equal(commit2.落档回执, '（已保存 · 第 2 轮 · 甲龙历407年04月03日 · 阿斯拉王国·菲托亚领·布耶纳村）');
 
   const status2 = await command(cwd, 'status', 'nested');
   assert.deepEqual(status2.当前地点链, ['阿斯拉王国', '菲托亚领', '布耶纳村']);
-  assert.equal(status2.落档回执, '（已落档 · 第 2 楼 · 甲龙历407年04月03日 · 阿斯拉王国·菲托亚领·布耶纳村）');
+  assert.equal(status2.落档回执, '（已保存 · 第 2 轮 · 甲龙历407年04月03日 · 阿斯拉王国·菲托亚领·布耶纳村）');
 
   // status 遇损坏或缺失 worldbookDir 时优雅回退单级地标且不中断
   const sessionFile = path.join(cwd, 'saves', 'nested', 'session.json');
@@ -1177,7 +1180,7 @@ test('沙盒热生长三级嵌套地点目录提升后 commit --pending 与 stat
   await fs.writeFile(sessionFile, JSON.stringify({...savedSession, worldbookDir: path.join(cwd, 'missing-worldbook')}, null, 2));
   const degradedStatus = await command(cwd, 'status', 'nested');
   assert.deepEqual(degradedStatus.当前地点链, ['布耶纳村']);
-  assert.equal(degradedStatus.落档回执, '（已落档 · 第 2 楼 · 甲龙历407年04月03日 · 布耶纳村）');
+  assert.equal(degradedStatus.落档回执, '（已保存 · 第 2 轮 · 甲龙历407年04月03日 · 布耶纳村）');
 });
 
 test('ygg play cast 既有世界书（雾港）零剧透动态角色面板、动态演化、排序与别名筛选', async t => {
@@ -1204,7 +1207,8 @@ test('ygg play cast 既有世界书（雾港）零剧透动态角色面板、动
   assert.equal(cast0.当前时间, '潮历071年04月01日');
   assert.deepEqual(cast0.当前地点, {地标: '灯塔', 场景: '值守室'});
   assert.deepEqual(cast0.当前地点链, ['北湾', '雾港', '灯塔']);
-  assert.equal(cast0.落档回执, '（已落档 · 第 0 楼 · 潮历071年04月01日 · 北湾·雾港·灯塔 · 值守室）');
+  assert.equal(cast0.落档回执, '（已保存 · 第 0 轮 · 潮历071年04月01日 · 北湾·雾港·灯塔 · 值守室）');
+  assert.doesNotMatch(cast0.落档回执, /已落档|第 \d+ 楼/u);
   assert.equal(cast0.presentCount, 3);
   assert.equal(cast0.knownCount, 3);
   assert.deepEqual(cast0.roles.map(item => item.id), ['玩家', '灯塔学徒', '秦守']);
@@ -1243,7 +1247,8 @@ test('ygg play cast 既有世界书（雾港）零剧透动态角色面板、动
   const text0Res = await run(cwd, ['play', 'cast', 'fog-cast']);
   assert.equal(text0Res.code, 0, text0Res.stderr);
   assert.equal(text0Res.stderr, '');
-  assert.match(text0Res.stdout, /^# 雾港 · 第 0 楼 · 潮历071年04月01日 · 北湾·雾港·灯塔 · 值守室 · 在场 3 \/ 已出场 3/u);
+  assert.match(text0Res.stdout, /^# 雾港 · 第 0 轮 · 潮历071年04月01日 · 北湾·雾港·灯塔 · 值守室 · 在场 3 \/ 已出场 3/u);
+  assert.doesNotMatch(text0Res.stdout, /已落档|第 \d+ 楼|游玩|热生长|世界树·迁移/u);
   assert.match(text0Res.stdout, /### 小满 \[玩家\] \[在场\]/u);
   assert.match(text0Res.stdout, /### 林澜（灯塔学徒） \[在场\]/u);
   assert.match(text0Res.stdout, /### 秦守 \[在场\]/u);
@@ -1463,7 +1468,8 @@ test('ygg play cast 沙盒热生长、存亡状态标签与 pending 期间只读
   assert.match(castPendingText.stdout, /阿斯拉王国·菲托亚领·布耶纳村 · 格雷拉特家客厅 · 在场 1 \/ 已出场 2/u);
   assert.match(castPendingText.stdout, /### 格雷拉特·保罗（保罗） \[已出场\] \[退场\]/u);
   assert.match(castPendingText.stdout, /旧木剑（完好，腰间）/u);
-  assert.match(castPendingText.stdout, /存在未结算暂存楼层第 2 楼/u);
+  assert.match(castPendingText.stdout, /存在未结算暂存轮次第 2 轮/u);
+  assert.doesNotMatch(castPendingText.stdout, /已落档|第 \d+ 楼|游玩|热生长|世界树·迁移/u);
 
   assert.deepEqual(await tree(saveDir), saveBefore);
   assert.deepEqual(await tree(tmpDir), tmpBefore);
@@ -1594,7 +1600,7 @@ test('游玩偏好纯函数：normalizePlayPreferences、updatePlayPreferences �
 
   // formatPlayPreferencesBlock 三态渲染校验（开启+text、开启+native、关闭）
   const defaultBlock = play.formatPlayPreferencesBlock(null);
-  assert.match(defaultBlock, /## 游玩叙事与本局偏好/u);
+  assert.match(defaultBlock, /## 扮演叙事与本局偏好/u);
   assert.match(defaultBlock, /当下欲求、对玩家的实时判断、当下身心状态/u);
   assert.match(defaultBlock, /沿用本卡既有文风与自然节奏/u);
   assert.ok(defaultBlock.includes(
@@ -1669,11 +1675,29 @@ test('sandbox-init / card-init 偏好优先级、零污染世界书、ygg play c
     assert.doesNotMatch(text, /turnOptions|turnOptionsMode|narratorPersona|旧书吏/u, rel);
   }
 
-  // 非法 spec.游玩偏好 返回 stage: spec；非法 --prefs 返回 stage: preferences
+  // spec.扮演偏好 为首选键，旧 spec.游玩偏好 继续兼容；两者同现时以 扮演偏好 优先
+  await fs.writeFile(path.join(cwd, 'spec-new-prefs.json'), JSON.stringify(
+    {...opening, 扮演偏好: {turnOptions: false, turnOptionsMode: 'native'}}, null, 2));
+  const initNewKey = await command(cwd, 'sandbox-init', 'pref-new', '--spec', 'spec-new-prefs.json');
+  assert.equal(initNewKey.preferences.turnOptions, false);
+  assert.equal(initNewKey.preferences.turnOptionsMode, 'native');
+
+  await fs.writeFile(path.join(cwd, 'spec-both-prefs.json'), JSON.stringify(
+    {...opening, 扮演偏好: {turnOptions: true}, 游玩偏好: {turnOptions: false, turnOptionsMode: 'native'}}, null, 2));
+  const initBothKeys = await command(cwd, 'sandbox-init', 'pref-both', '--spec', 'spec-both-prefs.json');
+  assert.equal(initBothKeys.preferences.turnOptions, true);
+  assert.equal(initBothKeys.preferences.turnOptionsMode, 'text');
+
+  // 非法 spec.游玩偏好 / spec.扮演偏好 均返回 stage: spec；非法 --prefs 返回 stage: preferences
   await fs.writeFile(path.join(cwd, 'bad-spec-prefs.json'), JSON.stringify({...opening, 游玩偏好: {turnOptions: 'nope'}}));
   const badSpecRes = await run(cwd, ['play', 'sandbox-init', 'bad-spec', '--spec', 'bad-spec-prefs.json']);
   assert.equal(badSpecRes.code, 2);
   assert.equal(JSON.parse(badSpecRes.stderr).stage, 'spec');
+  await fs.writeFile(path.join(cwd, 'bad-new-spec-prefs.json'), JSON.stringify({...opening, 扮演偏好: {narratorPersona: 'nope'}}));
+  const badNewSpecRes = await run(cwd, ['play', 'sandbox-init', 'bad-new-spec', '--spec', 'bad-new-spec-prefs.json']);
+  assert.equal(badNewSpecRes.code, 2);
+  assert.equal(JSON.parse(badNewSpecRes.stderr).stage, 'spec');
+  assert.match(JSON.parse(badNewSpecRes.stderr).errors.join('；'), /扮演偏好 narratorPersona 须为对象/u);
 
   const badCliPrefs = await run(cwd, ['play', 'sandbox-init', 'bad-cli', '--spec', 'spec-prefs.json', '--prefs', '{bad']);
   assert.equal(badCliPrefs.code, 2);
@@ -1788,7 +1812,7 @@ test('sandbox-init / card-init 偏好优先级、零污染世界书、ygg play c
   assert.equal(ctxJson.preferences.turnOptions, false);
   assert.equal(ctxJson.preferences.style.preset, '轻小说对话感');
   assert.equal(ctxJson.preferences.narratorPersona.name, '旧书吏');
-  assert.match(ctxJson.rendered, /## 游玩叙事与本局偏好/u);
+  assert.match(ctxJson.rendered, /## 扮演叙事与本局偏好/u);
   assert.match(ctxJson.rendered, /预设：轻小说对话感/u);
   assert.match(ctxJson.rendered, /结尾行动选项：已关闭/u);
   assert.match(ctxJson.rendered, /称呼：旧书吏；身份：编年讲述者/u);
@@ -1830,7 +1854,7 @@ test('sandbox-init / card-init 偏好优先级、零污染世界书、ygg play c
   assert.equal(cardStatusNative.preferences.turnOptionsMode, 'native');
   const cardCtxNative = await command(cwd, 'context', 'fog-card-pref', '--json');
   assert.equal(cardCtxNative.preferences.turnOptionsMode, 'native');
-  assert.match(cardCtxNative.rendered, /## 游玩叙事与本局偏好/u);
+  assert.match(cardCtxNative.rendered, /## 扮演叙事与本局偏好/u);
   assert.match(cardCtxNative.rendered, /当下欲求、对玩家的实时判断、当下身心状态/u);
   assert.match(cardCtxNative.rendered, /沿用本卡既有文风与自然节奏/u);
   assert.match(cardCtxNative.rendered, /宿主原生提问控件：纯净正文发完后调用宿主原生提问交互控件给出 2–4 个行动参考/u);

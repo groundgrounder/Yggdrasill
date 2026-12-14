@@ -24,7 +24,7 @@ const actions = {
     flags: ['clear-style', 'clear-narrator'],
     usage: '<saveId> [--options on|off] [--options-mode text|native] [--style <文本>] [--style-preset <预设>] [--pov <人称>] [--length <篇幅>] [--clear-style] [--narrator on|off] [--narrator-name <称呼>] [--narrator-role <身份>] [--narrator-traits <性格立场>] [--narrator-voice <口吻>] [--clear-narrator] [--prefs <json或文件>]',
   },
-  undo: {values: ['to'], usage: '<saveId> [--to <楼层号>]'},
+  undo: {values: ['to'], usage: '<saveId> [--to <轮次号>]'},
   check: {usage: '<saveId>'},
   list: {usage: ''},
   export: {required: ['out'], values: ['plan-id'], flags: ['adopt-player', 'promote-events', 'pack', 'force'],
@@ -97,7 +97,7 @@ export async function runPlay(args, {cwd = process.cwd(), stdout = process.stdou
     return 0;
   }
   if (!Object.hasOwn(actions, action)) {
-    stderr.write(json({ok: false, stage: 'usage', errors: [`未知游玩命令：${action}`]}));
+    stderr.write(json({ok: false, stage: 'usage', errors: [`未知扮演命令：${action}`]}));
     return 2;
   }
   if (rest.includes('--help') || rest.includes('-h')) {

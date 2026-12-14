@@ -24,21 +24,21 @@ function readPrefString(value, label) {
 }
 
 function readTurnOptionsMode(value) {
-  if (typeof value !== 'string') fail('preferences', ['游玩偏好 turnOptionsMode 须为 text 或 native']);
+  if (typeof value !== 'string') fail('preferences', ['扮演偏好 turnOptionsMode 须为 text 或 native']);
   const normalized = value.trim().toLowerCase();
-  if (!TURN_OPTIONS_MODES.has(normalized)) fail('preferences', ['游玩偏好 turnOptionsMode 须为 text 或 native']);
+  if (!TURN_OPTIONS_MODES.has(normalized)) fail('preferences', ['扮演偏好 turnOptionsMode 须为 text 或 native']);
   return normalized;
 }
 
 export function normalizePlayPreferences(raw = null) {
   if (raw === null || raw === undefined) return defaultPreferencesCopy();
-  if (!isMap(raw)) fail('preferences', ['游玩偏好须为映射对象']);
+  if (!isMap(raw)) fail('preferences', ['扮演偏好须为映射对象']);
   for (const key of Object.keys(raw)) {
-    if (!PREF_TOP_KEYS.has(key)) fail('preferences', [`未知游玩偏好字段：${key}`]);
+    if (!PREF_TOP_KEYS.has(key)) fail('preferences', [`未知扮演偏好字段：${key}`]);
   }
   let turnOptions = DEFAULT_PLAY_PREFERENCES.turnOptions;
   if (has(raw, 'turnOptions') && raw.turnOptions !== undefined) {
-    if (typeof raw.turnOptions !== 'boolean') fail('preferences', ['游玩偏好 turnOptions 须为布尔值']);
+    if (typeof raw.turnOptions !== 'boolean') fail('preferences', ['扮演偏好 turnOptions 须为布尔值']);
     turnOptions = raw.turnOptions;
   }
   let turnOptionsMode = DEFAULT_PLAY_PREFERENCES.turnOptionsMode;
@@ -60,13 +60,13 @@ export function normalizePlayPreferences(raw = null) {
         }
       }
     } else {
-      fail('preferences', ['游玩偏好 style 须为对象或字符串']);
+      fail('preferences', ['扮演偏好 style 须为对象或字符串']);
     }
   }
 
   const narratorPersona = {...DEFAULT_PLAY_PREFERENCES.narratorPersona};
   if (has(raw, 'narratorPersona') && raw.narratorPersona !== undefined) {
-    if (!isMap(raw.narratorPersona)) fail('preferences', ['游玩偏好 narratorPersona 须为对象']);
+    if (!isMap(raw.narratorPersona)) fail('preferences', ['扮演偏好 narratorPersona 须为对象']);
     for (const key of Object.keys(raw.narratorPersona)) {
       if (!NARRATOR_KEYS.has(key)) fail('preferences', [`未知旁白角色字段：narratorPersona.${key}`]);
     }
@@ -91,9 +91,9 @@ export function normalizePlayPreferences(raw = null) {
 export function updatePlayPreferences(session, patch, {nowIso} = {}) {
   try {
     if (!isMap(session)) fail('preferences', ['session 须为映射对象']);
-    if (!isMap(patch)) fail('preferences', ['游玩偏好更新补丁须为映射对象']);
+    if (!isMap(patch)) fail('preferences', ['扮演偏好更新补丁须为映射对象']);
     for (const key of Object.keys(patch)) {
-      if (!PREF_PATCH_KEYS.has(key)) fail('preferences', [`未知游玩偏好更新字段：${key}`]);
+      if (!PREF_PATCH_KEYS.has(key)) fail('preferences', [`未知扮演偏好更新字段：${key}`]);
     }
     if (has(patch, 'clearStyle') && patch.clearStyle !== undefined && typeof patch.clearStyle !== 'boolean') {
       fail('preferences', ['clearStyle 须为布尔值']);
@@ -111,7 +111,7 @@ export function updatePlayPreferences(session, patch, {nowIso} = {}) {
     const base = normalizePlayPreferences(session.preferences);
     let nextTurnOptions = base.turnOptions;
     if (has(patch, 'turnOptions') && patch.turnOptions !== undefined) {
-      if (typeof patch.turnOptions !== 'boolean') fail('preferences', ['游玩偏好 turnOptions 须为布尔值']);
+      if (typeof patch.turnOptions !== 'boolean') fail('preferences', ['扮演偏好 turnOptions 须为布尔值']);
       nextTurnOptions = patch.turnOptions;
     }
     let nextTurnOptionsMode = base.turnOptionsMode;
@@ -135,7 +135,7 @@ export function updatePlayPreferences(session, patch, {nowIso} = {}) {
           }
         }
       } else {
-        fail('preferences', ['游玩偏好 style 须为对象、字符串或 null']);
+        fail('preferences', ['扮演偏好 style 须为对象、字符串或 null']);
       }
     }
 
@@ -143,7 +143,7 @@ export function updatePlayPreferences(session, patch, {nowIso} = {}) {
     if (patch.clearNarrator === true || (has(patch, 'narratorPersona') && patch.narratorPersona === null)) {
       nextNarrator = {...DEFAULT_PLAY_PREFERENCES.narratorPersona};
     } else if (has(patch, 'narratorPersona') && patch.narratorPersona !== undefined) {
-      if (!isMap(patch.narratorPersona)) fail('preferences', ['游玩偏好 narratorPersona 须为对象或 null']);
+      if (!isMap(patch.narratorPersona)) fail('preferences', ['扮演偏好 narratorPersona 须为对象或 null']);
       for (const key of Object.keys(patch.narratorPersona)) {
         if (!NARRATOR_KEYS.has(key)) fail('preferences', [`未知旁白角色字段：narratorPersona.${key}`]);
       }
@@ -217,7 +217,7 @@ export function formatPlayPreferencesBlock(preferences = null) {
   }
 
   return [
-    '## 游玩叙事与本局偏好',
+    '## 扮演叙事与本局偏好',
     '',
     '### 人物心智与背景分工',
     '- 在场人物发言与行动从此刻的心理模型出发（当下欲求、对玩家的实时判断、当下身心状态），每一句台词都服务于他自己的目的（试探、讲条件、套话、敷衍、辩解、施压、宣泄或推进自身安排），说完做完按自身节奏顺势往下走，让画面自然停在有张力的现场状态。',

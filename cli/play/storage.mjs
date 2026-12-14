@@ -85,7 +85,7 @@ export function createStorage(fs, path) {
     const lockDir = path.join(parent, `.${path.basename(destination)}.play-lock`);
     try { await fs.mkdir(lockDir); }
     catch (error) {
-      if (error.code === 'EEXIST') throw new Error(`该目录正在执行游玩操作：${destination}`);
+      if (error.code === 'EEXIST') throw new Error(`该目录正在执行扮演操作：${destination}`);
       throw error;
     }
     try { return await work(); }

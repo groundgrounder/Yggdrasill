@@ -177,7 +177,7 @@ export async function inspectSource(rawSource, flags, io, store) {
             lorebookIndex: path.join(outDir, 'lorebook', 'index.json'),
             lorebookDir: path.join(outDir, 'lorebook'),
           },
-          hint: '已完整拆包至输出目录；可按需读取 card-core.md、greetings.md 与 lorebook/ 提炼 spec.json 后执行 ygg play sandbox-init 开热生长沙盒；如需完整多期事件树重构，请使用 世界树·迁移。',
+          hint: '已完整拆包至输出目录；可按需读取 card-core.md、greetings.md 与 lorebook/ 提炼 spec.json 后执行 ygg play sandbox-init 开启动态扩写沙盒；如需完整多期事件树重构，请使用 ygg-migrate。',
         },
       };
     } catch (error) {
@@ -224,8 +224,8 @@ export async function inspectSource(rawSource, flags, io, store) {
     }
 
     const hint = truncated
-      ? '内容已按安全上限截断，可传 --out <目录> 完整拆包落盘后按需读取；可依据拆包结果提炼 spec.json 后执行 ygg play sandbox-init 开热生长沙盒；如需完整多期事件树重构，请使用 世界树·迁移。'
-      : '可依据上述字段提炼 spec.json 后执行 ygg play sandbox-init 开热生长沙盒；如需完整多期事件树重构，请使用 世界树·迁移。';
+      ? '内容已按安全上限截断，可传 --out <目录> 完整拆包落盘后按需读取；可依据拆包结果提炼 spec.json 后执行 ygg play sandbox-init 开启动态扩写沙盒；如需完整多期事件树重构，请使用 ygg-migrate。'
+      : '可依据上述字段提炼 spec.json 后执行 ygg play sandbox-init 开启动态扩写沙盒；如需完整多期事件树重构，请使用 ygg-migrate。';
 
     return {
       code: 0,

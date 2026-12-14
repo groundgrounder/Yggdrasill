@@ -31,8 +31,8 @@ export function formatPlayReceipt({floor, time, locationChain = [], scene = ''} 
     .filter(Boolean);
   const trimmedScene = typeof scene === 'string' ? scene.trim() : '';
   const parts = [
-    '已落档',
-    `第 ${floor} 楼`,
+    '已保存',
+    `第 ${floor} 轮`,
     ...(trimmedTime ? [trimmedTime] : []),
     ...(chain.length ? [chain.join('·')] : []),
     ...(trimmedScene && trimmedScene !== chain.at(-1) ? [trimmedScene] : []),
@@ -240,7 +240,7 @@ export function formatPlayCast(result) {
   ];
   const headerParts = [
     title,
-    `第 ${floor} 楼`,
+    `第 ${floor} 轮`,
     ...(time ? [time] : []),
     ...(placeParts.length ? [placeParts.join(' · ')] : []),
     `在场 ${result?.presentCount ?? 0} / 已出场 ${result?.knownCount ?? 0}`,

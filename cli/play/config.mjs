@@ -75,7 +75,7 @@ export async function handleConfigAction({saveId, saveDir, flags, session, store
       }
       if (typeof basePatch.style === 'string') stylePatch = {custom: basePatch.style};
       else if (typeof basePatch.style === 'object' && !Array.isArray(basePatch.style)) stylePatch = {...basePatch.style};
-      else return reject({ok: false, stage: 'preferences', errors: ['游玩偏好 style 须为对象或字符串']});
+      else return reject({ok: false, stage: 'preferences', errors: ['扮演偏好 style 须为对象或字符串']});
     }
     if (Object.hasOwn(flags, 'style-preset')) stylePatch.preset = flags['style-preset'];
     if (Object.hasOwn(flags, 'style')) stylePatch.custom = flags.style;
@@ -93,7 +93,7 @@ export async function handleConfigAction({saveId, saveDir, flags, session, store
         return reject({ok: false, stage: 'preferences', errors: ['--prefs 中的 narratorPersona: null 不能与 --narrator 相关参数同时使用']});
       }
       if (typeof basePatch.narratorPersona !== 'object' || Array.isArray(basePatch.narratorPersona)) {
-        return reject({ok: false, stage: 'preferences', errors: ['游玩偏好 narratorPersona 须为对象']});
+        return reject({ok: false, stage: 'preferences', errors: ['扮演偏好 narratorPersona 须为对象']});
       }
       narratorPatch = {...basePatch.narratorPersona};
     }

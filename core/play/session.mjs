@@ -132,8 +132,9 @@ export async function initSandboxSession(spec, {defaults, preferences, nowIso} =
   try {
     if (!isMap(spec) || !isText(spec.开局时间)) fail('spec', ['spec 缺少开局时间']);
     let resolvedPreferences = defaultPreferencesCopy();
-    if (has(spec, '游玩偏好') && spec.游玩偏好 !== undefined) {
-      try { resolvedPreferences = normalizePlayPreferences(spec.游玩偏好); }
+    const specPreferences = has(spec, '扮演偏好') && spec.扮演偏好 !== undefined ? spec.扮演偏好 : spec.游玩偏好;
+    if (specPreferences !== undefined) {
+      try { resolvedPreferences = normalizePlayPreferences(specPreferences); }
       catch (error) { fail('spec', error.errors ?? [error.message]); }
     }
     if (preferences !== undefined && preferences !== null) {
@@ -223,7 +224,7 @@ export async function buildPlayContext({files, state, recentMessages = [], input
   if (bookkeeping) {
     mergedTemplates.变量更新规则 = [
       '# 本局', '',
-      '只写故事正文。系统独立更新本局状态，数值和协议命令留给记账。',
+      '只写故事正文。系统独立更新本局状态，数值和协议命令留给后台同步。',
       '待登记事件已经发生。候选事件随剧情自然展开，动态伏笔顺着现场线索推进。', '',
       '## 地点', '', '{{地点列表}}',
     ].join('\n');
@@ -338,17 +339,17 @@ export async function commitPlayTurn({files, session, state, input = '', narrati
 
 export function rollbackPlaySession({files, session, floors, targetFloor, chatLines = [], nowIso}) {
   if (!Number.isInteger(targetFloor) || targetFloor < 0 || targetFloor >= session.currentFloor) {
-    return failure('undo', [`目标楼层须为 0 至 ${session.currentFloor - 1} 的整数`]);
+    return failure('undo', [`目标轮次须为 0 至 ${session.currentFloor - 1} 的整数`]);
   }
   try {
     const before = normalizeFiles(files), nextFiles = {...before};
     const byFloor = new Map(Object.values(floors).map(record => [record.floor, record]));
     const target = byFloor.get(targetFloor);
-    if (!isMap(target?.state)) throw new Error(`缺少目标楼层快照：${targetFloor}`);
+    if (!isMap(target?.state)) throw new Error(`缺少目标轮次快照：${targetFloor}`);
     const removedFloors = [], moved = [];
     for (let floor = session.currentFloor; floor > targetFloor; floor--) {
       const record = byFloor.get(floor);
-      if (!record) throw new Error(`缺少楼层快照：${floor}`);
+      if (!record) throw new Error(`缺少轮次快照：${floor}`);
       for (const file of record.createdFiles ?? []) delete nextFiles[historyFile(file)];
       for (const {from, to} of [...(record.movedFiles ?? [])].reverse()) {
         const oldPath = historyFile(from), newPath = historyFile(to);
@@ -391,7 +392,7 @@ export async function exportPlayToCanon({files, session, state, chatLines = [], 
     const opening = {...planOpening, 开场白: greeting};
     const nextFace = {
       ...(face ?? {
-        卡ID: session.saveId, 卡版本: '1.0.0', 名称: session.title, 描述: '从游玩存档延续的世界书。',
+        卡ID: session.saveId, 卡版本: '1.0.0', 名称: session.title, 描述: '从扮演存档延续的世界书。',
         开局: {方案: planID, 玩家: opening.玩家},
         开场白: greeting, 开场命令: opening.开场命令,
       }),

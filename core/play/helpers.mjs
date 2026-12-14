@@ -26,32 +26,32 @@ export function ensureClone() {
 
 export function fileKey(file) {
   if (typeof file !== 'string' || /^[\\/]|^[A-Za-z]:/.test(file) || file.split('/').includes('..')) {
-    throw new Error(`非法游玩文件路径：${file}`);
+    throw new Error(`非法扮演文件路径：${file}`);
   }
   const key = memPath.join(file);
-  if (!key || key === '世界书') throw new Error(`非法游玩文件路径：${file}`);
+  if (!key || key === '世界书') throw new Error(`非法扮演文件路径：${file}`);
   if (key.startsWith('世界书/') || ['卡面.yaml', 'yggdrasill.yaml'].includes(key) || key.startsWith('外观/')) return key;
   return worldbookFile(key);
 }
 
 export function historyFile(file) {
   const key = fileKey(file);
-  if (!key.startsWith('世界书/')) throw new Error(`楼层文件变更须在世界书目录内：${file}`);
+  if (!key.startsWith('世界书/')) throw new Error(`轮次文件变更须在世界书目录内：${file}`);
   return key;
 }
 
 export function normalizeFiles(files) {
-  if (!isMap(files)) throw new Error('游玩文件表须为路径到文本的映射');
+  if (!isMap(files)) throw new Error('扮演文件表须为路径到文本的映射');
   const result = Object.create(null);
   for (const [file, text] of Object.entries(files)) {
     const key = fileKey(file);
-    if (has(result, key) || typeof text !== 'string') throw new Error(`游玩文件重复或内容不是文本：${key}`);
+    if (has(result, key) || typeof text !== 'string') throw new Error(`扮演文件重复或内容不是文本：${key}`);
     result[key] = text;
   }
   for (const file of Object.keys(result)) {
     const parts = file.split('/');
     for (let depth = 1; depth < parts.length; depth++) {
-      if (has(result, parts.slice(0, depth).join('/'))) throw new Error(`游玩文件与目录同名：${file}`);
+      if (has(result, parts.slice(0, depth).join('/'))) throw new Error(`扮演文件与目录同名：${file}`);
     }
   }
   return {...result};
@@ -107,7 +107,7 @@ export async function compilePlayFiles(files) {
   const paths = Object.entries(files).map(([file, content]) => [memPath.join(`${PROJECT_ROOT}/${file}`), content]);
   const entries = paths.filter(([file]) => file.startsWith(`${WORLDBOOK_ROOT}/`))
     .sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0);
-  // 直接调用可能挂载作者出处资料，编译器会读取它们。常规游玩文件表不包含这个外部目录。
+  // 直接调用可能挂载作者出处资料，编译器会读取它们。常规扮演文件表不包含这个外部目录。
   const cacheable = !paths.some(([file]) => file.startsWith(`${PROJECT_ROOT}/作者资料/出处/`));
   const signature = cacheable ? contentSignature(entries) : null;
   const index = cacheable ? compileCache.findIndex(cached => cached.signature === signature &&

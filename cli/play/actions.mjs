@@ -138,7 +138,7 @@ export async function runAction(action, saveId, flags, io) {
       if (!result.ok) return reject(result);
       const pending = await readPending(saveId);
       if (flags.json) return emit(pending ? {...result, pending: summarizePending(pending, session.currentFloor)} : result);
-      const pendingNotice = pending ? `\n（提示：当前存在未结算暂存楼层第 ${pending.pendingFloor} 楼，以上为已落档状态）` : '';
+      const pendingNotice = pending ? `\n（提示：当前存在未结算暂存轮次第 ${pending.pendingFloor} 轮，以上为已保存状态）` : '';
       stdout.write(`${formatPlayCast(result)}${pendingNotice}\n`);
       return 0;
     }
@@ -159,7 +159,7 @@ export async function runAction(action, saveId, flags, io) {
       if (!narration.trim()) return reject({ok: false, stage: 'stage', errors: ['正文内容不能为空']});
       const existing = await readPending(saveId);
       if (existing && !flags.force) {
-        return pendingError('当前存档已存在未结算的暂存楼层，请先提交或使用 --force 覆盖 / --clear 清除', existing, session.currentFloor);
+        return pendingError('当前存档已存在未结算的暂存轮次，请先提交或使用 --force 覆盖 / --clear 清除', existing, session.currentFloor);
       }
       if (flags.force) await clearPendingDir(saveId);
       const now = new Date().toISOString();
@@ -192,22 +192,22 @@ export async function runAction(action, saveId, flags, io) {
     }
     const pending = await readPending(saveId);
     if ((action === 'context' || action === 'export') && pending) {
-      return pendingError('当前存档存在未结算的暂存楼层，请先完成记账提交或执行 stage --clear', pending, session.currentFloor);
+      return pendingError('当前存档存在未结算的暂存轮次，请先完成状态同步提交或执行 stage --clear', pending, session.currentFloor);
     }
     if ((action === 'keep-prompt' || action === 'commit') && flags.pending) {
-      if (!pending) return pendingError('当前存档没有待结算的暂存楼层', null, session.currentFloor);
+      if (!pending) return pendingError('当前存档没有待结算的暂存轮次', null, session.currentFloor);
       if (pending.baseFloor !== session.currentFloor) {
-        return pendingError(`暂存楼层基于第 ${pending.baseFloor} 楼，与当前第 ${session.currentFloor} 楼不一致`, pending, session.currentFloor);
+        return pendingError(`暂存轮次基于第 ${pending.baseFloor} 轮，与当前第 ${session.currentFloor} 轮不一致`, pending, session.currentFloor);
       }
     }
     if (action === 'commit' && !flags.pending && pending) {
-      return pendingError('当前存档存在未结算的暂存楼层，请改用 --pending 提交或先执行 stage --clear', pending, session.currentFloor);
+      return pendingError('当前存档存在未结算的暂存轮次，请改用 --pending 提交或先执行 stage --clear', pending, session.currentFloor);
     }
     const files = await store.readProject(session.projectDir ?? path.dirname(session.worldbookDir), session.worldbookDir);
     if (action === 'undo') {
       const targetFloor = flags.to === undefined ? session.currentFloor - 1 : /^\d+$/u.test(flags.to) ? Number(flags.to) : null;
       if (!Number.isInteger(targetFloor) || targetFloor < 0 || targetFloor >= session.currentFloor)
-        return reject({ok: false, stage: 'undo', errors: [`目标楼层须为 0 至 ${session.currentFloor - 1} 的整数`]});
+        return reject({ok: false, stage: 'undo', errors: [`目标轮次须为 0 至 ${session.currentFloor - 1} 的整数`]});
       const floors = await Promise.all(Array.from({length: session.currentFloor - targetFloor + 1},
         (_, index) => saveRead(floorPath(targetFloor + index))));
       const result = rollbackPlaySession({files, session, floors, targetFloor, chatLines: await readChat()});
@@ -271,7 +271,7 @@ export async function runAction(action, saveId, flags, io) {
     if (session.living) {
       const [worldbook, root] = await Promise.all([fs.realpath(session.worldbookDir), fs.realpath(saveDir)]);
       if (path.relative(root, worldbook) !== '世界书')
-        return reject({ok: false, stage: 'storage', errors: ['热生长需要存档内独立的世界书副本']});
+        return reject({ok: false, stage: 'storage', errors: ['动态扩写设定需要存档内独立的世界书副本']});
     }
     const result = await commitPlayTurn({files, session, state, input, narration, keepJson: await read(flags['keep-file']),
       allowPartial: flags['allow-partial']});
