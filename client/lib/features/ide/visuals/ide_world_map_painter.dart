@@ -172,7 +172,7 @@ class WorldMapCanvasPainter extends CustomPainter {
     if (fromPos != null && toPos != null && (res == null || res.sameSpace)) {
       final straightPaint = Paint()
         ..color = tokens.semanticInfo
-        ..strokeWidth = 2.0
+        ..strokeWidth = 1.8
         ..style = PaintingStyle.stroke;
       _drawDashedLine(canvas, fromPos, toPos, straightPaint, 8.0, 5.0);
     }
@@ -181,7 +181,7 @@ class WorldMapCanvasPainter extends CustomPainter {
     if (res != null && res.route.reachable && res.route.path.length >= 2) {
       final routePaint = Paint()
         ..color = tokens.semanticWarning
-        ..strokeWidth = 3.2
+        ..strokeWidth = 2.8
         ..style = PaintingStyle.stroke
         ..strokeCap = StrokeCap.round
         ..strokeJoin = StrokeJoin.round;
@@ -452,4 +452,298 @@ class _ScaleBarTicksPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _ScaleBarTicksPainter oldDelegate) =>
       oldDelegate.color != color;
+}
+
+/// 地图地点节点视觉形态（去卡片化后的 4 种基础地标形态）。
+enum WorldMapNodeShape {
+  /// 普通已定位地点：实心圆点（直径约 14 px）。
+  standard,
+
+  /// 含下级地点（可双击下钻）：同心双环圆点（外环约 19 px + 实心内核）。
+  compound,
+
+  /// 独立空间入口节点：旋转 45° 菱形地标点（对角约 16–17 px）。
+  independent,
+
+  /// 未定位自动排布地点：空心虚线圆环（直径约 15 px）。
+  unpositioned,
+}
+
+/// 精准对心地图节点符号：
+/// 几何圆心恒位于组件正中 `(markerSize / 2, markerSize / 2)`，
+/// 自带纸色（`tokens.canvas`）隔离描边以与通道连线干净分离。
+class WorldMapNodeMarker extends StatelessWidget {
+  const WorldMapNodeMarker({
+    super.key,
+    required this.shape,
+    this.hasChildren = false,
+    this.isAutoLayout = false,
+    this.isSelected = false,
+    this.isHovered = false,
+    this.isPlayLocation = false,
+    this.isNovelLocation = false,
+    this.isTimeHot = false,
+    this.isMeasureEndpoint = false,
+    this.isMeasureVia = false,
+    this.markerSize = 36.0,
+  });
+
+  final WorldMapNodeShape shape;
+  final bool hasChildren;
+  final bool isAutoLayout;
+  final bool isSelected;
+  final bool isHovered;
+  final bool isPlayLocation;
+  final bool isNovelLocation;
+  final bool isTimeHot;
+  final bool isMeasureEndpoint;
+  final bool isMeasureVia;
+  final double markerSize;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.yggTokens;
+    return SizedBox(
+      width: markerSize,
+      height: markerSize,
+      child: CustomPaint(
+        painter: _WorldMapNodeMarkerPainter(
+          shape: shape,
+          hasChildren: hasChildren,
+          isAutoLayout: isAutoLayout,
+          isSelected: isSelected,
+          isHovered: isHovered,
+          isPlayLocation: isPlayLocation,
+          isNovelLocation: isNovelLocation,
+          isTimeHot: isTimeHot,
+          isMeasureEndpoint: isMeasureEndpoint,
+          isMeasureVia: isMeasureVia,
+          tokens: tokens,
+        ),
+      ),
+    );
+  }
+}
+
+class _WorldMapNodeMarkerPainter extends CustomPainter {
+  const _WorldMapNodeMarkerPainter({
+    required this.shape,
+    required this.hasChildren,
+    required this.isAutoLayout,
+    required this.isSelected,
+    required this.isHovered,
+    required this.isPlayLocation,
+    required this.isNovelLocation,
+    required this.isTimeHot,
+    required this.isMeasureEndpoint,
+    required this.isMeasureVia,
+    required this.tokens,
+  });
+
+  final WorldMapNodeShape shape;
+  final bool hasChildren;
+  final bool isAutoLayout;
+  final bool isSelected;
+  final bool isHovered;
+  final bool isPlayLocation;
+  final bool isNovelLocation;
+  final bool isTimeHot;
+  final bool isMeasureEndpoint;
+  final bool isMeasureVia;
+  final YggThemeTokens tokens;
+
+  Color _resolveCoreColor() {
+    if (isMeasureEndpoint || isMeasureVia) return tokens.semanticWarning;
+    if (isPlayLocation) return tokens.semanticSuccess;
+    if (isNovelLocation || isTimeHot) return tokens.semanticWarning;
+    if (isSelected) return tokens.accentPrimary;
+    if (shape == WorldMapNodeShape.independent) return tokens.semanticInfo;
+    if (shape == WorldMapNodeShape.unpositioned) return tokens.inkSecondary;
+    return tokens.inkPrimary.withValues(alpha: 0.78);
+  }
+
+  Color? _resolveHaloColor() {
+    if (isMeasureEndpoint || isMeasureVia) return tokens.semanticWarning;
+    if (isPlayLocation) return tokens.semanticSuccess;
+    if (isNovelLocation || isTimeHot) return tokens.semanticWarning;
+    if (isSelected) return tokens.accentPrimary;
+    if (isHovered) return tokens.inkPrimary;
+    return null;
+  }
+
+  Path _diamondPath(Offset center, double halfDiag) {
+    return Path()
+      ..moveTo(center.dx, center.dy - halfDiag)
+      ..lineTo(center.dx + halfDiag, center.dy)
+      ..lineTo(center.dx, center.dy + halfDiag)
+      ..lineTo(center.dx - halfDiag, center.dy)
+      ..close();
+  }
+
+  void _drawDashedCircle(
+    Canvas canvas,
+    Offset center,
+    double radius,
+    Paint paint,
+    int dashCount,
+  ) {
+    final rect = Rect.fromCircle(center: center, radius: radius);
+    final step = (2 * math.pi) / dashCount;
+    final sweep = step * 0.58;
+    for (var i = 0; i < dashCount; i++) {
+      final start = -math.pi / 2 + i * step;
+      canvas.drawArc(rect, start, sweep, false, paint);
+    }
+  }
+
+  void _drawDashedDiamond(
+    Canvas canvas,
+    Offset center,
+    double halfDiag,
+    Paint paint,
+  ) {
+    final verts = <Offset>[
+      Offset(center.dx, center.dy - halfDiag),
+      Offset(center.dx + halfDiag, center.dy),
+      Offset(center.dx, center.dy + halfDiag),
+      Offset(center.dx - halfDiag, center.dy),
+    ];
+    for (var i = 0; i < 4; i++) {
+      final a = verts[i];
+      final b = verts[(i + 1) % 4];
+      final p1 = Offset.lerp(a, b, 0.08)!;
+      final p2 = Offset.lerp(a, b, 0.42)!;
+      final p3 = Offset.lerp(a, b, 0.58)!;
+      final p4 = Offset.lerp(a, b, 0.92)!;
+      canvas.drawLine(p1, p2, paint);
+      canvas.drawLine(p3, p4, paint);
+    }
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = Offset(size.width / 2, size.height / 2);
+    final coreColor = _resolveCoreColor();
+    final haloColor = _resolveHaloColor();
+    final hasSemanticStatus =
+        isMeasureEndpoint ||
+        isMeasureVia ||
+        isPlayLocation ||
+        isNovelLocation ||
+        isTimeHot;
+    final haloEmphasized =
+        isSelected || isMeasureEndpoint || isPlayLocation || isNovelLocation;
+
+    // 1. 柔和状态外光环（位于纸色隔离描边外围）
+    if (haloColor != null) {
+      final fillAlpha = (!hasSemanticStatus && !isSelected && isHovered)
+          ? 0.09
+          : (haloEmphasized ? 0.16 : 0.12);
+      final ringAlpha = (!hasSemanticStatus && !isSelected && isHovered)
+          ? 0.24
+          : (isSelected ? 0.65 : (haloEmphasized ? 0.52 : 0.38));
+      final haloFill = Paint()
+        ..color = haloColor.withValues(alpha: fillAlpha)
+        ..style = PaintingStyle.fill;
+      final haloStroke = Paint()
+        ..color = haloColor.withValues(alpha: ringAlpha)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = isSelected ? 1.4 : 1.15;
+
+      if (shape == WorldMapNodeShape.independent) {
+        final haloHalf = hasChildren ? 15.0 : 14.0;
+        final haloPath = _diamondPath(center, haloHalf);
+        canvas.drawPath(haloPath, haloFill);
+        canvas.drawPath(haloPath, haloStroke);
+      } else {
+        final double haloRadius = switch (shape) {
+          WorldMapNodeShape.compound => 15.0,
+          WorldMapNodeShape.unpositioned => hasChildren ? 14.8 : 13.6,
+          _ => 13.0,
+        };
+        canvas.drawCircle(center, haloRadius, haloFill);
+        canvas.drawCircle(center, haloRadius, haloStroke);
+      }
+    }
+
+    // 2. 纸色隔离描边底衬（使连线与节点干净分离）
+    final moatPaint = Paint()
+      ..color = tokens.canvas
+      ..style = PaintingStyle.fill;
+    if (shape == WorldMapNodeShape.independent) {
+      final moatHalf = hasChildren ? 11.4 : 10.4;
+      canvas.drawPath(_diamondPath(center, moatHalf), moatPaint);
+    } else {
+      final double moatRadius = switch (shape) {
+        WorldMapNodeShape.compound => 11.6,
+        WorldMapNodeShape.unpositioned => hasChildren ? 11.2 : 10.0,
+        _ => 9.0,
+      };
+      canvas.drawCircle(center, moatRadius, moatPaint);
+    }
+
+    // 3. 4 种基础地标形态主体
+    final fillPaint = Paint()
+      ..color = coreColor
+      ..style = PaintingStyle.fill;
+    final strokePaint = Paint()
+      ..color = coreColor
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.8
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+
+    switch (shape) {
+      case WorldMapNodeShape.standard:
+        canvas.drawCircle(center, 7.0, fillPaint);
+      case WorldMapNodeShape.compound:
+        canvas.drawCircle(center, 9.2, strokePaint);
+        canvas.drawCircle(center, 4.4, fillPaint);
+      case WorldMapNodeShape.independent:
+        if (isAutoLayout) {
+          _drawDashedDiamond(canvas, center, 8.6, strokePaint);
+          if (hasChildren) {
+            canvas.drawPath(
+              _diamondPath(center, 3.6),
+              Paint()
+                ..color = coreColor.withValues(alpha: 0.65)
+                ..style = PaintingStyle.fill,
+            );
+          }
+        } else if (hasChildren) {
+          canvas.drawPath(_diamondPath(center, 9.4), strokePaint);
+          canvas.drawPath(_diamondPath(center, 4.6), fillPaint);
+        } else {
+          canvas.drawPath(_diamondPath(center, 8.2), fillPaint);
+        }
+      case WorldMapNodeShape.unpositioned:
+        if (hasChildren) {
+          _drawDashedCircle(canvas, center, 9.0, strokePaint, 10);
+          canvas.drawCircle(
+            center,
+            3.2,
+            Paint()
+              ..color = coreColor.withValues(alpha: 0.65)
+              ..style = PaintingStyle.fill,
+          );
+        } else {
+          _drawDashedCircle(canvas, center, 7.5, strokePaint, 8);
+        }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _WorldMapNodeMarkerPainter oldDelegate) {
+    return oldDelegate.shape != shape ||
+        oldDelegate.hasChildren != hasChildren ||
+        oldDelegate.isAutoLayout != isAutoLayout ||
+        oldDelegate.isSelected != isSelected ||
+        oldDelegate.isHovered != isHovered ||
+        oldDelegate.isPlayLocation != isPlayLocation ||
+        oldDelegate.isNovelLocation != isNovelLocation ||
+        oldDelegate.isTimeHot != isTimeHot ||
+        oldDelegate.isMeasureEndpoint != isMeasureEndpoint ||
+        oldDelegate.isMeasureVia != isMeasureVia ||
+        oldDelegate.tokens != tokens;
+  }
 }

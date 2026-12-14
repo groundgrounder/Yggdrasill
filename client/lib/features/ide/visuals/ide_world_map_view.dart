@@ -141,6 +141,13 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
       }
     }
     _selectedNodeId = widget.initialSelectedNodeId;
+    if (_selectedNodeId == null ||
+        widget.worldMap.nodeById(_selectedNodeId) == null) {
+      final initialLayer = _currentLayerNodes();
+      if (initialLayer.isNotEmpty) {
+        _selectedNodeId = initialLayer.first.id;
+      }
+    }
     _selectedZLevel = widget.initialFloorFilter;
     _editMode = widget.initialEditMode;
     _measureMode = widget.initialMeasureMode;
@@ -1045,16 +1052,22 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
 
     return Container(
       key: const Key('ide-map-toolbar'),
-      height: 42,
-      padding: const EdgeInsets.symmetric(horizontal: 10),
+      height: 36,
+      padding: const EdgeInsets.symmetric(horizontal: 8),
       decoration: BoxDecoration(
-        color: tokens.surfaceElevated,
+        color: tokens.surface,
         border: Border(bottom: BorderSide(color: tokens.borderSubtle)),
       ),
       child: LayoutBuilder(
         builder: (BuildContext ctx, BoxConstraints barBox) {
           final narrow = barBox.maxWidth < 580;
-          final compactZoom = barBox.maxWidth < 460;
+          final compactZoom = barBox.maxWidth < (showFloorFilter ? 520 : 460);
+          Widget divider() => Container(
+            width: 1,
+            height: 16,
+            margin: const EdgeInsets.symmetric(horizontal: 6),
+            color: tokens.borderSubtle,
+          );
           return Row(
             children: <Widget>[
               if (wm.spaces.length > 1) ...<Widget>[
@@ -1063,6 +1076,7 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
                   leadingIcon: YggIcons.spacePartition,
                   prefixLabel: narrow ? null : l10n.ideMapSpacePrefix,
                   maxWidth: narrow ? 92 : 148,
+                  height: 26,
                   value: _activeSpaceId,
                   onSelected: _selectSpace,
                   options: wm.spaces
@@ -1077,14 +1091,14 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
                       )
                       .toList(),
                 ),
-                const SizedBox(width: 6),
+                divider(),
               ],
               if (canBackToParent) ...<Widget>[
                 YggChromeIconButton(
                   key: const Key('ide-map-back-parent-btn'),
                   icon: YggIcons.chevronLeft,
                   tooltip: l10n.ideMapBackToParent,
-                  size: 26,
+                  size: 28,
                   iconSize: 15,
                   onPressed: () {
                     final grandParent = parentNode?.parentId;
@@ -1156,6 +1170,7 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
                   leadingIcon: YggIcons.elevation,
                   prefixLabel: narrow ? null : l10n.ideMapFloorPrefix,
                   maxWidth: narrow ? 82 : 126,
+                  height: 26,
                   value: _selectedZLevel == null
                       ? '__all__'
                       : _selectedZLevel!.toStringAsFixed(4),
@@ -1182,29 +1197,31 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
                       ),
                   ],
                 ),
-                const SizedBox(width: 4),
+                divider(),
               ],
-              _ToolbarToggleChip(
-                chipKey: const Key('ide-map-edit-toggle'),
+              YggChromeIconButton(
+                key: const Key('ide-map-edit-toggle'),
                 icon: YggIcons.movePosition,
-                label: narrow ? null : l10n.ideMapEditToggle,
                 tooltip: l10n.ideMapEditToggle,
                 active: _editMode,
-                onTap: () => setState(() {
+                size: 28,
+                iconSize: 15,
+                onPressed: () => setState(() {
                   _editMode = !_editMode;
                   if (_editMode) {
                     _measureMode = false;
                   }
                 }),
               ),
-              const SizedBox(width: 4),
-              _ToolbarToggleChip(
-                chipKey: const Key('ide-map-measure-toggle'),
+              const SizedBox(width: 2),
+              YggChromeIconButton(
+                key: const Key('ide-map-measure-toggle'),
                 icon: YggIcons.ruler,
-                label: narrow ? null : l10n.ideMapMeasureToggle,
                 tooltip: l10n.ideMapMeasureToggle,
                 active: _measureMode,
-                onTap: () => setState(() {
+                size: 28,
+                iconSize: 15,
+                onPressed: () => setState(() {
                   _measureMode = !_measureMode;
                   if (_measureMode) {
                     _editMode = false;
@@ -1216,48 +1233,81 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
                   }
                 }),
               ),
-              const SizedBox(width: 4),
-              if (!compactZoom) ...<Widget>[
-                YggChromeIconButton(
-                  key: const Key('ide-map-zoom-out'),
-                  icon: YggIcons.zoomOut,
-                  tooltip: l10n.ideVisZoomOutTooltip,
-                  size: 26,
-                  iconSize: 14,
-                  onPressed: () => _applyScaleAnchored(_currentScale * 0.8),
-                ),
-                Padding(
+              divider(),
+              if (!compactZoom)
+                Container(
+                  key: const Key('ide-map-zoom-group'),
+                  height: 28,
                   padding: const EdgeInsets.symmetric(horizontal: 2),
-                  child: Text(
-                    '${(_currentScale * 100).round()}%',
-                    key: const Key('ide-map-zoom-pct'),
-                    style: yggMonoTextStyle(
-                      base: Theme.of(context).textTheme.labelSmall,
-                      platform: Theme.of(context).platform,
-                      fontSize: 11,
-                      color: tokens.inkSecondary,
-                    ),
+                  decoration: BoxDecoration(
+                    color: tokens.surfaceSubtle,
+                    borderRadius: BorderRadius.circular(YggRadii.sm),
                   ),
-                ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      YggChromeIconButton(
+                        key: const Key('ide-map-zoom-out'),
+                        icon: YggIcons.zoomOut,
+                        tooltip: l10n.ideVisZoomOutTooltip,
+                        size: 24,
+                        iconSize: 13.5,
+                        onPressed: () =>
+                            _applyScaleAnchored(_currentScale * 0.8),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 4),
+                        child: Text(
+                          '${(_currentScale * 100).round()}%',
+                          key: const Key('ide-map-zoom-pct'),
+                          style: yggMonoTextStyle(
+                            base: Theme.of(context).textTheme.labelSmall,
+                            platform: Theme.of(context).platform,
+                            fontSize: 11,
+                            color: tokens.inkPrimary,
+                          ),
+                        ),
+                      ),
+                      YggChromeIconButton(
+                        key: const Key('ide-map-zoom-in'),
+                        icon: YggIcons.zoomIn,
+                        tooltip: l10n.ideVisZoomInTooltip,
+                        size: 24,
+                        iconSize: 13.5,
+                        onPressed: () =>
+                            _applyScaleAnchored(_currentScale * 1.25),
+                      ),
+                      Container(
+                        width: 1,
+                        height: 14,
+                        margin: const EdgeInsets.symmetric(horizontal: 2),
+                        color: tokens.borderSubtle,
+                      ),
+                      YggChromeIconButton(
+                        key: const Key('ide-map-zoom-fit'),
+                        icon: YggIcons.fitAll,
+                        tooltip: l10n.ideVisZoomFitAll,
+                        size: 24,
+                        iconSize: 13.5,
+                        onPressed: () => setState(() {
+                          _fitCanvas(_lastViewport, layout.canvasSize);
+                        }),
+                      ),
+                    ],
+                  ),
+                )
+              else
                 YggChromeIconButton(
-                  key: const Key('ide-map-zoom-in'),
-                  icon: YggIcons.zoomIn,
-                  tooltip: l10n.ideVisZoomInTooltip,
-                  size: 26,
-                  iconSize: 14,
-                  onPressed: () => _applyScaleAnchored(_currentScale * 1.25),
+                  key: const Key('ide-map-zoom-fit'),
+                  icon: YggIcons.fitAll,
+                  tooltip: l10n.ideVisZoomFitAll,
+                  size: 28,
+                  iconSize: 15,
+                  onPressed: () => setState(() {
+                    _fitCanvas(_lastViewport, layout.canvasSize);
+                  }),
                 ),
-              ],
-              YggChromeIconButton(
-                key: const Key('ide-map-zoom-fit'),
-                icon: YggIcons.fitAll,
-                tooltip: l10n.ideVisZoomFitAll,
-                size: 26,
-                iconSize: 14,
-                onPressed: () => setState(() {
-                  _fitCanvas(_lastViewport, layout.canvasSize);
-                }),
-              ),
+              divider(),
               YggChromeIconButton(
                 key: const Key('ide-map-details-toggle'),
                 icon: YggIcons.panelRight,
@@ -1265,8 +1315,8 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
                     ? l10n.ideMapDetailsCollapse
                     : l10n.ideMapDetailsExpand,
                 active: _showDetails,
-                size: 26,
-                iconSize: 14,
+                size: 28,
+                iconSize: 15,
                 onPressed: () => setState(() => _showDetails = !_showDetails),
               ),
             ],
@@ -1355,18 +1405,22 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
                           ),
                         ),
                       ),
-                      // 跨层与跨独立空间出口锚点
+                      // 跨层与跨独立空间出口锚点（几何中心对齐 anchor.canvasPosition）
                       for (final anchor in exitAnchors)
                         Positioned(
-                          left: anchor.canvasPosition.dx - 64,
-                          top: anchor.canvasPosition.dy - 16,
-                          child: _ExitAnchorChip(
-                            anchor: anchor,
-                            l10n: l10n,
-                            onTap: () => _jumpToExitAnchor(anchor),
+                          left: anchor.canvasPosition.dx - 90,
+                          top: anchor.canvasPosition.dy - 12,
+                          width: 180,
+                          child: Align(
+                            alignment: Alignment.topCenter,
+                            child: _ExitAnchorChip(
+                              anchor: anchor,
+                              l10n: l10n,
+                              onTap: () => _jumpToExitAnchor(anchor),
+                            ),
                           ),
                         ),
-                      // 地点节点卡片
+                      // 精准对心地图节点（符号圆心严格对齐 canvasPos）
                       for (final node in layerNodes)
                         _buildNodeWidget(
                           ctx,
@@ -1451,6 +1505,42 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
     );
   }
 
+  WorldMapNodeShape _resolveNodeShape(IdeWorldMapNode node, bool isAuto) {
+    if (node.independent) return WorldMapNodeShape.independent;
+    if (isAuto) return WorldMapNodeShape.unpositioned;
+    if (node.childrenIds.isNotEmpty) return WorldMapNodeShape.compound;
+    return WorldMapNodeShape.standard;
+  }
+
+  String _buildNodeTooltip(
+    AppLocalizations l10n, {
+    required IdeWorldMapNode node,
+    required bool isAuto,
+    required bool isPlayLoc,
+    required bool isNovelLoc,
+    required int totalChars,
+    required int totalEvents,
+  }) {
+    final lines = <String>[
+      node.type.isNotEmpty ? '${node.name} · ${node.type}' : node.name,
+    ];
+    final tags = <String>[
+      if (isPlayLoc) l10n.ideMapActivePlayBadge,
+      if (isNovelLoc) l10n.ideMapActiveNovelBadge,
+      if (node.independent) l10n.ideMapIndependentBadge,
+      if (isAuto) l10n.ideMapAutoLayoutBadge,
+      if (node.childrenIds.isNotEmpty)
+        l10n.ideMapHasChildrenHint(node.childrenIds.length),
+    ];
+    if (tags.isNotEmpty) {
+      lines.add(tags.join(' · '));
+    }
+    if (totalChars > 0 || totalEvents > 0) {
+      lines.add(l10n.ideMapNodeStatsBadge(totalChars, totalEvents));
+    }
+    return lines.join('\n');
+  }
+
   Widget _buildNodeWidget(
     BuildContext context,
     AppLocalizations l10n,
@@ -1461,8 +1551,8 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
     required WorldMapNodeAggregation? aggregation,
     required WorldMapLayerLayout layout,
   }) {
-    const cardW = 168.0;
-    const cardH = 60.0;
+    const slotWidth = 120.0;
+    const markerSize = 36.0;
     final selected = _selectedNodeId == node.id;
     final isAuto = placement?.isAutoLayout ?? !node.positioned;
     final isNovelLoc = _resolvedNovelLocationId == node.id;
@@ -1480,39 +1570,45 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
     final isTimeHot = aggregation?.hasExactTimeEvent ?? false;
 
     final opacity = isOffFloor ? 0.28 : (isFogUnvisited ? 0.55 : 1.0);
-
-    Color borderColor = tokens.borderSubtle;
-    double borderWidth = 1.0;
-    if (isMeasureEndpoint || isMeasureVia) {
-      borderColor = tokens.semanticWarning;
-      borderWidth = 1.8;
-    } else if (isPlayLoc) {
-      borderColor = tokens.semanticSuccess;
-      borderWidth = 1.8;
-    } else if (isNovelLoc || isTimeHot) {
-      borderColor = tokens.semanticWarning;
-      borderWidth = 1.6;
-    } else if (selected) {
-      borderColor = tokens.accentPrimary;
-      borderWidth = 1.6;
-    } else if (isAuto) {
-      borderColor = tokens.borderStrong;
-    }
-
     final totalChars = aggregation?.totalCharacters ?? 0;
     final totalEvents = aggregation?.totalEvents ?? 0;
+    final shape = _resolveNodeShape(node, isAuto);
+    final tooltip = _buildNodeTooltip(
+      l10n,
+      node: node,
+      isAuto: isAuto,
+      isPlayLoc: isPlayLoc,
+      isNovelLoc: isNovelLoc,
+      totalChars: totalChars,
+      totalEvents: totalEvents,
+    );
 
     return Positioned(
-      left: canvasPos.dx - cardW / 2,
-      top: canvasPos.dy - cardH / 2,
-      child: Opacity(
-        opacity: opacity,
-        child: MouseRegion(
-          cursor: _editMode
-              ? SystemMouseCursors.grab
-              : SystemMouseCursors.click,
-          child: GestureDetector(
-            key: Key('ide-map-node-${node.id}'),
+      left: canvasPos.dx - slotWidth / 2,
+      top: canvasPos.dy - markerSize / 2,
+      width: slotWidth,
+      child: Align(
+        alignment: Alignment.topCenter,
+        child: Opacity(
+          opacity: opacity,
+          child: _MapLocationNode(
+            nodeKey: Key('ide-map-node-${node.id}'),
+            markerKey: Key('ide-map-node-marker-${node.id}'),
+            badgeKey: Key('ide-map-node-badge-${node.id}'),
+            name: node.name,
+            tooltip: tooltip,
+            shape: shape,
+            hasChildren: node.childrenIds.isNotEmpty,
+            isAutoLayout: isAuto,
+            isSelected: selected,
+            isPlayLocation: isPlayLoc,
+            isNovelLocation: isNovelLoc,
+            isTimeHot: isTimeHot,
+            isMeasureEndpoint: isMeasureEndpoint,
+            isMeasureVia: isMeasureVia,
+            activityCount: totalChars + totalEvents,
+            markerSize: markerSize,
+            editMode: _editMode,
             onTap: () => _handleNodeTap(node),
             onPanStart: _editMode
                 ? (_) {
@@ -1550,100 +1646,6 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
                     unawaited(_commitDraggedCoordinate(node, targetPos));
                   }
                 : null,
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 160),
-              curve: Curves.easeOut,
-              width: cardW,
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-              decoration: BoxDecoration(
-                color: selected
-                    ? tokens.surfaceElevated
-                    : (isAuto
-                          ? tokens.surfaceSubtle.withValues(alpha: 0.94)
-                          : tokens.surface),
-                borderRadius: BorderRadius.circular(YggRadii.md),
-                border: Border.all(color: borderColor, width: borderWidth),
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Row(
-                    children: <Widget>[
-                      Icon(
-                        node.independent
-                            ? YggIcons.spacePartition
-                            : YggIcons.location,
-                        size: 13,
-                        color: isPlayLoc
-                            ? tokens.semanticSuccess
-                            : (isNovelLoc || isTimeHot)
-                            ? tokens.semanticWarning
-                            : (selected
-                                  ? tokens.accentPrimary
-                                  : tokens.inkSecondary),
-                      ),
-                      const SizedBox(width: 5),
-                      Expanded(
-                        child: Text(
-                          node.name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.bodySmall
-                              ?.copyWith(
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w600,
-                                color: tokens.inkPrimary,
-                              ),
-                        ),
-                      ),
-                      if (node.childrenIds.isNotEmpty)
-                        Icon(
-                          YggIcons.chevronRight,
-                          size: 12.5,
-                          color: tokens.inkTertiary,
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 4),
-                  Wrap(
-                    spacing: 4,
-                    runSpacing: 2,
-                    children: <Widget>[
-                      if (isPlayLoc)
-                        _MapCardTag(
-                          label: l10n.ideMapActivePlayBadge,
-                          foreground: tokens.semanticSuccess,
-                          background: tokens.semanticSuccess.withValues(
-                            alpha: 0.12,
-                          ),
-                        ),
-                      if (isNovelLoc)
-                        _MapCardTag(
-                          label: l10n.ideMapActiveNovelBadge,
-                          foreground: tokens.semanticWarning,
-                          background: tokens.semanticWarningSoft,
-                        ),
-                      if (isAuto)
-                        _MapCardTag(
-                          label: l10n.ideMapAutoLayoutBadge,
-                          foreground: tokens.inkSecondary,
-                          background: tokens.canvas,
-                        ),
-                      if (totalChars > 0 || totalEvents > 0)
-                        _MapCardTag(
-                          label: l10n.ideMapNodeStatsBadge(
-                            totalChars,
-                            totalEvents,
-                          ),
-                          foreground: tokens.inkPrimary,
-                          background: tokens.surfaceSubtle,
-                        ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
           ),
         ),
       ),
@@ -2343,95 +2345,199 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
   }
 }
 
-class _MapCardTag extends StatelessWidget {
-  const _MapCardTag({
-    required this.label,
-    required this.foreground,
-    required this.background,
+class _MapLocationNode extends StatefulWidget {
+  const _MapLocationNode({
+    required this.nodeKey,
+    required this.markerKey,
+    required this.badgeKey,
+    required this.name,
+    required this.tooltip,
+    required this.shape,
+    required this.hasChildren,
+    required this.isAutoLayout,
+    required this.isSelected,
+    required this.isPlayLocation,
+    required this.isNovelLocation,
+    required this.isTimeHot,
+    required this.isMeasureEndpoint,
+    required this.isMeasureVia,
+    required this.activityCount,
+    required this.markerSize,
+    required this.editMode,
+    required this.onTap,
+    this.onPanStart,
+    this.onPanUpdate,
+    this.onPanEnd,
   });
 
-  final String label;
-  final Color foreground;
-  final Color background;
+  final Key nodeKey;
+  final Key markerKey;
+  final Key badgeKey;
+  final String name;
+  final String tooltip;
+  final WorldMapNodeShape shape;
+  final bool hasChildren;
+  final bool isAutoLayout;
+  final bool isSelected;
+  final bool isPlayLocation;
+  final bool isNovelLocation;
+  final bool isTimeHot;
+  final bool isMeasureEndpoint;
+  final bool isMeasureVia;
+  final int activityCount;
+  final double markerSize;
+  final bool editMode;
+  final VoidCallback onTap;
+  final GestureDragStartCallback? onPanStart;
+  final GestureDragUpdateCallback? onPanUpdate;
+  final GestureDragEndCallback? onPanEnd;
 
   @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-      decoration: BoxDecoration(
-        color: background,
-        borderRadius: BorderRadius.circular(YggRadii.pill),
-      ),
-      child: Text(
-        label,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: Theme.of(context).textTheme.labelSmall?.copyWith(
-          fontSize: 10.5,
-          height: 1.2,
-          color: foreground,
-          fontWeight: FontWeight.w500,
-        ),
-      ),
-    );
-  }
+  State<_MapLocationNode> createState() => _MapLocationNodeState();
 }
 
-class _ToolbarToggleChip extends StatelessWidget {
-  const _ToolbarToggleChip({
-    required this.chipKey,
-    required this.icon,
-    required this.tooltip,
-    required this.active,
-    required this.onTap,
-    this.label,
-  });
-
-  final Key chipKey;
-  final IconData icon;
-  final String tooltip;
-  final bool active;
-  final VoidCallback onTap;
-  final String? label;
+class _MapLocationNodeState extends State<_MapLocationNode> {
+  bool _hovered = false;
 
   @override
   Widget build(BuildContext context) {
     final tokens = context.yggTokens;
-    return Tooltip(
-      message: tooltip,
-      waitDuration: const Duration(milliseconds: 360),
-      child: Material(
-        color: active ? tokens.accentPrimarySoft : Colors.transparent,
-        borderRadius: BorderRadius.circular(YggRadii.sm),
-        child: InkWell(
-          key: chipKey,
-          borderRadius: BorderRadius.circular(YggRadii.sm),
-          hoverColor: tokens.inkPrimary.withValues(alpha: 0.05),
-          onTap: onTap,
-          child: Container(
-            height: 28,
-            padding: EdgeInsets.symmetric(horizontal: label != null ? 8 : 6),
-            child: Row(
+    final emphasized =
+        widget.isSelected ||
+        widget.isPlayLocation ||
+        widget.isNovelLocation ||
+        widget.isMeasureEndpoint ||
+        widget.isMeasureVia ||
+        widget.isTimeHot;
+    final labelColor = widget.isPlayLocation
+        ? tokens.semanticSuccess
+        : (widget.isNovelLocation ||
+              widget.isMeasureEndpoint ||
+              widget.isMeasureVia ||
+              widget.isTimeHot)
+        ? tokens.semanticWarning
+        : tokens.inkPrimary;
+
+    return MouseRegion(
+      cursor: widget.editMode
+          ? SystemMouseCursors.grab
+          : SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: GestureDetector(
+        key: widget.nodeKey,
+        behavior: HitTestBehavior.opaque,
+        onTap: widget.onTap,
+        onPanStart: widget.onPanStart,
+        onPanUpdate: widget.onPanUpdate,
+        onPanEnd: widget.onPanEnd,
+        child: Tooltip(
+          message: widget.tooltip,
+          waitDuration: const Duration(milliseconds: 300),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(
+              minWidth: 44,
+              minHeight: 36,
+              maxWidth: 116,
+            ),
+            child: Column(
               mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: <Widget>[
-                Icon(
-                  icon,
-                  size: 14,
-                  color: active ? tokens.accentPrimary : tokens.inkSecondary,
+                SizedBox(
+                  width: widget.markerSize,
+                  height: widget.markerSize,
+                  child: Stack(
+                    clipBehavior: Clip.none,
+                    alignment: Alignment.center,
+                    children: <Widget>[
+                      WorldMapNodeMarker(
+                        key: widget.markerKey,
+                        shape: widget.shape,
+                        hasChildren: widget.hasChildren,
+                        isAutoLayout: widget.isAutoLayout,
+                        isSelected: widget.isSelected,
+                        isHovered: _hovered,
+                        isPlayLocation: widget.isPlayLocation,
+                        isNovelLocation: widget.isNovelLocation,
+                        isTimeHot: widget.isTimeHot,
+                        isMeasureEndpoint: widget.isMeasureEndpoint,
+                        isMeasureVia: widget.isMeasureVia,
+                        markerSize: widget.markerSize,
+                      ),
+                      if (widget.activityCount > 0)
+                        Positioned(
+                          top: -1,
+                          right: -4,
+                          child: Container(
+                            key: widget.badgeKey,
+                            constraints: const BoxConstraints(
+                              minWidth: 16,
+                              minHeight: 16,
+                            ),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 4,
+                              vertical: 0.5,
+                            ),
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              color: widget.isSelected
+                                  ? tokens.accentPrimary
+                                  : tokens.surfaceElevated,
+                              borderRadius: BorderRadius.circular(
+                                YggRadii.pill,
+                              ),
+                              border: Border.all(
+                                color: tokens.canvas,
+                                width: 1.5,
+                              ),
+                            ),
+                            child: Text(
+                              widget.activityCount > 99
+                                  ? '99+'
+                                  : '${widget.activityCount}',
+                              style: yggMonoTextStyle(
+                                base: Theme.of(context).textTheme.labelSmall,
+                                platform: Theme.of(context).platform,
+                                fontSize: 10,
+                                height: 1.1,
+                                fontWeight: FontWeight.w600,
+                                color: widget.isSelected
+                                    ? Theme.of(context).colorScheme.onPrimary
+                                    : tokens.inkSecondary,
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
-                if (label != null) ...<Widget>[
-                  const SizedBox(width: 5),
-                  Text(
-                    label!,
+                const SizedBox(height: 1),
+                Container(
+                  constraints: const BoxConstraints(maxWidth: 112),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 5,
+                    vertical: 1.5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: tokens.canvas.withValues(alpha: 0.86),
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                  child: Text(
+                    widget.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
                     style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                      fontSize: 12,
-                      color: active
-                          ? tokens.accentPrimary
-                          : tokens.inkSecondary,
-                      fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+                      fontSize: 13,
+                      height: 1.2,
+                      color: labelColor,
+                      fontWeight: emphasized
+                          ? FontWeight.w600
+                          : FontWeight.w500,
                     ),
                   ),
-                ],
+                ),
               ],
             ),
           ),
@@ -2455,50 +2561,76 @@ class _ExitAnchorChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.yggTokens;
-    return Material(
-      color: tokens.surface,
-      borderRadius: BorderRadius.circular(YggRadii.sm),
-      child: InkWell(
-        key: Key('ide-map-exit-${anchor.targetNodeId}'),
-        borderRadius: BorderRadius.circular(YggRadii.sm),
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(YggRadii.sm),
-            border: Border.all(
-              color: anchor.crossSpace
-                  ? tokens.semanticInfo.withValues(alpha: 0.6)
-                  : tokens.borderStrong,
-            ),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              Icon(
-                YggIcons.routePath,
-                size: 12.5,
+    final accent = anchor.crossSpace
+        ? tokens.semanticInfo
+        : tokens.inkSecondary;
+    final tooltipParts = <String>[
+      l10n.ideMapExitToLabel(anchor.targetNodeName),
+      if (anchor.crossSpace) l10n.ideMapCrossSpaceTag,
+      if (anchor.method != null && anchor.method!.isNotEmpty) anchor.method!,
+      if (anchor.terrain != null && anchor.terrain!.isNotEmpty) anchor.terrain!,
+      if (anchor.distanceText != null && anchor.distanceText!.isNotEmpty)
+        anchor.distanceText!,
+    ];
+
+    return Tooltip(
+      message: tooltipParts.join(' · '),
+      waitDuration: const Duration(milliseconds: 300),
+      child: Material(
+        color: tokens.surface.withValues(alpha: 0.92),
+        borderRadius: BorderRadius.circular(YggRadii.pill),
+        child: InkWell(
+          key: Key('ide-map-exit-${anchor.targetNodeId}'),
+          borderRadius: BorderRadius.circular(YggRadii.pill),
+          hoverColor: tokens.inkPrimary.withValues(alpha: 0.05),
+          onTap: onTap,
+          child: Container(
+            height: 24,
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(YggRadii.pill),
+              border: Border.all(
                 color: anchor.crossSpace
-                    ? tokens.semanticInfo
-                    : tokens.inkSecondary,
+                    ? tokens.semanticInfo.withValues(alpha: 0.45)
+                    : tokens.borderSubtle,
               ),
-              const SizedBox(width: 5),
-              Text(
-                l10n.ideMapExitToLabel(anchor.targetNodeName),
-                style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                  color: tokens.inkPrimary,
-                  fontWeight: FontWeight.w500,
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                Icon(
+                  anchor.crossSpace
+                      ? YggIcons.spacePartition
+                      : YggIcons.routePath,
+                  size: 11.5,
+                  color: accent,
                 ),
-              ),
-              if (anchor.crossSpace) ...<Widget>[
-                const SizedBox(width: 5),
-                YggPill(
-                  label: l10n.ideMapCrossSpaceTag,
-                  foreground: tokens.semanticInfo,
-                  background: tokens.semanticInfo.withValues(alpha: 0.12),
+                const SizedBox(width: 4),
+                Flexible(
+                  child: Text(
+                    l10n.ideMapExitToLabel(anchor.targetNodeName),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                      fontSize: 11,
+                      color: tokens.inkPrimary,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
                 ),
+                if (anchor.crossSpace) ...<Widget>[
+                  const SizedBox(width: 4),
+                  Text(
+                    l10n.ideMapCrossSpaceTag,
+                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                      fontSize: 10,
+                      color: tokens.semanticInfo,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
               ],
-            ],
+            ),
           ),
         ),
       ),

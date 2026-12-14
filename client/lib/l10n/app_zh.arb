@@ -1818,6 +1818,14 @@
       }
     }
   },
+  "ideMapHasChildrenHint": "含 {count} 处下级地点",
+  "@ideMapHasChildrenHint": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "ideMapExitToLabel": "通往 {name}",
   "@ideMapExitToLabel": {
     "placeholders": {

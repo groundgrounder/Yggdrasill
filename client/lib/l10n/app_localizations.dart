@@ -5986,6 +5986,12 @@ abstract class AppLocalizations {
   /// **'{chars} 人 · {events} 事件'**
   String ideMapNodeStatsBadge(int chars, int events);
 
+  /// No description provided for @ideMapHasChildrenHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'含 {count} 处下级地点'**
+  String ideMapHasChildrenHint(int count);
+
   /// No description provided for @ideMapExitToLabel.
   ///
   /// In zh, this message translates to:

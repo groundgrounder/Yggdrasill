@@ -3178,6 +3178,11 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String ideMapHasChildrenHint(int count) {
+    return '含 $count 处下级地点';
+  }
+
+  @override
   String ideMapExitToLabel(String name) {
     return '通往 $name';
   }

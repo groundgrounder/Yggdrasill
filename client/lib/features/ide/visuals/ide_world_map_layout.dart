@@ -43,8 +43,8 @@ class WorldMapLayerLayout {
   final Size canvasSize;
   final bool hasAutoLayoutNodes;
 
-  static const double padX = 180.0;
-  static const double padY = 140.0;
+  static const double padX = 128.0;
+  static const double padY = 104.0;
 
   /// 将逻辑世界坐标（`x` 东正、`y` 北正）映射到画布屏幕像素坐标（`y` 向下）。
   Offset worldToCanvas(Offset world) {
@@ -304,18 +304,18 @@ WorldMapLayerLayout computeWorldMapLayerLayout({
 
   final worldW = math.max(1e-6, maxX - minX);
   final worldH = math.max(1e-6, maxY - minY);
-  // 目标内容区宽度约 960–1360 px，保证任意尺度（步/里/光年）都具有舒适画布尺寸
+  // 目标内容区宽度约 640–1280 px，适配轻盈地图节点使初始适应倍率更舒展清晰
   final targetMainPx = math.min(
-    1440.0,
-    math.max(820.0, 620.0 + sorted.length * 42.0),
+    1280.0,
+    math.max(640.0, 480.0 + sorted.length * 38.0),
   );
   final basePxPerWorldUnit = targetMainPx / math.max(worldW, worldH);
   final canvasW = math.max(
-    960.0,
+    760.0,
     WorldMapLayerLayout.padX * 2 + worldW * basePxPerWorldUnit,
   );
   final canvasH = math.max(
-    640.0,
+    520.0,
     WorldMapLayerLayout.padY * 2 + worldH * basePxPerWorldUnit,
   );
 
@@ -800,7 +800,7 @@ computeLayerEdgesAndExits({
   final w = layout.canvasSize.width;
   final h = layout.canvasSize.height;
   const edgeMarginX = 96.0;
-  const edgeMarginY = 58.0;
+  const edgeMarginY = 64.0;
 
   for (var idx = 0; idx < rawExits.length; idx++) {
     final item = rawExits[idx];
