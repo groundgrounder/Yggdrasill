@@ -5086,29 +5086,36 @@ async function ideUpdateLocationSpatial(filesJson, payloadJson) {
     const spatial = graph.spatial;
     let formattedCoord;
     if (spatial) {
-      let chosenUnit = spatial.基准单位;
-      let chosenScale = 1;
       const preferUnit =
         typeof payload.preferUnit === 'string' ? payload.preferUnit.trim() : '';
       if (preferUnit) {
         if (!Object.prototype.hasOwnProperty.call(spatial.单位换算 ?? {}, preferUnit)) {
           return JSON.stringify({ok: false, error: `未声明的长度单位：${preferUnit}`});
         }
-        chosenUnit = preferUnit;
-        chosenScale = Number(spatial.单位换算[preferUnit]);
+        const chosenScale = Number(spatial.单位换算[preferUnit]);
+        formattedCoord = rawOffset.map(v => `${roundSpatialNumber(v / chosenScale)}${preferUnit}`);
       } else {
         const unitsDesc = Object.entries(spatial.单位换算 ?? {})
           .map(([name, factor]) => [name, Number(factor)])
           .filter(([, factor]) => Number.isFinite(factor) && factor > 0)
           .sort((a, b) => b[1] - a[1]);
-        const maxAbs = Math.max(...rawOffset.map(v => Math.abs(v)));
-        const matched = unitsDesc.find(([, factor]) => maxAbs >= factor);
-        if (matched) {
-          chosenUnit = matched[0];
-          chosenScale = matched[1];
-        }
+        const baseFallback = [spatial.基准单位, 1];
+        const horizMaxAbs = Math.max(Math.abs(rawOffset[0]), Math.abs(rawOffset[1]));
+        const horizZeroUnit =
+          horizMaxAbs > 1e-9
+            ? (unitsDesc.find(([, factor]) => horizMaxAbs >= factor) ?? baseFallback)
+            : baseFallback;
+        formattedCoord = rawOffset.map((v, idx) => {
+          const absV = Math.abs(v);
+          if (absV <= 1e-9) {
+            const [zeroUnit] = idx < 2 ? horizZeroUnit : baseFallback;
+            return `0${zeroUnit}`;
+          }
+          const [unitName, unitScale] =
+            unitsDesc.find(([, factor]) => absV >= factor) ?? baseFallback;
+          return `${roundSpatialNumber(v / unitScale)}${unitName}`;
+        });
       }
-      formattedCoord = rawOffset.map(v => `${roundSpatialNumber(v / chosenScale)}${chosenUnit}`);
       // 自检可经内核 parseLengthValue 无损解析
       for (const item of formattedCoord) {
         if (!parseLengthValue(item, spatial).ok) {
