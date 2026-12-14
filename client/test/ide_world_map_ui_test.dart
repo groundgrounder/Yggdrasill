@@ -1,7 +1,9 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -771,23 +773,39 @@ class _WorldMapTestGateway
   }) async {
     sliceCalls.add(focusId);
     final isIndoor = focusId == '议事阁' || focusId == '称货厅';
+    final List<String> nearbyList;
+    if (isIndoor) {
+      nearbyList = <String>[
+        focusId == '议事阁'
+            ? '称货厅（西南 15 步 · 低 2 丈 · 楼梯）'
+            : '议事阁（东北 15 步 · 高 2 丈 · 楼梯）',
+      ];
+    } else if (focusId == '灯塔') {
+      nearbyList = positioned
+          ? const <String>['码头区（西南 · 水路 · 3.6 里）', '雾境裂隙（跨空间 · 潮汐秘门）']
+          : const <String>['码头区（水路）', '上城（山路）', '雾境裂隙（跨空间 · 潮汐秘门）'];
+    } else if (focusId == '码头区') {
+      nearbyList = positioned
+          ? const <String>['上城（西北 · 官道 · 3.6 里）', '灯塔（东北 · 水路 · 3.6 里）']
+          : const <String>['上城（官道）', '灯塔（水路）'];
+    } else {
+      nearbyList = positioned
+          ? const <String>['码头区（东南 · 官道 · 3.6 里）', '灯塔（正东 · 山路 · 6 里）']
+          : const <String>['码头区（官道）', '灯塔（山路）'];
+    }
     return jsonEncode(<String, dynamic>{
       'ok': true,
       'focusId': focusId,
       'slice': isIndoor
           ? <String, dynamic>{
               '当前位置链': '北湾 > 雾港 > 上城 > 商会馆 > $focusId',
-              '邻近与出口': <String>[
-                focusId == '议事阁'
-                    ? '称货厅（西南 15 步 · 低 2 丈 · 楼梯）'
-                    : '议事阁（东北 15 步 · 高 2 丈 · 楼梯）',
-              ],
+              '邻近与出口': nearbyList,
               '下级区域': const <String>[],
               '角色分布': const <String>['议事阁：周掌柜'],
             }
           : <String, dynamic>{
               '当前位置链': '北湾 > 雾港 > $focusId',
-              '邻近与出口': <String>['码头区（东南 · 官道 · 3.6 里）', '灯塔（东 · 山路 · 6 里）'],
+              '邻近与出口': nearbyList,
               '下级区域': const <String>[],
               '角色分布': const <String>['上城：林见微'],
             },
@@ -1254,10 +1272,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('ide-map-node-灯塔')), findsOneWidget);
 
-    // 3. 点击跨空间出口锚点「雾境裂隙」直达目标独立空间并选中
+    // 3. 点击跨空间出口锚点「雾境裂隙」直达目标独立空间并选中，独立空间根层不出现无效返回按钮
     await tester.tap(find.byKey(const Key('ide-map-exit-雾境裂隙')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('ide-map-node-潮音回廊')), findsOneWidget);
+    expect(find.byKey(const Key('ide-map-back-parent-btn')), findsNothing);
 
     // 4. 通过独立空间下拉菜单切回默认「世界」空间
     await tester.tap(find.byKey(const Key('ide-map-space-dropdown')));
@@ -1343,16 +1362,22 @@ void main() {
     expect(offFloorOpacity.opacity, lessThan(0.5));
     expect(onFloorOpacity.opacity, equals(1.0));
 
-    // 开启两点测距，依次点选 称货厅 与 议事阁，触发 ideQuerySpatialDistance 并显示直线 vs 通道对比卡
+    // 开启两点测距，依次点选 称货厅 与 议事阁，触发 ideQuerySpatialDistance 与切片刷新并显示直线 vs 通道对比卡
     await tester.tap(find.byKey(const Key('ide-map-measure-toggle')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('ide-map-node-称货厅')));
     await tester.pumpAndSettle();
+    expect(gateway.sliceCalls.last, equals('称货厅'));
+    expect(find.byKey(const Key('ide-map-slice-box')), findsOneWidget);
+
     await tester.tap(find.byKey(const Key('ide-map-node-议事阁')));
     await tester.pumpAndSettle();
 
     expect(gateway.distanceCalls, hasLength(1));
+    expect(gateway.sliceCalls.last, equals('议事阁'));
     expect(find.byKey(const Key('ide-map-measure-card')), findsOneWidget);
+    expect(find.byKey(const Key('ide-map-slice-box')), findsOneWidget);
+    expect(find.text('暂无周边地点信息'), findsNothing);
     expect(find.textContaining('15 步'), findsWidgets);
     expect(find.textContaining('高 2 丈'), findsWidgets);
 
@@ -1412,11 +1437,15 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // 弹窗显现：展示 3 套预设 + 仅保存纯数字坐标
+    // 弹窗显现：展示 3 套预设 + 仅保存纯数字坐标；弹窗期间拖拽浮标隐藏不滞留遮罩背后，且右侧切片已同步为灯塔
     expect(
       find.byKey(const Key('ide-map-init-spatial-dialog')),
       findsOneWidget,
     );
+    expect(find.byKey(const Key('ide-map-drag-preview')), findsNothing);
+    expect(gatewayA.sliceCalls.last, equals('灯塔'));
+    expect(find.byKey(const Key('ide-map-slice-box')), findsOneWidget);
+    expect(find.text('暂无周边地点信息'), findsNothing);
     expect(find.byKey(const Key('ide-map-preset-ancient')), findsOneWidget);
     expect(find.byKey(const Key('ide-map-preset-modern')), findsOneWidget);
     expect(find.byKey(const Key('ide-map-preset-scifi')), findsOneWidget);
@@ -1641,12 +1670,654 @@ void main() {
       expect(gateway.turnPrepareCount, equals(0));
       expect(tester.takeException(), isNull);
 
-      // 等待浮动提示条自然淡出，完整展示扮演输入框预填内容与发送按钮（未自动发送）
+      // 等待浮动提示条入场完成后再走完 4s 停留与淡出动画，确保截屏时无 SnackBar 遮挡
+      await tester.pumpAndSettle();
       await tester.pump(const Duration(seconds: 5));
-      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pumpAndSettle();
+      expect(find.byType(SnackBar), findsNothing);
 
       // 截图 4：480×720 窄分屏双窗格（扮演 + 地图联动预填态）
       await _captureScreenshot(tester, '04-narrow-480x720-linkage-2x.png');
     },
   );
+
+  testWidgets('R1 回归：非零 z 父节点下拖拽正/零/负相对 z 子节点保持相对与全局高度零漂移', (
+    WidgetTester tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1280, 820);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+
+    const parentZ = 10.0;
+    final childOffsets = <String, List<double>>{
+      '密室': <double>[5, 5, 2],
+      '平厅': <double>[20, 5, 0],
+      '地窖': <double>[35, 5, -10],
+    };
+
+    IdeWorldMapModel buildTowerMap() {
+      return IdeWorldMapModel.fromJson(<String, dynamic>{
+        'hasSpatialConfig': true,
+        'hasAnySpatialFields': true,
+        'spatial': <String, dynamic>{
+          'baseUnit': '步',
+          'units': <String, dynamic>{'步': 1, '丈': 2, '里': 300},
+          'timeBase': '日',
+          'defaultRate': '步行',
+          'rates': <String, dynamic>{'步行': 6000},
+          'terrainFactors': const <String, dynamic>{},
+        },
+        'spaces': <Map<String, dynamic>>[
+          <String, dynamic>{
+            'id': '__world__',
+            'name': '世界',
+            'rootNodeIds': const <String>['高塔'],
+          },
+        ],
+        'timelinePoints': const <dynamic>[],
+        'nodes': <Map<String, dynamic>>[
+          <String, dynamic>{
+            'id': '高塔',
+            'name': '高塔',
+            'type': '建筑',
+            'summary': '十步石基高塔。',
+            'parentId': null,
+            'ancestors': const <String>[],
+            'spaceId': '__world__',
+            'independent': false,
+            'positioned': true,
+            'offset': const <double>[0, 0, parentZ],
+            'globalCoord': const <double>[0, 0, parentZ],
+            'origin': const <double>[0, 0, parentZ],
+            'zLevel': parentZ,
+            'missingParentCoord': false,
+            'childrenIds': const <String>['密室', '平厅', '地窖'],
+            'directCharacters': const <String>[],
+            'directEvents': const <dynamic>[],
+            'file': '世界书/地点/高塔/高塔.txt',
+            'line': 1,
+          },
+          for (final entry in childOffsets.entries)
+            <String, dynamic>{
+              'id': entry.key,
+              'name': entry.key,
+              'type': '房间',
+              'summary': '高塔内房间。',
+              'parentId': '高塔',
+              'ancestors': const <String>['高塔'],
+              'spaceId': '__world__',
+              'independent': false,
+              'positioned': true,
+              'offset': entry.value,
+              'globalCoord': <double>[
+                entry.value[0],
+                entry.value[1],
+                parentZ + entry.value[2],
+              ],
+              'origin': <double>[
+                entry.value[0],
+                entry.value[1],
+                parentZ + entry.value[2],
+              ],
+              'zLevel': parentZ + entry.value[2],
+              'missingParentCoord': false,
+              'childrenIds': const <String>[],
+              'directCharacters': const <String>[],
+              'directEvents': const <dynamic>[],
+              'file': '世界书/地点/高塔/${entry.key}.txt',
+              'line': 1,
+            },
+        ],
+        'edges': const <dynamic>[],
+        'characters': const <dynamic>[],
+      });
+    }
+
+    final files = <String, String>{
+      '世界书/设定/空间.yaml': '基准单位: 步\n',
+      '世界书/地点/高塔/高塔.txt': '地点ID: 高塔\n坐标: [0步, 0步, 5丈]\n',
+      '世界书/地点/高塔/密室.txt': '地点ID: 密室\n坐标: [5步, 5步, 1丈]\n',
+      '世界书/地点/高塔/平厅.txt': '地点ID: 平厅\n坐标: [20步, 5步]\n',
+      '世界书/地点/高塔/地窖.txt': '地点ID: 地窖\n坐标: [35步, 5步, -5丈]\n',
+    };
+    final gateway = _WorldMapTestGateway(files: files);
+
+    var currentMap = buildTowerMap();
+    late void Function(VoidCallback) hostSetState;
+
+    await tester.pumpWidget(
+      _wrapMapApp(
+        child: Scaffold(
+          body: StatefulBuilder(
+            builder: (BuildContext context, StateSetter setState) {
+              hostSetState = setState;
+              return IdeWorldMapView(
+                worldMap: currentMap,
+                gateway: gateway,
+                filesProvider: () => files,
+                onOpenSource: (_, _) {},
+                initialParentId: '高塔',
+                initialEditMode: true,
+                onSaveSpatialFiles: (_) async {
+                  // 按最后一次 setCoord 载荷真实模拟引擎重算相对与全局坐标
+                  final last = gateway.spatialUpdateCalls.last;
+                  final id = last['locationId'].toString();
+                  final rawOff = (last['offset'] as List<dynamic>)
+                      .map((dynamic e) => (e as num).toDouble())
+                      .toList();
+                  childOffsets[id] = <double>[
+                    rawOff[0],
+                    rawOff[1],
+                    rawOff.length >= 3 ? rawOff[2] : 0.0,
+                  ];
+                  hostSetState(() {
+                    currentMap = buildTowerMap();
+                  });
+                },
+              );
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // 1. 拖拽正相对 z 节点「密室」（offset.z=2, zLevel=12）两次，均只传相对 2 而非全局 12
+    for (var round = 0; round < 2; round++) {
+      await tester.drag(
+        find.byKey(const Key('ide-map-node-密室')),
+        const Offset(36, -18),
+      );
+      await tester.pumpAndSettle();
+      final call = gateway.spatialUpdateCalls.last;
+      expect(call['locationId'], equals('密室'));
+      final sentOffset = (call['offset'] as List<dynamic>)
+          .map((dynamic e) => (e as num).toDouble())
+          .toList();
+      expect(sentOffset, hasLength(3));
+      expect(sentOffset[2], closeTo(2.0, 1e-6));
+      final updated = currentMap.nodeById('密室')!;
+      expect(updated.offset![2], closeTo(2.0, 1e-6));
+      expect(updated.zLevel, closeTo(12.0, 1e-6));
+    }
+
+    // 2. 拖拽零相对 z 节点「平厅」（offset.z=0, zLevel=10）：保持 2D 载荷且全局高度仍为 10
+    await tester.drag(
+      find.byKey(const Key('ide-map-node-平厅')),
+      const Offset(60, 30),
+    );
+    await tester.pumpAndSettle();
+    final flatCall = gateway.spatialUpdateCalls.last;
+    expect(flatCall['locationId'], equals('平厅'));
+    expect((flatCall['offset'] as List<dynamic>), hasLength(2));
+    expect(currentMap.nodeById('平厅')!.offset![2], closeTo(0.0, 1e-6));
+    expect(currentMap.nodeById('平厅')!.zLevel, closeTo(10.0, 1e-6));
+
+    // 3. 拖拽负相对 z 抵消父高度节点「地窖」（offset.z=-10, zLevel=0）：保留 -10 不被丢弃
+    await tester.drag(
+      find.byKey(const Key('ide-map-node-地窖')),
+      const Offset(-60, 30),
+    );
+    await tester.pumpAndSettle();
+    final cellarCall = gateway.spatialUpdateCalls.last;
+    expect(cellarCall['locationId'], equals('地窖'));
+    final cellarOffset = (cellarCall['offset'] as List<dynamic>)
+        .map((dynamic e) => (e as num).toDouble())
+        .toList();
+    expect(cellarOffset, hasLength(3));
+    expect(cellarOffset[2], closeTo(-10.0, 1e-6));
+    expect(currentMap.nodeById('地窖')!.offset![2], closeTo(-10.0, 1e-6));
+    expect(currentMap.nodeById('地窖')!.zLevel, closeTo(0.0, 1e-6));
+  });
+
+  testWidgets('R2 回归：有空间设定拖拽浮标实时显示换算耗时（常规与不足 0.1）', (
+    WidgetTester tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1280, 820);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+
+    final files = <String, String>{'世界书/设定/空间.yaml': '基准单位: 步\n'};
+    final gateway = _WorldMapTestGateway(files: files);
+
+    // 1. 大尺度层（灯塔距最近邻约 3~6 里，步行约 0.2~0.3 日）
+    await tester.pumpWidget(
+      _wrapMapApp(
+        child: Scaffold(
+          body: IdeWorldMapView(
+            worldMap: _buildVisualsModel().worldMap,
+            gateway: gateway,
+            filesProvider: () => files,
+            onOpenSource: (_, _) {},
+            initialEditMode: true,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final lighthouseCenter = tester.getCenter(
+      find.byKey(const Key('ide-map-node-灯塔')),
+    );
+    final gesture1 = await tester.startGesture(lighthouseCenter);
+    await gesture1.moveBy(const Offset(40, -20));
+    await tester.pump();
+
+    expect(find.byKey(const Key('ide-map-drag-preview')), findsOneWidget);
+    final previewText1 = tester
+        .widget<Text>(
+          find.descendant(
+            of: find.byKey(const Key('ide-map-drag-preview')),
+            matching: find.byType(Text),
+          ),
+        )
+        .data!;
+    expect(previewText1, contains('偏移'));
+    expect(previewText1, contains('距「'));
+    expect(previewText1, contains('步行约 '));
+    expect(previewText1, contains('日'));
+    // 拖拽开始同步刷新灯塔切片
+    expect(gateway.sliceCalls.last, equals('灯塔'));
+    await gesture1.up();
+    await tester.pumpAndSettle();
+
+    // 2. 室内近距层（议事阁距称货厅约 15 步，耗时 15/6000 < 0.1 -> 显示「步行不足 0.1 日」）
+    await tester.pumpWidget(
+      _wrapMapApp(
+        child: Scaffold(
+          body: IdeWorldMapView(
+            key: const ValueKey<String>('r2-indoor-preview'),
+            worldMap: _buildVisualsModel().worldMap,
+            gateway: gateway,
+            filesProvider: () => files,
+            onOpenSource: (_, _) {},
+            initialParentId: '商会馆',
+            initialEditMode: true,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final pavilionCenter = tester.getCenter(
+      find.byKey(const Key('ide-map-node-议事阁')),
+    );
+    final gesture2 = await tester.startGesture(pavilionCenter);
+    await gesture2.moveBy(const Offset(48, -24));
+    await tester.pump();
+
+    expect(find.byKey(const Key('ide-map-drag-preview')), findsOneWidget);
+    final previewText2 = tester
+        .widget<Text>(
+          find.descendant(
+            of: find.byKey(const Key('ide-map-drag-preview')),
+            matching: find.byType(Text),
+          ),
+        )
+        .data!;
+    expect(previewText2, contains('步行不足 0.1 日'));
+    await gesture2.up();
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('R3 回归：单次垂直滚轮单一路径平滑缩放、无双重跳变，横向滚轮缩放倍率 100% 不变', (
+    WidgetTester tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1280, 820);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+
+    final files = <String, String>{};
+    final gateway = _WorldMapTestGateway(files: files);
+
+    await tester.pumpWidget(
+      _wrapMapApp(
+        child: Scaffold(
+          body: IdeWorldMapView(
+            worldMap: _buildVisualsModel().worldMap,
+            gateway: gateway,
+            filesProvider: () => files,
+            onOpenSource: (_, _) {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final viewerFinder = find.byKey(const Key('ide-map-interactive-viewer'));
+    final viewer = tester.widget<InteractiveViewer>(viewerFinder);
+    final ctrl = viewer.transformationController!;
+    final center = tester.getCenter(viewerFinder);
+
+    final scale0 = ctrl.value.getMaxScaleOnAxis();
+    expect(scale0, greaterThan(0));
+
+    // 1. 单次鼠标垂直向上滚轮（dy = -40）：InteractiveViewer 单路径缩放 exp(40 / 200)
+    tester.binding.handlePointerEvent(
+      PointerScrollEvent(
+        position: center,
+        scrollDelta: const Offset(0, -40),
+        kind: PointerDeviceKind.mouse,
+      ),
+    );
+    await tester.pumpAndSettle();
+    final scaleAfterVertical = ctrl.value.getMaxScaleOnAxis();
+    final expectedSinglePath = scale0 * math.exp(40.0 / 200.0);
+    expect(scaleAfterVertical, closeTo(expectedSinglePath, 1e-3));
+
+    // 2. 横向滚轮（dx = 40, dy = 0）：缩放倍率必须 100% 保持不变
+    tester.binding.handlePointerEvent(
+      PointerScrollEvent(
+        position: center,
+        scrollDelta: const Offset(40, 0),
+        kind: PointerDeviceKind.mouse,
+      ),
+    );
+    await tester.pumpAndSettle();
+    final scaleAfterHorizontal = ctrl.value.getMaxScaleOnAxis();
+    expect(scaleAfterHorizontal, closeTo(scaleAfterVertical, 1e-6));
+
+    // 3. 单次向下滚轮（dy = +40）：单路径平滑回落至 scale0
+    tester.binding.handlePointerEvent(
+      PointerScrollEvent(
+        position: center,
+        scrollDelta: const Offset(0, 40),
+        kind: PointerDeviceKind.mouse,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(ctrl.value.getMaxScaleOnAxis(), closeTo(scale0, 1e-3));
+  });
+
+  testWidgets('R4 回归：嵌套独立空间出口锚点跳转不撕裂、根层无无效返回按钮，下级聚合角色/事件直达子层定位', (
+    WidgetTester tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1280, 820);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+
+    // 1. 构造嵌套在「北湾」下且自身含子节点的独立空间「秘境」
+    final nestedSpaceMap = IdeWorldMapModel.fromJson(<String, dynamic>{
+      'hasSpatialConfig': true,
+      'hasAnySpatialFields': true,
+      'spatial': <String, dynamic>{
+        'baseUnit': '步',
+        'units': <String, dynamic>{'步': 1, '丈': 2, '里': 300},
+        'timeBase': '日',
+        'defaultRate': '步行',
+        'rates': <String, dynamic>{'步行': 6000},
+        'terrainFactors': const <String, dynamic>{},
+      },
+      'spaces': <Map<String, dynamic>>[
+        <String, dynamic>{
+          'id': '__world__',
+          'name': '世界',
+          'rootNodeIds': const <String>['北湾'],
+        },
+        <String, dynamic>{
+          'id': '秘境',
+          'name': '秘境',
+          'rootNodeIds': const <String>['秘境'],
+        },
+      ],
+      'timelinePoints': const <dynamic>[],
+      'nodes': <Map<String, dynamic>>[
+        <String, dynamic>{
+          'id': '北湾',
+          'name': '北湾',
+          'type': '海域',
+          'summary': '外海港湾。',
+          'parentId': null,
+          'ancestors': const <String>[],
+          'spaceId': '__world__',
+          'independent': false,
+          'positioned': true,
+          'offset': const <double>[0, 0],
+          'globalCoord': const <double>[0, 0],
+          'zLevel': 0,
+          'missingParentCoord': false,
+          'childrenIds': const <String>['雾港', '秘境'],
+          'directCharacters': const <String>[],
+          'directEvents': const <dynamic>[],
+          'file': '世界书/地点/北湾/北湾.txt',
+          'line': 1,
+        },
+        <String, dynamic>{
+          'id': '雾港',
+          'name': '雾港',
+          'type': '港镇',
+          'summary': '北湾下的普通港口。',
+          'parentId': '北湾',
+          'ancestors': const <String>['北湾'],
+          'spaceId': '__world__',
+          'independent': false,
+          'positioned': true,
+          'offset': const <double>[300, 0],
+          'globalCoord': const <double>[300, 0],
+          'zLevel': 0,
+          'missingParentCoord': false,
+          'childrenIds': const <String>[],
+          'directCharacters': const <String>[],
+          'directEvents': const <dynamic>[],
+          'file': '世界书/地点/北湾/雾港.txt',
+          'line': 1,
+        },
+        <String, dynamic>{
+          'id': '秘境',
+          'name': '秘境',
+          'type': '异界',
+          'summary': '嵌套在北湾目录树下的独立空间。',
+          'parentId': '北湾',
+          'ancestors': const <String>['北湾'],
+          'spaceId': '秘境',
+          'independent': true,
+          'positioned': true,
+          'offset': const <double>[0, 0],
+          'globalCoord': const <double>[0, 0],
+          'zLevel': 0,
+          'missingParentCoord': false,
+          'childrenIds': const <String>['潮音回廊', '暗殿'],
+          'directCharacters': const <String>[],
+          'directEvents': const <dynamic>[],
+          'file': '世界书/地点/北湾/秘境/秘境.txt',
+          'line': 1,
+        },
+        <String, dynamic>{
+          'id': '潮音回廊',
+          'name': '潮音回廊',
+          'type': '秘境',
+          'summary': '秘境入口石廊。',
+          'parentId': '秘境',
+          'ancestors': const <String>['北湾', '秘境'],
+          'spaceId': '秘境',
+          'independent': false,
+          'positioned': true,
+          'offset': const <double>[120, 40],
+          'globalCoord': const <double>[120, 40],
+          'zLevel': 0,
+          'missingParentCoord': false,
+          'childrenIds': const <String>[],
+          'directCharacters': const <String>[],
+          'directEvents': const <dynamic>[],
+          'file': '世界书/地点/北湾/秘境/潮音回廊.txt',
+          'line': 1,
+        },
+        <String, dynamic>{
+          'id': '暗殿',
+          'name': '暗殿',
+          'type': '秘境',
+          'summary': '秘境深处殿堂。',
+          'parentId': '秘境',
+          'ancestors': const <String>['北湾', '秘境'],
+          'spaceId': '秘境',
+          'independent': false,
+          'positioned': true,
+          'offset': const <double>[260, 80],
+          'globalCoord': const <double>[260, 80],
+          'zLevel': 0,
+          'missingParentCoord': false,
+          'childrenIds': const <String>['祭坛'],
+          'directCharacters': const <String>[],
+          'directEvents': const <dynamic>[],
+          'file': '世界书/地点/北湾/秘境/暗殿/暗殿.txt',
+          'line': 1,
+        },
+        <String, dynamic>{
+          'id': '祭坛',
+          'name': '祭坛',
+          'type': '房间',
+          'summary': '暗殿内层石坛。',
+          'parentId': '暗殿',
+          'ancestors': const <String>['北湾', '秘境', '暗殿'],
+          'spaceId': '秘境',
+          'independent': false,
+          'positioned': true,
+          'offset': const <double>[20, 10],
+          'globalCoord': const <double>[280, 90],
+          'zLevel': 0,
+          'missingParentCoord': false,
+          'childrenIds': const <String>[],
+          'directCharacters': const <String>[],
+          'directEvents': const <dynamic>[],
+          'file': '世界书/地点/北湾/秘境/暗殿/祭坛.txt',
+          'line': 1,
+        },
+      ],
+      'edges': <Map<String, dynamic>>[
+        <String, dynamic>{
+          'from': '北湾',
+          'to': '秘境',
+          'terrain': null,
+          'terrainFactor': 1.0,
+          'method': '潮汐秘门',
+          'bidirectional': true,
+          'crossSpace': true,
+          'measured': false,
+          'physicalDistanceBase': null,
+          'physicalDistanceText': null,
+          'effectiveDistanceBase': null,
+          'effectiveDistanceText': null,
+          'durationText': null,
+        },
+      ],
+      'characters': const <dynamic>[],
+    });
+
+    final files = <String, String>{};
+    final gateway = _WorldMapTestGateway(files: files);
+
+    await tester.pumpWidget(
+      _wrapMapApp(
+        child: Scaffold(
+          body: IdeWorldMapView(
+            worldMap: nestedSpaceMap,
+            gateway: gateway,
+            filesProvider: () => files,
+            onOpenSource: (_, _) {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // 点击通往嵌套独立空间「秘境」的跨空间出口锚点
+    expect(find.byKey(const Key('ide-map-exit-秘境')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('ide-map-exit-秘境')));
+    await tester.pumpAndSettle();
+
+    // 空间下拉、面包屑、画布三者完全同步：展示秘境子节点，绝不混入原空间「雾港」或空面包屑
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('ide-map-space-dropdown')),
+        matching: find.textContaining('秘境'),
+      ),
+      findsOneWidget,
+    );
+    expect(find.byKey(const Key('ide-map-crumb-秘境')), findsOneWidget);
+    expect(find.byKey(const Key('ide-map-crumb-北湾')), findsNothing);
+    expect(find.byKey(const Key('ide-map-node-潮音回廊')), findsOneWidget);
+    expect(find.byKey(const Key('ide-map-node-暗殿')), findsOneWidget);
+    expect(find.byKey(const Key('ide-map-node-雾港')), findsNothing);
+    // 独立空间根层不显现无效「返回上层」按钮
+    expect(find.byKey(const Key('ide-map-back-parent-btn')), findsNothing);
+
+    // 钻入独立空间下级「暗殿」后返回按钮出现，点击可安全退回「秘境」根层
+    await tester.tap(find.byKey(const Key('ide-map-node-暗殿')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('ide-map-enter-sublevel-btn')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('ide-map-node-祭坛')), findsOneWidget);
+    expect(find.byKey(const Key('ide-map-back-parent-btn')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('ide-map-back-parent-btn')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('ide-map-node-潮音回廊')), findsOneWidget);
+    expect(find.byKey(const Key('ide-map-back-parent-btn')), findsNothing);
+
+    // 2. 下级聚合角色与下级聚合事件点击：从世界根选中「上城」，直达 2 层深的「议事阁」并选中刷新切片
+    final fullGateway = _WorldMapTestGateway(files: files);
+    await tester.pumpWidget(
+      _wrapMapApp(
+        child: Scaffold(
+          body: IdeWorldMapView(
+            key: const ValueKey<String>('r4-sub-agg'),
+            worldMap: _buildVisualsModel().worldMap,
+            gateway: fullGateway,
+            filesProvider: () => files,
+            onOpenSource: (_, _) {},
+            initialSelectedNodeId: '上城',
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // 点击「下级角色」中的「周掌柜（位于 议事阁）」
+    final subCharFinder = find.byKey(const Key('ide-map-sub-char-周掌柜-议事阁'));
+    await tester.scrollUntilVisible(
+      subCharFinder,
+      120,
+      scrollable: find.descendant(
+        of: find.byKey(const Key('ide-map-details-panel')),
+        matching: find.byType(Scrollable),
+      ),
+    );
+    await tester.tap(subCharFinder);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('ide-map-node-议事阁')), findsOneWidget);
+    expect(find.byKey(const Key('ide-map-crumb-商会馆')), findsOneWidget);
+    expect(
+      tester.widget<Text>(find.byKey(const Key('ide-map-detail-title'))).data,
+      equals('议事阁'),
+    );
+    expect(fullGateway.sliceCalls.last, equals('议事阁'));
+    expect(find.byKey(const Key('ide-map-slice-box')), findsOneWidget);
+
+    // 退回根层选中「上城」，点击「下级事件」中的「商会密约（位于 议事阁）」同样直达并选中「议事阁」
+    await tester.tap(find.byKey(const Key('ide-map-crumb-root')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('ide-map-node-上城')));
+    await tester.pumpAndSettle();
+    final subEventFinder = find.byKey(const Key('ide-map-sub-event-商会密约-议事阁'));
+    await tester.scrollUntilVisible(
+      subEventFinder,
+      120,
+      scrollable: find.descendant(
+        of: find.byKey(const Key('ide-map-details-panel')),
+        matching: find.byType(Scrollable),
+      ),
+    );
+    await tester.tap(subEventFinder);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('ide-map-node-议事阁')), findsOneWidget);
+    expect(find.byKey(const Key('ide-map-crumb-商会馆')), findsOneWidget);
+    expect(
+      tester.widget<Text>(find.byKey(const Key('ide-map-detail-title'))).data,
+      equals('议事阁'),
+    );
+    expect(fullGateway.sliceCalls.last, equals('议事阁'));
+  });
 }

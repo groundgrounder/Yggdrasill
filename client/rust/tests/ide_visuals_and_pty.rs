@@ -887,6 +887,85 @@ fn test_spatial_distance_slice_and_update_with_checker_roundtrip() {
         "带单位坐标写回后 check_worldbook 应 0 错误：{upd_check}"
     );
 
+    // 4b) 3D 混合量级 setCoord（无 preferUnit）逐轴独立选单位 + check_worldbook 0 错误 + 往返 0 漂移
+    let upd_3d_val: Value = serde_json::from_str(
+        &engine::ide_update_location_spatial(
+            spatial_json.clone(),
+            json!({
+                "action": "setCoord",
+                "locationId": "灯塔",
+                "offset": [1800, 900, 4],
+            })
+            .to_string(),
+        )
+        .expect("3D 混合量级 setCoord 调用失败"),
+    )
+    .unwrap();
+    assert_eq!(upd_3d_val["ok"], Value::Bool(true), "{upd_3d_val}");
+    assert_eq!(
+        upd_3d_val["formattedCoord"],
+        json!(["6里", "3里", "2丈"]),
+        "无 preferUnit 时各轴应独立选最可读单位避免 z=4步 漂移：{upd_3d_val}"
+    );
+    let mut after_upd_3d = spatial_files.clone();
+    after_upd_3d.insert(
+        upd_3d_val["file"].as_str().unwrap().to_string(),
+        upd_3d_val["content"].as_str().unwrap().to_string(),
+    );
+    let after_upd_3d_json = serde_json::to_string(&after_upd_3d).unwrap();
+    let upd_3d_check: Value =
+        serde_json::from_str(&engine::check_worldbook(after_upd_3d_json.clone()).unwrap()).unwrap();
+    assert_eq!(
+        upd_3d_check["errors"]
+            .as_array()
+            .map(|a| a.len())
+            .unwrap_or(99),
+        0,
+        "3D 混合量级坐标写回后 check_worldbook 应 0 错误：{upd_3d_check}"
+    );
+    let vis_3d: Value = serde_json::from_str(
+        &engine::ide_build_world_visuals(after_upd_3d_json, "{}".to_string())
+            .expect("3D 往返 ide_build_world_visuals 失败"),
+    )
+    .unwrap();
+    let lighthouse_3d = vis_3d["worldMap"]["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|n| n["id"].as_str() == Some("灯塔"))
+        .expect("应包含灯塔节点");
+    let lh_offset = lighthouse_3d["offset"].as_array().unwrap();
+    assert!((lh_offset[0].as_f64().unwrap() - 1800.0).abs() < 1e-9);
+    assert!((lh_offset[1].as_f64().unwrap() - 900.0).abs() < 1e-9);
+    assert!(
+        (lh_offset[2].as_f64().unwrap() - 4.0).abs() < 1e-9,
+        "z 轴往返应严格等于 4 步零漂移：{lighthouse_3d}"
+    );
+    assert!(
+        (lighthouse_3d["zLevel"].as_f64().unwrap() - 4.0).abs() < 1e-9,
+        "zLevel 往返应严格等于 4 步零漂移：{lighthouse_3d}"
+    );
+
+    // 验证 0 水平分量沿用水平主单位、负小量级 z 轴保持精确单位
+    let upd_zero_neg: Value = serde_json::from_str(
+        &engine::ide_update_location_spatial(
+            spatial_json.clone(),
+            json!({
+                "action": "setCoord",
+                "locationId": "灯塔",
+                "offset": [1800, 0, -1],
+            })
+            .to_string(),
+        )
+        .expect("含零与负 z 分量 setCoord 失败"),
+    )
+    .unwrap();
+    assert_eq!(upd_zero_neg["ok"], Value::Bool(true), "{upd_zero_neg}");
+    assert_eq!(
+        upd_zero_neg["formattedCoord"],
+        json!(["6里", "0里", "-1步"])
+    );
+
     // 5) 非法输入必须返回结构化 {ok: false, error} 而不崩溃
     for bad_payload in [
         json!({ "action": "setCoord", "locationId": "不存在地点", "offset": [10, 20] }),
