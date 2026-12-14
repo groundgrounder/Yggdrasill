@@ -6076,6 +6076,48 @@ abstract class AppLocalizations {
   /// **'尚未设置坐标'**
   String get ideMapCoordUnset;
 
+  /// No description provided for @ideMapCoordAxisX.
+  ///
+  /// In zh, this message translates to:
+  /// **'X（东正）'**
+  String get ideMapCoordAxisX;
+
+  /// No description provided for @ideMapCoordAxisY.
+  ///
+  /// In zh, this message translates to:
+  /// **'Y（北正）'**
+  String get ideMapCoordAxisY;
+
+  /// No description provided for @ideMapCoordAxisZ.
+  ///
+  /// In zh, this message translates to:
+  /// **'Z（高度）'**
+  String get ideMapCoordAxisZ;
+
+  /// No description provided for @ideMapCoordApplyBtn.
+  ///
+  /// In zh, this message translates to:
+  /// **'应用坐标'**
+  String get ideMapCoordApplyBtn;
+
+  /// No description provided for @ideMapCoordInputHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'支持数值或已声明单位，如 2 丈'**
+  String get ideMapCoordInputHint;
+
+  /// No description provided for @ideMapCoordInputNumericHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'支持纯数字，提交时可初始化空间单位'**
+  String get ideMapCoordInputNumericHint;
+
+  /// No description provided for @ideMapCoordInvalidError.
+  ///
+  /// In zh, this message translates to:
+  /// **'坐标格式无效，请输入有限数值或已声明单位。'**
+  String get ideMapCoordInvalidError;
+
   /// No description provided for @ideMapSectionSlice.
   ///
   /// In zh, this message translates to:

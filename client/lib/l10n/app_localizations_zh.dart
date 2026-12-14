@@ -3237,6 +3237,27 @@ class AppLocalizationsZh extends AppLocalizations {
   String get ideMapCoordUnset => '尚未设置坐标';
 
   @override
+  String get ideMapCoordAxisX => 'X（东正）';
+
+  @override
+  String get ideMapCoordAxisY => 'Y（北正）';
+
+  @override
+  String get ideMapCoordAxisZ => 'Z（高度）';
+
+  @override
+  String get ideMapCoordApplyBtn => '应用坐标';
+
+  @override
+  String get ideMapCoordInputHint => '支持数值或已声明单位，如 2 丈';
+
+  @override
+  String get ideMapCoordInputNumericHint => '支持纯数字，提交时可初始化空间单位';
+
+  @override
+  String get ideMapCoordInvalidError => '坐标格式无效，请输入有限数值或已声明单位。';
+
+  @override
   String get ideMapSectionSlice => '周边概览';
 
   @override

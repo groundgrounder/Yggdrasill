@@ -112,10 +112,21 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
   bool _sliceLoading = false;
   int _sliceReqSeq = 0;
 
-  // 拖拽编辑状态
+  // 拖拽编辑状态与本层坐标系锁定
   String? _draggingNodeId;
   Offset? _dragWorldPos;
   bool _savingCoord = false;
+  String? _lockedLayerKey;
+  WorldMapLayerLayout? _lockedLayout;
+  Map<String, Offset> _frozenUnpositionedCoords = <String, Offset>{};
+  final Map<String, _OptimisticCoord> _optimisticOffsets =
+      <String, _OptimisticCoord>{};
+
+  // 编辑态三维坐标输入框状态
+  final TextEditingController _coordXCtrl = TextEditingController();
+  final TextEditingController _coordYCtrl = TextEditingController();
+  final TextEditingController _coordZCtrl = TextEditingController();
+  String? _coordEditorError;
 
   // 缩放与双击检测状态
   double _currentScale = 0.85;
@@ -127,6 +138,9 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
 
   static const double _minScale = 0.20;
   static const double _maxScale = 3.20;
+
+  String get _currentLayerKey =>
+      '$_activeSpaceId::${_currentParentId ?? "__root__"}';
 
   @override
   void initState() {
@@ -157,6 +171,8 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
     if (widget.worldMap.timelinePoints.isNotEmpty) {
       _timelineIndex = widget.worldMap.timelinePoints.length - 1;
     }
+    _syncLockedLayout(compensateTransform: false);
+    _syncCoordInputsFromSelection();
     _transformCtrl.addListener(_onTransformChanged);
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -175,7 +191,34 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
   void didUpdateWidget(covariant IdeWorldMapView oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.worldMap != widget.worldMap) {
-      if (!widget.worldMap.spaces.any((s) => s.id == _activeSpaceId)) {
+      final oldSelectedId = _selectedNodeId;
+      final oldSelectedNode = oldWidget.worldMap.nodeById(oldSelectedId);
+      final oldLayerIds = _layerNodesFor(
+        oldWidget.worldMap,
+        _activeSpaceId,
+        _currentParentId,
+      ).map((n) => n.id).toSet();
+
+      final spaceValid = widget.worldMap.spaces.any(
+        (s) => s.id == _activeSpaceId,
+      );
+      final parentValid =
+          _currentParentId == null ||
+          widget.worldMap.nodeById(_currentParentId) != null;
+
+      var isSameLayerUpdate = false;
+      if (spaceValid && parentValid && oldLayerIds.isNotEmpty) {
+        final newLayerIds = _layerNodesFor(
+          widget.worldMap,
+          _activeSpaceId,
+          _currentParentId,
+        ).map((n) => n.id).toSet();
+        isSameLayerUpdate =
+            newLayerIds.isNotEmpty &&
+            oldLayerIds.intersection(newLayerIds).isNotEmpty;
+      }
+
+      if (!spaceValid) {
         _activeSpaceId = _resolveInitialSpaceId();
         _currentParentId = null;
       }
@@ -183,22 +226,52 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
           widget.worldMap.nodeById(_currentParentId) == null) {
         _currentParentId = null;
       }
+
+      if (isSameLayerUpdate) {
+        _reconcileOptimisticOffsets();
+      } else {
+        _clearLayerLock(clearOptimistic: true);
+        _selectedZLevel = null;
+        _needsFit = true;
+      }
+
       if (widget.worldMap.timelinePoints.isEmpty) {
         _timelineFilterEnabled = false;
         _timelineIndex = 0;
       } else if (_timelineIndex >= widget.worldMap.timelinePoints.length) {
         _timelineIndex = widget.worldMap.timelinePoints.length - 1;
       }
-      _ensureValidSelection();
+
+      _syncLockedLayout(
+        compensateTransform: isSameLayerUpdate,
+        mutateTransformInPlace: true,
+      );
+      _ensureValidSelection(notify: false);
+
+      final newSelectedNode = widget.worldMap.nodeById(_selectedNodeId);
+      final selectedCoordChanged =
+          oldSelectedId != _selectedNodeId ||
+          oldSelectedNode?.positioned != newSelectedNode?.positioned ||
+          !_listDoubleNear(oldSelectedNode?.offset, newSelectedNode?.offset) ||
+          oldSelectedNode?.rawCoord?.toString() !=
+              newSelectedNode?.rawCoord?.toString() ||
+          oldWidget.worldMap.spatial?.baseUnit !=
+              widget.worldMap.spatial?.baseUnit;
+      if (selectedCoordChanged) {
+        _syncCoordInputsFromSelection();
+      }
+
       if (_selectedNodeId != null) {
         unawaited(_loadLocationSlice(_selectedNodeId!));
       }
-      _needsFit = true;
     }
   }
 
   @override
   void dispose() {
+    _coordXCtrl.dispose();
+    _coordYCtrl.dispose();
+    _coordZCtrl.dispose();
     _transformCtrl.removeListener(_onTransformChanged);
     _transformCtrl.dispose();
     super.dispose();
@@ -220,27 +293,31 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
     return YggIdeSchema.spaceWorldId;
   }
 
-  List<IdeWorldMapNode> _sameSpaceChildrenOf(IdeWorldMapNode parent) {
-    return widget.worldMap.nodes
+  List<IdeWorldMapNode> _sameSpaceChildrenOf(
+    IdeWorldMapNode parent, [
+    IdeWorldMapModel? mapOverride,
+  ]) {
+    final wm = mapOverride ?? widget.worldMap;
+    return wm.nodes
         .where((n) => n.parentId == parent.id && n.spaceId == parent.spaceId)
         .toList();
   }
 
-  List<IdeWorldMapNode> _currentLayerNodes() {
-    final wm = widget.worldMap;
+  List<IdeWorldMapNode> _layerNodesFor(
+    IdeWorldMapModel wm,
+    String spaceId,
+    String? parentId,
+  ) {
     if (wm.nodes.isEmpty) return const <IdeWorldMapNode>[];
 
-    if (_currentParentId != null) {
+    if (parentId != null) {
       final children = wm.nodes
-          .where(
-            (n) =>
-                n.parentId == _currentParentId && n.spaceId == _activeSpaceId,
-          )
+          .where((n) => n.parentId == parentId && n.spaceId == spaceId)
           .toList();
       if (children.isNotEmpty) return children;
     }
 
-    if (_activeSpaceId == YggIdeSchema.spaceWorldId) {
+    if (spaceId == YggIdeSchema.spaceWorldId) {
       final roots = wm.nodes
           .where(
             (n) => n.spaceId == YggIdeSchema.spaceWorldId && n.parentId == null,
@@ -250,35 +327,317 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
       return wm.nodes.where((n) => n.parentId == null).toList();
     }
 
-    final spaceNode = wm.nodeById(_activeSpaceId);
+    final spaceNode = wm.nodeById(spaceId);
     if (spaceNode != null) {
-      final inner = _sameSpaceChildrenOf(spaceNode);
+      final inner = _sameSpaceChildrenOf(spaceNode, wm);
       if (inner.isNotEmpty) return inner;
       return <IdeWorldMapNode>[spaceNode];
     }
-    return wm.nodes.where((n) => n.spaceId == _activeSpaceId).toList();
+    return wm.nodes.where((n) => n.spaceId == spaceId).toList();
   }
 
-  List<double> _distinctZLevels(List<IdeWorldMapNode> nodes) {
+  List<IdeWorldMapNode> _currentLayerNodes() =>
+      _layerNodesFor(widget.worldMap, _activeSpaceId, _currentParentId);
+
+  void _clearLayerLock({bool clearOptimistic = true}) {
+    _lockedLayerKey = null;
+    _lockedLayout = null;
+    _frozenUnpositionedCoords = <String, Offset>{};
+    if (clearOptimistic) {
+      _optimisticOffsets.clear();
+    }
+  }
+
+  static bool _listDoubleNear(
+    List<double>? a,
+    List<double>? b, {
+    double tol = 1e-6,
+  }) {
+    if (a == null && b == null) return true;
+    if (a == null || b == null) return false;
+    final ax = a.isNotEmpty ? a[0] : 0.0;
+    final ay = a.length >= 2 ? a[1] : 0.0;
+    final az = a.length >= 3 ? a[2] : 0.0;
+    final bx = b.isNotEmpty ? b[0] : 0.0;
+    final by = b.length >= 2 ? b[1] : 0.0;
+    final bz = b.length >= 3 ? b[2] : 0.0;
+    return (ax - bx).abs() <= tol &&
+        (ay - by).abs() <= tol &&
+        (az - bz).abs() <= tol;
+  }
+
+  void _reconcileOptimisticOffsets() {
+    for (final entry in _optimisticOffsets.entries.toList()) {
+      final nodeId = entry.key;
+      final opt = entry.value;
+      final updated = widget.worldMap.nodeById(nodeId);
+      if (updated == null) {
+        _optimisticOffsets.remove(nodeId);
+        continue;
+      }
+      if (updated.positioned && updated.offset != null) {
+        final matchesOpt = _listDoubleNear(
+          updated.offset,
+          opt.offset,
+          tol: 1e-2,
+        );
+        final changedFromPreSave =
+            !opt.preSavePositioned ||
+            opt.preSaveOffset == null ||
+            !_listDoubleNear(updated.offset, opt.preSaveOffset, tol: 1e-6);
+        if (matchesOpt || changedFromPreSave || opt.saveCompleted) {
+          _optimisticOffsets.remove(nodeId);
+          _frozenUnpositionedCoords.remove(nodeId);
+        }
+      }
+    }
+  }
+
+  WorldMapLayerLayout _syncLockedLayout({
+    required bool compensateTransform,
+    bool mutateTransformInPlace = false,
+  }) {
+    final wm = widget.worldMap;
+    final parentNode = wm.nodeById(_currentParentId);
+    final layerNodes = _currentLayerNodes();
+    final layerKey = _currentLayerKey;
+    final sameLayer = _lockedLayerKey == layerKey && _lockedLayout != null;
+    final optMap = _optimisticOffsets.isEmpty
+        ? null
+        : <String, List<double>>{
+            for (final e in _optimisticOffsets.entries) e.key: e.value.offset,
+          };
+
+    final nextLayout = computeWorldMapLayerLayout(
+      worldMap: wm,
+      visibleNodes: layerNodes,
+      parentNode: parentNode,
+      lockedLayout: sameLayer ? _lockedLayout : null,
+      frozenUnpositionedCoords: sameLayer ? _frozenUnpositionedCoords : null,
+      optimisticOffsets: optMap,
+    );
+
+    final nextFrozen = <String, Offset>{};
+    for (final entry in nextLayout.placements.entries) {
+      if (entry.value.isAutoLayout) {
+        nextFrozen[entry.key] = entry.value.worldPos;
+      }
+    }
+
+    _lockedLayerKey = layerKey;
+    _frozenUnpositionedCoords = nextFrozen;
+    _lockedLayout = nextLayout.withoutExpandDelta();
+
+    if (compensateTransform &&
+        (nextLayout.expandLeftPx.abs() > 1e-9 ||
+            nextLayout.expandTopPx.abs() > 1e-9)) {
+      final scale = _transformCtrl.value.getMaxScaleOnAxis();
+      final dx = -nextLayout.expandLeftPx * scale;
+      final dy = -nextLayout.expandTopPx * scale;
+      if (mutateTransformInPlace) {
+        _transformCtrl.value.storage[12] += dx;
+        _transformCtrl.value.storage[13] += dy;
+      } else {
+        final m = Matrix4.copy(_transformCtrl.value);
+        m.storage[12] += dx;
+        m.storage[13] += dy;
+        _transformCtrl.value = m;
+      }
+    }
+
+    return _lockedLayout!;
+  }
+
+  double _effectiveRelZ(IdeWorldMapNode node) {
+    final opt = _optimisticOffsets[node.id];
+    if (opt != null && opt.offset.length >= 3) {
+      return opt.offset[2];
+    }
+    return (node.offset != null && node.offset!.length >= 3)
+        ? node.offset![2]
+        : 0.0;
+  }
+
+  double _effectiveZLevel(IdeWorldMapNode node, IdeWorldMapNode? parentNode) {
+    final opt = _optimisticOffsets[node.id];
+    if (opt != null && opt.offset.length >= 3) {
+      final parentZ = (node.independent || parentNode == null)
+          ? 0.0
+          : (parentNode.origin.length >= 3 ? parentNode.origin[2] : 0.0);
+      return parentZ + opt.offset[2];
+    }
+    return node.zLevel;
+  }
+
+  List<double>? _effectiveOffsetFor(IdeWorldMapNode node) {
+    final opt = _optimisticOffsets[node.id];
+    if (opt != null) return opt.offset;
+    return node.offset;
+  }
+
+  List<double>? _effectiveGlobalCoordFor(IdeWorldMapNode node) {
+    final opt = _optimisticOffsets[node.id];
+    if (opt != null && opt.offset.length >= 3) {
+      final parentNode = node.independent
+          ? null
+          : widget.worldMap.nodeById(node.parentId);
+      final origin = parentNode?.origin ?? const <double>[0.0, 0.0, 0.0];
+      final ox = origin.isNotEmpty ? origin[0] : 0.0;
+      final oy = origin.length >= 2 ? origin[1] : 0.0;
+      final oz = origin.length >= 3 ? origin[2] : 0.0;
+      return <double>[
+        ox + opt.offset[0],
+        oy + opt.offset[1],
+        oz + opt.offset[2],
+      ];
+    }
+    return node.globalCoord;
+  }
+
+  List<double> _distinctZLevels(
+    List<IdeWorldMapNode> nodes,
+    IdeWorldMapNode? parentNode,
+  ) {
     final set = <double>{};
     for (final n in nodes) {
-      set.add(double.parse(n.zLevel.toStringAsFixed(4)));
+      set.add(double.parse(_effectiveZLevel(n, parentNode).toStringAsFixed(4)));
     }
     final list = set.toList()..sort();
     return list;
   }
 
-  void _ensureValidSelection() {
+  void _ensureValidSelection({bool notify = true}) {
     final layer = _currentLayerNodes();
     if (_selectedNodeId != null &&
         widget.worldMap.nodeById(_selectedNodeId) != null) {
       return;
     }
-    if (layer.isNotEmpty) {
-      setState(() => _selectedNodeId = layer.first.id);
+    final nextId = layer.isNotEmpty ? layer.first.id : null;
+    if (notify) {
+      setState(() {
+        _selectedNodeId = nextId;
+        _syncCoordInputsFromSelection();
+      });
     } else {
-      setState(() => _selectedNodeId = null);
+      _selectedNodeId = nextId;
     }
+  }
+
+  String _formatAxisNumber(double v) {
+    final clean = v.abs() < 1e-9 ? 0.0 : v;
+    final rounded = double.parse(clean.toStringAsPrecision(5));
+    if (rounded == rounded.roundToDouble()) {
+      return rounded.round().toString();
+    }
+    return rounded.toString();
+  }
+
+  String _formatAxisForInput(double baseVal, IdeSpatialConfigModel? spatial) {
+    if (spatial == null) {
+      return _formatAxisNumber(baseVal);
+    }
+    final clean = baseVal.abs() < 1e-9 ? 0.0 : baseVal;
+    if (clean == 0.0) {
+      return '0${spatial.baseUnit}';
+    }
+    final sorted = spatial.units.entries.where((e) => e.value > 0).toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
+    MapEntry<String, double>? chosen;
+    for (final entry in sorted) {
+      if (clean.abs() >= entry.value) {
+        chosen = entry;
+        break;
+      }
+    }
+    final unitName = chosen?.key ?? spatial.baseUnit;
+    final factor = chosen?.value ?? 1.0;
+    return '${_formatAxisNumber(clean / factor)}$unitName';
+  }
+
+  void _syncCoordInputsFromSelection({Offset? dragOverride}) {
+    final node = widget.worldMap.nodeById(_selectedNodeId);
+    if (node == null) {
+      _coordXCtrl.text = '';
+      _coordYCtrl.text = '';
+      _coordZCtrl.text = '';
+      _coordEditorError = null;
+      return;
+    }
+    final spatial = widget.worldMap.spatial;
+    final zeroZText = spatial != null ? '0${spatial.baseUnit}' : '0';
+
+    if (dragOverride != null) {
+      _coordXCtrl.text = _formatAxisForInput(dragOverride.dx, spatial);
+      _coordYCtrl.text = _formatAxisForInput(dragOverride.dy, spatial);
+      _coordZCtrl.text = _formatAxisForInput(_effectiveRelZ(node), spatial);
+      _coordEditorError = null;
+      return;
+    }
+
+    final opt = _optimisticOffsets[node.id];
+    if (opt != null) {
+      final fmt = opt.formattedCoord;
+      if (fmt != null && fmt.length >= 2) {
+        _coordXCtrl.text = fmt[0];
+        _coordYCtrl.text = fmt[1];
+        _coordZCtrl.text = fmt.length >= 3 ? fmt[2] : zeroZText;
+      } else {
+        _coordXCtrl.text = _formatAxisForInput(opt.offset[0], spatial);
+        _coordYCtrl.text = _formatAxisForInput(opt.offset[1], spatial);
+        _coordZCtrl.text = _formatAxisForInput(
+          opt.offset.length >= 3 ? opt.offset[2] : 0.0,
+          spatial,
+        );
+      }
+      _coordEditorError = null;
+      return;
+    }
+
+    if (node.positioned) {
+      if (spatial != null &&
+          node.rawCoord is List &&
+          (node.rawCoord as List<dynamic>).length >= 2) {
+        final rawList = node.rawCoord as List<dynamic>;
+        _coordXCtrl.text = rawList[0].toString().trim();
+        _coordYCtrl.text = rawList[1].toString().trim();
+        _coordZCtrl.text = rawList.length >= 3
+            ? rawList[2].toString().trim()
+            : zeroZText;
+      } else if (node.offset != null && node.offset!.length >= 2) {
+        _coordXCtrl.text = _formatAxisForInput(node.offset![0], spatial);
+        _coordYCtrl.text = _formatAxisForInput(node.offset![1], spatial);
+        _coordZCtrl.text = _formatAxisForInput(
+          node.offset!.length >= 3 ? node.offset![2] : 0.0,
+          spatial,
+        );
+      } else {
+        _coordXCtrl.text = _formatAxisForInput(0.0, spatial);
+        _coordYCtrl.text = _formatAxisForInput(0.0, spatial);
+        _coordZCtrl.text = zeroZText;
+      }
+      _coordEditorError = null;
+      return;
+    }
+
+    final placement = _lockedLayout?.placements[node.id];
+    final pos = placement?.worldPos ?? Offset.zero;
+    _coordXCtrl.text = _formatAxisForInput(pos.dx, spatial);
+    _coordYCtrl.text = _formatAxisForInput(pos.dy, spatial);
+    _coordZCtrl.text = zeroZText;
+    _coordEditorError = null;
+  }
+
+  void _resetLockAndFit() {
+    setState(() {
+      _clearLayerLock(clearOptimistic: false);
+      final freshLayout = _syncLockedLayout(compensateTransform: false);
+      if (_lastViewport.width > 0 && _lastViewport.height > 0) {
+        _fitCanvas(_lastViewport, freshLayout.canvasSize);
+        _needsFit = false;
+      } else {
+        _needsFit = true;
+      }
+    });
   }
 
   void _onTransformChanged() {
@@ -349,11 +708,15 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
       _selectedZLevel = null;
       _draggingNodeId = null;
       _dragWorldPos = null;
+      _clearLayerLock(clearOptimistic: true);
+      _syncLockedLayout(compensateTransform: false);
       _needsFit = true;
     });
     final layer = _currentLayerNodes();
     if (layer.isNotEmpty) {
       _selectNode(layer.first.id);
+    } else {
+      _syncCoordInputsFromSelection();
     }
   }
 
@@ -366,6 +729,8 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
       _selectedZLevel = null;
       _draggingNodeId = null;
       _dragWorldPos = null;
+      _clearLayerLock(clearOptimistic: true);
+      _syncLockedLayout(compensateTransform: false);
       _needsFit = true;
     });
     final layer = _currentLayerNodes();
@@ -373,6 +738,8 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
         (_selectedNodeId == null ||
             !layer.any((n) => n.id == _selectedNodeId))) {
       _selectNode(layer.first.id);
+    } else {
+      _syncCoordInputsFromSelection();
     }
   }
 
@@ -399,17 +766,20 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
       _selectedZLevel = null;
       _draggingNodeId = null;
       _dragWorldPos = null;
+      _clearLayerLock(clearOptimistic: true);
+      _syncLockedLayout(compensateTransform: false);
       _needsFit = true;
     });
     final layer = _currentLayerNodes();
     if (layer.isNotEmpty) {
       _selectNode(layer.first.id);
+    } else {
+      _syncCoordInputsFromSelection();
     }
   }
 
   void _navigateToNode(IdeWorldMapNode target) {
-    final isIndependentRoot =
-        target.independent && target.spaceId == target.id;
+    final isIndependentRoot = target.independent && target.spaceId == target.id;
     final String? nextParent = isIndependentRoot
         ? (_sameSpaceChildrenOf(target).isNotEmpty ? target.id : null)
         : target.parentId;
@@ -421,6 +791,9 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
       _dragWorldPos = null;
       _selectedNodeId = target.id;
       _showDetails = true;
+      _clearLayerLock(clearOptimistic: true);
+      _syncLockedLayout(compensateTransform: false);
+      _syncCoordInputsFromSelection();
       _needsFit = true;
     });
     unawaited(_loadLocationSlice(target.id));
@@ -436,6 +809,7 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
     setState(() {
       _selectedNodeId = nodeId;
       _showDetails = true;
+      _syncCoordInputsFromSelection();
     });
     unawaited(_loadLocationSlice(nodeId));
   }
@@ -469,6 +843,7 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
         _measureResult = null;
         _measureError = null;
         _selectedNodeId = node.id;
+        _syncCoordInputsFromSelection();
       });
       unawaited(_loadLocationSlice(node.id));
       return;
@@ -477,6 +852,7 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
     setState(() {
       _measureToId = node.id;
       _selectedNodeId = node.id;
+      _syncCoordInputsFromSelection();
     });
     unawaited(_loadLocationSlice(node.id));
     unawaited(_runMeasureQuery(_measureFromId!, node.id));
@@ -538,6 +914,71 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
     }
   }
 
+  List<double>? _parseResolvedOffset(Map<String, dynamic> coordMap) {
+    final raw = coordMap['resolvedOffset'];
+    if (raw is List && raw.length >= 2) {
+      final out = <double>[];
+      for (final item in raw) {
+        if (item is! num || !item.isFinite) return null;
+        out.add(item.toDouble());
+      }
+      if (out.length == 2) out.add(0.0);
+      return out.take(3).toList();
+    }
+    return null;
+  }
+
+  List<String>? _parseFormattedCoord(Map<String, dynamic> coordMap) {
+    final raw = coordMap['formattedCoord'];
+    if (raw is List && raw.length >= 2) {
+      return raw.map((dynamic e) => e.toString().trim()).toList();
+    }
+    return null;
+  }
+
+  void _applyPresetInverseScale(double scaleFactor) {
+    if (!scaleFactor.isFinite ||
+        scaleFactor <= 0 ||
+        (scaleFactor - 1.0).abs() < 1e-12) {
+      return;
+    }
+    if (_lockedLayout != null) {
+      _lockedLayout = _lockedLayout!.scaledBy(scaleFactor);
+    }
+    _frozenUnpositionedCoords = <String, Offset>{
+      for (final entry in _frozenUnpositionedCoords.entries)
+        entry.key: Offset(
+          entry.value.dx * scaleFactor,
+          entry.value.dy * scaleFactor,
+        ),
+    };
+    for (final key in _optimisticOffsets.keys.toList()) {
+      final cur = _optimisticOffsets[key]!;
+      _optimisticOffsets[key] = cur.copyWith(
+        offset: <double>[
+          cur.offset[0] * scaleFactor,
+          cur.offset[1] * scaleFactor,
+          cur.offset.length >= 3 ? cur.offset[2] : 0.0,
+        ],
+      );
+    }
+  }
+
+  void _markOptimisticSaveCompleted(String nodeId) {
+    final opt = _optimisticOffsets[nodeId];
+    if (opt == null) return;
+    final current = widget.worldMap.nodeById(nodeId);
+    if (current != null &&
+        current.positioned &&
+        current.offset != null &&
+        _listDoubleNear(current.offset, opt.offset, tol: 1e-2)) {
+      _optimisticOffsets.remove(nodeId);
+      _frozenUnpositionedCoords.remove(nodeId);
+    } else {
+      _optimisticOffsets[nodeId] = opt.copyWith(saveCompleted: true);
+    }
+  }
+
   Future<void> _commitDraggedCoordinate(
     IdeWorldMapNode node,
     Offset newWorldPos,
@@ -548,23 +989,46 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
     final hasConfig =
         widget.worldMap.hasSpatialConfig ||
         files.containsKey(YggIdeSchema.fileSpatialDecl);
-    final relZ = (node.offset != null && node.offset!.length >= 3)
-        ? node.offset![2]
-        : 0.0;
-    final offsetPayload = relZ.abs() > 1e-6
-        ? <double>[newWorldPos.dx, newWorldPos.dy, relZ]
-        : <double>[newWorldPos.dx, newWorldPos.dy];
+    final relZ = _effectiveRelZ(node);
 
-    setState(() => _savingCoord = true);
+    final prevLockedLayout = _lockedLayout;
+    final prevFrozen = Map<String, Offset>.from(_frozenUnpositionedCoords);
+    final prevOptimistic = Map<String, _OptimisticCoord>.from(
+      _optimisticOffsets,
+    );
+    final prevTransform = Matrix4.copy(_transformCtrl.value);
+
+    if (hasConfig) {
+      setState(() {
+        _savingCoord = true;
+        _draggingNodeId = null;
+        _dragWorldPos = null;
+        _frozenUnpositionedCoords.remove(node.id);
+        _optimisticOffsets[node.id] = _OptimisticCoord(
+          offset: <double>[newWorldPos.dx, newWorldPos.dy, relZ],
+          preSavePositioned: node.positioned,
+          preSaveOffset: node.offset,
+        );
+        _syncLockedLayout(compensateTransform: true);
+        if (_selectedNodeId == node.id) {
+          _syncCoordInputsFromSelection();
+        }
+      });
+    } else {
+      setState(() => _savingCoord = true);
+    }
+
     try {
       final filesToSave = <String, String>{};
       var initializedConfig = false;
+      var scaleFactor = 1.0;
 
       if (!hasConfig) {
         final choice = await _showInitSpatialDialog(context);
         if (!mounted || choice == null) {
           return;
         }
+        scaleFactor = spatialPresetScaleFactor(choice.preset);
         if (choice.preset != null) {
           final initRaw = await widget.gateway.ideUpdateLocationSpatial(
             filesJson: jsonEncode(files),
@@ -586,6 +1050,12 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
         }
       }
 
+      final submitX = newWorldPos.dx * scaleFactor;
+      final submitY = newWorldPos.dy * scaleFactor;
+      final offsetPayload = relZ.abs() > 1e-6
+          ? <double>[submitX, submitY, relZ]
+          : <double>[submitX, submitY];
+
       final coordRaw = await widget.gateway.ideUpdateLocationSpatial(
         filesJson: jsonEncode(files),
         payloadJson: jsonEncode(<String, Object?>{
@@ -604,19 +1074,67 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
         filesToSave[locFile] = locContent;
       }
 
+      final resolvedOffset =
+          _parseResolvedOffset(coordMap) ?? <double>[submitX, submitY, relZ];
+      final formattedCoord = _parseFormattedCoord(coordMap);
+
+      if (mounted) {
+        setState(() {
+          if (initializedConfig && scaleFactor != 1.0) {
+            _applyPresetInverseScale(scaleFactor);
+          }
+          _frozenUnpositionedCoords.remove(node.id);
+          _optimisticOffsets[node.id] = _OptimisticCoord(
+            offset: resolvedOffset,
+            preSavePositioned: node.positioned,
+            preSaveOffset: node.offset,
+            formattedCoord: formattedCoord,
+          );
+          _draggingNodeId = null;
+          _dragWorldPos = null;
+          _syncLockedLayout(compensateTransform: true);
+          if (_selectedNodeId == node.id) {
+            _syncCoordInputsFromSelection();
+          }
+        });
+      }
+
       if (filesToSave.isNotEmpty && widget.onSaveSpatialFiles != null) {
         await widget.onSaveSpatialFiles!(filesToSave);
       }
       if (!mounted) return;
+      setState(() {
+        _markOptimisticSaveCompleted(node.id);
+        _syncLockedLayout(compensateTransform: true);
+        if (_selectedNodeId == node.id) {
+          _syncCoordInputsFromSelection();
+        }
+      });
+      unawaited(_loadLocationSlice(node.id));
       final msg = initializedConfig
           ? l10n.ideMapInitSpatialSavedToast(node.name)
           : l10n.ideMapSavedCoordToast(node.name);
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+      ScaffoldMessenger.of(context)
+        ..clearSnackBars()
+        ..showSnackBar(SnackBar(content: Text(msg)));
     } catch (err) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(l10n.ideToastOperationError(err.toString()))),
-      );
+      setState(() {
+        _lockedLayout = prevLockedLayout;
+        _frozenUnpositionedCoords = prevFrozen;
+        _optimisticOffsets
+          ..clear()
+          ..addAll(prevOptimistic);
+        _transformCtrl.value = prevTransform;
+        if (_selectedNodeId == node.id) {
+          _syncCoordInputsFromSelection();
+        }
+      });
+      ScaffoldMessenger.of(context)
+        ..clearSnackBars()
+        ..showSnackBar(
+          SnackBar(content: Text(l10n.ideToastOperationError(err.toString()))),
+        );
     } finally {
       if (mounted) {
         setState(() {
@@ -624,6 +1142,189 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
           _draggingNodeId = null;
           _dragWorldPos = null;
         });
+      }
+    }
+  }
+
+  Future<void> _commitManualCoordinate(IdeWorldMapNode node) async {
+    if (_savingCoord) return;
+    final l10n = AppLocalizations.of(context)!;
+    final xRaw = _coordXCtrl.text.trim();
+    final yRaw = _coordYCtrl.text.trim();
+    final zRaw = _coordZCtrl.text.trim();
+
+    final files = Map<String, String>.from(widget.filesProvider());
+    final hasConfig =
+        widget.worldMap.hasSpatialConfig ||
+        files.containsKey(YggIdeSchema.fileSpatialDecl);
+
+    final prevLockedLayout = _lockedLayout;
+    final prevFrozen = Map<String, Offset>.from(_frozenUnpositionedCoords);
+    final prevOptimistic = Map<String, _OptimisticCoord>.from(
+      _optimisticOffsets,
+    );
+    final prevTransform = Matrix4.copy(_transformCtrl.value);
+    final hadAutoLayoutNodes = _lockedLayout?.hasAutoLayoutNodes ?? false;
+
+    setState(() {
+      _savingCoord = true;
+      _coordEditorError = null;
+    });
+
+    try {
+      final filesToSave = <String, String>{};
+      var initializedConfig = false;
+      var scaleFactor = 1.0;
+      List<Object> submitOffset = zRaw.isEmpty
+          ? <Object>[xRaw, yRaw]
+          : <Object>[xRaw, yRaw, zRaw];
+
+      if (!hasConfig) {
+        final choice = await _showInitSpatialDialog(context);
+        if (!mounted || choice == null) {
+          return;
+        }
+        scaleFactor = spatialPresetScaleFactor(choice.preset);
+        if (choice.preset != null) {
+          final initRaw = await widget.gateway.ideUpdateLocationSpatial(
+            filesJson: jsonEncode(files),
+            payloadJson: jsonEncode(<String, Object?>{
+              'action': 'initSpatialConfig',
+              'preset': choice.preset,
+            }),
+          );
+          final initMap = jsonDecode(initRaw) as Map<String, dynamic>;
+          if (initMap['ok'] != true) {
+            final errMsg = (initMap['error'] ?? '').toString().trim();
+            setState(() {
+              _coordEditorError = errMsg.isNotEmpty
+                  ? errMsg
+                  : l10n.ideMapCoordInvalidError;
+            });
+            return;
+          }
+          final cfgFile = (initMap['file'] ?? YggIdeSchema.fileSpatialDecl)
+              .toString();
+          final cfgContent = (initMap['content'] ?? '').toString();
+          files[cfgFile] = cfgContent;
+          filesToSave[cfgFile] = cfgContent;
+          initializedConfig = true;
+
+          // 若用户保留了未定位自动排布预填的纯数字 X/Y，按预设尺度因子平滑放大以实现零跳动
+          final prevPlacement = _lockedLayout?.placements[node.id];
+          if (!node.positioned &&
+              prevPlacement != null &&
+              prevPlacement.isAutoLayout) {
+            final xNum = double.tryParse(xRaw);
+            final yNum = double.tryParse(yRaw);
+            if (xNum != null &&
+                yNum != null &&
+                (xNum - prevPlacement.worldPos.dx).abs() < 1e-2 &&
+                (yNum - prevPlacement.worldPos.dy).abs() < 1e-2) {
+              submitOffset = zRaw.isEmpty
+                  ? <Object>[xNum * scaleFactor, yNum * scaleFactor]
+                  : <Object>[xNum * scaleFactor, yNum * scaleFactor, zRaw];
+            }
+          }
+        }
+      }
+
+      final coordRaw = await widget.gateway.ideUpdateLocationSpatial(
+        filesJson: jsonEncode(files),
+        payloadJson: jsonEncode(<String, Object?>{
+          'action': 'setCoord',
+          'locationId': node.id,
+          'offset': submitOffset,
+        }),
+      );
+      final coordMap = jsonDecode(coordRaw) as Map<String, dynamic>;
+      if (coordMap['ok'] != true) {
+        final errMsg = (coordMap['error'] ?? '').toString().trim();
+        if (mounted) {
+          setState(() {
+            _coordEditorError = errMsg.isNotEmpty
+                ? errMsg
+                : l10n.ideMapCoordInvalidError;
+          });
+        }
+        return;
+      }
+
+      final locFile = (coordMap['file'] ?? node.file).toString();
+      final locContent = (coordMap['content'] ?? '').toString();
+      if (locFile.isNotEmpty) {
+        filesToSave[locFile] = locContent;
+      }
+
+      final fallbackX = submitOffset[0] is num
+          ? (submitOffset[0] as num).toDouble()
+          : (double.tryParse(submitOffset[0].toString()) ??
+                (_lockedLayout?.placements[node.id]?.worldPos.dx ?? 0.0));
+      final fallbackY = submitOffset[1] is num
+          ? (submitOffset[1] as num).toDouble()
+          : (double.tryParse(submitOffset[1].toString()) ??
+                (_lockedLayout?.placements[node.id]?.worldPos.dy ?? 0.0));
+      final fallbackZ = submitOffset.length >= 3
+          ? (submitOffset[2] is num
+                ? (submitOffset[2] as num).toDouble()
+                : (double.tryParse(submitOffset[2].toString()) ??
+                      _effectiveRelZ(node)))
+          : 0.0;
+      final resolvedOffset =
+          _parseResolvedOffset(coordMap) ??
+          <double>[fallbackX, fallbackY, fallbackZ];
+      final formattedCoord = _parseFormattedCoord(coordMap);
+
+      if (mounted) {
+        setState(() {
+          _coordEditorError = null;
+          if (initializedConfig && scaleFactor != 1.0 && hadAutoLayoutNodes) {
+            _applyPresetInverseScale(scaleFactor);
+          }
+          _frozenUnpositionedCoords.remove(node.id);
+          _optimisticOffsets[node.id] = _OptimisticCoord(
+            offset: resolvedOffset,
+            preSavePositioned: node.positioned,
+            preSaveOffset: node.offset,
+            formattedCoord: formattedCoord,
+          );
+          _syncLockedLayout(compensateTransform: true);
+          _syncCoordInputsFromSelection();
+        });
+      }
+
+      if (filesToSave.isNotEmpty && widget.onSaveSpatialFiles != null) {
+        await widget.onSaveSpatialFiles!(filesToSave);
+      }
+      if (!mounted) return;
+      setState(() {
+        _markOptimisticSaveCompleted(node.id);
+        _syncLockedLayout(compensateTransform: true);
+        if (_selectedNodeId == node.id) {
+          _syncCoordInputsFromSelection();
+        }
+      });
+      unawaited(_loadLocationSlice(node.id));
+      final msg = initializedConfig
+          ? l10n.ideMapInitSpatialSavedToast(node.name)
+          : l10n.ideMapSavedCoordToast(node.name);
+      ScaffoldMessenger.of(context)
+        ..clearSnackBars()
+        ..showSnackBar(SnackBar(content: Text(msg)));
+    } catch (err) {
+      if (!mounted) return;
+      setState(() {
+        _lockedLayout = prevLockedLayout;
+        _frozenUnpositionedCoords = prevFrozen;
+        _optimisticOffsets
+          ..clear()
+          ..addAll(prevOptimistic);
+        _transformCtrl.value = prevTransform;
+        _coordEditorError = err.toString();
+      });
+    } finally {
+      if (mounted) {
+        setState(() => _savingCoord = false);
       }
     }
   }
@@ -772,10 +1473,9 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
     Offset worldPos,
     List<IdeWorldMapNode> layerNodes,
     WorldMapLayerLayout layout,
+    IdeWorldMapNode? parentNode,
   ) {
-    final relZ = (draggedNode.offset != null && draggedNode.offset!.length >= 3)
-        ? draggedNode.offset![2]
-        : 0.0;
+    final relZ = _effectiveRelZ(draggedNode);
     final offsetText = _formatCoordList(<double>[
       worldPos.dx,
       worldPos.dy,
@@ -786,12 +1486,13 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
     IdeWorldMapNode? nearest;
     Offset? nearestDelta;
     double nearestDist = double.infinity;
+    final draggedZ = _effectiveZLevel(draggedNode, parentNode);
     for (final other in layerNodes) {
       if (other.id == draggedNode.id) continue;
       final otherPos = layout.placements[other.id]?.worldPos;
       if (otherPos == null) continue;
       final delta = worldPos - otherPos;
-      final dz = draggedNode.zLevel - other.zLevel;
+      final dz = draggedZ - _effectiveZLevel(other, parentNode);
       final d = math.sqrt(delta.dx * delta.dx + delta.dy * delta.dy + dz * dz);
       if (d < nearestDist) {
         nearestDist = d;
@@ -854,7 +1555,7 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
 
     final parentNode = wm.nodeById(_currentParentId);
     final layerNodes = _currentLayerNodes();
-    final distinctZ = _distinctZLevels(layerNodes);
+    final distinctZ = _distinctZLevels(layerNodes, parentNode);
     final showFloorFilter = distinctZ.length >= 2;
     if (!showFloorFilter && _selectedZLevel != null) {
       _selectedZLevel = null;
@@ -870,11 +1571,10 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
               .order
         : null;
 
-    final layout = computeWorldMapLayerLayout(
-      worldMap: wm,
-      visibleNodes: layerNodes,
-      parentNode: parentNode,
-    );
+    final layout =
+        (_lockedLayerKey == _currentLayerKey && _lockedLayout != null)
+        ? _lockedLayout!
+        : _syncLockedLayout(compensateTransform: false);
     final aggregations = computeWorldMapAggregations(
       worldMap: wm,
       visibleNodes: layerNodes,
@@ -895,7 +1595,7 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
           ? _dragWorldPos!
           : (placement?.worldPos ?? Offset.zero);
       nodePositions[n.id] = layout.worldToCanvas(worldPos);
-      nodeZLevels[n.id] = n.zLevel;
+      nodeZLevels[n.id] = _effectiveZLevel(n, parentNode);
     }
 
     final selectedNode = wm.nodeById(_selectedNodeId);
@@ -950,6 +1650,7 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
                   l10n,
                   tokens,
                   layout: layout,
+                  parentNode: parentNode,
                   layerNodes: layerNodes,
                   nodePositions: nodePositions,
                   nodeZLevels: nodeZLevels,
@@ -1210,6 +1911,10 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
                   _editMode = !_editMode;
                   if (_editMode) {
                     _measureMode = false;
+                    _coordEditorError = null;
+                    _syncCoordInputsFromSelection();
+                  } else {
+                    _coordEditorError = null;
                   }
                 }),
               ),
@@ -1289,9 +1994,7 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
                         tooltip: l10n.ideVisZoomFitAll,
                         size: 24,
                         iconSize: 13.5,
-                        onPressed: () => setState(() {
-                          _fitCanvas(_lastViewport, layout.canvasSize);
-                        }),
+                        onPressed: _resetLockAndFit,
                       ),
                     ],
                   ),
@@ -1303,9 +2006,7 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
                   tooltip: l10n.ideVisZoomFitAll,
                   size: 28,
                   iconSize: 15,
-                  onPressed: () => setState(() {
-                    _fitCanvas(_lastViewport, layout.canvasSize);
-                  }),
+                  onPressed: _resetLockAndFit,
                 ),
               divider(),
               YggChromeIconButton(
@@ -1331,6 +2032,7 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
     AppLocalizations l10n,
     YggThemeTokens tokens, {
     required WorldMapLayerLayout layout,
+    required IdeWorldMapNode? parentNode,
     required List<IdeWorldMapNode> layerNodes,
     required Map<String, Offset> nodePositions,
     required Map<String, double> nodeZLevels,
@@ -1427,6 +2129,7 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
                           l10n,
                           tokens,
                           node: node,
+                          parentNode: parentNode,
                           canvasPos: nodePositions[node.id] ?? Offset.zero,
                           placement: layout.placements[node.id],
                           aggregation: aggregations[node.id],
@@ -1473,6 +2176,7 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
                         _dragWorldPos!,
                         layerNodes,
                         layout,
+                        parentNode,
                       ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
@@ -1546,6 +2250,7 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
     AppLocalizations l10n,
     YggThemeTokens tokens, {
     required IdeWorldMapNode node,
+    required IdeWorldMapNode? parentNode,
     required Offset canvasPos,
     required WorldMapNodePlacement? placement,
     required WorldMapNodeAggregation? aggregation,
@@ -1563,7 +2268,7 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
         _measureMode && (_measureResult?.route.via.contains(node.id) ?? false);
     final isOffFloor =
         _selectedZLevel != null &&
-        (node.zLevel - _selectedZLevel!).abs() > 1e-6;
+        (_effectiveZLevel(node, parentNode) - _selectedZLevel!).abs() > 1e-6;
     final isFogUnvisited =
         widget.visitedLocations != null &&
         !widget.visitedLocations!.contains(node.id);
@@ -1613,10 +2318,12 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
             onPanStart: _editMode
                 ? (_) {
                     final changedSelection = _selectedNodeId != node.id;
+                    final startWorld = placement?.worldPos ?? Offset.zero;
                     setState(() {
                       _draggingNodeId = node.id;
-                      _dragWorldPos = placement?.worldPos ?? Offset.zero;
+                      _dragWorldPos = startWorld;
                       _selectedNodeId = node.id;
+                      _syncCoordInputsFromSelection(dragOverride: startWorld);
                     });
                     if (changedSelection || _sliceResult?.focusId != node.id) {
                       unawaited(_loadLocationSlice(node.id));
@@ -1632,8 +2339,12 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
                       d.delta,
                       1.0,
                     );
+                    final nextWorld = cur + deltaWorld;
                     setState(() {
-                      _dragWorldPos = cur + deltaWorld;
+                      _dragWorldPos = nextWorld;
+                      if (_selectedNodeId == node.id) {
+                        _syncCoordInputsFromSelection(dragOverride: nextWorld);
+                      }
                     });
                   }
                 : null,
@@ -1882,6 +2593,11 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
         .whereType<IdeWorldMapNode>()
         .toList();
 
+    final effectivePositioned =
+        node.positioned || _optimisticOffsets.containsKey(node.id);
+    final effectiveOffset = _effectiveOffsetFor(node);
+    final effectiveGlobalCoord = _effectiveGlobalCoordFor(node);
+
     return ListView(
       key: const Key('ide-map-details-panel'),
       padding: EdgeInsets.all(compact ? 10 : 14),
@@ -1929,7 +2645,7 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
           runSpacing: 4,
           children: <Widget>[
             YggPill(
-              label: node.positioned
+              label: effectivePositioned
                   ? l10n.ideMapPositionedBadge
                   : l10n.ideMapAutoLayoutBadge,
               foreground: tokens.inkSecondary,
@@ -2047,7 +2763,7 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
           ],
         ),
         const SizedBox(height: 12),
-        // 空间坐标段
+        // 空间坐标段（编辑态下嵌入轻量三维坐标 X/Y/Z 表单，浏览态保持清爽）
         _DetailSectionLabel(text: l10n.ideMapSectionCoords),
         Container(
           padding: const EdgeInsets.all(8),
@@ -2056,19 +2772,21 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
             borderRadius: BorderRadius.circular(YggRadii.sm),
           ),
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
-              if (node.positioned && node.offset != null) ...<Widget>[
+              if (effectivePositioned && effectiveOffset != null) ...<Widget>[
                 Text(
-                  l10n.ideMapCoordOffset(_formatCoordList(node.offset!)),
+                  l10n.ideMapCoordOffset(_formatCoordList(effectiveOffset)),
                   style: Theme.of(
                     context,
                   ).textTheme.labelSmall?.copyWith(color: tokens.inkPrimary),
                 ),
-                if (node.globalCoord != null) ...<Widget>[
+                if (effectiveGlobalCoord != null) ...<Widget>[
                   const SizedBox(height: 2),
                   Text(
-                    l10n.ideMapCoordGlobal(_formatCoordList(node.globalCoord!)),
+                    l10n.ideMapCoordGlobal(
+                      _formatCoordList(effectiveGlobalCoord),
+                    ),
                     style: Theme.of(context).textTheme.labelSmall?.copyWith(
                       color: tokens.inkSecondary,
                     ),
@@ -2081,6 +2799,12 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
                     context,
                   ).textTheme.labelSmall?.copyWith(color: tokens.inkTertiary),
                 ),
+              if (_editMode) ...<Widget>[
+                const SizedBox(height: 8),
+                Divider(height: 1, thickness: 1, color: tokens.borderSubtle),
+                const SizedBox(height: 8),
+                _buildCoordEditorForm(context, l10n, tokens, node: node),
+              ],
             ],
           ),
         ),
@@ -2341,6 +3065,173 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
           ],
         ],
       ),
+    );
+  }
+
+  Widget _buildCoordEditorForm(
+    BuildContext context,
+    AppLocalizations l10n,
+    YggThemeTokens tokens, {
+    required IdeWorldMapNode node,
+  }) {
+    final monoStyle = yggMonoTextStyle(
+      base: Theme.of(context).textTheme.bodySmall,
+      platform: Theme.of(context).platform,
+      fontSize: 11.5,
+      color: tokens.inkPrimary,
+    );
+    final border = OutlineInputBorder(
+      borderRadius: BorderRadius.circular(YggRadii.sm),
+      borderSide: BorderSide(color: tokens.borderSubtle),
+    );
+    final focusedBorder = OutlineInputBorder(
+      borderRadius: BorderRadius.circular(YggRadii.sm),
+      borderSide: BorderSide(color: tokens.accentPrimary, width: 1.2),
+    );
+
+    Widget buildAxisField({
+      required Key fieldKey,
+      required String label,
+      required TextEditingController controller,
+    }) {
+      return Expanded(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                fontSize: 10.5,
+                color: tokens.inkTertiary,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+            const SizedBox(height: 3),
+            TextField(
+              key: fieldKey,
+              controller: controller,
+              enabled: !_savingCoord,
+              maxLines: 1,
+              textInputAction: TextInputAction.done,
+              style: monoStyle,
+              onChanged: (_) {
+                if (_coordEditorError != null) {
+                  setState(() => _coordEditorError = null);
+                }
+              },
+              onSubmitted: (_) => unawaited(_commitManualCoordinate(node)),
+              decoration: InputDecoration(
+                isDense: true,
+                filled: true,
+                fillColor: tokens.canvas,
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 6,
+                  vertical: 6,
+                ),
+                border: border,
+                enabledBorder: border,
+                focusedBorder: focusedBorder,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final hintText = widget.worldMap.spatial != null
+        ? l10n.ideMapCoordInputHint
+        : l10n.ideMapCoordInputNumericHint;
+
+    return Column(
+      key: const Key('ide-map-coord-editor'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            buildAxisField(
+              fieldKey: const Key('ide-map-coord-input-x'),
+              label: l10n.ideMapCoordAxisX,
+              controller: _coordXCtrl,
+            ),
+            const SizedBox(width: 6),
+            buildAxisField(
+              fieldKey: const Key('ide-map-coord-input-y'),
+              label: l10n.ideMapCoordAxisY,
+              controller: _coordYCtrl,
+            ),
+            const SizedBox(width: 6),
+            buildAxisField(
+              fieldKey: const Key('ide-map-coord-input-z'),
+              label: l10n.ideMapCoordAxisZ,
+              controller: _coordZCtrl,
+            ),
+          ],
+        ),
+        const SizedBox(height: 7),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: <Widget>[
+            Expanded(
+              child: Text(
+                hintText,
+                style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                  fontSize: 10.5,
+                  color: tokens.inkTertiary,
+                  height: 1.3,
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Material(
+              color: _savingCoord
+                  ? tokens.surfaceElevated
+                  : tokens.accentPrimary,
+              borderRadius: BorderRadius.circular(YggRadii.sm),
+              child: InkWell(
+                key: const Key('ide-map-coord-apply-btn'),
+                borderRadius: BorderRadius.circular(YggRadii.sm),
+                onTap: _savingCoord
+                    ? null
+                    : () => unawaited(_commitManualCoordinate(node)),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 9,
+                    vertical: 5,
+                  ),
+                  child: Text(
+                    l10n.ideMapCoordApplyBtn,
+                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w500,
+                      color: _savingCoord
+                          ? tokens.inkTertiary
+                          : Theme.of(context).colorScheme.onPrimary,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+        if (_coordEditorError != null &&
+            _coordEditorError!.isNotEmpty) ...<Widget>[
+          const SizedBox(height: 5),
+          Text(
+            _coordEditorError!,
+            key: const Key('ide-map-coord-error'),
+            style: Theme.of(context).textTheme.labelSmall?.copyWith(
+              fontSize: 11,
+              color: tokens.semanticError,
+              height: 1.35,
+            ),
+          ),
+        ],
+      ],
     );
   }
 }
@@ -2972,6 +3863,36 @@ class _InitSpatialConfigDialogState extends State<_InitSpatialConfigDialog> {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _OptimisticCoord {
+  const _OptimisticCoord({
+    required this.offset,
+    required this.preSavePositioned,
+    required this.preSaveOffset,
+    this.formattedCoord,
+    this.saveCompleted = false,
+  });
+
+  final List<double> offset;
+  final bool preSavePositioned;
+  final List<double>? preSaveOffset;
+  final List<String>? formattedCoord;
+  final bool saveCompleted;
+
+  _OptimisticCoord copyWith({
+    List<double>? offset,
+    List<String>? formattedCoord,
+    bool? saveCompleted,
+  }) {
+    return _OptimisticCoord(
+      offset: offset ?? this.offset,
+      preSavePositioned: preSavePositioned,
+      preSaveOffset: preSaveOffset,
+      formattedCoord: formattedCoord ?? this.formattedCoord,
+      saveCompleted: saveCompleted ?? this.saveCompleted,
     );
   }
 }

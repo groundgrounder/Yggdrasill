@@ -32,6 +32,8 @@ class WorldMapLayerLayout {
     required this.basePxPerWorldUnit,
     required this.canvasSize,
     required this.hasAutoLayoutNodes,
+    this.expandLeftPx = 0.0,
+    this.expandTopPx = 0.0,
   });
 
   final Map<String, WorldMapNodePlacement> placements;
@@ -42,6 +44,10 @@ class WorldMapLayerLayout {
   final double basePxPerWorldUnit;
   final Size canvasSize;
   final bool hasAutoLayoutNodes;
+
+  /// 锁定坐标系下因节点越界向西/北静默扩边产生的画布像素偏移量，供视图层同步平移补偿。
+  final double expandLeftPx;
+  final double expandTopPx;
 
   static const double padX = 128.0;
   static const double padY = 104.0;
@@ -57,6 +63,67 @@ class WorldMapLayerLayout {
   Offset canvasDeltaToWorldDelta(Offset canvasDelta, double zoomScale) {
     final denom = math.max(1e-9, basePxPerWorldUnit * zoomScale);
     return Offset(canvasDelta.dx / denom, -canvasDelta.dy / denom);
+  }
+
+  /// 清除已补偿完毕的扩边位移量，返回锚定快照。
+  WorldMapLayerLayout withoutExpandDelta() {
+    if (expandLeftPx == 0.0 && expandTopPx == 0.0) return this;
+    return WorldMapLayerLayout(
+      placements: placements,
+      minX: minX,
+      maxX: maxX,
+      minY: minY,
+      maxY: maxY,
+      basePxPerWorldUnit: basePxPerWorldUnit,
+      canvasSize: canvasSize,
+      hasAutoLayoutNodes: hasAutoLayoutNodes,
+    );
+  }
+
+  /// 对锁定坐标系执行等比尺度逆变换：所有物理边界与逻辑坐标乘以 `scaleFactor`，
+  /// `basePxPerWorldUnit` 同步除以 `scaleFactor`，保证每个节点的 `worldToCanvas`
+  /// 像素位置 100% 恒等（0 像素跳动）。
+  WorldMapLayerLayout scaledBy(double scaleFactor) {
+    if (!scaleFactor.isFinite ||
+        scaleFactor <= 0 ||
+        (scaleFactor - 1.0).abs() < 1e-12) {
+      return this;
+    }
+    return WorldMapLayerLayout(
+      placements: <String, WorldMapNodePlacement>{
+        for (final entry in placements.entries)
+          entry.key: WorldMapNodePlacement(
+            nodeId: entry.value.nodeId,
+            worldPos: Offset(
+              entry.value.worldPos.dx * scaleFactor,
+              entry.value.worldPos.dy * scaleFactor,
+            ),
+            isAutoLayout: entry.value.isAutoLayout,
+          ),
+      },
+      minX: minX * scaleFactor,
+      maxX: maxX * scaleFactor,
+      minY: minY * scaleFactor,
+      maxY: maxY * scaleFactor,
+      basePxPerWorldUnit: basePxPerWorldUnit / scaleFactor,
+      canvasSize: canvasSize,
+      hasAutoLayoutNodes: hasAutoLayoutNodes,
+    );
+  }
+}
+
+/// 无坐标旧世界书首次初始化空间设定预设时的确定性平滑尺度因子：
+/// 将旧自动排布基准视觉步长 `100` 自然映射为新预设的一格典型邻距。
+double spatialPresetScaleFactor(String? preset) {
+  switch (preset) {
+    case 'ancient':
+      return 300.0; // 100 -> 100 里 = 30000 步
+    case 'modern':
+      return 100.0; // 100 -> 10 公里 = 10000 米
+    case 'scifi':
+      return 632.41; // 100 -> 1 光年 = 63241 天文单位
+    default:
+      return 1.0;
   }
 }
 
@@ -178,11 +245,17 @@ int computeCompassBearingIndex(double dx, double dy) {
 ///
 /// - 已标注坐标的地点严格保留真实相对坐标（`x` 东正、`y` 北正）；
 /// - 缺坐标地点（含无 `设定/空间.yaml` 的旧世界书）按层级与通道拓扑确定性自动排布，
-///   不依赖任何随机数，保证相同输入多次打开结果 100% 一致。
+///   不依赖任何随机数，保证相同输入多次打开结果 100% 一致；
+/// - 当传入 `lockedLayout` 时保持本层 `basePxPerWorldUnit` 严格不变，未定位节点优先复用
+///   `frozenUnpositionedCoords`（绝不因其他节点定位而重排），若新位置越出当前边界则仅向超出
+///   方向静默扩边并返回 `(expandLeftPx, expandTopPx)` 供视图层执行零跳动平移补偿。
 WorldMapLayerLayout computeWorldMapLayerLayout({
   required IdeWorldMapModel worldMap,
   required List<IdeWorldMapNode> visibleNodes,
   required IdeWorldMapNode? parentNode,
+  WorldMapLayerLayout? lockedLayout,
+  Map<String, Offset>? frozenUnpositionedCoords,
+  Map<String, List<double>>? optimisticOffsets,
 }) {
   if (visibleNodes.isEmpty) {
     return const WorldMapLayerLayout(
@@ -233,6 +306,13 @@ WorldMapLayerLayout computeWorldMapLayerLayout({
   final autoFlags = <String, bool>{};
 
   for (final n in sorted) {
+    final opt = optimisticOffsets?[n.id];
+    if (opt != null && opt.length >= 2 && opt[0].isFinite && opt[1].isFinite) {
+      worldCoords[n.id] = Offset(opt[0], opt[1]);
+      positioned.add(n);
+      autoFlags[n.id] = false;
+      continue;
+    }
     if (n.positioned) {
       final offset = n.offset;
       final global = n.globalCoord;
@@ -254,70 +334,135 @@ WorldMapLayerLayout computeWorldMapLayerLayout({
     }
   }
 
-  // 为所有无坐标节点执行确定性拓扑排布
+  // 为所有无坐标节点执行确定性拓扑排布；锁定态优先复用冻结坐标，绝不洗牌
   if (unpositioned.isNotEmpty) {
-    final baseStep = _chooseAutoStep(positioned, worldCoords, worldMap.spatial);
-    if (positioned.isEmpty) {
-      _layoutAllUnpositioned(
-        nodes: unpositioned,
-        adj: adj,
-        step: baseStep,
-        outCoords: worldCoords,
-      );
-    } else {
-      _layoutMixedUnpositioned(
-        positioned: positioned,
-        unpositioned: unpositioned,
-        adj: adj,
-        step: baseStep,
-        coords: worldCoords,
-      );
-    }
+    final frozenNodes = <IdeWorldMapNode>[];
+    final freshUnpositioned = <IdeWorldMapNode>[];
     for (final n in unpositioned) {
+      final frozen = frozenUnpositionedCoords?[n.id];
+      if (frozen != null && frozen.dx.isFinite && frozen.dy.isFinite) {
+        worldCoords[n.id] = frozen;
+        frozenNodes.add(n);
+      } else {
+        freshUnpositioned.add(n);
+      }
       autoFlags[n.id] = true;
     }
+
+    if (freshUnpositioned.isNotEmpty) {
+      final anchors = <IdeWorldMapNode>[...positioned, ...frozenNodes];
+      final baseStep = lockedLayout != null && anchors.isNotEmpty
+          ? 120.0 / math.max(1e-9, lockedLayout.basePxPerWorldUnit)
+          : _chooseAutoStep(anchors, worldCoords, worldMap.spatial);
+      if (anchors.isEmpty) {
+        _layoutAllUnpositioned(
+          nodes: freshUnpositioned,
+          adj: adj,
+          step: baseStep,
+          outCoords: worldCoords,
+        );
+      } else {
+        _layoutMixedUnpositioned(
+          positioned: anchors,
+          unpositioned: freshUnpositioned,
+          adj: adj,
+          step: baseStep,
+          coords: worldCoords,
+        );
+      }
+    }
   }
 
-  var minX = double.infinity;
-  var maxX = double.negativeInfinity;
-  var minY = double.infinity;
-  var maxY = double.negativeInfinity;
-  for (final pt in worldCoords.values) {
-    if (pt.dx < minX) minX = pt.dx;
-    if (pt.dx > maxX) maxX = pt.dx;
-    if (pt.dy < minY) minY = pt.dy;
-    if (pt.dy > maxY) maxY = pt.dy;
+  late final double minX;
+  late final double maxX;
+  late final double minY;
+  late final double maxY;
+  late final double basePxPerWorldUnit;
+  late final double canvasW;
+  late final double canvasH;
+  double expandLeftPx = 0.0;
+  double expandTopPx = 0.0;
+
+  if (lockedLayout != null) {
+    basePxPerWorldUnit = lockedLayout.basePxPerWorldUnit;
+    var nextMinX = lockedLayout.minX;
+    var nextMaxX = lockedLayout.maxX;
+    var nextMinY = lockedLayout.minY;
+    var nextMaxY = lockedLayout.maxY;
+    for (final pt in worldCoords.values) {
+      if (pt.dx < nextMinX) nextMinX = pt.dx;
+      if (pt.dx > nextMaxX) nextMaxX = pt.dx;
+      if (pt.dy < nextMinY) nextMinY = pt.dy;
+      if (pt.dy > nextMaxY) nextMaxY = pt.dy;
+    }
+    final rawLeftPx = (lockedLayout.minX - nextMinX) * basePxPerWorldUnit;
+    final rawTopPx = (nextMaxY - lockedLayout.maxY) * basePxPerWorldUnit;
+    if (rawLeftPx > 1e-9) {
+      expandLeftPx = rawLeftPx;
+    } else {
+      nextMinX = lockedLayout.minX;
+    }
+    if (rawTopPx > 1e-9) {
+      expandTopPx = rawTopPx;
+    } else {
+      nextMaxY = lockedLayout.maxY;
+    }
+    minX = nextMinX;
+    maxX = nextMaxX;
+    minY = nextMinY;
+    maxY = nextMaxY;
+    final worldW = math.max(1e-6, maxX - minX);
+    final worldH = math.max(1e-6, maxY - minY);
+    canvasW = math.max(
+      lockedLayout.canvasSize.width,
+      WorldMapLayerLayout.padX * 2 + worldW * basePxPerWorldUnit,
+    );
+    canvasH = math.max(
+      lockedLayout.canvasSize.height,
+      WorldMapLayerLayout.padY * 2 + worldH * basePxPerWorldUnit,
+    );
+  } else {
+    var loX = double.infinity;
+    var hiX = double.negativeInfinity;
+    var loY = double.infinity;
+    var hiY = double.negativeInfinity;
+    for (final pt in worldCoords.values) {
+      if (pt.dx < loX) loX = pt.dx;
+      if (pt.dx > hiX) hiX = pt.dx;
+      if (pt.dy < loY) loY = pt.dy;
+      if (pt.dy > hiY) hiY = pt.dy;
+    }
+
+    // 单节点或共线节点补充对称物理视野范围
+    final spanX = hiX - loX;
+    final spanY = hiY - loY;
+    final maxSpan = math.max(spanX, spanY);
+    final fallbackUnit = _defaultVisualSpan(worldMap.spatial);
+    final effectiveSpan = maxSpan > 1e-6 ? maxSpan : fallbackUnit;
+    final padWorldX = spanX < 1e-6 ? effectiveSpan * 0.5 : effectiveSpan * 0.14;
+    final padWorldY = spanY < 1e-6 ? effectiveSpan * 0.5 : effectiveSpan * 0.14;
+    minX = loX - padWorldX;
+    maxX = hiX + padWorldX;
+    minY = loY - padWorldY;
+    maxY = hiY + padWorldY;
+
+    final worldW = math.max(1e-6, maxX - minX);
+    final worldH = math.max(1e-6, maxY - minY);
+    // 目标内容区宽度约 640–1280 px，适配轻盈地图节点使初始适应倍率更舒展清晰
+    final targetMainPx = math.min(
+      1280.0,
+      math.max(640.0, 480.0 + sorted.length * 38.0),
+    );
+    basePxPerWorldUnit = targetMainPx / math.max(worldW, worldH);
+    canvasW = math.max(
+      760.0,
+      WorldMapLayerLayout.padX * 2 + worldW * basePxPerWorldUnit,
+    );
+    canvasH = math.max(
+      520.0,
+      WorldMapLayerLayout.padY * 2 + worldH * basePxPerWorldUnit,
+    );
   }
-
-  // 单节点或共线节点补充对称物理视野范围
-  final spanX = maxX - minX;
-  final spanY = maxY - minY;
-  final maxSpan = math.max(spanX, spanY);
-  final fallbackUnit = _defaultVisualSpan(worldMap.spatial);
-  final effectiveSpan = maxSpan > 1e-6 ? maxSpan : fallbackUnit;
-  final padWorldX = spanX < 1e-6 ? effectiveSpan * 0.5 : effectiveSpan * 0.14;
-  final padWorldY = spanY < 1e-6 ? effectiveSpan * 0.5 : effectiveSpan * 0.14;
-  minX -= padWorldX;
-  maxX += padWorldX;
-  minY -= padWorldY;
-  maxY += padWorldY;
-
-  final worldW = math.max(1e-6, maxX - minX);
-  final worldH = math.max(1e-6, maxY - minY);
-  // 目标内容区宽度约 640–1280 px，适配轻盈地图节点使初始适应倍率更舒展清晰
-  final targetMainPx = math.min(
-    1280.0,
-    math.max(640.0, 480.0 + sorted.length * 38.0),
-  );
-  final basePxPerWorldUnit = targetMainPx / math.max(worldW, worldH);
-  final canvasW = math.max(
-    760.0,
-    WorldMapLayerLayout.padX * 2 + worldW * basePxPerWorldUnit,
-  );
-  final canvasH = math.max(
-    520.0,
-    WorldMapLayerLayout.padY * 2 + worldH * basePxPerWorldUnit,
-  );
 
   final placements = <String, WorldMapNodePlacement>{
     for (final n in sorted)
@@ -337,6 +482,8 @@ WorldMapLayerLayout computeWorldMapLayerLayout({
     basePxPerWorldUnit: basePxPerWorldUnit,
     canvasSize: Size(canvasW, canvasH),
     hasAutoLayoutNodes: unpositioned.isNotEmpty,
+    expandLeftPx: expandLeftPx,
+    expandTopPx: expandTopPx,
   );
 }
 

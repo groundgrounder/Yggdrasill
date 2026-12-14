@@ -1882,6 +1882,13 @@
     }
   },
   "ideMapCoordUnset": "尚未设置坐标",
+  "ideMapCoordAxisX": "X（东正）",
+  "ideMapCoordAxisY": "Y（北正）",
+  "ideMapCoordAxisZ": "Z（高度）",
+  "ideMapCoordApplyBtn": "应用坐标",
+  "ideMapCoordInputHint": "支持数值或已声明单位，如 2 丈",
+  "ideMapCoordInputNumericHint": "支持纯数字，提交时可初始化空间单位",
+  "ideMapCoordInvalidError": "坐标格式无效，请输入有限数值或已声明单位。",
   "ideMapSectionSlice": "周边概览",
   "ideMapSliceLoading": "正在读取周边概览…",
   "ideMapSliceEmpty": "暂无周边地点信息",
