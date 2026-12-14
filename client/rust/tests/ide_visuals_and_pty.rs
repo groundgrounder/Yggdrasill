@@ -971,6 +971,10 @@ fn test_spatial_distance_slice_and_update_with_checker_roundtrip() {
         json!({ "action": "setCoord", "locationId": "不存在地点", "offset": [10, 20] }),
         json!({ "action": "setCoord", "locationId": "灯塔", "offset": [10] }),
         json!({ "action": "setCoord", "locationId": "灯塔", "offset": [1e15, 0] }),
+        json!({ "action": "setCoord", "locationId": "灯塔", "offset": ["6里", "3里", "5英尺"] }),
+        json!({ "action": "setCoord", "locationId": "灯塔", "offset": ["abc", "0里"] }),
+        json!({ "action": "setCoord", "locationId": "灯塔", "offset": ["", "0里"] }),
+        json!({ "action": "setCoord", "locationId": "灯塔", "offset": ["6里", "3里", ""] }),
         json!({ "action": "initSpatialConfig", "preset": "unknown_preset" }),
         json!({ "action": "unknownAction" }),
     ] {
@@ -987,6 +991,229 @@ fn test_spatial_distance_slice_and_update_with_checker_roundtrip() {
         assert!(
             !bad_val["error"].as_str().unwrap_or("").is_empty(),
             "非法输入应携带明确 error 说明：{bad_val}"
+        );
+    }
+}
+
+#[test]
+fn test_spatial_set_coord_unit_strings_and_resolved_offset() {
+    let wugang_dir = repo_root().join("test").join("fixtures").join("雾港");
+    let base_files = storage::read_world_files_dir(&wugang_dir).expect("读取雾港夹具失败");
+    let base_json = serde_json::to_string(&base_files).unwrap();
+
+    // 1. 无 设定/空间.yaml：接受纯数字字符串，z="0" 归一化为 2D，拒绝带单位字符串
+    let legacy_num_str: Value = serde_json::from_str(
+        &engine::ide_update_location_spatial(
+            base_json.clone(),
+            json!({
+                "action": "setCoord",
+                "locationId": "灯塔",
+                "offset": ["12.5", "-3.25", "0"],
+            })
+            .to_string(),
+        )
+        .expect("无空间声明纯数字字符串 setCoord 失败"),
+    )
+    .unwrap();
+    assert_eq!(legacy_num_str["ok"], Value::Bool(true), "{legacy_num_str}");
+    assert_eq!(legacy_num_str["formattedCoord"], json!([12.5, -3.25]));
+    assert_eq!(legacy_num_str["resolvedOffset"], json!([12.5, -3.25, 0]));
+
+    let legacy_unit_err: Value = serde_json::from_str(
+        &engine::ide_update_location_spatial(
+            base_json.clone(),
+            json!({
+                "action": "setCoord",
+                "locationId": "灯塔",
+                "offset": ["12.5", "-3.25", "2丈"],
+            })
+            .to_string(),
+        )
+        .expect("无空间声明带单位字符串应返回结构化错误"),
+    )
+    .unwrap();
+    assert_eq!(legacy_unit_err["ok"], Value::Bool(false));
+    assert!(!legacy_unit_err["error"].as_str().unwrap_or("").is_empty());
+
+    // 2. 带古风空间设定：字符串分量经 core/spatial.mjs::parseLengthValue 单一事实源解析
+    let mut spatial_files = base_files.clone();
+    let ancient_init: Value = serde_json::from_str(
+        &engine::ide_update_location_spatial(
+            base_json,
+            json!({ "action": "initSpatialConfig", "preset": "ancient" }).to_string(),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    spatial_files.insert(
+        ancient_init["file"].as_str().unwrap().to_string(),
+        ancient_init["content"].as_str().unwrap().to_string(),
+    );
+    let spatial_json = serde_json::to_string(&spatial_files).unwrap();
+
+    // 2a) 正高度 ["6里", "-3里", "2丈"] -> resolvedOffset [1800, -900, 4] + check_worldbook 0 错误
+    let pos_3d: Value = serde_json::from_str(
+        &engine::ide_update_location_spatial(
+            spatial_json.clone(),
+            json!({
+                "action": "setCoord",
+                "locationId": "灯塔",
+                "offset": ["6里", "-3里", "2丈"],
+            })
+            .to_string(),
+        )
+        .expect("带单位 3D setCoord 失败"),
+    )
+    .unwrap();
+    assert_eq!(pos_3d["ok"], Value::Bool(true), "{pos_3d}");
+    assert_eq!(pos_3d["formattedCoord"], json!(["6里", "-3里", "2丈"]));
+    let pos_resolved = pos_3d["resolvedOffset"].as_array().unwrap();
+    assert_eq!(pos_resolved.len(), 3);
+    assert!((pos_resolved[0].as_f64().unwrap() - 1800.0).abs() < 1e-9);
+    assert!((pos_resolved[1].as_f64().unwrap() - (-900.0)).abs() < 1e-9);
+    assert!((pos_resolved[2].as_f64().unwrap() - 4.0).abs() < 1e-9);
+    let mut files_pos = spatial_files.clone();
+    files_pos.insert(
+        pos_3d["file"].as_str().unwrap().to_string(),
+        pos_3d["content"].as_str().unwrap().to_string(),
+    );
+    let check_pos: Value = serde_json::from_str(
+        &engine::check_worldbook(serde_json::to_string(&files_pos).unwrap()).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        check_pos["errors"]
+            .as_array()
+            .map(|a| a.len())
+            .unwrap_or(99),
+        0,
+        "带单位 3D 写回 check_worldbook 应 0 错误：{check_pos}"
+    );
+
+    // 2b) 负高度 ["0步", "0步", "-1丈"] -> resolvedOffset [0, 0, -2] + check_worldbook 0 错误
+    let neg_z: Value = serde_json::from_str(
+        &engine::ide_update_location_spatial(
+            spatial_json.clone(),
+            json!({
+                "action": "setCoord",
+                "locationId": "灯塔",
+                "offset": ["0步", "0步", "-1丈"],
+            })
+            .to_string(),
+        )
+        .expect("负高度 setCoord 失败"),
+    )
+    .unwrap();
+    assert_eq!(neg_z["ok"], Value::Bool(true), "{neg_z}");
+    assert_eq!(neg_z["formattedCoord"], json!(["0步", "0步", "-1丈"]));
+    let neg_resolved = neg_z["resolvedOffset"].as_array().unwrap();
+    assert!((neg_resolved[0].as_f64().unwrap() - 0.0).abs() < 1e-9);
+    assert!((neg_resolved[1].as_f64().unwrap() - 0.0).abs() < 1e-9);
+    assert!((neg_resolved[2].as_f64().unwrap() - (-2.0)).abs() < 1e-9);
+    let mut files_neg = spatial_files.clone();
+    files_neg.insert(
+        neg_z["file"].as_str().unwrap().to_string(),
+        neg_z["content"].as_str().unwrap().to_string(),
+    );
+    let check_neg: Value = serde_json::from_str(
+        &engine::check_worldbook(serde_json::to_string(&files_neg).unwrap()).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        check_neg["errors"]
+            .as_array()
+            .map(|a| a.len())
+            .unwrap_or(99),
+        0,
+        "负高度写回 check_worldbook 应 0 错误：{check_neg}"
+    );
+
+    // 2c) z = "0步" 归一化为 2D 写盘，且 resolvedOffset 补齐 3 元 [1800, 900, 0]
+    let zero_z: Value = serde_json::from_str(
+        &engine::ide_update_location_spatial(
+            spatial_json.clone(),
+            json!({
+                "action": "setCoord",
+                "locationId": "灯塔",
+                "offset": ["6里", "3里", "0步"],
+            })
+            .to_string(),
+        )
+        .expect("z=0步 归一化 setCoord 失败"),
+    )
+    .unwrap();
+    assert_eq!(zero_z["ok"], Value::Bool(true), "{zero_z}");
+    assert_eq!(zero_z["formattedCoord"], json!(["6里", "3里"]));
+    let zero_resolved = zero_z["resolvedOffset"].as_array().unwrap();
+    assert_eq!(zero_resolved.len(), 3);
+    assert!((zero_resolved[0].as_f64().unwrap() - 1800.0).abs() < 1e-9);
+    assert!((zero_resolved[1].as_f64().unwrap() - 900.0).abs() < 1e-9);
+    assert!((zero_resolved[2].as_f64().unwrap() - 0.0).abs() < 1e-9);
+    let mut files_zero = spatial_files.clone();
+    files_zero.insert(
+        zero_z["file"].as_str().unwrap().to_string(),
+        zero_z["content"].as_str().unwrap().to_string(),
+    );
+    let check_zero: Value = serde_json::from_str(
+        &engine::check_worldbook(serde_json::to_string(&files_zero).unwrap()).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        check_zero["errors"]
+            .as_array()
+            .map(|a| a.len())
+            .unwrap_or(99),
+        0,
+        "z=0步 归一化写回 check_worldbook 应 0 错误：{check_zero}"
+    );
+
+    // 2d) 有空间声明时也兼容纯数字字符串与混合数字+字符串输入
+    let mixed_in: Value = serde_json::from_str(
+        &engine::ide_update_location_spatial(
+            spatial_json.clone(),
+            json!({
+                "action": "setCoord",
+                "locationId": "灯塔",
+                "offset": [1800, "900", "2 丈"],
+            })
+            .to_string(),
+        )
+        .expect("混合数字与字符串 setCoord 失败"),
+    )
+    .unwrap();
+    assert_eq!(mixed_in["ok"], Value::Bool(true), "{mixed_in}");
+    assert_eq!(mixed_in["formattedCoord"], json!(["6里", "3里", "2丈"]));
+    assert_eq!(mixed_in["resolvedOffset"], json!([1800, 900, 4]));
+
+    // 2e) 非法字符串分量（未声明单位 "5英尺"、非数字 "abc"、空串 ""、越界 "1e15步"）返回结构化错误
+    for bad_offset in [
+        json!(["6里", "3里", "5英尺"]),
+        json!(["abc", "3里", "0步"]),
+        json!(["", "3里"]),
+        json!(["6里", "   ", "0步"]),
+        json!(["1e15步", "0步"]),
+    ] {
+        let bad_res: Value = serde_json::from_str(
+            &engine::ide_update_location_spatial(
+                spatial_json.clone(),
+                json!({
+                    "action": "setCoord",
+                    "locationId": "灯塔",
+                    "offset": bad_offset,
+                })
+                .to_string(),
+            )
+            .expect("非法字符串分量应返回结构化 JSON"),
+        )
+        .unwrap();
+        assert_eq!(
+            bad_res["ok"],
+            Value::Bool(false),
+            "{bad_offset} -> {bad_res}"
+        );
+        assert!(
+            !bad_res["error"].as_str().unwrap_or("").is_empty(),
+            "应返回清晰 error 说明：{bad_res}"
         );
     }
 }

@@ -4865,10 +4865,59 @@ const SPATIAL_PRESETS = Object.freeze({
 });
 
 const MAX_SPATIAL_COORD_ABS = 1e12;
+const PURE_SPATIAL_NUMBER_RE = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/u;
 
 function roundSpatialNumber(value) {
   const rounded = Number(value.toFixed(4));
   return Object.is(rounded, -0) ? 0 : rounded;
+}
+
+function resolveSpatialOffsetComponent(raw, spatial, axisLabel) {
+  let value;
+  if (typeof raw === 'number') {
+    if (!Number.isFinite(raw)) {
+      return {ok: false, error: `${axisLabel} 坐标须为有限数值`};
+    }
+    value = raw;
+  } else if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (!trimmed) {
+      return {ok: false, error: `${axisLabel} 坐标不能为空`};
+    }
+    if (PURE_SPATIAL_NUMBER_RE.test(trimmed)) {
+      const parsedNum = Number(trimmed);
+      if (!Number.isFinite(parsedNum)) {
+        return {ok: false, error: `${axisLabel} 坐标超出有效数值范围`};
+      }
+      value = parsedNum;
+    } else if (spatial) {
+      const parsed = parseLengthValue(trimmed, spatial);
+      if (!parsed.ok || !Number.isFinite(parsed.value)) {
+        return {
+          ok: false,
+          error: `${axisLabel} 坐标「${trimmed}」无法解析：${parsed.error ?? '长度须为有限数字或带已声明单位的数值'}`,
+        };
+      }
+      value = parsed.value;
+    } else {
+      return {
+        ok: false,
+        error: `${axisLabel} 坐标「${trimmed}」须为有限纯数字（当前尚未声明空间单位）`,
+      };
+    }
+  } else {
+    return {
+      ok: false,
+      error: `${axisLabel} 坐标须为有限数字或非空字符串`,
+    };
+  }
+  if (!Number.isFinite(value) || Math.abs(value) > MAX_SPATIAL_COORD_ABS) {
+    return {
+      ok: false,
+      error: `${axisLabel} 坐标超出允许范围`,
+    };
+  }
+  return {ok: true, value: Object.is(value, -0) ? 0 : value};
 }
 
 /**
@@ -5046,16 +5095,10 @@ async function ideUpdateLocationSpatial(filesJson, payloadJson) {
       return JSON.stringify({ok: false, error: 'locationId 不能为空'});
     }
     const rawOffset = payload.offset;
-    if (
-      !Array.isArray(rawOffset) ||
-      (rawOffset.length !== 2 && rawOffset.length !== 3) ||
-      rawOffset.some(
-        v => typeof v !== 'number' || !Number.isFinite(v) || Math.abs(v) > MAX_SPATIAL_COORD_ABS,
-      )
-    ) {
+    if (!Array.isArray(rawOffset) || (rawOffset.length !== 2 && rawOffset.length !== 3)) {
       return JSON.stringify({
         ok: false,
-        error: 'offset 须为长度 2 或 3 的有限数值数组且不得越界',
+        error: 'offset 须为长度 2 或 3 的有限数值或带单位字符串数组',
       });
     }
 
@@ -5084,7 +5127,22 @@ async function ideUpdateLocationSpatial(filesJson, payloadJson) {
 
     const graph = buildSpatialGraph(catalog, decl);
     const spatial = graph.spatial;
+    const axisLabels = ['X', 'Y', 'Z'];
+    const parsedValues = [];
+    for (let i = 0; i < rawOffset.length; i++) {
+      const resolved = resolveSpatialOffsetComponent(rawOffset[i], spatial, axisLabels[i]);
+      if (!resolved.ok) {
+        return JSON.stringify({ok: false, error: resolved.error});
+      }
+      parsedValues.push(resolved.value);
+    }
+    const normalizedOffset =
+      parsedValues.length === 3 && Math.abs(parsedValues[2]) <= 1e-9
+        ? [parsedValues[0], parsedValues[1]]
+        : parsedValues;
+
     let formattedCoord;
+    let persistedValues;
     if (spatial) {
       const preferUnit =
         typeof payload.preferUnit === 'string' ? payload.preferUnit.trim() : '';
@@ -5093,19 +5151,21 @@ async function ideUpdateLocationSpatial(filesJson, payloadJson) {
           return JSON.stringify({ok: false, error: `未声明的长度单位：${preferUnit}`});
         }
         const chosenScale = Number(spatial.单位换算[preferUnit]);
-        formattedCoord = rawOffset.map(v => `${roundSpatialNumber(v / chosenScale)}${preferUnit}`);
+        formattedCoord = normalizedOffset.map(
+          v => `${roundSpatialNumber(v / chosenScale)}${preferUnit}`,
+        );
       } else {
         const unitsDesc = Object.entries(spatial.单位换算 ?? {})
           .map(([name, factor]) => [name, Number(factor)])
           .filter(([, factor]) => Number.isFinite(factor) && factor > 0)
           .sort((a, b) => b[1] - a[1]);
         const baseFallback = [spatial.基准单位, 1];
-        const horizMaxAbs = Math.max(Math.abs(rawOffset[0]), Math.abs(rawOffset[1]));
+        const horizMaxAbs = Math.max(Math.abs(normalizedOffset[0]), Math.abs(normalizedOffset[1]));
         const horizZeroUnit =
           horizMaxAbs > 1e-9
             ? (unitsDesc.find(([, factor]) => horizMaxAbs >= factor) ?? baseFallback)
             : baseFallback;
-        formattedCoord = rawOffset.map((v, idx) => {
+        formattedCoord = normalizedOffset.map((v, idx) => {
           const absV = Math.abs(v);
           if (absV <= 1e-9) {
             const [zeroUnit] = idx < 2 ? horizZeroUnit : baseFallback;
@@ -5116,15 +5176,24 @@ async function ideUpdateLocationSpatial(filesJson, payloadJson) {
           return `${roundSpatialNumber(v / unitScale)}${unitName}`;
         });
       }
-      // 自检可经内核 parseLengthValue 无损解析
+      // 自检可经内核 parseLengthValue 无损解析并计算最终落盘基准坐标
+      persistedValues = [];
       for (const item of formattedCoord) {
-        if (!parseLengthValue(item, spatial).ok) {
+        const check = parseLengthValue(item, spatial);
+        if (!check.ok || !Number.isFinite(check.value)) {
           return JSON.stringify({ok: false, error: `格式化坐标无法解析：${item}`});
         }
+        persistedValues.push(Object.is(check.value, -0) ? 0 : check.value);
       }
     } else {
-      formattedCoord = rawOffset.map(v => roundSpatialNumber(v));
+      formattedCoord = normalizedOffset.map(v => roundSpatialNumber(v));
+      persistedValues = [...formattedCoord];
     }
+    const resolvedOffset = [
+      persistedValues[0],
+      persistedValues[1],
+      persistedValues.length >= 3 ? persistedValues[2] : 0,
+    ];
 
     const updatedObj = {...parsed, 坐标: formattedCoord};
     const wbRel = relPath.startsWith('世界书/') ? relPath.slice('世界书/'.length) : relPath;
@@ -5140,6 +5209,7 @@ async function ideUpdateLocationSpatial(filesJson, payloadJson) {
       file: relPath,
       content: formattedText,
       formattedCoord,
+      resolvedOffset,
     });
   }
 
