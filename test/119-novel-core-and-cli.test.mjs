@@ -593,6 +593,11 @@ test('NOVEL-5：章末记账 sync-prompt / sync-apply（dry-run、真实回写+0
   const checkWorld = await cli(['check', path.join(fogCopy, '世界书'), '--json']);
   assert.equal(checkWorld.code, 0, checkWorld.stdout + checkWorld.stderr);
   assert.equal(JSON.parse(checkWorld.stdout).errors.length, 0);
+
+  const listText = await cli(['novel', 'list', fogCopy]);
+  assert.equal(listText.code, 0, listText.stderr);
+  assert.match(listText.stdout, /已同步/u);
+  assert.doesNotMatch(listText.stdout, /已落档|楼层|第 \d+ 楼|游玩|试戏|热生长|章末记账/u);
 });
 
 test('NOVEL-6：端到端「写 ⇄ 玩」双向闭环（ygg novel play -> ygg play status/context -> ygg novel adapt）', async t => {

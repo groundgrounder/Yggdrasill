@@ -903,6 +903,8 @@ test('inspect 普通 SillyTavern 卡解析、拆包落盘与快转热生长闭�
     assert.equal(res.lorebookPreview.length, 2);
     assert.equal(res.truncated, false);
     assert.match(res.hint, /sandbox-init/u);
+    assert.match(res.hint, /ygg-migrate/u);
+    assert.doesNotMatch(res.hint, /已落档|第 \d+ 楼|游玩|热生长|世界树·迁移/u);
   }
 
   const arrayLoreRes = await command(cwd, 'inspect', arrayLorePath);
