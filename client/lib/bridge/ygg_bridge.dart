@@ -534,6 +534,18 @@ abstract class YggEngineGateway {
     required String relPath,
   });
 
+  Future<Uint8List> workspaceReadBinaryFile({
+    required String rootPath,
+    required String relPath,
+  });
+
+  Future<String> workspaceImportBasemap({
+    required String rootPath,
+    String? sourcePath,
+    Uint8List? bytes,
+    required String targetRelPath,
+  });
+
   Future<String> workspaceWriteFile({
     required String rootPath,
     required String relPath,
@@ -623,6 +635,15 @@ abstract class YggEngineGateway {
     required String filesJson,
     required String payloadJson,
   });
+
+  Future<String> ideMapBasemapCanvas({
+    required String filesJson,
+    String optionsJson = '{}',
+  });
+
+  Future<String> ideValidateSafeSvg({required String svgText});
+
+  Future<String> ideCalibrateBasemapBounds({required String payloadJson});
 
   Stream<TerminalOutputEvent> terminalSpawn({
     required String sessionId,
@@ -1568,6 +1589,25 @@ class FrbYggEngineGateway implements YggEngineGateway, WebDavGateway {
   }) => frb_api.workspaceReadFile(rootPath: rootPath, relPath: relPath);
 
   @override
+  Future<Uint8List> workspaceReadBinaryFile({
+    required String rootPath,
+    required String relPath,
+  }) => frb_api.workspaceReadBinaryFile(rootPath: rootPath, relPath: relPath);
+
+  @override
+  Future<String> workspaceImportBasemap({
+    required String rootPath,
+    String? sourcePath,
+    Uint8List? bytes,
+    required String targetRelPath,
+  }) => frb_api.workspaceImportBasemap(
+    rootPath: rootPath,
+    sourcePath: sourcePath,
+    bytes: bytes,
+    targetRelPath: targetRelPath,
+  );
+
+  @override
   Future<String> workspaceWriteFile({
     required String rootPath,
     required String relPath,
@@ -1715,6 +1755,23 @@ class FrbYggEngineGateway implements YggEngineGateway, WebDavGateway {
     filesJson: filesJson,
     payloadJson: payloadJson,
   );
+
+  @override
+  Future<String> ideMapBasemapCanvas({
+    required String filesJson,
+    String optionsJson = '{}',
+  }) => frb_api.ideMapBasemapCanvas(
+    filesJson: filesJson,
+    optionsJson: optionsJson,
+  );
+
+  @override
+  Future<String> ideValidateSafeSvg({required String svgText}) =>
+      frb_api.ideValidateSafeSvg(svgText: svgText);
+
+  @override
+  Future<String> ideCalibrateBasemapBounds({required String payloadJson}) =>
+      frb_api.ideCalibrateBasemapBounds(payloadJson: payloadJson);
 
   @override
   Stream<TerminalOutputEvent> terminalSpawn({

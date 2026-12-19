@@ -717,6 +717,26 @@ Future<String> workspaceReadFile({
   relPath: relPath,
 );
 
+Future<Uint8List> workspaceReadBinaryFile({
+  required String rootPath,
+  required String relPath,
+}) => RustLib.instance.api.crateApiWorkspaceReadBinaryFile(
+  rootPath: rootPath,
+  relPath: relPath,
+);
+
+Future<String> workspaceImportBasemap({
+  required String rootPath,
+  String? sourcePath,
+  Uint8List? bytes,
+  required String targetRelPath,
+}) => RustLib.instance.api.crateApiWorkspaceImportBasemap(
+  rootPath: rootPath,
+  sourcePath: sourcePath,
+  bytes: bytes,
+  targetRelPath: targetRelPath,
+);
+
 Future<String> workspaceWriteFile({
   required String rootPath,
   required String relPath,
@@ -860,6 +880,22 @@ Future<String> ideUpdateLocationSpatial({
   filesJson: filesJson,
   payloadJson: payloadJson,
 );
+
+Future<String> ideMapBasemapCanvas({
+  required String filesJson,
+  required String optionsJson,
+}) => RustLib.instance.api.crateApiIdeMapBasemapCanvas(
+  filesJson: filesJson,
+  optionsJson: optionsJson,
+);
+
+Future<String> ideValidateSafeSvg({required String svgText}) =>
+    RustLib.instance.api.crateApiIdeValidateSafeSvg(svgText: svgText);
+
+Future<String> ideCalibrateBasemapBounds({required String payloadJson}) =>
+    RustLib.instance.api.crateApiIdeCalibrateBasemapBounds(
+      payloadJson: payloadJson,
+    );
 
 Stream<TerminalOutputEvent> terminalSpawn({
   required String sessionId,

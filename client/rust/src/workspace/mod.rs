@@ -22,6 +22,9 @@ use crate::storage::{
 static TMP_SEQ: AtomicU64 = AtomicU64::new(1);
 
 const PNG_MAGIC: &[u8; 8] = b"\x89PNG\r\n\x1a\n";
+const JPEG_MAGIC: &[u8; 3] = &[0xFF, 0xD8, 0xFF];
+pub(crate) const MAX_BASEMAP_BINARY_BYTES: u64 = 16 * 1024 * 1024;
+pub(crate) const MAX_BASEMAP_SVG_BYTES: usize = 2 * 1024 * 1024;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct WorkspaceFileNode {
@@ -158,7 +161,7 @@ pub(crate) fn atomic_write_path_with_mode(
     Ok(())
 }
 
-/// 校验相对路径是否位于桌面 IDE 受管范围内（`世界书/**`、`卡面.yaml`、`外观/**`、`yggdrasill.yaml`、`AGENTS.md`、`小说/**`）。
+/// 校验相对路径是否位于桌面 IDE 受管范围内（`世界书/**`、`卡面.yaml`、`外观/**`、`yggdrasill.yaml`、`AGENTS.md`、`小说/**`、`地图/**`）。
 pub(crate) fn ensure_managed_rel_path(
     rel_path: &str,
     allow_author_notes: bool,
@@ -170,10 +173,11 @@ pub(crate) fn ensure_managed_rel_path(
         || norm.starts_with("世界书/")
         || norm.starts_with("外观/")
         || norm.starts_with("小说/")
+        || norm.starts_with("地图/")
         || (allow_author_notes && norm.starts_with("作者资料/"));
     if !is_managed {
         return Err(format!(
-            "路径不在受管项目范围内（仅允许 世界书/、卡面.yaml、外观/、yggdrasill.yaml、AGENTS.md、小说/）：{norm}"
+            "路径不在受管项目范围内（仅允许 世界书/、卡面.yaml、外观/、yggdrasill.yaml、AGENTS.md、小说/、地图/）：{norm}"
         ));
     }
     Ok(norm)
@@ -351,6 +355,8 @@ fn section_for_rel(rel: &str) -> String {
         "外观".to_string()
     } else if rel.starts_with("小说/") {
         "小说".to_string()
+    } else if rel.starts_with("地图/") {
+        "地图".to_string()
     } else if rel == "yggdrasill.yaml" {
         "yggdrasill.yaml".to_string()
     } else if rel == "AGENTS.md" {
@@ -478,7 +484,7 @@ fn scan_managed_workspace(canonical_root: &Path) -> Result<ManagedSnapshot, Stri
     }
 
     // 2. 受管目录
-    for dir_name in ["世界书", "外观", "小说"] {
+    for dir_name in ["世界书", "外观", "小说", "地图"] {
         let p = canonical_root.join(dir_name);
         if let Ok(meta) = fs::symlink_metadata(&p) {
             if !meta.file_type().is_symlink() && meta.is_dir() {
@@ -793,6 +799,204 @@ pub fn workspace_read_file(root_path: &str, rel_path: &str) -> Result<String, St
         "fingerprint": fp,
     }))
     .map_err(|e| format!("序列化文件内容失败：{e}"))
+}
+
+/// 校验底图目标路径：强制位于 `地图/` 下，拒绝绝对路径、反斜杠、空字节、`..`、隐藏点段、Windows 保留设备名及非法后缀。
+pub(crate) fn validate_basemap_target_rel(
+    raw_rel: &str,
+) -> Result<(String, String, String), String> {
+    let trimmed = raw_rel.trim();
+    if trimmed.is_empty()
+        || trimmed.contains('\\')
+        || trimmed.contains('\0')
+        || trimmed.starts_with('/')
+    {
+        return Err(format!("安全拦截：非法底图目标路径 {raw_rel}"));
+    }
+    let norm = validate_rel_path(trimmed)?;
+    let Some(map_file) = norm.strip_prefix("地图/") else {
+        return Err(format!("安全拦截：底图路径必须位于 地图/ 目录下：{norm}"));
+    };
+    if map_file.is_empty() {
+        return Err("安全拦截：底图文件名不能为空".to_string());
+    }
+    for seg in map_file.split('/') {
+        if seg.is_empty()
+            || seg == "."
+            || seg == ".."
+            || seg.starts_with('.')
+            || seg.ends_with(['.', ' '])
+            || seg
+                .chars()
+                .any(|c| c.is_control() || matches!(c, ':' | '*' | '?' | '"' | '<' | '>' | '|'))
+            || is_windows_reserved_device_name(seg)
+        {
+            return Err(format!("安全拦截：底图路径含非法段 {norm}"));
+        }
+    }
+    let ext_lower = Path::new(map_file)
+        .extension()
+        .and_then(|s| s.to_str())
+        .map(|s| s.to_ascii_lowercase())
+        .unwrap_or_default();
+    if !matches!(ext_lower.as_str(), "svg" | "png" | "jpg" | "jpeg" | "webp") {
+        return Err(format!(
+            "不支持的底图格式（仅允许 .svg / .png / .jpg / .jpeg / .webp）：{norm}"
+        ));
+    }
+    let map_file = map_file.to_string();
+    Ok((norm, map_file, ext_lower))
+}
+
+fn validate_bitmap_magic(ext_lower: &str, data: &[u8]) -> Result<(), String> {
+    let ok = match ext_lower {
+        "png" => data.len() >= 8 && &data[..8] == PNG_MAGIC,
+        "jpg" | "jpeg" => data.len() >= 3 && &data[..3] == JPEG_MAGIC,
+        "webp" => data.len() >= 12 && &data[..4] == b"RIFF" && &data[8..12] == b"WEBP",
+        _ => false,
+    };
+    if !ok {
+        return Err(format!("安全拦截：位图文件头与 .{ext_lower} 格式不匹配"));
+    }
+    Ok(())
+}
+
+pub(crate) fn validate_safe_svg_bytes(bytes: &[u8]) -> Result<(), String> {
+    if bytes.is_empty() {
+        return Err("SVG 内容不能为空".to_string());
+    }
+    if bytes.len() > MAX_BASEMAP_SVG_BYTES {
+        return Err(format!(
+            "安全拦截：SVG 体积超过 2 MB 上限（当前 {} 字节）",
+            bytes.len()
+        ));
+    }
+    let text =
+        std::str::from_utf8(bytes).map_err(|e| format!("SVG 文件不是合法 UTF-8 文本：{e}"))?;
+    let raw = engine::ide_validate_safe_svg(text.to_string())?;
+    let parsed: Value =
+        serde_json::from_str(&raw).map_err(|e| format!("解析 SVG 校验结果失败：{e}"))?;
+    if parsed.get("ok").and_then(Value::as_bool) != Some(true) {
+        let errs = parsed
+            .get("errors")
+            .and_then(Value::as_array)
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .collect::<Vec<_>>()
+                    .join("；")
+            })
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "SVG 未通过安全静态子集校验".to_string());
+        return Err(format!("SVG 安全校验未通过：{errs}"));
+    }
+    Ok(())
+}
+
+/// 安全读取受管二进制文件（`<= 16 MB`，拒绝路径穿越、非普通文件与符号链接逃逸）。
+pub fn workspace_read_binary_file(root_path: &str, rel_path: &str) -> Result<Vec<u8>, String> {
+    let canonical_root = resolve_project_root(root_path)?;
+    let (norm, target) = resolve_safe_target(&canonical_root, rel_path)?;
+    let meta =
+        fs::symlink_metadata(&target).map_err(|e| format!("无法读取文件元数据 {norm}：{e}"))?;
+    if meta.file_type().is_symlink() {
+        return Err(format!("安全拦截：禁止跟随符号链接 {norm}"));
+    }
+    if !meta.is_file() {
+        return Err(format!("文件不存在或不是普通文件：{norm}"));
+    }
+    if meta.len() > MAX_BASEMAP_BINARY_BYTES {
+        return Err(format!(
+            "安全拦截：文件体积超过 16 MB 上限（{norm}，{} 字节）",
+            meta.len()
+        ));
+    }
+    let bytes = fs::read(&target).map_err(|e| format!("读取二进制文件失败 {norm}：{e}"))?;
+    if (bytes.len() as u64) > MAX_BASEMAP_BINARY_BYTES {
+        return Err(format!(
+            "安全拦截：文件体积超过 16 MB 上限（{norm}，{} 字节）",
+            bytes.len()
+        ));
+    }
+    Ok(bytes)
+}
+
+/// 安全导入底图至项目 `地图/` 目录（支持本地路径或原始字节二选一；校验 SVG 静态安全子集或位图魔数并原子写盘）。
+pub fn workspace_import_basemap(
+    root_path: &str,
+    source_path: Option<&str>,
+    bytes: Option<&[u8]>,
+    target_rel_path: &str,
+) -> Result<String, String> {
+    let canonical_root = resolve_project_root(root_path)?;
+    let (norm, map_file, ext_lower) = validate_basemap_target_rel(target_rel_path)?;
+
+    let clean_source = source_path.map(str::trim).filter(|s| !s.is_empty());
+    let data: Vec<u8> = match (clean_source, bytes) {
+        (Some(_), Some(_)) => {
+            return Err("source_path 与 bytes 仅可二选一提供".to_string());
+        }
+        (None, None) => {
+            return Err("必须提供 source_path 或 bytes 之一".to_string());
+        }
+        (Some(src), None) => {
+            let src_path = Path::new(src);
+            let meta = fs::symlink_metadata(src_path)
+                .map_err(|e| format!("无法访问源底图文件 {src}：{e}"))?;
+            if meta.file_type().is_symlink() {
+                return Err(format!("安全拦截：拒绝导入符号链接文件 {src}"));
+            }
+            if !meta.is_file() {
+                return Err(format!("安全拦截：源路径不是普通文件 {src}"));
+            }
+            if meta.len() == 0 {
+                return Err("源底图文件为空".to_string());
+            }
+            if meta.len() > MAX_BASEMAP_BINARY_BYTES {
+                return Err(format!(
+                    "安全拦截：底图体积超过 16 MB 上限（{} 字节）",
+                    meta.len()
+                ));
+            }
+            fs::read(src_path).map_err(|e| format!("读取源底图文件失败 {src}：{e}"))?
+        }
+        (None, Some(raw)) => {
+            if raw.is_empty() {
+                return Err("底图字节数据为空".to_string());
+            }
+            if (raw.len() as u64) > MAX_BASEMAP_BINARY_BYTES {
+                return Err(format!(
+                    "安全拦截：底图体积超过 16 MB 上限（{} 字节）",
+                    raw.len()
+                ));
+            }
+            raw.to_vec()
+        }
+    };
+
+    if data.is_empty() || (data.len() as u64) > MAX_BASEMAP_BINARY_BYTES {
+        return Err("安全拦截：底图体积须在 1 字节至 16 MB 之间".to_string());
+    }
+
+    let kind = if ext_lower == "svg" {
+        validate_safe_svg_bytes(&data)?;
+        "svg"
+    } else {
+        validate_bitmap_magic(&ext_lower, &data)?;
+        "bitmap"
+    };
+
+    let (written_norm, _, fp) = atomic_write_bytes(&canonical_root, &norm, &data)?;
+    serde_json::to_string(&json!({
+        "ok": true,
+        "path": written_norm,
+        "mapFile": map_file,
+        "bytes": data.len(),
+        "fingerprint": fp,
+        "kind": kind,
+    }))
+    .map_err(|e| format!("序列化底图导入结果失败：{e}"))
 }
 
 pub fn workspace_write_file(

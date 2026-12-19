@@ -215,6 +215,26 @@ mixin IdeGatewayStubMixin implements YggEngineGateway {
   }) async => '{"ok":true,"path":"","content":"","bytes":0,"fingerprint":""}';
 
   @override
+  Future<Uint8List> workspaceReadBinaryFile({
+    required String rootPath,
+    required String relPath,
+  }) async => Uint8List(0);
+
+  @override
+  Future<String> workspaceImportBasemap({
+    required String rootPath,
+    String? sourcePath,
+    Uint8List? bytes,
+    required String targetRelPath,
+  }) async {
+    final mapFile = targetRelPath.startsWith('地图/')
+        ? targetRelPath.substring(3)
+        : targetRelPath;
+    final kind = mapFile.toLowerCase().endsWith('.svg') ? 'svg' : 'bitmap';
+    return '{"ok":true,"path":"$targetRelPath","mapFile":"$mapFile","bytes":${bytes?.length ?? 0},"fingerprint":"stub","kind":"$kind"}';
+  }
+
+  @override
   Future<String> workspaceWriteFile({
     required String rootPath,
     required String relPath,
@@ -332,6 +352,23 @@ mixin IdeGatewayStubMixin implements YggEngineGateway {
     required String filesJson,
     required String payloadJson,
   }) async => '{"ok":true,"file":"","content":"","formattedCoord":[]}';
+
+  @override
+  Future<String> ideMapBasemapCanvas({
+    required String filesJson,
+    String optionsJson = '{}',
+  }) async =>
+      '{"ok":true,"targetLocationId":null,"targetFile":"地点/地点.txt","spaceId":"__world__","hasSpatialConfig":false,"hasPositionedNodes":false,"existingBasemap":null,"recommendedBasemapFile":"天下.svg","boundsBase":[-100,-100,100,100],"boundsFormatted":[-100,-100,100,100],"viewBox":{"minX":0,"minY":0,"width":1000,"height":1000,"attr":"0 0 1000 1000"},"scale":{"pxPerBaseUnitX":5,"pxPerBaseUnitY":5,"physicalWidthText":"200","physicalHeightText":"200"},"nodes":[],"edges":[],"themeTokens":{}}';
+
+  @override
+  Future<String> ideValidateSafeSvg({required String svgText}) async =>
+      '{"ok":true,"errors":[]}';
+
+  @override
+  Future<String> ideCalibrateBasemapBounds({
+    required String payloadJson,
+  }) async =>
+      '{"ok":true,"mode":"two_points","boundsBase":[-100,-100,100,100],"boundsFormatted":[-100,-100,100,100],"scaleBasePerPx":0.2,"maxErrorBase":0}';
 
   @override
   Stream<TerminalOutputEvent> terminalSpawn({

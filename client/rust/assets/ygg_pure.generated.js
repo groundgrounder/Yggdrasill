@@ -22770,6 +22770,502 @@ ${nextFiles[basicPath]}
     return entries;
   }
 
+  // core/spatial-basemap.mjs
+  var ALLOWED_BASEMAP_EXT_RE = /\.(svg|png|jpe?g|webp)$/iu;
+  var UNSAFE_BASEMAP_PATH_RE = /^(?:\/|[a-z]:)|[\\\0]|\.\./iu;
+  var BASEMAP_CANVAS_MIN_PX = 200;
+  var BASEMAP_CANVAS_MAX_PX = 8e3;
+  var BASEMAP_CALIBRATION_MIN_PX_DIST = 8;
+  var BASEMAP_THEME_TOKENS = Object.freeze({
+    "--ygg-paper": Object.freeze({ light: "#F7F4EE", dark: "#171614", description: "画布纸面底色" }),
+    "--ygg-ink": Object.freeze({ light: "#22201D", dark: "#EDEAE2", description: "主墨色（山脊、边界与主标注）" }),
+    "--ygg-ink-muted": Object.freeze({ light: "#6A655D", dark: "#9C968B", description: "次墨色（等高线、辅线与次标注）" }),
+    "--ygg-water": Object.freeze({ light: "#C8D8E4", dark: "#273847", description: "水系江河湖海色" }),
+    "--ygg-land": Object.freeze({ light: "#EAE3D2", dark: "#24221E", description: "陆地、台地与建筑底色" }),
+    "--ygg-accent": Object.freeze({ light: "#A36A2B", dark: "#CFA05E", description: "关隘、要道与重点强调色" }),
+    "--ygg-border": Object.freeze({ light: "#D8D1C4", dark: "#3A362F", description: "图框边线与细分隔线" })
+  });
+  function cleanZero(value) {
+    return Object.is(value, -0) || Math.abs(value) < 1e-12 ? 0 : value;
+  }
+  function roundMetric(value, digits = 6) {
+    const num = Number(value.toFixed(digits));
+    return cleanZero(num);
+  }
+  function roundDisplay(value) {
+    const num = Number(value.toFixed(4));
+    return cleanZero(num);
+  }
+  function isSafeBasemapRelFile(file) {
+    if (!isText(file)) return false;
+    const trimmed = file.trim();
+    if (UNSAFE_BASEMAP_PATH_RE.test(trimmed)) return false;
+    if (!ALLOWED_BASEMAP_EXT_RE.test(trimmed)) return false;
+    const segments = trimmed.split("/");
+    if (segments.some((seg) => !seg || seg === "." || seg === ".." || seg.startsWith("."))) {
+      return false;
+    }
+    return true;
+  }
+  function parseBasemapMeta(rawBasemap, spatial = null) {
+    if (rawBasemap === null || rawBasemap === void 0) return null;
+    if (!isMap2(rawBasemap)) {
+      return {
+        file: "",
+        rawBounds: null,
+        boundsBase: null,
+        valid: false,
+        error: "底图须为包含 文件 与 范围 的映射"
+      };
+    }
+    const keys = Object.keys(rawBasemap);
+    const rawFile = typeof rawBasemap.文件 === "string" ? rawBasemap.文件.trim() : "";
+    const rawBounds = Array.isArray(rawBasemap.范围) ? [...rawBasemap.范围] : null;
+    if (keys.length !== 2 || !Object.hasOwn(rawBasemap, "文件") || !Object.hasOwn(rawBasemap, "范围")) {
+      return {
+        file: rawFile,
+        rawBounds,
+        boundsBase: null,
+        valid: false,
+        error: "底图仅允许包含 文件 与 范围 两个字段"
+      };
+    }
+    if (!isSafeBasemapRelFile(rawFile)) {
+      return {
+        file: rawFile,
+        rawBounds,
+        boundsBase: null,
+        valid: false,
+        error: "底图文件须为安全的相对路径，后缀限于 .svg / .png / .jpg / .jpeg / .webp"
+      };
+    }
+    if (!rawBounds || rawBounds.length !== 4) {
+      return {
+        file: rawFile,
+        rawBounds,
+        boundsBase: null,
+        valid: false,
+        error: "底图范围须为长度 4 的数组 [西, 南, 东, 北]"
+      };
+    }
+    const parsed = [];
+    for (const item of rawBounds) {
+      const res = parseLengthValue(item, spatial);
+      if (!res.ok || !Number.isFinite(res.value)) {
+        return {
+          file: rawFile,
+          rawBounds,
+          boundsBase: null,
+          valid: false,
+          error: `底图范围含无法解析的长度值：${String(item)}`
+        };
+      }
+      parsed.push(cleanZero(res.value));
+    }
+    const [west, south, east, north] = parsed;
+    if (!(west < east && south < north)) {
+      return {
+        file: rawFile,
+        rawBounds,
+        boundsBase: null,
+        valid: false,
+        error: "底图范围须满足 西 < 东 且 南 < 北"
+      };
+    }
+    return {
+      file: rawFile,
+      rawBounds,
+      boundsBase: [west, south, east, north],
+      valid: true,
+      error: null
+    };
+  }
+  function formatBasemapBounds(boundsBase, spatial = null, preferUnit = null) {
+    if (!Array.isArray(boundsBase) || boundsBase.length !== 4 || !boundsBase.every(Number.isFinite)) {
+      throw new Error("底图范围须为四个有限数值");
+    }
+    if (!spatial) {
+      return boundsBase.map((v) => roundDisplay(v));
+    }
+    const units = pairs2(spatial.单位换算).map(([name, factor2]) => [name, Number(factor2)]).filter(([, factor2]) => Number.isFinite(factor2) && factor2 > 0).sort((a, b) => b[1] - a[1]);
+    const fallback = [spatial.基准单位, 1];
+    let chosen = fallback;
+    if (isText(preferUnit)) {
+      const trimmed = preferUnit.trim();
+      const matched = units.find(([name]) => name === trimmed);
+      if (!matched) {
+        throw new Error(`未声明的长度单位：${trimmed}`);
+      }
+      chosen = matched;
+    } else {
+      const maxMag = Math.max(
+        Math.abs(boundsBase[2] - boundsBase[0]),
+        Math.abs(boundsBase[3] - boundsBase[1]),
+        ...boundsBase.map((v) => Math.abs(v))
+      );
+      chosen = units.find(([, factor2]) => maxMag >= factor2) ?? fallback;
+    }
+    const [unitName, factor] = chosen;
+    return boundsBase.map((v) => `${roundDisplay(v / factor)}${unitName}`);
+  }
+  function defaultLayerSpanBase(spatial) {
+    if (!spatial) return 200;
+    const factors = Object.values(spatial.单位换算 ?? {}).map(Number).filter((v) => Number.isFinite(v) && v > 0);
+    const maxFactor = factors.length ? Math.max(...factors) : 1;
+    return maxFactor * 20;
+  }
+  function parseExplicitBounds(rawBounds, spatial) {
+    if (!Array.isArray(rawBounds) || rawBounds.length !== 4) {
+      throw new Error("bounds 须为长度 4 的数组 [西, 南, 东, 北]");
+    }
+    const values = rawBounds.map((item) => {
+      const res = parseLengthValue(item, spatial);
+      if (!res.ok || !Number.isFinite(res.value)) {
+        throw new Error(`bounds 含非法长度值：${String(item)}`);
+      }
+      return cleanZero(res.value);
+    });
+    const [west, south, east, north] = values;
+    if (!(west < east && south < north)) {
+      throw new Error("bounds 须满足 西 < 东 且 南 < 北");
+    }
+    return values;
+  }
+  function computeLayerBasemapCanvas(graph, options = {}) {
+    if (!graph || !(graph.nodes instanceof Map)) {
+      throw new Error("缺少有效的空间图对象");
+    }
+    const spatial = graph.spatial ?? null;
+    const rawParentId = typeof options.parentId === "string" ? options.parentId.trim() : "";
+    const parentId = rawParentId || null;
+    let targetNode = null;
+    if (parentId !== null) {
+      targetNode = graph.nodes.get(parentId) ?? null;
+      if (!targetNode) {
+        throw new Error(`地点不存在：${parentId}`);
+      }
+    }
+    const rawSpaceId = typeof options.spaceId === "string" ? options.spaceId.trim() : "";
+    const spaceId = rawSpaceId || (targetNode ? targetNode.spaceId : "__world__");
+    if (parentId === null && spaceId !== "__world__" && !graph.spaces?.has(spaceId)) {
+      throw new Error(`空间分区不存在：${spaceId}`);
+    }
+    if (parentId === null && spaceId !== "__world__" && graph.nodes.has(spaceId)) {
+      targetNode = graph.nodes.get(spaceId);
+    }
+    const widthRaw = options.width === void 0 || options.width === null ? 1e3 : Number(options.width);
+    if (!Number.isInteger(widthRaw) || widthRaw < BASEMAP_CANVAS_MIN_PX || widthRaw > BASEMAP_CANVAS_MAX_PX) {
+      throw new Error(`width 须为 ${BASEMAP_CANVAS_MIN_PX} 至 ${BASEMAP_CANVAS_MAX_PX} 的正整数`);
+    }
+    let explicitHeight = null;
+    if (options.height !== void 0 && options.height !== null) {
+      const h = Number(options.height);
+      if (!Number.isInteger(h) || h < BASEMAP_CANVAS_MIN_PX || h > BASEMAP_CANVAS_MAX_PX) {
+        throw new Error(`height 须为 ${BASEMAP_CANVAS_MIN_PX} 至 ${BASEMAP_CANVAS_MAX_PX} 的正整数`);
+      }
+      explicitHeight = h;
+    }
+    const paddingRatio = options.paddingRatio === void 0 || options.paddingRatio === null ? 0.15 : Number(options.paddingRatio);
+    if (!Number.isFinite(paddingRatio) || paddingRatio < 0 || paddingRatio > 1) {
+      throw new Error("paddingRatio 须为 0 至 1 之间的有限数值");
+    }
+    let layerNodes;
+    if (targetNode) {
+      const children = [...graph.nodes.values()].filter(
+        (n) => n.parentId === targetNode.id && n.spaceId === spaceId
+      );
+      layerNodes = children.length > 0 || parentId !== null ? children : [targetNode];
+    } else {
+      layerNodes = [...graph.nodes.values()].filter(
+        (n) => n.parentId === null && n.spaceId === spaceId
+      );
+    }
+    layerNodes.sort((a, b) => codepointCompare(a.id, b.id));
+    const catalogEntries = new Map(
+      list(options.catalog?.entries?.地点).map((entry) => [entry.id, entry])
+    );
+    const targetEntry = targetNode ? catalogEntries.get(targetNode.id) ?? null : null;
+    const targetFile = targetNode ? targetEntry?.文件 ?? `地点/${targetNode.id}.txt` : "地点/地点.txt";
+    const existingBasemap = parseBasemapMeta(
+      targetNode ? targetNode.basemap : graph.rootBasemap,
+      spatial
+    );
+    const positionedCoords = [];
+    for (const node of layerNodes) {
+      if (!node.positioned || !Array.isArray(node.offset) || node.offset.length < 2) continue;
+      const x = targetNode && node.id === targetNode.id ? 0 : node.offset[0];
+      const y = targetNode && node.id === targetNode.id ? 0 : node.offset[1];
+      if (Number.isFinite(x) && Number.isFinite(y)) {
+        positionedCoords.push([x, y]);
+      }
+    }
+    const hasPositionedNodes = positionedCoords.length > 0;
+    let boundsBase;
+    if (options.bounds !== void 0 && options.bounds !== null) {
+      boundsBase = parseExplicitBounds(options.bounds, spatial);
+    } else if (existingBasemap?.valid && existingBasemap.boundsBase) {
+      boundsBase = [...existingBasemap.boundsBase];
+    } else if (hasPositionedNodes) {
+      let minX = Infinity;
+      let maxX = -Infinity;
+      let minY = Infinity;
+      let maxY = -Infinity;
+      for (const [x, y] of positionedCoords) {
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+      const spanX = maxX - minX;
+      const spanY = maxY - minY;
+      const maxSpan = Math.max(spanX, spanY);
+      const defaultSpan = defaultLayerSpanBase(spatial);
+      if (maxSpan <= 1e-9) {
+        const half = defaultSpan / 2;
+        boundsBase = [
+          cleanZero(minX - half),
+          cleanZero(minY - half),
+          cleanZero(maxX + half),
+          cleanZero(maxY + half)
+        ];
+      } else {
+        const padX = spanX > 1e-9 ? spanX * paddingRatio : Math.max(maxSpan * 0.5, defaultSpan * 0.5);
+        const padY = spanY > 1e-9 ? spanY * paddingRatio : Math.max(maxSpan * 0.5, defaultSpan * 0.5);
+        boundsBase = [
+          cleanZero(minX - padX),
+          cleanZero(minY - padY),
+          cleanZero(maxX + padX),
+          cleanZero(maxY + padY)
+        ];
+      }
+    } else {
+      const half = defaultLayerSpanBase(spatial) / 2;
+      boundsBase = [-half, -half, half, half];
+    }
+    const [west, south, east, north] = boundsBase;
+    const physW = east - west;
+    const physH = north - south;
+    const aspect = physH / physW;
+    const viewBoxWidth = widthRaw;
+    const viewBoxHeight = explicitHeight ?? Math.min(
+      BASEMAP_CANVAS_MAX_PX,
+      Math.max(BASEMAP_CANVAS_MIN_PX, Math.round(viewBoxWidth * aspect))
+    );
+    const project = (x, y) => [
+      roundMetric((x - west) / physW * viewBoxWidth, 6),
+      roundMetric((north - y) / physH * viewBoxHeight, 6)
+    ];
+    const svgPosById = /* @__PURE__ */ new Map();
+    const nodes = layerNodes.map((node) => {
+      const entry = catalogEntries.get(node.id);
+      const hasPos = Boolean(node.positioned && Array.isArray(node.offset) && node.offset.length >= 2);
+      const relX = hasPos ? targetNode && node.id === targetNode.id ? 0 : node.offset[0] : null;
+      const relY = hasPos ? targetNode && node.id === targetNode.id ? 0 : node.offset[1] : null;
+      const svgPos = hasPos ? project(relX, relY) : null;
+      if (svgPos) svgPosById.set(node.id, svgPos);
+      const rawCoord = entry?.内容 && Object.hasOwn(entry.内容, "坐标") ? entry.内容.坐标 : null;
+      return {
+        id: node.id,
+        name: node.name,
+        type: typeof entry?.内容?.类型 === "string" ? entry.内容.类型 : "",
+        positioned: hasPos,
+        offset: hasPos ? [...node.offset] : null,
+        rawCoord,
+        zLevel: node.globalCoord?.[2] ?? 0,
+        svgPos
+      };
+    });
+    const layerIdSet = new Set(layerNodes.map((n) => n.id));
+    const edges = [];
+    const handled = /* @__PURE__ */ new Set();
+    for (const fromNode of layerNodes) {
+      const outMap = graph.adjacency?.get(fromNode.id);
+      if (!outMap) continue;
+      const toIds = [...outMap.keys()].filter((id) => layerIdSet.has(id)).sort(codepointCompare);
+      for (const toId of toIds) {
+        const forwardKey = `${fromNode.id}->${toId}`;
+        if (handled.has(forwardKey)) continue;
+        const edge = outMap.get(toId);
+        const rev = graph.adjacency?.get(toId)?.get(fromNode.id) ?? null;
+        const sameAttrs = Boolean(rev) && rev.terrain === edge.terrain && rev.terrainFactor === edge.terrainFactor && rev.method === edge.method;
+        let bidirectional = false;
+        if (sameAttrs) {
+          if (!edge.explicit && rev.explicit) continue;
+          bidirectional = true;
+          handled.add(`${toId}->${fromNode.id}`);
+        }
+        handled.add(forwardKey);
+        const toNode = graph.nodes.get(toId);
+        edges.push({
+          from: edge.from,
+          to: edge.to,
+          fromName: fromNode.name,
+          toName: toNode?.name ?? toId,
+          fromSvgPos: svgPosById.get(edge.from) ?? null,
+          toSvgPos: svgPosById.get(edge.to) ?? null,
+          terrain: edge.terrain ?? null,
+          terrainFactor: edge.terrainFactor ?? 1,
+          method: edge.method ?? null,
+          bidirectional,
+          measured: Boolean(edge.measured),
+          physicalDistanceBase: edge.physicalDistance ?? null,
+          physicalDistanceText: edge.measured ? formatDistance(edge.physicalDistance, spatial) : null,
+          effectiveDistanceBase: edge.effectiveDistance ?? null,
+          effectiveDistanceText: edge.measured ? formatDistance(edge.effectiveDistance, spatial) : null
+        });
+      }
+    }
+    return {
+      targetLocationId: targetNode?.id ?? null,
+      targetFile,
+      spaceId,
+      hasSpatialConfig: Boolean(graph.hasSpatialConfig),
+      hasPositionedNodes,
+      existingBasemap,
+      recommendedBasemapFile: targetNode ? `${targetNode.id}.svg` : "天下.svg",
+      boundsBase,
+      boundsFormatted: formatBasemapBounds(boundsBase, spatial),
+      viewBox: {
+        minX: 0,
+        minY: 0,
+        width: viewBoxWidth,
+        height: viewBoxHeight,
+        attr: `0 0 ${viewBoxWidth} ${viewBoxHeight}`
+      },
+      scale: {
+        pxPerBaseUnitX: roundMetric(viewBoxWidth / physW, 8),
+        pxPerBaseUnitY: roundMetric(viewBoxHeight / physH, 8),
+        physicalWidthText: formatDistance(physW, spatial),
+        physicalHeightText: formatDistance(physH, spatial)
+      },
+      nodes,
+      edges,
+      themeTokens: BASEMAP_THEME_TOKENS
+    };
+  }
+  function calibrateBasemapBounds(params) {
+    if (!isMap2(params)) {
+      return { ok: false, error: "校准参数须为对象" };
+    }
+    const mode = typeof params.mode === "string" ? params.mode.trim() : "";
+    const imageWidth = Number(params.imageWidth);
+    const imageHeight = Number(params.imageHeight);
+    if (!Number.isFinite(imageWidth) || imageWidth <= 0 || !Number.isFinite(imageHeight) || imageHeight <= 0) {
+      return { ok: false, error: "底图宽高须为有限正数" };
+    }
+    if (mode === "two_points") {
+      const a = params.anchorA;
+      const b = params.anchorB;
+      if (!isMap2(a) || !isMap2(b)) {
+        return { ok: false, error: "两点校准须提供 anchorA 与 anchorB" };
+      }
+      const ax = Number(a.px);
+      const ay = Number(a.py);
+      const awx = Number(a.worldX);
+      const awy = Number(a.worldY);
+      const bx = Number(b.px);
+      const by = Number(b.py);
+      const bwx = Number(b.worldX);
+      const bwy = Number(b.worldY);
+      if (![ax, ay, awx, awy, bx, by, bwx, bwy].every(Number.isFinite)) {
+        return { ok: false, error: "锚点像素坐标与物理坐标均须为有限数值" };
+      }
+      const du = bx - ax;
+      const dv = by - ay;
+      const pixelDistance = Math.hypot(du, dv);
+      if (pixelDistance < BASEMAP_CALIBRATION_MIN_PX_DIST) {
+        return {
+          ok: false,
+          error: `两锚点像素间距过近（当前 ${pixelDistance.toFixed(1)} px，须不少于 ${BASEMAP_CALIBRATION_MIN_PX_DIST} px）`
+        };
+      }
+      const dxWorld = bwx - awx;
+      const dyWorld = bwy - awy;
+      const worldDistance = Math.hypot(dxWorld, dyWorld);
+      if (!(worldDistance > 0)) {
+        return { ok: false, error: "两锚点物理坐标重合，无法校准" };
+      }
+      const orientationDot = dxWorld * du - dyWorld * dv;
+      if (!(orientationDot > 0)) {
+        return {
+          ok: false,
+          error: "两锚点东西或南北朝向相反，请核对锚点与物理坐标对应关系"
+        };
+      }
+      const scaleBasePerPx = worldDistance / pixelDistance;
+      const midU = (ax + bx) / 2;
+      const midV = (ay + by) / 2;
+      const midX = (awx + bwx) / 2;
+      const midY = (awy + bwy) / 2;
+      const west = cleanZero(midX - midU * scaleBasePerPx);
+      const east = cleanZero(midX + (imageWidth - midU) * scaleBasePerPx);
+      const north = cleanZero(midY + midV * scaleBasePerPx);
+      const south = cleanZero(midY - (imageHeight - midV) * scaleBasePerPx);
+      const predAX = west + ax * scaleBasePerPx;
+      const predAY = north - ay * scaleBasePerPx;
+      const predBX = west + bx * scaleBasePerPx;
+      const predBY = north - by * scaleBasePerPx;
+      const maxErrorBase = cleanZero(
+        Math.max(Math.hypot(predAX - awx, predAY - awy), Math.hypot(predBX - bwx, predBY - bwy))
+      );
+      return {
+        ok: true,
+        mode: "two_points",
+        boundsBase: [west, south, east, north],
+        scaleBasePerPx,
+        maxErrorBase,
+        pixelDistance,
+        worldDistance
+      };
+    }
+    if (mode === "ruler") {
+      const a = params.pointA;
+      const b = params.pointB;
+      if (!isMap2(a) || !isMap2(b)) {
+        return { ok: false, error: "标尺校准须提供 pointA 与 pointB" };
+      }
+      const ax = Number(a.px);
+      const ay = Number(a.py);
+      const bx = Number(b.px);
+      const by = Number(b.py);
+      const knownDistanceBase = Number(params.knownDistanceBase);
+      const centerWorldX = params.centerWorldX === void 0 || params.centerWorldX === null ? 0 : Number(params.centerWorldX);
+      const centerWorldY = params.centerWorldY === void 0 || params.centerWorldY === null ? 0 : Number(params.centerWorldY);
+      if (![ax, ay, bx, by, knownDistanceBase, centerWorldX, centerWorldY].every(Number.isFinite)) {
+        return { ok: false, error: "标尺端点、已知距离与中心坐标均须为有限数值" };
+      }
+      const pixelDistance = Math.hypot(bx - ax, by - ay);
+      if (pixelDistance < BASEMAP_CALIBRATION_MIN_PX_DIST) {
+        return {
+          ok: false,
+          error: `标尺两像素端点间距过近（当前 ${pixelDistance.toFixed(1)} px，须不少于 ${BASEMAP_CALIBRATION_MIN_PX_DIST} px）`
+        };
+      }
+      if (!(knownDistanceBase > 0)) {
+        return { ok: false, error: "已知物理距离须为正数" };
+      }
+      const scaleBasePerPx = knownDistanceBase / pixelDistance;
+      const halfW = imageWidth * scaleBasePerPx / 2;
+      const halfH = imageHeight * scaleBasePerPx / 2;
+      const boundsBase = [
+        cleanZero(centerWorldX - halfW),
+        cleanZero(centerWorldY - halfH),
+        cleanZero(centerWorldX + halfW),
+        cleanZero(centerWorldY + halfH)
+      ];
+      return {
+        ok: true,
+        mode: "ruler",
+        boundsBase,
+        scaleBasePerPx,
+        maxErrorBase: 0,
+        pixelDistance,
+        worldDistance: knownDistanceBase
+      };
+    }
+    return { ok: false, error: `不支持的校准模式：${mode || "空"}（可选 two_points / ruler）` };
+  }
+
   // adapter/bundle-locator.mjs
   var WORLDBOOK_ROOT2 = "/项目/世界书";
   var DANGEROUS_KEYS = /* @__PURE__ */ new Set(["__proto__", "constructor", "prototype"]);
@@ -24079,12 +24575,31 @@ ${nextFiles[basicPath]}
     }
     return String(val);
   }
+  function attachExistingBinaryBasemaps(mount, existingBinaryPaths) {
+    if (!Array.isArray(existingBinaryPaths)) return;
+    for (const raw of existingBinaryPaths) {
+      if (typeof raw !== "string") continue;
+      let norm;
+      try {
+        norm = normalizeRelativeFileKey(raw);
+      } catch {
+        continue;
+      }
+      if (!norm.startsWith("地图/")) continue;
+      if (/\.svg$/iu.test(norm)) continue;
+      const fullPath = `${PROJECT_ROOT2}/${norm}`;
+      if (!mount.table.has(fullPath)) {
+        mount.table.set(fullPath, new Uint8Array(0));
+      }
+    }
+  }
   async function checkWorldbook(filesJson, optionsJson = "{}") {
     const files = JSON.parse(filesJson);
     const options = parseOptionalJson(optionsJson, {}) ?? {};
     const mount = createVirtualMount(files, {
       includeFixedRoots: options.includeFixedRoots !== false
     });
+    attachExistingBinaryBasemaps(mount, options.existingBinaryPaths);
     const result = await checkWorldbookCore(WORLDBOOK_ROOT3, {
       fs: mount.fs,
       path: mount.path,
@@ -26142,6 +26657,7 @@ ${overviewText}` : ""
     const options = parseOptionalJson(optionsJson, {}) ?? {};
     const cleanFiles = stripNovelFiles(rawFiles);
     const mount = createVirtualMount(cleanFiles, { includeFixedRoots: true });
+    attachExistingBinaryBasemaps(mount, options.existingBinaryPaths);
     const [checkResult, compiledResult] = await Promise.all([
       checkWorldbookCore(WORLDBOOK_ROOT3, {
         fs: mount.fs,
@@ -27886,6 +28402,7 @@ ${yamlText}`;
         origin: node.origin ? [...node.origin] : [0, 0, 0],
         zLevel: node.globalCoord?.[2] ?? 0,
         missingParentCoord: node.missingParentCoord,
+        basemap: parseBasemapMeta(node.basemap, graph.spatial),
         file,
         line,
         directCharacters: directCharsByLoc.get(node.id) ?? [],
@@ -27935,6 +28452,7 @@ ${yamlText}`;
       hasSpatialConfig: Boolean(graph.hasSpatialConfig),
       hasAnySpatialFields: Boolean(graph.hasAnySpatialFields),
       spatial,
+      rootBasemap: parseBasemapMeta(graph.rootBasemap, graph.spatial),
       spaces,
       timelinePoints,
       nodes,
@@ -28271,10 +28789,289 @@ ${formattedText}`;
         resolvedOffset
       });
     }
+    if (action === "setBasemap") {
+      const rawLocationId = typeof payload.locationId === "string" ? payload.locationId.trim() : "";
+      const rawFile = typeof payload.file === "string" ? payload.file.trim() : "";
+      if (!isSafeBasemapRelFile(rawFile)) {
+        return JSON.stringify({
+          ok: false,
+          error: "底图文件须为安全的相对路径，后缀限于 .svg / .png / .jpg / .jpeg / .webp"
+        });
+      }
+      const rawBounds = payload.bounds;
+      if (!Array.isArray(rawBounds) || rawBounds.length !== 4) {
+        return JSON.stringify({
+          ok: false,
+          error: "bounds 须为长度 4 的数组 [西, 南, 东, 北]"
+        });
+      }
+      const graph = buildSpatialGraph(catalog, decl);
+      const spatial = graph.spatial;
+      const boundLabels = ["西", "南", "东", "北"];
+      const parsedBounds = [];
+      for (let i = 0; i < 4; i++) {
+        const resolved = resolveSpatialOffsetComponent(rawBounds[i], spatial, boundLabels[i]);
+        if (!resolved.ok) {
+          return JSON.stringify({ ok: false, error: resolved.error });
+        }
+        parsedBounds.push(resolved.value);
+      }
+      if (!(parsedBounds[0] < parsedBounds[2] && parsedBounds[1] < parsedBounds[3])) {
+        return JSON.stringify({
+          ok: false,
+          error: "底图范围须满足 西 < 东 且 南 < 北"
+        });
+      }
+      const preferUnit = typeof payload.preferUnit === "string" && payload.preferUnit.trim() ? payload.preferUnit.trim() : null;
+      let formattedBounds;
+      try {
+        formattedBounds = formatBasemapBounds(parsedBounds, spatial, preferUnit);
+      } catch (err) {
+        return JSON.stringify({ ok: false, error: err?.message ?? String(err) });
+      }
+      if (spatial) {
+        for (const item of formattedBounds) {
+          const check = parseLengthValue(item, spatial);
+          if (!check.ok || !Number.isFinite(check.value)) {
+            return JSON.stringify({ ok: false, error: `格式化范围无法解析：${item}` });
+          }
+        }
+      }
+      let relPath;
+      let originalText = "";
+      let parsedObj;
+      if (!rawLocationId) {
+        relPath = "世界书/地点/地点.txt";
+        originalText = typeof mount.normalized[relPath] === "string" ? mount.normalized[relPath] : "";
+        if (originalText) {
+          try {
+            parsedObj = parseYaml(originalText);
+          } catch (err) {
+            return JSON.stringify({
+              ok: false,
+              error: `地点总览 YAML 解析失败：${err?.message ?? String(err)}`
+            });
+          }
+          if (!parsedObj || typeof parsedObj !== "object" || Array.isArray(parsedObj)) {
+            return JSON.stringify({ ok: false, error: `地点文件根节点须为 YAML 映射：${relPath}` });
+          }
+        } else {
+          parsedObj = { 概况: "地点总览。" };
+        }
+      } else {
+        const entry = (catalog.entries?.地点 ?? []).find((item) => item.id === rawLocationId);
+        if (!entry) {
+          return JSON.stringify({ ok: false, error: `地点不存在：${rawLocationId}` });
+        }
+        relPath = toProjectRelPath(entry.文件, mount.normalized);
+        originalText = mount.normalized[relPath];
+        if (typeof originalText !== "string") {
+          return JSON.stringify({ ok: false, error: `地点文件不存在：${relPath}` });
+        }
+        try {
+          parsedObj = parseYaml(originalText);
+        } catch (err) {
+          return JSON.stringify({
+            ok: false,
+            error: `地点 YAML 解析失败：${err?.message ?? String(err)}`
+          });
+        }
+        if (!parsedObj || typeof parsedObj !== "object" || Array.isArray(parsedObj)) {
+          return JSON.stringify({ ok: false, error: `地点文件根节点须为 YAML 映射：${relPath}` });
+        }
+      }
+      const updatedObj = {
+        ...parsedObj,
+        底图: {
+          文件: rawFile,
+          范围: formattedBounds
+        }
+      };
+      const wbRel = relPath.startsWith("世界书/") ? relPath.slice("世界书/".length) : relPath;
+      const libraries2 = decl?.libraries ?? {};
+      const kind = recognizeWorldbookFile(wbRel, libraries2);
+      let formattedText = formatAsYaml(updatedObj, { kind, libraries: libraries2 });
+      const leadingComments = originalText ? extractLeadingComments(originalText).trimEnd() : "";
+      if (leadingComments) {
+        formattedText = `${leadingComments}
+${formattedText}`;
+      }
+      return JSON.stringify({
+        ok: true,
+        file: relPath,
+        content: formattedText,
+        basemap: parseBasemapMeta(updatedObj.底图, spatial)
+      });
+    }
+    if (action === "clearBasemap") {
+      const rawLocationId = typeof payload.locationId === "string" ? payload.locationId.trim() : "";
+      let relPath;
+      if (!rawLocationId) {
+        relPath = "世界书/地点/地点.txt";
+      } else {
+        const entry = (catalog.entries?.地点 ?? []).find((item) => item.id === rawLocationId);
+        if (!entry) {
+          return JSON.stringify({ ok: false, error: `地点不存在：${rawLocationId}` });
+        }
+        relPath = toProjectRelPath(entry.文件, mount.normalized);
+      }
+      const originalText = mount.normalized[relPath];
+      if (typeof originalText !== "string") {
+        return JSON.stringify({ ok: false, error: `地点文件不存在：${relPath}` });
+      }
+      let parsedObj;
+      try {
+        parsedObj = parseYaml(originalText);
+      } catch (err) {
+        return JSON.stringify({
+          ok: false,
+          error: `地点 YAML 解析失败：${err?.message ?? String(err)}`
+        });
+      }
+      if (!parsedObj || typeof parsedObj !== "object" || Array.isArray(parsedObj)) {
+        return JSON.stringify({ ok: false, error: `地点文件根节点须为 YAML 映射：${relPath}` });
+      }
+      const updatedObj = { ...parsedObj };
+      delete updatedObj.底图;
+      const wbRel = relPath.startsWith("世界书/") ? relPath.slice("世界书/".length) : relPath;
+      const libraries2 = decl?.libraries ?? {};
+      const kind = recognizeWorldbookFile(wbRel, libraries2);
+      let formattedText = formatAsYaml(updatedObj, { kind, libraries: libraries2 });
+      const leadingComments = extractLeadingComments(originalText).trimEnd();
+      if (leadingComments) {
+        formattedText = `${leadingComments}
+${formattedText}`;
+      }
+      return JSON.stringify({
+        ok: true,
+        file: relPath,
+        content: formattedText,
+        basemap: null
+      });
+    }
     return JSON.stringify({
       ok: false,
       error: `不支持的空间编辑动作：${action || "空"}`
     });
+  }
+  async function ideMapBasemapCanvas(filesJson, optionsJson = "{}") {
+    try {
+      const rawFiles = JSON.parse(filesJson);
+      const options = parseOptionalJson(optionsJson, {}) ?? {};
+      const cleanFiles = stripNovelFiles(rawFiles);
+      const mount = createVirtualMount(cleanFiles, { includeFixedRoots: true });
+      const { catalog, decl } = await compileWorldbook(WORLDBOOK_ROOT3, {
+        fs: mount.fs,
+        path: mount.path
+      });
+      const graph = buildSpatialGraph(catalog, decl);
+      const canvas = computeLayerBasemapCanvas(graph, {
+        catalog,
+        parentId: options.parentId ?? null,
+        spaceId: options.spaceId ?? null,
+        width: options.width,
+        height: options.height,
+        paddingRatio: options.paddingRatio,
+        bounds: options.bounds
+      });
+      return JSON.stringify({ ok: true, ...canvas });
+    } catch (err) {
+      return JSON.stringify({
+        ok: false,
+        error: err?.message ?? String(err)
+      });
+    }
+  }
+  function ideValidateSafeSvg(svgText) {
+    const result = validateSafeSvg(typeof svgText === "string" ? svgText : "");
+    return JSON.stringify({ ok: result.ok, errors: result.errors });
+  }
+  async function ideCalibrateBasemapBounds(payloadJson) {
+    try {
+      const payload = JSON.parse(payloadJson);
+      if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+        return JSON.stringify({ ok: false, error: "校准载荷须为 JSON 对象" });
+      }
+      let spatial = null;
+      if (payload.spatial && typeof payload.spatial === "object") {
+        const sp = payload.spatial;
+        if (sp.基准单位 && sp.单位换算) {
+          spatial = sp;
+        } else if (sp.baseUnit && sp.units) {
+          spatial = {
+            基准单位: String(sp.baseUnit),
+            单位换算: sp.units,
+            时间基准: String(sp.timeBase ?? "日"),
+            行程速率: sp.rates ?? {},
+            默认行程: String(sp.defaultRate ?? ""),
+            地形系数: sp.terrainFactors ?? {}
+          };
+        }
+      } else if (payload.files && typeof payload.files === "object") {
+        const cleanFiles = stripNovelFiles(payload.files);
+        const mount = createVirtualMount(cleanFiles, { includeFixedRoots: true });
+        const { decl } = await compileWorldbook(WORLDBOOK_ROOT3, {
+          fs: mount.fs,
+          path: mount.path
+        });
+        spatial = decl?.spatial ?? null;
+      }
+      const params = { ...payload };
+      if (params.mode === "ruler" && params.knownDistance !== void 0 && params.knownDistanceBase === void 0) {
+        const resolved = resolveSpatialOffsetComponent(params.knownDistance, spatial, "标尺距离");
+        if (!resolved.ok) {
+          return JSON.stringify({ ok: false, error: resolved.error });
+        }
+        params.knownDistanceBase = resolved.value;
+      }
+      if (params.mode === "ruler") {
+        if (typeof params.centerWorldX === "string") {
+          const rx = resolveSpatialOffsetComponent(params.centerWorldX, spatial, "图心 X");
+          if (!rx.ok) return JSON.stringify({ ok: false, error: rx.error });
+          params.centerWorldX = rx.value;
+        }
+        if (typeof params.centerWorldY === "string") {
+          const ry = resolveSpatialOffsetComponent(params.centerWorldY, spatial, "图心 Y");
+          if (!ry.ok) return JSON.stringify({ ok: false, error: ry.error });
+          params.centerWorldY = ry.value;
+        }
+      }
+      if (params.mode === "two_points") {
+        for (const anchorKey of ["anchorA", "anchorB"]) {
+          const anchor = params[anchorKey];
+          if (!anchor || typeof anchor !== "object") continue;
+          const copy = { ...anchor };
+          if (typeof copy.worldX === "string") {
+            const rx = resolveSpatialOffsetComponent(copy.worldX, spatial, "锚点 X");
+            if (!rx.ok) return JSON.stringify({ ok: false, error: rx.error });
+            copy.worldX = rx.value;
+          }
+          if (typeof copy.worldY === "string") {
+            const ry = resolveSpatialOffsetComponent(copy.worldY, spatial, "锚点 Y");
+            if (!ry.ok) return JSON.stringify({ ok: false, error: ry.error });
+            copy.worldY = ry.value;
+          }
+          params[anchorKey] = copy;
+        }
+      }
+      const result = calibrateBasemapBounds(params);
+      if (!result.ok) {
+        return JSON.stringify(result);
+      }
+      const preferUnit = typeof payload.preferUnit === "string" && payload.preferUnit.trim() ? payload.preferUnit.trim() : null;
+      const boundsFormatted = formatBasemapBounds(result.boundsBase, spatial, preferUnit);
+      const maxErrorText = spatial && Number.isFinite(result.maxErrorBase) ? formatDistance(result.maxErrorBase, spatial) : null;
+      return JSON.stringify({
+        ...result,
+        boundsFormatted,
+        maxErrorText
+      });
+    } catch (err) {
+      return JSON.stringify({
+        ok: false,
+        error: err?.message ?? String(err)
+      });
+    }
   }
   async function ideRunWhatIf(filesJson, optionsJson = "{}") {
     const rawFiles = JSON.parse(filesJson);
@@ -28743,7 +29540,10 @@ ${formattedText}`;
     idePreviewContext,
     ideQuerySpatialDistance,
     ideRenderLocationSlice,
-    ideUpdateLocationSpatial
+    ideUpdateLocationSpatial,
+    ideMapBasemapCanvas,
+    ideValidateSafeSvg,
+    ideCalibrateBasemapBounds
   });
   function formatError(error) {
     if (error && typeof error === "object") {

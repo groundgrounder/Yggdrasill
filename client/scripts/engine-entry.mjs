@@ -41,10 +41,12 @@ import {
   buildPlayContext,
   buildReferenceIndex,
   buildSpatialGraph,
+  calibrateBasemapBounds,
   chainStructure,
   checkWorldbookCore,
   commitPlayTurn,
   compileWorldbook,
+  computeLayerBasemapCanvas,
   conditionReferences,
   createCalendar,
   createProtocol,
@@ -54,6 +56,7 @@ import {
   exportPlayToCanon,
   extractChatSession,
   formatAsYaml,
+  formatBasemapBounds,
   formatDistance,
   formatDuration,
   formatWorldbookCore,
@@ -63,8 +66,10 @@ import {
   initCardSession,
   initSandboxSession,
   inspectPlayCast,
+  isSafeBasemapRelFile,
   isValidId,
   migrateWorldbookProfilesCore,
+  parseBasemapMeta,
   parseLengthValue,
   parseYaml,
   previewContextCore,
@@ -81,6 +86,7 @@ import {
   sha256Hex,
   stringifyYaml,
   summarizePlayState,
+  validateSafeSvg,
   validateSpatialDeclaration,
   whatIf,
 } from '../../core/pure.mjs';
@@ -386,12 +392,33 @@ function summarizeValue(val) {
   return String(val);
 }
 
+function attachExistingBinaryBasemaps(mount, existingBinaryPaths) {
+  if (!Array.isArray(existingBinaryPaths)) return;
+  for (const raw of existingBinaryPaths) {
+    if (typeof raw !== 'string') continue;
+    let norm;
+    try {
+      norm = normalizeRelativeFileKey(raw);
+    } catch {
+      continue;
+    }
+    if (!norm.startsWith('地图/')) continue;
+    // SVG 绝不以二进制占位绕过，始终须走完整 UTF-8 安全校验
+    if (/\.svg$/iu.test(norm)) continue;
+    const fullPath = `${PROJECT_ROOT}/${norm}`;
+    if (!mount.table.has(fullPath)) {
+      mount.table.set(fullPath, new Uint8Array(0));
+    }
+  }
+}
+
 async function checkWorldbook(filesJson, optionsJson = '{}') {
   const files = JSON.parse(filesJson);
   const options = parseOptionalJson(optionsJson, {}) ?? {};
   const mount = createVirtualMount(files, {
     includeFixedRoots: options.includeFixedRoots !== false,
   });
+  attachExistingBinaryBasemaps(mount, options.existingBinaryPaths);
   const result = await checkWorldbookCore(WORLDBOOK_ROOT, {
     fs: mount.fs,
     path: mount.path,
@@ -2797,6 +2824,7 @@ async function ideInspectProject(filesJson, optionsJson = '{}') {
   const options = parseOptionalJson(optionsJson, {}) ?? {};
   const cleanFiles = stripNovelFiles(rawFiles);
   const mount = createVirtualMount(cleanFiles, {includeFixedRoots: true});
+  attachExistingBinaryBasemaps(mount, options.existingBinaryPaths);
 
   const [checkResult, compiledResult] = await Promise.all([
     checkWorldbookCore(WORLDBOOK_ROOT, {
@@ -4767,6 +4795,7 @@ function buildWorldMapPayload(
         origin: node.origin ? [...node.origin] : [0, 0, 0],
         zLevel: node.globalCoord?.[2] ?? 0,
         missingParentCoord: node.missingParentCoord,
+        basemap: parseBasemapMeta(node.basemap, graph.spatial),
         file,
         line,
         directCharacters: directCharsByLoc.get(node.id) ?? [],
@@ -4829,6 +4858,7 @@ function buildWorldMapPayload(
     hasSpatialConfig: Boolean(graph.hasSpatialConfig),
     hasAnySpatialFields: Boolean(graph.hasAnySpatialFields),
     spatial,
+    rootBasemap: parseBasemapMeta(graph.rootBasemap, graph.spatial),
     spaces,
     timelinePoints,
     nodes,
@@ -5213,10 +5243,320 @@ async function ideUpdateLocationSpatial(filesJson, payloadJson) {
     });
   }
 
+  if (action === 'setBasemap') {
+    const rawLocationId =
+      typeof payload.locationId === 'string' ? payload.locationId.trim() : '';
+    const rawFile = typeof payload.file === 'string' ? payload.file.trim() : '';
+    if (!isSafeBasemapRelFile(rawFile)) {
+      return JSON.stringify({
+        ok: false,
+        error: '底图文件须为安全的相对路径，后缀限于 .svg / .png / .jpg / .jpeg / .webp',
+      });
+    }
+    const rawBounds = payload.bounds;
+    if (!Array.isArray(rawBounds) || rawBounds.length !== 4) {
+      return JSON.stringify({
+        ok: false,
+        error: 'bounds 须为长度 4 的数组 [西, 南, 东, 北]',
+      });
+    }
+
+    const graph = buildSpatialGraph(catalog, decl);
+    const spatial = graph.spatial;
+    const boundLabels = ['西', '南', '东', '北'];
+    const parsedBounds = [];
+    for (let i = 0; i < 4; i++) {
+      const resolved = resolveSpatialOffsetComponent(rawBounds[i], spatial, boundLabels[i]);
+      if (!resolved.ok) {
+        return JSON.stringify({ok: false, error: resolved.error});
+      }
+      parsedBounds.push(resolved.value);
+    }
+    if (!(parsedBounds[0] < parsedBounds[2] && parsedBounds[1] < parsedBounds[3])) {
+      return JSON.stringify({
+        ok: false,
+        error: '底图范围须满足 西 < 东 且 南 < 北',
+      });
+    }
+
+    const preferUnit =
+      typeof payload.preferUnit === 'string' && payload.preferUnit.trim()
+        ? payload.preferUnit.trim()
+        : null;
+    let formattedBounds;
+    try {
+      formattedBounds = formatBasemapBounds(parsedBounds, spatial, preferUnit);
+    } catch (err) {
+      return JSON.stringify({ok: false, error: err?.message ?? String(err)});
+    }
+    if (spatial) {
+      for (const item of formattedBounds) {
+        const check = parseLengthValue(item, spatial);
+        if (!check.ok || !Number.isFinite(check.value)) {
+          return JSON.stringify({ok: false, error: `格式化范围无法解析：${item}`});
+        }
+      }
+    }
+
+    let relPath;
+    let originalText = '';
+    let parsedObj;
+    if (!rawLocationId) {
+      relPath = '世界书/地点/地点.txt';
+      originalText = typeof mount.normalized[relPath] === 'string' ? mount.normalized[relPath] : '';
+      if (originalText) {
+        try {
+          parsedObj = parseYaml(originalText);
+        } catch (err) {
+          return JSON.stringify({
+            ok: false,
+            error: `地点总览 YAML 解析失败：${err?.message ?? String(err)}`,
+          });
+        }
+        if (!parsedObj || typeof parsedObj !== 'object' || Array.isArray(parsedObj)) {
+          return JSON.stringify({ok: false, error: `地点文件根节点须为 YAML 映射：${relPath}`});
+        }
+      } else {
+        parsedObj = {概况: '地点总览。'};
+      }
+    } else {
+      const entry = (catalog.entries?.地点 ?? []).find(item => item.id === rawLocationId);
+      if (!entry) {
+        return JSON.stringify({ok: false, error: `地点不存在：${rawLocationId}`});
+      }
+      relPath = toProjectRelPath(entry.文件, mount.normalized);
+      originalText = mount.normalized[relPath];
+      if (typeof originalText !== 'string') {
+        return JSON.stringify({ok: false, error: `地点文件不存在：${relPath}`});
+      }
+      try {
+        parsedObj = parseYaml(originalText);
+      } catch (err) {
+        return JSON.stringify({
+          ok: false,
+          error: `地点 YAML 解析失败：${err?.message ?? String(err)}`,
+        });
+      }
+      if (!parsedObj || typeof parsedObj !== 'object' || Array.isArray(parsedObj)) {
+        return JSON.stringify({ok: false, error: `地点文件根节点须为 YAML 映射：${relPath}`});
+      }
+    }
+
+    const updatedObj = {
+      ...parsedObj,
+      底图: {
+        文件: rawFile,
+        范围: formattedBounds,
+      },
+    };
+    const wbRel = relPath.startsWith('世界书/') ? relPath.slice('世界书/'.length) : relPath;
+    const libraries = decl?.libraries ?? {};
+    const kind = recognizeWorldbookFile(wbRel, libraries);
+    let formattedText = formatAsYaml(updatedObj, {kind, libraries});
+    const leadingComments = originalText ? extractLeadingComments(originalText).trimEnd() : '';
+    if (leadingComments) {
+      formattedText = `${leadingComments}\n${formattedText}`;
+    }
+    return JSON.stringify({
+      ok: true,
+      file: relPath,
+      content: formattedText,
+      basemap: parseBasemapMeta(updatedObj.底图, spatial),
+    });
+  }
+
+  if (action === 'clearBasemap') {
+    const rawLocationId =
+      typeof payload.locationId === 'string' ? payload.locationId.trim() : '';
+    let relPath;
+    if (!rawLocationId) {
+      relPath = '世界书/地点/地点.txt';
+    } else {
+      const entry = (catalog.entries?.地点 ?? []).find(item => item.id === rawLocationId);
+      if (!entry) {
+        return JSON.stringify({ok: false, error: `地点不存在：${rawLocationId}`});
+      }
+      relPath = toProjectRelPath(entry.文件, mount.normalized);
+    }
+    const originalText = mount.normalized[relPath];
+    if (typeof originalText !== 'string') {
+      return JSON.stringify({ok: false, error: `地点文件不存在：${relPath}`});
+    }
+    let parsedObj;
+    try {
+      parsedObj = parseYaml(originalText);
+    } catch (err) {
+      return JSON.stringify({
+        ok: false,
+        error: `地点 YAML 解析失败：${err?.message ?? String(err)}`,
+      });
+    }
+    if (!parsedObj || typeof parsedObj !== 'object' || Array.isArray(parsedObj)) {
+      return JSON.stringify({ok: false, error: `地点文件根节点须为 YAML 映射：${relPath}`});
+    }
+    const updatedObj = {...parsedObj};
+    delete updatedObj.底图;
+    const wbRel = relPath.startsWith('世界书/') ? relPath.slice('世界书/'.length) : relPath;
+    const libraries = decl?.libraries ?? {};
+    const kind = recognizeWorldbookFile(wbRel, libraries);
+    let formattedText = formatAsYaml(updatedObj, {kind, libraries});
+    const leadingComments = extractLeadingComments(originalText).trimEnd();
+    if (leadingComments) {
+      formattedText = `${leadingComments}\n${formattedText}`;
+    }
+    return JSON.stringify({
+      ok: true,
+      file: relPath,
+      content: formattedText,
+      basemap: null,
+    });
+  }
+
   return JSON.stringify({
     ok: false,
     error: `不支持的空间编辑动作：${action || '空'}`,
   });
+}
+
+/**
+ * 计算目标层物理范围、等比 viewBox 与子地点/通道像素对照表（单一事实源委托 core/spatial-basemap.mjs）。
+ */
+async function ideMapBasemapCanvas(filesJson, optionsJson = '{}') {
+  try {
+    const rawFiles = JSON.parse(filesJson);
+    const options = parseOptionalJson(optionsJson, {}) ?? {};
+    const cleanFiles = stripNovelFiles(rawFiles);
+    const mount = createVirtualMount(cleanFiles, {includeFixedRoots: true});
+    const {catalog, decl} = await compileWorldbook(WORLDBOOK_ROOT, {
+      fs: mount.fs,
+      path: mount.path,
+    });
+    const graph = buildSpatialGraph(catalog, decl);
+    const canvas = computeLayerBasemapCanvas(graph, {
+      catalog,
+      parentId: options.parentId ?? null,
+      spaceId: options.spaceId ?? null,
+      width: options.width,
+      height: options.height,
+      paddingRatio: options.paddingRatio,
+      bounds: options.bounds,
+    });
+    return JSON.stringify({ok: true, ...canvas});
+  } catch (err) {
+    return JSON.stringify({
+      ok: false,
+      error: err?.message ?? String(err),
+    });
+  }
+}
+
+/**
+ * 静态安全 SVG 子集校验（单一事实源委托 core/spatial.mjs::validateSafeSvg）。
+ */
+function ideValidateSafeSvg(svgText) {
+  const result = validateSafeSvg(typeof svgText === 'string' ? svgText : '');
+  return JSON.stringify({ok: result.ok, errors: result.errors});
+}
+
+/**
+ * 底图两点/标尺校准反算（单一事实源委托 core/spatial-basemap.mjs::calibrateBasemapBounds）。
+ * 支持可选传入 spatial 或 files 以同时解析带单位标尺距离并输出格式化 boundsFormatted。
+ */
+async function ideCalibrateBasemapBounds(payloadJson) {
+  try {
+    const payload = JSON.parse(payloadJson);
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+      return JSON.stringify({ok: false, error: '校准载荷须为 JSON 对象'});
+    }
+
+    let spatial = null;
+    if (payload.spatial && typeof payload.spatial === 'object') {
+      const sp = payload.spatial;
+      if (sp.基准单位 && sp.单位换算) {
+        spatial = sp;
+      } else if (sp.baseUnit && sp.units) {
+        spatial = {
+          基准单位: String(sp.baseUnit),
+          单位换算: sp.units,
+          时间基准: String(sp.timeBase ?? '日'),
+          行程速率: sp.rates ?? {},
+          默认行程: String(sp.defaultRate ?? ''),
+          地形系数: sp.terrainFactors ?? {},
+        };
+      }
+    } else if (payload.files && typeof payload.files === 'object') {
+      const cleanFiles = stripNovelFiles(payload.files);
+      const mount = createVirtualMount(cleanFiles, {includeFixedRoots: true});
+      const {decl} = await compileWorldbook(WORLDBOOK_ROOT, {
+        fs: mount.fs,
+        path: mount.path,
+      });
+      spatial = decl?.spatial ?? null;
+    }
+
+    const params = {...payload};
+    if (params.mode === 'ruler' && params.knownDistance !== undefined && params.knownDistanceBase === undefined) {
+      const resolved = resolveSpatialOffsetComponent(params.knownDistance, spatial, '标尺距离');
+      if (!resolved.ok) {
+        return JSON.stringify({ok: false, error: resolved.error});
+      }
+      params.knownDistanceBase = resolved.value;
+    }
+    if (params.mode === 'ruler') {
+      if (typeof params.centerWorldX === 'string') {
+        const rx = resolveSpatialOffsetComponent(params.centerWorldX, spatial, '图心 X');
+        if (!rx.ok) return JSON.stringify({ok: false, error: rx.error});
+        params.centerWorldX = rx.value;
+      }
+      if (typeof params.centerWorldY === 'string') {
+        const ry = resolveSpatialOffsetComponent(params.centerWorldY, spatial, '图心 Y');
+        if (!ry.ok) return JSON.stringify({ok: false, error: ry.error});
+        params.centerWorldY = ry.value;
+      }
+    }
+    if (params.mode === 'two_points') {
+      for (const anchorKey of ['anchorA', 'anchorB']) {
+        const anchor = params[anchorKey];
+        if (!anchor || typeof anchor !== 'object') continue;
+        const copy = {...anchor};
+        if (typeof copy.worldX === 'string') {
+          const rx = resolveSpatialOffsetComponent(copy.worldX, spatial, '锚点 X');
+          if (!rx.ok) return JSON.stringify({ok: false, error: rx.error});
+          copy.worldX = rx.value;
+        }
+        if (typeof copy.worldY === 'string') {
+          const ry = resolveSpatialOffsetComponent(copy.worldY, spatial, '锚点 Y');
+          if (!ry.ok) return JSON.stringify({ok: false, error: ry.error});
+          copy.worldY = ry.value;
+        }
+        params[anchorKey] = copy;
+      }
+    }
+
+    const result = calibrateBasemapBounds(params);
+    if (!result.ok) {
+      return JSON.stringify(result);
+    }
+    const preferUnit =
+      typeof payload.preferUnit === 'string' && payload.preferUnit.trim()
+        ? payload.preferUnit.trim()
+        : null;
+    const boundsFormatted = formatBasemapBounds(result.boundsBase, spatial, preferUnit);
+    const maxErrorText =
+      spatial && Number.isFinite(result.maxErrorBase)
+        ? formatDistance(result.maxErrorBase, spatial)
+        : null;
+    return JSON.stringify({
+      ...result,
+      boundsFormatted,
+      maxErrorText,
+    });
+  } catch (err) {
+    return JSON.stringify({
+      ok: false,
+      error: err?.message ?? String(err),
+    });
+  }
 }
 
 /**
@@ -5744,6 +6084,9 @@ const METHODS = Object.freeze({
   ideQuerySpatialDistance,
   ideRenderLocationSlice,
   ideUpdateLocationSpatial,
+  ideMapBasemapCanvas,
+  ideValidateSafeSvg,
+  ideCalibrateBasemapBounds,
 });
 
 function formatError(error) {

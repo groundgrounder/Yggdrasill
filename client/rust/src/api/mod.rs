@@ -661,6 +661,24 @@ pub fn workspace_read_file(root_path: String, rel_path: String) -> Result<String
     workspace::workspace_read_file(&root_path, &rel_path)
 }
 
+pub fn workspace_read_binary_file(root_path: String, rel_path: String) -> Result<Vec<u8>, String> {
+    workspace::workspace_read_binary_file(&root_path, &rel_path)
+}
+
+pub fn workspace_import_basemap(
+    root_path: String,
+    source_path: Option<String>,
+    bytes: Option<Vec<u8>>,
+    target_rel_path: String,
+) -> Result<String, String> {
+    workspace::workspace_import_basemap(
+        &root_path,
+        source_path.as_deref(),
+        bytes.as_deref(),
+        &target_rel_path,
+    )
+}
+
 pub fn workspace_write_file(
     root_path: String,
     rel_path: String,
@@ -769,6 +787,18 @@ pub fn ide_update_location_spatial(
     payload_json: String,
 ) -> Result<String, String> {
     engine::ide_update_location_spatial(files_json, payload_json)
+}
+
+pub fn ide_map_basemap_canvas(files_json: String, options_json: String) -> Result<String, String> {
+    engine::ide_map_basemap_canvas(files_json, options_json)
+}
+
+pub fn ide_validate_safe_svg(svg_text: String) -> Result<String, String> {
+    engine::ide_validate_safe_svg(svg_text)
+}
+
+pub fn ide_calibrate_basemap_bounds(payload_json: String) -> Result<String, String> {
+    engine::ide_calibrate_basemap_bounds(payload_json)
 }
 
 pub fn terminal_spawn(

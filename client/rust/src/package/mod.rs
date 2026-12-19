@@ -358,6 +358,7 @@ pub fn import_world_zip_bytes(
         } else if rel.starts_with("世界书/")
             || rel.starts_with("外观/")
             || rel.starts_with("小说/")
+            || rel.starts_with("地图/")
             || rel == "卡面.yaml"
             || rel == "yggdrasill.yaml"
             || rel == "AGENTS.md"

@@ -14,12 +14,14 @@ use super::snapshot::{Project, TurnSnapshot};
 use crate::engine;
 use crate::package::generate_default_cover_png;
 use crate::storage::{engine_files_subset, now_iso_utc, validate_rel_path};
-use crate::workspace::{ensure_managed_rel_path, join_rel_path};
+use crate::workspace::{
+    ensure_managed_rel_path, join_rel_path, validate_basemap_target_rel, validate_safe_svg_bytes,
+};
 
 pub(super) const MAX_TOOL_OUTPUT: usize = 48 * 1024;
 const MAX_PROJECT_TEXT: usize = 24 * 1024 * 1024;
 const MAX_SEARCH_MATCHES: usize = 200;
-const DIRECTORIES: &[&str] = &["世界书", "外观", "小说", "作者资料"];
+const DIRECTORIES: &[&str] = &["世界书", "外观", "小说", "地图", "作者资料"];
 const TOP_LEVEL_FILES: &[&str] = &["卡面.yaml", "yggdrasill.yaml", "AGENTS.md"];
 
 type TextFiles = BTreeMap<String, String>;
@@ -83,6 +85,36 @@ const TOOLS: &[Tool] = &[
         []
     ),
     tool!("ygg_check", "检查当前世界书。", [], []),
+    tool!(
+        "ygg_map_tree",
+        "查询空间分区、地点坐标、通道拓扑与既有底图绑定概况。",
+        [],
+        []
+    ),
+    tool!(
+        "ygg_map_distance",
+        "查询两地直线与通道最短路距离、方位、高差与各速率耗时。",
+        ["from_id", "to_id"],
+        ["rate"]
+    ),
+    tool!(
+        "ygg_map_slice",
+        "渲染指定焦点地点的空间切片与周边角色分布。",
+        ["focus_id"],
+        ["options"]
+    ),
+    tool!(
+        "ygg_map_canvas",
+        "计算目标层物理覆盖范围、等比 viewBox 及各地点/通道的 (svgX, svgY) 像素对照表与可选主题语义变量。",
+        [],
+        ["parent_id", "space_id", "width", "height", "padding_ratio"]
+    ),
+    tool!(
+        "ygg_map_save_svg_basemap",
+        "校验静态安全 SVG 并原子写入 地图/<file> 且更新世界根或指定地点的 底图 绑定（同一快照支持整体撤销）。",
+        ["file", "svg_content", "bounds"],
+        ["location_id"]
+    ),
     tool!("ygg_status", "盘点当前项目的构筑进度。", [], ["options"]),
     tool!("ygg_context", "预览世界书路由上下文。", [], ["options"]),
     tool!("ygg_what_if", "推演事件分支。", [], ["options"]),
@@ -202,6 +234,14 @@ const TOOLS: &[Tool] = &[
 fn parameter_schema(name: &str) -> Value {
     match name {
         "start_line" | "end_line" | "limit" => json!({"type":"integer","minimum":1}),
+        "width" | "height" => json!({"type":"integer","minimum":200,"maximum":8000}),
+        "padding_ratio" => json!({"type":"number","minimum":0,"maximum":1}),
+        "bounds" => json!({
+            "type": "array",
+            "minItems": 4,
+            "maxItems": 4,
+            "description": "[西, 南, 东, 北] 四边物理坐标（支持数字或带单位字符串）"
+        }),
         "regex" | "dry_run" => json!({"type":"boolean"}),
         "options" | "payload" | "proposal" | "fast_check" | "json_schema" => {
             json!({"type":"object"})
@@ -273,7 +313,33 @@ pub(super) fn validate_args(name: &str, args: &Value) -> Result<(), String> {
         }
         let schema = parameter_schema(key);
         let valid = match schema["type"].as_str() {
-            Some("integer") => value.as_u64().is_some_and(|v| v > 0),
+            Some("integer") => value.as_i64().is_some_and(|v| {
+                let min_ok = schema["minimum"].as_i64().is_none_or(|min| v >= min);
+                let max_ok = schema["maximum"].as_i64().is_none_or(|max| v <= max);
+                min_ok && max_ok
+            }),
+            Some("number") => value.as_f64().is_some_and(|v| {
+                v.is_finite()
+                    && schema["minimum"].as_f64().is_none_or(|min| v >= min)
+                    && schema["maximum"].as_f64().is_none_or(|max| v <= max)
+            }),
+            Some("array") => value.as_array().is_some_and(|items| {
+                let min_ok = schema["minItems"]
+                    .as_u64()
+                    .is_none_or(|min| items.len() >= min as usize);
+                let max_ok = schema["maxItems"]
+                    .as_u64()
+                    .is_none_or(|max| items.len() <= max as usize);
+                let elems_ok = if key == "bounds" {
+                    items.iter().all(|item| {
+                        item.as_f64().is_some_and(f64::is_finite)
+                            || item.as_str().is_some_and(|s| !s.trim().is_empty())
+                    })
+                } else {
+                    true
+                };
+                min_ok && max_ok && elems_ok
+            }),
             Some("boolean") => value.is_boolean(),
             Some("object") => value.is_object(),
             _ => value.is_string(),
@@ -463,6 +529,11 @@ impl TurnTools {
             }
             _ => unreachable!(),
         };
+        if let Some(bytes) = next.as_deref() {
+            if path.starts_with("地图/") && path.to_ascii_lowercase().ends_with(".svg") {
+                validate_safe_svg_bytes(bytes)?;
+            }
+        }
         self.apply(project, [(path.clone(), next)].into(), cancel)?;
         Ok(json!({"ok": true, "path": path}))
     }
@@ -483,8 +554,168 @@ impl TurnTools {
             options.insert("dryRun".into(), json!(dry));
         }
         let opts = Value::Object(options.clone()).to_string();
+        if name == "ygg_map_save_svg_basemap" {
+            let raw_file = string_arg(args, "file")?.trim();
+            if raw_file.is_empty()
+                || raw_file.contains('\\')
+                || raw_file.contains('\0')
+                || raw_file.starts_with('/')
+            {
+                return Err(format!("安全拦截：非法底图相对路径 {raw_file}"));
+            }
+            let rel_with_dir = if raw_file.starts_with("地图/") {
+                raw_file.to_string()
+            } else {
+                format!("地图/{raw_file}")
+            };
+            let (svg_rel_path, map_file, ext_lower) = validate_basemap_target_rel(&rel_with_dir)?;
+            if ext_lower != "svg" {
+                return Err("ygg_map_save_svg_basemap 仅允许保存 .svg 文件".into());
+            }
+            let svg_content = string_arg(args, "svg_content")?;
+            validate_safe_svg_bytes(svg_content.as_bytes())?;
+            let location_id = args["location_id"]
+                .as_str()
+                .map(str::trim)
+                .filter(|s| !s.is_empty());
+            let update_payload = json!({
+                "action": "setBasemap",
+                "locationId": location_id,
+                "file": map_file,
+                "bounds": args["bounds"],
+            });
+            let update_raw =
+                engine::ide_update_location_spatial(files_json, update_payload.to_string())?;
+            let update_val = parse_engine(&update_raw)?;
+            if update_val["ok"] != true {
+                let err_msg = update_val["error"]
+                    .as_str()
+                    .unwrap_or("更新地点底图绑定失败");
+                return Err(err_msg.to_string());
+            }
+            let location_file = update_val["file"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .ok_or("引擎未返回目标地点路径")?
+                .to_string();
+            let location_content = update_val["content"]
+                .as_str()
+                .ok_or("引擎未返回更新后的地点内容")?
+                .to_string();
+            let mut changes = BTreeMap::new();
+            changes.insert(svg_rel_path.clone(), Some(svg_content.as_bytes().to_vec()));
+            changes.insert(
+                location_file.clone(),
+                Some(location_content.as_bytes().to_vec()),
+            );
+            self.apply(project, changes, cancel)?;
+            return Ok(json!({
+                "ok": true,
+                "svg_path": svg_rel_path,
+                "map_file": map_file,
+                "location_file": location_file,
+                "bytes": svg_content.len(),
+                "basemap": update_val["basemap"],
+            }));
+        }
+
         let raw = match name {
-            "ygg_check" => engine::check_worldbook(files_json),
+            "ygg_check" => {
+                let existing_binaries = project_binary_basemap_paths(project)?;
+                engine::check_worldbook_with_options(
+                    files_json,
+                    json!({"existingBinaryPaths": existing_binaries}).to_string(),
+                )
+            }
+            "ygg_map_tree" => {
+                let raw_vis = engine::ide_build_world_visuals(files_json, "{}".into())?;
+                let parsed = parse_engine(&raw_vis)?;
+                if parsed["ok"] == false {
+                    return Ok(parsed);
+                }
+                let wm = &parsed["worldMap"];
+                let nodes: Vec<Value> = wm["nodes"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .map(|n| {
+                        json!({
+                            "id": n["id"],
+                            "name": n["name"],
+                            "type": n["type"],
+                            "parentId": n["parentId"],
+                            "spaceId": n["spaceId"],
+                            "independent": n["independent"],
+                            "positioned": n["positioned"],
+                            "offset": n["offset"],
+                            "rawCoord": n["rawCoord"],
+                            "globalCoord": n["globalCoord"],
+                            "zLevel": n["zLevel"],
+                            "basemap": n["basemap"],
+                            "file": n["file"],
+                        })
+                    })
+                    .collect();
+                return Ok(json!({
+                    "ok": true,
+                    "hasSpatialConfig": wm["hasSpatialConfig"],
+                    "hasAnySpatialFields": wm["hasAnySpatialFields"],
+                    "spatial": wm["spatial"],
+                    "rootBasemap": wm["rootBasemap"],
+                    "spaces": wm["spaces"],
+                    "nodes": nodes,
+                    "edges": wm["edges"],
+                }));
+            }
+            "ygg_map_distance" => {
+                let from_id = string_arg(args, "from_id")?.to_owned();
+                let to_id = string_arg(args, "to_id")?.to_owned();
+                let mut dist_opts = Map::new();
+                if let Some(rate) = args["rate"]
+                    .as_str()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                {
+                    dist_opts.insert("rate".into(), json!(rate));
+                }
+                engine::ide_query_spatial_distance(
+                    files_json,
+                    from_id,
+                    to_id,
+                    Value::Object(dist_opts).to_string(),
+                )
+            }
+            "ygg_map_slice" => {
+                let focus_id = string_arg(args, "focus_id")?.to_owned();
+                engine::ide_render_location_slice(files_json, focus_id, opts)
+            }
+            "ygg_map_canvas" => {
+                let mut canvas_opts = Map::new();
+                if let Some(parent_id) = args["parent_id"]
+                    .as_str()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                {
+                    canvas_opts.insert("parentId".into(), json!(parent_id));
+                }
+                if let Some(space_id) = args["space_id"]
+                    .as_str()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                {
+                    canvas_opts.insert("spaceId".into(), json!(space_id));
+                }
+                if let Some(width) = args["width"].as_i64() {
+                    canvas_opts.insert("width".into(), json!(width));
+                }
+                if let Some(height) = args["height"].as_i64() {
+                    canvas_opts.insert("height".into(), json!(height));
+                }
+                if let Some(padding_ratio) = args["padding_ratio"].as_f64() {
+                    canvas_opts.insert("paddingRatio".into(), json!(padding_ratio));
+                }
+                engine::ide_map_basemap_canvas(files_json, Value::Object(canvas_opts).to_string())
+            }
             "ygg_status" => engine::inspect_project_status(files_json, opts),
             "ygg_context" => engine::ide_preview_context(files_json, opts),
             "ygg_what_if" => engine::ide_run_what_if(files_json, opts),
@@ -912,6 +1143,14 @@ fn search(project: &Project, args: &Value, cancel: &CancellationToken) -> Result
     Ok(json!({"ok": true, "matches": matches, "limit_reached": false}))
 }
 
+fn project_binary_basemap_paths(project: &Project) -> Result<Vec<String>, String> {
+    let paths = list_paths(project, Some("地图"))?;
+    Ok(paths
+        .into_iter()
+        .filter(|p| p.starts_with("地图/") && !p.to_ascii_lowercase().ends_with(".svg"))
+        .collect())
+}
+
 fn project_text_files(project: &Project, cancel: &CancellationToken) -> Result<TextFiles, String> {
     let mut files = TextFiles::new();
     let mut bytes = 0;
@@ -919,13 +1158,13 @@ fn project_text_files(project: &Project, cancel: &CancellationToken) -> Result<T
         if cancel.is_cancelled() {
             return Err("轮次已取消".into());
         }
-        // 引擎仅消费世界书、卡面、外观配置与小说文稿；跳过作者资料、作品指令 AGENTS.md 及外观中的大体积非文本资产
+        // 引擎仅消费世界书、卡面、外观配置、地图 SVG 与小说文稿；跳过作者资料、作品指令 AGENTS.md 及非文本位图/字体资产
         if path.starts_with("作者资料/") || path == "AGENTS.md" {
             continue;
         }
         let (_, file) = project.resolve(&path)?;
         let metadata = fs::metadata(&file).map_err(|e| format!("无法检查引擎文件 {path}：{e}"))?;
-        if path.starts_with("外观/")
+        if (path.starts_with("外观/") || path.starts_with("地图/"))
             && Path::new(&path)
                 .extension()
                 .and_then(|e| e.to_str())

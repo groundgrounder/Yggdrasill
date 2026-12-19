@@ -357,6 +357,13 @@ pub fn check_worldbook(files_json: String) -> Result<String, String> {
     invoke("checkWorldbook", vec![files_json])
 }
 
+pub fn check_worldbook_with_options(
+    files_json: String,
+    options_json: String,
+) -> Result<String, String> {
+    invoke("checkWorldbook", vec![files_json, options_json])
+}
+
 pub fn compile_and_route(
     files_json: String,
     state_json: String,
@@ -540,4 +547,16 @@ pub fn ide_update_location_spatial(
     payload_json: String,
 ) -> Result<String, String> {
     invoke("ideUpdateLocationSpatial", vec![files_json, payload_json])
+}
+
+pub fn ide_map_basemap_canvas(files_json: String, options_json: String) -> Result<String, String> {
+    invoke("ideMapBasemapCanvas", vec![files_json, options_json])
+}
+
+pub fn ide_validate_safe_svg(svg_text: String) -> Result<String, String> {
+    invoke("ideValidateSafeSvg", vec![svg_text])
+}
+
+pub fn ide_calibrate_basemap_bounds(payload_json: String) -> Result<String, String> {
+    invoke("ideCalibrateBasemapBounds", vec![payload_json])
 }
