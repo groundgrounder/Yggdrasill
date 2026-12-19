@@ -453,6 +453,15 @@ struct MockReply {
 }
 
 impl MockReply {
+    fn sse(frames: Vec<Value>) -> Self {
+        let mut body = frames
+            .into_iter()
+            .map(|frame| format!("data: {frame}\r\n\r\n"))
+            .collect::<String>();
+        body.push_str("data: [DONE]\r\n\r\n");
+        Self { body }
+    }
+
     fn blocks(calls: &[(&str, Value)]) -> Self {
         let content = calls
             .iter()
@@ -461,24 +470,19 @@ impl MockReply {
                 format!("<ygg_tool_call>{call}</ygg_tool_call>")
             })
             .collect::<String>();
-        let frame = json!({"choices": [{"delta": {"content": content}}]});
-        Self {
-            body: format!("data: {frame}\r\n\r\ndata: [DONE]\r\n\r\n"),
-        }
+        Self::text(&content)
     }
 
     fn text(msg: &str) -> Self {
-        let frame = json!({"choices": [{"delta": {"content": msg}}]});
-        Self {
-            body: format!("data: {frame}\r\n\r\ndata: [DONE]\r\n\r\n"),
-        }
+        Self::sse(vec![json!({"choices": [{"delta": {"content": msg}}]})])
     }
 }
 
-async fn start_mock_llm(replies: Vec<MockReply>) -> (String, JoinHandle<()>) {
+async fn start_mock_llm(replies: Vec<MockReply>) -> (String, JoinHandle<Vec<Value>>) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let endpoint = format!("http://{}/v1", listener.local_addr().unwrap());
     let handle = tokio::spawn(async move {
+        let mut requests = Vec::new();
         for reply in replies {
             let (mut socket, _) = tokio::time::timeout(Duration::from_secs(30), listener.accept())
                 .await
@@ -510,6 +514,8 @@ async fn start_mock_llm(replies: Vec<MockReply>) -> (String, JoinHandle<()>) {
                 }
                 req.extend_from_slice(&buf[..n]);
             }
+            requests
+                .push(serde_json::from_slice(&req[body_start..body_start + content_len]).unwrap());
             let header = format!(
                 "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
                 reply.body.len()
@@ -517,8 +523,177 @@ async fn start_mock_llm(replies: Vec<MockReply>) -> (String, JoinHandle<()>) {
             socket.write_all(header.as_bytes()).await.unwrap();
             socket.write_all(reply.body.as_bytes()).await.unwrap();
         }
+        requests
     });
     (endpoint, handle)
+}
+
+#[tokio::test]
+async fn deepseek_reasoning_replays_across_map_canvas_and_atomic_svg_save() {
+    const ROOT: &str = "世界书/地点/地点.txt";
+    const MAP: &str = "地图/deepseek.svg";
+    let tmp = TempDir::new("deepseek-map");
+    let project = tmp.0.join("project");
+    let app = tmp.0.join("app");
+    fs::create_dir_all(&app).unwrap();
+    let files = spatial_worldbook_files();
+    for (path, content) in &files {
+        tmp.write(&format!("project/{path}"), content);
+    }
+    let original = fs::read(project.join(ROOT)).unwrap();
+    let expected_canvas: Value = serde_json::from_str(
+        &engine::ide_map_basemap_canvas(
+            serde_json::to_string(&files).unwrap(),
+            json!({"width": 1200, "height": 800}).to_string(),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(expected_canvas["ok"], true);
+
+    let canvas_args = json!({"parent_id":"__world__","width":1200,"height":800});
+    let save_args = json!({
+        "file":"deepseek.svg","location_id":"__world__",
+        "svg_content":SAFE_SVG,"bounds":expected_canvas["boundsFormatted"]
+    });
+    let call = |id, name, args: &Value| {
+        json!({
+            "index":0,"id":id,"type":"function",
+            "function":{"name":name,"arguments":args.to_string()}
+        })
+    };
+    let finish = json!({"choices":[{"delta":{},"finish_reason":"tool_calls"}]});
+    let (endpoint, server) = start_mock_llm(vec![
+        MockReply::sse(vec![
+            json!({"choices":[{"delta":{"reasoning_content":"先确认范围，"}}]}),
+            json!({"choices":[{"delta":{
+                "reasoning_content":"再按坐标绘制。", "reasoning":"ignored alias",
+                "tool_calls":[call("canvas", "ygg_map_canvas", &canvas_args)]
+            }}]}),
+            finish.clone(),
+        ]),
+        MockReply::sse(vec![
+            json!({"choices":[{"delta":{
+                "reasoning_content":"", "tool_calls":[call("save", "ygg_map_save_svg_basemap", &save_args)]
+            }}]}),
+            finish,
+        ]),
+        MockReply::text("底图已保存。"),
+    ]).await;
+    let target = AgentProjectTarget::LocalDirectory {
+        root_path: project.to_str().unwrap().into(),
+    };
+    let request = AgentRunRequest {
+        run_id: storage::generate_id("run-deepseek-map"),
+        app_data_dir: app.to_str().unwrap().into(),
+        target: target.clone(),
+        user_prompt: "绘制一张 SVG 底图".into(),
+        history: vec![],
+        project_context_summary: None,
+        primary_model: Some(storage::ModelProfile {
+            base_url: endpoint,
+            model: "deepseek-flash".into(),
+            reasoning_effort: Some("high".into()),
+            api_key: "mock-deepseek-key".into(),
+            ..Default::default()
+        }),
+        bookkeeper_model: None,
+        separate_bookkeeper: None,
+        protocol: Some(AgentToolProtocol::Native),
+        max_steps: None,
+        max_tool_output_bytes: None,
+    };
+    let mut events = Vec::new();
+    run_turn(request, |event| events.push(event)).await;
+    assert!(
+        matches!(events.last(), Some(AgentStreamEvent::Done { steps: 3, summary, .. })
+        if summary == "底图已保存。"),
+        "{events:?}"
+    );
+    let requests = server.await.unwrap();
+    let system = requests[0]["messages"][0]["content"].as_str().unwrap();
+    let (canvas_instruction, save_instruction) =
+        system.split_once("ygg_map_save_svg_basemap").unwrap();
+    for field in [
+        "ygg_map_canvas",
+        "viewBox",
+        "boundsFormatted",
+        "nodes[].svgPos",
+        "themeTokens",
+    ] {
+        assert!(canvas_instruction.contains(field), "{field}");
+    }
+    assert!(save_instruction.contains("自动绑定"));
+    assert_eq!(requests[0]["reasoning_effort"], "high");
+    let definitions: Vec<_> = requests[0]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|tool| &tool["function"])
+        .filter(|tool| tool["name"].as_str().unwrap().starts_with("ygg_map_"))
+        .collect();
+    assert_eq!(definitions.len(), 5);
+    for tool in definitions {
+        let properties = tool["parameters"]["properties"].as_object().unwrap();
+        for (name, property) in properties {
+            assert!(
+                property["description"]
+                    .as_str()
+                    .is_some_and(|s| !s.trim().is_empty()),
+                "{}: {name}",
+                tool["name"]
+            );
+        }
+        if tool["name"] == "ygg_map_save_svg_basemap" {
+            let bounds = &properties["bounds"];
+            assert_eq!(bounds["items"], json!({"type":"string"}));
+            assert_eq!(bounds["minItems"], 4);
+            assert_eq!(bounds["maxItems"], 4);
+            assert!(bounds["description"]
+                .as_str()
+                .unwrap()
+                .contains("boundsFormatted"));
+        }
+    }
+    let messages = &requests[1]["messages"];
+    assert_eq!(
+        messages[2]["reasoning_content"],
+        "先确认范围，再按坐标绘制。"
+    );
+    assert!(messages[2].get("reasoning").is_none());
+    assert_eq!(messages[3]["tool_call_id"], "canvas");
+    let canvas: Value = serde_json::from_str(messages[3]["content"].as_str().unwrap()).unwrap();
+    assert_eq!(canvas["ok"], true);
+    assert_eq!(canvas["boundsFormatted"], save_args["bounds"]);
+    assert_eq!(canvas["viewBox"]["attr"], "0 0 1200 800");
+    assert!(canvas["nodes"].as_array().unwrap().iter().any(|n| {
+        n["svgPos"]
+            .as_array()
+            .is_some_and(|coords| coords.len() == 2)
+    }));
+    assert_eq!(canvas["themeTokens"], expected_canvas["themeTokens"]);
+    assert_eq!(requests[2]["messages"][4]["reasoning_content"], "");
+
+    assert_eq!(fs::read_to_string(project.join(MAP)).unwrap(), SAFE_SVG);
+    assert!(fs::read_to_string(project.join(ROOT))
+        .unwrap()
+        .contains("deepseek.svg"));
+    let summary = events
+        .iter()
+        .find_map(|event| match event {
+            AgentStreamEvent::TurnChangesReady { summary } => Some(summary),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(summary.files.len(), 2);
+    for path in [ROOT, MAP] {
+        assert!(summary.files.iter().any(|file| file.path == path));
+    }
+    let rollback =
+        rollback_turn_snapshot(app.to_str().unwrap(), &target, &summary.snapshot_id).unwrap();
+    assert!(rollback.rolled_back);
+    assert!(!project.join(MAP).exists());
+    assert_eq!(fs::read(project.join(ROOT)).unwrap(), original);
 }
 
 #[tokio::test]
@@ -564,7 +739,10 @@ async fn agent_map_tools_end_to_end_and_atomic_rollback() {
                 json!({"from_id": "北湾", "to_id": "南湾"}),
             ),
             ("ygg_map_slice", json!({"focus_id": "北湾"})),
-            ("ygg_map_canvas", json!({"width": 1200, "height": 800})),
+            (
+                "ygg_map_canvas",
+                json!({"width": 1200, "height": 800, "parent_id": null}),
+            ),
         ]),
         // 第 2 步：恶意 SVG 拦截（save_svg_basemap 与 write_file 均必须拒写不落盘）
         MockReply::blocks(&[
@@ -590,7 +768,8 @@ async fn agent_map_tools_end_to_end_and_atomic_rollback() {
                 "ygg_map_save_svg_basemap",
                 json!({
                     "file": "world-basemap.svg",
-                    "bounds": ["-20里", "-20里", "120里", "60里"],
+                    "bounds": [-6000, -6000, 36000, 18000],
+                    "location_id": null,
                     "svg_content": SAFE_SVG
                 }),
             ),
@@ -603,6 +782,12 @@ async fn agent_map_tools_end_to_end_and_atomic_rollback() {
                 }),
             ),
             ("ygg_check", json!({})),
+            (
+                "ygg_map_save_svg_basemap",
+                json!({
+                    "file":null,"svg_content":SAFE_SVG,"bounds":["-10", "-10", "10", "10"]
+                }),
+            ),
         ]),
         MockReply::text("已完成世界底图绘制并通过校验。"),
     ];
@@ -663,7 +848,7 @@ async fn agent_map_tools_end_to_end_and_atomic_rollback() {
         })
         .collect();
 
-    assert_eq!(tool_results.len(), 9, "工具调用结果：{tool_results:?}");
+    assert_eq!(tool_results.len(), 10, "工具调用结果：{tool_results:?}");
     // 1..4 只读地图工具全部成功
     assert!(
         tool_results[0].0 == "ygg_map_tree" && tool_results[0].1,
@@ -714,6 +899,8 @@ async fn agent_map_tools_end_to_end_and_atomic_rollback() {
         "ygg_check 应为 0 错误：{}",
         tool_results[8].2
     );
+    assert!(!tool_results[9].1);
+    assert_eq!(tool_results[9].2["error"], "参数 file 的类型或范围无效");
 
     // 验证同一 TurnSnapshot 包含双文件且一键原子撤销干净还原
     let summary = events

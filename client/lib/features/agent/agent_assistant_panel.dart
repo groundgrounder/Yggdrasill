@@ -305,9 +305,32 @@ class _AgentAssistantPanelState extends State<AgentAssistantPanel> {
       if (turn.isRunning) continue;
       out.add(LlmMessage(role: 'user', content: turn.userPrompt));
       final reply = turn.assistantText.trim();
-      if (reply.isNotEmpty) {
-        out.add(LlmMessage(role: 'assistant', content: reply));
-      }
+      final tools = <String>{
+        for (final activity in turn.activities)
+          if (activity.kind == AgentActivityKind.tool)
+            Uri.encodeComponent(activity.name),
+      };
+      final files = <String>{
+        for (final file
+            in turn.changeSummary?.files ?? const <AgentFileChange>[])
+          Uri.encodeFull(file.path),
+      };
+      final activitySummary = <String>[
+        if (tools.isNotEmpty) 'Tools executed: ${tools.join(', ')}',
+        if (files.isNotEmpty) 'files modified: ${files.join(', ')}',
+      ];
+      final content = <String>[
+        if (reply.isNotEmpty) reply,
+        if (activitySummary.isNotEmpty) '[${activitySummary.join('; ')}]',
+      ];
+      out.add(
+        LlmMessage(
+          role: 'assistant',
+          content: content.isEmpty
+              ? '[No assistant response.]'
+              : content.join('\n\n'),
+        ),
+      );
     }
     return out;
   }

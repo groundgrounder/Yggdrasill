@@ -134,8 +134,152 @@ fn native(calls: Vec<Value>) -> Value {
     json!({"choices":[{"delta":{"tool_calls":calls}}]})
 }
 
+fn finish(reason: &str) -> Value {
+    json!({"choices":[{"delta":{},"finish_reason":reason}]})
+}
+
+#[tokio::test]
+async fn empty_length_response_reports_truncation() {
+    let fixture = Fixture::new(false);
+    let (endpoint, server) = mock(vec![Reply::sse(vec![finish("length")])]).await;
+    let events = run(fixture.request(endpoint, AgentToolProtocol::Native)).await;
+    assert!(
+        matches!(
+            events.last(),
+            Some(AgentStreamEvent::Error { message })
+                if message.contains("截断") && message.contains("调低思考档位")
+                    && message.contains("最大输出长度")
+        ),
+        "{events:?}"
+    );
+    assert!(!events
+        .iter()
+        .any(|e| matches!(e, AgentStreamEvent::Done { .. })));
+    assert_eq!(server.await.unwrap().len(), 1);
+}
+
 fn native_call(index: u32, id: &str, name: &str, arguments: impl AsRef<str>) -> Value {
     json!({"index":index,"id":id,"function":{"name":name,"arguments":arguments.as_ref()}})
+}
+
+#[tokio::test]
+async fn proxy_thought_signature_and_reasoning_survive_repeated_tool_frames() {
+    let fixture = Fixture::new(false);
+    let signature = json!({"google":{"thought_signature":"opaque+/=signature"}});
+    let mut first_call = native_call(0, "call-1", "list_files", "{");
+    first_call["extra_content"] = signature.clone();
+    let mut next_call = native_call(0, "call-1", "list_files", "}");
+    next_call["extra_content"] = json!({});
+    let mut first = native(vec![first_call]);
+    let mut next = native(vec![next_call]);
+    let (secret_start, secret_end) = SECRET.split_at(10);
+    first["choices"][0]["delta"]["reasoning"] = json!(format!("inspect {secret_start}"));
+    next["choices"][0]["delta"]["reasoning"] = json!(format!("{secret_end} then answer"));
+    first["choices"][0]["delta"]["reasoning_details"] =
+        json!([{"type":"reasoning.text","text":SECRET}]);
+    next["choices"][0]["delta"]["reasoning_details"] =
+        json!([{"type":"reasoning.encrypted","data":"opaque"}]);
+    let (endpoint, server) = mock(vec![
+        Reply::sse(vec![first, next, finish("tool_calls")]),
+        Reply::sse(vec![delta("完成。"), finish("stop")]),
+    ])
+    .await;
+    let events = run(fixture.request(endpoint, AgentToolProtocol::Native)).await;
+    completed(&events);
+    let tools = outputs(&events);
+    assert_eq!(tools.len(), 1);
+    assert_eq!((tools[0].0, tools[0].1), ("list_files", true));
+    assert!(!format!("{events:?}").contains("then answer"));
+
+    let requests = server.await.unwrap();
+    let messages = &requests[1]["messages"];
+    let assistant = &messages[2];
+    assert_eq!(assistant["role"], "assistant");
+    assert_eq!(assistant["reasoning"], "inspect <redacted> then answer");
+    assert!(assistant.get("reasoning_content").is_none());
+    assert_eq!(
+        assistant["reasoning_details"],
+        json!([
+            {"type":"reasoning.text","text":"<redacted>"},
+            {"type":"reasoning.encrypted","data":"opaque"}
+        ])
+    );
+    assert_eq!(assistant["tool_calls"][0]["extra_content"], signature);
+    assert_eq!(assistant["tool_calls"][0]["id"], "call-1");
+    assert_eq!(assistant["tool_calls"][0]["function"]["name"], "list_files");
+    assert_eq!(assistant["tool_calls"][0]["function"]["arguments"], "{}");
+    assert_eq!(messages[3]["tool_call_id"], "call-1");
+    assert!(!requests[1].to_string().contains(SECRET));
+}
+
+#[tokio::test]
+async fn empty_after_tool_results_retries_once_even_after_prior_prose() {
+    for recovers in [true, false] {
+        let fixture = Fixture::new(false);
+        let retry = if recovers {
+            Reply::sse(vec![delta("工具结果已核对。"), finish("stop")])
+        } else {
+            Reply::sse(vec![delta(" ")])
+        };
+        let (endpoint, server) = mock(vec![
+            Reply::sse(vec![
+                delta("先查看文件。"),
+                native(vec![native_call(0, "call-1", "list_files", "{}")]),
+                finish("tool_calls"),
+            ]),
+            Reply::sse(vec![finish("stop")]),
+            retry,
+        ])
+        .await;
+        let events = run(fixture.request(endpoint, AgentToolProtocol::Native)).await;
+        if recovers {
+            assert!(
+                matches!(events.last(), Some(AgentStreamEvent::Done { summary, steps: 3, .. })
+                if summary == "工具结果已核对。"),
+                "{events:?}"
+            );
+        } else {
+            assert!(
+                matches!(events.last(), Some(AgentStreamEvent::Error { message })
+                if message.contains("未返回回复")),
+                "{events:?}"
+            );
+            assert!(!events
+                .iter()
+                .any(|e| matches!(e, AgentStreamEvent::Done { .. })));
+        }
+        assert_eq!(outputs(&events).len(), 1);
+        let requests = server.await.unwrap();
+        assert_eq!(requests.len(), 3);
+        let previous = requests[1]["messages"].as_array().unwrap();
+        let after = requests[2]["messages"].as_array().unwrap();
+        assert_eq!(&after[..previous.len()], previous);
+        assert_eq!(after.len(), previous.len() + 1);
+        assert_eq!(after.last().unwrap()["role"], "user");
+        assert!(after.last().unwrap()["content"]
+            .as_str()
+            .unwrap()
+            .contains("继续"));
+    }
+}
+
+#[tokio::test]
+async fn empty_without_tools_or_with_abnormal_finish_fails_without_retry() {
+    let fixture = Fixture::new(false);
+    for (reason, expected) in [
+        ("stop", "未返回回复"),
+        ("content_filter", "content_filter"),
+        ("malformed_function_call", "malformed_function_call"),
+    ] {
+        let (endpoint, server) = mock(vec![Reply::sse(vec![finish(reason)])]).await;
+        let events = run(fixture.request(endpoint, AgentToolProtocol::Native)).await;
+        assert!(
+            matches!(events.last(), Some(AgentStreamEvent::Error { message })
+            if message.contains(expected)),
+            "{events:?}"
+        );
+        assert_eq!(server.await.unwrap().len(), 1);
+    }
 }
 
 fn block(name: &str, arguments: Value) -> String {
@@ -356,6 +500,22 @@ async fn native_fragmented_calls_continue_with_tool_roles() {
     assert_eq!(requests[1]["messages"][2]["tool_calls"][0]["id"], "call-1");
     assert_eq!(requests[1]["messages"][3]["role"], "tool");
     assert_eq!(requests[1]["messages"][3]["tool_call_id"], "call-1");
+    for assistant in requests.last().unwrap()["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|m| m["role"] == "assistant")
+    {
+        for key in ["reasoning_content", "reasoning", "reasoning_details"] {
+            assert!(
+                assistant.get(key).is_none(),
+                "unexpected field {key}: {assistant}"
+            );
+        }
+        for call in assistant["tool_calls"].as_array().unwrap() {
+            assert!(call.get("extra_content").is_none(), "{call}");
+        }
+    }
 }
 
 #[tokio::test]

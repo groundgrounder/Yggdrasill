@@ -3297,10 +3297,10 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get ideMapTimelineAll => '全时期';
+  String get ideMapTimelineAll => '全部';
 
   @override
-  String get ideMapTimelineFilter => '按时间筛选';
+  String get ideMapTimelineFilter => '按时间';
 
   @override
   String ideMapTimelinePointLabel(String label, int count) {

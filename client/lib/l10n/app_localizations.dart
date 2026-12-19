@@ -6175,13 +6175,13 @@ abstract class AppLocalizations {
   /// No description provided for @ideMapTimelineAll.
   ///
   /// In zh, this message translates to:
-  /// **'全时期'**
+  /// **'全部'**
   String get ideMapTimelineAll;
 
   /// No description provided for @ideMapTimelineFilter.
   ///
   /// In zh, this message translates to:
-  /// **'按时间筛选'**
+  /// **'按时间'**
   String get ideMapTimelineFilter;
 
   /// No description provided for @ideMapTimelinePointLabel.

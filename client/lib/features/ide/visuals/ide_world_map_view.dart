@@ -2564,8 +2564,6 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
               },
             ),
           ),
-          if (wm.timelinePoints.isNotEmpty)
-            _buildTimelineBar(context, l10n, tokens, wm.timelinePoints),
         ],
       ),
     );
@@ -2689,7 +2687,10 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
       child: LayoutBuilder(
         builder: (BuildContext ctx, BoxConstraints barBox) {
           final narrow = barBox.maxWidth < 580;
-          final compactZoom = barBox.maxWidth < (showFloorFilter ? 560 : 500);
+          final hasTimeline = wm.timelinePoints.isNotEmpty;
+          final compactZoom =
+              barBox.maxWidth <
+              (showFloorFilter ? 560 : 500) + (hasTimeline ? 90 : 0);
           final hasActiveBasemap = _currentActiveBasemap != null;
           Widget divider() => Container(
             width: 1,
@@ -2699,55 +2700,56 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
           );
           return Row(
             children: <Widget>[
-              if (wm.spaces.length > 1) ...<Widget>[
-                YggCompactDropdown<String>(
-                  key: const Key('ide-map-space-dropdown'),
-                  leadingIcon: YggIcons.spacePartition,
-                  prefixLabel: narrow ? null : l10n.ideMapSpacePrefix,
-                  maxWidth: narrow ? 92 : 148,
-                  height: 26,
-                  value: _activeSpaceId,
-                  onSelected: _selectSpace,
-                  options: wm.spaces
-                      .map(
-                        (s) => YggDropdownOption<String>(
-                          value: s.id,
-                          label: s.id == YggIdeSchema.spaceWorldId
-                              ? l10n.ideMapWorldRoot
-                              : s.name,
-                          itemKey: Key('ide-map-space-opt-${s.id}'),
-                        ),
-                      )
-                      .toList(),
-                ),
-                divider(),
-              ],
-              if (canBackToParent) ...<Widget>[
-                YggChromeIconButton(
-                  key: const Key('ide-map-back-parent-btn'),
-                  icon: YggIcons.chevronLeft,
-                  tooltip: l10n.ideMapBackToParent,
-                  size: 28,
-                  iconSize: 15,
-                  onPressed: () {
-                    final grandParent = parentNode?.parentId;
-                    if (_activeSpaceId != YggIdeSchema.spaceWorldId &&
-                        grandParent != null &&
-                        wm.nodeById(grandParent)?.spaceId != _activeSpaceId) {
-                      _navigateToParent(_activeSpaceId);
-                    } else {
-                      _navigateToParent(grandParent);
-                    }
-                  },
-                ),
-                const SizedBox(width: 2),
-              ],
               Expanded(
                 child: SingleChildScrollView(
                   key: const Key('ide-map-breadcrumbs'),
                   scrollDirection: Axis.horizontal,
                   child: Row(
                     children: <Widget>[
+                      if (wm.spaces.length > 1) ...<Widget>[
+                        YggCompactDropdown<String>(
+                          key: const Key('ide-map-space-dropdown'),
+                          leadingIcon: YggIcons.spacePartition,
+                          prefixLabel: narrow ? null : l10n.ideMapSpacePrefix,
+                          maxWidth: narrow ? 92 : 148,
+                          height: 26,
+                          value: _activeSpaceId,
+                          onSelected: _selectSpace,
+                          options: wm.spaces
+                              .map(
+                                (s) => YggDropdownOption<String>(
+                                  value: s.id,
+                                  label: s.id == YggIdeSchema.spaceWorldId
+                                      ? l10n.ideMapWorldRoot
+                                      : s.name,
+                                  itemKey: Key('ide-map-space-opt-${s.id}'),
+                                ),
+                              )
+                              .toList(),
+                        ),
+                        divider(),
+                      ],
+                      if (canBackToParent) ...<Widget>[
+                        YggChromeIconButton(
+                          key: const Key('ide-map-back-parent-btn'),
+                          icon: YggIcons.chevronLeft,
+                          tooltip: l10n.ideMapBackToParent,
+                          size: 28,
+                          iconSize: 15,
+                          onPressed: () {
+                            final grandParent = parentNode?.parentId;
+                            if (_activeSpaceId != YggIdeSchema.spaceWorldId &&
+                                grandParent != null &&
+                                wm.nodeById(grandParent)?.spaceId !=
+                                    _activeSpaceId) {
+                              _navigateToParent(_activeSpaceId);
+                            } else {
+                              _navigateToParent(grandParent);
+                            }
+                          },
+                        ),
+                        const SizedBox(width: 2),
+                      ],
                       for (var i = 0; i < breadcrumbs.length; i++) ...<Widget>[
                         if (i > 0)
                           Padding(
@@ -2824,6 +2826,28 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
                           'ide-map-floor-opt-${z.toStringAsFixed(4)}',
                         ),
                       ),
+                  ],
+                ),
+                divider(),
+              ],
+              if (hasTimeline) ...<Widget>[
+                YggSegmentedControl<bool>(
+                  key: const Key('ide-map-timeline-toggle'),
+                  compact: true,
+                  value: _timelineFilterEnabled,
+                  onChanged: (enabled) =>
+                      setState(() => _timelineFilterEnabled = enabled),
+                  options: <YggSegmentedOption<bool>>[
+                    YggSegmentedOption<bool>(
+                      value: false,
+                      label: l10n.ideMapTimelineAll,
+                      itemKey: const Key('ide-map-timeline-all-btn'),
+                    ),
+                    YggSegmentedOption<bool>(
+                      value: true,
+                      label: l10n.ideMapTimelineFilter,
+                      itemKey: const Key('ide-map-timeline-filter-btn'),
+                    ),
                   ],
                 ),
                 divider(),
@@ -3177,6 +3201,27 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
                 displayLabel: scaleLabel,
               ),
             ),
+            if (_timelineFilterEnabled &&
+                widget.worldMap.timelinePoints.isNotEmpty)
+              Positioned(
+                left: vp.maxWidth >= 520 ? 168 : 12,
+                right: 12,
+                bottom: vp.maxWidth >= 520 ? 12 : 52,
+                child: Align(
+                  alignment: vp.maxWidth >= 520
+                      ? Alignment.centerRight
+                      : Alignment.center,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 460),
+                    child: _buildTimelineFloatingBar(
+                      ctx,
+                      l10n,
+                      tokens,
+                      widget.worldMap.timelinePoints,
+                    ),
+                  ),
+                ),
+              ),
           ],
         );
       },
@@ -3946,7 +3991,7 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
     );
   }
 
-  Widget _buildTimelineBar(
+  Widget _buildTimelineFloatingBar(
     BuildContext context,
     AppLocalizations l10n,
     YggThemeTokens tokens,
@@ -3956,38 +4001,22 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
     final activePoint = points[safeIdx];
 
     return Container(
-      key: const Key('ide-map-timeline-bar'),
-      height: 40,
-      padding: const EdgeInsets.symmetric(horizontal: 10),
+      key: const Key('ide-map-timeline-floating-bar'),
+      constraints: const BoxConstraints(minHeight: 36),
+      padding: const EdgeInsets.symmetric(horizontal: 12),
       decoration: BoxDecoration(
-        color: tokens.surfaceElevated,
-        border: Border(top: BorderSide(color: tokens.borderSubtle)),
+        color: tokens.surface.withValues(alpha: 0.90),
+        border: Border.all(color: tokens.borderSubtle),
+        borderRadius: BorderRadius.circular(24),
       ),
       child: Row(
+        mainAxisSize: points.length > 1 ? MainAxisSize.max : MainAxisSize.min,
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: <Widget>[
-          YggSegmentedControl<bool>(
-            compact: true,
-            value: _timelineFilterEnabled,
-            onChanged: (bool enabled) {
-              setState(() => _timelineFilterEnabled = enabled);
-            },
-            options: <YggSegmentedOption<bool>>[
-              YggSegmentedOption<bool>(
-                value: false,
-                label: l10n.ideMapTimelineAll,
-                itemKey: const Key('ide-map-timeline-all-btn'),
-              ),
-              YggSegmentedOption<bool>(
-                value: true,
-                label: l10n.ideMapTimelineFilter,
-                itemKey: const Key('ide-map-timeline-filter-btn'),
-              ),
-            ],
-          ),
-          const SizedBox(width: 8),
-          if (_timelineFilterEnabled) ...<Widget>[
-            if (points.length > 1)
-              Expanded(
+          if (points.length > 1) ...<Widget>[
+            Expanded(
+              child: SizedBox(
+                height: 34,
                 child: SliderTheme(
                   data: SliderTheme.of(context).copyWith(
                     trackHeight: 2.5,
@@ -4003,49 +4032,32 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
                   ),
                   child: Slider(
                     key: const Key('ide-map-timeline-slider'),
-                    min: 0,
                     max: (points.length - 1).toDouble(),
                     divisions: points.length - 1,
                     value: safeIdx.toDouble(),
-                    onChanged: (double v) {
-                      setState(() => _timelineIndex = v.round());
-                    },
+                    onChanged: (value) =>
+                        setState(() => _timelineIndex = value.round()),
                   ),
-                ),
-              )
-            else
-              const Spacer(),
-            const SizedBox(width: 6),
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 180),
-              child: Text(
-                l10n.ideMapTimelinePointLabel(
-                  activePoint.label,
-                  activePoint.eventCount,
-                ),
-                key: const Key('ide-map-timeline-label'),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                  color: tokens.inkPrimary,
-                  fontWeight: FontWeight.w500,
                 ),
               ),
             ),
-          ] else if (widget.activeNovelTime != null &&
-              widget.activeNovelTime!.trim().isNotEmpty) ...<Widget>[
-            const Spacer(),
-            Icon(YggIcons.clock, size: 12.5, color: tokens.inkTertiary),
-            const SizedBox(width: 4),
-            Text(
-              widget.activeNovelTime!.trim(),
+            const SizedBox(width: 6),
+          ],
+          Flexible(
+            child: Text(
+              l10n.ideMapTimelinePointLabel(
+                activePoint.label,
+                activePoint.eventCount,
+              ),
+              key: const Key('ide-map-timeline-label'),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: Theme.of(
-                context,
-              ).textTheme.labelSmall?.copyWith(color: tokens.inkSecondary),
+              style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                color: tokens.inkPrimary,
+                fontWeight: FontWeight.w500,
+              ),
             ),
-          ],
+          ),
         ],
       ),
     );

@@ -1940,8 +1940,8 @@
       }
     }
   },
-  "ideMapTimelineAll": "全时期",
-  "ideMapTimelineFilter": "按时间筛选",
+  "ideMapTimelineAll": "全部",
+  "ideMapTimelineFilter": "按时间",
   "ideMapTimelinePointLabel": "{label} · {count} 事件",
   "@ideMapTimelinePointLabel": {
     "placeholders": {

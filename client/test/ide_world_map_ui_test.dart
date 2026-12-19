@@ -1466,6 +1466,169 @@ IdeWorkspaceSnapshot _makeSnapshot(Map<String, String> files) {
 }
 
 void main() {
+  testWidgets('YG-MAP-03A v3：顶栏时间切换与 2× 悬浮滑块实证', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1360, 860);
+    addTearDown(tester.view.reset);
+    await _loadCaptureFonts(tester);
+
+    final files = <String, String>{'地图/wugang-terrain.svg': _wugangTerrainSvg};
+    final mapJson = _buildPositionedWorldMapJson(
+      rootBasemap: <String, dynamic>{
+        'file': 'wugang-terrain.svg',
+        'rawBounds': const <String>['-2里', '-2里', '8里', '4里'],
+        'boundsBase': const <double>[-600, -600, 2400, 1200],
+        'valid': true,
+      },
+    );
+    final map = IdeWorldMapModel.fromJson(mapJson);
+    final gateway = _WorldMapTestGateway(files: files);
+    final toggle = find.byKey(const Key('ide-map-timeline-toggle'));
+    final all = find.byKey(const Key('ide-map-timeline-all-btn'));
+    final filter = find.byKey(const Key('ide-map-timeline-filter-btn'));
+    final floating = find.byKey(const Key('ide-map-timeline-floating-bar'));
+    final slider = find.byKey(const Key('ide-map-timeline-slider'));
+    final label = find.byKey(const Key('ide-map-timeline-label'));
+    final scale = find.byType(WorldMapScaleBarWidget);
+    final canvas = find.byKey(const Key('ide-map-interactive-viewer'));
+
+    Future<void> pumpMap(
+      ThemeMode theme,
+      IdeWorldMapModel worldMap, {
+      String? parentId,
+    }) async {
+      await tester.pumpWidget(
+        _wrapMapApp(
+          themeMode: theme,
+          child: Scaffold(
+            body: IdeWorldMapView(
+              key: ValueKey(parentId),
+              worldMap: worldMap,
+              initialParentId: parentId,
+              initialShowDetails: false,
+              gateway: gateway,
+              filesProvider: () => files,
+              onOpenSource: (_, _) {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    }
+
+    await pumpMap(ThemeMode.light, map);
+    final toolbar = find.byKey(const Key('ide-map-toolbar'));
+    for (final size in const <Size>[
+      Size(1360, 860),
+      Size(960, 800),
+      Size(580, 720),
+      Size(420, 720),
+    ]) {
+      tester.view.physicalSize = size;
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull, reason: '$size');
+      expect(find.descendant(of: toolbar, matching: toggle), findsOneWidget);
+      expect(
+        find.descendant(of: all.hitTestable(), matching: find.text('全部')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: filter.hitTestable(), matching: find.text('按时间')),
+        findsOneWidget,
+      );
+      expect(
+        tester.getRect(filter).right,
+        lessThan(
+          tester.getRect(find.byKey(const Key('ide-map-zoom-fit'))).left,
+        ),
+      );
+      expect(find.byKey(const Key('ide-map-timeline-bar')), findsNothing);
+      expect(floating, findsNothing);
+      expect(tester.getRect(canvas).bottom, size.height);
+      if (size.width == 1360) {
+        await _captureScreenshot(tester, '01-map-toolbar-all-mode-2x.png');
+      }
+    }
+
+    tester.view.physicalSize = const Size(1360, 860);
+    await pumpMap(ThemeMode.dark, map);
+
+    int countFor(String id) {
+      final badge = find.descendant(
+        of: find.byKey(Key('ide-map-node-badge-$id')),
+        matching: find.byType(Text),
+      );
+      return int.parse(tester.widget<Text>(badge).data!);
+    }
+
+    final allCount = countFor('上城');
+    await tester.tap(filter);
+    await tester.pumpAndSettle();
+    expect(tester.widget<Text>(label).data, contains('雾纪001年03月12日'));
+    final initialCount = countFor('上城');
+    final sliderRect = tester.getRect(slider);
+    await tester.dragFrom(
+      Offset(sliderRect.right - 14, sliderRect.center.dy),
+      Offset(28 - sliderRect.width, 0),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.widget<Text>(label).data, contains('雾纪001年03月01日'));
+    expect(countFor('上城'), lessThan(initialCount));
+
+    final wideBar = tester.getRect(floating);
+    expect(wideBar.width, lessThanOrEqualTo(460));
+    expect(wideBar.right, 1360 - 12);
+    expect(wideBar.bottom, 860 - 12);
+    expect(wideBar.overlaps(tester.getRect(scale)), isFalse);
+    await _captureScreenshot(tester, '02-map-timeline-floating-dark-2x.png');
+
+    tester.view.physicalSize = const Size(460, 720);
+    await pumpMap(ThemeMode.light, map);
+    await tester.tap(find.byKey(const Key('ide-map-zoom-fit')));
+    await tester.pumpAndSettle();
+    final narrowBar = tester.getRect(floating);
+    expect(narrowBar.left, 12);
+    expect(narrowBar.right, 460 - 12);
+    expect(narrowBar.bottom, 720 - 52);
+    expect(narrowBar.overlaps(tester.getRect(scale)), isFalse);
+    await _captureScreenshot(tester, '03-map-timeline-floating-narrow-2x.png');
+
+    await tester.tap(all);
+    await tester.pumpAndSettle();
+    expect(floating, findsNothing);
+    expect(countFor('上城'), allCount);
+
+    final points = mapJson['timelinePoints'] as List<Map<String, dynamic>>;
+    await pumpMap(
+      ThemeMode.light,
+      IdeWorldMapModel.fromJson({
+        ...mapJson,
+        'timelinePoints': points.take(1).toList(),
+      }),
+    );
+    await tester.tap(filter);
+    await tester.pumpAndSettle();
+    expect(floating, findsOneWidget);
+    expect(label, findsOneWidget);
+    expect(slider, findsNothing);
+    await pumpMap(
+      ThemeMode.light,
+      IdeWorldMapModel.fromJson({...mapJson, 'timelinePoints': <dynamic>[]}),
+    );
+    expect(toggle, findsNothing);
+    expect(floating, findsNothing);
+
+    tester.view.physicalSize = const Size(420, 720);
+    await pumpMap(ThemeMode.light, map, parentId: '商会馆');
+    expect(
+      find.byKey(const Key('ide-map-floor-dropdown')).hitTestable(),
+      findsOneWidget,
+    );
+    expect(find.byKey(const Key('ide-map-back-parent-btn')), findsOneWidget);
+    expect(filter.hitTestable(), findsOneWidget);
+  });
+
   test('无坐标旧世界书确定性自动排布、动态 1/2/5 比例尺与深层人物事件向上聚合纯逻辑实证', () {
     final legacyMap = _buildVisualsModel(
       includeSpatialConfig: false,

@@ -799,6 +799,8 @@ pub(crate) struct FunctionCall {
     #[serde(rename = "type")]
     kind: &'static str,
     pub function: FunctionArguments,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub extra_content: Option<Value>,
 }
 
 #[derive(Default, Serialize)]
@@ -811,6 +813,12 @@ pub(crate) struct FunctionArguments {
 pub(crate) struct StreamingChatResponse {
     pub content: String,
     pub calls: BTreeMap<u32, FunctionCall>,
+    pub reasoning_content: String,
+    pub has_reasoning_content_field: bool,
+    pub reasoning: String,
+    pub has_reasoning_field: bool,
+    pub reasoning_details: Vec<Value>,
+    pub finish_reason: Option<String>,
 }
 
 pub(crate) enum ChatStreamError {
@@ -862,10 +870,25 @@ impl StreamingChatResponse {
         {
             return Err(ChatStreamError::Failed("模型返回了 SSE 错误".into()));
         }
-        let delta = &data["choices"][0]["delta"];
+        let choice = &data["choices"][0];
+        if let Some(reason) = choice["finish_reason"].as_str() {
+            self.finish_reason = Some(reason.to_owned());
+        }
+        let delta = &choice["delta"];
         if let Some(text) = delta["content"].as_str() {
             self.content.push_str(text);
             on_delta(text);
+        }
+        if let Some(text) = delta["reasoning_content"].as_str() {
+            self.has_reasoning_content_field = true;
+            self.reasoning_content.push_str(text);
+        }
+        if let Some(text) = delta["reasoning"].as_str() {
+            self.has_reasoning_field = true;
+            self.reasoning.push_str(text);
+        }
+        if let Some(details) = delta["reasoning_details"].as_array() {
+            self.reasoning_details.extend(details.iter().cloned());
         }
         for (pos, call) in delta["tool_calls"]
             .as_array()
@@ -890,15 +913,31 @@ impl StreamingChatResponse {
             };
             let pending = self.calls.entry(index).or_default();
             pending.kind = "function";
-            pending.id.push_str(call["id"].as_str().unwrap_or_default());
-            pending
-                .function
-                .name
-                .push_str(call["function"]["name"].as_str().unwrap_or_default());
+            if let Some(id) = call["id"].as_str().filter(|id| *id != pending.id) {
+                pending.id.push_str(id);
+            }
+            let function = &call["function"];
+            if let Some(name) = function["name"]
+                .as_str()
+                .filter(|name| *name != pending.function.name)
+            {
+                pending.function.name.push_str(name);
+            }
             pending
                 .function
                 .arguments
-                .push_str(call["function"]["arguments"].as_str().unwrap_or_default());
+                .push_str(function["arguments"].as_str().unwrap_or_default());
+            let extra = &call["extra_content"];
+            let has_extra = match extra {
+                Value::Null => false,
+                Value::Object(fields) => !fields.is_empty(),
+                Value::Array(items) => !items.is_empty(),
+                Value::String(text) => !text.is_empty(),
+                _ => true,
+            };
+            if has_extra {
+                pending.extra_content = Some(extra.clone());
+            }
         }
         Ok(false)
     }

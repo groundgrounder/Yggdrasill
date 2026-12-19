@@ -234,14 +234,37 @@ const TOOLS: &[Tool] = &[
 fn parameter_schema(name: &str) -> Value {
     match name {
         "start_line" | "end_line" | "limit" => json!({"type":"integer","minimum":1}),
-        "width" | "height" => json!({"type":"integer","minimum":200,"maximum":8000}),
-        "padding_ratio" => json!({"type":"number","minimum":0,"maximum":1}),
+        "width" | "height" => json!({
+            "type":"integer","minimum":200,"maximum":8000,
+            "description": if name == "width" { "画布宽度（像素）" } else { "画布高度（像素）" }
+        }),
+        "padding_ratio" => json!({
+            "type":"number","minimum":0,"maximum":1,"description":"画布边缘留白占坐标跨度的比例"
+        }),
         "bounds" => json!({
             "type": "array",
+            "items": {"type": "string"},
             "minItems": 4,
             "maxItems": 4,
-            "description": "[西, 南, 东, 北] 四边物理坐标（支持数字或带单位字符串）"
+            "description": "按西、南、东、北排列的四边物理坐标。可直接使用 ygg_map_canvas 返回的 boundsFormatted。"
         }),
+        "file" => json!({"type":"string","description":"地图目录内的相对文件名，须以 .svg 结尾"}),
+        "svg_content" => {
+            json!({"type":"string","description":"完整的静态 SVG 文本，使用目标画布返回的 viewBox"})
+        }
+        "location_id" => {
+            json!({"type":"string","description":"绑定底图的地点 ID，省略或传 __world__ 表示世界根层"})
+        }
+        "parent_id" => {
+            json!({"type":"string","description":"要绘制子画布的父地点 ID，省略或传 __world__ 表示世界根层"})
+        }
+        "space_id" => {
+            json!({"type":"string","description":"目标空间 ID，省略时按父地点推断空间或使用世界空间"})
+        }
+        "from_id" => json!({"type":"string","description":"测距起点的地点 ID"}),
+        "to_id" => json!({"type":"string","description":"测距终点的地点 ID"}),
+        "rate" => json!({"type":"string","description":"用于换算耗时的行程速率名称，如步行"}),
+        "focus_id" => json!({"type":"string","description":"作为空间切片焦点的地点 ID"}),
         "regex" | "dry_run" => json!({"type":"boolean"}),
         "options" | "payload" | "proposal" | "fast_check" | "json_schema" => {
             json!({"type":"object"})
@@ -255,7 +278,13 @@ fn parameter_schema(name: &str) -> Value {
 pub(super) fn native_definitions() -> Vec<Value> {
     TOOLS.iter().map(|tool| {
         let properties: Map<_, _> = tool.required.iter().chain(tool.optional)
-            .map(|name| (name.to_string(), parameter_schema(name))).collect();
+            .map(|name| {
+                let mut schema = parameter_schema(name);
+                if tool.name == "ygg_map_slice" && *name == "options" {
+                    schema["description"] = json!("空间切片的渲染选项，可省略以使用默认设置");
+                }
+                (name.to_string(), schema)
+            }).collect();
         json!({"type":"function","function":{
             "name":tool.name, "description":tool.description,
             "parameters":{"type":"object","required":tool.required,"properties":properties,"additionalProperties":false}
@@ -296,20 +325,24 @@ fn usize_arg(args: &Value, name: &str, default: usize) -> usize {
         .unwrap_or(default)
 }
 
-pub(super) fn validate_args(name: &str, args: &Value) -> Result<(), String> {
+pub(super) fn validate_args(name: &str, args: &mut Value) -> Result<(), String> {
     let tool = TOOLS
         .iter()
         .find(|tool| tool.name == name)
         .ok_or("未知的工具名称")?;
-    let fields = args.as_object().ok_or("工具参数必须是 JSON 对象")?;
+    let fields = args.as_object_mut().ok_or("工具参数必须是 JSON 对象")?;
     for key in tool.required {
         if !fields.contains_key(*key) {
             return Err(format!("缺少参数 {key}"));
         }
     }
-    for (key, value) in fields {
-        if !tool.required.contains(&key.as_str()) && !tool.optional.contains(&key.as_str()) {
+    for (key, value) in fields.iter() {
+        let optional = tool.optional.contains(&key.as_str());
+        if !optional && !tool.required.contains(&key.as_str()) {
             return Err(format!("工具不接受参数 {key}"));
+        }
+        if optional && value.is_null() {
+            continue;
         }
         let schema = parameter_schema(key);
         let valid = match schema["type"].as_str() {
@@ -348,7 +381,15 @@ pub(super) fn validate_args(name: &str, args: &Value) -> Result<(), String> {
             return Err(format!("参数 {key} 的类型或范围无效"));
         }
     }
+    fields.retain(|_, value| !value.is_null());
     Ok(())
+}
+
+fn map_layer_id<'a>(args: &'a Value, name: &str) -> Option<&'a str> {
+    args[name]
+        .as_str()
+        .map(str::trim)
+        .filter(|id| !matches!(*id, "" | "__world__"))
 }
 
 pub(super) fn truncate(text: &str, max_bytes: usize) -> &str {
@@ -574,10 +615,7 @@ impl TurnTools {
             }
             let svg_content = string_arg(args, "svg_content")?;
             validate_safe_svg_bytes(svg_content.as_bytes())?;
-            let location_id = args["location_id"]
-                .as_str()
-                .map(str::trim)
-                .filter(|s| !s.is_empty());
+            let location_id = map_layer_id(args, "location_id");
             let update_payload = json!({
                 "action": "setBasemap",
                 "locationId": location_id,
@@ -691,11 +729,7 @@ impl TurnTools {
             }
             "ygg_map_canvas" => {
                 let mut canvas_opts = Map::new();
-                if let Some(parent_id) = args["parent_id"]
-                    .as_str()
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty())
-                {
+                if let Some(parent_id) = map_layer_id(args, "parent_id") {
                     canvas_opts.insert("parentId".into(), json!(parent_id));
                 }
                 if let Some(space_id) = args["space_id"]

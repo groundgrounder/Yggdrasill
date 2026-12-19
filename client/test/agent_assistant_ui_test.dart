@@ -29,6 +29,7 @@ class _AgentTestGateway with IdeGatewayStubMixin implements YggEngineGateway {
   ];
   bool holdStreamOpen = false;
   StreamController<AgentStreamEvent>? activeController;
+  List<List<AgentStreamEvent>>? scriptedTurns;
 
   @override
   Future<List<String>> llmListModels({
@@ -147,6 +148,11 @@ class _AgentTestGateway with IdeGatewayStubMixin implements YggEngineGateway {
   @override
   Stream<AgentStreamEvent> agentRunTurn(AgentRunRequest request) {
     receivedRequests.add(request);
+    if (scriptedTurns case final turns?) {
+      return Stream<AgentStreamEvent>.fromIterable(
+        turns[receivedRequests.length - 1],
+      );
+    }
     final controller = StreamController<AgentStreamEvent>();
     activeController = controller;
     if (holdStreamOpen) {
@@ -355,6 +361,97 @@ IdeWorkspaceSnapshot _sampleSnapshot() {
 
 void main() {
   group('Built-in AI Assistant UI (Desktop & Mobile)', () {
+    testWidgets('地图工具轮次保留历史摘要和消息交替', (tester) async {
+      const done = AgentStreamEvent.done(
+        summary: '',
+        steps: 2,
+        stepLimitReached: false,
+      );
+      const canvas = AgentStreamEvent.toolCallFinished(
+        callId: 'canvas',
+        name: 'ygg_map_canvas',
+        ok: true,
+        outputJson: '{}',
+      );
+      const tree = AgentStreamEvent.toolCallFinished(
+        callId: 'tree',
+        name: 'ygg_map_tree',
+        ok: true,
+        outputJson: '{}',
+      );
+      final gw = _AgentTestGateway()
+        ..scriptedTurns = const [
+          [canvas, tree, done],
+          [
+            AgentStreamEvent.assistantDelta(delta: '已保存。'),
+            AgentStreamEvent.turnChangesReady(
+              summary: AgentTurnChangeSummary(
+                snapshotId: 'map-turn',
+                createdAt: '2026-12-20T07:00:00Z',
+                userPromptPreview: '继续',
+                files: [
+                  AgentFileChange(
+                    path: '地图/雾港.svg',
+                    kind: AgentFileChangeKind.created,
+                    linesAdded: 5,
+                    linesRemoved: 0,
+                  ),
+                ],
+                rolledBack: false,
+              ),
+            ),
+            done,
+          ],
+          [AgentStreamEvent.error(message: '模型未返回回复。')],
+          [done],
+        ];
+      await tester.pumpWidget(
+        _wrapApp(
+          Scaffold(
+            body: AgentAssistantPanel(
+              gateway: gw,
+              appDataDir: '/tmp/app',
+              target: const AgentProjectTarget.managedWorld(
+                appDataDir: '/tmp/app',
+                worldId: 'w-map',
+              ),
+              settings: _configuredSettings(),
+              onOpenSettings: () {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final input = find.byKey(const Key('agent-prompt-input'));
+      for (final prompt in ['绘制一张 SVG 底图', '继续', '核对底图', '继续']) {
+        await tester.enterText(input, prompt);
+        await tester.tap(find.byKey(const Key('agent-send-button')));
+        await tester.pumpAndSettle();
+      }
+
+      final history = gw.receivedRequests.last.history;
+      expect(history.map((m) => m.role), [
+        'user',
+        'assistant',
+        'user',
+        'assistant',
+        'user',
+        'assistant',
+      ]);
+      expect(
+        history[1].content,
+        '[Tools executed: ygg_map_canvas, ygg_map_tree]',
+      );
+      expect(history[2].content, '继续');
+      expect(
+        history[3].content,
+        '已保存。\n\n[files modified: ${Uri.encodeFull('地图/雾港.svg')}]',
+      );
+      expect(history[5].content, '[No assistant response.]');
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('桌面顶栏按钮与 ⌘I 快捷键可收折右侧 AI 助手栏，流式对话 + 工具进度 + 改动卡片 + 撤销闭环', (
       WidgetTester tester,
     ) async {
