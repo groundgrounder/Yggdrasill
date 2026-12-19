@@ -6423,6 +6423,366 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'同点'**
   String get ideMapBearingSame;
+
+  /// No description provided for @ideExplorerSectionMaps.
+  ///
+  /// In zh, this message translates to:
+  /// **'地图'**
+  String get ideExplorerSectionMaps;
+
+  /// No description provided for @ideExplorerBitmapMapNotice.
+  ///
+  /// In zh, this message translates to:
+  /// **'请在地图视图查看或校准此底图'**
+  String get ideExplorerBitmapMapNotice;
+
+  /// No description provided for @agentToolNameMapTree.
+  ///
+  /// In zh, this message translates to:
+  /// **'查看地图结构'**
+  String get agentToolNameMapTree;
+
+  /// No description provided for @agentToolNameMapDistance.
+  ///
+  /// In zh, this message translates to:
+  /// **'计算地点距离'**
+  String get agentToolNameMapDistance;
+
+  /// No description provided for @agentToolNameMapSlice.
+  ///
+  /// In zh, this message translates to:
+  /// **'获取周边切片'**
+  String get agentToolNameMapSlice;
+
+  /// No description provided for @agentToolNameMapCanvas.
+  ///
+  /// In zh, this message translates to:
+  /// **'获取画布坐标'**
+  String get agentToolNameMapCanvas;
+
+  /// No description provided for @agentToolNameMapSaveBasemap.
+  ///
+  /// In zh, this message translates to:
+  /// **'保存 SVG 底图'**
+  String get agentToolNameMapSaveBasemap;
+
+  /// No description provided for @ideMapBasemapTooltip.
+  ///
+  /// In zh, this message translates to:
+  /// **'底图管理'**
+  String get ideMapBasemapTooltip;
+
+  /// No description provided for @ideMapBasemapImport.
+  ///
+  /// In zh, this message translates to:
+  /// **'导入底图'**
+  String get ideMapBasemapImport;
+
+  /// No description provided for @ideMapBasemapChooseExisting.
+  ///
+  /// In zh, this message translates to:
+  /// **'选用已有底图'**
+  String get ideMapBasemapChooseExisting;
+
+  /// No description provided for @ideMapBasemapCalibrate.
+  ///
+  /// In zh, this message translates to:
+  /// **'校准底图'**
+  String get ideMapBasemapCalibrate;
+
+  /// No description provided for @ideMapBasemapShow.
+  ///
+  /// In zh, this message translates to:
+  /// **'显示底图'**
+  String get ideMapBasemapShow;
+
+  /// No description provided for @ideMapBasemapHide.
+  ///
+  /// In zh, this message translates to:
+  /// **'隐藏底图'**
+  String get ideMapBasemapHide;
+
+  /// No description provided for @ideMapBasemapOpacityLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'底图透明度'**
+  String get ideMapBasemapOpacityLabel;
+
+  /// No description provided for @ideMapBasemapRemove.
+  ///
+  /// In zh, this message translates to:
+  /// **'移除底图'**
+  String get ideMapBasemapRemove;
+
+  /// No description provided for @ideMapBasemapDrawWithAgent.
+  ///
+  /// In zh, this message translates to:
+  /// **'用助手绘制底图'**
+  String get ideMapBasemapDrawWithAgent;
+
+  /// No description provided for @ideMapBasemapExistingEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前地图目录暂无可用底图'**
+  String get ideMapBasemapExistingEmpty;
+
+  /// No description provided for @ideMapBasemapImportTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'选择底图文件'**
+  String get ideMapBasemapImportTitle;
+
+  /// No description provided for @ideMapBasemapImportedToast.
+  ///
+  /// In zh, this message translates to:
+  /// **'已导入底图「{file}」'**
+  String ideMapBasemapImportedToast(String file);
+
+  /// No description provided for @ideMapBasemapSavedToast.
+  ///
+  /// In zh, this message translates to:
+  /// **'已保存底图「{file}」'**
+  String ideMapBasemapSavedToast(String file);
+
+  /// No description provided for @ideMapBasemapRemovedToast.
+  ///
+  /// In zh, this message translates to:
+  /// **'已解除当前层底图绑定'**
+  String get ideMapBasemapRemovedToast;
+
+  /// No description provided for @ideMapBasemapErrorMissing.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前层底图文件缺失「{file}」，请重新导入或移除绑定。'**
+  String ideMapBasemapErrorMissing(String file);
+
+  /// No description provided for @ideMapBasemapErrorInvalid.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前层底图「{file}」无法加载：{reason}'**
+  String ideMapBasemapErrorInvalid(String file, String reason);
+
+  /// No description provided for @ideMapBasemapSvgUnsafeReason.
+  ///
+  /// In zh, this message translates to:
+  /// **'不符合静态 SVG 规范'**
+  String get ideMapBasemapSvgUnsafeReason;
+
+  /// No description provided for @ideMapBasemapDecodeFailedReason.
+  ///
+  /// In zh, this message translates to:
+  /// **'图片解码失败'**
+  String get ideMapBasemapDecodeFailedReason;
+
+  /// No description provided for @ideMapBasemapDismissNotice.
+  ///
+  /// In zh, this message translates to:
+  /// **'关闭提示'**
+  String get ideMapBasemapDismissNotice;
+
+  /// No description provided for @ideMapBasemapAgentPromptWorld.
+  ///
+  /// In zh, this message translates to:
+  /// **'请为当前作品的世界根层绘制一张静态 SVG 地形底图。请先调用 ygg_map_canvas 获取物理范围、viewBox 与地点像素坐标，再调用 ygg_map_save_svg_basemap 保存并绑定底图。'**
+  String get ideMapBasemapAgentPromptWorld;
+
+  /// No description provided for @ideMapBasemapAgentPromptLayer.
+  ///
+  /// In zh, this message translates to:
+  /// **'请为「{layer}」层绘制一张静态 SVG 底图。请先调用 ygg_map_canvas 查询父地点「{layerId}」的物理范围、viewBox 与子地点像素坐标，再调用 ygg_map_save_svg_basemap 保存并绑定底图。'**
+  String ideMapBasemapAgentPromptLayer(String layer, String layerId);
+
+  /// No description provided for @ideMapBasemapAgentPrefilledToast.
+  ///
+  /// In zh, this message translates to:
+  /// **'已在 AI 助手填入绘图请求，可补充画风后发送'**
+  String get ideMapBasemapAgentPrefilledToast;
+
+  /// No description provided for @ideMapCalibTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'底图校准'**
+  String get ideMapCalibTitle;
+
+  /// No description provided for @ideMapCalibModeTwoPoints.
+  ///
+  /// In zh, this message translates to:
+  /// **'两点校准'**
+  String get ideMapCalibModeTwoPoints;
+
+  /// No description provided for @ideMapCalibModeRuler.
+  ///
+  /// In zh, this message translates to:
+  /// **'标尺校准'**
+  String get ideMapCalibModeRuler;
+
+  /// No description provided for @ideMapCalibModeManual.
+  ///
+  /// In zh, this message translates to:
+  /// **'手动范围'**
+  String get ideMapCalibModeManual;
+
+  /// No description provided for @ideMapCalibAnchorOne.
+  ///
+  /// In zh, this message translates to:
+  /// **'锚点 1'**
+  String get ideMapCalibAnchorOne;
+
+  /// No description provided for @ideMapCalibAnchorTwo.
+  ///
+  /// In zh, this message translates to:
+  /// **'锚点 2'**
+  String get ideMapCalibAnchorTwo;
+
+  /// No description provided for @ideMapCalibPointOne.
+  ///
+  /// In zh, this message translates to:
+  /// **'起点'**
+  String get ideMapCalibPointOne;
+
+  /// No description provided for @ideMapCalibPointTwo.
+  ///
+  /// In zh, this message translates to:
+  /// **'终点'**
+  String get ideMapCalibPointTwo;
+
+  /// No description provided for @ideMapCalibSelectLocation.
+  ///
+  /// In zh, this message translates to:
+  /// **'绑定地点'**
+  String get ideMapCalibSelectLocation;
+
+  /// No description provided for @ideMapCalibCustomCoord.
+  ///
+  /// In zh, this message translates to:
+  /// **'手填坐标'**
+  String get ideMapCalibCustomCoord;
+
+  /// No description provided for @ideMapCalibTapImageHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'在预览底图上依次点击标定两个参考点。'**
+  String get ideMapCalibTapImageHint;
+
+  /// No description provided for @ideMapCalibRulerHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'在预览底图上点选两点，再填写已知物理距离。'**
+  String get ideMapCalibRulerHint;
+
+  /// No description provided for @ideMapCalibManualHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'填写当前层底图四边物理坐标，须满足西小于东、南小于北。'**
+  String get ideMapCalibManualHint;
+
+  /// No description provided for @ideMapCalibRulerDistanceLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'已知距离'**
+  String get ideMapCalibRulerDistanceLabel;
+
+  /// No description provided for @ideMapCalibRulerDistanceHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'例如：100 里'**
+  String get ideMapCalibRulerDistanceHint;
+
+  /// No description provided for @ideMapCalibCenterXLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'图心 X'**
+  String get ideMapCalibCenterXLabel;
+
+  /// No description provided for @ideMapCalibCenterYLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'图心 Y'**
+  String get ideMapCalibCenterYLabel;
+
+  /// No description provided for @ideMapCalibWestLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'西边界'**
+  String get ideMapCalibWestLabel;
+
+  /// No description provided for @ideMapCalibSouthLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'南边界'**
+  String get ideMapCalibSouthLabel;
+
+  /// No description provided for @ideMapCalibEastLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'东边界'**
+  String get ideMapCalibEastLabel;
+
+  /// No description provided for @ideMapCalibNorthLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'北边界'**
+  String get ideMapCalibNorthLabel;
+
+  /// No description provided for @ideMapCalibPreviewBounds.
+  ///
+  /// In zh, this message translates to:
+  /// **'反算范围：{bounds}'**
+  String ideMapCalibPreviewBounds(String bounds);
+
+  /// No description provided for @ideMapCalibFitError.
+  ///
+  /// In zh, this message translates to:
+  /// **'拟合误差：{error}'**
+  String ideMapCalibFitError(String error);
+
+  /// No description provided for @ideMapCalibPixelPos.
+  ///
+  /// In zh, this message translates to:
+  /// **'像素：{x}, {y}'**
+  String ideMapCalibPixelPos(String x, String y);
+
+  /// No description provided for @ideMapCalibPickPointPrompt.
+  ///
+  /// In zh, this message translates to:
+  /// **'点击底图选取'**
+  String get ideMapCalibPickPointPrompt;
+
+  /// No description provided for @ideMapCalibSaveAction.
+  ///
+  /// In zh, this message translates to:
+  /// **'保存底图'**
+  String get ideMapCalibSaveAction;
+
+  /// No description provided for @ideMapCalibInvalidBounds.
+  ///
+  /// In zh, this message translates to:
+  /// **'请填写有效范围，并保证西小于东、南小于北。'**
+  String get ideMapCalibInvalidBounds;
+
+  /// No description provided for @ideMapCalibNeedTwoPoints.
+  ///
+  /// In zh, this message translates to:
+  /// **'请先在底图上标定两个参考点并填写对应坐标。'**
+  String get ideMapCalibNeedTwoPoints;
+
+  /// No description provided for @ideMapCalibNeedRuler.
+  ///
+  /// In zh, this message translates to:
+  /// **'请先在底图上标定标尺两端并填写正数距离。'**
+  String get ideMapCalibNeedRuler;
+
+  /// No description provided for @ideMapCalibExistingTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'选用已有底图'**
+  String get ideMapCalibExistingTitle;
+
+  /// No description provided for @ideMapCalibFileLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'底图文件：{file}'**
+  String ideMapCalibFileLabel(String file);
 }
 
 class _AppLocalizationsDelegate

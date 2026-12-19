@@ -1256,6 +1256,88 @@ class IdeWorldMapCharacter {
   }
 }
 
+class IdeWorldMapBasemapModel {
+  const IdeWorldMapBasemapModel({
+    required this.file,
+    required this.rawBounds,
+    required this.boundsBase,
+    required this.valid,
+    this.error,
+  });
+
+  factory IdeWorldMapBasemapModel.fromJson(Map<String, dynamic> map) {
+    List<double>? parseBounds(dynamic raw) {
+      if (raw is! List || raw.length != 4) return null;
+      final out = <double>[];
+      for (final item in raw) {
+        if (item is! num || !item.isFinite) return null;
+        out.add(item.toDouble());
+      }
+      return out;
+    }
+
+    final rawBoundsList = map['rawBounds'] is List
+        ? List<Object?>.from(map['rawBounds'] as List<dynamic>)
+        : null;
+    final parsedBase = parseBounds(map['boundsBase']);
+    return IdeWorldMapBasemapModel(
+      file: (map['file'] ?? '').toString(),
+      rawBounds: rawBoundsList,
+      boundsBase: parsedBase,
+      valid: map['valid'] == true && parsedBase != null,
+      error: map['error']?.toString(),
+    );
+  }
+
+  final String file;
+  final List<Object?>? rawBounds;
+  final List<double>? boundsBase;
+  final bool valid;
+  final String? error;
+
+  bool get isSvg => file.toLowerCase().endsWith('.svg');
+
+  bool get isBitmap {
+    final lower = file.toLowerCase();
+    return lower.endsWith('.png') ||
+        lower.endsWith('.jpg') ||
+        lower.endsWith('.jpeg') ||
+        lower.endsWith('.webp');
+  }
+
+  double? get west =>
+      boundsBase != null && boundsBase!.length == 4 ? boundsBase![0] : null;
+  double? get south =>
+      boundsBase != null && boundsBase!.length == 4 ? boundsBase![1] : null;
+  double? get east =>
+      boundsBase != null && boundsBase!.length == 4 ? boundsBase![2] : null;
+  double? get north =>
+      boundsBase != null && boundsBase!.length == 4 ? boundsBase![3] : null;
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    if (other is! IdeWorldMapBasemapModel) return false;
+    if (file != other.file || valid != other.valid || error != other.error) {
+      return false;
+    }
+    if (boundsBase == null && other.boundsBase == null) return true;
+    if (boundsBase == null ||
+        other.boundsBase == null ||
+        boundsBase!.length != other.boundsBase!.length) {
+      return false;
+    }
+    for (var i = 0; i < boundsBase!.length; i++) {
+      if ((boundsBase![i] - other.boundsBase![i]).abs() > 1e-9) return false;
+    }
+    return true;
+  }
+
+  @override
+  int get hashCode =>
+      Object.hash(file, valid, error, boundsBase?.join(','));
+}
+
 class IdeWorldMapNode {
   const IdeWorldMapNode({
     required this.id,
@@ -1274,6 +1356,7 @@ class IdeWorldMapNode {
     required this.origin,
     required this.zLevel,
     required this.missingParentCoord,
+    this.basemap,
     required this.file,
     required this.line,
     required this.directCharacters,
@@ -1321,6 +1404,11 @@ class IdeWorldMapNode {
       origin: parseVec3(map['origin']) ?? const <double>[0.0, 0.0, 0.0],
       zLevel: (map['zLevel'] as num?)?.toDouble() ?? (globalCoord?[2] ?? 0.0),
       missingParentCoord: map['missingParentCoord'] == true,
+      basemap: map['basemap'] is Map
+          ? IdeWorldMapBasemapModel.fromJson(
+              Map<String, dynamic>.from(map['basemap'] as Map),
+            )
+          : null,
       file: (map['file'] ?? '').toString(),
       line: (map['line'] as num?)?.toInt() ?? 1,
       directCharacters: directChars,
@@ -1350,6 +1438,7 @@ class IdeWorldMapNode {
   final List<double> origin;
   final double zLevel;
   final bool missingParentCoord;
+  final IdeWorldMapBasemapModel? basemap;
   final String file;
   final int line;
   final List<String> directCharacters;
@@ -1411,6 +1500,7 @@ class IdeWorldMapModel {
     required this.hasSpatialConfig,
     required this.hasAnySpatialFields,
     required this.spatial,
+    this.rootBasemap,
     required this.spaces,
     required this.timelinePoints,
     required this.nodes,
@@ -1422,6 +1512,7 @@ class IdeWorldMapModel {
     : hasSpatialConfig = false,
       hasAnySpatialFields = false,
       spatial = null,
+      rootBasemap = null,
       spaces = const <IdeWorldMapSpace>[],
       timelinePoints = const <IdeWorldMapTimelinePoint>[],
       nodes = const <IdeWorldMapNode>[],
@@ -1435,6 +1526,11 @@ class IdeWorldMapModel {
       spatial: map['spatial'] is Map
           ? IdeSpatialConfigModel.fromJson(
               Map<String, dynamic>.from(map['spatial'] as Map),
+            )
+          : null,
+      rootBasemap: map['rootBasemap'] is Map
+          ? IdeWorldMapBasemapModel.fromJson(
+              Map<String, dynamic>.from(map['rootBasemap'] as Map),
             )
           : null,
       spaces: (map['spaces'] as List<dynamic>? ?? const <dynamic>[])
@@ -1470,6 +1566,7 @@ class IdeWorldMapModel {
   final bool hasSpatialConfig;
   final bool hasAnySpatialFields;
   final IdeSpatialConfigModel? spatial;
+  final IdeWorldMapBasemapModel? rootBasemap;
   final List<IdeWorldMapSpace> spaces;
   final List<IdeWorldMapTimelinePoint> timelinePoints;
   final List<IdeWorldMapNode> nodes;

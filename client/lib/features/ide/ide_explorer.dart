@@ -325,9 +325,14 @@ class _IdeExplorerState extends State<IdeExplorer> {
                             child: Row(
                               children: <Widget>[
                                 Icon(
-                                  row.path.endsWith('.yaml')
-                                      ? YggIcons.fileCode
-                                      : YggIcons.fileText,
+                                  YggIdeSchema.isBasemapBitmapPath(row.path)
+                                      ? YggIcons.exportPng
+                                      : (row.path.endsWith('.yaml') ||
+                                                YggIdeSchema.isSvgPath(
+                                                  row.path,
+                                                ))
+                                            ? YggIcons.fileCode
+                                            : YggIcons.fileText,
                                   size: 13.5,
                                   color: isSelected
                                       ? tokens.accentPrimary
@@ -456,6 +461,7 @@ class _IdeExplorerState extends State<IdeExplorer> {
     }
 
     addDirTree(YggIdeSchema.dirAppearance, l10n.ideExplorerSectionAppearance);
+    addDirTree(YggIdeSchema.dirMaps, l10n.ideExplorerSectionMaps);
     addDirTree(YggIdeSchema.dirNovel, l10n.ideExplorerSectionNovel);
 
     return rows;

@@ -1,13 +1,16 @@
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
 import '../../../models/ide_visual_models.dart';
 import '../../../theme/ygg_tokens.dart';
 import 'ide_world_map_layout.dart';
+import 'ide_world_map_svg.dart';
 
 /// 暖纸/深炭书页风地图画布绘制器：
-/// - 极简点阵与经纬参考底纹（不叠加底图）
+/// - 极简点阵与经纬参考底纹
+/// - 可选离线安全 SVG / 位图底图层（严格对齐 `[西, 南, 东, 北]`，位于点阵之上、通道与节点之下）
 /// - 同层通道线型（普通实线 / 特殊方式虚线 / 单向箭头）与轻墨标注
 /// - 跨层/跨独立空间出口引导虚线
 /// - 两点测距高亮（直线虚线 + 通道最短路实线）
@@ -25,6 +28,14 @@ class WorldMapCanvasPainter extends CustomPainter {
     this.measureFromId,
     this.measureToId,
     this.measureResult,
+    this.basemapRect,
+    this.basemapSvg,
+    this.basemapBitmap,
+    this.basemapPalette,
+    this.basemapOpacity = 0.92,
+    this.basemapVisible = true,
+    this.basemapFontFamily,
+    this.basemapFontFallback,
   });
 
   final WorldMapLayerLayout layout;
@@ -39,6 +50,14 @@ class WorldMapCanvasPainter extends CustomPainter {
   final String? measureFromId;
   final String? measureToId;
   final IdeSpatialDistanceResultModel? measureResult;
+  final Rect? basemapRect;
+  final SvgDocument? basemapSvg;
+  final ui.Image? basemapBitmap;
+  final SvgThemePalette? basemapPalette;
+  final double basemapOpacity;
+  final bool basemapVisible;
+  final String? basemapFontFamily;
+  final List<String>? basemapFontFallback;
 
   bool _isNodeOnActiveFloor(String nodeId) {
     if (selectedZLevel == null) return true;
@@ -49,9 +68,39 @@ class WorldMapCanvasPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     _paintPaperGrid(canvas, size);
+    _paintBasemap(canvas, size);
     _paintExitConnectors(canvas);
     _paintChannels(canvas);
     _paintMeasureOverlay(canvas);
+  }
+
+  void _paintBasemap(Canvas canvas, Size size) {
+    if (!basemapVisible || basemapOpacity <= 0.001) return;
+    final rect = basemapRect;
+    if (rect == null || rect.width <= 0 || rect.height <= 0) return;
+
+    if (basemapSvg != null && basemapPalette != null) {
+      WorldMapSvgBasemapPainter(
+        document: basemapSvg!,
+        palette: basemapPalette!,
+        targetRect: rect,
+        opacity: basemapOpacity.clamp(0.0, 1.0),
+        stretchToBounds: true,
+        fontFamily: basemapFontFamily,
+        fontFamilyFallback: basemapFontFallback,
+      ).paint(canvas, size);
+    } else if (basemapBitmap != null) {
+      final src = Rect.fromLTWH(
+        0,
+        0,
+        basemapBitmap!.width.toDouble(),
+        basemapBitmap!.height.toDouble(),
+      );
+      final paint = Paint()
+        ..filterQuality = FilterQuality.medium
+        ..color = Color.fromRGBO(255, 255, 255, basemapOpacity.clamp(0.0, 1.0));
+      canvas.drawImageRect(basemapBitmap!, src, rect, paint);
+    }
   }
 
   void _paintPaperGrid(Canvas canvas, Size size) {
@@ -284,7 +333,13 @@ class WorldMapCanvasPainter extends CustomPainter {
         oldDelegate.selectedZLevel != selectedZLevel ||
         oldDelegate.measureFromId != measureFromId ||
         oldDelegate.measureToId != measureToId ||
-        oldDelegate.measureResult != measureResult;
+        oldDelegate.measureResult != measureResult ||
+        oldDelegate.basemapRect != basemapRect ||
+        oldDelegate.basemapSvg?.contentHash != basemapSvg?.contentHash ||
+        oldDelegate.basemapBitmap != basemapBitmap ||
+        oldDelegate.basemapPalette != basemapPalette ||
+        (oldDelegate.basemapOpacity - basemapOpacity).abs() > 0.005 ||
+        oldDelegate.basemapVisible != basemapVisible;
   }
 }
 

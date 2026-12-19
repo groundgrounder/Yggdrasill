@@ -253,11 +253,45 @@ WorldMapLayerLayout computeWorldMapLayerLayout({
   required IdeWorldMapModel worldMap,
   required List<IdeWorldMapNode> visibleNodes,
   required IdeWorldMapNode? parentNode,
+  IdeWorldMapBasemapModel? activeBasemap,
   WorldMapLayerLayout? lockedLayout,
   Map<String, Offset>? frozenUnpositionedCoords,
   Map<String, List<double>>? optimisticOffsets,
 }) {
+  final validBasemap =
+      activeBasemap != null &&
+      activeBasemap.valid &&
+      activeBasemap.boundsBase != null &&
+      activeBasemap.boundsBase!.length == 4;
   if (visibleNodes.isEmpty) {
+    if (validBasemap && lockedLayout == null) {
+      final b = activeBasemap.boundsBase!;
+      final spanX = math.max(1e-6, b[2] - b[0]);
+      final spanY = math.max(1e-6, b[3] - b[1]);
+      final maxSpan = math.max(spanX, spanY);
+      final padX = maxSpan * 0.08;
+      final padY = maxSpan * 0.08;
+      final minX = b[0] - padX;
+      final maxX = b[2] + padX;
+      final minY = b[1] - padY;
+      final maxY = b[3] + padY;
+      final worldW = math.max(1e-6, maxX - minX);
+      final worldH = math.max(1e-6, maxY - minY);
+      final ppu = 720.0 / math.max(worldW, worldH);
+      return WorldMapLayerLayout(
+        placements: const <String, WorldMapNodePlacement>{},
+        minX: minX,
+        maxX: maxX,
+        minY: minY,
+        maxY: maxY,
+        basePxPerWorldUnit: ppu,
+        canvasSize: Size(
+          math.max(760.0, WorldMapLayerLayout.padX * 2 + worldW * ppu),
+          math.max(520.0, WorldMapLayerLayout.padY * 2 + worldH * ppu),
+        ),
+        hasAutoLayoutNodes: false,
+      );
+    }
     return const WorldMapLayerLayout(
       placements: <String, WorldMapNodePlacement>{},
       minX: -100,
@@ -431,6 +465,13 @@ WorldMapLayerLayout computeWorldMapLayerLayout({
       if (pt.dx > hiX) hiX = pt.dx;
       if (pt.dy < loY) loY = pt.dy;
       if (pt.dy > hiY) hiY = pt.dy;
+    }
+    if (validBasemap) {
+      final b = activeBasemap.boundsBase!;
+      if (b[0] < loX) loX = b[0];
+      if (b[2] > hiX) hiX = b[2];
+      if (b[1] < loY) loY = b[1];
+      if (b[3] > hiY) hiY = b[3];
     }
 
     // 单节点或共线节点补充对称物理视野范围

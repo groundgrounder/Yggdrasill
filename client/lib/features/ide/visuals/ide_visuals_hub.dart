@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../bridge/ygg_bridge.dart';
 import '../../../l10n/app_localizations.dart';
+import '../../../models/ide_models.dart';
 import '../../../models/ide_visual_models.dart';
 import '../../../theme/ygg_controls.dart';
 import '../../../theme/ygg_icons.dart';
@@ -36,6 +37,11 @@ class IdeVisualsHub extends StatelessWidget {
     required this.filesProvider,
     required this.onOpenSource,
     this.onSaveSpatialFiles,
+    this.workspaceRootPath,
+    this.workspaceNodes = const <IdeFileNode>[],
+    this.basemapAssetRevision = 0,
+    this.onWorkspaceAssetsChanged,
+    this.onRequestAgentDrawBasemap,
     this.activeNovelLocationId,
     this.activeNovelTime,
     this.hasActiveNovelChapter = false,
@@ -63,6 +69,11 @@ class IdeVisualsHub extends StatelessWidget {
   final void Function(String file, int line) onOpenSource;
   final Future<void> Function(Map<String, String> updatedFiles)?
   onSaveSpatialFiles;
+  final String? workspaceRootPath;
+  final List<IdeFileNode> workspaceNodes;
+  final int basemapAssetRevision;
+  final Future<void> Function()? onWorkspaceAssetsChanged;
+  final ValueChanged<String>? onRequestAgentDrawBasemap;
   final String? activeNovelLocationId;
   final String? activeNovelTime;
   final bool hasActiveNovelChapter;
@@ -229,6 +240,11 @@ class IdeVisualsHub extends StatelessWidget {
           filesProvider: filesProvider,
           onOpenSource: onOpenSource,
           onSaveSpatialFiles: onSaveSpatialFiles,
+          workspaceRootPath: workspaceRootPath,
+          workspaceNodes: workspaceNodes,
+          basemapAssetRevision: basemapAssetRevision,
+          onWorkspaceAssetsChanged: onWorkspaceAssetsChanged,
+          onRequestAgentDrawBasemap: onRequestAgentDrawBasemap,
           activeNovelLocationId: activeNovelLocationId,
           activeNovelTime: activeNovelTime,
           hasActiveNovelChapter: hasActiveNovelChapter,

@@ -64,6 +64,22 @@ class AgentChatTurn {
   bool isRunning;
 }
 
+/// 允许宿主工作台向内置 AI 助手输入框预填提示词（仅填入并聚焦，绝不自动发送）。
+class AgentAssistantController extends ChangeNotifier {
+  String? _pendingPrefill;
+
+  void prefillPrompt(String text) {
+    _pendingPrefill = text;
+    notifyListeners();
+  }
+
+  String? consumePendingPrefill() {
+    final text = _pendingPrefill;
+    _pendingPrefill = null;
+    return text;
+  }
+}
+
 /// 桌面右侧可收折面板与移动端呼出页共用的内置 AI 助手核心组件。
 ///
 /// 严格落实：
@@ -78,6 +94,7 @@ class AgentAssistantPanel extends StatefulWidget {
     required this.target,
     required this.settings,
     required this.onOpenSettings,
+    this.controller,
     this.onSettingsUpdated,
     this.projectContextSummaryBuilder,
     this.onOpenFile,
@@ -92,6 +109,7 @@ class AgentAssistantPanel extends StatefulWidget {
   final AgentProjectTarget target;
   final AppSettings settings;
   final VoidCallback onOpenSettings;
+  final AgentAssistantController? controller;
   final ValueChanged<AppSettings>? onSettingsUpdated;
   final String? Function()? projectContextSummaryBuilder;
   final ValueChanged<String>? onOpenFile;
@@ -132,11 +150,23 @@ class _AgentAssistantPanelState extends State<AgentAssistantPanel> {
     _turns = widget.initialTurns != null
         ? List<AgentChatTurn>.from(widget.initialTurns!)
         : <AgentChatTurn>[];
+    widget.controller?.addListener(_onControllerUpdated);
+    final pending = widget.controller?.consumePendingPrefill();
+    if (pending != null && pending.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _fillQuickPrompt(pending);
+      });
+    }
   }
 
   @override
   void didUpdateWidget(covariant AgentAssistantPanel oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller?.removeListener(_onControllerUpdated);
+      widget.controller?.addListener(_onControllerUpdated);
+      _onControllerUpdated();
+    }
     if (oldWidget.settings != widget.settings) {
       _settings = widget.settings;
     }
@@ -147,6 +177,12 @@ class _AgentAssistantPanelState extends State<AgentAssistantPanel> {
         _rollingSnapshotId = null;
       });
     }
+  }
+
+  void _onControllerUpdated() {
+    final pending = widget.controller?.consumePendingPrefill();
+    if (pending == null || pending.isEmpty || !mounted) return;
+    _fillQuickPrompt(pending);
   }
 
   void _handleSettingsUpdated(AppSettings next) {
@@ -165,6 +201,7 @@ class _AgentAssistantPanelState extends State<AgentAssistantPanel> {
 
   @override
   void dispose() {
+    widget.controller?.removeListener(_onControllerUpdated);
     _cancelActiveRunSilently();
     _inputCtrl.dispose();
     _inputFocus.dispose();
@@ -701,6 +738,16 @@ class _AgentAssistantPanelState extends State<AgentAssistantPanel> {
       case 'ygg_pack':
       case 'ygg_pack_preview':
         return l10n.agentToolNamePack;
+      case 'ygg_map_tree':
+        return l10n.agentToolNameMapTree;
+      case 'ygg_map_distance':
+        return l10n.agentToolNameMapDistance;
+      case 'ygg_map_slice':
+        return l10n.agentToolNameMapSlice;
+      case 'ygg_map_canvas':
+        return l10n.agentToolNameMapCanvas;
+      case 'ygg_map_save_svg_basemap':
+        return l10n.agentToolNameMapSaveBasemap;
       case 'run_isolated_subcall':
         return l10n.agentToolNameSubcall;
       default:

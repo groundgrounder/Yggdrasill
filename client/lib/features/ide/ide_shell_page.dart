@@ -175,11 +175,13 @@ class _IdeShellPageState extends State<IdeShellPage> {
   // 右侧可收折内置 AI 助手面板
   late bool _agentExpanded;
   double _agentWidth = 360;
+  final AgentAssistantController _agentController = AgentAssistantController();
 
   // 可视化数据缓存
   IdeWorldVisualsModel? _visuals;
   bool _visualsLoading = false;
   String? _visualsError;
+  int _basemapAssetRevision = 0;
 
   // 底部多终端会话池
   final List<IdeTerminalSession> _terminalSessions = <IdeTerminalSession>[];
@@ -370,6 +372,7 @@ class _IdeShellPageState extends State<IdeShellPage> {
     _terminalSessions.clear();
     _novelController.dispose();
     _playController.dispose();
+    _agentController.dispose();
     super.dispose();
   }
 
@@ -815,6 +818,14 @@ class _IdeShellPageState extends State<IdeShellPage> {
     IdeEditorViewMode? preferredViewMode,
     String? targetPaneId,
   }) async {
+    if (YggIdeSchema.isMapDirPath(path) &&
+        YggIdeSchema.isBasemapBitmapPath(path)) {
+      if (mounted) {
+        final l10n = AppLocalizations.of(context)!;
+        _showSnack(l10n.ideExplorerBitmapMapNotice);
+      }
+      return;
+    }
     final epoch = _workspaceEpoch;
     var content = _allFiles[path];
     if (content == null && _snapshot != null) {
@@ -838,8 +849,10 @@ class _IdeShellPageState extends State<IdeShellPage> {
       buf.highlightedLine = jumpToLine;
       buf.viewMode = IdeEditorViewMode.yaml;
     } else if (preferredViewMode != null) {
-      final isMarkdown = path.toLowerCase().endsWith('.md');
-      buf.viewMode = isMarkdown && preferredViewMode == IdeEditorViewMode.form
+      final isPlainTextOnly =
+          path.toLowerCase().endsWith('.md') || YggIdeSchema.isSvgPath(path);
+      buf.viewMode =
+          isPlainTextOnly && preferredViewMode == IdeEditorViewMode.form
           ? IdeEditorViewMode.yaml
           : preferredViewMode;
     }
@@ -1113,9 +1126,24 @@ class _IdeShellPageState extends State<IdeShellPage> {
     final seq = ++_inspectReqSeq;
     setState(() => _inspecting = true);
     try {
+      final existingBinaryPaths = _nodes
+          .where(
+            (IdeFileNode n) =>
+                !n.isDir &&
+                YggIdeSchema.isMapDirPath(n.path) &&
+                !YggIdeSchema.isSvgPath(n.path),
+          )
+          .map((IdeFileNode n) => n.path)
+          .toList()
+        ..sort();
+      final optionsJson = existingBinaryPaths.isEmpty
+          ? '{}'
+          : jsonEncode(<String, Object?>{
+              'existingBinaryPaths': existingBinaryPaths,
+            });
       final raw = await widget.gateway.ideInspectProject(
         filesJson: jsonEncode(_effectiveFilesForInspect()),
-        optionsJson: '{}',
+        optionsJson: optionsJson,
       );
       final parsed = IdeInspectionResult.parse(raw);
       if (!mounted || epoch != _workspaceEpoch || seq != _inspectReqSeq) return;
@@ -1241,8 +1269,16 @@ class _IdeShellPageState extends State<IdeShellPage> {
         buf.externalDiskPreview = null;
         _allFiles[buf.path] = savedText;
         if (fp.isNotEmpty) _fingerprints[buf.path] = fp;
+        if (YggIdeSchema.isMapDirPath(buf.path)) {
+          _basemapAssetRevision++;
+        }
       });
       _showSnack(l10n.ideToastSaved(buf.path));
+      if (YggIdeSchema.isMapDirPath(buf.path) &&
+          _visuals != null &&
+          !_visualsLoading) {
+        unawaited(_loadWorldVisuals());
+      }
       await _runInspect();
       return true;
     } catch (err) {
@@ -1478,7 +1514,17 @@ class _IdeShellPageState extends State<IdeShellPage> {
         _allFiles.remove(deletedPath);
       }
 
+      final mapAssetsChanged = <String>[
+        ...poll.created,
+        ...poll.modified,
+        ...poll.deleted,
+      ].any(YggIdeSchema.isMapDirPath);
+
       for (final changedPath in <String>[...poll.created, ...poll.modified]) {
+        if (YggIdeSchema.isMapDirPath(changedPath) &&
+            YggIdeSchema.isBasemapBitmapPath(changedPath)) {
+          continue;
+        }
         try {
           final readRaw = await widget.gateway.workspaceReadFile(
             rootPath: snap.rootPath,
@@ -1505,8 +1551,15 @@ class _IdeShellPageState extends State<IdeShellPage> {
         }
       }
       if (mounted && epoch == _workspaceEpoch) {
-        setState(() {});
+        setState(() {
+          if (mapAssetsChanged) {
+            _basemapAssetRevision++;
+          }
+        });
         _scheduleInspect();
+        if (_visuals != null && !_visualsLoading) {
+          unawaited(_loadWorldVisuals());
+        }
       }
     } catch (_) {
       // 静默忽略单次轮询抖动
@@ -2049,7 +2102,8 @@ class _IdeShellPageState extends State<IdeShellPage> {
       case WorkbenchTabKind.visual:
         return _visualTabIcon(tab.visualTab ?? IdeVisualTab.worldTree);
       case WorkbenchTabKind.file:
-        return (tab.filePath ?? '').endsWith('.yaml')
+        final fp = tab.filePath ?? '';
+        return (fp.endsWith('.yaml') || YggIdeSchema.isSvgPath(fp))
             ? YggIcons.fileCode
             : YggIcons.fileText;
     }
@@ -2755,17 +2809,37 @@ class _IdeShellPageState extends State<IdeShellPage> {
     return parts.isEmpty ? null : parts.join('\n');
   }
 
+  Future<void> _handleWorkspaceAssetsChanged() async {
+    await _reloadDiskSnapshotPreserveTabs();
+    if (!mounted) return;
+    setState(() {
+      _basemapAssetRevision++;
+    });
+    await _runInspect();
+  }
+
+  void _handleRequestAgentDrawBasemap(String prompt) {
+    if (!mounted) return;
+    final l10n = AppLocalizations.of(context)!;
+    setState(() {
+      _agentExpanded = true;
+    });
+    _agentController.prefillPrompt(prompt);
+    _showSnack(l10n.ideMapBasemapAgentPrefilledToast);
+  }
+
   Future<void> _handleWorkspaceMutatedByAgentOrSync() async {
     await _reloadDiskSnapshotPreserveTabs();
     await _runInspect();
-    if (_visuals != null && !_visualsLoading) {
-      unawaited(_loadWorldVisuals());
-    }
     if (!mounted) return;
     setState(() {
+      _basemapAssetRevision++;
       _writeReloadGeneration++;
       _playReloadGeneration++;
     });
+    if (_visuals != null && !_visualsLoading) {
+      unawaited(_loadWorldVisuals());
+    }
   }
 
   Future<void> _openFileFromAgent(String relPath) async {
@@ -2999,6 +3073,7 @@ class _IdeShellPageState extends State<IdeShellPage> {
                     target: agentTarget,
                     settings: _settings,
                     onOpenSettings: _openSettings,
+                    controller: _agentController,
                     onSettingsUpdated: _handleSettingsUpdated,
                     projectContextSummaryBuilder: _buildAgentContextSummary,
                     onOpenFile: _openFileFromAgent,
@@ -3134,6 +3209,11 @@ class _IdeShellPageState extends State<IdeShellPage> {
             }
           },
           onSaveSpatialFiles: _handleSaveSpatialFiles,
+          workspaceRootPath: _snapshot?.rootPath ?? _activeRootPath,
+          workspaceNodes: _nodes,
+          basemapAssetRevision: _basemapAssetRevision,
+          onWorkspaceAssetsChanged: _handleWorkspaceAssetsChanged,
+          onRequestAgentDrawBasemap: _handleRequestAgentDrawBasemap,
           activeNovelLocationId: _novelController.activeChapterLocation,
           activeNovelTime: _novelController.activeChapterTime,
           hasActiveNovelChapter: _novelController.hasActiveChapter,
@@ -3390,10 +3470,11 @@ class _IdeShellPageState extends State<IdeShellPage> {
     YggThemeTokens tokens,
     _IdeFileBufferState buf,
   ) {
-    final isMarkdown = buf.path.toLowerCase().endsWith('.md');
+    final isPlainTextOnly =
+        buf.path.toLowerCase().endsWith('.md') || YggIdeSchema.isSvgPath(buf.path);
     final modeSegment = YggSegmentedControl<IdeEditorViewMode>(
       compact: true,
-      value: isMarkdown && buf.viewMode == IdeEditorViewMode.form
+      value: isPlainTextOnly && buf.viewMode == IdeEditorViewMode.form
           ? IdeEditorViewMode.yaml
           : buf.viewMode,
       onChanged: (IdeEditorViewMode m) => _switchViewMode(buf, m),
@@ -3403,7 +3484,7 @@ class _IdeShellPageState extends State<IdeShellPage> {
           label: l10n.ideViewYaml,
           itemKey: const Key('ide-view-yaml-btn'),
         ),
-        if (!isMarkdown)
+        if (!isPlainTextOnly)
           YggSegmentedOption<IdeEditorViewMode>(
             value: IdeEditorViewMode.form,
             label: l10n.ideViewForm,

@@ -1,7 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
+import 'dart:typed_data';
+import 'dart:ui' as ui;
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
 import '../../../bridge/ygg_bridge.dart';
@@ -12,8 +15,10 @@ import '../../../theme/ygg_controls.dart';
 import '../../../theme/ygg_icons.dart';
 import '../../../theme/ygg_tokens.dart';
 import '../../../theme/ygg_widgets.dart';
+import 'ide_world_map_basemap_dialog.dart';
 import 'ide_world_map_layout.dart';
 import 'ide_world_map_painter.dart';
+import 'ide_world_map_svg.dart';
 
 /// 桌面工作台第 6 世界视图「地图」：
 /// - 逐层下钻、独立空间切换与面包屑回退
@@ -31,6 +36,12 @@ class IdeWorldMapView extends StatefulWidget {
     required this.filesProvider,
     required this.onOpenSource,
     this.onSaveSpatialFiles,
+    this.workspaceRootPath,
+    this.workspaceNodes = const <IdeFileNode>[],
+    this.basemapAssetRevision = 0,
+    this.onWorkspaceAssetsChanged,
+    this.onRequestAgentDrawBasemap,
+    this.pickBasemapFileOverride,
     this.activeNovelLocationId,
     this.activeNovelTime,
     this.hasActiveNovelChapter = false,
@@ -56,6 +67,14 @@ class IdeWorldMapView extends StatefulWidget {
   final void Function(String file, int line) onOpenSource;
   final Future<void> Function(Map<String, String> updatedFiles)?
   onSaveSpatialFiles;
+
+  // 底图资产与助手协作联动
+  final String? workspaceRootPath;
+  final List<IdeFileNode> workspaceNodes;
+  final int basemapAssetRevision;
+  final Future<void> Function()? onWorkspaceAssetsChanged;
+  final ValueChanged<String>? onRequestAgentDrawBasemap;
+  final Future<String?> Function()? pickBasemapFileOverride;
 
   // 写作联动
   final String? activeNovelLocationId;
@@ -128,6 +147,17 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
   final TextEditingController _coordZCtrl = TextEditingController();
   String? _coordEditorError;
 
+  // 底图渲染、显隐与缓存状态
+  final GlobalKey _basemapBtnKey = GlobalKey();
+  bool _showBasemap = true;
+  double _basemapOpacity = 0.92;
+  String? _loadedBasemapKey;
+  SvgDocument? _loadedBasemapSvg;
+  ui.Image? _loadedBasemapBitmap;
+  _BasemapLoadFailure? _basemapFailure;
+  bool _basemapFailureDismissed = false;
+  int _basemapLoadSeq = 0;
+
   // 缩放与双击检测状态
   double _currentScale = 0.85;
   double _fitScale = 0.65;
@@ -173,6 +203,7 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
     }
     _syncLockedLayout(compensateTransform: false);
     _syncCoordInputsFromSelection();
+    _syncBasemapAsset(notify: false);
     _transformCtrl.addListener(_onTransformChanged);
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -190,6 +221,15 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
   @override
   void didUpdateWidget(covariant IdeWorldMapView oldWidget) {
     super.didUpdateWidget(oldWidget);
+    final oldBasemap = _activeBasemapFor(
+      oldWidget.worldMap,
+      _activeSpaceId,
+      _currentParentId,
+    );
+    var shouldReloadBasemap =
+        oldWidget.basemapAssetRevision != widget.basemapAssetRevision ||
+        oldWidget.workspaceRootPath != widget.workspaceRootPath;
+
     if (oldWidget.worldMap != widget.worldMap) {
       final oldSelectedId = _selectedNodeId;
       final oldSelectedNode = oldWidget.worldMap.nodeById(oldSelectedId);
@@ -227,11 +267,26 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
         _currentParentId = null;
       }
 
-      if (isSameLayerUpdate) {
+      final newBasemap = _activeBasemapFor(
+        widget.worldMap,
+        _activeSpaceId,
+        _currentParentId,
+      );
+      final basemapBoundsChanged = !_sameBasemapBounds(oldBasemap, newBasemap);
+      if (oldBasemap?.file != newBasemap?.file ||
+          oldBasemap?.valid != newBasemap?.valid ||
+          oldBasemap?.error != newBasemap?.error ||
+          basemapBoundsChanged) {
+        shouldReloadBasemap = true;
+      }
+
+      if (isSameLayerUpdate && !basemapBoundsChanged) {
         _reconcileOptimisticOffsets();
       } else {
-        _clearLayerLock(clearOptimistic: true);
-        _selectedZLevel = null;
+        _clearLayerLock(clearOptimistic: !isSameLayerUpdate);
+        if (!isSameLayerUpdate) {
+          _selectedZLevel = null;
+        }
         _needsFit = true;
       }
 
@@ -243,7 +298,7 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
       }
 
       _syncLockedLayout(
-        compensateTransform: isSameLayerUpdate,
+        compensateTransform: isSameLayerUpdate && !basemapBoundsChanged,
         mutateTransformInPlace: true,
       );
       _ensureValidSelection(notify: false);
@@ -265,10 +320,20 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
         unawaited(_loadLocationSlice(_selectedNodeId!));
       }
     }
+
+    if (shouldReloadBasemap) {
+      _syncBasemapAsset(notify: false, force: true);
+    } else {
+      // 同步检查内联 SVG 文本内容是否被编辑器或外部更新
+      _syncBasemapAsset(notify: false, force: false);
+    }
   }
 
   @override
   void dispose() {
+    _basemapLoadSeq++;
+    _loadedBasemapBitmap?.dispose();
+    _loadedBasemapBitmap = null;
     _coordXCtrl.dispose();
     _coordYCtrl.dispose();
     _coordZCtrl.dispose();
@@ -397,6 +462,755 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
     }
   }
 
+  IdeWorldMapBasemapModel? _activeBasemapFor(
+    IdeWorldMapModel wm,
+    String spaceId,
+    String? parentId,
+  ) {
+    if (parentId != null) {
+      return wm.nodeById(parentId)?.basemap;
+    }
+    if (spaceId == YggIdeSchema.spaceWorldId) {
+      return wm.rootBasemap;
+    }
+    return wm.nodeById(spaceId)?.basemap;
+  }
+
+  IdeWorldMapBasemapModel? get _currentActiveBasemap =>
+      _activeBasemapFor(widget.worldMap, _activeSpaceId, _currentParentId);
+
+  String? get _currentBasemapLocationId {
+    if (_currentParentId != null) return _currentParentId;
+    if (_activeSpaceId != YggIdeSchema.spaceWorldId) return _activeSpaceId;
+    return null;
+  }
+
+  static bool _sameBasemapBounds(
+    IdeWorldMapBasemapModel? a,
+    IdeWorldMapBasemapModel? b,
+  ) {
+    final av = a != null && a.valid && a.boundsBase?.length == 4;
+    final bv = b != null && b.valid && b.boundsBase?.length == 4;
+    if (av != bv) return false;
+    if (!av && !bv) return true;
+    final ab = a!.boundsBase!;
+    final bb = b!.boundsBase!;
+    for (var i = 0; i < 4; i++) {
+      if ((ab[i] - bb[i]).abs() > 1e-6) return false;
+    }
+    return true;
+  }
+
+  void _clearLoadedBasemapState({bool resetDismissed = false}) {
+    _basemapLoadSeq++;
+    _loadedBasemapKey = null;
+    _loadedBasemapSvg = null;
+    _loadedBasemapBitmap?.dispose();
+    _loadedBasemapBitmap = null;
+    _basemapFailure = null;
+    if (resetDismissed) {
+      _basemapFailureDismissed = false;
+    }
+  }
+
+  void _syncBasemapAsset({required bool notify, bool force = false}) {
+    final basemap = _currentActiveBasemap;
+    if (basemap == null) {
+      final hadSomething =
+          _loadedBasemapKey != null ||
+          _loadedBasemapSvg != null ||
+          _loadedBasemapBitmap != null ||
+          _basemapFailure != null;
+      _clearLoadedBasemapState(resetDismissed: true);
+      if (notify && hadSomething && mounted) setState(() {});
+      return;
+    }
+
+    if (!basemap.valid) {
+      final key = 'invalid::${basemap.file}::${basemap.error ?? ""}';
+      if (!force && _loadedBasemapKey == key) return;
+      _clearLoadedBasemapState(resetDismissed: true);
+      _loadedBasemapKey = key;
+      _basemapFailure = _BasemapLoadFailure(
+        file: basemap.file,
+        kind: _BasemapFailureKind.invalidYaml,
+        detail: basemap.error,
+      );
+      if (notify && mounted) setState(() {});
+      return;
+    }
+
+    final projectPath = YggIdeSchema.mapRelToProjectPath(basemap.file);
+    if (YggIdeSchema.isSvgPath(basemap.file)) {
+      final inlineSvg = widget.filesProvider()[projectPath];
+      if (inlineSvg != null) {
+        final key =
+            'svg::$projectPath::${widget.basemapAssetRevision}::${inlineSvg.length}::${inlineSvg.hashCode}';
+        if (!force && _loadedBasemapKey == key) return;
+        _clearLoadedBasemapState(resetDismissed: true);
+        _loadedBasemapKey = key;
+        final parsed = SvgEngine.parse(inlineSvg);
+        if (parsed.ok && parsed.document != null) {
+          _loadedBasemapSvg = parsed.document;
+        } else {
+          _basemapFailure = _BasemapLoadFailure(
+            file: basemap.file,
+            kind: _BasemapFailureKind.unsafeSvg,
+          );
+        }
+        if (notify && mounted) setState(() {});
+        return;
+      }
+
+      final key = 'svg-disk::$projectPath::${widget.basemapAssetRevision}';
+      if (!force && _loadedBasemapKey == key) return;
+      _clearLoadedBasemapState(resetDismissed: true);
+      _loadedBasemapKey = key;
+      final rootPath = widget.workspaceRootPath;
+      if (rootPath == null || rootPath.isEmpty) {
+        _basemapFailure = _BasemapLoadFailure(
+          file: basemap.file,
+          kind: _BasemapFailureKind.missing,
+        );
+        if (notify && mounted) setState(() {});
+        return;
+      }
+      final seq = ++_basemapLoadSeq;
+      unawaited(
+        _loadBasemapFromDiskAsync(
+          seq: seq,
+          rootPath: rootPath,
+          projectPath: projectPath,
+          mapFile: basemap.file,
+          isSvg: true,
+        ),
+      );
+      return;
+    }
+
+    if (YggIdeSchema.isBasemapBitmapPath(basemap.file)) {
+      final key = 'bmp::$projectPath::${widget.basemapAssetRevision}';
+      if (!force && _loadedBasemapKey == key) return;
+      _clearLoadedBasemapState(resetDismissed: true);
+      _loadedBasemapKey = key;
+      final rootPath = widget.workspaceRootPath;
+      if (rootPath == null || rootPath.isEmpty) {
+        _basemapFailure = _BasemapLoadFailure(
+          file: basemap.file,
+          kind: _BasemapFailureKind.missing,
+        );
+        if (notify && mounted) setState(() {});
+        return;
+      }
+      final seq = ++_basemapLoadSeq;
+      unawaited(
+        _loadBasemapFromDiskAsync(
+          seq: seq,
+          rootPath: rootPath,
+          projectPath: projectPath,
+          mapFile: basemap.file,
+          isSvg: false,
+        ),
+      );
+      return;
+    }
+
+    final key = 'unsupported::$projectPath';
+    if (!force && _loadedBasemapKey == key) return;
+    _clearLoadedBasemapState(resetDismissed: true);
+    _loadedBasemapKey = key;
+    _basemapFailure = _BasemapLoadFailure(
+      file: basemap.file,
+      kind: _BasemapFailureKind.decodeFailed,
+    );
+    if (notify && mounted) setState(() {});
+  }
+
+  Future<void> _loadBasemapFromDiskAsync({
+    required int seq,
+    required String rootPath,
+    required String projectPath,
+    required String mapFile,
+    required bool isSvg,
+  }) async {
+    try {
+      final bytes = await widget.gateway.workspaceReadBinaryFile(
+        rootPath: rootPath,
+        relPath: projectPath,
+      );
+      if (!mounted || seq != _basemapLoadSeq) return;
+      if (isSvg) {
+        final source = utf8.decode(bytes);
+        final parsed = SvgEngine.parse(source);
+        if (!mounted || seq != _basemapLoadSeq) return;
+        setState(() {
+          if (parsed.ok && parsed.document != null) {
+            _loadedBasemapSvg = parsed.document;
+            _basemapFailure = null;
+          } else {
+            _loadedBasemapSvg = null;
+            _basemapFailure = _BasemapLoadFailure(
+              file: mapFile,
+              kind: _BasemapFailureKind.unsafeSvg,
+            );
+          }
+        });
+        return;
+      }
+
+      ui.Codec? codec;
+      try {
+        codec = await ui.instantiateImageCodec(Uint8List.fromList(bytes));
+        final frame = await codec.getNextFrame();
+        if (!mounted || seq != _basemapLoadSeq) {
+          frame.image.dispose();
+          return;
+        }
+        setState(() {
+          _loadedBasemapBitmap?.dispose();
+          _loadedBasemapBitmap = frame.image;
+          _basemapFailure = null;
+        });
+      } catch (_) {
+        if (!mounted || seq != _basemapLoadSeq) return;
+        setState(() {
+          _loadedBasemapBitmap?.dispose();
+          _loadedBasemapBitmap = null;
+          _basemapFailure = _BasemapLoadFailure(
+            file: mapFile,
+            kind: _BasemapFailureKind.decodeFailed,
+          );
+        });
+      } finally {
+        codec?.dispose();
+      }
+    } catch (_) {
+      if (!mounted || seq != _basemapLoadSeq) return;
+      setState(() {
+        _loadedBasemapSvg = null;
+        _loadedBasemapBitmap?.dispose();
+        _loadedBasemapBitmap = null;
+        _basemapFailure = _BasemapLoadFailure(
+          file: mapFile,
+          kind: _BasemapFailureKind.missing,
+        );
+      });
+    }
+  }
+
+  Future<({SvgDocument? svg, ui.Image? bitmap, bool ownedBitmap})?>
+  _loadPreviewAssetForFile(String mapFile) async {
+    final active = _currentActiveBasemap;
+    if (active != null && active.file == mapFile) {
+      if (_loadedBasemapSvg != null || _loadedBasemapBitmap != null) {
+        return (
+          svg: _loadedBasemapSvg,
+          bitmap: _loadedBasemapBitmap,
+          ownedBitmap: false,
+        );
+      }
+    }
+
+    final projectPath = YggIdeSchema.mapRelToProjectPath(mapFile);
+    if (YggIdeSchema.isSvgPath(mapFile)) {
+      var source = widget.filesProvider()[projectPath];
+      if (source == null &&
+          widget.workspaceRootPath != null &&
+          widget.workspaceRootPath!.isNotEmpty) {
+        final bytes = await widget.gateway.workspaceReadBinaryFile(
+          rootPath: widget.workspaceRootPath!,
+          relPath: projectPath,
+        );
+        source = utf8.decode(bytes);
+      }
+      if (source == null) return null;
+      final parsed = SvgEngine.parse(source);
+      if (!parsed.ok || parsed.document == null) return null;
+      return (svg: parsed.document, bitmap: null, ownedBitmap: false);
+    }
+
+    if (YggIdeSchema.isBasemapBitmapPath(mapFile)) {
+      final rootPath = widget.workspaceRootPath;
+      if (rootPath == null || rootPath.isEmpty) return null;
+      final bytes = await widget.gateway.workspaceReadBinaryFile(
+        rootPath: rootPath,
+        relPath: projectPath,
+      );
+      final codec = await ui.instantiateImageCodec(Uint8List.fromList(bytes));
+      try {
+        final frame = await codec.getNextFrame();
+        return (svg: null, bitmap: frame.image, ownedBitmap: true);
+      } finally {
+        codec.dispose();
+      }
+    }
+    return null;
+  }
+
+  List<String> _collectAvailableMapFiles() {
+    final set = <String>{};
+    for (final node in widget.workspaceNodes) {
+      if (!node.isDir &&
+          YggIdeSchema.isMapDirPath(node.path) &&
+          YggIdeSchema.isBasemapAssetPath(node.path)) {
+        set.add(YggIdeSchema.projectPathToMapRel(node.path));
+      }
+    }
+    for (final path in widget.filesProvider().keys) {
+      if (YggIdeSchema.isMapDirPath(path) &&
+          YggIdeSchema.isBasemapAssetPath(path)) {
+        set.add(YggIdeSchema.projectPathToMapRel(path));
+      }
+    }
+    final list = set.toList()..sort();
+    return list;
+  }
+
+  List<double> _suggestedBoundsForCurrentLayer(WorldMapLayerLayout layout) {
+    final active = _currentActiveBasemap;
+    if (active != null &&
+        active.valid &&
+        active.boundsBase != null &&
+        active.boundsBase!.length == 4) {
+      return active.boundsBase!;
+    }
+    return <double>[layout.minX, layout.minY, layout.maxX, layout.maxY];
+  }
+
+  Future<void> _openCalibrationForFile(
+    String mapFile,
+    WorldMapLayerLayout layout,
+  ) async {
+    final l10n = AppLocalizations.of(context)!;
+    ({SvgDocument? svg, ui.Image? bitmap, bool ownedBitmap})? loaded;
+    try {
+      loaded = await _loadPreviewAssetForFile(mapFile);
+    } catch (err) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+          ..clearSnackBars()
+          ..showSnackBar(
+            SnackBar(content: Text(l10n.ideToastOperationError(err.toString()))),
+          );
+      }
+      return;
+    }
+    if (!mounted) {
+      if (loaded != null && loaded.ownedBitmap) {
+        loaded.bitmap?.dispose();
+      }
+      return;
+    }
+    if (loaded == null) {
+      ScaffoldMessenger.of(context)
+        ..clearSnackBars()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(
+              l10n.ideMapBasemapErrorInvalid(
+                mapFile,
+                YggIdeSchema.isSvgPath(mapFile)
+                    ? l10n.ideMapBasemapSvgUnsafeReason
+                    : l10n.ideMapBasemapDecodeFailedReason,
+              ),
+            ),
+          ),
+        );
+      return;
+    }
+
+    try {
+      final active = _currentActiveBasemap;
+      final result = await showDialog<IdeBasemapCalibrationResult>(
+        context: context,
+        builder: (_) => IdeWorldMapBasemapCalibrationDialog(
+          mapFile: mapFile,
+          svgDocument: loaded!.svg,
+          bitmapImage: loaded.bitmap,
+          worldMap: widget.worldMap,
+          layerNodes: _currentLayerNodes(),
+          gateway: widget.gateway,
+          existingBasemap: active?.file == mapFile ? active : null,
+          suggestedBoundsBase: _suggestedBoundsForCurrentLayer(layout),
+        ),
+      );
+      if (result == null || !mounted) return;
+      await _commitBasemapBinding(result);
+    } finally {
+      if (loaded.ownedBitmap) {
+        loaded.bitmap?.dispose();
+      }
+    }
+  }
+
+  Future<void> _commitBasemapBinding(IdeBasemapCalibrationResult result) async {
+    final l10n = AppLocalizations.of(context)!;
+    final files = Map<String, String>.from(widget.filesProvider());
+    final locId = _currentBasemapLocationId;
+    try {
+      final raw = await widget.gateway.ideUpdateLocationSpatial(
+        filesJson: jsonEncode(files),
+        payloadJson: jsonEncode(<String, Object?>{
+          'action': 'setBasemap',
+          'locationId': ?locId,
+          'file': result.mapFile,
+          'bounds': result.boundsInput,
+        }),
+      );
+      final map = jsonDecode(raw) as Map<String, dynamic>;
+      if (map['ok'] != true) {
+        throw StateError((map['error'] ?? '').toString());
+      }
+      final outFile = (map['file'] ?? '').toString();
+      final outContent = (map['content'] ?? '').toString();
+      if (outFile.isNotEmpty && widget.onSaveSpatialFiles != null) {
+        await widget.onSaveSpatialFiles!(<String, String>{outFile: outContent});
+      }
+      if (!mounted) return;
+      setState(() {
+        _showBasemap = true;
+        _basemapFailureDismissed = false;
+      });
+      _syncBasemapAsset(notify: true, force: true);
+      ScaffoldMessenger.of(context)
+        ..clearSnackBars()
+        ..showSnackBar(
+          SnackBar(content: Text(l10n.ideMapBasemapSavedToast(result.mapFile))),
+        );
+    } catch (err) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..clearSnackBars()
+        ..showSnackBar(
+          SnackBar(content: Text(l10n.ideToastOperationError(err.toString()))),
+        );
+    }
+  }
+
+  Future<void> _removeCurrentBasemap() async {
+    final l10n = AppLocalizations.of(context)!;
+    final files = Map<String, String>.from(widget.filesProvider());
+    final locId = _currentBasemapLocationId;
+    try {
+      final raw = await widget.gateway.ideUpdateLocationSpatial(
+        filesJson: jsonEncode(files),
+        payloadJson: jsonEncode(<String, Object?>{
+          'action': 'clearBasemap',
+          'locationId': ?locId,
+        }),
+      );
+      final map = jsonDecode(raw) as Map<String, dynamic>;
+      if (map['ok'] != true) {
+        throw StateError((map['error'] ?? '').toString());
+      }
+      final outFile = (map['file'] ?? '').toString();
+      final outContent = (map['content'] ?? '').toString();
+      if (outFile.isNotEmpty && widget.onSaveSpatialFiles != null) {
+        await widget.onSaveSpatialFiles!(<String, String>{outFile: outContent});
+      }
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..clearSnackBars()
+        ..showSnackBar(SnackBar(content: Text(l10n.ideMapBasemapRemovedToast)));
+    } catch (err) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..clearSnackBars()
+        ..showSnackBar(
+          SnackBar(content: Text(l10n.ideToastOperationError(err.toString()))),
+        );
+    }
+  }
+
+  Future<void> _importAndCalibrateBasemap(WorldMapLayerLayout layout) async {
+    final l10n = AppLocalizations.of(context)!;
+    final rootPath = widget.workspaceRootPath;
+    if (rootPath == null || rootPath.isEmpty) return;
+
+    String? sourcePath;
+    if (widget.pickBasemapFileOverride != null) {
+      sourcePath = await widget.pickBasemapFileOverride!();
+    } else {
+      final picked = await FilePicker.pickFiles(
+        dialogTitle: l10n.ideMapBasemapImportTitle,
+        type: FileType.custom,
+        allowedExtensions: const <String>['svg', 'png', 'jpg', 'jpeg', 'webp'],
+      );
+      if (picked.isNotEmpty) {
+        sourcePath = picked.first.path;
+      }
+    }
+    if (!mounted || sourcePath == null || sourcePath.trim().isEmpty) return;
+
+    try {
+      final normalized = sourcePath.trim().replaceAll('\\', '/');
+      final rawName = normalized.split('/').last.trim();
+      final safeName = rawName.replaceAll(RegExp(r'[<>:"/\\|?*\x00-\x1f]'), '_');
+      final targetRelPath = YggIdeSchema.mapRelToProjectPath(
+        safeName.isEmpty ? 'basemap.png' : safeName,
+      );
+      final raw = await widget.gateway.workspaceImportBasemap(
+        rootPath: rootPath,
+        sourcePath: sourcePath.trim(),
+        targetRelPath: targetRelPath,
+      );
+      final map = jsonDecode(raw) as Map<String, dynamic>;
+      final mapFile = (map['mapFile'] ?? '').toString().trim();
+      if (mapFile.isEmpty) {
+        throw StateError((map['error'] ?? '').toString());
+      }
+      await widget.onWorkspaceAssetsChanged?.call();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..clearSnackBars()
+        ..showSnackBar(
+          SnackBar(content: Text(l10n.ideMapBasemapImportedToast(mapFile))),
+        );
+      await _openCalibrationForFile(mapFile, layout);
+    } catch (err) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..clearSnackBars()
+        ..showSnackBar(
+          SnackBar(content: Text(l10n.ideToastOperationError(err.toString()))),
+        );
+    }
+  }
+
+  Future<void> _chooseExistingAndCalibrate(WorldMapLayerLayout layout) async {
+    final active = _currentActiveBasemap;
+    final mapFiles = _collectAvailableMapFiles();
+    final chosen = await showDialog<String>(
+      context: context,
+      builder: (_) => IdeWorldMapExistingBasemapDialog(
+        mapFiles: mapFiles,
+        currentMapFile: active?.file,
+      ),
+    );
+    if (chosen == null || chosen.isEmpty || !mounted) return;
+    await _openCalibrationForFile(chosen, layout);
+  }
+
+  void _triggerAgentDrawBasemap(
+    AppLocalizations l10n,
+    IdeWorldMapNode? parentNode,
+  ) {
+    final cb = widget.onRequestAgentDrawBasemap;
+    if (cb == null) return;
+    final locId = _currentBasemapLocationId;
+    final targetNode =
+        parentNode ??
+        (locId != null ? widget.worldMap.nodeById(locId) : null);
+    final prompt = targetNode != null
+        ? l10n.ideMapBasemapAgentPromptLayer(targetNode.name, targetNode.id)
+        : l10n.ideMapBasemapAgentPromptWorld;
+    cb(prompt);
+  }
+
+  Future<void> _showBasemapMenu(
+    BuildContext context,
+    AppLocalizations l10n,
+    YggThemeTokens tokens, {
+    required IdeWorldMapNode? parentNode,
+    required WorldMapLayerLayout layout,
+  }) async {
+    final btnCtx = _basemapBtnKey.currentContext;
+    if (btnCtx == null) return;
+    final renderBox = btnCtx.findRenderObject() as RenderBox?;
+    final overlay =
+        Overlay.of(context).context.findRenderObject() as RenderBox?;
+    if (renderBox == null || overlay == null) return;
+
+    final topLeft = renderBox.localToGlobal(Offset.zero, ancestor: overlay);
+    final bottomRight = renderBox.localToGlobal(
+      renderBox.size.bottomRight(Offset.zero),
+      ancestor: overlay,
+    );
+    final position = RelativeRect.fromRect(
+      Rect.fromPoints(
+        Offset(topLeft.dx, bottomRight.dy + 4),
+        Offset(bottomRight.dx, bottomRight.dy + 4),
+      ),
+      Offset.zero & overlay.size,
+    );
+
+    final active = _currentActiveBasemap;
+    final hasActive = active != null;
+    final canImport =
+        widget.workspaceRootPath != null &&
+        widget.workspaceRootPath!.isNotEmpty;
+
+    final action = await showMenu<String>(
+      context: context,
+      position: position,
+      color: tokens.surface,
+      surfaceTintColor: Colors.transparent,
+      elevation: 2,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(YggRadii.md),
+        side: BorderSide(color: tokens.borderSubtle),
+      ),
+      items: <PopupMenuEntry<String>>[
+        PopupMenuItem<String>(
+          key: const Key('ide-map-basemap-import'),
+          value: 'import',
+          enabled: canImport,
+          height: 34,
+          child: Row(
+            children: <Widget>[
+              Icon(
+                YggIcons.basemap,
+                size: 14,
+                color: canImport ? tokens.inkSecondary : tokens.inkTertiary,
+              ),
+              const SizedBox(width: 8),
+              Text(
+                l10n.ideMapBasemapImport,
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: canImport ? tokens.inkPrimary : tokens.inkTertiary,
+                ),
+              ),
+            ],
+          ),
+        ),
+        PopupMenuItem<String>(
+          key: const Key('ide-map-basemap-existing'),
+          value: 'existing',
+          height: 34,
+          child: Row(
+            children: <Widget>[
+              Icon(YggIcons.folderOpen, size: 14, color: tokens.inkSecondary),
+              const SizedBox(width: 8),
+              Text(
+                l10n.ideMapBasemapChooseExisting,
+                style: Theme.of(
+                  context,
+                ).textTheme.bodySmall?.copyWith(color: tokens.inkPrimary),
+              ),
+            ],
+          ),
+        ),
+        if (hasActive)
+          PopupMenuItem<String>(
+            key: const Key('ide-map-basemap-calibrate'),
+            value: 'calibrate',
+            height: 34,
+            child: Row(
+              children: <Widget>[
+                Icon(
+                  YggIcons.calibrateAnchor,
+                  size: 14,
+                  color: tokens.inkSecondary,
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  l10n.ideMapBasemapCalibrate,
+                  style: Theme.of(
+                    context,
+                  ).textTheme.bodySmall?.copyWith(color: tokens.inkPrimary),
+                ),
+              ],
+            ),
+          ),
+        if (hasActive) ...<PopupMenuEntry<String>>[
+          const PopupMenuDivider(height: 8),
+          PopupMenuItem<String>(
+            key: const Key('ide-map-basemap-toggle-visible'),
+            value: 'toggleVisible',
+            height: 34,
+            child: Row(
+              children: <Widget>[
+                Icon(
+                  _showBasemap ? YggIcons.check : YggIcons.worldMap,
+                  size: 14,
+                  color: tokens.inkSecondary,
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  _showBasemap
+                      ? l10n.ideMapBasemapHide
+                      : l10n.ideMapBasemapShow,
+                  style: Theme.of(
+                    context,
+                  ).textTheme.bodySmall?.copyWith(color: tokens.inkPrimary),
+                ),
+              ],
+            ),
+          ),
+          _BasemapOpacityMenuEntry(
+            label: l10n.ideMapBasemapOpacityLabel,
+            initialOpacity: _basemapOpacity,
+            onChanged: (double value) {
+              if (!mounted) return;
+              setState(() => _basemapOpacity = value.clamp(0.2, 1.0));
+            },
+          ),
+          PopupMenuItem<String>(
+            key: const Key('ide-map-basemap-remove'),
+            value: 'remove',
+            height: 34,
+            child: Row(
+              children: <Widget>[
+                Icon(YggIcons.trash, size: 14, color: tokens.semanticError),
+                const SizedBox(width: 8),
+                Text(
+                  l10n.ideMapBasemapRemove,
+                  style: Theme.of(
+                    context,
+                  ).textTheme.bodySmall?.copyWith(color: tokens.semanticError),
+                ),
+              ],
+            ),
+          ),
+        ],
+        if (widget.onRequestAgentDrawBasemap != null) ...<PopupMenuEntry<String>>[
+          const PopupMenuDivider(height: 8),
+          PopupMenuItem<String>(
+            key: const Key('ide-map-basemap-draw-agent'),
+            value: 'drawAgent',
+            height: 34,
+            child: Row(
+              children: <Widget>[
+                Icon(YggIcons.sparkles, size: 14, color: tokens.inkSecondary),
+                const SizedBox(width: 8),
+                Text(
+                  l10n.ideMapBasemapDrawWithAgent,
+                  style: Theme.of(
+                    context,
+                  ).textTheme.bodySmall?.copyWith(color: tokens.inkPrimary),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ],
+    );
+
+    if (!mounted || action == null) return;
+    switch (action) {
+      case 'import':
+        await _importAndCalibrateBasemap(layout);
+        break;
+      case 'existing':
+        await _chooseExistingAndCalibrate(layout);
+        break;
+      case 'calibrate':
+        if (active != null && active.file.isNotEmpty) {
+          await _openCalibrationForFile(active.file, layout);
+        }
+        break;
+      case 'toggleVisible':
+        setState(() => _showBasemap = !_showBasemap);
+        break;
+      case 'remove':
+        await _removeCurrentBasemap();
+        break;
+      case 'drawAgent':
+        _triggerAgentDrawBasemap(l10n, parentNode);
+        break;
+    }
+  }
+
   WorldMapLayerLayout _syncLockedLayout({
     required bool compensateTransform,
     bool mutateTransformInPlace = false,
@@ -416,6 +1230,7 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
       worldMap: wm,
       visibleNodes: layerNodes,
       parentNode: parentNode,
+      activeBasemap: _currentActiveBasemap,
       lockedLayout: sameLayer ? _lockedLayout : null,
       frozenUnpositionedCoords: sameLayer ? _frozenUnpositionedCoords : null,
       optimisticOffsets: optMap,
@@ -722,6 +1537,7 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
       _dragWorldPos = null;
       _clearLayerLock(clearOptimistic: true);
       _syncLockedLayout(compensateTransform: false);
+      _syncBasemapAsset(notify: false);
       _needsFit = true;
     });
     final layer = _currentLayerNodes();
@@ -743,6 +1559,7 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
       _dragWorldPos = null;
       _clearLayerLock(clearOptimistic: true);
       _syncLockedLayout(compensateTransform: false);
+      _syncBasemapAsset(notify: false);
       _needsFit = true;
     });
     final layer = _currentLayerNodes();
@@ -780,6 +1597,7 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
       _dragWorldPos = null;
       _clearLayerLock(clearOptimistic: true);
       _syncLockedLayout(compensateTransform: false);
+      _syncBasemapAsset(notify: false);
       _needsFit = true;
     });
     final layer = _currentLayerNodes();
@@ -805,6 +1623,7 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
       _showDetails = true;
       _clearLayerLock(clearOptimistic: true);
       _syncLockedLayout(compensateTransform: false);
+      _syncBasemapAsset(notify: false);
       _syncCoordInputsFromSelection();
       _needsFit = true;
     });
@@ -1552,7 +2371,7 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
     final tokens = context.yggTokens;
     final wm = widget.worldMap;
 
-    if (wm.nodes.isEmpty) {
+    if (wm.nodes.isEmpty && wm.rootBasemap == null) {
       return Container(
         key: const Key('ide-vis-world-map'),
         color: tokens.canvas,
@@ -1620,6 +2439,7 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
     }
 
     final selectedNode = wm.nodeById(_selectedNodeId);
+    final activeBasemap = _currentActiveBasemap;
 
     return Container(
       key: const Key('ide-vis-world-map'),
@@ -1636,6 +2456,8 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
             showFloorFilter: showFloorFilter,
             layout: layout,
           ),
+          if (_basemapFailure != null && !_basemapFailureDismissed)
+            _buildBasemapErrorBanner(context, l10n, tokens, _basemapFailure!),
           if (layout.hasAutoLayoutNodes)
             Container(
               key: const Key('ide-map-auto-layout-banner'),
@@ -1672,6 +2494,7 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
                   tokens,
                   layout: layout,
                   parentNode: parentNode,
+                  activeBasemap: activeBasemap,
                   layerNodes: layerNodes,
                   nodePositions: nodePositions,
                   nodeZLevels: nodeZLevels,
@@ -1734,6 +2557,75 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
     );
   }
 
+  Widget _buildBasemapErrorBanner(
+    BuildContext context,
+    AppLocalizations l10n,
+    YggThemeTokens tokens,
+    _BasemapLoadFailure failure,
+  ) {
+    final String message;
+    switch (failure.kind) {
+      case _BasemapFailureKind.missing:
+        message = l10n.ideMapBasemapErrorMissing(failure.file);
+        break;
+      case _BasemapFailureKind.unsafeSvg:
+        message = l10n.ideMapBasemapErrorInvalid(
+          failure.file,
+          l10n.ideMapBasemapSvgUnsafeReason,
+        );
+        break;
+      case _BasemapFailureKind.decodeFailed:
+        message = l10n.ideMapBasemapErrorInvalid(
+          failure.file,
+          l10n.ideMapBasemapDecodeFailedReason,
+        );
+        break;
+      case _BasemapFailureKind.invalidYaml:
+        message = l10n.ideMapBasemapErrorInvalid(
+          failure.file,
+          (failure.detail != null && failure.detail!.trim().isNotEmpty)
+              ? failure.detail!.trim()
+              : l10n.ideMapCalibInvalidBounds,
+        );
+        break;
+    }
+
+    return Container(
+      key: const Key('ide-map-basemap-error-banner'),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+      decoration: BoxDecoration(
+        color: tokens.semanticWarningSoft,
+        border: Border(bottom: BorderSide(color: tokens.borderSubtle)),
+      ),
+      child: Row(
+        children: <Widget>[
+          Icon(YggIcons.warning, size: 13.5, color: tokens.semanticWarning),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              message,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                color: tokens.inkPrimary,
+                fontSize: 11.5,
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
+          YggChromeIconButton(
+            key: const Key('ide-map-basemap-error-dismiss'),
+            icon: YggIcons.close,
+            tooltip: l10n.ideMapBasemapDismissNotice,
+            size: 22,
+            iconSize: 13,
+            onPressed: () => setState(() => _basemapFailureDismissed = true),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildTopToolbar(
     BuildContext context,
     AppLocalizations l10n,
@@ -1783,7 +2675,8 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
       child: LayoutBuilder(
         builder: (BuildContext ctx, BoxConstraints barBox) {
           final narrow = barBox.maxWidth < 580;
-          final compactZoom = barBox.maxWidth < (showFloorFilter ? 520 : 460);
+          final compactZoom = barBox.maxWidth < (showFloorFilter ? 560 : 500);
+          final hasActiveBasemap = _currentActiveBasemap != null;
           Widget divider() => Container(
             width: 1,
             height: 16,
@@ -1921,6 +2814,25 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
                 ),
                 divider(),
               ],
+              KeyedSubtree(
+                key: _basemapBtnKey,
+                child: YggChromeIconButton(
+                  key: const Key('ide-map-basemap-btn'),
+                  icon: YggIcons.basemap,
+                  tooltip: l10n.ideMapBasemapTooltip,
+                  active: hasActiveBasemap && _showBasemap,
+                  size: 28,
+                  iconSize: 15,
+                  onPressed: () => _showBasemapMenu(
+                    ctx,
+                    l10n,
+                    tokens,
+                    parentNode: parentNode,
+                    layout: layout,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 2),
               YggChromeIconButton(
                 key: const Key('ide-map-edit-toggle'),
                 icon: YggIcons.movePosition,
@@ -2054,6 +2966,7 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
     YggThemeTokens tokens, {
     required WorldMapLayerLayout layout,
     required IdeWorldMapNode? parentNode,
+    required IdeWorldMapBasemapModel? activeBasemap,
     required List<IdeWorldMapNode> layerNodes,
     required Map<String, Offset> nodePositions,
     required Map<String, double> nodeZLevels,
@@ -2072,6 +2985,22 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
     final draggedNode = _draggingNodeId != null
         ? widget.worldMap.nodeById(_draggingNodeId)
         : null;
+
+    Rect? basemapRect;
+    if (activeBasemap != null &&
+        activeBasemap.valid &&
+        activeBasemap.boundsBase != null &&
+        activeBasemap.boundsBase!.length == 4) {
+      final b = activeBasemap.boundsBase!;
+      final topLeft = layout.worldToCanvas(Offset(b[0], b[3]));
+      final bottomRight = layout.worldToCanvas(Offset(b[2], b[1]));
+      basemapRect = Rect.fromPoints(topLeft, bottomRight);
+    }
+    final basemapPalette = SvgThemePalette.fromTokens(
+      tokens,
+      isDark: Theme.of(context).brightness == Brightness.dark,
+    );
+    final baseFontStyle = Theme.of(context).textTheme.bodySmall;
 
     return LayoutBuilder(
       builder: (BuildContext ctx, BoxConstraints vp) {
@@ -2111,6 +3040,7 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
                                     _panCanvasBy(d.delta * _currentScale)
                               : null,
                           child: CustomPaint(
+                            key: const Key('ide-map-canvas-paint'),
                             painter: WorldMapCanvasPainter(
                               layout: layout,
                               inLayerEdges: inLayerEdges,
@@ -2124,6 +3054,15 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
                               measureFromId: _measureFromId,
                               measureToId: _measureToId,
                               measureResult: _measureResult,
+                              basemapRect: basemapRect,
+                              basemapSvg: _loadedBasemapSvg,
+                              basemapBitmap: _loadedBasemapBitmap,
+                              basemapPalette: basemapPalette,
+                              basemapOpacity: _basemapOpacity,
+                              basemapVisible: _showBasemap,
+                              basemapFontFamily: baseFontStyle?.fontFamily,
+                              basemapFontFallback:
+                                  baseFontStyle?.fontFamilyFallback,
                             ),
                           ),
                         ),
@@ -3931,6 +4870,106 @@ class _OptimisticCoord {
       preSaveOffset: preSaveOffset,
       formattedCoord: formattedCoord ?? this.formattedCoord,
       saveCompleted: saveCompleted ?? this.saveCompleted,
+    );
+  }
+}
+
+enum _BasemapFailureKind { missing, invalidYaml, unsafeSvg, decodeFailed }
+
+class _BasemapLoadFailure {
+  const _BasemapLoadFailure({
+    required this.file,
+    required this.kind,
+    this.detail,
+  });
+
+  final String file;
+  final _BasemapFailureKind kind;
+  final String? detail;
+}
+
+class _BasemapOpacityMenuEntry extends PopupMenuEntry<String> {
+  const _BasemapOpacityMenuEntry({
+    required this.label,
+    required this.initialOpacity,
+    required this.onChanged,
+  });
+
+  final String label;
+  final double initialOpacity;
+  final ValueChanged<double> onChanged;
+
+  @override
+  double get height => 58;
+
+  @override
+  bool represents(String? value) => false;
+
+  @override
+  State<_BasemapOpacityMenuEntry> createState() =>
+      _BasemapOpacityMenuEntryState();
+}
+
+class _BasemapOpacityMenuEntryState extends State<_BasemapOpacityMenuEntry> {
+  late double _value;
+
+  @override
+  void initState() {
+    super.initState();
+    _value = widget.initialOpacity.clamp(0.2, 1.0);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.yggTokens;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 6, 12, 4),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              Expanded(
+                child: Text(
+                  widget.label,
+                  style: Theme.of(
+                    context,
+                  ).textTheme.labelSmall?.copyWith(color: tokens.inkSecondary),
+                ),
+              ),
+              Text(
+                '${(_value * 100).round()}%',
+                key: const Key('ide-map-basemap-opacity-pct'),
+                style: yggMonoTextStyle(
+                  base: Theme.of(context).textTheme.labelSmall,
+                  platform: Theme.of(context).platform,
+                  fontSize: 11,
+                  color: tokens.inkPrimary,
+                ),
+              ),
+            ],
+          ),
+          SliderTheme(
+            data: SliderTheme.of(context).copyWith(
+              trackHeight: 2.5,
+              thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
+              overlayShape: const RoundSliderOverlayShape(overlayRadius: 12),
+            ),
+            child: Slider(
+              key: const Key('ide-map-basemap-opacity-slider'),
+              value: _value,
+              min: 0.2,
+              max: 1.0,
+              divisions: 16,
+              onChanged: (double next) {
+                setState(() => _value = next);
+                widget.onChanged(next);
+              },
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

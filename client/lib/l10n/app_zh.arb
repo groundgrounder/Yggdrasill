@@ -2072,5 +2072,137 @@
   "ideMapBearingSouthwest": "西南",
   "ideMapBearingSouth": "正南",
   "ideMapBearingSoutheast": "东南",
-  "ideMapBearingSame": "同点"
+  "ideMapBearingSame": "同点",
+  "ideExplorerSectionMaps": "地图",
+  "ideExplorerBitmapMapNotice": "请在地图视图查看或校准此底图",
+  "agentToolNameMapTree": "查看地图结构",
+  "agentToolNameMapDistance": "计算地点距离",
+  "agentToolNameMapSlice": "获取周边切片",
+  "agentToolNameMapCanvas": "获取画布坐标",
+  "agentToolNameMapSaveBasemap": "保存 SVG 底图",
+  "ideMapBasemapTooltip": "底图管理",
+  "ideMapBasemapImport": "导入底图",
+  "ideMapBasemapChooseExisting": "选用已有底图",
+  "ideMapBasemapCalibrate": "校准底图",
+  "ideMapBasemapShow": "显示底图",
+  "ideMapBasemapHide": "隐藏底图",
+  "ideMapBasemapOpacityLabel": "底图透明度",
+  "ideMapBasemapRemove": "移除底图",
+  "ideMapBasemapDrawWithAgent": "用助手绘制底图",
+  "ideMapBasemapExistingEmpty": "当前地图目录暂无可用底图",
+  "ideMapBasemapImportTitle": "选择底图文件",
+  "ideMapBasemapImportedToast": "已导入底图「{file}」",
+  "@ideMapBasemapImportedToast": {
+    "placeholders": {
+      "file": {
+        "type": "String"
+      }
+    }
+  },
+  "ideMapBasemapSavedToast": "已保存底图「{file}」",
+  "@ideMapBasemapSavedToast": {
+    "placeholders": {
+      "file": {
+        "type": "String"
+      }
+    }
+  },
+  "ideMapBasemapRemovedToast": "已解除当前层底图绑定",
+  "ideMapBasemapErrorMissing": "当前层底图文件缺失「{file}」，请重新导入或移除绑定。",
+  "@ideMapBasemapErrorMissing": {
+    "placeholders": {
+      "file": {
+        "type": "String"
+      }
+    }
+  },
+  "ideMapBasemapErrorInvalid": "当前层底图「{file}」无法加载：{reason}",
+  "@ideMapBasemapErrorInvalid": {
+    "placeholders": {
+      "file": {
+        "type": "String"
+      },
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "ideMapBasemapSvgUnsafeReason": "不符合静态 SVG 规范",
+  "ideMapBasemapDecodeFailedReason": "图片解码失败",
+  "ideMapBasemapDismissNotice": "关闭提示",
+  "ideMapBasemapAgentPromptWorld": "请为当前作品的世界根层绘制一张静态 SVG 地形底图。请先调用 ygg_map_canvas 获取物理范围、viewBox 与地点像素坐标，再调用 ygg_map_save_svg_basemap 保存并绑定底图。",
+  "ideMapBasemapAgentPromptLayer": "请为「{layer}」层绘制一张静态 SVG 底图。请先调用 ygg_map_canvas 查询父地点「{layerId}」的物理范围、viewBox 与子地点像素坐标，再调用 ygg_map_save_svg_basemap 保存并绑定底图。",
+  "@ideMapBasemapAgentPromptLayer": {
+    "placeholders": {
+      "layer": {
+        "type": "String"
+      },
+      "layerId": {
+        "type": "String"
+      }
+    }
+  },
+  "ideMapBasemapAgentPrefilledToast": "已在 AI 助手填入绘图请求，可补充画风后发送",
+  "ideMapCalibTitle": "底图校准",
+  "ideMapCalibModeTwoPoints": "两点校准",
+  "ideMapCalibModeRuler": "标尺校准",
+  "ideMapCalibModeManual": "手动范围",
+  "ideMapCalibAnchorOne": "锚点 1",
+  "ideMapCalibAnchorTwo": "锚点 2",
+  "ideMapCalibPointOne": "起点",
+  "ideMapCalibPointTwo": "终点",
+  "ideMapCalibSelectLocation": "绑定地点",
+  "ideMapCalibCustomCoord": "手填坐标",
+  "ideMapCalibTapImageHint": "在预览底图上依次点击标定两个参考点。",
+  "ideMapCalibRulerHint": "在预览底图上点选两点，再填写已知物理距离。",
+  "ideMapCalibManualHint": "填写当前层底图四边物理坐标，须满足西小于东、南小于北。",
+  "ideMapCalibRulerDistanceLabel": "已知距离",
+  "ideMapCalibRulerDistanceHint": "例如：100 里",
+  "ideMapCalibCenterXLabel": "图心 X",
+  "ideMapCalibCenterYLabel": "图心 Y",
+  "ideMapCalibWestLabel": "西边界",
+  "ideMapCalibSouthLabel": "南边界",
+  "ideMapCalibEastLabel": "东边界",
+  "ideMapCalibNorthLabel": "北边界",
+  "ideMapCalibPreviewBounds": "反算范围：{bounds}",
+  "@ideMapCalibPreviewBounds": {
+    "placeholders": {
+      "bounds": {
+        "type": "String"
+      }
+    }
+  },
+  "ideMapCalibFitError": "拟合误差：{error}",
+  "@ideMapCalibFitError": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "ideMapCalibPixelPos": "像素：{x}, {y}",
+  "@ideMapCalibPixelPos": {
+    "placeholders": {
+      "x": {
+        "type": "String"
+      },
+      "y": {
+        "type": "String"
+      }
+    }
+  },
+  "ideMapCalibPickPointPrompt": "点击底图选取",
+  "ideMapCalibSaveAction": "保存底图",
+  "ideMapCalibInvalidBounds": "请填写有效范围，并保证西小于东、南小于北。",
+  "ideMapCalibNeedTwoPoints": "请先在底图上标定两个参考点并填写对应坐标。",
+  "ideMapCalibNeedRuler": "请先在底图上标定标尺两端并填写正数距离。",
+  "ideMapCalibExistingTitle": "选用已有底图",
+  "ideMapCalibFileLabel": "底图文件：{file}",
+  "@ideMapCalibFileLabel": {
+    "placeholders": {
+      "file": {
+        "type": "String"
+      }
+    }
+  }
 }

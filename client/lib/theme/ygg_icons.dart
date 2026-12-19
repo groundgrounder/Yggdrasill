@@ -41,7 +41,9 @@ abstract final class YggIcons {
   static const IconData contextPreview = LucideIcons.scanSearch;
   static const IconData worldMap = LucideIcons.map;
 
-  // 地图测距、空间编辑与联动动作
+  // 地图测距、底图管理、空间编辑与联动动作
+  static const IconData basemap = LucideIcons.images;
+  static const IconData calibrateAnchor = LucideIcons.crosshair;
   static const IconData ruler = LucideIcons.ruler;
   static const IconData movePosition = LucideIcons.move;
   static const IconData elevation = LucideIcons.building2;

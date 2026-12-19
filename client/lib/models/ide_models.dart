@@ -7,6 +7,7 @@ abstract final class YggIdeSchema {
   static const String dirWorldbook = '世界书';
   static const String dirAppearance = '外观';
   static const String dirNovel = '小说';
+  static const String dirMaps = '地图';
   static const String fileCardFace = '卡面.yaml';
   static const String fileConfig = 'yggdrasill.yaml';
   static const String fileAgentsInstructions = 'AGENTS.md';
@@ -29,6 +30,7 @@ abstract final class YggIdeSchema {
     '世界书/角色',
     '外观',
     '小说',
+    '地图',
   };
 
   static const String typeEvent = '事件';
@@ -53,6 +55,34 @@ abstract final class YggIdeSchema {
       path == fileCardFace ||
       path == fileConfig ||
       path == fileAgentsInstructions;
+
+  static bool isMapDirPath(String path) => path.startsWith('$dirMaps/');
+
+  static bool isSvgPath(String path) => path.toLowerCase().endsWith('.svg');
+
+  static bool isBasemapBitmapPath(String path) {
+    final lower = path.toLowerCase();
+    return lower.endsWith('.png') ||
+        lower.endsWith('.jpg') ||
+        lower.endsWith('.jpeg') ||
+        lower.endsWith('.webp');
+  }
+
+  static bool isBasemapAssetPath(String path) =>
+      isSvgPath(path) || isBasemapBitmapPath(path);
+
+  static String mapRelToProjectPath(String mapFile) {
+    final clean = mapFile.trim();
+    if (clean.startsWith('$dirMaps/')) return clean;
+    return '$dirMaps/$clean';
+  }
+
+  static String projectPathToMapRel(String projectPath) {
+    final clean = projectPath.trim();
+    const prefix = '$dirMaps/';
+    if (clean.startsWith(prefix)) return clean.substring(prefix.length);
+    return clean;
+  }
 
   static List<IdeSymbol> filterSymbolsByRefType(
     List<IdeSymbol> symbols,

@@ -3446,4 +3446,203 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get ideMapBearingSame => '同点';
+
+  @override
+  String get ideExplorerSectionMaps => '地图';
+
+  @override
+  String get ideExplorerBitmapMapNotice => '请在地图视图查看或校准此底图';
+
+  @override
+  String get agentToolNameMapTree => '查看地图结构';
+
+  @override
+  String get agentToolNameMapDistance => '计算地点距离';
+
+  @override
+  String get agentToolNameMapSlice => '获取周边切片';
+
+  @override
+  String get agentToolNameMapCanvas => '获取画布坐标';
+
+  @override
+  String get agentToolNameMapSaveBasemap => '保存 SVG 底图';
+
+  @override
+  String get ideMapBasemapTooltip => '底图管理';
+
+  @override
+  String get ideMapBasemapImport => '导入底图';
+
+  @override
+  String get ideMapBasemapChooseExisting => '选用已有底图';
+
+  @override
+  String get ideMapBasemapCalibrate => '校准底图';
+
+  @override
+  String get ideMapBasemapShow => '显示底图';
+
+  @override
+  String get ideMapBasemapHide => '隐藏底图';
+
+  @override
+  String get ideMapBasemapOpacityLabel => '底图透明度';
+
+  @override
+  String get ideMapBasemapRemove => '移除底图';
+
+  @override
+  String get ideMapBasemapDrawWithAgent => '用助手绘制底图';
+
+  @override
+  String get ideMapBasemapExistingEmpty => '当前地图目录暂无可用底图';
+
+  @override
+  String get ideMapBasemapImportTitle => '选择底图文件';
+
+  @override
+  String ideMapBasemapImportedToast(String file) {
+    return '已导入底图「$file」';
+  }
+
+  @override
+  String ideMapBasemapSavedToast(String file) {
+    return '已保存底图「$file」';
+  }
+
+  @override
+  String get ideMapBasemapRemovedToast => '已解除当前层底图绑定';
+
+  @override
+  String ideMapBasemapErrorMissing(String file) {
+    return '当前层底图文件缺失「$file」，请重新导入或移除绑定。';
+  }
+
+  @override
+  String ideMapBasemapErrorInvalid(String file, String reason) {
+    return '当前层底图「$file」无法加载：$reason';
+  }
+
+  @override
+  String get ideMapBasemapSvgUnsafeReason => '不符合静态 SVG 规范';
+
+  @override
+  String get ideMapBasemapDecodeFailedReason => '图片解码失败';
+
+  @override
+  String get ideMapBasemapDismissNotice => '关闭提示';
+
+  @override
+  String get ideMapBasemapAgentPromptWorld =>
+      '请为当前作品的世界根层绘制一张静态 SVG 地形底图。请先调用 ygg_map_canvas 获取物理范围、viewBox 与地点像素坐标，再调用 ygg_map_save_svg_basemap 保存并绑定底图。';
+
+  @override
+  String ideMapBasemapAgentPromptLayer(String layer, String layerId) {
+    return '请为「$layer」层绘制一张静态 SVG 底图。请先调用 ygg_map_canvas 查询父地点「$layerId」的物理范围、viewBox 与子地点像素坐标，再调用 ygg_map_save_svg_basemap 保存并绑定底图。';
+  }
+
+  @override
+  String get ideMapBasemapAgentPrefilledToast => '已在 AI 助手填入绘图请求，可补充画风后发送';
+
+  @override
+  String get ideMapCalibTitle => '底图校准';
+
+  @override
+  String get ideMapCalibModeTwoPoints => '两点校准';
+
+  @override
+  String get ideMapCalibModeRuler => '标尺校准';
+
+  @override
+  String get ideMapCalibModeManual => '手动范围';
+
+  @override
+  String get ideMapCalibAnchorOne => '锚点 1';
+
+  @override
+  String get ideMapCalibAnchorTwo => '锚点 2';
+
+  @override
+  String get ideMapCalibPointOne => '起点';
+
+  @override
+  String get ideMapCalibPointTwo => '终点';
+
+  @override
+  String get ideMapCalibSelectLocation => '绑定地点';
+
+  @override
+  String get ideMapCalibCustomCoord => '手填坐标';
+
+  @override
+  String get ideMapCalibTapImageHint => '在预览底图上依次点击标定两个参考点。';
+
+  @override
+  String get ideMapCalibRulerHint => '在预览底图上点选两点，再填写已知物理距离。';
+
+  @override
+  String get ideMapCalibManualHint => '填写当前层底图四边物理坐标，须满足西小于东、南小于北。';
+
+  @override
+  String get ideMapCalibRulerDistanceLabel => '已知距离';
+
+  @override
+  String get ideMapCalibRulerDistanceHint => '例如：100 里';
+
+  @override
+  String get ideMapCalibCenterXLabel => '图心 X';
+
+  @override
+  String get ideMapCalibCenterYLabel => '图心 Y';
+
+  @override
+  String get ideMapCalibWestLabel => '西边界';
+
+  @override
+  String get ideMapCalibSouthLabel => '南边界';
+
+  @override
+  String get ideMapCalibEastLabel => '东边界';
+
+  @override
+  String get ideMapCalibNorthLabel => '北边界';
+
+  @override
+  String ideMapCalibPreviewBounds(String bounds) {
+    return '反算范围：$bounds';
+  }
+
+  @override
+  String ideMapCalibFitError(String error) {
+    return '拟合误差：$error';
+  }
+
+  @override
+  String ideMapCalibPixelPos(String x, String y) {
+    return '像素：$x, $y';
+  }
+
+  @override
+  String get ideMapCalibPickPointPrompt => '点击底图选取';
+
+  @override
+  String get ideMapCalibSaveAction => '保存底图';
+
+  @override
+  String get ideMapCalibInvalidBounds => '请填写有效范围，并保证西小于东、南小于北。';
+
+  @override
+  String get ideMapCalibNeedTwoPoints => '请先在底图上标定两个参考点并填写对应坐标。';
+
+  @override
+  String get ideMapCalibNeedRuler => '请先在底图上标定标尺两端并填写正数距离。';
+
+  @override
+  String get ideMapCalibExistingTitle => '选用已有底图';
+
+  @override
+  String ideMapCalibFileLabel(String file) {
+    return '底图文件：$file';
+  }
 }
