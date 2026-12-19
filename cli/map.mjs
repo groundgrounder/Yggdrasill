@@ -3,12 +3,25 @@ import defaultPath from 'node:path';
 import {compileWorldbook} from '../core/catalog.mjs';
 import {createProtocol} from '../core/protocol.mjs';
 import {timelineEnd} from '../core/what-if.mjs';
-import {buildSpatialGraph, formatDistance, querySpatialDistance, renderLocationSlice} from '../core/spatial.mjs';
+import {
+  buildSpatialGraph,
+  formatDistance,
+  querySpatialDistance,
+  renderLocationSlice,
+  validateSafeSvg,
+} from '../core/spatial.mjs';
+import {
+  BASEMAP_CANVAS_MAX_PX,
+  BASEMAP_CANVAS_MIN_PX,
+  computeLayerBasemapCanvas,
+} from '../core/spatial-basemap.mjs';
 
 const usage = `用法：ygg map tree <世界书目录> [--json]
       ygg map distance <世界书目录> <起点地点ID> <终点地点ID> [--rate <行程名>] [--json]
       ygg map slice <世界书目录> <焦点地点ID> [--worldline <世界线ID>] [--time <纪年>] [--plan <方案ID>]
         [--state <本局JSON>] [--present <角色组ID>]... [--max-nearby <正整数>] [--json]
+      ygg map canvas <世界书目录> [父地点ID] [--width <正整数>] [--height <正整数>] [--padding <非负数>] [--json]
+      ygg map validate-svg <SVG文件路径> [--json]
       ygg map [--help | -h]
 `;
 
@@ -17,10 +30,21 @@ function fail(kind, message) {
 }
 
 function parse([action, ...args]) {
-  const counts = {tree: 1, distance: 3, slice: 2};
-  if (!Object.hasOwn(counts, action)) fail('参数', `未知子动作：${action ?? '未指定'}`);
-  const allowed = action === 'slice' ? ['--worldline', '--time', '--plan', '--state', '--present', '--max-nearby']
-    : action === 'distance' ? ['--rate'] : [];
+  const ranges = {
+    tree: [1, 1],
+    distance: [3, 3],
+    slice: [2, 2],
+    canvas: [1, 2],
+    'validate-svg': [1, 1],
+  };
+  if (!Object.hasOwn(ranges, action)) fail('参数', `未知子动作：${action ?? '未指定'}`);
+  const allowed = action === 'slice'
+    ? ['--worldline', '--time', '--plan', '--state', '--present', '--max-nearby']
+    : action === 'distance'
+      ? ['--rate']
+      : action === 'canvas'
+        ? ['--width', '--height', '--padding']
+        : [];
   const options = {}, positional = [], present = [];
   for (let i = 0; i < args.length; i++) {
     const key = args[i];
@@ -33,13 +57,42 @@ function parse([action, ...args]) {
     if (key === '--present') present.push(value);
     else options[key] = value;
   }
-  if (positional.length !== counts[action] || positional.some(arg => !arg.trim())) fail('参数', '请核对世界书目录与地点参数数量');
+  const [minPos, maxPos] = ranges[action];
+  if (positional.length < minPos || positional.length > maxPos || positional.some(arg => !arg.trim())) {
+    fail('参数', action === 'validate-svg' ? '请提供待校验的 SVG 文件路径' : '请核对世界书目录与地点参数数量');
+  }
   const limit = options['--max-nearby'] ?? '6';
   if (!/^[1-9]\d*$/u.test(limit) || !Number.isSafeInteger(Number(limit))) fail('参数', '--max-nearby 须为正整数');
   if (options['--state'] && (options['--plan'] || options['--worldline'] || options['--time']))
     fail('参数', '--state 不能与开局选项同用');
-  const [directory, ...ids] = positional;
-  return {action, directory, ids, present, maxNearby: Number(limit), options};
+
+  let width;
+  if (options['--width'] !== undefined) {
+    if (!/^[1-9]\d*$/u.test(options['--width'])) fail('参数', `--width 须为 ${BASEMAP_CANVAS_MIN_PX} 至 ${BASEMAP_CANVAS_MAX_PX} 的正整数`);
+    width = Number(options['--width']);
+    if (!Number.isSafeInteger(width) || width < BASEMAP_CANVAS_MIN_PX || width > BASEMAP_CANVAS_MAX_PX) {
+      fail('参数', `--width 须为 ${BASEMAP_CANVAS_MIN_PX} 至 ${BASEMAP_CANVAS_MAX_PX} 的正整数`);
+    }
+  }
+  let height;
+  if (options['--height'] !== undefined) {
+    if (!/^[1-9]\d*$/u.test(options['--height'])) fail('参数', `--height 须为 ${BASEMAP_CANVAS_MIN_PX} 至 ${BASEMAP_CANVAS_MAX_PX} 的正整数`);
+    height = Number(options['--height']);
+    if (!Number.isSafeInteger(height) || height < BASEMAP_CANVAS_MIN_PX || height > BASEMAP_CANVAS_MAX_PX) {
+      fail('参数', `--height 须为 ${BASEMAP_CANVAS_MIN_PX} 至 ${BASEMAP_CANVAS_MAX_PX} 的正整数`);
+    }
+  }
+  let paddingRatio;
+  if (options['--padding'] !== undefined) {
+    if (!/^(?:\d+(?:\.\d+)?|\.\d+)$/u.test(options['--padding'])) fail('参数', '--padding 须为 0 至 1 之间的非负数');
+    paddingRatio = Number(options['--padding']);
+    if (!Number.isFinite(paddingRatio) || paddingRatio < 0 || paddingRatio > 1) {
+      fail('参数', '--padding 须为 0 至 1 之间的非负数');
+    }
+  }
+
+  const [target, ...ids] = positional;
+  return {action, target, ids, present, maxNearby: Number(limit), width, height, paddingRatio, options};
 }
 
 async function loadView(options, catalog, decl, {fs, path, cwd}) {
@@ -85,6 +138,38 @@ function treeText(graph) {
   return lines.join('\n');
 }
 
+function canvasText(canvas) {
+  const targetLabel = canvas.targetLocationId ?? '世界根';
+  const lines = [
+    `目标层：${targetLabel}（${canvas.targetFile}）`,
+    `空间分区：${canvas.spaceId} · 推荐底图：${canvas.recommendedBasemapFile}`,
+    `物理范围：[${canvas.boundsFormatted.join(', ')}]（宽 ${canvas.scale.physicalWidthText} × 高 ${canvas.scale.physicalHeightText}）`,
+    `viewBox：${canvas.viewBox.attr}`,
+  ];
+  if (canvas.existingBasemap) {
+    lines.push(
+      `既有底图：${canvas.existingBasemap.file}（${canvas.existingBasemap.valid ? '有效' : `无效：${canvas.existingBasemap.error}`}）`,
+    );
+  }
+  lines.push('子地点像素对照：');
+  if (!canvas.nodes.length) {
+    lines.push('  （当前层无直接子地点）');
+  } else {
+    for (const node of canvas.nodes) {
+      const posText = node.svgPos ? `(${node.svgPos[0]}, ${node.svgPos[1]})` : '未定位';
+      lines.push(`  - ${node.id}${node.name !== node.id ? `（${node.name}）` : ''} -> ${posText}`);
+    }
+  }
+  if (canvas.edges.length) {
+    lines.push('同层通道：');
+    for (const edge of canvas.edges) {
+      const attrs = [edge.terrain, edge.method, edge.physicalDistanceText].filter(Boolean).join(' · ');
+      lines.push(`  - ${edge.from} ${edge.bidirectional ? '↔' : '→'} ${edge.to}${attrs ? `（${attrs}）` : ''}`);
+    }
+  }
+  return lines.join('\n');
+}
+
 export async function runMap(args, {cwd = process.cwd(), stdout = process.stdout, stderr = process.stderr,
   fs = defaultFs, path = defaultPath} = {}) {
   if (args.includes('--help') || args.includes('-h')) { stdout.write(usage); return 0; }
@@ -94,12 +179,59 @@ export async function runMap(args, {cwd = process.cwd(), stdout = process.stdout
     return 0;
   }
   try {
-    const {action, directory, ids, options, present, maxNearby} = parse(args);
-    const root = path.resolve(cwd, directory);
+    const {action, target, ids, options, present, maxNearby, width, height, paddingRatio} = parse(args);
+
+    if (action === 'validate-svg') {
+      const filePath = path.resolve(cwd, target);
+      let content;
+      try {
+        content = await fs.readFile(filePath, 'utf8');
+      } catch (err) {
+        fail('读取失败', `无法读取 SVG 文件 ${filePath}：${err.message}`);
+      }
+      const result = validateSafeSvg(content);
+      if (result.ok) {
+        return output({文件: filePath, 合法: true, 错误: []}, `通过：${filePath}`);
+      }
+      for (const message of result.errors) {
+        stderr.write(`错误 地图.SVG安全：${message}\n`);
+      }
+      if (json) {
+        stdout.write(
+          JSON.stringify(
+            {
+              文件: filePath,
+              合法: false,
+              错误: result.errors,
+              异常: result.errors.map(message => ({规则: '地图.SVG安全', 说明: message})),
+            },
+            null,
+            2,
+          ) + '\n',
+        );
+      }
+      return 1;
+    }
+
+    const root = path.resolve(cwd, target);
     const {catalog, decl, issues} = await compileWorldbook(root, {fs, path});
     const errors = issues.filter(item => item.级别 === '错误');
     if (errors.length) fail('读取失败', errors.map(item => `${item.文件}：${item.说明}`).join('；'));
     const graph = buildSpatialGraph(catalog, decl);
+
+    if (action === 'canvas') {
+      const parentId = ids[0] ?? null;
+      if (parentId && !graph.nodes.has(parentId)) fail('地点', `地点不存在：${parentId}`);
+      const canvas = computeLayerBasemapCanvas(graph, {
+        catalog,
+        parentId,
+        width,
+        height,
+        paddingRatio,
+      });
+      return output({世界书: root, ...canvas}, canvasText(canvas));
+    }
+
     if (!graph.nodes.size) fail('地点库', '世界书没有可查询的地点');
     for (const id of ids) if (!graph.nodes.has(id)) fail('地点', `地点不存在：${id}`);
     const [from, to] = ids;

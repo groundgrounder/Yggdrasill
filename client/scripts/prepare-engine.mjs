@@ -479,7 +479,7 @@ async function buildBundledSanguoZip() {
       if (stat.isSymbolicLink()) continue;
       const relPath = relPrefix ? `${relPrefix}/${item.name}` : item.name;
       if (stat.isDirectory()) {
-        if (!relPrefix && !['世界书', '外观', '小说'].includes(item.name)) continue;
+        if (!relPrefix && !['世界书', '外观', '小说', '地图'].includes(item.name)) continue;
         await walk(fullPath, relPath);
       } else if (stat.isFile()) {
         if (!relPrefix && !['卡面.yaml', 'yggdrasill.yaml'].includes(item.name)) continue;
