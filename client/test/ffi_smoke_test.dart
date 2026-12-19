@@ -892,4 +892,187 @@ void main() {
     },
     timeout: const Timeout(Duration(seconds: 60)),
   );
+
+  test(
+    'Dart → Rust (FRB) → QuickJS basemap import, binary read, canvas, validate-svg, calibrate & set/clear roundtrip',
+    () async {
+      final tmpDir = await Directory.systemTemp.createTemp('ygg-ffi-basemap-');
+      addTearDown(() async {
+        if (tmpDir.existsSync()) await tmpDir.delete(recursive: true);
+      });
+
+      final projDir = '${tmpDir.path}/basemap_work';
+      final initRaw = await gateway.workspaceInitLocalProject(
+        appDataDir: tmpDir.path,
+        rootPath: projDir,
+        title: '沧澜图志',
+      );
+      final initMap = jsonDecode(initRaw) as Map<String, dynamic>;
+      expect(initMap['ok'], isTrue);
+      final files = Map<String, String>.from(
+        (initMap['files'] as Map).map(
+          (dynamic k, dynamic v) => MapEntry(k.toString(), v.toString()),
+        ),
+      );
+      files['世界书/地点/青石街/青石街.txt'] =
+          '地点ID: 青石街\n类型: 区域\n概况: 雨后反光的青石长街。\n坐标: [0米, 0米]\n';
+      files['世界书/地点/钟楼/钟楼.txt'] =
+          '地点ID: 钟楼\n类型: 区域\n概况: 俯瞰全城的石砌钟楼。\n坐标: [1500米, 2000米]\n';
+      final cfgRaw = await gateway.ideUpdateLocationSpatial(
+        filesJson: jsonEncode(files),
+        payloadJson: jsonEncode(<String, Object?>{
+          'action': 'initSpatialConfig',
+          'preset': 'modern',
+        }),
+      );
+      final cfgMap = jsonDecode(cfgRaw) as Map<String, dynamic>;
+      files[cfgMap['file'] as String] = cfgMap['content'] as String;
+
+      // 1. workspaceImportBasemap & workspaceReadBinaryFile (SVG + PNG + 安全拦截)
+      const safeSvg =
+          '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 800"><rect width="1000" height="800" fill="var(--ygg-paper, #f7f4ee)"/><text x="500" y="400">青石街</text></svg>';
+      final importSvgRaw = await gateway.workspaceImportBasemap(
+        rootPath: projDir,
+        bytes: Uint8List.fromList(utf8.encode(safeSvg)),
+        targetRelPath: '地图/world.svg',
+      );
+      final importSvg = jsonDecode(importSvgRaw) as Map<String, dynamic>;
+      expect(importSvg['ok'], isTrue);
+      expect(importSvg['mapFile'], 'world.svg');
+      expect(importSvg['kind'], 'svg');
+
+      final validPng = Uint8List.fromList(<int>[
+        0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D,
+        0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+        0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4, 0x89, 0x00, 0x00, 0x00,
+        0x0A, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0x00, 0x01, 0x00, 0x00,
+        0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00, 0x00, 0x00, 0x00, 0x49,
+        0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+      ]);
+      final importPngRaw = await gateway.workspaceImportBasemap(
+        rootPath: projDir,
+        bytes: validPng,
+        targetRelPath: '地图/terrain.png',
+      );
+      final importPng = jsonDecode(importPngRaw) as Map<String, dynamic>;
+      expect(importPng['ok'], isTrue);
+      expect(importPng['kind'], 'bitmap');
+
+      final readPng = await gateway.workspaceReadBinaryFile(
+        rootPath: projDir,
+        relPath: '地图/terrain.png',
+      );
+      expect(readPng, orderedEquals(validPng));
+
+      await expectLater(
+        gateway.workspaceImportBasemap(
+          rootPath: projDir,
+          bytes: Uint8List.fromList(utf8.encode('<svg><script>alert(1)</script></svg>')),
+          targetRelPath: '地图/evil.svg',
+        ),
+        throwsA(anything),
+      );
+
+      // 2. ideValidateSafeSvg
+      final validSvgRes =
+          jsonDecode(await gateway.ideValidateSafeSvg(svgText: safeSvg))
+              as Map<String, dynamic>;
+      expect(validSvgRes['ok'], isTrue);
+      final invalidSvgRes =
+          jsonDecode(
+                await gateway.ideValidateSafeSvg(
+                  svgText: '<svg><script>alert(1)</script></svg>',
+                ),
+              )
+              as Map<String, dynamic>;
+      expect(invalidSvgRes['ok'], isFalse);
+
+      // 3. ideMapBasemapCanvas
+      files['地图/world.svg'] = safeSvg;
+      final canvasRaw = await gateway.ideMapBasemapCanvas(
+        filesJson: jsonEncode(files),
+        optionsJson: jsonEncode(<String, Object?>{'width': 1000, 'height': 800}),
+      );
+      final canvas = jsonDecode(canvasRaw) as Map<String, dynamic>;
+      expect(canvas['ok'], isTrue);
+      expect((canvas['viewBox'] as Map)['attr'], '0 0 1000 800');
+      expect((canvas['nodes'] as List).length, greaterThanOrEqualTo(2));
+
+      // 4. ideCalibrateBasemapBounds (two_points & ruler)
+      final calibTwoRaw = await gateway.ideCalibrateBasemapBounds(
+        payloadJson: jsonEncode(<String, Object?>{
+          'mode': 'two_points',
+          'imageWidth': 1000,
+          'imageHeight': 500,
+          'anchorA': <String, Object?>{
+            'px': 0,
+            'py': 500,
+            'worldX': 0,
+            'worldY': 0,
+          },
+          'anchorB': <String, Object?>{
+            'px': 1000,
+            'py': 0,
+            'worldX': 2000,
+            'worldY': 1000,
+          },
+        }),
+      );
+      final calibTwo = jsonDecode(calibTwoRaw) as Map<String, dynamic>;
+      expect(calibTwo['ok'], isTrue);
+      expect(calibTwo['boundsBase'], orderedEquals(<num>[0, 0, 2000, 1000]));
+
+      final calibRulerRaw = await gateway.ideCalibrateBasemapBounds(
+        payloadJson: jsonEncode(<String, Object?>{
+          'mode': 'ruler',
+          'imageWidth': 800,
+          'imageHeight': 400,
+          'pointA': <String, Object?>{'px': 200, 'py': 200},
+          'pointB': <String, Object?>{'px': 600, 'py': 200},
+          'knownDistanceBase': 1000,
+          'centerWorldX': 0,
+          'centerWorldY': 0,
+        }),
+      );
+      final calibRuler = jsonDecode(calibRulerRaw) as Map<String, dynamic>;
+      expect(calibRuler['ok'], isTrue);
+      expect(
+        calibRuler['boundsBase'],
+        orderedEquals(<num>[-1000, -500, 1000, 500]),
+      );
+
+      // 5. ideUpdateLocationSpatial(setBasemap / clearBasemap) + ideBuildWorldVisuals
+      final setRaw = await gateway.ideUpdateLocationSpatial(
+        filesJson: jsonEncode(files),
+        payloadJson: jsonEncode(<String, Object?>{
+          'action': 'setBasemap',
+          'file': 'world.svg',
+          'bounds': <String>['-500米', '-500米', '2000米', '2500米'],
+        }),
+      );
+      final setMap = jsonDecode(setRaw) as Map<String, dynamic>;
+      expect(setMap['ok'], isTrue);
+      files[setMap['file'] as String] = setMap['content'] as String;
+
+      final visWithBasemap = IdeWorldVisualsModel.parse(
+        await gateway.ideBuildWorldVisuals(filesJson: jsonEncode(files)),
+      );
+      expect(visWithBasemap.worldMap.rootBasemap?.file, 'world.svg');
+      expect(visWithBasemap.worldMap.rootBasemap?.valid, isTrue);
+
+      final clearRaw = await gateway.ideUpdateLocationSpatial(
+        filesJson: jsonEncode(files),
+        payloadJson: jsonEncode(<String, Object?>{'action': 'clearBasemap'}),
+      );
+      final clearMap = jsonDecode(clearRaw) as Map<String, dynamic>;
+      expect(clearMap['ok'], isTrue);
+      files[clearMap['file'] as String] = clearMap['content'] as String;
+
+      final visCleared = IdeWorldVisualsModel.parse(
+        await gateway.ideBuildWorldVisuals(filesJson: jsonEncode(files)),
+      );
+      expect(visCleared.worldMap.rootBasemap, isNull);
+    },
+    timeout: const Timeout(Duration(seconds: 60)),
+  );
 }

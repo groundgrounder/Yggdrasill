@@ -790,7 +790,10 @@ class _IdeWorldMapBasemapCalibrationDialogState
                 pointA: p1,
                 pointB: p2,
                 drawRulerLine: _mode == BasemapCalibrationMode.ruler,
-                fontFamily: yggUiFontFamily(platform: platform),
+                fontFamily:
+                    DefaultTextStyle.of(context).style.fontFamily ??
+                    yggUiFontFamily(platform: platform) ??
+                    yggUiFontFallback(platform: platform).first,
                 fontFamilyFallback: yggUiFontFallback(platform: platform),
               ),
               size: Size.infinite,
@@ -1443,6 +1446,8 @@ class _CalibrationPreviewPainter extends CustomPainter {
       text: TextSpan(
         text: tag,
         style: TextStyle(
+          fontFamily: fontFamily,
+          fontFamilyFallback: fontFamilyFallback,
           fontSize: 10,
           fontWeight: FontWeight.w700,
           color: tokens.canvas,

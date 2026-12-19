@@ -6649,7 +6649,7 @@ abstract class AppLocalizations {
   /// No description provided for @ideMapCalibSelectLocation.
   ///
   /// In zh, this message translates to:
-  /// **'绑定地点'**
+  /// **'绑定地点：'**
   String get ideMapCalibSelectLocation;
 
   /// No description provided for @ideMapCalibCustomCoord.

@@ -2151,7 +2151,7 @@
   "ideMapCalibAnchorTwo": "锚点 2",
   "ideMapCalibPointOne": "起点",
   "ideMapCalibPointTwo": "终点",
-  "ideMapCalibSelectLocation": "绑定地点",
+  "ideMapCalibSelectLocation": "绑定地点：",
   "ideMapCalibCustomCoord": "手填坐标",
   "ideMapCalibTapImageHint": "在预览底图上依次点击标定两个参考点。",
   "ideMapCalibRulerHint": "在预览底图上点选两点，再填写已知物理距离。",

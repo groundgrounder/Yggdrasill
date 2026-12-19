@@ -3570,7 +3570,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get ideMapCalibPointTwo => '终点';
 
   @override
-  String get ideMapCalibSelectLocation => '绑定地点';
+  String get ideMapCalibSelectLocation => '绑定地点：';
 
   @override
   String get ideMapCalibCustomCoord => '手填坐标';

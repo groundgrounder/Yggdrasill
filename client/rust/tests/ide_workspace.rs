@@ -60,7 +60,10 @@ fn quickjs_checks_svg_namespaces_and_external_images() {
     for (svg, safe) in [
         (standard, true),
         (r#"<svg xmlns="http://www.w3.org/1999/xhtml"/>"#, false),
-        ("<svg><style>.a{background:image-set('//evil.com/a.png' 1x)}</style></svg>", false),
+        (
+            "<svg><style>.a{background:image-set('//evil.com/a.png' 1x)}</style></svg>",
+            false,
+        ),
     ] {
         files.insert("地图/map.svg".into(), svg.into());
         let raw = engine::check_worldbook(serde_json::to_string(&files).unwrap()).unwrap();

@@ -12,6 +12,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:yggdrasill_client/app.dart';
 import 'package:yggdrasill_client/bridge/ygg_bridge.dart';
+import 'package:yggdrasill_client/features/agent/agent_assistant_panel.dart';
 import 'package:yggdrasill_client/features/ide/ide_shell_page.dart';
 import 'package:yggdrasill_client/features/ide/visuals/ide_visuals_hub.dart';
 import 'package:yggdrasill_client/features/ide/visuals/ide_world_map_layout.dart';
@@ -106,11 +107,13 @@ Map<String, dynamic> _buildPositionedWorldMapJson({
   bool includeSpatialConfig = true,
   bool positioned = true,
   List<double>? lighthouseOffset,
+  Map<String, dynamic>? rootBasemap,
 }) {
   final lhOffset = lighthouseOffset ?? const <double>[1800, 600];
   return <String, dynamic>{
     'hasSpatialConfig': includeSpatialConfig,
     'hasAnySpatialFields': positioned,
+    'rootBasemap': rootBasemap,
     'spatial': includeSpatialConfig
         ? <String, dynamic>{
             'baseUnit': '步',
@@ -480,6 +483,7 @@ IdeWorldVisualsModel _buildVisualsModel({
   bool includeSpatialConfig = true,
   bool positioned = true,
   List<double>? lighthouseOffset,
+  Map<String, dynamic>? rootBasemap,
 }) {
   return IdeWorldVisualsModel.parse(
     jsonEncode(<String, dynamic>{
@@ -503,6 +507,7 @@ IdeWorldVisualsModel _buildVisualsModel({
         includeSpatialConfig: includeSpatialConfig,
         positioned: positioned,
         lighthouseOffset: lighthouseOffset,
+        rootBasemap: rootBasemap,
       ),
     }),
   );
@@ -515,11 +520,18 @@ class _WorldMapTestGateway
     required this.files,
     this.hasSpatialConfig = true,
     this.positioned = true,
+    this.rootBasemap,
   });
 
   final Map<String, String> files;
   bool hasSpatialConfig;
   bool positioned;
+  Map<String, dynamic>? rootBasemap;
+  final Map<String, Uint8List> binaryFiles = <String, Uint8List>{};
+  final List<Map<String, dynamic>> calibrateCalls = <Map<String, dynamic>>[];
+  final List<String> importedBasemaps = <String>[];
+  int agentRunCalls = 0;
+  void Function()? onMockAgentMutate;
   List<double>? lastSavedLighthouseOffset;
   String? activeChapterLocation = '上城';
   final String activeChapterTime = '雾纪001年03月05日';
@@ -599,6 +611,7 @@ class _WorldMapTestGateway
         includeSpatialConfig: hasSpatialConfig,
         positioned: positioned,
         lighthouseOffset: lastSavedLighthouseOffset,
+        rootBasemap: rootBasemap,
       ),
     });
   }
@@ -945,7 +958,311 @@ class _WorldMapTestGateway
         'content': '地点ID: $locId\n类型: 地标\n概况: 已通过地图拖拽更新坐标。\n坐标: [$coordYaml]\n',
       });
     }
+    if (action == 'setBasemap') {
+      final file = (payload['file'] ?? '').toString().trim();
+      final boundsRaw = payload['bounds'];
+      if (file.isEmpty || boundsRaw is! List || boundsRaw.length != 4) {
+        return jsonEncode(<String, dynamic>{
+          'ok': false,
+          'error': '底图参数不合法',
+        });
+      }
+      const units = <String, double>{'里': 300.0, '丈': 2.0, '步': 1.0};
+      final parsedBounds = <double>[];
+      for (final item in boundsRaw) {
+        if (item is num && item.isFinite) {
+          parsedBounds.add(item.toDouble());
+        } else {
+          final text = item.toString().trim();
+          var v = double.tryParse(text);
+          if (v == null) {
+            for (final e in units.entries) {
+              if (text.endsWith(e.key)) {
+                final numPart =
+                    text.substring(0, text.length - e.key.length).trim();
+                final n = double.tryParse(numPart);
+                if (n != null) {
+                  v = n * e.value;
+                  break;
+                }
+              }
+            }
+          }
+          if (v == null || !v.isFinite) {
+            return jsonEncode(<String, dynamic>{
+              'ok': false,
+              'error': '无法解析底图边界：$text',
+            });
+          }
+          parsedBounds.add(v);
+        }
+      }
+      if (!(parsedBounds[0] < parsedBounds[2] &&
+          parsedBounds[1] < parsedBounds[3])) {
+        return jsonEncode(<String, dynamic>{
+          'ok': false,
+          'error': '底图范围须满足西小于东且南小于北',
+        });
+      }
+      rootBasemap = <String, dynamic>{
+        'file': file,
+        'rawBounds': boundsRaw,
+        'boundsBase': parsedBounds,
+        'valid': true,
+      };
+      final outPath = '世界书/地点/地点.txt';
+      final content =
+          '底图:\n  文件: $file\n  范围: [${boundsRaw.join(', ')}]\n说明: 已绑定底图。\n';
+      files[outPath] = content;
+      return jsonEncode(<String, dynamic>{
+        'ok': true,
+        'file': outPath,
+        'content': content,
+        'boundsBase': parsedBounds,
+      });
+    }
+    if (action == 'clearBasemap') {
+      rootBasemap = null;
+      final outPath = '世界书/地点/地点.txt';
+      const content = '说明: 已移除底图绑定。\n';
+      files[outPath] = content;
+      return jsonEncode(<String, dynamic>{
+        'ok': true,
+        'file': outPath,
+        'content': content,
+      });
+    }
     return jsonEncode(<String, dynamic>{'ok': false, 'error': '未知动作'});
+  }
+
+  @override
+  Future<Uint8List> workspaceReadBinaryFile({
+    required String rootPath,
+    required String relPath,
+  }) async {
+    final hit = binaryFiles[relPath];
+    if (hit != null) return hit;
+    final txt = files[relPath];
+    if (txt != null) return Uint8List.fromList(utf8.encode(txt));
+    throw StateError('文件不存在：$relPath');
+  }
+
+  @override
+  Future<String> workspaceImportBasemap({
+    required String rootPath,
+    String? sourcePath,
+    Uint8List? bytes,
+    required String targetRelPath,
+  }) async {
+    final rel = targetRelPath.startsWith('地图/')
+        ? targetRelPath
+        : '地图/$targetRelPath';
+    final mapFile = rel.substring('地图/'.length);
+    importedBasemaps.add(rel);
+    if (bytes != null) {
+      binaryFiles[rel] = bytes;
+    } else if (!binaryFiles.containsKey(rel) && !files.containsKey(rel)) {
+      files[rel] = _wugangTerrainSvg;
+    }
+    return jsonEncode(<String, dynamic>{
+      'ok': true,
+      'path': rel,
+      'mapFile': mapFile,
+      'kind': mapFile.toLowerCase().endsWith('.svg') ? 'svg' : 'bitmap',
+    });
+  }
+
+  @override
+  Future<String> ideCalibrateBasemapBounds({
+    required String payloadJson,
+  }) async {
+    final p = jsonDecode(payloadJson) as Map<String, dynamic>;
+    calibrateCalls.add(p);
+    final mode = (p['mode'] ?? '').toString();
+    final imgW = (p['imageWidth'] as num).toDouble();
+    final imgH = (p['imageHeight'] as num).toDouble();
+    const units = <String, double>{'里': 300.0, '丈': 2.0, '步': 1.0};
+    double? parseLen(dynamic raw) {
+      if (raw is num) return raw.toDouble();
+      final t = (raw ?? '').toString().trim();
+      final pure = double.tryParse(t);
+      if (pure != null) return pure;
+      for (final e in units.entries) {
+        if (t.endsWith(e.key)) {
+          final n = double.tryParse(t.substring(0, t.length - e.key.length).trim());
+          if (n != null) return n * e.value;
+        }
+      }
+      return null;
+    }
+
+    String fmtLi(double v) {
+      final r = double.parse((v / 300.0).toStringAsFixed(2));
+      return '${r == r.roundToDouble() ? r.round() : r}里';
+    }
+
+    if (mode == 'two_points') {
+      final a = p['anchorA'] as Map<String, dynamic>;
+      final b = p['anchorB'] as Map<String, dynamic>;
+      final ax = (a['px'] as num).toDouble();
+      final ay = (a['py'] as num).toDouble();
+      final awx = parseLen(a['worldX']) ?? 0.0;
+      final awy = parseLen(a['worldY']) ?? 0.0;
+      final bx = (b['px'] as num).toDouble();
+      final by = (b['py'] as num).toDouble();
+      final bwx = parseLen(b['worldX']) ?? 0.0;
+      final bwy = parseLen(b['worldY']) ?? 0.0;
+      final du = bx - ax;
+      final dv = by - ay;
+      final pxDist = math.sqrt(du * du + dv * dv);
+      if (pxDist < 4) {
+        return jsonEncode(<String, dynamic>{
+          'ok': false,
+          'error': '两锚点像素间距过近',
+        });
+      }
+      final dx = bwx - awx;
+      final dy = bwy - awy;
+      final wDist = math.sqrt(dx * dx + dy * dy);
+      if (wDist <= 0 || dx * du - dy * dv <= 0) {
+        return jsonEncode(<String, dynamic>{
+          'ok': false,
+          'error': '两锚点方向相反或重合',
+        });
+      }
+      final scale = wDist / pxDist;
+      final midU = (ax + bx) / 2;
+      final midV = (ay + by) / 2;
+      final midX = (awx + bwx) / 2;
+      final midY = (awy + bwy) / 2;
+      final west = midX - midU * scale;
+      final east = midX + (imgW - midU) * scale;
+      final north = midY + midV * scale;
+      final south = midY - (imgH - midV) * scale;
+      final errA = math.sqrt(
+        math.pow(west + ax * scale - awx, 2) +
+            math.pow(north - ay * scale - awy, 2),
+      );
+      final errB = math.sqrt(
+        math.pow(west + bx * scale - bwx, 2) +
+            math.pow(north - by * scale - bwy, 2),
+      );
+      final maxErr = math.max(errA, errB);
+      final bounds = <double>[west, south, east, north];
+      return jsonEncode(<String, dynamic>{
+        'ok': true,
+        'mode': 'two_points',
+        'boundsBase': bounds,
+        'boundsFormatted': bounds.map(fmtLi).toList(),
+        'maxErrorBase': maxErr,
+        'maxErrorText': '${maxErr.toStringAsFixed(1)} 步',
+      });
+    }
+    if (mode == 'ruler') {
+      final a = p['pointA'] as Map<String, dynamic>;
+      final b = p['pointB'] as Map<String, dynamic>;
+      final dx = (b['px'] as num).toDouble() - (a['px'] as num).toDouble();
+      final dy = (b['py'] as num).toDouble() - (a['py'] as num).toDouble();
+      final pxDist = math.sqrt(dx * dx + dy * dy);
+      final known = parseLen(p['knownDistance'] ?? p['knownDistanceBase']);
+      if (pxDist < 4 || known == null || known <= 0) {
+        return jsonEncode(<String, dynamic>{'ok': false, 'error': '标尺参数非法'});
+      }
+      final cx = parseLen(p['centerWorldX']) ?? 0.0;
+      final cy = parseLen(p['centerWorldY']) ?? 0.0;
+      final scale = known / pxDist;
+      final halfW = imgW * scale / 2;
+      final halfH = imgH * scale / 2;
+      final bounds = <double>[cx - halfW, cy - halfH, cx + halfW, cy + halfH];
+      return jsonEncode(<String, dynamic>{
+        'ok': true,
+        'mode': 'ruler',
+        'boundsBase': bounds,
+        'boundsFormatted': bounds.map(fmtLi).toList(),
+        'maxErrorBase': 0.0,
+        'maxErrorText': '0 步',
+      });
+    }
+    return jsonEncode(<String, dynamic>{'ok': false, 'error': '不支持的模式'});
+  }
+
+  @override
+  Stream<AgentStreamEvent> agentRunTurn(AgentRunRequest request) {
+    agentRunCalls++;
+    if (onMockAgentMutate != null) {
+      onMockAgentMutate!();
+      return Stream<AgentStreamEvent>.fromIterable(const <AgentStreamEvent>[
+        AgentStreamEvent.toolCallStarted(
+          callId: 'c-hot',
+          name: 'ygg_map_save_svg_basemap',
+        ),
+        AgentStreamEvent.toolCallFinished(
+          callId: 'c-hot',
+          name: 'ygg_map_save_svg_basemap',
+          ok: true,
+          outputJson: '{"ok":true,"path":"地图/wugang-terrain.svg"}',
+        ),
+        AgentStreamEvent.turnChangesReady(
+          summary: AgentTurnChangeSummary(
+            snapshotId: 'snap-hot-1',
+            createdAt: '2026-12-20T05:00:00Z',
+            userPromptPreview: '重绘底图',
+            files: <AgentFileChange>[
+              AgentFileChange(
+                path: '地图/wugang-terrain.svg',
+                kind: AgentFileChangeKind.modified,
+                linesAdded: 1,
+                linesRemoved: 0,
+              ),
+            ],
+            rolledBack: false,
+          ),
+        ),
+        AgentStreamEvent.done(
+          summary: '已重绘底图',
+          steps: 1,
+          stepLimitReached: false,
+        ),
+      ]);
+    }
+    return const Stream<AgentStreamEvent>.empty();
+  }
+
+  @override
+  Future<String> workspaceOpenLocal({
+    required String appDataDir,
+    required String rootPath,
+  }) async {
+    final nodes = <Map<String, dynamic>>[
+      for (final path in files.keys)
+        <String, dynamic>{
+          'path': path,
+          'name': path.split('/').last,
+          'section': path.startsWith('地图/') ? '地图' : '世界书',
+          'is_dir': false,
+          'size': files[path]!.length,
+          'fingerprint': 'fp-${files[path]!.hashCode}',
+        },
+      for (final path in binaryFiles.keys)
+        <String, dynamic>{
+          'path': path,
+          'name': path.split('/').last,
+          'section': '地图',
+          'is_dir': false,
+          'size': binaryFiles[path]!.length,
+          'fingerprint': 'fp-bin-${binaryFiles[path]!.length}',
+        },
+    ];
+    return jsonEncode(<String, dynamic>{
+      'rootPath': rootPath,
+      'title': '雾港志',
+      'fileCount': nodes.length,
+      'nodes': nodes,
+      'files': files,
+      'fingerprints': <String, String>{
+        for (final n in nodes) n['path'] as String: n['fingerprint'] as String,
+      },
+    });
   }
 
   @override
@@ -3740,4 +4057,777 @@ void main() {
       expect(find.byKey(const Key('ide-map-coord-editor')), findsNothing);
     },
   );
+
+  testWidgets(
+    'YG-MAP-03A：SVG 底图精准对齐（< 0.5 px）、亮暗语义色切换、显隐与透明度调节、窄分屏 0 溢出与 2× 截图',
+    (WidgetTester tester) async {
+      await _loadCaptureFonts(tester);
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final files = <String, String>{
+        '世界书/设定/空间.yaml': '基准单位: 步\n',
+        '世界书/地点/地点.txt':
+            '底图:\n  文件: wugang-terrain.svg\n  范围: [-2里, -2里, 8里, 4里]\n',
+        '地图/wugang-terrain.svg': _wugangTerrainSvg,
+      };
+      final rootBasemap = <String, dynamic>{
+        'file': 'wugang-terrain.svg',
+        'rawBounds': const <String>['-2里', '-2里', '8里', '4里'],
+        'boundsBase': const <double>[-600, -600, 2400, 1200],
+        'valid': true,
+      };
+      final gateway = _WorldMapTestGateway(
+        files: files,
+        rootBasemap: rootBasemap,
+      );
+      final visuals = _buildVisualsModel(rootBasemap: rootBasemap);
+      var themeMode = ThemeMode.light;
+      late StateSetter hostSetState;
+
+      await tester.pumpWidget(
+        StatefulBuilder(
+          builder: (BuildContext context, StateSetter setState) {
+            hostSetState = setState;
+            return _wrapMapApp(
+              themeMode: themeMode,
+              child: Scaffold(
+                body: IdeWorldMapView(
+                  worldMap: visuals.worldMap,
+                  gateway: gateway,
+                  filesProvider: () => files,
+                  workspaceRootPath: '/tmp/wugang',
+                  onOpenSource: (_, _) {},
+                  initialSelectedNodeId: '上城',
+                ),
+              ),
+            );
+          },
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 1. 验证 SVG 底图加载成功，且 3 个节点标记圆心与底图内物理坐标严格对齐（偏差 < 0.5 px）
+      final customPaintFinder = find.byKey(const Key('ide-map-canvas-paint'));
+      expect(customPaintFinder, findsOneWidget);
+      final painterLight =
+          tester.widget<CustomPaint>(customPaintFinder).painter!
+              as WorldMapCanvasPainter;
+      expect(painterLight.basemapSvg, isNotNull);
+      expect(painterLight.basemapRect, isNotNull);
+      expect(painterLight.basemapPalette?.isDark, isFalse);
+
+      final paintBox = tester.renderObject<RenderBox>(customPaintFinder);
+      final rect = painterLight.basemapRect!;
+      const expectedSvgCoords = <String, Offset>{
+        '上城': Offset(200, 200),
+        '码头区': Offset(500, 400),
+        '灯塔': Offset(800, 200),
+      };
+      for (final entry in expectedSvgCoords.entries) {
+        final expectedLocal = Offset(
+          rect.left + (entry.value.dx / 1000.0) * rect.width,
+          rect.top + (entry.value.dy / 600.0) * rect.height,
+        );
+        final expectedGlobal = paintBox.localToGlobal(expectedLocal);
+        final actualCenter = tester.getCenter(
+          find.byKey(Key('ide-map-node-marker-${entry.key}')),
+        );
+        expect(
+          (actualCenter - expectedGlobal).distance,
+          lessThan(0.5),
+          reason: '节点 ${entry.key} 圆心须与 SVG 底图坐标对齐误差 < 0.5 px',
+        );
+      }
+
+      // 截取 2× 亮色 SVG 底图实证
+      await _captureScreenshot(tester, '01-svg-basemap-light-2x.png');
+
+      // 2. 切换深炭暗色主题 -> 同一 SVG 语义色板自动切换并截取 2× 暗色实证
+      hostSetState(() => themeMode = ThemeMode.dark);
+      await tester.pumpAndSettle();
+      final painterDark =
+          tester.widget<CustomPaint>(customPaintFinder).painter!
+              as WorldMapCanvasPainter;
+      expect(painterDark.basemapPalette?.isDark, isTrue);
+      await _captureScreenshot(tester, '02-svg-basemap-dark-2x.png');
+
+      // 切回亮色测试显隐与透明度，确认零视角跳动
+      hostSetState(() => themeMode = ThemeMode.light);
+      await tester.pumpAndSettle();
+      final beforeCenter = tester.getCenter(
+        find.byKey(const Key('ide-map-node-marker-上城')),
+      );
+
+      await tester.tap(find.byKey(const Key('ide-map-basemap-btn')));
+      await tester.pumpAndSettle();
+      final sliderFinder = find.byKey(
+        const Key('ide-map-basemap-opacity-slider'),
+      );
+      expect(sliderFinder, findsOneWidget);
+      await tester.drag(sliderFinder, const Offset(-80, 0));
+      await tester.pumpAndSettle();
+      final painterFaded =
+          tester.widget<CustomPaint>(customPaintFinder).painter!
+              as WorldMapCanvasPainter;
+      expect(painterFaded.basemapOpacity, lessThan(0.92));
+
+      await tester.tap(find.byKey(const Key('ide-map-basemap-toggle-visible')));
+      await tester.pumpAndSettle();
+      final painterHidden =
+          tester.widget<CustomPaint>(customPaintFinder).painter!
+              as WorldMapCanvasPainter;
+      expect(painterHidden.basemapVisible, isFalse);
+      expect(
+        (tester.getCenter(find.byKey(const Key('ide-map-node-marker-上城'))) -
+                beforeCenter)
+            .distance,
+        lessThan(0.5),
+      );
+
+      // 重新显示并在 480×720 窄分屏验证 0 RenderFlex overflow
+      await tester.tap(find.byKey(const Key('ide-map-basemap-btn')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('ide-map-basemap-toggle-visible')));
+      await tester.pumpAndSettle();
+      tester.view.physicalSize = const Size(480, 720);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'YG-MAP-03A：位图底图异步解码对齐、缺失/非法底图温和可关闭提示与带底图锁定坐标系零跳动拖拽',
+    (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      // 生成合法 100×60 PNG 位图字节
+      final pngBytes = await tester.runAsync(() async {
+        final rec = ui.PictureRecorder();
+        final c = Canvas(rec);
+        c.drawRect(
+          const Rect.fromLTWH(0, 0, 100, 60),
+          Paint()..color = const Color(0xFFEAE3D2),
+        );
+        c.drawCircle(
+          const Offset(50, 30),
+          12,
+          Paint()..color = const Color(0xFFC8D8E4),
+        );
+        final pic = rec.endRecording();
+        final img = await pic.toImage(100, 60);
+        final bd = await img.toByteData(format: ui.ImageByteFormat.png);
+        img.dispose();
+        pic.dispose();
+        return bd!.buffer.asUint8List();
+      });
+
+      final files = <String, String>{
+        '世界书/设定/空间.yaml': '基准单位: 步\n',
+        '世界书/地点/地点.txt':
+            '底图:\n  文件: bay-photo.png\n  范围: [-2里, -2里, 8里, 4里]\n',
+      };
+      final validBitmapMeta = <String, dynamic>{
+        'file': 'bay-photo.png',
+        'rawBounds': const <String>['-2里', '-2里', '8里', '4里'],
+        'boundsBase': const <double>[-600, -600, 2400, 1200],
+        'valid': true,
+      };
+      final gateway = _WorldMapTestGateway(
+        files: files,
+        rootBasemap: validBitmapMeta,
+      );
+      gateway.binaryFiles['地图/bay-photo.png'] = pngBytes!;
+
+      var currentMap = _buildVisualsModel(rootBasemap: validBitmapMeta).worldMap;
+      late StateSetter hostSetState;
+
+      await tester.pumpWidget(
+        _wrapMapApp(
+          child: Scaffold(
+            body: StatefulBuilder(
+              builder: (BuildContext context, StateSetter setState) {
+                hostSetState = setState;
+                return IdeWorldMapView(
+                  worldMap: currentMap,
+                  gateway: gateway,
+                  filesProvider: () => files,
+                  workspaceRootPath: '/tmp/wugang',
+                  onOpenSource: (_, _) {},
+                  onSaveSpatialFiles: (Map<String, String> updated) async {
+                    files.addAll(updated);
+                    hostSetState(() {
+                      currentMap = _buildVisualsModel(
+                        rootBasemap: gateway.rootBasemap,
+                        lighthouseOffset: gateway.lastSavedLighthouseOffset,
+                      ).worldMap;
+                    });
+                  },
+                );
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 80)));
+      await tester.pumpAndSettle();
+
+      final customPaintFinder = find.byKey(const Key('ide-map-canvas-paint'));
+      final painterBmp =
+          tester.widget<CustomPaint>(customPaintFinder).painter!
+              as WorldMapCanvasPainter;
+      expect(painterBmp.basemapBitmap, isNotNull);
+      expect(find.byKey(const Key('ide-map-basemap-error-banner')), findsNothing);
+
+      // 验证带位图底图时拖拽「灯塔」：同层锁定坐标系零跳动（「上城」与「码头区」位置纹丝不动）
+      await tester.tap(find.byKey(const Key('ide-map-edit-toggle')));
+      await tester.pumpAndSettle();
+      final shangBefore = tester.getCenter(
+        find.byKey(const Key('ide-map-node-marker-上城')),
+      );
+      final dockBefore = tester.getCenter(
+        find.byKey(const Key('ide-map-node-marker-码头区')),
+      );
+      final ppuBefore = painterBmp.layout.basePxPerWorldUnit;
+
+      await tester.drag(
+        find.byKey(const Key('ide-map-node-marker-灯塔')),
+        const Offset(36, -24),
+      );
+      await tester.pumpAndSettle();
+
+      final painterAfterDrag =
+          tester.widget<CustomPaint>(customPaintFinder).painter!
+              as WorldMapCanvasPainter;
+      expect(painterAfterDrag.layout.basePxPerWorldUnit, closeTo(ppuBefore, 1e-6));
+      expect(
+        (tester.getCenter(find.byKey(const Key('ide-map-node-marker-上城'))) -
+                shangBefore)
+            .distance,
+        lessThan(0.5),
+      );
+      expect(
+        (tester.getCenter(find.byKey(const Key('ide-map-node-marker-码头区'))) -
+                dockBefore)
+            .distance,
+        lessThan(0.5),
+      );
+
+      // 切换为缺失底图 -> 顶部显现可关闭温和提示条，且点击地点仍畅通无阻
+      final missingMeta = <String, dynamic>{
+        'file': 'missing.png',
+        'rawBounds': const <String>['-2里', '-2里', '8里', '4里'],
+        'boundsBase': const <double>[-600, -600, 2400, 1200],
+        'valid': true,
+      };
+      hostSetState(() {
+        gateway.rootBasemap = missingMeta;
+        currentMap = _buildVisualsModel(rootBasemap: missingMeta).worldMap;
+      });
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const Key('ide-map-basemap-error-banner')),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const Key('ide-map-basemap-error-dismiss')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('ide-map-basemap-error-banner')),
+        findsNothing,
+      );
+      await tester.tap(find.byKey(const Key('ide-map-node-marker-码头区')));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+
+      // 切换为危险 SVG -> 安全拒收并温和提示不崩溃
+      files['地图/evil.svg'] = '<svg><script>alert(1)</script></svg>';
+      final evilMeta = <String, dynamic>{
+        'file': 'evil.svg',
+        'rawBounds': const <String>['-2里', '-2里', '8里', '4里'],
+        'boundsBase': const <double>[-600, -600, 2400, 1200],
+        'valid': true,
+      };
+      hostSetState(() {
+        gateway.rootBasemap = evilMeta;
+        currentMap = _buildVisualsModel(rootBasemap: evilMeta).worldMap;
+      });
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('ide-map-basemap-error-banner')),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'YG-MAP-03A：导入底图、选用已有底图、两点/标尺/手动范围校准弹窗、移除底图与 2× 截图',
+    (WidgetTester tester) async {
+      await _loadCaptureFonts(tester);
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final files = <String, String>{
+        '世界书/设定/空间.yaml': '基准单位: 步\n',
+        '世界书/地点/地点.txt': '说明: 雾港地形。\n',
+        '地图/existing-bay.svg': _wugangTerrainSvg,
+      };
+      final gateway = _WorldMapTestGateway(files: files);
+      var currentMap = _buildVisualsModel().worldMap;
+      late StateSetter hostSetState;
+
+      await tester.pumpWidget(
+        _wrapMapApp(
+          child: Scaffold(
+            body: StatefulBuilder(
+              builder: (BuildContext context, StateSetter setState) {
+                hostSetState = setState;
+                return IdeWorldMapView(
+                  worldMap: currentMap,
+                  gateway: gateway,
+                  filesProvider: () => files,
+                  workspaceRootPath: '/tmp/wugang',
+                  pickBasemapFileOverride: () async =>
+                      '/tmp/external/wugang-terrain.svg',
+                  onOpenSource: (_, _) {},
+                  onSaveSpatialFiles: (Map<String, String> updated) async {
+                    files.addAll(updated);
+                    hostSetState(() {
+                      currentMap = _buildVisualsModel(
+                        rootBasemap: gateway.rootBasemap,
+                      ).worldMap;
+                    });
+                  },
+                );
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 1. 点击顶栏底图按钮 → 导入底图 → 自动打开校准弹窗
+      await tester.tap(find.byKey(const Key('ide-map-basemap-btn')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('ide-map-basemap-import')));
+      await tester.pumpAndSettle();
+
+      expect(gateway.importedBasemaps, contains('地图/wugang-terrain.svg'));
+      expect(
+        find.byKey(const Key('ide-map-calibration-dialog')),
+        findsOneWidget,
+      );
+
+      // 2. 两点校准：按实际等比 fitRect 精确点击 SVG (200, 200) 上城 与 (800, 200) 灯塔 位置
+      final previewRect = tester.getRect(
+        find.byKey(const Key('ide-map-calib-preview')),
+      );
+      const previewMargin = 12.0;
+      final fitScale = math.min(
+        (previewRect.width - previewMargin * 2) / 1000.0,
+        (previewRect.height - previewMargin * 2) / 600.0,
+      );
+      final fitW = 1000.0 * fitScale;
+      final fitH = 600.0 * fitScale;
+      final fitLeft = previewRect.left + (previewRect.width - fitW) / 2;
+      final fitTop = previewRect.top + (previewRect.height - fitH) / 2;
+      await tester.tapAt(
+        Offset(fitLeft + fitW * 0.2, fitTop + fitH * (200.0 / 600.0)),
+      );
+      await tester.pumpAndSettle();
+      await tester.tapAt(
+        Offset(fitLeft + fitW * 0.8, fitTop + fitH * (200.0 / 600.0)),
+      );
+      await tester.pumpAndSettle();
+
+      // 绑定锚点 1 = 上城，锚点 2 = 灯塔 -> 触发 ideCalibrateBasemapBounds(two_points)
+      await tester.tap(find.byKey(const Key('ide-map-calib-node-picker-0')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('ide-map-calib-node-opt-0-上城')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('ide-map-calib-node-picker-1')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('ide-map-calib-node-opt-1-灯塔')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('ide-map-calib-result-box')), findsOneWidget);
+      expect(
+        gateway.calibrateCalls.any((c) => c['mode'] == 'two_points'),
+        isTrue,
+      );
+
+      // 等待导入 SnackBar 消散后截取 2× 双点校准弹窗实证
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+      await _captureScreenshot(tester, '03-basemap-calibration-dialog-2x.png');
+
+      // 3. 切换至「标尺校准」模式：点选两端并输入已知距离 10里
+      await tester.tap(find.byKey(const Key('ide-map-calib-mode-ruler')));
+      await tester.pumpAndSettle();
+      await tester.tapAt(
+        Offset(
+          previewRect.left + previewRect.width * 0.25,
+          previewRect.top + previewRect.height * 0.5,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tapAt(
+        Offset(
+          previewRect.left + previewRect.width * 0.75,
+          previewRect.top + previewRect.height * 0.5,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const Key('ide-map-calib-ruler-dist')),
+        '10里',
+      );
+      await tester.pumpAndSettle();
+      expect(gateway.calibrateCalls.any((c) => c['mode'] == 'ruler'), isTrue);
+
+      // 4. 切换至「手动范围」模式填写 [-2里, -2里, 8里, 4里] 并保存
+      await tester.tap(find.byKey(const Key('ide-map-calib-mode-manual')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const Key('ide-map-calib-west')), '-2里');
+      await tester.enterText(find.byKey(const Key('ide-map-calib-south')), '-2里');
+      await tester.enterText(find.byKey(const Key('ide-map-calib-east')), '8里');
+      await tester.enterText(find.byKey(const Key('ide-map-calib-north')), '4里');
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('ide-map-calib-save')));
+      await tester.pumpAndSettle();
+
+      expect(
+        gateway.spatialUpdateCalls.any(
+          (c) =>
+              c['action'] == 'setBasemap' &&
+              c['file'] == 'wugang-terrain.svg',
+        ),
+        isTrue,
+      );
+      expect(currentMap.rootBasemap?.file, 'wugang-terrain.svg');
+
+      // 5. 测试「选用已有底图」列表
+      await tester.tap(find.byKey(const Key('ide-map-basemap-btn')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('ide-map-basemap-existing')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('ide-map-existing-basemap-dialog')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const Key('ide-map-existing-item-existing-bay.svg')),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('取消'));
+      await tester.pumpAndSettle();
+
+      // 6. 测试「移除底图」仅解除绑定，保留磁盘 SVG 原文件
+      await tester.tap(find.byKey(const Key('ide-map-basemap-btn')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('ide-map-basemap-remove')));
+      await tester.pumpAndSettle();
+
+      expect(
+        gateway.spatialUpdateCalls.any((c) => c['action'] == 'clearBasemap'),
+        isTrue,
+      );
+      expect(currentMap.rootBasemap, isNull);
+      expect(files.containsKey('地图/wugang-terrain.svg'), isTrue);
+    },
+  );
+
+  testWidgets(
+    'YG-MAP-03A：桌面地图与内置 AI 助手协作（友好工具名、预填不自动发送、Agent 热刷新、资源管理器地图分区）与 2× 截图',
+    (WidgetTester tester) async {
+      await _loadCaptureFonts(tester);
+      tester.view.physicalSize = const Size(1440, 860);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final files = <String, String>{
+        '世界书/设定/空间.yaml': '基准单位: 步\n',
+        '世界书/地点/地点.txt':
+            '底图:\n  文件: wugang-terrain.svg\n  范围: [-2里, -2里, 8里, 4里]\n',
+        '世界书/地点/雾港/上城/上城.txt': '地点ID: 上城\n坐标: [0里, 2里]\n',
+        '地图/wugang-terrain.svg': _wugangTerrainSvg,
+      };
+      final rootBasemap = <String, dynamic>{
+        'file': 'wugang-terrain.svg',
+        'rawBounds': const <String>['-2里', '-2里', '8里', '4里'],
+        'boundsBase': const <double>[-600, -600, 2400, 1200],
+        'valid': true,
+      };
+      final gateway = _WorldMapTestGateway(
+        files: files,
+        rootBasemap: rootBasemap,
+      );
+      gateway.binaryFiles['地图/bay-photo.png'] = Uint8List.fromList(
+        const <int>[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A],
+      );
+      final snapshot = IdeWorkspaceSnapshot(
+        rootPath: '/tmp/wugang',
+        title: '雾港志',
+        fileCount: files.length + 1,
+        nodes: <IdeFileNode>[
+          const IdeFileNode(
+            path: '世界书/地点/雾港/上城/上城.txt',
+            name: '上城.txt',
+            section: '世界书',
+            isDir: false,
+            size: 64,
+            fingerprint: 'fp-1',
+          ),
+          const IdeFileNode(
+            path: '地图/wugang-terrain.svg',
+            name: 'wugang-terrain.svg',
+            section: '地图',
+            isDir: false,
+            size: 1024,
+            fingerprint: 'fp-svg',
+          ),
+          const IdeFileNode(
+            path: '地图/bay-photo.png',
+            name: 'bay-photo.png',
+            section: '地图',
+            isDir: false,
+            size: 256,
+            fingerprint: 'fp-png',
+          ),
+        ],
+        files: files,
+        fingerprints: const <String, String>{
+          '世界书/地点/雾港/上城/上城.txt': 'fp-1',
+          '地图/wugang-terrain.svg': 'fp-svg',
+          '地图/bay-photo.png': 'fp-png',
+        },
+        recentProjects: const <RecentLocalProject>[],
+      );
+
+      final initialTurns = <AgentChatTurn>[
+        AgentChatTurn(
+          id: 'turn-map-draw-1',
+          userPrompt: '请按当前坐标绘制一张雾港静态 SVG 地形底图，突出北崖丘陵与雾港外湾。',
+          assistantText:
+              '已先查询当前层物理范围与地点像素对照表，随后绘制并绑定了静态安全 SVG 地形底图，全部节点已对齐。',
+          steps: 2,
+          activities: <AgentActivityRecord>[
+            AgentActivityRecord(
+              id: 'call-canvas',
+              kind: AgentActivityKind.tool,
+              name: 'ygg_map_canvas',
+              completed: true,
+              ok: true,
+              outputPreview: '0 0 1000 600',
+            ),
+            AgentActivityRecord(
+              id: 'call-save',
+              kind: AgentActivityKind.tool,
+              name: 'ygg_map_save_svg_basemap',
+              completed: true,
+              ok: true,
+              outputPreview: '地图/wugang-terrain.svg',
+            ),
+          ],
+          changeSummary: const AgentTurnChangeSummary(
+            snapshotId: 'snap-map-draw-1',
+            createdAt: '2026-12-20T04:50:00Z',
+            userPromptPreview: '绘制雾港静态 SVG 地形底图',
+            files: <AgentFileChange>[
+              AgentFileChange(
+                path: '地图/wugang-terrain.svg',
+                kind: AgentFileChangeKind.created,
+                linesAdded: 46,
+                linesRemoved: 0,
+              ),
+              AgentFileChange(
+                path: '世界书/地点/地点.txt',
+                kind: AgentFileChangeKind.modified,
+                linesAdded: 3,
+                linesRemoved: 1,
+              ),
+            ],
+            rolledBack: false,
+          ),
+        ),
+      ];
+
+      final baseSettings = defaultAppSettings();
+      final settings = AppSettings(
+        themeMode: baseSettings.themeMode,
+        fontSize: baseSettings.fontSize,
+        lineHeight: baseSettings.lineHeight,
+        primaryModel: const ModelProfile(
+          baseUrl: 'https://api.example.test/v1',
+          model: 'claude-3-7-sonnet',
+          apiKey: 'sk-test',
+          temperature: 0.8,
+          maxTokens: null,
+          reasoningEffort: null,
+          availableModels: <String>['claude-3-7-sonnet'],
+        ),
+        separateBookkeeper: baseSettings.separateBookkeeper,
+        bookkeeperModel: baseSettings.bookkeeperModel,
+        bookkeeperResponseMode: baseSettings.bookkeeperResponseMode,
+        recentLocalProjects: baseSettings.recentLocalProjects,
+        allowEditBuiltinSkills: baseSettings.allowEditBuiltinSkills,
+      );
+
+      await tester.pumpWidget(
+        _wrapMapApp(
+          child: IdeShellPage(
+            gateway: gateway,
+            appDataDir: '/tmp/app',
+            settings: settings,
+            onSettingsUpdated: (_) {},
+            themeMode: ThemeMode.light,
+            onToggleTheme: () {},
+            initialRootPath: '/tmp/wugang',
+            initialSnapshot: snapshot,
+            initialInspection: IdeInspectionResult.empty(),
+            initialVisuals: _buildVisualsModel(rootBasemap: rootBasemap),
+            initialOpenVisualTab: IdeVisualTab.worldMap,
+            initialSidebarExpanded: true,
+            initialSidebarSection: WorkbenchSidebarSection.files,
+            initialAgentExpanded: true,
+            initialAgentTurns: initialTurns,
+            enableExternalPolling: false,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 1. 确认左侧资源管理器出现「地图」分区与文件，右侧 AI 助手展示友好中文地图工具名与改动卡片
+      expect(
+        find.byKey(const Key('ide-tree-file-地图/wugang-terrain.svg')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const Key('ide-tree-file-地图/bay-photo.png')),
+        findsOneWidget,
+      );
+      expect(find.textContaining('获取画布坐标'), findsOneWidget);
+      expect(find.textContaining('保存 SVG 底图'), findsOneWidget);
+      expect(find.text('地图/wugang-terrain.svg'), findsWidgets);
+
+      // 收起地图自带右侧详情抽屉并自适应画布，让地图底图与右侧内置 AI 助手并排清晰呈现
+      await tester.tap(find.byKey(const Key('ide-map-details-toggle')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('ide-map-zoom-fit')));
+      await tester.pumpAndSettle();
+
+      // 截取 2× 桌面双窗格（地图底图 + 内置 AI 助手绘图与改动审阅卡）实证
+      await _captureScreenshot(tester, '04-map-and-agent-drawing-2x.png');
+
+      // 2. 点击资源管理器中的位图文件 -> 提示去地图视图查看，不打开源码标签页
+      await tester.tap(find.byKey(const Key('ide-tree-file-地图/bay-photo.png')));
+      await tester.pumpAndSettle();
+      expect(find.text('请在地图视图查看或校准此底图'), findsOneWidget);
+
+      // 3. 点击资源管理器中的 .svg 文件 -> 以文本方式打开且隐藏「表单」切换项
+      await tester.tap(
+        find.byKey(const Key('ide-tree-file-地图/wugang-terrain.svg')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('ide-view-yaml-btn')), findsOneWidget);
+      expect(find.byKey(const Key('ide-view-form-btn')), findsNothing);
+
+      // 4. 切回地图标签页，先收起 AI 助手，再点击「用助手绘制底图」-> 展开并预填但不自动发送
+      await tester.tap(find.byKey(const Key('wb-toggle-agent')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('地图').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('ide-map-basemap-btn')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('ide-map-basemap-draw-agent')));
+      await tester.pumpAndSettle();
+
+      expect(gateway.agentRunCalls, 0);
+      final agentInput = tester.widget<TextField>(
+        find.byKey(const Key('agent-prompt-input')),
+      );
+      expect(agentInput.controller?.text, contains('ygg_map_canvas'));
+      expect(agentInput.controller?.text, contains('ygg_map_save_svg_basemap'));
+
+      // 清空底部提示条后触发发送，验证 Agent 轮次写盘更新 SVG 时地图画布零操作即时热刷新
+      ScaffoldMessenger.of(
+        tester.element(find.byKey(const Key('ide-shell-page'))),
+      ).clearSnackBars();
+      await tester.pumpAndSettle();
+      final paintFinder = find.byKey(const Key('ide-map-canvas-paint'));
+      final hashBefore =
+          (tester.widget<CustomPaint>(paintFinder).painter!
+                  as WorldMapCanvasPainter)
+              .basemapSvg!
+              .contentHash;
+      gateway.onMockAgentMutate = () {
+        files['地图/wugang-terrain.svg'] = _wugangTerrainSvg.replaceFirst(
+          '</svg>',
+          '<circle cx="500" cy="300" r="14" fill="var(--ygg-accent, #a36a2b)"/></svg>',
+        );
+      };
+      await tester.tap(find.byKey(const Key('agent-send-button')));
+      await tester.pumpAndSettle();
+      expect(gateway.agentRunCalls, 1);
+      final hashAfter =
+          (tester.widget<CustomPaint>(paintFinder).painter!
+                  as WorldMapCanvasPainter)
+              .basemapSvg!
+              .contentHash;
+      expect(hashAfter, isNot(equals(hashBefore)));
+    },
+  );
 }
+
+const String _wugangTerrainSvg = '''
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 600">
+  <style>
+    .paper { fill: var(--ygg-paper, #f7f4ee); }
+    .sea { fill: var(--ygg-water, #c8d8e4); }
+    .land { fill: var(--ygg-land, #eae3d2); stroke: var(--ygg-border, #d8d1c4); stroke-width: 2; }
+    .contour { fill: none; stroke: var(--ygg-border, #d8d1c4); stroke-width: 1.4; stroke-dasharray: 6 4; opacity: 0.85; }
+    .road { fill: none; stroke: var(--ygg-accent, #a36a2b); stroke-width: 2.2; stroke-linecap: round; opacity: 0.65; }
+    .sealane { fill: none; stroke: var(--ygg-ink-muted, #6a655d); stroke-width: 1.6; stroke-dasharray: 8 6; opacity: 0.55; }
+    .label { fill: var(--ygg-ink-muted, #6a655d); font-size: 16px; letter-spacing: 3px; }
+    .sublabel { fill: var(--ygg-ink-muted, #6a655d); font-size: 12px; opacity: 0.8; }
+    .landmark { fill: none; stroke: var(--ygg-accent, #a36a2b); stroke-width: 1.5; opacity: 0.55; }
+  </style>
+  <defs>
+    <linearGradient id="bayGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="var(--ygg-water, #c8d8e4)" stop-opacity="0.72"/>
+      <stop offset="100%" stop-color="var(--ygg-water, #c8d8e4)" stop-opacity="1"/>
+    </linearGradient>
+    <radialGradient id="beaconGlow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="var(--ygg-accent, #a36a2b)" stop-opacity="0.28"/>
+      <stop offset="100%" stop-color="var(--ygg-accent, #a36a2b)" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="softHill">
+      <feGaussianBlur stdDeviation="3"/>
+    </filter>
+  </defs>
+  <rect class="paper" width="1000" height="600"/>
+  <path fill="url(#bayGrad)" d="M 0 310 Q 170 340 310 385 Q 480 445 660 390 Q 820 345 1000 320 L 1000 600 L 0 600 Z"/>
+  <path class="land" d="M 0 0 L 1000 0 L 1000 320 Q 820 345 660 390 Q 480 445 310 385 Q 170 340 0 310 Z"/>
+  <path class="contour" d="M 55 245 Q 200 120 420 155 Q 640 190 885 135"/>
+  <path class="contour" d="M 90 145 Q 260 68 480 95 Q 700 120 915 80"/>
+  <path d="M 110 125 L 155 78 L 198 125 M 168 118 L 210 72 L 252 118 M 620 112 L 668 62 L 716 112" fill="none" stroke="var(--ygg-ink-muted, #6a655d)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" opacity="0.55"/>
+  <path d="M 160 475 Q 240 462 320 475 M 640 505 Q 730 490 820 505 M 370 535 Q 465 520 560 535" fill="none" stroke="var(--ygg-paper, #f7f4ee)" stroke-width="1.6" stroke-linecap="round" opacity="0.6"/>
+  <circle cx="800" cy="200" r="56" fill="url(#beaconGlow)" filter="url(#softHill)"/>
+  <path class="road" d="M 200 200 Q 345 295 500 400"/>
+  <path class="sealane" d="M 500 400 Q 675 345 800 200"/>
+  <circle class="landmark" cx="200" cy="200" r="24"/>
+  <circle class="landmark" cx="500" cy="400" r="24"/>
+  <circle class="landmark" cx="800" cy="200" r="24"/>
+  <text class="label" x="345" y="72" text-anchor="middle">北崖丘陵</text>
+  <text class="label" x="500" y="515" text-anchor="middle">雾港外湾</text>
+  <text class="sublabel" x="885" y="395" text-anchor="middle">东岬礁群</text>
+  <text class="sublabel" x="315" y="318" text-anchor="middle">石阶官道</text>
+</svg>
+''';

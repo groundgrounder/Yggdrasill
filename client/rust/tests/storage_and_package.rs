@@ -1149,3 +1149,85 @@ fn test_allow_edit_builtin_skills_legacy_settings_and_agents_md_package_isolatio
         "# 作品指令\n避免剧透。"
     );
 }
+
+#[test]
+fn test_maps_dir_zip_and_convert_roundtrip_and_png_zero_pollution() {
+    let tmp = TempGuard(temp_test_dir("maps-pkg-isolation"));
+    let app_dir = tmp.0.to_str().unwrap();
+
+    let world = storage::create_sandbox_world(
+        app_dir,
+        "山海图志".to_string(),
+        "群山河谷".to_string(),
+        "纪行".to_string(),
+        "晨雾漫过山岭。".to_string(),
+    )
+    .unwrap();
+    let files_dir = tmp.0.join("worlds").join(&world.id).join("files");
+
+    let png_before = tmp.0.join("before_maps.png");
+    let exp_before =
+        package::export_world_card_png(app_dir, &world.id, png_before.to_str().unwrap()).unwrap();
+
+    // 写入合法 SVG 与合法 PNG 至 地图/
+    let maps_dir = files_dir.join("地图");
+    fs::create_dir_all(&maps_dir).unwrap();
+    let svg_text = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600"><rect width="800" height="600" fill="#f7f4ee"/><circle cx="400" cy="300" r="16" fill="#22201d"/></svg>"##;
+    let png_bytes: Vec<u8> = vec![
+        0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44,
+        0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1F,
+        0x15, 0xC4, 0x89, 0x00, 0x00, 0x00, 0x0A, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0x00,
+        0x01, 0x00, 0x00, 0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00, 0x00, 0x00, 0x00, 0x49,
+        0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+    ];
+    fs::write(maps_dir.join("world.svg"), svg_text).unwrap();
+    fs::write(maps_dir.join("terrain.png"), &png_bytes).unwrap();
+
+    // 1. 引擎文件子集与 .png 角色卡导出必须零污染排除 地图/，且世界书哈希与 66 文件指纹零变化
+    let raw_files = storage::read_world_files_dir(&files_dir).unwrap();
+    let engine_files = storage::engine_files_subset(&raw_files);
+    assert!(!engine_files.keys().any(|k| k.starts_with("地图/")));
+
+    let png_after = tmp.0.join("after_maps.png");
+    let exp_after =
+        package::export_world_card_png(app_dir, &world.id, png_after.to_str().unwrap()).unwrap();
+    assert_eq!(
+        exp_after.program_fingerprint.as_deref(),
+        Some(EXPECTED_PROGRAM_FINGERPRINT)
+    );
+    assert_eq!(exp_after.worldbook_hash, exp_before.worldbook_hash);
+
+    // 2. .zip 导出与重新导入无损保留 地图/ 下的 SVG 与 PNG
+    let zip_path = tmp.0.join("shanhai.zip");
+    package::export_world_zip(app_dir, &world.id, zip_path.to_str().unwrap()).unwrap();
+    let tmp2 = TempGuard(temp_test_dir("maps-pkg-reimport"));
+    let reimported =
+        package::import_world_zip_file(tmp2.0.to_str().unwrap(), zip_path.to_str().unwrap())
+            .unwrap();
+    let reimported_files = tmp2.0.join("worlds").join(&reimported.id).join("files");
+    assert_eq!(
+        fs::read_to_string(reimported_files.join("地图/world.svg")).unwrap(),
+        svg_text
+    );
+    assert_eq!(
+        fs::read(reimported_files.join("地图/terrain.png")).unwrap(),
+        png_bytes
+    );
+
+    // 3. convert_local_to_managed_world 完整保留 地图/ 下全部底图资产
+    let tmp3 = TempGuard(temp_test_dir("maps-convert-local"));
+    let converted = storage::convert_local_to_managed_world(
+        tmp3.0.to_str().unwrap(),
+        files_dir.to_str().unwrap(),
+    )
+    .unwrap();
+    let converted_files = tmp3.0.join("worlds").join(&converted.id).join("files");
+    assert_eq!(
+        fs::read_to_string(converted_files.join("地图/world.svg")).unwrap(),
+        svg_text
+    );
+    assert_eq!(
+        fs::read(converted_files.join("地图/terrain.png")).unwrap(),
+        png_bytes
+    );
+}

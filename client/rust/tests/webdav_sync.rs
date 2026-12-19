@@ -841,3 +841,115 @@ async fn agent_extensions_conflicts_and_legacy_settings_cloud_compat() {
     );
     assert_eq!(b.read(&work, project_copy), b"cloud project");
 }
+
+#[tokio::test]
+async fn maps_dir_plaintext_encrypted_delete_and_conflict_sync() {
+    let dav = MockDav::start().await;
+    let a = dav.device();
+    let b = dav.device();
+    let work = a.work().id;
+
+    let svg_v1 = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" fill="#f7f4ee"/></svg>"##;
+    let svg_v2 = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" fill="#171614"/></svg>"##;
+    let png_v1: &[u8] = &[
+        0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44,
+        0x52, 0x01, 0x02, 0x03, 0x04,
+    ];
+    let png_v2: &[u8] = &[
+        0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44,
+        0x52, 0x05, 0x06, 0x07, 0x08,
+    ];
+
+    // 1. 明文上传与双端拉取（SVG + PNG 二进制底图）
+    a.write(&work, "files/地图/world.svg", svg_v1);
+    a.write(&work, "files/地图/terrain.png", png_v1);
+    a.sync().await;
+    b.sync().await;
+    assert_eq!(b.read(&work, "files/地图/world.svg"), svg_v1);
+    assert_eq!(b.read(&work, "files/地图/terrain.png"), png_v1);
+
+    // 2. 切换加密模式：云端存储 ygg-enc-v1 密文，B 端透明解密同步增量更新
+    a.update_config(|cfg| cfg.encrypt_works = true);
+    a.write(&work, "files/地图/world.svg", svg_v2);
+    a.write(&work, "files/地图/terrain.png", png_v2);
+    a.sync().await;
+    let enc_svg = dav.get(&format!(
+        "works/{work}/files/files/%E5%9C%B0%E5%9B%BE/world.svg"
+    ));
+    let enc_png = dav.get(&format!(
+        "works/{work}/files/files/%E5%9C%B0%E5%9B%BE/terrain.png"
+    ));
+    let enc_svg_json: Value = serde_json::from_slice(&enc_svg).unwrap();
+    let enc_png_json: Value = serde_json::from_slice(&enc_png).unwrap();
+    assert_eq!(enc_svg_json["format"], "ygg-enc-v1");
+    assert_eq!(enc_png_json["format"], "ygg-enc-v1");
+
+    b.sync().await;
+    assert_eq!(b.read(&work, "files/地图/world.svg"), svg_v2);
+    assert_eq!(b.read(&work, "files/地图/terrain.png"), png_v2);
+
+    // 3. 切回明文并构造真冲突：A/B 同时修改同一 SVG 与 PNG，保留冲突副本且同步双端
+    a.update_config(|cfg| cfg.encrypt_works = false);
+    a.sync().await;
+    b.sync().await;
+
+    let svg_local = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><circle cx="20" cy="20" r="5"/></svg>"##;
+    let svg_cloud = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><circle cx="80" cy="80" r="9"/></svg>"##;
+    let png_local: &[u8] = &[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0xAA, 0xBB];
+    let png_cloud: &[u8] = &[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0xCC, 0xDD];
+
+    a.write(&work, "files/地图/world.svg", svg_local);
+    a.write(&work, "files/地图/terrain.png", png_local);
+    b.write(&work, "files/地图/world.svg", svg_cloud);
+    b.write(&work, "files/地图/terrain.png", png_cloud);
+    b.sync().await;
+
+    let report = a.sync().await;
+    assert_eq!(report.summary, "conflicts_preserved");
+    let svg_conflict = report
+        .conflicts
+        .iter()
+        .find(|c| c.path == "files/地图/world.svg")
+        .expect("应报告 files/地图/world.svg 冲突");
+    let png_conflict = report
+        .conflicts
+        .iter()
+        .find(|c| c.path == "files/地图/terrain.png")
+        .expect("应报告 files/地图/terrain.png 冲突");
+    let svg_copy = svg_conflict.copy_path.as_deref().unwrap();
+    let png_copy = png_conflict.copy_path.as_deref().unwrap();
+    assert!(
+        svg_copy.starts_with("files/地图/world.conflict-")
+            || svg_copy.starts_with("files/地图/world-conflict-"),
+        "unexpected svg conflict copy: {svg_copy}"
+    );
+    assert!(svg_copy.ends_with(".svg"));
+    assert!(
+        png_copy.starts_with("files/地图/terrain.conflict-")
+            || png_copy.starts_with("files/地图/terrain-conflict-"),
+        "unexpected png conflict copy: {png_copy}"
+    );
+    assert!(png_copy.ends_with(".png"));
+    assert_eq!(a.read(&work, "files/地图/world.svg"), svg_local);
+    assert_eq!(a.read(&work, svg_copy), svg_cloud);
+    assert_eq!(a.read(&work, "files/地图/terrain.png"), png_local);
+    assert_eq!(a.read(&work, png_copy), png_cloud);
+
+    // 4. 删除传播：A 删除 files/地图/terrain.png，B 端同步后删除
+    fs::remove_file(
+        a.0.join("worlds")
+            .join(&work)
+            .join("files/地图/terrain.png"),
+    )
+    .unwrap();
+    a.sync().await;
+    b.sync().await;
+    assert!(
+        !b.0.join("worlds")
+            .join(&work)
+            .join("files/地图/terrain.png")
+            .exists(),
+        "删除 files/地图/terrain.png 应同步至另一设备"
+    );
+    assert_eq!(b.read(&work, png_copy), png_cloud);
+}
