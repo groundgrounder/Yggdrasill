@@ -564,6 +564,8 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
 
       final key = 'svg-disk::$projectPath::${widget.basemapAssetRevision}';
       if (!force && _loadedBasemapKey == key) return;
+      final hadLoaded =
+          _loadedBasemapSvg != null || _loadedBasemapBitmap != null;
       _clearLoadedBasemapState(resetDismissed: true);
       _loadedBasemapKey = key;
       final rootPath = widget.workspaceRootPath;
@@ -575,6 +577,7 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
         if (notify && mounted) setState(() {});
         return;
       }
+      if (notify && hadLoaded && mounted) setState(() {});
       final seq = ++_basemapLoadSeq;
       unawaited(
         _loadBasemapFromDiskAsync(
@@ -591,6 +594,8 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
     if (YggIdeSchema.isBasemapBitmapPath(basemap.file)) {
       final key = 'bmp::$projectPath::${widget.basemapAssetRevision}';
       if (!force && _loadedBasemapKey == key) return;
+      final hadLoaded =
+          _loadedBasemapSvg != null || _loadedBasemapBitmap != null;
       _clearLoadedBasemapState(resetDismissed: true);
       _loadedBasemapKey = key;
       final rootPath = widget.workspaceRootPath;
@@ -602,6 +607,7 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
         if (notify && mounted) setState(() {});
         return;
       }
+      if (notify && hadLoaded && mounted) setState(() {});
       final seq = ++_basemapLoadSeq;
       unawaited(
         _loadBasemapFromDiskAsync(
@@ -705,8 +711,8 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
       if (_loadedBasemapSvg != null || _loadedBasemapBitmap != null) {
         return (
           svg: _loadedBasemapSvg,
-          bitmap: _loadedBasemapBitmap,
-          ownedBitmap: false,
+          bitmap: _loadedBasemapBitmap?.clone(),
+          ownedBitmap: true,
         );
       }
     }
@@ -819,25 +825,33 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
       return;
     }
 
+    var bitmapAttachedToDialog = false;
     try {
       final active = _currentActiveBasemap;
+      final ownedBitmap = loaded.ownedBitmap ? loaded.bitmap : null;
       final result = await showDialog<IdeBasemapCalibrationResult>(
         context: context,
-        builder: (_) => IdeWorldMapBasemapCalibrationDialog(
-          mapFile: mapFile,
-          svgDocument: loaded!.svg,
-          bitmapImage: loaded.bitmap,
-          worldMap: widget.worldMap,
-          layerNodes: _currentLayerNodes(),
-          gateway: widget.gateway,
-          existingBasemap: active?.file == mapFile ? active : null,
-          suggestedBoundsBase: _suggestedBoundsForCurrentLayer(layout),
+        builder: (_) => _OwnedBitmapLifecycleScope(
+          bitmap: ownedBitmap,
+          onAttached: () {
+            bitmapAttachedToDialog = true;
+          },
+          child: IdeWorldMapBasemapCalibrationDialog(
+            mapFile: mapFile,
+            svgDocument: loaded!.svg,
+            bitmapImage: loaded.bitmap,
+            worldMap: widget.worldMap,
+            layerNodes: _currentLayerNodes(),
+            gateway: widget.gateway,
+            existingBasemap: active?.file == mapFile ? active : null,
+            suggestedBoundsBase: _suggestedBoundsForCurrentLayer(layout),
+          ),
         ),
       );
       if (result == null || !mounted) return;
       await _commitBasemapBinding(result);
     } finally {
-      if (loaded.ownedBitmap) {
+      if (!bitmapAttachedToDialog && loaded.ownedBitmap) {
         loaded.bitmap?.dispose();
       }
     }
@@ -4972,4 +4986,39 @@ class _BasemapOpacityMenuEntryState extends State<_BasemapOpacityMenuEntry> {
       ),
     );
   }
+}
+
+/// 绑定弹窗子树生命周期的独立位图句柄托管组件，确保退场动画结束后再释放 `ui.Image`。
+class _OwnedBitmapLifecycleScope extends StatefulWidget {
+  const _OwnedBitmapLifecycleScope({
+    required this.bitmap,
+    required this.onAttached,
+    required this.child,
+  });
+
+  final ui.Image? bitmap;
+  final VoidCallback onAttached;
+  final Widget child;
+
+  @override
+  State<_OwnedBitmapLifecycleScope> createState() =>
+      _OwnedBitmapLifecycleScopeState();
+}
+
+class _OwnedBitmapLifecycleScopeState
+    extends State<_OwnedBitmapLifecycleScope> {
+  @override
+  void initState() {
+    super.initState();
+    widget.onAttached();
+  }
+
+  @override
+  void dispose() {
+    widget.bitmap?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }

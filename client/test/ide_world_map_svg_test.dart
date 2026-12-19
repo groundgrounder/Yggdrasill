@@ -250,4 +250,160 @@ void main() {
       },
     );
   });
+
+  group('安全边界与 DoS 防护回归', () {
+    test('65 层合法嵌套 <g> 与超限节点数 SVG 在毫秒级返回 malformedXml 而不死循环', () {
+      SvgEngine.clearCache();
+      final deepSvg =
+          '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">'
+          '${'<g>' * 65}<rect width="10" height="10"/>${'</g>' * 65}'
+          '</svg>';
+      expect(validateSafeSvgStatic(deepSvg).ok, isTrue);
+
+      final sw = Stopwatch()..start();
+      final deepResult = SvgEngine.parse(deepSvg);
+      sw.stop();
+      expect(deepResult.ok, isFalse);
+      expect(deepResult.document, isNull);
+      expect(deepResult.errors, contains(SvgValidationErrorCode.malformedXml));
+      expect(sw.elapsedMilliseconds, lessThan(100));
+
+      // 超限总节点数（> 50000）也快速返回 malformedXml 失败
+      SvgEngine.clearCache();
+      final hugeNodesSvg =
+          '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">'
+          '${'<g/>' * 50001}'
+          '</svg>';
+      final nodeSw = Stopwatch()..start();
+      final hugeResult = SvgEngine.parse(hugeNodesSvg);
+      nodeSw.stop();
+      expect(hugeResult.ok, isFalse);
+      expect(hugeResult.document, isNull);
+      expect(hugeResult.errors, contains(SvgValidationErrorCode.malformedXml));
+      expect(nodeSw.elapsedMilliseconds, lessThan(1000));
+
+      // 畸形未闭合注释/标签等边界片段均安全返回且不挂死
+      for (final malformed in const <String>[
+        '<svg xmlns="http://www.w3.org/2000/svg">< ></svg>',
+        '<svg xmlns="http://www.w3.org/2000/svg"><rect x="1</svg>',
+        '<svg xmlns="http://www.w3.org/2000/svg"><g><!-- unclosed</g></svg>',
+        '<svg xmlns="http://www.w3.org/2000/svg"><g><![CDATA[unclosed</g></svg>',
+      ]) {
+        SvgEngine.clearCache();
+        expect(() => SvgEngine.parse(malformed), returnsNormally);
+      }
+    });
+
+    testWidgets(
+      '15 层 × 4 扇出 <use> 与嵌套 <pattern> 受单帧渲染操作预算约束快速早停',
+      (WidgetTester tester) async {
+        SvgEngine.clearCache();
+        final useBuf = StringBuffer(
+          '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><defs>'
+          '<g id="u0"><rect width="6" height="6" fill="#a36a2b"/></g>',
+        );
+        for (var level = 1; level <= 15; level++) {
+          useBuf.write('<g id="u$level">');
+          for (var fan = 0; fan < 4; fan++) {
+            useBuf.write('<use href="#u${level - 1}" x="$fan" y="$fan"/>');
+          }
+          useBuf.write('</g>');
+        }
+        useBuf.write('</defs><use href="#u15"/></svg>');
+        final fanoutSvg = useBuf.toString();
+
+        expect(validateSafeSvgStatic(fanoutSvg).ok, isTrue);
+        final parsed = SvgEngine.parse(fanoutSvg);
+        expect(parsed.ok, isTrue);
+
+        final palette = SvgThemePalette.fromTokens(
+          YggThemeTokens.paperLight,
+          isDark: false,
+        );
+        final sw = Stopwatch()..start();
+        final pixels = await tester.runAsync(
+          () => _rasterizeSvg(parsed.document!, palette, width: 80, height: 80),
+        );
+        sw.stop();
+        expect(pixels, isNotNull);
+        expect(pixels!.length, 80 * 80 * 4);
+        expect(sw.elapsedMilliseconds, lessThan(2000));
+
+        // 嵌套 <pattern> 同样受操作预算约束快速完成
+        SvgEngine.clearCache();
+        const nestedPatternSvg = '''
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <defs>
+    <pattern id="p1" width="2" height="2" patternUnits="userSpaceOnUse">
+      <rect width="2" height="2" fill="url(#p2)"/>
+    </pattern>
+    <pattern id="p2" width="1" height="1" patternUnits="userSpaceOnUse">
+      <rect width="1" height="1" fill="#273847"/>
+    </pattern>
+  </defs>
+  <rect width="100" height="100" fill="url(#p1)"/>
+</svg>''';
+        final patParsed = SvgEngine.parse(nestedPatternSvg);
+        expect(patParsed.ok, isTrue);
+        final patSw = Stopwatch()..start();
+        final patPixels = await tester.runAsync(
+          () => _rasterizeSvg(
+            patParsed.document!,
+            palette,
+            width: 80,
+            height: 80,
+          ),
+        );
+        patSw.stop();
+        expect(patPixels, isNotNull);
+        expect(patSw.elapsedMilliseconds, lessThan(2000));
+      },
+    );
+
+    testWidgets(
+      '溢出路径数值与超大 feGaussianBlur stdDeviation 均零异常安全渲染',
+      (WidgetTester tester) async {
+        for (final d in const <String>[
+          'M 1e400 10 L 20 20',
+          'M 10 10 L 1e400 20',
+          'M 1e308 1e308 m 1e308 1e308 L 10 10',
+          'M 10 10 A 1e400 1e400 0 1 0 50 50',
+          'M 10 10 A 1e200 1e200 0 1 1 50 50',
+        ]) {
+          final path = parseSvgPathData(d);
+          final bounds = path.getBounds();
+          expect(bounds.left.isFinite, isTrue, reason: '路径 $d 边界 left 应有限');
+          expect(bounds.top.isFinite, isTrue, reason: '路径 $d 边界 top 应有限');
+          expect(bounds.right.isFinite, isTrue, reason: '路径 $d 边界 right 应有限');
+          expect(bounds.bottom.isFinite, isTrue, reason: '路径 $d 边界 bottom 应有限');
+        }
+
+        SvgEngine.clearCache();
+        const extremeSvg = '''
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <defs>
+    <filter id="hugeBlur"><feGaussianBlur stdDeviation="999999"/></filter>
+    <filter id="infBlur"><feGaussianBlur stdDeviation="1e400"/></filter>
+  </defs>
+  <rect x="10" y="10" width="40" height="40" fill="#a36a2b" filter="url(#hugeBlur)"/>
+  <circle cx="60" cy="60" r="15" fill="#273847" filter="url(#infBlur)"/>
+  <path d="M 10 10 L 1e400 20 Z" stroke="#22201d" stroke-width="2" stroke-dasharray="4 2" stroke-dashoffset="1e400"/>
+  <rect x="0" y="0" width="1e400" height="20" fill="#c8d8e4"/>
+</svg>''';
+
+        final parsed = SvgEngine.parse(extremeSvg);
+        expect(parsed.ok, isTrue);
+
+        final palette = SvgThemePalette.fromTokens(
+          YggThemeTokens.paperLight,
+          isDark: false,
+        );
+        final pixels = await tester.runAsync(
+          () => _rasterizeSvg(parsed.document!, palette, width: 100, height: 100),
+        );
+        expect(pixels, isNotNull);
+        expect(pixels!.length, 100 * 100 * 4);
+      },
+    );
+  });
 }

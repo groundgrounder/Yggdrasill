@@ -15,6 +15,7 @@ import 'package:yggdrasill_client/bridge/ygg_bridge.dart';
 import 'package:yggdrasill_client/features/agent/agent_assistant_panel.dart';
 import 'package:yggdrasill_client/features/ide/ide_shell_page.dart';
 import 'package:yggdrasill_client/features/ide/visuals/ide_visuals_hub.dart';
+import 'package:yggdrasill_client/features/ide/visuals/ide_world_map_basemap_dialog.dart';
 import 'package:yggdrasill_client/features/ide/visuals/ide_world_map_layout.dart';
 import 'package:yggdrasill_client/features/ide/visuals/ide_world_map_painter.dart';
 import 'package:yggdrasill_client/features/ide/visuals/ide_world_map_view.dart';
@@ -4782,6 +4783,229 @@ void main() {
               .basemapSvg!
               .contentHash;
       expect(hashAfter, isNot(equals(hashBefore)));
+    },
+  );
+
+  testWidgets(
+    'YG-MAP-03A：位图校准弹窗持有独立 ui.Image 克隆，开启期间刷新 basemapAssetRevision 标点与关闭零异常无泄漏',
+    (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final pngBytes = await tester.runAsync(() async {
+        final rec = ui.PictureRecorder();
+        final c = Canvas(rec);
+        c.drawRect(
+          const Rect.fromLTWH(0, 0, 160, 100),
+          Paint()..color = const Color(0xFFEAE3D2),
+        );
+        c.drawCircle(
+          const Offset(40, 40),
+          14,
+          Paint()..color = const Color(0xFFA36A2B),
+        );
+        c.drawCircle(
+          const Offset(120, 60),
+          14,
+          Paint()..color = const Color(0xFF273847),
+        );
+        final pic = rec.endRecording();
+        final img = await pic.toImage(160, 100);
+        final bd = await img.toByteData(format: ui.ImageByteFormat.png);
+        img.dispose();
+        pic.dispose();
+        return bd!.buffer.asUint8List();
+      });
+
+      final files = <String, String>{
+        '世界书/设定/空间.yaml': '基准单位: 步\n',
+        '世界书/地点/地点.txt':
+            '底图:\n  文件: bay-photo.png\n  范围: [-2里, -2里, 8里, 4里]\n',
+      };
+      final validBitmapMeta = <String, dynamic>{
+        'file': 'bay-photo.png',
+        'rawBounds': const <String>['-2里', '-2里', '8里', '4里'],
+        'boundsBase': const <double>[-600, -600, 2400, 1200],
+        'valid': true,
+      };
+      final gateway = _WorldMapTestGateway(
+        files: files,
+        rootBasemap: validBitmapMeta,
+      );
+      gateway.binaryFiles['地图/bay-photo.png'] = pngBytes!;
+
+      var currentMap = _buildVisualsModel(rootBasemap: validBitmapMeta).worldMap;
+      var assetRevision = 0;
+      late StateSetter hostSetState;
+
+      await tester.pumpWidget(
+        _wrapMapApp(
+          child: Scaffold(
+            body: StatefulBuilder(
+              builder: (BuildContext context, StateSetter setState) {
+                hostSetState = setState;
+                return IdeWorldMapView(
+                  worldMap: currentMap,
+                  gateway: gateway,
+                  filesProvider: () => files,
+                  workspaceRootPath: '/tmp/wugang',
+                  basemapAssetRevision: assetRevision,
+                  onOpenSource: (_, _) {},
+                  onSaveSpatialFiles: (Map<String, String> updated) async {
+                    files.addAll(updated);
+                    hostSetState(() {
+                      currentMap = _buildVisualsModel(
+                        rootBasemap: gateway.rootBasemap,
+                      ).worldMap;
+                    });
+                  },
+                );
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 80)),
+      );
+      await tester.pumpAndSettle();
+
+      final canvasFinder = find.byKey(const Key('ide-map-canvas-paint'));
+      final viewBitmap1 =
+          (tester.widget<CustomPaint>(canvasFinder).painter!
+                  as WorldMapCanvasPainter)
+              .basemapBitmap;
+      expect(viewBitmap1, isNotNull);
+      expect(viewBitmap1!.debugDisposed, isFalse);
+
+      // 1. 打开位图校准弹窗，校验其持有独立 clone 句柄
+      await tester.tap(find.byKey(const Key('ide-map-basemap-btn')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('ide-map-basemap-calibrate')));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const Key('ide-map-calibration-dialog')),
+        findsOneWidget,
+      );
+      final dialogBitmap1 = tester
+          .widget<IdeWorldMapBasemapCalibrationDialog>(
+            find.byType(IdeWorldMapBasemapCalibrationDialog),
+          )
+          .bitmapImage;
+      expect(dialogBitmap1, isNotNull);
+      expect(identical(dialogBitmap1, viewBitmap1), isFalse);
+      expect(dialogBitmap1!.debugDisposed, isFalse);
+
+      // 2. 弹窗打开期间宿主递增 basemapAssetRevision 触发底层释放并异步重载底图
+      hostSetState(() {
+        assetRevision++;
+      });
+      await tester.pump();
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 80)),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(viewBitmap1.debugDisposed, isTrue);
+      expect(dialogBitmap1.debugDisposed, isFalse);
+
+      // 3. 在弹窗预览区点击标定两点、绑定节点并保存，全程 0 异常且关闭后独立句柄正确释放
+      final previewRect = tester.getRect(
+        find.byKey(const Key('ide-map-calib-preview')),
+      );
+      await tester.tapAt(
+        Offset(
+          previewRect.left + previewRect.width * 0.25,
+          previewRect.top + previewRect.height * 0.35,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+
+      await tester.tapAt(
+        Offset(
+          previewRect.left + previewRect.width * 0.75,
+          previewRect.top + previewRect.height * 0.35,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+
+      await tester.tap(find.byKey(const Key('ide-map-calib-node-picker-0')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('ide-map-calib-node-opt-0-上城')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('ide-map-calib-node-picker-1')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('ide-map-calib-node-opt-1-灯塔')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('ide-map-calib-result-box')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('ide-map-calib-save')));
+      // 逐帧推进弹窗淡出动画，确保退场期间不会对已释放句柄重绘
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(tester.takeException(), isNull);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(dialogBitmap1.debugDisposed, isTrue);
+      expect(
+        gateway.spatialUpdateCalls.any(
+          (c) => c['action'] == 'setBasemap' && c['file'] == 'bay-photo.png',
+        ),
+        isTrue,
+      );
+
+      // 4. 再次打开弹窗、刷新 basemapAssetRevision 后点击预览并取消关闭，同样 0 异常且无泄漏
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 80)),
+      );
+      await tester.pumpAndSettle();
+      final viewBitmap2 =
+          (tester.widget<CustomPaint>(canvasFinder).painter!
+                  as WorldMapCanvasPainter)
+              .basemapBitmap;
+      expect(viewBitmap2, isNotNull);
+
+      await tester.tap(find.byKey(const Key('ide-map-basemap-btn')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('ide-map-basemap-calibrate')));
+      await tester.pumpAndSettle();
+
+      final dialogBitmap2 = tester
+          .widget<IdeWorldMapBasemapCalibrationDialog>(
+            find.byType(IdeWorldMapBasemapCalibrationDialog),
+          )
+          .bitmapImage;
+      expect(dialogBitmap2, isNotNull);
+      expect(identical(dialogBitmap2, viewBitmap2), isFalse);
+
+      hostSetState(() {
+        assetRevision++;
+      });
+      await tester.pump();
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 80)),
+      );
+      await tester.pumpAndSettle();
+      expect(viewBitmap2!.debugDisposed, isTrue);
+      expect(dialogBitmap2!.debugDisposed, isFalse);
+
+      final previewRect2 = tester.getRect(
+        find.byKey(const Key('ide-map-calib-preview')),
+      );
+      await tester.tapAt(previewRect2.center);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+
+      await tester.tap(find.byKey(const Key('ide-map-calib-cancel')));
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(tester.takeException(), isNull);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(dialogBitmap2.debugDisposed, isTrue);
     },
   );
 }

@@ -492,11 +492,20 @@ class _SvgFitPainter extends CustomPainter {
 // XML 解析器
 // =============================================================================
 
+class _SvgXmlParseException implements Exception {
+  const _SvgXmlParseException(this.reason);
+  final String reason;
+}
+
 class _SvgXmlParser {
   _SvgXmlParser(this.input);
 
   final String input;
   int _pos = 0;
+  int _nodeCount = 0;
+
+  static const int _maxDepth = 64;
+  static const int _maxNodes = 50000;
 
   static const Set<String> _ignoredSubtrees = <String>{
     'title',
@@ -505,6 +514,13 @@ class _SvgXmlParser {
   };
 
   bool get _eof => _pos >= input.length;
+
+  void _consumeNodeBudget() {
+    _nodeCount++;
+    if (_nodeCount > _maxNodes) {
+      throw const _SvgXmlParseException('XML node count limit exceeded');
+    }
+  }
 
   void _skipWs() {
     while (!_eof) {
@@ -521,36 +537,50 @@ class _SvgXmlParser {
 
   SvgNode? parseRoot() {
     while (!_eof) {
+      final beforePos = _pos;
       _skipWs();
       if (_eof) break;
       if (_startsWith('<?')) {
         final end = input.indexOf('?>', _pos + 2);
-        if (end < 0) return null;
+        if (end < 0) {
+          throw const _SvgXmlParseException('Unclosed processing instruction');
+        }
         _pos = end + 2;
       } else if (_startsWith('<!--')) {
         final end = input.indexOf('-->', _pos + 4);
-        if (end < 0) return null;
+        if (end < 0) {
+          throw const _SvgXmlParseException('Unclosed comment');
+        }
         _pos = end + 3;
       } else if (_startsWith('<')) {
         return _parseElement(0);
       } else {
         _pos++;
       }
+      if (_pos <= beforePos) {
+        throw const _SvgXmlParseException('XML root parser stalled');
+      }
     }
     return null;
   }
 
   SvgNode? _parseElement(int depth) {
-    if (depth > 64 || _eof || input.codeUnitAt(_pos) != 0x3C /* < */ ) {
+    if (depth > _maxDepth) {
+      throw const _SvgXmlParseException('XML nesting depth limit exceeded');
+    }
+    if (_eof || input.codeUnitAt(_pos) != 0x3C /* < */ ) {
       return null;
     }
+    _consumeNodeBudget();
     _pos++; // skip '<'
     final rawTag = _readName();
     if (rawTag.isEmpty) return null;
     final tag = _stripNamespacePrefix(rawTag).toLowerCase();
 
     final attrs = <String, String>{};
+    var closedOpenTag = false;
     while (!_eof) {
+      final beforePos = _pos;
       _skipWs();
       if (_eof) return null;
       if (_startsWith('/>')) {
@@ -559,6 +589,7 @@ class _SvgXmlParser {
       }
       if (input.codeUnitAt(_pos) == 0x3E /* > */ ) {
         _pos++;
+        closedOpenTag = true;
         break;
       }
       final attrName = _readName();
@@ -577,18 +608,25 @@ class _SvgXmlParser {
           ? attrName.toLowerCase()
           : attrName;
       attrs[normalizedAttr] = _decodeXmlEntities(attrVal);
+      if (_pos <= beforePos) {
+        throw const _SvgXmlParseException('XML attribute parser stalled');
+      }
     }
+    if (!closedOpenTag) return null;
 
     final children = <SvgNode>[];
     final skipSubtree = _ignoredSubtrees.contains(tag);
 
     while (!_eof) {
+      final beforePos = _pos;
       if (_startsWith('</')) {
         _pos += 2;
         final closeRaw = _readName();
         _skipWs();
         final gt = input.indexOf('>', _pos);
-        if (gt < 0) return null;
+        if (gt < 0) {
+          throw const _SvgXmlParseException('Unclosed closing tag');
+        }
         _pos = gt + 1;
         final closeTag = _stripNamespacePrefix(closeRaw).toLowerCase();
         if (closeTag == tag || closeTag.isEmpty) {
@@ -598,12 +636,17 @@ class _SvgXmlParser {
         break;
       } else if (_startsWith('<!--')) {
         final end = input.indexOf('-->', _pos + 4);
-        if (end < 0) return null;
+        if (end < 0) {
+          throw const _SvgXmlParseException('Unclosed comment');
+        }
         _pos = end + 3;
       } else if (_startsWith('<![CDATA[')) {
         final end = input.indexOf(']]>', _pos + 9);
-        if (end < 0) return null;
+        if (end < 0) {
+          throw const _SvgXmlParseException('Unclosed CDATA section');
+        }
         if (!skipSubtree) {
+          _consumeNodeBudget();
           children.add(
             SvgNode(
               tag: '#text',
@@ -615,7 +658,9 @@ class _SvgXmlParser {
         _pos = end + 3;
       } else if (_startsWith('<?')) {
         final end = input.indexOf('?>', _pos + 2);
-        if (end < 0) return null;
+        if (end < 0) {
+          throw const _SvgXmlParseException('Unclosed processing instruction');
+        }
         _pos = end + 2;
       } else if (input.codeUnitAt(_pos) == 0x3C /* < */ ) {
         final child = _parseElement(depth + 1);
@@ -629,6 +674,7 @@ class _SvgXmlParser {
             : input.substring(_pos, nextLt);
         _pos = nextLt < 0 ? input.length : nextLt;
         if (!skipSubtree && rawText.isNotEmpty) {
+          _consumeNodeBudget();
           children.add(
             SvgNode(
               tag: '#text',
@@ -637,6 +683,9 @@ class _SvgXmlParser {
             ),
           );
         }
+      }
+      if (_pos <= beforePos) {
+        throw const _SvgXmlParseException('XML child parser stalled');
       }
     }
 
@@ -922,6 +971,17 @@ class _SvgCanvasRenderer {
   final List<String>? fontFamilyFallback;
 
   static const int _maxUseDepth = 16;
+  static const int _maxRenderOps = 20000;
+  static const double _maxFilterBlurSigma = 64.0;
+  int _renderOps = 0;
+
+  bool get _budgetExhausted => _renderOps >= _maxRenderOps;
+
+  bool _consumeRenderOp() {
+    if (_renderOps >= _maxRenderOps) return false;
+    _renderOps++;
+    return true;
+  }
 
   void render(
     Canvas canvas,
@@ -929,6 +989,7 @@ class _SvgCanvasRenderer {
     required double opacity,
     required bool stretchToBounds,
   }) {
+    _renderOps = 0;
     final vb = document.viewBox;
     if (vb.width <= 0 || vb.height <= 0) return;
 
@@ -1111,7 +1172,7 @@ class _SvgCanvasRenderer {
       _ => parent.strokeLineJoin,
     };
     final nextMiter =
-        double.tryParse(map['stroke-miterlimit'] ?? '') ??
+        _tryParseFiniteDouble(map['stroke-miterlimit']) ??
         parent.strokeMiterLimit;
 
     List<double>? nextDash = parent.strokeDashArray;
@@ -1196,6 +1257,7 @@ class _SvgCanvasRenderer {
     required int useDepth,
   }) {
     for (final child in parent.children) {
+      if (_budgetExhausted) return;
       if (child.isText) continue;
       if (child.tag == 'defs' ||
           child.tag == 'style' ||
@@ -1226,6 +1288,7 @@ class _SvgCanvasRenderer {
     required Set<String> activeUseIds,
     required int useDepth,
   }) {
+    if (!_consumeRenderOp()) return;
     stack.add(node);
     final style = _resolveStyle(node, parentStyle, stack);
     if (!style.display) {
@@ -1375,7 +1438,7 @@ class _SvgCanvasRenderer {
     required Set<String> activeUseIds,
     required int useDepth,
   }) {
-    if (useDepth >= _maxUseDepth) return;
+    if (useDepth >= _maxUseDepth || !_consumeRenderOp()) return;
     final href = node.hrefAttr();
     if (href == null || !href.startsWith('#')) return;
     final refId = href.substring(1).trim();
@@ -1531,7 +1594,12 @@ class _SvgCanvasRenderer {
     Set<String> activeUseIds,
     int useDepth,
   ) {
-    if (useDepth >= _maxUseDepth || targetBounds.isEmpty) return;
+    if (useDepth >= _maxUseDepth ||
+        targetBounds.isEmpty ||
+        !targetBounds.isFinite ||
+        _budgetExhausted) {
+      return;
+    }
     final patId = patternNode.id?.trim();
     if (patId != null && activeUseIds.contains(patId)) return;
 
@@ -1567,11 +1635,21 @@ class _SvgCanvasRenderer {
 
     final originX = isUserSpace ? rawX : targetBounds.left + rawX;
     final originY = isUserSpace ? rawY : targetBounds.top + rawY;
+    final rawStartCol = (targetBounds.left - originX) / rawW;
+    final rawEndCol = (targetBounds.right - originX) / rawW;
+    final rawStartRow = (targetBounds.top - originY) / rawH;
+    final rawEndRow = (targetBounds.bottom - originY) / rawH;
+    if (!rawStartCol.isFinite ||
+        !rawEndCol.isFinite ||
+        !rawStartRow.isFinite ||
+        !rawEndRow.isFinite) {
+      return;
+    }
 
-    final startCol = ((targetBounds.left - originX) / rawW).floor();
-    final endCol = ((targetBounds.right - originX) / rawW).ceil();
-    final startRow = ((targetBounds.top - originY) / rawH).floor();
-    final endRow = ((targetBounds.bottom - originY) / rawH).ceil();
+    final startCol = rawStartCol.floor();
+    final endCol = rawEndCol.ceil();
+    final startRow = rawStartRow.floor();
+    final endRow = rawEndRow.ceil();
 
     // 防止极端细密图案导致过多重绘
     final cols = (endCol - startCol).clamp(0, 80);
@@ -1592,8 +1670,9 @@ class _SvgCanvasRenderer {
     }
     if (patId != null) activeUseIds.add(patId);
     try {
-      for (var r = 0; r < rows; r++) {
-        for (var c = 0; c < cols; c++) {
+      for (var r = 0; r < rows && !_budgetExhausted; r++) {
+        for (var c = 0; c < cols && !_budgetExhausted; c++) {
+          if (!_consumeRenderOp()) break;
           final tileX = originX + (startCol + c) * rawW;
           final tileY = originY + (startRow + r) * rawH;
           canvas.save();
@@ -1623,6 +1702,7 @@ class _SvgCanvasRenderer {
   }
 
   Shader? _buildGradientShader(SvgNode gradNode, Rect bounds) {
+    if (!bounds.isFinite) return null;
     final stops = _collectGradientStops(gradNode);
     if (stops.isEmpty) return null;
 
@@ -1795,7 +1875,7 @@ class _SvgCanvasRenderer {
     var hasShape = false;
 
     void collectClipChild(SvgNode child, int depth) {
-      if (depth > _maxUseDepth) return;
+      if (depth > _maxUseDepth || !_consumeRenderOp()) return;
       Path? p;
       switch (child.tag) {
         case 'path':
@@ -1849,8 +1929,8 @@ class _SvgCanvasRenderer {
     for (final child in filterNode.children) {
       if (child.tag == 'fegaussianblur') {
         final nums = _parseNumberList(child.attr('stdDeviation') ?? '');
-        if (nums.isNotEmpty && nums.first > 0) {
-          return nums.first;
+        if (nums.isNotEmpty && nums.first.isFinite && nums.first > 0) {
+          return nums.first.clamp(0.0, _maxFilterBlurSigma);
         }
       }
     }
@@ -2080,7 +2160,9 @@ class _SvgCanvasRenderer {
     final cy = _parseSvgLength(node.attr('cy')) ?? 0.0;
     final rx = _parseSvgLength(node.attr('rx')) ?? 0.0;
     final ry = _parseSvgLength(node.attr('ry')) ?? 0.0;
-    if (rx <= 0 || ry <= 0) return null;
+    if (rx <= 0 || ry <= 0 || !(rx * 2).isFinite || !(ry * 2).isFinite) {
+      return null;
+    }
     return Path()..addOval(
       Rect.fromCenter(center: Offset(cx, cy), width: rx * 2, height: ry * 2),
     );
@@ -2202,7 +2284,7 @@ class _SvgCanvasRenderer {
           .where((s) => s.isNotEmpty)
           .toList();
       if (parts.length >= 3) {
-        final h = double.tryParse(parts[0].replaceAll('deg', ''));
+        final h = _tryParseFiniteDouble(parts[0].replaceAll('deg', ''));
         final s = _parsePercent01(parts[1]);
         final l = _parsePercent01(parts[2]);
         final a = parts.length >= 4 ? _parseAlphaChannel(parts[3]) : 1.0;
@@ -2279,13 +2361,11 @@ Path parseSvgPathData(String d) {
         final x = scanner.readNumber();
         final y = scanner.readNumber();
         if (x == null || y == null) return path;
-        if (activeCmd == 'm') {
-          curX += x;
-          curY += y;
-        } else {
-          curX = x;
-          curY = y;
-        }
+        final nx = activeCmd == 'm' ? curX + x : x;
+        final ny = activeCmd == 'm' ? curY + y : y;
+        if (!nx.isFinite || !ny.isFinite) return path;
+        curX = nx;
+        curY = ny;
         subStartX = curX;
         subStartY = curY;
         path.moveTo(curX, curY);
@@ -2295,27 +2375,29 @@ Path parseSvgPathData(String d) {
         final x = scanner.readNumber();
         final y = scanner.readNumber();
         if (x == null || y == null) return path;
-        if (activeCmd == 'l') {
-          curX += x;
-          curY += y;
-        } else {
-          curX = x;
-          curY = y;
-        }
+        final nx = activeCmd == 'l' ? curX + x : x;
+        final ny = activeCmd == 'l' ? curY + y : y;
+        if (!nx.isFinite || !ny.isFinite) return path;
+        curX = nx;
+        curY = ny;
         path.lineTo(curX, curY);
         lastCmd = activeCmd;
       case 'H':
       case 'h':
         final x = scanner.readNumber();
         if (x == null) return path;
-        curX = activeCmd == 'h' ? curX + x : x;
+        final nx = activeCmd == 'h' ? curX + x : x;
+        if (!nx.isFinite) return path;
+        curX = nx;
         path.lineTo(curX, curY);
         lastCmd = activeCmd;
       case 'V':
       case 'v':
         final y = scanner.readNumber();
         if (y == null) return path;
-        curY = activeCmd == 'v' ? curY + y : y;
+        final ny = activeCmd == 'v' ? curY + y : y;
+        if (!ny.isFinite) return path;
+        curY = ny;
         path.lineTo(curX, curY);
         lastCmd = activeCmd;
       case 'C':
@@ -2341,6 +2423,14 @@ Path parseSvgPathData(String d) {
         final cy2 = rel ? curY + y2 : y2;
         final nx = rel ? curX + x : x;
         final ny = rel ? curY + y : y;
+        if (!cx1.isFinite ||
+            !cy1.isFinite ||
+            !cx2.isFinite ||
+            !cy2.isFinite ||
+            !nx.isFinite ||
+            !ny.isFinite) {
+          return path;
+        }
         path.cubicTo(cx1, cy1, cx2, cy2, nx, ny);
         lastCtrlX = cx2;
         lastCtrlY = cy2;
@@ -2366,6 +2456,14 @@ Path parseSvgPathData(String d) {
         final cy2 = rel ? curY + y2 : y2;
         final nx = rel ? curX + x : x;
         final ny = rel ? curY + y : y;
+        if (!cx1.isFinite ||
+            !cy1.isFinite ||
+            !cx2.isFinite ||
+            !cy2.isFinite ||
+            !nx.isFinite ||
+            !ny.isFinite) {
+          return path;
+        }
         path.cubicTo(cx1, cy1, cx2, cy2, nx, ny);
         lastCtrlX = cx2;
         lastCtrlY = cy2;
@@ -2384,6 +2482,9 @@ Path parseSvgPathData(String d) {
         final cy1 = rel ? curY + y1 : y1;
         final nx = rel ? curX + x : x;
         final ny = rel ? curY + y : y;
+        if (!cx1.isFinite || !cy1.isFinite || !nx.isFinite || !ny.isFinite) {
+          return path;
+        }
         path.quadraticBezierTo(cx1, cy1, nx, ny);
         lastCtrlX = cx1;
         lastCtrlY = cy1;
@@ -2405,6 +2506,9 @@ Path parseSvgPathData(String d) {
         final cy1 = hasPrevQuad ? 2 * curY - lastCtrlY : curY;
         final nx = rel ? curX + x : x;
         final ny = rel ? curY + y : y;
+        if (!cx1.isFinite || !cy1.isFinite || !nx.isFinite || !ny.isFinite) {
+          return path;
+        }
         path.quadraticBezierTo(cx1, cy1, nx, ny);
         lastCtrlX = cx1;
         lastCtrlY = cy1;
@@ -2432,6 +2536,7 @@ Path parseSvgPathData(String d) {
         final rel = activeCmd == 'a';
         final nx = rel ? curX + x : x;
         final ny = rel ? curY + y : y;
+        if (!nx.isFinite || !ny.isFinite) return path;
         _appendEllipticalArc(
           path,
           x1: curX,
@@ -2474,6 +2579,15 @@ void _appendEllipticalArc(
   required double x2,
   required double y2,
 }) {
+  if (!x1.isFinite ||
+      !y1.isFinite ||
+      !x2.isFinite ||
+      !y2.isFinite ||
+      !rxIn.isFinite ||
+      !ryIn.isFinite ||
+      !xAxisRotationDeg.isFinite) {
+    return;
+  }
   if ((x1 - x2).abs() < 1e-9 && (y1 - y2).abs() < 1e-9) return;
   var rx = rxIn.abs();
   var ry = ryIn.abs();
@@ -2495,6 +2609,13 @@ void _appendEllipticalArc(
   var rySq = ry * ry;
   final x1pSq = x1p * x1p;
   final y1pSq = y1p * y1p;
+  if (!rxSq.isFinite ||
+      !rySq.isFinite ||
+      !x1pSq.isFinite ||
+      !y1pSq.isFinite) {
+    path.lineTo(x2, y2);
+    return;
+  }
 
   final radiiCheck = x1pSq / rxSq + y1pSq / rySq;
   if (radiiCheck > 1.0) {
@@ -2503,6 +2624,10 @@ void _appendEllipticalArc(
     ry *= scale;
     rxSq = rx * rx;
     rySq = ry * ry;
+    if (!rxSq.isFinite || !rySq.isFinite) {
+      path.lineTo(x2, y2);
+      return;
+    }
   }
 
   final sign = (largeArcFlag == sweepFlag) ? -1.0 : 1.0;
@@ -2511,12 +2636,18 @@ void _appendEllipticalArc(
     rxSq * rySq - rxSq * y1pSq - rySq * x1pSq,
   );
   final den = rxSq * y1pSq + rySq * x1pSq;
-  final coef = den > 1e-12 ? sign * math.sqrt(num / den) : 0.0;
+  final coef = den > 1e-12 && num.isFinite && den.isFinite
+      ? sign * math.sqrt(num / den)
+      : 0.0;
   final cxp = coef * ((rx * y1p) / ry);
   final cyp = coef * (-(ry * x1p) / rx);
 
   final cx = cosPhi * cxp - sinPhi * cyp + (x1 + x2) / 2.0;
   final cy = sinPhi * cxp + cosPhi * cyp + (y1 + y2) / 2.0;
+  if (!cx.isFinite || !cy.isFinite) {
+    path.lineTo(x2, y2);
+    return;
+  }
 
   double vecAngle(double ux, double uy, double vx, double vy) {
     final dot = ux * vx + uy * vy;
@@ -2568,6 +2699,15 @@ void _appendEllipticalArc(
     final c1 = mapPoint(ep1x, ep1y);
     final c2 = mapPoint(ep2x, ep2y);
     final end = (i == segCount - 1) ? Offset(x2, y2) : mapPoint(cos2, sin2);
+    if (!c1.dx.isFinite ||
+        !c1.dy.isFinite ||
+        !c2.dx.isFinite ||
+        !c2.dy.isFinite ||
+        !end.dx.isFinite ||
+        !end.dy.isFinite) {
+      path.lineTo(x2, y2);
+      return;
+    }
     path.cubicTo(c1.dx, c1.dy, c2.dx, c2.dy, end.dx, end.dy);
   }
 }
@@ -2677,7 +2817,9 @@ class _PathScanner {
       }
       if (!expDigit) _pos = expPos;
     }
-    return double.tryParse(input.substring(start, _pos));
+    final value = double.tryParse(input.substring(start, _pos));
+    if (value == null || !value.isFinite) return null;
+    return value;
   }
 }
 
@@ -2753,7 +2895,8 @@ Float64List? _parseTransformMatrix(String raw) {
     }
     result.multiply(next);
   }
-  return found ? result.storage : null;
+  if (!found || !result.storage.every((v) => v.isFinite)) return null;
+  return result.storage;
 }
 
 Path _dashPath(Path source, List<double> pattern, double dashOffset) {
@@ -2816,26 +2959,36 @@ double? _parseFirstNumber(String? raw) {
   return nums.isEmpty ? null : nums.first;
 }
 
+double? _tryParseFiniteDouble(String? raw) {
+  if (raw == null) return null;
+  final v = double.tryParse(raw.trim());
+  if (v == null || !v.isFinite) return null;
+  return v;
+}
+
 double? _parseSvgLength(String? raw, {double base = 14.0}) {
   if (raw == null) return null;
   final s = raw.trim().toLowerCase();
   if (s.isEmpty || s == 'inherit') return null;
   if (s.endsWith('px')) {
-    return double.tryParse(s.substring(0, s.length - 2).trim());
+    return _tryParseFiniteDouble(s.substring(0, s.length - 2));
   }
   if (s.endsWith('pt')) {
-    final v = double.tryParse(s.substring(0, s.length - 2).trim());
-    return v != null ? v * 1.3333333 : null;
+    final v = _tryParseFiniteDouble(s.substring(0, s.length - 2));
+    final scaled = v != null ? v * 1.3333333 : null;
+    return (scaled != null && scaled.isFinite) ? scaled : null;
   }
   if (s.endsWith('em')) {
-    final v = double.tryParse(s.substring(0, s.length - 2).trim());
-    return v != null ? v * base : null;
+    final v = _tryParseFiniteDouble(s.substring(0, s.length - 2));
+    final scaled = v != null ? v * base : null;
+    return (scaled != null && scaled.isFinite) ? scaled : null;
   }
   if (s.endsWith('%')) {
-    final v = double.tryParse(s.substring(0, s.length - 1).trim());
-    return v != null ? (v / 100.0) * base : null;
+    final v = _tryParseFiniteDouble(s.substring(0, s.length - 1));
+    final scaled = v != null ? (v / 100.0) * base : null;
+    return (scaled != null && scaled.isFinite) ? scaled : null;
   }
-  return double.tryParse(s);
+  return _tryParseFiniteDouble(s);
 }
 
 double? _parseLengthOrPercent(
@@ -2847,12 +3000,14 @@ double? _parseLengthOrPercent(
   final s = raw.trim();
   if (s.isEmpty) return null;
   if (s.endsWith('%')) {
-    final pct = double.tryParse(s.substring(0, s.length - 1).trim());
-    return pct != null ? (pct / 100.0) * reference : null;
+    final pct = _tryParseFiniteDouble(s.substring(0, s.length - 1));
+    final scaled = pct != null ? (pct / 100.0) * reference : null;
+    return (scaled != null && scaled.isFinite) ? scaled : null;
   }
   final v = _parseSvgLength(s);
   if (v == null) return null;
-  return defaultFraction ? v * reference : v;
+  final result = defaultFraction ? v * reference : v;
+  return result.isFinite ? result : null;
 }
 
 double _parseGradientCoord(
@@ -2867,13 +3022,15 @@ double _parseGradientCoord(
   }
   final s = raw.trim();
   if (s.endsWith('%')) {
-    final pct = double.tryParse(s.substring(0, s.length - 1).trim());
+    final pct = _tryParseFiniteDouble(s.substring(0, s.length - 1));
     final frac = pct != null ? pct / 100.0 : defaultFrac;
-    return origin + span * frac;
+    final out = origin + span * frac;
+    return out.isFinite ? out : origin + span * defaultFrac;
   }
-  final val = double.tryParse(s);
+  final val = _tryParseFiniteDouble(s);
   if (val == null) return origin + span * defaultFrac;
-  return isUserSpace ? val : origin + span * val;
+  final out = isUserSpace ? val : origin + span * val;
+  return out.isFinite ? out : origin + span * defaultFrac;
 }
 
 double _parseGradientRadius(
@@ -2887,12 +3044,14 @@ double _parseGradientRadius(
   }
   final s = raw.trim();
   if (s.endsWith('%')) {
-    final pct = double.tryParse(s.substring(0, s.length - 1).trim());
-    return span * (pct != null ? pct / 100.0 : defaultFrac);
+    final pct = _tryParseFiniteDouble(s.substring(0, s.length - 1));
+    final out = span * (pct != null ? pct / 100.0 : defaultFrac);
+    return out.isFinite ? out : span * defaultFrac;
   }
-  final val = double.tryParse(s);
+  final val = _tryParseFiniteDouble(s);
   if (val == null) return span * defaultFrac;
-  return isUserSpace ? val : span * val;
+  final out = isUserSpace ? val : span * val;
+  return out.isFinite ? out : span * defaultFrac;
 }
 
 double _parseOpacity(String? raw, double fallback) {
@@ -2959,29 +3118,29 @@ int _findTopLevelComma(String s) {
 int? _parseRgbChannel(String raw) {
   final s = raw.trim();
   if (s.endsWith('%')) {
-    final pct = double.tryParse(s.substring(0, s.length - 1));
+    final pct = _tryParseFiniteDouble(s.substring(0, s.length - 1));
     return pct != null ? (pct * 2.55).round().clamp(0, 255) : null;
   }
-  final v = double.tryParse(s);
+  final v = _tryParseFiniteDouble(s);
   return v?.round().clamp(0, 255);
 }
 
 double? _parseAlphaChannel(String raw) {
   final s = raw.trim();
   if (s.endsWith('%')) {
-    final pct = double.tryParse(s.substring(0, s.length - 1));
+    final pct = _tryParseFiniteDouble(s.substring(0, s.length - 1));
     return pct != null ? (pct / 100.0).clamp(0.0, 1.0) : null;
   }
-  return double.tryParse(s)?.clamp(0.0, 1.0);
+  return _tryParseFiniteDouble(s)?.clamp(0.0, 1.0);
 }
 
 double? _parsePercent01(String raw) {
   final s = raw.trim();
   if (s.endsWith('%')) {
-    final pct = double.tryParse(s.substring(0, s.length - 1));
+    final pct = _tryParseFiniteDouble(s.substring(0, s.length - 1));
     return pct != null ? (pct / 100.0) : null;
   }
-  return double.tryParse(s);
+  return _tryParseFiniteDouble(s);
 }
 
 // 完整 W3C SVG / CSS 148 标准命名色表
