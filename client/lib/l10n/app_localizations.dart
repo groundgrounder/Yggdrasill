@@ -712,6 +712,12 @@ abstract class AppLocalizations {
   /// **'连接未通过：{detail}'**
   String settingsTestFailed(String detail);
 
+  /// No description provided for @settingsPrimaryParamsHeading.
+  ///
+  /// In zh, this message translates to:
+  /// **'采样参数（可选）'**
+  String get settingsPrimaryParamsHeading;
+
   /// No description provided for @settingsSectionAdvanced.
   ///
   /// In zh, this message translates to:
@@ -721,7 +727,7 @@ abstract class AppLocalizations {
   /// No description provided for @settingsSectionAdvancedLead.
   ///
   /// In zh, this message translates to:
-  /// **'设置独立后台模型、应答格式与采样参数。'**
+  /// **'设置独立后台模型、应答格式与内置技能权限。'**
   String get settingsSectionAdvancedLead;
 
   /// No description provided for @settingsSeparateBookkeeper.

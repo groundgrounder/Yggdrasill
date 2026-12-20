@@ -1466,6 +1466,483 @@ IdeWorkspaceSnapshot _makeSnapshot(Map<String, String> files) {
 }
 
 void main() {
+  testWidgets(
+    'YG-MAP-03A v4：5 已定位（极端偏斜）+ 28 未定位 + 语义色 SVG 底图的主区尺度锚定、多行网格、聚焦、8.0× 缩放与 2× 截图实证',
+    (WidgetTester tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1360, 860);
+      addTearDown(tester.view.reset);
+      await _loadCaptureFonts(tester);
+
+      const positionedSpecs = <({
+        String id,
+        String type,
+        List<double> offset,
+        List<String> rawCoord,
+      })>[
+        (
+          id: '涿县',
+          type: '县城',
+          offset: <double>[360000, 246000, 0],
+          rawCoord: <String>['1200里', '820里'],
+        ),
+        (
+          id: '幽州',
+          type: '州治',
+          offset: <double>[396000, 264000, 0],
+          rawCoord: <String>['1320里', '880里'],
+        ),
+        (
+          id: '广宗',
+          type: '城池',
+          offset: <double>[324000, 192000, 0],
+          rawCoord: <String>['1080里', '640里'],
+        ),
+        (
+          id: '洛阳',
+          type: '都城',
+          offset: <double>[234000, 108000, 0],
+          rawCoord: <String>['780里', '360里'],
+        ),
+        (
+          id: '西凉',
+          type: '边郡',
+          offset: <double>[-72000, 198000, 0],
+          rawCoord: <String>['-240里', '660里'],
+        ),
+      ];
+
+      const unpositionedNames = <String>[
+        '青州',
+        '徐州',
+        '兖州',
+        '豫州',
+        '荆州',
+        '益州',
+        '扬州',
+        '交州',
+        '并州',
+        '凉州',
+        '颍川',
+        '南阳',
+        '陈留',
+        '下邳',
+        '虎牢关',
+        '汜水关',
+        '长社城',
+        '巨鹿郡',
+        '平原县',
+        '安喜县',
+        '大兴山',
+        '桃园庄',
+        '张飞庄园',
+        '东都官署',
+        '北邙山麓',
+        '宛城南门',
+        '博望坡口',
+        '白马津渡',
+      ];
+      expect(unpositionedNames.length, 28);
+
+      final dynamicOffsets = <String, List<double>>{
+        for (final spec in positionedSpecs) spec.id: List<double>.from(spec.offset),
+      };
+
+      const basemapBounds = <double>[-120000, -90000, 480000, 330000];
+      final rootBasemapJson = <String, dynamic>{
+        'file': 'tianxia-terrain.svg',
+        'rawBounds': const <String>['-400里', '-300里', '1600里', '1100里'],
+        'boundsBase': basemapBounds,
+        'valid': true,
+      };
+
+      IdeWorldMapModel buildManyUnpositionedMap() {
+        final nodes = <Map<String, dynamic>>[
+          for (final spec in positionedSpecs)
+            <String, dynamic>{
+              'id': spec.id,
+              'name': spec.id,
+              'type': spec.type,
+              'parentId': null,
+              'childrenIds': const <String>[],
+              'ancestors': const <String>[],
+              'depth': 0,
+              'spaceId': '__world__',
+              'independent': false,
+              'positioned': true,
+              'offset': dynamicOffsets[spec.id],
+              'globalCoord': dynamicOffsets[spec.id],
+              'origin': const <double>[0, 0, 0],
+              'zLevel': dynamicOffsets[spec.id]![2],
+              'rawCoord': spec.rawCoord,
+              'summary': '${spec.id}要地',
+              'file': '世界书/地点/${spec.id}/${spec.id}.txt',
+              'line': 1,
+              'directEvents': const <Map<String, dynamic>>[],
+            },
+          for (final name in unpositionedNames)
+            <String, dynamic>{
+              'id': name,
+              'name': name,
+              'type': '地点',
+              'parentId': null,
+              'childrenIds': const <String>[],
+              'ancestors': const <String>[],
+              'depth': 0,
+              'spaceId': '__world__',
+              'independent': false,
+              'positioned': false,
+              'offset': null,
+              'globalCoord': null,
+              'origin': const <double>[0, 0, 0],
+              'zLevel': 0.0,
+              'rawCoord': null,
+              'summary': '$name风物',
+              'file': '世界书/地点/$name/$name.txt',
+              'line': 1,
+              'directEvents': const <Map<String, dynamic>>[],
+            },
+        ];
+
+        final allIds = <String>[
+          for (final s in positionedSpecs) s.id,
+          ...unpositionedNames,
+        ];
+
+        return IdeWorldMapModel.fromJson(<String, dynamic>{
+          'hasSpatialConfig': true,
+          'hasAnySpatialFields': true,
+          'rootBasemap': rootBasemapJson,
+          'spatial': <String, dynamic>{
+            'baseUnit': '步',
+            'units': const <String, double>{'步': 1, '里': 300},
+            'timeBase': '时辰',
+            'speeds': const <String, String>{
+              '步行': '10里/时辰',
+              '骑行': '30里/时辰',
+            },
+            'defaultSpeed': '步行',
+            'terrains': const <String, double>{'官道': 1.0, '山路': 1.5},
+          },
+          'spaces': <Map<String, dynamic>>[
+            <String, dynamic>{
+              'id': '__world__',
+              'name': '天下',
+              'isRoot': true,
+              'nodeCount': allIds.length,
+              'rootNodeIds': allIds,
+            },
+          ],
+          'nodes': nodes,
+          'edges': const <Map<String, dynamic>>[
+            <String, dynamic>{
+              'from': '涿县',
+              'to': '幽州',
+              'terrain': '官道',
+              'bidirectional': true,
+              'crossSpace': false,
+              'physicalDistanceText': '134里',
+            },
+            <String, dynamic>{
+              'from': '涿县',
+              'to': '广宗',
+              'terrain': '官道',
+              'bidirectional': true,
+              'crossSpace': false,
+              'physicalDistanceText': '216里',
+            },
+            <String, dynamic>{
+              'from': '广宗',
+              'to': '洛阳',
+              'terrain': '官道',
+              'bidirectional': true,
+              'crossSpace': false,
+              'physicalDistanceText': '410里',
+            },
+            <String, dynamic>{
+              'from': '洛阳',
+              'to': '西凉',
+              'terrain': '官道',
+              'bidirectional': true,
+              'crossSpace': false,
+              'physicalDistanceText': '1063里',
+            },
+          ],
+          'characters': const <Map<String, dynamic>>[],
+          'timelinePoints': const <Map<String, dynamic>>[],
+        });
+      }
+
+      // ① 纯布局引擎验证：主区尺度锚定、多行网格参数、确定性、withoutExpandDelta / scaledBy 守恒
+      final initialMap = buildManyUnpositionedMap();
+      final layoutA = computeWorldMapLayerLayout(
+        worldMap: initialMap,
+        visibleNodes: initialMap.nodes,
+        parentNode: null,
+        activeBasemap: initialMap.rootBasemap,
+      );
+      final layoutB = computeWorldMapLayerLayout(
+        worldMap: initialMap,
+        visibleNodes: initialMap.nodes,
+        parentNode: null,
+        activeBasemap: initialMap.rootBasemap,
+      );
+      expect(layoutA.primaryFocusRect, isNotNull);
+      expect(layoutA.scaledBy(300.0).primaryFocusRect, layoutA.primaryFocusRect);
+      expect(layoutA.withoutExpandDelta().primaryFocusRect, layoutA.primaryFocusRect);
+
+      final basemapTopLeft = layoutA.worldToCanvas(
+        Offset(basemapBounds[0], basemapBounds[3]),
+      );
+      final basemapBottomRight = layoutA.worldToCanvas(
+        Offset(basemapBounds[2], basemapBounds[1]),
+      );
+      final basemapCanvasRect = Rect.fromPoints(
+        basemapTopLeft,
+        basemapBottomRight,
+      );
+      expect(
+        math.max(basemapCanvasRect.width, basemapCanvasRect.height),
+        greaterThanOrEqualTo(760.0),
+      );
+      expect(basemapCanvasRect.width, closeTo(920.0, 1e-6));
+
+      final unposCanvasPoints = <Offset>[];
+      for (final name in unpositionedNames) {
+        final pA = layoutA.placements[name]!;
+        final pB = layoutB.placements[name]!;
+        expect(pA.isAutoLayout, isTrue);
+        expect(pA.worldPos, pB.worldPos);
+        final canvasPt = layoutA.worldToCanvas(pA.worldPos);
+        expect(canvasPt.dy, greaterThan(basemapCanvasRect.bottom + 40.0));
+        unposCanvasPoints.add(canvasPt);
+      }
+
+      final uniqueXs = unposCanvasPoints
+          .map((p) => (p.dx * 10).round() / 10.0)
+          .toSet()
+          .toList()
+        ..sort();
+      final uniqueYs = unposCanvasPoints
+          .map((p) => (p.dy * 10).round() / 10.0)
+          .toSet()
+          .toList()
+        ..sort();
+      expect(uniqueXs.length, inInclusiveRange(4, 8));
+      expect(uniqueYs.length, greaterThanOrEqualTo(4));
+      for (var i = 1; i < uniqueXs.length; i++) {
+        expect(uniqueXs[i] - uniqueXs[i - 1], greaterThanOrEqualTo(128.0));
+      }
+      for (var i = 1; i < uniqueYs.length; i++) {
+        expect(uniqueYs[i] - uniqueYs[i - 1], greaterThanOrEqualTo(72.0));
+      }
+
+      // ② 暗色主题渲染：初始 _fitCanvas 聚焦底图主区（居中且占屏宽 >= 40%）+ 2× 暗色截图
+      final files = <String, String>{
+        '世界书/设定/空间.yaml': '基准单位: 步\n',
+        '地图/tianxia-terrain.svg': _tianxiaSemanticSvg,
+        for (final spec in positionedSpecs)
+          '世界书/地点/${spec.id}/${spec.id}.txt': '地点ID: ${spec.id}\n',
+      };
+      final gateway = _WorldMapTestGateway(
+        files: files,
+        rootBasemap: rootBasemapJson,
+      );
+
+      var currentMap = initialMap;
+      late StateSetter hostSetState;
+
+      Future<void> pumpFixture(ThemeMode mode) async {
+        await tester.pumpWidget(
+          _wrapMapApp(
+            themeMode: mode,
+            child: Scaffold(
+              body: StatefulBuilder(
+                builder: (BuildContext context, StateSetter setState) {
+                  hostSetState = setState;
+                  return IdeWorldMapView(
+                    key: ValueKey<ThemeMode>(mode),
+                    worldMap: currentMap,
+                    gateway: gateway,
+                    filesProvider: () => files,
+                    initialShowDetails: false,
+                    onOpenSource: (_, _) {},
+                    onSaveSpatialFiles: (Map<String, String> updated) async {
+                      files.addAll(updated);
+                      final last = gateway.spatialUpdateCalls.lastWhere(
+                        (c) => c['action'] == 'setCoord',
+                      );
+                      final id = last['locationId'].toString();
+                      final off = (last['offset'] as List<dynamic>)
+                          .map((dynamic e) => (e as num).toDouble())
+                          .toList();
+                      dynamicOffsets[id] = <double>[
+                        off[0],
+                        off[1],
+                        off.length >= 3 ? off[2] : 0.0,
+                      ];
+                      hostSetState(() {
+                        currentMap = buildManyUnpositionedMap();
+                      });
+                    },
+                  );
+                },
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      }
+
+      await pumpFixture(ThemeMode.dark);
+
+      final viewerFinder = find.byKey(const Key('ide-map-interactive-viewer'));
+      final viewerRect = tester.getRect(viewerFinder);
+      final ctrlDark = tester
+          .widget<InteractiveViewer>(viewerFinder)
+          .transformationController!;
+      final initScale = ctrlDark.value.storage[0];
+      final initTx = ctrlDark.value.storage[12];
+      final initTy = ctrlDark.value.storage[13];
+      final screenBasemapRectDark = Rect.fromLTRB(
+        viewerRect.left + basemapCanvasRect.left * initScale + initTx,
+        viewerRect.top + basemapCanvasRect.top * initScale + initTy,
+        viewerRect.left + basemapCanvasRect.right * initScale + initTx,
+        viewerRect.top + basemapCanvasRect.bottom * initScale + initTy,
+      );
+      expect(
+        screenBasemapRectDark.width,
+        greaterThanOrEqualTo(viewerRect.width * 0.40),
+      );
+      expect(
+        (screenBasemapRectDark.center - viewerRect.center).distance,
+        lessThan(60.0),
+      );
+
+      await _captureScreenshot(
+        tester,
+        '01-basemap-with-many-unpositioned-dark-2x.png',
+      );
+
+      // ③ 连续放大至上限 8.0×（显示 800%）
+      final zoomInBtn = find.byKey(const Key('ide-map-zoom-in'));
+      for (var i = 0; i < 14; i++) {
+        await tester.tap(zoomInBtn);
+      }
+      await tester.pumpAndSettle();
+      expect(ctrlDark.value.storage[0], closeTo(8.0, 1e-6));
+      expect(
+        tester.widget<Text>(find.byKey(const Key('ide-map-zoom-pct'))).data,
+        '800%',
+      );
+
+      // ④ 复位并同层拖拽任一节点：保持 basePxPerWorldUnit 锁定且未拖节点 0 像素跳动
+      await tester.tap(find.byKey(const Key('ide-map-zoom-fit')));
+      await tester.pumpAndSettle();
+      final paintFinder = find.byKey(const Key('ide-map-canvas-paint'));
+      final ppuBefore =
+          (tester.widget<CustomPaint>(paintFinder).painter!
+                  as WorldMapCanvasPainter)
+              .layout
+              .basePxPerWorldUnit;
+      final youzhouBefore = tester.getCenter(
+        find.byKey(const Key('ide-map-node-marker-幽州')),
+      );
+      final qingzhouBefore = tester.getCenter(
+        find.byKey(const Key('ide-map-node-marker-青州')),
+      );
+
+      await tester.tap(find.byKey(const Key('ide-map-edit-toggle')));
+      await tester.pumpAndSettle();
+      await tester.drag(
+        find.byKey(const Key('ide-map-node-marker-广宗')),
+        const Offset(28, -18),
+      );
+      await tester.pumpAndSettle();
+
+      final ppuAfter =
+          (tester.widget<CustomPaint>(paintFinder).painter!
+                  as WorldMapCanvasPainter)
+              .layout
+              .basePxPerWorldUnit;
+      expect(ppuAfter, closeTo(ppuBefore, 1e-6));
+      expect(
+        (tester.getCenter(find.byKey(const Key('ide-map-node-marker-幽州'))) -
+                youzhouBefore)
+            .distance,
+        lessThan(0.5),
+      );
+      expect(
+        (tester.getCenter(find.byKey(const Key('ide-map-node-marker-青州'))) -
+                qingzhouBefore)
+            .distance,
+        lessThan(0.5),
+      );
+
+      // ⑤ 暖纸亮色主题缩出全貌：展示底图与下方 4–8 列未定位多行网格，全部节点矩形 0 重叠
+      currentMap = initialMap;
+      await pumpFixture(ThemeMode.light);
+
+      final ctrlLight = tester
+          .widget<InteractiveViewer>(viewerFinder)
+          .transformationController!;
+      final vpLight = tester.getRect(viewerFinder);
+      final contentTopLeft = Offset(
+        math.min(basemapCanvasRect.left, uniqueXs.first - 60.0),
+        basemapCanvasRect.top - 36.0,
+      );
+      final contentBottomRight = Offset(
+        math.max(basemapCanvasRect.right, uniqueXs.last + 60.0),
+        uniqueYs.last + 44.0,
+      );
+      final contentRect = Rect.fromPoints(contentTopLeft, contentBottomRight);
+      final overviewScale = math.min(
+        (vpLight.width - 64.0) / contentRect.width,
+        (vpLight.height - 64.0) / contentRect.height,
+      );
+      ctrlLight.value = Matrix4.identity()
+        ..storage[0] = overviewScale
+        ..storage[5] = overviewScale
+        ..storage[10] = overviewScale
+        ..storage[12] = vpLight.width / 2 - contentRect.center.dx * overviewScale
+        ..storage[13] = vpLight.height / 2 - contentRect.center.dy * overviewScale;
+      await tester.pumpAndSettle();
+
+      final screenBasemapBottomLight =
+          vpLight.top +
+          basemapCanvasRect.bottom * overviewScale +
+          ctrlLight.value.storage[13];
+      final nodeRects = <String, Rect>{
+        for (final name in unpositionedNames)
+          name: tester.getRect(find.byKey(Key('ide-map-node-$name'))),
+      };
+      for (final entry in nodeRects.entries) {
+        expect(
+          entry.value.top,
+          greaterThan(screenBasemapBottomLight),
+          reason: '未定位节点 ${entry.key} 须位于底图南缘下方',
+        );
+      }
+      for (var i = 0; i < unpositionedNames.length; i++) {
+        for (var j = i + 1; j < unpositionedNames.length; j++) {
+          final a = unpositionedNames[i];
+          final b = unpositionedNames[j];
+          expect(
+            nodeRects[a]!.overlaps(nodeRects[b]!),
+            isFalse,
+            reason: '未定位节点 $a 与 $b 矩形不应重叠',
+          );
+        }
+      }
+
+      await _captureScreenshot(
+        tester,
+        '02-basemap-zoom-and-grid-light-2x.png',
+      );
+    },
+  );
+
   testWidgets('YG-MAP-03A v3：顶栏时间切换与 2× 悬浮滑块实证', (tester) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(1360, 860);
@@ -5216,5 +5693,39 @@ const String _wugangTerrainSvg = '''
   <text class="label" x="500" y="515" text-anchor="middle">雾港外湾</text>
   <text class="sublabel" x="885" y="395" text-anchor="middle">东岬礁群</text>
   <text class="sublabel" x="315" y="318" text-anchor="middle">石阶官道</text>
+</svg>
+''';
+
+const String _tianxiaSemanticSvg = '''
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 700">
+  <style>
+    .paper { fill: var(--ygg-paper); }
+    .sea { fill: var(--ygg-water); opacity: 0.58; }
+    .land { fill: var(--ygg-land); stroke: var(--ygg-border); stroke-width: 2; }
+    .river { fill: none; stroke: var(--ygg-water); stroke-linecap: round; stroke-linejoin: round; }
+    .ridge { fill: none; stroke: var(--ygg-ink-muted); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; opacity: 0.55; }
+    .contour { fill: none; stroke: var(--ygg-border); stroke-width: 1.3; stroke-dasharray: 7 5; opacity: 0.72; }
+    .road { fill: none; stroke: var(--ygg-accent); stroke-width: 1.8; stroke-dasharray: 5 5; opacity: 0.62; }
+    .region { fill: var(--ygg-ink-muted); font-size: 18px; letter-spacing: 5px; opacity: 0.75; }
+    .subregion { fill: var(--ygg-ink-muted); font-size: 13px; letter-spacing: 3px; opacity: 0.62; }
+  </style>
+  <rect class="paper" width="1000" height="700"/>
+  <path class="sea" d="M 790 0 L 1000 0 L 1000 700 L 725 700 Q 795 570 840 445 Q 885 330 825 235 Q 770 155 835 85 Q 870 40 790 0 Z"/>
+  <path class="land" d="M 0 0 L 790 0 Q 870 40 835 85 Q 770 155 825 235 Q 885 330 840 445 Q 795 570 725 700 L 0 700 Z"/>
+  <path class="contour" d="M 48 160 Q 260 115 470 148 Q 660 175 790 120"/>
+  <path class="contour" d="M 62 520 Q 280 485 510 535 Q 670 570 785 510"/>
+  <path class="river" stroke-width="9" d="M 65 245 Q 195 210 315 265 Q 430 315 555 280 Q 685 242 820 212"/>
+  <path class="river" stroke-width="11" d="M 55 470 Q 210 515 380 468 Q 545 422 700 458 Q 775 475 842 442"/>
+  <path class="ridge" d="M 110 210 L 145 168 L 180 210 M 160 205 L 195 162 L 230 205 M 210 212 L 245 170 L 280 212"/>
+  <path class="ridge" d="M 495 148 L 530 108 L 565 148 M 545 142 L 580 100 L 615 142 M 600 152 L 635 112 L 670 152"/>
+  <path class="ridge" d="M 275 375 L 315 332 L 355 375 M 335 372 L 375 328 L 415 372 M 395 380 L 435 338 L 475 380"/>
+  <path class="road" d="M 800 140 Q 745 215 655 295 Q 570 355 485 352 Q 320 345 135 225"/>
+  <text class="region" x="660" y="92" text-anchor="middle">幽燕平原</text>
+  <text class="region" x="520" y="348" text-anchor="middle">中原腹地</text>
+  <text class="region" x="615" y="545" text-anchor="middle">江淮水乡</text>
+  <text class="region" x="210" y="295" text-anchor="middle">陇右山原</text>
+  <text class="subregion" x="915" y="355" text-anchor="middle">东海</text>
+  <text class="subregion" x="455" y="255" text-anchor="middle">黄河</text>
+  <text class="subregion" x="455" y="495" text-anchor="middle">长江</text>
 </svg>
 ''';

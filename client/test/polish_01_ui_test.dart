@@ -1,8 +1,10 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:yggdrasill_client/app.dart';
 import 'package:yggdrasill_client/bridge/ygg_bridge.dart';
@@ -556,7 +558,7 @@ void main() {
     );
   });
 
-  testWidgets('最大输出长度默认留空，仅保存正整数', (tester) async {
+  testWidgets('最大输出长度默认留空，仅保存正整数（位于主力模型卡片，无需展开进阶设置）', (tester) async {
     await tester.binding.setSurfaceSize(const Size(850, 900));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final initial = defaultAppSettings();
@@ -580,17 +582,33 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    final advanced = find.byKey(const Key('settings-advanced-tile'));
-    await tester.ensureVisible(advanced);
-    await tester.tap(advanced);
-    await tester.pumpAndSettle();
+
+    // 无需展开进阶设置，直接在主力模型卡片内可见「采样参数（可选）」、温度与最大输出长度
+    final primaryCard = find.byKey(const Key('settings-primary-model-card'));
+    final heading = find.byKey(const Key('settings-primary-params-heading'));
+    final tempField = find.byKey(const Key('settings-primary-temperature'));
     final field = find.byKey(const Key('settings-primary-max-tokens'));
+    final advanced = find.byKey(const Key('settings-advanced-tile'));
+
+    expect(
+      find.descendant(of: primaryCard, matching: heading),
+      findsOneWidget,
+    );
+    expect(tester.widget<Text>(heading).data, '采样参数（可选）');
+    expect(
+      find.descendant(of: primaryCard, matching: tempField),
+      findsOneWidget,
+    );
+    expect(find.descendant(of: primaryCard, matching: field), findsOneWidget);
+    expect(find.byKey(const Key('settings-primary-params-row')), findsOneWidget);
+
     await tester.ensureVisible(field);
     final widget = tester.widget<TextField>(field);
     expect(widget.controller!.text, isEmpty);
     expect(widget.decoration!.hintText, '留空由模型默认决定');
     for (final (input, expected) in [
       ('4096', 4096),
+      ('32768', 32768),
       ('', null),
       ('0', null),
       ('abc', null),
@@ -603,6 +621,140 @@ void main() {
       expect(saved, isNotNull, reason: input);
       expect(saved?.primaryModel.maxTokens, expected, reason: input);
       expect(saved?.bookkeeperModel.maxTokens, isNull);
+    }
+
+    // 窄宽自动折成单列且 0 溢出
+    await tester.binding.setSurfaceSize(const Size(430, 900));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.byKey(const Key('settings-primary-params-row')), findsNothing);
+    expect(
+      tester.getTopLeft(field).dy,
+      greaterThan(tester.getBottomLeft(tempField).dy),
+    );
+
+    // 展开进阶设置：副标题已更新且内部不再出现温度或最大输出长度框
+    await tester.binding.setSurfaceSize(const Size(850, 900));
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(
+        of: advanced,
+        matching: find.text('设置独立后台模型、应答格式与内置技能权限。'),
+      ),
+      findsOneWidget,
+    );
+    await tester.ensureVisible(advanced);
+    await tester.tap(advanced);
+    await tester.pumpAndSettle();
+    expect(find.descendant(of: advanced, matching: tempField), findsNothing);
+    expect(find.descendant(of: advanced, matching: field), findsNothing);
+  });
+
+  testWidgets('YG-MAP-03A v4：暗色设置页主力模型采样参数归位 2× 视觉实证', (
+    WidgetTester tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(920, 820);
+    addTearDown(tester.view.reset);
+
+    final fontFile = Platform.environment['YGG_MAP_CAPTURE_FONT'];
+    if (fontFile != null && fontFile.isNotEmpty) {
+      await tester.runAsync(() async {
+        final bytes = ByteData.sublistView(await File(fontFile).readAsBytes());
+        for (final name in <String>[
+          'Ahem',
+          'Roboto',
+          'Noto Sans CJK SC',
+          'YggSans',
+          'Menlo',
+          'monospace',
+        ]) {
+          final loader = FontLoader(name)
+            ..addFont(Future<ByteData>.value(bytes));
+          await loader.load();
+        }
+        final icons = FontLoader('packages/lucide_icons_flutter/Lucide')
+          ..addFont(
+            rootBundle.load(
+              'packages/lucide_icons_flutter/assets/build_font/LucideVariable-w400.ttf',
+            ),
+          );
+        await icons.load();
+      });
+    }
+
+    final initial = _configuredSettings(
+      baseUrl: 'https://api.deepseek.com/v1',
+      apiKey: 'sk-demo-masked-key',
+      model: 'deepseek-chat',
+      reasoningEffort: 'high',
+      availableModels: const <String>['deepseek-chat', 'deepseek-reasoner'],
+    );
+    final settingsWithEmptyMax = AppSettings(
+      themeMode: 'dark',
+      fontSize: initial.fontSize,
+      lineHeight: initial.lineHeight,
+      primaryModel: ModelProfile(
+        baseUrl: initial.primaryModel.baseUrl,
+        apiKey: initial.primaryModel.apiKey,
+        model: initial.primaryModel.model,
+        temperature: 0.8,
+        maxTokens: null,
+        reasoningEffort: 'high',
+        availableModels: initial.primaryModel.availableModels,
+      ),
+      separateBookkeeper: false,
+      bookkeeperModel: initial.bookkeeperModel,
+      bookkeeperResponseMode: initial.bookkeeperResponseMode,
+      recentLocalProjects: initial.recentLocalProjects,
+      allowEditBuiltinSkills: false,
+    );
+    final gateway = _PolishTestGateway(settings: settingsWithEmptyMax);
+    const captureKey = Key('settings-v4-capture-boundary');
+
+    await tester.pumpWidget(
+      RepaintBoundary(
+        key: captureKey,
+        child: YggdrasillApp(
+          gateway: gateway,
+          appDataDir: '/tmp/ygg-settings-v4-dark',
+          initialSettings: settingsWithEmptyMax,
+          homeOverride: SettingsPage(
+            gateway: gateway,
+            appDataDir: '/tmp/ygg-settings-v4-dark',
+            initialSettings: settingsWithEmptyMax,
+            onSettingsUpdated: (_) {},
+            themeMode: ThemeMode.dark,
+            onToggleTheme: () {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(
+      find.byKey(const Key('settings-primary-params-heading')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const Key('settings-primary-max-tokens')),
+      findsOneWidget,
+    );
+
+    final dir = Platform.environment['YGG_MAP_CAPTURE_DIR'];
+    if (dir != null && dir.isNotEmpty) {
+      await tester.runAsync(() async {
+        final boundary = tester.renderObject<RenderRepaintBoundary>(
+          find.byKey(captureKey),
+        );
+        final image = await boundary.toImage(pixelRatio: 2);
+        final png = await image.toByteData(format: ui.ImageByteFormat.png);
+        await Directory(dir).create(recursive: true);
+        await File(
+          '$dir/03-settings-primary-sampling-dark-2x.png',
+        ).writeAsBytes(png!.buffer.asUint8List());
+        image.dispose();
+      });
     }
   });
 

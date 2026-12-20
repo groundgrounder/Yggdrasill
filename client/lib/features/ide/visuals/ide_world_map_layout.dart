@@ -32,6 +32,7 @@ class WorldMapLayerLayout {
     required this.basePxPerWorldUnit,
     required this.canvasSize,
     required this.hasAutoLayoutNodes,
+    this.primaryFocusRect,
     this.expandLeftPx = 0.0,
     this.expandTopPx = 0.0,
   });
@@ -44,6 +45,9 @@ class WorldMapLayerLayout {
   final double basePxPerWorldUnit;
   final Size canvasSize;
   final bool hasAutoLayoutNodes;
+
+  /// 有有效底图时，底图与已定位节点并集在画布像素坐标系中外扩 48 px 的聚焦矩形。
+  final Rect? primaryFocusRect;
 
   /// 锁定坐标系下因节点越界向西/北静默扩边产生的画布像素偏移量，供视图层同步平移补偿。
   final double expandLeftPx;
@@ -77,6 +81,7 @@ class WorldMapLayerLayout {
       basePxPerWorldUnit: basePxPerWorldUnit,
       canvasSize: canvasSize,
       hasAutoLayoutNodes: hasAutoLayoutNodes,
+      primaryFocusRect: primaryFocusRect,
     );
   }
 
@@ -108,6 +113,7 @@ class WorldMapLayerLayout {
       basePxPerWorldUnit: basePxPerWorldUnit / scaleFactor,
       canvasSize: canvasSize,
       hasAutoLayoutNodes: hasAutoLayoutNodes,
+      primaryFocusRect: primaryFocusRect,
     );
   }
 }
@@ -269,15 +275,33 @@ WorldMapLayerLayout computeWorldMapLayerLayout({
       final spanX = math.max(1e-6, b[2] - b[0]);
       final spanY = math.max(1e-6, b[3] - b[1]);
       final maxSpan = math.max(spanX, spanY);
-      final padX = maxSpan * 0.08;
-      final padY = maxSpan * 0.08;
-      final minX = b[0] - padX;
-      final maxX = b[2] + padX;
-      final minY = b[1] - padY;
-      final maxY = b[3] + padY;
+      final padWorld = maxSpan * 0.08;
+      final minX = b[0] - padWorld;
+      final maxX = b[2] + padWorld;
+      final minY = b[1] - padWorld;
+      final maxY = b[3] + padWorld;
       final worldW = math.max(1e-6, maxX - minX);
       final worldH = math.max(1e-6, maxY - minY);
-      final ppu = 720.0 / math.max(worldW, worldH);
+      final ppu = 920.0 / maxSpan;
+      final canvasW = math.max(
+        760.0,
+        WorldMapLayerLayout.padX * 2 + worldW * ppu,
+      );
+      final canvasH = math.max(
+        520.0,
+        WorldMapLayerLayout.padY * 2 + worldH * ppu,
+      );
+      final focusRect = _buildPrimaryFocusRect(
+        primaryLoX: b[0],
+        primaryHiX: b[2],
+        primaryLoY: b[1],
+        primaryHiY: b[3],
+        minX: minX,
+        maxY: maxY,
+        ppu: ppu,
+        canvasW: canvasW,
+        canvasH: canvasH,
+      );
       return WorldMapLayerLayout(
         placements: const <String, WorldMapNodePlacement>{},
         minX: minX,
@@ -285,11 +309,9 @@ WorldMapLayerLayout computeWorldMapLayerLayout({
         minY: minY,
         maxY: maxY,
         basePxPerWorldUnit: ppu,
-        canvasSize: Size(
-          math.max(760.0, WorldMapLayerLayout.padX * 2 + worldW * ppu),
-          math.max(520.0, WorldMapLayerLayout.padY * 2 + worldH * ppu),
-        ),
+        canvasSize: Size(canvasW, canvasH),
         hasAutoLayoutNodes: false,
+        primaryFocusRect: focusRect,
       );
     }
     return const WorldMapLayerLayout(
@@ -368,43 +390,17 @@ WorldMapLayerLayout computeWorldMapLayerLayout({
     }
   }
 
-  // 为所有无坐标节点执行确定性拓扑排布；锁定态优先复用冻结坐标，绝不洗牌
-  if (unpositioned.isNotEmpty) {
-    final frozenNodes = <IdeWorldMapNode>[];
-    final freshUnpositioned = <IdeWorldMapNode>[];
-    for (final n in unpositioned) {
-      final frozen = frozenUnpositionedCoords?[n.id];
-      if (frozen != null && frozen.dx.isFinite && frozen.dy.isFinite) {
-        worldCoords[n.id] = frozen;
-        frozenNodes.add(n);
-      } else {
-        freshUnpositioned.add(n);
-      }
-      autoFlags[n.id] = true;
+  final frozenNodes = <IdeWorldMapNode>[];
+  final freshUnpositioned = <IdeWorldMapNode>[];
+  for (final n in unpositioned) {
+    final frozen = frozenUnpositionedCoords?[n.id];
+    if (frozen != null && frozen.dx.isFinite && frozen.dy.isFinite) {
+      worldCoords[n.id] = frozen;
+      frozenNodes.add(n);
+    } else {
+      freshUnpositioned.add(n);
     }
-
-    if (freshUnpositioned.isNotEmpty) {
-      final anchors = <IdeWorldMapNode>[...positioned, ...frozenNodes];
-      final baseStep = lockedLayout != null && anchors.isNotEmpty
-          ? 120.0 / math.max(1e-9, lockedLayout.basePxPerWorldUnit)
-          : _chooseAutoStep(anchors, worldCoords, worldMap.spatial);
-      if (anchors.isEmpty) {
-        _layoutAllUnpositioned(
-          nodes: freshUnpositioned,
-          adj: adj,
-          step: baseStep,
-          outCoords: worldCoords,
-        );
-      } else {
-        _layoutMixedUnpositioned(
-          positioned: anchors,
-          unpositioned: freshUnpositioned,
-          adj: adj,
-          step: baseStep,
-          coords: worldCoords,
-        );
-      }
-    }
+    autoFlags[n.id] = true;
   }
 
   late final double minX;
@@ -414,11 +410,46 @@ WorldMapLayerLayout computeWorldMapLayerLayout({
   late final double basePxPerWorldUnit;
   late final double canvasW;
   late final double canvasH;
+  Rect? primaryFocusRect;
   double expandLeftPx = 0.0;
   double expandTopPx = 0.0;
 
   if (lockedLayout != null) {
     basePxPerWorldUnit = lockedLayout.basePxPerWorldUnit;
+    if (freshUnpositioned.isNotEmpty) {
+      final anchors = <IdeWorldMapNode>[...positioned, ...frozenNodes];
+      if (!validBasemap && anchors.isEmpty) {
+        final baseStep = _chooseAutoStep(
+          anchors,
+          worldCoords,
+          worldMap.spatial,
+        );
+        _layoutAllUnpositioned(
+          nodes: freshUnpositioned,
+          adj: adj,
+          step: baseStep,
+          outCoords: worldCoords,
+        );
+      } else {
+        final primary = _computePrimaryBounds(
+          validBasemap: validBasemap,
+          basemapBounds: validBasemap ? activeBasemap.boundsBase! : null,
+          positioned: validBasemap || positioned.isNotEmpty
+              ? positioned
+              : frozenNodes,
+          worldCoords: worldCoords,
+        );
+        _layoutMixedUnpositioned(
+          primaryLoX: primary.loX,
+          primaryHiX: primary.hiX,
+          primaryLoY: primary.loY,
+          basePxPerWorldUnit: basePxPerWorldUnit,
+          unpositioned: freshUnpositioned,
+          coords: worldCoords,
+        );
+      }
+    }
+
     var nextMinX = lockedLayout.minX;
     var nextMaxX = lockedLayout.maxX;
     var nextMinY = lockedLayout.minY;
@@ -455,7 +486,125 @@ WorldMapLayerLayout computeWorldMapLayerLayout({
       lockedLayout.canvasSize.height,
       WorldMapLayerLayout.padY * 2 + worldH * basePxPerWorldUnit,
     );
+    primaryFocusRect = lockedLayout.primaryFocusRect?.shift(
+      Offset(expandLeftPx, expandTopPx),
+    );
+  } else if (validBasemap || positioned.isNotEmpty) {
+    // 先依据底图与已定位节点的主区边界锚定尺度，避免大量未定位节点压缩底图或主区。
+    final primary = _computePrimaryBounds(
+      validBasemap: validBasemap,
+      basemapBounds: validBasemap ? activeBasemap.boundsBase! : null,
+      positioned: positioned,
+      worldCoords: worldCoords,
+    );
+    final primarySpanX = primary.hiX - primary.loX;
+    final primarySpanY = primary.hiY - primary.loY;
+    final primaryMaxSpan = math.max(primarySpanX, primarySpanY);
+    final fallbackUnit = _defaultVisualSpan(worldMap.spatial);
+    final effectivePrimarySpan = primaryMaxSpan > 1e-6
+        ? primaryMaxSpan
+        : fallbackUnit;
+
+    if (validBasemap) {
+      basePxPerWorldUnit = 920.0 / effectivePrimarySpan;
+    } else {
+      final primaryPadX = primarySpanX < 1e-6
+          ? effectivePrimarySpan * 0.5
+          : effectivePrimarySpan * 0.14;
+      final primaryPadY = primarySpanY < 1e-6
+          ? effectivePrimarySpan * 0.5
+          : effectivePrimarySpan * 0.14;
+      final primaryWorldW = math.max(1e-6, primarySpanX + primaryPadX * 2);
+      final primaryWorldH = math.max(1e-6, primarySpanY + primaryPadY * 2);
+      final targetPrimaryPx = math.min(
+        1160.0,
+        math.max(640.0, 480.0 + positioned.length * 42.0),
+      );
+      basePxPerWorldUnit =
+          targetPrimaryPx / math.max(primaryWorldW, primaryWorldH);
+    }
+
+    if (freshUnpositioned.isNotEmpty) {
+      _layoutMixedUnpositioned(
+        primaryLoX: primary.loX,
+        primaryHiX: primary.hiX,
+        primaryLoY: primary.loY,
+        basePxPerWorldUnit: basePxPerWorldUnit,
+        unpositioned: freshUnpositioned,
+        coords: worldCoords,
+      );
+    }
+
+    var loX = primary.loX;
+    var hiX = primary.hiX;
+    var loY = primary.loY;
+    var hiY = primary.hiY;
+    for (final pt in worldCoords.values) {
+      if (pt.dx < loX) loX = pt.dx;
+      if (pt.dx > hiX) hiX = pt.dx;
+      if (pt.dy < loY) loY = pt.dy;
+      if (pt.dy > hiY) hiY = pt.dy;
+    }
+
+    final spanX = hiX - loX;
+    final spanY = hiY - loY;
+    final double padWorldX;
+    final double padWorldY;
+    if (validBasemap) {
+      padWorldX = effectivePrimarySpan * 0.08;
+      padWorldY = effectivePrimarySpan * 0.08;
+    } else {
+      padWorldX = primarySpanX < 1e-6 && spanX < 1e-6
+          ? effectivePrimarySpan * 0.5
+          : effectivePrimarySpan * 0.14;
+      padWorldY = primarySpanY < 1e-6 && spanY < 1e-6
+          ? effectivePrimarySpan * 0.5
+          : effectivePrimarySpan * 0.14;
+    }
+    minX = loX - padWorldX;
+    maxX = hiX + padWorldX;
+    minY = loY - padWorldY;
+    maxY = hiY + padWorldY;
+
+    final worldW = math.max(1e-6, maxX - minX);
+    final worldH = math.max(1e-6, maxY - minY);
+    canvasW = math.max(
+      760.0,
+      WorldMapLayerLayout.padX * 2 + worldW * basePxPerWorldUnit,
+    );
+    canvasH = math.max(
+      520.0,
+      WorldMapLayerLayout.padY * 2 + worldH * basePxPerWorldUnit,
+    );
+    primaryFocusRect = validBasemap
+        ? _buildPrimaryFocusRect(
+            primaryLoX: primary.loX,
+            primaryHiX: primary.hiX,
+            primaryLoY: primary.loY,
+            primaryHiY: primary.hiY,
+            minX: minX,
+            maxY: maxY,
+            ppu: basePxPerWorldUnit,
+            canvasW: canvasW,
+            canvasH: canvasH,
+          )
+        : null;
   } else {
+    // 全未定位旧世界书保持原有确定性网格/连通分量排布不变
+    if (freshUnpositioned.isNotEmpty) {
+      final baseStep = _chooseAutoStep(
+        const <IdeWorldMapNode>[],
+        worldCoords,
+        worldMap.spatial,
+      );
+      _layoutAllUnpositioned(
+        nodes: freshUnpositioned,
+        adj: adj,
+        step: baseStep,
+        outCoords: worldCoords,
+      );
+    }
+
     var loX = double.infinity;
     var hiX = double.negativeInfinity;
     var loY = double.infinity;
@@ -465,13 +614,6 @@ WorldMapLayerLayout computeWorldMapLayerLayout({
       if (pt.dx > hiX) hiX = pt.dx;
       if (pt.dy < loY) loY = pt.dy;
       if (pt.dy > hiY) hiY = pt.dy;
-    }
-    if (validBasemap) {
-      final b = activeBasemap.boundsBase!;
-      if (b[0] < loX) loX = b[0];
-      if (b[2] > hiX) hiX = b[2];
-      if (b[1] < loY) loY = b[1];
-      if (b[3] > hiY) hiY = b[3];
     }
 
     // 单节点或共线节点补充对称物理视野范围
@@ -523,9 +665,72 @@ WorldMapLayerLayout computeWorldMapLayerLayout({
     basePxPerWorldUnit: basePxPerWorldUnit,
     canvasSize: Size(canvasW, canvasH),
     hasAutoLayoutNodes: unpositioned.isNotEmpty,
+    primaryFocusRect: primaryFocusRect,
     expandLeftPx: expandLeftPx,
     expandTopPx: expandTopPx,
   );
+}
+
+({double loX, double hiX, double loY, double hiY}) _computePrimaryBounds({
+  required bool validBasemap,
+  required List<double>? basemapBounds,
+  required List<IdeWorldMapNode> positioned,
+  required Map<String, Offset> worldCoords,
+}) {
+  var loX = double.infinity;
+  var hiX = double.negativeInfinity;
+  var loY = double.infinity;
+  var hiY = double.negativeInfinity;
+  if (validBasemap && basemapBounds != null && basemapBounds.length == 4) {
+    loX = basemapBounds[0];
+    hiX = basemapBounds[2];
+    loY = basemapBounds[1];
+    hiY = basemapBounds[3];
+  }
+  for (final n in positioned) {
+    final pt = worldCoords[n.id];
+    if (pt == null) continue;
+    if (pt.dx < loX) loX = pt.dx;
+    if (pt.dx > hiX) hiX = pt.dx;
+    if (pt.dy < loY) loY = pt.dy;
+    if (pt.dy > hiY) hiY = pt.dy;
+  }
+  if (!loX.isFinite || !hiX.isFinite || !loY.isFinite || !hiY.isFinite) {
+    return (loX: 0.0, hiX: 0.0, loY: 0.0, hiY: 0.0);
+  }
+  return (loX: loX, hiX: hiX, loY: loY, hiY: hiY);
+}
+
+Rect _buildPrimaryFocusRect({
+  required double primaryLoX,
+  required double primaryHiX,
+  required double primaryLoY,
+  required double primaryHiY,
+  required double minX,
+  required double maxY,
+  required double ppu,
+  required double canvasW,
+  required double canvasH,
+}) {
+  const double marginPx = 48.0;
+  final left =
+      (WorldMapLayerLayout.padX + (primaryLoX - minX) * ppu - marginPx).clamp(
+        0.0,
+        canvasW,
+      );
+  final top = (WorldMapLayerLayout.padY + (maxY - primaryHiY) * ppu - marginPx)
+      .clamp(0.0, canvasH);
+  final right =
+      (WorldMapLayerLayout.padX + (primaryHiX - minX) * ppu + marginPx).clamp(
+        0.0,
+        canvasW,
+      );
+  final bottom =
+      (WorldMapLayerLayout.padY + (maxY - primaryLoY) * ppu + marginPx).clamp(
+        0.0,
+        canvasH,
+      );
+  return Rect.fromLTRB(left, top, right, bottom);
 }
 
 double _defaultVisualSpan(IdeSpatialConfigModel? spatial) {
@@ -763,47 +968,42 @@ void _layoutAllUnpositioned({
 }
 
 void _layoutMixedUnpositioned({
-  required List<IdeWorldMapNode> positioned,
+  required double primaryLoX,
+  required double primaryHiX,
+  required double primaryLoY,
+  required double basePxPerWorldUnit,
   required List<IdeWorldMapNode> unpositioned,
-  required Map<String, Set<String>> adj,
-  required double step,
   required Map<String, Offset> coords,
 }) {
-  var minX = double.infinity;
-  var maxX = double.negativeInfinity;
-  var minY = double.infinity;
-  for (final n in positioned) {
-    final p = coords[n.id]!;
-    minX = math.min(minX, p.dx);
-    maxX = math.max(maxX, p.dx);
-    minY = math.min(minY, p.dy);
-  }
-  final centerX = (minX + maxX) / 2;
-  final baseRowY = minY - step * 1.35;
-  for (var i = 0; i < unpositioned.length; i++) {
-    final node = unpositioned[i];
-    final posNbs =
-        (adj[node.id] ?? const <String>{}).where(coords.containsKey).toList()
-          ..sort(_codepointCompare);
-    double targetX;
-    if (posNbs.isNotEmpty) {
-      targetX =
-          posNbs.map((id) => coords[id]!.dx).reduce((a, b) => a + b) /
-          posNbs.length;
-    } else {
-      targetX = centerX + (i - (unpositioned.length - 1) / 2.0) * step * 1.3;
-    }
-    var candidate = Offset(targetX, baseRowY);
-    // 确定性避让，避免与已有节点重叠
-    var attempts = 0;
-    while (attempts < 48 &&
-        coords.values.any(
-          (existing) => (existing - candidate).distance < step * 0.75,
-        )) {
-      attempts++;
-      final dir = attempts.isOdd ? 1 : -1;
-      final shift = ((attempts + 1) ~/ 2) * step * 0.85;
-      candidate = Offset(targetX + dir * shift, baseRowY);
+  if (unpositioned.isEmpty) return;
+  const double colStepPx = 136.0;
+  const double rowStepPx = 78.0;
+  const double southGapPx = 96.0;
+  final ppu = math.max(1e-9, basePxPerWorldUnit);
+  final primaryWidthPx = math.max(0.0, (primaryHiX - primaryLoX) * ppu);
+  final maxCols = (primaryWidthPx / 132.0).floor().clamp(4, 8);
+  final cols = math.min(unpositioned.length, maxCols);
+  final colStepW = colStepPx / ppu;
+  final rowStepW = rowStepPx / ppu;
+  final centerX = (primaryLoX + primaryHiX) / 2.0;
+  final startY = primaryLoY - math.max(southGapPx / ppu, rowStepW * 1.15);
+
+  var slot = 0;
+  for (final node in unpositioned) {
+    late Offset candidate;
+    while (true) {
+      final col = slot % cols;
+      final row = slot ~/ cols;
+      final x = centerX + (col - (cols - 1) / 2.0) * colStepW;
+      final y = startY - row * rowStepW;
+      candidate = Offset(x, y);
+      slot++;
+      final collides = coords.values.any(
+        (existing) =>
+            (existing.dx - candidate.dx).abs() < colStepW * 0.85 &&
+            (existing.dy - candidate.dy).abs() < rowStepW * 0.85,
+      );
+      if (!collides) break;
     }
     coords[node.id] = candidate;
   }

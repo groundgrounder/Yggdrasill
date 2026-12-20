@@ -975,6 +975,7 @@ class _SettingsPageState extends State<SettingsPage> {
     YggThemeTokens tokens,
   ) {
     return YggCard(
+      key: const Key('settings-primary-model-card'),
       padding: const EdgeInsets.all(YggSpacing.lg),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1134,6 +1135,61 @@ class _SettingsPageState extends State<SettingsPage> {
               ),
             ),
           ],
+          const SizedBox(height: YggSpacing.md),
+          const Divider(),
+          const SizedBox(height: YggSpacing.sm + 2),
+          Text(
+            l10n.settingsPrimaryParamsHeading,
+            key: const Key('settings-primary-params-heading'),
+            style: Theme.of(context).textTheme.labelLarge?.copyWith(
+              color: tokens.inkSecondary,
+            ),
+          ),
+          const SizedBox(height: YggSpacing.sm + 4),
+          LayoutBuilder(
+            builder: (BuildContext ctx, BoxConstraints box) {
+              final narrow = box.maxWidth < 520;
+              final tempField = TextField(
+                key: const Key('settings-primary-temperature'),
+                controller: _tempCtrl,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                decoration: InputDecoration(
+                  labelText: l10n.settingsTemperatureLabel,
+                  border: const OutlineInputBorder(),
+                ),
+              );
+              final maxTokensField = TextField(
+                key: const Key('settings-primary-max-tokens'),
+                controller: _maxTokensCtrl,
+                keyboardType: TextInputType.number,
+                decoration: InputDecoration(
+                  labelText: l10n.settingsMaxTokensLabel,
+                  hintText: l10n.settingsMaxTokensHint,
+                  border: const OutlineInputBorder(),
+                ),
+              );
+              if (narrow) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: <Widget>[
+                    tempField,
+                    const SizedBox(height: YggSpacing.sm + 4),
+                    maxTokensField,
+                  ],
+                );
+              }
+              return Row(
+                key: const Key('settings-primary-params-row'),
+                children: <Widget>[
+                  Expanded(child: tempField),
+                  const SizedBox(width: YggSpacing.md),
+                  Expanded(child: maxTokensField),
+                ],
+              );
+            },
+          ),
           if (_testResult != null) ...<Widget>[
             const SizedBox(height: YggSpacing.md),
             Container(
@@ -1335,36 +1391,6 @@ class _SettingsPageState extends State<SettingsPage> {
               ),
             ),
             const SizedBox(height: YggSpacing.sm),
-            Row(
-              children: <Widget>[
-                Expanded(
-                  child: TextField(
-                    controller: _tempCtrl,
-                    keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true,
-                    ),
-                    decoration: InputDecoration(
-                      labelText: l10n.settingsTemperatureLabel,
-                      border: const OutlineInputBorder(),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: YggSpacing.md),
-                Expanded(
-                  child: TextField(
-                    key: const Key('settings-primary-max-tokens'),
-                    controller: _maxTokensCtrl,
-                    keyboardType: TextInputType.number,
-                    decoration: InputDecoration(
-                      labelText: l10n.settingsMaxTokensLabel,
-                      hintText: l10n.settingsMaxTokensHint,
-                      border: const OutlineInputBorder(),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: YggSpacing.md),
             const Divider(),
             const SizedBox(height: YggSpacing.xs),
             SwitchListTile.adaptive(

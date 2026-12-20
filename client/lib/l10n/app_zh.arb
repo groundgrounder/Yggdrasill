@@ -226,8 +226,9 @@
       }
     }
   },
+  "settingsPrimaryParamsHeading": "采样参数（可选）",
   "settingsSectionAdvanced": "进阶设置",
-  "settingsSectionAdvancedLead": "设置独立后台模型、应答格式与采样参数。",
+  "settingsSectionAdvancedLead": "设置独立后台模型、应答格式与内置技能权限。",
   "settingsSeparateBookkeeper": "使用独立后台模型",
   "settingsSeparateBookkeeperDesc": "后台状态同步与轻量任务不携带聊天历史，可单独指定轻量模型。",
   "settingsBookkeeperBaseUrl": "后台模型 API Base URL",

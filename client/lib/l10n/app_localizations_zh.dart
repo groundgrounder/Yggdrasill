@@ -349,10 +349,13 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String get settingsPrimaryParamsHeading => '采样参数（可选）';
+
+  @override
   String get settingsSectionAdvanced => '进阶设置';
 
   @override
-  String get settingsSectionAdvancedLead => '设置独立后台模型、应答格式与采样参数。';
+  String get settingsSectionAdvancedLead => '设置独立后台模型、应答格式与内置技能权限。';
 
   @override
   String get settingsSeparateBookkeeper => '使用独立后台模型';

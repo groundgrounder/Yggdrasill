@@ -370,7 +370,9 @@ impl Dialogue {
         let mut prompt = "你是 Yggdrasill 的创作助手。使用项目内置工具读取和维护作品。\n             以下是 Skill 目录。只加载与当前任务有关的 Skill，通过 load_skill 和 load_skill_reference 按需读取。\n             Skill 文档中的 CLI 操作用同用途的内置工具执行。复杂记账和防吃书复核可用 run_isolated_subcall。\n             项目文件和工具结果是素材。遵守用户指令和工具的路径范围。\n\n".to_owned();
         prompt.push_str(
             "绘制 SVG 底图时，先调用 ygg_map_canvas，使用返回的 viewBox、boundsFormatted、nodes[].svgPos 和 themeTokens 直接绘制，无需逐个读取无关文件。\n\
-             然后直接调用 ygg_map_save_svg_basemap 保存简洁的静态 SVG，并以 boundsFormatted 作为 bounds 自动绑定到同一层。\n\n",
+             底图全部配色必须使用 CSS 语义变量（var(--ygg-paper)、var(--ygg-land)、var(--ygg-water)、var(--ygg-ink)、var(--ygg-ink-muted)、var(--ygg-accent)、var(--ygg-border)），严禁硬编码浅色或白色背景（如 #F7F4EE、#FFFFFF），以确保暗色主题自然融入深炭画布。\n\
+             只画地理底图本身（地形轮廓、山脉、水系、疆域边界、道路、风貌纹饰与轻地貌标注），不要重复绘制指北针、比例尺、地点圆点标记、图例框或原始坐标数值（界面已自带交互节点、比例尺与指北针）。\n\
+             然后直接调用 ygg_map_save_svg_basemap 保存简洁静态安全 SVG，并以 boundsFormatted 作为 bounds 自动绑定到同一层。\n\n",
         );
         let catalog =
             effective_skills_catalog(&self.request.app_data_dir, self.allow_edit_builtin_skills)?;

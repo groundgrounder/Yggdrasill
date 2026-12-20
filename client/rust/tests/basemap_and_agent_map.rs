@@ -620,9 +620,28 @@ async fn deepseek_reasoning_replays_across_map_canvas_and_atomic_svg_save() {
         "boundsFormatted",
         "nodes[].svgPos",
         "themeTokens",
+        "var(--ygg-paper)",
+        "var(--ygg-land)",
+        "var(--ygg-water)",
+        "var(--ygg-ink)",
+        "var(--ygg-ink-muted)",
+        "var(--ygg-accent)",
+        "var(--ygg-border)",
+        "严禁硬编码浅色或白色背景",
+        "#F7F4EE",
+        "#FFFFFF",
+        "暗色主题",
+        "只画地理底图本身",
+        "不要重复绘制",
+        "指北针",
+        "比例尺",
+        "地点圆点",
+        "图例框",
+        "原始坐标",
     ] {
         assert!(canvas_instruction.contains(field), "{field}");
     }
+    assert!(save_instruction.contains("boundsFormatted"));
     assert!(save_instruction.contains("自动绑定"));
     assert_eq!(requests[0]["reasoning_effort"], "high");
     let definitions: Vec<_> = requests[0]["tools"]

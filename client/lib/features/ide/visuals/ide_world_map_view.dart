@@ -167,7 +167,7 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
   DateTime? _lastTapAt;
 
   static const double _minScale = 0.20;
-  static const double _maxScale = 3.20;
+  static const double _maxScale = 8.0;
 
   String get _currentLayerKey =>
       '$_activeSpaceId::${_currentParentId ?? "__root__"}';
@@ -1465,7 +1465,7 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
       _clearLayerLock(clearOptimistic: false);
       final freshLayout = _syncLockedLayout(compensateTransform: false);
       if (_lastViewport.width > 0 && _lastViewport.height > 0) {
-        _fitCanvas(_lastViewport, freshLayout.canvasSize);
+        _fitCanvas(_lastViewport, freshLayout);
         _needsFit = false;
       } else {
         _needsFit = true;
@@ -1486,13 +1486,29 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
     }
   }
 
-  void _fitCanvas(Size viewport, Size canvasSize) {
+  void _fitCanvas(Size viewport, WorldMapLayerLayout layout) {
     if (viewport.width <= 0 || viewport.height <= 0) return;
-    final sx = (viewport.width - 40) / canvasSize.width;
-    final sy = (viewport.height - 40) / canvasSize.height;
-    final fit = math.min(sx, sy).clamp(_minScale, 1.05);
-    final tx = (viewport.width - canvasSize.width * fit) / 2;
-    final ty = (viewport.height - canvasSize.height * fit) / 2;
+    final focus = layout.primaryFocusRect;
+    final double fit;
+    final double tx;
+    final double ty;
+    if (focus != null && !focus.isEmpty) {
+      final availW = math.max(1.0, viewport.width - 40);
+      final availH = math.max(1.0, viewport.height - 40);
+      final sx = availW / math.max(1.0, focus.width);
+      final sy = availH / math.max(1.0, focus.height);
+      fit = math.min(sx, sy).clamp(_minScale, 1.8).toDouble();
+      final center = focus.center;
+      tx = viewport.width / 2 - center.dx * fit;
+      ty = viewport.height / 2 - center.dy * fit;
+    } else {
+      final canvasSize = layout.canvasSize;
+      final sx = (viewport.width - 40) / canvasSize.width;
+      final sy = (viewport.height - 40) / canvasSize.height;
+      fit = math.min(sx, sy).clamp(_minScale, 1.05).toDouble();
+      tx = (viewport.width - canvasSize.width * fit) / 2;
+      ty = (viewport.height - canvasSize.height * fit) / 2;
+    }
     _transformCtrl.value = Matrix4.identity()
       ..storage[0] = fit
       ..storage[5] = fit
@@ -3048,7 +3064,7 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
           _needsFit = false;
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (!mounted) return;
-            setState(() => _fitCanvas(viewport, layout.canvasSize));
+            setState(() => _fitCanvas(viewport, _lockedLayout ?? layout));
           });
         }
 
@@ -3063,7 +3079,7 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
                 scaleEnabled: true,
                 minScale: math.min(_minScale, _fitScale * 0.7),
                 maxScale: _maxScale,
-                boundaryMargin: const EdgeInsets.all(600),
+                boundaryMargin: const EdgeInsets.all(800),
                 child: SizedBox(
                   width: layout.canvasSize.width,
                   height: layout.canvasSize.height,
