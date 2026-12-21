@@ -17680,7 +17680,7 @@ ${value}
 
 - 角色之间的关系、身份与持有物、身体状况与所在，只按本局状态叙述。它们的改变要有剧情中的事件或场景变化。
 - 候选事件还没有发生。叙述可以朝它推进，但确认之前不把它当作已发生，也不提前写出它的结果。
-- 动态伏笔是尚未落地的未竟线索；剧情走到契合时机时可自然回收或推进，未落地前不把其当作已发生结果。
+- 动态伏笔是尚未落地的背景备忘，按需取用。时机契合或玩家主动触及时自然呼应，玩家未理会时保持静置，避免反复加码提醒。未落地前不把它写成已发生的结果。
 - 已确认经历是既成事实，不改写，不否认。
 
 ## 表达
@@ -18014,7 +18014,7 @@ ${value}
       prefs.style.length ? `篇幅：${prefs.style.length}` : ""
     ].filter(Boolean);
     const styleLine = styleParts.length ? `- 文风与节奏：${styleParts.join("；")}。正文在句式节奏、对话占比与描写重心上贴合上述风格。` : "- 文风与节奏：沿用本卡既有文风与自然节奏。";
-    const optionsLine = !prefs.turnOptions ? "- 结尾行动选项：已关闭（输出纯净正文后直接结束本轮）。" : prefs.turnOptionsMode === "native" ? "- 结尾行动选项：已开启（宿主原生提问控件：纯净正文发完后调用宿主原生提问交互控件给出 2–4 个行动参考，无原生控件时降级为场外文字编号，正文保持纯净、NPC 不充当选项菜单，选项绝不写入正文与存档）。" : "- 结尾行动选项：已开启（文字形式：纯净正文发完后在场外分隔线后附 2–4 条编号行动参考并立刻结束本轮，正文保持纯净、NPC 不充当选项菜单，选项绝不写入正文与存档）。";
+    const optionsLine = !prefs.turnOptions ? "- 结尾行动选项：已关闭（输出纯净正文后直接结束本轮，正文、NPC 与旁白均不以提问或列选项代偿）。" : prefs.turnOptionsMode === "native" ? "- 结尾行动选项：已开启（宿主原生提问控件：纯净正文发完后调用宿主原生提问交互控件给出 2–4 个行动参考，无原生控件时降级为场外文字编号，正文保持纯净、NPC 不充当选项菜单，选项绝不写入正文与存档）。" : "- 结尾行动选项：已开启（文字形式：纯净正文发完后在场外分隔线后附 2–4 条编号行动参考并立刻结束本轮，正文保持纯净、NPC 不充当选项菜单，选项绝不写入正文与存档）。";
     let narratorLines;
     if (prefs.narratorPersona.enabled) {
       const personaParts = [
@@ -18028,7 +18028,8 @@ ${value}
         `- 旁白角色：已启用（${personaDesc}）。`,
         "  - 超验讲述：旁白角色为超验讲述者，可用该人设口吻讲述场景、交代必知背景、适度点评，并在玩家主动搭话时作元叙事回应。",
         "  - 物理隔离：世界内人物无法感知旁白角色，旁白角色不干预世界物理事实。",
-        "  - 严守边界：依然严守防剧透（不泄未揭示伏笔、候选事件或人物未公开的私心）与玩家主权。"
+        "  - 严守边界：依然严守防剧透（不泄未揭示伏笔、候选事件或人物未公开的私心）与玩家主权。",
+        "  - 收束克制：旁白角色只做播报与点评，收束于陈述或现场画面，不在句末向玩家抛「您接下来打算……？」「选 A 还是选 B？」式主持提问。"
       ];
     } else {
       narratorLines = ["- 旁白角色：未启用（使用常规客观旁白）。"];
@@ -18037,8 +18038,9 @@ ${value}
       "## 扮演叙事与本局偏好",
       "",
       "### 人物心智与背景分工",
-      "- 在场人物发言与行动从此刻的心理模型出发（当下欲求、对玩家的实时判断、当下身心状态），每一句台词都服务于他自己的目的（试探、讲条件、套话、敷衍、辩解、施压、宣泄或推进自身安排），说完做完按自身节奏顺势往下走，让画面自然停在有张力的现场状态。",
-      "- 当下必知的背景与常识由旁白直白、简练交代；应隐瞒的底细、未揭示伏笔及与当下无关的设定细节留白不入正文。",
+      "- 人物自主，不做主持人：在场人物从此刻的心理模型出发（当下欲求、对玩家的实时判断、当下身心状态），按自己的利害与性格开口或动手推进自身安排。不替玩家汇总全场线索，不代列「A 还是 B」方案请玩家裁决。下属请示时也只从自身有限视角汇报，并给出个人倾向。",
+      "- 背景分工与伏笔克制：当下必知的背景与常识由旁白直白、简练交代。角色应隐瞒的底细、未揭示伏笔及无关的设定细节留白不入正文。动态伏笔只作按需备忘，玩家未主动触及且无必要节点时保持静置。",
+      "- 镜头切口收束：每轮正文自然停在正在发生的现场动作、环境声响、人物神态停顿或刚落地的局面张力上。正文末尾含所有 NPC 对白与旁白，不以「你接下来打算怎么办」「选 A 还是选 B」「想先做哪件」式提问收尾，也不以「众人静静等着你的决定、下一步动作或发落」式集体定格收尾。",
       "",
       "### 当前偏好状态",
       styleLine,
@@ -18507,6 +18509,160 @@ ${value}
     } catch (error) {
       return fromError("cast", error);
     }
+  }
+
+  // core/play/foreshadow.mjs
+  var COOLDOWN_TURNS = [3, 5, 8];
+  var STOP_WORDS = /连续|突然|再次|继续|尚未|已经|门外|室内|附近|问题|事情|情况|隐患|异响|动静|线索|提醒|声音|方向|时候/gu;
+  var CONNECTORS = /[与及的在里中外前后上下内]/gu;
+  var WORDS = /\p{Script=Han}+|[a-z0-9]+/gu;
+  var escapePattern = (value) => value.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+  function knownNames(catalog) {
+    const names = /* @__PURE__ */ new Set();
+    function add2(...values) {
+      for (const value of values) {
+        if (typeof value === "string" && value.trim()) names.add(value.trim().toLowerCase());
+      }
+    }
+    for (const { id, 内容: group } of list(catalog?.groups)) {
+      add2(id, group?.显示名, ...list(group?.别名));
+      for (const version of list(group?.版本)) add2(version.显示名, ...list(version.别名));
+    }
+    for (const { id, 内容: place } of list(catalog?.entries?.地点)) add2(id, place?.名称);
+    return [...names].sort((a, b) => b.length - a.length);
+  }
+  function textPattern(token) {
+    const start = /^[a-z0-9]/u.test(token) ? "(?<![a-z0-9])" : "";
+    const end = /[a-z0-9]$/u.test(token) ? "(?![a-z0-9])" : "";
+    return start + escapePattern(token) + end;
+  }
+  function withoutNames(catalog) {
+    const names = knownNames(catalog);
+    const pattern = names.length ? new RegExp(names.map(textPattern).join("|"), "gu") : null;
+    return (text3) => pattern ? text3.replace(pattern, " ") : text3;
+  }
+  function extractTokens(clueId, stripNames) {
+    const tokens = /* @__PURE__ */ new Set([clueId]);
+    const words = stripNames(clueId.toLowerCase()).replace(STOP_WORDS, " ").replace(CONNECTORS, " ").match(WORDS) ?? [];
+    for (const word of words) {
+      if (/^[a-z0-9]/u.test(word)) {
+        if (word.length >= 2 && word.length <= 4) tokens.add(word);
+        continue;
+      }
+      const chars2 = [...word];
+      for (let size = Math.min(4, chars2.length); size >= 2; size--) {
+        for (let start = 0; start + size <= chars2.length; start++) {
+          tokens.add(chars2.slice(start, start + size).join(""));
+        }
+      }
+    }
+    return [...tokens];
+  }
+  function foreshadowMatcher(clueId, stripNames) {
+    const [fullId, ...tokens] = extractTokens(clueId, stripNames);
+    const fullPattern = new RegExp(textPattern(fullId.toLowerCase()), "u");
+    const partialPattern = tokens.length ? new RegExp(tokens.map(textPattern).join("|"), "u") : null;
+    return (text3) => {
+      if (typeof text3 !== "string" || !text3) return false;
+      const lower = text3.toLowerCase();
+      return fullPattern.test(lower) || Boolean(partialPattern?.test(stripNames(lower)));
+    };
+  }
+  function matchesForeshadowText(clueId, text3, catalog) {
+    return foreshadowMatcher(clueId, withoutNames(catalog))(text3);
+  }
+  function sceneOf(state) {
+    const lastLocation = state.世界?.当前地点?.地标 ?? "";
+    const lastTime = state.世界?.当前时间 ?? "";
+    const lastPresent = new Set(pairs2(state.角色).filter(([id, role]) => role?.在场 === true && isRoleAlive(state, id)).map(([id]) => id));
+    const self = playerID(state);
+    if (lastLocation && self && isRoleAlive(state, self)) lastPresent.add(self);
+    return { lastLocation, lastTime, lastPresent: [...lastPresent] };
+  }
+  function isDue(clue, nowStart, calendar) {
+    const due = clue.预计时间 ? calendar?.time(clue.预计时间) : null;
+    return Boolean(due && nowStart != null && nowStart >= due[0] && nowStart < due[1] + FORESHADOW_DUE_WINDOW_DAYS);
+  }
+  function changedScene(clue, scene, meta, currentFloor) {
+    if (!meta || currentFloor <= (meta.lastTouchedFloor ?? meta.createdFloor ?? 0)) return false;
+    return scene.lastLocation !== meta.lastLocation && list(clue.相关地点).includes(scene.lastLocation) || scene.lastTime !== meta.lastTime || list(clue.相关角色).some((role) => scene.lastPresent.includes(role) && !list(meta.lastPresent).includes(role));
+  }
+  function filterPlayForeshadows({ state, session, recentMessages = [], input = "", catalog, calendar }) {
+    const clues = list(state.动态伏笔);
+    if (!clues.length) return { routedState: state, suppressed: [] };
+    const scene = sceneOf(state);
+    const nowStart = calendar?.time(scene.lastTime)?.[0];
+    const currentFloor = session?.currentFloor ?? 0;
+    const recentStory = recentMessages.flatMap((message) => {
+      if (typeof message === "string") return [message];
+      return message?.is_user === false && typeof message.mes === "string" ? [message.mes] : [];
+    }).slice(-2);
+    const stripNames = withoutNames(catalog);
+    const suppressed = [];
+    const retained = clues.filter((clue) => {
+      const id = clue.伏笔ID;
+      const meta = has(session?.foreshadowMeta, id) ? session.foreshadowMeta[id] : void 0;
+      const matches2 = foreshadowMatcher(id, stripNames);
+      if (matches2(input)) return true;
+      const recentlyMentioned = recentStory.some(matches2);
+      if (!recentlyMentioned && meta?.lastDueSurfacedTime !== scene.lastTime && isDue(clue, nowStart, calendar)) return true;
+      if (changedScene(clue, scene, meta, currentFloor)) return true;
+      const turnsSinceTouch = meta && Math.max(0, currentFloor - (meta.lastTouchedFloor ?? meta.createdFloor ?? 0));
+      const cooldown = meta && COOLDOWN_TURNS[Math.min(meta.ignoredStreak ?? 0, COOLDOWN_TURNS.length - 1)];
+      const reason = recentlyMentioned ? "近期已提及" : turnsSinceTouch < cooldown ? "同场冷却中" : "";
+      if (!reason) return true;
+      suppressed.push({ 伏笔ID: id, 原因: reason });
+      return false;
+    });
+    if (!suppressed.length) return { routedState: state, suppressed };
+    const routedState = { ...state };
+    if (retained.length) routedState.动态伏笔 = retained;
+    else delete routedState.动态伏笔;
+    return { routedState, suppressed };
+  }
+  function updateForeshadowMeta({ prevMeta, prevState, nextState, keepJson, input, narration, nextFloor, catalog, calendar }) {
+    const clues = list(nextState.动态伏笔);
+    if (!clues.length) return void 0;
+    const previousIds = new Set(list(prevState?.动态伏笔).map((clue) => clue.伏笔ID));
+    const additions = /* @__PURE__ */ new Set(), updates = /* @__PURE__ */ new Set();
+    for (const item of list(keepJson?.动态伏笔)) {
+      if (item.操作 === "新增") additions.add(item.伏笔ID);
+      if (item.操作 === "更新") updates.add(item.伏笔ID);
+    }
+    const scene = sceneOf(nextState);
+    const nowStart = calendar?.time(scene.lastTime)?.[0];
+    const stripNames = withoutNames(catalog);
+    const entries = [];
+    for (const clue of clues) {
+      const id = clue.伏笔ID;
+      const meta = has(prevMeta, id) ? prevMeta[id] : void 0;
+      const created = additions.has(id) || !previousIds.has(id);
+      const matches2 = foreshadowMatcher(id, stripNames);
+      const playerTouched = !created && matches2(input);
+      const repeated = !created && !playerTouched && (updates.has(id) || matches2(narration));
+      if (created || playerTouched || repeated) {
+        entries.push([id, {
+          ...!created && meta,
+          createdFloor: created ? nextFloor : meta?.createdFloor ?? 0,
+          lastTouchedFloor: nextFloor,
+          ...scene,
+          ignoredStreak: repeated ? (meta?.ignoredStreak ?? 0) + 1 : 0,
+          ...isDue(clue, nowStart, calendar) ? { lastDueSurfacedTime: scene.lastTime } : {}
+        }]);
+      } else if (meta) {
+        entries.push([id, meta]);
+      }
+    }
+    return entries.length ? Object.fromEntries(entries) : void 0;
+  }
+  function formatForeshadowBookkeeperRules() {
+    return [
+      "## 动态伏笔建档与更新纪律",
+      "- 只建跨场景或跨日的未竟长线（约定、密查、倒计时、隐患）。手机刚震两下、灯闪、警笛、神色和眼前动作留近轮。",
+      "- 顺带提及且无新线索、新期限或性质转折，不更新。",
+      "- 落地、揭晓或因选择、离场失效，及时完结。",
+      "新增填短ID及内容。更新、完结用活跃ID。完结可填结果。关联角色限启用组，排除玩家。"
+    ].join("\n");
   }
 
   // adapter/bookkeeper.mjs
@@ -19335,7 +19491,8 @@ ${hint}` : ""}`;
       commands,
       applied: [],
       warnings: [],
-      state
+      state,
+      foreshadowMeta: null
     };
     return {
       ok: true,
@@ -19530,7 +19687,7 @@ ${hint}` : ""}`;
       return fromError("worldbook", error);
     }
   }
-  async function buildPlayContext({ files, state, recentMessages = [], input = "", templates, settings, bookkeeping = true, preferences }) {
+  async function buildPlayContext({ files, state, session = null, recentMessages = [], input = "", templates, settings, bookkeeping = true, preferences }) {
     ensureClone();
     const { catalog, decl, mount } = await compilePlayFiles(normalizeFiles(files));
     const protocol = createProtocol({ catalog, decl });
@@ -19544,7 +19701,7 @@ ${formatPlayPreferencesBlock(preferences)}`;
         "# 本局",
         "",
         "只写故事正文。系统独立更新本局状态，数值和协议命令留给后台同步。",
-        "待登记事件已经发生。候选事件随剧情自然展开，动态伏笔顺着现场线索推进。",
+        "待登记事件已经发生。候选事件随剧情自然展开。动态伏笔是按需取用的背景备忘，仅在时机契合或玩家主动触及时自然呼应。玩家专注当下互动时，让伏笔保持静置。",
         "",
         "## 地点",
         "",
@@ -19559,8 +19716,25 @@ ${formatPlayPreferencesBlock(preferences)}`;
       templates: mergedTemplates,
       bookkeeping
     });
+    const { routedState, suppressed } = filterPlayForeshadows({ state, session, recentMessages, input, catalog, calendar: router.calendar });
     const messages = recentMessages.map((message) => typeof message === "string" ? message : message.mes);
-    const { context, audit } = route(router, state, input ? [...messages, input] : messages);
+    if (input) messages.push(input);
+    const { context, audit } = route(router, routedState, messages);
+    const impliedIds = (audit.动态伏笔?.略过 ?? []).filter((item) => item.原因 === "无关联").map((item) => item.伏笔ID).filter((id) => matchesForeshadowText(id, input, catalog));
+    if (impliedIds.length) {
+      const namedRouter = router.settings.提及窗口 ? router : { ...router, settings: { ...router.settings, 提及窗口: 1 } };
+      const { context: marked, audit: markedAudit } = route(
+        namedRouter,
+        routedState,
+        [...messages.slice(0, -1), [input, ...impliedIds].join("\n")]
+      );
+      if (marked.事件?.动态伏笔) (context.事件 ??= {}).动态伏笔 = marked.事件.动态伏笔;
+      audit.动态伏笔 = markedAudit.动态伏笔;
+    }
+    if (suppressed.length) {
+      audit.动态伏笔 ??= { 选入: [], 略过: [], 字符: 0, 预算: { ...router.settings.动态伏笔 } };
+      audit.动态伏笔.略过.push(...suppressed);
+    }
     return { rendered: renderContext(context), audit, context };
   }
   async function buildPlayBookkeeperPrompt({ files, state, input = "", narration, hint = "", living = false, preferences }) {
@@ -19571,7 +19745,25 @@ ${formatPlayPreferencesBlock(preferences)}`;
     const { bookkeeper } = keeperFor(runtime);
     const request = bookkeeper.request(state, { input: extractUserText(input), narration: extractStoryText(narration, { fallbackToBase: false }), hint });
     const schema4 = jsonClone(request.schema.value);
-    let system = request.prompts[0].content;
+    let system = request.prompts[0].content.replace(/^- 动态伏笔：[^\n]*$/mu, (line) => line.includes("候选或将到预设事件") ? "- 候选或将到预设事件已涵盖的剧情不另建伏笔。" : "").replace("\n\n- 空项", "\n- 空项").replace(
+      "没有过去时间，方式填“不变”。正文写出了具体日期，或能算出日期，填“写日期”。",
+      "时间未推进填“不变”。正文明确或可推算日期，填“写日期”。"
+    ).replace(
+      "地标从列表选，未换留空；若同一地标内切换具体场景，地标留空或填原值，场景填短语。",
+      "地标从列表选，未换可留空。同地标换场景，场景填短语。"
+    ).replace(
+      "填正文末全部在场且存活的已启用角色组 ID，排除扮演组、已故或退场者；切勿填写“玩家”或未登记名。",
+      "填正文末所有在场、存活、启用的角色组ID。排除扮演组、退场者、“玩家”及未登记名。"
+    ).replace(
+      /新情况每项的“事件ID”与“摘要”必填且非空，事件ID须为新拟简短词组/u,
+      "每项必填非空事件ID和摘要。ID用新短语"
+    ).replace(
+      "思考过程、行动选项、场外平行线、吐槽留言、时间或状态装饰栏，一律忽略，只按实际发生的剧情正文记账。",
+      "只记正文实况，忽略思考、行动选项、场外平行线、吐槽及时间/状态栏。"
+    ).replace(
+      "已在“近期动态事件”记录过的同一件事勿重复建新事件或复用旧事件ID。",
+      "近期动态事件勿重建，旧事件ID勿复用。"
+    );
     const knownRoles = catalog.groups.map((group) => group.id);
     const enabledRoles = knownRoles.filter((id) => state.开局?.角色组?.[id]?.启用 === true);
     const roleplay = state.开局?.玩家?.模式 === "扮演" ? state.开局.玩家.扮演角色组 : null;
@@ -19603,6 +19795,9 @@ ${buildLivingExtensionRules(decl)}`;
 
 ${formatNarratorIsolationBlock(prefs.narratorPersona)}`;
     }
+    system += `
+
+${formatForeshadowBookkeeperRules()}`;
     return {
       living,
       knownRoles,
@@ -19653,7 +19848,8 @@ ${formatNarratorIsolationBlock(prefs.narratorPersona)}`;
         }
       }
       const { protocol, bookkeeper } = keeperFor(runtime);
-      const request = bookkeeper.request(nextBase, { input: extractUserText(input), narration: extractStoryText(narration, { fallbackToBase: false }) });
+      const turnText = { input: extractUserText(input), narration: extractStoryText(narration, { fallbackToBase: false }) };
+      const request = bookkeeper.request(nextBase, turnText);
       const schema4 = request.schema.value;
       const coreKeep = cleanBookkeeperOutput(rawCoreKeep, schema4, protagonist);
       fillBookkeeperDefaults(coreKeep, schema4);
@@ -19670,6 +19866,20 @@ ${formatNarratorIsolationBlock(prefs.narratorPersona)}`;
       const nextState = result.state;
       const fileOps = differences(before, nextFiles, moved);
       const recordedKeep = extension === void 0 ? coreKeep : { ...coreKeep, 世界扩展: extension };
+      const failedCommands = new Set(result.失败.map((item) => item.序号));
+      const appliedForeshadows = commands.flatMap((command, index) => command.动态伏笔 && !failedCommands.has(index + 1) ? [command.动态伏笔] : []);
+      const foreshadowMeta = updateForeshadowMeta({
+        ...turnText,
+        prevMeta: session.foreshadowMeta,
+        prevState: state,
+        nextState,
+        keepJson: { 动态伏笔: appliedForeshadows },
+        nextFloor: nextSession.currentFloor,
+        catalog: runtime.catalog,
+        calendar: createCalendar(runtime.decl.calendar)
+      });
+      if (foreshadowMeta) nextSession.foreshadowMeta = foreshadowMeta;
+      else delete nextSession.foreshadowMeta;
       const floorRecord = {
         floor: nextSession.currentFloor,
         timestamp: nextSession.updatedAt,
@@ -19682,7 +19892,8 @@ ${formatNarratorIsolationBlock(prefs.narratorPersona)}`;
         commands,
         applied: result.已写入,
         warnings,
-        state: nextState
+        state: nextState,
+        foreshadowMeta: foreshadowMeta ?? null
       };
       return {
         ok: true,
@@ -19726,6 +19937,13 @@ ${formatNarratorIsolationBlock(prefs.narratorPersona)}`;
       }
       const netMoves = moved.filter(({ from, to }) => has(before, from) && has(nextFiles, to));
       const nextSession = { ...session, currentFloor: targetFloor, updatedAt: timestamp2(nowIso) };
+      const legacyMeta = () => Object.fromEntries((target.state.动态伏笔 ?? []).flatMap(({ 伏笔ID: id }) => {
+        const meta = has(session.foreshadowMeta, id) ? session.foreshadowMeta[id] : void 0;
+        return meta && (meta.createdFloor ?? 0) <= targetFloor ? [[id, meta]] : [];
+      }));
+      const foreshadowMeta = has(target, "foreshadowMeta") ? target.foreshadowMeta : legacyMeta();
+      if (foreshadowMeta && Object.keys(foreshadowMeta).length) nextSession.foreshadowMeta = jsonClone(foreshadowMeta);
+      else delete nextSession.foreshadowMeta;
       return {
         ok: true,
         files: nextFiles,
