@@ -245,7 +245,7 @@ export async function runAction(action, saveId, flags, io) {
     const input = flags.pending ? await fs.readFile(pending.inputFile, 'utf8') : flags.input ?? await readOptional(flags['input-file']);
     if (action === 'context') {
       const preferences = normalizePlayPreferences(session.preferences);
-      const {rendered, audit} = await buildPlayContext({files, state, input, templates: await loadTemplates(fs),
+      const {rendered, audit} = await buildPlayContext({files, state, session, input, templates: await loadTemplates(fs),
         recentMessages: (await readChat()).slice(-12), preferences});
       if (flags.json) return emit({saveId, floor: session.currentFloor, preferences, rendered, audit});
       stdout.write(`${rendered}\n`);

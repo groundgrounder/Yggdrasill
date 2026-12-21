@@ -1622,7 +1622,7 @@ test('游玩偏好纯函数：normalizePlayPreferences、updatePlayPreferences �
     narratorPersona: {enabled: true, name: '阿鸦', role: '守夜讲述者', traits: '冷眼旁观但护短', voice: '简练带点冷幽默'},
   });
   assert.match(customBlock, /预设：克制悬疑；要求：短句留白；人称：第二人称；篇幅：约 900 字/u);
-  assert.ok(customBlock.includes('- 结尾行动选项：已关闭（输出纯净正文后直接结束本轮）。'));
+  assert.ok(customBlock.includes('- 结尾行动选项：已关闭（输出纯净正文后直接结束本轮，正文、NPC 与旁白均不以提问或列选项代偿）。'));
   assert.match(customBlock, /称呼：阿鸦；身份：守夜讲述者；性格立场：冷眼旁观但护短；口吻：简练带点冷幽默/u);
   assert.match(customBlock, /世界内人物无法感知旁白角色，旁白角色不干预世界物理事实/u);
   assert.match(customBlock, /严守防剧透/u);

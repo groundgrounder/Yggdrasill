@@ -25,6 +25,14 @@ export {
 } from './play/cast.mjs';
 
 export {
+  extractForeshadowTokens,
+  matchesForeshadowText,
+  filterPlayForeshadows,
+  updateForeshadowMeta,
+  formatForeshadowBookkeeperRules,
+} from './play/foreshadow.mjs';
+
+export {
   initSandboxSession,
   initCardSession,
   buildPlayContext,

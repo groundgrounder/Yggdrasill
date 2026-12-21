@@ -23,6 +23,7 @@ import {buildLivingExtensionRules, buildLivingExtensionSchema, expansionWriter, 
 import {summarizePlayState} from './cast.mjs';
 import {buildPromptGuide} from './prompt-format.mjs';
 import {fillBookkeeperDefaults, fillExtensionDefaults} from './normalize.mjs';
+import {filterPlayForeshadows, formatForeshadowBookkeeperRules, matchesForeshadowText, updateForeshadowMeta} from './foreshadow.mjs';
 
 function floorChat(session, state, narration, input = '') {
   const makeLine = (is_user, name, mes) => ({is_user, name, mes, send_date: session.updatedAt, floor: session.currentFloor});
@@ -37,7 +38,7 @@ function initialResult(files, {saveId, title, mode, living, preferences, nowIso,
   const time = timestamp(nowIso);
   const session = {saveId, title, mode, living, preferences: normalizePlayPreferences(preferences), currentFloor: 0, createdAt: time, updatedAt: time};
   const floorRecord = {floor: 0, timestamp: time, input: '', narration, keepJson: null, expansions: null,
-    createdFiles: [], movedFiles: [], commands, applied: [], warnings: [], state};
+    createdFiles: [], movedFiles: [], commands, applied: [], warnings: [], state, foreshadowMeta: null};
   return {ok: true, files, session, state, floorRecord, chatLines: floorChat(session, state, narration),
     summary: summarizePlayState(session, state, catalog)};
 }
@@ -214,7 +215,7 @@ export async function initCardSession({files, title, saveId, living = false, sea
   } catch (error) { return fromError('worldbook', error); }
 }
 
-export async function buildPlayContext({files, state, recentMessages = [], input = '', templates, settings, bookkeeping = true, preferences}) {
+export async function buildPlayContext({files, state, session = null, recentMessages = [], input = '', templates, settings, bookkeeping = true, preferences}) {
   ensureClone();
   const {catalog, decl, mount} = await compilePlayFiles(normalizeFiles(files));
   const protocol = createProtocol({catalog, decl});
@@ -225,14 +226,30 @@ export async function buildPlayContext({files, state, recentMessages = [], input
     mergedTemplates.变量更新规则 = [
       '# 本局', '',
       '只写故事正文。系统独立更新本局状态，数值和协议命令留给后台同步。',
-      '待登记事件已经发生。候选事件随剧情自然展开，动态伏笔顺着现场线索推进。', '',
+      '待登记事件已经发生。候选事件随剧情自然展开。动态伏笔是按需取用的背景备忘，仅在时机契合或玩家主动触及时自然呼应。玩家专注当下互动时，让伏笔保持静置。', '',
       '## 地点', '', '{{地点列表}}',
     ].join('\n');
   }
   const router = createRouter({catalog, decl, protocol, settings: settings ?? await readSettings(PROJECT_ROOT, {...mount, decl}),
     templates: mergedTemplates, bookkeeping});
+  const {routedState, suppressed} = filterPlayForeshadows({state, session, recentMessages, input, catalog, calendar: router.calendar});
   const messages = recentMessages.map(message => typeof message === 'string' ? message : message.mes);
-  const {context, audit} = route(router, state, input ? [...messages, input] : messages);
+  if (input) messages.push(input);
+  const {context, audit} = route(router, routedState, messages);
+  // 路由只认完整 ID。用本轮的主体匹配补足伏笔点名，并保留其余上下文对原始消息的路由结果。
+  const impliedIds = (audit.动态伏笔?.略过 ?? []).filter(item => item.原因 === '无关联')
+    .map(item => item.伏笔ID).filter(id => matchesForeshadowText(id, input, catalog));
+  if (impliedIds.length) {
+    const namedRouter = router.settings.提及窗口 ? router : {...router, settings: {...router.settings, 提及窗口: 1}};
+    const {context: marked, audit: markedAudit} = route(namedRouter, routedState,
+      [...messages.slice(0, -1), [input, ...impliedIds].join('\n')]);
+    if (marked.事件?.动态伏笔) (context.事件 ??= {}).动态伏笔 = marked.事件.动态伏笔;
+    audit.动态伏笔 = markedAudit.动态伏笔;
+  }
+  if (suppressed.length) {
+    audit.动态伏笔 ??= {选入: [], 略过: [], 字符: 0, 预算: {...router.settings.动态伏笔}};
+    audit.动态伏笔.略过.push(...suppressed);
+  }
   return {rendered: renderContext(context), audit, context};
 }
 
@@ -244,7 +261,23 @@ export async function buildPlayBookkeeperPrompt({files, state, input = '', narra
   const {bookkeeper} = keeperFor(runtime);
   const request = bookkeeper.request(state, {input: extractUserText(input), narration: extractStoryText(narration, {fallbackToBase: false}), hint});
   const schema = jsonClone(request.schema.value);
-  let system = request.prompts[0].content;
+  // 扮演层在末尾补充伏笔专节。合并重复规则，并维持空白沙盒的记账体量。
+  let system = request.prompts[0].content
+    .replace(/^- 动态伏笔：[^\n]*$/mu, line => line.includes('候选或将到预设事件')
+      ? '- 候选或将到预设事件已涵盖的剧情不另建伏笔。' : '')
+    .replace('\n\n- 空项', '\n- 空项')
+    .replace('没有过去时间，方式填“不变”。正文写出了具体日期，或能算出日期，填“写日期”。',
+      '时间未推进填“不变”。正文明确或可推算日期，填“写日期”。')
+    .replace('地标从列表选，未换留空；若同一地标内切换具体场景，地标留空或填原值，场景填短语。',
+      '地标从列表选，未换可留空。同地标换场景，场景填短语。')
+    .replace('填正文末全部在场且存活的已启用角色组 ID，排除扮演组、已故或退场者；切勿填写“玩家”或未登记名。',
+      '填正文末所有在场、存活、启用的角色组ID。排除扮演组、退场者、“玩家”及未登记名。')
+    .replace(/新情况每项的“事件ID”与“摘要”必填且非空，事件ID须为新拟简短词组/u,
+      '每项必填非空事件ID和摘要。ID用新短语')
+    .replace('思考过程、行动选项、场外平行线、吐槽留言、时间或状态装饰栏，一律忽略，只按实际发生的剧情正文记账。',
+      '只记正文实况，忽略思考、行动选项、场外平行线、吐槽及时间/状态栏。')
+    .replace('已在“近期动态事件”记录过的同一件事勿重复建新事件或复用旧事件ID。',
+      '近期动态事件勿重建，旧事件ID勿复用。');
   const knownRoles = catalog.groups.map(group => group.id);
   const enabledRoles = knownRoles.filter(id => state.开局?.角色组?.[id]?.启用 === true);
   const roleplay = state.开局?.玩家?.模式 === '扮演' ? state.开局.玩家.扮演角色组 : null;
@@ -273,6 +306,7 @@ export async function buildPlayBookkeeperPrompt({files, state, input = '', narra
   if (prefs.narratorPersona.enabled) {
     system += `\n\n${formatNarratorIsolationBlock(prefs.narratorPersona)}`;
   }
+  system += `\n\n${formatForeshadowBookkeeperRules()}`;
   return {living, knownRoles, knownLocations: (catalog.entries.地点 ?? []).map(entry => entry.id),
     system, user: request.prompts[1].content, schema,
     promptGuide: buildPromptGuide(schema, {enabledRoles: guideRoles, hasKnownRoleList})};
@@ -311,7 +345,8 @@ export async function commitPlayTurn({files, session, state, input = '', narrati
       }
     }
     const {protocol, bookkeeper} = keeperFor(runtime);
-    const request = bookkeeper.request(nextBase, {input: extractUserText(input), narration: extractStoryText(narration, {fallbackToBase: false})});
+    const turnText = {input: extractUserText(input), narration: extractStoryText(narration, {fallbackToBase: false})};
+    const request = bookkeeper.request(nextBase, turnText);
     const schema = request.schema.value;
     const coreKeep = cleanBookkeeperOutput(rawCoreKeep, schema, protagonist);
     fillBookkeeperDefaults(coreKeep, schema);
@@ -329,8 +364,18 @@ export async function commitPlayTurn({files, session, state, input = '', narrati
     const nextState = result.state;
     const fileOps = differences(before, nextFiles, moved);
     const recordedKeep = extension === undefined ? coreKeep : {...coreKeep, 世界扩展: extension};
+    const failedCommands = new Set(result.失败.map(item => item.序号));
+    const appliedForeshadows = commands.flatMap((command, index) =>
+      command.动态伏笔 && !failedCommands.has(index + 1) ? [command.动态伏笔] : []);
+    const foreshadowMeta = updateForeshadowMeta({
+      ...turnText, prevMeta: session.foreshadowMeta, prevState: state, nextState, keepJson: {动态伏笔: appliedForeshadows},
+      nextFloor: nextSession.currentFloor, catalog: runtime.catalog, calendar: createCalendar(runtime.decl.calendar),
+    });
+    if (foreshadowMeta) nextSession.foreshadowMeta = foreshadowMeta;
+    else delete nextSession.foreshadowMeta;
     const floorRecord = {floor: nextSession.currentFloor, timestamp: nextSession.updatedAt, input, narration, keepJson: recordedKeep,
-      expansions, createdFiles: fileOps.created, movedFiles: fileOps.moved, commands, applied: result.已写入, warnings, state: nextState};
+      expansions, createdFiles: fileOps.created, movedFiles: fileOps.moved, commands, applied: result.已写入, warnings,
+      state: nextState, foreshadowMeta: foreshadowMeta ?? null};
     return {ok: true, files: nextFiles, fileOps, session: nextSession, state: nextState, floorRecord,
       chatLines: floorChat(nextSession, nextState, narration, input), expansions, applied: result.已写入, warnings,
       summary: summarizePlayState(nextSession, nextState, runtime.catalog)};
@@ -362,6 +407,13 @@ export function rollbackPlaySession({files, session, floors, targetFloor, chatLi
     }
     const netMoves = moved.filter(({from, to}) => has(before, from) && has(nextFiles, to));
     const nextSession = {...session, currentFloor: targetFloor, updatedAt: timestamp(nowIso)};
+    const legacyMeta = () => Object.fromEntries((target.state.动态伏笔 ?? []).flatMap(({伏笔ID: id}) => {
+      const meta = has(session.foreshadowMeta, id) ? session.foreshadowMeta[id] : undefined;
+      return meta && (meta.createdFloor ?? 0) <= targetFloor ? [[id, meta]] : [];
+    }));
+    const foreshadowMeta = has(target, 'foreshadowMeta') ? target.foreshadowMeta : legacyMeta();
+    if (foreshadowMeta && Object.keys(foreshadowMeta).length) nextSession.foreshadowMeta = jsonClone(foreshadowMeta);
+    else delete nextSession.foreshadowMeta;
     return {ok: true, files: nextFiles, fileOps: differences(before, nextFiles, netMoves), session: nextSession,
       state: jsonClone(target.state), chatLines: chatLines.filter(line => (typeof line === 'string' ? JSON.parse(line) : line).floor <= targetFloor),
       removedFloors};
