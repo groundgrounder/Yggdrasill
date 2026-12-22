@@ -110,7 +110,7 @@ test('真实三国世界书：跳过重复、清除杂项、保留有效变化�
     {路径: '角色.刘备.关系.张飞', 操作: '设定', 值: '结义'},
     {路径: '角色.刘备.体貌变化', 操作: '移除', 值: '脸颊尘灰'},
   ]);
-  const check = await checkWorldbookCore(WORLDBOOK_ROOT, {...mountFiles(merged), sampling: false});
+  const check = await checkWorldbookCore(WORLDBOOK_ROOT, {...mountFiles(merged), sampling: false, checkBasemapFiles: false});
   assert.deepEqual(check.errors, []);
 });
 

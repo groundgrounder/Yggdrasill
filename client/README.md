@@ -5,7 +5,7 @@ Yggdrasill 全平台客户端工程，采用 Flutter 与 Rust（`flutter_rust_br
 ## 核心架构
 
 - **内嵌纯 JS 内核**：构建期由 `node client/scripts/prepare-engine.mjs` 复用根仓锁定的 `esbuild@0.28.2` 打包 `core/pure.mjs`，产出 `client/rust/assets/ygg_pure.generated.js`, `ygg_defaults.generated.json`, `ygg_card_shell.generated.json.gz` 与示例包 `sanguo.generated.zip`，打包过程不改写纯 JS 内核源码。
-- **内置官方技能包**：构建期由 `node client/scripts/prepare-skills.mjs` 按 `client/skills-lock.json` 锁定 [`groundgrounder/yggdrasill-skills`](https://github.com/groundgrounder/yggdrasill-skills) 的 `v0.2.1`（15 项技能、33 个文件），确定性打包至 `client/rust/assets/ygg_skills.generated.json.gz`，支持完全离线校验与客户端内置 Agent 按需加载。
+- **内置官方技能包**：构建期由 `node client/scripts/prepare-skills.mjs` 按 `client/skills-lock.json` 锁定 [`groundgrounder/yggdrasill-skills`](https://github.com/groundgrounder/yggdrasill-skills) 的 `v0.3.0`（16 项技能、36 个文件，含可选 `ygg-map`），确定性打包至 `client/rust/assets/ygg_skills.generated.json.gz`，支持完全离线校验与客户端内置 Agent 按需加载。
 - **Rust 原生运行时（`client/rust/`）**：
   - `src/engine/`：在专用 QuickJS 工作线程中加载并执行纯 JS 内核，提供世界书校验、路由、扮演与写作引擎能力。
   - `src/llm/`：无 OpenSSL 依赖的纯 `rustls` OpenAI-compatible SSE 客户端，支持请求取消、`/models` 模型列表拉取、思考档位（`reasoning_effort`）及 `text`, `json_schema`, `prompt_json` 应答格式切换。
@@ -86,4 +86,4 @@ flutter test -r expanded
 YGG_FFI_RELEASE=1 flutter test test/ffi_smoke_test.dart -r expanded
 ```
 
-其中 `flutter test` 包含 `copy_governance_test.dart` 文案治理门禁；`YGG_FFI_RELEASE=1 flutter test test/ffi_smoke_test.dart` 针对 Release 动态库实测 Dart 到 Rust 的 FFI 调用与内置 `yggdrasill-skills v0.2.1` 目录读取。
+其中 `flutter test` 包含 `copy_governance_test.dart` 文案治理门禁；`YGG_FFI_RELEASE=1 flutter test test/ffi_smoke_test.dart` 针对 Release 动态库实测 Dart 到 Rust 的 FFI 调用与内置 `yggdrasill-skills v0.3.0`（16 项技能）目录读取。

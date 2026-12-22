@@ -128,7 +128,7 @@ fn test_visuals_what_if_and_context_preview_on_sanguo_and_wugang() {
         .unwrap()
         .iter()
         .any(|hit| { hit["id"] == "涿县" && hit["library"] == "地点" }));
-    assert_eq!(late_roles["totalChars"], 9344);
+    assert_eq!(late_roles["totalChars"], 9777);
     println!(
         "榜前长叹 / 涿县 / 刘备、张飞：{} 字符",
         late_roles["totalChars"]
@@ -515,7 +515,7 @@ fn test_local_project_play_hot_reload_and_direct_novel_isolation() {
 
 #[test]
 fn test_world_map_visuals_on_sanguo_and_wugang_unmodified() {
-    // 1. 未修改的真三国演义：无 设定/空间.yaml，向后兼容旧世界书
+    // 1. 示范《三国演义》：含 设定/空间.yaml 与示范底图字段
     let sanguo_dir = repo_root().join("examples").join("三国演义");
     let sanguo_json = load_project_files_json(&sanguo_dir);
     let sanguo_vis: Value = serde_json::from_str(
@@ -526,9 +526,9 @@ fn test_world_map_visuals_on_sanguo_and_wugang_unmodified() {
     assert_eq!(sanguo_vis["ok"], Value::Bool(true));
 
     let sg_map = &sanguo_vis["worldMap"];
-    assert_eq!(sg_map["hasSpatialConfig"], Value::Bool(false));
-    assert_eq!(sg_map["hasAnySpatialFields"], Value::Bool(false));
-    assert!(sg_map["spatial"].is_null());
+    assert_eq!(sg_map["hasSpatialConfig"], Value::Bool(true));
+    assert_eq!(sg_map["hasAnySpatialFields"], Value::Bool(true));
+    assert!(!sg_map["spatial"].is_null());
     let sg_spaces = sg_map["spaces"].as_array().unwrap();
     assert!(
         sg_spaces

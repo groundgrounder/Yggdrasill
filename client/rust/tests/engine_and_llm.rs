@@ -48,6 +48,7 @@ fn load_project_text_files(project_dir: &Path) -> BTreeMap<String, String> {
                     .replace('\\', "/");
                 if rel.starts_with("世界书/")
                     || rel.starts_with("作者资料/")
+                    || (rel.starts_with("地图/") && rel.to_ascii_lowercase().ends_with(".svg"))
                     || rel == "卡面.yaml"
                     || rel == "yggdrasill.yaml"
                 {
@@ -129,9 +130,9 @@ fn test_sanguo_example_check_and_route() {
     assert_eq!(
         check["summary"]["错误"].as_u64(),
         Some(0),
-        "三国演义（744 文件）检查应为 0 错误，实际：{check}"
+        "三国演义（746 文件）检查应为 0 错误，实际：{check}"
     );
-    assert_eq!(check["summary"]["文件"].as_u64(), Some(744));
+    assert_eq!(check["summary"]["文件"].as_u64(), Some(746));
     assert!(
         check_elapsed < Duration::from_secs(60),
         "三国演义全量检查耗时过长：{check_elapsed:?}"

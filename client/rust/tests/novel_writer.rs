@@ -232,8 +232,11 @@ fn test_novel_isolation_check_png_and_zip_roundtrip() {
         !engine_files.keys().any(|k| k.starts_with("小说/")),
         "engine_files_subset 绝不能包含 小说/ 前缀"
     );
-    let checked_raw =
-        engine::check_worldbook(serde_json::to_string(&engine_files).unwrap()).unwrap();
+    let checked_raw = engine::check_worldbook_with_options(
+        serde_json::to_string(&engine_files).unwrap(),
+        r#"{"checkBasemapFiles":false}"#.to_string(),
+    )
+    .unwrap();
     let checked: Value = serde_json::from_str(&checked_raw).unwrap();
     assert_eq!(checked["errors"].as_array().unwrap().len(), 0);
 
@@ -842,7 +845,11 @@ fn test_novel_sync_prompt_dry_run_and_apply_roundtrip() {
     let engine_files =
         storage::engine_files_subset(&storage::read_world_files_dir(&wdir.join("files")).unwrap());
     assert!(engine_files.keys().any(|k| k.ends_with("望柳茶肆.txt")));
-    let check_raw = engine::check_worldbook(serde_json::to_string(&engine_files).unwrap()).unwrap();
+    let check_raw = engine::check_worldbook_with_options(
+        serde_json::to_string(&engine_files).unwrap(),
+        r#"{"checkBasemapFiles":false}"#.to_string(),
+    )
+    .unwrap();
     let check_val: Value = serde_json::from_str(&check_raw).unwrap();
     assert_eq!(check_val["errors"].as_array().unwrap().len(), 0);
 }
@@ -897,7 +904,11 @@ fn test_sanguo_sync_filters_existing_entries_and_invalid_event_changes() {
     assert_eq!(after.get(peach.0), Some(peach.1));
     assert!(after.keys().any(|key| key.ends_with("/桃园相议/事件.txt")));
     let engine_files = storage::engine_files_subset(&after);
-    let check = engine::check_worldbook(serde_json::to_string(&engine_files).unwrap()).unwrap();
+    let check = engine::check_worldbook_with_options(
+        serde_json::to_string(&engine_files).unwrap(),
+        r#"{"checkBasemapFiles":false}"#.to_string(),
+    )
+    .unwrap();
     let check: Value = serde_json::from_str(&check).unwrap();
     assert_eq!(check["errors"], json!([]));
 }

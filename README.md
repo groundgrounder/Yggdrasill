@@ -12,7 +12,7 @@ Yggdrasill 是基于开放纯文本世界书的 AI 写作与扮演工作台。�
 
 桌面端以双分屏打开公版示例《三国演义·第一至三回》的写作与扮演页，侧栏显示当前扮演状态和存档。[亮色界面](docs/assets/workbench-light.png) · [暗色界面](docs/assets/workbench-dark.png)
 
-仓库内置公版示例《三国演义·第一至三回》（[`examples/三国演义/`](examples/三国演义/)），包含 744 个世界书文件、约 15.7 万字符。在开局方案 `榜前长叹`、地点 `涿县`、在场角色 `刘备` 与 `张飞` 条件下运行上下文抽取，单轮仅送入约 9,344 字符（约占全库 6%），按需加载当前时空与在场人物信息。
+仓库内置公版示例《三国演义·第一至三回》（[`examples/三国演义/`](examples/三国演义/)），包含 746 个世界书文件、约 15.7 万字符，并附带东汉古风示范空间设定（`设定/空间.yaml`）、分层地点坐标与通道及 3 张静态安全语义色 SVG 底图（`地图/天下.svg`、`洛阳.svg`、`涿郡.svg`）。在开局方案 `榜前长叹`、地点 `涿县`、在场角色 `刘备` 与 `张飞` 条件下运行上下文抽取，单轮仅送入约 9,777 字符（约占全库 6%），按需加载当前时空与在场人物信息。
 
 ## 核心能力
 
@@ -30,7 +30,7 @@ Yggdrasill 是基于开放纯文本世界书的 AI 写作与扮演工作台。�
 
 macOS 安装包当前采用本地临时签名（ad-hoc）；首次打开如遇系统提示，可在「系统设置 → 隐私与安全性」点击「仍要打开」，或在终端执行 `xattr -dr com.apple.quarantine /Applications/Yggdrasill.app`。
 
-初次打开时，三步引导会介绍工作台、协助配置模型，并提供内置示例。可在引导或设置中选择常用服务商预设并填入 API Key，也可稍后配置。工作台提供事件树、关系图、角色档案、分支推演和上下文预览。配置模型后可使用内置 AI 助手，其 15 项官方技能随应用离线提供。
+初次打开时，三步引导会介绍工作台、协助配置模型，并提供内置示例。可在引导或设置中选择常用服务商预设并填入 API Key，也可稍后配置。工作台提供事件树、关系图、角色档案、分支推演、上下文预览和地图共 6 大世界视图。配置模型后可使用内置 AI 助手，其 16 项官方技能（含可选 `ygg-map`）随应用离线提供。
 
 Linux 用户可通过 Nix Flake 启动或安装桌面客户端。
 
@@ -44,7 +44,7 @@ nix profile add github:groundgrounder/Yggdrasill
 
 ### 命令行
 
-面向终端用户与外部 AI Agent，需 Node.js >= 20。在 Antigravity, Claude Code, Codex, Cursor 等外部 AI Agent 中发送下面这句话，即可一次配齐 `ygg` 命令行工具与官方技能仓 [`groundgrounder/yggdrasill-skills`](https://github.com/groundgrounder/yggdrasill-skills)（15 项技能）：
+面向终端用户与外部 AI Agent，需 Node.js >= 20。在 Antigravity, Claude Code, Codex, Cursor 等外部 AI Agent 中发送下面这句话，即可一次配齐 `ygg` 命令行工具与官方技能仓 [`groundgrounder/yggdrasill-skills`](https://github.com/groundgrounder/yggdrasill-skills)（16 项技能）：
 
 ```text
 请阅读 https://github.com/groundgrounder/yggdrasill-skills 中的 INSTALL.md，为我安装 Yggdrasill 官方技能与 ygg 命令行工具。
@@ -99,7 +99,7 @@ Yggdrasill/
 ├── client/            # 全平台原生客户端（桌面端与移动端工作台）
 ├── adapter/           # SillyTavern 兼容导出扩展、打包解包与冒烟脚本
 ├── presets/           # SillyTavern 可选对话补全预设
-├── examples/三国演义/ # 公版示例世界书（744 个世界书文件）
+├── examples/三国演义/ # 公版示例世界书（746 个世界书文件与 3 张示范 SVG 底图）
 ├── docs/              # 规范正本、作者指南、写作规范与参考表
 └── test/              # 自动化测试套件
 ```

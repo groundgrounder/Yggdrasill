@@ -13,6 +13,7 @@ import {
   unpackCard,
 } from '../adapter/unpack.mjs';
 import {validateThemeEntry, validateThemeCss} from '../adapter/themes.mjs';
+import {checkWorldbookCore} from '../checker/core.mjs';
 import {checkWorldbook} from '../checker/index.mjs';
 import {compileWorldbook} from '../core/catalog.mjs';
 import {whatIf} from '../core/what-if.mjs';
@@ -382,8 +383,8 @@ test('解包-闭环-2：三国演义 PNG（含外观主题与封面）解包、�
   await fs.access(path.join(outDir, '外观/主题.yaml'));
   await fs.access(path.join(outDir, '外观/样式.css'));
 
-  // ygg check 0 错误
-  const checkRes = await checkWorldbook(path.join(outDir, '世界书'));
+  // ygg check 0 错误（酒馆卡按设计不携带 地图/ 目录以保持零污染，底图文件存在性由源项目校验；直调 checkWorldbookCore 以透传 checkBasemapFiles）
+  const checkRes = await checkWorldbookCore(path.join(outDir, '世界书'), {fs, path, checkBasemapFiles: false});
   assert.equal(checkRes.errors.length, 0, JSON.stringify(checkRes.errors));
 
   // adapter/themes.mjs 校验还原的主题配置与样式 0 错误
@@ -393,7 +394,9 @@ test('解包-闭环-2：三国演义 PNG（含外观主题与封面）解包、�
   assert.equal(validatedTheme.id, 'sanguo-scroll');
   assert.equal(validateThemeCss(unpackedThemeCss).ok, true);
 
-  // 重打且世界书哈希与 bundle.themes 完全等价
+  // 重打且世界书哈希与 bundle.themes 完全等价（解包目录不含 地图/，先确认零污染再补回源项目 地图/ 供 packCard 磁盘底图检查）
+  await assert.rejects(() => fs.access(path.join(outDir, '地图')), {code: 'ENOENT'});
+  await fs.cp(path.join(SANGUO_DIR, '地图'), path.join(outDir, '地图'), {recursive: true});
   const repacked = await packIsolated(t, outDir);
   assert.equal(repacked.manifest.世界书哈希, packed.manifest.世界书哈希);
   const origInspected = await inspectCard(pngPath);

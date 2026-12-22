@@ -98,7 +98,7 @@ fn test_open_real_sanguo_and_wugang_and_ide_inspect() {
         .keys()
         .filter(|k| k.starts_with("世界书/"))
         .count();
-    assert_eq!(wb_count, 744, "三国演义世界书文件数应为 744");
+    assert_eq!(wb_count, 746, "三国演义世界书文件数应为 746");
 
     let inspect_raw = engine::ide_inspect_project(opened["files"].to_string(), "{}".to_string())
         .expect("三国演义 ideInspectProject 失败");

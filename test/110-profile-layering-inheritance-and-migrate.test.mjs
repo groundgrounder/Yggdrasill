@@ -29,6 +29,14 @@ async function copyWorldbook(t, source) {
   t.after(async () => { await fs.rm(dir, {recursive: true, force: true}); });
   const target = path.join(dir, '世界书');
   await fs.cp(source, target, {recursive: true});
+  const mapsSource = path.join(path.dirname(source), '地图');
+  try {
+    if ((await fs.lstat(mapsSource)).isDirectory()) {
+      await fs.cp(mapsSource, path.join(dir, '地图'), {recursive: true});
+    }
+  } catch (err) {
+    if (err.code !== 'ENOENT') throw err;
+  }
   return target;
 }
 

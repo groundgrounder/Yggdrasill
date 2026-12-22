@@ -29,24 +29,68 @@ async function scene(root, id) {
 }
 
 // ce33166，在时间轴末尾封卷，取目录最后一处地点。依次锁定上下文、审计、渲染与检查输出。
-for (const [root, expected] of [
-  ['test/fixtures/雾港/世界书', [
+test('test/fixtures/雾港/世界书 未声明空间时逐字节一致', async () => {
+  const expected = [
     '726fa82735e142c6cde5d0eae42781eb4bb366e053bacb791f576dbf7eed52aa',
     'd3fcd90a848757df094b96c5ef2593fdf98ac52cc2c4eeb441d02c0237bd308d',
     'ade977d7d7b8c1557bef6dd27290ef55b41ec9ec5afe45f130d07ecb3cc51db8',
     '4e67c3b21540b09c2fa2a9db1f32ce0ea99298b9169ba9b0953a4850d31059a3',
-  ]],
-  ['examples/三国演义/世界书', [
-    '6c9a529e9bd03da7d5141291ec593948f1ebdbc57b172e5ce1682c3f279350a0',
-    '987a1ea5c24390cf7b6e9a894275e32963384bd0b40a56102804ea78bacae162',
-    'f615edbd11bdf80026007f7da93853579a5e2a22826629e033854719742d0802',
-    '2d9d3bdf9dbf8060323bf8599891d4a4c02fdfb751577abe8d6ed8ed8ac13e6b',
-  ]],
-]) test(`${root} 未声明空间时逐字节一致`, async () => {
-  const {router, state} = await scene(path.resolve(project, root));
+  ];
+  const root = path.resolve(project, 'test/fixtures/雾港/世界书');
+  const {router, state} = await scene(root);
   const {context, audit} = route(router, state, []);
-  const values = [context, audit, renderContext(context), await checkWorldbook(path.resolve(project, root))];
+  const values = [context, audit, renderContext(context), await checkWorldbook(root)];
   assert.deepEqual(values.map(v => createHash('sha256').update(JSON.stringify(v)).digest('hex')), expected);
+});
+
+test('examples/三国演义/世界书 空间配置、CLI 查询、底图校验与路由切片正例契约', async () => {
+  const root = path.resolve(project, 'examples/三国演义/世界书');
+  const mapsDir = path.resolve(project, 'examples/三国演义/地图');
+  const {router, state} = await scene(root, '洛阳');
+  assert.equal(router.spatial.hasAnySpatialFields, true);
+  assert.equal(router.spatial.hasSpatialRouting, true);
+  assert.equal(router.spatial.spatial?.基准单位, '步');
+  assert.equal(router.spatial.spatial?.时间基准, '日');
+
+  const {context} = route(router, state, []);
+  const locsJson = JSON.stringify(context.条目.地点);
+  assert.match(locsJson, /"空间切片":/u);
+  assert.doesNotMatch(locsJson, /"坐标":|"独立空间":|"通道":|"底图":/u);
+
+  const tree = await cli('tree', root, '--json');
+  assert.equal(tree.code, 0, tree.stderr);
+  assert.equal(tree.data.根底图?.文件, '天下.svg');
+  assert.ok(tree.data.节点.filter(n => !n.parentId && n.positioned).length >= 28);
+
+  const distZhuo = await cli('distance', root, '涿县', '洛阳', '--json');
+  assert.equal(distZhuo.code, 0, distZhuo.stderr);
+  assert.equal(distZhuo.data.同空间, true);
+  assert.ok(distZhuo.data.直线?.bearing);
+  assert.ok(distZhuo.data.通道路径?.reachable);
+  assert.ok(distZhuo.data.通道路径?.travelTimes.length >= 4);
+
+  const distXiliang = await cli('distance', root, '洛阳', '西凉', '--json');
+  assert.equal(distXiliang.code, 0, distXiliang.stderr);
+  assert.equal(distXiliang.data.同空间, true);
+  assert.ok(distXiliang.data.通道路径?.reachable);
+
+  const slice = await cli('slice', root, '洛阳', '--json');
+  assert.equal(slice.code, 0, slice.stderr);
+  assert.doesNotMatch(slice.stdout, /"坐标":|"底图":/u);
+
+  for (const args of [[], ['洛阳'], ['涿郡']]) {
+    const cv = await cli('canvas', root, ...args, '--json');
+    assert.equal(cv.code, 0, cv.stderr);
+    assert.ok(cv.data.viewBox?.attr);
+    assert.ok(cv.data.nodes.some(n => Array.isArray(n.svgPos)));
+  }
+
+  for (const svg of ['天下.svg', '洛阳.svg', '涿郡.svg']) {
+    const v = await cli('validate-svg', path.join(mapsDir, svg), '--json');
+    assert.equal(v.code, 0, v.stderr);
+    assert.equal(v.data.合法, true);
+    assert.deepEqual(v.data.错误, []);
+  }
 });
 
 test('路由剥离原始字段和空说明，预算依次保留、去掉角色分布、略过切片', async t => {
