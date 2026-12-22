@@ -1,0 +1,228 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1209">
+  <style>
+    .paper { fill: var(--ygg-paper); }
+    .land-base { fill: var(--ygg-land); stroke: var(--ygg-border); stroke-width: 1.8; }
+    .land-high { fill: var(--ygg-paper); opacity: 0.24; }
+    .sea { fill: var(--ygg-water); opacity: 0.52; }
+    .sea-deep { fill: var(--ygg-water); opacity: 0.72; }
+    .wave { fill: none; stroke: var(--ygg-paper); stroke-width: 1.3; stroke-linecap: round; opacity: 0.45; }
+    .lake { fill: var(--ygg-water); opacity: 0.76; stroke: var(--ygg-border); stroke-width: 1; }
+    .river-main { fill: none; stroke: var(--ygg-water); stroke-linecap: round; stroke-linejoin: round; opacity: 0.92; }
+    .river-edge { fill: none; stroke: var(--ygg-ink-muted); stroke-linecap: round; stroke-linejoin: round; opacity: 0.26; }
+    .river-trib { fill: none; stroke: var(--ygg-water); stroke-linecap: round; stroke-linejoin: round; opacity: 0.78; }
+    .contour { fill: none; stroke: var(--ygg-border); stroke-width: 1.25; stroke-dasharray: 7 5; opacity: 0.78; }
+    .ridge { fill: none; stroke: var(--ygg-ink-muted); stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round; opacity: 0.58; }
+    .ridge-light { fill: none; stroke: var(--ygg-ink-muted); stroke-width: 1.15; stroke-linecap: round; stroke-linejoin: round; opacity: 0.36; }
+    .road { fill: none; stroke: var(--ygg-accent); stroke-width: 1.5; stroke-dasharray: 6 6; stroke-linecap: round; opacity: 0.42; }
+    .wall-line { fill: none; stroke: var(--ygg-ink-muted); stroke-width: 2.2; stroke-dasharray: 9 4 3 4; stroke-linecap: round; opacity: 0.42; }
+    .coast { fill: none; stroke: var(--ygg-border); stroke-width: 2.2; stroke-linejoin: round; }
+    .province { fill: var(--ygg-ink-muted); font-size: 22px; letter-spacing: 8px; opacity: 0.52; }
+    .region { fill: var(--ygg-ink-muted); font-size: 16px; letter-spacing: 5px; opacity: 0.55; }
+    .geo { fill: var(--ygg-ink-muted); font-size: 13px; letter-spacing: 3px; opacity: 0.52; }
+    .water-lbl { fill: var(--ygg-ink-muted); font-size: 13px; letter-spacing: 3px; opacity: 0.62; }
+    .frame { fill: none; stroke: var(--ygg-border); stroke-width: 1.5; opacity: 0.75; }
+  </style>
+  <defs>
+    <linearGradient id="seaGrad" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="var(--ygg-water)" stop-opacity="0.48"/>
+      <stop offset="100%" stop-color="var(--ygg-water)" stop-opacity="0.82"/>
+    </linearGradient>
+    <linearGradient id="westHighland" x1="0" y1="0" x2="1" y2="0.4">
+      <stop offset="0%" stop-color="var(--ygg-ink-muted)" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="var(--ygg-land)" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="southMist" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="var(--ygg-land)" stop-opacity="0"/>
+      <stop offset="100%" stop-color="var(--ygg-water)" stop-opacity="0.12"/>
+    </linearGradient>
+  </defs>
+
+  <!-- 纸面与海域 -->
+  <rect class="paper" width="1000" height="1209"/>
+  <rect width="1000" height="1209" fill="url(#seaGrad)"/>
+
+  <!-- 东汉九州大陆轮廓（辽东、渤海、山东半岛、黄海、东海） -->
+  <path class="land-base" d="
+    M 0 0 L 948 0
+    Q 935 55 918 102
+    Q 885 128 855 158
+    Q 835 182 858 212
+    Q 832 238 808 268
+    Q 796 305 822 338
+    Q 855 362 908 358
+    Q 956 364 980 398
+    Q 986 438 952 468
+    Q 912 496 892 528
+    Q 882 575 900 632
+    Q 918 688 924 748
+    Q 932 802 958 848
+    Q 970 895 952 958
+    Q 925 1030 906 1098
+    Q 888 1160 858 1209
+    L 0 1209 Z
+  "/>
+
+  <!-- 陇右西北高原与江南湿润地貌晕染 -->
+  <path fill="url(#westHighland)" d="M 0 0 L 420 0 Q 370 280 330 580 Q 250 740 0 820 Z"/>
+  <path fill="url(#southMist)" d="M 0 860 L 960 860 L 960 1209 L 0 1209 Z"/>
+
+  <!-- 高原与丘陵等高虚线 -->
+  <path class="contour" d="M 28 320 Q 140 270 245 315 Q 340 355 410 305"/>
+  <path class="contour" d="M 18 430 Q 155 385 265 445 Q 340 490 420 455"/>
+  <path class="contour" d="M 55 720 Q 245 650 435 715 Q 525 745 615 700"/>
+  <path class="contour" d="M 465 180 Q 570 155 660 115 Q 765 72 865 98"/>
+  <path class="contour" d="M 155 980 Q 320 930 480 1015 Q 640 1095 795 1030"/>
+  <path class="contour" d="M 740 420 Q 830 398 920 435"/>
+
+  <!-- 远海波纹 -->
+  <path class="wave" d="M 880 218 Q 912 210 944 218 M 892 246 Q 926 238 960 246"/>
+  <path class="wave" d="M 920 582 Q 948 574 976 582 M 932 612 Q 958 604 984 612"/>
+  <path class="wave" d="M 936 778 Q 960 770 984 778"/>
+  <path class="wave" d="M 940 1045 Q 964 1037 988 1045 M 922 1082 Q 950 1074 978 1082"/>
+
+  <!-- 洞庭湖泊 -->
+  <path class="lake" d="
+    M 462 964 Q 492 948 528 962 Q 556 978 548 1004
+    Q 524 1020 490 1012 Q 456 998 462 964 Z
+  "/>
+
+  <!-- 主水系：黄河（东汉故道入渤海） -->
+  <path class="river-edge" stroke-width="11" d="
+    M 0 510 Q 95 495 148 442 Q 198 370 210 265 Q 222 185 288 158
+    Q 355 135 398 175 Q 418 245 408 355 Q 395 480 392 565
+    Q 428 598 492 588 Q 555 574 622 542 Q 688 502 728 442
+    Q 775 375 824 338
+  "/>
+  <path class="river-main" stroke-width="7.5" d="
+    M 0 510 Q 95 495 148 442 Q 198 370 210 265 Q 222 185 288 158
+    Q 355 135 398 175 Q 418 245 408 355 Q 395 480 392 565
+    Q 428 598 492 588 Q 555 574 622 542 Q 688 502 728 442
+    Q 775 375 824 338
+  "/>
+
+  <!-- 渭水与洛水 -->
+  <path class="river-trib" stroke-width="3.6" d="M 105 568 Q 200 618 295 620 Q 350 616 392 565"/>
+  <path class="river-trib" stroke-width="2.8" d="M 412 652 Q 462 630 502 608 Q 535 592 565 568"/>
+
+  <!-- 海河 / 桑干河 / 易水 -->
+  <path class="river-trib" stroke-width="3.2" d="M 555 190 Q 642 224 720 265 Q 768 282 810 272"/>
+  <path class="river-trib" stroke-width="2.4" d="M 650 342 Q 715 316 765 292"/>
+
+  <!-- 淮河 -->
+  <path class="river-edge" stroke-width="6.5" d="M 548 758 Q 625 742 695 726 Q 785 712 855 725 Q 892 730 924 724"/>
+  <path class="river-main" stroke-width="4.5" d="M 548 758 Q 625 742 695 726 Q 785 712 855 725 Q 892 730 924 724"/>
+
+  <!-- 汉水 -->
+  <path class="river-trib" stroke-width="4.2" d="M 225 735 Q 320 745 415 782 Q 495 812 536 868 Q 552 895 562 925"/>
+
+  <!-- 长江 -->
+  <path class="river-edge" stroke-width="13" d="
+    M 0 980 Q 110 950 225 968 Q 345 985 435 955 Q 505 935 565 925
+    Q 648 912 722 926 Q 815 935 888 892 Q 926 870 958 848
+  "/>
+  <path class="river-main" stroke-width="9" d="
+    M 0 980 Q 110 950 225 968 Q 345 985 435 955 Q 505 935 565 925
+    Q 648 912 722 926 Q 815 935 888 892 Q 926 870 958 848
+  "/>
+
+  <!-- 湘水 -->
+  <path class="river-trib" stroke-width="3.2" d="M 526 1175 Q 542 1110 538 1068 Q 528 1032 518 1008"/>
+
+  <!-- 北境古长城淡痕 -->
+  <path class="wall-line" d="M 155 152 Q 260 112 375 118 Q 485 128 575 152 Q 675 126 785 106 Q 868 95 928 84"/>
+
+  <!-- 山脉：阴山 -->
+  <path class="ridge" d="
+    M 178 132 L 208 98 L 238 132 M 225 126 L 258 90 L 292 126
+    M 278 128 L 310 92 L 342 128 M 332 132 L 362 98 L 392 132
+  "/>
+
+  <!-- 山脉：燕山 -->
+  <path class="ridge" d="
+    M 668 125 L 696 90 L 724 125 M 714 118 L 744 82 L 774 118
+    M 762 112 L 792 78 L 822 112 M 812 108 L 842 74 L 872 108
+  "/>
+
+  <!-- 山脉：太行山 -->
+  <path class="ridge" d="
+    M 592 248 L 622 212 L 652 248 M 576 292 L 606 254 L 636 292
+    M 562 340 L 592 302 L 622 340 M 546 392 L 576 355 L 606 392
+    M 526 445 L 558 408 L 590 445 M 498 498 L 530 462 L 562 498
+  "/>
+  <path class="ridge-light" d="
+    M 538 275 L 560 248 L 582 275 M 518 358 L 542 328 L 566 358
+    M 498 432 L 520 404 L 542 432
+  "/>
+
+  <!-- 山脉：陇右祁连 -->
+  <path class="ridge" d="
+    M 28 455 L 62 415 L 96 455 M 65 422 L 102 378 L 138 422
+    M 38 548 L 72 508 L 106 548 M 96 558 L 128 522 L 160 558
+  "/>
+
+  <!-- 山脉：秦岭与巴山 -->
+  <path class="ridge" d="
+    M 142 695 L 176 655 L 210 695 M 198 698 L 234 654 L 270 698
+    M 256 702 L 292 658 L 328 702 M 314 708 L 348 666 L 382 708
+    M 372 714 L 404 676 L 436 714
+  "/>
+  <path class="ridge-light" d="
+    M 225 745 L 252 716 L 278 745 M 288 752 L 315 722 L 342 752
+  "/>
+
+  <!-- 山脉：嵩山与泰山 -->
+  <path class="ridge-light" d="M 526 672 L 548 646 L 570 672"/>
+  <path class="ridge" d="M 784 468 L 814 428 L 844 468 M 820 472 L 848 438 L 876 472"/>
+
+  <!-- 山脉：大别山 -->
+  <path class="ridge" d="
+    M 618 825 L 650 788 L 682 825 M 668 832 L 700 794 L 732 832
+    M 718 838 L 748 802 L 778 838
+  "/>
+
+  <!-- 山脉：西南巫山与江南群峰 -->
+  <path class="ridge-light" d="
+    M 195 895 L 228 858 L 260 895 M 252 908 L 284 872 L 316 908
+    M 368 1068 L 398 1032 L 428 1068 M 622 1088 L 654 1048 L 686 1088
+    M 678 1105 L 710 1065 L 742 1105 M 445 1165 L 478 1126 L 510 1165
+  "/>
+
+  <!-- 古风官道骨架（轻质虚线） -->
+  <path class="road" d="M 115 486 Q 210 568 325 620 Q 382 612 435 602 L 495 608"/>
+  <path class="road" d="M 495 608 Q 590 565 672 510 Q 735 452 763 401 Q 752 345 739 298 Q 738 255 733 219 Q 750 198 763 176"/>
+  <path class="road" d="M 672 510 Q 748 492 806 480 Q 852 465 885 450"/>
+  <path class="road" d="M 495 608 Q 535 636 559 650 Q 584 662 605 674 Q 670 682 724 687"/>
+  <path class="road" d="M 495 608 Q 502 688 505 753 Q 528 842 553 918 Q 548 996 541 1070"/>
+
+  <!-- 地貌与九州淡墨注记（避让所有地点坐标） -->
+  <text class="province" x="155" y="330" text-anchor="middle">凉州</text>
+  <text class="province" x="488" y="305" text-anchor="middle">并州</text>
+  <text class="region" x="285" y="255" text-anchor="middle">朔方原</text>
+  <text class="region" x="235" y="542" text-anchor="middle">关中平原</text>
+  <text class="province" x="620" y="458" text-anchor="middle">冀州</text>
+  <text class="region" x="855" y="562" text-anchor="middle">齐鲁丘陵</text>
+  <text class="region" x="772" y="618" text-anchor="middle">兖豫平原</text>
+  <text class="province" x="350" y="832" text-anchor="middle">荆襄</text>
+  <text class="region" x="730" y="998" text-anchor="middle">江东</text>
+  <text class="region" x="698" y="1138" text-anchor="middle">江南群山</text>
+
+  <text class="geo" x="288" y="82" text-anchor="middle">阴山</text>
+  <text class="geo" x="752" y="62" text-anchor="middle">燕山</text>
+  <text class="geo" x="515" y="372" text-anchor="middle">太行山</text>
+  <text class="geo" x="288" y="728" text-anchor="middle">秦岭</text>
+  <text class="geo" x="698" y="862" text-anchor="middle">大别山</text>
+
+  <text class="water-lbl" x="462" y="206" text-anchor="middle">黄河</text>
+  <text class="water-lbl" x="292" y="646" text-anchor="middle">渭水</text>
+  <text class="water-lbl" x="845" y="752" text-anchor="middle">淮河</text>
+  <text class="water-lbl" x="432" y="818" text-anchor="middle">汉水</text>
+  <text class="water-lbl" x="342" y="942" text-anchor="middle">长江</text>
+  <text class="water-lbl" x="488" y="1038" text-anchor="middle">洞庭湖</text>
+
+  <text class="region" x="908" y="278" text-anchor="middle">渤海</text>
+  <text class="region" x="948" y="635" text-anchor="middle">黄海</text>
+  <text class="region" x="948" y="1008" text-anchor="middle">东海</text>
+
+  <!-- 极简图框细线 -->
+  <rect class="frame" x="14" y="14" width="972" height="1181" rx="4"/>
+</svg>
