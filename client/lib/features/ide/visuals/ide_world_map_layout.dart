@@ -1267,3 +1267,168 @@ computeLayerEdgesAndExits({
 
   return (inLayerEdges: inLayerEdges, exitAnchors: exits);
 }
+
+/// 放大超过 `1.0×` 时对节点符号与文字标签施加阻尼缩放，
+/// 避免高倍率下文字膨胀遮挡，同时令相邻节点屏幕间距迅速拉开。
+double computeMapNodeVisualScale(double scale) {
+  if (!scale.isFinite || scale <= 1.0) return 1.0;
+  return (1.0 / math.pow(scale, 0.82)).clamp(0.28, 1.0);
+}
+
+double _estimateMapLabelWidth(String text, double fontSize) {
+  var width = 0.0;
+  for (final rune in text.runes) {
+    if (rune > 0x2E7F) {
+      width += fontSize;
+    } else if (rune == 0x20) {
+      width += fontSize * 0.34;
+    } else {
+      width += fontSize * 0.58;
+    }
+  }
+  return math.min(width, 112.0);
+}
+
+/// 确定性屏幕空间标签防碰撞与缩放浮现算法。
+///
+/// 优先级（降序）：
+/// 1. 交互/钉选态（选中、悬停、拖拽、测距端点、扮演/写作当前地、当前时间热点）——无条件展示；
+/// 2. 一级枢纽（含下级地点或独立空间入口）；
+/// 3. 已定位节点；
+/// 4. 更高活跃数 `activityCount`；
+/// 5. 更多下级地点 `childrenIds.length`；
+/// 6. 节点 ID 字典序（码点升序，保证完全确定）。
+Set<String> computeVisibleMapLabelIds({
+  required List<IdeWorldMapNode> nodes,
+  required Map<String, Offset> nodePositions,
+  required double scale,
+  Map<String, int> activityCounts = const <String, int>{},
+  String? selectedNodeId,
+  String? hoveredNodeId,
+  String? draggingNodeId,
+  String? playLocationId,
+  String? novelLocationId,
+  Set<String> measureEndpointIds = const <String>{},
+  Set<String> timeHotIds = const <String>{},
+  double markerSize = 36.0,
+}) {
+  if (nodes.isEmpty) return const <String>{};
+  final safeScale = (!scale.isFinite || scale <= 0) ? 1.0 : scale;
+  final visualScale = computeMapNodeVisualScale(safeScale);
+  final screenFactor = visualScale * safeScale;
+
+  bool isPinned(IdeWorldMapNode node) {
+    final id = node.id;
+    return id == selectedNodeId ||
+        id == hoveredNodeId ||
+        id == draggingNodeId ||
+        id == playLocationId ||
+        id == novelLocationId ||
+        measureEndpointIds.contains(id) ||
+        timeHotIds.contains(id);
+  }
+
+  bool isPrimaryHub(IdeWorldMapNode node) =>
+      node.childrenIds.isNotEmpty || node.independent;
+
+  final sorted = List<IdeWorldMapNode>.from(nodes)
+    ..sort((a, b) {
+      final pa = isPinned(a) ? 1 : 0;
+      final pb = isPinned(b) ? 1 : 0;
+      if (pa != pb) return pb - pa;
+
+      final ha = isPrimaryHub(a) ? 1 : 0;
+      final hb = isPrimaryHub(b) ? 1 : 0;
+      if (ha != hb) return hb - ha;
+
+      final posA = a.positioned ? 1 : 0;
+      final posB = b.positioned ? 1 : 0;
+      if (posA != posB) return posB - posA;
+
+      final actA = activityCounts[a.id] ?? 0;
+      final actB = activityCounts[b.id] ?? 0;
+      if (actA != actB) return actB - actA;
+
+      if (a.childrenIds.length != b.childrenIds.length) {
+        return b.childrenIds.length - a.childrenIds.length;
+      }
+
+      return _codepointCompare(a.id, b.id);
+    });
+
+  Rect labelScreenRect(IdeWorldMapNode node, Offset canvasPos) {
+    final pinned = isPinned(node);
+    final hub = isPrimaryHub(node);
+    final activity = activityCounts[node.id] ?? 0;
+    final quietLeaf = !hub && node.positioned && activity == 0 && !pinned;
+    final double fontSize;
+    final double padH;
+    final double boxH;
+    if (hub) {
+      fontSize = 13.5;
+      padH = 12.0;
+      boxH = 20.0;
+    } else if (quietLeaf || !node.positioned) {
+      fontSize = 11.5;
+      padH = 8.0;
+      boxH = 17.0;
+    } else {
+      fontSize = 12.0;
+      padH = 10.0;
+      boxH = 18.0;
+    }
+    final textW = _estimateMapLabelWidth(node.name, fontSize);
+    final boxW = math.min(116.0, textW + padH);
+    final cx = canvasPos.dx * safeScale;
+    final top = (canvasPos.dy * safeScale) + (markerSize / 2.0 + 1.0) * screenFactor;
+    final halfW = (boxW * screenFactor) / 2.0;
+    final h = boxH * screenFactor;
+    final marginX = 4.0 * screenFactor;
+    final marginY = 2.0 * screenFactor;
+    return Rect.fromLTRB(
+      cx - halfW - marginX,
+      top - marginY,
+      cx + halfW + marginX,
+      top + h + marginY,
+    );
+  }
+
+  Rect markerScreenRect(IdeWorldMapNode node, Offset canvasPos) {
+    final radius = (isPrimaryHub(node) ? 12.0 : 8.5) * screenFactor;
+    final center = Offset(canvasPos.dx * safeScale, canvasPos.dy * safeScale);
+    return Rect.fromCircle(center: center, radius: radius);
+  }
+
+  final visibleIds = <String>{};
+  final occupiedLabelRects = <Rect>[];
+  final markerRects = <String, Rect>{
+    for (final n in sorted)
+      if (nodePositions[n.id] != null)
+        n.id: markerScreenRect(n, nodePositions[n.id]!),
+  };
+
+  for (final node in sorted) {
+    final pos = nodePositions[node.id];
+    if (pos == null) continue;
+    final pinned = isPinned(node);
+    final rect = labelScreenRect(node, pos);
+    if (pinned) {
+      visibleIds.add(node.id);
+      occupiedLabelRects.add(rect);
+      continue;
+    }
+
+    final overlapsLabel = occupiedLabelRects.any((r) => r.overlaps(rect));
+    if (overlapsLabel) continue;
+
+    final overlapsNeighborMarker = markerRects.entries.any(
+      (entry) => entry.key != node.id && entry.value.overlaps(rect),
+    );
+    if (overlapsNeighborMarker) continue;
+
+    visibleIds.add(node.id);
+    occupiedLabelRects.add(rect);
+  }
+
+  return visibleIds;
+}

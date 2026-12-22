@@ -109,6 +109,7 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
   late String _activeSpaceId;
   String? _currentParentId;
   String? _selectedNodeId;
+  String? _hoveredNodeId;
   double? _selectedZLevel;
   late bool _editMode;
   late bool _measureMode;
@@ -3055,6 +3056,52 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
       isDark: Theme.of(context).brightness == Brightness.dark,
     );
     final baseFontStyle = Theme.of(context).textTheme.bodySmall;
+    final visualScale = computeMapNodeVisualScale(_currentScale);
+    final activityCounts = <String, int>{
+      for (final node in layerNodes)
+        node.id:
+            (aggregations[node.id]?.totalCharacters ?? 0) +
+            (aggregations[node.id]?.totalEvents ?? 0),
+    };
+    final measureEndpointIds = <String>{
+      if (_measureMode && _measureFromId != null) _measureFromId!,
+      if (_measureMode && _measureToId != null) _measureToId!,
+    };
+    final timeHotIds = <String>{
+      for (final node in layerNodes)
+        if (aggregations[node.id]?.hasExactTimeEvent ?? false) node.id,
+    };
+    final visibleLabelIds = computeVisibleMapLabelIds(
+      nodes: layerNodes,
+      nodePositions: nodePositions,
+      scale: _currentScale,
+      activityCounts: activityCounts,
+      selectedNodeId: _selectedNodeId,
+      hoveredNodeId: _hoveredNodeId,
+      draggingNodeId: _draggingNodeId,
+      playLocationId: _resolvedPlayLocationId,
+      novelLocationId: _resolvedNovelLocationId,
+      measureEndpointIds: measureEndpointIds,
+      timeHotIds: timeHotIds,
+    );
+
+    // 提升交互节点 Z 序：悬停 / 拖拽 / 选中节点最后渲染，绝不被邻居压盖
+    int zPriority(IdeWorldMapNode node) {
+      if (_draggingNodeId == node.id) return 5;
+      if (_hoveredNodeId == node.id) return 4;
+      if (_selectedNodeId == node.id) return 3;
+      if (node.childrenIds.isNotEmpty || node.independent) return 2;
+      if ((activityCounts[node.id] ?? 0) > 0) return 1;
+      return 0;
+    }
+
+    final orderedLayerNodes = List<IdeWorldMapNode>.from(layerNodes)
+      ..sort((a, b) {
+        final za = zPriority(a);
+        final zb = zPriority(b);
+        if (za != zb) return za - zb;
+        return a.id.compareTo(b.id);
+      });
 
     return LayoutBuilder(
       builder: (BuildContext ctx, BoxConstraints vp) {
@@ -3105,6 +3152,8 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
                               scale: _currentScale,
                               labelStyle: Theme.of(ctx).textTheme.labelSmall,
                               selectedZLevel: _selectedZLevel,
+                              selectedNodeId: _selectedNodeId,
+                              hoveredNodeId: _hoveredNodeId,
                               measureFromId: _measureFromId,
                               measureToId: _measureToId,
                               measureResult: _measureResult,
@@ -3137,7 +3186,7 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
                           ),
                         ),
                       // 精准对心地图节点（符号圆心严格对齐 canvasPos）
-                      for (final node in layerNodes)
+                      for (final node in orderedLayerNodes)
                         _buildNodeWidget(
                           ctx,
                           l10n,
@@ -3148,6 +3197,8 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
                           placement: layout.placements[node.id],
                           aggregation: aggregations[node.id],
                           layout: layout,
+                          showLabel: visibleLabelIds.contains(node.id),
+                          visualScale: visualScale,
                         ),
                     ],
                   ),
@@ -3290,10 +3341,13 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
     required WorldMapNodePlacement? placement,
     required WorldMapNodeAggregation? aggregation,
     required WorldMapLayerLayout layout,
+    required bool showLabel,
+    required double visualScale,
   }) {
     const slotWidth = 120.0;
     const markerSize = 36.0;
     final selected = _selectedNodeId == node.id;
+    final isHovered = _hoveredNodeId == node.id;
     final isAuto = placement?.isAutoLayout ?? !node.positioned;
     final isNovelLoc = _resolvedNovelLocationId == node.id;
     final isPlayLoc = _resolvedPlayLocationId == node.id;
@@ -3312,6 +3366,17 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
     final opacity = isOffFloor ? 0.28 : (isFogUnvisited ? 0.55 : 1.0);
     final totalChars = aggregation?.totalCharacters ?? 0;
     final totalEvents = aggregation?.totalEvents ?? 0;
+    final activityCount = totalChars + totalEvents;
+    final isPrimaryHub = node.childrenIds.isNotEmpty || node.independent;
+    final emphasized =
+        selected ||
+        isHovered ||
+        isPlayLoc ||
+        isNovelLoc ||
+        isMeasureEndpoint ||
+        isMeasureVia ||
+        isTimeHot;
+    final isQuietLeaf = !isPrimaryHub && !isAuto && activityCount == 0 && !emphasized;
     final shape = _resolveNodeShape(node, isAuto);
     final tooltip = _buildNodeTooltip(
       l10n,
@@ -3324,6 +3389,7 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
     );
 
     return Positioned(
+      key: Key('ide-map-node-slot-${node.id}'),
       left: canvasPos.dx - slotWidth / 2,
       top: canvasPos.dy - markerSize / 2,
       width: slotWidth,
@@ -3340,15 +3406,30 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
             shape: shape,
             hasChildren: node.childrenIds.isNotEmpty,
             isAutoLayout: isAuto,
+            isPrimaryHub: isPrimaryHub,
+            isQuietLeaf: isQuietLeaf,
             isSelected: selected,
+            isHoveredExternal: isHovered,
             isPlayLocation: isPlayLoc,
             isNovelLocation: isNovelLoc,
             isTimeHot: isTimeHot,
             isMeasureEndpoint: isMeasureEndpoint,
             isMeasureVia: isMeasureVia,
-            activityCount: totalChars + totalEvents,
+            activityCount: activityCount,
             markerSize: markerSize,
+            visualScale: visualScale,
+            showLabel: showLabel,
             editMode: _editMode,
+            onHoverChanged: (bool hovered) {
+              if (!mounted) return;
+              if (hovered) {
+                if (_hoveredNodeId != node.id) {
+                  setState(() => _hoveredNodeId = node.id);
+                }
+              } else if (_hoveredNodeId == node.id) {
+                setState(() => _hoveredNodeId = null);
+              }
+            },
             onTap: () => _handleNodeTap(node),
             onPanStart: _editMode
                 ? (_) {
@@ -4257,7 +4338,10 @@ class _MapLocationNode extends StatefulWidget {
     required this.shape,
     required this.hasChildren,
     required this.isAutoLayout,
+    required this.isPrimaryHub,
+    required this.isQuietLeaf,
     required this.isSelected,
+    required this.isHoveredExternal,
     required this.isPlayLocation,
     required this.isNovelLocation,
     required this.isTimeHot,
@@ -4265,8 +4349,11 @@ class _MapLocationNode extends StatefulWidget {
     required this.isMeasureVia,
     required this.activityCount,
     required this.markerSize,
+    required this.visualScale,
+    required this.showLabel,
     required this.editMode,
     required this.onTap,
+    this.onHoverChanged,
     this.onPanStart,
     this.onPanUpdate,
     this.onPanEnd,
@@ -4281,7 +4368,10 @@ class _MapLocationNode extends StatefulWidget {
   final WorldMapNodeShape shape;
   final bool hasChildren;
   final bool isAutoLayout;
+  final bool isPrimaryHub;
+  final bool isQuietLeaf;
   final bool isSelected;
+  final bool isHoveredExternal;
   final bool isPlayLocation;
   final bool isNovelLocation;
   final bool isTimeHot;
@@ -4289,8 +4379,11 @@ class _MapLocationNode extends StatefulWidget {
   final bool isMeasureVia;
   final int activityCount;
   final double markerSize;
+  final double visualScale;
+  final bool showLabel;
   final bool editMode;
   final VoidCallback onTap;
+  final ValueChanged<bool>? onHoverChanged;
   final GestureDragStartCallback? onPanStart;
   final GestureDragUpdateCallback? onPanUpdate;
   final GestureDragEndCallback? onPanEnd;
@@ -4303,11 +4396,20 @@ class _MapLocationNode extends StatefulWidget {
 class _MapLocationNodeState extends State<_MapLocationNode> {
   bool _hovered = false;
 
+  void _setHovered(bool value) {
+    if (_hovered != value) {
+      setState(() => _hovered = value);
+    }
+    widget.onHoverChanged?.call(value);
+  }
+
   @override
   Widget build(BuildContext context) {
     final tokens = context.yggTokens;
+    final hovered = _hovered || widget.isHoveredExternal;
     final emphasized =
         widget.isSelected ||
+        hovered ||
         widget.isPlayLocation ||
         widget.isNovelLocation ||
         widget.isMeasureEndpoint ||
@@ -4320,14 +4422,49 @@ class _MapLocationNodeState extends State<_MapLocationNode> {
               widget.isMeasureVia ||
               widget.isTimeHot)
         ? tokens.semanticWarning
+        : (widget.isQuietLeaf && !emphasized)
+        ? tokens.inkSecondary
         : tokens.inkPrimary;
+    final double fontSize;
+    final FontWeight fontWeight;
+    final double bgAlpha;
+    final double padH;
+    final Border? pillBorder;
+    if (widget.isPrimaryHub) {
+      fontSize = 13.5;
+      fontWeight = FontWeight.w700;
+      bgAlpha = 0.92;
+      padH = 6.0;
+      pillBorder = Border.all(
+        color: widget.isSelected
+            ? tokens.accentPrimary.withValues(alpha: 0.55)
+            : tokens.borderSubtle,
+        width: 0.8,
+      );
+    } else if (widget.isQuietLeaf || widget.isAutoLayout) {
+      fontSize = 11.5;
+      fontWeight = emphasized ? FontWeight.w600 : FontWeight.w500;
+      bgAlpha = hovered || widget.isSelected ? 0.92 : 0.80;
+      padH = 4.0;
+      pillBorder = (hovered || widget.isSelected)
+          ? Border.all(color: tokens.borderSubtle, width: 0.7)
+          : null;
+    } else {
+      fontSize = 12.0;
+      fontWeight = emphasized ? FontWeight.w600 : FontWeight.w500;
+      bgAlpha = hovered || widget.isSelected ? 0.92 : 0.84;
+      padH = 5.0;
+      pillBorder = (hovered || widget.isSelected)
+          ? Border.all(color: tokens.borderSubtle, width: 0.7)
+          : null;
+    }
 
     final node = MouseRegion(
       cursor: widget.editMode
           ? SystemMouseCursors.grab
           : SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
+      onEnter: (_) => _setHovered(true),
+      onExit: (_) => _setHovered(false),
       child: GestureDetector(
         key: widget.nodeKey,
         behavior: HitTestBehavior.opaque,
@@ -4361,8 +4498,9 @@ class _MapLocationNodeState extends State<_MapLocationNode> {
                         shape: widget.shape,
                         hasChildren: widget.hasChildren,
                         isAutoLayout: widget.isAutoLayout,
+                        isQuietLeaf: widget.isQuietLeaf,
                         isSelected: widget.isSelected,
-                        isHovered: _hovered,
+                        isHovered: hovered,
                         isPlayLocation: widget.isPlayLocation,
                         isNovelLocation: widget.isNovelLocation,
                         isTimeHot: widget.isTimeHot,
@@ -4417,42 +4555,54 @@ class _MapLocationNodeState extends State<_MapLocationNode> {
                     ],
                   ),
                 ),
-                const SizedBox(height: 1),
-                Container(
-                  constraints: const BoxConstraints(maxWidth: 112),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 5,
-                    vertical: 1.5,
-                  ),
-                  decoration: BoxDecoration(
-                    color: tokens.canvas.withValues(alpha: 0.86),
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                  child: Text(
-                    widget.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.center,
-                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                      fontSize: 13,
-                      height: 1.2,
-                      color: labelColor,
-                      fontWeight: emphasized
-                          ? FontWeight.w600
-                          : FontWeight.w500,
+                if (widget.showLabel) ...<Widget>[
+                  const SizedBox(height: 1),
+                  Container(
+                    constraints: const BoxConstraints(maxWidth: 112),
+                    padding: EdgeInsets.symmetric(
+                      horizontal: padH,
+                      vertical: 1.5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: tokens.canvas.withValues(alpha: bgAlpha),
+                      borderRadius: BorderRadius.circular(4),
+                      border: pillBorder,
+                    ),
+                    child: Text(
+                      widget.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                        fontSize: fontSize,
+                        height: 1.2,
+                        color: labelColor,
+                        fontWeight: fontWeight,
+                      ),
                     ),
                   ),
-                ),
+                ],
               ],
             ),
           ),
         ),
       ),
     );
+    final scaled = (widget.visualScale - 1.0).abs() < 1e-4
+        ? node
+        : Transform(
+            alignment: Alignment.topCenter,
+            transform: Matrix4.translationValues(
+              0.0,
+              (widget.markerSize / 2.0) * (1.0 - widget.visualScale),
+              0.0,
+            )..scaleByDouble(widget.visualScale, widget.visualScale, 1.0, 1.0),
+            child: node,
+          );
     return Listener(
       // Flutter 会对已识别拖拽的 PointerCancelEvent 调用 onPanEnd，先清除预览以免写盘。
       onPointerCancel: (_) => widget.onPanCancel?.call(),
-      child: node,
+      child: scaled,
     );
   }
 }

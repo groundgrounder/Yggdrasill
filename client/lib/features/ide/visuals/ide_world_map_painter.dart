@@ -25,6 +25,8 @@ class WorldMapCanvasPainter extends CustomPainter {
     required this.scale,
     this.labelStyle,
     this.selectedZLevel,
+    this.selectedNodeId,
+    this.hoveredNodeId,
     this.measureFromId,
     this.measureToId,
     this.measureResult,
@@ -47,6 +49,8 @@ class WorldMapCanvasPainter extends CustomPainter {
   final double scale;
   final TextStyle? labelStyle;
   final double? selectedZLevel;
+  final String? selectedNodeId;
+  final String? hoveredNodeId;
   final String? measureFromId;
   final String? measureToId;
   final IdeSpatialDistanceResultModel? measureResult;
@@ -164,26 +168,98 @@ class WorldMapCanvasPainter extends CustomPainter {
     }
   }
 
+  bool _isEdgeHighlighted(IdeWorldMapEdge edge) {
+    final sel = selectedNodeId;
+    final hov = hoveredNodeId;
+    return (sel != null && (edge.from == sel || edge.to == sel)) ||
+        (hov != null && (edge.from == hov || edge.to == hov));
+  }
+
+  bool _isEdgeOnMeasureRoute(IdeWorldMapEdge edge) {
+    final path = measureResult?.route.path;
+    if (path == null || path.length < 2) return false;
+    for (var i = 0; i < path.length - 1; i++) {
+      final u = path[i];
+      final v = path[i + 1];
+      if ((edge.from == u && edge.to == v) ||
+          (edge.from == v && edge.to == u)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  static final RegExp _waterTerrainPattern = RegExp(
+    r'[\u6C34\u6CB3\u6C5F\u6D77\u6E21]',
+  );
+  static final RegExp _mountainTerrainPattern = RegExp(
+    r'[\u5C71\u5CAD\u6808\u9669]',
+  );
+
+  bool _isWaterTerrain(String? terrain) {
+    if (terrain == null || terrain.isEmpty) return false;
+    return _waterTerrainPattern.hasMatch(terrain);
+  }
+
+  bool _isMountainTerrain(String? terrain) {
+    if (terrain == null || terrain.isEmpty) return false;
+    return _mountainTerrainPattern.hasMatch(terrain);
+  }
+
   void _paintChannels(Canvas canvas) {
-    for (final edge in inLayerEdges) {
+    final visualScale = computeMapNodeVisualScale(scale);
+    final placedEdgeLabelRects = <Rect>[];
+    final nodeAvoidRects = <Rect>[
+      for (final pos in nodePositions.values) ...<Rect>[
+        Rect.fromCircle(center: pos, radius: 16.0 * visualScale),
+        // 避开节点正下方的地名底框，避免通道文字标签钻到地名标签后方被裁切
+        Rect.fromLTRB(
+          pos.dx - 44.0 * visualScale,
+          pos.dy + 12.0 * visualScale,
+          pos.dx + 44.0 * visualScale,
+          pos.dy + 38.0 * visualScale,
+        ),
+      ],
+    ];
+
+    // 先绘制普通通道，再绘制选中/悬停关联通道，确保高亮连线不被邻居覆盖
+    final orderedEdges = List<IdeWorldMapEdge>.from(inLayerEdges)
+      ..sort((ea, eb) {
+        final ha = _isEdgeHighlighted(ea) ? 1 : 0;
+        final hb = _isEdgeHighlighted(eb) ? 1 : 0;
+        return ha - hb;
+      });
+
+    for (final edge in orderedEdges) {
       final a = nodePositions[edge.from];
       final b = nodePositions[edge.to];
       if (a == null || b == null) continue;
 
       final bothOnFloor =
           _isNodeOnActiveFloor(edge.from) && _isNodeOnActiveFloor(edge.to);
-      final alpha = bothOnFloor ? 0.72 : 0.16;
+      final highlighted = _isEdgeHighlighted(edge);
+      final onMeasure = _isEdgeOnMeasureRoute(edge);
+      final isWater = _isWaterTerrain(edge.terrain);
+      final isMountain = _isMountainTerrain(edge.terrain);
       final isSpecial =
           (edge.method != null && edge.method!.isNotEmpty) || !edge.measured;
+
+      final alpha = !bothOnFloor ? 0.16 : (highlighted ? 0.88 : 0.45);
+      final baseColor = edge.crossSpace || isWater
+          ? tokens.semanticInfo
+          : (highlighted ? tokens.accentPrimary : tokens.inkSecondary);
+      final strokeWidth = highlighted ? 2.2 : 1.5;
+
       final paint = Paint()
-        ..color = (edge.crossSpace ? tokens.semanticInfo : tokens.inkSecondary)
-            .withValues(alpha: alpha)
-        ..strokeWidth = edge.terrain != null ? 1.8 : 1.4
+        ..color = baseColor.withValues(alpha: alpha)
+        ..strokeWidth = strokeWidth
         ..style = PaintingStyle.stroke
         ..strokeCap = StrokeCap.round;
 
       if (isSpecial) {
         _drawDashedLine(canvas, a, b, paint, 7.0, 5.0);
+      } else if (isMountain && !isWater) {
+        _drawDashedLine(canvas, a, b, paint, 4.5, 3.5);
       } else {
         canvas.drawLine(a, b, paint);
       }
@@ -192,19 +268,71 @@ class WorldMapCanvasPainter extends CustomPainter {
         _drawDirectionArrow(canvas, a, b, paint);
       }
 
-      if (bothOnFloor && scale >= 0.42) {
-        final labelParts = <String>[
-          if (edge.terrain != null && edge.terrain!.isNotEmpty) edge.terrain!,
-          if (edge.method != null && edge.method!.isNotEmpty) edge.method!,
-          if (edge.physicalDistanceText != null &&
-              edge.physicalDistanceText!.isNotEmpty)
-            edge.physicalDistanceText!,
-        ];
-        if (labelParts.isNotEmpty) {
-          final mid = Offset((a.dx + b.dx) / 2, (a.dy + b.dy) / 2);
-          _drawEdgeLabel(canvas, mid, labelParts.join(' · '));
+      if (!bothOnFloor) continue;
+      final forceLabel = highlighted || onMeasure;
+      final screenLen = (b - a).distance * scale;
+      if (!forceLabel && (scale < 0.85 || screenLen < 120.0)) continue;
+
+      final labelParts = <String>[
+        if (edge.terrain != null && edge.terrain!.isNotEmpty) edge.terrain!,
+        if (edge.method != null && edge.method!.isNotEmpty) edge.method!,
+        if (edge.physicalDistanceText != null &&
+            edge.physicalDistanceText!.isNotEmpty)
+          edge.physicalDistanceText!,
+      ];
+      if (labelParts.isEmpty) continue;
+
+      final text = labelParts.join(' · ');
+      final painter = TextPainter(
+        text: TextSpan(
+          text: text,
+          style: (labelStyle ?? const TextStyle()).copyWith(
+            fontSize: 10.5 * visualScale,
+            color: highlighted ? tokens.inkPrimary : tokens.inkSecondary,
+            fontWeight: highlighted ? FontWeight.w600 : FontWeight.w500,
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+        maxLines: 1,
+      )..layout(maxWidth: 160 * visualScale);
+
+      final mid = Offset((a.dx + b.dx) / 2, (a.dy + b.dy) / 2);
+      final halfW = (painter.width + 10 * visualScale) / 2;
+      final halfH = (painter.height + 4 * visualScale) / 2;
+
+      Rect rectAt(Offset center) => Rect.fromCenter(
+        center: center,
+        width: halfW * 2,
+        height: halfH * 2,
+      );
+
+      final isHoveredEdge =
+          hoveredNodeId != null &&
+          (edge.from == hoveredNodeId || edge.to == hoveredNodeId);
+      bool collides(Rect rect) =>
+          placedEdgeLabelRects.any((r) => r.overlaps(rect)) ||
+          nodeAvoidRects.any((r) => r.overlaps(rect));
+
+      Offset? chosenCenter;
+      if (!collides(rectAt(mid))) {
+        chosenCenter = mid;
+      } else if (forceLabel) {
+        // 选中/悬停/测距通道优先沿线段微调避让端点圆心与相邻标签，避免堆叠压盖
+        for (final t in const <double>[0.36, 0.64, 0.28, 0.72, 0.20, 0.80]) {
+          final cand = Offset.lerp(a, b, t)!;
+          if (!collides(rectAt(cand))) {
+            chosenCenter = cand;
+            break;
+          }
+        }
+        // 仅悬停或测距端点在极短线段无空位时强制居中兜底
+        if (chosenCenter == null && (isHoveredEdge || onMeasure)) {
+          chosenCenter = mid;
         }
       }
+      if (chosenCenter == null) continue;
+      placedEdgeLabelRects.add(rectAt(chosenCenter));
+      _drawEdgeLabel(canvas, chosenCenter, painter, visualScale, highlighted);
     }
   }
 
@@ -289,32 +417,35 @@ class WorldMapCanvasPainter extends CustomPainter {
     canvas.drawLine(tip, p2, paint);
   }
 
-  void _drawEdgeLabel(Canvas canvas, Offset center, String text) {
-    final painter = TextPainter(
-      text: TextSpan(
-        text: text,
-        style: (labelStyle ?? const TextStyle()).copyWith(
-          fontSize: 10.5,
-          color: tokens.inkSecondary,
-          fontWeight: FontWeight.w500,
-        ),
-      ),
-      textDirection: TextDirection.ltr,
-      maxLines: 1,
-    )..layout(maxWidth: 160);
-
+  void _drawEdgeLabel(
+    Canvas canvas,
+    Offset center,
+    TextPainter painter,
+    double visualScale,
+    bool highlighted,
+  ) {
     final rect = RRect.fromRectAndRadius(
       Rect.fromCenter(
         center: center,
-        width: painter.width + 10,
-        height: painter.height + 4,
+        width: painter.width + 10 * visualScale,
+        height: painter.height + 4 * visualScale,
       ),
-      const Radius.circular(4),
+      Radius.circular(4 * visualScale),
     );
     canvas.drawRRect(
       rect,
-      Paint()..color = tokens.canvas.withValues(alpha: 0.90),
+      Paint()
+        ..color = tokens.canvas.withValues(alpha: highlighted ? 0.94 : 0.88),
     );
+    if (highlighted) {
+      canvas.drawRRect(
+        rect,
+        Paint()
+          ..color = tokens.borderSubtle
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 0.8 * visualScale,
+      );
+    }
     painter.paint(
       canvas,
       Offset(center.dx - painter.width / 2, center.dy - painter.height / 2),
@@ -331,6 +462,8 @@ class WorldMapCanvasPainter extends CustomPainter {
         (oldDelegate.scale - scale).abs() > 0.01 ||
         oldDelegate.labelStyle != labelStyle ||
         oldDelegate.selectedZLevel != selectedZLevel ||
+        oldDelegate.selectedNodeId != selectedNodeId ||
+        oldDelegate.hoveredNodeId != hoveredNodeId ||
         oldDelegate.measureFromId != measureFromId ||
         oldDelegate.measureToId != measureToId ||
         oldDelegate.measureResult != measureResult ||
@@ -533,6 +666,7 @@ class WorldMapNodeMarker extends StatelessWidget {
     required this.shape,
     this.hasChildren = false,
     this.isAutoLayout = false,
+    this.isQuietLeaf = false,
     this.isSelected = false,
     this.isHovered = false,
     this.isPlayLocation = false,
@@ -546,6 +680,7 @@ class WorldMapNodeMarker extends StatelessWidget {
   final WorldMapNodeShape shape;
   final bool hasChildren;
   final bool isAutoLayout;
+  final bool isQuietLeaf;
   final bool isSelected;
   final bool isHovered;
   final bool isPlayLocation;
@@ -566,6 +701,7 @@ class WorldMapNodeMarker extends StatelessWidget {
           shape: shape,
           hasChildren: hasChildren,
           isAutoLayout: isAutoLayout,
+          isQuietLeaf: isQuietLeaf,
           isSelected: isSelected,
           isHovered: isHovered,
           isPlayLocation: isPlayLocation,
@@ -585,6 +721,7 @@ class _WorldMapNodeMarkerPainter extends CustomPainter {
     required this.shape,
     required this.hasChildren,
     required this.isAutoLayout,
+    required this.isQuietLeaf,
     required this.isSelected,
     required this.isHovered,
     required this.isPlayLocation,
@@ -598,6 +735,7 @@ class _WorldMapNodeMarkerPainter extends CustomPainter {
   final WorldMapNodeShape shape;
   final bool hasChildren;
   final bool isAutoLayout;
+  final bool isQuietLeaf;
   final bool isSelected;
   final bool isHovered;
   final bool isPlayLocation;
@@ -613,8 +751,12 @@ class _WorldMapNodeMarkerPainter extends CustomPainter {
     if (isNovelLocation || isTimeHot) return tokens.semanticWarning;
     if (isSelected) return tokens.accentPrimary;
     if (shape == WorldMapNodeShape.independent) return tokens.semanticInfo;
+    if (shape == WorldMapNodeShape.compound) {
+      return tokens.accentPrimary.withValues(alpha: 0.88);
+    }
     if (shape == WorldMapNodeShape.unpositioned) return tokens.inkSecondary;
-    return tokens.inkPrimary.withValues(alpha: 0.78);
+    if (isQuietLeaf) return tokens.inkSecondary.withValues(alpha: 0.72);
+    return tokens.inkPrimary.withValues(alpha: 0.82);
   }
 
   Color? _resolveHaloColor() {
@@ -706,15 +848,15 @@ class _WorldMapNodeMarkerPainter extends CustomPainter {
         ..strokeWidth = isSelected ? 1.4 : 1.15;
 
       if (shape == WorldMapNodeShape.independent) {
-        final haloHalf = hasChildren ? 15.0 : 14.0;
+        final haloHalf = hasChildren ? 16.0 : 14.5;
         final haloPath = _diamondPath(center, haloHalf);
         canvas.drawPath(haloPath, haloFill);
         canvas.drawPath(haloPath, haloStroke);
       } else {
         final double haloRadius = switch (shape) {
-          WorldMapNodeShape.compound => 15.0,
-          WorldMapNodeShape.unpositioned => hasChildren ? 14.8 : 13.6,
-          _ => 13.0,
+          WorldMapNodeShape.compound => 16.2,
+          WorldMapNodeShape.unpositioned => hasChildren ? 15.2 : 12.6,
+          _ => isQuietLeaf ? 11.4 : 12.4,
         };
         canvas.drawCircle(center, haloRadius, haloFill);
         canvas.drawCircle(center, haloRadius, haloStroke);
@@ -726,63 +868,63 @@ class _WorldMapNodeMarkerPainter extends CustomPainter {
       ..color = tokens.canvas
       ..style = PaintingStyle.fill;
     if (shape == WorldMapNodeShape.independent) {
-      final moatHalf = hasChildren ? 11.4 : 10.4;
+      final moatHalf = hasChildren ? 12.8 : 11.0;
       canvas.drawPath(_diamondPath(center, moatHalf), moatPaint);
     } else {
       final double moatRadius = switch (shape) {
-        WorldMapNodeShape.compound => 11.6,
-        WorldMapNodeShape.unpositioned => hasChildren ? 11.2 : 10.0,
-        _ => 9.0,
+        WorldMapNodeShape.compound => 13.2,
+        WorldMapNodeShape.unpositioned => hasChildren ? 12.2 : 9.4,
+        _ => isQuietLeaf ? 7.2 : 8.2,
       };
       canvas.drawCircle(center, moatRadius, moatPaint);
     }
 
-    // 3. 4 种基础地标形态主体
+    // 3. 三档分级地标形态主体
     final fillPaint = Paint()
       ..color = coreColor
       ..style = PaintingStyle.fill;
     final strokePaint = Paint()
       ..color = coreColor
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.8
+      ..strokeWidth = shape == WorldMapNodeShape.compound ? 2.0 : 1.7
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round;
 
     switch (shape) {
       case WorldMapNodeShape.standard:
-        canvas.drawCircle(center, 7.0, fillPaint);
+        canvas.drawCircle(center, isQuietLeaf ? 5.2 : 6.2, fillPaint);
       case WorldMapNodeShape.compound:
-        canvas.drawCircle(center, 9.2, strokePaint);
-        canvas.drawCircle(center, 4.4, fillPaint);
+        canvas.drawCircle(center, 10.6, strokePaint);
+        canvas.drawCircle(center, 5.2, fillPaint);
       case WorldMapNodeShape.independent:
         if (isAutoLayout) {
-          _drawDashedDiamond(canvas, center, 8.6, strokePaint);
+          _drawDashedDiamond(canvas, center, 9.2, strokePaint);
           if (hasChildren) {
             canvas.drawPath(
-              _diamondPath(center, 3.6),
+              _diamondPath(center, 4.2),
               Paint()
-                ..color = coreColor.withValues(alpha: 0.65)
+                ..color = coreColor.withValues(alpha: 0.72)
                 ..style = PaintingStyle.fill,
             );
           }
         } else if (hasChildren) {
-          canvas.drawPath(_diamondPath(center, 9.4), strokePaint);
-          canvas.drawPath(_diamondPath(center, 4.6), fillPaint);
+          canvas.drawPath(_diamondPath(center, 10.6), strokePaint);
+          canvas.drawPath(_diamondPath(center, 5.2), fillPaint);
         } else {
-          canvas.drawPath(_diamondPath(center, 8.2), fillPaint);
+          canvas.drawPath(_diamondPath(center, 9.0), fillPaint);
         }
       case WorldMapNodeShape.unpositioned:
         if (hasChildren) {
-          _drawDashedCircle(canvas, center, 9.0, strokePaint, 10);
+          _drawDashedCircle(canvas, center, 10.0, strokePaint, 10);
           canvas.drawCircle(
             center,
-            3.2,
+            3.8,
             Paint()
-              ..color = coreColor.withValues(alpha: 0.65)
+              ..color = coreColor.withValues(alpha: 0.72)
               ..style = PaintingStyle.fill,
           );
         } else {
-          _drawDashedCircle(canvas, center, 7.5, strokePaint, 8);
+          _drawDashedCircle(canvas, center, 7.0, strokePaint, 8);
         }
     }
   }
@@ -792,6 +934,7 @@ class _WorldMapNodeMarkerPainter extends CustomPainter {
     return oldDelegate.shape != shape ||
         oldDelegate.hasChildren != hasChildren ||
         oldDelegate.isAutoLayout != isAutoLayout ||
+        oldDelegate.isQuietLeaf != isQuietLeaf ||
         oldDelegate.isSelected != isSelected ||
         oldDelegate.isHovered != isHovered ||
         oldDelegate.isPlayLocation != isPlayLocation ||
