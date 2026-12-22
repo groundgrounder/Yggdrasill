@@ -1,5 +1,5 @@
 import {unpackCard} from '../../adapter/unpack.mjs';
-import {checkWorldbook} from '../../checker/index.mjs';
+import {checkWorldbookCore} from '../../checker/core.mjs';
 import {compileWorldbook} from '../../core/catalog.mjs';
 import {
   buildPlayBookkeeperPrompt, buildPlayContext, commitPlayTurn, exportPlayToCanon,
@@ -146,7 +146,8 @@ export async function runAction(action, saveId, flags, io) {
       return handleConfigAction({saveId, saveDir, flags, session, store, path, readJson, emit, reject});
     }
     if (action === 'check') {
-      const check = await checkWorldbook(session.worldbookDir, {sampling: true, fs, path});
+      const checkBasemapFiles = Boolean(await store.stat(path.join(path.dirname(session.worldbookDir), '地图')));
+      const check = await checkWorldbookCore(session.worldbookDir, {sampling: true, fs, path, checkBasemapFiles});
       return emit(check, check.errors.length ? 1 : 0);
     }
     if (action === 'stage') {
@@ -235,7 +236,9 @@ export async function runAction(action, saveId, flags, io) {
       const cardName = await store.lock(output, () => store.stageDirectory(output, {force: flags.force}, async root => {
         await store.writeProject(root, result.files);
         await store.copyThemes(session.projectDir ?? path.dirname(session.worldbookDir), root);
-        const check = await checkWorldbook(path.join(root, '世界书'), {sampling: true, fs, path});
+        await store.copyMaps(session.projectDir ?? path.dirname(session.worldbookDir), root);
+        const checkBasemapFiles = Boolean(await store.stat(path.join(root, '地图')));
+        const check = await checkWorldbookCore(path.join(root, '世界书'), {sampling: true, fs, path, checkBasemapFiles});
         if (check.errors.length) throw Object.assign(new Error('导出检查失败'), {result: {ok: false, stage: 'worldbook', errors: check.errors}});
         return flags.pack ? packExport(root, result.faceYaml, {...io, write: store.write}) : null;
       }));

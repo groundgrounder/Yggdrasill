@@ -17821,7 +17821,7 @@ ${value}
     return { catalog, decl, mount };
   }
   async function checkPlayFiles(files, sampling) {
-    const check = await checkWorldbookCore(WORLDBOOK_ROOT, { ...mountFiles(files), sampling });
+    const check = await checkWorldbookCore(WORLDBOOK_ROOT, { ...mountFiles(files), sampling, checkBasemapFiles: false });
     if (check.errors.length) fail4("worldbook", check.errors);
     return check;
   }
@@ -22158,7 +22158,7 @@ ${options.hint.trim()}`] : []
     if (unknownKeys.length) warnings.push(`已忽略提案中的未知顶层键：${unknownKeys.join("、")}`);
     const before = stripNovelFromWorldFiles(worldFiles);
     const nextFiles = { ...before };
-    const beforeCheck = await checkWorldbookCore(WORLDBOOK_ROOT, { ...mountFiles(before), sampling: false });
+    const beforeCheck = await checkWorldbookCore(WORLDBOOK_ROOT, { ...mountFiles(before), sampling: false, checkBasemapFiles: false });
     const baseErrors = new Set(beforeCheck.errors.map((e) => `${e.规则}|${e.文件}|${e.说明}`));
     let runtime;
     try {
@@ -22282,7 +22282,7 @@ ${nextFiles[basicPath]}
     } catch (err) {
       return reject2("proposal", [err.message]);
     }
-    const afterCheck = await checkWorldbookCore(WORLDBOOK_ROOT, { ...mountFiles(nextFiles), sampling: false });
+    const afterCheck = await checkWorldbookCore(WORLDBOOK_ROOT, { ...mountFiles(nextFiles), sampling: false, checkBasemapFiles: false });
     const newErrors = afterCheck.errors.filter((e) => !baseErrors.has(`${e.规则}|${e.文件}|${e.说明}`));
     if (newErrors.length > 0) {
       return reject2("worldbook-check", newErrors.map((e) => `${e.规则} ${e.文件}：${e.说明}`), { checkErrors: newErrors });
@@ -24603,7 +24603,8 @@ ${nextFiles[basicPath]}
     const result = await checkWorldbookCore(WORLDBOOK_ROOT3, {
       fs: mount.fs,
       path: mount.path,
-      sampling: options.sampling !== false
+      sampling: options.sampling !== false,
+      checkBasemapFiles: options.checkBasemapFiles !== false
     });
     return JSON.stringify(result);
   }
@@ -25086,7 +25087,8 @@ ${nextFiles[basicPath]}
       const checked = await checkWorldbookCore(WORLDBOOK_ROOT3, {
         fs: verifyMount.fs,
         path: verifyMount.path,
-        sampling: false
+        sampling: false,
+        checkBasemapFiles: false
       });
       if (checked.errors.length > 0) {
         return JSON.stringify({
@@ -25514,7 +25516,8 @@ ${nextFiles[basicPath]}
     const checked = await checkWorldbookCore(WORLDBOOK_ROOT3, {
       fs: verifyMount.fs,
       path: verifyMount.path,
-      sampling: false
+      sampling: false,
+      checkBasemapFiles: false
     });
     if (checked.errors.length > 0) {
       return JSON.stringify({

@@ -593,7 +593,7 @@ export async function applyNovelSyncProposal(worldFiles, proposalInput, options 
 
   const before = stripNovelFromWorldFiles(worldFiles);
   const nextFiles = {...before};
-  const beforeCheck = await checkWorldbookCore(WORLDBOOK_ROOT, {...mountFiles(before), sampling: false});
+  const beforeCheck = await checkWorldbookCore(WORLDBOOK_ROOT, {...mountFiles(before), sampling: false, checkBasemapFiles: false});
   const baseErrors = new Set(beforeCheck.errors.map(e => `${e.规则}|${e.文件}|${e.说明}`));
 
   let runtime;
@@ -731,7 +731,7 @@ export async function applyNovelSyncProposal(worldFiles, proposalInput, options 
   }
 
   // 5. 在内存中复检，只有未引入错误的提案才返回文件差异。
-  const afterCheck = await checkWorldbookCore(WORLDBOOK_ROOT, {...mountFiles(nextFiles), sampling: false});
+  const afterCheck = await checkWorldbookCore(WORLDBOOK_ROOT, {...mountFiles(nextFiles), sampling: false, checkBasemapFiles: false});
   const newErrors = afterCheck.errors.filter(e => !baseErrors.has(`${e.规则}|${e.文件}|${e.说明}`));
   if (newErrors.length > 0) {
     return reject('worldbook-check', newErrors.map(e => `${e.规则} ${e.文件}：${e.说明}`), {checkErrors: newErrors});

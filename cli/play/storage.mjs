@@ -62,6 +62,10 @@ export function createStorage(fs, path) {
     if (await stat(path.join(source, '外观'))) await fs.cp(path.join(source, '外观'), path.join(destination, '外观'),
       {recursive: true, verbatimSymlinks: true});
   }
+  async function copyMaps(source, destination) {
+    if (await stat(path.join(source, '地图'))) await fs.cp(path.join(source, '地图'), path.join(destination, '地图'),
+      {recursive: true, verbatimSymlinks: true});
+  }
   async function ensureWorldbookRoots(root) {
     for (const dir of FIXED_ROOTS) await fs.mkdir(path.join(root, '世界书', dir), {recursive: true});
   }
@@ -75,6 +79,7 @@ export function createStorage(fs, path) {
       await fs.copyFile(from, path.join(destination, name));
     }
     await copyThemes(project, destination);
+    await copyMaps(project, destination);
   }
   async function writeProject(root, files) {
     for (const [file, text] of Object.entries(files)) await write(root, file, text);
@@ -139,7 +144,7 @@ export function createStorage(fs, path) {
     for (const [file, text] of Object.entries(written)) await write(root, file, text);
     for (const file of deleted) await prune(root, file);
   }
-  return {stat, write, writeAtomic, readProject, writeProject, copyProject, copyThemes, ensureWorldbookRoots, lock, stageDirectory, applyFiles};
+  return {stat, write, writeAtomic, readProject, writeProject, copyProject, copyThemes, copyMaps, ensureWorldbookRoots, lock, stageDirectory, applyFiles};
 }
 
 export function summarizePending(pending, currentFloor) {

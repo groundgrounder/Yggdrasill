@@ -423,6 +423,7 @@ async function checkWorldbook(filesJson, optionsJson = '{}') {
     fs: mount.fs,
     path: mount.path,
     sampling: options.sampling !== false,
+    checkBasemapFiles: options.checkBasemapFiles !== false,
   });
   return JSON.stringify(result);
 }
@@ -975,6 +976,7 @@ async function extractAndCanonizeChat(filesJson, chatJsonlText, optionsJson = '{
       fs: verifyMount.fs,
       path: verifyMount.path,
       sampling: false,
+      checkBasemapFiles: false,
     });
     if (checked.errors.length > 0) {
       return JSON.stringify({
@@ -1483,6 +1485,7 @@ async function validateGrowthResult(files, state, verifyMount = createVirtualMou
     fs: verifyMount.fs,
     path: verifyMount.path,
     sampling: false,
+    checkBasemapFiles: false,
   });
   if (checked.errors.length > 0) {
     return JSON.stringify({

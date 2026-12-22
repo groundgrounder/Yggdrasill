@@ -128,7 +128,7 @@ export async function compilePlayFiles(files) {
 }
 
 export async function checkPlayFiles(files, sampling) {
-  const check = await checkWorldbookCore(WORLDBOOK_ROOT, {...mountFiles(files), sampling});
+  const check = await checkWorldbookCore(WORLDBOOK_ROOT, {...mountFiles(files), sampling, checkBasemapFiles: false});
   if (check.errors.length) fail('worldbook', check.errors);
   return check;
 }
