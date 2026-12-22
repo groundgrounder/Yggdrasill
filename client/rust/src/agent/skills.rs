@@ -154,7 +154,7 @@ fn decode_assets() -> Result<SkillAssets, String> {
     let category_ids: BTreeSet<_> = categories.iter().map(|category| &category.id).collect();
     if categories.len() != 4
         || category_ids.len() != 4
-        || source.skills.len() != 15
+        || source.skills.is_empty()
         || source.skills.len() != lock.skills_count
         || source.schema_version != lock.schema_version
         || lock.tag != format!("v{}", source.version)

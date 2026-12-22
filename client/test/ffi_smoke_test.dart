@@ -154,6 +154,15 @@ void main() {
       expect(worlds.first.sourceType, 'bundled');
       expect(worlds.first.title, contains('三国演义'));
 
+      final worldFilesDir = '${tmpDir.path}/worlds/${worlds.first.id}/files';
+      expect(
+        File('$worldFilesDir/世界书/设定/空间.yaml').existsSync(),
+        isTrue,
+      );
+      expect(File('$worldFilesDir/地图/天下.svg').existsSync(), isTrue);
+      expect(File('$worldFilesDir/地图/洛阳.svg').existsSync(), isTrue);
+      expect(File('$worldFilesDir/地图/涿郡.svg').existsSync(), isTrue);
+
       final graphRaw = await gateway.storageInspectWorldGraph(
         appDataDir: tmpDir.path,
         worldId: worlds.first.id,
@@ -359,11 +368,23 @@ void main() {
 
   test('Dart → FRB → Rust reads the pinned offline Skills catalog', () async {
     final catalog = await gateway.agentSkillsCatalog();
-    expect(catalog.tag, 'v0.2.1');
-    expect(catalog.commit, 'afacdf04003747f1c32e971cab723724281e735c');
+    expect(catalog.tag, 'v0.3.0');
+    expect(catalog.commit, '7e266fd8823691c626811d0a8c746fff50daa5ad');
     expect(catalog.bundleSha256, hasLength(64));
     expect(catalog.categories, hasLength(4));
-    expect(catalog.skills, hasLength(15));
+    expect(catalog.skills, hasLength(16));
+    final mapSkill = catalog.skills.firstWhere((s) => s.id == 'ygg-map');
+    expect(mapSkill.optional, isTrue);
+    final mapDoc = await gateway.agentLoadSkillDoc('ygg-map');
+    expect(mapDoc.skillId, 'ygg-map');
+    expect(mapDoc.content, startsWith('---'));
+    expect(mapDoc.references, contains('references/空间与底图规范.md'));
+    final mapRef = await gateway.agentLoadSkillDoc(
+      'ygg-map',
+      referencePath: 'references/空间与底图规范.md',
+    );
+    expect(mapRef.referencePath, 'references/空间与底图规范.md');
+    expect(mapRef.content, isNotEmpty);
     final doc = await gateway.agentLoadSkillDoc('ygg-novel');
     expect(doc.skillId, 'ygg-novel');
     expect(doc.content, startsWith('---'));
