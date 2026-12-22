@@ -210,6 +210,188 @@ class PlayerIdentityModel {
   }
 }
 
+/// 扮演文风、人称与单轮篇幅偏好。
+@immutable
+class PlayStylePrefsModel {
+  const PlayStylePrefsModel({
+    this.mode = 'inherit',
+    this.preset = '',
+    this.custom = '',
+    this.pov = '',
+    this.length = '',
+  });
+
+  final String mode; // inherit | off | custom
+  final String preset;
+  final String custom;
+  final String pov;
+  final String length;
+
+  factory PlayStylePrefsModel.fromJson(Map<String, dynamic>? json) {
+    if (json == null) return const PlayStylePrefsModel();
+    return PlayStylePrefsModel(
+      mode: ((json['mode'] as String?) ?? 'inherit').trim(),
+      preset: ((json['preset'] as String?) ?? '').trim(),
+      custom: ((json['custom'] as String?) ?? '').trim(),
+      pov: ((json['pov'] as String?) ?? '').trim(),
+      length: ((json['length'] as String?) ?? '').trim(),
+    );
+  }
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'mode': mode,
+    'preset': preset,
+    'custom': custom,
+    'pov': pov,
+    'length': length,
+  };
+
+  PlayStylePrefsModel copyWith({
+    String? mode,
+    String? preset,
+    String? custom,
+    String? pov,
+    String? length,
+  }) {
+    return PlayStylePrefsModel(
+      mode: mode ?? this.mode,
+      preset: preset ?? this.preset,
+      custom: custom ?? this.custom,
+      pov: pov ?? this.pov,
+      length: length ?? this.length,
+    );
+  }
+}
+
+/// 扮演旁白角色偏好（预设或内联四字段）。
+@immutable
+class PlayNarratorPersonaModel {
+  const PlayNarratorPersonaModel({
+    this.enabled = false,
+    this.preset = '',
+    this.name = '',
+    this.role = '',
+    this.traits = '',
+    this.voice = '',
+  });
+
+  final bool enabled;
+  final String preset;
+  final String name;
+  final String role;
+  final String traits;
+  final String voice;
+
+  factory PlayNarratorPersonaModel.fromJson(Map<String, dynamic>? json) {
+    if (json == null) return const PlayNarratorPersonaModel();
+    return PlayNarratorPersonaModel(
+      enabled: json['enabled'] == true,
+      preset: ((json['preset'] as String?) ?? '').trim(),
+      name: ((json['name'] as String?) ?? '').trim(),
+      role: ((json['role'] as String?) ?? '').trim(),
+      traits: ((json['traits'] as String?) ?? '').trim(),
+      voice: ((json['voice'] as String?) ?? '').trim(),
+    );
+  }
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'enabled': enabled,
+    'preset': preset,
+    'name': name,
+    'role': role,
+    'traits': traits,
+    'voice': voice,
+  };
+
+  PlayNarratorPersonaModel copyWith({
+    bool? enabled,
+    String? preset,
+    String? name,
+    String? role,
+    String? traits,
+    String? voice,
+  }) {
+    return PlayNarratorPersonaModel(
+      enabled: enabled ?? this.enabled,
+      preset: preset ?? this.preset,
+      name: name ?? this.name,
+      role: role ?? this.role,
+      traits: traits ?? this.traits,
+      voice: voice ?? this.voice,
+    );
+  }
+}
+
+/// 存档级扮演偏好完整结构（与 `core/play/preferences.mjs` 保持严格一致）。
+@immutable
+class PlayPreferencesModel {
+  const PlayPreferencesModel({
+    this.textNorms = 'inherit',
+    this.textNormsCustom = '',
+    this.turnOptions = true,
+    this.turnOptionsMode = 'text',
+    this.style = const PlayStylePrefsModel(),
+    this.narratorPersona = const PlayNarratorPersonaModel(),
+  });
+
+  final String textNorms; // inherit | off | builtin | <preset>
+  final String textNormsCustom;
+  final bool turnOptions;
+  final String turnOptionsMode; // text | native
+  final PlayStylePrefsModel style;
+  final PlayNarratorPersonaModel narratorPersona;
+
+  factory PlayPreferencesModel.fromJson(Map<String, dynamic>? json) {
+    if (json == null) return const PlayPreferencesModel();
+    final tn = ((json['textNorms'] as String?) ?? 'inherit').trim();
+    return PlayPreferencesModel(
+      textNorms: tn.isEmpty ? 'inherit' : tn,
+      textNormsCustom: ((json['textNormsCustom'] as String?) ?? '').trim(),
+      turnOptions: json['turnOptions'] is bool
+          ? json['turnOptions'] as bool
+          : true,
+      turnOptionsMode: ((json['turnOptionsMode'] as String?) ?? 'text').trim(),
+      style: json['style'] is Map
+          ? PlayStylePrefsModel.fromJson(
+              Map<String, dynamic>.from(json['style'] as Map),
+            )
+          : const PlayStylePrefsModel(),
+      narratorPersona: json['narratorPersona'] is Map
+          ? PlayNarratorPersonaModel.fromJson(
+              Map<String, dynamic>.from(json['narratorPersona'] as Map),
+            )
+          : const PlayNarratorPersonaModel(),
+    );
+  }
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'textNorms': textNorms,
+    'textNormsCustom': textNormsCustom,
+    'turnOptions': turnOptions,
+    'turnOptionsMode': turnOptionsMode,
+    'style': style.toJson(),
+    'narratorPersona': narratorPersona.toJson(),
+  };
+
+  PlayPreferencesModel copyWith({
+    String? textNorms,
+    String? textNormsCustom,
+    bool? turnOptions,
+    String? turnOptionsMode,
+    PlayStylePrefsModel? style,
+    PlayNarratorPersonaModel? narratorPersona,
+  }) {
+    return PlayPreferencesModel(
+      textNorms: textNorms ?? this.textNorms,
+      textNormsCustom: textNormsCustom ?? this.textNormsCustom,
+      turnOptions: turnOptions ?? this.turnOptions,
+      turnOptionsMode: turnOptionsMode ?? this.turnOptionsMode,
+      style: style ?? this.style,
+      narratorPersona: narratorPersona ?? this.narratorPersona,
+    );
+  }
+}
+
 /// 游玩会话完整包（Rust `storage_load_world_session` 解析结果）。
 @immutable
 class WorldSessionBundle {
@@ -230,6 +412,8 @@ class WorldSessionBundle {
     this.coverAbsPath,
     this.playerIdentity = const PlayerIdentityModel(),
     this.openingPlanId,
+    this.preferences = const PlayPreferencesModel(),
+    this.living = true,
   });
 
   final String worldId;
@@ -248,6 +432,8 @@ class WorldSessionBundle {
   final String? coverAbsPath;
   final PlayerIdentityModel playerIdentity;
   final String? openingPlanId;
+  final PlayPreferencesModel preferences;
+  final bool living;
 
   factory WorldSessionBundle.parse(String rawJson) {
     final map = jsonDecode(rawJson) as Map<String, dynamic>;
@@ -270,6 +456,19 @@ class WorldSessionBundle {
         : const <String, dynamic>{};
     final planId =
         (map['opening_plan_id'] as String?) ?? (opening['方案'] as String?);
+    final saveSession = save['session'] is Map
+        ? Map<String, dynamic>.from(save['session'] as Map)
+        : const <String, dynamic>{};
+    final rawPrefs = map['preferences'] is Map
+        ? Map<String, dynamic>.from(map['preferences'] as Map)
+        : (saveSession['preferences'] is Map
+              ? Map<String, dynamic>.from(saveSession['preferences'] as Map)
+              : null);
+    final livingVal = map['living'] is bool
+        ? map['living'] as bool
+        : (saveSession['living'] is bool
+              ? saveSession['living'] as bool
+              : true);
 
     return WorldSessionBundle(
       worldId: (meta['id'] as String?) ?? '',
@@ -299,6 +498,8 @@ class WorldSessionBundle {
       coverAbsPath: map['cover_abs_path'] as String?,
       playerIdentity: identity,
       openingPlanId: planId,
+      preferences: PlayPreferencesModel.fromJson(rawPrefs),
+      living: livingVal,
     );
   }
 }

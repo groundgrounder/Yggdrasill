@@ -24,17 +24,29 @@ import {
   buildNovelPlaySeed,
   buildNovelReviewPrompt,
   buildNovelSyncPrompt,
+  buildPlayToNovelDraft,
   checkNovelConsistency as checkNovelConsistencyPure,
   compileNovelWorldbook,
+  exportBuiltinPresetMarkdown,
   exportEventTreeMarkdown,
+  extractNormsFiles,
+  extractPlayTurnOptions,
   findNovelChapter,
   inspectProjectStatusCore,
   normalizePlayPreferences,
+  parseNormPresetMarkdown,
   parseNovelMarkdown,
   renderNovelMarkdown,
   renderNovelText,
+  resolveNovelNorms,
+  resolvePlayNorms,
+  scanNormsPool,
   scanNovelTree,
+  stringifyNormPreset,
+  stringifyNormsConfig,
   stringifyNovelMarkdown,
+  updatePlayPreferences,
+  validatePresetName,
   applyCommands,
   buildContinuationPatch,
   buildPlayBookkeeperPrompt,
@@ -239,7 +251,8 @@ function normalizeProjectFilesMap(filesInput) {
       key.startsWith('作者资料/') ||
       key.startsWith('地图/') ||
       key.startsWith('外观/') ||
-      key.startsWith('小说/');
+      key.startsWith('小说/') ||
+      key.startsWith('规范/');
     const normalizedKey = hasWorldbookPrefix || isProjectMeta ? key : `世界书/${key}`;
     out[normalizedKey] = content;
   }
@@ -503,11 +516,22 @@ async function playInitCard(filesJson, optionsJson = '{}') {
   return JSON.stringify(result);
 }
 
+function buildMergedNormsPool(payload = {}, fallbackFiles = null) {
+  if (payload.normsPool) return payload.normsPool;
+  const projectNorms = payload.normsFiles
+    ?? (fallbackFiles ? extractNormsFiles(fallbackFiles).normsFiles : {});
+  const globalNorms = payload.globalNormsFiles ?? null;
+  if (!payload.normsFiles && !globalNorms && !fallbackFiles) return null;
+  return scanNormsPool(projectNorms, {globalFiles: globalNorms});
+}
+
 async function playBuildContext(payloadJson) {
   const payload = JSON.parse(payloadJson);
   const bundled = getBundledDefaults();
+  const normsPool = buildMergedNormsPool(payload, payload.files ?? null);
   const result = await buildPlayContext({
     ...payload,
+    ...(normsPool ? {normsPool} : {}),
     templates: {...bundled.templates, ...(payload.templates ?? {})},
   });
   return JSON.stringify(result);
@@ -515,7 +539,11 @@ async function playBuildContext(payloadJson) {
 
 async function playBuildBookkeeperPrompt(payloadJson) {
   const payload = JSON.parse(payloadJson);
-  const result = await buildPlayBookkeeperPrompt(payload);
+  const normsPool = buildMergedNormsPool(payload, payload.files ?? null);
+  const result = await buildPlayBookkeeperPrompt({
+    ...payload,
+    ...(normsPool ? {normsPool} : {}),
+  });
   return JSON.stringify(result);
 }
 
@@ -1623,7 +1651,7 @@ function stripNovelFiles(filesInput) {
   const normalized = normalizeProjectFilesMap(filesInput ?? {});
   const out = {};
   for (const [key, content] of Object.entries(normalized)) {
-    if (key.startsWith('小说/')) continue;
+    if (key.startsWith('小说/') || key.startsWith('规范/')) continue;
     out[key] = content;
   }
   return out;
@@ -2593,17 +2621,50 @@ async function buildPlayToNovelPrompt(filesJson, playSessionJson, optionsJson = 
   const povGroupId = typeof options.povGroupId === 'string' && options.povGroupId.trim()
     ? options.povGroupId.trim()
     : null;
+  const hasNormsInputs = Boolean(
+    options.normsPool ||
+      options.normsFiles ||
+      options.globalNormsFiles ||
+      (typeof options.textNorms === 'string' && options.textNorms.trim()) ||
+      (typeof options.stylePreset === 'string' && options.stylePreset.trim()) ||
+      Object.keys(files ?? {}).some(k => k.replace(/\\/gu, '/').replace(/^\.\//u, '').replace(/^\/+/u, '').startsWith('规范/')),
+  );
+  const resolvedNorms = hasNormsInputs
+    ? resolveNovelNorms(
+        options.novelTree ?? (Object.keys(files ?? {}).some(k => k.replace(/\\/gu, '/').replace(/^\.\//u, '').replace(/^\/+/u, '').startsWith('小说/')) ? scanNovelTree(files) : null),
+        options.branchId ?? null,
+        buildMergedNormsPool(options, files),
+        {
+          textNorms: options.textNorms,
+          stylePreset: options.stylePreset,
+          writingStyle: options.style,
+        },
+      )
+    : null;
+  const resolvedStyleNote = resolvedNorms?.style?.note || style;
+  const targetStyleLine = resolvedNorms?.style?.enabled
+    ? (resolvedStyleNote
+      ? `4. 目标文风：${resolvedNorms.style.active}（补充：${resolvedStyleNote}）。`
+      : `4. 目标文风：${resolvedNorms.style.active}。`)
+    : `4. 目标文风：${style}。`;
 
-  const systemPrompt = [
+  const systemLines = [
     '你是一位资深小说改编编辑，擅长将交互式跑团/角色扮演记录润色改编为流畅、完整、可直接出版的长篇小说章节。',
     '【改编准则】',
     '1. 忠实保留原记录中的人物言行、关键抉择、因果转折与世界书时间/地点状态，不得凭空篡改已发生的事实。',
     '2. 彻底去除交互式游戏的系统提示、选项列表、楼层标记、指令标签或第二人称操控感，融合成浑然一体的文学叙事。',
     `3. 叙事视角：${povGroupId ? `以「${povGroupId}」为核心视点` : '第三人称贴近主角视点'}。`,
-    `4. 目标文风：${style}。`,
+    targetStyleLine,
     '5. 直接输出润色后的章节正文（无需重复输出章节标题，不要附带任何编者注或说明）。',
     overviewText ? `\n【世界背景参考】\n${overviewText}` : '',
-  ].filter(Boolean).join('\n');
+  ].filter(Boolean);
+  if (resolvedNorms?.style?.enabled && resolvedNorms.style.content) {
+    systemLines.push('', `【文风指引：${resolvedNorms.style.active}】`, resolvedNorms.style.content);
+  }
+  if (resolvedNorms?.textNorms?.enabled) {
+    systemLines.push('', '【文本规范】', resolvedNorms.textNorms.content);
+  }
+  const systemPrompt = systemLines.join('\n');
 
   const transcript = activeFloors
     .map(fl => {
@@ -2630,6 +2691,7 @@ async function buildPlayToNovelPrompt(filesJson, playSessionJson, optionsJson = 
     range: {fromFloor: selectedFloors[0].floor, toFloor: selectedFloors[selectedFloors.length - 1].floor},
     plan,
     selectedSection: activeSection,
+    ...(resolvedNorms ? {norms: resolvedNorms} : {}),
     messages: [
       {role: 'system', content: systemPrompt},
       {role: 'user', content: userPrompt},
@@ -5897,7 +5959,101 @@ function novelScanTree(filesJson) {
 
 function novelBuildContextCore(filesJson, chapterPath, optionsJson = '{}') {
   const files = JSON.parse(filesJson);
-  return buildNovelContext(files, scanNovelTree(files), chapterPath, JSON.parse(optionsJson));
+  const options = parseOptionalJson(optionsJson, {}) ?? {};
+  const normsPool = buildMergedNormsPool(options, files);
+  return buildNovelContext(files, scanNovelTree(files), chapterPath, {
+    ...options,
+    ...(normsPool ? {normsPool} : {}),
+  });
+}
+
+function novelBuildPlayToNovelDraft(playSessionJson, chatEntriesJson = '[]', optionsJson = '{}') {
+  const playSession = parseOptionalJson(playSessionJson, {}) ?? {};
+  const chatEntries = parseOptionalJson(chatEntriesJson, []) ?? [];
+  const options = parseOptionalJson(optionsJson, {}) ?? {};
+  const normsPool = buildMergedNormsPool(options, null);
+  return buildPlayToNovelDraft(playSession, chatEntries, {
+    ...options,
+    ...(normsPool ? {normsPool} : {}),
+  });
+}
+
+function normsScanPool(normsFilesJson = '{}', globalNormsFilesJson = '{}') {
+  const projectNorms = parseOptionalJson(normsFilesJson, {}) ?? {};
+  const globalNorms = parseOptionalJson(globalNormsFilesJson, null);
+  return {
+    ok: true,
+    ...scanNormsPool(projectNorms, {globalFiles: globalNorms}),
+  };
+}
+
+function normsExportBuiltin(category, nameOrId) {
+  return {
+    ok: true,
+    category,
+    name: nameOrId,
+    markdown: exportBuiltinPresetMarkdown(category, nameOrId),
+  };
+}
+
+function normsStringifyConfig(configJson = '{}') {
+  const config = parseOptionalJson(configJson, {}) ?? {};
+  return {
+    ok: true,
+    yaml: stringifyNormsConfig(config),
+  };
+}
+
+function normsValidatePresetName(name) {
+  return {
+    ok: true,
+    name: validatePresetName(name),
+  };
+}
+
+function normsParsePreset(markdownText = '', category = '文本规范', name = '') {
+  return {
+    ok: true,
+    ...parseNormPresetMarkdown(markdownText, category, name),
+  };
+}
+
+function normsStringifyPreset(category, metaJson = '{}', body = '') {
+  const meta = parseOptionalJson(metaJson, {}) ?? {};
+  return {
+    ok: true,
+    markdown: stringifyNormPreset(category, meta, body),
+  };
+}
+
+function playUpdatePreferences(payloadJson) {
+  const payload = JSON.parse(payloadJson);
+  const session = payload.session ?? {};
+  const patch = payload.patch ?? {};
+  return updatePlayPreferences(session, patch, {nowIso: payload.nowIso});
+}
+
+function playResolveNorms(payloadJson) {
+  const payload = JSON.parse(payloadJson);
+  const pool = buildMergedNormsPool(payload, payload.files ?? null) ?? scanNormsPool({});
+  return {
+    ok: true,
+    ...resolvePlayNorms(payload.preferences ?? null, pool),
+  };
+}
+
+function playExtractTurnOptions(narration = '') {
+  return extractPlayTurnOptions(narration);
+}
+
+function novelResolveNorms(payloadJson) {
+  const payload = JSON.parse(payloadJson);
+  const pool = buildMergedNormsPool(payload, payload.files ?? null) ?? scanNormsPool({});
+  const novelTree = payload.novelTree ?? (payload.files ? scanNovelTree(payload.files) : null);
+  return {
+    ok: true,
+    ...resolveNovelNorms(novelTree, payload.branchId ?? null, pool, payload.options ?? {}),
+  };
 }
 
 function novelCheckConsistencyCore(filesJson, chapterPath = '') {
@@ -6046,6 +6202,7 @@ const METHODS = Object.freeze({
   exportEventTreeMd,
   novelScanTree,
   novelBuildContextCore,
+  novelBuildPlayToNovelDraft,
   novelCheckConsistencyCore,
   novelBuildReviewPromptCore,
   novelBuildSyncPromptCore,
@@ -6055,6 +6212,16 @@ const METHODS = Object.freeze({
   novelStringifyMarkdownCore,
   novelParseMarkdownCore,
   novelStringifyYamlCore,
+  novelResolveNorms,
+  normsScanPool,
+  normsExportBuiltin,
+  normsStringifyConfig,
+  normsValidatePresetName,
+  normsParsePreset,
+  normsStringifyPreset,
+  playUpdatePreferences,
+  playResolveNorms,
+  playExtractTurnOptions,
   playStatus,
   searchTextLines,
   checkWorldbook,

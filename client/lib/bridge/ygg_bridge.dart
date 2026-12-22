@@ -251,6 +251,62 @@ abstract class YggEngineGateway {
     required String saveId,
   });
 
+  Future<String> storageUpdateSavePreferences({
+    required String appDataDir,
+    required String worldId,
+    required String patchJson,
+    bool? living,
+  });
+
+  Future<String> novelUpdateNormsBinding({
+    required String appDataDir,
+    required String worldId,
+    String? branchId,
+    String? textNorms,
+    String? stylePreset,
+  });
+
+  Future<String> normsLoadOverview({
+    required String appDataDir,
+    String? worldId,
+    String? localRoot,
+  });
+
+  Future<String> normsSavePreset({
+    required String appDataDir,
+    required String scope,
+    String? worldId,
+    String? localRoot,
+    required String category,
+    required String name,
+    required String metaJson,
+    required String body,
+  });
+
+  Future<String> normsDeletePreset({
+    required String appDataDir,
+    required String scope,
+    String? worldId,
+    String? localRoot,
+    required String category,
+    required String name,
+  });
+
+  Future<String> normsUpdateProjectConfig({
+    required String appDataDir,
+    String? worldId,
+    String? localRoot,
+    required String textNorms,
+    required String stylePreset,
+  });
+
+  Future<String> normsExportBuiltinMarkdown({
+    required String category,
+    required String nameOrId,
+  });
+
+  Future<String> playExtractTurnOptions({required String narration});
+
   Future<String> storagePrepareTurnContext({
     required String appDataDir,
     required String worldId,
@@ -1093,6 +1149,111 @@ class FrbYggEngineGateway implements YggEngineGateway, WebDavGateway {
     worldId: worldId,
     saveId: saveId,
   );
+
+  @override
+  Future<String> storageUpdateSavePreferences({
+    required String appDataDir,
+    required String worldId,
+    required String patchJson,
+    bool? living,
+  }) => frb_api.storageUpdateSavePreferences(
+    appDataDir: appDataDir,
+    worldId: worldId,
+    patchJson: patchJson,
+    living: living,
+  );
+
+  @override
+  Future<String> novelUpdateNormsBinding({
+    required String appDataDir,
+    required String worldId,
+    String? branchId,
+    String? textNorms,
+    String? stylePreset,
+  }) => frb_api.novelUpdateNormsBinding(
+    appDataDir: appDataDir,
+    worldId: worldId,
+    branchId: branchId,
+    textNorms: textNorms,
+    stylePreset: stylePreset,
+  );
+
+  @override
+  Future<String> normsLoadOverview({
+    required String appDataDir,
+    String? worldId,
+    String? localRoot,
+  }) => frb_api.normsLoadOverview(
+    appDataDir: appDataDir,
+    worldId: worldId,
+    localRoot: localRoot,
+  );
+
+  @override
+  Future<String> normsSavePreset({
+    required String appDataDir,
+    required String scope,
+    String? worldId,
+    String? localRoot,
+    required String category,
+    required String name,
+    required String metaJson,
+    required String body,
+  }) => frb_api.normsSavePreset(
+    appDataDir: appDataDir,
+    scope: scope,
+    worldId: worldId,
+    localRoot: localRoot,
+    category: category,
+    name: name,
+    metaJson: metaJson,
+    body: body,
+  );
+
+  @override
+  Future<String> normsDeletePreset({
+    required String appDataDir,
+    required String scope,
+    String? worldId,
+    String? localRoot,
+    required String category,
+    required String name,
+  }) => frb_api.normsDeletePreset(
+    appDataDir: appDataDir,
+    scope: scope,
+    worldId: worldId,
+    localRoot: localRoot,
+    category: category,
+    name: name,
+  );
+
+  @override
+  Future<String> normsUpdateProjectConfig({
+    required String appDataDir,
+    String? worldId,
+    String? localRoot,
+    required String textNorms,
+    required String stylePreset,
+  }) => frb_api.normsUpdateProjectConfig(
+    appDataDir: appDataDir,
+    worldId: worldId,
+    localRoot: localRoot,
+    textNorms: textNorms,
+    stylePreset: stylePreset,
+  );
+
+  @override
+  Future<String> normsExportBuiltinMarkdown({
+    required String category,
+    required String nameOrId,
+  }) => frb_api.normsExportBuiltinMarkdown(
+    category: category,
+    nameOrId: nameOrId,
+  );
+
+  @override
+  Future<String> playExtractTurnOptions({required String narration}) =>
+      frb_api.playExtractTurnOptions(narration: narration);
 
   @override
   Future<String> storagePrepareTurnContext({

@@ -1113,3 +1113,100 @@ Future<WorldMeta> storageConvertLocalToManaged({
   appDataDir: appDataDir,
   rootPath: rootPath,
 );
+
+Future<String> storageUpdateSavePreferences({
+  required String appDataDir,
+  required String worldId,
+  required String patchJson,
+  bool? living,
+}) => RustLib.instance.api.crateApiStorageUpdateSavePreferences(
+  appDataDir: appDataDir,
+  worldId: worldId,
+  patchJson: patchJson,
+  living: living,
+);
+
+Future<String> novelUpdateNormsBinding({
+  required String appDataDir,
+  required String worldId,
+  String? branchId,
+  String? textNorms,
+  String? stylePreset,
+}) => RustLib.instance.api.crateApiNovelUpdateNormsBinding(
+  appDataDir: appDataDir,
+  worldId: worldId,
+  branchId: branchId,
+  textNorms: textNorms,
+  stylePreset: stylePreset,
+);
+
+Future<String> normsLoadOverview({
+  required String appDataDir,
+  String? worldId,
+  String? localRoot,
+}) => RustLib.instance.api.crateApiNormsLoadOverview(
+  appDataDir: appDataDir,
+  worldId: worldId,
+  localRoot: localRoot,
+);
+
+Future<String> normsSavePreset({
+  required String appDataDir,
+  required String scope,
+  String? worldId,
+  String? localRoot,
+  required String category,
+  required String name,
+  required String metaJson,
+  required String body,
+}) => RustLib.instance.api.crateApiNormsSavePreset(
+  appDataDir: appDataDir,
+  scope: scope,
+  worldId: worldId,
+  localRoot: localRoot,
+  category: category,
+  name: name,
+  metaJson: metaJson,
+  body: body,
+);
+
+Future<String> normsDeletePreset({
+  required String appDataDir,
+  required String scope,
+  String? worldId,
+  String? localRoot,
+  required String category,
+  required String name,
+}) => RustLib.instance.api.crateApiNormsDeletePreset(
+  appDataDir: appDataDir,
+  scope: scope,
+  worldId: worldId,
+  localRoot: localRoot,
+  category: category,
+  name: name,
+);
+
+Future<String> normsUpdateProjectConfig({
+  required String appDataDir,
+  String? worldId,
+  String? localRoot,
+  required String textNorms,
+  required String stylePreset,
+}) => RustLib.instance.api.crateApiNormsUpdateProjectConfig(
+  appDataDir: appDataDir,
+  worldId: worldId,
+  localRoot: localRoot,
+  textNorms: textNorms,
+  stylePreset: stylePreset,
+);
+
+Future<String> normsExportBuiltinMarkdown({
+  required String category,
+  required String nameOrId,
+}) => RustLib.instance.api.crateApiNormsExportBuiltinMarkdown(
+  category: category,
+  nameOrId: nameOrId,
+);
+
+Future<String> playExtractTurnOptions({required String narration}) =>
+    RustLib.instance.api.crateApiPlayExtractTurnOptions(narration: narration);

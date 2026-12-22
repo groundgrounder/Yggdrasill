@@ -1,16 +1,16 @@
 {
   "repository": "https://github.com/groundgrounder/yggdrasill-skills",
-  "tag": "v0.3.0",
-  "commit": "7e266fd8823691c626811d0a8c746fff50daa5ad",
+  "tag": "v0.3.1",
+  "commit": "f0ef51c65595f7274ec30618701c51b480966c62",
   "schemaVersion": 1,
   "skillsCount": 16,
   "fileCount": 36,
   "bundleSha256Scope": "gzip",
-  "bundleSha256": "a956ac392800fac0471e4b3d2d967cb6c33bef884524aa76ce4394585871c877",
+  "bundleSha256": "84d4d095eac0fb49b400e14bc5994864d128cfefd3477c38f79d06c05f4bc12a",
   "files": [
     {
       "path": "catalog.json",
-      "sha256": "b4482599ef281502761407889726efd2cbb96789b92a9f0fd2227e2fd6ceafca"
+      "sha256": "a8cafdea93bfe17f636baefea65de19eac3b3f1b5b1dfb347893fd70144a2c63"
     },
     {
       "path": "skills/ygg-canonize/SKILL.md",
@@ -66,11 +66,11 @@
     },
     {
       "path": "skills/ygg-novel/SKILL.md",
-      "sha256": "04b2a98b4cbc266903678e53384edfe2cb7a5ca38cd3c8172a43ddf01b3ff9a0"
+      "sha256": "012e1efb3d3ce32fe1d26528982e4a57cb560aabdf6a661d7f7abe6085e881ee"
     },
     {
       "path": "skills/ygg-novel/references/novel-format.md",
-      "sha256": "1a5b4f353d697b92ca765fa63eb7c7c73e94ff1c6b26b9836d79ea6cade6ad3a"
+      "sha256": "40c03eeeb17cf3dcdb937cb67a78a058b28614b24eaba7aad9c56e7efd9205a9"
     },
     {
       "path": "skills/ygg-novel/references/sync-and-review-agent.md",
@@ -78,7 +78,7 @@
     },
     {
       "path": "skills/ygg-novel/references/writing-rules.md",
-      "sha256": "6afccca4e031a52c95f9a452cd14303262e99ed317655b38eb04592d1abd5723"
+      "sha256": "7455ec9947219811c42e295d13bb5d0cefd23741a3356819ad2772432be57c80"
     },
     {
       "path": "skills/ygg-pack/SKILL.md",
@@ -90,7 +90,7 @@
     },
     {
       "path": "skills/ygg-play/SKILL.md",
-      "sha256": "8ca23b875cd8b11206c820e65815b1593db94bfb0a820ce75d6e148afa5c8958"
+      "sha256": "c200191c5fadd9a740ecb27167e7822bfce87e55fc13e5d81eaebfdaf5d14abb"
     },
     {
       "path": "skills/ygg-play/references/bookkeeper-agent.md",
@@ -98,11 +98,11 @@
     },
     {
       "path": "skills/ygg-play/references/narrative-rules.md",
-      "sha256": "cbcac2968dc30c5b60b61e46e28ed8e4cd724328ab04c8ab694ea034b7fc286e"
+      "sha256": "49274b78ad71305d965a4f25b3c5c6d82e9c0ac207b1fa14944aa1443cc09f39"
     },
     {
       "path": "skills/ygg-play/references/sandbox-spec.md",
-      "sha256": "adde02d58d1a6c4d9ed6c63b77ee4cfb85edf851071cd19dca2f03d9938e48ab"
+      "sha256": "f559611780c1f4cad9a604c91fbcd5f671462b8c42b0b20cc4cec364adb0a8a7"
     },
     {
       "path": "skills/ygg-playtest/SKILL.md",

@@ -161,7 +161,7 @@ pub(crate) fn atomic_write_path_with_mode(
     Ok(())
 }
 
-/// 校验相对路径是否位于桌面 IDE 受管范围内（`世界书/**`、`卡面.yaml`、`外观/**`、`yggdrasill.yaml`、`AGENTS.md`、`小说/**`、`地图/**`）。
+/// 校验相对路径是否位于桌面 IDE 受管范围内（`世界书/**`、`卡面.yaml`、`外观/**`、`yggdrasill.yaml`、`AGENTS.md`、`小说/**`、`地图/**`、`规范/**`）。
 pub(crate) fn ensure_managed_rel_path(
     rel_path: &str,
     allow_author_notes: bool,
@@ -174,10 +174,11 @@ pub(crate) fn ensure_managed_rel_path(
         || norm.starts_with("外观/")
         || norm.starts_with("小说/")
         || norm.starts_with("地图/")
+        || norm.starts_with("规范/")
         || (allow_author_notes && norm.starts_with("作者资料/"));
     if !is_managed {
         return Err(format!(
-            "路径不在受管项目范围内（仅允许 世界书/、卡面.yaml、外观/、yggdrasill.yaml、AGENTS.md、小说/、地图/）：{norm}"
+            "路径不在受管项目范围内（仅允许 世界书/、卡面.yaml、外观/、yggdrasill.yaml、AGENTS.md、小说/、地图/、规范/）：{norm}"
         ));
     }
     Ok(norm)
@@ -357,6 +358,8 @@ fn section_for_rel(rel: &str) -> String {
         "小说".to_string()
     } else if rel.starts_with("地图/") {
         "地图".to_string()
+    } else if rel.starts_with("规范/") {
+        "规范".to_string()
     } else if rel == "yggdrasill.yaml" {
         "yggdrasill.yaml".to_string()
     } else if rel == "AGENTS.md" {
@@ -484,7 +487,7 @@ fn scan_managed_workspace(canonical_root: &Path) -> Result<ManagedSnapshot, Stri
     }
 
     // 2. 受管目录
-    for dir_name in ["世界书", "外观", "小说", "地图"] {
+    for dir_name in ["世界书", "外观", "小说", "地图", "规范"] {
         let p = canonical_root.join(dir_name);
         if let Ok(meta) = fs::symlink_metadata(&p) {
             if !meta.file_type().is_symlink() && meta.is_dir() {
@@ -1397,6 +1400,7 @@ pub fn workspace_import_card_into_dir(card_path: &str, target_dir: &str) -> Resu
             || raw_rel.starts_with("世界书/")
             || raw_rel.starts_with("外观/")
             || raw_rel.starts_with("小说/")
+            || raw_rel.starts_with("规范/")
         {
             raw_rel.clone()
         } else {

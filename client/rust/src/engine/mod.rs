@@ -560,3 +560,68 @@ pub fn ide_validate_safe_svg(svg_text: String) -> Result<String, String> {
 pub fn ide_calibrate_basemap_bounds(payload_json: String) -> Result<String, String> {
     invoke("ideCalibrateBasemapBounds", vec![payload_json])
 }
+
+pub fn norms_scan_pool(
+    norms_files_json: String,
+    global_norms_files_json: String,
+) -> Result<String, String> {
+    invoke(
+        "normsScanPool",
+        vec![norms_files_json, global_norms_files_json],
+    )
+}
+
+pub fn norms_export_builtin(category: String, name_or_id: String) -> Result<String, String> {
+    invoke("normsExportBuiltin", vec![category, name_or_id])
+}
+
+pub fn norms_stringify_config(config_json: String) -> Result<String, String> {
+    invoke("normsStringifyConfig", vec![config_json])
+}
+
+pub fn norms_validate_preset_name(name: String) -> Result<String, String> {
+    invoke("normsValidatePresetName", vec![name])
+}
+
+pub fn norms_parse_preset(
+    markdown_text: String,
+    category: String,
+    name: String,
+) -> Result<String, String> {
+    invoke("normsParsePreset", vec![markdown_text, category, name])
+}
+
+pub fn norms_stringify_preset(
+    category: String,
+    meta_json: String,
+    body: String,
+) -> Result<String, String> {
+    invoke("normsStringifyPreset", vec![category, meta_json, body])
+}
+
+pub fn play_update_preferences(payload_json: String) -> Result<String, String> {
+    invoke("playUpdatePreferences", vec![payload_json])
+}
+
+pub fn play_resolve_norms(payload_json: String) -> Result<String, String> {
+    invoke("playResolveNorms", vec![payload_json])
+}
+
+pub fn play_extract_turn_options(narration: String) -> Result<String, String> {
+    invoke("playExtractTurnOptions", vec![narration])
+}
+
+pub fn novel_resolve_norms(payload_json: String) -> Result<String, String> {
+    invoke("novelResolveNorms", vec![payload_json])
+}
+
+pub fn novel_build_play_to_novel_draft(
+    play_session_json: String,
+    chat_entries_json: String,
+    options_json: String,
+) -> Result<String, String> {
+    invoke(
+        "novelBuildPlayToNovelDraft",
+        vec![play_session_json, chat_entries_json, options_json],
+    )
+}

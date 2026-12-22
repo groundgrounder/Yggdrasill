@@ -61,6 +61,10 @@ pub struct NovelChapterMeta {
     pub updated_at: String,
 }
 
+fn default_follow_project() -> String {
+    "跟随作品默认".to_string()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct NovelManifest {
     pub book_title: String,
@@ -68,6 +72,12 @@ pub struct NovelManifest {
     pub author_note: String,
     #[serde(default)]
     pub default_style: String,
+    #[serde(default = "default_follow_project")]
+    pub text_norms: String,
+    #[serde(default = "default_follow_project")]
+    pub style_preset: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effective_norms: Option<Value>,
     #[serde(default)]
     pub chapters: Vec<NovelChapterMeta>,
     pub updated_at: String,
@@ -82,6 +92,12 @@ pub struct NovelWhatIfBranch {
     pub base_anchor_event_id: Option<String>,
     #[serde(default)]
     pub premise: String,
+    #[serde(default = "default_follow_project")]
+    pub text_norms: String,
+    #[serde(default = "default_follow_project")]
+    pub style_preset: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effective_norms: Option<Value>,
     #[serde(default)]
     pub history_choices: BTreeMap<String, String>,
     pub created_at: String,
@@ -1007,6 +1023,8 @@ fn workspace_from_tree(
         opt_str_val(book.get("简介").or_else(|| book.get("作者注"))).unwrap_or_default();
     let default_style =
         opt_str_val(book.get("默认文风")).unwrap_or_else(|| "克制流畅的长篇叙事".to_string());
+    let text_norms = opt_str_val(book.get("文本规范")).unwrap_or_else(default_follow_project);
+    let style_preset = opt_str_val(book.get("文风预设")).unwrap_or_else(default_follow_project);
 
     let mut chapters = Vec::new();
     let mut bodies = HashMap::new();
@@ -1033,6 +1051,10 @@ fn workspace_from_tree(
             let meta = br.get("meta").unwrap_or(&Value::Null);
             let premise =
                 opt_str_val(meta.get("前提").or_else(|| meta.get("简介"))).unwrap_or_default();
+            let br_text_norms =
+                opt_str_val(meta.get("文本规范")).unwrap_or_else(default_follow_project);
+            let br_style_preset =
+                opt_str_val(meta.get("文风预设")).unwrap_or_else(default_follow_project);
             let mut history_choices = BTreeMap::new();
             if let Some(obj) = meta.get("历史选择").and_then(Value::as_object) {
                 for (k, v) in obj {
@@ -1050,6 +1072,9 @@ fn workspace_from_tree(
                 base_anchor_time: opt_str_val(meta.get("基准时间")),
                 base_anchor_event_id: first_str_or_list(meta.get("锚点事件")),
                 premise,
+                text_norms: br_text_norms,
+                style_preset: br_style_preset,
+                effective_norms: None,
                 history_choices,
                 created_at: ts.clone(),
                 updated_at: ts,
@@ -1078,10 +1103,34 @@ fn workspace_from_tree(
         book_title,
         author_note,
         default_style,
+        text_norms,
+        style_preset,
+        effective_norms: None,
         chapters,
         updated_at,
     };
     (manifest, branches, bodies)
+}
+
+fn resolve_novel_effective_norms(
+    tree: &Value,
+    branch_id: Option<&str>,
+    norms_files: &BTreeMap<String, String>,
+    global_norms_files: &BTreeMap<String, String>,
+) -> Option<Value> {
+    let payload = json!({
+        "novelTree": tree,
+        "branchId": branch_id,
+        "normsFiles": norms_files,
+        "globalNormsFiles": global_norms_files,
+    });
+    let raw = engine::novel_resolve_norms(payload.to_string()).ok()?;
+    let val: Value = serde_json::from_str(&raw).ok()?;
+    if val.get("ok").and_then(Value::as_bool) == Some(true) {
+        Some(val)
+    } else {
+        None
+    }
 }
 
 fn build_workspace_payload(
@@ -1090,8 +1139,33 @@ fn build_workspace_payload(
     world_title: &str,
     active_chapter_id: Option<&str>,
 ) -> Result<String, String> {
+    build_workspace_payload_with_app(None, wdir, world_id, world_title, active_chapter_id)
+}
+
+fn build_workspace_payload_with_app(
+    app_data_dir: Option<&str>,
+    wdir: &Path,
+    world_id: &str,
+    world_title: &str,
+    active_chapter_id: Option<&str>,
+) -> Result<String, String> {
     let tree = scan_novel_tree_value(wdir)?;
-    let (manifest, branches, bodies) = workspace_from_tree(wdir, world_title, &tree);
+    let (mut manifest, mut branches, bodies) = workspace_from_tree(wdir, world_title, &tree);
+
+    let norms_files = crate::norms::read_world_norms_files(wdir).unwrap_or_default();
+    let global_norms_files = app_data_dir
+        .and_then(|dir| crate::norms::read_global_norms_files(dir).ok())
+        .unwrap_or_default();
+    manifest.effective_norms =
+        resolve_novel_effective_norms(&tree, None, &norms_files, &global_norms_files);
+    for branch in &mut branches {
+        branch.effective_norms = resolve_novel_effective_norms(
+            &tree,
+            Some(&branch.id),
+            &norms_files,
+            &global_norms_files,
+        );
+    }
 
     let resolved_active = active_chapter_id
         .and_then(|raw| normalize_chapter_rel_path(raw).ok())
@@ -1141,7 +1215,127 @@ pub fn load_workspace_json(app_data_dir: &str, world_id: &str) -> Result<String,
     let wdir = world_dir(app_data_dir, world_id)?;
     let meta = read_world_meta(&wdir)?;
     ensure_standard_novel_layout(&wdir, &meta.title)?;
-    build_workspace_payload(&wdir, world_id, &meta.title, None)
+    build_workspace_payload_with_app(Some(app_data_dir), &wdir, world_id, &meta.title, None)
+}
+
+fn normalize_novel_binding_value(raw: &str, is_text_norms: bool) -> Result<Option<String>, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(None);
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    if matches!(trimmed, "跟随作品默认") || matches!(lower.as_str(), "inherit" | "follow") {
+        return Ok(None);
+    }
+    if is_text_norms {
+        if matches!(trimmed, "关闭") || matches!(lower.as_str(), "off" | "none") {
+            return Ok(Some("关闭".to_string()));
+        }
+        if matches!(trimmed, "内置默认") || lower == "builtin" {
+            return Ok(Some("内置默认".to_string()));
+        }
+    } else if matches!(trimmed, "不限定") || matches!(lower.as_str(), "off" | "none") {
+        return Ok(Some("不限定".to_string()));
+    }
+    let check_raw = engine::norms_validate_preset_name(trimmed.to_string())?;
+    let parsed: Value =
+        serde_json::from_str(&check_raw).map_err(|e| format!("解析预设名校验结果失败：{e}"))?;
+    let valid_name = parsed
+        .get("name")
+        .and_then(Value::as_str)
+        .ok_or_else(|| "非法预设名".to_string())?;
+    Ok(Some(valid_name.to_string()))
+}
+
+pub fn update_norms_binding(
+    app_data_dir: &str,
+    world_id: &str,
+    branch_id: Option<String>,
+    text_norms: Option<String>,
+    style_preset: Option<String>,
+) -> Result<String, String> {
+    let wdir = world_dir(app_data_dir, world_id)?;
+    let meta = read_world_meta(&wdir)?;
+    ensure_standard_novel_layout(&wdir, &meta.title)?;
+
+    let tree = scan_novel_tree_value(&wdir)?;
+    let target_branch = branch_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && *s != "main");
+
+    if let Some(bid) = target_branch {
+        let safe_id = validate_branch_id(bid)?;
+        let bdir = branch_dir(&wdir, &safe_id)?;
+        if !bdir.is_dir() {
+            return Err(format!("故事线不存在：{bid}"));
+        }
+        let mut bmeta = tree
+            .get("branches")
+            .and_then(Value::as_array)
+            .and_then(|arr| arr.iter().find(|b| b["id"].as_str() == Some(&safe_id)))
+            .and_then(|b| b.get("meta"))
+            .and_then(Value::as_object)
+            .cloned()
+            .unwrap_or_default();
+
+        if let Some(raw_tn) = text_norms.as_deref() {
+            match normalize_novel_binding_value(raw_tn, true)? {
+                Some(v) => {
+                    bmeta.insert("文本规范".to_string(), Value::String(v));
+                }
+                None => {
+                    bmeta.remove("文本规范");
+                }
+            }
+        }
+        if let Some(raw_sp) = style_preset.as_deref() {
+            match normalize_novel_binding_value(raw_sp, false)? {
+                Some(v) => {
+                    bmeta.insert("文风预设".to_string(), Value::String(v));
+                }
+                None => {
+                    bmeta.remove("文风预设");
+                }
+            }
+        }
+        write_yaml_file(&bdir.join("支线.yaml"), &Value::Object(bmeta))?;
+    } else {
+        let mut book_obj = tree
+            .get("book")
+            .and_then(Value::as_object)
+            .cloned()
+            .unwrap_or_default();
+        if let Some(raw_tn) = text_norms.as_deref() {
+            match normalize_novel_binding_value(raw_tn, true)? {
+                Some(v) => {
+                    book_obj.insert("文本规范".to_string(), Value::String(v));
+                }
+                None => {
+                    book_obj.remove("文本规范");
+                }
+            }
+        }
+        if let Some(raw_sp) = style_preset.as_deref() {
+            match normalize_novel_binding_value(raw_sp, false)? {
+                Some(v) => {
+                    book_obj.insert("文风预设".to_string(), Value::String(v));
+                }
+                None => {
+                    book_obj.remove("文风预设");
+                }
+            }
+        }
+        book_obj
+            .entry("书名".to_string())
+            .or_insert_with(|| Value::String(meta.title.clone()));
+        book_obj
+            .entry("导出".to_string())
+            .or_insert_with(|| json!({"格式": ["md", "txt", "epub"], "语言": "zh-CN"}));
+        write_yaml_file(&book_meta_path(&wdir), &Value::Object(book_obj))?;
+    }
+
+    build_workspace_payload_with_app(Some(app_data_dir), &wdir, world_id, &meta.title, None)
 }
 
 pub fn update_book_meta(
@@ -1759,10 +1953,14 @@ pub fn prepare_pov_context(
 
     let chapter_path = normalize_chapter_rel_path(chapter_id)?;
     let combined = read_combined_project_files(&wdir)?;
+    let norms_files = crate::norms::read_world_norms_files(&wdir)?;
+    let global_norms_files = crate::norms::read_global_norms_files(app_data_dir)?;
     let files_json =
         serde_json::to_string(&combined).map_err(|e| format!("序列化项目文件失败：{e}"))?;
     let opts = json!({
         "instruction": instruction,
+        "normsFiles": norms_files,
+        "globalNormsFiles": global_norms_files,
     });
     let raw = engine::novel_build_context_core(files_json, chapter_path, opts.to_string())?;
     let mut val: Value =
@@ -1883,6 +2081,9 @@ pub fn prepare_play_adaptation(
     let save = read_save_data(&wdir, &target_save_id)?;
 
     let engine_files = engine_files_subset(&read_world_files_dir(&novel_worldbook_root(&wdir))?);
+    let norms_files = crate::norms::read_world_norms_files(&wdir)?;
+    let global_norms_files = crate::norms::read_global_norms_files(app_data_dir)?;
+    let novel_tree = scan_novel_tree_value(&wdir).ok();
     let files_json =
         serde_json::to_string(&engine_files).map_err(|e| format!("序列化世界书失败：{e}"))?;
     let session_json =
@@ -1893,6 +2094,9 @@ pub fn prepare_play_adaptation(
         "style": style,
         "povGroupId": pov_group_id,
         "targetSectionIndex": target_section_index,
+        "normsFiles": norms_files,
+        "globalNormsFiles": global_norms_files,
+        "novelTree": novel_tree,
     });
 
     engine::build_play_to_novel_prompt(files_json, session_json, options.to_string())

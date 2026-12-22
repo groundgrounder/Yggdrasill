@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import '../../app.dart';
 import '../../bridge/ygg_bridge.dart';
 import '../../l10n/app_localizations.dart';
+import '../../models/norms_models.dart';
 import '../../models/novel_models.dart';
 import '../../models/play_models.dart';
 import '../../theme/ygg_controls.dart';
@@ -15,6 +16,7 @@ import '../../theme/ygg_tokens.dart';
 import '../../theme/ygg_widgets.dart';
 import '../../utils/export_file_helper.dart';
 import '../../utils/filename_utils.dart';
+import '../norms/norms_preset_editor_dialog.dart';
 import '../settings/settings_page.dart';
 import 'novel_adapt_dialog.dart';
 import 'novel_anchor_sheet.dart';
@@ -958,9 +960,27 @@ class _NovelPageState extends State<NovelPage> {
   }
 
   Future<void> _openBranchDialog({NovelWhatIfBranchModel? existing}) async {
+    NormsOverviewModel? overview;
+    try {
+      final rawOv = await widget.gateway.normsLoadOverview(
+        appDataDir: widget.appDataDir,
+        worldId: widget.worldId,
+      );
+      overview = NormsOverviewModel.parse(rawOv);
+    } catch (_) {
+      // 测试替身未实现预设概览时忽略。
+    }
+    if (!mounted) return;
     final result = await showDialog<_BranchDialogResult>(
       context: context,
-      builder: (_) => _BranchEditorDialog(existing: existing, graph: _graph),
+      builder: (_) => _BranchEditorDialog(
+        existing: existing,
+        graph: _graph,
+        gateway: widget.gateway,
+        appDataDir: widget.appDataDir,
+        worldId: widget.worldId,
+        initialNormsOverview: overview,
+      ),
     );
     if (result == null || result.title.isEmpty) return;
 
@@ -974,7 +994,7 @@ class _NovelPageState extends State<NovelPage> {
     };
 
     try {
-      final raw = existing == null
+      var raw = existing == null
           ? await widget.gateway.novelCreateBranch(
               appDataDir: widget.appDataDir,
               worldId: widget.worldId,
@@ -995,8 +1015,34 @@ class _NovelPageState extends State<NovelPage> {
               premise: result.premise,
               historyChoicesJson: jsonEncode(choicesMap),
             );
+      var parsedWs = _parseWorkspaceAndExtras(raw);
+      final targetBranchId = existing?.id ?? parsedWs.createdBranchId;
+      if (targetBranchId != null && targetBranchId.isNotEmpty) {
+        final needsNormsUpdate = existing == null
+            ? (result.textNorms != kNormsFollowProject ||
+                  result.stylePreset != kNormsFollowProject)
+            : (result.textNorms != existing.textNorms ||
+                  result.stylePreset != existing.stylePreset);
+        if (needsNormsUpdate) {
+          try {
+            raw = await widget.gateway.novelUpdateNormsBinding(
+              appDataDir: widget.appDataDir,
+              worldId: widget.worldId,
+              branchId: targetBranchId,
+              textNorms: result.textNorms,
+              stylePreset: result.stylePreset,
+            );
+            parsedWs = _parseWorkspaceAndExtras(raw);
+          } catch (err) {
+            if (mounted) {
+              final l10n = AppLocalizations.of(context)!;
+              _showSnack(l10n.novelNormsSaveFailed(err.toString()));
+            }
+          }
+        }
+      }
       if (!mounted) return;
-      setState(() => _workspace = _parseWorkspaceAndExtras(raw));
+      setState(() => _workspace = parsedWs);
       _syncControllerState();
     } catch (err) {
       _showSnack(err.toString());
@@ -1062,25 +1108,60 @@ class _NovelPageState extends State<NovelPage> {
   Future<void> _openBookMetaDialog() async {
     final ws = _workspace;
     if (ws == null) return;
+    NormsOverviewModel? overview;
+    try {
+      final rawOv = await widget.gateway.normsLoadOverview(
+        appDataDir: widget.appDataDir,
+        worldId: widget.worldId,
+      );
+      overview = NormsOverviewModel.parse(rawOv);
+    } catch (_) {
+      // 测试替身未实现预设概览时忽略。
+    }
+    if (!mounted) return;
     final res = await showDialog<_BookMetaResult>(
       context: context,
       builder: (_) => _BookMetaDialog(
         bookTitle: ws.bookTitle,
         authorNote: ws.authorNote,
         defaultStyle: ws.defaultStyle,
+        textNorms: ws.textNorms,
+        stylePreset: ws.stylePreset,
+        effectiveNorms: ws.effectiveNorms,
+        gateway: widget.gateway,
+        appDataDir: widget.appDataDir,
+        worldId: widget.worldId,
+        initialNormsOverview: overview,
       ),
     );
     if (res == null) return;
     try {
-      final raw = await widget.gateway.novelUpdateBookMeta(
+      var raw = await widget.gateway.novelUpdateBookMeta(
         appDataDir: widget.appDataDir,
         worldId: widget.worldId,
         bookTitle: res.bookTitle,
         authorNote: res.authorNote,
         defaultStyle: res.defaultStyle,
       );
+      var parsedWs = _parseWorkspaceAndExtras(raw);
+      if (res.textNorms != ws.textNorms || res.stylePreset != ws.stylePreset) {
+        try {
+          raw = await widget.gateway.novelUpdateNormsBinding(
+            appDataDir: widget.appDataDir,
+            worldId: widget.worldId,
+            textNorms: res.textNorms,
+            stylePreset: res.stylePreset,
+          );
+          parsedWs = _parseWorkspaceAndExtras(raw);
+        } catch (err) {
+          if (mounted) {
+            final l10n = AppLocalizations.of(context)!;
+            _showSnack(l10n.novelNormsSaveFailed(err.toString()));
+          }
+        }
+      }
       if (!mounted) return;
-      setState(() => _workspace = _parseWorkspaceAndExtras(raw));
+      setState(() => _workspace = parsedWs);
       _emitHeaderState();
     } catch (err) {
       _showSnack(err.toString());
@@ -2852,6 +2933,8 @@ class _BranchDialogResult {
     required this.baseTime,
     required this.worldlineId,
     required this.excludedEvents,
+    required this.textNorms,
+    required this.stylePreset,
   });
 
   final String title;
@@ -2859,13 +2942,26 @@ class _BranchDialogResult {
   final String baseTime;
   final String? worldlineId;
   final Set<String> excludedEvents;
+  final String textNorms;
+  final String stylePreset;
 }
 
 class _BranchEditorDialog extends StatefulWidget {
-  const _BranchEditorDialog({this.existing, this.graph});
+  const _BranchEditorDialog({
+    this.existing,
+    this.graph,
+    required this.gateway,
+    required this.appDataDir,
+    required this.worldId,
+    this.initialNormsOverview,
+  });
 
   final NovelWhatIfBranchModel? existing;
   final WorldGraphModel? graph;
+  final YggEngineGateway gateway;
+  final String appDataDir;
+  final String worldId;
+  final NormsOverviewModel? initialNormsOverview;
 
   @override
   State<_BranchEditorDialog> createState() => _BranchEditorDialogState();
@@ -2877,6 +2973,9 @@ class _BranchEditorDialogState extends State<_BranchEditorDialog> {
   late final TextEditingController _timeCtrl;
   String? _worldlineId;
   late final Set<String> _excludedEvents;
+  late String _textNorms;
+  late String _stylePreset;
+  NormsOverviewModel? _normsOverview;
 
   @override
   void initState() {
@@ -2893,6 +2992,9 @@ class _BranchEditorDialogState extends State<_BranchEditorDialog> {
               .entries)
         if (e.value == NovelWhatIfBranchModel.excludedEventValue) e.key,
     };
+    _textNorms = widget.existing?.textNorms ?? kNormsFollowProject;
+    _stylePreset = widget.existing?.stylePreset ?? kNormsFollowProject;
+    _normsOverview = widget.initialNormsOverview;
   }
 
   @override
@@ -3007,6 +3109,30 @@ class _BranchEditorDialogState extends State<_BranchEditorDialog> {
                   ],
                 ),
               ],
+              const SizedBox(height: YggSpacing.md),
+              _NovelNormsSelectors(
+                keyPrefix: 'branch',
+                textNorms: _textNorms,
+                stylePreset: _stylePreset,
+                overview: _normsOverview,
+                onTextNormsChanged: (String v) => setState(() => _textNorms = v),
+                onStylePresetChanged: (String v) =>
+                    setState(() => _stylePreset = v),
+                onManagePresets: () async {
+                  await showDialog<NormsOverviewModel?>(
+                    context: context,
+                    builder: (_) => NormsPresetEditorDialog(
+                      gateway: widget.gateway,
+                      appDataDir: widget.appDataDir,
+                      worldId: widget.worldId,
+                      initialOverview: _normsOverview,
+                      onOverviewChanged: (NormsOverviewModel next) {
+                        if (mounted) setState(() => _normsOverview = next);
+                      },
+                    ),
+                  );
+                },
+              ),
             ],
           ),
         ),
@@ -3025,9 +3151,176 @@ class _BranchEditorDialogState extends State<_BranchEditorDialog> {
               baseTime: _timeCtrl.text.trim(),
               worldlineId: _worldlineId,
               excludedEvents: Set<String>.from(_excludedEvents),
+              textNorms: _textNorms,
+              stylePreset: _stylePreset,
             ),
           ),
           child: Text(l10n.commonSave),
+        ),
+      ],
+    );
+  }
+}
+
+class _NovelNormsSelectors extends StatelessWidget {
+  const _NovelNormsSelectors({
+    required this.keyPrefix,
+    required this.textNorms,
+    required this.stylePreset,
+    required this.overview,
+    required this.onTextNormsChanged,
+    required this.onStylePresetChanged,
+    required this.onManagePresets,
+  });
+
+  final String keyPrefix;
+  final String textNorms;
+  final String stylePreset;
+  final NormsOverviewModel? overview;
+  final ValueChanged<String> onTextNormsChanged;
+  final ValueChanged<String> onStylePresetChanged;
+  final VoidCallback onManagePresets;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final tokens = context.yggTokens;
+
+    final textOptions = <String>[
+      kNormsFollowProject,
+      kNormsOff,
+      kNormsBuiltin,
+      for (final p in overview?.textNormsPresets ?? const <NormPresetModel>[])
+        if (!p.isBuiltin) p.name,
+    ];
+    final textMissing =
+        overview != null &&
+        !textOptions.contains(textNorms) &&
+        !const <String>{
+          kNormsFollowProject,
+          kNormsOff,
+          kNormsBuiltin,
+        }.contains(textNorms);
+    if (!textOptions.contains(textNorms)) textOptions.add(textNorms);
+
+    final styleOptions = <String>[
+      kNormsFollowProject,
+      kNormsStyleUnset,
+      for (final p in overview?.stylePresets ?? const <NormPresetModel>[])
+        p.name,
+    ];
+    final styleMissing =
+        overview != null &&
+        !styleOptions.contains(stylePreset) &&
+        !const <String>{kNormsFollowProject, kNormsStyleUnset}.contains(
+          stylePreset,
+        );
+    if (!styleOptions.contains(stylePreset)) styleOptions.add(stylePreset);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Row(
+          children: <Widget>[
+            Expanded(
+              child: Text(
+                l10n.normsManageTitle,
+                style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                  color: tokens.inkSecondary,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+            TextButton.icon(
+              key: Key('$keyPrefix-manage-presets-btn'),
+              onPressed: onManagePresets,
+              icon: const Icon(YggIcons.norms, size: 14),
+              label: Text(l10n.normsManageAction),
+            ),
+          ],
+        ),
+        DropdownButtonFormField<String>(
+          key: Key('$keyPrefix-text-norms-dropdown'),
+          initialValue: textNorms,
+          isExpanded: true,
+          decoration: InputDecoration(
+            labelText: l10n.novelNormsTextLabel,
+            border: const OutlineInputBorder(),
+            isDense: true,
+          ),
+          items: <DropdownMenuItem<String>>[
+            for (final val in textOptions)
+              DropdownMenuItem<String>(
+                value: val,
+                child: Row(
+                  children: <Widget>[
+                    Expanded(
+                      child: Text(
+                        val == kNormsFollowProject
+                            ? l10n.normsBindingFollow
+                            : (val == kNormsOff
+                                  ? l10n.normsBindingOff
+                                  : (val == kNormsBuiltin
+                                        ? l10n.normsBindingBuiltin
+                                        : val)),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    if (val == textNorms && textMissing)
+                      YggPill(
+                        label: l10n.normsMissingPresetBadge,
+                        foreground: tokens.semanticWarning,
+                        background: tokens.semanticWarningSoft,
+                        compact: true,
+                      ),
+                  ],
+                ),
+              ),
+          ],
+          onChanged: (String? next) {
+            if (next != null) onTextNormsChanged(next);
+          },
+        ),
+        const SizedBox(height: YggSpacing.sm + 4),
+        DropdownButtonFormField<String>(
+          key: Key('$keyPrefix-style-preset-dropdown'),
+          initialValue: stylePreset,
+          isExpanded: true,
+          decoration: InputDecoration(
+            labelText: l10n.novelNormsStyleLabel,
+            border: const OutlineInputBorder(),
+            isDense: true,
+          ),
+          items: <DropdownMenuItem<String>>[
+            for (final val in styleOptions)
+              DropdownMenuItem<String>(
+                value: val,
+                child: Row(
+                  children: <Widget>[
+                    Expanded(
+                      child: Text(
+                        val == kNormsFollowProject
+                            ? l10n.normsBindingFollow
+                            : (val == kNormsStyleUnset
+                                  ? l10n.normsBindingUnset
+                                  : val),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    if (val == stylePreset && styleMissing)
+                      YggPill(
+                        label: l10n.normsMissingPresetBadge,
+                        foreground: tokens.semanticWarning,
+                        background: tokens.semanticWarningSoft,
+                        compact: true,
+                      ),
+                  ],
+                ),
+              ),
+          ],
+          onChanged: (String? next) {
+            if (next != null) onStylePresetChanged(next);
+          },
         ),
       ],
     );
@@ -3039,11 +3332,15 @@ class _BookMetaResult {
     required this.bookTitle,
     required this.authorNote,
     required this.defaultStyle,
+    required this.textNorms,
+    required this.stylePreset,
   });
 
   final String bookTitle;
   final String authorNote;
   final String defaultStyle;
+  final String textNorms;
+  final String stylePreset;
 }
 
 class _BookMetaDialog extends StatefulWidget {
@@ -3051,11 +3348,25 @@ class _BookMetaDialog extends StatefulWidget {
     required this.bookTitle,
     required this.authorNote,
     required this.defaultStyle,
+    required this.textNorms,
+    required this.stylePreset,
+    this.effectiveNorms,
+    required this.gateway,
+    required this.appDataDir,
+    required this.worldId,
+    this.initialNormsOverview,
   });
 
   final String bookTitle;
   final String authorNote;
   final String defaultStyle;
+  final String textNorms;
+  final String stylePreset;
+  final Map<String, dynamic>? effectiveNorms;
+  final YggEngineGateway gateway;
+  final String appDataDir;
+  final String worldId;
+  final NormsOverviewModel? initialNormsOverview;
 
   @override
   State<_BookMetaDialog> createState() => _BookMetaDialogState();
@@ -3065,6 +3376,9 @@ class _BookMetaDialogState extends State<_BookMetaDialog> {
   late final TextEditingController _titleCtrl;
   late final TextEditingController _noteCtrl;
   late final TextEditingController _styleCtrl;
+  late String _textNorms;
+  late String _stylePreset;
+  NormsOverviewModel? _normsOverview;
 
   @override
   void initState() {
@@ -3072,6 +3386,9 @@ class _BookMetaDialogState extends State<_BookMetaDialog> {
     _titleCtrl = TextEditingController(text: widget.bookTitle);
     _noteCtrl = TextEditingController(text: widget.authorNote);
     _styleCtrl = TextEditingController(text: widget.defaultStyle);
+    _textNorms = widget.textNorms;
+    _stylePreset = widget.stylePreset;
+    _normsOverview = widget.initialNormsOverview;
   }
 
   @override
@@ -3085,40 +3402,81 @@ class _BookMetaDialogState extends State<_BookMetaDialog> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
+    final tokens = context.yggTokens;
+    final effText =
+        (widget.effectiveNorms?['textNorms']?['active'] ?? _textNorms)
+            .toString();
+    final effStyle =
+        (widget.effectiveNorms?['style']?['active'] ?? _stylePreset).toString();
     return AlertDialog(
+      key: const Key('novel-book-meta-dialog'),
       title: Text(l10n.novelDialogBookMetaTitle),
       content: SizedBox(
-        width: 420,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            TextField(
-              controller: _titleCtrl,
-              decoration: InputDecoration(
-                labelText: l10n.novelDialogBookTitleLabel,
-                border: const OutlineInputBorder(),
-                isDense: true,
+        width: 440,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              TextField(
+                controller: _titleCtrl,
+                decoration: InputDecoration(
+                  labelText: l10n.novelDialogBookTitleLabel,
+                  border: const OutlineInputBorder(),
+                  isDense: true,
+                ),
               ),
-            ),
-            const SizedBox(height: YggSpacing.sm + 4),
-            TextField(
-              controller: _styleCtrl,
-              decoration: InputDecoration(
-                labelText: l10n.novelDialogDefaultStyleLabel,
-                border: const OutlineInputBorder(),
-                isDense: true,
+              const SizedBox(height: YggSpacing.sm + 4),
+              _NovelNormsSelectors(
+                keyPrefix: 'book-meta',
+                textNorms: _textNorms,
+                stylePreset: _stylePreset,
+                overview: _normsOverview,
+                onTextNormsChanged: (String v) => setState(() => _textNorms = v),
+                onStylePresetChanged: (String v) =>
+                    setState(() => _stylePreset = v),
+                onManagePresets: () async {
+                  await showDialog<NormsOverviewModel?>(
+                    context: context,
+                    builder: (_) => NormsPresetEditorDialog(
+                      gateway: widget.gateway,
+                      appDataDir: widget.appDataDir,
+                      worldId: widget.worldId,
+                      initialOverview: _normsOverview,
+                      onOverviewChanged: (NormsOverviewModel next) {
+                        if (mounted) setState(() => _normsOverview = next);
+                      },
+                    ),
+                  );
+                },
               ),
-            ),
-            const SizedBox(height: YggSpacing.sm + 4),
-            TextField(
-              controller: _noteCtrl,
-              maxLines: 3,
-              decoration: InputDecoration(
-                labelText: l10n.novelDialogAuthorNoteLabel,
-                border: const OutlineInputBorder(),
+              const SizedBox(height: 6),
+              Text(
+                l10n.novelNormsEffectiveSummary(effText, effStyle),
+                style: Theme.of(
+                  context,
+                ).textTheme.labelSmall?.copyWith(color: tokens.inkTertiary),
               ),
-            ),
-          ],
+              const SizedBox(height: YggSpacing.sm + 4),
+              TextField(
+                controller: _styleCtrl,
+                decoration: InputDecoration(
+                  labelText: l10n.novelDialogDefaultStyleLabel,
+                  border: const OutlineInputBorder(),
+                  isDense: true,
+                ),
+              ),
+              const SizedBox(height: YggSpacing.sm + 4),
+              TextField(
+                controller: _noteCtrl,
+                maxLines: 3,
+                decoration: InputDecoration(
+                  labelText: l10n.novelDialogAuthorNoteLabel,
+                  border: const OutlineInputBorder(),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
       actions: <Widget>[
@@ -3127,11 +3485,14 @@ class _BookMetaDialogState extends State<_BookMetaDialog> {
           child: Text(l10n.commonCancel),
         ),
         FilledButton(
+          key: const Key('book-meta-save-button'),
           onPressed: () => Navigator.of(context).pop(
             _BookMetaResult(
               bookTitle: _titleCtrl.text.trim(),
               authorNote: _noteCtrl.text.trim(),
               defaultStyle: _styleCtrl.text.trim(),
+              textNorms: _textNorms,
+              stylePreset: _stylePreset,
             ),
           ),
           child: Text(l10n.commonSave),

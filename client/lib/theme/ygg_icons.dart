@@ -144,4 +144,9 @@ abstract final class YggIcons {
   static const IconData fileMinus = LucideIcons.fileMinus;
   static const IconData instructions = LucideIcons.scrollText;
   static const IconData resetDefault = LucideIcons.rotateCcw;
+
+  // 创作规范与扮演偏好（1 图标 = 1 语义，不与状态抽屉 sliders 撞车）
+  static const IconData playPrefs = LucideIcons.fileSliders;
+  static const IconData norms = LucideIcons.bookType;
+  static const IconData stylePreset = LucideIcons.feather;
 }

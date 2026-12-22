@@ -6,6 +6,7 @@ pub mod agent;
 use crate::engine;
 use crate::frb_generated::StreamSink;
 use crate::llm;
+use crate::norms;
 use crate::novel;
 use crate::package;
 use crate::storage;
@@ -1007,4 +1008,107 @@ pub fn storage_convert_local_to_managed(
 ) -> Result<WorldMeta, String> {
     storage::convert_local_to_managed_world(&app_data_dir, &root_path)
         .map_err(|err| crate::sync::user_error(&err).to_string())
+}
+
+// ---------- 创作规范多预设与扮演/写作偏好 API ----------
+
+pub fn storage_update_save_preferences(
+    app_data_dir: String,
+    world_id: String,
+    patch_json: String,
+    living: Option<bool>,
+) -> Result<String, String> {
+    storage::update_save_preferences(&app_data_dir, &world_id, patch_json, living)
+}
+
+pub fn novel_update_norms_binding(
+    app_data_dir: String,
+    world_id: String,
+    branch_id: Option<String>,
+    text_norms: Option<String>,
+    style_preset: Option<String>,
+) -> Result<String, String> {
+    novel::update_norms_binding(
+        &app_data_dir,
+        &world_id,
+        branch_id,
+        text_norms,
+        style_preset,
+    )
+}
+
+pub fn norms_load_overview(
+    app_data_dir: String,
+    world_id: Option<String>,
+    local_root: Option<String>,
+) -> Result<String, String> {
+    norms::load_overview_json(&app_data_dir, world_id.as_deref(), local_root.as_deref())
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn norms_save_preset(
+    app_data_dir: String,
+    scope: String,
+    world_id: Option<String>,
+    local_root: Option<String>,
+    category: String,
+    name: String,
+    meta_json: String,
+    body: String,
+) -> Result<String, String> {
+    norms::save_preset(
+        &app_data_dir,
+        &scope,
+        world_id.as_deref(),
+        local_root.as_deref(),
+        &category,
+        &name,
+        &meta_json,
+        &body,
+    )
+}
+
+pub fn norms_delete_preset(
+    app_data_dir: String,
+    scope: String,
+    world_id: Option<String>,
+    local_root: Option<String>,
+    category: String,
+    name: String,
+) -> Result<String, String> {
+    norms::delete_preset(
+        &app_data_dir,
+        &scope,
+        world_id.as_deref(),
+        local_root.as_deref(),
+        &category,
+        &name,
+    )
+}
+
+pub fn norms_update_project_config(
+    app_data_dir: String,
+    world_id: Option<String>,
+    local_root: Option<String>,
+    text_norms: String,
+    style_preset: String,
+) -> Result<String, String> {
+    norms::update_project_config(
+        &app_data_dir,
+        world_id.as_deref(),
+        local_root.as_deref(),
+        &text_norms,
+        &style_preset,
+    )
+}
+
+pub fn norms_export_builtin_markdown(
+    category: String,
+    name_or_id: String,
+) -> Result<String, String> {
+    norms::export_builtin_markdown(&category, &name_or_id)
+}
+
+pub fn play_extract_turn_options(narration: String) -> Result<String, String> {
+    norms::extract_turn_options(&narration)
 }

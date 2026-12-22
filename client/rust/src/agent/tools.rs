@@ -12,6 +12,7 @@ use zip::{write::SimpleFileOptions, CompressionMethod, ZipWriter};
 use super::extensions::{effective_skills_catalog, load_effective_skill_doc};
 use super::snapshot::{Project, TurnSnapshot};
 use crate::engine;
+use crate::norms;
 use crate::package::generate_default_cover_png;
 use crate::storage::{engine_files_subset, now_iso_utc, validate_rel_path};
 use crate::workspace::{
@@ -21,7 +22,7 @@ use crate::workspace::{
 pub(super) const MAX_TOOL_OUTPUT: usize = 48 * 1024;
 const MAX_PROJECT_TEXT: usize = 24 * 1024 * 1024;
 const MAX_SEARCH_MATCHES: usize = 200;
-const DIRECTORIES: &[&str] = &["世界书", "外观", "小说", "地图", "作者资料"];
+const DIRECTORIES: &[&str] = &["世界书", "外观", "小说", "地图", "规范", "作者资料"];
 const TOP_LEVEL_FILES: &[&str] = &["卡面.yaml", "yggdrasill.yaml", "AGENTS.md"];
 
 type TextFiles = BTreeMap<String, String>;
@@ -216,6 +217,48 @@ const TOOLS: &[Tool] = &[
         [],
         ["format", "scope", "options", "output_path"]
     ),
+    tool!(
+        "ygg_norms_list",
+        "列出内置预设、当前作品 规范/ 预设、作品默认配置与全局只读可见预设。",
+        [],
+        []
+    ),
+    tool!(
+        "ygg_norms_show",
+        "查看指定分类与名称的预设完整 Markdown 内容（支持内置、作品级与全局只读查看）。",
+        ["category", "name"],
+        []
+    ),
+    tool!(
+        "ygg_norms_save",
+        "仅在当前作品 规范/{分类}/{名称}.md 保存或新建预设（纳入回合快照可撤销，禁止写全局目录）。",
+        ["category", "name", "body"],
+        ["meta"]
+    ),
+    tool!(
+        "ygg_norms_delete",
+        "仅删除当前作品 规范/{分类}/{名称}.md 并在引用时重置 规范/配置.yaml（纳入回合快照可撤销，禁止删全局预设）。",
+        ["category", "name"],
+        []
+    ),
+    tool!(
+        "ygg_norms_use",
+        "更新当前作品 规范/配置.yaml 的共用默认绑定（纳入回合快照可撤销）。",
+        [],
+        ["text_norms", "style_preset"]
+    ),
+    tool!(
+        "ygg_play_config",
+        "配置当前扮演会话的偏好补丁与动态新增设定开关（living）。",
+        ["patch"],
+        ["living", "payload"]
+    ),
+    tool!(
+        "ygg_novel_config",
+        "更新当前作品 小说/书目.yaml 或指定故事线 支线.yaml 的文本规范、文风预设与默认文风（纳入回合快照可撤销）。",
+        [],
+        ["branch_id", "text_norms", "style_preset", "default_style"]
+    ),
     tool!("ygg_pack_preview", "生成成品卡打包预览。", [], []),
     tool!(
         "ygg_pack",
@@ -265,10 +308,21 @@ fn parameter_schema(name: &str) -> Value {
         "to_id" => json!({"type":"string","description":"测距终点的地点 ID"}),
         "rate" => json!({"type":"string","description":"用于换算耗时的行程速率名称，如步行"}),
         "focus_id" => json!({"type":"string","description":"作为空间切片焦点的地点 ID"}),
-        "regex" | "dry_run" => json!({"type":"boolean"}),
-        "options" | "payload" | "proposal" | "fast_check" | "json_schema" => {
+        "regex" | "dry_run" | "living" => json!({"type":"boolean"}),
+        "options" | "payload" | "proposal" | "fast_check" | "json_schema" | "meta" | "patch" => {
             json!({"type":"object"})
         }
+        "category" => json!({"type":"string","enum":["文本规范","文风","旁白"]}),
+        "name" => json!({"type":"string","description":"预设名称"}),
+        "body" => json!({"type":"string","description":"预设正文 Markdown"}),
+        "text_norms" => {
+            json!({"type":"string","description":"文本规范绑定值：关闭 / 内置默认 / 跟随作品默认 / 预设名"})
+        }
+        "style_preset" => {
+            json!({"type":"string","description":"文风预设绑定值：不限定 / 跟随作品默认 / 预设名"})
+        }
+        "branch_id" => json!({"type":"string","description":"故事线 ID，省略或 main 表示书目默认"}),
+        "default_style" => json!({"type":"string","description":"书目默认文风补充说明"}),
         "response_mode" => json!({"type":"string","enum":["text","prompt_json","json_schema"]}),
         "format" => json!({"type":"string","enum":["md","txt","epub","markdown","text"]}),
         _ => json!({"type":"string"}),
@@ -517,7 +571,12 @@ impl TurnTools {
             | "ygg_play_bookkeeper_prompt"
             | "ygg_play_commit"
             | "ygg_play_rollback"
-            | "ygg_play_export" => self.run_play(project, name, args, cancel),
+            | "ygg_play_export"
+            | "ygg_play_config" => self.run_play(project, name, args, cancel),
+            "ygg_norms_list" | "ygg_norms_show" | "ygg_norms_save" | "ygg_norms_delete"
+            | "ygg_norms_use" | "ygg_novel_config" => {
+                self.run_norms_or_novel_config(project, name, args, cancel)
+            }
             _ => self.run_engine(project, name, args, cancel),
         }
     }
@@ -926,6 +985,61 @@ impl TurnTools {
         }
         payload["files"] = json!(base);
         payload["nowIso"] = json!(now_iso_utc());
+        if name == "ygg_play_config" {
+            let Some(session_val) = payload.get("session").cloned().filter(Value::is_object) else {
+                return Err("当前尚无进行中的扮演会话，请先调用 ygg_play_init_card / ygg_play_init_sandbox 或通过 payload.session 传入".into());
+            };
+            let patch = args.get("patch").cloned().unwrap_or_else(|| json!({}));
+            let update_raw = engine::play_update_preferences(
+                json!({
+                    "session": session_val,
+                    "patch": patch,
+                    "nowIso": now_iso_utc(),
+                })
+                .to_string(),
+            )?;
+            let parsed = parse_engine(&update_raw)?;
+            if parsed["ok"] != true {
+                return Ok(parsed);
+            }
+            let mut next_session = parsed["session"].clone();
+            if let Some(living) = args.get("living").and_then(Value::as_bool) {
+                if let Some(obj) = next_session.as_object_mut() {
+                    obj.insert("living".into(), Value::Bool(living));
+                }
+            }
+            let project_norms = norms::read_project_norms_files(&project.root).unwrap_or_default();
+            let global_norms =
+                norms::read_global_norms_files(&self.app_data_dir).unwrap_or_default();
+            let resolved_raw = engine::play_resolve_norms(
+                json!({
+                    "preferences": next_session.get("preferences").cloned().unwrap_or_else(|| json!({})),
+                    "normsFiles": project_norms,
+                    "globalNormsFiles": global_norms,
+                })
+                .to_string(),
+            )?;
+            let resolved = parse_engine(&resolved_raw)?;
+            let play = self.play.as_object_mut().expect("play state is an object");
+            play.insert("session".into(), next_session.clone());
+            if let Some(living) = next_session.get("living").cloned() {
+                play.insert("living".into(), living);
+            }
+            return Ok(json!({
+                "ok": true,
+                "session": next_session,
+                "preferences": parsed["preferences"],
+                "living": next_session.get("living").cloned().unwrap_or(Value::Bool(true)),
+                "resolvedNorms": resolved,
+            }));
+        }
+        if matches!(name, "ygg_play_context" | "ygg_play_bookkeeper_prompt") {
+            let project_norms = norms::read_project_norms_files(&project.root).unwrap_or_default();
+            let global_norms =
+                norms::read_global_norms_files(&self.app_data_dir).unwrap_or_default();
+            payload["normsFiles"] = json!(project_norms);
+            payload["globalNormsFiles"] = json!(global_norms);
+        }
         let raw_payload = payload.to_string();
         let options = args["options"].as_object().cloned().unwrap_or_default();
         let raw = match name {
@@ -1026,6 +1140,296 @@ impl TurnTools {
             }
         }
         Ok(value)
+    }
+
+    fn run_norms_or_novel_config(
+        &mut self,
+        project: &Project,
+        name: &str,
+        args: &Value,
+        cancel: &CancellationToken,
+    ) -> Result<Value, String> {
+        let project_norms = norms::read_project_norms_files(&project.root)?;
+        let global_norms = norms::read_global_norms_files(&self.app_data_dir)?;
+        let scan_pool = || -> Result<Value, String> {
+            let raw = engine::norms_scan_pool(
+                serde_json::to_string(&project_norms).map_err(|e| e.to_string())?,
+                serde_json::to_string(&global_norms).map_err(|e| e.to_string())?,
+            )?;
+            parse_engine(&raw)
+        };
+        let validate_name = |raw_name: &str| -> Result<String, String> {
+            let raw = engine::norms_validate_preset_name(raw_name.to_string())?;
+            let parsed = parse_engine(&raw)?;
+            parsed["name"]
+                .as_str()
+                .map(ToString::to_string)
+                .ok_or_else(|| "非法预设名".to_string())
+        };
+        match name {
+            "ygg_norms_list" => {
+                let mut pool = scan_pool()?;
+                if let Some(obj) = pool.as_object_mut() {
+                    obj.insert("projectWriteScope".into(), json!("project-only"));
+                }
+                Ok(pool)
+            }
+            "ygg_norms_show" => {
+                let cat = norms::normalize_category(string_arg(args, "category")?)?;
+                let preset_name = string_arg(args, "name")?.trim();
+                let pool = scan_pool()?;
+                let Some(found) = pool
+                    .pointer(&format!("/presets/{cat}"))
+                    .and_then(Value::as_array)
+                    .and_then(|arr| {
+                        arr.iter().find(|item| {
+                            item["name"].as_str() == Some(preset_name)
+                                || item["id"].as_str() == Some(preset_name)
+                        })
+                    })
+                    .cloned()
+                else {
+                    return Err(format!("找不到{cat}预设：{preset_name}"));
+                };
+                let markdown = if found["source"].as_str() == Some("builtin") {
+                    let raw = engine::norms_export_builtin(cat.into(), preset_name.into())?;
+                    parse_engine(&raw)?["markdown"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .to_string()
+                } else {
+                    let meta_json =
+                        serde_json::to_string(&found["meta"]).unwrap_or_else(|_| "{}".into());
+                    let body = found["body"].as_str().unwrap_or_default().to_string();
+                    let raw = engine::norms_stringify_preset(cat.into(), meta_json, body)?;
+                    parse_engine(&raw)?["markdown"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .to_string()
+                };
+                Ok(json!({
+                    "ok": true,
+                    "category": cat,
+                    "name": found["name"],
+                    "source": found["source"],
+                    "readonly": found["readonly"],
+                    "meta": found["meta"],
+                    "body": found["body"],
+                    "markdown": markdown,
+                }))
+            }
+            "ygg_norms_save" => {
+                let cat = norms::normalize_category(string_arg(args, "category")?)?;
+                let safe_name = validate_name(string_arg(args, "name")?)?;
+                let body = string_arg(args, "body")?;
+                let meta_json = args
+                    .get("meta")
+                    .map(Value::to_string)
+                    .unwrap_or_else(|| "{}".into());
+                let raw = engine::norms_stringify_preset(cat.into(), meta_json, body.into())?;
+                let markdown = parse_engine(&raw)?["markdown"]
+                    .as_str()
+                    .ok_or("预设序列化失败")?
+                    .to_string();
+                let rel = format!("规范/{cat}/{safe_name}.md");
+                let _ = project.resolve(&rel)?;
+                self.apply(
+                    project,
+                    [(rel.clone(), Some(markdown.as_bytes().to_vec()))].into(),
+                    cancel,
+                )?;
+                Ok(json!({
+                    "ok": true,
+                    "scope": "project",
+                    "category": cat,
+                    "name": safe_name,
+                    "path": rel,
+                    "markdown": markdown,
+                }))
+            }
+            "ygg_norms_delete" => {
+                let cat = norms::normalize_category(string_arg(args, "category")?)?;
+                let safe_name = validate_name(string_arg(args, "name")?)?;
+                let rel = format!("规范/{cat}/{safe_name}.md");
+                let (_, target) = project.resolve(&rel)?;
+                if !target.is_file() {
+                    return Err(format!("找不到当前作品的预设：{rel}"));
+                }
+                let mut changes: BTreeMap<String, Option<Vec<u8>>> = BTreeMap::new();
+                changes.insert(rel.clone(), None);
+                let mut config_reset = false;
+                if (cat == "文本规范" || cat == "文风")
+                    && project_norms.contains_key(norms::NORMS_CONFIG_REL)
+                {
+                    let pool = scan_pool()?;
+                    let mut cur_text = pool
+                        .pointer("/config/文本规范")
+                        .and_then(Value::as_str)
+                        .unwrap_or("关闭")
+                        .to_string();
+                    let mut cur_style = pool
+                        .pointer("/config/文风")
+                        .and_then(Value::as_str)
+                        .unwrap_or("不限定")
+                        .to_string();
+                    if cat == "文本规范" && cur_text == safe_name {
+                        cur_text = "关闭".into();
+                        config_reset = true;
+                    }
+                    if cat == "文风" && cur_style == safe_name {
+                        cur_style = "不限定".into();
+                        config_reset = true;
+                    }
+                    if config_reset {
+                        let raw = engine::norms_stringify_config(
+                            json!({"文本规范": cur_text, "文风": cur_style}).to_string(),
+                        )?;
+                        let yaml = parse_engine(&raw)?["yaml"]
+                            .as_str()
+                            .ok_or("规范配置序列化失败")?
+                            .to_string();
+                        changes.insert(norms::NORMS_CONFIG_REL.into(), Some(yaml.into_bytes()));
+                    }
+                }
+                self.apply(project, changes, cancel)?;
+                Ok(json!({
+                    "ok": true,
+                    "scope": "project",
+                    "deletedPath": rel,
+                    "configReset": config_reset,
+                }))
+            }
+            "ygg_norms_use" => {
+                let pool = scan_pool()?;
+                let cur_text = pool
+                    .pointer("/config/文本规范")
+                    .and_then(Value::as_str)
+                    .unwrap_or("关闭");
+                let cur_style = pool
+                    .pointer("/config/文风")
+                    .and_then(Value::as_str)
+                    .unwrap_or("不限定");
+                let next_text = args["text_norms"]
+                    .as_str()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or(cur_text);
+                let next_style = args["style_preset"]
+                    .as_str()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or(cur_style);
+                let raw = engine::norms_stringify_config(
+                    json!({"文本规范": next_text, "文风": next_style}).to_string(),
+                )?;
+                let yaml = parse_engine(&raw)?["yaml"]
+                    .as_str()
+                    .ok_or("规范配置序列化失败")?
+                    .to_string();
+                let rel = norms::NORMS_CONFIG_REL.to_string();
+                let _ = project.resolve(&rel)?;
+                self.apply(
+                    project,
+                    [(rel.clone(), Some(yaml.as_bytes().to_vec()))].into(),
+                    cancel,
+                )?;
+                Ok(json!({
+                    "ok": true,
+                    "path": rel,
+                    "config": {"文本规范": next_text, "文风": next_style},
+                }))
+            }
+            "ygg_novel_config" => {
+                let files = project_text_files(project, cancel)?;
+                let novel_files: BTreeMap<String, String> = files
+                    .into_iter()
+                    .filter(|(k, _)| k.starts_with("小说/"))
+                    .collect();
+                let tree = parse_engine(&engine::novel_scan_tree(
+                    serde_json::to_string(&novel_files).map_err(|e| e.to_string())?,
+                )?)?;
+                let branch = args["branch_id"]
+                    .as_str()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty() && *s != "main");
+                let (rel_path, mut obj) = if let Some(bid) = branch {
+                    let Some(meta) = tree
+                        .get("branches")
+                        .and_then(Value::as_array)
+                        .and_then(|arr| arr.iter().find(|b| b["id"].as_str() == Some(bid)))
+                        .and_then(|b| b.get("meta"))
+                        .and_then(Value::as_object)
+                        .cloned()
+                    else {
+                        return Err(format!("故事线不存在：{bid}"));
+                    };
+                    (format!("小说/番外/{bid}/支线.yaml"), meta)
+                } else {
+                    let meta = tree
+                        .get("book")
+                        .and_then(Value::as_object)
+                        .cloned()
+                        .unwrap_or_default();
+                    ("小说/书目.yaml".to_string(), meta)
+                };
+                let apply_binding = |map: &mut Map<String, Value>,
+                                     key: &str,
+                                     raw: &str,
+                                     is_text: bool|
+                 -> Result<(), String> {
+                    let t = raw.trim();
+                    let lower = t.to_ascii_lowercase();
+                    if t.is_empty()
+                        || t == "跟随作品默认"
+                        || matches!(lower.as_str(), "inherit" | "follow")
+                    {
+                        map.remove(key);
+                    } else if is_text && (t == "关闭" || matches!(lower.as_str(), "off" | "none"))
+                    {
+                        map.insert(key.into(), Value::String("关闭".into()));
+                    } else if is_text && (t == "内置默认" || lower == "builtin") {
+                        map.insert(key.into(), Value::String("内置默认".into()));
+                    } else if !is_text
+                        && (t == "不限定" || matches!(lower.as_str(), "off" | "none"))
+                    {
+                        map.insert(key.into(), Value::String("不限定".into()));
+                    } else {
+                        let valid = validate_name(t)?;
+                        map.insert(key.into(), Value::String(valid));
+                    }
+                    Ok(())
+                };
+                if let Some(tn) = args["text_norms"].as_str() {
+                    apply_binding(&mut obj, "文本规范", tn, true)?;
+                }
+                if let Some(sp) = args["style_preset"].as_str() {
+                    apply_binding(&mut obj, "文风预设", sp, false)?;
+                }
+                if let Some(ds) = args["default_style"].as_str() {
+                    let trimmed = ds.trim();
+                    if trimmed.is_empty() {
+                        obj.remove("默认文风");
+                    } else {
+                        obj.insert("默认文风".into(), Value::String(trimmed.into()));
+                    }
+                }
+                let yaml_raw =
+                    engine::novel_stringify_yaml_core(Value::Object(obj.clone()).to_string())?;
+                let yaml = serde_json::from_str::<String>(&yaml_raw).unwrap_or(yaml_raw);
+                let _ = project.resolve(&rel_path)?;
+                self.apply(
+                    project,
+                    [(rel_path.clone(), Some(yaml.into_bytes()))].into(),
+                    cancel,
+                )?;
+                Ok(json!({
+                    "ok": true,
+                    "path": rel_path,
+                    "meta": obj,
+                }))
+            }
+            _ => unreachable!(),
+        }
     }
 }
 

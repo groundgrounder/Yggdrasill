@@ -1,0 +1,533 @@
+use std::collections::BTreeMap;
+use std::fs;
+use std::io::ErrorKind;
+use std::path::{Path, PathBuf};
+
+use serde_json::{json, Value};
+
+use crate::engine;
+use crate::storage::{local_binding_root, world_dir};
+use crate::workspace::{
+    atomic_write_contained, is_windows_reserved_device_name, resolve_contained_target,
+    resolve_project_root,
+};
+
+pub const NORMS_CATEGORIES: [&str; 3] = ["文本规范", "文风", "旁白"];
+pub const NORMS_CONFIG_REL: &str = "规范/配置.yaml";
+
+pub fn global_norms_root(app_data_dir: &str) -> PathBuf {
+    Path::new(app_data_dir).join("norms")
+}
+
+pub fn normalize_category(raw: &str) -> Result<&'static str, String> {
+    let key = raw.trim();
+    let lower = key.to_ascii_lowercase();
+    match (key, lower.as_str()) {
+        ("文本规范", _) | (_, "text-norms" | "text_norms" | "textnorms" | "norms") => {
+            Ok("文本规范")
+        }
+        ("文风", _) | (_, "style" | "styles") => Ok("文风"),
+        ("旁白", _) | (_, "narrator" | "narrator-persona" | "narratorpersona") => Ok("旁白"),
+        _ => Err(format!(
+            "未知预设分类「{raw}」，可选值：文本规范 / 文风 / 旁白"
+        )),
+    }
+}
+
+pub fn is_valid_preset_filename(file_name: &str) -> bool {
+    if !file_name.ends_with(".md") && !file_name.ends_with(".MD") {
+        return false;
+    }
+    let stem = &file_name[..file_name.len() - 3];
+    if stem.is_empty()
+        || stem.len() > 120
+        || stem.starts_with('.')
+        || stem.ends_with(['.', ' ', '~'])
+        || stem.contains("..")
+        || stem.chars().any(|c| {
+            c.is_control()
+                || matches!(
+                    c,
+                    '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*' | '\u{7f}'
+                )
+        })
+        || is_windows_reserved_device_name(stem)
+    {
+        return false;
+    }
+    true
+}
+
+/// 校验同步路径是否为合法的应用级全局预设相对路径：`<分类>/<预设名>.md`。
+pub fn supported_global_norms_sync_path(rel: &str) -> bool {
+    if rel.contains('\\') || rel.contains('\0') {
+        return false;
+    }
+    let mut parts = rel.split('/');
+    let Some(cat) = parts.next() else {
+        return false;
+    };
+    let Some(file) = parts.next() else {
+        return false;
+    };
+    if parts.next().is_some() {
+        return false;
+    }
+    if !NORMS_CATEGORIES.contains(&cat) {
+        return false;
+    }
+    is_valid_preset_filename(file)
+}
+
+fn ensure_not_symlink(path: &Path) -> Result<bool, String> {
+    match fs::symlink_metadata(path) {
+        Ok(meta) => {
+            if meta.file_type().is_symlink() {
+                return Err(format!("安全拦截：禁止访问符号链接路径 {}", path.display()));
+            }
+            Ok(true)
+        }
+        Err(err) if err.kind() == ErrorKind::NotFound => Ok(false),
+        Err(err) => Err(format!("读取路径元数据失败 {}：{err}", path.display())),
+    }
+}
+
+fn read_utf8_no_symlink(path: &Path) -> Result<Option<String>, String> {
+    if !ensure_not_symlink(path)? {
+        return Ok(None);
+    }
+    let meta = fs::symlink_metadata(path).map_err(|e| format!("读取文件元数据失败：{e}"))?;
+    if !meta.is_file() {
+        return Ok(None);
+    }
+    let text = fs::read_to_string(path).map_err(|e| format!("读取预设文件失败：{e}"))?;
+    Ok(Some(text))
+}
+
+fn collect_category_dir(
+    dir_root: &Path,
+    category: &str,
+    prefix: &str,
+    out: &mut BTreeMap<String, String>,
+) -> Result<(), String> {
+    let cat_dir = dir_root.join(category);
+    if !ensure_not_symlink(&cat_dir)? {
+        return Ok(());
+    }
+    let meta = fs::symlink_metadata(&cat_dir).map_err(|e| format!("读取预设分类目录失败：{e}"))?;
+    if !meta.is_dir() {
+        return Ok(());
+    }
+    let mut entries: Vec<_> = fs::read_dir(&cat_dir)
+        .map_err(|e| format!("读取预设分类目录失败：{e}"))?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| format!("遍历预设分类目录失败：{e}"))?;
+    entries.sort_by_key(|e| e.file_name());
+    for entry in entries {
+        let name = entry.file_name();
+        let Some(name_str) = name.to_str() else {
+            continue;
+        };
+        if name_str.starts_with('.') || !name_str.to_ascii_lowercase().ends_with(".md") {
+            continue;
+        }
+        let path = entry.path();
+        if !ensure_not_symlink(&path)? {
+            continue;
+        }
+        let item_meta =
+            fs::symlink_metadata(&path).map_err(|e| format!("读取预设元数据失败：{e}"))?;
+        if !item_meta.is_file() {
+            continue;
+        }
+        if !is_valid_preset_filename(name_str) {
+            continue;
+        }
+        if let Ok(content) = fs::read_to_string(&path) {
+            let rel = if prefix.is_empty() {
+                format!("{category}/{name_str}")
+            } else {
+                format!("{prefix}/{category}/{name_str}")
+            };
+            out.insert(rel, content);
+        }
+    }
+    Ok(())
+}
+
+/// 读取 `<appDataDir>/norms/{文本规范,文风,旁白}/*.md`，键名为 `规范/<分类>/<预设名>.md`。
+pub fn read_global_norms_files(app_data_dir: &str) -> Result<BTreeMap<String, String>, String> {
+    let mut out = BTreeMap::new();
+    let root = global_norms_root(app_data_dir);
+    if !ensure_not_symlink(&root)? {
+        return Ok(out);
+    }
+    for cat in NORMS_CATEGORIES {
+        collect_category_dir(&root, cat, "规范", &mut out)?;
+    }
+    Ok(out)
+}
+
+/// 读取 `<project_root>/规范/`（包含 `配置.yaml` 与三类预设），键名为 `规范/...`。
+pub fn read_project_norms_files(project_root: &Path) -> Result<BTreeMap<String, String>, String> {
+    let mut out = BTreeMap::new();
+    let norms_dir = project_root.join("规范");
+    if !ensure_not_symlink(&norms_dir)? {
+        return Ok(out);
+    }
+    let meta = fs::symlink_metadata(&norms_dir).map_err(|e| format!("读取规范目录失败：{e}"))?;
+    if !meta.is_dir() {
+        return Ok(out);
+    }
+    let config_path = norms_dir.join("配置.yaml");
+    if let Some(config_text) = read_utf8_no_symlink(&config_path)? {
+        out.insert(NORMS_CONFIG_REL.to_string(), config_text);
+    }
+    for cat in NORMS_CATEGORIES {
+        collect_category_dir(&norms_dir, cat, "规范", &mut out)?;
+    }
+    Ok(out)
+}
+
+/// 解析作品级规范目录根（支持应用内世界 `files/` 与桌面本地绑定目录 `<local_root>`）。
+pub fn world_norms_base_dir(wdir: &Path) -> PathBuf {
+    if let Some(local_root) = local_binding_root(wdir) {
+        return local_root;
+    }
+    wdir.join("files")
+}
+
+/// 读取指定作品目录（支持受管世界与本地绑定）下的 `规范/` 文件集合。
+pub fn read_world_norms_files(wdir: &Path) -> Result<BTreeMap<String, String>, String> {
+    read_project_norms_files(&world_norms_base_dir(wdir))
+}
+
+fn resolve_project_root_opt(
+    app_data_dir: &str,
+    world_id: Option<&str>,
+    local_root: Option<&str>,
+) -> Result<Option<PathBuf>, String> {
+    if let Some(raw_local) = local_root.map(str::trim).filter(|s| !s.is_empty()) {
+        return resolve_project_root(raw_local).map(Some);
+    }
+    if let Some(raw_world) = world_id.map(str::trim).filter(|s| !s.is_empty()) {
+        let wdir = world_dir(app_data_dir, raw_world)?;
+        let base = world_norms_base_dir(&wdir);
+        fs::create_dir_all(&base).map_err(|e| format!("无法准备作品目录：{e}"))?;
+        let canonical = base
+            .canonicalize()
+            .map_err(|e| format!("规范化作品目录失败：{e}"))?;
+        return Ok(Some(canonical));
+    }
+    Ok(None)
+}
+
+fn validate_preset_name_via_engine(name: &str) -> Result<String, String> {
+    let raw = engine::norms_validate_preset_name(name.to_string())?;
+    let parsed: Value =
+        serde_json::from_str(&raw).map_err(|e| format!("解析预设名校验结果失败：{e}"))?;
+    if parsed.get("ok").and_then(Value::as_bool) != Some(true) {
+        return Err(raw);
+    }
+    parsed
+        .get("name")
+        .and_then(Value::as_str)
+        .map(ToString::to_string)
+        .ok_or_else(|| "预设名校验未返回结果".to_string())
+}
+
+fn stringify_config_via_engine(text_norms: &str, style_preset: &str) -> Result<String, String> {
+    let cfg = json!({
+        "文本规范": text_norms.trim(),
+        "文风": style_preset.trim(),
+    });
+    let raw = engine::norms_stringify_config(cfg.to_string())?;
+    let parsed: Value =
+        serde_json::from_str(&raw).map_err(|e| format!("解析规范配置序列化结果失败：{e}"))?;
+    parsed
+        .get("yaml")
+        .and_then(Value::as_str)
+        .map(ToString::to_string)
+        .ok_or_else(|| "规范配置序列化未返回 YAML".to_string())
+}
+
+fn stringify_preset_via_engine(
+    category: &str,
+    meta_json: &str,
+    body: &str,
+) -> Result<String, String> {
+    let safe_meta = if meta_json.trim().is_empty() {
+        "{}"
+    } else {
+        meta_json
+    };
+    let raw = engine::norms_stringify_preset(
+        category.to_string(),
+        safe_meta.to_string(),
+        body.to_string(),
+    )?;
+    let parsed: Value =
+        serde_json::from_str(&raw).map_err(|e| format!("解析预设 Markdown 序列化结果失败：{e}"))?;
+    parsed
+        .get("markdown")
+        .and_then(Value::as_str)
+        .map(ToString::to_string)
+        .ok_or_else(|| "预设序列化未返回 Markdown".to_string())
+}
+
+fn prune_empty_parents(root: &Path, removed: &Path) {
+    let mut cur = removed.parent();
+    while let Some(dir) = cur {
+        if dir == root || !dir.starts_with(root) {
+            break;
+        }
+        match fs::remove_dir(dir) {
+            Ok(()) => cur = dir.parent(),
+            Err(_) => break,
+        }
+    }
+}
+
+fn build_overview_value(app_data_dir: &str, project_root: Option<&Path>) -> Result<Value, String> {
+    let global_files = read_global_norms_files(app_data_dir)?;
+    let project_files = match project_root {
+        Some(root) => read_project_norms_files(root)?,
+        None => BTreeMap::new(),
+    };
+    let project_json = serde_json::to_string(&project_files)
+        .map_err(|e| format!("序列化作品规范文件失败：{e}"))?;
+    let global_json =
+        serde_json::to_string(&global_files).map_err(|e| format!("序列化全局规范文件失败：{e}"))?;
+    let raw = engine::norms_scan_pool(project_json, global_json)?;
+    let mut val: Value =
+        serde_json::from_str(&raw).map_err(|e| format!("解析规范预设池失败：{e}"))?;
+    if let Some(obj) = val.as_object_mut() {
+        obj.insert(
+            "projectScopeAvailable".to_string(),
+            Value::Bool(project_root.is_some()),
+        );
+        obj.insert(
+            "globalRoot".to_string(),
+            Value::String(
+                global_norms_root(app_data_dir)
+                    .to_string_lossy()
+                    .to_string(),
+            ),
+        );
+        obj.insert(
+            "projectConfig".to_string(),
+            obj.get("config").cloned().unwrap_or_else(|| json!({})),
+        );
+        obj.insert(
+            "hasProjectConfig".to_string(),
+            obj.get("hasConfig").cloned().unwrap_or(Value::Bool(false)),
+        );
+        obj.insert(
+            "hasProjectNormsDir".to_string(),
+            obj.get("hasNormsDir")
+                .cloned()
+                .unwrap_or(Value::Bool(false)),
+        );
+    }
+    Ok(val)
+}
+
+pub fn load_overview_json(
+    app_data_dir: &str,
+    world_id: Option<&str>,
+    local_root: Option<&str>,
+) -> Result<String, String> {
+    let project_root = resolve_project_root_opt(app_data_dir, world_id, local_root)?;
+    let val = build_overview_value(app_data_dir, project_root.as_deref())?;
+    serde_json::to_string(&val).map_err(|e| format!("序列化规范概览失败：{e}"))
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn save_preset(
+    app_data_dir: &str,
+    scope: &str,
+    world_id: Option<&str>,
+    local_root: Option<&str>,
+    category: &str,
+    name: &str,
+    meta_json: &str,
+    body: &str,
+) -> Result<String, String> {
+    let norm_scope = scope.trim();
+    let cat = normalize_category(category)?;
+    let safe_name = validate_preset_name_via_engine(name)?;
+    let markdown = stringify_preset_via_engine(cat, meta_json, body)?;
+    let project_root = resolve_project_root_opt(app_data_dir, world_id, local_root)?;
+
+    let saved_path = match norm_scope {
+        "project" => {
+            let root = project_root
+                .as_deref()
+                .ok_or_else(|| "当前未打开作品，无法保存作品级预设".to_string())?;
+            let rel = format!("规范/{cat}/{safe_name}.md");
+            atomic_write_contained(root, &rel, markdown.as_bytes())?;
+            rel
+        }
+        "global" => {
+            let g_root = global_norms_root(app_data_dir);
+            ensure_not_symlink(&g_root)?;
+            fs::create_dir_all(&g_root).map_err(|e| format!("创建全局规范目录失败：{e}"))?;
+            let canonical = g_root
+                .canonicalize()
+                .map_err(|e| format!("规范化全局规范目录失败：{e}"))?;
+            let rel = format!("{cat}/{safe_name}.md");
+            atomic_write_contained(&canonical, &rel, markdown.as_bytes())?;
+            format!("norms/{rel}")
+        }
+        other => {
+            return Err(format!(
+                "不支持的预设作用域：{other}（仅支持 project / global）"
+            ))
+        }
+    };
+
+    let mut overview = build_overview_value(app_data_dir, project_root.as_deref())?;
+    if let Some(obj) = overview.as_object_mut() {
+        obj.insert("savedPath".to_string(), Value::String(saved_path));
+        obj.insert(
+            "savedScope".to_string(),
+            Value::String(norm_scope.to_string()),
+        );
+        obj.insert("savedCategory".to_string(), Value::String(cat.to_string()));
+        obj.insert("savedName".to_string(), Value::String(safe_name));
+        obj.insert("markdown".to_string(), Value::String(markdown));
+    }
+    serde_json::to_string(&overview).map_err(|e| format!("序列化保存结果失败：{e}"))
+}
+
+pub fn delete_preset(
+    app_data_dir: &str,
+    scope: &str,
+    world_id: Option<&str>,
+    local_root: Option<&str>,
+    category: &str,
+    name: &str,
+) -> Result<String, String> {
+    let norm_scope = scope.trim();
+    let cat = normalize_category(category)?;
+    let safe_name = validate_preset_name_via_engine(name)?;
+    let project_root = resolve_project_root_opt(app_data_dir, world_id, local_root)?;
+
+    let mut config_reset = false;
+    let deleted_path = match norm_scope {
+        "project" => {
+            let root = project_root
+                .as_deref()
+                .ok_or_else(|| "当前未打开作品，无法删除作品级预设".to_string())?;
+            let rel = format!("规范/{cat}/{safe_name}.md");
+            let target = resolve_contained_target(root, &rel)?;
+            if !ensure_not_symlink(&target)? || !target.is_file() {
+                return Err(format!("找不到要删除的作品级预设：{rel}"));
+            }
+            fs::remove_file(&target).map_err(|e| format!("删除预设失败：{e}"))?;
+            prune_empty_parents(&root.join("规范"), &target);
+
+            // 若作品 规范/配置.yaml 正在引用被删除预设，自动重置为默认值。
+            if cat == "文本规范" || cat == "文风" {
+                let config_path = root.join("规范").join("配置.yaml");
+                if let Some(config_text) = read_utf8_no_symlink(&config_path)? {
+                    let mut project_files = BTreeMap::new();
+                    project_files.insert(NORMS_CONFIG_REL.to_string(), config_text);
+                    let scan_raw = engine::norms_scan_pool(
+                        serde_json::to_string(&project_files).unwrap_or_else(|_| "{}".into()),
+                        "{}".to_string(),
+                    )?;
+                    let scan: Value = serde_json::from_str(&scan_raw)
+                        .map_err(|e| format!("解析规范配置失败：{e}"))?;
+                    let mut cur_text = scan
+                        .pointer("/config/文本规范")
+                        .and_then(Value::as_str)
+                        .unwrap_or("关闭")
+                        .to_string();
+                    let mut cur_style = scan
+                        .pointer("/config/文风")
+                        .and_then(Value::as_str)
+                        .unwrap_or("不限定")
+                        .to_string();
+                    if cat == "文本规范" && cur_text == safe_name {
+                        cur_text = "关闭".to_string();
+                        config_reset = true;
+                    }
+                    if cat == "文风" && cur_style == safe_name {
+                        cur_style = "不限定".to_string();
+                        config_reset = true;
+                    }
+                    if config_reset {
+                        let yaml = stringify_config_via_engine(&cur_text, &cur_style)?;
+                        atomic_write_contained(root, NORMS_CONFIG_REL, yaml.as_bytes())?;
+                    }
+                }
+            }
+            rel
+        }
+        "global" => {
+            let g_root = global_norms_root(app_data_dir);
+            ensure_not_symlink(&g_root)?;
+            if !g_root.exists() {
+                return Err(format!("找不到要删除的全局预设：{cat}/{safe_name}.md"));
+            }
+            let canonical = g_root
+                .canonicalize()
+                .map_err(|e| format!("规范化全局规范目录失败：{e}"))?;
+            let rel = format!("{cat}/{safe_name}.md");
+            let target = resolve_contained_target(&canonical, &rel)?;
+            if !ensure_not_symlink(&target)? || !target.is_file() {
+                return Err(format!("找不到要删除的全局预设：{rel}"));
+            }
+            fs::remove_file(&target).map_err(|e| format!("删除全局预设失败：{e}"))?;
+            prune_empty_parents(&canonical, &target);
+            format!("norms/{rel}")
+        }
+        other => {
+            return Err(format!(
+                "不支持的预设作用域：{other}（仅支持 project / global）"
+            ))
+        }
+    };
+
+    let mut overview = build_overview_value(app_data_dir, project_root.as_deref())?;
+    if let Some(obj) = overview.as_object_mut() {
+        obj.insert("deletedPath".to_string(), Value::String(deleted_path));
+        obj.insert("configReset".to_string(), Value::Bool(config_reset));
+    }
+    serde_json::to_string(&overview).map_err(|e| format!("序列化删除结果失败：{e}"))
+}
+
+pub fn update_project_config(
+    app_data_dir: &str,
+    world_id: Option<&str>,
+    local_root: Option<&str>,
+    text_norms: &str,
+    style_preset: &str,
+) -> Result<String, String> {
+    let project_root = resolve_project_root_opt(app_data_dir, world_id, local_root)?
+        .ok_or_else(|| "当前未打开作品，无法更新作品级规范默认".to_string())?;
+    let next_text = if text_norms.trim().is_empty() {
+        "关闭"
+    } else {
+        text_norms.trim()
+    };
+    let next_style = if style_preset.trim().is_empty() {
+        "不限定"
+    } else {
+        style_preset.trim()
+    };
+    let yaml = stringify_config_via_engine(next_text, next_style)?;
+    atomic_write_contained(&project_root, NORMS_CONFIG_REL, yaml.as_bytes())?;
+    let overview = build_overview_value(app_data_dir, Some(&project_root))?;
+    serde_json::to_string(&overview).map_err(|e| format!("序列化规范概览失败：{e}"))
+}
+
+pub fn export_builtin_markdown(category: &str, name_or_id: &str) -> Result<String, String> {
+    let cat = normalize_category(category)?;
+    engine::norms_export_builtin(cat.to_string(), name_or_id.trim().to_string())
+}
+
+pub fn extract_turn_options(narration: &str) -> Result<String, String> {
+    engine::play_extract_turn_options(narration.to_string())
+}

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../../models/norms_models.dart';
 import '../../models/play_models.dart';
 import '../../theme/ygg_controls.dart';
 import '../../theme/ygg_icons.dart';
@@ -23,6 +24,8 @@ class RoleplayOpeningResult {
     this.customAppearance = '',
     this.saveName = '',
     this.replaceActiveIfUnused = false,
+    this.living = true,
+    this.preferences,
   });
 
   final String playerMode; // 'roleplay' | 'custom'
@@ -33,12 +36,18 @@ class RoleplayOpeningResult {
   final String customAppearance;
   final String saveName;
   final bool replaceActiveIfUnused;
+  final bool living;
+  final PlayPreferencesModel? preferences;
 
   String toOpeningOptionsJson() {
     final map = <String, dynamic>{
       'playerMode': playerMode,
       'replaceActiveIfUnused': replaceActiveIfUnused,
+      'living': living,
     };
+    if (preferences != null) {
+      map['preferences'] = preferences!.toJson();
+    }
     if (planId != null && planId!.trim().isNotEmpty) {
       map['planId'] = planId!.trim();
     }
@@ -70,6 +79,9 @@ class RoleplayOpeningDialog extends StatefulWidget {
     required this.characters,
     this.initialPlanId,
     this.initialIdentity,
+    this.initialPreferences,
+    this.initialLiving = true,
+    this.normsOverview,
     this.showSaveNameField = true,
     this.replaceActiveIfUnused = false,
     this.asDialog = true,
@@ -79,6 +91,9 @@ class RoleplayOpeningDialog extends StatefulWidget {
   final List<WorldCharacterGroup> characters;
   final String? initialPlanId;
   final PlayerIdentityModel? initialIdentity;
+  final PlayPreferencesModel? initialPreferences;
+  final bool initialLiving;
+  final NormsOverviewModel? normsOverview;
   final bool showSaveNameField;
   final bool replaceActiveIfUnused;
   final bool asDialog;
@@ -93,6 +108,11 @@ class _RoleplayOpeningDialogState extends State<RoleplayOpeningDialog> {
   String? _selectedRoleId;
   String _searchQuery = '';
   String? _validationError;
+  late String _openingTextNorms;
+  late String _openingStylePreset;
+  late bool _openingLiving;
+  late bool _openingTurnOptions;
+  bool _prefsDirty = false;
 
   final TextEditingController _searchCtrl = TextEditingController();
   final TextEditingController _nameCtrl = TextEditingController();
@@ -130,6 +150,14 @@ class _RoleplayOpeningDialogState extends State<RoleplayOpeningDialog> {
           : null;
       _selectedRoleId = (matchedRole ?? widget.characters.first).id;
     }
+
+    final initPrefs = widget.initialPreferences ?? const PlayPreferencesModel();
+    _openingTextNorms = initPrefs.textNorms;
+    _openingStylePreset = initPrefs.style.mode == 'off'
+        ? '__off__'
+        : (initPrefs.style.mode == 'custom' ? initPrefs.style.preset : '');
+    _openingLiving = widget.initialLiving;
+    _openingTurnOptions = initPrefs.turnOptions;
   }
 
   @override
@@ -164,7 +192,26 @@ class _RoleplayOpeningDialogState extends State<RoleplayOpeningDialog> {
     return widget.characters.where((c) => c.id == _selectedRoleId).firstOrNull;
   }
 
+  PlayPreferencesModel? _buildOpeningPreferences() {
+    if (!_prefsDirty && widget.initialPreferences == null) return null;
+    final base = widget.initialPreferences ?? const PlayPreferencesModel();
+    final nextStyle = _openingStylePreset == '__off__'
+        ? base.style.copyWith(mode: 'off', preset: '')
+        : (_openingStylePreset.isEmpty
+              ? base.style.copyWith(mode: 'inherit', preset: '')
+              : base.style.copyWith(
+                  mode: 'custom',
+                  preset: _openingStylePreset,
+                ));
+    return base.copyWith(
+      textNorms: _openingTextNorms,
+      turnOptions: _openingTurnOptions,
+      style: nextStyle,
+    );
+  }
+
   void _submit(AppLocalizations l10n) {
+    final prefs = _buildOpeningPreferences();
     if (_mode == RoleplayOpeningMode.roleplay) {
       if (_selectedRoleId == null || _selectedRoleId!.trim().isEmpty) {
         setState(() => _validationError = l10n.playOpeningRoleRequired);
@@ -177,6 +224,8 @@ class _RoleplayOpeningDialogState extends State<RoleplayOpeningDialog> {
           roleId: _selectedRoleId,
           saveName: _saveNameCtrl.text.trim(),
           replaceActiveIfUnused: widget.replaceActiveIfUnused,
+          living: _openingLiving,
+          preferences: prefs,
         ),
       );
       return;
@@ -191,6 +240,8 @@ class _RoleplayOpeningDialogState extends State<RoleplayOpeningDialog> {
         customAppearance: _appearanceCtrl.text.trim(),
         saveName: _saveNameCtrl.text.trim(),
         replaceActiveIfUnused: widget.replaceActiveIfUnused,
+        living: _openingLiving,
+        preferences: prefs,
       ),
     );
   }
@@ -531,6 +582,169 @@ class _RoleplayOpeningDialogState extends State<RoleplayOpeningDialog> {
                     ),
                   ),
                 ],
+                const SizedBox(height: 10),
+                Material(
+                  color: tokens.surface,
+                  clipBehavior: Clip.antiAlias,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(YggRadii.md),
+                    side: BorderSide(color: tokens.borderSubtle),
+                  ),
+                  child: Theme(
+                    data: Theme.of(
+                      context,
+                    ).copyWith(dividerColor: Colors.transparent),
+                    child: ExpansionTile(
+                      key: const Key('roleplay-opening-prefs-expansion'),
+                      initiallyExpanded: false,
+                      tilePadding: const EdgeInsets.symmetric(horizontal: 12),
+                      childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                      leading: Icon(
+                        YggIcons.playPrefs,
+                        size: 16,
+                        color: tokens.inkSecondary,
+                      ),
+                      title: Text(
+                        l10n.playPrefsOpeningFoldTitle,
+                        style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                          color: tokens.inkPrimary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      subtitle: Text(
+                        l10n.playPrefsOpeningFoldHint,
+                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                          color: tokens.inkTertiary,
+                        ),
+                      ),
+                      children: <Widget>[
+                        const SizedBox(height: 4),
+                        DropdownButtonFormField<String>(
+                          key: const Key('opening-prefs-text-norms'),
+                          initialValue: _openingTextNorms,
+                          isExpanded: true,
+                          decoration: InputDecoration(
+                            labelText: l10n.playPrefsSectionTextNorms,
+                            border: const OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                          items: <DropdownMenuItem<String>>[
+                            DropdownMenuItem<String>(
+                              value: 'inherit',
+                              child: Text(l10n.normsBindingFollow),
+                            ),
+                            DropdownMenuItem<String>(
+                              value: 'off',
+                              child: Text(l10n.normsBindingOff),
+                            ),
+                            DropdownMenuItem<String>(
+                              value: 'builtin',
+                              child: Text(l10n.normsBindingBuiltin),
+                            ),
+                            for (final p
+                                in widget.normsOverview?.textNormsPresets ??
+                                    const <NormPresetModel>[])
+                              if (!p.isBuiltin)
+                                DropdownMenuItem<String>(
+                                  value: p.name,
+                                  child: Text(p.name),
+                                ),
+                            if (!const <String>{
+                                  'inherit',
+                                  'off',
+                                  'builtin',
+                                }.contains(_openingTextNorms) &&
+                                !(widget.normsOverview?.textNormsPresets.any(
+                                      (p) => p.name == _openingTextNorms,
+                                    ) ??
+                                    false))
+                              DropdownMenuItem<String>(
+                                value: _openingTextNorms,
+                                child: Text(_openingTextNorms),
+                              ),
+                          ],
+                          onChanged: (String? next) {
+                            if (next != null) {
+                              setState(() {
+                                _openingTextNorms = next;
+                                _prefsDirty = true;
+                              });
+                            }
+                          },
+                        ),
+                        const SizedBox(height: 8),
+                        DropdownButtonFormField<String>(
+                          key: const Key('opening-prefs-style-preset'),
+                          initialValue: _openingStylePreset,
+                          isExpanded: true,
+                          decoration: InputDecoration(
+                            labelText: l10n.playPrefsSectionStyle,
+                            border: const OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                          items: <DropdownMenuItem<String>>[
+                            DropdownMenuItem<String>(
+                              value: '',
+                              child: Text(l10n.playPrefsStyleModeInherit),
+                            ),
+                            DropdownMenuItem<String>(
+                              value: '__off__',
+                              child: Text(l10n.playPrefsStyleModeOff),
+                            ),
+                            for (final p
+                                in widget.normsOverview?.stylePresets ??
+                                    const <NormPresetModel>[])
+                              DropdownMenuItem<String>(
+                                value: p.name,
+                                child: Text(p.name),
+                              ),
+                            if (_openingStylePreset.isNotEmpty &&
+                                _openingStylePreset != '__off__' &&
+                                !(widget.normsOverview?.stylePresets.any(
+                                      (p) => p.name == _openingStylePreset,
+                                    ) ??
+                                    false))
+                              DropdownMenuItem<String>(
+                                value: _openingStylePreset,
+                                child: Text(_openingStylePreset),
+                              ),
+                          ],
+                          onChanged: (String? next) {
+                            if (next != null) {
+                              setState(() {
+                                _openingStylePreset = next;
+                                _prefsDirty = true;
+                              });
+                            }
+                          },
+                        ),
+                        const SizedBox(height: 6),
+                        SwitchListTile(
+                          key: const Key('opening-prefs-living'),
+                          contentPadding: EdgeInsets.zero,
+                          dense: true,
+                          title: Text(l10n.playPrefsLivingTitle),
+                          value: _openingLiving,
+                          onChanged: (bool next) => setState(() {
+                            _openingLiving = next;
+                            _prefsDirty = true;
+                          }),
+                        ),
+                        SwitchListTile(
+                          key: const Key('opening-prefs-turn-options'),
+                          contentPadding: EdgeInsets.zero,
+                          dense: true,
+                          title: Text(l10n.playPrefsTurnOptionsTitle),
+                          value: _openingTurnOptions,
+                          onChanged: (bool next) => setState(() {
+                            _openingTurnOptions = next;
+                            _prefsDirty = true;
+                          }),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
                 const SizedBox(height: 14),
                 Container(
                   key: const Key('roleplay-opening-preview'),

@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:yggdrasill_client/bridge/ygg_bridge.dart';
@@ -420,4 +421,87 @@ mixin IdeGatewayStubMixin implements YggEngineGateway {
     String? saveName,
   }) async =>
       '{"ok":true,"save_id":"save-stub","save_name":"试戏存档","chapter_path":"","seed":{"time":"","worldline":"","roleplay":""}}';
+
+  @override
+  Future<String> storageUpdateSavePreferences({
+    required String appDataDir,
+    required String worldId,
+    required String patchJson,
+    bool? living,
+  }) async => '{"ok":false}';
+
+  @override
+  Future<String> novelUpdateNormsBinding({
+    required String appDataDir,
+    required String worldId,
+    String? branchId,
+    String? textNorms,
+    String? stylePreset,
+  }) async => '{"ok":false}';
+
+  @override
+  Future<String> normsLoadOverview({
+    required String appDataDir,
+    String? worldId,
+    String? localRoot,
+  }) async =>
+      '{"ok":true,"config":{"文本规范":"关闭","文风":"不限定"},"projectConfig":{"文本规范":"关闭","文风":"不限定"},"hasConfig":false,"hasNormsDir":false,"projectScopeAvailable":true,"globalRoot":"","presets":{"文本规范":[{"id":"builtin","name":"内置默认","category":"文本规范","source":"builtin","readonly":true,"meta":{"标题":"内置默认","简介":"标点、套话禁区与视角收束规范。"},"body":"不用破折号；不用八股微表情。"}],"文风":[{"id":"冷峻简练","name":"冷峻简练","category":"文风","source":"builtin","readonly":true,"meta":{"标题":"冷峻简练","简介":"短句白描。"},"body":"以短句驱动叙事。"},{"id":"轻对话感","name":"轻对话感","category":"文风","source":"builtin","readonly":true,"meta":{"标题":"轻对话感","简介":"提高对白占比。"},"body":"以对白推进节奏。"},{"id":"电影感慢节奏","name":"电影感慢节奏","category":"文风","source":"builtin","readonly":true,"meta":{"标题":"电影感慢节奏","简介":"景别光影留白。"},"body":"按镜头远近推进。"},{"id":"古风古典","name":"古风古典","category":"文风","source":"builtin","readonly":true,"meta":{"标题":"古风古典","简介":"半文半白。"},"body":"行文端雅沉稳。"},{"id":"克制悬疑","name":"克制悬疑","category":"文风","source":"builtin","readonly":true,"meta":{"标题":"克制悬疑","简介":"控速放线索。"},"body":"保持叙述冷静克制。"},{"id":"轻松群像","name":"轻松群像","category":"文风","source":"builtin","readonly":true,"meta":{"标题":"轻松群像","简介":"多角色互动鲜活。"},"body":"突出不同性格。"}],"旁白":[{"id":"客观史官","name":"客观史官","category":"旁白","source":"builtin","readonly":true,"meta":{"称呼":"史官","身份":"旁观史官","性格立场":"冷静克制","口吻":"平实雅正"},"body":"冷静交代局势背景。"},{"id":"场外吐槽役","name":"场外吐槽役","category":"旁白","source":"builtin","readonly":true,"meta":{"称呼":"场外解说","身份":"局外观众","性格立场":"敏锐机灵","口吻":"口语轻快"},"body":"简短插科打诨。"}]}}';
+
+  @override
+  Future<String> normsSavePreset({
+    required String appDataDir,
+    required String scope,
+    String? worldId,
+    String? localRoot,
+    required String category,
+    required String name,
+    required String metaJson,
+    required String body,
+  }) async => normsLoadOverview(
+    appDataDir: appDataDir,
+    worldId: worldId,
+    localRoot: localRoot,
+  );
+
+  @override
+  Future<String> normsDeletePreset({
+    required String appDataDir,
+    required String scope,
+    String? worldId,
+    String? localRoot,
+    required String category,
+    required String name,
+  }) async => normsLoadOverview(
+    appDataDir: appDataDir,
+    worldId: worldId,
+    localRoot: localRoot,
+  );
+
+  @override
+  Future<String> normsUpdateProjectConfig({
+    required String appDataDir,
+    String? worldId,
+    String? localRoot,
+    required String textNorms,
+    required String stylePreset,
+  }) async => normsLoadOverview(
+    appDataDir: appDataDir,
+    worldId: worldId,
+    localRoot: localRoot,
+  );
+
+  @override
+  Future<String> normsExportBuiltinMarkdown({
+    required String category,
+    required String nameOrId,
+  }) async =>
+      '{"ok":true,"category":"$category","name":"$nameOrId","markdown":"---\\n标题: $nameOrId\\n---\\n\\n示例正文\\n"}';
+
+  @override
+  Future<String> playExtractTurnOptions({required String narration}) async =>
+      jsonEncode(<String, dynamic>{
+        'cleanNarration': narration,
+        'options': const <String>[],
+        'extracted': false,
+      });
 }

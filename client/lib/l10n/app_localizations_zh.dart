@@ -3648,4 +3648,237 @@ class AppLocalizationsZh extends AppLocalizations {
   String ideMapCalibFileLabel(String file) {
     return '底图文件：$file';
   }
+
+  @override
+  String get ideExplorerSectionNorms => '规范';
+
+  @override
+  String get normsManageTitle => '预设管理';
+
+  @override
+  String get normsManageAction => '管理预设';
+
+  @override
+  String get normsCategoryText => '文本规范';
+
+  @override
+  String get normsCategoryStyle => '文风';
+
+  @override
+  String get normsCategoryNarrator => '旁白';
+
+  @override
+  String get normsProjectDefaultsTitle => '作品默认';
+
+  @override
+  String get normsScopeBuiltin => '内置';
+
+  @override
+  String get normsScopeGlobal => '全局';
+
+  @override
+  String get normsScopeProject => '作品';
+
+  @override
+  String get normsBindingFollow => '跟随作品默认';
+
+  @override
+  String get normsBindingOff => '关闭';
+
+  @override
+  String get normsBindingBuiltin => '内置默认';
+
+  @override
+  String get normsBindingUnset => '不限定';
+
+  @override
+  String get normsActionNew => '新建';
+
+  @override
+  String get normsActionCopyBuiltin => '复制底稿';
+
+  @override
+  String get normsActionEdit => '编辑';
+
+  @override
+  String get normsActionDelete => '删除';
+
+  @override
+  String get normsActionSave => '保存';
+
+  @override
+  String get normsFieldName => '预设名称';
+
+  @override
+  String get normsFieldNameHint => '例如：短句白描';
+
+  @override
+  String get normsFieldScope => '保存范围';
+
+  @override
+  String get normsFieldTitle => '标题';
+
+  @override
+  String get normsFieldSummary => '简介';
+
+  @override
+  String get normsFieldPov => '人称';
+
+  @override
+  String get normsFieldLength => '单轮篇幅';
+
+  @override
+  String get normsFieldNarratorName => '称呼';
+
+  @override
+  String get normsFieldNarratorRole => '身份';
+
+  @override
+  String get normsFieldNarratorTraits => '性格立场';
+
+  @override
+  String get normsFieldNarratorVoice => '口吻';
+
+  @override
+  String get normsFieldBody => '正文';
+
+  @override
+  String get normsFieldBodyHint => '使用纯文本 Markdown 编写规则。';
+
+  @override
+  String get normsDeleteConfirmTitle => '删除预设';
+
+  @override
+  String normsDeleteConfirmBody(String name) {
+    return '确定删除「$name」？引用该预设的作品默认项会自动重置。';
+  }
+
+  @override
+  String get normsReadonlyHint => '内置预设只读，可复制底稿后修改。';
+
+  @override
+  String get normsNameRequired => '请输入预设名称';
+
+  @override
+  String get normsSavedNotice => '预设已保存';
+
+  @override
+  String get normsDeletedNotice => '预设已删除';
+
+  @override
+  String get normsProjectDefaultSaved => '作品默认已更新';
+
+  @override
+  String get normsProjectUnavailable => '当前未打开作品，仅可管理全局预设。';
+
+  @override
+  String get normsMissingPresetBadge => '未找到';
+
+  @override
+  String get normsEmptyCategory => '暂无预设';
+
+  @override
+  String get playPrefsTooltip => '偏好';
+
+  @override
+  String get playPrefsSheetTitle => '扮演偏好';
+
+  @override
+  String get playPrefsSectionTextNorms => '文本规范';
+
+  @override
+  String get playPrefsCustomNormsLabel => '补充要求';
+
+  @override
+  String get playPrefsCustomNormsHint => '可选，追加到当前文本规范之后';
+
+  @override
+  String get playPrefsSectionStyle => '文风';
+
+  @override
+  String get playPrefsStyleModeInherit => '跟随默认';
+
+  @override
+  String get playPrefsStyleModeOff => '不启用';
+
+  @override
+  String get playPrefsStyleModeCustom => '自定义';
+
+  @override
+  String get playPrefsStylePresetLabel => '文风预设';
+
+  @override
+  String get playPrefsStyleCustomLabel => '补充说明';
+
+  @override
+  String get playPrefsStylePovLabel => '人称';
+
+  @override
+  String get playPrefsStylePovHint => '例如：第三人称';
+
+  @override
+  String get playPrefsStyleLengthLabel => '单轮篇幅';
+
+  @override
+  String get playPrefsStyleLengthHint => '例如：约 600 字';
+
+  @override
+  String get playPrefsSectionNarrator => '旁白角色';
+
+  @override
+  String get playPrefsNarratorEnable => '启用旁白角色';
+
+  @override
+  String get playPrefsNarratorPresetLabel => '旁白预设';
+
+  @override
+  String get playPrefsNarratorNone => '不选用预设';
+
+  @override
+  String get playPrefsSectionLiving => '动态设定';
+
+  @override
+  String get playPrefsLivingTitle => '允许动态新增设定';
+
+  @override
+  String get playPrefsLivingDesc => '开启后，后台状态更新可提出新人物、新地点或新装备供你确认。';
+
+  @override
+  String get playPrefsSectionTurnOptions => '行动选项';
+
+  @override
+  String get playPrefsTurnOptionsTitle => '显示结尾行动选项';
+
+  @override
+  String get playPrefsTurnOptionsDesc => '开启后，将结尾编号参考拆分为可点选按钮，不会写入正文。';
+
+  @override
+  String get playPrefsOpeningFoldTitle => '扮演偏好';
+
+  @override
+  String get playPrefsOpeningFoldHint => '可选配置';
+
+  @override
+  String playPrefsSaveFailed(String error) {
+    return '保存偏好失败：$error';
+  }
+
+  @override
+  String get playTurnOptionsStripLabel => '行动参考';
+
+  @override
+  String get novelNormsTextLabel => '文本规范';
+
+  @override
+  String get novelNormsStyleLabel => '文风预设';
+
+  @override
+  String novelNormsEffectiveSummary(String textNorms, String style) {
+    return '当前生效：$textNorms · $style';
+  }
+
+  @override
+  String novelNormsSaveFailed(String error) {
+    return '更新规范失败：$error';
+  }
 }

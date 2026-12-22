@@ -15,6 +15,7 @@ const ITERATIONS: NonZeroU32 = NonZeroU32::new(210_000).unwrap();
 pub const SETTINGS: &str = "ygg-sync-v1:settings";
 pub const WORK_FILE: &str = "ygg-sync-v1:work-file";
 pub const AGENT_FILE: &str = "ygg-sync-v1:agent-file";
+pub const NORMS_FILE: &str = "ygg-sync-v1:norms-file";
 pub const PASSPHRASE_REQUIRED: &str = "sync_passphrase_required";
 pub const AUTHENTICATION_FAILED: &str = "sync_authentication_failed";
 

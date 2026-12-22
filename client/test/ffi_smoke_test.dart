@@ -370,8 +370,8 @@ void main() {
 
   test('Dart → FRB → Rust reads the pinned offline Skills catalog', () async {
     final catalog = await gateway.agentSkillsCatalog();
-    expect(catalog.tag, 'v0.3.0');
-    expect(catalog.commit, '7e266fd8823691c626811d0a8c746fff50daa5ad');
+    expect(catalog.tag, 'v0.3.1');
+    expect(catalog.commit, 'f0ef51c65595f7274ec30618701c51b480966c62');
     expect(catalog.bundleSha256, hasLength(64));
     expect(catalog.categories, hasLength(4));
     expect(catalog.skills, hasLength(16));
@@ -1095,6 +1095,106 @@ void main() {
         await gateway.ideBuildWorldVisuals(filesJson: jsonEncode(files)),
       );
       expect(visCleared.worldMap.rootBasemap, isNull);
+    },
+    timeout: const Timeout(Duration(seconds: 60)),
+  );
+
+  test(
+    'Dart → FRB → Rust norms presets, preferences, turn options, and novel bindings round-trip',
+    () async {
+      final tmp = await Directory.systemTemp.createTemp('ygg_norms_ffi_');
+      try {
+        final world = await gateway.storageCreateSandboxWorld(
+          appDataDir: tmp.path,
+          title: '烟雨渡',
+          premise: '渡口夜话。',
+          protagonistName: '沈砚',
+          openingGreeting: '雾起江心。',
+        );
+
+        final ov0Raw = await gateway.normsLoadOverview(
+          appDataDir: tmp.path,
+          worldId: world.id,
+        );
+        final ov0 = jsonDecode(ov0Raw) as Map<String, dynamic>;
+        expect((ov0['presets']['文本规范'] as List<dynamic>), hasLength(1));
+        expect((ov0['presets']['文风'] as List<dynamic>), hasLength(6));
+        expect((ov0['presets']['旁白'] as List<dynamic>), hasLength(2));
+
+        final builtinRaw = await gateway.normsExportBuiltinMarkdown(
+          category: '文本规范',
+          nameOrId: '内置默认',
+        );
+        final builtin = jsonDecode(builtinRaw) as Map<String, dynamic>;
+        expect(builtin['ok'], isTrue);
+        expect((builtin['markdown'] as String), contains('破折号'));
+
+        final extRaw = await gateway.playExtractTurnOptions(
+          narration: '灯影摇曳。\n\n---\n1. 推门而出\n2. 吹熄油灯\n3. 静听脚步',
+        );
+        final ext = jsonDecode(extRaw) as Map<String, dynamic>;
+        expect(ext['extracted'], isTrue);
+        expect(ext['cleanNarration'], '灯影摇曳。');
+        expect((ext['options'] as List<dynamic>), hasLength(3));
+
+        final savedRaw = await gateway.normsSavePreset(
+          appDataDir: tmp.path,
+          scope: 'project',
+          worldId: world.id,
+          category: '文本规范',
+          name: '简笔',
+          metaJson: jsonEncode(<String, String>{'标题': '简笔'}),
+          body: '少用虚指模糊词。',
+        );
+        final saved = jsonDecode(savedRaw) as Map<String, dynamic>;
+        expect(saved['savedPath'], '规范/文本规范/简笔.md');
+
+        final cfgRaw = await gateway.normsUpdateProjectConfig(
+          appDataDir: tmp.path,
+          worldId: world.id,
+          textNorms: '简笔',
+          stylePreset: '冷峻简练',
+        );
+        final cfg = jsonDecode(cfgRaw) as Map<String, dynamic>;
+        expect(cfg['config']['文本规范'], '简笔');
+
+        final prefsRaw = await gateway.storageUpdateSavePreferences(
+          appDataDir: tmp.path,
+          worldId: world.id,
+          patchJson: jsonEncode(<String, dynamic>{
+            'textNorms': '简笔',
+            'turnOptions': false,
+          }),
+          living: false,
+        );
+        final prefsSession = jsonDecode(prefsRaw) as Map<String, dynamic>;
+        expect(prefsSession['living'], isFalse);
+        expect(prefsSession['preferences']['textNorms'], '简笔');
+        expect(prefsSession['preferences']['turnOptions'], isFalse);
+
+        final novelRaw = await gateway.novelUpdateNormsBinding(
+          appDataDir: tmp.path,
+          worldId: world.id,
+          textNorms: '内置默认',
+          stylePreset: '古风古典',
+        );
+        final novelMap = jsonDecode(novelRaw) as Map<String, dynamic>;
+        expect(novelMap['manifest']['text_norms'], '内置默认');
+        expect(novelMap['manifest']['style_preset'], '古风古典');
+
+        final delRaw = await gateway.normsDeletePreset(
+          appDataDir: tmp.path,
+          scope: 'project',
+          worldId: world.id,
+          category: '文本规范',
+          name: '简笔',
+        );
+        final del = jsonDecode(delRaw) as Map<String, dynamic>;
+        expect(del['configReset'], isTrue);
+        expect(del['config']['文本规范'], '关闭');
+      } finally {
+        await tmp.delete(recursive: true);
+      }
     },
     timeout: const Timeout(Duration(seconds: 60)),
   );

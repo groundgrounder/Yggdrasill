@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../../models/ide_models.dart';
+import '../../models/norms_models.dart';
 import '../../theme/ygg_controls.dart';
 import '../../theme/ygg_icons.dart';
 import '../../theme/ygg_tokens.dart';
@@ -462,6 +463,7 @@ class _IdeExplorerState extends State<IdeExplorer> {
 
     addDirTree(YggIdeSchema.dirAppearance, l10n.ideExplorerSectionAppearance);
     addDirTree(YggIdeSchema.dirMaps, l10n.ideExplorerSectionMaps);
+    addDirTree(kNormsDirName, l10n.ideExplorerSectionNorms);
     addDirTree(YggIdeSchema.dirNovel, l10n.ideExplorerSectionNovel);
 
     return rows;

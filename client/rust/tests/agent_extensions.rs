@@ -466,7 +466,7 @@ fn builtin_skill_override_scheme_a_drift_and_reset() {
     assert!(item.overridden);
     assert!(item.override_active);
     assert!(!item.official_updated);
-    assert_eq!(item.base_tag.as_deref(), Some("v0.3.0"));
+    assert_eq!(item.base_tag.as_deref(), Some("v0.3.1"));
     assert!(!item.references.iter().any(|r| r.contains("override-meta")));
 
     // 生效文档返回覆写，official_only 返回官方原文

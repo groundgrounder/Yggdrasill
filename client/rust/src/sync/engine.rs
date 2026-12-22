@@ -10,7 +10,7 @@ use serde_json::Value;
 
 use crate::{
     api::agent::extensions::supported_agent_sync_path,
-    package,
+    norms, package,
     storage::{self, AppSettings, SaveData, WorldMeta},
     workspace::{self, atomic_write_contained, resolve_contained_target, sha256_bytes_hex},
 };
@@ -58,6 +58,10 @@ struct Baseline {
     agent_files: Hashes,
     #[serde(default)]
     agent_encryption: Option<bool>,
+    #[serde(default)]
+    norms_files: Hashes,
+    #[serde(default)]
+    norms_encryption: Option<bool>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -149,6 +153,23 @@ pub(super) async fn sync_all(
     let agent_hashes = agent_sync.run(&state.agent_files).await?;
     state.agent_files = agent_hashes;
     state.agent_encryption = Some(config.encrypt_works);
+    config::write_state(app_data_dir, &state)?;
+
+    let norms_dir = resolve_contained_target(&canonical_app, "norms")?;
+    let mut norms_sync = NormsSync {
+        dav,
+        config,
+        dir: &norms_dir,
+        report: &mut report,
+        encryption_change: match state.norms_encryption {
+            Some(previous) if previous != config.encrypt_works => Some(config.encrypt_works),
+            None if config.encrypt_works => Some(true),
+            _ => None,
+        },
+    };
+    let norms_hashes = norms_sync.run(&state.norms_files).await?;
+    state.norms_files = norms_hashes;
+    state.norms_encryption = Some(config.encrypt_works);
     config::write_state(app_data_dir, &state)?;
 
     let root = storage::worlds_root(app_data_dir);
@@ -261,7 +282,10 @@ fn is_pristine_bundled_world(id: &str, files: &Files) -> bool {
     {
         return false;
     }
-    if files.keys().any(|k| k.starts_with("files/小说/")) {
+    if files
+        .keys()
+        .any(|k| k.starts_with("files/小说/") || k.starts_with("files/规范/"))
+    {
         return false;
     }
     let save_entries: Vec<(&String, &Vec<u8>)> = files
@@ -1252,6 +1276,381 @@ impl AgentSync<'_> {
         }
         self.dav
             .put_json(&self.agent_path("manifest.json"), manifest)
+            .await?;
+        self.dav.delete(&pending_path).await
+    }
+}
+
+fn validate_global_norms_path(path: &str) -> Result<(), String> {
+    if path.contains('\\') || !norms::supported_global_norms_sync_path(path) {
+        return Err("sync_remote_path_invalid".into());
+    }
+    Ok(())
+}
+
+fn local_norms_files(dir: &Path) -> Result<Files, String> {
+    if !dir.exists() {
+        return Ok(Files::new());
+    }
+    if fs::symlink_metadata(dir).is_ok_and(|meta| meta.is_symlink()) {
+        return Err("sync_local_path_invalid".into());
+    }
+    let mut files = Files::new();
+    for cat in norms::NORMS_CATEGORIES {
+        let sub = dir.join(cat);
+        if !sub.exists() {
+            continue;
+        }
+        if fs::symlink_metadata(&sub).is_ok_and(|meta| meta.is_symlink()) {
+            return Err("sync_local_path_invalid".into());
+        }
+        for entry in fs::read_dir(&sub).map_err(|e| e.to_string())? {
+            let entry = entry.map_err(|e| e.to_string())?;
+            let path = entry.path();
+            let meta = fs::symlink_metadata(&path).map_err(|e| e.to_string())?;
+            if meta.file_type().is_symlink() || !meta.is_file() {
+                continue;
+            }
+            let Some(name) = entry.file_name().to_str().map(ToString::to_string) else {
+                continue;
+            };
+            let rel = format!("{cat}/{name}");
+            if norms::supported_global_norms_sync_path(&rel) {
+                let bytes = fs::read(&path).map_err(|e| e.to_string())?;
+                files.insert(rel, bytes);
+            }
+        }
+    }
+    Ok(files)
+}
+
+struct NormsSync<'a> {
+    dav: &'a mut WebDav,
+    config: &'a WebDavConfig,
+    dir: &'a Path,
+    report: &'a mut SyncRunReport,
+    encryption_change: Option<bool>,
+}
+
+impl NormsSync<'_> {
+    fn norms_path(&self, path: &str) -> String {
+        format!("norms/{path}")
+    }
+
+    fn remote_file(&self, path: &str) -> String {
+        format!("norms/files/{path}")
+    }
+
+    fn aad(&self, path: &str) -> String {
+        format!("{}:{path}", crypto::NORMS_FILE)
+    }
+
+    async fn run(&mut self, baseline: &Hashes) -> Result<Hashes, String> {
+        let files = local_norms_files(self.dir)?;
+        let local = file_hashes(&files);
+        let mut manifest = self
+            .dav
+            .get_json::<Manifest>(&self.norms_path("manifest.json"))
+            .await?
+            .unwrap_or_default();
+        for path in manifest.keys() {
+            validate_global_norms_path(path)?;
+        }
+        self.recover_pending(&mut manifest).await?;
+        if !manifest.is_empty() {
+            self.dav.note_file_parent(&self.norms_path("manifest.json"));
+            for (path, entry) in &manifest {
+                if !entry.deleted {
+                    self.dav.note_file_parent(&self.remote_file(path));
+                }
+            }
+        }
+        let remote = remote_hashes(&manifest);
+        if local.is_empty() && remote.is_empty() && baseline.is_empty() {
+            return Ok(Hashes::new());
+        }
+
+        let paths: Vec<_> = local
+            .keys()
+            .chain(remote.keys())
+            .chain(baseline.keys())
+            .cloned()
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        let inherited_encryption = self.config.encrypt_works
+            || manifest
+                .values()
+                .any(|entry| !entry.deleted && entry.encrypted);
+        let mut changes = Vec::new();
+        let mut copies = BTreeMap::new();
+        let mut resulting = local.clone();
+
+        for path in paths {
+            validate_global_norms_path(&path)?;
+            let l = local.get(&path).map(String::as_str);
+            let r = remote.get(&path).map(String::as_str);
+            let b = baseline.get(&path).map(String::as_str);
+            let remote_entry = active(manifest.get(&path));
+            let action = compare(l, b, r);
+            let should_encrypt = if self.config.encrypt_works {
+                true
+            } else {
+                self.encryption_change.unwrap_or_else(|| {
+                    remote_entry.map_or(inherited_encryption, |entry| entry.encrypted)
+                })
+            };
+            let reencrypt = remote_entry.is_some_and(|entry| entry.encrypted != should_encrypt);
+            if action == Action::Equal && !reencrypt {
+                continue;
+            }
+            let bytes = match action {
+                Action::Equal | Action::Upload | Action::Conflict => files.get(&path).cloned(),
+                Action::Download => self.fetch(&path, remote_entry).await?,
+            };
+            if action == Action::Conflict {
+                let from_cloud = self
+                    .fetch(&path, remote_entry)
+                    .await?
+                    .ok_or("sync_remote_file_missing")?;
+                let (candidate, copy) = self.keep_conflict(
+                    &path,
+                    &from_cloud,
+                    remote_entry.ok_or("sync_remote_file_missing")?,
+                    &manifest,
+                )?;
+                let hash = sha256_bytes_hex(&copy);
+                let prior = active(manifest.get(&candidate));
+                if prior.is_none_or(|entry| {
+                    entry.plain_sha256 != hash || entry.encrypted != should_encrypt
+                }) {
+                    copies.insert(
+                        candidate.clone(),
+                        RemoteChange {
+                            path: candidate.clone(),
+                            entry: FileEntry {
+                                plain_sha256: hash.clone(),
+                                encrypted: should_encrypt,
+                                updated_at: storage::now_iso_utc(),
+                                deleted: false,
+                            },
+                            bytes: Some(copy),
+                        },
+                    );
+                }
+                resulting.insert(candidate.clone(), hash);
+                self.report.conflicts.push(SyncConflict {
+                    work_id: None,
+                    path: format!("norms/{path}"),
+                    copy_path: Some(format!("norms/{candidate}")),
+                });
+            }
+            let next_hash = bytes.as_ref().map(|data| sha256_bytes_hex(data));
+            if l != next_hash.as_deref() {
+                self.apply_local(&path, l, bytes.as_deref())?;
+                if let Some(hash) = &next_hash {
+                    resulting.insert(path.clone(), hash.clone());
+                    self.report.downloaded += 1;
+                } else {
+                    resulting.remove(&path);
+                    self.report.deleted += 1;
+                }
+            }
+            if r != next_hash.as_deref() || bytes.is_some() && reencrypt {
+                changes.push(RemoteChange {
+                    path,
+                    entry: FileEntry {
+                        deleted: bytes.is_none(),
+                        plain_sha256: next_hash.unwrap_or_default(),
+                        encrypted: should_encrypt && bytes.is_some(),
+                        updated_at: storage::now_iso_utc(),
+                    },
+                    bytes,
+                });
+            }
+        }
+
+        changes.retain(|change| !copies.contains_key(&change.path));
+        let changes = copies.into_values().chain(changes).collect::<Vec<_>>();
+        if !changes.is_empty() {
+            self.publish(&mut manifest, changes).await?;
+        }
+        Ok(resulting)
+    }
+
+    async fn fetch(
+        &self,
+        path: &str,
+        entry: Option<&FileEntry>,
+    ) -> Result<Option<Vec<u8>>, String> {
+        let Some(entry) = entry else {
+            return Ok(None);
+        };
+        let data = self
+            .dav
+            .get_bytes(&self.remote_file(path))
+            .await?
+            .ok_or("sync_remote_file_missing")?;
+        self.check_remote_bytes(path, &data, entry).map(Some)
+    }
+
+    fn check_remote_bytes(
+        &self,
+        path: &str,
+        bytes: &[u8],
+        entry: &FileEntry,
+    ) -> Result<Vec<u8>, String> {
+        let data = if entry.encrypted {
+            let envelope =
+                serde_json::from_slice(bytes).map_err(|_| crypto::AUTHENTICATION_FAILED)?;
+            crypto::decrypt(&self.config.passphrase, &self.aad(path), envelope)?
+        } else {
+            bytes.to_vec()
+        };
+        if sha256_bytes_hex(&data) != entry.plain_sha256 {
+            return Err("sync_remote_hash_mismatch".into());
+        }
+        Ok(data)
+    }
+
+    fn apply_local(
+        &self,
+        path: &str,
+        expected: Option<&str>,
+        bytes: Option<&[u8]>,
+    ) -> Result<(), String> {
+        let current = read_file(self.dir, path)?.map(|data| sha256_bytes_hex(&data));
+        if current.as_deref() != expected {
+            return Err("sync_local_changed".into());
+        }
+        if let Some(bytes) = bytes {
+            fs::create_dir_all(self.dir).map_err(|e| e.to_string())?;
+            let canonical = self.dir.canonicalize().map_err(|e| e.to_string())?;
+            atomic_write_contained(&canonical, path, bytes)
+        } else {
+            if !self.dir.exists() {
+                return Ok(());
+            }
+            let canonical = self.dir.canonicalize().map_err(|e| e.to_string())?;
+            let target = resolve_contained_target(&canonical, path)?;
+            match fs::remove_file(&target) {
+                Ok(()) => {}
+                Err(err) if err.kind() == ErrorKind::NotFound => {}
+                Err(err) => return Err(err.to_string()),
+            }
+            prune_empty_agent_parents(&canonical, &target);
+            Ok(())
+        }
+    }
+
+    fn keep_conflict(
+        &self,
+        path: &str,
+        bytes: &[u8],
+        entry: &FileEntry,
+        manifest: &Manifest,
+    ) -> Result<(String, Vec<u8>), String> {
+        let timestamp = super::compact_time(&entry.updated_at).ok_or("sync_remote_date_invalid")?;
+        let (directory, name) = path.rsplit_once('/').unwrap_or(("", path));
+        let (stem, extension) = name.rsplit_once('.').unwrap_or((name, ""));
+        let extension = if extension.is_empty() {
+            String::new()
+        } else {
+            format!(".{extension}")
+        };
+        for n in 0..1000 {
+            let suffix = if n == 0 {
+                format!(".conflict-{timestamp}")
+            } else {
+                format!(".conflict-{timestamp}-{n}")
+            };
+            let max_stem = 100usize.saturating_sub(suffix.len()).min(stem.len());
+            let stem = &stem[..stem.floor_char_boundary(max_stem)];
+            let separator = if directory.is_empty() { "" } else { "/" };
+            let candidate = format!("{directory}{separator}{stem}{suffix}{extension}");
+            validate_global_norms_path(&candidate)?;
+            let copy = bytes.to_vec();
+            let copy_hash = sha256_bytes_hex(&copy);
+            if active(manifest.get(&candidate)).is_some_and(|item| item.plain_sha256 != copy_hash) {
+                continue;
+            }
+            match read_file(self.dir, &candidate)? {
+                Some(existing) if existing == copy => return Ok((candidate, copy)),
+                Some(_) => {}
+                None => {
+                    self.apply_local(&candidate, None, Some(&copy))?;
+                    return Ok((candidate, copy));
+                }
+            }
+        }
+        Err("sync_conflict_name_unavailable".into())
+    }
+
+    async fn publish(
+        &mut self,
+        manifest: &mut Manifest,
+        changes: Vec<RemoteChange>,
+    ) -> Result<(), String> {
+        self.dav.ensure_dir("norms").await?;
+        let pending = Pending {
+            entries: changes
+                .iter()
+                .map(|change| (change.path.clone(), change.entry.clone()))
+                .collect(),
+        };
+        self.dav
+            .put_json(&self.norms_path("pending.json"), &pending)
+            .await?;
+        for change in changes {
+            let target = self.remote_file(&change.path);
+            if let Some(bytes) = change.bytes {
+                let content = if change.entry.encrypted {
+                    serde_json::to_vec(&crypto::encrypt(
+                        &self.config.passphrase,
+                        &self.aad(&change.path),
+                        &bytes,
+                    )?)
+                    .map_err(|_| "sync_remote_json_invalid")?
+                } else {
+                    bytes
+                };
+                let parent = target.rsplit_once('/').ok_or("sync_remote_path_invalid")?.0;
+                self.dav.ensure_dir(parent).await?;
+                self.dav.put_bytes(&target, content).await?;
+                self.report.uploaded += 1;
+            } else {
+                self.dav.delete(&target).await?;
+                self.report.deleted += 1;
+            }
+            manifest.insert(change.path, change.entry);
+        }
+        self.dav
+            .put_json(&self.norms_path("manifest.json"), manifest)
+            .await?;
+        self.dav.delete(&self.norms_path("pending.json")).await
+    }
+
+    async fn recover_pending(&self, manifest: &mut Manifest) -> Result<(), String> {
+        let pending_path = self.norms_path("pending.json");
+        let Some(pending) = self.dav.get_json::<Pending>(&pending_path).await? else {
+            return Ok(());
+        };
+        for (path, next) in pending.entries {
+            validate_global_norms_path(&path)?;
+            let bytes = self.dav.get_bytes(&self.remote_file(&path)).await?;
+            let matches = |entry: Option<&FileEntry>| match (bytes.as_deref(), active(entry)) {
+                (None, None) => true,
+                (Some(bytes), Some(entry)) => self.check_remote_bytes(&path, bytes, entry).is_ok(),
+                _ => false,
+            };
+            if matches(Some(&next)) {
+                manifest.insert(path, next);
+            } else if !matches(manifest.get(&path)) {
+                return Err("sync_remote_hash_mismatch".into());
+            }
+        }
+        self.dav
+            .put_json(&self.norms_path("manifest.json"), manifest)
             .await?;
         self.dav.delete(&pending_path).await
     }

@@ -834,6 +834,67 @@ pub fn build_initial_save_from_files(
     build_initial_save_from_files_with_opening(files, title, save_id, save_name, living, None, None)
 }
 
+pub fn default_play_preferences_value() -> Value {
+    json!({
+        "textNorms": "inherit",
+        "textNormsCustom": "",
+        "turnOptions": true,
+        "turnOptionsMode": "text",
+        "style": {
+            "mode": "inherit",
+            "preset": "",
+            "custom": "",
+            "pov": "",
+            "length": ""
+        },
+        "narratorPersona": {
+            "enabled": false,
+            "preset": "",
+            "name": "",
+            "role": "",
+            "traits": "",
+            "voice": ""
+        }
+    })
+}
+
+fn normalize_play_preferences_value(raw: Option<&Value>) -> Value {
+    let mut out = default_play_preferences_value();
+    let Some(src) = raw.and_then(Value::as_object) else {
+        return out;
+    };
+    if let Some(v) = src.get("textNorms").and_then(Value::as_str) {
+        out["textNorms"] = Value::String(v.trim().to_string());
+    }
+    if let Some(v) = src.get("textNormsCustom").and_then(Value::as_str) {
+        out["textNormsCustom"] = Value::String(v.trim().to_string());
+    }
+    if let Some(v) = src.get("turnOptions").and_then(Value::as_bool) {
+        out["turnOptions"] = Value::Bool(v);
+    }
+    if let Some(v) = src.get("turnOptionsMode").and_then(Value::as_str) {
+        out["turnOptionsMode"] = Value::String(v.trim().to_string());
+    }
+    if let Some(style) = src.get("style").and_then(Value::as_object) {
+        for key in ["mode", "preset", "custom", "pov", "length"] {
+            if let Some(v) = style.get(key).and_then(Value::as_str) {
+                out["style"][key] = Value::String(v.trim().to_string());
+            }
+        }
+    }
+    if let Some(narrator) = src.get("narratorPersona").and_then(Value::as_object) {
+        if let Some(v) = narrator.get("enabled").and_then(Value::as_bool) {
+            out["narratorPersona"]["enabled"] = Value::Bool(v);
+        }
+        for key in ["preset", "name", "role", "traits", "voice"] {
+            if let Some(v) = narrator.get(key).and_then(Value::as_str) {
+                out["narratorPersona"][key] = Value::String(v.trim().to_string());
+            }
+        }
+    }
+    out
+}
+
 pub fn build_initial_save_from_files_with_opening(
     files: &BTreeMap<String, String>,
     title: &str,
@@ -842,6 +903,29 @@ pub fn build_initial_save_from_files_with_opening(
     living: bool,
     seal_options: Option<&Value>,
     opening_greeting_override: Option<&str>,
+) -> Result<SaveData, String> {
+    build_initial_save_from_files_with_opening_and_prefs(
+        files,
+        title,
+        save_id,
+        save_name,
+        living,
+        seal_options,
+        opening_greeting_override,
+        None,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn build_initial_save_from_files_with_opening_and_prefs(
+    files: &BTreeMap<String, String>,
+    title: &str,
+    save_id: &str,
+    save_name: &str,
+    living: bool,
+    seal_options: Option<&Value>,
+    opening_greeting_override: Option<&str>,
+    preferences: Option<&Value>,
 ) -> Result<SaveData, String> {
     let engine_files = engine_files_subset(files);
     let files_json =
@@ -852,6 +936,11 @@ pub fn build_initial_save_from_files_with_opening(
     opts.insert("saveId".to_string(), Value::String(save_id.to_string()));
     opts.insert("living".to_string(), Value::Bool(living));
     opts.insert("nowIso".to_string(), Value::String(now.clone()));
+    if let Some(prefs) = preferences {
+        if prefs.is_object() {
+            opts.insert("preferences".to_string(), prefs.clone());
+        }
+    }
     if let Some(seal) = seal_options {
         if seal.as_object().is_some_and(|m| !m.is_empty()) {
             opts.insert("sealOptions".to_string(), seal.clone());
@@ -1171,6 +1260,13 @@ pub fn load_world_session_json(app_data_dir: &str, world_id: &str) -> Result<Str
         .and_then(Value::as_str)
         .map(ToString::to_string);
 
+    let preferences = normalize_play_preferences_value(save.session.get("preferences"));
+    let living = save
+        .session
+        .get("living")
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
+
     let payload = json!({
         "meta": meta,
         "save": save,
@@ -1178,6 +1274,8 @@ pub fn load_world_session_json(app_data_dir: &str, world_id: &str) -> Result<Str
         "cover_abs_path": cover_abs_path,
         "player_identity": player_identity,
         "opening_plan_id": opening_plan_id,
+        "preferences": preferences,
+        "living": living,
     });
     serde_json::to_string(&payload).map_err(|e| format!("序列化会话详情失败：{e}"))
 }
@@ -1248,6 +1346,8 @@ pub fn create_save_with_opening(
         .get("replaceActiveIfUnused")
         .and_then(Value::as_bool)
         .unwrap_or(false);
+    let living = opts.get("living").and_then(Value::as_bool).unwrap_or(true);
+    let initial_preferences = opts.get("preferences").filter(|v| v.is_object());
 
     let mut seal_map = serde_json::Map::new();
     if let Some(ref pid) = plan_id {
@@ -1363,15 +1463,65 @@ pub fn create_save_with_opening(
     };
 
     let seal_val = Value::Object(seal_map);
-    let save = build_initial_save_from_files_with_opening(
+    let save = build_initial_save_from_files_with_opening_and_prefs(
         &files,
         &meta.title,
         &save_id,
         &display_name,
-        true,
+        living,
         Some(&seal_val),
         opening_greeting.as_deref(),
+        initial_preferences,
     )?;
+    write_save_data(&wdir, &save)?;
+    update_meta_from_save(&mut meta, &save);
+    write_world_meta(&wdir, &meta)?;
+    load_world_session_json(app_data_dir, world_id)
+}
+
+pub fn update_save_preferences(
+    app_data_dir: &str,
+    world_id: &str,
+    patch_json: String,
+    living: Option<bool>,
+) -> Result<String, String> {
+    let wdir = world_dir(app_data_dir, world_id)?;
+    let mut meta = read_world_meta(&wdir)?;
+    let mut save = read_save_data(&wdir, &meta.active_save_id)?;
+
+    let patch: Value = if patch_json.trim().is_empty() {
+        json!({})
+    } else {
+        serde_json::from_str(&patch_json).map_err(|e| format!("解析扮演偏好补丁 JSON 失败：{e}"))?
+    };
+    let now = now_iso_utc();
+    let payload = json!({
+        "session": save.session,
+        "patch": patch,
+        "nowIso": now,
+    });
+    let raw = engine::play_update_preferences(payload.to_string())?;
+    let parsed: Value =
+        serde_json::from_str(&raw).map_err(|e| format!("解析偏好更新结果失败：{e}"))?;
+    if parsed.get("ok").and_then(Value::as_bool) != Some(true) {
+        let errs = parsed
+            .get("errors")
+            .map(Value::to_string)
+            .unwrap_or_else(|| raw.clone());
+        return Err(format!("扮演偏好更新失败：{errs}"));
+    }
+    let mut next_session = parsed
+        .get("session")
+        .cloned()
+        .unwrap_or_else(|| save.session.clone());
+    if let Some(flag) = living {
+        if let Some(obj) = next_session.as_object_mut() {
+            obj.insert("living".to_string(), Value::Bool(flag));
+            obj.insert("updatedAt".to_string(), Value::String(now.clone()));
+        }
+    }
+    save.session = next_session;
+    save.updated_at = now;
     write_save_data(&wdir, &save)?;
     update_meta_from_save(&mut meta, &save);
     write_world_meta(&wdir, &meta)?;
@@ -1433,6 +1583,8 @@ pub fn prepare_turn_context(
     let save = read_save_data(&wdir, &meta.active_save_id)?;
     record_pending_turn_target(&wdir, &save.save_id, save_current_floor(&save));
     let files = engine_files_subset(&read_world_files_dir(&wdir.join("files"))?);
+    let norms_files = crate::norms::read_world_norms_files(&wdir)?;
+    let global_norms_files = crate::norms::read_global_norms_files(app_data_dir)?;
     let recent: Vec<Value> = save
         .chat_lines
         .iter()
@@ -1445,6 +1597,8 @@ pub fn prepare_turn_context(
         .collect();
     let payload = json!({
         "files": files,
+        "normsFiles": norms_files,
+        "globalNormsFiles": global_norms_files,
         "state": save.state,
         "recentMessages": recent,
         "input": input,
@@ -1465,6 +1619,8 @@ pub fn prepare_bookkeeper_prompt(
     let save = read_save_data(&wdir, &meta.active_save_id)?;
     verify_pending_turn_target(&wdir, &save.save_id, save_current_floor(&save))?;
     let files = engine_files_subset(&read_world_files_dir(&wdir.join("files"))?);
+    let norms_files = crate::norms::read_world_norms_files(&wdir)?;
+    let global_norms_files = crate::norms::read_global_norms_files(app_data_dir)?;
     let living = save
         .session
         .get("living")
@@ -1472,6 +1628,8 @@ pub fn prepare_bookkeeper_prompt(
         .unwrap_or(true);
     let payload = json!({
         "files": files,
+        "normsFiles": norms_files,
+        "globalNormsFiles": global_norms_files,
         "state": save.state,
         "input": input,
         "narration": narration,

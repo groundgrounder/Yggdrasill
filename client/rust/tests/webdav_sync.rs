@@ -953,3 +953,62 @@ async fn maps_dir_plaintext_encrypted_delete_and_conflict_sync() {
     );
     assert_eq!(b.read(&work, png_copy), png_cloud);
 }
+
+#[tokio::test]
+async fn syncs_project_and_global_norms_with_encryption_conflicts_and_deletions() {
+    let dav = MockDav::start().await;
+    let a = dav.device();
+    let b = dav.device();
+    a.update_config(|cfg| cfg.encrypt_works = true);
+    b.update_config(|cfg| cfg.encrypt_works = true);
+
+    let work = a.work().id;
+    let proj_cfg = "文本规范: 净笔\n文风: 冷峻简练\n".as_bytes();
+    let proj_preset = b"---\n\xe6\xa0\x87\xe9\xa2\x98: \xe5\x87\x80\xe7\xac\x94\n---\n\n\xe4\xb8\x8d\xe7\x94\xa8\xe7\xa0\xb4\xe6\x8a\x98\xe5\x8f\xb7\xe3\x80\x82\n";
+    a.write(&work, "files/规范/配置.yaml", proj_cfg);
+    a.write(&work, "files/规范/文本规范/净笔.md", proj_preset);
+
+    let global_rel = "文风/冷白.md";
+    let global_path_a = a.0.join("norms").join(global_rel);
+    let global_path_b = b.0.join("norms").join(global_rel);
+    fs::create_dir_all(global_path_a.parent().unwrap()).unwrap();
+    let g_v1 = b"---\n\xe6\xa0\x87\xe9\xa2\x98: \xe5\x86\xb7\xe7\x99\xbd\n---\n\n\xe7\x9f\xad\xe5\x8f\xa5\xe5\x85\x88\xe8\xa1\x8c\xe3\x80\x82\n";
+    fs::write(&global_path_a, g_v1).unwrap();
+
+    a.sync().await;
+    // 验证云端全局预设已使用 AES-256-GCM 封装
+    let remote_enc = dav.get("norms/files/%E6%96%87%E9%A3%8E/%E5%86%B7%E7%99%BD.md");
+    let enc_json: Value = serde_json::from_slice(&remote_enc).unwrap();
+    assert_eq!(enc_json["format"], "ygg-enc-v1");
+    assert_eq!(enc_json["kdf"], "pbkdf2-sha256");
+
+    b.sync().await;
+    assert_eq!(b.read(&work, "files/规范/配置.yaml"), proj_cfg);
+    assert_eq!(b.read(&work, "files/规范/文本规范/净笔.md"), proj_preset);
+    assert_eq!(fs::read(&global_path_b).unwrap(), g_v1);
+
+    // 双端同时修改同一全局预设 -> 保留冲突副本
+    let g_a = b"---\n\xe6\xa0\x87\xe9\xa2\x98: \xe5\x86\xb7\xe7\x99\xbdA\n---\n\nA\xe7\x89\x88\xe3\x80\x82\n";
+    let g_b = b"---\n\xe6\xa0\x87\xe9\xa2\x98: \xe5\x86\xb7\xe7\x99\xbdB\n---\n\nB\xe7\x89\x88\xe3\x80\x82\n";
+    fs::write(&global_path_a, g_a).unwrap();
+    fs::write(&global_path_b, g_b).unwrap();
+    b.sync().await;
+    let report = a.sync().await;
+    assert_eq!(report.summary, "conflicts_preserved");
+    let conflict = report
+        .conflicts
+        .iter()
+        .find(|c| c.path == "norms/文风/冷白.md")
+        .expect("应报告 norms/文风/冷白.md 冲突");
+    let copy_rel = conflict.copy_path.as_deref().unwrap();
+    assert!(copy_rel.starts_with("norms/文风/冷白.conflict-"));
+    assert!(copy_rel.ends_with(".md"));
+    assert_eq!(fs::read(&global_path_a).unwrap(), g_a);
+    assert_eq!(fs::read(a.0.join(copy_rel)).unwrap(), g_b);
+
+    // 删除传播：A 删除全局预设，B 同步后删除
+    fs::remove_file(&global_path_a).unwrap();
+    a.sync().await;
+    b.sync().await;
+    assert!(!global_path_b.exists());
+}

@@ -17757,6 +17757,10 @@ ${value}
   var CONFIG_KEYS = /* @__PURE__ */ new Set(["文本规范", "文风"]);
   var WINDOWS_RESERVED_RE = /^(?:con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(?:\s*\.|$)/iu;
   var INVALID_NAME_CHAR_RE = /[<>:"/\\|?*\u0000-\u001f\u007f]/u;
+  var DIVIDER_LINE_RE = /^[ \t]*([-*_])\1{2,}[ \t]*$/u;
+  var OPTION_LEAD_RE = /^[ \t]*(?:你可以(?:选择|尝试)?|行动参考|可选行动|行动选项|可选操作|下一步(?:行动)?|你的选择|可供参考)[：:][ \t]*$/u;
+  var OPTION_ITEM_RE = /^[ \t]*(?:[（(](\d+)[)）]|[【\[](\d+)[】\]]|(\d+)[.、)）])[ \t]*(.+)$/u;
+  var MARKDOWN_HEADING_RE = /^[ \t]*#{1,6}[ \t]+/u;
   function normsError(message) {
     return Object.assign(new Error(message), { stage: "norms", errors: [message] });
   }
@@ -18025,6 +18029,17 @@ ${value}
       文风: has(parsed, "文风") ? normalizeStyleBindingValue(parsed.文风, { allowFollow: false }) : "不限定"
     };
   }
+  function stringifyNormsConfig(config = {}) {
+    if (!isMap2(config)) throw normsError("规范配置须为映射对象");
+    for (const key of Object.keys(config)) {
+      if (!CONFIG_KEYS.has(key)) throw normsError(`规范配置含未知顶层键：${key}`);
+    }
+    const normalized = {
+      文本规范: has(config, "文本规范") ? normalizeTextNormsValue(config.文本规范, { allowFollow: false }) : "关闭",
+      文风: has(config, "文风") ? normalizeStyleBindingValue(config.文风, { allowFollow: false }) : "不限定"
+    };
+    return stringifyYaml(normalized, { lineWidth: 0 });
+  }
   function parseNormPresetMarkdown(text3, category, name, label = "") {
     const normalizedCategory = normalizeNormsCategory(category);
     const raw = String(text3 ?? "").replace(/^\uFEFF/u, "").replace(/\r\n/gu, "\n").replace(/\r/gu, "\n");
@@ -18071,6 +18086,57 @@ ${value}
       meta,
       body: normalizeTextNormsBody(body)
     };
+  }
+  function orderPresetMeta(category, meta) {
+    if (!isMap2(meta)) return {};
+    const ordered = {};
+    const preferred = CATEGORY_META_KEYS[category] ?? [];
+    for (const key of preferred) {
+      const val = meta[key];
+      if (val === void 0 || val === null) continue;
+      if (typeof val === "string" && !val.trim()) continue;
+      ordered[key] = typeof val === "string" ? val.trim() : val;
+    }
+    const extras = Object.keys(meta).filter((key) => !preferred.includes(key) && meta[key] !== void 0 && meta[key] !== null).sort(codepointCompare);
+    for (const key of extras) {
+      const val = meta[key];
+      if (typeof val === "string" && !val.trim()) continue;
+      ordered[key] = typeof val === "string" ? val.trim() : val;
+    }
+    return ordered;
+  }
+  function stringifyNormPreset(category, metaOrPreset = {}, bodyArg = void 0) {
+    const normalizedCategory = normalizeNormsCategory(category);
+    let meta = metaOrPreset;
+    let body = bodyArg;
+    if (bodyArg === void 0 && isMap2(metaOrPreset) && has(metaOrPreset, "meta") && isMap2(metaOrPreset.meta)) {
+      meta = metaOrPreset.meta;
+      body = metaOrPreset.body ?? "";
+    }
+    const ordered = orderPresetMeta(normalizedCategory, meta ?? {});
+    const bodyClean = normalizeTextNormsBody(body ?? "");
+    const hasMeta = Object.keys(ordered).length > 0;
+    if (!hasMeta) return bodyClean ? `${bodyClean}
+` : "";
+    const yamlText = stringifyYaml(ordered, { lineWidth: 0 }).trimEnd();
+    if (!bodyClean) return `---
+${yamlText}
+---
+`;
+    return `---
+${yamlText}
+---
+
+${bodyClean}
+`;
+  }
+  function exportBuiltinPresetMarkdown(category, nameOrId) {
+    const normalizedCategory = normalizeNormsCategory(category);
+    const preset = getBuiltinPreset(normalizedCategory, nameOrId);
+    if (!preset) {
+      throw normsError(`找不到内置${normalizedCategory}预设：${String(nameOrId)}`);
+    }
+    return stringifyNormPreset(normalizedCategory, preset.meta, preset.body);
   }
   function normalizeEntryKey(rawKey) {
     return String(rawKey ?? "").replace(/\\/gu, "/").replace(/^\.\//u, "").replace(/^\/+/u, "");
@@ -18478,6 +18544,69 @@ ${value}
       config: { ...pool.config },
       branchId: branchId ?? null
     };
+  }
+  function extractPlayTurnOptions(narration) {
+    const raw = String(narration ?? "");
+    if (!raw.trim()) return { cleanNarration: raw, options: [], extracted: false };
+    const lines = [];
+    const lineRe = /[^\r\n]*(?:\r?\n|$)/gu;
+    let match;
+    while ((match = lineRe.exec(raw)) !== null) {
+      if (match[0].length === 0) break;
+      const text3 = match[0].replace(/\r?\n$/u, "");
+      lines.push({ text: text3, start: match.index, end: match.index + match[0].length });
+    }
+    let endIdx = lines.length - 1;
+    while (endIdx >= 0 && !lines[endIdx].text.trim()) endIdx -= 1;
+    if (endIdx < 0) return { cleanNarration: raw, options: [], extracted: false };
+    let dividerIdx = -1;
+    for (let i = endIdx; i >= 0; i -= 1) {
+      if (DIVIDER_LINE_RE.test(lines[i].text)) {
+        dividerIdx = i;
+        break;
+      }
+    }
+    if (dividerIdx < 0) return { cleanNarration: raw, options: [], extracted: false };
+    const beforeDivider = raw.slice(0, lines[dividerIdx].start);
+    if (!beforeDivider.trim()) return { cleanNarration: raw, options: [], extracted: false };
+    let cursor = dividerIdx + 1;
+    while (cursor <= endIdx && !lines[cursor].text.trim()) cursor += 1;
+    if (cursor <= endIdx && OPTION_LEAD_RE.test(lines[cursor].text)) {
+      cursor += 1;
+      while (cursor <= endIdx && !lines[cursor].text.trim()) cursor += 1;
+    }
+    const options = [];
+    let sawBlankAfterOption = false;
+    for (let i = cursor; i <= endIdx; i += 1) {
+      const line = lines[i].text;
+      if (!line.trim()) {
+        if (options.length > 0) sawBlankAfterOption = true;
+        continue;
+      }
+      const itemMatch = line.match(OPTION_ITEM_RE);
+      if (itemMatch) {
+        const num = Number(itemMatch[1] ?? itemMatch[2] ?? itemMatch[3]);
+        if (num !== options.length + 1) {
+          return { cleanNarration: raw, options: [], extracted: false };
+        }
+        const text3 = itemMatch[4].trim();
+        if (!text3) return { cleanNarration: raw, options: [], extracted: false };
+        options.push(text3);
+        sawBlankAfterOption = false;
+        continue;
+      }
+      if (options.length === 0 || sawBlankAfterOption || MARKDOWN_HEADING_RE.test(line) || DIVIDER_LINE_RE.test(line)) {
+        return { cleanNarration: raw, options: [], extracted: false };
+      }
+      options[options.length - 1] = `${options[options.length - 1]}
+${line.trim()}`;
+    }
+    if (options.length < 2 || options.length > 4) {
+      return { cleanNarration: raw, options: [], extracted: false };
+    }
+    const cleanNarration = beforeDivider.replace(/(?:\r?\n[ \t]*)+$/u, "");
+    if (!cleanNarration.trim()) return { cleanNarration: raw, options: [], extracted: false };
+    return { cleanNarration, options, extracted: true };
   }
 
   // core/play/helpers.mjs
@@ -23318,6 +23447,173 @@ ${nextFiles[basicPath]}
     const parsed = Number(value);
     return Number.isFinite(parsed) ? parsed : fallback;
   }
+  function buildPlayToNovelDraft(playSession, chatEntries = [], options = {}) {
+    const session = isMap2(playSession?.session) ? playSession.session : isMap2(playSession) ? playSession : {};
+    const saveId = String(options.saveId ?? playSession?.saveId ?? session.saveId ?? "save").trim();
+    const rawFloors = Array.isArray(playSession?.floors) ? playSession.floors : Array.isArray(playSession) ? playSession : [];
+    let normalizedFloors = rawFloors.map((fl, idx) => {
+      const floorNum = Number.isFinite(Number(fl?.floor)) ? Number(fl.floor) : idx;
+      const input = stripPlayMetaTags(fl?.input ?? "");
+      const narration = stripPlayMetaTags(fl?.narration ?? "");
+      const st = fl?.state ?? null;
+      const time2 = String(st?.世界?.当前时间 ?? fl?.time ?? "").trim();
+      const worldline2 = String(st?.开局?.世界线 ?? "").trim();
+      const landmark = String(st?.世界?.当前地点?.地标 ?? "").trim();
+      const scene2 = String(st?.世界?.当前地点?.场景 ?? "").trim();
+      const present2 = isMap2(st?.角色) ? Object.entries(st.角色).filter(([, v]) => v?.在场 === true).map(([id]) => id) : [];
+      const roleplay = st?.开局?.玩家?.模式 === "扮演" ? String(st.开局.玩家.扮演角色组 ?? "").trim() : "";
+      return { floor: floorNum, input, narration, time: time2, worldline: worldline2, landmark, scene: scene2, present: present2, roleplay };
+    }).filter((fl) => fl.input.length > 0 || fl.narration.length > 0).sort((a, b) => a.floor - b.floor);
+    if (normalizedFloors.length === 0 && Array.isArray(chatEntries) && chatEntries.length > 0) {
+      const byFloor = /* @__PURE__ */ new Map();
+      for (let i = 0; i < chatEntries.length; i++) {
+        const entry = chatEntries[i];
+        const floorNum = Number.isFinite(Number(entry?.floor)) ? Number(entry.floor) : i;
+        if (!byFloor.has(floorNum)) {
+          byFloor.set(floorNum, { floor: floorNum, input: "", narration: "", time: "", worldline: "", landmark: "", scene: "", present: [], roleplay: "" });
+        }
+        const bucket2 = byFloor.get(floorNum);
+        const cleaned = stripPlayMetaTags(entry?.mes ?? entry?.message ?? "");
+        if (!cleaned) continue;
+        if (entry?.is_user) bucket2.input = [bucket2.input, cleaned].filter(Boolean).join("\n");
+        else bucket2.narration = [bucket2.narration, cleaned].filter(Boolean).join("\n\n");
+      }
+      normalizedFloors = [...byFloor.values()].filter((fl) => fl.input || fl.narration).sort((a, b) => a.floor - b.floor);
+    }
+    if (normalizedFloors.length === 0) {
+      throw new Error("所选扮演存档中没有可改编的剧情轮次");
+    }
+    const minFloor = normalizedFloors[0].floor;
+    const maxFloor = normalizedFloors.at(-1).floor;
+    const fromFloor = optionalPlayFloor(options.fromFloor, minFloor);
+    const toFloor = optionalPlayFloor(options.toFloor, maxFloor);
+    if (fromFloor > toFloor) throw new Error(`轮次范围不合法：${fromFloor} > ${toFloor}`);
+    const selectedFloors = normalizedFloors.filter((fl) => fl.floor >= fromFloor && fl.floor <= toFloor);
+    if (selectedFloors.length === 0) {
+      throw new Error(`轮次范围 ${fromFloor}–${toFloor} 内没有可用剧情记录`);
+    }
+    const maxPerChapter = Math.max(1, Math.min(12, Number(options.maxFloorsPerChapter ?? 4)));
+    const plan = [];
+    let bucket = [];
+    const flush = () => {
+      if (!bucket.length) return;
+      const idx = plan.length + 1;
+      const first = bucket[0];
+      const last = bucket.at(-1);
+      const title = first.landmark ? `第 ${idx} 章 · ${first.landmark}` : `第 ${idx} 章 · 游历纪事（第 ${first.floor}–${last.floor} 轮）`;
+      plan.push({
+        index: idx - 1,
+        title,
+        fromFloor: first.floor,
+        toFloor: last.floor,
+        floorCount: bucket.length,
+        anchorTime: first.time,
+        anchorLocation: first.landmark,
+        summary: (first.narration || first.input).replace(/\s+/gu, " ").slice(0, 72)
+      });
+      bucket = [];
+    };
+    for (const fl of selectedFloors) {
+      if (bucket.length > 0) {
+        const prev = bucket.at(-1);
+        const locChanged = prev.landmark && fl.landmark && prev.landmark !== fl.landmark;
+        if (bucket.length >= maxPerChapter || locChanged && bucket.length >= 2) flush();
+      }
+      bucket.push(fl);
+    }
+    flush();
+    const firstFloor = selectedFloors[0];
+    const lastFloor = selectedFloors.at(-1);
+    const fallbackState = playSession?.state ?? null;
+    const worldline = firstFloor.worldline || fallbackState?.开局?.世界线 || "";
+    const time = firstFloor.time || fallbackState?.世界?.当前时间 || "";
+    const location = firstFloor.landmark || fallbackState?.世界?.当前地点?.地标 || "";
+    const scene = firstFloor.scene || fallbackState?.世界?.当前地点?.场景 || "";
+    const pov = isText(options.pov) ? options.pov.trim() : firstFloor.roleplay || (fallbackState?.开局?.玩家?.模式 === "扮演" ? fallbackState.开局.玩家.扮演角色组 : "");
+    const presentSet = /* @__PURE__ */ new Set();
+    for (const fl of selectedFloors) fl.present.forEach((id) => presentSet.add(id));
+    if (pov) presentSet.add(pov);
+    const present = [...presentSet];
+    const chapterTitle = isText(options.title) ? options.title.trim() : plan[0].title;
+    const outline = phrase(plan[0].summary) || `改编自存档 ${saveId} 第 ${firstFloor.floor}–${lastFloor.floor} 轮`;
+    const frontmatter = {
+      标题: chapterTitle,
+      状态: "草稿",
+      梗概: outline,
+      ...time ? { 时间: time } : {},
+      ...worldline ? { 世界线: worldline } : {},
+      ...location ? { 地点: location } : {},
+      ...scene && scene !== location ? { 场景: scene } : {},
+      ...pov ? { 视角: pov } : {},
+      ...present.length ? { 出场: present } : {},
+      来源存档: { 存档ID: saveId, 楼层: [firstFloor.floor, lastFloor.floor] },
+      已记账: false
+    };
+    const transcriptBlocks = selectedFloors.map((fl) => {
+      const header = [`[第 ${fl.floor} 轮]`, fl.time, fl.landmark].filter(Boolean).join(" · ");
+      const parts = [header];
+      if (fl.input) parts.push(`行动：${fl.input}`);
+      if (fl.narration) parts.push(fl.narration);
+      return parts.join("\n");
+    });
+    const bodyParts = [
+      `<!-- 来源存档：${saveId}，轮次 ${firstFloor.floor}–${lastFloor.floor}；以下为扮演实录净文本骨架，请润色改编为正式章节 -->`,
+      ...selectedFloors.map((fl) => fl.narration || fl.input).filter(Boolean)
+    ];
+    const body = bodyParts.join("\n\n");
+    const chapterMarkdown = stringifyNovelMarkdown(frontmatter, body);
+    const style = isText(options.style) ? options.style.trim() : "克制流畅的长篇文学叙事";
+    const hasNormsOption = Boolean(
+      options.normsPool || options.normsFiles || isText(options.textNorms) || isText(options.stylePreset)
+    );
+    const resolvedNorms = hasNormsOption ? resolveNovelNorms(
+      options.novelTree ?? null,
+      options.branchId ?? null,
+      options.normsPool ?? (options.normsFiles ? scanNormsPool(options.normsFiles) : scanNormsPool({})),
+      { textNorms: options.textNorms, stylePreset: options.stylePreset, writingStyle: options.style }
+    ) : null;
+    const resolvedStyleNote = resolvedNorms?.style.note || (isText(options.style) ? style : "");
+    const targetStyleLine = resolvedNorms?.style.enabled ? resolvedStyleNote ? `4. 目标文风：${resolvedNorms.style.active}（补充：${resolvedStyleNote}）。` : `4. 目标文风：${resolvedNorms.style.active}。` : `4. 目标文风：${style}。`;
+    const systemLines = [
+      "你是一位资深小说改编编辑，负责将 Yggdrasill 交互式扮演记录润色改编为正式长篇小说章节。",
+      "1. 忠实保留原扮演记录中的人物言行、抉择、因果转折与时间/地点状态，不得篡改既定事实。",
+      "2. 彻底剥离交互提示、选项编号、轮次标记与第二人称操控腔，融合成完整文学叙事。",
+      `3. 叙事视点：${pov ? `以「${pov}」为 POV 视点` : "第三人称贴近主角视点"}。`,
+      targetStyleLine,
+      "5. 直接输出润色后的小说正文，不要附带元说明或系统标签。"
+    ];
+    if (resolvedNorms?.style.enabled && resolvedNorms.style.content) {
+      systemLines.push("", `【文风指引：${resolvedNorms.style.active}】`, resolvedNorms.style.content);
+    }
+    if (resolvedNorms?.textNorms.enabled) {
+      systemLines.push("", "【文本规范】", resolvedNorms.textNorms.content);
+    }
+    const systemPrompt = systemLines.join("\n");
+    const userPrompt = [
+      `改编来源：存档 ${saveId}（第 ${firstFloor.floor} 轮 至 第 ${lastFloor.floor} 轮，共 ${selectedFloors.length} 轮）`,
+      `拟定章节：${chapterTitle}`,
+      "",
+      transcriptBlocks.join("\n\n---\n\n")
+    ].join("\n");
+    return {
+      ok: true,
+      saveId,
+      totalFloors: normalizedFloors.length,
+      availableRange: { minFloor, maxFloor },
+      range: { fromFloor: firstFloor.floor, toFloor: lastFloor.floor },
+      anchor: { worldline: worldline || null, time: time || null, location: location || null, scene: scene || null, pov: pov || null, present },
+      plan,
+      selectedSection: plan[0],
+      frontmatter,
+      body,
+      chapterMarkdown,
+      ...resolvedNorms ? { norms: resolvedNorms } : {},
+      messages: [
+        { role: "system", content: systemPrompt },
+        { role: "user", content: userPrompt }
+      ]
+    };
+  }
 
   // core/novel-export.mjs
   function escapeXml(text3) {
@@ -25354,7 +25650,7 @@ ${nextFiles[basicPath]}
     const hasWorldbookPrefix = normalizedPairs.some(([key]) => key.startsWith("世界书/"));
     const out = {};
     for (const [key, content] of normalizedPairs) {
-      const isProjectMeta = key === "卡面.yaml" || key === "yggdrasill.yaml" || key.startsWith("世界书/") || key.startsWith("作者资料/") || key.startsWith("地图/") || key.startsWith("外观/") || key.startsWith("小说/");
+      const isProjectMeta = key === "卡面.yaml" || key === "yggdrasill.yaml" || key.startsWith("世界书/") || key.startsWith("作者资料/") || key.startsWith("地图/") || key.startsWith("外观/") || key.startsWith("小说/") || key.startsWith("规范/");
       const normalizedKey = hasWorldbookPrefix || isProjectMeta ? key : `世界书/${key}`;
       out[normalizedKey] = content;
     }
@@ -25582,18 +25878,31 @@ ${nextFiles[basicPath]}
     const result = await initCardSession({ files, ...options });
     return JSON.stringify(result);
   }
+  function buildMergedNormsPool(payload = {}, fallbackFiles = null) {
+    if (payload.normsPool) return payload.normsPool;
+    const projectNorms = payload.normsFiles ?? (fallbackFiles ? extractNormsFiles(fallbackFiles).normsFiles : {});
+    const globalNorms = payload.globalNormsFiles ?? null;
+    if (!payload.normsFiles && !globalNorms && !fallbackFiles) return null;
+    return scanNormsPool(projectNorms, { globalFiles: globalNorms });
+  }
   async function playBuildContext(payloadJson) {
     const payload = JSON.parse(payloadJson);
     const bundled = getBundledDefaults();
+    const normsPool = buildMergedNormsPool(payload, payload.files ?? null);
     const result = await buildPlayContext({
       ...payload,
+      ...normsPool ? { normsPool } : {},
       templates: { ...bundled.templates, ...payload.templates ?? {} }
     });
     return JSON.stringify(result);
   }
   async function playBuildBookkeeperPrompt(payloadJson) {
     const payload = JSON.parse(payloadJson);
-    const result = await buildPlayBookkeeperPrompt(payload);
+    const normsPool = buildMergedNormsPool(payload, payload.files ?? null);
+    const result = await buildPlayBookkeeperPrompt({
+      ...payload,
+      ...normsPool ? { normsPool } : {}
+    });
     return JSON.stringify(result);
   }
   async function playCommitTurn(payloadJson) {
@@ -26551,7 +26860,7 @@ ${nextFiles[basicPath]}
     const normalized = normalizeProjectFilesMap(filesInput ?? {});
     const out = {};
     for (const [key, content] of Object.entries(normalized)) {
-      if (key.startsWith("小说/")) continue;
+      if (key.startsWith("小说/") || key.startsWith("规范/")) continue;
       out[key] = content;
     }
     return out;
@@ -27374,18 +27683,40 @@ ${draft.chapterTail.trim()}`);
     const overviewText = (catalog.texts ?? []).slice(0, 3).map((t) => summarizeValue(t.内容)).filter(Boolean).join("\n").slice(0, 800);
     const style = typeof options.style === "string" && options.style.trim() ? options.style.trim() : "温润克制的长篇文学叙事，衔接自然、节奏舒展";
     const povGroupId = typeof options.povGroupId === "string" && options.povGroupId.trim() ? options.povGroupId.trim() : null;
-    const systemPrompt = [
+    const hasNormsInputs = Boolean(
+      options.normsPool || options.normsFiles || options.globalNormsFiles || typeof options.textNorms === "string" && options.textNorms.trim() || typeof options.stylePreset === "string" && options.stylePreset.trim() || Object.keys(files ?? {}).some((k) => k.replace(/\\/gu, "/").replace(/^\.\//u, "").replace(/^\/+/u, "").startsWith("规范/"))
+    );
+    const resolvedNorms = hasNormsInputs ? resolveNovelNorms(
+      options.novelTree ?? (Object.keys(files ?? {}).some((k) => k.replace(/\\/gu, "/").replace(/^\.\//u, "").replace(/^\/+/u, "").startsWith("小说/")) ? scanNovelTree(files) : null),
+      options.branchId ?? null,
+      buildMergedNormsPool(options, files),
+      {
+        textNorms: options.textNorms,
+        stylePreset: options.stylePreset,
+        writingStyle: options.style
+      }
+    ) : null;
+    const resolvedStyleNote = resolvedNorms?.style?.note || style;
+    const targetStyleLine = resolvedNorms?.style?.enabled ? resolvedStyleNote ? `4. 目标文风：${resolvedNorms.style.active}（补充：${resolvedStyleNote}）。` : `4. 目标文风：${resolvedNorms.style.active}。` : `4. 目标文风：${style}。`;
+    const systemLines = [
       "你是一位资深小说改编编辑，擅长将交互式跑团/角色扮演记录润色改编为流畅、完整、可直接出版的长篇小说章节。",
       "【改编准则】",
       "1. 忠实保留原记录中的人物言行、关键抉择、因果转折与世界书时间/地点状态，不得凭空篡改已发生的事实。",
       "2. 彻底去除交互式游戏的系统提示、选项列表、楼层标记、指令标签或第二人称操控感，融合成浑然一体的文学叙事。",
       `3. 叙事视角：${povGroupId ? `以「${povGroupId}」为核心视点` : "第三人称贴近主角视点"}。`,
-      `4. 目标文风：${style}。`,
+      targetStyleLine,
       "5. 直接输出润色后的章节正文（无需重复输出章节标题，不要附带任何编者注或说明）。",
       overviewText ? `
 【世界背景参考】
 ${overviewText}` : ""
-    ].filter(Boolean).join("\n");
+    ].filter(Boolean);
+    if (resolvedNorms?.style?.enabled && resolvedNorms.style.content) {
+      systemLines.push("", `【文风指引：${resolvedNorms.style.active}】`, resolvedNorms.style.content);
+    }
+    if (resolvedNorms?.textNorms?.enabled) {
+      systemLines.push("", "【文本规范】", resolvedNorms.textNorms.content);
+    }
+    const systemPrompt = systemLines.join("\n");
     const transcript = activeFloors.map((fl) => {
       const header = [`[第 ${fl.floor} 楼]`, fl.time, fl.location].filter(Boolean).join(" · ");
       const parts = [header];
@@ -27407,6 +27738,7 @@ ${overviewText}` : ""
       range: { fromFloor: selectedFloors[0].floor, toFloor: selectedFloors[selectedFloors.length - 1].floor },
       plan,
       selectedSection: activeSection,
+      ...resolvedNorms ? { norms: resolvedNorms } : {},
       messages: [
         { role: "system", content: systemPrompt },
         { role: "user", content: userPrompt }
@@ -30283,7 +30615,90 @@ ${formattedText}`;
   }
   function novelBuildContextCore(filesJson, chapterPath, optionsJson = "{}") {
     const files = JSON.parse(filesJson);
-    return buildNovelContext(files, scanNovelTree(files), chapterPath, JSON.parse(optionsJson));
+    const options = parseOptionalJson(optionsJson, {}) ?? {};
+    const normsPool = buildMergedNormsPool(options, files);
+    return buildNovelContext(files, scanNovelTree(files), chapterPath, {
+      ...options,
+      ...normsPool ? { normsPool } : {}
+    });
+  }
+  function novelBuildPlayToNovelDraft(playSessionJson, chatEntriesJson = "[]", optionsJson = "{}") {
+    const playSession = parseOptionalJson(playSessionJson, {}) ?? {};
+    const chatEntries = parseOptionalJson(chatEntriesJson, []) ?? [];
+    const options = parseOptionalJson(optionsJson, {}) ?? {};
+    const normsPool = buildMergedNormsPool(options, null);
+    return buildPlayToNovelDraft(playSession, chatEntries, {
+      ...options,
+      ...normsPool ? { normsPool } : {}
+    });
+  }
+  function normsScanPool(normsFilesJson = "{}", globalNormsFilesJson = "{}") {
+    const projectNorms = parseOptionalJson(normsFilesJson, {}) ?? {};
+    const globalNorms = parseOptionalJson(globalNormsFilesJson, null);
+    return {
+      ok: true,
+      ...scanNormsPool(projectNorms, { globalFiles: globalNorms })
+    };
+  }
+  function normsExportBuiltin(category, nameOrId) {
+    return {
+      ok: true,
+      category,
+      name: nameOrId,
+      markdown: exportBuiltinPresetMarkdown(category, nameOrId)
+    };
+  }
+  function normsStringifyConfig(configJson = "{}") {
+    const config = parseOptionalJson(configJson, {}) ?? {};
+    return {
+      ok: true,
+      yaml: stringifyNormsConfig(config)
+    };
+  }
+  function normsValidatePresetName(name) {
+    return {
+      ok: true,
+      name: validatePresetName(name)
+    };
+  }
+  function normsParsePreset(markdownText = "", category = "文本规范", name = "") {
+    return {
+      ok: true,
+      ...parseNormPresetMarkdown(markdownText, category, name)
+    };
+  }
+  function normsStringifyPreset(category, metaJson = "{}", body = "") {
+    const meta = parseOptionalJson(metaJson, {}) ?? {};
+    return {
+      ok: true,
+      markdown: stringifyNormPreset(category, meta, body)
+    };
+  }
+  function playUpdatePreferences(payloadJson) {
+    const payload = JSON.parse(payloadJson);
+    const session = payload.session ?? {};
+    const patch = payload.patch ?? {};
+    return updatePlayPreferences(session, patch, { nowIso: payload.nowIso });
+  }
+  function playResolveNorms(payloadJson) {
+    const payload = JSON.parse(payloadJson);
+    const pool = buildMergedNormsPool(payload, payload.files ?? null) ?? scanNormsPool({});
+    return {
+      ok: true,
+      ...resolvePlayNorms(payload.preferences ?? null, pool)
+    };
+  }
+  function playExtractTurnOptions(narration = "") {
+    return extractPlayTurnOptions(narration);
+  }
+  function novelResolveNorms(payloadJson) {
+    const payload = JSON.parse(payloadJson);
+    const pool = buildMergedNormsPool(payload, payload.files ?? null) ?? scanNormsPool({});
+    const novelTree = payload.novelTree ?? (payload.files ? scanNovelTree(payload.files) : null);
+    return {
+      ok: true,
+      ...resolveNovelNorms(novelTree, payload.branchId ?? null, pool, payload.options ?? {})
+    };
   }
   function novelCheckConsistencyCore(filesJson, chapterPath = "") {
     const files = JSON.parse(filesJson);
@@ -30413,6 +30828,7 @@ ${formattedText}`;
     exportEventTreeMd,
     novelScanTree,
     novelBuildContextCore,
+    novelBuildPlayToNovelDraft,
     novelCheckConsistencyCore,
     novelBuildReviewPromptCore,
     novelBuildSyncPromptCore,
@@ -30422,6 +30838,16 @@ ${formattedText}`;
     novelStringifyMarkdownCore,
     novelParseMarkdownCore,
     novelStringifyYamlCore,
+    novelResolveNorms,
+    normsScanPool,
+    normsExportBuiltin,
+    normsStringifyConfig,
+    normsValidatePresetName,
+    normsParsePreset,
+    normsStringifyPreset,
+    playUpdatePreferences,
+    playResolveNorms,
+    playExtractTurnOptions,
     playStatus,
     searchTextLines,
     checkWorldbook,

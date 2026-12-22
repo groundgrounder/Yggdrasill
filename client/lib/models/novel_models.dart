@@ -298,6 +298,9 @@ class NovelWhatIfBranchModel {
     this.baseAnchorTime,
     this.baseAnchorEventId,
     required this.premise,
+    this.textNorms = '跟随作品默认',
+    this.stylePreset = '跟随作品默认',
+    this.effectiveNorms,
     required this.historyChoices,
     required this.createdAt,
     required this.updatedAt,
@@ -307,6 +310,8 @@ class NovelWhatIfBranchModel {
     final rawChoices = map['history_choices'] is Map
         ? Map<String, dynamic>.from(map['history_choices'] as Map)
         : const <String, dynamic>{};
+    final tn = (map['text_norms'] ?? '跟随作品默认').toString().trim();
+    final sp = (map['style_preset'] ?? '跟随作品默认').toString().trim();
     return NovelWhatIfBranchModel(
       id: (map['id'] ?? '').toString(),
       title: (map['title'] ?? '').toString(),
@@ -314,6 +319,11 @@ class NovelWhatIfBranchModel {
       baseAnchorTime: _optStr(map['base_anchor_time']),
       baseAnchorEventId: _optStr(map['base_anchor_event_id']),
       premise: (map['premise'] ?? '').toString(),
+      textNorms: tn.isEmpty ? '跟随作品默认' : tn,
+      stylePreset: sp.isEmpty ? '跟随作品默认' : sp,
+      effectiveNorms: map['effective_norms'] is Map
+          ? Map<String, dynamic>.from(map['effective_norms'] as Map)
+          : null,
       historyChoices: rawChoices.map(
         (String k, dynamic v) => MapEntry<String, String>(k, v.toString()),
       ),
@@ -328,6 +338,9 @@ class NovelWhatIfBranchModel {
   final String? baseAnchorTime;
   final String? baseAnchorEventId;
   final String premise;
+  final String textNorms;
+  final String stylePreset;
+  final Map<String, dynamic>? effectiveNorms;
   final Map<String, String> historyChoices;
   final String createdAt;
   final String updatedAt;
@@ -340,6 +353,9 @@ class NovelWorkspaceModel {
     required this.bookTitle,
     required this.authorNote,
     required this.defaultStyle,
+    this.textNorms = '跟随作品默认',
+    this.stylePreset = '跟随作品默认',
+    this.effectiveNorms,
     required this.chapters,
     required this.branches,
     this.activeChapterId,
@@ -362,6 +378,8 @@ class NovelWorkspaceModel {
           (m) => NovelWhatIfBranchModel.fromJson(Map<String, dynamic>.from(m)),
         )
         .toList();
+    final tn = (manifest['text_norms'] ?? '跟随作品默认').toString().trim();
+    final sp = (manifest['style_preset'] ?? '跟随作品默认').toString().trim();
 
     return NovelWorkspaceModel(
       worldId: (map['world_id'] ?? '').toString(),
@@ -369,6 +387,11 @@ class NovelWorkspaceModel {
       bookTitle: (manifest['book_title'] ?? map['world_title'] ?? '').toString(),
       authorNote: (manifest['author_note'] ?? '').toString(),
       defaultStyle: (manifest['default_style'] ?? '').toString(),
+      textNorms: tn.isEmpty ? '跟随作品默认' : tn,
+      stylePreset: sp.isEmpty ? '跟随作品默认' : sp,
+      effectiveNorms: manifest['effective_norms'] is Map
+          ? Map<String, dynamic>.from(manifest['effective_norms'] as Map)
+          : null,
       chapters: rawChapters,
       branches: rawBranches,
       activeChapterId: _optStr(map['active_chapter_id']),
@@ -382,6 +405,9 @@ class NovelWorkspaceModel {
   final String bookTitle;
   final String authorNote;
   final String defaultStyle;
+  final String textNorms;
+  final String stylePreset;
+  final Map<String, dynamic>? effectiveNorms;
   final List<NovelChapterMetaModel> chapters;
   final List<NovelWhatIfBranchModel> branches;
   final String? activeChapterId;

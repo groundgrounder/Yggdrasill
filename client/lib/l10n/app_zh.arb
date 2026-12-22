@@ -2205,5 +2205,111 @@
         "type": "String"
       }
     }
+  },
+  "ideExplorerSectionNorms": "规范",
+  "normsManageTitle": "预设管理",
+  "normsManageAction": "管理预设",
+  "normsCategoryText": "文本规范",
+  "normsCategoryStyle": "文风",
+  "normsCategoryNarrator": "旁白",
+  "normsProjectDefaultsTitle": "作品默认",
+  "normsScopeBuiltin": "内置",
+  "normsScopeGlobal": "全局",
+  "normsScopeProject": "作品",
+  "normsBindingFollow": "跟随作品默认",
+  "normsBindingOff": "关闭",
+  "normsBindingBuiltin": "内置默认",
+  "normsBindingUnset": "不限定",
+  "normsActionNew": "新建",
+  "normsActionCopyBuiltin": "复制底稿",
+  "normsActionEdit": "编辑",
+  "normsActionDelete": "删除",
+  "normsActionSave": "保存",
+  "normsFieldName": "预设名称",
+  "normsFieldNameHint": "例如：短句白描",
+  "normsFieldScope": "保存范围",
+  "normsFieldTitle": "标题",
+  "normsFieldSummary": "简介",
+  "normsFieldPov": "人称",
+  "normsFieldLength": "单轮篇幅",
+  "normsFieldNarratorName": "称呼",
+  "normsFieldNarratorRole": "身份",
+  "normsFieldNarratorTraits": "性格立场",
+  "normsFieldNarratorVoice": "口吻",
+  "normsFieldBody": "正文",
+  "normsFieldBodyHint": "使用纯文本 Markdown 编写规则。",
+  "normsDeleteConfirmTitle": "删除预设",
+  "normsDeleteConfirmBody": "确定删除「{name}」？引用该预设的作品默认项会自动重置。",
+  "@normsDeleteConfirmBody": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "normsReadonlyHint": "内置预设只读，可复制底稿后修改。",
+  "normsNameRequired": "请输入预设名称",
+  "normsSavedNotice": "预设已保存",
+  "normsDeletedNotice": "预设已删除",
+  "normsProjectDefaultSaved": "作品默认已更新",
+  "normsProjectUnavailable": "当前未打开作品，仅可管理全局预设。",
+  "normsMissingPresetBadge": "未找到",
+  "normsEmptyCategory": "暂无预设",
+  "playPrefsTooltip": "偏好",
+  "playPrefsSheetTitle": "扮演偏好",
+  "playPrefsSectionTextNorms": "文本规范",
+  "playPrefsCustomNormsLabel": "补充要求",
+  "playPrefsCustomNormsHint": "可选，追加到当前文本规范之后",
+  "playPrefsSectionStyle": "文风",
+  "playPrefsStyleModeInherit": "跟随默认",
+  "playPrefsStyleModeOff": "不启用",
+  "playPrefsStyleModeCustom": "自定义",
+  "playPrefsStylePresetLabel": "文风预设",
+  "playPrefsStyleCustomLabel": "补充说明",
+  "playPrefsStylePovLabel": "人称",
+  "playPrefsStylePovHint": "例如：第三人称",
+  "playPrefsStyleLengthLabel": "单轮篇幅",
+  "playPrefsStyleLengthHint": "例如：约 600 字",
+  "playPrefsSectionNarrator": "旁白角色",
+  "playPrefsNarratorEnable": "启用旁白角色",
+  "playPrefsNarratorPresetLabel": "旁白预设",
+  "playPrefsNarratorNone": "不选用预设",
+  "playPrefsSectionLiving": "动态设定",
+  "playPrefsLivingTitle": "允许动态新增设定",
+  "playPrefsLivingDesc": "开启后，后台状态更新可提出新人物、新地点或新装备供你确认。",
+  "playPrefsSectionTurnOptions": "行动选项",
+  "playPrefsTurnOptionsTitle": "显示结尾行动选项",
+  "playPrefsTurnOptionsDesc": "开启后，将结尾编号参考拆分为可点选按钮，不会写入正文。",
+  "playPrefsOpeningFoldTitle": "扮演偏好",
+  "playPrefsOpeningFoldHint": "可选配置",
+  "playPrefsSaveFailed": "保存偏好失败：{error}",
+  "@playPrefsSaveFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "playTurnOptionsStripLabel": "行动参考",
+  "novelNormsTextLabel": "文本规范",
+  "novelNormsStyleLabel": "文风预设",
+  "novelNormsEffectiveSummary": "当前生效：{textNorms} · {style}",
+  "@novelNormsEffectiveSummary": {
+    "placeholders": {
+      "textNorms": {
+        "type": "String"
+      },
+      "style": {
+        "type": "String"
+      }
+    }
+  },
+  "novelNormsSaveFailed": "更新规范失败：{error}",
+  "@novelNormsSaveFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
   }
 }

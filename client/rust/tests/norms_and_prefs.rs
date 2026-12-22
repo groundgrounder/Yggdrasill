@@ -1,0 +1,721 @@
+use std::fs;
+use std::io::Read;
+use std::path::PathBuf;
+
+use base64::{engine::general_purpose::STANDARD as B64, Engine};
+use serde_json::{json, Value};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpListener;
+use tokio::task::JoinHandle;
+use ygg_rust_core::api::agent::{
+    rollback_turn_snapshot, run_turn, AgentProjectTarget, AgentRunRequest, AgentStreamEvent,
+    AgentToolProtocol,
+};
+use ygg_rust_core::{norms, novel, package, storage, workspace};
+
+const EXPECTED_FINGERPRINT: &str =
+    "de5d34d72bea7c7460639f54bc764613c60c75e73bea887d55bdf7550a9cd9fd";
+
+struct TempEnv {
+    root: PathBuf,
+    app: PathBuf,
+}
+
+impl TempEnv {
+    fn new(label: &str) -> Self {
+        let root = std::env::temp_dir().join(storage::generate_id(&format!(
+            "ygg-norms-{label}-{}",
+            std::process::id()
+        )));
+        let app = root.join("app");
+        fs::create_dir_all(&app).unwrap();
+        Self { root, app }
+    }
+
+    fn app_str(&self) -> &str {
+        self.app.to_str().unwrap()
+    }
+}
+
+impl Drop for TempEnv {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.root);
+    }
+}
+
+fn read_png_chara_json(png_bytes: &[u8]) -> Value {
+    assert_eq!(&png_bytes[..8], b"\x89PNG\r\n\x1a\n");
+    let mut pos = 8usize;
+    while pos + 8 <= png_bytes.len() {
+        let len = u32::from_be_bytes(png_bytes[pos..pos + 4].try_into().unwrap()) as usize;
+        let kind = &png_bytes[pos + 4..pos + 8];
+        let data = &png_bytes[pos + 8..pos + 8 + len];
+        if kind == b"tEXt" {
+            if let Some(nul) = data.iter().position(|&b| b == 0) {
+                let keyword = &data[..nul];
+                if keyword == b"chara" {
+                    let b64 = std::str::from_utf8(&data[nul + 1..]).unwrap();
+                    let raw = B64.decode(b64).unwrap();
+                    return serde_json::from_slice(&raw).unwrap();
+                }
+            }
+        }
+        pos += 12 + len;
+    }
+    panic!("PNG missing tEXt chara chunk");
+}
+
+fn card_bundle_literal(card_json: &Value) -> String {
+    card_json.to_string()
+}
+
+#[test]
+fn norms_crud_layering_config_reset_and_security() {
+    let env = TempEnv::new("crud");
+    let world = storage::create_sandbox_world(
+        env.app_str(),
+        "雾港纪事".into(),
+        "潮湿的港口城市。".into(),
+        "林岚".into(),
+        "汽笛响起。".into(),
+    )
+    .unwrap();
+
+    // 初始概览含 1 套文本规范 + 6 套文风 + 2 套旁白
+    let ov: Value = serde_json::from_str(
+        &norms::load_overview_json(env.app_str(), Some(&world.id), None).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(ov["presets"]["文本规范"].as_array().unwrap().len(), 1);
+    assert_eq!(ov["presets"]["文风"].as_array().unwrap().len(), 6);
+    assert_eq!(ov["presets"]["旁白"].as_array().unwrap().len(), 2);
+
+    // 导出内置底稿
+    let builtin_raw = norms::export_builtin_markdown("文本规范", "内置默认").unwrap();
+    let builtin: Value = serde_json::from_str(&builtin_raw).unwrap();
+    assert_eq!(builtin["ok"], true);
+    assert!(builtin["markdown"].as_str().unwrap().contains("破折号"));
+
+    // 剥离结尾行动选项
+    let ext_raw = norms::extract_turn_options(
+        "雨停了，栈桥边只剩一盏灯。\n\n---\n你可以选择：\n1. 走向灯塔\n2. 回船舱整理行李\n3. 在桥头等待",
+    )
+    .unwrap();
+    let ext: Value = serde_json::from_str(&ext_raw).unwrap();
+    assert_eq!(ext["extracted"], true);
+    assert_eq!(ext["cleanNarration"], "雨停了，栈桥边只剩一盏灯。");
+    assert_eq!(ext["options"].as_array().unwrap().len(), 3);
+
+    // 保存全局预设与同名作品预设，验证 project > global 覆盖
+    norms::save_preset(
+        env.app_str(),
+        "global",
+        Some(&world.id),
+        None,
+        "文本规范",
+        "港湾规矩",
+        &json!({"标题": "全局版", "简介": "全局复用"}).to_string(),
+        "全局禁用比喻。",
+    )
+    .unwrap();
+    norms::save_preset(
+        env.app_str(),
+        "project",
+        Some(&world.id),
+        None,
+        "文本规范",
+        "港湾规矩",
+        &json!({"标题": "作品版", "简介": "本作覆写"}).to_string(),
+        "作品禁止拖腔。",
+    )
+    .unwrap();
+    let ov_layered: Value = serde_json::from_str(
+        &norms::load_overview_json(env.app_str(), Some(&world.id), None).unwrap(),
+    )
+    .unwrap();
+    let found = ov_layered["presets"]["文本规范"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["name"] == "港湾规矩")
+        .unwrap();
+    assert_eq!(found["source"], "project");
+    assert_eq!(found["meta"]["标题"], "作品版");
+
+    // 绑定作品默认并删除作品预设 -> 自动重置 规范/配置.yaml
+    norms::update_project_config(env.app_str(), Some(&world.id), None, "港湾规矩", "冷峻简练")
+        .unwrap();
+    let del: Value = serde_json::from_str(
+        &norms::delete_preset(
+            env.app_str(),
+            "project",
+            Some(&world.id),
+            None,
+            "文本规范",
+            "港湾规矩",
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(del["configReset"], true);
+    assert_eq!(del["config"]["文本规范"], "关闭");
+    assert_eq!(del["config"]["文风"], "冷峻简练");
+
+    // 拒绝非法路径穿越与保留名
+    assert!(norms::save_preset(
+        env.app_str(),
+        "project",
+        Some(&world.id),
+        None,
+        "文本规范",
+        "../越界",
+        "{}",
+        "bad"
+    )
+    .is_err());
+    assert!(norms::save_preset(
+        env.app_str(),
+        "global",
+        None,
+        None,
+        "文本规范",
+        "内置默认",
+        "{}",
+        "bad"
+    )
+    .is_err());
+
+    // 拒绝符号链接越界读取
+    #[cfg(unix)]
+    {
+        let secret = env.root.join("outside.md");
+        fs::write(&secret, "SECRET").unwrap();
+        let cat_dir = env.app.join("norms/文本规范");
+        fs::create_dir_all(&cat_dir).unwrap();
+        std::os::unix::fs::symlink(&secret, cat_dir.join("软链.md")).unwrap();
+        assert!(norms::load_overview_json(env.app_str(), Some(&world.id), None).is_err());
+    }
+}
+
+#[test]
+fn storage_novel_three_tier_inheritance_and_png_excludes_norms() {
+    let env = TempEnv::new("inherit");
+    let world = storage::create_sandbox_world(
+        env.app_str(),
+        "长川志".into(),
+        "沿江小镇。".into(),
+        "许舟".into(),
+        "江水拍岸。".into(),
+    )
+    .unwrap();
+
+    // 全局文风预设 + 作品自定义文本规范与默认绑定
+    norms::save_preset(
+        env.app_str(),
+        "global",
+        Some(&world.id),
+        None,
+        "文风",
+        "江风散笔",
+        &json!({"标题": "江风散笔", "人称": "第三人称", "篇幅": "约 500 字"}).to_string(),
+        "写景疏朗，少用堆砌。",
+    )
+    .unwrap();
+    norms::save_preset(
+        env.app_str(),
+        "project",
+        Some(&world.id),
+        None,
+        "文本规范",
+        "净笔",
+        &json!({"标题": "净笔"}).to_string(),
+        "禁用破折号与八股微表情。",
+    )
+    .unwrap();
+    norms::save_preset(
+        env.app_str(),
+        "project",
+        Some(&world.id),
+        None,
+        "旁白",
+        "渡口说书",
+        &json!({"称呼": "老渡", "身份": "江边说书人", "性格立场": "促狭克制", "口吻": "平实老练"})
+            .to_string(),
+        "只在转场时点评一句。",
+    )
+    .unwrap();
+    norms::update_project_config(env.app_str(), Some(&world.id), None, "净笔", "江风散笔").unwrap();
+
+    // 开局自定义 living=false + preferences
+    let opened_raw = storage::create_save_with_opening(
+        env.app_str(),
+        &world.id,
+        "净笔线".into(),
+        json!({
+            "living": false,
+            "preferences": {
+                "textNorms": "inherit",
+                "turnOptions": true,
+                "style": {"mode": "inherit"},
+                "narratorPersona": {"enabled": true, "preset": "渡口说书"}
+            }
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let opened: Value = serde_json::from_str(&opened_raw).unwrap();
+    assert_eq!(opened["living"], false);
+    assert_eq!(
+        opened["preferences"]["narratorPersona"]["preset"],
+        "渡口说书"
+    );
+
+    // 验证扮演上下文与后台提示词均注入三级规范与旁白隔离
+    let ctx_raw =
+        storage::prepare_turn_context(env.app_str(), &world.id, "望向江面。".into()).unwrap();
+    let ctx: Value = serde_json::from_str(&ctx_raw).unwrap();
+    let rendered = ctx["rendered"].as_str().unwrap();
+    assert!(rendered.contains("禁用破折号与八股微表情。"), "{rendered}");
+    assert!(rendered.contains("写景疏朗，少用堆砌。"), "{rendered}");
+    assert!(rendered.contains("老渡"), "{rendered}");
+
+    let keeper_raw = storage::prepare_bookkeeper_prompt(
+        env.app_str(),
+        &world.id,
+        "望向江面。".into(),
+        "江风吹动帆布。".into(),
+    )
+    .unwrap();
+    let keeper: Value = serde_json::from_str(&keeper_raw).unwrap();
+    assert_eq!(keeper["living"], false);
+    assert!(keeper["system"].as_str().unwrap().contains("老渡"));
+
+    // 更新存档偏好
+    let updated_raw = storage::update_save_preferences(
+        env.app_str(),
+        &world.id,
+        json!({"textNorms": "off", "turnOptions": false}).to_string(),
+        Some(true),
+    )
+    .unwrap();
+    let updated: Value = serde_json::from_str(&updated_raw).unwrap();
+    assert_eq!(updated["living"], true);
+    assert_eq!(updated["preferences"]["textNorms"], "off");
+    assert_eq!(updated["preferences"]["turnOptions"], false);
+
+    // 写作书目与故事线三级继承
+    let ws0: Value =
+        serde_json::from_str(&novel::load_workspace_json(env.app_str(), &world.id).unwrap())
+            .unwrap();
+    assert_eq!(ws0["manifest"]["text_norms"], "跟随作品默认");
+    assert_eq!(
+        ws0["manifest"]["effective_norms"]["textNorms"]["active"],
+        "净笔"
+    );
+    assert_eq!(
+        ws0["manifest"]["effective_norms"]["style"]["active"],
+        "江风散笔"
+    );
+
+    let br_raw = novel::create_branch(
+        env.app_str(),
+        &world.id,
+        "夜渡番外".into(),
+        None,
+        None,
+        None,
+        "改写雨夜渡江。".into(),
+        "{}".into(),
+    )
+    .unwrap();
+    let br_ws: Value = serde_json::from_str(&br_raw).unwrap();
+    let branch_id = br_ws["created_branch_id"].as_str().unwrap().to_string();
+
+    novel::update_norms_binding(
+        env.app_str(),
+        &world.id,
+        None,
+        Some("内置默认".into()),
+        Some("冷峻简练".into()),
+    )
+    .unwrap();
+    let bound_raw = novel::update_norms_binding(
+        env.app_str(),
+        &world.id,
+        Some(branch_id.clone()),
+        Some("关闭".into()),
+        Some("古风古典".into()),
+    )
+    .unwrap();
+    let bound: Value = serde_json::from_str(&bound_raw).unwrap();
+    assert_eq!(bound["manifest"]["text_norms"], "内置默认");
+    assert_eq!(bound["manifest"]["style_preset"], "冷峻简练");
+    let br = bound["branches"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|b| b["id"] == branch_id)
+        .unwrap();
+    assert_eq!(br["text_norms"], "关闭");
+    assert_eq!(br["style_preset"], "古风古典");
+    assert_eq!(br["effective_norms"]["textNorms"]["enabled"], false);
+    assert_eq!(br["effective_norms"]["style"]["active"], "古风古典");
+
+    // 章节 POV 上下文命中书目规范
+    let ch_raw = novel::create_chapter(
+        env.app_str(),
+        &world.id,
+        "main".into(),
+        "初泊".into(),
+        "{}".into(),
+        "船靠码头。".into(),
+        None,
+        None,
+        None,
+    )
+    .unwrap();
+    let ch: Value = serde_json::from_str(&ch_raw).unwrap();
+    let ch_id = ch["active_chapter_id"].as_str().unwrap().to_string();
+    let pov_raw =
+        novel::prepare_pov_context(env.app_str(), &world.id, &ch_id, "续写".into()).unwrap();
+    let pov: Value = serde_json::from_str(&pov_raw).unwrap();
+    assert!(pov["messages"][0]["content"]
+        .as_str()
+        .unwrap()
+        .contains("冷峻简练"));
+    assert!(pov["messages"][0]["content"]
+        .as_str()
+        .unwrap()
+        .contains("破折号"));
+
+    // 扮演转章改编注入书目规范
+    let adapt_raw = novel::prepare_play_adaptation(
+        env.app_str(),
+        &world.id,
+        None,
+        None,
+        None,
+        "".into(),
+        None,
+        None,
+    )
+    .unwrap();
+    let adapt: Value = serde_json::from_str(&adapt_raw).unwrap();
+    assert!(adapt["messages"][0]["content"]
+        .as_str()
+        .unwrap()
+        .contains("冷峻简练"));
+
+    // ZIP 导出/导入保留 规范/，.png 导出严格排除 规范/ 且程序指纹不变
+    let zip_path = env.root.join("world.zip");
+    package::export_world_zip(env.app_str(), &world.id, zip_path.to_str().unwrap()).unwrap();
+    let mut archive = zip::ZipArchive::new(fs::File::open(&zip_path).unwrap()).unwrap();
+    let mut has_norms_in_zip = false;
+    for i in 0..archive.len() {
+        if archive.by_index(i).unwrap().name().starts_with("规范/") {
+            has_norms_in_zip = true;
+            break;
+        }
+    }
+    assert!(has_norms_in_zip, "ZIP export must include 规范/");
+
+    let png_path = env.root.join("card.png");
+    let png_res =
+        package::export_world_card_png(env.app_str(), &world.id, png_path.to_str().unwrap())
+            .unwrap();
+    assert_eq!(
+        png_res.program_fingerprint.as_deref(),
+        Some(EXPECTED_FINGERPRINT)
+    );
+    let card_json = read_png_chara_json(&fs::read(&png_path).unwrap());
+    let bundle_text = card_bundle_literal(&card_json);
+    assert!(!bundle_text.contains("禁用破折号与八股微表情。"));
+    assert!(!bundle_text.contains("规范/文本规范/净笔.md"));
+
+    // 桌面本地工作区导出 .png 同样严格排除 规范/
+    let local_png = env.root.join("local-card.png");
+    let local_dir = storage::world_dir(env.app_str(), &world.id)
+        .unwrap()
+        .join("files");
+    let local_res = workspace::workspace_export_card_png(
+        local_dir.to_str().unwrap(),
+        local_png.to_str().unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        local_res.program_fingerprint.as_deref(),
+        Some(EXPECTED_FINGERPRINT)
+    );
+    let local_card_json = read_png_chara_json(&fs::read(&local_png).unwrap());
+    let local_bundle_text = card_bundle_literal(&local_card_json);
+    assert!(!local_bundle_text.contains("规范/文本规范/净笔.md"));
+    assert!(!local_bundle_text.contains("禁用破折号与八股微表情。"));
+}
+
+struct ScriptedMockLlm {
+    endpoint: String,
+    task: JoinHandle<()>,
+}
+
+impl ScriptedMockLlm {
+    async fn start(replies: Vec<Value>) -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let endpoint = format!("http://{}/v1", listener.local_addr().unwrap());
+        let task = tokio::spawn(async move {
+            for reply in replies {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let mut buf = vec![0u8; 65536];
+                let mut total = 0usize;
+                loop {
+                    let n = stream.read(&mut buf[total..]).await.unwrap();
+                    if n == 0 {
+                        break;
+                    }
+                    total += n;
+                    if let Some(hdr_end) = buf[..total].windows(4).position(|w| w == b"\r\n\r\n") {
+                        let headers = String::from_utf8_lossy(&buf[..hdr_end]);
+                        let content_len = headers
+                            .lines()
+                            .find_map(|l| {
+                                let (k, v) = l.split_once(':')?;
+                                if k.eq_ignore_ascii_case("content-length") {
+                                    v.trim().parse::<usize>().ok()
+                                } else {
+                                    None
+                                }
+                            })
+                            .unwrap_or(0);
+                        if total >= hdr_end + 4 + content_len {
+                            break;
+                        }
+                    }
+                }
+                let body = format!("data: {reply}\n\ndata: [DONE]\n\n");
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
+                let _ = stream.write_all(resp.as_bytes()).await;
+                let _ = stream.shutdown().await;
+            }
+        });
+        Self { endpoint, task }
+    }
+}
+
+impl Drop for ScriptedMockLlm {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+
+fn tool_call_reply(calls: Vec<(&str, Value)>) -> Value {
+    let items: Vec<Value> = calls
+        .into_iter()
+        .enumerate()
+        .map(|(i, (name, args))| {
+            json!({
+                "index": i,
+                "id": format!("call_{i}"),
+                "type": "function",
+                "function": {"name": name, "arguments": args.to_string()}
+            })
+        })
+        .collect();
+    json!({
+        "choices": [{
+            "index": 0,
+            "delta": {"role": "assistant", "tool_calls": items},
+            "finish_reason": "tool_calls"
+        }]
+    })
+}
+
+fn final_text_reply(text: &str) -> Value {
+    json!({
+        "choices": [{
+            "index": 0,
+            "delta": {"role": "assistant", "content": text},
+            "finish_reason": "stop"
+        }]
+    })
+}
+
+#[tokio::test]
+async fn agent_norms_tools_respect_project_boundary_and_snapshot_rollback() {
+    let env = TempEnv::new("agent");
+    let world = storage::create_sandbox_world(
+        env.app_str(),
+        "青灯夜".into(),
+        "古庙夜雨。".into(),
+        "顾言".into(),
+        "檐漏滴答。".into(),
+    )
+    .unwrap();
+    let files_dir = storage::world_dir(env.app_str(), &world.id)
+        .unwrap()
+        .join("files");
+
+    // 预置小说书目.yaml
+    novel::load_workspace_json(env.app_str(), &world.id).unwrap();
+
+    // 预置全局只读可见预设
+    norms::save_preset(
+        env.app_str(),
+        "global",
+        None,
+        None,
+        "文本规范",
+        "全局只读规范",
+        "{}",
+        "全局内容不可被助手删除。",
+    )
+    .unwrap();
+
+    let server = ScriptedMockLlm::start(vec![
+        tool_call_reply(vec![
+            ("ygg_norms_list", json!({})),
+            (
+                "ygg_norms_show",
+                json!({"category": "文本规范", "name": "全局只读规范"}),
+            ),
+            (
+                "ygg_norms_save",
+                json!({
+                    "category": "文本规范",
+                    "name": "助手共创",
+                    "meta": {"标题": "助手共创"},
+                    "body": "少用形容词。"
+                }),
+            ),
+            (
+                "ygg_norms_save",
+                json!({
+                    "category": "文本规范",
+                    "name": "越界测试",
+                    "scope": "global",
+                    "body": "should fail"
+                }),
+            ),
+            (
+                "ygg_norms_use",
+                json!({"text_norms": "助手共创", "style_preset": "冷峻简练"}),
+            ),
+            (
+                "ygg_novel_config",
+                json!({"text_norms": "助手共创", "style_preset": "克制悬疑"}),
+            ),
+            ("ygg_play_init_sandbox", json!({"options": {}})),
+            (
+                "ygg_play_config",
+                json!({"patch": {"textNorms": "助手共创"}, "living": false}),
+            ),
+        ]),
+        final_text_reply("已完成规范共创与绑定。"),
+    ])
+    .await;
+
+    let req = AgentRunRequest {
+        run_id: "run-norms-1".into(),
+        app_data_dir: env.app_str().into(),
+        target: AgentProjectTarget::ManagedWorld {
+            app_data_dir: env.app_str().into(),
+            world_id: world.id.clone(),
+        },
+        user_prompt: "帮我新建助手共创规范并绑定。".into(),
+        history: vec![],
+        project_context_summary: None,
+        primary_model: Some(storage::ModelProfile {
+            base_url: server.endpoint.clone(),
+            model: "mock".into(),
+            api_key: "mock-key".into(),
+            ..Default::default()
+        }),
+        bookkeeper_model: None,
+        separate_bookkeeper: None,
+        protocol: Some(AgentToolProtocol::Native),
+        max_steps: Some(6),
+        max_tool_output_bytes: None,
+    };
+
+    let mut events = Vec::new();
+    run_turn(req, |ev| {
+        events.push(ev);
+    })
+    .await;
+
+    let tool_results: Vec<(String, bool)> = events
+        .iter()
+        .filter_map(|ev| match ev {
+            AgentStreamEvent::ToolCallFinished { name, ok, .. } => Some((name.clone(), *ok)),
+            _ => None,
+        })
+        .collect();
+    assert!(tool_results
+        .iter()
+        .any(|(n, ok)| n == "ygg_norms_list" && *ok));
+    assert!(tool_results
+        .iter()
+        .any(|(n, ok)| n == "ygg_norms_show" && *ok));
+    assert!(tool_results
+        .iter()
+        .any(|(n, ok)| n == "ygg_norms_use" && *ok));
+    assert!(tool_results
+        .iter()
+        .any(|(n, ok)| n == "ygg_novel_config" && *ok));
+    assert!(tool_results
+        .iter()
+        .any(|(n, ok)| n == "ygg_play_config" && *ok));
+    // 带 scope: "global" 的写调用必须被拦截
+    assert_eq!(
+        tool_results
+            .iter()
+            .filter(|(n, ok)| n == "ygg_norms_save" && !*ok)
+            .count(),
+        1
+    );
+    // 确认全局目录绝未被写入 越界测试.md，也未被删掉 全局只读规范.md
+    assert!(!env.app.join("norms/文本规范/越界测试.md").exists());
+    assert!(env.app.join("norms/文本规范/全局只读规范.md").is_file());
+    // 确认作品级写入已生效
+    let saved_file = files_dir.join("规范/文本规范/助手共创.md");
+    assert!(saved_file.is_file());
+    assert!(files_dir.join("规范/配置.yaml").is_file());
+    let book_yaml = fs::read_to_string(files_dir.join("小说/书目.yaml")).unwrap();
+    assert!(book_yaml.contains("助手共创"), "{book_yaml}");
+
+    // 回合快照撤销：作品级预设与配置回滚干净，全局目录毫发无损
+    let snapshot_id = events
+        .iter()
+        .find_map(|ev| match ev {
+            AgentStreamEvent::TurnChangesReady { summary } => Some(summary.snapshot_id.clone()),
+            _ => None,
+        })
+        .expect("turn snapshot id");
+    rollback_turn_snapshot(
+        env.app_str(),
+        &AgentProjectTarget::ManagedWorld {
+            app_data_dir: env.app_str().into(),
+            world_id: world.id.clone(),
+        },
+        &snapshot_id,
+    )
+    .unwrap();
+    assert!(!saved_file.exists());
+    assert!(!files_dir.join("规范/配置.yaml").exists());
+    assert!(env.app.join("norms/文本规范/全局只读规范.md").is_file());
+
+    // 确认引擎仍可读取刚写回的世界书并保持洁净
+    let raw_zip = env.root.join("check-clean.zip");
+    package::export_world_zip(env.app_str(), &world.id, raw_zip.to_str().unwrap()).unwrap();
+    let mut z = zip::ZipArchive::new(fs::File::open(&raw_zip).unwrap()).unwrap();
+    let mut names = Vec::new();
+    for i in 0..z.len() {
+        let mut f = z.by_index(i).unwrap();
+        let mut s = String::new();
+        let _ = f.read_to_string(&mut s);
+        names.push(f.name().to_string());
+    }
+    assert!(!names.iter().any(|n| n.contains("助手共创")));
+}

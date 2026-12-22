@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import '../../app.dart';
 import '../../bridge/ygg_bridge.dart';
 import '../../l10n/app_localizations.dart';
+import '../../models/norms_models.dart';
 import '../../models/play_models.dart';
 import '../../theme/ygg_controls.dart';
 import '../../theme/ygg_icons.dart';
@@ -19,6 +20,7 @@ import '../settings/settings_page.dart';
 import '../world_viewer/world_viewer_page.dart';
 import 'canonize_dialog.dart';
 import 'growth_inbox_sheet.dart';
+import 'play_preferences_sheet.dart';
 import 'roleplay_opening_dialog.dart';
 import 'state_drawer.dart';
 
@@ -55,6 +57,7 @@ class PlayHeaderState {
 class PlayPageController extends ChangeNotifier {
   Object? _owner;
   Future<void> Function()? _openGrowthInbox;
+  Future<void> Function()? _openPreferencesSheet;
   Future<void> Function()? _openStateDrawer;
   Future<void> Function()? _openWorldViewer;
   Future<void> Function()? _openCanonizeDialog;
@@ -116,6 +119,8 @@ class PlayPageController extends ChangeNotifier {
   }
 
   void openGrowthInbox() => _runOrQueue(() => _openGrowthInbox?.call());
+  void openPreferencesSheet() =>
+      _runOrQueue(() => _openPreferencesSheet?.call());
   void openStateDrawer() => _runOrQueue(() => _openStateDrawer?.call());
   void openWorldViewer() => _runOrQueue(() => _openWorldViewer?.call());
   void openCanonizeDialog() => _runOrQueue(() => _openCanonizeDialog?.call());
@@ -151,6 +156,7 @@ class PlayPageController extends ChangeNotifier {
   void _attach(
     Object owner, {
     required Future<void> Function() openGrowthInbox,
+    required Future<void> Function() openPreferencesSheet,
     required Future<void> Function() openStateDrawer,
     required Future<void> Function() openWorldViewer,
     required Future<void> Function() openCanonizeDialog,
@@ -165,6 +171,7 @@ class PlayPageController extends ChangeNotifier {
   }) {
     _owner = owner;
     _openGrowthInbox = openGrowthInbox;
+    _openPreferencesSheet = openPreferencesSheet;
     _openStateDrawer = openStateDrawer;
     _openWorldViewer = openWorldViewer;
     _openCanonizeDialog = openCanonizeDialog;
@@ -186,6 +193,7 @@ class PlayPageController extends ChangeNotifier {
     if (!identical(_owner, owner)) return;
     _owner = null;
     _openGrowthInbox = null;
+    _openPreferencesSheet = null;
     _openStateDrawer = null;
     _openWorldViewer = null;
     _openCanonizeDialog = null;
@@ -269,6 +277,7 @@ class _PlayPageState extends State<PlayPage> {
   int _turnEpoch = 0;
   bool _showConfigPrompt = false;
   String? _turnWarning;
+  List<String> _turnOptionChips = const <String>[];
   late AppSettings _settings;
 
   @override
@@ -377,6 +386,7 @@ class _PlayPageState extends State<PlayPage> {
     ctrl?._attach(
       this,
       openGrowthInbox: _openGrowthInbox,
+      openPreferencesSheet: _openPreferencesSheet,
       openStateDrawer: _openStateDrawer,
       openWorldViewer: _openWorldViewer,
       openCanonizeDialog: _openCanonizeDialog,
@@ -514,6 +524,7 @@ class _PlayPageState extends State<PlayPage> {
     setState(() {
       _showConfigPrompt = false;
       _turnWarning = null;
+      _turnOptionChips = const <String>[];
       _isStreaming = true;
       _streamingInput = text;
       _streamingText = '';
@@ -635,14 +646,41 @@ class _PlayPageState extends State<PlayPage> {
         return;
       }
 
+      // 2.5 若开启结尾行动选项，确定性剥离分隔线后编号参考，仅将纯净正文送交后台与存档。
+      var cleanNarration = narration;
+      var extractedOptions = const <String>[];
+      if (_session?.preferences.turnOptions ?? true) {
+        try {
+          final extRaw = await widget.gateway.playExtractTurnOptions(
+            narration: narration,
+          );
+          if (!mounted ||
+              epoch != _turnEpoch ||
+              _session?.activeSaveId != targetSaveId) {
+            return;
+          }
+          final ext = PlayExtractedTurnOptions.parse(extRaw);
+          if (ext.extracted &&
+              ext.cleanNarration.trim().isNotEmpty &&
+              ext.options.isNotEmpty) {
+            cleanNarration = ext.cleanNarration.trim();
+            extractedOptions = ext.options.take(4).toList(growable: false);
+          }
+        } catch (_) {
+          // 剥离异常时保留原正文，不阻断正常回合提交。
+        }
+      }
+
       // 3. 后台独立记账与热生长推演（不带聊天历史）
       setState(() {
         _isStreaming = false;
         _isBookkeeping = true;
+        _streamingText = cleanNarration;
+        _turnOptionChips = extractedOptions;
       });
       await _runBookkeeperAndCommit(
         text,
-        narration,
+        cleanNarration,
         epoch: epoch,
         targetSaveId: targetSaveId,
       );
@@ -914,7 +952,10 @@ class _PlayPageState extends State<PlayPage> {
       targetFloor: session.currentFloor - 1,
     );
     if (!mounted) return;
-    setState(() => _session = WorldSessionBundle.parse(raw));
+    setState(() {
+      _session = WorldSessionBundle.parse(raw);
+      _turnOptionChips = const <String>[];
+    });
     _emitHeaderState();
     if (widget.embeddedInIde) {
       unawaited(_refreshGraphQuietly());
@@ -939,7 +980,10 @@ class _PlayPageState extends State<PlayPage> {
       targetFloor: session.currentFloor - 1,
     );
     if (!mounted) return;
-    setState(() => _session = WorldSessionBundle.parse(raw));
+    setState(() {
+      _session = WorldSessionBundle.parse(raw);
+      _turnOptionChips = const <String>[];
+    });
     await _sendAction(overrideInput: lastInput);
   }
 
@@ -1150,7 +1194,10 @@ class _PlayPageState extends State<PlayPage> {
       saveId: saveId,
     );
     if (!mounted) return;
-    setState(() => _session = WorldSessionBundle.parse(raw));
+    setState(() {
+      _session = WorldSessionBundle.parse(raw);
+      _turnOptionChips = const <String>[];
+    });
     _emitHeaderState();
     if (widget.embeddedInIde) {
       unawaited(_refreshGraphQuietly());
@@ -1166,12 +1213,58 @@ class _PlayPageState extends State<PlayPage> {
       saveName: saveName,
     );
     if (!mounted) return;
-    setState(() => _session = WorldSessionBundle.parse(raw));
+    setState(() {
+      _session = WorldSessionBundle.parse(raw);
+      _turnOptionChips = const <String>[];
+    });
     _emitHeaderState();
     if (widget.embeddedInIde) {
       unawaited(_refreshGraphQuietly());
     }
     _scrollToBottom();
+  }
+
+  Future<void> _openPreferencesSheet() async {
+    final session = _session;
+    if (session == null) return;
+    void onUpdated(WorldSessionBundle next) {
+      if (!mounted) return;
+      setState(() {
+        _session = next;
+        if (!next.preferences.turnOptions) {
+          _turnOptionChips = const <String>[];
+        }
+      });
+      _emitHeaderState();
+    }
+
+    if (widget.embeddedInIde) {
+      await showDialog<void>(
+        context: context,
+        builder: (_) => PlayPreferencesSheet(
+          gateway: widget.gateway,
+          appDataDir: widget.appDataDir,
+          worldId: widget.worldId,
+          initialSession: session,
+          onSessionUpdated: onUpdated,
+          asDialog: true,
+        ),
+      );
+      return;
+    }
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => PlayPreferencesSheet(
+        gateway: widget.gateway,
+        appDataDir: widget.appDataDir,
+        worldId: widget.worldId,
+        initialSession: session,
+        onSessionUpdated: onUpdated,
+        asDialog: false,
+      ),
+    );
   }
 
   String _identityLabel(AppLocalizations l10n, PlayerIdentityModel identity) {
@@ -1193,6 +1286,17 @@ class _PlayPageState extends State<PlayPage> {
     final plans = _graph?.openingPlans ?? const <OpeningPlanItem>[];
     final characters = _graph?.characters ?? const <WorldCharacterGroup>[];
     final session = _session;
+    NormsOverviewModel? normsOverview;
+    try {
+      final rawOverview = await widget.gateway.normsLoadOverview(
+        appDataDir: widget.appDataDir,
+        worldId: widget.worldId,
+      );
+      normsOverview = NormsOverviewModel.parse(rawOverview);
+    } catch (_) {
+      // 测试替身未实现预设概览时忽略。
+    }
+    if (!mounted) return;
 
     final RoleplayOpeningResult? result;
     if (widget.embeddedInIde) {
@@ -1203,6 +1307,9 @@ class _PlayPageState extends State<PlayPage> {
           characters: characters,
           initialPlanId: session?.openingPlanId,
           initialIdentity: session?.playerIdentity,
+          initialPreferences: session?.preferences,
+          initialLiving: session?.living ?? true,
+          normsOverview: normsOverview,
           showSaveNameField: !replaceActiveIfUnused,
           replaceActiveIfUnused: replaceActiveIfUnused,
           asDialog: true,
@@ -1218,6 +1325,9 @@ class _PlayPageState extends State<PlayPage> {
           characters: characters,
           initialPlanId: session?.openingPlanId,
           initialIdentity: session?.playerIdentity,
+          initialPreferences: session?.preferences,
+          initialLiving: session?.living ?? true,
+          normsOverview: normsOverview,
           showSaveNameField: !replaceActiveIfUnused,
           replaceActiveIfUnused: replaceActiveIfUnused,
           asDialog: false,
@@ -1234,7 +1344,10 @@ class _PlayPageState extends State<PlayPage> {
         openingOptionsJson: result.toOpeningOptionsJson(),
       );
       if (!mounted) return;
-      setState(() => _session = WorldSessionBundle.parse(raw));
+      setState(() {
+        _session = WorldSessionBundle.parse(raw);
+        _turnOptionChips = const <String>[];
+      });
       _emitHeaderState();
       if (widget.embeddedInIde) {
         unawaited(_refreshGraphQuietly());
@@ -1615,6 +1728,16 @@ class _PlayPageState extends State<PlayPage> {
           ),
           const SizedBox(width: 2),
           YggChromeIconButton(
+            key: const Key('play-prefs-button'),
+            icon: YggIcons.playPrefs,
+            tooltip: l10n.playPrefsTooltip,
+            size: 32,
+            iconSize: 17,
+            iconColor: tokens.inkPrimary,
+            onPressed: _openPreferencesSheet,
+          ),
+          const SizedBox(width: 2),
+          YggChromeIconButton(
             key: const Key('play-state-drawer-button'),
             icon: YggIcons.sliders,
             tooltip: l10n.playTooltipStateDrawer,
@@ -1746,6 +1869,9 @@ class _PlayPageState extends State<PlayPage> {
                       case 'growth_inbox':
                         _openGrowthInbox();
                         break;
+                      case 'preferences':
+                        _openPreferencesSheet();
+                        break;
                       case 'world_tree':
                         _openWorldViewer();
                         break;
@@ -1799,6 +1925,21 @@ class _PlayPageState extends State<PlayPage> {
                                     fontWeight: FontWeight.w600,
                                   ),
                             ),
+                        ],
+                      ),
+                    ),
+                    PopupMenuItem<String>(
+                      key: const Key('play-more-prefs'),
+                      value: 'preferences',
+                      child: Row(
+                        children: <Widget>[
+                          Icon(
+                            YggIcons.playPrefs,
+                            size: 14,
+                            color: tokens.inkSecondary,
+                          ),
+                          const SizedBox(width: 8),
+                          Text(l10n.playPrefsTooltip),
                         ],
                       ),
                     ),
@@ -1884,6 +2025,15 @@ class _PlayPageState extends State<PlayPage> {
                   onPressed: () => _openOpeningDialog(
                     replaceActiveIfUnused: (session?.currentFloor ?? 0) == 0,
                   ),
+                ),
+                const SizedBox(width: 2),
+                YggChromeIconButton(
+                  key: const Key('play-tool-prefs'),
+                  icon: YggIcons.playPrefs,
+                  tooltip: l10n.playPrefsTooltip,
+                  size: 28,
+                  iconSize: 15,
+                  onPressed: _openPreferencesSheet,
                 ),
                 const SizedBox(width: 2),
                 _PlayHeaderGrowthButton(
@@ -2221,6 +2371,59 @@ class _PlayPageState extends State<PlayPage> {
     );
   }
 
+  Widget _buildTurnOptionsStrip(
+    BuildContext context,
+    AppLocalizations l10n,
+    YggThemeTokens tokens,
+  ) {
+    final busy = _isStreaming || _isBookkeeping;
+    if (busy || _turnOptionChips.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    return Padding(
+      key: const Key('play-turn-options-strip'),
+      padding: const EdgeInsets.only(bottom: YggSpacing.xs + 2),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: <Widget>[
+            Text(
+              l10n.playTurnOptionsStripLabel,
+              style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                color: tokens.inkTertiary,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            for (var i = 0; i < _turnOptionChips.length; i++)
+              ActionChip(
+                key: Key('play-turn-option-$i'),
+                visualDensity: VisualDensity.compact,
+                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 0),
+                backgroundColor: tokens.surfaceElevated,
+                side: BorderSide(color: tokens.borderSubtle),
+                label: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 260),
+                  child: Text(
+                    _turnOptionChips[i],
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(
+                      context,
+                    ).textTheme.labelSmall?.copyWith(color: tokens.inkPrimary),
+                  ),
+                ),
+                onPressed: () => _prefillInput(_turnOptionChips[i]),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildDesktopUnifiedComposer(
     BuildContext context,
     AppLocalizations l10n,
@@ -2357,18 +2560,24 @@ class _PlayPageState extends State<PlayPage> {
         child: Center(
           child: ConstrainedBox(
             constraints: BoxConstraints(maxWidth: tokens.reading.maxLineWidth),
-            child: YggUnifiedComposer(
-              key: const Key('play-unified-composer'),
-              fieldKey: const Key('play-input-field'),
-              controller: _inputCtrl,
-              focusNode: _inputFocusNode,
-              enabled: !busy,
-              hintText: l10n.playInputHint,
-              minLines: 2,
-              maxLines: 5,
-              onSubmit: busy ? null : () => _sendAction(),
-              leadingFooter: leadingFooter,
-              trailingFooter: trailingFooter,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                _buildTurnOptionsStrip(context, l10n, tokens),
+                YggUnifiedComposer(
+                  key: const Key('play-unified-composer'),
+                  fieldKey: const Key('play-input-field'),
+                  controller: _inputCtrl,
+                  focusNode: _inputFocusNode,
+                  enabled: !busy,
+                  hintText: l10n.playInputHint,
+                  minLines: 2,
+                  maxLines: 5,
+                  onSubmit: busy ? null : () => _sendAction(),
+                  leadingFooter: leadingFooter,
+                  trailingFooter: trailingFooter,
+                ),
+              ],
             ),
           ),
         ),
@@ -2407,6 +2616,7 @@ class _PlayPageState extends State<PlayPage> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[
+                _buildTurnOptionsStrip(context, l10n, tokens),
                 Padding(
                   padding: const EdgeInsets.only(bottom: YggSpacing.xs + 2),
                   child: Align(

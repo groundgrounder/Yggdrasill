@@ -6789,6 +6789,456 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'底图文件：{file}'**
   String ideMapCalibFileLabel(String file);
+
+  /// No description provided for @ideExplorerSectionNorms.
+  ///
+  /// In zh, this message translates to:
+  /// **'规范'**
+  String get ideExplorerSectionNorms;
+
+  /// No description provided for @normsManageTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'预设管理'**
+  String get normsManageTitle;
+
+  /// No description provided for @normsManageAction.
+  ///
+  /// In zh, this message translates to:
+  /// **'管理预设'**
+  String get normsManageAction;
+
+  /// No description provided for @normsCategoryText.
+  ///
+  /// In zh, this message translates to:
+  /// **'文本规范'**
+  String get normsCategoryText;
+
+  /// No description provided for @normsCategoryStyle.
+  ///
+  /// In zh, this message translates to:
+  /// **'文风'**
+  String get normsCategoryStyle;
+
+  /// No description provided for @normsCategoryNarrator.
+  ///
+  /// In zh, this message translates to:
+  /// **'旁白'**
+  String get normsCategoryNarrator;
+
+  /// No description provided for @normsProjectDefaultsTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'作品默认'**
+  String get normsProjectDefaultsTitle;
+
+  /// No description provided for @normsScopeBuiltin.
+  ///
+  /// In zh, this message translates to:
+  /// **'内置'**
+  String get normsScopeBuiltin;
+
+  /// No description provided for @normsScopeGlobal.
+  ///
+  /// In zh, this message translates to:
+  /// **'全局'**
+  String get normsScopeGlobal;
+
+  /// No description provided for @normsScopeProject.
+  ///
+  /// In zh, this message translates to:
+  /// **'作品'**
+  String get normsScopeProject;
+
+  /// No description provided for @normsBindingFollow.
+  ///
+  /// In zh, this message translates to:
+  /// **'跟随作品默认'**
+  String get normsBindingFollow;
+
+  /// No description provided for @normsBindingOff.
+  ///
+  /// In zh, this message translates to:
+  /// **'关闭'**
+  String get normsBindingOff;
+
+  /// No description provided for @normsBindingBuiltin.
+  ///
+  /// In zh, this message translates to:
+  /// **'内置默认'**
+  String get normsBindingBuiltin;
+
+  /// No description provided for @normsBindingUnset.
+  ///
+  /// In zh, this message translates to:
+  /// **'不限定'**
+  String get normsBindingUnset;
+
+  /// No description provided for @normsActionNew.
+  ///
+  /// In zh, this message translates to:
+  /// **'新建'**
+  String get normsActionNew;
+
+  /// No description provided for @normsActionCopyBuiltin.
+  ///
+  /// In zh, this message translates to:
+  /// **'复制底稿'**
+  String get normsActionCopyBuiltin;
+
+  /// No description provided for @normsActionEdit.
+  ///
+  /// In zh, this message translates to:
+  /// **'编辑'**
+  String get normsActionEdit;
+
+  /// No description provided for @normsActionDelete.
+  ///
+  /// In zh, this message translates to:
+  /// **'删除'**
+  String get normsActionDelete;
+
+  /// No description provided for @normsActionSave.
+  ///
+  /// In zh, this message translates to:
+  /// **'保存'**
+  String get normsActionSave;
+
+  /// No description provided for @normsFieldName.
+  ///
+  /// In zh, this message translates to:
+  /// **'预设名称'**
+  String get normsFieldName;
+
+  /// No description provided for @normsFieldNameHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'例如：短句白描'**
+  String get normsFieldNameHint;
+
+  /// No description provided for @normsFieldScope.
+  ///
+  /// In zh, this message translates to:
+  /// **'保存范围'**
+  String get normsFieldScope;
+
+  /// No description provided for @normsFieldTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'标题'**
+  String get normsFieldTitle;
+
+  /// No description provided for @normsFieldSummary.
+  ///
+  /// In zh, this message translates to:
+  /// **'简介'**
+  String get normsFieldSummary;
+
+  /// No description provided for @normsFieldPov.
+  ///
+  /// In zh, this message translates to:
+  /// **'人称'**
+  String get normsFieldPov;
+
+  /// No description provided for @normsFieldLength.
+  ///
+  /// In zh, this message translates to:
+  /// **'单轮篇幅'**
+  String get normsFieldLength;
+
+  /// No description provided for @normsFieldNarratorName.
+  ///
+  /// In zh, this message translates to:
+  /// **'称呼'**
+  String get normsFieldNarratorName;
+
+  /// No description provided for @normsFieldNarratorRole.
+  ///
+  /// In zh, this message translates to:
+  /// **'身份'**
+  String get normsFieldNarratorRole;
+
+  /// No description provided for @normsFieldNarratorTraits.
+  ///
+  /// In zh, this message translates to:
+  /// **'性格立场'**
+  String get normsFieldNarratorTraits;
+
+  /// No description provided for @normsFieldNarratorVoice.
+  ///
+  /// In zh, this message translates to:
+  /// **'口吻'**
+  String get normsFieldNarratorVoice;
+
+  /// No description provided for @normsFieldBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'正文'**
+  String get normsFieldBody;
+
+  /// No description provided for @normsFieldBodyHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'使用纯文本 Markdown 编写规则。'**
+  String get normsFieldBodyHint;
+
+  /// No description provided for @normsDeleteConfirmTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'删除预设'**
+  String get normsDeleteConfirmTitle;
+
+  /// No description provided for @normsDeleteConfirmBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'确定删除「{name}」？引用该预设的作品默认项会自动重置。'**
+  String normsDeleteConfirmBody(String name);
+
+  /// No description provided for @normsReadonlyHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'内置预设只读，可复制底稿后修改。'**
+  String get normsReadonlyHint;
+
+  /// No description provided for @normsNameRequired.
+  ///
+  /// In zh, this message translates to:
+  /// **'请输入预设名称'**
+  String get normsNameRequired;
+
+  /// No description provided for @normsSavedNotice.
+  ///
+  /// In zh, this message translates to:
+  /// **'预设已保存'**
+  String get normsSavedNotice;
+
+  /// No description provided for @normsDeletedNotice.
+  ///
+  /// In zh, this message translates to:
+  /// **'预设已删除'**
+  String get normsDeletedNotice;
+
+  /// No description provided for @normsProjectDefaultSaved.
+  ///
+  /// In zh, this message translates to:
+  /// **'作品默认已更新'**
+  String get normsProjectDefaultSaved;
+
+  /// No description provided for @normsProjectUnavailable.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前未打开作品，仅可管理全局预设。'**
+  String get normsProjectUnavailable;
+
+  /// No description provided for @normsMissingPresetBadge.
+  ///
+  /// In zh, this message translates to:
+  /// **'未找到'**
+  String get normsMissingPresetBadge;
+
+  /// No description provided for @normsEmptyCategory.
+  ///
+  /// In zh, this message translates to:
+  /// **'暂无预设'**
+  String get normsEmptyCategory;
+
+  /// No description provided for @playPrefsTooltip.
+  ///
+  /// In zh, this message translates to:
+  /// **'偏好'**
+  String get playPrefsTooltip;
+
+  /// No description provided for @playPrefsSheetTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'扮演偏好'**
+  String get playPrefsSheetTitle;
+
+  /// No description provided for @playPrefsSectionTextNorms.
+  ///
+  /// In zh, this message translates to:
+  /// **'文本规范'**
+  String get playPrefsSectionTextNorms;
+
+  /// No description provided for @playPrefsCustomNormsLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'补充要求'**
+  String get playPrefsCustomNormsLabel;
+
+  /// No description provided for @playPrefsCustomNormsHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'可选，追加到当前文本规范之后'**
+  String get playPrefsCustomNormsHint;
+
+  /// No description provided for @playPrefsSectionStyle.
+  ///
+  /// In zh, this message translates to:
+  /// **'文风'**
+  String get playPrefsSectionStyle;
+
+  /// No description provided for @playPrefsStyleModeInherit.
+  ///
+  /// In zh, this message translates to:
+  /// **'跟随默认'**
+  String get playPrefsStyleModeInherit;
+
+  /// No description provided for @playPrefsStyleModeOff.
+  ///
+  /// In zh, this message translates to:
+  /// **'不启用'**
+  String get playPrefsStyleModeOff;
+
+  /// No description provided for @playPrefsStyleModeCustom.
+  ///
+  /// In zh, this message translates to:
+  /// **'自定义'**
+  String get playPrefsStyleModeCustom;
+
+  /// No description provided for @playPrefsStylePresetLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'文风预设'**
+  String get playPrefsStylePresetLabel;
+
+  /// No description provided for @playPrefsStyleCustomLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'补充说明'**
+  String get playPrefsStyleCustomLabel;
+
+  /// No description provided for @playPrefsStylePovLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'人称'**
+  String get playPrefsStylePovLabel;
+
+  /// No description provided for @playPrefsStylePovHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'例如：第三人称'**
+  String get playPrefsStylePovHint;
+
+  /// No description provided for @playPrefsStyleLengthLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'单轮篇幅'**
+  String get playPrefsStyleLengthLabel;
+
+  /// No description provided for @playPrefsStyleLengthHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'例如：约 600 字'**
+  String get playPrefsStyleLengthHint;
+
+  /// No description provided for @playPrefsSectionNarrator.
+  ///
+  /// In zh, this message translates to:
+  /// **'旁白角色'**
+  String get playPrefsSectionNarrator;
+
+  /// No description provided for @playPrefsNarratorEnable.
+  ///
+  /// In zh, this message translates to:
+  /// **'启用旁白角色'**
+  String get playPrefsNarratorEnable;
+
+  /// No description provided for @playPrefsNarratorPresetLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'旁白预设'**
+  String get playPrefsNarratorPresetLabel;
+
+  /// No description provided for @playPrefsNarratorNone.
+  ///
+  /// In zh, this message translates to:
+  /// **'不选用预设'**
+  String get playPrefsNarratorNone;
+
+  /// No description provided for @playPrefsSectionLiving.
+  ///
+  /// In zh, this message translates to:
+  /// **'动态设定'**
+  String get playPrefsSectionLiving;
+
+  /// No description provided for @playPrefsLivingTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'允许动态新增设定'**
+  String get playPrefsLivingTitle;
+
+  /// No description provided for @playPrefsLivingDesc.
+  ///
+  /// In zh, this message translates to:
+  /// **'开启后，后台状态更新可提出新人物、新地点或新装备供你确认。'**
+  String get playPrefsLivingDesc;
+
+  /// No description provided for @playPrefsSectionTurnOptions.
+  ///
+  /// In zh, this message translates to:
+  /// **'行动选项'**
+  String get playPrefsSectionTurnOptions;
+
+  /// No description provided for @playPrefsTurnOptionsTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'显示结尾行动选项'**
+  String get playPrefsTurnOptionsTitle;
+
+  /// No description provided for @playPrefsTurnOptionsDesc.
+  ///
+  /// In zh, this message translates to:
+  /// **'开启后，将结尾编号参考拆分为可点选按钮，不会写入正文。'**
+  String get playPrefsTurnOptionsDesc;
+
+  /// No description provided for @playPrefsOpeningFoldTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'扮演偏好'**
+  String get playPrefsOpeningFoldTitle;
+
+  /// No description provided for @playPrefsOpeningFoldHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'可选配置'**
+  String get playPrefsOpeningFoldHint;
+
+  /// No description provided for @playPrefsSaveFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'保存偏好失败：{error}'**
+  String playPrefsSaveFailed(String error);
+
+  /// No description provided for @playTurnOptionsStripLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'行动参考'**
+  String get playTurnOptionsStripLabel;
+
+  /// No description provided for @novelNormsTextLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'文本规范'**
+  String get novelNormsTextLabel;
+
+  /// No description provided for @novelNormsStyleLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'文风预设'**
+  String get novelNormsStyleLabel;
+
+  /// No description provided for @novelNormsEffectiveSummary.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前生效：{textNorms} · {style}'**
+  String novelNormsEffectiveSummary(String textNorms, String style);
+
+  /// No description provided for @novelNormsSaveFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'更新规范失败：{error}'**
+  String novelNormsSaveFailed(String error);
 }
 
 class _AppLocalizationsDelegate
