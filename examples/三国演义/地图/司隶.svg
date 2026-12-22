@@ -1,0 +1,109 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 325">
+  <style>
+    .paper { fill: var(--ygg-paper); }
+    .land { fill: var(--ygg-land); }
+    .highland { fill: var(--ygg-ink-muted); opacity: 0.08; }
+    .basin { fill: var(--ygg-paper); opacity: 0.24; }
+    .contour { fill: none; stroke: var(--ygg-border); stroke-width: 1.2; stroke-dasharray: 6 5; opacity: 0.80; }
+    .ridge { fill: none; stroke: var(--ygg-ink-muted); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; opacity: 0.54; }
+    .ridge-light { fill: none; stroke: var(--ygg-ink-muted); stroke-width: 1.1; stroke-linecap: round; stroke-linejoin: round; opacity: 0.34; }
+    .river-edge { fill: none; stroke: var(--ygg-ink-muted); stroke-linecap: round; stroke-linejoin: round; opacity: 0.18; }
+    .river-main { fill: none; stroke: var(--ygg-water); stroke-linecap: round; stroke-linejoin: round; opacity: 0.88; }
+    .river-trib { fill: none; stroke: var(--ygg-water); stroke-linecap: round; stroke-linejoin: round; opacity: 0.72; }
+    .road { fill: none; stroke: var(--ygg-accent); stroke-width: 1.4; stroke-dasharray: 6 5; stroke-linecap: round; opacity: 0.36; }
+    .pass { fill: var(--ygg-paper); stroke: var(--ygg-ink-muted); stroke-width: 1.3; opacity: 0.78; }
+    .lbl { fill: var(--ygg-ink-muted); font-size: 13px; letter-spacing: 4px; opacity: 0.56; }
+    .water-lbl { fill: var(--ygg-ink-muted); font-size: 11px; letter-spacing: 2px; opacity: 0.62; }
+    .sublbl { fill: var(--ygg-ink-muted); font-size: 10.5px; letter-spacing: 2px; opacity: 0.52; }
+    .frame { fill: none; stroke: var(--ygg-border); stroke-width: 1.4; opacity: 0.75; }
+  </style>
+
+  <!-- 纸面与关洛大地 -->
+  <rect class="paper" width="1000" height="325"/>
+  <rect class="land" width="1000" height="325" opacity="0.58"/>
+
+  <!-- 南北山地晕染（北侧王屋/北邙余脉，西南秦岭/崤山） -->
+  <path class="highland" d="M 0 0 L 1000 0 L 1000 58 Q 780 42 580 54 Q 360 72 195 92 Q 80 112 0 116 Z"/>
+  <path class="highland" d="M 0 228 Q 165 215 325 224 Q 465 232 560 278 Q 645 302 795 312 L 1000 302 L 1000 325 L 0 325 Z"/>
+  <!-- 洛阳河谷平川微亮底 -->
+  <ellipse class="basin" cx="695" cy="148" rx="158" ry="66"/>
+
+  <!-- 等高虚线 -->
+  <path class="contour" d="M 0 108 Q 165 88 335 72 Q 515 48 690 36 Q 855 32 1000 46"/>
+  <path class="contour" d="M 0 238 Q 190 226 375 236 Q 505 245 615 288 Q 755 315 1000 296"/>
+  <path class="contour" d="M 415 182 Q 495 162 560 198"/>
+
+  <!-- 黄河（自北而南折东经函谷北缘过河洛） -->
+  <path class="river-edge" stroke-width="16" d="
+    M 238 0 Q 248 62 246 122 Q 252 152 308 136 Q 382 112 458 92
+    Q 538 78 622 68 Q 722 52 835 38 Q 925 24 1000 18
+  "/>
+  <path class="river-main" stroke-width="11" d="
+    M 238 0 Q 248 62 246 122 Q 252 152 308 136 Q 382 112 458 92
+    Q 538 78 622 68 Q 722 52 835 38 Q 925 24 1000 18
+  "/>
+
+  <!-- 渭水（西来入黄河） -->
+  <path class="river-trib" stroke-width="5.5" d="M 0 188 Q 88 182 162 166 Q 214 152 248 136"/>
+
+  <!-- 洛水（西南向东北过洛阳入河） -->
+  <path class="river-trib" stroke-width="4.4" d="M 442 204 Q 525 182 608 164 Q 678 148 742 128 Q 805 105 848 56"/>
+
+  <!-- 伊水（嵩岳北麓入洛水） -->
+  <path class="river-trib" stroke-width="3.0" d="M 652 306 Q 686 248 708 198 Q 726 162 742 128"/>
+
+  <!-- 颍水（南向东出阳城） -->
+  <path class="river-trib" stroke-width="2.6" d="M 805 268 Q 868 276 928 298 Q 968 312 1000 318"/>
+
+  <!-- 山脉：崤山与函谷关险 -->
+  <path class="ridge" d="
+    M 332 192 L 352 166 L 372 192 M 368 188 L 390 160 L 412 188
+    M 402 196 L 424 170 L 446 196
+  "/>
+  <path class="ridge-light" d="
+    M 308 112 L 328 90 L 348 112 M 365 92 L 385 70 L 405 92
+  "/>
+
+  <!-- 山脉：秦岭北麓（西南） -->
+  <path class="ridge" d="
+    M 42 272 L 66 242 L 90 272 M 102 268 L 128 236 L 154 268
+    M 172 274 L 198 242 L 224 274 M 242 282 L 268 250 L 294 282
+  "/>
+
+  <!-- 山脉：北邙山与王屋余脉 -->
+  <path class="ridge-light" d="
+    M 608 42 L 628 20 L 648 42 M 695 38 L 716 16 L 736 38
+    M 465 56 L 486 34 L 506 56
+  "/>
+
+  <!-- 山脉：嵩山（东南阳城西北侧） -->
+  <path class="ridge" d="
+    M 742 264 L 766 232 L 790 264 M 778 268 L 804 234 L 830 268
+    M 818 272 L 840 244 L 862 272
+  "/>
+
+  <!-- 函谷关隘口小框 -->
+  <rect class="pass" x="342" y="138" width="14" height="10" rx="1"/>
+  <rect class="pass" x="242" y="134" width="12" height="12" rx="1"/>
+
+  <!-- 关洛干道淡痕（贴合 9 节点方位） -->
+  <path class="road" d="M 0 198 Q 62 195 115 188 Q 295 162 475 128 Q 575 138 675 148"/>
+  <path class="road" d="M 675 148 Q 722 122 765 98"/>
+  <path class="road" d="M 675 148 Q 778 218 885 288"/>
+  <path class="road" d="M 675 148 Q 675 94 675 38"/>
+
+  <!-- 淡墨地貌注记（避开 9 节点标签） -->
+  <text class="lbl" x="152" y="102" text-anchor="middle">关中东缘</text>
+  <text class="water-lbl" x="455" y="82" text-anchor="middle">黄河</text>
+  <text class="water-lbl" x="62" y="168" text-anchor="middle">渭水</text>
+  <text class="water-lbl" x="625" y="192" text-anchor="middle">洛水</text>
+  <text class="water-lbl" x="692" y="256" text-anchor="middle">伊水</text>
+  <text class="sublbl" x="348" y="126" text-anchor="middle">函谷关</text>
+  <text class="sublbl" x="220" y="124" text-anchor="middle">潼关</text>
+  <text class="sublbl" x="400" y="214" text-anchor="middle">崤山</text>
+  <text class="sublbl" x="172" y="294" text-anchor="middle">秦岭北麓</text>
+  <text class="sublbl" x="795" y="288" text-anchor="middle">嵩山</text>
+  <text class="lbl" x="875" y="148" text-anchor="middle">河洛平川</text>
+
+  <rect class="frame" x="10" y="10" width="980" height="305" rx="4"/>
+</svg>

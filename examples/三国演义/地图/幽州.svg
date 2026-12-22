@@ -1,0 +1,102 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 377">
+  <style>
+    .paper { fill: var(--ygg-paper); }
+    .land { fill: var(--ygg-land); stroke: var(--ygg-border); stroke-width: 1.5; }
+    .sea { fill: var(--ygg-water); opacity: 0.56; }
+    .wave { fill: none; stroke: var(--ygg-paper); stroke-width: 1.2; stroke-linecap: round; opacity: 0.45; }
+    .highland { fill: var(--ygg-ink-muted); opacity: 0.08; }
+    .contour { fill: none; stroke: var(--ygg-border); stroke-width: 1.2; stroke-dasharray: 6 5; opacity: 0.78; }
+    .ridge { fill: none; stroke: var(--ygg-ink-muted); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; opacity: 0.56; }
+    .ridge-light { fill: none; stroke: var(--ygg-ink-muted); stroke-width: 1.15; stroke-linecap: round; stroke-linejoin: round; opacity: 0.35; }
+    .river-edge { fill: none; stroke: var(--ygg-ink-muted); stroke-linecap: round; stroke-linejoin: round; opacity: 0.16; }
+    .river { fill: none; stroke: var(--ygg-water); stroke-linecap: round; stroke-linejoin: round; opacity: 0.85; }
+    .wall-line { fill: none; stroke: var(--ygg-ink-muted); stroke-width: 2.0; stroke-dasharray: 8 4 2.5 4; stroke-linecap: round; opacity: 0.42; }
+    .road { fill: none; stroke: var(--ygg-accent); stroke-width: 1.45; stroke-dasharray: 6 5; stroke-linecap: round; opacity: 0.36; }
+    .lbl { fill: var(--ygg-ink-muted); font-size: 13.5px; letter-spacing: 4px; opacity: 0.56; }
+    .water-lbl { fill: var(--ygg-ink-muted); font-size: 11px; letter-spacing: 2px; opacity: 0.62; }
+    .sublbl { fill: var(--ygg-ink-muted); font-size: 10.5px; letter-spacing: 2px; opacity: 0.52; }
+    .frame { fill: none; stroke: var(--ygg-border); stroke-width: 1.4; opacity: 0.75; }
+  </style>
+
+  <!-- 纸面与东南渤海湾 -->
+  <rect class="paper" width="1000" height="377"/>
+  <rect class="sea" width="1000" height="377"/>
+
+  <!-- 幽州大陆（东南切出渤海湾） -->
+  <path class="land" d="
+    M 0 0 L 1000 0 L 1000 185
+    Q 945 205 908 232
+    Q 878 265 858 308
+    Q 838 345 796 377
+    L 0 377 Z
+  "/>
+
+  <!-- 渤海波纹 -->
+  <path class="wave" d="M 902 272 Q 934 264 966 272 M 882 312 Q 918 304 954 312 M 860 348 Q 896 340 932 348"/>
+
+  <!-- 西北太行北端与北侧燕山山地晕染 -->
+  <path class="highland" d="M 0 0 L 1000 0 L 1000 32 Q 820 42 640 78 Q 470 120 365 205 Q 240 285 0 325 Z"/>
+
+  <!-- 等高虚线 -->
+  <path class="contour" d="M 0 185 Q 190 148 395 112 Q 615 72 825 46"/>
+  <path class="contour" d="M 0 285 Q 140 250 285 215 Q 425 182 548 195"/>
+  <path class="contour" d="M 595 112 Q 725 82 865 88 Q 935 92 1000 112"/>
+
+  <!-- 古长城淡痕（横亘燕山山脊） -->
+  <path class="wall-line" d="M 0 162 Q 140 132 288 104 Q 455 78 625 68 Q 765 52 888 28 Q 948 18 1000 14"/>
+
+  <!-- 山脉：燕山 -->
+  <path class="ridge" d="
+    M 518 82 L 542 52 L 566 82 M 586 72 L 612 40 L 638 72
+    M 658 66 L 682 36 L 706 66 M 738 56 L 764 26 L 790 56
+    M 918 46 L 942 18 L 966 46
+  "/>
+  <path class="ridge-light" d="
+    M 465 98 L 486 74 L 506 98 M 822 48 L 842 26 L 862 48
+  "/>
+
+  <!-- 山脉：太行山北段（西南代州与涿郡之间） -->
+  <path class="ridge" d="
+    M 235 232 L 260 198 L 285 232 M 278 258 L 306 222 L 334 258
+    M 332 285 L 358 250 L 384 285 M 205 292 L 228 262 L 252 292
+  "/>
+  <path class="ridge-light" d="
+    M 378 228 L 400 202 L 422 228 M 408 268 L 430 242 L 452 268
+  "/>
+
+  <!-- 山脉：阴山余脉（西北塞外） -->
+  <path class="ridge-light" d="
+    M 62 128 L 86 98 L 110 128 M 122 118 L 148 86 L 174 118
+    M 192 108 L 216 78 L 240 108
+  "/>
+
+  <!-- 桑干河 / 永定河（自西代州流向东南入渤海） -->
+  <path class="river-edge" stroke-width="11" d="
+    M 0 278 Q 92 248 188 212 Q 295 178 415 152 Q 528 135 628 158
+    Q 705 182 768 232 Q 815 268 852 298
+  "/>
+  <path class="river" stroke-width="6.5" d="
+    M 0 278 Q 92 248 188 212 Q 295 178 415 152 Q 528 135 628 158
+    Q 705 182 768 232 Q 815 268 852 298
+  "/>
+
+  <!-- 易水（涿郡南缘东流汇入海河） -->
+  <path class="river" stroke-width="3.6" d="M 482 368 Q 558 342 632 322 Q 718 302 798 292 Q 828 292 852 298"/>
+
+  <!-- 蓟水 / 沽河（幽州东北汇流） -->
+  <path class="river" stroke-width="3.2" d="M 792 86 Q 798 132 782 178 Q 765 215 768 232"/>
+
+  <!-- 幽燕古道淡痕 -->
+  <path class="road" d="M 115 267 Q 345 305 584 334 Q 620 322 651 311 Q 676 244 695 175 Q 785 112 885 44"/>
+
+  <!-- 淡墨地貌注记（避开 5 处节点标签） -->
+  <text class="lbl" x="645" y="102" text-anchor="middle">燕山山脉</text>
+  <text class="sublbl" x="292" y="168" text-anchor="middle">塞北古道</text>
+  <text class="lbl" x="295" y="318" text-anchor="middle">太行北麓</text>
+  <text class="lbl" x="515" y="242" text-anchor="middle">幽燕平原</text>
+  <text class="water-lbl" x="455" y="142" text-anchor="middle">永定河</text>
+  <text class="water-lbl" x="722" y="328" text-anchor="middle">易水</text>
+  <text class="lbl" x="928" y="322" text-anchor="middle">渤海</text>
+
+  <rect class="frame" x="10" y="10" width="980" height="357" rx="4"/>
+</svg>
