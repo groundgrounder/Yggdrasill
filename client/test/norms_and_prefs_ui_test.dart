@@ -179,6 +179,9 @@ class _NormsTestGateway with IdeGatewayStubMixin implements YggEngineGateway {
   String? lastNovelBranchId;
   String? lastNovelTextNorms;
   String? lastNovelStylePreset;
+  String? lastNormsSavedName;
+  String? lastNormsSavedBody;
+  String activeSaveId = 'save-1';
   String streamReplyText =
       '渡船靠岸，缆绳在木桩上勒出细响。\n\n---\n1. 踏上跳板寻船夫问询\n2. 绕去货棚查验封箱\n3. 留在灯下观察来人';
 
@@ -188,7 +191,7 @@ class _NormsTestGateway with IdeGatewayStubMixin implements YggEngineGateway {
       'title': '雾港纪事',
       'subtitle': '潮雾与钟声',
       'source_type': 'sandbox',
-      'active_save_id': 'save-1',
+      'active_save_id': activeSaveId,
       'current_floor': floors.length - 1,
       'current_time': '纪元0001年01月01日',
       'current_location': '雾港码头',
@@ -197,7 +200,7 @@ class _NormsTestGateway with IdeGatewayStubMixin implements YggEngineGateway {
       'updated_at': '2026-12-22T00:00:00Z',
     },
     'save': <String, dynamic>{
-      'save_id': 'save-1',
+      'save_id': activeSaveId,
       'name': '初始档',
       'session': <String, dynamic>{
         'currentFloor': floors.length - 1,
@@ -214,7 +217,15 @@ class _NormsTestGateway with IdeGatewayStubMixin implements YggEngineGateway {
         'current_floor': floors.length - 1,
         'current_time': '纪元0001年01月01日',
         'updated_at': '2026-12-22T00:00:00Z',
-        'is_active': true,
+        'is_active': activeSaveId == 'save-1',
+      },
+      <String, dynamic>{
+        'save_id': 'save-2',
+        'name': '第二档',
+        'current_floor': floors.length - 1,
+        'current_time': '纪元0001年01月01日',
+        'updated_at': '2026-12-22T00:00:00Z',
+        'is_active': activeSaveId == 'save-2',
       },
     ],
     'preferences': preferences,
@@ -436,7 +447,10 @@ class _NormsTestGateway with IdeGatewayStubMixin implements YggEngineGateway {
     required String appDataDir,
     required String worldId,
     required String saveId,
-  }) async => _sessionJson();
+  }) async {
+    activeSaveId = saveId;
+    return _sessionJson();
+  }
 
   @override
   Future<String> playExtractTurnOptions({required String narration}) async {
@@ -516,6 +530,8 @@ class _NormsTestGateway with IdeGatewayStubMixin implements YggEngineGateway {
     required String body,
   }) async {
     final meta = jsonDecode(metaJson) as Map<String, dynamic>;
+    lastNormsSavedName = name;
+    lastNormsSavedBody = body;
     projectTextPresets.removeWhere((p) => p['name'] == name);
     projectTextPresets.add(<String, dynamic>{
       'id': name,
@@ -663,6 +679,32 @@ Widget _wrapApp(
   );
 }
 
+Future<void> _tapVisible(WidgetTester tester, Key key) async {
+  final finder = find.byKey(key);
+  await tester.ensureVisible(finder);
+  await tester.pumpAndSettle();
+  await tester.tap(finder);
+  await tester.pumpAndSettle();
+}
+
+Future<void> _enterVisible(WidgetTester tester, Key key, String text) async {
+  final finder = find.byKey(key);
+  await tester.ensureVisible(finder);
+  await tester.pumpAndSettle();
+  await tester.enterText(finder, text);
+  await tester.pumpAndSettle();
+}
+
+Future<void> _selectDropdown(
+  WidgetTester tester,
+  Key key,
+  String optionText,
+) async {
+  await _tapVisible(tester, key);
+  await tester.tap(find.text(optionText).last);
+  await tester.pumpAndSettle();
+}
+
 AppSettings _configuredSettings() => const AppSettings(
   themeMode: 'light',
   fontSize: 16,
@@ -721,24 +763,86 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // 切换文风至自定义、启用旁白、切换动态设定
-    await tester.tap(find.byKey(const Key('play-prefs-style-custom')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('play-prefs-narrator-switch')));
-    await tester.pumpAndSettle();
-    await tester.ensureVisible(
-      find.byKey(const Key('play-prefs-living-switch')),
+    // 未滚动首屏截图：完整呈现「文本规范」与文风区。
+    expect(
+      find.byKey(const Key('play-prefs-text-norms-dropdown')),
+      findsOneWidget,
     );
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('play-prefs-living-switch')));
-    await tester.pumpAndSettle();
+    await _captureScreenshot(tester, '01-play-prefs-sheet-dark-2x.png');
 
+    // 1. 文本规范下拉切换与「管理预设」直达编辑器。
+    await _selectDropdown(
+      tester,
+      const Key('play-prefs-text-norms-dropdown'),
+      '青简',
+    );
+    expect(gw.lastPrefsPatch?['textNorms'], '青简');
+    expect(updated?.preferences.textNorms, '青简');
+
+    await _tapVisible(tester, const Key('play-prefs-manage-presets-btn'));
+    expect(find.byKey(const Key('norms-preset-editor-dialog')), findsOneWidget);
+    expect(find.byKey(const Key('norms-item-project-青简')), findsOneWidget);
+    await _tapVisible(tester, const Key('norms-dialog-close-btn'));
+    expect(find.byKey(const Key('play-prefs-sheet')), findsOneWidget);
+
+    // 2. 文风模式切至自定义，切换预设并填写人称与篇幅。
+    await _tapVisible(tester, const Key('play-prefs-style-custom'));
+    expect(updated?.preferences.style.mode, 'custom');
+    await _selectDropdown(
+      tester,
+      const Key('play-prefs-style-preset-dropdown'),
+      '江雨散笔',
+    );
+    expect(gw.lastPrefsPatch?['style']?['preset'], '江雨散笔');
+    await _enterVisible(
+      tester,
+      const Key('play-prefs-style-pov-field'),
+      '第一人称',
+    );
+    await _enterVisible(
+      tester,
+      const Key('play-prefs-style-length-field'),
+      '约 800 字',
+    );
+
+    // 3. 旁白预设与称呼、身份、性格立场、口吻四字段。
+    await _tapVisible(tester, const Key('play-prefs-narrator-switch'));
+    expect(updated?.preferences.narratorPersona.enabled, isTrue);
+    await _selectDropdown(
+      tester,
+      const Key('play-prefs-narrator-preset-dropdown'),
+      '客观史官',
+    );
+    expect(gw.lastPrefsPatch?['narratorPersona']?['preset'], '客观史官');
+    await _enterVisible(tester, const Key('play-prefs-narrator-name'), '阿史');
+    await _enterVisible(tester, const Key('play-prefs-narrator-role'), '史官');
+    await _enterVisible(
+      tester,
+      const Key('play-prefs-narrator-traits'),
+      '冷静克制',
+    );
+    await _enterVisible(
+      tester,
+      const Key('play-prefs-narrator-voice'),
+      '平实雅正',
+    );
+    await _tapVisible(tester, const Key('play-prefs-save-btn'));
+    expect(updated?.preferences.style.pov, '第一人称');
+    expect(updated?.preferences.style.length, '约 800 字');
+    expect(updated?.preferences.narratorPersona.name, '阿史');
+    expect(updated?.preferences.narratorPersona.role, '史官');
+    expect(updated?.preferences.narratorPersona.traits, '冷静克制');
+    expect(updated?.preferences.narratorPersona.voice, '平实雅正');
+
+    // 4. 动态设定开关。
+    await _tapVisible(tester, const Key('play-prefs-living-switch'));
     expect(gw.lastPrefsLiving, isFalse);
     expect(updated?.living, isFalse);
-    expect(updated?.preferences.style.mode, 'custom');
-    expect(updated?.preferences.narratorPersona.enabled, isTrue);
 
-    await _captureScreenshot(tester, '01-play-prefs-sheet-dark-2x.png');
+    // 5. 结尾行动选项开关。
+    await _tapVisible(tester, const Key('play-prefs-turn-options-switch'));
+    expect(gw.lastPrefsPatch?['turnOptions'], isFalse);
+    expect(updated?.preferences.turnOptions, isFalse);
   });
 
   testWidgets('开局弹窗「扮演偏好」默认折叠并输出 preferences 与 living', (
@@ -779,19 +883,21 @@ void main() {
 
     // 默认折叠，不显示开关
     expect(find.byKey(const Key('opening-prefs-living')), findsNothing);
-    // 展开后可见并修改
+    // 展开后选择初始文本规范与文风预设，并修改动态设定与行动选项
     await tester.tap(find.byKey(const Key('roleplay-opening-prefs-expansion')));
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.byKey(const Key('opening-prefs-living')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('opening-prefs-living')));
-    await tester.pumpAndSettle();
-    await tester.ensureVisible(
-      find.byKey(const Key('opening-prefs-turn-options')),
+    await _selectDropdown(
+      tester,
+      const Key('opening-prefs-text-norms'),
+      '青简',
     );
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('opening-prefs-turn-options')));
-    await tester.pumpAndSettle();
+    await _selectDropdown(
+      tester,
+      const Key('opening-prefs-style-preset'),
+      '江雨散笔',
+    );
+    await _tapVisible(tester, const Key('opening-prefs-living'));
+    await _tapVisible(tester, const Key('opening-prefs-turn-options'));
     await tester.ensureVisible(
       find.byKey(const Key('roleplay-opening-submit-btn')),
     );
@@ -803,6 +909,9 @@ void main() {
     final payload = jsonDecode(res!.toOpeningOptionsJson()) as Map<String, dynamic>;
     expect(payload['living'], isFalse);
     expect(payload['preferences']['turnOptions'], isFalse);
+    expect(payload['preferences']['textNorms'], '青简');
+    expect(payload['preferences']['style']['mode'], 'custom');
+    expect(payload['preferences']['style']['preset'], '江雨散笔');
   });
 
   testWidgets('扮演行动选项剥离后仅纯净正文入后台与存档，芯片可点选填入并截亮色 2× 图', (
@@ -815,6 +924,8 @@ void main() {
 
     final gw = _NormsTestGateway();
     final session = WorldSessionBundle.parse(gw._sessionJson());
+    final controller = PlayPageController();
+    addTearDown(controller.dispose);
 
     await tester.pumpWidget(
       _wrapApp(
@@ -828,6 +939,7 @@ void main() {
           onToggleTheme: () {},
           initialSession: session,
           embeddedInIde: true,
+          controller: controller,
         ),
         brightness: Brightness.light,
       ),
@@ -856,13 +968,59 @@ void main() {
     expect(field.controller?.text, '绕去货棚查验封箱');
     expect(gw.floors.length, 2);
 
-    // 再次发送后芯片自动清除（测试关闭开关也可清除）
-    await tester.tap(find.byKey(const Key('play-tool-prefs')));
+    // 清除路径 1：发送消息。本回合回复无行动选项，发送即清空芯片。
+    gw.streamReplyText = '渡船离岸，水面只剩灯影。';
+    await tester.tap(find.byKey(const Key('play-send-button')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('play-prefs-turn-options-switch')));
+    expect(gw.floors.length, 3);
+    expect(find.byKey(const Key('play-turn-options-strip')), findsNothing);
+
+    // 清除路径 2：切换存档。
+    gw.streamReplyText =
+        '渡船靠岸，缆绳在木桩上勒出细响。\n\n---\n1. 踏上跳板寻船夫问询\n2. 绕去货棚查验封箱\n3. 留在灯下观察来人';
+    await tester.enterText(find.byKey(const Key('play-input-field')), '回望灯塔');
+    await tester.tap(find.byKey(const Key('play-send-button')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('play-prefs-close-btn')));
+    expect(find.byKey(const Key('play-turn-options-strip')), findsOneWidget);
+    expect(gw.floors.length, 4);
+    controller.switchSave('save-2');
     await tester.pumpAndSettle();
+    expect(gw.activeSaveId, 'save-2');
+    expect(find.byKey(const Key('play-turn-options-strip')), findsNothing);
+
+    // 清除路径 3：回退上一楼层。
+    await tester.enterText(find.byKey(const Key('play-input-field')), '拾级而上');
+    await tester.tap(find.byKey(const Key('play-send-button')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('play-turn-options-strip')), findsOneWidget);
+    expect(gw.floors.length, 5);
+    await _tapVisible(tester, const Key('play-rollback-button'));
+    expect(find.byKey(const Key('play-confirm-rollback-button')), findsOneWidget);
+    await _tapVisible(tester, const Key('play-confirm-rollback-button'));
+    expect(find.byKey(const Key('play-turn-options-strip')), findsNothing);
+    expect(gw.floors.length, 4);
+
+    // 清除路径 4：重生成上一楼层。重写回复无选项，重生成后芯片不再出现。
+    await tester.enterText(find.byKey(const Key('play-input-field')), '再问船夫');
+    await tester.tap(find.byKey(const Key('play-send-button')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('play-turn-options-strip')), findsOneWidget);
+    gw.streamReplyText = '重写后的雨声。';
+    await _tapVisible(tester, const Key('play-regenerate-button'));
+    expect(gw.lastCommittedNarration, '重写后的雨声。');
+    expect(find.byKey(const Key('play-turn-options-strip')), findsNothing);
+
+    // 清除路径 5：关闭结尾行动选项开关。
+    gw.streamReplyText =
+        '渡船靠岸，缆绳在木桩上勒出细响。\n\n---\n1. 踏上跳板寻船夫问询\n2. 绕去货棚查验封箱\n3. 留在灯下观察来人';
+    await tester.enterText(find.byKey(const Key('play-input-field')), '推开木门');
+    await tester.tap(find.byKey(const Key('play-send-button')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('play-turn-options-strip')), findsOneWidget);
+    await _tapVisible(tester, const Key('play-tool-prefs'));
+    await _tapVisible(tester, const Key('play-prefs-turn-options-switch'));
+    expect(gw.preferences['turnOptions'], isFalse);
+    await _tapVisible(tester, const Key('play-prefs-close-btn'));
     expect(find.byKey(const Key('play-turn-options-strip')), findsNothing);
   });
 
@@ -898,18 +1056,31 @@ void main() {
     await _captureScreenshot(tester, '03-norms-preset-editor-dark-2x.png');
 
     // 复制内置底稿新建自定义预设
-    await tester.tap(find.byKey(const Key('norms-copy-内置默认')));
-    await tester.pumpAndSettle();
+    await _tapVisible(tester, const Key('norms-copy-内置默认'));
     await tester.enterText(find.byKey(const Key('norms-field-name')), '白描修订');
-    await tester.tap(find.byKey(const Key('norms-save-preset-btn')));
-    await tester.pumpAndSettle();
+    await _tapVisible(tester, const Key('norms-save-preset-btn'));
     expect(find.byKey(const Key('norms-item-project-白描修订')), findsOneWidget);
 
+    // 编辑既有自定义预设，修改 Markdown 正文并覆盖保存。
+    await _tapVisible(tester, const Key('norms-edit-project-青简'));
+    expect(find.byKey(const Key('norms-preset-editor-form')), findsOneWidget);
+    await tester.enterText(
+      find.byKey(const Key('norms-field-body')),
+      '改稿正文：句末落到器物，少用虚词。',
+    );
+    await _tapVisible(tester, const Key('norms-save-preset-btn'));
+    expect(gw.lastNormsSavedName, '青简');
+    expect(gw.lastNormsSavedBody, '改稿正文：句末落到器物，少用虚词。');
+    final edited = gw.projectTextPresets
+        .where((Map<String, dynamic> p) => p['name'] == '青简')
+        .toList();
+    expect(edited.length, 1);
+    expect(edited.single['body'], '改稿正文：句末落到器物，少用虚词。');
+    expect(find.byKey(const Key('norms-item-project-青简')), findsOneWidget);
+
     // 删除作品默认引用的预设 -> 自动重置
-    await tester.tap(find.byKey(const Key('norms-delete-project-青简')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('norms-confirm-delete-btn')));
-    await tester.pumpAndSettle();
+    await _tapVisible(tester, const Key('norms-delete-project-青简'));
+    await _tapVisible(tester, const Key('norms-confirm-delete-btn'));
     expect(find.byKey(const Key('norms-item-project-青简')), findsNothing);
     expect(gw.defaultTextNorms, '关闭');
   });
@@ -957,13 +1128,19 @@ void main() {
     );
     await _captureScreenshot(tester, '04-novel-book-meta-norms-light-2x.png');
 
-    await tester.tap(find.byKey(const Key('book-meta-text-norms-dropdown')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('内置默认').last);
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('book-meta-save-button')));
-    await tester.pumpAndSettle();
+    await _selectDropdown(
+      tester,
+      const Key('book-meta-text-norms-dropdown'),
+      '内置默认',
+    );
+    await _selectDropdown(
+      tester,
+      const Key('book-meta-style-preset-dropdown'),
+      '江雨散笔',
+    );
+    await _tapVisible(tester, const Key('book-meta-save-button'));
     expect(gw.lastNovelTextNorms, '内置默认');
+    expect(gw.lastNovelStylePreset, '江雨散笔');
 
     // 验证故事线编辑弹窗也含规范与文风覆写选择器
     controller.editBranch(
@@ -976,13 +1153,19 @@ void main() {
       find.byKey(const Key('branch-style-preset-dropdown')),
       findsOneWidget,
     );
-    await tester.tap(find.byKey(const Key('branch-text-norms-dropdown')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('关闭').last);
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('branch-save-button')));
-    await tester.pumpAndSettle();
+    await _selectDropdown(
+      tester,
+      const Key('branch-text-norms-dropdown'),
+      '关闭',
+    );
+    await _selectDropdown(
+      tester,
+      const Key('branch-style-preset-dropdown'),
+      '江雨散笔',
+    );
+    await _tapVisible(tester, const Key('branch-save-button'));
     expect(gw.lastNovelBranchId, 'night-ferry');
     expect(gw.lastNovelTextNorms, '关闭');
+    expect(gw.lastNovelStylePreset, '江雨散笔');
   });
 }
