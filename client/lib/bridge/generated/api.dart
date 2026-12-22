@@ -1210,3 +1210,31 @@ Future<String> normsExportBuiltinMarkdown({
 
 Future<String> playExtractTurnOptions({required String narration}) =>
     RustLib.instance.api.crateApiPlayExtractTurnOptions(narration: narration);
+
+Future<String> normsParseStPreset({
+  String? sourcePath,
+  String? fileName,
+  Uint8List? rawBytes,
+}) => RustLib.instance.api.crateApiNormsParseStPreset(
+  sourcePath: sourcePath,
+  fileName: fileName,
+  rawBytes: rawBytes,
+);
+
+Future<String> normsMergeStPresetMarkdown({required String payloadJson}) =>
+    RustLib.instance.api.crateApiNormsMergeStPresetMarkdown(
+      payloadJson: payloadJson,
+    );
+
+Future<String> normsBuildStConvertPrompt({required String payloadJson}) =>
+    RustLib.instance.api.crateApiNormsBuildStConvertPrompt(
+      payloadJson: payloadJson,
+    );
+
+Future<String> normsParseStConvertResponse({
+  required String rawText,
+  required String optionsJson,
+}) => RustLib.instance.api.crateApiNormsParseStConvertResponse(
+  rawText: rawText,
+  optionsJson: optionsJson,
+);

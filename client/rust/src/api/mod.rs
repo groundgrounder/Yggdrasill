@@ -1112,3 +1112,30 @@ pub fn norms_export_builtin_markdown(
 pub fn play_extract_turn_options(narration: String) -> Result<String, String> {
     norms::extract_turn_options(&narration)
 }
+
+pub fn norms_parse_st_preset(
+    source_path: Option<String>,
+    file_name: Option<String>,
+    raw_bytes: Option<Vec<u8>>,
+) -> Result<String, String> {
+    norms::parse_st_preset_source(
+        source_path.as_deref(),
+        file_name.as_deref(),
+        raw_bytes.as_deref(),
+    )
+}
+
+pub fn norms_merge_st_preset_markdown(payload_json: String) -> Result<String, String> {
+    norms::merge_st_preset_markdown(&payload_json)
+}
+
+pub fn norms_build_st_convert_prompt(payload_json: String) -> Result<String, String> {
+    norms::build_st_convert_prompt(&payload_json)
+}
+
+pub fn norms_parse_st_convert_response(
+    raw_text: String,
+    options_json: String,
+) -> Result<String, String> {
+    norms::parse_st_convert_response(&raw_text, &options_json)
+}

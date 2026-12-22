@@ -498,6 +498,33 @@ mixin IdeGatewayStubMixin implements YggEngineGateway {
       '{"ok":true,"category":"$category","name":"$nameOrId","markdown":"---\\n标题: $nameOrId\\n---\\n\\n示例正文\\n"}';
 
   @override
+  Future<String> normsParseStPreset({
+    String? sourcePath,
+    String? fileName,
+    Uint8List? rawBytes,
+  }) async =>
+      '{"ok":true,"enabledEntries":[],"disabledEntries":[],"filteredEntries":[],"filteredBreakdown":{},"sampling":{},"summary":{"sourceName":"stub","totalPrompts":0,"enabledCount":0,"disabledCount":0,"filteredCount":0,"enabledTotalChars":0,"unwrappedVarCount":0,"hasExtensions":false,"regexScriptCount":0,"strippedExtensionsBytes":0,"warnings":[]}}';
+
+  @override
+  Future<String> normsMergeStPresetMarkdown({
+    required String payloadJson,
+  }) async =>
+      '{"ok":true,"category":"文本规范","name":"stub","meta":{},"body":"","markdown":"","selectedCount":0,"selectedIds":[],"charCount":0,"warnings":[]}';
+
+  @override
+  Future<String> normsBuildStConvertPrompt({
+    required String payloadJson,
+  }) async =>
+      '{"ok":true,"messages":[{"role":"system","content":""},{"role":"user","content":""}],"schema":{},"selectedCount":0,"inputChars":0,"warnings":[]}';
+
+  @override
+  Future<String> normsParseStConvertResponse({
+    required String rawText,
+    String optionsJson = '{}',
+  }) async =>
+      '{"ok":true,"drafts":{"textNorms":{"enabled":false,"name":"t","title":"t","summary":"","body":"","markdown":""},"style":{"enabled":false,"name":"s","title":"s","summary":"","pov":"","length":"","body":"","markdown":""},"narrator":{"enabled":false,"name":"n","title":"n","role":"","traits":"","voice":"","body":"","markdown":""}},"droppedNotes":[],"warnings":[]}';
+
+  @override
   Future<String> playExtractTurnOptions({required String narration}) async =>
       jsonEncode(<String, dynamic>{
         'cleanNarration': narration,

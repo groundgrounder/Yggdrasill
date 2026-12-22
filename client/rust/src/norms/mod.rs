@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::ErrorKind;
+use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
@@ -14,6 +14,7 @@ use crate::workspace::{
 
 pub const NORMS_CATEGORIES: [&str; 3] = ["文本规范", "文风", "旁白"];
 pub const NORMS_CONFIG_REL: &str = "规范/配置.yaml";
+pub const ST_PRESET_MAX_BYTES: usize = 16 * 1024 * 1024;
 
 pub fn global_norms_root(app_data_dir: &str) -> PathBuf {
     Path::new(app_data_dir).join("norms")
@@ -530,4 +531,138 @@ pub fn export_builtin_markdown(category: &str, name_or_id: &str) -> Result<Strin
 
 pub fn extract_turn_options(narration: &str) -> Result<String, String> {
     engine::play_extract_turn_options(narration.to_string())
+}
+
+fn format_size_mb(bytes: u64) -> String {
+    format!("{:.2} MB", (bytes as f64) / (1024.0 * 1024.0))
+}
+
+fn strip_json_ext(name: &str) -> String {
+    let trimmed = name.trim();
+    if trimmed.len() > 5 && trimmed[trimmed.len() - 5..].eq_ignore_ascii_case(".json") {
+        trimmed[..trimmed.len() - 5].trim().to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
+
+fn read_st_preset_file_bounded(path: &Path) -> Result<Vec<u8>, String> {
+    let meta = fs::symlink_metadata(path)
+        .map_err(|e| format!("无法读取酒馆预设文件元数据 {}：{e}", path.display()))?;
+    if meta.file_type().is_symlink() {
+        return Err(format!("安全拦截：禁止读取符号链接 {}", path.display()));
+    }
+    if !meta.is_file() {
+        return Err(format!("输入路径不是普通文件：{}", path.display()));
+    }
+    if meta.len() > ST_PRESET_MAX_BYTES as u64 {
+        return Err(format!(
+            "酒馆预设文件过大（{}），超过 16 MB 上限",
+            format_size_mb(meta.len())
+        ));
+    }
+    let file = fs::File::open(path)
+        .map_err(|e| format!("无法打开酒馆预设文件 {}：{e}", path.display()))?;
+    let mut buf = Vec::with_capacity(meta.len().min(ST_PRESET_MAX_BYTES as u64) as usize);
+    file.take((ST_PRESET_MAX_BYTES + 1) as u64)
+        .read_to_end(&mut buf)
+        .map_err(|e| format!("读取酒馆预设文件失败：{e}"))?;
+    if buf.len() > ST_PRESET_MAX_BYTES {
+        return Err("酒馆预设文件读取时超出 16 MB 上限".to_string());
+    }
+    Ok(buf)
+}
+
+/// 解析 SillyTavern 预设 JSON：强制限制 ≤ 16 MB、禁止符号链接、在送入 QuickJS 前剥离顶层 `extensions`。
+pub fn parse_st_preset_source(
+    source_path: Option<&str>,
+    file_name: Option<&str>,
+    raw_bytes: Option<&[u8]>,
+) -> Result<String, String> {
+    let trimmed_path = source_path.map(str::trim).filter(|s| !s.is_empty());
+    let owned_bytes;
+    let slice: &[u8] = if let Some(raw_path) = trimmed_path {
+        owned_bytes = read_st_preset_file_bounded(Path::new(raw_path))?;
+        &owned_bytes
+    } else if let Some(bytes) = raw_bytes {
+        if bytes.len() > ST_PRESET_MAX_BYTES {
+            return Err(format!(
+                "酒馆预设内容过大（{}），超过 16 MB 上限",
+                format_size_mb(bytes.len() as u64)
+            ));
+        }
+        bytes
+    } else {
+        return Err("请提供酒馆预设文件路径或 JSON 内容".to_string());
+    };
+
+    let text_bytes = slice.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(slice);
+    let mut doc: Value =
+        serde_json::from_slice(text_bytes).map_err(|e| format!("酒馆预设 JSON 解析失败：{e}"))?;
+    let Some(obj) = doc.as_object_mut() else {
+        return Err("酒馆预设根节点须为 JSON 对象".to_string());
+    };
+
+    let mut has_extensions = false;
+    let mut regex_script_count = 0usize;
+    let mut stripped_bytes = 0usize;
+    if let Some(ext) = obj.remove("extensions") {
+        regex_script_count = ext
+            .get("regex_scripts")
+            .and_then(Value::as_array)
+            .map_or(0, Vec::len);
+        has_extensions = match &ext {
+            Value::Object(map) => !map.is_empty(),
+            Value::Null => false,
+            _ => true,
+        };
+        stripped_bytes = serde_json::to_vec(&ext).map_or(0, |b| b.len());
+    }
+
+    let source_name = file_name
+        .map(strip_json_ext)
+        .filter(|s| !s.is_empty())
+        .or_else(|| {
+            trimmed_path.and_then(|p| {
+                Path::new(p)
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(ToString::to_string)
+            })
+        })
+        .or_else(|| {
+            obj.get("name")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(ToString::to_string)
+        })
+        .unwrap_or_else(|| "酒馆预设".to_string());
+
+    let compact_json =
+        serde_json::to_string(&doc).map_err(|e| format!("序列化清洗后预设失败：{e}"))?;
+    let options_json = json!({
+        "sourceName": source_name,
+        "strippedExtensions": {
+            "hasExtensions": has_extensions,
+            "regexScriptCount": regex_script_count,
+            "strippedBytes": stripped_bytes,
+        }
+    })
+    .to_string();
+    engine::norms_parse_st_preset(compact_json, options_json)
+}
+
+pub fn merge_st_preset_markdown(payload_json: &str) -> Result<String, String> {
+    engine::norms_merge_st_preset_markdown(payload_json.to_string())
+}
+
+pub fn build_st_convert_prompt(payload_json: &str) -> Result<String, String> {
+    engine::norms_build_st_convert_prompt(payload_json.to_string())
+}
+
+pub fn parse_st_convert_response(raw_text: &str, options_json: &str) -> Result<String, String> {
+    engine::norms_parse_st_convert_response(raw_text.to_string(), options_json.to_string())
 }

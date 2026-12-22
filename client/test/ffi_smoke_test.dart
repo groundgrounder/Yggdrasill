@@ -1198,4 +1198,108 @@ void main() {
     },
     timeout: const Timeout(Duration(seconds: 60)),
   );
+
+  test(
+    'Dart → Rust (FRB) → QuickJS SillyTavern preset parse, merge, prompt & convert response',
+    () async {
+      final presetJson = jsonEncode(<String, dynamic>{
+        'temperature': 0.8,
+        'openai_max_tokens': 3072,
+        'prompts': <Map<String, dynamic>>[
+          <String, dynamic>{
+            'identifier': 'p-style',
+            'name': '文风基调',
+            'role': 'system',
+            'content': '{{// 注释}}{{trim}}{{setvar::s::短句白描，留白克制。}}',
+          },
+          <String, dynamic>{
+            'identifier': 'p-norm',
+            'name': '去八股规则',
+            'role': 'system',
+            'content': '{{setglobalvar::n::不用破折号与翻案句式。}}',
+          },
+          <String, dynamic>{
+            'identifier': 'p-dup',
+            'name': '重复总装',
+            'role': 'system',
+            'content': '{{getvar::s}}\n{{getglobalvar::n}}',
+          },
+          <String, dynamic>{
+            'identifier': 'p-marker',
+            'name': 'Chat History',
+            'marker': true,
+            'role': 'system',
+            'content': '',
+          },
+        ],
+        'prompt_order': <Map<String, dynamic>>[
+          <String, dynamic>{
+            'character_id': 100001,
+            'order': <Map<String, dynamic>>[
+              <String, dynamic>{'identifier': 'p-style', 'enabled': true},
+              <String, dynamic>{'identifier': 'p-norm', 'enabled': true},
+              <String, dynamic>{'identifier': 'p-dup', 'enabled': true},
+              <String, dynamic>{'identifier': 'p-marker', 'enabled': true},
+            ],
+          },
+        ],
+        'extensions': <String, dynamic>{
+          'regex_scripts': <Map<String, String>>[
+            <String, String>{'scriptName': 'r1'},
+          ],
+          'padding': 'A' * 4096,
+        },
+      });
+
+      final parsedRaw = await gateway.normsParseStPreset(
+        fileName: 'synthetic-st.json',
+        rawBytes: Uint8List.fromList(utf8.encode(presetJson)),
+      );
+      final parsed = jsonDecode(parsedRaw) as Map<String, dynamic>;
+      expect(parsed['ok'], isTrue);
+      expect(parsed['summary']['hasExtensions'], isTrue);
+      expect(parsed['summary']['regexScriptCount'], 1);
+      expect(parsed['summary']['enabledCount'], 2);
+      expect(parsed['summary']['filteredCount'], 2);
+      expect(parsed['sampling']['maxTokens'], 3072);
+
+      final mergedRaw = await gateway.normsMergeStPresetMarkdown(
+        payloadJson: jsonEncode(<String, dynamic>{
+          'parsed': parsed,
+          'options': <String, dynamic>{
+            'category': '文本规范',
+            'name': '烟测合并',
+            'selectedIds': <String>['p-norm'],
+          },
+        }),
+      );
+      final merged = jsonDecode(mergedRaw) as Map<String, dynamic>;
+      expect(merged['ok'], isTrue);
+      expect(merged['markdown'], contains('不用破折号与翻案句式。'));
+
+      final promptRaw = await gateway.normsBuildStConvertPrompt(
+        payloadJson: jsonEncode(<String, dynamic>{
+          'parsed': parsed,
+          'options': <String, dynamic>{
+            'selectedIds': <String>['p-style', 'p-norm'],
+          },
+        }),
+      );
+      final prompt = jsonDecode(promptRaw) as Map<String, dynamic>;
+      expect(prompt['ok'], isTrue);
+      expect(prompt['selectedCount'], 2);
+
+      final convRaw = await gateway.normsParseStConvertResponse(
+        rawText:
+            '```json\n{"textNorms":{"enabled":true,"name":"烟测禁区","title":"烟测禁区","summary":"","body":"少用虚指词。"},"style":{"enabled":true,"name":"烟测文风","title":"烟测文风","summary":"","pov":"第三人称","length":"约 500 字","body":"短句白描。"},"narrator":{"enabled":false},"droppedNotes":["剔除扩展"]}\n```',
+        optionsJson: jsonEncode(<String, String>{'baseName': '烟测'}),
+      );
+      final conv = jsonDecode(convRaw) as Map<String, dynamic>;
+      expect(conv['ok'], isTrue);
+      expect(conv['drafts']['textNorms']['name'], '烟测禁区');
+      expect(conv['drafts']['style']['name'], '烟测文风');
+      expect(conv['drafts']['narrator']['enabled'], isFalse);
+    },
+    timeout: const Timeout(Duration(seconds: 60)),
+  );
 }

@@ -248,6 +248,12 @@ const TOOLS: &[Tool] = &[
         ["text_norms", "style_preset"]
     ),
     tool!(
+        "ygg_norms_parse_st_preset",
+        "只读解析并清洗 SillyTavern 预设 JSON（支持受管工作区路径如 作者资料/xxx.json 或粘贴文本，自动剥离顶层 extensions、解包宏变量并过滤噪声，最高 16 MB）。",
+        [],
+        ["path", "json_text", "include_disabled"]
+    ),
+    tool!(
         "ygg_play_config",
         "配置当前扮演会话的偏好补丁与动态新增设定开关（living）。",
         ["patch"],
@@ -308,7 +314,10 @@ fn parameter_schema(name: &str) -> Value {
         "to_id" => json!({"type":"string","description":"测距终点的地点 ID"}),
         "rate" => json!({"type":"string","description":"用于换算耗时的行程速率名称，如步行"}),
         "focus_id" => json!({"type":"string","description":"作为空间切片焦点的地点 ID"}),
-        "regex" | "dry_run" | "living" => json!({"type":"boolean"}),
+        "regex" | "dry_run" | "living" | "include_disabled" => json!({"type":"boolean"}),
+        "json_text" => {
+            json!({"type":"string","description":"粘贴的 SillyTavern 预设 JSON 文本（与 path 二选一）"})
+        }
         "options" | "payload" | "proposal" | "fast_check" | "json_schema" | "meta" | "patch" => {
             json!({"type":"object"})
         }
@@ -573,10 +582,13 @@ impl TurnTools {
             | "ygg_play_rollback"
             | "ygg_play_export"
             | "ygg_play_config" => self.run_play(project, name, args, cancel),
-            "ygg_norms_list" | "ygg_norms_show" | "ygg_norms_save" | "ygg_norms_delete"
-            | "ygg_norms_use" | "ygg_novel_config" => {
-                self.run_norms_or_novel_config(project, name, args, cancel)
-            }
+            "ygg_norms_list"
+            | "ygg_norms_show"
+            | "ygg_norms_save"
+            | "ygg_norms_delete"
+            | "ygg_norms_use"
+            | "ygg_norms_parse_st_preset"
+            | "ygg_novel_config" => self.run_norms_or_novel_config(project, name, args, cancel),
             _ => self.run_engine(project, name, args, cancel),
         }
     }
@@ -1338,6 +1350,64 @@ impl TurnTools {
                     "path": rel,
                     "config": {"文本规范": next_text, "文风": next_style},
                 }))
+            }
+            "ygg_norms_parse_st_preset" => {
+                let raw_path = args["path"]
+                    .as_str()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty());
+                let raw_text = args["json_text"]
+                    .as_str()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty());
+                if raw_path.is_some() == raw_text.is_some() {
+                    return Err(
+                        "ygg_norms_parse_st_preset 必须且只能提供 path 或 json_text 之一".into(),
+                    );
+                }
+                let parsed_raw = if let Some(rel) = raw_path {
+                    let (norm_rel, target) = project.resolve(rel)?;
+                    let target_str = target
+                        .to_str()
+                        .ok_or_else(|| "文件路径包含非 UTF-8 字符".to_string())?;
+                    let fname = Path::new(&norm_rel).file_name().and_then(|s| s.to_str());
+                    norms::parse_st_preset_source(Some(target_str), fname, None)?
+                } else {
+                    norms::parse_st_preset_source(None, None, raw_text.map(str::as_bytes))?
+                };
+                let parsed = parse_engine(&parsed_raw)?;
+                let include_disabled = args["include_disabled"].as_bool().unwrap_or(false);
+                let compact = |items: Option<&Vec<Value>>| -> Vec<Value> {
+                    items
+                        .into_iter()
+                        .flatten()
+                        .map(|e| {
+                            json!({
+                                "id": e["id"],
+                                "name": e["name"],
+                                "role": e["role"],
+                                "categoryHint": e["categoryHint"],
+                                "charCount": e["charCount"],
+                                "unwrappedVars": e["unwrappedVars"],
+                                "dedupedVars": e["dedupedVars"],
+                                "flags": e["flags"],
+                                "cleanedContent": e["cleanedContent"],
+                            })
+                        })
+                        .collect()
+                };
+                let mut out = json!({
+                    "ok": true,
+                    "summary": parsed["summary"],
+                    "sampling": parsed["sampling"],
+                    "filteredBreakdown": parsed["filteredBreakdown"],
+                    "enabledEntries": compact(parsed["enabledEntries"].as_array()),
+                });
+                if include_disabled {
+                    out["disabledEntries"] =
+                        Value::Array(compact(parsed["disabledEntries"].as_array()));
+                }
+                Ok(out)
             }
             "ygg_novel_config" => {
                 let files = project_text_files(project, cancel)?;

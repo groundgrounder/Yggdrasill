@@ -13,6 +13,7 @@ import {
   validatePresetName,
 } from '../core/norms.mjs';
 import {codepointCompare} from '../core/utils.mjs';
+import {runImportSt} from './norms-st.mjs';
 
 const json = value => `${JSON.stringify(value, null, 2)}\n`;
 
@@ -50,6 +51,14 @@ const ACTIONS = {
     minPos: 0,
     maxPos: 1,
     usage: '[项目目录] [--text-norms <关闭|内置默认|预设名>] [--style <不限定|预设名>] [--json]',
+  },
+  'import-st': {
+    values: ['file', 'category', 'name', 'title', 'summary'],
+    freeValues: ['title', 'summary'],
+    flags: ['all', 'prompt-only', 'save', 'force', 'json'],
+    minPos: 0,
+    maxPos: 1,
+    usage: '[项目目录] --file <酒馆预设.json> [--all] [--category <文本规范|文风|旁白>] [--name <预设名>] [--title <标题>] [--summary <简介>] [--prompt-only] [--save] [--force] [--json]',
   },
 };
 
@@ -159,7 +168,7 @@ function parseArgs(action, args) {
 }
 
 function resolveTarget(action, positionals, cwd, path) {
-  if (action === 'list' || action === 'use') {
+  if (action === 'list' || action === 'use' || action === 'import-st') {
     return {projectDir: positionals[0] ? path.resolve(cwd, positionals[0]) : cwd, categoryRaw: null, presetRaw: null};
   }
   if (positionals.length === 2) {
@@ -219,6 +228,22 @@ export async function runNorms(args, {
   const {flags, positionals} = parsed;
   const {projectDir, categoryRaw, presetRaw} = resolveTarget(action, positionals, cwd, path);
   try {
+    if (action === 'import-st') {
+      return await runImportSt({
+        projectDir,
+        flags,
+        cwd,
+        stdout,
+        fs,
+        path,
+        json,
+        normsCliError,
+        lstatOrNull,
+        assertInsideRoot,
+        assertNoSymlinkAncestors,
+        writeAtomic,
+      });
+    }
     const normsDir = path.join(projectDir, '规范');
     const loaded = await readNormsFilesSafe(fs, path, projectDir);
     const pool = scanNormsPool(loaded.files);

@@ -599,6 +599,25 @@ pub fn norms_stringify_preset(
     invoke("normsStringifyPreset", vec![category, meta_json, body])
 }
 
+pub fn norms_parse_st_preset(preset_json: String, options_json: String) -> Result<String, String> {
+    invoke("normsParseStPreset", vec![preset_json, options_json])
+}
+
+pub fn norms_merge_st_preset_markdown(payload_json: String) -> Result<String, String> {
+    invoke("normsMergeStPresetMarkdown", vec![payload_json])
+}
+
+pub fn norms_build_st_convert_prompt(payload_json: String) -> Result<String, String> {
+    invoke("normsBuildStConvertPrompt", vec![payload_json])
+}
+
+pub fn norms_parse_st_convert_response(
+    raw_text: String,
+    options_json: String,
+) -> Result<String, String> {
+    invoke("normsParseStConvertResponse", vec![raw_text, options_json])
+}
+
 pub fn play_update_preferences(payload_json: String) -> Result<String, String> {
     invoke("playUpdatePreferences", vec![payload_json])
 }

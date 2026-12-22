@@ -3881,4 +3881,212 @@ class AppLocalizationsZh extends AppLocalizations {
   String novelNormsSaveFailed(String error) {
     return '更新规范失败：$error';
   }
+
+  @override
+  String get normsImportStAction => '导入酒馆预设';
+
+  @override
+  String get stImportStepPick => '挑选条目';
+
+  @override
+  String get stImportStepConvert => '转换保存';
+
+  @override
+  String get stImportPickFileBtn => '选择 JSON 文件';
+
+  @override
+  String get stImportRepickFileBtn => '重选文件';
+
+  @override
+  String get stImportEmptyTitle => '导入 SillyTavern 预设';
+
+  @override
+  String get stImportEmptyBody =>
+      '支持选择最高 16 MB 的预设 JSON 文件，自动剥离 extensions 扩展、解包宏变量并过滤占位噪声。';
+
+  @override
+  String get stImportParsingNotice => '正在解析预设…';
+
+  @override
+  String stImportFileLabel(String name) {
+    return '已选文件：$name';
+  }
+
+  @override
+  String stImportSummaryLine(int enabled, int disabled, int filtered) {
+    return '启用 $enabled · 未启用 $disabled · 已过滤 $filtered';
+  }
+
+  @override
+  String stImportUnwrappedVarsBadge(int count) {
+    return '解包 $count 项变量';
+  }
+
+  @override
+  String stImportExtensionsStripped(String size) {
+    return '已剥离扩展 $size';
+  }
+
+  @override
+  String stImportExtensionsStrippedRegex(String size, int count) {
+    return '已剥离扩展 $size（含 $count 条正则）';
+  }
+
+  @override
+  String get stImportSamplingLabel => '采样参考';
+
+  @override
+  String get stImportHintPlayRule => '扮演规则';
+
+  @override
+  String get stImportHintShell => '酒馆外壳';
+
+  @override
+  String get stImportFlagMacros => '宏';
+
+  @override
+  String get stImportFlagEjs => 'EJS';
+
+  @override
+  String get stImportFlagHtml => 'HTML';
+
+  @override
+  String get stImportFlagCot => '思维链';
+
+  @override
+  String get stImportFlagJailbreak => '破甲';
+
+  @override
+  String get stImportNoiseMarker => '占位标记';
+
+  @override
+  String get stImportNoiseSeparator => '空行分隔';
+
+  @override
+  String get stImportNoiseVarReset => '变量清零';
+
+  @override
+  String get stImportNoiseRandom => '随机噪声';
+
+  @override
+  String get stImportNoiseXml => '纯标签壳';
+
+  @override
+  String stImportDisabledSection(int count) {
+    return '未启用可选条目（$count）';
+  }
+
+  @override
+  String stImportFilteredSection(int count) {
+    return '已过滤噪声（$count）';
+  }
+
+  @override
+  String stImportCharCount(int count) {
+    return '$count 字';
+  }
+
+  @override
+  String stImportSelectedCount(int count) {
+    return '已选 $count 条';
+  }
+
+  @override
+  String get stImportNextBtn => '下一步';
+
+  @override
+  String get stImportBackBtn => '返回挑选';
+
+  @override
+  String get stImportModeAi => 'AI 智能整理';
+
+  @override
+  String get stImportModeOffline => '离线直接合并';
+
+  @override
+  String get stImportAiUnconfiguredBody =>
+      '尚未配置主力模型，无法发起 AI 智能整理。可先前往设置填写模型，或切换至离线直接合并。';
+
+  @override
+  String get stImportSwitchOfflineBtn => '切换离线合并';
+
+  @override
+  String get stImportAiGoalLabel => '整理偏好';
+
+  @override
+  String get stImportAiGoalHint => '可选，例如：保留去 AI 味规则，偏冷峻短句';
+
+  @override
+  String get stImportAiStartBtn => '开始整理';
+
+  @override
+  String get stImportAiStopBtn => '停止';
+
+  @override
+  String get stImportAiStreamingNotice => '正在接收整理结果…';
+
+  @override
+  String stImportAiFailedNotice(String detail) {
+    return '整理失败：$detail';
+  }
+
+  @override
+  String get stImportAiEmptyModelReplyNotice => '模型未返回可用内容，请重试。';
+
+  @override
+  String get stImportDraftEnable => '启用';
+
+  @override
+  String get stImportDroppedNotesTitle => '已剔除项';
+
+  @override
+  String get stImportSetProjectDefault => '设为当前作品默认';
+
+  @override
+  String get stImportSaveDraftsBtn => '保存选中预设';
+
+  @override
+  String get stImportSaveOfflineBtn => '保存预设';
+
+  @override
+  String get stImportOfflineCategoryLabel => '目标分类';
+
+  @override
+  String get stImportOfflinePreviewBtn => '生成预览';
+
+  @override
+  String get stImportSavingNotice => '正在保存…';
+
+  @override
+  String get stImportNoDraftSelectedNotice => '请至少启用一条预设草稿。';
+
+  @override
+  String stImportReadFileFailed(String detail) {
+    return '读取预设文件失败：$detail';
+  }
+
+  @override
+  String get stImportPickUnsupportedNotice => '未获取到有效文件内容。';
+
+  @override
+  String get stImportNeedEntriesNotice => '请先选择至少一条预设条目。';
+
+  @override
+  String stImportSaveErrorNotice(String detail) {
+    return '保存失败：$detail';
+  }
+
+  @override
+  String get stImportExpandPreview => '展开预览';
+
+  @override
+  String get stImportCollapsePreview => '收起预览';
+
+  @override
+  String stImportAiDefaultModelBadge(String model) {
+    return '当前模型：$model';
+  }
+
+  @override
+  String get stImportGlobalOnlyHint => '当前未打开作品，保存范围已锁定为全局。';
 }

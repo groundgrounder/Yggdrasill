@@ -9,6 +9,7 @@ import '../../theme/ygg_controls.dart';
 import '../../theme/ygg_icons.dart';
 import '../../theme/ygg_tokens.dart';
 import '../../theme/ygg_widgets.dart';
+import 'st_preset_import_dialog.dart';
 
 /// 纯文本创作规范 / 文风 / 旁白预设管理与编辑弹窗（桌面 Dialog + 移动底栏自适应）。
 class NormsPresetEditorDialog extends StatefulWidget {
@@ -20,6 +21,8 @@ class NormsPresetEditorDialog extends StatefulWidget {
     this.localRoot,
     this.initialCategory = kNormsCategoryText,
     this.initialOverview,
+    this.initialSettings,
+    this.pickStPresetFile,
     this.onOverviewChanged,
     this.asDialog = true,
   });
@@ -30,6 +33,8 @@ class NormsPresetEditorDialog extends StatefulWidget {
   final String? localRoot;
   final String initialCategory;
   final NormsOverviewModel? initialOverview;
+  final AppSettings? initialSettings;
+  final Future<StPresetPickedFile?> Function()? pickStPresetFile;
   final ValueChanged<NormsOverviewModel>? onOverviewChanged;
   final bool asDialog;
 
@@ -205,6 +210,45 @@ class _NormsPresetEditorDialogState extends State<NormsPresetEditorDialog> {
       _error = null;
       _statusNotice = null;
     });
+  }
+
+  Future<void> _openStPresetImport(AppLocalizations l10n) async {
+    final imported = widget.asDialog
+        ? await showDialog<NormsOverviewModel>(
+            context: context,
+            builder: (_) => StPresetImportDialog(
+              gateway: widget.gateway,
+              appDataDir: widget.appDataDir,
+              worldId: widget.worldId,
+              localRoot: widget.localRoot,
+              initialOverview: _overview,
+              initialSettings: widget.initialSettings,
+              pickStPresetFile: widget.pickStPresetFile,
+              asDialog: true,
+            ),
+          )
+        : await showModalBottomSheet<NormsOverviewModel>(
+            context: context,
+            isScrollControlled: true,
+            backgroundColor: Colors.transparent,
+            builder: (_) => StPresetImportDialog(
+              gateway: widget.gateway,
+              appDataDir: widget.appDataDir,
+              worldId: widget.worldId,
+              localRoot: widget.localRoot,
+              initialOverview: _overview,
+              initialSettings: widget.initialSettings,
+              pickStPresetFile: widget.pickStPresetFile,
+              asDialog: false,
+            ),
+          );
+    if (!mounted || imported == null) return;
+    setState(() {
+      _overview = imported;
+      _error = null;
+      _statusNotice = l10n.normsSavedNotice;
+    });
+    widget.onOverviewChanged?.call(imported);
   }
 
   Future<void> _copyBuiltinDraft(NormPresetModel preset) async {
@@ -905,13 +949,21 @@ class _NormsPresetEditorDialogState extends State<NormsPresetEditorDialog> {
                 ),
               ),
             ),
-            if (!_editing && overview != null)
+            if (!_editing && overview != null) ...<Widget>[
+              OutlinedButton.icon(
+                key: const Key('norms-import-st-btn'),
+                onPressed: _saving ? null : () => _openStPresetImport(l10n),
+                icon: const Icon(YggIcons.importFile, size: 14),
+                label: Text(l10n.normsImportStAction),
+              ),
+              const SizedBox(width: 6),
               OutlinedButton.icon(
                 key: const Key('norms-new-preset-btn'),
                 onPressed: _saving ? null : () => _startNewPreset(),
                 icon: const Icon(YggIcons.plus, size: 14),
                 label: Text(l10n.normsActionNew),
               ),
+            ],
             const SizedBox(width: 4),
             YggChromeIconButton(
               key: const Key('norms-dialog-close-btn'),

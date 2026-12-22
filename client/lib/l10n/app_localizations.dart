@@ -7239,6 +7239,366 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'更新规范失败：{error}'**
   String novelNormsSaveFailed(String error);
+
+  /// No description provided for @normsImportStAction.
+  ///
+  /// In zh, this message translates to:
+  /// **'导入酒馆预设'**
+  String get normsImportStAction;
+
+  /// No description provided for @stImportStepPick.
+  ///
+  /// In zh, this message translates to:
+  /// **'挑选条目'**
+  String get stImportStepPick;
+
+  /// No description provided for @stImportStepConvert.
+  ///
+  /// In zh, this message translates to:
+  /// **'转换保存'**
+  String get stImportStepConvert;
+
+  /// No description provided for @stImportPickFileBtn.
+  ///
+  /// In zh, this message translates to:
+  /// **'选择 JSON 文件'**
+  String get stImportPickFileBtn;
+
+  /// No description provided for @stImportRepickFileBtn.
+  ///
+  /// In zh, this message translates to:
+  /// **'重选文件'**
+  String get stImportRepickFileBtn;
+
+  /// No description provided for @stImportEmptyTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'导入 SillyTavern 预设'**
+  String get stImportEmptyTitle;
+
+  /// No description provided for @stImportEmptyBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'支持选择最高 16 MB 的预设 JSON 文件，自动剥离 extensions 扩展、解包宏变量并过滤占位噪声。'**
+  String get stImportEmptyBody;
+
+  /// No description provided for @stImportParsingNotice.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在解析预设…'**
+  String get stImportParsingNotice;
+
+  /// No description provided for @stImportFileLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'已选文件：{name}'**
+  String stImportFileLabel(String name);
+
+  /// No description provided for @stImportSummaryLine.
+  ///
+  /// In zh, this message translates to:
+  /// **'启用 {enabled} · 未启用 {disabled} · 已过滤 {filtered}'**
+  String stImportSummaryLine(int enabled, int disabled, int filtered);
+
+  /// No description provided for @stImportUnwrappedVarsBadge.
+  ///
+  /// In zh, this message translates to:
+  /// **'解包 {count} 项变量'**
+  String stImportUnwrappedVarsBadge(int count);
+
+  /// No description provided for @stImportExtensionsStripped.
+  ///
+  /// In zh, this message translates to:
+  /// **'已剥离扩展 {size}'**
+  String stImportExtensionsStripped(String size);
+
+  /// No description provided for @stImportExtensionsStrippedRegex.
+  ///
+  /// In zh, this message translates to:
+  /// **'已剥离扩展 {size}（含 {count} 条正则）'**
+  String stImportExtensionsStrippedRegex(String size, int count);
+
+  /// No description provided for @stImportSamplingLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'采样参考'**
+  String get stImportSamplingLabel;
+
+  /// No description provided for @stImportHintPlayRule.
+  ///
+  /// In zh, this message translates to:
+  /// **'扮演规则'**
+  String get stImportHintPlayRule;
+
+  /// No description provided for @stImportHintShell.
+  ///
+  /// In zh, this message translates to:
+  /// **'酒馆外壳'**
+  String get stImportHintShell;
+
+  /// No description provided for @stImportFlagMacros.
+  ///
+  /// In zh, this message translates to:
+  /// **'宏'**
+  String get stImportFlagMacros;
+
+  /// No description provided for @stImportFlagEjs.
+  ///
+  /// In zh, this message translates to:
+  /// **'EJS'**
+  String get stImportFlagEjs;
+
+  /// No description provided for @stImportFlagHtml.
+  ///
+  /// In zh, this message translates to:
+  /// **'HTML'**
+  String get stImportFlagHtml;
+
+  /// No description provided for @stImportFlagCot.
+  ///
+  /// In zh, this message translates to:
+  /// **'思维链'**
+  String get stImportFlagCot;
+
+  /// No description provided for @stImportFlagJailbreak.
+  ///
+  /// In zh, this message translates to:
+  /// **'破甲'**
+  String get stImportFlagJailbreak;
+
+  /// No description provided for @stImportNoiseMarker.
+  ///
+  /// In zh, this message translates to:
+  /// **'占位标记'**
+  String get stImportNoiseMarker;
+
+  /// No description provided for @stImportNoiseSeparator.
+  ///
+  /// In zh, this message translates to:
+  /// **'空行分隔'**
+  String get stImportNoiseSeparator;
+
+  /// No description provided for @stImportNoiseVarReset.
+  ///
+  /// In zh, this message translates to:
+  /// **'变量清零'**
+  String get stImportNoiseVarReset;
+
+  /// No description provided for @stImportNoiseRandom.
+  ///
+  /// In zh, this message translates to:
+  /// **'随机噪声'**
+  String get stImportNoiseRandom;
+
+  /// No description provided for @stImportNoiseXml.
+  ///
+  /// In zh, this message translates to:
+  /// **'纯标签壳'**
+  String get stImportNoiseXml;
+
+  /// No description provided for @stImportDisabledSection.
+  ///
+  /// In zh, this message translates to:
+  /// **'未启用可选条目（{count}）'**
+  String stImportDisabledSection(int count);
+
+  /// No description provided for @stImportFilteredSection.
+  ///
+  /// In zh, this message translates to:
+  /// **'已过滤噪声（{count}）'**
+  String stImportFilteredSection(int count);
+
+  /// No description provided for @stImportCharCount.
+  ///
+  /// In zh, this message translates to:
+  /// **'{count} 字'**
+  String stImportCharCount(int count);
+
+  /// No description provided for @stImportSelectedCount.
+  ///
+  /// In zh, this message translates to:
+  /// **'已选 {count} 条'**
+  String stImportSelectedCount(int count);
+
+  /// No description provided for @stImportNextBtn.
+  ///
+  /// In zh, this message translates to:
+  /// **'下一步'**
+  String get stImportNextBtn;
+
+  /// No description provided for @stImportBackBtn.
+  ///
+  /// In zh, this message translates to:
+  /// **'返回挑选'**
+  String get stImportBackBtn;
+
+  /// No description provided for @stImportModeAi.
+  ///
+  /// In zh, this message translates to:
+  /// **'AI 智能整理'**
+  String get stImportModeAi;
+
+  /// No description provided for @stImportModeOffline.
+  ///
+  /// In zh, this message translates to:
+  /// **'离线直接合并'**
+  String get stImportModeOffline;
+
+  /// No description provided for @stImportAiUnconfiguredBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'尚未配置主力模型，无法发起 AI 智能整理。可先前往设置填写模型，或切换至离线直接合并。'**
+  String get stImportAiUnconfiguredBody;
+
+  /// No description provided for @stImportSwitchOfflineBtn.
+  ///
+  /// In zh, this message translates to:
+  /// **'切换离线合并'**
+  String get stImportSwitchOfflineBtn;
+
+  /// No description provided for @stImportAiGoalLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'整理偏好'**
+  String get stImportAiGoalLabel;
+
+  /// No description provided for @stImportAiGoalHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'可选，例如：保留去 AI 味规则，偏冷峻短句'**
+  String get stImportAiGoalHint;
+
+  /// No description provided for @stImportAiStartBtn.
+  ///
+  /// In zh, this message translates to:
+  /// **'开始整理'**
+  String get stImportAiStartBtn;
+
+  /// No description provided for @stImportAiStopBtn.
+  ///
+  /// In zh, this message translates to:
+  /// **'停止'**
+  String get stImportAiStopBtn;
+
+  /// No description provided for @stImportAiStreamingNotice.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在接收整理结果…'**
+  String get stImportAiStreamingNotice;
+
+  /// No description provided for @stImportAiFailedNotice.
+  ///
+  /// In zh, this message translates to:
+  /// **'整理失败：{detail}'**
+  String stImportAiFailedNotice(String detail);
+
+  /// No description provided for @stImportAiEmptyModelReplyNotice.
+  ///
+  /// In zh, this message translates to:
+  /// **'模型未返回可用内容，请重试。'**
+  String get stImportAiEmptyModelReplyNotice;
+
+  /// No description provided for @stImportDraftEnable.
+  ///
+  /// In zh, this message translates to:
+  /// **'启用'**
+  String get stImportDraftEnable;
+
+  /// No description provided for @stImportDroppedNotesTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'已剔除项'**
+  String get stImportDroppedNotesTitle;
+
+  /// No description provided for @stImportSetProjectDefault.
+  ///
+  /// In zh, this message translates to:
+  /// **'设为当前作品默认'**
+  String get stImportSetProjectDefault;
+
+  /// No description provided for @stImportSaveDraftsBtn.
+  ///
+  /// In zh, this message translates to:
+  /// **'保存选中预设'**
+  String get stImportSaveDraftsBtn;
+
+  /// No description provided for @stImportSaveOfflineBtn.
+  ///
+  /// In zh, this message translates to:
+  /// **'保存预设'**
+  String get stImportSaveOfflineBtn;
+
+  /// No description provided for @stImportOfflineCategoryLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'目标分类'**
+  String get stImportOfflineCategoryLabel;
+
+  /// No description provided for @stImportOfflinePreviewBtn.
+  ///
+  /// In zh, this message translates to:
+  /// **'生成预览'**
+  String get stImportOfflinePreviewBtn;
+
+  /// No description provided for @stImportSavingNotice.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在保存…'**
+  String get stImportSavingNotice;
+
+  /// No description provided for @stImportNoDraftSelectedNotice.
+  ///
+  /// In zh, this message translates to:
+  /// **'请至少启用一条预设草稿。'**
+  String get stImportNoDraftSelectedNotice;
+
+  /// No description provided for @stImportReadFileFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'读取预设文件失败：{detail}'**
+  String stImportReadFileFailed(String detail);
+
+  /// No description provided for @stImportPickUnsupportedNotice.
+  ///
+  /// In zh, this message translates to:
+  /// **'未获取到有效文件内容。'**
+  String get stImportPickUnsupportedNotice;
+
+  /// No description provided for @stImportNeedEntriesNotice.
+  ///
+  /// In zh, this message translates to:
+  /// **'请先选择至少一条预设条目。'**
+  String get stImportNeedEntriesNotice;
+
+  /// No description provided for @stImportSaveErrorNotice.
+  ///
+  /// In zh, this message translates to:
+  /// **'保存失败：{detail}'**
+  String stImportSaveErrorNotice(String detail);
+
+  /// No description provided for @stImportExpandPreview.
+  ///
+  /// In zh, this message translates to:
+  /// **'展开预览'**
+  String get stImportExpandPreview;
+
+  /// No description provided for @stImportCollapsePreview.
+  ///
+  /// In zh, this message translates to:
+  /// **'收起预览'**
+  String get stImportCollapsePreview;
+
+  /// No description provided for @stImportAiDefaultModelBadge.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前模型：{model}'**
+  String stImportAiDefaultModelBadge(String model);
+
+  /// No description provided for @stImportGlobalOnlyHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前未打开作品，保存范围已锁定为全局。'**
+  String get stImportGlobalOnlyHint;
 }
 
 class _AppLocalizationsDelegate

@@ -719,3 +719,235 @@ async fn agent_norms_tools_respect_project_boundary_and_snapshot_rollback() {
     }
     assert!(!names.iter().any(|n| n.contains("助手共创")));
 }
+
+fn synthetic_st_preset_value(big_ext_bytes: usize) -> Value {
+    let mut ext = json!({
+        "regex_scripts": [
+            {"scriptName": "s1", "findRegex": "/a/g", "replaceString": "b"}
+        ]
+    });
+    if big_ext_bytes > 0 {
+        ext["blob"] = Value::String("X".repeat(big_ext_bytes));
+    }
+    json!({
+        "temperature": 0.9,
+        "openai_max_tokens": 2048,
+        "prompts": [
+            {
+                "identifier": "p-style",
+                "name": "文风主条",
+                "role": "system",
+                "content": "{{// comment}}{{trim}}{{setvar::v_style::写景疏朗，多用短句。}}"
+            },
+            {
+                "identifier": "p-norm",
+                "name": "去八股",
+                "role": "system",
+                "content": "{{setglobalvar::v_norm::不用破折号与翻案句式。}}"
+            },
+            {
+                "identifier": "p-asm",
+                "name": "重复总装",
+                "role": "system",
+                "content": "{{getvar::v_style}}\n{{getglobalvar::v_norm}}"
+            },
+            {
+                "identifier": "p-marker",
+                "name": "Chat History",
+                "marker": true,
+                "role": "system",
+                "content": ""
+            },
+            {
+                "identifier": "p-off",
+                "name": "可选旁白",
+                "role": "system",
+                "content": "以史官口吻旁观记事。"
+            }
+        ],
+        "prompt_order": [
+            {
+                "character_id": 100001,
+                "order": [
+                    {"identifier": "p-style", "enabled": true},
+                    {"identifier": "p-norm", "enabled": true},
+                    {"identifier": "p-asm", "enabled": true},
+                    {"identifier": "p-marker", "enabled": true},
+                    {"identifier": "p-off", "enabled": false}
+                ]
+            }
+        ],
+        "extensions": ext
+    })
+}
+
+#[test]
+fn st_preset_strip_extensions_limit_symlink_and_convert_roundtrip() {
+    let env = TempEnv::new("st-preset");
+
+    // 1) 2+ MB extensions 剥离并正确解析
+    let big_path = env.root.join("big-preset.json");
+    let big_val = synthetic_st_preset_value(2 * 1024 * 1024 + 2048);
+    fs::write(&big_path, serde_json::to_vec(&big_val).unwrap()).unwrap();
+    let parsed_raw = norms::parse_st_preset_source(
+        Some(big_path.to_str().unwrap()),
+        Some("big-preset.json"),
+        None,
+    )
+    .unwrap();
+    let parsed: Value = serde_json::from_str(&parsed_raw).unwrap();
+    assert_eq!(parsed["ok"], true);
+    assert_eq!(parsed["summary"]["hasExtensions"], true);
+    assert_eq!(parsed["summary"]["regexScriptCount"], 1);
+    assert!(
+        parsed["summary"]["strippedExtensionsBytes"]
+            .as_u64()
+            .unwrap()
+            > 2 * 1024 * 1024
+    );
+    assert_eq!(parsed["summary"]["enabledCount"], 2);
+    assert_eq!(parsed["summary"]["disabledCount"], 1);
+    assert_eq!(parsed["summary"]["filteredCount"], 2);
+    assert_eq!(parsed["sampling"]["temperature"], 0.9);
+    assert_eq!(parsed["sampling"]["maxTokens"], 2048);
+
+    // 2) >16 MB 拒收（文件与内存 bytes 双路径）
+    let huge_path = env.root.join("huge.json");
+    let f = fs::File::create(&huge_path).unwrap();
+    f.set_len((norms::ST_PRESET_MAX_BYTES + 1024) as u64)
+        .unwrap();
+    assert!(norms::parse_st_preset_source(Some(huge_path.to_str().unwrap()), None, None).is_err());
+    let huge_mem = vec![b' '; norms::ST_PRESET_MAX_BYTES + 1];
+    assert!(norms::parse_st_preset_source(None, None, Some(&huge_mem)).is_err());
+
+    // 3) 防符号链接
+    #[cfg(unix)]
+    {
+        let link_path = env.root.join("link.json");
+        std::os::unix::fs::symlink(&big_path, &link_path).unwrap();
+        assert!(
+            norms::parse_st_preset_source(Some(link_path.to_str().unwrap()), None, None).is_err()
+        );
+    }
+
+    // 4) 仓库真实基线 presets/yggdrasill.json 解析
+    let repo_preset =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../presets/yggdrasill.json");
+    let ygg_raw =
+        norms::parse_st_preset_source(Some(repo_preset.to_str().unwrap()), None, None).unwrap();
+    let ygg: Value = serde_json::from_str(&ygg_raw).unwrap();
+    assert_eq!(ygg["summary"]["totalPrompts"], 55);
+    assert_eq!(ygg["summary"]["enabledCount"], 7);
+
+    // 5) 离线合并、AI 整理提示词与 JSON 响应解析
+    let merged_raw = norms::merge_st_preset_markdown(
+        &json!({
+            "parsed": parsed,
+            "options": {"category": "文本规范", "name": "离线直合", "selectedIds": ["p-norm"]}
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let merged: Value = serde_json::from_str(&merged_raw).unwrap();
+    assert_eq!(merged["ok"], true);
+    assert!(merged["markdown"]
+        .as_str()
+        .unwrap()
+        .contains("不用破折号与翻案句式。"));
+
+    let prompt_raw = norms::build_st_convert_prompt(
+        &json!({"parsed": parsed, "options": {"selectedIds": ["p-style", "p-norm"]}}).to_string(),
+    )
+    .unwrap();
+    let prompt: Value = serde_json::from_str(&prompt_raw).unwrap();
+    assert_eq!(prompt["selectedCount"], 2);
+
+    let llm_out = "```json\n{\"textNorms\":{\"enabled\":true,\"name\":\"清简禁区\",\"title\":\"清简禁区\",\"summary\":\"去套话\",\"body\":\"不用破折号。\"},\"style\":{\"enabled\":true,\"name\":\"疏朗短句\",\"title\":\"疏朗短句\",\"summary\":\"写景\",\"pov\":\"第三人称\",\"length\":\"约 500 字\",\"body\":\"写景疏朗。\"},\"narrator\":{\"enabled\":false,\"name\":\"\",\"title\":\"\",\"role\":\"\",\"traits\":\"\",\"voice\":\"\",\"body\":\"\"},\"droppedNotes\":[\"跳过扩展\"]}\n```";
+    let conv_raw =
+        norms::parse_st_convert_response(llm_out, &json!({"baseName": "合成"}).to_string())
+            .unwrap();
+    let conv: Value = serde_json::from_str(&conv_raw).unwrap();
+    assert_eq!(conv["drafts"]["textNorms"]["name"], "清简禁区");
+    assert_eq!(conv["drafts"]["style"]["name"], "疏朗短句");
+    assert_eq!(conv["drafts"]["narrator"]["enabled"], false);
+}
+
+#[tokio::test]
+async fn agent_ygg_norms_parse_st_preset_tool_works() {
+    let env = TempEnv::new("agent-st");
+    let world = storage::create_sandbox_world(
+        env.app_str(),
+        "听风阁".into(),
+        "山地书院。".into(),
+        "沈青".into(),
+        "松风吹过窗棂。".into(),
+    )
+    .unwrap();
+    let files_dir = storage::world_dir(env.app_str(), &world.id)
+        .unwrap()
+        .join("files");
+    let ref_dir = files_dir.join("作者资料");
+    fs::create_dir_all(&ref_dir).unwrap();
+    let preset_val = synthetic_st_preset_value(128 * 1024);
+    fs::write(
+        ref_dir.join("sample-st.json"),
+        serde_json::to_vec(&preset_val).unwrap(),
+    )
+    .unwrap();
+
+    let server = ScriptedMockLlm::start(vec![
+        tool_call_reply(vec![
+            (
+                "ygg_norms_parse_st_preset",
+                json!({"path": "作者资料/sample-st.json", "include_disabled": true}),
+            ),
+            (
+                "ygg_norms_parse_st_preset",
+                json!({"json_text": preset_val.to_string()}),
+            ),
+        ]),
+        final_text_reply("已完成酒馆预设解析。"),
+    ])
+    .await;
+
+    let req = AgentRunRequest {
+        run_id: "run-st-parse-1".into(),
+        app_data_dir: env.app_str().into(),
+        target: AgentProjectTarget::ManagedWorld {
+            app_data_dir: env.app_str().into(),
+            world_id: world.id.clone(),
+        },
+        user_prompt: "请帮我解析 sample-st.json。".into(),
+        history: vec![],
+        project_context_summary: None,
+        primary_model: Some(storage::ModelProfile {
+            base_url: server.endpoint.clone(),
+            model: "mock".into(),
+            api_key: "mock-key".into(),
+            ..Default::default()
+        }),
+        bookkeeper_model: None,
+        separate_bookkeeper: None,
+        protocol: Some(AgentToolProtocol::Native),
+        max_steps: Some(4),
+        max_tool_output_bytes: None,
+    };
+
+    let mut events = Vec::new();
+    run_turn(req, |ev| events.push(ev)).await;
+    let calls: Vec<(String, bool)> = events
+        .iter()
+        .filter_map(|ev| match ev {
+            AgentStreamEvent::ToolCallFinished { name, ok, .. } => Some((name.clone(), *ok)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        calls
+            .iter()
+            .filter(|(n, ok)| n == "ygg_norms_parse_st_preset" && *ok)
+            .count(),
+        2,
+        "{calls:?}"
+    );
+}

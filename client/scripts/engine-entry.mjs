@@ -25,6 +25,7 @@ import {
   buildNovelReviewPrompt,
   buildNovelSyncPrompt,
   buildPlayToNovelDraft,
+  buildStPresetConvertPrompt,
   checkNovelConsistency as checkNovelConsistencyPure,
   compileNovelWorldbook,
   exportBuiltinPresetMarkdown,
@@ -33,9 +34,12 @@ import {
   extractPlayTurnOptions,
   findNovelChapter,
   inspectProjectStatusCore,
+  mergeStPresetEntriesMarkdown,
   normalizePlayPreferences,
   parseNormPresetMarkdown,
   parseNovelMarkdown,
+  parseSillyTavernPreset,
+  parseStPresetConvertResponse,
   renderNovelMarkdown,
   renderNovelText,
   resolveNovelNorms,
@@ -6026,6 +6030,28 @@ function normsStringifyPreset(category, metaJson = '{}', body = '') {
   };
 }
 
+function normsParseStPreset(presetJson, optionsJson = '{}') {
+  const options = parseOptionalJson(optionsJson, {}) ?? {};
+  return parseSillyTavernPreset(presetJson, options);
+}
+
+function normsMergeStPresetMarkdown(payloadJson) {
+  const payload = JSON.parse(payloadJson);
+  const {parsed, options, ...rest} = payload ?? {};
+  return mergeStPresetEntriesMarkdown(parsed, options ?? rest);
+}
+
+function normsBuildStConvertPrompt(payloadJson) {
+  const payload = JSON.parse(payloadJson);
+  const {parsed, options, ...rest} = payload ?? {};
+  return buildStPresetConvertPrompt(parsed, options ?? rest);
+}
+
+function normsParseStConvertResponse(rawText, optionsJson = '{}') {
+  const options = parseOptionalJson(optionsJson, {}) ?? {};
+  return parseStPresetConvertResponse(rawText, options);
+}
+
 function playUpdatePreferences(payloadJson) {
   const payload = JSON.parse(payloadJson);
   const session = payload.session ?? {};
@@ -6219,6 +6245,10 @@ const METHODS = Object.freeze({
   normsValidatePresetName,
   normsParsePreset,
   normsStringifyPreset,
+  normsParseStPreset,
+  normsMergeStPresetMarkdown,
+  normsBuildStConvertPrompt,
+  normsParseStConvertResponse,
   playUpdatePreferences,
   playResolveNorms,
   playExtractTurnOptions,

@@ -228,3 +228,463 @@ class PlayExtractedTurnOptions {
     );
   }
 }
+
+/// SillyTavern 预设条目分类提示常量（供 UI 零硬编码中文比对）。
+const String kStHintPlayRule = '扮演规则';
+const String kStHintShell = '酒馆外壳';
+const int kStPresetMaxBytes = 16 * 1024 * 1024;
+
+/// 选中的 SillyTavern 预设文件载荷（支持桌面 `path` 或移动 `bytes` 及测试注入）。
+@immutable
+class StPresetPickedFile {
+  const StPresetPickedFile({required this.name, this.path, this.bytes});
+
+  final String name;
+  final String? path;
+  final Uint8List? bytes;
+}
+
+/// 单条 ST 预设条目的语义与风险标记。
+@immutable
+class StPresetEntryFlags {
+  const StPresetEntryFlags({
+    this.hasMacros = false,
+    this.hasEjs = false,
+    this.hasHtml = false,
+    this.hasCoT = false,
+    this.hasJailbreak = false,
+  });
+
+  final bool hasMacros;
+  final bool hasEjs;
+  final bool hasHtml;
+  final bool hasCoT;
+  final bool hasJailbreak;
+
+  factory StPresetEntryFlags.fromJson(Map<String, dynamic>? json) {
+    if (json == null) return const StPresetEntryFlags();
+    return StPresetEntryFlags(
+      hasMacros: json['hasMacros'] == true,
+      hasEjs: json['hasEjs'] == true,
+      hasHtml: json['hasHtml'] == true,
+      hasCoT: json['hasCoT'] == true,
+      hasJailbreak: json['hasJailbreak'] == true,
+    );
+  }
+
+  Map<String, bool> toJson() => <String, bool>{
+    'hasMacros': hasMacros,
+    'hasEjs': hasEjs,
+    'hasHtml': hasHtml,
+    'hasCoT': hasCoT,
+    'hasJailbreak': hasJailbreak,
+  };
+}
+
+/// 解析清洗后的单条 SillyTavern 预设条目。
+@immutable
+class StPresetEntryModel {
+  const StPresetEntryModel({
+    required this.id,
+    required this.name,
+    required this.role,
+    required this.enabled,
+    required this.orderIndex,
+    required this.cleanedContent,
+    required this.charCount,
+    required this.preview,
+    required this.categoryHint,
+    this.rawCharCount = 0,
+    this.unwrappedVars = const <String>[],
+    this.dedupedVars = const <String>[],
+    this.flags = const StPresetEntryFlags(),
+    this.noiseReason,
+  });
+
+  final String id;
+  final String name;
+  final String role;
+  final bool enabled;
+  final int orderIndex;
+  final List<String> unwrappedVars;
+  final List<String> dedupedVars;
+  final int rawCharCount;
+  final String cleanedContent;
+  final int charCount;
+  final String preview;
+  final String categoryHint;
+  final StPresetEntryFlags flags;
+  final String? noiseReason;
+
+  factory StPresetEntryModel.fromJson(Map<String, dynamic> json) {
+    List<String> strList(Object? raw) => raw is List
+        ? raw.map((e) => e.toString()).where((s) => s.isNotEmpty).toList()
+        : const <String>[];
+    return StPresetEntryModel(
+      id: (json['id'] ?? '').toString(),
+      name: (json['name'] ?? json['id'] ?? '').toString(),
+      role: (json['role'] ?? 'system').toString(),
+      enabled: json['enabled'] == true,
+      orderIndex: (json['orderIndex'] as num?)?.toInt() ?? 0,
+      unwrappedVars: strList(json['unwrappedVars']),
+      dedupedVars: strList(json['dedupedVars']),
+      rawCharCount: (json['rawCharCount'] as num?)?.toInt() ?? 0,
+      cleanedContent: (json['cleanedContent'] ?? '').toString(),
+      charCount: (json['charCount'] as num?)?.toInt() ?? 0,
+      preview: (json['preview'] ?? '').toString(),
+      categoryHint: (json['categoryHint'] ?? kStHintPlayRule).toString(),
+      flags: json['flags'] is Map
+          ? StPresetEntryFlags.fromJson(
+              Map<String, dynamic>.from(json['flags'] as Map),
+            )
+          : const StPresetEntryFlags(),
+      noiseReason: json['noiseReason'] as String?,
+    );
+  }
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'id': id,
+    'name': name,
+    'role': role,
+    'enabled': enabled,
+    'orderIndex': orderIndex,
+    'unwrappedVars': unwrappedVars,
+    'dedupedVars': dedupedVars,
+    'rawCharCount': rawCharCount,
+    'cleanedContent': cleanedContent,
+    'charCount': charCount,
+    'preview': preview,
+    'categoryHint': categoryHint,
+    'flags': flags.toJson(),
+    if (noiseReason != null) 'noiseReason': noiseReason,
+  };
+}
+
+/// 只读采样参数参考（不强行覆写 Yggdrasill 模型设置）。
+@immutable
+class StPresetSamplingModel {
+  const StPresetSamplingModel({
+    this.temperature,
+    this.maxTokens,
+    this.topP,
+    this.topK,
+    this.frequencyPenalty,
+    this.presencePenalty,
+  });
+
+  final double? temperature;
+  final int? maxTokens;
+  final double? topP;
+  final int? topK;
+  final double? frequencyPenalty;
+  final double? presencePenalty;
+
+  bool get hasAny =>
+      temperature != null ||
+      maxTokens != null ||
+      topP != null ||
+      topK != null ||
+      frequencyPenalty != null ||
+      presencePenalty != null;
+
+  factory StPresetSamplingModel.fromJson(Map<String, dynamic>? json) {
+    if (json == null) return const StPresetSamplingModel();
+    return StPresetSamplingModel(
+      temperature: (json['temperature'] as num?)?.toDouble(),
+      maxTokens: (json['maxTokens'] as num?)?.toInt(),
+      topP: (json['topP'] as num?)?.toDouble(),
+      topK: (json['topK'] as num?)?.toInt(),
+      frequencyPenalty: (json['frequencyPenalty'] as num?)?.toDouble(),
+      presencePenalty: (json['presencePenalty'] as num?)?.toDouble(),
+    );
+  }
+}
+
+/// ST 预设解析汇总统计。
+@immutable
+class StPresetSummaryModel {
+  const StPresetSummaryModel({
+    required this.sourceName,
+    this.totalPrompts = 0,
+    this.enabledCount = 0,
+    this.disabledCount = 0,
+    this.filteredCount = 0,
+    this.enabledTotalChars = 0,
+    this.unwrappedVarCount = 0,
+    this.hasExtensions = false,
+    this.regexScriptCount = 0,
+    this.strippedExtensionsBytes = 0,
+    this.warnings = const <String>[],
+  });
+
+  final String sourceName;
+  final int totalPrompts;
+  final int enabledCount;
+  final int disabledCount;
+  final int filteredCount;
+  final int enabledTotalChars;
+  final int unwrappedVarCount;
+  final bool hasExtensions;
+  final int regexScriptCount;
+  final int strippedExtensionsBytes;
+  final List<String> warnings;
+
+  factory StPresetSummaryModel.fromJson(Map<String, dynamic>? json) {
+    if (json == null) return const StPresetSummaryModel(sourceName: '');
+    final rawWarn = json['warnings'];
+    return StPresetSummaryModel(
+      sourceName: (json['sourceName'] ?? '').toString(),
+      totalPrompts: (json['totalPrompts'] as num?)?.toInt() ?? 0,
+      enabledCount: (json['enabledCount'] as num?)?.toInt() ?? 0,
+      disabledCount: (json['disabledCount'] as num?)?.toInt() ?? 0,
+      filteredCount: (json['filteredCount'] as num?)?.toInt() ?? 0,
+      enabledTotalChars: (json['enabledTotalChars'] as num?)?.toInt() ?? 0,
+      unwrappedVarCount: (json['unwrappedVarCount'] as num?)?.toInt() ?? 0,
+      hasExtensions: json['hasExtensions'] == true,
+      regexScriptCount: (json['regexScriptCount'] as num?)?.toInt() ?? 0,
+      strippedExtensionsBytes:
+          (json['strippedExtensionsBytes'] as num?)?.toInt() ?? 0,
+      warnings: rawWarn is List
+          ? rawWarn.map((e) => e.toString()).where((s) => s.isNotEmpty).toList()
+          : const <String>[],
+    );
+  }
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'sourceName': sourceName,
+    'totalPrompts': totalPrompts,
+    'enabledCount': enabledCount,
+    'disabledCount': disabledCount,
+    'filteredCount': filteredCount,
+    'enabledTotalChars': enabledTotalChars,
+    'unwrappedVarCount': unwrappedVarCount,
+    'hasExtensions': hasExtensions,
+    'regexScriptCount': regexScriptCount,
+    'strippedExtensionsBytes': strippedExtensionsBytes,
+    'warnings': warnings,
+  };
+}
+
+/// `norms_parse_st_preset` 完整结果模型。
+@immutable
+class StPresetParsedModel {
+  const StPresetParsedModel({
+    required this.summary,
+    this.sampling = const StPresetSamplingModel(),
+    this.enabledEntries = const <StPresetEntryModel>[],
+    this.disabledEntries = const <StPresetEntryModel>[],
+    this.filteredEntries = const <StPresetEntryModel>[],
+    this.filteredBreakdown = const <String, int>{},
+  });
+
+  final StPresetSummaryModel summary;
+  final StPresetSamplingModel sampling;
+  final List<StPresetEntryModel> enabledEntries;
+  final List<StPresetEntryModel> disabledEntries;
+  final List<StPresetEntryModel> filteredEntries;
+  final Map<String, int> filteredBreakdown;
+
+  Map<String, dynamic> toPayloadJson() => <String, dynamic>{
+    'summary': summary.toJson(),
+    'enabledEntries': enabledEntries.map((e) => e.toJson()).toList(),
+    'disabledEntries': disabledEntries.map((e) => e.toJson()).toList(),
+    'filteredEntries': filteredEntries.map((e) => e.toJson()).toList(),
+    'filteredBreakdown': filteredBreakdown,
+  };
+
+  factory StPresetParsedModel.parse(String rawJson) {
+    final map = jsonDecode(rawJson) as Map<String, dynamic>;
+    List<StPresetEntryModel> parseList(Object? raw) => raw is List
+        ? raw
+              .whereType<Map<dynamic, dynamic>>()
+              .map(
+                (m) =>
+                    StPresetEntryModel.fromJson(Map<String, dynamic>.from(m)),
+              )
+              .toList(growable: false)
+        : const <StPresetEntryModel>[];
+    final breakdown = <String, int>{};
+    if (map['filteredBreakdown'] is Map) {
+      for (final entry in (map['filteredBreakdown'] as Map).entries) {
+        breakdown[entry.key.toString()] = (entry.value as num?)?.toInt() ?? 0;
+      }
+    }
+    return StPresetParsedModel(
+      summary: map['summary'] is Map
+          ? StPresetSummaryModel.fromJson(
+              Map<String, dynamic>.from(map['summary'] as Map),
+            )
+          : const StPresetSummaryModel(sourceName: ''),
+      sampling: map['sampling'] is Map
+          ? StPresetSamplingModel.fromJson(
+              Map<String, dynamic>.from(map['sampling'] as Map),
+            )
+          : const StPresetSamplingModel(),
+      enabledEntries: parseList(map['enabledEntries']),
+      disabledEntries: parseList(map['disabledEntries']),
+      filteredEntries: parseList(map['filteredEntries']),
+      filteredBreakdown: breakdown,
+    );
+  }
+}
+
+/// `norms_merge_st_preset_markdown` 离线合并结果模型。
+@immutable
+class StPresetMergeResultModel {
+  const StPresetMergeResultModel({
+    required this.category,
+    required this.name,
+    required this.body,
+    required this.markdown,
+    required this.selectedCount,
+    required this.charCount,
+    this.meta = const <String, dynamic>{},
+    this.warnings = const <String>[],
+  });
+
+  final String category;
+  final String name;
+  final String body;
+  final String markdown;
+  final int selectedCount;
+  final int charCount;
+  final Map<String, dynamic> meta;
+  final List<String> warnings;
+
+  factory StPresetMergeResultModel.parse(String rawJson) {
+    final map = jsonDecode(rawJson) as Map<String, dynamic>;
+    return StPresetMergeResultModel(
+      category: (map['category'] ?? kNormsCategoryText).toString(),
+      name: (map['name'] ?? '').toString(),
+      body: (map['body'] ?? '').toString(),
+      markdown: (map['markdown'] ?? '').toString(),
+      selectedCount: (map['selectedCount'] as num?)?.toInt() ?? 0,
+      charCount: (map['charCount'] as num?)?.toInt() ?? 0,
+      meta: map['meta'] is Map
+          ? Map<String, dynamic>.from(map['meta'] as Map)
+          : const <String, dynamic>{},
+      warnings: map['warnings'] is List
+          ? (map['warnings'] as List).map((e) => e.toString()).toList()
+          : const <String>[],
+    );
+  }
+}
+
+/// AI 智能整理返回的单张可编辑规范草稿。
+@immutable
+class StPresetDraftModel {
+  const StPresetDraftModel({
+    required this.slot,
+    required this.category,
+    required this.enabled,
+    required this.name,
+    required this.title,
+    required this.body,
+    this.summary = '',
+    this.pov = '',
+    this.length = '',
+    this.role = '',
+    this.traits = '',
+    this.voice = '',
+    this.markdown = '',
+  });
+
+  final String slot; // textNorms | style | narrator
+  final String category;
+  final bool enabled;
+  final String name;
+  final String title;
+  final String summary;
+  final String pov;
+  final String length;
+  final String role;
+  final String traits;
+  final String voice;
+  final String body;
+  final String markdown;
+
+  factory StPresetDraftModel.fromJson(
+    String slot,
+    String category,
+    Map<String, dynamic>? json,
+  ) {
+    if (json == null) {
+      return StPresetDraftModel(
+        slot: slot,
+        category: category,
+        enabled: false,
+        name: '',
+        title: '',
+        body: '',
+      );
+    }
+    return StPresetDraftModel(
+      slot: slot,
+      category: category,
+      enabled: json['enabled'] == true,
+      name: (json['name'] ?? '').toString(),
+      title: (json['title'] ?? '').toString(),
+      summary: (json['summary'] ?? '').toString(),
+      pov: (json['pov'] ?? '').toString(),
+      length: (json['length'] ?? '').toString(),
+      role: (json['role'] ?? '').toString(),
+      traits: (json['traits'] ?? '').toString(),
+      voice: (json['voice'] ?? '').toString(),
+      body: (json['body'] ?? '').toString(),
+      markdown: (json['markdown'] ?? '').toString(),
+    );
+  }
+}
+
+/// `norms_parse_st_convert_response` 完整结果模型。
+@immutable
+class StPresetConvertResultModel {
+  const StPresetConvertResultModel({
+    required this.textNorms,
+    required this.style,
+    required this.narrator,
+    this.droppedNotes = const <String>[],
+    this.warnings = const <String>[],
+  });
+
+  final StPresetDraftModel textNorms;
+  final StPresetDraftModel style;
+  final StPresetDraftModel narrator;
+  final List<String> droppedNotes;
+  final List<String> warnings;
+
+  List<StPresetDraftModel> get allDrafts => <StPresetDraftModel>[
+    textNorms,
+    style,
+    narrator,
+  ];
+
+  factory StPresetConvertResultModel.parse(String rawJson) {
+    final map = jsonDecode(rawJson) as Map<String, dynamic>;
+    final drafts = map['drafts'] is Map
+        ? Map<String, dynamic>.from(map['drafts'] as Map)
+        : const <String, dynamic>{};
+    StPresetDraftModel pick(String slot, String cat) =>
+        StPresetDraftModel.fromJson(
+          slot,
+          cat,
+          drafts[slot] is Map
+              ? Map<String, dynamic>.from(drafts[slot] as Map)
+              : null,
+        );
+    return StPresetConvertResultModel(
+      textNorms: pick('textNorms', kNormsCategoryText),
+      style: pick('style', kNormsCategoryStyle),
+      narrator: pick('narrator', kNormsCategoryNarrator),
+      droppedNotes: map['droppedNotes'] is List
+          ? (map['droppedNotes'] as List)
+                .map((e) => e.toString().trim())
+                .where((s) => s.isNotEmpty)
+                .toList()
+          : const <String>[],
+      warnings: map['warnings'] is List
+          ? (map['warnings'] as List).map((e) => e.toString()).toList()
+          : const <String>[],
+    );
+  }
+}

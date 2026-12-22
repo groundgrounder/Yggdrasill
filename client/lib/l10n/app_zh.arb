@@ -2311,5 +2311,165 @@
         "type": "String"
       }
     }
-  }
+  },
+  "normsImportStAction": "导入酒馆预设",
+  "stImportStepPick": "挑选条目",
+  "stImportStepConvert": "转换保存",
+  "stImportPickFileBtn": "选择 JSON 文件",
+  "stImportRepickFileBtn": "重选文件",
+  "stImportEmptyTitle": "导入 SillyTavern 预设",
+  "stImportEmptyBody": "支持选择最高 16 MB 的预设 JSON 文件，自动剥离 extensions 扩展、解包宏变量并过滤占位噪声。",
+  "stImportParsingNotice": "正在解析预设…",
+  "stImportFileLabel": "已选文件：{name}",
+  "@stImportFileLabel": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "stImportSummaryLine": "启用 {enabled} · 未启用 {disabled} · 已过滤 {filtered}",
+  "@stImportSummaryLine": {
+    "placeholders": {
+      "enabled": {
+        "type": "int"
+      },
+      "disabled": {
+        "type": "int"
+      },
+      "filtered": {
+        "type": "int"
+      }
+    }
+  },
+  "stImportUnwrappedVarsBadge": "解包 {count} 项变量",
+  "@stImportUnwrappedVarsBadge": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "stImportExtensionsStripped": "已剥离扩展 {size}",
+  "@stImportExtensionsStripped": {
+    "placeholders": {
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "stImportExtensionsStrippedRegex": "已剥离扩展 {size}（含 {count} 条正则）",
+  "@stImportExtensionsStrippedRegex": {
+    "placeholders": {
+      "size": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "stImportSamplingLabel": "采样参考",
+  "stImportHintPlayRule": "扮演规则",
+  "stImportHintShell": "酒馆外壳",
+  "stImportFlagMacros": "宏",
+  "stImportFlagEjs": "EJS",
+  "stImportFlagHtml": "HTML",
+  "stImportFlagCot": "思维链",
+  "stImportFlagJailbreak": "破甲",
+  "stImportNoiseMarker": "占位标记",
+  "stImportNoiseSeparator": "空行分隔",
+  "stImportNoiseVarReset": "变量清零",
+  "stImportNoiseRandom": "随机噪声",
+  "stImportNoiseXml": "纯标签壳",
+  "stImportDisabledSection": "未启用可选条目（{count}）",
+  "@stImportDisabledSection": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "stImportFilteredSection": "已过滤噪声（{count}）",
+  "@stImportFilteredSection": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "stImportCharCount": "{count} 字",
+  "@stImportCharCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "stImportSelectedCount": "已选 {count} 条",
+  "@stImportSelectedCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "stImportNextBtn": "下一步",
+  "stImportBackBtn": "返回挑选",
+  "stImportModeAi": "AI 智能整理",
+  "stImportModeOffline": "离线直接合并",
+  "stImportAiUnconfiguredBody": "尚未配置主力模型，无法发起 AI 智能整理。可先前往设置填写模型，或切换至离线直接合并。",
+  "stImportSwitchOfflineBtn": "切换离线合并",
+  "stImportAiGoalLabel": "整理偏好",
+  "stImportAiGoalHint": "可选，例如：保留去 AI 味规则，偏冷峻短句",
+  "stImportAiStartBtn": "开始整理",
+  "stImportAiStopBtn": "停止",
+  "stImportAiStreamingNotice": "正在接收整理结果…",
+  "stImportAiFailedNotice": "整理失败：{detail}",
+  "@stImportAiFailedNotice": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "stImportAiEmptyModelReplyNotice": "模型未返回可用内容，请重试。",
+  "stImportDraftEnable": "启用",
+  "stImportDroppedNotesTitle": "已剔除项",
+  "stImportSetProjectDefault": "设为当前作品默认",
+  "stImportSaveDraftsBtn": "保存选中预设",
+  "stImportSaveOfflineBtn": "保存预设",
+  "stImportOfflineCategoryLabel": "目标分类",
+  "stImportOfflinePreviewBtn": "生成预览",
+  "stImportSavingNotice": "正在保存…",
+  "stImportNoDraftSelectedNotice": "请至少启用一条预设草稿。",
+  "stImportReadFileFailed": "读取预设文件失败：{detail}",
+  "@stImportReadFileFailed": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "stImportPickUnsupportedNotice": "未获取到有效文件内容。",
+  "stImportNeedEntriesNotice": "请先选择至少一条预设条目。",
+  "stImportSaveErrorNotice": "保存失败：{detail}",
+  "@stImportSaveErrorNotice": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "stImportExpandPreview": "展开预览",
+  "stImportCollapsePreview": "收起预览",
+  "stImportAiDefaultModelBadge": "当前模型：{model}",
+  "@stImportAiDefaultModelBadge": {
+    "placeholders": {
+      "model": {
+        "type": "String"
+      }
+    }
+  },
+  "stImportGlobalOnlyHint": "当前未打开作品，保存范围已锁定为全局。"
 }

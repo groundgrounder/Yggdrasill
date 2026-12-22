@@ -305,6 +305,21 @@ abstract class YggEngineGateway {
     required String nameOrId,
   });
 
+  Future<String> normsParseStPreset({
+    String? sourcePath,
+    String? fileName,
+    Uint8List? rawBytes,
+  });
+
+  Future<String> normsMergeStPresetMarkdown({required String payloadJson});
+
+  Future<String> normsBuildStConvertPrompt({required String payloadJson});
+
+  Future<String> normsParseStConvertResponse({
+    required String rawText,
+    String optionsJson = '{}',
+  });
+
   Future<String> playExtractTurnOptions({required String narration});
 
   Future<String> storagePrepareTurnContext({
@@ -1249,6 +1264,34 @@ class FrbYggEngineGateway implements YggEngineGateway, WebDavGateway {
   }) => frb_api.normsExportBuiltinMarkdown(
     category: category,
     nameOrId: nameOrId,
+  );
+
+  @override
+  Future<String> normsParseStPreset({
+    String? sourcePath,
+    String? fileName,
+    Uint8List? rawBytes,
+  }) => frb_api.normsParseStPreset(
+    sourcePath: sourcePath,
+    fileName: fileName,
+    rawBytes: rawBytes,
+  );
+
+  @override
+  Future<String> normsMergeStPresetMarkdown({required String payloadJson}) =>
+      frb_api.normsMergeStPresetMarkdown(payloadJson: payloadJson);
+
+  @override
+  Future<String> normsBuildStConvertPrompt({required String payloadJson}) =>
+      frb_api.normsBuildStConvertPrompt(payloadJson: payloadJson);
+
+  @override
+  Future<String> normsParseStConvertResponse({
+    required String rawText,
+    String optionsJson = '{}',
+  }) => frb_api.normsParseStConvertResponse(
+    rawText: rawText,
+    optionsJson: optionsJson,
   );
 
   @override

@@ -181,9 +181,14 @@ class _NormsTestGateway with IdeGatewayStubMixin implements YggEngineGateway {
   String? lastNovelStylePreset;
   String? lastNormsSavedName;
   String? lastNormsSavedBody;
+  String? lastNormsSavedScope;
+  final List<Map<String, String>> savedPresetCalls = <Map<String, String>>[];
+  final List<Map<String, String>> projectConfigCalls = <Map<String, String>>[];
   String activeSaveId = 'save-1';
   String streamReplyText =
       '渡船靠岸，缆绳在木桩上勒出细响。\n\n---\n1. 踏上跳板寻船夫问询\n2. 绕去货棚查验封箱\n3. 留在灯下观察来人';
+  String? stConvertReplyText;
+  bool stShouldUseUnconfiguredSettings = false;
 
   String _sessionJson() => jsonEncode(<String, dynamic>{
     'meta': <String, dynamic>{
@@ -478,6 +483,32 @@ class _NormsTestGateway with IdeGatewayStubMixin implements YggEngineGateway {
 
   @override
   Stream<LlmStreamEvent> llmStreamChat(LlmStreamRequest request) async* {
+    if (request.requestId.startsWith('st-import-')) {
+      final reply = stConvertReplyText ?? '{}';
+      final mid = (reply.length / 2).floor();
+      yield LlmStreamEvent(
+        requestId: request.requestId,
+        kind: LlmStreamEventKind.delta,
+        delta: reply.substring(0, mid),
+        finishReason: null,
+        error: null,
+      );
+      yield LlmStreamEvent(
+        requestId: request.requestId,
+        kind: LlmStreamEventKind.delta,
+        delta: reply.substring(mid),
+        finishReason: null,
+        error: null,
+      );
+      yield LlmStreamEvent(
+        requestId: request.requestId,
+        kind: LlmStreamEventKind.done,
+        delta: '',
+        finishReason: 'stop',
+        error: null,
+      );
+      return;
+    }
     if (request.requestId.startsWith('keep-')) {
       yield const LlmStreamEvent(
         requestId: 'keep',
@@ -532,8 +563,18 @@ class _NormsTestGateway with IdeGatewayStubMixin implements YggEngineGateway {
     final meta = jsonDecode(metaJson) as Map<String, dynamic>;
     lastNormsSavedName = name;
     lastNormsSavedBody = body;
-    projectTextPresets.removeWhere((p) => p['name'] == name);
-    projectTextPresets.add(<String, dynamic>{
+    lastNormsSavedScope = scope;
+    savedPresetCalls.add(<String, String>{
+      'scope': scope,
+      'category': category,
+      'name': name,
+      'body': body,
+    });
+    final targetList = category == kNormsCategoryStyle
+        ? globalStylePresets
+        : projectTextPresets;
+    targetList.removeWhere((p) => p['name'] == name);
+    targetList.add(<String, dynamic>{
       'id': name,
       'name': name,
       'category': category,
@@ -573,7 +614,259 @@ class _NormsTestGateway with IdeGatewayStubMixin implements YggEngineGateway {
   }) async {
     defaultTextNorms = textNorms;
     defaultStylePreset = stylePreset;
+    projectConfigCalls.add(<String, String>{
+      'textNorms': textNorms,
+      'stylePreset': stylePreset,
+    });
     return _overviewJson();
+  }
+
+  @override
+  Future<AppSettings> storageLoadSettings(String appDataDir) async =>
+      stShouldUseUnconfiguredSettings
+          ? const AppSettings(
+              themeMode: 'light',
+              fontSize: 16,
+              lineHeight: 1.75,
+              primaryModel: ModelProfile(
+                baseUrl: '',
+                apiKey: '',
+                model: '',
+                temperature: 0.7,
+                maxTokens: 1024,
+                reasoningEffort: 'none',
+                availableModels: <String>[],
+              ),
+              bookkeeperModel: ModelProfile(
+                baseUrl: '',
+                apiKey: '',
+                model: '',
+                temperature: 0,
+                maxTokens: 512,
+                reasoningEffort: 'none',
+                availableModels: <String>[],
+              ),
+              separateBookkeeper: false,
+              bookkeeperResponseMode: 'prompt_json',
+              recentLocalProjects: <RecentLocalProject>[],
+              allowEditBuiltinSkills: false,
+            )
+          : _configuredSettings();
+
+  @override
+  Future<String> normsParseStPreset({
+    String? sourcePath,
+    String? fileName,
+    Uint8List? rawBytes,
+  }) async => jsonEncode(<String, dynamic>{
+    'ok': true,
+    'enabledEntries': <Map<String, dynamic>>[
+      <String, dynamic>{
+        'id': 'p-anti-cliche',
+        'name': '去八股核心',
+        'role': 'system',
+        'enabled': true,
+        'orderIndex': 0,
+        'unwrappedVars': <String>['anti_cliche'],
+        'dedupedVars': const <String>[],
+        'rawCharCount': 48,
+        'cleanedContent': '不用破折号与翻案句式，段末落在动作或器物上。',
+        'charCount': 22,
+        'preview': '不用破折号与翻案句式，段末落在动作或器物上。',
+        'categoryHint': '文本规范',
+        'flags': <String, bool>{
+          'hasMacros': false,
+          'hasEjs': false,
+          'hasHtml': false,
+          'hasCoT': false,
+          'hasJailbreak': false,
+        },
+      },
+      <String, dynamic>{
+        'id': 'p-style',
+        'name': '冷峻白描',
+        'role': 'system',
+        'enabled': true,
+        'orderIndex': 1,
+        'unwrappedVars': <String>['prose_style'],
+        'dedupedVars': const <String>[],
+        'rawCharCount': 40,
+        'cleanedContent': '以短句与具体动词推进叙事，写景疏朗克制。',
+        'charCount': 20,
+        'preview': '以短句与具体动词推进叙事，写景疏朗克制。',
+        'categoryHint': '文风',
+        'flags': <String, bool>{
+          'hasMacros': false,
+          'hasEjs': false,
+          'hasHtml': false,
+          'hasCoT': false,
+          'hasJailbreak': false,
+        },
+      },
+    ],
+    'disabledEntries': <Map<String, dynamic>>[
+      <String, dynamic>{
+        'id': 'p-opt-dialogue',
+        'name': '对白增密',
+        'role': 'system',
+        'enabled': false,
+        'orderIndex': 2,
+        'unwrappedVars': const <String>[],
+        'dedupedVars': const <String>[],
+        'rawCharCount': 18,
+        'cleanedContent': '适当增加角色来回交锋对白，保持口语弹性。',
+        'charCount': 20,
+        'preview': '适当增加角色来回交锋对白，保持口语弹性。',
+        'categoryHint': '文风',
+        'flags': <String, bool>{
+          'hasMacros': false,
+          'hasEjs': false,
+          'hasHtml': false,
+          'hasCoT': false,
+          'hasJailbreak': false,
+        },
+      },
+    ],
+    'filteredEntries': <Map<String, dynamic>>[
+      <String, dynamic>{
+        'id': 'p-marker',
+        'name': 'Chat History',
+        'role': 'system',
+        'enabled': true,
+        'orderIndex': 3,
+        'unwrappedVars': const <String>[],
+        'dedupedVars': const <String>[],
+        'rawCharCount': 0,
+        'cleanedContent': '',
+        'charCount': 0,
+        'preview': '',
+        'categoryHint': '酒馆外壳',
+        'noiseReason': 'marker',
+        'flags': <String, bool>{
+          'hasMacros': false,
+          'hasEjs': false,
+          'hasHtml': false,
+          'hasCoT': false,
+          'hasJailbreak': false,
+        },
+      },
+      <String, dynamic>{
+        'id': 'p-random',
+        'name': '随机扰动壳',
+        'role': 'system',
+        'enabled': true,
+        'orderIndex': 4,
+        'unwrappedVars': const <String>[],
+        'dedupedVars': const <String>[],
+        'rawCharCount': 50,
+        'cleanedContent': '{{random::a::b}}',
+        'charCount': 15,
+        'preview': '{{random::a::b}}',
+        'categoryHint': '酒馆外壳',
+        'noiseReason': 'random_noise',
+        'flags': <String, bool>{
+          'hasMacros': true,
+          'hasEjs': false,
+          'hasHtml': false,
+          'hasCoT': false,
+          'hasJailbreak': false,
+        },
+      },
+    ],
+    'filteredBreakdown': <String, int>{'marker': 1, 'random_noise': 1},
+    'sampling': <String, dynamic>{
+      'temperature': 0.85,
+      'maxTokens': 4096,
+      'topP': 0.92,
+      'topK': 40,
+    },
+    'summary': <String, dynamic>{
+      'sourceName': 'synth-preset',
+      'totalPrompts': 5,
+      'enabledCount': 2,
+      'disabledCount': 1,
+      'filteredCount': 2,
+      'enabledTotalChars': 42,
+      'unwrappedVarCount': 2,
+      'hasExtensions': true,
+      'regexScriptCount': 3,
+      'strippedExtensionsBytes': 2457600,
+      'warnings': const <String>[],
+    },
+  });
+
+  @override
+  Future<String> normsMergeStPresetMarkdown({
+    required String payloadJson,
+  }) async {
+    final payload = jsonDecode(payloadJson) as Map<String, dynamic>;
+    final opts = payload['options'] as Map<String, dynamic>? ?? const {};
+    final cat = (opts['category'] ?? kNormsCategoryText).toString();
+    final name = (opts['name'] ?? '离线合集').toString();
+    const body = '## 去八股核心\n\n不用破折号与翻案句式。\n\n## 冷峻白描\n\n以短句推进叙事。';
+    return jsonEncode(<String, dynamic>{
+      'ok': true,
+      'category': cat,
+      'name': name,
+      'meta': <String, String>{'标题': name, '简介': '离线合并预览'},
+      'body': body,
+      'markdown': '---\n标题: $name\n---\n\n$body\n',
+      'selectedCount': (opts['selectedIds'] as List?)?.length ?? 2,
+      'selectedIds': opts['selectedIds'] ?? const <String>[],
+      'charCount': body.length,
+      'warnings': const <String>[],
+    });
+  }
+
+  @override
+  Future<String> normsBuildStConvertPrompt({
+    required String payloadJson,
+  }) async => jsonEncode(<String, dynamic>{
+    'ok': true,
+    'messages': <Map<String, String>>[
+      <String, String>{'role': 'system', 'content': 'sys'},
+      <String, String>{'role': 'user', 'content': 'usr'},
+    ],
+    'schema': <String, dynamic>{},
+    'selectedCount': 2,
+    'inputChars': 42,
+    'warnings': const <String>[],
+  });
+
+  @override
+  Future<String> normsParseStConvertResponse({
+    required String rawText,
+    String optionsJson = '{}',
+  }) async {
+    final decoded = jsonDecode(rawText) as Map<String, dynamic>;
+    final tn = decoded['textNorms'] as Map<String, dynamic>;
+    final st = decoded['style'] as Map<String, dynamic>;
+    final nr = decoded['narrator'] as Map<String, dynamic>? ?? const {};
+    return jsonEncode(<String, dynamic>{
+      'ok': true,
+      'drafts': <String, dynamic>{
+        'textNorms': <String, dynamic>{
+          ...tn,
+          'markdown': '---\n标题: ${tn['title']}\n---\n\n${tn['body']}\n',
+        },
+        'style': <String, dynamic>{
+          ...st,
+          'markdown': '---\n标题: ${st['title']}\n---\n\n${st['body']}\n',
+        },
+        'narrator': <String, dynamic>{
+          'enabled': nr['enabled'] == true,
+          'name': (nr['name'] ?? '').toString(),
+          'title': (nr['title'] ?? '').toString(),
+          'role': (nr['role'] ?? '').toString(),
+          'traits': (nr['traits'] ?? '').toString(),
+          'voice': (nr['voice'] ?? '').toString(),
+          'body': (nr['body'] ?? '').toString(),
+          'markdown': '',
+        },
+      },
+      'droppedNotes': decoded['droppedNotes'] ?? const <String>[],
+      'warnings': const <String>[],
+    });
   }
 
   @override
@@ -1167,5 +1460,248 @@ void main() {
     expect(gw.lastNovelBranchId, 'night-ferry');
     expect(gw.lastNovelTextNorms, '关闭');
     expect(gw.lastNovelStylePreset, '江雨散笔');
+  });
+
+  testWidgets('导入酒馆预设暗色挑条目与 2× 截图', (
+    WidgetTester tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(980, 900);
+    addTearDown(tester.view.reset);
+    await _loadCaptureFonts(tester);
+
+    final gw = _NormsTestGateway();
+    gw.stConvertReplyText = jsonEncode(<String, dynamic>{
+      'textNorms': <String, dynamic>{
+        'enabled': true,
+        'name': '去八股净笔',
+        'title': '去八股净笔',
+        'summary': '剔除破折号与套话',
+        'body': '不用破折号与翻案句式，段末落于当下动作或器物。',
+      },
+      'style': <String, dynamic>{
+        'enabled': true,
+        'name': '冷峻白描风',
+        'title': '冷峻白描风',
+        'summary': '短句疏朗',
+        'pov': '第三人称',
+        'length': '约 600 字',
+        'body': '以短句与具体动词推进叙事，写景疏朗克制。',
+      },
+      'narrator': <String, dynamic>{'enabled': false},
+      'droppedNotes': <String>['剔除随机噪声宏', '跳过 3 条酒馆正则脚本'],
+    });
+
+    Future<StPresetPickedFile?> pickSynth() async => StPresetPickedFile(
+      name: 'synth-preset.json',
+      bytes: Uint8List.fromList(utf8.encode('{}')),
+    );
+
+    // 1) 暗色模式：从 NormsPresetEditorDialog 点「导入酒馆预设」→ 选文件 → 验证摘要/采样/折叠区 → 截图 01
+    await tester.pumpWidget(
+      _wrapApp(
+        Scaffold(
+          body: Center(
+            child: NormsPresetEditorDialog(
+              gateway: gw,
+              appDataDir: '/tmp/app',
+              worldId: 'w1',
+              initialSettings: _configuredSettings(),
+              pickStPresetFile: pickSynth,
+              asDialog: true,
+            ),
+          ),
+        ),
+        brightness: Brightness.dark,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await _tapVisible(tester, const Key('norms-import-st-btn'));
+    expect(find.byKey(const Key('st-preset-import-dialog')), findsOneWidget);
+    await _tapVisible(tester, const Key('st-import-pick-file-btn'));
+
+    expect(find.textContaining('2.3 MB'), findsOneWidget);
+    expect(find.byKey(const Key('st-sampling-strip')), findsOneWidget);
+    expect(find.byKey(const Key('st-entry-card-p-anti-cliche')), findsOneWidget);
+    expect(find.byKey(const Key('st-entry-card-p-style')), findsOneWidget);
+    expect(find.byKey(const Key('st-entry-card-p-opt-dialogue')), findsNothing);
+    await _captureScreenshot(tester, '01-st-preset-import-dark-2x.png');
+
+    // 展开未启用可选条目并补勾，展开已过滤噪声区核对
+    await _tapVisible(tester, const Key('st-disabled-section-toggle'));
+    expect(
+      find.byKey(const Key('st-entry-card-p-opt-dialogue')),
+      findsOneWidget,
+    );
+    await _tapVisible(tester, const Key('st-entry-check-p-opt-dialogue'));
+    expect(find.text('已选 3 条'), findsOneWidget);
+
+    await _tapVisible(tester, const Key('st-filtered-section-toggle'));
+    expect(find.byKey(const Key('st-entry-card-p-marker')), findsOneWidget);
+    expect(find.byKey(const Key('st-entry-card-p-random')), findsOneWidget);
+
+    // 2) 亮色模式：AI 智能整理流式生成可编辑草稿卡 → 截图 02 → 改名保存并设为作品默认
+    await _tapVisible(tester, const Key('st-import-close-btn'));
+  });
+
+  testWidgets('导入酒馆预设亮色 AI 智能整理草稿保存及 2× 截图', (
+    WidgetTester tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(980, 900);
+    addTearDown(tester.view.reset);
+    await _loadCaptureFonts(tester);
+
+    final gw = _NormsTestGateway();
+    gw.stConvertReplyText = jsonEncode(<String, dynamic>{
+      'textNorms': <String, dynamic>{
+        'enabled': true,
+        'name': '去八股净笔',
+        'title': '去八股净笔',
+        'summary': '剔除破折号与套话',
+        'body': '不用破折号与翻案句式，段末落于当下动作或器物。',
+      },
+      'style': <String, dynamic>{
+        'enabled': true,
+        'name': '冷峻白描风',
+        'title': '冷峻白描风',
+        'summary': '短句疏朗',
+        'pov': '第三人称',
+        'length': '约 600 字',
+        'body': '以短句与具体动词推进叙事，写景疏朗克制。',
+      },
+      'narrator': <String, dynamic>{'enabled': false},
+      'droppedNotes': <String>['剔除随机噪声宏', '跳过 3 条酒馆正则脚本'],
+    });
+
+    Future<StPresetPickedFile?> pickSynth() async => StPresetPickedFile(
+      name: 'synth-preset.json',
+      bytes: Uint8List.fromList(utf8.encode('{}')),
+    );
+
+    await tester.pumpWidget(
+      _wrapApp(
+        Scaffold(
+          body: Center(
+            child: NormsPresetEditorDialog(
+              key: const ValueKey<String>('st-light-editor'),
+              gateway: gw,
+              appDataDir: '/tmp/app',
+              worldId: 'w1',
+              initialSettings: _configuredSettings(),
+              pickStPresetFile: pickSynth,
+              asDialog: true,
+            ),
+          ),
+        ),
+        brightness: Brightness.light,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await _tapVisible(tester, const Key('norms-import-st-btn'));
+    await _tapVisible(tester, const Key('st-import-pick-file-btn'));
+    await _tapVisible(tester, const Key('st-import-next-btn'));
+    await _tapVisible(tester, const Key('st-ai-convert-btn'));
+
+    expect(find.byKey(const Key('st-draft-card-textNorms')), findsOneWidget);
+    expect(find.byKey(const Key('st-draft-card-style')), findsOneWidget);
+    expect(find.byKey(const Key('st-dropped-notes')), findsOneWidget);
+    await _captureScreenshot(tester, '02-st-preset-convert-light-2x.png');
+
+    await _enterVisible(
+      tester,
+      const Key('st-draft-name-textNorms'),
+      '酒馆净笔',
+    );
+    await _selectDropdown(
+      tester,
+      const Key('st-draft-scope-style'),
+      '全局',
+    );
+    await _tapVisible(tester, const Key('st-save-drafts-btn'));
+
+    expect(
+      gw.savedPresetCalls.any(
+        (c) => c['category'] == '文本规范' && c['name'] == '酒馆净笔',
+      ),
+      isTrue,
+    );
+    expect(
+      gw.savedPresetCalls.any(
+        (c) =>
+            c['category'] == '文风' &&
+            c['name'] == '冷峻白描风' &&
+            c['scope'] == 'global',
+      ),
+      isTrue,
+    );
+    expect(gw.projectConfigCalls, isNotEmpty);
+    expect(gw.defaultTextNorms, '酒馆净笔');
+    expect(gw.defaultStylePreset, '冷峻白描风');
+    expect(find.byKey(const Key('norms-item-project-酒馆净笔')), findsOneWidget);
+  });
+
+  testWidgets('导入酒馆预设异常提示与无模型离线直接合并流程', (WidgetTester tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(980, 900);
+    addTearDown(tester.view.reset);
+
+    final gw = _NormsTestGateway();
+    gw.stShouldUseUnconfiguredSettings = true;
+
+    Future<StPresetPickedFile?> pickSynth() async => StPresetPickedFile(
+      name: 'synth-preset.json',
+      bytes: Uint8List.fromList(utf8.encode('{}')),
+    );
+
+    // 1) 无主力模型：提示引导 + 切至离线合并并保存回刷列表
+    await tester.pumpWidget(
+      _wrapApp(
+        Scaffold(
+          body: Center(
+            child: NormsPresetEditorDialog(
+              gateway: gw,
+              appDataDir: '/tmp/app',
+              worldId: 'w1',
+              pickStPresetFile: pickSynth,
+              asDialog: true,
+            ),
+          ),
+        ),
+        brightness: Brightness.light,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await _tapVisible(tester, const Key('norms-import-st-btn'));
+    await _tapVisible(tester, const Key('st-import-pick-file-btn'));
+    await _tapVisible(tester, const Key('st-import-next-btn'));
+    expect(find.byKey(const Key('st-ai-unconfigured-banner')), findsOneWidget);
+
+    await _tapVisible(tester, const Key('st-switch-offline-btn'));
+    expect(find.byKey(const Key('st-offline-body-field')), findsOneWidget);
+    await _enterVisible(
+      tester,
+      const Key('st-offline-name-field'),
+      '离线直合预设',
+    );
+    await _tapVisible(tester, const Key('st-offline-save-btn'));
+
+    expect(
+      gw.savedPresetCalls.any((c) => c['name'] == '离线直合预设'),
+      isTrue,
+    );
+    expect(find.byKey(const Key('norms-item-project-离线直合预设')), findsOneWidget);
+
+    // 2) 模型响应解析失败时展示明确错误横幅
+    gw.stShouldUseUnconfiguredSettings = false;
+    gw.stConvertReplyText = 'not-json-at-all';
+    await _tapVisible(tester, const Key('norms-import-st-btn'));
+    await _tapVisible(tester, const Key('st-import-pick-file-btn'));
+    await _tapVisible(tester, const Key('st-import-next-btn'));
+    await _tapVisible(tester, const Key('st-ai-convert-btn'));
+    expect(find.byKey(const Key('st-ai-error-banner')), findsOneWidget);
   });
 }
