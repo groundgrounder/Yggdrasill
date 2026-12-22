@@ -917,7 +917,7 @@ fn reserve_decoded(
     added: usize,
     limits: &StreamLimits,
 ) -> Result<usize, ChatStreamError> {
-    let next = current.checked_add(added).unwrap_or(usize::MAX);
+    let next = current.saturating_add(added);
     if next > limits.max_decoded_bytes {
         return Err(stream_size_limit_error());
     }
@@ -944,15 +944,12 @@ fn json_serialized_len(value: &Value) -> usize {
         Value::Number(number) => number.to_string().len(),
         Value::String(text) => json_string_content_len(text) + 2,
         Value::Array(items) => {
-            2 + items.iter().map(json_serialized_len).sum::<usize>()
-                + items.len().saturating_sub(1)
+            2 + items.iter().map(json_serialized_len).sum::<usize>() + items.len().saturating_sub(1)
         }
         Value::Object(map) => {
             2 + map
                 .iter()
-                .map(|(key, value)| {
-                    json_string_content_len(key) + 3 + json_serialized_len(value)
-                })
+                .map(|(key, value)| json_string_content_len(key) + 3 + json_serialized_len(value))
                 .sum::<usize>()
                 + map.len().saturating_sub(1)
         }
@@ -1132,14 +1129,7 @@ pub(crate) async fn stream_agent_chat(
     cancel: &CancellationToken,
     on_delta: impl FnMut(&str),
 ) -> Result<StreamingChatResponse, ChatStreamError> {
-    stream_agent_chat_with_limits(
-        request,
-        body,
-        cancel,
-        on_delta,
-        StreamLimits::default(),
-    )
-    .await
+    stream_agent_chat_with_limits(request, body, cancel, on_delta, StreamLimits::default()).await
 }
 
 async fn stream_agent_chat_with_limits(
@@ -1433,14 +1423,8 @@ mod unit_tests {
         let (endpoint, handle) = mock_sse_body(body).await;
         let request = stream_test_request(endpoint);
         let cancel = CancellationToken::new();
-        let result = stream_agent_chat_with_limits(
-            &request,
-            json!({}),
-            &cancel,
-            |_| {},
-            limits,
-        )
-        .await;
+        let result =
+            stream_agent_chat_with_limits(&request, json!({}), &cancel, |_| {}, limits).await;
         handle.await.unwrap();
         let Err(ChatStreamError::Failed(message)) = result else {
             panic!("应返回流式大小上限错误");
@@ -1504,11 +1488,7 @@ mod unit_tests {
 
     fn accept_delta(response: &mut StreamingChatResponse, delta: Value) {
         response
-            .accept_frame(
-                delta_frame(delta),
-                &StreamLimits::default(),
-                &mut |_| {},
-            )
+            .accept_frame(delta_frame(delta), &StreamLimits::default(), &mut |_| {})
             .unwrap();
     }
 
@@ -1553,7 +1533,7 @@ mod unit_tests {
             json!({"type":"reasoning.text","text":"z1","index":4}),
             json!({"type":"reasoning.text","text":"z2","index":4}),
         ];
-        for detail in cases.iter().cloned() {
+        for detail in cases {
             accept_delta(&mut response, json!({"reasoning_details": [detail]}));
         }
         let expected = vec![

@@ -246,9 +246,8 @@ async fn high_wire_amplification_reasoning_and_large_svg_tool_call_survive_strea
         body.push_str(&frame.to_string());
         body.push_str("\r\n\r\n");
     }
-    let mut svg = String::from(
-        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 100 100\">",
-    );
+    let mut svg =
+        String::from("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 100 100\">");
     for _ in 0..400 {
         svg.push_str("<circle cx=\"50\" cy=\"50\" r=\"1\"/>");
     }
@@ -329,10 +328,7 @@ async fn high_wire_amplification_reasoning_and_large_svg_tool_call_survive_strea
     assert_eq!(requests.len(), 2);
     let assistant = &requests[1]["messages"][2];
     assert_eq!(assistant["role"], "assistant");
-    assert_eq!(
-        assistant["reasoning_content"],
-        "x".repeat(FRAME_COUNT)
-    );
+    assert_eq!(assistant["reasoning_content"], "x".repeat(FRAME_COUNT));
     assert_eq!(
         assistant["reasoning_details"],
         json!([{
@@ -350,7 +346,10 @@ async fn high_wire_amplification_reasoning_and_large_svg_tool_call_survive_strea
         assistant["tool_calls"][0]["function"]["name"],
         "ygg_map_save_svg_basemap"
     );
-    assert_eq!(assistant["tool_calls"][0]["function"]["arguments"], arguments);
+    assert_eq!(
+        assistant["tool_calls"][0]["function"]["arguments"],
+        arguments
+    );
     let calls = outputs(&events);
     assert_eq!(calls.len(), 1);
     assert_eq!(calls[0].0, "ygg_map_save_svg_basemap");
