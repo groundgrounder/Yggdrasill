@@ -60,7 +60,12 @@ test('examples/三国演义/世界书 空间配置、CLI 查询、底图校验�
   const tree = await cli('tree', root, '--json');
   assert.equal(tree.code, 0, tree.stderr);
   assert.equal(tree.data.根底图?.文件, '天下.svg');
-  assert.ok(tree.data.节点.filter(n => !n.parentId && n.positioned).length >= 28);
+  assert.equal(tree.data.节点.length, 65);
+  assert.deepEqual(
+    tree.data.节点.filter(n => !n.parentId && n.positioned).map(n => n.id).sort(),
+    ['并州', '幽州', '冀州', '司隶', '兖州', '西凉', '荆州', '豫州', '青州'].sort(),
+  );
+  assert.equal(tree.data.节点.filter(n => !n.parentId && !n.positioned).length, 3);
 
   const distZhuo = await cli('distance', root, '涿县', '洛阳', '--json');
   assert.equal(distZhuo.code, 0, distZhuo.stderr);
@@ -78,14 +83,14 @@ test('examples/三国演义/世界书 空间配置、CLI 查询、底图校验�
   assert.equal(slice.code, 0, slice.stderr);
   assert.doesNotMatch(slice.stdout, /"坐标":|"底图":/u);
 
-  for (const args of [[], ['洛阳'], ['涿郡']]) {
+  for (const args of [[], ['司隶'], ['幽州'], ['洛阳'], ['涿郡']]) {
     const cv = await cli('canvas', root, ...args, '--json');
     assert.equal(cv.code, 0, cv.stderr);
     assert.ok(cv.data.viewBox?.attr);
     assert.ok(cv.data.nodes.some(n => Array.isArray(n.svgPos)));
   }
 
-  for (const svg of ['天下.svg', '洛阳.svg', '涿郡.svg']) {
+  for (const svg of ['天下.svg', '司隶.svg', '幽州.svg', '洛阳.svg', '涿郡.svg']) {
     const v = await cli('validate-svg', path.join(mapsDir, svg), '--json');
     assert.equal(v.code, 0, v.stderr);
     assert.equal(v.data.合法, true);

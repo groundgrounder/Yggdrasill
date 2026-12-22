@@ -27,7 +27,7 @@ const root = '/项目/世界书';
 const programFingerprint = digestEntries(await collectProgram(project));
 const baselineHashes = [
   '31745ccbec62ec3a775c33ff64cff7f72030aa3b0bd6325072a8cca8dba5988e',
-  '6e9ceacb0e64a3a57d932c2a5a34fafba5498f8cbf2af64ad43f99af47c870fc',
+  '5ab62f8eb851222532bf7168874db660536f23da6b0fffb6a0d4b3d5a4361791',
 ];
 const encoder = new TextEncoder();
 const quiet = {write() {}};

@@ -534,7 +534,7 @@ test('YG-TREE-VIEW-01-A4：全貌模式三大视图、实时状态叠加（已�
   assert.match(entriesPane.text(), /装备/);
 });
 
-test('YG-TREE-VIEW-01-A4：大卡 examples/三国演义（150 事件 / 37 角色组 / 80 条目）迷雾与全貌无错渲染', async t => {
+test('YG-TREE-VIEW-01-A4：大卡 examples/三国演义（150 事件 / 37 角色组 / 86 条目）迷雾与全貌无错渲染', async t => {
   const {find} = makeStrictDomMock(t);
   const {catalog, decl} = await compileWorldbook(sanguoRoot, {fs, path});
   const protocol = createProtocol({catalog, decl});
@@ -554,7 +554,7 @@ test('YG-TREE-VIEW-01-A4：大卡 examples/三国演义（150 事件 / 37 角色
   const fogSnap = treeView.snapshot(afterOpen, {revealAll: false});
   assert.equal(fogSnap.摘要.事件总数, 150);
   assert.equal(fogSnap.摘要.角色总数, 37);
-  assert.equal(fogSnap.摘要.条目总数, 80);
+  assert.equal(fogSnap.摘要.条目总数, 86);
   assert.equal(fogSnap.摘要.已发生数, 0, '自建开局未推进时，迷雾模式不应提前显现他人封卷前史');
   assert.equal(fogSnap.摘要.迷雾事件数, 150);
   assert.equal(fogSnap.主树.事件串.length, 0);
@@ -606,13 +606,13 @@ test('YG-TREE-VIEW-01-A4：大卡 examples/三国演义（150 事件 / 37 角色
   assert.ok(confirmDetail);
   assert.equal(confirmDetail.前史, false);
 
-  // 2) 全貌模式：全部 150 事件、37 角色组、80 条目完整投影并在极简 DOM 桩中无错渲染
+  // 2) 全貌模式：全部 150 事件、37 角色组、86 条目完整投影并在极简 DOM 桩中无错渲染
   const fullSnap = treeView.snapshot(afterOpen, {revealAll: true});
   const fullEvents = [...fullSnap.主树.事件串.flatMap(c => c.事件), ...fullSnap.主树.独立事件];
   assert.equal(fullEvents.length, 150);
   assert.ok(fullEvents.some(ev => ev.前史 === true), '全貌模式应对封卷前史标注 前史: true');
   assert.equal(fullSnap.角色图鉴.角色组.length, 37);
-  assert.equal(fullSnap.条目图鉴.库.reduce((s, l) => s + l.条目.length, 0), 80);
+  assert.equal(fullSnap.条目图鉴.库.reduce((s, l) => s + l.条目.length, 0), 86);
 
   const fullDom = renderWorldTree({treeView, state: afterOpen, revealAll: true});
   assert.match(fullDom.text(), /命运全貌/);

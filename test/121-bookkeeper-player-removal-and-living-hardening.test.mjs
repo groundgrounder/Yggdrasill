@@ -186,6 +186,6 @@ test('三国演义的榜前长叹预览命中涿县、刘备与张飞', async t 
   for (const id of ['刘备', '张飞']) {
     assert.ok(result.审计.在场角色.选入.some(role => role.角色组ID === id && role.形式 === '完整'));
   }
-  assert.equal(result.汇总.总字符, 9777);
-  t.diagnostic('榜前长叹 / 涿县 / 刘备、张飞：9,777 字符');
+  assert.equal(result.汇总.总字符, 10118);
+  t.diagnostic('榜前长叹 / 涿县 / 刘备、张飞：10,118 字符');
 });

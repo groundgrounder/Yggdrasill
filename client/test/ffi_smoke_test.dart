@@ -160,6 +160,8 @@ void main() {
         isTrue,
       );
       expect(File('$worldFilesDir/地图/天下.svg').existsSync(), isTrue);
+      expect(File('$worldFilesDir/地图/司隶.svg').existsSync(), isTrue);
+      expect(File('$worldFilesDir/地图/幽州.svg').existsSync(), isTrue);
       expect(File('$worldFilesDir/地图/洛阳.svg').existsSync(), isTrue);
       expect(File('$worldFilesDir/地图/涿郡.svg').existsSync(), isTrue);
 

@@ -130,9 +130,9 @@ fn test_sanguo_example_check_and_route() {
     assert_eq!(
         check["summary"]["错误"].as_u64(),
         Some(0),
-        "三国演义（746 文件）检查应为 0 错误，实际：{check}"
+        "三国演义（752 文件）检查应为 0 错误，实际：{check}"
     );
-    assert_eq!(check["summary"]["文件"].as_u64(), Some(746));
+    assert_eq!(check["summary"]["文件"].as_u64(), Some(752));
     assert!(
         check_elapsed < Duration::from_secs(60),
         "三国演义全量检查耗时过长：{check_elapsed:?}"

@@ -55,7 +55,7 @@ fn load_project_files_json(dir: &Path) -> String {
 
 #[test]
 fn test_visuals_what_if_and_context_preview_on_sanguo_and_wugang() {
-    // 1. 真三国（744 文件）
+    // 1. 真三国（752 文件）
     let sanguo_dir = repo_root().join("examples").join("三国演义");
     let sanguo_json = load_project_files_json(&sanguo_dir);
 
@@ -128,7 +128,7 @@ fn test_visuals_what_if_and_context_preview_on_sanguo_and_wugang() {
         .unwrap()
         .iter()
         .any(|hit| { hit["id"] == "涿县" && hit["library"] == "地点" }));
-    assert_eq!(late_roles["totalChars"], 9777);
+    assert_eq!(late_roles["totalChars"], 10118);
     println!(
         "榜前长叹 / 涿县 / 刘备、张飞：{} 字符",
         late_roles["totalChars"]

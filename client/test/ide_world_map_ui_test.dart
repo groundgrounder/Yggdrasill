@@ -5649,8 +5649,342 @@ void main() {
     },
   );
 
+  test(
+    'YG-MAP-03B2-v2：computeMapNodeVisualScale 缩放阻尼与 computeVisibleMapLabelIds 优先级/防碰撞',
+    () {
+      expect(computeMapNodeVisualScale(0.5), 1.0);
+      expect(computeMapNodeVisualScale(1.0), 1.0);
+      expect(
+        computeMapNodeVisualScale(3.0),
+        closeTo(1.0 / math.pow(3.0, 0.82), 1e-6),
+      );
+      expect(computeMapNodeVisualScale(8.0), 0.28);
+
+      IdeWorldMapNode makeNode(
+        String id, {
+        bool positioned = true,
+        List<String> childrenIds = const <String>[],
+        bool independent = false,
+      }) {
+        return IdeWorldMapNode(
+          id: id,
+          name: id,
+          type: childrenIds.isNotEmpty ? '州郡' : '城邑',
+          summary: '',
+          parentId: null,
+          ancestors: const <String>[],
+          spaceId: '__world__',
+          independent: independent,
+          positioned: positioned,
+          offset: positioned ? const <double>[0, 0] : null,
+          globalCoord: positioned ? const <double>[0, 0] : null,
+          origin: const <double>[0, 0, 0],
+          rawCoord: positioned ? const <String>['0', '0'] : null,
+          zLevel: 0,
+          missingParentCoord: false,
+          childrenIds: childrenIds,
+          directCharacters: const <String>[],
+          directEvents: const <IdeWorldMapDirectEvent>[],
+          file: '世界书/地点/$id.txt',
+          line: 1,
+        );
+      }
+
+      final hub = makeNode('洛阳枢纽', childrenIds: const <String>['北宫']);
+      final leafActive = makeNode('东市集');
+      final leafQuiet = makeNode('西郊寨');
+      final leafUnpos = makeNode('未名营', positioned: false);
+      final positions = <String, Offset>{
+        '洛阳枢纽': const Offset(200, 200),
+        '东市集': const Offset(224, 202),
+        '西郊寨': const Offset(240, 204),
+        '未名营': const Offset(212, 206),
+      };
+      final nodes = <IdeWorldMapNode>[leafUnpos, leafQuiet, leafActive, hub];
+
+      // 缩览态 0.78×：密集拥挤仅保留最高优先级枢纽标签
+      final overview = computeVisibleMapLabelIds(
+        nodes: nodes,
+        nodePositions: positions,
+        scale: 0.78,
+        activityCounts: const <String, int>{'东市集': 3, '西郊寨': 0},
+      );
+      expect(overview, contains('洛阳枢纽'));
+      expect(overview, isNot(contains('西郊寨')));
+      expect(overview, isNot(contains('未名营')));
+
+      // 悬停或选中低优先级节点：无条件显示该节点标签
+      final hovered = computeVisibleMapLabelIds(
+        nodes: nodes,
+        nodePositions: positions,
+        scale: 0.78,
+        hoveredNodeId: '西郊寨',
+        selectedNodeId: '未名营',
+      );
+      expect(hovered, contains('西郊寨'));
+      expect(hovered, contains('未名营'));
+
+      // 放大至 3.0×：阻尼缩放拉开屏幕间距，邻近节点标签平滑浮现
+      final separatedPositions = <String, Offset>{
+        '洛阳枢纽': const Offset(200, 200),
+        '东市集': const Offset(258, 200),
+        '西郊寨': const Offset(316, 200),
+        '未名营': const Offset(374, 200),
+      };
+      final atOne = computeVisibleMapLabelIds(
+        nodes: nodes,
+        nodePositions: separatedPositions,
+        scale: 1.0,
+      );
+      expect(atOne.length, lessThan(4));
+      final zoomedIn = computeVisibleMapLabelIds(
+        nodes: nodes,
+        nodePositions: separatedPositions,
+        scale: 3.0,
+      );
+      expect(zoomedIn, containsAll(<String>['洛阳枢纽', '东市集', '西郊寨', '未名营']));
+
+      // 活跃度优先级：同层叶子节点，活跃数高者优先于低者
+      final pair = <IdeWorldMapNode>[makeNode('甲营'), makeNode('乙营')];
+      final pairPos = <String, Offset>{
+        '甲营': const Offset(100, 100),
+        '乙营': const Offset(110, 100),
+      };
+      final pairVisible = computeVisibleMapLabelIds(
+        nodes: pair,
+        nodePositions: pairPos,
+        scale: 0.78,
+        activityCounts: const <String, int>{'甲营': 0, '乙营': 5},
+      );
+      expect(pairVisible, equals(<String>{'乙营'}));
+    },
+  );
+
   testWidgets(
-    'YG-MAP-03B2：真实《三国演义》天下.svg 与 洛阳.svg 语义底图在暗/亮双主题下对齐渲染并输出 2× 截图',
+    'YG-MAP-03B2-v2：悬停隐藏标签节点即时显现并置顶、传入画布高亮端点',
+    (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(1280, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final worldMap = IdeWorldVisualsModel.parse(
+        jsonEncode(<String, dynamic>{
+          'ok': true,
+          'worldTree': <String, dynamic>{
+            'nodes': const <dynamic>[],
+            'edges': const <dynamic>[],
+            'worldlines': const <dynamic>[],
+          },
+          'relationGraph': <String, dynamic>{
+            'nodes': const <dynamic>[],
+            'edges': const <dynamic>[],
+          },
+          'characterProfiles': const <dynamic>[],
+          'meta': <String, dynamic>{
+            'worldlines': const <dynamic>[],
+            'openingPlans': const <dynamic>[],
+            'locations': const <dynamic>[],
+          },
+          'worldMap': <String, dynamic>{
+            'hasSpatialConfig': true,
+            'hasAnySpatialFields': true,
+            'spatial': <String, dynamic>{
+              'baseUnit': '步',
+              'units': <String, dynamic>{'步': 1, '里': 300},
+              'timeBase': '日',
+              'defaultRate': '步行',
+              'rates': <String, dynamic>{'步行': 15000},
+              'terrainFactors': <String, dynamic>{
+                '官道': 0.8,
+                '山路': 1.5,
+                '水路': 0.7,
+              },
+            },
+            'spaces': <Map<String, dynamic>>[
+              <String, dynamic>{
+                'id': '__world__',
+                'name': '世界',
+                'rootNodeIds': <String>['主城', '近营', '远津'],
+              },
+            ],
+            'timelinePoints': const <Map<String, dynamic>>[],
+            'nodes': <Map<String, dynamic>>[
+              <String, dynamic>{
+                'id': '主城',
+                'name': '主城',
+                'type': '城邑',
+                'summary': '',
+                'parentId': null,
+                'ancestors': const <String>[],
+                'spaceId': '__world__',
+                'independent': false,
+                'positioned': true,
+                'offset': const <double>[0, 0],
+                'globalCoord': const <double>[0, 0],
+                'zLevel': 0,
+                'missingParentCoord': false,
+                'childrenIds': const <String>['内殿'],
+                'directCharacters': const <String>[],
+                'directEvents': const <Map<String, dynamic>>[],
+                'file': '世界书/地点/主城/主城.txt',
+                'line': 1,
+              },
+              <String, dynamic>{
+                'id': '内殿',
+                'name': '内殿',
+                'type': '宫殿',
+                'summary': '',
+                'parentId': '主城',
+                'ancestors': const <String>['主城'],
+                'spaceId': '__world__',
+                'independent': false,
+                'positioned': true,
+                'offset': const <double>[0, 0],
+                'globalCoord': const <double>[0, 0],
+                'zLevel': 0,
+                'missingParentCoord': false,
+                'childrenIds': const <String>[],
+                'directCharacters': const <String>[],
+                'directEvents': const <Map<String, dynamic>>[],
+                'file': '世界书/地点/主城/内殿.txt',
+                'line': 1,
+              },
+              <String, dynamic>{
+                'id': '近营',
+                'name': '近营',
+                'type': '军营',
+                'summary': '',
+                'parentId': null,
+                'ancestors': const <String>[],
+                'spaceId': '__world__',
+                'independent': false,
+                'positioned': true,
+                'offset': const <double>[12000, 0],
+                'globalCoord': const <double>[12000, 0],
+                'zLevel': 0,
+                'missingParentCoord': false,
+                'childrenIds': const <String>[],
+                'directCharacters': const <String>[],
+                'directEvents': const <Map<String, dynamic>>[],
+                'file': '世界书/地点/近营.txt',
+                'line': 1,
+              },
+              <String, dynamic>{
+                'id': '远津',
+                'name': '远津',
+                'type': '渡口',
+                'summary': '',
+                'parentId': null,
+                'ancestors': const <String>[],
+                'spaceId': '__world__',
+                'independent': false,
+                'positioned': true,
+                'offset': const <double>[180000, 0],
+                'globalCoord': const <double>[180000, 0],
+                'zLevel': 0,
+                'missingParentCoord': false,
+                'childrenIds': const <String>[],
+                'directCharacters': const <String>[],
+                'directEvents': const <Map<String, dynamic>>[],
+                'file': '世界书/地点/远津.txt',
+                'line': 1,
+              },
+            ],
+            'edges': <Map<String, dynamic>>[
+              <String, dynamic>{
+                'from': '主城',
+                'to': '近营',
+                'terrain': '山路',
+                'terrainFactor': 1.5,
+                'bidirectional': true,
+                'crossSpace': false,
+                'measured': true,
+                'physicalDistanceBase': 180.0,
+                'physicalDistanceText': '0.6里',
+                'effectiveDistanceBase': 270.0,
+                'effectiveDistanceText': '0.9里',
+                'durationText': '',
+              },
+              <String, dynamic>{
+                'from': '主城',
+                'to': '远津',
+                'terrain': '水路',
+                'terrainFactor': 0.7,
+                'bidirectional': true,
+                'crossSpace': false,
+                'measured': true,
+                'physicalDistanceBase': 180000.0,
+                'physicalDistanceText': '600里',
+                'effectiveDistanceBase': 126000.0,
+                'effectiveDistanceText': '420里',
+                'durationText': '',
+              },
+            ],
+            'characters': const <Map<String, dynamic>>[],
+          },
+        }),
+      ).worldMap;
+
+      final gateway = _WorldMapTestGateway(files: const <String, String>{});
+      await tester.pumpWidget(
+        _wrapMapApp(
+          themeMode: ThemeMode.dark,
+          child: Scaffold(
+            body: IdeWorldMapView(
+              worldMap: worldMap,
+              gateway: gateway,
+              filesProvider: () => const <String, String>{},
+              initialSelectedNodeId: '主城',
+              onOpenSource: (_, _) {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 默认下「近营」因紧贴主城枢纽且优先级较低，其静态文字标签被防碰撞隐藏，但热区仍在
+      final nearNodeFinder = find.byKey(const Key('ide-map-node-近营'));
+      expect(nearNodeFinder, findsOneWidget);
+      expect(
+        find.descendant(of: nearNodeFinder, matching: find.text('近营')),
+        findsNothing,
+      );
+
+      // 悬停到「近营」热区：标签显现，hoveredNodeId 传给 painter，且槽位提升到最顶层
+      final gesture = await tester.createGesture(
+        kind: PointerDeviceKind.mouse,
+      );
+      addTearDown(gesture.removePointer);
+      await gesture.addPointer(location: Offset.zero);
+      await tester.pump();
+      await gesture.moveTo(tester.getCenter(nearNodeFinder));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.descendant(of: nearNodeFinder, matching: find.text('近营')),
+        findsOneWidget,
+      );
+      final canvasPainter =
+          tester.widget<CustomPaint>(find.byKey(const Key('ide-map-canvas-paint')))
+              .painter!
+              as WorldMapCanvasPainter;
+      expect(canvasPainter.selectedNodeId, '主城');
+      expect(canvasPainter.hoveredNodeId, '近营');
+
+      final stack = tester.widget<Stack>(
+        find
+            .ancestor(
+              of: find.byKey(const Key('ide-map-node-slot-近营')),
+              matching: find.byType(Stack),
+            )
+            .first,
+      );
+      expect(stack.children.last.key, const Key('ide-map-node-slot-近营'));
+    },
+  );
+
+  testWidgets(
+    'YG-MAP-03B2-v2：真实《三国演义》9大州世界根、司隶与洛阳分层底图暗/亮渲染并输出 4 张 2× 截图',
     (WidgetTester tester) async {
       await _loadCaptureFonts(tester);
       tester.view.physicalSize = const Size(1280, 900);
@@ -5658,11 +5992,17 @@ void main() {
       addTearDown(tester.view.reset);
 
       final tianxiaSvg = File('../examples/三国演义/地图/天下.svg').readAsStringSync();
+      final siliSvg = File('../examples/三国演义/地图/司隶.svg').readAsStringSync();
+      final youzhouSvg = File('../examples/三国演义/地图/幽州.svg').readAsStringSync();
       final luoyangSvg = File('../examples/三国演义/地图/洛阳.svg').readAsStringSync();
+      final zhuojunSvg = File('../examples/三国演义/地图/涿郡.svg').readAsStringSync();
       final files = <String, String>{
         '世界书/设定/空间.yaml': '基准单位: 步\n',
         '地图/天下.svg': tianxiaSvg,
+        '地图/司隶.svg': siliSvg,
+        '地图/幽州.svg': youzhouSvg,
         '地图/洛阳.svg': luoyangSvg,
+        '地图/涿郡.svg': zhuojunSvg,
       };
       final gateway = _SanguoMapTestGateway(files: files);
 
@@ -5673,6 +6013,7 @@ void main() {
         String? parentId,
         List<String> ancestors = const <String>[],
         List<String> childrenIds = const <String>[],
+        List<double>? globalCoord,
         Map<String, dynamic>? basemap,
       }) {
         final positioned = offset != null;
@@ -5687,7 +6028,7 @@ void main() {
           'independent': false,
           'positioned': positioned,
           'offset': offset,
-          'globalCoord': offset,
+          'globalCoord': globalCoord ?? offset,
           'zLevel': 0,
           'missingParentCoord': false,
           'childrenIds': childrenIds,
@@ -5725,6 +6066,18 @@ void main() {
         'boundsBase': const <double>[-488850, -593700, 497850, 599700],
         'valid': true,
       };
+      final siliBasemapMeta = <String, dynamic>{
+        'file': '司隶.svg',
+        'rawBounds': const <String>['-675.5里', '-177.5里', '325.5里', '147.5里'],
+        'boundsBase': const <double>[-202650, -53250, 97650, 44250],
+        'valid': true,
+      };
+      final youzhouBasemapMeta = <String, dynamic>{
+        'file': '幽州.svg',
+        'rawBounds': const <String>['-623.5里', '-179里', '273.5里', '159里'],
+        'boundsBase': const <double>[-187050, -53700, 82050, 47700],
+        'valid': true,
+      };
       final luoyangBasemapMeta = <String, dynamic>{
         'file': '洛阳.svg',
         'rawBounds': const <String>['-2.9里', '-4.2里', '4.9里', '6.2里'],
@@ -5733,10 +6086,78 @@ void main() {
       };
 
       final nodes = <Map<String, dynamic>>[
+        // 世界根：9 大州 + 3 未定位泛指点
+        node(
+          '司隶',
+          '州郡',
+          const <double>[0, 0],
+          childrenIds: const <String>[
+            '洛阳',
+            '帝都（未名）',
+            '北邙山',
+            '渑池',
+            '阳城',
+            '陕西',
+            '丁原军营（未名）',
+            '董卓军寨（未名）',
+            '吕布寨（未名）',
+          ],
+          basemap: siliBasemapMeta,
+        ),
+        node(
+          '幽州',
+          '州郡',
+          const <double>[264000, 426000],
+          childrenIds: const <String>['幽州府（未名）', '涿县', '涿郡', '渔阳', '代州'],
+          basemap: youzhouBasemapMeta,
+        ),
+        node(
+          '冀州',
+          '州郡',
+          const <double>[180000, 258000],
+          childrenIds: const <String>['中山', '巨鹿郡', '广宗', '曲阳', '河间'],
+        ),
+        node(
+          '青州',
+          '州郡',
+          const <double>[384000, 156000],
+          childrenIds: const <String>['青州城', '平原'],
+        ),
+        node(
+          '兖州',
+          '州郡',
+          const <double>[240000, 111000],
+          childrenIds: const <String>['顿丘', '泰山'],
+        ),
+        node(
+          '豫州',
+          '州郡',
+          const <double>[126000, -60000],
+          childrenIds: const <String>['颍川', '沛国谯郡', '朱隽军营（未名）'],
+        ),
+        node(
+          '荆州',
+          '州郡',
+          const <double>[36000, -288000],
+          childrenIds: const <String>['南阳', '江夏竟陵', '长沙'],
+        ),
+        node(
+          '并州',
+          '州郡',
+          const <double>[-60000, 366000],
+          childrenIds: const <String>['五原'],
+        ),
+        node('西凉', '州郡', const <double>[-375000, 120000]),
+        node('半路（未名）', '道路', null),
+        node('山后（未名）', '山地', null),
+        node('山后高冈（未名）', '山地', null),
+        // 司隶子层
         node(
           '洛阳',
           '城邑',
           const <double>[0, 0],
+          parentId: '司隶',
+          ancestors: const <String>['司隶'],
           childrenIds: const <String>[
             '北宫',
             '长乐宫',
@@ -5748,92 +6169,130 @@ void main() {
           ],
           basemap: luoyangBasemapMeta,
         ),
-        node('帝都（未名）', '城邑', const <double>[27000, 15000]),
-        node('北邙山', '山地', const <double>[0, 33000]),
-        node('丁原军营（未名）', '军营', const <double>[-33000, -21000]),
-        node('吕布寨（未名）', '军营', const <double>[-36000, 25500]),
-        node('朱隽军营（未名）', '军营', const <double>[39000, -36000]),
-        node('董卓军寨（未名）', '军营', const <double>[-42000, 9000]),
-        node('渑池', '城邑', const <double>[-60000, 6000]),
-        node('陕西', '州郡', const <double>[-168000, -12000]),
-        node('西凉', '州郡', const <double>[-375000, 120000]),
-        node('五原', '山地', const <double>[-168000, 426000]),
-        node('代州', '州郡', const <double>[108000, 402000]),
-        node('幽州', '州郡', const <double>[264000, 426000]),
-        node('渔阳', '州郡', const <double>[315000, 462000]),
-        node('涿郡', '州郡', const <double>[234000, 384000]),
-        node('中山', '州郡', const <double>[174000, 330000]),
-        node('巨鹿郡', '州郡', const <double>[162000, 234000]),
-        node('广宗', '战场', const <double>[186000, 195000]),
-        node('曲阳', '城邑', const <double>[150000, 288000]),
-        node('河间', '州郡', const <double>[240000, 306000]),
-        node('平原', '城邑', const <double>[264000, 204000]),
-        node('青州', '州郡', const <double>[384000, 156000]),
-        node('泰山', '山地', const <double>[306000, 126000]),
-        node('顿丘', '城邑', const <double>[174000, 96000]),
-        node('阳城', '城邑', const <double>[63000, -42000]),
-        node('颍川', '州郡', const <double>[108000, -66000]),
-        node('南阳', '州郡', const <double>[9000, -144000]),
-        node('沛国谯郡', '州郡', const <double>[225000, -78000]),
-        node('江夏竟陵', '城邑', const <double>[57000, -306000]),
-        node('长沙', '州郡', const <double>[45000, -456000]),
-        node('半路（未名）', '道路', null),
-        node('山后（未名）', '山地', null),
-        node('山后高冈（未名）', '山地', null),
-        // 洛阳子层节点
+        node(
+          '帝都（未名）',
+          '城邑',
+          const <double>[27000, 15000],
+          parentId: '司隶',
+          ancestors: const <String>['司隶'],
+          childrenIds: const <String>['温德殿', '玉堂', '省中'],
+        ),
+        node(
+          '北邙山',
+          '山地',
+          const <double>[0, 33000],
+          parentId: '司隶',
+          ancestors: const <String>['司隶'],
+          childrenIds: const <String>['崔毅庄'],
+        ),
+        node(
+          '丁原军营（未名）',
+          '军营',
+          const <double>[-33000, -21000],
+          parentId: '司隶',
+          ancestors: const <String>['司隶'],
+        ),
+        node(
+          '吕布寨（未名）',
+          '军营',
+          const <double>[-36000, 25500],
+          parentId: '司隶',
+          ancestors: const <String>['司隶'],
+        ),
+        node(
+          '董卓军寨（未名）',
+          '军营',
+          const <double>[-42000, 9000],
+          parentId: '司隶',
+          ancestors: const <String>['司隶'],
+        ),
+        node(
+          '渑池',
+          '城邑',
+          const <double>[-60000, 6000],
+          parentId: '司隶',
+          ancestors: const <String>['司隶'],
+        ),
+        node(
+          '阳城',
+          '城邑',
+          const <double>[63000, -42000],
+          parentId: '司隶',
+          ancestors: const <String>['司隶'],
+        ),
+        node(
+          '陕西',
+          '州郡',
+          const <double>[-168000, -12000],
+          parentId: '司隶',
+          ancestors: const <String>['司隶'],
+        ),
+        // 洛阳子层
         node(
           '北宫',
           '宫殿',
           const <double>[0, 900],
           parentId: '洛阳',
-          ancestors: const <String>['洛阳'],
+          ancestors: const <String>['司隶', '洛阳'],
         ),
         node(
           '长乐宫',
           '宫殿',
           const <double>[600, -300],
           parentId: '洛阳',
-          ancestors: const <String>['洛阳'],
+          ancestors: const <String>['司隶', '洛阳'],
+          childrenIds: const <String>['嘉德门'],
         ),
         node(
           '青琐门',
           '宫殿',
           const <double>[-450, 540],
           parentId: '洛阳',
-          ancestors: const <String>['洛阳'],
+          ancestors: const <String>['司隶', '洛阳'],
         ),
         node(
           '翠花楼',
           '宫殿',
           const <double>[450, 540],
           parentId: '洛阳',
-          ancestors: const <String>['洛阳'],
+          ancestors: const <String>['司隶', '洛阳'],
         ),
         node(
           '温明园',
           '庄园',
           const <double>[-600, -300],
           parentId: '洛阳',
-          ancestors: const <String>['洛阳'],
+          ancestors: const <String>['司隶', '洛阳'],
         ),
         node(
           '何进私宅',
           '庄园',
           const <double>[-600, -900],
           parentId: '洛阳',
-          ancestors: const <String>['洛阳'],
+          ancestors: const <String>['司隶', '洛阳'],
         ),
         node(
           '文陵',
           '陵墓',
           const <double>[1200, 1500],
           parentId: '洛阳',
-          ancestors: const <String>['洛阳'],
+          ancestors: const <String>['司隶', '洛阳'],
         ),
       ];
 
       final edges = <Map<String, dynamic>>[
-        edge('西凉', '陕西', '山路'),
+        // 世界根 9 大州主干网
+        edge('司隶', '冀州', '官道'),
+        edge('冀州', '幽州', '官道'),
+        edge('司隶', '豫州', '官道'),
+        edge('豫州', '荆州', '官道'),
+        edge('司隶', '兖州', '官道'),
+        edge('兖州', '青州', '官道'),
+        edge('冀州', '青州', '官道'),
+        edge('冀州', '兖州', '官道'),
+        edge('幽州', '并州', '山路'),
+        edge('司隶', '西凉', '山路'),
+        // 司隶内通道
         edge('陕西', '渑池', '官道'),
         edge('渑池', '董卓军寨（未名）', '官道'),
         edge('董卓军寨（未名）', '洛阳', '官道'),
@@ -5842,34 +6301,7 @@ void main() {
         edge('洛阳', '北邙山', '山路'),
         edge('洛阳', '丁原军营（未名）', '官道'),
         edge('洛阳', '吕布寨（未名）', '官道'),
-        edge('洛阳', '朱隽军营（未名）', '官道'),
         edge('洛阳', '阳城', '官道'),
-        edge('洛阳', '顿丘', '官道'),
-        edge('洛阳', '南阳', '官道'),
-        edge('朱隽军营（未名）', '阳城', '官道'),
-        edge('阳城', '颍川', '官道'),
-        edge('颍川', '沛国谯郡', '官道'),
-        edge('颍川', '南阳', '官道'),
-        edge('沛国谯郡', '顿丘', '官道'),
-        edge('南阳', '江夏竟陵', '官道'),
-        edge('江夏竟陵', '长沙', '水路'),
-        edge('顿丘', '广宗', '官道'),
-        edge('顿丘', '平原', '官道'),
-        edge('顿丘', '泰山', '官道'),
-        edge('泰山', '青州', '山路'),
-        edge('平原', '青州', '官道'),
-        edge('平原', '河间', '官道'),
-        edge('广宗', '巨鹿郡', '官道'),
-        edge('巨鹿郡', '曲阳', '官道'),
-        edge('曲阳', '中山', '官道'),
-        edge('中山', '河间', '官道'),
-        edge('中山', '涿郡', '官道'),
-        edge('中山', '代州', '山路'),
-        edge('河间', '涿郡', '官道'),
-        edge('代州', '五原', '山路'),
-        edge('代州', '涿郡', '山路'),
-        edge('涿郡', '幽州', '官道'),
-        edge('幽州', '渔阳', '官道'),
         // 洛阳城内通道
         edge('北宫', '翠花楼', '官道'),
         edge('北宫', '青琐门', '官道'),
@@ -5951,6 +6383,7 @@ void main() {
                   gateway: gateway,
                   filesProvider: () => files,
                   workspaceRootPath: '/tmp/sanguo',
+                  initialSelectedNodeId: '司隶',
                   onOpenSource: (_, _) {},
                 ),
               ),
@@ -5966,7 +6399,7 @@ void main() {
               as WorldMapCanvasPainter;
       expect(painterDark.basemapSvg, isNotNull);
       expect(painterDark.basemapPalette?.isDark, isTrue);
-      await _captureScreenshot(tester, '01-sanguo-world-dark-2x.png');
+      await _captureScreenshot(tester, '01-sanguo-world-9provinces-dark-2x.png');
 
       hostSetState(() => themeMode = ThemeMode.light);
       await tester.pumpAndSettle();
@@ -5974,14 +6407,29 @@ void main() {
           tester.widget<CustomPaint>(canvasFinder).painter!
               as WorldMapCanvasPainter;
       expect(painterLight.basemapPalette?.isDark, isFalse);
-      await _captureScreenshot(tester, '02-sanguo-world-light-2x.png');
+      await _captureScreenshot(tester, '02-sanguo-world-9provinces-light-2x.png');
 
-      // 切回暗色并点击侧栏「进入下层」下钻「洛阳」，验证 洛阳.svg 城垣宫苑底图
+      // 切回暗色并点击侧栏「进入下层」下钻「司隶」，验证 司隶.svg 与洛阳枢纽防碰撞/高亮通道
       hostSetState(() => themeMode = ThemeMode.dark);
       await tester.pumpAndSettle();
       final enterBtn = find.byKey(const Key('ide-map-enter-sublevel-btn'));
       expect(enterBtn, findsOneWidget);
       await tester.tap(enterBtn);
+      await tester.pumpAndSettle();
+      final siliPainter =
+          tester.widget<CustomPaint>(canvasFinder).painter!
+              as WorldMapCanvasPainter;
+      expect(siliPainter.basemapSvg, isNotNull);
+      expect(
+        siliPainter.basemapSvg!.contentHash,
+        isNot(equals(painterDark.basemapSvg!.contentHash)),
+      );
+      await _captureScreenshot(tester, '03-sanguo-sili-dark-2x.png');
+
+      // 继续下钻「洛阳」，验证 洛阳.svg 城垣宫苑底图
+      await tester.tap(find.byKey(const Key('ide-map-node-洛阳')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('ide-map-enter-sublevel-btn')));
       await tester.pumpAndSettle();
       final luoyangPainter =
           tester.widget<CustomPaint>(canvasFinder).painter!
@@ -5989,9 +6437,9 @@ void main() {
       expect(luoyangPainter.basemapSvg, isNotNull);
       expect(
         luoyangPainter.basemapSvg!.contentHash,
-        isNot(equals(painterDark.basemapSvg!.contentHash)),
+        isNot(equals(siliPainter.basemapSvg!.contentHash)),
       );
-      await _captureScreenshot(tester, '03-sanguo-luoyang-dark-2x.png');
+      await _captureScreenshot(tester, '04-sanguo-luoyang-dark-2x.png');
     },
   );
 }
@@ -6035,9 +6483,28 @@ class _SanguoMapTestGateway extends _WorldMapTestGateway {
       'ok': true,
       'focusId': focusId,
       'slice': <String, dynamic>{
-        '当前位置链': chain,
-        '邻近与出口': nearby,
-        '下级区域': focusId == '洛阳'
+        '当前位置链': focusId == '司隶' ? '世界 > 司隶' : chain,
+        '邻近与出口': focusId == '司隶'
+            ? const <String>[
+                '冀州（东北 · 官道 · 1049 里）',
+                '豫州（东南 · 官道 · 465 里）',
+                '兖州（东北 · 官道 · 881 里）',
+                '西凉（西北 · 山路 · 1312 里）',
+              ]
+            : nearby,
+        '下级区域': focusId == '司隶'
+            ? const <String>[
+                '洛阳',
+                '帝都（未名）',
+                '北邙山',
+                '渑池',
+                '阳城',
+                '陕西',
+                '丁原军营（未名）',
+                '董卓军寨（未名）',
+                '吕布寨（未名）',
+              ]
+            : focusId == '洛阳'
             ? const <String>['北宫', '长乐宫', '青琐门', '翠花楼', '温明园', '何进私宅', '文陵']
             : const <String>[],
         '角色分布': const <String>[],

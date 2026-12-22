@@ -273,7 +273,7 @@ test('省略在场保留角色，显式清空仍触发离场，移除变化可�
 
 test('三国演义编译缓存比较实际路径和内容，失败不污染，有界 LRU', async () => {
   clearPlayCompileCache();
-  assert.equal(Object.keys(sanguoFiles).length, 749);
+  assert.equal(Object.keys(sanguoFiles).length, 755);
   const first = await compilePlayFiles(sanguoFiles);
   const reordered = Object.fromEntries(Object.entries(sanguoFiles).reverse());
   const second = await compilePlayFiles({...reordered, '卡面.yaml': '名称: 临时卡面\n'});
