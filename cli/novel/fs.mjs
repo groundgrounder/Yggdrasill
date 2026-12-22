@@ -128,9 +128,34 @@ export async function nextNumberedPrefix(fs, path, targetDir, width = 3) {
   return String(maxNum + 1).padStart(width, '0');
 }
 
+export async function readNormsFiles(fs, path, projectDir) {
+  const normsDir = path.join(projectDir, '规范');
+  const info = await lstatOrNull(fs, normsDir);
+  if (!info) return {exists: false, normsDir, files: {}};
+  if (!info.isDirectory() || info.isSymbolicLink()) {
+    throw new Error(`规范目录不是普通目录：${normsDir}`);
+  }
+  const files = {};
+  await walkTextDir(fs, path, normsDir, '规范', files);
+  return {exists: true, normsDir, files};
+}
+
 export async function writeTextFile(fs, path, fullPath, content) {
   await fs.mkdir(path.dirname(fullPath), {recursive: true});
   await fs.writeFile(fullPath, content, 'utf8');
+}
+
+export async function writeAtomicTextFile(fs, path, fullPath, content) {
+  const dir = path.dirname(fullPath);
+  await fs.mkdir(dir, {recursive: true});
+  const tmp = path.join(dir, `.${path.basename(fullPath)}.${process.pid}.${Date.now()}.${Math.random().toString(16).slice(2)}.tmp`);
+  try {
+    await fs.writeFile(tmp, content, 'utf8');
+    await fs.rename(tmp, fullPath);
+  } catch (error) {
+    await fs.rm(tmp, {force: true}).catch(() => {});
+    throw error;
+  }
 }
 
 export async function applyWorldbookPatch(fs, path, projectDir, {writtenFiles = {}, deletedFiles = []}) {

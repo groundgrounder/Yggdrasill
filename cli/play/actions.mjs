@@ -1,6 +1,7 @@
 import {unpackCard} from '../../adapter/unpack.mjs';
 import {checkWorldbookCore} from '../../checker/core.mjs';
 import {compileWorldbook} from '../../core/catalog.mjs';
+import {resolvePlayNorms, scanNormsPool} from '../../core/norms.mjs';
 import {
   buildPlayBookkeeperPrompt, buildPlayContext, commitPlayTurn, exportPlayToCanon,
   formatPlayCast, initCardSession, initSandboxSession, inspectPlayCast,
@@ -143,7 +144,7 @@ export async function runAction(action, saveId, flags, io) {
       return 0;
     }
     if (action === 'config') {
-      return handleConfigAction({saveId, saveDir, flags, session, store, path, readJson, emit, reject});
+      return handleConfigAction({saveId, saveDir, flags, session, store, fs, path, readJson, emit, reject});
     }
     if (action === 'check') {
       const checkBasemapFiles = Boolean(await store.stat(path.join(path.dirname(session.worldbookDir), '地图')));
@@ -237,6 +238,7 @@ export async function runAction(action, saveId, flags, io) {
         await store.writeProject(root, result.files);
         await store.copyThemes(session.projectDir ?? path.dirname(session.worldbookDir), root);
         await store.copyMaps(session.projectDir ?? path.dirname(session.worldbookDir), root);
+        await store.copyNorms(session.projectDir ?? path.dirname(session.worldbookDir), root);
         const checkBasemapFiles = Boolean(await store.stat(path.join(root, '地图')));
         const check = await checkWorldbookCore(path.join(root, '世界书'), {sampling: true, fs, path, checkBasemapFiles});
         if (check.errors.length) throw Object.assign(new Error('导出检查失败'), {result: {ok: false, stage: 'worldbook', errors: check.errors}});
@@ -246,11 +248,14 @@ export async function runAction(action, saveId, flags, io) {
         ...(cardName ? {cardFile: path.join(output, cardName)} : {})});
     }
     const input = flags.pending ? await fs.readFile(pending.inputFile, 'utf8') : flags.input ?? await readOptional(flags['input-file']);
+    const normsFiles = await store.readNormsFiles(session.projectDir ?? path.dirname(session.worldbookDir));
+    const normsPool = scanNormsPool(normsFiles);
     if (action === 'context') {
       const preferences = normalizePlayPreferences(session.preferences);
+      const resolvedNorms = resolvePlayNorms(preferences, normsPool);
       const {rendered, audit} = await buildPlayContext({files, state, session, input, templates: await loadTemplates(fs),
-        recentMessages: (await readChat()).slice(-12), preferences});
-      if (flags.json) return emit({saveId, floor: session.currentFloor, preferences, rendered, audit});
+        recentMessages: (await readChat()).slice(-12), preferences, normsPool});
+      if (flags.json) return emit({saveId, floor: session.currentFloor, preferences, resolvedNorms, rendered, audit});
       stdout.write(`${rendered}\n`);
       return 0;
     }
@@ -262,7 +267,7 @@ export async function runAction(action, saveId, flags, io) {
           ? formatLastErrorHint(pending.lastError)
           : '';
       const prompt = {saveId, floor: session.currentFloor, ...await buildPlayBookkeeperPrompt({files, state, input,
-        narration, hint, living: session.living, preferences: session.preferences})};
+        narration, hint, living: session.living, preferences: session.preferences, normsPool})};
       if (!flags.out) return emit(prompt);
       const out = path.resolve(cwd, flags.out);
       const reserved = ['世界书', 'floors', 'session.json', 'state.json', 'chat.jsonl', '卡面.yaml', 'yggdrasill.yaml', '外观'];

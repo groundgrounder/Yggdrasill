@@ -814,8 +814,8 @@ test('NOVEL-7：多格式导出（MD / TXT / 合规 EPUB 3）与范围/注释/�
   assert.equal(JSON.parse(listBr.stdout).branch.chapters.length, 1);
 });
 
-test('NOVEL-8：全部 11 个 ygg novel 子动作 --help 输出准确且核心内存调用兼容', async () => {
-  const actions = ['init', 'list', 'new', 'branch', 'context', 'check', 'sync-prompt', 'sync-apply', 'play', 'adapt', 'export'];
+test('NOVEL-8：全部 12 个 ygg novel 子动作 --help 输出准确且核心内存调用兼容', async () => {
+  const actions = ['init', 'list', 'new', 'branch', 'context', 'check', 'sync-prompt', 'sync-apply', 'play', 'adapt', 'export', 'config'];
   const helpRes = await cli(['novel', '--help']);
   assert.equal(helpRes.code, 0);
   for (const action of actions) {

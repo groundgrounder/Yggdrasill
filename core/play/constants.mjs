@@ -174,9 +174,12 @@ export const DEFAULT_PLAY_TEMPLATES = Object.freeze({
 });
 
 export const DEFAULT_PLAY_PREFERENCES = Object.freeze({
+  textNorms: 'inherit',
+  textNormsCustom: '',
   turnOptions: true,
   turnOptionsMode: 'text',
   style: Object.freeze({
+    mode: 'inherit',
     preset: '',
     custom: '',
     pov: '',
@@ -184,6 +187,7 @@ export const DEFAULT_PLAY_PREFERENCES = Object.freeze({
   }),
   narratorPersona: Object.freeze({
     enabled: false,
+    preset: '',
     name: '',
     role: '',
     traits: '',

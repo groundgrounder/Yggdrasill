@@ -20,9 +20,15 @@ const actions = {
   status: {usage: '<saveId>'},
   cast: {values: ['role'], flags: ['present', 'json'], usage: '<saveId> [--role <角色ID或显示名>] [--present] [--json]'},
   config: {
-    values: ['options', 'options-mode', 'style', 'style-preset', 'pov', 'length', 'narrator', 'narrator-name', 'narrator-role', 'narrator-traits', 'narrator-voice', 'prefs'],
-    flags: ['clear-style', 'clear-narrator'],
-    usage: '<saveId> [--options on|off] [--options-mode text|native] [--style <文本>] [--style-preset <预设>] [--pov <人称>] [--length <篇幅>] [--clear-style] [--narrator on|off] [--narrator-name <称呼>] [--narrator-role <身份>] [--narrator-traits <性格立场>] [--narrator-voice <口吻>] [--clear-narrator] [--prefs <json或文件>]',
+    values: [
+      'text-norms', 'text-norms-custom',
+      'options', 'options-mode',
+      'style-mode', 'style', 'style-preset', 'pov', 'length',
+      'narrator', 'narrator-preset', 'narrator-name', 'narrator-role', 'narrator-traits', 'narrator-voice',
+      'living', 'prefs',
+    ],
+    flags: ['clear-text-norms', 'clear-style', 'clear-narrator'],
+    usage: '<saveId> [--text-norms <inherit|off|builtin|预设名>] [--text-norms-custom <文本>] [--clear-text-norms] [--options on|off] [--options-mode text|native] [--style-mode inherit|off|custom] [--style <文本>] [--style-preset <预设>] [--pov <人称>] [--length <篇幅>] [--clear-style] [--narrator on|off] [--narrator-preset <预设>] [--narrator-name <称呼>] [--narrator-role <身份>] [--narrator-traits <性格立场>] [--narrator-voice <口吻>] [--clear-narrator] [--living on|off] [--prefs <json或文件>]',
   },
   undo: {values: ['to'], usage: '<saveId> [--to <轮次号>]'},
   check: {usage: '<saveId>'},

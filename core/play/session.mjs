@@ -19,6 +19,7 @@ import {
   defaultPreferencesCopy, formatNarratorIsolationBlock, formatPlayPreferencesBlock,
   normalizePlayPreferences, updatePlayPreferences,
 } from './preferences.mjs';
+import {extractNormsFiles} from '../norms.mjs';
 import {buildLivingExtensionRules, buildLivingExtensionSchema, expansionWriter, sentence} from './living.mjs';
 import {summarizePlayState} from './cast.mjs';
 import {buildPromptGuide} from './prompt-format.mjs';
@@ -215,13 +216,14 @@ export async function initCardSession({files, title, saveId, living = false, sea
   } catch (error) { return fromError('worldbook', error); }
 }
 
-export async function buildPlayContext({files, state, session = null, recentMessages = [], input = '', templates, settings, bookkeeping = true, preferences}) {
+export async function buildPlayContext({files, state, session = null, recentMessages = [], input = '', templates, settings, bookkeeping = true, preferences, normsPool, normsFiles}) {
   ensureClone();
-  const {catalog, decl, mount} = await compilePlayFiles(normalizeFiles(files));
+  const split = extractNormsFiles(files);
+  const {catalog, decl, mount} = await compilePlayFiles(normalizeFiles(split.restFiles));
   const protocol = createProtocol({catalog, decl});
   const mergedTemplates = {...DEFAULT_PLAY_TEMPLATES, ...templates};
   const roleplayBase = String(mergedTemplates.扮演准则 ?? '').replace(/[\r\n]+$/u, '');
-  mergedTemplates.扮演准则 = `${roleplayBase}\n\n${formatPlayPreferencesBlock(preferences)}`;
+  mergedTemplates.扮演准则 = `${roleplayBase}\n\n${formatPlayPreferencesBlock(preferences, {normsPool, normsFiles: normsFiles ?? split.normsFiles})}`;
   if (bookkeeping) {
     mergedTemplates.变量更新规则 = [
       '# 本局', '',
@@ -253,10 +255,11 @@ export async function buildPlayContext({files, state, session = null, recentMess
   return {rendered: renderContext(context), audit, context};
 }
 
-export async function buildPlayBookkeeperPrompt({files, state, input = '', narration, hint = '', living = false, preferences}) {
+export async function buildPlayBookkeeperPrompt({files, state, input = '', narration, hint = '', living = false, preferences, normsPool, normsFiles}) {
   ensureClone();
   const prefs = normalizePlayPreferences(preferences);
-  const runtime = await compilePlayFiles(normalizeFiles(files));
+  const split = extractNormsFiles(files);
+  const runtime = await compilePlayFiles(normalizeFiles(split.restFiles));
   const {catalog, decl} = runtime;
   const {bookkeeper} = keeperFor(runtime);
   const request = bookkeeper.request(state, {input: extractUserText(input), narration: extractStoryText(narration, {fallbackToBase: false}), hint});
@@ -304,7 +307,7 @@ export async function buildPlayBookkeeperPrompt({files, state, input = '', narra
     }
   }
   if (prefs.narratorPersona.enabled) {
-    system += `\n\n${formatNarratorIsolationBlock(prefs.narratorPersona)}`;
+    system += `\n\n${formatNarratorIsolationBlock(prefs.narratorPersona, {normsPool, normsFiles: normsFiles ?? split.normsFiles})}`;
   }
   system += `\n\n${formatForeshadowBookkeeperRules()}`;
   return {living, knownRoles, knownLocations: (catalog.entries.地点 ?? []).map(entry => entry.id),

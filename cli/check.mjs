@@ -17,6 +17,7 @@ export const USAGE = CHECK_USAGE
   + '      ygg unpack <角色卡文件> -o <输出目录> [--force] [--json]\n'
   + '      ygg play <子动作> [--help]\n'
   + '      ygg novel <子动作> [--help]\n'
+  + '      ygg norms <子动作> [--help]\n'
   + '      ygg map <子动作> [--help]\n'
   + '      ygg [--help | -h] [--version | -v]\n';
 

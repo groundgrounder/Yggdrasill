@@ -33,12 +33,8 @@ import {
 } from './play/helpers.mjs';
 import {writableFields} from './text.mjs';
 import {has, isMap, isText, list} from './utils.mjs';
-import {
-  compileNovelWorldbook,
-  extractChapterAnchor,
-  resolveChapterSnapshot,
-  stripNovelFromWorldFiles,
-} from './novel-engine.mjs';
+import {resolveNovelNorms, scanNormsPool} from './norms.mjs';
+import {compileNovelWorldbook, extractChapterAnchor, resolveChapterSnapshot, stripNovelFromWorldFiles} from './novel-engine.mjs';
 import {
   findNovelChapter,
   normalizeNovelPath,
@@ -1019,14 +1015,38 @@ export function buildPlayToNovelDraft(playSession, chatEntries = [], options = {
   const chapterMarkdown = stringifyNovelMarkdown(frontmatter, body);
 
   const style = isText(options.style) ? options.style.trim() : '克制流畅的长篇文学叙事';
-  const systemPrompt = [
+  const hasNormsOption = Boolean(
+    options.normsPool || options.normsFiles || isText(options.textNorms) || isText(options.stylePreset),
+  );
+  const resolvedNorms = hasNormsOption
+    ? resolveNovelNorms(
+        options.novelTree ?? null,
+        options.branchId ?? null,
+        options.normsPool ?? (options.normsFiles ? scanNormsPool(options.normsFiles) : scanNormsPool({})),
+        {textNorms: options.textNorms, stylePreset: options.stylePreset, writingStyle: options.style},
+      )
+    : null;
+  const resolvedStyleNote = resolvedNorms?.style.note || (isText(options.style) ? style : '');
+  const targetStyleLine = resolvedNorms?.style.enabled
+    ? (resolvedStyleNote
+      ? `4. 目标文风：${resolvedNorms.style.active}（补充：${resolvedStyleNote}）。`
+      : `4. 目标文风：${resolvedNorms.style.active}。`)
+    : `4. 目标文风：${style}。`;
+  const systemLines = [
     '你是一位资深小说改编编辑，负责将 Yggdrasill 交互式扮演记录润色改编为正式长篇小说章节。',
     '1. 忠实保留原扮演记录中的人物言行、抉择、因果转折与时间/地点状态，不得篡改既定事实。',
     '2. 彻底剥离交互提示、选项编号、轮次标记与第二人称操控腔，融合成完整文学叙事。',
     `3. 叙事视点：${pov ? `以「${pov}」为 POV 视点` : '第三人称贴近主角视点'}。`,
-    `4. 目标文风：${style}。`,
+    targetStyleLine,
     '5. 直接输出润色后的小说正文，不要附带元说明或系统标签。',
-  ].join('\n');
+  ];
+  if (resolvedNorms?.style.enabled && resolvedNorms.style.content) {
+    systemLines.push('', `【文风指引：${resolvedNorms.style.active}】`, resolvedNorms.style.content);
+  }
+  if (resolvedNorms?.textNorms.enabled) {
+    systemLines.push('', '【文本规范】', resolvedNorms.textNorms.content);
+  }
+  const systemPrompt = systemLines.join('\n');
   const userPrompt = [
     `改编来源：存档 ${saveId}（第 ${firstFloor.floor} 轮 至 第 ${lastFloor.floor} 轮，共 ${selectedFloors.length} 轮）`,
     `拟定章节：${chapterTitle}`,
@@ -1046,6 +1066,7 @@ export function buildPlayToNovelDraft(playSession, chatEntries = [], options = {
     frontmatter,
     body,
     chapterMarkdown,
+    ...(resolvedNorms ? {norms: resolvedNorms} : {}),
     messages: [
       {role: 'system', content: systemPrompt},
       {role: 'user', content: userPrompt},

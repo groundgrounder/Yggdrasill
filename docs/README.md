@@ -2,7 +2,7 @@
 
 本目录是 Yggdrasill 世界书规范正本。第零章概述 Yggdrasill 作为 AI 写作与扮演工作台、确定性世界状态引擎与世界书规范的定位和现状；第一至第五章说明世界书结构、角色、事件、状态协议与防剧透路由机制；第六章说明 SillyTavern 兼容导出与适配层（可选扩展）。参考目录逐项列出字段与取值，写作规范规定作者怎样书写，术语表是各部分共用的附录。
 
-命令行扮演用法见 [`ygg play` 命令参考](参考/命令.md#play)，写作目录用法见 [`ygg novel` 命令参考](参考/命令.md#novel)。官方 AI Agent 技能集（`v0.3.0`，共 16 项技能，含可选 `ygg-map`）独立维护于 [`groundgrounder/yggdrasill-skills`](https://github.com/groundgrounder/yggdrasill-skills)。
+命令行扮演用法见 [`ygg play` 命令参考](参考/命令.md#play)，写作目录用法见 [`ygg novel` 命令参考](参考/命令.md#novel)，创作规范多预设用法见 [`ygg norms` 命令参考](参考/命令.md#norms)。官方 AI Agent 技能集（`v0.3.0`，共 16 项技能，含可选 `ygg-map`）独立维护于 [`groundgrounder/yggdrasill-skills`](https://github.com/groundgrounder/yggdrasill-skills)。
 
 | 文件 | 内容 | 读者 |
 |---|---|---|
@@ -34,7 +34,7 @@
 - [协议](参考/协议.md)：本局骨架、事件有效状态、命令、封卷、排斥检查与抽样
 - [路由](参考/路由.md)：上下文、输出字段、审计、运行参数与包裹标签
 - [检查规则](参考/检查规则.md)：检查器规则名，以及命令行、协议与适配层的错误码
-- [命令参考](参考/命令.md)：15 个 `ygg` 命令、打包解包机制、按级编辑清单与当前工具边界
+- [命令参考](参考/命令.md)：16 个 `ygg` 命令、打包解包机制、按级编辑清单与当前工具边界
 - 「[写作目录参考](参考/小说.md)」：`小说/` 标准目录布局、自然排序、YAML Frontmatter、注释剥离与 `ygg novel` 子动作契约
 
 ## 后续示例

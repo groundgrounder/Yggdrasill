@@ -17697,9 +17697,12 @@ ${value}
 `
   });
   var DEFAULT_PLAY_PREFERENCES = Object.freeze({
+    textNorms: "inherit",
+    textNormsCustom: "",
     turnOptions: true,
     turnOptionsMode: "text",
     style: Object.freeze({
+      mode: "inherit",
       preset: "",
       custom: "",
       pov: "",
@@ -17707,12 +17710,775 @@ ${value}
     }),
     narratorPersona: Object.freeze({
       enabled: false,
+      preset: "",
       name: "",
       role: "",
       traits: "",
       voice: ""
     })
   });
+
+  // core/norms.mjs
+  var NORMS_CATEGORIES = freeze(["文本规范", "文风", "旁白"]);
+  var DEFAULT_NORMS_CONFIG = freeze({
+    文本规范: "关闭",
+    文风: "不限定"
+  });
+  var CATEGORY_ALIASES = /* @__PURE__ */ new Map([
+    ["文本规范", "文本规范"],
+    ["text-norms", "文本规范"],
+    ["text_norms", "文本规范"],
+    ["textnorms", "文本规范"],
+    ["norms", "文本规范"],
+    ["文风", "文风"],
+    ["style", "文风"],
+    ["styles", "文风"],
+    ["旁白", "旁白"],
+    ["narrator", "旁白"],
+    ["narrator-persona", "旁白"],
+    ["narratorpersona", "旁白"]
+  ]);
+  var RESERVED_PRESET_LOWER = /* @__PURE__ */ new Set([
+    "关闭",
+    "off",
+    "inherit",
+    "跟随作品默认",
+    "不限定",
+    "builtin",
+    "内置默认",
+    "none",
+    "follow"
+  ]);
+  var CATEGORY_META_KEYS = freeze({
+    文本规范: freeze(["标题", "简介"]),
+    文风: freeze(["标题", "简介", "人称", "篇幅"]),
+    旁白: freeze(["称呼", "身份", "性格立场", "口吻"])
+  });
+  var CONFIG_KEYS = /* @__PURE__ */ new Set(["文本规范", "文风"]);
+  var WINDOWS_RESERVED_RE = /^(?:con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(?:\s*\.|$)/iu;
+  var INVALID_NAME_CHAR_RE = /[<>:"/\\|?*\u0000-\u001f\u007f]/u;
+  function normsError(message) {
+    return Object.assign(new Error(message), { stage: "norms", errors: [message] });
+  }
+  function normalizeTextNormsBody(text3) {
+    return String(text3 ?? "").replace(/^\uFEFF/u, "").replace(/\r\n/gu, "\n").replace(/\r/gu, "\n").trim();
+  }
+  function normalizeNormsCategory(raw) {
+    if (typeof raw !== "string") {
+      throw normsError(`预设分类须为字符串，可选值：${NORMS_CATEGORIES.join(" / ")}`);
+    }
+    const key = raw.trim();
+    const matched = CATEGORY_ALIASES.get(key) ?? CATEGORY_ALIASES.get(key.toLowerCase());
+    if (!matched) {
+      throw normsError(`未知预设分类「${raw}」，可选值：文本规范（text-norms）/ 文风（style）/ 旁白（narrator）`);
+    }
+    return matched;
+  }
+  function validatePresetName(raw, { allowReserved = false, label = "预设名" } = {}) {
+    if (typeof raw !== "string") throw normsError(`${label}须为字符串`);
+    const trimmed = raw.trim();
+    if (!trimmed) throw normsError(`${label}不能为空`);
+    if (trimmed !== raw && /[\r\n]/u.test(raw)) throw normsError(`${label}不得包含换行符`);
+    if (trimmed.length > 120) throw normsError(`${label}过长（最多 120 字符）：${trimmed}`);
+    if (trimmed.startsWith(".") || trimmed.endsWith(".") || trimmed === ".." || trimmed.includes("..")) {
+      throw normsError(`非法${label}（禁止首尾点或 ..）：${trimmed}`);
+    }
+    if (INVALID_NAME_CHAR_RE.test(trimmed)) {
+      throw normsError(`非法${label}（包含路径分隔或非法字符）：${trimmed}`);
+    }
+    if (WINDOWS_RESERVED_RE.test(trimmed)) {
+      throw normsError(`非法${label}（Windows 保留名）：${trimmed}`);
+    }
+    if (!allowReserved && RESERVED_PRESET_LOWER.has(trimmed.toLowerCase())) {
+      throw normsError(`非法${label}（不得占用保留词「${trimmed}」）`);
+    }
+    return trimmed;
+  }
+  var BUILTIN_TEXT_NORMS = freeze([
+    {
+      id: "builtin",
+      name: "内置默认",
+      aliases: ["builtin", "内置默认"],
+      category: "文本规范",
+      source: "builtin",
+      readonly: true,
+      meta: {
+        标题: "内置默认",
+        简介: "面向叙事正文与续写改编的标点、套话禁区与视角收束规范（不限制自然分段）。"
+      },
+      body: [
+        "1. 标点与句式：不用破折号（——）作解释、转折或拖腔；不用「不是 A，而是 B」「与其说……不如说……」机械否定对比；避免生硬翻译腔。",
+        "2. 套话与微表情禁区：不用虚指模糊词（似乎 / 几乎 / 仿佛 / 如同 / 宛如）；不用陈旧比喻与八股微表情或生理套话（嘴角微微上扬 / 嘴角勾起弧度 / 眼中闪过一丝 / 瞳孔微缩 / 喉结滚动 / 指节发白 / 心湖泛起涟漪 / 空气仿佛凝固 / 万念俱灰）及空洞精确数字（如目光停留 1.5 秒）。",
+        "3. 视角与收束：不用假性主体，直接写人物动作；不写上帝视角剧透预告；段末与轮末自然停在具体动作、器物或对白上，不做点题升华或抒情总结。"
+      ].join("\n")
+    }
+  ]);
+  var BUILTIN_STYLE_PRESETS = freeze([
+    {
+      id: "冷峻简练",
+      name: "冷峻简练",
+      aliases: ["冷峻简练"],
+      category: "文风",
+      source: "builtin",
+      readonly: true,
+      meta: {
+        标题: "冷峻简练",
+        简介: "短句白描，少形容词与心理铺陈，用动作、器物和结果说话。"
+      },
+      body: [
+        "以短句和动词驱动叙事，删去多余修饰与情绪形容词。",
+        "环境描写只保留影响判断与行动的物理细节，情绪通过动作停顿、器物摆放与对白措辞显露。",
+        "节奏利落，段落干净，冲突转折直接落下，不做多余解释。"
+      ].join("\n")
+    },
+    {
+      id: "轻对话感",
+      name: "轻对话感",
+      aliases: ["轻对话感"],
+      category: "文风",
+      source: "builtin",
+      readonly: true,
+      meta: {
+        标题: "轻对话感",
+        简介: "提高对白密度与交锋节奏，台词自然口语，旁白简省明快。"
+      },
+      body: [
+        "适当提高对白占比，让人物个性、意图和关系变化通过来回接话呈现。",
+        "台词贴合角色身份与当下处境，保持口语弹性，避免长篇独白或说教。",
+        "旁白轻快简洁，集中承接神态、走位和关键动作反馈。"
+      ].join("\n")
+    },
+    {
+      id: "电影感慢节奏",
+      name: "电影感慢节奏",
+      aliases: ["电影感慢节奏"],
+      category: "文风",
+      source: "builtin",
+      readonly: true,
+      meta: {
+        标题: "电影感慢节奏",
+        简介: "注重景别切换、光影声响与动作留白，营造沉静的临场质感。"
+      },
+      body: [
+        "按镜头远近推进画面，先立空间光影与背景声响，再收拢到具体人物的细小动作与视线落点。",
+        "允许场景间留有呼吸和停顿，以沉默、器物微动和环境变化承载情绪张力。",
+        "放慢高潮前的铺排，让关键动作与一句台词在蓄力后清晰落定。"
+      ].join("\n")
+    },
+    {
+      id: "古风古典",
+      name: "古风古典",
+      aliases: ["古风古典"],
+      category: "文风",
+      source: "builtin",
+      readonly: true,
+      meta: {
+        标题: "古风古典",
+        简介: "半文半白，讲究称谓礼数、器物雅称与章法节制，避免生造堆砌。"
+      },
+      body: [
+        "行文端雅沉稳，语词取法白话古典小说传统，适度点缀文言虚词与古雅器物称谓，确保读来流畅自然。",
+        "人物言行符合礼制、辈分与场合分寸，忌出现现代网络腔或译制句式。",
+        "写景与抒意点到即止，忌空洞辞藻堆砌，叙事仍以人事脉络为骨。"
+      ].join("\n")
+    },
+    {
+      id: "克制悬疑",
+      name: "克制悬疑",
+      aliases: ["克制悬疑"],
+      category: "文风",
+      source: "builtin",
+      readonly: true,
+      meta: {
+        标题: "克制悬疑",
+        简介: "控速放线索，保持信息不对称与冷静观察，以反常细节制造张力。"
+      },
+      body: [
+        "保持叙述冷静克制，避免直接渲染惊悚或大喊危机，将不安藏在反常细节、矛盾证词与刻意遮掩的空白里。",
+        "严格控制信息释放节奏，只呈现当前视角能察觉的蛛丝马迹，不提前点破答案。",
+        "句末多收在未解的异常现象或突然沉默的动作上，维持隐约压迫感。"
+      ].join("\n")
+    },
+    {
+      id: "轻松群像",
+      name: "轻松群像",
+      aliases: ["轻松群像"],
+      category: "文风",
+      source: "builtin",
+      readonly: true,
+      meta: {
+        标题: "轻松群像",
+        简介: "多角色互动鲜活，善用性格反差、小插曲与生活气营造明快氛围。"
+      },
+      body: [
+        "突出在场各人的不同性格、说话习惯与小算盘，让众人互动产生自然的化学反应与轻幽默。",
+        "善用日常琐事、误会插曲与抢白打趣调节节奏，使场景饱满有烟火气。",
+        "即便在紧张事务中也可保留角色间的关照与拌嘴，但关键处不失分寸与诚意。"
+      ].join("\n")
+    }
+  ]);
+  var BUILTIN_NARRATOR_PRESETS = freeze([
+    {
+      id: "客观史官",
+      name: "客观史官",
+      aliases: ["客观史官"],
+      category: "旁白",
+      source: "builtin",
+      readonly: true,
+      meta: {
+        称呼: "史官",
+        身份: "秉笔直书的旁观史官",
+        性格立场: "冷静克制，重因果与时序，不偏袒任何一方",
+        口吻: "平实雅正，简省议论，偶以一句冷笔点出局势反差"
+      },
+      body: "以编年与纪事的冷静视角交代局势背景与必要过渡，不替角色抒情，也不泄露未发生的后事。"
+    },
+    {
+      id: "场外吐槽役",
+      name: "场外吐槽役",
+      aliases: ["场外吐槽役"],
+      category: "旁白",
+      source: "builtin",
+      readonly: true,
+      meta: {
+        称呼: "场外解说",
+        身份: "坐在幕布外的局外观众",
+        性格立场: "敏锐机灵，善抓人物反差与尴尬瞬间，但不剧透不护短",
+        口吻: "口语轻快，点到即止的冷幽默，绝不抢占正文重心"
+      },
+      body: "在场景转换或人物言行反差处简短插科打诨，正文主体依然保持扎实叙事，不干扰世界内人物行为。"
+    }
+  ]);
+  var BUILTIN_NORMS_PRESETS = freeze({
+    文本规范: BUILTIN_TEXT_NORMS,
+    文风: BUILTIN_STYLE_PRESETS,
+    旁白: BUILTIN_NARRATOR_PRESETS
+  });
+  function clonePreset(preset) {
+    return {
+      id: preset.id,
+      name: preset.name,
+      aliases: [...preset.aliases ?? [preset.name]],
+      category: preset.category,
+      source: preset.source,
+      readonly: preset.readonly,
+      ...preset.overridesBuiltin ? { overridesBuiltin: true } : {},
+      ...preset.path ? { path: preset.path } : {},
+      meta: { ...preset.meta },
+      body: preset.body
+    };
+  }
+  function getBuiltinPreset(category, nameOrId) {
+    const list2 = BUILTIN_NORMS_PRESETS[category] ?? [];
+    const raw = String(nameOrId ?? "").trim();
+    if (!raw) return null;
+    const lower = raw.toLowerCase();
+    return list2.find(
+      (item) => item.name === raw || item.id === raw || item.aliases.some((alias) => alias.toLowerCase() === lower)
+    ) ?? null;
+  }
+  function normalizeTextNormsValue(raw, { allowFollow = false } = {}) {
+    if (raw === void 0 || raw === null) return allowFollow ? "跟随作品默认" : "关闭";
+    if (typeof raw !== "string") throw normsError("文本规范绑定值须为字符串");
+    const trimmed = raw.trim();
+    if (!trimmed) throw normsError("文本规范绑定值不能为空");
+    const lower = trimmed.toLowerCase();
+    if (lower === "关闭" || lower === "off" || lower === "none") return "关闭";
+    if (lower === "内置默认" || lower === "builtin") return "内置默认";
+    if (lower === "跟随作品默认" || lower === "inherit" || lower === "follow") {
+      if (allowFollow) return "跟随作品默认";
+      throw normsError("作品级 规范/配置.yaml 中「文本规范」不能设为「跟随作品默认」");
+    }
+    return validatePresetName(trimmed, { allowReserved: false, label: "文本规范预设名" });
+  }
+  function normalizeStyleBindingValue(raw, { allowFollow = false } = {}) {
+    if (raw === void 0 || raw === null) return allowFollow ? "跟随作品默认" : "不限定";
+    if (typeof raw !== "string") throw normsError("文风绑定值须为字符串");
+    const trimmed = raw.trim();
+    if (!trimmed) throw normsError("文风绑定值不能为空");
+    const lower = trimmed.toLowerCase();
+    if (lower === "不限定" || lower === "off" || lower === "none") return "不限定";
+    if (lower === "跟随作品默认" || lower === "inherit" || lower === "follow") {
+      if (allowFollow) return "跟随作品默认";
+      throw normsError("作品级 规范/配置.yaml 中「文风」不能设为「跟随作品默认」");
+    }
+    return validatePresetName(trimmed, { allowReserved: false, label: "文风预设名" });
+  }
+  function parseNormsConfig(yamlText, label = "规范/配置.yaml") {
+    if (yamlText === void 0 || yamlText === null) return { ...DEFAULT_NORMS_CONFIG };
+    if (typeof yamlText !== "string") throw normsError(`${label} 内容须为文本`);
+    const cleaned = yamlText.replace(/^\uFEFF/u, "");
+    if (!cleaned.trim()) return { ...DEFAULT_NORMS_CONFIG };
+    let parsed;
+    try {
+      parsed = parseYaml(cleaned);
+    } catch (error) {
+      throw normsError(`${label} YAML 解析失败：${error.message}`);
+    }
+    if (parsed === null || parsed === void 0) return { ...DEFAULT_NORMS_CONFIG };
+    if (!isMap2(parsed)) throw normsError(`${label} 根节点须为 YAML 映射`);
+    for (const key of Object.keys(parsed)) {
+      if (!CONFIG_KEYS.has(key)) throw normsError(`${label} 含未知顶层键：${key}`);
+    }
+    return {
+      文本规范: has(parsed, "文本规范") ? normalizeTextNormsValue(parsed.文本规范, { allowFollow: false }) : "关闭",
+      文风: has(parsed, "文风") ? normalizeStyleBindingValue(parsed.文风, { allowFollow: false }) : "不限定"
+    };
+  }
+  function parseNormPresetMarkdown(text3, category, name, label = "") {
+    const normalizedCategory = normalizeNormsCategory(category);
+    const raw = String(text3 ?? "").replace(/^\uFEFF/u, "").replace(/\r\n/gu, "\n").replace(/\r/gu, "\n");
+    const openMatch = raw.match(/^---[ \t]*\n/u);
+    let frontmatter = {};
+    let body = raw;
+    if (openMatch) {
+      const rest = raw.slice(openMatch[0].length);
+      const closeMatch = rest.match(/^---[ \t]*(?:\n|$)/mu);
+      if (closeMatch) {
+        const rawFm = rest.slice(0, closeMatch.index);
+        let after = rest.slice(closeMatch.index + closeMatch[0].length);
+        if (after.startsWith("\n")) after = after.slice(1);
+        if (rawFm.trim()) {
+          let parsed;
+          try {
+            parsed = parseYaml(rawFm);
+          } catch (error) {
+            throw normsError(`${label || name} Frontmatter YAML 解析失败：${error.message}`);
+          }
+          if (parsed !== null && parsed !== void 0) {
+            if (!isMap2(parsed)) throw normsError(`${label || name} Frontmatter 根节点须为 YAML 映射`);
+            frontmatter = parsed;
+          }
+        }
+        body = after;
+      }
+    }
+    const meta = {};
+    const knownKeys = new Set(CATEGORY_META_KEYS[normalizedCategory]);
+    for (const [key, value] of Object.entries(frontmatter)) {
+      if (value === void 0 || value === null) continue;
+      if (knownKeys.has(key)) {
+        if (typeof value !== "string") throw normsError(`${label || name} 字段「${key}」须为字符串`);
+        meta[key] = value.trim();
+      } else {
+        meta[key] = value;
+      }
+    }
+    if (normalizedCategory !== "旁白" && !isText(meta.标题) && name) {
+      meta.标题 = name;
+    }
+    return {
+      meta,
+      body: normalizeTextNormsBody(body)
+    };
+  }
+  function normalizeEntryKey(rawKey) {
+    return String(rawKey ?? "").replace(/\\/gu, "/").replace(/^\.\//u, "").replace(/^\/+/u, "");
+  }
+  function extractNormsFiles(filesInput) {
+    const normsFiles = {};
+    const restFiles = {};
+    const entries = filesInput instanceof Map ? [...filesInput.entries()] : isMap2(filesInput) ? Object.entries(filesInput) : [];
+    for (const [rawKey, content] of entries) {
+      if (typeof content !== "string") continue;
+      const key = normalizeEntryKey(rawKey);
+      if (key.startsWith("规范/")) normsFiles[key] = content;
+      else restFiles[rawKey] = content;
+    }
+    return { normsFiles, restFiles };
+  }
+  function collectLayerEntries(filesInput, { allowUnprefixed = false } = {}) {
+    const entries = filesInput instanceof Map ? [...filesInput.entries()] : isMap2(filesInput) ? Object.entries(filesInput) : [];
+    let configText = null;
+    let hasNormsDir = false;
+    const presetFiles = [];
+    for (const [rawKey, content] of entries) {
+      if (typeof content !== "string") continue;
+      const clean2 = normalizeEntryKey(rawKey);
+      let rel = null;
+      if (clean2.startsWith("规范/")) {
+        rel = clean2.slice("规范/".length);
+        hasNormsDir = true;
+      } else if (allowUnprefixed && (clean2 === "配置.yaml" || NORMS_CATEGORIES.some((cat) => clean2.startsWith(`${cat}/`)))) {
+        rel = clean2;
+        hasNormsDir = true;
+      }
+      if (!rel) continue;
+      const parts = rel.split("/");
+      if (parts.some((part) => part.startsWith("."))) continue;
+      if (rel === "配置.yaml") {
+        configText = content;
+        continue;
+      }
+      if (parts.length < 2) continue;
+      const categoryRaw = parts[0];
+      if (!NORMS_CATEGORIES.includes(categoryRaw)) continue;
+      if (parts.length !== 2) {
+        throw normsError(`规范预设文件不支持嵌套子目录：规范/${rel}`);
+      }
+      const fileName = parts[1];
+      if (!fileName.toLowerCase().endsWith(".md")) continue;
+      const presetName = validatePresetName(fileName.slice(0, -3), { allowReserved: false, label: `${categoryRaw}预设名` });
+      presetFiles.push({ category: categoryRaw, name: presetName, path: `规范/${rel}`, content });
+    }
+    presetFiles.sort((a, b) => codepointCompare(a.path, b.path));
+    return { hasNormsDir, configText, presetFiles };
+  }
+  function scanNormsPool(filesMap = {}, { globalFiles = null } = {}) {
+    const maps = {
+      文本规范: /* @__PURE__ */ new Map(),
+      文风: /* @__PURE__ */ new Map(),
+      旁白: /* @__PURE__ */ new Map()
+    };
+    for (const category of NORMS_CATEGORIES) {
+      for (const preset of BUILTIN_NORMS_PRESETS[category]) {
+        maps[category].set(preset.name, clonePreset(preset));
+      }
+    }
+    const applyLayer = (layerFiles, source, allowUnprefixed) => {
+      const collected = collectLayerEntries(layerFiles, { allowUnprefixed });
+      for (const item of collected.presetFiles) {
+        const parsed = parseNormPresetMarkdown(item.content, item.category, item.name, item.path);
+        const overridesBuiltin = Boolean(getBuiltinPreset(item.category, item.name));
+        maps[item.category].set(item.name, {
+          id: item.name,
+          name: item.name,
+          aliases: [item.name],
+          category: item.category,
+          source,
+          readonly: false,
+          ...overridesBuiltin ? { overridesBuiltin: true } : {},
+          path: item.path,
+          meta: parsed.meta,
+          body: parsed.body
+        });
+      }
+      return collected;
+    };
+    if (globalFiles) applyLayer(globalFiles, "global", true);
+    const projectLayer = applyLayer(filesMap, "project", true);
+    const hasConfig = projectLayer.configText !== null;
+    const config = hasConfig ? parseNormsConfig(projectLayer.configText, "规范/配置.yaml") : { ...DEFAULT_NORMS_CONFIG };
+    const presets = {};
+    const byCategory = {};
+    for (const category of NORMS_CATEGORIES) {
+      const builtinNames = BUILTIN_NORMS_PRESETS[category].map((item) => item.name);
+      const items = [...maps[category].values()].sort((a, b) => {
+        const ai = builtinNames.indexOf(a.name);
+        const bi = builtinNames.indexOf(b.name);
+        if (ai >= 0 && bi >= 0) return ai - bi;
+        if (ai >= 0) return -1;
+        if (bi >= 0) return 1;
+        return codepointCompare(a.name, b.name);
+      });
+      presets[category] = items;
+      byCategory[category] = Object.fromEntries(items.map((item) => [item.name, item]));
+    }
+    return {
+      config,
+      hasConfig,
+      hasNormsDir: projectLayer.hasNormsDir,
+      presets,
+      byCategory,
+      warnings: []
+    };
+  }
+  function findNormPreset(normsPool, category, nameOrId) {
+    const normalizedCategory = normalizeNormsCategory(category);
+    const pool = normsPool ?? scanNormsPool({});
+    const raw = String(nameOrId ?? "").trim();
+    if (!raw) return null;
+    const lower = raw.toLowerCase();
+    if (lower === "关闭" || lower === "off" || lower === "none" || lower === "不限定") return null;
+    const items = pool.presets?.[normalizedCategory] ?? [];
+    const exact = items.find((item) => item.name === raw || item.id === raw);
+    if (exact) return exact;
+    return items.find((item) => (item.aliases ?? []).some((alias) => alias.toLowerCase() === lower)) ?? null;
+  }
+  function isFollowToken(raw) {
+    const lower = String(raw ?? "").trim().toLowerCase();
+    return !lower || lower === "inherit" || lower === "follow" || lower === "跟随作品默认";
+  }
+  function isOffToken(raw) {
+    const lower = String(raw ?? "").trim().toLowerCase();
+    return lower === "off" || lower === "none" || lower === "关闭" || lower === "不限定";
+  }
+  function resolveTextNormsBinding(rawValue, origin, customText, pool, missingPresets) {
+    const custom = typeof customText === "string" ? customText.trim() : "";
+    const trimmed = String(rawValue ?? "").trim();
+    if (!trimmed || isOffToken(trimmed)) {
+      return {
+        enabled: false,
+        mode: "off",
+        active: "关闭",
+        origin,
+        source: null,
+        preset: null,
+        content: "",
+        custom,
+        missing: false
+      };
+    }
+    const preset = findNormPreset(pool, "文本规范", trimmed);
+    if (!preset) {
+      missingPresets.push({ category: "文本规范", name: trimmed, scope: origin });
+      return {
+        enabled: Boolean(custom),
+        mode: "custom",
+        active: trimmed,
+        origin,
+        source: null,
+        preset: null,
+        content: custom,
+        custom,
+        missing: true
+      };
+    }
+    const parts = [preset.body, custom].filter(Boolean);
+    return {
+      enabled: parts.length > 0,
+      mode: preset.source === "builtin" ? "builtin" : "custom",
+      active: preset.name,
+      origin,
+      source: preset.source,
+      preset,
+      content: parts.join("\n"),
+      custom,
+      missing: false
+    };
+  }
+  function resolvePlayNorms(preferences = null, normsPool = null) {
+    const pool = normsPool ?? scanNormsPool({});
+    const prefs = isMap2(preferences) ? preferences : {};
+    const missingPresets = [];
+    const rawTextNorms = typeof prefs.textNorms === "string" ? prefs.textNorms.trim() : "";
+    const rawTextNormsCustom = typeof prefs.textNormsCustom === "string" ? prefs.textNormsCustom.trim() : "";
+    let textNorms;
+    if (!rawTextNorms || isFollowToken(rawTextNorms)) {
+      const projectVal = pool.config?.文本规范 ?? "关闭";
+      const base = resolveTextNormsBinding(projectVal, "project", rawTextNormsCustom, pool, missingPresets);
+      if (!base.enabled && rawTextNormsCustom && !base.missing) {
+        textNorms = {
+          ...base,
+          enabled: true,
+          mode: "custom",
+          content: rawTextNormsCustom
+        };
+      } else {
+        textNorms = base;
+      }
+    } else {
+      textNorms = resolveTextNormsBinding(rawTextNorms, "session", rawTextNormsCustom, pool, missingPresets);
+    }
+    const rawStyle = isMap2(prefs.style) ? prefs.style : {};
+    const hasStyleText = ["preset", "custom", "pov", "length"].some((k) => isText(rawStyle[k]));
+    const styleMode = ["inherit", "off", "custom"].includes(rawStyle.mode) ? rawStyle.mode : hasStyleText ? "custom" : "inherit";
+    let style;
+    if (styleMode === "off") {
+      style = {
+        enabled: false,
+        mode: "off",
+        origin: "session",
+        preset: "",
+        source: null,
+        presetObj: null,
+        content: "",
+        custom: "",
+        pov: "",
+        length: "",
+        missing: false
+      };
+    } else if (styleMode === "inherit") {
+      const projectStyle = pool.config?.文风 ?? "不限定";
+      if (!projectStyle || isOffToken(projectStyle)) {
+        style = {
+          enabled: false,
+          mode: "inherit",
+          origin: "project",
+          preset: "",
+          source: null,
+          presetObj: null,
+          content: "",
+          custom: "",
+          pov: "",
+          length: "",
+          missing: false
+        };
+      } else {
+        const found = findNormPreset(pool, "文风", projectStyle);
+        if (!found) {
+          missingPresets.push({ category: "文风", name: projectStyle, scope: "project" });
+          style = {
+            enabled: false,
+            mode: "inherit",
+            origin: "project",
+            preset: projectStyle,
+            source: null,
+            presetObj: null,
+            content: "",
+            custom: "",
+            pov: "",
+            length: "",
+            missing: true
+          };
+        } else {
+          style = {
+            enabled: true,
+            mode: "inherit",
+            origin: "project",
+            preset: found.name,
+            source: found.source,
+            presetObj: found,
+            content: found.body,
+            custom: "",
+            pov: isText(found.meta?.人称) ? found.meta.人称.trim() : "",
+            length: isText(found.meta?.篇幅) ? found.meta.篇幅.trim() : "",
+            missing: false
+          };
+        }
+      }
+    } else {
+      const presetName = typeof rawStyle.preset === "string" ? rawStyle.preset.trim() : "";
+      const custom = typeof rawStyle.custom === "string" ? rawStyle.custom.trim() : "";
+      const rawPov = typeof rawStyle.pov === "string" ? rawStyle.pov.trim() : "";
+      const rawLength = typeof rawStyle.length === "string" ? rawStyle.length.trim() : "";
+      let presetObj = null;
+      let missing = false;
+      let effectivePreset = "";
+      if (presetName && !isOffToken(presetName)) {
+        presetObj = findNormPreset(pool, "文风", presetName);
+        if (presetObj) {
+          effectivePreset = presetObj.name;
+        } else {
+          missing = true;
+          effectivePreset = presetName;
+          missingPresets.push({ category: "文风", name: presetName, scope: "session" });
+        }
+      }
+      const pov = rawPov || (isText(presetObj?.meta?.人称) ? presetObj.meta.人称.trim() : "");
+      const length = rawLength || (isText(presetObj?.meta?.篇幅) ? presetObj.meta.篇幅.trim() : "");
+      style = {
+        enabled: Boolean(presetObj || custom || pov || length || effectivePreset && !missing),
+        mode: "custom",
+        origin: "session",
+        preset: effectivePreset,
+        source: presetObj?.source ?? null,
+        presetObj,
+        content: presetObj?.body ?? "",
+        custom,
+        pov,
+        length,
+        missing
+      };
+    }
+    const rawNarrator = isMap2(prefs.narratorPersona) ? prefs.narratorPersona : {};
+    const narratorEnabled = Boolean(rawNarrator.enabled);
+    const narratorPresetName = typeof rawNarrator.preset === "string" ? rawNarrator.preset.trim() : "";
+    let narratorPresetObj = null;
+    let narratorMissing = false;
+    if (narratorPresetName && !isOffToken(narratorPresetName)) {
+      narratorPresetObj = findNormPreset(pool, "旁白", narratorPresetName);
+      if (!narratorPresetObj && narratorEnabled) {
+        narratorMissing = true;
+        missingPresets.push({ category: "旁白", name: narratorPresetName, scope: "session" });
+      }
+    }
+    const narratorPersona = {
+      enabled: narratorEnabled,
+      preset: narratorPresetObj?.name ?? narratorPresetName,
+      source: narratorPresetObj?.source ?? null,
+      presetObj: narratorPresetObj,
+      name: (isText(rawNarrator.name) ? rawNarrator.name.trim() : "") || (isText(narratorPresetObj?.meta?.称呼) ? narratorPresetObj.meta.称呼.trim() : ""),
+      role: (isText(rawNarrator.role) ? rawNarrator.role.trim() : "") || (isText(narratorPresetObj?.meta?.身份) ? narratorPresetObj.meta.身份.trim() : ""),
+      traits: (isText(rawNarrator.traits) ? rawNarrator.traits.trim() : "") || (isText(narratorPresetObj?.meta?.性格立场) ? narratorPresetObj.meta.性格立场.trim() : ""),
+      voice: (isText(rawNarrator.voice) ? rawNarrator.voice.trim() : "") || (isText(narratorPresetObj?.meta?.口吻) ? narratorPresetObj.meta.口吻.trim() : ""),
+      body: narratorPresetObj?.body ?? "",
+      missing: narratorMissing
+    };
+    return {
+      textNorms,
+      style,
+      narratorPersona,
+      missingPresets,
+      config: { ...pool.config }
+    };
+  }
+  function resolveNovelNorms(novelTree = null, branchId = null, normsPool = null, options = {}) {
+    const pool = normsPool ?? scanNormsPool({});
+    const book = isMap2(novelTree?.book) ? novelTree.book : {};
+    const branch = branchId ? (novelTree?.branches ?? []).find((item) => item.id === branchId) ?? null : null;
+    const branchMeta = isMap2(branch?.meta) ? branch.meta : {};
+    const missingPresets = [];
+    const pickBinding = (candidates, fallback) => {
+      for (const [value, origin] of candidates) {
+        if (typeof value !== "string") continue;
+        const trimmed = value.trim();
+        if (!trimmed || isFollowToken(trimmed)) continue;
+        return { value: trimmed, origin };
+      }
+      return { value: fallback, origin: pool.hasConfig ? "project" : "default" };
+    };
+    const textChoice = pickBinding([
+      [options.textNorms, "override"],
+      [branchMeta.文本规范, "branch"],
+      [book.文本规范, "book"],
+      [pool.config?.文本规范, "project"]
+    ], "关闭");
+    const textNorms = resolveTextNormsBinding(textChoice.value, textChoice.origin, "", pool, missingPresets);
+    const styleChoice = pickBinding([
+      [options.stylePreset, "override"],
+      [branchMeta.文风预设, "branch"],
+      [book.文风预设, "book"],
+      [pool.config?.文风, "project"]
+    ], "不限定");
+    const styleNote = [options.writingStyle, options.style, branchMeta.默认文风, book.默认文风].find((value) => isText(value))?.trim() ?? "";
+    let style;
+    if (!styleChoice.value || isOffToken(styleChoice.value)) {
+      style = {
+        enabled: false,
+        active: "不限定",
+        origin: styleChoice.origin,
+        source: null,
+        preset: null,
+        content: "",
+        note: styleNote,
+        missing: false
+      };
+    } else {
+      const found = findNormPreset(pool, "文风", styleChoice.value);
+      if (!found) {
+        missingPresets.push({ category: "文风", name: styleChoice.value, scope: styleChoice.origin });
+        style = {
+          enabled: false,
+          active: styleChoice.value,
+          origin: styleChoice.origin,
+          source: null,
+          preset: null,
+          content: "",
+          note: styleNote,
+          missing: true
+        };
+      } else {
+        style = {
+          enabled: true,
+          active: found.name,
+          origin: styleChoice.origin,
+          source: found.source,
+          preset: found,
+          content: found.body,
+          note: styleNote,
+          missing: false
+        };
+      }
+    }
+    return {
+      textNorms,
+      style,
+      missingPresets,
+      config: { ...pool.config },
+      branchId: branchId ?? null
+    };
+  }
 
   // core/play/helpers.mjs
   var PROJECT_ROOT = "/项目";
@@ -17840,14 +18606,28 @@ ${value}
   }
 
   // core/play/preferences.mjs
-  var PREF_TOP_KEYS = /* @__PURE__ */ new Set(["turnOptions", "turnOptionsMode", "style", "narratorPersona"]);
-  var PREF_PATCH_KEYS = /* @__PURE__ */ new Set(["turnOptions", "turnOptionsMode", "style", "narratorPersona", "clearStyle", "clearNarrator"]);
+  var PREF_TOP_KEYS = /* @__PURE__ */ new Set(["textNorms", "textNormsCustom", "turnOptions", "turnOptionsMode", "style", "narratorPersona"]);
+  var PREF_PATCH_KEYS = /* @__PURE__ */ new Set([
+    "textNorms",
+    "textNormsCustom",
+    "clearTextNorms",
+    "turnOptions",
+    "turnOptionsMode",
+    "style",
+    "narratorPersona",
+    "clearStyle",
+    "clearNarrator"
+  ]);
   var TURN_OPTIONS_MODES = /* @__PURE__ */ new Set(["text", "native"]);
-  var STYLE_KEYS = ["preset", "custom", "pov", "length"];
-  var NARRATOR_TEXT_KEYS = ["name", "role", "traits", "voice"];
+  var STYLE_MODES = /* @__PURE__ */ new Set(["inherit", "off", "custom"]);
+  var STYLE_TEXT_KEYS = ["preset", "custom", "pov", "length"];
+  var STYLE_KEYS = ["mode", ...STYLE_TEXT_KEYS];
+  var NARRATOR_TEXT_KEYS = ["preset", "name", "role", "traits", "voice"];
   var NARRATOR_KEYS = /* @__PURE__ */ new Set(["enabled", ...NARRATOR_TEXT_KEYS]);
   function defaultPreferencesCopy() {
     return {
+      textNorms: DEFAULT_PLAY_PREFERENCES.textNorms,
+      textNormsCustom: DEFAULT_PLAY_PREFERENCES.textNormsCustom,
       turnOptions: DEFAULT_PLAY_PREFERENCES.turnOptions,
       turnOptionsMode: DEFAULT_PLAY_PREFERENCES.turnOptionsMode,
       style: { ...DEFAULT_PLAY_PREFERENCES.style },
@@ -17864,11 +18644,51 @@ ${value}
     if (!TURN_OPTIONS_MODES.has(normalized)) fail4("preferences", ["扮演偏好 turnOptionsMode 须为 text 或 native"]);
     return normalized;
   }
+  function readStyleMode(value) {
+    if (typeof value !== "string") fail4("preferences", ["文风偏好 style.mode 须为 inherit、off 或 custom"]);
+    const normalized = value.trim().toLowerCase();
+    if (!STYLE_MODES.has(normalized)) fail4("preferences", ["文风偏好 style.mode 须为 inherit、off 或 custom"]);
+    return normalized;
+  }
+  function readTextNormsPref(value) {
+    if (typeof value !== "string") fail4("preferences", ["扮演偏好 textNorms 须为字符串"]);
+    const trimmed = value.trim();
+    if (!trimmed) return "inherit";
+    const lower = trimmed.toLowerCase();
+    if (lower === "inherit" || lower === "follow" || lower === "跟随作品默认") return "inherit";
+    if (lower === "off" || lower === "none" || lower === "关闭") return "off";
+    if (lower === "builtin" || lower === "内置默认") return "builtin";
+    try {
+      return validatePresetName(trimmed, { allowReserved: false, label: "文本规范预设名" });
+    } catch (error) {
+      fail4("preferences", error.errors ?? [error.message]);
+    }
+  }
+  function readNarratorPresetPref(value) {
+    const trimmed = readPrefString(value, "旁白角色 narratorPersona.preset");
+    if (!trimmed) return "";
+    try {
+      return validatePresetName(trimmed, { allowReserved: false, label: "旁白预设名" });
+    } catch (error) {
+      fail4("preferences", error.errors ?? [error.message]);
+    }
+  }
+  function indentLines(text3, firstPrefix, restPrefix = firstPrefix) {
+    return String(text3 ?? "").split("\n").map((line) => line.trim()).filter(Boolean).map((line, index) => `${index === 0 ? firstPrefix : restPrefix}${line}`);
+  }
   function normalizePlayPreferences(raw = null) {
     if (raw === null || raw === void 0) return defaultPreferencesCopy();
     if (!isMap2(raw)) fail4("preferences", ["扮演偏好须为映射对象"]);
     for (const key of Object.keys(raw)) {
       if (!PREF_TOP_KEYS.has(key)) fail4("preferences", [`未知扮演偏好字段：${key}`]);
+    }
+    let textNorms = DEFAULT_PLAY_PREFERENCES.textNorms;
+    if (has(raw, "textNorms") && raw.textNorms !== void 0) {
+      textNorms = readTextNormsPref(raw.textNorms);
+    }
+    let textNormsCustom = DEFAULT_PLAY_PREFERENCES.textNormsCustom;
+    if (has(raw, "textNormsCustom") && raw.textNormsCustom !== void 0) {
+      textNormsCustom = readPrefString(raw.textNormsCustom, "扮演偏好 textNormsCustom");
     }
     let turnOptions = DEFAULT_PLAY_PREFERENCES.turnOptions;
     if (has(raw, "turnOptions") && raw.turnOptions !== void 0) {
@@ -17883,14 +18703,20 @@ ${value}
     if (has(raw, "style") && raw.style !== void 0) {
       if (typeof raw.style === "string") {
         style.custom = raw.style.trim();
+        style.mode = style.custom ? "custom" : "inherit";
       } else if (isMap2(raw.style)) {
         for (const key of Object.keys(raw.style)) {
           if (!STYLE_KEYS.includes(key)) fail4("preferences", [`未知文风偏好字段：style.${key}`]);
         }
-        for (const key of STYLE_KEYS) {
+        for (const key of STYLE_TEXT_KEYS) {
           if (has(raw.style, key) && raw.style[key] !== void 0) {
             style[key] = readPrefString(raw.style[key], `文风偏好 style.${key}`);
           }
+        }
+        if (has(raw.style, "mode") && raw.style.mode !== void 0) {
+          style.mode = readStyleMode(raw.style.mode);
+        } else {
+          style.mode = STYLE_TEXT_KEYS.some((key) => Boolean(style[key])) ? "custom" : "inherit";
         }
       } else {
         fail4("preferences", ["扮演偏好 style 须为对象或字符串"]);
@@ -17904,7 +18730,7 @@ ${value}
       }
       for (const key of NARRATOR_TEXT_KEYS) {
         if (has(raw.narratorPersona, key) && raw.narratorPersona[key] !== void 0) {
-          narratorPersona[key] = readPrefString(raw.narratorPersona[key], `旁白角色 narratorPersona.${key}`);
+          narratorPersona[key] = key === "preset" ? readNarratorPresetPref(raw.narratorPersona[key]) : readPrefString(raw.narratorPersona[key], `旁白角色 narratorPersona.${key}`);
         }
       }
       if (has(raw.narratorPersona, "enabled") && raw.narratorPersona.enabled !== void 0) {
@@ -17916,7 +18742,7 @@ ${value}
         narratorPersona.enabled = NARRATOR_TEXT_KEYS.some((key) => Boolean(narratorPersona[key]));
       }
     }
-    return { turnOptions, turnOptionsMode, style, narratorPersona };
+    return { textNorms, textNormsCustom, turnOptions, turnOptionsMode, style, narratorPersona };
   }
   function updatePlayPreferences(session, patch, { nowIso } = {}) {
     try {
@@ -17925,11 +18751,13 @@ ${value}
       for (const key of Object.keys(patch)) {
         if (!PREF_PATCH_KEYS.has(key)) fail4("preferences", [`未知扮演偏好更新字段：${key}`]);
       }
-      if (has(patch, "clearStyle") && patch.clearStyle !== void 0 && typeof patch.clearStyle !== "boolean") {
-        fail4("preferences", ["clearStyle 须为布尔值"]);
+      for (const flag of ["clearTextNorms", "clearStyle", "clearNarrator"]) {
+        if (has(patch, flag) && patch[flag] !== void 0 && typeof patch[flag] !== "boolean") {
+          fail4("preferences", [`${flag} 须为布尔值`]);
+        }
       }
-      if (has(patch, "clearNarrator") && patch.clearNarrator !== void 0 && typeof patch.clearNarrator !== "boolean") {
-        fail4("preferences", ["clearNarrator 须为布尔值"]);
+      if (patch.clearTextNorms === true && (has(patch, "textNorms") && patch.textNorms !== void 0 && patch.textNorms !== null || has(patch, "textNormsCustom") && patch.textNormsCustom !== void 0 && patch.textNormsCustom !== null)) {
+        fail4("preferences", ["clearTextNorms 不能与 textNorms 或 textNormsCustom 同时指定"]);
       }
       if (patch.clearStyle === true && has(patch, "style") && patch.style !== void 0 && patch.style !== null) {
         fail4("preferences", ["clearStyle 不能与 style 同时指定"]);
@@ -17938,6 +18766,19 @@ ${value}
         fail4("preferences", ["clearNarrator 不能与 narratorPersona 同时指定"]);
       }
       const base = normalizePlayPreferences(session.preferences);
+      let nextTextNorms = base.textNorms;
+      let nextTextNormsCustom = base.textNormsCustom;
+      if (patch.clearTextNorms === true) {
+        nextTextNorms = DEFAULT_PLAY_PREFERENCES.textNorms;
+        nextTextNormsCustom = DEFAULT_PLAY_PREFERENCES.textNormsCustom;
+      } else {
+        if (has(patch, "textNorms") && patch.textNorms !== void 0) {
+          nextTextNorms = patch.textNorms === null ? DEFAULT_PLAY_PREFERENCES.textNorms : readTextNormsPref(patch.textNorms);
+        }
+        if (has(patch, "textNormsCustom") && patch.textNormsCustom !== void 0) {
+          nextTextNormsCustom = patch.textNormsCustom === null ? DEFAULT_PLAY_PREFERENCES.textNormsCustom : readPrefString(patch.textNormsCustom, "扮演偏好 textNormsCustom");
+        }
+      }
       let nextTurnOptions = base.turnOptions;
       if (has(patch, "turnOptions") && patch.turnOptions !== void 0) {
         if (typeof patch.turnOptions !== "boolean") fail4("preferences", ["扮演偏好 turnOptions 须为布尔值"]);
@@ -17953,14 +18794,22 @@ ${value}
       } else if (has(patch, "style") && patch.style !== void 0) {
         if (typeof patch.style === "string") {
           nextStyle.custom = patch.style.trim();
+          if (nextStyle.custom) nextStyle.mode = "custom";
         } else if (isMap2(patch.style)) {
           for (const key of Object.keys(patch.style)) {
             if (!STYLE_KEYS.includes(key)) fail4("preferences", [`未知文风偏好字段：style.${key}`]);
           }
-          for (const key of STYLE_KEYS) {
+          let hasNonEmptyText = false;
+          for (const key of STYLE_TEXT_KEYS) {
             if (has(patch.style, key) && patch.style[key] !== void 0) {
               nextStyle[key] = readPrefString(patch.style[key], `文风偏好 style.${key}`);
+              if (nextStyle[key]) hasNonEmptyText = true;
             }
+          }
+          if (has(patch.style, "mode") && patch.style.mode !== void 0) {
+            nextStyle.mode = readStyleMode(patch.style.mode);
+          } else if (hasNonEmptyText) {
+            nextStyle.mode = "custom";
           }
         } else {
           fail4("preferences", ["扮演偏好 style 须为对象、字符串或 null"]);
@@ -17977,7 +18826,7 @@ ${value}
         let hasNonEmptyText = false;
         for (const key of NARRATOR_TEXT_KEYS) {
           if (has(patch.narratorPersona, key) && patch.narratorPersona[key] !== void 0) {
-            nextNarrator[key] = readPrefString(patch.narratorPersona[key], `旁白角色 narratorPersona.${key}`);
+            nextNarrator[key] = key === "preset" ? readNarratorPresetPref(patch.narratorPersona[key]) : readPrefString(patch.narratorPersona[key], `旁白角色 narratorPersona.${key}`);
             if (nextNarrator[key]) hasNonEmptyText = true;
           }
         }
@@ -17991,6 +18840,8 @@ ${value}
         }
       }
       const nextPrefs = normalizePlayPreferences({
+        textNorms: nextTextNorms,
+        textNormsCustom: nextTextNormsCustom,
         turnOptions: nextTurnOptions,
         turnOptionsMode: nextTurnOptionsMode,
         style: nextStyle,
@@ -18005,27 +18856,59 @@ ${value}
       return fromError("preferences", error);
     }
   }
-  function formatPlayPreferencesBlock(preferences = null) {
+  function formatPlayPreferencesBlock(preferences = null, { normsPool = null, normsFiles = null } = {}) {
     const prefs = normalizePlayPreferences(preferences);
-    const styleParts = [
-      prefs.style.preset ? `预设：${prefs.style.preset}` : "",
-      prefs.style.custom ? `要求：${prefs.style.custom}` : "",
-      prefs.style.pov ? `人称：${prefs.style.pov}` : "",
-      prefs.style.length ? `篇幅：${prefs.style.length}` : ""
-    ].filter(Boolean);
-    const styleLine = styleParts.length ? `- 文风与节奏：${styleParts.join("；")}。正文在句式节奏、对话占比与描写重心上贴合上述风格。` : "- 文风与节奏：沿用本卡既有文风与自然节奏。";
+    const pool = normsPool ?? (normsFiles ? scanNormsPool(normsFiles) : null);
+    const resolved = resolvePlayNorms(prefs, pool);
+    let textNormsLines;
+    if (resolved.textNorms.enabled) {
+      const label = resolved.textNorms.preset?.name ?? (resolved.textNorms.active !== "关闭" ? resolved.textNorms.active : "自定义要求");
+      const originNote = resolved.textNorms.origin === "project" ? "，跟随作品默认" : "";
+      textNormsLines = [
+        `- 文本规范：已启用（${label}${originNote}）。`,
+        ...indentLines(resolved.textNorms.content, "  ")
+      ];
+    } else if (resolved.textNorms.missing) {
+      textNormsLines = [`- 文本规范：未找到预设「${resolved.textNorms.active}」（暂按关闭处理）。`];
+    } else {
+      textNormsLines = ["- 文本规范：已关闭。"];
+    }
+    let styleLines;
+    if (resolved.style.mode === "off") {
+      styleLines = ["- 文风与节奏：已关闭预设文风（沿用本卡自然节奏）。"];
+    } else if (resolved.style.enabled || resolved.style.missing) {
+      const styleParts = [
+        resolved.style.preset ? `预设：${resolved.style.preset}` : "",
+        resolved.style.custom ? `要求：${resolved.style.custom}` : "",
+        resolved.style.pov ? `人称：${resolved.style.pov}` : "",
+        resolved.style.length ? `篇幅：${resolved.style.length}` : ""
+      ].filter(Boolean);
+      const originNote = resolved.style.origin === "project" ? "（跟随作品默认）" : "";
+      styleLines = [
+        styleParts.length ? `- 文风与节奏：${styleParts.join("；")}${originNote}。正文在句式节奏、对话占比与描写重心上贴合上述风格。` : "- 文风与节奏：沿用本卡既有文风与自然节奏。"
+      ];
+      if (resolved.style.missing) {
+        styleLines.push(`  - 提示：未找到文风预设「${resolved.style.preset}」，暂跳过预设正文。`);
+      } else if (resolved.style.content) {
+        styleLines.push(...indentLines(resolved.style.content, "  - 文风指引：", "    "));
+      }
+    } else {
+      styleLines = ["- 文风与节奏：沿用本卡既有文风与自然节奏。"];
+    }
     const optionsLine = !prefs.turnOptions ? "- 结尾行动选项：已关闭（输出纯净正文后直接结束本轮，正文、NPC 与旁白均不以提问或列选项代偿）。" : prefs.turnOptionsMode === "native" ? "- 结尾行动选项：已开启（宿主原生提问控件：纯净正文发完后调用宿主原生提问交互控件给出 2–4 个行动参考，无原生控件时降级为场外文字编号，正文保持纯净、NPC 不充当选项菜单，选项绝不写入正文与存档）。" : "- 结尾行动选项：已开启（文字形式：纯净正文发完后在场外分隔线后附 2–4 条编号行动参考并立刻结束本轮，正文保持纯净、NPC 不充当选项菜单，选项绝不写入正文与存档）。";
     let narratorLines;
-    if (prefs.narratorPersona.enabled) {
+    if (resolved.narratorPersona.enabled) {
       const personaParts = [
-        prefs.narratorPersona.name ? `称呼：${prefs.narratorPersona.name}` : "",
-        prefs.narratorPersona.role ? `身份：${prefs.narratorPersona.role}` : "",
-        prefs.narratorPersona.traits ? `性格立场：${prefs.narratorPersona.traits}` : "",
-        prefs.narratorPersona.voice ? `口吻：${prefs.narratorPersona.voice}` : ""
+        resolved.narratorPersona.name ? `称呼：${resolved.narratorPersona.name}` : "",
+        resolved.narratorPersona.role ? `身份：${resolved.narratorPersona.role}` : "",
+        resolved.narratorPersona.traits ? `性格立场：${resolved.narratorPersona.traits}` : "",
+        resolved.narratorPersona.voice ? `口吻：${resolved.narratorPersona.voice}` : ""
       ].filter(Boolean);
       const personaDesc = personaParts.length ? personaParts.join("；") : "已启用自定义旁白人设";
       narratorLines = [
         `- 旁白角色：已启用（${personaDesc}）。`,
+        ...resolved.narratorPersona.missing ? [`  - 提示：未找到旁白预设「${resolved.narratorPersona.preset}」，暂按已填字段生效。`] : [],
+        ...resolved.narratorPersona.body ? indentLines(resolved.narratorPersona.body, "  - 旁白说明：", "    ") : [],
         "  - 超验讲述：旁白角色为超验讲述者，可用该人设口吻讲述场景、交代必知背景、适度点评，并在玩家主动搭话时作元叙事回应。",
         "  - 物理隔离：世界内人物无法感知旁白角色，旁白角色不干预世界物理事实。",
         "  - 严守边界：依然严守防剧透（不泄未揭示伏笔、候选事件或人物未公开的私心）与玩家主权。",
@@ -18043,14 +18926,20 @@ ${value}
       "- 镜头切口收束：每轮正文自然停在正在发生的现场动作、环境声响、人物神态停顿或刚落地的局面张力上。正文末尾含所有 NPC 对白与旁白，不以「你接下来打算怎么办」「选 A 还是选 B」「想先做哪件」式提问收尾，也不以「众人静静等着你的决定、下一步动作或发落」式集体定格收尾。",
       "",
       "### 当前偏好状态",
-      styleLine,
+      ...textNormsLines,
+      ...styleLines,
       optionsLine,
       ...narratorLines
     ].join("\n");
   }
-  function formatNarratorIsolationBlock(narratorPersona) {
-    const label = narratorPersona.name || "未命名旁白角色";
-    const roleNote = narratorPersona.role ? `（身份：${narratorPersona.role}）` : "";
+  function formatNarratorIsolationBlock(narratorPersona, { normsPool = null, normsFiles = null } = {}) {
+    let effective = isMap2(narratorPersona) ? narratorPersona : {};
+    if (effective.preset) {
+      const pool = normsPool ?? (normsFiles ? scanNormsPool(normsFiles) : null);
+      effective = resolvePlayNorms({ narratorPersona: { enabled: true, ...effective } }, pool).narratorPersona;
+    }
+    const label = effective.name || "未命名旁白角色";
+    const roleNote = effective.role ? `（身份：${effective.role}）` : "";
     return [
       "## 旁白角色隔离",
       `本局启用了超验/场外旁白角色：${label}${roleNote}。`,
@@ -19687,15 +20576,16 @@ ${hint}` : ""}`;
       return fromError("worldbook", error);
     }
   }
-  async function buildPlayContext({ files, state, session = null, recentMessages = [], input = "", templates, settings, bookkeeping = true, preferences }) {
+  async function buildPlayContext({ files, state, session = null, recentMessages = [], input = "", templates, settings, bookkeeping = true, preferences, normsPool, normsFiles }) {
     ensureClone();
-    const { catalog, decl, mount } = await compilePlayFiles(normalizeFiles(files));
+    const split = extractNormsFiles(files);
+    const { catalog, decl, mount } = await compilePlayFiles(normalizeFiles(split.restFiles));
     const protocol = createProtocol({ catalog, decl });
     const mergedTemplates = { ...DEFAULT_PLAY_TEMPLATES, ...templates };
     const roleplayBase = String(mergedTemplates.扮演准则 ?? "").replace(/[\r\n]+$/u, "");
     mergedTemplates.扮演准则 = `${roleplayBase}
 
-${formatPlayPreferencesBlock(preferences)}`;
+${formatPlayPreferencesBlock(preferences, { normsPool, normsFiles: normsFiles ?? split.normsFiles })}`;
     if (bookkeeping) {
       mergedTemplates.变量更新规则 = [
         "# 本局",
@@ -19737,10 +20627,11 @@ ${formatPlayPreferencesBlock(preferences)}`;
     }
     return { rendered: renderContext(context), audit, context };
   }
-  async function buildPlayBookkeeperPrompt({ files, state, input = "", narration, hint = "", living = false, preferences }) {
+  async function buildPlayBookkeeperPrompt({ files, state, input = "", narration, hint = "", living = false, preferences, normsPool, normsFiles }) {
     ensureClone();
     const prefs = normalizePlayPreferences(preferences);
-    const runtime = await compilePlayFiles(normalizeFiles(files));
+    const split = extractNormsFiles(files);
+    const runtime = await compilePlayFiles(normalizeFiles(split.restFiles));
     const { catalog, decl } = runtime;
     const { bookkeeper } = keeperFor(runtime);
     const request = bookkeeper.request(state, { input: extractUserText(input), narration: extractStoryText(narration, { fallbackToBase: false }), hint });
@@ -19793,7 +20684,7 @@ ${buildLivingExtensionRules(decl)}`;
     if (prefs.narratorPersona.enabled) {
       system += `
 
-${formatNarratorIsolationBlock(prefs.narratorPersona)}`;
+${formatNarratorIsolationBlock(prefs.narratorPersona, { normsPool, normsFiles: normsFiles ?? split.normsFiles })}`;
     }
     system += `
 
@@ -20557,7 +21448,7 @@ ${bodyOut}`;
     for (const [rawKey, content] of Object.entries(filesInput)) {
       if (typeof content !== "string") continue;
       const clean2 = String(rawKey).replace(/\\/gu, "/").replace(/^\.\//u, "").replace(/^\/+/u, "");
-      if (clean2 === "小说" || clean2.startsWith("小说/") || clean2.startsWith("作者资料/")) continue;
+      if (clean2 === "小说" || clean2.startsWith("小说/") || clean2.startsWith("作者资料/") || clean2 === "规范" || clean2.startsWith("规范/")) continue;
       filtered[clean2] = content;
     }
     return normalizeFiles(filtered);
@@ -20919,6 +21810,13 @@ ${bodyOut}`;
   async function buildNovelContext(worldFiles, novelTree, chapterPath, options = {}) {
     const chapter = findNovelChapter(novelTree, chapterPath);
     if (!chapter) throw new Error(`找不到指定章节：${normalizeNovelPath(chapterPath) || String(chapterPath)}`);
+    const { normsFiles } = extractNormsFiles(worldFiles);
+    const normsPool = options.normsPool ?? scanNormsPool(options.normsFiles ?? normsFiles);
+    const norms = resolveNovelNorms(novelTree, chapter.branchId, normsPool, {
+      textNorms: options.textNorms,
+      stylePreset: options.stylePreset,
+      writingStyle: options.writingStyle
+    });
     const compiled = await compileNovelWorldbook(worldFiles);
     const anchor = extractChapterAnchor(novelTree, chapter, options);
     const snap = resolveChapterSnapshot(compiled, anchor);
@@ -21033,7 +21931,18 @@ ${bodyOut}`;
     if (whatIfDiff && (whatIfDiff.notOccurred.length > 0 || whatIfDiff.branchDifferences.length > 0)) {
       systemLines.push(`- 平行分支推演差异：未发生 ${whatIfDiff.notOccurred.join("、") || "无"}；分支改写 ${whatIfDiff.branchDifferences.map((d) => `${d.事件ID}(${d.if分支})`).join("、") || "无"}`);
     }
+    if (norms.style.enabled) {
+      systemLines.push(`- 推荐文风预设：${norms.style.active}`);
+      if (norms.style.content) {
+        for (const line of norms.style.content.split("\n").map((s) => s.trim()).filter(Boolean)) {
+          systemLines.push(`  - ${line}`);
+        }
+      }
+    }
     if (writingStyle) systemLines.push(`- 推荐文风：${writingStyle}`);
+    if (norms.textNorms.enabled) {
+      systemLines.push("", "【文本规范】", norms.textNorms.content);
+    }
     systemLines.push("", "【已发生历史事件（锚点之前）】");
     if (visibleOccurredEvents.length > 0) {
       for (const ev of visibleOccurredEvents.slice(-12)) {
@@ -21101,6 +22010,7 @@ ${chapterTail}`);
       excludedBranchEventCount: excludedBranchEvents.length,
       excludedBranchEventIds: excludedBranchEvents.map((item) => item.event.id),
       warnings,
+      norms,
       visibleFacts: {
         worldline: resolvedWorldline ?? "",
         currentTime: resolvedTime,

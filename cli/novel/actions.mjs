@@ -17,6 +17,7 @@ import {
   lstatOrNull,
   nextNumberedPrefix,
   normalizeChapterArg,
+  readNormsFiles,
   readWorldbookFiles,
   resolveSafeSubpath,
   sanitizeFileSegment,
@@ -253,7 +254,8 @@ export async function runContextAction({projectDir, chapterPath, flags, stdout, 
   const relChapter = normalizeChapterArg(chapterPath);
   const {tree} = await loadNovelTree(fs, path, projectDir);
   const {files: worldFiles} = await readWorldbookFiles(fs, path, projectDir);
-  const result = await buildNovelContext(worldFiles, tree, relChapter);
+  const norms = await readNormsFiles(fs, path, projectDir);
+  const result = await buildNovelContext(worldFiles, tree, relChapter, {normsFiles: norms.files});
   if (flags.json) {
     stdout.write(json(result));
   } else {

@@ -66,6 +66,33 @@ export function createStorage(fs, path) {
     if (await stat(path.join(source, '地图'))) await fs.cp(path.join(source, '地图'), path.join(destination, '地图'),
       {recursive: true, verbatimSymlinks: true});
   }
+  async function listNormsFiles(dir, prefix) {
+    const files = [];
+    for (const item of await fs.readdir(dir, {withFileTypes: true})) {
+      if (item.name.startsWith('.')) continue;
+      const target = path.join(dir, item.name), key = `${prefix}/${item.name}`;
+      const info = await stat(target);
+      if (info.isSymbolicLink()) throw new Error(`规范目录不跟随符号链接：${key}`);
+      if (info.isDirectory()) files.push(...await listNormsFiles(target, key));
+      else if (info.isFile()) files.push([key, await fs.readFile(target, 'utf8')]);
+    }
+    return files;
+  }
+  async function readNormsFiles(project) {
+    const normsDir = path.join(project, '规范');
+    const info = await stat(normsDir);
+    if (!info) return {};
+    if (!info.isDirectory() || info.isSymbolicLink()) throw new Error('规范目录须为普通目录');
+    return Object.fromEntries(await listNormsFiles(normsDir, '规范'));
+  }
+  async function copyNorms(source, destination) {
+    const normsDir = path.join(source, '规范');
+    const info = await stat(normsDir);
+    if (!info) return;
+    if (!info.isDirectory() || info.isSymbolicLink()) throw new Error('规范目录须为普通目录');
+    await listNormsFiles(normsDir, '规范');
+    await fs.cp(normsDir, path.join(destination, '规范'), {recursive: true, verbatimSymlinks: true});
+  }
   async function ensureWorldbookRoots(root) {
     for (const dir of FIXED_ROOTS) await fs.mkdir(path.join(root, '世界书', dir), {recursive: true});
   }
@@ -80,6 +107,7 @@ export function createStorage(fs, path) {
     }
     await copyThemes(project, destination);
     await copyMaps(project, destination);
+    await copyNorms(project, destination);
   }
   async function writeProject(root, files) {
     for (const [file, text] of Object.entries(files)) await write(root, file, text);
@@ -144,7 +172,7 @@ export function createStorage(fs, path) {
     for (const [file, text] of Object.entries(written)) await write(root, file, text);
     for (const file of deleted) await prune(root, file);
   }
-  return {stat, write, writeAtomic, readProject, writeProject, copyProject, copyThemes, copyMaps, ensureWorldbookRoots, lock, stageDirectory, applyFiles};
+  return {stat, write, writeAtomic, readProject, writeProject, copyProject, copyThemes, copyMaps, readNormsFiles, copyNorms, ensureWorldbookRoots, lock, stageDirectory, applyFiles};
 }
 
 export function summarizePending(pending, currentFloor) {

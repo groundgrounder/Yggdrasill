@@ -11,6 +11,7 @@ import {
   runSyncPromptAction,
 } from './novel/actions.mjs';
 import {runNovelAdaptAction, runNovelPlayAction} from './novel/bridge.mjs';
+import {runNovelConfigAction} from './novel/config.mjs';
 import {runExportAction} from './novel/epub.mjs';
 import {json, lstatOrNull} from './novel/fs.mjs';
 
@@ -97,6 +98,13 @@ const ACTIONS = {
     maxPos: 1,
     usage: '[项目目录] --format <md|txt|epub> --out <输出文件> [--scope <main|all|branch:<ID>|chapter:<路径>>] [--json]',
   },
+  config: {
+    values: ['branch', 'text-norms', 'style-preset', 'style'],
+    flags: ['clear-style', 'json'],
+    minPos: 0,
+    maxPos: 1,
+    usage: '[项目目录] [--branch <支线ID>] [--text-norms <跟随作品默认|关闭|内置默认|预设名>] [--style-preset <跟随作品默认|不限定|预设名>] [--style <补充说明>] [--clear-style] [--json]',
+  },
 };
 
 const actionUsage = (name, def) => `ygg novel ${name} ${def.usage}`;
@@ -146,7 +154,7 @@ function parseArgs(action, args) {
 }
 
 async function resolveProjectAndTarget(action, positionals, {cwd, fs, path}) {
-  if (['init', 'list', 'new', 'adapt', 'export'].includes(action)) {
+  if (['init', 'list', 'new', 'adapt', 'export', 'config'].includes(action)) {
     return {projectDir: positionals[0] ? path.resolve(cwd, positionals[0]) : cwd, target: null};
   }
   if (['branch', 'context', 'sync-prompt', 'sync-apply', 'play'].includes(action)) {
@@ -216,6 +224,7 @@ export async function runNovel(args, {
       case 'play': return await runNovelPlayAction(ctx);
       case 'adapt': return await runNovelAdaptAction(ctx);
       case 'export': return await runExportAction(ctx);
+      case 'config': return await runNovelConfigAction(ctx);
       default: return 1;
     }
   } catch (err) {

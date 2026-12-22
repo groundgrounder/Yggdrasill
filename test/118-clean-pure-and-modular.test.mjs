@@ -91,6 +91,7 @@ test('纯 JS 内核静态扫描、零 alias 打包与完整 core/pure.mjs 内存
     'core/novel-sync.mjs',
     'core/novel-export.mjs',
     'core/novel.mjs',
+    'core/norms.mjs',
     'core/pure.mjs',
   ];
   for (const rel of pureFiles) {

@@ -440,7 +440,11 @@ test('CLI 帮助、存档目录优先级、提示导出与无剧透上下文', a
     const result = await run(cwd, ['play', action, '-h']);
     assert.equal(result.code, 0, action);
     assert.ok(result.stdout.includes(`ygg play ${action}`));
-    if (action === 'config') assert.ok(result.stdout.includes('--options-mode text|native'));
+    if (action === 'config') {
+      assert.ok(result.stdout.includes('--options-mode text|native'));
+      assert.ok(result.stdout.includes('--text-norms'));
+      assert.ok(result.stdout.includes('--living on|off'));
+    }
   }
   await fs.writeFile(path.join(cwd, 'spec.json'), JSON.stringify(opening));
   const env = {YGG_PLAY_SAVES_DIR: 'from-env'};
@@ -1486,10 +1490,12 @@ test('游玩偏好纯函数：normalizePlayPreferences、updatePlayPreferences �
   const defNull = play.normalizePlayPreferences(null);
   const defUndef = play.normalizePlayPreferences(undefined);
   assert.deepEqual(defNull, {
+    textNorms: 'inherit',
+    textNormsCustom: '',
     turnOptions: true,
     turnOptionsMode: 'text',
-    style: {preset: '', custom: '', pov: '', length: ''},
-    narratorPersona: {enabled: false, name: '', role: '', traits: '', voice: ''},
+    style: {mode: 'inherit', preset: '', custom: '', pov: '', length: ''},
+    narratorPersona: {enabled: false, preset: '', name: '', role: '', traits: '', voice: ''},
   });
   assert.deepEqual(defUndef, defNull);
   defNull.style.preset = '改动副本';
@@ -1511,8 +1517,8 @@ test('游玩偏好纯函数：normalizePlayPreferences、updatePlayPreferences �
   });
   assert.equal(shorthand.turnOptions, false);
   assert.equal(shorthand.turnOptionsMode, 'native');
-  assert.deepEqual(shorthand.style, {preset: '', custom: '冷峻简练', pov: '', length: ''});
-  assert.deepEqual(shorthand.narratorPersona, {enabled: true, name: '阿鸦', role: '', traits: '', voice: '淡漠'});
+  assert.deepEqual(shorthand.style, {mode: 'custom', preset: '', custom: '冷峻简练', pov: '', length: ''});
+  assert.deepEqual(shorthand.narratorPersona, {enabled: true, preset: '', name: '阿鸦', role: '', traits: '', voice: '淡漠'});
 
   const explicitOff = play.normalizePlayPreferences({
     narratorPersona: {enabled: false, name: '阿鸦', role: '守夜鸦'},
@@ -1558,8 +1564,8 @@ test('游玩偏好纯函数：normalizePlayPreferences、updatePlayPreferences �
   }, {nowIso: iso}));
   assert.equal(step1.preferences.turnOptions, false);
   assert.equal(step1.preferences.turnOptionsMode, 'text');
-  assert.deepEqual(step1.preferences.style, {preset: '古风古典', custom: '', pov: '第三人称', length: ''});
-  assert.deepEqual(step1.preferences.narratorPersona, {enabled: true, name: '阿鸦', role: '屋檐听书人', traits: '', voice: ''});
+  assert.deepEqual(step1.preferences.style, {mode: 'custom', preset: '古风古典', custom: '', pov: '第三人称', length: ''});
+  assert.deepEqual(step1.preferences.narratorPersona, {enabled: true, preset: '', name: '阿鸦', role: '屋檐听书人', traits: '', voice: ''});
 
   // 局部仅更新 turnOptionsMode，不强制改动 turnOptions / style / narratorPersona
   const modeOnly = success(play.updatePlayPreferences(step1.session, {turnOptionsMode: 'NATIVE'}, {nowIso: iso}));
@@ -1573,8 +1579,8 @@ test('游玩偏好纯函数：normalizePlayPreferences、updatePlayPreferences �
     style: {length: '精炼约 600 字'},
     narratorPersona: {enabled: false},
   }, {nowIso: iso}));
-  assert.deepEqual(step2.preferences.style, {preset: '古风古典', custom: '', pov: '第三人称', length: '精炼约 600 字'});
-  assert.deepEqual(step2.preferences.narratorPersona, {enabled: false, name: '阿鸦', role: '屋檐听书人', traits: '', voice: ''});
+  assert.deepEqual(step2.preferences.style, {mode: 'custom', preset: '古风古典', custom: '', pov: '第三人称', length: '精炼约 600 字'});
+  assert.deepEqual(step2.preferences.narratorPersona, {enabled: false, preset: '', name: '阿鸦', role: '屋檐听书人', traits: '', voice: ''});
 
   // null 与 clearStyle / clearNarrator 分别重置对应块
   const clearedNull = success(play.updatePlayPreferences(step2.session, {style: null, narratorPersona: null}, {nowIso: iso}));
@@ -1665,7 +1671,7 @@ test('sandbox-init / card-init 偏好优先级、零污染世界书、ygg play c
   const initOverridden = await command(cwd, 'sandbox-init', 'pref-over', '--spec', 'spec-prefs.json', '--prefs', prefsOverrideFile);
   assert.equal(initOverridden.preferences.turnOptions, true);
   assert.equal(initOverridden.preferences.turnOptionsMode, 'text');
-  assert.deepEqual(initOverridden.preferences.style, {preset: '古风古典', custom: '', pov: '第三人称', length: '约 800 字'});
+  assert.deepEqual(initOverridden.preferences.style, {mode: 'custom', preset: '古风古典', custom: '', pov: '第三人称', length: '约 800 字'});
   assert.equal(initOverridden.preferences.narratorPersona.name, '旧书吏');
 
   // 确认 世界书/ 中无任何偏好文件或内容污染
@@ -1734,9 +1740,9 @@ test('sandbox-init / card-init 偏好优先级、零污染世界书、ygg play c
   assert.equal(upd1.updated, true);
   assert.equal(upd1.preferences.turnOptions, true);
   assert.equal(upd1.preferences.turnOptionsMode, 'text');
-  assert.deepEqual(upd1.preferences.style, {preset: '冷峻简练', custom: '对话紧凑少铺垫', pov: '第一人称', length: '约 1000 字'});
+  assert.deepEqual(upd1.preferences.style, {mode: 'custom', preset: '冷峻简练', custom: '对话紧凑少铺垫', pov: '第一人称', length: '约 1000 字'});
   assert.deepEqual(upd1.preferences.narratorPersona, {
-    enabled: true, name: '阿鸦', role: '港口渡鸦', traits: '毒舌但守规矩', voice: '干脆利落',
+    enabled: true, preset: '', name: '阿鸦', role: '港口渡鸦', traits: '毒舌但守规矩', voice: '干脆利落',
   });
 
   // 单独切换 --options-mode 不影响其余偏好字段

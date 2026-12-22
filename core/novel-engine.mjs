@@ -11,12 +11,8 @@ import {createRouter, renderContext, route} from './router.mjs';
 import {readSettings} from './settings.mjs';
 import {codepointCompare, has, isMap, isText, list} from './utils.mjs';
 import {whatIf} from './what-if.mjs';
-import {
-  findNovelChapter,
-  normalizeNovelPath,
-  normalizeStringList,
-  stripAuthorComments,
-} from './novel-format.mjs';
+import {extractNormsFiles, resolveNovelNorms, scanNormsPool} from './norms.mjs';
+import {findNovelChapter, normalizeNovelPath, normalizeStringList, stripAuthorComments} from './novel-format.mjs';
 
 const PRIVATE_PROFILE_KEY_PATTERN = /(秘密|隐藏|隐秘|内心|底牌|弱点|阴谋|暗中|真实身份|深层动机|表现禁区|内外差|心理|私密)/u;
 const NON_POV_VISIBLE_IMPRESSION_KEYS = new Set(['核心身份', '外貌特征', '气质印象', '言谈风格', '表达规律']);
@@ -43,7 +39,7 @@ export function stripNovelFromWorldFiles(filesInput) {
   for (const [rawKey, content] of Object.entries(filesInput)) {
     if (typeof content !== 'string') continue;
     const clean = String(rawKey).replace(/\\/gu, '/').replace(/^\.\//u, '').replace(/^\/+/u, '');
-    if (clean === '小说' || clean.startsWith('小说/') || clean.startsWith('作者资料/')) continue;
+    if (clean === '小说' || clean.startsWith('小说/') || clean.startsWith('作者资料/') || clean === '规范' || clean.startsWith('规范/')) continue;
     filtered[clean] = content;
   }
   return normalizeFiles(filtered);
@@ -441,6 +437,13 @@ function summarizeProfileForNovel(group, state, readView, decl, {isPov = false} 
 export async function buildNovelContext(worldFiles, novelTree, chapterPath, options = {}) {
   const chapter = findNovelChapter(novelTree, chapterPath);
   if (!chapter) throw new Error(`找不到指定章节：${normalizeNovelPath(chapterPath) || String(chapterPath)}`);
+  const {normsFiles} = extractNormsFiles(worldFiles);
+  const normsPool = options.normsPool ?? scanNormsPool(options.normsFiles ?? normsFiles);
+  const norms = resolveNovelNorms(novelTree, chapter.branchId, normsPool, {
+    textNorms: options.textNorms,
+    stylePreset: options.stylePreset,
+    writingStyle: options.writingStyle,
+  });
   const compiled = await compileNovelWorldbook(worldFiles);
   const anchor = extractChapterAnchor(novelTree, chapter, options);
   const snap = resolveChapterSnapshot(compiled, anchor);
@@ -569,7 +572,18 @@ export async function buildNovelContext(worldFiles, novelTree, chapterPath, opti
   if (whatIfDiff && (whatIfDiff.notOccurred.length > 0 || whatIfDiff.branchDifferences.length > 0)) {
     systemLines.push(`- 平行分支推演差异：未发生 ${whatIfDiff.notOccurred.join('、') || '无'}；分支改写 ${whatIfDiff.branchDifferences.map(d => `${d.事件ID}(${d.if分支})`).join('、') || '无'}`);
   }
+  if (norms.style.enabled) {
+    systemLines.push(`- 推荐文风预设：${norms.style.active}`);
+    if (norms.style.content) {
+      for (const line of norms.style.content.split('\n').map(s => s.trim()).filter(Boolean)) {
+        systemLines.push(`  - ${line}`);
+      }
+    }
+  }
   if (writingStyle) systemLines.push(`- 推荐文风：${writingStyle}`);
+  if (norms.textNorms.enabled) {
+    systemLines.push('', '【文本规范】', norms.textNorms.content);
+  }
 
   systemLines.push('', '【已发生历史事件（锚点之前）】');
   if (visibleOccurredEvents.length > 0) {
@@ -638,6 +652,7 @@ export async function buildNovelContext(worldFiles, novelTree, chapterPath, opti
     excludedBranchEventCount: excludedBranchEvents.length,
     excludedBranchEventIds: excludedBranchEvents.map(item => item.event.id),
     warnings,
+    norms,
     visibleFacts: {
       worldline: resolvedWorldline ?? '',
       currentTime: resolvedTime,

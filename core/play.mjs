@@ -8,6 +8,7 @@ export {
   normalizePlayPreferences,
   updatePlayPreferences,
   formatPlayPreferencesBlock,
+  formatNarratorIsolationBlock,
 } from './play/preferences.mjs';
 
 export {

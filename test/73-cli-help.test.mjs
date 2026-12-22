@@ -49,7 +49,7 @@ test('CLI-帮助与版本-1：顶层 --help/-h 与 --version/-v 输出到 stdout
   assert.equal(realVer.stdout.trim(), `yggdrasill ${pkg.version}`);
 });
 
-test('CLI-帮助与版本-2：全部 15 个子命令 --help/-h 返回退出码 0 且不读写世界书', async () => {
+test('CLI-帮助与版本-2：全部 16 个子命令 --help/-h 返回退出码 0 且不读写世界书', async () => {
   const subcommands = [
     ['check', /用法：ygg check/u],
     ['format', /用法：ygg format/u],
@@ -66,6 +66,7 @@ test('CLI-帮助与版本-2：全部 15 个子命令 --help/-h 返回退出码 0
     ['play', /用法：\s*ygg play/u],
     ['map', /用法：ygg map/u],
     ['novel', /用法：\s*ygg novel/u],
+    ['norms', /用法：\s*ygg norms/u],
   ];
   const forbiddenFs = new Proxy({}, {
     get(_target, prop) {

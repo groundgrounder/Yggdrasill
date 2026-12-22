@@ -9,11 +9,14 @@ import {
   json as playJson,
   jsonLines,
 } from '../play/storage.mjs';
+import {scanNovelTree} from '../../core/novel.mjs';
 import {
   json,
   loadNovelTree,
   lstatOrNull,
   normalizeChapterArg,
+  readNormsFiles,
+  readNovelFiles,
   readWorldbookFiles,
   resolveSafeSubpath,
   writeTextFile,
@@ -186,10 +189,19 @@ export async function runNovelAdaptAction({projectDir, flags, cwd, env, stdout, 
   const fromFloor = parseOptionalInt(flags.from, 'from');
   const toFloor = parseOptionalInt(flags.to, 'to');
 
+  const norms = await readNormsFiles(fs, path, projectDir);
+  const novelLoaded = await readNovelFiles(fs, path, projectDir);
+  const novelTree = novelLoaded.exists ? scanNovelTree(novelLoaded.files) : null;
+  const draftOptions = {saveId, fromFloor, toFloor};
+  if (norms.exists || novelTree?.book?.文本规范 || novelTree?.book?.文风预设) {
+    draftOptions.normsFiles = norms.files;
+    if (novelTree) draftOptions.novelTree = novelTree;
+  }
+
   const draft = buildPlayToNovelDraft(
     {saveId, session, state, floors},
     chatEntries,
-    {saveId, fromFloor, toFloor},
+    draftOptions,
   );
 
   let writtenChapterPath = null;

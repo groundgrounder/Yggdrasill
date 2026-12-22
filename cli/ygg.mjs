@@ -16,9 +16,10 @@ import {runPack} from './pack.mjs';
 import {runUnpack} from './unpack.mjs';
 import {runPlay} from './play.mjs';
 import {runNovel} from './novel.mjs';
+import {runNorms} from './norms.mjs';
 
 const SUBCOMMANDS = {map: runMap, pack: runPack, unpack: runUnpack, if: runIf, trace: runTrace, preview: runPreview, context: runContext,
-  tree: runTree, status: runStatus, init: runInit, format: runFormat, migrate: runMigrate, play: runPlay, novel: runNovel};
+  tree: runTree, status: runStatus, init: runInit, format: runFormat, migrate: runMigrate, play: runPlay, novel: runNovel, norms: runNorms};
 
 export async function runCli(args, {cwd = process.cwd(), stdout = process.stdout, stderr = process.stderr, fs, path: injectedPath} = {}) {
   if (args.length === 1 && (args[0] === '--help' || args[0] === '-h')) {
