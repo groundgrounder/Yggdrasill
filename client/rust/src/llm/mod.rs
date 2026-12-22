@@ -385,12 +385,19 @@ pub fn build_request_body(req: &LlmStreamRequest) -> Result<Value, String> {
     Ok(body)
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 struct SseParser {
     utf8_pending: Vec<u8>,
     buffer: String,
     event_type: Option<String>,
     data_lines: Vec<String>,
+    max_buffer_bytes: usize,
+}
+
+impl Default for SseParser {
+    fn default() -> Self {
+        Self::with_buffer_limit(MAX_SSE_BUFFER_BYTES)
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -400,6 +407,29 @@ struct ParsedSseFrame {
 }
 
 impl SseParser {
+    fn with_buffer_limit(max_buffer_bytes: usize) -> Self {
+        Self {
+            utf8_pending: Vec::new(),
+            buffer: String::new(),
+            event_type: None,
+            data_lines: Vec::new(),
+            max_buffer_bytes,
+        }
+    }
+
+    fn inflight_bytes(&self) -> usize {
+        self.utf8_pending.len()
+            + self.buffer.len()
+            + self.data_lines.iter().map(String::len).sum::<usize>()
+    }
+
+    fn check_buffer_limit(&self) -> Result<(), ChatStreamError> {
+        if self.inflight_bytes() > self.max_buffer_bytes {
+            return Err(stream_size_limit_error());
+        }
+        Ok(())
+    }
+
     fn decode_utf8_incremental(&mut self, chunk: &[u8]) {
         if chunk.is_empty() {
             return;
@@ -438,7 +468,7 @@ impl SseParser {
         }
     }
 
-    fn push_bytes(&mut self, chunk: &[u8]) -> Vec<ParsedSseFrame> {
+    fn push_bytes(&mut self, chunk: &[u8]) -> Result<Vec<ParsedSseFrame>, ChatStreamError> {
         self.decode_utf8_incremental(chunk);
         let mut frames = Vec::new();
 
@@ -452,7 +482,8 @@ impl SseParser {
                 frames.push(frame);
             }
         }
-        frames
+        self.check_buffer_limit()?;
+        Ok(frames)
     }
 
     fn flush(&mut self) -> Vec<ParsedSseFrame> {
@@ -720,7 +751,21 @@ where
                 };
                 match next_chunk {
                     Some(Ok(bytes)) => {
-                        for frame in parser.push_bytes(&bytes) {
+                        let frames = match parser.push_bytes(&bytes) {
+                            Ok(frames) => frames,
+                            Err(err) => {
+                                let err_msg = err.message();
+                                let _ = on_event(LlmStreamEvent {
+                                    request_id: req.request_id.clone(),
+                                    kind: LlmStreamEventKind::Error,
+                                    delta: String::new(),
+                                    finish_reason: None,
+                                    error: Some(err_msg.clone()),
+                                });
+                                return Err(err_msg);
+                            }
+                        };
+                        for frame in frames {
                             match interpret_sse_frame(&req.request_id, frame) {
                                 Ok(Some(ev)) => {
                                     let is_done = ev.kind == LlmStreamEventKind::Done;
@@ -819,15 +864,132 @@ pub(crate) struct StreamingChatResponse {
     pub has_reasoning_field: bool,
     pub reasoning_details: Vec<Value>,
     pub finish_reason: Option<String>,
+    decoded_bytes: usize,
 }
 
+#[derive(Debug)]
 pub(crate) enum ChatStreamError {
     Cancelled,
     ToolsUnsupported(u16),
     Failed(String),
 }
 
-const MAX_STREAM_BYTES: usize = 4 * 1024 * 1024;
+impl ChatStreamError {
+    fn message(self) -> String {
+        match self {
+            ChatStreamError::Cancelled => "轮次已取消".into(),
+            ChatStreamError::ToolsUnsupported(status) => {
+                format!("模型不支持原生工具调用（HTTP {status}）")
+            }
+            ChatStreamError::Failed(message) => message,
+        }
+    }
+}
+
+const MAX_STREAM_WIRE_BYTES: usize = 128 * 1024 * 1024;
+const MAX_STREAM_DECODED_BYTES: usize = 16 * 1024 * 1024;
+const MAX_SSE_BUFFER_BYTES: usize = 8 * 1024 * 1024;
+const STREAM_SIZE_LIMIT_MESSAGE: &str = "模型流式响应超过大小上限";
+
+#[derive(Debug, Clone, Copy)]
+struct StreamLimits {
+    max_wire_bytes: usize,
+    max_decoded_bytes: usize,
+    max_sse_buffer_bytes: usize,
+}
+
+impl Default for StreamLimits {
+    fn default() -> Self {
+        Self {
+            max_wire_bytes: MAX_STREAM_WIRE_BYTES,
+            max_decoded_bytes: MAX_STREAM_DECODED_BYTES,
+            max_sse_buffer_bytes: MAX_SSE_BUFFER_BYTES,
+        }
+    }
+}
+
+fn stream_size_limit_error() -> ChatStreamError {
+    ChatStreamError::Failed(STREAM_SIZE_LIMIT_MESSAGE.to_string())
+}
+
+fn reserve_decoded(
+    current: usize,
+    added: usize,
+    limits: &StreamLimits,
+) -> Result<usize, ChatStreamError> {
+    let next = current.checked_add(added).unwrap_or(usize::MAX);
+    if next > limits.max_decoded_bytes {
+        return Err(stream_size_limit_error());
+    }
+    Ok(next)
+}
+
+fn json_string_content_len(text: &str) -> usize {
+    let mut len = 0;
+    for ch in text.chars() {
+        len += match ch {
+            '"' | '\\' | '\u{08}' | '\u{0c}' | '\n' | '\r' | '\t' => 2,
+            ch if (ch as u32) < 0x20 => 6,
+            ch => ch.len_utf8(),
+        };
+    }
+    len
+}
+
+fn json_serialized_len(value: &Value) -> usize {
+    match value {
+        Value::Null => 4,
+        Value::Bool(true) => 4,
+        Value::Bool(false) => 5,
+        Value::Number(number) => number.to_string().len(),
+        Value::String(text) => json_string_content_len(text) + 2,
+        Value::Array(items) => {
+            2 + items.iter().map(json_serialized_len).sum::<usize>()
+                + items.len().saturating_sub(1)
+        }
+        Value::Object(map) => {
+            2 + map
+                .iter()
+                .map(|(key, value)| {
+                    json_string_content_len(key) + 3 + json_serialized_len(value)
+                })
+                .sum::<usize>()
+                + map.len().saturating_sub(1)
+        }
+    }
+}
+
+fn merge_reasoning_text(last: &mut Value, incoming: &Value) -> Option<usize> {
+    let last_map = last.as_object_mut()?;
+    let new_map = incoming.as_object()?;
+    if last_map.get("type").and_then(Value::as_str) != Some("reasoning.text")
+        || new_map.get("type").and_then(Value::as_str) != Some("reasoning.text")
+    {
+        return None;
+    }
+    if last_map.contains_key("signature") || new_map.contains_key("signature") {
+        return None;
+    }
+    let new_text = new_map.get("text").and_then(Value::as_str)?;
+    last_map.get("text").and_then(Value::as_str)?;
+    if last_map.len() != new_map.len() {
+        return None;
+    }
+    for (key, value) in last_map.iter() {
+        if key == "text" {
+            continue;
+        }
+        if new_map.get(key) != Some(value) {
+            return None;
+        }
+    }
+    let added = json_string_content_len(new_text);
+    match last_map.get_mut("text") {
+        Some(Value::String(previous)) => previous.push_str(new_text),
+        _ => return None,
+    }
+    Some(added)
+}
 
 fn unsupported_tools(body: &str) -> bool {
     let body = body.to_ascii_lowercase();
@@ -858,6 +1020,7 @@ impl StreamingChatResponse {
     fn accept_frame(
         &mut self,
         frame: ParsedSseFrame,
+        limits: &StreamLimits,
         on_delta: &mut impl FnMut(&str),
     ) -> Result<bool, ChatStreamError> {
         if frame.data.trim() == "[DONE]" {
@@ -874,21 +1037,36 @@ impl StreamingChatResponse {
         if let Some(reason) = choice["finish_reason"].as_str() {
             self.finish_reason = Some(reason.to_owned());
         }
+        let mut decoded = self.decoded_bytes;
         let delta = &choice["delta"];
         if let Some(text) = delta["content"].as_str() {
+            decoded = reserve_decoded(decoded, text.len(), limits)?;
             self.content.push_str(text);
             on_delta(text);
         }
         if let Some(text) = delta["reasoning_content"].as_str() {
+            decoded = reserve_decoded(decoded, text.len(), limits)?;
             self.has_reasoning_content_field = true;
             self.reasoning_content.push_str(text);
         }
         if let Some(text) = delta["reasoning"].as_str() {
+            decoded = reserve_decoded(decoded, text.len(), limits)?;
             self.has_reasoning_field = true;
             self.reasoning.push_str(text);
         }
         if let Some(details) = delta["reasoning_details"].as_array() {
-            self.reasoning_details.extend(details.iter().cloned());
+            for detail in details {
+                let merged_added = self
+                    .reasoning_details
+                    .last_mut()
+                    .and_then(|last| merge_reasoning_text(last, detail));
+                if let Some(added) = merged_added {
+                    decoded = reserve_decoded(decoded, added, limits)?;
+                    continue;
+                }
+                decoded = reserve_decoded(decoded, json_serialized_len(detail), limits)?;
+                self.reasoning_details.push(detail.clone());
+            }
         }
         for (pos, call) in delta["tool_calls"]
             .as_array()
@@ -914,6 +1092,7 @@ impl StreamingChatResponse {
             let pending = self.calls.entry(index).or_default();
             pending.kind = "function";
             if let Some(id) = call["id"].as_str().filter(|id| *id != pending.id) {
+                decoded = reserve_decoded(decoded, id.len(), limits)?;
                 pending.id.push_str(id);
             }
             let function = &call["function"];
@@ -921,12 +1100,14 @@ impl StreamingChatResponse {
                 .as_str()
                 .filter(|name| *name != pending.function.name)
             {
+                decoded = reserve_decoded(decoded, name.len(), limits)?;
                 pending.function.name.push_str(name);
             }
-            pending
-                .function
-                .arguments
-                .push_str(function["arguments"].as_str().unwrap_or_default());
+            let arguments = function["arguments"].as_str().unwrap_or_default();
+            if !arguments.is_empty() {
+                decoded = reserve_decoded(decoded, arguments.len(), limits)?;
+                pending.function.arguments.push_str(arguments);
+            }
             let extra = &call["extra_content"];
             let has_extra = match extra {
                 Value::Null => false,
@@ -936,9 +1117,11 @@ impl StreamingChatResponse {
                 _ => true,
             };
             if has_extra {
+                decoded = reserve_decoded(decoded, json_serialized_len(extra), limits)?;
                 pending.extra_content = Some(extra.clone());
             }
         }
+        self.decoded_bytes = decoded;
         Ok(false)
     }
 }
@@ -947,7 +1130,24 @@ pub(crate) async fn stream_agent_chat(
     request: &LlmStreamRequest,
     body: Value,
     cancel: &CancellationToken,
+    on_delta: impl FnMut(&str),
+) -> Result<StreamingChatResponse, ChatStreamError> {
+    stream_agent_chat_with_limits(
+        request,
+        body,
+        cancel,
+        on_delta,
+        StreamLimits::default(),
+    )
+    .await
+}
+
+async fn stream_agent_chat_with_limits(
+    request: &LlmStreamRequest,
+    body: Value,
+    cancel: &CancellationToken,
     mut on_delta: impl FnMut(&str),
+    limits: StreamLimits,
 ) -> Result<StreamingChatResponse, ChatStreamError> {
     let endpoint = normalize_chat_endpoint(&request.endpoint_url);
     if endpoint.is_empty() || request.model.trim().is_empty() {
@@ -1004,9 +1204,9 @@ pub(crate) async fn stream_agent_chat(
         )));
     }
 
-    let mut parser = SseParser::default();
+    let mut parser = SseParser::with_buffer_limit(limits.max_sse_buffer_bytes);
     let mut response = StreamingChatResponse::default();
-    let mut total = 0;
+    let mut total: usize = 0;
     loop {
         let chunk = tokio::select! {
             biased;
@@ -1018,19 +1218,19 @@ pub(crate) async fn stream_agent_chat(
         };
         let Some(chunk) = chunk else {
             for frame in parser.flush() {
-                if response.accept_frame(frame, &mut on_delta)? {
+                if response.accept_frame(frame, &limits, &mut on_delta)? {
                     break;
                 }
             }
             return Ok(response);
         };
         let chunk = chunk.map_err(|_| ChatStreamError::Failed("读取模型 SSE 流失败".into()))?;
-        total += chunk.len();
-        if total > MAX_STREAM_BYTES {
-            return Err(ChatStreamError::Failed("模型流式响应超过大小上限".into()));
+        total = total.saturating_add(chunk.len());
+        if total > limits.max_wire_bytes {
+            return Err(stream_size_limit_error());
         }
-        for frame in parser.push_bytes(&chunk) {
-            if response.accept_frame(frame, &mut on_delta)? {
+        for frame in parser.push_bytes(&chunk)? {
+            if response.accept_frame(frame, &limits, &mut on_delta)? {
                 return Ok(response);
             }
         }
@@ -1137,7 +1337,7 @@ mod unit_tests {
         // 逐字节推送，确保每个 3 字节汉字和 4 字节表情都被切开跨分片
         let mut frames = Vec::new();
         for b in bytes {
-            frames.extend(parser.push_bytes(&[*b]));
+            frames.extend(parser.push_bytes(&[*b]).unwrap());
         }
         frames.extend(parser.flush());
 
@@ -1162,11 +1362,214 @@ mod unit_tests {
         let mut part2 = vec![0xB8, 0x96];
         part2.extend_from_slice("界树\n\n".as_bytes());
 
-        assert!(parser.push_bytes(&part1).is_empty());
-        let frames = parser.push_bytes(&part2);
+        assert!(parser.push_bytes(&part1).unwrap().is_empty());
+        let frames = parser.push_bytes(&part2).unwrap();
         assert_eq!(frames.len(), 1);
         assert_eq!(frames[0].data, "世界树");
         assert!(!frames[0].data.contains('\u{FFFD}'));
+    }
+
+    fn stream_test_request(endpoint: String) -> LlmStreamRequest {
+        LlmStreamRequest {
+            request_id: "unit-stream-limit-test".into(),
+            endpoint_url: endpoint,
+            api_key: "sk-unit-test-private".into(),
+            model: "test-model".into(),
+            messages: vec![LlmMessage {
+                role: "user".into(),
+                content: "hi".into(),
+            }],
+            temperature: None,
+            max_tokens: None,
+            reasoning_effort: None,
+            response_mode: LlmResponseMode::Text,
+            json_schema_name: None,
+            json_schema_json: None,
+            extra_headers: vec![],
+        }
+    }
+
+    async fn mock_sse_body(body: String) -> (String, tokio::task::JoinHandle<()>) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let endpoint = format!("http://{}/v1", listener.local_addr().unwrap());
+        let handle = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut request = Vec::new();
+            let mut buf = [0u8; 4096];
+            let body_start = loop {
+                let n = socket.read(&mut buf).await.unwrap();
+                assert!(n > 0);
+                request.extend_from_slice(&buf[..n]);
+                if let Some(pos) = request.windows(4).position(|part| part == b"\r\n\r\n") {
+                    break pos + 4;
+                }
+            };
+            let headers = String::from_utf8_lossy(&request[..body_start]);
+            let size: usize = headers
+                .lines()
+                .find_map(|line| {
+                    let (name, value) = line.split_once(':')?;
+                    name.eq_ignore_ascii_case("content-length")
+                        .then(|| value.trim().parse().unwrap())
+                })
+                .unwrap();
+            while request.len() < body_start + size {
+                let n = socket.read(&mut buf).await.unwrap();
+                assert!(n > 0);
+                request.extend_from_slice(&buf[..n]);
+            }
+            let header = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            socket.write_all(header.as_bytes()).await.unwrap();
+            socket.write_all(body.as_bytes()).await.unwrap();
+        });
+        (endpoint, handle)
+    }
+
+    async fn expect_stream_limit_error(limits: StreamLimits, body: String) {
+        let (endpoint, handle) = mock_sse_body(body).await;
+        let request = stream_test_request(endpoint);
+        let cancel = CancellationToken::new();
+        let result = stream_agent_chat_with_limits(
+            &request,
+            json!({}),
+            &cancel,
+            |_| {},
+            limits,
+        )
+        .await;
+        handle.await.unwrap();
+        let Err(ChatStreamError::Failed(message)) = result else {
+            panic!("应返回流式大小上限错误");
+        };
+        assert_eq!(message, "模型流式响应超过大小上限");
+    }
+
+    #[tokio::test]
+    async fn test_stream_wire_limit_rejects_oversized_raw_sse() {
+        let body = format!(
+            "data: {}\r\n\r\ndata: [DONE]\r\n\r\n",
+            json!({"choices":[{"delta":{"content":"0123456789abcdef"}}]})
+        );
+        assert!(body.len() > 32);
+        expect_stream_limit_error(
+            StreamLimits {
+                max_wire_bytes: 32,
+                ..Default::default()
+            },
+            body,
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn test_stream_decoded_limit_rejects_oversized_decoded_payload() {
+        let body = format!(
+            "data: {}\r\n\r\ndata: [DONE]\r\n\r\n",
+            json!({"choices":[{"delta":{"content":"0123456789abcdef"}}]})
+        );
+        expect_stream_limit_error(
+            StreamLimits {
+                max_decoded_bytes: 8,
+                ..Default::default()
+            },
+            body,
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn test_stream_sse_buffer_limit_rejects_newline_free_stream() {
+        let body = format!("data: {}", "x".repeat(64));
+        assert!(!body.contains('\n'));
+        expect_stream_limit_error(
+            StreamLimits {
+                max_sse_buffer_bytes: 16,
+                ..Default::default()
+            },
+            body,
+        )
+        .await;
+    }
+
+    fn delta_frame(delta: Value) -> ParsedSseFrame {
+        ParsedSseFrame {
+            event: None,
+            data: json!({"choices":[{"delta":delta}]}).to_string(),
+        }
+    }
+
+    fn accept_delta(response: &mut StreamingChatResponse, delta: Value) {
+        response
+            .accept_frame(
+                delta_frame(delta),
+                &StreamLimits::default(),
+                &mut |_| {},
+            )
+            .unwrap();
+    }
+
+    #[test]
+    fn test_reasoning_details_merges_adjacent_same_metadata_text() {
+        let mut response = StreamingChatResponse::default();
+        for text in ["甲", "乙", "丙"] {
+            accept_delta(
+                &mut response,
+                json!({
+                    "reasoning_details": [
+                        {"type":"reasoning.text","text":text,"index":0,"id":"block-1"}
+                    ]
+                }),
+            );
+        }
+        assert_eq!(
+            response.reasoning_details,
+            vec![json!({
+                "type":"reasoning.text",
+                "text":"甲乙丙",
+                "index":0,
+                "id":"block-1"
+            })]
+        );
+    }
+
+    #[test]
+    fn test_reasoning_details_never_merges_incompatible_items() {
+        let mut response = StreamingChatResponse::default();
+        let cases = [
+            json!({"type":"reasoning.text","text":"a","index":0}),
+            json!({"type":"reasoning.encrypted","data":"opaque"}),
+            json!({"type":"reasoning.encrypted","data":"opaque"}),
+            json!({"type":"reasoning.text","text":"s1","signature":"sig","index":0}),
+            json!({"type":"reasoning.text","text":"s2","signature":"sig","index":0}),
+            json!({"type":"reasoning.text","text":"u1","index":0}),
+            json!({"type":"reasoning.text","text":"i1","index":1}),
+            json!({"type":"reasoning.text","text":"i2","index":2}),
+            json!({"type":"reasoning.text","text":"m1","index":3,"id":"a"}),
+            json!({"type":"reasoning.text","text":"m2","index":3,"id":"b"}),
+            json!({"type":"reasoning.text","text":"z1","index":4}),
+            json!({"type":"reasoning.text","text":"z2","index":4}),
+        ];
+        for detail in cases.iter().cloned() {
+            accept_delta(&mut response, json!({"reasoning_details": [detail]}));
+        }
+        let expected = vec![
+            json!({"type":"reasoning.text","text":"a","index":0}),
+            json!({"type":"reasoning.encrypted","data":"opaque"}),
+            json!({"type":"reasoning.encrypted","data":"opaque"}),
+            json!({"type":"reasoning.text","text":"s1","signature":"sig","index":0}),
+            json!({"type":"reasoning.text","text":"s2","signature":"sig","index":0}),
+            json!({"type":"reasoning.text","text":"u1","index":0}),
+            json!({"type":"reasoning.text","text":"i1","index":1}),
+            json!({"type":"reasoning.text","text":"i2","index":2}),
+            json!({"type":"reasoning.text","text":"m1","index":3,"id":"a"}),
+            json!({"type":"reasoning.text","text":"m2","index":3,"id":"b"}),
+            json!({"type":"reasoning.text","text":"z1z2","index":4}),
+        ];
+        assert_eq!(response.reasoning_details, expected);
     }
 
     #[test]

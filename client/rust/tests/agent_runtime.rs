@@ -110,6 +110,7 @@ struct Reply {
     status: u16,
     body: String,
     stall: bool,
+    chunk_size: usize,
 }
 
 impl Reply {
@@ -122,6 +123,7 @@ impl Reply {
                 .collect::<String>()
                 + "data: [DONE]\r\n\r\n",
             stall: false,
+            chunk_size: 47,
         }
     }
 }
@@ -210,6 +212,148 @@ async fn proxy_thought_signature_and_reasoning_survive_repeated_tool_frames() {
     assert_eq!(assistant["tool_calls"][0]["function"]["arguments"], "{}");
     assert_eq!(messages[3]["tool_call_id"], "call-1");
     assert!(!requests[1].to_string().contains(SECRET));
+}
+
+#[tokio::test]
+async fn high_wire_amplification_reasoning_and_large_svg_tool_call_survive_stream() {
+    let fixture = Fixture::new(false);
+    const FRAME_COUNT: usize = 7000;
+    let meta = "m".repeat(600);
+    let mut body = String::new();
+    for _ in 0..FRAME_COUNT {
+        let frame = json!({
+            "id": "chatcmpl-high-amplification",
+            "object": "chat.completion.chunk",
+            "created": 1_700_000_000u64,
+            "model": "deepseek-flash",
+            "choices": [{
+                "index": 0,
+                "delta": {
+                    "reasoning_content": "x",
+                    "reasoning_details": [{
+                        "type": "reasoning.text",
+                        "text": "y",
+                        "index": 0,
+                        "id": "reasoning-0",
+                        "format": "deepseek-reasoning-high",
+                        "stage": "summary",
+                        "meta": meta,
+                    }]
+                }
+            }]
+        });
+        body.push_str("data: ");
+        body.push_str(&frame.to_string());
+        body.push_str("\r\n\r\n");
+    }
+    let mut svg = String::from(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 100 100\">",
+    );
+    for _ in 0..400 {
+        svg.push_str("<circle cx=\"50\" cy=\"50\" r=\"1\"/>");
+    }
+    svg.push_str("</svg>");
+    let save_args = json!({
+        "file": "redraw.svg",
+        "location_id": "__world__",
+        "svg_content": svg,
+        "bounds": ["0", "0", "100", "100"],
+    });
+    let arguments = save_args.to_string();
+    let chunks: Vec<String> = arguments
+        .as_bytes()
+        .chunks(7)
+        .map(|chunk| String::from_utf8(chunk.to_vec()).unwrap())
+        .collect();
+    for (i, chunk) in chunks.iter().enumerate() {
+        let frame = if i == 0 {
+            json!({
+                "choices": [{
+                    "delta": {
+                        "tool_calls": [{
+                            "index": 0,
+                            "id": "call-svg",
+                            "type": "function",
+                            "function": {
+                                "name": "ygg_map_save_svg_basemap",
+                                "arguments": chunk,
+                            }
+                        }]
+                    }
+                }]
+            })
+        } else {
+            json!({
+                "choices": [{
+                    "delta": {
+                        "tool_calls": [{
+                            "index": 0,
+                            "function": {"arguments": chunk}
+                        }]
+                    }
+                }]
+            })
+        };
+        body.push_str("data: ");
+        body.push_str(&frame.to_string());
+        body.push_str("\r\n\r\n");
+    }
+    body.push_str("data: ");
+    body.push_str(&finish("tool_calls").to_string());
+    body.push_str("\r\n\r\ndata: [DONE]\r\n\r\n");
+    assert!(
+        body.len() >= 5 * 1024 * 1024,
+        "原始 SSE 线缆字节不足 5 MiB：{}",
+        body.len()
+    );
+    let (endpoint, server) = mock(vec![
+        Reply {
+            status: 200,
+            body,
+            stall: false,
+            chunk_size: 4096,
+        },
+        Reply::sse(vec![delta("底图已重绘。"), finish("stop")]),
+    ])
+    .await;
+    let events = run(fixture.request(endpoint, AgentToolProtocol::Native)).await;
+    assert!(
+        matches!(
+            events.last(),
+            Some(AgentStreamEvent::Done { summary, .. }) if summary == "底图已重绘。"
+        ),
+        "{:?}",
+        events.last()
+    );
+    let requests = server.await.unwrap();
+    assert_eq!(requests.len(), 2);
+    let assistant = &requests[1]["messages"][2];
+    assert_eq!(assistant["role"], "assistant");
+    assert_eq!(
+        assistant["reasoning_content"],
+        "x".repeat(FRAME_COUNT)
+    );
+    assert_eq!(
+        assistant["reasoning_details"],
+        json!([{
+            "type": "reasoning.text",
+            "text": "y".repeat(FRAME_COUNT),
+            "index": 0,
+            "id": "reasoning-0",
+            "format": "deepseek-reasoning-high",
+            "stage": "summary",
+            "meta": meta,
+        }])
+    );
+    assert_eq!(assistant["tool_calls"][0]["id"], "call-svg");
+    assert_eq!(
+        assistant["tool_calls"][0]["function"]["name"],
+        "ygg_map_save_svg_basemap"
+    );
+    assert_eq!(assistant["tool_calls"][0]["function"]["arguments"], arguments);
+    let calls = outputs(&events);
+    assert_eq!(calls.len(), 1);
+    assert_eq!(calls[0].0, "ygg_map_save_svg_basemap");
 }
 
 #[tokio::test]
@@ -339,7 +483,7 @@ async fn mock(replies: Vec<Reply>) -> (String, JoinHandle<Vec<Value>>) {
             let size = reply.body.len() + usize::from(reply.stall) * 1024;
             let header = format!("HTTP/1.1 {} Mock\r\nContent-Type: text/event-stream\r\nContent-Length: {size}\r\nConnection: close\r\n\r\n", reply.status);
             socket.write_all(header.as_bytes()).await.unwrap();
-            for part in reply.body.as_bytes().chunks(47) {
+            for part in reply.body.as_bytes().chunks(reply.chunk_size.max(1)) {
                 socket.write_all(part).await.unwrap();
             }
             if reply.stall {
@@ -540,6 +684,7 @@ async fn auto_downgrades_on_tools_rejection_and_streams_only_prose() {
             status: 400,
             body: format!(r#"{{"error":{{"message":"tools is not supported; {SECRET}"}}}}"#),
             stall: false,
+            chunk_size: 47,
         },
         Reply::sse(frames),
         Reply::sse(vec![delta("已完成。")]),
@@ -589,6 +734,7 @@ async fn unrelated_http_error_does_not_downgrade_or_echo_upstream() {
         status: 422,
         body: format!("invalid model and echoed key {SECRET}"),
         stall: false,
+        chunk_size: 47,
     }])
     .await;
     let events = run(fixture.request(endpoint, AgentToolProtocol::Auto)).await;
@@ -873,6 +1019,7 @@ async fn cancelled_stream_keeps_snapshot_and_redacts_split_key() {
             status: 200,
             body: tail,
             stall: true,
+            chunk_size: 47,
         },
     ])
     .await;
@@ -972,6 +1119,7 @@ async fn snapshot_after_model_error_and_conflicting_rollback_are_safe() {
             status: 500,
             body: "unavailable".into(),
             stall: false,
+            chunk_size: 47,
         },
     ])
     .await;
