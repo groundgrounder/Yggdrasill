@@ -6,6 +6,7 @@
 
 | 文件 | 内容 | 读者 |
 |---|---|---|
+| [快速上手](快速上手.md) | 客户端下载、命令行安装、核心能力概览与本地验证 | 新用户、所有人 |
 | [00-概述](00-概述.md) | Yggdrasill 要解决的问题、核心做法与现状 | 所有人 |
 | [01-世界书](01-世界书.md) | 运行、层、声明与目录 | 想理解或参与开发的人 |
 | [02-角色](02-角色.md) | 角色组、版本、能力、档案、初始化与玩家 | 同上 |
@@ -20,6 +21,7 @@
 
 ## 推荐阅读路径
 
+- **初次体验**：先读[快速上手](快速上手.md)，按需下载桌面端或 Android 客户端，或配置 `ygg` 命令行工具和官方技能集。
 - **开始创作**：使用全平台客户端（见[客户端文档](../client/README.md)），或在终端配合 [`ygg novel` 命令参考](参考/命令.md#novel)与 [`ygg play` 命令参考](参考/命令.md#play)启动写作与扮演。
   - 写作技能说明见 [`ygg-novel` 入口](https://github.com/groundgrounder/yggdrasill-skills/blob/main/skills/ygg-novel/SKILL.md)。
   - 扮演技能说明见 [`ygg-play` 入口](https://github.com/groundgrounder/yggdrasill-skills/blob/main/skills/ygg-play/SKILL.md)。
