@@ -168,7 +168,7 @@ jobs:
             artifact_name: release-linux-x64
             artifact_suffix: linux-x64.tar.gz
           - label: macOS Apple Silicon
-            os: macos-15
+            os: macos-latest
             platform: macos
             artifact_name: release-macos-arm64
             artifact_suffix: macos-arm64.dmg
