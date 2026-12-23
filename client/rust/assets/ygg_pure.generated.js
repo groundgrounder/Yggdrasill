@@ -26320,13 +26320,13 @@ ${entryBlocks}`);
       return {
         templates: { ...DEFAULT_PLAY_TEMPLATES, ...injected.templates ?? {} },
         defaults: { ...DEFAULT_SANDBOX_FILES, ...injected.defaults ?? {} },
-        engineVersion: typeof injected.engineVersion === "string" ? injected.engineVersion : "1.2.0"
+        engineVersion: typeof injected.engineVersion === "string" ? injected.engineVersion : "1.2.1"
       };
     }
     return {
       templates: { ...DEFAULT_PLAY_TEMPLATES },
       defaults: { ...DEFAULT_SANDBOX_FILES },
-      engineVersion: "1.2.0"
+      engineVersion: "1.2.1"
     };
   }
   function parseOptionalJson(text3, fallback) {

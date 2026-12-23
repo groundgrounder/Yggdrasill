@@ -12,7 +12,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get appTitle => 'Yggdrasill';
 
   @override
-  String get bootstrapSubtitle => 'v1.2.0 引擎诊断';
+  String get bootstrapSubtitle => 'v1.2.1 引擎诊断';
 
   @override
   String get bootstrapEditionBadge => '本地引擎';
