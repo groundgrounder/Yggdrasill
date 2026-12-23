@@ -2,7 +2,7 @@
 
 本目录是 Yggdrasill 世界书规范正本。第零章概述 Yggdrasill 作为 AI 写作与扮演工作台、确定性世界状态引擎与世界书规范的定位和现状；第一至第五章说明世界书结构、角色、事件、状态协议与防剧透路由机制；第六章说明 SillyTavern 兼容导出与适配层（可选扩展）。参考目录逐项列出字段与取值，写作规范规定作者怎样书写，术语表是各部分共用的附录。
 
-命令行扮演用法见 [`ygg play` 命令参考](参考/命令.md#play)，写作目录用法见 [`ygg novel` 命令参考](参考/命令.md#novel)，创作规范多预设用法见 [`ygg norms` 命令参考](参考/命令.md#norms)。官方 AI Agent 技能集（`v0.3.1`，共 16 项技能，含可选 `ygg-map`）独立维护于 [`groundgrounder/yggdrasill-skills`](https://github.com/groundgrounder/yggdrasill-skills)。
+命令行扮演用法见 [`ygg play` 命令参考](参考/命令.md#play)，写作目录用法见 [`ygg novel` 命令参考](参考/命令.md#novel)，创作规范多预设用法见 [`ygg norms` 命令参考](参考/命令.md#norms)。官方 AI Agent 技能集（`v0.3.3`，共 16 项技能，含可选 `ygg-map`）独立维护于 [`groundgrounder/yggdrasill-skills`](https://github.com/groundgrounder/yggdrasill-skills)。
 
 | 文件 | 内容 | 读者 |
 |---|---|---|

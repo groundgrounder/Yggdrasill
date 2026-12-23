@@ -11,8 +11,8 @@ const lockPath = path.join(client, 'skills-lock.json');
 const bundlePath = path.join(client, 'rust/assets/ygg_skills.generated.json.gz');
 const pin = {
   repository: 'https://github.com/groundgrounder/yggdrasill-skills',
-  tag: 'v0.3.1',
-  commit: 'f0ef51c65595f7274ec30618701c51b480966c62',
+  tag: 'v0.3.3',
+  commit: 'b4c5b60f1c4953c986ecfcd628856130b6bc5005',
   schemaVersion: 1,
   skillsCount: 16,
 };

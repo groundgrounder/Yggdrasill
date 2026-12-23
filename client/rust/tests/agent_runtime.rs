@@ -539,8 +539,8 @@ fn outputs(events: &[AgentStreamEvent]) -> Vec<(&str, bool, Value)> {
 #[test]
 fn skills_pin_indexes_and_safe_reference_lookup() {
     let catalog = skills_catalog().unwrap();
-    assert_eq!(catalog.tag, "v0.3.1");
-    assert_eq!(catalog.commit, "f0ef51c65595f7274ec30618701c51b480966c62");
+    assert_eq!(catalog.tag, "v0.3.3");
+    assert_eq!(catalog.commit, "b4c5b60f1c4953c986ecfcd628856130b6bc5005");
     assert_eq!(catalog.bundle_sha256.len(), 64);
     assert_eq!(catalog.categories.len(), 4);
     assert_eq!(catalog.skills.len(), 16);

@@ -1,16 +1,16 @@
 {
   "repository": "https://github.com/groundgrounder/yggdrasill-skills",
-  "tag": "v0.3.1",
-  "commit": "f0ef51c65595f7274ec30618701c51b480966c62",
+  "tag": "v0.3.3",
+  "commit": "b4c5b60f1c4953c986ecfcd628856130b6bc5005",
   "schemaVersion": 1,
   "skillsCount": 16,
   "fileCount": 36,
   "bundleSha256Scope": "gzip",
-  "bundleSha256": "84d4d095eac0fb49b400e14bc5994864d128cfefd3477c38f79d06c05f4bc12a",
+  "bundleSha256": "5ceb16db03ae865f7d788b9010354c8aa6232d34f16e3a30e60e12a682cd915a",
   "files": [
     {
       "path": "catalog.json",
-      "sha256": "a8cafdea93bfe17f636baefea65de19eac3b3f1b5b1dfb347893fd70144a2c63"
+      "sha256": "7fb9a15615129c3af6830535443a67af7ebedaff4cf6b3b7aba27d9a81f74fe1"
     },
     {
       "path": "skills/ygg-canonize/SKILL.md",
@@ -90,19 +90,19 @@
     },
     {
       "path": "skills/ygg-play/SKILL.md",
-      "sha256": "c200191c5fadd9a740ecb27167e7822bfce87e55fc13e5d81eaebfdaf5d14abb"
+      "sha256": "a25087bfaf4e3ee916721c12bf7c7b3276e817adfb813f3a34939231812bb60e"
     },
     {
       "path": "skills/ygg-play/references/bookkeeper-agent.md",
-      "sha256": "03f3626abd14fffbfb6f1115268711e7d879aac2d8815b753860a30ecd75d949"
+      "sha256": "cc0a2aef9012dde1b3e4899470b16a23fc743f2697378fc012a0e36c86d7dc7b"
     },
     {
       "path": "skills/ygg-play/references/narrative-rules.md",
-      "sha256": "49274b78ad71305d965a4f25b3c5c6d82e9c0ac207b1fa14944aa1443cc09f39"
+      "sha256": "aa9c0e4b67120122108caf3179f6b67b14699f67c2682ac48389b4e811a7578b"
     },
     {
       "path": "skills/ygg-play/references/sandbox-spec.md",
-      "sha256": "f559611780c1f4cad9a604c91fbcd5f671462b8c42b0b20cc4cec364adb0a8a7"
+      "sha256": "d183f4d639f6643665ef7ef4c464e2ea23e528586762b53c2078125f235fb88e"
     },
     {
       "path": "skills/ygg-playtest/SKILL.md",
