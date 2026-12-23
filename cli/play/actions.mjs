@@ -190,7 +190,11 @@ export async function runAction(action, saveId, flags, io) {
         lastError: null,
       };
       await writePending(saveId, record);
-      return emit({ok: true, saveId, baseFloor, pendingFloor, workDir, inputFile, narrationFile, promptFile, keepFile, createdAt: now});
+      const warnings = input.trim()
+        ? []
+        : ['未传入 --input 或 --input-file：本轮玩家输入不会写入 chat.jsonl 且可能影响伏笔唤醒；若本轮有玩家发言请用 --force 补传'];
+      return emit({ok: true, saveId, baseFloor, pendingFloor, workDir, inputFile, narrationFile, promptFile, keepFile, createdAt: now,
+        ...(warnings.length ? {warnings} : {})});
     }
     const pending = await readPending(saveId);
     if ((action === 'context' || action === 'export') && pending) {
