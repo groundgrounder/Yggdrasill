@@ -40,7 +40,7 @@ pub fn is_valid_preset_filename(file_name: &str) -> bool {
         return false;
     }
     let stem = &file_name[..file_name.len() - 3];
-    if stem.is_empty()
+    !(stem.is_empty()
         || stem.len() > 120
         || stem.starts_with('.')
         || stem.ends_with(['.', ' ', '~'])
@@ -52,11 +52,7 @@ pub fn is_valid_preset_filename(file_name: &str) -> bool {
                     '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*' | '\u{7f}'
                 )
         })
-        || is_windows_reserved_device_name(stem)
-    {
-        return false;
-    }
-    true
+        || is_windows_reserved_device_name(stem))
 }
 
 /// 校验同步路径是否为合法的应用级全局预设相对路径：`<分类>/<预设名>.md`。
