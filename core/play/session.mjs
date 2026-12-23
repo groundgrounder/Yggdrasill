@@ -24,7 +24,10 @@ import {buildLivingExtensionRules, buildLivingExtensionSchema, expansionWriter, 
 import {summarizePlayState} from './cast.mjs';
 import {buildPromptGuide} from './prompt-format.mjs';
 import {fillBookkeeperDefaults, fillExtensionDefaults} from './normalize.mjs';
-import {filterPlayForeshadows, formatForeshadowBookkeeperRules, matchesForeshadowText, updateForeshadowMeta} from './foreshadow.mjs';
+import {
+  filterPlayForeshadows, formatForeshadowBookkeeperRules, matchesForeshadowText,
+  sanitizeDynamicEventKeywords, sanitizeRoutedDynamicEvents, updateForeshadowMeta,
+} from './foreshadow.mjs';
 
 function floorChat(session, state, narration, input = '') {
   const makeLine = (is_user, name, mes) => ({is_user, name, mes, send_date: session.updatedAt, floor: session.currentFloor});
@@ -115,7 +118,7 @@ function cleanRoleIDs(value, resolve) {
   });
 }
 
-function cleanBookkeeperOutput(value, schema, {roleplay, names}) {
+function cleanBookkeeperOutput(value, schema, {roleplay, names}, catalog, state) {
   const output = pruneUnknownFields(value, schema);
   if (has(output, '在场')) {
     output.在场 = cleanRoleIDs(output.在场, id => names.has(id) ? null : id);
@@ -124,6 +127,7 @@ function cleanBookkeeperOutput(value, schema, {roleplay, names}) {
     if (!Array.isArray(output[key])) continue;
     for (const item of output[key]) {
       if (has(item, field)) item[field] = cleanRoleIDs(item[field], id => id === '玩家' ? roleplay : id);
+      if (key === '新情况' && has(item, '关键词')) item.关键词 = sanitizeDynamicEventKeywords(item.关键词, catalog, state);
     }
   }
   return output;
@@ -235,15 +239,19 @@ export async function buildPlayContext({files, state, session = null, recentMess
   const router = createRouter({catalog, decl, protocol, settings: settings ?? await readSettings(PROJECT_ROOT, {...mount, decl}),
     templates: mergedTemplates, bookkeeping});
   const {routedState, suppressed} = filterPlayForeshadows({state, session, recentMessages, input, catalog, calendar: router.calendar});
-  const messages = recentMessages.map(message => typeof message === 'string' ? message : message.mes);
-  if (input) messages.push(input);
-  const {context, audit} = route(router, routedState, messages);
+  const priorMessages = recentMessages.map(message => typeof message === 'string' ? message : message.mes);
+  const messages = input ? [...priorMessages, input] : priorMessages;
+  const sanitizedState = sanitizeRoutedDynamicEvents(routedState, catalog, {
+    messages: priorMessages, input, historyLimit: router.settings.经历?.条数 ?? 0,
+    mentionWindow: router.settings.提及窗口 ?? 0, calendar: router.calendar,
+  });
+  const {context, audit} = route(router, sanitizedState, messages);
   // 路由只认完整 ID。用本轮的主体匹配补足伏笔点名，并保留其余上下文对原始消息的路由结果。
   const impliedIds = (audit.动态伏笔?.略过 ?? []).filter(item => item.原因 === '无关联')
     .map(item => item.伏笔ID).filter(id => matchesForeshadowText(id, input, catalog));
   if (impliedIds.length) {
     const namedRouter = router.settings.提及窗口 ? router : {...router, settings: {...router.settings, 提及窗口: 1}};
-    const {context: marked, audit: markedAudit} = route(namedRouter, routedState,
+    const {context: marked, audit: markedAudit} = route(namedRouter, sanitizedState,
       [...messages.slice(0, -1), [input, ...impliedIds].join('\n')]);
     if (marked.事件?.动态伏笔) (context.事件 ??= {}).动态伏笔 = marked.事件.动态伏笔;
     audit.动态伏笔 = markedAudit.动态伏笔;
@@ -266,21 +274,34 @@ export async function buildPlayBookkeeperPrompt({files, state, input = '', narra
   const schema = jsonClone(request.schema.value);
   // 扮演层在末尾补充伏笔专节。合并重复规则，并维持空白沙盒的记账体量。
   let system = request.prompts[0].content
+    .replace('据正文记录变化，输出 JSON。', '据正文记变化，输出JSON。')
     .replace(/^- 动态伏笔：[^\n]*$/mu, line => line.includes('候选或将到预设事件')
       ? '- 候选或将到预设事件已涵盖的剧情不另建伏笔。' : '')
     .replace('\n\n- 空项', '\n- 空项')
-    .replace('没有过去时间，方式填“不变”。正文写出了具体日期，或能算出日期，填“写日期”。',
-      '时间未推进填“不变”。正文明确或可推算日期，填“写日期”。')
-    .replace('地标从列表选，未换留空；若同一地标内切换具体场景，地标留空或填原值，场景填短语。',
-      '地标从列表选，未换可留空。同地标换场景，场景填短语。')
-    .replace('填正文末全部在场且存活的已启用角色组 ID，排除扮演组、已故或退场者；切勿填写“玩家”或未登记名。',
-      '填正文末所有在场、存活、启用的角色组ID。排除扮演组、退场者、“玩家”及未登记名。')
-    .replace(/新情况每项的“事件ID”与“摘要”必填且非空，事件ID须为新拟简短词组/u,
-      '每项必填非空事件ID和摘要。ID用新短语')
-    .replace('思考过程、行动选项、场外平行线、吐槽留言、时间或状态装饰栏，一律忽略，只按实际发生的剧情正文记账。',
-      '只记正文实况，忽略思考、行动选项、场外平行线、吐槽及时间/状态栏。')
-    .replace('已在“近期动态事件”记录过的同一件事勿重复建新事件或复用旧事件ID。',
-      '近期动态事件勿重建，旧事件ID勿复用。');
+    .replace('空项填空串或空列表。', '空项填空串/空表。')
+    .replace('没有过去时间，方式填“不变”。正文写出了具体日期，或能算出日期，填“写日期”。', '未推进“不变”，可定日期“写日期”，')
+    .replace('拿不准时宁早勿晚。', '宁早勿晚。')
+    .replace('地标从列表选，未换留空；若同一地标内切换具体场景，地标留空或填原值，场景填短语。', '地标列表选(未换留空)，同地标换场景填短语。')
+    .replace('填正文末全部在场且存活的已启用角色组 ID，排除扮演组、已故或退场者；切勿填写“玩家”或未登记名。', '正文末在场存活启用组ID，排扮演组/退场/玩家/未登记。')
+    .replace('宁缺毋滥，只记有长远后果的独立事件。', '只记长远事件。')
+    .replace(/新情况每项的“事件ID”与“摘要”必填且非空，事件ID须为新拟简短词组/u, '填非空新ID和摘要')
+    .replace('实际参与者限已启用组（含扮演组，排除玩家）。变化按可写字段用已有ID，可为空列表。', '参与者限启用组(含扮演组,禁玩家),变化用已有ID。')
+    .replace('（例如“完好/随身”）', '')
+    .replace('关键词0–3个。', '词0-3个。')
+    .replace('动态伏笔兑现并产生长期后果时可另记事件。', '兑现可另记。')
+    .replace('思考过程、行动选项、场外平行线、吐槽留言、时间或状态装饰栏，一律忽略，只按实际发生的剧情正文记账。', '只记正文，略思考/选项/场外/吐槽/状态栏。')
+    .replace('已在“近期动态事件”记录过的同一件事勿重复建新事件或复用旧事件ID。', '近期动态勿重建/复用ID。')
+    .replace('年份 4 位，每年 12 个月，每月 30 天', '4位年/12月/30天')
+    .replace('存续 / 已故 / 退场', '存续/已故/退场')
+    .replace('（死亡/永久退场设已故/退场并离场；复活回归设存续）', '(死/退离场,复活存续)')
+    .replace('（外伤、残缺、易容、变装、重塑等长期变化，恢复则移除）', '(长期,恢复移)')
+    .replace('；-100 至 100 的整数', '；-100~100整数')
+    .replace('陌生 / 相识 / 友好 / 信任 / 疏远', '陌生/相识/友好/信任/疏远')
+    .replace('状态为 完好 / 破损 / 报废，写作“状态/位置”（例如“完好/随身”）', '完好/破损/报废，“状态/位置”')
+    .replaceAll('设定、新增、移除', '设/增/移')
+    .replaceAll('新增、设定、移除', '增/设/移')
+    .replaceAll('新增、移除', '增/移')
+    .replaceAll('增加、减少', '增/减');
   const knownRoles = catalog.groups.map(group => group.id);
   const enabledRoles = knownRoles.filter(id => state.开局?.角色组?.[id]?.启用 === true);
   const roleplay = state.开局?.玩家?.模式 === '扮演' ? state.开局.玩家.扮演角色组 : null;
@@ -312,7 +333,7 @@ export async function buildPlayBookkeeperPrompt({files, state, input = '', narra
   system += `\n\n${formatForeshadowBookkeeperRules()}`;
   return {living, knownRoles, knownLocations: (catalog.entries.地点 ?? []).map(entry => entry.id),
     system, user: request.prompts[1].content, schema,
-    promptGuide: buildPromptGuide(schema, {enabledRoles: guideRoles, hasKnownRoleList})};
+    promptGuide: buildPromptGuide(schema, {enabledRoles: guideRoles, hasKnownRoleList, selfBuiltPlayer: state.开局?.玩家?.模式 === '自建'})};
 }
 
 export async function commitPlayTurn({files, session, state, input = '', narration, keepJson, allowPartial = false, nowIso}) {
@@ -351,7 +372,7 @@ export async function commitPlayTurn({files, session, state, input = '', narrati
     const turnText = {input: extractUserText(input), narration: extractStoryText(narration, {fallbackToBase: false})};
     const request = bookkeeper.request(nextBase, turnText);
     const schema = request.schema.value;
-    const coreKeep = cleanBookkeeperOutput(rawCoreKeep, schema, protagonist);
+    const coreKeep = cleanBookkeeperOutput(rawCoreKeep, schema, protagonist, runtime.catalog, nextBase);
     fillBookkeeperDefaults(coreKeep, schema);
     const issues = validateSchema(coreKeep, schema);
     if (issues.length) return failure('schema', issues, {commands: []});

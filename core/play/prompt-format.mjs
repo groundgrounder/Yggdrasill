@@ -6,7 +6,7 @@ function shape({type, properties, items}) {
   }
 }
 
-export function buildPromptGuide({properties}, {enabledRoles = [], hasKnownRoleList = false} = {}) {
+export function buildPromptGuide({properties}, {enabledRoles = [], hasKnownRoleList = false, selfBuiltPlayer = false} = {}) {
   const {世界扩展: extension, ...core} = properties;
   const skeleton = shape({type: 'object', properties: core});
   const choices = [
@@ -27,6 +27,9 @@ export function buildPromptGuide({properties}, {enabledRoles = [], hasKnownRoleL
     `地标、角色组 ID 和变化路径参照${references}。`,
   ];
   if (listRoles) lines.push(`可用角色组：${enabledRoles.join('、')}`);
+  if (selfBuiltPlayer) {
+    lines.push('自建玩家受伤、装备、身份或知识变动记入变化路径 角色.玩家.<字段>（在场与实际参与者仍不填玩家）。');
+  }
   if (extension) {
     lines.push('世界扩展为对象，以下各项为对象列表（无新增可省略）：');
     for (const [name, {items}] of Object.entries(extension.properties)) {

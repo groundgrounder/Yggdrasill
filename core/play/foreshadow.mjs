@@ -1,26 +1,142 @@
-import {FORESHADOW_DUE_WINDOW_DAYS} from '../contract.mjs';
+import {DEBUT_PREFIX, FORESHADOW_DUE_WINDOW_DAYS} from '../contract.mjs';
 import {playerID} from '../protocol.mjs';
 import {isRoleAlive} from '../protocol/history.mjs';
-import {has, list, pairs} from '../utils.mjs';
+import {has, isMap, list, pairs} from '../utils.mjs';
+import {resolveLocationChain} from './cast.mjs';
 
 const COOLDOWN_TURNS = [3, 5, 8];
-const STOP_WORDS = /连续|突然|再次|继续|尚未|已经|门外|室内|附近|问题|事情|情况|隐患|异响|动静|线索|提醒|声音|方向|时候/gu;
+const DEEP_DORMANCY_STREAK = 3;
+const STOP_WORDS = /连续|突然|再次|继续|尚未|已经|门外|室内|附近|问题|事情|情况|隐患|异响|动静|线索|提醒|声音|方向|时候|陌生|神秘|古怪|奇怪|异常|不明|大人|重甲|重铠|骑士|骑兵|卫兵|士兵|遗落|残队|避风|互不|不碍/gu;
 const CONNECTORS = /[与及的在里中外前后上下内]/gu;
 const WORDS = /\p{Script=Han}+|[a-z0-9]+/gu;
 const escapePattern = value => value.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
 
-function knownNames(catalog) {
+function addNormalizedNames(target, ...values) {
+  for (const value of values) {
+    if (typeof value === 'string' && value.trim()) target.add(value.trim().toLowerCase());
+  }
+}
+
+function knownDynamicStopWords(catalog, state) {
   const names = new Set();
-  function add(...values) {
-    for (const value of values) {
-      if (typeof value === 'string' && value.trim()) names.add(value.trim().toLowerCase());
+  for (const {id, 内容: group} of list(catalog?.groups)) {
+    addNormalizedNames(names, id, group?.显示名, ...list(group?.别名));
+    for (const version of list(group?.版本)) addNormalizedNames(names, version?.显示名, ...list(version?.别名));
+  }
+  for (const {id, 内容: equip} of list(catalog?.entries?.装备)) addNormalizedNames(names, id, equip?.名称);
+  const player = state?.开局?.玩家;
+  addNormalizedNames(names, '玩家', player?.档案?.姓名, player?.扮演角色组);
+  for (const item of list(player?.自定义装备)) addNormalizedNames(names, item?.名称);
+  for (const item of list(player?.自定义技能)) addNormalizedNames(names, item?.名称);
+  return names;
+}
+
+function sanitizeKeywordsWithNames(keywords, stopNames) {
+  if (!Array.isArray(keywords)) return keywords;
+  const seen = new Set();
+  return keywords.flatMap(item => {
+    if (typeof item !== 'string') return [item];
+    const trimmed = item.trim();
+    if (!trimmed || stopNames.has(trimmed.toLowerCase()) || seen.has(trimmed)) return [];
+    seen.add(trimmed);
+    return [trimmed];
+  });
+}
+
+export function sanitizeDynamicEventKeywords(keywords, catalog, state) {
+  return sanitizeKeywordsWithNames(keywords, knownDynamicStopWords(catalog, state));
+}
+
+function hitsTerms(messages, terms) {
+  if (!terms.length || !messages.length) return false;
+  return messages.some(message => terms.some(term => typeof term === 'string' && term.length > 0 && message.includes(term)));
+}
+
+function selectPriorMessages(options) {
+  const rawMessages = list(options?.messages).filter(msg => typeof msg === 'string');
+  const currentInput = typeof options?.input === 'string' ? options.input : '';
+  const hasInputAppended = Boolean(currentInput && rawMessages.length && rawMessages[rawMessages.length - 1] === currentInput);
+  const priorMessages = hasInputAppended ? rawMessages.slice(0, -1) : rawMessages;
+  const windowSize = Number.isInteger(options?.mentionWindow) ? Math.max(0, options.mentionWindow) : 0;
+  const priorCount = currentInput ? Math.max(0, windowSize - 1) : windowSize;
+  return priorCount > 0 ? priorMessages.slice(-priorCount) : [];
+}
+
+export function sanitizeRoutedDynamicEvents(state, catalog, options) {
+  if (!isMap(state?.事件)) return state;
+  const presetIds = new Set(list(catalog?.events).map(event => event?.id).filter(Boolean));
+  const stopNames = knownDynamicStopWords(catalog, state);
+  let nextEvents = null;
+  const setEventKeywords = (id, record, nextKeywords) => {
+    nextEvents ??= {...state.事件};
+    const nextRecord = {...record};
+    if (nextKeywords.length) nextRecord.关键词 = nextKeywords;
+    else delete nextRecord.关键词;
+    nextEvents[id] = nextRecord;
+  };
+
+  const eventEntries = pairs(state.事件);
+  const cleanedById = new Map();
+  for (const [id, record] of eventEntries) {
+    if (presetIds.has(id) || !isMap(record)) continue;
+    const rawKeywords = Array.isArray(record.关键词) ? record.关键词 : [];
+    if (!rawKeywords.length) continue;
+    const hasBlocked = rawKeywords.some(item => typeof item === 'string' && stopNames.has(item.trim().toLowerCase()));
+    if (hasBlocked) {
+      const cleaned = sanitizeKeywordsWithNames(rawKeywords, stopNames);
+      setEventKeywords(id, record, cleaned);
+      cleanedById.set(id, cleaned);
+    } else {
+      cleanedById.set(id, rawKeywords);
     }
   }
-  for (const {id, 内容: group} of list(catalog?.groups)) {
-    add(id, group?.显示名, ...list(group?.别名));
-    for (const version of list(group?.版本)) add(version.显示名, ...list(version.别名));
+
+  const historyLimit = Number.isInteger(options?.historyLimit) ? options.historyLimit : 0;
+  if (options && historyLimit > 0) {
+    const currentInput = typeof options.input === 'string' ? options.input : '';
+    const windowPrior = selectPriorMessages(options);
+    const calendar = options.calendar;
+    const confirmedDynamics = [];
+    for (let order = 0; order < eventEntries.length; order++) {
+      const [id, record] = eventEntries[order];
+      if (presetIds.has(id) || id.startsWith(DEBUT_PREFIX) || !isMap(record) || record.状态 !== 1) continue;
+      const at = calendar?.time(record.实际时间)?.[0] ?? -Infinity;
+      confirmedDynamics.push({id, record, order, at});
+    }
+    confirmedDynamics.sort((a, b) => (b.at - a.at) || (b.order - a.order));
+    const recentKeep = Math.min(2, Math.floor(historyLimit / 2));
+    const priorKeywordQuota = Math.max(0, Math.min(1, historyLimit - 4));
+    let priorKeywordKept = 0;
+    for (let index = 0; index < confirmedDynamics.length; index++) {
+      const {id, record} = confirmedDynamics[index];
+      if (index < recentKeep) continue;
+      const keywords = cleanedById.get(id) ?? [];
+      if (!keywords.length) continue;
+      const validKeywords = keywords.filter(item => typeof item === 'string' && item.trim());
+      if (!validKeywords.length) continue;
+      if (currentInput && hitsTerms([currentInput], [id, ...validKeywords])) continue;
+      if (!windowPrior.length) continue;
+      const idHitPrior = hitsTerms(windowPrior, [id]);
+      const kwHitPrior = hitsTerms(windowPrior, validKeywords);
+      if (idHitPrior || !kwHitPrior) continue;
+      if (priorKeywordKept < priorKeywordQuota) {
+        priorKeywordKept++;
+        continue;
+      }
+      setEventKeywords(id, nextEvents?.[id] ?? record, []);
+    }
   }
-  for (const {id, 内容: place} of list(catalog?.entries?.地点)) add(id, place?.名称);
+
+  return nextEvents ? {...state, 事件: nextEvents} : state;
+}
+
+function knownNames(catalog) {
+  const names = new Set();
+  for (const {id, 内容: group} of list(catalog?.groups)) {
+    addNormalizedNames(names, id, group?.显示名, ...list(group?.别名));
+    for (const version of list(group?.版本)) addNormalizedNames(names, version?.显示名, ...list(version?.别名));
+  }
+  for (const {id, 内容: place} of list(catalog?.entries?.地点)) addNormalizedNames(names, id, place?.名称);
   return [...names].sort((a, b) => b.length - a.length);
 }
 
@@ -44,9 +160,10 @@ function extractTokens(clueId, stripNames) {
       if (word.length >= 2 && word.length <= 4) tokens.add(word);
       continue;
     }
-    // 连写的汉字短语也可按主体唤醒，例如从「调查未接来电」提取「来电」。
+    // 短串保留 2..4 字切分以支持口语唤醒；6 字以上长串仅取 3..4 字避免跨词碎片误伤。
     const chars = [...word];
-    for (let size = Math.min(4, chars.length); size >= 2; size--) {
+    const minSize = chars.length >= 6 ? 3 : 2;
+    for (let size = Math.min(4, chars.length); size >= minSize; size--) {
       for (let start = 0; start + size <= chars.length; start++) {
         tokens.add(chars.slice(start, start + size).join(''));
       }
@@ -89,9 +206,17 @@ function isDue(clue, nowStart, calendar) {
   return Boolean(due && nowStart != null && nowStart >= due[0] && nowStart < due[1] + FORESHADOW_DUE_WINDOW_DAYS);
 }
 
-function changedScene(clue, scene, meta, currentFloor) {
+export function isLocationInClueScope(clue, currentLoc, catalog) {
+  const clueLocations = list(clue?.相关地点).filter(loc => typeof loc === 'string' && loc.trim()).map(loc => loc.trim());
+  const loc = typeof currentLoc === 'string' ? currentLoc.trim() : '';
+  if (!clueLocations.length || !loc) return false;
+  const targets = new Set(clueLocations);
+  return resolveLocationChain(catalog, loc).some(item => targets.has(item));
+}
+
+function changedScene(clue, scene, meta, currentFloor, catalog) {
   if (!meta || currentFloor <= (meta.lastTouchedFloor ?? meta.createdFloor ?? 0)) return false;
-  return (scene.lastLocation !== meta.lastLocation && list(clue.相关地点).includes(scene.lastLocation))
+  return (scene.lastLocation !== meta.lastLocation && isLocationInClueScope(clue, scene.lastLocation, catalog))
     || scene.lastTime !== meta.lastTime
     || list(clue.相关角色).some(role => scene.lastPresent.includes(role) && !list(meta.lastPresent).includes(role));
 }
@@ -114,9 +239,26 @@ export function filterPlayForeshadows({state, session, recentMessages = [], inpu
     const matches = foreshadowMatcher(id, stripNames);
     if (matches(input)) return true;
     const recentlyMentioned = recentStory.some(matches);
-    if (!recentlyMentioned && meta?.lastDueSurfacedTime !== scene.lastTime && isDue(clue, nowStart, calendar)) return true;
-    if (changedScene(clue, scene, meta, currentFloor)) return true;
-    const turnsSinceTouch = meta && Math.max(0, currentFloor - (meta.lastTouchedFloor ?? meta.createdFloor ?? 0));
+    const dueWake = !recentlyMentioned && meta?.lastDueSurfacedTime !== scene.lastTime && isDue(clue, nowStart, calendar);
+    if (dueWake) return true;
+    const clueLocations = list(clue.相关地点).filter(loc => typeof loc === 'string' && loc.trim());
+    const inScope = !clueLocations.length || !scene.lastLocation || isLocationInClueScope(clue, scene.lastLocation, catalog);
+    const awayFromClue = clueLocations.length > 0 && Boolean(scene.lastLocation) && !inScope;
+    const hasAgedMeta = Boolean(meta && (currentFloor > (meta.createdFloor ?? 0) || (meta.ignoredStreak ?? 0) >= 1));
+    if (awayFromClue && (hasAgedMeta || !recentlyMentioned)) {
+      suppressed.push({伏笔ID: id, 原因: '远离事发地'});
+      return false;
+    }
+    const lastTouchedFloor = meta?.lastTouchedFloor ?? meta?.createdFloor ?? 0;
+    const returnedToLocation = Boolean(meta && currentFloor > lastTouchedFloor
+      && clueLocations.length > 0 && scene.lastLocation && scene.lastLocation !== meta.lastLocation && inScope);
+    if (meta && (meta.ignoredStreak ?? 0) >= DEEP_DORMANCY_STREAK) {
+      if (returnedToLocation) return true;
+      suppressed.push({伏笔ID: id, 原因: '长期忽略休眠'});
+      return false;
+    }
+    if (changedScene(clue, scene, meta, currentFloor, catalog)) return true;
+    const turnsSinceTouch = meta && Math.max(0, currentFloor - lastTouchedFloor);
     const cooldown = meta && COOLDOWN_TURNS[Math.min(meta.ignoredStreak ?? 0, COOLDOWN_TURNS.length - 1)];
     const reason = recentlyMentioned ? '近期已提及' : turnsSinceTouch < cooldown ? '同场冷却中' : '';
     if (!reason) return true;
@@ -149,7 +291,10 @@ export function updateForeshadowMeta({prevMeta, prevState, nextState, keepJson, 
     const created = additions.has(id) || !previousIds.has(id);
     const matches = foreshadowMatcher(id, stripNames);
     const playerTouched = !created && matches(input);
-    const repeated = !created && !playerTouched && (updates.has(id) || matches(narration));
+    const clueLocations = list(clue.相关地点).filter(loc => typeof loc === 'string' && loc.trim());
+    const awayFromClue = clueLocations.length > 0 && Boolean(scene.lastLocation)
+      && !isLocationInClueScope(clue, scene.lastLocation, catalog);
+    const repeated = !created && !playerTouched && (updates.has(id) || (!awayFromClue && matches(narration)));
     if (created || playerTouched || repeated) {
       entries.push([id, {
         ...(!created && meta),
@@ -169,9 +314,11 @@ export function updateForeshadowMeta({prevMeta, prevState, nextState, keepJson, 
 export function formatForeshadowBookkeeperRules() {
   return [
     '## 动态伏笔建档与更新纪律',
-    '- 只建跨场景或跨日的未竟长线（约定、密查、倒计时、隐患）。手机刚震两下、灯闪、警笛、神色和眼前动作留近轮。',
-    '- 顺带提及且无新线索、新期限或性质转折，不更新。',
-    '- 落地、揭晓或因选择、离场失效，及时完结。',
-    '新增填短ID及内容。更新、完结用活跃ID。完结可填结果。关联角色限启用组，排除玩家。',
+    '- 只建跨场景或跨日长线（约定、密查、倒计时、隐患），手机刚震两下、灯闪、警笛、神色和眼前动作留近轮。',
+    '- 伏笔ID用2–6字核心物象短名，内容限1–2句不抄正文，相关角色只填核心涉事方，不挂全程同行队友。',
+    '- 顺带提及且无新线索、新期限或性质转折，不更新。落地、揭晓或因选择、离场失效，及时完结；换新线勿借用旧伏笔ID，新线取代旧传闻时同步完结旧项再建新短ID。',
+    '- 连续日常温存不逐轮拆建空壳事件，摘要限80–120字精炼事实；关键词只填专属物象/专名，禁填角色名或主角名、装备名及技能名；得装备/身份/知识或好感变化同步写变化（玩家可用角色.玩家.*）。',
+    '- 伤愈、伤势推进或换装先移除旧体貌变化再新增；知识限单句核心事实，不抄战报。',
+    '新增填短ID及内容，更新完结用活跃ID可填结果，角色限启用组禁玩家。',
   ].join('\n');
 }

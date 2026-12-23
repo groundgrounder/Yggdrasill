@@ -28,6 +28,8 @@ export {
 export {
   extractForeshadowTokens,
   matchesForeshadowText,
+  sanitizeDynamicEventKeywords,
+  sanitizeRoutedDynamicEvents,
   filterPlayForeshadows,
   updateForeshadowMeta,
   formatForeshadowBookkeeperRules,
