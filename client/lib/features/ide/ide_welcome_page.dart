@@ -235,6 +235,11 @@ class _IdeWelcomePageState extends State<IdeWelcomePage> {
     }
   }
 
+  bool _isBundledWorld(WorldMeta world) =>
+      world.sourceType == 'bundled' || world.id == 'sanguo-bundled';
+
+  bool get _hasBundledWorld => _worlds.any(_isBundledWorld);
+
   Future<void> _restoreBundledWorld() async {
     final bundled = await _loadBundledSanguoBytes();
     if (bundled == null || bundled.isEmpty || !mounted) return;
@@ -254,6 +259,31 @@ class _IdeWelcomePageState extends State<IdeWelcomePage> {
     } finally {
       if (mounted) setState(() => _loading = false);
     }
+  }
+
+  Future<void> _confirmResetBundledWorld() async {
+    final l10n = AppLocalizations.of(context)!;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext ctx) => AlertDialog(
+        key: const Key('reset-bundled-confirm-dialog'),
+        title: Text(l10n.libraryResetBundledTitle),
+        content: Text(l10n.libraryResetBundledBody),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: Text(l10n.commonCancel),
+          ),
+          FilledButton(
+            key: const Key('reset-bundled-confirm-btn'),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: Text(l10n.libraryResetBundledConfirm),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    await _restoreBundledWorld();
   }
 
   Future<void> _openLocalProjectInIde(
@@ -782,7 +812,7 @@ class _IdeWelcomePageState extends State<IdeWelcomePage> {
                 ),
               ),
               const Spacer(),
-              if (_worlds.isEmpty)
+              if (!_hasBundledWorld)
                 TextButton.icon(
                   key: const Key('ide-welcome-restore-bundled-btn'),
                   onPressed: _restoreBundledWorld,
@@ -878,6 +908,9 @@ class _IdeWelcomePageState extends State<IdeWelcomePage> {
                         ? null
                         : () => backupToCloud(context, cloud, workId: world.id),
                     onExportZip: () => _exportWorld(world, asPng: false),
+                    onResetBundled: _isBundledWorld(world)
+                        ? _confirmResetBundledWorld
+                        : null,
                     onDelete: () => _confirmDeleteWorld(world),
                   ),
                 };
@@ -1059,6 +1092,7 @@ class _ManagedWorkRow extends StatelessWidget {
     required this.onExportZip,
     required this.onDelete,
     this.onBackup,
+    this.onResetBundled,
   });
 
   final WorldMeta world;
@@ -1067,6 +1101,7 @@ class _ManagedWorkRow extends StatelessWidget {
   final VoidCallback onExportZip;
   final VoidCallback onDelete;
   final VoidCallback? onBackup;
+  final VoidCallback? onResetBundled;
 
   @override
   Widget build(BuildContext context) {
@@ -1179,6 +1214,9 @@ class _ManagedWorkRow extends StatelessWidget {
                     case 'zip':
                       onExportZip();
                       break;
+                    case 'reset_bundled':
+                      onResetBundled?.call();
+                      break;
                     case 'delete':
                       onDelete();
                       break;
@@ -1197,6 +1235,12 @@ class _ManagedWorkRow extends StatelessWidget {
                     PopupMenuItem<String>(
                       value: 'backup',
                       child: Text(l10n.webdavBackupAction),
+                    ),
+                  if (onResetBundled != null)
+                    PopupMenuItem<String>(
+                      key: Key('ide-welcome-world-reset-bundled-${world.id}'),
+                      value: 'reset_bundled',
+                      child: Text(l10n.libraryMenuResetBundled),
                     ),
                   const PopupMenuDivider(),
                   PopupMenuItem<String>(

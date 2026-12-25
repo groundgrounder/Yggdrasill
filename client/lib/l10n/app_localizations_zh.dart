@@ -206,6 +206,19 @@ class AppLocalizationsZh extends AppLocalizations {
   String get libraryRestoreBundled => '装入《三国演义》';
 
   @override
+  String get libraryMenuResetBundled => '重置示例作品';
+
+  @override
+  String get libraryResetBundledTitle => '重置示例作品';
+
+  @override
+  String get libraryResetBundledBody =>
+      '将《三国演义》恢复为当前内置最新版本。你在该示例中的改动会被清除，其他作品不受影响。';
+
+  @override
+  String get libraryResetBundledConfirm => '重置';
+
+  @override
   String get libraryDeleteConfirmTitle => '删除这部作品？';
 
   @override

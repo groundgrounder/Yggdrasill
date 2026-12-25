@@ -59,6 +59,9 @@ class _InMemoryIdeGateway with IdeGatewayStubMixin implements YggEngineGateway {
 
   final Map<String, String> files = <String, String>{};
   final List<String> savedPaths = <String>[];
+  final List<WorldMeta> worlds = <WorldMeta>[];
+  int installBundledCalls = 0;
+  int lastInstalledBundledBytes = 0;
 
   IdeWorkspaceSnapshot buildSnapshot() {
     final nodes = files.keys
@@ -321,7 +324,34 @@ class _InMemoryIdeGateway with IdeGatewayStubMixin implements YggEngineGateway {
 
   @override
   Future<List<WorldMeta>> storageListWorlds(String appDataDir) async =>
-      const <WorldMeta>[];
+      List<WorldMeta>.from(worlds);
+
+  @override
+  Future<WorldMeta> storageInstallBundledWorld({
+    required String appDataDir,
+    required Uint8List bundledSanguoZip,
+  }) async {
+    installBundledCalls++;
+    lastInstalledBundledBytes = bundledSanguoZip.length;
+    const bundled = WorldMeta(
+      id: 'sanguo-bundled',
+      title: '三国演义',
+      subtitle: '东汉末年',
+      sourceType: 'bundled',
+      createdAt: '2026-12-26T00:00:00Z',
+      updatedAt: '2026-12-26T00:00:00Z',
+      activeSaveId: 'main',
+      currentFloor: 0,
+      currentTime: '中平001年04月02日',
+      currentLocation: '涿县',
+      pendingGrowthCount: 0,
+      hasOriginCard: false,
+      novelChapterCount: 0,
+    );
+    worlds.removeWhere((w) => w.id == bundled.id);
+    worlds.insert(0, bundled);
+    return bundled;
+  }
 
   @override
   Future<AppSettings> storageLoadSettings(String appDataDir) async =>
@@ -594,6 +624,157 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('初始故事线'), findsOneWidget);
+  });
+
+  testWidgets('桌面欢迎页与移动书架：缺失示例常驻装入入口，内置示例菜单支持确认重置', (
+    WidgetTester tester,
+  ) async {
+    const userWorld = WorldMeta(
+      id: 'sandbox-user-1',
+      title: '雾港纪行',
+      subtitle: '海雾群岛',
+      sourceType: 'sandbox',
+      createdAt: '2026-12-25T00:00:00Z',
+      updatedAt: '2026-12-25T00:00:00Z',
+      activeSaveId: 'main',
+      currentFloor: 3,
+      currentTime: '纪元0001年02月01日',
+      currentLocation: '灯塔港',
+      pendingGrowthCount: 0,
+      hasOriginCard: false,
+      novelChapterCount: 0,
+    );
+
+    // 1. 桌面欢迎页：仅含非 bundled 作品时，仍显示「装入《三国演义》」，且普通作品菜单无重置项
+    await tester.binding.setSurfaceSize(const Size(1280, 820));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final desktopGw = _InMemoryIdeGateway()..worlds.add(userWorld);
+
+    await tester.pumpWidget(
+      YggdrasillApp(
+        gateway: desktopGw,
+        appDataDir: '/tmp/ygg-bundled-desktop-ui',
+        initialSettings: defaultAppSettings(),
+        initialWorlds: const <WorldMeta>[userWorld],
+        forceDesktopShell: true,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const Key('ide-welcome-restore-bundled-btn')),
+      findsOneWidget,
+    );
+    await tester.tap(
+      find.byKey(const Key('ide-welcome-world-menu-sandbox-user-1')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('重置示例作品'), findsNothing);
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
+
+    // 点击装入后触发 storageInstallBundledWorld 并刷新显示《三国演义》
+    await tester.tap(find.byKey(const Key('ide-welcome-restore-bundled-btn')));
+    await tester.pumpAndSettle();
+    expect(desktopGw.installBundledCalls, 1);
+    expect(desktopGw.lastInstalledBundledBytes, greaterThan(0));
+    expect(
+      find.byKey(const Key('ide-welcome-restore-bundled-btn')),
+      findsNothing,
+    );
+    expect(
+      find.byKey(const Key('ide-welcome-world-sanguo-bundled')),
+      findsOneWidget,
+    );
+
+    // 2. 桌面欢迎页：打开内置示例菜单点击「重置示例作品」，取消不调用，确认后调用
+    await tester.tap(
+      find.byKey(const Key('ide-welcome-world-menu-sanguo-bundled')),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const Key('ide-welcome-world-reset-bundled-sanguo-bundled')),
+      findsOneWidget,
+    );
+    await tester.tap(
+      find.byKey(const Key('ide-welcome-world-reset-bundled-sanguo-bundled')),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const Key('reset-bundled-confirm-dialog')),
+      findsOneWidget,
+    );
+    expect(find.text('重置示例作品'), findsOneWidget);
+    expect(
+      find.text('将《三国演义》恢复为当前内置最新版本。你在该示例中的改动会被清除，其他作品不受影响。'),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(desktopGw.installBundledCalls, 1);
+
+    await tester.tap(
+      find.byKey(const Key('ide-welcome-world-menu-sanguo-bundled')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const Key('ide-welcome-world-reset-bundled-sanguo-bundled')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('reset-bundled-confirm-btn')));
+    await tester.pumpAndSettle();
+    expect(desktopGw.installBundledCalls, 2);
+
+    // 3. 移动书架：非空但缺失示例时顶部操作区显示装入入口，普通卡无重置项，装入后示例卡支持确认重置
+    await tester.binding.setSurfaceSize(const Size(412, 892));
+    final mobileGw = _InMemoryIdeGateway()..worlds.add(userWorld);
+
+    await tester.pumpWidget(
+      KeyedSubtree(
+        key: const ValueKey<String>('mobile-bundled-ui'),
+        child: YggdrasillApp(
+          gateway: mobileGw,
+          appDataDir: '/tmp/ygg-bundled-mobile-ui',
+          initialSettings: defaultAppSettings(),
+          initialWorlds: const <WorldMeta>[userWorld],
+          forceDesktopShell: false,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const Key('library-restore-bundled-button')),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const Key('world-card-menu-sandbox-user-1')));
+    await tester.pumpAndSettle();
+    expect(find.text('重置示例作品'), findsNothing);
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('library-restore-bundled-button')));
+    await tester.pumpAndSettle();
+    expect(mobileGw.installBundledCalls, 1);
+    expect(
+      find.byKey(const Key('library-restore-bundled-button')),
+      findsNothing,
+    );
+    expect(find.byKey(const Key('world-card-sanguo-bundled')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('world-card-menu-sanguo-bundled')));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const Key('world-card-reset-bundled-sanguo-bundled')),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const Key('reset-bundled-confirm-dialog')),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const Key('reset-bundled-confirm-btn')));
+    await tester.pumpAndSettle();
+    expect(mobileGw.installBundledCalls, 2);
   });
 
   test('UI 源码（lib/features/**、lib/widgets/**、lib/theme/** 与 lib/app.dart）严格 0 处非注释硬编码中文', () {

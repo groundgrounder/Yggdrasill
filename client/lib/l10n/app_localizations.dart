@@ -460,6 +460,30 @@ abstract class AppLocalizations {
   /// **'装入《三国演义》'**
   String get libraryRestoreBundled;
 
+  /// No description provided for @libraryMenuResetBundled.
+  ///
+  /// In zh, this message translates to:
+  /// **'重置示例作品'**
+  String get libraryMenuResetBundled;
+
+  /// No description provided for @libraryResetBundledTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'重置示例作品'**
+  String get libraryResetBundledTitle;
+
+  /// No description provided for @libraryResetBundledBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'将《三国演义》恢复为当前内置最新版本。你在该示例中的改动会被清除，其他作品不受影响。'**
+  String get libraryResetBundledBody;
+
+  /// No description provided for @libraryResetBundledConfirm.
+  ///
+  /// In zh, this message translates to:
+  /// **'重置'**
+  String get libraryResetBundledConfirm;
+
   /// No description provided for @libraryDeleteConfirmTitle.
   ///
   /// In zh, this message translates to:

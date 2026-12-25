@@ -205,6 +205,11 @@ class _LibraryPageState extends State<LibraryPage> {
     }
   }
 
+  bool _isBundledWorld(WorldMeta world) =>
+      world.sourceType == 'bundled' || world.id == 'sanguo-bundled';
+
+  bool get _hasBundledWorld => _worlds.any(_isBundledWorld);
+
   Future<void> _restoreBundledWorld() async {
     final bundled = await _loadBundledSanguoBytes();
     if (bundled == null || bundled.isEmpty || !mounted) return;
@@ -224,6 +229,31 @@ class _LibraryPageState extends State<LibraryPage> {
     } finally {
       if (mounted) setState(() => _loading = false);
     }
+  }
+
+  Future<void> _confirmResetBundledWorld() async {
+    final l10n = AppLocalizations.of(context)!;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext ctx) => AlertDialog(
+        key: const Key('reset-bundled-confirm-dialog'),
+        title: Text(l10n.libraryResetBundledTitle),
+        content: Text(l10n.libraryResetBundledBody),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: Text(l10n.commonCancel),
+          ),
+          FilledButton(
+            key: const Key('reset-bundled-confirm-btn'),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: Text(l10n.libraryResetBundledConfirm),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    await _restoreBundledWorld();
   }
 
   Future<void> _openWorld(
@@ -502,6 +532,13 @@ class _LibraryPageState extends State<LibraryPage> {
                               ),
                               label: Text(l10n.libraryActionImport),
                             ),
+                            if (_worlds.isNotEmpty && !_hasBundledWorld)
+                              OutlinedButton.icon(
+                                key: const Key('library-restore-bundled-button'),
+                                onPressed: _restoreBundledWorld,
+                                icon: const Icon(YggIcons.work, size: 16),
+                                label: Text(l10n.libraryRestoreBundled),
+                              ),
                           ],
                         ),
                       ),
@@ -605,6 +642,10 @@ class _LibraryPageState extends State<LibraryPage> {
                                                       cloud,
                                                       workId: world.id,
                                                     ),
+                                              onResetBundled:
+                                                  _isBundledWorld(world)
+                                                  ? _confirmResetBundledWorld
+                                                  : null,
                                               onDelete: () =>
                                                   _confirmDeleteWorld(world),
                                             ),
@@ -779,6 +820,7 @@ class _WorldShelfCard extends StatelessWidget {
     required this.onExportZip,
     required this.onDelete,
     this.onBackup,
+    this.onResetBundled,
     this.compactCard = false,
   });
 
@@ -792,6 +834,7 @@ class _WorldShelfCard extends StatelessWidget {
   final bool compactCard;
 
   final VoidCallback? onBackup;
+  final VoidCallback? onResetBundled;
 
   @override
   Widget build(BuildContext context) {
@@ -854,6 +897,9 @@ class _WorldShelfCard extends StatelessWidget {
                         case 'zip':
                           onExportZip();
                           break;
+                        case 'reset_bundled':
+                          onResetBundled?.call();
+                          break;
                         case 'delete':
                           onDelete();
                           break;
@@ -881,6 +927,12 @@ class _WorldShelfCard extends StatelessWidget {
                         PopupMenuItem<String>(
                           value: 'backup',
                           child: Text(l10n.webdavBackupAction),
+                        ),
+                      if (onResetBundled != null)
+                        PopupMenuItem<String>(
+                          key: Key('world-card-reset-bundled-${world.id}'),
+                          value: 'reset_bundled',
+                          child: Text(l10n.libraryMenuResetBundled),
                         ),
                       PopupMenuItem<String>(
                         value: 'delete',
