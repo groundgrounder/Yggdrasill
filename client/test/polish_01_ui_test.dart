@@ -273,10 +273,31 @@ void main() {
     testWidgets('DesktopTitleBar uses dark low-contrast bottom edge in dark mode', (
       WidgetTester tester,
     ) async {
+      // 默认素白暗色使用不透明低亮度石板灰底边
       await tester.pumpWidget(
         MaterialApp(
           theme: YggTheme.light(),
           darkTheme: YggTheme.dark(),
+          themeMode: ThemeMode.dark,
+          home: const Scaffold(
+            body: DesktopTitleBar(barKey: Key('test-gallery-dark-titlebar')),
+          ),
+        ),
+      );
+      final galleryDarkContainer = tester.widget<Container>(
+        find.byKey(const Key('test-gallery-dark-titlebar')),
+      );
+      final galleryDarkDeco = galleryDarkContainer.decoration! as BoxDecoration;
+      expect(
+        (galleryDarkDeco.border! as Border).bottom.color,
+        YggThemeTokens.galleryDark.borderSubtle,
+      );
+
+      // 暖纸暗色保持低亮度过渡底边
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: YggTheme.light(preset: YggThemePreset.paper),
+          darkTheme: YggTheme.dark(preset: YggThemePreset.paper),
           themeMode: ThemeMode.dark,
           home: const Scaffold(
             body: DesktopTitleBar(barKey: Key('test-dark-titlebar')),
@@ -299,11 +320,11 @@ void main() {
         greaterThan(YggThemeTokens.charcoalDark.canvas.computeLuminance()),
       );
 
-      // 亮色模式保持暖纸细边线
+      // 暖纸亮色保持细边线
       await tester.pumpWidget(
         MaterialApp(
-          theme: YggTheme.light(),
-          darkTheme: YggTheme.dark(),
+          theme: YggTheme.light(preset: YggThemePreset.paper),
+          darkTheme: YggTheme.dark(preset: YggThemePreset.paper),
           themeMode: ThemeMode.light,
           home: const Scaffold(
             body: DesktopTitleBar(barKey: Key('test-light-titlebar')),

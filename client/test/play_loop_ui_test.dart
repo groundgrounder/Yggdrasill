@@ -1100,11 +1100,11 @@ void main() {
     expect(find.text('第 0 轮'), findsNothing);
     expect(find.text('第 0 楼'), findsNothing);
 
-    // 切换深炭暗色主题
+    // 切换暗色主题（默认素白暗色）
     await tester.tap(find.byKey(const Key('theme-toggle-button')));
     await tester.pumpAndSettle();
     final darkScaffold = tester.widget<Scaffold>(find.byType(Scaffold).first);
-    expect(darkScaffold.backgroundColor, YggThemeTokens.charcoalDark.canvas);
+    expect(darkScaffold.backgroundColor, YggThemeTokens.galleryDark.canvas);
 
     // 点击「一句开世界」创建零预设热生长世界
     await tester.tap(find.byKey(const Key('library-new-world-button')));

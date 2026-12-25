@@ -279,6 +279,10 @@ class _AgentTestGateway with IdeGatewayStubMixin implements YggEngineGateway {
       '{"world_id":"$worldId","world_title":"雾港","manifest":{"book_title":"雾港","author_note":"","default_style":"","chapters":[],"updated_at":"2026-12-09T00:00:00Z"},"branches":[],"active_chapter_id":null,"active_content":""}';
 
   @override
+  Future<List<WorldMeta>> storageListWorlds(String appDataDir) async =>
+      const <WorldMeta>[];
+
+  @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 

@@ -16,6 +16,7 @@ import 'package:yggdrasill_client/l10n/app_localizations.dart';
 import 'package:yggdrasill_client/models/ide_models.dart';
 import 'package:yggdrasill_client/models/ide_visual_models.dart';
 import 'package:yggdrasill_client/theme/ygg_theme.dart';
+import 'package:yggdrasill_client/theme/ygg_tokens.dart';
 
 import 'ide_gateway_stub_mixin.dart';
 
@@ -728,6 +729,10 @@ class _Wave4BTestGateway with IdeGatewayStubMixin implements YggEngineGateway {
   }
 
   @override
+  Future<List<WorldMeta>> storageListWorlds(String appDataDir) async =>
+      const <WorldMeta>[];
+
+  @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
@@ -1293,13 +1298,29 @@ void main() {
     final dark = yggEditorialTerminalTheme(Brightness.dark);
     expect(light.background, const Color(0xFFFAF7F0));
     expect(dark.background, const Color(0xFF171614));
+    final galleryLightTerm = yggEditorialTerminalTheme(
+      Brightness.light,
+      preset: YggThemePreset.gallery,
+    );
+    final galleryDarkTerm = yggEditorialTerminalTheme(
+      Brightness.dark,
+      preset: YggThemePreset.gallery,
+    );
+    expect(
+      galleryLightTerm.background,
+      YggThemeTokens.galleryLight.terminalBackground,
+    );
+    expect(
+      galleryDarkTerm.background,
+      YggThemeTokens.galleryDark.terminalBackground,
+    );
     expect(resolveAutoWorldTreeDensity(0.18), WorldTreeDensity.microDot);
     expect(resolveAutoWorldTreeDensity(0.40), WorldTreeDensity.compactBlock);
     expect(resolveAutoWorldTreeDensity(0.70), WorldTreeDensity.standardNode);
     expect(resolveAutoWorldTreeDensity(1.10), WorldTreeDensity.detailCard);
 
     // 4B 打磨 #1：深炭暗色 SnackBar 主题配色与细描边
-    final darkTheme = YggTheme.dark();
+    final darkTheme = YggTheme.dark(preset: YggThemePreset.paper);
     expect(darkTheme.snackBarTheme.backgroundColor, const Color(0xFF2A2824));
     expect(
       darkTheme.snackBarTheme.contentTextStyle?.color,

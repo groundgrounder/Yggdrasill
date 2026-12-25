@@ -17,6 +17,8 @@ import 'package:yggdrasill_client/models/ide_models.dart';
 import 'package:yggdrasill_client/models/play_models.dart';
 import 'package:yggdrasill_client/theme/ygg_icons.dart';
 import 'package:yggdrasill_client/theme/ygg_theme.dart';
+import 'package:yggdrasill_client/theme/ygg_tokens.dart';
+import 'package:yggdrasill_client/widgets/ygg_particle_tree.dart';
 
 import 'ide_gateway_stub_mixin.dart';
 
@@ -840,6 +842,40 @@ void main() {
           IdeWelcomePage(
             gateway: gw,
             appDataDir: '/tmp/ygg-p02-a5',
+            settings: settings,
+            onSettingsUpdated: (_) {},
+            themeMode: ThemeMode.light,
+            onToggleTheme: () {},
+            initialWorlds: worlds,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      for (final key in const <Key>[
+        Key('ide-welcome-local-/tmp/local-work'),
+        Key('ide-welcome-world-sanguo-bundled'),
+        Key('ide-welcome-world-sandbox-1'),
+      ]) {
+        expect(
+          find.descendant(
+            of: find.byKey(key),
+            matching: find.byType(YggPixelClusterGlyph),
+          ),
+          findsOneWidget,
+        );
+      }
+
+      // 显式暖纸预设下保留统一作品图标 YggIcons.work
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: YggTheme.light(preset: YggThemePreset.paper),
+          locale: const Locale('zh'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: IdeWelcomePage(
+            gateway: gw,
+            appDataDir: '/tmp/ygg-p02-a5-paper',
             settings: settings,
             onSettingsUpdated: (_) {},
             themeMode: ThemeMode.light,

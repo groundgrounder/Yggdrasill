@@ -520,8 +520,8 @@ void main() {
         expect(playBarRect.height, inInclusiveRange(38.0, 42.0));
 
         final expectedSurfaceElevated = c.themeMode == ThemeMode.dark
-            ? YggThemeTokens.charcoalDark.surfaceElevated
-            : YggThemeTokens.paperLight.surfaceElevated;
+            ? YggThemeTokens.galleryDark.surfaceElevated
+            : YggThemeTokens.galleryLight.surfaceElevated;
         final playBarContainer = tester.widget<Container>(playBarFinder);
         final playBarDeco = playBarContainer.decoration! as BoxDecoration;
         expect(playBarDeco.color, expectedSurfaceElevated);

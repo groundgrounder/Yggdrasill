@@ -1,6 +1,6 @@
 # Yggdrasill 客户端设计规范（`DESIGN.md`）
 
-> 本规范固化 `D-2026-12-08-04`, `D-2026-12-09-01`, `D-2026-12-09-02`, `D-2026-12-09-03`, `D-2026-12-09-04`, `D-2026-12-09-05`, `D-2026-12-09-06`, `D-2026-12-09-07`, `D-2026-12-10-01`, `D-2026-12-10-05`, `D-2026-12-11-01`, `D-2026-12-11-02` 与 `D-2026-12-14-02` 决策，作为 `client/` 桌面端与移动端界面的统一设计基线。
+> 本规范固化 `D-2026-12-08-04`, `D-2026-12-09-01`, `D-2026-12-09-02`, `D-2026-12-09-03`, `D-2026-12-09-04`, `D-2026-12-09-05`, `D-2026-12-09-06`, `D-2026-12-09-07`, `D-2026-12-10-01`, `D-2026-12-10-05`, `D-2026-12-11-01`, `D-2026-12-11-02`, `D-2026-12-14-02` 与 `D-2026-12-26-02` 决策，作为 `client/` 桌面端与移动端界面的统一设计基线。
 
 ---
 
@@ -17,38 +17,44 @@
 
 ## 2. 色彩系统
 
-界面不采用纯白 `#FFFFFF`、纯黑 `#000000`、默认 Material 3 紫灰底色（`surfaceTint` 恒为 `Colors.transparent`）、厚重立体阴影及装饰性绿色或彩虹胶囊；保留暖纸亮与深炭暗纸色底面，执行**无边框平面书页风**与**纯墨白无彩色主强调**（`D-2026-12-09-03`）：
+界面不采用纯白 `#FFFFFF`、纯黑 `#000000`、默认 Material 3 紫灰底色（`surfaceTint` 恒为 `Colors.transparent`）、厚重立体阴影及装饰性绿色或彩虹标签。应用提供**素白（默认，单平面 1 px 细线网格）**与**暖纸（第二套，无边框平面书页）**两套预设，均采用纯墨白无彩色主强调，并在设置页「阅读」分区通过「主题风格（素白 | 暖纸）」与「外观模式（亮色 | 暗色 | 跟随系统）」正交切换并保存（`D-2026-12-26-02`）：
 
-- **无边框平面控件**：
-  - 次要按钮、文字按钮、图标按钮、下拉触发器（`YggCompactDropdown`）、分段条（`YggSegmentedControl`）、工具栏动作、标签关闭、导航项、微标签与列表行均采用无边框纯平面形态；
-  - 默认态不加外框线，通过 `surfaceSubtle`, `surfaceElevated` 与 `accentPrimarySoft` 低透明底色微差呈现 `hover / focus / active / selected` 状态；
-  - 仅主操作填充按钮、文本输入框、面板结构分隔线与弹出浮层菜单保留必要边界。
+- **双预设表面策略**：
+  - **素白（`YggThemePreset.gallery`，默认）**：顶栏、左轨、侧栏与主工作区共用同一平面（亮 `#FAFAF8`、暗 `#0D1117`），以 `1 px` `borderSubtle` 细线（暗色为不透明石板灰 `#1E2631`）划分结构；`OutlinedButton` 使用透明底配 `borderStrong` 细框，`YggCard` 默认绘 `1 px` `borderSubtle` 边线，`YggSegmentedControl` 选中项附 `1 px` `borderSubtle` 边线，`YggPill` 采用 `3.5 px` 方角签；
+  - **暖纸（`YggThemePreset.paper`，保留）**：保留米纸与深炭多层微差底面及无边框平面控件，通过 `surfaceSubtle`, `surfaceElevated` 与 `accentPrimarySoft` 呈现 `hover / focus / active / selected` 状态，`YggPill` 保持 `999 px` 胶囊。
 - **用色比例纪律（90-9-1）**：
-  - **90% 中性纸墨阶**：欢迎页与移动端作品徽标及图标、写作设定胶囊（`初始故事线` / 时间 / `视角`）、`开场白`、编辑与阅读分段条、左侧 56 px 导航轨选中态、当前窗格 1.5 px 顶边聚焦线、事件树选中节点边框与中性 `打开源码` 按钮、分支推演计数为 0 的统计胶囊、底栏 0 错状态圆点，全部使用中性纸墨阶；
-  - **9% 主操作按钮（纯墨白）**：仅当前页面主动作按钮（欢迎页与移动端 `新建作品`、扮演发送按钮、弹窗主确认按钮）使用纯平面炭墨（亮色 `#22201D` + `#FCFBF8` 字）或象牙白（暗色 `#EDEAE2` + `#171614` 字）；
-  - **1% 真实语义色**：仅用于真实错误（`semanticError` 砖红 `#9E3E37` / `#D97A73`）、未保存脏点与外部修改或待审阅警告（`semanticWarning` 暖茶琥珀 `#A36A2B` / `#CFA05E`），以及变动对比新增行与分支推演计数大于 0 的状态提示；
-  - **语法着色收敛**：YAML 编辑器与终端键名使用暖褐茶棕（`#8E5C38` / `#C99D72`），数值与引用使用柔和灰蓝（`#476278` / `#93AFC4`），正文采用主墨色。
+  - **90% 中性纸墨阶**：欢迎页与移动端作品徽标及图标、写作设定标签（`初始故事线` / 时间 / `视角`）、`开场白`、编辑与阅读分段条、左侧 56 px 导航轨选中态、事件树选中节点边框与中性 `打开源码` 按钮、分支推演计数为 0 的统计标签、底栏 0 错状态圆点，全部使用中性纸墨阶；
+  - **9% 主操作按钮（纯墨白）**：仅当前页面主动作按钮（欢迎页与移动端 `新建作品`、扮演发送按钮、弹窗主确认按钮）使用纯平面墨色（素白亮 `#141413` / 暗 `#E6EDF3`，暖纸亮 `#22201D` / 暗 `#EDEAE2`）；
+  - **1% 真实语义色**：仅用于真实错误（`semanticError`）、未保存脏点与外部修改或待审阅警告（`semanticWarning`），以及变动对比新增行与分支推演计数大于 0 的状态提示；
+  - **领域色收拢**：YAML 键值（`yamlKey` / `yamlNumber`）、错误行软底色（`semanticErrorSoft`）、地图水陆边与点阵（`mapWater` / `mapLand` / `mapBorder` / `dotGrid`）、终端底色（`terminalBackground`）与遮罩（`scrim`）全部归入 `YggThemeTokens`；终端 `xterm.dart` ANSI 16 色随 `preset` 切换素白冷墨石板或暖纸书卷两套低饱和色板。
+- **子主题收口**：`YggTheme._build` 统一装配 `inputDecorationTheme`（6 态 `OutlineInputBorder` 圆角均为 `tokens.radiusSm`）、`dialogTheme`（圆角 `tokens.radiusLg`、`1 px` `borderSubtle` 边线、零阴影）与 `bottomSheetTheme`（顶部圆角 `tokens.radiusLg`、零阴影）。
 
-| 令牌 | 暖纸亮（Paper Light） | 深炭暗（Charcoal Dark） | 用途 |
-|---|---|---|---|
-| `canvas` | `#F7F4EE` | `#171614` | 应用底层画布、空窗格背景 |
-| `surface` | `#FCFBF8` | `#1F1E1B` | 写作与阅读区、编辑器主表面、当前标签、作品列表纸面 |
-| `surfaceElevated` | `#F3EFE6` | `#2F2C27` | 42 px 顶栏、56 px 左导航轨、悬停微抬升 |
-| `surfaceSubtle` | `#EFECE4` | `#282622` | 左侧面板底色、分段条槽底、次要按钮与常规中性胶囊底色 |
-| `inkPrimary` | `#22201D` | `#EDEAE2` | 正文、主标题、当前选中项（对比度 ≥ 11:1） |
-| `inkSecondary` | `#6A655D` | `#9C968B` | 次要文案、非选中图标（对比度 ≥ 4.6:1） |
-| `inkTertiary` | `#8F897F` | `#767066` | 占位提示、时间线次要标注、0 错状态圆点 |
-| `borderSubtle` | `rgba(34,32,29,0.10)` | `rgba(237,234,226,0.12)` | 面板结构分隔线与浮层菜单边界 |
-| `borderStrong` | `rgba(34,32,29,0.20)` | `rgba(237,234,226,0.22)` | 文本框焦点提示、结构选中边界 |
-| `accentPrimary` | `#22201D`（`onPrimary: #FCFBF8`） | `#EDEAE2`（`onPrimary: #171614`） | 主操作按钮、当前窗格 1.5 px 顶线、选中态与聚焦边框 |
-| `accentPrimarySoft` | `rgba(34,32,29,0.08)`（`#1422201D`） | `rgba(237,234,226,0.12)`（`#1FEDEAE2`） | 导航、侧栏与窗格拖拽高亮底色 |
-| `semanticError` | `#9E3E37` | `#D97A73` | 校验错误、破坏性操作、推演未发生大于 0 |
-| `semanticWarning` | `#A36A2B`（soft `0x16A36A2B`） | `#CFA05E`（soft `0x22CFA05E`） | 未保存脏点、外部修改冲突、设定变更待审阅、推演改道或停滞大于 0 |
-| `semanticSuccess` | `#566E59` | `#88A38B` | 改动对比新增行与推演新发生大于 0 |
-| `semanticInfo` | `#476278` | `#8CA8BC` | 提示级诊断与 YAML 符号引用链接 |
+| 令牌 | 素白亮（默认） | 素白暗（默认） | 暖纸亮 | 暖纸暗 | 用途 |
+|---|---|---|---|---|---|
+| `canvas` / `surface` | `#FAFAF8` | `#0D1117` | `#F7F4EE` / `#FCFBF8` | `#171614` / `#1F1E1B` | 画布与工作区主表面 |
+| `surfaceElevated` | `#FAFAF8` | `#0D1117` | `#F3EFE6` | `#2F2C27` | 42 px 顶栏、56 px 左导航轨 |
+| `surfaceSubtle` | `#F3F2EE` | `#131921` | `#EFECE4` | `#282622` | 次要底面与分段条槽底 |
+| `tagBackground` | `rgba(20,20,19,0.055)` | `rgba(230,237,243,0.086)` | `#EFECE4` | `#282622` | 轻底标签与素白拆分按钮底色 |
+| `inkPrimary` | `#141413` | `#E6EDF3` | `#22201D` | `#EDEAE2` | 正文、主标题、选中项 |
+| `inkSecondary` | `#575651` | `#9198A1` | `#6A655D` | `#9C968B` | 次要文案与非选中图标 |
+| `inkTertiary` | `#8C8A83` | `#6E7681` | `#8F897F` | `#767066` | 占位提示与辅助标注 |
+| `borderSubtle` | `rgba(20,20,19,0.09)` | `#1E2631` | `rgba(34,32,29,0.10)` | `#2B2925` | 细线网格与结构分隔线 |
+| `borderStrong` | `rgba(20,20,19,0.22)` | `rgba(230,237,243,0.26)` | `rgba(34,32,29,0.20)` | `rgba(237,234,226,0.22)` | 焦点边框与素白细框按钮 |
+| `accentPrimary` | `#141413` | `#E6EDF3` | `#22201D` | `#EDEAE2` | 主操作按钮与选中强调（`onPrimary` 对应底面） |
+| `accentPrimarySoft` | `rgba(20,20,19,0.06)` | `rgba(230,237,243,0.09)` | `rgba(34,32,29,0.08)` | `rgba(237,234,226,0.12)` | 悬停与拖拽高亮底色 |
+| `semanticSuccess` | `#2F6A4F` | `#76A989` | `#566E59` | `#88A38B` | 新增行与成功态（配套 `semanticSuccessSoft`） |
+| `semanticWarning` | `#945D20` | `#CFA05E` | `#A36A2B` | `#CFA05E` | 脏点与待审阅警告（配套 `semanticWarningSoft`） |
+| `semanticError` | `#A13A34` | `#DE7670` | `#9E3E37` | `#D97A73` | 校验错误与破坏操作（配套 `semanticErrorSoft`） |
+| `semanticInfo` | `#2B506E` | `#8AB0CC` | `#476278` | `#8CA8BC` | 提示诊断与引用链接（配套 `semanticInfoSoft`） |
+| `yamlKey` / `yamlNumber` | `#234866` / `#386360` | `#93B8D4` / `#86B5B1` | `#8E5C38` / `#476278` | `#C99D72` / `#93AFC4` | YAML 键名与数值高亮 |
+| `mapLand` / `mapWater` / `mapBorder` | `#FAFAF8` / `#D7E3EC` / `#CFD0C9` | `#131921` / `#1C2D3D` / `#2B3645` | `#EAE3D2` / `#C8D8E4` / `#D8D1C4` | `#24221E` / `#273847` / `#3A362F` | 地图 SVG 底图语义色 |
+| `dotGrid` | `rgba(20,20,19,0.10)` | `rgba(230,237,243,0.11)` | `rgba(34,32,29,0.13)` | `rgba(237,234,226,0.14)` | 地图点阵颜色 |
+| `terminalBackground` | `#F6F5F1` | `#0A0E13` | `#FAF7F0` | `#171614` | 终端背景色 |
+| `scrim` | `rgba(20,20,19,0.35)` | `rgba(0,0,0,0.56)` | `rgba(0,0,0,0.40)` | `rgba(0,0,0,0.40)` | 弹层与遮罩背景 |
 
+- **圆角刻度**：素白采用利落几何圆角 `radiusXs 3 px` / `radiusTag 3.5 px` / `radiusSm 4 px` / `radiusMd 6 px` / `radiusLg 6 px`；暖纸保持书卷圆角 `radiusXs 4 px` / `radiusTag 999 px` / `radiusSm 6 px` / `radiusMd 10 px` / `radiusLg 14 px`。
 - **排版字体**：固定桌面刻度（`headline 22–24 px`、`title 15–18 px`、`body 14 px`、`label 11–12 px`），写作与扮演正文默认 `16 pt / lineHeight 1.75 / FontWeight.w400 / maxLineWidth 680 px`。UI 与等宽字体栈按平台区分（`ygg_tokens.dart`, `ygg_theme.dart`）：Windows 使用 `Segoe UI` + `Microsoft YaHei UI` 与 `Cascadia Mono` / `Consolas` + `Microsoft YaHei UI`，避免回退至宋体；macOS 使用系统字体 + `PingFang SC` 与 `SF Mono` + `Menlo`；Linux 使用 `Noto Sans CJK SC` 与 `monospace`。YAML 源码编辑器通过 `StrutStyle(forceStrutHeight: true)` 锁定行高以保证中英混排行号对齐。
-- **间距规范**：遵循 `4 / 8 / 16 / 24 / 32 px` 网格；控件圆角 `6 px`（`YggRadii.sm`），卡片 `10–14 px`（`YggRadii.md/lg`）。
+- **间距规范**：遵循 `4 / 8 / 16 / 24 / 32 px` 网格（`YggSpacing` 仅保留活跃的 `xs/sm/md/lg/xl`）。
 
 ---
 
@@ -59,13 +65,13 @@
    - 将 `.closeButton`、`.miniaturizeButton`、`.zoomButton` 三枚原生红绿灯垂直中线对齐于 `42 pt` 顶栏中线（窗口顶部向下 `21 pt`），保持 macOS 标准水平间距并落在左侧 `78 px` 安全区内；在首次显示、窗口缩放、退出全屏与标题栏视图重新布局后自动保持位置不回弹。
    - 注册轻量 `FlutterMethodChannel("yggdrasill/window")`，提供 `startDragging` 与 `toggleMaximize`。
    - 共享 `DesktopTitleBar`（42 px 高）在 macOS 自动预留左侧 `78 px` 交通灯安全区；空白区支持左键拖拽移窗与双击缩放，统一复用于桌面欢迎页、主工作台、设置页与引擎诊断页（桌面设置页与诊断页返回按钮提示统一为 `返回`，诊断页右侧放置无边框主题切换图标按钮，移动端保留简洁 `AppBar`）。
-2. **单主列欢迎页（`ide_welcome_page.dart`，`D-2026-12-09-04`）**：
+2. **单主列欢迎页（`ide_welcome_page.dart`，`D-2026-12-09-04` / `D-2026-12-26-02`）**：
    - 顶栏仅保留交通灯安全区、空白拖拽区与右侧主题/设置图标按钮，不渲染应用图标，也不重复显示应用名称；
-   - 主区域采用居中单列布局（最大宽 `820 px`），页头仅展示单名 `Yggdrasill`（无应用图标、无宣传口号副标题）；
+   - 主区域采用居中单列布局（最大宽 `820 px`）。**素白**预设下，顶部为 `minHeight 168 px` 的像素粒子世界树题头（左列 `36 px w600` `Yggdrasill` + 3 枚主操作按钮，右侧背景叠放与 `docs/assets/hero-light.svg` 同源的静态 `YggParticleTreeMasthead` 并带左侧渐隐遮罩，底部 `1 px` `borderSubtle` 分隔线）；**暖纸**预设保留紧凑单名页头；
    - 操作栏精简为 3 枚按钮：`新建作品`（主操作按钮）、`打开目录`、`导入`；
    - 点击 `新建作品` 弹出统一单表单新建作品弹窗，直出创作字段（`作品名称`、`世界背景（可选）`、`主角（可选）`、`开场白（可选）`），默认直接创建应用内作品；桌面端底部默认折叠 `高级` 展开区，展开后可填写 `使用指定目录`（配合 `选择目录`）将同一套创作字段初始化到指定目录并打开桌面工作台；
-   - 主体为单一平权「我的作品」列表，融合全部作品并统一使用 `YggIcons.work` 图标；扮演进度为 0 轮时隐藏轮次徽标，大于 0 时显示 `第 N 轮`。
-   - 顶栏作品切换菜单（`ide_shell_page.dart`）同步精简为单一「我的作品」列表、`打开目录…` 与 `返回欢迎页`。
+   - 主体为单一平权「我的作品」列表：素白预设下去除圆角灰底外框，采用标题下 `1 px` `borderStrong` 横线与行底 `1 px` `borderSubtle` 横线名录，行首以 `11×11` `YggPixelClusterGlyph` 像素簇标识作品；暖纸预设保留圆角纸面列表与 `YggIcons.work` 图标；扮演进度为 0 轮时隐藏轮次徽标，大于 0 时显示 `第 N 轮`。
+   - 顶栏作品切换触发器（`ide_shell_page.dart`）在素白预设下行首渲染 `YggPixelClusterGlyph`，暖纸预设保留 `YggIcons.work`；菜单统一为「我的作品」列表、`打开目录…` 与 `返回欢迎页`。
 3. **原生菜单栏快捷键**：
    - Linux（`client/linux/runner/my_application.cc`）移除冗余 `GtkHeaderBar`；Windows 保持标准窗口。
    - `PlatformMenuBar`（应用 / 文件 / 编辑 / 视图 / 窗口）配合 `CallbackShortcuts` 统一快捷键：`⌘P` / `Ctrl+P`、`⌘S` / `Ctrl+S`、`⌘W` / `Ctrl+W`、`⌘\` / `Ctrl+\`、`⌘⇧\` / `Ctrl+Shift+\`、`⌘B` / `Ctrl+B`、`⌘J` / `Ctrl+J`、`⌘I` / `Ctrl+I`、`⌘,` / `Ctrl+,`。空窗格与顶栏按当前平台仅展示对应系统快捷键，不混写双平台按键。
@@ -91,7 +97,8 @@
 
 1. **递归二叉树自由多窗格（`WorkbenchPaneNode`）**：
    - `PaneLeaf(paneId, tabs, activeTabId)` | `PaneSplit(splitId, axis, ratio, first, second)`；
-   - 全平权标签类型：`novel`（标题 `写作`）、`play`（标题 `扮演`）、`visual(6)`、`file(path)`，任意标签可置于任意窗格并支持水平/垂直拆分、跨窗格拖拽（中部合入 + 四边 25% 实时落区拆分）、右键菜单与空窗格自动折叠合并。
+   - 全平权标签类型：`novel`（标题 `写作`）、`play`（标题 `扮演`）、`visual(6)`、`file(path)`，任意标签可置于任意窗格并支持水平/垂直拆分、跨窗格拖拽（中部合入 + 四边 25% 实时落区拆分）、右键菜单与空窗格自动折叠合并；
+   - 素白预设下标签栏去除灰槽底与右侧竖分割线，选中标签采用同平面透明底色配底边 `1.5 px` `inkPrimary` 下划线（窗格顶部不绘强调色顶线）；暖纸预设保留原有标签样式。
 2. **故事线平权（`D-2026-12-09-01` / `D-2026-12-10-01`）**：
    - 取消「主线章节 vs 平行番外」的高低分层；
    - 目录面板（`novel_drawer.dart`）采用统一「故事线」列表：`初始故事线`（底层兼容 `branch_id = "main"`）与全部新建分支故事线地位相等，无缩进分层；桌面端常驻于左侧 `写作` 面板（标题 `写作目录`），窗格内不重复渲染目录切换按钮；
@@ -118,14 +125,14 @@
   - 由确定性数学矢量脚本 `client/scripts/generate-app-icons.mjs`（4×4 超采样精确 SDF）生成 13 份四端系统图标资产（macOS 7 档 PNG，Windows 多分辨率 `.ico`，Android 5 档 `mipmap`），采用零模糊阴影、零伪 3D 渐变的纯平现代平面造型；
   - 造型在归一化 `[0, 100]` 画布上定义：纯平暖纸底板（`#F8F4EC` + 极细 1 px 边线 `#E2D9C9`，alpha `0.75`，macOS 裁切为 `halfSize = 44.5, p = 4.6` 标准圆角方板）+ 深焙黑褐双曲书封（`#251F1B`）+ 暖石色双曲翻开书页（`#DDD2C0`，以纸白负空间缝自然隔开）+ 从书脊谷底 `(50, 71.5)` 契入生长的暖赤茶三杈收锋世界树（`#A7592E`，顶端配光学圆收锋）；
   - **应用内零渲染原则（`D-2026-12-09-04`）**：系统应用图标仅用于桌面与移动端启动器，应用内部界面不渲染任何 `YggBrandMark`（`ygg_brand_mark.dart` 已彻底移除，欢迎页、工作台顶栏、移动端首页、设置关于卡与引擎诊断页均不再出现应用图标）。
-- **界面图标（`client/lib/theme/ygg_icons.dart`，`D-2026-12-10-05`）**：基于 `lucide_icons_flutter`，统一 1.5–1.75 px 线性几何描边，全仓 `client/lib/` 实现 100% `YggIcons` 覆盖，零残余 Material `Icons.*`。核心语义映射如下——作品统一 `work`（`bookOpen`）、写作 `novel`（`bookOpenText`）、扮演与从本章扮演 `play`（`compass`）、世界 `world`（`trees`）、文件 `files`（`folderTree`）、AI 生成 `sparkles`（`sparkles`）、设定同步与设定变更 `syncSettings`（`bookCheck`）、内置技能 `skills`（`blocks`）、世界参考 `worldRef`（`bookMarked`）、引擎自检 `playAction`（`play`）。
+- **界面图标（`client/lib/theme/ygg_icons.dart`，`D-2026-12-10-05` / `D-2026-12-26-02`）**：基于 `lucide_icons_flutter`，统一 1.5–1.75 px 线性几何描边，全仓 `client/lib/` 实现 100% `YggIcons` 覆盖，零残余 Material `Icons.*` 且无零引用死图标常量。核心语义映射如下——作品统一 `work`（`bookOpen`）、写作 `novel`（`bookOpenText`）、扮演与从本章扮演 `play`（`compass`）、世界 `world`（`trees`）、文件 `files`（`folderTree`）、导入 `importFile`（`download`，箭头落入本地托盘）、导出 `exportFile`（`upload`，箭头离开本地托盘）、AI 生成 `sparkles`（`sparkles`）、设定同步与设定变更 `syncSettings`（`bookCheck`）、内置技能 `skills`（`blocks`）、世界参考 `worldRef`（`bookMarked`）、引擎自检 `playAction`（`play`）。
 
 ---
 
 ## 7. 控件收拢基线
 
 - **互斥选项收拢**：
-  - **2–3 项互斥选项**：采用无边框平面 `YggSegmentedControl`（如 `扮演角色 | 新建角色`、`YAML | 表单 | 改动`、`编辑 | 阅读`、`按文件 | 按级别`、`暖纸亮色 | 深炭暗色 | 跟随系统`、`Markdown | EPUB 3 | 纯文本`）；
+  - **2–3 项互斥选项**：采用平面 `YggSegmentedControl`（如 `扮演角色 | 新建角色`、`YAML | 表单 | 改动`、`编辑 | 阅读`、`按文件 | 按级别`、`素白 | 暖纸`、`亮色 | 暗色 | 跟随系统`、`Markdown | EPUB 3 | 纯文本`）；
   - **多项互斥选项（≥4 项）**：采用无边框平面 `YggCompactDropdown`（如事件树 `显示：自动 ▾`——`自动 / 极简 / 紧凑 / 标准 / 详细`，关系图 `关系：全部关系 ▾`，诊断 `级别：全部 ▾`）。
 - **按需触发计算**：`分支推演`、`上下文预览` 与写作「同步设定」打开时不自动运行计算或模型请求，均保持就绪态，由用户点击按钮后手动执行。
 - **信息去重**：
@@ -134,7 +141,7 @@
 - **窄分屏自适应（`LayoutBuilder` 优先于 `MediaQuery`）**：全 8 类子视图在 `480×720` 窄分屏窗格下保持 `0 RenderFlex overflow`。
 - **地图视图视觉规范（`D-2026-12-14-02`）**：
   - 顶栏采用与写作、扮演同节奏的 `36 px` 轻量 `surface` 工具条，底图管理、编辑位置、测距、适应画布与详情开关统一为 `28×28 px` 纯图标按钮加中文悬停提示，缩放控制收拢至单一 `surfaceSubtle` 圆角组（极窄宽下仅保留适应画布纯图标）；
-  - 离线静态安全 SVG 与本地位图底图严格按当前层 `[西, 南, 东, 北]` 物理边界投影至暖纸/深炭点阵底纹之上、通道与地点节点之下，随主题自动映射 `--ygg-*` 语义色板；导入、选用、两点/标尺/手动范围校准、显隐、透明度调节、移除绑定与「用助手绘制底图」均收拢于顶栏单一底图管理入口，底图缺失或格式异常时仅在顶部呈现可关闭温和提示条而不阻断节点交互；
+  - 离线静态安全 SVG 与本地位图底图严格按当前层 `[西, 南, 东, 北]` 物理边界投影至点阵底纹之上、通道与地点节点之下，随主题自动映射 `--ygg-*` 语义色板；素白预设采用 `16 px` 测绘点阵（点半径 `1.0 px`，色值 `tokens.dotGrid`），暖纸预设保留 `48 px` 点阵与经纬参考线；导入、选用、两点/标尺/手动范围校准、显隐、透明度调节、移除绑定与「用助手绘制底图」均收拢于顶栏单一底图管理入口，底图缺失或格式异常时仅在顶部呈现可关闭温和提示条而不阻断节点交互；
   - 地点去卡片化为严格以物理坐标 `(canvasPos.dx, canvasPos.dy)` 为几何圆心的地图节点（普通实心圆点 / 含下级同心双环 / 独立空间 45° 菱形 / 未定位空心虚线环），自带纸色隔离描边与 90-9-1 克制状态外环，下方紧贴无边框单行地名与右上极小数量角标，完整状态与统计由悬停 `Tooltip` 与右侧详情栏承接。
 
 ---

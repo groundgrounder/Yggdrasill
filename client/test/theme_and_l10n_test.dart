@@ -6,10 +6,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:yggdrasill_client/app.dart';
 import 'package:yggdrasill_client/bridge/ygg_bridge.dart';
 import 'package:yggdrasill_client/features/bootstrap/bootstrap_page.dart';
+import 'package:yggdrasill_client/features/ide/ide_welcome_page.dart';
 import 'package:yggdrasill_client/features/settings/settings_page.dart';
 import 'package:yggdrasill_client/theme/ygg_theme.dart';
 import 'package:yggdrasill_client/theme/ygg_tokens.dart';
 import 'package:yggdrasill_client/widgets/desktop_title_bar.dart';
+import 'package:yggdrasill_client/widgets/ygg_particle_tree.dart';
 
 import 'ide_gateway_stub_mixin.dart';
 
@@ -426,11 +428,67 @@ class _FakeBootstrapGateway with IdeGatewayStubMixin implements YggEngineGateway
 void main() {
   group('Editorial Design System tokens', () {
     test(
-      'Paper Light preserves warm paper surfaces and uses pure charcoal ink accent (zero green)',
+      'Gallery Light (default) uses single-plane #FAFAF8 hairline grid and sharp geometry',
       () {
         final theme = YggTheme.light();
         final tokens = theme.extension<YggThemeTokens>()!;
 
+        expect(tokens.preset, YggThemePreset.gallery);
+        expect(tokens.isGallery, isTrue);
+        expect(tokens.canvas, const Color(0xFFFAFAF8));
+        expect(tokens.surface, const Color(0xFFFAFAF8));
+        expect(tokens.surfaceElevated, const Color(0xFFFAFAF8));
+        expect(tokens.surfaceSubtle, const Color(0xFFF3F2EE));
+        expect(tokens.inkPrimary, const Color(0xFF141413));
+        expect(tokens.borderSubtle, const Color(0x17141413));
+        expect(tokens.accentPrimary, const Color(0xFF141413));
+        expect(theme.colorScheme.primary, tokens.accentPrimary);
+        expect(theme.colorScheme.onPrimary, const Color(0xFFFAFAF8));
+        expect(theme.colorScheme.scrim, tokens.scrim);
+        expect(tokens.radiusXs, 3.0);
+        expect(tokens.radiusTag, 3.5);
+        expect(tokens.radiusSm, 4.0);
+        expect(tokens.radiusMd, 6.0);
+        expect(tokens.radiusLg, 6.0);
+        expect(theme.colorScheme.surfaceTint, Colors.transparent);
+        expect(theme.cardTheme.elevation, 0);
+        expect(theme.appBarTheme.elevation, 0);
+      },
+    );
+
+    test(
+      'Gallery Dark (default) uses single-plane #0D1117 hairline grid and opaque slate border',
+      () {
+        final theme = YggTheme.dark();
+        final tokens = theme.extension<YggThemeTokens>()!;
+
+        expect(tokens.preset, YggThemePreset.gallery);
+        expect(tokens.isGallery, isTrue);
+        expect(tokens.canvas, const Color(0xFF0D1117));
+        expect(tokens.surface, const Color(0xFF0D1117));
+        expect(tokens.surfaceElevated, const Color(0xFF0D1117));
+        expect(tokens.surfaceSubtle, const Color(0xFF131921));
+        expect(tokens.inkPrimary, const Color(0xFFE6EDF3));
+        expect(tokens.borderSubtle, const Color(0xFF1E2631));
+        expect(tokens.accentPrimary, const Color(0xFFE6EDF3));
+        expect(theme.colorScheme.primary, tokens.accentPrimary);
+        expect(theme.colorScheme.onPrimary, const Color(0xFF0D1117));
+        expect(theme.colorScheme.scrim, tokens.scrim);
+        expect(tokens.radiusTag, 3.5);
+        expect(tokens.radiusSm, 4.0);
+        expect(tokens.radiusMd, 6.0);
+        expect(tokens.radiusLg, 6.0);
+      },
+    );
+
+    test(
+      'Paper Light preserves warm paper surfaces and uses pure charcoal ink accent (zero green)',
+      () {
+        final theme = YggTheme.light(preset: YggThemePreset.paper);
+        final tokens = theme.extension<YggThemeTokens>()!;
+
+        expect(tokens.preset, YggThemePreset.paper);
+        expect(tokens.isGallery, isFalse);
         expect(tokens.canvas, const Color(0xFFF7F4EE));
         expect(tokens.canvas, isNot(const Color(0xFFFFFFFF)));
         expect(tokens.surface, const Color(0xFFFCFBF8));
@@ -448,6 +506,10 @@ void main() {
         expect(theme.colorScheme.primary, isNot(const Color(0xFF6750A4)));
         expect(tokens.semanticWarning, const Color(0xFFA36A2B));
         expect(tokens.semanticError, const Color(0xFF9E3E37));
+        expect(tokens.radiusTag, 999.0);
+        expect(tokens.radiusSm, 6.0);
+        expect(tokens.radiusMd, 10.0);
+        expect(tokens.radiusLg, 14.0);
 
         expect(theme.colorScheme.surfaceTint, Colors.transparent);
         expect(theme.cardTheme.elevation, 0);
@@ -459,9 +521,11 @@ void main() {
     test(
       'Charcoal Dark preserves charcoal paper surfaces and uses pure ivory accent (zero green)',
       () {
-        final theme = YggTheme.dark();
+        final theme = YggTheme.dark(preset: YggThemePreset.paper);
         final tokens = theme.extension<YggThemeTokens>()!;
 
+        expect(tokens.preset, YggThemePreset.paper);
+        expect(tokens.isGallery, isFalse);
         expect(tokens.canvas, const Color(0xFF171614));
         expect(tokens.canvas, isNot(const Color(0xFF000000)));
         expect(
@@ -480,8 +544,20 @@ void main() {
         expect(theme.colorScheme.primary, isNot(const Color(0xFF6EA48C)));
         expect(tokens.semanticWarning, const Color(0xFFCFA05E));
         expect(tokens.semanticError, const Color(0xFFD97A73));
+        expect(tokens.radiusTag, 999.0);
+        expect(tokens.radiusSm, 6.0);
+        expect(tokens.radiusMd, 10.0);
+        expect(tokens.radiusLg, 14.0);
       },
     );
+
+    test('parseYggThemePreset falls back to gallery for null or unknown values', () {
+      expect(parseYggThemePreset(null), YggThemePreset.gallery);
+      expect(parseYggThemePreset(''), YggThemePreset.gallery);
+      expect(parseYggThemePreset('gallery'), YggThemePreset.gallery);
+      expect(parseYggThemePreset('unknown'), YggThemePreset.gallery);
+      expect(parseYggThemePreset('paper'), YggThemePreset.paper);
+    });
 
     test('Reading typography enforces explicit FontWeight.w400 and line height', () {
       const reading = YggReadingTypography();
@@ -649,6 +725,126 @@ void main() {
         expect(find.byTooltip('返回'), findsOneWidget);
         expect(find.byKey(const Key('theme-toggle-button')), findsOneWidget);
         expect(find.text('引擎诊断'), findsOneWidget);
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+    );
+
+    testWidgets(
+      'IdeWelcomePage shows YggParticleTreeMasthead in gallery and hides it in paper',
+      (WidgetTester tester) async {
+        await tester.binding.setSurfaceSize(const Size(1200, 860));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        final gw = _FakeBootstrapGateway();
+        const gallerySettings = AppSettings(
+          themeMode: 'light',
+          themePreset: 'gallery',
+          fontSize: 16.0,
+          lineHeight: 1.75,
+          primaryModel: ModelProfile(
+            baseUrl: '',
+            apiKey: '',
+            model: '',
+            temperature: 0.8,
+            maxTokens: null,
+            reasoningEffort: null,
+            availableModels: <String>[],
+          ),
+          separateBookkeeper: false,
+          bookkeeperModel: ModelProfile(
+            baseUrl: '',
+            apiKey: '',
+            model: '',
+            temperature: 0.0,
+            maxTokens: null,
+            reasoningEffort: null,
+            availableModels: <String>[],
+          ),
+          bookkeeperResponseMode: 'prompt_json',
+          recentLocalProjects: <RecentLocalProject>[],
+          allowEditBuiltinSkills: false,
+        );
+        const paperSettings = AppSettings(
+          themeMode: 'light',
+          themePreset: 'paper',
+          fontSize: 16.0,
+          lineHeight: 1.75,
+          primaryModel: ModelProfile(
+            baseUrl: '',
+            apiKey: '',
+            model: '',
+            temperature: 0.8,
+            maxTokens: null,
+            reasoningEffort: null,
+            availableModels: <String>[],
+          ),
+          separateBookkeeper: false,
+          bookkeeperModel: ModelProfile(
+            baseUrl: '',
+            apiKey: '',
+            model: '',
+            temperature: 0.0,
+            maxTokens: null,
+            reasoningEffort: null,
+            availableModels: <String>[],
+          ),
+          bookkeeperResponseMode: 'prompt_json',
+          recentLocalProjects: <RecentLocalProject>[],
+          allowEditBuiltinSkills: false,
+        );
+
+        await tester.pumpWidget(
+          YggdrasillApp(
+            gateway: gw,
+            appDataDir: '/tmp/ygg-test-preset-welcome',
+            forceDesktopShell: true,
+            initialSettings: gallerySettings,
+            initialWorlds: const <WorldMeta>[],
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byType(IdeWelcomePage), findsOneWidget);
+        expect(find.byType(YggParticleTreeMasthead), findsOneWidget);
+
+        await tester.tap(find.byKey(const Key('ide-welcome-settings-button')));
+        await tester.pumpAndSettle();
+        final presetSegmented = find.byKey(
+          const Key('settings-theme-preset-segmented'),
+        );
+        await tester.ensureVisible(presetSegmented);
+        expect(find.text('主题风格'), findsOneWidget);
+        expect(find.text('外观模式'), findsOneWidget);
+        await tester.tap(find.text('暖纸'));
+        await tester.pumpAndSettle();
+
+        final appAfterPaper = tester.widget<MaterialApp>(
+          find.byType(MaterialApp),
+        );
+        expect(
+          appAfterPaper.theme!.extension<YggThemeTokens>()!.preset,
+          YggThemePreset.paper,
+        );
+        expect(
+          appAfterPaper.theme!.extension<YggThemeTokens>()!.canvas,
+          YggThemeTokens.paperLight.canvas,
+        );
+
+        await tester.tap(find.byTooltip('返回'));
+        await tester.pumpAndSettle();
+        expect(find.byType(YggParticleTreeMasthead), findsNothing);
+
+        // 显式注入 paperSettings 验证初始暖纸态
+        await tester.pumpWidget(
+          YggdrasillApp(
+            gateway: gw,
+            appDataDir: '/tmp/ygg-test-preset-welcome-2',
+            forceDesktopShell: true,
+            initialSettings: paperSettings,
+            initialWorlds: const <WorldMeta>[],
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byType(YggParticleTreeMasthead), findsNothing);
       },
       variant: TargetPlatformVariant.only(TargetPlatform.macOS),
     );
