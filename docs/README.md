@@ -58,3 +58,14 @@
 - [术语](术语.md)：各部分共用的术语与统一用语
 - [客户端文档](../client/README.md)：Flutter 与 Rust 全平台工作台架构、内置 AI 助手与本地自检命令
 - [预设说明](../presets/README.md)：SillyTavern 可选对话补全预设 `presets/yggdrasill.json` 的核心提示与可选模块
+
+## 本地可视化文档站
+
+在仓库根目录执行以下命令，可生成离线可交互的本地文档站点（输出至 `build/docs-site/index.html`，双击即可在浏览器中查看文档星图、作品沙盘、命令技能矩阵与双主题阅读界面，不写入外部 CDN 依赖）：
+
+```sh
+npm run build:docs-site
+node scripts/build-docs-site.mjs --check
+```
+
+`build/` 已在 `.gitignore` 中忽略，不会进入版本控制。
