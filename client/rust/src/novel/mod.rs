@@ -1133,15 +1133,6 @@ fn resolve_novel_effective_norms(
     }
 }
 
-fn build_workspace_payload(
-    wdir: &Path,
-    world_id: &str,
-    world_title: &str,
-    active_chapter_id: Option<&str>,
-) -> Result<String, String> {
-    build_workspace_payload_with_app(None, wdir, world_id, world_title, active_chapter_id)
-}
-
 fn build_workspace_payload_with_app(
     app_data_dir: Option<&str>,
     wdir: &Path,
@@ -1383,7 +1374,7 @@ pub fn update_book_meta(
         .or_insert_with(|| json!({"格式": ["md", "txt", "epub"], "语言": "zh-CN"}));
 
     write_yaml_file(&book_meta_path(&wdir), &Value::Object(book_obj))?;
-    build_workspace_payload(&wdir, world_id, &meta.title, None)
+    build_workspace_payload_with_app(Some(app_data_dir), &wdir, world_id, &meta.title, None)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1489,7 +1480,13 @@ pub fn create_chapter(
     write_markdown_file(&target_dir.join(&file_name), &fm, &initial_content)?;
     sync_meta_chapter_count(&wdir);
 
-    build_workspace_payload(&wdir, world_id, &meta.title, Some(&chapter_rel_path))
+    build_workspace_payload_with_app(
+        Some(app_data_dir),
+        &wdir,
+        world_id,
+        &meta.title,
+        Some(&chapter_rel_path),
+    )
 }
 
 pub fn read_chapter_json(
@@ -1570,7 +1567,13 @@ pub fn save_chapter(
             apply_anchor_to_frontmatter(&mut fm, &parsed);
         }
         write_yaml_file(&meta_file, &Value::Object(fm))?;
-        return build_workspace_payload(&wdir, world_id, &meta.title, Some(&norm_id));
+        return build_workspace_payload_with_app(
+            Some(app_data_dir),
+            &wdir,
+            world_id,
+            &meta.title,
+            Some(&norm_id),
+        );
     }
 
     let raw_md = fs::read_to_string(&target).map_err(|e| format!("读取章节文件失败：{e}"))?;
@@ -1606,7 +1609,13 @@ pub fn save_chapter(
     write_markdown_file(&target, &Value::Object(fm), &next_body)?;
     sync_meta_chapter_count(&wdir);
 
-    build_workspace_payload(&wdir, world_id, &meta.title, Some(&norm_id))
+    build_workspace_payload_with_app(
+        Some(app_data_dir),
+        &wdir,
+        world_id,
+        &meta.title,
+        Some(&norm_id),
+    )
 }
 
 fn apply_anchor_to_frontmatter(fm: &mut Map<String, Value>, anchor: &NovelAnchor) {
@@ -1696,7 +1705,8 @@ pub fn reorder_chapters(
         write_yaml_file(&bdir.join("支线.yaml"), &Value::Object(next_meta))?;
     }
 
-    build_workspace_payload(
+    build_workspace_payload_with_app(
+        Some(app_data_dir),
         &wdir,
         world_id,
         &meta.title,
@@ -1753,7 +1763,7 @@ pub fn delete_chapter(
     }
 
     sync_meta_chapter_count(&wdir);
-    build_workspace_payload(&wdir, world_id, &meta.title, None)
+    build_workspace_payload_with_app(Some(app_data_dir), &wdir, world_id, &meta.title, None)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1822,7 +1832,8 @@ pub fn create_branch(
 
     write_yaml_file(&bdir.join("支线.yaml"), &Value::Object(bmeta))?;
 
-    let workspace_raw = build_workspace_payload(&wdir, world_id, &meta.title, None)?;
+    let workspace_raw =
+        build_workspace_payload_with_app(Some(app_data_dir), &wdir, world_id, &meta.title, None)?;
     let mut parsed: Value =
         serde_json::from_str(&workspace_raw).map_err(|e| format!("解析工作区 JSON 失败：{e}"))?;
     if let Some(obj) = parsed.as_object_mut() {
@@ -1914,7 +1925,7 @@ pub fn update_branch(
     }
 
     write_yaml_file(&bdir.join("支线.yaml"), &Value::Object(bmeta))?;
-    build_workspace_payload(&wdir, world_id, &meta.title, None)
+    build_workspace_payload_with_app(Some(app_data_dir), &wdir, world_id, &meta.title, None)
 }
 
 pub fn delete_branch(
@@ -1936,7 +1947,7 @@ pub fn delete_branch(
     }
     fs::remove_dir_all(&bdir).map_err(|e| format!("删除故事线目录失败：{e}"))?;
     sync_meta_chapter_count(&wdir);
-    build_workspace_payload(&wdir, world_id, &meta.title, None)
+    build_workspace_payload_with_app(Some(app_data_dir), &wdir, world_id, &meta.title, None)
 }
 
 // ---------- 单源调用 core/novel* 引擎 ----------
@@ -2600,5 +2611,178 @@ mod unit_tests {
         assert_eq!(header["chat_metadata"]["save_id"], "main");
         assert_eq!(lines.next().unwrap(), chat_line.to_string());
         assert_eq!(lines.next(), None);
+    }
+
+    #[test]
+    fn test_all_write_apis_preserve_global_norms_in_effective_norms() {
+        use super::{
+            create_branch, create_chapter, delete_branch, delete_chapter, reorder_chapters,
+            save_chapter, update_book_meta, update_branch, update_norms_binding,
+        };
+        use serde_json::Value;
+        let app_dir = std::env::temp_dir().join(generate_id("yg-novel-global-norms"));
+        fs::create_dir_all(&app_dir).unwrap();
+        let app_str = app_dir.to_str().unwrap();
+
+        let world = crate::storage::create_sandbox_world(
+            app_str,
+            "规范保留测试".into(),
+            String::new(),
+            String::new(),
+            String::new(),
+        )
+        .unwrap();
+        let preset_name = "全局极简规范";
+        let preset_body = "每句不超过二十字。";
+        crate::norms::save_preset(
+            app_str,
+            "global",
+            None,
+            None,
+            "文本规范",
+            preset_name,
+            "{}",
+            preset_body,
+        )
+        .unwrap();
+        update_norms_binding(app_str, &world.id, None, Some(preset_name.into()), None).unwrap();
+
+        let assert_has_global_norm = |label: &str, raw_json: &str| {
+            let v: Value = serde_json::from_str(raw_json).unwrap();
+            let eff = v
+                .pointer("/manifest/effective_norms")
+                .unwrap_or_else(|| panic!("{label}: 缺少 manifest.effective_norms"));
+            let text_name = eff
+                .pointer("/textNorms/active")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let text_body = eff
+                .pointer("/textNorms/content")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let text_source = eff
+                .pointer("/textNorms/source")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            assert_eq!(text_name, preset_name, "{label}: 丢失全局预设名");
+            assert_eq!(text_source, "global", "{label}: 全局预设来源漂移");
+            assert!(
+                text_body.contains(preset_body),
+                "{label}: 丢失全局预设正文：{eff}"
+            );
+        };
+
+        // 1. update_book_meta
+        let res = update_book_meta(
+            app_str,
+            &world.id,
+            "规范书".into(),
+            "简介".into(),
+            "简练".into(),
+        )
+        .unwrap();
+        assert_has_global_norm("update_book_meta", &res);
+
+        // 2. create_chapter (两章以便测试 reorder 与 delete)
+        let res = create_chapter(
+            app_str,
+            &world.id,
+            "main".into(),
+            "第一章".into(),
+            String::new(),
+            "内容一".into(),
+            None,
+            None,
+            None,
+        )
+        .unwrap();
+        assert_has_global_norm("create_chapter", &res);
+        let ch1_id = serde_json::from_str::<Value>(&res).unwrap()["active_chapter_id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+
+        let res2 = create_chapter(
+            app_str,
+            &world.id,
+            "main".into(),
+            "第二章".into(),
+            String::new(),
+            "内容二".into(),
+            None,
+            None,
+            None,
+        )
+        .unwrap();
+        let ch2_id = serde_json::from_str::<Value>(&res2).unwrap()["active_chapter_id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+
+        // 3. save_chapter
+        let res = save_chapter(
+            app_str,
+            &world.id,
+            ch1_id.clone(),
+            Some("第一章改".into()),
+            None,
+            None,
+            Some("更新内容".into()),
+        )
+        .unwrap();
+        assert_has_global_norm("save_chapter", &res);
+
+        // 4. reorder_chapters
+        let res = reorder_chapters(
+            app_str,
+            &world.id,
+            "main".into(),
+            vec![ch2_id.clone(), ch1_id.clone()],
+        )
+        .unwrap();
+        assert_has_global_norm("reorder_chapters", &res);
+
+        // 5. delete_chapter
+        let res = delete_chapter(app_str, &world.id, ch2_id).unwrap();
+        assert_has_global_norm("delete_chapter", &res);
+
+        // 6. create_branch
+        let res = create_branch(
+            app_str,
+            &world.id,
+            "支线甲".into(),
+            None,
+            None,
+            None,
+            "前提".into(),
+            String::new(),
+        )
+        .unwrap();
+        assert_has_global_norm("create_branch", &res);
+        let branch_id = serde_json::from_str::<Value>(&res).unwrap()["created_branch_id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+
+        // 7. update_branch
+        let res = update_branch(
+            app_str,
+            &world.id,
+            branch_id.clone(),
+            "支线甲改".into(),
+            None,
+            None,
+            None,
+            "新前提".into(),
+            String::new(),
+        )
+        .unwrap();
+        assert_has_global_norm("update_branch", &res);
+
+        // 8. delete_branch
+        let res = delete_branch(app_str, &world.id, branch_id).unwrap();
+        assert_has_global_norm("delete_branch", &res);
+
+        let _ = fs::remove_dir_all(app_dir);
     }
 }

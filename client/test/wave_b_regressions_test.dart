@@ -162,7 +162,10 @@ class _WaveBGateway
   Future<void> syncTestConnection(String appDataDir) async {}
 
   @override
-  Future<SyncRunReport> syncRun(String appDataDir) async {
+  Future<SyncRunReport> syncRun(
+    String appDataDir, {
+    bool forceUnlock = false,
+  }) async {
     davSyncCalls++;
     return const SyncRunReport(
       uploaded: 0,

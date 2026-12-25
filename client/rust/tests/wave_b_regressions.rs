@@ -726,12 +726,12 @@ async fn test_webdav_expired_lock_auto_takeover_and_force_unlock() {
         "ygg-sync-lock/lock.json",
         serde_json::to_vec(&expired_lease).unwrap(),
     );
-    let report = sync::run(dev.str())
+    let report = sync::run(dev.str(), false)
         .await
         .expect("expired lock should be taken over");
     assert!(report.uploaded > 0);
 
-    // 2. 写入刚获取的新鲜锁 -> 正常同步返回 sync_remote_busy；写入 .webdav_force_unlock 后成功接管
+    // 2. 写入刚获取的新鲜锁 -> 正常同步返回 sync_remote_busy；显式传 force_unlock = true 后成功接管
     let fresh_lease = json!({
         "owner": "active-other-device",
         "acquired_at_ms": now_ms,
@@ -742,14 +742,12 @@ async fn test_webdav_expired_lock_auto_takeover_and_force_unlock() {
         "ygg-sync-lock/lock.json",
         serde_json::to_vec(&fresh_lease).unwrap(),
     );
-    let err = sync::run(dev.str()).await.unwrap_err();
+    let err = sync::run(dev.str(), false).await.unwrap_err();
     assert_eq!(err, "sync_remote_busy");
 
-    fs::write(dev.path().join(".webdav_force_unlock"), "1").unwrap();
-    let forced = sync::run(dev.str())
+    let forced = sync::run(dev.str(), true)
         .await
-        .expect("force unlock marker should allow takeover");
-    assert!(!dev.path().join(".webdav_force_unlock").exists());
+        .expect("explicit force_unlock should allow takeover");
     assert!(forced.completed_at.contains('T'));
 }
 
@@ -769,15 +767,15 @@ async fn test_webdav_files_conflict_routes_to_appearance_and_passes_validate_pat
     let card_rel = "files/卡面.yaml";
     let a_file = a.path().join("worlds").join(&work.id).join(card_rel);
     fs::write(&a_file, "名称: 初始卡面\n").unwrap();
-    sync::run(a.str()).await.unwrap();
-    sync::run(b.str()).await.unwrap();
+    sync::run(a.str(), false).await.unwrap();
+    sync::run(b.str(), false).await.unwrap();
 
     // 双端同时改写顶层 files/卡面.yaml
     fs::write(&a_file, "名称: 设备A版本\n").unwrap();
     let b_file = b.path().join("worlds").join(&work.id).join(card_rel);
     fs::write(&b_file, "名称: 设备B版本\n").unwrap();
-    sync::run(b.str()).await.unwrap();
-    let report = sync::run(a.str()).await.unwrap();
+    sync::run(b.str(), false).await.unwrap();
+    let report = sync::run(a.str(), false).await.unwrap();
 
     let conflict = report
         .conflicts
@@ -797,7 +795,7 @@ async fn test_webdav_files_conflict_routes_to_appearance_and_passes_validate_pat
         .exists());
 
     // 下一轮同步必须能顺利同步冲突副本且通过 validate_path
-    sync::run(b.str()).await.unwrap();
+    sync::run(b.str(), false).await.unwrap();
     assert!(b
         .path()
         .join("worlds")
@@ -819,13 +817,13 @@ async fn test_webdav_whole_work_delete_order_and_interrupted_recovery() {
         String::new(),
     )
     .unwrap();
-    sync::run(a.str()).await.unwrap();
-    sync::run(b.str()).await.unwrap();
+    sync::run(a.str(), false).await.unwrap();
+    sync::run(b.str(), false).await.unwrap();
 
     storage::delete_world(a.str(), &work.id).unwrap();
     dav.clear_requests();
     dav.state.lock().unwrap().fail_next_manifest = true;
-    let err = sync::run(a.str()).await.unwrap_err();
+    let err = sync::run(a.str(), false).await.unwrap_err();
     assert_eq!(err, "sync_webdav_http:503");
 
     // 核实 DELETE 请求中 meta.json 排在第一位
@@ -842,8 +840,8 @@ async fn test_webdav_whole_work_delete_order_and_interrupted_recovery() {
     );
 
     // 重试同步通过 recover_pending 完成全部剩余删除且另一端不会复生残骸
-    sync::run(a.str()).await.unwrap();
-    sync::run(b.str()).await.unwrap();
+    sync::run(a.str(), false).await.unwrap();
+    sync::run(b.str(), false).await.unwrap();
     assert!(
         storage::list_worlds(b.str())
             .unwrap()
@@ -865,8 +863,8 @@ async fn test_webdav_api_key_clear_sync_portable_mtime_and_sanguo_bundled_yield(
     s_a.primary_model.api_key = "secret-key-123".into();
     s_a.primary_model.model = "gpt-test".into();
     storage::save_settings(a.str(), &s_a).unwrap();
-    sync::run(a.str()).await.unwrap();
-    sync::run(b.str()).await.unwrap();
+    sync::run(a.str(), false).await.unwrap();
+    sync::run(b.str(), false).await.unwrap();
     assert_eq!(
         storage::load_settings(b.str())
             .unwrap()
@@ -880,12 +878,12 @@ async fn test_webdav_api_key_clear_sync_portable_mtime_and_sanguo_bundled_yield(
     s_a.primary_model.api_key = String::new();
     s_a.theme_mode = "dark".into();
     storage::save_settings(a.str(), &s_a).unwrap();
-    sync::run(a.str()).await.unwrap();
+    sync::run(a.str(), false).await.unwrap();
 
     std::thread::sleep(Duration::from_millis(20));
     storage::record_recent_local_project(b.str(), "/tmp/local-only-project", "本地项目", 3)
         .unwrap();
-    sync::run(b.str()).await.unwrap();
+    sync::run(b.str(), false).await.unwrap();
     let s_b = storage::load_settings(b.str()).unwrap();
     assert_eq!(
         s_b.primary_model.api_key, "",
@@ -917,13 +915,13 @@ async fn test_webdav_api_key_clear_sync_portable_mtime_and_sanguo_bundled_yield(
         storage::write_world_meta(&dst, &meta).unwrap();
     };
     make_pristine_bundled(&a);
-    sync::run(a.str()).await.unwrap();
+    sync::run(a.str(), false).await.unwrap();
     storage::delete_world(a.str(), "sanguo-bundled").unwrap();
-    sync::run(a.str()).await.unwrap();
+    sync::run(a.str(), false).await.unwrap();
 
     let c = dav.device("set-c");
     make_pristine_bundled(&c);
-    sync::run(c.str()).await.unwrap();
+    sync::run(c.str(), false).await.unwrap();
     assert!(
         !storage::worlds_root(c.str())
             .join("sanguo-bundled")
@@ -954,7 +952,7 @@ async fn test_webdav_encryption_policy_guard_and_cover_path_containment() {
     fs::write(&chapter_path, secret_text).unwrap();
 
     // 先以明文同步一次
-    sync::run(a.str()).await.unwrap();
+    sync::run(a.str(), false).await.unwrap();
     let remote_rel = format!("works/{}/files/files/%E5%B0%8F%E8%AF%B4/ch1.md", work.id);
     assert_eq!(dav.get_raw(&remote_rel).unwrap(), secret_text);
 
@@ -962,7 +960,7 @@ async fn test_webdav_encryption_policy_guard_and_cover_path_containment() {
     let mut cfg = config::load(a.str()).unwrap();
     cfg.encrypt_works = true;
     config::save(a.str(), cfg).unwrap();
-    sync::run(a.str()).await.unwrap();
+    sync::run(a.str(), false).await.unwrap();
     let after_bytes = dav.get_raw(&remote_rel).unwrap();
     assert_ne!(after_bytes, secret_text);
     assert!(
@@ -998,7 +996,7 @@ async fn test_webdav_encryption_policy_guard_and_cover_path_containment() {
         &format!("works/{}/manifest.json", work.id),
         serde_json::to_vec(&manifest).unwrap(),
     );
-    let err = sync::run(b.str()).await.unwrap_err();
+    let err = sync::run(b.str(), false).await.unwrap_err();
     assert!(
         err.contains("sync_work_meta_invalid"),
         "expected poisoned cover_path rejection, got: {err}"

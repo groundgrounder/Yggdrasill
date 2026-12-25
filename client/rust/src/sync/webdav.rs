@@ -38,11 +38,32 @@ pub struct WebDav {
     lock_owner: Option<String>,
 }
 
+fn is_loopback_host(endpoint: &Url) -> bool {
+    let Some(host) = endpoint.host_str() else {
+        return false;
+    };
+    if host.eq_ignore_ascii_case("localhost") {
+        return true;
+    }
+    let stripped = host
+        .strip_prefix('[')
+        .and_then(|s| s.strip_suffix(']'))
+        .unwrap_or(host);
+    stripped
+        .parse::<std::net::IpAddr>()
+        .is_ok_and(|ip| ip.is_loopback())
+}
+
 impl WebDav {
     pub fn new(config: &WebDavConfig) -> Result<Self, String> {
         let mut endpoint = Url::parse(config.endpoint_url.trim())
             .map_err(|_| "sync_endpoint_invalid".to_string())?;
-        if !matches!(endpoint.scheme(), "http" | "https")
+        let scheme_allowed = match endpoint.scheme() {
+            "https" => true,
+            "http" => is_loopback_host(&endpoint),
+            _ => false,
+        };
+        if !scheme_allowed
             || endpoint.host_str().is_none()
             || !endpoint.username().is_empty()
             || endpoint.password().is_some()
@@ -283,13 +304,6 @@ impl WebDav {
                 }
             }
         }
-        let _ = self.delete(LOCK_LEASE_PATH).await;
-        self.delete(LOCK_DIR).await?;
-        self.lock_owner = None;
-        Ok(())
-    }
-
-    pub(super) async fn force_unlock_remote(&mut self) -> Result<(), String> {
         let _ = self.delete(LOCK_LEASE_PATH).await;
         self.delete(LOCK_DIR).await?;
         self.lock_owner = None;
@@ -639,4 +653,40 @@ fn backup_entry(root: &Url, response: DavResponse) -> Option<BackupEntry> {
         size: response.size,
         modified_at: response.modified_at,
     })
+}
+
+#[cfg(test)]
+mod unit_tests {
+    use super::*;
+
+    fn cfg(endpoint_url: &str) -> WebDavConfig {
+        WebDavConfig {
+            endpoint_url: endpoint_url.to_string(),
+            username: "u".to_string(),
+            password: "p".to_string(),
+            ..WebDavConfig::default()
+        }
+    }
+
+    #[test]
+    fn test_webdav_requires_https_for_non_loopback_hosts() {
+        assert_eq!(
+            WebDav::new(&cfg("http://example.com/dav")).err().as_deref(),
+            Some("sync_endpoint_invalid")
+        );
+        assert_eq!(
+            WebDav::new(&cfg("http://192.168.1.20:8080/dav"))
+                .err()
+                .as_deref(),
+            Some("sync_endpoint_invalid")
+        );
+        assert_eq!(
+            WebDav::new(&cfg("ftp://example.com/dav")).err().as_deref(),
+            Some("sync_endpoint_invalid")
+        );
+        assert!(WebDav::new(&cfg("https://example.com/dav")).is_ok());
+        assert!(WebDav::new(&cfg("http://127.0.0.1:8080/dav")).is_ok());
+        assert!(WebDav::new(&cfg("http://localhost:8080/dav")).is_ok());
+        assert!(WebDav::new(&cfg("http://[::1]:8080/dav")).is_ok());
+    }
 }

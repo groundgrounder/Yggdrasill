@@ -139,7 +139,7 @@ impl Device {
     }
 
     async fn sync(&self) -> sync::engine::SyncRunReport {
-        sync::run(self.path()).await.unwrap()
+        sync::run(self.path(), false).await.unwrap()
     }
 
     fn update_config(&self, change: impl FnOnce(&mut WebDavConfig)) {
@@ -349,13 +349,13 @@ async fn settings_authentication_and_local_credential_isolation() {
     assert_eq!(pulled.recent_local_projects, [recent]);
     b.update_config(|cfg| cfg.passphrase = "wrong".into());
     assert_eq!(
-        sync::run(b.path()).await.unwrap_err(),
+        sync::run(b.path(), false).await.unwrap_err(),
         "sync_authentication_failed"
     );
     b.update_config(|cfg| cfg.passphrase.clear());
     dav.clear_requests();
     assert_eq!(
-        sync::run(b.path()).await.unwrap_err(),
+        sync::run(b.path(), false).await.unwrap_err(),
         "sync_passphrase_required"
     );
     assert!(dav.requests().is_empty());
@@ -367,7 +367,7 @@ async fn settings_authentication_and_local_credential_isolation() {
         serde_json::to_vec(&broken).unwrap(),
     );
     assert_eq!(
-        sync::run(b.path()).await.unwrap_err(),
+        sync::run(b.path(), false).await.unwrap_err(),
         "sync_authentication_failed"
     );
 }
@@ -581,7 +581,7 @@ async fn desktop_conversion_leaves_original_and_recovers_interrupted_publish() {
     assert!(!project.0.join("meta.json").exists());
     dav.state.lock().unwrap().fail_next_manifest = true;
     assert_eq!(
-        sync::run(a.path()).await.unwrap_err(),
+        sync::run(a.path(), false).await.unwrap_err(),
         "sync_webdav_http:503"
     );
     b.sync().await;

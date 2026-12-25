@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:flutter/widgets.dart';
 
@@ -118,7 +117,7 @@ class WebDavController extends ChangeNotifier {
     await gateway.syncTestConnection(appDataDir);
   }
 
-  Future<SyncRunReport> syncNow() async {
+  Future<SyncRunReport> syncNow({bool forceUnlock = false}) async {
     if (isSyncing) throw StateError('sync_local_busy');
     isSyncing = true;
     runError = null;
@@ -128,7 +127,7 @@ class WebDavController extends ChangeNotifier {
       if (config.passphrase.trim().isEmpty) {
         throw StateError('sync_passphrase_required');
       }
-      final next = await gateway.syncRun(appDataDir);
+      final next = await gateway.syncRun(appDataDir, forceUnlock: forceUnlock);
       report = next;
       syncedSettings = await reloadSettings();
       worldRevision++;
@@ -143,21 +142,8 @@ class WebDavController extends ChangeNotifier {
     }
   }
 
-  /// 写入一次性强制解锁标记后立刻触发同步，供异常残留云端锁场景经用户确认后接管。
-  Future<SyncRunReport> forceUnlockAndSync() async {
-    try {
-      final dir = Directory(appDataDir);
-      if (dir.existsSync()) {
-        final marker = File(
-          '$appDataDir${Platform.pathSeparator}.webdav_force_unlock',
-        );
-        marker.writeAsStringSync('force_unlock');
-      }
-    } catch (_) {
-      // 测试虚拟路径或无写入权限时仍允许继续交由同步后端处理
-    }
-    return syncNow();
-  }
+  /// 经用户确认后显式携带 forceUnlock 触发同步，以接管异常残留的云端锁。
+  Future<SyncRunReport> forceUnlockAndSync() => syncNow(forceUnlock: true);
 
   Future<String> backup({String? workId, String? localRoot}) async {
     await _flushForOperation();

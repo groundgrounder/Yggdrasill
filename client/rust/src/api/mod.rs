@@ -974,8 +974,8 @@ pub async fn sync_test_connection(app_data_dir: String) -> Result<(), String> {
     crate::sync::test_connection(&app_data_dir).await
 }
 
-pub async fn sync_run(app_data_dir: String) -> Result<String, String> {
-    let report = crate::sync::run(&app_data_dir)
+pub async fn sync_run(app_data_dir: String, force_unlock: bool) -> Result<String, String> {
+    let report = crate::sync::run(&app_data_dir, force_unlock)
         .await
         .map_err(|err| crate::sync::user_error(&err).to_string())?;
     serde_json::to_string(&report).map_err(|_| "sync_local_json_invalid".into())

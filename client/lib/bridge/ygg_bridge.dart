@@ -739,7 +739,7 @@ abstract interface class WebDavGateway {
   Future<WebDavConfig> syncLoadConfig(String appDataDir);
   Future<void> syncSaveConfig(String appDataDir, WebDavConfig config);
   Future<void> syncTestConnection(String appDataDir);
-  Future<SyncRunReport> syncRun(String appDataDir);
+  Future<SyncRunReport> syncRun(String appDataDir, {bool forceUnlock = false});
   Future<String> syncBackupWork(
     String appDataDir, {
     String? workId,
@@ -770,8 +770,12 @@ class FrbYggEngineGateway implements YggEngineGateway, WebDavGateway {
       frb_api.syncTestConnection(appDataDir: appDataDir);
 
   @override
-  Future<SyncRunReport> syncRun(String appDataDir) async =>
-      SyncRunReport.fromJson(await frb_api.syncRun(appDataDir: appDataDir));
+  Future<SyncRunReport> syncRun(
+    String appDataDir, {
+    bool forceUnlock = false,
+  }) async => SyncRunReport.fromJson(
+    await frb_api.syncRun(appDataDir: appDataDir, forceUnlock: forceUnlock),
+  );
 
   @override
   Future<String> syncBackupWork(

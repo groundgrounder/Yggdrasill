@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:yggdrasill_client/app.dart';
 import 'package:yggdrasill_client/bridge/ygg_bridge.dart';
+import 'package:yggdrasill_client/features/settings/webdav_controller.dart';
 import 'package:yggdrasill_client/models/sync_models.dart';
 import 'package:yggdrasill_client/theme/ygg_icons.dart';
 
@@ -105,6 +106,7 @@ class _Gateway
   int saves = 0;
   int tested = 0;
   int runs = 0;
+  bool? lastForceUnlock;
   int listedWorlds = 0;
   String? converted;
   String? restored;
@@ -142,8 +144,12 @@ class _Gateway
   }
 
   @override
-  Future<SyncRunReport> syncRun(String appDataDir) async {
+  Future<SyncRunReport> syncRun(
+    String appDataDir, {
+    bool forceUnlock = false,
+  }) async {
     runs++;
+    lastForceUnlock = forceUnlock;
     return pendingSync != null ? await pendingSync!.future : _report;
   }
 
@@ -359,6 +365,31 @@ void main() {
       );
       expect(find.byKey(const Key('world-card-new-fixture')), findsOneWidget);
       expect(gateway.listedWorlds, 1);
+    },
+  );
+
+  test(
+    'forceUnlockAndSync passes explicit forceUnlock without marker file',
+    () async {
+      final tempDir = Directory.systemTemp.createTempSync('ygg-webdav-unlock-');
+      addTearDown(() => tempDir.deleteSync(recursive: true));
+      final gateway = _Gateway(_remote);
+      final controller = WebDavController(
+        gateway: gateway,
+        appDataDir: tempDir.path,
+        reloadSettings: () async => gateway.settings,
+      );
+      addTearDown(controller.dispose);
+      await controller.load();
+
+      await controller.syncNow();
+      expect(gateway.runs, 1);
+      expect(gateway.lastForceUnlock, isFalse);
+
+      await controller.forceUnlockAndSync();
+      expect(gateway.runs, 2);
+      expect(gateway.lastForceUnlock, isTrue);
+      expect(tempDir.listSync(recursive: true), isEmpty);
     },
   );
 }

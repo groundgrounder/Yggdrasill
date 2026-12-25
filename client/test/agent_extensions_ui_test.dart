@@ -213,7 +213,10 @@ class _AgentExtTestGateway
   Future<void> syncTestConnection(String appDataDir) async {}
 
   @override
-  Future<SyncRunReport> syncRun(String appDataDir) async {
+  Future<SyncRunReport> syncRun(
+    String appDataDir, {
+    bool forceUnlock = false,
+  }) async {
     settings = _makeSettings(allowEditBuiltinSkills: cloudAllowEditAfterSync);
     return const SyncRunReport(
       uploaded: 0,

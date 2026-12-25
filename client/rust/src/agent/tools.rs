@@ -887,6 +887,7 @@ impl TurnTools {
             }
             "ygg_novel_sync_apply" if !dry => {
                 let mut changes = patch(&value, "writtenFiles")?;
+                apply_moved_files(&value, project, &mut changes)?;
                 if let (Some(path), Some(text)) = (
                     value["updatedChapterPath"].as_str(),
                     value["updatedChapterMarkdown"].as_str(),
@@ -1737,6 +1738,29 @@ fn patch(value: &Value, writes: &str) -> Result<BTreeMap<String, Option<Vec<u8>>
     Ok(changes)
 }
 
+fn apply_moved_files(
+    value: &Value,
+    project: &Project,
+    changes: &mut BTreeMap<String, Option<Vec<u8>>>,
+) -> Result<(), String> {
+    for item in value["movedFiles"].as_array().into_iter().flatten() {
+        let from = item["from"].as_str().ok_or("引擎迁移源路径类型无效")?;
+        let to = item["to"].as_str().ok_or("引擎迁移目标路径类型无效")?;
+        let (from_norm, from_path) = project.resolve(from)?;
+        let (to_norm, _) = project.resolve(to)?;
+        if from_norm == to_norm {
+            continue;
+        }
+        if !changes.contains_key(&to_norm) && from_path.is_file() {
+            let bytes =
+                fs::read(&from_path).map_err(|e| format!("读取迁移源文件失败 {from_norm}：{e}"))?;
+            changes.insert(to_norm, Some(bytes));
+        }
+        changes.insert(from_norm, None);
+    }
+    Ok(())
+}
+
 fn file_diff(before: &TextFiles, after: &TextFiles) -> BTreeMap<String, Option<Vec<u8>>> {
     let delete = before
         .keys()
@@ -1794,4 +1818,94 @@ fn epub_bytes(entries: &Value) -> Result<Vec<u8>, String> {
     zip.finish()
         .map(Cursor::into_inner)
         .map_err(|e| format!("无法完成 EPUB：{e}"))
+}
+
+#[cfg(test)]
+mod unit_tests {
+    use super::*;
+    use crate::api::agent::AgentProjectTarget;
+    use std::path::PathBuf;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn make_temp_project(label: &str) -> (PathBuf, Project) {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!("ygg-tools-{label}-{nanos}"));
+        let work = root.join("work");
+        fs::create_dir_all(&work).unwrap();
+        let project = Project::open(
+            root.to_str().unwrap(),
+            &AgentProjectTarget::LocalDirectory {
+                root_path: work.to_str().unwrap().to_string(),
+            },
+        )
+        .unwrap();
+        (root, project)
+    }
+
+    #[test]
+    fn test_apply_moved_files_moves_and_removes_source() {
+        let (root, project) = make_temp_project("moved-files");
+        let old_rel = "世界书/地点/洛阳.txt";
+        let new_rel = "世界书/地点/洛阳/洛阳.txt";
+        let old_path = project.root.join(old_rel);
+        fs::create_dir_all(old_path.parent().unwrap()).unwrap();
+        fs::write(&old_path, "名称: 洛阳\n").unwrap();
+
+        // 1. 目标未出现在 writtenFiles 时，从旧源路径读取迁移内容并删除旧源路径
+        let mut changes = BTreeMap::new();
+        let value = json!({
+            "movedFiles": [{ "from": old_rel, "to": new_rel }]
+        });
+        apply_moved_files(&value, &project, &mut changes).unwrap();
+        assert_eq!(changes.get(old_rel), Some(&None));
+        assert_eq!(
+            changes.get(new_rel),
+            Some(&Some("名称: 洛阳\n".as_bytes().to_vec()))
+        );
+
+        let mut tools = TurnTools::new(root.to_str().unwrap().to_string(), false);
+        tools
+            .apply(&project, changes, &CancellationToken::new())
+            .unwrap();
+        assert!(!project.root.join(old_rel).exists());
+        assert_eq!(
+            fs::read_to_string(project.root.join(new_rel)).unwrap(),
+            "名称: 洛阳\n"
+        );
+
+        // 2. 目标已出现在 writtenFiles 时，保留目标新内容并删除旧源路径
+        let old_rel_2 = "世界书/角色/曹操.txt";
+        let new_rel_2 = "世界书/角色/曹操/曹操.txt";
+        let old_path_2 = project.root.join(old_rel_2);
+        fs::create_dir_all(old_path_2.parent().unwrap()).unwrap();
+        fs::write(&old_path_2, "名称: 旧曹操\n").unwrap();
+
+        let mut changes_2 = BTreeMap::new();
+        changes_2.insert(
+            new_rel_2.to_string(),
+            Some("名称: 新曹操\n".as_bytes().to_vec()),
+        );
+        let value_2 = json!({
+            "movedFiles": [{ "from": old_rel_2, "to": new_rel_2 }]
+        });
+        apply_moved_files(&value_2, &project, &mut changes_2).unwrap();
+        assert_eq!(changes_2.get(old_rel_2), Some(&None));
+        assert_eq!(
+            changes_2.get(new_rel_2),
+            Some(&Some("名称: 新曹操\n".as_bytes().to_vec()))
+        );
+        tools
+            .apply(&project, changes_2, &CancellationToken::new())
+            .unwrap();
+        assert!(!project.root.join(old_rel_2).exists());
+        assert_eq!(
+            fs::read_to_string(project.root.join(new_rel_2)).unwrap(),
+            "名称: 新曹操\n"
+        );
+
+        let _ = fs::remove_dir_all(root);
+    }
 }

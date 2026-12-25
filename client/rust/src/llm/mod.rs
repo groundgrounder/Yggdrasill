@@ -40,22 +40,109 @@ pub struct LlmStreamRequest {
     pub extra_headers: Vec<(String, String)>,
 }
 
-fn redact_key(text: &str, api_key: &str) -> String {
-    let key = api_key.trim();
-    if key.is_empty() {
-        text.to_owned()
-    } else {
-        text.replace(key, "<redacted>")
+fn is_sensitive_header_name(name: &str) -> bool {
+    let lower = name.trim().to_ascii_lowercase();
+    matches!(
+        lower.as_str(),
+        "authorization"
+            | "proxy-authorization"
+            | "x-api-key"
+            | "api-key"
+            | "x-auth-token"
+            | "x-goog-api-key"
+            | "cookie"
+    )
+}
+
+fn collect_sensitive_secrets(api_key: &str, extra_headers: &[(String, String)]) -> Vec<String> {
+    let mut secrets: Vec<String> = Vec::new();
+    let trimmed_key = api_key.trim();
+    if !trimmed_key.is_empty() {
+        secrets.push(trimmed_key.to_owned());
     }
+    for (name, value) in extra_headers {
+        if is_sensitive_header_name(name) {
+            let trimmed = value.trim();
+            if !trimmed.is_empty() {
+                secrets.push(trimmed.to_owned());
+            }
+        }
+    }
+    secrets.sort_by_key(|s| std::cmp::Reverse(s.len()));
+    secrets.dedup();
+    secrets
+}
+
+fn redact_secrets(text: &str, secrets: &[String]) -> String {
+    let mut out = text.to_owned();
+    for secret in secrets {
+        if !secret.is_empty() {
+            out = out.replace(secret, "<redacted>");
+        }
+    }
+    out
+}
+
+fn redact_key(text: &str, api_key: &str) -> String {
+    let secrets = collect_sensitive_secrets(api_key, &[]);
+    redact_secrets(text, &secrets)
+}
+
+fn apply_request_headers(
+    headers: &mut HeaderMap,
+    api_key: &str,
+    extra_headers: &[(String, String)],
+) -> Result<(), String> {
+    if !api_key.trim().is_empty() {
+        let auth_value = HeaderValue::from_str(&format!("Bearer {}", api_key.trim()))
+            .map_err(|_| "API Key 包含无效 HTTP 头字符，请检查是否含换行或控制字符".to_string())?;
+        headers.insert(AUTHORIZATION, auth_value);
+    }
+    for (name, value) in extra_headers {
+        let header_name = HeaderName::from_bytes(name.as_bytes())
+            .map_err(|e| format!("无效自定义请求头名称 {name}：{e}"))?;
+        let header_val =
+            HeaderValue::from_str(value).map_err(|e| format!("无效自定义请求头值 {name}：{e}"))?;
+        headers.insert(header_name, header_val);
+    }
+    Ok(())
+}
+
+async fn read_bounded_error_body(
+    response: reqwest::Response,
+    limit: usize,
+    cancel_token: Option<&CancellationToken>,
+) -> Option<Vec<u8>> {
+    let mut err_stream = response.bytes_stream();
+    let mut detail_bytes = Vec::new();
+    while detail_bytes.len() < limit {
+        let next_chunk = if let Some(cancel) = cancel_token {
+            tokio::select! {
+                biased;
+                _ = cancel.cancelled() => return None,
+                chunk = tokio::time::timeout(LLM_ERROR_BODY_TIMEOUT, err_stream.next()) => chunk,
+            }
+        } else {
+            tokio::time::timeout(LLM_ERROR_BODY_TIMEOUT, err_stream.next()).await
+        };
+        let chunk = match next_chunk {
+            Ok(Some(Ok(bytes))) => bytes,
+            _ => break,
+        };
+        let take = (limit - detail_bytes.len()).min(chunk.len());
+        detail_bytes.extend_from_slice(&chunk[..take]);
+    }
+    Some(detail_bytes)
 }
 
 impl fmt::Debug for LlmStreamRequest {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let secrets = collect_sensitive_secrets(&self.api_key, &self.extra_headers);
         f.debug_struct("LlmStreamRequest")
-            .field("request_id", &redact_key(&self.request_id, &self.api_key))
+            .field("request_id", &redact_secrets(&self.request_id, &secrets))
             .field(
                 "endpoint_url",
-                &redact_key(&self.endpoint_url, &self.api_key),
+                &redact_secrets(&self.endpoint_url, &secrets),
             )
             .field(
                 "api_key",
@@ -65,7 +152,7 @@ impl fmt::Debug for LlmStreamRequest {
                     "<redacted>"
                 },
             )
-            .field("model", &redact_key(&self.model, &self.api_key))
+            .field("model", &redact_secrets(&self.model, &secrets))
             .field("messages_len", &self.messages.len())
             .field("temperature", &self.temperature)
             .field("max_tokens", &self.max_tokens)
@@ -76,7 +163,7 @@ impl fmt::Debug for LlmStreamRequest {
                 &self
                     .json_schema_name
                     .as_deref()
-                    .map(|name| redact_key(name, &self.api_key)),
+                    .map(|name| redact_secrets(name, &secrets)),
             )
             .field("has_json_schema", &self.json_schema_json.is_some())
             .field("extra_headers_len", &self.extra_headers.len())
@@ -266,10 +353,14 @@ async fn list_models_inner(endpoint_url: &str, api_key: &str) -> Result<Vec<Stri
 
     let status = response.status();
     if !status.is_success() {
-        let detail = response
-            .text()
+        let detail_bytes = read_bounded_error_body(response, LLM_ERROR_BODY_LIMIT, None)
             .await
-            .unwrap_or_else(|_| "<无法读取错误体>".to_string());
+            .unwrap_or_default();
+        let detail = if detail_bytes.is_empty() {
+            "<无法读取错误体>".to_string()
+        } else {
+            String::from_utf8_lossy(&detail_bytes).into_owned()
+        };
         let trimmed: String = detail.trim().chars().take(240).collect();
         return Err(format!("HTTP {}：{}", status.as_u16(), trimmed));
     }
@@ -606,13 +697,15 @@ pub async fn stream_chat_completion<F>(req: LlmStreamRequest, mut on_event: F) -
 where
     F: FnMut(LlmStreamEvent) -> Result<(), String>,
 {
-    let key = req.api_key.clone();
+    let secrets = collect_sensitive_secrets(&req.api_key, &req.extra_headers);
     stream_chat_completion_inner(req, |mut event| {
-        event.error = event.error.map(|message| redact_key(&message, &key));
+        event.error = event
+            .error
+            .map(|message| redact_secrets(&message, &secrets));
         on_event(event)
     })
     .await
-    .map_err(|message| redact_key(&message, &key))
+    .map_err(|message| redact_secrets(&message, &secrets))
 }
 
 async fn stream_chat_completion_inner<F>(
@@ -636,18 +729,7 @@ where
     let mut headers = HeaderMap::new();
     headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
     headers.insert(ACCEPT, HeaderValue::from_static("text/event-stream"));
-    if !req.api_key.trim().is_empty() {
-        let auth_value = HeaderValue::from_str(&format!("Bearer {}", req.api_key.trim()))
-            .map_err(|_| "API Key 包含无效 HTTP 头字符，请检查是否含换行或控制字符".to_string())?;
-        headers.insert(AUTHORIZATION, auth_value);
-    }
-    for (name, value) in &req.extra_headers {
-        let header_name = HeaderName::from_bytes(name.as_bytes())
-            .map_err(|e| format!("无效自定义请求头名称 {name}：{e}"))?;
-        let header_val =
-            HeaderValue::from_str(value).map_err(|e| format!("无效自定义请求头值 {name}：{e}"))?;
-        headers.insert(header_name, header_val);
-    }
+    apply_request_headers(&mut headers, &req.api_key, &req.extra_headers)?;
 
     let client = shared_http_client()?;
     let request_future = tokio::time::timeout(
@@ -676,31 +758,18 @@ where
 
     let status = response.status();
     if !status.is_success() {
-        let mut err_stream = response.bytes_stream();
-        let mut detail_bytes = Vec::new();
-        while detail_bytes.len() < LLM_ERROR_BODY_LIMIT {
-            let chunk = tokio::select! {
-                biased;
-                _ = cancel_token.cancelled() => {
-                    let _ = on_event(LlmStreamEvent {
-                        request_id: req.request_id.clone(),
-                        kind: LlmStreamEventKind::Cancelled,
-                        delta: String::new(),
-                        finish_reason: Some("cancelled".to_string()),
-                        error: None,
-                    });
-                    return Ok(());
-                }
-                chunk = tokio::time::timeout(LLM_ERROR_BODY_TIMEOUT, err_stream.next()) => {
-                    match chunk {
-                        Ok(Some(Ok(bytes))) => bytes,
-                        _ => break,
-                    }
-                }
-            };
-            let take = (LLM_ERROR_BODY_LIMIT - detail_bytes.len()).min(chunk.len());
-            detail_bytes.extend_from_slice(&chunk[..take]);
-        }
+        let Some(detail_bytes) =
+            read_bounded_error_body(response, LLM_ERROR_BODY_LIMIT, Some(&cancel_token)).await
+        else {
+            let _ = on_event(LlmStreamEvent {
+                request_id: req.request_id.clone(),
+                kind: LlmStreamEventKind::Cancelled,
+                delta: String::new(),
+                finish_reason: Some("cancelled".to_string()),
+                error: None,
+            });
+            return Ok(());
+        };
         let detail = if detail_bytes.is_empty() {
             "<无错误详情>".to_string()
         } else {
@@ -1145,13 +1214,12 @@ async fn stream_agent_chat_with_limits(
     }
     let has_tools = body.get("tools").is_some();
     let client = shared_http_client().map_err(ChatStreamError::Failed)?;
-    let mut http = client
-        .post(endpoint)
-        .header(ACCEPT, "text/event-stream")
-        .json(&body);
-    if !request.api_key.trim().is_empty() {
-        http = http.bearer_auth(request.api_key.trim());
-    }
+    let secrets = collect_sensitive_secrets(&request.api_key, &request.extra_headers);
+    let mut headers = HeaderMap::new();
+    headers.insert(ACCEPT, HeaderValue::from_static("text/event-stream"));
+    apply_request_headers(&mut headers, &request.api_key, &request.extra_headers)
+        .map_err(|msg| ChatStreamError::Failed(redact_secrets(&msg, &secrets)))?;
+    let http = client.post(endpoint).headers(headers).json(&body);
     let response = tokio::select! {
         biased;
         _ = cancel.cancelled() => return Err(ChatStreamError::Cancelled),
@@ -1165,25 +1233,13 @@ async fn stream_agent_chat_with_limits(
         },
     };
     let status = response.status();
-    let mut bytes = response.bytes_stream();
     if !status.is_success() {
         if has_tools && matches!(status.as_u16(), 400 | 404 | 422) {
-            let mut detail = Vec::new();
-            while detail.len() < LLM_ERROR_BODY_LIMIT {
-                let chunk = tokio::select! {
-                    biased;
-                    _ = cancel.cancelled() => return Err(ChatStreamError::Cancelled),
-                    chunk = tokio::time::timeout(LLM_ERROR_BODY_TIMEOUT, bytes.next()) => {
-                        match chunk {
-                            Ok(item) => item,
-                            Err(_) => break,
-                        }
-                    }
-                };
-                let Some(Ok(chunk)) = chunk else { break };
-                let take = (LLM_ERROR_BODY_LIMIT - detail.len()).min(chunk.len());
-                detail.extend_from_slice(&chunk[..take]);
-            }
+            let Some(detail) =
+                read_bounded_error_body(response, LLM_ERROR_BODY_LIMIT, Some(cancel)).await
+            else {
+                return Err(ChatStreamError::Cancelled);
+            };
             if unsupported_tools(&String::from_utf8_lossy(&detail)) {
                 return Err(ChatStreamError::ToolsUnsupported(status.as_u16()));
             }
@@ -1193,6 +1249,7 @@ async fn stream_agent_chat_with_limits(
             status.as_u16()
         )));
     }
+    let mut bytes = response.bytes_stream();
 
     let mut parser = SseParser::with_buffer_limit(limits.max_sse_buffer_bytes);
     let mut response = StreamingChatResponse::default();
@@ -1607,6 +1664,140 @@ mod unit_tests {
         assert!(
             rendered_empty.contains("<empty>"),
             "空密钥应显示 <empty>：{rendered_empty}"
+        );
+    }
+
+    async fn mock_http_response(
+        status_line: &str,
+        content_type: &str,
+        body: String,
+    ) -> (String, tokio::task::JoinHandle<String>) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let endpoint = format!("http://{}/v1", listener.local_addr().unwrap());
+        let status_line = status_line.to_string();
+        let content_type = content_type.to_string();
+        let handle = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut request = Vec::new();
+            let mut buf = [0u8; 4096];
+            let body_start = loop {
+                let n = socket.read(&mut buf).await.unwrap();
+                assert!(n > 0);
+                request.extend_from_slice(&buf[..n]);
+                if let Some(pos) = request.windows(4).position(|part| part == b"\r\n\r\n") {
+                    break pos + 4;
+                }
+            };
+            let raw_headers = String::from_utf8_lossy(&request[..body_start]).into_owned();
+            let size: usize = raw_headers
+                .lines()
+                .find_map(|line| {
+                    let (name, value) = line.split_once(':')?;
+                    name.eq_ignore_ascii_case("content-length")
+                        .then(|| value.trim().parse().unwrap())
+                })
+                .unwrap_or(0);
+            while request.len() < body_start + size {
+                let n = socket.read(&mut buf).await.unwrap();
+                if n == 0 {
+                    break;
+                }
+                request.extend_from_slice(&buf[..n]);
+            }
+            let header = format!(
+                "HTTP/1.1 {status_line}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            socket.write_all(header.as_bytes()).await.unwrap();
+            socket.write_all(body.as_bytes()).await.unwrap();
+            raw_headers
+        });
+        (endpoint, handle)
+    }
+
+    #[tokio::test]
+    async fn test_list_models_error_body_is_bounded() {
+        let oversized = format!("boom-{}", "x".repeat(64 * 1024));
+        let (endpoint, handle) =
+            mock_http_response("500 Internal Server Error", "text/plain", oversized).await;
+        let err = list_models(&endpoint, "sk-models-secret")
+            .await
+            .unwrap_err();
+        handle.await.unwrap();
+        assert!(err.starts_with("HTTP 500：boom-"), "实际错误：{err}");
+        assert!(err.chars().count() <= 260, "错误文本过长：{}", err.len());
+
+        let (endpoint2, handle2) = mock_http_response(
+            "500 Internal Server Error",
+            "text/plain",
+            "y".repeat(64 * 1024),
+        )
+        .await;
+        let resp = shared_http_client()
+            .unwrap()
+            .get(format!("{endpoint2}/models"))
+            .send()
+            .await
+            .unwrap();
+        let bytes = read_bounded_error_body(resp, LLM_ERROR_BODY_LIMIT, None)
+            .await
+            .unwrap();
+        handle2.await.unwrap();
+        assert_eq!(bytes.len(), LLM_ERROR_BODY_LIMIT);
+    }
+
+    #[tokio::test]
+    async fn test_extra_headers_redacted_and_forwarded_in_agent_stream() {
+        let header_secret = "x-custom-secret-token-abcdef";
+        let err_body = format!("echoed {header_secret} and sk-unit-test-private");
+        let (endpoint, handle) =
+            mock_http_response("401 Unauthorized", "text/plain", err_body).await;
+        let mut req = stream_test_request(endpoint);
+        req.extra_headers = vec![
+            ("X-API-Key".into(), header_secret.into()),
+            ("X-Custom-Tag".into(), "ygg-tag".into()),
+        ];
+        let debug_text = format!("{req:?}");
+        assert!(!debug_text.contains(header_secret));
+        let err = stream_chat_completion(req.clone(), |_| Ok(()))
+            .await
+            .unwrap_err();
+        let raw_headers = handle.await.unwrap();
+        assert!(!err.contains(header_secret), "敏感头泄露：{err}");
+        assert!(!err.contains("sk-unit-test-private"), "API Key 泄露：{err}");
+        assert!(raw_headers.to_ascii_lowercase().contains("x-api-key:"));
+
+        let sse_body = format!(
+            "data: {}\r\n\r\ndata: [DONE]\r\n\r\n",
+            json!({"choices":[{"delta":{"content":"ok"}}]})
+        );
+        let (endpoint2, handle2) =
+            mock_http_response("200 OK", "text/event-stream", sse_body).await;
+        req.endpoint_url = endpoint2;
+        let cancel = CancellationToken::new();
+        let resp = stream_agent_chat_with_limits(
+            &req,
+            json!({}),
+            &cancel,
+            |_| {},
+            StreamLimits::default(),
+        )
+        .await
+        .unwrap();
+        let raw_headers2 = handle2.await.unwrap();
+        assert_eq!(resp.content, "ok");
+        assert!(
+            raw_headers2
+                .to_ascii_lowercase()
+                .contains("x-custom-tag: ygg-tag"),
+            "agent 流式请求未透传 extra_headers：{raw_headers2}"
+        );
+        assert!(
+            raw_headers2
+                .to_ascii_lowercase()
+                .contains(&format!("x-api-key: {header_secret}")),
+            "agent 流式请求未透传 X-API-Key：{raw_headers2}"
         );
     }
 }

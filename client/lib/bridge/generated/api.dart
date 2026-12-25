@@ -1082,8 +1082,13 @@ Future<void> syncSaveConfig({
 Future<void> syncTestConnection({required String appDataDir}) =>
     RustLib.instance.api.crateApiSyncTestConnection(appDataDir: appDataDir);
 
-Future<String> syncRun({required String appDataDir}) =>
-    RustLib.instance.api.crateApiSyncRun(appDataDir: appDataDir);
+Future<String> syncRun({
+  required String appDataDir,
+  required bool forceUnlock,
+}) => RustLib.instance.api.crateApiSyncRun(
+  appDataDir: appDataDir,
+  forceUnlock: forceUnlock,
+);
 
 Future<String> syncBackupWork({
   required String appDataDir,

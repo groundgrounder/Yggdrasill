@@ -4273,11 +4273,13 @@ fn wire__crate__api__sync_run_impl(
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
             let api_app_data_dir = <String>::sse_decode(&mut deserializer);
+            let api_force_unlock = <bool>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| async move {
                 transform_result_sse::<_, String>(
                     (move || async move {
-                        let output_ok = crate::api::sync_run(api_app_data_dir).await?;
+                        let output_ok =
+                            crate::api::sync_run(api_app_data_dir, api_force_unlock).await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,

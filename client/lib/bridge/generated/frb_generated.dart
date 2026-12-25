@@ -703,7 +703,10 @@ abstract class RustLibApi extends BaseApi {
     required String name,
   });
 
-  Future<String> crateApiSyncRun({required String appDataDir});
+  Future<String> crateApiSyncRun({
+    required String appDataDir,
+    required bool forceUnlock,
+  });
 
   Future<void> crateApiSyncSaveConfig({
     required String appDataDir,
@@ -4987,12 +4990,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   );
 
   @override
-  Future<String> crateApiSyncRun({required String appDataDir}) {
+  Future<String> crateApiSyncRun({
+    required String appDataDir,
+    required bool forceUnlock,
+  }) {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_String(appDataDir, serializer);
+          sse_encode_bool(forceUnlock, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -5005,14 +5012,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_String,
         ),
         constMeta: kCrateApiSyncRunConstMeta,
-        argValues: [appDataDir],
+        argValues: [appDataDir, forceUnlock],
         apiImpl: this,
       ),
     );
   }
 
-  TaskConstMeta get kCrateApiSyncRunConstMeta =>
-      const TaskConstMeta(debugName: "sync_run", argNames: ["appDataDir"]);
+  TaskConstMeta get kCrateApiSyncRunConstMeta => const TaskConstMeta(
+    debugName: "sync_run",
+    argNames: ["appDataDir", "forceUnlock"],
+  );
 
   @override
   Future<void> crateApiSyncSaveConfig({
