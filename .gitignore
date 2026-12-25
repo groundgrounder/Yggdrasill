@@ -1,5 +1,8 @@
 node_modules/
 
+# 本地文档站点构建产物，只留本地。
+build/
+
 # 角色卡打包与冒烟生成的派生产物，只留本地。
 adapter/dist/
 adapter/bundle.generated.json

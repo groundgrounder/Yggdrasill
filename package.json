@@ -19,6 +19,7 @@
   "scripts": {
     "test": "node --test test/*.test.mjs",
     "check:docs": "node scripts/check-docs.mjs",
+    "build:docs-site": "node scripts/build-docs-site.mjs",
     "prepare:adapter": "node cli/ygg.mjs pack test/fixtures/雾港 --prepare-only",
     "build:adapter": "node cli/ygg.mjs pack test/fixtures/雾港",
     "smoke:adapter": "node adapter/smoke.mjs"
