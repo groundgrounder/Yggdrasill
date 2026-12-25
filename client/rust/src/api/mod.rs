@@ -333,31 +333,6 @@ pub fn package_canonize_chat(
 
 // ---------- NovelWriter 写作态 API（全部稿件严格落盘在 files/小说/） ----------
 
-pub fn novel_build_pov_context(
-    files_json: String,
-    anchor_json: String,
-    draft_context_json: String,
-) -> Result<String, String> {
-    engine::build_novel_pov_context(files_json, anchor_json, draft_context_json)
-}
-
-pub fn novel_check_consistency(
-    files_json: String,
-    anchor_json: String,
-    chapter_text: String,
-    options_json: String,
-) -> Result<String, String> {
-    engine::check_novel_consistency(files_json, anchor_json, chapter_text, options_json)
-}
-
-pub fn novel_build_play_to_novel_prompt(
-    files_json: String,
-    play_session_json: String,
-    options_json: String,
-) -> Result<String, String> {
-    engine::build_play_to_novel_prompt(files_json, play_session_json, options_json)
-}
-
 pub fn novel_load_workspace(app_data_dir: String, world_id: String) -> Result<String, String> {
     novel::load_workspace_json(&app_data_dir, &world_id)
 }

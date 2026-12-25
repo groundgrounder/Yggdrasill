@@ -476,29 +476,6 @@ pub fn discard_growth_item(payload_json: String) -> Result<String, String> {
     invoke("discardGrowthItem", vec![payload_json])
 }
 
-pub fn build_novel_pov_context(
-    files_json: String,
-    anchor_json: String,
-    draft_context_json: String,
-) -> Result<String, String> {
-    invoke(
-        "buildNovelPovContext",
-        vec![files_json, anchor_json, draft_context_json],
-    )
-}
-
-pub fn check_novel_consistency(
-    files_json: String,
-    anchor_json: String,
-    chapter_text: String,
-    options_json: String,
-) -> Result<String, String> {
-    invoke(
-        "checkNovelConsistency",
-        vec![files_json, anchor_json, chapter_text, options_json],
-    )
-}
-
 pub fn build_play_to_novel_prompt(
     files_json: String,
     play_session_json: String,
@@ -617,14 +594,6 @@ pub fn norms_validate_preset_name(name: String) -> Result<String, String> {
     invoke("normsValidatePresetName", vec![name])
 }
 
-pub fn norms_parse_preset(
-    markdown_text: String,
-    category: String,
-    name: String,
-) -> Result<String, String> {
-    invoke("normsParsePreset", vec![markdown_text, category, name])
-}
-
 pub fn norms_stringify_preset(
     category: String,
     meta_json: String,
@@ -666,17 +635,6 @@ pub fn play_extract_turn_options(narration: String) -> Result<String, String> {
 
 pub fn novel_resolve_norms(payload_json: String) -> Result<String, String> {
     invoke("novelResolveNorms", vec![payload_json])
-}
-
-pub fn novel_build_play_to_novel_draft(
-    play_session_json: String,
-    chat_entries_json: String,
-    options_json: String,
-) -> Result<String, String> {
-    invoke(
-        "novelBuildPlayToNovelDraft",
-        vec![play_session_json, chat_entries_json, options_json],
-    )
 }
 
 #[cfg(test)]

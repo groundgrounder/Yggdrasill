@@ -294,7 +294,7 @@ fn test_novel_isolation_check_png_and_zip_roundtrip() {
         .contains("涿县城中风尘微起"));
 }
 
-/// ② 基于真实《三国演义》验证 `buildNovelPovContext` POV 零剧透过滤；
+/// ② 基于真实《三国演义》验证 `novel::prepare_pov_context` POV 零剧透过滤；
 /// ③ 验证确定性防吃书规则快检命中未来事件、超前纪年日期及 What-If 排除事件，并输出深度校对提示词。
 #[test]
 fn test_sanguo_pov_zero_spoiler_and_consistency_check() {

@@ -200,10 +200,6 @@ fn normalize_chapter_rel_path(chapter_id: &str) -> Result<String, String> {
     validate_rel_path(stripped)
 }
 
-pub fn count_novel_words(text: &str) -> u32 {
-    text.chars().filter(|c| !c.is_whitespace()).count() as u32
-}
-
 pub fn normalize_chapter_status(raw: &str) -> String {
     match raw.trim() {
         "polishing" | "润色" => "polishing".to_string(),
