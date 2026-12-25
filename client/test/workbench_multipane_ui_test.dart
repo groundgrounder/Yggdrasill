@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/gestures.dart';
@@ -1333,5 +1334,90 @@ void main() {
       expect(find.text('1 节点 · 0 因果边'), findsOneWidget);
       expect(find.textContaining('缩放 '), findsNothing);
     });
+
+    testWidgets('关闭标签页会释放编辑器 ScrollController 且外部轮询具备重入守卫', (
+      WidgetTester tester,
+    ) async {
+      tester.view.physicalSize = const Size(1280, 820);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      const fileA = '世界书/历史/事件/桃园结义/事件.txt';
+      const fileB = '世界书/世界概况/世界概况.txt';
+      final gw = _PollGuardTestGateway()..pendingPoll = Completer<String>();
+      final snap = gw.buildSnapshot();
+
+      await tester.pumpWidget(
+        _wrapApp(
+          IdeShellPage(
+            gateway: gw,
+            appDataDir: '/tmp/ygg-shell-leak-poll',
+            settings: defaultAppSettings(),
+            onSettingsUpdated: (_) {},
+            themeMode: ThemeMode.light,
+            onToggleTheme: () {},
+            initialSnapshot: snap,
+            initialInspection: IdeInspectionResult.empty(),
+            initialOpenFiles: const <String>[fileA, fileB],
+            initialOpenFile: fileA,
+            enableExternalPolling: true,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 捕获 fileA 的 ScrollController，关闭该标签页后确认已被 dispose。
+      final editorA = tester.widget<IdeYamlEditor>(
+        find.byKey(const ValueKey<String>('yaml-editor-pane-1-$fileA')),
+      );
+      final ctrlA = editorA.scrollController;
+      final closeBtnA = find.byKey(
+        ValueKey<String>('wb-tab-close-pane-1-${WorkbenchTab.file(fileA).id}'),
+      );
+      expect(closeBtnA, findsOneWidget);
+      await tester.tap(closeBtnA);
+      await tester.pumpAndSettle();
+      expect(
+        () => ctrlA.addListener(() {}),
+        throwsFlutterError,
+      );
+
+      // 验证外部轮询在慢 I/O 未返回时不会重入并发调用。
+      await tester.pump(const Duration(seconds: 4));
+      await tester.pump(const Duration(seconds: 4));
+      await tester.pump(const Duration(seconds: 4));
+      expect(gw.pollCalls, 1);
+
+      gw.pendingPoll!.complete(
+        '{"ok":true,"hasChanges":false,"created":[],"modified":[],"deleted":[],"fingerprints":{},"nodes":[]}',
+      );
+      await tester.pump();
+      gw.pendingPoll = Completer<String>();
+      await tester.pump(const Duration(seconds: 4));
+      expect(gw.pollCalls, 2);
+      gw.pendingPoll!.complete(
+        '{"ok":true,"hasChanges":false,"created":[],"modified":[],"deleted":[],"fingerprints":{},"nodes":[]}',
+      );
+      await tester.pump();
+    });
   });
+}
+
+class _PollGuardTestGateway extends _WorkbenchTestGateway {
+  int pollCalls = 0;
+  Completer<String>? pendingPoll;
+
+  @override
+  Future<List<WorldMeta>> storageListWorlds(String appDataDir) async =>
+      const <WorldMeta>[];
+
+  @override
+  Future<String> workspacePollChanges({
+    required String rootPath,
+    required String knownFingerprintMapJson,
+  }) async {
+    pollCalls++;
+    return pendingPoll!.future;
+  }
 }

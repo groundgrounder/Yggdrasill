@@ -37,7 +37,9 @@ class NovelSyncSheet extends StatefulWidget {
   final AppSettings settings;
   final VoidCallback onOpenSettings;
   final VoidCallback onApplied;
+  @visibleForTesting
   final String? initialProposalJson;
+  @visibleForTesting
   final NovelSyncProposalResultModel? initialPreview;
   final bool asDialog;
 

@@ -26,7 +26,9 @@ class IdeContextPreviewPanel extends StatefulWidget {
   final Map<String, String> Function() filesProvider;
   final IdeWorldVisualsModel visuals;
   final void Function(String file, int line) onOpenSource;
+  @visibleForTesting
   final String initialInputText;
+  @visibleForTesting
   final IdeContextPreviewModel? initialPreview;
 
   @override

@@ -218,8 +218,8 @@ class _IdeWelcomePageState extends State<IdeWelcomePage> {
         widget.appDataDir,
       );
       if (mounted) widget.onSettingsUpdated(loaded);
-    } catch (_) {
-      // 忽略测试替身未持久化 settings 的情况
+    } catch (err) {
+      if (mounted) setState(() => _error = err.toString());
     }
     try {
       final worlds = await widget.gateway.storageListWorlds(widget.appDataDir);

@@ -25,7 +25,9 @@ class IdeWhatIfPanel extends StatefulWidget {
   final Map<String, String> Function() filesProvider;
   final IdeWorldVisualsModel visuals;
   final void Function(String file, int line) onOpenSource;
+  @visibleForTesting
   final List<String> initialExcludedEvents;
+  @visibleForTesting
   final IdeWhatIfResultModel? initialResult;
 
   @override

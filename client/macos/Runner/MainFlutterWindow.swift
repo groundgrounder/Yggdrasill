@@ -5,6 +5,7 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
   private static let desktopTitleBarHeight: CGFloat = 42.0
   private var windowChannel: FlutterMethodChannel?
   private var trafficLightObservers: [NSObjectProtocol] = []
+  private var observedTrafficLightObjectIds = Set<ObjectIdentifier>()
   private var isPositioningTrafficLights = false
 
   override func awakeFromNib() {
@@ -42,7 +43,9 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
       }
       switch call.method {
       case "startDragging":
-        if let event = NSApp.currentEvent {
+        if let event = NSApp.currentEvent,
+          event.type == .leftMouseDown || event.type == .leftMouseDragged
+        {
           window.performDrag(with: event)
         }
         result(nil)
@@ -103,18 +106,32 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
   }
 
   func windowDidExitFullScreen(_ notification: Notification) {
+    ensureTrafficLightObserversCurrent()
     positionTrafficLights()
-    DispatchQueue.main.async { [weak self] in
-      self?.positionTrafficLights()
-    }
   }
 
   func windowDidChangeScreen(_ notification: Notification) {
+    ensureTrafficLightObserversCurrent()
     positionTrafficLights()
   }
 
-  func windowDidUpdate(_ notification: Notification) {
-    positionTrafficLights()
+  private func currentTrafficLightObjectIds() -> Set<ObjectIdentifier> {
+    let buttonTypes: [NSWindow.ButtonType] = [.closeButton, .miniaturizeButton, .zoomButton]
+    var ids = Set<ObjectIdentifier>()
+    for type in buttonTypes {
+      guard let button = standardWindowButton(type) else { continue }
+      ids.insert(ObjectIdentifier(button))
+      if let superview = button.superview {
+        ids.insert(ObjectIdentifier(superview))
+      }
+    }
+    return ids
+  }
+
+  private func ensureTrafficLightObserversCurrent() {
+    if currentTrafficLightObjectIds() != observedTrafficLightObjectIds {
+      installTrafficLightObservers()
+    }
   }
 
   private func installTrafficLightObservers() {
@@ -123,36 +140,50 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
       center.removeObserver(token)
     }
     trafficLightObservers.removeAll()
+    observedTrafficLightObjectIds.removeAll()
 
     let buttonTypes: [NSWindow.ButtonType] = [.closeButton, .miniaturizeButton, .zoomButton]
-    var observedViews = Set<ObjectIdentifier>()
 
     for type in buttonTypes {
       guard let button = standardWindowButton(type) else { continue }
       button.postsFrameChangedNotifications = true
       let buttonId = ObjectIdentifier(button)
-      if observedViews.insert(buttonId).inserted {
+      if observedTrafficLightObjectIds.insert(buttonId).inserted {
         trafficLightObservers.append(
           center.addObserver(
             forName: NSView.frameDidChangeNotification,
             object: button,
-            queue: .main
+            queue: nil
           ) { [weak self] _ in
-            self?.positionTrafficLights()
+            guard let self = self else { return }
+            if Thread.isMainThread {
+              self.positionTrafficLights()
+            } else {
+              DispatchQueue.main.async { [weak self] in
+                self?.positionTrafficLights()
+              }
+            }
           }
         )
       }
       if let superview = button.superview {
         superview.postsFrameChangedNotifications = true
         let superId = ObjectIdentifier(superview)
-        if observedViews.insert(superId).inserted {
+        if observedTrafficLightObjectIds.insert(superId).inserted {
           trafficLightObservers.append(
             center.addObserver(
               forName: NSView.frameDidChangeNotification,
               object: superview,
-              queue: .main
+              queue: nil
             ) { [weak self] _ in
-              self?.positionTrafficLights()
+              guard let self = self else { return }
+              if Thread.isMainThread {
+                self.positionTrafficLights()
+              } else {
+                DispatchQueue.main.async { [weak self] in
+                  self?.positionTrafficLights()
+                }
+              }
             }
           )
         }

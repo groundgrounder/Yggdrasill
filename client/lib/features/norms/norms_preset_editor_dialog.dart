@@ -34,6 +34,7 @@ class NormsPresetEditorDialog extends StatefulWidget {
   final String initialCategory;
   final NormsOverviewModel? initialOverview;
   final AppSettings? initialSettings;
+  @visibleForTesting
   final Future<StPresetPickedFile?> Function()? pickStPresetFile;
   final ValueChanged<NormsOverviewModel>? onOverviewChanged;
   final bool asDialog;

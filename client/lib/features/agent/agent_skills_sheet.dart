@@ -1,6 +1,5 @@
-import 'dart:typed_data';
-
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../app.dart';
@@ -49,10 +48,14 @@ class AgentSkillsSheet extends StatefulWidget {
   final YggEngineGateway gateway;
   final String appDataDir;
   final AgentProjectTarget? target;
+  @visibleForTesting
   final AgentSkillsCatalog? initialCatalog;
+  @visibleForTesting
   final AgentSkillsSheetTab initialTab;
   final VoidCallback? onWorkspaceMutated;
+  @visibleForTesting
   final bool? forceDesktopImport;
+  @visibleForTesting
   final Future<AgentImportPickResult?> Function({required bool pickDirectory})?
   onPickImportSource;
 

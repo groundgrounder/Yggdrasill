@@ -33,7 +33,9 @@ class IdeWorldTreeCanvas extends StatefulWidget {
 
   final IdeWorldTreeModel worldTree;
   final void Function(String file, int line) onOpenSource;
+  @visibleForTesting
   final String? initialSelectedNodeId;
+  @visibleForTesting
   final WorldTreeDensity? initialDensityOverride;
 
   @override

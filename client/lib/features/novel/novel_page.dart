@@ -57,34 +57,30 @@ class NovelHeaderState {
 
 Map<String, Map<String, dynamic>> _extractChapterAnchorExtras(String rawJson) {
   final out = <String, Map<String, dynamic>>{};
-  try {
-    final decoded = jsonDecode(rawJson);
-    if (decoded is! Map) return out;
-    final manifest = decoded['manifest'];
-    if (manifest is! Map) return out;
-    final chapters = manifest['chapters'];
-    if (chapters is! List) return out;
-    for (final item in chapters) {
-      if (item is! Map) continue;
-      final id = (item['id'] ?? '').toString();
-      if (id.isEmpty) continue;
-      final anchor = item['anchor'];
-      if (anchor is! Map) continue;
-      final extras = <String, dynamic>{};
-      for (final key in const <String>[
-        'location',
-        'scene',
-        'present',
-        'narrative_order',
-      ]) {
-        if (anchor.containsKey(key) && anchor[key] != null) {
-          extras[key] = anchor[key];
-        }
+  final decoded = jsonDecode(rawJson);
+  if (decoded is! Map) return out;
+  final manifest = decoded['manifest'];
+  if (manifest is! Map) return out;
+  final chapters = manifest['chapters'];
+  if (chapters is! List) return out;
+  for (final item in chapters) {
+    if (item is! Map) continue;
+    final id = (item['id'] ?? '').toString();
+    if (id.isEmpty) continue;
+    final anchor = item['anchor'];
+    if (anchor is! Map) continue;
+    final extras = <String, dynamic>{};
+    for (final key in const <String>[
+      'location',
+      'scene',
+      'present',
+      'narrative_order',
+    ]) {
+      if (anchor.containsKey(key) && anchor[key] != null) {
+        extras[key] = anchor[key];
       }
-      out[id] = extras;
     }
-  } catch (_) {
-    // 忽略非标准测试占位 JSON
+    out[id] = extras;
   }
   return out;
 }
@@ -967,8 +963,9 @@ class _NovelPageState extends State<NovelPage> {
         worldId: widget.worldId,
       );
       overview = NormsOverviewModel.parse(rawOv);
-    } catch (_) {
-      // 测试替身未实现预设概览时忽略。
+    } catch (err) {
+      if (mounted) _showSnack(err.toString());
+      return;
     }
     if (!mounted) return;
     final result = await showDialog<_BranchDialogResult>(
@@ -1115,8 +1112,9 @@ class _NovelPageState extends State<NovelPage> {
         worldId: widget.worldId,
       );
       overview = NormsOverviewModel.parse(rawOv);
-    } catch (_) {
-      // 测试替身未实现预设概览时忽略。
+    } catch (err) {
+      if (mounted) _showSnack(err.toString());
+      return;
     }
     if (!mounted) return;
     final res = await showDialog<_BookMetaResult>(

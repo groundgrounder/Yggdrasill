@@ -50,9 +50,6 @@ class IdeVisualsHub extends StatelessWidget {
     this.activePlayPresentIds = const <String>[],
     this.visitedLocations,
     this.onPlayTravelTo,
-    this.initialWhatIfExcludedEvents = const <String>[],
-    this.initialContextInputText = '',
-    this.initialFocusedRelationNodeId,
     this.showTabBar = true,
     this.onPinToRightSplit,
     this.onClosePanel,
@@ -82,9 +79,6 @@ class IdeVisualsHub extends StatelessWidget {
   final List<String> activePlayPresentIds;
   final Set<String>? visitedLocations;
   final void Function(String locationId, String commandText)? onPlayTravelTo;
-  final List<String> initialWhatIfExcludedEvents;
-  final String initialContextInputText;
-  final String? initialFocusedRelationNodeId;
   final bool showTabBar;
   final VoidCallback? onPinToRightSplit;
   final VoidCallback? onClosePanel;
@@ -258,7 +252,6 @@ class IdeVisualsHub extends StatelessWidget {
         return IdeRelationGraphView(
           graph: data.relationGraph,
           onOpenSource: onOpenSource,
-          initialFocusedNodeId: initialFocusedRelationNodeId,
         );
       case IdeVisualTab.characterProfiles:
         return IdeCharacterProfilesView(
@@ -271,7 +264,6 @@ class IdeVisualsHub extends StatelessWidget {
           filesProvider: filesProvider,
           visuals: data,
           onOpenSource: onOpenSource,
-          initialExcludedEvents: initialWhatIfExcludedEvents,
         );
       case IdeVisualTab.contextPreview:
         return IdeContextPreviewPanel(
@@ -279,7 +271,6 @@ class IdeVisualsHub extends StatelessWidget {
           filesProvider: filesProvider,
           visuals: data,
           onOpenSource: onOpenSource,
-          initialInputText: initialContextInputText,
         );
     }
   }

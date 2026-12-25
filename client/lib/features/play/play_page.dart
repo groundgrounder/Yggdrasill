@@ -418,8 +418,12 @@ class _PlayPageState extends State<PlayPage> {
       if (!mounted) return;
       _graph = WorldGraphModel.parse(raw);
       _syncControllerState();
-    } catch (_) {
-      // 测试替身未实现图谱查询时静默忽略
+    } catch (err) {
+      if (mounted) {
+        ScaffoldMessenger.maybeOf(
+          context,
+        )?.showSnackBar(SnackBar(content: Text(err.toString())));
+      }
     }
   }
 
@@ -1293,8 +1297,13 @@ class _PlayPageState extends State<PlayPage> {
         worldId: widget.worldId,
       );
       normsOverview = NormsOverviewModel.parse(rawOverview);
-    } catch (_) {
-      // 测试替身未实现预设概览时忽略。
+    } catch (err) {
+      if (mounted) {
+        ScaffoldMessenger.maybeOf(
+          context,
+        )?.showSnackBar(SnackBar(content: Text(err.toString())));
+      }
+      return;
     }
     if (!mounted) return;
 

@@ -90,7 +90,6 @@ class IdeShellPage extends StatefulWidget {
     this.initialOpenFile,
     this.initialOpenFiles,
     this.initialOpenVisualTab,
-    this.initialViewMode,
     this.initialSidebarExpanded = true,
     this.initialSidebarSection = WorkbenchSidebarSection.files,
     this.initialBottomExpanded = false,
@@ -100,10 +99,6 @@ class IdeShellPage extends StatefulWidget {
     this.onSendDiagnosticToTerminal,
     this.isMacOsOverride,
     this.initialVisuals,
-    this.initialWhatIfExcludedEvents = const <String>[],
-    this.initialContextInputText = '',
-    this.initialFocusedRelationNodeId,
-    this.initialAutoSpawnTerminal = false,
   });
 
   final YggEngineGateway gateway;
@@ -115,27 +110,37 @@ class IdeShellPage extends StatefulWidget {
   final String? initialRootPath;
   final String? initialSandboxWorldId;
   final List<WorldMeta> availableWorlds;
+  @visibleForTesting
   final IdeWorkspaceSnapshot? initialSnapshot;
+  @visibleForTesting
   final IdeInspectionResult? initialInspection;
+  @visibleForTesting
   final WorkbenchLayoutState? initialLayout;
   final WorkbenchTab? initialTab;
+  @visibleForTesting
   final String? initialOpenFile;
+  @visibleForTesting
   final List<String>? initialOpenFiles;
+  @visibleForTesting
   final IdeVisualTab? initialOpenVisualTab;
-  final IdeEditorViewMode? initialViewMode;
+  @visibleForTesting
   final bool initialSidebarExpanded;
+  @visibleForTesting
   final WorkbenchSidebarSection initialSidebarSection;
+  @visibleForTesting
   final bool initialBottomExpanded;
+  @visibleForTesting
   final bool initialAgentExpanded;
+  @visibleForTesting
   final List<AgentChatTurn>? initialAgentTurns;
+  @visibleForTesting
   final bool enableExternalPolling;
+  @visibleForTesting
   final ValueChanged<IdeDiagnostic>? onSendDiagnosticToTerminal;
+  @visibleForTesting
   final bool? isMacOsOverride;
+  @visibleForTesting
   final IdeWorldVisualsModel? initialVisuals;
-  final List<String> initialWhatIfExcludedEvents;
-  final String initialContextInputText;
-  final String? initialFocusedRelationNodeId;
-  final bool initialAutoSpawnTerminal;
 
   @override
   State<IdeShellPage> createState() => _IdeShellPageState();
@@ -206,6 +211,7 @@ class _IdeShellPageState extends State<IdeShellPage> {
 
   Timer? _inspectDebounce;
   Timer? _pollTimer;
+  bool _pollInFlight = false;
 
   int _workspaceEpoch = 0;
   int _inspectReqSeq = 0;
@@ -298,10 +304,7 @@ class _IdeShellPageState extends State<IdeShellPage> {
     }
     if (widget.initialOpenFile != null &&
         _allFiles.containsKey(widget.initialOpenFile)) {
-      _openFileTab(
-        widget.initialOpenFile!,
-        preferredViewMode: widget.initialViewMode,
-      );
+      _openFileTab(widget.initialOpenFile!);
     }
     if (widget.initialOpenVisualTab != null) {
       _openVisualTab(widget.initialOpenVisualTab!);
@@ -312,7 +315,7 @@ class _IdeShellPageState extends State<IdeShellPage> {
     if (_layout.allOpenTabs.isEmpty) {
       final fallback = _pickDefaultInitialFile();
       if (fallback != null) {
-        _openFileTab(fallback, preferredViewMode: widget.initialViewMode);
+        _openFileTab(fallback);
       }
     }
   }
@@ -323,8 +326,14 @@ class _IdeShellPageState extends State<IdeShellPage> {
       if (mounted) {
         setState(() => _availableWorlds = worlds);
       }
-    } catch (_) {
-      // 测试替身未实现时静默忽略
+    } catch (err) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        final l10n = AppLocalizations.of(context);
+        if (l10n != null) {
+          _showSnack(l10n.ideToastOperationError(err.toString()));
+        }
+      });
     }
   }
 
@@ -340,9 +349,6 @@ class _IdeShellPageState extends State<IdeShellPage> {
           t.kind == WorkbenchTabKind.play || t.kind == WorkbenchTabKind.novel,
     )) {
       _ensureEmbeddedWorldSession(reload: false);
-    }
-    if (widget.initialAutoSpawnTerminal && _terminalSessions.isEmpty) {
-      _spawnTerminalSession(focusDock: true);
     }
   }
 
@@ -537,20 +543,16 @@ class _IdeShellPageState extends State<IdeShellPage> {
         deletesJson: '[]',
       );
       if (!mounted || epoch != _workspaceEpoch) return;
-      try {
-        final decoded = jsonDecode(batchRaw);
-        if (decoded is Map && decoded['fingerprints'] is Map) {
-          final nextFp = Map<String, String>.from(
-            (decoded['fingerprints'] as Map).map(
-              (dynamic k, dynamic v) => MapEntry(k.toString(), v.toString()),
-            ),
-          );
-          if (nextFp.isNotEmpty) {
-            _fingerprints = nextFp;
-          }
+      final decoded = jsonDecode(batchRaw);
+      if (decoded is Map && decoded['fingerprints'] is Map) {
+        final nextFp = Map<String, String>.from(
+          (decoded['fingerprints'] as Map).map(
+            (dynamic k, dynamic v) => MapEntry(k.toString(), v.toString()),
+          ),
+        );
+        if (nextFp.isNotEmpty) {
+          _fingerprints = nextFp;
         }
-      } catch (_) {
-        // 兼容轻量测试替身
       }
     }
     if (!mounted || epoch != _workspaceEpoch) return;
@@ -600,8 +602,11 @@ class _IdeShellPageState extends State<IdeShellPage> {
             }
           });
         }
-      } catch (_) {
-        // 忽略测试替身未实现快照重载
+      } catch (err) {
+        if (mounted && epoch == _workspaceEpoch) {
+          final l10n = AppLocalizations.of(context)!;
+          _showSnack(l10n.ideToastOperationError(err.toString()));
+        }
       }
     }
     await _loadWorldVisuals();
@@ -908,15 +913,28 @@ class _IdeShellPageState extends State<IdeShellPage> {
   }
 
   void _pruneUnusedFileBuffers() {
-    final openFilePaths = _layout.allOpenTabs
-        .where((t) => t.kind == WorkbenchTabKind.file && t.filePath != null)
-        .map((t) => t.filePath!)
-        .toSet();
+    final openFilePaths = <String>{};
+    final openPaneFileKeys = <String>{};
+    for (final pane in _layout.leaves) {
+      for (final tab in pane.tabs) {
+        if (tab.kind == WorkbenchTabKind.file && tab.filePath != null) {
+          final filePath = tab.filePath!;
+          openFilePaths.add(filePath);
+          openPaneFileKeys.add('${pane.paneId}::$filePath');
+        }
+      }
+    }
     final stale = _fileBuffers.keys
         .where((p) => !openFilePaths.contains(p))
         .toList();
     for (final p in stale) {
       _fileBuffers.remove(p)?.dispose();
+    }
+    final staleScrollKeys = _paneFileScrolls.keys
+        .where((k) => !openPaneFileKeys.contains(k))
+        .toList();
+    for (final k in staleScrollKeys) {
+      _paneFileScrolls.remove(k)?.dispose();
     }
   }
 
@@ -1498,7 +1516,8 @@ class _IdeShellPageState extends State<IdeShellPage> {
 
   Future<void> _pollExternalChanges() async {
     final snap = _snapshot;
-    if (snap == null || !mounted) return;
+    if (_pollInFlight || snap == null || !mounted) return;
+    _pollInFlight = true;
     final epoch = _workspaceEpoch;
     try {
       final raw = await widget.gateway.workspacePollChanges(
@@ -1563,6 +1582,8 @@ class _IdeShellPageState extends State<IdeShellPage> {
       }
     } catch (_) {
       // 静默忽略单次轮询抖动
+    } finally {
+      _pollInFlight = false;
     }
   }
 
@@ -1662,14 +1683,10 @@ class _IdeShellPageState extends State<IdeShellPage> {
       );
       if (!mounted || epoch != _workspaceEpoch) return;
       var normalizedNewPath = nextPath;
-      try {
-        final decoded = jsonDecode(renameRaw);
-        if (decoded is Map && decoded['newPath'] is String) {
-          final returned = (decoded['newPath'] as String).trim();
-          if (returned.isNotEmpty) normalizedNewPath = returned;
-        }
-      } catch (_) {
-        // 兼容测试替身返回非 JSON 占位值
+      final decoded = jsonDecode(renameRaw);
+      if (decoded is Map && decoded['newPath'] is String) {
+        final returned = (decoded['newPath'] as String).trim();
+        if (returned.isNotEmpty) normalizedNewPath = returned;
       }
       setState(() {
         _layout = _layout.closeTabEverywhere(WorkbenchTab.file(oldPath).id);
@@ -3222,9 +3239,6 @@ class _IdeShellPageState extends State<IdeShellPage> {
           activePlayPresentIds: _playController.presentCharacterIds,
           visitedLocations: null,
           onPlayTravelTo: _handlePlayTravelFromMap,
-          initialWhatIfExcludedEvents: widget.initialWhatIfExcludedEvents,
-          initialContextInputText: widget.initialContextInputText,
-          initialFocusedRelationNodeId: widget.initialFocusedRelationNodeId,
           showTabBar: false,
         );
       case WorkbenchTabKind.file:

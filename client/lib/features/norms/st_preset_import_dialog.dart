@@ -110,6 +110,7 @@ class StPresetImportDialog extends StatefulWidget {
   final String? localRoot;
   final NormsOverviewModel? initialOverview;
   final AppSettings? initialSettings;
+  /// 可选文件选择钩子（由 `NormsPresetEditorDialog` 在测试场景下转发传入）。
   final Future<StPresetPickedFile?> Function()? pickStPresetFile;
   final bool asDialog;
 

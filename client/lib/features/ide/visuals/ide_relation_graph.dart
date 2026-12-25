@@ -34,6 +34,7 @@ class IdeRelationGraphView extends StatefulWidget {
 
   final IdeRelationGraphModel graph;
   final void Function(String file, int line) onOpenSource;
+  @visibleForTesting
   final String? initialFocusedNodeId;
 
   @override

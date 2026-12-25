@@ -79,11 +79,17 @@ class YggdrasillApp extends StatefulWidget {
 
   final YggEngineGateway gateway;
   final String appDataDir;
+  @visibleForTesting
   final ThemeMode? initialThemeMode;
+  @visibleForTesting
   final AppSettings? initialSettings;
+  @visibleForTesting
   final List<WorldMeta>? initialWorlds;
+  @visibleForTesting
   final Widget? homeOverride;
+  @visibleForTesting
   final bool? forceDesktopShell;
+  @visibleForTesting
   final bool forceShowOnboarding;
 
   @override

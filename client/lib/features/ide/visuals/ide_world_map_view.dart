@@ -1,10 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../../bridge/ygg_bridge.dart';
@@ -74,6 +74,7 @@ class IdeWorldMapView extends StatefulWidget {
   final int basemapAssetRevision;
   final Future<void> Function()? onWorkspaceAssetsChanged;
   final ValueChanged<String>? onRequestAgentDrawBasemap;
+  @visibleForTesting
   final Future<String?> Function()? pickBasemapFileOverride;
 
   // 写作联动
@@ -89,14 +90,23 @@ class IdeWorldMapView extends StatefulWidget {
   final void Function(String locationId, String commandText)? onPlayTravelTo;
 
   // 可选初始定位与交互态
+  @visibleForTesting
   final String? initialSpaceId;
+  @visibleForTesting
   final String? initialParentId;
+  @visibleForTesting
   final String? initialSelectedNodeId;
+  @visibleForTesting
   final double? initialFloorFilter;
+  @visibleForTesting
   final bool initialEditMode;
+  @visibleForTesting
   final bool initialMeasureMode;
+  @visibleForTesting
   final String? initialMeasureFromId;
+  @visibleForTesting
   final String? initialMeasureToId;
+  @visibleForTesting
   final bool initialShowDetails;
 
   @override
