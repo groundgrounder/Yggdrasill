@@ -1,6 +1,6 @@
 # Yggdrasill Client (`client/`)
 
-Yggdrasill 全平台客户端工程，采用 Flutter 与 Rust（`flutter_rust_bridge`, `rquickjs`, `rustls`）构建，面向 macOS, Linux, Windows 桌面端与 Android, iOS 移动端提供统一的写作与扮演工作台。界面与交互细则见 [`DESIGN.md`](DESIGN.md)。
+Yggdrasill 全平台客户端工程，采用 Flutter 与 Rust（`flutter_rust_bridge`, `rquickjs`, `rustls`）构建，面向 macOS, Linux, Windows 桌面端与 Android, iOS 移动端提供统一的写作与扮演工作台。日常创作操作见[创作指南](../docs/创作指南.md)，界面与交互细则见 [`DESIGN.md`](DESIGN.md)。
 
 ## 核心架构
 
