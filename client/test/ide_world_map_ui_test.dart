@@ -5303,6 +5303,7 @@ void main() {
       final baseSettings = defaultAppSettings();
       final settings = AppSettings(
         themeMode: baseSettings.themeMode,
+        themePreset: baseSettings.themePreset,
         fontSize: baseSettings.fontSize,
         lineHeight: baseSettings.lineHeight,
         primaryModel: const ModelProfile(

@@ -20,6 +20,7 @@ bool isDesktopPlatform({bool? forceDesktopShell}) {
 
 AppSettings defaultAppSettings() => const AppSettings(
   themeMode: 'light',
+  themePreset: 'gallery',
   fontSize: 16.0,
   lineHeight: 1.75,
   primaryModel: ModelProfile(
@@ -231,6 +232,7 @@ class _YggdrasillAppState extends State<YggdrasillApp> {
         : ThemeMode.dark;
     final nextSettings = AppSettings(
       themeMode: nextMode == ThemeMode.dark ? 'dark' : 'light',
+      themePreset: _settings.themePreset,
       fontSize: _settings.fontSize,
       lineHeight: _settings.lineHeight,
       primaryModel: _settings.primaryModel,

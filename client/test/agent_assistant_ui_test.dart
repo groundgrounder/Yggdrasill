@@ -284,6 +284,7 @@ class _AgentTestGateway with IdeGatewayStubMixin implements YggEngineGateway {
 
 AppSettings _configuredSettings() => const AppSettings(
   themeMode: 'light',
+  themePreset: 'gallery',
   fontSize: 16,
   lineHeight: 1.75,
   primaryModel: ModelProfile(
@@ -645,6 +646,7 @@ void main() {
               ),
               settings: const AppSettings(
                 themeMode: 'light',
+                themePreset: 'gallery',
                 fontSize: 16,
                 lineHeight: 1.75,
                 primaryModel: ModelProfile(

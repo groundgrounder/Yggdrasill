@@ -39,6 +39,7 @@ AppSettings copySettingsWithPrimaryModel(
   );
   return AppSettings(
     themeMode: base.themeMode,
+    themePreset: base.themePreset,
     fontSize: base.fontSize,
     lineHeight: base.lineHeight,
     primaryModel: nextPrimary,

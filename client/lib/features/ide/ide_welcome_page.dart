@@ -484,6 +484,7 @@ class _IdeWelcomePageState extends State<IdeWelcomePage> {
         .toList();
     final nextSettings = AppSettings(
       themeMode: current.themeMode,
+      themePreset: current.themePreset,
       fontSize: current.fontSize,
       lineHeight: current.lineHeight,
       primaryModel: current.primaryModel,

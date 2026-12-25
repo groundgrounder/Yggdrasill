@@ -43,6 +43,7 @@ const _report = SyncRunReport(
 
 AppSettings _settings({String theme = 'light'}) => AppSettings(
   themeMode: theme,
+  themePreset: 'gallery',
   fontSize: 16,
   lineHeight: 1.75,
   primaryModel: defaultAppSettings().primaryModel,

@@ -22,6 +22,7 @@ import 'ide_gateway_stub_mixin.dart';
 
 AppSettings defaultAppSettings() => const AppSettings(
   themeMode: 'system',
+  themePreset: 'gallery',
   fontSize: 16.0,
   lineHeight: 1.75,
   primaryModel: ModelProfile(
@@ -784,6 +785,7 @@ void main() {
       final gw = _Polish02Gateway();
       final settings = AppSettings(
         themeMode: 'light',
+        themePreset: 'gallery',
         fontSize: 16,
         lineHeight: 1.75,
         primaryModel: defaultAppSettings().primaryModel,

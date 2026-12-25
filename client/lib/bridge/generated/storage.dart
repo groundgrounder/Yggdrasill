@@ -8,6 +8,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 class AppSettings {
   final String themeMode;
+  final String themePreset;
   final double fontSize;
   final double lineHeight;
   final ModelProfile primaryModel;
@@ -19,6 +20,7 @@ class AppSettings {
 
   const AppSettings({
     required this.themeMode,
+    required this.themePreset,
     required this.fontSize,
     required this.lineHeight,
     required this.primaryModel,
@@ -32,6 +34,7 @@ class AppSettings {
   @override
   int get hashCode =>
       themeMode.hashCode ^
+      themePreset.hashCode ^
       fontSize.hashCode ^
       lineHeight.hashCode ^
       primaryModel.hashCode ^
@@ -47,6 +50,7 @@ class AppSettings {
       other is AppSettings &&
           runtimeType == other.runtimeType &&
           themeMode == other.themeMode &&
+          themePreset == other.themePreset &&
           fontSize == other.fontSize &&
           lineHeight == other.lineHeight &&
           primaryModel == other.primaryModel &&

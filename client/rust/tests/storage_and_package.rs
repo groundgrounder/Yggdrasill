@@ -1085,6 +1085,7 @@ fn test_allow_edit_builtin_skills_legacy_settings_and_agents_md_package_isolatio
         .as_object_mut()
         .unwrap()
         .remove("allow_edit_builtin_skills");
+    legacy_json.as_object_mut().unwrap().remove("theme_preset");
     fs::write(
         tmp.0.join("settings.json"),
         serde_json::to_string_pretty(&legacy_json).unwrap(),
@@ -1093,15 +1094,39 @@ fn test_allow_edit_builtin_skills_legacy_settings_and_agents_md_package_isolatio
 
     let loaded = storage::load_settings(app_dir).unwrap();
     assert!(!loaded.allow_edit_builtin_skills);
+    assert_eq!(loaded.theme_preset, "gallery");
 
     let mut updated = loaded.clone();
     updated.allow_edit_builtin_skills = true;
+    updated.theme_preset = "paper".to_string();
     storage::save_settings(app_dir, &updated).unwrap();
     let reloaded = storage::load_settings(app_dir).unwrap();
     assert!(reloaded.allow_edit_builtin_skills);
+    assert_eq!(reloaded.theme_preset, "paper");
     let raw_saved: Value =
         serde_json::from_str(&fs::read_to_string(tmp.0.join("settings.json")).unwrap()).unwrap();
     assert_eq!(raw_saved["allow_edit_builtin_skills"], json!(true));
+    assert_eq!(raw_saved["theme_preset"], json!("paper"));
+
+    // 未知值与空串在保存与加载时均归一化为 gallery
+    let mut unknown = reloaded.clone();
+    unknown.theme_preset = "sepia".to_string();
+    storage::save_settings(app_dir, &unknown).unwrap();
+    assert_eq!(
+        storage::load_settings(app_dir).unwrap().theme_preset,
+        "gallery"
+    );
+    let mut raw_unknown = raw_saved.clone();
+    raw_unknown["theme_preset"] = json!("");
+    fs::write(
+        tmp.0.join("settings.json"),
+        serde_json::to_string_pretty(&raw_unknown).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        storage::load_settings(app_dir).unwrap().theme_preset,
+        "gallery"
+    );
 
     // 2. 作品级 AGENTS.md 不进入引擎文件子集或 .png 成品卡，但随 .zip 无损往返
     let world = storage::create_sandbox_world(

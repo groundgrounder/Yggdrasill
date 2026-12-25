@@ -734,6 +734,7 @@ async fn agent_extensions_conflicts_and_legacy_settings_cloud_compat() {
     let obj = legacy_portable.as_object_mut().unwrap();
     obj.remove("recent_local_projects");
     obj.remove("allow_edit_builtin_skills");
+    obj.remove("theme_preset");
     obj.insert("theme_mode".into(), json!("dark"));
     let legacy_bytes = serde_json::to_vec(&legacy_portable).unwrap();
     let plain_sha256 = {
@@ -758,7 +759,56 @@ async fn agent_extensions_conflicts_and_legacy_settings_cloud_compat() {
     b.sync().await;
     let pulled = storage::load_settings(b.path()).unwrap();
     assert_eq!(pulled.theme_mode, "dark");
+    assert_eq!(pulled.theme_preset, "gallery");
     assert!(!pulled.allow_edit_builtin_skills);
+
+    // 验证 theme_preset = "paper" 经 WebDAV 三路字段合并正确推送与拉取
+    let mut a_settings = storage::load_settings(a.path()).unwrap();
+    a_settings.theme_preset = "paper".to_string();
+    storage::save_settings(a.path(), &a_settings).unwrap();
+    a.sync().await;
+    b.sync().await;
+    assert_eq!(
+        storage::load_settings(b.path()).unwrap().theme_preset,
+        "paper"
+    );
+
+    // 远端出现未知 theme_preset 值时归一化为 gallery（不把未知值写入本地设置）
+    let mut unknown_remote = serde_json::to_value(AppSettings {
+        theme_preset: "unknown".to_string(),
+        ..AppSettings::default()
+    })
+    .unwrap();
+    unknown_remote
+        .as_object_mut()
+        .unwrap()
+        .remove("recent_local_projects");
+    let unknown_bytes = serde_json::to_vec(&unknown_remote).unwrap();
+    let unknown_sha = {
+        use sha2::{Digest, Sha256};
+        let mut h = Sha256::new();
+        h.update(&unknown_bytes);
+        h.finalize()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<String>()
+    };
+    let unknown_env =
+        crypto::encrypt("fixture-passphrase", crypto::SETTINGS, &unknown_bytes).unwrap();
+    dav.state.lock().unwrap().files.insert(
+        "/dav/%E4%BA%91/settings.enc.json".into(),
+        serde_json::to_vec(&json!({
+            "updated_at": "2026-12-26T00:00:00Z",
+            "plain_sha256": unknown_sha,
+            "envelope": unknown_env,
+        }))
+        .unwrap(),
+    );
+    b.sync().await;
+    assert_eq!(
+        storage::load_settings(b.path()).unwrap().theme_preset,
+        "gallery"
+    );
 
     // 2. 初始化共享基线（全局 AGENTS.md、自定义技能、作品级 AGENTS.md）
     let work = a.work().id;

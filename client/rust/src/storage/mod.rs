@@ -67,9 +67,22 @@ pub struct RecentLocalProject {
     pub file_count: u32,
 }
 
+fn default_theme_preset() -> String {
+    "gallery".to_string()
+}
+
+pub(crate) fn normalize_theme_preset(raw: &str) -> String {
+    match raw.trim() {
+        "paper" => "paper".to_string(),
+        _ => default_theme_preset(),
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppSettings {
     pub theme_mode: String,
+    #[serde(default = "default_theme_preset")]
+    pub theme_preset: String,
     pub font_size: f64,
     pub line_height: f64,
     pub primary_model: ModelProfile,
@@ -86,6 +99,7 @@ impl Default for AppSettings {
     fn default() -> Self {
         Self {
             theme_mode: "light".to_string(),
+            theme_preset: default_theme_preset(),
             font_size: 16.0,
             line_height: 1.75,
             primary_model: ModelProfile {
@@ -383,19 +397,24 @@ pub fn load_settings(app_data_dir: &str) -> Result<AppSettings, String> {
         return Ok(AppSettings::default());
     }
     let raw = fs::read_to_string(&path).map_err(|e| format!("读取设置文件失败：{e}"))?;
-    serde_json::from_str(&raw).map_err(|e| format!("解析设置 JSON 失败：{e}"))
+    let mut settings: AppSettings =
+        serde_json::from_str(&raw).map_err(|e| format!("解析设置 JSON 失败：{e}"))?;
+    settings.theme_preset = normalize_theme_preset(&settings.theme_preset);
+    Ok(settings)
 }
 
 pub fn save_settings(app_data_dir: &str, settings: &AppSettings) -> Result<(), String> {
     let _guard = SETTINGS_LOCK
         .lock()
         .map_err(|_| "锁定设置文件失败".to_string())?;
+    let mut normalized = settings.clone();
+    normalized.theme_preset = normalize_theme_preset(&normalized.theme_preset);
     let prev_hash = load_settings(app_data_dir)
         .ok()
         .and_then(|prev| portable_settings_sha256(&prev).ok());
     let settings_existed = Path::new(app_data_dir).join("settings.json").exists();
-    let next_hash = portable_settings_sha256(settings)?;
-    save_settings_file_raw(app_data_dir, settings)?;
+    let next_hash = portable_settings_sha256(&normalized)?;
+    save_settings_file_raw(app_data_dir, &normalized)?;
     let portable_changed = !settings_existed
         || prev_hash.as_deref() != Some(next_hash.as_str())
         || read_settings_portable_meta(app_data_dir).is_none();
@@ -425,6 +444,7 @@ pub(crate) fn update_settings_from_sync(
     }
     let mut settings: AppSettings =
         serde_json::from_value(next_portable.clone()).map_err(|_| "sync_remote_json_invalid")?;
+    settings.theme_preset = normalize_theme_preset(&settings.theme_preset);
     settings.recent_local_projects = newest.recent_local_projects;
     let next_hash = portable_settings_sha256(&settings)?;
     save_settings_file_raw(app_data_dir, &settings)?;

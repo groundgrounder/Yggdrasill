@@ -1947,8 +1947,9 @@ async fn sync_settings(
         if sha256_bytes_hex(&bytes) != doc.plain_sha256 {
             return Err("sync_remote_hash_mismatch".into());
         }
-        let remote: AppSettings =
+        let mut remote: AppSettings =
             serde_json::from_slice(&bytes).map_err(|_| "sync_remote_json_invalid")?;
+        remote.theme_preset = storage::normalize_theme_preset(&remote.theme_preset);
         let remote = settings_value(&remote)?;
         remote_hash = Some(sha256_bytes_hex(
             &serde_json::to_vec(&remote).map_err(|_| "sync_remote_json_invalid")?,

@@ -25,6 +25,7 @@ class _InMemoryNovelGateway with IdeGatewayStubMixin implements YggEngineGateway
           settings ??
           const AppSettings(
             themeMode: 'light',
+            themePreset: 'gallery',
             fontSize: 16.0,
             lineHeight: 1.75,
             primaryModel: ModelProfile(

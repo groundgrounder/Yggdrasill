@@ -345,38 +345,6 @@ Future<String> packageCanonizeChat({
   planId: planId,
 );
 
-Future<String> novelBuildPovContext({
-  required String filesJson,
-  required String anchorJson,
-  required String draftContextJson,
-}) => RustLib.instance.api.crateApiNovelBuildPovContext(
-  filesJson: filesJson,
-  anchorJson: anchorJson,
-  draftContextJson: draftContextJson,
-);
-
-Future<String> novelCheckConsistency({
-  required String filesJson,
-  required String anchorJson,
-  required String chapterText,
-  required String optionsJson,
-}) => RustLib.instance.api.crateApiNovelCheckConsistency(
-  filesJson: filesJson,
-  anchorJson: anchorJson,
-  chapterText: chapterText,
-  optionsJson: optionsJson,
-);
-
-Future<String> novelBuildPlayToNovelPrompt({
-  required String filesJson,
-  required String playSessionJson,
-  required String optionsJson,
-}) => RustLib.instance.api.crateApiNovelBuildPlayToNovelPrompt(
-  filesJson: filesJson,
-  playSessionJson: playSessionJson,
-  optionsJson: optionsJson,
-);
-
 Future<String> novelLoadWorkspace({
   required String appDataDir,
   required String worldId,

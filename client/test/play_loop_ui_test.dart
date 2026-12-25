@@ -909,6 +909,7 @@ Future<void> _sendTurnWithRetry(
   final defaults = defaultAppSettings();
   final settings = AppSettings(
     themeMode: defaults.themeMode,
+    themePreset: defaults.themePreset,
     fontSize: defaults.fontSize,
     lineHeight: defaults.lineHeight,
     separateBookkeeper: false,
@@ -1329,6 +1330,7 @@ void main() {
       // 2. 配置主力模型后完成一轮流式叙事 + 后台记账
       final configured = const AppSettings(
         themeMode: 'light',
+        themePreset: 'gallery',
         fontSize: 16.0,
         lineHeight: 1.75,
         primaryModel: ModelProfile(

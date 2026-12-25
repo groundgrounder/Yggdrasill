@@ -101,6 +101,7 @@ class _AgentExtTestGateway
   static AppSettings _makeSettings({required bool allowEditBuiltinSkills}) =>
       AppSettings(
         themeMode: 'light',
+        themePreset: 'gallery',
         fontSize: 16,
         lineHeight: 1.75,
         primaryModel: defaultAppSettings().primaryModel,

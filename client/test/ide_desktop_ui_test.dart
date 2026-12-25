@@ -513,6 +513,7 @@ void main() {
       await tester.binding.setSurfaceSize(const Size(760, 720));
       final desktopSettings = AppSettings(
         themeMode: 'light',
+        themePreset: 'gallery',
         fontSize: 16,
         lineHeight: 1.75,
         primaryModel: defaultAppSettings().primaryModel,

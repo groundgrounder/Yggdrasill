@@ -626,6 +626,7 @@ class _NormsTestGateway with IdeGatewayStubMixin implements YggEngineGateway {
       stShouldUseUnconfiguredSettings
           ? const AppSettings(
               themeMode: 'light',
+              themePreset: 'gallery',
               fontSize: 16,
               lineHeight: 1.75,
               primaryModel: ModelProfile(
@@ -1000,6 +1001,7 @@ Future<void> _selectDropdown(
 
 AppSettings _configuredSettings() => const AppSettings(
   themeMode: 'light',
+  themePreset: 'gallery',
   fontSize: 16,
   lineHeight: 1.75,
   primaryModel: ModelProfile(

@@ -230,6 +230,7 @@ AppSettings _configuredSettings({
 }) {
   return AppSettings(
     themeMode: 'light',
+    themePreset: 'gallery',
     fontSize: 16.0,
     lineHeight: 1.75,
     primaryModel: ModelProfile(
@@ -692,6 +693,7 @@ void main() {
     );
     final settingsWithEmptyMax = AppSettings(
       themeMode: 'dark',
+      themePreset: initial.themePreset,
       fontSize: initial.fontSize,
       lineHeight: initial.lineHeight,
       primaryModel: ModelProfile(

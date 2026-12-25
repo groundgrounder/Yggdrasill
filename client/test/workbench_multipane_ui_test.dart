@@ -983,6 +983,7 @@ void main() {
       final gw = _WorkbenchTestGateway();
       final settings = AppSettings(
         themeMode: 'light',
+        themePreset: 'gallery',
         fontSize: 16,
         lineHeight: 1.75,
         primaryModel: defaultAppSettings().primaryModel,

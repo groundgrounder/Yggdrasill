@@ -209,6 +209,7 @@ class _OnboardingDialogState extends State<OnboardingDialog> {
     );
     return AppSettings(
       themeMode: _settings.themeMode,
+      themePreset: _settings.themePreset,
       fontSize: _settings.fontSize,
       lineHeight: _settings.lineHeight,
       primaryModel: nextPrimary,

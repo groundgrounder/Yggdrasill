@@ -58,6 +58,7 @@ class _SettingsPageState extends State<SettingsPage> {
   late final TextEditingController _keeperModelCtrl;
 
   late String _themeModeValue;
+  late String _themePresetValue;
   late double _fontSize;
   late double _lineHeight;
   late bool _separateBookkeeper;
@@ -116,6 +117,7 @@ class _SettingsPageState extends State<SettingsPage> {
     _keeperModelCtrl = TextEditingController(text: s.bookkeeperModel.model);
 
     _themeModeValue = s.themeMode;
+    _themePresetValue = s.themePreset;
     _fontSize = s.fontSize.clamp(13.0, 22.0);
     _lineHeight = s.lineHeight.clamp(1.45, 2.1);
     _separateBookkeeper = s.separateBookkeeper;
@@ -166,6 +168,7 @@ class _SettingsPageState extends State<SettingsPage> {
       );
       if (!_dirtyPendingSave && !_saveInFlight) {
         _themeModeValue = globalSettings.themeMode;
+        _themePresetValue = globalSettings.themePreset;
         _allowEditBuiltinSkills = globalSettings.allowEditBuiltinSkills;
       }
     }
@@ -194,6 +197,7 @@ class _SettingsPageState extends State<SettingsPage> {
     _keeperModelCtrl.text = incoming.bookkeeperModel.model;
     _suppressTextCallbacks = false;
     _themeModeValue = incoming.themeMode;
+    _themePresetValue = incoming.themePreset;
     _fontSize = incoming.fontSize.clamp(13.0, 22.0);
     _lineHeight = incoming.lineHeight.clamp(1.45, 2.1);
     _separateBookkeeper = incoming.separateBookkeeper;
@@ -386,6 +390,7 @@ class _SettingsPageState extends State<SettingsPage> {
     final maxTok = int.tryParse(_maxTokensCtrl.text.trim(), radix: 10);
     return AppSettings(
       themeMode: _themeModeValue,
+      themePreset: _themePresetValue,
       fontSize: _fontSize,
       lineHeight: _lineHeight,
       primaryModel: ModelProfile(

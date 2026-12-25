@@ -487,6 +487,7 @@ void main() {
 
       final configured = AppSettings(
         themeMode: 'light',
+        themePreset: 'gallery',
         fontSize: 16,
         lineHeight: 1.75,
         primaryModel: const ModelProfile(

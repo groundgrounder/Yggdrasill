@@ -17,6 +17,7 @@ import 'ide_gateway_stub_mixin.dart';
 
 AppSettings _mobileTestSettings() => const AppSettings(
   themeMode: 'light',
+  themePreset: 'gallery',
   fontSize: 16.0,
   lineHeight: 1.75,
   primaryModel: ModelProfile(

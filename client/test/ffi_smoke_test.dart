@@ -651,6 +651,7 @@ void main() {
       // 1. 默认设置关闭允许编辑内置技能，覆写被后端强拒
       final initSettings = await gateway.storageLoadSettings(appDir);
       expect(initSettings.allowEditBuiltinSkills, isFalse);
+      expect(initSettings.themePreset, 'gallery');
       await expectLater(
         () => gateway.agentSaveBuiltinOverrideFile(
           appDataDir: appDir,
@@ -724,6 +725,7 @@ void main() {
       // 3. 开启允许编辑内置技能 → 覆写生效 → 查看官方版 → 恢复默认
       final enabledSettings = AppSettings(
         themeMode: initSettings.themeMode,
+        themePreset: 'paper',
         fontSize: initSettings.fontSize,
         lineHeight: initSettings.lineHeight,
         primaryModel: initSettings.primaryModel,
@@ -732,6 +734,32 @@ void main() {
         bookkeeperResponseMode: initSettings.bookkeeperResponseMode,
         recentLocalProjects: initSettings.recentLocalProjects,
         allowEditBuiltinSkills: true,
+      );
+      await gateway.storageSaveSettings(
+        appDataDir: appDir,
+        settings: enabledSettings,
+      );
+      final reloadedSettings = await gateway.storageLoadSettings(appDir);
+      expect(reloadedSettings.themePreset, 'paper');
+      final unknownSettings = AppSettings(
+        themeMode: enabledSettings.themeMode,
+        themePreset: 'unknown',
+        fontSize: enabledSettings.fontSize,
+        lineHeight: enabledSettings.lineHeight,
+        primaryModel: enabledSettings.primaryModel,
+        separateBookkeeper: enabledSettings.separateBookkeeper,
+        bookkeeperModel: enabledSettings.bookkeeperModel,
+        bookkeeperResponseMode: enabledSettings.bookkeeperResponseMode,
+        recentLocalProjects: enabledSettings.recentLocalProjects,
+        allowEditBuiltinSkills: enabledSettings.allowEditBuiltinSkills,
+      );
+      await gateway.storageSaveSettings(
+        appDataDir: appDir,
+        settings: unknownSettings,
+      );
+      expect(
+        (await gateway.storageLoadSettings(appDir)).themePreset,
+        'gallery',
       );
       await gateway.storageSaveSettings(
         appDataDir: appDir,
