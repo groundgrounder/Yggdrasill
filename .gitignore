@@ -9,6 +9,7 @@ adapter/bundle.generated.json
 
 # v1.0.0 Flutter + Rust 客户端构建期派生产物与缓存，只留本地。
 client/rust/assets/*.generated.*
+!client/rust/assets/ygg_skills.generated.json.gz
 client/assets/bundled/*.generated.*
 client/rust/target/
 client/build/

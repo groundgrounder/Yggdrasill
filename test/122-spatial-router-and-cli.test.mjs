@@ -1,4 +1,6 @@
+import {execFile} from 'node:child_process';
 import {createHash} from 'node:crypto';
+import {promisify} from 'node:util';
 import {runInNewContext} from 'node:vm';
 import {test, assert, fs, path, fixture, edit, write, port, lighthouse, district, project} from './helpers.mjs';
 import {loadRouter, route, renderContext, timelineEnd} from '../core/index.mjs';
@@ -185,10 +187,22 @@ test('map 帮助及结构化错误', async t => {
   }
 });
 
+const execFileAsync = promisify(execFile);
+
 test('嵌入式引擎挂载项目地图并检查 SVG', async t => {
   const root = await setup(t), {files} = await readWorldbookFiles(fs, path, path.dirname(root));
+  const pureJsPath = path.resolve(project, 'client/rust/assets/ygg_pure.generated.js');
+  try {
+    await fs.access(pureJsPath);
+  } catch {
+    await execFileAsync(
+      process.execPath,
+      [path.resolve(project, 'client/scripts/prepare-engine.mjs')],
+      {cwd: project},
+    );
+  }
   const sandbox = {structuredClone, TextEncoder, TextDecoder};
-  runInNewContext(await fs.readFile(path.resolve(project,'client/rust/assets/ygg_pure.generated.js'),'utf8'), sandbox);
+  runInNewContext(await fs.readFile(pureJsPath, 'utf8'), sandbox);
   const standard = '<?xml version="1.0" encoding="UTF-8"?><svg xmlns="http://www.w3.org/2000/svg" ' +
     'xmlns:xlink="http://www.w3.org/1999/xlink"><rect id="a"/><use xlink:href="#a"/></svg>';
   for (const [svg, expected] of [[null,'空间.底图文件'],['<svg/>',null],[standard,null],

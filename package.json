@@ -17,6 +17,7 @@
     "node": ">=20"
   },
   "scripts": {
+    "pretest": "node client/scripts/prepare-engine.mjs",
     "test": "node --test test/*.test.mjs",
     "check:docs": "node scripts/check-docs.mjs",
     "build:docs-site": "node scripts/build-docs-site.mjs",

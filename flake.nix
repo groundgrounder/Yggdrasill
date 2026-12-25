@@ -49,6 +49,7 @@
             "client/macos/Pods"
             "client/rust/assets/ygg_card_shell.generated.json.gz"
             "client/rust/assets/ygg_defaults.generated.json"
+            "client/rust/assets/ygg_pure.generated.js"
             "client/windows/flutter/ephemeral"
             "flake.lock"
             "flake.nix"

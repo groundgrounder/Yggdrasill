@@ -4,15 +4,16 @@
 //    client/rust/assets/ygg_pure.generated.js
 // 3. 将 templates/ 下 3 份协议模板与 defaults/设定/ 默认声明打包为只读资产：
 //    client/rust/assets/ygg_defaults.generated.json
-// 4. 借用根仓 adapter/pack.mjs 构建最小合法空白世界树成品卡壳模板（严守 64 文件酒馆程序指纹不变）：
+// 4. 借用根仓 adapter/pack.mjs 构建最小合法空白世界树成品卡壳模板（严守 66 文件酒馆程序指纹不变）：
 //    client/rust/assets/ygg_card_shell.generated.json.gz
 // 5. 将仓库只读 examples/三国演义/ 打包为确定性随包体验世界压缩资产（供 Flutter asset 加载）：
 //    client/assets/bundled/sanguo.generated.zip
 // 6. 全部产物幂等：内容未变化时跳过写入，stdout 打印字节数与 SHA-256。
 import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
-import {createHash} from 'node:crypto';
+import {createHash, randomBytes} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import {createRequire} from 'node:module';
 import {packCard} from '../../adapter/pack.mjs';
@@ -245,7 +246,14 @@ async function writeBufferIfChanged(targetPath, buffer) {
     // 目标文件尚不存在
   }
   await fs.mkdir(path.dirname(targetPath), {recursive: true});
-  await fs.writeFile(targetPath, buffer);
+  const tmpPath = `${targetPath}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`;
+  try {
+    await fs.writeFile(tmpPath, buffer);
+    await fs.rename(tmpPath, targetPath);
+  } catch (err) {
+    await fs.rm(tmpPath, {force: true}).catch(() => {});
+    throw err;
+  }
   return {written: true, bytes, sha256};
 }
 
@@ -396,12 +404,10 @@ async function collectDefaults(engineVersion) {
 }
 
 /**
- * 借助根仓既有 adapter/pack.mjs 构建最小合法世界树成品卡壳模板（零改动 64 文件程序指纹，零污染 adapter/）。
+ * 借助根仓既有 adapter/pack.mjs 构建最小合法世界树成品卡壳模板（零改动 66 文件程序指纹，零污染 adapter/）。
  */
 async function buildBlankCardShellGz(defaultsMap) {
-  const tmpBase = path.join(CLIENT_ROOT, '.tmp-card-shell');
-  await fs.rm(tmpBase, {recursive: true, force: true});
-  await fs.mkdir(tmpBase, {recursive: true});
+  const tmpBase = await fs.mkdtemp(path.join(os.tmpdir(), 'ygg-card-shell-'));
   try {
     const projectDir = path.join(tmpBase, 'project');
     const outDir = path.join(tmpBase, 'out');
@@ -479,7 +485,7 @@ async function buildBundledSanguoZip() {
       if (stat.isSymbolicLink()) continue;
       const relPath = relPrefix ? `${relPrefix}/${item.name}` : item.name;
       if (stat.isDirectory()) {
-        if (!relPrefix && !['世界书', '外观', '小说', '地图'].includes(item.name)) continue;
+        if (!relPrefix && !['世界书', '外观', '小说', '地图', '规范'].includes(item.name)) continue;
         await walk(fullPath, relPath);
       } else if (stat.isFile()) {
         if (!relPrefix && !['卡面.yaml', 'yggdrasill.yaml'].includes(item.name)) continue;

@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
+import {execFile} from 'node:child_process';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {test} from 'node:test';
+import {fileURLToPath} from 'node:url';
+import {promisify} from 'node:util';
 import {registerAdapterEvents} from '../adapter/events.mjs';
 import {packCard, safeCardFileStem} from '../adapter/pack.mjs';
 import {
@@ -44,7 +47,24 @@ function setYaml(files, name, edit) {
   files[name] = stringifyYaml(data);
 }
 
+const execFileAsync = promisify(execFile);
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const generatedPureJs = path.join(repoRoot, 'client/rust/assets/ygg_pure.generated.js');
+let preparePromise;
+const ensureGeneratedPureJs = async () => {
+  try {
+    await fs.access(generatedPureJs);
+  } catch {
+    preparePromise ??= execFileAsync(
+      process.execPath,
+      [path.join(repoRoot, 'client/scripts/prepare-engine.mjs')],
+      {cwd: repoRoot},
+    );
+    await preparePromise;
+  }
+};
 const loadBridge = async () => {
+  await ensureGeneratedPureJs();
   await import('../client/rust/assets/ygg_pure.generated.js');
   return globalThis.__ygg;
 };
