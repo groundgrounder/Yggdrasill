@@ -122,17 +122,44 @@ test('docs-site-3：数据包收录 26 篇文档（剔除根 README.md）、16 �
   assert.match(presetsReadme.html, /href="https:\/\/github\.com\/groundgrounder\/Yggdrasill"[^>]*>项目首页<\/a>/);
 
   // 验证 3 组机制 SVG 均包裹在 .spec-diagram 测绘点阵图框内并指向 #view=sandbox
-  for (const [docId, lightAsset, darkAsset, figTag] of [
-    ['docs/创作指南.md', 'media/vis-flywheel-light.svg', 'media/vis-flywheel-dark.svg', 'FIG 01 · WORKSPACE FLYWHEEL'],
-    ['docs/05-路由.md', 'media/vis-routing-light.svg', 'media/vis-routing-dark.svg', 'FIG 02 · ROUTING PIPELINE'],
-    ['docs/作者指南.md', 'media/vis-layers-light.svg', 'media/vis-layers-dark.svg', 'FIG 03 · LAYERS &amp; GATES'],
+  for (const [docId, lightAsset, darkAsset, caption] of [
+    ['docs/创作指南.md', 'media/vis-flywheel-light.svg', 'media/vis-flywheel-dark.svg', '作品目录分工与写作、扮演双工作流联动（SillyTavern 角色卡导出为可选扩展）'],
+    ['docs/05-路由.md', 'media/vis-routing-light.svg', 'media/vis-routing-dark.svg', '单轮防剧透路由五道工序与三级创作规范继承顺序'],
+    ['docs/作者指南.md', 'media/vis-layers-light.svg', 'media/vis-layers-dark.svg', '第 0–5 层世界书构筑审树门禁与三级局部修订范围'],
   ]) {
     const doc = data.docs.find(d => d.id === docId);
     assert.ok(doc.html.includes('<figure class="spec-diagram">'), `${docId} 应使用 .spec-diagram 图框`);
     assert.ok(doc.html.includes(`data-light-src="${lightAsset}"`), `${docId} 缺少亮色图 ${lightAsset}`);
     assert.ok(doc.html.includes(`data-dark-src="${darkAsset}"`), `${docId} 缺少暗色图 ${darkAsset}`);
-    assert.ok(doc.html.includes(figTag), `${docId} 缺少图号 ${figTag}`);
+    assert.ok(doc.html.includes(caption), `${docId} 缺少中文图注 ${caption}`);
+    assert.equal(doc.html.includes('FIG 01'), false, `${docId} 不应保留旧 FIG 01 英文图号`);
+    assert.equal(doc.html.includes('FIG 02'), false, `${docId} 不应保留旧 FIG 02 英文图号`);
+    assert.equal(doc.html.includes('FIG 03'), false, `${docId} 不应保留旧 FIG 03 英文图号`);
     assert.ok(doc.html.includes('href="#view=sandbox'), `${docId} 缺少跳转架构沙盘链接`);
+  }
+
+  // 验证首页像素粒子世界树提取结果与参考手册导航消歧
+  assert.ok(data.meta.heroTreeSvg.includes('<rect '), '应从 hero-light.svg 提取像素粒子世界树');
+  assert.ok(data.meta.heroTreeSvg.includes('fill="currentColor"'), '像素粒子应使用 currentColor 以适配亮暗主题');
+  assert.equal(/fill="#141413"/i.test(data.meta.heroTreeSvg), false, '不应残留硬编码亮色 fill="#141413"');
+
+  const navById = new Map(data.docs.map(d => [d.id, d.navLabel]));
+  for (const [docId, expectedLabel] of [
+    ['docs/参考/世界书.md', '世界书参考'],
+    ['docs/参考/角色.md', '角色参考'],
+    ['docs/参考/事件.md', '事件参考'],
+    ['docs/参考/协议.md', '协议参考'],
+    ['docs/参考/路由.md', '路由参考'],
+    ['docs/参考/小说.md', '写作目录参考'],
+    ['docs/参考/规范与扮演.md', '规范与扮演参考'],
+  ]) {
+    assert.equal(navById.get(docId), expectedLabel, `${docId} 导航名应消歧为 ${expectedLabel}`);
+  }
+  for (const mod of data.sandboxModules) {
+    assert.ok(mod.tag && mod.brief, `模块 ${mod.id} 应提供 tag 与 brief`);
+  }
+  for (const step of data.routingSteps) {
+    assert.ok(step.brief, `路由工序 ${step.id} 应提供 brief`);
   }
 
   // 验证重名标题 -1 递增与 check-docs 规则一致
@@ -157,8 +184,8 @@ test('docs-site-4：站点 UI 静态文案与结构元数据遵守 copy-glossary
   const structuredTexts = [
     ...data.groups.flatMap(g => [g.label, g.shortLabel, g.description]),
     ...data.routes.flatMap(r => [r.label, r.description]),
-    ...data.sandboxModules.flatMap(m => [m.boundary, m.summary, m.clientEntry, ...m.docLinks.map(l => l.label)]),
-    ...data.routingSteps.flatMap(s => [s.name, s.summary, s.io, s.clientEntry, ...s.docLinks.map(l => l.label)]),
+    ...data.sandboxModules.flatMap(m => [m.tag, m.brief, m.boundary, m.summary, m.clientEntry, ...m.docLinks.map(l => l.label)]),
+    ...data.routingSteps.flatMap(s => [s.name, s.brief, s.summary, s.io, s.clientEntry, ...s.docLinks.map(l => l.label)]),
     ...data.skillBoards.flatMap(b => [b.label, b.description]),
     ...data.commands.flatMap(c => [c.mode, c.summary]),
     ...data.skills.flatMap(s => [s.name, s.summary, s.doc.label]),
@@ -267,4 +294,21 @@ test('docs-site-6：精密测绘网格风模板、双态主题架构、无星图
   // Safari 对话框背景点击回退与旧 #view=atlas 兼容映射
   assert.match(siteAppJs, /closedBy['"]?\s+in\s+HTMLDialogElement\.prototype/);
   assert.match(siteAppJs, /viewParam === 'sandbox' \|\| viewParam === 'atlas'/);
+
+  // 精修样张关键结构契约：去 DOCS 标签、去伪缩写、去嵌套顶条与卡片墙、4 列横线名录与像素世界树题头
+  assert.equal(indexHtml.includes('brand-tag'), false);
+  assert.equal(indexHtml.includes('rail-header'), false);
+  assert.equal(indexHtml.includes('matrix-grid'), false);
+  assert.equal(indexHtml.includes('matrix-summary'), false);
+  assert.ok(indexHtml.includes('class="dir-table"'));
+  assert.ok(siteAppJs.includes('tree-masthead'));
+  assert.ok(siteAppJs.includes('entry-columns'));
+  assert.equal(siteAppJs.includes('navCode'), false);
+  assert.equal(siteAppJs.includes('insp-kicker'), false);
+  assert.equal(siteAppJs.includes('readme-quick-grid'), false);
+  assert.match(siteCss, /#nav-drawer-open,\s*\.mobile-nav-trigger\s*\{\s*display:\s*none;/);
+  assert.match(siteCss, /prefers-reduced-motion:\s*no-preference/);
+  assert.match(siteCss, /\.dir-table\s*\{[^}]*table-layout:\s*fixed;/);
+  assert.doesNotMatch(siteCss, /\.rail-step-brief\s*\{[^}]*line-clamp/);
+  assert.doesNotMatch(siteCss, /\.dir-cell-desc\s*\{[^}]*line-clamp/);
 });

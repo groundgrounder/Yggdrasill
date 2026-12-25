@@ -113,13 +113,13 @@ const NAV_META = {
   'docs/04-协议.md': {code: '04', label: '协议'},
   'docs/05-路由.md': {code: '05', label: '路由'},
   'docs/06-酒馆适配.md': {code: '06', label: '酒馆适配'},
-  'docs/参考/世界书.md': {code: 'BOOK', label: '世界书'},
-  'docs/参考/角色.md': {code: 'CHAR', label: '角色'},
-  'docs/参考/事件.md': {code: 'EVENT', label: '事件'},
-  'docs/参考/协议.md': {code: 'PROTO', label: '协议'},
-  'docs/参考/路由.md': {code: 'ROUTE', label: '路由'},
-  'docs/参考/小说.md': {code: 'NOVEL', label: '写作目录'},
-  'docs/参考/规范与扮演.md': {code: 'PLAY', label: '规范与扮演'},
+  'docs/参考/世界书.md': {code: 'BOOK', label: '世界书参考'},
+  'docs/参考/角色.md': {code: 'CHAR', label: '角色参考'},
+  'docs/参考/事件.md': {code: 'EVENT', label: '事件参考'},
+  'docs/参考/协议.md': {code: 'PROTO', label: '协议参考'},
+  'docs/参考/路由.md': {code: 'ROUTE', label: '路由参考'},
+  'docs/参考/小说.md': {code: 'NOVEL', label: '写作目录参考'},
+  'docs/参考/规范与扮演.md': {code: 'PLAY', label: '规范与扮演参考'},
   'docs/参考/检查规则.md': {code: 'RULES', label: '检查规则'},
   'docs/参考/命令.md': {code: 'CLI', label: '命令参考'},
   'docs/术语.md': {code: 'TERM', label: '术语'},
@@ -188,8 +188,10 @@ export const SANDBOX_MODULES = [
     id: 'worldbook',
     name: '世界书/',
     kind: 'dir',
+    tag: '核心底座',
     zone: 'engine',
     boundary: '计入世界书哈希',
+    brief: '五层设定、多期档案、事件树与空间声明',
     summary: '结构化设定、多期角色档案、事件树、开局方案与空间坐标声明的单一事实源。',
     structure: [
       '世界书/',
@@ -210,8 +212,10 @@ export const SANDBOX_MODULES = [
     id: 'novel',
     name: '小说/',
     kind: 'dir',
+    tag: '写作稿件',
     zone: 'creative',
     boundary: '独立于世界书哈希',
+    brief: '平权故事线、自然序章节与创作笔记目录',
     summary: '平级存放的纯文本写作目录，按自然数字序维护初始故事线、分支故事线与大纲笔记。',
     structure: [
       '小说/',
@@ -231,8 +235,10 @@ export const SANDBOX_MODULES = [
     id: 'norms',
     name: '规范/',
     kind: 'dir',
+    tag: '预设池',
     zone: 'creative',
     boundary: '独立于世界书哈希',
+    brief: '作品级文本规范、文风与旁白纯文本预设池',
     summary: '作品级创作规范多预设池，供写作与扮演共同继承；内置 9 套只读基线，按「作品 > 全局 > 内置」解析。',
     structure: [
       '规范/',
@@ -252,8 +258,10 @@ export const SANDBOX_MODULES = [
     id: 'saves',
     name: 'saves/',
     kind: 'dir',
+    tag: '扮演存档',
     zone: 'creative',
     boundary: '独立于世界书哈希',
+    brief: '每局独立状态、对话记录与按轮快照',
     summary: '扮演存档目录。每局独立保存会话偏好、最新状态、对话记录与按轮次编号的快照文件。',
     structure: [
       'saves/<saveId>/',
@@ -274,8 +282,10 @@ export const SANDBOX_MODULES = [
     id: 'maps',
     name: '地图/',
     kind: 'dir',
+    tag: '空间底图',
     zone: 'creative',
     boundary: '独立于世界书哈希',
+    brief: '离线静态安全 SVG 或本地位图空间底图',
     summary: '存放静态安全 SVG 或本地位图底图；物理边界、坐标与通道仍以世界书空间声明为准。',
     structure: [
       '地图/',
@@ -294,8 +304,10 @@ export const SANDBOX_MODULES = [
     id: 'themes',
     name: '外观/',
     kind: 'dir',
+    tag: '可选扩展',
     zone: 'export',
     boundary: '可选打包资产',
+    brief: '导出 SillyTavern 角色卡专属声明式主题包',
     summary: '可选的 SillyTavern 导出专属外观主题包（声明式变量与限定作用域 CSS，不进入世界书哈希）。',
     structure: [
       '外观/',
@@ -314,8 +326,10 @@ export const SANDBOX_MODULES = [
     id: 'cardface',
     name: '卡面.yaml',
     kind: 'file',
+    tag: '可选文件',
     zone: 'export',
     boundary: '可选打包资产',
+    brief: 'SillyTavern 角色卡元数据与开场配置',
     summary: 'SillyTavern 导出角色卡的稳定元数据清单，包含卡ID、卡版本、描述、纯正文开场白与默认开局。',
     structure: [
       '卡ID: 示例卡',
@@ -336,8 +350,10 @@ export const SANDBOX_MODULES = [
     id: 'runtime-config',
     name: 'yggdrasill.yaml',
     kind: 'file',
+    tag: '可选配置',
     zone: 'engine',
     boundary: '计入打包配置',
+    brief: '作品级路由字符预算与候选条数覆写参数',
     summary: '可选的路由运行参数覆写文件，控制经历、候选、动态伏笔、在场角色与各条目库字符预算。',
     structure: [
       '运行参数:',
@@ -362,6 +378,7 @@ export const ROUTING_STEPS = [
     id: 'seal',
     step: '01',
     name: '时空封卷',
+    brief: '锁定纪年与锚点，剥离未来事件与他方私密字段',
     summary: '按当前世界线、锚点时间与历史选择执行确定性封卷，剥离锚点之后的未来事件并按视角过滤私密字段。',
     io: '输入：世界书、世界线、纪年、历史选择、视角角色 → 输出：有效本局快照（excludedFutureEventIds）',
     clientEntry: '写作章节设定（时间、视角、锚点事件）与扮演开局面板',
@@ -375,6 +392,7 @@ export const ROUTING_STEPS = [
     id: 'slice',
     step: '02',
     name: '现场裁剪',
+    brief: '装配在场当期档案、空间方位切片并按预算挑经历',
     summary: '识别在场者、被提及对象与当前地点链，按优先级与预算对在场角色执行完整/精简/最小阶梯降级，并生成空间切片。',
     io: '输入：在场角色、当前地标、最近消息 → 输出：协议文本、世界状态、在场角色、条目、事件、空间切片',
     clientEntry: '左侧「世界 → 上下文预览」与「地图」视图',
@@ -388,6 +406,7 @@ export const ROUTING_STEPS = [
     id: 'norms',
     step: '03',
     name: '规范继承',
+    brief: '按故事线或存档 → 书目 → 作品默认三级合并预设池',
     summary: '合并创作规范预设池：写作侧依次按支线、书目、作品默认回退；扮演侧按存档偏好回退至作品默认并保留旁白隔离。',
     io: '输入：规范/配置.yaml、书目/支线绑定或 session.json → 输出：文本规范、文风预设、自由补充与旁白规则',
     clientEntry: '写作与扮演顶栏的「管理预设」及「扮演偏好」',
@@ -401,6 +420,7 @@ export const ROUTING_STEPS = [
     id: 'generate',
     step: '04',
     name: '叙事生成',
+    brief: '模型专注纯正文创作，扮演结尾可剥离行动选项按钮',
     summary: '将包裹标签组装后的上下文交由叙事模型生成纯剧情正文；作者节拍注释仅供生成参考，展示前按规则剥离可选行动按钮。',
     io: '输入：渲染后的 <协议> / <世界状态> / <在场角色> / <条目> / <事件> → 输出：纯剧情正文',
     clientEntry: '桌面与移动端「写作」续写区、「扮演」对话区及右侧 AI 助手',
@@ -414,6 +434,7 @@ export const ROUTING_STEPS = [
     id: 'verify',
     step: '05',
     name: '校验回写',
+    brief: '后台模型提取状态或同步设定预演回写世界书',
     summary: '独立后台模型提取结构化变化，经协议校验后原子写入存档新楼层；写作侧经 sync-apply 预演校验 0 新增错误后写回世界书。',
     io: '输入：本轮正文 + 状态 Schema → 输出：新楼层快照（支持回退一轮）或世界书增量提案',
     clientEntry: '扮演后台状态更新与「回退一轮」；写作「同步设定」审阅卡片',
@@ -809,8 +830,19 @@ export async function collectSiteData(repoRoot) {
     }
   }
 
-  // 4. Read package.json version & skills-lock.json metadata
+  // 4. Read package.json version, hero particle tree SVG & skills-lock.json metadata
   const pkgRaw = JSON.parse(await fs.readFile(path.join(absRoot, 'package.json'), 'utf8'));
+  let heroTreeSvg = '';
+  const heroSvgPath = path.join(absRoot, 'docs', 'assets', 'hero-light.svg');
+  if (await isRegularFile(heroSvgPath)) {
+    const heroRaw = await fs.readFile(heroSvgPath, 'utf8');
+    const firstGroup = heroRaw.match(/<g>([\s\S]*?)<\/g>/);
+    if (firstGroup) {
+      heroTreeSvg = firstGroup[1]
+        .replace(/fill="#141413"/gi, 'fill="currentColor"')
+        .trim();
+    }
+  }
   const skillsLockPath = path.join(absRoot, 'client', 'skills-lock.json');
   let skillsMeta = {tag: 'v0.3.3', skillsCount: 16, skillIds: SKILL_DEFS.map(s => s.id)};
   if (await isRegularFile(skillsLockPath)) {
@@ -981,6 +1013,7 @@ export async function collectSiteData(repoRoot) {
       assetFileCount: assetFiles.length,
       assetRefCount: totalAssetRefCount,
       commandCount: commands.length,
+      heroTreeSvg,
     },
     groups,
     docs,
