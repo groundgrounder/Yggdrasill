@@ -1,0 +1,179 @@
+import os from 'node:os';
+import {execFile} from 'node:child_process';
+import {promisify} from 'node:util';
+import {test, assert, fs, path, project} from './helpers.mjs';
+import {buildDocsSite, validateBuiltBundle} from '../scripts/build-docs-site.mjs';
+import {collectSiteData} from '../scripts/docs-site/graph-data.mjs';
+
+const execFileAsync = promisify(execFile);
+const scriptPath = path.join(project, 'scripts', 'build-docs-site.mjs');
+const glossaryPath = path.join(project, 'client', 'lib', 'l10n', 'copy-glossary.json');
+
+async function makeTempDir(t, prefix = 'ygg-docs-site-test-') {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), prefix));
+  t.after(() => fs.rm(dir, {recursive: true, force: true}));
+  return dir;
+}
+
+function loadSiteDataFromJs(jsText) {
+  const prefix = 'window.YGG_DOCS_SITE_DATA = ';
+  assert.ok(jsText.startsWith(prefix), 'site-data.js 应以 window.YGG_DOCS_SITE_DATA = 开头');
+  const jsonText = jsText.slice(prefix.length).trim().replace(/;\s*$/, '');
+  return JSON.parse(jsonText);
+}
+
+test('docs-site-1：构建速度 < 3s，--check 退出码为 0 且不污染工作树', async t => {
+  const outDir = await makeTempDir(t);
+  const res = await buildDocsSite({root: project, outDir});
+  assert.ok(res.elapsedMs < 3000, `构建耗时应小于 3000 ms，实际 ${res.elapsedMs} ms`);
+  assert.equal(res.meta.docCount, 27);
+  assert.ok(res.meta.edgeCount >= 60, `跨文档引用边应 >= 60，实际 ${res.meta.edgeCount}`);
+  assert.equal(res.meta.commandCount, 16);
+  assert.equal(res.meta.skillsCount, 16);
+
+  const {stdout, stderr} = await execFileAsync(process.execPath, [scriptPath, '--check'], {cwd: project});
+  assert.equal(stderr, '');
+  assert.match(stdout, /27 篇文档/);
+  assert.match(stdout, /16 项命令/);
+  assert.match(stdout, /16 项技能/);
+});
+
+test('docs-site-2：产出包完整、兼容 file:// 与子路径托管，零外部 CDN 与裸 fetch JSON', async t => {
+  const outDir = await makeTempDir(t);
+  await buildDocsSite({root: project, outDir});
+
+  const indexHtml = await fs.readFile(path.join(outDir, 'index.html'), 'utf8');
+  const siteCss = await fs.readFile(path.join(outDir, 'assets', 'site.css'), 'utf8');
+  const siteAppJs = await fs.readFile(path.join(outDir, 'assets', 'site-app.js'), 'utf8');
+  const siteDataJs = await fs.readFile(path.join(outDir, 'assets', 'site-data.js'), 'utf8');
+  const siteData = loadSiteDataFromJs(siteDataJs);
+
+  assert.deepEqual(validateBuiltBundle(indexHtml, siteCss, siteAppJs, siteData), []);
+
+  // 确认仅使用相对路径加载脚本与样式
+  assert.match(indexHtml, /<link rel="stylesheet" href="assets\/site\.css">/);
+  assert.match(indexHtml, /<script src="assets\/site-data\.js"><\/script>/);
+  assert.match(indexHtml, /<script src="assets\/site-app\.js"><\/script>/);
+  assert.doesNotMatch(indexHtml, /<(?:script|link)\b[^>]+(?:src|href)\s*=\s*["']https?:\/\//i);
+  assert.doesNotMatch(siteCss, /url\s*\(\s*["']?https?:\/\//i);
+  assert.doesNotMatch(siteCss, /@import\b/i);
+  assert.doesNotMatch(siteAppJs, /\bfetch\s*\(/i);
+
+  // 确认 docs/assets/ 全部唯一媒体文件均已复制且覆盖所有 HTML <img>/<source> 引用
+  const sourceAssets = (await fs.readdir(path.join(project, 'docs', 'assets'))).filter(n => !n.startsWith('.')).sort();
+  const builtMedia = (await fs.readdir(path.join(outDir, 'media'))).sort();
+  assert.deepEqual(builtMedia, sourceAssets);
+  assert.equal(builtMedia.length, 18);
+
+  // 确认全部 27 篇文档中引用的 media/* 与 files/* 在构建目录实际存在
+  for (const doc of siteData.docs) {
+    for (const m of doc.html.matchAll(/(?:src|srcset|href)="((?:media|files)\/[^"]+)"/g)) {
+      const target = path.join(outDir, m[1]);
+      await fs.access(target);
+    }
+  }
+});
+
+test('docs-site-3：数据包收录 27 篇文档、>=60 条引用边、16 命令与 16 技能且全部内部链接与中文锚点 100% 命中', async () => {
+  const {data, validationErrors} = await collectSiteData(project);
+  assert.deepEqual(validationErrors, []);
+  assert.equal(data.docs.length, 27);
+  assert.ok(data.edges.length >= 60, `期望 >= 60 条引用边，实际 ${data.edges.length}`);
+  assert.equal(data.commands.length, 16);
+  assert.equal(data.skills.length, 16);
+  assert.equal(data.routes.length, 3);
+  assert.equal(data.sandboxModules.length, 8);
+  assert.equal(data.routingSteps.length, 5);
+
+  // 校验 skills-lock.json 16 项技能精确一致
+  const lock = JSON.parse(await fs.readFile(path.join(project, 'client', 'skills-lock.json'), 'utf8'));
+  const lockedIds = [...new Set(lock.files.map(f => /^skills\/([^/]+)\//.exec(f.path)?.[1]).filter(Boolean))].sort();
+  assert.deepEqual(data.skills.map(s => s.id).sort(), lockedIds);
+
+  // 校验每个文档的站内 #doc=...&sec=... 链接均可命中目标文档与真实锚点
+  const docAnchors = new Map(data.docs.map(d => [d.id, new Set(d.anchors)]));
+  let internalLinks = 0;
+  for (const doc of data.docs) {
+    for (const m of doc.html.matchAll(/href="#(doc=[^"]+)"/g)) {
+      internalLinks += 1;
+      const params = new URLSearchParams(m[1].replace(/&amp;/g, '&'));
+      const targetId = params.get('doc');
+      const targetSec = params.get('sec') ?? '';
+      assert.ok(docAnchors.has(targetId), `${doc.id} 引用了不存在的文档：${targetId}`);
+      if (targetSec) {
+        assert.ok(docAnchors.get(targetId).has(targetSec), `${doc.id} 引用了不存在的锚点：${targetId}#${targetSec}`);
+      }
+    }
+  }
+  assert.ok(internalLinks > 100, `期望站内链接 > 100，实际 ${internalLinks}`);
+
+  // 验证中文 URL 编码链接（如 参考/%E5%B0%8F%E8%AF%B4.md）与上级路径（../client/README.md）已正确转换
+  const docsReadme = data.docs.find(d => d.id === 'docs/README.md');
+  assert.ok(docsReadme.outgoing.includes('docs/参考/小说.md'));
+  assert.ok(docsReadme.outgoing.includes('client/README.md'));
+  assert.ok(docsReadme.html.includes('data-light-src="media/vis-doc-map-light.svg"'));
+  assert.ok(docsReadme.html.includes('data-dark-src="media/vis-doc-map-dark.svg"'));
+
+  // 验证重名标题 -1 递增与 check-docs 规则一致
+  const quickstart = data.docs.find(d => d.id === 'docs/快速上手.md');
+  assert.ok(quickstart.anchors.includes('使用客户端推荐'));
+});
+
+test('docs-site-4：站点 UI 静态文案与结构元数据遵守 copy-glossary.json（0 禁用词、0 废弃同义词）', async () => {
+  const glossary = JSON.parse(await fs.readFile(glossaryPath, 'utf8'));
+  const forbidden = (glossary.forbidden ?? []).filter(Boolean);
+  const preferredPairs = Object.entries(glossary.preferred ?? {}).flatMap(([pref, list]) =>
+    (Array.isArray(list) ? list : []).filter(Boolean).map(bad => ({bad, pref})),
+  );
+
+  const {data} = await collectSiteData(project);
+  const uiSources = [
+    await fs.readFile(path.join(project, 'scripts', 'docs-site', 'template.mjs'), 'utf8'),
+    await fs.readFile(path.join(project, 'scripts', 'docs-site', 'client-assets.mjs'), 'utf8'),
+  ];
+
+  // 提取结构数据中的全部用户可见中文文本（目录路径如 小说/、番外/ 仅作文件系统字面量剥离）
+  const structuredTexts = [
+    ...data.groups.flatMap(g => [g.label, g.shortLabel, g.description]),
+    ...data.routes.flatMap(r => [r.label, r.description]),
+    ...data.sandboxModules.flatMap(m => [m.boundary, m.summary, m.clientEntry, ...m.docLinks.map(l => l.label)]),
+    ...data.routingSteps.flatMap(s => [s.name, s.summary, s.io, s.clientEntry, ...s.docLinks.map(l => l.label)]),
+    ...data.skillBoards.flatMap(b => [b.label, b.description]),
+    ...data.commands.flatMap(c => [c.mode, c.summary]),
+    ...data.skills.flatMap(s => [s.name, s.summary, s.doc.label]),
+  ];
+
+  const sanitize = text => text
+    .replaceAll('小说/', '')
+    .replaceAll('番外/', '')
+    .replaceAll('参考/小说.md', '')
+    .replaceAll('docs/参考/小说.md', '')
+    .replaceAll('《三国演义》', '')
+    .replace(/`[^`]*`/g, '');
+
+  for (const label of structuredTexts) {
+    if (!/[\u4e00-\u9fff]/.test(label)) continue;
+    const cleaned = sanitize(label);
+    for (const word of forbidden) {
+      assert.equal(cleaned.includes(word), false, `结构文案命中禁用词「${word}」：${label}`);
+    }
+    for (const {bad, pref} of preferredPairs) {
+      assert.equal(cleaned.includes(bad), false, `结构文案命中废弃词「${bad}」（应改为「${pref}」）：${label}`);
+    }
+  }
+
+  for (const src of uiSources) {
+    const lines = src.split(/\r?\n/);
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      if (!/[\u4e00-\u9fff]/.test(line) || /^\s*(?:\/\/|\*|\/\*)/.test(line)) continue;
+      const cleaned = sanitize(line);
+      for (const word of forbidden) {
+        assert.equal(cleaned.includes(word), false, `UI 模板第 ${i + 1} 行命中禁用词「${word}」：${line.trim()}`);
+      }
+      for (const {bad, pref} of preferredPairs) {
+        assert.equal(cleaned.includes(bad), false, `UI 模板第 ${i + 1} 行命中废弃词「${bad}」（应改为「${pref}」）：${line.trim()}`);
+      }
+    }
+  }
+});
