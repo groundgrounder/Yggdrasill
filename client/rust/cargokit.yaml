@@ -1,0 +1,11 @@
+# 强制四端 cargokit 构建校验 Cargo.lock，防止依赖解析漂移。
+cargo:
+  debug:
+    extra_flags:
+      - --locked
+  profile:
+    extra_flags:
+      - --locked
+  release:
+    extra_flags:
+      - --locked
