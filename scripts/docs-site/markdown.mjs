@@ -74,15 +74,15 @@ const DEFAULT_REPO_URL = 'https://github.com/groundgrounder/Yggdrasill';
 
 const SPEC_DIAGRAMS = {
   'media/vis-flywheel-light.svg': {
-    tag: 'FIG 01 · WORKSPACE FLYWHEEL',
+    tag: '作品目录分工与写作、扮演双工作流联动（SillyTavern 角色卡导出为可选扩展）',
     target: '#view=sandbox&sub=workspace&focus=worldbook',
   },
   'media/vis-routing-light.svg': {
-    tag: 'FIG 02 · ROUTING PIPELINE',
+    tag: '单轮防剧透路由五道工序与三级创作规范继承顺序',
     target: '#view=sandbox&sub=workspace&step=seal',
   },
   'media/vis-layers-light.svg': {
-    tag: 'FIG 03 · LAYERS & GATES',
+    tag: '第 0–5 层世界书构筑审树门禁与三级局部修订范围',
     target: '#view=sandbox&sub=matrix',
   },
 };

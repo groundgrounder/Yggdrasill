@@ -156,6 +156,15 @@ test('vis-2：全部 6 张 SVG 符合离线安全规范、透明画布、微圆�
     for (const hex of hexes) {
       assert.ok(allowed.has(hex), `${relPath} 使用了色板外颜色 ${hex}`);
     }
+
+    // 主节点卡片底色须为不透明画布色，防止点阵穿透节点文字；移除重复英文图号与眉标
+    const canvasBg = relPath.endsWith('-light.svg') ? '#FAFAF8' : '#0D1117';
+    const opaqueNodeCount = rects.filter(r =>
+      r.width >= 100 && r.height >= 40 && (r.raw.fill ?? '').toUpperCase() === canvasBg && r.raw['fill-opacity'] === undefined,
+    ).length;
+    assert.ok(opaqueNodeCount >= 3, `${relPath} 应包含 >= 3 个不透明底色节点卡片，实际 ${opaqueNodeCount}`);
+    assert.doesNotMatch(svg, /\bFIG\s+0[1-3]\b/, `${relPath} 不应再包含重复英文图号 FIG 01..03`);
+    assert.doesNotMatch(svg, /\b(?:PLAY|WRITE) WORKFLOW\b/, `${relPath} 不应再包含英文眉标`);
   }
 });
 

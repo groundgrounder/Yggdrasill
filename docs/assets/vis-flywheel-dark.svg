@@ -8,7 +8,6 @@
   <rect x="30" y="31" width="4.6" height="4.6" fill="#E6EDF3" fill-opacity="1"/>
   <rect x="36" y="31" width="4.6" height="4.6" fill="#E6EDF3" fill-opacity="0.6"/>
   <text x="52" y="34" fill="#E6EDF3" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Noto Sans CJK SC', 'Segoe UI', sans-serif" font-size="16" font-weight="600">作品目录与双引擎创作循环</text>
-  <text x="896" y="32" text-anchor="end" fill="#6E7681" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10.5" letter-spacing="0.6">FIG 01 · WORKSPACE</text>
   <line x1="24" y1="52" x2="896" y2="52" stroke="#E6EDF3" stroke-opacity="0.14" stroke-width="1"/>
   <path d="M622,126 L622,82 L116,82 L116,120" fill="none" stroke="#E6EDF3" stroke-opacity="0.68" stroke-width="1.2" stroke-linejoin="round"/>
   <path d="M116,126 L112.69,121.4 L119.31,121.4 Z" fill="#E6EDF3" fill-opacity="0.68"/>
@@ -20,18 +19,17 @@
   <path d="M369,282 L365.98,286.2 L372.02,286.2 Z" fill="#E6EDF3" fill-opacity="0.68"/>
   <rect x="184" y="303" width="370" height="26" rx="6" fill="#0D1117" stroke="#E6EDF3" stroke-opacity="0.30" stroke-width="1"/>
   <text x="369" y="319.8" text-anchor="middle" fill="#E6EDF3" font-family="'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif" font-size="10.5">从扮演改编 · 同步设定（整理章节并预演回写世界书/）</text>
-  <rect x="28" y="128" width="176" height="142" rx="4" fill="#E6EDF3" fill-opacity="0.04" stroke="#E6EDF3" stroke-opacity="0.24" stroke-width="1"/>
-  <text x="116" y="152" text-anchor="middle" fill="#6E7681" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="9.5" letter-spacing="0.4">PLAY WORKFLOW</text>
-  <text x="116" y="179" text-anchor="middle" fill="#E6EDF3" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Noto Sans CJK SC', 'Segoe UI', sans-serif" font-size="18" font-weight="600">扮演</text>
-  <rect x="46" y="192" width="140" height="22" rx="3" fill="#E6EDF3" fill-opacity="0.025" stroke="#E6EDF3" stroke-opacity="0.14" stroke-width="1"/>
-  <text x="116" y="206.8" text-anchor="middle" fill="#E6EDF3" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10">saves/ · ygg play</text>
-  <text x="116" y="235" text-anchor="middle" fill="#8B949E" font-family="'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif" font-size="10.5">预设开局或从零开局</text>
-  <text x="116" y="253" text-anchor="middle" fill="#8B949E" font-family="'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif" font-size="10.5">独立存档探索分支</text>
+  <rect x="28" y="128" width="176" height="142" rx="4" fill="#0D1117" stroke="#E6EDF3" stroke-opacity="0.24" stroke-width="1"/>
+  <text x="116" y="166" text-anchor="middle" fill="#E6EDF3" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Noto Sans CJK SC', 'Segoe UI', sans-serif" font-size="18" font-weight="600">扮演</text>
+  <rect x="46" y="182" width="140" height="22" rx="3" fill="#E6EDF3" fill-opacity="0.025" stroke="#E6EDF3" stroke-opacity="0.14" stroke-width="1"/>
+  <text x="116" y="196.8" text-anchor="middle" fill="#E6EDF3" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10">saves/ · ygg play</text>
+  <text x="116" y="228" text-anchor="middle" fill="#8B949E" font-family="'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif" font-size="10.5">预设开局或从零开局</text>
+  <text x="116" y="247" text-anchor="middle" fill="#8B949E" font-family="'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif" font-size="10.5">独立存档探索分支</text>
   <text x="223" y="190" text-anchor="middle" fill="#6E7681" font-family="'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif" font-size="9.5">读写</text>
   <line x1="210.2" y1="200" x2="235.8" y2="200" stroke="#E6EDF3" stroke-opacity="0.68" stroke-width="1.15"/>
   <path d="M240,200 L235.8,196.98 L235.8,203.02 Z" fill="#E6EDF3" fill-opacity="0.68"/>
   <path d="M206,200 L210.2,196.98 L210.2,203.02 Z" fill="#E6EDF3" fill-opacity="0.68"/>
-  <rect x="242" y="118" width="254" height="162" rx="4" fill="#E6EDF3" fill-opacity="0.04" stroke="#E6EDF3" stroke-opacity="0.30" stroke-width="1.2"/>
+  <rect x="242" y="118" width="254" height="162" rx="4" fill="#0D1117" stroke="#E6EDF3" stroke-opacity="0.30" stroke-width="1.2"/>
   <path d="M246,118 H492 A4,4 0 0 1 496,122 V156 H242 V122 A4,4 0 0 1 246,118 Z" fill="#E6EDF3"/>
   <text x="256" y="142" fill="#0D1117" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="12.5" font-weight="600">&lt;作品目录&gt;/</text>
   <text x="482" y="141" text-anchor="end" fill="#0D1117" fill-opacity="0.82" font-family="'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif" font-size="10.5">共享纯文本底座</text>
@@ -49,14 +47,13 @@
   <line x1="502.2" y1="200" x2="527.8" y2="200" stroke="#E6EDF3" stroke-opacity="0.68" stroke-width="1.15"/>
   <path d="M532,200 L527.8,196.98 L527.8,203.02 Z" fill="#E6EDF3" fill-opacity="0.68"/>
   <path d="M498,200 L502.2,196.98 L502.2,203.02 Z" fill="#E6EDF3" fill-opacity="0.68"/>
-  <rect x="534" y="128" width="176" height="142" rx="4" fill="#E6EDF3" fill-opacity="0.04" stroke="#E6EDF3" stroke-opacity="0.24" stroke-width="1"/>
-  <text x="622" y="152" text-anchor="middle" fill="#6E7681" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="9.5" letter-spacing="0.4">WRITE WORKFLOW</text>
-  <text x="622" y="179" text-anchor="middle" fill="#E6EDF3" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Noto Sans CJK SC', 'Segoe UI', sans-serif" font-size="18" font-weight="600">写作</text>
-  <rect x="552" y="192" width="140" height="22" rx="3" fill="#E6EDF3" fill-opacity="0.025" stroke="#E6EDF3" stroke-opacity="0.14" stroke-width="1"/>
-  <text x="622" y="206.8" text-anchor="middle" fill="#E6EDF3" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10">小说/ · ygg novel</text>
-  <text x="622" y="235" text-anchor="middle" fill="#8B949E" font-family="'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif" font-size="10.5">平权故事线和章节锚点</text>
-  <text x="622" y="253" text-anchor="middle" fill="#8B949E" font-family="'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif" font-size="10.5">防吃书检查和导出成书</text>
-  <rect x="736" y="74" width="156" height="252" rx="4" fill="#E6EDF3" fill-opacity="0.025" stroke="#E6EDF3" stroke-opacity="0.30" stroke-width="1" stroke-dasharray="5 4"/>
+  <rect x="534" y="128" width="176" height="142" rx="4" fill="#0D1117" stroke="#E6EDF3" stroke-opacity="0.24" stroke-width="1"/>
+  <text x="622" y="166" text-anchor="middle" fill="#E6EDF3" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Noto Sans CJK SC', 'Segoe UI', sans-serif" font-size="18" font-weight="600">写作</text>
+  <rect x="552" y="182" width="140" height="22" rx="3" fill="#E6EDF3" fill-opacity="0.025" stroke="#E6EDF3" stroke-opacity="0.14" stroke-width="1"/>
+  <text x="622" y="196.8" text-anchor="middle" fill="#E6EDF3" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10">小说/ · ygg novel</text>
+  <text x="622" y="228" text-anchor="middle" fill="#8B949E" font-family="'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif" font-size="10.5">平权故事线和章节锚点</text>
+  <text x="622" y="247" text-anchor="middle" fill="#8B949E" font-family="'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif" font-size="10.5">防吃书检查和导出成书</text>
+  <rect x="736" y="74" width="156" height="252" rx="4" fill="#0D1117" stroke="#E6EDF3" stroke-opacity="0.30" stroke-width="1" stroke-dasharray="5 4"/>
   <text x="814" y="100" text-anchor="middle" fill="#6E7681" font-family="'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif" font-size="10" font-weight="500">可选扩展</text>
   <line x1="754" y1="112" x2="874" y2="112" stroke="#E6EDF3" stroke-opacity="0.14" stroke-width="1"/>
   <text x="814" y="136" text-anchor="middle" fill="#E6EDF3" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Noto Sans CJK SC', 'Segoe UI', sans-serif" font-size="13.5" font-weight="600">SillyTavern</text>
