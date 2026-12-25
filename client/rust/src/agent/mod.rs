@@ -6,6 +6,7 @@ mod tools;
 
 use std::collections::HashSet;
 use std::fmt;
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -261,13 +262,24 @@ pub async fn run_turn(request: AgentRunRequest, mut emit: impl FnMut(AgentStream
             return;
         }
     };
-    let mut tools = TurnTools::new(
+    let project = Arc::new(project);
+    let mut tools = Some(TurnTools::new(
         dialogue.request.app_data_dir.clone(),
         dialogue.allow_edit_builtin_skills,
-    );
+    ));
     let result = dialogue.run(&project, &mut tools, &mut emit).await;
     let prompt = dialogue.secrets.clean(&dialogue.request.user_prompt);
-    match tools.snapshot.finish(&project, prompt) {
+    let finish_result = match tools.take() {
+        Some(tools) => {
+            let proj = Arc::clone(&project);
+            tokio::task::spawn_blocking(move || tools.snapshot.finish(&proj, prompt))
+                .await
+                .map_err(|e| format!("收尾快照任务异常：{e}"))
+                .and_then(|res| res)
+        }
+        None => Err("工具会话状态异常".into()),
+    };
+    match finish_result {
         Ok(Some(mut summary)) => {
             for file in &mut summary.files {
                 file.path = dialogue.secrets.clean(&file.path);
@@ -420,8 +432,8 @@ impl Dialogue {
 
     async fn run(
         &self,
-        project: &Project,
-        tools: &mut TurnTools,
+        project: &Arc<Project>,
+        tools: &mut Option<TurnTools>,
         emit: &mut impl FnMut(AgentStreamEvent),
     ) -> Result<TurnOutcome, ChatStreamError> {
         let system = self
@@ -613,8 +625,8 @@ impl Dialogue {
 
     async fn execute(
         &self,
-        project: &Project,
-        tools: &mut TurnTools,
+        project: &Arc<Project>,
+        tools: &mut Option<TurnTools>,
         mut call: Call,
         emit: &mut impl FnMut(AgentStreamEvent),
     ) -> (String, String, Value) {
@@ -635,7 +647,31 @@ impl Dialogue {
             });
         let output = match validated {
             Ok(args) if call.name == "run_isolated_subcall" => self.isolated(args, emit).await,
-            Ok(args) => tools.run(project, &call.name, args, &self.cancel),
+            Ok(args) => {
+                let Some(mut owned_tools) = tools.take() else {
+                    return (
+                        id.clone(),
+                        name.clone(),
+                        json!({"ok": false, "error": "工具会话状态异常"}),
+                    );
+                };
+                let proj = Arc::clone(project);
+                let tool_name = call.name.clone();
+                let args_owned = args.clone();
+                let cancel = self.cancel.clone();
+                match tokio::task::spawn_blocking(move || {
+                    let res = owned_tools.run(&proj, &tool_name, &args_owned, &cancel);
+                    (owned_tools, res)
+                })
+                .await
+                {
+                    Ok((returned_tools, res)) => {
+                        *tools = Some(returned_tools);
+                        res
+                    }
+                    Err(e) => Err(format!("工具执行任务异常：{e}")),
+                }
+            }
             Err(error) => Err(error),
         };
         let mut result = output.unwrap_or_else(|error| json!({"ok":false, "error":error}));

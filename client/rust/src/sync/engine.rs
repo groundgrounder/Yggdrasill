@@ -2,7 +2,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
     io::ErrorKind,
-    path::Path,
+    path::{Path, PathBuf},
 };
 
 use serde::{Deserialize, Serialize};
@@ -135,9 +135,11 @@ pub(super) async fn sync_all(
     state.settings_fields = Some(fields);
     config::write_state(app_data_dir, &state)?;
 
-    let canonical_app = Path::new(app_data_dir)
-        .canonicalize()
-        .map_err(|e| e.to_string())?;
+    let app_dir_buf = PathBuf::from(app_data_dir);
+    let canonical_app =
+        tokio::task::spawn_blocking(move || app_dir_buf.canonicalize().map_err(|e| e.to_string()))
+            .await
+            .map_err(|_| "sync_local_task_failed".to_string())??;
     let agent_dir = resolve_contained_target(&canonical_app, "agent")?;
     let mut agent_sync = AgentSync {
         dav,
@@ -172,14 +174,20 @@ pub(super) async fn sync_all(
     state.norms_encryption = Some(config.encrypt_works);
     config::write_state(app_data_dir, &state)?;
 
-    let root = storage::worlds_root(app_data_dir);
-    fs::create_dir_all(&root).map_err(|e| e.to_string())?;
-    let root = root.canonicalize().map_err(|e| e.to_string())?;
+    let app_dir_owned = app_data_dir.to_string();
+    let (root, local_worlds) = tokio::task::spawn_blocking(move || {
+        let root = storage::worlds_root(&app_dir_owned);
+        fs::create_dir_all(&root).map_err(|e| e.to_string())?;
+        let root = root.canonicalize().map_err(|e| e.to_string())?;
+        let local_worlds = storage::list_worlds(&app_dir_owned)?;
+        Ok::<_, String>((root, local_worlds))
+    })
+    .await
+    .map_err(|_| "sync_local_task_failed".to_string())??;
     let mut index = dav
         .get_json::<Index>("index.json")
         .await?
         .unwrap_or_default();
-    let local_worlds = storage::list_worlds(app_data_dir)?;
     let ids: BTreeSet<_> = local_worlds
         .into_iter()
         .map(|meta| meta.id)
@@ -375,6 +383,30 @@ fn file_hashes(files: &Files) -> Hashes {
         .collect()
 }
 
+async fn check_remote_bytes_async(
+    passphrase: String,
+    aad: String,
+    bytes: Vec<u8>,
+    encrypted: bool,
+    expected_sha256: String,
+) -> Result<Vec<u8>, String> {
+    tokio::task::spawn_blocking(move || {
+        let data = if encrypted {
+            let envelope =
+                serde_json::from_slice(&bytes).map_err(|_| crypto::AUTHENTICATION_FAILED)?;
+            crypto::decrypt(&passphrase, &aad, envelope)?
+        } else {
+            bytes
+        };
+        if sha256_bytes_hex(&data) != expected_sha256 {
+            return Err("sync_remote_hash_mismatch".into());
+        }
+        Ok(data)
+    })
+    .await
+    .map_err(|_| "sync_local_task_failed".to_string())?
+}
+
 fn remote_hashes(manifest: &Manifest) -> Hashes {
     manifest
         .iter()
@@ -422,8 +454,14 @@ impl WorkSync<'_> {
         index: &mut Index,
         baseline: Option<&Hashes>,
     ) -> Result<(Option<WorkEntry>, Hashes), String> {
-        let files = local_files(self.dir)?;
-        let local = file_hashes(&files);
+        let work_dir = self.dir.to_path_buf();
+        let (files, local) = tokio::task::spawn_blocking(move || {
+            let files = local_files(&work_dir)?;
+            let local = file_hashes(&files);
+            Ok::<_, String>((files, local))
+        })
+        .await
+        .map_err(|_| "sync_local_task_failed".to_string())??;
         let mut manifest = if self.index_entry.is_some() {
             self.dav
                 .get_json::<Manifest>(&self.work_path("manifest.json"))
@@ -538,13 +576,25 @@ impl WorkSync<'_> {
                         copy_path: None,
                     });
                 } else {
-                    let (candidate, copy) = self.keep_conflict(
-                        &path,
-                        &from_cloud,
-                        remote_entry.ok_or("sync_remote_file_missing")?,
-                        &manifest,
-                    )?;
-                    let hash = sha256_bytes_hex(&copy);
+                    let work_dir = self.dir.to_path_buf();
+                    let conflict_path = path.clone();
+                    let cloud_bytes = from_cloud;
+                    let remote_entry_owned =
+                        remote_entry.ok_or("sync_remote_file_missing")?.clone();
+                    let manifest_snapshot = manifest.clone();
+                    let (candidate, copy, hash) = tokio::task::spawn_blocking(move || {
+                        let (candidate, copy) = keep_work_conflict(
+                            &work_dir,
+                            &conflict_path,
+                            &cloud_bytes,
+                            &remote_entry_owned,
+                            &manifest_snapshot,
+                        )?;
+                        let hash = sha256_bytes_hex(&copy);
+                        Ok::<_, String>((candidate, copy, hash))
+                    })
+                    .await
+                    .map_err(|_| "sync_local_task_failed".to_string())??;
                     let prior = active(manifest.get(&candidate));
                     if prior.is_none_or(|entry| {
                         entry.plain_sha256 != hash || entry.encrypted != should_encrypt
@@ -593,9 +643,30 @@ impl WorkSync<'_> {
                     title = meta.title;
                 }
             }
-            let next_hash = bytes.as_ref().map(|data| sha256_bytes_hex(data));
+            let next_hash = if let Some(data) = bytes.clone() {
+                Some(
+                    tokio::task::spawn_blocking(move || sha256_bytes_hex(&data))
+                        .await
+                        .map_err(|_| "sync_local_task_failed".to_string())?,
+                )
+            } else {
+                None
+            };
             if l != next_hash.as_deref() {
-                self.apply_local(&path, l, bytes.as_deref())?;
+                let work_dir = self.dir.to_path_buf();
+                let write_path = path.clone();
+                let expected = l.map(str::to_string);
+                let payload = bytes.clone();
+                tokio::task::spawn_blocking(move || {
+                    apply_work_local(
+                        &work_dir,
+                        &write_path,
+                        expected.as_deref(),
+                        payload.as_deref(),
+                    )
+                })
+                .await
+                .map_err(|_| "sync_local_task_failed".to_string())??;
                 if let Some(hash) = &next_hash {
                     resulting.insert(path.clone(), hash.clone());
                     self.report.downloaded += 1;
@@ -620,7 +691,12 @@ impl WorkSync<'_> {
 
         let deleted = !resulting.contains_key("meta.json");
         if deleted && resulting.is_empty() && yield_bundled_to_remote && self.dir.exists() {
-            let _ = fs::remove_dir_all(self.dir);
+            let work_dir = self.dir.to_path_buf();
+            tokio::task::spawn_blocking(move || {
+                let _ = fs::remove_dir_all(work_dir);
+            })
+            .await
+            .map_err(|_| "sync_local_task_failed".to_string())?;
         }
         if !deleted && self.index_entry.is_none() {
             let entry = WorkEntry {
@@ -667,129 +743,15 @@ impl WorkSync<'_> {
             .get_bytes(&self.remote_file(path))
             .await?
             .ok_or("sync_remote_file_missing")?;
-        self.check_remote_bytes(path, &data, entry).map(Some)
-    }
-
-    fn check_remote_bytes(
-        &self,
-        path: &str,
-        bytes: &[u8],
-        entry: &FileEntry,
-    ) -> Result<Vec<u8>, String> {
-        let data = if entry.encrypted {
-            let envelope =
-                serde_json::from_slice(bytes).map_err(|_| crypto::AUTHENTICATION_FAILED)?;
-            crypto::decrypt(&self.config.passphrase, &self.aad(path), envelope)?
-        } else {
-            bytes.to_vec()
-        };
-        if sha256_bytes_hex(&data) != entry.plain_sha256 {
-            return Err("sync_remote_hash_mismatch".into());
-        }
-        Ok(data)
-    }
-
-    fn apply_local(
-        &self,
-        path: &str,
-        expected: Option<&str>,
-        bytes: Option<&[u8]>,
-    ) -> Result<(), String> {
-        let current = read_file(self.dir, path)?.map(|data| sha256_bytes_hex(&data));
-        if current.as_deref() != expected {
-            return Err("sync_local_changed".into());
-        }
-        if let Some(bytes) = bytes {
-            fs::create_dir_all(self.dir).map_err(|e| e.to_string())?;
-            if let Some(id) = path
-                .strip_prefix("saves/")
-                .and_then(|p| p.strip_suffix(".json"))
-            {
-                let save: SaveData =
-                    serde_json::from_slice(bytes).map_err(|_| "sync_save_invalid")?;
-                if save.save_id != id {
-                    return Err("sync_save_invalid".into());
-                }
-                storage::write_save_chat_mirror(self.dir, &save)?;
-            }
-            atomic_write_contained(self.dir, path, bytes)
-        } else {
-            if let Some(id) = path
-                .strip_prefix("saves/")
-                .and_then(|p| p.strip_suffix(".json"))
-            {
-                let mirror = resolve_contained_target(self.dir, &format!("saves/{id}.chat.jsonl"))?;
-                match fs::remove_file(mirror) {
-                    Ok(()) => {}
-                    Err(err) if err.kind() == ErrorKind::NotFound => {}
-                    Err(err) => return Err(err.to_string()),
-                }
-            }
-            fs::remove_file(resolve_contained_target(self.dir, path)?).map_err(|e| e.to_string())
-        }
-    }
-
-    fn keep_conflict(
-        &self,
-        path: &str,
-        bytes: &[u8],
-        entry: &FileEntry,
-        manifest: &Manifest,
-    ) -> Result<(String, Vec<u8>), String> {
-        let timestamp = super::compact_time(&entry.updated_at).ok_or("sync_remote_date_invalid")?;
-        let (raw_dir, name) = path.rsplit_once('/').unwrap_or(("files/外观", path));
-        let directory = if raw_dir == "files" {
-            "files/外观"
-        } else {
-            raw_dir
-        };
-        let (stem, extension) = name.rsplit_once('.').unwrap_or((name, ""));
-        let extension = if extension.is_empty() {
-            String::new()
-        } else {
-            format!(".{extension}")
-        };
-        for n in 0..1000 {
-            let suffix = if n == 0 {
-                format!("-conflict-{timestamp}")
-            } else {
-                format!("-conflict-{timestamp}-{n}")
-            };
-            let stem = &stem[..stem.floor_char_boundary(100 - suffix.len())];
-            let separator = if directory.is_empty() { "" } else { "/" };
-            let leaf = if directory == "saves" {
-                format!("{stem}{suffix}")
-            } else {
-                format!("{stem}.{}", &suffix[1..])
-            };
-            let candidate = format!("{directory}{separator}{leaf}{extension}");
-            validate_path(&candidate)?;
-            let copy = if directory == "saves" {
-                let mut save: SaveData =
-                    serde_json::from_slice(bytes).map_err(|_| "sync_save_invalid")?;
-                save.save_id = leaf.clone();
-                save.name = format!("{} ({timestamp})", save.name);
-                if let Some(session) = save.session.as_object_mut() {
-                    session.insert("saveId".into(), Value::String(leaf));
-                }
-                pretty_json(&save)?
-            } else {
-                bytes.to_vec()
-            };
-            let copy_hash = sha256_bytes_hex(&copy);
-            if active(manifest.get(&candidate)).is_some_and(|item| item.plain_sha256 != copy_hash) {
-                continue;
-            }
-            match read_file(self.dir, &candidate)? {
-                Some(existing) if existing == copy => return Ok((candidate, copy)),
-                Some(_) => {}
-                None => {
-                    self.apply_local(&candidate, None, Some(&copy))?;
-                    return Ok((candidate, copy));
-                }
-            }
-        }
-        Err("sync_conflict_name_unavailable".into())
+        check_remote_bytes_async(
+            self.config.passphrase.clone(),
+            self.aad(path),
+            data,
+            entry.encrypted,
+            entry.plain_sha256.clone(),
+        )
+        .await
+        .map(Some)
     }
 
     async fn publish(
@@ -820,11 +782,14 @@ impl WorkSync<'_> {
             let target = self.remote_file(&change.path);
             if let Some(bytes) = change.bytes {
                 let content = if change.entry.encrypted {
-                    serde_json::to_vec(&crypto::encrypt(
-                        &self.config.passphrase,
-                        &self.aad(&change.path),
-                        &bytes,
-                    )?)
+                    serde_json::to_vec(
+                        &crypto::encrypt_async(
+                            self.config.passphrase.clone(),
+                            self.aad(&change.path),
+                            bytes,
+                        )
+                        .await?,
+                    )
                     .map_err(|_| "sync_remote_json_invalid")?
                 } else {
                     bytes
@@ -889,15 +854,38 @@ impl WorkSync<'_> {
         for (path, next) in pending.entries {
             validate_path(&path)?;
             let bytes = self.dav.get_bytes(&self.remote_file(&path)).await?;
-            let matches = |entry: Option<&FileEntry>| match (bytes.as_deref(), active(entry)) {
+            let next_matched = match (bytes.as_deref(), active(Some(&next))) {
                 (None, None) => true,
-                (Some(bytes), Some(entry)) => self.check_remote_bytes(&path, bytes, entry).is_ok(),
+                (Some(raw), Some(entry)) => check_remote_bytes_async(
+                    self.config.passphrase.clone(),
+                    self.aad(&path),
+                    raw.to_vec(),
+                    entry.encrypted,
+                    entry.plain_sha256.clone(),
+                )
+                .await
+                .is_ok(),
                 _ => false,
             };
-            if matches(Some(&next)) {
+            if next_matched {
                 manifest.insert(path, next);
-            } else if !matches(manifest.get(&path)) {
-                return Err("sync_remote_hash_mismatch".into());
+            } else {
+                let prev_matched = match (bytes.as_deref(), active(manifest.get(&path))) {
+                    (None, None) => true,
+                    (Some(raw), Some(entry)) => check_remote_bytes_async(
+                        self.config.passphrase.clone(),
+                        self.aad(&path),
+                        raw.to_vec(),
+                        entry.encrypted,
+                        entry.plain_sha256.clone(),
+                    )
+                    .await
+                    .is_ok(),
+                    _ => false,
+                };
+                if !prev_matched {
+                    return Err("sync_remote_hash_mismatch".into());
+                }
             }
         }
         self.dav
@@ -905,6 +893,108 @@ impl WorkSync<'_> {
             .await?;
         self.dav.delete(&pending_path).await
     }
+}
+
+fn apply_work_local(
+    dir: &Path,
+    path: &str,
+    expected: Option<&str>,
+    bytes: Option<&[u8]>,
+) -> Result<(), String> {
+    let current = read_file(dir, path)?.map(|data| sha256_bytes_hex(&data));
+    if current.as_deref() != expected {
+        return Err("sync_local_changed".into());
+    }
+    if let Some(bytes) = bytes {
+        fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        if let Some(id) = path
+            .strip_prefix("saves/")
+            .and_then(|p| p.strip_suffix(".json"))
+        {
+            let save: SaveData = serde_json::from_slice(bytes).map_err(|_| "sync_save_invalid")?;
+            if save.save_id != id {
+                return Err("sync_save_invalid".into());
+            }
+            storage::write_save_chat_mirror(dir, &save)?;
+        }
+        atomic_write_contained(dir, path, bytes)
+    } else {
+        if let Some(id) = path
+            .strip_prefix("saves/")
+            .and_then(|p| p.strip_suffix(".json"))
+        {
+            let mirror = resolve_contained_target(dir, &format!("saves/{id}.chat.jsonl"))?;
+            match fs::remove_file(mirror) {
+                Ok(()) => {}
+                Err(err) if err.kind() == ErrorKind::NotFound => {}
+                Err(err) => return Err(err.to_string()),
+            }
+        }
+        fs::remove_file(resolve_contained_target(dir, path)?).map_err(|e| e.to_string())
+    }
+}
+
+fn keep_work_conflict(
+    dir: &Path,
+    path: &str,
+    bytes: &[u8],
+    entry: &FileEntry,
+    manifest: &Manifest,
+) -> Result<(String, Vec<u8>), String> {
+    let timestamp = super::compact_time(&entry.updated_at).ok_or("sync_remote_date_invalid")?;
+    let (raw_dir, name) = path.rsplit_once('/').unwrap_or(("files/外观", path));
+    let directory = if raw_dir == "files" {
+        "files/外观"
+    } else {
+        raw_dir
+    };
+    let (stem, extension) = name.rsplit_once('.').unwrap_or((name, ""));
+    let extension = if extension.is_empty() {
+        String::new()
+    } else {
+        format!(".{extension}")
+    };
+    for n in 0..1000 {
+        let suffix = if n == 0 {
+            format!("-conflict-{timestamp}")
+        } else {
+            format!("-conflict-{timestamp}-{n}")
+        };
+        let stem = &stem[..stem.floor_char_boundary(100 - suffix.len())];
+        let separator = if directory.is_empty() { "" } else { "/" };
+        let leaf = if directory == "saves" {
+            format!("{stem}{suffix}")
+        } else {
+            format!("{stem}.{}", &suffix[1..])
+        };
+        let candidate = format!("{directory}{separator}{leaf}{extension}");
+        validate_path(&candidate)?;
+        let copy = if directory == "saves" {
+            let mut save: SaveData =
+                serde_json::from_slice(bytes).map_err(|_| "sync_save_invalid")?;
+            save.save_id = leaf.clone();
+            save.name = format!("{} ({timestamp})", save.name);
+            if let Some(session) = save.session.as_object_mut() {
+                session.insert("saveId".into(), Value::String(leaf));
+            }
+            pretty_json(&save)?
+        } else {
+            bytes.to_vec()
+        };
+        let copy_hash = sha256_bytes_hex(&copy);
+        if active(manifest.get(&candidate)).is_some_and(|item| item.plain_sha256 != copy_hash) {
+            continue;
+        }
+        match read_file(dir, &candidate)? {
+            Some(existing) if existing == copy => return Ok((candidate, copy)),
+            Some(_) => {}
+            None => {
+                apply_work_local(dir, &candidate, None, Some(&copy))?;
+                return Ok((candidate, copy));
+            }
+        }
+    }
+    Err("sync_conflict_name_unavailable".into())
 }
 
 fn validate_agent_path(path: &str) -> Result<(), String> {
@@ -971,8 +1061,14 @@ impl AgentSync<'_> {
     }
 
     async fn run(&mut self, baseline: &Hashes) -> Result<Hashes, String> {
-        let files = local_agent_files(self.dir)?;
-        let local = file_hashes(&files);
+        let agent_dir = self.dir.to_path_buf();
+        let (files, local) = tokio::task::spawn_blocking(move || {
+            let files = local_agent_files(&agent_dir)?;
+            let local = file_hashes(&files);
+            Ok::<_, String>((files, local))
+        })
+        .await
+        .map_err(|_| "sync_local_task_failed".to_string())??;
         let mut manifest = self
             .dav
             .get_json::<Manifest>(&self.agent_path("manifest.json"))
@@ -1038,13 +1134,24 @@ impl AgentSync<'_> {
                     .fetch(&path, remote_entry)
                     .await?
                     .ok_or("sync_remote_file_missing")?;
-                let (candidate, copy) = self.keep_conflict(
-                    &path,
-                    &from_cloud,
-                    remote_entry.ok_or("sync_remote_file_missing")?,
-                    &manifest,
-                )?;
-                let hash = sha256_bytes_hex(&copy);
+                let agent_dir = self.dir.to_path_buf();
+                let conflict_path = path.clone();
+                let remote_entry_owned = remote_entry.ok_or("sync_remote_file_missing")?.clone();
+                let manifest_snapshot = manifest.clone();
+                let (candidate, copy, hash) = tokio::task::spawn_blocking(move || {
+                    let (candidate, copy) = keep_prefixed_conflict(
+                        &agent_dir,
+                        &conflict_path,
+                        &from_cloud,
+                        &remote_entry_owned,
+                        &manifest_snapshot,
+                        validate_agent_path,
+                    )?;
+                    let hash = sha256_bytes_hex(&copy);
+                    Ok::<_, String>((candidate, copy, hash))
+                })
+                .await
+                .map_err(|_| "sync_local_task_failed".to_string())??;
                 let prior = active(manifest.get(&candidate));
                 if prior.is_none_or(|entry| {
                     entry.plain_sha256 != hash || entry.encrypted != should_encrypt
@@ -1070,9 +1177,30 @@ impl AgentSync<'_> {
                     copy_path: Some(format!("agent/{candidate}")),
                 });
             }
-            let next_hash = bytes.as_ref().map(|data| sha256_bytes_hex(data));
+            let next_hash = if let Some(data) = bytes.clone() {
+                Some(
+                    tokio::task::spawn_blocking(move || sha256_bytes_hex(&data))
+                        .await
+                        .map_err(|_| "sync_local_task_failed".to_string())?,
+                )
+            } else {
+                None
+            };
             if l != next_hash.as_deref() {
-                self.apply_local(&path, l, bytes.as_deref())?;
+                let agent_dir = self.dir.to_path_buf();
+                let write_path = path.clone();
+                let expected = l.map(str::to_string);
+                let payload = bytes.clone();
+                tokio::task::spawn_blocking(move || {
+                    apply_prefixed_local(
+                        &agent_dir,
+                        &write_path,
+                        expected.as_deref(),
+                        payload.as_deref(),
+                    )
+                })
+                .await
+                .map_err(|_| "sync_local_task_failed".to_string())??;
                 if let Some(hash) = &next_hash {
                     resulting.insert(path.clone(), hash.clone());
                     self.report.downloaded += 1;
@@ -1116,99 +1244,15 @@ impl AgentSync<'_> {
             .get_bytes(&self.remote_file(path))
             .await?
             .ok_or("sync_remote_file_missing")?;
-        self.check_remote_bytes(path, &data, entry).map(Some)
-    }
-
-    fn check_remote_bytes(
-        &self,
-        path: &str,
-        bytes: &[u8],
-        entry: &FileEntry,
-    ) -> Result<Vec<u8>, String> {
-        let data = if entry.encrypted {
-            let envelope =
-                serde_json::from_slice(bytes).map_err(|_| crypto::AUTHENTICATION_FAILED)?;
-            crypto::decrypt(&self.config.passphrase, &self.aad(path), envelope)?
-        } else {
-            bytes.to_vec()
-        };
-        if sha256_bytes_hex(&data) != entry.plain_sha256 {
-            return Err("sync_remote_hash_mismatch".into());
-        }
-        Ok(data)
-    }
-
-    fn apply_local(
-        &self,
-        path: &str,
-        expected: Option<&str>,
-        bytes: Option<&[u8]>,
-    ) -> Result<(), String> {
-        let current = read_file(self.dir, path)?.map(|data| sha256_bytes_hex(&data));
-        if current.as_deref() != expected {
-            return Err("sync_local_changed".into());
-        }
-        if let Some(bytes) = bytes {
-            fs::create_dir_all(self.dir).map_err(|e| e.to_string())?;
-            let canonical = self.dir.canonicalize().map_err(|e| e.to_string())?;
-            atomic_write_contained(&canonical, path, bytes)
-        } else {
-            if !self.dir.exists() {
-                return Ok(());
-            }
-            let canonical = self.dir.canonicalize().map_err(|e| e.to_string())?;
-            let target = resolve_contained_target(&canonical, path)?;
-            match fs::remove_file(&target) {
-                Ok(()) => {}
-                Err(err) if err.kind() == ErrorKind::NotFound => {}
-                Err(err) => return Err(err.to_string()),
-            }
-            prune_empty_agent_parents(&canonical, &target);
-            Ok(())
-        }
-    }
-
-    fn keep_conflict(
-        &self,
-        path: &str,
-        bytes: &[u8],
-        entry: &FileEntry,
-        manifest: &Manifest,
-    ) -> Result<(String, Vec<u8>), String> {
-        let timestamp = super::compact_time(&entry.updated_at).ok_or("sync_remote_date_invalid")?;
-        let (directory, name) = path.rsplit_once('/').unwrap_or(("", path));
-        let (stem, extension) = name.rsplit_once('.').unwrap_or((name, ""));
-        let extension = if extension.is_empty() {
-            String::new()
-        } else {
-            format!(".{extension}")
-        };
-        for n in 0..1000 {
-            let suffix = if n == 0 {
-                format!(".conflict-{timestamp}")
-            } else {
-                format!(".conflict-{timestamp}-{n}")
-            };
-            let max_stem = 100usize.saturating_sub(suffix.len()).min(stem.len());
-            let stem = &stem[..stem.floor_char_boundary(max_stem)];
-            let separator = if directory.is_empty() { "" } else { "/" };
-            let candidate = format!("{directory}{separator}{stem}{suffix}{extension}");
-            validate_agent_path(&candidate)?;
-            let copy = bytes.to_vec();
-            let copy_hash = sha256_bytes_hex(&copy);
-            if active(manifest.get(&candidate)).is_some_and(|item| item.plain_sha256 != copy_hash) {
-                continue;
-            }
-            match read_file(self.dir, &candidate)? {
-                Some(existing) if existing == copy => return Ok((candidate, copy)),
-                Some(_) => {}
-                None => {
-                    self.apply_local(&candidate, None, Some(&copy))?;
-                    return Ok((candidate, copy));
-                }
-            }
-        }
-        Err("sync_conflict_name_unavailable".into())
+        check_remote_bytes_async(
+            self.config.passphrase.clone(),
+            self.aad(path),
+            data,
+            entry.encrypted,
+            entry.plain_sha256.clone(),
+        )
+        .await
+        .map(Some)
     }
 
     async fn publish(
@@ -1230,11 +1274,14 @@ impl AgentSync<'_> {
             let target = self.remote_file(&change.path);
             if let Some(bytes) = change.bytes {
                 let content = if change.entry.encrypted {
-                    serde_json::to_vec(&crypto::encrypt(
-                        &self.config.passphrase,
-                        &self.aad(&change.path),
-                        &bytes,
-                    )?)
+                    serde_json::to_vec(
+                        &crypto::encrypt_async(
+                            self.config.passphrase.clone(),
+                            self.aad(&change.path),
+                            bytes,
+                        )
+                        .await?,
+                    )
                     .map_err(|_| "sync_remote_json_invalid")?
                 } else {
                     bytes
@@ -1263,15 +1310,38 @@ impl AgentSync<'_> {
         for (path, next) in pending.entries {
             validate_agent_path(&path)?;
             let bytes = self.dav.get_bytes(&self.remote_file(&path)).await?;
-            let matches = |entry: Option<&FileEntry>| match (bytes.as_deref(), active(entry)) {
+            let next_matched = match (bytes.as_deref(), active(Some(&next))) {
                 (None, None) => true,
-                (Some(bytes), Some(entry)) => self.check_remote_bytes(&path, bytes, entry).is_ok(),
+                (Some(raw), Some(entry)) => check_remote_bytes_async(
+                    self.config.passphrase.clone(),
+                    self.aad(&path),
+                    raw.to_vec(),
+                    entry.encrypted,
+                    entry.plain_sha256.clone(),
+                )
+                .await
+                .is_ok(),
                 _ => false,
             };
-            if matches(Some(&next)) {
+            if next_matched {
                 manifest.insert(path, next);
-            } else if !matches(manifest.get(&path)) {
-                return Err("sync_remote_hash_mismatch".into());
+            } else {
+                let prev_matched = match (bytes.as_deref(), active(manifest.get(&path))) {
+                    (None, None) => true,
+                    (Some(raw), Some(entry)) => check_remote_bytes_async(
+                        self.config.passphrase.clone(),
+                        self.aad(&path),
+                        raw.to_vec(),
+                        entry.encrypted,
+                        entry.plain_sha256.clone(),
+                    )
+                    .await
+                    .is_ok(),
+                    _ => false,
+                };
+                if !prev_matched {
+                    return Err("sync_remote_hash_mismatch".into());
+                }
             }
         }
         self.dav
@@ -1279,6 +1349,80 @@ impl AgentSync<'_> {
             .await?;
         self.dav.delete(&pending_path).await
     }
+}
+
+fn apply_prefixed_local(
+    dir: &Path,
+    path: &str,
+    expected: Option<&str>,
+    bytes: Option<&[u8]>,
+) -> Result<(), String> {
+    let current = read_file(dir, path)?.map(|data| sha256_bytes_hex(&data));
+    if current.as_deref() != expected {
+        return Err("sync_local_changed".into());
+    }
+    if let Some(bytes) = bytes {
+        fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        let canonical = dir.canonicalize().map_err(|e| e.to_string())?;
+        atomic_write_contained(&canonical, path, bytes)
+    } else {
+        if !dir.exists() {
+            return Ok(());
+        }
+        let canonical = dir.canonicalize().map_err(|e| e.to_string())?;
+        let target = resolve_contained_target(&canonical, path)?;
+        match fs::remove_file(&target) {
+            Ok(()) => {}
+            Err(err) if err.kind() == ErrorKind::NotFound => {}
+            Err(err) => return Err(err.to_string()),
+        }
+        prune_empty_agent_parents(&canonical, &target);
+        Ok(())
+    }
+}
+
+fn keep_prefixed_conflict(
+    dir: &Path,
+    path: &str,
+    bytes: &[u8],
+    entry: &FileEntry,
+    manifest: &Manifest,
+    validate: fn(&str) -> Result<(), String>,
+) -> Result<(String, Vec<u8>), String> {
+    let timestamp = super::compact_time(&entry.updated_at).ok_or("sync_remote_date_invalid")?;
+    let (directory, name) = path.rsplit_once('/').unwrap_or(("", path));
+    let (stem, extension) = name.rsplit_once('.').unwrap_or((name, ""));
+    let extension = if extension.is_empty() {
+        String::new()
+    } else {
+        format!(".{extension}")
+    };
+    for n in 0..1000 {
+        let suffix = if n == 0 {
+            format!(".conflict-{timestamp}")
+        } else {
+            format!(".conflict-{timestamp}-{n}")
+        };
+        let max_stem = 100usize.saturating_sub(suffix.len()).min(stem.len());
+        let stem = &stem[..stem.floor_char_boundary(max_stem)];
+        let separator = if directory.is_empty() { "" } else { "/" };
+        let candidate = format!("{directory}{separator}{stem}{suffix}{extension}");
+        validate(&candidate)?;
+        let copy = bytes.to_vec();
+        let copy_hash = sha256_bytes_hex(&copy);
+        if active(manifest.get(&candidate)).is_some_and(|item| item.plain_sha256 != copy_hash) {
+            continue;
+        }
+        match read_file(dir, &candidate)? {
+            Some(existing) if existing == copy => return Ok((candidate, copy)),
+            Some(_) => {}
+            None => {
+                apply_prefixed_local(dir, &candidate, None, Some(&copy))?;
+                return Ok((candidate, copy));
+            }
+        }
+    }
+    Err("sync_conflict_name_unavailable".into())
 }
 
 fn validate_global_norms_path(path: &str) -> Result<(), String> {
@@ -1346,8 +1490,14 @@ impl NormsSync<'_> {
     }
 
     async fn run(&mut self, baseline: &Hashes) -> Result<Hashes, String> {
-        let files = local_norms_files(self.dir)?;
-        let local = file_hashes(&files);
+        let norms_dir = self.dir.to_path_buf();
+        let (files, local) = tokio::task::spawn_blocking(move || {
+            let files = local_norms_files(&norms_dir)?;
+            let local = file_hashes(&files);
+            Ok::<_, String>((files, local))
+        })
+        .await
+        .map_err(|_| "sync_local_task_failed".to_string())??;
         let mut manifest = self
             .dav
             .get_json::<Manifest>(&self.norms_path("manifest.json"))
@@ -1413,13 +1563,24 @@ impl NormsSync<'_> {
                     .fetch(&path, remote_entry)
                     .await?
                     .ok_or("sync_remote_file_missing")?;
-                let (candidate, copy) = self.keep_conflict(
-                    &path,
-                    &from_cloud,
-                    remote_entry.ok_or("sync_remote_file_missing")?,
-                    &manifest,
-                )?;
-                let hash = sha256_bytes_hex(&copy);
+                let norms_dir = self.dir.to_path_buf();
+                let conflict_path = path.clone();
+                let remote_entry_owned = remote_entry.ok_or("sync_remote_file_missing")?.clone();
+                let manifest_snapshot = manifest.clone();
+                let (candidate, copy, hash) = tokio::task::spawn_blocking(move || {
+                    let (candidate, copy) = keep_prefixed_conflict(
+                        &norms_dir,
+                        &conflict_path,
+                        &from_cloud,
+                        &remote_entry_owned,
+                        &manifest_snapshot,
+                        validate_global_norms_path,
+                    )?;
+                    let hash = sha256_bytes_hex(&copy);
+                    Ok::<_, String>((candidate, copy, hash))
+                })
+                .await
+                .map_err(|_| "sync_local_task_failed".to_string())??;
                 let prior = active(manifest.get(&candidate));
                 if prior.is_none_or(|entry| {
                     entry.plain_sha256 != hash || entry.encrypted != should_encrypt
@@ -1445,9 +1606,30 @@ impl NormsSync<'_> {
                     copy_path: Some(format!("norms/{candidate}")),
                 });
             }
-            let next_hash = bytes.as_ref().map(|data| sha256_bytes_hex(data));
+            let next_hash = if let Some(data) = bytes.clone() {
+                Some(
+                    tokio::task::spawn_blocking(move || sha256_bytes_hex(&data))
+                        .await
+                        .map_err(|_| "sync_local_task_failed".to_string())?,
+                )
+            } else {
+                None
+            };
             if l != next_hash.as_deref() {
-                self.apply_local(&path, l, bytes.as_deref())?;
+                let norms_dir = self.dir.to_path_buf();
+                let write_path = path.clone();
+                let expected = l.map(str::to_string);
+                let payload = bytes.clone();
+                tokio::task::spawn_blocking(move || {
+                    apply_prefixed_local(
+                        &norms_dir,
+                        &write_path,
+                        expected.as_deref(),
+                        payload.as_deref(),
+                    )
+                })
+                .await
+                .map_err(|_| "sync_local_task_failed".to_string())??;
                 if let Some(hash) = &next_hash {
                     resulting.insert(path.clone(), hash.clone());
                     self.report.downloaded += 1;
@@ -1491,99 +1673,15 @@ impl NormsSync<'_> {
             .get_bytes(&self.remote_file(path))
             .await?
             .ok_or("sync_remote_file_missing")?;
-        self.check_remote_bytes(path, &data, entry).map(Some)
-    }
-
-    fn check_remote_bytes(
-        &self,
-        path: &str,
-        bytes: &[u8],
-        entry: &FileEntry,
-    ) -> Result<Vec<u8>, String> {
-        let data = if entry.encrypted {
-            let envelope =
-                serde_json::from_slice(bytes).map_err(|_| crypto::AUTHENTICATION_FAILED)?;
-            crypto::decrypt(&self.config.passphrase, &self.aad(path), envelope)?
-        } else {
-            bytes.to_vec()
-        };
-        if sha256_bytes_hex(&data) != entry.plain_sha256 {
-            return Err("sync_remote_hash_mismatch".into());
-        }
-        Ok(data)
-    }
-
-    fn apply_local(
-        &self,
-        path: &str,
-        expected: Option<&str>,
-        bytes: Option<&[u8]>,
-    ) -> Result<(), String> {
-        let current = read_file(self.dir, path)?.map(|data| sha256_bytes_hex(&data));
-        if current.as_deref() != expected {
-            return Err("sync_local_changed".into());
-        }
-        if let Some(bytes) = bytes {
-            fs::create_dir_all(self.dir).map_err(|e| e.to_string())?;
-            let canonical = self.dir.canonicalize().map_err(|e| e.to_string())?;
-            atomic_write_contained(&canonical, path, bytes)
-        } else {
-            if !self.dir.exists() {
-                return Ok(());
-            }
-            let canonical = self.dir.canonicalize().map_err(|e| e.to_string())?;
-            let target = resolve_contained_target(&canonical, path)?;
-            match fs::remove_file(&target) {
-                Ok(()) => {}
-                Err(err) if err.kind() == ErrorKind::NotFound => {}
-                Err(err) => return Err(err.to_string()),
-            }
-            prune_empty_agent_parents(&canonical, &target);
-            Ok(())
-        }
-    }
-
-    fn keep_conflict(
-        &self,
-        path: &str,
-        bytes: &[u8],
-        entry: &FileEntry,
-        manifest: &Manifest,
-    ) -> Result<(String, Vec<u8>), String> {
-        let timestamp = super::compact_time(&entry.updated_at).ok_or("sync_remote_date_invalid")?;
-        let (directory, name) = path.rsplit_once('/').unwrap_or(("", path));
-        let (stem, extension) = name.rsplit_once('.').unwrap_or((name, ""));
-        let extension = if extension.is_empty() {
-            String::new()
-        } else {
-            format!(".{extension}")
-        };
-        for n in 0..1000 {
-            let suffix = if n == 0 {
-                format!(".conflict-{timestamp}")
-            } else {
-                format!(".conflict-{timestamp}-{n}")
-            };
-            let max_stem = 100usize.saturating_sub(suffix.len()).min(stem.len());
-            let stem = &stem[..stem.floor_char_boundary(max_stem)];
-            let separator = if directory.is_empty() { "" } else { "/" };
-            let candidate = format!("{directory}{separator}{stem}{suffix}{extension}");
-            validate_global_norms_path(&candidate)?;
-            let copy = bytes.to_vec();
-            let copy_hash = sha256_bytes_hex(&copy);
-            if active(manifest.get(&candidate)).is_some_and(|item| item.plain_sha256 != copy_hash) {
-                continue;
-            }
-            match read_file(self.dir, &candidate)? {
-                Some(existing) if existing == copy => return Ok((candidate, copy)),
-                Some(_) => {}
-                None => {
-                    self.apply_local(&candidate, None, Some(&copy))?;
-                    return Ok((candidate, copy));
-                }
-            }
-        }
-        Err("sync_conflict_name_unavailable".into())
+        check_remote_bytes_async(
+            self.config.passphrase.clone(),
+            self.aad(path),
+            data,
+            entry.encrypted,
+            entry.plain_sha256.clone(),
+        )
+        .await
+        .map(Some)
     }
 
     async fn publish(
@@ -1605,11 +1703,14 @@ impl NormsSync<'_> {
             let target = self.remote_file(&change.path);
             if let Some(bytes) = change.bytes {
                 let content = if change.entry.encrypted {
-                    serde_json::to_vec(&crypto::encrypt(
-                        &self.config.passphrase,
-                        &self.aad(&change.path),
-                        &bytes,
-                    )?)
+                    serde_json::to_vec(
+                        &crypto::encrypt_async(
+                            self.config.passphrase.clone(),
+                            self.aad(&change.path),
+                            bytes,
+                        )
+                        .await?,
+                    )
                     .map_err(|_| "sync_remote_json_invalid")?
                 } else {
                     bytes
@@ -1638,15 +1739,38 @@ impl NormsSync<'_> {
         for (path, next) in pending.entries {
             validate_global_norms_path(&path)?;
             let bytes = self.dav.get_bytes(&self.remote_file(&path)).await?;
-            let matches = |entry: Option<&FileEntry>| match (bytes.as_deref(), active(entry)) {
+            let next_matched = match (bytes.as_deref(), active(Some(&next))) {
                 (None, None) => true,
-                (Some(bytes), Some(entry)) => self.check_remote_bytes(&path, bytes, entry).is_ok(),
+                (Some(raw), Some(entry)) => check_remote_bytes_async(
+                    self.config.passphrase.clone(),
+                    self.aad(&path),
+                    raw.to_vec(),
+                    entry.encrypted,
+                    entry.plain_sha256.clone(),
+                )
+                .await
+                .is_ok(),
                 _ => false,
             };
-            if matches(Some(&next)) {
+            if next_matched {
                 manifest.insert(path, next);
-            } else if !matches(manifest.get(&path)) {
-                return Err("sync_remote_hash_mismatch".into());
+            } else {
+                let prev_matched = match (bytes.as_deref(), active(manifest.get(&path))) {
+                    (None, None) => true,
+                    (Some(raw), Some(entry)) => check_remote_bytes_async(
+                        self.config.passphrase.clone(),
+                        self.aad(&path),
+                        raw.to_vec(),
+                        entry.encrypted,
+                        entry.plain_sha256.clone(),
+                    )
+                    .await
+                    .is_ok(),
+                    _ => false,
+                };
+                if !prev_matched {
+                    return Err("sync_remote_hash_mismatch".into());
+                }
             }
         }
         self.dav
@@ -1814,7 +1938,12 @@ async fn sync_settings(
     let mut remote_hash = None;
     let mut synced_updated_at = storage::now_iso_utc();
     if let Some(doc) = dav.get_json::<SettingsDoc>("settings.enc.json").await? {
-        let bytes = crypto::decrypt(&config.passphrase, crypto::SETTINGS, doc.envelope)?;
+        let bytes = crypto::decrypt_async(
+            config.passphrase.clone(),
+            crypto::SETTINGS.to_string(),
+            doc.envelope,
+        )
+        .await?;
         if sha256_bytes_hex(&bytes) != doc.plain_sha256 {
             return Err("sync_remote_hash_mismatch".into());
         }
@@ -1852,7 +1981,12 @@ async fn sync_settings(
     let plain_sha256 = sha256_bytes_hex(&json);
     if remote_hash.as_deref() != Some(&plain_sha256) {
         synced_updated_at = storage::now_iso_utc();
-        let envelope = crypto::encrypt(&config.passphrase, crypto::SETTINGS, &json)?;
+        let envelope = crypto::encrypt_async(
+            config.passphrase.clone(),
+            crypto::SETTINGS.to_string(),
+            json,
+        )
+        .await?;
         dav.put_json(
             "settings.enc.json",
             &SettingsDoc {
@@ -1864,14 +1998,20 @@ async fn sync_settings(
         .await?;
     }
     if next != portable {
-        let newest = storage::load_settings(app_data_dir)?;
-        if settings_value(&newest)? != portable {
-            return Err("sync_local_changed".into());
-        }
-        let mut settings: AppSettings =
-            serde_json::from_value(next.clone()).map_err(|_| "sync_remote_json_invalid")?;
-        settings.recent_local_projects = newest.recent_local_projects;
-        storage::save_settings_from_sync(app_data_dir, &settings, &synced_updated_at)?;
+        let app_dir = app_data_dir.to_string();
+        let expected_portable = portable.clone();
+        let next_portable = next.clone();
+        let updated_at = synced_updated_at.clone();
+        tokio::task::spawn_blocking(move || {
+            storage::update_settings_from_sync(
+                &app_dir,
+                &expected_portable,
+                &next_portable,
+                &updated_at,
+            )
+        })
+        .await
+        .map_err(|_| "sync_local_task_failed".to_string())??;
     }
     report.settings_synced = true;
     let mut hashes = Hashes::new();

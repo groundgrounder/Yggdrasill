@@ -405,16 +405,29 @@ pub fn save_settings(app_data_dir: &str, settings: &AppSettings) -> Result<(), S
     Ok(())
 }
 
-pub(crate) fn save_settings_from_sync(
+pub(crate) fn update_settings_from_sync(
     app_data_dir: &str,
-    settings: &AppSettings,
+    expected_portable: &serde_json::Value,
+    next_portable: &serde_json::Value,
     updated_at: &str,
 ) -> Result<(), String> {
     let _guard = SETTINGS_LOCK
         .lock()
         .map_err(|_| "锁定设置文件失败".to_string())?;
-    let next_hash = portable_settings_sha256(settings)?;
-    save_settings_file_raw(app_data_dir, settings)?;
+    let newest = load_settings(app_data_dir)?;
+    let mut current_portable =
+        serde_json::to_value(&newest).map_err(|_| "sync_local_json_invalid")?;
+    if let Some(object) = current_portable.as_object_mut() {
+        object.remove("recent_local_projects");
+    }
+    if &current_portable != expected_portable {
+        return Err("sync_local_changed".into());
+    }
+    let mut settings: AppSettings =
+        serde_json::from_value(next_portable.clone()).map_err(|_| "sync_remote_json_invalid")?;
+    settings.recent_local_projects = newest.recent_local_projects;
+    let next_hash = portable_settings_sha256(&settings)?;
+    save_settings_file_raw(app_data_dir, &settings)?;
     let _ = write_settings_portable_meta(app_data_dir, next_hash, updated_at.to_string());
     Ok(())
 }

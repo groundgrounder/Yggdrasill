@@ -96,6 +96,26 @@ pub fn decrypt(passphrase: &str, purpose: &str, envelope: Envelope) -> Result<Ve
     Ok(bytes)
 }
 
+pub async fn encrypt_async(
+    passphrase: String,
+    purpose: String,
+    clear: Vec<u8>,
+) -> Result<Envelope, String> {
+    tokio::task::spawn_blocking(move || encrypt(&passphrase, &purpose, &clear))
+        .await
+        .map_err(|_| "sync_encryption_task_failed".to_string())?
+}
+
+pub async fn decrypt_async(
+    passphrase: String,
+    purpose: String,
+    envelope: Envelope,
+) -> Result<Vec<u8>, String> {
+    tokio::task::spawn_blocking(move || decrypt(&passphrase, &purpose, envelope))
+        .await
+        .map_err(|_| AUTHENTICATION_FAILED.to_string())?
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

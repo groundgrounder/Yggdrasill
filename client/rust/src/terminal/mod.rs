@@ -88,10 +88,13 @@ mod desktop {
 
     static NEXT_INSTANCE_ID: AtomicU64 = AtomicU64::new(1);
 
+    type SharedMaster = Arc<Mutex<Option<Box<dyn MasterPty + Send>>>>;
+    type SharedWriter = Arc<Mutex<Option<Box<dyn Write + Send>>>>;
+
     struct TerminalSession {
         instance_id: u64,
-        master: Box<dyn MasterPty + Send>,
-        writer: Box<dyn Write + Send>,
+        master: SharedMaster,
+        writer: SharedWriter,
         child: Arc<Mutex<Box<dyn Child + Send + Sync>>>,
         closed: Arc<AtomicBool>,
     }
@@ -100,6 +103,15 @@ mod desktop {
 
     fn registry() -> &'static Mutex<HashMap<String, TerminalSession>> {
         SESSIONS.get_or_init(|| Mutex::new(HashMap::new()))
+    }
+
+    #[cfg(test)]
+    pub(super) fn writer_handle_for_test(session_id: &str) -> Option<SharedWriter> {
+        registry()
+            .lock()
+            .ok()?
+            .get(session_id)
+            .map(|s| Arc::clone(&s.writer))
     }
 
     fn resolve_shell_program(shell_override: Option<&str>) -> String {
@@ -220,8 +232,8 @@ mod desktop {
                 clean_id.clone(),
                 TerminalSession {
                     instance_id,
-                    master: pair.master,
-                    writer,
+                    master: Arc::new(Mutex::new(Some(pair.master))),
+                    writer: Arc::new(Mutex::new(Some(writer))),
                     child: Arc::clone(&child_arc),
                     closed: Arc::clone(&closed_flag),
                 },
@@ -351,32 +363,53 @@ mod desktop {
     }
 
     pub fn write_session(session_id: &str, data: &str) -> Result<(), String> {
-        let mut map = registry()
+        let (writer, closed) = {
+            let map = registry()
+                .lock()
+                .map_err(|_| "锁定终端会话表失败".to_string())?;
+            let session = map
+                .get(session_id)
+                .ok_or_else(|| format!("终端会话不存在或已关闭：{session_id}"))?;
+            (Arc::clone(&session.writer), Arc::clone(&session.closed))
+        };
+        if closed.load(Ordering::SeqCst) {
+            return Err(format!("终端会话已关闭：{session_id}"));
+        }
+        let mut guard = writer
             .lock()
-            .map_err(|_| "锁定终端会话表失败".to_string())?;
-        let session = map
-            .get_mut(session_id)
-            .ok_or_else(|| format!("终端会话不存在或已关闭：{session_id}"))?;
-        session
-            .writer
+            .map_err(|_| "锁定终端写入句柄失败".to_string())?;
+        let Some(writer) = guard.as_mut() else {
+            return Err(format!("终端会话已关闭：{session_id}"));
+        };
+        writer
             .write_all(data.as_bytes())
             .map_err(|e| format!("写入终端失败：{e}"))?;
-        session
-            .writer
+        writer
             .flush()
             .map_err(|e| format!("刷新终端输入失败：{e}"))?;
         Ok(())
     }
 
     pub fn resize_session(session_id: &str, cols: u16, rows: u16) -> Result<(), String> {
-        let map = registry()
+        let (master, closed) = {
+            let map = registry()
+                .lock()
+                .map_err(|_| "锁定终端会话表失败".to_string())?;
+            let session = map
+                .get(session_id)
+                .ok_or_else(|| format!("终端会话不存在或已关闭：{session_id}"))?;
+            (Arc::clone(&session.master), Arc::clone(&session.closed))
+        };
+        if closed.load(Ordering::SeqCst) {
+            return Err(format!("终端会话已关闭：{session_id}"));
+        }
+        let guard = master
             .lock()
-            .map_err(|_| "锁定终端会话表失败".to_string())?;
-        let session = map
-            .get(session_id)
-            .ok_or_else(|| format!("终端会话不存在或已关闭：{session_id}"))?;
-        session
-            .master
+            .map_err(|_| "锁定终端主句柄失败".to_string())?;
+        let Some(master) = guard.as_ref() else {
+            return Err(format!("终端会话已关闭：{session_id}"));
+        };
+        master
             .resize(PtySize {
                 rows: rows.max(1),
                 cols: cols.max(1),
@@ -398,12 +431,17 @@ mod desktop {
             return Ok(false);
         };
         session.closed.store(true, Ordering::SeqCst);
+        // 优先尝试立即释放 PTY 主从句柄；若写入线程正在持有单会话锁，不阻塞于此，直接终止子进程以解除管道阻塞。
+        if let Ok(mut guard) = session.writer.try_lock() {
+            drop(guard.take());
+        }
+        if let Ok(mut guard) = session.master.try_lock() {
+            drop(guard.take());
+        }
         if let Ok(mut child) = session.child.lock() {
             let _ = child.kill();
             let _ = child.wait();
         }
-        drop(session.writer);
-        drop(session.master);
         Ok(true)
     }
 
@@ -499,5 +537,35 @@ mod tests {
         rebuilt.push_str(&decoder.flush());
         assert_eq!(rebuilt, sample);
         assert!(!rebuilt.contains('\u{FFFD}'));
+    }
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    #[test]
+    fn kill_session_does_not_block_on_writer_mutex() {
+        use std::sync::mpsc;
+        use std::time::{Duration, Instant};
+
+        let session_id = "unit-kill-unlocked-test".to_string();
+        let cwd = std::env::temp_dir().to_str().unwrap().to_string();
+        super::terminal_spawn_with_callback(session_id.clone(), cwd, 80, 24, None, |_| Ok(()))
+            .unwrap();
+        let writer_arc = super::desktop::writer_handle_for_test(&session_id).unwrap();
+        let (locked_tx, locked_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel();
+        let holder = std::thread::spawn(move || {
+            let _guard = writer_arc.lock().unwrap();
+            locked_tx.send(()).unwrap();
+            release_rx.recv().unwrap();
+        });
+        locked_rx.recv().unwrap();
+
+        let started = Instant::now();
+        let killed = super::terminal_kill(&session_id).unwrap();
+        assert!(killed);
+        assert!(started.elapsed() < Duration::from_secs(2));
+        assert_eq!(super::active_session_count(), 0);
+
+        release_tx.send(()).unwrap();
+        holder.join().unwrap();
     }
 }

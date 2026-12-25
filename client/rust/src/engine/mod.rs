@@ -156,14 +156,13 @@ fn spawn_worker() -> Result<EngineHandle, String> {
                         args,
                         reply,
                     } => {
-                        // 给用户可控的正则单独设限，避免阻塞共享引擎线程。
-                        let timed = method == "searchTextLines";
-                        if timed {
-                            let deadline = Instant::now() + Duration::from_secs(2);
-                            runtime.set_interrupt_handler(Some(Box::new(move || Instant::now() >= deadline)));
-                        }
-                        let res = run_js_invoke(&context, &method, &args);
-                        if timed { runtime.set_interrupt_handler(None); }
+                        let res = execute_invoke(
+                            &runtime,
+                            &context,
+                            &method,
+                            &args,
+                            quickjs_timeout_for(&method),
+                        );
                         let _ = reply.send(res);
                     }
                 }
@@ -178,44 +177,79 @@ fn spawn_worker() -> Result<EngineHandle, String> {
     }
 }
 
+const DEFAULT_QUICKJS_TIMEOUT: Duration = Duration::from_secs(30);
+const SEARCH_TEXT_QUICKJS_TIMEOUT: Duration = Duration::from_secs(2);
+
+struct InterruptGuard<'a>(&'a Runtime);
+
+impl Drop for InterruptGuard<'_> {
+    fn drop(&mut self) {
+        self.0.set_interrupt_handler(None);
+    }
+}
+
+fn quickjs_timeout_for(method: &str) -> Duration {
+    if method == "searchTextLines" {
+        SEARCH_TEXT_QUICKJS_TIMEOUT
+    } else {
+        DEFAULT_QUICKJS_TIMEOUT
+    }
+}
+
+fn execute_invoke(
+    runtime: &Runtime,
+    context: &Context,
+    method: &str,
+    args: &[String],
+    timeout: Duration,
+) -> Result<String, String> {
+    let deadline = Instant::now() + timeout;
+    runtime.set_interrupt_handler(Some(Box::new(move || Instant::now() >= deadline)));
+    let _guard = InterruptGuard(runtime);
+    run_js_invoke(context, method, args)
+}
+
 fn run_js_invoke(context: &Context, method: &str, args: &[String]) -> Result<String, String> {
     let args_json = serde_json::to_string(args).map_err(|e| format!("序列化调用参数失败：{e}"))?;
 
     context.with(|ctx| {
-        let invoke_fn: Function = ctx
-            .eval("(function(m, raw) { globalThis.__ygg.invoke(m, JSON.parse(raw)); })")
-            .catch(&ctx)
-            .map_err(|e| format!("获取调用包装器失败：{e}"))?;
-        invoke_fn
-            .call::<_, ()>((method, args_json))
-            .catch(&ctx)
-            .map_err(|e| format!("触发引擎方法 {method} 失败：{e}"))?;
+        let res = (|| -> Result<String, String> {
+            let invoke_fn: Function = ctx
+                .eval("(function(m, raw) { globalThis.__ygg.invoke(m, JSON.parse(raw)); })")
+                .catch(&ctx)
+                .map_err(|e| format!("获取调用包装器失败：{e}"))?;
+            invoke_fn
+                .call::<_, ()>((method, args_json))
+                .catch(&ctx)
+                .map_err(|e| format!("触发引擎方法 {method} 失败：{e}"))?;
 
-        ctx.drain_jobs()
-            .map_err(|e| format!("QuickJS 微任务执行异常（{method}）：{e:?}"))?;
+            ctx.drain_jobs()
+                .map_err(|e| format!("QuickJS 微任务执行异常（{method}）：{e:?}"))?;
 
-        let pending: bool = ctx
-            .eval("Boolean(globalThis.__ygg_pending)")
-            .catch(&ctx)
-            .map_err(|e| format!("检查异步状态失败：{e}"))?;
-        if pending {
-            return Err(format!("引擎方法 {method} 未在微任务队列内完成"));
-        }
-        let err_msg: Option<String> = ctx
-            .eval("globalThis.__ygg_error ?? null")
-            .catch(&ctx)
-            .map_err(|e| format!("读取错误状态失败：{e}"))?;
-        let result: Option<String> = ctx
-            .eval("globalThis.__ygg_result ?? null")
-            .catch(&ctx)
-            .map_err(|e| format!("读取调用结果失败：{e}"))?;
+            let pending: bool = ctx
+                .eval("Boolean(globalThis.__ygg_pending)")
+                .catch(&ctx)
+                .map_err(|e| format!("检查异步状态失败：{e}"))?;
+            if pending {
+                return Err(format!("引擎方法 {method} 未在微任务队列内完成"));
+            }
+            let err_msg: Option<String> = ctx
+                .eval("globalThis.__ygg_error ?? null")
+                .catch(&ctx)
+                .map_err(|e| format!("读取错误状态失败：{e}"))?;
+            let result: Option<String> = ctx
+                .eval("globalThis.__ygg_result ?? null")
+                .catch(&ctx)
+                .map_err(|e| format!("读取调用结果失败：{e}"))?;
+            if let Some(message) = err_msg {
+                return Err(message);
+            }
+            result.ok_or_else(|| format!("引擎方法 {method} 返回空结果"))
+        })();
         let _ = ctx.eval::<(), _>(
             "globalThis.__ygg_result = null; globalThis.__ygg_error = null; globalThis.__ygg_pending = false;",
         );
-        if let Some(message) = err_msg {
-            return Err(message);
-        }
-        result.ok_or_else(|| format!("引擎方法 {method} 返回空结果"))
+        res
     })
 }
 
@@ -643,4 +677,85 @@ pub fn novel_build_play_to_novel_draft(
         "novelBuildPlayToNovelDraft",
         vec![play_session_json, chat_entries_json, options_json],
     )
+}
+
+#[cfg(test)]
+mod unit_tests {
+    use super::*;
+
+    fn test_runtime_and_context() -> (Runtime, Context) {
+        let runtime = Runtime::new().unwrap();
+        let context = Context::full(&runtime).unwrap();
+        context.with(|ctx| {
+            ctx.eval::<(), _>(
+                r#"
+                globalThis.__ygg = {
+                    invoke(method, args) {
+                        if (method === "spin") {
+                            while (true) {}
+                        }
+                        if (method === "pendingFail") {
+                            globalThis.__ygg_result = "stale-secret";
+                            globalThis.__ygg_pending = true;
+                            return;
+                        }
+                        if (method === "ok") {
+                            globalThis.__ygg_result = "ok:" + (args[0] ?? "");
+                            return;
+                        }
+                        globalThis.__ygg_error = "unknown:" + method;
+                    }
+                };
+                "#,
+            )
+            .unwrap();
+        });
+        (runtime, context)
+    }
+
+    #[test]
+    fn test_quickjs_timeout_and_global_cleanup() {
+        let (runtime, context) = test_runtime_and_context();
+
+        let started = Instant::now();
+        let spin_res = execute_invoke(&runtime, &context, "spin", &[], Duration::from_millis(80));
+        assert!(spin_res.is_err());
+        assert!(started.elapsed() < Duration::from_secs(2));
+
+        // 确认中断处理器已清除，后续正常调用可立即成功
+        let ok_res = execute_invoke(
+            &runtime,
+            &context,
+            "ok",
+            &["hello".into()],
+            Duration::from_secs(2),
+        );
+        assert_eq!(ok_res.as_deref(), Ok("ok:hello"));
+
+        // 确认早返回时 __ygg_result / __ygg_error / __ygg_pending 均已清理
+        let pending_res = execute_invoke(
+            &runtime,
+            &context,
+            "pendingFail",
+            &[],
+            Duration::from_secs(2),
+        );
+        assert!(pending_res.is_err());
+        context.with(|ctx| {
+            let result_val: Option<String> = ctx.eval("globalThis.__ygg_result ?? null").unwrap();
+            let err_val: Option<String> = ctx.eval("globalThis.__ygg_error ?? null").unwrap();
+            let pending_val: bool = ctx.eval("Boolean(globalThis.__ygg_pending)").unwrap();
+            assert_eq!(result_val, None);
+            assert_eq!(err_val, None);
+            assert!(!pending_val);
+        });
+        assert_eq!(
+            quickjs_timeout_for("searchTextLines"),
+            Duration::from_secs(2)
+        );
+        assert_eq!(
+            quickjs_timeout_for("inspectProjectStatus"),
+            Duration::from_secs(30)
+        );
+    }
 }
