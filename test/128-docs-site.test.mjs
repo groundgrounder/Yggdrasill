@@ -209,3 +209,27 @@ test('docs-site-5：GitHub Pages 部署工作流具备最小权限、部署前�
   assert.ok(deployStep, 'deploy 作业应使用 actions/deploy-pages@v4');
   assert.equal(workflow.jobs.deploy.environment.url, '${{ steps.' + deployStep.id + '.outputs.page_url }}');
 });
+
+test('docs-site-6：README 入口卡转为站内路由且星图连通，docs/README.md 无自指小节', async () => {
+  const {data, validationErrors} = await collectSiteData(project);
+  assert.deepEqual(validationErrors, []);
+
+  const readme = data.docs.find(d => d.id === 'README.md');
+  assert.ok(readme.outgoing.includes('docs/快速上手.md'));
+  assert.ok(readme.outgoing.includes('docs/README.md'));
+  assert.equal(readme.outgoing.length, 2);
+  assert.equal(data.meta.edgeCount, 75);
+
+  const cards = [...readme.html.matchAll(/<a\b[^>]*class="readme-card-link"[^>]*>/g)].map(m => m[0]);
+  assert.equal(cards.length, 3);
+  const hrefOf = tag => /href="([^"]*)"/.exec(tag)?.[1] ?? '';
+  const quickstartHref = hrefOf(cards[0]);
+  assert.ok(quickstartHref.startsWith('#doc='), `快速上手卡应为站内路由，实际 ${quickstartHref}`);
+  assert.equal(new URLSearchParams(quickstartHref.slice(1)).get('doc'), 'docs/快速上手.md');
+  assert.doesNotMatch(cards[0], /target="_blank"/);
+  assert.equal(hrefOf(cards[1]), '#view=atlas');
+  assert.doesNotMatch(cards[1], /target="_blank"/);
+
+  const docsReadme = data.docs.find(d => d.id === 'docs/README.md');
+  assert.equal(docsReadme.html.includes('可视化文档站'), false);
+});

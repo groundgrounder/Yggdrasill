@@ -69,6 +69,8 @@ function isExternalUrl(url) {
   return /^(?:https?:|mailto:|tel:|data:|javascript:)/i.test(url);
 }
 
+const DOCS_SITE_ROOT_URL = 'https://groundgrounder.github.io/Yggdrasill';
+
 function parseTagAttrs(tagText) {
   const attrs = {};
   for (const match of tagText.matchAll(/([A-Za-z_:][A-Za-z0-9_.:-]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/g)) {
@@ -198,6 +200,35 @@ export function renderMarkdownDoc(docId, source, ctx) {
       .replace(/\s+(?:"[^"]*"|'[^']*')\s*$/, '')
       .trim();
     if (!cleaned) return {kind: 'empty', href: '#'};
+
+    // In-site docs site URLs stay local so offline file:// browsing never leaves the bundle.
+    if (cleaned === DOCS_SITE_ROOT_URL || cleaned.startsWith(`${DOCS_SITE_ROOT_URL}/`) || cleaned.startsWith(`${DOCS_SITE_ROOT_URL}#`)) {
+      const rest = cleaned.slice(DOCS_SITE_ROOT_URL.length);
+      const hashIdx = rest.indexOf('#');
+      const sitePath = hashIdx === -1 ? rest : rest.slice(0, hashIdx);
+      const siteHash = hashIdx === -1 ? '' : rest.slice(hashIdx + 1);
+      if (sitePath === '' || sitePath === '/') {
+        if (siteHash) {
+          const params = new URLSearchParams(siteHash);
+          const targetDoc = params.get('doc');
+          if (targetDoc && ctx.docSet.has(targetDoc)) {
+            const anchor = params.get('sec') ?? '';
+            docLinks.push({to: targetDoc, anchor});
+            resolvedLinks.push({raw: cleaned, from: docId, to: targetDoc, anchor, kind: 'doc'});
+            return {kind: 'doc', docId: targetDoc, anchor, href: makeDocHash(targetDoc, anchor)};
+          }
+        } else {
+          // Site root opens the atlas; README's docs card also keeps the graph edge to the overview.
+          if (docId === 'README.md' && ctx.docSet.has('docs/README.md')) {
+            docLinks.push({to: 'docs/README.md', anchor: ''});
+            resolvedLinks.push({raw: cleaned, from: docId, to: 'docs/README.md', anchor: '', kind: 'doc'});
+          }
+          return {kind: 'site', href: '#view=atlas'};
+        }
+      }
+      return {kind: 'external', href: cleaned};
+    }
+
     if (isExternalUrl(cleaned)) return {kind: 'external', href: cleaned};
 
     const hashIdx = cleaned.indexOf('#');
