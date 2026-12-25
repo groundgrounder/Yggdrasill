@@ -4,6 +4,7 @@ import {promisify} from 'node:util';
 import {test, assert, fs, path, project} from './helpers.mjs';
 import {buildDocsSite, validateBuiltBundle} from '../scripts/build-docs-site.mjs';
 import {collectSiteData} from '../scripts/docs-site/graph-data.mjs';
+import {parseYaml} from '../core/yaml.mjs';
 
 const execFileAsync = promisify(execFile);
 const scriptPath = path.join(project, 'scripts', 'build-docs-site.mjs');
@@ -176,4 +177,35 @@ test('docs-site-4：站点 UI 静态文案与结构元数据遵守 copy-glossary
       }
     }
   }
+});
+
+test('docs-site-5：GitHub Pages 部署工作流具备最小权限、部署前门禁与 Pages 发布步骤', async () => {
+  const workflowText = await fs.readFile(path.join(project, '.github', 'workflows', 'docs-pages.yml'), 'utf8');
+  const workflow = parseYaml(workflowText);
+
+  assert.deepEqual(workflow.permissions, {contents: 'read', pages: 'write', 'id-token': 'write'});
+  assert.deepEqual(workflow.concurrency, {group: 'pages', 'cancel-in-progress': false});
+
+  const buildSteps = workflow.jobs.build.steps;
+  const buildRunCommands = buildSteps.map(step => step.run).filter(Boolean);
+  assert.equal(buildSteps[0].uses, 'actions/checkout@v4');
+  assert.equal(buildSteps[1].uses, 'actions/setup-node@v4');
+  assert.equal(buildSteps[1].with['node-version'], 22);
+  assert.ok(buildRunCommands.includes('node scripts/check-docs.mjs'));
+  assert.ok(buildRunCommands.includes('node scripts/generate-doc-diagrams.mjs --check'));
+  assert.equal(buildRunCommands.at(-1), 'node scripts/build-docs-site.mjs --out build/docs-site');
+
+  const configureIdx = buildSteps.findIndex(step => step.uses === 'actions/configure-pages@v5');
+  const uploadIdx = buildSteps.findIndex(step => step.uses === 'actions/upload-pages-artifact@v3');
+  assert.ok(configureIdx > buildSteps.findIndex(step => step.run === 'node scripts/build-docs-site.mjs --out build/docs-site'));
+  assert.ok(uploadIdx > configureIdx);
+  assert.equal(buildSteps[uploadIdx].with.path, 'build/docs-site');
+
+  const deploySteps = workflow.jobs.deploy.steps;
+  assert.equal(workflow.jobs.deploy['runs-on'], 'ubuntu-latest');
+  assert.equal(workflow.jobs.deploy.needs, 'build');
+  assert.equal(workflow.jobs.deploy.environment.name, 'github-pages');
+  const deployStep = deploySteps.find(step => step.uses === 'actions/deploy-pages@v4');
+  assert.ok(deployStep, 'deploy 作业应使用 actions/deploy-pages@v4');
+  assert.equal(workflow.jobs.deploy.environment.url, '${{ steps.' + deployStep.id + '.outputs.page_url }}');
 });
