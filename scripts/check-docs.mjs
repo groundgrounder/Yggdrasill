@@ -183,6 +183,7 @@ export async function checkDocs(root = DEFAULT_ROOT) {
 
   let linkCount = 0;
   let anchorCount = 0;
+  let assetCount = 0;
   const errors = [];
 
   for (const relFile of files) {
@@ -332,9 +333,35 @@ export async function checkDocs(root = DEFAULT_ROOT) {
           }
         }
       }
+
+      for (const tagMatch of linkLine.matchAll(/<(img|source)\b[^>]*>/gi)) {
+        const tagName = tagMatch[1].toLowerCase();
+        const tagText = tagMatch[0];
+        const attrRe = tagName === 'img'
+          ? /(?<![A-Za-z0-9_-])src\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/gi
+          : /(?<![A-Za-z0-9_-])srcset\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/gi;
+        for (const attrMatch of tagText.matchAll(attrRe)) {
+          const rawAttr = (attrMatch[1] ?? attrMatch[2] ?? attrMatch[3] ?? '').trim();
+          const candidates = tagName === 'source'
+            ? rawAttr.split(',').map(part => part.trim().split(/\s+/)[0] ?? '').filter(Boolean)
+            : [rawAttr];
+          for (const rawPath of candidates) {
+            if (!rawPath || /^(?:https?:|mailto:|tel:|data:|javascript:|#)/i.test(rawPath)) continue;
+            const cleanPath = rawPath.split(/[?#]/, 1)[0];
+            if (!cleanPath) continue;
+            assetCount += 1;
+            const targetAbs = path.resolve(path.dirname(absFile), safeDecode(cleanPath));
+            let stat = null;
+            try { stat = await fs.stat(targetAbs); } catch { stat = null; }
+            if (!stat || !stat.isFile()) {
+              errors.push({rule: 'broken-asset', file: relFile, line: lineNo, detail: `失效静态资源：${rawPath}`});
+            }
+          }
+        }
+      }
     }
   }
-  return {files, linkCount, anchorCount, errors};
+  return {files, linkCount, anchorCount, assetCount, errors};
 }
 
 async function main(argv) {
@@ -350,14 +377,14 @@ async function main(argv) {
     process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
   } else if (result.errors.length === 0) {
     process.stdout.write(
-      `check-docs: ${result.files.length} 个文件，${result.linkCount} 个相对链接，${result.anchorCount} 个锚点，0 错误\n`,
+      `check-docs: ${result.files.length} 个文件，${result.linkCount} 个相对链接，${result.anchorCount} 个锚点，${result.assetCount} 个静态资源，0 错误\n`,
     );
   } else {
     for (const err of result.errors) {
       process.stderr.write(`${err.rule} ${err.file}:${err.line} ${err.detail}\n`);
     }
     process.stderr.write(
-      `check-docs: ${result.files.length} 个文件，${result.linkCount} 个相对链接，${result.anchorCount} 个锚点，共 ${result.errors.length} 个错误\n`,
+      `check-docs: ${result.files.length} 个文件，${result.linkCount} 个相对链接，${result.anchorCount} 个锚点，${result.assetCount} 个静态资源，共 ${result.errors.length} 个错误\n`,
     );
   }
   return result.errors.length === 0 ? 0 : 1;

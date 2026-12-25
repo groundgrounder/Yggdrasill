@@ -212,3 +212,47 @@ test('docs-7：加载 copy-glossary.json 时准确检出废弃词、禁用词与
     ['glossary-forbidden', 'docs/术语.md', 8],
   ]);
 });
+
+test('docs-8：HTML <img> src 与 <source> srcset 缺失相对静态资源被检出且合法资源、外链与代码放行', async t => {
+  const root = await createTempDocsRepo(t, {
+    'docs/assets/ok-light.svg': '<svg xmlns="http://www.w3.org/2000/svg"></svg>\n',
+    'docs/assets/ok-dark.svg': '<svg xmlns="http://www.w3.org/2000/svg"></svg>\n',
+    'docs/page.md': [
+      '# 图示页面',
+      '',
+      '<picture>',
+      '  <source media="(prefers-color-scheme: dark)" srcset="assets/ok-dark.svg">',
+      '  <img alt="有效图示" src="assets/ok-light.svg">',
+      '</picture>',
+      '',
+      '<picture>',
+      '  <source media="(prefers-color-scheme: dark)" srcset="assets/missing-dark.svg">',
+      '  <img alt="缺失图示" src="assets/missing.svg">',
+      '</picture>',
+      '',
+      '<source srcset="assets/ok-light.svg 1x, assets/missing-2x.svg 2x">',
+      '<img alt="外链图示" src="https://example.com/demo.svg">',
+      '行内示例：`<img src="assets/ignored.svg">`',
+      '',
+      '```html',
+      '<img src="assets/in-fence.svg">',
+      '<source srcset="assets/in-fence-dark.svg">',
+      '```',
+      '',
+    ].join('\n'),
+  });
+  const result = await checkDocs(root);
+  assert.deepEqual(
+    result.errors.map(item => [item.rule, item.file, item.line]),
+    [
+      ['broken-asset', 'docs/page.md', 9],
+      ['broken-asset', 'docs/page.md', 10],
+      ['broken-asset', 'docs/page.md', 13],
+    ],
+  );
+  assert.equal(result.assetCount, 6);
+
+  const cli = await runCli([root]);
+  assert.equal(cli.code, 1);
+  assert.match(cli.stderr, /broken-asset/);
+});
