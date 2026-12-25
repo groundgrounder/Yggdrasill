@@ -18,6 +18,21 @@ static PENDING_TURN_TARGETS: LazyLock<Mutex<HashMap<PathBuf, (String, u32)>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 const SETTINGS_PORTABLE_META: &str = ".settings_portable_meta.json";
 const WORLD_BOOK_FIXED_ROOTS: [&str; 3] = ["角色", "历史", "设定"];
+pub const BUNDLED_WORLD_ID: &str = "sanguo-bundled";
+pub const BUNDLED_SOURCE_TYPE: &str = "bundled";
+pub const BUNDLED_MANIFEST_FILENAME: &str = ".bundled_manifest.json";
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct BundledManifest {
+    pub zip_sha256: String,
+    pub files: BTreeMap<String, String>,
+}
+
+enum BundledManifestState {
+    Missing,
+    Loaded(BundledManifest),
+    Unreadable,
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct SettingsPortableMeta {
@@ -1047,6 +1062,206 @@ pub fn list_worlds(app_data_dir: &str) -> Result<Vec<WorldMeta>, String> {
     Ok(worlds)
 }
 
+fn is_ignored_os_junk(name: &str) -> bool {
+    name == ".DS_Store" || name.starts_with("._")
+}
+
+pub(crate) fn collect_file_sha256_map(root: &Path) -> Result<BTreeMap<String, String>, String> {
+    fn walk(base: &Path, current: &Path, out: &mut BTreeMap<String, String>) -> Result<(), String> {
+        if !current.exists() {
+            return Ok(());
+        }
+        let mut entries: Vec<_> = fs::read_dir(current)
+            .map_err(|e| format!("读取目录失败：{e}"))?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| format!("遍历目录项失败：{e}"))?;
+        entries.sort_by_key(|e| e.file_name());
+        for entry in entries {
+            let name = entry.file_name();
+            let name_str = name.to_string_lossy();
+            if is_ignored_os_junk(&name_str) {
+                continue;
+            }
+            let path = entry.path();
+            let meta = fs::symlink_metadata(&path).map_err(|e| format!("读取元数据失败：{e}"))?;
+            let rel = path
+                .strip_prefix(base)
+                .map_err(|e| format!("计算相对路径失败：{e}"))?
+                .to_string_lossy()
+                .replace('\\', "/");
+            if meta.file_type().is_symlink() {
+                return Err(format!("检测到符号链接：{rel}"));
+            }
+            if meta.is_dir() {
+                walk(base, &path, out)?;
+            } else if meta.is_file() {
+                let bytes = fs::read(&path).map_err(|e| format!("读取文件失败 {rel}：{e}"))?;
+                out.insert(rel, crate::workspace::sha256_bytes_hex(&bytes));
+            }
+        }
+        Ok(())
+    }
+
+    let mut out = BTreeMap::new();
+    walk(root, root, &mut out)?;
+    Ok(out)
+}
+
+fn read_bundled_manifest_state(wdir: &Path) -> BundledManifestState {
+    let path = wdir.join(BUNDLED_MANIFEST_FILENAME);
+    match fs::read_to_string(&path) {
+        Ok(raw) => serde_json::from_str::<BundledManifest>(&raw)
+            .map(BundledManifestState::Loaded)
+            .unwrap_or(BundledManifestState::Unreadable),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => BundledManifestState::Missing,
+        Err(_) => BundledManifestState::Unreadable,
+    }
+}
+
+pub(crate) fn write_bundled_manifest(
+    wdir: &Path,
+    manifest: &BundledManifest,
+) -> Result<(), String> {
+    let text =
+        serde_json::to_string_pretty(manifest).map_err(|e| format!("序列化内置包清单失败：{e}"))?;
+    fs::create_dir_all(wdir).map_err(|e| format!("创建世界目录失败：{e}"))?;
+    let root = wdir
+        .canonicalize()
+        .map_err(|e| format!("规范化世界目录失败：{e}"))?;
+    crate::workspace::atomic_write_contained(
+        &root,
+        BUNDLED_MANIFEST_FILENAME,
+        format!("{text}\n").as_bytes(),
+    )
+    .map_err(|e| format!("写入内置包清单失败：{e}"))
+}
+
+fn dir_contains_md_file(dir: &Path) -> Result<bool, String> {
+    if !dir.exists() {
+        return Ok(false);
+    }
+    let entries = fs::read_dir(dir).map_err(|e| format!("读取目录失败：{e}"))?;
+    for entry in entries {
+        let entry = entry.map_err(|e| format!("遍历目录项失败：{e}"))?;
+        let name = entry.file_name();
+        let name_str = name.to_string_lossy();
+        if is_ignored_os_junk(&name_str) {
+            continue;
+        }
+        let path = entry.path();
+        let meta = fs::symlink_metadata(&path).map_err(|e| format!("读取元数据失败：{e}"))?;
+        if meta.file_type().is_symlink() {
+            return Ok(true);
+        }
+        if meta.is_dir() {
+            if dir_contains_md_file(&path)? {
+                return Ok(true);
+            }
+        } else if meta.is_file()
+            && path
+                .extension()
+                .and_then(|ext| ext.to_str())
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("md"))
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+fn is_bundled_saves_pristine(wdir: &Path) -> bool {
+    let saves_dir = wdir.join("saves");
+    let Ok(entries) = fs::read_dir(&saves_dir) else {
+        return false;
+    };
+    for entry in entries {
+        let Ok(entry) = entry else {
+            return false;
+        };
+        let name = entry.file_name();
+        let name_str = name.to_string_lossy();
+        if is_ignored_os_junk(&name_str) {
+            continue;
+        }
+        let Ok(meta) = fs::symlink_metadata(entry.path()) else {
+            return false;
+        };
+        if meta.file_type().is_symlink() || !meta.is_file() {
+            return false;
+        }
+        if name_str != "main.json" && name_str != "main.chat.jsonl" {
+            return false;
+        }
+    }
+
+    let Ok(save) = read_save_data(wdir, "main") else {
+        return false;
+    };
+    if save.save_id != "main"
+        || save_current_floor(&save) != 0
+        || save.floors.len() > 1
+        || !save.growth_inbox.is_empty()
+        || save
+            .chat_lines
+            .iter()
+            .any(|line| line.get("is_user").and_then(Value::as_bool) == Some(true))
+    {
+        return false;
+    }
+
+    let chat_mirror = saves_dir.join("main.chat.jsonl");
+    if chat_mirror.exists() {
+        let Ok(raw) = fs::read_to_string(&chat_mirror) else {
+            return false;
+        };
+        for line in raw.lines().filter(|l| !l.trim().is_empty()) {
+            let Ok(parsed) = serde_json::from_str::<Value>(line) else {
+                return false;
+            };
+            if parsed.get("is_user").and_then(Value::as_bool) == Some(true) {
+                return false;
+            }
+        }
+    }
+
+    true
+}
+
+fn should_auto_upgrade_bundled_world(wdir: &Path, meta: &WorldMeta, zip_bytes: &[u8]) -> bool {
+    if meta.id != BUNDLED_WORLD_ID
+        || meta.source_type != BUNDLED_SOURCE_TYPE
+        || meta.current_floor != 0
+        || meta.pending_growth_count != 0
+        || meta.active_save_id != "main"
+    {
+        return false;
+    }
+
+    match read_bundled_manifest_state(wdir) {
+        BundledManifestState::Unreadable => false,
+        BundledManifestState::Loaded(manifest) => {
+            let incoming_zip_sha = crate::workspace::sha256_bytes_hex(zip_bytes);
+            if manifest.zip_sha256 == incoming_zip_sha {
+                return false;
+            }
+            if !is_bundled_saves_pristine(wdir) {
+                return false;
+            }
+            collect_file_sha256_map(&wdir.join("files"))
+                .is_ok_and(|current| current == manifest.files)
+        }
+        BundledManifestState::Missing => {
+            if meta.novel_chapter_count != 0 || !is_bundled_saves_pristine(wdir) {
+                return false;
+            }
+            let files_dir = wdir.join("files");
+            dir_contains_md_file(&files_dir.join("小说")).is_ok_and(|has_md| !has_md)
+                && fs::symlink_metadata(files_dir.join("规范")).is_err()
+                && fs::symlink_metadata(files_dir.join("AGENTS.md")).is_err()
+        }
+    }
+}
+
 pub fn init_workspace(
     app_data_dir: &str,
     bundled_sanguo_zip: Option<&[u8]>,
@@ -1058,14 +1273,22 @@ pub fn init_workspace(
         save_settings(app_data_dir, &AppSettings::default())?;
     }
     let existing = list_worlds(app_data_dir)?;
-    if existing.is_empty() {
-        if let Some(zip_bytes) = bundled_sanguo_zip.filter(|b| !b.is_empty()) {
+    if let Some(zip_bytes) = bundled_sanguo_zip.filter(|b| !b.is_empty()) {
+        if existing.is_empty() {
             let _ = package::import_world_zip_bytes(
                 app_data_dir,
                 zip_bytes,
-                Some("bundled"),
-                Some("sanguo-bundled"),
+                Some(BUNDLED_SOURCE_TYPE),
+                Some(BUNDLED_WORLD_ID),
             )?;
+        } else if let Some(bundled_meta) = existing
+            .iter()
+            .find(|m| m.id == BUNDLED_WORLD_ID && m.source_type == BUNDLED_SOURCE_TYPE)
+        {
+            let bundled_dir = world_dir(app_data_dir, BUNDLED_WORLD_ID)?;
+            if should_auto_upgrade_bundled_world(&bundled_dir, bundled_meta, zip_bytes) {
+                let _ = install_bundled_world(app_data_dir, zip_bytes)?;
+            }
         }
     }
     list_worlds(app_data_dir)
@@ -1075,16 +1298,42 @@ pub fn install_bundled_world(
     app_data_dir: &str,
     bundled_sanguo_zip: &[u8],
 ) -> Result<WorldMeta, String> {
-    let target_dir = world_dir(app_data_dir, "sanguo-bundled")?;
-    if target_dir.exists() {
-        fs::remove_dir_all(&target_dir).map_err(|e| format!("清理旧体验世界失败：{e}"))?;
-    }
-    package::import_world_zip_bytes(
-        app_data_dir,
-        bundled_sanguo_zip,
-        Some("bundled"),
-        Some("sanguo-bundled"),
-    )
+    let root = Path::new(app_data_dir);
+    fs::create_dir_all(worlds_root(app_data_dir))
+        .map_err(|e| format!("初始化数据目录失败：{e}"))?;
+    let target_dir = world_dir(app_data_dir, BUNDLED_WORLD_ID)?;
+    let temporary = root.join(format!(".{}", generate_id("bundled-stage")));
+    fs::create_dir(&temporary).map_err(|e| format!("创建内置示例暂存目录失败：{e}"))?;
+
+    let result = (|| {
+        let temp_dir = temporary
+            .to_str()
+            .ok_or_else(|| "内置示例暂存路径非合法 UTF-8".to_string())?;
+        let meta = package::import_world_zip_bytes(
+            temp_dir,
+            bundled_sanguo_zip,
+            Some(BUNDLED_SOURCE_TYPE),
+            Some(BUNDLED_WORLD_ID),
+        )?;
+        let staged = world_dir(temp_dir, BUNDLED_WORLD_ID)?;
+        let backup = temporary.join("old-sanguo-bundled");
+        let moved_old = if target_dir.exists() {
+            fs::rename(&target_dir, &backup).map_err(|e| format!("暂存旧示例作品失败：{e}"))?;
+            true
+        } else {
+            false
+        };
+        if let Err(err) = fs::rename(&staged, &target_dir) {
+            if moved_old {
+                let _ = fs::rename(&backup, &target_dir);
+            }
+            return Err(format!("替换示例作品目录失败：{err}"));
+        }
+        Ok(meta)
+    })();
+
+    let _ = fs::remove_dir_all(&temporary);
+    result
 }
 
 pub(crate) fn validate_worldbook_role_id(raw: &str) -> Result<String, String> {

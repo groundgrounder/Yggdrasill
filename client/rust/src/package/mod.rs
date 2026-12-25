@@ -476,6 +476,16 @@ pub fn import_world_zip_bytes(
         update_meta_from_save(&mut meta, &save);
         write_world_meta(&staged_dir, &meta)?;
 
+        if source_type_override == Some(storage::BUNDLED_SOURCE_TYPE)
+            && fixed_world_id == Some(storage::BUNDLED_WORLD_ID)
+        {
+            let manifest = storage::BundledManifest {
+                zip_sha256: crate::workspace::sha256_bytes_hex(zip_bytes),
+                files: storage::collect_file_sha256_map(&staged_dir.join("files"))?,
+            };
+            storage::write_bundled_manifest(&staged_dir, &manifest)?;
+        }
+
         if dest_dir.exists() {
             return Err(format!("目标作品目录已存在：{world_id}"));
         }

@@ -1256,3 +1256,323 @@ fn test_maps_dir_zip_and_convert_roundtrip_and_png_zero_pollution() {
         png_bytes
     );
 }
+
+fn strip_maps_from_zip(raw_zip: &[u8]) -> Vec<u8> {
+    use std::io::Read;
+    let reader = std::io::Cursor::new(raw_zip);
+    let mut archive = zip::ZipArchive::new(reader).expect("打开源 ZIP 失败");
+    let mut cursor = std::io::Cursor::new(Vec::new());
+    {
+        let mut writer = ZipWriter::new(&mut cursor);
+        let opts =
+            SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+        for i in 0..archive.len() {
+            let mut entry = archive.by_index(i).expect("读取 ZIP 条目失败");
+            let name = entry.name().to_string();
+            if entry.is_dir() || name.starts_with("地图/") {
+                continue;
+            }
+            let mut buf = Vec::new();
+            entry.read_to_end(&mut buf).expect("解压 ZIP 条目失败");
+            writer.start_file(&name, opts).expect("写入 ZIP 条目失败");
+            writer.write_all(&buf).expect("写入 ZIP 数据失败");
+        }
+        writer.finish().expect("结束 ZIP 写入失败");
+    }
+    cursor.into_inner()
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    let mut hasher = Sha256::new();
+    hasher.update(bytes);
+    let digest = hasher.finalize();
+    let mut out = String::with_capacity(digest.len() * 2);
+    for b in digest {
+        out.push_str(&format!("{b:02x}"));
+    }
+    out
+}
+
+#[test]
+fn test_bundled_sanguo_auto_upgrade_legacy_and_idempotent() {
+    let tmp = TempGuard(temp_test_dir("bundled-auto-upgrade"));
+    let app_dir = tmp.0.to_str().unwrap();
+    let new_zip = fs::read(client_root().join("assets/bundled/sanguo.generated.zip")).unwrap();
+    let old_zip = strip_maps_from_zip(&new_zip);
+    assert_ne!(sha256_hex(&old_zip), sha256_hex(&new_zip));
+
+    // 先以旧版无 地图/ 包初始化并模拟 v1.0.0 遗留目录（无 .bundled_manifest.json）
+    storage::init_workspace(app_dir, Some(&old_zip)).expect("旧版示例初始化失败");
+    let bundled_dir = tmp.0.join("worlds").join(storage::BUNDLED_WORLD_ID);
+    let manifest_path = bundled_dir.join(storage::BUNDLED_MANIFEST_FILENAME);
+    assert!(
+        manifest_path.is_file(),
+        "安装内置示例应生成 .bundled_manifest.json"
+    );
+    assert!(
+        !bundled_dir.join("files/地图").exists(),
+        "旧版包应不含 地图/"
+    );
+
+    fs::remove_file(&manifest_path).unwrap();
+    // 同时创建另一个用户作品，确认存在其他作品时仍会升级未改动示例且不影响他人
+    let other_world = storage::create_sandbox_world(
+        app_dir,
+        "青冥记".to_string(),
+        "独立作品背景".to_string(),
+        "顾言".to_string(),
+        "微风拂过石阶。".to_string(),
+    )
+    .unwrap();
+
+    let worlds = storage::init_workspace(app_dir, Some(&new_zip)).expect("自动升级失败");
+    assert_eq!(worlds.len(), 2);
+    assert!(
+        worlds.iter().any(|w| w.id == other_world.id),
+        "自动升级不得影响其他用户作品"
+    );
+    assert!(
+        bundled_dir.join("files/地图/天下.svg").is_file(),
+        "无清单的未改动旧版示例应自动升级并包含 地图/天下.svg"
+    );
+    assert!(
+        manifest_path.is_file(),
+        "升级后应写入新 .bundled_manifest.json"
+    );
+
+    let manifest: storage::BundledManifest =
+        serde_json::from_str(&fs::read_to_string(&manifest_path).unwrap()).unwrap();
+    assert_eq!(manifest.zip_sha256, sha256_hex(&new_zip));
+    assert!(manifest.files.contains_key("地图/天下.svg"));
+    assert_eq!(
+        manifest.files.get("地图/天下.svg").map(String::as_str),
+        Some(sha256_hex(&fs::read(bundled_dir.join("files/地图/天下.svg")).unwrap()).as_str())
+    );
+
+    // 确认导出 .zip 不混入 .bundled_manifest.json
+    let exported_zip = tmp.0.join("exported-bundled.zip");
+    package::export_world_zip(
+        app_dir,
+        storage::BUNDLED_WORLD_ID,
+        exported_zip.to_str().unwrap(),
+    )
+    .unwrap();
+    let exported_archive =
+        zip::ZipArchive::new(fs::File::open(&exported_zip).unwrap()).expect("打开导出 ZIP 失败");
+    for i in 0..exported_archive.len() {
+        assert!(
+            !exported_archive
+                .name_for_index(i)
+                .unwrap_or_default()
+                .contains(storage::BUNDLED_MANIFEST_FILENAME),
+            "导出 ZIP 不得包含隐藏元数据清单"
+        );
+    }
+
+    // 再次以同一 new_zip 调用 init_workspace 必须幂等不重装（meta.json 原文不变）
+    let meta_path = bundled_dir.join("meta.json");
+    let meta_before = fs::read_to_string(&meta_path).unwrap();
+    let manifest_before = fs::read_to_string(&manifest_path).unwrap();
+    std::thread::sleep(Duration::from_millis(20));
+    storage::init_workspace(app_dir, Some(&new_zip)).expect("幂等二次初始化失败");
+    assert_eq!(fs::read_to_string(&meta_path).unwrap(), meta_before);
+    assert_eq!(fs::read_to_string(&manifest_path).unwrap(), manifest_before);
+
+    // 用户显式删除示例作品后，init_workspace 不得自动复活
+    storage::delete_world(app_dir, storage::BUNDLED_WORLD_ID).unwrap();
+    let after_delete = storage::init_workspace(app_dir, Some(&new_zip)).unwrap();
+    assert_eq!(after_delete.len(), 1);
+    assert_eq!(after_delete[0].id, other_world.id);
+}
+
+#[test]
+fn test_bundled_sanguo_auto_upgrade_protects_user_changes() {
+    let new_zip = fs::read(client_root().join("assets/bundled/sanguo.generated.zip")).unwrap();
+    let old_zip = strip_maps_from_zip(&new_zip);
+
+    // 1. 有清单但用户修改过 files/ 中文件
+    {
+        let tmp = TempGuard(temp_test_dir("bundled-protect-edit"));
+        let app_dir = tmp.0.to_str().unwrap();
+        storage::init_workspace(app_dir, Some(&old_zip)).unwrap();
+        let bundled_dir = tmp.0.join("worlds").join(storage::BUNDLED_WORLD_ID);
+        let face_path = bundled_dir.join("files/卡面.yaml");
+        let modified = format!(
+            "{}\n# 用户自定义注释\n",
+            fs::read_to_string(&face_path).unwrap()
+        );
+        fs::write(&face_path, &modified).unwrap();
+
+        storage::init_workspace(app_dir, Some(&new_zip)).unwrap();
+        assert!(
+            !bundled_dir.join("files/地图").exists(),
+            "已编辑文件时不得自动覆盖"
+        );
+        assert_eq!(fs::read_to_string(&face_path).unwrap(), modified);
+    }
+
+    // 2. 有清单但用户新增了 files/小说/正文/001.md
+    {
+        let tmp = TempGuard(temp_test_dir("bundled-protect-novel"));
+        let app_dir = tmp.0.to_str().unwrap();
+        storage::init_workspace(app_dir, Some(&old_zip)).unwrap();
+        let bundled_dir = tmp.0.join("worlds").join(storage::BUNDLED_WORLD_ID);
+        let chapter_path = bundled_dir.join("files/小说/正文/001.md");
+        fs::create_dir_all(chapter_path.parent().unwrap()).unwrap();
+        fs::write(&chapter_path, "# 第一回\n\n用户正文。").unwrap();
+
+        storage::init_workspace(app_dir, Some(&new_zip)).unwrap();
+        assert!(
+            !bundled_dir.join("files/地图").exists(),
+            "存在写作章节时不得自动覆盖"
+        );
+        assert!(chapter_path.is_file());
+    }
+
+    // 3. 有清单但用户删除了 files/ 中某文件
+    {
+        let tmp = TempGuard(temp_test_dir("bundled-protect-delete"));
+        let app_dir = tmp.0.to_str().unwrap();
+        storage::init_workspace(app_dir, Some(&old_zip)).unwrap();
+        let bundled_dir = tmp.0.join("worlds").join(storage::BUNDLED_WORLD_ID);
+        let target = bundled_dir.join("files/卡面.yaml");
+        fs::remove_file(&target).unwrap();
+
+        storage::init_workspace(app_dir, Some(&new_zip)).unwrap();
+        assert!(
+            !bundled_dir.join("files/地图").exists(),
+            "用户删除文件时不得自动覆盖"
+        );
+        assert!(!target.exists());
+    }
+
+    // 4. 有清单但用户推进了游玩楼层（current_floor > 0）
+    {
+        let tmp = TempGuard(temp_test_dir("bundled-protect-floor"));
+        let app_dir = tmp.0.to_str().unwrap();
+        storage::init_workspace(app_dir, Some(&old_zip)).unwrap();
+        let bundled_dir = tmp.0.join("worlds").join(storage::BUNDLED_WORLD_ID);
+        storage::commit_narration_only(
+            app_dir,
+            storage::BUNDLED_WORLD_ID,
+            "我走上前细看榜文。".to_string(),
+            "人群低声议论着幽州募兵的消息。".to_string(),
+            "test".to_string(),
+        )
+        .unwrap();
+
+        storage::init_workspace(app_dir, Some(&new_zip)).unwrap();
+        let meta = storage::read_world_meta(&bundled_dir).unwrap();
+        assert_eq!(meta.current_floor, 1, "已游玩楼层必须完整保留");
+        assert!(
+            !bundled_dir.join("files/地图").exists(),
+            "已游玩时不得自动覆盖"
+        );
+    }
+
+    // 5. 有清单但存在额外存档槽
+    {
+        let tmp = TempGuard(temp_test_dir("bundled-protect-save-slot"));
+        let app_dir = tmp.0.to_str().unwrap();
+        storage::init_workspace(app_dir, Some(&old_zip)).unwrap();
+        let bundled_dir = tmp.0.join("worlds").join(storage::BUNDLED_WORLD_ID);
+        let main_json = fs::read_to_string(bundled_dir.join("saves/main.json")).unwrap();
+        fs::write(bundled_dir.join("saves/slot2.json"), main_json).unwrap();
+
+        storage::init_workspace(app_dir, Some(&new_zip)).unwrap();
+        assert!(
+            !bundled_dir.join("files/地图").exists(),
+            "存在自定义存档槽时不得自动覆盖"
+        );
+    }
+
+    // 6. 老版本无清单但存在 AGENTS.md / 规范/ / 小说/草稿.md 时均不自动覆盖
+    for (label, rel_path, content) in [
+        ("agents", "files/AGENTS.md", "# 自定义指令"),
+        ("norms", "files/规范/文风/自定义.md", "自定义文风"),
+        ("novel-md", "files/小说/草稿.md", "# 草稿"),
+    ] {
+        let tmp = TempGuard(temp_test_dir(&format!("bundled-legacy-protect-{label}")));
+        let app_dir = tmp.0.to_str().unwrap();
+        storage::init_workspace(app_dir, Some(&old_zip)).unwrap();
+        let bundled_dir = tmp.0.join("worlds").join(storage::BUNDLED_WORLD_ID);
+        fs::remove_file(bundled_dir.join(storage::BUNDLED_MANIFEST_FILENAME)).unwrap();
+        let marker = bundled_dir.join(rel_path);
+        fs::create_dir_all(marker.parent().unwrap()).unwrap();
+        fs::write(&marker, content).unwrap();
+
+        storage::init_workspace(app_dir, Some(&new_zip)).unwrap();
+        assert!(
+            !bundled_dir.join("files/地图").exists(),
+            "老版本存在 {rel_path} 时不得自动覆盖"
+        );
+        assert_eq!(fs::read_to_string(&marker).unwrap(), content);
+    }
+
+    // 7. 清单文件损坏时不盲目覆盖
+    {
+        let tmp = TempGuard(temp_test_dir("bundled-protect-bad-manifest"));
+        let app_dir = tmp.0.to_str().unwrap();
+        storage::init_workspace(app_dir, Some(&old_zip)).unwrap();
+        let bundled_dir = tmp.0.join("worlds").join(storage::BUNDLED_WORLD_ID);
+        fs::write(
+            bundled_dir.join(storage::BUNDLED_MANIFEST_FILENAME),
+            "{broken-json",
+        )
+        .unwrap();
+
+        storage::init_workspace(app_dir, Some(&new_zip)).unwrap();
+        assert!(
+            !bundled_dir.join("files/地图").exists(),
+            "清单损坏时应保护现场"
+        );
+    }
+}
+
+#[test]
+fn test_install_bundled_world_force_reset_and_atomic_failure() {
+    let tmp = TempGuard(temp_test_dir("bundled-force-reset"));
+    let app_dir = tmp.0.to_str().unwrap();
+    let new_zip = fs::read(client_root().join("assets/bundled/sanguo.generated.zip")).unwrap();
+    let old_zip = strip_maps_from_zip(&new_zip);
+
+    storage::init_workspace(app_dir, Some(&old_zip)).unwrap();
+    let bundled_dir = tmp.0.join("worlds").join(storage::BUNDLED_WORLD_ID);
+    let novel_path = bundled_dir.join("files/小说/正文/001.md");
+    fs::create_dir_all(novel_path.parent().unwrap()).unwrap();
+    fs::write(&novel_path, "# 玩家自写章节\n").unwrap();
+    storage::commit_narration_only(
+        app_dir,
+        storage::BUNDLED_WORLD_ID,
+        "行动".to_string(),
+        "旁白".to_string(),
+        "test".to_string(),
+    )
+    .unwrap();
+
+    // 损坏包调用 install_bundled_world 必须失败且保留原目录不损坏
+    assert!(storage::install_bundled_world(app_dir, b"not-a-valid-zip").is_err());
+    assert!(novel_path.is_file(), "失败重置不得删除旧示例作品");
+    assert_eq!(
+        storage::read_world_meta(&bundled_dir)
+            .unwrap()
+            .current_floor,
+        1
+    );
+
+    // 显式使用有效新版包调用 install_bundled_world 强制重置并刷新清单
+    let reset_meta = storage::install_bundled_world(app_dir, &new_zip).expect("强制重置失败");
+    assert_eq!(reset_meta.id, storage::BUNDLED_WORLD_ID);
+    assert_eq!(reset_meta.source_type, storage::BUNDLED_SOURCE_TYPE);
+    assert_eq!(reset_meta.current_floor, 0);
+    assert_eq!(reset_meta.novel_chapter_count, 0);
+    assert!(!novel_path.exists());
+    assert!(bundled_dir.join("files/地图/天下.svg").is_file());
+
+    let manifest: storage::BundledManifest = serde_json::from_str(
+        &fs::read_to_string(bundled_dir.join(storage::BUNDLED_MANIFEST_FILENAME)).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(manifest.zip_sha256, sha256_hex(&new_zip));
+}
