@@ -79,9 +79,11 @@ class DesktopTitleBar extends StatelessWidget {
     final tokens = context.yggTokens;
     final isMac = _isMac(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final bottomBorderColor = isDark
-        ? Color.lerp(tokens.canvas, tokens.surfaceElevated, 0.45)!
-        : tokens.borderSubtle;
+    final bottomBorderColor = tokens.isGallery
+        ? tokens.borderSubtle
+        : (isDark
+              ? Color.lerp(tokens.canvas, tokens.surfaceElevated, 0.45)!
+              : tokens.borderSubtle);
 
     return Container(
       key: barKey,

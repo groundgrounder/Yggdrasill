@@ -40,7 +40,7 @@ class YggSegmentedControl<T> extends StatelessWidget {
       padding: const EdgeInsets.all(2),
       decoration: BoxDecoration(
         color: tokens.surfaceSubtle,
-        borderRadius: BorderRadius.circular(YggRadii.sm),
+        borderRadius: BorderRadius.circular(tokens.radiusSm),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -48,7 +48,7 @@ class YggSegmentedControl<T> extends StatelessWidget {
           final selected = opt.value == value;
           return InkWell(
             key: opt.itemKey,
-            borderRadius: BorderRadius.circular(YggRadii.sm - 2),
+            borderRadius: BorderRadius.circular(tokens.radiusXs),
             hoverColor: tokens.inkPrimary.withValues(alpha: 0.04),
             splashColor: Colors.transparent,
             highlightColor: Colors.transparent,
@@ -62,7 +62,13 @@ class YggSegmentedControl<T> extends StatelessWidget {
               ),
               decoration: BoxDecoration(
                 color: selected ? tokens.surface : Colors.transparent,
-                borderRadius: BorderRadius.circular(YggRadii.sm - 2),
+                borderRadius: BorderRadius.circular(tokens.radiusXs),
+                border: selected && tokens.isGallery
+                    ? Border.all(
+                        color: tokens.borderSubtle,
+                        width: tokens.borderWidth,
+                      )
+                    : null,
               ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
@@ -160,7 +166,7 @@ class YggCompactDropdown<T> extends StatelessWidget {
       surfaceTintColor: Colors.transparent,
       elevation: 2,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(YggRadii.md),
+        borderRadius: BorderRadius.circular(tokens.radiusMd),
         side: BorderSide(color: tokens.borderSubtle),
       ),
       onSelected: (int idx) {
@@ -298,7 +304,7 @@ class _YggDropdownTriggerState extends State<_YggDropdownTrigger> {
         padding: EdgeInsets.symmetric(horizontal: widget.ghost ? 6 : 8),
         decoration: BoxDecoration(
           color: bg,
-          borderRadius: BorderRadius.circular(YggRadii.sm),
+          borderRadius: BorderRadius.circular(tokens.radiusSm),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
@@ -468,7 +474,7 @@ class _YggUnifiedComposerState extends State<YggUnifiedComposer> {
       curve: Curves.easeOut,
       decoration: BoxDecoration(
         color: tokens.surface,
-        borderRadius: BorderRadius.circular(YggRadii.md + 2),
+        borderRadius: BorderRadius.circular(tokens.radiusMd),
         border: Border.all(
           color: _focused ? tokens.borderStrong : tokens.borderSubtle,
           width: 1,
@@ -558,9 +564,9 @@ class YggChromeIconButton extends StatelessWidget {
       waitDuration: const Duration(milliseconds: 380),
       child: Material(
         color: active ? tokens.accentPrimarySoft : Colors.transparent,
-        borderRadius: BorderRadius.circular(YggRadii.sm),
+        borderRadius: BorderRadius.circular(tokens.radiusSm),
         child: InkWell(
-          borderRadius: BorderRadius.circular(YggRadii.sm),
+          borderRadius: BorderRadius.circular(tokens.radiusSm),
           hoverColor: tokens.inkPrimary.withValues(alpha: 0.05),
           splashColor: Colors.transparent,
           onTap: onPressed,

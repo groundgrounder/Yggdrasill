@@ -3,30 +3,38 @@ import 'package:flutter/material.dart';
 
 import 'ygg_tokens.dart';
 
-/// 构建「暖纸亮 / 深炭暗」纯墨白明暗双主题。
-/// 显式装配 ColorScheme 与组件皮肤，彻底关闭默认 Material 3 紫灰底色与厚重阴影。
+/// 构建「素白（默认）/ 暖纸」明暗双预设主题。
+/// 显式装配 ColorScheme 与子主题皮肤，关闭默认 Material 3 紫灰底色与厚重阴影。
 abstract final class YggTheme {
   static ThemeData light({
+    YggThemePreset preset = YggThemePreset.gallery,
     YggReadingTypography? reading,
     TargetPlatform? platform,
-  }) => _build(
-    Brightness.light,
-    reading != null
-        ? YggThemeTokens.paperLight.copyWith(reading: reading)
-        : YggThemeTokens.paperLight,
-    platform: platform,
-  );
+  }) {
+    final base = preset == YggThemePreset.paper
+        ? YggThemeTokens.paperLight
+        : YggThemeTokens.galleryLight;
+    return _build(
+      Brightness.light,
+      reading != null ? base.copyWith(reading: reading) : base,
+      platform: platform,
+    );
+  }
 
   static ThemeData dark({
+    YggThemePreset preset = YggThemePreset.gallery,
     YggReadingTypography? reading,
     TargetPlatform? platform,
-  }) => _build(
-    Brightness.dark,
-    reading != null
-        ? YggThemeTokens.charcoalDark.copyWith(reading: reading)
-        : YggThemeTokens.charcoalDark,
-    platform: platform,
-  );
+  }) {
+    final base = preset == YggThemePreset.paper
+        ? YggThemeTokens.charcoalDark
+        : YggThemeTokens.galleryDark;
+    return _build(
+      Brightness.dark,
+      reading != null ? base.copyWith(reading: reading) : base,
+      platform: platform,
+    );
+  }
 
   static ThemeData _build(
     Brightness brightness,
@@ -37,9 +45,12 @@ abstract final class YggTheme {
     final uiFontFamily = yggUiFontFamily(platform: resolvedPlatform);
     final uiFontFallback = yggUiFontFallback(platform: resolvedPlatform);
     final isDark = brightness == Brightness.dark;
-    final onPrimary = isDark
-        ? const Color(0xFF171614)
-        : const Color(0xFFFCFBF8);
+    final onPrimary = tokens.isGallery
+        ? tokens.canvas
+        : (isDark ? const Color(0xFF171614) : const Color(0xFFFCFBF8));
+    final inverseTokens = tokens.isGallery
+        ? (isDark ? YggThemeTokens.galleryLight : YggThemeTokens.galleryDark)
+        : (isDark ? YggThemeTokens.paperLight : YggThemeTokens.charcoalDark);
 
     final colorScheme = ColorScheme(
       brightness: brightness,
@@ -66,16 +77,10 @@ abstract final class YggTheme {
       outline: tokens.borderStrong,
       outlineVariant: tokens.borderSubtle,
       shadow: Colors.transparent,
-      scrim: const Color(0x66000000),
-      inverseSurface: isDark
-          ? YggThemeTokens.paperLight.surface
-          : YggThemeTokens.charcoalDark.surface,
-      onInverseSurface: isDark
-          ? YggThemeTokens.paperLight.inkPrimary
-          : YggThemeTokens.charcoalDark.inkPrimary,
-      inversePrimary: isDark
-          ? YggThemeTokens.paperLight.accentPrimary
-          : YggThemeTokens.charcoalDark.accentPrimary,
+      scrim: tokens.scrim,
+      inverseSurface: inverseTokens.surface,
+      onInverseSurface: inverseTokens.inkPrimary,
+      inversePrimary: inverseTokens.accentPrimary,
       surfaceTint: Colors.transparent,
     );
 
@@ -184,8 +189,76 @@ abstract final class YggTheme {
         elevation: 0,
         margin: EdgeInsets.zero,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(YggRadii.lg),
-          side: BorderSide.none,
+          borderRadius: BorderRadius.circular(tokens.radiusLg),
+          side: tokens.isGallery
+              ? BorderSide(color: tokens.borderSubtle, width: tokens.borderWidth)
+              : BorderSide.none,
+        ),
+      ),
+      inputDecorationTheme: InputDecorationTheme(
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(tokens.radiusSm),
+          borderSide: BorderSide(
+            color: tokens.borderSubtle,
+            width: tokens.borderWidth,
+          ),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(tokens.radiusSm),
+          borderSide: BorderSide(
+            color: tokens.borderSubtle,
+            width: tokens.borderWidth,
+          ),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(tokens.radiusSm),
+          borderSide: BorderSide(
+            color: tokens.borderStrong,
+            width: tokens.borderWidth,
+          ),
+        ),
+        errorBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(tokens.radiusSm),
+          borderSide: BorderSide(
+            color: tokens.semanticError,
+            width: tokens.borderWidth,
+          ),
+        ),
+        focusedErrorBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(tokens.radiusSm),
+          borderSide: BorderSide(
+            color: tokens.semanticError,
+            width: tokens.borderWidth,
+          ),
+        ),
+        disabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(tokens.radiusSm),
+          borderSide: BorderSide(
+            color: tokens.borderSubtle.withValues(alpha: 0.5),
+            width: tokens.borderWidth,
+          ),
+        ),
+      ),
+      dialogTheme: DialogThemeData(
+        backgroundColor: tokens.surface,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(tokens.radiusLg),
+          side: BorderSide(
+            color: tokens.borderSubtle,
+            width: tokens.borderWidth,
+          ),
+        ),
+      ),
+      bottomSheetTheme: BottomSheetThemeData(
+        backgroundColor: tokens.surface,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(
+            top: Radius.circular(tokens.radiusLg),
+          ),
         ),
       ),
       filledButtonTheme: FilledButtonThemeData(
@@ -199,7 +272,7 @@ abstract final class YggTheme {
             vertical: 10,
           ),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(YggRadii.sm),
+            borderRadius: BorderRadius.circular(tokens.radiusSm),
           ),
         ),
       ),
@@ -212,6 +285,14 @@ abstract final class YggTheme {
             return tokens.inkPrimary;
           }),
           backgroundColor: WidgetStateProperty.resolveWith<Color>((states) {
+            if (tokens.isGallery) {
+              if (states.contains(WidgetState.pressed) ||
+                  states.contains(WidgetState.hovered) ||
+                  states.contains(WidgetState.focused)) {
+                return tokens.accentPrimarySoft;
+              }
+              return Colors.transparent;
+            }
             if (states.contains(WidgetState.pressed)) {
               return tokens.accentPrimarySoft;
             }
@@ -224,13 +305,25 @@ abstract final class YggTheme {
           overlayColor: const WidgetStatePropertyAll<Color>(Colors.transparent),
           elevation: const WidgetStatePropertyAll<double>(0),
           shadowColor: const WidgetStatePropertyAll<Color>(Colors.transparent),
-          side: const WidgetStatePropertyAll<BorderSide>(BorderSide.none),
+          side: WidgetStateProperty.resolveWith<BorderSide>((states) {
+            if (!tokens.isGallery) return BorderSide.none;
+            if (states.contains(WidgetState.disabled)) {
+              return BorderSide(
+                color: tokens.borderSubtle,
+                width: tokens.borderWidth,
+              );
+            }
+            return BorderSide(
+              color: tokens.borderStrong,
+              width: tokens.borderWidth,
+            );
+          }),
           padding: const WidgetStatePropertyAll<EdgeInsetsGeometry>(
             EdgeInsets.symmetric(horizontal: YggSpacing.md, vertical: 10),
           ),
           shape: WidgetStatePropertyAll<OutlinedBorder>(
             RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(YggRadii.sm),
+              borderRadius: BorderRadius.circular(tokens.radiusSm),
             ),
           ),
         ),
@@ -255,7 +348,7 @@ abstract final class YggTheme {
           shadowColor: const WidgetStatePropertyAll<Color>(Colors.transparent),
           shape: WidgetStatePropertyAll<OutlinedBorder>(
             RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(YggRadii.sm),
+              borderRadius: BorderRadius.circular(tokens.radiusSm),
             ),
           ),
         ),
@@ -274,7 +367,7 @@ abstract final class YggTheme {
           }),
           shape: WidgetStatePropertyAll<OutlinedBorder>(
             RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(YggRadii.sm),
+              borderRadius: BorderRadius.circular(tokens.radiusSm),
             ),
           ),
         ),
@@ -288,7 +381,7 @@ abstract final class YggTheme {
         pressElevation: 0,
         showCheckmark: false,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(YggRadii.sm),
+          borderRadius: BorderRadius.circular(tokens.radiusSm),
         ),
         labelStyle: TextStyle(
           fontFamily: uiFontFamily,
@@ -302,7 +395,7 @@ abstract final class YggTheme {
         surfaceTintColor: Colors.transparent,
         elevation: 2,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(YggRadii.md),
+          borderRadius: BorderRadius.circular(tokens.radiusMd),
           side: BorderSide(color: tokens.borderSubtle, width: tokens.borderWidth),
         ),
       ),
@@ -314,23 +407,29 @@ abstract final class YggTheme {
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
         elevation: 0,
-        backgroundColor: isDark
-            ? const Color(0xFF2A2824)
-            : const Color(0xFF262420),
+        backgroundColor: tokens.isGallery
+            ? (isDark ? tokens.surfaceSubtle : tokens.inkPrimary)
+            : (isDark ? const Color(0xFF2A2824) : const Color(0xFF262420)),
         contentTextStyle: TextStyle(
           fontFamily: uiFontFamily,
           fontFamilyFallback: uiFontFallback,
           fontSize: 13,
           height: 1.45,
-          color: isDark ? const Color(0xFFEDEAE2) : const Color(0xFFFCFBF8),
+          color: tokens.isGallery
+              ? (isDark ? tokens.inkPrimary : tokens.canvas)
+              : (isDark ? const Color(0xFFEDEAE2) : const Color(0xFFFCFBF8)),
         ),
-        actionTextColor: isDark
-            ? tokens.accentPrimary
-            : YggThemeTokens.charcoalDark.accentPrimary,
+        actionTextColor: tokens.isGallery
+            ? (isDark ? tokens.accentPrimary : tokens.canvas)
+            : (isDark
+                  ? tokens.accentPrimary
+                  : YggThemeTokens.charcoalDark.accentPrimary),
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(YggRadii.md),
+          borderRadius: BorderRadius.circular(tokens.radiusMd),
           side: BorderSide(
-            color: isDark ? tokens.borderStrong : const Color(0x33FCFBF8),
+            color: tokens.isGallery
+                ? (isDark ? tokens.borderStrong : tokens.borderSubtle)
+                : (isDark ? tokens.borderStrong : const Color(0x33FCFBF8)),
             width: tokens.borderWidth,
           ),
         ),

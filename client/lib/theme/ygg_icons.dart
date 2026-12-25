@@ -97,12 +97,11 @@ abstract final class YggIcons {
   static const IconData layoutList = LucideIcons.layoutList;
   static const IconData listChecks = LucideIcons.listChecks;
   static const IconData trash = LucideIcons.trash2;
-  static const IconData rename = LucideIcons.pencil;
   static const IconData copy = LucideIcons.copy;
 
-  // 导入导出
-  static const IconData importFile = LucideIcons.upload;
-  static const IconData exportFile = LucideIcons.download;
+  // 导入导出（箭头入托盘为导入，箭头出托盘为导出）
+  static const IconData importFile = LucideIcons.download;
+  static const IconData exportFile = LucideIcons.upload;
   static const IconData exportPng = LucideIcons.image;
   static const IconData exportZip = LucideIcons.archive;
 
@@ -110,7 +109,6 @@ abstract final class YggIcons {
   static const IconData zoomIn = LucideIcons.zoomIn;
   static const IconData zoomOut = LucideIcons.zoomOut;
   static const IconData fitAll = LucideIcons.maximize2;
-  static const IconData filter = LucideIcons.filter;
   static const IconData sliders = LucideIcons.slidersHorizontal;
 
   // 实体符号与导航箭头
@@ -133,7 +131,6 @@ abstract final class YggIcons {
   static const IconData arrowRight = LucideIcons.arrowRight;
   static const IconData arrowUp = LucideIcons.arrowUp;
   static const IconData undo = LucideIcons.undo2;
-  static const IconData openExternal = LucideIcons.arrowUpRight;
 
   // 内置 AI 助手与章末记账
   static const IconData bot = LucideIcons.bot;

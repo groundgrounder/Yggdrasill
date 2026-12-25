@@ -88,10 +88,10 @@ class SvgThemePalette {
       paper: tokens.canvas,
       ink: tokens.inkPrimary,
       inkMuted: tokens.inkSecondary,
-      water: isDark ? const Color(0xFF273847) : const Color(0xFFC8D8E4),
-      land: isDark ? const Color(0xFF24221E) : const Color(0xFFEAE3D2),
+      water: tokens.mapWater,
+      land: tokens.mapLand,
       accent: tokens.semanticWarning,
-      border: isDark ? const Color(0xFF3A362F) : const Color(0xFFD8D1C4),
+      border: tokens.mapBorder,
     );
   }
 
@@ -412,80 +412,6 @@ class WorldMapSvgBasemapPainter extends CustomPainter {
         oldDelegate.stretchToBounds != stretchToBounds ||
         oldDelegate.fontFamily != fontFamily;
   }
-}
-
-/// 独立 SVG 矢量预览组件（用于底图校准弹窗与单测）。
-class SvgVectorPreviewWidget extends StatelessWidget {
-  const SvgVectorPreviewWidget({
-    super.key,
-    required this.document,
-    required this.palette,
-    this.opacity = 1.0,
-    this.stretchToBounds = false,
-  });
-
-  final SvgDocument document;
-  final SvgThemePalette palette;
-  final double opacity;
-  final bool stretchToBounds;
-
-  @override
-  Widget build(BuildContext context) {
-    final platform = Theme.of(context).platform;
-    return CustomPaint(
-      painter: _SvgFitPainter(
-        document: document,
-        palette: palette,
-        opacity: opacity,
-        stretchToBounds: stretchToBounds,
-        fontFamily: yggUiFontFamily(platform: platform),
-        fontFamilyFallback: yggUiFontFallback(platform: platform),
-      ),
-      size: Size.infinite,
-    );
-  }
-}
-
-class _SvgFitPainter extends CustomPainter {
-  const _SvgFitPainter({
-    required this.document,
-    required this.palette,
-    required this.opacity,
-    required this.stretchToBounds,
-    this.fontFamily,
-    this.fontFamilyFallback,
-  });
-
-  final SvgDocument document;
-  final SvgThemePalette palette;
-  final double opacity;
-  final bool stretchToBounds;
-  final String? fontFamily;
-  final List<String>? fontFamilyFallback;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (size.isEmpty) return;
-    final renderer = _SvgCanvasRenderer(
-      document: document,
-      palette: palette,
-      fontFamily: fontFamily,
-      fontFamilyFallback: fontFamilyFallback,
-    );
-    renderer.render(
-      canvas,
-      Offset.zero & size,
-      opacity: opacity,
-      stretchToBounds: stretchToBounds,
-    );
-  }
-
-  @override
-  bool shouldRepaint(covariant _SvgFitPainter oldDelegate) =>
-      oldDelegate.document.contentHash != document.contentHash ||
-      oldDelegate.palette != palette ||
-      (oldDelegate.opacity - opacity).abs() > 1e-4 ||
-      oldDelegate.stretchToBounds != stretchToBounds;
 }
 
 // =============================================================================

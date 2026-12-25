@@ -76,7 +76,6 @@ class NovelWorldRefSheet extends StatelessWidget {
                         label: povContext.anchorTime,
                         foreground: tokens.inkPrimary,
                         background: tokens.surfaceSubtle,
-                        borderColor: tokens.borderSubtle,
                       ),
                     YggPill(
                       label: povContext.povMode == 'pov'
@@ -152,7 +151,6 @@ class NovelWorldRefSheet extends StatelessWidget {
                                     label: ch.location!,
                                     foreground: tokens.inkSecondary,
                                     background: tokens.surfaceSubtle,
-                                    borderColor: tokens.borderSubtle,
                                   ),
                               ],
                             ),
@@ -207,7 +205,6 @@ class NovelWorldRefSheet extends StatelessWidget {
                                     label: ev.time,
                                     foreground: tokens.inkSecondary,
                                     background: tokens.surfaceSubtle,
-                                    borderColor: tokens.borderSubtle,
                                   ),
                                 if (ev.povParticipated)
                                   YggPill(

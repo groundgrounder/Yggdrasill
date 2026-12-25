@@ -218,7 +218,6 @@ class _GrowthInboxSheetState extends State<GrowthInboxSheet> {
                             label: l10n.playFloorTag(item.floor),
                             foreground: tokens.inkSecondary,
                             background: tokens.surfaceSubtle,
-                            borderColor: tokens.borderSubtle,
                           ),
                           YggPill(
                             label: _statusLabel(l10n, item.status),
@@ -226,7 +225,6 @@ class _GrowthInboxSheetState extends State<GrowthInboxSheet> {
                                 ? tokens.semanticWarning
                                 : tokens.inkSecondary,
                             background: tokens.surfaceElevated,
-                            borderColor: tokens.borderSubtle,
                           ),
                         ],
                       ),

@@ -26,24 +26,28 @@ class YggCard extends StatelessWidget {
       color: backgroundColor ?? tokens.surface,
       clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(YggRadii.lg),
+        borderRadius: BorderRadius.circular(tokens.radiusLg),
         side: borderColor != null
             ? BorderSide(color: borderColor!, width: tokens.borderWidth)
-            : BorderSide.none,
+            : (tokens.isGallery
+                  ? BorderSide(
+                      color: tokens.borderSubtle,
+                      width: tokens.borderWidth,
+                    )
+                  : BorderSide.none),
       ),
       child: Padding(padding: padding, child: child),
     );
   }
 }
 
-/// 无边框平面微标签。
+/// 语义微标签（素白预设下为 3.5px 方角签，暖纸预设下为 999px 胶囊）。
 class YggPill extends StatelessWidget {
   const YggPill({
     super.key,
     required this.label,
     required this.foreground,
     required this.background,
-    this.borderColor,
     this.icon,
     this.compact = false,
   });
@@ -51,12 +55,12 @@ class YggPill extends StatelessWidget {
   final String label;
   final Color foreground;
   final Color background;
-  final Color? borderColor;
   final IconData? icon;
   final bool compact;
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.yggTokens;
     return Container(
       padding: EdgeInsets.symmetric(
         horizontal: compact ? 6 : 8,
@@ -64,7 +68,7 @@ class YggPill extends StatelessWidget {
       ),
       decoration: BoxDecoration(
         color: background,
-        borderRadius: BorderRadius.circular(YggRadii.pill),
+        borderRadius: BorderRadius.circular(tokens.radiusTag),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
