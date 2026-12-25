@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="330" viewBox="0 0 920 330" role="img" aria-label="Yggdrasill 世界书分层构筑与按级修订门禁图">
+  <rect x="0.75" y="0.75" width="918.5" height="328.5" rx="10" fill="#FAFAF8" stroke="#141413" stroke-opacity="0.18" stroke-width="1.2"/>
+  <rect x="24" y="19" width="4.6" height="4.6" fill="#141413" fill-opacity="1"/>
+  <rect x="30" y="19" width="4.6" height="4.6" fill="#141413" fill-opacity="1"/>
+  <rect x="36" y="19" width="4.6" height="4.6" fill="#141413" fill-opacity="1"/>
+  <rect x="24" y="25" width="4.6" height="4.6" fill="#141413" fill-opacity="0.6"/>
+  <rect x="30" y="25" width="4.6" height="4.6" fill="#141413" fill-opacity="0.6"/>
+  <rect x="36" y="25" width="4.6" height="4.6" fill="#141413" fill-opacity="0.6"/>
+  <rect x="24" y="31" width="4.6" height="4.6" fill="#141413" fill-opacity="0.32"/>
+  <rect x="30" y="31" width="4.6" height="4.6" fill="#141413" fill-opacity="0.32"/>
+  <rect x="36" y="31" width="4.6" height="4.6" fill="#141413" fill-opacity="0.32"/>
+  <text x="52" y="34" fill="#141413" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Noto Sans CJK SC', 'Segoe UI', sans-serif" font-size="16" font-weight="600">世界书分层构筑与按级修订门禁</text>
+  <text x="896" y="32" text-anchor="end" fill="#8C8A83" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10.5" letter-spacing="0.6">FIG 04 · LAYERS</text>
+  <line x1="24" y1="52" x2="896" y2="52" stroke="#141413" stroke-opacity="0.11" stroke-width="1"/>
+  <text x="28" y="76" fill="#8C8A83" font-family="'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif" font-size="10.5">建书流程 · 先立事实坐标和逻辑骨架，确认后再补正文</text>
+  <rect x="28" y="90" width="100" height="86" rx="7" fill="#F3F1EC" stroke="#141413" stroke-opacity="0.18" stroke-width="1.1"/>
+  <text x="78" y="114" text-anchor="middle" fill="#8C8A83" font-family="'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif" font-size="9.5">第 0 层</text>
+  <text x="78" y="139" text-anchor="middle" fill="#141413" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Noto Sans CJK SC', 'Segoe UI', sans-serif" font-size="13" font-weight="600">全局总账</text>
+  <text x="78" y="159" text-anchor="middle" fill="#5E5D58" font-family="'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif" font-size="10">五份总账</text>
+  <line x1="130" y1="133" x2="136" y2="133" stroke="#141413" stroke-opacity="0.65" stroke-width="1.15"/>
+  <path d="M140,133 L136,130.12 L136,135.88 Z" fill="#141413" fill-opacity="0.65"/>
+  <rect x="142" y="90" width="100" height="86" rx="7" fill="#F3F1EC" stroke="#141413" stroke-opacity="0.18" stroke-width="1.1"/>
+  <text x="192" y="114" text-anchor="middle" fill="#8C8A83" font-family="'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif" font-size="9.5">第 1 层</text>
+  <text x="192" y="139" text-anchor="middle" fill="#141413" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Noto Sans CJK SC', 'Segoe UI', sans-serif" font-size="13" font-weight="600">基础设定</text>
+  <text x="192" y="159" text-anchor="middle" fill="#5E5D58" font-family="'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif" font-size="10">设定/ 声明</text>
+  <line x1="244" y1="133" x2="250" y2="133" stroke="#141413" stroke-opacity="0.65" stroke-width="1.15"/>
+  <path d="M254,133 L250,130.12 L250,135.88 Z" fill="#141413" fill-opacity="0.65"/>
+  <rect x="256" y="90" width="102" height="86" rx="7" fill="#F3F1EC" stroke="#141413" stroke-opacity="0.18" stroke-width="1.1"/>
+  <text x="307" y="114" text-anchor="middle" fill="#8C8A83" font-family="'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif" font-size="9.5">第 2 层</text>
+  <text x="307" y="139" text-anchor="middle" fill="#141413" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Noto Sans CJK SC', 'Segoe UI', sans-serif" font-size="13" font-weight="600">公共条目</text>
+  <text x="307" y="159" text-anchor="middle" fill="#5E5D58" font-family="'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif" font-size="10">地点/装备等</text>
+  <line x1="360" y1="133" x2="366" y2="133" stroke="#141413" stroke-opacity="0.65" stroke-width="1.15"/>
+  <path d="M370,133 L366,130.12 L366,135.88 Z" fill="#141413" fill-opacity="0.65"/>
+  <rect x="372" y="90" width="102" height="86" rx="7" fill="#F3F1EC" stroke="#141413" stroke-opacity="0.18" stroke-width="1.1"/>
+  <text x="423" y="114" text-anchor="middle" fill="#8C8A83" font-family="'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif" font-size="9.5">第 3 层</text>
+  <text x="423" y="139" text-anchor="middle" fill="#141413" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Noto Sans CJK SC', 'Segoe UI', sans-serif" font-size="13" font-weight="600">故事骨架</text>
+  <text x="423" y="159" text-anchor="middle" fill="#5E5D58" font-family="'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif" font-size="10">档案壳和分支</text>
+  <line x1="476" y1="133" x2="482" y2="133" stroke="#141413" stroke-opacity="0.65" stroke-width="1.15"/>
+  <path d="M486,133 L482,130.12 L482,135.88 Z" fill="#141413" fill-opacity="0.65"/>
+  <rect x="488" y="90" width="118" height="86" rx="7" fill="#141413"/>
+  <text x="547" y="114" text-anchor="middle" fill="#FAFAF8" fill-opacity="0.78" font-family="'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif" font-size="9.5">审树门禁</text>
+  <text x="547" y="139" text-anchor="middle" fill="#FAFAF8" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="12" font-weight="600">check · if</text>
+  <text x="547" y="159" text-anchor="middle" fill="#FAFAF8" fill-opacity="0.88" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10">tree</text>
+  <line x1="608" y1="133" x2="614" y2="133" stroke="#141413" stroke-opacity="0.65" stroke-width="1.15"/>
+  <path d="M618,133 L614,130.12 L614,135.88 Z" fill="#141413" fill-opacity="0.65"/>
+  <rect x="620" y="90" width="126" height="86" rx="7" fill="#F3F1EC" stroke="#141413" stroke-opacity="0.18" stroke-width="1.1"/>
+  <text x="683" y="114" text-anchor="middle" fill="#8C8A83" font-family="'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif" font-size="9.5">第 4 层</text>
+  <text x="683" y="139" text-anchor="middle" fill="#141413" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Noto Sans CJK SC', 'Segoe UI', sans-serif" font-size="13" font-weight="600">角色档案</text>
+  <text x="683" y="159" text-anchor="middle" fill="#5E5D58" font-family="'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif" font-size="10">事件正文</text>
+  <line x1="748" y1="133" x2="764" y2="133" stroke="#141413" stroke-opacity="0.28" stroke-width="1.15" stroke-dasharray="3 2"/>
+  <path d="M768,133 L764,130.12 L764,135.88 Z" fill="#141413" fill-opacity="0.28"/>
+  <rect x="770" y="90" width="122" height="86" rx="7" fill="#F3F1EC" fill-opacity="0.45" stroke="#141413" stroke-opacity="0.28" stroke-width="1.1" stroke-dasharray="4 3"/>
+  <text x="831" y="114" text-anchor="middle" fill="#8C8A83" font-family="'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif" font-size="9.5">可选 · 第 5 层</text>
+  <text x="831" y="139" text-anchor="middle" fill="#141413" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Noto Sans CJK SC', 'Segoe UI', sans-serif" font-size="13" font-weight="600">角色卡打包</text>
+  <text x="831" y="159" text-anchor="middle" fill="#5E5D58" font-family="'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif" font-size="10">离线检查</text>
+  <line x1="28" y1="196" x2="892" y2="196" stroke="#141413" stroke-opacity="0.11" stroke-width="1"/>
+  <text x="28" y="219" fill="#8C8A83" font-family="'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif" font-size="10.5">局部修订 · 按改动字段分级执行（混合改动取最高级）</text>
+  <rect x="28" y="232" width="272" height="74" rx="7" fill="#F3F1EC" stroke="#141413" stroke-opacity="0.18" stroke-width="1.1"/>
+  <text x="44" y="256" fill="#141413" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Noto Sans CJK SC', 'Segoe UI', sans-serif" font-size="13" font-weight="600">设定级</text>
+  <text x="284" y="255" text-anchor="end" fill="#8C8A83" font-family="'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif" font-size="9.5">对应第 1 层</text>
+  <line x1="44" y1="264" x2="284" y2="264" stroke="#141413" stroke-opacity="0.11" stroke-width="1"/>
+  <text x="44" y="280" fill="#5E5D58" font-family="'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif" font-size="10.5">改 设定/ 中的第二层声明</text>
+  <text x="44" y="296" fill="#141413" font-family="'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif" font-size="10.5">查全部影响并显式迁移</text>
+  <rect x="324" y="232" width="272" height="74" rx="7" fill="#F3F1EC" stroke="#141413" stroke-opacity="0.18" stroke-width="1.1"/>
+  <text x="340" y="256" fill="#141413" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Noto Sans CJK SC', 'Segoe UI', sans-serif" font-size="13" font-weight="600">结构级</text>
+  <text x="580" y="255" text-anchor="end" fill="#8C8A83" font-family="'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif" font-size="9.5">对应第 2–3 层</text>
+  <line x1="340" y1="264" x2="580" y2="264" stroke="#141413" stroke-opacity="0.11" stroke-width="1"/>
+  <text x="340" y="280" fill="#5E5D58" font-family="'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif" font-size="10.5">改事件、角色或条目 ID</text>
+  <text x="340" y="296" fill="#141413" font-family="'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif" font-size="10.5">先 ygg trace，再跑 check, if, preview</text>
+  <rect x="620" y="232" width="272" height="74" rx="7" fill="#F3F1EC" stroke="#141413" stroke-opacity="0.18" stroke-width="1.1"/>
+  <text x="636" y="256" fill="#141413" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Noto Sans CJK SC', 'Segoe UI', sans-serif" font-size="13" font-weight="600">文本级</text>
+  <text x="876" y="255" text-anchor="end" fill="#8C8A83" font-family="'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif" font-size="9.5">对应第 4–5 层</text>
+  <line x1="636" y1="264" x2="876" y2="264" stroke="#141413" stroke-opacity="0.11" stroke-width="1"/>
+  <text x="636" y="280" fill="#5E5D58" font-family="'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif" font-size="10.5">改第 4 / 5 层正文和条件文本</text>
+  <text x="636" y="296" fill="#141413" font-family="'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif" font-size="10.5">核对适用范围，再跑 check, format</text>
+</svg>
