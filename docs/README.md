@@ -4,6 +4,12 @@
 
 官方 AI Agent 技能集（`v0.3.3`，共 16 项技能，含可选 `ygg-map`）独立维护于 [`groundgrounder/yggdrasill-skills`](https://github.com/groundgrounder/yggdrasill-skills)。
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/vis-doc-map-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="assets/vis-doc-map-light.svg">
+  <img alt="Yggdrasill 四层文档阅读导览图" src="assets/vis-doc-map-light.svg" width="100%">
+</picture>
+
 ## 入门指南
 
 面向初次体验与日常写作、扮演的创作者。
