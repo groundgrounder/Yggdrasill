@@ -1,0 +1,561 @@
+import assert from 'node:assert/strict';
+import {execFile} from 'node:child_process';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import {after, before, test} from 'node:test';
+import {fileURLToPath} from 'node:url';
+import {promisify} from 'node:util';
+import {parseYaml} from '../core/yaml.mjs';
+import {
+  ANDROID_SEVERE_LOG_PATTERNS,
+  SEVERE_LOG_PATTERNS,
+  UsageError,
+  evaluateG1,
+  evaluateG2,
+  evaluateG3,
+  evaluateG4,
+  findSevereLogMatches,
+  median,
+  normalizeOptions,
+  parseArgs,
+  runSmoke,
+} from '../client/scripts/smoke-packaged-app.mjs';
+
+const execFileAsync = promisify(execFile);
+const repo = fileURLToPath(new URL('..', import.meta.url));
+const smokeScript = path.join(repo, 'client/scripts/smoke-packaged-app.mjs');
+
+async function makeTempDir(t, prefix = 'ygg-smoke-test-') {
+  const dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), prefix)));
+  t.after(() => fs.rm(dir, {recursive: true, force: true}));
+  return dir;
+}
+
+const FAKE_APP_SCRIPT = `#!/usr/bin/env node
+const fs = require('node:fs');
+const path = require('node:path');
+const process = require('node:process');
+
+const behavior = path.basename(process.argv[1]);
+const known = new Set(['normal', 'idle-guard', 'early-crash', 'severe-log', 'busy-loop']);
+if (!known.has(behavior)) process.exit(0);
+
+if (behavior === 'early-crash') {
+  process.stderr.write('early crash\\n');
+  process.exit(3);
+}
+
+const writeFirstLaunch = behavior === 'normal' || behavior === 'severe-log' || behavior === 'busy-loop';
+if (writeFirstLaunch && process.env.XDG_DATA_HOME) {
+  const dir = path.join(process.env.XDG_DATA_HOME, 'dev.groundgrounder.yggdrasill_client');
+  fs.mkdirSync(path.join(dir, 'worlds', 'sanguo-bundled'), {recursive: true});
+  fs.writeFileSync(path.join(dir, 'settings.json'), '{}\\n');
+  fs.writeFileSync(path.join(dir, 'worlds', 'sanguo-bundled', 'meta.json'), '{"id":"sanguo-bundled"}\\n');
+}
+
+if (behavior === 'severe-log') {
+  process.stderr.write('RenderFlex overflowed by 12 pixels\\npanicked at boom\\n');
+}
+
+process.on('SIGTERM', () => { process.exit(0); });
+
+if (behavior === 'busy-loop') {
+  function burn() {
+    const end = Date.now() + 60;
+    while (Date.now() < end) {}
+    setImmediate(burn);
+  }
+  burn();
+} else {
+  setInterval(() => {}, 1000);
+}
+`;
+
+let fixtureDir = null;
+let fixtureApp = null;
+const fakeAppBefore = before(async () => {
+  fixtureDir = await fs.mkdtemp(path.join(os.tmpdir(), 'ygg-smoke-fixtures-'));
+  fixtureApp = path.join(fixtureDir, 'app.cjs');
+  await fs.writeFile(fixtureApp, FAKE_APP_SCRIPT, {mode: 0o755});
+  await fs.chmod(fixtureApp, 0o755);
+  // 预热 macOS 首次执行新脚本的启动缓存，后续同 inode 符号链接可快速启动。
+  await execFileAsync(fixtureApp, [], {timeout: 10000});
+});
+
+after(async () => {
+  await fakeAppBefore;
+  if (fixtureDir) await fs.rm(fixtureDir, {recursive: true, force: true});
+});
+
+async function linkFakeApp(dir, behavior) {
+  const link = path.join(dir, behavior);
+  await fs.symlink(fixtureApp, link);
+  return link;
+}
+
+function collectStrings(value, out = []) {
+  if (typeof value === 'string') {
+    out.push(value);
+  } else if (Array.isArray(value)) {
+    for (const item of value) collectStrings(item, out);
+  } else if (value && typeof value === 'object') {
+    for (const item of Object.values(value)) collectStrings(item, out);
+  }
+  return out;
+}
+
+test('命令行参数解析、默认值与错误报告', () => {
+  const local = parseArgs(['--platform', 'linux', '--app', 'some/app'], {});
+  assert.equal(local.platform, 'linux');
+  assert.equal(local.bootMs, 8000);
+  assert.equal(local.sampleSeconds, 6);
+  assert.equal(local.maxIdleCpu, 10);
+  assert.equal(local.maxRssMb, 650);
+  assert.equal(local.exitTimeoutMs, 5000);
+  assert.equal(local.json, false);
+  assert.equal(local.cleanupFreshAppdata, false);
+  assert.equal(local.ci, false);
+  assert.ok(path.isAbsolute(local.app));
+
+  const ci = parseArgs(['--platform=linux', '--app', 'some/app'], {CI: 'true'});
+  assert.equal(ci.maxIdleCpu, 15);
+  assert.equal(ci.ci, true);
+
+  const explicit = parseArgs([
+    '--platform', 'linux',
+    '--app', 'some/app',
+    '--boot-ms', '123',
+    '--sample-seconds', '0.4',
+    '--max-idle-cpu', '4',
+    '--max-rss-mb', '128',
+    '--exit-timeout-ms', '900',
+    '--json',
+    '--cleanup-fresh-appdata',
+  ], {});
+  assert.equal(explicit.bootMs, 123);
+  assert.equal(explicit.sampleSeconds, 0.4);
+  assert.equal(explicit.maxIdleCpu, 4);
+  assert.equal(explicit.maxRssMb, 128);
+  assert.equal(explicit.exitTimeoutMs, 900);
+  assert.equal(explicit.json, true);
+  assert.equal(explicit.cleanupFreshAppdata, true);
+
+  assert.deepEqual(parseArgs(['--help'], {}), {help: true});
+  assert.throws(() => parseArgs(['--platform', 'bsd', '--app', 'x'], {}), UsageError);
+  assert.throws(() => parseArgs(['--platform', 'linux'], {}), UsageError);
+  assert.throws(() => parseArgs(['--platform', 'linux', '--app', 'x', '--boot-ms'], {}), UsageError);
+  assert.throws(() => parseArgs(['--platform', 'linux', '--app', 'x', '--boot-ms', 'abc'], {}), UsageError);
+  assert.throws(() => parseArgs(['--platform', 'linux', '--app', 'x', '--boot-ms', '1.5'], {}), UsageError);
+  assert.throws(() => parseArgs(['--platform', 'linux', '--app', 'x', '--sample-seconds', '0'], {}), UsageError);
+  assert.throws(() => parseArgs(['--platform', 'linux', '--app', 'x', '--max-idle-cpu', '-1'], {}), UsageError);
+  assert.throws(() => parseArgs(['--platform', 'linux', '--app', 'x', '--max-rss-mb', '0'], {}), UsageError);
+  assert.throws(() => parseArgs(['--platform', 'linux', '--app', 'x', '--json=1'], {}), UsageError);
+  assert.throws(() => parseArgs(['--platform', 'linux', '--app', 'x', '--unknown'], {}), UsageError);
+  assert.throws(() => normalizeOptions({platform: 'linux', app: ''}), UsageError);
+});
+
+test('严重日志扫描模式与中位数工具函数', () => {
+  assert.equal(SEVERE_LOG_PATTERNS.length, 7);
+  assert.equal(ANDROID_SEVERE_LOG_PATTERNS.length, 2);
+  const lines = [
+    ...SEVERE_LOG_PATTERNS.map(pattern => `log line: ${pattern} happened`),
+    'FATAL EXCEPTION: main',
+    'ANR in dev.groundgrounder.yggdrasill_client',
+  ];
+  const linuxMatches = findSevereLogMatches(lines.join('\n'), 'linux');
+  assert.equal(linuxMatches.length, SEVERE_LOG_PATTERNS.length);
+  assert.deepEqual([...new Set(linuxMatches.map(match => match.pattern))], [...SEVERE_LOG_PATTERNS]);
+
+  const androidMatches = findSevereLogMatches(lines.join('\n'), 'android');
+  assert.equal(androidMatches.length, SEVERE_LOG_PATTERNS.length + ANDROID_SEVERE_LOG_PATTERNS.length);
+  assert.equal(findSevereLogMatches('all good, fingerprint ok', 'linux').length, 0);
+  assert.equal(findSevereLogMatches('all good, fingerprint ok', 'android').length, 0);
+
+  assert.equal(median([3]), 3);
+  assert.equal(median([1, 5]), 3);
+  assert.equal(median([5, 1, 3]), 3);
+  assert.equal(median([1, 2, 3, 4]), 2.5);
+  assert.equal(median([]), null);
+  assert.equal(median([Number.NaN, 2]), 2);
+});
+
+test('G1 进程存活与 G2 冷启动落盘证物判定器', () => {
+  const g1Pass = evaluateG1({
+    launched: true,
+    exitedEarly: false,
+    aliveAtBoot: true,
+    pid: 4321,
+    bootMs: 8000,
+  });
+  assert.equal(g1Pass.pass, true);
+  assert.equal(g1Pass.errors.length, 0);
+
+  const g1EarlyExit = evaluateG1({launched: true, exitedEarly: true, aliveAtBoot: false, exitCode: 3});
+  assert.equal(g1EarlyExit.pass, false);
+  assert.ok(g1EarlyExit.errors.some(message => message.includes('exited before')));
+
+  const g1LaunchError = evaluateG1({launched: false, launchError: 'open failed'});
+  assert.equal(g1LaunchError.pass, false);
+  assert.ok(g1LaunchError.errors.some(message => message.includes('open failed')));
+
+  const g1Signal = evaluateG1({launched: true, exitedEarly: false, aliveAtBoot: true, signal: 'SIGSEGV'});
+  assert.equal(g1Signal.pass, false);
+  assert.ok(g1Signal.errors.some(message => message.includes('SIGSEGV')));
+
+  const freshPass = evaluateG2({
+    mode: 'fresh',
+    dataDir: '/tmp/data',
+    readable: true,
+    settingsExists: true,
+    metaExists: true,
+    settingsValidJson: true,
+    metaValidJson: true,
+  });
+  assert.equal(freshPass.pass, true);
+  assert.equal(freshPass.skipped, false);
+
+  const freshMissingMeta = evaluateG2({
+    mode: 'fresh',
+    dataDir: '/tmp/data',
+    readable: true,
+    settingsExists: true,
+    metaExists: false,
+    settingsValidJson: true,
+    metaValidJson: false,
+  });
+  assert.equal(freshMissingMeta.pass, false);
+  assert.ok(freshMissingMeta.errors.some(message => message.includes('meta.json')));
+
+  const freshInvalidJson = evaluateG2({
+    mode: 'fresh',
+    readable: true,
+    settingsExists: true,
+    metaExists: true,
+    settingsValidJson: false,
+    metaValidJson: true,
+  });
+  assert.equal(freshInvalidJson.pass, false);
+  assert.ok(freshInvalidJson.errors.some(message => message.includes('not valid JSON')));
+
+  const readonlyPass = evaluateG2({
+    mode: 'existing-readonly',
+    dataDir: '/tmp/existing',
+    readable: true,
+    preservedExisting: true,
+  });
+  assert.equal(readonlyPass.pass, true);
+  assert.equal(readonlyPass.skipped, true);
+
+  const readonlyDestroyed = evaluateG2({
+    mode: 'existing-readonly',
+    dataDir: '/tmp/existing',
+    readable: true,
+    preservedExisting: false,
+  });
+  assert.equal(readonlyDestroyed.pass, false);
+  assert.ok(readonlyDestroyed.errors.some(message => message.includes('not preserved')));
+
+  const unsupported = evaluateG2({mode: 'unsupported', reason: 'android record-only'});
+  assert.equal(unsupported.pass, true);
+  assert.equal(unsupported.skipped, true);
+});
+
+test('G3 空闲资源收敛与 G4 严重告警/崩溃/优雅退出判定器', () => {
+  const sample = (cpuPercent, rssMb) => ({cpuPercent, rssKb: rssMb * 1024});
+  const converged = evaluateG3({
+    samples: [
+      sample(40, 120),
+      sample(30, 130),
+      sample(20, 140),
+      sample(4, 145),
+      sample(2, 147),
+      sample(1, 148),
+    ],
+    maxIdleCpu: 10,
+    maxRssMb: 650,
+  });
+  assert.equal(converged.pass, true);
+  assert.equal(converged.tailCount, 3);
+  assert.equal(converged.tailCpuMedian, 2);
+  assert.ok(converged.maxRssMbObserved < 650);
+  assert.ok(converged.tailRssGrowthMb < 50);
+
+  const busy = evaluateG3({
+    samples: [sample(95, 100), sample(98, 100), sample(100, 101), sample(100, 101)],
+    maxIdleCpu: 10,
+    maxRssMb: 650,
+  });
+  assert.equal(busy.pass, false);
+  assert.ok(busy.errors.some(message => message.includes('CPU median')));
+
+  const highRss = evaluateG3({
+    samples: [sample(1, 200), sample(1, 700), sample(1, 260), sample(1, 260)],
+    maxIdleCpu: 10,
+    maxRssMb: 650,
+  });
+  assert.equal(highRss.pass, false);
+  assert.ok(highRss.errors.some(message => message.includes('peak RSS')));
+
+  const leaking = evaluateG3({
+    samples: [sample(1, 100), sample(1, 110), sample(1, 150), sample(1, 210)],
+    maxIdleCpu: 10,
+    maxRssMb: 650,
+  });
+  assert.equal(leaking.pass, false);
+  assert.ok(leaking.errors.some(message => message.includes('RSS growth')));
+
+  const insufficient = evaluateG3({samples: [], maxIdleCpu: 10, maxRssMb: 650});
+  assert.equal(insufficient.pass, false);
+  assert.ok(insufficient.errors.some(message => message.includes('insufficient')));
+
+  const cleanExit = {
+    requested: true,
+    exitedBeforeRequest: false,
+    exitedWithinTimeout: true,
+    forcedKill: false,
+    exitCode: 0,
+    signal: null,
+  };
+  const g4Pass = evaluateG4({platform: 'linux', logText: 'started ok\nidle', crashReportNewCount: 0, exit: cleanExit});
+  assert.equal(g4Pass.pass, true);
+  assert.equal(g4Pass.severeMatches.length, 0);
+
+  const g4Severe = evaluateG4({
+    platform: 'linux',
+    logText: 'RenderFlex overflowed by 12 pixels\npanicked at boom',
+    crashReportNewCount: 0,
+    exit: cleanExit,
+  });
+  assert.equal(g4Severe.pass, false);
+  assert.equal(g4Severe.severeMatches.length, 2);
+
+  const g4AndroidFatal = evaluateG4({
+    platform: 'android',
+    logText: 'FATAL EXCEPTION: main',
+    crashReportNewCount: 0,
+    exit: cleanExit,
+  });
+  assert.equal(g4AndroidFatal.pass, false);
+  assert.ok(g4AndroidFatal.severeMatches.some(match => match.pattern === 'FATAL EXCEPTION'));
+
+  const g4CrashReport = evaluateG4({
+    platform: 'macos',
+    logText: 'fine',
+    crashReportNewCount: 1,
+    exit: cleanExit,
+  });
+  assert.equal(g4CrashReport.pass, false);
+  assert.ok(g4CrashReport.errors.some(message => message.includes('new crash report')));
+
+  const g4CrashCheckError = evaluateG4({
+    platform: 'macos',
+    logText: 'fine',
+    crashReportNewCount: null,
+    crashCheckError: 'DiagnosticReports unreadable',
+    exit: cleanExit,
+  });
+  assert.equal(g4CrashCheckError.pass, false);
+
+  const g4Timeout = evaluateG4({
+    platform: 'linux',
+    logText: 'fine',
+    crashReportNewCount: 0,
+    exit: {...cleanExit, exitedWithinTimeout: false, forcedKill: true},
+  });
+  assert.equal(g4Timeout.pass, false);
+
+  const g4EarlyExit = evaluateG4({
+    platform: 'linux',
+    logText: 'fine',
+    crashReportNewCount: 0,
+    exit: {requested: false, exitedBeforeRequest: true, exitedWithinTimeout: false, forcedKill: false},
+  });
+  assert.equal(g4EarlyExit.pass, false);
+});
+
+test('工作流 YAML 语法、cargokit 锁版与四端冷启动烟测接线', async () => {
+  const clientCiText = await fs.readFile(path.join(repo, '.github/workflows/client-ci.yml'), 'utf8');
+  const releaseText = await fs.readFile(path.join(repo, '.github/workflows/release.yml'), 'utf8');
+  const cargokitText = await fs.readFile(path.join(repo, 'client/rust/cargokit.yaml'), 'utf8');
+
+  const clientCi = parseYaml(clientCiText);
+  const release = parseYaml(releaseText);
+  const cargokit = parseYaml(cargokitText);
+  assert.ok(clientCi && typeof clientCi === 'object' && clientCi.jobs, 'client-ci.yml parsed');
+  assert.ok(release && typeof release === 'object' && release.jobs, 'release.yml parsed');
+  for (const configuration of ['debug', 'profile', 'release']) {
+    assert.deepEqual(cargokit.cargo[configuration].extra_flags, ['--locked'], `cargokit ${configuration} extra_flags`);
+  }
+
+  const clientCiJoined = collectStrings(clientCi).join('\n');
+  const releaseJoined = collectStrings(release).join('\n');
+  for (const [label, text] of [['client-ci.yml', clientCiJoined], ['release.yml', releaseJoined]]) {
+    const cargoLines = text.split('\n').map(line => line.trim()).filter(line => /\bcargo\s+(tree|clippy|test|build)\b/.test(line));
+    assert.ok(cargoLines.length >= 4, `${label} has cargo gate commands`);
+    for (const line of cargoLines) {
+      assert.match(line, /--locked/, `${label} cargo command missing --locked: ${line}`);
+    }
+    const pubGetLines = text.split('\n').map(line => line.trim()).filter(line => line.startsWith('flutter pub get'));
+    assert.ok(pubGetLines.length >= 3, `${label} has flutter pub get commands`);
+    for (const line of pubGetLines) {
+      assert.match(line, /--enforce-lockfile/, `${label} flutter pub get missing --enforce-lockfile: ${line}`);
+    }
+    const condensed = text.replace(/\\\s*\n\s*/g, ' ').replace(/[ \t]+/g, ' ');
+    for (const platform of ['linux', 'macos', 'windows']) {
+      assert.ok(
+        condensed.includes(`smoke-packaged-app.mjs --platform ${platform}`),
+        `${label} wiring for packaged ${platform} smoke test`,
+      );
+    }
+  }
+
+  assert.ok(clientCiJoined.includes('cargo build --locked --manifest-path client/rust/Cargo.toml --release'));
+  assert.ok(clientCiJoined.includes('cargo build --locked --manifest-path client/rust/Cargo.toml --lib'));
+  assert.ok(clientCiJoined.includes('YGG_FFI_RELEASE=1 flutter test test/ffi_smoke_test.dart -r expanded'));
+  assert.ok(releaseJoined.includes('YGG_FFI_RELEASE=1 flutter test test/ffi_smoke_test.dart -r expanded'));
+  for (const [label, text] of [['client-ci.yml', clientCiJoined], ['release.yml', releaseJoined]]) {
+    assert.ok(text.includes('xvfb-run -a -s "-screen 0 1360x860x24"'), `${label} xvfb smoke invocation`);
+    assert.ok(text.includes('libgl1-mesa-dri'), `${label} installs libgl1-mesa-dri`);
+    assert.ok(text.includes('xvfb'), `${label} installs xvfb`);
+    assert.ok(text.includes('not found'), `${label} ldd checks missing libraries`);
+    assert.ok(text.includes('lib(ssl|crypto)\\.so'), `${label} ldd checks OpenSSL libraries`);
+  }
+
+  const androidSteps = release.jobs['build-android'].steps;
+  const emulatorStep = androidSteps.find(step => typeof step.uses === 'string' && step.uses.includes('reactivecircus/android-emulator-runner@v2'));
+  assert.ok(emulatorStep, 'release.yml build-android uses android-emulator-runner');
+  assert.equal(emulatorStep.with['api-level'], 34);
+  assert.equal(emulatorStep.with.arch, 'x86_64');
+  assert.ok(String(emulatorStep.with['emulator-options']).includes('-no-window'));
+  assert.ok(String(emulatorStep.with['emulator-options']).includes('-gpu swiftshader_indirect'));
+  assert.ok(String(emulatorStep.with['emulator-options']).includes('-no-audio'));
+  assert.ok(String(emulatorStep.with.script).includes('smoke-packaged-app.mjs --platform android'));
+});
+
+test('模拟子进程：正常首启收敛退出（CLI JSON 输出）', async t => {
+  const dir = await makeTempDir(t);
+  const fake = await linkFakeApp(dir, 'normal');
+  const env = {...process.env};
+  delete env.CI;
+  delete env.GITHUB_ACTIONS;
+  const {stdout} = await execFileAsync(process.execPath, [
+    smokeScript,
+    '--platform', 'linux',
+    '--app', fake,
+    '--boot-ms', '250',
+    '--sample-seconds', '0.25',
+    '--json',
+  ], {timeout: 15000, env});
+  const report = JSON.parse(stdout);
+  assert.equal(report.ok, true);
+  assert.equal(report.platform, 'linux');
+  assert.equal(report.gates.G1.pass, true);
+  assert.equal(report.gates.G1.aliveAtBoot, true);
+  assert.equal(report.gates.G2.pass, true);
+  assert.equal(report.gates.G2.skipped, false);
+  assert.equal(report.gates.G2.mode, 'fresh');
+  assert.equal(report.gates.G2.settingsExists, true);
+  assert.equal(report.gates.G2.metaExists, true);
+  assert.equal(report.gates.G3.pass, true);
+  assert.ok(report.gates.G3.samples.length >= 2);
+  assert.equal(report.gates.G4.pass, true);
+  assert.equal(report.gates.G4.severeMatches.length, 0);
+  assert.equal(report.gates.G4.exit.exitedWithinTimeout, true);
+  assert.equal(report.cleanup.isolationTempDirRemoved, true);
+});
+
+test('模拟子进程：既有 appDataDir 非破坏性保护', async t => {
+  const workDir = await makeTempDir(t, 'ygg-smoke-guard-');
+  const dataDir = path.join(workDir, 'data', 'dev.groundgrounder.yggdrasill_client');
+  const sentinel = path.join(dataDir, 'existing-user-file.txt');
+  await fs.mkdir(dataDir, {recursive: true});
+  await fs.writeFile(sentinel, 'keep-me\n');
+  const fake = await linkFakeApp(workDir, 'idle-guard');
+  const report = await runSmoke({
+    platform: 'linux',
+    app: fake,
+    bootMs: 250,
+    sampleSeconds: 0.25,
+    exitTimeoutMs: 1000,
+    cleanupFreshAppdata: true,
+    workDir,
+    env: {},
+  });
+  assert.equal(report.ok, true);
+  assert.equal(report.gates.G1.pass, true);
+  assert.equal(report.gates.G2.pass, true);
+  assert.equal(report.gates.G2.skipped, true);
+  assert.equal(report.gates.G2.mode, 'existing-readonly');
+  assert.equal(report.gates.G2.preservedExisting, true);
+  assert.equal(report.gates.G3.pass, true);
+  assert.equal(report.gates.G4.pass, true);
+  assert.equal(report.cleanup.freshAppDataCleaned, false);
+  assert.ok(report.cleanup.freshAppDataCleanupSkippedReason.includes('preserved'));
+  assert.equal(await fs.readFile(sentinel, 'utf8'), 'keep-me\n');
+  const stat = await fs.stat(dataDir);
+  assert.equal(stat.isDirectory(), true);
+});
+
+test('模拟子进程：提前崩溃退出', async t => {
+  const dir = await makeTempDir(t);
+  const fake = await linkFakeApp(dir, 'early-crash');
+  const report = await runSmoke({
+    platform: 'linux',
+    app: fake,
+    bootMs: 250,
+    sampleSeconds: 0.25,
+    exitTimeoutMs: 800,
+    env: {},
+  });
+  assert.equal(report.ok, false);
+  assert.equal(report.gates.G1.pass, false);
+  assert.equal(report.gates.G1.exitedEarly, true);
+  assert.equal(report.gates.G2.pass, false);
+  assert.equal(report.gates.G3.pass, false);
+  assert.equal(report.gates.G4.pass, false);
+  assert.ok(report.gates.G4.errors.some(message => message.includes('exited before graceful shutdown')));
+});
+
+test('模拟子进程：严重日志告警触发 G4 失败', async t => {
+  const dir = await makeTempDir(t);
+  const fake = await linkFakeApp(dir, 'severe-log');
+  const report = await runSmoke({
+    platform: 'linux',
+    app: fake,
+    bootMs: 250,
+    sampleSeconds: 0.25,
+    exitTimeoutMs: 1000,
+    env: {},
+  });
+  assert.equal(report.ok, false);
+  assert.equal(report.gates.G1.pass, true);
+  assert.equal(report.gates.G2.pass, true);
+  assert.equal(report.gates.G3.pass, true);
+  assert.equal(report.gates.G4.pass, false);
+  const patterns = report.gates.G4.severeMatches.map(match => match.pattern);
+  assert.ok(patterns.includes('RenderFlex overflowed'));
+  assert.ok(patterns.includes('panicked at'));
+});
+
+test('模拟子进程：CPU 死循环不收敛触发 G3 失败', async t => {
+  const dir = await makeTempDir(t);
+  const fake = await linkFakeApp(dir, 'busy-loop');
+  const report = await runSmoke({
+    platform: 'linux',
+    app: fake,
+    bootMs: 250,
+    sampleSeconds: 0.35,
+    maxIdleCpu: 10,
+    maxRssMb: 650,
+    exitTimeoutMs: 1000,
+    env: {},
+  });
+  assert.equal(report.ok, false);
+  assert.equal(report.gates.G1.pass, true);
+  assert.equal(report.gates.G2.pass, true);
+  assert.equal(report.gates.G3.pass, false);
+  assert.ok(report.gates.G3.tailCpuMedian > 10);
+  assert.ok(report.gates.G3.errors.some(message => message.includes('CPU median')));
+  assert.equal(report.gates.G4.pass, true);
+});
