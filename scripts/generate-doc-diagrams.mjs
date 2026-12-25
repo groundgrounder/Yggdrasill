@@ -4,7 +4,7 @@
  * Zero external dependencies: pure node:* modules only.
  *
  * Usage:
- *   node scripts/generate-doc-diagrams.mjs          # write all 8 SVG assets
+ *   node scripts/generate-doc-diagrams.mjs          # write all 6 SVG assets
  *   node scripts/generate-doc-diagrams.mjs --check  # verify byte-for-byte match
  */
 
@@ -22,32 +22,36 @@ export const THEMES = {
   light: {
     name: 'light',
     bg: '#FAFAF8',
-    subSurface: '#F3F1EC',
+    nodeFill: '#141413',
+    nodeFillOp: '0.03',
+    nodeSubFillOp: '0.018',
     inkBlock: '#141413',
     inkBlockText: '#FAFAF8',
     ink: '#141413',
     textPrimary: '#141413',
-    textSecondary: '#5E5D58',
+    textSecondary: '#595853',
     textMuted: '#8C8A83',
-    borderOp: '0.18',
-    hairlineOp: '0.11',
+    borderOp: '0.22',
+    hairlineOp: '0.12',
     auxLineOp: '0.28',
-    arrowOp: '0.65',
+    arrowOp: '0.62',
   },
   dark: {
     name: 'dark',
-    bg: '#12171E',
-    subSurface: '#18202A',
+    bg: '#0D1117',
+    nodeFill: '#E6EDF3',
+    nodeFillOp: '0.04',
+    nodeSubFillOp: '0.025',
     inkBlock: '#E6EDF3',
-    inkBlockText: '#12171E',
+    inkBlockText: '#0D1117',
     ink: '#E6EDF3',
     textPrimary: '#E6EDF3',
     textSecondary: '#8B949E',
     textMuted: '#6E7681',
-    borderOp: '0.20',
-    hairlineOp: '0.12',
+    borderOp: '0.24',
+    hairlineOp: '0.14',
     auxLineOp: '0.30',
-    arrowOp: '0.70',
+    arrowOp: '0.68',
   },
 };
 
@@ -179,7 +183,6 @@ function svgShell({width, height, ariaLabel, theme, title, tag, motif, body}) {
   const t = resolveTheme(theme);
   const lines = [
     `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="${escXml(ariaLabel)}">`,
-    rect({x: 0.75, y: 0.75, w: width - 1.5, h: height - 1.5, rx: 10, fill: t.bg, stroke: t.ink, strokeOpacity: t.borderOp, strokeWidth: 1.2}),
     ...pixelMotif(24, 19, t.ink, motif),
     textEl({x: 52, y: 34, content: title, fill: t.textPrimary, font: FONT_TITLE, size: 16, weight: 600}),
     textEl({x: width - 24, y: 32, content: tag, fill: t.textMuted, font: FONT_MONO, size: 10.5, anchor: 'end', letterSpacing: 0.6}),
@@ -198,8 +201,9 @@ function headerBadge(t, {x, y, w = 28, h = 18, label, inverted = false}) {
       y,
       w,
       h,
-      rx: 4,
-      fill: inverted ? t.inkBlock : t.bg,
+      rx: 3,
+      fill: inverted ? t.inkBlock : t.nodeFill,
+      fillOpacity: inverted ? undefined : t.nodeSubFillOp,
       stroke: inverted ? undefined : t.ink,
       strokeOpacity: inverted ? undefined : t.borderOp,
       strokeWidth: inverted ? undefined : 1,
@@ -217,104 +221,6 @@ function headerBadge(t, {x, y, w = 28, h = 18, label, inverted = false}) {
   ];
 }
 
-export function buildDocMapSvg(theme) {
-  const t = resolveTheme(theme);
-  const cards = [
-    {
-      num: '01',
-      inverted: true,
-      title: '入门指南',
-      files: ['快速上手.md', '创作指南.md'],
-      desc: ['安装配置、日常写作扮演', '创作规范和空间地图'],
-    },
-    {
-      num: '02',
-      inverted: false,
-      title: '世界书构筑',
-      files: ['作者指南.md', '写作规范.md'],
-      desc: ['分层建书协作、审树门禁', '文本准则和按级局部修订'],
-    },
-    {
-      num: '03',
-      inverted: false,
-      title: '引擎机制',
-      files: ['00-概述 至 05-路由', '06-酒馆适配（可选）'],
-      desc: ['五层结构、事件树和封卷', '防剧透路由和兼容导出'],
-    },
-    {
-      num: '04',
-      inverted: false,
-      title: '参考手册',
-      files: ['参考/*.md · 术语.md', 'client/README.md'],
-      desc: ['字段取值、检查规则', '16 个 ygg 命令和工程自检'],
-    },
-  ];
-
-  const cardW = 198;
-  const cardH = 166;
-  const cardY = 72;
-  const gap = 24;
-  const startX = 28;
-  const body = [];
-
-  for (let i = 0; i < cards.length; i++) {
-    const c = cards[i];
-    const x = startX + i * (cardW + gap);
-    body.push(
-      rect({x, y: cardY, w: cardW, h: cardH, rx: 8, fill: t.subSurface, stroke: t.ink, strokeOpacity: t.borderOp, strokeWidth: 1.1}),
-      ...headerBadge(t, {x: x + 16, y: cardY + 16, w: 30, h: 19, label: c.num, inverted: c.inverted}),
-      textEl({x: x + 16, y: cardY + 60, content: c.title, fill: t.textPrimary, font: FONT_TITLE, size: 15, weight: 600}),
-      line({x1: x + 16, y1: cardY + 72, x2: x + cardW - 16, y2: cardY + 72, stroke: t.ink, strokeOpacity: t.hairlineOp, strokeWidth: 1}),
-      textEl({x: x + 16, y: cardY + 94, content: c.files[0], fill: t.textPrimary, font: FONT_MONO, size: 10.5}),
-      textEl({x: x + 16, y: cardY + 112, content: c.files[1], fill: t.textPrimary, font: FONT_MONO, size: 10.5}),
-      textEl({x: x + 16, y: cardY + 136, content: c.desc[0], fill: t.textSecondary, font: FONT_BODY, size: 10.5}),
-      textEl({x: x + 16, y: cardY + 153, content: c.desc[1], fill: t.textSecondary, font: FONT_BODY, size: 10.5}),
-    );
-    if (i < cards.length - 1) {
-      body.push(...arrowH({
-        x1: x + cardW + 3,
-        x2: x + cardW + gap - 3,
-        y: cardY + cardH / 2,
-        color: t.ink,
-        opacity: t.arrowOp,
-        width: 1.2,
-      }));
-    }
-  }
-
-  // Bottom reading routes bar
-  const barY = 256;
-  const barH = 36;
-  body.push(
-    rect({x: 28, y: barY, w: 864, h: barH, rx: 6, fill: t.subSurface, stroke: t.ink, strokeOpacity: t.borderOp, strokeWidth: 1}),
-    textEl({x: 44, y: barY + 22, content: '阅读路线', fill: t.textMuted, font: FONT_BODY, size: 10.5, weight: 500}),
-    line({x1: 112, y1: barY + 10, x2: 112, y2: barY + barH - 10, stroke: t.ink, strokeOpacity: t.hairlineOp, strokeWidth: 1}),
-    textEl({x: 132, y: barY + 22, content: '初次上手', fill: t.textSecondary, font: FONT_BODY, size: 11}),
-    textEl({x: 194, y: barY + 22, content: '01', fill: t.textPrimary, font: FONT_MONO, size: 11, weight: 600}),
-    line({x1: 256, y1: barY + 10, x2: 256, y2: barY + barH - 10, stroke: t.ink, strokeOpacity: t.hairlineOp, strokeWidth: 1}),
-    textEl({x: 288, y: barY + 22, content: '构筑和维护世界书', fill: t.textSecondary, font: FONT_BODY, size: 11}),
-    textEl({x: 398, y: barY + 22, content: '01 → 02 → 04', fill: t.textPrimary, font: FONT_MONO, size: 11, weight: 600}),
-    line({x1: 576, y1: barY + 10, x2: 576, y2: barY + barH - 10, stroke: t.ink, strokeOpacity: t.hairlineOp, strokeWidth: 1}),
-    textEl({x: 612, y: barY + 22, content: '深入引擎或开发', fill: t.textSecondary, font: FONT_BODY, size: 11}),
-    textEl({x: 710, y: barY + 22, content: '03 → 04', fill: t.textPrimary, font: FONT_MONO, size: 11, weight: 600}),
-  );
-
-  return svgShell({
-    width: 920,
-    height: 310,
-    ariaLabel: 'Yggdrasill 四层文档阅读导览图',
-    theme: t,
-    title: '四层文档阅读导览',
-    tag: 'FIG 01 · DOCS',
-    motif: [
-      [0.32, 0.32, 1.0],
-      [0.32, 1.0, 0.60],
-      [1.0, 0.60, 0],
-    ],
-    body,
-  });
-}
-
 export function buildFlywheelSvg(theme) {
   const t = resolveTheme(theme);
   const body = [];
@@ -325,11 +231,11 @@ export function buildFlywheelSvg(theme) {
       d: 'M622,126 L622,82 L116,82 L116,120',
       stroke: t.ink,
       strokeOpacity: t.arrowOp,
-      strokeWidth: 1.25,
+      strokeWidth: 1.2,
       lineJoin: 'round',
     }),
     arrowHead({x: 116, y: 126, dir: 'down', color: t.ink, opacity: t.arrowOp}),
-    rect({x: 204, y: 69, w: 330, h: 26, rx: 13, fill: t.bg, stroke: t.ink, strokeOpacity: t.auxLineOp, strokeWidth: 1}),
+    rect({x: 204, y: 69, w: 330, h: 26, rx: 6, fill: t.bg, stroke: t.ink, strokeOpacity: t.auxLineOp, strokeWidth: 1}),
     textEl({x: 369, y: 85.8, content: '从本章扮演 · 按章节时间与视角创建扮演存档探索分支', fill: t.textPrimary, font: FONT_BODY, size: 10.5, anchor: 'middle'}),
   );
 
@@ -339,21 +245,21 @@ export function buildFlywheelSvg(theme) {
       d: 'M116,272 L116,316 L622,316 L622,278',
       stroke: t.ink,
       strokeOpacity: t.arrowOp,
-      strokeWidth: 1.25,
+      strokeWidth: 1.2,
       lineJoin: 'round',
     }),
     arrowHead({x: 622, y: 272, dir: 'up', color: t.ink, opacity: t.arrowOp}),
     ...arrowV({x: 369, y1: 303, y2: 282, color: t.ink, opacity: t.arrowOp, width: 1.15, size: 4.2}),
-    rect({x: 184, y: 303, w: 370, h: 26, rx: 13, fill: t.bg, stroke: t.ink, strokeOpacity: t.auxLineOp, strokeWidth: 1}),
+    rect({x: 184, y: 303, w: 370, h: 26, rx: 6, fill: t.bg, stroke: t.ink, strokeOpacity: t.auxLineOp, strokeWidth: 1}),
     textEl({x: 369, y: 319.8, content: '从扮演改编 · 同步设定（整理章节并预演回写世界书/）', fill: t.textPrimary, font: FONT_BODY, size: 10.5, anchor: 'middle'}),
   );
 
   // Left card: 扮演
   body.push(
-    rect({x: 28, y: 128, w: 176, h: 142, rx: 8, fill: t.subSurface, stroke: t.ink, strokeOpacity: t.borderOp, strokeWidth: 1.1}),
+    rect({x: 28, y: 128, w: 176, h: 142, rx: 4, fill: t.nodeFill, fillOpacity: t.nodeFillOp, stroke: t.ink, strokeOpacity: t.borderOp, strokeWidth: 1}),
     textEl({x: 116, y: 152, content: 'PLAY WORKFLOW', fill: t.textMuted, font: FONT_MONO, size: 9.5, anchor: 'middle', letterSpacing: 0.4}),
     textEl({x: 116, y: 179, content: '扮演', fill: t.textPrimary, font: FONT_TITLE, size: 18, weight: 600, anchor: 'middle'}),
-    rect({x: 46, y: 192, w: 140, h: 22, rx: 4, fill: t.bg, stroke: t.ink, strokeOpacity: t.hairlineOp, strokeWidth: 1}),
+    rect({x: 46, y: 192, w: 140, h: 22, rx: 3, fill: t.nodeFill, fillOpacity: t.nodeSubFillOp, stroke: t.ink, strokeOpacity: t.hairlineOp, strokeWidth: 1}),
     textEl({x: 116, y: 206.8, content: 'saves/ · ygg play', fill: t.textPrimary, font: FONT_MONO, size: 10, anchor: 'middle'}),
     textEl({x: 116, y: 235, content: '预设开局或从零开局', fill: t.textSecondary, font: FONT_BODY, size: 10.5, anchor: 'middle'}),
     textEl({x: 116, y: 253, content: '独立存档探索分支', fill: t.textSecondary, font: FONT_BODY, size: 10.5, anchor: 'middle'}),
@@ -362,27 +268,26 @@ export function buildFlywheelSvg(theme) {
   // Bidirectional arrow: 扮演 <-> 作品目录
   body.push(
     textEl({x: 223, y: 190, content: '读写', fill: t.textMuted, font: FONT_BODY, size: 9.5, anchor: 'middle'}),
-    ...arrowH({x1: 206, x2: 240, y: 200, color: t.ink, opacity: t.arrowOp, width: 1.2, both: true, size: 4.2}),
+    ...arrowH({x1: 206, x2: 240, y: 200, color: t.ink, opacity: t.arrowOp, width: 1.15, both: true, size: 4.2}),
   );
 
   // Center shared base: <作品目录>/
   body.push(
-    rect({x: 242, y: 118, w: 254, h: 162, rx: 8, fill: t.subSurface, stroke: t.ink, strokeOpacity: t.auxLineOp, strokeWidth: 1.2}),
-    rect({x: 242, y: 118, w: 254, h: 38, rx: 8, fill: t.inkBlock}),
-    rect({x: 242, y: 148, w: 254, h: 8, fill: t.inkBlock}),
+    rect({x: 242, y: 118, w: 254, h: 162, rx: 4, fill: t.nodeFill, fillOpacity: t.nodeFillOp, stroke: t.ink, strokeOpacity: t.auxLineOp, strokeWidth: 1.2}),
+    pathEl({d: 'M246,118 H492 A4,4 0 0 1 496,122 V156 H242 V122 A4,4 0 0 1 246,118 Z', fill: t.inkBlock}),
     textEl({x: 256, y: 142, content: '<作品目录>/', fill: t.inkBlockText, font: FONT_MONO, size: 12.5, weight: 600}),
     textEl({x: 482, y: 141, content: '共享纯文本底座', fill: t.inkBlockText, fillOpacity: '0.82', font: FONT_BODY, size: 10.5, anchor: 'end'}),
     // Row 1: 世界书/
-    rect({x: 254, y: 166, w: 230, h: 42, rx: 5, fill: t.bg, stroke: t.ink, strokeOpacity: t.hairlineOp, strokeWidth: 1}),
+    rect({x: 254, y: 166, w: 230, h: 42, rx: 3, fill: t.nodeFill, fillOpacity: t.nodeSubFillOp, stroke: t.ink, strokeOpacity: t.hairlineOp, strokeWidth: 1}),
     textEl({x: 266, y: 184, content: '世界书/', fill: t.textPrimary, font: FONT_MONO, size: 10.5, weight: 600}),
     textEl({x: 318, y: 184, content: '角色档案、事件树、公共条目', fill: t.textSecondary, font: FONT_BODY, size: 10}),
     textEl({x: 318, y: 200, content: '设定/空间.yaml', fill: t.textMuted, font: FONT_MONO, size: 9.5}),
     // Row 2: 规范/
-    rect({x: 254, y: 214, w: 230, h: 28, rx: 5, fill: t.bg, stroke: t.ink, strokeOpacity: t.hairlineOp, strokeWidth: 1}),
+    rect({x: 254, y: 214, w: 230, h: 28, rx: 3, fill: t.nodeFill, fillOpacity: t.nodeSubFillOp, stroke: t.ink, strokeOpacity: t.hairlineOp, strokeWidth: 1}),
     textEl({x: 266, y: 232, content: '规范/', fill: t.textPrimary, font: FONT_MONO, size: 10.5, weight: 600}),
     textEl({x: 318, y: 232, content: '配置.yaml、文本规范、文风、旁白', fill: t.textSecondary, font: FONT_BODY, size: 9.5}),
     // Row 3: 地图/
-    rect({x: 254, y: 248, w: 230, h: 24, rx: 5, fill: t.bg, stroke: t.ink, strokeOpacity: t.hairlineOp, strokeWidth: 1}),
+    rect({x: 254, y: 248, w: 230, h: 24, rx: 3, fill: t.nodeFill, fillOpacity: t.nodeSubFillOp, stroke: t.ink, strokeOpacity: t.hairlineOp, strokeWidth: 1}),
     textEl({x: 266, y: 264, content: '地图/', fill: t.textPrimary, font: FONT_MONO, size: 10.5, weight: 600}),
     textEl({x: 318, y: 264, content: '静态底图（辅助空间展示）', fill: t.textSecondary, font: FONT_BODY, size: 10}),
   );
@@ -390,15 +295,15 @@ export function buildFlywheelSvg(theme) {
   // Bidirectional arrow: 作品目录 <-> 写作
   body.push(
     textEl({x: 515, y: 190, content: '读写', fill: t.textMuted, font: FONT_BODY, size: 9.5, anchor: 'middle'}),
-    ...arrowH({x1: 498, x2: 532, y: 200, color: t.ink, opacity: t.arrowOp, width: 1.2, both: true, size: 4.2}),
+    ...arrowH({x1: 498, x2: 532, y: 200, color: t.ink, opacity: t.arrowOp, width: 1.15, both: true, size: 4.2}),
   );
 
   // Right card: 写作
   body.push(
-    rect({x: 534, y: 128, w: 176, h: 142, rx: 8, fill: t.subSurface, stroke: t.ink, strokeOpacity: t.borderOp, strokeWidth: 1.1}),
+    rect({x: 534, y: 128, w: 176, h: 142, rx: 4, fill: t.nodeFill, fillOpacity: t.nodeFillOp, stroke: t.ink, strokeOpacity: t.borderOp, strokeWidth: 1}),
     textEl({x: 622, y: 152, content: 'WRITE WORKFLOW', fill: t.textMuted, font: FONT_MONO, size: 9.5, anchor: 'middle', letterSpacing: 0.4}),
     textEl({x: 622, y: 179, content: '写作', fill: t.textPrimary, font: FONT_TITLE, size: 18, weight: 600, anchor: 'middle'}),
-    rect({x: 552, y: 192, w: 140, h: 22, rx: 4, fill: t.bg, stroke: t.ink, strokeOpacity: t.hairlineOp, strokeWidth: 1}),
+    rect({x: 552, y: 192, w: 140, h: 22, rx: 3, fill: t.nodeFill, fillOpacity: t.nodeSubFillOp, stroke: t.ink, strokeOpacity: t.hairlineOp, strokeWidth: 1}),
     textEl({x: 622, y: 206.8, content: '小说/ · ygg novel', fill: t.textPrimary, font: FONT_MONO, size: 10, anchor: 'middle'}),
     textEl({x: 622, y: 235, content: '平权故事线和章节锚点', fill: t.textSecondary, font: FONT_BODY, size: 10.5, anchor: 'middle'}),
     textEl({x: 622, y: 253, content: '防吃书检查和导出成书', fill: t.textSecondary, font: FONT_BODY, size: 10.5, anchor: 'middle'}),
@@ -406,16 +311,16 @@ export function buildFlywheelSvg(theme) {
 
   // Optional SillyTavern export box (independent dashed frame on the right)
   body.push(
-    rect({x: 736, y: 74, w: 156, h: 252, rx: 8, fill: t.subSurface, fillOpacity: '0.45', stroke: t.ink, strokeOpacity: t.auxLineOp, strokeWidth: 1.1, dash: '5 4'}),
+    rect({x: 736, y: 74, w: 156, h: 252, rx: 4, fill: t.nodeFill, fillOpacity: t.nodeSubFillOp, stroke: t.ink, strokeOpacity: t.auxLineOp, strokeWidth: 1, dash: '5 4'}),
     textEl({x: 814, y: 100, content: '可选扩展', fill: t.textMuted, font: FONT_BODY, size: 10, anchor: 'middle', weight: 500}),
     line({x1: 754, y1: 112, x2: 874, y2: 112, stroke: t.ink, strokeOpacity: t.hairlineOp, strokeWidth: 1}),
     textEl({x: 814, y: 136, content: 'SillyTavern', fill: t.textPrimary, font: FONT_TITLE, size: 13.5, weight: 600, anchor: 'middle'}),
     textEl({x: 814, y: 155, content: '角色卡导出', fill: t.textPrimary, font: FONT_TITLE, size: 13.5, weight: 600, anchor: 'middle'}),
-    rect({x: 754, y: 174, w: 120, h: 48, rx: 5, fill: t.bg, stroke: t.ink, strokeOpacity: t.borderOp, strokeWidth: 1}),
+    rect({x: 754, y: 174, w: 120, h: 48, rx: 3, fill: t.nodeFill, fillOpacity: t.nodeSubFillOp, stroke: t.ink, strokeOpacity: t.borderOp, strokeWidth: 1}),
     textEl({x: 814, y: 194, content: '卡面.yaml', fill: t.textPrimary, font: FONT_MONO, size: 10.5, anchor: 'middle'}),
     textEl({x: 814, y: 211, content: '+ 外观/', fill: t.textSecondary, font: FONT_MONO, size: 10.5, anchor: 'middle'}),
     ...arrowV({x: 814, y1: 224, y2: 246, color: t.ink, opacity: t.auxLineOp, width: 1.1, dash: '3 2', size: 4}),
-    rect({x: 754, y: 248, w: 120, h: 28, rx: 5, fill: t.bg, stroke: t.ink, strokeOpacity: t.borderOp, strokeWidth: 1}),
+    rect({x: 754, y: 248, w: 120, h: 28, rx: 3, fill: t.nodeFill, fillOpacity: t.nodeSubFillOp, stroke: t.ink, strokeOpacity: t.borderOp, strokeWidth: 1}),
     textEl({x: 814, y: 266, content: 'ygg pack', fill: t.textPrimary, font: FONT_MONO, size: 10.5, anchor: 'middle'}),
     textEl({x: 814, y: 298, content: '不介入日常', fill: t.textSecondary, font: FONT_BODY, size: 10, anchor: 'middle'}),
     textEl({x: 814, y: 314, content: '写作和扮演', fill: t.textSecondary, font: FONT_BODY, size: 10, anchor: 'middle'}),
@@ -427,7 +332,7 @@ export function buildFlywheelSvg(theme) {
     ariaLabel: 'Yggdrasill 作品目录与双引擎创作循环图',
     theme: t,
     title: '作品目录与双引擎创作循环',
-    tag: 'FIG 02 · WORKSPACE',
+    tag: 'FIG 01 · WORKSPACE',
     motif: [
       [0.60, 1.0, 0.32],
       [1.0, 0, 1.0],
@@ -477,13 +382,13 @@ export function buildRoutingSvg(theme) {
   // Phase brackets above cards
   body.push(
     pathEl({d: 'M28,82 L28,74 L538,74 L538,82', stroke: t.ink, strokeOpacity: t.auxLineOp, strokeWidth: 1}),
-    rect({x: 193, y: 65, w: 180, h: 16, fill: t.bg}),
+    rect({x: 193, y: 65, w: 180, h: 16, rx: 3, fill: t.bg}),
     textEl({x: 283, y: 76.5, content: '只读确定性装配（同输入同输出）', fill: t.textMuted, font: FONT_BODY, size: 10, anchor: 'middle'}),
     pathEl({d: 'M559,82 L559,74 L715,74 L715,82', stroke: t.ink, strokeOpacity: t.auxLineOp, strokeWidth: 1}),
-    rect({x: 604, y: 65, w: 66, h: 16, fill: t.bg}),
+    rect({x: 604, y: 65, w: 66, h: 16, rx: 3, fill: t.bg}),
     textEl({x: 637, y: 76.5, content: '叙事生成', fill: t.textMuted, font: FONT_BODY, size: 10, anchor: 'middle'}),
     pathEl({d: 'M736,82 L736,74 L892,74 L892,82', stroke: t.ink, strokeOpacity: t.auxLineOp, strokeWidth: 1}),
-    rect({x: 781, y: 65, w: 66, h: 16, fill: t.bg}),
+    rect({x: 781, y: 65, w: 66, h: 16, rx: 3, fill: t.bg}),
     textEl({x: 814, y: 76.5, content: '校验回写', fill: t.textMuted, font: FONT_BODY, size: 10, anchor: 'middle'}),
   );
 
@@ -497,7 +402,7 @@ export function buildRoutingSvg(theme) {
     const s = stages[i];
     const x = startX + i * (cardW + gap);
     body.push(
-      rect({x, y: cardY, w: cardW, h: cardH, rx: 8, fill: t.subSurface, stroke: t.ink, strokeOpacity: s.inverted ? t.auxLineOp : t.borderOp, strokeWidth: s.inverted ? 1.25 : 1.1}),
+      rect({x, y: cardY, w: cardW, h: cardH, rx: 4, fill: t.nodeFill, fillOpacity: t.nodeFillOp, stroke: t.ink, strokeOpacity: s.inverted ? t.auxLineOp : t.borderOp, strokeWidth: s.inverted ? 1.2 : 1}),
       ...headerBadge(t, {x: x + 14, y: cardY + 14, w: 28, h: 18, label: s.num, inverted: s.inverted}),
       textEl({x: x + 14, y: cardY + 53, content: s.title, fill: t.textPrimary, font: FONT_TITLE, size: 12.5, weight: 600}),
       line({x1: x + 14, y1: cardY + 64, x2: x + cardW - 14, y2: cardY + 64, stroke: t.ink, strokeOpacity: t.hairlineOp, strokeWidth: 1}),
@@ -512,7 +417,7 @@ export function buildRoutingSvg(theme) {
         y: cardY + cardH / 2,
         color: t.ink,
         opacity: t.arrowOp,
-        width: 1.2,
+        width: 1.15,
       }));
     }
   }
@@ -522,16 +427,16 @@ export function buildRoutingSvg(theme) {
   const barH = 40;
   body.push(
     ...arrowV({x: 460, y1: barY, y2: cardY + cardH + 2, color: t.ink, opacity: t.arrowOp, width: 1.15, size: 4.2}),
-    rect({x: 28, y: barY, w: 864, h: barH, rx: 6, fill: t.subSurface, stroke: t.ink, strokeOpacity: t.borderOp, strokeWidth: 1}),
+    rect({x: 28, y: barY, w: 864, h: barH, rx: 4, fill: t.nodeFill, fillOpacity: t.nodeFillOp, stroke: t.ink, strokeOpacity: t.borderOp, strokeWidth: 1}),
     textEl({x: 44, y: barY + 24, content: '规范继承', fill: t.textMuted, font: FONT_BODY, size: 10.5, weight: 500}),
     line({x1: 112, y1: barY + 11, x2: 112, y2: barY + barH - 11, stroke: t.ink, strokeOpacity: t.hairlineOp, strokeWidth: 1}),
-    rect({x: 130, y: barY + 8, w: 204, h: 24, rx: 4, fill: t.bg, stroke: t.ink, strokeOpacity: t.hairlineOp, strokeWidth: 1}),
+    rect({x: 130, y: barY + 8, w: 204, h: 24, rx: 3, fill: t.nodeFill, fillOpacity: t.nodeSubFillOp, stroke: t.ink, strokeOpacity: t.hairlineOp, strokeWidth: 1}),
     textEl({x: 232, y: barY + 23.8, content: '支线.yaml 或 session.json', fill: t.textPrimary, font: FONT_MONO, size: 10.5, anchor: 'middle'}),
     ...arrowH({x1: 338, x2: 368, y: barY + 20, color: t.ink, opacity: t.arrowOp, width: 1.15, size: 4}),
-    rect({x: 372, y: barY + 8, w: 98, h: 24, rx: 4, fill: t.bg, stroke: t.ink, strokeOpacity: t.hairlineOp, strokeWidth: 1}),
+    rect({x: 372, y: barY + 8, w: 98, h: 24, rx: 3, fill: t.nodeFill, fillOpacity: t.nodeSubFillOp, stroke: t.ink, strokeOpacity: t.hairlineOp, strokeWidth: 1}),
     textEl({x: 421, y: barY + 23.8, content: '书目.yaml', fill: t.textPrimary, font: FONT_MONO, size: 10.5, anchor: 'middle'}),
     ...arrowH({x1: 474, x2: 504, y: barY + 20, color: t.ink, opacity: t.arrowOp, width: 1.15, size: 4}),
-    rect({x: 508, y: barY + 8, w: 126, h: 24, rx: 4, fill: t.bg, stroke: t.ink, strokeOpacity: t.hairlineOp, strokeWidth: 1}),
+    rect({x: 508, y: barY + 8, w: 126, h: 24, rx: 3, fill: t.nodeFill, fillOpacity: t.nodeSubFillOp, stroke: t.ink, strokeOpacity: t.hairlineOp, strokeWidth: 1}),
     textEl({x: 571, y: barY + 23.8, content: '规范/配置.yaml', fill: t.textPrimary, font: FONT_MONO, size: 10.5, anchor: 'middle'}),
     line({x1: 654, y1: barY + 11, x2: 654, y2: barY + barH - 11, stroke: t.ink, strokeOpacity: t.hairlineOp, strokeWidth: 1}),
     textEl({x: 672, y: barY + 24, content: '缺省或设为 inherit 自动沿用上级', fill: t.textSecondary, font: FONT_BODY, size: 10.5}),
@@ -543,7 +448,7 @@ export function buildRoutingSvg(theme) {
     ariaLabel: 'Yggdrasill 单轮防剧透路由与三级规范继承流水线图',
     theme: t,
     title: '单轮防剧透路由与三级规范继承',
-    tag: 'FIG 03 · ROUTING',
+    tag: 'FIG 02 · ROUTING',
     motif: [
       [0.32, 0, 0.60],
       [1.0, 1.0, 1.0],
@@ -586,12 +491,12 @@ export function buildLayersSvg(theme) {
         y: nodeY,
         w: n.w,
         h: nodeH,
-        rx: 7,
-        fill: isGate ? t.inkBlock : t.subSurface,
-        fillOpacity: isOpt ? '0.45' : undefined,
+        rx: 4,
+        fill: isGate ? t.inkBlock : t.nodeFill,
+        fillOpacity: isGate ? undefined : (isOpt ? t.nodeSubFillOp : t.nodeFillOp),
         stroke: isGate ? undefined : t.ink,
         strokeOpacity: isGate ? undefined : (isOpt ? t.auxLineOp : t.borderOp),
-        strokeWidth: isGate ? undefined : 1.1,
+        strokeWidth: isGate ? undefined : 1,
         dash: isOpt ? '4 3' : undefined,
       }),
       textEl({
@@ -679,7 +584,7 @@ export function buildLayersSvg(theme) {
     const tr = tiers[i];
     const x = 28 + i * (tierW + tierGap);
     body.push(
-      rect({x, y: tierY, w: tierW, h: tierH, rx: 7, fill: t.subSurface, stroke: t.ink, strokeOpacity: t.borderOp, strokeWidth: 1.1}),
+      rect({x, y: tierY, w: tierW, h: tierH, rx: 4, fill: t.nodeFill, fillOpacity: t.nodeFillOp, stroke: t.ink, strokeOpacity: t.borderOp, strokeWidth: 1}),
       textEl({x: x + 16, y: tierY + 24, content: tr.name, fill: t.textPrimary, font: FONT_TITLE, size: 13, weight: 600}),
       textEl({x: x + tierW - 16, y: tierY + 23, content: tr.scope, fill: t.textMuted, font: FONT_BODY, size: 9.5, anchor: 'end'}),
       line({x1: x + 16, y1: tierY + 32, x2: x + tierW - 16, y2: tierY + 32, stroke: t.ink, strokeOpacity: t.hairlineOp, strokeWidth: 1}),
@@ -694,7 +599,7 @@ export function buildLayersSvg(theme) {
     ariaLabel: 'Yggdrasill 世界书分层构筑与按级修订门禁图',
     theme: t,
     title: '世界书分层构筑与按级修订门禁',
-    tag: 'FIG 04 · LAYERS',
+    tag: 'FIG 03 · LAYERS',
     motif: [
       [1.0, 1.0, 1.0],
       [0.60, 0.60, 0.60],
@@ -705,7 +610,6 @@ export function buildLayersSvg(theme) {
 }
 
 export const DIAGRAM_SPECS = [
-  {id: 'doc-map', build: buildDocMapSvg},
   {id: 'flywheel', build: buildFlywheelSvg},
   {id: 'routing', build: buildRoutingSvg},
   {id: 'layers', build: buildLayersSvg},

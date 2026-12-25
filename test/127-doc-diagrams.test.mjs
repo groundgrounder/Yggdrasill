@@ -8,8 +8,6 @@ const generatorPath = path.join(project, 'scripts', 'generate-doc-diagrams.mjs')
 const glossaryPath = path.join(project, 'client', 'lib', 'l10n', 'copy-glossary.json');
 
 const EXPECTED_FILES = [
-  'docs/assets/vis-doc-map-light.svg',
-  'docs/assets/vis-doc-map-dark.svg',
   'docs/assets/vis-flywheel-light.svg',
   'docs/assets/vis-flywheel-dark.svg',
   'docs/assets/vis-routing-light.svg',
@@ -101,10 +99,10 @@ function boxesOverlap(a, b) {
   return !(a.x1 <= b.x0 || b.x1 <= a.x0 || a.y1 <= b.y0 || b.y1 <= a.y0);
 }
 
-test('vis-1：生成脚本 --check 退出码为 0 且 8 张 SVG 逐字节一致', async () => {
+test('vis-1：生成脚本 --check 退出码为 0 且 6 张 SVG 逐字节一致（旧导览图已删除）', async () => {
   const {stdout, stderr} = await execFileAsync(process.execPath, [generatorPath, '--check'], {cwd: project});
   assert.equal(stderr, '');
-  assert.match(stdout, /8 张 SVG 图谱逐字节一致/);
+  assert.match(stdout, /6 张 SVG 图谱逐字节一致/);
 
   const expected = renderAllDiagrams();
   assert.deepEqual(expected.map(item => item.relPath), EXPECTED_FILES);
@@ -112,21 +110,36 @@ test('vis-1：生成脚本 --check 退出码为 0 且 8 张 SVG 逐字节一致'
     const actual = await fs.readFile(path.join(project, item.relPath), 'utf8');
     assert.equal(actual, item.content, `${item.relPath} 与生成器输出不一致`);
   }
+  for (const removed of ['docs/assets/vis-doc-map-light.svg', 'docs/assets/vis-doc-map-dark.svg']) {
+    await assert.rejects(fs.access(path.join(project, removed)));
+  }
 });
 
-test('vis-2：全部 8 张 SVG 符合离线静态安全规范与双主题色板约束', async () => {
-  const lightTokens = ['#FAFAF8', '#F3F1EC', '#141413', '#5E5D58', '#8C8A83'];
-  const darkTokens = ['#12171E', '#18202A', '#E6EDF3', '#8B949E', '#6E7681'];
+test('vis-2：全部 6 张 SVG 符合离线安全规范、透明画布、微圆角与双主题测绘色板约束', async () => {
+  const lightTokens = ['#FAFAF8', '#141413', '#595853', '#8C8A83'];
+  const darkTokens = ['#0D1117', '#E6EDF3', '#8B949E', '#6E7681'];
 
   for (const relPath of EXPECTED_FILES) {
     const svg = await fs.readFile(path.join(project, relPath), 'utf8');
-    const {rootAttrs} = parseSvgElements(svg);
+    const {rootAttrs, rects} = parseSvgElements(svg);
+    const width = Number(rootAttrs.width);
+    const height = Number(rootAttrs.height);
 
     assert.equal(rootAttrs.xmlns, 'http://www.w3.org/2000/svg', `${relPath} 缺少标准 xmlns`);
     assert.equal(rootAttrs.role, 'img', `${relPath} 缺少 role="img"`);
     assert.ok(rootAttrs['aria-label'] && /[\u4e00-\u9fff]/.test(rootAttrs['aria-label']), `${relPath} 缺少中文 aria-label`);
-    assert.ok(Number(rootAttrs.width) > 0 && Number(rootAttrs.height) > 0, `${relPath} 宽高无效`);
+    assert.ok(width > 0 && height > 0, `${relPath} 宽高无效`);
     assert.equal(rootAttrs.viewBox, `0 0 ${rootAttrs.width} ${rootAttrs.height}`, `${relPath} viewBox 与宽高不匹配`);
+
+    // 透明底校验：不允许存在覆盖整张画布的实心底板矩形，且矩形圆角收敛至 rx <= 6
+    for (const r of rects) {
+      const coversCanvas = r.width >= width - 4 && r.height >= height - 4;
+      const fill = (r.raw.fill ?? 'none').toLowerCase();
+      assert.equal(coversCanvas && fill !== 'none', false, `${relPath} 含不透明根画布底板矩形：${JSON.stringify(r.raw)}`);
+      if (r.raw.rx !== undefined) {
+        assert.ok(Number(r.raw.rx) <= 6, `${relPath} 圆角超过微圆角上限 rx<=6：${JSON.stringify(r.raw)}`);
+      }
+    }
 
     const withoutXmlns = svg.replace('xmlns="http://www.w3.org/2000/svg"', '');
     assert.doesNotMatch(withoutXmlns, /<script\b/i, `${relPath} 含 <script>`);
@@ -146,7 +159,7 @@ test('vis-2：全部 8 张 SVG 符合离线静态安全规范与双主题色板�
   }
 });
 
-test('vis-3：全部 8 张 SVG 的文字包围盒无越界且互不重叠', async () => {
+test('vis-3：全部 6 张 SVG 的文字包围盒无越界且互不重叠', async () => {
   for (const relPath of EXPECTED_FILES) {
     const svg = await fs.readFile(path.join(project, relPath), 'utf8');
     const {rootAttrs, rects, texts} = parseSvgElements(svg);
@@ -178,7 +191,7 @@ test('vis-3：全部 8 张 SVG 的文字包围盒无越界且互不重叠', asyn
   }
 });
 
-test('vis-4：全部 8 张 SVG 的中文标签符合 copy-glossary.json 词典约束', async () => {
+test('vis-4：全部 6 张 SVG 的中文标签符合 copy-glossary.json 词典约束', async () => {
   const glossary = JSON.parse(await fs.readFile(glossaryPath, 'utf8'));
   const forbidden = Array.isArray(glossary.forbidden) ? glossary.forbidden : [];
   const preferredEntries = [];
