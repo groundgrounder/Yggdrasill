@@ -3,6 +3,14 @@ import path from 'node:path';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 
 const DEFAULT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const GLOSSARY_REL_PATH = 'client/lib/l10n/copy-glossary.json';
+const SINGLE_DOC_FILES = [
+  'README.md',
+  'CHANGELOG.md',
+  'presets/README.md',
+  'client/README.md',
+  'client/DESIGN.md',
+];
 const BANNED_TERMS = ['原著', '完整检查', '孤立事件'];
 const PRIVACY_CHECKS = [
   {label: '/home/', test: line => line.includes('/home/')},
@@ -11,6 +19,17 @@ const PRIVACY_CHECKS = [
   {label: 'syncL', test: line => line.includes('syncL')},
   {label: 'reports/YG-VIEW-', test: line => /reports\/YG-(?:VIEW-|[A-Z0-9]+-)/i.test(line)},
 ];
+
+const URL_RE = /https?:\/\/\S+/g;
+const LINK_TARGET_RE = /\]\([^)\r\n]+\)/g;
+const INLINE_CODE_RE = /`[^`\n]+`/g;
+const QUOTED_SPAN_RE = /(?:「[^」\n]*」|“[^”\n]*”|"[^"\n]*")/g;
+const CN_CHAR_RE = /[\u4e00-\u9fff]/;
+const LOWERCASE_AGENT_RE = /(?<![A-Za-z0-9_/-])agent(?![A-Za-z0-9_/-])/;
+const NESTED_COLON_RE = /：[^。？！\n]*：/;
+const DIGIT_ENUM_COMMA_RE = /\b\d+、\d+\b/;
+const ASCII_ENUM_COMMA_RE = /\b[A-Za-z][A-Za-z0-9._+-]*、[A-Za-z][A-Za-z0-9._+-]*\b/;
+const CODE_ASCII_ENUM_COMMA_RE = /`[A-Za-z0-9][A-Za-z0-9._+-]*`、`[A-Za-z0-9][A-Za-z0-9._+-]*`/;
 
 const compareCodePoint = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 const toPosix = p => p.split(path.sep).join('/');
@@ -106,14 +125,44 @@ function stripGlossaryUnusedColumn(line) {
   return cells.length >= 2 ? cells.slice(1).join('|') : line;
 }
 
+function stripUrlsAndLinkTargets(line) {
+  return line.replace(URL_RE, '').replace(LINK_TARGET_RE, ']');
+}
+
+function stripNonProseUnquoted(line) {
+  return stripUrlsAndLinkTargets(line)
+    .replace(INLINE_CODE_RE, '')
+    .replace(QUOTED_SPAN_RE, '');
+}
+
+async function loadCopyGlossary(absRoot) {
+  const glossaryPath = path.join(absRoot, GLOSSARY_REL_PATH);
+  if (!(await isRegularFile(glossaryPath))) return null;
+  const raw = JSON.parse(await fs.readFile(glossaryPath, 'utf8'));
+  const preferred = [];
+  if (raw?.preferred && typeof raw.preferred === 'object') {
+    for (const [pref, badList] of Object.entries(raw.preferred)) {
+      if (!Array.isArray(badList)) continue;
+      for (const bad of badList) {
+        if (typeof bad === 'string' && bad) preferred.push({bad, preferred: pref});
+      }
+    }
+  }
+  const forbidden = Array.isArray(raw?.forbidden)
+    ? raw.forbidden.filter(word => typeof word === 'string' && word)
+    : [];
+  return {preferred, forbidden};
+}
+
 export async function checkDocs(root = DEFAULT_ROOT) {
   const absRoot = path.resolve(root);
   const candidates = [];
-  for (const single of ['README.md', 'presets/README.md', 'client/README.md']) {
+  for (const single of SINGLE_DOC_FILES) {
     if (await isRegularFile(path.join(absRoot, single))) candidates.push(single);
   }
   candidates.push(...await walkMarkdown(absRoot, 'docs'));
   const files = [...new Set(candidates)].sort(compareCodePoint);
+  const glossary = await loadCopyGlossary(absRoot);
 
   const fileTexts = new Map();
   const anchorCache = new Map();
@@ -171,6 +220,83 @@ export async function checkDocs(root = DEFAULT_ROOT) {
       }
       if (line.includes('examples/雾港')) {
         errors.push({rule: 'legacy-path', file: relFile, line: lineNo, detail: '含旧示例路径“examples/雾港”'});
+      }
+
+      if (glossary) {
+        const proseWithCode = stripUrlsAndLinkTargets(termScanLine);
+        const proseUnquoted = stripNonProseUnquoted(termScanLine);
+        const fullProseUnquoted = stripNonProseUnquoted(line);
+        const isBlockquote = line.trim().startsWith('>');
+
+        for (const entry of glossary.preferred) {
+          if (proseUnquoted.includes(entry.bad)) {
+            errors.push({
+              rule: 'glossary-preferred',
+              file: relFile,
+              line: lineNo,
+              detail: `废弃词「${entry.bad}」，请统一为「${entry.preferred}」`,
+            });
+          }
+        }
+        if (CN_CHAR_RE.test(proseUnquoted) && LOWERCASE_AGENT_RE.test(proseUnquoted)) {
+          errors.push({
+            rule: 'glossary-preferred',
+            file: relFile,
+            line: lineNo,
+            detail: '正文中的「agent」请统一为「Agent」',
+          });
+        }
+        for (const word of glossary.forbidden) {
+          if (proseUnquoted.includes(word)) {
+            errors.push({
+              rule: 'glossary-forbidden',
+              file: relFile,
+              line: lineNo,
+              detail: `禁用词「${word}」`,
+            });
+          }
+        }
+
+        const headingMatch = line.match(/^#{1,6}\s+(.+?)\s*$/);
+        if (headingMatch) {
+          const headingText = stripUrlsAndLinkTargets(headingMatch[1]).replace(INLINE_CODE_RE, '').trim();
+          if (headingText.endsWith('。')) {
+            errors.push({
+              rule: 'format-punctuation',
+              file: relFile,
+              line: lineNo,
+              detail: `标题末尾不加句号：「${headingText}」`,
+            });
+          }
+        }
+        if (!isBlockquote && fullProseUnquoted.includes('！')) {
+          errors.push({
+            rule: 'format-punctuation',
+            file: relFile,
+            line: lineNo,
+            detail: '正文禁用感叹号「！」',
+          });
+        }
+        if (NESTED_COLON_RE.test(fullProseUnquoted)) {
+          errors.push({
+            rule: 'format-punctuation',
+            file: relFile,
+            line: lineNo,
+            detail: '禁止冒号套冒号',
+          });
+        }
+        const enumMatch =
+          DIGIT_ENUM_COMMA_RE.exec(fullProseUnquoted)
+          ?? ASCII_ENUM_COMMA_RE.exec(fullProseUnquoted)
+          ?? CODE_ASCII_ENUM_COMMA_RE.exec(proseWithCode);
+        if (enumMatch) {
+          errors.push({
+            rule: 'format-punctuation',
+            file: relFile,
+            line: lineNo,
+            detail: `并列数字或外文应使用逗号而非顿号：「${enumMatch[0]}」`,
+          });
+        }
       }
 
       const linkLine = line.replace(/`[^`]*`/g, '');

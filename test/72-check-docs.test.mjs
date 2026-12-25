@@ -30,9 +30,9 @@ async function runCli(args, cwd = project) {
 test('docs-1：当前仓库全量文档门禁通过且统计规模符合预期', async () => {
   const result = await checkDocs(project);
   assert.deepEqual(result.errors, []);
-  assert.ok(result.files.length >= 20, `应扫描至少 20 份文档，实际 ${result.files.length}`);
-  assert.ok(result.linkCount > 80, `相对链接数应大于 80，实际 ${result.linkCount}`);
-  assert.ok(result.anchorCount > 20, `锚点数应大于 20，实际 ${result.anchorCount}`);
+  assert.equal(result.files.length, 27, `应扫描 27 份文档，实际 ${result.files.length}`);
+  assert.ok(result.linkCount > 90, `相对链接数应大于 90，实际 ${result.linkCount}`);
+  assert.ok(result.anchorCount > 25, `锚点数应大于 25，实际 ${result.anchorCount}`);
 
   const cli = await runCli([]);
   assert.equal(cli.code, 0, cli.stderr);
@@ -159,4 +159,56 @@ test('docs-6：fenced code block 内的伪链接与代码示例不误报', async
   });
   const result = await checkDocs(root);
   assert.deepEqual(result.errors, []);
+});
+
+test('docs-7：加载 copy-glossary.json 时准确检出废弃词、禁用词与格式标点违规，且忽略代码与引语示例', async t => {
+  const root = await createTempDocsRepo(t, {
+    'client/lib/l10n/copy-glossary.json': JSON.stringify({
+      preferred: {
+        扮演: ['游玩'],
+        写作: ['小说'],
+      },
+      forbidden: ['零污染', '绝不'],
+    }),
+    'docs/guide.md': [
+      '# 标题末尾句号。',
+      '',
+      '正文误用游玩和 agent，还写了零污染与绝不。',
+      '正文感叹号！',
+      '冒号：说明：再冒号。',
+      '并列 `foo`、`bar` 与 1、2 和 alpha、beta 应改逗号。',
+      '合规：[写作目录](novel.md)、`游玩`、`绝不`、「游玩」、“绝不”和 "agent"。',
+      '> 引用中的感叹号！应放行。',
+      '',
+      '```text',
+      '代码块里的游玩、零污染、感叹号！和 `foo`、`bar` 应放行。',
+      '```',
+      '',
+    ].join('\n'),
+    'docs/novel.md': '# 写作目录\n',
+    'docs/术语.md': [
+      '# 术语',
+      '',
+      '## 统一用语',
+      '',
+      '| 不用 | 用 |',
+      '|---|---|',
+      '| 游玩 | 扮演 |',
+      '| 旧词 | 仍误用零污染 |',
+      '',
+    ].join('\n'),
+  });
+  const result = await checkDocs(root);
+  const actual = result.errors.map(item => [item.rule, item.file, item.line]);
+  assert.deepEqual(actual, [
+    ['format-punctuation', 'docs/guide.md', 1],
+    ['glossary-preferred', 'docs/guide.md', 3],
+    ['glossary-preferred', 'docs/guide.md', 3],
+    ['glossary-forbidden', 'docs/guide.md', 3],
+    ['glossary-forbidden', 'docs/guide.md', 3],
+    ['format-punctuation', 'docs/guide.md', 4],
+    ['format-punctuation', 'docs/guide.md', 5],
+    ['format-punctuation', 'docs/guide.md', 6],
+    ['glossary-forbidden', 'docs/术语.md', 8],
+  ]);
 });

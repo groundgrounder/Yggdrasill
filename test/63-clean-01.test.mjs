@@ -264,6 +264,7 @@ test('清理-01-A5：概述两个命令清单一致，docs 相对链接全部有
         if (/^(https?:|mailto:|#)/u.test(target)) continue;
         target = target.replace(/^<|>$/gu, '').split('#')[0];
         if (!target) continue;
+        try { target = decodeURIComponent(target); } catch {}
         try { await fs.access(path.resolve(path.dirname(file), target)); }
         catch { broken.push(`${path.relative(project, file)} -> ${target}`); }
       }
