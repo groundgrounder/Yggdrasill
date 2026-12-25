@@ -115,25 +115,25 @@ abstract class AppLocalizations {
   /// No description provided for @themeSwitchToDark.
   ///
   /// In zh, this message translates to:
-  /// **'切换深炭暗色'**
+  /// **'切换暗色'**
   String get themeSwitchToDark;
 
   /// No description provided for @themeSwitchToLight.
   ///
   /// In zh, this message translates to:
-  /// **'切换暖纸亮色'**
+  /// **'切换亮色'**
   String get themeSwitchToLight;
 
   /// No description provided for @themeLabelLight.
   ///
   /// In zh, this message translates to:
-  /// **'暖纸亮色'**
+  /// **'亮色'**
   String get themeLabelLight;
 
   /// No description provided for @themeLabelDark.
   ///
   /// In zh, this message translates to:
-  /// **'深炭暗色'**
+  /// **'暗色'**
   String get themeLabelDark;
 
   /// No description provided for @themeLabelSystem.
@@ -141,6 +141,18 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'跟随系统'**
   String get themeLabelSystem;
+
+  /// No description provided for @themePresetGallery.
+  ///
+  /// In zh, this message translates to:
+  /// **'素白'**
+  String get themePresetGallery;
+
+  /// No description provided for @themePresetPaper.
+  ///
+  /// In zh, this message translates to:
+  /// **'暖纸'**
+  String get themePresetPaper;
 
   /// No description provided for @engineCardTitle.
   ///
@@ -802,10 +814,16 @@ abstract class AppLocalizations {
   /// **'阅读'**
   String get settingsSectionReading;
 
+  /// No description provided for @settingsThemePresetLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'主题风格'**
+  String get settingsThemePresetLabel;
+
   /// No description provided for @settingsThemeModeLabel.
   ///
   /// In zh, this message translates to:
-  /// **'色彩主题'**
+  /// **'外观模式'**
   String get settingsThemeModeLabel;
 
   /// No description provided for @settingsFontSizeLabel.

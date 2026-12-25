@@ -494,14 +494,25 @@ class _WorkbenchLeafPaneViewState extends State<_WorkbenchLeafPaneView> {
                                   horizontal: 10,
                                 ),
                                 decoration: BoxDecoration(
-                                  color: selected
-                                      ? tokens.surface
-                                      : Colors.transparent,
-                                  border: Border(
-                                    right: BorderSide(
-                                      color: tokens.borderSubtle,
-                                    ),
-                                  ),
+                                  color: tokens.isGallery
+                                      ? Colors.transparent
+                                      : (selected
+                                            ? tokens.surface
+                                            : Colors.transparent),
+                                  border: tokens.isGallery
+                                      ? (selected
+                                            ? Border(
+                                                bottom: BorderSide(
+                                                  color: tokens.inkPrimary,
+                                                  width: 1.5,
+                                                ),
+                                              )
+                                            : null)
+                                      : Border(
+                                          right: BorderSide(
+                                            color: tokens.borderSubtle,
+                                          ),
+                                        ),
                                 ),
                                 child: Row(
                                   mainAxisSize: MainAxisSize.min,
@@ -683,8 +694,10 @@ class _WorkbenchLeafPaneViewState extends State<_WorkbenchLeafPaneView> {
                             horizontal: isNarrow ? 5 : 7,
                           ),
                           decoration: BoxDecoration(
-                            color: tokens.surfaceSubtle,
-                            borderRadius: BorderRadius.circular(YggRadii.sm),
+                            color: tokens.isGallery
+                                ? tokens.tagBackground
+                                : tokens.surfaceSubtle,
+                            borderRadius: BorderRadius.circular(tokens.radiusSm),
                           ),
                           child: Row(
                             mainAxisSize: MainAxisSize.min,

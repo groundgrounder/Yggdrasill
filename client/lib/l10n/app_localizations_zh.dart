@@ -18,19 +18,25 @@ class AppLocalizationsZh extends AppLocalizations {
   String get bootstrapEditionBadge => '本地引擎';
 
   @override
-  String get themeSwitchToDark => '切换深炭暗色';
+  String get themeSwitchToDark => '切换暗色';
 
   @override
-  String get themeSwitchToLight => '切换暖纸亮色';
+  String get themeSwitchToLight => '切换亮色';
 
   @override
-  String get themeLabelLight => '暖纸亮色';
+  String get themeLabelLight => '亮色';
 
   @override
-  String get themeLabelDark => '深炭暗色';
+  String get themeLabelDark => '暗色';
 
   @override
   String get themeLabelSystem => '跟随系统';
+
+  @override
+  String get themePresetGallery => '素白';
+
+  @override
+  String get themePresetPaper => '暖纸';
 
   @override
   String get engineCardTitle => '引擎状态';
@@ -394,7 +400,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get settingsSectionReading => '阅读';
 
   @override
-  String get settingsThemeModeLabel => '色彩主题';
+  String get settingsThemePresetLabel => '主题风格';
+
+  @override
+  String get settingsThemeModeLabel => '外观模式';
 
   @override
   String settingsFontSizeLabel(String size) {

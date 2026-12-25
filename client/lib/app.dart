@@ -257,6 +257,7 @@ class _YggdrasillAppState extends State<YggdrasillApp> {
 
   @override
   Widget build(BuildContext context) {
+    final preset = parseYggThemePreset(_settings.themePreset);
     final reading = YggReadingTypography(
       baseFontSize: _settings.fontSize,
       lineHeight: _settings.lineHeight,
@@ -274,8 +275,8 @@ class _YggdrasillAppState extends State<YggdrasillApp> {
         return WebDavScope(controller: controller, child: wrapped);
       },
       onGenerateTitle: (BuildContext ctx) => AppLocalizations.of(ctx)!.appTitle,
-      theme: YggTheme.light(reading: reading),
-      darkTheme: YggTheme.dark(reading: reading),
+      theme: YggTheme.light(preset: preset, reading: reading),
+      darkTheme: YggTheme.dark(preset: preset, reading: reading),
       themeMode: _themeMode,
       locale: const Locale('zh'),
       localizationsDelegates: AppLocalizations.localizationsDelegates,

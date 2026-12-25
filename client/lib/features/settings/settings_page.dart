@@ -1444,6 +1444,30 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
           const SizedBox(height: YggSpacing.md),
           Text(
+            l10n.settingsThemePresetLabel,
+            style: Theme.of(context).textTheme.labelMedium,
+          ),
+          const SizedBox(height: YggSpacing.sm),
+          YggSegmentedControl<String>(
+            key: const Key('settings-theme-preset-segmented'),
+            value: _themePresetValue,
+            onChanged: (String next) {
+              setState(() => _themePresetValue = next);
+              _saveSettingsImmediate();
+            },
+            options: <YggSegmentedOption<String>>[
+              YggSegmentedOption<String>(
+                value: 'gallery',
+                label: l10n.themePresetGallery,
+              ),
+              YggSegmentedOption<String>(
+                value: 'paper',
+                label: l10n.themePresetPaper,
+              ),
+            ],
+          ),
+          const SizedBox(height: YggSpacing.md),
+          Text(
             l10n.settingsThemeModeLabel,
             style: Theme.of(context).textTheme.labelMedium,
           ),

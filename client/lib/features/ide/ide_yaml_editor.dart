@@ -33,7 +33,6 @@ class YggYamlTextController extends TextEditingController {
     required bool withComposing,
   }) {
     final tokens = context.yggTokens;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     final baseStyle =
         style ??
         yggMonoTextStyle(
@@ -44,12 +43,12 @@ class YggYamlTextController extends TextEditingController {
         );
 
     final keyStyle = baseStyle.copyWith(
-      color: isDark ? const Color(0xFFC99D72) : const Color(0xFF8E5C38),
+      color: tokens.yamlKey,
       fontWeight: FontWeight.w600,
     );
     final punctStyle = baseStyle.copyWith(color: tokens.inkTertiary);
     final numberStyle = baseStyle.copyWith(
-      color: isDark ? const Color(0xFF93AFC4) : const Color(0xFF476278),
+      color: tokens.yamlNumber,
       fontWeight: FontWeight.w500,
     );
     final commentStyle = baseStyle.copyWith(
@@ -556,7 +555,6 @@ class _IdeYamlEditorState extends State<IdeYamlEditor> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final tokens = context.yggTokens;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     final lines = widget.controller.text.split('\n');
     final foldRanges = computeYamlFoldRanges(widget.controller.text);
     final visibleLineNumbers = computeVisibleYamlLineNumbers(
@@ -711,9 +709,7 @@ class _IdeYamlEditorState extends State<IdeYamlEditor> {
                                     _cursorLine == lineNo;
 
                                 final rowBg = hasError
-                                    ? (isDark
-                                          ? const Color(0x30D97A73)
-                                          : const Color(0x1E9E3E37))
+                                    ? tokens.semanticErrorSoft
                                     : hasHint
                                     ? tokens.semanticWarningSoft
                                     : isHighlighted
@@ -1121,7 +1117,6 @@ class _IdeYamlEditorState extends State<IdeYamlEditor> {
     Map<int, int> foldRanges,
     TextStyle codeStyle,
   ) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     final rows = <Widget>[];
     var i = 0;
     while (i < lines.length) {
@@ -1143,9 +1138,7 @@ class _IdeYamlEditorState extends State<IdeYamlEditor> {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: codeStyle.copyWith(
-                      color: isDark
-                          ? const Color(0xFFC99D72)
-                          : const Color(0xFF8E5C38),
+                      color: tokens.yamlKey,
                       fontWeight: FontWeight.w600,
                     ),
                   ),

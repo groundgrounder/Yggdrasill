@@ -11,8 +11,65 @@ import '../../theme/ygg_tokens.dart';
 
 enum IdeTerminalDockLocation { bottom, right }
 
-/// 暖纸亮 / 深炭暗定制 `xterm.dart` 终端色板（去高饱和荧光绿，低饱和暖茶棕与灰蓝收敛）。
-TerminalTheme yggEditorialTerminalTheme(Brightness brightness) {
+/// 素白 / 暖纸双预设 `xterm.dart` 终端色板（低饱和收敛 ANSI 16 色）。
+TerminalTheme yggEditorialTerminalTheme(
+  Brightness brightness, {
+  YggThemePreset preset = YggThemePreset.paper,
+}) {
+  if (preset == YggThemePreset.gallery) {
+    if (brightness == Brightness.dark) {
+      return TerminalTheme(
+        cursor: YggThemeTokens.galleryDark.inkPrimary,
+        selection: YggThemeTokens.galleryDark.inkPrimary.withValues(alpha: 0.22),
+        foreground: YggThemeTokens.galleryDark.inkPrimary,
+        background: YggThemeTokens.galleryDark.terminalBackground,
+        black: const Color(0xFF39424E),
+        red: const Color(0xFFDE7670),
+        green: const Color(0xFF76A989),
+        yellow: const Color(0xFFCFA05E),
+        blue: const Color(0xFF8AB0CC),
+        magenta: const Color(0xFFB398BE),
+        cyan: const Color(0xFF79AEAA),
+        white: const Color(0xFFD5DCE4),
+        brightBlack: const Color(0xFF6E7681),
+        brightRed: const Color(0xFFE9938E),
+        brightGreen: const Color(0xFF93BE9F),
+        brightYellow: const Color(0xFFDFB87E),
+        brightBlue: const Color(0xFFA5C5DC),
+        brightMagenta: const Color(0xFFC8B2D1),
+        brightCyan: const Color(0xFF96C4C0),
+        brightWhite: const Color(0xFFE6EDF3),
+        searchHitBackground: const Color(0x558AB0CC),
+        searchHitBackgroundCurrent: const Color(0x998AB0CC),
+        searchHitForeground: YggThemeTokens.galleryDark.terminalBackground,
+      );
+    }
+    return TerminalTheme(
+      cursor: YggThemeTokens.galleryLight.inkPrimary,
+      selection: YggThemeTokens.galleryLight.inkPrimary.withValues(alpha: 0.16),
+      foreground: YggThemeTokens.galleryLight.inkPrimary,
+      background: YggThemeTokens.galleryLight.terminalBackground,
+      black: const Color(0xFF1F2328),
+      red: const Color(0xFFA13A34),
+      green: const Color(0xFF2F6A4F),
+      yellow: const Color(0xFF945D20),
+      blue: const Color(0xFF2B506E),
+      magenta: const Color(0xFF6C4F77),
+      cyan: const Color(0xFF386360),
+      white: const Color(0xFFE4E3DE),
+      brightBlack: const Color(0xFF65645E),
+      brightRed: const Color(0xFFB84E48),
+      brightGreen: const Color(0xFF438164),
+      brightYellow: const Color(0xFFAA7030),
+      brightBlue: const Color(0xFF3F6888),
+      brightMagenta: const Color(0xFF83668E),
+      brightCyan: const Color(0xFF4B7A77),
+      brightWhite: YggThemeTokens.galleryLight.terminalBackground,
+      searchHitBackground: const Color(0x442B506E),
+      searchHitBackgroundCurrent: const Color(0x882B506E),
+      searchHitForeground: YggThemeTokens.galleryLight.inkPrimary,
+    );
+  }
   if (brightness == Brightness.dark) {
     return const TerminalTheme(
       cursor: Color(0xFFEDEAE2),
@@ -206,7 +263,10 @@ class IdeTerminalDock extends StatelessWidget {
     final l10n = AppLocalizations.of(context)!;
     final tokens = context.yggTokens;
     final brightness = Theme.of(context).brightness;
-    final termTheme = yggEditorialTerminalTheme(brightness);
+    final termTheme = yggEditorialTerminalTheme(
+      brightness,
+      preset: tokens.preset,
+    );
 
     final active = sessions
             .where((s) => s.id == activeSessionId)

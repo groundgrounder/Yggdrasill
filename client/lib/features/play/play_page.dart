@@ -1062,7 +1062,7 @@ class _PlayPageState extends State<PlayPage> {
           context: context,
           barrierDismissible: true,
           barrierLabel: 'state-drawer',
-          barrierColor: const Color(0x55000000),
+          barrierColor: Theme.of(context).colorScheme.scrim,
           pageBuilder: (BuildContext ctx, _, _) {
             return Align(
               alignment: Alignment.centerRight,

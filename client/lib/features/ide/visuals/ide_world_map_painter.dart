@@ -108,26 +108,38 @@ class WorldMapCanvasPainter extends CustomPainter {
   }
 
   void _paintPaperGrid(Canvas canvas, Size size) {
-    const step = 48.0;
-    final dotPaint = Paint()
-      ..color = tokens.inkTertiary.withValues(alpha: 0.22)
-      ..style = PaintingStyle.fill;
-    final linePaint = Paint()
-      ..color = tokens.borderSubtle.withValues(alpha: 0.55)
-      ..strokeWidth = 0.7;
+    if (tokens.isGallery) {
+      const step = 16.0;
+      final dotPaint = Paint()
+        ..color = tokens.dotGrid
+        ..style = PaintingStyle.fill;
+      for (double x = step; x < size.width; x += step) {
+        for (double y = step; y < size.height; y += step) {
+          canvas.drawCircle(Offset(x, y), 1.0, dotPaint);
+        }
+      }
+    } else {
+      const step = 48.0;
+      final dotPaint = Paint()
+        ..color = tokens.inkTertiary.withValues(alpha: 0.22)
+        ..style = PaintingStyle.fill;
+      final linePaint = Paint()
+        ..color = tokens.borderSubtle.withValues(alpha: 0.55)
+        ..strokeWidth = 0.7;
 
-    // 极简经纬主参考线（每 4 格一条细线）
-    for (double x = 0; x <= size.width; x += step * 4) {
-      canvas.drawLine(Offset(x, 0), Offset(x, size.height), linePaint);
-    }
-    for (double y = 0; y <= size.height; y += step * 4) {
-      canvas.drawLine(Offset(0, y), Offset(size.width, y), linePaint);
-    }
+      // 极简经纬主参考线（每 4 格一条细线）
+      for (double x = 0; x <= size.width; x += step * 4) {
+        canvas.drawLine(Offset(x, 0), Offset(x, size.height), linePaint);
+      }
+      for (double y = 0; y <= size.height; y += step * 4) {
+        canvas.drawLine(Offset(0, y), Offset(size.width, y), linePaint);
+      }
 
-    // 暖纸点阵底纹
-    for (double x = step; x < size.width; x += step) {
-      for (double y = step; y < size.height; y += step) {
-        canvas.drawCircle(Offset(x, y), 1.1, dotPaint);
+      // 暖纸点阵底纹
+      for (double x = step; x < size.width; x += step) {
+        for (double y = step; y < size.height; y += step) {
+          canvas.drawCircle(Offset(x, y), 1.1, dotPaint);
+        }
       }
     }
 

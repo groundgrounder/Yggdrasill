@@ -17,6 +17,7 @@ import '../../theme/ygg_tokens.dart';
 import '../../utils/export_file_helper.dart';
 import '../../utils/filename_utils.dart';
 import '../../widgets/desktop_title_bar.dart';
+import '../../widgets/ygg_particle_tree.dart';
 import '../agent/agent_assistant_panel.dart';
 import '../novel/novel_page.dart';
 import '../play/play_page.dart';
@@ -2032,7 +2033,7 @@ class _IdeShellPageState extends State<IdeShellPage> {
 
     showDialog<void>(
       context: context,
-      barrierColor: Colors.black.withValues(alpha: 0.25),
+      barrierColor: Theme.of(context).colorScheme.scrim,
       builder: (_) => IdeCommandPalette(
         filePaths: _allFiles.keys.toList()..sort(),
         symbols: _inspection.symbols,
@@ -2754,12 +2755,15 @@ class _IdeShellPageState extends State<IdeShellPage> {
         padding: const EdgeInsets.symmetric(horizontal: 8),
         decoration: BoxDecoration(
           color: tokens.surfaceSubtle,
-          borderRadius: BorderRadius.circular(YggRadii.sm),
+          borderRadius: BorderRadius.circular(tokens.radiusSm),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
-            Icon(YggIcons.work, size: 14, color: tokens.inkSecondary),
+            if (tokens.isGallery)
+              YggPixelClusterGlyph(seed: title)
+            else
+              Icon(YggIcons.work, size: 14, color: tokens.inkSecondary),
             const SizedBox(width: 6),
             ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 160),

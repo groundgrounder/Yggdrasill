@@ -14,6 +14,7 @@ import '../../theme/ygg_tokens.dart';
 import '../../utils/export_file_helper.dart';
 import '../../utils/filename_utils.dart';
 import '../../widgets/desktop_title_bar.dart';
+import '../../widgets/ygg_particle_tree.dart';
 import '../onboarding/onboarding_dialog.dart';
 import '../settings/settings_page.dart';
 import '../settings/webdav_controller.dart';
@@ -647,6 +648,87 @@ class _IdeWelcomePageState extends State<IdeWelcomePage> {
     AppLocalizations l10n,
     YggThemeTokens tokens,
   ) {
+    final actions = Wrap(
+      key: const Key('ide-welcome-action-bar'),
+      spacing: 8,
+      runSpacing: 8,
+      children: <Widget>[
+        FilledButton.icon(
+          key: const Key('ide-welcome-new-local-btn'),
+          onPressed: _showNewWorkDialog,
+          icon: const Icon(YggIcons.plus, size: 15),
+          label: Text(l10n.ideWelcomeActionNewLocalTitle),
+        ),
+        OutlinedButton.icon(
+          key: const Key('ide-welcome-open-local-btn'),
+          onPressed: _pickAndOpenLocalProject,
+          icon: Icon(
+            YggIcons.folderOpen,
+            size: 15,
+            color: tokens.inkSecondary,
+          ),
+          label: Text(l10n.ideWelcomeActionOpenLocalTitle),
+        ),
+        OutlinedButton.icon(
+          key: const Key('ide-welcome-import-btn'),
+          onPressed: _importWorldFile,
+          icon: Icon(
+            YggIcons.importFile,
+            size: 15,
+            color: tokens.inkSecondary,
+          ),
+          label: Text(l10n.ideWelcomeActionImportTitle),
+        ),
+      ],
+    );
+
+    if (tokens.isGallery) {
+      return Container(
+        key: const Key('ide-welcome-masthead'),
+        constraints: const BoxConstraints(minHeight: 168),
+        decoration: BoxDecoration(
+          border: Border(
+            bottom: BorderSide(
+              color: tokens.borderSubtle,
+              width: tokens.borderWidth,
+            ),
+          ),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Stack(
+          alignment: Alignment.centerLeft,
+          children: <Widget>[
+            Positioned.fill(
+              child: YggParticleTreeMasthead(
+                color: tokens.inkPrimary,
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 28),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Text(
+                    l10n.appTitle,
+                    style: Theme.of(context).textTheme.headlineMedium?.copyWith(
+                      fontSize: 36,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: -1.1,
+                      height: 1.1,
+                      color: tokens.inkPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 22),
+                  actions,
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
@@ -659,39 +741,7 @@ class _IdeWelcomePageState extends State<IdeWelcomePage> {
           ),
         ),
         const SizedBox(height: 18),
-        Wrap(
-          key: const Key('ide-welcome-action-bar'),
-          spacing: 8,
-          runSpacing: 8,
-          children: <Widget>[
-            FilledButton.icon(
-              key: const Key('ide-welcome-new-local-btn'),
-              onPressed: _showNewWorkDialog,
-              icon: const Icon(YggIcons.plus, size: 15),
-              label: Text(l10n.ideWelcomeActionNewLocalTitle),
-            ),
-            OutlinedButton.icon(
-              key: const Key('ide-welcome-open-local-btn'),
-              onPressed: _pickAndOpenLocalProject,
-              icon: Icon(
-                YggIcons.folderOpen,
-                size: 15,
-                color: tokens.inkSecondary,
-              ),
-              label: Text(l10n.ideWelcomeActionOpenLocalTitle),
-            ),
-            OutlinedButton.icon(
-              key: const Key('ide-welcome-import-btn'),
-              onPressed: _importWorldFile,
-              icon: Icon(
-                YggIcons.importFile,
-                size: 15,
-                color: tokens.inkSecondary,
-              ),
-              label: Text(l10n.ideWelcomeActionImportTitle),
-            ),
-          ],
-        ),
+        actions,
       ],
     );
   }
@@ -702,45 +752,73 @@ class _IdeWelcomePageState extends State<IdeWelcomePage> {
     YggThemeTokens tokens,
   ) {
     final entries = _buildUnifiedEntries();
-
     final cloud = WebDavScope.maybeOf(context);
+    final isGallery = tokens.isGallery;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        Row(
-          children: <Widget>[
-            Text(
-              l10n.ideWelcomeProjectsTitle,
-              style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                color: tokens.inkPrimary,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            const Spacer(),
-            if (_worlds.isEmpty)
-              TextButton.icon(
-                key: const Key('ide-welcome-restore-bundled-btn'),
-                onPressed: _restoreBundledWorld,
-                icon: Icon(
-                  YggIcons.work,
-                  size: 14.5,
+        Container(
+          padding: isGallery
+              ? const EdgeInsets.only(bottom: 10)
+              : EdgeInsets.zero,
+          decoration: isGallery
+              ? BoxDecoration(
+                  border: Border(
+                    bottom: BorderSide(
+                      color: tokens.borderStrong,
+                      width: tokens.borderWidth,
+                    ),
+                  ),
+                )
+              : null,
+          child: Row(
+            children: <Widget>[
+              Text(
+                l10n.ideWelcomeProjectsTitle,
+                style: Theme.of(context).textTheme.titleMedium?.copyWith(
                   color: tokens.inkPrimary,
-                ),
-                label: Text(
-                  l10n.libraryRestoreBundled,
-                  style: TextStyle(color: tokens.inkPrimary),
+                  fontWeight: FontWeight.w600,
                 ),
               ),
-          ],
+              const Spacer(),
+              if (_worlds.isEmpty)
+                TextButton.icon(
+                  key: const Key('ide-welcome-restore-bundled-btn'),
+                  onPressed: _restoreBundledWorld,
+                  icon: Icon(
+                    YggIcons.work,
+                    size: 14.5,
+                    color: tokens.inkPrimary,
+                  ),
+                  label: Text(
+                    l10n.libraryRestoreBundled,
+                    style: TextStyle(color: tokens.inkPrimary),
+                  ),
+                ),
+            ],
+          ),
         ),
-        const SizedBox(height: 12),
+        SizedBox(height: isGallery ? 0 : 12),
         if (entries.isEmpty)
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 28),
-            decoration: BoxDecoration(
-              color: tokens.surface,
-              borderRadius: BorderRadius.circular(YggRadii.md),
+            padding: EdgeInsets.symmetric(
+              horizontal: isGallery ? 0 : 20,
+              vertical: 28,
             ),
+            decoration: isGallery
+                ? BoxDecoration(
+                    border: Border(
+                      bottom: BorderSide(
+                        color: tokens.borderSubtle,
+                        width: tokens.borderWidth,
+                      ),
+                    ),
+                  )
+                : BoxDecoration(
+                    color: tokens.surface,
+                    borderRadius: BorderRadius.circular(tokens.radiusMd),
+                  ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
@@ -763,11 +841,13 @@ class _IdeWelcomePageState extends State<IdeWelcomePage> {
         else
           Container(
             key: const Key('ide-welcome-works-list'),
-            decoration: BoxDecoration(
-              color: tokens.surface,
-              borderRadius: BorderRadius.circular(YggRadii.md),
-            ),
-            clipBehavior: Clip.antiAlias,
+            decoration: isGallery
+                ? null
+                : BoxDecoration(
+                    color: tokens.surface,
+                    borderRadius: BorderRadius.circular(tokens.radiusMd),
+                  ),
+            clipBehavior: isGallery ? Clip.none : Clip.antiAlias,
             child: Column(
               children: List<Widget>.generate(entries.length, (int i) {
                 final entry = entries[i];
@@ -801,14 +881,14 @@ class _IdeWelcomePageState extends State<IdeWelcomePage> {
                     onDelete: () => _confirmDeleteWorld(world),
                   ),
                 };
-                if (i == entries.length - 1) return row;
+                if (!isGallery && i == entries.length - 1) return row;
                 return Column(
                   children: <Widget>[
                     row,
                     Divider(
                       height: 1,
-                      indent: 58,
-                      endIndent: 14,
+                      indent: isGallery ? 0 : 58,
+                      endIndent: isGallery ? 0 : 14,
                       color: tokens.borderSubtle,
                     ),
                   ],
@@ -847,26 +927,40 @@ class _LocalWorkRow extends StatelessWidget {
       color: Colors.transparent,
       child: InkWell(
         key: Key('ide-welcome-local-${project.rootPath}'),
-        hoverColor: tokens.surfaceElevated,
+        hoverColor: tokens.isGallery
+            ? tokens.accentPrimarySoft
+            : tokens.surfaceElevated,
         splashColor: Colors.transparent,
         onTap: onOpen,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          padding: EdgeInsets.symmetric(
+            horizontal: tokens.isGallery ? 4 : 14,
+            vertical: 12,
+          ),
           child: Row(
             children: <Widget>[
-              Container(
-                width: 32,
-                height: 32,
-                decoration: BoxDecoration(
-                  color: tokens.surfaceSubtle,
-                  borderRadius: BorderRadius.circular(YggRadii.sm),
+              if (tokens.isGallery)
+                SizedBox(
+                  width: 24,
+                  height: 24,
+                  child: Center(
+                    child: YggPixelClusterGlyph(seed: project.title),
+                  ),
+                )
+              else
+                Container(
+                  width: 32,
+                  height: 32,
+                  decoration: BoxDecoration(
+                    color: tokens.surfaceSubtle,
+                    borderRadius: BorderRadius.circular(tokens.radiusSm),
+                  ),
+                  child: Icon(
+                    YggIcons.work,
+                    size: 16,
+                    color: tokens.inkSecondary,
+                  ),
                 ),
-                child: Icon(
-                  YggIcons.work,
-                  size: 16,
-                  color: tokens.inkSecondary,
-                ),
-              ),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
@@ -987,26 +1081,40 @@ class _ManagedWorkRow extends StatelessWidget {
       color: Colors.transparent,
       child: InkWell(
         key: Key('ide-welcome-world-${world.id}'),
-        hoverColor: tokens.surfaceElevated,
+        hoverColor: tokens.isGallery
+            ? tokens.accentPrimarySoft
+            : tokens.surfaceElevated,
         splashColor: Colors.transparent,
         onTap: onOpen,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          padding: EdgeInsets.symmetric(
+            horizontal: tokens.isGallery ? 4 : 14,
+            vertical: 12,
+          ),
           child: Row(
             children: <Widget>[
-              Container(
-                width: 32,
-                height: 32,
-                decoration: BoxDecoration(
-                  color: tokens.surfaceSubtle,
-                  borderRadius: BorderRadius.circular(YggRadii.sm),
+              if (tokens.isGallery)
+                SizedBox(
+                  width: 24,
+                  height: 24,
+                  child: Center(
+                    child: YggPixelClusterGlyph(seed: world.title),
+                  ),
+                )
+              else
+                Container(
+                  width: 32,
+                  height: 32,
+                  decoration: BoxDecoration(
+                    color: tokens.surfaceSubtle,
+                    borderRadius: BorderRadius.circular(tokens.radiusSm),
+                  ),
+                  child: Icon(
+                    YggIcons.work,
+                    size: 16,
+                    color: tokens.inkSecondary,
+                  ),
                 ),
-                child: Icon(
-                  YggIcons.work,
-                  size: 16,
-                  color: tokens.inkSecondary,
-                ),
-              ),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
