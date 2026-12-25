@@ -27,14 +27,14 @@ test('docs-site-1：构建速度 < 3s，--check 退出码为 0 且不污染工�
   const outDir = await makeTempDir(t);
   const res = await buildDocsSite({root: project, outDir});
   assert.ok(res.elapsedMs < 3000, `构建耗时应小于 3000 ms，实际 ${res.elapsedMs} ms`);
-  assert.equal(res.meta.docCount, 27);
+  assert.equal(res.meta.docCount, 26);
   assert.ok(res.meta.edgeCount >= 60, `跨文档引用边应 >= 60，实际 ${res.meta.edgeCount}`);
   assert.equal(res.meta.commandCount, 16);
   assert.equal(res.meta.skillsCount, 16);
 
   const {stdout, stderr} = await execFileAsync(process.execPath, [scriptPath, '--check'], {cwd: project});
   assert.equal(stderr, '');
-  assert.match(stdout, /27 篇文档/);
+  assert.match(stdout, /26 篇文档/);
   assert.match(stdout, /16 项命令/);
   assert.match(stdout, /16 项技能/);
 });
@@ -60,13 +60,13 @@ test('docs-site-2：产出包完整、兼容 file:// 与子路径托管，零外
   assert.doesNotMatch(siteCss, /@import\b/i);
   assert.doesNotMatch(siteAppJs, /\bfetch\s*\(/i);
 
-  // 确认 docs/assets/ 全部唯一媒体文件均已复制且覆盖所有 HTML <img>/<source> 引用
+  // 确认 docs/assets/ 全部 16 个唯一媒体文件均已复制且覆盖所有 HTML <img>/<source> 引用
   const sourceAssets = (await fs.readdir(path.join(project, 'docs', 'assets'))).filter(n => !n.startsWith('.')).sort();
   const builtMedia = (await fs.readdir(path.join(outDir, 'media'))).sort();
   assert.deepEqual(builtMedia, sourceAssets);
-  assert.equal(builtMedia.length, 18);
+  assert.equal(builtMedia.length, 16);
 
-  // 确认全部 27 篇文档中引用的 media/* 与 files/* 在构建目录实际存在
+  // 确认全部 26 篇文档中引用的 media/* 与 files/* 在构建目录实际存在
   for (const doc of siteData.docs) {
     for (const m of doc.html.matchAll(/(?:src|srcset|href)="((?:media|files)\/[^"]+)"/g)) {
       const target = path.join(outDir, m[1]);
@@ -75,16 +75,19 @@ test('docs-site-2：产出包完整、兼容 file:// 与子路径托管，零外
   }
 });
 
-test('docs-site-3：数据包收录 27 篇文档、>=60 条引用边、16 命令与 16 技能且全部内部链接与中文锚点 100% 命中', async () => {
+test('docs-site-3：数据包收录 26 篇文档（剔除根 README.md）、16 命令与 16 技能且内部链接与中文锚点 100% 命中', async () => {
   const {data, validationErrors} = await collectSiteData(project);
   assert.deepEqual(validationErrors, []);
-  assert.equal(data.docs.length, 27);
+  assert.equal(data.docs.length, 26);
+  assert.equal(data.docs.some(d => d.id === 'README.md'), false, '站内不应再收录根 README.md');
+  assert.equal(data.groups.flatMap(g => g.docIds).includes('README.md'), false);
+  assert.deepEqual(data.groups.map(g => g.docIds.length), [3, 2, 7, 10, 4]);
   assert.ok(data.edges.length >= 60, `期望 >= 60 条引用边，实际 ${data.edges.length}`);
   assert.equal(data.commands.length, 16);
   assert.equal(data.skills.length, 16);
-  assert.equal(data.routes.length, 3);
   assert.equal(data.sandboxModules.length, 8);
   assert.equal(data.routingSteps.length, 5);
+  assert.deepEqual(data.skillBoards.map(b => b.label), ['世界构筑', '扮演', '写作', 'SillyTavern 适配']);
 
   // 校验 skills-lock.json 16 项技能精确一致
   const lock = JSON.parse(await fs.readFile(path.join(project, 'client', 'skills-lock.json'), 'utf8'));
@@ -108,12 +111,29 @@ test('docs-site-3：数据包收录 27 篇文档、>=60 条引用边、16 命令
   }
   assert.ok(internalLinks > 100, `期望站内链接 > 100，实际 ${internalLinks}`);
 
-  // 验证中文 URL 编码链接（如 参考/%E5%B0%8F%E8%AF%B4.md）与上级路径（../client/README.md）已正确转换
+  // 验证中文 URL 编码链接、上级路径与根 README 外链映射
   const docsReadme = data.docs.find(d => d.id === 'docs/README.md');
   assert.ok(docsReadme.outgoing.includes('docs/参考/小说.md'));
   assert.ok(docsReadme.outgoing.includes('client/README.md'));
-  assert.ok(docsReadme.html.includes('data-light-src="media/vis-doc-map-light.svg"'));
-  assert.ok(docsReadme.html.includes('data-dark-src="media/vis-doc-map-dark.svg"'));
+  assert.equal(docsReadme.html.includes('vis-doc-map'), false, 'docs/README.md 不应再包含已移除的 vis-doc-map');
+  assert.equal(docsReadme.html.includes('可视化文档站'), false);
+
+  const presetsReadme = data.docs.find(d => d.id === 'presets/README.md');
+  assert.match(presetsReadme.html, /href="https:\/\/github\.com\/groundgrounder\/Yggdrasill"[^>]*>项目首页<\/a>/);
+
+  // 验证 3 组机制 SVG 均包裹在 .spec-diagram 测绘点阵图框内并指向 #view=sandbox
+  for (const [docId, lightAsset, darkAsset, figTag] of [
+    ['docs/创作指南.md', 'media/vis-flywheel-light.svg', 'media/vis-flywheel-dark.svg', 'FIG 01 · WORKSPACE FLYWHEEL'],
+    ['docs/05-路由.md', 'media/vis-routing-light.svg', 'media/vis-routing-dark.svg', 'FIG 02 · ROUTING PIPELINE'],
+    ['docs/作者指南.md', 'media/vis-layers-light.svg', 'media/vis-layers-dark.svg', 'FIG 03 · LAYERS &amp; GATES'],
+  ]) {
+    const doc = data.docs.find(d => d.id === docId);
+    assert.ok(doc.html.includes('<figure class="spec-diagram">'), `${docId} 应使用 .spec-diagram 图框`);
+    assert.ok(doc.html.includes(`data-light-src="${lightAsset}"`), `${docId} 缺少亮色图 ${lightAsset}`);
+    assert.ok(doc.html.includes(`data-dark-src="${darkAsset}"`), `${docId} 缺少暗色图 ${darkAsset}`);
+    assert.ok(doc.html.includes(figTag), `${docId} 缺少图号 ${figTag}`);
+    assert.ok(doc.html.includes('href="#view=sandbox'), `${docId} 缺少跳转架构沙盘链接`);
+  }
 
   // 验证重名标题 -1 递增与 check-docs 规则一致
   const quickstart = data.docs.find(d => d.id === 'docs/快速上手.md');
@@ -210,26 +230,41 @@ test('docs-site-5：GitHub Pages 部署工作流具备最小权限、部署前�
   assert.equal(workflow.jobs.deploy.environment.url, '${{ steps.' + deployStep.id + '.outputs.page_url }}');
 });
 
-test('docs-site-6：README 入口卡转为站内路由且星图连通，docs/README.md 无自指小节', async () => {
-  const {data, validationErrors} = await collectSiteData(project);
-  assert.deepEqual(validationErrors, []);
+test('docs-site-6：精密测绘网格风模板、双态主题架构、无星图剖面沙盘与兼容路由契约', async t => {
+  const outDir = await makeTempDir(t);
+  await buildDocsSite({root: project, outDir});
 
-  const readme = data.docs.find(d => d.id === 'README.md');
-  assert.ok(readme.outgoing.includes('docs/快速上手.md'));
-  assert.ok(readme.outgoing.includes('docs/README.md'));
-  assert.equal(readme.outgoing.length, 2);
-  assert.equal(data.meta.edgeCount, 75);
+  const indexHtml = await fs.readFile(path.join(outDir, 'index.html'), 'utf8');
+  const siteCss = await fs.readFile(path.join(outDir, 'assets', 'site.css'), 'utf8');
+  const siteAppJs = await fs.readFile(path.join(outDir, 'assets', 'site-app.js'), 'utf8');
 
-  const cards = [...readme.html.matchAll(/<a\b[^>]*class="readme-card-link"[^>]*>/g)].map(m => m[0]);
-  assert.equal(cards.length, 3);
-  const hrefOf = tag => /href="([^"]*)"/.exec(tag)?.[1] ?? '';
-  const quickstartHref = hrefOf(cards[0]);
-  assert.ok(quickstartHref.startsWith('#doc='), `快速上手卡应为站内路由，实际 ${quickstartHref}`);
-  assert.equal(new URLSearchParams(quickstartHref.slice(1)).get('doc'), 'docs/快速上手.md');
-  assert.doesNotMatch(cards[0], /target="_blank"/);
-  assert.equal(hrefOf(cards[1]), '#view=atlas');
-  assert.doesNotMatch(cards[1], /target="_blank"/);
+  // 默认进入文档阅读模式，隐藏架构沙盘；移除旧星图与右栏关联胶囊墙
+  assert.match(indexHtml, /<section id="read-view" class="grid-read"[^>]*>(?!.*hidden)/);
+  assert.match(indexHtml, /<section id="sandbox-view" class="grid-sandbox"[^>]*hidden>/);
+  assert.ok(indexHtml.includes('文档阅读'));
+  assert.ok(indexHtml.includes('架构沙盘'));
+  assert.ok(indexHtml.includes('作品与路由'));
+  assert.ok(indexHtml.includes('命令与技能'));
+  assert.ok(indexHtml.includes('本页目录'));
+  assert.equal(indexHtml.includes('文档星图'), false);
+  assert.equal(indexHtml.includes('star-map'), false);
+  assert.equal(indexHtml.includes('关联文档'), false);
+  assert.equal(indexHtml.includes('outline-relations'), false);
+  assert.match(indexHtml, /<dialog id="search-dialog"[^>]*closedby="any"/);
 
-  const docsReadme = data.docs.find(d => d.id === 'docs/README.md');
-  assert.equal(docsReadme.html.includes('可视化文档站'), false);
+  // 现代 CSS 主题架构、A1 画廊黑白夜墨色板与原生界面着色
+  assert.match(siteCss, /color-scheme:\s*light dark;/);
+  assert.match(siteCss, /:has\(> head > meta\[name="color-scheme"\]\[content="dark"\]\)/);
+  assert.match(siteCss, /light-dark\(/);
+  assert.ok(siteCss.includes('#FAFAF8'));
+  assert.ok(siteCss.includes('#0D1117'));
+  assert.ok(siteCss.includes('::selection'));
+  assert.ok(siteCss.includes('scrollbar-color'));
+  assert.ok(siteCss.includes('accent-color'));
+  assert.equal(siteCss.includes('#476278'), false);
+  assert.equal(siteCss.includes('#8CA8BC'), false);
+
+  // Safari 对话框背景点击回退与旧 #view=atlas 兼容映射
+  assert.match(siteAppJs, /closedBy['"]?\s+in\s+HTMLDialogElement\.prototype/);
+  assert.match(siteAppJs, /viewParam === 'sandbox' \|\| viewParam === 'atlas'/);
 });

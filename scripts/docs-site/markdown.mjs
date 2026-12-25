@@ -70,6 +70,22 @@ function isExternalUrl(url) {
 }
 
 const DOCS_SITE_ROOT_URL = 'https://groundgrounder.github.io/Yggdrasill';
+const DEFAULT_REPO_URL = 'https://github.com/groundgrounder/Yggdrasill';
+
+const SPEC_DIAGRAMS = {
+  'media/vis-flywheel-light.svg': {
+    tag: 'FIG 01 · WORKSPACE FLYWHEEL',
+    target: '#view=sandbox&sub=workspace&focus=worldbook',
+  },
+  'media/vis-routing-light.svg': {
+    tag: 'FIG 02 · ROUTING PIPELINE',
+    target: '#view=sandbox&sub=workspace&step=seal',
+  },
+  'media/vis-layers-light.svg': {
+    tag: 'FIG 03 · LAYERS & GATES',
+    target: '#view=sandbox&sub=matrix',
+  },
+};
 
 function parseTagAttrs(tagText) {
   const attrs = {};
@@ -218,12 +234,7 @@ export function renderMarkdownDoc(docId, source, ctx) {
             return {kind: 'doc', docId: targetDoc, anchor, href: makeDocHash(targetDoc, anchor)};
           }
         } else {
-          // Site root opens the atlas; README's docs card also keeps the graph edge to the overview.
-          if (docId === 'README.md' && ctx.docSet.has('docs/README.md')) {
-            docLinks.push({to: 'docs/README.md', anchor: ''});
-            resolvedLinks.push({raw: cleaned, from: docId, to: 'docs/README.md', anchor: '', kind: 'doc'});
-          }
-          return {kind: 'site', href: '#view=atlas'};
+          return {kind: 'site', href: '#view=sandbox'};
         }
       }
       return {kind: 'external', href: cleaned};
@@ -246,6 +257,13 @@ export function renderMarkdownDoc(docId, source, ctx) {
       docLinks.push({to: targetPath, anchor: decodedAnchor});
       resolvedLinks.push({raw: cleaned, from: docId, to: targetPath, anchor: decodedAnchor, kind: 'doc'});
       return {kind: 'doc', docId: targetPath, anchor: decodedAnchor, href: makeDocHash(targetPath, decodedAnchor)};
+    }
+    // Root README.md is intentionally excluded from the docs site; route references back to GitHub.
+    if (targetPath === 'README.md') {
+      const repoUrl = ctx.repoUrl || DEFAULT_REPO_URL;
+      const href = decodedAnchor ? `${repoUrl}#${decodedAnchor}` : repoUrl;
+      resolvedLinks.push({raw: cleaned, from: docId, to: href, anchor: '', kind: 'external'});
+      return {kind: 'external', href};
     }
     if (ctx.assetMap.has(targetPath)) {
       const built = ctx.assetMap.get(targetPath);
@@ -315,6 +333,18 @@ export function renderMarkdownDoc(docId, source, ctx) {
         return `<a class="readme-card-link" href="${escapeAttr(target.href)}" target="_blank" rel="noopener noreferrer">${pictureHtml}</a>`;
       }
       return `<a class="readme-card-link" href="${escapeAttr(target.href)}">${pictureHtml}</a>`;
+    }
+    const specDiagram = SPEC_DIAGRAMS[lightResolved.built];
+    if (specDiagram) {
+      return [
+        '<figure class="spec-diagram">',
+        pictureHtml,
+        '<figcaption class="spec-foot">',
+        `<span>${escapeHtml(specDiagram.tag)}</span>`,
+        `<a href="${escapeAttr(specDiagram.target)}">在架构沙盘中查看 ↗</a>`,
+        '</figcaption>',
+        '</figure>',
+      ].join('');
     }
     return `<figure class="doc-figure">${pictureHtml}</figure>`;
   }

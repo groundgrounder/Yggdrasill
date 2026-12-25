@@ -1,7 +1,8 @@
 /**
  * Single-source-of-truth dataset compiler for the Yggdrasill docs site.
- * Reads the 27 checked Markdown documents, static assets, client/skills-lock.json,
- * and docs/参考/命令.md, producing structured graph, sandbox, and matrix metadata.
+ * Reads the 26 checked Markdown documents (excluding root README.md), static assets,
+ * client/skills-lock.json, and docs/参考/命令.md, producing structured workspace,
+ * routing, matrix, and full-text search metadata.
  */
 
 import * as fs from 'node:fs/promises';
@@ -12,7 +13,6 @@ export const REPO_URL = 'https://github.com/groundgrounder/Yggdrasill';
 export const SKILLS_REPO_URL = 'https://github.com/groundgrounder/yggdrasill-skills';
 
 const SINGLE_DOC_FILES = [
-  'README.md',
   'CHANGELOG.md',
   'presets/README.md',
   'client/README.md',
@@ -29,11 +29,11 @@ const EXTRA_REPO_FILES = [
 export const DOC_GROUPS = [
   {
     id: 'guide',
+    code: '01',
     label: '入门指南',
     shortLabel: '入门',
-    description: '产品入口、客户端安装与日常创作工作流',
+    description: '文档总览、客户端安装与日常创作工作流',
     files: [
-      'README.md',
       'docs/README.md',
       'docs/快速上手.md',
       'docs/创作指南.md',
@@ -41,6 +41,7 @@ export const DOC_GROUPS = [
   },
   {
     id: 'build',
+    code: '02',
     label: '世界书构筑',
     shortLabel: '构筑',
     description: '分层建库流程、审树门禁与文本写作规范',
@@ -51,6 +52,7 @@ export const DOC_GROUPS = [
   },
   {
     id: 'engine',
+    code: '03',
     label: '引擎机制',
     shortLabel: '引擎',
     description: '世界书结构、角色档案、事件树、状态协议、单轮路由与酒馆适配',
@@ -66,6 +68,7 @@ export const DOC_GROUPS = [
   },
   {
     id: 'reference',
+    code: '04',
     label: '参考手册',
     shortLabel: '参考',
     description: '字段速查表、规则错误码、命令行参数与统一术语',
@@ -84,7 +87,8 @@ export const DOC_GROUPS = [
   },
   {
     id: 'engineering',
-    label: '工程更新',
+    code: '05',
+    label: '工程说明',
     shortLabel: '工程',
     description: '全平台客户端架构、界面规范、可选酒馆预设与版本记录',
     files: [
@@ -96,13 +100,41 @@ export const DOC_GROUPS = [
   },
 ];
 
+const NAV_META = {
+  'docs/README.md': {code: 'INDEX', label: '文档总览'},
+  'docs/快速上手.md': {code: 'START', label: '快速上手'},
+  'docs/创作指南.md': {code: 'GUIDE', label: '创作指南'},
+  'docs/作者指南.md': {code: 'BUILD', label: '作者指南'},
+  'docs/写作规范.md': {code: 'NORMS', label: '写作规范'},
+  'docs/00-概述.md': {code: '00', label: '概述'},
+  'docs/01-世界书.md': {code: '01', label: '世界书'},
+  'docs/02-角色.md': {code: '02', label: '角色'},
+  'docs/03-事件.md': {code: '03', label: '事件'},
+  'docs/04-协议.md': {code: '04', label: '协议'},
+  'docs/05-路由.md': {code: '05', label: '路由'},
+  'docs/06-酒馆适配.md': {code: '06', label: '酒馆适配'},
+  'docs/参考/世界书.md': {code: 'BOOK', label: '世界书'},
+  'docs/参考/角色.md': {code: 'CHAR', label: '角色'},
+  'docs/参考/事件.md': {code: 'EVENT', label: '事件'},
+  'docs/参考/协议.md': {code: 'PROTO', label: '协议'},
+  'docs/参考/路由.md': {code: 'ROUTE', label: '路由'},
+  'docs/参考/小说.md': {code: 'NOVEL', label: '写作目录'},
+  'docs/参考/规范与扮演.md': {code: 'PLAY', label: '规范与扮演'},
+  'docs/参考/检查规则.md': {code: 'RULES', label: '检查规则'},
+  'docs/参考/命令.md': {code: 'CLI', label: '命令参考'},
+  'docs/术语.md': {code: 'TERM', label: '术语'},
+  'client/README.md': {code: 'APP', label: '客户端文档'},
+  'client/DESIGN.md': {code: 'UI', label: '设计规范'},
+  'presets/README.md': {code: 'CARD', label: '预设说明'},
+  'CHANGELOG.md': {code: 'LOG', label: '更新日志'},
+};
+
 export const READING_ROUTES = [
   {
     id: 'quickstart',
     label: '初次上手',
     description: '快速了解产品定位，完成客户端或命令行起步并掌握日常写作扮演流程',
     docs: [
-      'README.md',
       'docs/README.md',
       'docs/快速上手.md',
       'docs/创作指南.md',
@@ -148,7 +180,7 @@ export const SKILL_BOARDS = [
   {id: 'worldbuild', label: '世界构筑', description: '从立项通读、声明建模到骨架正文与空间地图'},
   {id: 'play', label: '扮演', description: '多存档互动扮演、后台状态维护与续章导出'},
   {id: 'novel', label: '写作', description: '故事线卷章管理、防吃书校验、同步设定与成书导出'},
-  {id: 'adapter', label: 'SillyTavern 可选扩展', description: '旧卡拆解迁移、主题定制、打包校验与聊天导入'},
+  {id: 'adapter', label: 'SillyTavern 适配', description: '旧卡拆解迁移、主题定制、打包校验与聊天导入'},
 ];
 
 export const SANDBOX_MODULES = [
@@ -726,7 +758,6 @@ async function walkMarkdown(absRoot, relDir) {
 }
 
 function buildShortTitle(docId, fullTitle) {
-  if (docId === 'README.md') return '项目首页';
   if (docId === 'docs/README.md') return '文档总览';
   if (docId === 'client/README.md') return '客户端文档';
   if (docId === 'client/DESIGN.md') return '设计规范';
@@ -739,7 +770,7 @@ function buildShortTitle(docId, fullTitle) {
 export async function collectSiteData(repoRoot) {
   const absRoot = path.resolve(repoRoot);
 
-  // 1. Discover the exact same 27 checked Markdown files as scripts/check-docs.mjs
+  // 1. Discover the 26 site Markdown files (root README.md stays on GitHub, outside the docs site)
   const discovered = [];
   for (const single of SINGLE_DOC_FILES) {
     if (await isRegularFile(path.join(absRoot, single))) discovered.push(single);
@@ -824,7 +855,7 @@ export async function collectSiteData(repoRoot) {
 
   for (const docId of orderedDocIds) {
     const text = await fs.readFile(path.join(absRoot, docId), 'utf8');
-    const rendered = renderMarkdownDoc(docId, text, {docSet, assetMap, fileMap});
+    const rendered = renderMarkdownDoc(docId, text, {docSet, assetMap, fileMap, repoUrl: REPO_URL});
     rawRendered.set(docId, rendered);
     anchorsByDoc.set(docId, new Set(rendered.anchors));
     totalAssetRefCount += rendered.assetRefs.length;
@@ -891,12 +922,16 @@ export async function collectSiteData(repoRoot) {
   // 7. Assemble final serializable docs array
   const docs = orderedDocIds.map((docId, index) => {
     const r = rawRendered.get(docId);
+    const shortTitle = buildShortTitle(docId, r.title);
+    const navMeta = NAV_META[docId] ?? {};
     return {
       id: docId,
       order: index,
       group: groupByDoc.get(docId),
       title: r.title,
-      shortTitle: buildShortTitle(docId, r.title),
+      shortTitle,
+      navLabel: navMeta.label ?? shortTitle,
+      navCode: navMeta.code ?? '',
       summary: r.summary,
       charCount: r.charCount,
       headings: r.headings,
@@ -911,6 +946,7 @@ export async function collectSiteData(repoRoot) {
 
   const groups = DOC_GROUPS.map(g => ({
     id: g.id,
+    code: g.code,
     label: g.label,
     shortLabel: g.shortLabel,
     description: g.description,
