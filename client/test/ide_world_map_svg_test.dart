@@ -406,4 +406,128 @@ void main() {
       },
     );
   });
+
+  group('矢量 ui.Picture LRU 缓存与像素一致性', () {
+    testWidgets(
+      '同文档同色板跨缩放尺寸与透明度仅录制 1 次，切换暗色板递增，clearCache 释放后可重录且 LRU 有界淘汰',
+      (WidgetTester tester) async {
+        SvgEngine.clearCache();
+        expect(SvgEngine.debugPictureRecordCount, 0);
+
+        const sampleSvg = '''
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 80">
+  <rect width="120" height="80" fill="var(--ygg-water, #c8d8e4)"/>
+  <circle cx="60" cy="40" r="18" fill="var(--ygg-accent, #a36a2b)"/>
+</svg>''';
+        final parsed = SvgEngine.parse(sampleSvg);
+        expect(parsed.ok, isTrue);
+        final doc = parsed.document!;
+
+        final lightPalette = SvgThemePalette.fromTokens(
+          YggThemeTokens.paperLight,
+          isDark: false,
+        );
+        final darkPalette = SvgThemePalette.fromTokens(
+          YggThemeTokens.charcoalDark,
+          isDark: true,
+        );
+
+        await tester.runAsync(() async {
+          // 模拟 50% / 100% / 300% targetRect 与不同透明度连续绘制
+          await _rasterizeSvg(doc, lightPalette, width: 60, height: 40, opacity: 0.5);
+          await _rasterizeSvg(doc, lightPalette, width: 120, height: 80, opacity: 1.0);
+          await _rasterizeSvg(doc, lightPalette, width: 360, height: 240, opacity: 0.92);
+          expect(SvgEngine.debugPictureRecordCount, 1);
+
+          // 切换暗色语义色板：分桶新增 1 次录制
+          await _rasterizeSvg(doc, darkPalette, width: 120, height: 80, opacity: 1.0);
+          expect(SvgEngine.debugPictureRecordCount, 2);
+
+          // 再次绘制亮色与暗色：均命中缓存
+          await _rasterizeSvg(doc, lightPalette, width: 240, height: 160, opacity: 0.8);
+          await _rasterizeSvg(doc, darkPalette, width: 240, height: 160, opacity: 0.6);
+          expect(SvgEngine.debugPictureRecordCount, 2);
+
+          // 清空缓存后归零，重新绘制可正常重录
+          SvgEngine.clearCache();
+          expect(SvgEngine.debugPictureRecordCount, 0);
+          final freshDoc = SvgEngine.parse(sampleSvg).document!;
+          await _rasterizeSvg(freshDoc, lightPalette, width: 120, height: 80);
+          expect(SvgEngine.debugPictureRecordCount, 1);
+
+          // 验证 LRU 上限（24 条）：写入 25 个不同文档会淘汰最旧条目，再次访问旧文档需重录
+          SvgEngine.clearCache();
+          final docs = <SvgDocument>[];
+          for (var i = 0; i < 25; i++) {
+            final s =
+                '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20">'
+                '<rect width="20" height="20" fill="#${(i * 9 + 16).toRadixString(16).padLeft(2, '0')}4466"/></svg>';
+            docs.add(SvgEngine.parse(s).document!);
+            await _rasterizeSvg(docs.last, lightPalette, width: 20, height: 20);
+          }
+          expect(SvgEngine.debugPictureRecordCount, 25);
+          // docs[1] 仍在缓存内（不新增录制）
+          await _rasterizeSvg(docs[1], lightPalette, width: 20, height: 20);
+          expect(SvgEngine.debugPictureRecordCount, 25);
+          // docs[0] 已被 LRU 淘汰，再次绘制触发重录（同时淘汰并 dispose 当前最旧条目）
+          await _rasterizeSvg(docs[0], lightPalette, width: 20, height: 20);
+          expect(SvgEngine.debugPictureRecordCount, 26);
+        });
+      },
+    );
+
+    testWidgets(
+      '含 evenodd、渐变、裁剪、图案、文本与 var(--ygg-...) 的 SVG 缓存回放像素完全一致',
+      (WidgetTester tester) async {
+        SvgEngine.clearCache();
+        const complexSvg = '''
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 120">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="var(--ygg-water, #c8d8e4)"/>
+      <stop offset="100%" stop-color="var(--ygg-land, #eae3d2)"/>
+    </linearGradient>
+    <clipPath id="frameClip">
+      <rect x="6" y="6" width="148" height="108" rx="6"/>
+    </clipPath>
+    <pattern id="dotPat" width="12" height="12" patternUnits="userSpaceOnUse">
+      <circle cx="6" cy="6" r="1.5" fill="var(--ygg-border, #d8d1c4)"/>
+    </pattern>
+  </defs>
+  <g clip-path="url(#frameClip)">
+    <rect x="0" y="0" width="160" height="120" fill="url(#bgGrad)"/>
+    <rect x="0" y="0" width="160" height="120" fill="url(#dotPat)"/>
+    <path fill="var(--ygg-accent, #a36a2b)" fill-rule="evenodd"
+      d="M 40 20 L 120 20 L 120 100 L 40 100 Z M 60 40 L 100 40 L 100 80 L 60 80 Z"/>
+    <text x="80" y="18" text-anchor="middle" font-size="10" fill="var(--ygg-ink, #22201d)">雾港</text>
+  </g>
+</svg>''';
+
+        final parsed = SvgEngine.parse(complexSvg);
+        expect(parsed.ok, isTrue);
+        final doc = parsed.document!;
+        final lightPalette = SvgThemePalette.fromTokens(
+          YggThemeTokens.paperLight,
+          isDark: false,
+        );
+
+        final first = await tester.runAsync(
+          () => _rasterizeSvg(doc, lightPalette, width: 160, height: 120),
+        );
+        final second = await tester.runAsync(
+          () => _rasterizeSvg(doc, lightPalette, width: 160, height: 120),
+        );
+        expect(SvgEngine.debugPictureRecordCount, 1);
+        expect(first, isNotNull);
+        expect(second, isNotNull);
+        expect(second, orderedEquals(first!));
+
+        // evenodd 镂空验证：环形实体区 (50, 60) 应为 accent 色，中心洞 (80, 60) 应露出底色而非 accent
+        final ringPixel = _pixelAt(first, 160, 50, 60);
+        final holePixel = _pixelAt(first, 160, 80, 60);
+        expect(ringPixel.toARGB32(), lightPalette.accent.toARGB32());
+        expect(holePixel.toARGB32(), isNot(equals(lightPalette.accent.toARGB32())));
+      },
+    );
+  });
 }

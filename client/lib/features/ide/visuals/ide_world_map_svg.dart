@@ -149,13 +149,22 @@ class SvgNode {
     required this.attributes,
     this.text = '',
     List<SvgNode>? children,
-  }) : children = children ?? <SvgNode>[];
+  }) : children = children ?? <SvgNode>[],
+       trimmedId = attributes['id']?.trim() ?? '',
+       classSet = _parseClassSet(attributes['class']);
 
   /// 文本节点以 `#text` 标识；元素节点为去命名空间前缀的小写标签名。
   final String tag;
   final Map<String, String> attributes;
   final String text;
   final List<SvgNode> children;
+  final String trimmedId;
+  final Set<String> classSet;
+
+  bool _basePathComputed = false;
+  Path? _cachedBasePath;
+  bool _transformComputed = false;
+  Float64List? _cachedTransform;
 
   bool get isText => tag == '#text';
   String? get id => attributes['id'];
@@ -166,22 +175,99 @@ class SvgNode {
     final h = attributes['href'] ?? attributes['xlink:href'];
     return h?.trim();
   }
+
+  Path? getOrBuildBasePath(Path? Function() builder) {
+    if (!_basePathComputed) {
+      _cachedBasePath = builder();
+      _basePathComputed = true;
+    }
+    return _cachedBasePath;
+  }
+
+  Float64List? getOrBuildTransformMatrix() {
+    if (!_transformComputed) {
+      final raw = attributes['transform'];
+      if (raw != null && raw.trim().isNotEmpty) {
+        _cachedTransform = _parseTransformMatrix(raw);
+      }
+      _transformComputed = true;
+    }
+    return _cachedTransform;
+  }
 }
 
 /// 简化 CSS 规则项。
 @immutable
 class SvgCssRule {
-  const SvgCssRule({
+  SvgCssRule({
     required this.selector,
     required this.specificity,
     required this.order,
     required this.declarations,
-  });
+    List<List<String>>? selectorParts,
+  }) : selectorParts = selectorParts ?? _compileSelectorParts(selector);
 
   final String selector;
   final int specificity;
   final int order;
   final Map<String, String> declarations;
+  final List<List<String>> selectorParts;
+}
+
+final RegExp _svgWsRe = RegExp(r'\s+');
+final RegExp _svgCssCommentRe = RegExp(r'/\*[\s\S]*?\*/');
+final RegExp _svgCssBlockRe = RegExp(r'([^{}]+)\{([^{}]*)\}');
+final RegExp _svgImportantRe = RegExp(r'\s*!important\s*$');
+final RegExp _svgSelectorSepRe = RegExp(r'[#.]');
+final RegExp _svgSimpleTokenRe = RegExp(r'([#.]?[A-Za-z0-9_-]+)');
+final RegExp _svgTransformFnRe = RegExp(r'([a-zA-Z]+)\s*\(([^)]*)\)');
+final RegExp _svgNumberListRe = RegExp(
+  r'[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?',
+);
+final RegExp _svgUrlFragmentRe = RegExp(
+  r'''url\(\s*['"]?#([^'"\s)]+)['"]?\s*\)''',
+  caseSensitive: false,
+);
+final RegExp _svgColorSplitRe = RegExp(r'[\s,]+');
+
+Set<String> _parseClassSet(String? rawClass) {
+  if (rawClass == null || rawClass.isEmpty) return const <String>{};
+  final result = <String>{};
+  for (final token in rawClass.split(_svgWsRe)) {
+    if (token.isNotEmpty) result.add(token);
+  }
+  return result.isEmpty ? const <String>{} : result;
+}
+
+List<List<String>> _compileSelectorParts(String selector) {
+  final parts = <List<String>>[];
+  for (final rawPart in selector.split(_svgWsRe)) {
+    if (rawPart.isEmpty) continue;
+    if (rawPart == '*' || rawPart == ':root') {
+      parts.add(<String>[rawPart]);
+      continue;
+    }
+    final tokens = <String>[];
+    for (final m in _svgSimpleTokenRe.allMatches(rawPart)) {
+      final tok = m.group(1)!;
+      if (tok.startsWith('#') || tok.startsWith('.')) {
+        tokens.add(tok);
+      } else {
+        tokens.add(tok.toLowerCase());
+      }
+    }
+    if (tokens.isNotEmpty) parts.add(tokens);
+  }
+  return parts;
+}
+
+bool _stringListEquals(List<String>? a, List<String>? b) {
+  if (identical(a, b)) return true;
+  if (a == null || b == null || a.length != b.length) return false;
+  for (var i = 0; i < a.length; i++) {
+    if (a[i] != b[i]) return false;
+  }
+  return true;
 }
 
 /// 与 `core/spatial.mjs::validateSafeSvg` 同口径的静态安全子集校验。
@@ -255,10 +341,18 @@ SvgValidationResult validateSafeSvgStatic(String source) {
   return SvgValidationResult(ok: errors.isEmpty, errors: errors);
 }
 
-/// 纯 Dart SVG 文档解析器与轻量 LRU 缓存（按内容哈希缓存解析树）。
+/// 纯 Dart SVG 文档解析器与轻量 LRU 缓存（按内容哈希缓存解析树与无损矢量 Picture）。
 class SvgEngine {
   static final Map<int, _CachedParseEntry> _cache = <int, _CachedParseEntry>{};
+  static final Map<_PictureCacheKey, _CachedPictureEntry> _pictureCache =
+      <_PictureCacheKey, _CachedPictureEntry>{};
   static const int _maxCacheEntries = 24;
+  static const int _maxPictureCacheEntries = 24;
+  static int _debugPictureRecordCount = 0;
+
+  /// 测试用：累计实际录制的 `ui.Picture` 次数（`clearCache` 时归零）。
+  @visibleForTesting
+  static int get debugPictureRecordCount => _debugPictureRecordCount;
 
   static int _fnv1aHash(String text) {
     var hash = 0x811c9dc5;
@@ -269,12 +363,22 @@ class SvgEngine {
     return hash ^ text.length;
   }
 
-  static void clearCache() => _cache.clear();
+  static void clearCache() {
+    _cache.clear();
+    for (final entry in _pictureCache.values) {
+      entry.picture.dispose();
+    }
+    _pictureCache.clear();
+    _debugPictureRecordCount = 0;
+  }
 
   static SvgParseResult parse(String source) {
     final key = _fnv1aHash(source);
     final cached = _cache[key];
     if (cached != null && cached.source == source) {
+      // 刷新 LRU 顺序
+      _cache.remove(key);
+      _cache[key] = cached;
       return cached.result;
     }
 
@@ -284,6 +388,57 @@ class SvgEngine {
     }
     _cache[key] = _CachedParseEntry(source: source, result: result);
     return result;
+  }
+
+  /// 获取或按 `viewBox` 空间录制无损矢量 `ui.Picture`（有界 LRU，淘汰时自动 `dispose`）。
+  static ui.Picture getOrRecordPicture({
+    required SvgDocument document,
+    required SvgThemePalette palette,
+    String? fontFamily,
+    List<String>? fontFamilyFallback,
+  }) {
+    final key = _PictureCacheKey(
+      contentHash: document.contentHash,
+      palette: palette,
+      fontFamily: fontFamily,
+      fontFamilyFallback: fontFamilyFallback == null
+          ? null
+          : List<String>.unmodifiable(fontFamilyFallback),
+    );
+    final existing = _pictureCache[key];
+    if (existing != null) {
+      if (identical(existing.document, document)) {
+        // 命中：移至 LRU 尾部
+        _pictureCache.remove(key);
+        _pictureCache[key] = existing;
+        return existing.picture;
+      }
+      // 哈希冲突或文档实例替换：移除并释放旧 Picture
+      _pictureCache.remove(key);
+      existing.picture.dispose();
+    }
+
+    final recorder = ui.PictureRecorder();
+    final recordCanvas = Canvas(recorder);
+    final renderer = _SvgCanvasRenderer(
+      document: document,
+      palette: palette,
+      fontFamily: fontFamily,
+      fontFamilyFallback: fontFamilyFallback,
+    );
+    renderer.renderDocumentContent(recordCanvas);
+    final picture = recorder.endRecording();
+    _debugPictureRecordCount++;
+
+    while (_pictureCache.length >= _maxPictureCacheEntries) {
+      final evicted = _pictureCache.remove(_pictureCache.keys.first);
+      evicted?.picture.dispose();
+    }
+    _pictureCache[key] = _CachedPictureEntry(
+      document: document,
+      picture: picture,
+    );
+    return picture;
   }
 
   static SvgParseResult _parseUncached(String source, int hash) {
@@ -364,7 +519,43 @@ class _CachedParseEntry {
   final SvgParseResult result;
 }
 
-/// 地图底图矢量绘制器（支持任意倍率 20%–320% 无损渲染、亮/暗语义主题自动适配）。
+class _PictureCacheKey {
+  const _PictureCacheKey({
+    required this.contentHash,
+    required this.palette,
+    required this.fontFamily,
+    required this.fontFamilyFallback,
+  });
+
+  final int contentHash;
+  final SvgThemePalette palette;
+  final String? fontFamily;
+  final List<String>? fontFamilyFallback;
+
+  @override
+  bool operator ==(Object other) =>
+      other is _PictureCacheKey &&
+      other.contentHash == contentHash &&
+      other.palette == palette &&
+      other.fontFamily == fontFamily &&
+      _stringListEquals(other.fontFamilyFallback, fontFamilyFallback);
+
+  @override
+  int get hashCode => Object.hash(
+    contentHash,
+    palette,
+    fontFamily,
+    fontFamilyFallback == null ? null : Object.hashAll(fontFamilyFallback!),
+  );
+}
+
+class _CachedPictureEntry {
+  const _CachedPictureEntry({required this.document, required this.picture});
+  final SvgDocument document;
+  final ui.Picture picture;
+}
+
+/// 地图底图矢量绘制器（支持任意倍率 20%–800% 无损渲染、亮/暗语义主题自动适配）。
 class WorldMapSvgBasemapPainter extends CustomPainter {
   const WorldMapSvgBasemapPainter({
     required this.document,
@@ -386,31 +577,60 @@ class WorldMapSvgBasemapPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    if (targetRect.width <= 0 || targetRect.height <= 0 || opacity <= 0) {
+    final vb = document.viewBox;
+    if (targetRect.width <= 0 ||
+        targetRect.height <= 0 ||
+        opacity <= 0 ||
+        vb.width <= 0 ||
+        vb.height <= 0) {
       return;
     }
-    final renderer = _SvgCanvasRenderer(
+
+    final picture = SvgEngine.getOrRecordPicture(
       document: document,
       palette: palette,
       fontFamily: fontFamily,
       fontFamilyFallback: fontFamilyFallback,
     );
-    renderer.render(
-      canvas,
-      targetRect,
-      opacity: opacity,
-      stretchToBounds: stretchToBounds,
+
+    canvas.save();
+    canvas.clipRect(targetRect);
+
+    final hasOpacityLayer = opacity < 0.999;
+    if (hasOpacityLayer) {
+      canvas.saveLayer(
+        targetRect,
+        Paint()..color = Color.fromRGBO(0, 0, 0, opacity.clamp(0.0, 1.0)),
+      );
+    }
+
+    final fit = _computeViewportTransform(
+      vb: vb,
+      target: targetRect,
+      preserveAspectRatio: stretchToBounds
+          ? 'none'
+          : document.preserveAspectRatio,
     );
+    canvas.translate(fit.tx, fit.ty);
+    canvas.scale(fit.sx, fit.sy);
+    canvas.drawPicture(picture);
+
+    if (hasOpacityLayer) {
+      canvas.restore();
+    }
+    canvas.restore();
   }
 
   @override
   bool shouldRepaint(covariant WorldMapSvgBasemapPainter oldDelegate) {
     return oldDelegate.document.contentHash != document.contentHash ||
+        !identical(oldDelegate.document, document) ||
         oldDelegate.palette != palette ||
         oldDelegate.targetRect != targetRect ||
         (oldDelegate.opacity - opacity).abs() > 1e-4 ||
         oldDelegate.stretchToBounds != stretchToBounds ||
-        oldDelegate.fontFamily != fontFamily;
+        oldDelegate.fontFamily != fontFamily ||
+        !_stringListEquals(oldDelegate.fontFamilyFallback, fontFamilyFallback);
   }
 }
 
@@ -689,13 +909,12 @@ class _SvgXmlParser {
 ({List<SvgCssRule> rules, Map<String, String> rootVars}) _parseStylesheet(
   String rawCss,
 ) {
-  final cleaned = rawCss.replaceAll(RegExp(r'/\*[\s\S]*?\*/'), ' ');
+  final cleaned = rawCss.replaceAll(_svgCssCommentRe, ' ');
   final rules = <SvgCssRule>[];
   final rootVars = <String, String>{};
   var order = 0;
 
-  final blockRe = RegExp(r'([^{}]+)\{([^{}]*)\}');
-  for (final m in blockRe.allMatches(cleaned)) {
+  for (final m in _svgCssBlockRe.allMatches(cleaned)) {
     final selectorGroup = m.group(1)?.trim() ?? '';
     final declBody = m.group(2)?.trim() ?? '';
     if (selectorGroup.isEmpty || declBody.isEmpty) continue;
@@ -721,6 +940,10 @@ class _SvgXmlParser {
       );
     }
   }
+  rules.sort((a, b) {
+    final sp = a.specificity.compareTo(b.specificity);
+    return sp != 0 ? sp : a.order.compareTo(b.order);
+  });
   return (rules: rules, rootVars: rootVars);
 }
 
@@ -732,7 +955,7 @@ Map<String, String> _parseInlineStyle(String raw) {
     final k = part.substring(0, idx).trim().toLowerCase();
     final v = part.substring(idx + 1).trim();
     if (k.isNotEmpty && v.isNotEmpty) {
-      out[k] = v.replaceFirst(RegExp(r'\s*!important\s*$'), '');
+      out[k] = v.replaceFirst(_svgImportantRe, '');
     }
   }
   return out;
@@ -740,11 +963,11 @@ Map<String, String> _parseInlineStyle(String raw) {
 
 int _selectorSpecificity(String selector) {
   var score = 0;
-  for (final part in selector.split(RegExp(r'\s+'))) {
+  for (final part in selector.split(_svgWsRe)) {
     if (part.isEmpty) continue;
     score += '#'.allMatches(part).length * 100;
     score += '.'.allMatches(part).length * 10;
-    final head = part.split(RegExp(r'[#.]')).first;
+    final head = part.split(_svgSelectorSepRe).first;
     if (head.isNotEmpty && head != '*' && !head.startsWith(':')) {
       score += 1;
     }
@@ -752,41 +975,35 @@ int _selectorSpecificity(String selector) {
   return score;
 }
 
-bool _matchesSimpleSelector(String simple, SvgNode node) {
-  if (simple == '*' || simple == ':root') {
-    return simple == '*' || node.tag == 'svg';
-  }
-  final tokenRe = RegExp(r'([#.]?[A-Za-z0-9_-]+)');
-  final tokens = tokenRe.allMatches(simple).map((m) => m.group(1)!).toList();
+bool _matchesSimpleTokens(List<String> tokens, SvgNode node) {
   if (tokens.isEmpty) return false;
-  final nodeClasses = (node.attr('class') ?? '')
-      .split(RegExp(r'\s+'))
-      .where((s) => s.isNotEmpty)
-      .toSet();
-  final nodeId = node.id?.trim() ?? '';
-
+  if (tokens.length == 1) {
+    final single = tokens[0];
+    if (single == '*') return true;
+    if (single == ':root') return node.tag == 'svg';
+  }
   for (final tok in tokens) {
-    if (tok.startsWith('#')) {
-      if (nodeId != tok.substring(1)) return false;
-    } else if (tok.startsWith('.')) {
-      if (!nodeClasses.contains(tok.substring(1))) return false;
+    final first = tok.codeUnitAt(0);
+    if (first == 0x23 /* # */ ) {
+      if (node.trimmedId != tok.substring(1)) return false;
+    } else if (first == 0x2E /* . */ ) {
+      if (!node.classSet.contains(tok.substring(1))) return false;
     } else {
-      if (node.tag != tok.toLowerCase()) return false;
+      if (node.tag != tok) return false;
     }
   }
   return true;
 }
 
-bool _matchesSelector(String selector, List<SvgNode> ancestorStack) {
-  final parts = selector
-      .split(RegExp(r'\s+'))
-      .where((s) => s.isNotEmpty)
-      .toList();
+bool _matchesCompiledSelector(
+  List<List<String>> parts,
+  List<SvgNode> ancestorStack,
+) {
   if (parts.isEmpty || ancestorStack.isEmpty) return false;
-  if (!_matchesSimpleSelector(parts.last, ancestorStack.last)) return false;
+  if (!_matchesSimpleTokens(parts.last, ancestorStack.last)) return false;
   var partIdx = parts.length - 2;
   for (var i = ancestorStack.length - 2; i >= 0 && partIdx >= 0; i--) {
-    if (_matchesSimpleSelector(parts[partIdx], ancestorStack[i])) {
+    if (_matchesSimpleTokens(parts[partIdx], ancestorStack[i])) {
       partIdx--;
     }
   }
@@ -883,6 +1100,64 @@ const Set<String> _presentationAttrs = <String>{
 // Canvas 矢量渲染引擎
 // =============================================================================
 
+({double tx, double ty, double sx, double sy}) _computeViewportTransform({
+  required Rect vb,
+  required Rect target,
+  required String preserveAspectRatio,
+}) {
+  final tokens = preserveAspectRatio
+      .trim()
+      .split(_svgWsRe)
+      .where((s) => s.isNotEmpty)
+      .toList();
+  final align = tokens.isNotEmpty ? tokens.first : 'xMidYMid';
+  final meetOrSlice = tokens.length >= 2 ? tokens[1] : 'meet';
+
+  if (align == 'none') {
+    final sx = target.width / vb.width;
+    final sy = target.height / vb.height;
+    return (
+      tx: target.left - vb.left * sx,
+      ty: target.top - vb.top * sy,
+      sx: sx,
+      sy: sy,
+    );
+  }
+
+  final rawSx = target.width / vb.width;
+  final rawSy = target.height / vb.height;
+  final scale = meetOrSlice == 'slice'
+      ? math.max(rawSx, rawSy)
+      : math.min(rawSx, rawSy);
+  final drawW = vb.width * scale;
+  final drawH = vb.height * scale;
+
+  double extraX;
+  if (align.startsWith('xMin')) {
+    extraX = 0;
+  } else if (align.startsWith('xMax')) {
+    extraX = target.width - drawW;
+  } else {
+    extraX = (target.width - drawW) / 2;
+  }
+
+  double extraY;
+  if (align.endsWith('YMin')) {
+    extraY = 0;
+  } else if (align.endsWith('YMax')) {
+    extraY = target.height - drawH;
+  } else {
+    extraY = (target.height - drawH) / 2;
+  }
+
+  return (
+    tx: target.left + extraX - vb.left * scale,
+    ty: target.top + extraY - vb.top * scale,
+    sx: scale,
+    sy: scale,
+  );
+}
+
 class _SvgCanvasRenderer {
   _SvgCanvasRenderer({
     required this.document,
@@ -909,35 +1184,10 @@ class _SvgCanvasRenderer {
     return true;
   }
 
-  void render(
-    Canvas canvas,
-    Rect targetRect, {
-    required double opacity,
-    required bool stretchToBounds,
-  }) {
+  void renderDocumentContent(Canvas canvas) {
     _renderOps = 0;
     final vb = document.viewBox;
     if (vb.width <= 0 || vb.height <= 0) return;
-
-    canvas.save();
-    canvas.clipRect(targetRect);
-
-    if (opacity < 0.999) {
-      canvas.saveLayer(
-        targetRect,
-        Paint()..color = Color.fromRGBO(0, 0, 0, opacity.clamp(0.0, 1.0)),
-      );
-    }
-
-    final fit = _computeViewportTransform(
-      vb: vb,
-      target: targetRect,
-      preserveAspectRatio: stretchToBounds
-          ? 'none'
-          : document.preserveAspectRatio,
-    );
-    canvas.translate(fit.tx, fit.ty);
-    canvas.scale(fit.sx, fit.sy);
 
     final baseStyle = _ComputedSvgStyle(color: palette.ink);
     final stack = <SvgNode>[document.root];
@@ -949,69 +1199,6 @@ class _SvgCanvasRenderer {
       stack,
       activeUseIds: <String>{},
       useDepth: 0,
-    );
-
-    if (opacity < 0.999) {
-      canvas.restore();
-    }
-    canvas.restore();
-  }
-
-  ({double tx, double ty, double sx, double sy}) _computeViewportTransform({
-    required Rect vb,
-    required Rect target,
-    required String preserveAspectRatio,
-  }) {
-    final tokens = preserveAspectRatio
-        .trim()
-        .split(RegExp(r'\s+'))
-        .where((s) => s.isNotEmpty)
-        .toList();
-    final align = tokens.isNotEmpty ? tokens.first : 'xMidYMid';
-    final meetOrSlice = tokens.length >= 2 ? tokens[1] : 'meet';
-
-    if (align == 'none') {
-      final sx = target.width / vb.width;
-      final sy = target.height / vb.height;
-      return (
-        tx: target.left - vb.left * sx,
-        ty: target.top - vb.top * sy,
-        sx: sx,
-        sy: sy,
-      );
-    }
-
-    final rawSx = target.width / vb.width;
-    final rawSy = target.height / vb.height;
-    final scale = meetOrSlice == 'slice'
-        ? math.max(rawSx, rawSy)
-        : math.min(rawSx, rawSy);
-    final drawW = vb.width * scale;
-    final drawH = vb.height * scale;
-
-    double extraX;
-    if (align.startsWith('xMin')) {
-      extraX = 0;
-    } else if (align.startsWith('xMax')) {
-      extraX = target.width - drawW;
-    } else {
-      extraX = (target.width - drawW) / 2;
-    }
-
-    double extraY;
-    if (align.endsWith('YMin')) {
-      extraY = 0;
-    } else if (align.endsWith('YMax')) {
-      extraY = target.height - drawH;
-    } else {
-      extraY = (target.height - drawH) / 2;
-    }
-
-    return (
-      tx: target.left + extraX - vb.left * scale,
-      ty: target.top + extraY - vb.top * scale,
-      sx: scale,
-      sy: scale,
     );
   }
 
@@ -1028,21 +1215,13 @@ class _SvgCanvasRenderer {
       }
     }
 
-    // 匹配 <style> CSS 规则并按 (specificity, order) 升序覆盖
-    final matched = <SvgCssRule>[];
+    // 匹配预排序后的 <style> CSS 规则并按 (specificity, order) 升序覆盖
     for (final rule in document.cssRules) {
-      if (_matchesSelector(rule.selector, stack)) {
-        matched.add(rule);
-      }
-    }
-    matched.sort((a, b) {
-      final sp = a.specificity.compareTo(b.specificity);
-      return sp != 0 ? sp : a.order.compareTo(b.order);
-    });
-    for (final rule in matched) {
-      for (final entry in rule.declarations.entries) {
-        if (_presentationAttrs.contains(entry.key)) {
-          map[entry.key] = entry.value;
+      if (_matchesCompiledSelector(rule.selectorParts, stack)) {
+        for (final entry in rule.declarations.entries) {
+          if (_presentationAttrs.contains(entry.key)) {
+            map[entry.key] = entry.value;
+          }
         }
       }
     }
@@ -1224,12 +1403,9 @@ class _SvgCanvasRenderer {
 
     canvas.save();
 
-    final transformAttr = node.attr('transform');
-    if (transformAttr != null && transformAttr.trim().isNotEmpty) {
-      final matrix = _parseTransformMatrix(transformAttr);
-      if (matrix != null) {
-        canvas.transform(matrix);
-      }
+    final matrix = node.getOrBuildTransformMatrix();
+    if (matrix != null) {
+      canvas.transform(matrix);
     }
 
     if (style.clipPathRef != null) {
@@ -1284,36 +1460,39 @@ class _SvgCanvasRenderer {
         );
       case 'path':
         if (style.visible) {
-          final d = node.attr('d') ?? '';
-          if (d.trim().isNotEmpty) {
-            final path = parseSvgPathData(d)..fillType = style.fillRule;
+          final basePath = node.getOrBuildBasePath(() {
+            final d = node.attr('d') ?? '';
+            return d.trim().isNotEmpty ? parseSvgPathData(d) : null;
+          });
+          if (basePath != null) {
+            final path = _pathWithFillRule(basePath, style.fillRule);
             _paintPath(canvas, path, style, activeUseIds, useDepth);
           }
         }
       case 'rect':
         if (style.visible) {
-          final path = _buildRectPath(node);
+          final path = node.getOrBuildBasePath(() => _buildRectPath(node));
           if (path != null) {
             _paintPath(canvas, path, style, activeUseIds, useDepth);
           }
         }
       case 'circle':
         if (style.visible) {
-          final path = _buildCirclePath(node);
+          final path = node.getOrBuildBasePath(() => _buildCirclePath(node));
           if (path != null) {
             _paintPath(canvas, path, style, activeUseIds, useDepth);
           }
         }
       case 'ellipse':
         if (style.visible) {
-          final path = _buildEllipsePath(node);
+          final path = node.getOrBuildBasePath(() => _buildEllipsePath(node));
           if (path != null) {
             _paintPath(canvas, path, style, activeUseIds, useDepth);
           }
         }
       case 'line':
         if (style.visible) {
-          final path = _buildLinePath(node);
+          final path = node.getOrBuildBasePath(() => _buildLinePath(node));
           if (path != null) {
             _paintPath(
               canvas,
@@ -1327,17 +1506,21 @@ class _SvgCanvasRenderer {
         }
       case 'polyline':
         if (style.visible) {
-          final path = _buildPolyPath(node, close: false);
-          if (path != null) {
-            path.fillType = style.fillRule;
+          final basePath = node.getOrBuildBasePath(
+            () => _buildPolyPath(node, close: false),
+          );
+          if (basePath != null) {
+            final path = _pathWithFillRule(basePath, style.fillRule);
             _paintPath(canvas, path, style, activeUseIds, useDepth);
           }
         }
       case 'polygon':
         if (style.visible) {
-          final path = _buildPolyPath(node, close: true);
-          if (path != null) {
-            path.fillType = style.fillRule;
+          final basePath = node.getOrBuildBasePath(
+            () => _buildPolyPath(node, close: true),
+          );
+          if (basePath != null) {
+            final path = _pathWithFillRule(basePath, style.fillRule);
             _paintPath(canvas, path, style, activeUseIds, useDepth);
           }
         }
@@ -1805,16 +1988,20 @@ class _SvgCanvasRenderer {
       Path? p;
       switch (child.tag) {
         case 'path':
-          final d = child.attr('d') ?? '';
-          if (d.trim().isNotEmpty) p = parseSvgPathData(d);
+          p = child.getOrBuildBasePath(() {
+            final d = child.attr('d') ?? '';
+            return d.trim().isNotEmpty ? parseSvgPathData(d) : null;
+          });
         case 'rect':
-          p = _buildRectPath(child);
+          p = child.getOrBuildBasePath(() => _buildRectPath(child));
         case 'circle':
-          p = _buildCirclePath(child);
+          p = child.getOrBuildBasePath(() => _buildCirclePath(child));
         case 'ellipse':
-          p = _buildEllipsePath(child);
+          p = child.getOrBuildBasePath(() => _buildEllipsePath(child));
         case 'polygon':
-          p = _buildPolyPath(child, close: true);
+          p = child.getOrBuildBasePath(
+            () => _buildPolyPath(child, close: true),
+          );
         case 'use':
           final href = child.hrefAttr();
           if (href != null && href.startsWith('#')) {
@@ -1833,11 +2020,8 @@ class _SvgCanvasRenderer {
           }
       }
       if (p != null) {
-        final tr = child.attr('transform');
-        if (tr != null && tr.trim().isNotEmpty) {
-          final mat = _parseTransformMatrix(tr);
-          if (mat != null) p = p.transform(mat);
-        }
+        final mat = child.getOrBuildTransformMatrix();
+        if (mat != null) p = p.transform(mat);
         combined.addPath(p, Offset.zero);
         hasShape = true;
       }
@@ -1881,7 +2065,7 @@ class _SvgCanvasRenderer {
     void collectText(SvgNode n, _ComputedSvgStyle curStyle) {
       for (final child in n.children) {
         if (child.isText) {
-          final collapsed = child.text.replaceAll(RegExp(r'\s+'), ' ');
+          final collapsed = child.text.replaceAll(_svgWsRe, ' ');
           if (collapsed.trim().isEmpty) continue;
           runs.add(
             _TextRun(
@@ -1908,7 +2092,7 @@ class _SvgCanvasRenderer {
           for (final tc in child.children) {
             if (tc.isText) buf.write(tc.text);
           }
-          final text = buf.toString().replaceAll(RegExp(r'\s+'), ' ').trim();
+          final text = buf.toString().replaceAll(_svgWsRe, ' ').trim();
           if (text.isNotEmpty) {
             runs.add(
               _TextRun(
@@ -2185,7 +2369,7 @@ class _SvgCanvasRenderer {
       final inner = lower.substring(lower.indexOf('(') + 1, lower.length - 1);
       final parts = inner
           .replaceAll('/', ' ')
-          .split(RegExp(r'[\s,]+'))
+          .split(_svgColorSplitRe)
           .where((s) => s.isNotEmpty)
           .toList();
       if (parts.length >= 3) {
@@ -2206,7 +2390,7 @@ class _SvgCanvasRenderer {
       final inner = lower.substring(lower.indexOf('(') + 1, lower.length - 1);
       final parts = inner
           .replaceAll('/', ' ')
-          .split(RegExp(r'[\s,]+'))
+          .split(_svgColorSplitRe)
           .where((s) => s.isNotEmpty)
           .toList();
       if (parts.length >= 3) {
@@ -2753,11 +2937,15 @@ class _PathScanner {
 // Transform、虚线与基础数值工具
 // =============================================================================
 
+Path _pathWithFillRule(Path basePath, PathFillType fillRule) {
+  if (basePath.fillType == fillRule) return basePath;
+  return Path.from(basePath)..fillType = fillRule;
+}
+
 Float64List? _parseTransformMatrix(String raw) {
-  final fnRe = RegExp(r'([a-zA-Z]+)\s*\(([^)]*)\)');
   final result = Matrix4.identity();
   var found = false;
-  for (final m in fnRe.allMatches(raw)) {
+  for (final m in _svgTransformFnRe.allMatches(raw)) {
     final name = m.group(1)!.toLowerCase();
     final args = _parseNumberList(m.group(2)!);
     final next = Matrix4.identity();
@@ -2870,9 +3058,8 @@ Rect? _parseViewBox(String? raw) {
 }
 
 List<double> _parseNumberList(String raw) {
-  final re = RegExp(r'[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?');
   final out = <double>[];
-  for (final m in re.allMatches(raw)) {
+  for (final m in _svgNumberListRe.allMatches(raw)) {
     final v = double.tryParse(m.group(0)!);
     if (v != null && v.isFinite) out.add(v);
   }
@@ -3019,10 +3206,7 @@ FontWeight _parseFontWeight(String? raw, FontWeight fallback) {
 
 String? _extractUrlFragment(String? raw) {
   if (raw == null) return null;
-  final m = RegExp(
-    r'''url\(\s*['"]?#([^'"\s)]+)['"]?\s*\)''',
-    caseSensitive: false,
-  ).firstMatch(raw.trim());
+  final m = _svgUrlFragmentRe.firstMatch(raw.trim());
   return m?.group(1)?.trim();
 }
 
