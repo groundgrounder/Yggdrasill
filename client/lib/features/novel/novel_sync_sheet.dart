@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../bridge/ygg_bridge.dart';
 import '../../l10n/app_localizations.dart';
+import '../../models/cli_agent_models.dart';
 import '../../models/novel_models.dart';
 import '../../theme/ygg_controls.dart';
 import '../../theme/ygg_icons.dart';
@@ -55,25 +56,32 @@ class _NovelSyncSheetState extends State<NovelSyncSheet> {
   NovelSyncProposalResultModel? _preview;
   String? _error;
   NovelJsonResponseStream? _responseStream;
+  CliAgentsConfigModel _cliConfig = CliAgentsConfigModel.defaults();
+  ChangeNotifier? _cliNotifier;
 
-  ModelProfile _effectiveModel() {
-    final bk = widget.settings.bookkeeperModel;
-    if (widget.settings.separateBookkeeper &&
-        bk.baseUrl.trim().isNotEmpty &&
-        bk.model.trim().isNotEmpty) {
-      return bk;
-    }
-    return widget.settings.primaryModel;
-  }
+  bool get _hasConfiguredModel => isRoleModelConfigured(
+    settings: widget.settings,
+    cliConfig: _cliConfig,
+    role: CliRoleSlot.bookkeeper,
+    isDesktop: mounted ? isCliAgentDesktopContext(context) : isCliAgentDesktopSupported(),
+  );
 
-  bool get _hasConfiguredModel {
-    final m = _effectiveModel();
-    return m.baseUrl.trim().isNotEmpty && m.model.trim().isNotEmpty;
-  }
+  String _effectiveModelLabel() => roleModelDisplayLabel(
+    settings: widget.settings,
+    cliConfig: _cliConfig,
+    role: CliRoleSlot.bookkeeper,
+    isDesktop: mounted ? isCliAgentDesktopContext(context) : isCliAgentDesktopSupported(),
+  );
 
   @override
   void initState() {
     super.initState();
+    _cliNotifier = CliAgentsConfigStore.notifierFor(widget.gateway);
+    _cliNotifier!.addListener(_onCliConfigChanged);
+    _cliConfig =
+        CliAgentsConfigStore.peek(widget.gateway, widget.appDataDir) ??
+        CliAgentsConfigModel.defaults();
+    unawaited(_loadCliConfig());
     if (widget.initialPreview != null) {
       _preview = widget.initialPreview;
       _proposalJson = widget.initialProposalJson ?? '{}';
@@ -81,8 +89,24 @@ class _NovelSyncSheetState extends State<NovelSyncSheet> {
     }
   }
 
+  void _onCliConfigChanged() {
+    final next = CliAgentsConfigStore.peek(widget.gateway, widget.appDataDir);
+    if (next == null || next == _cliConfig || !mounted) return;
+    setState(() => _cliConfig = next);
+  }
+
+  Future<void> _loadCliConfig() async {
+    final loaded = await CliAgentsConfigStore.load(
+      widget.gateway,
+      widget.appDataDir,
+    );
+    if (!mounted || loaded == _cliConfig) return;
+    setState(() => _cliConfig = loaded);
+  }
+
   @override
   void dispose() {
+    _cliNotifier?.removeListener(_onCliConfigChanged);
     unawaited(_responseStream?.cancel());
     super.dispose();
   }
@@ -103,7 +127,6 @@ class _NovelSyncSheetState extends State<NovelSyncSheet> {
         chapterId: widget.chapter.id,
       );
       final prompt = NovelSyncPromptModel.parse(promptRaw);
-      final profile = _effectiveModel();
       final responseMode =
           widget.settings.bookkeeperResponseMode == 'json_schema'
           ? LlmResponseMode.jsonSchema
@@ -118,20 +141,19 @@ class _NovelSyncSheetState extends State<NovelSyncSheet> {
         setState(() => _phase = _SyncPhase.extracting);
         final stream = NovelJsonResponseStream(
           widget.gateway,
-          LlmStreamRequest(
+          buildRoleLlmStreamRequest(
             requestId:
                 'novel-sync-${DateTime.now().microsecondsSinceEpoch}-$attempt',
-            endpointUrl: profile.baseUrl.trim(),
-            apiKey: profile.apiKey.trim(),
-            model: profile.model.trim(),
+            settings: widget.settings,
+            cliConfig: _cliConfig,
+            appDataDir: widget.appDataDir,
+            role: CliRoleSlot.bookkeeper,
+            isDesktop: isCliAgentDesktopContext(context),
             messages: messages,
             temperature: 0.0,
-            maxTokens: profile.maxTokens,
-            reasoningEffort: profile.reasoningEffort,
             responseMode: responseMode,
             jsonSchemaName: 'novel_sync_proposal',
             jsonSchemaJson: prompt.schemaJson,
-            extraHeaders: const <(String, String)>[],
           ),
         );
         _responseStream = stream;
@@ -452,7 +474,7 @@ class _NovelSyncSheetState extends State<NovelSyncSheet> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
             Text(
-              l10n.novelSyncReadyNotice(_effectiveModel().model.trim()),
+              l10n.novelSyncReadyNotice(_effectiveModelLabel()),
               style: Theme.of(context).textTheme.bodySmall?.copyWith(
                 color: tokens.inkPrimary,
                 height: 1.55,

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../../bridge/ygg_bridge.dart';
 import '../../l10n/app_localizations.dart';
+import '../../models/cli_agent_models.dart';
 import '../../models/novel_models.dart';
 import '../../theme/ygg_icons.dart';
 import '../../theme/ygg_tokens.dart';
@@ -17,6 +18,7 @@ class NovelConsistencySheet extends StatefulWidget {
   const NovelConsistencySheet({
     super.key,
     required this.gateway,
+    this.appDataDir = '',
     required this.settings,
     required this.report,
     required this.onOpenSettings,
@@ -24,6 +26,7 @@ class NovelConsistencySheet extends StatefulWidget {
   });
 
   final YggEngineGateway gateway;
+  final String appDataDir;
   final AppSettings settings;
   final NovelConsistencyReportModel report;
   final VoidCallback onOpenSettings;
@@ -39,27 +42,50 @@ class _NovelConsistencySheetState extends State<NovelConsistencySheet> {
   List<NovelConsistencyIssueModel>? _deepIssues;
   String? _deepError;
   NovelJsonResponseStream? _responseStream;
+  CliAgentsConfigModel _cliConfig = CliAgentsConfigModel.defaults();
+  ChangeNotifier? _cliNotifier;
+
+  @override
+  void initState() {
+    super.initState();
+    _cliNotifier = CliAgentsConfigStore.notifierFor(widget.gateway);
+    _cliNotifier!.addListener(_onCliConfigChanged);
+    _cliConfig =
+        CliAgentsConfigStore.peek(widget.gateway, widget.appDataDir) ??
+        CliAgentsConfigModel.defaults();
+    if (widget.appDataDir.trim().isNotEmpty) {
+      unawaited(_loadCliConfig());
+    }
+  }
+
+  void _onCliConfigChanged() {
+    final next = CliAgentsConfigStore.peek(widget.gateway, widget.appDataDir);
+    if (next == null || next == _cliConfig || !mounted) return;
+    setState(() => _cliConfig = next);
+  }
+
+  Future<void> _loadCliConfig() async {
+    final loaded = await CliAgentsConfigStore.load(
+      widget.gateway,
+      widget.appDataDir,
+    );
+    if (!mounted || loaded == _cliConfig) return;
+    setState(() => _cliConfig = loaded);
+  }
 
   @override
   void dispose() {
+    _cliNotifier?.removeListener(_onCliConfigChanged);
     unawaited(_responseStream?.cancel());
     super.dispose();
   }
 
-  ModelProfile _effectiveCheckerModel() {
-    final bk = widget.settings.bookkeeperModel;
-    if (widget.settings.separateBookkeeper &&
-        bk.baseUrl.trim().isNotEmpty &&
-        bk.model.trim().isNotEmpty) {
-      return bk;
-    }
-    return widget.settings.primaryModel;
-  }
-
-  bool get _hasConfiguredModel {
-    final m = _effectiveCheckerModel();
-    return m.baseUrl.trim().isNotEmpty && m.model.trim().isNotEmpty;
-  }
+  bool get _hasConfiguredModel => isRoleModelConfigured(
+    settings: widget.settings,
+    cliConfig: _cliConfig,
+    role: CliRoleSlot.bookkeeper,
+    isDesktop: mounted ? isCliAgentDesktopContext(context) : isCliAgentDesktopSupported(),
+  );
 
   Future<void> _runDeepCheck() async {
     if (_runningDeep) return;
@@ -73,7 +99,6 @@ class _NovelConsistencySheetState extends State<NovelConsistencySheet> {
       _deepError = null;
     });
 
-    final profile = _effectiveCheckerModel();
     final responseMode = widget.settings.bookkeeperResponseMode == 'json_schema'
         ? LlmResponseMode.jsonSchema
         : LlmResponseMode.promptJson;
@@ -86,20 +111,19 @@ class _NovelConsistencySheetState extends State<NovelConsistencySheet> {
       for (var attempt = 0; attempt < maxAttempts; attempt++) {
         final stream = NovelJsonResponseStream(
           widget.gateway,
-          LlmStreamRequest(
+          buildRoleLlmStreamRequest(
             requestId:
                 'novel-check-${DateTime.now().microsecondsSinceEpoch}-$attempt',
-            endpointUrl: profile.baseUrl.trim(),
-            apiKey: profile.apiKey.trim(),
-            model: profile.model.trim(),
+            settings: widget.settings,
+            cliConfig: _cliConfig,
+            appDataDir: widget.appDataDir,
+            role: CliRoleSlot.bookkeeper,
+            isDesktop: isCliAgentDesktopContext(context),
             messages: messages,
             temperature: 0.0,
-            maxTokens: profile.maxTokens,
-            reasoningEffort: profile.reasoningEffort,
             responseMode: responseMode,
             jsonSchemaName: 'novel_consistency_check',
             jsonSchemaJson: widget.report.deepCheckSchemaJson,
-            extraHeaders: const <(String, String)>[],
           ),
         );
         _responseStream = stream;

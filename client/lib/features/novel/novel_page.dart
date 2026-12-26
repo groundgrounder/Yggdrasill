@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import '../../app.dart';
 import '../../bridge/ygg_bridge.dart';
 import '../../l10n/app_localizations.dart';
+import '../../models/cli_agent_models.dart';
 import '../../models/norms_models.dart';
 import '../../models/novel_models.dart';
 import '../../models/play_models.dart';
@@ -351,6 +352,8 @@ class _NovelPageState extends State<NovelPage> {
   final TextEditingController _bodyCtrl = TextEditingController();
 
   late AppSettings _settings;
+  CliAgentsConfigModel _cliConfig = CliAgentsConfigModel.defaults();
+  ChangeNotifier? _cliNotifier;
   NovelWorkspaceModel? _workspace;
   WorldGraphModel? _graph;
   bool _loading = true;
@@ -382,6 +385,11 @@ class _NovelPageState extends State<NovelPage> {
   void initState() {
     super.initState();
     _settings = widget.settings;
+    _bindCliNotifier();
+    _cliConfig =
+        CliAgentsConfigStore.peek(widget.gateway, widget.appDataDir) ??
+        CliAgentsConfigModel.defaults();
+    unawaited(_loadCliConfig());
     _attachController(widget.controller);
     _titleCtrl.addListener(_onEditorChanged);
     _bodyCtrl.addListener(_onEditorChanged);
@@ -412,6 +420,19 @@ class _NovelPageState extends State<NovelPage> {
   @override
   void didUpdateWidget(covariant NovelPage oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.gateway, widget.gateway)) {
+      _cliNotifier?.removeListener(_onCliConfigChanged);
+      _bindCliNotifier();
+      _cliConfig =
+          CliAgentsConfigStore.peek(widget.gateway, widget.appDataDir) ??
+          CliAgentsConfigModel.defaults();
+      unawaited(_loadCliConfig());
+    } else if (oldWidget.appDataDir != widget.appDataDir) {
+      _cliConfig =
+          CliAgentsConfigStore.peek(widget.gateway, widget.appDataDir) ??
+          CliAgentsConfigModel.defaults();
+      unawaited(_loadCliConfig());
+    }
     _settings = widget.settings;
     if (oldWidget.controller != widget.controller) {
       oldWidget.controller?._detach(this);
@@ -419,8 +440,36 @@ class _NovelPageState extends State<NovelPage> {
     }
   }
 
+  void _bindCliNotifier() {
+    final next = CliAgentsConfigStore.notifierFor(widget.gateway);
+    _cliNotifier = next;
+    next.addListener(_onCliConfigChanged);
+  }
+
+  void _onCliConfigChanged() {
+    final next = CliAgentsConfigStore.peek(widget.gateway, widget.appDataDir);
+    if (next == null || next == _cliConfig || !mounted) return;
+    setState(() {
+      _cliConfig = next;
+      if (_isPrimaryModelConfigured) _showModelPrompt = false;
+    });
+  }
+
+  Future<void> _loadCliConfig() async {
+    final loaded = await CliAgentsConfigStore.load(
+      widget.gateway,
+      widget.appDataDir,
+    );
+    if (!mounted || loaded == _cliConfig) return;
+    setState(() {
+      _cliConfig = loaded;
+      if (_isPrimaryModelConfigured) _showModelPrompt = false;
+    });
+  }
+
   @override
   void dispose() {
+    _cliNotifier?.removeListener(_onCliConfigChanged);
     _chapterEpoch++;
     _streamEpoch++;
     widget.controller?._detach(this);
@@ -515,9 +564,12 @@ class _NovelPageState extends State<NovelPage> {
     );
   }
 
-  bool get _isPrimaryModelConfigured =>
-      _settings.primaryModel.baseUrl.trim().isNotEmpty &&
-      _settings.primaryModel.model.trim().isNotEmpty;
+  bool get _isPrimaryModelConfigured => isRoleModelConfigured(
+    settings: _settings,
+    cliConfig: _cliConfig,
+    role: CliRoleSlot.primary,
+    isDesktop: mounted ? isCliAgentDesktopContext(context) : isCliAgentDesktopSupported(),
+  );
 
   NovelChapterMetaModel? get _activeChapter =>
       _workspace?.chapterById(_activeChapterId);
@@ -1276,20 +1328,18 @@ class _NovelPageState extends State<NovelPage> {
       final ctx = NovelPovContextModel.parse(ctxRaw);
       setState(() => _streamingExcludedCount = ctx.excludedFutureEventCount);
 
-      final model = _settings.primaryModel;
       final reqId = 'novel-pov-${DateTime.now().microsecondsSinceEpoch}';
       _activeRequestId = reqId;
-      final req = LlmStreamRequest(
+      final req = buildRoleLlmStreamRequest(
         requestId: reqId,
-        endpointUrl: model.baseUrl.trim(),
-        apiKey: model.apiKey.trim(),
-        model: model.model.trim(),
+        settings: _settings,
+        cliConfig: _cliConfig,
+        appDataDir: widget.appDataDir,
+        role: CliRoleSlot.primary,
+        isDesktop: isCliAgentDesktopContext(context),
         messages: ctx.messages,
-        temperature: model.temperature ?? 0.8,
-        maxTokens: model.maxTokens,
-        reasoningEffort: model.reasoningEffort,
+        temperature: _settings.primaryModel.temperature ?? 0.8,
         responseMode: LlmResponseMode.text,
-        extraHeaders: const <(String, String)>[],
       );
 
       final buf = StringBuffer();
@@ -1388,6 +1438,7 @@ class _NovelPageState extends State<NovelPage> {
           context: context,
           builder: (_) => NovelConsistencySheet(
             gateway: widget.gateway,
+            appDataDir: widget.appDataDir,
             settings: _settings,
             report: report,
             asDialog: true,
@@ -1404,6 +1455,7 @@ class _NovelPageState extends State<NovelPage> {
           backgroundColor: Colors.transparent,
           builder: (_) => NovelConsistencySheet(
             gateway: widget.gateway,
+            appDataDir: widget.appDataDir,
             settings: _settings,
             report: report,
             onOpenSettings: () {

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../../bridge/ygg_bridge.dart';
 import '../../l10n/app_localizations.dart';
+import '../../models/cli_agent_models.dart';
 import '../../models/novel_models.dart';
 import '../../theme/ygg_icons.dart';
 import '../../theme/ygg_tokens.dart';
@@ -50,15 +51,39 @@ class _NovelPlayAdaptDialogState extends State<NovelPlayAdaptDialog> {
   String? _error;
   String? _activeRequestId;
   StreamSubscription<LlmStreamEvent>? _sub;
+  CliAgentsConfigModel _cliConfig = CliAgentsConfigModel.defaults();
+  ChangeNotifier? _cliNotifier;
 
   @override
   void initState() {
     super.initState();
+    _cliNotifier = CliAgentsConfigStore.notifierFor(widget.gateway);
+    _cliNotifier!.addListener(_onCliConfigChanged);
+    _cliConfig =
+        CliAgentsConfigStore.peek(widget.gateway, widget.appDataDir) ??
+        CliAgentsConfigModel.defaults();
+    unawaited(_loadCliConfig());
     _loadSaves();
+  }
+
+  void _onCliConfigChanged() {
+    final next = CliAgentsConfigStore.peek(widget.gateway, widget.appDataDir);
+    if (next == null || next == _cliConfig || !mounted) return;
+    setState(() => _cliConfig = next);
+  }
+
+  Future<void> _loadCliConfig() async {
+    final loaded = await CliAgentsConfigStore.load(
+      widget.gateway,
+      widget.appDataDir,
+    );
+    if (!mounted || loaded == _cliConfig) return;
+    setState(() => _cliConfig = loaded);
   }
 
   @override
   void dispose() {
+    _cliNotifier?.removeListener(_onCliConfigChanged);
     final reqId = _activeRequestId;
     _activeRequestId = null;
     if (reqId != null) {
@@ -71,9 +96,12 @@ class _NovelPlayAdaptDialogState extends State<NovelPlayAdaptDialog> {
     super.dispose();
   }
 
-  bool get _isModelConfigured =>
-      widget.settings.primaryModel.baseUrl.trim().isNotEmpty &&
-      widget.settings.primaryModel.model.trim().isNotEmpty;
+  bool get _isModelConfigured => isRoleModelConfigured(
+    settings: widget.settings,
+    cliConfig: _cliConfig,
+    role: CliRoleSlot.primary,
+    isDesktop: mounted ? isCliAgentDesktopContext(context) : isCliAgentDesktopSupported(),
+  );
 
   Future<void> _loadSaves() async {
     try {
@@ -143,6 +171,7 @@ class _NovelPlayAdaptDialogState extends State<NovelPlayAdaptDialog> {
       return;
     }
 
+    final isDesktop = isCliAgentDesktopContext(context);
     setState(() {
       _generating = true;
       _streamPreview = '';
@@ -165,20 +194,18 @@ class _NovelPlayAdaptDialogState extends State<NovelPlayAdaptDialog> {
       final activePlan = NovelPlayAdaptPlanModel.parse(rawPlan);
       final section = activePlan.selectedSection;
 
-      final model = widget.settings.primaryModel;
       final reqId = 'novel-adapt-${DateTime.now().microsecondsSinceEpoch}';
       _activeRequestId = reqId;
-      final req = LlmStreamRequest(
+      final req = buildRoleLlmStreamRequest(
         requestId: reqId,
-        endpointUrl: model.baseUrl.trim(),
-        apiKey: model.apiKey.trim(),
-        model: model.model.trim(),
+        settings: widget.settings,
+        cliConfig: _cliConfig,
+        appDataDir: widget.appDataDir,
+        role: CliRoleSlot.primary,
+        isDesktop: isDesktop,
         messages: activePlan.messages,
-        temperature: model.temperature ?? 0.7,
-        maxTokens: model.maxTokens,
-        reasoningEffort: model.reasoningEffort,
+        temperature: widget.settings.primaryModel.temperature ?? 0.7,
         responseMode: LlmResponseMode.text,
-        extraHeaders: const <(String, String)>[],
       );
 
       final buf = StringBuffer();

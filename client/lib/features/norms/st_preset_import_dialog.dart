@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 
 import '../../bridge/ygg_bridge.dart';
 import '../../l10n/app_localizations.dart';
+import '../../models/cli_agent_models.dart';
 import '../../models/norms_models.dart';
 import '../../theme/ygg_controls.dart';
 import '../../theme/ygg_icons.dart';
@@ -133,6 +134,8 @@ class _StPresetImportDialogState extends State<StPresetImportDialog> {
 
   NormsOverviewModel? _overview;
   AppSettings? _settings;
+  CliAgentsConfigModel _cliConfig = CliAgentsConfigModel.defaults();
+  ChangeNotifier? _cliNotifier;
   String? _fileName;
   StPresetParsedModel? _parsed;
   final Set<String> _selectedIds = <String>{};
@@ -157,9 +160,14 @@ class _StPresetImportDialogState extends State<StPresetImportDialog> {
   bool get _projectScopeAvailable => _overview?.projectScopeAvailable ?? false;
 
   bool get _hasConfiguredPrimaryModel {
-    final profile = _settings?.primaryModel;
-    if (profile == null) return false;
-    return profile.baseUrl.trim().isNotEmpty && profile.model.trim().isNotEmpty;
+    final settings = _settings;
+    if (settings == null) return false;
+    return isRoleModelConfigured(
+      settings: settings,
+      cliConfig: _cliConfig,
+      role: CliRoleSlot.primary,
+      isDesktop: mounted ? isCliAgentDesktopContext(context) : isCliAgentDesktopSupported(),
+    );
   }
 
   @override
@@ -168,11 +176,33 @@ class _StPresetImportDialogState extends State<StPresetImportDialog> {
     _overview = widget.initialOverview;
     _settings = widget.initialSettings;
     _offlineScope = _projectScopeAvailable ? 'project' : 'global';
+    _cliNotifier = CliAgentsConfigStore.notifierFor(widget.gateway);
+    _cliNotifier!.addListener(_onCliConfigChanged);
+    _cliConfig =
+        CliAgentsConfigStore.peek(widget.gateway, widget.appDataDir) ??
+        CliAgentsConfigModel.defaults();
+    unawaited(_loadCliConfig());
     _bootstrapMetadata();
+  }
+
+  void _onCliConfigChanged() {
+    final next = CliAgentsConfigStore.peek(widget.gateway, widget.appDataDir);
+    if (next == null || next == _cliConfig || !mounted) return;
+    setState(() => _cliConfig = next);
+  }
+
+  Future<void> _loadCliConfig() async {
+    final loaded = await CliAgentsConfigStore.load(
+      widget.gateway,
+      widget.appDataDir,
+    );
+    if (!mounted || loaded == _cliConfig) return;
+    setState(() => _cliConfig = loaded);
   }
 
   @override
   void dispose() {
+    _cliNotifier?.removeListener(_onCliConfigChanged);
     _cancelActiveStream();
     _disposeDraftCards();
     _aiGoalCtrl.dispose();
@@ -355,8 +385,8 @@ class _StPresetImportDialogState extends State<StPresetImportDialog> {
 
   Future<void> _startAiConvert(AppLocalizations l10n) async {
     final parsed = _parsed;
-    final profile = _settings?.primaryModel;
-    if (parsed == null || profile == null || !_hasConfiguredPrimaryModel) {
+    final settings = _settings;
+    if (parsed == null || settings == null || !_hasConfiguredPrimaryModel) {
       return;
     }
     if (_selectedIds.isEmpty) {
@@ -396,17 +426,15 @@ class _StPresetImportDialogState extends State<StPresetImportDialog> {
           )
           .toList(growable: false);
       final reqId = 'st-import-${++_reqSeq}-${DateTime.now().microsecondsSinceEpoch}';
-      final req = LlmStreamRequest(
+      final req = buildRoleLlmStreamRequest(
         requestId: reqId,
-        endpointUrl: profile.baseUrl.trim(),
-        apiKey: profile.apiKey.trim(),
-        model: profile.model.trim(),
+        settings: settings,
+        cliConfig: _cliConfig,
+        appDataDir: widget.appDataDir,
+        role: CliRoleSlot.primary,
+        isDesktop: isCliAgentDesktopContext(context),
         messages: rawMsgs,
-        temperature: profile.temperature,
-        maxTokens: profile.maxTokens,
-        reasoningEffort: profile.reasoningEffort,
         responseMode: LlmResponseMode.promptJson,
-        extraHeaders: const <(String, String)>[],
       );
       _activeRequestId = reqId;
       final completer = Completer<void>();
@@ -1283,7 +1311,15 @@ class _StPresetImportDialogState extends State<StPresetImportDialog> {
     AppLocalizations l10n,
     YggThemeTokens tokens,
   ) {
-    final modelName = _settings?.primaryModel.model.trim() ?? '';
+    final settings = _settings;
+    final modelName = settings == null
+        ? ''
+        : roleModelDisplayLabel(
+            settings: settings,
+            cliConfig: _cliConfig,
+            role: CliRoleSlot.primary,
+            isDesktop: isCliAgentDesktopContext(context),
+          );
     final canDefault =
         _projectScopeAvailable &&
         _draftCards.any(

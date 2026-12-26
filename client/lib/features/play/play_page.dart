@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import '../../app.dart';
 import '../../bridge/ygg_bridge.dart';
 import '../../l10n/app_localizations.dart';
+import '../../models/cli_agent_models.dart';
 import '../../models/norms_models.dart';
 import '../../models/play_models.dart';
 import '../../theme/ygg_controls.dart';
@@ -279,11 +280,18 @@ class _PlayPageState extends State<PlayPage> {
   String? _turnWarning;
   List<String> _turnOptionChips = const <String>[];
   late AppSettings _settings;
+  CliAgentsConfigModel _cliConfig = CliAgentsConfigModel.defaults();
+  ChangeNotifier? _cliNotifier;
 
   @override
   void initState() {
     super.initState();
     _settings = widget.settings;
+    _bindCliNotifier();
+    _cliConfig =
+        CliAgentsConfigStore.peek(widget.gateway, widget.appDataDir) ??
+        CliAgentsConfigModel.defaults();
+    unawaited(_loadCliConfig());
     _attachController(widget.controller);
     if (widget.initialSession != null) {
       _session = widget.initialSession;
@@ -319,6 +327,19 @@ class _PlayPageState extends State<PlayPage> {
   @override
   void didUpdateWidget(covariant PlayPage oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.gateway, widget.gateway)) {
+      _cliNotifier?.removeListener(_onCliConfigChanged);
+      _bindCliNotifier();
+      _cliConfig =
+          CliAgentsConfigStore.peek(widget.gateway, widget.appDataDir) ??
+          CliAgentsConfigModel.defaults();
+      unawaited(_loadCliConfig());
+    } else if (oldWidget.appDataDir != widget.appDataDir) {
+      _cliConfig =
+          CliAgentsConfigStore.peek(widget.gateway, widget.appDataDir) ??
+          CliAgentsConfigModel.defaults();
+      unawaited(_loadCliConfig());
+    }
     if (oldWidget.settings != widget.settings) {
       _settings = widget.settings;
       if (_isPrimaryModelConfigured) _showConfigPrompt = false;
@@ -327,6 +348,33 @@ class _PlayPageState extends State<PlayPage> {
       oldWidget.controller?._detach(this);
       _attachController(widget.controller);
     }
+  }
+
+  void _bindCliNotifier() {
+    final next = CliAgentsConfigStore.notifierFor(widget.gateway);
+    _cliNotifier = next;
+    next.addListener(_onCliConfigChanged);
+  }
+
+  void _onCliConfigChanged() {
+    final next = CliAgentsConfigStore.peek(widget.gateway, widget.appDataDir);
+    if (next == null || next == _cliConfig || !mounted) return;
+    setState(() {
+      _cliConfig = next;
+      if (_isPrimaryModelConfigured) _showConfigPrompt = false;
+    });
+  }
+
+  Future<void> _loadCliConfig() async {
+    final loaded = await CliAgentsConfigStore.load(
+      widget.gateway,
+      widget.appDataDir,
+    );
+    if (!mounted || loaded == _cliConfig) return;
+    setState(() {
+      _cliConfig = loaded;
+      if (_isPrimaryModelConfigured) _showConfigPrompt = false;
+    });
   }
 
   void _handleSettingsUpdated(AppSettings next) {
@@ -339,6 +387,7 @@ class _PlayPageState extends State<PlayPage> {
 
   @override
   void dispose() {
+    _cliNotifier?.removeListener(_onCliConfigChanged);
     _turnEpoch++;
     widget.controller?._detach(this);
     final reqId = _activeRequestId;
@@ -442,9 +491,12 @@ class _PlayPageState extends State<PlayPage> {
     );
   }
 
-  bool get _isPrimaryModelConfigured =>
-      _settings.primaryModel.baseUrl.trim().isNotEmpty &&
-      _settings.primaryModel.model.trim().isNotEmpty;
+  bool get _isPrimaryModelConfigured => isRoleModelConfigured(
+    settings: _settings,
+    cliConfig: _cliConfig,
+    role: CliRoleSlot.primary,
+    isDesktop: mounted ? isCliAgentDesktopContext(context) : isCliAgentDesktopSupported(),
+  );
 
   Future<void> _loadSession() async {
     setState(() {
@@ -564,19 +616,18 @@ class _PlayPageState extends State<PlayPage> {
       var cancelled = false;
       String? streamErr;
 
+      final isDesktop = isCliAgentDesktopContext(context);
       _streamSub = widget.gateway
           .llmStreamChat(
-            LlmStreamRequest(
+            buildRoleLlmStreamRequest(
               requestId: reqId,
-              endpointUrl: _settings.primaryModel.baseUrl,
-              apiKey: _settings.primaryModel.apiKey,
-              model: _settings.primaryModel.model,
+              settings: _settings,
+              cliConfig: _cliConfig,
+              appDataDir: widget.appDataDir,
+              role: CliRoleSlot.primary,
+              isDesktop: isDesktop,
               messages: messages,
-              temperature: _settings.primaryModel.temperature,
-              maxTokens: _settings.primaryModel.maxTokens,
-              reasoningEffort: _settings.primaryModel.reasoningEffort,
               responseMode: LlmResponseMode.text,
-              extraHeaders: const <(String, String)>[],
             ),
           )
           .listen(
@@ -729,6 +780,7 @@ class _PlayPageState extends State<PlayPage> {
         epoch == _turnEpoch &&
         _session?.activeSaveId == targetSaveId;
     bool wasStopped() => _bookkeeperCancelledEpoch == epoch;
+    final isDesktop = isCliAgentDesktopContext(context);
 
     var committed = false;
     var cancelled = false;
@@ -747,13 +799,6 @@ class _PlayPageState extends State<PlayPage> {
       final schemaJson = jsonEncode(keeperMap['schema']);
       final promptGuide = (keeperMap['promptGuide'] as String?)?.trim() ?? '';
 
-      final useSeparate =
-          _settings.separateBookkeeper &&
-          _settings.bookkeeperModel.baseUrl.trim().isNotEmpty &&
-          _settings.bookkeeperModel.model.trim().isNotEmpty;
-      final profile = useSeparate
-          ? _settings.bookkeeperModel
-          : _settings.primaryModel;
       final responseMode = _settings.bookkeeperResponseMode == 'json_schema'
           ? LlmResponseMode.jsonSchema
           : LlmResponseMode.promptJson;
@@ -775,22 +820,21 @@ class _PlayPageState extends State<PlayPage> {
         try {
           _bookkeeperSub = widget.gateway
               .llmStreamChat(
-                LlmStreamRequest(
+                buildRoleLlmStreamRequest(
                   requestId: reqId,
-                  endpointUrl: profile.baseUrl,
-                  apiKey: profile.apiKey,
-                  model: profile.model,
+                  settings: _settings,
+                  cliConfig: _cliConfig,
+                  appDataDir: widget.appDataDir,
+                  role: CliRoleSlot.bookkeeper,
+                  isDesktop: isDesktop,
                   messages: <LlmMessage>[
                     LlmMessage(role: 'system', content: effectiveSystemPrompt),
                     LlmMessage(role: 'user', content: attemptUserPrompt),
                   ],
                   temperature: 0.0,
-                  maxTokens: profile.maxTokens,
-                  reasoningEffort: profile.reasoningEffort,
                   responseMode: responseMode,
                   jsonSchemaName: 'ygg_bookkeeper',
                   jsonSchemaJson: useGuide ? null : schemaJson,
-                  extraHeaders: const <(String, String)>[],
                 ),
               )
               .listen(
