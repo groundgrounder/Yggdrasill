@@ -19,6 +19,7 @@ export const USAGE = CHECK_USAGE
   + '      ygg novel <子动作> [--help]\n'
   + '      ygg norms <子动作> [--help]\n'
   + '      ygg map <子动作> [--help]\n'
+  + '      ygg mcp [--project <项目目录>] [--skills-dir <技能目录>] [--read-only] [--help]\n'
   + '      ygg [--help | -h] [--version | -v]\n';
 
 export async function runCheck(args, {cwd = process.cwd(), stdout = process.stdout, stderr = process.stderr,

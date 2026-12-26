@@ -17,11 +17,13 @@ import {runUnpack} from './unpack.mjs';
 import {runPlay} from './play.mjs';
 import {runNovel} from './novel.mjs';
 import {runNorms} from './norms.mjs';
+import {runMcp} from './mcp.mjs';
 
 const SUBCOMMANDS = {map: runMap, pack: runPack, unpack: runUnpack, if: runIf, trace: runTrace, preview: runPreview, context: runContext,
-  tree: runTree, status: runStatus, init: runInit, format: runFormat, migrate: runMigrate, play: runPlay, novel: runNovel, norms: runNorms};
+  tree: runTree, status: runStatus, init: runInit, format: runFormat, migrate: runMigrate, play: runPlay, novel: runNovel, norms: runNorms,
+  mcp: runMcp};
 
-export async function runCli(args, {cwd = process.cwd(), stdout = process.stdout, stderr = process.stderr, fs, path: injectedPath} = {}) {
+export async function runCli(args, {cwd = process.cwd(), stdin, stdout = process.stdout, stderr = process.stderr, fs, path: injectedPath, env} = {}) {
   if (args.length === 1 && (args[0] === '--help' || args[0] === '-h')) {
     stdout.write(USAGE);
     return 0;
@@ -31,7 +33,7 @@ export async function runCli(args, {cwd = process.cwd(), stdout = process.stdout
     stdout.write(`yggdrasill ${pkg.version}\n`);
     return 0;
   }
-  const context = {cwd, stdout, stderr, ...(fs ? {fs} : {}), ...(injectedPath ? {path: injectedPath} : {})};
+  const context = {cwd, ...(stdin ? {stdin} : {}), stdout, stderr, ...(fs ? {fs} : {}), ...(injectedPath ? {path: injectedPath} : {}), ...(env ? {env} : {})};
   const command = SUBCOMMANDS[args[0]];
   if (command) return command(args.slice(1), context);
   return runCheck(args, context);
