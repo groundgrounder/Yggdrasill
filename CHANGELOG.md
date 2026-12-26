@@ -2,6 +2,33 @@
 
 本文件记录 Yggdrasill（世界树）各版本的公开变更。
 
+## [1.3.2] - 2026-12-27
+
+### 新增
+
+- 桌面端 AI 助手新增本机 CLI Agent 内联交互提问卡片：支持单选（含「其他」自定义输入）、多选（最小和最大项数校验）、是与否切换、文本、整数、小数和密码遮罩输入，提交或跳过后收起为紧凑摘要，密码字段回答不写入会话记录。
+
+### 修复
+
+- 修复桌面端使用本机 CLI Agent 时，CLI 发出的交互提问表单和多项选择请求被混入工具执行审批的问题：将 ACP `elicitation/create`、携带多个互斥批准项或问题列表的 `session/request_permission`，以及 Codex `item/tool/requestUserInput` 和 `mcpServer/elicitation/request` 拆分为独立的用户提问通道，在「自动允许」和「只读」权限档位下均会暂停等待用户作答并在等待期间暂停轮次超时计时，常规单次工具执行审批保持原有行为；无聊天面板的后台单轮生成遇到提问请求时自动跳过，避免后台调用挂起。
+
+### 变更
+
+- SillyTavern 酒馆适配保持 66 个程序文件，程序指纹维持 `de5d34d72bea7c7460639f54bc764613c60c75e73bea887d55bdf7550a9cd9fd`，与 `v1.1.0` 至 `v1.3.1` 存档兼容。
+
+### 发布产物
+
+- `Yggdrasill-1.3.2-macos-arm64.dmg`
+- `Yggdrasill-1.3.2-windows-x64.zip`
+- `Yggdrasill-1.3.2-windows-x64-setup.exe`
+- `Yggdrasill-1.3.2-linux-x64.tar.gz`
+- `Yggdrasill-1.3.2-linux-x64.deb`
+- `Yggdrasill-1.3.2-linux-x64.rpm`
+- `Yggdrasill-1.3.2-android.apk`
+- `sanguo-yanyi-ch01-03.json`
+- `yggdrasill.json`
+- `SHA256SUMS.txt`
+
 ## [1.3.1] - 2026-12-26
 
 ### 变更
