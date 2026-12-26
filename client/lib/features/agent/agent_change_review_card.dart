@@ -276,6 +276,7 @@ class AgentHistorySheet extends StatefulWidget {
 }
 
 class _AgentHistorySheetState extends State<AgentHistorySheet> {
+  final ScrollController _listScrollCtrl = ScrollController();
   List<AgentTurnChangeSummary> _snapshots = const <AgentTurnChangeSummary>[];
   bool _loading = true;
   String? _error;
@@ -285,6 +286,12 @@ class _AgentHistorySheetState extends State<AgentHistorySheet> {
   void initState() {
     super.initState();
     _load();
+  }
+
+  @override
+  void dispose() {
+    _listScrollCtrl.dispose();
+    super.dispose();
   }
 
   Future<void> _load() async {
@@ -445,25 +452,35 @@ class _AgentHistorySheetState extends State<AgentHistorySheet> {
                     textAlign: TextAlign.center,
                   ),
                 )
-              : ListView.separated(
-                  padding: const EdgeInsets.all(YggSpacing.md),
-                  itemCount: _snapshots.length,
-                  separatorBuilder: (_, _) => const SizedBox(height: 10),
-                  itemBuilder: (BuildContext ctx, int idx) {
-                    final item = _snapshots[idx];
-                    return AgentChangeReviewCard(
-                      summary: item,
-                      showPromptPreview: true,
-                      rollingBack: _rollingSnapshotId == item.snapshotId,
-                      onOpenFile: widget.onOpenFile != null
-                          ? (String path) {
-                              Navigator.of(context).pop();
-                              widget.onOpenFile!(path);
-                            }
-                          : null,
-                      onRollback: () => _confirmAndRollback(item),
-                    );
-                  },
+              : Scrollbar(
+                  controller: _listScrollCtrl,
+                  child: ScrollConfiguration(
+                    behavior: ScrollConfiguration.of(
+                      context,
+                    ).copyWith(scrollbars: false),
+                    child: ListView.separated(
+                      controller: _listScrollCtrl,
+                      primary: false,
+                      padding: const EdgeInsets.all(YggSpacing.md),
+                      itemCount: _snapshots.length,
+                      separatorBuilder: (_, _) => const SizedBox(height: 10),
+                      itemBuilder: (BuildContext ctx, int idx) {
+                        final item = _snapshots[idx];
+                        return AgentChangeReviewCard(
+                          summary: item,
+                          showPromptPreview: true,
+                          rollingBack: _rollingSnapshotId == item.snapshotId,
+                          onOpenFile: widget.onOpenFile != null
+                              ? (String path) {
+                                  Navigator.of(context).pop();
+                                  widget.onOpenFile!(path);
+                                }
+                              : null,
+                          onRollback: () => _confirmAndRollback(item),
+                        );
+                      },
+                    ),
+                  ),
                 ),
         ),
       ],

@@ -37,6 +37,7 @@ class AgentSkillDetailView extends StatefulWidget {
 
 class _AgentSkillDetailViewState extends State<AgentSkillDetailView> {
   final TextEditingController _editorCtrl = TextEditingController();
+  final ScrollController _fileChipScrollCtrl = ScrollController();
 
   AgentSkillFileView? _fileView;
   String? _activeRefPath; // null => SKILL.md
@@ -67,6 +68,7 @@ class _AgentSkillDetailViewState extends State<AgentSkillDetailView> {
   @override
   void dispose() {
     _editorCtrl.dispose();
+    _fileChipScrollCtrl.dispose();
     super.dispose();
   }
 
@@ -394,43 +396,50 @@ class _AgentSkillDetailViewState extends State<AgentSkillDetailView> {
         // 文件切换条：SKILL.md + references/
         Padding(
           padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: <Widget>[
-                _FileChip(
-                  chipKey: const Key('agent-ext-file-SKILL.md'),
-                  label: 'SKILL.md',
-                  selected: _activeRefPath == null,
-                  onTap: () => _loadFile(
-                    refPath: null,
-                    officialOnly: _viewingOfficial,
-                  ),
-                ),
-                for (final ref in references) ...<Widget>[
-                  const SizedBox(width: 6),
+          child: ScrollConfiguration(
+            behavior: ScrollConfiguration.of(
+              context,
+            ).copyWith(scrollbars: false),
+            child: SingleChildScrollView(
+              controller: _fileChipScrollCtrl,
+              primary: false,
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: <Widget>[
                   _FileChip(
-                    chipKey: Key('agent-ext-file-$ref'),
-                    label: ref.startsWith('references/')
-                        ? ref.substring('references/'.length)
-                        : ref,
-                    selected: _activeRefPath == ref,
+                    chipKey: const Key('agent-ext-file-SKILL.md'),
+                    label: 'SKILL.md',
+                    selected: _activeRefPath == null,
                     onTap: () => _loadFile(
-                      refPath: ref,
+                      refPath: null,
                       officialOnly: _viewingOfficial,
                     ),
                   ),
+                  for (final ref in references) ...<Widget>[
+                    const SizedBox(width: 6),
+                    _FileChip(
+                      chipKey: Key('agent-ext-file-$ref'),
+                      label: ref.startsWith('references/')
+                          ? ref.substring('references/'.length)
+                          : ref,
+                      selected: _activeRefPath == ref,
+                      onTap: () => _loadFile(
+                        refPath: ref,
+                        officialOnly: _viewingOfficial,
+                      ),
+                    ),
+                  ],
+                  if (!_isBuiltin) ...<Widget>[
+                    const SizedBox(width: 8),
+                    TextButton.icon(
+                      key: const Key('agent-ext-add-ref-btn'),
+                      onPressed: _saving ? null : _addCustomReference,
+                      icon: const Icon(YggIcons.plus, size: 13.5),
+                      label: Text(l10n.agentExtAddRefAction),
+                    ),
+                  ],
                 ],
-                if (!_isBuiltin) ...<Widget>[
-                  const SizedBox(width: 8),
-                  TextButton.icon(
-                    key: const Key('agent-ext-add-ref-btn'),
-                    onPressed: _saving ? null : _addCustomReference,
-                    icon: const Icon(YggIcons.plus, size: 13.5),
-                    label: Text(l10n.agentExtAddRefAction),
-                  ),
-                ],
-              ],
+              ),
             ),
           ),
         ),

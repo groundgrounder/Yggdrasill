@@ -42,6 +42,7 @@ class AgentSessionsSheet extends StatefulWidget {
 class _AgentSessionsSheetState extends State<AgentSessionsSheet> {
   final TextEditingController _searchCtrl = TextEditingController();
   final TextEditingController _renameCtrl = TextEditingController();
+  final ScrollController _listScrollCtrl = ScrollController();
 
   List<AgentSessionSummaryModel> _sessions = const <AgentSessionSummaryModel>[];
   bool _loading = true;
@@ -64,6 +65,7 @@ class _AgentSessionsSheetState extends State<AgentSessionsSheet> {
     _searchDebounce?.cancel();
     _searchCtrl.dispose();
     _renameCtrl.dispose();
+    _listScrollCtrl.dispose();
     super.dispose();
   }
 
@@ -461,14 +463,24 @@ class _AgentSessionsSheetState extends State<AgentSessionsSheet> {
                     textAlign: TextAlign.center,
                   ),
                 )
-              : ListView.separated(
-                  padding: const EdgeInsets.all(YggSpacing.md),
-                  itemCount: _sessions.length,
-                  separatorBuilder: (_, _) => const SizedBox(height: 8),
-                  itemBuilder: (BuildContext ctx, int index) {
-                    final session = _sessions[index];
-                    return _buildSessionRow(context, l10n, tokens, session);
-                  },
+              : Scrollbar(
+                  controller: _listScrollCtrl,
+                  child: ScrollConfiguration(
+                    behavior: ScrollConfiguration.of(
+                      context,
+                    ).copyWith(scrollbars: false),
+                    child: ListView.separated(
+                      controller: _listScrollCtrl,
+                      primary: false,
+                      padding: const EdgeInsets.all(YggSpacing.md),
+                      itemCount: _sessions.length,
+                      separatorBuilder: (_, _) => const SizedBox(height: 8),
+                      itemBuilder: (BuildContext ctx, int index) {
+                        final session = _sessions[index];
+                        return _buildSessionRow(context, l10n, tokens, session);
+                      },
+                    ),
+                  ),
                 ),
         ),
       ],

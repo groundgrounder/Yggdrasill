@@ -64,6 +64,7 @@ class AgentSkillsSheet extends StatefulWidget {
 }
 
 class _AgentSkillsSheetState extends State<AgentSkillsSheet> {
+  final ScrollController _listScrollCtrl = ScrollController();
   late AgentSkillsSheetTab _tab;
   AgentExtensionsOverview? _overview;
   AgentExtensionSkillItem? _selectedSkill;
@@ -99,6 +100,12 @@ class _AgentSkillsSheetState extends State<AgentSkillsSheet> {
       _bannerNotice = null;
       _load();
     }
+  }
+
+  @override
+  void dispose() {
+    _listScrollCtrl.dispose();
+    super.dispose();
   }
 
   Future<void> _load() async {
@@ -611,27 +618,37 @@ class _AgentSkillsSheetState extends State<AgentSkillsSheet> {
             ),
           ),
         Expanded(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: <Widget>[
-                for (final cat in data.categories) ...<Widget>[
-                  _SkillCategorySection(
-                    category: cat,
-                    skills: data.skills
-                        .where((s) => s.category == cat.id)
-                        .toList(),
-                    onSelect: (AgentExtensionSkillItem item) {
-                      setState(() {
-                        _selectedSkill = item;
-                        _error = null;
-                      });
-                    },
-                  ),
-                  const SizedBox(height: YggSpacing.md),
-                ],
-              ],
+          child: Scrollbar(
+            controller: _listScrollCtrl,
+            child: ScrollConfiguration(
+              behavior: ScrollConfiguration.of(
+                context,
+              ).copyWith(scrollbars: false),
+              child: SingleChildScrollView(
+                controller: _listScrollCtrl,
+                primary: false,
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: <Widget>[
+                    for (final cat in data.categories) ...<Widget>[
+                      _SkillCategorySection(
+                        category: cat,
+                        skills: data.skills
+                            .where((s) => s.category == cat.id)
+                            .toList(),
+                        onSelect: (AgentExtensionSkillItem item) {
+                          setState(() {
+                            _selectedSkill = item;
+                            _error = null;
+                          });
+                        },
+                      ),
+                      const SizedBox(height: YggSpacing.md),
+                    ],
+                  ],
+                ),
+              ),
             ),
           ),
         ),
@@ -948,12 +965,14 @@ class _NewSkillDialogState extends State<_NewSkillDialog> {
   final TextEditingController _idCtrl = TextEditingController();
   final TextEditingController _nameCtrl = TextEditingController();
   final TextEditingController _summaryCtrl = TextEditingController();
+  final ScrollController _contentScrollCtrl = ScrollController();
 
   @override
   void dispose() {
     _idCtrl.dispose();
     _nameCtrl.dispose();
     _summaryCtrl.dispose();
+    _contentScrollCtrl.dispose();
     super.dispose();
   }
 
@@ -962,39 +981,47 @@ class _NewSkillDialogState extends State<_NewSkillDialog> {
     final l10n = AppLocalizations.of(context)!;
     return AlertDialog(
       title: Text(l10n.agentExtNewSkillTitle),
-      content: SingleChildScrollView(
-        child: SizedBox(
-          width: 380,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              TextField(
-                key: const Key('agent-ext-new-skill-id'),
-                controller: _idCtrl,
-                autofocus: true,
-                decoration: InputDecoration(
-                  labelText: l10n.agentExtSkillIdLabel,
-                  hintText: l10n.agentExtSkillIdHint,
-                ),
+      content: Scrollbar(
+        controller: _contentScrollCtrl,
+        child: ScrollConfiguration(
+          behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
+          child: SingleChildScrollView(
+            controller: _contentScrollCtrl,
+            primary: false,
+            child: SizedBox(
+              width: 380,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  TextField(
+                    key: const Key('agent-ext-new-skill-id'),
+                    controller: _idCtrl,
+                    autofocus: true,
+                    decoration: InputDecoration(
+                      labelText: l10n.agentExtSkillIdLabel,
+                      hintText: l10n.agentExtSkillIdHint,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    key: const Key('agent-ext-new-skill-name'),
+                    controller: _nameCtrl,
+                    decoration: InputDecoration(
+                      labelText: l10n.agentExtSkillNameLabel,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    key: const Key('agent-ext-new-skill-summary'),
+                    controller: _summaryCtrl,
+                    maxLines: 2,
+                    decoration: InputDecoration(
+                      labelText: l10n.agentExtSkillSummaryLabel,
+                    ),
+                  ),
+                ],
               ),
-              const SizedBox(height: 12),
-              TextField(
-                key: const Key('agent-ext-new-skill-name'),
-                controller: _nameCtrl,
-                decoration: InputDecoration(
-                  labelText: l10n.agentExtSkillNameLabel,
-                ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                key: const Key('agent-ext-new-skill-summary'),
-                controller: _summaryCtrl,
-                maxLines: 2,
-                decoration: InputDecoration(
-                  labelText: l10n.agentExtSkillSummaryLabel,
-                ),
-              ),
-            ],
+            ),
           ),
         ),
       ),
