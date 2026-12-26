@@ -1294,6 +1294,89 @@ async function runPowerShell(script, {timeout = 15000} = {}) {
   }
 }
 
+async function runTaskkill(pid, {timeout = 5000} = {}) {
+  try {
+    const {stdout, stderr} = await execFileAsync(
+      'taskkill.exe',
+      ['/PID', String(pid), '/T'],
+      {timeout, maxBuffer: 1024 * 1024},
+    );
+    return {ok: true, stdout, stderr, code: 0};
+  } catch (error) {
+    return {
+      ok: false,
+      stdout: error?.stdout ?? '',
+      stderr: error?.stderr ?? '',
+      code: typeof error?.code === 'number' ? error.code : 1,
+      message: error?.message ?? String(error),
+    };
+  }
+}
+
+export async function terminateWindowsPid(pid, timeoutMs, deps = {}) {
+  const isAliveFn = deps.isAlive ?? isPidAlive;
+  const runPowerShellFn = deps.runPowerShell ?? runPowerShell;
+  const runTaskkillFn = deps.runTaskkill ?? runTaskkill;
+  const sleepFn = deps.sleep ?? sleep;
+  const now = deps.now ?? Date.now;
+  const pollMs = deps.pollMs ?? 100;
+  const killPollMs = deps.killPollMs ?? 50;
+  const taskkillWaitMs = deps.taskkillWaitMs ?? Math.min(timeoutMs, 1500);
+  const forceWaitMs = deps.forceWaitMs ?? 2000;
+  const exitCode = deps.exitCode ?? null;
+
+  if (!isAliveFn(pid)) {
+    return {exitedWithinTimeout: true, forcedKill: false, exitCode, signal: null};
+  }
+
+  const closeRes = await runPowerShellFn(
+    `$p = Get-Process -Id ${pid} -ErrorAction SilentlyContinue; if ($null -eq $p) { Write-Output 'GONE' } elseif ($p.CloseMainWindow()) { Write-Output 'SENT' } else { Write-Output 'NO_WINDOW' }`,
+    {timeout: 10000},
+  );
+  const status = closeRes?.ok
+    ? String(closeRes.stdout ?? '').split(/\r?\n/).map(line => line.trim()).filter(Boolean).pop() ?? ''
+    : '';
+
+  if (status === 'GONE' || !isAliveFn(pid)) {
+    return {exitedWithinTimeout: true, forcedKill: false, exitCode, signal: null};
+  }
+
+  if (status === 'NO_WINDOW') {
+    // 无头 CI 会话或无主窗口句柄时 CloseMainWindow() 不会发送 WM_CLOSE，先尝试非强制 taskkill /T。
+    await runTaskkillFn(pid, {timeout: 5000});
+    const softDeadline = now() + taskkillWaitMs;
+    while (now() < softDeadline) {
+      await sleepFn(pollMs);
+      if (!isAliveFn(pid)) {
+        return {exitedWithinTimeout: true, forcedKill: false, exitCode, signal: null};
+      }
+    }
+    await runPowerShellFn(`$null = Stop-Process -Id ${pid} -Force -ErrorAction SilentlyContinue`, {timeout: 10000});
+    const killDeadline = now() + forceWaitMs;
+    while (now() < killDeadline && isAliveFn(pid)) {
+      await sleepFn(killPollMs);
+    }
+    if (!isAliveFn(pid)) {
+      return {exitedWithinTimeout: true, forcedKill: false, exitCode, signal: null};
+    }
+    return {exitedWithinTimeout: false, forcedKill: true, exitCode, signal: null};
+  }
+
+  const deadline = now() + timeoutMs;
+  while (now() < deadline) {
+    await sleepFn(pollMs);
+    if (!isAliveFn(pid)) {
+      return {exitedWithinTimeout: true, forcedKill: false, exitCode, signal: null};
+    }
+  }
+  await runPowerShellFn(`$null = Stop-Process -Id ${pid} -Force -ErrorAction SilentlyContinue`, {timeout: 10000});
+  const killDeadline = now() + forceWaitMs;
+  while (now() < killDeadline && isAliveFn(pid)) {
+    await sleepFn(killPollMs);
+  }
+  return {exitedWithinTimeout: false, forcedKill: true, exitCode, signal: null};
+}
+
 function createWindowsImpl(options) {
   const exePath = options.app;
   let stat = null;
@@ -1394,20 +1477,7 @@ function createWindowsImpl(options) {
     },
 
     async terminate(timeoutMs) {
-      if (!isPidAlive(impl.pid)) return {exitedWithinTimeout: true, forcedKill: false, exitCode: impl.exitCode, signal: null};
-      await runPowerShell(
-        `$p = Get-Process -Id ${impl.pid} -ErrorAction SilentlyContinue; if ($p) { $null = $p.CloseMainWindow() }`,
-        {timeout: 10000},
-      );
-      const deadline = Date.now() + timeoutMs;
-      while (Date.now() < deadline) {
-        await sleep(100);
-        if (!isPidAlive(impl.pid)) return {exitedWithinTimeout: true, forcedKill: false, exitCode: impl.exitCode, signal: null};
-      }
-      await runPowerShell(`$null = Stop-Process -Id ${impl.pid} -Force -ErrorAction SilentlyContinue`, {timeout: 10000});
-      const killDeadline = Date.now() + 2000;
-      while (Date.now() < killDeadline && isPidAlive(impl.pid)) await sleep(50);
-      return {exitedWithinTimeout: false, forcedKill: true, exitCode: impl.exitCode, signal: null};
+      return terminateWindowsPid(impl.pid, timeoutMs, {exitCode: impl.exitCode});
     },
 
     async evaluateG2() {

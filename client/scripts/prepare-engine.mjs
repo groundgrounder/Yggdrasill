@@ -10,7 +10,6 @@
 //    client/assets/bundled/sanguo.generated.zip
 // 6. 全部产物幂等：内容未变化时跳过写入，stdout 打印字节数与 SHA-256。
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import {createHash, randomBytes} from 'node:crypto';
@@ -407,7 +406,9 @@ async function collectDefaults(engineVersion) {
  * 借助根仓既有 adapter/pack.mjs 构建最小合法世界树成品卡壳模板（零改动 66 文件程序指纹，零污染 adapter/）。
  */
 async function buildBlankCardShellGz(defaultsMap) {
-  const tmpBase = await fs.mkdtemp(path.join(os.tmpdir(), 'ygg-card-shell-'));
+  const tmpBase = path.join(CLIENT_ROOT, '.tmp-card-shell');
+  await fs.rm(tmpBase, {recursive: true, force: true});
+  await fs.mkdir(tmpBase, {recursive: true});
   try {
     const projectDir = path.join(tmpBase, 'project');
     const outDir = path.join(tmpBase, 'out');

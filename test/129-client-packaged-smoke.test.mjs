@@ -20,6 +20,7 @@ import {
   normalizeOptions,
   parseArgs,
   runSmoke,
+  terminateWindowsPid,
 } from '../client/scripts/smoke-packaged-app.mjs';
 
 const execFileAsync = promisify(execFile);
@@ -372,6 +373,117 @@ test('G3 空闲资源收敛与 G4 严重告警/崩溃/优雅退出判定器', ()
     exit: {requested: false, exitedBeforeRequest: true, exitedWithinTimeout: false, forcedKill: false},
   });
   assert.equal(g4EarlyExit.pass, false);
+});
+
+test('Windows 退出处理：区分交互主窗口 WM_CLOSE 与无头会话 NO_WINDOW', async () => {
+  // 分支 1：CloseMainWindow() 返回 True 且在超时内退出 → 正常退出。
+  {
+    let clock = 0;
+    let alive = true;
+    const calls = [];
+    const result = await terminateWindowsPid(1001, 500, {
+      isAlive: () => alive,
+      now: () => clock,
+      sleep: async ms => {
+        clock += ms;
+        if (clock >= 200) alive = false;
+      },
+      runPowerShell: async script => {
+        calls.push(['ps', script]);
+        return {ok: true, stdout: 'SENT\r\n', stderr: '', code: 0};
+      },
+      runTaskkill: async pid => {
+        calls.push(['taskkill', pid]);
+        return {ok: true, stdout: '', stderr: '', code: 0};
+      },
+    });
+    assert.deepEqual(result, {exitedWithinTimeout: true, forcedKill: false, exitCode: null, signal: null});
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0][0], 'ps');
+  }
+
+  // 分支 2：CloseMainWindow() 返回 True 但超时未退出 → forcedKill: true。
+  {
+    let clock = 0;
+    const calls = [];
+    const result = await terminateWindowsPid(1002, 300, {
+      isAlive: () => true,
+      now: () => clock,
+      sleep: async ms => {
+        clock += ms;
+      },
+      runPowerShell: async script => {
+        calls.push(['ps', script]);
+        if (script.includes('CloseMainWindow')) return {ok: true, stdout: 'SENT\n', stderr: '', code: 0};
+        return {ok: true, stdout: '', stderr: '', code: 0};
+      },
+      runTaskkill: async pid => {
+        calls.push(['taskkill', pid]);
+        return {ok: true, stdout: '', stderr: '', code: 0};
+      },
+    });
+    assert.deepEqual(result, {exitedWithinTimeout: false, forcedKill: true, exitCode: null, signal: null});
+    assert.equal(calls.filter(([kind]) => kind === 'taskkill').length, 0);
+    assert.ok(calls.some(([, script]) => String(script).includes('Stop-Process')));
+  }
+
+  // 分支 3：无头会话 CloseMainWindow() 返回 False，经 taskkill /T 正常退出。
+  {
+    let clock = 0;
+    let alive = true;
+    let taskkillCalled = false;
+    let stopCalled = false;
+    const result = await terminateWindowsPid(1003, 5000, {
+      isAlive: () => alive,
+      now: () => clock,
+      sleep: async ms => {
+        clock += ms;
+        if (taskkillCalled && clock >= 200) alive = false;
+      },
+      runPowerShell: async script => {
+        if (script.includes('CloseMainWindow')) return {ok: true, stdout: 'NO_WINDOW\r\n', stderr: '', code: 0};
+        if (script.includes('Stop-Process')) stopCalled = true;
+        return {ok: true, stdout: '', stderr: '', code: 0};
+      },
+      runTaskkill: async () => {
+        taskkillCalled = true;
+        return {ok: true, stdout: '', stderr: '', code: 0};
+      },
+    });
+    assert.deepEqual(result, {exitedWithinTimeout: true, forcedKill: false, exitCode: null, signal: null});
+    assert.equal(taskkillCalled, true);
+    assert.equal(stopCalled, false);
+  }
+
+  // 分支 4：无头会话 CloseMainWindow() 返回 False 且 taskkill /T 仍无响应 → Stop-Process 后退出仍记正常退出。
+  {
+    let clock = 0;
+    let alive = true;
+    let taskkillCalled = false;
+    let stopCalled = false;
+    const result = await terminateWindowsPid(1004, 5000, {
+      isAlive: () => alive,
+      now: () => clock,
+      sleep: async ms => {
+        clock += ms;
+      },
+      runPowerShell: async script => {
+        if (script.includes('CloseMainWindow')) return {ok: true, stdout: 'NO_WINDOW\n', stderr: '', code: 0};
+        if (script.includes('Stop-Process')) {
+          stopCalled = true;
+          alive = false;
+        }
+        return {ok: true, stdout: '', stderr: '', code: 0};
+      },
+      runTaskkill: async () => {
+        taskkillCalled = true;
+        return {ok: false, stdout: '', stderr: 'no window', code: 1};
+      },
+    });
+    assert.deepEqual(result, {exitedWithinTimeout: true, forcedKill: false, exitCode: null, signal: null});
+    assert.equal(taskkillCalled, true);
+    assert.equal(stopCalled, true);
+  }
 });
 
 test('工作流 YAML 语法、cargokit 锁版与四端冷启动烟测接线', async () => {

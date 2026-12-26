@@ -38,6 +38,7 @@
             "adapter/dist"
             "client/.flutter-plugins"
             "client/.flutter-plugins-dependencies"
+            "client/.tmp-card-shell"
             "client/android/.gradle"
             "client/android/local.properties"
             "client/assets/bundled/sanguo.generated.zip"
