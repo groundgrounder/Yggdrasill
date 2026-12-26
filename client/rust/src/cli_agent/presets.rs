@@ -194,9 +194,6 @@ pub fn resolve_executable_in(
 }
 
 fn has_path_separator(command: &str) -> bool {
-    if command.contains('/') {
-        return true;
-    }
     #[cfg(windows)]
     {
         if command.contains('\\') {
@@ -207,7 +204,7 @@ fn has_path_separator(command: &str) -> bool {
             return true;
         }
     }
-    false
+    command.contains('/')
 }
 
 fn verify_candidate_with_pathext(path: &Path, pathext: Option<&OsStr>) -> Result<String, String> {

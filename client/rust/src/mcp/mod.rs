@@ -150,11 +150,11 @@ fn is_usable_binary(path: &Path) -> bool {
     let Ok(meta) = std::fs::metadata(path) else {
         return false;
     };
-    if !meta.is_file() {
-        return false;
-    }
     #[cfg(unix)]
     {
+        if !meta.is_file() {
+            return false;
+        }
         use std::ffi::CString;
         use std::os::unix::ffi::OsStrExt;
         let Ok(c_path) = CString::new(path.as_os_str().as_bytes()) else {
@@ -165,7 +165,7 @@ fn is_usable_binary(path: &Path) -> bool {
     }
     #[cfg(not(unix))]
     {
-        true
+        meta.is_file()
     }
 }
 
