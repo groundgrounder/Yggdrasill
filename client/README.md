@@ -19,7 +19,7 @@ Yggdrasill 全平台客户端工程，采用 Flutter 与 Rust（`flutter_rust_br
   - **扮演开局**：选择开局方案后可选择世界书中的角色，或填写新角色身份。确认后应用创建存档并打开扮演界面。
   - **首次引导**：首次打开客户端时，三步引导依次介绍工作台、配置模型和开始创作，最后可打开示例作品或进入工作台。
   - **文案治理门禁**：`lib/l10n/copy-glossary.json` 与 `test/copy_governance_test.dart` 守卫术语、标点、单点标题与 `YggIcons` 线性图标覆盖。
-- **四端应用图标**：`node client/scripts/generate-app-icons.mjs` 以确定性数学矢量生成 `M2-C`「纯平暖纸·书页生树」13 份系统启动图标（macOS 7 档 PNG，Windows 多分辨率 `.ico`，Android 5 档 `mipmap`）。
+- **四端应用图标**：`node client/scripts/generate-app-icons.mjs`（支持 `--check` 校验）以确定性算法生成「14×14 像素矩阵世界树」24 份系统启动图标，涵盖 macOS 27 `AppIcon.icon` 分层包与 7 档回退 PNG，Linux 独立满幅 3 档 `hicolor` PNG，Windows 6 档多分辨率 `.ico`，以及 Android 5 档传统 `mipmap` 与 4 份自适应和单色图标 XML。
 
 ## 云端同步
 

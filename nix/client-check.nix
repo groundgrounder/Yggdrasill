@@ -1,7 +1,7 @@
 { pkgs, client }:
 let
   appId = "dev.groundgrounder.yggdrasill_client";
-  iconSource = ../client/macos/Runner/Assets.xcassets/AppIcon.appiconset;
+  iconSource = ../client/linux/packaging/icons;
   bundle = "${client}/app/yggdrasill";
 in
 pkgs.runCommand "yggdrasill-client-check" { nativeBuildInputs = [ pkgs.glibc.bin pkgs.python3 ]; } ''

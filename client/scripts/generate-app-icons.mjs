@@ -1,27 +1,25 @@
 #!/usr/bin/env node
 /**
- * Deterministic minimalist geometric icon generator for Yggdrasill (Scheme M2-C).
- * Zero external dependencies: analytical SDF + 4×4 supersampled rasterizer + Node zlib.
+ * Deterministic minimalist pixel-matrix World Tree App Icon generator for Yggdrasill.
+ * Zero external dependencies: analytical SDF + 4×4 supersampled rasterizer + Node zlib/crypto.
  *
- * Design (v4 — Scheme M2-C, D-2026-12-09-07):
- *   Flat warm-paper modern emblem ("Open Book & World Tree") defined on normalized
- *   [0, 100] × [0, 100] canvas (y down), with zero blur shadows and zero pseudo-3D gradients:
- *   - Base plate: pure flat warm paper (#F8F4EC) + ultra-thin 1 px rim (#E2D9C9, alpha 0.75);
- *     macOS clips to standard squircle (halfSize = 44.5, p = 4.6), Windows/Android use
- *     platform full-bleed rounded-square plate.
- *   - Deep roast-espresso book cover (#251F1B): symmetric double-curved lower wings.
- *   - Warm stone open book pages (#DDD2C0): symmetric double-curved upper wings with clean
- *     paper-white negative-space gaps from spine and cover.
- *   - Warm terracotta 3-branch tapered World Tree (#A7592E): central trunk nestled into
- *     spine valley (50, 71.5) with elliptical optical rounded apex, flanked by two graceful
- *     sweeping branches with circular optical tips.
+ * Design (D-2026-12-26-03):
+ *   14×14 pixel-matrix World Tree on a 1024×1024 base canvas, aligned to the
+ *   Gallery White / Night Ink palette (素白 #FAFAF8 / #141413, 夜墨 #0D1117 / #E6EDF3):
+ *   - 5 hierarchical opacity tiers: T = 1.00, C = 0.80, M = 0.56, d = 0.42, f = 0.30.
+ *   - macOS 27 Liquid Glass .icon bundle (3 closed-<rect> SVG layers + fill-specializations).
+ *   - macOS AppIcon.appiconset fallback PNGs (7 sizes: 824/1024 squircle, p = 4.6).
+ *   - Linux hicolor full-bleed rounded-square PNGs (128, 256, 512; 94% plate, r = 10.5%).
+ *   - Windows multi-resolution PNG-in-ICO (16, 32, 48, 64, 128, 256; 94% plate).
+ *   - Android legacy mipmap PNGs (48, 72, 96, 144, 192; 94% plate) + API 26+ adaptive XMLs
+ *     (background, foreground, Android 13+ monochrome scaled 0.635 into the 66dp safe circle).
  *
- * Outputs (13 assets):
- *   - macOS:   client/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_{16,32,64,128,256,512,1024}.png
- *   - Windows: client/windows/runner/resources/app_icon.ico (multi-res 16,32,48,64,128,256 PNG-in-ICO)
- *   - Android: client/android/app/src/main/res/mipmap-{mdpi,hdpi,xhdpi,xxhdpi,xxxhdpi}/ic_launcher.png
+ * Usage:
+ *   node client/scripts/generate-app-icons.mjs          # write all 24 derived icon assets
+ *   node client/scripts/generate-app-icons.mjs --check  # verify exact byte match in memory
  */
 
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
@@ -30,7 +28,358 @@ import { fileURLToPath } from 'node:url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const clientDir = path.resolve(__dirname, '..');
 
-// --- CRC32 & PNG Encoder ---
+// --- Palette Tokens ---
+const LIGHT_BG_HEX = '#FAFAF8';
+const LIGHT_INK_HEX = '#141413';
+const LIGHT_BORDER_HEX = '#E3E2DC';
+const DARK_INK_HEX = '#FFFFFF'; // Monochrome mask uses white ink with alpha tiers
+
+const EXT_LIGHT_BG = 'extended-srgb:0.98039,0.98039,0.97255,1.00000';
+const EXT_DARK_BG = 'extended-srgb:0.05098,0.06667,0.09020,1.00000';
+const EXT_DARK_INK = 'extended-srgb:0.90196,0.92941,0.95294,1.00000';
+
+const hexToRgb01 = (hex) => [
+  parseInt(hex.slice(1, 3), 16) / 255,
+  parseInt(hex.slice(3, 5), 16) / 255,
+  parseInt(hex.slice(5, 7), 16) / 255,
+];
+
+const LIGHT_BG = hexToRgb01(LIGHT_BG_HEX);
+const LIGHT_INK = hexToRgb01(LIGHT_INK_HEX);
+const LIGHT_BORDER = hexToRgb01(LIGHT_BORDER_HEX);
+
+// --- 14×14 Pixel-Matrix Grid Parameters (1024×1024 Canvas) ---
+const CANVAS = 1024;
+const GRID_N = 14;
+const CELL_STEP = 50.0;
+const CELL_SIZE = 43.0;
+const CELL_GAP = CELL_STEP - CELL_SIZE; // 7.0
+const GRID_SPAN = GRID_N * CELL_STEP - CELL_GAP; // 693.0
+const GRID_ORIGIN = (CANVAS - GRID_SPAN) * 0.5; // 165.5
+
+const TIER_OPACITY = {
+  T: 1.00,
+  C: 0.80,
+  M: 0.56,
+  d: 0.42,
+  f: 0.30,
+};
+
+const DARK_OPACITY_CANOPY = 0.72;
+const DARK_OPACITY_DRIFT = 0.38;
+
+// macOS squircle fallback geometry
+const SQUIRCLE_SIZE = 824.0;
+const SQUIRCLE_SCALE = SQUIRCLE_SIZE / CANVAS; // 0.8046875
+const SQUIRCLE_HALF_NORM = SQUIRCLE_SCALE * 50.0; // 40.234375 on [0, 100]
+const SQUIRCLE_EXPONENT = 4.6;
+const SQUIRCLE_BORDER_NORM = (1.5 / CANVAS) * 100.0; // 1.5 / 1024 normalized to [0, 100]
+
+// Full-bleed rounded-square geometry (Linux / Windows / Android legacy mipmaps)
+const FULL_HALF_NORM = 47.0; // 94% plate width/height on [0, 100]
+const FULL_CORNER_NORM = 10.5;
+const FULL_SCALE = (FULL_HALF_NORM * 2) / 100.0; // 0.94
+
+// Android adaptive icon scale into 66dp safe circle inside 108dp viewport
+const ANDROID_ADAPTIVE_SCALE = 0.635;
+
+// --- Build 14×14 World Tree Matrix ---
+function sym(row, cols, tier) {
+  const out = [];
+  for (const c of cols) {
+    out.push([row, c, tier]);
+    const mirror = GRID_N - 1 - c;
+    if (mirror !== c) out.push([row, mirror, tier]);
+  }
+  return out;
+}
+
+function buildMatrix() {
+  const cells = new Map();
+  const put = (items) => {
+    for (const [r, c, t] of items) {
+      cells.set(`${r},${c}`, [r, c, t]);
+    }
+  };
+
+  // 1. Trunk and grounded roots
+  put(sym(13, [4, 6], 'T'));
+  put(sym(12, [5, 6], 'T'));
+  for (const r of [8, 9, 10, 11]) {
+    put(sym(r, [6], 'T'));
+  }
+
+  // 2. Y-shaped primary branch skeleton
+  put(sym(7, [5, 6], 'T'));
+  put(sym(6, [4, 6], 'T'));
+  put(sym(5, [3, 6], 'T'));
+  put(sym(4, [4, 6], 'T'));
+  put(sym(3, [6], 'T'));
+  put(sym(2, [6], 'T'));
+
+  // 3. Geometric canopy with interior breathing negative space
+  put(sym(7, [3], 'M'));
+  put(sym(6, [2], 'M'));
+  put(sym(6, [3], 'C'));
+  put(sym(5, [1], 'M'));
+  put(sym(5, [2, 4], 'C'));
+  put(sym(4, [1], 'M'));
+  put(sym(4, [2, 5], 'C'));
+  put(sym(3, [2], 'M'));
+  put(sym(3, [3, 4, 5], 'C'));
+  put(sym(2, [3], 'M'));
+  put(sym(2, [4, 5], 'C'));
+  put(sym(1, [5], 'M'));
+  put(sym(1, [6], 'C'));
+
+  // 4. Diagonal wind-drift dissolving pixels
+  for (const key of ['3,2', '2,3', '2,4', '1,5']) {
+    cells.delete(key);
+  }
+  cells.set('3,1', [3, 1, 'd']);
+  cells.set('2,2', [2, 2, 'd']);
+  cells.set('1,4', [1, 4, 'd']);
+  cells.set('0,5', [0, 5, 'd']);
+  cells.set('1,1', [1, 1, 'f']);
+  cells.set('0,2', [0, 2, 'f']);
+  cells.set('0,0', [0, 0, 'f']);
+
+  return [...cells.values()].sort((a, b) => (a[0] !== b[0] ? a[0] - b[0] : a[1] - b[1]));
+}
+
+const MATRIX = buildMatrix();
+
+// --- Formatting & SVG / XML Builders ---
+function fmt(val) {
+  const s = val.toFixed(2).replace(/0+$/, '').replace(/\.$/, '');
+  return s === '-0' ? '0' : s;
+}
+
+function fmtCoord(val) {
+  const s = val.toFixed(3).replace(/0+$/, '').replace(/\.$/, '');
+  return s === '-0' ? '0' : s;
+}
+
+function renderLayerSvg(allowedTiers, color) {
+  const rects = [];
+  for (const [r, c, t] of MATRIX) {
+    if (!(t in allowedTiers)) continue;
+    const x = GRID_ORIGIN + c * CELL_STEP;
+    const y = GRID_ORIGIN + r * CELL_STEP;
+    const op = allowedTiers[t];
+    const opAttr = op >= 0.999 ? '' : ` fill-opacity="${op.toFixed(2)}"`;
+    rects.push(
+      `<rect x="${fmt(x)}" y="${fmt(y)}" width="${fmt(CELL_SIZE)}" height="${fmt(CELL_SIZE)}" fill="${color}"${opAttr}/>`,
+    );
+  }
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${CANVAS}" height="${CANVAS}" viewBox="0 0 ${CANVAS} ${CANVAS}">${rects.join('')}</svg>\n`;
+}
+
+function buildIconJson() {
+  // Top-level omits "fill" and declares only "fill-specializations" for Icon Composer / actool.
+  const doc = {
+    'fill-specializations': [
+      {
+        value: {
+          solid: EXT_LIGHT_BG,
+        },
+      },
+      {
+        appearance: 'dark',
+        value: {
+          solid: EXT_DARK_BG,
+        },
+      },
+    ],
+    groups: [
+      {
+        name: 'Drift',
+        lighting: 'individual',
+        'opacity-specializations': [
+          {
+            appearance: 'dark',
+            value: DARK_OPACITY_DRIFT,
+          },
+        ],
+        shadow: {
+          kind: 'neutral',
+          opacity: 0.08,
+        },
+        specular: true,
+        translucency: {
+          enabled: true,
+          value: 0.24,
+        },
+        layers: [
+          {
+            name: '3-drift',
+            'image-name': '3-drift.svg',
+            glass: true,
+            'fill-specializations': [
+              {
+                appearance: 'dark',
+                value: {
+                  solid: EXT_DARK_INK,
+                },
+              },
+            ],
+            position: {
+              scale: 1,
+              'translation-in-points': [0, 0],
+            },
+          },
+        ],
+      },
+      {
+        name: 'Canopy',
+        lighting: 'individual',
+        'opacity-specializations': [
+          {
+            appearance: 'dark',
+            value: DARK_OPACITY_CANOPY,
+          },
+        ],
+        shadow: {
+          kind: 'neutral',
+          opacity: 0.14,
+        },
+        specular: true,
+        translucency: {
+          enabled: true,
+          value: 0.16,
+        },
+        layers: [
+          {
+            name: '2-canopy',
+            'image-name': '2-canopy.svg',
+            glass: true,
+            'fill-specializations': [
+              {
+                appearance: 'dark',
+                value: {
+                  solid: EXT_DARK_INK,
+                },
+              },
+            ],
+            position: {
+              scale: 1,
+              'translation-in-points': [0, 0],
+            },
+          },
+        ],
+      },
+      {
+        name: 'Trunk',
+        lighting: 'individual',
+        shadow: {
+          kind: 'neutral',
+          opacity: 0.22,
+        },
+        specular: true,
+        translucency: {
+          enabled: true,
+          value: 0.06,
+        },
+        layers: [
+          {
+            name: '1-trunk',
+            'image-name': '1-trunk.svg',
+            glass: true,
+            'fill-specializations': [
+              {
+                appearance: 'dark',
+                value: {
+                  solid: EXT_DARK_INK,
+                },
+              },
+            ],
+            position: {
+              scale: 1,
+              'translation-in-points': [0, 0],
+            },
+          },
+        ],
+      },
+    ],
+    'supported-platforms': {
+      squares: ['macOS'],
+    },
+  };
+  return `${JSON.stringify(doc, null, 2)}\n`;
+}
+
+function buildAndroidAdaptiveXml() {
+  return [
+    '<?xml version="1.0" encoding="utf-8"?>',
+    '<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">',
+    '    <background android:drawable="@drawable/ic_launcher_background" />',
+    '    <foreground android:drawable="@drawable/ic_launcher_foreground" />',
+    '    <monochrome android:drawable="@drawable/ic_launcher_monochrome" />',
+    '</adaptive-icon>',
+    '',
+  ].join('\n');
+}
+
+function buildAndroidBackgroundXml() {
+  return [
+    '<?xml version="1.0" encoding="utf-8"?>',
+    `<vector xmlns:android="http://schemas.android.com/apk/res/android"`,
+    '    android:width="108dp"',
+    '    android:height="108dp"',
+    `    android:viewportWidth="${CANVAS}"`,
+    `    android:viewportHeight="${CANVAS}">`,
+    '    <path',
+    `        android:fillColor="${LIGHT_BG_HEX}"`,
+    `        android:pathData="M0,0L${CANVAS},0L${CANVAS},${CANVAS}L0,${CANVAS}Z" />`,
+    '</vector>',
+    '',
+  ].join('\n');
+}
+
+function buildAndroidTreeVectorXml(fillColor) {
+  const cx = CANVAS * 0.5;
+  const s = ANDROID_ADAPTIVE_SCALE;
+  const tiers = ['T', 'C', 'M', 'd', 'f'];
+  const paths = [];
+
+  for (const tier of tiers) {
+    const subpaths = [];
+    for (const [r, c, t] of MATRIX) {
+      if (t !== tier) continue;
+      const x0 = cx + (GRID_ORIGIN + c * CELL_STEP - cx) * s;
+      const y0 = cx + (GRID_ORIGIN + r * CELL_STEP - cx) * s;
+      const x1 = x0 + CELL_SIZE * s;
+      const y1 = y0 + CELL_SIZE * s;
+      subpaths.push(
+        `M${fmtCoord(x0)},${fmtCoord(y0)}L${fmtCoord(x1)},${fmtCoord(y0)}L${fmtCoord(x1)},${fmtCoord(y1)}L${fmtCoord(x0)},${fmtCoord(y1)}Z`,
+      );
+    }
+    const op = TIER_OPACITY[tier];
+    const alphaLine = op >= 0.999 ? [] : [`        android:fillAlpha="${op.toFixed(2)}"`];
+    paths.push(
+      [
+        '    <path',
+        `        android:fillColor="${fillColor}"`,
+        ...alphaLine,
+        `        android:pathData="${subpaths.join(' ')}" />`,
+      ].join('\n'),
+    );
+  }
+
+  return [
+    '<?xml version="1.0" encoding="utf-8"?>',
+    '<vector xmlns:android="http://schemas.android.com/apk/res/android"',
+    '    android:width="108dp"',
+    '    android:height="108dp"',
+    `    android:viewportWidth="${CANVAS}"`,
+    `    android:viewportHeight="${CANVAS}">`,
+    ...paths,
+    '</vector>',
+    '',
+  ].join('\n');
+}
+
+// --- CRC32, PNG & ICO Encoders ---
 const crcTable = new Uint32Array(256);
 for (let n = 0; n < 256; n++) {
   let c = n;
@@ -52,9 +401,8 @@ function pngChunk(type, data) {
   const typeBuf = Buffer.from(type, 'ascii');
   const lenBuf = Buffer.alloc(4);
   lenBuf.writeUInt32BE(data.length, 0);
-  const crcInput = Buffer.concat([typeBuf, data]);
   const crcBuf = Buffer.alloc(4);
-  crcBuf.writeUInt32BE(crc32(crcInput), 0);
+  crcBuf.writeUInt32BE(crc32(Buffer.concat([typeBuf, data])), 0);
   return Buffer.concat([lenBuf, typeBuf, data, crcBuf]);
 }
 
@@ -108,7 +456,7 @@ function encodeIco(entries) {
   return Buffer.concat([header, ...dirEntries, ...entries.map((e) => e.png)]);
 }
 
-// --- Exact Analytical SDF Helpers ---
+// --- Analytical SDF Helpers ---
 function clamp(v, lo, hi) {
   return v < lo ? lo : v > hi ? hi : v;
 }
@@ -126,17 +474,11 @@ function sdRoundedBox(px, py, bx, by, r) {
   return outside + inside - r;
 }
 
-/**
- * Signed distance approximation to a superellipse (squircle) centered at origin
- * with half-size H and exponent p, normalized by gradient magnitude for uniform AA & rim.
- */
 function sdSquircle(px, py, halfSize, p) {
   const ux = Math.abs(px) / halfSize;
   const uy = Math.abs(py) / halfSize;
   if (ux === 0 && uy === 0) return -halfSize;
-  const xp = Math.pow(ux, p);
-  const yp = Math.pow(uy, p);
-  const sum = xp + yp;
+  const sum = Math.pow(ux, p) + Math.pow(uy, p);
   const r = Math.pow(sum, 1 / p);
   const gx = ux > 0 ? Math.pow(ux, p - 1) : 0;
   const gy = uy > 0 ? Math.pow(uy, p - 1) : 0;
@@ -144,354 +486,68 @@ function sdSquircle(px, py, halfSize, p) {
   return ((r - 1) * halfSize) / (grad || 1);
 }
 
-function sdCircle(px, py, cx, cy, r) {
-  return Math.hypot(px - cx, py - cy) - r;
+function buildScaledCells(scale) {
+  const cx = CANVAS * 0.5;
+  const factor = 100.0 / CANVAS;
+  return MATRIX.map(([r, c, t]) => {
+    const x0 = (cx + (GRID_ORIGIN + c * CELL_STEP - cx) * scale) * factor;
+    const y0 = (cx + (GRID_ORIGIN + r * CELL_STEP - cx) * scale) * factor;
+    const size = CELL_SIZE * scale * factor;
+    return {
+      x0,
+      y0,
+      x1: x0 + size,
+      y1: y0 + size,
+      opacity: TIER_OPACITY[t],
+    };
+  });
 }
 
-function sdEllipseApprox(px, py, cx, cy, rx, ry) {
-  const dx = (px - cx) / rx;
-  const dy = (py - cy) / ry;
-  const k0 = Math.hypot(dx, dy);
-  if (k0 < 1e-6) return -Math.min(rx, ry);
-  const k1 = Math.hypot(dx / rx, dy / ry);
-  return (k0 * (k0 - 1.0)) / k1;
-}
+const MACOS_CELLS = buildScaledCells(SQUIRCLE_SCALE);
+const FULL_CELLS = buildScaledCells(FULL_SCALE);
 
-function quadBezierPoint(p0, p1, p2, t) {
-  const mt = 1 - t;
-  return [
-    mt * mt * p0[0] + 2 * mt * t * p1[0] + t * t * p2[0],
-    mt * mt * p0[1] + 2 * mt * t * p1[1] + t * t * p2[1],
-  ];
-}
-
-function quadBezierTangent(p0, p1, p2, t) {
-  const mt = 1 - t;
-  return [
-    2 * mt * (p1[0] - p0[0]) + 2 * t * (p2[0] - p1[0]),
-    2 * mt * (p1[1] - p0[1]) + 2 * t * (p2[1] - p1[1]),
-  ];
-}
-
-function quadScalar(v0, vMid, v1, t) {
-  // Quadratic Bezier through v(0)=v0, v(0.5)=vMid, v(1)=v1
-  const vc = 2 * vMid - 0.5 * (v0 + v1);
-  const mt = 1 - t;
-  return mt * mt * v0 + 2 * mt * t * vc + t * t * v1;
-}
-
-function makePolyShape(verts) {
-  let minX = Infinity;
-  let maxX = -Infinity;
-  let minY = Infinity;
-  let maxY = -Infinity;
-  for (let i = 0; i < verts.length; i++) {
-    const x = verts[i][0];
-    const y = verts[i][1];
-    if (x < minX) minX = x;
-    if (x > maxX) maxX = x;
-    if (y < minY) minY = y;
-    if (y > maxY) maxY = y;
-  }
-  return { verts, minX, maxX, minY, maxY };
-}
-
-/**
- * Exact signed distance to a simple closed 2D polygon with AABB quick reject.
- */
-function sdPolyShape(px, py, shape, pad) {
-  if (
-    px < shape.minX - pad ||
-    px > shape.maxX + pad ||
-    py < shape.minY - pad ||
-    py > shape.maxY + pad
-  ) {
-    return Infinity;
-  }
-  const verts = shape.verts;
-  const n = verts.length;
-  let dx0 = px - verts[0][0];
-  let dy0 = py - verts[0][1];
-  let d = dx0 * dx0 + dy0 * dy0;
-  let s = 1.0;
-
-  for (let i = 0, j = n - 1; i < n; j = i++) {
-    const vx = verts[i][0];
-    const vy = verts[i][1];
-    const ex = verts[j][0] - vx;
-    const ey = verts[j][1] - vy;
-    const wx = px - vx;
-    const wy = py - vy;
-    const ee = ex * ex + ey * ey;
-    const t = ee > 0 ? clamp((wx * ex + wy * ey) / ee, 0, 1) : 0;
-    const bx = wx - ex * t;
-    const by = wy - ey * t;
-    const dist2 = bx * bx + by * by;
-    if (dist2 < d) d = dist2;
-
-    const c1 = py >= vy;
-    const c2 = py < verts[j][1];
-    const c3 = ex * wy > ey * wx;
-    if ((c1 && c2 && c3) || (!c1 && !c2 && !c3)) {
-      s = -s;
-    }
-  }
-  return s * Math.sqrt(d);
-}
-
-function buildBookWingShape(spec, sideSign, steps = 32) {
-  const mapX = (lx) => 50 + sideSign * lx;
-  const top0 = [mapX(spec.spineX), spec.spineYTop];
-  const top1 = [mapX(spec.ctrlTopX), spec.ctrlTopY];
-  const top2 = [mapX(spec.outX), spec.outYTop];
-  const bot0 = [mapX(spec.spineX), spec.spineYBot];
-  const bot1 = [mapX(spec.ctrlBotX), spec.ctrlBotY];
-  const bot2 = [mapX(spec.outX), spec.outYBot];
-
-  const verts = [];
-  for (let i = 0; i <= steps; i++) {
-    verts.push(quadBezierPoint(top0, top1, top2, i / steps));
-  }
-  for (let i = steps; i >= 0; i--) {
-    verts.push(quadBezierPoint(bot0, bot1, bot2, i / steps));
-  }
-  return makePolyShape(verts);
-}
-
-function buildTrunkShape(steps = 28) {
-  // Bottom V-wedge nestled into spine valley (50, 71.5), then smooth taper y = 62.8 -> 21.0
-  const yStart = 62.8;
-  const yEnd = 21.0;
-  const verts = [[50.0, 71.5]];
-  for (let i = 0; i <= steps; i++) {
-    const t = i / steps;
-    const y = yStart + (yEnd - yStart) * t;
-    const hw = quadScalar(3.3, 2.6, 1.35, t);
-    verts.push([50.0 + hw, y]);
-  }
-  for (let i = steps; i >= 0; i--) {
-    const t = i / steps;
-    const y = yStart + (yEnd - yStart) * t;
-    const hw = quadScalar(3.3, 2.6, 1.35, t);
-    verts.push([50.0 - hw, y]);
-  }
-  return makePolyShape(verts);
-}
-
-function buildBranchShape(p0, p1, p2, steps = 32) {
-  const leftSide = [];
-  const rightSide = [];
-  for (let i = 0; i <= steps; i++) {
-    const t = i / steps;
-    const pt = quadBezierPoint(p0, p1, p2, t);
-    const tg = quadBezierTangent(p0, p1, p2, t);
-    const len = Math.hypot(tg[0], tg[1]) || 1;
-    const nx = -tg[1] / len;
-    const ny = tg[0] / len;
-    const hw = quadScalar(3.2, 2.4, 1.25, t);
-    leftSide.push([pt[0] + nx * hw, pt[1] + ny * hw]);
-    rightSide.push([pt[0] - nx * hw, pt[1] - ny * hw]);
-  }
-  const verts = [...leftSide];
-  for (let i = rightSide.length - 1; i >= 0; i--) {
-    verts.push(rightSide[i]);
-  }
-  return makePolyShape(verts);
-}
-
-function blendOver(dst, sr, sg, sb, sa) {
+function blendOver(dst, rgb, sa) {
   if (sa <= 0) return;
   const inv = 1 - sa;
-  dst[0] = sr * sa + dst[0] * inv;
-  dst[1] = sg * sa + dst[1] * inv;
-  dst[2] = sb * sa + dst[2] * inv;
+  dst[0] = rgb[0] * sa + dst[0] * inv;
+  dst[1] = rgb[1] * sa + dst[1] * inv;
+  dst[2] = rgb[2] * sa + dst[2] * inv;
   dst[3] = sa + dst[3] * inv;
 }
 
-// --- Scheme M2-C Exact Palette Constants ([0..1]) ---
-// Pure flat warm paper plate: #F8F4EC
-const PAPER_R = 0xf8 / 255;
-const PAPER_G = 0xf4 / 255;
-const PAPER_B = 0xec / 255;
-
-// Ultra-thin paper rim: #E2D9C9 (alpha 0.75)
-const RIM_R = 0xe2 / 255;
-const RIM_G = 0xd9 / 255;
-const RIM_B = 0xc9 / 255;
-const RIM_ALPHA = 0.75;
-
-// Deep roast-espresso book cover: #251F1B
-const COVER_R = 0x25 / 255;
-const COVER_G = 0x1f / 255;
-const COVER_B = 0x1b / 255;
-
-// Warm stone open book pages: #DDD2C0
-const PAGE_R = 0xdd / 255;
-const PAGE_G = 0xd2 / 255;
-const PAGE_B = 0xc0 / 255;
-
-// Warm terracotta 3-branch World Tree: #A7592E
-const TREE_R = 0xa7 / 255;
-const TREE_G = 0x59 / 255;
-const TREE_B = 0x2e / 255;
-
-// --- Scheme M2-C Exact Normalized [0, 100] Geometry ---
-const COVER_SPEC = {
-  spineX: -0.3,
-  spineYTop: 73.6,
-  spineYBot: 77.2,
-  outX: 29.5,
-  outYTop: 67.4,
-  outYBot: 71.0,
-  ctrlTopX: 13.8,
-  ctrlTopY: 64.0,
-  ctrlBotX: 13.8,
-  ctrlBotY: 67.6,
-};
-
-const PAGE_SPEC = {
-  spineX: 3.8,
-  spineYTop: 62.6,
-  spineYBot: 71.2,
-  outX: 26.8,
-  outYTop: 56.8,
-  outYBot: 65.2,
-  ctrlTopX: 13.0,
-  ctrlTopY: 53.8,
-  ctrlBotX: 13.5,
-  ctrlBotY: 61.8,
-};
-
-function buildMergedCoverShape(spec, steps = 32) {
-  // Use exact spec with spineX = -0.3 for zero-seam curve profile, intersecting cleanly at x = 50
-  const findCenterT = (p0x, p1x, p2x) => {
-    // Solve (1-t)^2*p0x + 2(1-t)t*p1x + t^2*p2x = 0 for t in [0, 1]
-    let lo = 0;
-    let hi = 1;
-    for (let i = 0; i < 32; i++) {
-      const mid = (lo + hi) * 0.5;
-      const mt = 1 - mid;
-      const val = mt * mt * p0x + 2 * mt * mid * p1x + mid * mid * p2x;
-      if (val < 0) lo = mid;
-      else hi = mid;
-    }
-    return (lo + hi) * 0.5;
-  };
-  const tTop0 = spec.spineX < 0 ? findCenterT(spec.spineX, spec.ctrlTopX, spec.outX) : 0;
-  const tBot0 = spec.spineX < 0 ? findCenterT(spec.spineX, spec.ctrlBotX, spec.outX) : 0;
-
-  const topP0 = [spec.spineX, spec.spineYTop];
-  const topP1 = [spec.ctrlTopX, spec.ctrlTopY];
-  const topP2 = [spec.outX, spec.outYTop];
-  const botP0 = [spec.spineX, spec.spineYBot];
-  const botP1 = [spec.ctrlBotX, spec.ctrlBotY];
-  const botP2 = [spec.outX, spec.outYBot];
-
-  const verts = [];
-  // Left top: outer -> center
-  for (let i = steps; i >= 0; i--) {
-    const t = tTop0 + (1 - tTop0) * (i / steps);
-    const p = quadBezierPoint(topP0, topP1, topP2, t);
-    verts.push([50 - p[0], p[1]]);
-  }
-  // Right top: center -> outer (skip duplicate center point)
-  for (let i = 1; i <= steps; i++) {
-    const t = tTop0 + (1 - tTop0) * (i / steps);
-    const p = quadBezierPoint(topP0, topP1, topP2, t);
-    verts.push([50 + p[0], p[1]]);
-  }
-  // Right bottom: outer -> center
-  for (let i = steps; i >= 0; i--) {
-    const t = tBot0 + (1 - tBot0) * (i / steps);
-    const p = quadBezierPoint(botP0, botP1, botP2, t);
-    verts.push([50 + p[0], p[1]]);
-  }
-  // Left bottom: center -> outer (skip duplicate center point)
-  for (let i = 1; i <= steps; i++) {
-    const t = tBot0 + (1 - tBot0) * (i / steps);
-    const p = quadBezierPoint(botP0, botP1, botP2, t);
-    verts.push([50 - p[0], p[1]]);
-  }
-  return makePolyShape(verts);
-}
-
-const COVER_SHAPE = buildMergedCoverShape(COVER_SPEC);
-const PAGE_LEFT = buildBookWingShape(PAGE_SPEC, -1);
-const PAGE_RIGHT = buildBookWingShape(PAGE_SPEC, 1);
-
-const TRUNK_SHAPE = buildTrunkShape();
-const BRANCH_LEFT = buildBranchShape([50.0, 54.5], [34.0, 48.0], [25.0, 28.5]);
-const BRANCH_RIGHT = buildBranchShape([50.0, 54.5], [66.0, 48.0], [75.0, 28.5]);
-
 /**
- * Evaluates Scheme M2-C icon at normalized design coords (x, y) in [0, 100] × [0, 100] (y down).
- * mode: 'macos' (squircle halfSize = 44.5, p = 4.6) | 'full' (rounded square full-bleed for Android/Windows)
+ * Sample the icon at normalized coords (x, y) in [0, 100] × [0, 100].
+ * mode: 'macos' (824/1024 squircle, p = 4.6) | 'full' (94% rounded square, r = 10.5)
  */
 function sampleIcon(x, y, designPixelSize, mode) {
-  const aa = designPixelSize * 0.55;
-  const pad = aa * 2.5;
+  const aa = designPixelSize * 0.05;
   const px = [0, 0, 0, 0];
 
   const dPlate =
     mode === 'macos'
-      ? sdSquircle(x - 50.0, y - 50.0, 44.5, 4.6)
-      : sdRoundedBox(x - 50.0, y - 50.0, 47.0, 47.0, 10.5);
+      ? sdSquircle(x - 50.0, y - 50.0, SQUIRCLE_HALF_NORM, SQUIRCLE_EXPONENT)
+      : sdRoundedBox(x - 50.0, y - 50.0, FULL_HALF_NORM, FULL_HALF_NORM, FULL_CORNER_NORM);
 
   const plateCov = 1 - smoothstep(-aa, aa, dPlate);
   if (plateCov <= 0.001) return px;
 
-  // 1. Pure flat warm paper base (#F8F4EC), zero shadow, zero gradient
-  blendOver(px, PAPER_R, PAPER_G, PAPER_B, plateCov);
+  // Base plate (#FAFAF8)
+  blendOver(px, LIGHT_BG, plateCov);
 
-  // 2. Deep roast-espresso book cover (#251F1B)
-  const dCover = sdPolyShape(x, y, COVER_SHAPE, pad);
-  if (dCover < aa) {
-    const cov = (1 - smoothstep(-aa, aa, dCover)) * plateCov;
-    if (cov > 0.001) {
-      blendOver(px, COVER_R, COVER_G, COVER_B, cov);
-    }
-  }
-
-  // 3. Warm stone open book pages (#DDD2C0)
-  const dPage = Math.min(
-    sdPolyShape(x, y, PAGE_LEFT, pad),
-    sdPolyShape(x, y, PAGE_RIGHT, pad),
-  );
-  if (dPage < aa) {
-    const cov = (1 - smoothstep(-aa, aa, dPage)) * plateCov;
-    if (cov > 0.001) {
-      blendOver(px, PAGE_R, PAGE_G, PAGE_B, cov);
-    }
-  }
-
-  // 4. Warm terracotta 3-branch tapered World Tree (#A7592E) with optical rounded tips
-  const dTrunk = Math.min(
-    sdPolyShape(x, y, TRUNK_SHAPE, pad),
-    sdEllipseApprox(x, y, 50.0, 21.0, 1.35, 1.35 * 1.1),
-  );
-  const dLeftBranch = Math.min(
-    sdPolyShape(x, y, BRANCH_LEFT, pad),
-    sdCircle(x, y, 25.0, 28.5, 1.25),
-  );
-  const dRightBranch = Math.min(
-    sdPolyShape(x, y, BRANCH_RIGHT, pad),
-    sdCircle(x, y, 75.0, 28.5, 1.25),
-  );
-  const dTree = Math.min(dTrunk, dLeftBranch, dRightBranch);
-  if (dTree < aa) {
-    const cov = (1 - smoothstep(-aa, aa, dTree)) * plateCov;
-    if (cov > 0.001) {
-      blendOver(px, TREE_R, TREE_G, TREE_B, cov);
-    }
-  }
-
-  // 5. Ultra-thin 1 px warm paper rim (#E2D9C9, alpha 0.75) inside plate boundary
-  const rimWidth = Math.max(designPixelSize * 1.0, 0.55);
-  if (dPlate > -rimWidth - aa && dPlate < aa) {
+  // Inner hairline border (#E3E2DC, 1.5 / 1024 normalized)
+  const rimWidth = SQUIRCLE_BORDER_NORM;
+  if (dPlate > -rimWidth - aa) {
     const innerEdge = smoothstep(-rimWidth - aa, -rimWidth + aa, dPlate);
-    const rimCov = innerEdge * plateCov * RIM_ALPHA;
-    if (rimCov > 0.001) {
-      blendOver(px, RIM_R, RIM_G, RIM_B, rimCov);
+    blendOver(px, LIGHT_BORDER, innerEdge * plateCov);
+  }
+
+  // 14×14 pixel-matrix World Tree (#141413 with 5 opacity tiers)
+  const cells = mode === 'macos' ? MACOS_CELLS : FULL_CELLS;
+  for (let i = 0; i < cells.length; i++) {
+    const cell = cells[i];
+    if (x >= cell.x0 && x <= cell.x1 && y >= cell.y0 && y <= cell.y1) {
+      blendOver(px, LIGHT_INK, cell.opacity * plateCov);
+      break;
     }
   }
 
@@ -532,53 +588,127 @@ function renderIcon(size, mode) {
         rgba[idx + 1] = Math.round(clamp(g / a, 0, 1) * 255);
         rgba[idx + 2] = Math.round(clamp(b / a, 0, 1) * 255);
         rgba[idx + 3] = Math.round(clamp(a, 0, 1) * 255);
-      } else {
-        rgba[idx] = 0;
-        rgba[idx + 1] = 0;
-        rgba[idx + 2] = 0;
-        rgba[idx + 3] = 0;
       }
     }
   }
   return encodePng(size, size, rgba);
 }
 
-function writeTarget(relPath, buf) {
-  const abs = path.join(clientDir, relPath);
-  fs.mkdirSync(path.dirname(abs), { recursive: true });
-  fs.writeFileSync(abs, buf);
-  console.log(`[icon] ${relPath} (${buf.length} bytes)`);
-}
+// --- Build Complete Asset Map (24 Files, Relative to client/) ---
+function buildAllAssets() {
+  const assets = new Map();
 
-// 1. macOS 7 sizes
-const macSizes = [16, 32, 64, 128, 256, 512, 1024];
-for (const size of macSizes) {
-  const png = renderIcon(size, 'macos');
-  writeTarget(
-    `macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_${size}.png`,
-    png,
+  // 1. macOS 27 Liquid Glass .icon bundle (4 files, byte-identical to signed master)
+  assets.set('macos/Runner/AppIcon.icon/icon.json', Buffer.from(buildIconJson(), 'utf8'));
+  assets.set(
+    'macos/Runner/AppIcon.icon/Assets/1-trunk.svg',
+    Buffer.from(renderLayerSvg({ T: TIER_OPACITY.T }, LIGHT_INK_HEX), 'utf8'),
   );
+  assets.set(
+    'macos/Runner/AppIcon.icon/Assets/2-canopy.svg',
+    Buffer.from(renderLayerSvg({ C: TIER_OPACITY.C, M: TIER_OPACITY.M }, LIGHT_INK_HEX), 'utf8'),
+  );
+  assets.set(
+    'macos/Runner/AppIcon.icon/Assets/3-drift.svg',
+    Buffer.from(renderLayerSvg({ d: TIER_OPACITY.d, f: TIER_OPACITY.f }, LIGHT_INK_HEX), 'utf8'),
+  );
+
+  // 2. macOS AppIcon.appiconset fallback PNGs (7 sizes)
+  for (const size of [16, 32, 64, 128, 256, 512, 1024]) {
+    assets.set(
+      `macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_${size}.png`,
+      renderIcon(size, 'macos'),
+    );
+  }
+
+  // 3. Linux standalone full-bleed hicolor PNGs (3 sizes)
+  for (const size of [128, 256, 512]) {
+    assets.set(`linux/packaging/icons/app_icon_${size}.png`, renderIcon(size, 'full'));
+  }
+
+  // 4. Windows multi-resolution ICO (6 PNG-in-ICO sizes)
+  const winEntries = [16, 32, 48, 64, 128, 256].map((size) => ({
+    size,
+    png: renderIcon(size, 'full'),
+  }));
+  assets.set('windows/runner/resources/app_icon.ico', encodeIco(winEntries));
+
+  // 5. Android legacy mipmap PNGs (5 densities)
+  for (const [dir, size] of [
+    ['mipmap-mdpi', 48],
+    ['mipmap-hdpi', 72],
+    ['mipmap-xhdpi', 96],
+    ['mipmap-xxhdpi', 144],
+    ['mipmap-xxxhdpi', 192],
+  ]) {
+    assets.set(`android/app/src/main/res/${dir}/ic_launcher.png`, renderIcon(size, 'full'));
+  }
+
+  // 6. Android API 26+ adaptive icon & Android 13+ monochrome XMLs (4 files)
+  assets.set(
+    'android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml',
+    Buffer.from(buildAndroidAdaptiveXml(), 'utf8'),
+  );
+  assets.set(
+    'android/app/src/main/res/drawable/ic_launcher_background.xml',
+    Buffer.from(buildAndroidBackgroundXml(), 'utf8'),
+  );
+  assets.set(
+    'android/app/src/main/res/drawable/ic_launcher_foreground.xml',
+    Buffer.from(buildAndroidTreeVectorXml(LIGHT_INK_HEX), 'utf8'),
+  );
+  assets.set(
+    'android/app/src/main/res/drawable/ic_launcher_monochrome.xml',
+    Buffer.from(buildAndroidTreeVectorXml(DARK_INK_HEX), 'utf8'),
+  );
+
+  return assets;
 }
 
-// 2. Windows multi-resolution ICO
-const winSizes = [16, 32, 48, 64, 128, 256];
-const winEntries = winSizes.map((size) => ({
-  size,
-  png: renderIcon(size, 'full'),
-}));
-writeTarget('windows/runner/resources/app_icon.ico', encodeIco(winEntries));
-
-// 3. Android 5 mipmap densities
-const androidTargets = [
-  { dir: 'mipmap-mdpi', size: 48 },
-  { dir: 'mipmap-hdpi', size: 72 },
-  { dir: 'mipmap-xhdpi', size: 96 },
-  { dir: 'mipmap-xxhdpi', size: 144 },
-  { dir: 'mipmap-xxxhdpi', size: 192 },
-];
-for (const { dir, size } of androidTargets) {
-  const png = renderIcon(size, 'full');
-  writeTarget(`android/app/src/main/res/${dir}/ic_launcher.png`, png);
+function sha256(buf) {
+  return crypto.createHash('sha256').update(buf).digest('hex');
 }
 
-console.log('[icon] All Scheme M2-C Yggdrasill icons generated successfully.');
+function main() {
+  const args = process.argv.slice(2);
+  const checkOnly = args.includes('--check');
+  const unknown = args.filter((arg) => arg !== '--check');
+  if (unknown.length > 0) {
+    console.error(`[icon] Unknown arguments: ${unknown.join(' ')}`);
+    process.exit(2);
+  }
+
+  const assets = buildAllAssets();
+
+  if (checkOnly) {
+    const diffs = [];
+    for (const [relPath, expected] of assets) {
+      const abs = path.join(clientDir, relPath);
+      if (!fs.existsSync(abs)) {
+        diffs.push(`MISSING  client/${relPath}`);
+        continue;
+      }
+      const actual = fs.readFileSync(abs);
+      if (!actual.equals(expected)) {
+        diffs.push(`DRIFT    client/${relPath} (disk=${sha256(actual).slice(0, 12)}, expected=${sha256(expected).slice(0, 12)})`);
+      }
+    }
+    if (diffs.length > 0) {
+      console.error(`[icon] Check failed (${diffs.length}/${assets.size} file(s) out of date):`);
+      for (const line of diffs) console.error(`  ${line}`);
+      process.exit(1);
+    }
+    console.log(`[icon] Check passed: ${assets.size} files match deterministically.`);
+    return;
+  }
+
+  for (const [relPath, buf] of assets) {
+    const abs = path.join(clientDir, relPath);
+    fs.mkdirSync(path.dirname(abs), { recursive: true });
+    fs.writeFileSync(abs, buf);
+    console.log(`[icon] client/${relPath} (${buf.length} bytes)`);
+  }
+  console.log(`[icon] Generated ${assets.size} Yggdrasill pixel-matrix app icon assets.`);
+}
+
+main();

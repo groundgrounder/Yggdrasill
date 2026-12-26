@@ -294,10 +294,9 @@ test('package-linux.sh stages complete Linux install layout, Debian/RPM metadata
       const srcIcon = path.join(
         REPO_ROOT,
         'client',
-        'macos',
-        'Runner',
-        'Assets.xcassets',
-        'AppIcon.appiconset',
+        'linux',
+        'packaging',
+        'icons',
         `app_icon_${size}.png`,
       );
       assert.ok(fs.existsSync(stagedIcon), `missing staged ${size}x${size} icon`);

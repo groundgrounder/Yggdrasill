@@ -116,7 +116,7 @@ if [ ! -d "$BUNDLE_DIR/data/flutter_assets" ]; then
 fi
 
 DESKTOP_TEMPLATE="$REPO_ROOT/client/linux/packaging/${APP_ID}.desktop"
-ICON_DIR="$REPO_ROOT/client/macos/Runner/Assets.xcassets/AppIcon.appiconset"
+ICON_DIR="$REPO_ROOT/client/linux/packaging/icons"
 LICENSE_FILE="$REPO_ROOT/LICENSE"
 NOTICE_FILE="$REPO_ROOT/NOTICE"
 
@@ -207,7 +207,8 @@ install -Dm0644 \
   "$COMMON_ROOT/usr/share/applications/${APP_ID}.desktop"
 
 for size in 128 256 512; do
-  install -Dm0644 \
+  mkdir -p "$COMMON_ROOT/usr/share/icons/hicolor/${size}x${size}/apps"
+  install -m0644 \
     "$ICON_DIR/app_icon_${size}.png" \
     "$COMMON_ROOT/usr/share/icons/hicolor/${size}x${size}/apps/${APP_ID}.png"
 done

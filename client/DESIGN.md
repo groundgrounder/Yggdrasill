@@ -1,6 +1,6 @@
 # Yggdrasill 客户端设计规范（`DESIGN.md`）
 
-> 本规范固化 `D-2026-12-08-04`, `D-2026-12-09-01`, `D-2026-12-09-02`, `D-2026-12-09-03`, `D-2026-12-09-04`, `D-2026-12-09-05`, `D-2026-12-09-06`, `D-2026-12-09-07`, `D-2026-12-10-01`, `D-2026-12-10-05`, `D-2026-12-11-01`, `D-2026-12-11-02`, `D-2026-12-14-02` 与 `D-2026-12-26-02` 决策，作为 `client/` 桌面端与移动端界面的统一设计基线。
+> 本规范固化 `D-2026-12-08-04`, `D-2026-12-09-01`, `D-2026-12-09-02`, `D-2026-12-09-03`, `D-2026-12-09-04`, `D-2026-12-09-05`, `D-2026-12-09-06`, `D-2026-12-09-07`, `D-2026-12-10-01`, `D-2026-12-10-05`, `D-2026-12-11-01`, `D-2026-12-11-02`, `D-2026-12-14-02`, `D-2026-12-26-02` 与 `D-2026-12-26-03` 决策，作为 `client/` 桌面端与移动端界面的统一设计基线。
 
 ---
 
@@ -121,9 +121,12 @@
 
 ## 6. 图标体系
 
-- **系统应用图标（方案 `M2-C`，仅用于系统启动图标，`D-2026-12-09-07`）**：
-  - 由确定性数学矢量脚本 `client/scripts/generate-app-icons.mjs`（4×4 超采样精确 SDF）生成 13 份四端系统图标资产（macOS 7 档 PNG，Windows 多分辨率 `.ico`，Android 5 档 `mipmap`），采用零模糊阴影、零伪 3D 渐变的纯平现代平面造型；
-  - 造型在归一化 `[0, 100]` 画布上定义：纯平暖纸底板（`#F8F4EC` + 极细 1 px 边线 `#E2D9C9`，alpha `0.75`，macOS 裁切为 `halfSize = 44.5, p = 4.6` 标准圆角方板）+ 深焙黑褐双曲书封（`#251F1B`）+ 暖石色双曲翻开书页（`#DDD2C0`，以纸白负空间缝自然隔开）+ 从书脊谷底 `(50, 71.5)` 契入生长的暖赤茶三杈收锋世界树（`#A7592E`，顶端配光学圆收锋）；
+- **系统应用图标（14×14 像素矩阵世界树，仅用于系统启动图标，`D-2026-12-26-03`）**：
+  - 由无外部依赖的确定性脚本 `client/scripts/generate-app-icons.mjs`（支持 `--check` 字节比对）生成 24 份四端系统图标资产；网格参数基于 `1024×1024` 基准画布（`GRID_N = 14`, `CELL_STEP = 50`, `CELL_SIZE = 43`, `GRID_ORIGIN = 165.5`），沿主干、冠层与风散像素划分 5 档透明度（`1.00`, `0.80`, `0.56`, `0.42`, `0.30`），对齐素白亮底 `#FAFAF8` / 墨黑 `#141413` 与夜墨暗底 `#0D1117` / 冷白 `#E6EDF3`；
+  - **macOS**：`client/macos/Runner/AppIcon.icon/` 提供 3 组独立玻璃分层 SVG（`1-trunk`, `2-canopy`, `3-drift`）与顶层 `fill-specializations` 明暗底板，由 Xcode 构建阶段在 `actool >= 26` 时编译为多态 `Assets.car` 与 `AppIcon.icns`；`AppIcon.appiconset` 保留 7 档（`16, 32, 64, 128, 256, 512, 1024`）居中 `824 / 1024` 超椭圆 PNG，供低于 Xcode 26 的构建环境自动回退；
+  - **Linux**：脱离 macOS 留白，独立生成 `client/linux/packaging/icons/app_icon_{128,256,512}.png`（`94%` 满幅圆角方板，圆角半径 `10.5%`），由 `package-linux.sh` 与 Nix 打包直接拷贝；
+  - **Windows**：`app_icon.ico` 内嵌同造型 `16, 32, 48, 64, 128, 256` 共 6 档 32-bit PNG；
+  - **Android**：传统 5 档 `mipmap-*/ic_launcher.png`（`48, 72, 96, 144, 192`）采用同款 `94%` 满幅圆角方板；新增 `mipmap-anydpi-v26/ic_launcher.xml` 自适应图标及 `drawable/ic_launcher_{background,foreground,monochrome}.xml`，前景与 Android 13+ 单色层按 `0.635` 缩放居中至 `108dp` 视口，全部顶点极径 `<= 311.5 < 312.89`，稳妥落在 `66dp` 圆形安全区内；
   - **应用内零渲染原则（`D-2026-12-09-04`）**：系统应用图标仅用于桌面与移动端启动器，应用内部界面不渲染任何 `YggBrandMark`（`ygg_brand_mark.dart` 已彻底移除，欢迎页、工作台顶栏、移动端首页、设置关于卡与引擎诊断页均不再出现应用图标）。
 - **界面图标（`client/lib/theme/ygg_icons.dart`，`D-2026-12-10-05` / `D-2026-12-26-02`）**：基于 `lucide_icons_flutter`，统一 1.5–1.75 px 线性几何描边，全仓 `client/lib/` 实现 100% `YggIcons` 覆盖，零残余 Material `Icons.*` 且无零引用死图标常量。核心语义映射如下——作品统一 `work`（`bookOpen`）、写作 `novel`（`bookOpenText`）、扮演与从本章扮演 `play`（`compass`）、世界 `world`（`trees`）、文件 `files`（`folderTree`）、导入 `importFile`（`download`，箭头落入本地托盘）、导出 `exportFile`（`upload`，箭头离开本地托盘）、AI 生成 `sparkles`（`sparkles`）、设定同步与设定变更 `syncSettings`（`bookCheck`）、内置技能 `skills`（`blocks`）、世界参考 `worldRef`（`bookMarked`）、引擎自检 `playAction`（`play`）。
 

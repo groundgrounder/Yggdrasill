@@ -3,7 +3,7 @@ let
   inherit (pkgs) lib;
   appId = "dev.groundgrounder.yggdrasill_client";
   binaryName = "yggdrasill_client";
-  iconSource = "macos/Runner/Assets.xcassets/AppIcon.appiconset";
+  iconSource = "linux/packaging/icons";
   iconData = lib.makeSearchPath "share" (with pkgs; [ adwaita-icon-theme hicolor-icon-theme ]);
   pubspec = builtins.readFile ../client/pubspec.yaml;
   version = lib.removePrefix "version: " (

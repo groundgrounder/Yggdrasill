@@ -242,6 +242,7 @@
 				33CC10E92044A3C60003C045 /* Sources */,
 				33CC10EA2044A3C60003C045 /* Frameworks */,
 				33CC10EB2044A3C60003C045 /* Resources */,
+				A1B2C3D4E5F60718293A4B5C /* [Icon] Compile macOS 27 Liquid Glass AppIcon */,
 				33CC110E2044A8840003C045 /* Bundle Framework */,
 				3399D490228B24CF009A79C7 /* ShellScript */,
 				1605285B8D2FF7268013DBE9 /* [CP] Embed Pods Frameworks */,
@@ -387,6 +388,25 @@
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
 			shellScript = "\"$FLUTTER_ROOT\"/packages/flutter_tools/bin/macos_assemble.sh && touch Flutter/ephemeral/tripwire";
+		};
+		A1B2C3D4E5F60718293A4B5C /* [Icon] Compile macOS 27 Liquid Glass AppIcon */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "[Icon] Compile macOS 27 Liquid Glass AppIcon";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "set -eu\nICON_PATH=\"$PROJECT_DIR/Runner/AppIcon.icon\"\nif [ ! -d \"$ICON_PATH\" ]; then\n  echo \"[Icon] AppIcon.icon not found; keeping Assets.xcassets fallback AppIcon.\"\n  exit 0\nfi\nACTOOL_VERSION=\"$(xcrun actool --version 2>/dev/null | sed -n '/short-bundle-version/{n;s|.*<string>||;s|</string>.*||;p;}' | head -n 1 || true)\"\nACTOOL_MAJOR=\"${ACTOOL_VERSION%%.*}\"\ncase \"$ACTOOL_MAJOR\" in\n  ''|*[!0-9]*) ACTOOL_MAJOR=0 ;;\nesac\nif [ \"$ACTOOL_MAJOR\" -lt 26 ]; then\n  echo \"[Icon] actool ${ACTOOL_VERSION:-unknown} < 26; keeping Assets.xcassets fallback AppIcon.\"\n  exit 0\nfi\nOUT_DIR=\"$BUILT_PRODUCTS_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH\"\nmkdir -p \"$OUT_DIR\" \"$DERIVED_FILE_DIR\"\nxcrun actool \"$ICON_PATH\" \\\n  --compile \"$OUT_DIR\" \\\n  --platform macosx \\\n  --minimum-deployment-target \"${MACOSX_DEPLOYMENT_TARGET:-12.0}\" \\\n  --app-icon AppIcon \\\n  --output-partial-info-plist \"$DERIVED_FILE_DIR/AppIcon-PartialInfo.plist\" \\\n  --warnings --errors --output-format human-readable-text\n";
 		};
 		C0E850E4A74C3AA601523CD9 /* [CP] Check Pods Manifest.lock */ = {
 			isa = PBXShellScriptBuildPhase;
