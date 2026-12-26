@@ -1,6 +1,6 @@
 /**
  * Single-source-of-truth dataset compiler for the Yggdrasill docs site.
- * Reads the 26 checked Markdown documents (excluding root README.md), static assets,
+ * Reads the 27 checked Markdown documents (excluding root README.md), static assets,
  * client/skills-lock.json, and docs/参考/命令.md, producing structured workspace,
  * routing, matrix, and full-text search metadata.
  */
@@ -37,6 +37,7 @@ export const DOC_GROUPS = [
       'docs/README.md',
       'docs/快速上手.md',
       'docs/创作指南.md',
+      'docs/外部接入.md',
     ],
   },
   {
@@ -104,6 +105,7 @@ const NAV_META = {
   'docs/README.md': {code: 'INDEX', label: '文档总览'},
   'docs/快速上手.md': {code: 'START', label: '快速上手'},
   'docs/创作指南.md': {code: 'GUIDE', label: '创作指南'},
+  'docs/外部接入.md': {code: 'EXT', label: '外部接入'},
   'docs/作者指南.md': {code: 'BUILD', label: '作者指南'},
   'docs/写作规范.md': {code: 'NORMS', label: '写作规范'},
   'docs/00-概述.md': {code: '00', label: '概述'},
@@ -133,7 +135,7 @@ export const READING_ROUTES = [
   {
     id: 'quickstart',
     label: '初次上手',
-    description: '快速了解产品定位，完成客户端或命令行起步并掌握日常写作扮演流程',
+    description: '快速了解产品定位，完成客户端安装与模型连接并掌握日常写作扮演流程',
     docs: [
       'docs/README.md',
       'docs/快速上手.md',
@@ -169,6 +171,7 @@ export const READING_ROUTES = [
       'docs/06-酒馆适配.md',
       'docs/参考/协议.md',
       'docs/参考/路由.md',
+      'docs/外部接入.md',
       'docs/参考/命令.md',
       'client/README.md',
       'client/DESIGN.md',
@@ -801,7 +804,7 @@ function buildShortTitle(docId, fullTitle) {
 export async function collectSiteData(repoRoot) {
   const absRoot = path.resolve(repoRoot);
 
-  // 1. Discover the 26 site Markdown files (root README.md stays on GitHub, outside the docs site)
+  // 1. Discover the 27 site Markdown files (root README.md stays on GitHub, outside the docs site)
   const discovered = [];
   for (const single of SINGLE_DOC_FILES) {
     if (await isRegularFile(path.join(absRoot, single))) discovered.push(single);

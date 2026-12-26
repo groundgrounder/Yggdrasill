@@ -2154,7 +2154,7 @@ export function renderSiteAppJs() {
     var cols = [
       {
         title: '初次体验',
-        desc: '安装客户端或配置外部 AI Agent，完成第一轮创作',
+        desc: '下载客户端并连接模型，完成第一轮创作',
         href: makeHash({doc: 'docs/快速上手.md'}),
       },
       {

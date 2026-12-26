@@ -30,7 +30,7 @@ async function runCli(args, cwd = project) {
 test('docs-1：当前仓库全量文档门禁通过且统计规模符合预期', async () => {
   const result = await checkDocs(project);
   assert.deepEqual(result.errors, []);
-  assert.equal(result.files.length, 27, `应扫描 27 份文档，实际 ${result.files.length}`);
+  assert.equal(result.files.length, 28, `应扫描 28 份文档，实际 ${result.files.length}`);
   assert.ok(result.linkCount > 90, `相对链接数应大于 90，实际 ${result.linkCount}`);
   assert.ok(result.anchorCount > 25, `锚点数应大于 25，实际 ${result.anchorCount}`);
 
