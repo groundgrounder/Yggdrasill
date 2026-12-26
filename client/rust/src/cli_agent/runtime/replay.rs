@@ -1,0 +1,231 @@
+use std::collections::HashMap;
+
+use serde_json::Value;
+
+use super::{MAX_ITEMS, MAX_TEXT};
+use crate::cli_agent::model::{ReplayedEntry, ReplayedEntryKind};
+use crate::cli_agent::protocol::acp::{text_chunks, tool_content};
+
+#[derive(Default)]
+pub(super) struct Replay {
+    pub entries: Vec<ReplayedEntry>,
+    tools: HashMap<String, usize>,
+    bytes: usize,
+    tool_blocks: usize,
+    text_open: bool,
+}
+
+impl Replay {
+    pub fn capture(&mut self, update: &Value) {
+        let kind = match update["sessionUpdate"].as_str() {
+            Some("user_message_chunk") => ReplayedEntryKind::UserMessage,
+            Some("agent_message_chunk") => ReplayedEntryKind::AgentMessage,
+            Some("agent_thought_chunk") => ReplayedEntryKind::AgentThought,
+            Some("tool_call" | "tool_call_update") => {
+                self.text_open = false;
+                self.tool(
+                    &update["toolCallId"],
+                    [&update["kind"], &update["title"], &update["status"]],
+                    update
+                        .get("content")
+                        .filter(|value| value.is_array() || value.is_object())
+                        .map(tool_content)
+                        .as_ref()
+                        .map(|blocks| blocks.iter().map(String::as_str)),
+                );
+                return;
+            }
+            _ => return,
+        };
+        for text in text_chunks(&update["content"]) {
+            self.text(kind, text);
+        }
+    }
+
+    pub fn capture_codex(&mut self, turns: &Value) {
+        for turn in turns.as_array().into_iter().flatten() {
+            for item in turn["items"].as_array().into_iter().flatten() {
+                if self.entries.len() >= MAX_ITEMS || self.bytes >= MAX_TEXT {
+                    return;
+                }
+                self.text_open = false;
+                match item["type"].as_str() {
+                    Some("userMessage") => {
+                        for text in item["content"]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .filter_map(text_content)
+                        {
+                            self.text(ReplayedEntryKind::UserMessage, text);
+                        }
+                    }
+                    Some("agentMessage") => {
+                        if let Some(text) = item["text"].as_str() {
+                            self.text(ReplayedEntryKind::AgentMessage, text);
+                        }
+                    }
+                    Some("reasoning") => {
+                        for text in ["summary", "content"].into_iter().flat_map(|key| {
+                            item[key]
+                                .as_array()
+                                .into_iter()
+                                .flatten()
+                                .filter_map(Value::as_str)
+                        }) {
+                            if self.text_open {
+                                self.text(ReplayedEntryKind::AgentThought, "\n");
+                            }
+                            self.text(ReplayedEntryKind::AgentThought, text);
+                        }
+                    }
+                    Some(
+                        "commandExecution" | "fileChange" | "mcpToolCall" | "dynamicToolCall"
+                        | "webSearch",
+                    ) => {
+                        let title = ["command", "tool", "query"]
+                            .into_iter()
+                            .find_map(|key| item.get(key))
+                            .unwrap_or(&Value::Null);
+                        let output = item["aggregatedOutput"]
+                            .as_str()
+                            .into_iter()
+                            .chain(
+                                item["result"]["content"]
+                                    .as_array()
+                                    .into_iter()
+                                    .flatten()
+                                    .filter_map(text_content),
+                            )
+                            .chain(
+                                item["contentItems"]
+                                    .as_array()
+                                    .into_iter()
+                                    .flatten()
+                                    .filter_map(|block| block["text"].as_str()),
+                            );
+                        self.tool(
+                            &item["id"],
+                            [&item["type"], title, &item["status"]],
+                            Some(output),
+                        );
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+
+    fn text(&mut self, kind: ReplayedEntryKind, text: &str) {
+        if self.text_open {
+            if let Some(last) = self.entries.last_mut() {
+                if last.kind == kind {
+                    if let Some(body) = last.text.as_mut() {
+                        append(body, text, &mut self.bytes);
+                        return;
+                    }
+                }
+            }
+        }
+        if self.entries.len() >= MAX_ITEMS {
+            return;
+        }
+        let id = format!("message-{}", self.entries.len());
+        if self.bytes + id.len() >= MAX_TEXT {
+            return;
+        }
+        let mut body = String::new();
+        let mut bytes = self.bytes + id.len();
+        append(&mut body, text, &mut bytes);
+        if !body.is_empty() {
+            self.bytes = bytes;
+            self.text_open = true;
+            self.entries.push(ReplayedEntry {
+                kind,
+                id,
+                text: Some(body),
+                tool_kind: None,
+                title: None,
+                status: None,
+                content: vec![],
+            });
+        }
+    }
+
+    fn tool<'a>(
+        &mut self,
+        id: &Value,
+        [kind, title, status]: [&Value; 3],
+        content: Option<impl Iterator<Item = &'a str>>,
+    ) {
+        let Some(id) = id.as_str().filter(|id| !id.is_empty()) else {
+            return;
+        };
+        let index = match self.tools.get(id) {
+            Some(index) => *index,
+            None => {
+                let id_bytes = id.len() * 2;
+                if self.entries.len() >= MAX_ITEMS || self.bytes + id_bytes > MAX_TEXT {
+                    return;
+                }
+                let index = self.entries.len();
+                self.tools.insert(id.to_owned(), index);
+                self.bytes += id_bytes;
+                self.entries.push(ReplayedEntry {
+                    kind: ReplayedEntryKind::Tool,
+                    id: id.to_owned(),
+                    text: None,
+                    tool_kind: None,
+                    title: None,
+                    status: None,
+                    content: vec![],
+                });
+                index
+            }
+        };
+        let entry = &mut self.entries[index];
+        for (field, target) in [
+            (kind, &mut entry.tool_kind),
+            (title, &mut entry.title),
+            (status, &mut entry.status),
+        ] {
+            if let Some(value) = field.as_str() {
+                self.bytes -= target.as_ref().map_or(0, String::len);
+                let mut bounded = String::new();
+                append(&mut bounded, value, &mut self.bytes);
+                *target = (!bounded.is_empty()).then_some(bounded);
+            }
+        }
+        if let Some(content) = content {
+            self.bytes -= entry.content.iter().map(String::len).sum::<usize>();
+            self.tool_blocks -= entry.content.len();
+            entry.content = Vec::new();
+            for text in content
+                .filter(|text| !text.is_empty())
+                .take(MAX_ITEMS - self.tool_blocks)
+            {
+                let mut bounded = String::new();
+                append(&mut bounded, text, &mut self.bytes);
+                if bounded.is_empty() {
+                    break;
+                }
+                entry.content.push(bounded);
+                self.tool_blocks += 1;
+            }
+        }
+    }
+}
+
+fn text_content(content: &Value) -> Option<&str> {
+    if content["type"] == "text" {
+        content["text"].as_str()
+    } else {
+        None
+    }
+}
+
+fn append(target: &mut String, text: &str, bytes: &mut usize) {
+    let end = text.floor_char_boundary(text.len().min(MAX_TEXT - *bytes));
+    target.push_str(&text[..end]);
+    *bytes += end;
+}

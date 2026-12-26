@@ -3,9 +3,12 @@ cargo:
   debug:
     extra_flags:
       - --locked
+      - --lib
   profile:
     extra_flags:
       - --locked
+      - --lib
   release:
     extra_flags:
       - --locked
+      - --lib

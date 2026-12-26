@@ -174,6 +174,7 @@ impl fmt::Debug for LlmStreamRequest {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum LlmStreamEventKind {
     Delta,
+    ReasoningDelta,
     Done,
     Cancelled,
     Error,
@@ -717,6 +718,31 @@ where
 {
     if req.request_id.trim().is_empty() {
         return Err("LLM 请求缺少 request_id".to_string());
+    }
+    if req.endpoint_url.trim().starts_with("ygg-cli://") {
+        let (_guard, cancel_token) = ActiveRequestGuard::register(&req.request_id)?;
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        {
+            return crate::cli_agent::llm_bridge::stream_cli_completion(
+                req,
+                cancel_token,
+                on_event,
+            )
+            .await;
+        }
+        #[cfg(any(target_os = "android", target_os = "ios"))]
+        {
+            let _ = cancel_token;
+            let msg = "当前平台（移动端）不支持本机 CLI Agent 生成通道".to_string();
+            let _ = on_event(LlmStreamEvent {
+                request_id: req.request_id,
+                kind: LlmStreamEventKind::Error,
+                delta: String::new(),
+                finish_reason: None,
+                error: Some(msg.clone()),
+            });
+            return Err(msg);
+        }
     }
     let endpoint = normalize_chat_endpoint(&req.endpoint_url);
     if endpoint.is_empty() {

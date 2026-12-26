@@ -9,6 +9,10 @@ description = "Yggdrasill native Rust core: QuickJS pure-JS engine bridge and ru
 name = "ygg_rust_core"
 crate-type = ["cdylib", "staticlib", "rlib"]
 
+[[bin]]
+name = "yggdrasill-mcp"
+path = "src/bin/yggdrasill_mcp.rs"
+
 [dependencies]
 base64 = "0.22"
 crc32fast = "1"
@@ -33,6 +37,9 @@ rquickjs = { version = "0.15", features = ["bindgen"] }
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 portable-pty = "0.9"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2.191"
 
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(frb_expand)'] }

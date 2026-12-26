@@ -17,6 +17,11 @@ use crate::workspace::{
 };
 
 const RETAIN_TURNS: usize = 20;
+const MAX_SNAPSHOT_FILE_BYTES: u64 = 16 * 1024 * 1024;
+const MAX_SNAPSHOT_TOTAL_BYTES: u64 = 128 * 1024 * 1024;
+const MAX_SNAPSHOT_FILES: usize = 20_000;
+const MANAGED_TOP_FILES: &[&str] = &["卡面.yaml", "yggdrasill.yaml", "AGENTS.md"];
+const MANAGED_DIRS: &[&str] = &["世界书", "外观", "小说", "地图", "规范", "作者资料"];
 type ProjectLocks = Mutex<HashMap<PathBuf, Weak<AsyncMutex<()>>>>;
 static PROJECT_LOCKS: OnceLock<ProjectLocks> = OnceLock::new();
 static NEXT_SNAPSHOT: AtomicU64 = AtomicU64::new(1);
@@ -63,13 +68,15 @@ pub struct AgentRollbackResult {
     pub rolled_back: bool,
 }
 
-pub(super) struct Project {
+#[flutter_rust_bridge::frb(ignore)]
+pub struct Project {
     pub(super) root: PathBuf,
     app_root: PathBuf,
 }
 
 impl Project {
-    pub(super) fn open(app_data_dir: &str, target: &AgentProjectTarget) -> Result<Self, String> {
+    #[flutter_rust_bridge::frb(ignore)]
+    pub fn open(app_data_dir: &str, target: &AgentProjectTarget) -> Result<Self, String> {
         let app_data_dir = if app_data_dir.trim().is_empty() {
             return Err("应用数据目录不能为空".into());
         } else {
@@ -99,6 +106,11 @@ impl Project {
             }
         };
         Ok(Self { root, app_root })
+    }
+
+    #[flutter_rust_bridge::frb(ignore)]
+    pub fn root(&self) -> &Path {
+        &self.root
     }
 
     pub(super) fn lock(&self) -> Result<OwnedMutexGuard<()>, String> {
@@ -389,6 +401,262 @@ impl TurnSnapshot {
         let _ = project.prune();
         Ok(Some(record.summary))
     }
+}
+
+/// 面向外部 CLI Agent 轮次的目录级前后差异快照。
+/// 与内置 API Agent 的 `TurnSnapshot` 共用 `SnapshotRecord` 存储与 `rollback_turn_snapshot` 恢复入口。
+#[flutter_rust_bridge::frb(ignore)]
+pub struct DirectoryTurnSnapshot {
+    before_files: Changes,
+    before_dirs: BTreeSet<String>,
+}
+
+impl DirectoryTurnSnapshot {
+    /// 轮次启动前扫描受管普通文件与目录（跳过 `.git`、符号链接、`.bundled_manifest.json` 等元数据）。
+    /// 扫描失败或超出护栏时直接返回 `Err` 以阻断启动。
+    #[flutter_rust_bridge::frb(ignore)]
+    pub fn capture_before(project: &Project) -> Result<Self, String> {
+        let (files, dirs) = scan_managed_tree(project, None)?;
+        Ok(Self {
+            before_files: files
+                .into_iter()
+                .map(|(path, bytes)| (path, Some(bytes)))
+                .collect(),
+            before_dirs: dirs,
+        })
+    }
+
+    /// 轮次结束/取消/出错后重扫受管树，计算文件增删改与新建目录并原子落盘 `SnapshotRecord`。
+    #[flutter_rust_bridge::frb(ignore)]
+    pub fn capture_after_and_commit(
+        self,
+        project: &Project,
+        user_prompt: String,
+    ) -> Result<Option<AgentTurnChangeSummary>, String> {
+        let (after_raw, after_dirs) = scan_managed_tree(project, Some(&self.before_files))?;
+        let created_dirs: BTreeSet<String> =
+            after_dirs.difference(&self.before_dirs).cloned().collect();
+
+        let all_paths: BTreeSet<String> = self
+            .before_files
+            .keys()
+            .chain(after_raw.keys())
+            .cloned()
+            .collect();
+
+        let mut changes = Vec::new();
+        let mut files = Vec::new();
+        for path in all_paths {
+            let before = self.before_files.get(&path).and_then(Option::as_deref);
+            let after = after_raw.get(&path).map(Vec::as_slice);
+            if before == after {
+                continue;
+            }
+            let kind = match (before, after) {
+                (None, Some(_)) => AgentFileChangeKind::Created,
+                (Some(_), None) => AgentFileChangeKind::Deleted,
+                (Some(_), Some(_)) => AgentFileChangeKind::Modified,
+                (None, None) => continue,
+            };
+            let (lines_added, lines_removed) = line_changes(before, after);
+            files.push(AgentFileChange {
+                path: path.clone(),
+                kind,
+                lines_added,
+                lines_removed,
+            });
+            changes.push(SnapshotFile {
+                path,
+                before_base64: before.map(|bytes| STANDARD.encode(bytes)),
+                after_sha256: after.map(sha256_bytes_hex),
+            });
+        }
+
+        if files.is_empty() && created_dirs.is_empty() {
+            return Ok(None);
+        }
+
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        let seq = NEXT_SNAPSHOT.fetch_add(1, Ordering::Relaxed);
+        let summary = AgentTurnChangeSummary {
+            snapshot_id: format!("{stamp:020}-{}-{seq}", std::process::id()),
+            created_at: now_iso_utc(),
+            user_prompt_preview: user_prompt.chars().take(160).collect(),
+            files,
+            rolled_back: false,
+        };
+        let record = SnapshotRecord {
+            summary,
+            changes,
+            created_dirs,
+        };
+        project
+            .save_snapshot(&record)
+            .map_err(|e| format!("无法保存目录级轮次快照：{e}"))?;
+        let _ = project.prune();
+        Ok(Some(record.summary))
+    }
+}
+
+fn should_skip_metadata_name(name: &str) -> bool {
+    name.eq_ignore_ascii_case(".git")
+        || name == ".bundled_manifest.json"
+        || (name.starts_with('.') && name != ".gitkeep")
+}
+
+type ScannedManagedTree = (BTreeMap<String, Vec<u8>>, BTreeSet<String>);
+
+fn scan_managed_tree(
+    project: &Project,
+    previous_files: Option<&Changes>,
+) -> Result<ScannedManagedTree, String> {
+    let mut files = BTreeMap::new();
+    let mut dirs = BTreeSet::new();
+    let mut total_bytes: u64 = 0;
+
+    for single in MANAGED_TOP_FILES {
+        let path = project.root.join(single);
+        let meta = match fs::symlink_metadata(&path) {
+            Ok(meta) => meta,
+            Err(e) if e.kind() == ErrorKind::NotFound => continue,
+            Err(e) => return Err(format!("快照扫描失败 {single}：{e}")),
+        };
+        if meta.file_type().is_symlink() {
+            if previous_files.is_some_and(|prev| prev.contains_key(*single)) {
+                return Err(format!("快照安全拦截：受管文件被替换为符号链接 {single}"));
+            }
+            continue;
+        }
+        if meta.is_file() {
+            record_snapshot_file(
+                project,
+                single,
+                &path,
+                meta.len(),
+                &mut files,
+                &mut total_bytes,
+            )?;
+        }
+    }
+
+    for dir in MANAGED_DIRS {
+        let path = project.root.join(dir);
+        let meta = match fs::symlink_metadata(&path) {
+            Ok(meta) => meta,
+            Err(e) if e.kind() == ErrorKind::NotFound => continue,
+            Err(e) => return Err(format!("快照扫描失败 {dir}：{e}")),
+        };
+        if meta.file_type().is_symlink() {
+            let prefix = format!("{dir}/");
+            if previous_files.is_some_and(|prev| prev.keys().any(|k| k.starts_with(&prefix))) {
+                return Err(format!("快照安全拦截：受管目录被替换为符号链接 {dir}"));
+            }
+            continue;
+        }
+        if meta.is_dir() {
+            dirs.insert((*dir).to_owned());
+            walk_snapshot_dir(
+                project,
+                dir,
+                previous_files,
+                &mut files,
+                &mut dirs,
+                &mut total_bytes,
+            )?;
+        }
+    }
+
+    Ok((files, dirs))
+}
+
+fn walk_snapshot_dir(
+    project: &Project,
+    rel_dir: &str,
+    previous_files: Option<&Changes>,
+    files: &mut BTreeMap<String, Vec<u8>>,
+    dirs: &mut BTreeSet<String>,
+    total_bytes: &mut u64,
+) -> Result<(), String> {
+    let abs_dir = join_rel_path(&project.root, rel_dir);
+    let mut entries: Vec<_> = match fs::read_dir(&abs_dir) {
+        Ok(listing) => listing
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| format!("读取目录项失败 {rel_dir}：{e}"))?,
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(format!("读取目录失败 {rel_dir}：{e}")),
+    };
+    entries.sort_by_key(|e| e.file_name());
+
+    for entry in entries {
+        let name_os = entry.file_name();
+        let Some(name) = name_os.to_str() else {
+            return Err(format!("快照扫描遇到非 UTF-8 文件名：{rel_dir}"));
+        };
+        if should_skip_metadata_name(name) {
+            continue;
+        }
+        let rel = format!("{rel_dir}/{name}");
+        let abs = entry.path();
+        let meta = fs::symlink_metadata(&abs).map_err(|e| format!("读取元数据失败 {rel}：{e}"))?;
+        if meta.file_type().is_symlink() {
+            let prefix = format!("{rel}/");
+            if previous_files.is_some_and(|prev| {
+                prev.contains_key(&rel) || prev.keys().any(|k| k.starts_with(&prefix))
+            }) {
+                return Err(format!("快照安全拦截：受管路径被替换为符号链接 {rel}"));
+            }
+            continue;
+        }
+        if meta.is_dir() {
+            dirs.insert(rel.clone());
+            walk_snapshot_dir(project, &rel, previous_files, files, dirs, total_bytes)?;
+        } else if meta.is_file() {
+            record_snapshot_file(project, &rel, &abs, meta.len(), files, total_bytes)?;
+        }
+    }
+    Ok(())
+}
+
+fn record_snapshot_file(
+    project: &Project,
+    rel: &str,
+    abs: &Path,
+    size: u64,
+    files: &mut BTreeMap<String, Vec<u8>>,
+    total_bytes: &mut u64,
+) -> Result<(), String> {
+    if files.len() >= MAX_SNAPSHOT_FILES {
+        return Err(format!(
+            "目录级快照文件数量超出上限（{MAX_SNAPSHOT_FILES}）"
+        ));
+    }
+    if size > MAX_SNAPSHOT_FILE_BYTES {
+        return Err(format!("受管文件体积超出单文件快照上限（16 MiB）：{rel}"));
+    }
+    let next_total = total_bytes
+        .checked_add(size)
+        .ok_or_else(|| "目录级快照总体积溢出".to_string())?;
+    if next_total > MAX_SNAPSHOT_TOTAL_BYTES {
+        return Err("受管文件总体积超出快照上限（128 MiB）".into());
+    }
+    let (norm, _) = project.resolve(rel)?;
+    let bytes = fs::read(abs).map_err(|e| format!("读取受管文件失败 {norm}：{e}"))?;
+    let actual_size = bytes.len() as u64;
+    if actual_size > MAX_SNAPSHOT_FILE_BYTES {
+        return Err(format!("受管文件体积超出单文件快照上限（16 MiB）：{norm}"));
+    }
+    let actual_total = total_bytes
+        .checked_add(actual_size)
+        .ok_or_else(|| "目录级快照总体积溢出".to_string())?;
+    if actual_total > MAX_SNAPSHOT_TOTAL_BYTES {
+        return Err("受管文件总体积超出快照上限（128 MiB）".into());
+    }
+    *total_bytes = actual_total;
+    files.insert(norm, bytes);
+    Ok(())
 }
 
 fn apply_changes(project: &Project, next: &Changes, previous: &Changes) -> Result<(), String> {

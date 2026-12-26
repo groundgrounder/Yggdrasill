@@ -1,0 +1,455 @@
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::ffi::OsString;
+use std::fmt;
+use std::path::PathBuf;
+use std::time::Duration;
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CliAdapter {
+    #[default]
+    Acp,
+    Codex,
+}
+
+impl CliAdapter {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Acp => "acp",
+            Self::Codex => "codex",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PermissionMode {
+    Interactive,
+    #[default]
+    AutoApprove,
+    ReadOnly,
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProxyMode {
+    #[default]
+    Follow,
+    Custom,
+    Direct,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ProxyEndpoint {
+    url: OsString,
+}
+
+impl ProxyEndpoint {
+    pub fn new(url: impl Into<OsString>) -> Self {
+        Self { url: url.into() }
+    }
+
+    pub(crate) fn url(&self) -> &OsString {
+        &self.url
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum ProxyPolicy {
+    Follow,
+    ForceProxy(ProxyEndpoint),
+    ForceDirect,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum McpServer {
+    Stdio {
+        name: String,
+        command: PathBuf,
+        args: Vec<OsString>,
+        env: BTreeMap<OsString, OsString>,
+    },
+}
+
+#[derive(Clone, Debug)]
+pub struct SessionConfig {
+    pub adapter: CliAdapter,
+    pub command: PathBuf,
+    pub args: Vec<OsString>,
+    pub cwd: PathBuf,
+    pub env: BTreeMap<OsString, Option<OsString>>,
+    pub proxy: ProxyPolicy,
+    pub permission_mode: PermissionMode,
+    pub mcp: Vec<McpServer>,
+}
+
+#[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
+pub struct EngineSessionId(pub String);
+
+#[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
+pub struct ModelId(pub String);
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct ThoughtLevelOption {
+    pub id: String,
+    pub name: String,
+    pub description: Option<String>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct ModelOption {
+    pub id: String,
+    pub name: String,
+    pub description: Option<String>,
+    pub thought_levels: Vec<ThoughtLevelOption>,
+    pub default_thought_level_id: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+pub struct SessionControls {
+    pub models: Vec<ModelOption>,
+    pub thought_levels: Vec<ThoughtLevelOption>,
+    pub current_model_id: Option<String>,
+    pub current_thought_level_id: Option<String>,
+    pub model_config_id: Option<String>,
+    pub thought_level_config_id: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ReplayedEntryKind {
+    UserMessage,
+    AgentMessage,
+    AgentThought,
+    Tool,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ReplayedEntry {
+    pub kind: ReplayedEntryKind,
+    pub id: String,
+    pub text: Option<String>,
+    pub tool_kind: Option<String>,
+    pub title: Option<String>,
+    pub status: Option<String>,
+    pub content: Vec<String>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub struct TurnId(pub u64);
+
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub struct ItemId(pub u64);
+
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub struct ApprovalId(pub u64);
+
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct ModelProvenance {
+    pub session_confirmed: Option<ModelId>,
+    pub turn_confirmed: Option<ModelId>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SessionIdentity {
+    pub adapter: CliAdapter,
+    pub engine_session_id: EngineSessionId,
+    pub model: ModelProvenance,
+}
+
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct Capabilities {
+    pub load_session: bool,
+    pub resume_session: bool,
+    pub close_session: bool,
+    pub mcp_stdio: bool,
+    pub mcp_http: bool,
+    pub mcp_sse: bool,
+    pub interactive_approval: bool,
+    pub read_only: bool,
+}
+
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct AgentServerInfo {
+    pub name: Option<String>,
+    pub version: Option<String>,
+    pub title: Option<String>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ProbeOutcome {
+    pub adapter: CliAdapter,
+    pub server: AgentServerInfo,
+    pub capabilities: Capabilities,
+    pub auth_methods: Vec<String>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum SessionState {
+    Starting,
+    Handshaking,
+    Opening,
+    Ready,
+    Running,
+    AwaitingApproval,
+    Cancelling,
+    Closing,
+    Exited,
+}
+
+#[derive(Clone, Debug)]
+pub struct TurnInput {
+    pub text: String,
+}
+
+impl From<&str> for TurnInput {
+    fn from(text: &str) -> Self {
+        Self { text: text.into() }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum TurnStatus {
+    Completed,
+    Cancelled,
+    Failed,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum UsageScope {
+    Turn,
+    Session,
+    Unspecified,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ReportedCost {
+    pub amount: f64,
+    pub currency: String,
+    pub scope: UsageScope,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct TurnUsage {
+    pub input: Option<u64>,
+    pub output: Option<u64>,
+    pub cache_read: Option<u64>,
+    pub cache_write: Option<u64>,
+    pub reasoning: Option<u64>,
+    pub total: Option<u64>,
+    pub cost: Option<ReportedCost>,
+    pub scope: UsageScope,
+}
+
+impl TurnUsage {
+    pub(crate) fn empty(scope: UsageScope) -> Self {
+        Self {
+            input: None,
+            output: None,
+            cache_read: None,
+            cache_write: None,
+            reasoning: None,
+            total: None,
+            cost: None,
+            scope,
+        }
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self == &Self::empty(self.scope)
+    }
+
+    pub(crate) fn merge(&mut self, update: Self) {
+        self.input = update.input.or(self.input);
+        self.output = update.output.or(self.output);
+        self.cache_read = update.cache_read.or(self.cache_read);
+        self.cache_write = update.cache_write.or(self.cache_write);
+        self.reasoning = update.reasoning.or(self.reasoning);
+        self.total = update.total.or(self.total);
+        self.cost = update.cost.or(self.cost.take());
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct StructuredContent(pub String);
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ToolUpdate {
+    pub turn: TurnId,
+    pub item: ItemId,
+    pub kind: Option<String>,
+    pub title: Option<String>,
+    pub status: Option<String>,
+    pub structured_content: Vec<StructuredContent>,
+    pub content: Vec<String>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ApprovalOptionKind {
+    AllowOnce,
+    AllowAlways,
+    RejectOnce,
+    RejectAlways,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ApprovalOption {
+    pub kind: ApprovalOptionKind,
+    pub label: String,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ApprovalRequest {
+    pub id: ApprovalId,
+    pub turn: TurnId,
+    pub item: Option<ItemId>,
+    pub title: Option<String>,
+    pub options: Vec<ApprovalOption>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ApprovalDecision {
+    AllowOnce,
+    AllowAlways,
+    Deny,
+    Select(usize),
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ApprovalDisposition {
+    Allowed,
+    Denied,
+    Cancelled,
+    Expired,
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct ExitOutcome {
+    pub code: Option<i32>,
+    pub signal: Option<i32>,
+    pub requested: bool,
+    pub group_reaped: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum AgentEvent {
+    Ready {
+        identity: SessionIdentity,
+        capabilities: Capabilities,
+    },
+    ControlsUpdated(SessionControls),
+    TurnStarted {
+        turn: TurnId,
+    },
+    TextDelta {
+        turn: TurnId,
+        item: ItemId,
+        text: String,
+    },
+    ThoughtDelta {
+        turn: TurnId,
+        item: ItemId,
+        text: String,
+    },
+    ToolUpdated(ToolUpdate),
+    ApprovalRequested(ApprovalRequest),
+    ApprovalResolved {
+        id: ApprovalId,
+        disposition: ApprovalDisposition,
+    },
+    UsageUpdated {
+        turn: Option<TurnId>,
+        usage: TurnUsage,
+    },
+    TurnFinished {
+        turn: TurnId,
+        status: TurnStatus,
+        usage: Option<TurnUsage>,
+        resolved_model: Option<ModelId>,
+    },
+    Error(RuntimeError),
+    Exited(ExitOutcome),
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ErrorCode {
+    UnsupportedCapability,
+    InvalidFrame,
+    ProtocolError,
+    Timeout,
+    TransportClosed,
+    TurnBusy,
+    ApprovalExpired,
+    ResumeUnavailable,
+    SpawnFailed,
+    InvalidConfig,
+    InvalidInput,
+    QueueFull,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct RuntimeError {
+    pub code: ErrorCode,
+    pub stage: &'static str,
+    pub protocol_code: Option<i64>,
+}
+
+impl RuntimeError {
+    pub fn new(code: ErrorCode, stage: &'static str) -> Self {
+        Self {
+            code,
+            stage,
+            protocol_code: None,
+        }
+    }
+
+    pub fn protocol(code: ErrorCode, stage: &'static str, protocol_code: Option<i64>) -> Self {
+        Self {
+            code,
+            stage,
+            protocol_code,
+        }
+    }
+}
+
+impl fmt::Display for RuntimeError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{:?} ({})", self.code, self.stage)?;
+        if let Some(code) = self.protocol_code {
+            write!(f, " [{code}]")?;
+        }
+        Ok(())
+    }
+}
+
+impl std::error::Error for RuntimeError {}
+pub type RuntimeResult<T> = Result<T, RuntimeError>;
+
+#[derive(Clone, Copy, Debug)]
+pub struct Timeouts {
+    pub handshake: Duration,
+    pub opening: Duration,
+    pub first_response: Duration,
+    pub turn: Duration,
+    pub approval: Option<Duration>,
+    pub cancel: Duration,
+    pub protocol_close: Duration,
+    pub exit_grace: Duration,
+    pub term_grace: Duration,
+}
+
+impl Default for Timeouts {
+    fn default() -> Self {
+        Self {
+            handshake: Duration::from_secs(15),
+            opening: Duration::from_secs(45),
+            first_response: Duration::from_secs(60),
+            turn: Duration::from_secs(300),
+            approval: None,
+            cancel: Duration::from_secs(5),
+            protocol_close: Duration::from_secs(2),
+            exit_grace: Duration::from_millis(300),
+            term_grace: Duration::from_millis(500),
+        }
+    }
+}
