@@ -27,7 +27,8 @@ mod desktop {
         load_cli_agents_config, resolve_profile_session_config, AgentEvent, AgentRuntime,
         ApprovalDecision, ApprovalId, ApprovalOptionKind, ApprovalRequest, CliAdapter,
         CliAgentProfile, EngineSessionId, ItemId, McpServer, PermissionMode, SessionControls,
-        SessionHandle, Timeouts, TurnInput, TurnStatus,
+        SessionHandle, Timeouts, TurnInput, TurnStatus, UserInputAnswer, UserInputId,
+        UserInputRequest, UserInputResponse,
     };
     use crate::llm::ActiveRequestGuard;
     use crate::mcp::resolve_bundled_mcp_binary;
@@ -40,8 +41,8 @@ mod desktop {
     };
     use super::super::snapshot::{DirectoryTurnSnapshot, Project};
     use super::super::{
-        register_approval_waiter, remove_approval_waiter, request_key, AgentRunRequest,
-        AgentStreamEvent,
+        register_approval_waiter, register_user_input_waiter, remove_approval_waiter,
+        remove_user_input_waiter, request_key, AgentRunRequest, AgentStreamEvent, REDACTED,
     };
 
     const CANCEL_GRACE: Duration = Duration::from_millis(500);
@@ -82,6 +83,42 @@ mod desktop {
         request: ApprovalRequest,
         rx: mpsc::Receiver<String>,
         guard: ApprovalWaitGuard,
+    }
+
+    struct UserInputWaitGuard {
+        run_id: String,
+        request_id: String,
+        active: bool,
+    }
+
+    impl UserInputWaitGuard {
+        fn new(run_id: &str, request_id: &str) -> Self {
+            Self {
+                run_id: run_id.to_owned(),
+                request_id: request_id.to_owned(),
+                active: true,
+            }
+        }
+
+        fn disarm(&mut self) {
+            self.active = false;
+        }
+    }
+
+    impl Drop for UserInputWaitGuard {
+        fn drop(&mut self) {
+            if self.active {
+                remove_user_input_waiter(&self.run_id, &self.request_id);
+            }
+        }
+    }
+
+    struct PendingUserInput {
+        request_id: String,
+        runtime_id: UserInputId,
+        request: UserInputRequest,
+        rx: mpsc::Receiver<String>,
+        guard: UserInputWaitGuard,
     }
 
     struct CliTurnOutcome {
@@ -337,6 +374,71 @@ mod desktop {
             item.guard.disarm();
             let _ = session.decide(item.runtime_id, ApprovalDecision::Deny);
         }
+    }
+
+    fn decline_and_clear_pending_user_inputs(
+        session: &SessionHandle,
+        pending: &mut Vec<PendingUserInput>,
+        run_id: &str,
+    ) {
+        for mut item in pending.drain(..) {
+            remove_user_input_waiter(run_id, &item.request_id);
+            item.guard.disarm();
+            let _ = session.respond_user_input(item.runtime_id, UserInputResponse::Decline);
+        }
+    }
+
+    fn parse_user_input_response(raw: &str) -> Result<UserInputResponse, String> {
+        let parsed: serde_json::Value =
+            serde_json::from_str(raw).map_err(|e| format!("解析提问回答失败：{e}"))?;
+        match parsed["action"].as_str() {
+            Some("decline") => Ok(UserInputResponse::Decline),
+            Some("submit") => {
+                let answers_val = parsed
+                    .get("answers")
+                    .ok_or_else(|| "提交回答缺少 answers 字段".to_owned())?;
+                let answers: Vec<UserInputAnswer> = serde_json::from_value(answers_val.clone())
+                    .map_err(|e| format!("解析回答列表失败：{e}"))?;
+                Ok(UserInputResponse::Submit(answers))
+            }
+            _ => Err("提问回答 action 无效".into()),
+        }
+    }
+
+    fn collect_secret_values(
+        request: &UserInputRequest,
+        answers: &[UserInputAnswer],
+        secrets: &mut Vec<String>,
+    ) {
+        for answer in answers {
+            let is_secret = request
+                .fields
+                .iter()
+                .find(|field| field.id == answer.field_id)
+                .is_some_and(|field| field.is_secret);
+            if !is_secret {
+                continue;
+            }
+            for value in &answer.values {
+                if !value.is_empty() && !secrets.iter().any(|existing| existing == value) {
+                    secrets.push(value.clone());
+                }
+            }
+        }
+        secrets.sort_by_key(|s| std::cmp::Reverse(s.len()));
+    }
+
+    fn scrub_secret_text(text: &str, secrets: &[String]) -> String {
+        if secrets.is_empty() || text.is_empty() {
+            return text.to_owned();
+        }
+        let mut out = text.to_owned();
+        for secret in secrets {
+            if !secret.is_empty() && out.contains(secret.as_str()) {
+                out = out.replace(secret.as_str(), REDACTED);
+            }
+        }
+        out
     }
 
     pub(in super::super) async fn run_cli_turn(
@@ -676,12 +778,21 @@ mod desktop {
             let mut finished_tools: HashSet<ItemId> = HashSet::new();
             let mut tool_names: BTreeMap<ItemId, String> = BTreeMap::new();
             let mut pending_approvals: Vec<PendingApproval> = Vec::new();
+            let mut pending_user_inputs: Vec<PendingUserInput> = Vec::new();
+            let mut secret_values: Vec<String> = Vec::new();
             let mut cancel_sent_at: Option<Instant> = None;
             let mut last_error: Option<String> = None;
             let mut cancelled = false;
 
             loop {
                 if worker_cancel.is_cancelled() {
+                    if !pending_user_inputs.is_empty() {
+                        decline_and_clear_pending_user_inputs(
+                            &session,
+                            &mut pending_user_inputs,
+                            &worker_run_id,
+                        );
+                    }
                     if !pending_approvals.is_empty() {
                         reject_and_clear_pending_approvals(
                             &session,
@@ -698,6 +809,36 @@ mod desktop {
                         let _ = session.cancel(turn);
                         cancel_sent_at = Some(Instant::now());
                     }
+                }
+
+                let mut resolved_ui_indices = Vec::new();
+                for (idx, pending) in pending_user_inputs.iter().enumerate() {
+                    match pending.rx.try_recv() {
+                        Ok(raw_json) => {
+                            let response = parse_user_input_response(&raw_json)
+                                .unwrap_or(UserInputResponse::Decline);
+                            if let UserInputResponse::Submit(ref answers) = response {
+                                collect_secret_values(
+                                    &pending.request,
+                                    answers,
+                                    &mut secret_values,
+                                );
+                            }
+                            let _ = session.respond_user_input(pending.runtime_id, response);
+                            resolved_ui_indices.push(idx);
+                        }
+                        Err(TryRecvError::Disconnected) => {
+                            let _ = session
+                                .respond_user_input(pending.runtime_id, UserInputResponse::Decline);
+                            resolved_ui_indices.push(idx);
+                        }
+                        Err(TryRecvError::Empty) => {}
+                    }
+                }
+                for idx in resolved_ui_indices.into_iter().rev() {
+                    let mut item = pending_user_inputs.remove(idx);
+                    remove_user_input_waiter(&worker_run_id, &item.request_id);
+                    item.guard.disarm();
                 }
 
                 let mut resolved_indices = Vec::new();
@@ -735,12 +876,14 @@ mod desktop {
                         });
                     }
                     Ok(AgentEvent::ThoughtDelta { text, .. }) if !text.is_empty() => {
-                        thought_text.push_str(&text);
-                        let _ = worker_tx.send(AgentStreamEvent::ThoughtDelta { delta: text });
+                        let safe = scrub_secret_text(&text, &secret_values);
+                        thought_text.push_str(&safe);
+                        let _ = worker_tx.send(AgentStreamEvent::ThoughtDelta { delta: safe });
                     }
                     Ok(AgentEvent::TextDelta { text, .. }) if !text.is_empty() => {
-                        assistant_text.push_str(&text);
-                        let _ = worker_tx.send(AgentStreamEvent::AssistantDelta { delta: text });
+                        let safe = scrub_secret_text(&text, &secret_values);
+                        assistant_text.push_str(&safe);
+                        let _ = worker_tx.send(AgentStreamEvent::AssistantDelta { delta: safe });
                     }
                     Ok(AgentEvent::ToolUpdated(tool)) => {
                         let call_id = format!("cli-tool-{}", tool.item.0);
@@ -781,11 +924,13 @@ mod desktop {
                             } else {
                                 tool.content.join("\n")
                             };
-                            let preview = truncate_preview(&content_text);
+                            let preview =
+                                scrub_secret_text(&truncate_preview(&content_text), &secret_values);
+                            let safe_content = scrub_secret_text(&content_text, &secret_values);
                             let output_json = json!({
                                 "ok": ok,
                                 "status": tool.status,
-                                "output": content_text,
+                                "output": safe_content,
                             })
                             .to_string();
                             if let Some(act) = activities
@@ -832,8 +977,31 @@ mod desktop {
                             });
                         }
                     },
+                    Ok(AgentEvent::UserInputRequested(req)) => {
+                        let request_id = format!("ask-{}", req.id.0);
+                        let (ui_tx, ui_rx) = mpsc::channel::<String>();
+                        register_user_input_waiter(&worker_run_id, &request_id, ui_tx, req.clone());
+                        let fields_json =
+                            serde_json::to_string(&req.fields).unwrap_or_else(|_| "[]".into());
+                        let title = req.title.clone().unwrap_or_default();
+                        let _ = worker_tx.send(AgentStreamEvent::UserInputRequested {
+                            request_id: request_id.clone(),
+                            title,
+                            fields_json,
+                        });
+                        pending_user_inputs.push(PendingUserInput {
+                            request_id: request_id.clone(),
+                            runtime_id: req.id,
+                            request: req,
+                            rx: ui_rx,
+                            guard: UserInputWaitGuard::new(&worker_run_id, &request_id),
+                        });
+                    }
                     Ok(AgentEvent::Error(err)) => {
-                        last_error = Some(format!("本机 CLI 运行错误：{err}"));
+                        last_error = Some(scrub_secret_text(
+                            &format!("本机 CLI 运行错误：{err}"),
+                            &secret_values,
+                        ));
                     }
                     Ok(AgentEvent::TurnFinished { status, .. }) => {
                         match status {
@@ -911,8 +1079,23 @@ mod desktop {
                 }
             }
 
+            decline_and_clear_pending_user_inputs(
+                &session,
+                &mut pending_user_inputs,
+                &worker_run_id,
+            );
             reject_and_clear_pending_approvals(&session, &mut pending_approvals, &worker_run_id);
             let _ = session.close();
+
+            if !secret_values.is_empty() {
+                assistant_text = scrub_secret_text(&assistant_text, &secret_values);
+                thought_text = scrub_secret_text(&thought_text, &secret_values);
+                for act in &mut activities {
+                    act.name = scrub_secret_text(&act.name, &secret_values);
+                    act.output_preview = scrub_secret_text(&act.output_preview, &secret_values);
+                }
+                last_error = last_error.map(|msg| scrub_secret_text(&msg, &secret_values));
+            }
 
             CliTurnOutcome {
                 assistant_text,

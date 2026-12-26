@@ -10,10 +10,10 @@ import 'agent/protocol.dart';
 import 'agent/snapshot.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `clean_value`, `clean`, `clear_approval_waiters_for_run`, `configured`, `display_chat_error`, `drain`, `execute`, `isolated`, `model_request`, `new`, `parse_prompt_json_object`, `pending_approvals_map`, `prepare_dialogue`, `record`, `register_approval_waiter`, `remove_approval_waiter`, `request_key`, `run_api_turn`, `run`, `strip_markdown_json_fence`, `system_prompt`
-// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `ApiTurnRecorder`, `Call`, `Dialogue`, `Secrets`, `TurnOutcome`
+// These functions are ignored because they are not marked as `pub`: `clean_value`, `clean`, `clear_approval_waiters_for_run`, `clear_user_input_waiters_for_run`, `configured`, `display_chat_error`, `drain`, `execute`, `isolated`, `model_request`, `new`, `parse_prompt_json_object`, `pending_approvals_map`, `pending_user_inputs_map`, `prepare_dialogue`, `record`, `register_approval_waiter`, `register_user_input_waiter`, `remove_approval_waiter`, `remove_user_input_waiter`, `request_key`, `run_api_turn`, `run`, `strip_markdown_json_fence`, `system_prompt`
+// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `ApiTurnRecorder`, `Call`, `Dialogue`, `Secrets`, `TurnOutcome`, `UserInputWaiterEntry`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `fmt`, `fmt`
-// These functions are ignored (category: IgnoreBecauseExplicitAttribute): `cancel_run`, `respond_approval`, `run_turn`
+// These functions are ignored (category: IgnoreBecauseExplicitAttribute): `cancel_run`, `respond_approval`, `respond_user_input`, `run_turn`
 // These functions are ignored (category: IgnoreBecauseOwnerTyShouldIgnore): `default`
 
 class AgentRunRequest {
@@ -126,6 +126,11 @@ sealed class AgentStreamEvent {
     required String title,
     required String optionsJson,
   }) = AgentStreamEventApprovalRequested;
+  const factory AgentStreamEvent.userInputRequested({
+    required String requestId,
+    required String title,
+    required String fieldsJson,
+  }) = AgentStreamEventUserInputRequested;
   const factory AgentStreamEvent.controlsUpdated({
     required String controlsJson,
   }) = AgentStreamEventControlsUpdated;
@@ -202,6 +207,17 @@ final class AgentStreamEventApprovalRequested extends AgentStreamEvent {
   final String approvalId;
   final String title;
   final String optionsJson;
+}
+
+final class AgentStreamEventUserInputRequested extends AgentStreamEvent {
+  const AgentStreamEventUserInputRequested({
+    required this.requestId,
+    required this.title,
+    required this.fieldsJson,
+  }) : super._();
+  final String requestId;
+  final String title;
+  final String fieldsJson;
 }
 
 final class AgentStreamEventControlsUpdated extends AgentStreamEvent {

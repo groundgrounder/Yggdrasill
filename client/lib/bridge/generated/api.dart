@@ -925,6 +925,16 @@ Future<bool> agentRespondApproval({
   optionId: optionId,
 );
 
+Future<bool> agentRespondUserInput({
+  required String runId,
+  required String requestId,
+  required String responseJson,
+}) => RustLib.instance.api.crateApiAgentRespondUserInput(
+  runId: runId,
+  requestId: requestId,
+  responseJson: responseJson,
+);
+
 Future<String> agentListSessions({
   required String appDataDir,
   required AgentProjectTarget target,

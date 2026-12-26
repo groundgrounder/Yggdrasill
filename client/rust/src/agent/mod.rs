@@ -132,6 +132,11 @@ pub enum AgentStreamEvent {
         title: String,
         options_json: String,
     },
+    UserInputRequested {
+        request_id: String,
+        title: String,
+        fields_json: String,
+    },
     ControlsUpdated {
         controls_json: String,
     },
@@ -177,6 +182,103 @@ fn clear_approval_waiters_for_run(run_id: &str) {
     }
 }
 
+type UserInputWaiterKey = (String, String);
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+struct UserInputWaiterEntry {
+    tx: Sender<String>,
+    request: crate::cli_agent::UserInputRequest,
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+struct UserInputWaiterEntry {
+    tx: Sender<String>,
+}
+
+static PENDING_USER_INPUTS: OnceLock<Mutex<HashMap<UserInputWaiterKey, UserInputWaiterEntry>>> =
+    OnceLock::new();
+
+fn pending_user_inputs_map() -> &'static Mutex<HashMap<UserInputWaiterKey, UserInputWaiterEntry>> {
+    PENDING_USER_INPUTS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub(crate) fn register_user_input_waiter(
+    run_id: &str,
+    request_id: &str,
+    tx: Sender<String>,
+    request: crate::cli_agent::UserInputRequest,
+) {
+    if let Ok(mut map) = pending_user_inputs_map().lock() {
+        map.insert(
+            (run_id.to_owned(), request_id.to_owned()),
+            UserInputWaiterEntry { tx, request },
+        );
+    }
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub(crate) fn remove_user_input_waiter(run_id: &str, request_id: &str) {
+    if let Ok(mut map) = pending_user_inputs_map().lock() {
+        map.remove(&(run_id.to_owned(), request_id.to_owned()));
+    }
+}
+
+fn clear_user_input_waiters_for_run(run_id: &str) {
+    if let Ok(mut map) = pending_user_inputs_map().lock() {
+        map.retain(|(rid, _), _| rid != run_id);
+    }
+}
+
+#[flutter_rust_bridge::frb(ignore)]
+pub fn respond_user_input(
+    run_id: &str,
+    request_id: &str,
+    response_json: &str,
+) -> Result<bool, String> {
+    if run_id.trim().is_empty() {
+        return Err("轮次 ID 不能为空".into());
+    }
+    if request_id.trim().is_empty() {
+        return Err("提问 ID 不能为空".into());
+    }
+    if response_json.trim().is_empty() {
+        return Err("回答内容不能为空".into());
+    }
+    let parsed: Value =
+        serde_json::from_str(response_json).map_err(|e| format!("回答 JSON 格式无效：{e}"))?;
+    let action = parsed["action"].as_str().unwrap_or("");
+    if !matches!(action, "submit" | "decline") {
+        return Err("回答 action 仅支持 submit 或 decline".into());
+    }
+    let mut map = pending_user_inputs_map()
+        .lock()
+        .map_err(|_| "提问等待队列不可用")?;
+    let key = (run_id.to_owned(), request_id.to_owned());
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    if action == "submit" {
+        let Some(entry) = map.get(&key) else {
+            return Ok(false);
+        };
+        let answers_val = parsed
+            .get("answers")
+            .ok_or_else(|| "提交回答缺少 answers 字段".to_owned())?;
+        let answers: Vec<crate::cli_agent::UserInputAnswer> =
+            serde_json::from_value(answers_val.clone())
+                .map_err(|e| format!("解析回答列表失败：{e}"))?;
+        entry
+            .request
+            .validate_answers(&answers)
+            .map_err(|e| format!("回答未通过校验：{e}"))?;
+    }
+    let entry = map.remove(&key);
+    drop(map);
+    match entry {
+        Some(entry) => Ok(entry.tx.send(response_json.to_owned()).is_ok()),
+        None => Ok(false),
+    }
+}
+
 #[flutter_rust_bridge::frb(ignore)]
 pub fn respond_approval(run_id: &str, approval_id: &str, option_id: &str) -> Result<bool, String> {
     if run_id.trim().is_empty() {
@@ -205,6 +307,7 @@ fn request_key(run_id: &str) -> String {
 #[flutter_rust_bridge::frb(ignore)]
 pub fn cancel_run(run_id: &str) -> bool {
     clear_approval_waiters_for_run(run_id);
+    clear_user_input_waiters_for_run(run_id);
     llm::cancel_request(&request_key(run_id))
 }
 
@@ -460,6 +563,7 @@ impl ApiTurnRecorder {
                 self.error_message = Some(message.clone());
             }
             AgentStreamEvent::ApprovalRequested { .. }
+            | AgentStreamEvent::UserInputRequested { .. }
             | AgentStreamEvent::ControlsUpdated { .. } => {}
         }
     }

@@ -37,6 +37,13 @@ mixin IdeGatewayStubMixin implements YggEngineGateway {
   }) async => false;
 
   @override
+  Future<bool> agentRespondUserInput({
+    required String runId,
+    required String requestId,
+    required String responseJson,
+  }) async => false;
+
+  @override
   Future<String> agentListSessions({
     required String appDataDir,
     required AgentProjectTarget target,

@@ -64,6 +64,12 @@ abstract class YggEngineGateway {
     required String optionId,
   });
 
+  Future<bool> agentRespondUserInput({
+    required String runId,
+    required String requestId,
+    required String responseJson,
+  });
+
   Future<String> agentListSessions({
     required String appDataDir,
     required AgentProjectTarget target,
@@ -914,6 +920,17 @@ class FrbYggEngineGateway implements YggEngineGateway, WebDavGateway {
     runId: runId,
     approvalId: approvalId,
     optionId: optionId,
+  );
+
+  @override
+  Future<bool> agentRespondUserInput({
+    required String runId,
+    required String requestId,
+    required String responseJson,
+  }) => frb_api.agentRespondUserInput(
+    runId: runId,
+    requestId: requestId,
+    responseJson: responseJson,
   );
 
   @override

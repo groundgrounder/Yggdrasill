@@ -842,6 +842,14 @@ pub fn agent_respond_approval(
     agent::respond_approval(&run_id, &approval_id, &option_id)
 }
 
+pub fn agent_respond_user_input(
+    run_id: String,
+    request_id: String,
+    response_json: String,
+) -> Result<bool, String> {
+    agent::respond_user_input(&run_id, &request_id, &response_json)
+}
+
 pub fn agent_list_sessions(
     app_data_dir: String,
     target: AgentProjectTarget,
