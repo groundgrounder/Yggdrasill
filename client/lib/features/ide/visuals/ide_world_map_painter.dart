@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -8,9 +9,243 @@ import '../../../theme/ygg_tokens.dart';
 import 'ide_world_map_layout.dart';
 import 'ide_world_map_svg.dart';
 
+class _GridPointsCacheKey {
+  const _GridPointsCacheKey({
+    required this.width,
+    required this.height,
+    required this.step,
+  });
+
+  final double width;
+  final double height;
+  final double step;
+
+  @override
+  bool operator ==(Object other) =>
+      other is _GridPointsCacheKey &&
+      other.width == width &&
+      other.height == height &&
+      other.step == step;
+
+  @override
+  int get hashCode => Object.hash(width, height, step);
+}
+
+final Map<_GridPointsCacheKey, Float32List> _gridPointsCache =
+    <_GridPointsCacheKey, Float32List>{};
+const int _maxGridPointsCacheEntries = 8;
+
+Float32List _getOrBuildGridPoints(Size size, double step) {
+  final key = _GridPointsCacheKey(
+    width: size.width,
+    height: size.height,
+    step: step,
+  );
+  final cached = _gridPointsCache[key];
+  if (cached != null) {
+    _gridPointsCache.remove(key);
+    _gridPointsCache[key] = cached;
+    return cached;
+  }
+
+  final cols = size.width > step ? ((size.width - 1e-6) / step).floor() : 0;
+  final rows = size.height > step ? ((size.height - 1e-6) / step).floor() : 0;
+  final data = Float32List(cols * rows * 2);
+  var idx = 0;
+  for (var c = 1; c <= cols; c++) {
+    final x = c * step;
+    for (var r = 1; r <= rows; r++) {
+      data[idx++] = x;
+      data[idx++] = r * step;
+    }
+  }
+
+  if (_gridPointsCache.length >= _maxGridPointsCacheEntries) {
+    _gridPointsCache.remove(_gridPointsCache.keys.first);
+  }
+  _gridPointsCache[key] = data;
+  return data;
+}
+
+bool _fontFallbackEquals(List<String>? a, List<String>? b) {
+  if (identical(a, b)) return true;
+  if (a == null || b == null || a.length != b.length) return false;
+  for (var i = 0; i < a.length; i++) {
+    if (a[i] != b[i]) return false;
+  }
+  return true;
+}
+
+void _paintBasemapLayer(
+  Canvas canvas,
+  Size size, {
+  required Rect? basemapRect,
+  required SvgDocument? basemapSvg,
+  required ui.Image? basemapBitmap,
+  required SvgThemePalette? basemapPalette,
+  required double basemapOpacity,
+  required bool basemapVisible,
+  required String? basemapFontFamily,
+  required List<String>? basemapFontFallback,
+}) {
+  if (!basemapVisible || basemapOpacity <= 0.001) return;
+  final rect = basemapRect;
+  if (rect == null || rect.width <= 0 || rect.height <= 0) return;
+
+  if (basemapSvg != null && basemapPalette != null) {
+    WorldMapSvgBasemapPainter(
+      document: basemapSvg,
+      palette: basemapPalette,
+      targetRect: rect,
+      opacity: basemapOpacity.clamp(0.0, 1.0),
+      stretchToBounds: true,
+      fontFamily: basemapFontFamily,
+      fontFamilyFallback: basemapFontFallback,
+    ).paint(canvas, size);
+  } else if (basemapBitmap != null) {
+    final src = Rect.fromLTWH(
+      0,
+      0,
+      basemapBitmap.width.toDouble(),
+      basemapBitmap.height.toDouble(),
+    );
+    final paint = Paint()
+      ..filterQuality = FilterQuality.medium
+      ..color = Color.fromRGBO(255, 255, 255, basemapOpacity.clamp(0.0, 1.0));
+    canvas.drawImageRect(basemapBitmap, src, rect, paint);
+  }
+}
+
+void _paintPaperGridLayer(
+  Canvas canvas,
+  Size size,
+  WorldMapLayerLayout layout,
+  YggThemeTokens tokens,
+) {
+  if (tokens.isGallery) {
+    const step = 16.0;
+    final dotPaint = Paint()
+      ..color = tokens.dotGrid
+      ..strokeWidth = 2.0
+      ..strokeCap = StrokeCap.round;
+    final points = _getOrBuildGridPoints(size, step);
+    if (points.isNotEmpty) {
+      canvas.drawRawPoints(ui.PointMode.points, points, dotPaint);
+    }
+  } else {
+    const step = 48.0;
+    final dotPaint = Paint()
+      ..color = tokens.inkTertiary.withValues(alpha: 0.22)
+      ..strokeWidth = 2.2
+      ..strokeCap = StrokeCap.round;
+    final linePaint = Paint()
+      ..color = tokens.borderSubtle.withValues(alpha: 0.55)
+      ..strokeWidth = 0.7;
+
+    // 极简经纬主参考线（每 4 格一条细线）
+    for (double x = 0; x <= size.width; x += step * 4) {
+      canvas.drawLine(Offset(x, 0), Offset(x, size.height), linePaint);
+    }
+    for (double y = 0; y <= size.height; y += step * 4) {
+      canvas.drawLine(Offset(0, y), Offset(size.width, y), linePaint);
+    }
+
+    // 暖纸点阵底纹（单次批量绘制）
+    final points = _getOrBuildGridPoints(size, step);
+    if (points.isNotEmpty) {
+      canvas.drawRawPoints(ui.PointMode.points, points, dotPaint);
+    }
+  }
+
+  // 原点十字微标（相对父原点 (0, 0)）
+  final origin = layout.worldToCanvas(Offset.zero);
+  if (origin.dx >= 0 &&
+      origin.dx <= size.width &&
+      origin.dy >= 0 &&
+      origin.dy <= size.height) {
+    final axisPaint = Paint()
+      ..color = tokens.borderStrong.withValues(alpha: 0.45)
+      ..strokeWidth = 1.0;
+    canvas.drawLine(
+      Offset(origin.dx - 10, origin.dy),
+      Offset(origin.dx + 10, origin.dy),
+      axisPaint,
+    );
+    canvas.drawLine(
+      Offset(origin.dx, origin.dy - 10),
+      Offset(origin.dx, origin.dy + 10),
+      axisPaint,
+    );
+  }
+}
+
+/// 静态底图层绘制器（仅绘制点阵、经纬参考线、原点十字与 SVG/位图底图）。
+/// 对缩放倍率、悬停/选中态、节点坐标微调、通道边与测距状态完全免疫。
+class WorldMapStaticLayerPainter extends CustomPainter {
+  const WorldMapStaticLayerPainter({
+    required this.layout,
+    required this.tokens,
+    this.basemapRect,
+    this.basemapSvg,
+    this.basemapBitmap,
+    this.basemapPalette,
+    this.basemapOpacity = 0.92,
+    this.basemapVisible = true,
+    this.basemapFontFamily,
+    this.basemapFontFallback,
+  });
+
+  final WorldMapLayerLayout layout;
+  final YggThemeTokens tokens;
+  final Rect? basemapRect;
+  final SvgDocument? basemapSvg;
+  final ui.Image? basemapBitmap;
+  final SvgThemePalette? basemapPalette;
+  final double basemapOpacity;
+  final bool basemapVisible;
+  final String? basemapFontFamily;
+  final List<String>? basemapFontFallback;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    _paintPaperGridLayer(canvas, size, layout, tokens);
+    _paintBasemapLayer(
+      canvas,
+      size,
+      basemapRect: basemapRect,
+      basemapSvg: basemapSvg,
+      basemapBitmap: basemapBitmap,
+      basemapPalette: basemapPalette,
+      basemapOpacity: basemapOpacity,
+      basemapVisible: basemapVisible,
+      basemapFontFamily: basemapFontFamily,
+      basemapFontFallback: basemapFontFallback,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant WorldMapStaticLayerPainter oldDelegate) {
+    return oldDelegate.layout.canvasSize != layout.canvasSize ||
+        oldDelegate.layout.worldToCanvas(Offset.zero) !=
+            layout.worldToCanvas(Offset.zero) ||
+        oldDelegate.tokens != tokens ||
+        oldDelegate.basemapRect != basemapRect ||
+        oldDelegate.basemapSvg?.contentHash != basemapSvg?.contentHash ||
+        !identical(oldDelegate.basemapSvg, basemapSvg) ||
+        oldDelegate.basemapBitmap != basemapBitmap ||
+        oldDelegate.basemapPalette != basemapPalette ||
+        (oldDelegate.basemapOpacity - basemapOpacity).abs() > 0.005 ||
+        oldDelegate.basemapVisible != basemapVisible ||
+        oldDelegate.basemapFontFamily != basemapFontFamily ||
+        !_fontFallbackEquals(
+          oldDelegate.basemapFontFallback,
+          basemapFontFallback,
+        );
+  }
+}
+
 /// 暖纸/深炭书页风地图画布绘制器：
-/// - 极简点阵与经纬参考底纹
-/// - 可选离线安全 SVG / 位图底图层（严格对齐 `[西, 南, 东, 北]`，位于点阵之上、通道与节点之下）
+/// - 可选静态点阵与离线安全 SVG / 位图底图层（默认 `paintStaticBackground = true`；双层隔离模式下置为 `false`）
 /// - 同层通道线型（普通实线 / 特殊方式虚线 / 单向箭头）与轻墨标注
 /// - 跨层/跨独立空间出口引导虚线
 /// - 两点测距高亮（直线虚线 + 通道最短路实线）
@@ -38,6 +273,7 @@ class WorldMapCanvasPainter extends CustomPainter {
     this.basemapVisible = true,
     this.basemapFontFamily,
     this.basemapFontFallback,
+    this.paintStaticBackground = true,
   });
 
   final WorldMapLayerLayout layout;
@@ -62,6 +298,7 @@ class WorldMapCanvasPainter extends CustomPainter {
   final bool basemapVisible;
   final String? basemapFontFamily;
   final List<String>? basemapFontFallback;
+  final bool paintStaticBackground;
 
   bool _isNodeOnActiveFloor(String nodeId) {
     if (selectedZLevel == null) return true;
@@ -71,98 +308,24 @@ class WorldMapCanvasPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    _paintPaperGrid(canvas, size);
-    _paintBasemap(canvas, size);
+    if (paintStaticBackground) {
+      _paintPaperGridLayer(canvas, size, layout, tokens);
+      _paintBasemapLayer(
+        canvas,
+        size,
+        basemapRect: basemapRect,
+        basemapSvg: basemapSvg,
+        basemapBitmap: basemapBitmap,
+        basemapPalette: basemapPalette,
+        basemapOpacity: basemapOpacity,
+        basemapVisible: basemapVisible,
+        basemapFontFamily: basemapFontFamily,
+        basemapFontFallback: basemapFontFallback,
+      );
+    }
     _paintExitConnectors(canvas);
     _paintChannels(canvas);
     _paintMeasureOverlay(canvas);
-  }
-
-  void _paintBasemap(Canvas canvas, Size size) {
-    if (!basemapVisible || basemapOpacity <= 0.001) return;
-    final rect = basemapRect;
-    if (rect == null || rect.width <= 0 || rect.height <= 0) return;
-
-    if (basemapSvg != null && basemapPalette != null) {
-      WorldMapSvgBasemapPainter(
-        document: basemapSvg!,
-        palette: basemapPalette!,
-        targetRect: rect,
-        opacity: basemapOpacity.clamp(0.0, 1.0),
-        stretchToBounds: true,
-        fontFamily: basemapFontFamily,
-        fontFamilyFallback: basemapFontFallback,
-      ).paint(canvas, size);
-    } else if (basemapBitmap != null) {
-      final src = Rect.fromLTWH(
-        0,
-        0,
-        basemapBitmap!.width.toDouble(),
-        basemapBitmap!.height.toDouble(),
-      );
-      final paint = Paint()
-        ..filterQuality = FilterQuality.medium
-        ..color = Color.fromRGBO(255, 255, 255, basemapOpacity.clamp(0.0, 1.0));
-      canvas.drawImageRect(basemapBitmap!, src, rect, paint);
-    }
-  }
-
-  void _paintPaperGrid(Canvas canvas, Size size) {
-    if (tokens.isGallery) {
-      const step = 16.0;
-      final dotPaint = Paint()
-        ..color = tokens.dotGrid
-        ..style = PaintingStyle.fill;
-      for (double x = step; x < size.width; x += step) {
-        for (double y = step; y < size.height; y += step) {
-          canvas.drawCircle(Offset(x, y), 1.0, dotPaint);
-        }
-      }
-    } else {
-      const step = 48.0;
-      final dotPaint = Paint()
-        ..color = tokens.inkTertiary.withValues(alpha: 0.22)
-        ..style = PaintingStyle.fill;
-      final linePaint = Paint()
-        ..color = tokens.borderSubtle.withValues(alpha: 0.55)
-        ..strokeWidth = 0.7;
-
-      // 极简经纬主参考线（每 4 格一条细线）
-      for (double x = 0; x <= size.width; x += step * 4) {
-        canvas.drawLine(Offset(x, 0), Offset(x, size.height), linePaint);
-      }
-      for (double y = 0; y <= size.height; y += step * 4) {
-        canvas.drawLine(Offset(0, y), Offset(size.width, y), linePaint);
-      }
-
-      // 暖纸点阵底纹
-      for (double x = step; x < size.width; x += step) {
-        for (double y = step; y < size.height; y += step) {
-          canvas.drawCircle(Offset(x, y), 1.1, dotPaint);
-        }
-      }
-    }
-
-    // 原点十字微标（相对父原点 (0, 0)）
-    final origin = layout.worldToCanvas(Offset.zero);
-    if (origin.dx >= 0 &&
-        origin.dx <= size.width &&
-        origin.dy >= 0 &&
-        origin.dy <= size.height) {
-      final axisPaint = Paint()
-        ..color = tokens.borderStrong.withValues(alpha: 0.45)
-        ..strokeWidth = 1.0;
-      canvas.drawLine(
-        Offset(origin.dx - 10, origin.dy),
-        Offset(origin.dx + 10, origin.dy),
-        axisPaint,
-      );
-      canvas.drawLine(
-        Offset(origin.dx, origin.dy - 10),
-        Offset(origin.dx, origin.dy + 10),
-        axisPaint,
-      );
-    }
   }
 
   void _paintExitConnectors(Canvas canvas) {
@@ -466,7 +629,24 @@ class WorldMapCanvasPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant WorldMapCanvasPainter oldDelegate) {
-    return oldDelegate.layout != layout ||
+    final staticChanged =
+        oldDelegate.paintStaticBackground != paintStaticBackground ||
+        (paintStaticBackground &&
+            (oldDelegate.basemapRect != basemapRect ||
+                oldDelegate.basemapSvg?.contentHash !=
+                    basemapSvg?.contentHash ||
+                !identical(oldDelegate.basemapSvg, basemapSvg) ||
+                oldDelegate.basemapBitmap != basemapBitmap ||
+                oldDelegate.basemapPalette != basemapPalette ||
+                (oldDelegate.basemapOpacity - basemapOpacity).abs() > 0.005 ||
+                oldDelegate.basemapVisible != basemapVisible ||
+                oldDelegate.basemapFontFamily != basemapFontFamily ||
+                !_fontFallbackEquals(
+                  oldDelegate.basemapFontFallback,
+                  basemapFontFallback,
+                )));
+    return staticChanged ||
+        oldDelegate.layout != layout ||
         oldDelegate.inLayerEdges != inLayerEdges ||
         oldDelegate.exitAnchors != exitAnchors ||
         oldDelegate.nodePositions != nodePositions ||
@@ -478,13 +658,7 @@ class WorldMapCanvasPainter extends CustomPainter {
         oldDelegate.hoveredNodeId != hoveredNodeId ||
         oldDelegate.measureFromId != measureFromId ||
         oldDelegate.measureToId != measureToId ||
-        oldDelegate.measureResult != measureResult ||
-        oldDelegate.basemapRect != basemapRect ||
-        oldDelegate.basemapSvg?.contentHash != basemapSvg?.contentHash ||
-        oldDelegate.basemapBitmap != basemapBitmap ||
-        oldDelegate.basemapPalette != basemapPalette ||
-        (oldDelegate.basemapOpacity - basemapOpacity).abs() > 0.005 ||
-        oldDelegate.basemapVisible != basemapVisible;
+        oldDelegate.measureResult != measureResult;
   }
 }
 

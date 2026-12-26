@@ -177,6 +177,23 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
   String? _lastTapNodeId;
   DateTime? _lastTapAt;
 
+  // 视图层轻量计算缓存（在缩放、悬停、选中、拖拽预览与底图透明度变更时直接 O(1) 复用）
+  IdeWorldMapModel? _cachedLayerWorldMap;
+  String? _cachedLayerSpaceId;
+  String? _cachedLayerParentId;
+  List<IdeWorldMapNode>? _cachedLayerNodes;
+
+  IdeWorldMapModel? _cachedAggWorldMap;
+  String? _cachedAggLayerKey;
+  int? _cachedAggTimeOrder;
+  Map<String, WorldMapNodeAggregation>? _cachedAggregations;
+
+  IdeWorldMapModel? _cachedEdgeWorldMap;
+  String? _cachedEdgeLayerKey;
+  WorldMapLayerLayout? _cachedEdgeLayout;
+  ({List<IdeWorldMapEdge> inLayerEdges, List<WorldMapExitAnchor> exitAnchors})?
+  _cachedEdgeData;
+
   static const double _minScale = 0.20;
   static const double _maxScale = 8.0;
 
@@ -412,8 +429,74 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
     return wm.nodes.where((n) => n.spaceId == spaceId).toList();
   }
 
-  List<IdeWorldMapNode> _currentLayerNodes() =>
-      _layerNodesFor(widget.worldMap, _activeSpaceId, _currentParentId);
+  List<IdeWorldMapNode> _currentLayerNodes() {
+    final wm = widget.worldMap;
+    final spaceId = _activeSpaceId;
+    final parentId = _currentParentId;
+    if (identical(_cachedLayerWorldMap, wm) &&
+        _cachedLayerSpaceId == spaceId &&
+        _cachedLayerParentId == parentId &&
+        _cachedLayerNodes != null) {
+      return _cachedLayerNodes!;
+    }
+    final nodes = _layerNodesFor(wm, spaceId, parentId);
+    _cachedLayerWorldMap = wm;
+    _cachedLayerSpaceId = spaceId;
+    _cachedLayerParentId = parentId;
+    _cachedLayerNodes = nodes;
+    return nodes;
+  }
+
+  Map<String, WorldMapNodeAggregation> _getOrComputeAggregations({
+    required IdeWorldMapModel worldMap,
+    required List<IdeWorldMapNode> layerNodes,
+    required String layerKey,
+    required int? activeTimeOrder,
+  }) {
+    if (identical(_cachedAggWorldMap, worldMap) &&
+        _cachedAggLayerKey == layerKey &&
+        _cachedAggTimeOrder == activeTimeOrder &&
+        _cachedAggregations != null) {
+      return _cachedAggregations!;
+    }
+    final result = computeWorldMapAggregations(
+      worldMap: worldMap,
+      visibleNodes: layerNodes,
+      activeTimeOrder: activeTimeOrder,
+    );
+    _cachedAggWorldMap = worldMap;
+    _cachedAggLayerKey = layerKey;
+    _cachedAggTimeOrder = activeTimeOrder;
+    _cachedAggregations = result;
+    return result;
+  }
+
+  ({List<IdeWorldMapEdge> inLayerEdges, List<WorldMapExitAnchor> exitAnchors})
+  _getOrComputeLayerEdgesAndExits({
+    required IdeWorldMapModel worldMap,
+    required List<IdeWorldMapNode> layerNodes,
+    required String layerKey,
+    required WorldMapLayerLayout layout,
+    required String currentSpaceId,
+  }) {
+    if (identical(_cachedEdgeWorldMap, worldMap) &&
+        _cachedEdgeLayerKey == layerKey &&
+        identical(_cachedEdgeLayout, layout) &&
+        _cachedEdgeData != null) {
+      return _cachedEdgeData!;
+    }
+    final result = computeLayerEdgesAndExits(
+      worldMap: worldMap,
+      visibleNodes: layerNodes,
+      layout: layout,
+      currentSpaceId: currentSpaceId,
+    );
+    _cachedEdgeWorldMap = worldMap;
+    _cachedEdgeLayerKey = layerKey;
+    _cachedEdgeLayout = layout;
+    _cachedEdgeData = result;
+    return result;
+  }
 
   bool get _allCurrentLayerNodesUnpositioned => _currentLayerNodes().every(
     (node) => !node.positioned && !_optimisticOffsets.containsKey(node.id),
@@ -423,6 +506,9 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
     _lockedLayerKey = null;
     _lockedLayout = null;
     _frozenUnpositionedCoords = <String, Offset>{};
+    _cachedLayerNodes = null;
+    _cachedAggregations = null;
+    _cachedEdgeData = null;
     if (clearOptimistic) {
       _optimisticOffsets.clear();
     }
@@ -2452,18 +2538,20 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
               .order
         : null;
 
-    final layout =
-        (_lockedLayerKey == _currentLayerKey && _lockedLayout != null)
+    final layerKey = _currentLayerKey;
+    final layout = (_lockedLayerKey == layerKey && _lockedLayout != null)
         ? _lockedLayout!
         : _syncLockedLayout(compensateTransform: false);
-    final aggregations = computeWorldMapAggregations(
+    final aggregations = _getOrComputeAggregations(
       worldMap: wm,
-      visibleNodes: layerNodes,
+      layerNodes: layerNodes,
+      layerKey: layerKey,
       activeTimeOrder: activeTimeOrder,
     );
-    final edgeData = computeLayerEdgesAndExits(
+    final edgeData = _getOrComputeLayerEdgesAndExits(
       worldMap: wm,
-      visibleNodes: layerNodes,
+      layerNodes: layerNodes,
+      layerKey: layerKey,
       layout: layout,
       currentSpaceId: _activeSpaceId,
     );
@@ -3143,6 +3231,30 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
                   child: Stack(
                     clipBehavior: Clip.none,
                     children: <Widget>[
+                      // 静态底图层（点阵、经纬线与 SVG/位图底图）独立 RepaintBoundary 隔离
+                      Positioned.fill(
+                        child: IgnorePointer(
+                          child: RepaintBoundary(
+                            child: CustomPaint(
+                              key: const Key('ide-map-static-paint'),
+                              painter: WorldMapStaticLayerPainter(
+                                layout: layout,
+                                tokens: tokens,
+                                basemapRect: basemapRect,
+                                basemapSvg: _loadedBasemapSvg,
+                                basemapBitmap: _loadedBasemapBitmap,
+                                basemapPalette: basemapPalette,
+                                basemapOpacity: _basemapOpacity,
+                                basemapVisible: _showBasemap,
+                                basemapFontFamily: baseFontStyle?.fontFamily,
+                                basemapFontFallback:
+                                    baseFontStyle?.fontFamilyFallback,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      // 动态通道与测距覆盖层独立 RepaintBoundary 隔离（保留既有 basemap 属性契约）
                       Positioned.fill(
                         child: GestureDetector(
                           behavior: HitTestBehavior.translucent,
@@ -3150,32 +3262,35 @@ class _IdeWorldMapViewState extends State<IdeWorldMapView> {
                               ? (DragUpdateDetails d) =>
                                     _panCanvasBy(d.delta * _currentScale)
                               : null,
-                          child: CustomPaint(
-                            key: const Key('ide-map-canvas-paint'),
-                            painter: WorldMapCanvasPainter(
-                              layout: layout,
-                              inLayerEdges: inLayerEdges,
-                              exitAnchors: exitAnchors,
-                              nodePositions: nodePositions,
-                              nodeZLevels: nodeZLevels,
-                              tokens: tokens,
-                              scale: _currentScale,
-                              labelStyle: Theme.of(ctx).textTheme.labelSmall,
-                              selectedZLevel: _selectedZLevel,
-                              selectedNodeId: _selectedNodeId,
-                              hoveredNodeId: _hoveredNodeId,
-                              measureFromId: _measureFromId,
-                              measureToId: _measureToId,
-                              measureResult: _measureResult,
-                              basemapRect: basemapRect,
-                              basemapSvg: _loadedBasemapSvg,
-                              basemapBitmap: _loadedBasemapBitmap,
-                              basemapPalette: basemapPalette,
-                              basemapOpacity: _basemapOpacity,
-                              basemapVisible: _showBasemap,
-                              basemapFontFamily: baseFontStyle?.fontFamily,
-                              basemapFontFallback:
-                                  baseFontStyle?.fontFamilyFallback,
+                          child: RepaintBoundary(
+                            child: CustomPaint(
+                              key: const Key('ide-map-canvas-paint'),
+                              painter: WorldMapCanvasPainter(
+                                layout: layout,
+                                inLayerEdges: inLayerEdges,
+                                exitAnchors: exitAnchors,
+                                nodePositions: nodePositions,
+                                nodeZLevels: nodeZLevels,
+                                tokens: tokens,
+                                scale: _currentScale,
+                                labelStyle: Theme.of(ctx).textTheme.labelSmall,
+                                selectedZLevel: _selectedZLevel,
+                                selectedNodeId: _selectedNodeId,
+                                hoveredNodeId: _hoveredNodeId,
+                                measureFromId: _measureFromId,
+                                measureToId: _measureToId,
+                                measureResult: _measureResult,
+                                basemapRect: basemapRect,
+                                basemapSvg: _loadedBasemapSvg,
+                                basemapBitmap: _loadedBasemapBitmap,
+                                basemapPalette: basemapPalette,
+                                basemapOpacity: _basemapOpacity,
+                                basemapVisible: _showBasemap,
+                                basemapFontFamily: baseFontStyle?.fontFamily,
+                                basemapFontFallback:
+                                    baseFontStyle?.fontFamilyFallback,
+                                paintStaticBackground: false,
+                              ),
                             ),
                           ),
                         ),

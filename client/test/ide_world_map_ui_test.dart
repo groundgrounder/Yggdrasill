@@ -18,6 +18,7 @@ import 'package:yggdrasill_client/features/ide/visuals/ide_visuals_hub.dart';
 import 'package:yggdrasill_client/features/ide/visuals/ide_world_map_basemap_dialog.dart';
 import 'package:yggdrasill_client/features/ide/visuals/ide_world_map_layout.dart';
 import 'package:yggdrasill_client/features/ide/visuals/ide_world_map_painter.dart';
+import 'package:yggdrasill_client/features/ide/visuals/ide_world_map_svg.dart';
 import 'package:yggdrasill_client/features/ide/visuals/ide_world_map_view.dart';
 import 'package:yggdrasill_client/features/workbench/workbench_pane_tree.dart';
 import 'package:yggdrasill_client/features/workbench/workbench_rail_and_drawer.dart';
@@ -6441,6 +6442,137 @@ void main() {
         isNot(equals(siliPainter.basemapSvg!.contentHash)),
       );
       await _captureScreenshot(tester, '04-sanguo-luoyang-dark-2x.png');
+    },
+  );
+
+  testWidgets(
+    'YG-MAP-PERF-01：静动双层独立 RepaintBoundary 隔离，悬停/点选/缩放零重绘静态层且零重录 SVG Picture',
+    (WidgetTester tester) async {
+      SvgEngine.clearCache();
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final files = <String, String>{
+        '世界书/设定/空间.yaml': '基准单位: 步\n',
+        '世界书/地点/地点.txt':
+            '底图:\n  文件: wugang-terrain.svg\n  范围: [-2里, -2里, 8里, 4里]\n',
+        '地图/wugang-terrain.svg': _wugangTerrainSvg,
+      };
+      final rootBasemap = <String, dynamic>{
+        'file': 'wugang-terrain.svg',
+        'rawBounds': const <String>['-2里', '-2里', '8里', '4里'],
+        'boundsBase': const <double>[-600, -600, 2400, 1200],
+        'valid': true,
+      };
+      final gateway = _WorldMapTestGateway(
+        files: files,
+        rootBasemap: rootBasemap,
+      );
+      final visuals = _buildVisualsModel(rootBasemap: rootBasemap);
+      var themeMode = ThemeMode.light;
+      late StateSetter hostSetState;
+
+      await tester.pumpWidget(
+        StatefulBuilder(
+          builder: (BuildContext context, StateSetter setState) {
+            hostSetState = setState;
+            return _wrapMapApp(
+              themeMode: themeMode,
+              child: Scaffold(
+                body: IdeWorldMapView(
+                  worldMap: visuals.worldMap,
+                  gateway: gateway,
+                  filesProvider: () => files,
+                  workspaceRootPath: '/tmp/wugang',
+                  onOpenSource: (_, _) {},
+                  initialSelectedNodeId: '上城',
+                ),
+              ),
+            );
+          },
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final staticFinder = find.byKey(const Key('ide-map-static-paint'));
+      final dynamicFinder = find.byKey(const Key('ide-map-canvas-paint'));
+      expect(staticFinder, findsOneWidget);
+      expect(dynamicFinder, findsOneWidget);
+
+      // 确认静/动两层各自拥有独立的 RepaintBoundary 祖先
+      final staticBoundary = tester.widget<RepaintBoundary>(
+        find
+            .ancestor(of: staticFinder, matching: find.byType(RepaintBoundary))
+            .first,
+      );
+      final dynamicBoundary = tester.widget<RepaintBoundary>(
+        find
+            .ancestor(of: dynamicFinder, matching: find.byType(RepaintBoundary))
+            .first,
+      );
+      expect(identical(staticBoundary, dynamicBoundary), isFalse);
+
+      final staticPainter0 =
+          tester.widget<CustomPaint>(staticFinder).painter!
+              as WorldMapStaticLayerPainter;
+      final dynamicPainter0 =
+          tester.widget<CustomPaint>(dynamicFinder).painter!
+              as WorldMapCanvasPainter;
+      expect(dynamicPainter0.paintStaticBackground, isFalse);
+      final recordCountAfterFirstPaint = SvgEngine.debugPictureRecordCount;
+      expect(recordCountAfterFirstPaint, 1);
+
+      // 1. 悬停节点 -> 静态层 shouldRepaint 为 false 且 SVG Picture 不重录
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(
+        location: tester.getCenter(find.byKey(const Key('ide-map-node-marker-码头区'))),
+      );
+      await tester.pumpAndSettle();
+      final staticPainterHover =
+          tester.widget<CustomPaint>(staticFinder).painter!
+              as WorldMapStaticLayerPainter;
+      expect(staticPainterHover.shouldRepaint(staticPainter0), isFalse);
+      expect(SvgEngine.debugPictureRecordCount, recordCountAfterFirstPaint);
+
+      // 2. 点选切换节点 -> 静态层 shouldRepaint 为 false 且 SVG Picture 不重录
+      await tester.tap(find.byKey(const Key('ide-map-node-marker-灯塔')));
+      await tester.pumpAndSettle();
+      final staticPainterSelect =
+          tester.widget<CustomPaint>(staticFinder).painter!
+              as WorldMapStaticLayerPainter;
+      expect(staticPainterSelect.shouldRepaint(staticPainter0), isFalse);
+      expect(SvgEngine.debugPictureRecordCount, recordCountAfterFirstPaint);
+
+      // 3. 按钮缩放 -> 静态层 shouldRepaint 为 false 且 SVG Picture 不重录
+      await tester.tap(find.byKey(const Key('ide-map-zoom-in')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('ide-map-zoom-out')));
+      await tester.pumpAndSettle();
+      final staticPainterZoom =
+          tester.widget<CustomPaint>(staticFinder).painter!
+              as WorldMapStaticLayerPainter;
+      expect(staticPainterZoom.shouldRepaint(staticPainter0), isFalse);
+      expect(SvgEngine.debugPictureRecordCount, recordCountAfterFirstPaint);
+
+      // 4. 切换暗色主题 -> 静态层 shouldRepaint 为 true，SVG Picture 仅新增 1 次录制
+      // 跳过 MaterialApp 默认 200ms 过渡中间帧，直接验证稳态暗色色板命中分桶
+      hostSetState(() => themeMode = ThemeMode.dark);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      final staticPainterDark =
+          tester.widget<CustomPaint>(staticFinder).painter!
+              as WorldMapStaticLayerPainter;
+      expect(staticPainterDark.shouldRepaint(staticPainter0), isTrue);
+      expect(SvgEngine.debugPictureRecordCount, recordCountAfterFirstPaint + 1);
+
+      // 切回稳态亮色主题 -> 命中原亮色缓存，不新增录制
+      hostSetState(() => themeMode = ThemeMode.light);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(SvgEngine.debugPictureRecordCount, recordCountAfterFirstPaint + 1);
+
+      await mouse.removePointer();
     },
   );
 }
