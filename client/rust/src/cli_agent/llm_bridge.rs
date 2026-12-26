@@ -9,7 +9,9 @@ use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
 use super::config::{load_cli_agents_config, resolve_profile_session_config, CliAgentProfile};
-use super::model::{AgentEvent, PermissionMode, Timeouts, TurnInput, TurnStatus};
+use super::model::{
+    AgentEvent, PermissionMode, Timeouts, TurnInput, TurnStatus, UserInputResponse,
+};
 use super::runtime::AgentRuntime;
 use crate::llm::{LlmResponseMode, LlmStreamEvent, LlmStreamEventKind, LlmStreamRequest};
 
@@ -339,6 +341,9 @@ where
                         None,
                         None,
                     );
+                }
+                Ok(AgentEvent::UserInputRequested(req)) => {
+                    let _ = session.respond_user_input(req.id, UserInputResponse::Decline);
                 }
                 Ok(AgentEvent::Error(err)) => {
                     last_error = Some(format!("本机 CLI 运行错误：{err}"));

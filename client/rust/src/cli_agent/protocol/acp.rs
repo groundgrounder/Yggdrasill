@@ -213,70 +213,159 @@ pub(super) fn finished(result: &Value) -> RuntimeResult<Finish> {
     })
 }
 
-pub(super) fn approval(method: &str, params: &Value) -> Option<Approval> {
-    match method {
-        "session/request_permission" => {
-            let tool = &params["toolCall"];
-            let choices = params["options"]
-                .as_array()?
+fn is_permission_choice(params: &Value) -> bool {
+    let has_questions = params["toolCall"]["rawInput"]["questions"]
+        .as_array()
+        .is_some_and(|questions| !questions.is_empty());
+    if has_questions {
+        return true;
+    }
+    let allow_once_count = params["options"]
+        .as_array()
+        .map(|options| {
+            options
                 .iter()
-                .filter_map(|option| {
-                    let id = option["optionId"].as_str()?;
-                    let kind = match option["kind"].as_str()? {
-                        "allow_once" => ApprovalOptionKind::AllowOnce,
-                        "allow_always" => ApprovalOptionKind::AllowAlways,
-                        "reject_once" => ApprovalOptionKind::RejectOnce,
-                        "reject_always" => ApprovalOptionKind::RejectAlways,
-                        _ => return None,
-                    };
-                    Some(Choice::new(id, option["name"].as_str().unwrap_or(id), kind))
-                })
-                .collect();
-            Some(Approval {
-                route: ApprovalRoute::AcpPermission,
-                title: string(&tool["title"]),
-                item: string(&tool["toolCallId"]),
-                choices,
-            })
+                .filter(|option| option["kind"].as_str() == Some("allow_once"))
+                .count()
+        })
+        .unwrap_or(0);
+    allow_once_count >= 2
+}
+
+pub(super) fn approval(method: &str, params: &Value) -> Option<Approval> {
+    if method != "session/request_permission" || is_permission_choice(params) {
+        return None;
+    }
+    let tool = &params["toolCall"];
+    let choices = params["options"]
+        .as_array()?
+        .iter()
+        .filter_map(|option| {
+            let id = option["optionId"].as_str()?;
+            let kind = match option["kind"].as_str()? {
+                "allow_once" => ApprovalOptionKind::AllowOnce,
+                "allow_always" => ApprovalOptionKind::AllowAlways,
+                "reject_once" => ApprovalOptionKind::RejectOnce,
+                "reject_always" => ApprovalOptionKind::RejectAlways,
+                _ => return None,
+            };
+            Some(Choice::new(id, option["name"].as_str().unwrap_or(id), kind))
+        })
+        .collect();
+    Some(Approval {
+        route: ApprovalRoute::AcpPermission,
+        title: string(&tool["title"]),
+        item: string(&tool["toolCallId"]),
+        choices,
+    })
+}
+
+pub(super) fn user_input(
+    method: &str,
+    params: &Value,
+) -> Option<(UserInputRoute, user_input::InputForm)> {
+    match method {
+        "elicitation/create" => {
+            if params
+                .get("mode")
+                .is_some_and(|mode| !mode.is_null() && mode != "form")
+            {
+                return None;
+            }
+            user_input::form(params).map(|form| (UserInputRoute::Form, form))
         }
-        "elicitation/create" => form(params),
+        "session/request_permission" if is_permission_choice(params) => permission_choice(params),
         _ => None,
     }
 }
 
-fn form(params: &Value) -> Option<Approval> {
-    let schema = &params["requestedSchema"];
-    let properties = schema["properties"].as_object()?;
-    if params.get("mode").is_some_and(|mode| mode != "form") || properties.len() != 1 {
-        return None;
-    }
-    let choices: Vec<_> = properties.get("value")?["enum"]
-        .as_array()?
-        .iter()
-        .map(|value| {
-            let value = value.as_str()?;
-            let normalized = value.trim().to_ascii_lowercase().replace([' ', '-'], "_");
-            let kind = match normalized.as_str() {
-                "approve" | "allow" | "accept" | "approve_once" | "allow_once" | "accept_once"
-                | "once" => ApprovalOptionKind::AllowOnce,
-                "always" | "approve_always" | "allow_always" | "accept_always" | "always_allow"
-                | "always_approve" => ApprovalOptionKind::AllowAlways,
-                "deny" | "reject" | "decline" | "deny_once" | "reject_once" => {
-                    ApprovalOptionKind::RejectOnce
+fn permission_choice(params: &Value) -> Option<(UserInputRoute, user_input::InputForm)> {
+    use std::collections::BTreeSet;
+    use user_input::{text, InputForm, MAX_OPTIONS};
+
+    let options_arr = params["options"].as_array()?;
+    let mut reject_once_id: Option<String> = None;
+    let mut reject_always_id: Option<String> = None;
+    let mut choices = Vec::new();
+    let mut seen_ids = BTreeSet::new();
+
+    for option in options_arr {
+        let Some(id) = text(&option["optionId"]).filter(|id| !id.is_empty()) else {
+            continue;
+        };
+        match option["kind"].as_str() {
+            Some("reject_once") => {
+                if reject_once_id.is_none() {
+                    reject_once_id = Some(id);
                 }
-                "deny_always" | "reject_always" | "always_deny" => ApprovalOptionKind::RejectAlways,
-                _ => return None,
-            };
-            Some(Choice::new(value, value, kind))
-        })
-        .collect::<Option<_>>()?;
-    if !choices.iter().any(allowed) || !choices.iter().any(|choice| !allowed(choice)) {
+            }
+            Some("reject_always") => {
+                if reject_always_id.is_none() {
+                    reject_always_id = Some(id);
+                }
+            }
+            _ => {
+                if choices.len() >= MAX_OPTIONS || !seen_ids.insert(id.clone()) {
+                    continue;
+                }
+                let label = text(&option["name"])
+                    .filter(|name| !name.is_empty())
+                    .unwrap_or_else(|| id.clone());
+                choices.push(UserInputOption {
+                    value: id,
+                    label,
+                    description: text(&option["description"]),
+                });
+            }
+        }
+    }
+
+    if choices.is_empty() {
         return None;
     }
-    Some(Approval {
-        route: ApprovalRoute::AcpForm,
-        title: string(&params["message"]),
-        item: None,
-        choices,
-    })
+
+    let tool = &params["toolCall"];
+    let first_question = tool["rawInput"]["questions"]
+        .as_array()
+        .and_then(|arr| arr.first());
+    let title = text(&tool["title"]).filter(|t| !t.trim().is_empty());
+    let field_header = first_question
+        .and_then(|q| text(&q["header"]))
+        .filter(|h| !h.trim().is_empty());
+    let field_label = first_question
+        .and_then(|q| text(&q["question"]))
+        .filter(|l| !l.trim().is_empty())
+        .or_else(|| title.clone())
+        .unwrap_or_default();
+    let field_id = first_question
+        .and_then(|q| text(&q["id"]))
+        .filter(|id| !id.trim().is_empty())
+        .unwrap_or_else(|| "choice".into());
+
+    let field = UserInputField {
+        id: field_id,
+        header: field_header,
+        label: field_label,
+        description: None,
+        kind: UserInputFieldKind::SingleSelect,
+        required: true,
+        allow_other: false,
+        is_secret: false,
+        options: choices,
+        default_values: Vec::new(),
+        default_bool: None,
+        min_items: None,
+        max_items: None,
+    };
+
+    Some((
+        UserInputRoute::AcpPermissionChoice {
+            reject_option_id: reject_once_id.or(reject_always_id),
+        },
+        InputForm {
+            title,
+            item: string(&tool["toolCallId"]),
+            fields: vec![field],
+        },
+    ))
 }

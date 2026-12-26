@@ -1,6 +1,9 @@
 pub(crate) mod acp;
 mod codex;
 pub(crate) mod controls;
+pub(crate) mod user_input;
+
+pub(crate) use user_input::{InputForm, UserInputRoute};
 
 use std::ffi::OsStr;
 
@@ -66,7 +69,6 @@ pub(crate) struct Choice {
 #[derive(Clone, Copy)]
 pub(crate) enum ApprovalRoute {
     AcpPermission,
-    AcpForm,
     Codex,
 }
 
@@ -79,12 +81,6 @@ impl ApprovalRoute {
                     None => json!({"outcome":"cancelled"}),
                 }
             }),
-            Self::AcpForm => match choice {
-                Some(choice) if allowed(choice) => json!({
-                    "action":"accept","content":{"value":choice.id}
-                }),
-                _ => json!({"action":"decline"}),
-            },
             Self::Codex => {
                 json!({"decision":choice.map_or("decline", |choice| choice.id.as_str())})
             }
@@ -249,6 +245,13 @@ impl Protocol {
         match self.adapter {
             CliAdapter::Acp => acp::approval(method, params),
             CliAdapter::Codex => codex::approval(method, params),
+        }
+    }
+
+    pub fn user_input(&self, method: &str, params: &Value) -> Option<(UserInputRoute, InputForm)> {
+        match self.adapter {
+            CliAdapter::Acp => acp::user_input(method, params),
+            CliAdapter::Codex => codex::user_input(method, params),
         }
     }
 

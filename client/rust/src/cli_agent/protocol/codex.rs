@@ -114,6 +114,89 @@ fn tool(value: &Value) -> Option<Update> {
     })
 }
 
+pub(super) fn user_input(
+    method: &str,
+    params: &Value,
+) -> Option<(UserInputRoute, user_input::InputForm)> {
+    use user_input::{text, InputForm, MAX_FIELDS, MAX_OPTIONS};
+
+    match method {
+        "mcpServer/elicitation/request" => {
+            if params
+                .get("mode")
+                .is_some_and(|mode| !mode.is_null() && mode != "form")
+            {
+                return None;
+            }
+            user_input::form(params).map(|form| (UserInputRoute::Form, form))
+        }
+        "item/tool/requestUserInput" => {
+            let questions = params["questions"].as_array()?;
+            if questions.is_empty() || questions.len() > MAX_FIELDS {
+                return None;
+            }
+            let mut ids = std::collections::BTreeSet::new();
+            let fields = questions
+                .iter()
+                .map(|question| {
+                    let id = text(&question["id"]).filter(|id| !id.is_empty())?;
+                    if !ids.insert(id.clone()) {
+                        return None;
+                    }
+                    let options = match question.get("options") {
+                        None | Some(Value::Null) => Vec::new(),
+                        Some(options) => {
+                            let options = options.as_array()?;
+                            if options.len() > MAX_OPTIONS {
+                                return None;
+                            }
+                            options
+                                .iter()
+                                .map(|option| {
+                                    let label = text(&option["label"])?;
+                                    Some(UserInputOption {
+                                        value: label.clone(),
+                                        label,
+                                        description: text(&option["description"]),
+                                    })
+                                })
+                                .collect::<Option<_>>()?
+                        }
+                    };
+                    Some(UserInputField {
+                        id,
+                        header: text(&question["header"]),
+                        label: text(&question["question"])?,
+                        description: None,
+                        kind: if options.is_empty() {
+                            UserInputFieldKind::Text
+                        } else {
+                            UserInputFieldKind::SingleSelect
+                        },
+                        required: true,
+                        allow_other: question["isOther"] == true,
+                        is_secret: question["isSecret"] == true,
+                        options,
+                        default_values: Vec::new(),
+                        default_bool: None,
+                        min_items: None,
+                        max_items: None,
+                    })
+                })
+                .collect::<Option<_>>()?;
+            Some((
+                UserInputRoute::CodexTool,
+                InputForm {
+                    title: None,
+                    item: Some(text(&params["itemId"]).filter(|id| !id.is_empty())?),
+                    fields,
+                },
+            ))
+        }
+        _ => None,
+    }
+}
+
 pub(super) fn approval(method: &str, params: &Value) -> Option<Approval> {
     if !matches!(
         method,

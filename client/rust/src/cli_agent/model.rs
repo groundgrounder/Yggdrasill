@@ -144,6 +144,75 @@ pub struct ItemId(pub u64);
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct ApprovalId(pub u64);
 
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub struct UserInputId(pub u64);
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UserInputFieldKind {
+    SingleSelect,
+    MultiSelect,
+    Boolean,
+    Text,
+    Integer,
+    Number,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct UserInputOption {
+    pub value: String,
+    pub label: String,
+    pub description: Option<String>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct UserInputField {
+    pub id: String,
+    pub header: Option<String>,
+    pub label: String,
+    pub description: Option<String>,
+    pub kind: UserInputFieldKind,
+    pub required: bool,
+    pub allow_other: bool,
+    pub is_secret: bool,
+    pub options: Vec<UserInputOption>,
+    pub default_values: Vec<String>,
+    pub default_bool: Option<bool>,
+    pub min_items: Option<usize>,
+    pub max_items: Option<usize>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct UserInputRequest {
+    pub id: UserInputId,
+    pub turn: TurnId,
+    pub item: Option<ItemId>,
+    pub title: Option<String>,
+    pub fields: Vec<UserInputField>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct UserInputAnswer {
+    pub field_id: String,
+    #[serde(default)]
+    pub values: Vec<String>,
+    #[serde(default)]
+    pub bool_value: Option<bool>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum UserInputResponse {
+    Submit(Vec<UserInputAnswer>),
+    Decline,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum UserInputDisposition {
+    Submitted,
+    Declined,
+    Cancelled,
+}
+
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct ModelProvenance {
     pub session_confirmed: Option<ModelId>,
@@ -357,6 +426,11 @@ pub enum AgentEvent {
     ApprovalResolved {
         id: ApprovalId,
         disposition: ApprovalDisposition,
+    },
+    UserInputRequested(UserInputRequest),
+    UserInputResolved {
+        id: UserInputId,
+        disposition: UserInputDisposition,
     },
     UsageUpdated {
         turn: Option<TurnId>,
