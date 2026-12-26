@@ -20,8 +20,10 @@ import {
   median,
   normalizeOptions,
   parseArgs,
+  resolveBundledMcpPath,
   runSmoke,
   terminateWindowsPid,
+  verifyBundledMcpVersion,
 } from '../client/scripts/smoke-packaged-app.mjs';
 
 const execFileAsync = promisify(execFile);
@@ -514,7 +516,7 @@ test('工作流 YAML 语法、cargokit 锁版与四端冷启动烟测接线', as
   assert.ok(clientCi && typeof clientCi === 'object' && clientCi.jobs, 'client-ci.yml parsed');
   assert.ok(release && typeof release === 'object' && release.jobs, 'release.yml parsed');
   for (const configuration of ['debug', 'profile', 'release']) {
-    assert.deepEqual(cargokit.cargo[configuration].extra_flags, ['--locked'], `cargokit ${configuration} extra_flags`);
+    assert.deepEqual(cargokit.cargo[configuration].extra_flags, ['--locked', '--lib'], `cargokit ${configuration} extra_flags`);
   }
 
   const clientCiJoined = collectStrings(clientCi).join('\n');
@@ -560,6 +562,82 @@ test('工作流 YAML 语法、cargokit 锁版与四端冷启动烟测接线', as
   assert.ok(String(emulatorStep.with['emulator-options']).includes('-gpu swiftshader_indirect'));
   assert.ok(String(emulatorStep.with['emulator-options']).includes('-no-audio'));
   assert.ok(String(emulatorStep.with.script).includes('smoke-packaged-app.mjs --platform android'));
+
+  // Verify bundled yggdrasill-mcp wiring across all three desktop targets & Nix
+  for (const [label, text] of [['client-ci.yml', clientCiJoined], ['release.yml', releaseJoined]]) {
+    assert.ok(
+      text.includes('cargo build --locked --release --manifest-path client/rust/Cargo.toml --bin yggdrasill-mcp'),
+      `${label} builds bundled yggdrasill-mcp with --locked`,
+    );
+    assert.ok(
+      text.includes('Contents/Helpers/yggdrasill-mcp'),
+      `${label} installs yggdrasill-mcp into macOS Contents/Helpers/`,
+    );
+    const macInstallIdx = text.indexOf('Contents/Helpers/yggdrasill-mcp');
+    const macSignIdx = text.indexOf('codesign --force --deep');
+    assert.ok(macInstallIdx >= 0 && macSignIdx > macInstallIdx, `${label} installs macOS helper before codesign`);
+    assert.ok(
+      text.includes('client/build/linux/x64/release/bundle/yggdrasill-mcp'),
+      `${label} installs yggdrasill-mcp into Linux bundle`,
+    );
+    assert.ok(
+      text.includes('test -x "$BUNDLE_DIR/yggdrasill-mcp"'),
+      `${label} checks Linux yggdrasill-mcp executable`,
+    );
+    assert.ok(
+      text.includes('ldd "$BUNDLE_DIR/yggdrasill-mcp"'),
+      `${label} checks Linux yggdrasill-mcp shared libs`,
+    );
+    assert.ok(
+      text.includes('yggdrasill-mcp.exe'),
+      `${label} packages and verifies Windows yggdrasill-mcp.exe`,
+    );
+  }
+  const nixClient = await fs.readFile(path.join(repo, 'nix/client.nix'), 'utf8');
+  assert.ok(nixClient.includes('"--bin" "yggdrasill-mcp"'), 'nix/client.nix builds yggdrasill-mcp binary');
+  assert.ok(nixClient.includes('$out/app/yggdrasill/yggdrasill-mcp'), 'nix/client.nix installs sibling helper');
+  assert.ok(nixClient.includes('$out/bin/yggdrasill-mcp'), 'nix/client.nix installs bin symlink/file');
+});
+
+test('随包 yggdrasill-mcp 路径解析与 --version 可选校验', async t => {
+  assert.equal(
+    resolveBundledMcpPath('macos', '/tmp/Yggdrasill.app'),
+    '/tmp/Yggdrasill.app/Contents/Helpers/yggdrasill-mcp',
+  );
+  assert.equal(
+    resolveBundledMcpPath('linux', '/tmp/bundle/yggdrasill_client'),
+    '/tmp/bundle/yggdrasill-mcp',
+  );
+  assert.equal(
+    resolveBundledMcpPath('windows', '/tmp/Release/yggdrasill_client.exe'),
+    '/tmp/Release/yggdrasill-mcp.exe',
+  );
+  assert.equal(resolveBundledMcpPath('android', '/tmp/app.apk'), null);
+
+  const dir = await makeTempDir(t, 'ygg-mcp-smoke-');
+  const linuxBin = path.join(dir, 'yggdrasill_client');
+  await fs.writeFile(linuxBin, '#!/bin/sh\n', {mode: 0o755});
+
+  // 旧合成包不含 yggdrasill-mcp 时按 skipped 兼容通过
+  const missing = await verifyBundledMcpVersion('linux', linuxBin);
+  assert.equal(missing.present, false);
+  assert.equal(missing.pass, true);
+  assert.equal(missing.skipped, true);
+
+  // 存在且 --version 返回 0 时通过
+  const mcpBin = path.join(dir, 'yggdrasill-mcp');
+  await fs.writeFile(mcpBin, '#!/bin/sh\necho "yggdrasill-mcp 1.2.2"\n', {mode: 0o755});
+  const ok = await verifyBundledMcpVersion('linux', linuxBin);
+  assert.equal(ok.present, true);
+  assert.equal(ok.pass, true);
+  assert.equal(ok.version, 'yggdrasill-mcp 1.2.2');
+
+  // 存在但返回非 0 时失败
+  await fs.writeFile(mcpBin, '#!/bin/sh\necho "boom" >&2\nexit 2\n', {mode: 0o755});
+  const fail = await verifyBundledMcpVersion('linux', linuxBin);
+  assert.equal(fail.present, true);
+  assert.equal(fail.pass, false);
+  assert.match(fail.error, /boom/);
 });
 
 test('模拟子进程：正常首启收敛退出（CLI JSON 输出）', async t => {

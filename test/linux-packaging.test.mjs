@@ -390,6 +390,57 @@ test('package-linux.sh stages complete Linux install layout, Debian/RPM metadata
   }
 });
 
+test('package-linux.sh preserves executable bit on bundled yggdrasill-mcp when present', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ygg-linux-pkg-mcp-'));
+  try {
+    const bundleDir = path.join(tmpDir, 'mcp-bundle');
+    const outDir = path.join(tmpDir, 'dist');
+    const stageDir = path.join(tmpDir, 'stage');
+    fs.mkdirSync(path.join(bundleDir, 'lib'), {recursive: true});
+    fs.mkdirSync(path.join(bundleDir, 'data', 'flutter_assets'), {recursive: true});
+
+    const binPath = path.join(bundleDir, 'yggdrasill_client');
+    fs.writeFileSync(binPath, '#!/bin/sh\nexit 0\n', 'utf8');
+    fs.chmodSync(binPath, 0o755);
+    const mcpPath = path.join(bundleDir, 'yggdrasill-mcp');
+    fs.writeFileSync(mcpPath, '#!/bin/sh\necho "yggdrasill-mcp 1.2.2"\n', 'utf8');
+    fs.chmodSync(mcpPath, 0o644);
+    fs.writeFileSync(path.join(bundleDir, 'lib', 'libygg_rust_core.so'), 'synthetic-so-payload');
+    fs.writeFileSync(path.join(bundleDir, 'data', 'flutter_assets', 'AssetManifest.json'), '{}');
+
+    const run = spawnSync(
+      'bash',
+      [
+        SCRIPT_PATH,
+        '--version',
+        '1.2.2',
+        '--bundle-dir',
+        bundleDir,
+        '--out-dir',
+        outDir,
+        '--name-prefix',
+        'ygg-mcp-test',
+        '--formats',
+        'tar',
+        '--stage-dir',
+        stageDir,
+        '--repo-root',
+        REPO_ROOT,
+      ],
+      {encoding: 'utf8'},
+    );
+    assert.equal(run.status, 0, run.stderr);
+    const stagedMcp = path.join(stageDir, 'root', 'opt', 'yggdrasill', 'yggdrasill-mcp');
+    assert.ok(fs.existsSync(stagedMcp), 'missing staged yggdrasill-mcp');
+    assert.equal(fs.statSync(stagedMcp).mode & 0o755, 0o755, 'yggdrasill-mcp must be chmod 0755');
+    const tarList = spawnSync('tar', ['-tzf', path.join(outDir, 'ygg-mcp-test.tar.gz')], {encoding: 'utf8'});
+    assert.equal(tarList.status, 0, tarList.stderr);
+    assert.ok(tarList.stdout.split(/\r?\n/).includes('bundle/yggdrasill-mcp'));
+  } finally {
+    fs.rmSync(tmpDir, {recursive: true, force: true});
+  }
+});
+
 test('package-linux.sh fails fast when required bundle files are missing', () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ygg-linux-pkg-invalid-'));
   try {
