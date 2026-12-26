@@ -1013,7 +1013,7 @@ export async function collectSiteData(repoRoot) {
   const data = {
     meta: {
       title: 'Yggdrasill',
-      version: pkgRaw.version ?? '1.2.2',
+      version: pkgRaw.version ?? '1.3.0',
       repoUrl: REPO_URL,
       skillsRepoUrl: SKILLS_REPO_URL,
       skillsTag: skillsMeta.tag,

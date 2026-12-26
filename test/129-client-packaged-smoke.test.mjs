@@ -626,11 +626,11 @@ test('随包 yggdrasill-mcp 路径解析与 --version 可选校验', async t => 
 
   // 存在且 --version 返回 0 时通过
   const mcpBin = path.join(dir, 'yggdrasill-mcp');
-  await fs.writeFile(mcpBin, '#!/bin/sh\necho "yggdrasill-mcp 1.2.2"\n', {mode: 0o755});
+  await fs.writeFile(mcpBin, '#!/bin/sh\necho "yggdrasill-mcp 1.3.0"\n', {mode: 0o755});
   const ok = await verifyBundledMcpVersion('linux', linuxBin);
   assert.equal(ok.present, true);
   assert.equal(ok.pass, true);
-  assert.equal(ok.version, 'yggdrasill-mcp 1.2.2');
+  assert.equal(ok.version, 'yggdrasill-mcp 1.3.0');
 
   // 存在但返回非 0 时失败
   await fs.writeFile(mcpBin, '#!/bin/sh\necho "boom" >&2\nexit 2\n', {mode: 0o755});
