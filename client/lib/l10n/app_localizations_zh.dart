@@ -4111,4 +4111,241 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get stImportGlobalOnlyHint => '当前未打开作品，保存范围已锁定为全局。';
+
+  @override
+  String get settingsBackendApi => 'API 接口';
+
+  @override
+  String get settingsBackendCli => '本机 CLI';
+
+  @override
+  String get settingsCliPrimaryLead => '使用本机已登录的 CLI 工具；未开启独立后台模型时默认复用主力模型。';
+
+  @override
+  String get settingsCliPresetLabel => 'CLI 工具';
+
+  @override
+  String get settingsCliPresetCustom => '自定义命令';
+
+  @override
+  String get settingsCliPresetDetected => '已检测';
+
+  @override
+  String get settingsCliPresetMissing => '未安装';
+
+  @override
+  String get settingsCliAdapterLabel => '协议';
+
+  @override
+  String get settingsCliAdapterAcp => 'ACP';
+
+  @override
+  String get settingsCliAdapterCodex => 'Codex';
+
+  @override
+  String get settingsCliCommandLabel => '可执行路径';
+
+  @override
+  String get settingsCliCommandHint => '例如：/usr/local/bin/my-agent';
+
+  @override
+  String get settingsCliArgsLabel => '启动参数';
+
+  @override
+  String get settingsCliArgsHint => '可选，多个参数用空格分隔';
+
+  @override
+  String get settingsCliModelHint => '留空则跟随 CLI 默认';
+
+  @override
+  String get settingsCliModelDefault => '默认模型';
+
+  @override
+  String get settingsCliEmptyModelOption => '跟随默认';
+
+  @override
+  String get settingsCliRefreshModelsTooltip => '刷新可用模型';
+
+  @override
+  String get settingsCliThoughtLabel => '思考强度';
+
+  @override
+  String get settingsCliThoughtDefault => '默认';
+
+  @override
+  String get settingsCliProxyLabel => '代理模式';
+
+  @override
+  String get settingsCliProxyFollow => '跟随系统';
+
+  @override
+  String get settingsCliProxyCustom => '指定代理';
+
+  @override
+  String get settingsCliProxyDirect => '直连';
+
+  @override
+  String get settingsCliProxyUrlLabel => '代理地址';
+
+  @override
+  String get settingsCliProxyUrlHint => 'http://127.0.0.1:7890';
+
+  @override
+  String settingsCliTestPassed(int ms, int count) {
+    return '握手成功（$ms 毫秒，发现 $count 个模型）';
+  }
+
+  @override
+  String settingsCliTestFailed(String detail) {
+    return '握手失败：$detail';
+  }
+
+  @override
+  String get settingsSectionMcp => '外部 MCP 服务';
+
+  @override
+  String get settingsMcpLead => '供外部客户端接入世界树工具，可按需开启只读模式。';
+
+  @override
+  String get settingsMcpReadOnly => '只读模式';
+
+  @override
+  String get settingsMcpReadOnlyDesc => '开启后仅开放查询工具，隐藏所有写入操作。';
+
+  @override
+  String get settingsMcpCopyBtn => '复制 MCP 配置';
+
+  @override
+  String get settingsMcpCopiedToast => '已复制 MCP 配置至剪贴板';
+
+  @override
+  String get settingsMcpSourceBundled => '内置';
+
+  @override
+  String get settingsMcpSourceCli => 'ygg 命令';
+
+  @override
+  String settingsMcpLoadFailed(String detail) {
+    return '读取 MCP 配置失败：$detail';
+  }
+
+  @override
+  String get agentNewSessionTooltip => '新建会话';
+
+  @override
+  String get agentSessionsBtn => '历史会话';
+
+  @override
+  String get agentSessionsSheetTitle => '历史会话';
+
+  @override
+  String get agentSessionsSearchHint => '搜索标题或对话正文…';
+
+  @override
+  String get agentSessionsFilterAll => '全部';
+
+  @override
+  String get agentSessionsFilterApi => 'API';
+
+  @override
+  String get agentSessionsFilterCli => '本机 CLI';
+
+  @override
+  String get agentSessionsEmpty => '暂无历史会话';
+
+  @override
+  String agentSessionsTurnCount(int count) {
+    return '$count 轮';
+  }
+
+  @override
+  String get agentSessionsRunningBadge => '运行中';
+
+  @override
+  String get agentSessionsRenameTooltip => '重命名';
+
+  @override
+  String get agentSessionsRenameLabel => '会话标题';
+
+  @override
+  String get agentSessionsDeleteTooltip => '删除会话';
+
+  @override
+  String get agentSessionsDeleteRunningTooltip => '运行中暂不可删除';
+
+  @override
+  String get agentSessionsDeleteTitle => '删除会话？';
+
+  @override
+  String agentSessionsDeleteBody(String title) {
+    return '确认删除「$title」？此操作不可撤回。';
+  }
+
+  @override
+  String get agentSessionsDeleteSnapshotsLabel => '同步清理关联改动记录';
+
+  @override
+  String get agentSessionsClearFinishedBtn => '清理已结束';
+
+  @override
+  String get agentSessionsClearFinishedTitle => '清理已结束会话？';
+
+  @override
+  String get agentSessionsClearFinishedBody => '将移除当前作品下全部未在运行的会话记录。';
+
+  @override
+  String agentSessionsClearedToast(int count) {
+    return '已清理 $count 条会话';
+  }
+
+  @override
+  String agentSessionsSkippedRunningToast(int count) {
+    return '已跳过 $count 条运行中会话';
+  }
+
+  @override
+  String get agentBackendApiShort => 'API';
+
+  @override
+  String get agentBackendCliShort => 'CLI';
+
+  @override
+  String get agentPermissionTooltip => '权限档位';
+
+  @override
+  String get agentPermissionAutoApprove => '自动允许';
+
+  @override
+  String get agentPermissionInteractive => '每次询问';
+
+  @override
+  String get agentPermissionReadOnly => '只读';
+
+  @override
+  String get agentThoughtHeader => '思考过程';
+
+  @override
+  String get agentApprovalTitle => '权限确认';
+
+  @override
+  String agentApprovalResolvedTag(String choice) {
+    return '已处理：$choice';
+  }
+
+  @override
+  String get agentApprovalAllowOnce => '允许一次';
+
+  @override
+  String get agentApprovalAllowAlways => '本会话允许';
+
+  @override
+  String get agentApprovalReject => '拒绝';
+
+  @override
+  String agentApprovalFailedToast(String detail) {
+    return '提交审批结果失败：$detail';
+  }
+
+  @override
+  String get agentCliNotConfiguredBody => '请在设置中选择本机 CLI 预设或填写自定义命令路径。';
 }

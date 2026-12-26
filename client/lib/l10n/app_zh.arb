@@ -2478,5 +2478,144 @@
       }
     }
   },
-  "stImportGlobalOnlyHint": "当前未打开作品，保存范围已锁定为全局。"
+  "stImportGlobalOnlyHint": "当前未打开作品，保存范围已锁定为全局。",
+  "settingsBackendApi": "API 接口",
+  "settingsBackendCli": "本机 CLI",
+  "settingsCliPrimaryLead": "使用本机已登录的 CLI 工具；未开启独立后台模型时默认复用主力模型。",
+  "settingsCliPresetLabel": "CLI 工具",
+  "settingsCliPresetCustom": "自定义命令",
+  "settingsCliPresetDetected": "已检测",
+  "settingsCliPresetMissing": "未安装",
+  "settingsCliAdapterLabel": "协议",
+  "settingsCliAdapterAcp": "ACP",
+  "settingsCliAdapterCodex": "Codex",
+  "settingsCliCommandLabel": "可执行路径",
+  "settingsCliCommandHint": "例如：/usr/local/bin/my-agent",
+  "settingsCliArgsLabel": "启动参数",
+  "settingsCliArgsHint": "可选，多个参数用空格分隔",
+  "settingsCliModelHint": "留空则跟随 CLI 默认",
+  "settingsCliModelDefault": "默认模型",
+  "settingsCliEmptyModelOption": "跟随默认",
+  "settingsCliRefreshModelsTooltip": "刷新可用模型",
+  "settingsCliThoughtLabel": "思考强度",
+  "settingsCliThoughtDefault": "默认",
+  "settingsCliProxyLabel": "代理模式",
+  "settingsCliProxyFollow": "跟随系统",
+  "settingsCliProxyCustom": "指定代理",
+  "settingsCliProxyDirect": "直连",
+  "settingsCliProxyUrlLabel": "代理地址",
+  "settingsCliProxyUrlHint": "http://127.0.0.1:7890",
+  "settingsCliTestPassed": "握手成功（{ms} 毫秒，发现 {count} 个模型）",
+  "@settingsCliTestPassed": {
+    "placeholders": {
+      "ms": {
+        "type": "int"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "settingsCliTestFailed": "握手失败：{detail}",
+  "@settingsCliTestFailed": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsSectionMcp": "外部 MCP 服务",
+  "settingsMcpLead": "供外部客户端接入世界树工具，可按需开启只读模式。",
+  "settingsMcpReadOnly": "只读模式",
+  "settingsMcpReadOnlyDesc": "开启后仅开放查询工具，隐藏所有写入操作。",
+  "settingsMcpCopyBtn": "复制 MCP 配置",
+  "settingsMcpCopiedToast": "已复制 MCP 配置至剪贴板",
+  "settingsMcpSourceBundled": "内置",
+  "settingsMcpSourceCli": "ygg 命令",
+  "settingsMcpLoadFailed": "读取 MCP 配置失败：{detail}",
+  "@settingsMcpLoadFailed": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "agentNewSessionTooltip": "新建会话",
+  "agentSessionsBtn": "历史会话",
+  "agentSessionsSheetTitle": "历史会话",
+  "agentSessionsSearchHint": "搜索标题或对话正文…",
+  "agentSessionsFilterAll": "全部",
+  "agentSessionsFilterApi": "API",
+  "agentSessionsFilterCli": "本机 CLI",
+  "agentSessionsEmpty": "暂无历史会话",
+  "agentSessionsTurnCount": "{count} 轮",
+  "@agentSessionsTurnCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "agentSessionsRunningBadge": "运行中",
+  "agentSessionsRenameTooltip": "重命名",
+  "agentSessionsRenameLabel": "会话标题",
+  "agentSessionsDeleteTooltip": "删除会话",
+  "agentSessionsDeleteRunningTooltip": "运行中暂不可删除",
+  "agentSessionsDeleteTitle": "删除会话？",
+  "agentSessionsDeleteBody": "确认删除「{title}」？此操作不可撤回。",
+  "@agentSessionsDeleteBody": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "agentSessionsDeleteSnapshotsLabel": "同步清理关联改动记录",
+  "agentSessionsClearFinishedBtn": "清理已结束",
+  "agentSessionsClearFinishedTitle": "清理已结束会话？",
+  "agentSessionsClearFinishedBody": "将移除当前作品下全部未在运行的会话记录。",
+  "agentSessionsClearedToast": "已清理 {count} 条会话",
+  "@agentSessionsClearedToast": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "agentSessionsSkippedRunningToast": "已跳过 {count} 条运行中会话",
+  "@agentSessionsSkippedRunningToast": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "agentBackendApiShort": "API",
+  "agentBackendCliShort": "CLI",
+  "agentPermissionTooltip": "权限档位",
+  "agentPermissionAutoApprove": "自动允许",
+  "agentPermissionInteractive": "每次询问",
+  "agentPermissionReadOnly": "只读",
+  "agentThoughtHeader": "思考过程",
+  "agentApprovalTitle": "权限确认",
+  "agentApprovalResolvedTag": "已处理：{choice}",
+  "@agentApprovalResolvedTag": {
+    "placeholders": {
+      "choice": {
+        "type": "String"
+      }
+    }
+  },
+  "agentApprovalAllowOnce": "允许一次",
+  "agentApprovalAllowAlways": "本会话允许",
+  "agentApprovalReject": "拒绝",
+  "agentApprovalFailedToast": "提交审批结果失败：{detail}",
+  "@agentApprovalFailedToast": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "agentCliNotConfiguredBody": "请在设置中选择本机 CLI 预设或填写自定义命令路径。"
 }

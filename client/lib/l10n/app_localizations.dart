@@ -7641,6 +7641,444 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'当前未打开作品，保存范围已锁定为全局。'**
   String get stImportGlobalOnlyHint;
+
+  /// No description provided for @settingsBackendApi.
+  ///
+  /// In zh, this message translates to:
+  /// **'API 接口'**
+  String get settingsBackendApi;
+
+  /// No description provided for @settingsBackendCli.
+  ///
+  /// In zh, this message translates to:
+  /// **'本机 CLI'**
+  String get settingsBackendCli;
+
+  /// No description provided for @settingsCliPrimaryLead.
+  ///
+  /// In zh, this message translates to:
+  /// **'使用本机已登录的 CLI 工具；未开启独立后台模型时默认复用主力模型。'**
+  String get settingsCliPrimaryLead;
+
+  /// No description provided for @settingsCliPresetLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'CLI 工具'**
+  String get settingsCliPresetLabel;
+
+  /// No description provided for @settingsCliPresetCustom.
+  ///
+  /// In zh, this message translates to:
+  /// **'自定义命令'**
+  String get settingsCliPresetCustom;
+
+  /// No description provided for @settingsCliPresetDetected.
+  ///
+  /// In zh, this message translates to:
+  /// **'已检测'**
+  String get settingsCliPresetDetected;
+
+  /// No description provided for @settingsCliPresetMissing.
+  ///
+  /// In zh, this message translates to:
+  /// **'未安装'**
+  String get settingsCliPresetMissing;
+
+  /// No description provided for @settingsCliAdapterLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'协议'**
+  String get settingsCliAdapterLabel;
+
+  /// No description provided for @settingsCliAdapterAcp.
+  ///
+  /// In zh, this message translates to:
+  /// **'ACP'**
+  String get settingsCliAdapterAcp;
+
+  /// No description provided for @settingsCliAdapterCodex.
+  ///
+  /// In zh, this message translates to:
+  /// **'Codex'**
+  String get settingsCliAdapterCodex;
+
+  /// No description provided for @settingsCliCommandLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'可执行路径'**
+  String get settingsCliCommandLabel;
+
+  /// No description provided for @settingsCliCommandHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'例如：/usr/local/bin/my-agent'**
+  String get settingsCliCommandHint;
+
+  /// No description provided for @settingsCliArgsLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'启动参数'**
+  String get settingsCliArgsLabel;
+
+  /// No description provided for @settingsCliArgsHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'可选，多个参数用空格分隔'**
+  String get settingsCliArgsHint;
+
+  /// No description provided for @settingsCliModelHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'留空则跟随 CLI 默认'**
+  String get settingsCliModelHint;
+
+  /// No description provided for @settingsCliModelDefault.
+  ///
+  /// In zh, this message translates to:
+  /// **'默认模型'**
+  String get settingsCliModelDefault;
+
+  /// No description provided for @settingsCliEmptyModelOption.
+  ///
+  /// In zh, this message translates to:
+  /// **'跟随默认'**
+  String get settingsCliEmptyModelOption;
+
+  /// No description provided for @settingsCliRefreshModelsTooltip.
+  ///
+  /// In zh, this message translates to:
+  /// **'刷新可用模型'**
+  String get settingsCliRefreshModelsTooltip;
+
+  /// No description provided for @settingsCliThoughtLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'思考强度'**
+  String get settingsCliThoughtLabel;
+
+  /// No description provided for @settingsCliThoughtDefault.
+  ///
+  /// In zh, this message translates to:
+  /// **'默认'**
+  String get settingsCliThoughtDefault;
+
+  /// No description provided for @settingsCliProxyLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'代理模式'**
+  String get settingsCliProxyLabel;
+
+  /// No description provided for @settingsCliProxyFollow.
+  ///
+  /// In zh, this message translates to:
+  /// **'跟随系统'**
+  String get settingsCliProxyFollow;
+
+  /// No description provided for @settingsCliProxyCustom.
+  ///
+  /// In zh, this message translates to:
+  /// **'指定代理'**
+  String get settingsCliProxyCustom;
+
+  /// No description provided for @settingsCliProxyDirect.
+  ///
+  /// In zh, this message translates to:
+  /// **'直连'**
+  String get settingsCliProxyDirect;
+
+  /// No description provided for @settingsCliProxyUrlLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'代理地址'**
+  String get settingsCliProxyUrlLabel;
+
+  /// No description provided for @settingsCliProxyUrlHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'http://127.0.0.1:7890'**
+  String get settingsCliProxyUrlHint;
+
+  /// No description provided for @settingsCliTestPassed.
+  ///
+  /// In zh, this message translates to:
+  /// **'握手成功（{ms} 毫秒，发现 {count} 个模型）'**
+  String settingsCliTestPassed(int ms, int count);
+
+  /// No description provided for @settingsCliTestFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'握手失败：{detail}'**
+  String settingsCliTestFailed(String detail);
+
+  /// No description provided for @settingsSectionMcp.
+  ///
+  /// In zh, this message translates to:
+  /// **'外部 MCP 服务'**
+  String get settingsSectionMcp;
+
+  /// No description provided for @settingsMcpLead.
+  ///
+  /// In zh, this message translates to:
+  /// **'供外部客户端接入世界树工具，可按需开启只读模式。'**
+  String get settingsMcpLead;
+
+  /// No description provided for @settingsMcpReadOnly.
+  ///
+  /// In zh, this message translates to:
+  /// **'只读模式'**
+  String get settingsMcpReadOnly;
+
+  /// No description provided for @settingsMcpReadOnlyDesc.
+  ///
+  /// In zh, this message translates to:
+  /// **'开启后仅开放查询工具，隐藏所有写入操作。'**
+  String get settingsMcpReadOnlyDesc;
+
+  /// No description provided for @settingsMcpCopyBtn.
+  ///
+  /// In zh, this message translates to:
+  /// **'复制 MCP 配置'**
+  String get settingsMcpCopyBtn;
+
+  /// No description provided for @settingsMcpCopiedToast.
+  ///
+  /// In zh, this message translates to:
+  /// **'已复制 MCP 配置至剪贴板'**
+  String get settingsMcpCopiedToast;
+
+  /// No description provided for @settingsMcpSourceBundled.
+  ///
+  /// In zh, this message translates to:
+  /// **'内置'**
+  String get settingsMcpSourceBundled;
+
+  /// No description provided for @settingsMcpSourceCli.
+  ///
+  /// In zh, this message translates to:
+  /// **'ygg 命令'**
+  String get settingsMcpSourceCli;
+
+  /// No description provided for @settingsMcpLoadFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'读取 MCP 配置失败：{detail}'**
+  String settingsMcpLoadFailed(String detail);
+
+  /// No description provided for @agentNewSessionTooltip.
+  ///
+  /// In zh, this message translates to:
+  /// **'新建会话'**
+  String get agentNewSessionTooltip;
+
+  /// No description provided for @agentSessionsBtn.
+  ///
+  /// In zh, this message translates to:
+  /// **'历史会话'**
+  String get agentSessionsBtn;
+
+  /// No description provided for @agentSessionsSheetTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'历史会话'**
+  String get agentSessionsSheetTitle;
+
+  /// No description provided for @agentSessionsSearchHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'搜索标题或对话正文…'**
+  String get agentSessionsSearchHint;
+
+  /// No description provided for @agentSessionsFilterAll.
+  ///
+  /// In zh, this message translates to:
+  /// **'全部'**
+  String get agentSessionsFilterAll;
+
+  /// No description provided for @agentSessionsFilterApi.
+  ///
+  /// In zh, this message translates to:
+  /// **'API'**
+  String get agentSessionsFilterApi;
+
+  /// No description provided for @agentSessionsFilterCli.
+  ///
+  /// In zh, this message translates to:
+  /// **'本机 CLI'**
+  String get agentSessionsFilterCli;
+
+  /// No description provided for @agentSessionsEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'暂无历史会话'**
+  String get agentSessionsEmpty;
+
+  /// No description provided for @agentSessionsTurnCount.
+  ///
+  /// In zh, this message translates to:
+  /// **'{count} 轮'**
+  String agentSessionsTurnCount(int count);
+
+  /// No description provided for @agentSessionsRunningBadge.
+  ///
+  /// In zh, this message translates to:
+  /// **'运行中'**
+  String get agentSessionsRunningBadge;
+
+  /// No description provided for @agentSessionsRenameTooltip.
+  ///
+  /// In zh, this message translates to:
+  /// **'重命名'**
+  String get agentSessionsRenameTooltip;
+
+  /// No description provided for @agentSessionsRenameLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'会话标题'**
+  String get agentSessionsRenameLabel;
+
+  /// No description provided for @agentSessionsDeleteTooltip.
+  ///
+  /// In zh, this message translates to:
+  /// **'删除会话'**
+  String get agentSessionsDeleteTooltip;
+
+  /// No description provided for @agentSessionsDeleteRunningTooltip.
+  ///
+  /// In zh, this message translates to:
+  /// **'运行中暂不可删除'**
+  String get agentSessionsDeleteRunningTooltip;
+
+  /// No description provided for @agentSessionsDeleteTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'删除会话？'**
+  String get agentSessionsDeleteTitle;
+
+  /// No description provided for @agentSessionsDeleteBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'确认删除「{title}」？此操作不可撤回。'**
+  String agentSessionsDeleteBody(String title);
+
+  /// No description provided for @agentSessionsDeleteSnapshotsLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'同步清理关联改动记录'**
+  String get agentSessionsDeleteSnapshotsLabel;
+
+  /// No description provided for @agentSessionsClearFinishedBtn.
+  ///
+  /// In zh, this message translates to:
+  /// **'清理已结束'**
+  String get agentSessionsClearFinishedBtn;
+
+  /// No description provided for @agentSessionsClearFinishedTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'清理已结束会话？'**
+  String get agentSessionsClearFinishedTitle;
+
+  /// No description provided for @agentSessionsClearFinishedBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'将移除当前作品下全部未在运行的会话记录。'**
+  String get agentSessionsClearFinishedBody;
+
+  /// No description provided for @agentSessionsClearedToast.
+  ///
+  /// In zh, this message translates to:
+  /// **'已清理 {count} 条会话'**
+  String agentSessionsClearedToast(int count);
+
+  /// No description provided for @agentSessionsSkippedRunningToast.
+  ///
+  /// In zh, this message translates to:
+  /// **'已跳过 {count} 条运行中会话'**
+  String agentSessionsSkippedRunningToast(int count);
+
+  /// No description provided for @agentBackendApiShort.
+  ///
+  /// In zh, this message translates to:
+  /// **'API'**
+  String get agentBackendApiShort;
+
+  /// No description provided for @agentBackendCliShort.
+  ///
+  /// In zh, this message translates to:
+  /// **'CLI'**
+  String get agentBackendCliShort;
+
+  /// No description provided for @agentPermissionTooltip.
+  ///
+  /// In zh, this message translates to:
+  /// **'权限档位'**
+  String get agentPermissionTooltip;
+
+  /// No description provided for @agentPermissionAutoApprove.
+  ///
+  /// In zh, this message translates to:
+  /// **'自动允许'**
+  String get agentPermissionAutoApprove;
+
+  /// No description provided for @agentPermissionInteractive.
+  ///
+  /// In zh, this message translates to:
+  /// **'每次询问'**
+  String get agentPermissionInteractive;
+
+  /// No description provided for @agentPermissionReadOnly.
+  ///
+  /// In zh, this message translates to:
+  /// **'只读'**
+  String get agentPermissionReadOnly;
+
+  /// No description provided for @agentThoughtHeader.
+  ///
+  /// In zh, this message translates to:
+  /// **'思考过程'**
+  String get agentThoughtHeader;
+
+  /// No description provided for @agentApprovalTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'权限确认'**
+  String get agentApprovalTitle;
+
+  /// No description provided for @agentApprovalResolvedTag.
+  ///
+  /// In zh, this message translates to:
+  /// **'已处理：{choice}'**
+  String agentApprovalResolvedTag(String choice);
+
+  /// No description provided for @agentApprovalAllowOnce.
+  ///
+  /// In zh, this message translates to:
+  /// **'允许一次'**
+  String get agentApprovalAllowOnce;
+
+  /// No description provided for @agentApprovalAllowAlways.
+  ///
+  /// In zh, this message translates to:
+  /// **'本会话允许'**
+  String get agentApprovalAllowAlways;
+
+  /// No description provided for @agentApprovalReject.
+  ///
+  /// In zh, this message translates to:
+  /// **'拒绝'**
+  String get agentApprovalReject;
+
+  /// No description provided for @agentApprovalFailedToast.
+  ///
+  /// In zh, this message translates to:
+  /// **'提交审批结果失败：{detail}'**
+  String agentApprovalFailedToast(String detail);
+
+  /// No description provided for @agentCliNotConfiguredBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'请在设置中选择本机 CLI 预设或填写自定义命令路径。'**
+  String get agentCliNotConfiguredBody;
 }
 
 class _AppLocalizationsDelegate

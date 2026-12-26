@@ -6,12 +6,14 @@ import 'package:flutter/material.dart';
 import '../../app.dart';
 import '../../bridge/ygg_bridge.dart';
 import '../../l10n/app_localizations.dart';
+import '../../models/cli_agent_models.dart';
 import '../../theme/ygg_controls.dart';
 import '../../theme/ygg_icons.dart';
 import '../../theme/ygg_tokens.dart';
 import '../../theme/ygg_widgets.dart';
 import '../../widgets/model_effort_controls.dart';
 import 'agent_change_review_card.dart';
+import 'agent_sessions_sheet.dart';
 import 'agent_skills_sheet.dart';
 
 /// 单条工具调用或子调用执行记录（折叠态仅展示友好名称与状态）。
@@ -37,25 +39,53 @@ class AgentActivityRecord {
 
 enum AgentActivityKind { tool, skill, subcall }
 
+/// 一轮内联权限确认卡片状态。
+class AgentApprovalItem {
+  AgentApprovalItem({
+    required this.approvalId,
+    required this.title,
+    required this.options,
+    this.resolvedOptionId,
+    this.resolvedLabel,
+    this.submitting = false,
+    this.cancelled = false,
+  });
+
+  final String approvalId;
+  final String title;
+  final List<AgentApprovalOptionModel> options;
+  String? resolvedOptionId;
+  String? resolvedLabel;
+  bool submitting;
+  bool cancelled;
+
+  bool get isPending => resolvedOptionId == null && !cancelled;
+}
+
 /// 一轮用户指令与内置 AI 助手的响应聚合。
 class AgentChatTurn {
   AgentChatTurn({
     required this.id,
     required this.userPrompt,
     this.assistantText = '',
+    this.thoughtText = '',
     List<AgentActivityRecord>? activities,
+    List<AgentApprovalItem>? approvals,
     this.changeSummary,
     this.steps,
     this.stepLimitReached = false,
     this.cancelled = false,
     this.errorMessage,
     this.isRunning = false,
-  }) : activities = activities ?? <AgentActivityRecord>[];
+  }) : activities = activities ?? <AgentActivityRecord>[],
+       approvals = approvals ?? <AgentApprovalItem>[];
 
   final String id;
   final String userPrompt;
   String assistantText;
+  String thoughtText;
   final List<AgentActivityRecord> activities;
+  final List<AgentApprovalItem> approvals;
   AgentTurnChangeSummary? changeSummary;
   int? steps;
   bool stepLimitReached;
@@ -64,9 +94,24 @@ class AgentChatTurn {
   bool isRunning;
 }
 
-/// 允许宿主工作台向内置 AI 助手输入框预填提示词（仅填入并聚焦，绝不自动发送）。
+/// 允许宿主工作台向内置 AI 助手输入框预填提示词（仅填入并聚焦，绝不自动发送），或转发多会话操作。
 class AgentAssistantController extends ChangeNotifier {
   String? _pendingPrefill;
+  Future<void> Function()? _createNewSession;
+  Future<void> Function()? _openSessionsSheet;
+
+  void _attach({
+    required Future<void> Function() createNewSession,
+    required Future<void> Function() openSessionsSheet,
+  }) {
+    _createNewSession = createNewSession;
+    _openSessionsSheet = openSessionsSheet;
+  }
+
+  void _detach() {
+    _createNewSession = null;
+    _openSessionsSheet = null;
+  }
 
   void prefillPrompt(String text) {
     _pendingPrefill = text;
@@ -78,6 +123,9 @@ class AgentAssistantController extends ChangeNotifier {
     _pendingPrefill = null;
     return text;
   }
+
+  Future<void> createNewSession() async => _createNewSession?.call();
+  Future<void> openSessionsSheet() async => _openSessionsSheet?.call();
 }
 
 /// 桌面右侧可收折面板与移动端呼出页共用的内置 AI 助手核心组件。
@@ -102,6 +150,7 @@ class AgentAssistantPanel extends StatefulWidget {
     this.onCollapse,
     this.showHeader = true,
     this.initialTurns,
+    this.cliDesktopOverride,
   });
 
   final YggEngineGateway gateway;
@@ -117,6 +166,7 @@ class AgentAssistantPanel extends StatefulWidget {
   final VoidCallback? onCollapse;
   final bool showHeader;
   final List<AgentChatTurn>? initialTurns;
+  final bool? cliDesktopOverride;
 
   @override
   State<AgentAssistantPanel> createState() => _AgentAssistantPanelState();
@@ -128,7 +178,10 @@ class _AgentAssistantPanelState extends State<AgentAssistantPanel> {
   final ScrollController _scrollCtrl = ScrollController();
 
   late AppSettings _settings;
+  CliAgentsConfigModel _cliConfig = CliAgentsConfigModel.defaults();
+  ChangeNotifier? _cliNotifier;
   late List<AgentChatTurn> _turns;
+  String? _activeSessionId;
   String? _activeRunId;
   String? _stoppingRunId;
   AgentChatTurn? _activeTurn;
@@ -136,21 +189,44 @@ class _AgentAssistantPanelState extends State<AgentAssistantPanel> {
   StreamSubscription<AgentStreamEvent>? _drainingSub;
   String? _rollingSnapshotId;
   int _runSeq = 0;
+  int _sessionLoadSeq = 0;
 
   bool get _isRunning => _activeRunId != null || _stoppingRunId != null;
 
-  bool get _isPrimaryModelConfigured =>
-      _settings.primaryModel.baseUrl.trim().isNotEmpty &&
-      _settings.primaryModel.model.trim().isNotEmpty;
+  bool get _isDesktopCliSupported => isCliAgentDesktopSupported(
+    override: widget.cliDesktopOverride,
+    targetPlatform: mounted ? Theme.of(context).platform : null,
+  );
+
+  bool get _isPrimaryModelConfigured => isRoleModelConfigured(
+    settings: _settings,
+    cliConfig: _cliConfig,
+    role: CliRoleSlot.primary,
+    isDesktop: _isDesktopCliSupported,
+  );
+
+  bool get _useCliBackend => _isDesktopCliSupported && _cliConfig.isPrimaryCli;
 
   @override
   void initState() {
     super.initState();
     _settings = widget.settings;
+    _bindCliNotifier();
+    _cliConfig =
+        CliAgentsConfigStore.peek(widget.gateway, widget.appDataDir) ??
+        CliAgentsConfigModel.defaults();
+    unawaited(_loadCliConfig());
     _turns = widget.initialTurns != null
         ? List<AgentChatTurn>.from(widget.initialTurns!)
         : <AgentChatTurn>[];
+    if (widget.initialTurns == null) {
+      unawaited(_bootstrapLatestSession());
+    }
     widget.controller?.addListener(_onControllerUpdated);
+    widget.controller?._attach(
+      createNewSession: _createNewSession,
+      openSessionsSheet: _openSessionsSheet,
+    );
     final pending = widget.controller?.consumePendingPrefill();
     if (pending != null && pending.isNotEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -162,9 +238,27 @@ class _AgentAssistantPanelState extends State<AgentAssistantPanel> {
   @override
   void didUpdateWidget(covariant AgentAssistantPanel oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.gateway, widget.gateway)) {
+      _cliNotifier?.removeListener(_onCliConfigChanged);
+      _bindCliNotifier();
+      _cliConfig =
+          CliAgentsConfigStore.peek(widget.gateway, widget.appDataDir) ??
+          CliAgentsConfigModel.defaults();
+      unawaited(_loadCliConfig());
+    } else if (oldWidget.appDataDir != widget.appDataDir) {
+      _cliConfig =
+          CliAgentsConfigStore.peek(widget.gateway, widget.appDataDir) ??
+          CliAgentsConfigModel.defaults();
+      unawaited(_loadCliConfig());
+    }
     if (oldWidget.controller != widget.controller) {
       oldWidget.controller?.removeListener(_onControllerUpdated);
+      oldWidget.controller?._detach();
       widget.controller?.addListener(_onControllerUpdated);
+      widget.controller?._attach(
+        createNewSession: _createNewSession,
+        openSessionsSheet: _openSessionsSheet,
+      );
       _onControllerUpdated();
     }
     if (oldWidget.settings != widget.settings) {
@@ -172,9 +266,195 @@ class _AgentAssistantPanelState extends State<AgentAssistantPanel> {
     }
     if (!_sameTarget(oldWidget.target, widget.target)) {
       _cancelActiveRunSilently();
+      _sessionLoadSeq++;
       setState(() {
+        _activeSessionId = null;
         _turns = <AgentChatTurn>[];
         _rollingSnapshotId = null;
+      });
+      unawaited(_bootstrapLatestSession());
+    }
+  }
+
+  void _bindCliNotifier() {
+    final next = CliAgentsConfigStore.notifierFor(widget.gateway);
+    _cliNotifier = next;
+    next.addListener(_onCliConfigChanged);
+  }
+
+  void _onCliConfigChanged() {
+    final next = CliAgentsConfigStore.peek(widget.gateway, widget.appDataDir);
+    if (next == null || next == _cliConfig || !mounted) return;
+    setState(() => _cliConfig = next);
+  }
+
+  Future<void> _loadCliConfig() async {
+    final loaded = await CliAgentsConfigStore.load(
+      widget.gateway,
+      widget.appDataDir,
+    );
+    if (!mounted || loaded == _cliConfig) return;
+    setState(() => _cliConfig = loaded);
+  }
+
+  Future<void> _bootstrapLatestSession() async {
+    final seq = ++_sessionLoadSeq;
+    try {
+      final raw = await widget.gateway.agentListSessions(
+        appDataDir: widget.appDataDir,
+        target: widget.target,
+      );
+      if (!mounted ||
+          seq != _sessionLoadSeq ||
+          _activeSessionId != null ||
+          _turns.isNotEmpty ||
+          _isRunning) {
+        return;
+      }
+      final list = AgentSessionSummaryModel.parseList(raw);
+      if (list.isEmpty) return;
+      await _loadSessionById(list.first.sessionId, expectedSeq: seq);
+    } catch (_) {
+      // 无历史会话或读取失败时保持当前空白起步态
+    }
+  }
+
+  Future<void> _loadSessionById(String sessionId, {int? expectedSeq}) async {
+    final seq = expectedSeq ?? ++_sessionLoadSeq;
+    try {
+      final raw = await widget.gateway.agentLoadSession(
+        appDataDir: widget.appDataDir,
+        target: widget.target,
+        sessionId: sessionId,
+      );
+      if (!mounted || seq != _sessionLoadSeq) return;
+      if (expectedSeq != null &&
+          (_activeSessionId != null || _turns.isNotEmpty || _isRunning)) {
+        return;
+      }
+      final transcript = AgentSessionTranscriptModel.fromJsonString(raw);
+      final restoredTurns = transcript.turns.map(_turnFromSaved).toList();
+      setState(() {
+        _activeSessionId = transcript.session.sessionId;
+        _turns = restoredTurns;
+      });
+      _scrollToBottom();
+    } catch (err) {
+      if (!mounted || expectedSeq != null) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(err.toString())),
+      );
+    }
+  }
+
+  AgentChatTurn _turnFromSaved(AgentSavedTurnModel saved) {
+    final activities = saved.activities
+        .map(
+          (AgentSavedActivityModel a) => AgentActivityRecord(
+            id: a.id,
+            kind: switch (a.kind) {
+              'skill' => AgentActivityKind.skill,
+              'subcall' => AgentActivityKind.subcall,
+              _ => AgentActivityKind.tool,
+            },
+            name: a.name,
+            referencePath: a.referencePath,
+            completed: a.completed,
+            ok: a.ok,
+            outputPreview: a.outputPreview,
+          ),
+        )
+        .toList();
+    return AgentChatTurn(
+      id: saved.turnId,
+      userPrompt: saved.userPrompt,
+      assistantText: saved.assistantText,
+      thoughtText: saved.thoughtText,
+      activities: activities,
+      changeSummary: saved.changeSummary,
+      steps: saved.steps,
+      stepLimitReached: saved.stepLimitReached,
+      cancelled: saved.cancelled,
+      errorMessage: saved.errorMessage,
+      isRunning: false,
+    );
+  }
+
+  Future<void> _createNewSession() async {
+    _cancelActiveRunSilently();
+    _sessionLoadSeq++;
+    setState(() {
+      _activeSessionId = null;
+      _turns = <AgentChatTurn>[];
+    });
+    try {
+      final useCli = _useCliBackend;
+      final options = <String, dynamic>{
+        'backend': useCli ? kCliBackendCli : kCliBackendApi,
+        if (useCli) 'cli_preset_id': _cliConfig.primaryCli.presetId,
+        if (useCli) 'cli_adapter': _cliConfig.primaryCli.adapter,
+        if (useCli && _cliConfig.primaryCli.model.trim().isNotEmpty)
+          'model': _cliConfig.primaryCli.model.trim(),
+        if (!useCli && _settings.primaryModel.model.trim().isNotEmpty)
+          'model': _settings.primaryModel.model.trim(),
+        if (useCli && _cliConfig.primaryCli.thoughtLevel.trim().isNotEmpty)
+          'thought_level': _cliConfig.primaryCli.thoughtLevel.trim(),
+        if (useCli) 'permission_mode': _cliConfig.permissionMode,
+      };
+      final raw = await widget.gateway.agentCreateSession(
+        appDataDir: widget.appDataDir,
+        target: widget.target,
+        optionsJson: jsonEncode(options),
+      );
+      if (!mounted) return;
+      final created = AgentSessionSummaryModel.fromJsonString(raw);
+      if (_turns.isEmpty && _activeSessionId == null) {
+        setState(() => _activeSessionId = created.sessionId);
+      }
+    } catch (_) {
+      // 发送首条消息时会按需自动创建会话
+    }
+  }
+
+  Future<void> _openSessionsSheet() async {
+    final selected = widget.showHeader
+        ? await showDialog<AgentSessionSummaryModel>(
+            context: context,
+            builder: (_) => AgentSessionsSheet(
+              gateway: widget.gateway,
+              appDataDir: widget.appDataDir,
+              target: widget.target,
+              activeSessionId: _activeSessionId,
+              asDialog: true,
+              onCreateSession: _createNewSession,
+              onSessionsDeleted: _handleSessionsDeleted,
+            ),
+          )
+        : await showModalBottomSheet<AgentSessionSummaryModel>(
+            context: context,
+            isScrollControlled: true,
+            backgroundColor: Colors.transparent,
+            builder: (_) => AgentSessionsSheet(
+              gateway: widget.gateway,
+              appDataDir: widget.appDataDir,
+              target: widget.target,
+              activeSessionId: _activeSessionId,
+              onCreateSession: _createNewSession,
+              onSessionsDeleted: _handleSessionsDeleted,
+            ),
+          );
+    if (selected == null || !mounted) return;
+    _cancelActiveRunSilently();
+    await _loadSessionById(selected.sessionId);
+  }
+
+  void _handleSessionsDeleted(List<String> deletedIds) {
+    if (_activeSessionId != null && deletedIds.contains(_activeSessionId)) {
+      _cancelActiveRunSilently();
+      _sessionLoadSeq++;
+      setState(() {
+        _activeSessionId = null;
+        _turns = <AgentChatTurn>[];
       });
     }
   }
@@ -201,7 +481,9 @@ class _AgentAssistantPanelState extends State<AgentAssistantPanel> {
 
   @override
   void dispose() {
+    _cliNotifier?.removeListener(_onCliConfigChanged);
     widget.controller?.removeListener(_onControllerUpdated);
+    widget.controller?._detach();
     _cancelActiveRunSilently();
     _inputCtrl.dispose();
     _inputFocus.dispose();
@@ -246,6 +528,12 @@ class _AgentAssistantPanelState extends State<AgentAssistantPanel> {
       if (!act.completed) {
         act.completed = true;
         act.ok = ok;
+      }
+    }
+    for (final approval in turn.approvals) {
+      if (approval.isPending) {
+        approval.cancelled = true;
+        approval.submitting = false;
       }
     }
   }
@@ -344,8 +632,12 @@ class _AgentAssistantPanelState extends State<AgentAssistantPanel> {
     }
 
     final history = _buildHistoryMessages();
-    final runId =
-        'agent-${DateTime.now().microsecondsSinceEpoch}-${++_runSeq}';
+    final runSeq = ++_runSeq;
+    final runId = 'agent-${DateTime.now().microsecondsSinceEpoch}-$runSeq';
+    final sessionId =
+        _activeSessionId ??
+        'sess-${DateTime.now().microsecondsSinceEpoch}-$runSeq';
+    final useCli = _useCliBackend;
     final turn = AgentChatTurn(
       id: runId,
       userPrompt: prompt,
@@ -358,7 +650,9 @@ class _AgentAssistantPanelState extends State<AgentAssistantPanel> {
       unawaited(prevDraining.cancel());
     }
     _inputCtrl.clear();
+    _sessionLoadSeq++;
     setState(() {
+      _activeSessionId = sessionId;
       _activeRunId = runId;
       _activeTurn = turn;
       _turns.add(turn);
@@ -376,6 +670,10 @@ class _AgentAssistantPanelState extends State<AgentAssistantPanel> {
       bookkeeperModel: _settings.bookkeeperModel,
       separateBookkeeper: _settings.separateBookkeeper,
       protocol: AgentToolProtocol.auto,
+      sessionId: sessionId,
+      backend: useCli ? kCliBackendCli : kCliBackendApi,
+      cliProfileJson: useCli ? _cliConfig.primaryCli.toJsonString() : null,
+      permissionMode: useCli ? _cliConfig.permissionMode : null,
     );
 
     late final StreamSubscription<AgentStreamEvent> sub;
@@ -444,9 +742,30 @@ class _AgentAssistantPanelState extends State<AgentAssistantPanel> {
         case AgentStreamEventAssistantDelta(:final delta):
           turn.assistantText += delta;
           break;
-        case AgentStreamEventThoughtDelta():
-        case AgentStreamEventApprovalRequested():
-        case AgentStreamEventControlsUpdated():
+        case AgentStreamEventThoughtDelta(:final delta):
+          turn.thoughtText += delta;
+          break;
+        case AgentStreamEventApprovalRequested(
+          :final approvalId,
+          :final title,
+          :final optionsJson,
+        ):
+          final parsedOptions = AgentApprovalOptionModel.parseList(optionsJson);
+          final alreadyExists = turn.approvals.any(
+            (a) => a.approvalId == approvalId,
+          );
+          if (!alreadyExists) {
+            turn.approvals.add(
+              AgentApprovalItem(
+                approvalId: approvalId,
+                title: title,
+                options: parsedOptions,
+              ),
+            );
+          }
+          break;
+        case AgentStreamEventControlsUpdated(:final controlsJson):
+          unawaited(_handleControlsUpdated(controlsJson));
           break;
         case AgentStreamEventToolCallStarted(:final callId, :final name):
           turn.activities.add(
@@ -567,6 +886,88 @@ class _AgentAssistantPanelState extends State<AgentAssistantPanel> {
       widget.onWorkspaceMutated?.call();
     }
     _scrollToBottom();
+  }
+
+  Future<void> _handleControlsUpdated(String controlsJson) async {
+    if (!_isDesktopCliSupported) return;
+    try {
+      final parsed = CliControlsUpdateModel.fromJsonString(controlsJson);
+      if (parsed.modelIds.isEmpty && parsed.thoughtLevelIds.isEmpty) return;
+      final updated = await CliAgentsConfigStore.mergeCachedControls(
+        widget.gateway,
+        widget.appDataDir,
+        slot: CliRoleSlot.primary,
+        modelIds: parsed.modelIds,
+        thoughtLevelIds: parsed.thoughtLevelIds,
+      );
+      if (mounted && updated != _cliConfig) {
+        setState(() => _cliConfig = updated);
+      }
+    } catch (_) {
+      // 忽略异常 controls JSON，避免影响正常流接收
+    }
+  }
+
+  Future<void> _respondApproval(
+    AgentChatTurn turn,
+    AgentApprovalItem approval,
+    AgentApprovalOptionModel option,
+    String displayLabel,
+  ) async {
+    if (!approval.isPending || approval.submitting) return;
+    setState(() => approval.submitting = true);
+    try {
+      await widget.gateway.agentRespondApproval(
+        runId: turn.id,
+        approvalId: approval.approvalId,
+        optionId: option.optionId,
+      );
+      if (!mounted) return;
+      setState(() {
+        approval.submitting = false;
+        approval.resolvedOptionId = option.optionId;
+        approval.resolvedLabel = displayLabel;
+      });
+    } catch (err) {
+      if (!mounted) return;
+      setState(() => approval.submitting = false);
+      final l10n = AppLocalizations.of(context)!;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(l10n.agentApprovalFailedToast(err.toString())),
+        ),
+      );
+    }
+  }
+
+  void _updateCliBackend(String nextBackend) {
+    if (!_isDesktopCliSupported || nextBackend == _cliConfig.primaryBackend) {
+      return;
+    }
+    final next = _cliConfig.copyWith(primaryBackend: nextBackend);
+    setState(() => _cliConfig = next);
+    unawaited(
+      CliAgentsConfigStore.save(
+        widget.gateway,
+        widget.appDataDir,
+        next,
+      ).catchError((_) {}),
+    );
+  }
+
+  void _updatePermissionMode(String nextMode) {
+    if (!_isDesktopCliSupported || nextMode == _cliConfig.permissionMode) {
+      return;
+    }
+    final next = _cliConfig.copyWith(permissionMode: nextMode);
+    setState(() => _cliConfig = next);
+    unawaited(
+      CliAgentsConfigStore.save(
+        widget.gateway,
+        widget.appDataDir,
+        next,
+      ).catchError((_) {}),
+    );
   }
 
   String _summarizeToolOutput(String outputJson) {
@@ -850,6 +1251,22 @@ class _AgentAssistantPanelState extends State<AgentAssistantPanel> {
             ),
           ),
           YggChromeIconButton(
+            key: const Key('agent-new-session-button'),
+            icon: YggIcons.plus,
+            tooltip: l10n.agentNewSessionTooltip,
+            size: 26,
+            iconSize: 14.5,
+            onPressed: _createNewSession,
+          ),
+          YggChromeIconButton(
+            key: const Key('agent-sessions-button'),
+            icon: YggIcons.layoutList,
+            tooltip: l10n.agentSessionsBtn,
+            size: 26,
+            iconSize: 14.5,
+            onPressed: _openSessionsSheet,
+          ),
+          YggChromeIconButton(
             key: const Key('agent-skills-button'),
             icon: YggIcons.skills,
             tooltip: l10n.agentSkillsBtn,
@@ -910,7 +1327,9 @@ class _AgentAssistantPanelState extends State<AgentAssistantPanel> {
           ),
           const SizedBox(height: 4),
           Text(
-            l10n.agentModelNotConfiguredBody,
+            _useCliBackend
+                ? l10n.agentCliNotConfiguredBody
+                : l10n.agentModelNotConfiguredBody,
             style: Theme.of(context).textTheme.bodySmall?.copyWith(
               color: tokens.inkSecondary,
             ),
@@ -1045,6 +1464,10 @@ class _AgentAssistantPanelState extends State<AgentAssistantPanel> {
             ),
           ),
         ),
+        if (turn.thoughtText.trim().isNotEmpty) ...<Widget>[
+          const SizedBox(height: 8),
+          _AgentThoughtBlock(thoughtText: turn.thoughtText),
+        ],
         if (turn.activities.isNotEmpty) ...<Widget>[
           const SizedBox(height: 8),
           for (final act in turn.activities)
@@ -1055,6 +1478,18 @@ class _AgentAssistantPanelState extends State<AgentAssistantPanel> {
                 friendlyToolName: act.kind == AgentActivityKind.tool
                     ? _friendlyToolName(l10n, act.name)
                     : act.name,
+              ),
+            ),
+        ],
+        if (turn.approvals.isNotEmpty) ...<Widget>[
+          const SizedBox(height: 8),
+          for (final approval in turn.approvals)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: _AgentApprovalCard(
+                approval: approval,
+                onSelect: (AgentApprovalOptionModel opt, String label) =>
+                    unawaited(_respondApproval(turn, approval, opt, label)),
               ),
             ),
         ],
@@ -1162,6 +1597,70 @@ class _AgentAssistantPanelState extends State<AgentAssistantPanel> {
         onSettingsUpdated: _handleSettingsUpdated,
         onOpenSettings: widget.onOpenSettings,
         keyPrefix: 'agent',
+        cliDesktopOverride: widget.cliDesktopOverride,
+      ),
+    );
+  }
+
+  Widget _buildDesktopCliToolbar(
+    BuildContext context,
+    AppLocalizations l10n,
+    YggThemeTokens tokens,
+  ) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(10, 4, 10, 2),
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 4,
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: <Widget>[
+          YggSegmentedControl<String>(
+            key: const Key('agent-backend-segmented'),
+            compact: true,
+            value: _cliConfig.primaryBackend,
+            onChanged: _updateCliBackend,
+            options: <YggSegmentedOption<String>>[
+              YggSegmentedOption<String>(
+                value: kCliBackendApi,
+                label: l10n.agentBackendApiShort,
+                itemKey: const Key('agent-backend-api'),
+              ),
+              YggSegmentedOption<String>(
+                value: kCliBackendCli,
+                label: l10n.agentBackendCliShort,
+                itemKey: const Key('agent-backend-cli'),
+              ),
+            ],
+          ),
+          if (_cliConfig.isPrimaryCli)
+            YggCompactDropdown<String>(
+              key: const Key('agent-permission-dropdown'),
+              ghost: true,
+              height: 24,
+              maxWidth: 112,
+              value: _cliConfig.permissionMode,
+              tooltip: l10n.agentPermissionTooltip,
+              onSelected: _updatePermissionMode,
+              options: <YggDropdownOption<String>>[
+                YggDropdownOption<String>(
+                  value: kCliPermAutoApprove,
+                  label: l10n.agentPermissionAutoApprove,
+                  itemKey: const Key('agent-perm-opt-auto_approve'),
+                ),
+                YggDropdownOption<String>(
+                  value: kCliPermInteractive,
+                  label: l10n.agentPermissionInteractive,
+                  itemKey: const Key('agent-perm-opt-interactive'),
+                ),
+                YggDropdownOption<String>(
+                  value: kCliPermReadOnly,
+                  label: l10n.agentPermissionReadOnly,
+                  itemKey: const Key('agent-perm-opt-read_only'),
+                ),
+              ],
+            ),
+        ],
       ),
     );
   }
@@ -1210,20 +1709,257 @@ class _AgentAssistantPanelState extends State<AgentAssistantPanel> {
 
     return SafeArea(
       top: false,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(10, 6, 10, 10),
-        child: YggUnifiedComposer(
-          key: const Key('agent-unified-composer'),
-          fieldKey: const Key('agent-prompt-input'),
-          controller: _inputCtrl,
-          focusNode: _inputFocus,
-          hintText: l10n.agentInputHint,
-          minLines: 2,
-          maxLines: 5,
-          onSubmit: _sendPrompt,
-          leadingFooter: _buildComposerFooterLeading(),
-          trailingFooter: actionButton,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          if (_isDesktopCliSupported)
+            _buildDesktopCliToolbar(context, l10n, tokens),
+          Padding(
+            padding: EdgeInsets.fromLTRB(
+              10,
+              _isDesktopCliSupported ? 2 : 6,
+              10,
+              10,
+            ),
+            child: YggUnifiedComposer(
+              key: const Key('agent-unified-composer'),
+              fieldKey: const Key('agent-prompt-input'),
+              controller: _inputCtrl,
+              focusNode: _inputFocus,
+              hintText: l10n.agentInputHint,
+              minLines: 2,
+              maxLines: 5,
+              onSubmit: _sendPrompt,
+              leadingFooter: _buildComposerFooterLeading(),
+              trailingFooter: actionButton,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AgentThoughtBlock extends StatefulWidget {
+  const _AgentThoughtBlock({required this.thoughtText});
+
+  final String thoughtText;
+
+  @override
+  State<_AgentThoughtBlock> createState() => _AgentThoughtBlockState();
+}
+
+class _AgentThoughtBlockState extends State<_AgentThoughtBlock> {
+  bool _expanded = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final tokens = context.yggTokens;
+
+    return Container(
+      key: const Key('agent-thought-block'),
+      decoration: BoxDecoration(
+        color: tokens.surfaceSubtle,
+        borderRadius: BorderRadius.circular(tokens.radiusSm),
+        border: Border.all(color: tokens.borderSubtle),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          InkWell(
+            key: const Key('agent-thought-toggle'),
+            borderRadius: BorderRadius.circular(tokens.radiusSm),
+            onTap: () => setState(() => _expanded = !_expanded),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+              child: Row(
+                children: <Widget>[
+                  Icon(
+                    _expanded ? YggIcons.chevronDown : YggIcons.chevronRight,
+                    size: 13,
+                    color: tokens.inkTertiary,
+                  ),
+                  const SizedBox(width: 4),
+                  Text(
+                    l10n.agentThoughtHeader,
+                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                      fontSize: 11.5,
+                      color: tokens.inkSecondary,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (_expanded)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
+              child: SelectableText(
+                widget.thoughtText.trim(),
+                key: const Key('agent-thought-text'),
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  fontSize: 12,
+                  color: tokens.inkSecondary,
+                  height: 1.5,
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AgentApprovalCard extends StatelessWidget {
+  const _AgentApprovalCard({
+    required this.approval,
+    required this.onSelect,
+  });
+
+  final AgentApprovalItem approval;
+  final void Function(AgentApprovalOptionModel option, String label) onSelect;
+
+  String _resolveLabel(AppLocalizations l10n, AgentApprovalOptionModel opt) {
+    final trimmed = opt.label.trim();
+    if (trimmed.isNotEmpty) return trimmed;
+    return switch (opt.kind) {
+      'allow_once' => l10n.agentApprovalAllowOnce,
+      'allow_always' => l10n.agentApprovalAllowAlways,
+      _ => l10n.agentApprovalReject,
+    };
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final tokens = context.yggTokens;
+
+    return Container(
+      key: Key('agent-approval-card-${approval.approvalId}'),
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: tokens.surface,
+        borderRadius: BorderRadius.circular(tokens.radiusSm),
+        border: Border.all(
+          color: approval.isPending
+              ? tokens.semanticWarning
+              : tokens.borderSubtle,
         ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              Icon(
+                YggIcons.warning,
+                size: 14,
+                color: approval.isPending
+                    ? tokens.semanticWarning
+                    : tokens.inkTertiary,
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  approval.title.trim().isNotEmpty
+                      ? approval.title.trim()
+                      : l10n.agentApprovalTitle,
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: tokens.inkPrimary,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          if (approval.resolvedOptionId != null)
+            YggPill(
+              key: Key('agent-approval-resolved-${approval.approvalId}'),
+              label: l10n.agentApprovalResolvedTag(
+                approval.resolvedLabel ?? approval.resolvedOptionId!,
+              ),
+              foreground: tokens.inkSecondary,
+              background: tokens.surfaceSubtle,
+              compact: true,
+            )
+          else if (approval.cancelled)
+            YggPill(
+              label: l10n.agentCancelledNotice,
+              foreground: tokens.inkTertiary,
+              background: tokens.surfaceSubtle,
+              compact: true,
+            )
+          else
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: <Widget>[
+                for (final opt in approval.options)
+                  if (opt.isReject)
+                    OutlinedButton(
+                      key: Key(
+                        'agent-approval-opt-${approval.approvalId}-${opt.optionId}',
+                      ),
+                      onPressed: approval.submitting
+                          ? null
+                          : () => onSelect(opt, _resolveLabel(l10n, opt)),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: tokens.semanticError,
+                        side: BorderSide(
+                          color: tokens.semanticError.withValues(alpha: 0.45),
+                        ),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 6,
+                        ),
+                        minimumSize: Size.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      child: Text(
+                        _resolveLabel(l10n, opt),
+                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                          color: tokens.semanticError,
+                        ),
+                      ),
+                    )
+                  else
+                    FilledButton(
+                      key: Key(
+                        'agent-approval-opt-${approval.approvalId}-${opt.optionId}',
+                      ),
+                      onPressed: approval.submitting
+                          ? null
+                          : () => onSelect(opt, _resolveLabel(l10n, opt)),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: opt.isAllowAlways
+                            ? tokens.surfaceSubtle
+                            : tokens.accentPrimary,
+                        foregroundColor: opt.isAllowAlways
+                            ? tokens.inkPrimary
+                            : Theme.of(context).colorScheme.onPrimary,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 6,
+                        ),
+                        minimumSize: Size.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      child: Text(
+                        _resolveLabel(l10n, opt),
+                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                          color: opt.isAllowAlways
+                              ? tokens.inkPrimary
+                              : Theme.of(context).colorScheme.onPrimary,
+                        ),
+                      ),
+                    ),
+              ],
+            ),
+        ],
       ),
     );
   }
@@ -1400,12 +2136,19 @@ class AgentMobileAssistantPage extends StatefulWidget {
 }
 
 class _AgentMobileAssistantPageState extends State<AgentMobileAssistantPage> {
+  final AgentAssistantController _assistantCtrl = AgentAssistantController();
   late AppSettings _settings;
 
   @override
   void initState() {
     super.initState();
     _settings = widget.settings;
+  }
+
+  @override
+  void dispose() {
+    _assistantCtrl.dispose();
+    super.dispose();
   }
 
   @override
@@ -1447,6 +2190,18 @@ class _AgentMobileAssistantPageState extends State<AgentMobileAssistantPage> {
         ),
         actions: <Widget>[
           IconButton(
+            key: const Key('agent-mobile-new-session-btn'),
+            tooltip: l10n.agentNewSessionTooltip,
+            onPressed: () => unawaited(_assistantCtrl.createNewSession()),
+            icon: const Icon(YggIcons.plus, size: 18),
+          ),
+          IconButton(
+            key: const Key('agent-mobile-sessions-btn'),
+            tooltip: l10n.agentSessionsBtn,
+            onPressed: () => unawaited(_assistantCtrl.openSessionsSheet()),
+            icon: const Icon(YggIcons.layoutList, size: 18),
+          ),
+          IconButton(
             key: const Key('agent-mobile-skills-btn'),
             tooltip: l10n.agentSkillsBtn,
             onPressed: () => showDialog<void>(
@@ -1483,6 +2238,7 @@ class _AgentMobileAssistantPageState extends State<AgentMobileAssistantPage> {
         appDataDir: widget.appDataDir,
         target: target,
         settings: _settings,
+        controller: _assistantCtrl,
         onOpenSettings: widget.onOpenSettings,
         onSettingsUpdated: _handleSettingsUpdated,
         projectContextSummaryBuilder: widget.projectContextSummaryBuilder,

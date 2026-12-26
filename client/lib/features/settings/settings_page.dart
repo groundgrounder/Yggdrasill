@@ -1,10 +1,12 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../app.dart';
 import '../../bridge/ygg_bridge.dart';
 import '../../l10n/app_localizations.dart';
+import '../../models/cli_agent_models.dart';
 import '../../models/llm_provider_presets.dart';
 import '../../theme/ygg_controls.dart';
 import '../../theme/ygg_icons.dart';
@@ -29,6 +31,7 @@ class SettingsPage extends StatefulWidget {
     required this.themeMode,
     required this.onToggleTheme,
     this.onOpenSampleWorld,
+    this.cliDesktopOverride,
   });
 
   final YggEngineGateway gateway;
@@ -38,6 +41,7 @@ class SettingsPage extends StatefulWidget {
   final ThemeMode themeMode;
   final VoidCallback onToggleTheme;
   final VoidCallback? onOpenSampleWorld;
+  final bool? cliDesktopOverride;
 
   @override
   State<SettingsPage> createState() => _SettingsPageState();
@@ -56,6 +60,32 @@ class _SettingsPageState extends State<SettingsPage> {
   late final TextEditingController _keeperUrlCtrl;
   late final TextEditingController _keeperKeyCtrl;
   late final TextEditingController _keeperModelCtrl;
+
+  late final TextEditingController _primaryCliCommandCtrl;
+  late final TextEditingController _primaryCliArgsCtrl;
+  late final TextEditingController _primaryCliModelCtrl;
+  late final TextEditingController _primaryCliProxyUrlCtrl;
+
+  late final TextEditingController _keeperCliCommandCtrl;
+  late final TextEditingController _keeperCliArgsCtrl;
+  late final TextEditingController _keeperCliModelCtrl;
+  late final TextEditingController _keeperCliProxyUrlCtrl;
+
+  CliAgentsConfigModel _cliConfig = CliAgentsConfigModel.defaults();
+  List<DiscoveredCliPresetModel> _discoveredCliPresets =
+      const <DiscoveredCliPresetModel>[];
+  bool _testingPrimaryCli = false;
+  CliConnectionTestModel? _primaryCliTestResult;
+  bool _testingKeeperCli = false;
+  CliConnectionTestModel? _keeperCliTestResult;
+  bool _cliDesktopInitialized = false;
+  bool _cliDirtyPendingSave = false;
+  Timer? _cliSaveDebounce;
+
+  bool _mcpReadOnly = false;
+  bool _loadingMcpConfig = false;
+  McpClientConfigModel? _mcpConfig;
+  String? _mcpError;
 
   late String _themeModeValue;
   late String _themePresetValue;
@@ -116,6 +146,36 @@ class _SettingsPageState extends State<SettingsPage> {
     _keeperKeyCtrl = TextEditingController(text: s.bookkeeperModel.apiKey);
     _keeperModelCtrl = TextEditingController(text: s.bookkeeperModel.model);
 
+    final cachedCli = CliAgentsConfigStore.peek(
+      widget.gateway,
+      widget.appDataDir,
+    );
+    _cliConfig = cachedCli ?? CliAgentsConfigModel.defaults();
+    _primaryCliCommandCtrl = TextEditingController(
+      text: _cliConfig.primaryCli.command,
+    );
+    _primaryCliArgsCtrl = TextEditingController(
+      text: formatCliArgsInput(_cliConfig.primaryCli.args),
+    );
+    _primaryCliModelCtrl = TextEditingController(
+      text: _cliConfig.primaryCli.model,
+    );
+    _primaryCliProxyUrlCtrl = TextEditingController(
+      text: _cliConfig.primaryCli.proxyUrl,
+    );
+    _keeperCliCommandCtrl = TextEditingController(
+      text: _cliConfig.bookkeeperCli.command,
+    );
+    _keeperCliArgsCtrl = TextEditingController(
+      text: formatCliArgsInput(_cliConfig.bookkeeperCli.args),
+    );
+    _keeperCliModelCtrl = TextEditingController(
+      text: _cliConfig.bookkeeperCli.model,
+    );
+    _keeperCliProxyUrlCtrl = TextEditingController(
+      text: _cliConfig.bookkeeperCli.proxyUrl,
+    );
+
     _themeModeValue = s.themeMode;
     _themePresetValue = s.themePreset;
     _fontSize = s.fontSize.clamp(13.0, 22.0);
@@ -145,6 +205,15 @@ class _SettingsPageState extends State<SettingsPage> {
     _keeperKeyCtrl.addListener(_onKeeperCredentialsChanged);
     _keeperModelCtrl.addListener(_onTextFieldChanged);
 
+    _primaryCliCommandCtrl.addListener(_onCliTextChanged);
+    _primaryCliArgsCtrl.addListener(_onCliTextChanged);
+    _primaryCliModelCtrl.addListener(_onCliTextChanged);
+    _primaryCliProxyUrlCtrl.addListener(_onCliTextChanged);
+    _keeperCliCommandCtrl.addListener(_onCliTextChanged);
+    _keeperCliArgsCtrl.addListener(_onCliTextChanged);
+    _keeperCliModelCtrl.addListener(_onCliTextChanged);
+    _keeperCliProxyUrlCtrl.addListener(_onCliTextChanged);
+
     if (_primaryUrlCtrl.text.trim().isNotEmpty &&
         _primaryKeyCtrl.text.trim().isNotEmpty &&
         _primaryAvailableModels.isEmpty) {
@@ -161,6 +230,14 @@ class _SettingsPageState extends State<SettingsPage> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    if (!_cliDesktopInitialized &&
+        isCliAgentDesktopContext(
+          context,
+          override: widget.cliDesktopOverride,
+        )) {
+      _cliDesktopInitialized = true;
+      unawaited(_loadCliAndMcpData());
+    }
     final globalSettings = YggSettingsScope.maybeOf(context);
     if (globalSettings != null) {
       _latestRecentLocalProjects = List<RecentLocalProject>.from(
@@ -232,6 +309,22 @@ class _SettingsPageState extends State<SettingsPage> {
   void dispose() {
     _primaryModelsDebounce?.cancel();
     _keeperModelsDebounce?.cancel();
+    if ((_cliSaveDebounce?.isActive ?? false) || _cliDirtyPendingSave) {
+      _cliSaveDebounce?.cancel();
+      _cliDirtyPendingSave = false;
+      final cliSnapshot = _buildCliConfigFromControllers();
+      if (_isCliConfigValid(cliSnapshot)) {
+        unawaited(
+          CliAgentsConfigStore.save(
+            widget.gateway,
+            widget.appDataDir,
+            cliSnapshot,
+          ).catchError((_) {}),
+        );
+      }
+    } else {
+      _cliSaveDebounce?.cancel();
+    }
     if ((_saveDebounce?.isActive ?? false) || _dirtyPendingSave) {
       _saveDebounce?.cancel();
       _dirtyPendingSave = false;
@@ -257,7 +350,287 @@ class _SettingsPageState extends State<SettingsPage> {
     _keeperUrlCtrl.dispose();
     _keeperKeyCtrl.dispose();
     _keeperModelCtrl.dispose();
+    _primaryCliCommandCtrl.dispose();
+    _primaryCliArgsCtrl.dispose();
+    _primaryCliModelCtrl.dispose();
+    _primaryCliProxyUrlCtrl.dispose();
+    _keeperCliCommandCtrl.dispose();
+    _keeperCliArgsCtrl.dispose();
+    _keeperCliModelCtrl.dispose();
+    _keeperCliProxyUrlCtrl.dispose();
     super.dispose();
+  }
+
+  Future<void> _loadCliAndMcpData() async {
+    final loaded = await CliAgentsConfigStore.load(
+      widget.gateway,
+      widget.appDataDir,
+    );
+    if (!mounted) return;
+    _applyCliConfigToControllers(loaded);
+    setState(() => _cliConfig = loaded);
+    unawaited(_discoverCliPresets());
+    unawaited(_loadMcpConfig());
+  }
+
+  void _applyCliConfigToControllers(CliAgentsConfigModel cfg) {
+    _suppressTextCallbacks = true;
+    _primaryCliCommandCtrl.text = cfg.primaryCli.command;
+    _primaryCliArgsCtrl.text = formatCliArgsInput(cfg.primaryCli.args);
+    _primaryCliModelCtrl.text = cfg.primaryCli.model;
+    _primaryCliProxyUrlCtrl.text = cfg.primaryCli.proxyUrl;
+    _keeperCliCommandCtrl.text = cfg.bookkeeperCli.command;
+    _keeperCliArgsCtrl.text = formatCliArgsInput(cfg.bookkeeperCli.args);
+    _keeperCliModelCtrl.text = cfg.bookkeeperCli.model;
+    _keeperCliProxyUrlCtrl.text = cfg.bookkeeperCli.proxyUrl;
+    _suppressTextCallbacks = false;
+  }
+
+  Future<void> _discoverCliPresets() async {
+    try {
+      final raw = await widget.gateway.cliAgentDiscoverPresets();
+      final list = DiscoveredCliPresetModel.parseList(raw);
+      if (!mounted) return;
+      setState(() => _discoveredCliPresets = list);
+    } catch (_) {
+      // 探测异常保持内置清单显示
+    }
+  }
+
+  Future<void> _loadMcpConfig() async {
+    if (_loadingMcpConfig) return;
+    setState(() {
+      _loadingMcpConfig = true;
+      _mcpError = null;
+    });
+    try {
+      final raw = await widget.gateway.mcpBuildClientConfig(
+        appDataDir: widget.appDataDir,
+        readOnly: _mcpReadOnly,
+      );
+      if (!mounted) return;
+      setState(() {
+        _mcpConfig = McpClientConfigModel.fromJsonString(raw);
+        _loadingMcpConfig = false;
+      });
+    } catch (err) {
+      if (!mounted) return;
+      setState(() {
+        _mcpError = err.toString();
+        _loadingMcpConfig = false;
+      });
+    }
+  }
+
+  CliAgentProfileModel _profileFromControllers(
+    CliRoleSlot slot,
+    CliAgentProfileModel base,
+  ) {
+    final isPrimary = slot == CliRoleSlot.primary;
+    return base.copyWith(
+      command: (isPrimary ? _primaryCliCommandCtrl : _keeperCliCommandCtrl).text
+          .trim(),
+      args: parseCliArgsInput(
+        (isPrimary ? _primaryCliArgsCtrl : _keeperCliArgsCtrl).text,
+      ),
+      model: (isPrimary ? _primaryCliModelCtrl : _keeperCliModelCtrl).text
+          .trim(),
+      proxyUrl:
+          (isPrimary ? _primaryCliProxyUrlCtrl : _keeperCliProxyUrlCtrl).text
+              .trim(),
+    );
+  }
+
+  CliAgentsConfigModel _buildCliConfigFromControllers() {
+    return _cliConfig.copyWith(
+      primaryCli: _profileFromControllers(
+        CliRoleSlot.primary,
+        _cliConfig.primaryCli,
+      ),
+      bookkeeperCli: _profileFromControllers(
+        CliRoleSlot.bookkeeper,
+        _cliConfig.bookkeeperCli,
+      ),
+    );
+  }
+
+  bool _isCliProfileValid(CliAgentProfileModel profile) {
+    if (profile.presetId.trim().isEmpty) return false;
+    if (profile.isCustom && profile.command.trim().isEmpty) return false;
+    if (profile.proxyMode == kCliProxyCustom) {
+      final url = profile.proxyUrl.trim().toLowerCase();
+      if (url.isEmpty) return false;
+      final okScheme =
+          url.startsWith('http://') ||
+          url.startsWith('https://') ||
+          url.startsWith('socks5://') ||
+          url.startsWith('socks5h://');
+      if (!okScheme) return false;
+    }
+    return true;
+  }
+
+  bool _isCliConfigValid(CliAgentsConfigModel cfg) =>
+      _isCliProfileValid(cfg.primaryCli) &&
+      _isCliProfileValid(cfg.bookkeeperCli);
+
+  void _onCliTextChanged() {
+    if (_suppressTextCallbacks) return;
+    _cliDirtyPendingSave = true;
+    _cliSaveDebounce?.cancel();
+    if (mounted && _autoSaveState != _AutoSaveState.saving) {
+      setState(() => _autoSaveState = _AutoSaveState.saving);
+    }
+    _cliSaveDebounce = Timer(_saveDebounceDuration, () {
+      if (!mounted) return;
+      unawaited(_persistCliConfig());
+    });
+  }
+
+  void _saveCliImmediate(CliAgentsConfigModel next) {
+    _cliSaveDebounce?.cancel();
+    _cliDirtyPendingSave = true;
+    setState(() => _cliConfig = next);
+    unawaited(_persistCliConfig(explicit: next));
+  }
+
+  Future<void> _persistCliConfig({CliAgentsConfigModel? explicit}) async {
+    final snapshot = explicit ?? _buildCliConfigFromControllers();
+    _cliConfig = snapshot;
+    if (!_isCliConfigValid(snapshot)) {
+      _cliDirtyPendingSave = false;
+      return;
+    }
+    _cliDirtyPendingSave = false;
+    if (mounted) {
+      setState(() => _autoSaveState = _AutoSaveState.saving);
+    }
+    try {
+      await CliAgentsConfigStore.save(
+        widget.gateway,
+        widget.appDataDir,
+        snapshot,
+      );
+      if (mounted) {
+        setState(() => _autoSaveState = _AutoSaveState.saved);
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() => _autoSaveState = _AutoSaveState.failed);
+      }
+    }
+  }
+
+  void _selectCliPreset(CliRoleSlot slot, String presetId) {
+    final currentCfg = _buildCliConfigFromControllers();
+    final isPrimary = slot == CliRoleSlot.primary;
+    final oldProfile = isPrimary
+        ? currentCfg.primaryCli
+        : currentCfg.bookkeeperCli;
+    final spec = findCliPresetSpec(presetId);
+    final nextAdapter = spec?.adapter ?? oldProfile.adapter;
+    final presetChanged = oldProfile.presetId != presetId;
+    final nextProfile = oldProfile.copyWith(
+      presetId: presetId,
+      adapter: nextAdapter,
+      command: presetId == kCliCustomPresetId ? oldProfile.command : '',
+      args: presetId == kCliCustomPresetId ? oldProfile.args : const <String>[],
+      model: presetChanged ? '' : oldProfile.model,
+      thoughtLevel: presetChanged ? '' : oldProfile.thoughtLevel,
+      cachedModels: presetChanged ? const <String>[] : oldProfile.cachedModels,
+      cachedThoughtLevels: presetChanged
+          ? const <String>[]
+          : oldProfile.cachedThoughtLevels,
+    );
+    _suppressTextCallbacks = true;
+    if (isPrimary) {
+      _primaryCliCommandCtrl.text = nextProfile.command;
+      _primaryCliArgsCtrl.text = formatCliArgsInput(nextProfile.args);
+      _primaryCliModelCtrl.text = nextProfile.model;
+      _primaryCliTestResult = null;
+    } else {
+      _keeperCliCommandCtrl.text = nextProfile.command;
+      _keeperCliArgsCtrl.text = formatCliArgsInput(nextProfile.args);
+      _keeperCliModelCtrl.text = nextProfile.model;
+      _keeperCliTestResult = null;
+    }
+    _suppressTextCallbacks = false;
+    final nextCfg = isPrimary
+        ? currentCfg.copyWith(primaryCli: nextProfile)
+        : currentCfg.copyWith(bookkeeperCli: nextProfile);
+    _saveCliImmediate(nextCfg);
+  }
+
+  void _selectCliModel(CliRoleSlot slot, String modelId) {
+    final isPrimary = slot == CliRoleSlot.primary;
+    final ctrl = isPrimary ? _primaryCliModelCtrl : _keeperCliModelCtrl;
+    _suppressTextCallbacks = true;
+    ctrl.text = modelId;
+    ctrl.selection = TextSelection.collapsed(offset: modelId.length);
+    _suppressTextCallbacks = false;
+    final currentCfg = _buildCliConfigFromControllers();
+    _saveCliImmediate(currentCfg);
+  }
+
+  Future<void> _runCliConnectionTest(CliRoleSlot slot) async {
+    final isPrimary = slot == CliRoleSlot.primary;
+    if (isPrimary ? _testingPrimaryCli : _testingKeeperCli) return;
+    final snapshot = _buildCliConfigFromControllers();
+    final profile = isPrimary ? snapshot.primaryCli : snapshot.bookkeeperCli;
+    setState(() {
+      if (isPrimary) {
+        _testingPrimaryCli = true;
+        _primaryCliTestResult = null;
+      } else {
+        _testingKeeperCli = true;
+        _keeperCliTestResult = null;
+      }
+    });
+    CliConnectionTestModel res;
+    try {
+      final raw = await widget.gateway.cliAgentTestConnection(
+        profileJson: profile.toJsonString(),
+      );
+      res = CliConnectionTestModel.fromJsonString(raw);
+    } catch (err) {
+      res = CliConnectionTestModel(
+        ok: false,
+        elapsedMs: 0,
+        adapter: profile.adapter,
+        error: err.toString(),
+      );
+    }
+    if (!mounted) return;
+    setState(() {
+      if (isPrimary) {
+        _testingPrimaryCli = false;
+        _primaryCliTestResult = res;
+      } else {
+        _testingKeeperCli = false;
+        _keeperCliTestResult = res;
+      }
+    });
+    if (res.ok) {
+      final updatedProfile = profile.copyWith(
+        cachedModels: res.modelIds,
+        cachedThoughtLevels: res.thoughtLevelIds,
+      );
+      final latestCfg = _buildCliConfigFromControllers();
+      final nextCfg = isPrimary
+          ? latestCfg.copyWith(primaryCli: updatedProfile)
+          : latestCfg.copyWith(bookkeeperCli: updatedProfile);
+      _saveCliImmediate(nextCfg);
+    }
+  }
+
+  Future<void> _copyMcpConfig(AppLocalizations l10n) async {
+    final text = _mcpConfig?.configJson ?? '';
+    if (text.trim().isEmpty) return;
+    await Clipboard.setData(ClipboardData(text: text));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(l10n.settingsMcpCopiedToast)),
+    );
   }
 
   String? _normalizeEffort(String? raw) {
@@ -891,6 +1264,10 @@ class _SettingsPageState extends State<SettingsPage> {
     final tokens = context.yggTokens;
 
     final isDesktop = isDesktopTargetPlatform(context);
+    final showCliControls = isCliAgentDesktopContext(
+      context,
+      override: widget.cliDesktopOverride,
+    );
     final statusWidget = _buildAutoSaveStatus(context, l10n, tokens);
     final bodyContent = SingleChildScrollView(
       padding: const EdgeInsets.all(YggSpacing.md),
@@ -900,9 +1277,13 @@ class _SettingsPageState extends State<SettingsPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
-              _buildPrimaryModelCard(context, l10n, tokens),
+              _buildPrimaryModelCard(context, l10n, tokens, showCliControls),
               const SizedBox(height: YggSpacing.md),
-              _buildAdvancedCard(context, l10n, tokens),
+              _buildAdvancedCard(context, l10n, tokens, showCliControls),
+              if (showCliControls) ...<Widget>[
+                const SizedBox(height: YggSpacing.md),
+                _buildMcpConfigCard(context, l10n, tokens),
+              ],
               const SizedBox(height: YggSpacing.md),
               _buildReadingAppearanceCard(context, l10n, tokens),
               const SizedBox(height: YggSpacing.md),
@@ -978,7 +1359,12 @@ class _SettingsPageState extends State<SettingsPage> {
     BuildContext context,
     AppLocalizations l10n,
     YggThemeTokens tokens,
+    bool showCliControls,
   ) {
+    final primaryIsCli = showCliControls && _cliConfig.isPrimaryCli;
+    final primaryTesting = primaryIsCli
+        ? _testingPrimaryCli
+        : _testingConnection;
     return YggCard(
       key: const Key('settings-primary-model-card'),
       padding: const EdgeInsets.all(YggSpacing.lg),
@@ -991,13 +1377,21 @@ class _SettingsPageState extends State<SettingsPage> {
               style: Theme.of(context).textTheme.titleMedium,
             ),
             subtitle: Text(
-              l10n.settingsSectionPrimaryLead,
+              primaryIsCli
+                  ? l10n.settingsCliPrimaryLead
+                  : l10n.settingsSectionPrimaryLead,
               style: Theme.of(context).textTheme.bodySmall,
             ),
             trailing: OutlinedButton.icon(
               key: const Key('settings-test-connection-button'),
-              onPressed: _testingConnection ? null : _runConnectionTest,
-              icon: _testingConnection
+              onPressed: primaryTesting
+                  ? null
+                  : (primaryIsCli
+                        ? () => unawaited(
+                            _runCliConnectionTest(CliRoleSlot.primary),
+                          )
+                        : _runConnectionTest),
+              icon: primaryTesting
                   ? SizedBox(
                       width: 14,
                       height: 14,
@@ -1012,15 +1406,52 @@ class _SettingsPageState extends State<SettingsPage> {
                       color: tokens.inkSecondary,
                     ),
               label: Text(
-                _testingConnection
+                primaryTesting
                     ? l10n.settingsTestingConnection
                     : l10n.settingsTestConnection,
               ),
             ),
           ),
+          if (showCliControls) ...<Widget>[
+            const SizedBox(height: YggSpacing.md),
+            YggSegmentedControl<String>(
+              key: const Key('settings-primary-backend-segmented'),
+              value: _cliConfig.primaryBackend,
+              onChanged: (String next) {
+                if (next == _cliConfig.primaryBackend) return;
+                final updated = _buildCliConfigFromControllers().copyWith(
+                  primaryBackend: next,
+                );
+                _saveCliImmediate(updated);
+              },
+              options: <YggSegmentedOption<String>>[
+                YggSegmentedOption<String>(
+                  value: kCliBackendApi,
+                  label: l10n.settingsBackendApi,
+                  itemKey: const Key('settings-primary-backend-api'),
+                ),
+                YggSegmentedOption<String>(
+                  value: kCliBackendCli,
+                  label: l10n.settingsBackendCli,
+                  itemKey: const Key('settings-primary-backend-cli'),
+                ),
+              ],
+            ),
+          ],
           const SizedBox(height: YggSpacing.md),
           const Divider(),
           const SizedBox(height: YggSpacing.md),
+          if (primaryIsCli)
+            _buildCliProfileEditor(
+              context: context,
+              l10n: l10n,
+              tokens: tokens,
+              slot: CliRoleSlot.primary,
+              profile: _cliConfig.primaryCli,
+              testing: _testingPrimaryCli,
+              testResult: _primaryCliTestResult,
+            )
+          else ...<Widget>[
           _buildInlineBaseUrlField(
             context: context,
             l10n: l10n,
@@ -1229,6 +1660,433 @@ class _SettingsPageState extends State<SettingsPage> {
               ),
             ),
           ],
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCliProfileEditor({
+    required BuildContext context,
+    required AppLocalizations l10n,
+    required YggThemeTokens tokens,
+    required CliRoleSlot slot,
+    required CliAgentProfileModel profile,
+    required bool testing,
+    required CliConnectionTestModel? testResult,
+  }) {
+    final isPrimary = slot == CliRoleSlot.primary;
+    final prefix = isPrimary ? 'settings-primary-cli' : 'settings-keeper-cli';
+    final cmdCtrl = isPrimary ? _primaryCliCommandCtrl : _keeperCliCommandCtrl;
+    final argsCtrl = isPrimary ? _primaryCliArgsCtrl : _keeperCliArgsCtrl;
+    final modelCtrl = isPrimary ? _primaryCliModelCtrl : _keeperCliModelCtrl;
+    final proxyUrlCtrl = isPrimary
+        ? _primaryCliProxyUrlCtrl
+        : _keeperCliProxyUrlCtrl;
+
+    final discoveredById = <String, DiscoveredCliPresetModel>{
+      for (final d in _discoveredCliPresets) d.id: d,
+    };
+
+    final presetOptions = <YggDropdownOption<String>>[
+      for (final spec in kBuiltinCliPresets)
+        YggDropdownOption<String>(
+          value: spec.id,
+          label: spec.displayName,
+          subtitle: discoveredById[spec.id] != null
+              ? '${l10n.settingsCliPresetDetected} · ${discoveredById[spec.id]!.executable}'
+              : '${l10n.settingsCliPresetMissing} · ${spec.binaryName}',
+          dotColor: discoveredById[spec.id] != null
+              ? tokens.semanticSuccess
+              : tokens.inkTertiary,
+          itemKey: Key('$prefix-preset-opt-${spec.id}'),
+        ),
+      YggDropdownOption<String>(
+        value: kCliCustomPresetId,
+        label: l10n.settingsCliPresetCustom,
+        subtitle: kCliCustomPresetId,
+        itemKey: Key('$prefix-preset-opt-custom'),
+      ),
+    ];
+
+    final currentThought = profile.thoughtLevel.trim();
+    final thoughtIds = <String>[
+      if (currentThought.isNotEmpty &&
+          !profile.cachedThoughtLevels.contains(currentThought))
+        currentThought,
+      ...profile.cachedThoughtLevels,
+    ];
+
+    final modelField = _buildInlineModelField(
+      context: context,
+      l10n: l10n,
+      tokens: tokens,
+      fieldKey: Key('$prefix-model'),
+      controller: modelCtrl,
+      labelText: l10n.settingsFieldModel,
+      hintText: l10n.settingsCliModelHint,
+      availableModels: profile.cachedModels,
+      loading: testing,
+      canRefresh: _isCliProfileValid(_profileFromControllers(slot, profile)),
+      onRefresh: () => unawaited(_runCliConnectionTest(slot)),
+      onSelected: (String value) => _selectCliModel(slot, value),
+      dropdownKey: Key('$prefix-model-dropdown'),
+      refreshKey: Key('$prefix-models-refresh'),
+    );
+
+    final thoughtDropdown = YggCompactDropdown<String>(
+      key: Key('$prefix-thought-control'),
+      value: currentThought,
+      prefixLabel: '${l10n.settingsCliThoughtLabel}：',
+      tooltip: l10n.settingsCliThoughtLabel,
+      height: 48,
+      maxWidth: 180,
+      onSelected: (String next) {
+        final cfg = _buildCliConfigFromControllers();
+        final cur = isPrimary ? cfg.primaryCli : cfg.bookkeeperCli;
+        final updatedProfile = cur.copyWith(thoughtLevel: next);
+        _saveCliImmediate(
+          isPrimary
+              ? cfg.copyWith(primaryCli: updatedProfile)
+              : cfg.copyWith(bookkeeperCli: updatedProfile),
+        );
+      },
+      options: <YggDropdownOption<String>>[
+        YggDropdownOption<String>(
+          value: '',
+          label: l10n.settingsCliThoughtDefault,
+          itemKey: Key('$prefix-thought-opt-default'),
+        ),
+        for (final id in thoughtIds)
+          YggDropdownOption<String>(
+            value: id,
+            label: id,
+            itemKey: Key('$prefix-thought-opt-$id'),
+          ),
+      ],
+    );
+
+    return Column(
+      key: Key('$prefix-editor'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Wrap(
+          spacing: YggSpacing.md,
+          runSpacing: YggSpacing.sm,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: <Widget>[
+            Text(
+              l10n.settingsCliPresetLabel,
+              style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                color: tokens.inkSecondary,
+              ),
+            ),
+            YggCompactDropdown<String>(
+              key: Key('$prefix-preset-dropdown'),
+              value: profile.presetId,
+              leadingIcon: YggIcons.terminal,
+              tooltip: l10n.settingsCliPresetLabel,
+              maxWidth: 280,
+              height: 36,
+              options: presetOptions,
+              onSelected: (String id) => _selectCliPreset(slot, id),
+            ),
+          ],
+        ),
+        if (profile.isCustom) ...<Widget>[
+          const SizedBox(height: YggSpacing.md),
+          TextField(
+            key: Key('$prefix-command'),
+            controller: cmdCtrl,
+            decoration: InputDecoration(
+              labelText: l10n.settingsCliCommandLabel,
+              hintText: l10n.settingsCliCommandHint,
+              border: const OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: YggSpacing.sm + 4),
+          TextField(
+            key: Key('$prefix-args'),
+            controller: argsCtrl,
+            decoration: InputDecoration(
+              labelText: l10n.settingsCliArgsLabel,
+              hintText: l10n.settingsCliArgsHint,
+              border: const OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: YggSpacing.sm + 4),
+          Wrap(
+            spacing: YggSpacing.md,
+            runSpacing: YggSpacing.sm,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: <Widget>[
+              Text(
+                l10n.settingsCliAdapterLabel,
+                style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                  color: tokens.inkSecondary,
+                ),
+              ),
+              YggSegmentedControl<String>(
+                key: Key('$prefix-adapter-segmented'),
+                value: profile.adapter,
+                onChanged: (String next) {
+                  final cfg = _buildCliConfigFromControllers();
+                  final cur = isPrimary ? cfg.primaryCli : cfg.bookkeeperCli;
+                  final updatedProfile = cur.copyWith(adapter: next);
+                  _saveCliImmediate(
+                    isPrimary
+                        ? cfg.copyWith(primaryCli: updatedProfile)
+                        : cfg.copyWith(bookkeeperCli: updatedProfile),
+                  );
+                },
+                options: <YggSegmentedOption<String>>[
+                  YggSegmentedOption<String>(
+                    value: kCliAdapterAcp,
+                    label: l10n.settingsCliAdapterAcp,
+                    itemKey: Key('$prefix-adapter-acp'),
+                  ),
+                  YggSegmentedOption<String>(
+                    value: kCliAdapterCodex,
+                    label: l10n.settingsCliAdapterCodex,
+                    itemKey: Key('$prefix-adapter-codex'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ],
+        const SizedBox(height: YggSpacing.md),
+        LayoutBuilder(
+          builder: (BuildContext ctx, BoxConstraints box) {
+            final narrow = box.maxWidth < 520;
+            if (narrow) {
+              return Wrap(
+                spacing: YggSpacing.sm,
+                runSpacing: YggSpacing.sm,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: <Widget>[
+                  SizedBox(width: box.maxWidth, child: modelField),
+                  thoughtDropdown,
+                ],
+              );
+            }
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: <Widget>[
+                Expanded(child: modelField),
+                const SizedBox(width: YggSpacing.sm + 2),
+                thoughtDropdown,
+              ],
+            );
+          },
+        ),
+        const SizedBox(height: YggSpacing.md),
+        Wrap(
+          spacing: YggSpacing.md,
+          runSpacing: YggSpacing.sm,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: <Widget>[
+            Text(
+              l10n.settingsCliProxyLabel,
+              style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                color: tokens.inkSecondary,
+              ),
+            ),
+            YggSegmentedControl<String>(
+              key: Key('$prefix-proxy-segmented'),
+              value: profile.proxyMode,
+              onChanged: (String next) {
+                final cfg = _buildCliConfigFromControllers();
+                final cur = isPrimary ? cfg.primaryCli : cfg.bookkeeperCli;
+                final updatedProfile = cur.copyWith(proxyMode: next);
+                _saveCliImmediate(
+                  isPrimary
+                      ? cfg.copyWith(primaryCli: updatedProfile)
+                      : cfg.copyWith(bookkeeperCli: updatedProfile),
+                );
+              },
+              options: <YggSegmentedOption<String>>[
+                YggSegmentedOption<String>(
+                  value: kCliProxyFollow,
+                  label: l10n.settingsCliProxyFollow,
+                  itemKey: Key('$prefix-proxy-follow'),
+                ),
+                YggSegmentedOption<String>(
+                  value: kCliProxyCustom,
+                  label: l10n.settingsCliProxyCustom,
+                  itemKey: Key('$prefix-proxy-custom'),
+                ),
+                YggSegmentedOption<String>(
+                  value: kCliProxyDirect,
+                  label: l10n.settingsCliProxyDirect,
+                  itemKey: Key('$prefix-proxy-direct'),
+                ),
+              ],
+            ),
+          ],
+        ),
+        if (profile.proxyMode == kCliProxyCustom) ...<Widget>[
+          const SizedBox(height: YggSpacing.sm + 4),
+          TextField(
+            key: Key('$prefix-proxy-url'),
+            controller: proxyUrlCtrl,
+            decoration: InputDecoration(
+              labelText: l10n.settingsCliProxyUrlLabel,
+              hintText: l10n.settingsCliProxyUrlHint,
+              border: const OutlineInputBorder(),
+            ),
+          ),
+        ],
+        if (testResult != null) ...<Widget>[
+          const SizedBox(height: YggSpacing.md),
+          Container(
+            key: Key('$prefix-test-result'),
+            width: double.infinity,
+            padding: const EdgeInsets.all(YggSpacing.sm + 4),
+            decoration: BoxDecoration(
+              color: testResult.ok
+                  ? tokens.accentPrimarySoft
+                  : tokens.semanticError.withValues(alpha: 0.1),
+              borderRadius: BorderRadius.circular(YggRadii.md),
+              border: Border.all(
+                color:
+                    (testResult.ok ? tokens.borderStrong : tokens.semanticError)
+                        .withValues(alpha: 0.35),
+              ),
+            ),
+            child: Text(
+              testResult.ok
+                  ? l10n.settingsCliTestPassed(
+                      testResult.elapsedMs,
+                      testResult.models.length,
+                    )
+                  : l10n.settingsCliTestFailed(testResult.error ?? ''),
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: testResult.ok ? tokens.inkPrimary : tokens.semanticError,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ),
+        ],
+        if (profile.cachedModels.isEmpty) ...<Widget>[
+          const SizedBox(height: 6),
+          Text(
+            l10n.settingsCliModelDefault,
+            style: Theme.of(context).textTheme.labelSmall?.copyWith(
+              color: tokens.inkTertiary,
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildMcpConfigCard(
+    BuildContext context,
+    AppLocalizations l10n,
+    YggThemeTokens tokens,
+  ) {
+    final cfg = _mcpConfig;
+    return YggCard(
+      key: const Key('settings-mcp-card'),
+      padding: const EdgeInsets.all(YggSpacing.lg),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          YggResponsiveCardHeader(
+            title: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                Text(
+                  l10n.settingsSectionMcp,
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+                if (cfg != null) ...<Widget>[
+                  const SizedBox(width: YggSpacing.sm),
+                  YggPill(
+                    label: cfg.source == 'bundled'
+                        ? l10n.settingsMcpSourceBundled
+                        : l10n.settingsMcpSourceCli,
+                    foreground: tokens.inkSecondary,
+                    background: tokens.surfaceSubtle,
+                    compact: true,
+                  ),
+                ],
+              ],
+            ),
+            subtitle: Text(
+              l10n.settingsMcpLead,
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            trailing: FilledButton.icon(
+              key: const Key('settings-mcp-copy-button'),
+              onPressed: cfg == null || _loadingMcpConfig
+                  ? null
+                  : () => unawaited(_copyMcpConfig(l10n)),
+              icon: const Icon(YggIcons.copy, size: 15),
+              label: Text(l10n.settingsMcpCopyBtn),
+            ),
+          ),
+          const SizedBox(height: YggSpacing.sm),
+          SwitchListTile.adaptive(
+            key: const Key('settings-mcp-readonly-switch'),
+            contentPadding: EdgeInsets.zero,
+            value: _mcpReadOnly,
+            title: Text(
+              l10n.settingsMcpReadOnly,
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            subtitle: Text(
+              l10n.settingsMcpReadOnlyDesc,
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            onChanged: (bool value) {
+              setState(() => _mcpReadOnly = value);
+              unawaited(_loadMcpConfig());
+            },
+          ),
+          if (_loadingMcpConfig)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: YggSpacing.md),
+              child: Center(
+                child: SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: tokens.inkSecondary,
+                  ),
+                ),
+              ),
+            )
+          else if (_mcpError != null)
+            Text(
+              l10n.settingsMcpLoadFailed(_mcpError!),
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: tokens.semanticError,
+              ),
+            )
+          else if (cfg != null)
+            Container(
+              key: const Key('settings-mcp-json-preview'),
+              padding: const EdgeInsets.all(YggSpacing.md),
+              decoration: BoxDecoration(
+                color: tokens.surfaceSubtle,
+                borderRadius: BorderRadius.circular(tokens.radiusSm),
+                border: Border.all(color: tokens.borderSubtle),
+              ),
+              child: SelectableText(
+                cfg.configJson,
+                style: yggMonoTextStyle(
+                  base: Theme.of(context).textTheme.bodySmall,
+                  platform: Theme.of(context).platform,
+                  fontSize: 11.5,
+                  color: tokens.inkPrimary,
+                ),
+              ),
+            ),
         ],
       ),
     );
@@ -1238,7 +2096,9 @@ class _SettingsPageState extends State<SettingsPage> {
     BuildContext context,
     AppLocalizations l10n,
     YggThemeTokens tokens,
+    bool showCliControls,
   ) {
+    final keeperIsCli = showCliControls && _cliConfig.isBookkeeperCli;
     return YggCard(
       padding: EdgeInsets.zero,
       child: Theme(
@@ -1304,7 +2164,77 @@ class _SettingsPageState extends State<SettingsPage> {
               },
             ),
             if (_separateBookkeeper) ...<Widget>[
+              if (showCliControls) ...<Widget>[
+                const SizedBox(height: YggSpacing.sm),
+                Row(
+                  children: <Widget>[
+                    YggSegmentedControl<String>(
+                      key: const Key('settings-keeper-backend-segmented'),
+                      value: _cliConfig.bookkeeperBackend,
+                      onChanged: (String next) {
+                        if (next == _cliConfig.bookkeeperBackend) return;
+                        final updated = _buildCliConfigFromControllers()
+                            .copyWith(bookkeeperBackend: next);
+                        _saveCliImmediate(updated);
+                      },
+                      options: <YggSegmentedOption<String>>[
+                        YggSegmentedOption<String>(
+                          value: kCliBackendApi,
+                          label: l10n.settingsBackendApi,
+                          itemKey: const Key('settings-keeper-backend-api'),
+                        ),
+                        YggSegmentedOption<String>(
+                          value: kCliBackendCli,
+                          label: l10n.settingsBackendCli,
+                          itemKey: const Key('settings-keeper-backend-cli'),
+                        ),
+                      ],
+                    ),
+                    if (keeperIsCli) ...<Widget>[
+                      const Spacer(),
+                      OutlinedButton.icon(
+                        key: const Key('settings-keeper-test-connection-button'),
+                        onPressed: _testingKeeperCli
+                            ? null
+                            : () => unawaited(
+                                _runCliConnectionTest(CliRoleSlot.bookkeeper),
+                              ),
+                        icon: _testingKeeperCli
+                            ? SizedBox(
+                                width: 14,
+                                height: 14,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: tokens.accentPrimary,
+                                ),
+                              )
+                            : Icon(
+                                YggIcons.refresh,
+                                size: 15,
+                                color: tokens.inkSecondary,
+                              ),
+                        label: Text(
+                          _testingKeeperCli
+                              ? l10n.settingsTestingConnection
+                              : l10n.settingsTestConnection,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ],
               const SizedBox(height: YggSpacing.sm),
+              if (keeperIsCli)
+                _buildCliProfileEditor(
+                  context: context,
+                  l10n: l10n,
+                  tokens: tokens,
+                  slot: CliRoleSlot.bookkeeper,
+                  profile: _cliConfig.bookkeeperCli,
+                  testing: _testingKeeperCli,
+                  testResult: _keeperCliTestResult,
+                )
+              else ...<Widget>[
               _buildInlineBaseUrlField(
                 context: context,
                 l10n: l10n,
@@ -1359,6 +2289,7 @@ class _SettingsPageState extends State<SettingsPage> {
                     color: tokens.semanticError,
                   ),
                 ),
+              ],
               ],
             ],
             const SizedBox(height: YggSpacing.md),
