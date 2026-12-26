@@ -637,6 +637,10 @@ async fn agent_norms_tools_respect_project_boundary_and_snapshot_rollback() {
         protocol: Some(AgentToolProtocol::Native),
         max_steps: Some(6),
         max_tool_output_bytes: None,
+        session_id: None,
+        backend: None,
+        cli_profile_json: None,
+        permission_mode: None,
     };
 
     let mut events = Vec::new();
@@ -931,6 +935,10 @@ async fn agent_ygg_norms_parse_st_preset_tool_works() {
         protocol: Some(AgentToolProtocol::Native),
         max_steps: Some(4),
         max_tool_output_bytes: None,
+        session_id: None,
+        backend: None,
+        cli_profile_json: None,
+        permission_mode: None,
     };
 
     let mut events = Vec::new();

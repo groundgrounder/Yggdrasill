@@ -602,6 +602,10 @@ async fn deepseek_reasoning_replays_across_map_canvas_and_atomic_svg_save() {
         protocol: Some(AgentToolProtocol::Native),
         max_steps: None,
         max_tool_output_bytes: None,
+        session_id: None,
+        backend: None,
+        cli_profile_json: None,
+        permission_mode: None,
     };
     let mut events = Vec::new();
     run_turn(request, |event| events.push(event)).await;
@@ -833,6 +837,10 @@ async fn agent_map_tools_end_to_end_and_atomic_rollback() {
         protocol: Some(AgentToolProtocol::PromptFallback),
         max_steps: Some(8),
         max_tool_output_bytes: None,
+        session_id: None,
+        backend: None,
+        cli_profile_json: None,
+        permission_mode: None,
     };
 
     let mut events = Vec::new();
@@ -980,6 +988,10 @@ async fn agent_map_tools_end_to_end_and_atomic_rollback() {
         protocol: Some(AgentToolProtocol::PromptFallback),
         max_steps: Some(4),
         max_tool_output_bytes: None,
+        session_id: None,
+        backend: None,
+        cli_profile_json: None,
+        permission_mode: None,
     };
     let mut events2 = Vec::new();
     tokio::time::timeout(

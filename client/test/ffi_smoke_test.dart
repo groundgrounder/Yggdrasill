@@ -1330,4 +1330,236 @@ void main() {
     },
     timeout: const Timeout(Duration(seconds: 60)),
   );
+
+  test(
+    'Dart → FRB → Rust CLI config/discover/test, MCP config, sessions CRUD & reasoningDelta decode',
+    () async {
+      final tmpDir = await Directory.systemTemp.createTemp(
+        'ygg-ffi-persist01-',
+      );
+      addTearDown(() async {
+        if (tmpDir.existsSync()) await tmpDir.delete(recursive: true);
+      });
+      final appDir = '${tmpDir.path}/app';
+      final projDir = '${tmpDir.path}/work';
+      await Directory(appDir).create(recursive: true);
+      await Directory(projDir).create(recursive: true);
+
+      // 1. CLI 配置读写与预设发现
+      final defaultCfg =
+          jsonDecode(await gateway.cliAgentLoadConfig(appDataDir: appDir))
+              as Map<String, dynamic>;
+      expect(defaultCfg['primary_backend'], 'api');
+      defaultCfg['permission_mode'] = 'interactive';
+      await gateway.cliAgentSaveConfig(
+        appDataDir: appDir,
+        configJson: jsonEncode(defaultCfg),
+      );
+      final reloadedCfg =
+          jsonDecode(await gateway.cliAgentLoadConfig(appDataDir: appDir))
+              as Map<String, dynamic>;
+      expect(reloadedCfg['permission_mode'], 'interactive');
+      expect(File('$appDir/cli_agents.json').existsSync(), isTrue);
+
+      final discovered =
+          jsonDecode(await gateway.cliAgentDiscoverPresets()) as List<dynamic>;
+      expect(discovered, isA<List<dynamic>>());
+
+      // 2. 外部 MCP 配置生成
+      final mcpCfg =
+          jsonDecode(
+                await gateway.mcpBuildClientConfig(
+                  appDataDir: appDir,
+                  projectDir: projDir,
+                  readOnly: true,
+                ),
+              )
+              as Map<String, dynamic>;
+      expect(mcpCfg['ok'], isTrue);
+      expect(mcpCfg['args'], contains('--read-only'));
+      expect(
+        (jsonDecode(mcpCfg['config_json'] as String)
+                as Map<String, dynamic>)['mcpServers'],
+        contains('yggdrasill'),
+      );
+
+      // 3. 多会话 CRUD 与审批空返回
+      final target = AgentProjectTarget.localDirectory(rootPath: projDir);
+      final created =
+          jsonDecode(
+                await gateway.agentCreateSession(
+                  appDataDir: appDir,
+                  target: target,
+                  optionsJson: jsonEncode(<String, Object?>{
+                    'title': '烟测多会话',
+                    'backend': 'cli',
+                    'cli_preset_id': 'agy',
+                    'cli_adapter': 'acp',
+                  }),
+                ),
+              )
+              as Map<String, dynamic>;
+      final sid = created['session_id'] as String;
+      expect(sid, isNotEmpty);
+
+      final listed =
+          jsonDecode(
+                await gateway.agentListSessions(
+                  appDataDir: appDir,
+                  target: target,
+                  query: '烟测',
+                  backendFilter: 'agy',
+                ),
+              )
+              as List<dynamic>;
+      expect(listed, hasLength(1));
+
+      final renamed =
+          jsonDecode(
+                await gateway.agentRenameSession(
+                  appDataDir: appDir,
+                  target: target,
+                  sessionId: sid,
+                  title: '烟测改名会话',
+                ),
+              )
+              as Map<String, dynamic>;
+      expect(renamed['title'], '烟测改名会话');
+
+      final loaded =
+          jsonDecode(
+                await gateway.agentLoadSession(
+                  appDataDir: appDir,
+                  target: target,
+                  sessionId: sid,
+                ),
+              )
+              as Map<String, dynamic>;
+      expect((loaded['session'] as Map<String, dynamic>)['title'], '烟测改名会话');
+
+      expect(
+        await gateway.agentRespondApproval(
+          runId: 'no-such-run',
+          approvalId: 'no-such-approval',
+          optionId: 'allow_once',
+        ),
+        isFalse,
+      );
+
+      final deleted =
+          jsonDecode(
+                await gateway.agentDeleteSession(
+                  appDataDir: appDir,
+                  target: target,
+                  sessionId: sid,
+                  deleteSnapshots: true,
+                ),
+              )
+              as Map<String, dynamic>;
+      expect(deleted['deleted_session_ids'], [sid]);
+
+      final cleared =
+          jsonDecode(
+                await gateway.agentClearFinishedSessions(
+                  appDataDir: appDir,
+                  target: target,
+                  deleteSnapshots: true,
+                ),
+              )
+              as Map<String, dynamic>;
+      expect(cleared['deleted_session_ids'], isEmpty);
+
+      // 4. 真实动态库测试 cliAgentTestConnection 与 LlmStreamEventKind.reasoningDelta 解码
+      if (!Platform.isWindows) {
+        final jsFile = File('${tmpDir.path}/mock_acp.js');
+        await jsFile.writeAsString(r'''
+const readline = require('readline');
+const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
+rl.on('line', (line) => {
+  if (!line.trim()) return;
+  const msg = JSON.parse(line);
+  const send = (obj) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...obj }) + '\n');
+  if (msg.method === 'initialize') {
+    send({ id: msg.id, result: { protocolVersion: 1, agentInfo: { name: 'ffi-acp', version: '1.0' }, agentCapabilities: {} } });
+  } else if (msg.method === 'session/new') {
+    send({ id: msg.id, result: { sessionId: 'ffi-sess-1', configOptions: [{ id: 'model', category: 'model', currentValue: 'm1', options: [{ value: 'm1', name: 'M1' }] }] } });
+  } else if (msg.method === 'session/set_config_option') {
+    send({ id: msg.id, result: {} });
+  } else if (msg.method === 'session/prompt') {
+    send({ method: 'session/update', params: { sessionId: 'ffi-sess-1', update: { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'ffi思考' } } } });
+    send({ method: 'session/update', params: { sessionId: 'ffi-sess-1', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'ffi正文' } } } });
+    send({ id: msg.id, result: { stopReason: 'end_turn' } });
+  } else if (msg.method === 'session/close') {
+    send({ id: msg.id, result: {} });
+  }
+});
+''');
+        final wrapper = File('${tmpDir.path}/mock_acp.sh');
+        await wrapper.writeAsString(
+          '#!/bin/sh\nexec node "${jsFile.path}"\n',
+        );
+        await Process.run('chmod', ['+x', wrapper.path]);
+
+        final profileJson = jsonEncode(<String, Object?>{
+          'preset_id': 'custom',
+          'adapter': 'acp',
+          'command': wrapper.path,
+          'args': const <String>[],
+          'model': '',
+          'thought_level': '',
+          'proxy_mode': 'follow',
+          'proxy_url': '',
+          'cached_models': const <String>[],
+          'cached_thought_levels': const <String>[],
+        });
+        final conn =
+            jsonDecode(
+                  await gateway.cliAgentTestConnection(
+                    profileJson: profileJson,
+                    cwd: projDir,
+                  ),
+                )
+                as Map<String, dynamic>;
+        expect(conn['ok'], isTrue);
+        expect((conn['models'] as List).first['id'], 'm1');
+
+        final events = await gateway
+            .llmStreamChat(
+              LlmStreamRequest(
+                requestId: 'ffi-reasoning-smoke',
+                endpointUrl: 'ygg-cli://primary',
+                apiKey: '',
+                model: 'm1',
+                messages: const <LlmMessage>[
+                  LlmMessage(role: 'user', content: '测试思考流解码'),
+                ],
+                responseMode: LlmResponseMode.text,
+                extraHeaders: <(String, String)>[
+                  ('x-ygg-cli-profile-json', profileJson),
+                ],
+              ),
+            )
+            .toList()
+            .timeout(const Duration(seconds: 15));
+        expect(
+          events.any(
+            (e) =>
+                e.kind == LlmStreamEventKind.reasoningDelta &&
+                e.delta == 'ffi思考',
+          ),
+          isTrue,
+        );
+        expect(
+          events.any(
+            (e) => e.kind == LlmStreamEventKind.delta && e.delta == 'ffi正文',
+          ),
+          isTrue,
+        );
+        expect(events.last.kind, LlmStreamEventKind.done);
+      }
+      expect(LlmStreamEventKind.values, contains(LlmStreamEventKind.reasoningDelta));
+      expect(Directory('$projDir/agent_sessions').existsSync(), isFalse);
+    },
+    timeout: const Timeout(Duration(seconds: 60)),
+  );
 }

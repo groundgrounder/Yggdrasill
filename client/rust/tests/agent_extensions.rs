@@ -711,6 +711,10 @@ async fn dual_layer_agents_md_prompt_order_truncation_tools_and_isolation() {
         protocol: Some(AgentToolProtocol::Native),
         max_steps: Some(4),
         max_tool_output_bytes: None,
+        session_id: None,
+        backend: None,
+        cli_profile_json: None,
+        permission_mode: None,
     };
 
     let mut events = Vec::new();
@@ -834,6 +838,10 @@ async fn dual_layer_agents_md_prompt_order_truncation_tools_and_isolation() {
         protocol: Some(AgentToolProtocol::Native),
         max_steps: Some(4),
         max_tool_output_bytes: None,
+        session_id: None,
+        backend: None,
+        cli_profile_json: None,
+        permission_mode: None,
     };
     let mut events2 = Vec::new();
     run_turn(req2, |ev| events2.push(ev)).await;

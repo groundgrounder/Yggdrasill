@@ -545,6 +545,10 @@ async fn test_agent_sandbox_play_preserves_existing_disk_worldbook_files() {
             protocol: Some(AgentToolProtocol::Auto),
             max_steps: Some(6),
             max_tool_output_bytes: None,
+            session_id: None,
+            backend: None,
+            cli_profile_json: None,
+            permission_mode: None,
         };
 
         let mut events = Vec::new();
@@ -655,6 +659,10 @@ async fn test_agent_snapshot_protects_external_user_edits_and_skips_corrupted_re
         protocol: Some(AgentToolProtocol::Auto),
         max_steps: Some(4),
         max_tool_output_bytes: None,
+        session_id: None,
+        backend: None,
+        cli_profile_json: None,
+        permission_mode: None,
     };
 
     let mut snapshot_id = None;
@@ -1106,6 +1114,10 @@ async fn test_llm_sse_error_null_ignored_and_tool_call_missing_index_fallback() 
             protocol: Some(AgentToolProtocol::Auto),
             max_steps: Some(4),
             max_tool_output_bytes: None,
+            session_id: None,
+            backend: None,
+            cli_profile_json: None,
+            permission_mode: None,
         },
         move |ev| {
             if let AgentStreamEvent::ToolCallFinished { name, ok, .. } = ev {

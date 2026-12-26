@@ -96,6 +96,10 @@ impl Fixture {
             protocol: Some(protocol),
             max_steps: None,
             max_tool_output_bytes: None,
+            session_id: None,
+            backend: None,
+            cli_profile_json: None,
+            permission_mode: None,
         }
     }
 }
