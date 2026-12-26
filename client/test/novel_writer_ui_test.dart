@@ -819,7 +819,7 @@ class _InMemoryNovelGateway with IdeGatewayStubMixin implements YggEngineGateway
 
   @override
   Future<EngineInfo> getEngineInfo() async => EngineInfo(
-    engineVersion: '1.3.1',
+    engineVersion: '1.3.2',
     bundleSha256: 'abc',
     bundleBytes: BigInt.from(100),
     quickjsReady: true,
