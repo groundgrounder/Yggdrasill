@@ -16,6 +16,7 @@ import '../../widgets/ygg_markdown_view.dart';
 import 'agent_change_review_card.dart';
 import 'agent_sessions_sheet.dart';
 import 'agent_skills_sheet.dart';
+import 'agent_user_input_card.dart';
 
 /// 单条工具调用或子调用执行记录（折叠态仅展示友好名称与状态）。
 class AgentActivityRecord {
@@ -72,6 +73,7 @@ class AgentChatTurn {
     this.thoughtText = '',
     List<AgentActivityRecord>? activities,
     List<AgentApprovalItem>? approvals,
+    List<AgentUserInputItem>? userInputs,
     this.changeSummary,
     this.steps,
     this.stepLimitReached = false,
@@ -79,7 +81,8 @@ class AgentChatTurn {
     this.errorMessage,
     this.isRunning = false,
   }) : activities = activities ?? <AgentActivityRecord>[],
-       approvals = approvals ?? <AgentApprovalItem>[];
+       approvals = approvals ?? <AgentApprovalItem>[],
+       userInputs = userInputs ?? <AgentUserInputItem>[];
 
   final String id;
   final String userPrompt;
@@ -87,6 +90,7 @@ class AgentChatTurn {
   String thoughtText;
   final List<AgentActivityRecord> activities;
   final List<AgentApprovalItem> approvals;
+  final List<AgentUserInputItem> userInputs;
   AgentTurnChangeSummary? changeSummary;
   int? steps;
   bool stepLimitReached;
@@ -552,6 +556,11 @@ class _AgentAssistantPanelState extends State<AgentAssistantPanel> {
         approval.submitting = false;
       }
     }
+    for (final input in turn.userInputs) {
+      if (input.isPending || input.isSubmitting) {
+        input.status = AgentUserInputStatus.cancelled;
+      }
+    }
   }
 
   Future<void> _stopActiveRun() async {
@@ -803,6 +812,25 @@ class _AgentAssistantPanelState extends State<AgentAssistantPanel> {
             );
           }
           break;
+        case AgentStreamEventUserInputRequested(
+          :final requestId,
+          :final title,
+          :final fieldsJson,
+        ):
+          final parsedFields = AgentUserInputFieldModel.parseList(fieldsJson);
+          final alreadyExists = turn.userInputs.any(
+            (u) => u.requestId == requestId,
+          );
+          if (!alreadyExists && parsedFields.isNotEmpty) {
+            turn.userInputs.add(
+              AgentUserInputItem(
+                requestId: requestId,
+                title: title,
+                fields: parsedFields,
+              ),
+            );
+          }
+          break;
         case AgentStreamEventControlsUpdated(:final controlsJson):
           unawaited(_handleControlsUpdated(controlsJson));
           break;
@@ -976,6 +1004,76 @@ class _AgentAssistantPanelState extends State<AgentAssistantPanel> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(l10n.agentApprovalFailedToast(err.toString())),
+        ),
+      );
+    }
+  }
+
+  Future<void> _submitUserInput(
+    AgentChatTurn turn,
+    AgentUserInputItem item,
+    List<AgentUserInputAnswerModel> answers,
+  ) async {
+    if (!item.isPending) return;
+    setState(() => item.status = AgentUserInputStatus.submitting);
+    try {
+      await widget.gateway.agentRespondUserInput(
+        runId: turn.id,
+        requestId: item.requestId,
+        responseJson: encodeUserInputSubmitResponse(answers),
+      );
+      if (!mounted) return;
+      final secretIds = item.fields
+          .where((f) => f.isSecret)
+          .map((f) => f.id)
+          .toSet();
+      final redactedAnswers = answers
+          .map(
+            (a) => secretIds.contains(a.fieldId)
+                ? AgentUserInputAnswerModel(fieldId: a.fieldId)
+                : a,
+          )
+          .toList(growable: false);
+      setState(() {
+        item.status = AgentUserInputStatus.submitted;
+        item.submittedAnswers = redactedAnswers;
+      });
+    } catch (err) {
+      if (!mounted) return;
+      setState(() => item.status = AgentUserInputStatus.pending);
+      final l10n = AppLocalizations.of(context)!;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(l10n.agentUserInputFailedToast(err.toString())),
+        ),
+      );
+    }
+  }
+
+  Future<void> _skipUserInput(
+    AgentChatTurn turn,
+    AgentUserInputItem item,
+  ) async {
+    if (!item.isPending) return;
+    setState(() => item.status = AgentUserInputStatus.submitting);
+    try {
+      await widget.gateway.agentRespondUserInput(
+        runId: turn.id,
+        requestId: item.requestId,
+        responseJson: kUserInputDeclineResponseJson,
+      );
+      if (!mounted) return;
+      setState(() {
+        item.status = AgentUserInputStatus.skipped;
+        item.submittedAnswers = const <AgentUserInputAnswerModel>[];
+      });
+    } catch (err) {
+      if (!mounted) return;
+      setState(() => item.status = AgentUserInputStatus.pending);
+      final l10n = AppLocalizations.of(context)!;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(l10n.agentUserInputFailedToast(err.toString())),
         ),
       );
     }
@@ -1550,6 +1648,19 @@ class _AgentAssistantPanelState extends State<AgentAssistantPanel> {
                 approval: approval,
                 onSelect: (AgentApprovalOptionModel opt, String label) =>
                     unawaited(_respondApproval(turn, approval, opt, label)),
+              ),
+            ),
+        ],
+        if (turn.userInputs.isNotEmpty) ...<Widget>[
+          const SizedBox(height: 8),
+          for (final item in turn.userInputs)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: AgentUserInputCard(
+                item: item,
+                onSubmit: (List<AgentUserInputAnswerModel> answers) =>
+                    unawaited(_submitUserInput(turn, item, answers)),
+                onSkip: () => unawaited(_skipUserInput(turn, item)),
               ),
             ),
         ],

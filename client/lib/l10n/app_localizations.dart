@@ -8074,6 +8074,156 @@ abstract class AppLocalizations {
   /// **'提交审批结果失败：{detail}'**
   String agentApprovalFailedToast(String detail);
 
+  /// No description provided for @agentUserInputTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'等待选择'**
+  String get agentUserInputTitle;
+
+  /// No description provided for @agentUserInputOptionalTag.
+  ///
+  /// In zh, this message translates to:
+  /// **'选填'**
+  String get agentUserInputOptionalTag;
+
+  /// No description provided for @agentUserInputOtherOption.
+  ///
+  /// In zh, this message translates to:
+  /// **'其他'**
+  String get agentUserInputOtherOption;
+
+  /// No description provided for @agentUserInputOtherHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'输入自定义内容'**
+  String get agentUserInputOtherHint;
+
+  /// No description provided for @agentUserInputInputHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'输入回答'**
+  String get agentUserInputInputHint;
+
+  /// No description provided for @agentUserInputBooleanYes.
+  ///
+  /// In zh, this message translates to:
+  /// **'是'**
+  String get agentUserInputBooleanYes;
+
+  /// No description provided for @agentUserInputBooleanNo.
+  ///
+  /// In zh, this message translates to:
+  /// **'否'**
+  String get agentUserInputBooleanNo;
+
+  /// No description provided for @agentUserInputSubmitBtn.
+  ///
+  /// In zh, this message translates to:
+  /// **'提交'**
+  String get agentUserInputSubmitBtn;
+
+  /// No description provided for @agentUserInputSkipBtn.
+  ///
+  /// In zh, this message translates to:
+  /// **'跳过'**
+  String get agentUserInputSkipBtn;
+
+  /// No description provided for @agentUserInputSubmittedTag.
+  ///
+  /// In zh, this message translates to:
+  /// **'已提交'**
+  String get agentUserInputSubmittedTag;
+
+  /// No description provided for @agentUserInputSkippedTag.
+  ///
+  /// In zh, this message translates to:
+  /// **'已跳过'**
+  String get agentUserInputSkippedTag;
+
+  /// No description provided for @agentUserInputSecretMasked.
+  ///
+  /// In zh, this message translates to:
+  /// **'已隐藏'**
+  String get agentUserInputSecretMasked;
+
+  /// No description provided for @agentUserInputShowSecretTooltip.
+  ///
+  /// In zh, this message translates to:
+  /// **'显示内容'**
+  String get agentUserInputShowSecretTooltip;
+
+  /// No description provided for @agentUserInputHideSecretTooltip.
+  ///
+  /// In zh, this message translates to:
+  /// **'隐藏内容'**
+  String get agentUserInputHideSecretTooltip;
+
+  /// No description provided for @agentUserInputRangeHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'请选择 {min} 至 {max} 项'**
+  String agentUserInputRangeHint(int min, int max);
+
+  /// No description provided for @agentUserInputMinHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'至少选择 {min} 项'**
+  String agentUserInputMinHint(int min);
+
+  /// No description provided for @agentUserInputMaxHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'最多选择 {max} 项'**
+  String agentUserInputMaxHint(int max);
+
+  /// No description provided for @agentUserInputErrRequired.
+  ///
+  /// In zh, this message translates to:
+  /// **'请填写此项。'**
+  String get agentUserInputErrRequired;
+
+  /// No description provided for @agentUserInputErrOtherEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'请填写自定义内容。'**
+  String get agentUserInputErrOtherEmpty;
+
+  /// No description provided for @agentUserInputErrTooFew.
+  ///
+  /// In zh, this message translates to:
+  /// **'至少选择 {min} 项。'**
+  String agentUserInputErrTooFew(int min);
+
+  /// No description provided for @agentUserInputErrTooMany.
+  ///
+  /// In zh, this message translates to:
+  /// **'最多选择 {max} 项。'**
+  String agentUserInputErrTooMany(int max);
+
+  /// No description provided for @agentUserInputErrInvalidInt.
+  ///
+  /// In zh, this message translates to:
+  /// **'请输入整数。'**
+  String get agentUserInputErrInvalidInt;
+
+  /// No description provided for @agentUserInputErrInvalidNum.
+  ///
+  /// In zh, this message translates to:
+  /// **'请输入有效数值。'**
+  String get agentUserInputErrInvalidNum;
+
+  /// No description provided for @agentUserInputErrInvalidOption.
+  ///
+  /// In zh, this message translates to:
+  /// **'请选择有效选项。'**
+  String get agentUserInputErrInvalidOption;
+
+  /// No description provided for @agentUserInputFailedToast.
+  ///
+  /// In zh, this message translates to:
+  /// **'提交回答失败：{detail}'**
+  String agentUserInputFailedToast(String detail);
+
   /// No description provided for @agentCliNotConfiguredBody.
   ///
   /// In zh, this message translates to:

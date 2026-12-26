@@ -15,8 +15,9 @@ use ygg_rust_core::cli_agent::{
     build_environment, build_search_paths, discover_cli_presets_in, load_cli_agents_config,
     resolve_executable_in, save_cli_agents_config, test_cli_connection, validate_cli_agents_config,
     AgentEvent, AgentRuntime, ApprovalDecision, CliAdapter, CliAgentProfile, CliAgentsConfig,
-    PermissionMode, ProxyEndpoint, ProxyMode, ProxyPolicy, SessionConfig, TurnInput, TurnStatus,
-    CLI_AGENT_PRESETS, CUSTOM_PRESET_ID,
+    ErrorCode, PermissionMode, ProxyEndpoint, ProxyMode, ProxyPolicy, SessionConfig, Timeouts,
+    TurnInput, TurnStatus, UserInputAnswer, UserInputDisposition, UserInputFieldKind,
+    UserInputResponse, CLI_AGENT_PRESETS, CUSTOM_PRESET_ID,
 };
 use ygg_rust_core::llm::{
     cancel_request, stream_chat_completion, LlmMessage, LlmResponseMode, LlmStreamEvent,
@@ -1375,4 +1376,757 @@ async fn test_llm_ygg_cli_isolated_generation_for_acp_codex_and_cancel() {
             assert!(!alive, "取消后子进程 {pid} 应已被回收");
         }
     }
+}
+
+fn mock_acp_user_input_script() -> &'static str {
+    r#"
+const fs = require('fs');
+const readline = require('readline');
+
+const auditPath = process.env.MOCK_AUDIT_FILE || '';
+function audit(obj) {
+  if (auditPath) fs.appendFileSync(auditPath, JSON.stringify(obj) + '\n');
+}
+function send(obj) {
+  process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...obj }) + '\n');
+}
+
+const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
+let pendingPromptId = null;
+let lastPrompt = '';
+
+rl.on('line', (line) => {
+  if (!line.trim()) return;
+  const msg = JSON.parse(line);
+  if (msg.method === 'initialize') {
+    audit({ type: 'init_caps', caps: msg.params.clientCapabilities });
+    send({
+      id: msg.id,
+      result: {
+        protocolVersion: 1,
+        agentInfo: { name: 'mock-acp-ask', version: '1.0.0' },
+        agentCapabilities: { loadSession: false, sessionCapabilities: { close: {} } },
+      },
+    });
+  } else if (msg.method === 'session/new') {
+    send({
+      id: msg.id,
+      result: {
+        sessionId: 'ask-sess-1',
+        configOptions: [
+          {
+            id: 'model',
+            category: 'model',
+            currentValue: 'm1',
+            options: [{ value: 'm1', name: 'M1' }, { value: 'm2', name: 'M2' }],
+          },
+        ],
+      },
+    });
+  } else if (msg.method === 'session/set_config_option') {
+    send({
+      id: 'ctrl-ask',
+      method: 'elicitation/create',
+      params: {
+        sessionId: 'ask-sess-1',
+        mode: 'form',
+        message: '控制切换期间提问',
+        requestedSchema: {
+          type: 'object',
+          properties: { value: { type: 'string', enum: ['Approve', 'Deny'] } },
+          required: ['value'],
+        },
+      },
+    });
+    setTimeout(() => send({ id: msg.id, result: {} }), 30);
+  } else if (msg.method === 'session/prompt') {
+    pendingPromptId = msg.id;
+    lastPrompt = (msg.params.prompt && msg.params.prompt[0] && msg.params.prompt[0].text) || '';
+    if (lastPrompt.includes('APPROVE_DENY_FORM')) {
+      send({
+        id: 'elicit-ad',
+        method: 'elicitation/create',
+        params: {
+          sessionId: 'ask-sess-1',
+          mode: 'form',
+          message: '是否继续？',
+          requestedSchema: {
+            type: 'object',
+            properties: {
+              value: { type: 'string', enum: ['Approve', 'Deny'] },
+            },
+            required: ['value'],
+          },
+        },
+      });
+    } else if (lastPrompt.includes('MULTI_FIELD_FORM')) {
+      send({
+        id: 'elicit-multi',
+        method: 'elicitation/create',
+        params: {
+          sessionId: 'ask-sess-1',
+          message: '完善设置',
+          requestedSchema: {
+            type: 'object',
+            properties: {
+              q10: { type: 'string', format: 'password', title: '口令', default: 'leak-default' },
+              q2: {
+                type: 'string',
+                title: '风格',
+                oneOf: [
+                  { const: 'terse', title: '冷峻', description: '短句白描' },
+                  { const: 'warm', title: '温情' },
+                ],
+              },
+              q3: {
+                type: 'array',
+                title: '元素',
+                minItems: 1,
+                maxItems: 2,
+                items: { enum: ['rain', 'fog', 'wind'], enumNames: ['雨', '雾', '风'] },
+              },
+              q4: { type: 'boolean', title: '开启暗线', default: true },
+              q5: { type: 'integer', title: '章数', default: 3 },
+              q6: { type: 'number', title: '倍率', default: 1.5 },
+            },
+            required: ['q2', 'q3', 'q4', 'q5', 'q6', 'q10'],
+          },
+        },
+      });
+    } else if (lastPrompt.includes('PERM_CHOICE_WITH_REJECT')) {
+      send({
+        id: 'perm-choice-1',
+        method: 'session/request_permission',
+        params: {
+          sessionId: 'ask-sess-1',
+          toolCall: { toolCallId: 'tc-choice-1', title: '选择叙事分支' },
+          options: [
+            { optionId: 'opt_a', name: '走向灯塔', kind: 'allow_once' },
+            { optionId: 'opt_b', name: '留在港口', kind: 'allow_once' },
+            { optionId: 'opt_skip', name: '跳过', kind: 'reject_once' },
+          ],
+        },
+      });
+    } else if (lastPrompt.includes('PERM_CHOICE_NO_REJECT')) {
+      send({
+        id: 'perm-choice-2',
+        method: 'session/request_permission',
+        params: {
+          sessionId: 'ask-sess-1',
+          toolCall: {
+            toolCallId: 'tc-choice-2',
+            title: '确认策略',
+            rawInput: { questions: [{ id: 'branch', header: '策略', question: '先做哪一步？' }] },
+          },
+          options: [
+            { optionId: 'plan_first', name: '先写大纲', kind: 'allow_once' },
+          ],
+        },
+      });
+    } else if (lastPrompt.includes('REGULAR_TOOL_PERM')) {
+      send({
+        id: 'perm-tool-1',
+        method: 'session/request_permission',
+        params: {
+          sessionId: 'ask-sess-1',
+          toolCall: { toolCallId: 'tc-tool-1', title: '读取文件' },
+          options: [
+            { optionId: 'allow_1', name: '允许', kind: 'allow_once' },
+            { optionId: 'reject_1', name: '拒绝', kind: 'reject_once' },
+          ],
+        },
+      });
+    }
+  } else if (msg.method === 'session/cancel') {
+    audit({ type: 'cancel_received' });
+    if (pendingPromptId !== null) {
+      send({ id: pendingPromptId, result: { stopReason: 'cancelled' } });
+      pendingPromptId = null;
+    }
+  } else if (msg.result) {
+    audit({ type: 'reply', id: msg.id, result: msg.result });
+    if (
+      msg.id !== 'ctrl-ask' &&
+      msg.result.action !== 'cancel' &&
+      pendingPromptId !== null
+    ) {
+      send({ id: pendingPromptId, result: { stopReason: 'end_turn' } });
+      pendingPromptId = null;
+    }
+  } else if (msg.method === 'session/close') {
+    send({ id: msg.id, result: {} });
+  }
+});
+"#
+}
+
+fn mock_codex_user_input_script() -> &'static str {
+    r#"
+const fs = require('fs');
+const readline = require('readline');
+
+const auditPath = process.env.MOCK_AUDIT_FILE || '';
+function audit(obj) {
+  if (auditPath) fs.appendFileSync(auditPath, JSON.stringify(obj) + '\n');
+}
+function send(obj) {
+  process.stdout.write(JSON.stringify(obj) + '\n');
+}
+
+const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
+let activeTurnId = null;
+let turnSeq = 0;
+
+rl.on('line', (line) => {
+  if (!line.trim()) return;
+  const msg = JSON.parse(line);
+  if (msg.method === 'initialize') {
+    send({ id: msg.id, result: { userAgent: 'mock-codex-ask/1.0.0' } });
+  } else if (msg.method === 'thread/start') {
+    send({ id: msg.id, result: { thread: { id: 'codex-ask-thread' }, model: 'm1', reasoningEffort: 'low' } });
+  } else if (msg.method === 'model/list') {
+    send({ id: msg.id, result: { data: [] } });
+  } else if (msg.method === 'turn/start') {
+    turnSeq += 1;
+    activeTurnId = 'codex-turn-' + turnSeq;
+    const text = (msg.params.input && msg.params.input[0] && msg.params.input[0].text) || '';
+    send({ id: msg.id, result: { turn: { id: activeTurnId } } });
+    send({ method: 'turn/started', params: { threadId: 'codex-ask-thread', turn: { id: activeTurnId } } });
+    if (text.includes('REQUEST_USER_INPUT')) {
+      send({
+        id: 'codex-ask-' + turnSeq,
+        method: 'item/tool/requestUserInput',
+        params: {
+          threadId: 'codex-ask-thread',
+          turnId: activeTurnId,
+          itemId: 'ask-item-' + turnSeq,
+          questions: [
+            {
+              id: 'tone',
+              header: '语气',
+              question: '偏哪种语气？',
+              isOther: true,
+              options: [
+                { label: '克制', description: '留白' },
+                { label: '明快' },
+              ],
+            },
+            {
+              id: 'token',
+              header: '口令',
+              question: '输入口令',
+              isSecret: true,
+            },
+          ],
+        },
+      });
+    } else if (text.includes('MCP_ELICIT_NULL_TURN')) {
+      send({
+        id: 'codex-elicit-null',
+        method: 'mcpServer/elicitation/request',
+        params: {
+          threadId: 'codex-ask-thread',
+          turnId: null,
+          message: '补充参数',
+          requestedSchema: {
+            type: 'object',
+            properties: {
+              chapter: { type: 'integer', title: '章节号' },
+            },
+            required: ['chapter'],
+          },
+        },
+      });
+    }
+  } else if (msg.result) {
+    audit({ type: 'reply', id: msg.id, result: msg.result });
+    send({
+      method: 'turn/completed',
+      params: { threadId: 'codex-ask-thread', turn: { id: activeTurnId, status: 'completed' } },
+    });
+  }
+});
+"#
+}
+
+#[tokio::test]
+async fn test_user_input_auto_approve_readonly_immunity_timeout_pause_and_wire_formats() {
+    let dir = TempDir::new("user-input-protocols");
+    let acp_audit = dir.path().join("acp-ask.audit.jsonl");
+    let acp_bin = write_wrapper_script(
+        dir.path(),
+        "mock-acp-ask",
+        mock_acp_user_input_script(),
+        &acp_audit,
+        &[],
+    );
+
+    // 1. ACP in AutoApprove AND ReadOnly: Approve/Deny elicitation, multi-field validation,
+    //    multi allow_once permission choice, rawInput.questions choice, regular tool approval,
+    //    human wait timeout pause, and wait_response decline.
+    for mode in [PermissionMode::AutoApprove, PermissionMode::ReadOnly] {
+        let audit_path = dir.path().join(format!("acp-{mode:?}.audit.jsonl"));
+        let bin = write_wrapper_script(
+            dir.path(),
+            &format!("acp-{mode:?}"),
+            mock_acp_user_input_script(),
+            &audit_path,
+            &[],
+        );
+        let cfg = SessionConfig {
+            adapter: CliAdapter::Acp,
+            command: bin,
+            args: vec![],
+            cwd: dir.path().to_path_buf(),
+            env: BTreeMap::new(),
+            proxy: ProxyPolicy::Follow,
+            permission_mode: mode,
+            mcp: vec![],
+        };
+        let session = AgentRuntime::new()
+            .with_timeouts(Timeouts {
+                first_response: Duration::from_millis(120),
+                turn: Duration::from_millis(160),
+                ..Timeouts::default()
+            })
+            .start(cfg)
+            .unwrap();
+
+        // 非活跃控制期收到提问须安全拒单
+        session.set_model("m2").unwrap();
+
+        // Approve/Deny 表单绝不自动审批或自动拒单
+        session
+            .submit(TurnInput::from("APPROVE_DENY_FORM"))
+            .unwrap();
+        let req = loop {
+            match session
+                .events()
+                .recv_timeout(Duration::from_secs(3))
+                .expect("应收到 UserInputRequested")
+            {
+                AgentEvent::UserInputRequested(req) => break req,
+                AgentEvent::ApprovalRequested(appr) => {
+                    panic!("elicitation/create 不得进入工具审批：{appr:?}");
+                }
+                _ => {}
+            }
+        };
+        // 等待超过 first_response/turn 超时窗口，验证暂停计时生效
+        std::thread::sleep(Duration::from_millis(260));
+        session
+            .respond_user_input(
+                req.id,
+                UserInputResponse::Submit(vec![UserInputAnswer {
+                    field_id: "value".into(),
+                    values: vec!["Approve".into()],
+                    bool_value: None,
+                }]),
+            )
+            .unwrap();
+        loop {
+            match session
+                .events()
+                .recv_timeout(Duration::from_secs(3))
+                .unwrap()
+            {
+                AgentEvent::TurnFinished { status, .. } => {
+                    assert_eq!(status, TurnStatus::Completed);
+                    break;
+                }
+                AgentEvent::Error(e) => panic!("等待期间不应超时或报错：{e}"),
+                _ => {}
+            }
+        }
+
+        // 多字段表单：自然序 q2 < q3 < ... < q10、密码清空默认、非法答案不消耗挂起请求
+        session.submit(TurnInput::from("MULTI_FIELD_FORM")).unwrap();
+        let req = loop {
+            if let AgentEvent::UserInputRequested(req) = session
+                .events()
+                .recv_timeout(Duration::from_secs(3))
+                .unwrap()
+            {
+                break req;
+            }
+        };
+        let ids: Vec<&str> = req.fields.iter().map(|f| f.id.as_str()).collect();
+        assert_eq!(ids, vec!["q2", "q3", "q4", "q5", "q6", "q10"]);
+        let secret_field = req.fields.iter().find(|f| f.id == "q10").unwrap();
+        assert!(secret_field.is_secret);
+        assert!(secret_field.default_values.is_empty());
+        assert_eq!(req.fields[0].kind, UserInputFieldKind::SingleSelect);
+        assert_eq!(req.fields[1].kind, UserInputFieldKind::MultiSelect);
+
+        // 缺少必填字段 -> InvalidInput 且不消耗挂起请求
+        let err = session
+            .respond_user_input(req.id, UserInputResponse::Submit(vec![]))
+            .unwrap_err();
+        assert_eq!(err.code, ErrorCode::InvalidInput);
+        // 合法提交
+        session
+            .respond_user_input(
+                req.id,
+                UserInputResponse::Submit(vec![
+                    UserInputAnswer {
+                        field_id: "q2".into(),
+                        values: vec!["terse".into()],
+                        bool_value: None,
+                    },
+                    UserInputAnswer {
+                        field_id: "q3".into(),
+                        values: vec!["rain".into(), "fog".into()],
+                        bool_value: None,
+                    },
+                    UserInputAnswer {
+                        field_id: "q4".into(),
+                        values: vec![],
+                        bool_value: Some(true),
+                    },
+                    UserInputAnswer {
+                        field_id: "q5".into(),
+                        values: vec!["7".into()],
+                        bool_value: None,
+                    },
+                    UserInputAnswer {
+                        field_id: "q6".into(),
+                        values: vec!["2.5".into()],
+                        bool_value: None,
+                    },
+                    UserInputAnswer {
+                        field_id: "q10".into(),
+                        values: vec!["secret-xyz".into()],
+                        bool_value: None,
+                    },
+                ]),
+            )
+            .unwrap();
+        loop {
+            if let AgentEvent::TurnFinished { status, .. } = session
+                .events()
+                .recv_timeout(Duration::from_secs(3))
+                .unwrap()
+            {
+                assert_eq!(status, TurnStatus::Completed);
+                break;
+            }
+        }
+
+        // 多 allow_once 选项 session/request_permission：跳过优先回 reject_once
+        session
+            .submit(TurnInput::from("PERM_CHOICE_WITH_REJECT"))
+            .unwrap();
+        let req = loop {
+            match session
+                .events()
+                .recv_timeout(Duration::from_secs(3))
+                .unwrap()
+            {
+                AgentEvent::UserInputRequested(req) => break req,
+                AgentEvent::ApprovalRequested(a) => {
+                    panic!("多 allow_once 选择题不得进入工具审批：{a:?}");
+                }
+                _ => {}
+            }
+        };
+        assert_eq!(req.fields[0].options.len(), 2);
+        session
+            .respond_user_input(req.id, UserInputResponse::Decline)
+            .unwrap();
+        loop {
+            if let AgentEvent::TurnFinished { status, .. } = session
+                .events()
+                .recv_timeout(Duration::from_secs(3))
+                .unwrap()
+            {
+                assert_eq!(status, TurnStatus::Completed);
+                break;
+            }
+        }
+
+        // rawInput.questions 非空数组无 reject 项：提交选 optionId
+        session
+            .submit(TurnInput::from("PERM_CHOICE_NO_REJECT"))
+            .unwrap();
+        let req = loop {
+            if let AgentEvent::UserInputRequested(req) = session
+                .events()
+                .recv_timeout(Duration::from_secs(3))
+                .unwrap()
+            {
+                break req;
+            }
+        };
+        assert_eq!(req.fields[0].header.as_deref(), Some("策略"));
+        assert_eq!(req.fields[0].label, "先做哪一步？");
+        session
+            .respond_user_input(
+                req.id,
+                UserInputResponse::Submit(vec![UserInputAnswer {
+                    field_id: req.fields[0].id.clone(),
+                    values: vec!["plan_first".into()],
+                    bool_value: None,
+                }]),
+            )
+            .unwrap();
+        loop {
+            if let AgentEvent::TurnFinished { status, .. } = session
+                .events()
+                .recv_timeout(Duration::from_secs(3))
+                .unwrap()
+            {
+                assert_eq!(status, TurnStatus::Completed);
+                break;
+            }
+        }
+
+        // 常规单 allow_once 工具审批保持原行为（AutoApprove 自动放行，ReadOnly 自动拒绝）
+        session
+            .submit(TurnInput::from("REGULAR_TOOL_PERM"))
+            .unwrap();
+        loop {
+            if let AgentEvent::TurnFinished { status, .. } = session
+                .events()
+                .recv_timeout(Duration::from_secs(3))
+                .unwrap()
+            {
+                assert_eq!(status, TurnStatus::Completed);
+                break;
+            }
+        }
+
+        // 轮次取消时回复 action: "cancel"
+        session
+            .submit(TurnInput::from("APPROVE_DENY_FORM"))
+            .unwrap();
+        let turn_cancel_req = loop {
+            if let AgentEvent::UserInputRequested(req) = session
+                .events()
+                .recv_timeout(Duration::from_secs(3))
+                .unwrap()
+            {
+                break req;
+            }
+        };
+        session.cancel(turn_cancel_req.turn).unwrap();
+        let mut saw_cancelled = false;
+        loop {
+            match session
+                .events()
+                .recv_timeout(Duration::from_secs(3))
+                .unwrap()
+            {
+                AgentEvent::UserInputResolved {
+                    id,
+                    disposition: UserInputDisposition::Cancelled,
+                } if id == turn_cancel_req.id => saw_cancelled = true,
+                AgentEvent::TurnFinished { status, .. } => {
+                    assert_eq!(status, TurnStatus::Cancelled);
+                    break;
+                }
+                _ => {}
+            }
+        }
+        assert!(saw_cancelled);
+        session.close().unwrap();
+
+        let lines = read_audit_lines(&audit_path);
+        assert!(lines
+            .iter()
+            .any(|e| e["id"] == "ctrl-ask" && e["result"]["action"] == "decline"));
+        assert!(lines.iter().any(|e| {
+            e["id"] == "elicit-ad"
+                && e["result"]["action"] == "accept"
+                && e["result"]["content"]["value"] == "Approve"
+        }));
+        assert!(lines
+            .iter()
+            .any(|e| { e["id"] == "elicit-ad" && e["result"]["action"] == "cancel" }));
+        assert!(lines.iter().any(|e| {
+            e["id"] == "elicit-multi"
+                && e["result"]["action"] == "accept"
+                && e["result"]["content"]["q2"] == "terse"
+                && e["result"]["content"]["q3"] == json!(["rain", "fog"])
+                && e["result"]["content"]["q4"] == true
+                && e["result"]["content"]["q5"] == 7
+                && e["result"]["content"]["q6"] == 2.5
+                && e["result"]["content"]["q10"] == "secret-xyz"
+        }));
+        assert!(lines.iter().any(|e| {
+            e["id"] == "perm-choice-1"
+                && e["result"]["outcome"] == json!({"outcome":"selected","optionId":"opt_skip"})
+        }));
+        assert!(lines.iter().any(|e| {
+            e["id"] == "perm-choice-2"
+                && e["result"]["outcome"] == json!({"outcome":"selected","optionId":"plan_first"})
+        }));
+        let expected_tool_perm = if mode == PermissionMode::AutoApprove {
+            "allow_1"
+        } else {
+            "reject_1"
+        };
+        assert!(lines.iter().any(|e| {
+            e["id"] == "perm-tool-1" && e["result"]["outcome"]["optionId"] == expected_tool_perm
+        }));
+    }
+
+    // 2. Codex item/tool/requestUserInput & mcpServer/elicitation/request (turnId: null, omitted mode)
+    let codex_audit = dir.path().join("codex-ask.audit.jsonl");
+    let codex_bin = write_wrapper_script(
+        dir.path(),
+        "mock-codex-ask",
+        mock_codex_user_input_script(),
+        &codex_audit,
+        &[],
+    );
+    let codex_session = AgentRuntime::new()
+        .start(SessionConfig {
+            adapter: CliAdapter::Codex,
+            command: codex_bin,
+            args: vec![],
+            cwd: dir.path().to_path_buf(),
+            env: BTreeMap::new(),
+            proxy: ProxyPolicy::Follow,
+            permission_mode: PermissionMode::AutoApprove,
+            mcp: vec![],
+        })
+        .unwrap();
+
+    codex_session
+        .submit(TurnInput::from("REQUEST_USER_INPUT"))
+        .unwrap();
+    let req = loop {
+        if let AgentEvent::UserInputRequested(req) = codex_session
+            .events()
+            .recv_timeout(Duration::from_secs(3))
+            .unwrap()
+        {
+            break req;
+        }
+    };
+    assert!(req.fields[0].allow_other);
+    assert!(req.fields[1].is_secret);
+    codex_session
+        .respond_user_input(
+            req.id,
+            UserInputResponse::Submit(vec![
+                UserInputAnswer {
+                    field_id: "tone".into(),
+                    values: vec!["自定义古意".into()],
+                    bool_value: None,
+                },
+                UserInputAnswer {
+                    field_id: "token".into(),
+                    values: vec!["tok-123".into()],
+                    bool_value: None,
+                },
+            ]),
+        )
+        .unwrap();
+    loop {
+        if let AgentEvent::TurnFinished { status, .. } = codex_session
+            .events()
+            .recv_timeout(Duration::from_secs(3))
+            .unwrap()
+        {
+            assert_eq!(status, TurnStatus::Completed);
+            break;
+        }
+    }
+
+    codex_session
+        .submit(TurnInput::from("MCP_ELICIT_NULL_TURN"))
+        .unwrap();
+    let req = loop {
+        if let AgentEvent::UserInputRequested(req) = codex_session
+            .events()
+            .recv_timeout(Duration::from_secs(3))
+            .unwrap()
+        {
+            break req;
+        }
+    };
+    codex_session
+        .respond_user_input(
+            req.id,
+            UserInputResponse::Submit(vec![UserInputAnswer {
+                field_id: "chapter".into(),
+                values: vec!["12".into()],
+                bool_value: None,
+            }]),
+        )
+        .unwrap();
+    loop {
+        if let AgentEvent::TurnFinished { status, .. } = codex_session
+            .events()
+            .recv_timeout(Duration::from_secs(3))
+            .unwrap()
+        {
+            assert_eq!(status, TurnStatus::Completed);
+            break;
+        }
+    }
+    codex_session.close().unwrap();
+
+    let c_lines = read_audit_lines(&codex_audit);
+    assert!(c_lines.iter().any(|e| {
+        e["id"] == "codex-ask-1"
+            && e["result"]["answers"]["tone"]["answers"] == json!(["自定义古意"])
+            && e["result"]["answers"]["token"]["answers"] == json!(["tok-123"])
+    }));
+    assert!(c_lines.iter().any(|e| {
+        e["id"] == "codex-elicit-null"
+            && e["result"]["action"] == "accept"
+            && e["result"]["content"]["chapter"] == 12
+    }));
+
+    // 3. ygg-cli:// llm_bridge 收到提问时立刻自动 Decline，绝不挂死
+    let iso_profile = CliAgentProfile {
+        preset_id: CUSTOM_PRESET_ID.into(),
+        adapter: CliAdapter::Acp,
+        command: acp_bin.to_string_lossy().into_owned(),
+        args: vec![],
+        ..CliAgentProfile::default_primary()
+    };
+    let mut iso_events = Vec::new();
+    tokio::time::timeout(
+        Duration::from_secs(5),
+        stream_chat_completion(
+            LlmStreamRequest {
+                request_id: "iso-auto-decline".into(),
+                endpoint_url: "ygg-cli://primary".into(),
+                api_key: String::new(),
+                model: String::new(),
+                messages: vec![LlmMessage {
+                    role: "user".into(),
+                    content: "APPROVE_DENY_FORM".into(),
+                }],
+                temperature: None,
+                max_tokens: None,
+                reasoning_effort: None,
+                response_mode: LlmResponseMode::Text,
+                json_schema_name: None,
+                json_schema_json: None,
+                extra_headers: vec![(
+                    "x-ygg-cli-profile-json".into(),
+                    serde_json::to_string(&iso_profile).unwrap(),
+                )],
+            },
+            |ev| {
+                iso_events.push(ev);
+                Ok(())
+            },
+        ),
+    )
+    .await
+    .expect("llm_bridge 收到提问不得挂死")
+    .unwrap();
+    assert_eq!(
+        iso_events.last().map(|e| e.kind),
+        Some(LlmStreamEventKind::Done)
+    );
+    let iso_lines = read_audit_lines(&acp_audit);
+    assert!(iso_lines
+        .iter()
+        .any(|e| e["id"] == "elicit-ad" && e["result"]["action"] == "decline"));
 }

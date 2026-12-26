@@ -930,6 +930,296 @@ class AgentApprovalOptionModel {
   bool get isAllowAlways => kind == 'allow_always';
 }
 
+const String kUserInputDeclineResponseJson = '{"action":"decline"}';
+
+enum AgentUserInputFieldKind {
+  singleSelect,
+  multiSelect,
+  boolean,
+  text,
+  integer,
+  number;
+
+  static AgentUserInputFieldKind fromWire(String? raw) {
+    return switch (raw?.trim().toLowerCase()) {
+      'single_select' => AgentUserInputFieldKind.singleSelect,
+      'multi_select' => AgentUserInputFieldKind.multiSelect,
+      'boolean' => AgentUserInputFieldKind.boolean,
+      'integer' => AgentUserInputFieldKind.integer,
+      'number' => AgentUserInputFieldKind.number,
+      _ => AgentUserInputFieldKind.text,
+    };
+  }
+}
+
+enum AgentUserInputValidationError {
+  required,
+  invalidOption,
+  otherEmpty,
+  tooFew,
+  tooMany,
+  invalidInteger,
+  invalidNumber,
+}
+
+@immutable
+class AgentUserInputOptionModel {
+  const AgentUserInputOptionModel({
+    required this.value,
+    required this.label,
+    this.description,
+  });
+
+  factory AgentUserInputOptionModel.fromJson(Map<String, dynamic> json) {
+    final value = json['value']?.toString() ?? '';
+    final label = json['label']?.toString() ?? '';
+    return AgentUserInputOptionModel(
+      value: value,
+      label: label.trim().isNotEmpty ? label : value,
+      description: _optTrimmedString(json['description']),
+    );
+  }
+
+  final String value;
+  final String label;
+  final String? description;
+}
+
+@immutable
+class AgentUserInputFieldModel {
+  const AgentUserInputFieldModel({
+    required this.id,
+    this.header,
+    required this.label,
+    this.description,
+    required this.kind,
+    this.required = true,
+    this.allowOther = false,
+    this.isSecret = false,
+    this.options = const <AgentUserInputOptionModel>[],
+    this.defaultValues = const <String>[],
+    this.defaultBool,
+    this.minItems,
+    this.maxItems,
+  });
+
+  factory AgentUserInputFieldModel.fromJson(Map<String, dynamic> json) {
+    final rawOptions = json['options'];
+    final options = rawOptions is List
+        ? rawOptions
+              .whereType<Map<dynamic, dynamic>>()
+              .map(
+                (Map<dynamic, dynamic> m) => AgentUserInputOptionModel.fromJson(
+                  Map<String, dynamic>.from(m),
+                ),
+              )
+              .toList(growable: false)
+        : const <AgentUserInputOptionModel>[];
+    final rawDefaults = json['default_values'];
+    final defaultValues = rawDefaults is List
+        ? List<String>.unmodifiable(rawDefaults.map((dynamic e) => e.toString()))
+        : const <String>[];
+    final id = json['id']?.toString() ?? '';
+    final rawLabel = json['label']?.toString() ?? '';
+    return AgentUserInputFieldModel(
+      id: id,
+      header: _optTrimmedString(json['header']),
+      label: rawLabel.trim().isNotEmpty ? rawLabel : id,
+      description: _optTrimmedString(json['description']),
+      kind: AgentUserInputFieldKind.fromWire(json['kind']?.toString()),
+      required: json['required'] != false,
+      allowOther: json['allow_other'] == true,
+      isSecret: json['is_secret'] == true,
+      options: options,
+      defaultValues: defaultValues,
+      defaultBool: json['default_bool'] is bool
+          ? json['default_bool'] as bool
+          : null,
+      minItems: (json['min_items'] as num?)?.toInt(),
+      maxItems: (json['max_items'] as num?)?.toInt(),
+    );
+  }
+
+  static List<AgentUserInputFieldModel> parseList(String rawJson) {
+    final trimmed = rawJson.trim();
+    if (trimmed.isEmpty) return const <AgentUserInputFieldModel>[];
+    final decoded = jsonDecode(trimmed);
+    if (decoded is! List) return const <AgentUserInputFieldModel>[];
+    return decoded
+        .whereType<Map<dynamic, dynamic>>()
+        .map(
+          (Map<dynamic, dynamic> m) =>
+              AgentUserInputFieldModel.fromJson(Map<String, dynamic>.from(m)),
+        )
+        .where((AgentUserInputFieldModel f) => f.id.isNotEmpty)
+        .toList(growable: false);
+  }
+
+  final String id;
+  final String? header;
+  final String label;
+  final String? description;
+  final AgentUserInputFieldKind kind;
+  final bool required;
+  final bool allowOther;
+  final bool isSecret;
+  final List<AgentUserInputOptionModel> options;
+  final List<String> defaultValues;
+  final bool? defaultBool;
+  final int? minItems;
+  final int? maxItems;
+}
+
+@immutable
+class AgentUserInputAnswerModel {
+  const AgentUserInputAnswerModel({
+    required this.fieldId,
+    this.values = const <String>[],
+    this.boolValue,
+  });
+
+  final String fieldId;
+  final List<String> values;
+  final bool? boolValue;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'field_id': fieldId,
+    'values': List<String>.from(values),
+    'bool_value': boolValue,
+  };
+}
+
+AgentUserInputValidationError? validateUserInputField(
+  AgentUserInputFieldModel field,
+  AgentUserInputAnswerModel? answer,
+) {
+  final offeredValues = field.options.map((o) => o.value).toSet();
+  switch (field.kind) {
+    case AgentUserInputFieldKind.singleSelect:
+      if (answer == null || answer.values.isEmpty) {
+        return field.required ? AgentUserInputValidationError.required : null;
+      }
+      if (answer.values.length != 1) {
+        return AgentUserInputValidationError.invalidOption;
+      }
+      final val = answer.values.first;
+      if (offeredValues.contains(val)) return null;
+      if (field.allowOther) {
+        return val.trim().isNotEmpty
+            ? null
+            : AgentUserInputValidationError.otherEmpty;
+      }
+      return AgentUserInputValidationError.invalidOption;
+    case AgentUserInputFieldKind.multiSelect:
+      final min = field.minItems ?? 0;
+      final max = field.maxItems;
+      if (answer == null) {
+        if (min > 0) return AgentUserInputValidationError.tooFew;
+        return field.required ? AgentUserInputValidationError.required : null;
+      }
+      final values = answer.values;
+      if (values.length < min) return AgentUserInputValidationError.tooFew;
+      if (max != null && values.length > max) {
+        return AgentUserInputValidationError.tooMany;
+      }
+      if (values.toSet().length != values.length ||
+          values.any((v) => !offeredValues.contains(v))) {
+        return AgentUserInputValidationError.invalidOption;
+      }
+      return null;
+    case AgentUserInputFieldKind.boolean:
+      if (answer?.boolValue == null) {
+        return field.required ? AgentUserInputValidationError.required : null;
+      }
+      return null;
+    case AgentUserInputFieldKind.text:
+      final values = answer?.values ?? const <String>[];
+      if (values.isEmpty) {
+        return field.required ? AgentUserInputValidationError.required : null;
+      }
+      if (values.length != 1) {
+        return AgentUserInputValidationError.invalidOption;
+      }
+      if (field.required && values.first.isEmpty) {
+        return AgentUserInputValidationError.required;
+      }
+      return null;
+    case AgentUserInputFieldKind.integer:
+      final values = answer?.values ?? const <String>[];
+      if (values.isEmpty || values.first.trim().isEmpty) {
+        return field.required ? AgentUserInputValidationError.required : null;
+      }
+      if (values.length != 1 || int.tryParse(values.first.trim()) == null) {
+        return AgentUserInputValidationError.invalidInteger;
+      }
+      return null;
+    case AgentUserInputFieldKind.number:
+      final values = answer?.values ?? const <String>[];
+      if (values.isEmpty || values.first.trim().isEmpty) {
+        return field.required ? AgentUserInputValidationError.required : null;
+      }
+      final parsed = values.length == 1
+          ? double.tryParse(values.first.trim())
+          : null;
+      if (parsed == null || !parsed.isFinite) {
+        return AgentUserInputValidationError.invalidNumber;
+      }
+      return null;
+  }
+}
+
+bool canSubmitUserInputForm(
+  List<AgentUserInputFieldModel> fields,
+  Map<String, AgentUserInputAnswerModel> answers,
+) {
+  if (fields.isEmpty) return false;
+  return fields.every(
+    (field) => validateUserInputField(field, answers[field.id]) == null,
+  );
+}
+
+List<AgentUserInputAnswerModel> buildUserInputAnswersPayload(
+  List<AgentUserInputFieldModel> fields,
+  Map<String, AgentUserInputAnswerModel> draftAnswers,
+) {
+  final out = <AgentUserInputAnswerModel>[];
+  for (final field in fields) {
+    final answer = draftAnswers[field.id];
+    if (answer == null) continue;
+    switch (field.kind) {
+      case AgentUserInputFieldKind.boolean:
+        if (answer.boolValue != null) {
+          out.add(answer);
+        }
+        break;
+      case AgentUserInputFieldKind.multiSelect:
+        if (field.required ||
+            (field.minItems ?? 0) > 0 ||
+            answer.values.isNotEmpty) {
+          out.add(answer);
+        }
+        break;
+      case AgentUserInputFieldKind.singleSelect:
+      case AgentUserInputFieldKind.text:
+      case AgentUserInputFieldKind.integer:
+      case AgentUserInputFieldKind.number:
+        if (answer.values.isNotEmpty &&
+            (field.required || answer.values.first.trim().isNotEmpty)) {
+          out.add(answer);
+        }
+        break;
+    }
+  }
+  return List<AgentUserInputAnswerModel>.unmodifiable(out);
+}
+
+String encodeUserInputSubmitResponse(List<AgentUserInputAnswerModel> answers) {
+  return jsonEncode(<String, dynamic>{
+    'action': 'submit',
+    'answers': answers.map((a) => a.toJson()).toList(growable: false),
+  });
+}
+
 @immutable
 class AgentSessionSummaryModel {
   const AgentSessionSummaryModel({

@@ -43,6 +43,9 @@ class _FullChainCliGateway with IdeGatewayStubMixin implements YggEngineGateway 
   final List<({String runId, String approvalId, String optionId})>
   approvalResponses =
       <({String runId, String approvalId, String optionId})>[];
+  final List<({String runId, String requestId, String responseJson})>
+  userInputResponses =
+      <({String runId, String requestId, String responseJson})>[];
   final List<String> cancelledAgentRunIds = <String>[];
   final List<bool> mcpReadOnlyQueries = <bool>[];
   final List<({String? query, String? backendFilter})> sessionListQueries =
@@ -732,6 +735,20 @@ class _FullChainCliGateway with IdeGatewayStubMixin implements YggEngineGateway 
       runId: runId,
       approvalId: approvalId,
       optionId: optionId,
+    ));
+    return true;
+  }
+
+  @override
+  Future<bool> agentRespondUserInput({
+    required String runId,
+    required String requestId,
+    required String responseJson,
+  }) async {
+    userInputResponses.add((
+      runId: runId,
+      requestId: requestId,
+      responseJson: responseJson,
     ));
     return true;
   }
@@ -1511,5 +1528,293 @@ void main() {
       expect(find.byKey(const Key('agent-permission-dropdown')), findsNothing);
       expect(tester.takeException(), isNull);
     });
+
+    testWidgets(
+      '自动允许档位下仍渲染内联提问卡片，覆盖单选其他、多选上下限、数值校验、密码掩码摘要与跳过',
+      (WidgetTester tester) async {
+        tester.view.physicalSize = const Size(520, 960);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+
+        final gw = _FullChainCliGateway(
+          initialCliConfig: const CliAgentsConfigModel(
+            primaryBackend: kCliBackendCli,
+            bookkeeperBackend: kCliBackendApi,
+            permissionMode: kCliPermAutoApprove,
+            primaryCli: CliAgentProfileModel(
+              presetId: 'agy',
+              adapter: kCliAdapterAcp,
+              model: 'gemini-2.5-pro',
+              cachedModels: <String>['gemini-2.5-pro'],
+            ),
+            bookkeeperCli: CliAgentProfileModel(
+              presetId: 'omp',
+              adapter: kCliAdapterAcp,
+            ),
+          ),
+        )..holdAgentStream = true;
+
+        gw.nextAgentEvents = <AgentStreamEvent>[
+          AgentStreamEvent.userInputRequested(
+            requestId: 'ask-1',
+            title: '请确认创作参数',
+            fieldsJson: jsonEncode(<dynamic>[
+              <String, dynamic>{
+                'id': 'tone',
+                'header': '风格',
+                'label': '选择行文风格',
+                'kind': 'single_select',
+                'required': true,
+                'allow_other': true,
+                'is_secret': false,
+                'options': <dynamic>[
+                  <String, dynamic>{'value': 'terse', 'label': '冷峻'},
+                  <String, dynamic>{'value': 'lyric', 'label': '抒情'},
+                ],
+                'default_values': <String>[],
+              },
+              <String, dynamic>{
+                'id': 'tags',
+                'header': '元素',
+                'label': '选择场景元素',
+                'kind': 'multi_select',
+                'required': true,
+                'allow_other': false,
+                'is_secret': false,
+                'min_items': 1,
+                'max_items': 2,
+                'options': <dynamic>[
+                  <String, dynamic>{'value': 'rain', 'label': '雨'},
+                  <String, dynamic>{'value': 'fog', 'label': '雾'},
+                  <String, dynamic>{'value': 'wind', 'label': '风'},
+                ],
+                'default_values': <String>[],
+              },
+              <String, dynamic>{
+                'id': 'secret_flag',
+                'label': '启用伏笔',
+                'kind': 'boolean',
+                'required': true,
+                'options': <dynamic>[],
+                'default_values': <String>[],
+              },
+              <String, dynamic>{
+                'id': 'count',
+                'label': '章节数',
+                'kind': 'integer',
+                'required': true,
+                'options': <dynamic>[],
+                'default_values': <String>[],
+              },
+              <String, dynamic>{
+                'id': 'ratio',
+                'label': '节奏倍率',
+                'kind': 'number',
+                'required': true,
+                'options': <dynamic>[],
+                'default_values': <String>[],
+              },
+              <String, dynamic>{
+                'id': 'token',
+                'header': '口令',
+                'label': '输入密钥',
+                'kind': 'text',
+                'required': true,
+                'is_secret': true,
+                'options': <dynamic>[],
+                'default_values': <String>[],
+              },
+            ]),
+          ),
+        ];
+
+        await tester.pumpWidget(
+          _wrap(
+            Scaffold(
+              body: AgentAssistantPanel(
+                gateway: gw,
+                appDataDir: '/tmp/app-data',
+                target: const AgentProjectTarget.managedWorld(
+                  appDataDir: '/tmp/app-data',
+                  worldId: 'w1',
+                ),
+                settings: _emptyApiSettings(),
+                onOpenSettings: () {},
+                cliDesktopOverride: true,
+              ),
+            ),
+            platform: TargetPlatform.macOS,
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.enterText(
+          find.byKey(const Key('agent-prompt-input')),
+          '帮我规划章节',
+        );
+        await tester.tap(find.byKey(const Key('agent-send-button')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 50));
+
+        expect(find.byKey(const Key('agent-user-input-card-ask-1')), findsOneWidget);
+        expect(find.text('请确认创作参数'), findsOneWidget);
+
+        // 初始提交按钮禁用
+        FilledButton submitBtn() => tester.widget<FilledButton>(
+          find.byKey(const Key('agent-ui-submit-ask-1')),
+        );
+        expect(submitBtn().onPressed, isNull);
+
+        // 单选 -> 其他 -> 自定义文本
+        await tester.tap(find.byKey(const Key('agent-ui-other-ask-1-tone')));
+        await tester.pump();
+        await tester.enterText(
+          find.byKey(const Key('agent-ui-other-input-ask-1-tone')),
+          '史传白描',
+        );
+        await tester.pump();
+
+        // 多选：选满 2 项后第 3 项禁用
+        await tester.tap(find.byKey(const Key('agent-ui-multi-ask-1-tags-rain')));
+        await tester.tap(find.byKey(const Key('agent-ui-multi-ask-1-tags-fog')));
+        await tester.pump();
+        final thirdTile = tester.widget<InkWell>(
+          find.byKey(const Key('agent-ui-multi-ask-1-tags-wind')),
+        );
+        expect(thirdTile.onTap, isNull);
+
+        // 布尔
+        await tester.ensureVisible(
+          find.byKey(const Key('agent-ui-bool-yes-ask-1-secret_flag')),
+        );
+        await tester.tap(
+          find.byKey(const Key('agent-ui-bool-yes-ask-1-secret_flag')),
+        );
+        await tester.pump();
+
+        // 整数非法值提示与合法值
+        final countInput = find.byKey(const Key('agent-ui-input-ask-1-count'));
+        await tester.ensureVisible(countInput);
+        await tester.enterText(countInput, 'abc');
+        await tester.pump();
+        expect(find.text('请输入整数。'), findsOneWidget);
+        expect(submitBtn().onPressed, isNull);
+        await tester.enterText(countInput, '8');
+        await tester.pump();
+
+        // 浮点非法值提示与合法值
+        final ratioInput = find.byKey(const Key('agent-ui-input-ask-1-ratio'));
+        await tester.ensureVisible(ratioInput);
+        await tester.enterText(ratioInput, 'NaN');
+        await tester.pump();
+        expect(find.text('请输入有效数值。'), findsOneWidget);
+        expect(submitBtn().onPressed, isNull);
+        await tester.enterText(ratioInput, '1.5');
+        await tester.pump();
+
+        // 密码字段默认遮罩，可切换显隐
+        final tokenInput = find.byKey(const Key('agent-ui-input-ask-1-token'));
+        await tester.ensureVisible(tokenInput);
+        expect(tester.widget<TextField>(tokenInput).obscureText, isTrue);
+        await tester.tap(
+          find.byKey(const Key('agent-ui-secret-toggle-ask-1-token')),
+        );
+        await tester.pump();
+        expect(tester.widget<TextField>(tokenInput).obscureText, isFalse);
+        await tester.enterText(tokenInput, 'super-secret-999');
+        await tester.pump();
+
+        // 表单合法后提交
+        final submitFinder = find.byKey(const Key('agent-ui-submit-ask-1'));
+        await tester.ensureVisible(submitFinder);
+        expect(submitBtn().onPressed, isNotNull);
+        await tester.tap(submitFinder);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 50));
+
+        expect(gw.userInputResponses.length, 1);
+        final payload =
+            jsonDecode(gw.userInputResponses.single.responseJson)
+                as Map<String, dynamic>;
+        expect(payload['action'], 'submit');
+        final answers = (payload['answers'] as List).cast<Map<String, dynamic>>();
+        expect(
+          answers.firstWhere((a) => a['field_id'] == 'tone')['values'],
+          <String>['史传白描'],
+        );
+        expect(
+          answers.firstWhere((a) => a['field_id'] == 'tags')['values'],
+          <String>['rain', 'fog'],
+        );
+        expect(
+          answers.firstWhere((a) => a['field_id'] == 'secret_flag')['bool_value'],
+          true,
+        );
+        expect(
+          answers.firstWhere((a) => a['field_id'] == 'token')['values'],
+          <String>['super-secret-999'],
+        );
+
+        // 提交后收起为紧凑摘要且密码固定掩码，绝不回显明文
+        expect(find.byKey(const Key('agent-ui-submitted-ask-1')), findsOneWidget);
+        expect(find.textContaining('已隐藏'), findsOneWidget);
+        expect(find.textContaining('super-secret-999'), findsNothing);
+
+        // 第二个提问：跳过 -> decline
+        gw.activeAgentController!.add(
+          AgentStreamEvent.userInputRequested(
+            requestId: 'ask-2',
+            title: '可选补充',
+            fieldsJson: jsonEncode(<dynamic>[
+              <String, dynamic>{
+                'id': 'note',
+                'label': '补充说明',
+                'kind': 'text',
+                'required': false,
+                'options': <dynamic>[],
+                'default_values': <String>[],
+              },
+            ]),
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 50));
+        await tester.ensureVisible(find.byKey(const Key('agent-ui-skip-ask-2')));
+        await tester.tap(find.byKey(const Key('agent-ui-skip-ask-2')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 50));
+
+        expect(gw.userInputResponses.length, 2);
+        expect(gw.userInputResponses.last.requestId, 'ask-2');
+        expect(gw.userInputResponses.last.responseJson, '{"action":"decline"}');
+        expect(find.byKey(const Key('agent-ui-skipped-ask-2')), findsOneWidget);
+
+        // 第三个提问：轮次取消时自动收起为已取消状态
+        gw.activeAgentController!.add(
+          AgentStreamEvent.userInputRequested(
+            requestId: 'ask-3',
+            title: '待取消提问',
+            fieldsJson: jsonEncode(<dynamic>[
+              <String, dynamic>{
+                'id': 'confirm',
+                'label': '确认继续',
+                'kind': 'boolean',
+                'required': true,
+                'options': <dynamic>[],
+                'default_values': <String>[],
+              },
+            ]),
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 50));
+        expect(find.byKey(const Key('agent-user-input-card-ask-3')), findsOneWidget);
+
+        await tester.tap(find.byKey(const Key('agent-stop-button')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('agent-ui-cancelled-ask-3')), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
 }

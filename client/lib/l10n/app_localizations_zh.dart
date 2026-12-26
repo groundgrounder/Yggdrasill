@@ -4347,6 +4347,93 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String get agentUserInputTitle => '等待选择';
+
+  @override
+  String get agentUserInputOptionalTag => '选填';
+
+  @override
+  String get agentUserInputOtherOption => '其他';
+
+  @override
+  String get agentUserInputOtherHint => '输入自定义内容';
+
+  @override
+  String get agentUserInputInputHint => '输入回答';
+
+  @override
+  String get agentUserInputBooleanYes => '是';
+
+  @override
+  String get agentUserInputBooleanNo => '否';
+
+  @override
+  String get agentUserInputSubmitBtn => '提交';
+
+  @override
+  String get agentUserInputSkipBtn => '跳过';
+
+  @override
+  String get agentUserInputSubmittedTag => '已提交';
+
+  @override
+  String get agentUserInputSkippedTag => '已跳过';
+
+  @override
+  String get agentUserInputSecretMasked => '已隐藏';
+
+  @override
+  String get agentUserInputShowSecretTooltip => '显示内容';
+
+  @override
+  String get agentUserInputHideSecretTooltip => '隐藏内容';
+
+  @override
+  String agentUserInputRangeHint(int min, int max) {
+    return '请选择 $min 至 $max 项';
+  }
+
+  @override
+  String agentUserInputMinHint(int min) {
+    return '至少选择 $min 项';
+  }
+
+  @override
+  String agentUserInputMaxHint(int max) {
+    return '最多选择 $max 项';
+  }
+
+  @override
+  String get agentUserInputErrRequired => '请填写此项。';
+
+  @override
+  String get agentUserInputErrOtherEmpty => '请填写自定义内容。';
+
+  @override
+  String agentUserInputErrTooFew(int min) {
+    return '至少选择 $min 项。';
+  }
+
+  @override
+  String agentUserInputErrTooMany(int max) {
+    return '最多选择 $max 项。';
+  }
+
+  @override
+  String get agentUserInputErrInvalidInt => '请输入整数。';
+
+  @override
+  String get agentUserInputErrInvalidNum => '请输入有效数值。';
+
+  @override
+  String get agentUserInputErrInvalidOption => '请选择有效选项。';
+
+  @override
+  String agentUserInputFailedToast(String detail) {
+    return '提交回答失败：$detail';
+  }
+
+  @override
   String get agentCliNotConfiguredBody => '请在设置中选择本机 CLI 预设或填写自定义命令路径。';
 
   @override

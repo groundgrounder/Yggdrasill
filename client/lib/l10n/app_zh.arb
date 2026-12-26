@@ -2617,6 +2617,76 @@
       }
     }
   },
+  "agentUserInputTitle": "等待选择",
+  "agentUserInputOptionalTag": "选填",
+  "agentUserInputOtherOption": "其他",
+  "agentUserInputOtherHint": "输入自定义内容",
+  "agentUserInputInputHint": "输入回答",
+  "agentUserInputBooleanYes": "是",
+  "agentUserInputBooleanNo": "否",
+  "agentUserInputSubmitBtn": "提交",
+  "agentUserInputSkipBtn": "跳过",
+  "agentUserInputSubmittedTag": "已提交",
+  "agentUserInputSkippedTag": "已跳过",
+  "agentUserInputSecretMasked": "已隐藏",
+  "agentUserInputShowSecretTooltip": "显示内容",
+  "agentUserInputHideSecretTooltip": "隐藏内容",
+  "agentUserInputRangeHint": "请选择 {min} 至 {max} 项",
+  "@agentUserInputRangeHint": {
+    "placeholders": {
+      "min": {
+        "type": "int"
+      },
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "agentUserInputMinHint": "至少选择 {min} 项",
+  "@agentUserInputMinHint": {
+    "placeholders": {
+      "min": {
+        "type": "int"
+      }
+    }
+  },
+  "agentUserInputMaxHint": "最多选择 {max} 项",
+  "@agentUserInputMaxHint": {
+    "placeholders": {
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "agentUserInputErrRequired": "请填写此项。",
+  "agentUserInputErrOtherEmpty": "请填写自定义内容。",
+  "agentUserInputErrTooFew": "至少选择 {min} 项。",
+  "@agentUserInputErrTooFew": {
+    "placeholders": {
+      "min": {
+        "type": "int"
+      }
+    }
+  },
+  "agentUserInputErrTooMany": "最多选择 {max} 项。",
+  "@agentUserInputErrTooMany": {
+    "placeholders": {
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "agentUserInputErrInvalidInt": "请输入整数。",
+  "agentUserInputErrInvalidNum": "请输入有效数值。",
+  "agentUserInputErrInvalidOption": "请选择有效选项。",
+  "agentUserInputFailedToast": "提交回答失败：{detail}",
+  "@agentUserInputFailedToast": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
   "agentCliNotConfiguredBody": "请在设置中选择本机 CLI 预设或填写自定义命令路径。",
   "markdownCopyCodeTooltip": "复制代码",
   "markdownCodeCopiedTooltip": "已复制"

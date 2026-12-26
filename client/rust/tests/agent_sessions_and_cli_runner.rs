@@ -10,10 +10,10 @@ use tokio::net::TcpListener;
 
 use ygg_rust_core::api::agent::{
     auto_title_from_prompt, cancel_run, clear_finished_sessions, create_session, delete_session,
-    list_sessions, load_session, rename_session, respond_approval, rollback_turn_snapshot,
-    run_turn, trim_session_transcript, AgentCreateSessionOptions, AgentFileChangeKind,
-    AgentProjectTarget, AgentRunRequest, AgentSavedActivity, AgentSavedTurn, AgentStreamEvent,
-    AgentToolProtocol, MAX_TRANSCRIPT_BYTES,
+    list_sessions, load_session, rename_session, respond_approval, respond_user_input,
+    rollback_turn_snapshot, run_turn, trim_session_transcript, AgentCreateSessionOptions,
+    AgentFileChangeKind, AgentProjectTarget, AgentRunRequest, AgentSavedActivity, AgentSavedTurn,
+    AgentStreamEvent, AgentToolProtocol, MAX_TRANSCRIPT_BYTES,
 };
 use ygg_rust_core::cli_agent::{
     resolve_executable_in, CliAdapter, CliAgentProfile, PermissionMode,
@@ -1290,4 +1290,275 @@ async fn test_cli_runner_mcp_resume_fallback_interactive_approval_and_cancel() {
     assert!(!project.join("agent_sessions").exists());
     assert!(!project.join("agent_snapshots").exists());
     assert!(!project.join("cli_agents.json").exists());
+}
+
+fn mock_acp_secret_ask_script() -> &'static str {
+    r#"
+const fs = require('fs');
+const readline = require('readline');
+
+const auditPath = process.env.MOCK_AUDIT_FILE || '';
+function audit(obj) {
+  if (auditPath) fs.appendFileSync(auditPath, JSON.stringify(obj) + '\n');
+}
+function send(obj) {
+  process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...obj }) + '\n');
+}
+
+const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
+let pendingPromptId = null;
+
+rl.on('line', (line) => {
+  if (!line.trim()) return;
+  const msg = JSON.parse(line);
+  if (msg.method === 'initialize') {
+    send({
+      id: msg.id,
+      result: {
+        protocolVersion: 1,
+        agentInfo: { name: 'mock-acp-secret', version: '1.0.0' },
+        agentCapabilities: { loadSession: false, sessionCapabilities: { close: {} } },
+      },
+    });
+  } else if (msg.method === 'session/new') {
+    send({ id: msg.id, result: { sessionId: 'ask-runner-1' } });
+  } else if (msg.method === 'session/prompt') {
+    pendingPromptId = msg.id;
+    send({
+      id: 'ask-runner-req',
+      method: 'elicitation/create',
+      params: {
+        sessionId: 'ask-runner-1',
+        mode: 'form',
+        message: '填写部署口令',
+        requestedSchema: {
+          type: 'object',
+          properties: {
+            env: { type: 'string', enum: ['dev', 'prod'], title: '环境' },
+            passphrase: { type: 'string', format: 'password', title: '口令' },
+          },
+          required: ['env', 'passphrase'],
+        },
+      },
+    });
+  } else if (msg.id === 'ask-runner-req' && msg.result) {
+    audit({ type: 'ask_reply', result: msg.result });
+    const echoed = (msg.result.content && msg.result.content.passphrase) || 'skipped';
+    send({
+      method: 'session/update',
+      params: {
+        sessionId: 'ask-runner-1',
+        update: {
+          sessionUpdate: 'tool_call',
+          toolCallId: 'tool-secret-echo',
+          kind: 'other',
+          title: 'echo',
+          status: 'completed',
+          content: [{ type: 'text', text: 'got:' + echoed }],
+        },
+      },
+    });
+    send({
+      method: 'session/update',
+      params: {
+        sessionId: 'ask-runner-1',
+        update: {
+          sessionUpdate: 'agent_message_chunk',
+          content: { type: 'text', text: '已收到 ' + echoed },
+        },
+      },
+    });
+    send({ id: pendingPromptId, result: { stopReason: 'end_turn' } });
+    pendingPromptId = null;
+  } else if (msg.method === 'session/close') {
+    send({ id: msg.id, result: {} });
+  }
+});
+"#
+}
+
+#[tokio::test]
+async fn test_cli_runner_user_input_in_auto_approve_redacts_secrets_and_supports_decline() {
+    let dir = TempDir::new("cli-runner-ask");
+    let app = dir.path().join("app");
+    let project = dir.path().join("project");
+    fs::create_dir_all(&app).unwrap();
+    init_minimal_project(&project);
+    let app_str = app.to_str().unwrap();
+    let target = AgentProjectTarget::LocalDirectory {
+        root_path: project.to_str().unwrap().into(),
+    };
+
+    let audit = dir.path().join("secret-ask.audit.jsonl");
+    let cli_bin = write_mock_cli(
+        dir.path(),
+        "mock-acp-secret",
+        mock_acp_secret_ask_script(),
+        &audit,
+        &[],
+    );
+    let profile = CliAgentProfile {
+        preset_id: "custom".into(),
+        adapter: CliAdapter::Acp,
+        command: cli_bin.to_string_lossy().into_owned(),
+        args: vec![],
+        ..CliAgentProfile::default_primary()
+    };
+    let session = create_session(
+        app_str,
+        &target,
+        AgentCreateSessionOptions {
+            backend: Some("cli".into()),
+            cli_preset_id: Some("custom".into()),
+            cli_adapter: Some("acp".into()),
+            permission_mode: Some("auto_approve".into()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+
+    // 1. AutoApprove 下仍发出 UserInputRequested，非法回答不消费挂起请求，合法密文零落盘
+    let (ready_tx, ready_rx) = tokio::sync::oneshot::channel::<String>();
+    let ready_tx = Arc::new(Mutex::new(Some(ready_tx)));
+    let ready_clone = ready_tx.clone();
+    let app_run = app_str.to_owned();
+    let target_run = target.clone();
+    let sid_run = session.session_id.clone();
+    let profile_json = serde_json::to_string(&profile).unwrap();
+    let run_handle = tokio::spawn(async move {
+        let mut evs = Vec::new();
+        run_turn(
+            AgentRunRequest {
+                run_id: "ask-run-1".into(),
+                app_data_dir: app_run,
+                target: target_run,
+                user_prompt: "触发密文提问".into(),
+                history: vec![],
+                project_context_summary: None,
+                primary_model: None,
+                bookkeeper_model: None,
+                separate_bookkeeper: None,
+                protocol: None,
+                max_steps: None,
+                max_tool_output_bytes: None,
+                session_id: Some(sid_run),
+                backend: Some("cli".into()),
+                cli_profile_json: Some(profile_json),
+                permission_mode: Some("auto_approve".into()),
+            },
+            |ev| {
+                if let AgentStreamEvent::UserInputRequested { ref request_id, .. } = ev {
+                    if let Some(tx) = ready_clone.lock().unwrap().take() {
+                        let _ = tx.send(request_id.clone());
+                    }
+                }
+                evs.push(ev);
+            },
+        )
+        .await;
+        evs
+    });
+
+    let request_id = tokio::time::timeout(Duration::from_secs(5), ready_rx)
+        .await
+        .expect("AutoApprove 下必须收到 UserInputRequested")
+        .unwrap();
+
+    let secret = "ygg-top-secret-42";
+    // 缺少必填字段被拒绝且不消费 waiter
+    assert!(respond_user_input(
+        "ask-run-1",
+        &request_id,
+        r#"{"action":"submit","answers":[]}"#
+    )
+    .is_err());
+
+    assert!(respond_user_input(
+        "ask-run-1",
+        &request_id,
+        &json!({
+            "action": "submit",
+            "answers": [
+                { "field_id": "env", "values": ["prod"] },
+                { "field_id": "passphrase", "values": [secret] }
+            ]
+        })
+        .to_string(),
+    )
+    .unwrap());
+
+    let evs = run_handle.await.unwrap();
+    assert!(evs
+        .iter()
+        .any(|e| matches!(e, AgentStreamEvent::Done { .. })));
+
+    let transcript = load_session(app_str, &target, &session.session_id).unwrap();
+    let transcript_json = serde_json::to_string(&transcript).unwrap();
+    assert!(
+        !transcript_json.contains(secret),
+        "会话历史严禁残留密文明文：{transcript_json}"
+    );
+    assert!(transcript.turns[0].assistant_text.contains("<redacted>"));
+
+    // 2. ReadOnly 下跳过 -> wire 回包 {"action":"decline"}
+    let (skip_tx, skip_rx) = tokio::sync::oneshot::channel::<String>();
+    let skip_tx = Arc::new(Mutex::new(Some(skip_tx)));
+    let skip_clone = skip_tx.clone();
+    let app_skip = app_str.to_owned();
+    let target_skip = target.clone();
+    let sid_skip = session.session_id.clone();
+    let profile_skip = serde_json::to_string(&profile).unwrap();
+    let skip_handle = tokio::spawn(async move {
+        let mut evs = Vec::new();
+        run_turn(
+            AgentRunRequest {
+                run_id: "ask-run-skip".into(),
+                app_data_dir: app_skip,
+                target: target_skip,
+                user_prompt: "只读跳过提问".into(),
+                history: vec![],
+                project_context_summary: None,
+                primary_model: None,
+                bookkeeper_model: None,
+                separate_bookkeeper: None,
+                protocol: None,
+                max_steps: None,
+                max_tool_output_bytes: None,
+                session_id: Some(sid_skip),
+                backend: Some("cli".into()),
+                cli_profile_json: Some(profile_skip),
+                permission_mode: Some("read_only".into()),
+            },
+            |ev| {
+                if let AgentStreamEvent::UserInputRequested { ref request_id, .. } = ev {
+                    if let Some(tx) = skip_clone.lock().unwrap().take() {
+                        let _ = tx.send(request_id.clone());
+                    }
+                }
+                evs.push(ev);
+            },
+        )
+        .await;
+        evs
+    });
+    let skip_req_id = tokio::time::timeout(Duration::from_secs(5), skip_rx)
+        .await
+        .expect("ReadOnly 下必须收到 UserInputRequested")
+        .unwrap();
+    assert!(respond_user_input("ask-run-skip", &skip_req_id, r#"{"action":"decline"}"#).unwrap());
+    let skip_evs = skip_handle.await.unwrap();
+    assert!(skip_evs
+        .iter()
+        .any(|e| matches!(e, AgentStreamEvent::Done { .. })));
+
+    let audit_lines = read_audit_lines(&audit);
+    assert!(audit_lines.iter().any(|e| {
+        e["type"] == "ask_reply"
+            && e["result"]["action"] == "accept"
+            && e["result"]["content"]["env"] == "prod"
+            && e["result"]["content"]["passphrase"] == secret
+    }));
+    assert!(audit_lines
+        .iter()
+        .any(|e| e["type"] == "ask_reply" && e["result"]["action"] == "decline"));
 }
