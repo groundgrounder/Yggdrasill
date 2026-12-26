@@ -8179,43 +8179,43 @@ abstract class AppLocalizations {
   /// No description provided for @agentUserInputErrRequired.
   ///
   /// In zh, this message translates to:
-  /// **'请填写此项。'**
+  /// **'请填写此项'**
   String get agentUserInputErrRequired;
 
   /// No description provided for @agentUserInputErrOtherEmpty.
   ///
   /// In zh, this message translates to:
-  /// **'请填写自定义内容。'**
+  /// **'请填写自定义内容'**
   String get agentUserInputErrOtherEmpty;
 
   /// No description provided for @agentUserInputErrTooFew.
   ///
   /// In zh, this message translates to:
-  /// **'至少选择 {min} 项。'**
+  /// **'至少选择 {min} 项'**
   String agentUserInputErrTooFew(int min);
 
   /// No description provided for @agentUserInputErrTooMany.
   ///
   /// In zh, this message translates to:
-  /// **'最多选择 {max} 项。'**
+  /// **'最多选择 {max} 项'**
   String agentUserInputErrTooMany(int max);
 
   /// No description provided for @agentUserInputErrInvalidInt.
   ///
   /// In zh, this message translates to:
-  /// **'请输入整数。'**
+  /// **'请输入整数'**
   String get agentUserInputErrInvalidInt;
 
   /// No description provided for @agentUserInputErrInvalidNum.
   ///
   /// In zh, this message translates to:
-  /// **'请输入有效数值。'**
+  /// **'请输入有效数值'**
   String get agentUserInputErrInvalidNum;
 
   /// No description provided for @agentUserInputErrInvalidOption.
   ///
   /// In zh, this message translates to:
-  /// **'请选择有效选项。'**
+  /// **'请选择有效选项'**
   String get agentUserInputErrInvalidOption;
 
   /// No description provided for @agentUserInputFailedToast.

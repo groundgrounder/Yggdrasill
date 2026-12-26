@@ -2658,9 +2658,9 @@
       }
     }
   },
-  "agentUserInputErrRequired": "请填写此项。",
-  "agentUserInputErrOtherEmpty": "请填写自定义内容。",
-  "agentUserInputErrTooFew": "至少选择 {min} 项。",
+  "agentUserInputErrRequired": "请填写此项",
+  "agentUserInputErrOtherEmpty": "请填写自定义内容",
+  "agentUserInputErrTooFew": "至少选择 {min} 项",
   "@agentUserInputErrTooFew": {
     "placeholders": {
       "min": {
@@ -2668,7 +2668,7 @@
       }
     }
   },
-  "agentUserInputErrTooMany": "最多选择 {max} 项。",
+  "agentUserInputErrTooMany": "最多选择 {max} 项",
   "@agentUserInputErrTooMany": {
     "placeholders": {
       "max": {
@@ -2676,9 +2676,9 @@
       }
     }
   },
-  "agentUserInputErrInvalidInt": "请输入整数。",
-  "agentUserInputErrInvalidNum": "请输入有效数值。",
-  "agentUserInputErrInvalidOption": "请选择有效选项。",
+  "agentUserInputErrInvalidInt": "请输入整数",
+  "agentUserInputErrInvalidNum": "请输入有效数值",
+  "agentUserInputErrInvalidOption": "请选择有效选项",
   "agentUserInputFailedToast": "提交回答失败：{detail}",
   "@agentUserInputFailedToast": {
     "placeholders": {

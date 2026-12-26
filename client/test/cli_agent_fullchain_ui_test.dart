@@ -1697,7 +1697,7 @@ void main() {
         await tester.ensureVisible(countInput);
         await tester.enterText(countInput, 'abc');
         await tester.pump();
-        expect(find.text('请输入整数。'), findsOneWidget);
+        expect(find.text('请输入整数'), findsOneWidget);
         expect(submitBtn().onPressed, isNull);
         await tester.enterText(countInput, '8');
         await tester.pump();
@@ -1707,7 +1707,7 @@ void main() {
         await tester.ensureVisible(ratioInput);
         await tester.enterText(ratioInput, 'NaN');
         await tester.pump();
-        expect(find.text('请输入有效数值。'), findsOneWidget);
+        expect(find.text('请输入有效数值'), findsOneWidget);
         expect(submitBtn().onPressed, isNull);
         await tester.enterText(ratioInput, '1.5');
         await tester.pump();

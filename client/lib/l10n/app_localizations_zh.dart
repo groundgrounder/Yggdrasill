@@ -4404,29 +4404,29 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get agentUserInputErrRequired => '请填写此项。';
+  String get agentUserInputErrRequired => '请填写此项';
 
   @override
-  String get agentUserInputErrOtherEmpty => '请填写自定义内容。';
+  String get agentUserInputErrOtherEmpty => '请填写自定义内容';
 
   @override
   String agentUserInputErrTooFew(int min) {
-    return '至少选择 $min 项。';
+    return '至少选择 $min 项';
   }
 
   @override
   String agentUserInputErrTooMany(int max) {
-    return '最多选择 $max 项。';
+    return '最多选择 $max 项';
   }
 
   @override
-  String get agentUserInputErrInvalidInt => '请输入整数。';
+  String get agentUserInputErrInvalidInt => '请输入整数';
 
   @override
-  String get agentUserInputErrInvalidNum => '请输入有效数值。';
+  String get agentUserInputErrInvalidNum => '请输入有效数值';
 
   @override
-  String get agentUserInputErrInvalidOption => '请选择有效选项。';
+  String get agentUserInputErrInvalidOption => '请选择有效选项';
 
   @override
   String agentUserInputFailedToast(String detail) {
