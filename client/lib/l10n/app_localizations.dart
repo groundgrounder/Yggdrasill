@@ -8079,6 +8079,18 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'请在设置中选择本机 CLI 预设或填写自定义命令路径。'**
   String get agentCliNotConfiguredBody;
+
+  /// No description provided for @markdownCopyCodeTooltip.
+  ///
+  /// In zh, this message translates to:
+  /// **'复制代码'**
+  String get markdownCopyCodeTooltip;
+
+  /// No description provided for @markdownCodeCopiedTooltip.
+  ///
+  /// In zh, this message translates to:
+  /// **'已复制'**
+  String get markdownCodeCopiedTooltip;
 }
 
 class _AppLocalizationsDelegate

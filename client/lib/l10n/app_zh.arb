@@ -2617,5 +2617,7 @@
       }
     }
   },
-  "agentCliNotConfiguredBody": "请在设置中选择本机 CLI 预设或填写自定义命令路径。"
+  "agentCliNotConfiguredBody": "请在设置中选择本机 CLI 预设或填写自定义命令路径。",
+  "markdownCopyCodeTooltip": "复制代码",
+  "markdownCodeCopiedTooltip": "已复制"
 }

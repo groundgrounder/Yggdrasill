@@ -4348,4 +4348,10 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get agentCliNotConfiguredBody => '请在设置中选择本机 CLI 预设或填写自定义命令路径。';
+
+  @override
+  String get markdownCopyCodeTooltip => '复制代码';
+
+  @override
+  String get markdownCodeCopiedTooltip => '已复制';
 }
