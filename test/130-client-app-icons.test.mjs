@@ -93,6 +93,161 @@ function decodePngRgba(buf) {
   return {width, height, pixels};
 }
 
+function crc32(buf) {
+  let c = 0xffffffff;
+  for (let i = 0; i < buf.length; i++) {
+    c ^= buf[i];
+    for (let k = 0; k < 8; k++) {
+      c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+    }
+  }
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+function pngChunkForTest(type, data) {
+  const typeBuf = Buffer.from(type, 'ascii');
+  const lenBuf = Buffer.alloc(4);
+  lenBuf.writeUInt32BE(data.length, 0);
+  const crcBuf = Buffer.alloc(4);
+  crcBuf.writeUInt32BE(crc32(Buffer.concat([typeBuf, data])), 0);
+  return Buffer.concat([lenBuf, typeBuf, data, crcBuf]);
+}
+
+const PNG_SIGNATURE_FOR_TEST = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+
+function reencodePng(width, height, pixels, {level = 9, filter = 0, splitIdat = false} = {}) {
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 6;
+  ihdr[10] = 0;
+  ihdr[11] = 0;
+  ihdr[12] = 0;
+  const bpp = 4;
+  const stride = width * bpp;
+  const raw = Buffer.alloc((stride + 1) * height);
+  for (let y = 0; y < height; y++) {
+    const rowOff = y * stride;
+    const rawOff = y * (stride + 1);
+    raw[rawOff] = filter;
+    for (let x = 0; x < stride; x++) {
+      const value = pixels[rowOff + x];
+      if (filter === 0) {
+        raw[rawOff + 1 + x] = value;
+      } else if (filter === 1) {
+        const left = x >= bpp ? pixels[rowOff + x - bpp] : 0;
+        raw[rawOff + 1 + x] = (value - left) & 0xff;
+      } else if (filter === 2) {
+        const up = y > 0 ? pixels[rowOff - stride + x] : 0;
+        raw[rawOff + 1 + x] = (value - up) & 0xff;
+      } else if (filter === 3) {
+        const left = x >= bpp ? pixels[rowOff + x - bpp] : 0;
+        const up = y > 0 ? pixels[rowOff - stride + x] : 0;
+        raw[rawOff + 1 + x] = (value - ((left + up) >> 1)) & 0xff;
+      } else if (filter === 4) {
+        const left = x >= bpp ? pixels[rowOff + x - bpp] : 0;
+        const up = y > 0 ? pixels[rowOff - stride + x] : 0;
+        const upLeft = y > 0 && x >= bpp ? pixels[rowOff - stride + x - bpp] : 0;
+        raw[rawOff + 1 + x] = (value - paethPredictor(left, up, upLeft)) & 0xff;
+      } else {
+        throw new Error(`unsupported filter ${filter}`);
+      }
+    }
+  }
+  const compressed = zlib.deflateSync(raw, {level});
+  const idats =
+    splitIdat && compressed.length >= 2
+      ? [compressed.subarray(0, Math.floor(compressed.length / 2)), compressed.subarray(Math.floor(compressed.length / 2))]
+      : [compressed];
+  return Buffer.concat([
+    PNG_SIGNATURE_FOR_TEST,
+    pngChunkForTest('IHDR', ihdr),
+    ...idats.map((part) => pngChunkForTest('IDAT', part)),
+    pngChunkForTest('IEND', Buffer.alloc(0)),
+  ]);
+}
+
+function readIcoEntries(buf) {
+  const count = buf.readUInt16LE(4);
+  const entries = [];
+  for (let i = 0; i < count; i++) {
+    const entryOff = 6 + i * 16;
+    const bytesInRes = buf.readUInt32LE(entryOff + 8);
+    const imageOffset = buf.readUInt32LE(entryOff + 12);
+    entries.push({
+      widthByte: buf[entryOff],
+      heightByte: buf[entryOff + 1],
+      png: buf.subarray(imageOffset, imageOffset + bytesInRes),
+    });
+  }
+  return entries;
+}
+
+function encodeIcoForTest(entries) {
+  const header = Buffer.alloc(6);
+  header.writeUInt16LE(0, 0);
+  header.writeUInt16LE(1, 2);
+  header.writeUInt16LE(entries.length, 4);
+  const dirs = [];
+  let offset = 6 + entries.length * 16;
+  for (const entry of entries) {
+    const dir = Buffer.alloc(16);
+    dir[0] = entry.widthByte;
+    dir[1] = entry.heightByte;
+    dir[2] = 0;
+    dir[3] = 0;
+    dir.writeUInt16LE(1, 4);
+    dir.writeUInt16LE(32, 6);
+    dir.writeUInt32LE(entry.png.length, 8);
+    dir.writeUInt32LE(offset, 12);
+    dirs.push(dir);
+    offset += entry.png.length;
+  }
+  return Buffer.concat([header, ...dirs, ...entries.map((entry) => entry.png)]);
+}
+
+function rebuildIco(buf, transformPng) {
+  return encodeIcoForTest(
+    readIcoEntries(buf).map((entry, index) => ({
+      widthByte: entry.widthByte,
+      heightByte: entry.heightByte,
+      png: transformPng(entry.png, index),
+    })),
+  );
+}
+
+function createTempIconTree(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ygg-icon-tree-'));
+  t.after(() => fs.rmSync(root, {recursive: true, force: true}));
+  const clientRoot = path.join(root, 'client');
+  const scriptsDir = path.join(clientRoot, 'scripts');
+  fs.mkdirSync(scriptsDir, {recursive: true});
+  const generator = path.join(scriptsDir, 'generate-app-icons.mjs');
+  fs.copyFileSync(GENERATOR, generator);
+  for (const rel of [
+    path.join('macos', 'Runner', 'AppIcon.icon'),
+    path.join('macos', 'Runner', 'Assets.xcassets', 'AppIcon.appiconset'),
+    path.join('linux', 'packaging', 'icons'),
+    path.join('windows', 'runner', 'resources', 'app_icon.ico'),
+    path.join('android', 'app', 'src', 'main', 'res'),
+  ]) {
+    const src = path.join(CLIENT_DIR, rel);
+    const dst = path.join(clientRoot, rel);
+    fs.mkdirSync(path.dirname(dst), {recursive: true});
+    if (fs.statSync(src).isDirectory()) {
+      fs.cpSync(src, dst, {recursive: true});
+    } else {
+      fs.copyFileSync(src, dst);
+    }
+  }
+  return {root, clientRoot, generator};
+}
+
+function runGeneratorCheck(generator) {
+  return spawnSync(process.execPath, [generator, '--check'], {encoding: 'utf8'});
+}
+
 function opaqueStats(png) {
   const {width, height, pixels} = png;
   const alphaAt = (x, y) => pixels[(y * width + x) * 4 + 3];
@@ -368,4 +523,123 @@ exit 99
   assert.equal(assetInfo.status, 0, assetInfo.stderr);
   assert.match(assetInfo.stdout, /"IconGroup"/);
   assert.match(assetInfo.stdout, /"IconImageStack"/);
+});
+
+test('generate-app-icons.mjs --check accepts cross-zlib recompression, split IDAT chunks, and non-zero row filters', (t) => {
+  const tree = createTempIconTree(t);
+
+  const pngAbs = path.join(tree.clientRoot, 'linux', 'packaging', 'icons', 'app_icon_128.png');
+  const pngOriginal = fs.readFileSync(pngAbs);
+  const decodedPng = decodePngRgba(pngOriginal);
+  const reencodedPng = reencodePng(decodedPng.width, decodedPng.height, decodedPng.pixels, {
+    level: 1,
+    filter: 1,
+    splitIdat: true,
+  });
+  assert.equal(
+    reencodedPng.equals(pngOriginal),
+    false,
+    're-encoded PNG bytes must differ from the deterministic baseline',
+  );
+  fs.writeFileSync(pngAbs, reencodedPng);
+
+  const icoAbs = path.join(tree.clientRoot, 'windows', 'runner', 'resources', 'app_icon.ico');
+  const icoOriginal = fs.readFileSync(icoAbs);
+  const rebuiltIco = rebuildIco(icoOriginal, (pngBuf) => {
+    const decoded = decodePngRgba(pngBuf);
+    return reencodePng(decoded.width, decoded.height, decoded.pixels, {level: 6, splitIdat: true});
+  });
+  assert.equal(rebuiltIco.equals(icoOriginal), false, 'rebuilt ICO bytes must differ from the deterministic baseline');
+  fs.writeFileSync(icoAbs, rebuiltIco);
+
+  const res = runGeneratorCheck(tree.generator);
+  assert.equal(res.status, 0, `--check should accept semantically equivalent payloads:\n${res.stdout}\n${res.stderr}`);
+  assert.match(res.stdout, /24 files match deterministically/);
+});
+
+test('generate-app-icons.mjs --check rejects a single-pixel ±1 RGBA drift in PNG and ICO payloads', (t) => {
+  const tree = createTempIconTree(t);
+
+  const pngAbs = path.join(
+    tree.clientRoot,
+    'macos',
+    'Runner',
+    'Assets.xcassets',
+    'AppIcon.appiconset',
+    'app_icon_16.png',
+  );
+  const pngOriginal = fs.readFileSync(pngAbs);
+  const decoded = decodePngRgba(pngOriginal);
+  let target = 0;
+  for (let i = 0; i < decoded.pixels.length; i += 4) {
+    if (decoded.pixels[i + 3] > 0) {
+      target = i;
+      break;
+    }
+  }
+  decoded.pixels[target] = decoded.pixels[target] > 0 ? decoded.pixels[target] - 1 : decoded.pixels[target] + 1;
+  fs.writeFileSync(pngAbs, reencodePng(decoded.width, decoded.height, decoded.pixels, {level: 9}));
+
+  let res = runGeneratorCheck(tree.generator);
+  assert.equal(res.status, 1, `expected drift failure:\n${res.stdout}\n${res.stderr}`);
+  assert.match(res.stderr, /DRIFT\s+client\/macos\/Runner\/Assets\.xcassets\/AppIcon\.appiconset\/app_icon_16\.png/);
+
+  fs.writeFileSync(pngAbs, pngOriginal);
+
+  const icoAbs = path.join(tree.clientRoot, 'windows', 'runner', 'resources', 'app_icon.ico');
+  const icoOriginal = fs.readFileSync(icoAbs);
+  const icoDrifted = rebuildIco(icoOriginal, (pngBuf, index) => {
+    if (index !== 0) return pngBuf;
+    const entry = decodePngRgba(pngBuf);
+    let entryTarget = 0;
+    for (let i = 0; i < entry.pixels.length; i += 4) {
+      if (entry.pixels[i + 3] > 0) {
+        entryTarget = i;
+        break;
+      }
+    }
+    entry.pixels[entryTarget] =
+      entry.pixels[entryTarget] > 0 ? entry.pixels[entryTarget] - 1 : entry.pixels[entryTarget] + 1;
+    return reencodePng(entry.width, entry.height, entry.pixels, {level: 9});
+  });
+  assert.equal(icoDrifted.equals(icoOriginal), false);
+  fs.writeFileSync(icoAbs, icoDrifted);
+
+  res = runGeneratorCheck(tree.generator);
+  assert.equal(res.status, 1, `expected ICO drift failure:\n${res.stdout}\n${res.stderr}`);
+  assert.match(res.stderr, /DRIFT\s+client\/windows\/runner\/resources\/app_icon\.ico/);
+});
+
+test('generate-app-icons.mjs --check rejects a PNG with a corrupted chunk CRC32', (t) => {
+  const tree = createTempIconTree(t);
+  const pngAbs = path.join(tree.clientRoot, 'android', 'app', 'src', 'main', 'res', 'mipmap-mdpi', 'ic_launcher.png');
+  const buf = Buffer.from(fs.readFileSync(pngAbs));
+  let offset = 8;
+  let corrupted = false;
+  while (offset + 12 <= buf.length) {
+    const len = buf.readUInt32BE(offset);
+    const type = buf.subarray(offset + 4, offset + 8).toString('ascii');
+    if (type === 'IDAT') {
+      buf[offset + 8 + len + 3] ^= 0x01;
+      corrupted = true;
+      break;
+    }
+    offset += 12 + len;
+  }
+  assert.equal(corrupted, true, 'expected an IDAT chunk to corrupt');
+  fs.writeFileSync(pngAbs, buf);
+
+  const res = runGeneratorCheck(tree.generator);
+  assert.equal(res.status, 1, `expected CRC failure:\n${res.stdout}\n${res.stderr}`);
+  assert.match(res.stderr, /DRIFT\s+client\/android\/app\/src\/main\/res\/mipmap-mdpi\/ic_launcher\.png/);
+});
+
+test('generate-app-icons.mjs --check reports missing icon assets', (t) => {
+  const tree = createTempIconTree(t);
+  const target = path.join(tree.clientRoot, 'android', 'app', 'src', 'main', 'res', 'mipmap-anydpi-v26', 'ic_launcher.xml');
+  fs.rmSync(target);
+
+  const res = runGeneratorCheck(tree.generator);
+  assert.equal(res.status, 1, `expected missing-file failure:\n${res.stdout}\n${res.stderr}`);
+  assert.match(res.stderr, /MISSING\s+client\/android\/app\/src\/main\/res\/mipmap-anydpi-v26\/ic_launcher\.xml/);
 });

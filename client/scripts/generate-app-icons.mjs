@@ -397,6 +397,158 @@ function crc32(buf) {
   return (c ^ 0xffffffff) >>> 0;
 }
 
+// --- Semantically Equivalent Canonical Payloads (cross-architecture zlib tolerance) ---
+const PNG_SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+
+function paethPredictor(a, b, c) {
+  const p = a + b - c;
+  const pa = Math.abs(p - a);
+  const pb = Math.abs(p - b);
+  const pc = Math.abs(p - c);
+  if (pa <= pb && pa <= pc) return a;
+  if (pb <= pc) return b;
+  return c;
+}
+
+function unfilterPngScanlines(raw, width, height) {
+  const bpp = 4;
+  const stride = width * bpp;
+  const pixels = Buffer.alloc(stride * height);
+  let pos = 0;
+  for (let y = 0; y < height; y++) {
+    const filter = raw[pos++];
+    if (filter > 4) return null;
+    const rowOff = y * stride;
+    for (let x = 0; x < stride; x++) {
+      const encoded = raw[pos++];
+      const left = x >= bpp ? pixels[rowOff + x - bpp] : 0;
+      const up = y > 0 ? pixels[rowOff - stride + x] : 0;
+      const upLeft = y > 0 && x >= bpp ? pixels[rowOff - stride + x - bpp] : 0;
+      let value = encoded;
+      if (filter === 1) value = (encoded + left) & 0xff;
+      else if (filter === 2) value = (encoded + up) & 0xff;
+      else if (filter === 3) value = (encoded + ((left + up) >> 1)) & 0xff;
+      else if (filter === 4) value = (encoded + paethPredictor(left, up, upLeft)) & 0xff;
+      pixels[rowOff + x] = value;
+    }
+  }
+  return pos === raw.length ? pixels : null;
+}
+
+/**
+ * Canonical PNG payload: IHDR (13 bytes) + unfiltered RGBA pixels.
+ * Returns null on any signature/chunk/CRC/IHDR/inflate/length/filter violation.
+ */
+function canonicalPngPayload(buf) {
+  if (buf.length < 8 || !buf.subarray(0, 8).equals(PNG_SIGNATURE)) return null;
+  let offset = 8;
+  let ihdr = null;
+  let width = 0;
+  let height = 0;
+  let sawIend = false;
+  const idatChunks = [];
+  while (offset < buf.length) {
+    if (offset + 12 > buf.length) return null;
+    const len = buf.readUInt32BE(offset);
+    if (len > 0x7fffffff) return null;
+    const typeStart = offset + 4;
+    const dataStart = offset + 8;
+    const dataEnd = dataStart + len;
+    if (dataEnd + 4 > buf.length) return null;
+    const type = buf.subarray(typeStart, dataStart).toString('ascii');
+    if (buf.readUInt32BE(dataEnd) !== crc32(buf.subarray(typeStart, dataEnd))) return null;
+    const data = buf.subarray(dataStart, dataEnd);
+    if (type === 'IHDR') {
+      if (ihdr !== null || offset !== 8 || len !== 13) return null;
+      if (data[8] !== 8 || data[9] !== 6 || data[10] !== 0 || data[11] !== 0 || data[12] !== 0) return null;
+      width = data.readUInt32BE(0);
+      height = data.readUInt32BE(4);
+      if (width === 0 || height === 0 || width > 0x7fffffff || height > 0x7fffffff) return null;
+      ihdr = Buffer.from(data);
+    } else if (type === 'IDAT') {
+      if (ihdr === null || sawIend) return null;
+      idatChunks.push(data);
+    } else if (type === 'IEND') {
+      if (ihdr === null || len !== 0 || sawIend) return null;
+      sawIend = true;
+      offset = dataEnd + 4;
+      break;
+    } else {
+      return null;
+    }
+    offset = dataEnd + 4;
+  }
+  if (ihdr === null || !sawIend || offset !== buf.length || idatChunks.length === 0) return null;
+
+  const stride = width * 4;
+  const expectedRawLength = (stride + 1) * height;
+  if (!Number.isSafeInteger(expectedRawLength)) return null;
+
+  let raw;
+  try {
+    raw = zlib.inflateSync(Buffer.concat(idatChunks));
+  } catch {
+    return null;
+  }
+  if (raw.length !== expectedRawLength) return null;
+  const rgba = unfilterPngScanlines(raw, width, height);
+  if (rgba === null) return null;
+  return Buffer.concat([ihdr, rgba]);
+}
+
+/**
+ * Canonical ICO payload: concatenated canonical PNG payloads of all entries.
+ * Returns null on header/directory/metadata/bounds/contiguity/PNG violations.
+ */
+function canonicalIcoPayload(buf) {
+  if (buf.length < 6) return null;
+  if (buf.readUInt16LE(0) !== 0 || buf.readUInt16LE(2) !== 1) return null;
+  const count = buf.readUInt16LE(4);
+  if (count === 0) return null;
+  const dirEnd = 6 + count * 16;
+  if (dirEnd > buf.length) return null;
+
+  const entries = [];
+  for (let i = 0; i < count; i++) {
+    const entryOff = 6 + i * 16;
+    const widthByte = buf[entryOff];
+    const heightByte = buf[entryOff + 1];
+    if (buf[entryOff + 2] !== 0 || buf[entryOff + 3] !== 0) return null;
+    if (buf.readUInt16LE(entryOff + 4) !== 1 || buf.readUInt16LE(entryOff + 6) !== 32) return null;
+    const bytesInRes = buf.readUInt32LE(entryOff + 8);
+    const imageOffset = buf.readUInt32LE(entryOff + 12);
+    if (bytesInRes === 0 || imageOffset < dirEnd || imageOffset + bytesInRes > buf.length) return null;
+    entries.push({widthByte, heightByte, bytesInRes, imageOffset});
+  }
+
+  const sorted = [...entries].sort((a, b) => a.imageOffset - b.imageOffset);
+  let cursor = dirEnd;
+  for (const entry of sorted) {
+    if (entry.imageOffset !== cursor) return null;
+    cursor = entry.imageOffset + entry.bytesInRes;
+  }
+  if (cursor !== buf.length) return null;
+
+  const payloads = [];
+  for (const entry of entries) {
+    const png = canonicalPngPayload(buf.subarray(entry.imageOffset, entry.imageOffset + entry.bytesInRes));
+    if (png === null) return null;
+    const width = png.readUInt32BE(0);
+    const height = png.readUInt32BE(4);
+    const expectedWidthByte = width >= 256 ? 0 : width;
+    const expectedHeightByte = height >= 256 ? 0 : height;
+    if (entry.widthByte !== expectedWidthByte || entry.heightByte !== expectedHeightByte) return null;
+    payloads.push(png);
+  }
+  return Buffer.concat(payloads);
+}
+
+function canonicalPayload(relPath, buf) {
+  if (relPath.endsWith('.png')) return canonicalPngPayload(buf);
+  if (relPath.endsWith('.ico')) return canonicalIcoPayload(buf);
+  return buf;
+}
+
 function pngChunk(type, data) {
   const typeBuf = Buffer.from(type, 'ascii');
   const lenBuf = Buffer.alloc(4);
@@ -688,9 +840,12 @@ function main() {
         diffs.push(`MISSING  client/${relPath}`);
         continue;
       }
+      const expectedCanon = canonicalPayload(relPath, expected);
       const actual = fs.readFileSync(abs);
-      if (!actual.equals(expected)) {
-        diffs.push(`DRIFT    client/${relPath} (disk=${sha256(actual).slice(0, 12)}, expected=${sha256(expected).slice(0, 12)})`);
+      const actualCanon = canonicalPayload(relPath, actual);
+      if (actualCanon === null || !actualCanon.equals(expectedCanon)) {
+        const diskHash = sha256(actualCanon ?? actual).slice(0, 12);
+        diffs.push(`DRIFT    client/${relPath} (disk=${diskHash}, expected=${sha256(expectedCanon).slice(0, 12)})`);
       }
     }
     if (diffs.length > 0) {
@@ -704,6 +859,14 @@ function main() {
 
   for (const [relPath, buf] of assets) {
     const abs = path.join(clientDir, relPath);
+    if (fs.existsSync(abs)) {
+      const expectedCanon = canonicalPayload(relPath, buf);
+      const diskCanon = canonicalPayload(relPath, fs.readFileSync(abs));
+      if (diskCanon !== null && diskCanon.equals(expectedCanon)) {
+        console.log(`[icon] client/${relPath} (unchanged)`);
+        continue;
+      }
+    }
     fs.mkdirSync(path.dirname(abs), { recursive: true });
     fs.writeFileSync(abs, buf);
     console.log(`[icon] client/${relPath} (${buf.length} bytes)`);
