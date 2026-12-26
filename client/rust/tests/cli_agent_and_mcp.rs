@@ -1,0 +1,1378 @@
+use std::collections::BTreeMap;
+use std::ffi::{OsStr, OsString};
+use std::fs;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use serde_json::{json, Value};
+
+use ygg_rust_core::api::agent::save_instructions;
+use ygg_rust_core::cli_agent::{
+    build_environment, build_search_paths, discover_cli_presets_in, load_cli_agents_config,
+    resolve_executable_in, save_cli_agents_config, test_cli_connection, validate_cli_agents_config,
+    AgentEvent, AgentRuntime, ApprovalDecision, CliAdapter, CliAgentProfile, CliAgentsConfig,
+    PermissionMode, ProxyEndpoint, ProxyMode, ProxyPolicy, SessionConfig, TurnInput, TurnStatus,
+    CLI_AGENT_PRESETS, CUSTOM_PRESET_ID,
+};
+use ygg_rust_core::llm::{
+    cancel_request, stream_chat_completion, LlmMessage, LlmResponseMode, LlmStreamEvent,
+    LlmStreamEventKind, LlmStreamRequest,
+};
+use ygg_rust_core::mcp::{format_mcp_client_config_json, resolve_bundled_mcp_binary_from};
+use ygg_rust_core::storage::{load_settings, save_settings, AppSettings};
+use ygg_rust_core::{
+    list_turn_snapshots, rollback_turn_snapshot, AgentFileChangeKind, AgentProjectTarget,
+    DirectoryTurnSnapshot, SnapshotProject,
+};
+
+static TEST_SEQ: AtomicU64 = AtomicU64::new(1);
+
+struct TempDir {
+    path: PathBuf,
+}
+
+impl TempDir {
+    fn new(label: &str) -> Self {
+        let seq = TEST_SEQ.fetch_add(1, Ordering::Relaxed);
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        let path = std::env::temp_dir().join(format!(
+            "ygg-core01-{label}-{}-{seq}-{nanos}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&path).expect("创建测试临时目录失败");
+        Self { path }
+    }
+
+    fn path(&self) -> &Path {
+        &self.path
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.path);
+    }
+}
+
+fn find_node() -> String {
+    resolve_executable_in("node", None, None).expect("测试环境需要可用的 node 可执行文件")
+}
+
+#[cfg(unix)]
+fn write_executable(path: &Path, content: &str) {
+    use std::os::unix::fs::PermissionsExt;
+    fs::write(path, content).expect("写入测试可执行脚本失败");
+    let mut perms = fs::metadata(path).unwrap().permissions();
+    perms.set_mode(0o755);
+    fs::set_permissions(path, perms).unwrap();
+}
+
+fn mock_acp_script() -> String {
+    r#"
+const fs = require('fs');
+const readline = require('readline');
+
+const auditPath = process.env.MOCK_AUDIT_FILE || '';
+const mode = process.env.MOCK_MODE || 'normal';
+const hangPidFile = process.env.MOCK_PID_FILE || '';
+
+function audit(obj) {
+  if (!auditPath) return;
+  fs.appendFileSync(auditPath, JSON.stringify(obj) + '\n');
+}
+
+function send(obj) {
+  process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...obj }) + '\n');
+}
+
+if (hangPidFile) {
+  fs.writeFileSync(hangPidFile, String(process.pid));
+}
+
+const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
+let pendingPromptId = null;
+
+rl.on('line', (line) => {
+  if (!line.trim()) return;
+  const msg = JSON.parse(line);
+  if (msg.method === 'initialize') {
+    send({
+      id: msg.id,
+      result: {
+        protocolVersion: 1,
+        agentInfo: { name: 'mock-acp', version: '1.0.0' },
+        agentCapabilities: { loadSession: true, sessionCapabilities: { close: {} } },
+      },
+    });
+  } else if (msg.method === 'session/new') {
+    audit({ type: 'new', cwd: msg.params.cwd, mcpServers: msg.params.mcpServers });
+    send({
+      id: msg.id,
+      result: {
+        sessionId: 'acp-sess-1',
+        configOptions: [
+          {
+            id: 'model',
+            category: 'model',
+            currentValue: 'mock-a',
+            options: [
+              { value: 'mock-a', name: 'Mock A' },
+              { value: 'mock-b', name: 'Mock B' },
+            ],
+          },
+          {
+            id: 'thought',
+            category: 'thought_level',
+            currentValue: 'medium',
+            options: [
+              { value: 'low', name: 'Low' },
+              { value: 'medium', name: 'Medium' },
+              { value: 'high', name: 'High' },
+            ],
+          },
+        ],
+      },
+    });
+  } else if (msg.method === 'session/set_config_option') {
+    audit({ type: 'set_config', configId: msg.params.configId, value: msg.params.value });
+    send({ id: msg.id, result: {} });
+  } else if (msg.method === 'session/prompt') {
+    pendingPromptId = msg.id;
+    const text = (msg.params.prompt && msg.params.prompt[0] && msg.params.prompt[0].text) || '';
+    audit({ type: 'prompt', text, cwd: process.cwd() });
+    if (mode === 'hang') {
+      send({
+        method: 'session/update',
+        params: {
+          sessionId: 'acp-sess-1',
+          update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: '开始生成' } },
+        },
+      });
+      return;
+    }
+    send({
+      method: 'session/update',
+      params: {
+        sessionId: 'acp-sess-1',
+        update: { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: '思考过程' } },
+      },
+    });
+    send({
+      id: 'perm-1',
+      method: 'session/request_permission',
+      params: {
+        sessionId: 'acp-sess-1',
+        toolCall: { toolCallId: 'tool-1', title: '写入测试文件' },
+        options: [
+          { optionId: 'allow_once_id', name: '允许一次', kind: 'allow_once' },
+          { optionId: 'reject_once_id', name: '拒绝', kind: 'reject_once' },
+        ],
+      },
+    });
+  } else if (msg.id === 'perm-1' && msg.result) {
+    audit({ type: 'perm_result', result: msg.result });
+    send({
+      method: 'session/update',
+      params: {
+        sessionId: 'acp-sess-1',
+        update: {
+          sessionUpdate: 'tool_call',
+          toolCallId: 'tool-1',
+          kind: 'edit',
+          title: '写入测试文件',
+          status: 'completed',
+        },
+      },
+    });
+    send({
+      method: 'session/update',
+      params: {
+        sessionId: 'acp-sess-1',
+        update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: '{"ok":true}' } },
+      },
+    });
+    if (pendingPromptId !== null) {
+      send({ id: pendingPromptId, result: { stopReason: 'end_turn' } });
+      pendingPromptId = null;
+    }
+  } else if (msg.method === 'session/cancel') {
+    audit({ type: 'cancel' });
+    if (pendingPromptId !== null) {
+      send({ id: pendingPromptId, result: { stopReason: 'cancelled' } });
+      pendingPromptId = null;
+    }
+  } else if (msg.method === 'session/close') {
+    send({ id: msg.id, result: {} });
+  }
+});
+"#
+    .to_string()
+}
+
+fn mock_codex_script() -> String {
+    r#"
+const fs = require('fs');
+const readline = require('readline');
+
+const auditPath = process.env.MOCK_AUDIT_FILE || '';
+
+function audit(obj) {
+  if (!auditPath) return;
+  fs.appendFileSync(auditPath, JSON.stringify(obj) + '\n');
+}
+
+function send(obj) {
+  process.stdout.write(JSON.stringify(obj) + '\n');
+}
+
+const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
+let activeTurnId = null;
+
+rl.on('line', (line) => {
+  if (!line.trim()) return;
+  const msg = JSON.parse(line);
+  if (msg.method === 'initialize') {
+    send({ id: msg.id, result: { userAgent: 'mock-codex/0.9.0' } });
+  } else if (msg.method === 'thread/start') {
+    audit({
+      type: 'thread_start',
+      cwd: msg.params.cwd,
+      sandbox: msg.params.sandbox,
+      approvalPolicy: msg.params.approvalPolicy,
+      config: msg.params.config,
+    });
+    send({
+      id: msg.id,
+      result: {
+        thread: { id: 'codex-thread-1' },
+        model: 'codex-m1',
+        reasoningEffort: 'low',
+      },
+    });
+  } else if (msg.method === 'model/list') {
+    send({
+      id: msg.id,
+      result: {
+        data: [
+          {
+            model: 'codex-m1',
+            displayName: 'Codex M1',
+            defaultReasoningEffort: 'low',
+            supportedReasoningEfforts: [
+              { reasoningEffort: 'low', description: 'fast' },
+              { reasoningEffort: 'high', description: 'deep' },
+            ],
+          },
+          {
+            model: 'codex-m2',
+            displayName: 'Codex M2',
+            defaultReasoningEffort: 'high',
+            supportedReasoningEfforts: [
+              { reasoningEffort: 'high', description: 'deep' },
+            ],
+          },
+        ],
+      },
+    });
+  } else if (msg.method === 'turn/start') {
+    activeTurnId = 'turn-codex-1';
+    const text = (msg.params.input && msg.params.input[0] && msg.params.input[0].text) || '';
+    audit({ type: 'turn_start', text, cwd: process.cwd() });
+    send({ id: msg.id, result: { turn: { id: activeTurnId } } });
+    send({
+      method: 'turn/started',
+      params: { threadId: 'codex-thread-1', turn: { id: activeTurnId } },
+    });
+    send({
+      method: 'item/reasoning/textDelta',
+      params: { threadId: 'codex-thread-1', turnId: activeTurnId, itemId: 'r1', delta: '推演中' },
+    });
+    send({
+      id: 'codex-perm-1',
+      method: 'item/commandExecution/requestApproval',
+      params: {
+        threadId: 'codex-thread-1',
+        turnId: activeTurnId,
+        itemId: 'c1',
+        command: 'rm -rf /tmp/never',
+        availableDecisions: ['accept', 'decline'],
+      },
+    });
+  } else if (msg.id === 'codex-perm-1' && msg.result) {
+    audit({ type: 'codex_perm', result: msg.result });
+    send({
+      method: 'item/agentMessage/delta',
+      params: { threadId: 'codex-thread-1', turnId: activeTurnId, itemId: 'm1', delta: 'Codex回复' },
+    });
+    send({
+      method: 'turn/completed',
+      params: { threadId: 'codex-thread-1', turn: { id: activeTurnId, status: 'completed', model: 'codex-m1' } },
+    });
+  }
+});
+"#
+    .to_string()
+}
+
+fn read_audit_lines(path: &Path) -> Vec<Value> {
+    if !path.exists() {
+        return Vec::new();
+    }
+    fs::read_to_string(path)
+        .unwrap_or_default()
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+        .map(|l| serde_json::from_str(l).expect("审计行必须是合法 JSON"))
+        .collect()
+}
+
+fn write_wrapper_script(
+    dir: &Path,
+    name: &str,
+    js_code: &str,
+    audit_file: &Path,
+    extra_env: &[(&str, &str)],
+) -> PathBuf {
+    let js_path = dir.join(format!("{name}.js"));
+    fs::write(&js_path, js_code).unwrap();
+    let node = find_node();
+    #[cfg(unix)]
+    {
+        let script_path = dir.join(name);
+        let mut body = String::from("#!/bin/sh\n");
+        body.push_str(&format!(
+            "MOCK_AUDIT_FILE='{}' ",
+            audit_file.display().to_string().replace('\'', "'\\''")
+        ));
+        for (k, v) in extra_env {
+            body.push_str(&format!("{k}='{}' ", v.replace('\'', "'\\''")));
+        }
+        body.push_str(&format!(
+            "exec '{}' '{}'\n",
+            node.replace('\'', "'\\''"),
+            js_path.display().to_string().replace('\'', "'\\''")
+        ));
+        write_executable(&script_path, &body);
+        script_path
+    }
+    #[cfg(windows)]
+    {
+        let _ = extra_env;
+        let script_path = dir.join(format!("{name}.cmd"));
+        let mut body = format!(
+            "@echo off\r\nset MOCK_AUDIT_FILE={}\r\n",
+            audit_file.display()
+        );
+        for (k, v) in extra_env {
+            body.push_str(&format!("set {k}={v}\r\n"));
+        }
+        body.push_str(&format!("\"{node}\" \"{}\"\r\n", js_path.display()));
+        fs::write(&script_path, body).unwrap();
+        script_path
+    }
+}
+
+#[test]
+fn test_presets_zero_exec_discovery_and_proxy_environment() {
+    let ids: Vec<&str> = CLI_AGENT_PRESETS.iter().map(|p| p.id).collect();
+    assert_eq!(
+        ids,
+        vec![
+            "agy",
+            "omp",
+            "codex",
+            "claude-code",
+            "opencode",
+            "hermes",
+            "pi",
+            "gemini",
+            "copilot",
+            "kimi",
+            "qwen",
+            "goose",
+            "kiro",
+        ]
+    );
+
+    let dir = TempDir::new("preset-discover");
+    let marker = dir.path().join("executed.marker");
+
+    #[cfg(unix)]
+    {
+        for bin in ["agy", "codex", "opencode"] {
+            let script = format!(
+                "#!/bin/sh\necho executed > '{}'\n",
+                marker.display().to_string().replace('\'', "'\\''")
+            );
+            write_executable(&dir.path().join(bin), &script);
+        }
+        // 非可执行文件不应被识别
+        fs::write(dir.path().join("gemini"), "#!/bin/sh\n").unwrap();
+    }
+    #[cfg(windows)]
+    {
+        for bin in ["agy.cmd", "codex.cmd", "opencode.cmd"] {
+            let script = format!("@echo off\r\necho executed > \"{}\"\r\n", marker.display());
+            fs::write(dir.path().join(bin), script).unwrap();
+        }
+    }
+
+    let discovered = discover_cli_presets_in(Some(dir.path().as_os_str()), None);
+    let found_ids: Vec<&str> = discovered.iter().map(|a| a.id.as_str()).collect();
+    assert_eq!(found_ids, vec!["agy", "codex", "opencode"]);
+    assert!(!marker.exists(), "预设发现必须零执行目标程序");
+
+    // 合并搜索路径去重
+    let joined = build_search_paths(
+        Some(dir.path().as_os_str()),
+        Some(dir.path().as_os_str()),
+        Some(dir.path()),
+        Some("tester"),
+        None,
+        None,
+        true,
+    );
+    let split: Vec<PathBuf> = std::env::split_paths(&joined).collect();
+    assert_eq!(
+        split.iter().filter(|p| p.as_path() == dir.path()).count(),
+        1,
+        "重复路径项应去重"
+    );
+
+    // 三态代理环境变量装配
+    let mut parent = BTreeMap::new();
+    parent.insert(OsString::from("HTTP_PROXY"), OsString::from("http://old:1"));
+    parent.insert(
+        OsString::from("https_proxy"),
+        OsString::from("http://old:2"),
+    );
+    parent.insert(
+        OsString::from("ALL_PROXY"),
+        OsString::from("socks5://old:3"),
+    );
+    parent.insert(OsString::from("NO_PROXY"), OsString::from("example.com"));
+
+    let (follow_env, follow_sum) =
+        build_environment(&parent, &BTreeMap::new(), &ProxyPolicy::Follow, None);
+    assert_eq!(follow_sum.mode, "follow");
+    assert_eq!(
+        follow_env.get(OsStr::new("HTTP_PROXY")),
+        Some(&OsString::from("http://old:1"))
+    );
+    let follow_no_proxy = follow_env
+        .get(OsStr::new("NO_PROXY"))
+        .unwrap()
+        .to_string_lossy();
+    assert!(follow_no_proxy.contains("127.0.0.1"));
+    assert!(follow_no_proxy.contains("localhost"));
+    assert!(follow_no_proxy.contains("::1"));
+    assert!(follow_no_proxy.contains("example.com"));
+
+    let (custom_env, custom_sum) = build_environment(
+        &parent,
+        &BTreeMap::new(),
+        &ProxyPolicy::ForceProxy(ProxyEndpoint::new("http://127.0.0.1:7890")),
+        None,
+    );
+    assert_eq!(custom_sum.mode, "force_proxy");
+    for key in [
+        "HTTP_PROXY",
+        "HTTPS_PROXY",
+        "ALL_PROXY",
+        "http_proxy",
+        "https_proxy",
+        "all_proxy",
+    ] {
+        assert_eq!(
+            custom_env.get(OsStr::new(key)),
+            Some(&OsString::from("http://127.0.0.1:7890"))
+        );
+    }
+    let custom_no_proxy = custom_env
+        .get(OsStr::new("NO_PROXY"))
+        .unwrap()
+        .to_string_lossy();
+    assert!(custom_no_proxy.contains("127.0.0.1"));
+    assert!(custom_no_proxy.contains("localhost"));
+    assert!(custom_no_proxy.contains("::1"));
+
+    let (direct_env, direct_sum) =
+        build_environment(&parent, &BTreeMap::new(), &ProxyPolicy::ForceDirect, None);
+    assert_eq!(direct_sum.mode, "force_direct");
+    for key in [
+        "HTTP_PROXY",
+        "HTTPS_PROXY",
+        "ALL_PROXY",
+        "http_proxy",
+        "https_proxy",
+        "all_proxy",
+    ] {
+        assert!(!direct_env.contains_key(OsString::from(key).as_os_str()));
+    }
+}
+
+#[test]
+fn test_cli_agents_config_persistence_and_settings_isolation() {
+    let dir = TempDir::new("cli-config-iso");
+    let app_data = dir.path().to_str().unwrap();
+
+    let default_settings = AppSettings::default();
+    save_settings(app_data, &default_settings).unwrap();
+    let settings_bytes_before = fs::read(dir.path().join("settings.json")).unwrap();
+    let meta_bytes_before = fs::read(dir.path().join(".settings_portable_meta.json")).unwrap();
+
+    let defaults = load_cli_agents_config(app_data).unwrap();
+    assert_eq!(defaults.primary_backend, "api");
+    assert_eq!(defaults.bookkeeper_backend, "api");
+    assert_eq!(defaults.permission_mode, PermissionMode::AutoApprove);
+
+    let cfg = CliAgentsConfig {
+        primary_backend: "cli".into(),
+        bookkeeper_backend: "api".into(),
+        permission_mode: PermissionMode::Interactive,
+        primary_cli: CliAgentProfile {
+            preset_id: CUSTOM_PRESET_ID.into(),
+            adapter: CliAdapter::Codex,
+            command: "/usr/bin/env".into(),
+            args: vec!["codex".into()],
+            model: "codex-m1".into(),
+            thought_level: "high".into(),
+            proxy_mode: ProxyMode::Custom,
+            proxy_url: "http://127.0.0.1:7890".into(),
+            cached_models: vec!["codex-m1".into()],
+            cached_thought_levels: vec!["low".into(), "high".into()],
+        },
+        bookkeeper_cli: CliAgentProfile::default_bookkeeper(),
+    };
+    save_cli_agents_config(app_data, &cfg).unwrap();
+    let loaded = load_cli_agents_config(app_data).unwrap();
+    assert_eq!(loaded, cfg);
+
+    // 确认 settings.json 与 portable meta 零变化
+    assert_eq!(
+        fs::read(dir.path().join("settings.json")).unwrap(),
+        settings_bytes_before
+    );
+    assert_eq!(
+        fs::read(dir.path().join(".settings_portable_meta.json")).unwrap(),
+        meta_bytes_before
+    );
+    assert_eq!(
+        serde_json::to_value(load_settings(app_data).unwrap()).unwrap(),
+        serde_json::to_value(default_settings).unwrap()
+    );
+
+    // 校验拦截非法配置
+    let mut bad = cfg.clone();
+    bad.primary_backend = "invalid".into();
+    assert!(validate_cli_agents_config(&bad).is_err());
+
+    let mut bad_proxy = cfg.clone();
+    bad_proxy.primary_cli.proxy_url = "ftp://127.0.0.1:21".into();
+    assert!(validate_cli_agents_config(&bad_proxy).is_err());
+
+    let mut bad_custom = cfg;
+    bad_custom.primary_cli.command.clear();
+    assert!(validate_cli_agents_config(&bad_custom).is_err());
+}
+
+#[test]
+fn test_acp_and_codex_connection_controls_and_interactive_approval() {
+    let dir = TempDir::new("mock-runtime");
+    let acp_audit = dir.path().join("acp.audit.jsonl");
+    let codex_audit = dir.path().join("codex.audit.jsonl");
+    let acp_bin = write_wrapper_script(dir.path(), "mock-acp", &mock_acp_script(), &acp_audit, &[]);
+    let codex_bin = write_wrapper_script(
+        dir.path(),
+        "mock-codex",
+        &mock_codex_script(),
+        &codex_audit,
+        &[],
+    );
+
+    let acp_profile = CliAgentProfile {
+        preset_id: CUSTOM_PRESET_ID.into(),
+        adapter: CliAdapter::Acp,
+        command: acp_bin.to_string_lossy().into_owned(),
+        args: vec![],
+        ..CliAgentProfile::default_primary()
+    };
+    let acp_res = test_cli_connection(&acp_profile, Some(dir.path()), Some(Duration::from_secs(5)));
+    assert!(acp_res.ok, "ACP 握手测试应成功：{:?}", acp_res.error);
+    assert_eq!(
+        acp_res
+            .models
+            .iter()
+            .map(|m| m.id.as_str())
+            .collect::<Vec<_>>(),
+        vec!["mock-a", "mock-b"]
+    );
+    assert_eq!(
+        acp_res
+            .thought_levels
+            .iter()
+            .map(|t| t.id.as_str())
+            .collect::<Vec<_>>(),
+        vec!["low", "medium", "high"]
+    );
+
+    let codex_profile = CliAgentProfile {
+        preset_id: CUSTOM_PRESET_ID.into(),
+        adapter: CliAdapter::Codex,
+        command: codex_bin.to_string_lossy().into_owned(),
+        args: vec![],
+        ..CliAgentProfile::default_primary()
+    };
+    let codex_res = test_cli_connection(
+        &codex_profile,
+        Some(dir.path()),
+        Some(Duration::from_secs(5)),
+    );
+    assert!(codex_res.ok, "Codex 握手测试应成功：{:?}", codex_res.error);
+    assert_eq!(
+        codex_res
+            .models
+            .iter()
+            .map(|m| m.id.as_str())
+            .collect::<Vec<_>>(),
+        vec!["codex-m1", "codex-m2"]
+    );
+    assert_eq!(codex_res.current_thought_level_id.as_deref(), Some("low"));
+
+    // 交互审批模式：动态切模型/思考档位 + 批准请求 + 流式接收思考/工具/正文
+    let cfg = SessionConfig {
+        adapter: CliAdapter::Acp,
+        command: acp_bin,
+        args: vec![],
+        cwd: dir.path().to_path_buf(),
+        env: BTreeMap::new(),
+        proxy: ProxyPolicy::Follow,
+        permission_mode: PermissionMode::Interactive,
+        mcp: vec![],
+    };
+    let runtime = AgentRuntime::new();
+    let session = runtime.start(cfg).unwrap();
+    session.set_model("mock-b").unwrap();
+    session.set_thought_level("high").unwrap();
+    let _turn = session.submit(TurnInput::from("测试交互审批")).unwrap();
+
+    let mut saw_thought = String::new();
+    let mut saw_text = String::new();
+    let mut saw_tool = false;
+    let mut approved = false;
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        let ev = session
+            .events()
+            .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+            .expect("等待 ACP 事件超时");
+        match ev {
+            AgentEvent::ThoughtDelta { text, .. } => saw_thought.push_str(&text),
+            AgentEvent::TextDelta { text, .. } => saw_text.push_str(&text),
+            AgentEvent::ToolUpdated(t) => saw_tool |= t.status.as_deref() == Some("completed"),
+            AgentEvent::ApprovalRequested(req) => {
+                session.decide(req.id, ApprovalDecision::AllowOnce).unwrap();
+                approved = true;
+            }
+            AgentEvent::TurnFinished { status, .. } => {
+                assert_eq!(status, TurnStatus::Completed);
+                break;
+            }
+            _ => {}
+        }
+    }
+    session.close().unwrap();
+    assert!(approved);
+    assert!(saw_tool);
+    assert_eq!(saw_thought, "思考过程");
+    assert_eq!(saw_text, "{\"ok\":true}");
+
+    let audit = read_audit_lines(&acp_audit);
+    assert!(audit
+        .iter()
+        .any(|e| e["type"] == "set_config" && e["value"] == "mock-b"));
+    assert!(audit
+        .iter()
+        .any(|e| e["type"] == "set_config" && e["value"] == "high"));
+    assert!(audit.iter().any(
+        |e| e["type"] == "perm_result" && e["result"]["outcome"]["optionId"] == "allow_once_id"
+    ));
+}
+
+fn send_mcp_line(stdin: &mut impl Write, payload: &Value) {
+    let line = serde_json::to_string(payload).unwrap();
+    writeln!(stdin, "{line}").unwrap();
+    stdin.flush().unwrap();
+}
+
+fn read_mcp_line(reader: &mut BufReader<impl Read>) -> Value {
+    let mut line = String::new();
+    let n = reader.read_line(&mut line).expect("读取 MCP stdout 失败");
+    assert!(n > 0, "MCP 服务提前关闭 stdout");
+    serde_json::from_str(line.trim()).expect("MCP stdout 行必须是合法 JSON")
+}
+
+#[test]
+fn test_yggdrasill_mcp_binary_rw_readonly_lazy_binding_and_resources() {
+    let bin = env!("CARGO_BIN_EXE_yggdrasill-mcp");
+    let help = Command::new(bin).arg("--help").output().unwrap();
+    assert!(help.status.success());
+    assert!(String::from_utf8_lossy(&help.stdout).contains("--read-only"));
+
+    let ver = Command::new(bin).arg("--version").output().unwrap();
+    assert!(ver.status.success());
+    assert!(String::from_utf8_lossy(&ver.stdout).contains("yggdrasill-mcp"));
+
+    let dir = TempDir::new("mcp-test");
+    let app_data = dir.path().join("app_data");
+    let project = dir.path().join("book");
+    fs::create_dir_all(&app_data).unwrap();
+    fs::create_dir_all(&project).unwrap();
+    save_instructions(
+        app_data.to_str().unwrap(),
+        "global",
+        None,
+        "全局写作约束：语言克制。\n",
+    )
+    .unwrap();
+
+    // 1. 无 --project 延迟绑定 + Content-Length 帧兼容 + ygg_init + ygg_check
+    let mut child = Command::new(bin)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    let mut stdout = BufReader::new(child.stdout.take().unwrap());
+
+    let init_req = serde_json::to_vec(&json!({
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "initialize",
+        "params": { "protocolVersion": "2025-03-26", "capabilities": {}, "clientInfo": { "name": "test", "version": "1" } }
+    }))
+    .unwrap();
+    write!(stdin, "Content-Length: {}\r\n\r\n", init_req.len()).unwrap();
+    stdin.write_all(&init_req).unwrap();
+    stdin.flush().unwrap();
+
+    let mut header = String::new();
+    stdout.read_line(&mut header).unwrap();
+    assert!(header.to_ascii_lowercase().starts_with("content-length:"));
+    let len: usize = header.split_once(':').unwrap().1.trim().parse().unwrap();
+    let mut sep = String::new();
+    stdout.read_line(&mut sep).unwrap();
+    let mut body = vec![0u8; len];
+    stdout.read_exact(&mut body).unwrap();
+    let init_resp: Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(init_resp["result"]["serverInfo"]["name"], "yggdrasill-mcp");
+
+    send_mcp_line(
+        &mut stdin,
+        &json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list" }),
+    );
+    let tools_resp = read_mcp_line(&mut stdout);
+    let tool_names: Vec<&str> = tools_resp["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(tool_names.len(), 41);
+    assert!(tool_names.contains(&"ygg_check"));
+    assert!(tool_names.contains(&"ygg_norms_save"));
+    assert!(tool_names.contains(&"ygg_map_validate_svg"));
+
+    send_mcp_line(
+        &mut stdin,
+        &json!({
+            "jsonrpc": "2.0",
+            "id": 3,
+            "method": "tools/call",
+            "params": {
+                "name": "ygg_init",
+                "arguments": {
+                    "project_dir": project.to_string_lossy(),
+                    "title": "MCP 测试卷"
+                }
+            }
+        }),
+    );
+    let init_world_resp = read_mcp_line(&mut stdout);
+    assert_eq!(init_world_resp["result"]["isError"], false);
+
+    send_mcp_line(
+        &mut stdin,
+        &json!({
+            "jsonrpc": "2.0",
+            "id": 4,
+            "method": "tools/call",
+            "params": {
+                "name": "ygg_check",
+                "arguments": { "project_dir": project.to_string_lossy() }
+            }
+        }),
+    );
+    let check_resp = read_mcp_line(&mut stdout);
+    assert_eq!(check_resp["result"]["isError"], false);
+    assert_eq!(
+        check_resp["result"]["structuredContent"]["summary"]["错误"].as_u64(),
+        Some(0),
+        "初始化作品检查应为 0 错误：{check_resp}"
+    );
+
+    send_mcp_line(
+        &mut stdin,
+        &json!({ "jsonrpc": "2.0", "id": 5, "method": "resources/list" }),
+    );
+    let res_list = read_mcp_line(&mut stdout);
+    let uris: Vec<&str> = res_list["result"]["resources"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["uri"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        uris,
+        vec![
+            "yggdrasill://guide",
+            "yggdrasill://instructions",
+            "yggdrasill://skills/catalog",
+        ]
+    );
+
+    send_mcp_line(
+        &mut stdin,
+        &json!({
+            "jsonrpc": "2.0",
+            "id": 6,
+            "method": "resources/read",
+            "params": { "uri": "yggdrasill://skills/catalog" }
+        }),
+    );
+    let catalog_resp = read_mcp_line(&mut stdout);
+    let catalog_json: Value = serde_json::from_str(
+        catalog_resp["result"]["contents"][0]["text"]
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(catalog_json["skills"].as_array().unwrap().len(), 16);
+    let first_skill_id = catalog_json["skills"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    send_mcp_line(
+        &mut stdin,
+        &json!({
+            "jsonrpc": "2.0",
+            "id": 7,
+            "method": "tools/call",
+            "params": {
+                "name": "load_skill",
+                "arguments": { "skill_id": first_skill_id }
+            }
+        }),
+    );
+    let skill_resp = read_mcp_line(&mut stdout);
+    assert_eq!(skill_resp["result"]["isError"], false);
+    assert!(!skill_resp["result"]["structuredContent"]["content"]
+        .as_str()
+        .unwrap_or("")
+        .is_empty());
+
+    send_mcp_line(
+        &mut stdin,
+        &json!({
+            "jsonrpc": "2.0",
+            "id": 8,
+            "method": "tools/call",
+            "params": {
+                "name": "ygg_map_validate_svg",
+                "arguments": {
+                    "svg_content": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 100 100\"><rect width=\"10\" height=\"10\"/></svg>"
+                }
+            }
+        }),
+    );
+    let svg_ok = read_mcp_line(&mut stdout);
+    assert_eq!(svg_ok["result"]["isError"], false);
+    assert_eq!(svg_ok["result"]["structuredContent"]["ok"], true);
+
+    send_mcp_line(
+        &mut stdin,
+        &json!({
+            "jsonrpc": "2.0",
+            "id": 9,
+            "method": "tools/call",
+            "params": {
+                "name": "ygg_map_validate_svg",
+                "arguments": {
+                    "svg_content": "<svg xmlns=\"http://www.w3.org/2000/svg\"><script>alert(1)</script></svg>"
+                }
+            }
+        }),
+    );
+    let svg_bad = read_mcp_line(&mut stdout);
+    assert_eq!(svg_bad["result"]["structuredContent"]["ok"], false);
+
+    drop(stdin);
+    assert!(child.wait().unwrap().success());
+
+    // 2. 绑定 --project 与 --app-data-dir：验证 ygg_norms_save 与合并指令资源
+    fs::write(project.join("AGENTS.md"), "作品指令：保持史传笔法。\n").unwrap();
+    let mut rw_child = Command::new(bin)
+        .args([
+            "--project",
+            project.to_str().unwrap(),
+            "--app-data-dir",
+            app_data.to_str().unwrap(),
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut rw_in = rw_child.stdin.take().unwrap();
+    let mut rw_out = BufReader::new(rw_child.stdout.take().unwrap());
+
+    send_mcp_line(
+        &mut rw_in,
+        &json!({
+            "jsonrpc": "2.0",
+            "id": 10,
+            "method": "resources/read",
+            "params": { "uri": "yggdrasill://instructions" }
+        }),
+    );
+    let instr = read_mcp_line(&mut rw_out);
+    let instr_text = instr["result"]["contents"][0]["text"].as_str().unwrap();
+    assert!(instr_text.contains("全局写作约束"));
+    assert!(instr_text.contains("保持史传笔法"));
+
+    send_mcp_line(
+        &mut rw_in,
+        &json!({
+            "jsonrpc": "2.0",
+            "id": 11,
+            "method": "tools/call",
+            "params": {
+                "name": "ygg_norms_save",
+                "arguments": {
+                    "category": "文风",
+                    "name": "清冷白描",
+                    "body": "多用短句，少堆修饰。"
+                }
+            }
+        }),
+    );
+    let save_resp = read_mcp_line(&mut rw_out);
+    assert_eq!(save_resp["result"]["isError"], false);
+    assert!(project.join("规范/文风/清冷白描.md").is_file());
+    assert!(!app_data.join("norms/文风/清冷白描.md").exists());
+
+    drop(rw_in);
+    assert!(rw_child.wait().unwrap().success());
+
+    // 3. --read-only 隐藏全部 17 个写工具并拒收调用
+    let mut ro_child = Command::new(bin)
+        .args(["--project", project.to_str().unwrap(), "--read-only"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut ro_in = ro_child.stdin.take().unwrap();
+    let mut ro_out = BufReader::new(ro_child.stdout.take().unwrap());
+
+    send_mcp_line(
+        &mut ro_in,
+        &json!({ "jsonrpc": "2.0", "id": 20, "method": "tools/list" }),
+    );
+    let ro_tools = read_mcp_line(&mut ro_out);
+    let ro_names: Vec<&str> = ro_tools["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(ro_names.len(), 24);
+    assert!(!ro_names.contains(&"ygg_norms_save"));
+    assert!(!ro_names.contains(&"ygg_format"));
+    assert!(!ro_names.contains(&"ygg_init"));
+
+    send_mcp_line(
+        &mut ro_in,
+        &json!({
+            "jsonrpc": "2.0",
+            "id": 21,
+            "method": "tools/call",
+            "params": {
+                "name": "ygg_norms_save",
+                "arguments": {
+                    "category": "文风",
+                    "name": "不应落盘",
+                    "body": "只读拦截测试"
+                }
+            }
+        }),
+    );
+    let denied = read_mcp_line(&mut ro_out);
+    assert_eq!(denied["error"]["code"], -32602);
+    assert!(!project.join("规范/文风/不应落盘.md").exists());
+
+    drop(ro_in);
+    assert!(ro_child.wait().unwrap().success());
+
+    // 4. 随包路径解析与外部 MCP 客户端配置 JSON
+    let resolved = resolve_bundled_mcp_binary_from(Some(Path::new(bin)), None);
+    assert_eq!(resolved.as_deref(), Some(Path::new(bin)));
+    let snippet =
+        format_mcp_client_config_json(Path::new(bin), Some(&project), Some(&app_data), true);
+    let parsed: Value = serde_json::from_str(&snippet).unwrap();
+    assert_eq!(parsed["mcpServers"]["yggdrasill"]["command"], bin);
+    assert!(parsed["mcpServers"]["yggdrasill"]["args"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|v| v == "--read-only"));
+}
+
+#[test]
+fn test_directory_turn_snapshot_captures_and_rollbacks_external_disk_edits() {
+    let dir = TempDir::new("dir-snapshot");
+    let app_data = dir.path().join("app_data");
+    let project_root = dir.path().join("work");
+    fs::create_dir_all(&app_data).unwrap();
+    fs::create_dir_all(project_root.join("世界书/角色")).unwrap();
+    fs::create_dir_all(project_root.join("世界书/地点")).unwrap();
+    fs::create_dir_all(project_root.join("外观")).unwrap();
+    fs::create_dir_all(project_root.join(".git")).unwrap();
+
+    let caocao_before = b"name: CaoCao\ntitle: Chengxiang\n".to_vec();
+    let luoyang_before = b"name: Luoyang\nregion: Sili\n".to_vec();
+    let cover_before = vec![0x89u8, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3];
+    fs::write(project_root.join("世界书/角色/曹操.txt"), &caocao_before).unwrap();
+    fs::write(project_root.join("世界书/地点/洛阳.txt"), &luoyang_before).unwrap();
+    fs::write(project_root.join("外观/封面.png"), &cover_before).unwrap();
+    fs::write(project_root.join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
+    fs::write(project_root.join(".bundled_manifest.json"), "{\"v\":1}\n").unwrap();
+
+    let target = AgentProjectTarget::LocalDirectory {
+        root_path: project_root.to_string_lossy().into_owned(),
+    };
+    let project = SnapshotProject::open(app_data.to_str().unwrap(), &target).unwrap();
+
+    // 无变更轮次不产生快照
+    let noop = DirectoryTurnSnapshot::capture_before(&project).unwrap();
+    assert!(noop
+        .capture_after_and_commit(&project, "空轮次".into())
+        .unwrap()
+        .is_none());
+
+    // 模拟外部 CLI 直接改盘：修改、删除、新建深层文件、新建空目录、修改元数据
+    let before = DirectoryTurnSnapshot::capture_before(&project).unwrap();
+    fs::write(
+        project_root.join("世界书/角色/曹操.txt"),
+        b"name: CaoCao\ntitle: WeiWang\nline3: added\n",
+    )
+    .unwrap();
+    fs::remove_file(project_root.join("世界书/地点/洛阳.txt")).unwrap();
+    fs::create_dir_all(project_root.join("世界书/新建目录/子目录")).unwrap();
+    fs::write(
+        project_root.join("世界书/新建目录/子目录/新人物.txt"),
+        "name: GuoJia\n",
+    )
+    .unwrap();
+    fs::create_dir_all(project_root.join("世界书/新建空目录")).unwrap();
+    fs::create_dir_all(project_root.join("地图")).unwrap();
+    fs::write(project_root.join("地图/测试.png"), [10u8, 20, 30]).unwrap();
+    fs::write(project_root.join(".bundled_manifest.json"), "{\"v\":2}\n").unwrap();
+
+    let summary = before
+        .capture_after_and_commit(&project, "外部 CLI 改动".into())
+        .unwrap()
+        .expect("应产出轮次快照摘要");
+
+    let by_path: BTreeMap<_, _> = summary.files.iter().map(|f| (f.path.as_str(), f)).collect();
+    assert_eq!(
+        by_path["世界书/角色/曹操.txt"].kind,
+        AgentFileChangeKind::Modified
+    );
+    assert!(by_path["世界书/角色/曹操.txt"].lines_added >= 1);
+    assert!(by_path["世界书/角色/曹操.txt"].lines_removed >= 1);
+    assert_eq!(
+        by_path["世界书/地点/洛阳.txt"].kind,
+        AgentFileChangeKind::Deleted
+    );
+    assert_eq!(
+        by_path["世界书/新建目录/子目录/新人物.txt"].kind,
+        AgentFileChangeKind::Created
+    );
+    assert_eq!(by_path["地图/测试.png"].kind, AgentFileChangeKind::Created);
+    assert!(!by_path.contains_key(".bundled_manifest.json"));
+    assert!(!by_path.contains_key(".git/HEAD"));
+
+    assert_eq!(
+        list_turn_snapshots(app_data.to_str().unwrap(), &target)
+            .unwrap()
+            .len(),
+        1
+    );
+
+    let rolled =
+        rollback_turn_snapshot(app_data.to_str().unwrap(), &target, &summary.snapshot_id).unwrap();
+    assert!(rolled.rolled_back);
+
+    assert_eq!(
+        fs::read(project_root.join("世界书/角色/曹操.txt")).unwrap(),
+        caocao_before
+    );
+    assert_eq!(
+        fs::read(project_root.join("世界书/地点/洛阳.txt")).unwrap(),
+        luoyang_before
+    );
+    assert_eq!(
+        fs::read(project_root.join("外观/封面.png")).unwrap(),
+        cover_before
+    );
+    assert!(!project_root.join("世界书/新建目录").exists());
+    assert!(!project_root.join("世界书/新建空目录").exists());
+    assert!(!project_root.join("地图/测试.png").exists());
+}
+
+#[tokio::test]
+async fn test_llm_ygg_cli_isolated_generation_for_acp_codex_and_cancel() {
+    let dir = TempDir::new("ygg-cli-llm");
+    let app_data = dir.path().join("app_data");
+    let fake_project = dir.path().join("secret_project");
+    fs::create_dir_all(&app_data).unwrap();
+    fs::create_dir_all(&fake_project).unwrap();
+
+    // 1. Mock ACP via ygg-cli://primary (app_data_dir/cli_agents.json)
+    let acp_audit = dir.path().join("llm-acp.audit.jsonl");
+    let acp_bin = write_wrapper_script(dir.path(), "llm-acp", &mock_acp_script(), &acp_audit, &[]);
+    let cfg = CliAgentsConfig {
+        primary_backend: "cli".into(),
+        bookkeeper_backend: "api".into(),
+        permission_mode: PermissionMode::AutoApprove, // ygg-cli:// 必须强制降级为 ReadOnly 拒批
+        primary_cli: CliAgentProfile {
+            preset_id: CUSTOM_PRESET_ID.into(),
+            adapter: CliAdapter::Acp,
+            command: acp_bin.to_string_lossy().into_owned(),
+            args: vec![],
+            ..CliAgentProfile::default_primary()
+        },
+        bookkeeper_cli: CliAgentProfile::default_bookkeeper(),
+    };
+    save_cli_agents_config(app_data.to_str().unwrap(), &cfg).unwrap();
+
+    let mut events = Vec::new();
+    stream_chat_completion(
+        LlmStreamRequest {
+            request_id: "cli-acp-1".into(),
+            endpoint_url: "ygg-cli://primary".into(),
+            api_key: String::new(),
+            model: "mock-a".into(),
+            messages: vec![LlmMessage {
+                role: "user".into(),
+                content: "返回测试 JSON".into(),
+            }],
+            temperature: None,
+            max_tokens: None,
+            reasoning_effort: None,
+            response_mode: LlmResponseMode::PromptJson,
+            json_schema_name: None,
+            json_schema_json: None,
+            extra_headers: vec![(
+                "x-ygg-app-data-dir".into(),
+                app_data.to_string_lossy().into_owned(),
+            )],
+        },
+        |ev| {
+            events.push(ev);
+            Ok(())
+        },
+    )
+    .await
+    .unwrap();
+
+    assert!(events
+        .iter()
+        .any(|e| e.kind == LlmStreamEventKind::ReasoningDelta && e.delta == "思考过程"));
+    assert!(events
+        .iter()
+        .any(|e| e.kind == LlmStreamEventKind::Delta && e.delta == "{\"ok\":true}"));
+    assert_eq!(
+        events.last().map(|e| e.kind),
+        Some(LlmStreamEventKind::Done)
+    );
+
+    let acp_lines = read_audit_lines(&acp_audit);
+    let new_ev = acp_lines.iter().find(|e| e["type"] == "new").unwrap();
+    let iso_cwd = PathBuf::from(new_ev["cwd"].as_str().unwrap());
+    assert_ne!(iso_cwd, fake_project);
+    assert!(!iso_cwd.exists(), "隔离临时目录应在完成后清理");
+    assert_eq!(new_ev["mcpServers"].as_array().unwrap().len(), 0);
+    assert!(acp_lines.iter().any(|e| {
+        e["type"] == "perm_result" && e["result"]["outcome"]["optionId"] == "reject_once_id"
+    }));
+    let prompt_ev = acp_lines.iter().find(|e| e["type"] == "prompt").unwrap();
+    assert!(prompt_ev["text"].as_str().unwrap().contains("JSON 对象"));
+
+    // 2. Mock Codex via x-ygg-cli-profile-json
+    let codex_audit = dir.path().join("llm-codex.audit.jsonl");
+    let codex_bin = write_wrapper_script(
+        dir.path(),
+        "llm-codex",
+        &mock_codex_script(),
+        &codex_audit,
+        &[],
+    );
+    let codex_profile = CliAgentProfile {
+        preset_id: CUSTOM_PRESET_ID.into(),
+        adapter: CliAdapter::Codex,
+        command: codex_bin.to_string_lossy().into_owned(),
+        args: vec![],
+        ..CliAgentProfile::default_primary()
+    };
+    let mut codex_events = Vec::new();
+    stream_chat_completion(
+        LlmStreamRequest {
+            request_id: "cli-codex-1".into(),
+            endpoint_url: "ygg-cli://bookkeeper".into(),
+            api_key: String::new(),
+            model: "codex-m1".into(),
+            messages: vec![LlmMessage {
+                role: "user".into(),
+                content: "Codex 测试".into(),
+            }],
+            temperature: None,
+            max_tokens: None,
+            reasoning_effort: None,
+            response_mode: LlmResponseMode::Text,
+            json_schema_name: None,
+            json_schema_json: None,
+            extra_headers: vec![(
+                "x-ygg-cli-profile-json".into(),
+                serde_json::to_string(&codex_profile).unwrap(),
+            )],
+        },
+        |ev| {
+            codex_events.push(ev);
+            Ok(())
+        },
+    )
+    .await
+    .unwrap();
+
+    assert!(codex_events
+        .iter()
+        .any(|e| e.kind == LlmStreamEventKind::ReasoningDelta && e.delta == "推演中"));
+    assert!(codex_events
+        .iter()
+        .any(|e| e.kind == LlmStreamEventKind::Delta && e.delta == "Codex回复"));
+    assert_eq!(
+        codex_events.last().map(|e| e.kind),
+        Some(LlmStreamEventKind::Done)
+    );
+
+    let codex_lines = read_audit_lines(&codex_audit);
+    let ts_ev = codex_lines
+        .iter()
+        .find(|e| e["type"] == "thread_start")
+        .unwrap();
+    assert_eq!(ts_ev["sandbox"], "read-only");
+    assert_eq!(ts_ev["approvalPolicy"], "never");
+    assert_eq!(ts_ev["config"]["mcp_servers"], json!({}));
+    assert!(!PathBuf::from(ts_ev["cwd"].as_str().unwrap()).exists());
+    assert!(codex_lines
+        .iter()
+        .any(|e| e["type"] == "codex_perm" && e["result"]["decision"] == "decline"));
+
+    // 3. Cancel in-flight ygg-cli:// stream
+    let cancel_audit = dir.path().join("llm-cancel.audit.jsonl");
+    let pid_file = dir.path().join("hang.pid");
+    let hang_bin = write_wrapper_script(
+        dir.path(),
+        "llm-hang",
+        &mock_acp_script(),
+        &cancel_audit,
+        &[
+            ("MOCK_MODE", "hang"),
+            ("MOCK_PID_FILE", pid_file.to_str().unwrap()),
+        ],
+    );
+    let hang_profile = CliAgentProfile {
+        preset_id: CUSTOM_PRESET_ID.into(),
+        adapter: CliAdapter::Acp,
+        command: hang_bin.to_string_lossy().into_owned(),
+        args: vec![],
+        ..CliAgentProfile::default_primary()
+    };
+    let collected: Arc<Mutex<Vec<LlmStreamEvent>>> = Arc::new(Mutex::new(Vec::new()));
+    let collected_cb = collected.clone();
+    let req_id = "cli-cancel-1".to_string();
+    let req_id_cb = req_id.clone();
+
+    stream_chat_completion(
+        LlmStreamRequest {
+            request_id: req_id,
+            endpoint_url: "ygg-cli://primary".into(),
+            api_key: String::new(),
+            model: String::new(),
+            messages: vec![LlmMessage {
+                role: "user".into(),
+                content: "挂起测试".into(),
+            }],
+            temperature: None,
+            max_tokens: None,
+            reasoning_effort: None,
+            response_mode: LlmResponseMode::Text,
+            json_schema_name: None,
+            json_schema_json: None,
+            extra_headers: vec![(
+                "x-ygg-cli-profile-json".into(),
+                serde_json::to_string(&hang_profile).unwrap(),
+            )],
+        },
+        move |ev| {
+            let should_cancel = ev.kind == LlmStreamEventKind::Delta;
+            collected_cb.lock().unwrap().push(ev);
+            if should_cancel {
+                assert!(cancel_request(&req_id_cb));
+            }
+            Ok(())
+        },
+    )
+    .await
+    .unwrap();
+
+    let cancel_events = collected.lock().unwrap();
+    assert!(cancel_events
+        .iter()
+        .any(|e| e.kind == LlmStreamEventKind::Delta && e.delta == "开始生成"));
+    assert_eq!(
+        cancel_events.last().map(|e| e.kind),
+        Some(LlmStreamEventKind::Cancelled)
+    );
+    let cancel_lines = read_audit_lines(&cancel_audit);
+    let cancel_new = cancel_lines.iter().find(|e| e["type"] == "new").unwrap();
+    assert!(!PathBuf::from(cancel_new["cwd"].as_str().unwrap()).exists());
+
+    #[cfg(unix)]
+    if let Ok(pid_text) = fs::read_to_string(&pid_file) {
+        if let Ok(pid) = pid_text.trim().parse::<i32>() {
+            // SAFETY: signal 0 仅检测进程存活状态，不向进程发送实际信号。
+            let alive = unsafe { libc::kill(pid, 0) == 0 };
+            assert!(!alive, "取消后子进程 {pid} 应已被回收");
+        }
+    }
+}
