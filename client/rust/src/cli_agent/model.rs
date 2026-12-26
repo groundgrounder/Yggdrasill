@@ -241,6 +241,7 @@ pub struct TurnUsage {
     pub scope: UsageScope,
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 impl TurnUsage {
     pub(crate) fn empty(scope: UsageScope) -> Self {
         Self {

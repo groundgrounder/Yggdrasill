@@ -113,6 +113,10 @@ impl Project {
         &self.root
     }
 
+    pub(super) fn app_root(&self) -> &Path {
+        &self.app_root
+    }
+
     pub(super) fn lock(&self) -> Result<OwnedMutexGuard<()>, String> {
         let mut locks = PROJECT_LOCKS
             .get_or_init(|| Mutex::new(HashMap::new()))
@@ -152,11 +156,25 @@ impl Project {
         }
     }
 
+    pub(super) fn project_hash(&self) -> String {
+        sha256_bytes_hex(self.root.as_os_str().as_encoded_bytes())
+    }
+
     fn snapshot_dir(&self) -> String {
-        format!(
-            "agent_snapshots/{}",
-            sha256_bytes_hex(self.root.as_os_str().as_encoded_bytes())
-        )
+        format!("agent_snapshots/{}", self.project_hash())
+    }
+
+    pub(super) fn delete_snapshot_by_id(&self, id: &str) -> Result<bool, String> {
+        validate_safe_id(id)?;
+        let path = resolve_contained_target(
+            &self.app_root,
+            &format!("{}/{id}.json", self.snapshot_dir()),
+        )?;
+        match fs::remove_file(path) {
+            Ok(()) => Ok(true),
+            Err(e) if e.kind() == ErrorKind::NotFound => Ok(false),
+            Err(e) => Err(format!("无法删除轮次快照 {id}：{e}")),
+        }
     }
 
     fn snapshot_records(&self) -> Result<Vec<SnapshotRecord>, String> {

@@ -1,12 +1,15 @@
+pub(crate) mod cli_runner;
 pub(crate) mod extensions;
 pub(crate) mod protocol;
+pub(crate) mod sessions;
 pub(crate) mod skills;
 pub(crate) mod snapshot;
 mod tools;
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
-use std::sync::Arc;
+use std::sync::mpsc::Sender;
+use std::sync::{Arc, Mutex, OnceLock};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -38,6 +41,12 @@ pub use extensions::{
     BuiltinOverrideMeta, MAX_INSTRUCTIONS_PROMPT_BYTES,
 };
 pub use protocol::AgentToolProtocol;
+pub use sessions::{
+    auto_title_from_prompt, clear_finished_sessions, create_session, delete_session, list_sessions,
+    load_session, rename_session, trim_session_transcript, AgentCreateSessionOptions,
+    AgentSavedActivity, AgentSavedTurn, AgentSessionCleanupResult, AgentSessionSummary,
+    AgentSessionTranscript, MAX_TRANSCRIPT_BYTES,
+};
 pub use skills::{
     load_skill_doc, skills_catalog, skills_catalog_json, AgentSkillCategory, AgentSkillDoc,
     AgentSkillSummary, AgentSkillsCatalog,
@@ -67,12 +76,22 @@ pub struct AgentRunRequest {
     pub protocol: Option<AgentToolProtocol>,
     pub max_steps: Option<u32>,
     pub max_tool_output_bytes: Option<u32>,
+    #[serde(default)]
+    pub session_id: Option<String>,
+    #[serde(default)]
+    pub backend: Option<String>,
+    #[serde(default)]
+    pub cli_profile_json: Option<String>,
+    #[serde(default)]
+    pub permission_mode: Option<String>,
 }
 
 impl fmt::Debug for AgentRunRequest {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("AgentRunRequest")
             .field("protocol", &self.protocol)
+            .field("backend", &self.backend)
+            .field("permission_mode", &self.permission_mode)
             .field("max_steps", &self.max_steps)
             .field("max_tool_output_bytes", &self.max_tool_output_bytes)
             .finish_non_exhaustive()
@@ -82,6 +101,9 @@ impl fmt::Debug for AgentRunRequest {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum AgentStreamEvent {
     AssistantDelta {
+        delta: String,
+    },
+    ThoughtDelta {
         delta: String,
     },
     ToolCallStarted {
@@ -105,6 +127,14 @@ pub enum AgentStreamEvent {
         model: String,
         ok: bool,
     },
+    ApprovalRequested {
+        approval_id: String,
+        title: String,
+        options_json: String,
+    },
+    ControlsUpdated {
+        controls_json: String,
+    },
     TurnChangesReady {
         summary: AgentTurnChangeSummary,
     },
@@ -119,12 +149,62 @@ pub enum AgentStreamEvent {
     },
 }
 
+type ApprovalWaiterKey = (String, String);
+static PENDING_APPROVALS: OnceLock<Mutex<HashMap<ApprovalWaiterKey, Sender<String>>>> =
+    OnceLock::new();
+
+fn pending_approvals_map() -> &'static Mutex<HashMap<ApprovalWaiterKey, Sender<String>>> {
+    PENDING_APPROVALS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub(crate) fn register_approval_waiter(run_id: &str, approval_id: &str, tx: Sender<String>) {
+    if let Ok(mut map) = pending_approvals_map().lock() {
+        map.insert((run_id.to_owned(), approval_id.to_owned()), tx);
+    }
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub(crate) fn remove_approval_waiter(run_id: &str, approval_id: &str) {
+    if let Ok(mut map) = pending_approvals_map().lock() {
+        map.remove(&(run_id.to_owned(), approval_id.to_owned()));
+    }
+}
+
+fn clear_approval_waiters_for_run(run_id: &str) {
+    if let Ok(mut map) = pending_approvals_map().lock() {
+        map.retain(|(rid, _), _| rid != run_id);
+    }
+}
+
+#[flutter_rust_bridge::frb(ignore)]
+pub fn respond_approval(run_id: &str, approval_id: &str, option_id: &str) -> Result<bool, String> {
+    if run_id.trim().is_empty() {
+        return Err("轮次 ID 不能为空".into());
+    }
+    if approval_id.trim().is_empty() {
+        return Err("审批 ID 不能为空".into());
+    }
+    if option_id.trim().is_empty() {
+        return Err("审批选项 ID 不能为空".into());
+    }
+    let sender = pending_approvals_map()
+        .lock()
+        .map_err(|_| "审批等待队列不可用")?
+        .remove(&(run_id.to_owned(), approval_id.to_owned()));
+    match sender {
+        Some(tx) => Ok(tx.send(option_id.to_owned()).is_ok()),
+        None => Ok(false),
+    }
+}
+
 fn request_key(run_id: &str) -> String {
     format!("agent:{run_id}")
 }
 
 #[flutter_rust_bridge::frb(ignore)]
 pub fn cancel_run(run_id: &str) -> bool {
+    clear_approval_waiters_for_run(run_id);
     llm::cancel_request(&request_key(run_id))
 }
 
@@ -253,21 +333,223 @@ fn display_chat_error(error: ChatStreamError) -> String {
 }
 
 #[flutter_rust_bridge::frb(ignore)]
+#[derive(Default)]
+struct ApiTurnRecorder {
+    assistant_text: String,
+    thought_text: String,
+    activities: Vec<AgentSavedActivity>,
+    change_summary: Option<AgentTurnChangeSummary>,
+    steps: Option<u32>,
+    step_limit_reached: bool,
+    cancelled: bool,
+    error_message: Option<String>,
+    seq: u32,
+}
+
+#[flutter_rust_bridge::frb(ignore)]
+impl ApiTurnRecorder {
+    fn record(&mut self, event: &AgentStreamEvent) {
+        match event {
+            AgentStreamEvent::AssistantDelta { delta } => self.assistant_text.push_str(delta),
+            AgentStreamEvent::ThoughtDelta { delta } => self.thought_text.push_str(delta),
+            AgentStreamEvent::ToolCallStarted { call_id, name } => {
+                self.activities.push(AgentSavedActivity {
+                    id: call_id.clone(),
+                    kind: "tool".into(),
+                    name: name.clone(),
+                    reference_path: None,
+                    completed: false,
+                    ok: true,
+                    output_preview: String::new(),
+                });
+            }
+            AgentStreamEvent::ToolCallFinished {
+                call_id,
+                name,
+                ok,
+                output_json,
+            } => {
+                let preview = truncate(output_json, 2048).to_owned();
+                if let Some(act) = self
+                    .activities
+                    .iter_mut()
+                    .find(|a| a.id == *call_id && a.kind == "tool")
+                {
+                    act.completed = true;
+                    act.ok = *ok;
+                    act.output_preview = preview;
+                } else {
+                    self.activities.push(AgentSavedActivity {
+                        id: call_id.clone(),
+                        kind: "tool".into(),
+                        name: name.clone(),
+                        reference_path: None,
+                        completed: true,
+                        ok: *ok,
+                        output_preview: preview,
+                    });
+                }
+            }
+            AgentStreamEvent::SkillLoaded {
+                skill_id,
+                reference_path,
+            } => {
+                self.seq = self.seq.saturating_add(1);
+                self.activities.push(AgentSavedActivity {
+                    id: format!("skill-{}", self.seq),
+                    kind: "skill".into(),
+                    name: skill_id.clone(),
+                    reference_path: reference_path.clone(),
+                    completed: true,
+                    ok: true,
+                    output_preview: String::new(),
+                });
+            }
+            AgentStreamEvent::SubcallStarted { model } => {
+                self.seq = self.seq.saturating_add(1);
+                self.activities.push(AgentSavedActivity {
+                    id: format!("subcall-{}", self.seq),
+                    kind: "subcall".into(),
+                    name: model.clone(),
+                    reference_path: None,
+                    completed: false,
+                    ok: true,
+                    output_preview: String::new(),
+                });
+            }
+            AgentStreamEvent::SubcallFinished { model, ok } => {
+                if let Some(act) = self
+                    .activities
+                    .iter_mut()
+                    .rev()
+                    .find(|a| a.kind == "subcall" && !a.completed && a.name == *model)
+                {
+                    act.completed = true;
+                    act.ok = *ok;
+                } else {
+                    self.seq = self.seq.saturating_add(1);
+                    self.activities.push(AgentSavedActivity {
+                        id: format!("subcall-{}", self.seq),
+                        kind: "subcall".into(),
+                        name: model.clone(),
+                        reference_path: None,
+                        completed: true,
+                        ok: *ok,
+                        output_preview: String::new(),
+                    });
+                }
+            }
+            AgentStreamEvent::TurnChangesReady { summary } => {
+                self.change_summary = Some(summary.clone());
+            }
+            AgentStreamEvent::Done {
+                summary,
+                steps,
+                step_limit_reached,
+            } => {
+                if self.assistant_text.trim().is_empty() && !summary.trim().is_empty() {
+                    self.assistant_text = summary.clone();
+                }
+                self.steps = Some(*steps);
+                self.step_limit_reached = *step_limit_reached;
+            }
+            AgentStreamEvent::Cancelled => {
+                self.cancelled = true;
+            }
+            AgentStreamEvent::Error { message } => {
+                self.error_message = Some(message.clone());
+            }
+            AgentStreamEvent::ApprovalRequested { .. }
+            | AgentStreamEvent::ControlsUpdated { .. } => {}
+        }
+    }
+}
+
+#[flutter_rust_bridge::frb(ignore)]
 pub async fn run_turn(request: AgentRunRequest, mut emit: impl FnMut(AgentStreamEvent)) {
+    let backend = request
+        .backend
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_ascii_lowercase);
+    match backend.as_deref() {
+        None | Some("api") => run_api_turn(request, emit).await,
+        Some("cli") => cli_runner::run_cli_turn(request, emit).await,
+        Some(other) => {
+            emit(AgentStreamEvent::Error {
+                message: format!("不支持的后端：{other}（仅允许 \"api\" 或 \"cli\"）"),
+            });
+        }
+    }
+}
+
+async fn run_api_turn(request: AgentRunRequest, mut emit: impl FnMut(AgentStreamEvent)) {
     let result = prepare_dialogue(request);
-    let (dialogue, _active, project, _project_lock) = match result {
+    let (mut dialogue, active, project, project_lock) = match result {
         Ok(run) => run,
         Err(message) => {
             emit(AgentStreamEvent::Error { message });
             return;
         }
     };
+    let session_id = dialogue
+        .request
+        .session_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned);
+    let mut active_session_guard = None;
+    if let Some(ref sid) = session_id {
+        let defaults = AgentCreateSessionOptions {
+            session_id: Some(sid.clone()),
+            backend: Some("api".into()),
+            model: (!dialogue.primary.model.trim().is_empty())
+                .then(|| dialogue.primary.model.trim().to_owned()),
+            thought_level: dialogue
+                .primary
+                .reasoning_effort
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned),
+            ..Default::default()
+        };
+        let transcript = match sessions::ensure_session_for_turn(&project, sid, defaults) {
+            Ok(transcript) => transcript,
+            Err(message) => {
+                emit(AgentStreamEvent::Error { message });
+                return;
+            }
+        };
+        match sessions::ActiveSessionGuard::register(&project.project_hash(), sid) {
+            Ok(guard) => active_session_guard = Some(guard),
+            Err(message) => {
+                emit(AgentStreamEvent::Error { message });
+                return;
+            }
+        }
+        if dialogue.request.history.is_empty() && !transcript.turns.is_empty() {
+            dialogue.request.history = sessions::turns_to_history_messages(&transcript.turns);
+        }
+    }
+
     let project = Arc::new(project);
     let mut tools = Some(TurnTools::new(
         dialogue.request.app_data_dir.clone(),
         dialogue.allow_edit_builtin_skills,
     ));
-    let result = dialogue.run(&project, &mut tools, &mut emit).await;
+    let mut recorder = ApiTurnRecorder::default();
+    let result = {
+        let mut emit_and_record = |ev: AgentStreamEvent| {
+            recorder.record(&ev);
+            emit(ev);
+        };
+        dialogue
+            .run(&project, &mut tools, &mut emit_and_record)
+            .await
+    };
     let prompt = dialogue.secrets.clean(&dialogue.request.user_prompt);
     let finish_result = match tools.take() {
         Some(tools) => {
@@ -279,35 +561,79 @@ pub async fn run_turn(request: AgentRunRequest, mut emit: impl FnMut(AgentStream
         }
         None => Err("工具会话状态异常".into()),
     };
+    let mut snapshot_error = None;
     match finish_result {
         Ok(Some(mut summary)) => {
             for file in &mut summary.files {
                 file.path = dialogue.secrets.clean(&file.path);
             }
-            emit(AgentStreamEvent::TurnChangesReady { summary });
+            let ev = AgentStreamEvent::TurnChangesReady { summary };
+            recorder.record(&ev);
+            emit(ev);
         }
         Ok(None) => {}
         Err(message) => {
-            emit(AgentStreamEvent::Error {
-                message: dialogue.secrets.clean(&message),
-            });
-            return;
+            snapshot_error = Some(dialogue.secrets.clean(&message));
         }
     }
-    if dialogue.cancel.is_cancelled() || matches!(&result, Err(ChatStreamError::Cancelled)) {
-        emit(AgentStreamEvent::Cancelled);
+    let terminal = if let Some(message) = snapshot_error {
+        AgentStreamEvent::Error { message }
+    } else if dialogue.cancel.is_cancelled() || matches!(&result, Err(ChatStreamError::Cancelled)) {
+        AgentStreamEvent::Cancelled
     } else {
         match result {
-            Ok(end) => emit(AgentStreamEvent::Done {
+            Ok(end) => AgentStreamEvent::Done {
                 summary: end.summary,
                 steps: end.steps,
                 step_limit_reached: end.step_limit_reached,
-            }),
-            Err(error) => emit(AgentStreamEvent::Error {
+            },
+            Err(error) => AgentStreamEvent::Error {
                 message: dialogue.secrets.clean(&display_chat_error(error)),
-            }),
+            },
         }
+    };
+    recorder.record(&terminal);
+
+    if let Some(ref sid) = session_id {
+        let saved_turn = AgentSavedTurn {
+            turn_id: dialogue.request.run_id.clone(),
+            user_prompt: dialogue.secrets.clean(&dialogue.request.user_prompt),
+            assistant_text: dialogue.secrets.clean(&recorder.assistant_text),
+            thought_text: dialogue.secrets.clean(&recorder.thought_text),
+            activities: recorder.activities,
+            change_summary: recorder.change_summary,
+            steps: recorder.steps,
+            step_limit_reached: recorder.step_limit_reached,
+            cancelled: recorder.cancelled,
+            error_message: recorder
+                .error_message
+                .as_deref()
+                .map(|m| dialogue.secrets.clean(m)),
+            created_at: crate::storage::now_iso_utc(),
+        };
+        let meta = sessions::SessionTurnUpdate {
+            backend: "api".into(),
+            cli_preset_id: None,
+            cli_adapter: None,
+            engine_session_id: None,
+            model: (!dialogue.primary.model.trim().is_empty())
+                .then(|| dialogue.primary.model.trim().to_owned()),
+            thought_level: dialogue
+                .primary
+                .reasoning_effort
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned),
+            permission_mode: None,
+        };
+        let _ = sessions::append_turn_to_session(&project, sid, saved_turn, meta);
     }
+
+    drop(active_session_guard);
+    drop(active);
+    drop(project_lock);
+    emit(terminal);
 }
 
 fn prepare_dialogue(
