@@ -30,6 +30,91 @@ mixin IdeGatewayStubMixin implements YggEngineGateway {
   Future<bool> agentCancelRun(String runId) async => false;
 
   @override
+  Future<bool> agentRespondApproval({
+    required String runId,
+    required String approvalId,
+    required String optionId,
+  }) async => false;
+
+  @override
+  Future<String> agentListSessions({
+    required String appDataDir,
+    required AgentProjectTarget target,
+    String? query,
+    String? backendFilter,
+  }) async => '[]';
+
+  @override
+  Future<String> agentCreateSession({
+    required String appDataDir,
+    required AgentProjectTarget target,
+    String? optionsJson,
+  }) async =>
+      '{"session_id":"sess-stub","title":"新对话","title_customized":false,"backend":"api","created_at":"","updated_at":"","turn_count":0,"snapshot_ids":[],"is_running":false}';
+
+  @override
+  Future<String> agentLoadSession({
+    required String appDataDir,
+    required AgentProjectTarget target,
+    required String sessionId,
+  }) async =>
+      '{"session":{"session_id":"$sessionId","title":"新对话","title_customized":false,"backend":"api","created_at":"","updated_at":"","turn_count":0,"snapshot_ids":[],"is_running":false},"turns":[],"truncated":false}';
+
+  @override
+  Future<String> agentRenameSession({
+    required String appDataDir,
+    required AgentProjectTarget target,
+    required String sessionId,
+    required String title,
+  }) async =>
+      '{"session_id":"$sessionId","title":"$title","title_customized":true,"backend":"api","created_at":"","updated_at":"","turn_count":0,"snapshot_ids":[],"is_running":false}';
+
+  @override
+  Future<String> agentDeleteSession({
+    required String appDataDir,
+    required AgentProjectTarget target,
+    required String sessionId,
+    required bool deleteSnapshots,
+  }) async =>
+      '{"deleted_session_ids":["$sessionId"],"skipped_running_session_ids":[],"deleted_snapshot_ids":[],"retained_shared_snapshot_ids":[]}';
+
+  @override
+  Future<String> agentClearFinishedSessions({
+    required String appDataDir,
+    required AgentProjectTarget target,
+    required bool deleteSnapshots,
+  }) async =>
+      '{"deleted_session_ids":[],"skipped_running_session_ids":[],"deleted_snapshot_ids":[],"retained_shared_snapshot_ids":[]}';
+
+  @override
+  Future<String> cliAgentLoadConfig({required String appDataDir}) async =>
+      '{"primary_backend":"api","bookkeeper_backend":"api","permission_mode":"auto_approve","primary_cli":{"preset_id":"agy","adapter":"acp","command":"","args":[],"model":"","thought_level":"","proxy_mode":"follow","proxy_url":"","cached_models":[],"cached_thought_levels":[]},"bookkeeper_cli":{"preset_id":"omp","adapter":"acp","command":"","args":[],"model":"","thought_level":"","proxy_mode":"follow","proxy_url":"","cached_models":[],"cached_thought_levels":[]}}';
+
+  @override
+  Future<void> cliAgentSaveConfig({
+    required String appDataDir,
+    required String configJson,
+  }) async {}
+
+  @override
+  Future<String> cliAgentDiscoverPresets() async => '[]';
+
+  @override
+  Future<String> cliAgentTestConnection({
+    required String profileJson,
+    String? cwd,
+  }) async =>
+      '{"ok":false,"elapsed_ms":0,"adapter":"acp","server_name":null,"server_version":null,"models":[],"current_model_id":null,"thought_levels":[],"current_thought_level_id":null,"error":"stub"}';
+
+  @override
+  Future<String> mcpBuildClientConfig({
+    required String appDataDir,
+    String? projectDir,
+    required bool readOnly,
+  }) async =>
+      '{"ok":true,"source":"ygg_cli","command":"ygg","args":["mcp"],"config_json":"{}","mcpServers":{}}';
+
+  @override
   Future<List<AgentTurnChangeSummary>> agentListTurnSnapshots({
     required String appDataDir,
     required AgentProjectTarget target,

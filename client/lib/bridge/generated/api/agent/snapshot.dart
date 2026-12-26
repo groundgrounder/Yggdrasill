@@ -6,10 +6,10 @@
 import '../../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `apply_changes`, `apply`, `finish`, `line_changes`, `lock`, `new`, `open`, `prune_empty_dirs`, `prune`, `read_file`, `read`, `resolve`, `save_snapshot`, `set`, `snapshot_dir`, `snapshot_record`, `snapshot_records`
-// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Project`, `SnapshotFile`, `SnapshotRecord`, `TurnSnapshot`
+// These functions are ignored because they are not marked as `pub`: `app_root`, `apply_changes`, `apply`, `delete_snapshot_by_id`, `finish`, `line_changes`, `lock`, `new`, `project_hash`, `prune_empty_dirs`, `prune`, `read_file`, `read`, `record_snapshot_file`, `resolve`, `save_snapshot`, `scan_managed_tree`, `set`, `should_skip_metadata_name`, `snapshot_dir`, `snapshot_record`, `snapshot_records`, `walk_snapshot_dir`
+// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `DirectoryTurnSnapshot`, `Project`, `SnapshotFile`, `SnapshotRecord`, `TurnSnapshot`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
-// These functions are ignored (category: IgnoreBecauseExplicitAttribute): `list_turn_snapshots`, `rollback_turn_snapshot`
+// These functions are ignored (category: IgnoreBecauseExplicitAttribute): `capture_after_and_commit`, `capture_before`, `list_turn_snapshots`, `open`, `rollback_turn_snapshot`, `root`
 
 class AgentFileChange {
   final String path;

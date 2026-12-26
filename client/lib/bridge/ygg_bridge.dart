@@ -58,6 +58,71 @@ abstract class YggEngineGateway {
 
   Future<bool> agentCancelRun(String runId);
 
+  Future<bool> agentRespondApproval({
+    required String runId,
+    required String approvalId,
+    required String optionId,
+  });
+
+  Future<String> agentListSessions({
+    required String appDataDir,
+    required AgentProjectTarget target,
+    String? query,
+    String? backendFilter,
+  });
+
+  Future<String> agentCreateSession({
+    required String appDataDir,
+    required AgentProjectTarget target,
+    String? optionsJson,
+  });
+
+  Future<String> agentLoadSession({
+    required String appDataDir,
+    required AgentProjectTarget target,
+    required String sessionId,
+  });
+
+  Future<String> agentRenameSession({
+    required String appDataDir,
+    required AgentProjectTarget target,
+    required String sessionId,
+    required String title,
+  });
+
+  Future<String> agentDeleteSession({
+    required String appDataDir,
+    required AgentProjectTarget target,
+    required String sessionId,
+    required bool deleteSnapshots,
+  });
+
+  Future<String> agentClearFinishedSessions({
+    required String appDataDir,
+    required AgentProjectTarget target,
+    required bool deleteSnapshots,
+  });
+
+  Future<String> cliAgentLoadConfig({required String appDataDir});
+
+  Future<void> cliAgentSaveConfig({
+    required String appDataDir,
+    required String configJson,
+  });
+
+  Future<String> cliAgentDiscoverPresets();
+
+  Future<String> cliAgentTestConnection({
+    required String profileJson,
+    String? cwd,
+  });
+
+  Future<String> mcpBuildClientConfig({
+    required String appDataDir,
+    String? projectDir,
+    required bool readOnly,
+  });
+
   Future<List<AgentTurnChangeSummary>> agentListTurnSnapshots({
     required String appDataDir,
     required AgentProjectTarget target,
@@ -839,6 +904,122 @@ class FrbYggEngineGateway implements YggEngineGateway, WebDavGateway {
   @override
   Future<bool> agentCancelRun(String runId) =>
       frb_api.agentCancelRun(runId: runId);
+
+  @override
+  Future<bool> agentRespondApproval({
+    required String runId,
+    required String approvalId,
+    required String optionId,
+  }) => frb_api.agentRespondApproval(
+    runId: runId,
+    approvalId: approvalId,
+    optionId: optionId,
+  );
+
+  @override
+  Future<String> agentListSessions({
+    required String appDataDir,
+    required AgentProjectTarget target,
+    String? query,
+    String? backendFilter,
+  }) => frb_api.agentListSessions(
+    appDataDir: appDataDir,
+    target: target,
+    query: query,
+    backendFilter: backendFilter,
+  );
+
+  @override
+  Future<String> agentCreateSession({
+    required String appDataDir,
+    required AgentProjectTarget target,
+    String? optionsJson,
+  }) => frb_api.agentCreateSession(
+    appDataDir: appDataDir,
+    target: target,
+    optionsJson: optionsJson,
+  );
+
+  @override
+  Future<String> agentLoadSession({
+    required String appDataDir,
+    required AgentProjectTarget target,
+    required String sessionId,
+  }) => frb_api.agentLoadSession(
+    appDataDir: appDataDir,
+    target: target,
+    sessionId: sessionId,
+  );
+
+  @override
+  Future<String> agentRenameSession({
+    required String appDataDir,
+    required AgentProjectTarget target,
+    required String sessionId,
+    required String title,
+  }) => frb_api.agentRenameSession(
+    appDataDir: appDataDir,
+    target: target,
+    sessionId: sessionId,
+    title: title,
+  );
+
+  @override
+  Future<String> agentDeleteSession({
+    required String appDataDir,
+    required AgentProjectTarget target,
+    required String sessionId,
+    required bool deleteSnapshots,
+  }) => frb_api.agentDeleteSession(
+    appDataDir: appDataDir,
+    target: target,
+    sessionId: sessionId,
+    deleteSnapshots: deleteSnapshots,
+  );
+
+  @override
+  Future<String> agentClearFinishedSessions({
+    required String appDataDir,
+    required AgentProjectTarget target,
+    required bool deleteSnapshots,
+  }) => frb_api.agentClearFinishedSessions(
+    appDataDir: appDataDir,
+    target: target,
+    deleteSnapshots: deleteSnapshots,
+  );
+
+  @override
+  Future<String> cliAgentLoadConfig({required String appDataDir}) =>
+      frb_api.cliAgentLoadConfig(appDataDir: appDataDir);
+
+  @override
+  Future<void> cliAgentSaveConfig({
+    required String appDataDir,
+    required String configJson,
+  }) => frb_api.cliAgentSaveConfig(
+    appDataDir: appDataDir,
+    configJson: configJson,
+  );
+
+  @override
+  Future<String> cliAgentDiscoverPresets() => frb_api.cliAgentDiscoverPresets();
+
+  @override
+  Future<String> cliAgentTestConnection({
+    required String profileJson,
+    String? cwd,
+  }) => frb_api.cliAgentTestConnection(profileJson: profileJson, cwd: cwd);
+
+  @override
+  Future<String> mcpBuildClientConfig({
+    required String appDataDir,
+    String? projectDir,
+    required bool readOnly,
+  }) => frb_api.mcpBuildClientConfig(
+    appDataDir: appDataDir,
+    projectDir: projectDir,
+    readOnly: readOnly,
+  );
 
   @override
   Future<List<AgentTurnChangeSummary>> agentListTurnSnapshots({

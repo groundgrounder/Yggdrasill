@@ -89,7 +89,7 @@ class LlmStreamEvent {
           error == other.error;
 }
 
-enum LlmStreamEventKind { delta, done, cancelled, error }
+enum LlmStreamEventKind { delta, reasoningDelta, done, cancelled, error }
 
 class LlmStreamRequest {
   final String requestId;

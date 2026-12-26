@@ -915,6 +915,114 @@ Stream<AgentStreamEvent> agentRunTurn({required AgentRunRequest request}) =>
 Future<bool> agentCancelRun({required String runId}) =>
     RustLib.instance.api.crateApiAgentCancelRun(runId: runId);
 
+Future<bool> agentRespondApproval({
+  required String runId,
+  required String approvalId,
+  required String optionId,
+}) => RustLib.instance.api.crateApiAgentRespondApproval(
+  runId: runId,
+  approvalId: approvalId,
+  optionId: optionId,
+);
+
+Future<String> agentListSessions({
+  required String appDataDir,
+  required AgentProjectTarget target,
+  String? query,
+  String? backendFilter,
+}) => RustLib.instance.api.crateApiAgentListSessions(
+  appDataDir: appDataDir,
+  target: target,
+  query: query,
+  backendFilter: backendFilter,
+);
+
+Future<String> agentCreateSession({
+  required String appDataDir,
+  required AgentProjectTarget target,
+  String? optionsJson,
+}) => RustLib.instance.api.crateApiAgentCreateSession(
+  appDataDir: appDataDir,
+  target: target,
+  optionsJson: optionsJson,
+);
+
+Future<String> agentLoadSession({
+  required String appDataDir,
+  required AgentProjectTarget target,
+  required String sessionId,
+}) => RustLib.instance.api.crateApiAgentLoadSession(
+  appDataDir: appDataDir,
+  target: target,
+  sessionId: sessionId,
+);
+
+Future<String> agentRenameSession({
+  required String appDataDir,
+  required AgentProjectTarget target,
+  required String sessionId,
+  required String title,
+}) => RustLib.instance.api.crateApiAgentRenameSession(
+  appDataDir: appDataDir,
+  target: target,
+  sessionId: sessionId,
+  title: title,
+);
+
+Future<String> agentDeleteSession({
+  required String appDataDir,
+  required AgentProjectTarget target,
+  required String sessionId,
+  required bool deleteSnapshots,
+}) => RustLib.instance.api.crateApiAgentDeleteSession(
+  appDataDir: appDataDir,
+  target: target,
+  sessionId: sessionId,
+  deleteSnapshots: deleteSnapshots,
+);
+
+Future<String> agentClearFinishedSessions({
+  required String appDataDir,
+  required AgentProjectTarget target,
+  required bool deleteSnapshots,
+}) => RustLib.instance.api.crateApiAgentClearFinishedSessions(
+  appDataDir: appDataDir,
+  target: target,
+  deleteSnapshots: deleteSnapshots,
+);
+
+Future<String> cliAgentLoadConfig({required String appDataDir}) =>
+    RustLib.instance.api.crateApiCliAgentLoadConfig(appDataDir: appDataDir);
+
+Future<void> cliAgentSaveConfig({
+  required String appDataDir,
+  required String configJson,
+}) => RustLib.instance.api.crateApiCliAgentSaveConfig(
+  appDataDir: appDataDir,
+  configJson: configJson,
+);
+
+Future<String> cliAgentDiscoverPresets() =>
+    RustLib.instance.api.crateApiCliAgentDiscoverPresets();
+
+Future<String> cliAgentTestConnection({
+  required String profileJson,
+  String? cwd,
+}) => RustLib.instance.api.crateApiCliAgentTestConnection(
+  profileJson: profileJson,
+  cwd: cwd,
+);
+
+Future<String> mcpBuildClientConfig({
+  required String appDataDir,
+  String? projectDir,
+  required bool readOnly,
+}) => RustLib.instance.api.crateApiMcpBuildClientConfig(
+  appDataDir: appDataDir,
+  projectDir: projectDir,
+  readOnly: readOnly,
+);
+
 Future<List<AgentTurnChangeSummary>> agentListTurnSnapshots({
   required String appDataDir,
   required AgentProjectTarget target,

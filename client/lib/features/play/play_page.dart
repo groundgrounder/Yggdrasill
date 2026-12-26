@@ -799,6 +799,8 @@ class _PlayPageState extends State<PlayPage> {
                   switch (event.kind) {
                     case LlmStreamEventKind.delta:
                       buffer.write(event.delta);
+                    case LlmStreamEventKind.reasoningDelta:
+                      break;
                     case LlmStreamEventKind.cancelled:
                       cancelled = true;
                       completion.complete();

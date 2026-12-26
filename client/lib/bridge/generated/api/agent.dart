@@ -10,10 +10,11 @@ import 'agent/protocol.dart';
 import 'agent/snapshot.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `clean_value`, `clean`, `configured`, `display_chat_error`, `drain`, `execute`, `isolated`, `model_request`, `new`, `parse_prompt_json_object`, `prepare_dialogue`, `request_key`, `run`, `strip_markdown_json_fence`, `system_prompt`
-// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Call`, `Dialogue`, `Secrets`, `TurnOutcome`
+// These functions are ignored because they are not marked as `pub`: `clean_value`, `clean`, `clear_approval_waiters_for_run`, `configured`, `display_chat_error`, `drain`, `execute`, `isolated`, `model_request`, `new`, `parse_prompt_json_object`, `pending_approvals_map`, `prepare_dialogue`, `record`, `register_approval_waiter`, `remove_approval_waiter`, `request_key`, `run_api_turn`, `run`, `strip_markdown_json_fence`, `system_prompt`
+// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `ApiTurnRecorder`, `Call`, `Dialogue`, `Secrets`, `TurnOutcome`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `fmt`, `fmt`
-// These functions are ignored (category: IgnoreBecauseExplicitAttribute): `cancel_run`, `run_turn`
+// These functions are ignored (category: IgnoreBecauseExplicitAttribute): `cancel_run`, `respond_approval`, `run_turn`
+// These functions are ignored (category: IgnoreBecauseOwnerTyShouldIgnore): `default`
 
 class AgentRunRequest {
   final String runId;
@@ -28,6 +29,10 @@ class AgentRunRequest {
   final AgentToolProtocol? protocol;
   final int? maxSteps;
   final int? maxToolOutputBytes;
+  final String? sessionId;
+  final String? backend;
+  final String? cliProfileJson;
+  final String? permissionMode;
 
   const AgentRunRequest({
     required this.runId,
@@ -42,6 +47,10 @@ class AgentRunRequest {
     this.protocol,
     this.maxSteps,
     this.maxToolOutputBytes,
+    this.sessionId,
+    this.backend,
+    this.cliProfileJson,
+    this.permissionMode,
   });
 
   @override
@@ -57,7 +66,11 @@ class AgentRunRequest {
       separateBookkeeper.hashCode ^
       protocol.hashCode ^
       maxSteps.hashCode ^
-      maxToolOutputBytes.hashCode;
+      maxToolOutputBytes.hashCode ^
+      sessionId.hashCode ^
+      backend.hashCode ^
+      cliProfileJson.hashCode ^
+      permissionMode.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -75,13 +88,19 @@ class AgentRunRequest {
           separateBookkeeper == other.separateBookkeeper &&
           protocol == other.protocol &&
           maxSteps == other.maxSteps &&
-          maxToolOutputBytes == other.maxToolOutputBytes;
+          maxToolOutputBytes == other.maxToolOutputBytes &&
+          sessionId == other.sessionId &&
+          backend == other.backend &&
+          cliProfileJson == other.cliProfileJson &&
+          permissionMode == other.permissionMode;
 }
 
 sealed class AgentStreamEvent {
   const AgentStreamEvent._();
   const factory AgentStreamEvent.assistantDelta({required String delta}) =
       AgentStreamEventAssistantDelta;
+  const factory AgentStreamEvent.thoughtDelta({required String delta}) =
+      AgentStreamEventThoughtDelta;
   const factory AgentStreamEvent.toolCallStarted({
     required String callId,
     required String name,
@@ -102,6 +121,14 @@ sealed class AgentStreamEvent {
     required String model,
     required bool ok,
   }) = AgentStreamEventSubcallFinished;
+  const factory AgentStreamEvent.approvalRequested({
+    required String approvalId,
+    required String title,
+    required String optionsJson,
+  }) = AgentStreamEventApprovalRequested;
+  const factory AgentStreamEvent.controlsUpdated({
+    required String controlsJson,
+  }) = AgentStreamEventControlsUpdated;
   const factory AgentStreamEvent.turnChangesReady({
     required AgentTurnChangeSummary summary,
   }) = AgentStreamEventTurnChangesReady;
@@ -117,6 +144,11 @@ sealed class AgentStreamEvent {
 
 final class AgentStreamEventAssistantDelta extends AgentStreamEvent {
   const AgentStreamEventAssistantDelta({required this.delta}) : super._();
+  final String delta;
+}
+
+final class AgentStreamEventThoughtDelta extends AgentStreamEvent {
+  const AgentStreamEventThoughtDelta({required this.delta}) : super._();
   final String delta;
 }
 
@@ -159,6 +191,23 @@ final class AgentStreamEventSubcallFinished extends AgentStreamEvent {
     : super._();
   final String model;
   final bool ok;
+}
+
+final class AgentStreamEventApprovalRequested extends AgentStreamEvent {
+  const AgentStreamEventApprovalRequested({
+    required this.approvalId,
+    required this.title,
+    required this.optionsJson,
+  }) : super._();
+  final String approvalId;
+  final String title;
+  final String optionsJson;
+}
+
+final class AgentStreamEventControlsUpdated extends AgentStreamEvent {
+  const AgentStreamEventControlsUpdated({required this.controlsJson})
+    : super._();
+  final String controlsJson;
 }
 
 final class AgentStreamEventTurnChangesReady extends AgentStreamEvent {

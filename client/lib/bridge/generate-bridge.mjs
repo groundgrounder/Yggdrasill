@@ -27,7 +27,7 @@ if (frb.status !== 0 && !frb.stderr.trimEnd().endsWith(missingFreezed)) {
 
 const renames = new Map();
 const unions = [
-  ['api/agent.dart', 'AgentStreamEvent', 10],
+  ['api/agent.dart', 'AgentStreamEvent', 13],
   ['api/agent/snapshot.dart', 'AgentProjectTarget', 2],
 ];
 for (const [filename, name, expected] of unions) {

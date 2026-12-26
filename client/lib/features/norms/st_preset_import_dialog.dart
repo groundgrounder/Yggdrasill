@@ -418,6 +418,8 @@ class _StPresetImportDialogState extends State<StPresetImportDialog> {
           switch (event.kind) {
             case LlmStreamEventKind.delta:
               setState(() => _streamBuffer += event.delta);
+            case LlmStreamEventKind.reasoningDelta:
+              break;
             case LlmStreamEventKind.done:
               if (!completer.isCompleted) completer.complete();
             case LlmStreamEventKind.cancelled:

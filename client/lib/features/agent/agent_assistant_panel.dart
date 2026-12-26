@@ -444,6 +444,10 @@ class _AgentAssistantPanelState extends State<AgentAssistantPanel> {
         case AgentStreamEventAssistantDelta(:final delta):
           turn.assistantText += delta;
           break;
+        case AgentStreamEventThoughtDelta():
+        case AgentStreamEventApprovalRequested():
+        case AgentStreamEventControlsUpdated():
+          break;
         case AgentStreamEventToolCallStarted(:final callId, :final name):
           turn.activities.add(
             AgentActivityRecord(

@@ -834,6 +834,192 @@ pub fn agent_cancel_run(run_id: String) -> bool {
     agent::cancel_run(&run_id)
 }
 
+pub fn agent_respond_approval(
+    run_id: String,
+    approval_id: String,
+    option_id: String,
+) -> Result<bool, String> {
+    agent::respond_approval(&run_id, &approval_id, &option_id)
+}
+
+pub fn agent_list_sessions(
+    app_data_dir: String,
+    target: AgentProjectTarget,
+    query: Option<String>,
+    backend_filter: Option<String>,
+) -> Result<String, String> {
+    let sessions = agent::list_sessions(
+        &app_data_dir,
+        &target,
+        query.as_deref(),
+        backend_filter.as_deref(),
+    )?;
+    serde_json::to_string(&sessions).map_err(|e| format!("会话列表序列化失败：{e}"))
+}
+
+pub fn agent_create_session(
+    app_data_dir: String,
+    target: AgentProjectTarget,
+    options_json: Option<String>,
+) -> Result<String, String> {
+    let options: agent::AgentCreateSessionOptions = match options_json
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        Some(raw) => serde_json::from_str(raw).map_err(|e| format!("解析会话选项失败：{e}"))?,
+        None => agent::AgentCreateSessionOptions::default(),
+    };
+    let created = agent::create_session(&app_data_dir, &target, options)?;
+    serde_json::to_string(&created).map_err(|e| format!("会话摘要序列化失败：{e}"))
+}
+
+pub fn agent_load_session(
+    app_data_dir: String,
+    target: AgentProjectTarget,
+    session_id: String,
+) -> Result<String, String> {
+    let transcript = agent::load_session(&app_data_dir, &target, &session_id)?;
+    serde_json::to_string(&transcript).map_err(|e| format!("会话详情序列化失败：{e}"))
+}
+
+pub fn agent_rename_session(
+    app_data_dir: String,
+    target: AgentProjectTarget,
+    session_id: String,
+    title: String,
+) -> Result<String, String> {
+    let updated = agent::rename_session(&app_data_dir, &target, &session_id, &title)?;
+    serde_json::to_string(&updated).map_err(|e| format!("会话摘要序列化失败：{e}"))
+}
+
+pub fn agent_delete_session(
+    app_data_dir: String,
+    target: AgentProjectTarget,
+    session_id: String,
+    delete_snapshots: bool,
+) -> Result<String, String> {
+    let result = agent::delete_session(&app_data_dir, &target, &session_id, delete_snapshots)?;
+    serde_json::to_string(&result).map_err(|e| format!("清理结果序列化失败：{e}"))
+}
+
+pub fn agent_clear_finished_sessions(
+    app_data_dir: String,
+    target: AgentProjectTarget,
+    delete_snapshots: bool,
+) -> Result<String, String> {
+    let result = agent::clear_finished_sessions(&app_data_dir, &target, delete_snapshots)?;
+    serde_json::to_string(&result).map_err(|e| format!("清理结果序列化失败：{e}"))
+}
+
+// ---------- 本机 CLI Agent 配置、探测与外部 MCP 配置导出 ----------
+
+pub fn cli_agent_load_config(app_data_dir: String) -> Result<String, String> {
+    let cfg = crate::cli_agent::load_cli_agents_config(&app_data_dir)?;
+    serde_json::to_string(&cfg).map_err(|e| format!("序列化 CLI 配置失败：{e}"))
+}
+
+pub fn cli_agent_save_config(app_data_dir: String, config_json: String) -> Result<(), String> {
+    let cfg: crate::cli_agent::CliAgentsConfig =
+        serde_json::from_str(&config_json).map_err(|e| format!("解析 CLI 配置失败：{e}"))?;
+    crate::cli_agent::save_cli_agents_config(&app_data_dir, &cfg)
+}
+
+pub fn cli_agent_discover_presets() -> Result<String, String> {
+    let discovered = crate::cli_agent::discover_cli_presets();
+    serde_json::to_string(&discovered).map_err(|e| format!("序列化 CLI 探测结果失败：{e}"))
+}
+
+pub async fn cli_agent_test_connection(
+    profile_json: String,
+    cwd: Option<String>,
+) -> Result<String, String> {
+    let profile: crate::cli_agent::CliAgentProfile =
+        serde_json::from_str(&profile_json).map_err(|e| format!("解析 CLI 配置失败：{e}"))?;
+    let cwd_path = cwd
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty())
+        .map(std::path::PathBuf::from);
+    let result = tokio::task::spawn_blocking(move || {
+        crate::cli_agent::test_cli_connection(&profile, cwd_path.as_deref(), None)
+    })
+    .await
+    .map_err(|e| format!("CLI 连接测试任务异常：{e}"))?;
+    serde_json::to_string(&result).map_err(|e| format!("序列化 CLI 测试结果失败：{e}"))
+}
+
+pub fn mcp_build_client_config(
+    app_data_dir: String,
+    project_dir: Option<String>,
+    read_only: bool,
+) -> Result<String, String> {
+    let project_trimmed = project_dir
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty());
+    let app_trimmed = {
+        let t = app_data_dir.trim();
+        (!t.is_empty()).then(|| t.to_owned())
+    };
+    let (source, command, args, config_json) =
+        if let Some(binary) = crate::mcp::resolve_bundled_mcp_binary() {
+            let mut args = Vec::new();
+            if let Some(ref project) = project_trimmed {
+                args.push("--project".to_owned());
+                args.push(project.clone());
+            }
+            if let Some(ref app) = app_trimmed {
+                args.push("--app-data-dir".to_owned());
+                args.push(app.clone());
+            }
+            if read_only {
+                args.push("--read-only".to_owned());
+            }
+            let config_json = crate::mcp::format_mcp_client_config_json(
+                &binary,
+                project_trimmed.as_deref().map(std::path::Path::new),
+                app_trimmed.as_deref().map(std::path::Path::new),
+                read_only,
+            );
+            (
+                "bundled",
+                binary.to_string_lossy().into_owned(),
+                args,
+                config_json,
+            )
+        } else {
+            let mut args = vec!["mcp".to_owned()];
+            if let Some(ref project) = project_trimmed {
+                args.push("--project".to_owned());
+                args.push(project.clone());
+            }
+            if read_only {
+                args.push("--read-only".to_owned());
+            }
+            let payload = serde_json::json!({
+                "mcpServers": {
+                    "yggdrasill": {
+                        "command": "ygg",
+                        "args": args,
+                    }
+                }
+            });
+            let config_json = serde_json::to_string_pretty(&payload)
+                .map_err(|e| format!("序列化 MCP 配置失败：{e}"))?;
+            ("ygg_cli", "ygg".to_owned(), args, config_json)
+        };
+    let parsed_config: serde_json::Value =
+        serde_json::from_str(&config_json).unwrap_or_else(|_| serde_json::json!({}));
+    let out = serde_json::json!({
+        "ok": true,
+        "source": source,
+        "command": command,
+        "args": args,
+        "config_json": config_json,
+        "mcpServers": parsed_config.get("mcpServers").cloned().unwrap_or_else(|| serde_json::json!({})),
+    });
+    serde_json::to_string(&out).map_err(|e| format!("序列化 MCP 配置响应失败：{e}"))
+}
+
 pub fn agent_list_turn_snapshots(
     app_data_dir: String,
     target: AgentProjectTarget,

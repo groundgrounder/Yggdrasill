@@ -113,6 +113,8 @@ class NovelJsonResponseStream {
             switch (event.kind) {
               case LlmStreamEventKind.delta:
                 _buffer.write(event.delta);
+              case LlmStreamEventKind.reasoningDelta:
+                break;
               case LlmStreamEventKind.error:
                 _completed.completeError(
                   event.error ?? StateError('LLM Error'),
