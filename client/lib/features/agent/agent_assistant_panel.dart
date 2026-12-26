@@ -149,6 +149,7 @@ class AgentAssistantPanel extends StatefulWidget {
     this.onWorkspaceMutated,
     this.onCollapse,
     this.showHeader = true,
+    this.isVisible = true,
     this.initialTurns,
     this.cliDesktopOverride,
   });
@@ -165,6 +166,7 @@ class AgentAssistantPanel extends StatefulWidget {
   final VoidCallback? onWorkspaceMutated;
   final VoidCallback? onCollapse;
   final bool showHeader;
+  final bool isVisible;
   final List<AgentChatTurn>? initialTurns;
   final bool? cliDesktopOverride;
 
@@ -176,6 +178,11 @@ class _AgentAssistantPanelState extends State<AgentAssistantPanel> {
   final TextEditingController _inputCtrl = TextEditingController();
   final FocusNode _inputFocus = FocusNode();
   final ScrollController _scrollCtrl = ScrollController();
+
+  bool _stickToBottom = true;
+  bool _isProgrammaticScroll = false;
+  bool _scrollFrameScheduled = false;
+  bool _scrollFrameForce = false;
 
   late AppSettings _settings;
   CliAgentsConfigModel _cliConfig = CliAgentsConfigModel.defaults();
@@ -210,6 +217,7 @@ class _AgentAssistantPanelState extends State<AgentAssistantPanel> {
   @override
   void initState() {
     super.initState();
+    _scrollCtrl.addListener(_onScrollChanged);
     _settings = widget.settings;
     _bindCliNotifier();
     _cliConfig =
@@ -264,6 +272,9 @@ class _AgentAssistantPanelState extends State<AgentAssistantPanel> {
     if (oldWidget.settings != widget.settings) {
       _settings = widget.settings;
     }
+    if (!oldWidget.isVisible && widget.isVisible && _stickToBottom) {
+      _scheduleScrollToBottom(force: true);
+    }
     if (!_sameTarget(oldWidget.target, widget.target)) {
       _cancelActiveRunSilently();
       _sessionLoadSeq++;
@@ -272,6 +283,7 @@ class _AgentAssistantPanelState extends State<AgentAssistantPanel> {
         _turns = <AgentChatTurn>[];
         _rollingSnapshotId = null;
       });
+      _scheduleScrollToBottom(force: true);
       unawaited(_bootstrapLatestSession());
     }
   }
@@ -338,7 +350,7 @@ class _AgentAssistantPanelState extends State<AgentAssistantPanel> {
         _activeSessionId = transcript.session.sessionId;
         _turns = restoredTurns;
       });
-      _scrollToBottom();
+      _scheduleScrollToBottom(force: true);
     } catch (err) {
       if (!mounted || expectedSeq != null) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -387,6 +399,7 @@ class _AgentAssistantPanelState extends State<AgentAssistantPanel> {
       _activeSessionId = null;
       _turns = <AgentChatTurn>[];
     });
+    _scheduleScrollToBottom(force: true);
     try {
       final useCli = _useCliBackend;
       final options = <String, dynamic>{
@@ -456,6 +469,7 @@ class _AgentAssistantPanelState extends State<AgentAssistantPanel> {
         _activeSessionId = null;
         _turns = <AgentChatTurn>[];
       });
+      _scheduleScrollToBottom(force: true);
     }
   }
 
@@ -485,6 +499,7 @@ class _AgentAssistantPanelState extends State<AgentAssistantPanel> {
     widget.controller?.removeListener(_onControllerUpdated);
     widget.controller?._detach();
     _cancelActiveRunSilently();
+    _scrollCtrl.removeListener(_onScrollChanged);
     _inputCtrl.dispose();
     _inputFocus.dispose();
     _scrollCtrl.dispose();
@@ -576,14 +591,36 @@ class _AgentAssistantPanelState extends State<AgentAssistantPanel> {
     }
   }
 
-  void _scrollToBottom() {
+  void _onScrollChanged() {
+    if (_isProgrammaticScroll || !_scrollCtrl.hasClients) return;
+    final position = _scrollCtrl.position;
+    if (!position.hasContentDimensions || !position.hasPixels) return;
+    _stickToBottom = (position.maxScrollExtent - position.pixels) <= 36.0;
+  }
+
+  void _scheduleScrollToBottom({bool force = false}) {
+    if (force) {
+      _stickToBottom = true;
+    } else if (!_stickToBottom) {
+      return;
+    }
+    _scrollFrameForce = _scrollFrameForce || force;
+    if (_scrollFrameScheduled) return;
+    _scrollFrameScheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      _scrollFrameScheduled = false;
+      final forceFrame = _scrollFrameForce;
+      _scrollFrameForce = false;
       if (!mounted || !_scrollCtrl.hasClients) return;
-      _scrollCtrl.animateTo(
-        _scrollCtrl.position.maxScrollExtent,
-        duration: const Duration(milliseconds: 160),
-        curve: Curves.easeOut,
-      );
+      final position = _scrollCtrl.position;
+      if (!position.hasContentDimensions || !position.hasPixels) return;
+      if (!forceFrame && !_stickToBottom) return;
+      _isProgrammaticScroll = true;
+      try {
+        _scrollCtrl.jumpTo(position.maxScrollExtent);
+      } finally {
+        _isProgrammaticScroll = false;
+      }
     });
   }
 
@@ -657,7 +694,7 @@ class _AgentAssistantPanelState extends State<AgentAssistantPanel> {
       _activeTurn = turn;
       _turns.add(turn);
     });
-    _scrollToBottom();
+    _scheduleScrollToBottom(force: true);
 
     final request = AgentRunRequest(
       runId: runId,
@@ -711,7 +748,7 @@ class _AgentAssistantPanelState extends State<AgentAssistantPanel> {
           turn.errorMessage = err.toString();
           _finalizePendingActivities(turn, ok: false);
         });
-        _scrollToBottom();
+        _scheduleScrollToBottom();
       },
       onDone: () {
         if (identical(_drainingSub, sub)) _drainingSub = null;
@@ -737,6 +774,7 @@ class _AgentAssistantPanelState extends State<AgentAssistantPanel> {
     AgentStreamEvent event,
   ) {
     bool mutated = false;
+    final followsContent = event is! AgentStreamEventControlsUpdated;
     setState(() {
       switch (event) {
         case AgentStreamEventAssistantDelta(:final delta):
@@ -885,7 +923,9 @@ class _AgentAssistantPanelState extends State<AgentAssistantPanel> {
     if (mutated) {
       widget.onWorkspaceMutated?.call();
     }
-    _scrollToBottom();
+    if (followsContent) {
+      _scheduleScrollToBottom();
+    }
   }
 
   Future<void> _handleControlsUpdated(String controlsJson) async {
@@ -1122,6 +1162,7 @@ class _AgentAssistantPanelState extends State<AgentAssistantPanel> {
   void _clearConversation() {
     _cancelActiveRunSilently();
     setState(() => _turns = <AgentChatTurn>[]);
+    _scheduleScrollToBottom(force: true);
   }
 
   void _fillQuickPrompt(String text) {
@@ -1198,22 +1239,37 @@ class _AgentAssistantPanelState extends State<AgentAssistantPanel> {
         children: <Widget>[
           if (widget.showHeader) _buildPanelHeader(context, l10n, tokens),
           Expanded(
-            child: ListView(
+            child: Scrollbar(
               controller: _scrollCtrl,
-              padding: const EdgeInsets.fromLTRB(12, 12, 12, 16),
-              children: <Widget>[
-                if (!_isPrimaryModelConfigured) ...<Widget>[
-                  _buildModelConfigCard(context, l10n, tokens),
-                  const SizedBox(height: 12),
-                ],
-                if (_turns.isEmpty)
-                  _buildQuickStartSection(context, l10n, tokens)
-                else
-                  for (final turn in _turns) ...<Widget>[
-                    _buildTurnBlock(context, l10n, tokens, turn),
-                    const SizedBox(height: 14),
-                  ],
-              ],
+              child: ScrollConfiguration(
+                behavior: ScrollConfiguration.of(
+                  context,
+                ).copyWith(scrollbars: false),
+                child: SelectionArea(
+                  child: SingleChildScrollView(
+                    key: const Key('agent-chat-scroll-view'),
+                    controller: _scrollCtrl,
+                    primary: false,
+                    padding: const EdgeInsets.fromLTRB(12, 12, 12, 16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: <Widget>[
+                        if (!_isPrimaryModelConfigured) ...<Widget>[
+                          _buildModelConfigCard(context, l10n, tokens),
+                          const SizedBox(height: 12),
+                        ],
+                        if (_turns.isEmpty)
+                          _buildQuickStartSection(context, l10n, tokens)
+                        else
+                          for (final turn in _turns) ...<Widget>[
+                            _buildTurnBlock(context, l10n, tokens, turn),
+                            const SizedBox(height: 14),
+                          ],
+                      ],
+                    ),
+                  ),
+                ),
+              ),
             ),
           ),
           _buildComposer(context, l10n, tokens),
@@ -1495,7 +1551,7 @@ class _AgentAssistantPanelState extends State<AgentAssistantPanel> {
         ],
         if (turn.assistantText.isNotEmpty) ...<Widget>[
           const SizedBox(height: 8),
-          SelectableText(
+          Text(
             turn.assistantText,
             style: Theme.of(context).textTheme.bodyMedium?.copyWith(
               color: tokens.inkPrimary,
@@ -1797,7 +1853,7 @@ class _AgentThoughtBlockState extends State<_AgentThoughtBlock> {
           if (_expanded)
             Padding(
               padding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
-              child: SelectableText(
+              child: Text(
                 widget.thoughtText.trim(),
                 key: const Key('agent-thought-text'),
                 style: Theme.of(context).textTheme.bodySmall?.copyWith(

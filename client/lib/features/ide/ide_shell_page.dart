@@ -3100,6 +3100,7 @@ class _IdeShellPageState extends State<IdeShellPage> {
                     onOpenFile: _openFileFromAgent,
                     onWorkspaceMutated: _handleWorkspaceMutatedByAgentOrSync,
                     onCollapse: () => setState(() => _agentExpanded = false),
+                    isVisible: _agentExpanded,
                     initialTurns: widget.initialAgentTurns,
                   ),
                 ),

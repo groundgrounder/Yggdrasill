@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -700,6 +701,195 @@ void main() {
       await tester.tap(find.byKey(const Key('play-open-agent-button')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('agent-mobile-assistant-page')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('对话区不再嵌套 SelectableText，鼠标悬停助手正文滚轮直接驱动外层滚动', (
+      WidgetTester tester,
+    ) async {
+      tester.view.physicalSize = const Size(800, 600);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final longReply = List<String>.generate(
+        60,
+        (int i) =>
+            '第 ${i + 1} 段：海雾漫过石堤，灯塔的光束掠过潮面，记录着长夜里的每一次回声。',
+      ).join('\n');
+
+      final gw = _AgentTestGateway();
+      await tester.pumpWidget(
+        _wrapApp(
+          Scaffold(
+            body: AgentAssistantPanel(
+              gateway: gw,
+              appDataDir: '/tmp/app',
+              target: const AgentProjectTarget.managedWorld(
+                appDataDir: '/tmp/app',
+                worldId: 'w-wheel',
+              ),
+              settings: _configuredSettings(),
+              onOpenSettings: () {},
+              initialTurns: <AgentChatTurn>[
+                AgentChatTurn(
+                  id: 'turn-long',
+                  userPrompt: '生成长回复',
+                  assistantText: longReply,
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final scrollViewFinder = find.byKey(
+        const Key('agent-chat-scroll-view'),
+      );
+      expect(scrollViewFinder, findsOneWidget);
+      expect(
+        find.descendant(
+          of: scrollViewFinder,
+          matching: find.byType(SelectableText),
+        ),
+        findsNothing,
+      );
+      final scrollView = tester.widget<SingleChildScrollView>(
+        scrollViewFinder,
+      );
+      final controller = scrollView.controller!;
+      expect(controller.offset, 0);
+      expect(controller.position.maxScrollExtent, greaterThan(200));
+
+      final pointer = TestPointer(1, PointerDeviceKind.mouse);
+      final hoverPosition = tester.getCenter(scrollViewFinder);
+      await tester.sendEventToBinding(pointer.hover(hoverPosition));
+      await tester.pump();
+      await tester.sendEventToBinding(pointer.scroll(const Offset(0, 240)));
+      await tester.pump();
+      expect(controller.offset, greaterThan(0));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('流式分片默认贴底跟随，用户上滚不被强拽回底，滚回底部或新消息恢复跟随', (
+      WidgetTester tester,
+    ) async {
+      tester.view.physicalSize = const Size(800, 600);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final gw = _AgentTestGateway()..holdStreamOpen = true;
+      await tester.pumpWidget(
+        _wrapApp(
+          Scaffold(
+            body: AgentAssistantPanel(
+              gateway: gw,
+              appDataDir: '/tmp/app',
+              target: const AgentProjectTarget.managedWorld(
+                appDataDir: '/tmp/app',
+                worldId: 'w-stream',
+              ),
+              settings: _configuredSettings(),
+              onOpenSettings: () {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.enterText(find.byKey(const Key('agent-prompt-input')), '写长文');
+      await tester.tap(find.byKey(const Key('agent-send-button')));
+      await tester.pump();
+
+      final controller = tester
+          .widget<SingleChildScrollView>(
+            find.byKey(const Key('agent-chat-scroll-view')),
+          )
+          .controller!;
+      final stream = gw.activeController!;
+
+      Future<void> emit(AgentStreamEvent event) async {
+        stream.add(event);
+        await tester.pump();
+        await tester.pump();
+      }
+
+      await emit(const AgentStreamEvent.thoughtDelta(delta: '思考：先梳理线索。'));
+      for (int i = 0; i < 24; i++) {
+        await emit(
+          AgentStreamEvent.assistantDelta(
+            delta: '第 $i 段：海雾漫过石堤，灯塔的光束掠过潮面，记录着长夜里的每一次回声。\n',
+          ),
+        );
+      }
+      expect(controller.position.maxScrollExtent, greaterThan(200));
+      expect(
+        controller.offset,
+        closeTo(controller.position.maxScrollExtent, 0.01),
+      );
+
+      final pointer = TestPointer(2, PointerDeviceKind.mouse);
+      final hoverPosition = tester.getCenter(
+        find.byKey(const Key('agent-chat-scroll-view')),
+      );
+      await tester.sendEventToBinding(pointer.hover(hoverPosition));
+      await tester.pump();
+      await tester.sendEventToBinding(pointer.scroll(const Offset(0, -180)));
+      await tester.pump();
+      final heldOffset = controller.offset;
+      expect(
+        controller.position.maxScrollExtent - heldOffset,
+        greaterThan(36.0),
+      );
+
+      final heldMax = controller.position.maxScrollExtent;
+      for (int i = 24; i < 32; i++) {
+        await emit(
+          AgentStreamEvent.assistantDelta(
+            delta: '第 $i 段：海雾漫过石堤，灯塔的光束掠过潮面，记录着长夜里的每一次回声。\n',
+          ),
+        );
+      }
+      expect(controller.position.maxScrollExtent, greaterThan(heldMax));
+      expect(controller.offset, closeTo(heldOffset, 0.01));
+
+      await tester.sendEventToBinding(pointer.scroll(const Offset(0, 4000)));
+      await tester.pump();
+      expect(
+        controller.position.maxScrollExtent - controller.offset,
+        lessThanOrEqualTo(0.01),
+      );
+      await emit(const AgentStreamEvent.assistantDelta(delta: '滚回底部后的新分片。\n'));
+      expect(
+        controller.offset,
+        closeTo(controller.position.maxScrollExtent, 0.01),
+      );
+
+      await tester.sendEventToBinding(pointer.scroll(const Offset(0, -220)));
+      await tester.pump();
+      expect(
+        controller.position.maxScrollExtent - controller.offset,
+        greaterThan(36.0),
+      );
+      await emit(
+        const AgentStreamEvent.done(
+          summary: '',
+          steps: 1,
+          stepLimitReached: false,
+        ),
+      );
+      await stream.close();
+      await tester.pump();
+
+      await tester.enterText(find.byKey(const Key('agent-prompt-input')), '继续写');
+      await tester.tap(find.byKey(const Key('agent-send-button')));
+      await tester.pump();
+      await tester.pump();
+      expect(controller.position.maxScrollExtent, greaterThan(200));
+      expect(
+        controller.offset,
+        closeTo(controller.position.maxScrollExtent, 0.01),
+      );
       expect(tester.takeException(), isNull);
     });
   });
