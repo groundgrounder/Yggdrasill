@@ -11,6 +11,7 @@ import {
   ANDROID_SEVERE_LOG_PATTERNS,
   SEVERE_LOG_PATTERNS,
   UsageError,
+  buildMacOpenArgs,
   evaluateG1,
   evaluateG2,
   evaluateG3,
@@ -260,6 +261,22 @@ test('G1 进程存活与 G2 冷启动落盘证物判定器', () => {
   const unsupported = evaluateG2({mode: 'unsupported', reason: 'android record-only'});
   assert.equal(unsupported.pass, true);
   assert.equal(unsupported.skipped, true);
+});
+
+test('macOS open 启动参数：后台不抢焦点、隔离主目录且不使用隐藏模式', () => {
+  const args = buildMacOpenArgs({
+    appPath: '/Applications/Yggdrasill.app',
+    isolatedHome: '/tmp/ygg-smoke-macos-x/home',
+    outLog: '/tmp/ygg-smoke-macos-x/out.log',
+    errLog: '/tmp/ygg-smoke-macos-x/err.log',
+  });
+  assert.ok(args.includes('-g'));
+  assert.ok(args.includes('-n'));
+  assert.ok(!args.includes('-j'));
+  const envValues = args.filter((value, index) => args[index - 1] === '--env');
+  assert.ok(envValues.includes('HOME=/tmp/ygg-smoke-macos-x/home'));
+  assert.ok(envValues.includes('CFFIXED_USER_HOME=/tmp/ygg-smoke-macos-x/home'));
+  assert.deepEqual(args.slice(-3), ['--stderr', '/tmp/ygg-smoke-macos-x/err.log', '/Applications/Yggdrasill.app']);
 });
 
 test('G3 空闲资源收敛与 G4 严重告警/崩溃/优雅退出判定器', () => {

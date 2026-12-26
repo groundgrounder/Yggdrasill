@@ -39,3 +39,6 @@ unexpected_cfgs = { level = "warn", check-cfg = ['cfg(frb_expand)'] }
 
 [profile.release]
 strip = "none"
+
+[profile.dev.package.rquickjs-sys]
+opt-level = 2

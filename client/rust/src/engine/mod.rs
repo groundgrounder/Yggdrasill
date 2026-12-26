@@ -177,7 +177,7 @@ fn spawn_worker() -> Result<EngineHandle, String> {
     }
 }
 
-const DEFAULT_QUICKJS_TIMEOUT: Duration = Duration::from_secs(30);
+const DEFAULT_QUICKJS_TIMEOUT: Duration = Duration::from_secs(120);
 const SEARCH_TEXT_QUICKJS_TIMEOUT: Duration = Duration::from_secs(2);
 
 struct InterruptGuard<'a>(&'a Runtime);
@@ -713,7 +713,7 @@ mod unit_tests {
         );
         assert_eq!(
             quickjs_timeout_for("inspectProjectStatus"),
-            Duration::from_secs(30)
+            Duration::from_secs(120)
         );
     }
 }

@@ -1145,6 +1145,18 @@ function createLinuxImpl(options) {
 
 // ---------- macOS ----------
 
+export function buildMacOpenArgs({appPath, isolatedHome, outLog, errLog}) {
+  return [
+    '-g',
+    '-n',
+    '--env', `HOME=${isolatedHome}`,
+    '--env', `CFFIXED_USER_HOME=${isolatedHome}`,
+    '--stdout', outLog,
+    '--stderr', errLog,
+    appPath,
+  ];
+}
+
 async function listMacCrashReports() {
   const reportsDir = path.join(os.homedir(), 'Library', 'Logs', 'DiagnosticReports');
   try {
@@ -1170,7 +1182,6 @@ function createMacImpl(options) {
     throw new UsageError(`macOS bundle executable not found: ${binaryPath}`);
   }
 
-  const dataDir = path.join(os.homedir(), 'Library', 'Application Support', MACOS_APP_DATA_BUNDLE_ID);
   const impl = {
     pid: null,
     exitCode: null,
@@ -1178,17 +1189,31 @@ function createMacImpl(options) {
     bootPollMs: 100,
     preflight: {ok: true},
     tempDir: null,
+    workDir: options.workDir,
+    createdWorkDir: false,
+    isolatedHome: null,
     outLog: null,
     errLog: null,
     guard: null,
     snapshot: null,
     crashReportsBefore: new Set(),
-    dataCandidates: [dataDir],
+    dataCandidates: [],
 
     async prepare() {
-      impl.tempDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'ygg-smoke-macos-'));
-      impl.outLog = path.join(impl.tempDir, 'out.log');
-      impl.errLog = path.join(impl.tempDir, 'err.log');
+      if (options.workDir) {
+        await fsp.mkdir(options.workDir, {recursive: true});
+        impl.workDir = options.workDir;
+      } else {
+        impl.tempDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'ygg-smoke-macos-'));
+        impl.workDir = impl.tempDir;
+        impl.createdWorkDir = true;
+      }
+      impl.isolatedHome = path.join(impl.workDir, 'home');
+      const appSupportDir = path.join(impl.isolatedHome, 'Library', 'Application Support');
+      await fsp.mkdir(appSupportDir, {recursive: true});
+      impl.dataCandidates = [path.join(appSupportDir, MACOS_APP_DATA_BUNDLE_ID)];
+      impl.outLog = path.join(impl.workDir, 'out.log');
+      impl.errLog = path.join(impl.workDir, 'err.log');
       const {guard, snapshot} = await prepareDataGuard(impl.dataCandidates);
       impl.guard = guard;
       impl.snapshot = snapshot;
@@ -1200,7 +1225,12 @@ function createMacImpl(options) {
       try {
         await execFileAsync(
           'open',
-          ['-g', '-j', '-n', '--stdout', impl.outLog, '--stderr', impl.errLog, appPath],
+          buildMacOpenArgs({
+            appPath,
+            isolatedHome: impl.isolatedHome,
+            outLog: impl.outLog,
+            errLog: impl.errLog,
+          }),
           {timeout: 15000},
         );
       } catch (error) {
@@ -1254,8 +1284,8 @@ function createMacImpl(options) {
 
     async cleanup(cleanupDecision) {
       const result = await cleanupFreshDataDir(options, cleanupDecision);
-      result.isolationTempDir = impl.tempDir;
-      if (impl.tempDir) {
+      result.isolationTempDir = impl.workDir;
+      if (impl.createdWorkDir && impl.tempDir) {
         try {
           await fsp.rm(impl.tempDir, {recursive: true, force: true});
           result.isolationTempDirRemoved = true;
