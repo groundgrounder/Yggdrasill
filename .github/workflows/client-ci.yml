@@ -281,10 +281,15 @@ jobs:
           flutter gen-l10n
           flutter build ${{ matrix.platform }} --release
 
+      - name: Build bundled yggdrasill-mcp binary (${{ matrix.platform }})
+        shell: bash
+        run: cargo build --locked --release --manifest-path client/rust/Cargo.toml --bin yggdrasill-mcp
+
       - name: Package Linux tarball, DEB, and RPM
         if: matrix.platform == 'linux'
         shell: bash
         run: |
+          install -m 0755 client/rust/target/release/yggdrasill-mcp client/build/linux/x64/release/bundle/yggdrasill-mcp
           APP_VERSION="$(node -p "require('./package.json').version")"
           bash client/linux/packaging/package-linux.sh \
             --version "${APP_VERSION}" \
@@ -302,8 +307,10 @@ jobs:
           tar -xzf dist/yggdrasill-linux-x64.tar.gz -C "$SMOKE_DIR"
           BUNDLE_DIR="$SMOKE_DIR/bundle"
           test -x "$BUNDLE_DIR/yggdrasill_client"
+          test -x "$BUNDLE_DIR/yggdrasill-mcp"
           ldd "$BUNDLE_DIR/yggdrasill_client" > "$SMOKE_DIR/ldd.txt"
           ldd "$BUNDLE_DIR/lib/libygg_rust_core.so" >> "$SMOKE_DIR/ldd.txt"
+          ldd "$BUNDLE_DIR/yggdrasill-mcp" >> "$SMOKE_DIR/ldd.txt"
           if grep -E 'not found|lib(ssl|crypto)\.so' "$SMOKE_DIR/ldd.txt"; then
             cat "$SMOKE_DIR/ldd.txt" >&2
             exit 1
@@ -319,6 +326,9 @@ jobs:
           WINDOWS_PACKAGE_NAME: yggdrasill-windows-x64
         run: |
           $releaseDir = (Resolve-Path 'client/build/windows/x64/runner/Release').Path
+          $mcpExe = 'client/rust/target/release/yggdrasill-mcp.exe'
+          if (-not (Test-Path $mcpExe -PathType Leaf)) { throw 'Missing built yggdrasill-mcp.exe' }
+          Copy-Item -LiteralPath $mcpExe -Destination (Join-Path $releaseDir 'yggdrasill-mcp.exe') -Force
           $crtDlls = @('vcruntime140.dll', 'vcruntime140_1.dll', 'msvcp140.dll')
           $missing = $crtDlls | Where-Object {
             -not (Test-Path (Join-Path $releaseDir $_) -PathType Leaf)
@@ -368,6 +378,9 @@ jobs:
             foreach ($dll in $crtDlls) {
               if ($zipEntryNames -inotcontains $dll) { throw "Windows portable ZIP is missing $dll" }
             }
+            if ($zipEntryNames -inotcontains 'yggdrasill-mcp.exe') {
+              throw 'Windows portable ZIP is missing yggdrasill-mcp.exe'
+            }
           } finally {
             $zip.Dispose()
           }
@@ -407,6 +420,8 @@ jobs:
           set -euo pipefail
           APP_BUNDLE="client/build/macos/Build/Products/Release/Yggdrasill.app"
           test -d "$APP_BUNDLE"
+          mkdir -p "$APP_BUNDLE/Contents/Helpers"
+          install -m 0755 client/rust/target/release/yggdrasill-mcp "$APP_BUNDLE/Contents/Helpers/yggdrasill-mcp"
 
           KEYCHAIN_PATH=""
           CERT_PATH=""

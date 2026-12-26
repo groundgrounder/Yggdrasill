@@ -32,7 +32,7 @@ let
     inherit version src;
     sourceRoot = "source/client/rust";
     cargoLock.lockFile = ../client/rust/Cargo.lock;
-    cargoBuildFlags = [ "--lib" ];
+    cargoBuildFlags = [ "--lib" "--bin" "yggdrasill-mcp" ];
     # Integration tests run in the development shell and use local fixtures and network sockets.
     doCheck = false;
 
@@ -81,6 +81,8 @@ pkgs.flutter344.buildFlutterApplication {
 
   postInstall = ''
     mv "$out/bin/${binaryName}" "$out/bin/yggdrasill"
+    install -Dm0755 "${rustLib}/bin/yggdrasill-mcp" "$out/app/yggdrasill/yggdrasill-mcp"
+    install -Dm0755 "${rustLib}/bin/yggdrasill-mcp" "$out/bin/yggdrasill-mcp"
     for size in 128 256 512; do
       install -Dm644 "${iconSource}/app_icon_''${size}.png" \
         "$out/share/icons/hicolor/''${size}x''${size}/apps/${appId}.png"

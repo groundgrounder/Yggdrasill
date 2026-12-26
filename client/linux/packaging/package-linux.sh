@@ -193,6 +193,9 @@ mkdir -p \
 # 1. Populate common install layout (/opt/yggdrasill, /usr/bin/yggdrasill, .desktop, icons, docs)
 cp -a "$BUNDLE_DIR/." "$COMMON_ROOT/opt/yggdrasill/"
 chmod 0755 "$COMMON_ROOT/opt/yggdrasill/yggdrasill_client"
+if [ -f "$BUNDLE_DIR/yggdrasill-mcp" ]; then
+  chmod 0755 "$COMMON_ROOT/opt/yggdrasill/yggdrasill-mcp"
+fi
 
 cat > "$COMMON_ROOT/usr/bin/yggdrasill" <<'EOF'
 #!/usr/bin/env sh

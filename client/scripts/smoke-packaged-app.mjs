@@ -405,6 +405,56 @@ export function evaluateG4(input = {}) {
   };
 }
 
+export function resolveBundledMcpPath(platform, appPath) {
+  if (!appPath) return null;
+  switch (platform) {
+    case 'macos':
+      return path.join(appPath, 'Contents', 'Helpers', 'yggdrasill-mcp');
+    case 'linux':
+      return path.join(path.dirname(appPath), 'yggdrasill-mcp');
+    case 'windows':
+      return path.join(path.dirname(appPath), 'yggdrasill-mcp.exe');
+    default:
+      return null;
+  }
+}
+
+export async function verifyBundledMcpVersion(platform, appPath, {runFile = execFileAsync} = {}) {
+  const mcpPath = resolveBundledMcpPath(platform, appPath);
+  if (!mcpPath) {
+    return {present: false, pass: true, skipped: true, path: null, version: null, error: null};
+  }
+  let stat = null;
+  try {
+    stat = await fsp.stat(mcpPath);
+  } catch (error) {
+    if (error?.code === 'ENOENT') {
+      return {present: false, pass: true, skipped: true, path: mcpPath, version: null, error: null};
+    }
+    return {present: true, pass: false, skipped: false, path: mcpPath, version: null, error: error?.message ?? String(error)};
+  }
+  if (!stat.isFile()) {
+    return {present: true, pass: false, skipped: false, path: mcpPath, version: null, error: 'bundled yggdrasill-mcp path is not a regular file'};
+  }
+  try {
+    const {stdout} = await runFile(mcpPath, ['--version'], {timeout: 10000});
+    const version = String(stdout ?? '').trim();
+    if (!version) {
+      return {present: true, pass: false, skipped: false, path: mcpPath, version: null, error: 'yggdrasill-mcp --version printed empty output'};
+    }
+    return {present: true, pass: true, skipped: false, path: mcpPath, version, error: null};
+  } catch (error) {
+    return {
+      present: true,
+      pass: false,
+      skipped: false,
+      path: mcpPath,
+      version: null,
+      error: error?.stderr?.trim?.() || error?.message || String(error),
+    };
+  }
+}
+
 export function formatHumanReport(report) {
   const gateLine = (name, gate, detail) => `${name}: ${gate.pass ? 'PASS' : 'FAIL'}${gate.skipped ? ' (skipped)' : ''} - ${detail}`;
   const lines = [];
@@ -419,6 +469,9 @@ export function formatHumanReport(report) {
   lines.push(gateLine('G3 idle resource convergence', g3, `tailCpuMedian=${g3.tailCpuMedian ?? 'n/a'}% (<= ${g3.maxIdleCpu}%) maxRss=${g3.maxRssMbObserved ?? 'n/a'}MB (< ${g3.maxRssMb}MB) tailRssGrowth=${g3.tailRssGrowthMb ?? 'n/a'}MB (< ${g3.maxTailRssGrowthMb}MB)`));
   const g4 = report.gates.G4;
   lines.push(gateLine('G4 zero severe logs/crash and graceful exit', g4, `severeMatches=${g4.severeMatches.length} newCrashReports=${g4.crashReportNewCount ?? 'n/a'} exitedWithinTimeout=${g4.exit.exitedWithinTimeout} forcedKill=${g4.exit.forcedKill}`));
+  if (report.mcp?.present) {
+    lines.push(`MCP bundled helper: ${report.mcp.pass ? 'PASS' : 'FAIL'} - ${report.mcp.version ?? report.mcp.error ?? 'n/a'} (${report.mcp.path})`);
+  }
   if (Array.isArray(g3.samples)) {
     const compact = g3.samples.map(sample => `${sample.cpuPercent ?? 'n/a'}%/${sample.rssMb ?? 'n/a'}MB`).join(' ');
     lines.push(`samples: ${compact || 'none'}`);
@@ -866,7 +919,25 @@ async function readLogFiles(outLog, errLog) {
   return `${stdout}${stdout && stderr && !stdout.endsWith('\n') ? '\n' : ''}${stderr}`;
 }
 
+function commandMatchesBinary(command, candidates) {
+  for (const target of candidates) {
+    if (command === target || command.startsWith(`${target} `)) return true;
+  }
+  return false;
+}
+
+function binaryCandidates(binaryPath) {
+  const set = new Set([binaryPath]);
+  try {
+    set.add(fs.realpathSync(binaryPath));
+  } catch {
+    // 路径暂不可解析时仅保留原路径
+  }
+  return set;
+}
+
 async function resolveNewPidByCommand(binaryPath, beforePids) {
+  const candidates = binaryCandidates(binaryPath);
   try {
     const {stdout} = await execFileAsync('ps', ['-ax', '-ww', '-o', 'pid=', '-o', 'command='], {timeout: 5000});
     for (const line of stdout.split('\n')) {
@@ -874,7 +945,7 @@ async function resolveNewPidByCommand(binaryPath, beforePids) {
       if (!match) continue;
       const pid = Number(match[1]);
       const command = match[2].trim();
-      if (command === binaryPath || command.startsWith(`${binaryPath} `)) {
+      if (commandMatchesBinary(command, candidates)) {
         if (!beforePids.has(pid)) return pid;
       }
     }
@@ -885,6 +956,7 @@ async function resolveNewPidByCommand(binaryPath, beforePids) {
 }
 
 async function listMatchingPids(binaryPath) {
+  const candidates = binaryCandidates(binaryPath);
   const pids = new Set();
   try {
     const {stdout} = await execFileAsync('ps', ['-ax', '-ww', '-o', 'pid=', '-o', 'command='], {timeout: 5000});
@@ -893,7 +965,7 @@ async function listMatchingPids(binaryPath) {
       if (!match) continue;
       const pid = Number(match[1]);
       const command = match[2].trim();
-      if (command === binaryPath || command.startsWith(`${binaryPath} `)) pids.add(pid);
+      if (commandMatchesBinary(command, candidates)) pids.add(pid);
     }
   } catch {
     // 无匹配时返回空集合
@@ -1995,8 +2067,13 @@ export async function runSmoke(rawOptions = {}) {
     cleanup = {cleanupError: error?.message ?? String(error)};
   }
 
+  const mcpCheck = await verifyBundledMcpVersion(options.platform, options.app);
+  if (mcpCheck.present && !mcpCheck.pass) {
+    errors.push(`bundled yggdrasill-mcp check failed: ${mcpCheck.error}`);
+  }
+
   const preflight = impl.preflight ?? {ok: true};
-  const ok = g1.pass && g2.pass && g3.pass && g4.pass && preflight.ok !== false && !launchError;
+  const ok = g1.pass && g2.pass && g3.pass && g4.pass && mcpCheck.pass && preflight.ok !== false && !launchError;
   return {
     ok,
     platform: options.platform,
@@ -2013,6 +2090,7 @@ export async function runSmoke(rawOptions = {}) {
       ci: options.ci,
     },
     preflight,
+    mcp: mcpCheck,
     process: {
       pid: impl.pid ?? null,
       bootMs: options.bootMs,
