@@ -530,3 +530,77 @@ test('NORMS-6：ygg norms、ygg play config、ygg novel config 端到端与零�
   // 最终确认 源项目 世界书/ 哈希 100% 未改动
   assert.deepEqual(await hashTree(path.join(project, '世界书')), worldBefore);
 });
+
+test('NORMS-7：buildPlayContext 隔离引擎模板与规范/偏好字面文本（含宏占位符、$& 与时间回溯顺序）', async () => {
+  const sandbox = await pure.initSandboxSession({
+    标题: '占位符隔离',
+    开局时间: '纪元0001年01月01日',
+    初始地点: [{id: '栈桥', 类型: '建筑', 概况: '临海木栈桥。'}],
+    初始角色: [{id: '林岚', 核心身份: ['守塔人']}],
+    初始场景: {地标: '栈桥', 场景: '桥头', 在场: ['林岚']},
+  }, {nowIso: '2026-12-26T00:00:00.000Z'});
+  assert.equal(sandbox.ok, true);
+
+  const literalNorm = '尊重 {{user}} 与 {{char}} 的边界，保留 {{getvar::x}}、{{未知占位符}} 与 $& 原文。';
+  const literalStyle = '以 {{user}} 近距视角推进，切勿误解 $& 符号。';
+  const literalNarrator = '旁白提到 {{char}} 与 {{未知旁白}}。';
+  const filesWithMacros = {
+    ...sandbox.files,
+    '规范/配置.yaml': '文本规范: 含宏规范\n文风: 含宏文风\n',
+    '规范/文本规范/含宏规范.md': `---\n标题: 含宏规范\n---\n${literalNorm}\n`,
+    '规范/文风/含宏文风.md': `---\n标题: 含宏文风\n---\n${literalStyle}\n`,
+    '规范/旁白/含宏旁白.md': `---\n称呼: 记事者\n身份: 观察者\n---\n${literalNarrator}\n`,
+  };
+  const prefs = {
+    textNormsCustom: '追加 {{未知偏好}} 与 $&。',
+    style: {mode: 'custom', preset: '含宏文风', custom: '风格补充 {{user}}。'},
+    narratorPersona: {enabled: true, preset: '含宏旁白'},
+  };
+
+  // 1) 普通世界书：零报错且字面量完整保留
+  const normalCtx = await pure.buildPlayContext({
+    files: filesWithMacros,
+    state: sandbox.state,
+    session: sandbox.session,
+    preferences: prefs,
+  });
+  for (const snippet of [literalNorm, literalStyle, literalNarrator, '追加 {{未知偏好}} 与 $&。', '风格补充 {{user}}。']) {
+    assert.ok(normalCtx.rendered.includes(snippet), `缺少字面量：${snippet}`);
+  }
+  const roleplayIdx = normalCtx.context.协议.indexOf('# 扮演准则');
+  const prefsIdx = normalCtx.context.协议.indexOf('## 扮演叙事与本局偏好');
+  assert.ok(roleplayIdx >= 0 && prefsIdx > roleplayIdx);
+  assert.equal(normalCtx.context.协议.includes('## 时间回溯'), false);
+
+  // 2) 启用时间回溯世界书：零报错、字面量保留，且段落顺序为 # 扮演准则 → ## 扮演叙事与本局偏好 → ## 时间回溯
+  const loopFiles = {
+    ...filesWithMacros,
+    '世界书/设定/时间回溯.yaml': '启用: true\n回溯主体:\n  - 林岚\n',
+  };
+  const loopCtx = await pure.buildPlayContext({
+    files: loopFiles,
+    state: sandbox.state,
+    session: sandbox.session,
+    preferences: prefs,
+  });
+  for (const snippet of [literalNorm, literalStyle, literalNarrator, '追加 {{未知偏好}} 与 $&。', '风格补充 {{user}}。']) {
+    assert.ok(loopCtx.rendered.includes(snippet), `时间回溯卡缺少字面量：${snippet}`);
+  }
+  const lRoleplayIdx = loopCtx.context.协议.indexOf('# 扮演准则');
+  const lPrefsIdx = loopCtx.context.协议.indexOf('## 扮演叙事与本局偏好');
+  const lLoopIdx = loopCtx.context.协议.indexOf('## 时间回溯');
+  assert.ok(lRoleplayIdx >= 0 && lPrefsIdx > lRoleplayIdx && lLoopIdx > lPrefsIdx,
+    `段落顺序异常：roleplay=${lRoleplayIdx}, prefs=${lPrefsIdx}, loop=${lLoopIdx}`);
+
+  // 3) 引擎 templates 自身传入非法占位符时仍抛 模板.占位符
+  await assert.rejects(
+    () => pure.buildPlayContext({
+      files: filesWithMacros,
+      state: sandbox.state,
+      session: sandbox.session,
+      preferences: prefs,
+      templates: {扮演准则: '# 扮演准则\n\n非法模板 {{未知}}'},
+    }),
+    err => err.code === '模板.占位符' && err.message.includes('未知'),
+  );
+});

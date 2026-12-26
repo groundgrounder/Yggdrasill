@@ -189,6 +189,7 @@ class _NormsTestGateway with IdeGatewayStubMixin implements YggEngineGateway {
       '渡船靠岸，缆绳在木桩上勒出细响。\n\n---\n1. 踏上跳板寻船夫问询\n2. 绕去货棚查验封箱\n3. 留在灯下观察来人';
   String? stConvertReplyText;
   bool stShouldUseUnconfiguredSettings = false;
+  String stSourceName = 'synth-preset';
 
   String _sessionJson() => jsonEncode(<String, dynamic>{
     'meta': <String, dynamic>{
@@ -782,7 +783,7 @@ class _NormsTestGateway with IdeGatewayStubMixin implements YggEngineGateway {
       'topK': 40,
     },
     'summary': <String, dynamic>{
-      'sourceName': 'synth-preset',
+      'sourceName': stSourceName,
       'totalPrompts': 5,
       'enabledCount': 2,
       'disabledCount': 1,
@@ -803,7 +804,15 @@ class _NormsTestGateway with IdeGatewayStubMixin implements YggEngineGateway {
     final payload = jsonDecode(payloadJson) as Map<String, dynamic>;
     final opts = payload['options'] as Map<String, dynamic>? ?? const {};
     final cat = (opts['category'] ?? kNormsCategoryText).toString();
-    final name = (opts['name'] ?? '离线合集').toString();
+    final providedName = opts['name']?.toString();
+    if (providedName != null &&
+        (providedName.contains(':') || providedName.contains('..'))) {
+      throw FormatException('非法预设名: $providedName');
+    }
+    final name = providedName ??
+        (stSourceName.contains(':') || stSourceName.contains('..')
+            ? stSourceName.replaceAll(':', '').replaceAll('..', '.')
+            : '离线合集');
     const body = '## 去八股核心\n\n不用破折号与翻案句式。\n\n## 冷峻白描\n\n以短句推进叙事。';
     return jsonEncode(<String, dynamic>{
       'ok': true,
@@ -1705,5 +1714,52 @@ void main() {
     await _tapVisible(tester, const Key('st-import-next-btn'));
     await _tapVisible(tester, const Key('st-ai-convert-btn'));
     expect(find.byKey(const Key('st-ai-error-banner')), findsOneWidget);
+  });
+
+  testWidgets('含保留词/特殊字符文件名的酒馆预设切至离线合并预览零报错自动回填合法名', (
+    WidgetTester tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(980, 900);
+    addTearDown(tester.view.reset);
+
+    final gw = _NormsTestGateway();
+    gw.stShouldUseUnconfiguredSettings = true;
+    gw.stSourceName = 'builtin:v1..2';
+
+    Future<StPresetPickedFile?> pickTricky() async => StPresetPickedFile(
+      name: 'builtin:v1..2.json',
+      bytes: Uint8List.fromList(utf8.encode('{}')),
+    );
+
+    await tester.pumpWidget(
+      _wrapApp(
+        Scaffold(
+          body: Center(
+            child: NormsPresetEditorDialog(
+              gateway: gw,
+              appDataDir: '/tmp/app',
+              worldId: 'w1',
+              pickStPresetFile: pickTricky,
+              asDialog: true,
+            ),
+          ),
+        ),
+        brightness: Brightness.light,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await _tapVisible(tester, const Key('norms-import-st-btn'));
+    await _tapVisible(tester, const Key('st-import-pick-file-btn'));
+    await _tapVisible(tester, const Key('st-import-next-btn'));
+    await _tapVisible(tester, const Key('st-switch-offline-btn'));
+
+    final nameField = tester.widget<TextField>(
+      find.byKey(const Key('st-offline-name-field')),
+    );
+    expect(nameField.controller?.text, 'builtinv1.2');
+    expect(find.textContaining('非法预设名'), findsNothing);
+    expect(find.byKey(const Key('st-offline-body-field')), findsOneWidget);
   });
 }

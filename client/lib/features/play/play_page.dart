@@ -578,6 +578,7 @@ class _PlayPageState extends State<PlayPage> {
     }
     final epoch = ++_turnEpoch;
     final targetSaveId = _session?.activeSaveId;
+    var enteredBookkeeping = false;
     setState(() {
       _showConfigPrompt = false;
       _turnWarning = null;
@@ -674,6 +675,14 @@ class _PlayPageState extends State<PlayPage> {
         return;
       }
       if (narration.isEmpty) {
+        if (overrideInput == null &&
+            streamErr != null &&
+            _inputCtrl.text.trim().isEmpty) {
+          _inputCtrl.value = TextEditingValue(
+            text: text,
+            selection: TextSelection.collapsed(offset: text.length),
+          );
+        }
         setState(() {
           _isStreaming = false;
           _streamingInput = '';
@@ -728,6 +737,7 @@ class _PlayPageState extends State<PlayPage> {
       }
 
       // 3. 后台独立记账与热生长推演（不带聊天历史）
+      enteredBookkeeping = true;
       setState(() {
         _isStreaming = false;
         _isBookkeeping = true;
@@ -742,6 +752,14 @@ class _PlayPageState extends State<PlayPage> {
       );
     } catch (err) {
       if (!mounted || epoch != _turnEpoch) return;
+      if (overrideInput == null &&
+          !enteredBookkeeping &&
+          _inputCtrl.text.trim().isEmpty) {
+        _inputCtrl.value = TextEditingValue(
+          text: text,
+          selection: TextSelection.collapsed(offset: text.length),
+        );
+      }
       setState(() {
         _isStreaming = false;
         _isBookkeeping = false;

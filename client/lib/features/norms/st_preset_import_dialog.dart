@@ -310,7 +310,7 @@ class _StPresetImportDialogState extends State<StPresetImportDialog> {
         _expandedEntryIds.clear();
         _disabledExpanded = false;
         _filteredExpanded = false;
-        _offlineNameCtrl.text = parsed.summary.sourceName;
+        _offlineNameCtrl.clear();
         _offlineTitleCtrl.text = parsed.summary.sourceName;
         _offlineSummaryCtrl.clear();
         _offlineBodyCtrl.clear();

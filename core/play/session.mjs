@@ -8,6 +8,7 @@ import {FIXED_ROOTS} from '../contract.mjs';
 import {formatAsYaml} from '../format-text.mjs';
 import {createProtocol} from '../protocol.mjs';
 import {createRouter, renderContext, route} from '../router.mjs';
+import {protocolText} from '../text.mjs';
 import {readSettings} from '../settings.mjs';
 import {has, isMap, isText} from '../utils.mjs';
 import {DEFAULT_PLAY_TEMPLATES, DEFAULT_SANDBOX_FILES} from './constants.mjs';
@@ -226,8 +227,7 @@ export async function buildPlayContext({files, state, session = null, recentMess
   const {catalog, decl, mount} = await compilePlayFiles(normalizeFiles(split.restFiles));
   const protocol = createProtocol({catalog, decl});
   const mergedTemplates = {...DEFAULT_PLAY_TEMPLATES, ...templates};
-  const roleplayBase = String(mergedTemplates.扮演准则 ?? '').replace(/[\r\n]+$/u, '');
-  mergedTemplates.扮演准则 = `${roleplayBase}\n\n${formatPlayPreferencesBlock(preferences, {normsPool, normsFiles: normsFiles ?? split.normsFiles})}`;
+  if (typeof mergedTemplates.扮演准则 === 'string') mergedTemplates.扮演准则 = mergedTemplates.扮演准则.replace(/[\r\n]+$/u, '');
   if (bookkeeping) {
     mergedTemplates.变量更新规则 = [
       '# 本局', '',
@@ -238,6 +238,10 @@ export async function buildPlayContext({files, state, session = null, recentMess
   }
   const router = createRouter({catalog, decl, protocol, settings: settings ?? await readSettings(PROJECT_ROOT, {...mount, decl}),
     templates: mergedTemplates, bookkeeping});
+  const preferencesBlock = formatPlayPreferencesBlock(preferences, {normsPool, normsFiles: normsFiles ?? split.normsFiles}).replace(/[\r\n]+$/u, '');
+  const baseProtocol = decl?.timeLoop?.启用 === true
+    ? protocolText({catalog, decl: {...router.decl, timeLoop: null}, templates: mergedTemplates, bookkeeping})
+    : router.text;
   const {routedState, suppressed} = filterPlayForeshadows({state, session, recentMessages, input, catalog, calendar: router.calendar});
   const priorMessages = recentMessages.map(message => typeof message === 'string' ? message : message.mes);
   const messages = input ? [...priorMessages, input] : priorMessages;
@@ -246,6 +250,9 @@ export async function buildPlayContext({files, state, session = null, recentMess
     mentionWindow: router.settings.提及窗口 ?? 0, calendar: router.calendar,
   });
   const {context, audit} = route(router, sanitizedState, messages);
+  context.协议 = decl?.timeLoop?.启用 === true
+    ? `${baseProtocol}\n\n${preferencesBlock}${router.text.slice(baseProtocol.length)}`
+    : `${router.text}\n\n${preferencesBlock}`;
   // 路由只认完整 ID。用本轮的主体匹配补足伏笔点名，并保留其余上下文对原始消息的路由结果。
   const impliedIds = (audit.动态伏笔?.略过 ?? []).filter(item => item.原因 === '无关联')
     .map(item => item.伏笔ID).filter(id => matchesForeshadowText(id, input, catalog));

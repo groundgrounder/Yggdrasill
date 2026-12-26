@@ -100,6 +100,8 @@ class _InMemoryPlayGateway with IdeGatewayStubMixin implements YggEngineGateway 
   ];
 
   final List<String> recordedActions = <String>[];
+  Object? prepareContextError;
+  String? emptyStreamError;
 
   String _buildSessionJson(String worldId) {
     final w = worlds.firstWhere(
@@ -207,9 +209,13 @@ class _InMemoryPlayGateway with IdeGatewayStubMixin implements YggEngineGateway 
     required String appDataDir,
     required String worldId,
     required String input,
-  }) async => jsonEncode(<String, String>{
-    'rendered': '<协议>\n扮演准则\n</协议>\n<世界状态>\n时间\n</世界状态>',
-  });
+  }) async {
+    final err = prepareContextError;
+    if (err != null) throw err;
+    return jsonEncode(<String, String>{
+      'rendered': '<协议>\n扮演准则\n</协议>\n<世界状态>\n时间\n</世界状态>',
+    });
+  }
 
   @override
   Future<String> storagePrepareBookkeeperPrompt({
@@ -434,6 +440,16 @@ class _InMemoryPlayGateway with IdeGatewayStubMixin implements YggEngineGateway 
   @override
   Stream<LlmStreamEvent> llmStreamChat(LlmStreamRequest request) async* {
     if (request.responseMode == LlmResponseMode.text) {
+      final err = emptyStreamError;
+      if (err != null) {
+        yield LlmStreamEvent(
+          requestId: request.requestId,
+          kind: LlmStreamEventKind.error,
+          delta: '',
+          error: err,
+        );
+        return;
+      }
       yield LlmStreamEvent(
         requestId: request.requestId,
         kind: LlmStreamEventKind.delta,
@@ -1485,4 +1501,85 @@ void main() {
     expect(session.title, '三国演义·第一至三回');
     expect(session.pendingGrowthCount, 3);
   });
+
+  testWidgets(
+    'PlayPage preserves input draft when prepareTurnContext fails or stream errors before narration',
+    (WidgetTester tester) async {
+      await tester.binding.setSurfaceSize(const Size(430, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final gw = _InMemoryPlayGateway();
+      const configured = AppSettings(
+        themeMode: 'light',
+        themePreset: 'gallery',
+        fontSize: 16.0,
+        lineHeight: 1.75,
+        primaryModel: ModelProfile(
+          baseUrl: 'http://127.0.0.1:9999/v1',
+          apiKey: 'sk-test',
+          model: 'mock-narrator',
+          availableModels: <String>[],
+        ),
+        separateBookkeeper: false,
+        bookkeeperModel: ModelProfile(
+          baseUrl: '',
+          apiKey: '',
+          model: '',
+          availableModels: <String>[],
+        ),
+        bookkeeperResponseMode: 'prompt_json',
+        recentLocalProjects: <RecentLocalProject>[],
+        allowEditBuiltinSkills: false,
+      );
+
+      await tester.pumpWidget(
+        YggdrasillApp(
+          gateway: gw,
+          appDataDir: '/tmp/ygg-ui-play-draft',
+          initialSettings: configured,
+          homeOverride: PlayPage(
+            gateway: gw,
+            appDataDir: '/tmp/ygg-ui-play-draft',
+            worldId: 'sanguo-bundled',
+            settings: configured,
+            onSettingsUpdated: (_) {},
+            themeMode: ThemeMode.light,
+            onToggleTheme: () {},
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 1) storagePrepareTurnContext 抛错：展示警告且恢复输入草稿
+      gw.prepareContextError = StateError('模拟上下文构建失败');
+      await tester.enterText(
+        find.byKey(const Key('play-input-field')),
+        '推开木门探查',
+      );
+      await tester.tap(find.byKey(const Key('play-send-button')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('模拟上下文构建失败'), findsOneWidget);
+      final field1 = tester.widget<TextField>(
+        find.byKey(const Key('play-input-field')),
+      );
+      expect(field1.controller?.text, '推开木门探查');
+      expect(field1.controller?.selection.baseOffset, '推开木门探查'.length);
+
+      // 2) 流式在空正文前报错：展示警告且恢复输入草稿
+      gw.prepareContextError = null;
+      gw.emptyStreamError = '模拟流式空正文异常';
+      await tester.enterText(
+        find.byKey(const Key('play-input-field')),
+        '压低脚步声靠近',
+      );
+      await tester.tap(find.byKey(const Key('play-send-button')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('模拟流式空正文异常'), findsOneWidget);
+      final field2 = tester.widget<TextField>(
+        find.byKey(const Key('play-input-field')),
+      );
+      expect(field2.controller?.text, '压低脚步声靠近');
+      expect(field2.controller?.selection.baseOffset, '压低脚步声靠近'.length);
+    },
+  );
 }

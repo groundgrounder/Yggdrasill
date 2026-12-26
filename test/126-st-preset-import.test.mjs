@@ -12,6 +12,7 @@ import {
   parseStPresetConvertResponse,
   ST_PRESET_MAX_BYTES,
 } from '../core/st-preset.mjs';
+import {validatePresetName} from '../core/norms.mjs';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const yggPresetPath = path.join(repo, 'presets/yggdrasill.json');
@@ -407,4 +408,106 @@ test('CLI ygg norms import-st 支持摘要、--prompt-only、--save/--force、�
   const sHuge = makeIo();
   assert.equal(await runNorms(['import-st', projectDir, '--file', hugePath, '--json'], {cwd: tmp, ...sHuge.io}), 1);
   assert.match(sHuge.err(), /16 MB/u);
+});
+
+test('酒馆角色宏保留预览、导出替换、AI 兜底替换与 60 字符尾点名称清洗加固', () => {
+  const macroDoc = {
+    name: `${'名'.repeat(59)}.尾`,
+    prompts: [
+      {
+        identifier: 'role-macro',
+        name: '角色边界',
+        role: 'system',
+        content: '尊重 {{user}} 与 {{ USER }}、<USER> 的选择；{{char}} 和 {{Char}}、<BOT> 各自行动；保留 {{getvar::keep_me}}。',
+      },
+    ],
+  };
+
+  // 1) parseSillyTavernPreset 保持原貌且标记 hasMacros: true
+  const parsed = parseSillyTavernPreset(macroDoc);
+  const entry = parsed.enabledEntries[0];
+  assert.equal(entry.flags.hasMacros, true);
+  assert.match(entry.cleanedContent, /\{\{user\}\}/u);
+  assert.match(entry.cleanedContent, /<USER>/u);
+  assert.match(entry.cleanedContent, /\{\{char\}\}/u);
+  assert.match(entry.cleanedContent, /<BOT>/u);
+
+  // 2) mergeStPresetEntriesMarkdown 默认转换角色宏、追加警告，且 60 字符尾点截断后恒通过 validatePresetName
+  const merged = mergeStPresetEntriesMarkdown(parsed, {category: '文本规范'});
+  assert.equal(validatePresetName(merged.name, {allowReserved: false}), merged.name);
+  assert.equal(merged.name.endsWith('.'), false);
+  assert.equal(merged.body, '尊重 玩家 与 玩家、玩家 的选择；角色 和 角色、角色 各自行动；保留 {{getvar::keep_me}}。');
+  assert.ok(merged.warnings.some(w => w.includes('已将酒馆角色宏替换为纯文本')));
+  assert.ok(merged.warnings.some(w => w.includes('其他 {{...}} 宏占位符')));
+
+  // 3) preserveRoleMacros: true 可选保留角色宏
+  const preserved = mergeStPresetEntriesMarkdown(parsed, {
+    category: '文本规范',
+    name: '保留宏',
+    preserveRoleMacros: true,
+  });
+  assert.match(preserved.body, /\{\{user\}\}/u);
+  assert.match(preserved.body, /<BOT>/u);
+
+  // 4) buildStPresetConvertPrompt 明确要求改写角色宏
+  const prompt = buildStPresetConvertPrompt(parsed);
+  assert.match(prompt.messages[0].content, /\{\{user\}\}/u);
+  assert.match(prompt.messages[0].content, /\{\{char\}\}/u);
+  assert.match(prompt.messages[0].content, /<USER>/u);
+  assert.match(prompt.messages[0].content, /<BOT>/u);
+  assert.match(prompt.messages[0].content, /严禁残留任何/u);
+
+  // 5) parseStPresetConvertResponse 对正文与各元数据字段执行角色宏兜底替换
+  const converted = parseStPresetConvertResponse(JSON.stringify({
+    textNorms: {
+      enabled: true,
+      name: `${'a'.repeat(59)}.b`,
+      title: '{{user}} 规范',
+      summary: '保护 <USER> 与 {{char}}',
+      body: '{{user}} 与 <BOT> 的交互规则。',
+    },
+    style: {
+      enabled: true,
+      name: 'builtin:v1..2',
+      title: '{{char}} 文风',
+      summary: '<USER> 视角',
+      pov: '{{user}} 近距',
+      length: '{{char}} 每段短写',
+      body: '聚焦 <BOT> 动作。',
+    },
+    narrator: {
+      enabled: true,
+      name: '旁白名',
+      title: '{{user}} 旁白',
+      role: '记录 {{char}}',
+      traits: '对 <USER> 友好',
+      voice: '称呼 <BOT>',
+      body: '提醒 {{user}} 留意 {{char}}。',
+    },
+    droppedNotes: [],
+  }));
+  assert.equal(validatePresetName(converted.drafts.textNorms.name, {allowReserved: false}), converted.drafts.textNorms.name);
+  assert.equal(converted.drafts.textNorms.name.endsWith('.'), false);
+  assert.equal(converted.drafts.textNorms.title, '玩家 规范');
+  assert.equal(converted.drafts.textNorms.summary, '保护 玩家 与 角色');
+  assert.equal(converted.drafts.textNorms.body, '玩家 与 角色 的交互规则。');
+  assert.equal(validatePresetName(converted.drafts.style.name, {allowReserved: false}), converted.drafts.style.name);
+  assert.equal(converted.drafts.style.title, '角色 文风');
+  assert.equal(converted.drafts.style.summary, '玩家 视角');
+  assert.equal(converted.drafts.style.pov, '玩家 近距');
+  assert.equal(converted.drafts.style.length, '角色 每段短写');
+  assert.equal(converted.drafts.style.body, '聚焦 角色 动作。');
+  assert.equal(converted.drafts.narrator.title, '玩家 旁白');
+  assert.equal(converted.drafts.narrator.role, '记录 角色');
+  assert.equal(converted.drafts.narrator.traits, '对 玩家 友好');
+  assert.equal(converted.drafts.narrator.voice, '称呼 角色');
+  assert.equal(converted.drafts.narrator.body, '提醒 玩家 留意 角色。');
+  assert.ok(converted.warnings.filter(w => w.includes('残留酒馆角色宏')).length === 3);
+
+  // 6) 更多边界名称经 sanitizePresetName 产出后 100% 通过 validatePresetName
+  for (const tricky of ['builtin', 'builtin..', 'off:1', 'a'.repeat(59) + '.z', 'a'.repeat(58) + '..z', 'CON.txt', '...', '  .foo..bar.  ']) {
+    const p = parseSillyTavernPreset({name: tricky, prompts: [{identifier: 'x', name: 'x', content: '正文。'}]});
+    const m = mergeStPresetEntriesMarkdown(p, {category: '文本规范'});
+    assert.equal(validatePresetName(m.name, {allowReserved: false}), m.name, `tricky=${tricky}`);
+  }
 });

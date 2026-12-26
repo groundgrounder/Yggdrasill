@@ -959,3 +959,75 @@ async fn agent_ygg_norms_parse_st_preset_tool_works() {
         "{calls:?}"
     );
 }
+
+#[test]
+fn prepare_turn_context_allows_st_macro_literals_and_converts_role_macros() {
+    let env = TempEnv::new("st-macro-e2e");
+    let world = storage::create_sandbox_world(
+        env.app_str(),
+        "宏隔离测试".into(),
+        "海港夜色。".into(),
+        "林岚".into(),
+        "灯塔亮起。".into(),
+    )
+    .unwrap();
+
+    // 1) 直接保存含 {{user}} / {{char}} 的规范并绑定，prepare_turn_context 零报错且保留字面量
+    norms::save_preset(
+        env.app_str(),
+        "project",
+        Some(&world.id),
+        None,
+        "文本规范",
+        "含宏规范",
+        &json!({"标题": "含宏规范"}).to_string(),
+        "尊重 {{user}} 与 {{char}} 的选择，保留 $& 与 {{未知占位符}}。",
+    )
+    .unwrap();
+    norms::update_project_config(env.app_str(), Some(&world.id), None, "含宏规范", "不限定")
+        .unwrap();
+
+    let ctx_raw =
+        storage::prepare_turn_context(env.app_str(), &world.id, "望向灯塔。".into()).unwrap();
+    let ctx: Value = serde_json::from_str(&ctx_raw).unwrap();
+    let rendered = ctx["rendered"].as_str().unwrap();
+    assert!(
+        rendered.contains("尊重 {{user}} 与 {{char}} 的选择，保留 $& 与 {{未知占位符}}。"),
+        "{rendered}"
+    );
+
+    // 2) 酒馆预设导入离线合并自动转换 {{user}} / <USER> / {{char}} / <BOT>
+    let preset_json = json!({
+        "name": "builtin:v1..2",
+        "prompts": [
+            {
+                "identifier": "p1",
+                "name": "边界",
+                "role": "system",
+                "content": "请尊重 {{user}} 与 <USER>，让 {{char}} 与 <BOT> 自主行动。"
+            }
+        ]
+    });
+    let parsed_raw = norms::parse_st_preset_source(
+        None,
+        Some("builtin:v1..2.json"),
+        Some(&serde_json::to_vec(&preset_json).unwrap()),
+    )
+    .unwrap();
+    let parsed: Value = serde_json::from_str(&parsed_raw).unwrap();
+    let merged_raw = norms::merge_st_preset_markdown(
+        &json!({
+            "parsed": parsed,
+            "options": {"category": "文本规范", "selectedIds": ["p1"]}
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let merged: Value = serde_json::from_str(&merged_raw).unwrap();
+    assert_eq!(merged["name"], "builtinv1.2");
+    assert_eq!(
+        merged["body"],
+        "请尊重 玩家 与 玩家，让 角色 与 角色 自主行动。"
+    );
+    assert!(!merged["warnings"].as_array().unwrap().is_empty());
+}
