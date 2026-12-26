@@ -10,6 +10,8 @@ Yggdrasill 全平台客户端工程，采用 Flutter 与 Rust（`flutter_rust_br
   - `src/engine/`：在专用 QuickJS 工作线程中加载并执行纯 JS 内核，提供世界书校验、路由、扮演与写作引擎能力。
   - `src/llm/`：无 OpenSSL 依赖的纯 `rustls` OpenAI-compatible SSE 客户端，支持请求取消、`/models` 模型列表拉取、思考档位（`reasoning_effort`）及 `text`, `json_schema`, `prompt_json` 应答格式切换。
   - `src/agent/`：内置双轨 Tool-Calling AI 助手（原生 Function Calling 与文本结构化调用自动回退），支持渐进加载内置技能、轻量后台模型子调用、项目文件读写、轮次改动统计与撤销。
+  - `src/cli_agent/`：桌面端本机 CLI Agent 双协议运行时（支持标准 ACP 协议和 Codex `app-server` 协议），内置 13 项常见 CLI 工具自动检测、模型列表缓存、三态代理设置和本机独立配置文件（`cli_agents.json`，不参与 WebDAV 跨端覆盖）。
+  - `src/mcp/`（及 `src/bin/yggdrasill_mcp.rs`）：随包 `yggdrasill-mcp` 辅助程序，经 stdio 提供 24 项只读工具、17 项写入工具和 3 项只读资源，支持 `--read-only` 只读隔离和延迟目录绑定，供桌面端 CLI Agent 自动挂载和外部 MCP 客户端接入。
   - `src/api/`：`flutter_rust_bridge` v2 桥接层。
 - **Flutter 工作台界面（`client/lib/`）**：
   - **桌面多窗格工作台**：macOS 一体透明顶栏与居中红绿灯、自由递归多窗格标签组、左侧 5 项常驻面板（`写作`、`扮演`、`世界`、`文件`、`工具`）、6 大可视化视图（`事件树`、`关系图`、`角色档案`、`分支推演`、`上下文预览`、`地图`）与右侧内置 AI 助手栏。
@@ -18,6 +20,8 @@ Yggdrasill 全平台客户端工程，采用 Flutter 与 Rust（`flutter_rust_br
   - **模型设置**：常用服务商可从下拉列表选择。设置页边改边保存，并支持刷新模型列表和切换思考档位。
   - **扮演开局**：选择开局方案后可选择世界书中的角色，或填写新角色身份。确认后应用创建存档并打开扮演界面。
   - **首次引导**：首次打开客户端时，三步引导依次介绍工作台、配置模型和开始创作，最后可打开示例作品或进入工作台。
+  - **多会话历史**：AI 助手在应用数据目录按作品保存多条历史会话（不写入作品文件夹），支持标题和正文搜索、按后端筛选、行内重命名、运行中禁删保护、内联权限确认和双后端续聊。
+  - **Markdown 渲染**：共享组件 `YggMarkdownView`（`lib/widgets/ygg_markdown_view.dart`）提供 `agent`（AI 助手和可折叠思考块，含代码块复制按钮、表格和作品内相对文件路径跳转）和 `prose`（扮演正文粗斜体、引用和场景分隔线）双模式原生轻量渲染。
   - **文案治理门禁**：`lib/l10n/copy-glossary.json` 与 `test/copy_governance_test.dart` 守卫术语、标点、单点标题与 `YggIcons` 线性图标覆盖。
 - **四端应用图标**：`node client/scripts/generate-app-icons.mjs`（支持 `--check` 校验）以确定性算法生成「14×14 像素矩阵世界树」24 份系统启动图标，涵盖 macOS 27 `AppIcon.icon` 分层包与 7 档回退 PNG，Linux 独立满幅 3 档 `hicolor` PNG，Windows 6 档多分辨率 `.ico`，以及 Android 5 档传统 `mipmap` 与 4 份自适应和单色图标 XML。
 
@@ -39,10 +43,10 @@ nix profile add github:groundgrounder/Yggdrasill
 ## 打包分发
 
 - **Linux 安装包**
-  发布工作流在 `ubuntu-22.04`（glibc 2.35）上运行 `client/linux/packaging/package-linux.sh`，生成 `.deb`、`.rpm` 和 `.tar.gz`。前两种安装包将客户端装入 `/opt/yggdrasill/`，并提供 `/usr/bin/yggdrasill` 启动脚本、桌面入口和多尺寸图标。
-- **Windows 安装程序**：Inno Setup 6 脚本位于 `client/windows/installer/yggdrasill.iss`，发版工作流同时产出标准安装程序（`*-windows-x64-setup.exe`）与便携压缩包（`*-windows-x64.zip`），均内置 MSVC CRT 运行库（`vcruntime140.dll`, `vcruntime140_1.dll`, `msvcp140.dll`）。
+  发布工作流在 `ubuntu-22.04`（glibc 2.35）上运行 `client/linux/packaging/package-linux.sh`，生成 `.deb`、`.rpm` 和 `.tar.gz`。前两种安装包将客户端和随包 `yggdrasill-mcp` 辅助程序装入 `/opt/yggdrasill/`，并提供 `/usr/bin/yggdrasill` 启动脚本、桌面入口和多尺寸图标。
+- **Windows 安装程序**：Inno Setup 6 脚本位于 `client/windows/installer/yggdrasill.iss`，发版工作流同时产出标准安装程序（`*-windows-x64-setup.exe`）与便携压缩包（`*-windows-x64.zip`），均内置 MSVC CRT 运行库（`vcruntime140.dll`, `vcruntime140_1.dll`, `msvcp140.dll`）与随包 `yggdrasill-mcp.exe`。
 - **Android 正式签名**：`client/android/app/build.gradle.kts` 读取 `ANDROID_KEYSTORE_PATH`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` 环境变量执行 Release 签名，并支持 `ANDROID_REQUIRE_RELEASE_SIGNING=true` 强制缺参报错；`AndroidManifest.xml` 已设 `android:allowBackup="false"`。
-- **macOS 桌面包**：`client/lib/main.dart` 在桌面端启用 `FilePicker.skipEntitlementsChecks()` 以适配无沙箱分发；无 Developer ID 凭据时采用包级 ad-hoc 签名并校验 `Release.entitlements`。
+- **macOS 桌面包**：`client/lib/main.dart` 在桌面端启用 `FilePicker.skipEntitlementsChecks()` 以适配无沙箱分发；发版工作流在 `Contents/Helpers/yggdrasill-mcp` 置入随包辅助程序，无 Developer ID 凭据时采用包级 ad-hoc 签名并校验 `Release.entitlements`。
 
 ## 构建资产准备
 
