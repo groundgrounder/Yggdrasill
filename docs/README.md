@@ -2,7 +2,7 @@
 
 本目录是 Yggdrasill 文档体系正本。按受众与阅读深度，文档分为四层：入门指南、世界书构筑、引擎机制、参考手册。
 
-官方 AI Agent 技能集（`v0.3.3`，共 16 项技能，含可选 `ygg-map`）独立维护于 [`groundgrounder/yggdrasill-skills`](https://github.com/groundgrounder/yggdrasill-skills)。
+官方 AI Agent 技能集（`v0.3.3`，含可选空间地图技能 `ygg-map`）独立维护于 [`groundgrounder/yggdrasill-skills`](https://github.com/groundgrounder/yggdrasill-skills)。
 
 ## 入门指南
 
@@ -45,10 +45,10 @@
 - [事件](参考/事件.md)：事件、分支、条件、变化、角色位置、事件串、开局选项与开局方案
 - [协议](参考/协议.md)：本局骨架、事件有效状态、命令、封卷、排斥检查与抽样
 - [路由](参考/路由.md)：上下文、输出字段、审计、运行参数与包裹标签
-- [写作目录参考](参考/%E5%B0%8F%E8%AF%B4.md)：`小说/` 目录布局、自然排序、YAML Frontmatter、注释剥离与 `ygg novel` 12 个子动作契约
+- [写作目录参考](参考/%E5%B0%8F%E8%AF%B4.md)：`小说/` 目录布局、自然排序、YAML Frontmatter、注释剥离与 `ygg novel` 子命令契约
 - [规范与扮演参考](参考/规范与扮演.md)：`规范/` 预设池、三级继承顺序、SillyTavern 预设导入清洗规则、扮演存档结构与行动选项剥离规则
 - [检查规则](参考/检查规则.md)：检查器规则名、命令行错误码、协议与适配层错误码
-- [命令参考](参考/命令.md)：17 个 `ygg` 子命令（含 [`ygg play`](参考/命令.md#play)、[`ygg novel`](参考/命令.md#novel)、[`ygg norms`](参考/命令.md#norms)、[`ygg map`](参考/命令.md#map)、[`ygg mcp`](参考/命令.md#mcp)）、打包解包与按级编辑清单
+- [命令参考](参考/命令.md)：`ygg` 各子命令（含 [`ygg play`](参考/命令.md#play)、[`ygg novel`](参考/命令.md#novel)、[`ygg norms`](参考/命令.md#norms)、[`ygg map`](参考/命令.md#map)、[`ygg mcp`](参考/命令.md#mcp)）、打包解包与按级编辑清单
 - [术语](术语.md)：各部分共用的术语与统一用语
 - [客户端文档](../client/README.md)：Flutter 与 Rust 全平台工作台架构、内置 AI 助手与本地自检命令
 - [预设说明](../presets/README.md)：SillyTavern 可选对话补全预设 `presets/yggdrasill.json` 的核心提示与可选模块

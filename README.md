@@ -13,13 +13,13 @@
 
 ```text
 Yggdrasill/
-├── core/              # 确定性核心引擎（协议、条件求值、路由、分支推演、扮演、写作与创作规范）
+├── core/              # 确定性核心引擎（协议、条件求值、路由、分支推演、空间地图、扮演、写作与创作规范）
 ├── checker/           # 静态检查与抽样检查器
-├── cli/               # ygg 命令行工具（16 个顶层子命令）
-├── client/            # 全平台原生客户端（Flutter + Rust / QuickJS）
+├── cli/               # ygg 命令行工具与世界树 MCP 服务
+├── client/            # 全平台原生客户端（Flutter + Rust / QuickJS，含桌面端本机 CLI Agent 与随包 MCP）
 ├── adapter/           # SillyTavern 兼容导出扩展、打包解包与冒烟脚本
 ├── presets/           # SillyTavern 可选对话补全预设
-├── examples/三国演义/ # 公版示例世界书（752 个世界书文件与 5 张示范 SVG 底图）
+├── examples/三国演义/ # 公版示例世界书与示范 SVG 空间底图
 ├── docs/              # 快速上手、规范正本、作者指南、写作规范与参考表
 └── test/              # 自动化测试套件
 ```
