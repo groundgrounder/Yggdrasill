@@ -17,6 +17,7 @@ import '../../theme/ygg_widgets.dart';
 import '../../utils/export_file_helper.dart';
 import '../../utils/filename_utils.dart';
 import '../../widgets/model_effort_controls.dart';
+import '../../widgets/ygg_markdown_view.dart';
 import '../settings/settings_page.dart';
 import '../world_viewer/world_viewer_page.dart';
 import 'canonize_dialog.dart';
@@ -2241,13 +2242,19 @@ class _PlayPageState extends State<PlayPage> {
         ? session.playerIdentity.displayName
         : l10n.playPlayerLabel;
 
-    return ListView(
+    return Scrollbar(
       controller: _scrollCtrl,
-      padding: const EdgeInsets.symmetric(
-        horizontal: YggSpacing.md + 4,
-        vertical: YggSpacing.lg,
-      ),
-      children: <Widget>[
+      child: ScrollConfiguration(
+        behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
+        child: SelectionArea(
+          child: ListView(
+            controller: _scrollCtrl,
+            primary: false,
+            padding: const EdgeInsets.symmetric(
+              horizontal: YggSpacing.md + 4,
+              vertical: YggSpacing.lg,
+            ),
+            children: <Widget>[
         Center(
           child: ConstrainedBox(
             constraints: BoxConstraints(maxWidth: tokens.reading.maxLineWidth),
@@ -2423,6 +2430,9 @@ class _PlayPageState extends State<PlayPage> {
           ),
         ),
       ],
+    ),
+        ),
+      ),
     );
   }
 
@@ -3100,47 +3110,27 @@ class _EditorialProseBlock extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.yggTokens;
-    final paragraphs = text
-        .split(RegExp(r'\n\s*\n'))
-        .map((p) => p.trim())
-        .where((p) => p.isNotEmpty)
-        .toList();
-    if (paragraphs.isEmpty) return const SizedBox.shrink();
+    if (text.trim().isEmpty) return const SizedBox.shrink();
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        for (var i = 0; i < paragraphs.length; i++)
-          Padding(
-            padding: EdgeInsets.only(
-              bottom: i == paragraphs.length - 1 ? 0 : paragraphSpacing,
-            ),
-            child: i == paragraphs.length - 1 && showCursor
-                ? Text.rich(
-                    TextSpan(
-                      style: style,
-                      children: <InlineSpan>[
-                        TextSpan(text: paragraphs[i]),
-                        WidgetSpan(
-                          alignment: PlaceholderAlignment.middle,
-                          child: Container(
-                            width: 7,
-                            height: 16,
-                            margin: const EdgeInsets.only(left: 4),
-                            decoration: BoxDecoration(
-                              color: tokens.accentPrimary.withValues(
-                                alpha: 0.72,
-                              ),
-                              borderRadius: BorderRadius.circular(2),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  )
-                : SelectableText(paragraphs[i], style: style),
-          ),
-      ],
+    return YggMarkdownView(
+      text: text,
+      mode: YggMarkdownMode.prose,
+      baseStyle: style,
+      paragraphSpacing: paragraphSpacing,
+      trailingInlineSpan: showCursor
+          ? WidgetSpan(
+              alignment: PlaceholderAlignment.middle,
+              child: Container(
+                width: 7,
+                height: 16,
+                margin: const EdgeInsets.only(left: 4),
+                decoration: BoxDecoration(
+                  color: tokens.accentPrimary.withValues(alpha: 0.72),
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            )
+          : null,
     );
   }
 }

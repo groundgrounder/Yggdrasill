@@ -12,6 +12,7 @@ import '../../theme/ygg_icons.dart';
 import '../../theme/ygg_tokens.dart';
 import '../../theme/ygg_widgets.dart';
 import '../../widgets/model_effort_controls.dart';
+import '../../widgets/ygg_markdown_view.dart';
 import 'agent_change_review_card.dart';
 import 'agent_sessions_sheet.dart';
 import 'agent_skills_sheet.dart';
@@ -1522,7 +1523,10 @@ class _AgentAssistantPanelState extends State<AgentAssistantPanel> {
         ),
         if (turn.thoughtText.trim().isNotEmpty) ...<Widget>[
           const SizedBox(height: 8),
-          _AgentThoughtBlock(thoughtText: turn.thoughtText),
+          _AgentThoughtBlock(
+            thoughtText: turn.thoughtText,
+            onOpenFile: widget.onOpenFile,
+          ),
         ],
         if (turn.activities.isNotEmpty) ...<Widget>[
           const SizedBox(height: 8),
@@ -1551,9 +1555,11 @@ class _AgentAssistantPanelState extends State<AgentAssistantPanel> {
         ],
         if (turn.assistantText.isNotEmpty) ...<Widget>[
           const SizedBox(height: 8),
-          Text(
-            turn.assistantText,
-            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+          YggMarkdownView(
+            text: turn.assistantText,
+            mode: YggMarkdownMode.agent,
+            onOpenWorkspaceFile: widget.onOpenFile,
+            baseStyle: Theme.of(context).textTheme.bodyMedium?.copyWith(
               color: tokens.inkPrimary,
               fontSize: 13.5,
               height: 1.65,
@@ -1798,9 +1804,13 @@ class _AgentAssistantPanelState extends State<AgentAssistantPanel> {
 }
 
 class _AgentThoughtBlock extends StatefulWidget {
-  const _AgentThoughtBlock({required this.thoughtText});
+  const _AgentThoughtBlock({
+    required this.thoughtText,
+    this.onOpenFile,
+  });
 
   final String thoughtText;
+  final ValueChanged<String>? onOpenFile;
 
   @override
   State<_AgentThoughtBlock> createState() => _AgentThoughtBlockState();
@@ -1853,10 +1863,12 @@ class _AgentThoughtBlockState extends State<_AgentThoughtBlock> {
           if (_expanded)
             Padding(
               padding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
-              child: Text(
-                widget.thoughtText.trim(),
+              child: YggMarkdownView(
                 key: const Key('agent-thought-text'),
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                text: widget.thoughtText.trim(),
+                mode: YggMarkdownMode.agent,
+                onOpenWorkspaceFile: widget.onOpenFile,
+                baseStyle: Theme.of(context).textTheme.bodySmall?.copyWith(
                   fontSize: 12,
                   color: tokens.inkSecondary,
                   height: 1.5,
