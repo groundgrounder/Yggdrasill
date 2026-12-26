@@ -122,7 +122,7 @@ try {
       <div class="matrix-wrap">
         <div class="filter-pills" id="matrix-filters" role="group" aria-label="板块筛选"></div>
         <div class="matrix-section">
-          <h2 class="directory-section-title" id="matrix-cmd-heading">命令行工具（16 项顶层子命令）</h2>
+          <h2 class="directory-section-title" id="matrix-cmd-heading">命令行工具（17 项顶层子命令）</h2>
           <div class="dir-table-wrap">
             <table class="dir-table" aria-labelledby="matrix-cmd-heading">
               <thead class="visually-hidden">

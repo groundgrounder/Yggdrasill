@@ -607,6 +607,16 @@ const COMMAND_DEFS = [
     syntax: 'ygg unpack <角色卡文件> -o <输出目录> [--force] [--json]',
     skills: ['ygg-migrate', 'ygg-canonize'],
   },
+  {
+    id: 'mcp',
+    name: 'ygg mcp',
+    board: 'worldbuild',
+    mode: '读写/只读',
+    anchor: 'mcp',
+    summary: '通过标准输入输出启动零第三方依赖 MCP 服务，支持延迟绑定、只读模式与技能读取',
+    syntax: 'ygg mcp [--project <项目目录>] [--skills-dir <技能目录>] [--read-only] [--help]',
+    skills: ['ygg-guide'],
+  },
 ];
 
 const SKILL_DEFS = [

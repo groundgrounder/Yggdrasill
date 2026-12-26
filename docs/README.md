@@ -48,7 +48,7 @@
 - [写作目录参考](参考/%E5%B0%8F%E8%AF%B4.md)：`小说/` 目录布局、自然排序、YAML Frontmatter、注释剥离与 `ygg novel` 12 个子动作契约
 - [规范与扮演参考](参考/规范与扮演.md)：`规范/` 预设池、三级继承顺序、SillyTavern 预设导入清洗规则、扮演存档结构与行动选项剥离规则
 - [检查规则](参考/检查规则.md)：检查器规则名、命令行错误码、协议与适配层错误码
-- [命令参考](参考/命令.md)：16 个 `ygg` 子命令（含 [`ygg play`](参考/命令.md#play)、[`ygg novel`](参考/命令.md#novel)、[`ygg norms`](参考/命令.md#norms)、[`ygg map`](参考/命令.md#map)）、打包解包与按级编辑清单
+- [命令参考](参考/命令.md)：17 个 `ygg` 子命令（含 [`ygg play`](参考/命令.md#play)、[`ygg novel`](参考/命令.md#novel)、[`ygg norms`](参考/命令.md#norms)、[`ygg map`](参考/命令.md#map)、[`ygg mcp`](参考/命令.md#mcp)）、打包解包与按级编辑清单
 - [术语](术语.md)：各部分共用的术语与统一用语
 - [客户端文档](../client/README.md)：Flutter 与 Rust 全平台工作台架构、内置 AI 助手与本地自检命令
 - [预设说明](../presets/README.md)：SillyTavern 可选对话补全预设 `presets/yggdrasill.json` 的核心提示与可选模块

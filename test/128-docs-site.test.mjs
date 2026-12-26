@@ -29,13 +29,13 @@ test('docs-site-1：构建速度 < 3s，--check 退出码为 0 且不污染工�
   assert.ok(res.elapsedMs < 3000, `构建耗时应小于 3000 ms，实际 ${res.elapsedMs} ms`);
   assert.equal(res.meta.docCount, 26);
   assert.ok(res.meta.edgeCount >= 60, `跨文档引用边应 >= 60，实际 ${res.meta.edgeCount}`);
-  assert.equal(res.meta.commandCount, 16);
+  assert.equal(res.meta.commandCount, 17);
   assert.equal(res.meta.skillsCount, 16);
 
   const {stdout, stderr} = await execFileAsync(process.execPath, [scriptPath, '--check'], {cwd: project});
   assert.equal(stderr, '');
   assert.match(stdout, /26 篇文档/);
-  assert.match(stdout, /16 项命令/);
+  assert.match(stdout, /17 项命令/);
   assert.match(stdout, /16 项技能/);
 });
 
@@ -75,7 +75,7 @@ test('docs-site-2：产出包完整、兼容 file:// 与子路径托管，零外
   }
 });
 
-test('docs-site-3：数据包收录 26 篇文档（剔除根 README.md）、16 命令与 16 技能且内部链接与中文锚点 100% 命中', async () => {
+test('docs-site-3：数据包收录 26 篇文档（剔除根 README.md）、17 命令与 16 技能且内部链接与中文锚点 100% 命中', async () => {
   const {data, validationErrors} = await collectSiteData(project);
   assert.deepEqual(validationErrors, []);
   assert.equal(data.docs.length, 26);
@@ -83,7 +83,7 @@ test('docs-site-3：数据包收录 26 篇文档（剔除根 README.md）、16 �
   assert.equal(data.groups.flatMap(g => g.docIds).includes('README.md'), false);
   assert.deepEqual(data.groups.map(g => g.docIds.length), [3, 2, 7, 10, 4]);
   assert.ok(data.edges.length >= 60, `期望 >= 60 条引用边，实际 ${data.edges.length}`);
-  assert.equal(data.commands.length, 16);
+  assert.equal(data.commands.length, 17);
   assert.equal(data.skills.length, 16);
   assert.equal(data.sandboxModules.length, 8);
   assert.equal(data.routingSteps.length, 5);
