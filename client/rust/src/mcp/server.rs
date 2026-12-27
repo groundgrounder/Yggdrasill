@@ -3,12 +3,13 @@ use std::io::{BufRead, Write};
 use serde_json::{json, Value};
 
 use super::framing::{read_frame, write_frame, FrameError, WireStyle};
-use super::tools::{tool_definitions, McpToolContext};
+use super::tools::{tool_definitions_for, McpToolContext};
 use super::McpServerOptions;
 use crate::api::agent::extensions::{
-    effective_skills_catalog, load_instructions, read_global_instructions,
+    effective_skills_catalog_with_options, filter_out_play_skills, load_instructions,
+    read_global_instructions,
 };
-use crate::api::agent::skills::skills_catalog_json;
+use crate::api::agent::skills::{skills_catalog, skills_catalog_json};
 use crate::api::agent::snapshot::AgentProjectTarget;
 use crate::workspace::resolve_project_root;
 
@@ -40,6 +41,35 @@ const GUIDE_MARKDOWN: &str = r#"# Yggdrasill 世界树创作与 MCP 工具速查
 4. 按需调用 `ygg_skills_list` 与 `load_skill` 读取创作技能规范与参考文档。
 "#;
 
+const CLIENT_ASSISTANT_GUIDE_MARKDOWN: &str = r#"# Yggdrasill 客户端「AI 助手」创作与 MCP 工具速查
+
+## 客户端宿主职责边界
+
+当前运行于 Yggdrasill 客户端「AI 助手」面板。互动扮演的开局、多存档槽、每轮互动叙事、动态生长收件箱与「从扮演存档改编成章」均由客户端独立的「扮演」工作台模块负责。
+
+- 严禁在 AI 助手会话中加载宿主全局 `ygg-play` 技能、执行 `ygg play` 命令或在作品目录读写 `saves/` 另起扮演会话。
+- 当用户想开始或推进互动扮演时，请直接引导用户切换至工作台「扮演」页面操作。
+- AI 助手专注协助构筑 `世界书/`、绘制 `地图/` 底图、打磨 `规范/`（含供扮演选用的文风与旁白预设）及共创 `小说/` 章节。
+
+## 作品目录结构
+
+- `世界书/`：设定（`设定/`）、角色（`角色/`）、历史（`历史/`）、地点（`地点/`）、势力（`势力/`）、装备（`装备/`）、世界概况与扮演准则。
+- `小说/`：书目元信息（`书目.yaml`）、主线与番外支线（`番外/<id>/支线.yaml`）、章节 Markdown 与导出产物（`小说/导出/`）。
+- `规范/`：作品级文本规范、文风与旁白预设，默认绑定保存在 `规范/配置.yaml`。
+- `地图/`：安全静态 SVG 或位图底图资产。
+- `外观/`：作品封面与主题视觉资源。
+- `作者资料/`：参考笔记、导入素材及成品卡导出目录（`作者资料/导出/`）。
+- `AGENTS.md`：当前作品级创作指令（与全局指令合并生效）。
+- `卡面.yaml` / `yggdrasill.yaml`：作品卡面与项目元信息。
+
+## 分层编辑准则
+
+1. 优先使用只读工具（`ygg_check`、`ygg_status`、`ygg_context`、`ygg_novel_list`、`ygg_norms_list`、`ygg_map_tree`）核对现状与引用关系。
+2. 写入工具（`ygg_format`、`ygg_migrate`、`ygg_novel_sync_apply` 等）支持先以 `dry_run=true` 预览再落盘。
+3. 所有受管修改严格限定在作品根目录内，拒绝越界路径、符号链接及向全局预设目录写入。
+4. 按需调用 `ygg_skills_list` 与 `load_skill` 读取创作技能规范与参考文档。
+"#;
+
 pub struct McpServerState {
     options: McpServerOptions,
     tools: McpToolContext,
@@ -51,7 +81,8 @@ impl McpServerState {
             options.project_dir.clone(),
             options.app_data_dir.clone(),
             options.read_only,
-        );
+        )
+        .with_client_assistant(options.client_assistant);
         Self { options, tools }
     }
 
@@ -102,7 +133,12 @@ impl McpServerState {
             "ping" => jsonrpc_result(id, json!({})),
             "tools/list" => jsonrpc_result(
                 id,
-                json!({ "tools": tool_definitions(self.options.read_only) }),
+                json!({
+                    "tools": tool_definitions_for(
+                        self.options.read_only,
+                        self.options.client_assistant,
+                    )
+                }),
             ),
             "tools/call" => self.handle_tool_call(id, &params),
             "resources/list" => jsonrpc_result(id, self.resources_list()),
@@ -203,7 +239,14 @@ impl McpServerState {
             return jsonrpc_error(id, -32602, "resources/read 缺少 uri");
         };
         let result = match uri {
-            URI_GUIDE => Ok(("text/markdown", GUIDE_MARKDOWN.to_string())),
+            URI_GUIDE => {
+                let guide = if self.options.client_assistant {
+                    CLIENT_ASSISTANT_GUIDE_MARKDOWN
+                } else {
+                    GUIDE_MARKDOWN
+                };
+                Ok(("text/markdown", guide.to_string()))
+            }
             URI_INSTRUCTIONS => self
                 .read_merged_instructions()
                 .map(|text| ("text/markdown", text)),
@@ -282,6 +325,7 @@ impl McpServerState {
     }
 
     fn read_skills_catalog_json(&self) -> Result<String, String> {
+        let include_play = !self.options.client_assistant;
         if let Some(dir) = self
             .options
             .app_data_dir
@@ -292,11 +336,19 @@ impl McpServerState {
             let allow_edit = crate::storage::load_settings(dir)
                 .map(|s| s.allow_edit_builtin_skills)
                 .unwrap_or(false);
-            if let Ok(catalog) = effective_skills_catalog(dir, allow_edit) {
+            if let Ok(catalog) =
+                effective_skills_catalog_with_options(dir, allow_edit, include_play)
+            {
                 return serde_json::to_string_pretty(&catalog).map_err(|e| e.to_string());
             }
         }
-        skills_catalog_json()
+        if include_play {
+            skills_catalog_json()
+        } else {
+            let mut catalog = skills_catalog()?;
+            filter_out_play_skills(&mut catalog);
+            serde_json::to_string_pretty(&catalog).map_err(|e| e.to_string())
+        }
     }
 }
 

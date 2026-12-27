@@ -8,7 +8,11 @@ use serde::Deserialize;
 use serde_json::{json, Map, Value};
 use zip::{write::SimpleFileOptions, CompressionMethod, ZipWriter};
 
-use crate::api::agent::extensions::{effective_skills_catalog, load_effective_skill_doc};
+use crate::api::agent::extensions::{
+    effective_skills_catalog_with_options, filter_out_play_skills, is_client_hidden_skill_id,
+    is_play_tool_name, load_effective_skill_doc_with_options, CLIENT_PLAY_BLOCKED_SKILL_MSG,
+    CLIENT_PLAY_BLOCKED_TOOL_MSG,
+};
 use crate::api::agent::skills::{load_skill_doc, skills_catalog};
 use crate::engine;
 use crate::norms;
@@ -347,10 +351,11 @@ fn parameter_schema(name: &str) -> Value {
     }
 }
 
-pub fn tool_definitions(read_only: bool) -> Vec<Value> {
+pub fn tool_definitions_for(read_only: bool, client_assistant: bool) -> Vec<Value> {
     TOOL_SPECS
         .iter()
         .filter(|spec| !read_only || !spec.writable)
+        .filter(|spec| !client_assistant || !is_play_tool_name(spec.name))
         .map(|spec| {
             let properties: Map<String, Value> = spec
                 .required
@@ -372,10 +377,15 @@ pub fn tool_definitions(read_only: bool) -> Vec<Value> {
         .collect()
 }
 
+pub fn tool_definitions(read_only: bool) -> Vec<Value> {
+    tool_definitions_for(read_only, false)
+}
+
 pub struct McpToolContext {
     default_project_dir: Option<PathBuf>,
     app_data_dir: Option<PathBuf>,
     read_only: bool,
+    client_assistant: bool,
     play_root: Option<PathBuf>,
     play: Value,
     play_files: Option<TextFiles>,
@@ -393,6 +403,7 @@ impl McpToolContext {
             default_project_dir,
             app_data_dir,
             read_only,
+            client_assistant: false,
             play_root: None,
             play: json!({"floors": [], "chatLines": []}),
             play_files: None,
@@ -401,7 +412,17 @@ impl McpToolContext {
         }
     }
 
+    pub fn with_client_assistant(mut self, client_assistant: bool) -> Self {
+        self.client_assistant = client_assistant;
+        self
+    }
+
     pub fn call(&mut self, name: &str, raw_args: &Value) -> Result<Value, ToolCallError> {
+        if self.client_assistant && (is_play_tool_name(name) || name.starts_with("ygg_play_")) {
+            return Err(ToolCallError::Execution(
+                CLIENT_PLAY_BLOCKED_TOOL_MSG.into(),
+            ));
+        }
         let Some(spec) = TOOL_SPECS.iter().find(|s| s.name == name) else {
             return Err(ToolCallError::Rpc {
                 code: -32601,
@@ -487,22 +508,36 @@ impl McpToolContext {
                 parse_engine(&raw)
             }
             "ygg_skills_list" => {
+                let include_play = !self.client_assistant;
                 let catalog = if let Some(dir) = self.app_data_str() {
-                    effective_skills_catalog(dir, self.allow_edit_builtin_skills())?
+                    effective_skills_catalog_with_options(
+                        dir,
+                        self.allow_edit_builtin_skills(),
+                        include_play,
+                    )?
                 } else {
-                    skills_catalog()?
+                    let mut cat = skills_catalog()?;
+                    if !include_play {
+                        filter_out_play_skills(&mut cat);
+                    }
+                    cat
                 };
                 serde_json::to_value(catalog).map_err(|e| e.to_string())
             }
             "load_skill" => {
                 let skill_id = string_arg(args, "skill_id")?;
+                let include_play = !self.client_assistant;
+                if !include_play && is_client_hidden_skill_id(skill_id) {
+                    return Err(CLIENT_PLAY_BLOCKED_SKILL_MSG.into());
+                }
                 let reference = args["reference_path"].as_str();
                 let doc = if let Some(dir) = self.app_data_str() {
-                    load_effective_skill_doc(
+                    load_effective_skill_doc_with_options(
                         dir,
                         self.allow_edit_builtin_skills(),
                         skill_id,
                         reference,
+                        include_play,
                     )?
                 } else {
                     load_skill_doc(skill_id, reference)?

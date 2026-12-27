@@ -17,6 +17,7 @@ pub struct McpServerOptions {
     pub project_dir: Option<PathBuf>,
     pub app_data_dir: Option<PathBuf>,
     pub read_only: bool,
+    pub client_assistant: bool,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -32,6 +33,7 @@ pub fn help_text() -> &'static str {
        --project <目录>        默认绑定的作品根目录（省略时按工具参数或当前目录延迟绑定）\n\
        --app-data-dir <目录>   应用数据目录（用于读取全局创作指令、自定义技能与全局预设）\n\
        --read-only             只读模式（从 tools/list 隐藏并拒绝所有写入工具调用）\n\
+       --client-assistant      客户端 AI 助手模式（隐藏并拦截 ygg-play 与扮演回合工具）\n\
        -h, --help              显示此帮助信息\n\
        -v, --version           显示版本号\n"
 }
@@ -44,6 +46,7 @@ pub fn parse_cli_args(args: &[String]) -> Result<CliAction, String> {
             "-h" | "--help" => return Ok(CliAction::Help),
             "-v" | "--version" => return Ok(CliAction::Version),
             "--read-only" => opts.read_only = true,
+            "--client-assistant" => opts.client_assistant = true,
             "--project" => {
                 let value = iter
                     .next()
