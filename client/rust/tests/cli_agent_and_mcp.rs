@@ -258,7 +258,7 @@ rl.on('line', (line) => {
       },
     });
   } else if (msg.method === 'model/list') {
-    send({
+    setTimeout(() => send({
       id: msg.id,
       result: {
         data: [
@@ -281,11 +281,17 @@ rl.on('line', (line) => {
           },
         ],
       },
-    });
+    }), 30);
   } else if (msg.method === 'turn/start') {
     activeTurnId = 'turn-codex-1';
     const text = (msg.params.input && msg.params.input[0] && msg.params.input[0].text) || '';
-    audit({ type: 'turn_start', text, cwd: process.cwd() });
+    audit({
+      type: 'turn_start',
+      text,
+      cwd: process.cwd(),
+      model: msg.params.model ?? null,
+      effort: msg.params.effort ?? null,
+    });
     send({ id: msg.id, result: { turn: { id: activeTurnId } } });
     send({
       method: 'turn/started',
@@ -1413,14 +1419,14 @@ async fn test_llm_ygg_cli_isolated_generation_for_acp_codex_and_cancel() {
             request_id: "cli-codex-1".into(),
             endpoint_url: "ygg-cli://bookkeeper".into(),
             api_key: String::new(),
-            model: "codex-m1".into(),
+            model: "codex-m2".into(),
             messages: vec![LlmMessage {
                 role: "user".into(),
                 content: "Codex 测试".into(),
             }],
             temperature: None,
             max_tokens: None,
-            reasoning_effort: None,
+            reasoning_effort: Some("high".into()),
             response_mode: LlmResponseMode::Text,
             json_schema_name: None,
             json_schema_json: None,
@@ -1457,6 +1463,12 @@ async fn test_llm_ygg_cli_isolated_generation_for_acp_codex_and_cancel() {
     assert_eq!(ts_ev["approvalPolicy"], "never");
     assert_eq!(ts_ev["config"]["mcp_servers"], json!({}));
     assert!(!PathBuf::from(ts_ev["cwd"].as_str().unwrap()).exists());
+    let turn_ev = codex_lines
+        .iter()
+        .find(|e| e["type"] == "turn_start")
+        .unwrap();
+    assert_eq!(turn_ev["model"], "codex-m2");
+    assert_eq!(turn_ev["effort"], "high");
     assert!(codex_lines
         .iter()
         .any(|e| e["type"] == "codex_perm" && e["result"]["decision"] == "decline"));

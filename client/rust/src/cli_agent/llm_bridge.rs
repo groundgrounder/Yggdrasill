@@ -10,7 +10,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::config::{load_cli_agents_config, resolve_profile_session_config, CliAgentProfile};
 use super::model::{
-    AgentEvent, PermissionMode, Timeouts, TurnInput, TurnStatus, UserInputResponse,
+    AgentEvent, CliAdapter, PermissionMode, Timeouts, TurnInput, TurnStatus, UserInputResponse,
 };
 use super::runtime::AgentRuntime;
 use crate::llm::{LlmResponseMode, LlmStreamEvent, LlmStreamEventKind, LlmStreamRequest};
@@ -261,19 +261,45 @@ where
             }
         };
 
-        let controls = session.controls();
+        let mut controls = session.controls();
+        if profile.adapter == CliAdapter::Codex
+            && (requested_model.is_some() || requested_effort.is_some())
+            && controls.models.is_empty()
+        {
+            let deadline = Instant::now() + Duration::from_millis(800);
+            while Instant::now() < deadline {
+                if worker_cancel.is_cancelled() || open_cancel.load(Ordering::Acquire) {
+                    break;
+                }
+                let remain = deadline.saturating_duration_since(Instant::now());
+                match session
+                    .events()
+                    .recv_timeout(remain.min(Duration::from_millis(30)))
+                {
+                    Ok(AgentEvent::ControlsUpdated(next)) => {
+                        controls = next;
+                        if !controls.models.is_empty() {
+                            break;
+                        }
+                    }
+                    Ok(AgentEvent::Exited(_)) => break,
+                    Ok(_) => {}
+                    Err(RecvTimeoutError::Timeout) => {}
+                    Err(RecvTimeoutError::Disconnected) => break,
+                }
+            }
+            if controls.models.is_empty() {
+                controls = session.controls();
+            }
+        }
         if let Some(model_id) = requested_model {
             if controls.models.iter().any(|m| m.id == model_id) {
                 let _ = session.set_model(model_id);
+                controls = session.controls();
             }
         }
         if let Some(effort_id) = requested_effort {
-            if session
-                .controls()
-                .thought_levels
-                .iter()
-                .any(|l| l.id == effort_id)
-            {
+            if controls.thought_levels.iter().any(|l| l.id == effort_id) {
                 let _ = session.set_thought_level(effort_id);
             }
         }
