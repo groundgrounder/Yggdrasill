@@ -4282,11 +4282,11 @@ abstract class AppLocalizations {
   /// **'写作'**
   String get agentQuickGroupNovel;
 
-  /// No description provided for @agentQuickGroupPlay.
+  /// No description provided for @agentQuickGroupMap.
   ///
   /// In zh, this message translates to:
-  /// **'扮演'**
-  String get agentQuickGroupPlay;
+  /// **'空间地图'**
+  String get agentQuickGroupMap;
 
   /// No description provided for @agentQuickPromptWorldCheck.
   ///
@@ -4312,17 +4312,17 @@ abstract class AppLocalizations {
   /// **'对当前章节执行防吃书检查，指出时间线或人物设定的潜在矛盾。'**
   String get agentQuickPromptNovelReview;
 
-  /// No description provided for @agentQuickPromptPlayStatus.
+  /// No description provided for @agentQuickPromptMapCheck.
   ///
   /// In zh, this message translates to:
-  /// **'查看当前扮演进度与在场角色状态，推荐接下来的剧情推进方向。'**
-  String get agentQuickPromptPlayStatus;
+  /// **'查看当前世界书的地点尺度与通道坐标，检查空间连接是否合理。'**
+  String get agentQuickPromptMapCheck;
 
-  /// No description provided for @agentQuickPromptPlayAdapt.
+  /// No description provided for @agentQuickPromptMapBasemap.
   ///
   /// In zh, this message translates to:
-  /// **'整理最近的扮演记录，准备改编为正式章节草案。'**
-  String get agentQuickPromptPlayAdapt;
+  /// **'根据当前作品的地点坐标，规划并绘制一张静态 SVG 地形底图。'**
+  String get agentQuickPromptMapBasemap;
 
   /// No description provided for @agentChangesCardTitle.
   ///
@@ -4425,18 +4425,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'从零搭建或整理作品设定，建立角色、地点与事件脉络。'**
   String get agentSkillCatWorldbuildingDesc;
-
-  /// No description provided for @agentSkillCatPlayTitle.
-  ///
-  /// In zh, this message translates to:
-  /// **'扮演'**
-  String get agentSkillCatPlayTitle;
-
-  /// No description provided for @agentSkillCatPlayDesc.
-  ///
-  /// In zh, this message translates to:
-  /// **'按世界设定推进互动剧情，同步更新角色位置与事件状态。'**
-  String get agentSkillCatPlayDesc;
 
   /// No description provided for @agentSkillCatNovelTitle.
   ///
@@ -4557,18 +4545,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'按改动影响范围局部修改既有设定或正文，并执行必要校验。'**
   String get agentSkillEditSummary;
-
-  /// No description provided for @agentSkillPlayName.
-  ///
-  /// In zh, this message translates to:
-  /// **'扮演'**
-  String get agentSkillPlayName;
-
-  /// No description provided for @agentSkillPlaySummary.
-  ///
-  /// In zh, this message translates to:
-  /// **'开始自由互动扮演，支持中途撤销改动、同步状态与续写章节。'**
-  String get agentSkillPlaySummary;
 
   /// No description provided for @agentSkillNovelName.
   ///
@@ -4755,12 +4731,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'迁移角色档案'**
   String get agentToolNameMigrate;
-
-  /// No description provided for @agentToolNamePlay.
-  ///
-  /// In zh, this message translates to:
-  /// **'处理扮演引擎'**
-  String get agentToolNamePlay;
 
   /// No description provided for @agentToolNameNovel.
   ///

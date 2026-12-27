@@ -138,7 +138,7 @@ class AgentAssistantController extends ChangeNotifier {
 /// 严格落实：
 /// - 暖纸亮 / 深炭暗无边框平面书页风 + 纯墨白主强调；
 /// - 点击停止、切换作品或组件 `dispose()` 时显式调用 `gateway.agentCancelRun(runId)`；
-/// - 内置技能只读目录（4 板块 15 项 + `v0.2.0`）、轮次文件改动审阅卡片与撤销。
+/// - 内置技能只读目录（3 板块 15 项）、轮次文件改动审阅卡片与撤销。
 class AgentAssistantPanel extends StatefulWidget {
   const AgentAssistantPanel({
     super.key,
@@ -1319,7 +1319,6 @@ class _AgentAssistantPanelState extends State<AgentAssistantPanel> {
       case 'run_isolated_subcall':
         return l10n.agentToolNameSubcall;
       default:
-        if (rawName.startsWith('ygg_play_')) return l10n.agentToolNamePlay;
         if (rawName.startsWith('ygg_novel_')) return l10n.agentToolNameNovel;
         return rawName;
     }
@@ -1524,11 +1523,11 @@ class _AgentAssistantPanelState extends State<AgentAssistantPanel> {
         ],
       ),
       (
-        title: l10n.agentQuickGroupPlay,
-        icon: YggIcons.play,
+        title: l10n.agentQuickGroupMap,
+        icon: YggIcons.worldMap,
         prompts: <String>[
-          l10n.agentQuickPromptPlayStatus,
-          l10n.agentQuickPromptPlayAdapt,
+          l10n.agentQuickPromptMapCheck,
+          l10n.agentQuickPromptMapBasemap,
         ],
       ),
     ];

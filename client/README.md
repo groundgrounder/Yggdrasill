@@ -9,9 +9,9 @@ Yggdrasill 全平台客户端工程，采用 Flutter 与 Rust（`flutter_rust_br
 - **Rust 原生运行时（`client/rust/`）**：
   - `src/engine/`：在专用 QuickJS 工作线程中加载并执行纯 JS 内核，提供世界书校验、路由、扮演与写作引擎能力。
   - `src/llm/`：无 OpenSSL 依赖的纯 `rustls` OpenAI-compatible SSE 客户端，支持请求取消、`/models` 模型列表拉取、思考档位（`reasoning_effort`）及 `text`, `json_schema`, `prompt_json` 应答格式切换。
-  - `src/agent/`：内置双轨 Tool-Calling AI 助手（原生 Function Calling 与文本结构化调用自动回退），支持渐进加载内置技能、轻量后台模型子调用、项目文件读写、轮次改动统计与撤销。
+  - `src/agent/`：内置双轨 Tool-Calling AI 助手（原生 Function Calling 与文本结构化调用自动回退），支持渐进加载内置技能、轻量后台模型子调用、项目文件读写、轮次改动统计与撤销。客户端 AI 助手屏蔽与工作台「扮演」模块重叠的 `ygg-play` 技能和扮演回合工具，并在系统提示词及本机 CLI 新建会话中注入宿主职责边界说明。
   - `src/cli_agent/`：桌面端本机 CLI Agent 双协议运行时（支持标准 ACP 协议和 Codex `app-server` 协议），支持常见 CLI 工具自动检测与自定义命令配置、连接测试、模型列表和思考档位缓存、独立的用户提问通道（与工具执行审批分离，在「自动允许」和「只读」权限档位下均暂停等待用户作答，密码字段回答不写入会话记录）、三态代理设置和本机独立配置文件（`cli_agents.json`，不参与 WebDAV 跨端覆盖）。
-  - `src/mcp/`（及 `src/bin/yggdrasill_mcp.rs`）：随包 `yggdrasill-mcp` 辅助程序，经 stdio 暴露世界书、扮演、写作、创作规范与空间地图读写工具，以及创作指南、作品指令和技能目录只读资源，支持 `--read-only` 只读隔离和延迟目录绑定，供桌面端 CLI Agent 自动挂载和外部 MCP 客户端接入。
+  - `src/mcp/`（及 `src/bin/yggdrasill_mcp.rs`）：随包 `yggdrasill-mcp` 辅助程序，经 stdio 暴露世界书、扮演、写作、创作规范与空间地图读写工具，以及创作指南、作品指令和技能目录只读资源，支持 `--read-only` 只读模式、`--client-assistant` 客户端助手模式（屏蔽 `ygg-play` 技能与扮演回合工具，并在 `yggdrasill://guide` 返回宿主职责边界说明）和延迟目录绑定。桌面端 CLI Agent 自动挂载 `--client-assistant`，外部独立接入 `yggdrasill-mcp` 保持完整工具和技能集不变。
   - `src/api/`：`flutter_rust_bridge` v2 桥接层。
 - **Flutter 工作台界面（`client/lib/`）**：
   - **桌面多窗格工作台**：macOS 一体透明顶栏与居中红绿灯、自由递归多窗格标签组、左侧常驻面板（`写作`、`扮演`、`世界`、`文件`、`工具`）、可视化视图（`事件树`、`关系图`、`角色档案`、`分支推演`、`上下文预览`、`地图`）与右侧内置 AI 助手栏。

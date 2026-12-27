@@ -112,6 +112,26 @@ class AgentExtensionsOverview {
     AgentSkillsCatalog catalog, {
     bool allowEditBuiltinSkills = false,
   }) {
+    final visibleCategories = catalog.categories
+        .where((c) => c.id != 'play')
+        .toList(growable: false);
+    final visibleSkills = catalog.skills
+        .where((s) => s.id != 'ygg-play')
+        .map(
+          (s) => AgentExtensionSkillItem(
+            id: s.id,
+            category: s.category,
+            displayName: s.displayName,
+            summary: s.summary,
+            optional: s.optional,
+            source: 'builtin',
+            overridden: false,
+            overrideActive: false,
+            officialUpdated: false,
+            references: const <String>[],
+          ),
+        )
+        .toList(growable: false);
     return AgentExtensionsOverview(
       allowEditBuiltinSkills: allowEditBuiltinSkills,
       tag: catalog.tag,
@@ -124,24 +144,9 @@ class AgentExtensionsOverview {
           description: '',
           optional: false,
         ),
-        ...catalog.categories,
+        ...visibleCategories,
       ],
-      skills: catalog.skills
-          .map(
-            (s) => AgentExtensionSkillItem(
-              id: s.id,
-              category: s.category,
-              displayName: s.displayName,
-              summary: s.summary,
-              optional: s.optional,
-              source: 'builtin',
-              overridden: false,
-              overrideActive: false,
-              officialUpdated: false,
-              references: const <String>[],
-            ),
-          )
-          .toList(growable: false),
+      skills: visibleSkills,
     );
   }
 

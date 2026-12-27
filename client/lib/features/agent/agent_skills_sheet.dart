@@ -669,8 +669,6 @@ class _AgentSkillsSheetState extends State<AgentSkillsSheet> {
         l10n.agentSkillCatWorldbuildingTitle,
         l10n.agentSkillCatWorldbuildingDesc,
       );
-    case 'play':
-      return (l10n.agentSkillCatPlayTitle, l10n.agentSkillCatPlayDesc);
     case 'novel':
       return (l10n.agentSkillCatNovelTitle, l10n.agentSkillCatNovelDesc);
     case 'sillytavern':
@@ -706,8 +704,6 @@ String localizedSkillDisplayName(
       return l10n.agentSkillScenesName;
     case 'ygg-edit':
       return l10n.agentSkillEditName;
-    case 'ygg-play':
-      return l10n.agentSkillPlayName;
     case 'ygg-novel':
       return l10n.agentSkillNovelName;
     case 'ygg-migrate':
@@ -757,8 +753,6 @@ String localizedSkillDisplayName(
       return (name, l10n.agentSkillScenesSummary);
     case 'ygg-edit':
       return (name, l10n.agentSkillEditSummary);
-    case 'ygg-play':
-      return (name, l10n.agentSkillPlaySummary);
     case 'ygg-novel':
       return (name, l10n.agentSkillNovelSummary);
     case 'ygg-migrate':

@@ -2269,7 +2269,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get agentQuickGroupNovel => '写作';
 
   @override
-  String get agentQuickGroupPlay => '扮演';
+  String get agentQuickGroupMap => '空间地图';
 
   @override
   String get agentQuickPromptWorldCheck => '检查当前作品的世界书，列出需要修复的问题并给出修改方案。';
@@ -2284,10 +2284,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get agentQuickPromptNovelReview => '对当前章节执行防吃书检查，指出时间线或人物设定的潜在矛盾。';
 
   @override
-  String get agentQuickPromptPlayStatus => '查看当前扮演进度与在场角色状态，推荐接下来的剧情推进方向。';
+  String get agentQuickPromptMapCheck => '查看当前世界书的地点尺度与通道坐标，检查空间连接是否合理。';
 
   @override
-  String get agentQuickPromptPlayAdapt => '整理最近的扮演记录，准备改编为正式章节草案。';
+  String get agentQuickPromptMapBasemap => '根据当前作品的地点坐标，规划并绘制一张静态 SVG 地形底图。';
 
   @override
   String get agentChangesCardTitle => '本轮文件改动';
@@ -2349,12 +2349,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get agentSkillCatWorldbuildingDesc => '从零搭建或整理作品设定，建立角色、地点与事件脉络。';
 
   @override
-  String get agentSkillCatPlayTitle => '扮演';
-
-  @override
-  String get agentSkillCatPlayDesc => '按世界设定推进互动剧情，同步更新角色位置与事件状态。';
-
-  @override
   String get agentSkillCatNovelTitle => '写作';
 
   @override
@@ -2413,12 +2407,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get agentSkillEditSummary => '按改动影响范围局部修改既有设定或正文，并执行必要校验。';
-
-  @override
-  String get agentSkillPlayName => '扮演';
-
-  @override
-  String get agentSkillPlaySummary => '开始自由互动扮演，支持中途撤销改动、同步状态与续写章节。';
 
   @override
   String get agentSkillNovelName => '写作';
@@ -2512,9 +2500,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get agentToolNameMigrate => '迁移角色档案';
-
-  @override
-  String get agentToolNamePlay => '处理扮演引擎';
 
   @override
   String get agentToolNameNovel => '处理写作引擎';
