@@ -43,10 +43,10 @@ nix profile add github:groundgrounder/Yggdrasill
 ## 打包分发
 
 - **Linux 安装包**
-  发布工作流在 `ubuntu-22.04`（glibc 2.35）上运行 `client/linux/packaging/package-linux.sh`，生成 `.deb`、`.rpm` 和 `.tar.gz`。前两种安装包将客户端和随包 `yggdrasill-mcp` 辅助程序装入 `/opt/yggdrasill/`，并提供 `/usr/bin/yggdrasill` 启动脚本、桌面入口和多尺寸图标。
-- **Windows 安装程序**：Inno Setup 6 脚本位于 `client/windows/installer/yggdrasill.iss`，发版工作流同时产出标准安装程序（`*-windows-x64-setup.exe`）与便携压缩包（`*-windows-x64.zip`），均内置 MSVC CRT 运行库（`vcruntime140.dll`, `vcruntime140_1.dll`, `msvcp140.dll`）与随包 `yggdrasill-mcp.exe`。
-- **Android 正式签名**：`client/android/app/build.gradle.kts` 读取 `ANDROID_KEYSTORE_PATH`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` 环境变量执行 Release 签名，并支持 `ANDROID_REQUIRE_RELEASE_SIGNING=true` 强制缺参报错；`AndroidManifest.xml` 已设 `android:allowBackup="false"`。
-- **macOS 桌面包**：`client/lib/main.dart` 在桌面端启用 `FilePicker.skipEntitlementsChecks()` 以适配无沙箱分发；发版工作流在 `Contents/Helpers/yggdrasill-mcp` 置入随包辅助程序，无 Developer ID 凭据时采用包级 ad-hoc 签名并校验 `Release.entitlements`。
+  发布工作流分别在 `ubuntu-22.04`（`x64`）和 `ubuntu-22.04-arm`（`arm64`）上运行 `client/linux/packaging/package-linux.sh --arch <x64|arm64>`，生成 `*-linux-x64.{deb,rpm,tar.gz}` 和 `*-linux-arm64.{deb,rpm,tar.gz}`。前两种安装包将客户端和随包 `yggdrasill-mcp` 辅助程序装入 `/opt/yggdrasill/`，并提供 `/usr/bin/yggdrasill` 启动脚本、桌面入口和多尺寸图标。
+- **Windows 安装程序**：Inno Setup 6 脚本位于 `client/windows/installer/yggdrasill.iss`，支持通过 `/DArchAllowed=` 切换目标架构（默认 `x64compatible`，`arm64` 构建传入 `arm64`）。发版工作流分别在 `windows-2025`（`x64`）和 `windows-11-arm`（`arm64`）上产出标准安装程序（`*-windows-x64-setup.exe`, `*-windows-arm64-setup.exe`）和便携压缩包（`*-windows-x64.zip`, `*-windows-arm64.zip`），均内置对应架构的 MSVC CRT 运行库（`x64` 含 `vcruntime140.dll`, `vcruntime140_1.dll`, `msvcp140.dll`；`arm64` 含 `vcruntime140.dll`, `msvcp140.dll`，若运行库目录包含 `vcruntime140_1.dll` 则一并打包）和随包 `yggdrasill-mcp.exe`。
+- **Android 正式签名**：保持 64 位双架构通用 APK（`arm64-v8a`, `x86_64`）。`client/android/app/build.gradle.kts` 读取 `ANDROID_KEYSTORE_PATH`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` 环境变量执行 Release 签名，并支持 `ANDROID_REQUIRE_RELEASE_SIGNING=true` 强制缺参报错；`AndroidManifest.xml` 已设 `android:allowBackup="false"`。
+- **macOS 桌面包**：`client/macos/Flutter/Flutter-Release.xcconfig` 使用 `ARCHS = $(NATIVE_ARCH_ACTUAL)` 按主机架构编译，发版工作流分别在 `macos-latest`（`arm64`）和 `macos-15-intel`（`x64`）上产出 `*-macos-arm64.dmg` 和 `*-macos-x64.dmg`。`client/lib/main.dart` 在桌面端启用 `FilePicker.skipEntitlementsChecks()` 以适配无沙箱分发；发版工作流在 `Contents/Helpers/yggdrasill-mcp` 置入随包辅助程序，无 Developer ID 凭据时采用包级 ad-hoc 签名并校验 `Release.entitlements`。
 
 ## 构建资产准备
 

@@ -73,7 +73,7 @@ test('package-linux.sh is executable and passes bash -n syntax check', () => {
   assert.equal(res.status, 0, `bash -n failed:\n${res.stderr}`);
 });
 
-test('release.yml and client-ci.yml parse with 0 YAML errors, configure ubuntu-22.04 DEB/RPM packaging, and pass bash -n on all bash steps', () => {
+test('release.yml and client-ci.yml configure 6-target native desktop builds, ARM64 Flutter bootstrap, binary arch gates, 15 release assets, and pass bash -n', () => {
   const releaseRaw = fs.readFileSync(RELEASE_WORKFLOW_PATH, 'utf8');
   const clientCiRaw = fs.readFileSync(CLIENT_CI_WORKFLOW_PATH, 'utf8');
 
@@ -90,36 +90,163 @@ test('release.yml and client-ci.yml parse with 0 YAML errors, configure ubuntu-2
   assert.equal(release.jobs['build-android']['runs-on'], 'ubuntu-24.04');
   assert.equal(release.jobs['publish-release']['runs-on'], 'ubuntu-24.04');
 
-  const relLinuxMatrix = release.jobs['build-desktop'].strategy.matrix.include.find(
-    (entry) => entry.platform === 'linux',
-  );
-  assert.ok(relLinuxMatrix, 'release.yml missing Linux desktop matrix entry');
-  assert.equal(relLinuxMatrix.os, 'ubuntu-22.04');
+  // Verify client-ci.yml jobs and runner baselines
+  assert.equal(clientCi.jobs['rust-and-engine']['runs-on'], 'ubuntu-24.04');
+  assert.equal(clientCi.jobs['flutter-static-and-test']['runs-on'], 'ubuntu-24.04');
+  assert.equal(clientCi.jobs['android-apk']['runs-on'], 'ubuntu-24.04');
 
-  const relDesktopSteps = release.jobs['build-desktop'].steps;
-  const relAptStep = relDesktopSteps.find((s) =>
-    typeof s.run === 'string' && s.run.includes('libgtk-3-dev'),
-  );
-  assert.ok(relAptStep, 'release.yml missing Linux apt dependency step');
-  assert.match(relAptStep.run, /\brpm\b/);
+  const expectedDesktopTargets = [
+    {
+      label: 'Linux x86_64',
+      os: 'ubuntu-22.04',
+      platform: 'linux',
+      arch: 'x64',
+      uname_arch: 'x86_64',
+      elf_arch: 'x86-64',
+    },
+    {
+      label: 'Linux ARM64',
+      os: 'ubuntu-22.04-arm',
+      platform: 'linux',
+      arch: 'arm64',
+      uname_arch: 'aarch64',
+      elf_arch: 'ARM aarch64',
+    },
+    {
+      label: 'macOS Apple Silicon',
+      os: 'macos-latest',
+      platform: 'macos',
+      arch: 'arm64',
+      uname_arch: 'arm64',
+    },
+    {
+      label: 'macOS Intel',
+      os: 'macos-15-intel',
+      platform: 'macos',
+      arch: 'x64',
+      uname_arch: 'x86_64',
+    },
+    {
+      label: 'Windows x64',
+      os: 'windows-2025',
+      platform: 'windows',
+      arch: 'x64',
+      pe_machine: '0x8664',
+      inno_arch: 'x64compatible',
+    },
+    {
+      label: 'Windows ARM64',
+      os: 'windows-11-arm',
+      platform: 'windows',
+      arch: 'arm64',
+      pe_machine: '0xAA64',
+      inno_arch: 'arm64',
+    },
+  ];
 
-  const relPkgStep = relDesktopSteps.find((s) =>
-    typeof s.run === 'string' && s.run.includes('package-linux.sh'),
-  );
-  assert.ok(relPkgStep, 'release.yml missing package-linux.sh step');
-  assert.match(relPkgStep.run, /bash client\/linux\/packaging\/package-linux\.sh/);
+  for (const [wfName, matrix, steps, prefix, verPrefix] of [
+    [
+      'release.yml',
+      release.jobs['build-desktop'].strategy.matrix.include,
+      release.jobs['build-desktop'].steps,
+      'release',
+      'Yggdrasill-${{ env.VERSION }}-',
+    ],
+    [
+      'client-ci.yml',
+      clientCi.jobs['desktop-build'].strategy.matrix.include,
+      clientCi.jobs['desktop-build'].steps,
+      'yggdrasill',
+      'yggdrasill-',
+    ],
+  ]) {
+    assert.equal(matrix.length, 6, `${wfName} must define exactly 6 desktop matrix entries`);
+    for (const expected of expectedDesktopTargets) {
+      const entry = matrix.find((item) => item.label === expected.label);
+      assert.ok(entry, `${wfName} missing matrix entry ${expected.label}`);
+      for (const [k, v] of Object.entries(expected)) {
+        assert.equal(entry[k], v, `${wfName} ${expected.label} field ${k}`);
+      }
+    }
 
-  const relDebUpload = relDesktopSteps.find((s) => s.with?.name === 'release-linux-x64-deb');
-  assert.ok(relDebUpload, 'release.yml missing release-linux-x64-deb upload step');
-  assert.equal(relDebUpload.with.path, 'dist/Yggdrasill-${{ env.VERSION }}-linux-x64.deb');
+    const aptStep = steps.find((s) => typeof s.run === 'string' && s.run.includes('libgtk-3-dev'));
+    assert.ok(aptStep, `${wfName} missing Linux apt dependency step`);
+    for (const pkg of ['rpm', 'curl', 'unzip', 'xz-utils', 'file']) {
+      assert.match(aptStep.run, new RegExp(`\\b${pkg}\\b`), `${wfName} apt step missing ${pkg}`);
+    }
 
-  const relRpmUpload = relDesktopSteps.find((s) => s.with?.name === 'release-linux-x64-rpm');
-  assert.ok(relRpmUpload, 'release.yml missing release-linux-x64-rpm upload step');
-  assert.equal(relRpmUpload.with.path, 'dist/Yggdrasill-${{ env.VERSION }}-linux-x64.rpm');
+    // Dual-track Flutter 3.44.5 SDK setup
+    const flutterActionStep = steps.find(
+      (s) => typeof s.uses === 'string' && s.uses.startsWith('subosito/flutter-action@'),
+    );
+    assert.ok(flutterActionStep, `${wfName} missing subosito/flutter-action step`);
+    assert.equal(flutterActionStep.with['flutter-version'], '3.44.5');
+    assert.match(String(flutterActionStep.if), /linux.*windows.*arm64/);
+    assert.match(String(flutterActionStep.if), /^!/);
 
+    const cacheArmStep = steps.find((s) => s.uses === 'actions/cache@v4' && String(s.with?.key).includes('flutter-sdk-3.44.5'));
+    assert.ok(cacheArmStep, `${wfName} missing ARM64 Flutter SDK actions/cache@v4 step`);
+    assert.match(String(cacheArmStep.with.key), /runner\.os/);
+    assert.match(String(cacheArmStep.with.key), /runner\.arch/);
+
+    const nativeArmStep = steps.find(
+      (s) => typeof s.run === 'string' && s.run.includes('git clone --branch 3.44.5 --depth 1 https://github.com/flutter/flutter.git'),
+    );
+    assert.ok(nativeArmStep, `${wfName} missing native ARM64 Flutter clone step`);
+    assert.match(nativeArmStep.run, /flutter config --no-analytics/);
+    assert.match(nativeArmStep.run, /flutter --version/);
+    assert.match(nativeArmStep.run, /flutter precache --"\$\{MATRIX_PLATFORM\}"/);
+    assert.match(nativeArmStep.run, /windows_arm64/);
+
+    // Linux packaging and ELF arch gate
+    const pkgStep = steps.find((s) => typeof s.run === 'string' && s.run.includes('package-linux.sh'));
+    assert.ok(pkgStep, `${wfName} missing package-linux.sh step`);
+    assert.match(pkgStep.run, /bash client\/linux\/packaging\/package-linux\.sh/);
+    assert.match(pkgStep.run, /--arch "\$\{MATRIX_ARCH\}"/);
+    assert.match(pkgStep.run, /client\/build\/linux\/\$\{MATRIX_ARCH\}\/release\/bundle/);
+
+    const linuxSmokeStep = steps.find((s) => typeof s.run === 'string' && s.run.includes('smoke-packaged-app.mjs') && s.run.includes('--platform linux'));
+    assert.ok(linuxSmokeStep, `${wfName} missing Linux smoke step`);
+    assert.match(linuxSmokeStep.run, /test "\$\(uname -m\)" = "\$\{MATRIX_UNAME_ARCH\}"/);
+    assert.match(linuxSmokeStep.run, /file -b "\$bin"/);
+    assert.match(linuxSmokeStep.run, /MATRIX_ELF_ARCH/);
+
+    // macOS lipo arch gate
+    const macStep = steps.find((s) => typeof s.run === 'string' && s.run.includes('hdiutil create'));
+    assert.ok(macStep, `${wfName} missing macOS DMG step`);
+    assert.match(macStep.run, /test "\$\(uname -m\)" = "\$\{MATRIX_UNAME_ARCH\}"/);
+    assert.match(macStep.run, /lipo -archs/);
+    assert.match(macStep.run, /ygg_rust_core\.framework\/ygg_rust_core/);
+    assert.match(macStep.run, new RegExp(`dist/${wfName === 'release.yml' ? 'Yggdrasill-\\$\\{VERSION\\}' : 'yggdrasill'}-macos-\\$\\{MATRIX_ARCH\\}\\.dmg`));
+
+    // Windows PE COFF Machine check, ARM64 CRT branch, and Inno Setup ArchAllowed
+    const winStep = steps.find((s) => typeof s.run === 'string' && s.run.includes('yggdrasill.iss'));
+    assert.ok(winStep, `${wfName} missing Windows packaging step`);
+    assert.match(winStep.run, /client\/build\/windows\/\$env:MATRIX_ARCH\/runner\/Release/);
+    assert.match(winStep.run, /ToUInt16/);
+    assert.match(winStep.run, /\$env:MATRIX_PE_MACHINE/);
+    assert.match(winStep.run, /Microsoft\.VisualStudio\.Component\.VC\.Tools\.ARM64/);
+    assert.match(winStep.run, /Microsoft\.VisualStudio\.Component\.VC\.Tools\.x86\.x64/);
+    assert.match(winStep.run, /"\/DArchAllowed=\$env:MATRIX_INNO_ARCH"/);
+
+    // Parameterized upload steps
+    const debUpload = steps.find((s) => s.with?.name === `${prefix}-linux-\${{ matrix.arch }}-deb`);
+    assert.ok(debUpload, `${wfName} missing parameterized deb upload step`);
+    assert.equal(debUpload.with.path, `dist/${verPrefix}linux-\${{ matrix.arch }}.deb`);
+
+    const rpmUpload = steps.find((s) => s.with?.name === `${prefix}-linux-\${{ matrix.arch }}-rpm`);
+    assert.ok(rpmUpload, `${wfName} missing parameterized rpm upload step`);
+    assert.equal(rpmUpload.with.path, `dist/${verPrefix}linux-\${{ matrix.arch }}.rpm`);
+
+    const setupUpload = steps.find((s) => s.with?.name === `${prefix}-windows-\${{ matrix.arch }}-setup`);
+    assert.ok(setupUpload, `${wfName} missing parameterized setup upload step`);
+    assert.equal(setupUpload.with.path, `dist/${verPrefix}windows-\${{ matrix.arch }}-setup.exe`);
+  }
+
+  // Verify release.yml publish-release 15 assets and SHA256SUMS.txt
   const relPublishSteps = release.jobs['publish-release'].steps;
-  const shaStep = relPublishSteps.find((s) =>
-    typeof s.run === 'string' && s.run.includes('SHA256SUMS.txt') && s.run.includes('files=('),
+  const shaStep = relPublishSteps.find(
+    (s) => typeof s.run === 'string' && s.run.includes('SHA256SUMS.txt') && s.run.includes('files=('),
   );
   assert.ok(shaStep, 'release.yml missing SHA256SUMS.txt step');
   const filesBlockMatch = shaStep.run.match(/files=\(([\s\S]*?)\)/);
@@ -128,47 +255,52 @@ test('release.yml and client-ci.yml parse with 0 YAML errors, configure ubuntu-2
     .split(/\r?\n/)
     .map((l) => l.trim())
     .filter((l) => l.length > 0);
-  assert.equal(assetEntries.length, 9, `expected 9 release assets in SHA256SUMS.txt, got ${assetEntries.length}`);
-  assert.ok(assetEntries.some((a) => a.includes('linux-x64.deb')));
-  assert.ok(assetEntries.some((a) => a.includes('linux-x64.rpm')));
+  const expectedAssets = [
+    '"Yggdrasill-${VERSION}-macos-arm64.dmg"',
+    '"Yggdrasill-${VERSION}-macos-x64.dmg"',
+    '"Yggdrasill-${VERSION}-windows-x64.zip"',
+    '"Yggdrasill-${VERSION}-windows-x64-setup.exe"',
+    '"Yggdrasill-${VERSION}-windows-arm64.zip"',
+    '"Yggdrasill-${VERSION}-windows-arm64-setup.exe"',
+    '"Yggdrasill-${VERSION}-linux-x64.tar.gz"',
+    '"Yggdrasill-${VERSION}-linux-x64.deb"',
+    '"Yggdrasill-${VERSION}-linux-x64.rpm"',
+    '"Yggdrasill-${VERSION}-linux-arm64.tar.gz"',
+    '"Yggdrasill-${VERSION}-linux-arm64.deb"',
+    '"Yggdrasill-${VERSION}-linux-arm64.rpm"',
+    '"Yggdrasill-${VERSION}-android.apk"',
+    'sanguo-yanyi-ch01-03.json',
+    'yggdrasill.json',
+  ];
+  assert.deepEqual(assetEntries, expectedAssets, 'SHA256SUMS.txt asset list must match all 15 release assets');
 
-  const publishStep = relPublishSteps.find((s) =>
-    typeof s.run === 'string' && s.run.includes('gh release create'),
+  const publishStep = relPublishSteps.find(
+    (s) => typeof s.run === 'string' && s.run.includes('gh release create'),
   );
   assert.ok(publishStep, 'release.yml missing Publish GitHub Release step');
-  assert.match(publishStep.run, /test "\$\{#files\[@\]\}" -eq 9/);
+  assert.match(publishStep.run, /test "\$\{#files\[@\]\}" -eq 15/);
 
-  // Verify client-ci.yml jobs and runner baselines
-  assert.equal(clientCi.jobs['rust-and-engine']['runs-on'], 'ubuntu-24.04');
-  assert.equal(clientCi.jobs['flutter-static-and-test']['runs-on'], 'ubuntu-24.04');
-  assert.equal(clientCi.jobs['android-apk']['runs-on'], 'ubuntu-24.04');
+  // Verify Windows and macOS multiarch build configs
+  const iss = fs.readFileSync(path.join(REPO_ROOT, 'client', 'windows', 'installer', 'yggdrasill.iss'), 'utf8');
+  assert.match(iss, /#ifndef ArchAllowed\s*\n\s*#define ArchAllowed "x64compatible"\s*\n#endif/);
+  assert.match(iss, /^ArchitecturesAllowed=\{#ArchAllowed\}$/m);
+  assert.match(iss, /^ArchitecturesInstallIn64BitMode=\{#ArchAllowed\}$/m);
 
-  const ciLinuxMatrix = clientCi.jobs['desktop-build'].strategy.matrix.include.find(
-    (entry) => entry.platform === 'linux',
-  );
-  assert.ok(ciLinuxMatrix, 'client-ci.yml missing Linux desktop matrix entry');
-  assert.equal(ciLinuxMatrix.os, 'ubuntu-22.04');
+  const xcconfig = fs.readFileSync(path.join(REPO_ROOT, 'client', 'macos', 'Flutter', 'Flutter-Release.xcconfig'), 'utf8');
+  assert.match(xcconfig, /^ARCHS\s*=\s*\$\(NATIVE_ARCH_ACTUAL\)$/m);
+  assert.doesNotMatch(xcconfig, /^ARCHS\s*=\s*arm64$/m);
 
-  const ciDesktopSteps = clientCi.jobs['desktop-build'].steps;
-  const ciAptStep = ciDesktopSteps.find((s) =>
-    typeof s.run === 'string' && s.run.includes('libgtk-3-dev'),
-  );
-  assert.ok(ciAptStep, 'client-ci.yml missing Linux apt dependency step');
-  assert.match(ciAptStep.run, /\brpm\b/);
-
-  const ciPkgStep = ciDesktopSteps.find((s) =>
-    typeof s.run === 'string' && s.run.includes('package-linux.sh'),
-  );
-  assert.ok(ciPkgStep, 'client-ci.yml missing package-linux.sh step');
-  assert.match(ciPkgStep.run, /bash client\/linux\/packaging\/package-linux\.sh/);
-
-  const ciDebUpload = ciDesktopSteps.find((s) => s.with?.name === 'yggdrasill-linux-x64-deb');
-  assert.ok(ciDebUpload, 'client-ci.yml missing yggdrasill-linux-x64-deb upload step');
-  assert.equal(ciDebUpload.with.path, 'dist/yggdrasill-linux-x64.deb');
-
-  const ciRpmUpload = ciDesktopSteps.find((s) => s.with?.name === 'yggdrasill-linux-x64-rpm');
-  assert.ok(ciRpmUpload, 'client-ci.yml missing yggdrasill-linux-x64-rpm upload step');
-  assert.equal(ciRpmUpload.with.path, 'dist/yggdrasill-linux-x64.rpm');
+  for (const cmakeRel of [
+    'client/windows/flutter/CMakeLists.txt',
+    'client/rust_builder/cargokit/cmake/cargokit.cmake',
+  ]) {
+    const cmakeText = fs.readFileSync(path.join(REPO_ROOT, cmakeRel), 'utf8');
+    assert.match(cmakeText, /CMAKE_GENERATOR_PLATFORM/, `${cmakeRel} checks CMAKE_GENERATOR_PLATFORM`);
+    assert.match(cmakeText, /CMAKE_VS_PLATFORM_NAME/, `${cmakeRel} checks CMAKE_VS_PLATFORM_NAME`);
+    assert.match(cmakeText, /CMAKE_SYSTEM_PROCESSOR/, `${cmakeRel} checks CMAKE_SYSTEM_PROCESSOR`);
+    assert.match(cmakeText, /"windows-arm64"/, `${cmakeRel} supports windows-arm64 fallback`);
+    assert.match(cmakeText, /"windows-x64"/, `${cmakeRel} keeps windows-x64 fallback`);
+  }
 
   // Lint every bash step across both workflows with bash -n
   for (const [wfName, wf] of [
@@ -219,6 +351,8 @@ test('package-linux.sh stages complete Linux install layout, Debian/RPM metadata
         SCRIPT_PATH,
         '--version',
         version,
+        '--arch',
+        'x64',
         '--bundle-dir',
         bundleDir,
         '--out-dir',
@@ -436,6 +570,92 @@ test('package-linux.sh preserves executable bit on bundled yggdrasill-mcp when p
     const tarList = spawnSync('tar', ['-tzf', path.join(outDir, 'ygg-mcp-test.tar.gz')], {encoding: 'utf8'});
     assert.equal(tarList.status, 0, tarList.stderr);
     assert.ok(tarList.stdout.split(/\r?\n/).includes('bundle/yggdrasill-mcp'));
+  } finally {
+    fs.rmSync(tmpDir, {recursive: true, force: true});
+  }
+});
+
+test('package-linux.sh --arch supports x64/arm64 aliases and rejects invalid arch with exit code 2', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ygg-linux-pkg-arch-'));
+  try {
+    const bundleDir = path.join(tmpDir, 'arch-bundle');
+    const outDir = path.join(tmpDir, 'dist');
+    fs.mkdirSync(path.join(bundleDir, 'lib'), {recursive: true});
+    fs.mkdirSync(path.join(bundleDir, 'data', 'flutter_assets'), {recursive: true});
+    const binPath = path.join(bundleDir, 'yggdrasill_client');
+    fs.writeFileSync(binPath, '#!/bin/sh\nexit 0\n', 'utf8');
+    fs.chmodSync(binPath, 0o755);
+    fs.writeFileSync(path.join(bundleDir, 'lib', 'libygg_rust_core.so'), 'synthetic-so');
+    fs.writeFileSync(path.join(bundleDir, 'data', 'flutter_assets', 'AssetManifest.json'), '{}');
+
+    for (const [archArg, expectedDebArch, expectedRpmArch] of [
+      ['x64', 'amd64', 'x86_64'],
+      ['x86_64', 'amd64', 'x86_64'],
+      ['amd64', 'amd64', 'x86_64'],
+      ['arm64', 'arm64', 'aarch64'],
+      ['aarch64', 'arm64', 'aarch64'],
+    ]) {
+      const stageDir = path.join(tmpDir, `stage-${archArg}`);
+      const run = spawnSync(
+        'bash',
+        [
+          SCRIPT_PATH,
+          '--version',
+          '1.4.0',
+          '--arch',
+          archArg,
+          '--bundle-dir',
+          bundleDir,
+          '--out-dir',
+          outDir,
+          '--name-prefix',
+          `ygg-arch-${archArg}`,
+          '--formats',
+          'tar',
+          '--stage-dir',
+          stageDir,
+          '--repo-root',
+          REPO_ROOT,
+        ],
+        {encoding: 'utf8'},
+      );
+      assert.equal(run.status, 0, `--arch ${archArg} failed:\n${run.stderr}`);
+      const control = fs.readFileSync(path.join(stageDir, 'deb', 'DEBIAN', 'control'), 'utf8');
+      assert.match(control, new RegExp(`^Architecture: ${expectedDebArch}$`, 'm'));
+      const spec = fs.readFileSync(path.join(stageDir, 'rpm', 'SPECS', 'yggdrasill.spec'), 'utf8');
+      assert.match(spec, new RegExp(`^ExclusiveArch:\\s+${expectedRpmArch}$`, 'm'));
+      for (const req of [
+        'libgtk-3.so.0()(64bit)',
+        'liblzma.so.5()(64bit)',
+        'libstdc++.so.6()(64bit)',
+        'libgcc_s.so.1()(64bit)',
+        'libglib-2.0.so.0()(64bit)',
+      ]) {
+        assert.ok(spec.includes(`Requires:       ${req}`), `--arch ${archArg} spec missing ${req}`);
+      }
+    }
+
+    const bad = spawnSync(
+      'bash',
+      [
+        SCRIPT_PATH,
+        '--version',
+        '1.4.0',
+        '--arch',
+        'mips64',
+        '--bundle-dir',
+        bundleDir,
+        '--out-dir',
+        outDir,
+        '--name-prefix',
+        'ygg-arch-bad',
+        '--formats',
+        'tar',
+      ],
+      {encoding: 'utf8'},
+    );
+    assert.equal(bad.status, 2, `invalid --arch must exit 2, got ${bad.status}`);
+    assert.match(bad.stderr, /Invalid --arch/);
   } finally {
     fs.rmSync(tmpDir, {recursive: true, force: true});
   }

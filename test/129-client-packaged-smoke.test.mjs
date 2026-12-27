@@ -577,8 +577,8 @@ test('工作流 YAML 语法、cargokit 锁版与四端冷启动烟测接线', as
     const macSignIdx = text.indexOf('codesign --force --deep');
     assert.ok(macInstallIdx >= 0 && macSignIdx > macInstallIdx, `${label} installs macOS helper before codesign`);
     assert.ok(
-      text.includes('client/build/linux/x64/release/bundle/yggdrasill-mcp'),
-      `${label} installs yggdrasill-mcp into Linux bundle`,
+      text.includes('client/build/linux/${MATRIX_ARCH}/release/bundle/yggdrasill-mcp'),
+      `${label} installs yggdrasill-mcp into arch-scoped Linux bundle`,
     );
     assert.ok(
       text.includes('test -x "$BUNDLE_DIR/yggdrasill-mcp"'),
@@ -592,7 +592,34 @@ test('工作流 YAML 语法、cargokit 锁版与四端冷启动烟测接线', as
       text.includes('yggdrasill-mcp.exe'),
       `${label} packages and verifies Windows yggdrasill-mcp.exe`,
     );
+    assert.ok(
+      text.includes('file -b "$bin"'),
+      `${label} verifies Linux ELF architecture via file`,
+    );
+    assert.ok(
+      text.includes('lipo -archs'),
+      `${label} verifies macOS Mach-O architecture via lipo`,
+    );
+    assert.ok(
+      text.includes('Assert-PeMachine'),
+      `${label} verifies Windows PE COFF Machine header`,
+    );
+    assert.ok(
+      text.includes('"/DArchAllowed=$env:MATRIX_INNO_ARCH"'),
+      `${label} passes ArchAllowed to Inno Setup`,
+    );
+    assert.ok(
+      text.includes('git clone --branch 3.44.5 --depth 1 https://github.com/flutter/flutter.git'),
+      `${label} bootstraps native ARM64 Flutter SDK via git clone`,
+    );
   }
+  assert.equal(clientCi.jobs['desktop-build'].strategy.matrix.include.length, 6, 'client-ci desktop matrix has 6 targets');
+  assert.equal(release.jobs['build-desktop'].strategy.matrix.include.length, 6, 'release desktop matrix has 6 targets');
+  const issText = await fs.readFile(path.join(repo, 'client/windows/installer/yggdrasill.iss'), 'utf8');
+  assert.match(issText, /#define ArchAllowed "x64compatible"/);
+  assert.match(issText, /ArchitecturesAllowed=\{#ArchAllowed\}/);
+  const xcconfigText = await fs.readFile(path.join(repo, 'client/macos/Flutter/Flutter-Release.xcconfig'), 'utf8');
+  assert.match(xcconfigText, /^ARCHS\s*=\s*\$\(NATIVE_ARCH_ACTUAL\)$/m);
   const nixClient = await fs.readFile(path.join(repo, 'nix/client.nix'), 'utf8');
   assert.ok(nixClient.includes('"--bin" "yggdrasill-mcp"'), 'nix/client.nix builds yggdrasill-mcp binary');
   assert.ok(nixClient.includes('$out/app/yggdrasill/yggdrasill-mcp'), 'nix/client.nix installs sibling helper');
