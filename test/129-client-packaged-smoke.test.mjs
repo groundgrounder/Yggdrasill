@@ -580,6 +580,21 @@ test('工作流 YAML 语法、cargokit 锁版与四端冷启动烟测接线', as
   }
 
   const androidSteps = release.jobs['build-android'].steps;
+  const apksignerStep = androidSteps.find(step => typeof step.run === 'string' && step.run.includes('apksigner'));
+  assert.ok(apksignerStep, 'release.yml build-android verifies Android release certificate with apksigner');
+  assert.ok(
+    apksignerStep.run.includes('build/app/outputs/flutter-apk/app-arm64-v8a-release.apk'),
+    'release.yml apksigner check covers arm64-v8a split APK',
+  );
+  assert.ok(
+    apksignerStep.run.includes('build/app/outputs/flutter-apk/app-x86_64-release.apk'),
+    'release.yml apksigner check covers x86_64 split APK',
+  );
+  assert.match(
+    apksignerStep.run,
+    /for\s+apk\s+in\s+[\s\S]*app-arm64-v8a-release\.apk[\s\S]*app-x86_64-release\.apk[\s\S]*do[\s\S]*apksigner"\s+verify\s+--verbose\s+--print-certs\s+"\$apk"/,
+    'release.yml loops apksigner verification over both split APKs',
+  );
   const emulatorStep = androidSteps.find(step => typeof step.uses === 'string' && step.uses.includes('reactivecircus/android-emulator-runner@v2'));
   assert.ok(emulatorStep, 'release.yml build-android uses android-emulator-runner');
   assert.equal(emulatorStep.with['api-level'], 34);
@@ -587,7 +602,12 @@ test('工作流 YAML 语法、cargokit 锁版与四端冷启动烟测接线', as
   assert.ok(String(emulatorStep.with['emulator-options']).includes('-no-window'));
   assert.ok(String(emulatorStep.with['emulator-options']).includes('-gpu swiftshader_indirect'));
   assert.ok(String(emulatorStep.with['emulator-options']).includes('-no-audio'));
-  assert.ok(String(emulatorStep.with.script).includes('smoke-packaged-app.mjs --platform android'));
+  assert.ok(
+    String(emulatorStep.with.script).includes(
+      'smoke-packaged-app.mjs --platform android --app client/build/app/outputs/flutter-apk/app-x86_64-release.apk',
+    ),
+    'release.yml Android emulator smoke test targets x86_64 split APK',
+  );
 
   // Verify bundled yggdrasill-mcp wiring across all three desktop targets & Nix
   for (const [label, text] of [['client-ci.yml', clientCiJoined], ['release.yml', releaseJoined]]) {

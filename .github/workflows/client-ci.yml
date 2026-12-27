@@ -169,24 +169,39 @@ jobs:
           npm ci
           node client/scripts/prepare-engine.mjs
 
-      - name: Build Android release APK (arm64-v8a + x86_64)
+      - name: Build Android release APKs (arm64-v8a + x86_64)
         working-directory: client
         shell: bash
         run: |
           flutter pub get --enforce-lockfile
           flutter gen-l10n
-          flutter build apk --release --target-platform android-arm64,android-x64
+          flutter build apk --release --target-platform android-arm64,android-x64 --split-per-abi
 
       - name: Verify embedded Rust .so libraries and bundled world asset
         working-directory: client
         shell: bash
         run: |
-          APK="build/app/outputs/flutter-apk/app-release.apk"
-          test -f "$APK"
-          unzip -l "$APK" | tee /tmp/apk-contents.txt
-          grep -q "lib/arm64-v8a/libygg_rust_core.so" /tmp/apk-contents.txt
-          grep -q "lib/x86_64/libygg_rust_core.so" /tmp/apk-contents.txt
-          grep -q "sanguo.generated.zip" /tmp/apk-contents.txt
+          set -euo pipefail
+          ARM64_APK="build/app/outputs/flutter-apk/app-arm64-v8a-release.apk"
+          X64_APK="build/app/outputs/flutter-apk/app-x86_64-release.apk"
+          test -s "$ARM64_APK"
+          test -s "$X64_APK"
+
+          unzip -Z1 "$ARM64_APK" > "${RUNNER_TEMP:-/tmp}/apk-arm64-contents.txt"
+          grep -Fx 'lib/arm64-v8a/libygg_rust_core.so' "${RUNNER_TEMP:-/tmp}/apk-arm64-contents.txt"
+          grep -Fx 'assets/flutter_assets/assets/bundled/sanguo.generated.zip' "${RUNNER_TEMP:-/tmp}/apk-arm64-contents.txt"
+          if grep -E '^lib/(x86_64|armeabi-v7a)/' "${RUNNER_TEMP:-/tmp}/apk-arm64-contents.txt"; then
+            echo "ERROR: arm64 APK must not contain x86_64 or armeabi-v7a libraries" >&2
+            exit 1
+          fi
+
+          unzip -Z1 "$X64_APK" > "${RUNNER_TEMP:-/tmp}/apk-x64-contents.txt"
+          grep -Fx 'lib/x86_64/libygg_rust_core.so' "${RUNNER_TEMP:-/tmp}/apk-x64-contents.txt"
+          grep -Fx 'assets/flutter_assets/assets/bundled/sanguo.generated.zip' "${RUNNER_TEMP:-/tmp}/apk-x64-contents.txt"
+          if grep -E '^lib/(arm64-v8a|armeabi-v7a)/' "${RUNNER_TEMP:-/tmp}/apk-x64-contents.txt"; then
+            echo "ERROR: x86_64 APK must not contain arm64-v8a or armeabi-v7a libraries" >&2
+            exit 1
+          fi
 
       - name: Verify zero portable-pty dependency on Android target
         working-directory: client/rust
@@ -199,11 +214,25 @@ jobs:
             exit 1
           fi
 
-      - name: Upload unsigned Android APK for CI
+      - name: Stage unsigned Android APKs for CI
+        shell: bash
+        run: |
+          mkdir -p dist
+          cp client/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk dist/yggdrasill-android-arm64.apk
+          cp client/build/app/outputs/flutter-apk/app-x86_64-release.apk dist/yggdrasill-android-x64.apk
+
+      - name: Upload unsigned Android arm64 APK for CI
         uses: actions/upload-artifact@v4
         with:
-          name: yggdrasill-android-apk
-          path: client/build/app/outputs/flutter-apk/app-release.apk
+          name: yggdrasill-android-arm64-apk
+          path: dist/yggdrasill-android-arm64.apk
+          if-no-files-found: error
+
+      - name: Upload unsigned Android x64 APK for CI
+        uses: actions/upload-artifact@v4
+        with:
+          name: yggdrasill-android-x64-apk
+          path: dist/yggdrasill-android-x64.apk
           if-no-files-found: error
 
   desktop-build:

@@ -73,7 +73,7 @@ test('package-linux.sh is executable and passes bash -n syntax check', () => {
   assert.equal(res.status, 0, `bash -n failed:\n${res.stderr}`);
 });
 
-test('release.yml and client-ci.yml configure 6-target native desktop builds, ARM64 Flutter bootstrap, binary arch gates, 15 release assets, and pass bash -n', () => {
+test('release.yml and client-ci.yml configure 6-target native desktop builds, ARM64 Flutter bootstrap, binary arch gates, split Android APKs, 16 release assets, and pass bash -n', () => {
   const releaseRaw = fs.readFileSync(RELEASE_WORKFLOW_PATH, 'utf8');
   const clientCiRaw = fs.readFileSync(CLIENT_CI_WORKFLOW_PATH, 'utf8');
 
@@ -255,8 +255,81 @@ test('release.yml and client-ci.yml configure 6-target native desktop builds, AR
     assert.equal(setupUpload.with.path, `dist/${verPrefix}windows-\${{ matrix.arch }}-setup.exe`);
   }
 
-  // Verify release.yml publish-release 15 assets and SHA256SUMS.txt
+  // Verify Android split-per-abi builds, cross-ABI lib/ exclusion, and artifact staging/uploads
+  for (const [wfName, androidSteps] of [
+    ['client-ci.yml', clientCi.jobs['android-apk'].steps],
+    ['release.yml', release.jobs['build-android'].steps],
+  ]) {
+    const buildStep = androidSteps.find(
+      (s) => typeof s.run === 'string' && s.run.includes('flutter build apk'),
+    );
+    assert.ok(buildStep, `${wfName} missing Android flutter build apk step`);
+    assert.match(
+      buildStep.run,
+      /flutter build apk --release --target-platform android-arm64,android-x64 --split-per-abi\b/,
+      `${wfName} Android build must use --split-per-abi for android-arm64,android-x64`,
+    );
+
+    const verifyStep = androidSteps.find(
+      (s) => typeof s.run === 'string' && s.run.includes('unzip -Z1') && s.run.includes('libygg_rust_core.so'),
+    );
+    assert.ok(verifyStep, `${wfName} missing Android unzip -Z1 embedded library check step`);
+    assert.match(verifyStep.run, /app-arm64-v8a-release\.apk/, `${wfName} verify step missing arm64 APK`);
+    assert.match(verifyStep.run, /app-x86_64-release\.apk/, `${wfName} verify step missing x86_64 APK`);
+    assert.match(verifyStep.run, /lib\/arm64-v8a\/libygg_rust_core\.so/, `${wfName} verify step missing arm64 .so check`);
+    assert.match(verifyStep.run, /lib\/x86_64\/libygg_rust_core\.so/, `${wfName} verify step missing x86_64 .so check`);
+    assert.match(
+      verifyStep.run,
+      /assets\/flutter_assets\/assets\/bundled\/sanguo\.generated\.zip/,
+      `${wfName} verify step missing bundled world check`,
+    );
+    assert.match(
+      verifyStep.run,
+      /grep -E '\^lib\/\(x86_64\|armeabi-v7a\)\/'/,
+      `${wfName} verify step must forbid x86_64 and armeabi-v7a libs in arm64 APK`,
+    );
+    assert.match(
+      verifyStep.run,
+      /grep -E '\^lib\/\(arm64-v8a\|armeabi-v7a\)\/'/,
+      `${wfName} verify step must forbid arm64-v8a and armeabi-v7a libs in x86_64 APK`,
+    );
+    assert.doesNotMatch(
+      androidSteps.map((s) => String(s.run ?? '') + '\n' + String(s.with?.path ?? '')).join('\n'),
+      /app-release\.apk/,
+      `${wfName} must not reference legacy universal app-release.apk`,
+    );
+  }
+
+  const ciAndroidSteps = clientCi.jobs['android-apk'].steps;
+  const ciArm64Upload = ciAndroidSteps.find((s) => s.with?.name === 'yggdrasill-android-arm64-apk');
+  assert.ok(ciArm64Upload, 'client-ci.yml missing yggdrasill-android-arm64-apk upload step');
+  assert.equal(ciArm64Upload.with.path, 'dist/yggdrasill-android-arm64.apk');
+  assert.equal(ciArm64Upload.with['if-no-files-found'], 'error');
+
+  const ciX64Upload = ciAndroidSteps.find((s) => s.with?.name === 'yggdrasill-android-x64-apk');
+  assert.ok(ciX64Upload, 'client-ci.yml missing yggdrasill-android-x64-apk upload step');
+  assert.equal(ciX64Upload.with.path, 'dist/yggdrasill-android-x64.apk');
+  assert.equal(ciX64Upload.with['if-no-files-found'], 'error');
+
+  const relAndroidSteps = release.jobs['build-android'].steps;
+  const relStageAndroid = relAndroidSteps.find(
+    (s) => typeof s.run === 'string' && s.run.includes('android-arm64.apk') && s.run.includes('android-x64.apk'),
+  );
+  assert.ok(relStageAndroid, 'release.yml missing Android dual APK stage step');
+  assert.match(relStageAndroid.run, /app-arm64-v8a-release\.apk "dist\/Yggdrasill-\$\{VERSION\}-android-arm64\.apk"/);
+  assert.match(relStageAndroid.run, /app-x86_64-release\.apk "dist\/Yggdrasill-\$\{VERSION\}-android-x64\.apk"/);
+
+  const relAndroidUpload = relAndroidSteps.find((s) => s.with?.name === 'release-android');
+  assert.ok(relAndroidUpload, 'release.yml missing release-android upload step');
+  assert.equal(relAndroidUpload.with.path, 'dist/Yggdrasill-${{ env.VERSION }}-android-*.apk');
+  assert.equal(relAndroidUpload.with['if-no-files-found'], 'error');
+
+  // Verify release.yml publish-release 16 assets and SHA256SUMS.txt
   const relPublishSteps = release.jobs['publish-release'].steps;
+  const downloadStep = relPublishSteps.find(
+    (s) => typeof s.uses === 'string' && s.uses.startsWith('actions/download-artifact@'),
+  );
+  assert.equal(downloadStep?.name, 'Download all sixteen release assets');
   const shaStep = relPublishSteps.find(
     (s) => typeof s.run === 'string' && s.run.includes('SHA256SUMS.txt') && s.run.includes('files=('),
   );
@@ -280,17 +353,18 @@ test('release.yml and client-ci.yml configure 6-target native desktop builds, AR
     '"Yggdrasill-${VERSION}-linux-arm64.tar.gz"',
     '"Yggdrasill-${VERSION}-linux-arm64.deb"',
     '"Yggdrasill-${VERSION}-linux-arm64.rpm"',
-    '"Yggdrasill-${VERSION}-android.apk"',
+    '"Yggdrasill-${VERSION}-android-arm64.apk"',
+    '"Yggdrasill-${VERSION}-android-x64.apk"',
     'sanguo-yanyi-ch01-03.json',
     'yggdrasill.json',
   ];
-  assert.deepEqual(assetEntries, expectedAssets, 'SHA256SUMS.txt asset list must match all 15 release assets');
+  assert.deepEqual(assetEntries, expectedAssets, 'SHA256SUMS.txt asset list must match all 16 release assets');
 
   const publishStep = relPublishSteps.find(
     (s) => typeof s.run === 'string' && s.run.includes('gh release create'),
   );
   assert.ok(publishStep, 'release.yml missing Publish GitHub Release step');
-  assert.match(publishStep.run, /test "\$\{#files\[@\]\}" -eq 15/);
+  assert.match(publishStep.run, /test "\$\{#files\[@\]\}" -eq 16/);
 
   // Verify Windows and macOS multiarch build configs
   const iss = fs.readFileSync(path.join(REPO_ROOT, 'client', 'windows', 'installer', 'yggdrasill.iss'), 'utf8');
