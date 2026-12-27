@@ -506,6 +506,7 @@ void main() {
       expect(find.textContaining('记账'), findsNothing);
       expect(find.textContaining('SillyTavern'), findsNothing);
       expect(find.text('ygg-scenes'), findsNothing);
+      expect(find.byKey(const Key('agent-skill-item-ygg-play')), findsNothing);
       expect(find.byKey(const Key('agent-skill-item-ygg-novel')), findsOneWidget);
       await tester.tap(find.byKey(const Key('agent-skills-close-btn')));
       await tester.pumpAndSettle();
@@ -679,6 +680,17 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('agent-model-config-card')), findsOneWidget);
       expect(find.byKey(const Key('agent-quick-start')), findsOneWidget);
+      expect(find.text('空间地图'), findsOneWidget);
+      expect(
+        find.text('查看当前世界书的地点尺度与通道坐标，检查空间连接是否合理。'),
+        findsOneWidget,
+      );
+      expect(
+        find.text('根据当前作品的地点坐标，规划并绘制一张静态 SVG 地形底图。'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('查看当前扮演进度'), findsNothing);
+      expect(find.textContaining('整理最近的扮演记录'), findsNothing);
       expect(tester.takeException(), isNull);
 
       // 移动端 412x892 WorldWorkspacePage 顶栏 AI 助手按钮可呼出全屏助手页且零溢出

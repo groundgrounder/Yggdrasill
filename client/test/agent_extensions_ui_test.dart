@@ -175,11 +175,13 @@ class _AgentExtTestGateway
       displayName: '角色卡打包',
       summary: '导出兼容角色卡。',
       optional: true,
+      overridden: true,
+      officialUpdated: true,
       officialFiles: <String, String>{
-        'SKILL.md': '# ygg-pack 官方版\n\n打包与校验角色卡。\n',
+        'SKILL.md': '# ygg-pack 官方新版 v0.3.3\n\n新增打包校验说明。\n',
       },
       files: <String, String>{
-        'SKILL.md': '# ygg-pack 官方版\n\n打包与校验角色卡。\n',
+        'SKILL.md': '# ygg-pack 旧覆写版\n\n基于旧版官方说明定制的打包检查项。\n',
       },
     );
   }
@@ -249,7 +251,9 @@ class _AgentExtTestGateway
   @override
   Future<String> agentExtensionsOverview({required String appDataDir}) async {
     final allow = settings.allowEditBuiltinSkills;
-    final list = skills.values.map((s) {
+    final list = skills.values
+        .where((s) => s.id != 'ygg-play')
+        .map((s) {
       final isBuiltin = s.source == 'builtin';
       return <String, Object?>{
         'id': s.id,
@@ -278,12 +282,6 @@ class _AgentExtTestGateway
           'id': 'worldbuilding',
           'display_name': '世界构筑',
           'description': '分层搭建世界书',
-          'optional': false,
-        },
-        <String, Object?>{
-          'id': 'play',
-          'display_name': '游玩',
-          'description': '交互式扮演',
           'optional': false,
         },
         <String, Object?>{
@@ -694,12 +692,13 @@ void main() {
 
       expect(find.text('已修改'), findsOneWidget);
       expect(find.text('官方已更新'), findsOneWidget);
+      expect(find.byKey(const Key('agent-skill-item-ygg-play')), findsNothing);
 
       // 截图 2：技能管理弹窗（自定义技能 + 内置技能徽章）
       await _captureScreenshot(tester, '02-skills-manager.png');
 
-      // 打开漂移项 ygg-play：可见「官方已更新」提示与「查看官方版本」切换
-      await tester.tap(find.byKey(const Key('agent-skill-item-ygg-play')));
+      // 打开漂移项 ygg-pack：可见「官方已更新」提示与「查看官方版本」切换
+      await tester.tap(find.byKey(const Key('agent-skill-item-ygg-pack')));
       await tester.pumpAndSettle();
       expect(
         find.byKey(const Key('agent-ext-official-updated-notice')),
@@ -724,18 +723,18 @@ void main() {
       await tester.pumpAndSettle();
       await tester.enterText(
         find.byKey(const Key('agent-ext-skill-editor')),
-        '# ygg-play 新覆写内容\n',
+        '# ygg-pack 新覆写内容\n',
       );
       await tester.tap(find.byKey(const Key('agent-ext-save-skill-btn')));
       await tester.pumpAndSettle();
-      expect(editableGateway.savedBuiltinOverrides, contains('ygg-play:SKILL.md'));
+      expect(editableGateway.savedBuiltinOverrides, contains('ygg-pack:SKILL.md'));
 
       // 恢复默认（需二次确认）
       await tester.tap(find.byKey(const Key('agent-ext-reset-default-btn')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('agent-ext-reset-confirm-btn')));
       await tester.pumpAndSettle();
-      expect(editableGateway.resetBuiltinOverrides, contains('ygg-play'));
+      expect(editableGateway.resetBuiltinOverrides, contains('ygg-pack'));
     },
   );
 

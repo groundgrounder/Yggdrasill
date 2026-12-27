@@ -606,11 +606,6 @@ async fn agent_norms_tools_respect_project_boundary_and_snapshot_rollback() {
                 "ygg_novel_config",
                 json!({"text_norms": "助手共创", "style_preset": "克制悬疑"}),
             ),
-            ("ygg_play_init_sandbox", json!({"options": {}})),
-            (
-                "ygg_play_config",
-                json!({"patch": {"textNorms": "助手共创"}, "living": false}),
-            ),
         ]),
         final_text_reply("已完成规范共创与绑定。"),
     ])
@@ -668,9 +663,6 @@ async fn agent_norms_tools_respect_project_boundary_and_snapshot_rollback() {
     assert!(tool_results
         .iter()
         .any(|(n, ok)| n == "ygg_novel_config" && *ok));
-    assert!(tool_results
-        .iter()
-        .any(|(n, ok)| n == "ygg_play_config" && *ok));
     // 带 scope: "global" 的写调用必须被拦截
     assert_eq!(
         tool_results

@@ -725,7 +725,9 @@ fn test_yggdrasill_mcp_binary_rw_readonly_lazy_binding_and_resources() {
     let bin = env!("CARGO_BIN_EXE_yggdrasill-mcp");
     let help = Command::new(bin).arg("--help").output().unwrap();
     assert!(help.status.success());
-    assert!(String::from_utf8_lossy(&help.stdout).contains("--read-only"));
+    let help_text = String::from_utf8_lossy(&help.stdout);
+    assert!(help_text.contains("--read-only"));
+    assert!(help_text.contains("--client-assistant"));
 
     let ver = Command::new(bin).arg("--version").output().unwrap();
     assert!(ver.status.success());
@@ -1044,6 +1046,167 @@ fn test_yggdrasill_mcp_binary_rw_readonly_lazy_binding_and_resources() {
         .unwrap()
         .iter()
         .any(|v| v == "--read-only"));
+    assert!(!parsed["mcpServers"]["yggdrasill"]["args"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|v| v == "--client-assistant"));
+
+    // 5. --client-assistant 模式（含与不含 --read-only 及 --app-data-dir）
+    for (extra_args, expected_count) in [
+        (
+            vec![
+                "--project",
+                project.to_str().unwrap(),
+                "--app-data-dir",
+                app_data.to_str().unwrap(),
+                "--client-assistant",
+            ],
+            32usize,
+        ),
+        (
+            vec![
+                "--project",
+                project.to_str().unwrap(),
+                "--read-only",
+                "--client-assistant",
+            ],
+            21usize,
+        ),
+    ] {
+        let mut ca_child = Command::new(bin)
+            .args(extra_args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut ca_in = ca_child.stdin.take().unwrap();
+        let mut ca_out = BufReader::new(ca_child.stdout.take().unwrap());
+
+        send_mcp_line(
+            &mut ca_in,
+            &json!({ "jsonrpc": "2.0", "id": 30, "method": "tools/list" }),
+        );
+        let ca_tools = read_mcp_line(&mut ca_out);
+        let ca_names: Vec<&str> = ca_tools["result"]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| t["name"].as_str().unwrap())
+            .collect();
+        assert_eq!(ca_names.len(), expected_count);
+        assert!(!ca_names.iter().any(|n| n.starts_with("ygg_play_")));
+
+        send_mcp_line(
+            &mut ca_in,
+            &json!({
+                "jsonrpc": "2.0",
+                "id": 31,
+                "method": "tools/call",
+                "params": { "name": "ygg_play_init_sandbox", "arguments": {} }
+            }),
+        );
+        let play_err = read_mcp_line(&mut ca_out);
+        assert_eq!(play_err["result"]["isError"], true);
+        assert!(play_err["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap_or("")
+            .contains("扮演"));
+
+        send_mcp_line(
+            &mut ca_in,
+            &json!({
+                "jsonrpc": "2.0",
+                "id": 32,
+                "method": "tools/call",
+                "params": { "name": "ygg_play_status", "arguments": {} }
+            }),
+        );
+        let play_status_err = read_mcp_line(&mut ca_out);
+        assert_eq!(play_status_err["result"]["isError"], true);
+        assert!(play_status_err["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap_or("")
+            .contains("扮演"));
+
+        send_mcp_line(
+            &mut ca_in,
+            &json!({
+                "jsonrpc": "2.0",
+                "id": 33,
+                "method": "tools/call",
+                "params": { "name": "ygg_skills_list", "arguments": {} }
+            }),
+        );
+        let skills_resp = read_mcp_line(&mut ca_out);
+        assert_eq!(skills_resp["result"]["isError"], false);
+        let skills_sc = &skills_resp["result"]["structuredContent"];
+        assert_eq!(skills_sc["skills"].as_array().unwrap().len(), 15);
+        assert_eq!(skills_sc["categories"].as_array().unwrap().len(), 3);
+        assert!(!skills_sc["skills"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|s| s["id"] == "ygg-play"));
+        assert!(!skills_sc["categories"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c["id"] == "play"));
+
+        send_mcp_line(
+            &mut ca_in,
+            &json!({
+                "jsonrpc": "2.0",
+                "id": 34,
+                "method": "resources/read",
+                "params": { "uri": "yggdrasill://skills/catalog" }
+            }),
+        );
+        let cat_res = read_mcp_line(&mut ca_out);
+        let cat_val: Value =
+            serde_json::from_str(cat_res["result"]["contents"][0]["text"].as_str().unwrap())
+                .unwrap();
+        assert_eq!(cat_val["skills"].as_array().unwrap().len(), 15);
+        assert_eq!(cat_val["categories"].as_array().unwrap().len(), 3);
+
+        send_mcp_line(
+            &mut ca_in,
+            &json!({
+                "jsonrpc": "2.0",
+                "id": 35,
+                "method": "tools/call",
+                "params": {
+                    "name": "load_skill",
+                    "arguments": { "skill_id": "ygg-play" }
+                }
+            }),
+        );
+        let load_play_err = read_mcp_line(&mut ca_out);
+        assert_eq!(load_play_err["result"]["isError"], true);
+        assert!(load_play_err["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap_or("")
+            .contains("扮演"));
+
+        send_mcp_line(
+            &mut ca_in,
+            &json!({
+                "jsonrpc": "2.0",
+                "id": 36,
+                "method": "resources/read",
+                "params": { "uri": "yggdrasill://guide" }
+            }),
+        );
+        let guide_res = read_mcp_line(&mut ca_out);
+        let guide_text = guide_res["result"]["contents"][0]["text"].as_str().unwrap();
+        assert!(guide_text.contains("客户端宿主职责边界"));
+        assert!(guide_text.contains("saves/"));
+        assert!(!guide_text.contains("ygg_play_init_sandbox"));
+
+        drop(ca_in);
+        assert!(ca_child.wait().unwrap().success());
+    }
 }
 
 #[test]

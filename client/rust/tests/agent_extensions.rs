@@ -12,11 +12,11 @@ use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
 use ygg_rust_core::api::agent::{
-    delete_custom_skill, delete_custom_skill_reference, extensions_overview, import_custom_skill,
-    load_effective_skill_doc, load_instructions, load_skill_doc, read_skill_file,
-    reset_builtin_override, rollback_turn_snapshot, run_turn, save_builtin_override_file,
-    save_custom_skill_file, save_instructions, AgentProjectTarget, AgentRunRequest,
-    AgentStreamEvent, AgentToolProtocol,
+    delete_custom_skill, delete_custom_skill_reference, effective_skills_catalog,
+    extensions_overview, import_custom_skill, load_effective_skill_doc, load_instructions,
+    load_skill_doc, read_skill_file, reset_builtin_override, rollback_turn_snapshot, run_turn,
+    save_builtin_override_file, save_custom_skill_file, save_instructions, AgentProjectTarget,
+    AgentRunRequest, AgentStreamEvent, AgentToolProtocol,
 };
 use ygg_rust_core::{package, storage, workspace};
 
@@ -985,4 +985,70 @@ fn project_agents_md_zero_pollution_cli_png_and_zip() {
         !bad_json["errors"].as_array().unwrap().is_empty(),
         "世界书/AGENTS.md 应产出真实检查错误"
     );
+}
+
+#[test]
+fn client_extensions_block_ygg_play_and_ignore_legacy_override() {
+    let tmp = TempDir::new("hide-ygg-play");
+    let app = tmp.path().join("app");
+    let legacy_override = app.join("agent/overrides/ygg-play");
+    fs::create_dir_all(&legacy_override).unwrap();
+    fs::write(legacy_override.join("SKILL.md"), "# legacy play override\n").unwrap();
+    fs::write(
+        legacy_override.join("override-meta.json"),
+        r#"{"base_tag":"v0.2.0","files":{},"updated_at":"2026-01-01T00:00:00Z"}"#,
+    )
+    .unwrap();
+    let app_str = app.to_str().unwrap();
+
+    // 1. 即使存在旧版磁盘覆写，overview 与 effective_skills_catalog 均过滤 ygg-play 与 play 板块
+    let overview = extensions_overview(app_str).unwrap();
+    assert!(!overview.skills.iter().any(|s| s.id == "ygg-play"));
+    assert!(!overview.categories.iter().any(|c| c.id == "play"));
+    assert_eq!(
+        overview
+            .skills
+            .iter()
+            .filter(|s| s.source == "builtin")
+            .count(),
+        15
+    );
+    assert_eq!(
+        overview
+            .categories
+            .iter()
+            .filter(|c| c.id != "custom")
+            .count(),
+        3
+    );
+
+    for allow_edit in [false, true] {
+        let cat = effective_skills_catalog(app_str, allow_edit).unwrap();
+        assert_eq!(cat.skills.len(), 15);
+        assert_eq!(cat.categories.len(), 3);
+        assert!(!cat.skills.iter().any(|s| s.id == "ygg-play"));
+        assert!(!cat.categories.iter().any(|c| c.id == "play"));
+    }
+
+    // 2. 读写覆写/恢复默认接口遇到 ygg-play 均直接报错引导前往工作台「扮演」模块
+    let err_doc = load_effective_skill_doc(app_str, true, "ygg-play", None).unwrap_err();
+    assert!(err_doc.contains("扮演"), "{err_doc}");
+    for official_only in [false, true] {
+        let err_read = read_skill_file(app_str, "ygg-play", None, official_only).unwrap_err();
+        assert!(err_read.contains("扮演"), "{err_read}");
+    }
+    let err_save_off =
+        save_builtin_override_file(app_str, "ygg-play", "SKILL.md", "nope").unwrap_err();
+    assert!(err_save_off.contains("扮演"), "{err_save_off}");
+
+    let mut settings = storage::load_settings(app_str).unwrap();
+    settings.allow_edit_builtin_skills = true;
+    storage::save_settings(app_str, &settings).unwrap();
+    let err_save_on =
+        save_builtin_override_file(app_str, "ygg-play", "SKILL.md", "nope").unwrap_err();
+    assert!(err_save_on.contains("扮演"), "{err_save_on}");
+
+    let err_reset = reset_builtin_override(app_str, "ygg-play").unwrap_err();
+    assert!(err_reset.contains("扮演"), "{err_reset}");
+    assert!(legacy_override.join("SKILL.md").is_file());
 }

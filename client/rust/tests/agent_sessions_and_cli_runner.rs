@@ -334,7 +334,10 @@ rl.on('line', async (line) => {
         if (configuredMcp.length > 0) {
           const res = await probeMcpSkills(configuredMcp[0]);
           mcpOk = !!(res && !res.isError);
-          audit({ type: 'mcp_probe', ok: mcpOk });
+          const skillsCount = (res && res.structuredContent && Array.isArray(res.structuredContent.skills))
+            ? res.structuredContent.skills.length
+            : -1;
+          audit({ type: 'mcp_probe', ok: mcpOk, skillsCount });
         }
       } catch (e) {
         audit({ type: 'mcp_probe', ok: false, error: String(e) });
@@ -899,9 +902,24 @@ async fn test_cli_runner_mcp_resume_fallback_interactive_approval_and_cancel() {
     assert!(
         audit
             .iter()
-            .any(|e| e["type"] == "mcp_probe" && e["ok"] == true),
-        "Mock CLI 应成功调用自动注入的真实 yggdrasill-mcp"
+            .any(|e| e["type"] == "mcp_probe" && e["ok"] == true && e["skillsCount"] == 15),
+        "Mock CLI 应成功调用自动注入的真实 yggdrasill-mcp --client-assistant（15 技能）：{audit:?}"
     );
+    let turn1_new = audit.iter().find(|e| e["type"] == "session_new").unwrap();
+    let turn1_mcp_args = turn1_new["mcpServers"][0]["args"].as_array().unwrap();
+    assert!(
+        turn1_mcp_args.iter().any(|v| v == "--client-assistant"),
+        "cli_runner 必须为 yggdrasill-mcp 追加 --client-assistant：{turn1_mcp_args:?}"
+    );
+    let turn1_prompt = audit.iter().find(|e| e["type"] == "prompt").unwrap()["text"]
+        .as_str()
+        .unwrap();
+    assert!(
+        turn1_prompt.contains("[Yggdrasill 客户端宿主说明]")
+            && turn1_prompt.contains("DO_MCP_AND_EDIT 改写草稿"),
+        "新建 CLI 会话首轮须注入宿主职责边界说明：{turn1_prompt}"
+    );
+    assert_eq!(summary.user_prompt_preview, "DO_MCP_AND_EDIT 改写草稿");
     assert_eq!(
         fs::read_to_string(project.join("作者资料/草稿.md")).unwrap(),
         "CLI 共创改写正文\n"
@@ -916,6 +934,7 @@ async fn test_cli_runner_mcp_resume_fallback_interactive_approval_and_cancel() {
     let saved = load_session(app_str, &target, &session.session_id).unwrap();
     assert_eq!(saved.session.engine_session_id.as_deref(), Some("acp-co-1"));
     assert_eq!(saved.session.snapshot_ids, vec![summary.snapshot_id]);
+    assert_eq!(saved.turns[0].user_prompt, "DO_MCP_AND_EDIT 改写草稿");
 
     // 2. 第二轮同会话：原生 session/load resume
     let mut events2 = Vec::new();
@@ -948,6 +967,17 @@ async fn test_cli_runner_mcp_resume_fallback_interactive_approval_and_cancel() {
     assert!(audit
         .iter()
         .any(|e| e["type"] == "session/load" && e["sessionId"] == "acp-co-1"));
+    let turn2_prompt = audit
+        .iter()
+        .filter(|e| e["type"] == "prompt")
+        .nth(1)
+        .unwrap()["text"]
+        .as_str()
+        .unwrap();
+    assert!(
+        !turn2_prompt.contains("[Yggdrasill 客户端宿主说明]"),
+        "成功 resume 的续聊轮次不应重复注入宿主说明：{turn2_prompt}"
+    );
 
     // 3. 不支持 resume 的 CLI：自动回退为 session/new + 历史摘要前缀
     let no_resume_audit = dir.path().join("no_resume.audit.jsonl");
@@ -998,12 +1028,23 @@ async fn test_cli_runner_mcp_resume_fallback_interactive_approval_and_cancel() {
         mcp_args.iter().any(|v| v == "--read-only"),
         "ReadOnly 权限档位必须追加 --read-only：{mcp_args:?}"
     );
+    assert!(
+        mcp_args.iter().any(|v| v == "--client-assistant"),
+        "ReadOnly 档位同样必须追加 --client-assistant：{mcp_args:?}"
+    );
     let fallback_prompt = nr_audit.iter().find(|e| e["type"] == "prompt").unwrap()["text"]
         .as_str()
         .unwrap();
     assert!(
-        fallback_prompt.contains("历史对话摘要") && fallback_prompt.contains("已完成MCP与写盘"),
-        "resume 不支持时应自动回退并附上最近对话摘要：{fallback_prompt}"
+        fallback_prompt.contains("[Yggdrasill 客户端宿主说明]")
+            && fallback_prompt.contains("历史对话摘要")
+            && fallback_prompt.contains("已完成MCP与写盘"),
+        "resume 不支持时应自动回退并附上宿主说明与最近对话摘要：{fallback_prompt}"
+    );
+    let saved_after_turn3 = load_session(app_str, &target, &session.session_id).unwrap();
+    assert_eq!(
+        saved_after_turn3.turns.last().unwrap().user_prompt,
+        "第三轮回退摘要续聊"
     );
 
     // 4. Interactive 审批放行 + 运行中禁删保护 + clear_finished_sessions 跳过运行中会话

@@ -657,8 +657,21 @@ async fn native_fragmented_calls_continue_with_tool_roles() {
     let requests = server.await.unwrap();
     let system = requests[0]["messages"][0]["content"].as_str().unwrap();
     for skill in skills_catalog().unwrap().skills {
-        assert!(system.contains(&skill.id));
+        if skill.id == "ygg-play" {
+            assert!(
+                !system.contains(&format!("- {} |", skill.id)),
+                "system prompt 不应列出 ygg-play：{system}"
+            );
+        } else {
+            assert!(
+                system.contains(&skill.id),
+                "缺少技能 {}：{system}",
+                skill.id
+            );
+        }
     }
+    assert!(system.contains("宿主职责边界"));
+    assert!(!system.contains("ygg_play_config"));
     assert!(system.contains("测试作品摘要"));
     assert!(!system.contains(&load_skill_doc("ygg-novel", None).unwrap().content));
     assert_eq!(requests[0]["tool_choice"], "auto");
@@ -1100,16 +1113,14 @@ async fn play_context_status_and_safe_pack_reuse_quickjs() {
     let output = "作者资料/导出/卡.png";
     let (endpoint, server) = mock(vec![
         blocks(&[
+            ("list_skills", json!({})),
+            ("load_skill", json!({"skill_id":"ygg-play"})),
             (
                 "ygg_play_init_card",
                 json!({"options":{"sealOptions":{"开局时间":"纪元0001年01月01日"}}}),
             ),
+            ("ygg_play_init_sandbox", json!({"options":{}})),
             ("ygg_play_status", json!({})),
-            ("ygg_play_context", json!({})),
-            (
-                "ygg_play_bookkeeper_prompt",
-                json!({"payload":{"narration":"灯亮了。"}}),
-            ),
             ("ygg_pack_preview", json!({})),
             ("ygg_pack", json!({"output_path":output})),
         ]),
@@ -1118,15 +1129,31 @@ async fn play_context_status_and_safe_pack_reuse_quickjs() {
     .await;
     let events = run(fixture.request(endpoint, AgentToolProtocol::PromptFallback)).await;
     completed(&events);
-    server.await.unwrap();
+    let requests = server.await.unwrap();
+    let system = requests[0]["messages"][0]["content"].as_str().unwrap();
+    assert!(system.contains("宿主职责边界"));
+    assert!(!system.contains("ygg_play_config"));
+    assert!(!system.contains("- ygg-play |"));
     let calls = outputs(&events);
-    for (name, ok, value) in &calls {
-        assert!(ok, "{name}: {value}");
+    assert!(calls[0].1, "list_skills: {}", calls[0].2);
+    let listed_skills = calls[0].2["skills"].as_array().unwrap();
+    let listed_cats = calls[0].2["categories"].as_array().unwrap();
+    assert_eq!(listed_skills.len(), 15);
+    assert_eq!(listed_cats.len(), 3);
+    assert!(!listed_skills.iter().any(|s| s["id"] == "ygg-play"));
+    assert!(!listed_cats.iter().any(|c| c["id"] == "play"));
+
+    for (name, ok, val) in &calls[1..=4] {
+        assert!(!ok, "expected rejection for {name}");
+        assert!(
+            val["error"].as_str().unwrap_or("").contains("扮演"),
+            "expected guidance for {name}: {val}"
+        );
     }
-    assert_eq!(calls[1].2["floor"], 0);
-    assert!(calls[2].2["rendered"].as_str().unwrap().contains("<协议>"));
-    assert!(calls[3].2["schema"].is_object());
-    assert_eq!(calls[4].2["program_fingerprint"], FINGERPRINT);
+
+    assert!(calls[5].1, "ygg_pack_preview: {}", calls[5].2);
+    assert_eq!(calls[5].2["program_fingerprint"], FINGERPRINT);
+    assert!(calls[6].1, "ygg_pack: {}", calls[6].2);
     let bytes = fs::read(fixture.project.join(Path::new(output))).unwrap();
     assert!(bytes.starts_with(b"\x89PNG\r\n\x1A\n"));
 }

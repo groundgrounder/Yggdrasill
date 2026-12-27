@@ -24,6 +24,7 @@ use ygg_rust_core::{
     llm::{
         self, LlmMessage, LlmResponseMode, LlmStreamEvent, LlmStreamEventKind, LlmStreamRequest,
     },
+    mcp::{server::McpServerState, McpServerOptions},
     novel, package,
     storage::{self, AppSettings, WorldMeta},
     sync::{
@@ -461,24 +462,32 @@ fn test_agent_skills_dot_slash_reference_normalized_and_traversal_blocked() {
 
 #[tokio::test]
 async fn test_agent_sandbox_play_preserves_existing_disk_worldbook_files() {
-    let tool_frame = |id: &str, name: &str, args: Value| {
-        sse_body(&[json!({
-            "choices": [{
-                "delta": {
-                    "tool_calls": [{
-                        "index": 0,
-                        "id": id,
-                        "type": "function",
-                        "function": { "name": name, "arguments": args.to_string() }
-                    }]
-                }
-            }]
-        })])
-    };
+    let call_mcp =
+        |state: &mut McpServerState, id: u64, name: &str, args: Value| -> (bool, Value) {
+            let resp = state
+                .handle_message(&json!({
+                    "jsonrpc": "2.0",
+                    "id": id,
+                    "method": "tools/call",
+                    "params": {
+                        "name": name,
+                        "arguments": args
+                    }
+                }))
+                .expect("tools/call must return a response");
+            let is_error = resp["result"]["isError"].as_bool().unwrap_or(true);
+            let payload = if is_error {
+                json!({ "error": resp["result"]["content"][0]["text"].as_str().unwrap_or("") })
+            } else {
+                resp["result"]["structuredContent"].clone()
+            };
+            (!is_error, payload)
+        };
 
+    // 1. 独立外部 MCP（client_assistant: false）保持内存沙箱写盘拦截契约
     for dry_run in [true, false] {
-        let app = TempDir::new("yg-agent-sandbox-app");
-        let project = TempDir::new("yg-agent-sandbox-project");
+        let app = TempDir::new("yg-mcp-sandbox-app");
+        let project = TempDir::new("yg-mcp-sandbox-project");
         workspace::workspace_init_local_project(app.str(), project.str(), "原作品").unwrap();
         let sentinel = workspace::join_rel_path(project.path(), "世界书/世界概况/原书标记.txt");
         let original_text = "不可被沙盒演练清空的原书内容";
@@ -487,99 +496,51 @@ async fn test_agent_sandbox_play_preserves_existing_disk_worldbook_files() {
             workspace::join_rel_path(project.path(), "世界书/世界概况/世界背景.txt");
         assert!(!sandbox_background.exists());
 
-        let (endpoint, server_task) = spawn_mock_llm_server(vec![
-            tool_frame(
-                "call_init",
-                "ygg_play_init_sandbox",
-                json!({
-                    "options": {
-                        "spec": {
-                            "标题": "临时演练",
-                            "开局时间": "纪元0001年01月01日",
-                            "世界概况": "临时演练的背景"
-                        }
-                    },
-                    "dry_run": dry_run
-                }),
-            ),
-            tool_frame(
-                "call_commit",
-                "ygg_play_commit",
-                json!({
-                    "payload": {
-                        "input": "玩家行动",
-                        "narration": "叙事段落",
-                        "keepJson": {
-                            "时间": { "方式": "写日期", "日期": "纪元0001年01月02日", "事件ID": "" },
-                            "地点": { "地标": "", "场景": "" },
-                            "在场": [],
-                            "发生的事件": [],
-                            "新情况": [],
-                            "动态伏笔": []
-                        }
-                    },
-                    "dry_run": false
-                }),
-            ),
-            sse_body(&[json!({ "choices": [{ "delta": { "content": "演练已完成。" } }] })]),
-        ])
-        .await;
-
-        let req = AgentRunRequest {
-            run_id: storage::generate_id("run"),
-            app_data_dir: app.str().into(),
-            target: AgentProjectTarget::LocalDirectory {
-                root_path: project.str().into(),
-            },
-            user_prompt: "试跑沙盒并提交一回合".into(),
-            history: vec![],
-            project_context_summary: None,
-            primary_model: Some(storage::ModelProfile {
-                base_url: endpoint,
-                model: "mock".into(),
-                api_key: "fixture-agent-api-key".into(),
-                ..Default::default()
+        let mut mcp = McpServerState::new(McpServerOptions {
+            project_dir: Some(project.path().to_path_buf()),
+            app_data_dir: Some(app.path().to_path_buf()),
+            read_only: false,
+            client_assistant: false,
+        });
+        let (init_ok, init) = call_mcp(
+            &mut mcp,
+            1,
+            "ygg_play_init_sandbox",
+            json!({
+                "options": {
+                    "spec": {
+                        "标题": "临时演练",
+                        "开局时间": "纪元0001年01月01日",
+                        "世界概况": "临时演练的背景"
+                    }
+                },
+                "dry_run": dry_run
             }),
-            bookkeeper_model: None,
-            separate_bookkeeper: None,
-            protocol: Some(AgentToolProtocol::Auto),
-            max_steps: Some(6),
-            max_tool_output_bytes: None,
-            session_id: None,
-            backend: None,
-            cli_profile_json: None,
-            permission_mode: None,
-        };
-
-        let mut events = Vec::new();
-        run_turn(req, |event| events.push(event)).await;
-        server_task.abort();
-
-        let finished: Vec<_> = events
-            .iter()
-            .filter_map(|event| match event {
-                AgentStreamEvent::ToolCallFinished {
-                    name,
-                    ok,
-                    output_json,
-                    ..
-                } => Some((
-                    name.as_str(),
-                    *ok,
-                    serde_json::from_str::<Value>(output_json).unwrap(),
-                )),
-                _ => None,
-            })
-            .collect();
-        let [(init_name, init_ok, init), (commit_name, commit_ok, commit)] = finished.as_slice()
-        else {
-            panic!("expected sandbox init and commit tool results, got {events:?}");
-        };
-        assert_eq!(*init_name, "ygg_play_init_sandbox");
-        assert!(*init_ok, "sandbox init failed: {init}");
+        );
+        assert!(init_ok, "sandbox init failed: {init}");
         assert_eq!(init["dry_run"], dry_run);
         assert_eq!(init["session"]["currentFloor"], 0);
-        assert_eq!(*commit_name, "ygg_play_commit");
+
+        let (commit_ok, commit) = call_mcp(
+            &mut mcp,
+            2,
+            "ygg_play_commit",
+            json!({
+                "payload": {
+                    "input": "玩家行动",
+                    "narration": "叙事段落",
+                    "keepJson": {
+                        "时间": { "方式": "写日期", "日期": "纪元0001年01月02日", "事件ID": "" },
+                        "地点": { "地标": "", "场景": "" },
+                        "在场": [],
+                        "发生的事件": [],
+                        "新情况": [],
+                        "动态伏笔": []
+                    }
+                },
+                "dry_run": false
+            }),
+        );
         if dry_run {
             assert!(
                 !commit_ok,
@@ -592,7 +553,7 @@ async fn test_agent_sandbox_play_preserves_existing_disk_worldbook_files() {
             );
             assert!(!sandbox_background.exists());
         } else {
-            assert!(*commit_ok, "disk-backed commit failed: {commit}");
+            assert!(commit_ok, "disk-backed commit failed: {commit}");
             assert_eq!(commit["dry_run"], false);
             assert_eq!(commit["session"]["currentFloor"], 1);
             assert!(fs::read_to_string(sandbox_background)
@@ -601,6 +562,88 @@ async fn test_agent_sandbox_play_preserves_existing_disk_worldbook_files() {
         }
         assert_eq!(fs::read_to_string(sentinel).unwrap(), original_text);
     }
+
+    // 2. 内置 Agent 调用 ygg_play_init_sandbox 必须被拒绝且不改动磁盘
+    let app = TempDir::new("yg-agent-sandbox-blocked-app");
+    let project = TempDir::new("yg-agent-sandbox-blocked-project");
+    workspace::workspace_init_local_project(app.str(), project.str(), "原作品").unwrap();
+    let sandbox_background =
+        workspace::join_rel_path(project.path(), "世界书/世界概况/世界背景.txt");
+    let (endpoint, server_task) = spawn_mock_llm_server(vec![
+        sse_body(&[json!({
+            "choices": [{
+                "delta": {
+                    "tool_calls": [{
+                        "index": 0,
+                        "id": "call_init",
+                        "type": "function",
+                        "function": {
+                            "name": "ygg_play_init_sandbox",
+                            "arguments": json!({"dry_run": false}).to_string()
+                        }
+                    }]
+                }
+            }]
+        })]),
+        sse_body(&[json!({ "choices": [{ "delta": { "content": "已引导前往扮演模块。" } }] })]),
+    ])
+    .await;
+
+    let mut events = Vec::new();
+    run_turn(
+        AgentRunRequest {
+            run_id: storage::generate_id("run"),
+            app_data_dir: app.str().into(),
+            target: AgentProjectTarget::LocalDirectory {
+                root_path: project.str().into(),
+            },
+            user_prompt: "帮我开一个沙盒扮演".into(),
+            history: vec![],
+            project_context_summary: None,
+            primary_model: Some(storage::ModelProfile {
+                base_url: endpoint,
+                model: "mock".into(),
+                api_key: "fixture-agent-api-key".into(),
+                ..Default::default()
+            }),
+            bookkeeper_model: None,
+            separate_bookkeeper: None,
+            protocol: Some(AgentToolProtocol::Auto),
+            max_steps: Some(4),
+            max_tool_output_bytes: None,
+            session_id: None,
+            backend: None,
+            cli_profile_json: None,
+            permission_mode: None,
+        },
+        |event| events.push(event),
+    )
+    .await;
+    server_task.abort();
+
+    let (init_name, init_ok, init_payload) = events
+        .iter()
+        .find_map(|event| match event {
+            AgentStreamEvent::ToolCallFinished {
+                name,
+                ok,
+                output_json,
+                ..
+            } => Some((
+                name.as_str(),
+                *ok,
+                serde_json::from_str::<Value>(output_json).unwrap(),
+            )),
+            _ => None,
+        })
+        .expect("expected rejected tool result");
+    assert_eq!(init_name, "ygg_play_init_sandbox");
+    assert!(!init_ok);
+    assert!(init_payload["error"]
+        .as_str()
+        .unwrap_or("")
+        .contains("扮演"));
+    assert!(!sandbox_background.exists());
 }
 
 #[tokio::test]
