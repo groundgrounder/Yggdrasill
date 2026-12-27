@@ -9,12 +9,14 @@ use serde_json::{json, Map, Value};
 use tokio_util::sync::CancellationToken;
 use zip::{write::SimpleFileOptions, CompressionMethod, ZipWriter};
 
-use super::extensions::{effective_skills_catalog, load_effective_skill_doc};
+use super::extensions::{
+    effective_skills_catalog, load_effective_skill_doc, CLIENT_PLAY_BLOCKED_TOOL_MSG,
+};
 use super::snapshot::{Project, TurnSnapshot};
 use crate::engine;
 use crate::norms;
 use crate::package::generate_default_cover_png;
-use crate::storage::{engine_files_subset, now_iso_utc, validate_rel_path};
+use crate::storage::{engine_files_subset, validate_rel_path};
 use crate::workspace::{
     ensure_managed_rel_path, join_rel_path, validate_basemap_target_rel, validate_safe_svg_bytes,
 };
@@ -132,54 +134,6 @@ const TOOLS: &[Tool] = &[
         [],
         ["options", "dry_run"]
     ),
-    tool!(
-        "ygg_play_init_sandbox",
-        "创建沙盒游玩会话。可用 dry_run=false 写入沙盒文件。",
-        [],
-        ["options", "dry_run"]
-    ),
-    tool!(
-        "ygg_play_init_card",
-        "从当前世界书创建游玩会话。",
-        [],
-        ["options"]
-    ),
-    tool!(
-        "ygg_play_context",
-        "生成游玩路由上下文，使用当前会话或 payload。",
-        [],
-        ["payload"]
-    ),
-    tool!(
-        "ygg_play_status",
-        "查看游玩状态摘要，使用当前会话或 payload。",
-        [],
-        ["payload"]
-    ),
-    tool!(
-        "ygg_play_bookkeeper_prompt",
-        "生成独立游玩记账提示词，payload 可含 input 和 narration。",
-        [],
-        ["payload"]
-    ),
-    tool!(
-        "ygg_play_commit",
-        "提交游玩记账。payload 含 narration、keepJson，可含 input。dry_run 默认 false。",
-        ["payload"],
-        ["dry_run"]
-    ),
-    tool!(
-        "ygg_play_rollback",
-        "回退游玩层数。payload 含 targetFloor。dry_run 默认 false。",
-        ["payload"],
-        ["dry_run"]
-    ),
-    tool!(
-        "ygg_play_export",
-        "预览游玩续章，可用 dry_run=false 写回世界书。",
-        [],
-        ["payload", "dry_run"]
-    ),
     tool!("ygg_novel_list", "扫描卷章与故事线。", [], []),
     tool!(
         "ygg_novel_context",
@@ -254,12 +208,6 @@ const TOOLS: &[Tool] = &[
         ["path", "json_text", "include_disabled"]
     ),
     tool!(
-        "ygg_play_config",
-        "配置当前扮演会话的偏好补丁与动态新增设定开关（living）。",
-        ["patch"],
-        ["living", "payload"]
-    ),
-    tool!(
         "ygg_novel_config",
         "更新当前作品 小说/书目.yaml 或指定故事线 支线.yaml 的文本规范、文风预设与默认文风（纳入回合快照可撤销）。",
         [],
@@ -314,11 +262,11 @@ fn parameter_schema(name: &str) -> Value {
         "to_id" => json!({"type":"string","description":"测距终点的地点 ID"}),
         "rate" => json!({"type":"string","description":"用于换算耗时的行程速率名称，如步行"}),
         "focus_id" => json!({"type":"string","description":"作为空间切片焦点的地点 ID"}),
-        "regex" | "dry_run" | "living" | "include_disabled" => json!({"type":"boolean"}),
+        "regex" | "dry_run" | "include_disabled" => json!({"type":"boolean"}),
         "json_text" => {
             json!({"type":"string","description":"粘贴的 SillyTavern 预设 JSON 文本（与 path 二选一）"})
         }
-        "options" | "payload" | "proposal" | "fast_check" | "json_schema" | "meta" | "patch" => {
+        "options" | "proposal" | "fast_check" | "json_schema" | "meta" => {
             json!({"type":"object"})
         }
         "category" => json!({"type":"string","enum":["文本规范","文风","旁白"]}),
@@ -389,6 +337,9 @@ fn usize_arg(args: &Value, name: &str, default: usize) -> usize {
 }
 
 pub(super) fn validate_args(name: &str, args: &mut Value) -> Result<(), String> {
+    if name.starts_with("ygg_play_") {
+        return Err(CLIENT_PLAY_BLOCKED_TOOL_MSG.into());
+    }
     let tool = TOOLS
         .iter()
         .find(|tool| tool.name == name)
@@ -519,10 +470,6 @@ pub(super) struct TurnTools {
     pub(super) snapshot: TurnSnapshot,
     app_data_dir: String,
     allow_edit_builtin_skills: bool,
-    play: Value,
-    play_files: Option<TextFiles>,
-    play_initial_disk: Option<TextFiles>,
-    play_disk_backed: bool,
 }
 
 impl TurnTools {
@@ -531,10 +478,6 @@ impl TurnTools {
             snapshot: TurnSnapshot::new(),
             app_data_dir,
             allow_edit_builtin_skills,
-            play: json!({"floors": [], "chatLines": []}),
-            play_files: None,
-            play_initial_disk: None,
-            play_disk_backed: false,
         }
     }
 
@@ -573,15 +516,7 @@ impl TurnTools {
                 )?)
                 .map_err(|e| e.to_string())
             }
-            "ygg_play_init_sandbox"
-            | "ygg_play_init_card"
-            | "ygg_play_context"
-            | "ygg_play_status"
-            | "ygg_play_bookkeeper_prompt"
-            | "ygg_play_commit"
-            | "ygg_play_rollback"
-            | "ygg_play_export"
-            | "ygg_play_config" => self.run_play(project, name, args, cancel),
+            n if n.starts_with("ygg_play_") => Err(CLIENT_PLAY_BLOCKED_TOOL_MSG.into()),
             "ygg_norms_list"
             | "ygg_norms_show"
             | "ygg_norms_save"
@@ -936,221 +871,6 @@ impl TurnTools {
                 }
             }
             _ => {}
-        }
-        Ok(value)
-    }
-
-    fn run_play(
-        &mut self,
-        project: &Project,
-        name: &str,
-        args: &Value,
-        cancel: &CancellationToken,
-    ) -> Result<Value, String> {
-        let disk = engine_files_subset(&project_text_files(project, cancel)?);
-        let mut payload = self.play.clone();
-        let mut base = self.play_files.clone().unwrap_or_else(|| disk.clone());
-        // 项目文件在游玩工具之间被正常编辑时，合并新的磁盘文件。
-        if let Some(previous) = &self.play_initial_disk {
-            for (key, text) in &disk {
-                if previous.get(key) != Some(text) {
-                    base.insert(key.clone(), text.clone());
-                }
-            }
-            for key in previous.keys().filter(|k| !disk.contains_key(*k)) {
-                base.remove(key);
-            }
-        }
-        if let Some(user) = args["payload"].as_object() {
-            if user.contains_key("files") {
-                return Err("游玩文件仅从当前项目读取".into());
-            }
-            for (key, value) in user {
-                payload[key] = value.clone();
-            }
-        }
-        // 透传会话顶层 living / preferences / recentMessages，避免热生长与上下文路由丢失配置
-        if let Some(session_obj) = payload.get("session").and_then(Value::as_object).cloned() {
-            if payload.get("living").is_none() {
-                if let Some(living) = session_obj.get("living") {
-                    payload["living"] = living.clone();
-                }
-            }
-            if payload.get("preferences").is_none() {
-                if let Some(prefs) = session_obj.get("preferences") {
-                    payload["preferences"] = prefs.clone();
-                }
-            }
-        }
-        if payload.get("recentMessages").is_none() {
-            if let Some(lines) = payload.get("chatLines").and_then(Value::as_array) {
-                let recent: Vec<Value> = lines
-                    .iter()
-                    .rev()
-                    .take(12)
-                    .cloned()
-                    .collect::<Vec<_>>()
-                    .into_iter()
-                    .rev()
-                    .collect();
-                payload["recentMessages"] = Value::Array(recent);
-            }
-        }
-        payload["files"] = json!(base);
-        payload["nowIso"] = json!(now_iso_utc());
-        if name == "ygg_play_config" {
-            let Some(session_val) = payload.get("session").cloned().filter(Value::is_object) else {
-                return Err("当前尚无进行中的扮演会话，请先调用 ygg_play_init_card / ygg_play_init_sandbox 或通过 payload.session 传入".into());
-            };
-            let patch = args.get("patch").cloned().unwrap_or_else(|| json!({}));
-            let update_raw = engine::play_update_preferences(
-                json!({
-                    "session": session_val,
-                    "patch": patch,
-                    "nowIso": now_iso_utc(),
-                })
-                .to_string(),
-            )?;
-            let parsed = parse_engine(&update_raw)?;
-            if parsed["ok"] != true {
-                return Ok(parsed);
-            }
-            let mut next_session = parsed["session"].clone();
-            if let Some(living) = args.get("living").and_then(Value::as_bool) {
-                if let Some(obj) = next_session.as_object_mut() {
-                    obj.insert("living".into(), Value::Bool(living));
-                }
-            }
-            let project_norms = norms::read_project_norms_files(&project.root).unwrap_or_default();
-            let global_norms =
-                norms::read_global_norms_files(&self.app_data_dir).unwrap_or_default();
-            let resolved_raw = engine::play_resolve_norms(
-                json!({
-                    "preferences": next_session.get("preferences").cloned().unwrap_or_else(|| json!({})),
-                    "normsFiles": project_norms,
-                    "globalNormsFiles": global_norms,
-                })
-                .to_string(),
-            )?;
-            let resolved = parse_engine(&resolved_raw)?;
-            let play = self.play.as_object_mut().expect("play state is an object");
-            play.insert("session".into(), next_session.clone());
-            if let Some(living) = next_session.get("living").cloned() {
-                play.insert("living".into(), living);
-            }
-            return Ok(json!({
-                "ok": true,
-                "session": next_session,
-                "preferences": parsed["preferences"],
-                "living": next_session.get("living").cloned().unwrap_or(Value::Bool(true)),
-                "resolvedNorms": resolved,
-            }));
-        }
-        if matches!(name, "ygg_play_context" | "ygg_play_bookkeeper_prompt") {
-            let project_norms = norms::read_project_norms_files(&project.root).unwrap_or_default();
-            let global_norms =
-                norms::read_global_norms_files(&self.app_data_dir).unwrap_or_default();
-            payload["normsFiles"] = json!(project_norms);
-            payload["globalNormsFiles"] = json!(global_norms);
-        }
-        let raw_payload = payload.to_string();
-        let options = args["options"].as_object().cloned().unwrap_or_default();
-        let raw = match name {
-            "ygg_play_init_sandbox" => engine::play_init_sandbox(json!(options).to_string()),
-            "ygg_play_init_card" => {
-                engine::play_init_card(json!(disk).to_string(), json!(options).to_string())
-            }
-            "ygg_play_context" => engine::play_build_context(raw_payload),
-            "ygg_play_status" => engine::play_status(raw_payload),
-            "ygg_play_bookkeeper_prompt" => engine::play_build_bookkeeper_prompt(raw_payload),
-            "ygg_play_commit" => engine::play_commit_turn(raw_payload),
-            "ygg_play_rollback" => engine::play_rollback(raw_payload),
-            "ygg_play_export" => engine::play_export_to_canon(raw_payload),
-            _ => unreachable!(),
-        }?;
-        let mut value = parse_engine(&raw)?;
-        if value["ok"] == false {
-            return Ok(value);
-        }
-        let mut advance_session = name.starts_with("ygg_play_init_");
-        if name == "ygg_play_init_card" {
-            self.play_disk_backed = true;
-        }
-        if let Some(files) = value.as_object_mut().and_then(|v| v.remove("files")) {
-            let files: TextFiles =
-                serde_json::from_value(files).map_err(|_| "游玩引擎文件表无效")?;
-            let session_disk_backed = self.play_disk_backed || self.play_files.is_none();
-            let default_dry = match name {
-                "ygg_play_commit" | "ygg_play_rollback" => !session_disk_backed,
-                _ => true,
-            };
-            let dry = args["dry_run"].as_bool().unwrap_or(default_dry);
-            let write = !dry;
-            if write
-                && !session_disk_backed
-                && matches!(name, "ygg_play_commit" | "ygg_play_rollback")
-            {
-                return Err(
-                    "当前游玩会话为内存沙箱（未落盘），禁止直接覆写项目磁盘文件；请保持 dry_run=true 或先落盘初始化"
-                        .into(),
-                );
-            }
-            if write {
-                // 使用与当前游玩会话一致的基线做 diff，避免沙箱游玩写盘时误删项目原有世界书文件
-                let before = if name == "ygg_play_init_sandbox" {
-                    TextFiles::new()
-                } else {
-                    base.clone()
-                };
-                let changes = file_diff(&before, &files);
-                self.apply(project, changes, cancel)?;
-            }
-            if name == "ygg_play_init_sandbox" {
-                self.play_disk_backed = write;
-            }
-            advance_session = write
-                || name.starts_with("ygg_play_init_")
-                || (!session_disk_backed && args.get("dry_run").is_none());
-            if name != "ygg_play_export" && advance_session {
-                self.play_files = Some(files.clone());
-                self.play_initial_disk = Some(if write {
-                    engine_files_subset(&project_text_files(project, cancel)?)
-                } else {
-                    disk
-                });
-            }
-            value["file_paths"] = json!(files.keys().collect::<Vec<_>>());
-            value["dry_run"] = json!(!write);
-        }
-        if value["session"].is_object() && name != "ygg_play_export" && advance_session {
-            let play = self.play.as_object_mut().expect("play state is an object");
-            play.insert("session".into(), value["session"].clone());
-            play.insert("state".into(), value["state"].clone());
-            match name {
-                "ygg_play_init_card" | "ygg_play_init_sandbox" => {
-                    play.insert("floors".into(), json!([value["floorRecord"].clone()]));
-                    play.insert("chatLines".into(), value["chatLines"].clone());
-                }
-                "ygg_play_commit" => {
-                    if let Some(floors) = play.get_mut("floors").and_then(Value::as_array_mut) {
-                        floors.push(value["floorRecord"].clone());
-                    }
-                    if let (Some(chat), Some(lines)) = (
-                        play.get_mut("chatLines").and_then(Value::as_array_mut),
-                        value["chatLines"].as_array(),
-                    ) {
-                        chat.extend(lines.iter().cloned());
-                    }
-                }
-                "ygg_play_rollback" => {
-                    let floor = value["session"]["currentFloor"].as_u64().unwrap_or(0);
-                    if let Some(floors) = play.get_mut("floors").and_then(Value::as_array_mut) {
-                        floors.retain(|entry| entry["floor"].as_u64().is_some_and(|n| n <= floor));
-                    }
-                    play.insert("chatLines".into(), value["chatLines"].clone());
-                }
-                _ => {}
-            }
         }
         Ok(value)
     }
@@ -1759,18 +1479,6 @@ fn apply_moved_files(
         changes.insert(from_norm, None);
     }
     Ok(())
-}
-
-fn file_diff(before: &TextFiles, after: &TextFiles) -> BTreeMap<String, Option<Vec<u8>>> {
-    let delete = before
-        .keys()
-        .filter(|p| !after.contains_key(*p))
-        .map(|p| (p.clone(), None));
-    let write = after
-        .iter()
-        .filter(|(p, text)| before.get(*p) != Some(*text))
-        .map(|(p, text)| (p.clone(), Some(text.as_bytes().to_vec())));
-    delete.chain(write).collect()
 }
 
 fn export_path(raw: &str, format: &str, allow_novel: bool) -> Result<String, String> {

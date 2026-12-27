@@ -27,6 +27,36 @@ const MAX_ZIP_SCAN_ENTRIES: usize = 2048;
 pub const OVERRIDE_META_FILE: &str = "override-meta.json";
 const CUSTOM_CATEGORY_ID: &str = "custom";
 const ALLOWED_TEXT_EXTS: &[&str] = &["md", "txt", "yaml", "yml", "json"];
+pub(crate) const CLIENT_HIDDEN_SKILL_IDS: &[&str] = &["ygg-play"];
+pub(crate) const CLIENT_PLAY_BLOCKED_SKILL_MSG: &str =
+    "客户端已内置独立的「扮演」模块，AI 助手不提供 ygg-play 技能；请切换至工作台「扮演」页面开始或继续扮演。";
+pub(crate) const CLIENT_PLAY_BLOCKED_TOOL_MSG: &str =
+    "客户端已内置独立的「扮演」模块，AI 助手不提供扮演会话工具；请切换至工作台「扮演」页面开始或继续扮演。";
+pub(crate) const PLAY_TOOL_NAMES: &[&str] = &[
+    "ygg_play_init_sandbox",
+    "ygg_play_init_card",
+    "ygg_play_context",
+    "ygg_play_status",
+    "ygg_play_bookkeeper_prompt",
+    "ygg_play_commit",
+    "ygg_play_rollback",
+    "ygg_play_export",
+    "ygg_play_config",
+];
+
+pub(crate) fn is_client_hidden_skill_id(skill_id: &str) -> bool {
+    CLIENT_HIDDEN_SKILL_IDS.contains(&skill_id)
+}
+
+pub(crate) fn is_play_tool_name(name: &str) -> bool {
+    PLAY_TOOL_NAMES.contains(&name)
+}
+
+pub(crate) fn filter_out_play_skills(catalog: &mut AgentSkillsCatalog) {
+    catalog.skills.retain(|s| !is_client_hidden_skill_id(&s.id));
+    let active_cats: BTreeSet<String> = catalog.skills.iter().map(|s| s.category.clone()).collect();
+    catalog.categories.retain(|c| active_cats.contains(&c.id));
+}
 
 static IMPORT_SEQ: AtomicU64 = AtomicU64::new(1);
 
@@ -606,11 +636,15 @@ fn inspect_builtin_override(
 }
 
 #[flutter_rust_bridge::frb(ignore)]
-pub fn effective_skills_catalog(
+pub(crate) fn effective_skills_catalog_with_options(
     app_data_dir: &str,
     allow_edit_builtin_skills: bool,
+    include_play: bool,
 ) -> Result<AgentSkillsCatalog, String> {
     let mut catalog = builtin_catalog_ref()?.clone();
+    if !include_play {
+        filter_out_play_skills(&mut catalog);
+    }
     if allow_edit_builtin_skills {
         for skill in &mut catalog.skills {
             if let Ok(status) = inspect_builtin_override(app_data_dir, &skill.id) {
@@ -646,12 +680,24 @@ pub fn effective_skills_catalog(
 }
 
 #[flutter_rust_bridge::frb(ignore)]
-pub fn load_effective_skill_doc(
+pub fn effective_skills_catalog(
+    app_data_dir: &str,
+    allow_edit_builtin_skills: bool,
+) -> Result<AgentSkillsCatalog, String> {
+    effective_skills_catalog_with_options(app_data_dir, allow_edit_builtin_skills, false)
+}
+
+#[flutter_rust_bridge::frb(ignore)]
+pub(crate) fn load_effective_skill_doc_with_options(
     app_data_dir: &str,
     allow_edit_builtin_skills: bool,
     skill_id: &str,
     reference_path: Option<&str>,
+    include_play: bool,
 ) -> Result<AgentSkillDoc, String> {
+    if !include_play && is_client_hidden_skill_id(skill_id) {
+        return Err(CLIENT_PLAY_BLOCKED_SKILL_MSG.into());
+    }
     if is_builtin_skill_id(skill_id) {
         let mut doc = load_skill_doc(skill_id, reference_path)?;
         if allow_edit_builtin_skills {
@@ -706,10 +752,35 @@ pub fn load_effective_skill_doc(
 }
 
 #[flutter_rust_bridge::frb(ignore)]
+pub fn load_effective_skill_doc(
+    app_data_dir: &str,
+    allow_edit_builtin_skills: bool,
+    skill_id: &str,
+    reference_path: Option<&str>,
+) -> Result<AgentSkillDoc, String> {
+    load_effective_skill_doc_with_options(
+        app_data_dir,
+        allow_edit_builtin_skills,
+        skill_id,
+        reference_path,
+        false,
+    )
+}
+
+#[flutter_rust_bridge::frb(ignore)]
 pub fn extensions_overview(app_data_dir: &str) -> Result<AgentExtensionsOverview, String> {
     let settings = load_settings(app_data_dir).unwrap_or_default();
     let allow_edit = settings.allow_edit_builtin_skills;
     let builtin = builtin_catalog_ref()?;
+    let visible_builtin_skills: Vec<&AgentSkillSummary> = builtin
+        .skills
+        .iter()
+        .filter(|s| !is_client_hidden_skill_id(&s.id))
+        .collect();
+    let active_builtin_cats: BTreeSet<&str> = visible_builtin_skills
+        .iter()
+        .map(|s| s.category.as_str())
+        .collect();
 
     let mut categories = vec![AgentSkillCategory {
         id: CUSTOM_CATEGORY_ID.into(),
@@ -717,7 +788,13 @@ pub fn extensions_overview(app_data_dir: &str) -> Result<AgentExtensionsOverview
         description: "创作者自建或导入的技能包。".into(),
         optional: false,
     }];
-    categories.extend(builtin.categories.clone());
+    categories.extend(
+        builtin
+            .categories
+            .iter()
+            .filter(|c| active_builtin_cats.contains(c.id.as_str()))
+            .cloned(),
+    );
 
     let mut skills = Vec::new();
     for item in scan_custom_skills(app_data_dir)? {
@@ -736,7 +813,7 @@ pub fn extensions_overview(app_data_dir: &str) -> Result<AgentExtensionsOverview
         });
     }
 
-    for skill in &builtin.skills {
+    for skill in visible_builtin_skills {
         let status = inspect_builtin_override(app_data_dir, &skill.id)?;
         let refs = builtin_skill_references(&skill.id)?;
         let summary = if allow_edit {
@@ -787,6 +864,9 @@ pub fn read_skill_file(
     reference_path: Option<&str>,
     official_only: bool,
 ) -> Result<AgentSkillFileView, String> {
+    if is_client_hidden_skill_id(skill_id) {
+        return Err(CLIENT_PLAY_BLOCKED_SKILL_MSG.into());
+    }
     let settings = load_settings(app_data_dir).unwrap_or_default();
     let allow_edit = settings.allow_edit_builtin_skills;
 
@@ -985,6 +1065,9 @@ pub fn save_builtin_override_file(
     rel_path: &str,
     content: &str,
 ) -> Result<String, String> {
+    if is_client_hidden_skill_id(skill_id) {
+        return Err(CLIENT_PLAY_BLOCKED_SKILL_MSG.into());
+    }
     let settings = load_settings(app_data_dir)?;
     if !settings.allow_edit_builtin_skills {
         return Err("未开启「允许编辑内置技能」设置，禁止修改内置技能".into());
@@ -1035,6 +1118,9 @@ pub fn save_builtin_override_file(
 
 #[flutter_rust_bridge::frb(ignore)]
 pub fn reset_builtin_override(app_data_dir: &str, skill_id: &str) -> Result<(), String> {
+    if is_client_hidden_skill_id(skill_id) {
+        return Err(CLIENT_PLAY_BLOCKED_SKILL_MSG.into());
+    }
     if !is_builtin_skill_id(skill_id) {
         return Err("未知内置 Skill ID".into());
     }

@@ -21,8 +21,7 @@ use crate::llm::{
 use crate::storage::{load_settings, ModelProfile};
 
 use extensions::{
-    effective_skills_catalog, read_global_instructions, read_project_instructions,
-    truncate_instructions_for_prompt,
+    read_global_instructions, read_project_instructions, truncate_instructions_for_prompt,
 };
 use protocol::{prompt_instructions, prompt_result, PromptStream};
 use snapshot::Project;
@@ -32,8 +31,8 @@ use tools::{
 };
 
 pub use extensions::{
-    delete_custom_skill, delete_custom_skill_reference, extensions_overview,
-    extensions_overview_json, import_custom_skill, import_custom_skill_json,
+    delete_custom_skill, delete_custom_skill_reference, effective_skills_catalog,
+    extensions_overview, extensions_overview_json, import_custom_skill, import_custom_skill_json,
     load_effective_skill_doc, load_instructions, load_instructions_json, read_skill_file,
     read_skill_file_json, reset_builtin_override, save_builtin_override_file,
     save_custom_skill_file, save_instructions, validate_custom_skill_id, AgentExtensionSkillItem,
@@ -815,7 +814,8 @@ impl Dialogue {
              底图全部配色必须使用 CSS 语义变量（var(--ygg-paper)、var(--ygg-land)、var(--ygg-water)、var(--ygg-ink)、var(--ygg-ink-muted)、var(--ygg-accent)、var(--ygg-border)），严禁硬编码浅色或白色背景（如 #F7F4EE、#FFFFFF），以确保暗色主题自然融入深炭画布。\n\
              只画地理底图本身（地形轮廓、山脉、水系、疆域边界、道路、风貌纹饰与轻地貌标注），不要重复绘制指北针、比例尺、地点圆点标记、图例框或原始坐标数值（界面已自带交互节点、比例尺与指北针）。\n\
              然后直接调用 ygg_map_save_svg_basemap 保存简洁静态安全 SVG，并以 boundsFormatted 作为 bounds 自动绑定到同一层。\n\n\
-             创作规范、文风与旁白角色预设位于当前作品的 规范/ 目录（纯文本 Markdown）。当用户想定制、比较或切换文本规范/文风/旁白预设时，使用 ygg_norms_list / ygg_norms_show 查阅可用预设（含内置与全局只读可见预设），用 ygg_norms_save / ygg_norms_delete / ygg_norms_use 仅在当前作品 规范/ 下共创与绑定（严禁写入应用级全局目录）；当用户提供 SillyTavern 预设 JSON 文件或内容时，可先调用 ygg_norms_parse_st_preset 解析清洗（自动剥离顶层 extensions 并解包宏变量），再拆分保存为 规范/{文本规范,文风,旁白}/*.md；配合 ygg_play_config 更新扮演偏好，配合 ygg_novel_config 更新写作书目或故事线绑定。\n\n",
+             创作规范、文风与旁白角色预设位于当前作品的 规范/ 目录（纯文本 Markdown）。当用户想定制、比较或切换文本规范/文风/旁白预设时，使用 ygg_norms_list / ygg_norms_show 查阅可用预设（含内置与全局只读可见预设），用 ygg_norms_save / ygg_norms_delete / ygg_norms_use 仅在当前作品 规范/ 下共创与绑定（严禁写入应用级全局目录）；当用户提供 SillyTavern 预设 JSON 文件或内容时，可先调用 ygg_norms_parse_st_preset 解析清洗（自动剥离顶层 extensions 并解包宏变量），再拆分保存为 规范/{文本规范,文风,旁白}/*.md；配合 ygg_novel_config 更新写作书目或故事线绑定。\n\n\
+             宿主职责边界：当前位于 Yggdrasill 客户端「AI 助手」。互动扮演的开局、多存档槽、每轮互动叙事、动态生长收件箱与扮演存档改编成章均由客户端独立的「扮演」工作台模块负责。当用户想开始或推进互动扮演（或 ygg-guide 诊断建议从扮演起步）时，直接引导用户切换到工作台「扮演」页面操作；AI 助手专注协助构筑 世界书/、绘制 地图/ 底图、打磨 规范/（含供扮演选用的文风与旁白预设）及共创 小说/ 章节。\n\n",
         );
         let catalog =
             effective_skills_catalog(&self.request.app_data_dir, self.allow_edit_builtin_skills)?;

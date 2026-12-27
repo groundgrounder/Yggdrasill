@@ -48,6 +48,12 @@ mod desktop {
     const CANCEL_GRACE: Duration = Duration::from_millis(500);
     const RESUME_CONTEXT_MAX_BYTES: usize = 8192;
     const ACTIVITY_PREVIEW_MAX_BYTES: usize = 2048;
+    const CLIENT_HOST_SCOPE_PREFIX: &str = "\
+[Yggdrasill 客户端宿主说明]\n\
+当前运行于 Yggdrasill 客户端「AI 助手」面板。互动扮演的开局、多存档槽与回合推演由工作台独立的「扮演」模块负责。\n\
+即便本机全局安装过 ygg-play 技能，也严禁在本助手会话内加载 ygg-play、运行 ygg play 或写入 saves/ 另起扮演会话。\n\
+遇扮演需求请引导用户切至「扮演」模块；本助手专注协助构筑 世界书/、绘制 地图/ 底图、打磨 规范/ 预设与共创 小说/ 章节。\n\
+[/Yggdrasill 客户端宿主说明]\n\n";
 
     struct ApprovalWaitGuard {
         run_id: String,
@@ -292,6 +298,7 @@ mod desktop {
             project.root().as_os_str().to_owned(),
             OsString::from("--app-data-dir"),
             project.app_root().as_os_str().to_owned(),
+            OsString::from("--client-assistant"),
         ];
         if permission_mode == PermissionMode::ReadOnly {
             args.push(OsString::from("--read-only"));
@@ -632,13 +639,17 @@ mod desktop {
             });
 
             let mut used_fallback_context = false;
+            let mut is_new_cli_session = true;
             let session = if let Some(eid) = resume_id {
                 match runtime.resume_cancellable(
                     session_config.clone(),
                     EngineSessionId(eid),
                     open_cancel.clone(),
                 ) {
-                    Ok(handle) => handle,
+                    Ok(handle) => {
+                        is_new_cli_session = false;
+                        handle
+                    }
                     Err(_) => {
                         if worker_cancel.is_cancelled() || open_cancel.load(Ordering::Acquire) {
                             return CliTurnOutcome {
@@ -740,17 +751,18 @@ mod desktop {
                 };
             }
 
-            let submitted_text = if used_fallback_context {
+            let mut submitted_text = String::new();
+            if is_new_cli_session {
+                submitted_text.push_str(CLIENT_HOST_SCOPE_PREFIX);
+            }
+            if used_fallback_context {
                 if let Some(prefix) =
                     build_resume_fallback_context(&prior_turns, RESUME_CONTEXT_MAX_BYTES)
                 {
-                    format!("{prefix}{worker_prompt}")
-                } else {
-                    worker_prompt.clone()
+                    submitted_text.push_str(&prefix);
                 }
-            } else {
-                worker_prompt.clone()
-            };
+            }
+            submitted_text.push_str(&worker_prompt);
 
             let turn = match session.submit(TurnInput {
                 text: submitted_text,
