@@ -1150,6 +1150,42 @@ pub async fn sync_run(app_data_dir: String, force_unlock: bool) -> Result<String
     serde_json::to_string(&report).map_err(|_| "sync_local_json_invalid".into())
 }
 
+pub async fn sync_run_with_progress(
+    app_data_dir: String,
+    force_unlock: bool,
+    sink: StreamSink<String>,
+) -> Result<(), String> {
+    let progress_sink = sink.clone();
+    let result = crate::sync::run_with_progress(&app_data_dir, force_unlock, move |progress| {
+        if let Ok(payload) = serde_json::to_string(&serde_json::json!({
+            "type": "progress",
+            "phase": progress.phase,
+            "label": progress.label,
+            "completed": progress.completed,
+            "total": progress.total,
+        })) {
+            let _ = progress_sink.add(payload);
+        }
+    })
+    .await;
+    let final_payload = match result {
+        Ok(report) => serde_json::json!({
+            "type": "done",
+            "report": report,
+        }),
+        Err(err) => serde_json::json!({
+            "type": "error",
+            "error": crate::sync::user_error(&err),
+        }),
+    };
+    let _ = sink.add(serde_json::to_string(&final_payload).map_err(|_| "sync_local_json_invalid")?);
+    Ok(())
+}
+
+pub fn sync_cancel(app_data_dir: String) -> bool {
+    crate::sync::cancel(&app_data_dir)
+}
+
 pub async fn sync_backup_work(
     app_data_dir: String,
     work_id: Option<String>,

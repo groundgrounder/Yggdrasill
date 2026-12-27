@@ -1176,6 +1176,17 @@ Future<String> syncRun({
   forceUnlock: forceUnlock,
 );
 
+Stream<String> syncRunWithProgress({
+  required String appDataDir,
+  required bool forceUnlock,
+}) => RustLib.instance.api.crateApiSyncRunWithProgress(
+  appDataDir: appDataDir,
+  forceUnlock: forceUnlock,
+);
+
+Future<bool> syncCancel({required String appDataDir}) =>
+    RustLib.instance.api.crateApiSyncCancel(appDataDir: appDataDir);
+
 Future<String> syncBackupWork({
   required String appDataDir,
   String? workId,

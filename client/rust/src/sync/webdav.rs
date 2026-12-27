@@ -1,10 +1,13 @@
 use std::{
-    collections::HashSet,
+    collections::{BTreeMap, BTreeSet, HashSet},
+    sync::atomic::{AtomicU64, Ordering},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
+use futures_util::stream::{self, StreamExt};
 use reqwest::{redirect, Client, Method, Response, StatusCode, Url};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
+use tokio_util::sync::CancellationToken;
 
 use super::config::WebDavConfig;
 
@@ -13,6 +16,9 @@ const MAX_LIST_BYTES: usize = 8 * 1024 * 1024;
 pub const LOCK_DIR: &str = "ygg-sync-lock";
 pub const LOCK_LEASE_PATH: &str = "ygg-sync-lock/lock.json";
 pub const DEFAULT_LOCK_TTL_SECS: u64 = 600;
+const LOCK_RENEW_INTERVAL_MS: u64 = (DEFAULT_LOCK_TTL_SECS * 1000) / 3;
+pub(super) const CONCURRENCY: usize = 6;
+const RETRY_DELAYS_MS: [u64; 2] = [150, 450];
 const PROPERTIES: &str = r#"<?xml version="1.0" encoding="utf-8"?><D:propfind xmlns:D="DAV:"><D:prop><D:resourcetype/><D:getcontentlength/><D:getlastmodified/></D:prop></D:propfind>"#;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -36,6 +42,8 @@ pub struct WebDav {
     password: String,
     dirs: HashSet<String>,
     lock_owner: Option<String>,
+    lock_renewed_at_ms: AtomicU64,
+    cancel: CancellationToken,
 }
 
 fn is_loopback_host(endpoint: &Url) -> bool {
@@ -76,8 +84,14 @@ impl WebDav {
         endpoint.set_path(&format!("{path}/"));
         let client = Client::builder()
             .redirect(redirect::Policy::none())
-            .timeout(Duration::from_secs(90))
             .connect_timeout(Duration::from_secs(15))
+            .read_timeout(Duration::from_secs(45))
+            .timeout(Duration::from_secs(120))
+            .pool_idle_timeout(Duration::from_secs(30))
+            .tcp_keepalive(Duration::from_secs(20))
+            .http2_keep_alive_interval(Some(Duration::from_secs(20)))
+            .http2_keep_alive_timeout(Duration::from_secs(10))
+            .http2_keep_alive_while_idle(true)
             .build()
             .map_err(|_| "sync_network_failed".to_string())?;
         Ok(Self {
@@ -87,7 +101,18 @@ impl WebDav {
             password: config.password.clone(),
             dirs: HashSet::new(),
             lock_owner: None,
+            lock_renewed_at_ms: AtomicU64::new(0),
+            cancel: CancellationToken::new(),
         })
+    }
+
+    pub(super) fn with_cancel(mut self, cancel: CancellationToken) -> Self {
+        self.cancel = cancel;
+        self
+    }
+
+    pub(super) fn is_cancelled(&self) -> bool {
+        self.cancel.is_cancelled()
     }
 
     fn url(&self, rel: &str) -> Url {
@@ -110,39 +135,114 @@ impl WebDav {
             .basic_auth(&self.username, Some(&self.password))
     }
 
-    async fn send(request: reqwest::RequestBuilder) -> Result<Response, String> {
-        request
-            .send()
-            .await
-            .map_err(|_| "sync_network_failed".to_string())
+    async fn sleep_retry(&self, delay: Duration, cancellable: bool) -> Result<(), String> {
+        if cancellable {
+            tokio::select! {
+                biased;
+                () = self.cancel.cancelled() => Err("sync_cancelled".into()),
+                () = tokio::time::sleep(delay) => Ok(()),
+            }
+        } else {
+            tokio::time::sleep(delay).await;
+            Ok(())
+        }
+    }
+
+    async fn send_once(
+        &self,
+        request: reqwest::RequestBuilder,
+        cancellable: bool,
+    ) -> Result<Response, String> {
+        if cancellable && self.cancel.is_cancelled() {
+            return Err("sync_cancelled".into());
+        }
+        let res = if cancellable {
+            tokio::select! {
+                biased;
+                () = self.cancel.cancelled() => return Err("sync_cancelled".into()),
+                res = request.send() => res,
+            }
+        } else {
+            request.send().await
+        };
+        res.map_err(|_| {
+            if cancellable && self.cancel.is_cancelled() {
+                "sync_cancelled".to_string()
+            } else {
+                "sync_network_failed".to_string()
+            }
+        })
+    }
+
+    /// 仅对传输层 `reqwest::Error`（映射为 `sync_network_failed` 且未取消）重试最多 2 次，
+    /// HTTP 状态码响应（如 401/404/409/412/503）绝不自动重试。
+    async fn send_request(
+        &self,
+        request: reqwest::RequestBuilder,
+        cancellable: bool,
+    ) -> Result<Response, String> {
+        let template = request.try_clone();
+        let mut initial = Some(request);
+        let mut delays = RETRY_DELAYS_MS.iter().copied();
+        loop {
+            let builder = if let Some(first) = initial.take() {
+                first
+            } else {
+                match template.as_ref().and_then(|b| b.try_clone()) {
+                    Some(cloned) => cloned,
+                    None => return Err("sync_network_failed".into()),
+                }
+            };
+            match self.send_once(builder, cancellable).await {
+                Ok(response) => return Ok(response),
+                Err(err) if err == "sync_network_failed" => {
+                    let Some(delay_ms) = delays.next() else {
+                        return Err(err);
+                    };
+                    if template.is_none() {
+                        return Err(err);
+                    }
+                    self.sleep_retry(Duration::from_millis(delay_ms), cancellable)
+                        .await?;
+                }
+                Err(err) => return Err(err),
+            }
+        }
     }
 
     async fn mkcol(&self, rel: &str) -> Result<StatusCode, String> {
-        Ok(Self::send(self.request(
-            Method::from_bytes(b"MKCOL").expect("static DAV method"),
-            rel,
-        ))
-        .await?
-        .status())
+        Ok(self
+            .send_request(
+                self.request(
+                    Method::from_bytes(b"MKCOL").expect("static DAV method"),
+                    rel,
+                ),
+                true,
+            )
+            .await?
+            .status())
     }
 
     pub async fn test_connection(&mut self) -> Result<(), String> {
-        let options = Self::send(self.request(Method::OPTIONS, ""))
+        let options = self
+            .send_request(self.request(Method::OPTIONS, ""), true)
             .await?
             .status();
         if options == StatusCode::UNAUTHORIZED {
             return Err(http_error(options));
         }
-        let probe = Self::send(
-            self.request(
-                Method::from_bytes(b"PROPFIND").expect("static DAV method"),
-                "",
+        let probe = self
+            .send_request(
+                self.request(
+                    Method::from_bytes(b"PROPFIND").expect("static DAV method"),
+                    "",
+                )
+                .header("Depth", "0")
+                .header("Content-Type", "application/xml")
+                .body(PROPERTIES),
+                true,
             )
-            .header("Depth", "0")
-            .header("Content-Type", "application/xml")
-            .body(PROPERTIES),
-        )
-        .await?;
+            .await?;
         if probe.status().is_success() {
             return Ok(());
         }
@@ -153,15 +253,17 @@ impl WebDav {
         path.path_segments_mut()
             .map_err(|_| "sync_endpoint_invalid")?
             .pop_if_empty();
-        let response = Self::send(
-            self.client
-                .request(
-                    Method::from_bytes(b"MKCOL").expect("static DAV method"),
-                    path,
-                )
-                .basic_auth(&self.username, Some(&self.password)),
-        )
-        .await?;
+        let response = self
+            .send_request(
+                self.client
+                    .request(
+                        Method::from_bytes(b"MKCOL").expect("static DAV method"),
+                        path,
+                    )
+                    .basic_auth(&self.username, Some(&self.password)),
+                true,
+            )
+            .await?;
         if response.status() == StatusCode::CREATED {
             return Ok(());
         }
@@ -178,25 +280,69 @@ impl WebDav {
     }
 
     pub async fn ensure_dir(&mut self, rel: &str) -> Result<(), String> {
-        let mut path = String::new();
-        for segment in rel.split('/') {
-            if !path.is_empty() {
-                path.push('/');
-            }
-            path.push_str(segment);
-            if self.dirs.contains(&path) {
+        self.ensure_dirs([rel.to_string()]).await
+    }
+
+    /// 展开全部缺失祖先路径，按深度升序逐层以最多 6 路并发创建目录，保证父目录严格先于子目录完成。
+    pub async fn ensure_dirs(
+        &mut self,
+        rel_dirs: impl IntoIterator<Item = String>,
+    ) -> Result<(), String> {
+        let mut by_depth: BTreeMap<usize, BTreeSet<String>> = BTreeMap::new();
+        for raw in rel_dirs {
+            let trimmed = raw.trim_matches('/');
+            if trimmed.is_empty() {
                 continue;
             }
-            let status = self.mkcol(&path).await?;
-            if matches!(
-                status,
-                StatusCode::CREATED
-                    | StatusCode::METHOD_NOT_ALLOWED
-                    | StatusCode::MOVED_PERMANENTLY
-            ) {
-                self.dirs.insert(path.clone());
-            } else {
-                return Err(http_error(status));
+            let mut path = String::new();
+            let mut depth = 0usize;
+            for segment in trimmed.split('/') {
+                if segment.is_empty() {
+                    continue;
+                }
+                depth += 1;
+                if !path.is_empty() {
+                    path.push('/');
+                }
+                path.push_str(segment);
+                if !self.dirs.contains(&path) {
+                    by_depth.entry(depth).or_default().insert(path.clone());
+                }
+            }
+        }
+        for (_depth, paths) in by_depth {
+            let created = {
+                let dav_ref: &WebDav = self;
+                let mut st = stream::iter(paths.into_iter().map(|path| async move {
+                    let status = dav_ref.mkcol(&path).await?;
+                    if matches!(
+                        status,
+                        StatusCode::CREATED
+                            | StatusCode::METHOD_NOT_ALLOWED
+                            | StatusCode::MOVED_PERMANENTLY
+                    ) {
+                        Ok(path)
+                    } else {
+                        Err(http_error(status))
+                    }
+                }))
+                .buffer_unordered(CONCURRENCY);
+                let mut done = Vec::new();
+                let mut err = None;
+                while let Some(res) = st.next().await {
+                    match res {
+                        Ok(path) => done.push(path),
+                        Err(e) => {
+                            err = Some(e);
+                            break;
+                        }
+                    }
+                }
+                (done, err)
+            };
+            self.dirs.extend(created.0);
+            if let Some(err) = created.1 {
+                return Err(err);
             }
         }
         Ok(())
@@ -204,18 +350,20 @@ impl WebDav {
 
     pub(super) async fn acquire(&mut self, force_unlock: bool) -> Result<(), String> {
         let owner = crate::storage::generate_id("lock");
+        let now = now_unix_ms();
         let lease = LockLease {
             owner: owner.clone(),
-            acquired_at_ms: now_unix_ms(),
+            acquired_at_ms: now,
             ttl_secs: DEFAULT_LOCK_TTL_SECS,
         };
         match self.mkcol(LOCK_DIR).await? {
             StatusCode::CREATED => {
                 if let Err(err) = self.put_json(LOCK_LEASE_PATH, &lease).await {
-                    let _ = self.delete(LOCK_DIR).await;
+                    let _ = self.delete_inner(LOCK_DIR, false).await;
                     return Err(err);
                 }
                 self.lock_owner = Some(owner);
+                self.lock_renewed_at_ms.store(now, Ordering::Relaxed);
                 Ok(())
             }
             StatusCode::METHOD_NOT_ALLOWED
@@ -234,16 +382,18 @@ impl WebDav {
                 self.delete(LOCK_DIR).await?;
                 match self.mkcol(LOCK_DIR).await? {
                     StatusCode::CREATED => {
+                        let next_now = now_unix_ms();
                         let next_lease = LockLease {
                             owner: owner.clone(),
-                            acquired_at_ms: now_unix_ms(),
+                            acquired_at_ms: next_now,
                             ttl_secs: DEFAULT_LOCK_TTL_SECS,
                         };
                         if let Err(err) = self.put_json(LOCK_LEASE_PATH, &next_lease).await {
-                            let _ = self.delete(LOCK_DIR).await;
+                            let _ = self.delete_inner(LOCK_DIR, false).await;
                             return Err(err);
                         }
                         self.lock_owner = Some(owner);
+                        self.lock_renewed_at_ms.store(next_now, Ordering::Relaxed);
                         Ok(())
                     }
                     StatusCode::METHOD_NOT_ALLOWED
@@ -255,6 +405,39 @@ impl WebDav {
             }
             status => Err(http_error(status)),
         }
+    }
+
+    pub(super) async fn renew_lock_if_needed(&self) -> Result<(), String> {
+        let Some(owner) = self.lock_owner.as_deref() else {
+            return Ok(());
+        };
+        let last = self.lock_renewed_at_ms.load(Ordering::Relaxed);
+        let now = now_unix_ms();
+        if last == 0 || now.saturating_sub(last) < LOCK_RENEW_INTERVAL_MS {
+            return Ok(());
+        }
+        if self
+            .lock_renewed_at_ms
+            .compare_exchange(last, now, Ordering::AcqRel, Ordering::Relaxed)
+            .is_err()
+        {
+            return Ok(());
+        }
+        let lease = LockLease {
+            owner: owner.to_string(),
+            acquired_at_ms: now,
+            ttl_secs: DEFAULT_LOCK_TTL_SECS,
+        };
+        if let Err(err) = self.put_json(LOCK_LEASE_PATH, &lease).await {
+            let _ = self.lock_renewed_at_ms.compare_exchange(
+                now,
+                last,
+                Ordering::AcqRel,
+                Ordering::Relaxed,
+            );
+            return Err(err);
+        }
+        Ok(())
     }
 
     async fn is_remote_lock_expired(&self) -> Result<bool, String> {
@@ -275,54 +458,101 @@ impl WebDav {
     }
 
     async fn lock_dir_last_modified(&self) -> Option<String> {
-        let response = Self::send(
-            self.request(
-                Method::from_bytes(b"PROPFIND").expect("static DAV method"),
-                LOCK_DIR,
+        let response = self
+            .send_request(
+                self.request(
+                    Method::from_bytes(b"PROPFIND").expect("static DAV method"),
+                    LOCK_DIR,
+                )
+                .header("Depth", "0")
+                .header("Content-Type", "application/xml")
+                .body(PROPERTIES),
+                true,
             )
-            .header("Depth", "0")
-            .header("Content-Type", "application/xml")
-            .body(PROPERTIES),
-        )
-        .await
-        .ok()?;
+            .await
+            .ok()?;
         if !response.status().is_success() {
             return None;
         }
-        let bytes = bounded_bytes(response, 64 * 1024).await.ok()?;
+        let bytes = bounded_bytes(response, 64 * 1024, Some(&self.cancel))
+            .await
+            .ok()?;
         let xml = std::str::from_utf8(&bytes).ok()?;
         extract_first_last_modified(xml)
     }
 
+    /// 释放云端锁不受已触发的 `cancel` 阻断，确保取消同步后仍可清理自身持有的锁目录。
     pub(super) async fn release(&mut self) -> Result<(), String> {
         if let Some(expected_owner) = self.lock_owner.as_deref() {
-            if let Ok(Some(current)) = self.get_json::<LockLease>(LOCK_LEASE_PATH).await {
-                if current.owner != expected_owner {
-                    // 锁已被其他设备在过期后合法接管，不再误删新持锁者目录
-                    self.lock_owner = None;
-                    return Ok(());
+            if let Ok(Some(bytes)) = self.get_bytes_inner(LOCK_LEASE_PATH, false).await {
+                if let Ok(current) = serde_json::from_slice::<LockLease>(&bytes) {
+                    if current.owner != expected_owner {
+                        // 锁已被其他设备在过期后合法接管，不再误删新持锁者目录
+                        self.lock_owner = None;
+                        self.lock_renewed_at_ms.store(0, Ordering::Relaxed);
+                        return Ok(());
+                    }
                 }
             }
         }
-        let _ = self.delete(LOCK_LEASE_PATH).await;
-        self.delete(LOCK_DIR).await?;
+        let _ = self.delete_inner(LOCK_LEASE_PATH, false).await;
+        self.delete_inner(LOCK_DIR, false).await?;
         self.lock_owner = None;
+        self.lock_renewed_at_ms.store(0, Ordering::Relaxed);
         Ok(())
     }
 
-    pub async fn get_bytes(&self, rel: &str) -> Result<Option<Vec<u8>>, String> {
-        let response = Self::send(self.request(Method::GET, rel)).await?;
-        match response.status() {
-            StatusCode::NOT_FOUND => Ok(None),
-            status if status.is_success() => {
-                bounded_bytes(response, MAX_OBJECT_BYTES).await.map(Some)
+    async fn get_bytes_inner(
+        &self,
+        rel: &str,
+        cancellable: bool,
+    ) -> Result<Option<Vec<u8>>, String> {
+        let cancel_opt = cancellable.then_some(&self.cancel);
+        let mut delays = RETRY_DELAYS_MS.iter().copied();
+        loop {
+            let response = match self
+                .send_once(self.request(Method::GET, rel), cancellable)
+                .await
+            {
+                Ok(response) => response,
+                Err(err) if err == "sync_network_failed" => {
+                    let Some(delay_ms) = delays.next() else {
+                        return Err(err);
+                    };
+                    self.sleep_retry(Duration::from_millis(delay_ms), cancellable)
+                        .await?;
+                    continue;
+                }
+                Err(err) => return Err(err),
+            };
+            match response.status() {
+                StatusCode::NOT_FOUND => return Ok(None),
+                status if status.is_success() => {
+                    match bounded_bytes(response, MAX_OBJECT_BYTES, cancel_opt).await {
+                        Ok(bytes) => return Ok(Some(bytes)),
+                        Err(err) if err == "sync_network_failed" => {
+                            let Some(delay_ms) = delays.next() else {
+                                return Err(err);
+                            };
+                            self.sleep_retry(Duration::from_millis(delay_ms), cancellable)
+                                .await?;
+                            continue;
+                        }
+                        Err(err) => return Err(err),
+                    }
+                }
+                status => return Err(http_error(status)),
             }
-            status => Err(http_error(status)),
         }
     }
 
+    pub async fn get_bytes(&self, rel: &str) -> Result<Option<Vec<u8>>, String> {
+        self.get_bytes_inner(rel, true).await
+    }
+
     pub async fn put_bytes(&self, rel: &str, bytes: Vec<u8>) -> Result<(), String> {
-        let status = Self::send(self.request(Method::PUT, rel).body(bytes))
+        let status = self
+            .send_request(self.request(Method::PUT, rel).body(bytes), true)
             .await?
             .status();
         if status.is_success() {
@@ -333,13 +563,15 @@ impl WebDav {
     }
 
     pub(super) async fn put_new(&self, rel: &str, bytes: Vec<u8>) -> Result<bool, String> {
-        let status = Self::send(
-            self.request(Method::PUT, rel)
-                .header("If-None-Match", "*")
-                .body(bytes),
-        )
-        .await?
-        .status();
+        let status = self
+            .send_request(
+                self.request(Method::PUT, rel)
+                    .header("If-None-Match", "*")
+                    .body(bytes),
+                true,
+            )
+            .await?
+            .status();
         match status {
             StatusCode::PRECONDITION_FAILED => Ok(false),
             status if status.is_success() => Ok(true),
@@ -347,12 +579,17 @@ impl WebDav {
         }
     }
 
-    pub async fn delete(&self, rel: &str) -> Result<(), String> {
-        let response = Self::send(self.request(Method::DELETE, rel)).await?;
+    async fn delete_inner(&self, rel: &str, cancellable: bool) -> Result<(), String> {
+        let response = self
+            .send_request(self.request(Method::DELETE, rel), cancellable)
+            .await?;
         let status = if response.status() == StatusCode::MOVED_PERMANENTLY && !rel.ends_with('/') {
-            Self::send(self.request(Method::DELETE, &format!("{rel}/")))
-                .await?
-                .status()
+            self.send_request(
+                self.request(Method::DELETE, &format!("{rel}/")),
+                cancellable,
+            )
+            .await?
+            .status()
         } else {
             response.status()
         };
@@ -361,6 +598,10 @@ impl WebDav {
         } else {
             Err(http_error(status))
         }
+    }
+
+    pub async fn delete(&self, rel: &str) -> Result<(), String> {
+        self.delete_inner(rel, true).await
     }
 
     pub(super) async fn get_json<T: DeserializeOwned>(
@@ -385,16 +626,18 @@ impl WebDav {
 
     pub async fn list_dir(&self, rel: &str) -> Result<Vec<BackupEntry>, String> {
         let rel = format!("{}/", rel.trim_end_matches('/'));
-        let response = Self::send(
-            self.request(
-                Method::from_bytes(b"PROPFIND").expect("static DAV method"),
-                &rel,
+        let response = self
+            .send_request(
+                self.request(
+                    Method::from_bytes(b"PROPFIND").expect("static DAV method"),
+                    &rel,
+                )
+                .header("Depth", "1")
+                .header("Content-Type", "application/xml")
+                .body(PROPERTIES),
+                true,
             )
-            .header("Depth", "1")
-            .header("Content-Type", "application/xml")
-            .body(PROPERTIES),
-        )
-        .await?;
+            .await?;
         let status = response.status();
         if status == StatusCode::NOT_FOUND {
             return Ok(Vec::new());
@@ -403,7 +646,7 @@ impl WebDav {
             return Err(http_error(status));
         }
         let root = self.url(&rel);
-        let bytes = bounded_bytes(response, MAX_LIST_BYTES).await?;
+        let bytes = bounded_bytes(response, MAX_LIST_BYTES, Some(&self.cancel)).await?;
         parse_listing(
             &root,
             std::str::from_utf8(&bytes).map_err(|_| "sync_listing_invalid")?,
@@ -499,9 +742,32 @@ fn http_error(status: StatusCode) -> String {
     format!("sync_webdav_http:{}", status.as_u16())
 }
 
-async fn bounded_bytes(mut response: Response, limit: usize) -> Result<Vec<u8>, String> {
+async fn bounded_bytes(
+    mut response: Response,
+    limit: usize,
+    cancel: Option<&CancellationToken>,
+) -> Result<Vec<u8>, String> {
     let mut bytes = Vec::new();
-    while let Some(chunk) = response.chunk().await.map_err(|_| "sync_network_failed")? {
+    loop {
+        let next = if let Some(token) = cancel {
+            tokio::select! {
+                biased;
+                () = token.cancelled() => return Err("sync_cancelled".into()),
+                chunk = response.chunk() => chunk,
+            }
+        } else {
+            response.chunk().await
+        };
+        let Some(chunk) = next.map_err(|_| {
+            if cancel.is_some_and(CancellationToken::is_cancelled) {
+                "sync_cancelled".to_string()
+            } else {
+                "sync_network_failed".to_string()
+            }
+        })?
+        else {
+            break;
+        };
         if chunk.len() > limit - bytes.len() {
             return Err("sync_object_too_large".into());
         }
@@ -688,5 +954,68 @@ mod unit_tests {
         assert!(WebDav::new(&cfg("http://127.0.0.1:8080/dav")).is_ok());
         assert!(WebDav::new(&cfg("http://localhost:8080/dav")).is_ok());
         assert!(WebDav::new(&cfg("http://[::1]:8080/dav")).is_ok());
+    }
+
+    #[tokio::test]
+    async fn test_renew_lock_if_needed_refreshes_after_interval() {
+        use tokio::{
+            io::{AsyncReadExt, AsyncWriteExt},
+            net::TcpListener,
+        };
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut buf = Vec::new();
+            let mut tmp = [0u8; 4096];
+            let header_end = loop {
+                let n = stream.read(&mut tmp).await.unwrap();
+                assert!(n > 0);
+                buf.extend_from_slice(&tmp[..n]);
+                if let Some(i) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                    break i + 4;
+                }
+            };
+            let head = String::from_utf8_lossy(&buf[..header_end]).to_string();
+            let len: usize = head
+                .lines()
+                .filter_map(|l| l.split_once(':'))
+                .find(|(k, _)| k.eq_ignore_ascii_case("content-length"))
+                .and_then(|(_, v)| v.trim().parse().ok())
+                .unwrap_or(0);
+            while buf.len() - header_end < len {
+                let n = stream.read(&mut tmp).await.unwrap();
+                assert!(n > 0);
+                buf.extend_from_slice(&tmp[..n]);
+            }
+            let body: LockLease =
+                serde_json::from_slice(&buf[header_end..header_end + len]).unwrap();
+            stream
+                .write_all(
+                    b"HTTP/1.1 201 Created\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                )
+                .await
+                .unwrap();
+            (head, body)
+        });
+
+        let mut dav = WebDav::new(&cfg(&format!("http://{addr}/dav"))).unwrap();
+        let now = now_unix_ms();
+        dav.lock_owner = Some("lock-test-owner".into());
+        dav.lock_renewed_at_ms
+            .store(now.saturating_sub(1_000), Ordering::Relaxed);
+        // 未到 200s 续租阈值，不触发任何网络请求
+        dav.renew_lock_if_needed().await.unwrap();
+
+        // 超过 200s 阈值后自动刷新 lock.json
+        let stale = now.saturating_sub(LOCK_RENEW_INTERVAL_MS + 1_000);
+        dav.lock_renewed_at_ms.store(stale, Ordering::Relaxed);
+        dav.renew_lock_if_needed().await.unwrap();
+        let (head, lease) = server.await.unwrap();
+        assert!(head.starts_with("PUT /dav/ygg-sync-lock/lock.json "));
+        assert_eq!(lease.owner, "lock-test-owner");
+        assert_eq!(lease.ttl_secs, DEFAULT_LOCK_TTL_SECS);
+        assert!(lease.acquired_at_ms >= now);
+        assert!(dav.lock_renewed_at_ms.load(Ordering::Relaxed) >= now);
     }
 }

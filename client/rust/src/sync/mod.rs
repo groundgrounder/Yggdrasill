@@ -4,41 +4,71 @@ pub mod engine;
 pub mod webdav;
 
 use std::{
-    collections::HashSet,
+    collections::HashMap,
     path::{Path, PathBuf},
     sync::{LazyLock, Mutex},
     time::Duration,
 };
+
+use serde::{Deserialize, Serialize};
+use tokio_util::sync::CancellationToken;
 
 use crate::{package, storage, workspace};
 
 use engine::SyncRunReport;
 use webdav::{BackupEntry, WebDav};
 
-static ACTIVE_RUNS: LazyLock<Mutex<HashSet<PathBuf>>> =
-    LazyLock::new(|| Mutex::new(HashSet::new()));
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SyncProgress {
+    pub phase: String,
+    pub label: Option<String>,
+    pub completed: u32,
+    pub total: u32,
+}
 
-struct RunGuard(PathBuf);
+static ACTIVE_RUNS: LazyLock<Mutex<HashMap<PathBuf, CancellationToken>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+struct RunGuard {
+    path: PathBuf,
+    cancel: CancellationToken,
+}
 
 impl RunGuard {
     fn acquire(app_data_dir: &str) -> Result<Self, String> {
         let path = Path::new(app_data_dir)
             .canonicalize()
             .map_err(|_| "sync_local_path_invalid")?;
+        let cancel = CancellationToken::new();
         let mut active = ACTIVE_RUNS.lock().map_err(|_| "sync_local_busy")?;
-        if !active.insert(path.clone()) {
+        if active.contains_key(&path) {
             return Err("sync_local_busy".into());
         }
-        Ok(Self(path))
+        active.insert(path.clone(), cancel.clone());
+        Ok(Self { path, cancel })
     }
 }
 
 impl Drop for RunGuard {
     fn drop(&mut self) {
         if let Ok(mut active) = ACTIVE_RUNS.lock() {
-            active.remove(&self.0);
+            active.remove(&self.path);
         }
     }
+}
+
+pub fn cancel(app_data_dir: &str) -> bool {
+    let Ok(path) = Path::new(app_data_dir).canonicalize() else {
+        return false;
+    };
+    let Ok(active) = ACTIVE_RUNS.lock() else {
+        return false;
+    };
+    let Some(token) = active.get(&path) else {
+        return false;
+    };
+    token.cancel();
+    true
 }
 
 pub async fn test_connection(app_data_dir: &str) -> Result<(), String> {
@@ -48,6 +78,14 @@ pub async fn test_connection(app_data_dir: &str) -> Result<(), String> {
 }
 
 pub async fn run(app_data_dir: &str, force_unlock: bool) -> Result<SyncRunReport, String> {
+    run_with_progress(app_data_dir, force_unlock, |_| {}).await
+}
+
+pub async fn run_with_progress(
+    app_data_dir: &str,
+    force_unlock: bool,
+    on_progress: impl Fn(SyncProgress) + Send + Sync,
+) -> Result<SyncRunReport, String> {
     let config = config::load(app_data_dir)?;
     if !config.enabled {
         return Err("sync_not_enabled".into());
@@ -55,11 +93,17 @@ pub async fn run(app_data_dir: &str, force_unlock: bool) -> Result<SyncRunReport
     if config.passphrase.trim().is_empty() {
         return Err(crypto::PASSPHRASE_REQUIRED.into());
     }
-    let _guard = RunGuard::acquire(app_data_dir)?;
-    let mut dav = WebDav::new(&config)?;
+    let guard = RunGuard::acquire(app_data_dir)?;
+    let mut dav = WebDav::new(&config)?.with_cancel(guard.cancel.clone());
+    on_progress(SyncProgress {
+        phase: "connecting".into(),
+        label: None,
+        completed: 0,
+        total: 0,
+    });
     let result = match dav.acquire(force_unlock).await {
         Ok(()) => {
-            let run = engine::sync_all(app_data_dir, &mut dav, &config).await;
+            let run = engine::sync_all(app_data_dir, &mut dav, &config, &on_progress).await;
             let mut released = dav.release().await;
             for delay_ms in [150u64, 400] {
                 if released.is_ok() {
@@ -72,11 +116,13 @@ pub async fn run(app_data_dir: &str, force_unlock: bool) -> Result<SyncRunReport
         }
         Err(err) => Err(err),
     };
-    let summary = match &result {
-        Ok(report) => serde_json::to_string(report).map_err(|_| "sync_local_json_invalid")?,
-        Err(err) => serde_json::json!({"error": user_error(err)}).to_string(),
-    };
-    config::record_run(app_data_dir, &config, storage::now_iso_utc(), summary)?;
+    if !matches!(&result, Err(err) if err == "sync_cancelled") {
+        let summary = match &result {
+            Ok(report) => serde_json::to_string(report).map_err(|_| "sync_local_json_invalid")?,
+            Err(err) => serde_json::json!({"error": user_error(err)}).to_string(),
+        };
+        config::record_run(app_data_dir, &config, storage::now_iso_utc(), summary)?;
+    }
     result
 }
 
