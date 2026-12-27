@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../l10n/app_localizations.dart';
@@ -372,6 +374,19 @@ class _WebDavSettingsCardState extends State<WebDavSettingsCard> {
                         : l10n.webdavSyncNow,
                   ),
                 ),
+                if (controller.isSyncing)
+                  OutlinedButton.icon(
+                    key: const Key('webdav-cancel-sync-btn'),
+                    onPressed: controller.isCancelling
+                        ? null
+                        : () => unawaited(controller.cancelSync()),
+                    icon: const Icon(YggIcons.stop, size: 16),
+                    label: Text(
+                      controller.isCancelling
+                          ? l10n.webdavCancelling
+                          : l10n.webdavCancelAction,
+                    ),
+                  ),
                 OutlinedButton.icon(
                   onPressed: busy || !config.configured ? null : _backups,
                   icon: const Icon(YggIcons.cloudRestore, size: 16),
@@ -379,6 +394,13 @@ class _WebDavSettingsCardState extends State<WebDavSettingsCard> {
                 ),
               ],
             ),
+            if (controller.isSyncing) ...[
+              const SizedBox(height: YggSpacing.md),
+              _SyncProgressView(
+                key: const Key('webdav-sync-progress'),
+                progress: controller.progress,
+              ),
+            ],
             const SizedBox(height: YggSpacing.md),
             if (_connectionNotice != null) Text(_connectionNotice!),
             if (controller.saveFailed) Text(l10n.webdavConfigSaveFailed),
@@ -439,6 +461,79 @@ class _WebDavSettingsCardState extends State<WebDavSettingsCard> {
     if (value == null) return iso;
     final material = MaterialLocalizations.of(context);
     return '${material.formatCompactDate(value)} ${material.formatTimeOfDay(TimeOfDay.fromDateTime(value), alwaysUse24HourFormat: true)}';
+  }
+}
+
+class _SyncProgressView extends StatelessWidget {
+  const _SyncProgressView({super.key, required this.progress});
+
+  final SyncProgress? progress;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final current = progress ?? const SyncProgress(phase: 'connecting');
+    final hasTotal = current.total > 0;
+    final label = _stageLabel(l10n, current);
+    final showTrailingCount =
+        hasTotal &&
+        current.phase != 'work' &&
+        (current.phase == 'agent' || current.phase == 'norms');
+    final textStyle = Theme.of(context).textTheme.labelMedium;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                label,
+                style: textStyle,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            if (showTrailingCount) ...[
+              const SizedBox(width: YggSpacing.sm),
+              Text('${current.completed}/${current.total}', style: textStyle),
+            ],
+          ],
+        ),
+        const SizedBox(height: YggSpacing.xs),
+        LinearProgressIndicator(
+          value: hasTotal
+              ? (current.completed / current.total).clamp(0.0, 1.0)
+              : null,
+        ),
+      ],
+    );
+  }
+
+  String _stageLabel(AppLocalizations l10n, SyncProgress current) {
+    switch (current.phase) {
+      case 'settings':
+        return l10n.webdavStageSettings;
+      case 'agent':
+        return l10n.webdavStageAgent;
+      case 'norms':
+        return l10n.webdavStageNorms;
+      case 'work':
+        final title = current.label?.trim() ?? '';
+        if (title.isNotEmpty && current.total > 0) {
+          return l10n.webdavStageWorkCount(
+            title,
+            current.completed,
+            current.total,
+          );
+        }
+        if (title.isNotEmpty) {
+          return l10n.webdavStageWork(title);
+        }
+        return l10n.webdavRunning;
+      case 'connecting':
+      default:
+        return l10n.webdavStageConnecting;
+    }
   }
 }
 

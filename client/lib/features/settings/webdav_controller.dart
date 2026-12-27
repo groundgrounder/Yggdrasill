@@ -21,10 +21,12 @@ class WebDavController extends ChangeNotifier {
   WebDavConfig config = const WebDavConfig();
   AppSettings? syncedSettings;
   SyncRunReport? report;
+  SyncProgress? progress;
   String? runError;
   bool configuredLoaded = false;
   bool configurationFailed = false;
   bool isSyncing = false;
+  bool isCancelling = false;
   bool saveFailed = false;
   int worldRevision = 0;
   bool _disposed = false;
@@ -120,6 +122,8 @@ class WebDavController extends ChangeNotifier {
   Future<SyncRunReport> syncNow({bool forceUnlock = false}) async {
     if (isSyncing) throw StateError('sync_local_busy');
     isSyncing = true;
+    isCancelling = false;
+    progress = const SyncProgress(phase: 'connecting');
     runError = null;
     _notify();
     try {
@@ -127,7 +131,14 @@ class WebDavController extends ChangeNotifier {
       if (config.passphrase.trim().isEmpty) {
         throw StateError('sync_passphrase_required');
       }
-      final next = await gateway.syncRun(appDataDir, forceUnlock: forceUnlock);
+      final next = await gateway.syncRun(
+        appDataDir,
+        forceUnlock: forceUnlock,
+        onProgress: (SyncProgress nextProgress) {
+          progress = nextProgress;
+          _notify();
+        },
+      );
       report = next;
       syncedSettings = await reloadSettings();
       worldRevision++;
@@ -138,7 +149,25 @@ class WebDavController extends ChangeNotifier {
       rethrow;
     } finally {
       isSyncing = false;
+      isCancelling = false;
+      progress = null;
       _notify();
+    }
+  }
+
+  /// 主动请求中止当前同步，等待后台释放云端锁并收敛状态。
+  Future<void> cancelSync() async {
+    if (!isSyncing || isCancelling) return;
+    isCancelling = true;
+    _notify();
+    try {
+      await gateway.syncCancel(appDataDir);
+    } catch (_) {
+      // 取消请求本身异常不阻断同步主流程收敛；若仍在进行则允许重试取消
+      if (isSyncing) {
+        isCancelling = false;
+        _notify();
+      }
     }
   }
 
@@ -204,6 +233,7 @@ String webDavError(AppLocalizations l10n, Object error) {
   final text = error.toString();
   final code = RegExp(r'sync_webdav_http:(\d{3})').firstMatch(text)?.group(1);
   if (code != null) return l10n.webdavHttpError(code);
+  if (text.contains('sync_cancelled')) return l10n.webdavCancelled;
   if (text.contains('sync_passphrase_required')) {
     return l10n.webdavNeedPassphrase;
   }

@@ -5530,6 +5530,60 @@ abstract class AppLocalizations {
   /// **'请先确认没有其他设备正在同步，再解除旧锁并继续同步。'**
   String get webdavForceUnlockConfirmBody;
 
+  /// No description provided for @webdavCancelAction.
+  ///
+  /// In zh, this message translates to:
+  /// **'取消同步'**
+  String get webdavCancelAction;
+
+  /// No description provided for @webdavCancelling.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在取消…'**
+  String get webdavCancelling;
+
+  /// No description provided for @webdavCancelled.
+  ///
+  /// In zh, this message translates to:
+  /// **'已取消同步'**
+  String get webdavCancelled;
+
+  /// No description provided for @webdavStageConnecting.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在连接云端…'**
+  String get webdavStageConnecting;
+
+  /// No description provided for @webdavStageSettings.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在同步设置…'**
+  String get webdavStageSettings;
+
+  /// No description provided for @webdavStageAgent.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在同步 Agent 扩展…'**
+  String get webdavStageAgent;
+
+  /// No description provided for @webdavStageNorms.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在同步创作规范…'**
+  String get webdavStageNorms;
+
+  /// No description provided for @webdavStageWork.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在同步「{title}」'**
+  String webdavStageWork(String title);
+
+  /// No description provided for @webdavStageWorkCount.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在同步「{title}」（{done}/{total}）'**
+  String webdavStageWorkCount(String title, int done, int total);
+
   /// No description provided for @ideUnsavedConfirmTitle.
   ///
   /// In zh, this message translates to:

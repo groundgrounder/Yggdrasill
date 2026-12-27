@@ -1683,6 +1683,35 @@
   "webdavForceUnlockAction": "解除云端锁",
   "webdavForceUnlockConfirmTitle": "确认解除云端锁",
   "webdavForceUnlockConfirmBody": "请先确认没有其他设备正在同步，再解除旧锁并继续同步。",
+  "webdavCancelAction": "取消同步",
+  "webdavCancelling": "正在取消…",
+  "webdavCancelled": "已取消同步",
+  "webdavStageConnecting": "正在连接云端…",
+  "webdavStageSettings": "正在同步设置…",
+  "webdavStageAgent": "正在同步 Agent 扩展…",
+  "webdavStageNorms": "正在同步创作规范…",
+  "@webdavStageWork": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "webdavStageWork": "正在同步「{title}」",
+  "@webdavStageWorkCount": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      },
+      "done": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "webdavStageWorkCount": "正在同步「{title}」（{done}/{total}）",
   "ideUnsavedConfirmTitle": "保存修改",
   "@ideUnsavedConfirmBody": {
     "placeholders": {

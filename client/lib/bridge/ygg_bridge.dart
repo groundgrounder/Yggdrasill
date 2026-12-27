@@ -810,7 +810,12 @@ abstract interface class WebDavGateway {
   Future<WebDavConfig> syncLoadConfig(String appDataDir);
   Future<void> syncSaveConfig(String appDataDir, WebDavConfig config);
   Future<void> syncTestConnection(String appDataDir);
-  Future<SyncRunReport> syncRun(String appDataDir, {bool forceUnlock = false});
+  Future<SyncRunReport> syncRun(
+    String appDataDir, {
+    bool forceUnlock = false,
+    void Function(SyncProgress progress)? onProgress,
+  });
+  Future<bool> syncCancel(String appDataDir);
   Future<String> syncBackupWork(
     String appDataDir, {
     String? workId,
@@ -844,9 +849,38 @@ class FrbYggEngineGateway implements YggEngineGateway, WebDavGateway {
   Future<SyncRunReport> syncRun(
     String appDataDir, {
     bool forceUnlock = false,
-  }) async => SyncRunReport.fromJson(
-    await frb_api.syncRun(appDataDir: appDataDir, forceUnlock: forceUnlock),
-  );
+    void Function(SyncProgress progress)? onProgress,
+  }) async {
+    SyncRunReport? report;
+    String? syncError;
+    await for (final raw in frb_api.syncRunWithProgress(
+      appDataDir: appDataDir,
+      forceUnlock: forceUnlock,
+    )) {
+      final event = jsonDecode(raw) as Map<String, dynamic>;
+      switch (event['type']) {
+        case 'progress':
+          onProgress?.call(SyncProgress.fromMap(event));
+        case 'done':
+          report = SyncRunReport.fromMap(
+            event['report'] as Map<String, dynamic>,
+          );
+        case 'error':
+          syncError = event['error'] as String? ?? 'sync_operation_failed';
+      }
+    }
+    if (syncError != null) {
+      throw StateError(syncError);
+    }
+    if (report == null) {
+      throw StateError('sync_operation_failed');
+    }
+    return report;
+  }
+
+  @override
+  Future<bool> syncCancel(String appDataDir) =>
+      frb_api.syncCancel(appDataDir: appDataDir);
 
   @override
   Future<String> syncBackupWork(

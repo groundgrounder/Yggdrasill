@@ -75,6 +75,27 @@ class WebDavConfig {
   });
 }
 
+class SyncProgress {
+  const SyncProgress({
+    required this.phase,
+    this.label,
+    this.completed = 0,
+    this.total = 0,
+  });
+
+  factory SyncProgress.fromMap(Map<String, dynamic> json) => SyncProgress(
+    phase: json['phase'] as String? ?? 'connecting',
+    label: json['label'] as String?,
+    completed: (json['completed'] as num?)?.toInt() ?? 0,
+    total: (json['total'] as num?)?.toInt() ?? 0,
+  );
+
+  final String phase;
+  final String? label;
+  final int completed;
+  final int total;
+}
+
 class SyncConflict {
   const SyncConflict({required this.path, this.workId, this.copyPath});
 

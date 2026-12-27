@@ -2933,6 +2933,37 @@ class AppLocalizationsZh extends AppLocalizations {
   String get webdavForceUnlockConfirmBody => '请先确认没有其他设备正在同步，再解除旧锁并继续同步。';
 
   @override
+  String get webdavCancelAction => '取消同步';
+
+  @override
+  String get webdavCancelling => '正在取消…';
+
+  @override
+  String get webdavCancelled => '已取消同步';
+
+  @override
+  String get webdavStageConnecting => '正在连接云端…';
+
+  @override
+  String get webdavStageSettings => '正在同步设置…';
+
+  @override
+  String get webdavStageAgent => '正在同步 Agent 扩展…';
+
+  @override
+  String get webdavStageNorms => '正在同步创作规范…';
+
+  @override
+  String webdavStageWork(String title) {
+    return '正在同步「$title」';
+  }
+
+  @override
+  String webdavStageWorkCount(String title, int done, int total) {
+    return '正在同步「$title」（$done/$total）';
+  }
+
+  @override
   String get ideUnsavedConfirmTitle => '保存修改';
 
   @override
