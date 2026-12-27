@@ -216,18 +216,49 @@ jobs:
           - label: Linux x86_64
             os: ubuntu-22.04
             platform: linux
+            arch: x64
+            uname_arch: x86_64
+            elf_arch: x86-64
             artifact_name: yggdrasill-linux-x64
             artifact_path: dist/yggdrasill-linux-x64.tar.gz
+          - label: Linux ARM64
+            os: ubuntu-22.04-arm
+            platform: linux
+            arch: arm64
+            uname_arch: aarch64
+            elf_arch: ARM aarch64
+            artifact_name: yggdrasill-linux-arm64
+            artifact_path: dist/yggdrasill-linux-arm64.tar.gz
           - label: macOS Apple Silicon
             os: macos-latest
             platform: macos
+            arch: arm64
+            uname_arch: arm64
             artifact_name: yggdrasill-macos-arm64
             artifact_path: dist/yggdrasill-macos-arm64.dmg
+          - label: macOS Intel
+            os: macos-15-intel
+            platform: macos
+            arch: x64
+            uname_arch: x86_64
+            artifact_name: yggdrasill-macos-x64
+            artifact_path: dist/yggdrasill-macos-x64.dmg
           - label: Windows x64
             os: windows-2025
             platform: windows
+            arch: x64
+            pe_machine: '0x8664'
+            inno_arch: x64compatible
             artifact_name: yggdrasill-windows-x64
             artifact_path: dist/yggdrasill-windows-x64.zip
+          - label: Windows ARM64
+            os: windows-11-arm
+            platform: windows
+            arch: arm64
+            pe_machine: '0xAA64'
+            inno_arch: arm64
+            artifact_name: yggdrasill-windows-arm64
+            artifact_path: dist/yggdrasill-windows-arm64.zip
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -259,13 +290,57 @@ jobs:
             liblzma-dev \
             rpm \
             xvfb \
-            libgl1-mesa-dri
+            libgl1-mesa-dri \
+            curl \
+            unzip \
+            xz-utils \
+            file
 
       - name: Setup Flutter
+        if: "!((matrix.platform == 'linux' || matrix.platform == 'windows') && matrix.arch == 'arm64')"
         uses: subosito/flutter-action@v2
         with:
           flutter-version: '3.44.5'
           cache: true
+
+      - name: Cache native Flutter SDK (ARM64)
+        if: (matrix.platform == 'linux' || matrix.platform == 'windows') && matrix.arch == 'arm64'
+        id: flutter-arm64-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.tool_cache }}/flutter-sdk-3.44.5
+          key: flutter-sdk-3.44.5-${{ runner.os }}-${{ runner.arch }}
+
+      - name: Setup native Flutter 3.44.5 SDK (ARM64)
+        if: (matrix.platform == 'linux' || matrix.platform == 'windows') && matrix.arch == 'arm64'
+        shell: bash
+        env:
+          FLUTTER_DIR: ${{ runner.tool_cache }}/flutter-sdk-3.44.5
+          MATRIX_PLATFORM: ${{ matrix.platform }}
+          CACHE_HIT: ${{ steps.flutter-arm64-cache.outputs.cache-hit }}
+        run: |
+          set -euo pipefail
+          if [ "${CACHE_HIT}" != "true" ] || [ ! -f "${FLUTTER_DIR}/bin/flutter" ]; then
+            rm -rf "${FLUTTER_DIR}"
+            git clone --branch 3.44.5 --depth 1 https://github.com/flutter/flutter.git "${FLUTTER_DIR}"
+          fi
+          FLUTTER_BIN="${FLUTTER_DIR}/bin"
+          if command -v cygpath >/dev/null 2>&1; then
+            printf '%s\n' "$(cygpath -w "${FLUTTER_BIN}")" >> "${GITHUB_PATH}"
+            FLUTTER_BIN_PATH="$(cygpath -u "${FLUTTER_BIN}")"
+          else
+            printf '%s\n' "${FLUTTER_BIN}" >> "${GITHUB_PATH}"
+            FLUTTER_BIN_PATH="${FLUTTER_BIN}"
+          fi
+          export PATH="${FLUTTER_BIN_PATH}:${PATH}"
+          flutter config --no-analytics
+          flutter --version
+          flutter precache --"${MATRIX_PLATFORM}"
+          if [ "${MATRIX_PLATFORM}" = "windows" ]; then
+            DART_VERSION="$(dart --version 2>&1)"
+            printf '%s\n' "${DART_VERSION}"
+            grep -Fq 'windows_arm64' <<< "${DART_VERSION}"
+          fi
 
       - name: Prepare engine bundle
         shell: bash
@@ -288,26 +363,42 @@ jobs:
       - name: Package Linux tarball, DEB, and RPM
         if: matrix.platform == 'linux'
         shell: bash
+        env:
+          MATRIX_ARCH: ${{ matrix.arch }}
         run: |
-          install -m 0755 client/rust/target/release/yggdrasill-mcp client/build/linux/x64/release/bundle/yggdrasill-mcp
+          install -m 0755 client/rust/target/release/yggdrasill-mcp "client/build/linux/${MATRIX_ARCH}/release/bundle/yggdrasill-mcp"
           APP_VERSION="$(node -p "require('./package.json').version")"
           bash client/linux/packaging/package-linux.sh \
             --version "${APP_VERSION}" \
-            --bundle-dir client/build/linux/x64/release/bundle \
+            --arch "${MATRIX_ARCH}" \
+            --bundle-dir "client/build/linux/${MATRIX_ARCH}/release/bundle" \
             --out-dir dist \
-            --name-prefix yggdrasill-linux-x64
+            --name-prefix "yggdrasill-linux-${MATRIX_ARCH}"
 
       - name: Smoke test packaged Linux bundle
         if: matrix.platform == 'linux'
         shell: bash
+        env:
+          MATRIX_ARCH: ${{ matrix.arch }}
+          MATRIX_UNAME_ARCH: ${{ matrix.uname_arch }}
+          MATRIX_ELF_ARCH: ${{ matrix.elf_arch }}
         run: |
           set -euo pipefail
+          test "$(uname -m)" = "${MATRIX_UNAME_ARCH}"
           SMOKE_DIR="$(mktemp -d "${RUNNER_TEMP:-/tmp}/ygg-linux-smoke.XXXXXX")"
           trap 'rm -rf "$SMOKE_DIR"' EXIT
-          tar -xzf dist/yggdrasill-linux-x64.tar.gz -C "$SMOKE_DIR"
+          tar -xzf "dist/yggdrasill-linux-${MATRIX_ARCH}.tar.gz" -C "$SMOKE_DIR"
           BUNDLE_DIR="$SMOKE_DIR/bundle"
           test -x "$BUNDLE_DIR/yggdrasill_client"
           test -x "$BUNDLE_DIR/yggdrasill-mcp"
+          for bin in \
+            "$BUNDLE_DIR/yggdrasill_client" \
+            "$BUNDLE_DIR/lib/libygg_rust_core.so" \
+            "$BUNDLE_DIR/yggdrasill-mcp"; do
+            FILE_DESC="$(file -b "$bin")"
+            printf '%s: %s\n' "$bin" "$FILE_DESC"
+            grep -Fq "${MATRIX_ELF_ARCH}" <<< "$FILE_DESC"
+          done
           ldd "$BUNDLE_DIR/yggdrasill_client" > "$SMOKE_DIR/ldd.txt"
           ldd "$BUNDLE_DIR/lib/libygg_rust_core.so" >> "$SMOKE_DIR/ldd.txt"
           ldd "$BUNDLE_DIR/yggdrasill-mcp" >> "$SMOKE_DIR/ldd.txt"
@@ -317,19 +408,66 @@ jobs:
           fi
           xvfb-run -a -s "-screen 0 1360x860x24" node client/scripts/smoke-packaged-app.mjs \
             --platform linux --app "$BUNDLE_DIR/yggdrasill_client" --json \
-            | tee "$RUNNER_TEMP/packaged-smoke-linux.json"
+            | tee "$RUNNER_TEMP/packaged-smoke-linux-${MATRIX_ARCH}.json"
 
       - name: Package Windows portable ZIP and installer
         if: matrix.platform == 'windows'
         shell: pwsh
         env:
-          WINDOWS_PACKAGE_NAME: yggdrasill-windows-x64
+          MATRIX_ARCH: ${{ matrix.arch }}
+          MATRIX_PE_MACHINE: ${{ matrix.pe_machine }}
+          MATRIX_INNO_ARCH: ${{ matrix.inno_arch }}
+          WINDOWS_PACKAGE_NAME: yggdrasill-windows-${{ matrix.arch }}
         run: |
-          $releaseDir = (Resolve-Path 'client/build/windows/x64/runner/Release').Path
+          function Assert-PeMachine {
+            param(
+              [Parameter(Mandatory = $true)][string]$FilePath,
+              [Parameter(Mandatory = $true)][uint16]$ExpectedMachine
+            )
+            if (-not (Test-Path $FilePath -PathType Leaf)) {
+              throw "Missing PE binary for architecture check: $FilePath"
+            }
+            $fs = [System.IO.File]::OpenRead($FilePath)
+            try {
+              $dos = New-Object byte[] 64
+              if ($fs.Read($dos, 0, 64) -ne 64) { throw "Invalid PE (truncated DOS header): $FilePath" }
+              $peOffset = [BitConverter]::ToInt32($dos, 0x3C)
+              [void]$fs.Seek($peOffset, [System.IO.SeekOrigin]::Begin)
+              $pe = New-Object byte[] 6
+              if ($fs.Read($pe, 0, 6) -ne 6) { throw "Invalid PE (truncated COFF header): $FilePath" }
+              $sig = [BitConverter]::ToUInt32($pe, 0)
+              if ($sig -ne 0x00004550) { throw "Invalid PE signature in $FilePath" }
+              $machine = [BitConverter]::ToUInt16($pe, 4)
+            } finally {
+              $fs.Dispose()
+            }
+            Write-Host ("{0}: PE Machine 0x{1:X4} (expected 0x{2:X4})" -f $FilePath, $machine, $ExpectedMachine)
+            if ($machine -ne $ExpectedMachine) {
+              throw ("PE Machine mismatch for {0}: got 0x{1:X4}, expected 0x{2:X4}" -f $FilePath, $machine, $ExpectedMachine)
+            }
+          }
+
+          $releaseDir = (Resolve-Path "client/build/windows/$env:MATRIX_ARCH/runner/Release").Path
           $mcpExe = 'client/rust/target/release/yggdrasill-mcp.exe'
           if (-not (Test-Path $mcpExe -PathType Leaf)) { throw 'Missing built yggdrasill-mcp.exe' }
           Copy-Item -LiteralPath $mcpExe -Destination (Join-Path $releaseDir 'yggdrasill-mcp.exe') -Force
-          $crtDlls = @('vcruntime140.dll', 'vcruntime140_1.dll', 'msvcp140.dll')
+
+          $expectedMachine = [Convert]::ToUInt16($env:MATRIX_PE_MACHINE, 16)
+          foreach ($peName in @('yggdrasill_client.exe', 'ygg_rust_core.dll', 'yggdrasill-mcp.exe')) {
+            Assert-PeMachine -FilePath (Join-Path $releaseDir $peName) -ExpectedMachine $expectedMachine
+          }
+
+          if ($env:MATRIX_ARCH -eq 'arm64') {
+            $crtDlls = @('vcruntime140.dll', 'msvcp140.dll')
+            $optionalCrtDlls = @('vcruntime140_1.dll')
+            $vcComponent = 'Microsoft.VisualStudio.Component.VC.Tools.ARM64'
+            $vcArchSubdir = 'arm64'
+          } else {
+            $crtDlls = @('vcruntime140.dll', 'vcruntime140_1.dll', 'msvcp140.dll')
+            $optionalCrtDlls = @()
+            $vcComponent = 'Microsoft.VisualStudio.Component.VC.Tools.x86.x64'
+            $vcArchSubdir = 'x64'
+          }
           $missing = $crtDlls | Where-Object {
             -not (Test-Path (Join-Path $releaseDir $_) -PathType Leaf)
           }
@@ -337,7 +475,7 @@ jobs:
             $redistRoots = @($env:VCToolsRedistDir)
             $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
             if (Test-Path $vswhere -PathType Leaf) {
-              $vsPath = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+              $vsPath = & $vswhere -latest -products '*' -requires $vcComponent -property installationPath
               if ($vsPath) {
                 $redistRoots += Get-ChildItem -Path (Join-Path $vsPath 'VC\Redist\MSVC') -Directory |
                   Where-Object { $_.Name -as [version] } |
@@ -347,8 +485,8 @@ jobs:
             }
             $crtDirs = foreach ($root in $redistRoots) {
               if ($root) {
-                Join-Path $root 'x64\Microsoft.VC143.CRT'
-                Join-Path $root 'x64\Microsoft.VC142.CRT'
+                Join-Path $root "$vcArchSubdir\Microsoft.VC143.CRT"
+                Join-Path $root "$vcArchSubdir\Microsoft.VC142.CRT"
               }
             }
             $crtDir = $crtDirs | Where-Object {
@@ -358,12 +496,21 @@ jobs:
               }
               -not $absent
             } | Select-Object -First 1
-            if (-not $crtDir) { throw 'Visual Studio x64 MSVC CRT files were not found' }
+            if (-not $crtDir) { throw "Visual Studio $vcArchSubdir MSVC CRT files were not found" }
             foreach ($dll in $crtDlls) {
               Copy-Item -LiteralPath (Join-Path $crtDir $dll) -Destination $releaseDir -Force
             }
+            foreach ($dll in $optionalCrtDlls) {
+              $optPath = Join-Path $crtDir $dll
+              if (Test-Path $optPath -PathType Leaf) {
+                Copy-Item -LiteralPath $optPath -Destination $releaseDir -Force
+              }
+            }
           }
-          foreach ($dll in $crtDlls) {
+          $requiredZipCrtDlls = @($crtDlls + ($optionalCrtDlls | Where-Object {
+            Test-Path (Join-Path $releaseDir $_) -PathType Leaf
+          }))
+          foreach ($dll in $requiredZipCrtDlls) {
             if (-not (Test-Path (Join-Path $releaseDir $dll) -PathType Leaf)) {
               throw "Windows release directory is missing $dll"
             }
@@ -375,7 +522,7 @@ jobs:
           $zip = [System.IO.Compression.ZipFile]::OpenRead($zipPath)
           try {
             $zipEntryNames = $zip.Entries.FullName
-            foreach ($dll in $crtDlls) {
+            foreach ($dll in $requiredZipCrtDlls) {
               if ($zipEntryNames -inotcontains $dll) { throw "Windows portable ZIP is missing $dll" }
             }
             if ($zipEntryNames -inotcontains 'yggdrasill-mcp.exe') {
@@ -391,7 +538,7 @@ jobs:
           $smokeExe = Join-Path $smokeDir 'yggdrasill_client.exe'
           if (-not (Test-Path $smokeExe -PathType Leaf)) { throw 'Extracted Windows portable ZIP is missing yggdrasill_client.exe' }
           node client/scripts/smoke-packaged-app.mjs --platform windows --app $smokeExe --json |
-            Tee-Object -FilePath (Join-Path $env:RUNNER_TEMP 'packaged-smoke-windows.json')
+            Tee-Object -FilePath (Join-Path $env:RUNNER_TEMP "packaged-smoke-windows-$env:MATRIX_ARCH.json")
           if ($LASTEXITCODE -ne 0) { throw "Packaged Windows cold-start smoke test failed with exit code $LASTEXITCODE" }
 
           $iscc = (Get-Command ISCC.exe -CommandType Application -ErrorAction SilentlyContinue).Source
@@ -404,7 +551,7 @@ jobs:
           }
           $appVersion = node -p "require('./package.json').version"
           $setupName = "$env:WINDOWS_PACKAGE_NAME-setup"
-          & $iscc "/DAppVersion=$appVersion" "/DSourceDir=$releaseDir" "/DOutputDir=$distDir" "/DOutputBaseFilename=$setupName" 'client/windows/installer/yggdrasill.iss'
+          & $iscc "/DAppVersion=$appVersion" "/DArchAllowed=$env:MATRIX_INNO_ARCH" "/DSourceDir=$releaseDir" "/DOutputDir=$distDir" "/DOutputBaseFilename=$setupName" 'client/windows/installer/yggdrasill.iss'
           if ($LASTEXITCODE -ne 0 -or -not (Test-Path (Join-Path $distDir "$setupName.exe") -PathType Leaf)) {
             throw 'Inno Setup did not produce the Windows installer'
           }
@@ -413,6 +560,8 @@ jobs:
         if: matrix.platform == 'macos'
         shell: bash
         env:
+          MATRIX_ARCH: ${{ matrix.arch }}
+          MATRIX_UNAME_ARCH: ${{ matrix.uname_arch }}
           APPLE_CERTIFICATE_P12_BASE64: ${{ secrets.APPLE_CERTIFICATE_P12_BASE64 }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
@@ -423,6 +572,20 @@ jobs:
           mkdir -p "$APP_BUNDLE/Contents/Helpers"
           install -m 0755 client/rust/target/release/yggdrasill-mcp "$APP_BUNDLE/Contents/Helpers/yggdrasill-mcp"
 
+          test "$(uname -m)" = "${MATRIX_UNAME_ARCH}"
+          for macho in \
+            "$APP_BUNDLE/Contents/MacOS/Yggdrasill" \
+            "$APP_BUNDLE/Contents/Helpers/yggdrasill-mcp"; do
+            ACTUAL_ARCH="$(lipo -archs "$macho")"
+            printf '%s: %s\n' "$macho" "$ACTUAL_ARCH"
+            test "$ACTUAL_ARCH" = "${MATRIX_UNAME_ARCH}"
+          done
+          RUST_FRAMEWORK_BIN="$APP_BUNDLE/Contents/Frameworks/ygg_rust_core.framework/ygg_rust_core"
+          if [ -e "$RUST_FRAMEWORK_BIN" ]; then
+            ACTUAL_ARCH="$(lipo -archs "$RUST_FRAMEWORK_BIN")"
+            printf '%s: %s\n' "$RUST_FRAMEWORK_BIN" "$ACTUAL_ARCH"
+            test "$ACTUAL_ARCH" = "${MATRIX_UNAME_ARCH}"
+          fi
           KEYCHAIN_PATH=""
           CERT_PATH=""
           cleanup_keychain() {
@@ -461,7 +624,7 @@ jobs:
           test "$SANDBOX" = false
 
           node client/scripts/smoke-packaged-app.mjs --platform macos --app "$APP_BUNDLE" --json \
-            | tee "$RUNNER_TEMP/packaged-smoke-macos.json"
+            | tee "$RUNNER_TEMP/packaged-smoke-macos-${MATRIX_ARCH}.json"
 
           mkdir -p dist
           STAGE_DIR="${RUNNER_TEMP}/ygg-dmg-stage"
@@ -469,7 +632,7 @@ jobs:
           mkdir -p "$STAGE_DIR"
           cp -R "$APP_BUNDLE" "$STAGE_DIR/Yggdrasill.app"
           ln -s /Applications "$STAGE_DIR/Applications"
-          hdiutil create -volname "Yggdrasill" -srcfolder "$STAGE_DIR" -ov -format UDZO dist/yggdrasill-macos-arm64.dmg
+          hdiutil create -volname "Yggdrasill" -srcfolder "$STAGE_DIR" -ov -format UDZO "dist/yggdrasill-macos-${MATRIX_ARCH}.dmg"
 
       - name: Upload Desktop release artifact (${{ matrix.label }})
         uses: actions/upload-artifact@v4
@@ -482,22 +645,22 @@ jobs:
         if: matrix.platform == 'linux'
         uses: actions/upload-artifact@v4
         with:
-          name: yggdrasill-linux-x64-deb
-          path: dist/yggdrasill-linux-x64.deb
+          name: yggdrasill-linux-${{ matrix.arch }}-deb
+          path: dist/yggdrasill-linux-${{ matrix.arch }}.deb
           if-no-files-found: error
 
       - name: Upload Linux RPM package
         if: matrix.platform == 'linux'
         uses: actions/upload-artifact@v4
         with:
-          name: yggdrasill-linux-x64-rpm
-          path: dist/yggdrasill-linux-x64.rpm
+          name: yggdrasill-linux-${{ matrix.arch }}-rpm
+          path: dist/yggdrasill-linux-${{ matrix.arch }}.rpm
           if-no-files-found: error
 
       - name: Upload Windows installer
         if: matrix.platform == 'windows'
         uses: actions/upload-artifact@v4
         with:
-          name: yggdrasill-windows-x64-setup
-          path: dist/yggdrasill-windows-x64-setup.exe
+          name: yggdrasill-windows-${{ matrix.arch }}-setup
+          path: dist/yggdrasill-windows-${{ matrix.arch }}-setup.exe
           if-no-files-found: error
