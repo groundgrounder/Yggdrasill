@@ -2,6 +2,43 @@
 
 本文件记录 Yggdrasill（世界树）各版本的公开变更。
 
+## [1.3.3] - 2026-12-28
+
+### 新增
+
+- 桌面客户端扩展为全系统双架构（`x64` 和 `arm64`）原生安装包矩阵：新增 macOS Intel（`Yggdrasill-1.3.3-macos-x64.dmg`）、Windows ARM64（`Yggdrasill-1.3.3-windows-arm64.zip`, `Yggdrasill-1.3.3-windows-arm64-setup.exe`）以及 Linux ARM64（`Yggdrasill-1.3.3-linux-arm64.tar.gz`, `Yggdrasill-1.3.3-linux-arm64.deb`, `Yggdrasill-1.3.3-linux-arm64.rpm`）正式构建产物，与既有 macOS Apple Silicon, Windows x64, Linux x64 和 Android 64 位双架构安装包并列发布。
+- 桌面随包 MCP 辅助程序 `yggdrasill-mcp` 新增 `--client-assistant` 客户端助手挂载模式，仅屏蔽互动扮演技能和扮演回合会话工具，不影响外部独立挂载 `ygg mcp` 或 `yggdrasill-mcp` 时的完整工具集。
+
+### 变更
+
+- 收敛客户端「AI 助手」与工作台「扮演」模块的职责分工：客户端内的 AI 助手（含内置 API 模型、挂载随包 MCP 的本机 CLI Agent、技能管理面板与快捷起步）屏蔽 `ygg-play` 和扮演回合操作，专注世界书构筑、空间地图绘制、创作规范预设和写作共创；互动扮演统一在工作台「扮演」模块进行。
+- 随应用提供的官方技能从 `v0.3.3` 更新至 `v0.3.4`，同步 `ygg-play` 和 `ygg-guide` 的宿主分工说明以及 `ygg norms import-st` 用法文档。
+- 收敛在线文档站和入门文档结构：`docs/快速上手.md` 聚焦客户端三步上手，纯命令行、外部技能安装和 MCP 服务配置拆分至独立文档 `docs/外部接入.md`；文档站补充石板蓝引用链接色、站内与站外链接标识、当前页侧栏定位、面包屑、上下篇导览卡以及架构沙盘工序目录联动。
+- SillyTavern 酒馆适配保持 66 个程序文件，程序指纹维持 `de5d34d72bea7c7460639f54bc764613c60c75e73bea887d55bdf7550a9cd9fd`，与 `v1.1.0` 至 `v1.3.2` 存档兼容。
+
+### 修复
+
+- 修复桌面端在「扮演」和「写作」等单轮生成场景选用本机 Codex CLI Agent 时，因启动初期异步模型列表尚未返回导致所选子模型和思考强度未随请求生效的问题。
+
+### 发布产物
+
+- `Yggdrasill-1.3.3-macos-arm64.dmg`
+- `Yggdrasill-1.3.3-macos-x64.dmg`
+- `Yggdrasill-1.3.3-windows-x64.zip`
+- `Yggdrasill-1.3.3-windows-x64-setup.exe`
+- `Yggdrasill-1.3.3-windows-arm64.zip`
+- `Yggdrasill-1.3.3-windows-arm64-setup.exe`
+- `Yggdrasill-1.3.3-linux-x64.tar.gz`
+- `Yggdrasill-1.3.3-linux-x64.deb`
+- `Yggdrasill-1.3.3-linux-x64.rpm`
+- `Yggdrasill-1.3.3-linux-arm64.tar.gz`
+- `Yggdrasill-1.3.3-linux-arm64.deb`
+- `Yggdrasill-1.3.3-linux-arm64.rpm`
+- `Yggdrasill-1.3.3-android.apk`
+- `sanguo-yanyi-ch01-03.json`
+- `yggdrasill.json`
+- `SHA256SUMS.txt`
+
 ## [1.3.2] - 2026-12-27
 
 ### 新增
