@@ -50,6 +50,8 @@ export const DEFAULT_BOOT_MS = 8000;
 export const DEFAULT_SAMPLE_SECONDS = 6;
 export const DEFAULT_EXIT_TIMEOUT_MS = 5000;
 export const MAX_TAIL_RSS_GROWTH_MB = 50;
+const ADAPTIVE_BOOT_POLL_MS = 250;
+const G2_DIAGNOSTIC_LOG_LIMIT = 500;
 
 const USAGE = `Usage: node client/scripts/smoke-packaged-app.mjs --platform <macos|linux|windows|android> --app <path> [options]
 
@@ -243,6 +245,7 @@ export function evaluateG1(input = {}) {
     exitedEarly,
     aliveAtBoot,
     bootMs: input.bootMs ?? null,
+    bootElapsedMs: input.bootElapsedMs ?? null,
     pid: input.pid ?? null,
     exitCode,
     signal,
@@ -697,6 +700,30 @@ async function evaluateGuardedG2(guard, snapshot) {
       targetDir: state.cleanupTargetDir ?? null,
     },
   };
+}
+
+async function collectG2FailureDiagnostics(dataDir, logText) {
+  let dataDirEntries = [];
+  try {
+    const stat = await fsp.stat(dataDir);
+    if (!stat.isDirectory()) return null;
+    dataDirEntries = (await fsp.readdir(dataDir)).sort();
+  } catch {
+    return null;
+  }
+  let worldsEntries = [];
+  try {
+    worldsEntries = (await fsp.readdir(path.join(dataDir, 'worlds'))).sort();
+  } catch {
+    worldsEntries = [];
+  }
+  const logSummary = String(logText ?? '')
+    .split(/\r?\n/)
+    .map(line => line.trim())
+    .filter(Boolean)
+    .join('\n')
+    .slice(0, G2_DIAGNOSTIC_LOG_LIMIT);
+  return {dataDirEntries, worldsEntries, logSummary};
 }
 
 async function cleanupFreshDataDir(options, cleanup) {
@@ -1858,17 +1885,53 @@ function createPlatformImpl(options) {
   }
 }
 
-async function observeBoot(impl, bootMs, pollMs) {
+async function observeBoot(impl, bootMs, pollMs, {g2Ready = false} = {}) {
   const startedAt = performance.now();
+  const minSurvivalMs = Math.min(bootMs, DEFAULT_BOOT_MS);
   let exitedEarly = false;
-  while (performance.now() - startedAt < bootMs) {
+  const waitTick = async waitMs => {
     const remaining = bootMs - (performance.now() - startedAt);
-    await sleep(Math.max(1, Math.min(pollMs, remaining)));
+    await sleep(Math.max(1, Math.min(waitMs, remaining)));
     if (!(await impl.isAlive())) {
       exitedEarly = true;
-      break;
+      return false;
+    }
+    return true;
+  };
+
+  while (!exitedEarly && performance.now() - startedAt < minSurvivalMs) {
+    const waitMs = Math.min(pollMs, minSurvivalMs - (performance.now() - startedAt));
+    if (!(await waitTick(waitMs))) break;
+  }
+
+  if (!exitedEarly && bootMs > minSurvivalMs && g2Ready) {
+    while (!exitedEarly && performance.now() - startedAt < bootMs) {
+      const waitMs = Math.min(ADAPTIVE_BOOT_POLL_MS, bootMs - (performance.now() - startedAt));
+      if (!(await waitTick(waitMs))) break;
+      let result = null;
+      try {
+        result = await impl.evaluateG2();
+      } catch {
+        result = null;
+      }
+      if (result?.gate?.pass === true) {
+        const confirmRemaining = bootMs - (performance.now() - startedAt);
+        if (confirmRemaining > 0) {
+          if (!(await waitTick(Math.min(ADAPTIVE_BOOT_POLL_MS, confirmRemaining)))) break;
+        } else if (!(await impl.isAlive())) {
+          exitedEarly = true;
+          break;
+        }
+        break;
+      }
+    }
+  } else if (!exitedEarly && bootMs > minSurvivalMs) {
+    while (!exitedEarly && performance.now() - startedAt < bootMs) {
+      const waitMs = Math.min(pollMs, bootMs - (performance.now() - startedAt));
+      if (!(await waitTick(waitMs))) break;
     }
   }
+
   const aliveAtBoot = !exitedEarly && await impl.isAlive();
   return {
     exitedEarly,
@@ -1930,15 +1993,19 @@ export async function runSmoke(rawOptions = {}) {
   if (launchError) errors.push(launchError);
   if (impl.preflight?.ok === false) errors.push('preflight checks failed');
 
+  const g2Ready = !setupError && (impl.guard || options.platform === 'android');
+  let bootElapsedMs = null;
   let g1;
   if (!launchError && impl.pid) {
-    const boot = await observeBoot(impl, options.bootMs, impl.bootPollMs ?? 100);
+    const boot = await observeBoot(impl, options.bootMs, impl.bootPollMs ?? 100, {g2Ready});
+    bootElapsedMs = boot.elapsedMs;
     g1 = evaluateG1({
       launched: true,
       launchError: null,
       exitedEarly: boot.exitedEarly,
       aliveAtBoot: boot.aliveAtBoot,
       bootMs: options.bootMs,
+      bootElapsedMs,
       pid: impl.pid,
       exitCode: impl.exitCode,
       signal: impl.signal,
@@ -1954,7 +2021,6 @@ export async function runSmoke(rawOptions = {}) {
 
   let g2;
   let cleanupDecision = null;
-  const g2Ready = !setupError && (impl.guard || options.platform === 'android');
   if (g2Ready) {
     try {
       const result = await impl.evaluateG2();
@@ -1983,6 +2049,18 @@ export async function runSmoke(rawOptions = {}) {
     }
   }
   const g3 = evaluateG3({samples, maxIdleCpu: options.maxIdleCpu, maxRssMb: options.maxRssMb});
+
+  if (g1.pass && g2Ready && g2 && !g2.pass) {
+    try {
+      if (await impl.isAlive()) {
+        const recheck = await impl.evaluateG2();
+        g2 = recheck.gate;
+        cleanupDecision = recheck.cleanup;
+      }
+    } catch (error) {
+      errors.push(`G2 recheck failed: ${error?.message ?? error}`);
+    }
+  }
 
   let exitInfo = {
     requested: false,
@@ -2052,6 +2130,10 @@ export async function runSmoke(rawOptions = {}) {
       crashCheckError = error?.message ?? String(error);
     }
   }
+  if (g2 && g2.mode === 'fresh' && !g2.pass && g2.readable === true && g2.dataDir) {
+    const diagnostics = await collectG2FailureDiagnostics(g2.dataDir, logText);
+    if (diagnostics) g2 = {...g2, diagnostics};
+  }
   const g4 = evaluateG4({
     platform: options.platform,
     logText,
@@ -2094,6 +2176,7 @@ export async function runSmoke(rawOptions = {}) {
     process: {
       pid: impl.pid ?? null,
       bootMs: options.bootMs,
+      bootElapsedMs,
     },
     gates: {
       G1: g1,

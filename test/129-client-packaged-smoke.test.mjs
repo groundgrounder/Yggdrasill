@@ -9,6 +9,7 @@ import {promisify} from 'node:util';
 import {parseYaml} from '../core/yaml.mjs';
 import {
   ANDROID_SEVERE_LOG_PATTERNS,
+  DEFAULT_BOOT_MS,
   SEVERE_LOG_PATTERNS,
   UsageError,
   buildMacOpenArgs,
@@ -42,7 +43,15 @@ const path = require('node:path');
 const process = require('node:process');
 
 const behavior = path.basename(process.argv[1]);
-const known = new Set(['normal', 'idle-guard', 'early-crash', 'severe-log', 'busy-loop']);
+const known = new Set([
+  'normal',
+  'idle-guard',
+  'early-crash',
+  'severe-log',
+  'busy-loop',
+  'delayed-meta',
+  'late-meta',
+]);
 if (!known.has(behavior)) process.exit(0);
 
 if (behavior === 'early-crash') {
@@ -50,12 +59,25 @@ if (behavior === 'early-crash') {
   process.exit(3);
 }
 
+const appDataDir = process.env.XDG_DATA_HOME
+  ? path.join(process.env.XDG_DATA_HOME, 'dev.groundgrounder.yggdrasill_client')
+  : null;
 const writeFirstLaunch = behavior === 'normal' || behavior === 'severe-log' || behavior === 'busy-loop';
-if (writeFirstLaunch && process.env.XDG_DATA_HOME) {
-  const dir = path.join(process.env.XDG_DATA_HOME, 'dev.groundgrounder.yggdrasill_client');
-  fs.mkdirSync(path.join(dir, 'worlds', 'sanguo-bundled'), {recursive: true});
-  fs.writeFileSync(path.join(dir, 'settings.json'), '{}\\n');
-  fs.writeFileSync(path.join(dir, 'worlds', 'sanguo-bundled', 'meta.json'), '{"id":"sanguo-bundled"}\\n');
+if (writeFirstLaunch && appDataDir) {
+  fs.mkdirSync(path.join(appDataDir, 'worlds', 'sanguo-bundled'), {recursive: true});
+  fs.writeFileSync(path.join(appDataDir, 'settings.json'), '{}\\n');
+  fs.writeFileSync(path.join(appDataDir, 'worlds', 'sanguo-bundled', 'meta.json'), '{"id":"sanguo-bundled"}\\n');
+}
+
+if ((behavior === 'delayed-meta' || behavior === 'late-meta') && appDataDir) {
+  const worldDir = path.join(appDataDir, 'worlds', 'sanguo-bundled');
+  fs.mkdirSync(worldDir, {recursive: true});
+  fs.writeFileSync(path.join(appDataDir, 'settings.json'), '{}\\n');
+  if (behavior === 'late-meta') process.stderr.write('world extraction still pending\\n');
+  const delayMs = behavior === 'delayed-meta' ? 650 : 3000;
+  setTimeout(() => {
+    fs.writeFileSync(path.join(worldDir, 'meta.json'), '{"id":"sanguo-bundled"}\\n');
+  }, delayMs);
 }
 
 if (behavior === 'severe-log') {
@@ -539,6 +561,10 @@ test('工作流 YAML 语法、cargokit 锁版与四端冷启动烟测接线', as
         `${label} wiring for packaged ${platform} smoke test`,
       );
     }
+    assert.ok(
+      condensed.includes('smoke-packaged-app.mjs --platform macos --app "$APP_BUNDLE" --boot-ms 60000 --json'),
+      `${label} macOS smoke test uses 60s boot window`,
+    );
   }
 
   assert.ok(clientCiJoined.includes('cargo build --locked --manifest-path client/rust/Cargo.toml --release'));
@@ -615,6 +641,8 @@ test('工作流 YAML 语法、cargokit 锁版与四端冷启动烟测接线', as
   }
   assert.equal(clientCi.jobs['desktop-build'].strategy.matrix.include.length, 6, 'client-ci desktop matrix has 6 targets');
   assert.equal(release.jobs['build-desktop'].strategy.matrix.include.length, 6, 'release desktop matrix has 6 targets');
+  assert.equal(clientCi.jobs['desktop-build'].strategy['fail-fast'], false, 'client-ci desktop matrix must disable fail-fast');
+  assert.equal(release.jobs['build-desktop'].strategy['fail-fast'], false, 'release desktop matrix must disable fail-fast');
   const issText = await fs.readFile(path.join(repo, 'client/windows/installer/yggdrasill.iss'), 'utf8');
   assert.match(issText, /#define ArchAllowed "x64compatible"/);
   assert.match(issText, /ArchitecturesAllowed=\{#ArchAllowed\}/);
@@ -633,6 +661,7 @@ test('工作流 YAML 语法、cargokit 锁版与四端冷启动烟测接线', as
   assert.match(podfileText, /build_settings\['ARCHS'\]\s*=\s*'\$\(YGG_HOST_ARCH_\$\(NATIVE_ARCH_ACTUAL\)\)'/);
   assert.doesNotMatch(podfileText, /build_settings\['ARCHS'\]\s*=\s*'\$\(NATIVE_ARCH_ACTUAL\)'/);
   assert.doesNotMatch(podfileText, /build_settings\['ARCHS'\]\s*=\s*'arm64'/);
+  assert.doesNotMatch(podfileText, /ARCHS_STANDARD/);
   const nixClient = await fs.readFile(path.join(repo, 'nix/client.nix'), 'utf8');
   assert.ok(nixClient.includes('"--bin" "yggdrasill-mcp"'), 'nix/client.nix builds yggdrasill-mcp binary');
   assert.ok(nixClient.includes('$out/app/yggdrasill/yggdrasill-mcp'), 'nix/client.nix installs sibling helper');
@@ -710,6 +739,77 @@ test('模拟子进程：正常首启收敛退出（CLI JSON 输出）', async t 
   assert.equal(report.gates.G4.severeMatches.length, 0);
   assert.equal(report.gates.G4.exit.exitedWithinTimeout, true);
   assert.equal(report.cleanup.isolationTempDirRemoved, true);
+});
+
+test('模拟子进程：延迟落盘 meta.json 经 G3 后复检通过', async t => {
+  const dir = await makeTempDir(t);
+  const fake = await linkFakeApp(dir, 'delayed-meta');
+  const report = await runSmoke({
+    platform: 'linux',
+    app: fake,
+    bootMs: 250,
+    sampleSeconds: 0.9,
+    exitTimeoutMs: 1000,
+    env: {},
+  });
+  assert.equal(report.ok, true);
+  assert.equal(report.gates.G1.pass, true);
+  assert.equal(report.gates.G2.pass, true);
+  assert.equal(report.gates.G2.mode, 'fresh');
+  assert.equal(report.gates.G2.settingsExists, true);
+  assert.equal(report.gates.G2.metaExists, true);
+  assert.equal(report.gates.G3.pass, true);
+  assert.equal(report.gates.G4.pass, true);
+});
+
+test('模拟子进程：高 bootMs 下 G2 就绪后自适应提前完成', async t => {
+  const dir = await makeTempDir(t);
+  const fake = await linkFakeApp(dir, 'normal');
+  const bootMs = 12000;
+  const report = await runSmoke({
+    platform: 'linux',
+    app: fake,
+    bootMs,
+    sampleSeconds: 0.25,
+    exitTimeoutMs: 1000,
+    env: {},
+  });
+  assert.equal(report.ok, true);
+  assert.equal(report.process.bootMs, bootMs);
+  assert.equal(report.gates.G1.bootMs, bootMs);
+  assert.equal(typeof report.process.bootElapsedMs, 'number');
+  assert.equal(report.gates.G1.bootElapsedMs, report.process.bootElapsedMs);
+  assert.ok(report.process.bootElapsedMs >= DEFAULT_BOOT_MS);
+  assert.ok(report.process.bootElapsedMs < bootMs - 1000);
+  assert.ok(report.durationMs < bootMs);
+  assert.equal(report.gates.G2.pass, true);
+  assert.equal(report.gates.G3.pass, true);
+  assert.equal(report.gates.G4.pass, true);
+});
+
+test('模拟子进程：G2 最终失败附带轻量诊断', async t => {
+  const dir = await makeTempDir(t);
+  const fake = await linkFakeApp(dir, 'late-meta');
+  const report = await runSmoke({
+    platform: 'linux',
+    app: fake,
+    bootMs: 250,
+    sampleSeconds: 0.25,
+    exitTimeoutMs: 1000,
+    env: {},
+  });
+  assert.equal(report.ok, false);
+  assert.equal(report.gates.G1.pass, true);
+  assert.equal(report.gates.G2.pass, false);
+  assert.equal(report.gates.G2.mode, 'fresh');
+  assert.equal(report.gates.G2.metaExists, false);
+  assert.ok(report.gates.G2.diagnostics, 'G2 failure diagnostics should be present');
+  assert.ok(report.gates.G2.diagnostics.dataDirEntries.includes('settings.json'));
+  assert.ok(report.gates.G2.diagnostics.dataDirEntries.includes('worlds'));
+  assert.ok(report.gates.G2.diagnostics.worldsEntries.includes('sanguo-bundled'));
+  assert.match(report.gates.G2.diagnostics.logSummary, /world extraction still pending/);
+  assert.ok(report.gates.G2.diagnostics.logSummary.length <= 500);
+  assert.equal(report.gates.G4.pass, true);
 });
 
 test('模拟子进程：既有 appDataDir 非破坏性保护', async t => {

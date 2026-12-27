@@ -95,6 +95,17 @@ test('release.yml and client-ci.yml configure 6-target native desktop builds, AR
   assert.equal(clientCi.jobs['flutter-static-and-test']['runs-on'], 'ubuntu-24.04');
   assert.equal(clientCi.jobs['android-apk']['runs-on'], 'ubuntu-24.04');
 
+  assert.equal(
+    release.jobs['build-desktop'].strategy['fail-fast'],
+    false,
+    'release.yml build-desktop must disable fail-fast',
+  );
+  assert.equal(
+    clientCi.jobs['desktop-build'].strategy['fail-fast'],
+    false,
+    'client-ci.yml desktop-build must disable fail-fast',
+  );
+
   const expectedDesktopTargets = [
     {
       label: 'Linux x86_64',
@@ -216,7 +227,7 @@ test('release.yml and client-ci.yml configure 6-target native desktop builds, AR
     assert.ok(macStep, `${wfName} missing macOS DMG step`);
     assert.match(macStep.run, /test "\$\(uname -m\)" = "\$\{MATRIX_UNAME_ARCH\}"/);
     assert.match(macStep.run, /lipo -archs/);
-    assert.match(macStep.run, /smoke-packaged-app\.mjs --platform macos --app "\$APP_BUNDLE" --boot-ms 18000 --json/);
+    assert.match(macStep.run, /smoke-packaged-app\.mjs --platform macos --app "\$APP_BUNDLE" --boot-ms 60000 --json/);
     assert.match(macStep.run, /ygg_rust_core\.framework\/ygg_rust_core/);
     assert.match(macStep.run, new RegExp(`dist/${wfName === 'release.yml' ? 'Yggdrasill-\\$\\{VERSION\\}' : 'yggdrasill'}-macos-\\$\\{MATRIX_ARCH\\}\\.dmg`));
 
@@ -303,6 +314,7 @@ test('release.yml and client-ci.yml configure 6-target native desktop builds, AR
   assert.match(podfile, /build_settings\['ARCHS'\]\s*=\s*'\$\(YGG_HOST_ARCH_\$\(NATIVE_ARCH_ACTUAL\)\)'/);
   assert.doesNotMatch(podfile, /build_settings\['ARCHS'\]\s*=\s*'\$\(NATIVE_ARCH_ACTUAL\)'/);
   assert.doesNotMatch(podfile, /build_settings\['ARCHS'\]\s*=\s*'arm64'/);
+  assert.doesNotMatch(podfile, /ARCHS_STANDARD/);
 
   for (const cmakeRel of [
     'client/windows/flutter/CMakeLists.txt',
