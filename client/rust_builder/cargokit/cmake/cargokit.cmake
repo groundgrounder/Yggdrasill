@@ -29,6 +29,10 @@ function(apply_cargokit target manifest_dir lib_name any_symbol_name)
 
     if (FLUTTER_TARGET_PLATFORM)
         set(CARGOKIT_TARGET_PLATFORM "${FLUTTER_TARGET_PLATFORM}")
+    elseif (CMAKE_GENERATOR_PLATFORM MATCHES "^(ARM64|arm64|aarch64)$"
+            OR CMAKE_VS_PLATFORM_NAME MATCHES "^(ARM64|arm64|aarch64)$"
+            OR CMAKE_SYSTEM_PROCESSOR MATCHES "^(ARM64|arm64|aarch64)$")
+        set(CARGOKIT_TARGET_PLATFORM "windows-arm64")
     else()
         set(CARGOKIT_TARGET_PLATFORM "windows-x64")
     endif()

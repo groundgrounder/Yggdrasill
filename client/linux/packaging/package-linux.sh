@@ -13,6 +13,7 @@ Options:
   --bundle-dir <path>     Path to Flutter Linux release bundle directory
   --out-dir <path>        Output directory for generated archives/packages
   --name-prefix <prefix>  Output filename prefix (e.g. Yggdrasill-1.0.0-linux-x64)
+  --arch <x64|arm64>      Target architecture: x64 or arm64 (accepts x86_64/amd64/aarch64; defaults to host uname -m)
   --formats <list>        Comma-separated formats: tar,deb,rpm (default: tar,deb,rpm)
   --stage-dir <dir>       Persist staged install tree, DEBIAN metadata, and RPM spec into <dir>
   --repo-root <path>      Repository root directory (defaults to script ancestor)
@@ -24,6 +25,8 @@ VERSION=""
 BUNDLE_DIR=""
 OUT_DIR=""
 NAME_PREFIX=""
+ARCH=""
+ARCH_SPECIFIED=0
 FORMATS="tar,deb,rpm"
 STAGE_DIR=""
 REPO_ROOT=""
@@ -48,6 +51,12 @@ while [ "$#" -gt 0 ]; do
     --name-prefix)
       [ "$#" -ge 2 ] || { echo "Missing value for --name-prefix" >&2; exit 2; }
       NAME_PREFIX="$2"
+      shift 2
+      ;;
+    --arch)
+      [ "$#" -ge 2 ] || { echo "Missing value for --arch" >&2; exit 2; }
+      ARCH="$2"
+      ARCH_SPECIFIED=1
       shift 2
       ;;
     --formats)
@@ -87,6 +96,38 @@ if ! printf '%s' "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+([~-][0-9A-Za-z.-
   echo "ERROR: Invalid --version '$VERSION'" >&2
   exit 2
 fi
+
+normalize_arch() {
+  case "$1" in
+    x64|x86_64|amd64) printf 'x64\n' ;;
+    arm64|aarch64) printf 'arm64\n' ;;
+    *) return 1 ;;
+  esac
+}
+
+if [ "$ARCH_SPECIFIED" -eq 1 ]; then
+  if ! NORM_ARCH="$(normalize_arch "$ARCH")"; then
+    echo "ERROR: Invalid --arch '$ARCH' (allowed: x64, arm64, x86_64, amd64, aarch64)" >&2
+    exit 2
+  fi
+else
+  HOST_UNAME_M="$(uname -m)"
+  if ! NORM_ARCH="$(normalize_arch "$HOST_UNAME_M")"; then
+    echo "ERROR: Unsupported host architecture '$HOST_UNAME_M'; pass --arch <x64|arm64>" >&2
+    exit 1
+  fi
+fi
+
+case "$NORM_ARCH" in
+  x64)
+    DEB_ARCH="amd64"
+    RPM_ARCH="x86_64"
+    ;;
+  arm64)
+    DEB_ARCH="arm64"
+    RPM_ARCH="aarch64"
+    ;;
+esac
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 if [ -z "$REPO_ROOT" ]; then
@@ -226,7 +267,7 @@ INSTALLED_SIZE_KB="$(du -sk "$COMMON_ROOT" | awk '{print $1}')"
 cat > "$DEB_STAGE/DEBIAN/control" <<EOF
 Package: yggdrasill
 Version: ${PKG_VERSION}
-Architecture: amd64
+Architecture: ${DEB_ARCH}
 Maintainer: Yggdrasill Maintainers <${HOMEPAGE}>
 Section: editors
 Priority: optional
@@ -269,7 +310,7 @@ Release:        1
 Summary:        AI writing and roleplay workbench
 License:        AGPL-3.0-only
 URL:            ${HOMEPAGE}
-ExclusiveArch:  x86_64
+ExclusiveArch:  ${RPM_ARCH}
 AutoReqProv:    no
 Requires:       libgtk-3.so.0()(64bit)
 Requires:       liblzma.so.5()(64bit)
@@ -338,6 +379,7 @@ if [ "$WANT_DEB" -eq 1 ]; then
   DEB_CONTENTS="$(dpkg-deb --contents "$DEB_OUT")"
   printf '%s\n' "$DEB_INFO"
   printf '%s\n' "$DEB_INFO" | grep -Fq 'Package: yggdrasill'
+  printf '%s\n' "$DEB_INFO" | grep -Fq "Architecture: ${DEB_ARCH}"
   printf '%s\n' "$DEB_INFO" | grep -Fq 'Depends: libgtk-3-0t64 | libgtk-3-0, liblzma5'
   for expected_path in \
     './opt/yggdrasill/yggdrasill_client' \
@@ -363,7 +405,7 @@ if [ "$WANT_RPM" -eq 1 ]; then
     exit 1
   fi
   rpmbuild \
-    --target x86_64 \
+    --target "${RPM_ARCH}" \
     --define "_topdir $RPM_TOPDIR" \
     --define "_stage_root $COMMON_ROOT" \
     -bb "$SPEC_FILE"

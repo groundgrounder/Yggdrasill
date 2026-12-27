@@ -12,7 +12,13 @@ set(WRAPPER_ROOT "${EPHEMERAL_DIR}/cpp_client_wrapper")
 
 # Set fallback configurations for older versions of the flutter tool.
 if (NOT DEFINED FLUTTER_TARGET_PLATFORM)
-  set(FLUTTER_TARGET_PLATFORM "windows-x64")
+  if (CMAKE_GENERATOR_PLATFORM MATCHES "^(ARM64|arm64|aarch64)$"
+      OR CMAKE_VS_PLATFORM_NAME MATCHES "^(ARM64|arm64|aarch64)$"
+      OR CMAKE_SYSTEM_PROCESSOR MATCHES "^(ARM64|arm64|aarch64)$")
+    set(FLUTTER_TARGET_PLATFORM "windows-arm64")
+  else()
+    set(FLUTTER_TARGET_PLATFORM "windows-x64")
+  endif()
 endif()
 
 # === Flutter Library ===

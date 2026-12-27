@@ -1,3 +1,7 @@
+#ifndef ArchAllowed
+  #define ArchAllowed "x64compatible"
+#endif
+
 #define ChineseMessages AddBackslash(CompilerPath) + "Languages\ChineseSimplified.isl"
 
 [Setup]
@@ -9,8 +13,8 @@ DefaultGroupName=Yggdrasill
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
-ArchitecturesAllowed=x64compatible
-ArchitecturesInstallIn64BitMode=x64compatible
+ArchitecturesAllowed={#ArchAllowed}
+ArchitecturesInstallIn64BitMode={#ArchAllowed}
 SetupIconFile={#AddBackslash(SourcePath)}..\runner\resources\app_icon.ico
 UninstallDisplayIcon={app}\yggdrasill_client.exe
 OutputDir={#OutputDir}
