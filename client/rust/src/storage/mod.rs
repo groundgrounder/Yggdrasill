@@ -1227,6 +1227,35 @@ fn is_bundled_saves_pristine(wdir: &Path) -> bool {
     true
 }
 
+pub(crate) fn is_unmodified_bundled_world_dir(wdir: &Path) -> bool {
+    let Ok(meta) = read_world_meta(wdir) else {
+        return false;
+    };
+    if meta.id != BUNDLED_WORLD_ID
+        || meta.source_type != BUNDLED_SOURCE_TYPE
+        || meta.current_floor != 0
+        || meta.novel_chapter_count != 0
+        || meta.pending_growth_count != 0
+        || meta.active_save_id != "main"
+    {
+        return false;
+    }
+    if !is_bundled_saves_pristine(wdir) {
+        return false;
+    }
+    match read_bundled_manifest_state(wdir) {
+        BundledManifestState::Loaded(manifest) => collect_file_sha256_map(&wdir.join("files"))
+            .is_ok_and(|current| current == manifest.files),
+        BundledManifestState::Missing => {
+            let files_dir = wdir.join("files");
+            dir_contains_md_file(&files_dir.join("小说")).is_ok_and(|has_md| !has_md)
+                && fs::symlink_metadata(files_dir.join("规范")).is_err()
+                && fs::symlink_metadata(files_dir.join("AGENTS.md")).is_err()
+        }
+        BundledManifestState::Unreadable => false,
+    }
+}
+
 fn should_auto_upgrade_bundled_world(wdir: &Path, meta: &WorldMeta, zip_bytes: &[u8]) -> bool {
     if meta.id != BUNDLED_WORLD_ID
         || meta.source_type != BUNDLED_SOURCE_TYPE
