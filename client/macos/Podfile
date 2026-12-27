@@ -40,7 +40,10 @@ post_install do |installer|
     flutter_additional_macos_build_settings(target)
     target.build_configurations.each do |config|
       config.build_settings['MACOSX_DEPLOYMENT_TARGET'] = '12.0'
-      config.build_settings['ARCHS'] = '$(NATIVE_ARCH_ACTUAL)'
+      config.build_settings['YGG_HOST_ARCH_arm64'] = 'arm64'
+      config.build_settings['YGG_HOST_ARCH_arm64e'] = 'arm64'
+      config.build_settings['YGG_HOST_ARCH_x86_64'] = 'x86_64'
+      config.build_settings['ARCHS'] = '$(YGG_HOST_ARCH_$(NATIVE_ARCH_ACTUAL))'
     end
   end
 end

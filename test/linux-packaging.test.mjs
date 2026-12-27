@@ -288,10 +288,21 @@ test('release.yml and client-ci.yml configure 6-target native desktop builds, AR
   assert.match(iss, /^ArchitecturesInstallIn64BitMode=\{#ArchAllowed\}$/m);
 
   const xcconfig = fs.readFileSync(path.join(REPO_ROOT, 'client', 'macos', 'Flutter', 'Flutter-Release.xcconfig'), 'utf8');
-  assert.match(xcconfig, /^ARCHS\s*=\s*\$\(ARCHS_STANDARD\)$/m);
-  assert.match(xcconfig, /^ONLY_ACTIVE_ARCH\s*=\s*YES$/m);
-  assert.doesNotMatch(xcconfig, /NATIVE_ARCH_ACTUAL/);
+  assert.match(xcconfig, /^YGG_HOST_ARCH_arm64\s*=\s*arm64$/m);
+  assert.match(xcconfig, /^YGG_HOST_ARCH_arm64e\s*=\s*arm64$/m);
+  assert.match(xcconfig, /^YGG_HOST_ARCH_x86_64\s*=\s*x86_64$/m);
+  assert.match(xcconfig, /^ARCHS\s*=\s*\$\(YGG_HOST_ARCH_\$\(NATIVE_ARCH_ACTUAL\)\)$/m);
+  assert.doesNotMatch(xcconfig, /^ARCHS\s*=\s*\$\(NATIVE_ARCH_ACTUAL\)$/m);
+  assert.doesNotMatch(xcconfig, /ARCHS_STANDARD/);
   assert.doesNotMatch(xcconfig, /^ARCHS\s*=\s*arm64$/m);
+
+  const podfile = fs.readFileSync(path.join(REPO_ROOT, 'client', 'macos', 'Podfile'), 'utf8');
+  assert.match(podfile, /build_settings\['YGG_HOST_ARCH_arm64'\]\s*=\s*'arm64'/);
+  assert.match(podfile, /build_settings\['YGG_HOST_ARCH_arm64e'\]\s*=\s*'arm64'/);
+  assert.match(podfile, /build_settings\['YGG_HOST_ARCH_x86_64'\]\s*=\s*'x86_64'/);
+  assert.match(podfile, /build_settings\['ARCHS'\]\s*=\s*'\$\(YGG_HOST_ARCH_\$\(NATIVE_ARCH_ACTUAL\)\)'/);
+  assert.doesNotMatch(podfile, /build_settings\['ARCHS'\]\s*=\s*'\$\(NATIVE_ARCH_ACTUAL\)'/);
+  assert.doesNotMatch(podfile, /build_settings\['ARCHS'\]\s*=\s*'arm64'/);
 
   for (const cmakeRel of [
     'client/windows/flutter/CMakeLists.txt',
