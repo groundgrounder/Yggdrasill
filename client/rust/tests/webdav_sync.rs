@@ -1,14 +1,16 @@
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{Arc, Mutex},
+    time::Duration,
 };
 
 use serde_json::{json, Value};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::{TcpListener, TcpStream},
+    sync::Notify,
     task::JoinHandle,
 };
 use ygg_rust_core::{
@@ -34,6 +36,24 @@ struct ServerState {
     files: BTreeMap<String, Vec<u8>>,
     requests: Vec<(String, String, Option<String>)>,
     fail_next_manifest: bool,
+    fail_manifest_on_nth_put: Option<usize>,
+    manifest_put_count: usize,
+    drop_once: BTreeSet<(String, String)>,
+    delay_files_ms: u64,
+    inflight: usize,
+    max_inflight: usize,
+    hold_put_suffix: Option<String>,
+    put_started: Option<Arc<Notify>>,
+    release_put: Option<Arc<Notify>>,
+}
+
+struct InflightGuard(Arc<Mutex<ServerState>>);
+
+impl Drop for InflightGuard {
+    fn drop(&mut self) {
+        let mut st = self.0.lock().unwrap();
+        st.inflight = st.inflight.saturating_sub(1);
+    }
 }
 
 struct MockDav {
@@ -198,6 +218,61 @@ async fn respond(mut stream: TcpStream, state: Arc<Mutex<ServerState>>) -> std::
     }
     let parent = path.rsplit_once('/').unwrap().0;
     let depth = header_value("depth");
+    let (drop_now, delay_ms, hold_gate) = {
+        let mut st = state.lock().unwrap();
+        let drop_key = st
+            .drop_once
+            .iter()
+            .find(|(m, suffix)| m == method && path.ends_with(suffix.as_str()))
+            .cloned();
+        let drop_now = if let Some(key) = drop_key {
+            st.drop_once.remove(&key);
+            true
+        } else {
+            false
+        };
+        let delay_ms = if st.delay_files_ms > 0 && path.contains("/files/") {
+            st.delay_files_ms
+        } else {
+            0
+        };
+        let hold_gate = if method == "PUT"
+            && st
+                .hold_put_suffix
+                .as_deref()
+                .is_some_and(|suffix| path.ends_with(suffix))
+        {
+            st.put_started.clone().zip(st.release_put.clone())
+        } else {
+            None
+        };
+        if path.contains("/files/") {
+            st.inflight += 1;
+            if st.inflight > st.max_inflight {
+                st.max_inflight = st.inflight;
+            }
+        }
+        (drop_now, delay_ms, hold_gate)
+    };
+    let _inflight_guard = path
+        .contains("/files/")
+        .then(|| InflightGuard(state.clone()));
+    if drop_now {
+        state
+            .lock()
+            .unwrap()
+            .requests
+            .push((method.into(), path.into(), depth.map(String::from)));
+        drop(stream);
+        return Ok(());
+    }
+    if let Some((started, release)) = hold_gate {
+        started.notify_waiters();
+        let _ = tokio::time::timeout(Duration::from_secs(5), release.notified()).await;
+    }
+    if delay_ms > 0 {
+        tokio::time::sleep(Duration::from_millis(delay_ms)).await;
+    }
     let (status, body) = {
         let mut state = state.lock().unwrap();
         state
@@ -215,9 +290,22 @@ async fn respond(mut stream: TcpStream, state: Arc<Mutex<ServerState>>) -> std::
                 "MKCOL" if state.dirs.insert(path.into()) => "201 Created",
                 "MKCOL" => "405 Method Not Allowed",
                 "PUT" if !state.dirs.contains(parent) => "409 Conflict",
-                "PUT" if state.fail_next_manifest && path.ends_with("/manifest.json") => {
-                    state.fail_next_manifest = false;
-                    "503 Service Unavailable"
+                "PUT" if path.ends_with("/manifest.json") => {
+                    state.manifest_put_count += 1;
+                    let nth = state.manifest_put_count;
+                    if state.fail_next_manifest {
+                        state.fail_next_manifest = false;
+                        "503 Service Unavailable"
+                    } else if state.fail_manifest_on_nth_put == Some(nth) {
+                        state.fail_manifest_on_nth_put = None;
+                        "503 Service Unavailable"
+                    } else {
+                        state.files.insert(
+                            path.into(),
+                            request[header_end..header_end + length].to_vec(),
+                        );
+                        "201 Created"
+                    }
                 }
                 "PUT"
                     if header_value("if-none-match") == Some("*")
@@ -1061,4 +1149,315 @@ async fn syncs_project_and_global_norms_with_encryption_conflicts_and_deletions(
     a.sync().await;
     b.sync().await;
     assert!(!global_path_b.exists());
+}
+
+fn load_bundled_sanguo_zip() -> Vec<u8> {
+    let zip_path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap()
+        .join("assets/bundled/sanguo.generated.zip");
+    fs::read(&zip_path).unwrap_or_else(|e| panic!("未找到随包三国资产 {}：{e}", zip_path.display()))
+}
+
+#[tokio::test]
+async fn bundled_sanguo_skips_empty_heals_partial_uploads_on_edit_and_writes_tombstone() {
+    let zip_bytes = load_bundled_sanguo_zip();
+
+    // 1. 空云端跳过上传（连续两轮均 0 请求触碰 sanguo-bundled）
+    let dav = MockDav::start().await;
+    let a = dav.device();
+    storage::init_workspace(a.path(), Some(&zip_bytes)).unwrap();
+    assert!(a
+        .0
+        .join("worlds")
+        .join(storage::BUNDLED_WORLD_ID)
+        .join(storage::BUNDLED_MANIFEST_FILENAME)
+        .is_file());
+
+    let first = a.sync().await;
+    assert_eq!(first.uploaded, 0);
+    assert!(dav
+        .requests()
+        .iter()
+        .all(|(_, path, _)| !path.contains(storage::BUNDLED_WORLD_ID)));
+    assert!(!dav
+        .state
+        .lock()
+        .unwrap()
+        .files
+        .contains_key("/dav/%E4%BA%91/index.json"));
+
+    dav.clear_requests();
+    let second = a.sync().await;
+    assert_eq!(second.uploaded, 0);
+    assert!(dav
+        .requests()
+        .iter()
+        .all(|(_, path, _)| !path.contains(storage::BUNDLED_WORLD_ID)));
+
+    // 2. 上次首次上传中断残留自愈（有 index 项、有 pending.json、无 manifest.json）
+    let mut fake_pending = serde_json::Map::new();
+    for i in 0..50 {
+        fake_pending.insert(
+            format!("files/世界书/设定/残留-{i}.txt"),
+            json!({
+                "plain_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+                "encrypted": false,
+                "updated_at": "2026-12-28T00:00:00Z",
+                "deleted": false
+            }),
+        );
+    }
+    {
+        let mut st = dav.state.lock().unwrap();
+        st.dirs
+            .insert("/dav/%E4%BA%91/works/sanguo-bundled".to_string());
+        st.files.insert(
+            "/dav/%E4%BA%91/index.json".to_string(),
+            serde_json::to_vec(&json!({
+                "sanguo-bundled": {
+                    "title": "三国演义",
+                    "updated_at": "2026-12-28T00:00:00Z",
+                    "deleted": false
+                }
+            }))
+            .unwrap(),
+        );
+        st.files.insert(
+            "/dav/%E4%BA%91/works/sanguo-bundled/pending.json".to_string(),
+            serde_json::to_vec(&json!({ "entries": fake_pending })).unwrap(),
+        );
+    }
+    dav.clear_requests();
+    a.sync().await;
+    let heal_reqs = dav.requests();
+    assert_eq!(
+        heal_reqs
+            .iter()
+            .filter(|(m, p, _)| m == "GET" && p.contains("/works/sanguo-bundled/files/"))
+            .count(),
+        0,
+        "自愈残留时严禁对 pending 项发起 GET 风暴"
+    );
+    assert!(heal_reqs
+        .iter()
+        .any(|(m, p, _)| m == "DELETE" && p.ends_with("/works/sanguo-bundled/pending.json")));
+    let healed_index: Value = serde_json::from_slice(&dav.get("index.json")).unwrap();
+    assert!(healed_index.get(storage::BUNDLED_WORLD_ID).is_none());
+    assert!(!dav
+        .state
+        .lock()
+        .unwrap()
+        .files
+        .contains_key("/dav/%E4%BA%91/works/sanguo-bundled/pending.json"));
+    assert!(a
+        .0
+        .join("worlds")
+        .join(storage::BUNDLED_WORLD_ID)
+        .join("meta.json")
+        .is_file());
+
+    // 3. 微改世界书文件（即使仍为 0 轮）后首次完整上传全部文件
+    let note_path = "files/世界书/世界概况/同步微改.txt";
+    a.write(storage::BUNDLED_WORLD_ID, note_path, b"edited");
+    a.sync().await;
+    let index_after_edit: Value = serde_json::from_slice(&dav.get("index.json")).unwrap();
+    assert_eq!(
+        index_after_edit[storage::BUNDLED_WORLD_ID]["deleted"],
+        json!(false)
+    );
+    let manifest: Value =
+        serde_json::from_slice(&dav.get("works/sanguo-bundled/manifest.json")).unwrap();
+    let manifest_map = manifest.as_object().unwrap();
+    assert!(
+        manifest_map.len() > 700,
+        "修改内置示例后应完整上传全部文件，实际 manifest 条数 {}",
+        manifest_map.len()
+    );
+    assert!(manifest_map.contains_key(note_path));
+    assert!(manifest_map.contains_key("meta.json"));
+
+    let b = dav.device();
+    b.sync().await;
+    assert_eq!(b.read(storage::BUNDLED_WORLD_ID, note_path), b"edited");
+
+    // 4. 本地删除此前跳过上传的未改动示例，仍写入轻量删除墓碑供新设备让位清理
+    let dav2 = MockDav::start().await;
+    let a2 = dav2.device();
+    storage::init_workspace(a2.path(), Some(&zip_bytes)).unwrap();
+    a2.sync().await;
+    storage::delete_world(a2.path(), storage::BUNDLED_WORLD_ID).unwrap();
+    a2.sync().await;
+
+    let tomb_index: Value = serde_json::from_slice(&dav2.get("index.json")).unwrap();
+    assert_eq!(
+        tomb_index[storage::BUNDLED_WORLD_ID]["deleted"],
+        json!(true)
+    );
+    let tomb_manifest: Value =
+        serde_json::from_slice(&dav2.get("works/sanguo-bundled/manifest.json")).unwrap();
+    let tomb_map = tomb_manifest.as_object().unwrap();
+    assert_eq!(tomb_map.len(), 1);
+    assert_eq!(tomb_map["meta.json"]["deleted"], json!(true));
+
+    let c = dav2.device();
+    storage::init_workspace(c.path(), Some(&zip_bytes)).unwrap();
+    c.sync().await;
+    assert!(!c.0.join("worlds").join(storage::BUNDLED_WORLD_ID).exists());
+}
+
+#[tokio::test]
+async fn concurrent_subdirs_transient_drop_retry_and_checkpoint_recovery() {
+    let dav = MockDav::start().await;
+    let a = dav.device();
+    let b = dav.device();
+    let work = a.work().id;
+
+    let file_count = 70usize;
+    for i in 0..file_count {
+        let rel = format!(
+            "files/世界书/设定/domain-{}/layer-{}/item-{i}.txt",
+            i % 7,
+            i % 3
+        );
+        a.write(&work, &rel, format!("payload-{i}").as_bytes());
+    }
+
+    {
+        let mut st = dav.state.lock().unwrap();
+        st.delay_files_ms = 20;
+        st.drop_once.insert(("PUT".into(), "/item-0.txt".into()));
+        // 第 1 次 manifest PUT（64 项 Checkpoint）成功，第 2 次最终 manifest PUT 注入 503 且绝不重试
+        st.fail_manifest_on_nth_put = Some(2);
+    }
+
+    let err = sync::run(a.path(), false).await.unwrap_err();
+    assert_eq!(err, "sync_webdav_http:503");
+
+    let (max_inflight, manifest_puts, remaining_drops) = {
+        let st = dav.state.lock().unwrap();
+        (st.max_inflight, st.manifest_put_count, st.drop_once.len())
+    };
+    assert!(
+        max_inflight >= 2,
+        "多子目录上传应真实并发，观测到 max_inflight={max_inflight}"
+    );
+    assert_eq!(manifest_puts, 2, "HTTP 503 不得触发自动重试");
+    assert_eq!(remaining_drops, 0, "单次传输层断连应被触发并重试成功");
+
+    let ckpt_manifest: Value =
+        serde_json::from_slice(&dav.get(&format!("works/{work}/manifest.json"))).unwrap();
+    let pending: Value =
+        serde_json::from_slice(&dav.get(&format!("works/{work}/pending.json"))).unwrap();
+    let ckpt_len = ckpt_manifest.as_object().unwrap().len();
+    let pending_len = pending["entries"].as_object().unwrap().len();
+    assert_eq!(ckpt_len, 64, "应在第 64 项写入增量 Checkpoint");
+    assert!(pending_len > 64);
+
+    // 恢复时跳过 64 项已 Checkpoint 条目，仅拉取剩余未确认项校验
+    dav.clear_requests();
+    {
+        let mut st = dav.state.lock().unwrap();
+        st.delay_files_ms = 0;
+    }
+    let expected_remaining = pending_len - ckpt_len;
+    a.sync().await;
+    let recovery_gets = dav
+        .requests()
+        .into_iter()
+        .filter(|(m, p, _)| m == "GET" && p.contains(&format!("/works/{work}/files/")))
+        .count();
+    assert_eq!(
+        recovery_gets, expected_remaining,
+        "recover_pending 应跳过 64 项已 Checkpoint 文件"
+    );
+    assert!(!dav
+        .state
+        .lock()
+        .unwrap()
+        .files
+        .contains_key(&format!("/dav/%E4%BA%91/works/{work}/pending.json")));
+
+    // 下载侧同样注入一次传输层断连，验证自动重试并完整拉取全部 70 项
+    dav.state
+        .lock()
+        .unwrap()
+        .drop_once
+        .insert(("GET".into(), "/item-1.txt".into()));
+    b.sync().await;
+    for i in 0..file_count {
+        let rel = format!(
+            "files/世界书/设定/domain-{}/layer-{}/item-{i}.txt",
+            i % 7,
+            i % 3
+        );
+        assert_eq!(b.read(&work, &rel), format!("payload-{i}").as_bytes());
+    }
+    assert!(dav.state.lock().unwrap().drop_once.is_empty());
+}
+
+#[tokio::test]
+async fn active_cancel_aborts_immediately_releases_lock_and_preserves_last_sync() {
+    let dav = MockDav::start().await;
+    let a = dav.device();
+    let work = a.work().id;
+    a.sync().await;
+    let prev_cfg = config::load(a.path()).unwrap();
+    assert!(prev_cfg.last_sync_at.is_some());
+    assert!(prev_cfg.last_sync_summary.is_some());
+
+    let started = Arc::new(Notify::new());
+    let release = Arc::new(Notify::new());
+    {
+        let mut st = dav.state.lock().unwrap();
+        st.hold_put_suffix = Some("cancel-target.md".into());
+        st.put_started = Some(started.clone());
+        st.release_put = Some(release.clone());
+    }
+    a.write(&work, "files/小说/cancel-target.md", b"in-flight");
+
+    let app_dir = a.path().to_string();
+    let handle = tokio::spawn(async move { sync::run(&app_dir, false).await });
+
+    tokio::time::timeout(Duration::from_secs(5), started.notified())
+        .await
+        .expect("PUT 请求应启动并进入挂起状态");
+    assert!(sync::cancel(a.path()), "运行中 sync::cancel 应返回 true");
+
+    let cancel_res = tokio::time::timeout(Duration::from_secs(5), handle)
+        .await
+        .expect("取消后 sync::run 应立即返回")
+        .unwrap();
+    assert_eq!(cancel_res.unwrap_err(), "sync_cancelled");
+    assert!(
+        !dav.state
+            .lock()
+            .unwrap()
+            .dirs
+            .contains("/dav/%E4%BA%91/ygg-sync-lock"),
+        "取消后必须干净释放远端 ygg-sync-lock"
+    );
+
+    let after_cancel_cfg = config::load(a.path()).unwrap();
+    assert_eq!(after_cancel_cfg.last_sync_at, prev_cfg.last_sync_at);
+    assert_eq!(
+        after_cancel_cfg.last_sync_summary,
+        prev_cfg.last_sync_summary
+    );
+
+    // 释放 mock 挂起门后，下一轮无需 force_unlock 即可直接获锁成功同步
+    {
+        let mut st = dav.state.lock().unwrap();
+        st.hold_put_suffix = None;
+        st.put_started = None;
+        st.release_put = None;
+    }
+    release.notify_waiters();
+    a.sync().await;
+    assert_eq!(
+        dav.get(&format!(
+            "works/{work}/files/files/%E5%B0%8F%E8%AF%B4/cancel-target.md"
+        )),
+        b"in-flight"
+    );
 }

@@ -219,6 +219,7 @@ class _AgentExtTestGateway
   Future<SyncRunReport> syncRun(
     String appDataDir, {
     bool forceUnlock = false,
+    void Function(SyncProgress progress)? onProgress,
   }) async {
     settings = _makeSettings(allowEditBuiltinSkills: cloudAllowEditAfterSync);
     return const SyncRunReport(
@@ -232,6 +233,9 @@ class _AgentExtTestGateway
       summary: 'completed',
     );
   }
+
+  @override
+  Future<bool> syncCancel(String appDataDir) async => false;
 
   @override
   Future<String> syncBackupWork(

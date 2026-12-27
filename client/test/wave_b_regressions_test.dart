@@ -165,6 +165,7 @@ class _WaveBGateway
   Future<SyncRunReport> syncRun(
     String appDataDir, {
     bool forceUnlock = false,
+    void Function(SyncProgress progress)? onProgress,
   }) async {
     davSyncCalls++;
     return const SyncRunReport(
@@ -178,6 +179,9 @@ class _WaveBGateway
       summary: 'ok',
     );
   }
+
+  @override
+  Future<bool> syncCancel(String appDataDir) async => false;
 
   @override
   Future<String> syncBackupWork(

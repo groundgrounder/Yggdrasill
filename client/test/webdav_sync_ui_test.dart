@@ -107,7 +107,9 @@ class _Gateway
   int saves = 0;
   int tested = 0;
   int runs = 0;
+  int cancels = 0;
   bool? lastForceUnlock;
+  void Function(SyncProgress progress)? lastOnProgress;
   int listedWorlds = 0;
   String? converted;
   String? restored;
@@ -148,10 +150,18 @@ class _Gateway
   Future<SyncRunReport> syncRun(
     String appDataDir, {
     bool forceUnlock = false,
+    void Function(SyncProgress progress)? onProgress,
   }) async {
     runs++;
     lastForceUnlock = forceUnlock;
+    lastOnProgress = onProgress;
     return pendingSync != null ? await pendingSync!.future : _report;
+  }
+
+  @override
+  Future<bool> syncCancel(String appDataDir) async {
+    cancels++;
+    return pendingSync != null && !pendingSync!.isCompleted;
   }
 
   @override
@@ -392,6 +402,76 @@ void main() {
       expect(gateway.lastForceUnlock, isTrue);
       expect(tempDir.listSync(recursive: true), isEmpty);
     },
+  );
+
+  testWidgets(
+    'settings card shows live progress updates and cancels an active sync',
+    (tester) async {
+      final gateway = _Gateway(_remote)
+        ..pendingSync = Completer<SyncRunReport>();
+      await _mount(tester, gateway);
+      await _openCard(tester);
+
+      final syncBtn = find.text('立即同步');
+      await tester.ensureVisible(syncBtn);
+      await tester.tap(syncBtn);
+      await tester.pump();
+
+      final progressFinder = find.byKey(const Key('webdav-sync-progress'));
+      final cancelBtn = find.byKey(const Key('webdav-cancel-sync-btn'));
+      expect(progressFinder, findsOneWidget);
+      expect(cancelBtn, findsOneWidget);
+      expect(find.text('正在连接云端…'), findsOneWidget);
+      final initialBar = tester.widget<LinearProgressIndicator>(
+        find.descendant(
+          of: progressFinder,
+          matching: find.byType(LinearProgressIndicator),
+        ),
+      );
+      expect(initialBar.value, isNull);
+
+      gateway.lastOnProgress!(
+        const SyncProgress(
+          phase: 'work',
+          label: '雾港',
+          completed: 3,
+          total: 10,
+        ),
+      );
+      await tester.pump();
+
+      expect(find.text('正在同步「雾港」（3/10）'), findsOneWidget);
+      final determinateBar = tester.widget<LinearProgressIndicator>(
+        find.descendant(
+          of: progressFinder,
+          matching: find.byType(LinearProgressIndicator),
+        ),
+      );
+      expect(determinateBar.value, closeTo(0.3, 0.001));
+
+      await tester.ensureVisible(cancelBtn);
+      await tester.tap(cancelBtn);
+      await tester.pump();
+
+      expect(gateway.cancels, 1);
+      expect(find.text('正在取消…'), findsOneWidget);
+      final cancellingBtn = tester.widget<ButtonStyleButton>(cancelBtn);
+      expect(cancellingBtn.onPressed, isNull);
+
+      gateway.pendingSync!.completeError(StateError('sync_cancelled'));
+      await tester.pumpAndSettle();
+
+      expect(progressFinder, findsNothing);
+      expect(cancelBtn, findsNothing);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('webdav-settings-card')),
+          matching: find.text('已取消同步'),
+        ),
+        findsOneWidget,
+      );
+    },
+    variant: const TargetPlatformVariant({TargetPlatform.linux}),
   );
 }
 
