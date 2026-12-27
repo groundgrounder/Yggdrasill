@@ -619,7 +619,9 @@ test('工作流 YAML 语法、cargokit 锁版与四端冷启动烟测接线', as
   assert.match(issText, /#define ArchAllowed "x64compatible"/);
   assert.match(issText, /ArchitecturesAllowed=\{#ArchAllowed\}/);
   const xcconfigText = await fs.readFile(path.join(repo, 'client/macos/Flutter/Flutter-Release.xcconfig'), 'utf8');
-  assert.match(xcconfigText, /^ARCHS\s*=\s*\$\(NATIVE_ARCH_ACTUAL\)$/m);
+  assert.match(xcconfigText, /^ARCHS\s*=\s*\$\(ARCHS_STANDARD\)$/m);
+  assert.match(xcconfigText, /^ONLY_ACTIVE_ARCH\s*=\s*YES$/m);
+  assert.doesNotMatch(xcconfigText, /NATIVE_ARCH_ACTUAL/);
   const nixClient = await fs.readFile(path.join(repo, 'nix/client.nix'), 'utf8');
   assert.ok(nixClient.includes('"--bin" "yggdrasill-mcp"'), 'nix/client.nix builds yggdrasill-mcp binary');
   assert.ok(nixClient.includes('$out/app/yggdrasill/yggdrasill-mcp'), 'nix/client.nix installs sibling helper');

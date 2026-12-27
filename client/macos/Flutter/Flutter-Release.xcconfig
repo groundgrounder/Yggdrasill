@@ -1,3 +1,4 @@
 #include? "Pods/Target Support Files/Pods-Runner/Pods-Runner.release.xcconfig"
 #include "ephemeral/Flutter-Generated.xcconfig"
-ARCHS = $(NATIVE_ARCH_ACTUAL)
+ARCHS = $(ARCHS_STANDARD)
+ONLY_ACTIVE_ARCH = YES

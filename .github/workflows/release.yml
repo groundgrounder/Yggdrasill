@@ -573,7 +573,7 @@ jobs:
           SANDBOX=$(/usr/libexec/PlistBuddy -c 'Print :com.apple.security.app-sandbox' "$ENTITLEMENTS_PATH")
           test "$SANDBOX" = false
 
-          node client/scripts/smoke-packaged-app.mjs --platform macos --app "$APP_BUNDLE" --json \
+          node client/scripts/smoke-packaged-app.mjs --platform macos --app "$APP_BUNDLE" --boot-ms 18000 --json \
             | tee "$RUNNER_TEMP/packaged-smoke-macos-${MATRIX_ARCH}.json"
 
           mkdir -p dist

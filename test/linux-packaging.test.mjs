@@ -216,6 +216,7 @@ test('release.yml and client-ci.yml configure 6-target native desktop builds, AR
     assert.ok(macStep, `${wfName} missing macOS DMG step`);
     assert.match(macStep.run, /test "\$\(uname -m\)" = "\$\{MATRIX_UNAME_ARCH\}"/);
     assert.match(macStep.run, /lipo -archs/);
+    assert.match(macStep.run, /smoke-packaged-app\.mjs --platform macos --app "\$APP_BUNDLE" --boot-ms 18000 --json/);
     assert.match(macStep.run, /ygg_rust_core\.framework\/ygg_rust_core/);
     assert.match(macStep.run, new RegExp(`dist/${wfName === 'release.yml' ? 'Yggdrasill-\\$\\{VERSION\\}' : 'yggdrasill'}-macos-\\$\\{MATRIX_ARCH\\}\\.dmg`));
 
@@ -287,7 +288,9 @@ test('release.yml and client-ci.yml configure 6-target native desktop builds, AR
   assert.match(iss, /^ArchitecturesInstallIn64BitMode=\{#ArchAllowed\}$/m);
 
   const xcconfig = fs.readFileSync(path.join(REPO_ROOT, 'client', 'macos', 'Flutter', 'Flutter-Release.xcconfig'), 'utf8');
-  assert.match(xcconfig, /^ARCHS\s*=\s*\$\(NATIVE_ARCH_ACTUAL\)$/m);
+  assert.match(xcconfig, /^ARCHS\s*=\s*\$\(ARCHS_STANDARD\)$/m);
+  assert.match(xcconfig, /^ONLY_ACTIVE_ARCH\s*=\s*YES$/m);
+  assert.doesNotMatch(xcconfig, /NATIVE_ARCH_ACTUAL/);
   assert.doesNotMatch(xcconfig, /^ARCHS\s*=\s*arm64$/m);
 
   for (const cmakeRel of [
