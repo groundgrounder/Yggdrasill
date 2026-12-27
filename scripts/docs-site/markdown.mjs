@@ -341,7 +341,7 @@ export function renderMarkdownDoc(docId, source, ctx) {
         pictureHtml,
         '<figcaption class="spec-foot">',
         `<span>${escapeHtml(specDiagram.tag)}</span>`,
-        `<a href="${escapeAttr(specDiagram.target)}">在架构沙盘中查看 ↗</a>`,
+        `<a href="${escapeAttr(specDiagram.target)}">在架构沙盘中查看 →</a>`,
         '</figcaption>',
         '</figure>',
       ].join('');

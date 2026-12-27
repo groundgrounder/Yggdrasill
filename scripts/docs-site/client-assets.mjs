@@ -29,9 +29,19 @@ export function renderSiteCss() {
   --ink-light: #141413;
   --ink-dark: #E6EDF3;
   --ink-2-light: #575651;
-  --ink-2-dark: #9198A1;
-  --ink-3-light: #8C8A83;
-  --ink-3-dark: #6E7681;
+  --ink-2-dark: #9EA7B2;
+  --ink-3-light: #6B6963;
+  --ink-3-dark: #848D97;
+  --link-light: #2B506E;
+  --link-dark: #8AB0CC;
+  --link-hover-light: #1D3B53;
+  --link-hover-dark: #A9C9E0;
+  --link-underline-light: rgba(43, 80, 110, 0.36);
+  --link-underline-dark: rgba(138, 176, 204, 0.42);
+  --link-code-bg-light: rgba(43, 80, 110, 0.08);
+  --link-code-bg-dark: rgba(138, 176, 204, 0.14);
+  --link-code-hover-light: rgba(43, 80, 110, 0.14);
+  --link-code-hover-dark: rgba(138, 176, 204, 0.22);
   --rule-light: rgba(20, 20, 19, 0.085);
   --rule-dark: rgba(230, 237, 243, 0.10);
   --rule-strong-light: rgba(20, 20, 19, 0.22);
@@ -59,6 +69,11 @@ export function renderSiteCss() {
   --ink: var(--ink-light);
   --ink-2: var(--ink-2-light);
   --ink-3: var(--ink-3-light);
+  --link: var(--link-light);
+  --link-hover: var(--link-hover-light);
+  --link-underline: var(--link-underline-light);
+  --link-code-bg: var(--link-code-bg-light);
+  --link-code-hover: var(--link-code-hover-light);
   --rule: var(--rule-light);
   --rule-strong: var(--rule-strong-light);
   --dot: var(--dot-light);
@@ -93,6 +108,11 @@ export function renderSiteCss() {
     --ink: var(--ink-dark);
     --ink-2: var(--ink-2-dark);
     --ink-3: var(--ink-3-dark);
+    --link: var(--link-dark);
+    --link-hover: var(--link-hover-dark);
+    --link-underline: var(--link-underline-dark);
+    --link-code-bg: var(--link-code-bg-dark);
+    --link-code-hover: var(--link-code-hover-dark);
     --rule: var(--rule-dark);
     --rule-strong: var(--rule-strong-dark);
     --dot: var(--dot-dark);
@@ -113,6 +133,11 @@ export function renderSiteCss() {
   --ink: var(--ink-dark);
   --ink-2: var(--ink-2-dark);
   --ink-3: var(--ink-3-dark);
+  --link: var(--link-dark);
+  --link-hover: var(--link-hover-dark);
+  --link-underline: var(--link-underline-dark);
+  --link-code-bg: var(--link-code-bg-dark);
+  --link-code-hover: var(--link-code-hover-dark);
   --rule: var(--rule-dark);
   --rule-strong: var(--rule-strong-dark);
   --dot: var(--dot-dark);
@@ -133,6 +158,11 @@ export function renderSiteCss() {
     --ink: light-dark(var(--ink-light), var(--ink-dark));
     --ink-2: light-dark(var(--ink-2-light), var(--ink-2-dark));
     --ink-3: light-dark(var(--ink-3-light), var(--ink-3-dark));
+    --link: light-dark(var(--link-light), var(--link-dark));
+    --link-hover: light-dark(var(--link-hover-light), var(--link-hover-dark));
+    --link-underline: light-dark(var(--link-underline-light), var(--link-underline-dark));
+    --link-code-bg: light-dark(var(--link-code-bg-light), var(--link-code-bg-dark));
+    --link-code-hover: light-dark(var(--link-code-hover-light), var(--link-code-hover-dark));
     --rule: light-dark(var(--rule-light), var(--rule-dark));
     --rule-strong: light-dark(var(--rule-strong-light), var(--rule-strong-dark));
     --dot: light-dark(var(--dot-light), var(--dot-dark));
@@ -444,7 +474,7 @@ button, input {
 
 .col-nav {
   border-right: 1px solid var(--rule);
-  padding: 26px 14px 72px;
+  padding: 18px 12px 32px;
   position: sticky;
   top: var(--topbar-h);
   height: calc(100svh - var(--topbar-h));
@@ -453,15 +483,15 @@ button, input {
 }
 
 .nav-sec {
-  margin-bottom: 24px;
+  margin-bottom: 15px;
 }
 
 .nav-sec-head {
   font-size: 11.5px;
   font-weight: 600;
   color: var(--ink-3);
-  padding: 0 12px;
-  margin: 0 0 6px;
+  padding: 0 10px;
+  margin: 0 0 4px;
   letter-spacing: 0.03em;
 }
 
@@ -476,11 +506,11 @@ button, input {
 
 .nav-row {
   width: 100%;
-  padding: 5.5px 12px;
+  padding: 4px 10px;
   border-radius: 5px;
   text-decoration: none;
-  font-size: 13.5px;
-  line-height: 1.5;
+  font-size: 13px;
+  line-height: 1.45;
   color: var(--ink-2);
   display: block;
   transition: background-color var(--ease-fast), color var(--ease-fast);
@@ -506,6 +536,57 @@ button, input {
   width: 100%;
   max-width: 720px;
   min-width: 0;
+}
+
+.doc-breadcrumb {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0 0 14px;
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--ink-3);
+}
+.doc-breadcrumb a {
+  color: var(--link);
+  text-decoration: none;
+  transition: color var(--ease-fast);
+}
+.doc-breadcrumb a:hover {
+  color: var(--link-hover);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.doc-breadcrumb-sep {
+  color: var(--ink-3);
+  user-select: none;
+}
+
+.doc-inline-toc {
+  display: none;
+  margin: 0 0 22px;
+}
+.doc-inline-toc-body {
+  padding: 8px 14px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.doc-inline-toc-link {
+  display: block;
+  padding: 4px 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--link);
+  text-decoration: none;
+}
+.doc-inline-toc-link.level-3 {
+  padding-left: 14px;
+}
+.doc-inline-toc-link:hover {
+  color: var(--link-hover);
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 .doc-prose {
@@ -747,19 +828,30 @@ button, input {
   margin: 6px 0 4px;
 }
 
-.doc-prose a,
-.doc-foot a,
+.doc-prose a:not(.heading-anchor):not(.entry-col):not(.readme-card-link),
+.doc-foot a:not(.pager-link),
 .insp-doc-link {
-  color: var(--ink);
+  color: var(--link);
   text-decoration: underline;
-  text-decoration-color: var(--rule-strong);
+  text-decoration-color: var(--link-underline);
   text-underline-offset: 3.5px;
-  transition: text-decoration-color var(--ease-fast);
+  transition: color var(--ease-fast), text-decoration-color var(--ease-fast);
 }
-.doc-prose a:hover,
-.doc-foot a:hover,
+.doc-prose a:not(.heading-anchor):not(.entry-col):not(.readme-card-link):hover,
+.doc-foot a:not(.pager-link):hover,
 .insp-doc-link:hover {
-  text-decoration-color: var(--ink);
+  color: var(--link-hover);
+  text-decoration-color: currentColor;
+}
+
+a.ext-link:not(.readme-card-link)::after {
+  content: "\\00a0↗";
+  font-family: var(--font-mono);
+  font-size: 0.78em;
+  font-weight: 400;
+  display: inline;
+  white-space: nowrap;
+  text-decoration: none;
 }
 
 /* Borderless inline code so Chinese prose flows smoothly */
@@ -770,6 +862,18 @@ button, input {
   border-radius: 4px;
   background: var(--code-inline);
   color: var(--ink);
+}
+
+.doc-prose a code,
+.dir-ref-link code {
+  color: var(--link);
+  background: var(--link-code-bg);
+  transition: color var(--ease-fast), background-color var(--ease-fast);
+}
+.doc-prose a:hover code,
+.dir-ref-link:hover code {
+  color: var(--link-hover);
+  background: var(--link-code-hover);
 }
 
 /* Spec drafting dot-grid container (solid 1px border in light & dark) */
@@ -802,15 +906,19 @@ button, input {
   color: var(--ink-3);
 }
 
+.doc-prose .spec-foot a:not(.heading-anchor):not(.entry-col):not(.readme-card-link),
 .spec-foot a {
   font-family: var(--font-mono);
   font-size: 11.5px;
-  color: var(--ink-2);
+  color: var(--link);
   text-decoration: none;
   transition: color var(--ease-fast);
 }
+.doc-prose .spec-foot a:not(.heading-anchor):not(.entry-col):not(.readme-card-link):hover,
 .spec-foot a:hover {
-  color: var(--ink);
+  color: var(--link-hover);
+  text-decoration: underline;
+  text-decoration-color: currentColor;
 }
 
 /* Regular images */
@@ -952,6 +1060,7 @@ button, input {
   border: 1px solid var(--rule);
   border-radius: 6px;
   background: var(--bg);
+  overflow: hidden;
 }
 .doc-details summary {
   padding: 10px 14px;
@@ -960,6 +1069,9 @@ button, input {
   font-weight: 500;
   color: var(--ink);
   background: var(--surface);
+}
+.doc-details[open] > summary {
+  border-bottom: 1px solid var(--rule);
 }
 .doc-details-body {
   padding: 12px 14px 4px;
@@ -990,10 +1102,18 @@ button, input {
 .pager-link {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 3px;
   text-decoration: none !important;
   color: var(--ink);
-  padding: 6px 0;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  padding: 12px 16px;
+  background: transparent;
+  transition: background-color var(--ease-fast), border-color var(--ease-fast);
+}
+.pager-link:hover {
+  background: var(--surface-hover);
+  border-color: var(--rule-strong);
 }
 .pager-link.is-next {
   text-align: right;
@@ -1007,12 +1127,12 @@ button, input {
 .pager-title {
   font-size: 14px;
   font-weight: 500;
-  text-decoration: underline;
-  text-decoration-color: var(--rule-strong);
-  text-underline-offset: 3px;
+  color: var(--link);
+  text-decoration: none;
+  transition: color var(--ease-fast);
 }
 .pager-link:hover .pager-title {
-  text-decoration-color: var(--ink);
+  color: var(--link-hover);
 }
 
 /* Right TOC column (clean outline, no underline rule) */
@@ -1146,6 +1266,12 @@ button, input {
 .rail-step:hover {
   background: var(--surface-hover);
 }
+.rail-step.is-related:not([aria-pressed="true"]) {
+  background: var(--surface);
+}
+.rail-step.is-related:not([aria-pressed="true"]) .rail-step-title {
+  color: var(--link);
+}
 .rail-step[aria-pressed="true"] {
   background: var(--solid-bg);
   color: var(--solid-ink);
@@ -1169,15 +1295,25 @@ button, input {
   font-family: var(--font-mono);
   font-size: 11.5px;
   font-variant-numeric: tabular-nums;
-  opacity: 0.52;
+  color: var(--ink-3);
+  opacity: 1;
+}
+.rail-step[aria-pressed="true"] .rail-step-idx {
+  color: inherit;
+  opacity: 0.78;
 }
 
 .rail-step-brief {
   font-size: 12.5px;
   line-height: 1.55;
-  opacity: 0.78;
+  color: var(--ink-2);
+  opacity: 1;
   display: block;
   text-wrap: pretty;
+}
+.rail-step[aria-pressed="true"] .rail-step-brief {
+  color: inherit;
+  opacity: 0.84;
 }
 
 .rail-detail {
@@ -1216,6 +1352,12 @@ button, input {
 }
 .dir-cell:hover {
   background: var(--surface-hover);
+}
+.dir-cell.is-related:not([aria-pressed="true"]) {
+  background: var(--surface);
+}
+.dir-cell.is-related:not([aria-pressed="true"]) .dir-cell-name {
+  color: var(--link);
 }
 .dir-cell[aria-pressed="true"] {
   background: var(--solid-bg);
@@ -1331,6 +1473,38 @@ button, input {
   gap: 14px;
 }
 
+.insp-rel-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.insp-rel-btn {
+  appearance: none;
+  border: 1px solid var(--rule);
+  background: var(--surface);
+  color: var(--link);
+  border-radius: 4px;
+  padding: 3px 9px;
+  font-size: 12px;
+  line-height: 1.4;
+  cursor: pointer;
+  transition: background-color var(--ease-fast), border-color var(--ease-fast), color var(--ease-fast);
+}
+.insp-rel-btn:hover {
+  background: var(--surface-hover);
+  border-color: var(--rule-strong);
+  color: var(--link-hover);
+}
+.insp-rel-btn code {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  padding: 0;
+  background: none;
+  color: inherit;
+}
+
 /* ---------- 4-Column Swiss Directory Tables (Commands & Skills) ---------- */
 .filter-pills {
   display: flex;
@@ -1380,7 +1554,21 @@ button, input {
   width: 100%;
   table-layout: fixed;
   border-collapse: collapse;
-  border-top: 1px solid var(--rule-strong);
+}
+
+.dir-table thead th {
+  text-align: left;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink-3);
+  padding: 8px 20px 8px 0;
+  border-bottom: 1px solid var(--rule-strong);
+  white-space: nowrap;
+}
+
+.dir-table thead th:last-child {
+  text-align: right;
+  padding-right: 0;
 }
 
 .dir-table tr.is-linked {
@@ -1413,7 +1601,7 @@ button, input {
 
 .dir-usage {
   font-family: var(--font-mono);
-  font-size: 11.5px;
+  font-size: 12px;
   line-height: 1.55;
   color: var(--ink-3);
   display: block;
@@ -1449,21 +1637,23 @@ button, input {
   padding: 0;
   font-size: 12.5px;
   line-height: 1.55;
-  color: var(--ink-2);
+  color: var(--link);
   cursor: pointer;
   text-decoration: underline;
-  text-decoration-color: var(--rule);
+  text-decoration-color: var(--link-underline);
   text-underline-offset: 3px;
   transition: color var(--ease-fast), text-decoration-color var(--ease-fast);
 }
 .dir-ref-btn:hover,
 .dir-ref-link:hover {
-  color: var(--ink);
-  text-decoration-color: var(--ink);
+  color: var(--link-hover);
+  text-decoration-color: currentColor;
 }
 .dir-ref-link code {
   font-family: var(--font-mono);
-  font-size: 11.5px;
+  font-size: 12px;
+  padding: 1px 5px;
+  border-radius: 4px;
 }
 
 .dir-ref-sep {
@@ -1488,15 +1678,20 @@ button, input {
 }
 
 .dir-go a {
-  color: var(--ink-2);
+  color: var(--link);
   text-decoration: none;
   transition: color var(--ease-fast);
 }
 .dir-go a:hover {
-  color: var(--ink);
+  color: var(--link-hover);
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 @container (width < 680px) {
+  .dir-table {
+    border-top: 1px solid var(--rule-strong);
+  }
   .dir-table,
   .dir-table tbody,
   .dir-table tr,
@@ -1640,7 +1835,7 @@ dialog::backdrop {
 
 .search-kind {
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: 11px;
   padding: 1px 6px;
   border-radius: 4px;
   background: var(--code-inline);
@@ -1691,7 +1886,7 @@ dialog::backdrop {
 }
 .search-footer kbd {
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 11px;
   padding: 1px 4px;
   border: 1px solid var(--rule);
   border-radius: 3px;
@@ -1832,6 +2027,9 @@ dialog::backdrop {
   .col-nav,
   .col-toc {
     display: none;
+  }
+  .doc-inline-toc:not([hidden]) {
+    display: block;
   }
   .col-main {
     padding: 26px 22px 72px;
@@ -2187,15 +2385,101 @@ export function renderSiteAppJs() {
       buildReadmeEntryColumnsHtml() + rest;
   }
 
-  var outlineObserver = null;
+  var tocHeadingEls = [];
+  var tocActiveSlug = '';
+  var tocRaf = 0;
+
+  function revealActiveNav(container) {
+    if (!container) return;
+    var active = qs('.nav-row[aria-current="page"]', container);
+    if (!active) return;
+    var cRect = container.getBoundingClientRect();
+    var aRect = active.getBoundingClientRect();
+    if (cRect.height <= 0) return;
+    if (aRect.top < cRect.top || aRect.bottom > cRect.bottom) {
+      active.scrollIntoView({block: 'nearest'});
+    }
+  }
+
+  function setActiveTocItem(slug) {
+    if (!slug || slug === tocActiveSlug) return;
+    tocActiveSlug = slug;
+    var tocHost = qs('#outline-toc');
+    if (!tocHost) return;
+    var activeEl = null;
+    qsa('.toc-item', tocHost).forEach(function (a) {
+      var match = a.getAttribute('data-toc-slug') === slug;
+      a.classList.toggle('active', match);
+      if (match) activeEl = a;
+    });
+    if (activeEl) {
+      var stickyBox = activeEl.closest('.toc-sticky');
+      if (stickyBox && stickyBox.scrollHeight > stickyBox.clientHeight) {
+        var bRect = stickyBox.getBoundingClientRect();
+        var iRect = activeEl.getBoundingClientRect();
+        if (iRect.top < bRect.top + 8) {
+          stickyBox.scrollTop = Math.max(0, stickyBox.scrollTop - (bRect.top + 8 - iRect.top));
+        } else if (iRect.bottom > bRect.bottom - 8) {
+          stickyBox.scrollTop += (iRect.bottom - (bRect.bottom - 8));
+        }
+      }
+    }
+  }
+
+  function syncActiveToc() {
+    tocRaf = 0;
+    if (state.mode !== 'read' || !tocHeadingEls.length) return;
+    var scrollY = window.scrollY || window.pageYOffset || 0;
+    var docHeight = document.documentElement.scrollHeight;
+    var nextSlug = tocHeadingEls[0].getAttribute('id');
+    if (scrollY <= 4) {
+      nextSlug = tocHeadingEls[0].getAttribute('id');
+    } else if (docHeight - (scrollY + window.innerHeight) <= 24) {
+      nextSlug = tocHeadingEls[tocHeadingEls.length - 1].getAttribute('id');
+    } else {
+      var threshold = 104;
+      for (var i = 0; i < tocHeadingEls.length; i++) {
+        if (tocHeadingEls[i].getBoundingClientRect().top <= threshold) {
+          nextSlug = tocHeadingEls[i].getAttribute('id');
+        } else {
+          break;
+        }
+      }
+    }
+    setActiveTocItem(nextSlug);
+  }
+
+  function scheduleTocSync() {
+    if (tocRaf) return;
+    tocRaf = requestAnimationFrame(syncActiveToc);
+  }
 
   function renderReadDoc(docId, anchor) {
     var doc = docById.get(docId) || docById.get(defaultDocId) || DATA.docs[0];
     state.docId = doc.id;
 
+    var navEl = qs('#read-nav');
+    var prevNavScroll = navEl ? navEl.scrollTop : 0;
     var navHtml = buildNavHtml(doc.id);
-    qs('#read-nav').innerHTML = navHtml;
+    navEl.innerHTML = navHtml;
+    navEl.scrollTop = prevNavScroll;
+    revealActiveNav(navEl);
     qs('#drawer-nav-body').innerHTML = navHtml;
+
+    var group = groupById.get(doc.group);
+    var breadcrumbEl = qs('#doc-breadcrumb');
+    if (breadcrumbEl) {
+      if (doc.id === 'docs/README.md') {
+        breadcrumbEl.hidden = true;
+        breadcrumbEl.innerHTML = '';
+      } else {
+        breadcrumbEl.hidden = false;
+        breadcrumbEl.innerHTML =
+          '<a href="' + esc(makeHash({doc: 'docs/README.md'})) + '">文档总览</a>' +
+          '<span class="doc-breadcrumb-sep" aria-hidden="true">/</span>' +
+          '<span>' + esc(group ? group.label : '') + '</span>';
+      }
+    }
 
     var prose = qs('#doc-prose');
     var html = doc.id === 'docs/README.md' ? decorateReadmeHtml(doc.html) : doc.html;
@@ -2224,7 +2508,6 @@ export function renderSiteAppJs() {
       });
     });
 
-    var group = groupById.get(doc.group);
     qs('#doc-foot-meta').innerHTML =
       '<span>' + esc(group ? group.label : '') + ' · ' + esc(doc.id) + '</span>' +
       '<span>' + doc.charCount + ' 字</span>';
@@ -2243,33 +2526,45 @@ export function renderSiteAppJs() {
 
     var tocHost = qs('#outline-toc');
     var tocHeadings = doc.headings.filter(function (h) { return h.level === 2 || h.level === 3; });
+    tocActiveSlug = '';
     if (tocHeadings.length === 0) {
       tocHost.innerHTML = '<span class="toc-empty">无二级小节</span>';
+      tocHeadingEls = [];
     } else {
       tocHost.innerHTML = tocHeadings.map(function (h, i) {
         var activeCls = i === 0 ? ' active' : '';
         return '<a class="toc-item level-' + h.level + activeCls + '" data-toc-slug="' + esc(h.slug) + '" href="' + esc(makeHash({doc: doc.id, sec: h.slug})) + '">' + esc(h.text) + '</a>';
       }).join('');
+      tocActiveSlug = tocHeadings[0].slug;
+      tocHeadingEls = qsa('h2[id], h3[id]', prose);
     }
 
-    if (outlineObserver) outlineObserver.disconnect();
-    if ('IntersectionObserver' in window && tocHeadings.length > 0) {
-      var headingsEls = qsa('h2[id], h3[id]', prose);
-      outlineObserver = new IntersectionObserver(function (entries) {
-        var visible = entries.filter(function (e) { return e.isIntersecting; });
-        if (!visible.length) return;
-        var slug = visible[0].target.getAttribute('id');
-        qsa('.toc-item', tocHost).forEach(function (a) {
-          a.classList.toggle('active', a.getAttribute('data-toc-slug') === slug);
+    var inlineToc = qs('#doc-inline-toc');
+    var inlineTocBody = qs('#doc-inline-toc-body');
+    if (inlineToc && inlineTocBody) {
+      if (doc.id !== 'docs/README.md' && tocHeadings.length >= 2) {
+        inlineToc.hidden = false;
+        inlineToc.open = false;
+        inlineTocBody.innerHTML = tocHeadings.map(function (h) {
+          return '<a class="doc-inline-toc-link level-' + h.level + '" data-toc-slug="' + esc(h.slug) + '" href="' + esc(makeHash({doc: doc.id, sec: h.slug})) + '">' + esc(h.text) + '</a>';
+        }).join('');
+        qsa('a', inlineTocBody).forEach(function (link) {
+          link.addEventListener('click', function () {
+            inlineToc.open = false;
+          });
         });
-      }, {rootMargin: '-60px 0px -70% 0px', threshold: 0});
-      headingsEls.forEach(function (el) { outlineObserver.observe(el); });
+      } else {
+        inlineToc.hidden = true;
+        inlineToc.open = false;
+        inlineTocBody.innerHTML = '';
+      }
     }
 
     if (anchor) {
       scrollToHeading(anchor, true);
     } else {
       window.scrollTo({top: 0, behavior: 'auto'});
+      scheduleTocSync();
     }
   }
 
@@ -2282,9 +2577,7 @@ export function renderSiteAppJs() {
       var target = document.getElementById(anchor);
       if (!target) return;
       target.scrollIntoView({behavior: instant ? 'auto' : 'smooth', block: 'start'});
-      qsa('.toc-item').forEach(function (a) {
-        a.classList.toggle('active', a.getAttribute('data-toc-slug') === anchor);
-      });
+      setActiveTocItem(anchor);
     };
     if (instant) {
       doScroll();
@@ -2344,13 +2637,28 @@ export function renderSiteAppJs() {
       var active = btn.getAttribute('data-sandbox-kind') === state.sandboxTarget.kind &&
                    btn.getAttribute('data-sandbox-id') === state.sandboxTarget.id;
       btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      btn.classList.remove('is-related');
     });
 
     var host = qs('#rail-insp');
     if (state.sandboxTarget.kind === 'module') {
       var mod = DATA.sandboxModules.find(function (m) { return m.id === state.sandboxTarget.id; }) || DATA.sandboxModules[0];
+      var relatedSteps = DATA.routingSteps.filter(function (s) {
+        return Array.isArray(s.modules) && s.modules.indexOf(mod.id) !== -1;
+      });
+      relatedSteps.forEach(function (st) {
+        var el = qs('[data-sandbox-kind="step"][data-sandbox-id="' + st.id + '"]');
+        if (el) el.classList.add('is-related');
+      });
+      var relStepHtml = relatedSteps.length
+        ? '<div class="insp-row"><span class="insp-row-label">参与路由工序</span><div class="insp-rel-list">' +
+            relatedSteps.map(function (st) {
+              return '<button type="button" class="insp-rel-btn" data-sandbox-jump-kind="step" data-sandbox-jump-id="' + esc(st.id) + '">' + esc(st.step + ' ' + st.name) + '</button>';
+            }).join('') +
+          '</div></div>'
+        : '';
       var mLinks = mod.docLinks.map(function (l) {
-        return '<a class="insp-doc-link" href="' + esc(makeHash({doc: l.doc, sec: l.anchor})) + '">' + esc(l.label) + ' ↗</a>';
+        return '<a class="insp-doc-link" href="' + esc(makeHash({doc: l.doc, sec: l.anchor})) + '">' + esc(l.label) + ' →</a>';
       }).join('');
       host.innerHTML =
         '<div>' +
@@ -2362,28 +2670,53 @@ export function renderSiteAppJs() {
           '<div class="insp-row"><span class="insp-row-label">结构速览</span><pre class="pre-box">' + esc(mod.structure) + '</pre></div>' +
           '<div class="insp-row"><span class="insp-row-label">客户端位置</span><span>' + esc(mod.clientEntry) + '</span></div>' +
           '<div class="insp-row"><span class="insp-row-label">命令行入口</span><code>' + esc(mod.cliEntry) + '</code></div>' +
+          relStepHtml +
         '</div>' +
         '<div class="insp-row"><span class="insp-row-label">规范文档</span><div class="insp-links">' + mLinks + '</div></div>';
-      return;
+    } else {
+      var st = DATA.routingSteps.find(function (s) { return s.id === state.sandboxTarget.id; }) || DATA.routingSteps[0];
+      var relatedMods = (Array.isArray(st.modules) ? st.modules : []).map(function (mid) {
+        return DATA.sandboxModules.find(function (m) { return m.id === mid; });
+      }).filter(Boolean);
+      relatedMods.forEach(function (mod) {
+        var el = qs('[data-sandbox-kind="module"][data-sandbox-id="' + mod.id + '"]');
+        if (el) el.classList.add('is-related');
+      });
+      var relModHtml = relatedMods.length
+        ? '<div class="insp-row"><span class="insp-row-label">关联目录模块</span><div class="insp-rel-list">' +
+            relatedMods.map(function (mod) {
+              return '<button type="button" class="insp-rel-btn" data-sandbox-jump-kind="module" data-sandbox-jump-id="' + esc(mod.id) + '"><code>' + esc(mod.name) + '</code></button>';
+            }).join('') +
+          '</div></div>'
+        : '';
+      var sLinks = st.docLinks.map(function (l) {
+        return '<a class="insp-doc-link" href="' + esc(makeHash({doc: l.doc, sec: l.anchor})) + '">' + esc(l.label) + ' →</a>';
+      }).join('');
+      var totalSteps = DATA.routingSteps.length < 10 ? '0' + DATA.routingSteps.length : String(DATA.routingSteps.length);
+      host.innerHTML =
+        '<div>' +
+          '<div class="insp-head">' +
+            '<h2 class="insp-title">' + esc(st.name) + '</h2>' +
+            '<span class="mono insp-badge">路由工序 ' + esc(st.step) + ' / ' + esc(totalSteps) + '</span>' +
+          '</div>' +
+          '<p class="insp-summary">' + esc(st.summary) + '</p>' +
+          '<div class="insp-row"><span class="insp-row-label">关键文件与数据流</span><span>' + esc(st.io) + '</span></div>' +
+          '<div class="insp-row"><span class="insp-row-label">客户端位置</span><span>' + esc(st.clientEntry) + '</span></div>' +
+          '<div class="insp-row"><span class="insp-row-label">命令行入口</span><code>' + esc(st.cliEntry) + '</code></div>' +
+          relModHtml +
+        '</div>' +
+        '<div class="insp-row"><span class="insp-row-label">规范文档</span><div class="insp-links">' + sLinks + '</div></div>';
     }
 
-    var st = DATA.routingSteps.find(function (s) { return s.id === state.sandboxTarget.id; }) || DATA.routingSteps[0];
-    var sLinks = st.docLinks.map(function (l) {
-      return '<a class="insp-doc-link" href="' + esc(makeHash({doc: l.doc, sec: l.anchor})) + '">' + esc(l.label) + ' ↗</a>';
-    }).join('');
-    var totalSteps = DATA.routingSteps.length < 10 ? '0' + DATA.routingSteps.length : String(DATA.routingSteps.length);
-    host.innerHTML =
-      '<div>' +
-        '<div class="insp-head">' +
-          '<h2 class="insp-title">' + esc(st.name) + '</h2>' +
-          '<span class="mono insp-badge">路由工序 ' + esc(st.step) + ' / ' + esc(totalSteps) + '</span>' +
-        '</div>' +
-        '<p class="insp-summary">' + esc(st.summary) + '</p>' +
-        '<div class="insp-row"><span class="insp-row-label">关键文件与数据流</span><span>' + esc(st.io) + '</span></div>' +
-        '<div class="insp-row"><span class="insp-row-label">客户端位置</span><span>' + esc(st.clientEntry) + '</span></div>' +
-        '<div class="insp-row"><span class="insp-row-label">命令行入口</span><code>' + esc(st.cliEntry) + '</code></div>' +
-      '</div>' +
-      '<div class="insp-row"><span class="insp-row-label">规范文档</span><div class="insp-links">' + sLinks + '</div></div>';
+    qsa('[data-sandbox-jump-id]', host).forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        state.sandboxTarget = {
+          kind: btn.getAttribute('data-sandbox-jump-kind'),
+          id: btn.getAttribute('data-sandbox-jump-id'),
+        };
+        updateSandbox();
+      });
+    });
   }
 
   /* ---------- Sandbox Subview 2: 4-Column Swiss Directory Tables ---------- */
@@ -2416,8 +2749,9 @@ export function renderSiteAppJs() {
     var cmds = DATA.commands.filter(function (c) { return state.matrixBoard === 'all' || c.board === state.matrixBoard; });
     var skills = DATA.skills.filter(function (s) { return state.matrixBoard === 'all' || s.board === state.matrixBoard; });
 
-    qs('#matrix-cmd-heading').textContent = '命令行工具（' + cmds.length + ' 项顶层子命令）';
-    qs('#matrix-skill-heading').textContent = '官方技能集（yggdrasill-skills ' + DATA.meta.skillsTag + ' · ' + skills.length + ' 项技能）';
+    var activeBoard = state.matrixBoard !== 'all' ? boardById.get(state.matrixBoard) : null;
+    qs('#matrix-cmd-heading').textContent = activeBoard ? '命令行工具 · ' + activeBoard.label : '命令行工具';
+    qs('#matrix-skill-heading').textContent = '官方技能集（yggdrasill-skills ' + DATA.meta.skillsTag + (activeBoard ? ' · ' + activeBoard.label : '') + '）';
 
     var cmdHost = qs('#matrix-commands');
     cmdHost.innerHTML = cmds.map(function (cmd) {
@@ -2431,7 +2765,7 @@ export function renderSiteAppJs() {
         '<td class="dir-cmd"><code>' + esc(cmd.name) + '</code><span class="dir-usage">' + esc(formatCommandUsage(cmd)) + '</span></td>' +
         '<td class="dir-desc">' + esc(cmd.summary) + '</td>' +
         '<td class="dir-skills">' + skillHtml + '</td>' +
-        '<td class="dir-go"><a href="' + esc(makeHash({doc: cmd.doc, sec: cmd.anchor})) + '">参考 ↗</a></td>' +
+        '<td class="dir-go"><a href="' + esc(makeHash({doc: cmd.doc, sec: cmd.anchor})) + '">参考 →</a></td>' +
       '</tr>';
     }).join('');
 
@@ -2449,7 +2783,7 @@ export function renderSiteAppJs() {
         '<td class="dir-desc">' + esc(sk.summary) + '</td>' +
         '<td class="dir-skills">' + cmdHtml + '</td>' +
         '<td class="dir-go"><div class="dir-go-stack">' +
-          '<a href="' + esc(guideHref) + '" title="' + esc(sk.doc.label) + '" aria-label="查看指南章节：' + esc(sk.doc.label) + '">指南 ↗</a>' +
+          '<a href="' + esc(guideHref) + '" title="' + esc(sk.doc.label) + '" aria-label="查看指南章节：' + esc(sk.doc.label) + '">指南 →</a>' +
           '<a href="' + esc(sk.url) + '" target="_blank" rel="noopener noreferrer" aria-label="查看技能仓库：' + esc(sk.id) + '">仓库 ↗</a>' +
         '</div></td>' +
       '</tr>';
@@ -2681,15 +3015,18 @@ export function renderSiteAppJs() {
       drawerReady = false;
       drawer.showModal();
       openBtn.setAttribute('aria-expanded', 'true');
+      var drawerNav = qs('#drawer-nav-body');
       if (typeof CSS !== 'undefined' && CSS.supports && !CSS.supports('scroll-initial-target', 'nearest')) {
         scroller.scrollTo({left: scroller.offsetWidth, behavior: 'instant'});
         requestAnimationFrame(function () {
           requestAnimationFrame(function () {
             scroller.scrollTo({left: 0, behavior: 'auto'});
+            revealActiveNav(drawerNav);
           });
         });
       } else {
         scroller.scrollTo({left: 0, behavior: 'auto'});
+        requestAnimationFrame(function () { revealActiveNav(drawerNav); });
       }
     }
 
@@ -2838,6 +3175,8 @@ export function renderSiteAppJs() {
         }
       });
     });
+    window.addEventListener('scroll', scheduleTocSync, {passive: true});
+    window.addEventListener('resize', scheduleTocSync, {passive: true});
   }
 
   /* ---------- Boot ---------- */

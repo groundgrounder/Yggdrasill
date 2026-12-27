@@ -115,6 +115,10 @@ test('docs-site-3：数据包收录 27 篇文档（剔除根 README.md）、17 �
   const docsReadme = data.docs.find(d => d.id === 'docs/README.md');
   assert.ok(docsReadme.outgoing.includes('docs/参考/小说.md'));
   assert.ok(docsReadme.outgoing.includes('client/README.md'));
+  assert.ok(docsReadme.outgoing.includes('client/DESIGN.md'));
+  assert.ok(docsReadme.outgoing.includes('presets/README.md'));
+  assert.ok(docsReadme.outgoing.includes('CHANGELOG.md'));
+  assert.ok(docsReadme.html.includes('工程说明'), 'docs/README.md 应覆盖全部 5 组');
   assert.equal(docsReadme.html.includes('vis-doc-map'), false, 'docs/README.md 不应再包含已移除的 vis-doc-map');
   assert.equal(docsReadme.html.includes('可视化文档站'), false);
 
@@ -158,8 +162,13 @@ test('docs-site-3：数据包收录 27 篇文档（剔除根 README.md）、17 �
   for (const mod of data.sandboxModules) {
     assert.ok(mod.tag && mod.brief, `模块 ${mod.id} 应提供 tag 与 brief`);
   }
+  const moduleIds = new Set(data.sandboxModules.map(m => m.id));
   for (const step of data.routingSteps) {
     assert.ok(step.brief, `路由工序 ${step.id} 应提供 brief`);
+    assert.ok(Array.isArray(step.modules) && step.modules.length > 0, `路由工序 ${step.id} 应提供非空 modules`);
+    for (const modId of step.modules) {
+      assert.ok(moduleIds.has(modId), `路由工序 ${step.id} 引用了未知模块 ${modId}`);
+    }
   }
 
   // 验证快速上手新结构锚点、外部接入收录与双向链接，以及重名标题 -1 递增与 check-docs 规则一致
@@ -294,11 +303,21 @@ test('docs-site-6：精密测绘网格风模板、双态主题架构、无星图
   assert.match(siteCss, /light-dark\(/);
   assert.ok(siteCss.includes('#FAFAF8'));
   assert.ok(siteCss.includes('#0D1117'));
+  assert.ok(siteCss.includes('#2B506E'));
+  assert.ok(siteCss.includes('#8AB0CC'));
+  assert.ok(siteCss.includes('.doc-prose a code'));
+  assert.ok(siteCss.includes('a.ext-link'));
+  assert.match(siteCss, /\.doc-details\s*\{[^}]*overflow:\s*hidden;/);
   assert.ok(siteCss.includes('::selection'));
   assert.ok(siteCss.includes('scrollbar-color'));
   assert.ok(siteCss.includes('accent-color'));
   assert.equal(siteCss.includes('#476278'), false);
   assert.equal(siteCss.includes('#8CA8BC'), false);
+
+  // 两张目录表表头可见且标题不含机械计数
+  assert.doesNotMatch(indexHtml, /<table class="dir-table[^"]*"[^>]*>\s*<thead class="visually-hidden">/);
+  assert.equal(indexHtml.includes('17 项'), false);
+  assert.equal(indexHtml.includes('16 项'), false);
 
   // Safari 对话框背景点击回退与旧 #view=atlas 兼容映射
   assert.match(siteAppJs, /closedBy['"]?\s+in\s+HTMLDialogElement\.prototype/);

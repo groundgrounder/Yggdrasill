@@ -84,6 +84,11 @@ try {
     <aside class="col-nav" id="read-nav" aria-label="章节导航"></aside>
     <div class="col-main">
       <article class="article" id="read-article">
+        <nav class="doc-breadcrumb" id="doc-breadcrumb" aria-label="当前位置" hidden></nav>
+        <details class="doc-details doc-inline-toc" id="doc-inline-toc" hidden>
+          <summary>本页目录</summary>
+          <div class="doc-details-body doc-inline-toc-body" id="doc-inline-toc-body"></div>
+        </details>
         <div class="doc-prose" id="doc-prose"></div>
         <footer class="doc-foot">
           <div class="doc-foot-meta mono" id="doc-foot-meta"></div>
@@ -122,14 +127,14 @@ try {
       <div class="matrix-wrap">
         <div class="filter-pills" id="matrix-filters" role="group" aria-label="板块筛选"></div>
         <div class="matrix-section">
-          <h2 class="directory-section-title" id="matrix-cmd-heading">命令行工具（17 项顶层子命令）</h2>
+          <h2 class="directory-section-title" id="matrix-cmd-heading">命令行工具</h2>
           <div class="dir-table-wrap">
             <table class="dir-table" aria-labelledby="matrix-cmd-heading">
-              <thead class="visually-hidden">
+              <thead>
                 <tr>
-                  <th scope="col">命令与语法</th>
-                  <th scope="col">功能说明</th>
-                  <th scope="col">关联官方技能</th>
+                  <th scope="col">命令</th>
+                  <th scope="col">职责说明</th>
+                  <th scope="col">关联技能</th>
                   <th scope="col">参考</th>
                 </tr>
               </thead>
@@ -138,15 +143,15 @@ try {
           </div>
         </div>
         <div class="matrix-section">
-          <h2 class="directory-section-title" id="matrix-skill-heading">官方技能集（yggdrasill-skills ${escapeHtml(meta.skillsTag)} · ${meta.skillsCount} 项技能）</h2>
+          <h2 class="directory-section-title" id="matrix-skill-heading">官方技能集（yggdrasill-skills ${escapeHtml(meta.skillsTag)}）</h2>
           <div class="dir-table-wrap">
             <table class="dir-table dir-table-skills" aria-labelledby="matrix-skill-heading">
-              <thead class="visually-hidden">
+              <thead>
                 <tr>
-                  <th scope="col">技能名与标识</th>
-                  <th scope="col">功能说明</th>
+                  <th scope="col">技能</th>
+                  <th scope="col">职责说明</th>
                   <th scope="col">关联命令</th>
-                  <th scope="col">文档与仓库</th>
+                  <th scope="col">入口</th>
                 </tr>
               </thead>
               <tbody id="matrix-skills"></tbody>
