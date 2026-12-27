@@ -2,7 +2,7 @@
 
 本目录是 Yggdrasill 文档体系正本。按受众与阅读深度，文档分为入门指南、世界书构筑、引擎机制、参考手册与工程说明。
 
-官方 AI Agent 技能集（`v0.3.3`，含可选空间地图技能 `ygg-map`）独立维护于 [`groundgrounder/yggdrasill-skills`](https://github.com/groundgrounder/yggdrasill-skills)。
+官方 AI Agent 技能集（`v0.3.4`，含可选空间地图技能 `ygg-map`）独立维护于 [`groundgrounder/yggdrasill-skills`](https://github.com/groundgrounder/yggdrasill-skills)。
 
 ## 入门指南
 
