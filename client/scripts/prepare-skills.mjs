@@ -11,8 +11,8 @@ const lockPath = path.join(client, 'skills-lock.json');
 const bundlePath = path.join(client, 'rust/assets/ygg_skills.generated.json.gz');
 const pin = {
   repository: 'https://github.com/groundgrounder/yggdrasill-skills',
-  tag: 'v0.3.4',
-  commit: '5d9b136279b542a0e5b458fa5ffb77c1fb34a797',
+  tag: 'v0.3.5',
+  commit: 'c8a8316bc05a7e257a10d18d7b84eb5ad1aba86d',
   schemaVersion: 1,
   skillsCount: 16,
 };
@@ -66,7 +66,17 @@ export async function prepareSkills(args = process.argv.slice(2)) {
 
   // 只读取锁定 Git 树，避免本地未跟踪文件或工作区换行转换进入产物。
   const git = (...args) => execFileSync('git', ['-C', source, ...args], {maxBuffer: 8 * 1024 * 1024});
-  if (git('rev-parse', `${pin.tag}^{commit}`).toString().trim() !== pin.commit) {
+  if (git('cat-file', '-t', pin.commit).toString().trim() !== 'commit') {
+    throw new Error('锁定 Skills 提交不存在或不是 commit');
+  }
+  let hasTag = false;
+  try {
+    git('show-ref', '--verify', '--quiet', `refs/tags/${pin.tag}`);
+    hasTag = true;
+  } catch (err) {
+    if (err?.status !== 1) throw err;
+  }
+  if (hasTag && git('rev-parse', `${pin.tag}^{commit}`).toString().trim() !== pin.commit) {
     throw new Error('Skills 标签与锁定提交不一致');
   }
   const readBlob = name => git('show', `${pin.commit}:${name}`);

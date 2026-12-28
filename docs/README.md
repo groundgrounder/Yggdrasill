@@ -2,7 +2,7 @@
 
 Yggdrasill（世界树）是基于开放纯文本世界书和确定性世界状态引擎的 AI 写作与扮演工作台，提供覆盖 macOS, Windows, Linux, Android 和 iOS 的原生客户端以及命令行工具，让长篇写作、互动扮演、世界可视化和 AI 助手围绕同一份作品设定协同工作。
 
-官方 AI Agent 技能集（`v0.3.4`，含可选空间地图技能 `ygg-map`）独立维护于 [`groundgrounder/yggdrasill-skills`](https://github.com/groundgrounder/yggdrasill-skills)。
+官方 AI Agent 技能集（`v0.3.5`，含可选空间地图技能 `ygg-map`）独立维护于 [`groundgrounder/yggdrasill-skills`](https://github.com/groundgrounder/yggdrasill-skills)。
 
 ## 入门指南
 

@@ -1,16 +1,16 @@
 {
   "repository": "https://github.com/groundgrounder/yggdrasill-skills",
-  "tag": "v0.3.4",
-  "commit": "5d9b136279b542a0e5b458fa5ffb77c1fb34a797",
+  "tag": "v0.3.5",
+  "commit": "c8a8316bc05a7e257a10d18d7b84eb5ad1aba86d",
   "schemaVersion": 1,
   "skillsCount": 16,
   "fileCount": 36,
   "bundleSha256Scope": "gzip",
-  "bundleSha256": "4bab93921ad20d56f8ba192089671e12744944e16954a257e6dd92e5f614cfb1",
+  "bundleSha256": "0e2fc930eef5473071c70aed91aff353d2349c78dbd225c9d2fe7990b2ee9e15",
   "files": [
     {
       "path": "catalog.json",
-      "sha256": "496b67899d26095407c684e0b6d6a4db617a605bf8630beaa46f83462664c1dd"
+      "sha256": "a9b29f1378f7b5fa5edcee5c8b1bcd0703bb5a373fd2a43f082170876779936f"
     },
     {
       "path": "skills/ygg-canonize/SKILL.md",
@@ -38,15 +38,15 @@
     },
     {
       "path": "skills/ygg-foundation/SKILL.md",
-      "sha256": "3d4a334836d7d51f7192d93c313e4ee4e213cf991e6c099e061cd803fe0a43f4"
+      "sha256": "173790b59540b56faadb1c6d7df694babfb596eb4ae2a2cc832ef1c1dd61f908"
     },
     {
       "path": "skills/ygg-foundation/references/声明与写作要点.md",
-      "sha256": "cb9fc3999009c9082fe97a0e6602ddc8db28c4a110029ecb40bdbfe15c6e1b5e"
+      "sha256": "86714dcfff5a712d51fcb32f4c025c40112f7596f8ad97bf3407e5d72f631f59"
     },
     {
       "path": "skills/ygg-guide/SKILL.md",
-      "sha256": "1dc1cdb3f2cd01bc465d0f14cbc62186144f0892fe0e0e3f6789c6045513a09b"
+      "sha256": "1c9914a10ce74c6d9a0f88154115b9fb689ad93f833bb84de1287955eeae77ac"
     },
     {
       "path": "skills/ygg-map/SKILL.md",
@@ -118,7 +118,7 @@
     },
     {
       "path": "skills/ygg-profile/references/档案字段与红线.md",
-      "sha256": "c1f302f436ebbcd704ed3d7fc94bcc0559762ea63b44f5583027cc78eeb9c0e4"
+      "sha256": "7bf8c10cccf9b91f9d1c94fbec437f0c1b0f3a23a1e208409a5e53eb32ce6cc3"
     },
     {
       "path": "skills/ygg-read/SKILL.md",
@@ -138,11 +138,11 @@
     },
     {
       "path": "skills/ygg-skeleton/SKILL.md",
-      "sha256": "666cca78b18a55e38055d0b0e2ca5ec11442a35c280af93afe399f94f22b7504"
+      "sha256": "198f287cbb0338da7e5f9a3826e9111db91a6836489dd61cdfce338cbcc38eb3"
     },
     {
       "path": "skills/ygg-skeleton/references/骨架字段与检查.md",
-      "sha256": "f8ef093ab1647c4fdcb01c1797ea64d541eba518861c4759f48291b05fcc964b"
+      "sha256": "4f3f2ff0ba7cbdddf980775b9f275ccdfa7c22a3f2118efe71ff9b33edb53d1d"
     },
     {
       "path": "skills/ygg-theme/SKILL.md",

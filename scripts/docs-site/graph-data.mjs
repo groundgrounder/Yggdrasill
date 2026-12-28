@@ -865,7 +865,7 @@ export async function collectSiteData(repoRoot) {
     }
   }
   const skillsLockPath = path.join(absRoot, 'client', 'skills-lock.json');
-  let skillsMeta = {tag: 'v0.3.4', skillsCount: 16, skillIds: SKILL_DEFS.map(s => s.id)};
+  let skillsMeta = {tag: 'v0.3.5', skillsCount: 16, skillIds: SKILL_DEFS.map(s => s.id)};
   if (await isRegularFile(skillsLockPath)) {
     const lock = JSON.parse(await fs.readFile(skillsLockPath, 'utf8'));
     const lockedIds = [...new Set(
@@ -874,7 +874,7 @@ export async function collectSiteData(repoRoot) {
         .filter(Boolean),
     )].sort(compareCodePoint);
     skillsMeta = {
-      tag: lock.tag ?? 'v0.3.4',
+      tag: lock.tag ?? 'v0.3.5',
       skillsCount: lock.skillsCount ?? lockedIds.length,
       skillIds: lockedIds,
     };
