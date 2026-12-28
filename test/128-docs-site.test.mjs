@@ -60,11 +60,11 @@ test('docs-site-2：产出包完整、兼容 file:// 与子路径托管，零外
   assert.doesNotMatch(siteCss, /@import\b/i);
   assert.doesNotMatch(siteAppJs, /\bfetch\s*\(/i);
 
-  // 确认 docs/assets/ 全部 16 个唯一媒体文件均已复制且覆盖所有 HTML <img>/<source> 引用
+  // 确认 docs/assets/ 全部 18 个唯一媒体文件均已复制且覆盖所有 HTML <img>/<source> 引用
   const sourceAssets = (await fs.readdir(path.join(project, 'docs', 'assets'))).filter(n => !n.startsWith('.')).sort();
   const builtMedia = (await fs.readdir(path.join(outDir, 'media'))).sort();
   assert.deepEqual(builtMedia, sourceAssets);
-  assert.equal(builtMedia.length, 16);
+  assert.equal(builtMedia.length, 18);
 
   // 确认全部 28 篇文档中引用的 media/* 与 files/* 在构建目录实际存在
   for (const doc of siteData.docs) {
@@ -182,11 +182,24 @@ test('docs-site-3：数据包收录 28 篇文档（剔除根 README.md）、17 �
   assert.ok(data.groups.find(g => g.id === 'guide').docIds.includes('docs/软件介绍.md'), '软件介绍应收录在入门指南分组');
   assert.ok(intro.html.includes('media/workbench-light.png'), '软件介绍应包含亮色实机截图');
   assert.ok(intro.html.includes('media/workbench-dark.png'), '软件介绍应包含暗色实机截图');
+  assert.ok(intro.html.includes('data-light-src="media/map-light.png"'), '软件介绍应包含亮色地图截图');
+  assert.ok(intro.html.includes('data-dark-src="media/map-dark.png"'), '软件介绍应包含暗色地图截图');
+  const creationGuide = data.docs.find(d => d.id === 'docs/创作指南.md');
+  assert.ok(creationGuide.html.includes('data-light-src="media/map-light.png"'), '创作指南应包含亮色地图截图');
+  assert.ok(creationGuide.html.includes('data-dark-src="media/map-dark.png"'), '创作指南应包含暗色地图截图');
+  const authorGuide = data.docs.find(d => d.id === 'docs/作者指南.md');
+  assert.ok(authorGuide.html.includes('导入来源资料'), '作者指南应包含导入来源资料客户端指引');
+  assert.ok(authorGuide.html.includes('打开所在文件夹'), '作者指南应包含打开所在文件夹客户端指引');
+  assert.equal(authorGuide.html.includes('37 角色组'), false, '作者指南不应残留机械计数');
+  assert.equal(authorGuide.html.includes('45 档案'), false, '作者指南不应残留机械计数');
+  assert.equal(authorGuide.html.includes('80 条目'), false, '作者指南不应残留机械计数');
+  assert.equal(authorGuide.html.includes('150 事件'), false, '作者指南不应残留机械计数');
   assert.ok(docsReadme.outgoing.includes('docs/软件介绍.md'), '文档总览应链向软件介绍');
   assert.ok(quickstart.outgoing.includes('docs/软件介绍.md'), '快速上手应链向软件介绍');
   assert.ok(intro.outgoing.includes('docs/快速上手.md'), '软件介绍应链向快速上手');
   const overview = data.docs.find(d => d.id === 'docs/00-概述.md');
   assert.ok(overview.outgoing.includes('docs/软件介绍.md'), '概述应链向软件介绍');
+  assert.equal(overview.html.includes('3 张分层'), false, '概述不应残留机械计数');
   const external = data.docs.find(d => d.id === 'docs/外部接入.md');
   assert.ok(external, '站内应收录 docs/外部接入.md');
   assert.equal(external.navLabel, '外部接入');
