@@ -2351,14 +2351,14 @@ export function renderSiteAppJs() {
   function buildReadmeEntryColumnsHtml() {
     var cols = [
       {
-        title: '初次体验',
-        desc: '下载客户端并连接模型，完成第一轮创作',
-        href: makeHash({doc: 'docs/快速上手.md'}),
+        title: '软件介绍',
+        desc: '了解跨平台工作台界面、写作与扮演协同、可视化视图和 AI 助手',
+        href: makeHash({doc: 'docs/软件介绍.md'}),
       },
       {
-        title: '构筑世界书',
-        desc: '分层搭建结构化世界书，把关审树与文本规范',
-        href: makeHash({doc: 'docs/作者指南.md'}),
+        title: '快速上手',
+        desc: '下载客户端并连接模型，完成第一轮创作',
+        href: makeHash({doc: 'docs/快速上手.md'}),
       },
       {
         title: '架构沙盘',

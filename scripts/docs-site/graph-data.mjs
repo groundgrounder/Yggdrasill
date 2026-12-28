@@ -1,6 +1,6 @@
 /**
  * Single-source-of-truth dataset compiler for the Yggdrasill docs site.
- * Reads the 27 checked Markdown documents (excluding root README.md), static assets,
+ * Reads the 28 checked Markdown documents (excluding root README.md), static assets,
  * client/skills-lock.json, and docs/参考/命令.md, producing structured workspace,
  * routing, matrix, and full-text search metadata.
  */
@@ -32,9 +32,10 @@ export const DOC_GROUPS = [
     code: '01',
     label: '入门指南',
     shortLabel: '入门',
-    description: '文档总览、客户端安装与日常创作工作流',
+    description: '文档总览、软件介绍、客户端安装与日常创作工作流',
     files: [
       'docs/README.md',
+      'docs/软件介绍.md',
       'docs/快速上手.md',
       'docs/创作指南.md',
       'docs/外部接入.md',
@@ -103,6 +104,7 @@ export const DOC_GROUPS = [
 
 const NAV_META = {
   'docs/README.md': {code: 'INDEX', label: '文档总览'},
+  'docs/软件介绍.md': {code: 'INTRO', label: '软件介绍'},
   'docs/快速上手.md': {code: 'START', label: '快速上手'},
   'docs/创作指南.md': {code: 'GUIDE', label: '创作指南'},
   'docs/外部接入.md': {code: 'EXT', label: '外部接入'},
@@ -138,6 +140,7 @@ export const READING_ROUTES = [
     description: '快速了解产品定位，完成客户端安装与模型连接并掌握日常写作扮演流程',
     docs: [
       'docs/README.md',
+      'docs/软件介绍.md',
       'docs/快速上手.md',
       'docs/创作指南.md',
       'docs/参考/小说.md',

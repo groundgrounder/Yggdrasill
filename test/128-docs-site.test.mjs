@@ -27,14 +27,14 @@ test('docs-site-1：构建速度 < 3s，--check 退出码为 0 且不污染工�
   const outDir = await makeTempDir(t);
   const res = await buildDocsSite({root: project, outDir});
   assert.ok(res.elapsedMs < 3000, `构建耗时应小于 3000 ms，实际 ${res.elapsedMs} ms`);
-  assert.equal(res.meta.docCount, 27);
+  assert.equal(res.meta.docCount, 28);
   assert.ok(res.meta.edgeCount >= 60, `跨文档引用边应 >= 60，实际 ${res.meta.edgeCount}`);
   assert.equal(res.meta.commandCount, 17);
   assert.equal(res.meta.skillsCount, 16);
 
   const {stdout, stderr} = await execFileAsync(process.execPath, [scriptPath, '--check'], {cwd: project});
   assert.equal(stderr, '');
-  assert.match(stdout, /27 篇文档/);
+  assert.match(stdout, /28 篇文档/);
   assert.match(stdout, /17 项命令/);
   assert.match(stdout, /16 项技能/);
 });
@@ -66,7 +66,7 @@ test('docs-site-2：产出包完整、兼容 file:// 与子路径托管，零外
   assert.deepEqual(builtMedia, sourceAssets);
   assert.equal(builtMedia.length, 16);
 
-  // 确认全部 27 篇文档中引用的 media/* 与 files/* 在构建目录实际存在
+  // 确认全部 28 篇文档中引用的 media/* 与 files/* 在构建目录实际存在
   for (const doc of siteData.docs) {
     for (const m of doc.html.matchAll(/(?:src|srcset|href)="((?:media|files)\/[^"]+)"/g)) {
       const target = path.join(outDir, m[1]);
@@ -75,13 +75,13 @@ test('docs-site-2：产出包完整、兼容 file:// 与子路径托管，零外
   }
 });
 
-test('docs-site-3：数据包收录 27 篇文档（剔除根 README.md）、17 命令与 16 技能且内部链接与中文锚点 100% 命中', async () => {
+test('docs-site-3：数据包收录 28 篇文档（剔除根 README.md）、17 命令与 16 技能且内部链接与中文锚点 100% 命中', async () => {
   const {data, validationErrors} = await collectSiteData(project);
   assert.deepEqual(validationErrors, []);
-  assert.equal(data.docs.length, 27);
+  assert.equal(data.docs.length, 28);
   assert.equal(data.docs.some(d => d.id === 'README.md'), false, '站内不应再收录根 README.md');
   assert.equal(data.groups.flatMap(g => g.docIds).includes('README.md'), false);
-  assert.deepEqual(data.groups.map(g => g.docIds.length), [4, 2, 7, 10, 4]);
+  assert.deepEqual(data.groups.map(g => g.docIds.length), [5, 2, 7, 10, 4]);
   assert.ok(data.edges.length >= 60, `期望 >= 60 条引用边，实际 ${data.edges.length}`);
   assert.equal(data.commands.length, 17);
   assert.equal(data.skills.length, 16);
@@ -176,6 +176,17 @@ test('docs-site-3：数据包收录 27 篇文档（剔除根 README.md）、17 �
   assert.ok(quickstart.anchors.includes('下载安装'));
   assert.ok(quickstart.anchors.includes('连接模型'));
   assert.ok(quickstart.anchors.includes('开始创作'));
+  const intro = data.docs.find(d => d.id === 'docs/软件介绍.md');
+  assert.ok(intro, '站内应收录 docs/软件介绍.md');
+  assert.equal(intro.navLabel, '软件介绍');
+  assert.ok(data.groups.find(g => g.id === 'guide').docIds.includes('docs/软件介绍.md'), '软件介绍应收录在入门指南分组');
+  assert.ok(intro.html.includes('media/workbench-light.png'), '软件介绍应包含亮色实机截图');
+  assert.ok(intro.html.includes('media/workbench-dark.png'), '软件介绍应包含暗色实机截图');
+  assert.ok(docsReadme.outgoing.includes('docs/软件介绍.md'), '文档总览应链向软件介绍');
+  assert.ok(quickstart.outgoing.includes('docs/软件介绍.md'), '快速上手应链向软件介绍');
+  assert.ok(intro.outgoing.includes('docs/快速上手.md'), '软件介绍应链向快速上手');
+  const overview = data.docs.find(d => d.id === 'docs/00-概述.md');
+  assert.ok(overview.outgoing.includes('docs/软件介绍.md'), '概述应链向软件介绍');
   const external = data.docs.find(d => d.id === 'docs/外部接入.md');
   assert.ok(external, '站内应收录 docs/外部接入.md');
   assert.equal(external.navLabel, '外部接入');
@@ -331,6 +342,7 @@ test('docs-site-6：精密测绘网格风模板、双态主题架构、无星图
   assert.ok(indexHtml.includes('class="dir-table"'));
   assert.ok(siteAppJs.includes('tree-masthead'));
   assert.ok(siteAppJs.includes('entry-columns'));
+  assert.match(siteAppJs, /title:\s*'软件介绍'[\s\S]*?makeHash\(\{doc:\s*'docs\/软件介绍\.md'\}\)/);
   assert.equal(siteAppJs.includes('navCode'), false);
   assert.equal(siteAppJs.includes('insp-kicker'), false);
   assert.equal(siteAppJs.includes('readme-quick-grid'), false);
