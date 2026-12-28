@@ -1982,6 +1982,20 @@ test('YG-PROTAG-ROLE-01：ygg check 覆盖 4 类非阻断创作防呆提示且�
       .replace(/^出身:.*$/mu, '出身: 雾港商会旧宅（未揭露前不主动道破身份）。'),
     'utf8',
   );
+  const raceBasicPath = path.join(wbCopy, '角色', '白棠', '档案', '白棠·商会期', '基本信息.txt');
+  const raceBasicRaw = await fs.readFile(raceBasicPath, 'utf8');
+  await fs.writeFile(
+    raceBasicPath,
+    raceBasicRaw.replace(/^种族:.*$/mu, '种族: 高阶影魔（异形种）'),
+    'utf8',
+  );
+  const originBasicPath = path.join(wbCopy, '角色', '白棠', '档案', '白棠·航海期', '基本信息.txt');
+  const originBasicRaw = await fs.readFile(originBasicPath, 'utf8');
+  await fs.writeFile(
+    originBasicPath,
+    originBasicRaw.replace(/^出身:.*$/mu, '出身: 来历未明（过往起点留白）。'),
+    'utf8',
+  );
 
   const checkRes = await run(cwd, ['check', wbCopy, '--static-only', '--json']);
   assert.equal(checkRes.code, 0, checkRes.stdout + checkRes.stderr);
@@ -1996,6 +2010,9 @@ test('YG-PROTAG-ROLE-01：ygg check 覆盖 4 类非阻断创作防呆提示且�
   assert.ok(data.hints.some(h => h.规则 === '档案.核心身份越界' && h.文件 === '角色/白棠/档案/白棠·少女期/角色印象.txt'));
   assert.ok(data.hints.some(h => h.规则 === '档案.场外括注与开局补丁' && h.文件 === '角色/白棠/档案/白棠·少女期/基本信息.txt' && h.说明.includes('别名')));
   assert.ok(data.hints.some(h => h.规则 === '档案.场外括注与开局补丁' && h.文件 === '角色/白棠/档案/白棠·少女期/基本信息.txt' && h.说明.includes('表现禁区')));
+  assert.ok(!data.hints.some(h => h.规则 === '档案.场外括注与开局补丁' && h.文件 === '角色/白棠/档案/白棠·少女期/基本信息.txt' && h.说明.includes('补充体貌')));
+  assert.ok(data.hints.some(h => h.规则 === '档案.场外括注与开局补丁' && h.文件 === '角色/白棠/档案/白棠·商会期/基本信息.txt' && h.说明.includes('补充体貌')));
+  assert.ok(data.hints.some(h => h.规则 === '档案.场外括注与开局补丁' && h.文件 === '角色/白棠/档案/白棠·航海期/基本信息.txt' && h.说明.includes('补充体貌')));
   assert.ok(data.hints.some(h => h.规则 === '档案.场外括注与开局补丁' && h.文件 === '角色/白棠/档案/白棠·少女期/角色印象.txt' && h.说明.includes('不在开局即')));
 });
 

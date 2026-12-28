@@ -114,6 +114,22 @@ mod desktop {
             .map(|s| Arc::clone(&s.writer))
     }
 
+    pub(super) fn should_use_login_shell_flag(shell: &str, has_custom_shell: bool) -> bool {
+        #[cfg(windows)]
+        {
+            let _ = (shell, has_custom_shell);
+            false
+        }
+        #[cfg(not(windows))]
+        {
+            !has_custom_shell
+                && matches!(
+                    Path::new(shell).file_name().and_then(|s| s.to_str()),
+                    Some("zsh" | "bash" | "fish" | "ksh" | "sh")
+                )
+        }
+    }
+
     fn resolve_shell_program(shell_override: Option<&str>) -> String {
         if let Some(custom) = shell_override.map(str::trim).filter(|s| !s.is_empty()) {
             return custom.to_string();
@@ -189,9 +205,20 @@ mod desktop {
             })
             .map_err(|e| format!("创建 PTY 终端失败：{e}"))?;
 
+        let has_custom_shell = shell_override
+            .as_deref()
+            .map(str::trim)
+            .is_some_and(|s| !s.is_empty());
         let shell = resolve_shell_program(shell_override.as_deref());
         let mut cmd = CommandBuilder::new(&shell);
         cmd.cwd(&canonical_cwd);
+        if should_use_login_shell_flag(&shell, has_custom_shell) {
+            cmd.arg("-l");
+        }
+        cmd.env(
+            "PATH",
+            crate::cli_agent::environment::default_search_paths(None),
+        );
         cmd.env("TERM", "xterm-256color");
         cmd.env("COLORTERM", "truecolor");
         #[cfg(not(windows))]
@@ -524,6 +551,9 @@ pub fn active_session_count() -> usize {
 mod tests {
     use super::IncrementalUtf8Decoder;
 
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    static PTY_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     #[test]
     fn incremental_utf8_preserves_split_multibyte_cjk() {
         let sample = "桃园结义·世界树终端UTF8测试";
@@ -541,10 +571,116 @@ mod tests {
 
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     #[test]
+    fn login_shell_flag_for_default_shells() {
+        #[cfg(not(windows))]
+        {
+            for shell in ["/bin/zsh", "/bin/bash", "/opt/homebrew/bin/fish"] {
+                assert!(super::desktop::should_use_login_shell_flag(shell, false));
+                assert!(!super::desktop::should_use_login_shell_flag(shell, true));
+            }
+            assert!(!super::desktop::should_use_login_shell_flag(
+                "/usr/bin/unknown-shell",
+                false
+            ));
+        }
+        #[cfg(windows)]
+        {
+            assert!(!super::desktop::should_use_login_shell_flag(
+                "powershell.exe",
+                false
+            ));
+        }
+    }
+
+    #[cfg(all(unix, not(any(target_os = "android", target_os = "ios"))))]
+    #[test]
+    fn pty_session_receives_default_search_paths() {
+        use std::sync::{Arc, Mutex};
+        use std::time::{Duration, Instant};
+
+        let _pty_guard = PTY_TEST_LOCK.lock().unwrap();
+        let session_id = "unit-pty-path-test".to_string();
+        let cwd = std::env::temp_dir().to_str().unwrap().to_string();
+        let collected = Arc::new(Mutex::new(String::new()));
+        let exited = Arc::new(Mutex::new(false));
+        let collected_cb = Arc::clone(&collected);
+        let exited_cb = Arc::clone(&exited);
+        let shell = Some("/bin/sh".to_string());
+        super::terminal_spawn_with_callback(session_id.clone(), cwd, 200, 24, shell, move |ev| {
+            match ev.kind {
+                super::TerminalOutputEventKind::Output => {
+                    collected_cb.lock().unwrap().push_str(&ev.data);
+                }
+                super::TerminalOutputEventKind::Exited => {
+                    *exited_cb.lock().unwrap() = true;
+                }
+                super::TerminalOutputEventKind::Error => {}
+            }
+            Ok(())
+        })
+        .unwrap();
+        // 拆分引号避免 PTY 回显的输入命令本身带有完整标记串
+        super::terminal_write(&session_id, "printf '__YGG_''PATH__=%s\\n' \"$PATH\"\n").unwrap();
+
+        let expected = crate::cli_agent::environment::default_search_paths(None);
+        let expected_entries: Vec<String> = std::env::split_paths(&expected)
+            .filter_map(|p| p.to_str().map(str::to_string))
+            .filter(|p| {
+                p.contains("homebrew") || p.contains(".local/bin") || p.contains(".cargo/bin")
+            })
+            .collect();
+        assert!(
+            !expected_entries.is_empty(),
+            "默认搜索路径应包含关键用户工具目录"
+        );
+
+        let deadline = Instant::now() + Duration::from_secs(6);
+        let mut found = false;
+        while Instant::now() < deadline {
+            let snapshot = collected.lock().unwrap().clone();
+            if snapshot
+                .split_once("__YGG_PATH__=")
+                .is_some_and(|(_, rest)| rest.contains('\n'))
+            {
+                found = true;
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        let output = collected.lock().unwrap().clone();
+        assert!(found, "PTY 应在超时前输出 PATH：\n{output}");
+        let path_line = output
+            .lines()
+            .find_map(|line| line.split_once("__YGG_PATH__=").map(|(_, v)| v.trim()))
+            .unwrap_or_default();
+        let actual_entries: Vec<String> = std::env::split_paths(path_line)
+            .filter_map(|p| p.to_str().map(str::to_string))
+            .collect();
+        for entry in &expected_entries {
+            assert!(
+                actual_entries.iter().any(|item| item == entry),
+                "PTY 输出的 PATH 应包含 {entry}：{path_line}"
+            );
+        }
+        super::terminal_write(&session_id, "exit\n").unwrap();
+        let exit_deadline = Instant::now() + Duration::from_secs(6);
+        while Instant::now() < exit_deadline {
+            if *exited.lock().unwrap() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert!(*exited.lock().unwrap(), "PTY 会话应正常退出");
+        let _ = super::terminal_kill(&session_id);
+    }
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    #[test]
     fn kill_session_does_not_block_on_writer_mutex() {
         use std::sync::mpsc;
         use std::time::{Duration, Instant};
 
+        let _pty_guard = PTY_TEST_LOCK.lock().unwrap();
         let session_id = "unit-kill-unlocked-test".to_string();
         let cwd = std::env::temp_dir().to_str().unwrap().to_string();
         super::terminal_spawn_with_callback(session_id.clone(), cwd, 80, 24, None, |_| Ok(()))

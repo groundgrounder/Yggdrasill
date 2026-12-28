@@ -180,6 +180,17 @@ fn test_ide_inspect_project_includes_authoring_hints() {
         "装备ID: 断水刀\n标签: 工具\n装备等级: 学徒\n简介: 刃口有缺的旧刀。\n说明: 秦守随身佩戴的旧刀。\n效果:\n  - 劈砍时省力。\n"
             .into(),
     );
+    let basic_key = "世界书/角色/白棠/档案/白棠·少女期/基本信息.txt";
+    let basic = files
+        .get(basic_key)
+        .unwrap()
+        .replacen("种族: 人类", "种族: 高阶影魔（异形种）", 1)
+        .replacen(
+            "出身: 白帆商会会长的独女。",
+            "出身: 来历未明（过往起点留白）。",
+            1,
+        );
+    files.insert(basic_key.into(), basic);
 
     let inspect_raw =
         engine::ide_inspect_project(serde_json::to_string(&files).unwrap(), "{}".to_string())
@@ -207,11 +218,15 @@ fn test_ide_inspect_project_includes_authoring_hints() {
         has_hint("条目.疑似写死持有者", "世界书/装备/工具/断水刀.txt"),
         "应返回装备写死持有者防呆提示：{diagnostics:?}"
     );
+    assert!(
+        has_hint("档案.场外括注与开局补丁", basic_key),
+        "应返回种族与出身括注防呆提示：{diagnostics:?}"
+    );
     let hint_count = diagnostics
         .iter()
         .filter(|d| d["severity"] == "hint")
         .count() as u64;
-    assert!(hint_count >= 2, "防呆提示应计入诊断：{inspect:?}");
+    assert!(hint_count >= 3, "防呆提示应计入诊断：{inspect:?}");
     assert_eq!(inspect["summary"]["hintCount"].as_u64(), Some(hint_count));
 }
 

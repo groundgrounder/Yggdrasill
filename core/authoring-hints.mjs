@@ -10,7 +10,8 @@ const MSG_EQUIPMENT_OWNER = '装备条目只描述器物本身，不写原主或
 const MSG_CORE_IDENTITY = '核心身份只写当期稳定的身份定位，持有物会随剧情易主或损毁，请改在 角色组.yaml 的 初始装备 中登记';
 const MSG_NAME_PAREN = '姓名只写当期使用的姓名或化名本身，真名或其他称呼请放入 角色组.yaml 的 别名';
 const MSG_SPOILER_PAREN = '基本信息只写世界内客观事实，不借括号塞入给模型的防剧透或叙事禁令；角色言行禁令请移入 角色印象.txt 的 表现禁区';
-const MSG_BAN_OPENING = '表现禁区每轮常驻，只写角色言行与性格防写歪边界，不写“不在开局即…”一次性开局状态补丁';
+const MSG_BAN_OPENING = '表现禁区每轮常驻，只写角色言行与性格防写歪边界，不写「不在开局即…」一次性开局状态补丁';
+const MSG_RACE_ORIGIN_PAREN = '种族与出身只用无括号的平实单句书写世界内事实，前史留白直接写「来历未明。」，不借括号补充体貌、伪装状态或场外说明';
 
 const escapeRegExp = value => value.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
 const joinRel = (...parts) => parts.join('/');
@@ -89,6 +90,11 @@ export async function appendAuthoringHints(result, worldbookRoot, {fs, path} = {
       if (!doc) return;
       if (typeof doc.姓名 === 'string' && /[（(]/u.test(doc.姓名)) {
         addHint('档案.场外括注与开局补丁', relFile, MSG_NAME_PAREN);
+      }
+      for (const field of [doc.种族, doc.出身]) {
+        if (typeof field === 'string' && /[（(]/u.test(field) && !SPOILER_PAREN_RE.test(field)) {
+          addHint('档案.场外括注与开局补丁', relFile, MSG_RACE_ORIGIN_PAREN);
+        }
       }
       const strings = [];
       collectStrings(doc, strings);
