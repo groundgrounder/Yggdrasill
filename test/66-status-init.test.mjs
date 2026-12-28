@@ -2,6 +2,8 @@ import os from 'node:os';
 import {runStatus} from '../cli/status.mjs';
 import {runInit, parseArgs} from '../cli/init.mjs';
 import {inspectProjectStatus, StatusError} from '../core/project-status.mjs';
+import {inspectProjectStatusCore} from '../core/project-status-core.mjs';
+import {runCheck} from '../cli/check.mjs';
 import {checkWorldbook} from '../checker/index.mjs';
 import {test, assert, fs, path, project, example, fixture, edit, assertFindings} from './helpers.mjs';
 async function run(command, args, options = {}) {
@@ -169,6 +171,30 @@ test('状态-7：非法参数搭配 --json 输出 状态.参数', async t => {
   assert.equal(human.status, 1);
   assert.match(human.stderr, /用法：ygg status/u);
   assert.equal(human.value, null);
+});
+
+test('状态-8：扮演准则人设文件计入状态静态检查提示', async t => {
+  const root = await fixture(t);
+  const before = await inspectProjectStatusCore(root, {fs, path});
+  assert.deepEqual(before.静态检查, {错误: 0, 提示: 2});
+
+  await fs.mkdir(path.join(root, '扮演准则'), {recursive: true});
+  await fs.writeFile(path.join(root, '扮演准则', '主角人设.txt'), '总则: 冷静谨慎。\n', 'utf8');
+
+  const checked = await run(runCheck, ['check', root, '--static-only', '--json']);
+  assert.equal(checked.status, 0, checked.stderr);
+  assert.ok(checked.value.hints.some(item => item.规则 === '扮演准则.疑似人设或开局'
+    && item.文件 === '扮演准则/主角人设.txt'));
+  assert.equal(checked.value.summary.提示, checked.value.hints.length);
+  const expectedHints = before.静态检查.提示 + 1;
+  assert.equal(checked.value.hints.length, expectedHints);
+
+  const core = await inspectProjectStatusCore(root, {fs, path});
+  assert.deepEqual(core.静态检查, {错误: checked.value.errors.length, 提示: expectedHints});
+
+  const cli = await run(runStatus, [root, '--json']);
+  assert.equal(cli.status, 0, cli.stderr);
+  assert.deepEqual(cli.value.静态检查, {错误: 0, 提示: expectedHints});
 });
 
 test('初始化-1：默认纪年脚手架并直接通过静态检查', async t => {

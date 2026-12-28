@@ -161,6 +161,61 @@ fn test_open_real_sanguo_and_wugang_and_ide_inspect() {
 }
 
 #[test]
+fn test_ide_inspect_project_includes_authoring_hints() {
+    let mut files =
+        storage::read_world_files_dir(&repo_root().join("test").join("fixtures").join("雾港"))
+            .unwrap();
+    files.insert(
+        "世界书/扮演准则/主角人设.txt".into(),
+        "总则: 冷静谨慎。\n".into(),
+    );
+    let decl = files.get("世界书/设定/条目库.yaml").unwrap().replacen(
+        "    简介: {形态: 文本}\n",
+        "    简介: {形态: 文本}\n    说明: {形态: 文本}\n",
+        1,
+    );
+    files.insert("世界书/设定/条目库.yaml".into(), decl);
+    files.insert(
+        "世界书/装备/工具/断水刀.txt".into(),
+        "装备ID: 断水刀\n标签: 工具\n装备等级: 学徒\n简介: 刃口有缺的旧刀。\n说明: 秦守随身佩戴的旧刀。\n效果:\n  - 劈砍时省力。\n"
+            .into(),
+    );
+
+    let inspect_raw =
+        engine::ide_inspect_project(serde_json::to_string(&files).unwrap(), "{}".to_string())
+            .expect("带创作防呆样本的 ideInspectProject 失败");
+    let inspect: Value = serde_json::from_str(&inspect_raw).unwrap();
+    assert_eq!(inspect["ok"], Value::Bool(true));
+    assert_eq!(
+        inspect["summary"]["errorCount"].as_u64(),
+        Some(0),
+        "带创作防呆样本的项目应 0 错误：{:?}",
+        inspect["diagnostics"]
+    );
+
+    let diagnostics = inspect["diagnostics"].as_array().unwrap();
+    let has_hint = |rule: &str, file: &str| {
+        diagnostics
+            .iter()
+            .any(|d| d["severity"] == "hint" && d["rule"] == rule && d["file"] == file)
+    };
+    assert!(
+        has_hint("扮演准则.疑似人设或开局", "世界书/扮演准则/主角人设.txt"),
+        "应返回扮演准则防呆提示：{diagnostics:?}"
+    );
+    assert!(
+        has_hint("条目.疑似写死持有者", "世界书/装备/工具/断水刀.txt"),
+        "应返回装备写死持有者防呆提示：{diagnostics:?}"
+    );
+    let hint_count = diagnostics
+        .iter()
+        .filter(|d| d["severity"] == "hint")
+        .count() as u64;
+    assert!(hint_count >= 2, "防呆提示应计入诊断：{inspect:?}");
+    assert_eq!(inspect["summary"]["hintCount"].as_u64(), Some(hint_count));
+}
+
+#[test]
 fn test_workspace_crud_templates_and_security_boundaries() {
     let tmp = make_temp_dir("crud_security");
     let app_data = tmp.join("app_data");

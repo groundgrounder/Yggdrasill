@@ -1,4 +1,5 @@
 import {checkWorldbookCore} from '../checker/core.mjs';
+import {appendAuthoringHints} from './authoring-hints.mjs';
 import {compileWorldbook} from './catalog.mjs';
 import {DECLARATION_FILES, REQUIRED_DECLARATIONS} from './contract.mjs';
 import {parseYaml} from './yaml.mjs';
@@ -110,6 +111,7 @@ export async function inspectProjectStatusCore(target, {fs, path} = {}) {
     catch { catalog = null; }
     try {
       const checked = await checkWorldbookCore(worldbookRoot, {sampling: false, fs, path});
+      await appendAuthoringHints(checked, worldbookRoot, {fs, path});
       staticCheck = {错误: checked.errors.length, 提示: checked.hints.length};
     } catch { staticCheck = {错误: null, 提示: null, 说明: '静态检查未能完成'}; }
   } else staticCheck = {错误: null, 提示: null, 说明: '跳过：缺少 世界书/设定/纪年.yaml'};

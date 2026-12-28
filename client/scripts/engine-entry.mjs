@@ -2115,6 +2115,10 @@ async function ideInspectProject(filesJson, optionsJson = '{}') {
       path: mount.path,
     }),
   ]);
+  await appendAuthoringHints(checkResult, WORLDBOOK_ROOT, {
+    fs: mount.fs,
+    path: mount.path,
+  });
 
   const {catalog, decl, issues: compileIssues} = compiledResult;
   const refIndex = buildReferenceIndex(catalog, decl, {issues: compileIssues});
