@@ -2,6 +2,42 @@
 
 本文件记录 Yggdrasill（世界树）各版本的公开变更。
 
+## [1.3.4] - 2026-12-28
+
+### 新增
+
+- 设置页「云端同步」卡片新增实时同步进度条与「取消同步」按钮：同步期间按阶段展示当前作品名称和文件完成进度，点击取消后立即中断传输并释放云端同步锁。
+
+### 变更
+
+- Android 客户端安装包对齐桌面端拆分为独立单架构构建：分别提供面向主流真机的 `Yggdrasill-1.3.4-android-arm64.apk`（`arm64-v8a`，安装包体积缩减约一半）与面向桌面模拟器的 `Yggdrasill-1.3.4-android-x64.apk`（`x86_64`），正式发布产物扩充至 17 项。
+- WebDAV 同步改为按目录层级并发创建目录，并以 6 路有界并发执行文件上传、下载和中断恢复，每完成 64 项变更增量提交一次远端清单，同时补充连接保活、传输断连自动重试与长耗时云端锁自动续租。
+- SillyTavern 酒馆适配保持 66 个程序文件，程序指纹维持 `de5d34d72bea7c7460639f54bc764613c60c75e73bea887d55bdf7550a9cd9fd`，与 `v1.1.0` 至 `v1.3.3` 存档兼容；随应用提供的官方技能维持 `v0.3.4`。
+
+### 修复
+
+- 修复首次向空 WebDAV 目录同步时将未改动的内置《三国演义》示例作品全量逐文件上传导致耗时过长的问题，并自动清理旧版首次上传中断残留的待处理清单；内置示例在产生编辑、推进扮演轮次或主动删除时仍按既有规则同步作品或删除标记。
+
+### 发布产物
+
+- `Yggdrasill-1.3.4-macos-arm64.dmg`
+- `Yggdrasill-1.3.4-macos-x64.dmg`
+- `Yggdrasill-1.3.4-windows-x64.zip`
+- `Yggdrasill-1.3.4-windows-x64-setup.exe`
+- `Yggdrasill-1.3.4-windows-arm64.zip`
+- `Yggdrasill-1.3.4-windows-arm64-setup.exe`
+- `Yggdrasill-1.3.4-linux-x64.tar.gz`
+- `Yggdrasill-1.3.4-linux-x64.deb`
+- `Yggdrasill-1.3.4-linux-x64.rpm`
+- `Yggdrasill-1.3.4-linux-arm64.tar.gz`
+- `Yggdrasill-1.3.4-linux-arm64.deb`
+- `Yggdrasill-1.3.4-linux-arm64.rpm`
+- `Yggdrasill-1.3.4-android-arm64.apk`
+- `Yggdrasill-1.3.4-android-x64.apk`
+- `sanguo-yanyi-ch01-03.json`
+- `yggdrasill.json`
+- `SHA256SUMS.txt`
+
 ## [1.3.3] - 2026-12-28
 
 ### 新增
