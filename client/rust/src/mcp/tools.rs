@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::{Cursor, ErrorKind, Write};
+use std::io::{BufRead, BufReader, Cursor, ErrorKind, Write};
 use std::path::{Path, PathBuf};
 
 use base64::{engine::general_purpose::STANDARD, Engine};
@@ -20,12 +20,22 @@ use crate::package::generate_default_cover_png;
 use crate::storage::{engine_files_subset, now_iso_utc, validate_rel_path};
 use crate::workspace::{
     atomic_write_contained, ensure_managed_rel_path, join_rel_path, resolve_managed_target,
-    resolve_project_root, validate_basemap_target_rel, validate_safe_svg_bytes,
-    workspace_init_local_project_with_options,
+    resolve_project_root, resolve_readable_target, validate_basemap_target_rel,
+    validate_safe_svg_bytes, workspace_init_local_project_with_options, SOURCE_MATERIALS_PREFIX,
 };
 
+const MAX_TOOL_OUTPUT: usize = 48 * 1024;
 const MAX_PROJECT_TEXT: usize = 24 * 1024 * 1024;
-const DIRECTORIES: &[&str] = &["世界书", "外观", "小说", "地图", "规范", "作者资料"];
+const MAX_SEARCH_MATCHES: usize = 200;
+const DIRECTORIES: &[&str] = &[
+    "世界书",
+    "外观",
+    "小说",
+    "地图",
+    "规范",
+    "作者资料",
+    "来源资料",
+];
 const TOP_LEVEL_FILES: &[&str] = &["卡面.yaml", "yggdrasill.yaml", "AGENTS.md"];
 
 type TextFiles = BTreeMap<String, String>;
@@ -66,7 +76,28 @@ macro_rules! spec {
 }
 
 const TOOL_SPECS: &[ToolSpec] = &[
-    // --- 只读工具（24 项） ---
+    // --- 只读工具（27 项） ---
+    spec!(
+        "read_file",
+        "读取 UTF-8 文件（支持只读 来源资料/），行号从 1 开始，首尾均包含。",
+        false,
+        ["path"],
+        ["start_line", "end_line"]
+    ),
+    spec!(
+        "list_files",
+        "列出项目内受管文件与只读来源资料。",
+        false,
+        [],
+        ["prefix"]
+    ),
+    spec!(
+        "search_files",
+        "按关键词或正则检索 UTF-8 行（支持只读 来源资料/）。",
+        false,
+        ["query"],
+        ["prefix", "regex", "limit"]
+    ),
     spec!("ygg_check", "检查当前世界书。", false, [], []),
     spec!(
         "ygg_status",
@@ -333,6 +364,7 @@ fn parameter_schema(name: &str) -> Value {
             "type": "string",
             "description": "可选：目标作品根目录；省略时回退至 --project 或当前工作目录"
         }),
+        "start_line" | "end_line" | "limit" => json!({"type": "integer", "minimum": 1}),
         "width" | "height" => json!({"type": "integer", "minimum": 200, "maximum": 8000}),
         "padding_ratio" => json!({"type": "number", "minimum": 0, "maximum": 1}),
         "bounds" => json!({
@@ -341,7 +373,7 @@ fn parameter_schema(name: &str) -> Value {
             "minItems": 4,
             "maxItems": 4
         }),
-        "dry_run" | "living" | "include_disabled" => json!({"type": "boolean"}),
+        "dry_run" | "living" | "include_disabled" | "regex" => json!({"type": "boolean"}),
         "options" | "payload" | "proposal" | "fast_check" | "meta" | "patch" => {
             json!({"type": "object"})
         }
@@ -503,6 +535,21 @@ impl McpToolContext {
 
     fn dispatch(&mut self, name: &str, args: &Value) -> Result<Value, String> {
         match name {
+            "read_file" => {
+                let root = self.resolve_project_root_for(args)?;
+                read_project_text(&root, args)
+            }
+            "list_files" => {
+                let root = self.resolve_project_root_for(args)?;
+                Ok(json!({
+                    "ok": true,
+                    "files": list_project_paths(&root, args["prefix"].as_str())?
+                }))
+            }
+            "search_files" => {
+                let root = self.resolve_project_root_for(args)?;
+                search_project_files(&root, args)
+            }
             "ygg_map_validate_svg" => {
                 let raw = engine::ide_validate_safe_svg(string_arg(args, "svg_content")?.into())?;
                 parse_engine(&raw)
@@ -1540,7 +1587,7 @@ fn children(root: &Path, relative: &str, out: &mut Vec<String>) -> Result<(), St
             continue;
         }
         let item = format!("{relative}/{name}");
-        if kind.is_symlink() || resolve_managed_target(root, &item, true).is_err() {
+        if kind.is_symlink() || resolve_readable_target(root, &item, true, true).is_err() {
             continue;
         }
         if kind.is_dir() {
@@ -1557,9 +1604,14 @@ fn list_project_paths(root: &Path, prefix: Option<&str>) -> Result<Vec<String>, 
         .filter(|p| !p.is_empty())
         .map(|p| validate_rel_path(p.trim_end_matches(['/', '\\'])))
         .transpose()?;
+    if let Some(prefix) = &prefix {
+        if !DIRECTORIES.contains(&prefix.as_str()) {
+            resolve_readable_target(root, prefix, true, true)?;
+        }
+    }
     let mut out = Vec::new();
     for dir in DIRECTORIES {
-        if resolve_managed_target(root, &format!("{dir}/.gitkeep"), true).is_ok()
+        if resolve_readable_target(root, &format!("{dir}/.gitkeep"), true, true).is_ok()
             && root.join(dir).is_dir()
         {
             children(root, dir, &mut out)?;
@@ -1578,6 +1630,104 @@ fn list_project_paths(root: &Path, prefix: Option<&str>) -> Result<Vec<String>, 
     Ok(out)
 }
 
+fn usize_arg(args: &Value, name: &str, default: usize) -> usize {
+    args[name]
+        .as_u64()
+        .and_then(|v| usize::try_from(v).ok())
+        .unwrap_or(default)
+}
+
+fn truncate(text: &str, max_bytes: usize) -> &str {
+    &text[..text.floor_char_boundary(max_bytes.min(text.len()))]
+}
+
+fn read_project_text(root: &Path, args: &Value) -> Result<Value, String> {
+    let (path, file) = resolve_readable_target(root, string_arg(args, "path")?, true, true)?;
+    let start = usize_arg(args, "start_line", 1);
+    let end = usize_arg(args, "end_line", usize::MAX);
+    if end < start {
+        return Err("行范围无效".into());
+    }
+    if !file.is_file() {
+        return Err(format!("目标不是普通文件或不存在：{path}"));
+    }
+    let mut reader =
+        BufReader::new(fs::File::open(&file).map_err(|e| format!("无法打开 {path}：{e}"))?);
+    let mut content = String::new();
+    let mut line = String::new();
+    let mut last = start.saturating_sub(1);
+    let mut truncated = false;
+    for number in 1..=end {
+        line.clear();
+        if reader
+            .read_line(&mut line)
+            .map_err(|e| format!("无法读取 UTF-8 文件 {path}：{e}"))?
+            == 0
+        {
+            break;
+        }
+        if number < start {
+            continue;
+        }
+        last = number;
+        let remaining = MAX_TOOL_OUTPUT - content.len();
+        content.push_str(truncate(&line, remaining));
+        if line.len() > remaining {
+            truncated = true;
+            break;
+        }
+    }
+    Ok(json!({
+        "ok": true,
+        "path": path,
+        "start_line": start,
+        "end_line": last,
+        "content": content,
+        "truncated": truncated,
+    }))
+}
+
+fn search_project_files(root: &Path, args: &Value) -> Result<Value, String> {
+    let query = string_arg(args, "query")?;
+    if query.is_empty() || query.len() > 512 {
+        return Err("检索词长度须在 1 到 512 字节之间".into());
+    }
+    let regex = args["regex"] == true;
+    let limit = usize_arg(args, "limit", 50).min(MAX_SEARCH_MATCHES);
+    let mut matches = Vec::new();
+    if regex {
+        engine::search_text_lines("[]".into(), query.into())?;
+    }
+    for path in list_project_paths(root, args["prefix"].as_str())? {
+        let (_, file) = resolve_readable_target(root, &path, true, true)?;
+        let Ok(text) = fs::read_to_string(file) else {
+            continue;
+        };
+        let lines: Vec<_> = text.lines().collect();
+        let indices = if regex {
+            let raw = engine::search_text_lines(json!(lines).to_string(), query.into())?;
+            serde_json::from_str::<Vec<usize>>(&raw).map_err(|_| "正则检索结果无效")?
+        } else {
+            lines
+                .iter()
+                .enumerate()
+                .filter_map(|(i, line)| line.contains(query).then_some(i + 1))
+                .collect()
+        };
+        for number in indices {
+            matches.push(json!({
+                "path": path,
+                "line": number,
+                "text": truncate(lines[number - 1], 800),
+            }));
+            if matches.len() == limit {
+                return Ok(json!({"ok": true, "matches": matches, "limit_reached": true}));
+            }
+        }
+    }
+    Ok(json!({"ok": true, "matches": matches, "limit_reached": false}))
+}
+
 fn project_binary_basemap_paths(root: &Path) -> Result<Vec<String>, String> {
     Ok(list_project_paths(root, Some("地图"))?
         .into_iter()
@@ -1589,7 +1739,10 @@ fn project_text_files(root: &Path) -> Result<TextFiles, String> {
     let mut files = TextFiles::new();
     let mut bytes = 0;
     for path in list_project_paths(root, None)? {
-        if path.starts_with("作者资料/") || path == "AGENTS.md" {
+        if path.starts_with("作者资料/")
+            || path.starts_with(SOURCE_MATERIALS_PREFIX)
+            || path == "AGENTS.md"
+        {
             continue;
         }
         let (_, file) = resolve_managed_target(root, &path, true)?;

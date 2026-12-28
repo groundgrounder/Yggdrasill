@@ -626,3 +626,154 @@ fn init_local_project_with_options_preserves_premise_protagonist_and_opening() {
 
     let _ = fs::remove_dir_all(&tmp);
 }
+
+#[test]
+fn source_materials_and_author_notes_scan_preview_permissions_and_export_isolation() {
+    let tmp = make_temp_dir("source_author_iso");
+    let app_data = tmp.join("app_data");
+    let proj_dir = tmp.join("work");
+    fs::create_dir_all(&app_data).unwrap();
+
+    workspace::workspace_init_local_project(
+        app_data.to_str().unwrap(),
+        proj_dir.to_str().unwrap(),
+        "青灯卷",
+    )
+    .expect("初始化项目失败");
+
+    fs::create_dir_all(proj_dir.join("来源资料")).unwrap();
+    fs::create_dir_all(proj_dir.join("作者资料/通读")).unwrap();
+    fs::write(
+        proj_dir.join("来源资料/第一卷.txt"),
+        "第一章 山雨欲来。\n秘密原文。\n",
+    )
+    .unwrap();
+    fs::write(
+        proj_dir.join("作者资料/通读/总账.yaml"),
+        "私密笔记: 仅作者可见。\n",
+    )
+    .unwrap();
+
+    // 构造 > 512 KB 的多字节中文文件，验证按 UTF-8 字符边界截取前 256 KB 预览
+    let chunk = "潮声拍岸，旧灯塔在薄雾里明灭不定。\n";
+    let mut huge = String::new();
+    while huge.len() < 600 * 1024 {
+        huge.push_str(chunk);
+    }
+    huge.push_str("尾章暗号：不应出现在界面预览。\n");
+    let huge_len = huge.len() as u64;
+    fs::write(proj_dir.join("来源资料/大部头.txt"), &huge).unwrap();
+
+    let opened: Value = serde_json::from_str(
+        &workspace::workspace_open_local(app_data.to_str().unwrap(), proj_dir.to_str().unwrap())
+            .unwrap(),
+    )
+    .unwrap();
+    let root_str = opened["rootPath"].as_str().unwrap();
+
+    let nodes = opened["nodes"].as_array().unwrap();
+    let find_node = |p: &str| nodes.iter().find(|n| n["path"] == p).unwrap();
+    assert_eq!(find_node("来源资料/第一卷.txt")["section"], "来源资料");
+    assert_eq!(find_node("作者资料/通读/总账.yaml")["section"], "作者资料");
+    let big_node = find_node("来源资料/大部头.txt");
+    assert_eq!(big_node["size"].as_u64(), Some(huge_len));
+    let fp = big_node["fingerprint"].as_str().unwrap();
+    assert!(fp.starts_with(&format!("{huge_len}:")));
+    assert_eq!(fp.split(':').nth(1).unwrap().len(), 64);
+
+    let preview = opened["files"]["来源资料/大部头.txt"].as_str().unwrap();
+    assert!(preview.contains("[文件较大，界面仅预览前 256 KB；AI 助手可通过分页读取完整原文]"));
+    assert!(!preview.contains("尾章暗号"));
+    assert!(preview.len() < 260 * 1024);
+
+    // workspace_read_file 同步保护 > 512 KB 的 来源资料/
+    let read_big: Value = serde_json::from_str(
+        &workspace::workspace_read_file(root_str, "来源资料/大部头.txt").unwrap(),
+    )
+    .unwrap();
+    assert_eq!(read_big["truncated"], Value::Bool(true));
+    assert_eq!(read_big["bytes"].as_u64(), Some(huge_len));
+    assert!(!read_big["content"].as_str().unwrap().contains("尾章暗号"));
+
+    // 作者资料/ 在桌面 IDE 单文件读写可访问，来源资料/ 禁止覆写/创建/重命名/批改但允许单文件删除
+    let note_read: Value = serde_json::from_str(
+        &workspace::workspace_read_file(root_str, "作者资料/通读/总账.yaml").unwrap(),
+    )
+    .unwrap();
+    assert!(note_read["content"].as_str().unwrap().contains("私密笔记"));
+    workspace::workspace_write_file(root_str, "作者资料/通读/总账.yaml", "私密笔记: 已修订。\n")
+        .unwrap();
+
+    for err in [
+        workspace::workspace_write_file(root_str, "来源资料/第一卷.txt", "篡改").unwrap_err(),
+        workspace::workspace_create_file(root_str, "来源资料/新卷.txt", "新建").unwrap_err(),
+        workspace::workspace_rename_file(root_str, "来源资料/第一卷.txt", "来源资料/改名.txt")
+            .unwrap_err(),
+        workspace::workspace_apply_batch(
+            root_str,
+            &json!({"来源资料/第一卷.txt": "批写"}).to_string(),
+            "[]",
+        )
+        .unwrap_err(),
+        workspace::workspace_apply_batch(
+            root_str,
+            "{}",
+            &json!(["来源资料/第一卷.txt"]).to_string(),
+        )
+        .unwrap_err(),
+    ] {
+        assert!(
+            err.contains("来源资料/ 为只读原作参考目录"),
+            "实际报错：{err}"
+        );
+    }
+
+    // 导出 ZIP 与 PNG 绝不泄露 作者资料/ 与 来源资料/
+    let zip_out = tmp.join("青灯卷.zip");
+    workspace::workspace_export_zip(root_str, zip_out.to_str().unwrap()).unwrap();
+    let zip_file = fs::File::open(&zip_out).unwrap();
+    let mut archive = zip::ZipArchive::new(zip_file).unwrap();
+    let mut zip_names = Vec::new();
+    for idx in 0..archive.len() {
+        zip_names.push(archive.by_index(idx).unwrap().name().to_string());
+    }
+    assert!(
+        !zip_names
+            .iter()
+            .any(|n| n.starts_with("作者资料/") || n.starts_with("来源资料/")),
+        "ZIP 泄露了受保护目录：{zip_names:?}"
+    );
+
+    let png_out = tmp.join("青灯卷.png");
+    workspace::workspace_export_card_png(root_str, png_out.to_str().unwrap()).unwrap();
+    let card_json = package::extract_png_card_json(&fs::read(&png_out).unwrap()).unwrap();
+    // 成品卡内嵌 JS 运行时脚本自身含代码字面量，精准校验无 `/作者资料/` 与受保护文件/正文泄露
+    assert!(!card_json.contains("/作者资料/"));
+    assert!(!card_json.contains("作者资料/通读/总账.yaml"));
+    assert!(!card_json.contains("来源资料/"));
+    assert!(!card_json.contains("私密笔记"));
+    assert!(!card_json.contains("秘密原文"));
+    assert!(!card_json.contains("尾章暗号"));
+
+    // 桌面单文件删除允许移除误导的 来源资料/ 文件
+    workspace::workspace_delete_file(root_str, "来源资料/第一卷.txt").unwrap();
+    assert!(!proj_dir.join("来源资料/第一卷.txt").exists());
+
+    // workspace_open_sandbox_world 同样返回 作者资料/ 与 来源资料/ 节点
+    let sandbox_dir = app_data.join("worlds/wb-test-src/files");
+    fs::create_dir_all(sandbox_dir.join("来源资料")).unwrap();
+    fs::create_dir_all(sandbox_dir.join("作者资料")).unwrap();
+    fs::create_dir_all(sandbox_dir.join("世界书")).unwrap();
+    fs::write(sandbox_dir.join("来源资料/原稿.txt"), "原作段落\n").unwrap();
+    fs::write(sandbox_dir.join("作者资料/笔记.md"), "# 笔记\n").unwrap();
+    let sb_opened: Value = serde_json::from_str(
+        &workspace::workspace_open_sandbox_world(app_data.to_str().unwrap(), "wb-test-src")
+            .unwrap(),
+    )
+    .unwrap();
+    let sb_nodes = sb_opened["nodes"].as_array().unwrap();
+    assert!(sb_nodes.iter().any(|n| n["path"] == "来源资料/原稿.txt"));
+    assert!(sb_nodes.iter().any(|n| n["path"] == "作者资料/笔记.md"));
+
+    let _ = fs::remove_dir_all(&tmp);
+}

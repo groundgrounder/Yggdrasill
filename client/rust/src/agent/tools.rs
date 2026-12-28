@@ -18,13 +18,22 @@ use crate::norms;
 use crate::package::generate_default_cover_png;
 use crate::storage::{engine_files_subset, validate_rel_path};
 use crate::workspace::{
-    ensure_managed_rel_path, join_rel_path, validate_basemap_target_rel, validate_safe_svg_bytes,
+    ensure_managed_rel_path, join_rel_path, resolve_readable_target, validate_basemap_target_rel,
+    validate_safe_svg_bytes, SOURCE_MATERIALS_PREFIX, SOURCE_MATERIALS_READONLY_ERR,
 };
 
 pub(super) const MAX_TOOL_OUTPUT: usize = 48 * 1024;
 const MAX_PROJECT_TEXT: usize = 24 * 1024 * 1024;
 const MAX_SEARCH_MATCHES: usize = 200;
-const DIRECTORIES: &[&str] = &["世界书", "外观", "小说", "地图", "规范", "作者资料"];
+const DIRECTORIES: &[&str] = &[
+    "世界书",
+    "外观",
+    "小说",
+    "地图",
+    "规范",
+    "作者资料",
+    "来源资料",
+];
 const TOP_LEVEL_FILES: &[&str] = &["卡面.yaml", "yggdrasill.yaml", "AGENTS.md"];
 
 type TextFiles = BTreeMap<String, String>;
@@ -62,7 +71,12 @@ const TOOLS: &[Tool] = &[
         []
     ),
     tool!("delete_file", "删除受管文件。", ["path"], []),
-    tool!("list_files", "列出项目内受管文件。", [], ["prefix"]),
+    tool!(
+        "list_files",
+        "列出项目内受管文件与只读来源资料。",
+        [],
+        ["prefix"]
+    ),
     tool!(
         "search_files",
         "按关键词或正则检索 UTF-8 行。",
@@ -547,7 +561,13 @@ impl TurnTools {
         args: &Value,
         cancel: &CancellationToken,
     ) -> Result<Value, String> {
-        let (path, target) = project.resolve(string_arg(args, "path")?)?;
+        let raw_path = string_arg(args, "path")?;
+        if let Ok(norm) = validate_rel_path(raw_path) {
+            if norm.starts_with(SOURCE_MATERIALS_PREFIX) {
+                return Err(SOURCE_MATERIALS_READONLY_ERR.into());
+            }
+        }
+        let (path, target) = project.resolve(raw_path)?;
         let next = match tool {
             "write_file" => Some(string_arg(args, "content")?.as_bytes().to_vec()),
             "edit_file" => {
@@ -1224,6 +1244,10 @@ impl TurnTools {
     }
 }
 
+fn resolve_readable(project: &Project, rel: &str) -> Result<(String, std::path::PathBuf), String> {
+    resolve_readable_target(&project.root, rel, true, true)
+}
+
 fn children(project: &Project, relative: &str, out: &mut Vec<String>) -> Result<(), String> {
     let path = join_rel_path(&project.root, relative);
     let entries = match fs::read_dir(path) {
@@ -1242,7 +1266,7 @@ fn children(project: &Project, relative: &str, out: &mut Vec<String>) -> Result<
             continue;
         }
         let item = format!("{relative}/{name}");
-        if kind.is_symlink() || project.resolve(&item).is_err() {
+        if kind.is_symlink() || resolve_readable(project, &item).is_err() {
             continue;
         }
         if kind.is_dir() {
@@ -1261,12 +1285,14 @@ pub(super) fn list_paths(project: &Project, prefix: Option<&str>) -> Result<Vec<
         .transpose()?;
     if let Some(prefix) = &prefix {
         if !DIRECTORIES.contains(&prefix.as_str()) {
-            project.resolve(prefix)?;
+            resolve_readable(project, prefix)?;
         }
     }
     let mut out = Vec::new();
     for dir in DIRECTORIES {
-        if project.resolve(&format!("{dir}/.gitkeep")).is_ok() && project.root.join(dir).is_dir() {
+        if resolve_readable(project, &format!("{dir}/.gitkeep")).is_ok()
+            && project.root.join(dir).is_dir()
+        {
             children(project, dir, &mut out)?;
         }
     }
@@ -1284,7 +1310,7 @@ pub(super) fn list_paths(project: &Project, prefix: Option<&str>) -> Result<Vec<
 }
 
 fn read_text(project: &Project, args: &Value, cancel: &CancellationToken) -> Result<Value, String> {
-    let (path, file) = project.resolve(string_arg(args, "path")?)?;
+    let (path, file) = resolve_readable(project, string_arg(args, "path")?)?;
     let start = usize_arg(args, "start_line", 1);
     let end = usize_arg(args, "end_line", usize::MAX);
     if end < start {
@@ -1345,7 +1371,7 @@ fn search(project: &Project, args: &Value, cancel: &CancellationToken) -> Result
         if cancel.is_cancelled() {
             return Err("轮次已取消".into());
         }
-        let (_, file) = project.resolve(&path)?;
+        let (_, file) = resolve_readable(project, &path)?;
         let Ok(text) = fs::read_to_string(file) else {
             continue;
         };
@@ -1387,8 +1413,11 @@ fn project_text_files(project: &Project, cancel: &CancellationToken) -> Result<T
         if cancel.is_cancelled() {
             return Err("轮次已取消".into());
         }
-        // 引擎仅消费世界书、卡面、外观配置、地图 SVG 与小说文稿；跳过作者资料、作品指令 AGENTS.md 及非文本位图/字体资产
-        if path.starts_with("作者资料/") || path == "AGENTS.md" {
+        // 引擎仅消费世界书、卡面、外观配置、地图 SVG 与小说文稿；跳过作者资料、只读来源资料、作品指令 AGENTS.md 及非文本位图/字体资产
+        if path.starts_with("作者资料/")
+            || path.starts_with(SOURCE_MATERIALS_PREFIX)
+            || path == "AGENTS.md"
+        {
             continue;
         }
         let (_, file) = project.resolve(&path)?;
@@ -1613,6 +1642,87 @@ mod unit_tests {
             fs::read_to_string(project.root.join(new_rel_2)).unwrap(),
             "名称: 新曹操\n"
         );
+
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn test_source_materials_readonly_access_and_engine_exclusion() {
+        let (root, project) = make_temp_project("source-readonly");
+        let source_path = project.root.join("来源资料/第一卷.txt");
+        let author_path = project.root.join("作者资料/通读/总账.yaml");
+        let wb_path = project.root.join("世界书/设定/纪年.yaml");
+        fs::create_dir_all(source_path.parent().unwrap()).unwrap();
+        fs::create_dir_all(author_path.parent().unwrap()).unwrap();
+        fs::create_dir_all(wb_path.parent().unwrap()).unwrap();
+
+        let mut large_source = String::new();
+        for idx in 1..=20000 {
+            large_source.push_str(&format!("第{idx:05}行 山雾漫过长阶，石灯微微摇曳。\n"));
+        }
+        large_source.push_str("卷末秘辛：旧钟在满潮时自鸣。\n");
+        assert!(large_source.len() > 512 * 1024);
+
+        fs::write(&source_path, &large_source).unwrap();
+        fs::write(&author_path, "卷次: 第一卷\n").unwrap();
+        fs::write(&wb_path, "前缀: 纪元\n").unwrap();
+
+        let mut tools = TurnTools::new(root.to_str().unwrap().to_string(), false);
+        let cancel = CancellationToken::new();
+
+        let listed = tools
+            .run(
+                &project,
+                "list_files",
+                &json!({"prefix": "来源资料"}),
+                &cancel,
+            )
+            .unwrap();
+        assert_eq!(listed["files"], json!(["来源资料/第一卷.txt"]));
+
+        let searched = tools
+            .run(
+                &project,
+                "search_files",
+                &json!({"query": "卷末秘辛", "prefix": "来源资料"}),
+                &cancel,
+            )
+            .unwrap();
+        assert_eq!(searched["matches"].as_array().unwrap().len(), 1);
+        assert_eq!(searched["matches"][0]["line"], 20001);
+
+        let tail = tools
+            .run(
+                &project,
+                "read_file",
+                &json!({"path": "来源资料/第一卷.txt", "start_line": 20001, "end_line": 20001}),
+                &cancel,
+            )
+            .unwrap();
+        assert_eq!(tail["content"], "卷末秘辛：旧钟在满潮时自鸣。\n");
+
+        // project_text_files 跳过 作者资料/ 与 来源资料/
+        let engine_inputs = project_text_files(&project, &cancel).unwrap();
+        assert!(!engine_inputs.keys().any(|k| k.starts_with("来源资料/")));
+        assert!(!engine_inputs.keys().any(|k| k.starts_with("作者资料/")));
+        assert!(engine_inputs.contains_key("世界书/设定/纪年.yaml"));
+
+        // write_file / edit_file / delete_file 明确拒绝修改或删除 来源资料/
+        for (tool, args) in [
+            (
+                "write_file",
+                json!({"path": "来源资料/第一卷.txt", "content": "覆写"}),
+            ),
+            (
+                "edit_file",
+                json!({"path": "来源资料/第一卷.txt", "old_text": "卷末秘辛", "new_text": "改写"}),
+            ),
+            ("delete_file", json!({"path": "来源资料/第一卷.txt"})),
+        ] {
+            let err = tools.run(&project, tool, &args, &cancel).unwrap_err();
+            assert_eq!(err, SOURCE_MATERIALS_READONLY_ERR, "工具 {tool} 报错不符");
+        }
+        assert!(source_path.is_file());
 
         let _ = fs::remove_dir_all(root);
     }

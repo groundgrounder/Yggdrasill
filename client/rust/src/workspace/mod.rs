@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions};
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -25,6 +25,13 @@ const PNG_MAGIC: &[u8; 8] = b"\x89PNG\r\n\x1a\n";
 const JPEG_MAGIC: &[u8; 3] = &[0xFF, 0xD8, 0xFF];
 pub(crate) const MAX_BASEMAP_BINARY_BYTES: u64 = 16 * 1024 * 1024;
 pub(crate) const MAX_BASEMAP_SVG_BYTES: usize = 2 * 1024 * 1024;
+pub(crate) const SOURCE_MATERIALS_PREFIX: &str = "来源资料/";
+pub(crate) const SOURCE_MATERIALS_READONLY_ERR: &str =
+    "来源资料/ 为只读原作参考目录，请将通读与构筑产物写入 作者资料/ 或 世界书/";
+const MAX_SOURCE_PREVIEW_TRIGGER_BYTES: u64 = 512 * 1024;
+const MAX_SOURCE_PREVIEW_BYTES: usize = 256 * 1024;
+const SOURCE_PREVIEW_TRUNCATED_NOTICE: &str =
+    "\n\n[文件较大，界面仅预览前 256 KB；AI 助手可通过分页读取完整原文]";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct WorkspaceFileNode {
@@ -184,6 +191,28 @@ pub(crate) fn ensure_managed_rel_path(
     Ok(norm)
 }
 
+/// 校验相对路径是否位于可读范围内（在受管范围基础上按需放行 `作者资料/` 与只读 `来源资料/`）。
+pub(crate) fn ensure_readable_rel_path(
+    rel_path: &str,
+    allow_author_notes: bool,
+    allow_source_materials: bool,
+) -> Result<String, String> {
+    let norm = validate_rel_path(rel_path)?;
+    if allow_source_materials && norm.starts_with(SOURCE_MATERIALS_PREFIX) {
+        return Ok(norm);
+    }
+    ensure_managed_rel_path(&norm, allow_author_notes)
+}
+
+fn reject_source_materials_write(rel_path: &str) -> Result<(), String> {
+    if let Ok(norm) = validate_rel_path(rel_path) {
+        if norm.starts_with(SOURCE_MATERIALS_PREFIX) {
+            return Err(SOURCE_MATERIALS_READONLY_ERR.to_string());
+        }
+    }
+    Ok(())
+}
+
 /// 解析并规范化本地项目根目录：支持传入项目根（含 `世界书/`）或直接传入 `世界书/` 目录。
 pub fn resolve_project_root(raw_path: &str) -> Result<PathBuf, String> {
     let trimmed = raw_path.trim();
@@ -221,6 +250,17 @@ pub(crate) fn resolve_managed_target(
     allow_author_notes: bool,
 ) -> Result<(String, PathBuf), String> {
     let norm = ensure_managed_rel_path(rel_path, allow_author_notes)?;
+    let target = resolve_contained_target(canonical_root, &norm)?;
+    Ok((norm, target))
+}
+
+pub(crate) fn resolve_readable_target(
+    canonical_root: &Path,
+    rel_path: &str,
+    allow_author_notes: bool,
+    allow_source_materials: bool,
+) -> Result<(String, PathBuf), String> {
+    let norm = ensure_readable_rel_path(rel_path, allow_author_notes, allow_source_materials)?;
     let target = resolve_contained_target(canonical_root, &norm)?;
     Ok((norm, target))
 }
@@ -293,7 +333,16 @@ fn atomic_write_bytes(
     rel_path: &str,
     bytes: &[u8],
 ) -> Result<(String, PathBuf, String), String> {
-    let (norm, target) = resolve_safe_target(canonical_root, rel_path)?;
+    atomic_write_managed_bytes(canonical_root, rel_path, bytes, false)
+}
+
+fn atomic_write_managed_bytes(
+    canonical_root: &Path,
+    rel_path: &str,
+    bytes: &[u8],
+    allow_author_notes: bool,
+) -> Result<(String, PathBuf, String), String> {
+    let (norm, target) = resolve_managed_target(canonical_root, rel_path, allow_author_notes)?;
     atomic_write_contained(canonical_root, &norm, bytes)?;
     Ok((norm, target, fingerprint_for_bytes(bytes)))
 }
@@ -360,12 +409,69 @@ fn section_for_rel(rel: &str) -> String {
         "地图".to_string()
     } else if rel.starts_with("规范/") {
         "规范".to_string()
+    } else if rel.starts_with("作者资料/") {
+        "作者资料".to_string()
+    } else if rel.starts_with(SOURCE_MATERIALS_PREFIX) {
+        "来源资料".to_string()
     } else if rel == "yggdrasill.yaml" {
         "yggdrasill.yaml".to_string()
     } else if rel == "AGENTS.md" {
         "AGENTS.md".to_string()
     } else {
         "其他".to_string()
+    }
+}
+
+fn valid_utf8_prefix(bytes: &[u8]) -> Option<&str> {
+    match std::str::from_utf8(bytes) {
+        Ok(s) => Some(s),
+        Err(e) if e.error_len().is_none() => std::str::from_utf8(&bytes[..e.valid_up_to()]).ok(),
+        Err(_) => None,
+    }
+}
+
+fn read_source_preview_and_fingerprint(
+    path: &Path,
+    rel: &str,
+    meta_len: u64,
+) -> Result<(Option<String>, u64, String, bool), String> {
+    if meta_len > MAX_SOURCE_PREVIEW_TRIGGER_BYTES {
+        let mut file = File::open(path).map_err(|e| format!("读取文件失败 {rel}：{e}"))?;
+        let mut hasher = Sha256::new();
+        let mut buf = [0u8; 64 * 1024];
+        let mut prefix = Vec::with_capacity(MAX_SOURCE_PREVIEW_BYTES);
+        let mut total_bytes: u64 = 0;
+        loop {
+            let n = file
+                .read(&mut buf)
+                .map_err(|e| format!("读取文件失败 {rel}：{e}"))?;
+            if n == 0 {
+                break;
+            }
+            let chunk = &buf[..n];
+            hasher.update(chunk);
+            if prefix.len() < MAX_SOURCE_PREVIEW_BYTES {
+                let take = (MAX_SOURCE_PREVIEW_BYTES - prefix.len()).min(n);
+                prefix.extend_from_slice(&chunk[..take]);
+            }
+            total_bytes = total_bytes.saturating_add(n as u64);
+        }
+        let digest = hasher.finalize();
+        let mut hex = String::with_capacity(digest.len() * 2);
+        for b in digest {
+            use std::fmt::Write;
+            let _ = write!(&mut hex, "{b:02x}");
+        }
+        let fp = format!("{total_bytes}:{hex}");
+        let preview =
+            valid_utf8_prefix(&prefix).map(|s| format!("{s}{SOURCE_PREVIEW_TRUNCATED_NOTICE}"));
+        Ok((preview, total_bytes, fp, true))
+    } else {
+        let bytes = fs::read(path).map_err(|e| format!("读取文件失败 {rel}：{e}"))?;
+        let fp = fingerprint_for_bytes(&bytes);
+        let size = bytes.len() as u64;
+        let text = String::from_utf8(bytes).ok();
+        Ok((text, size, fp, false))
     }
 }
 
@@ -440,22 +546,40 @@ fn scan_managed_workspace(canonical_root: &Path) -> Result<ManagedSnapshot, Stri
                     fingerprints,
                 )?;
             } else if item_meta.is_file() {
-                let bytes = fs::read(&path).map_err(|e| format!("读取文件失败 {rel}：{e}"))?;
-                let fp = fingerprint_for_bytes(&bytes);
-                let size = bytes.len() as u64;
-                if let Ok(text) = String::from_utf8(bytes.clone()) {
-                    text_files.insert(rel.clone(), text);
+                if rel.starts_with(SOURCE_MATERIALS_PREFIX) {
+                    let (preview, size, fp, _) =
+                        read_source_preview_and_fingerprint(&path, &rel, item_meta.len())?;
+                    if let Some(text) = preview {
+                        text_files.insert(rel.clone(), text);
+                    }
+                    // 来源资料/ 不写入 raw_files，避免大文件膨胀及备份/导出泄露
+                    fingerprints.insert(rel.clone(), fp.clone());
+                    nodes.push(WorkspaceFileNode {
+                        path: rel.clone(),
+                        name: name_str,
+                        section: section_for_rel(&rel),
+                        is_dir: false,
+                        size,
+                        fingerprint: fp,
+                    });
+                } else {
+                    let bytes = fs::read(&path).map_err(|e| format!("读取文件失败 {rel}：{e}"))?;
+                    let fp = fingerprint_for_bytes(&bytes);
+                    let size = bytes.len() as u64;
+                    if let Ok(text) = String::from_utf8(bytes.clone()) {
+                        text_files.insert(rel.clone(), text);
+                    }
+                    raw_files.insert(rel.clone(), bytes);
+                    fingerprints.insert(rel.clone(), fp.clone());
+                    nodes.push(WorkspaceFileNode {
+                        path: rel.clone(),
+                        name: name_str,
+                        section: section_for_rel(&rel),
+                        is_dir: false,
+                        size,
+                        fingerprint: fp,
+                    });
                 }
-                raw_files.insert(rel.clone(), bytes);
-                fingerprints.insert(rel.clone(), fp.clone());
-                nodes.push(WorkspaceFileNode {
-                    path: rel.clone(),
-                    name: name_str,
-                    section: section_for_rel(&rel),
-                    is_dir: false,
-                    size,
-                    fingerprint: fp,
-                });
             }
         }
         Ok(())
@@ -486,8 +610,16 @@ fn scan_managed_workspace(canonical_root: &Path) -> Result<ManagedSnapshot, Stri
         }
     }
 
-    // 2. 受管目录
-    for dir_name in ["世界书", "外观", "小说", "地图", "规范"] {
+    // 2. 受管目录（含 作者资料/ 与只读 来源资料/）
+    for dir_name in [
+        "世界书",
+        "外观",
+        "小说",
+        "地图",
+        "规范",
+        "作者资料",
+        "来源资料",
+    ] {
         let p = canonical_root.join(dir_name);
         if let Ok(meta) = fs::symlink_metadata(&p) {
             if !meta.file_type().is_symlink() && meta.is_dir() {
@@ -786,9 +918,25 @@ pub fn workspace_init_local_project_with_options(
 
 pub fn workspace_read_file(root_path: &str, rel_path: &str) -> Result<String, String> {
     let canonical_root = resolve_project_root(root_path)?;
-    let (norm, target) = resolve_safe_target(&canonical_root, rel_path)?;
+    let (norm, target) = resolve_readable_target(&canonical_root, rel_path, true, true)?;
     if !target.is_file() {
         return Err(format!("文件不存在：{norm}"));
+    }
+    if norm.starts_with(SOURCE_MATERIALS_PREFIX) {
+        let meta =
+            fs::symlink_metadata(&target).map_err(|e| format!("读取文件元数据失败 {norm}：{e}"))?;
+        let (preview, size, fp, truncated) =
+            read_source_preview_and_fingerprint(&target, &norm, meta.len())?;
+        let content = preview.ok_or_else(|| format!("文件不是有效 UTF-8 文本 {norm}"))?;
+        return serde_json::to_string(&json!({
+            "ok": true,
+            "path": norm,
+            "content": content,
+            "bytes": size,
+            "fingerprint": fp,
+            "truncated": truncated,
+        }))
+        .map_err(|e| format!("序列化文件内容失败：{e}"));
     }
     let bytes = fs::read(&target).map_err(|e| format!("读取文件失败 {norm}：{e}"))?;
     let content = String::from_utf8(bytes.clone())
@@ -1007,8 +1155,10 @@ pub fn workspace_write_file(
     rel_path: &str,
     content: &str,
 ) -> Result<String, String> {
+    reject_source_materials_write(rel_path)?;
     let canonical_root = resolve_project_root(root_path)?;
-    let (norm, _, fp) = atomic_write_bytes(&canonical_root, rel_path, content.as_bytes())?;
+    let (norm, _, fp) =
+        atomic_write_managed_bytes(&canonical_root, rel_path, content.as_bytes(), true)?;
     serde_json::to_string(&json!({
         "ok": true,
         "path": norm,
@@ -1023,12 +1173,13 @@ pub fn workspace_create_file(
     rel_path: &str,
     content: &str,
 ) -> Result<String, String> {
+    reject_source_materials_write(rel_path)?;
     let canonical_root = resolve_project_root(root_path)?;
-    let (norm, target) = resolve_safe_target(&canonical_root, rel_path)?;
+    let (norm, target) = resolve_managed_target(&canonical_root, rel_path, true)?;
     if target.exists() {
         return Err(format!("目标文件已存在：{norm}"));
     }
-    let (_, _, fp) = atomic_write_bytes(&canonical_root, &norm, content.as_bytes())?;
+    let (_, _, fp) = atomic_write_managed_bytes(&canonical_root, &norm, content.as_bytes(), true)?;
     serde_json::to_string(&json!({
         "ok": true,
         "path": norm,
@@ -1087,9 +1238,11 @@ pub fn workspace_rename_file(
     old_rel_path: &str,
     new_rel_path: &str,
 ) -> Result<String, String> {
+    reject_source_materials_write(old_rel_path)?;
+    reject_source_materials_write(new_rel_path)?;
     let canonical_root = resolve_project_root(root_path)?;
-    let (old_norm, old_target) = resolve_safe_target(&canonical_root, old_rel_path)?;
-    let (new_norm, new_target) = resolve_safe_target(&canonical_root, new_rel_path)?;
+    let (old_norm, old_target) = resolve_managed_target(&canonical_root, old_rel_path, true)?;
+    let (new_norm, new_target) = resolve_managed_target(&canonical_root, new_rel_path, true)?;
     if !old_target.is_file() {
         return Err(format!("源文件不存在：{old_norm}"));
     }
@@ -1127,7 +1280,8 @@ pub fn workspace_rename_file(
 
 pub fn workspace_delete_file(root_path: &str, rel_path: &str) -> Result<String, String> {
     let canonical_root = resolve_project_root(root_path)?;
-    let (norm, target) = resolve_safe_target(&canonical_root, rel_path)?;
+    // 允许用户删除误导的 来源资料/ 单文件或 作者资料/ 单文件
+    let (norm, target) = resolve_readable_target(&canonical_root, rel_path, true, true)?;
     if !target.is_file() {
         return Err(format!("文件不存在或不是普通文件：{norm}"));
     }
@@ -1159,9 +1313,11 @@ pub fn workspace_apply_batch(
 
     // 先全部校验路径安全边界，再执行写入/删除
     for rel in writes.keys() {
+        reject_source_materials_write(rel)?;
         let _ = resolve_safe_target(&canonical_root, rel)?;
     }
     for rel in &deletes {
+        reject_source_materials_write(rel)?;
         let _ = resolve_safe_target(&canonical_root, rel)?;
     }
 
@@ -1342,6 +1498,9 @@ pub fn workspace_export_zip(
     let options = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
 
     for (rel, data) in &snapshot.raw_files {
+        if rel.starts_with("作者资料/") || rel.starts_with(SOURCE_MATERIALS_PREFIX) {
+            continue;
+        }
         writer
             .start_file(rel, options)
             .map_err(|e| format!("写入 ZIP 条目失败 {rel}：{e}"))?;

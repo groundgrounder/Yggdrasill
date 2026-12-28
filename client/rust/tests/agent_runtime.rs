@@ -957,7 +957,20 @@ async fn shared_sandbox_blocks_all_file_operations_and_preserves_ide_policy() {
     assert_eq!(results[invalid + 2].2["matches"][0]["line"], 2);
     assert_eq!(results[invalid + 3].2["files"], json!([NOTES]));
     assert_eq!(fs::read_to_string(outside).unwrap(), "保留");
-    assert!(workspace::workspace_read_file(fixture.project.to_str().unwrap(), NOTES).is_err());
+    // 桌面 IDE 单文件可读 作者资料/，批量写仍拒绝 作者资料/ 与只读 来源资料/
+    assert!(workspace::workspace_read_file(fixture.project.to_str().unwrap(), NOTES).is_ok());
+    assert!(workspace::workspace_apply_batch(
+        fixture.project.to_str().unwrap(),
+        &json!({ NOTES: "批量覆写" }).to_string(),
+        "[]",
+    )
+    .is_err());
+    assert!(workspace::workspace_apply_batch(
+        fixture.project.to_str().unwrap(),
+        &json!({ "来源资料/第一卷.txt": "批量覆写" }).to_string(),
+        "[]",
+    )
+    .is_err());
 }
 
 #[tokio::test]

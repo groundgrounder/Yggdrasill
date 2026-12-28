@@ -30,6 +30,7 @@ const GUIDE_MARKDOWN: &str = r#"# Yggdrasill 世界树创作与 MCP 工具速查
 - `地图/`：安全静态 SVG 或位图底图资产。
 - `外观/`：作品封面与主题视觉资源。
 - `作者资料/`：参考笔记、导入素材及成品卡导出目录（`作者资料/导出/`）。
+- `来源资料/`：只读原作参考目录（可通过 `list_files`、`search_files`、`read_file` 按行分页读取完整原文，禁止改写或删除，且不参与引擎校验与打包导出）。
 - `AGENTS.md`：当前作品级创作指令（与全局指令合并生效）。
 - `卡面.yaml` / `yggdrasill.yaml`：作品卡面与项目元信息。
 
@@ -59,6 +60,7 @@ const CLIENT_ASSISTANT_GUIDE_MARKDOWN: &str = r#"# Yggdrasill 客户端「AI 助
 - `地图/`：安全静态 SVG 或位图底图资产。
 - `外观/`：作品封面与主题视觉资源。
 - `作者资料/`：参考笔记、导入素材及成品卡导出目录（`作者资料/导出/`）。
+- `来源资料/`：只读原作参考目录（可通过 `list_files`、`search_files`、`read_file` 按行分页读取完整原文，禁止改写或删除，且不参与引擎校验与打包导出）。
 - `AGENTS.md`：当前作品级创作指令（与全局指令合并生效）。
 - `卡面.yaml` / `yggdrasill.yaml`：作品卡面与项目元信息。
 

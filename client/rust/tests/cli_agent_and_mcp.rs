@@ -795,7 +795,13 @@ fn test_yggdrasill_mcp_binary_rw_readonly_lazy_binding_and_resources() {
         .iter()
         .map(|t| t["name"].as_str().unwrap())
         .collect();
-    assert_eq!(tool_names.len(), 41);
+    assert_eq!(tool_names.len(), 44);
+    assert!(tool_names.contains(&"list_files"));
+    assert!(tool_names.contains(&"search_files"));
+    assert!(tool_names.contains(&"read_file"));
+    assert!(!tool_names.contains(&"write_file"));
+    assert!(!tool_names.contains(&"edit_file"));
+    assert!(!tool_names.contains(&"delete_file"));
     assert!(tool_names.contains(&"ygg_check"));
     assert!(tool_names.contains(&"ygg_norms_save"));
     assert!(tool_names.contains(&"ygg_map_validate_svg"));
@@ -1012,7 +1018,10 @@ fn test_yggdrasill_mcp_binary_rw_readonly_lazy_binding_and_resources() {
         .iter()
         .map(|t| t["name"].as_str().unwrap())
         .collect();
-    assert_eq!(ro_names.len(), 24);
+    assert_eq!(ro_names.len(), 27);
+    assert!(ro_names.contains(&"list_files"));
+    assert!(ro_names.contains(&"search_files"));
+    assert!(ro_names.contains(&"read_file"));
     assert!(!ro_names.contains(&"ygg_norms_save"));
     assert!(!ro_names.contains(&"ygg_format"));
     assert!(!ro_names.contains(&"ygg_init"));
@@ -1068,7 +1077,7 @@ fn test_yggdrasill_mcp_binary_rw_readonly_lazy_binding_and_resources() {
                 app_data.to_str().unwrap(),
                 "--client-assistant",
             ],
-            32usize,
+            35usize,
         ),
         (
             vec![
@@ -1077,7 +1086,7 @@ fn test_yggdrasill_mcp_binary_rw_readonly_lazy_binding_and_resources() {
                 "--read-only",
                 "--client-assistant",
             ],
-            21usize,
+            24usize,
         ),
     ] {
         let mut ca_child = Command::new(bin)
@@ -2304,4 +2313,131 @@ async fn test_user_input_auto_approve_readonly_immunity_timeout_pause_and_wire_f
     assert!(iso_lines
         .iter()
         .any(|e| e["id"] == "elicit-ad" && e["result"]["action"] == "decline"));
+}
+
+#[test]
+fn test_mcp_source_materials_readonly_tools_and_write_exclusion() {
+    let bin = env!("CARGO_BIN_EXE_yggdrasill-mcp");
+    let dir = TempDir::new("mcp-source-ro");
+    let project = dir.path().join("book");
+    fs::create_dir_all(project.join("来源资料")).unwrap();
+    fs::create_dir_all(project.join("世界书/设定")).unwrap();
+    fs::write(project.join("世界书/设定/纪年.yaml"), "前缀: 纪元\n").unwrap();
+
+    let mut large_source = String::new();
+    for idx in 1..=20000 {
+        large_source.push_str(&format!("第{idx:05}行 海雾漫过旧码头。\n"));
+    }
+    large_source.push_str("卷末秘辛：钟楼长鸣。\n");
+    assert!(large_source.len() > 512 * 1024);
+    fs::write(project.join("来源资料/第一卷.txt"), &large_source).unwrap();
+
+    let mut child = Command::new(bin)
+        .args(["--project", project.to_str().unwrap()])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    let mut stdout = BufReader::new(child.stdout.take().unwrap());
+
+    send_mcp_line(
+        &mut stdin,
+        &json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {
+                "name": "list_files",
+                "arguments": { "prefix": "来源资料" }
+            }
+        }),
+    );
+    let list_resp = read_mcp_line(&mut stdout);
+    assert_eq!(list_resp["result"]["isError"], false);
+    assert_eq!(
+        list_resp["result"]["structuredContent"]["files"],
+        json!(["来源资料/第一卷.txt"])
+    );
+
+    send_mcp_line(
+        &mut stdin,
+        &json!({
+            "jsonrpc": "2.0",
+            "id": 2,
+            "method": "tools/call",
+            "params": {
+                "name": "search_files",
+                "arguments": { "query": "卷末秘辛", "prefix": "来源资料" }
+            }
+        }),
+    );
+    let search_resp = read_mcp_line(&mut stdout);
+    assert_eq!(search_resp["result"]["isError"], false);
+    assert_eq!(
+        search_resp["result"]["structuredContent"]["matches"][0]["line"],
+        20001
+    );
+
+    send_mcp_line(
+        &mut stdin,
+        &json!({
+            "jsonrpc": "2.0",
+            "id": 3,
+            "method": "tools/call",
+            "params": {
+                "name": "read_file",
+                "arguments": {
+                    "path": "来源资料/第一卷.txt",
+                    "start_line": 20001,
+                    "end_line": 20001
+                }
+            }
+        }),
+    );
+    let read_resp = read_mcp_line(&mut stdout);
+    assert_eq!(read_resp["result"]["isError"], false);
+    assert_eq!(
+        read_resp["result"]["structuredContent"]["content"],
+        "卷末秘辛：钟楼长鸣。\n"
+    );
+
+    // MCP 不暴露通用写工具，调用返回 -32601 未知工具
+    for (idx, tool_name) in ["write_file", "edit_file", "delete_file"]
+        .into_iter()
+        .enumerate()
+    {
+        send_mcp_line(
+            &mut stdin,
+            &json!({
+                "jsonrpc": "2.0",
+                "id": 10 + idx,
+                "method": "tools/call",
+                "params": {
+                    "name": tool_name,
+                    "arguments": { "path": "来源资料/第一卷.txt" }
+                }
+            }),
+        );
+        let denied = read_mcp_line(&mut stdout);
+        assert_eq!(denied["error"]["code"], -32601, "工具 {tool_name} 应被拒绝");
+    }
+
+    send_mcp_line(
+        &mut stdin,
+        &json!({
+            "jsonrpc": "2.0",
+            "id": 20,
+            "method": "resources/read",
+            "params": { "uri": "yggdrasill://guide" }
+        }),
+    );
+    let guide_resp = read_mcp_line(&mut stdout);
+    let guide_text = guide_resp["result"]["contents"][0]["text"]
+        .as_str()
+        .unwrap();
+    assert!(guide_text.contains("来源资料/"));
+
+    drop(stdin);
+    assert!(child.wait().unwrap().success());
 }
