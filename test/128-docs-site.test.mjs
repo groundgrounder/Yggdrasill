@@ -340,3 +340,65 @@ test('docs-site-6：精密测绘网格风模板、双态主题架构、无星图
   assert.doesNotMatch(siteCss, /\.rail-step-brief\s*\{[^}]*line-clamp/);
   assert.doesNotMatch(siteCss, /\.dir-cell-desc\s*\{[^}]*line-clamp/);
 });
+
+test('docs-site-7：README 顶图与导航卡片 SVG 移动端 @media 自适应、亮暗对称与粒子树提取兼容', async () => {
+  const assetsDir = path.join(project, 'docs', 'assets');
+  const normalizeHero = (svg, mode) => (mode === 'light'
+    ? svg.replaceAll('#141413', '{INK}').replaceAll('#6E6D68', '{SUB}')
+    : svg.replaceAll('#E6EDF3', '{INK}').replaceAll('#8B949E', '{SUB}'));
+  const normalizeCard = (svg, mode) => (mode === 'light'
+    ? svg
+      .replaceAll('#FAFAF8', '{CARD_BG}')
+      .replaceAll('#141413', '{INK}')
+      .replaceAll('stroke-opacity="0.18"', 'stroke-opacity="{BORDER_OP}"')
+      .replaceAll('#8C8A83', '{INDEX}')
+      .replaceAll('#5E5D58', '{SUB}')
+    : svg
+      .replaceAll('#12171E', '{CARD_BG}')
+      .replaceAll('#E6EDF3', '{INK}')
+      .replaceAll('stroke-opacity="0.22"', 'stroke-opacity="{BORDER_OP}"')
+      .replaceAll('#6E7681', '{INDEX}')
+      .replaceAll('#8B949E', '{SUB}'));
+
+  const heroLight = await fs.readFile(path.join(assetsDir, 'hero-light.svg'), 'utf8');
+  const heroDark = await fs.readFile(path.join(assetsDir, 'hero-dark.svg'), 'utf8');
+  for (const [name, svg] of [['hero-light.svg', heroLight], ['hero-dark.svg', heroDark]]) {
+    assert.ok(svg.includes('@media (max-width: 520px)'), `${name} 应包含 @media (max-width: 520px)`);
+    assert.ok(svg.includes('.hero-copy-desktop'), `${name} 应包含 .hero-copy-desktop`);
+    assert.ok(svg.includes('.hero-copy-mobile'), `${name} 应包含 .hero-copy-mobile`);
+    const firstG = svg.match(/<g\b[^>]*>/);
+    assert.equal(firstG?.[0], '<g>', `${name} 首个 <g> 标签必须保持无属性以兼容粒子树提取`);
+  }
+  assert.equal(
+    normalizeHero(heroLight, 'light'),
+    normalizeHero(heroDark, 'dark'),
+    'hero-light.svg 与 hero-dark.svg 归一化色板后应逐字节一致',
+  );
+
+  const {data} = await collectSiteData(project);
+  const heroTreeRects = data.meta.heroTreeSvg.match(/<rect\b/g) ?? [];
+  assert.equal(heroTreeRects.length, 560, `data.meta.heroTreeSvg 应完整包含 560 个 <rect，实际 ${heroTreeRects.length}`);
+  assert.equal(data.meta.heroTreeSvg.includes('<text'), false, 'data.meta.heroTreeSvg 不应包含 <text');
+
+  for (const card of ['quickstart', 'docs', 'skill']) {
+    const light = await fs.readFile(path.join(assetsDir, `card-${card}-light.svg`), 'utf8');
+    const dark = await fs.readFile(path.join(assetsDir, `card-${card}-dark.svg`), 'utf8');
+    for (const [name, svg] of [[`card-${card}-light.svg`, light], [`card-${card}-dark.svg`, dark]]) {
+      assert.ok(svg.includes('@media (max-width: 175px)'), `${name} 应包含 @media (max-width: 175px)`);
+      assert.ok(svg.includes('.card-desktop'), `${name} 应包含 .card-desktop`);
+      assert.ok(svg.includes('.card-mobile'), `${name} 应包含 .card-mobile`);
+    }
+    assert.equal(
+      normalizeCard(light, 'light'),
+      normalizeCard(dark, 'dark'),
+      `card-${card}-{light,dark}.svg 归一化色板后应逐字节一致`,
+    );
+  }
+
+  const readme = await fs.readFile(path.join(project, 'README.md'), 'utf8');
+  const cardLine = readme.split(/\r?\n/).find(line => line.includes('card-quickstart-light.svg'));
+  assert.ok(cardLine, 'README.md 应包含首屏导航卡片行');
+  assert.equal((cardLine.match(/width="31\.8%"/g) ?? []).length, 3, '三张卡片应保持 width="31.8%"');
+  assert.equal((cardLine.match(/<\/a>&nbsp;<a /g) ?? []).length, 2, '三张卡片之间应以单个 &nbsp; 分隔');
+  assert.equal(cardLine.includes('&nbsp;&nbsp;'), false, '不应残留导致窄屏孤行折行的 &nbsp;&nbsp;');
+});
