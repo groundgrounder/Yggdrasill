@@ -1,5 +1,7 @@
+import * as defaultFs from 'node:fs/promises';
 import path from 'node:path';
 import {checkWorldbook} from '../checker/index.mjs';
+import {appendAuthoringHints} from '../core/authoring-hints.mjs';
 
 export const CHECK_USAGE = '用法：ygg check [世界书目录] [--json] [--static-only]\n';
 
@@ -39,6 +41,7 @@ export async function runCheck(args, {cwd = process.cwd(), stdout = process.stdo
   const root = (pathImpl ?? path).resolve(cwd, positionals[1] ?? '世界书');
   try {
     const result = await checkWorldbook(root, {sampling: !args.includes('--static-only'), fs, path: pathImpl});
+    await appendAuthoringHints(result, root, {fs: fs ?? defaultFs, path: pathImpl ?? path});
     if (json) stdout.write(`${JSON.stringify(result, null, 2)}\n`);
     else {
       for (const item of [...result.errors, ...result.hints]) stdout.write(`${item.级别} ${item.规则} ${item.文件}：${item.说明}\n`);

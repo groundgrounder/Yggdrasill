@@ -191,6 +191,52 @@ export async function initSandboxSession(spec, {defaults, preferences, nowIso} =
   } catch (error) { return fromError('spec', error); }
 }
 
+function buildDefaultOpeningCommands(protocol, catalog, state, plan) {
+  const roleplay = state.开局?.玩家?.模式 === '扮演' && isText(state.开局.玩家.扮演角色组)
+    ? state.开局.玩家.扮演角色组.trim()
+    : null;
+  const roleplayGroup = roleplay ? catalog.groups.find(g => g.id === roleplay) : null;
+  const rawStartLoc = isText(plan?.内容?.开局地点)
+    ? plan.内容.开局地点.trim()
+    : (roleplay ? (state.角色?.[roleplay]?.所在 ?? roleplayGroup?.内容?.初始所在) : null);
+  const startLoc = isText(rawStartLoc) ? rawStartLoc.trim() : null;
+  if (!startLoc || !(catalog.entries?.地点 ?? []).some(item => item.id === startLoc)) {
+    return [];
+  }
+  const commands = [];
+  const profileOk = id => {
+    try { return protocol.resolveProfile(state, id).结果 === '成立'; }
+    catch { return false; }
+  };
+  if (roleplay
+    && state.开局?.角色组?.[roleplay]?.启用 === true
+    && state.角色?.[roleplay]?.已初始化 !== true
+    && roleplayGroup?.内容?.初始化方式 !== '出场自动'
+    && profileOk(roleplay)) {
+    commands.push({确认初始化: {角色组ID: roleplay}});
+  }
+  const presentMap = {};
+  for (const g of catalog.groups) {
+    if (g.id === roleplay) continue;
+    if (state.开局?.角色组?.[g.id]?.启用 !== true) continue;
+    const life = state.角色?.[g.id]?.存亡;
+    if (life === '已故' || life === '退场') continue;
+    if ((state.角色?.[g.id]?.所在 ?? g.内容?.初始所在) !== startLoc) continue;
+    if (!profileOk(g.id)) continue;
+    if (state.角色?.[g.id]?.已初始化 !== true && g.内容?.初始化方式 !== '出场自动') {
+      commands.push({确认初始化: {角色组ID: g.id}});
+    }
+    presentMap[g.id] = true;
+  }
+  commands.push({
+    写场景: {
+      当前地点: {地标: startLoc, 场景: startLoc},
+      ...(Object.keys(presentMap).length ? {在场: presentMap} : {}),
+    },
+  });
+  return commands;
+}
+
 export async function initCardSession({files, title, saveId, living = false, sealOptions = {}, preferences, nowIso} = {}) {
   ensureClone();
   try {
@@ -206,10 +252,15 @@ export async function initCardSession({files, title, saveId, living = false, sea
     const config = {...face?.开局, ...overrides, ...pick(byPlan, ['玩家']), ...sealOptions};
     const protocol = createProtocol({catalog, decl});
     let state = protocol.seal(config);
-    const commands = adaptOpeningCommands(byPlan?.开场命令 ?? face?.开场命令 ?? [], state.开局.玩家, {
-      enabledGroups: Object.fromEntries(Object.entries(state.开局.角色组).map(([id, choice]) => [id, choice.启用])),
-      optionalPresent: byPlan?.可选在场 ?? face?.可选在场 ?? [],
-    });
+    const explicitCommands = Array.isArray(byPlan?.开场命令) && byPlan.开场命令.length > 0
+      ? byPlan.开场命令
+      : (Array.isArray(face?.开场命令) && face.开场命令.length > 0 ? face.开场命令 : []);
+    const commands = explicitCommands.length > 0
+      ? adaptOpeningCommands(explicitCommands, state.开局.玩家, {
+        enabledGroups: Object.fromEntries(Object.entries(state.开局.角色组).map(([id, choice]) => [id, choice.启用])),
+        optionalPresent: byPlan?.可选在场 ?? face?.可选在场 ?? [],
+      })
+      : buildDefaultOpeningCommands(protocol, catalog, state, plan);
     if (commands.length) {
       const applied = applyCommands(protocol, state, commands);
       if (applied.失败.length) fail('protocol', applied.失败);

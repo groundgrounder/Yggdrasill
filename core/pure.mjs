@@ -31,3 +31,4 @@ export * from './norms.mjs';
 export * from './st-preset.mjs';
 export * from './spatial.mjs';
 export * from './spatial-basemap.mjs';
+export * from './authoring-hints.mjs';

@@ -78,6 +78,7 @@ class RoleplayOpeningDialog extends StatefulWidget {
     required this.openingPlans,
     required this.characters,
     this.initialPlanId,
+    this.defaultRoleId,
     this.initialIdentity,
     this.initialPreferences,
     this.initialLiving = true,
@@ -90,6 +91,7 @@ class RoleplayOpeningDialog extends StatefulWidget {
   final List<OpeningPlanItem> openingPlans;
   final List<WorldCharacterGroup> characters;
   final String? initialPlanId;
+  final String? defaultRoleId;
   final PlayerIdentityModel? initialIdentity;
   final PlayPreferencesModel? initialPreferences;
   final bool initialLiving;
@@ -120,6 +122,12 @@ class _RoleplayOpeningDialogState extends State<RoleplayOpeningDialog> {
   final TextEditingController _appearanceCtrl = TextEditingController();
   final TextEditingController _saveNameCtrl = TextEditingController();
 
+  WorldCharacterGroup? _findCharacter(String? roleId) {
+    final trimmed = roleId?.trim();
+    if (trimmed == null || trimmed.isEmpty) return null;
+    return widget.characters.where((c) => c.id == trimmed).firstOrNull;
+  }
+
   @override
   void initState() {
     super.initState();
@@ -133,22 +141,42 @@ class _RoleplayOpeningDialogState extends State<RoleplayOpeningDialog> {
     }
 
     final initId = widget.initialIdentity;
+    final planRole = _findCharacter(_selectedPlan?.defaultRoleId);
+    final faceRole = _findCharacter(widget.defaultRoleId);
+    final initRole = (initId != null && initId.isRoleplay)
+        ? _findCharacter(initId.roleId)
+        : null;
+    final customName = (initId != null && !initId.isRoleplay && initId.configured)
+        ? initId.displayName.trim()
+        : '';
+    final sameNameRole = customName.isNotEmpty
+        ? widget.characters
+              .where((c) => c.id == customName || c.displayName == customName)
+              .firstOrNull
+        : null;
+    final protagRole = widget.characters
+        .where((c) => c.isProtagonistCategory)
+        .firstOrNull;
+    final firstRole = widget.characters.firstOrNull;
+    final explicitRole = planRole ?? faceRole ?? sameNameRole;
+
     if (initId != null && !initId.isRoleplay && initId.configured) {
-      _mode = RoleplayOpeningMode.custom;
-      _nameCtrl.text = initId.displayName;
-      _bioCtrl.text = initId.bio ?? '';
-      _appearanceCtrl.text = initId.appearance ?? '';
+      if (explicitRole != null) {
+        _mode = RoleplayOpeningMode.roleplay;
+        _selectedRoleId = explicitRole.id;
+      } else {
+        _mode = RoleplayOpeningMode.custom;
+        _nameCtrl.text = initId.displayName;
+        _bioCtrl.text = initId.bio ?? '';
+        _appearanceCtrl.text = initId.appearance ?? '';
+        _selectedRoleId = (protagRole ?? firstRole)?.id;
+      }
     } else if (widget.characters.isNotEmpty) {
       _mode = RoleplayOpeningMode.roleplay;
+      _selectedRoleId =
+          (planRole ?? faceRole ?? initRole ?? protagRole ?? firstRole)?.id;
     } else {
       _mode = RoleplayOpeningMode.custom;
-    }
-
-    if (widget.characters.isNotEmpty) {
-      final matchedRole = initId?.roleId != null
-          ? widget.characters.where((c) => c.id == initId!.roleId).firstOrNull
-          : null;
-      _selectedRoleId = (matchedRole ?? widget.characters.first).id;
     }
 
     final initPrefs = widget.initialPreferences ?? const PlayPreferencesModel();
@@ -315,6 +343,10 @@ class _RoleplayOpeningDialogState extends State<RoleplayOpeningDialog> {
                           selected: item.id == _selectedPlanId,
                           onTap: () => setState(() {
                             _selectedPlanId = item.id;
+                            final planRole = _findCharacter(item.defaultRoleId);
+                            if (planRole != null) {
+                              _selectedRoleId = planRole.id;
+                            }
                           }),
                         ),
                     ],

@@ -17,6 +17,7 @@ import {
   TEXT_CONTAINERS,
   WORLDLINE_FIELDS,
   analyzeEventTree,
+  appendAuthoringHints,
   applyNovelSyncProposal,
   buildEpubDocumentEntries,
   buildNovelContext,
@@ -339,6 +340,52 @@ function parseOptionalJson(text, fallback) {
   return JSON.parse(text);
 }
 
+function buildDefaultOpeningCommands(protocol, catalog, state, plan) {
+  const roleplay = state.开局?.玩家?.模式 === '扮演' && typeof state.开局.玩家.扮演角色组 === 'string' && state.开局.玩家.扮演角色组.trim()
+    ? state.开局.玩家.扮演角色组.trim()
+    : null;
+  const roleplayGroup = roleplay ? catalog.groups.find(g => g.id === roleplay) : null;
+  const rawStartLoc = typeof plan?.内容?.开局地点 === 'string' && plan.内容.开局地点.trim()
+    ? plan.内容.开局地点.trim()
+    : (roleplay ? (state.角色?.[roleplay]?.所在 ?? roleplayGroup?.内容?.初始所在) : null);
+  const startLoc = typeof rawStartLoc === 'string' && rawStartLoc.trim() ? rawStartLoc.trim() : null;
+  if (!startLoc || !(catalog.entries?.地点 ?? []).some(item => item.id === startLoc)) {
+    return [];
+  }
+  const commands = [];
+  const profileOk = id => {
+    try { return protocol.resolveProfile(state, id).结果 === '成立'; }
+    catch { return false; }
+  };
+  if (roleplay
+    && state.开局?.角色组?.[roleplay]?.启用 === true
+    && state.角色?.[roleplay]?.已初始化 !== true
+    && roleplayGroup?.内容?.初始化方式 !== '出场自动'
+    && profileOk(roleplay)) {
+    commands.push({确认初始化: {角色组ID: roleplay}});
+  }
+  const presentMap = {};
+  for (const g of catalog.groups) {
+    if (g.id === roleplay) continue;
+    if (state.开局?.角色组?.[g.id]?.启用 !== true) continue;
+    const life = state.角色?.[g.id]?.存亡;
+    if (life === '已故' || life === '退场') continue;
+    if ((state.角色?.[g.id]?.所在 ?? g.内容?.初始所在) !== startLoc) continue;
+    if (!profileOk(g.id)) continue;
+    if (state.角色?.[g.id]?.已初始化 !== true && g.内容?.初始化方式 !== '出场自动') {
+      commands.push({确认初始化: {角色组ID: g.id}});
+    }
+    presentMap[g.id] = true;
+  }
+  commands.push({
+    写场景: {
+      当前地点: {地标: startLoc, 场景: startLoc},
+      ...(Object.keys(presentMap).length ? {在场: presentMap} : {}),
+    },
+  });
+  return commands;
+}
+
 function resolveDefaultSealState(catalog, decl, table, sealOptions = {}) {
   const faceRaw = table.get(`${PROJECT_ROOT}/卡面.yaml`);
   const face = typeof faceRaw === 'string' ? parseYaml(faceRaw) : null;
@@ -369,8 +416,13 @@ function resolveDefaultSealState(catalog, decl, table, sealOptions = {}) {
   }
   const protocol = createProtocol({catalog, decl});
   let state = protocol.seal(merged);
-  const openingCommands = byPlan?.开场命令 ?? face?.开场命令;
-  if (Array.isArray(openingCommands) && openingCommands.length > 0) {
+  const explicitCommands = Array.isArray(byPlan?.开场命令) && byPlan.开场命令.length > 0
+    ? byPlan.开场命令
+    : (Array.isArray(face?.开场命令) && face.开场命令.length > 0 ? face.开场命令 : []);
+  const openingCommands = explicitCommands.length > 0
+    ? explicitCommands
+    : buildDefaultOpeningCommands(protocol, catalog, state, plan);
+  if (openingCommands.length > 0) {
     const applied = applyCommands(protocol, state, openingCommands);
     if (applied?.state) state = applied.state;
   }
@@ -439,6 +491,10 @@ async function checkWorldbook(filesJson, optionsJson = '{}') {
     path: mount.path,
     sampling: options.sampling !== false,
     checkBasemapFiles: options.checkBasemapFiles !== false,
+  });
+  await appendAuthoringHints(result, WORLDBOOK_ROOT, {
+    fs: mount.fs,
+    path: mount.path,
   });
   return JSON.stringify(result);
 }
@@ -863,6 +919,7 @@ async function inspectWorldGraph(filesJson, stateJson = '', optionsJson = '{}') 
     receipt: playSummary.落档回执 ?? '',
     worldline: activeWorldline,
     worldlines,
+    defaultPlayer: face?.开局?.玩家 ?? null,
     openingPlans,
     events,
     edges,

@@ -534,6 +534,14 @@ class SaveSlotItem {
   }
 }
 
+String? _extractDefaultRoleId(dynamic defaultPlayer) {
+  if (defaultPlayer is Map && defaultPlayer['模式'] == '扮演') {
+    final roleId = (defaultPlayer['扮演角色组'] as String?)?.trim();
+    if (roleId != null && roleId.isNotEmpty) return roleId;
+  }
+  return null;
+}
+
 /// 世界书声明的开局方案条目。
 @immutable
 class OpeningPlanItem {
@@ -545,6 +553,7 @@ class OpeningPlanItem {
     this.startTime = '',
     this.greeting = '',
     this.isDefault = false,
+    this.defaultRoleId,
   });
 
   final String id;
@@ -554,6 +563,7 @@ class OpeningPlanItem {
   final String startTime;
   final String greeting;
   final bool isDefault;
+  final String? defaultRoleId;
 
   factory OpeningPlanItem.fromJson(Map<String, dynamic> json) {
     return OpeningPlanItem(
@@ -564,6 +574,7 @@ class OpeningPlanItem {
       startTime: (json['startTime'] as String?) ?? '',
       greeting: (json['greeting'] as String?) ?? '',
       isDefault: json['isDefault'] == true,
+      defaultRoleId: _extractDefaultRoleId(json['defaultPlayer']),
     );
   }
 }
@@ -578,6 +589,7 @@ class WorldGraphModel {
     required this.receipt,
     required this.worldline,
     required this.worldlines,
+    this.defaultRoleId,
     this.openingPlans = const <OpeningPlanItem>[],
     required this.events,
     required this.edges,
@@ -599,6 +611,7 @@ class WorldGraphModel {
   final String receipt;
   final String? worldline;
   final List<WorldlineItem> worldlines;
+  final String? defaultRoleId;
   final List<OpeningPlanItem> openingPlans;
   final List<WorldEventNode> events;
   final List<WorldEventEdge> edges;
@@ -635,6 +648,7 @@ class WorldGraphModel {
           .whereType<Map<dynamic, dynamic>>()
           .map((m) => WorldlineItem.fromJson(Map<String, dynamic>.from(m)))
           .toList(),
+      defaultRoleId: _extractDefaultRoleId(map['defaultPlayer']),
       openingPlans:
           (map['openingPlans'] as List<dynamic>? ?? const <dynamic>[])
               .whereType<Map<dynamic, dynamic>>()
@@ -865,6 +879,9 @@ class WorldCharacterGroup {
   final String? location;
   final String? currentProfileId;
   final List<WorldCharacterProfile> profiles;
+
+  /// 是否属于默认「主角」分类（数据层协议常量判断，避免 UI 层出现中文字面量）。
+  bool get isProtagonistCategory => category.trim() == '主角';
 
   /// 提取角色简要档案摘要（优先当前/默认分期的核心身份与出身，供选角弹窗展示）。
   String get briefSummary {
