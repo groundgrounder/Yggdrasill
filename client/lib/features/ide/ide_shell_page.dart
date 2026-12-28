@@ -2833,6 +2833,8 @@ class _IdeShellPageState extends State<IdeShellPage> {
       onSelected: (String value) {
         if (value == '__welcome__') {
           unawaited(_handleBackToWelcome());
+        } else if (value == '__reveal_folder__') {
+          unawaited(_revealWorkspaceFolder());
         } else if (value == '__open_local__') {
           _pickAndSwitchLocalProject();
         } else if (value.startsWith('local:')) {
@@ -2901,13 +2903,36 @@ class _IdeShellPageState extends State<IdeShellPage> {
           }
           entries.add(const PopupMenuDivider());
         }
+        final currentRoot =
+            (_snapshot?.rootPath ?? _activeRootPath ?? '').trim();
+        if ((isDesktopPlatform() || widget.onRevealFolderOverride != null) &&
+            currentRoot.isNotEmpty) {
+          entries.add(
+            PopupMenuItem<String>(
+              key: const Key('ide-menu-reveal-folder'),
+              value: '__reveal_folder__',
+              height: 36,
+              child: Row(
+                children: <Widget>[
+                  Icon(
+                    YggIcons.folderOpen,
+                    size: 15,
+                    color: tokens.inkSecondary,
+                  ),
+                  const SizedBox(width: 8),
+                  Text(l10n.ideActionRevealFolder),
+                ],
+              ),
+            ),
+          );
+        }
         entries.add(
           PopupMenuItem<String>(
             value: '__open_local__',
             height: 36,
             child: Row(
               children: <Widget>[
-                Icon(YggIcons.folderOpen, size: 15, color: tokens.inkSecondary),
+                Icon(YggIcons.folder, size: 15, color: tokens.inkSecondary),
                 const SizedBox(width: 8),
                 Text(l10n.ideSwitchProjectOpenFolder),
               ],

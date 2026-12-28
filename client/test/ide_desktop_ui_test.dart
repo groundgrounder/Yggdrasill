@@ -963,6 +963,14 @@ void main() {
     await tester.pumpAndSettle();
     expect(revealed, <String>[workDir.path, workDir.path]);
 
+    // 顶栏作品切换菜单触发「打开所在文件夹」
+    await tester.tap(find.byKey(const Key('ide-project-switcher')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('ide-menu-reveal-folder')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('ide-menu-reveal-folder')));
+    await tester.pumpAndSettle();
+    expect(revealed, <String>[workDir.path, workDir.path, workDir.path]);
+
     // 桌面欢迎页：本地作品与应用内作品菜单「打开所在文件夹」+ 新建作品弹窗存储说明
     final welcomeRevealed = <String>[];
     final appDataDir = '${tmp.path}/welcome_data';
