@@ -9,6 +9,12 @@
     @keyframes d3 { 0%, 100% { transform: translate(0, 0); opacity: .9; } 50% { transform: translate(-6px, -8px); opacity: .20; } }
     @keyframes d4 { 0%, 100% { transform: translate(0, 0); opacity: .85; } 50% { transform: translate(-10px, -2px); opacity: .16; } }
     @media (prefers-reduced-motion: reduce) { .p1, .p2, .p3, .p4 { animation: none; } }
+    .hero-copy-mobile { display: none; }
+    @media (max-width: 520px) {
+      svg > g:first-of-type { transform: translateX(84px); }
+      .hero-copy-desktop { display: none; }
+      .hero-copy-mobile { display: inline; }
+    }
   </style>
 
   <g>
@@ -574,8 +580,13 @@
   <rect x="660.7" y="294.7" width="4.6" height="4.6" fill="#141413" fill-opacity="0.62"/>
   </g>
 
-  <g>
+  <g class="hero-copy-desktop">
     <text x="54" y="176" fill="#141413" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="52" font-weight="600" letter-spacing="-1.8">Yggdrasill</text>
     <text x="56" y="214" fill="#6E6D68" font-family="'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif" font-size="18" font-weight="400" letter-spacing="3.4">创造故事，创造世界。</text>
+  </g>
+
+  <g class="hero-copy-mobile">
+    <text x="32" y="160" fill="#141413" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="84" font-weight="600" letter-spacing="-2.4">Yggdrasill</text>
+    <text x="34" y="220" fill="#6E6D68" font-family="'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif" font-size="34" font-weight="400" letter-spacing="3.2">创造故事，创造世界。</text>
   </g>
 </svg>
