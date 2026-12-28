@@ -2,7 +2,7 @@ import {createMemFs, memPath} from '../../adapter/memfs.mjs';
 import {checkWorldbookCore} from '../../checker/core.mjs';
 import {compileWorldbook} from '../catalog.mjs';
 import {FIXED_ROOTS} from '../contract.mjs';
-import {has, isMap} from '../utils.mjs';
+import {has, isMap, isText} from '../utils.mjs';
 import {parseYaml} from '../yaml.mjs';
 
 export const PROJECT_ROOT = '/项目';
@@ -146,4 +146,72 @@ export function differences(before, after, moved = []) {
   const destinations = new Set(moved.map(move => move.to));
   const created = Object.keys(written).filter(file => !has(before, file) && !destinations.has(file));
   return {created, moved, written, deleted};
+}
+
+export function parseKeep(value) {
+  if (typeof value === 'string') {
+    const raw = value.trim();
+    const fenced = raw.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/iu);
+    return JSON.parse(fenced ? fenced[1] : raw);
+  }
+  return jsonClone(value);
+}
+
+// 仅递归裁剪封闭对象的表外键。保留声明字段的类型和取值，交给校验处理。
+export function pruneUnknownFields(value, schema) {
+  if (schema?.type === 'array' && Array.isArray(value)) {
+    return value.map(item => pruneUnknownFields(item, schema.items));
+  }
+  if (schema?.type !== 'object' || !isMap(value)) return value;
+  return Object.fromEntries(Object.entries(value).flatMap(([key, child]) => {
+    if (has(schema.properties, key)) return [[key, pruneUnknownFields(child, schema.properties[key])]];
+    if (schema.additionalProperties === false) return [];
+    return [[key, pruneUnknownFields(child, schema.additionalProperties)]];
+  }));
+}
+
+export function buildDefaultOpeningCommands(protocol, catalog, state, plan) {
+  const roleplay = state.开局?.玩家?.模式 === '扮演' && isText(state.开局.玩家.扮演角色组)
+    ? state.开局.玩家.扮演角色组.trim()
+    : null;
+  const roleplayGroup = roleplay ? catalog.groups.find(g => g.id === roleplay) : null;
+  const rawStartLoc = isText(plan?.内容?.开局地点)
+    ? plan.内容.开局地点.trim()
+    : (roleplay ? (state.角色?.[roleplay]?.所在 ?? roleplayGroup?.内容?.初始所在) : null);
+  const startLoc = isText(rawStartLoc) ? rawStartLoc.trim() : null;
+  if (!startLoc || !(catalog.entries?.地点 ?? []).some(item => item.id === startLoc)) {
+    return [];
+  }
+  const commands = [];
+  const profileOk = id => {
+    try { return protocol.resolveProfile(state, id).结果 === '成立'; }
+    catch { return false; }
+  };
+  if (roleplay
+    && state.开局?.角色组?.[roleplay]?.启用 === true
+    && state.角色?.[roleplay]?.已初始化 !== true
+    && roleplayGroup?.内容?.初始化方式 !== '出场自动'
+    && profileOk(roleplay)) {
+    commands.push({确认初始化: {角色组ID: roleplay}});
+  }
+  const presentMap = {};
+  for (const g of catalog.groups) {
+    if (g.id === roleplay) continue;
+    if (state.开局?.角色组?.[g.id]?.启用 !== true) continue;
+    const life = state.角色?.[g.id]?.存亡;
+    if (life === '已故' || life === '退场') continue;
+    if ((state.角色?.[g.id]?.所在 ?? g.内容?.初始所在) !== startLoc) continue;
+    if (!profileOk(g.id)) continue;
+    if (state.角色?.[g.id]?.已初始化 !== true && g.内容?.初始化方式 !== '出场自动') {
+      commands.push({确认初始化: {角色组ID: g.id}});
+    }
+    presentMap[g.id] = true;
+  }
+  commands.push({
+    写场景: {
+      当前地点: {地标: startLoc, 场景: startLoc},
+      ...(Object.keys(presentMap).length ? {在场: presentMap} : {}),
+    },
+  });
+  return commands;
 }
