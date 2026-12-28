@@ -940,6 +940,59 @@ fn test_yggdrasill_mcp_binary_rw_readonly_lazy_binding_and_resources() {
     let svg_bad = read_mcp_line(&mut stdout);
     assert_eq!(svg_bad["result"]["structuredContent"]["ok"], false);
 
+    // 默认服务端 guide 资源包含主角与扮演准则红线，且 ygg_check 返回创作防呆提示
+    send_mcp_line(
+        &mut stdin,
+        &json!({
+            "jsonrpc": "2.0",
+            "id": 10,
+            "method": "resources/read",
+            "params": { "uri": "yggdrasill://guide" }
+        }),
+    );
+    let default_guide_res = read_mcp_line(&mut stdout);
+    let default_guide_text = default_guide_res["result"]["contents"][0]["text"]
+        .as_str()
+        .unwrap();
+    assert!(default_guide_text.contains("具名主角必须建在 `世界书/角色/{角色组ID}/`"));
+    assert!(default_guide_text.contains("`扮演准则/` 只放全局文风与通用叙事纪律"));
+
+    let guideline_file = project.join("世界书/扮演准则/主角人设.txt");
+    fs::create_dir_all(guideline_file.parent().unwrap()).unwrap();
+    fs::write(&guideline_file, "核心设定: 年轻旅人。\n").unwrap();
+    send_mcp_line(
+        &mut stdin,
+        &json!({
+            "jsonrpc": "2.0",
+            "id": 11,
+            "method": "tools/call",
+            "params": {
+                "name": "ygg_check",
+                "arguments": { "project_dir": project.to_string_lossy() }
+            }
+        }),
+    );
+    let hint_check_resp = read_mcp_line(&mut stdout);
+    assert_eq!(hint_check_resp["result"]["isError"], false);
+    assert_eq!(
+        hint_check_resp["result"]["structuredContent"]["summary"]["错误"].as_u64(),
+        Some(0),
+        "防呆提示不得阻断检查：{hint_check_resp}"
+    );
+    let hints = hint_check_resp["result"]["structuredContent"]["hints"]
+        .as_array()
+        .expect("hints 须为数组");
+    assert!(
+        hints.iter().any(|h| h["规则"] == "扮演准则.疑似人设或开局"
+            && h["文件"] == "扮演准则/主角人设.txt"),
+        "ygg_check 应返回 扮演准则.疑似人设或开局：{hint_check_resp}"
+    );
+    assert_eq!(
+        hint_check_resp["result"]["structuredContent"]["summary"]["提示"].as_u64(),
+        Some(hints.len() as u64)
+    );
+    fs::remove_file(&guideline_file).unwrap();
+
     drop(stdin);
     assert!(child.wait().unwrap().success());
 
@@ -1217,6 +1270,8 @@ fn test_yggdrasill_mcp_binary_rw_readonly_lazy_binding_and_resources() {
         let guide_text = guide_res["result"]["contents"][0]["text"].as_str().unwrap();
         assert!(guide_text.contains("客户端宿主职责边界"));
         assert!(guide_text.contains("saves/"));
+        assert!(guide_text.contains("具名主角必须建在 `世界书/角色/{角色组ID}/`"));
+        assert!(guide_text.contains("`扮演准则/` 只放全局文风与通用叙事纪律"));
         assert!(!guide_text.contains("ygg_play_init_sandbox"));
 
         drop(ca_in);

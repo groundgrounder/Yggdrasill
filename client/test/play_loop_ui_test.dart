@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:yggdrasill_client/app.dart';
 import 'package:yggdrasill_client/bridge/ygg_bridge.dart';
 import 'package:yggdrasill_client/features/play/play_page.dart';
+import 'package:yggdrasill_client/features/play/roleplay_opening_dialog.dart';
 import 'package:yggdrasill_client/features/settings/settings_page.dart';
 import 'package:yggdrasill_client/features/world_viewer/world_viewer_page.dart';
 import 'package:yggdrasill_client/models/play_models.dart';
@@ -1580,6 +1581,253 @@ void main() {
       );
       expect(field2.controller?.text, '压低脚步声靠近');
       expect(field2.controller?.selection.baseOffset, '压低脚步声靠近'.length);
+    },
+  );
+
+  WorldCharacterGroup makeRole(
+    String id, {
+    String? displayName,
+    String category = '配角',
+  }) {
+    return WorldCharacterGroup(
+      id: id,
+      displayName: displayName ?? id,
+      aliases: const <String>[],
+      category: category,
+      enabled: true,
+      present: false,
+      alive: '存续',
+      location: null,
+      currentProfileId: null,
+      profiles: const <WorldCharacterProfile>[],
+    );
+  }
+
+  testWidgets(
+    'RoleplayOpeningDialog switches from legacy custom player to same-name role group',
+    (WidgetTester tester) async {
+      await tester.binding.setSurfaceSize(const Size(900, 860));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      RoleplayOpeningResult? submitted;
+      await tester.pumpWidget(
+        YggdrasillApp(
+          gateway: _InMemoryPlayGateway(),
+          appDataDir: '/tmp/ygg-ui-opening-role-1',
+          initialSettings: defaultAppSettings(),
+          homeOverride: Scaffold(
+            body: Builder(
+              builder: (BuildContext ctx) => ElevatedButton(
+                onPressed: () async {
+                  submitted = await showDialog<RoleplayOpeningResult>(
+                    context: ctx,
+                    builder: (_) => RoleplayOpeningDialog(
+                      openingPlans: const <OpeningPlanItem>[],
+                      characters: <WorldCharacterGroup>[
+                        makeRole('卡吉特', category: '同伴'),
+                        makeRole('洛克', category: '主角'),
+                      ],
+                      initialIdentity: const PlayerIdentityModel(
+                        mode: 'custom',
+                        displayName: '洛克',
+                        bio: '旧沙盒自建简介',
+                        configured: true,
+                      ),
+                      asDialog: true,
+                    ),
+                  );
+                },
+                child: const Text('open-legacy-match'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('open-legacy-match'));
+      await tester.pumpAndSettle();
+
+      // 默认切入「扮演角色」并预选排在后面的同名角色组「洛克」
+      expect(find.byKey(const Key('roleplay-opening-role-list')), findsOneWidget);
+      expect(find.byKey(const Key('roleplay-opening-custom-name')), findsNothing);
+      await tester.tap(find.byKey(const Key('roleplay-opening-submit-btn')));
+      await tester.pumpAndSettle();
+      expect(submitted?.playerMode, 'roleplay');
+      expect(submitted?.roleId, '洛克');
+    },
+  );
+
+  testWidgets(
+    'RoleplayOpeningDialog prefers plan/defaultRoleId and protagonist category over first item',
+    (WidgetTester tester) async {
+      await tester.binding.setSurfaceSize(const Size(900, 860));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final roles = <WorldCharacterGroup>[
+        makeRole('卡吉特', category: '同伴'),
+        makeRole('艾拉', category: '主角'),
+        makeRole('洛克', category: '游侠'),
+      ];
+
+      // 1) 无旧档且无 defaultRoleId 时优先选中 分类: 主角（「艾拉」）
+      RoleplayOpeningResult? resProtag;
+      await tester.pumpWidget(
+        YggdrasillApp(
+          gateway: _InMemoryPlayGateway(),
+          appDataDir: '/tmp/ygg-ui-opening-role-2a',
+          initialSettings: defaultAppSettings(),
+          homeOverride: Scaffold(
+            body: Builder(
+              builder: (BuildContext ctx) => ElevatedButton(
+                onPressed: () async {
+                  resProtag = await showDialog<RoleplayOpeningResult>(
+                    context: ctx,
+                    builder: (_) => RoleplayOpeningDialog(
+                      openingPlans: const <OpeningPlanItem>[],
+                      characters: roles,
+                      asDialog: true,
+                    ),
+                  );
+                },
+                child: const Text('open-protag'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('open-protag'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('roleplay-opening-submit-btn')));
+      await tester.pumpAndSettle();
+      expect(resProtag?.playerMode, 'roleplay');
+      expect(resProtag?.roleId, '艾拉');
+
+      // 2) 有方案 defaultRoleId 时优先方案，切换方案同步更新预选角色
+      RoleplayOpeningResult? resPlan;
+      await tester.pumpWidget(
+        YggdrasillApp(
+          key: const ValueKey('plan-case'),
+          gateway: _InMemoryPlayGateway(),
+          appDataDir: '/tmp/ygg-ui-opening-role-2b',
+          initialSettings: defaultAppSettings(),
+          homeOverride: Scaffold(
+            body: Builder(
+              builder: (BuildContext ctx) => ElevatedButton(
+                onPressed: () async {
+                  resPlan = await showDialog<RoleplayOpeningResult>(
+                    context: ctx,
+                    builder: (_) => RoleplayOpeningDialog(
+                      openingPlans: const <OpeningPlanItem>[
+                        OpeningPlanItem(
+                          id: 'p1',
+                          title: '方案一',
+                          summary: '',
+                          isDefault: true,
+                          defaultRoleId: '洛克',
+                        ),
+                        OpeningPlanItem(
+                          id: 'p2',
+                          title: '方案二',
+                          summary: '',
+                          defaultRoleId: '卡吉特',
+                        ),
+                      ],
+                      characters: roles,
+                      defaultRoleId: '艾拉',
+                      asDialog: true,
+                    ),
+                  );
+                },
+                child: const Text('open-plan'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('open-plan'));
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('roleplay-opening-preview')),
+          matching: find.textContaining('洛克'),
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const Key('roleplay-opening-plan-p2')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('roleplay-opening-submit-btn')));
+      await tester.pumpAndSettle();
+      expect(resPlan?.playerMode, 'roleplay');
+      expect(resPlan?.planId, 'p2');
+      expect(resPlan?.roleId, '卡吉特');
+    },
+  );
+
+  testWidgets(
+    'RoleplayOpeningDialog keeps custom mode when no matching role or defaultRoleId exists',
+    (WidgetTester tester) async {
+      await tester.binding.setSurfaceSize(const Size(900, 860));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      RoleplayOpeningResult? res;
+      await tester.pumpWidget(
+        YggdrasillApp(
+          gateway: _InMemoryPlayGateway(),
+          appDataDir: '/tmp/ygg-ui-opening-role-3',
+          initialSettings: defaultAppSettings(),
+          homeOverride: Scaffold(
+            body: Builder(
+              builder: (BuildContext ctx) => ElevatedButton(
+                onPressed: () async {
+                  res = await showDialog<RoleplayOpeningResult>(
+                    context: ctx,
+                    builder: (_) => RoleplayOpeningDialog(
+                      openingPlans: const <OpeningPlanItem>[],
+                      characters: <WorldCharacterGroup>[
+                        makeRole('卡吉特', category: '同伴'),
+                        makeRole('洛克', category: '主角'),
+                      ],
+                      initialIdentity: const PlayerIdentityModel(
+                        mode: 'custom',
+                        displayName: '无名旅人',
+                        bio: '漂泊海岸的记录者',
+                        appearance: '灰斗篷',
+                        configured: true,
+                      ),
+                      asDialog: true,
+                    ),
+                  );
+                },
+                child: const Text('open-custom'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('open-custom'));
+      await tester.pumpAndSettle();
+
+      final nameField = tester.widget<TextField>(
+        find.byKey(const Key('roleplay-opening-custom-name')),
+      );
+      final bioField = tester.widget<TextField>(
+        find.byKey(const Key('roleplay-opening-custom-bio')),
+      );
+      final appField = tester.widget<TextField>(
+        find.byKey(const Key('roleplay-opening-custom-appearance')),
+      );
+      expect(nameField.controller?.text, '无名旅人');
+      expect(bioField.controller?.text, '漂泊海岸的记录者');
+      expect(appField.controller?.text, '灰斗篷');
+      await tester.tap(find.byKey(const Key('roleplay-opening-submit-btn')));
+      await tester.pumpAndSettle();
+      expect(res?.playerMode, 'custom');
+      expect(res?.customName, '无名旅人');
+      expect(res?.customBio, '漂泊海岸的记录者');
+      expect(res?.customAppearance, '灰斗篷');
     },
   );
 }

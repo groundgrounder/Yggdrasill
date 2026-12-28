@@ -916,8 +916,10 @@ async fn test_cli_runner_mcp_resume_fallback_interactive_approval_and_cancel() {
         .unwrap();
     assert!(
         turn1_prompt.contains("[Yggdrasill 客户端宿主说明]")
+            && turn1_prompt.contains("世界书/角色/{主角ID}/")
+            && turn1_prompt.contains("世界书/扮演准则/")
             && turn1_prompt.contains("DO_MCP_AND_EDIT 改写草稿"),
-        "新建 CLI 会话首轮须注入宿主职责边界说明：{turn1_prompt}"
+        "新建 CLI 会话首轮须注入宿主职责边界及主角与扮演准则红线说明：{turn1_prompt}"
     );
     assert_eq!(summary.user_prompt_preview, "DO_MCP_AND_EDIT 改写草稿");
     assert_eq!(

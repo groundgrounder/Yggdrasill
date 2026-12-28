@@ -1908,3 +1908,143 @@ test('sandbox-init / card-init 偏好优先级、零污染世界书、ygg play c
   const legacyKp = await command(cwd, 'keep-prompt', 'pref-over', '--narration-file', 'draft.txt');
   assert.doesNotMatch(legacyKp.system, /## 旁白角色隔离/u);
 });
+
+async function readWorldFilesMap(rootDir, prefix = '') {
+  const out = {};
+  for (const entry of await fs.readdir(path.join(rootDir, prefix), {withFileTypes: true})) {
+    const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
+    if (entry.isDirectory()) Object.assign(out, await readWorldFilesMap(rootDir, rel));
+    else if (entry.isFile()) out[rel] = await fs.readFile(path.join(rootDir, rel), 'utf8');
+  }
+  return out;
+}
+
+test('YG-PROTAG-ROLE-01：ygg check 覆盖 4 类非阻断创作防呆提示且示例与夹具零新增误报', async t => {
+  const authoringRules = new Set([
+    '扮演准则.疑似人设或开局',
+    '条目.疑似写死持有者',
+    '档案.核心身份越界',
+    '档案.场外括注与开局补丁',
+  ]);
+
+  // 1. 《三国演义》与《雾港》零新增防呆提示
+  for (const [label, wbPath, expectedTotalHints] of [
+    ['三国演义', path.join(example, '世界书'), 54],
+    ['雾港', path.join(fixture, '世界书'), 2],
+  ]) {
+    const res = await run(repo, ['check', wbPath, '--json']);
+    assert.equal(res.code, 0, `${label}: ${res.stderr}`);
+    const parsed = JSON.parse(res.stdout);
+    assert.equal(parsed.errors.length, 0, label);
+    assert.equal(parsed.hints.filter(h => authoringRules.has(h.规则)).length, 0, `${label} 不应触发防呆提示`);
+    assert.equal(parsed.summary.提示, expectedTotalHints, label);
+  }
+
+  // 2. 在雾港副本中注入全部 4 类误写，断言非阻断且退出码为 0
+  const cwd = await temporary(t);
+  const wbCopy = path.join(cwd, '雾港', '世界书');
+  await fs.cp(path.join(fixture, '世界书'), wbCopy, {recursive: true});
+
+  await fs.writeFile(path.join(wbCopy, '扮演准则', '主角人设.txt'), '总则: 冷静谨慎。\n', 'utf8');
+  await fs.writeFile(path.join(wbCopy, '扮演准则', '开篇.txt'), '开局第一幕画面: 雾气笼罩码头。\n', 'utf8');
+  const declPath = path.join(wbCopy, '设定', '条目库.yaml');
+  const declRaw = await fs.readFile(declPath, 'utf8');
+  await fs.writeFile(
+    declPath,
+    declRaw.replace('    简介: {形态: 文本}\n', '    简介: {形态: 文本}\n    说明: {形态: 文本}\n'),
+    'utf8',
+  );
+  await fs.writeFile(
+    path.join(wbCopy, '装备', '灯具', '夜帷指环.txt'),
+    '装备ID: 夜帷指环\n标签: 灯具\n装备等级: 熟手\n简介: 铜制指环。\n说明: 由白棠随身佩戴的夜色指环。\n',
+    'utf8',
+  );
+  await fs.writeFile(
+    path.join(wbCopy, '装备', '灯具', '灯具.txt'),
+    '概况: 白棠随身佩戴的灯具分类总说明。\n',
+    'utf8',
+  );
+  const impPath = path.join(wbCopy, '角色', '白棠', '档案', '白棠·少女期', '角色印象.txt');
+  const impRaw = await fs.readFile(impPath, 'utf8');
+  await fs.writeFile(
+    impPath,
+    impRaw
+      .replace('核心身份: [精于算账的商会继承人]', '核心身份: [神器级佩刀「霁空」持有者]')
+      .replace(/表现禁区:\n/u, '表现禁区:\n  - 不在开局即主动揭露旧案\n'),
+    'utf8',
+  );
+  const basicPath = path.join(wbCopy, '角色', '白棠', '档案', '白棠·少女期', '基本信息.txt');
+  const basicRaw = await fs.readFile(basicPath, 'utf8');
+  await fs.writeFile(
+    basicPath,
+    basicRaw
+      .replace(/^姓名:.*$/mu, '姓名: 白棠（旧名阿棠）')
+      .replace(/^出身:.*$/mu, '出身: 雾港商会旧宅（未揭露前不主动道破身份）。'),
+    'utf8',
+  );
+
+  const checkRes = await run(cwd, ['check', wbCopy, '--static-only', '--json']);
+  assert.equal(checkRes.code, 0, checkRes.stdout + checkRes.stderr);
+  const data = JSON.parse(checkRes.stdout);
+  assert.equal(data.errors.length, 0, JSON.stringify(data.errors));
+  assert.equal(data.summary.提示, data.hints.length);
+
+  assert.ok(data.hints.some(h => h.规则 === '扮演准则.疑似人设或开局' && h.文件 === '扮演准则/主角人设.txt'));
+  assert.ok(data.hints.some(h => h.规则 === '扮演准则.疑似人设或开局' && h.文件 === '扮演准则/开篇.txt'));
+  assert.ok(data.hints.some(h => h.规则 === '条目.疑似写死持有者' && h.文件 === '装备/灯具/夜帷指环.txt'));
+  assert.ok(!data.hints.some(h => h.规则 === '条目.疑似写死持有者' && h.文件 === '装备/灯具/灯具.txt'));
+  assert.ok(data.hints.some(h => h.规则 === '档案.核心身份越界' && h.文件 === '角色/白棠/档案/白棠·少女期/角色印象.txt'));
+  assert.ok(data.hints.some(h => h.规则 === '档案.场外括注与开局补丁' && h.文件 === '角色/白棠/档案/白棠·少女期/基本信息.txt' && h.说明.includes('别名')));
+  assert.ok(data.hints.some(h => h.规则 === '档案.场外括注与开局补丁' && h.文件 === '角色/白棠/档案/白棠·少女期/基本信息.txt' && h.说明.includes('表现禁区')));
+  assert.ok(data.hints.some(h => h.规则 === '档案.场外括注与开局补丁' && h.文件 === '角色/白棠/档案/白棠·少女期/角色印象.txt' && h.说明.includes('不在开局即')));
+});
+
+test('YG-PROTAG-ROLE-01：无卡面或无开场命令时按开局地点与主角初始所在自动落第 0 轮场景', async () => {
+  const wbFiles = await readWorldFilesMap(path.join(fixture, '世界书'));
+  const baseFiles = Object.fromEntries(Object.entries(wbFiles).map(([k, v]) => [`世界书/${k}`, v]));
+
+  // 调整白棠与周岚初始所在到灯塔（秦守本身在灯塔且为 出场自动，白棠为 显式确认，周岚默认未启用）
+  baseFiles['世界书/角色/白棠/角色组.yaml'] = baseFiles['世界书/角色/白棠/角色组.yaml']
+    .replace('初始所在: 上城', '初始所在: 灯塔');
+  baseFiles['世界书/角色/周岚/角色组.yaml'] = baseFiles['世界书/角色/周岚/角色组.yaml']
+    .replace('初始所在: 雾港', '初始所在: 灯塔');
+
+  // 场景 A：方案显式声明 开局地点: 灯塔
+  const planFiles = {
+    ...baseFiles,
+    '世界书/历史/开局方案/码头少年.yaml': `${baseFiles['世界书/历史/开局方案/码头少年.yaml'].trimEnd()}\n开局地点: 灯塔\n`,
+  };
+  const resPlan = success(await play.initCardSession({
+    files: planFiles,
+    saveId: 'auto-loc-plan',
+    sealOptions: {方案: '码头少年', 玩家: {模式: '扮演', 扮演角色组: '灯塔学徒'}},
+    nowIso: iso,
+  }));
+  assert.deepEqual(resPlan.state.世界.当前地点, {地标: '灯塔', 场景: '灯塔'});
+  assert.equal(resPlan.state.角色.灯塔学徒?.已初始化, true);
+  assert.notEqual(resPlan.state.角色.灯塔学徒?.在场, true);
+  assert.equal(resPlan.state.角色.白棠?.已初始化, true);
+  assert.equal(resPlan.state.角色.白棠?.在场, true);
+  assert.equal(resPlan.state.角色.秦守?.在场, true);
+  assert.notEqual(resPlan.state.角色.周岚?.在场, true);
+  const sceneCmd = resPlan.floorRecord.commands.find(cmd => cmd.写场景);
+  assert.ok(sceneCmd);
+  assert.equal(Object.hasOwn(sceneCmd.写场景.在场 ?? {}, '灯塔学徒'), false);
+  assert.equal(sceneCmd.写场景.在场?.白棠, true);
+  assert.equal(sceneCmd.写场景.在场?.秦守, true);
+  assert.ok(resPlan.floorRecord.commands.some(cmd => cmd.确认初始化?.角色组ID === '灯塔学徒'));
+  assert.ok(resPlan.floorRecord.commands.some(cmd => cmd.确认初始化?.角色组ID === '白棠'));
+  assert.ok(!resPlan.floorRecord.commands.some(cmd => cmd.确认初始化?.角色组ID === '秦守'));
+
+  // 场景 B：方案未写 开局地点，回退到扮演角色组 初始所在（灯塔学徒 -> 码头区）
+  const resFallback = success(await play.initCardSession({
+    files: baseFiles,
+    saveId: 'auto-loc-fallback',
+    sealOptions: {方案: '码头少年', 玩家: {模式: '扮演', 扮演角色组: '灯塔学徒'}},
+    nowIso: iso,
+  }));
+  assert.deepEqual(resFallback.state.世界.当前地点, {地标: '码头区', 场景: '码头区'});
+  assert.equal(resFallback.state.角色.灯塔学徒?.已初始化, true);
+  assert.notEqual(resFallback.state.角色.白棠?.在场, true);
+  assert.notEqual(resFallback.state.角色.秦守?.在场, true);
+});

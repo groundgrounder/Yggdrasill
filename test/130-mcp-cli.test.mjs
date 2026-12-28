@@ -155,6 +155,8 @@ test('MCP-2：非作品空目录下延迟绑定握手、工具/资源列表、�
 
   assert.equal(responses[4].result.contents[0].mimeType, 'text/markdown');
   assert.match(responses[4].result.contents[0].text, /Yggdrasill MCP 使用指南/u);
+  assert.match(responses[4].result.contents[0].text, /具名主角必须建在 `世界书\/角色\/\{角色组ID\}\/`/u);
+  assert.match(responses[4].result.contents[0].text, /`扮演准则\/` 只放全局文风与通用叙事纪律/u);
 
   const skillsCatalog = JSON.parse(responses[5].result.contents[0].text);
   assert.equal(skillsCatalog.ok, true);
@@ -387,4 +389,25 @@ test('MCP-6：真实 child_process.spawn stdio 子进程多轮请求零杂散文
   assert.equal(responses[2].result.tools.length, READ_ONLY_TOOLS.length);
   assert.equal(parseToolPayload(responses[4]).ok, true);
   assert.equal(parseToolPayload(responses[5]).ok, true);
+});
+
+test('MCP-7：ygg_check 包装层返回非阻断创作防呆提示', async t => {
+  const workDir = await makeTempDir(t, 'ygg-mcp-hints-');
+  const fogCopy = path.join(workDir, '雾港');
+  await copyDir(fogFixture, fogCopy);
+  const guidelineDir = path.join(fogCopy, '世界书', '扮演准则');
+  await fs.mkdir(guidelineDir, {recursive: true});
+  await fs.writeFile(path.join(guidelineDir, '主角人设.txt'), '核心设定: 一名年轻水手。\n', 'utf8');
+
+  const session = await runMcpSession(['--project', fogCopy, '--read-only'], [
+    {jsonrpc: '2.0', id: 1, method: 'tools/call', params: {name: 'ygg_check', arguments: {static_only: true}}},
+  ], {cwd: workDir});
+
+  assert.equal(session.code, 0, session.stderr);
+  const res = parseJsonlResponses(session.stdout);
+  const payload = parseToolPayload(res[0]);
+  assert.equal(payload.ok, true, JSON.stringify(payload));
+  assert.equal(payload.errors.length, 0);
+  assert.ok(payload.hints.some(h => h.规则 === '扮演准则.疑似人设或开局' && h.文件 === '扮演准则/主角人设.txt'));
+  assert.equal(payload.summary.提示, payload.hints.length);
 });

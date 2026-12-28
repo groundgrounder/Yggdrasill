@@ -543,8 +543,8 @@ fn outputs(events: &[AgentStreamEvent]) -> Vec<(&str, bool, Value)> {
 #[test]
 fn skills_pin_indexes_and_safe_reference_lookup() {
     let catalog = skills_catalog().unwrap();
-    assert_eq!(catalog.tag, "v0.3.4");
-    assert_eq!(catalog.commit, "5d9b136279b542a0e5b458fa5ffb77c1fb34a797");
+    assert_eq!(catalog.tag, "v0.3.5");
+    assert_eq!(catalog.commit, "c8a8316bc05a7e257a10d18d7b84eb5ad1aba86d");
     assert_eq!(catalog.bundle_sha256.len(), 64);
     assert_eq!(catalog.categories.len(), 4);
     assert_eq!(catalog.skills.len(), 16);
@@ -671,6 +671,8 @@ async fn native_fragmented_calls_continue_with_tool_roles() {
         }
     }
     assert!(system.contains("宿主职责边界"));
+    assert!(system.contains("世界书/角色/{主角ID}/"));
+    assert!(system.contains("世界书/扮演准则/"));
     assert!(!system.contains("ygg_play_config"));
     assert!(system.contains("测试作品摘要"));
     assert!(!system.contains(&load_skill_doc("ygg-novel", None).unwrap().content));
@@ -1145,6 +1147,8 @@ async fn play_context_status_and_safe_pack_reuse_quickjs() {
     let requests = server.await.unwrap();
     let system = requests[0]["messages"][0]["content"].as_str().unwrap();
     assert!(system.contains("宿主职责边界"));
+    assert!(system.contains("世界书/角色/{主角ID}/"));
+    assert!(system.contains("世界书/扮演准则/"));
     assert!(!system.contains("ygg_play_config"));
     assert!(!system.contains("- ygg-play |"));
     let calls = outputs(&events);
