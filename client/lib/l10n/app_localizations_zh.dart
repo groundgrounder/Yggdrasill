@@ -4457,4 +4457,28 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get markdownCodeCopiedTooltip => '已复制';
+
+  @override
+  String get ideExplorerSectionAuthorNotes => '作者资料';
+
+  @override
+  String get ideExplorerSectionSourceMaterials => '来源资料';
+
+  @override
+  String get ideActionRevealFolder => '打开所在文件夹';
+
+  @override
+  String get ideActionImportSources => '导入来源资料';
+
+  @override
+  String get ideImportSourcesDialogTitle => '选择来源资料文件';
+
+  @override
+  String ideToastImportedSources(int count) {
+    return '已导入来源资料至当前作品（共 $count 个文件）';
+  }
+
+  @override
+  String get libraryNewStorageNote =>
+      '未指定本地目录时，作品保存在应用数据目录中；创建后可随时点击「打开所在文件夹」或「导入来源资料」放入文件。';
 }

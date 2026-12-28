@@ -8265,6 +8265,48 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'已复制'**
   String get markdownCodeCopiedTooltip;
+
+  /// No description provided for @ideExplorerSectionAuthorNotes.
+  ///
+  /// In zh, this message translates to:
+  /// **'作者资料'**
+  String get ideExplorerSectionAuthorNotes;
+
+  /// No description provided for @ideExplorerSectionSourceMaterials.
+  ///
+  /// In zh, this message translates to:
+  /// **'来源资料'**
+  String get ideExplorerSectionSourceMaterials;
+
+  /// No description provided for @ideActionRevealFolder.
+  ///
+  /// In zh, this message translates to:
+  /// **'打开所在文件夹'**
+  String get ideActionRevealFolder;
+
+  /// No description provided for @ideActionImportSources.
+  ///
+  /// In zh, this message translates to:
+  /// **'导入来源资料'**
+  String get ideActionImportSources;
+
+  /// No description provided for @ideImportSourcesDialogTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'选择来源资料文件'**
+  String get ideImportSourcesDialogTitle;
+
+  /// No description provided for @ideToastImportedSources.
+  ///
+  /// In zh, this message translates to:
+  /// **'已导入来源资料至当前作品（共 {count} 个文件）'**
+  String ideToastImportedSources(int count);
+
+  /// No description provided for @libraryNewStorageNote.
+  ///
+  /// In zh, this message translates to:
+  /// **'未指定本地目录时，作品保存在应用数据目录中；创建后可随时点击「打开所在文件夹」或「导入来源资料」放入文件。'**
+  String get libraryNewStorageNote;
 }
 
 class _AppLocalizationsDelegate

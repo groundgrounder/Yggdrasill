@@ -37,6 +37,35 @@ import 'visuals/ide_visuals_hub.dart';
 
 enum IdeEditorViewMode { yaml, form, diff }
 
+/// 在系统文件管理器中打开指定目录（仅桌面端调用）。返回 null 表示成功，否则返回错误细节。
+Future<String?> revealFolderInOs(String dirPath) async {
+  final clean = dirPath.trim();
+  if (clean.isEmpty) return dirPath;
+  final dir = Directory(clean);
+  if (!dir.existsSync()) {
+    return clean;
+  }
+  try {
+    final ProcessResult result;
+    if (Platform.isMacOS) {
+      result = await Process.run('open', <String>[clean]);
+    } else if (Platform.isWindows) {
+      result = await Process.run('explorer', <String>[clean]);
+    } else if (Platform.isLinux) {
+      result = await Process.run('xdg-open', <String>[clean]);
+    } else {
+      return clean;
+    }
+    if (result.exitCode != 0) {
+      final stderr = result.stderr.toString().trim();
+      return stderr.isNotEmpty ? stderr : 'exit ${result.exitCode}';
+    }
+    return null;
+  } catch (err) {
+    return err.toString();
+  }
+}
+
 /// 单个打开的 YAML / 文本文件缓冲状态（跨窗格移动或切签保活）。
 class _IdeFileBufferState {
   _IdeFileBufferState({
@@ -99,6 +128,8 @@ class IdeShellPage extends StatefulWidget {
     this.enableExternalPolling = true,
     this.onSendDiagnosticToTerminal,
     this.isMacOsOverride,
+    this.onRevealFolderOverride,
+    this.onPickImportSourcesOverride,
     this.initialVisuals,
   });
 
@@ -140,6 +171,10 @@ class IdeShellPage extends StatefulWidget {
   final ValueChanged<IdeDiagnostic>? onSendDiagnosticToTerminal;
   @visibleForTesting
   final bool? isMacOsOverride;
+  @visibleForTesting
+  final ValueChanged<String>? onRevealFolderOverride;
+  @visibleForTesting
+  final Future<List<String>> Function()? onPickImportSourcesOverride;
   @visibleForTesting
   final IdeWorldVisualsModel? initialVisuals;
 
@@ -209,6 +244,7 @@ class _IdeShellPageState extends State<IdeShellPage> {
   bool _softWrap = true;
   IdeToolRunResult? _lastToolRun;
   IdeBatchDiffItem? _activeToolDiff;
+  int _revealSourcesRevision = 0;
 
   Timer? _inspectDebounce;
   Timer? _pollTimer;
@@ -856,7 +892,9 @@ class _IdeShellPageState extends State<IdeShellPage> {
       buf.viewMode = IdeEditorViewMode.yaml;
     } else if (preferredViewMode != null) {
       final isPlainTextOnly =
-          path.toLowerCase().endsWith('.md') || YggIdeSchema.isSvgPath(path);
+          path.toLowerCase().endsWith('.md') ||
+          YggIdeSchema.isSvgPath(path) ||
+          YggIdeSchema.isSourceMaterialPath(path);
       buf.viewMode =
           isPlainTextOnly && preferredViewMode == IdeEditorViewMode.form
           ? IdeEditorViewMode.yaml
@@ -1127,7 +1165,14 @@ class _IdeShellPageState extends State<IdeShellPage> {
     if (_allFiles.containsKey(YggIdeSchema.fileCardFace)) {
       return YggIdeSchema.fileCardFace;
     }
-    return _allFiles.keys.isNotEmpty ? _allFiles.keys.first : null;
+    for (final k in _allFiles.keys) {
+      if (!YggIdeSchema.isAuthorNotePath(k) &&
+          !YggIdeSchema.isSourceMaterialPath(k) &&
+          k != YggIdeSchema.fileAgentsInstructions) {
+        return k;
+      }
+    }
+    return null;
   }
 
   Map<String, String> _effectiveFilesForInspect() {
@@ -1136,6 +1181,11 @@ class _IdeShellPageState extends State<IdeShellPage> {
       map[buf.path] = buf.controller.text;
     }
     map.remove(YggIdeSchema.fileAgentsInstructions);
+    map.removeWhere(
+      (String key, String _) =>
+          YggIdeSchema.isAuthorNotePath(key) ||
+          YggIdeSchema.isSourceMaterialPath(key),
+    );
     return map;
   }
 
@@ -1189,11 +1239,16 @@ class _IdeShellPageState extends State<IdeShellPage> {
     _IdeFileBufferState buf,
     IdeEditorViewMode mode,
   ) async {
+    final resolvedMode =
+        YggIdeSchema.isSourceMaterialPath(buf.path) &&
+            mode == IdeEditorViewMode.form
+        ? IdeEditorViewMode.yaml
+        : mode;
     setState(() {
       _activeToolDiff = null;
-      buf.viewMode = mode;
+      buf.viewMode = resolvedMode;
     });
-    if (mode == IdeEditorViewMode.form) {
+    if (resolvedMode == IdeEditorViewMode.form) {
       await _loadFormForBuffer(buf);
     }
   }
@@ -1743,6 +1798,116 @@ class _IdeShellPageState extends State<IdeShellPage> {
     }
   }
 
+  Future<void> _revealWorkspaceFolder() async {
+    final root = _snapshot?.rootPath ?? _activeRootPath;
+    if (root == null || root.trim().isEmpty) return;
+    final override = widget.onRevealFolderOverride;
+    if (override != null) {
+      override(root);
+      return;
+    }
+    final err = await revealFolderInOs(root);
+    if (err != null && mounted) {
+      final l10n = AppLocalizations.of(context)!;
+      _showSnack(l10n.ideToastOperationError(err));
+    }
+  }
+
+  Future<void> _importSourceMaterials() async {
+    final snap = _snapshot;
+    if (snap == null) return;
+    final l10n = AppLocalizations.of(context)!;
+    final List<String> selectedPaths;
+    final pickerOverride = widget.onPickImportSourcesOverride;
+    if (pickerOverride != null) {
+      selectedPaths = await pickerOverride();
+    } else {
+      final picked = await FilePicker.pickFiles(
+        dialogTitle: l10n.ideImportSourcesDialogTitle,
+        type: FileType.custom,
+        allowedExtensions: const <String>['txt', 'md', 'yaml', 'yml', 'json'],
+      );
+      selectedPaths = picked
+          .map((PlatformFile f) => f.path ?? '')
+          .where((String p) => p.isNotEmpty)
+          .toList();
+    }
+    if (selectedPaths.isEmpty || !mounted) return;
+
+    final epoch = _workspaceEpoch;
+    try {
+      final destDirPath =
+          '${snap.rootPath}${Platform.pathSeparator}${YggIdeSchema.dirSourceMaterials}';
+      final destDirType = FileSystemEntity.typeSync(
+        destDirPath,
+        followLinks: false,
+      );
+      if (destDirType == FileSystemEntityType.link) {
+        throw FileSystemException('symlink destination blocked', destDirPath);
+      }
+      final destDir = Directory(destDirPath);
+      if (!destDir.existsSync()) {
+        await destDir.create(recursive: true);
+      }
+
+      var imported = 0;
+      for (final rawSrc in selectedPaths) {
+        final srcPath = rawSrc.trim();
+        if (srcPath.isEmpty) continue;
+        final entityType = FileSystemEntity.typeSync(
+          srcPath,
+          followLinks: false,
+        );
+        if (entityType != FileSystemEntityType.file) {
+          throw FileSystemException('not a regular file', srcPath);
+        }
+        final parts = srcPath.split(RegExp(r'[/\\]'));
+        final fileName = parts.isNotEmpty ? parts.last.trim() : '';
+        if (fileName.isEmpty ||
+            fileName == '.' ||
+            fileName == '..' ||
+            fileName.contains('\u0000') ||
+            fileName.contains(':') ||
+            fileName.contains('/') ||
+            fileName.contains('\\')) {
+          throw FileSystemException('invalid source filename', srcPath);
+        }
+        final targetPath = '$destDirPath${Platform.pathSeparator}$fileName';
+        final targetType = FileSystemEntity.typeSync(
+          targetPath,
+          followLinks: false,
+        );
+        if (targetType == FileSystemEntityType.link) {
+          throw FileSystemException('symlink target blocked', targetPath);
+        }
+        final tmpPath =
+            '$destDirPath${Platform.pathSeparator}.$fileName.ygg-import-${DateTime.now().microsecondsSinceEpoch}';
+        final srcFile = File(srcPath);
+        final tmpFile = File(tmpPath);
+        try {
+          await srcFile.copy(tmpPath);
+          await tmpFile.rename(targetPath);
+        } catch (_) {
+          if (tmpFile.existsSync()) {
+            await tmpFile.delete();
+          }
+          rethrow;
+        }
+        imported++;
+      }
+
+      if (!mounted || epoch != _workspaceEpoch || imported == 0) return;
+      await _reloadDiskSnapshotPreserveTabs();
+      if (!mounted || epoch != _workspaceEpoch) return;
+      setState(() => _revealSourcesRevision++);
+      _showSnack(l10n.ideToastImportedSources(imported));
+    } catch (err) {
+      if (mounted && epoch == _workspaceEpoch) {
+        _showSnack(l10n.ideToastOperationError(err.toString()));
+      }
+    }
+  }
+
   Future<void> _importOldCardHere() async {
     final snap = _snapshot;
     if (snap == null) return;
@@ -1921,6 +2086,21 @@ class _IdeShellPageState extends State<IdeShellPage> {
         icon: YggIcons.migrate,
         onExecute: _runMigratePreview,
       ),
+      IdePaletteCommand(
+        id: 'import_sources',
+        title: l10n.ideActionImportSources,
+        subtitle: l10n.ideExplorerSectionSourceMaterials,
+        icon: YggIcons.importFile,
+        onExecute: () => unawaited(_importSourceMaterials()),
+      ),
+      if (isDesktopPlatform() || widget.onRevealFolderOverride != null)
+        IdePaletteCommand(
+          id: 'reveal_folder',
+          title: l10n.ideActionRevealFolder,
+          subtitle: l10n.ideExplorerTitle,
+          icon: YggIcons.folderOpen,
+          onExecute: () => unawaited(_revealWorkspaceFolder()),
+        ),
       IdePaletteCommand(
         id: 'new_entity',
         title: l10n.ideToolNewEntity,
@@ -3158,6 +3338,12 @@ class _IdeShellPageState extends State<IdeShellPage> {
             await _runInspect();
           },
           onCollapse: () => setState(() => _sidebarExpanded = false),
+          onImportSources: () => unawaited(_importSourceMaterials()),
+          onRevealFolder:
+              isDesktopPlatform() || widget.onRevealFolderOverride != null
+              ? () => unawaited(_revealWorkspaceFolder())
+              : null,
+          revealSourcesRevision: _revealSourcesRevision,
         );
       case WorkbenchSidebarSection.tools:
         return WorkbenchToolsDrawer(
@@ -3371,8 +3557,31 @@ class _IdeShellPageState extends State<IdeShellPage> {
     PaneLeaf pane,
     _IdeFileBufferState buf,
   ) {
+    final isSourceMaterial = YggIdeSchema.isSourceMaterialPath(buf.path);
     Widget editorBody;
-    if (buf.viewMode == IdeEditorViewMode.form) {
+    if (isSourceMaterial && buf.viewMode != IdeEditorViewMode.diff) {
+      final scroll = _scrollFor(pane.paneId, buf.path);
+      editorBody = Container(
+        key: const Key('ide-source-readonly-viewer'),
+        color: tokens.canvas,
+        width: double.infinity,
+        child: Scrollbar(
+          controller: scroll,
+          child: SingleChildScrollView(
+            controller: scroll,
+            padding: const EdgeInsets.all(16),
+            child: SelectableText(
+              buf.controller.text,
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                fontSize: 13.5,
+                height: 1.75,
+                color: tokens.inkPrimary,
+              ),
+            ),
+          ),
+        ),
+      );
+    } else if (buf.viewMode == IdeEditorViewMode.form) {
       final model = buf.formModel;
       if (model == null) {
         editorBody = Center(
@@ -3489,8 +3698,11 @@ class _IdeShellPageState extends State<IdeShellPage> {
     YggThemeTokens tokens,
     _IdeFileBufferState buf,
   ) {
+    final isSourceMaterial = YggIdeSchema.isSourceMaterialPath(buf.path);
     final isPlainTextOnly =
-        buf.path.toLowerCase().endsWith('.md') || YggIdeSchema.isSvgPath(buf.path);
+        isSourceMaterial ||
+        buf.path.toLowerCase().endsWith('.md') ||
+        YggIdeSchema.isSvgPath(buf.path);
     final modeSegment = YggSegmentedControl<IdeEditorViewMode>(
       compact: true,
       value: isPlainTextOnly && buf.viewMode == IdeEditorViewMode.form
@@ -3549,7 +3761,8 @@ class _IdeShellPageState extends State<IdeShellPage> {
               ] else
                 const Spacer(),
               const SizedBox(width: 6),
-              if (buf.viewMode == IdeEditorViewMode.yaml) ...<Widget>[
+              if (!isSourceMaterial &&
+                  buf.viewMode == IdeEditorViewMode.yaml) ...<Widget>[
                 YggChromeIconButton(
                   key: const Key('ide-soft-wrap-toggle'),
                   icon: YggIcons.wrapText,
@@ -3582,7 +3795,7 @@ class _IdeShellPageState extends State<IdeShellPage> {
                 tooltip: l10n.ideActionFormatFile,
                 size: 26,
                 iconSize: 14,
-                onPressed: () => _formatBuffer(buf),
+                onPressed: isSourceMaterial ? null : () => _formatBuffer(buf),
               ),
               const SizedBox(width: 4),
               if (compactActions)
@@ -3592,10 +3805,12 @@ class _IdeShellPageState extends State<IdeShellPage> {
                   tooltip: buf.isDirty
                       ? l10n.ideActionSave
                       : l10n.ideActionSaved,
-                  active: buf.isDirty,
+                  active: buf.isDirty && !isSourceMaterial,
                   size: 26,
                   iconSize: 14,
-                  onPressed: buf.isDirty ? () => _saveBuffer(buf) : null,
+                  onPressed: !isSourceMaterial && buf.isDirty
+                      ? () => _saveBuffer(buf)
+                      : null,
                 )
               else
                 FilledButton.icon(
@@ -3607,14 +3822,16 @@ class _IdeShellPageState extends State<IdeShellPage> {
                     ),
                     minimumSize: Size.zero,
                     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    backgroundColor: buf.isDirty
+                    backgroundColor: !isSourceMaterial && buf.isDirty
                         ? tokens.accentPrimary
                         : tokens.surfaceSubtle,
-                    foregroundColor: buf.isDirty
+                    foregroundColor: !isSourceMaterial && buf.isDirty
                         ? Theme.of(context).colorScheme.onPrimary
                         : tokens.inkSecondary,
                   ),
-                  onPressed: buf.isDirty ? () => _saveBuffer(buf) : null,
+                  onPressed: !isSourceMaterial && buf.isDirty
+                      ? () => _saveBuffer(buf)
+                      : null,
                   icon: const Icon(YggIcons.save, size: 12.5),
                   label: Text(
                     buf.isDirty ? l10n.ideActionSave : l10n.ideActionSaved,

@@ -367,6 +367,67 @@ class _InMemoryIdeGateway with IdeGatewayStubMixin implements YggEngineGateway {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+class _DiskBackedIdeGateway extends _InMemoryIdeGateway {
+  _DiskBackedIdeGateway(this.rootDir) {
+    for (final entry in files.entries) {
+      final target = File('${rootDir.path}/${entry.key}');
+      target.parent.createSync(recursive: true);
+      target.writeAsStringSync(entry.value);
+    }
+  }
+
+  final Directory rootDir;
+  String? lastInspectedFilesJson;
+
+  @override
+  IdeWorkspaceSnapshot buildSnapshot() {
+    final diskFiles = <String, String>{};
+    for (final entity in rootDir.listSync(recursive: true)) {
+      if (entity is! File) continue;
+      final rel = entity.path
+          .substring(rootDir.path.length + 1)
+          .replaceAll('\\', '/');
+      diskFiles[rel] = entity.readAsStringSync();
+    }
+    final keys = diskFiles.keys.toList()..sort();
+    final nodes = keys
+        .map(
+          (p) => IdeFileNode(
+            path: p,
+            name: p.split('/').last,
+            section: p.split('/').first,
+            isDir: false,
+            size: diskFiles[p]!.length,
+            fingerprint: 'fp:${diskFiles[p]!.length}',
+          ),
+        )
+        .toList();
+    return IdeWorkspaceSnapshot(
+      rootPath: rootDir.path,
+      title: '三国演义',
+      fileCount: diskFiles.length,
+      nodes: nodes,
+      files: diskFiles,
+      fingerprints: <String, String>{
+        for (final e in diskFiles.entries) e.key: 'fp:${e.value.length}',
+      },
+      recentProjects: const <RecentLocalProject>[],
+    );
+  }
+
+  @override
+  Future<String> ideInspectProject({
+    required String filesJson,
+    String optionsJson = '{}',
+  }) async {
+    lastInspectedFilesJson = filesJson;
+    return super.ideInspectProject(
+      filesJson: filesJson,
+      optionsJson: optionsJson,
+    );
+  }
+}
+
 void main() {
   test('YAML 折叠区间、双列 Diff 与中英文分词模糊打分单测', () {
     const yaml = '''事件ID: 桃园结义
@@ -799,5 +860,195 @@ void main() {
       }
     }
     expect(hits, isEmpty, reason: '发现 UI 源码非注释硬编码中文：\n${hits.join('\n')}');
+  });
+
+  testWidgets('来源资料与作者资料展示、导入来源资料、只读预览、打开所在文件夹及新建弹窗说明', (
+    WidgetTester tester,
+  ) async {
+    final tmp = Directory.systemTemp.createTempSync('ygg-source-ui-');
+    final workDir = Directory('${tmp.path}/work')..createSync(recursive: true);
+    final importFile = File('${tmp.path}/第一卷.txt')
+      ..writeAsStringSync('第一章 晨雾漫过渡口。\n');
+    final authorFile = File('${workDir.path}/作者资料/通读/总账.yaml')
+      ..parent.createSync(recursive: true)
+      ..writeAsStringSync('卷次: 第一卷\n');
+    expect(authorFile.existsSync(), isTrue);
+    addTearDown(() => tmp.deleteSync(recursive: true));
+
+    final gw = _DiskBackedIdeGateway(workDir);
+    final revealed = <String>[];
+
+    await tester.binding.setSurfaceSize(const Size(1440, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    await tester.pumpWidget(
+      YggdrasillApp(
+        gateway: gw,
+        appDataDir: '${tmp.path}/app_data',
+        initialSettings: defaultAppSettings(),
+        homeOverride: IdeShellPage(
+          gateway: gw,
+          appDataDir: '${tmp.path}/app_data',
+          settings: defaultAppSettings(),
+          onSettingsUpdated: (_) {},
+          themeMode: ThemeMode.light,
+          onToggleTheme: () {},
+          initialSnapshot: gw.buildSnapshot(),
+          initialOpenFile: '世界书/历史/事件/桃园结义/事件.txt',
+          enableExternalPolling: false,
+          onRevealFolderOverride: revealed.add,
+          onPickImportSourcesOverride: () async => <String>[importFile.path],
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // 文件面板显示「作者资料」分区，且检查输入不包含 作者资料/
+    expect(find.text('作者资料'), findsOneWidget);
+    expect(find.byKey(const Key('ide-explorer-import-sources')), findsOneWidget);
+    expect(find.byKey(const Key('ide-explorer-reveal-folder')), findsOneWidget);
+    expect(gw.lastInspectedFilesJson, isNotNull);
+    final inspectedBefore =
+        jsonDecode(gw.lastInspectedFilesJson!) as Map<String, dynamic>;
+    expect(inspectedBefore.keys.any((k) => k.startsWith('作者资料/')), isFalse);
+
+    // 点击「导入来源资料」后文件落盘至 <root>/来源资料/、自动展开并弹出提示
+    await tester.tap(find.byKey(const Key('ide-explorer-import-sources')));
+    final copied = File('${workDir.path}/来源资料/第一卷.txt');
+    for (var i = 0; i < 50 && !copied.existsSync(); i++) {
+      await tester.pump();
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+    }
+    await tester.pumpAndSettle();
+    expect(copied.existsSync(), isTrue);
+    expect(copied.readAsStringSync(), '第一章 晨雾漫过渡口。\n');
+    expect(find.text('来源资料'), findsOneWidget);
+    expect(find.byKey(const Key('ide-tree-file-来源资料/第一卷.txt')), findsOneWidget);
+    expect(find.text('已导入来源资料至当前作品（共 1 个文件）'), findsOneWidget);
+
+    // 打开 来源资料/ 文件应使用只读视图，隐藏表单切换，禁用保存与格式化
+    await tester.tap(find.byKey(const Key('ide-tree-file-来源资料/第一卷.txt')));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const Key('ide-source-readonly-viewer')),
+      findsOneWidget,
+    );
+    expect(find.byKey(const Key('ide-view-form-btn')), findsNothing);
+    final saveBtn = tester.widget<FilledButton>(
+      find.byKey(const Key('ide-save-file-button')),
+    );
+    expect(saveBtn.onPressed, isNull);
+
+    // 确认 _effectiveFilesForInspect 仍过滤 来源资料/ 与 作者资料/
+    final inspectedAfter =
+        jsonDecode(gw.lastInspectedFilesJson!) as Map<String, dynamic>;
+    expect(inspectedAfter.keys.any((k) => k.startsWith('来源资料/')), isFalse);
+    expect(inspectedAfter.keys.any((k) => k.startsWith('作者资料/')), isFalse);
+
+    // 文件面板与命令面板均触发「打开所在文件夹」
+    await tester.tap(find.byKey(const Key('ide-explorer-reveal-folder')));
+    await tester.pumpAndSettle();
+    expect(revealed, <String>[workDir.path]);
+
+    await tester.tap(find.byKey(const Key('ide-command-palette-trigger')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const Key('ide-palette-input')),
+      '>打开所在文件夹',
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('ide-palette-item-0')));
+    await tester.pumpAndSettle();
+    expect(revealed, <String>[workDir.path, workDir.path]);
+
+    // 桌面欢迎页：本地作品与应用内作品菜单「打开所在文件夹」+ 新建作品弹窗存储说明
+    final welcomeRevealed = <String>[];
+    final appDataDir = '${tmp.path}/welcome_data';
+    const sampleWorld = WorldMeta(
+      id: 'world-abc',
+      title: '潮汐灯塔',
+      subtitle: '港城',
+      sourceType: 'sandbox',
+      createdAt: '2026-12-29T00:00:00Z',
+      updatedAt: '2026-12-29T00:00:00Z',
+      activeSaveId: 'main',
+      currentFloor: 0,
+      currentTime: '',
+      currentLocation: '',
+      pendingGrowthCount: 0,
+      hasOriginCard: false,
+      novelChapterCount: 0,
+    );
+    final welcomeSettings = AppSettings(
+      themeMode: 'light',
+      themePreset: 'gallery',
+      fontSize: 16,
+      lineHeight: 1.75,
+      primaryModel: defaultAppSettings().primaryModel,
+      separateBookkeeper: false,
+      bookkeeperModel: defaultAppSettings().bookkeeperModel,
+      bookkeeperResponseMode: 'prompt_json',
+      recentLocalProjects: const <RecentLocalProject>[
+        RecentLocalProject(
+          rootPath: '/local/my-novel',
+          title: '山居笔记',
+          lastOpenedAt: '2026-12-29T01:00:00Z',
+          fileCount: 12,
+        ),
+      ],
+      allowEditBuiltinSkills: false,
+    );
+
+    await tester.pumpWidget(
+      KeyedSubtree(
+        key: const ValueKey<String>('welcome-reveal-test'),
+        child: YggdrasillApp(
+          gateway: gw,
+          appDataDir: appDataDir,
+          initialSettings: welcomeSettings,
+          forceDesktopShell: true,
+          homeOverride: IdeWelcomePage(
+            gateway: gw,
+            appDataDir: appDataDir,
+            settings: welcomeSettings,
+            onSettingsUpdated: (_) {},
+            themeMode: ThemeMode.light,
+            onToggleTheme: () {},
+            initialWorlds: const <WorldMeta>[sampleWorld],
+            onRevealFolderOverride: welcomeRevealed.add,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('ide-welcome-local-work-menu')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('打开所在文件夹'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(
+      find.byKey(const Key('ide-welcome-world-menu-world-abc')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('打开所在文件夹'));
+    await tester.pumpAndSettle();
+
+    expect(welcomeRevealed, <String>[
+      '/local/my-novel',
+      '$appDataDir${Platform.pathSeparator}worlds${Platform.pathSeparator}world-abc${Platform.pathSeparator}files',
+    ]);
+
+    await tester.tap(find.byKey(const Key('ide-welcome-new-local-btn')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('new-work-storage-note')), findsOneWidget);
+    expect(
+      find.text(
+        '未指定本地目录时，作品保存在应用数据目录中；创建后可随时点击「打开所在文件夹」或「导入来源资料」放入文件。',
+      ),
+      findsOneWidget,
+    );
   });
 }

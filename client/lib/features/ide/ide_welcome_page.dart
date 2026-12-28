@@ -39,6 +39,7 @@ class IdeWelcomePage extends StatefulWidget {
     this.onWorkspaceReady,
     this.showOnboardingOnReady = false,
     this.onOnboardingHandled,
+    this.onRevealFolderOverride,
   });
 
   final YggEngineGateway gateway;
@@ -51,6 +52,8 @@ class IdeWelcomePage extends StatefulWidget {
   final Future<void> Function()? onWorkspaceReady;
   final bool showOnboardingOnReady;
   final VoidCallback? onOnboardingHandled;
+  @visibleForTesting
+  final ValueChanged<String>? onRevealFolderOverride;
 
   @override
   State<IdeWelcomePage> createState() => _IdeWelcomePageState();
@@ -508,6 +511,21 @@ class _IdeWelcomePageState extends State<IdeWelcomePage> {
     }
   }
 
+  Future<void> _revealFolder(String dirPath) async {
+    final override = widget.onRevealFolderOverride;
+    if (override != null) {
+      override(dirPath);
+      return;
+    }
+    final err = await revealFolderInOs(dirPath);
+    if (err != null && mounted) {
+      final l10n = AppLocalizations.of(context)!;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(l10n.ideToastOperationError(err))),
+      );
+    }
+  }
+
   Future<void> _removeRecentLocalProject(RecentLocalProject project) async {
     final current = _currentSettings;
     final nextRecent = current.recentLocalProjects
@@ -887,6 +905,11 @@ class _IdeWelcomePageState extends State<IdeWelcomePage> {
                     fileCountLabel: l10n.libraryRecentLocalFileCount(
                       project.fileCount,
                     ),
+                    onReveal:
+                        isDesktopPlatform() ||
+                            widget.onRevealFolderOverride != null
+                        ? () => unawaited(_revealFolder(project.rootPath))
+                        : null,
                     onBackup: cloud == null
                         ? null
                         : () => backupToCloud(
@@ -903,6 +926,15 @@ class _IdeWelcomePageState extends State<IdeWelcomePage> {
                   _ManagedWorldWorkEntry(:final world) => _ManagedWorkRow(
                     world: world,
                     onOpen: () => _openWorldInIde(world),
+                    onReveal:
+                        isDesktopPlatform() ||
+                            widget.onRevealFolderOverride != null
+                        ? () => unawaited(
+                            _revealFolder(
+                              '${widget.appDataDir}${Platform.pathSeparator}worlds${Platform.pathSeparator}${world.id}${Platform.pathSeparator}files',
+                            ),
+                          )
+                        : null,
                     onExportPng: () => _exportWorld(world, asPng: true),
                     onBackup: cloud == null
                         ? null
@@ -938,6 +970,7 @@ class _LocalWorkRow extends StatelessWidget {
   const _LocalWorkRow({
     required this.project,
     required this.fileCountLabel,
+    this.onReveal,
     this.onBackup,
     this.onConvert,
     required this.onOpen,
@@ -946,6 +979,7 @@ class _LocalWorkRow extends StatelessWidget {
 
   final RecentLocalProject project;
   final String fileCountLabel;
+  final VoidCallback? onReveal;
   final VoidCallback? onBackup;
   final VoidCallback? onConvert;
   final VoidCallback onOpen;
@@ -1041,6 +1075,8 @@ class _LocalWorkRow extends StatelessWidget {
                 tooltip: l10n.commonMore,
                 onSelected: (String value) {
                   switch (value) {
+                    case 'reveal':
+                      onReveal?.call();
                     case 'backup':
                       onBackup?.call();
                     case 'convert':
@@ -1050,6 +1086,11 @@ class _LocalWorkRow extends StatelessWidget {
                   }
                 },
                 itemBuilder: (BuildContext ctx) => <PopupMenuEntry<String>>[
+                  if (onReveal != null)
+                    PopupMenuItem<String>(
+                      value: 'reveal',
+                      child: Text(l10n.ideActionRevealFolder),
+                    ),
                   if (onBackup != null)
                     PopupMenuItem<String>(
                       value: 'backup',
@@ -1091,6 +1132,7 @@ class _ManagedWorkRow extends StatelessWidget {
     required this.onExportPng,
     required this.onExportZip,
     required this.onDelete,
+    this.onReveal,
     this.onBackup,
     this.onResetBundled,
   });
@@ -1100,6 +1142,7 @@ class _ManagedWorkRow extends StatelessWidget {
   final VoidCallback onExportPng;
   final VoidCallback onExportZip;
   final VoidCallback onDelete;
+  final VoidCallback? onReveal;
   final VoidCallback? onBackup;
   final VoidCallback? onResetBundled;
 
@@ -1205,6 +1248,9 @@ class _ManagedWorkRow extends StatelessWidget {
                 tooltip: l10n.commonMore,
                 onSelected: (String action) {
                   switch (action) {
+                    case 'reveal':
+                      onReveal?.call();
+                      break;
                     case 'backup':
                       onBackup?.call();
                       break;
@@ -1223,6 +1269,11 @@ class _ManagedWorkRow extends StatelessWidget {
                   }
                 },
                 itemBuilder: (BuildContext ctx) => <PopupMenuEntry<String>>[
+                  if (onReveal != null)
+                    PopupMenuItem<String>(
+                      value: 'reveal',
+                      child: Text(l10n.ideActionRevealFolder),
+                    ),
                   PopupMenuItem<String>(
                     value: 'png',
                     child: Text(l10n.libraryMenuExportPng),
@@ -1433,6 +1484,14 @@ class _NewWorkDialogState extends State<_NewWorkDialog> {
                 ),
               ),
               const SizedBox(height: 14),
+              Text(
+                l10n.libraryNewStorageNote,
+                key: const Key('new-work-storage-note'),
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: tokens.inkTertiary,
+                ),
+              ),
+              const SizedBox(height: 8),
               InkWell(
                 key: const Key('new-work-advanced-toggle'),
                 borderRadius: BorderRadius.circular(YggRadii.sm),

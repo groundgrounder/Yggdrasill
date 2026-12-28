@@ -8,6 +8,8 @@ abstract final class YggIdeSchema {
   static const String dirAppearance = '外观';
   static const String dirNovel = '小说';
   static const String dirMaps = '地图';
+  static const String dirAuthorNotes = '作者资料';
+  static const String dirSourceMaterials = '来源资料';
   static const String fileCardFace = '卡面.yaml';
   static const String fileConfig = 'yggdrasill.yaml';
   static const String fileAgentsInstructions = 'AGENTS.md';
@@ -31,6 +33,8 @@ abstract final class YggIdeSchema {
     '外观',
     '小说',
     '地图',
+    '作者资料',
+    '来源资料',
   };
 
   static const String typeEvent = '事件';
@@ -57,6 +61,12 @@ abstract final class YggIdeSchema {
       path == fileAgentsInstructions;
 
   static bool isMapDirPath(String path) => path.startsWith('$dirMaps/');
+
+  static bool isAuthorNotePath(String path) =>
+      path.startsWith('$dirAuthorNotes/');
+
+  static bool isSourceMaterialPath(String path) =>
+      path.startsWith('$dirSourceMaterials/');
 
   static bool isSvgPath(String path) => path.toLowerCase().endsWith('.svg');
 

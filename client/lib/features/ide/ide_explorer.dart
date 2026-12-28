@@ -22,6 +22,9 @@ class IdeExplorer extends StatefulWidget {
     required this.onOpenDiff,
     required this.onRefresh,
     required this.onCollapse,
+    this.onImportSources,
+    this.onRevealFolder,
+    this.revealSourcesRevision = 0,
   });
 
   final List<IdeFileNode> nodes;
@@ -35,6 +38,9 @@ class IdeExplorer extends StatefulWidget {
   final ValueChanged<String> onOpenDiff;
   final VoidCallback onRefresh;
   final VoidCallback onCollapse;
+  final VoidCallback? onImportSources;
+  final VoidCallback? onRevealFolder;
+  final int revealSourcesRevision;
 
   @override
   State<IdeExplorer> createState() => _IdeExplorerState();
@@ -45,6 +51,14 @@ class _IdeExplorerState extends State<IdeExplorer> {
   final Set<String> _expandedDirs = Set<String>.from(
     YggIdeSchema.defaultExpandedDirs,
   );
+
+  @override
+  void didUpdateWidget(covariant IdeExplorer oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.revealSourcesRevision != oldWidget.revealSourcesRevision) {
+      _expandedDirs.add(YggIdeSchema.dirSourceMaterials);
+    }
+  }
 
   @override
   void dispose() {
@@ -61,6 +75,7 @@ class _IdeExplorerState extends State<IdeExplorer> {
     String filePath,
   ) async {
     final l10n = AppLocalizations.of(context)!;
+    final isSourceMaterial = YggIdeSchema.isSourceMaterialPath(filePath);
     final choice = await showMenu<String>(
       context: context,
       position: RelativeRect.fromLTRB(
@@ -70,19 +85,21 @@ class _IdeExplorerState extends State<IdeExplorer> {
         globalPos.dy + 1,
       ),
       items: <PopupMenuEntry<String>>[
-        PopupMenuItem<String>(
-          value: 'new',
-          child: Text(l10n.ideExplorerMenuNewHere),
-        ),
-        PopupMenuItem<String>(
-          value: 'diff',
-          child: Text(l10n.ideExplorerMenuDiff),
-        ),
-        PopupMenuItem<String>(
-          value: 'rename',
-          child: Text(l10n.ideExplorerMenuRename),
-        ),
-        const PopupMenuDivider(),
+        if (!isSourceMaterial) ...<PopupMenuEntry<String>>[
+          PopupMenuItem<String>(
+            value: 'new',
+            child: Text(l10n.ideExplorerMenuNewHere),
+          ),
+          PopupMenuItem<String>(
+            value: 'diff',
+            child: Text(l10n.ideExplorerMenuDiff),
+          ),
+          PopupMenuItem<String>(
+            value: 'rename',
+            child: Text(l10n.ideExplorerMenuRename),
+          ),
+          const PopupMenuDivider(),
+        ],
         PopupMenuItem<String>(
           value: 'delete',
           child: Text(
@@ -138,10 +155,28 @@ class _IdeExplorerState extends State<IdeExplorer> {
                     ),
                   ),
                 ),
+                if (widget.onImportSources != null)
+                  YggChromeIconButton(
+                    key: const Key('ide-explorer-import-sources'),
+                    tooltip: l10n.ideActionImportSources,
+                    size: 24,
+                    iconSize: 14,
+                    onPressed: widget.onImportSources,
+                    icon: YggIcons.importFile,
+                  ),
+                if (widget.onRevealFolder != null)
+                  YggChromeIconButton(
+                    key: const Key('ide-explorer-reveal-folder'),
+                    tooltip: l10n.ideActionRevealFolder,
+                    size: 24,
+                    iconSize: 14,
+                    onPressed: widget.onRevealFolder,
+                    icon: YggIcons.folderOpen,
+                  ),
                 YggChromeIconButton(
                   key: const Key('ide-explorer-new-entity'),
                   tooltip: l10n.ideExplorerNewEntityTooltip,
-                  size: 26,
+                  size: 24,
                   iconSize: 14.5,
                   onPressed: widget.onCreateEntity,
                   icon: YggIcons.plus,
@@ -149,7 +184,7 @@ class _IdeExplorerState extends State<IdeExplorer> {
                 YggChromeIconButton(
                   key: const Key('ide-explorer-refresh'),
                   tooltip: l10n.ideExplorerRefreshTooltip,
-                  size: 26,
+                  size: 24,
                   iconSize: 14,
                   onPressed: widget.onRefresh,
                   icon: YggIcons.refresh,
@@ -157,7 +192,7 @@ class _IdeExplorerState extends State<IdeExplorer> {
                 YggChromeIconButton(
                   key: const Key('ide-explorer-collapse'),
                   tooltip: l10n.wbToggleLeftSidebar,
-                  size: 26,
+                  size: 24,
                   iconSize: 15,
                   onPressed: widget.onCollapse,
                   icon: YggIcons.chevronLeft,
@@ -465,6 +500,14 @@ class _IdeExplorerState extends State<IdeExplorer> {
     addDirTree(YggIdeSchema.dirMaps, l10n.ideExplorerSectionMaps);
     addDirTree(kNormsDirName, l10n.ideExplorerSectionNorms);
     addDirTree(YggIdeSchema.dirNovel, l10n.ideExplorerSectionNovel);
+    addDirTree(
+      YggIdeSchema.dirAuthorNotes,
+      l10n.ideExplorerSectionAuthorNotes,
+    );
+    addDirTree(
+      YggIdeSchema.dirSourceMaterials,
+      l10n.ideExplorerSectionSourceMaterials,
+    );
 
     return rows;
   }

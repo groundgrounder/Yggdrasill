@@ -2713,5 +2713,19 @@
   },
   "agentCliNotConfiguredBody": "请在设置中选择本机 CLI 预设或填写自定义命令路径。",
   "markdownCopyCodeTooltip": "复制代码",
-  "markdownCodeCopiedTooltip": "已复制"
+  "markdownCodeCopiedTooltip": "已复制",
+  "ideExplorerSectionAuthorNotes": "作者资料",
+  "ideExplorerSectionSourceMaterials": "来源资料",
+  "ideActionRevealFolder": "打开所在文件夹",
+  "ideActionImportSources": "导入来源资料",
+  "ideImportSourcesDialogTitle": "选择来源资料文件",
+  "ideToastImportedSources": "已导入来源资料至当前作品（共 {count} 个文件）",
+  "@ideToastImportedSources": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "libraryNewStorageNote": "未指定本地目录时，作品保存在应用数据目录中；创建后可随时点击「打开所在文件夹」或「导入来源资料」放入文件。"
 }
