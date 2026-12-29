@@ -242,6 +242,7 @@ class _FakeBootstrapGateway with IdeGatewayStubMixin implements YggEngineGateway
     required String appDataDir,
     required String worldId,
     required int targetFloor,
+    bool rollbackGrowth = false,
   }) async => '{}';
 
   @override

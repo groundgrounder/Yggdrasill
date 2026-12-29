@@ -997,8 +997,20 @@ abstract class AppLocalizations {
   /// No description provided for @playRollbackConfirmBody.
   ///
   /// In zh, this message translates to:
-  /// **'将撤回第 {floor} 轮的正文内容、状态更新与设定变更。'**
+  /// **'将撤回第 {floor} 轮的正文内容与本轮状态更新。'**
   String playRollbackConfirmBody(int floor);
+
+  /// No description provided for @playRollbackWithGrowthLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'同时撤回本轮新增的设定变更'**
+  String get playRollbackWithGrowthLabel;
+
+  /// No description provided for @playRollbackWithGrowthCountLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'同时撤回本轮新增的设定变更（{count} 项）'**
+  String playRollbackWithGrowthCountLabel(int count);
 
   /// No description provided for @playModelNotConfiguredTitle.
   ///

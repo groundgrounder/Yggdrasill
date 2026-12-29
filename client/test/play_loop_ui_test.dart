@@ -299,11 +299,28 @@ class _InMemoryPlayGateway with IdeGatewayStubMixin implements YggEngineGateway 
     required String appDataDir,
     required String worldId,
     required int targetFloor,
+    bool rollbackGrowth = false,
   }) async {
     if (floors.length > targetFloor + 1) {
       floors = floors.sublist(0, targetFloor + 1);
     }
-    recordedActions.add('rollback:$targetFloor');
+    if (rollbackGrowth) {
+      growthInbox.removeWhere(
+        (Map<String, dynamic> item) =>
+            ((item['floor'] as num?)?.toInt() ?? 0) > targetFloor,
+      );
+    } else {
+      growthInbox.removeWhere((Map<String, dynamic> item) {
+        final floor = (item['floor'] as num?)?.toInt() ?? 0;
+        return floor > targetFloor &&
+            (item['kind'] == 'event' || item['status'] == 'discarded');
+      });
+      for (final item in growthInbox) {
+        final floor = (item['floor'] as num?)?.toInt() ?? 0;
+        if (floor > targetFloor) item['floor'] = targetFloor;
+      }
+    }
+    recordedActions.add('rollback:$targetFloor:$rollbackGrowth');
     return _buildSessionJson(worldId);
   }
 
@@ -2459,6 +2476,138 @@ void main() {
         findsNothing,
       );
       expect(find.text('正在生成…'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'PlayPage rollback dialog defaults to keeping growth, supports opt-in rollback, and cancels cleanly',
+    (WidgetTester tester) async {
+      await tester.binding.setSurfaceSize(const Size(1280, 860));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final gw = _InMemoryPlayGateway();
+      gw.floors = <Map<String, dynamic>>[
+        ...gw.floors,
+        <String, dynamic>{
+          'floor': 1,
+          'timestamp': '2026-12-06T00:05:00Z',
+          'input': '登上灯塔石阶',
+          'narration': '海雾散开，守灯人阿澄提灯迎出。',
+          'warnings': const <String>[],
+          'state': gw.floors.first['state'],
+        },
+      ];
+
+      await tester.pumpWidget(
+        YggdrasillApp(
+          gateway: gw,
+          appDataDir: '/tmp/ygg-ui-rollback',
+          homeOverride: PlayPage(
+            gateway: gw,
+            appDataDir: '/tmp/ygg-ui-rollback',
+            worldId: 'sanguo-bundled',
+            settings: defaultAppSettings(),
+            onSettingsUpdated: (_) {},
+            themeMode: ThemeMode.light,
+            onToggleTheme: () {},
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 1) 点击取消不触发回退
+      await tester.tap(find.byKey(const Key('play-rollback-button')));
+      await tester.pumpAndSettle();
+      final checkboxFinder = find.byKey(
+        const Key('play-rollback-growth-checkbox'),
+      );
+      expect(checkboxFinder, findsOneWidget);
+      expect(tester.widget<CheckboxListTile>(checkboxFinder).value, isFalse);
+      expect(find.text('同时撤回本轮新增的设定变更（2 项）'), findsOneWidget);
+      expect(find.text('将撤回第 1 轮的正文内容与本轮状态更新。'), findsOneWidget);
+
+      await tester.tap(find.text('取消'));
+      await tester.pumpAndSettle();
+      expect(gw.floors, hasLength(2));
+      expect(
+        gw.recordedActions.where((String a) => a.startsWith('rollback:')),
+        isEmpty,
+      );
+
+      // 2) 默认不勾选直接确认：传入 rollbackGrowth=false，保留文件类设定变更（移除纯 event）
+      await tester.tap(find.byKey(const Key('play-rollback-button')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('play-confirm-rollback-button')));
+      await tester.pumpAndSettle();
+
+      expect(gw.recordedActions.last, 'rollback:0:false');
+      expect(gw.floors, hasLength(1));
+      expect(gw.growthInbox.map((Map<String, dynamic> e) => e['id']), <String>[
+        'grow-role-1',
+        'grow-loc-1',
+      ]);
+      expect(
+        gw.growthInbox.every((Map<String, dynamic> e) => e['floor'] == 0),
+        isTrue,
+      );
+
+      // 3) 恢复第 1 轮并勾选复选框后确认：传入 rollbackGrowth=true，撤回本轮设定变更
+      gw.floors = <Map<String, dynamic>>[
+        ...gw.floors,
+        <String, dynamic>{
+          'floor': 1,
+          'timestamp': '2026-12-06T00:06:00Z',
+          'input': '再登灯塔石阶',
+          'narration': '海雾再次涌上石阶。',
+          'warnings': const <String>[],
+          'state': gw.floors.first['state'],
+        },
+      ];
+      gw.growthInbox = <Map<String, dynamic>>[
+        <String, dynamic>{
+          'id': 'grow-loc-2',
+          'floor': 1,
+          'kind': 'location',
+          'entity_id': '灯塔平台',
+          'title': '灯塔平台',
+          'summary': '观海平台。',
+          'status': 'pending',
+          'file_paths': <String>['世界书/地点/灯塔平台.txt'],
+          'moved_files': const <Object>[],
+          'editable_fields': const <String, dynamic>{},
+          'created_at': '2026-12-06T00:06:00Z',
+        },
+      ];
+      await tester.pumpWidget(
+        YggdrasillApp(
+          gateway: gw,
+          appDataDir: '/tmp/ygg-ui-rollback-optin',
+          homeOverride: PlayPage(
+            key: const ValueKey<String>('rollback-optin'),
+            gateway: gw,
+            appDataDir: '/tmp/ygg-ui-rollback-optin',
+            worldId: 'sanguo-bundled',
+            settings: defaultAppSettings(),
+            onSettingsUpdated: (_) {},
+            themeMode: ThemeMode.light,
+            onToggleTheme: () {},
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('play-rollback-button')));
+      await tester.pumpAndSettle();
+      expect(find.text('同时撤回本轮新增的设定变更（1 项）'), findsOneWidget);
+      await tester.tap(checkboxFinder);
+      await tester.pumpAndSettle();
+      expect(tester.widget<CheckboxListTile>(checkboxFinder).value, isTrue);
+      await tester.tap(find.byKey(const Key('play-confirm-rollback-button')));
+      await tester.pumpAndSettle();
+
+      expect(gw.recordedActions.last, 'rollback:0:true');
+      expect(gw.floors, hasLength(1));
+      expect(gw.growthInbox, isEmpty);
     },
   );
 }

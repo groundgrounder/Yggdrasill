@@ -441,6 +441,7 @@ class _NormsTestGateway with IdeGatewayStubMixin implements YggEngineGateway {
     required String appDataDir,
     required String worldId,
     required int targetFloor,
+    bool rollbackGrowth = false,
   }) async {
     while (floors.length - 1 > targetFloor && floors.length > 1) {
       floors.removeLast();

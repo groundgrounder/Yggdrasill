@@ -499,7 +499,15 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String playRollbackConfirmBody(int floor) {
-    return '将撤回第 $floor 轮的正文内容、状态更新与设定变更。';
+    return '将撤回第 $floor 轮的正文内容与本轮状态更新。';
+  }
+
+  @override
+  String get playRollbackWithGrowthLabel => '同时撤回本轮新增的设定变更';
+
+  @override
+  String playRollbackWithGrowthCountLabel(int count) {
+    return '同时撤回本轮新增的设定变更（$count 项）';
   }
 
   @override

@@ -1190,29 +1190,65 @@ class _PlayPageState extends State<PlayPage> {
     final session = _session;
     if (session == null || session.currentFloor <= 0) return;
     final l10n = AppLocalizations.of(context)!;
-    final ok = await showDialog<bool>(
+    final targetFloor = session.currentFloor - 1;
+    final growthCount = session.growthInbox
+        .where(
+          (GrowthInboxItemModel it) =>
+              it.floor > targetFloor &&
+              it.kind != 'event' &&
+              it.status != 'discarded',
+        )
+        .length;
+    bool rollbackGrowth = false;
+    final confirmedRollbackGrowth = await showDialog<bool>(
       context: context,
-      builder: (BuildContext ctx) => AlertDialog(
-        title: Text(l10n.playRollbackConfirmTitle),
-        content: Text(l10n.playRollbackConfirmBody(session.currentFloor)),
-        actions: <Widget>[
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: Text(l10n.commonCancel),
-          ),
-          FilledButton(
-            key: const Key('play-confirm-rollback-button'),
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: Text(l10n.commonConfirm),
-          ),
-        ],
+      builder: (BuildContext ctx) => StatefulBuilder(
+        builder: (BuildContext innerCtx, StateSetter setLocalState) =>
+            AlertDialog(
+              title: Text(l10n.playRollbackConfirmTitle),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Text(l10n.playRollbackConfirmBody(session.currentFloor)),
+                  const SizedBox(height: 12),
+                  CheckboxListTile(
+                    key: const Key('play-rollback-growth-checkbox'),
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                    controlAffinity: ListTileControlAffinity.leading,
+                    value: rollbackGrowth,
+                    title: Text(
+                      growthCount > 0
+                          ? l10n.playRollbackWithGrowthCountLabel(growthCount)
+                          : l10n.playRollbackWithGrowthLabel,
+                      style: Theme.of(innerCtx).textTheme.bodySmall,
+                    ),
+                    onChanged: (bool? next) =>
+                        setLocalState(() => rollbackGrowth = next ?? false),
+                  ),
+                ],
+              ),
+              actions: <Widget>[
+                TextButton(
+                  onPressed: () => Navigator.of(ctx).pop(null),
+                  child: Text(l10n.commonCancel),
+                ),
+                FilledButton(
+                  key: const Key('play-confirm-rollback-button'),
+                  onPressed: () => Navigator.of(ctx).pop(rollbackGrowth),
+                  child: Text(l10n.commonConfirm),
+                ),
+              ],
+            ),
       ),
     );
-    if (ok != true) return;
+    if (confirmedRollbackGrowth == null) return;
     final raw = await widget.gateway.storageRollbackTurn(
       appDataDir: widget.appDataDir,
       worldId: widget.worldId,
-      targetFloor: session.currentFloor - 1,
+      targetFloor: targetFloor,
+      rollbackGrowth: confirmedRollbackGrowth,
     );
     if (!mounted) return;
     setState(() {
@@ -1237,10 +1273,17 @@ class _PlayPageState extends State<PlayPage> {
     final lastInput = lastFloor.input.trim();
     if (lastInput.isEmpty) return;
 
+    final hasReviewedGrowth = session.growthInbox.any(
+      (GrowthInboxItemModel it) =>
+          it.floor == session.currentFloor &&
+          it.kind != 'event' &&
+          (it.status == 'accepted' || it.status == 'edited'),
+    );
     final raw = await widget.gateway.storageRollbackTurn(
       appDataDir: widget.appDataDir,
       worldId: widget.worldId,
       targetFloor: session.currentFloor - 1,
+      rollbackGrowth: !hasReviewedGrowth,
     );
     if (!mounted) return;
     setState(() {
