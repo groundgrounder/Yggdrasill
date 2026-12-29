@@ -444,11 +444,16 @@ fn blocks(calls: &[(&str, Value)]) -> Reply {
 }
 
 async fn mock(replies: Vec<Reply>) -> (String, JoinHandle<Vec<Value>>) {
+    let limit = replies.len();
+    mock_limited(replies, limit).await
+}
+
+async fn mock_limited(replies: Vec<Reply>, limit: usize) -> (String, JoinHandle<Vec<Value>>) {
     let server = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let endpoint = format!("http://{}/v1", server.local_addr().unwrap());
     let job = tokio::spawn(async move {
         let mut requests = Vec::new();
-        for reply in replies {
+        for reply in replies.into_iter().take(limit) {
             let (mut socket, _) = tokio::time::timeout(Duration::from_secs(30), server.accept())
                 .await
                 .unwrap()
@@ -1119,6 +1124,112 @@ async fn max_steps_and_output_bound_produce_valid_json() {
     assert_eq!(calls[0].2["truncated"], true);
     assert!(calls[0].2.to_string().len() <= 640);
     assert_eq!(server.await.unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn default_run_exceeds_legacy_32_steps_without_truncation() {
+    let fixture = Fixture::new(false);
+    let mut replies: Vec<Reply> = (0..35)
+        .map(|_| blocks(&[("list_files", json!({}))]))
+        .collect();
+    replies.push(Reply::sse(vec![delta("全部完成。"), finish("stop")]));
+    let (endpoint, server) = mock(replies).await;
+    let mut request = fixture.request(endpoint, AgentToolProtocol::PromptFallback);
+    request.max_steps = None;
+    let events = run(request).await;
+    assert!(
+        matches!(
+            events.last(),
+            Some(AgentStreamEvent::Done {
+                steps: 36,
+                step_limit_reached: false,
+                ..
+            })
+        ),
+        "{:?}",
+        events.last()
+    );
+    assert_eq!(server.await.unwrap().len(), 36);
+}
+
+#[tokio::test]
+async fn consecutive_identical_tool_failures_trip_circuit_breaker() {
+    let fixture = Fixture::new(false);
+    let replies: Vec<Reply> = (0..7)
+        .map(|_| blocks(&[("read_file", json!({"path":"世界书/不存在.md"}))]))
+        .collect();
+    let (endpoint, server) = mock_limited(replies, 5).await;
+    let mut request = fixture.request(endpoint, AgentToolProtocol::PromptFallback);
+    request.max_steps = None;
+    let events = run(request).await;
+    assert!(
+        matches!(
+            events.last(),
+            Some(AgentStreamEvent::Error { message }) if message.contains("连续重复报错")
+        ),
+        "{:?}",
+        events.last()
+    );
+    assert_eq!(server.await.unwrap().len(), 5);
+
+    let fixture = Fixture::new(false);
+    let replies: Vec<Reply> = (0..7)
+        .map(|index| {
+            Reply::sse(vec![
+                native(vec![native_call(
+                    0,
+                    &format!("call-{index}"),
+                    "read_file",
+                    "{",
+                )]),
+                finish("tool_calls"),
+            ])
+        })
+        .collect();
+    let (endpoint, server) = mock_limited(replies, 5).await;
+    let mut request = fixture.request(endpoint, AgentToolProtocol::Native);
+    request.max_steps = None;
+    let events = run(request).await;
+    assert!(
+        matches!(
+            events.last(),
+            Some(AgentStreamEvent::Error { message }) if message.contains("连续重复报错")
+        ),
+        "{:?}",
+        events.last()
+    );
+    assert_eq!(server.await.unwrap().len(), 5);
+}
+
+#[tokio::test]
+async fn distinct_or_interleaved_tool_calls_reset_failure_streak() {
+    let fixture = Fixture::new(false);
+    let mut replies: Vec<Reply> = (0..4)
+        .map(|_| blocks(&[("read_file", json!({"path":"世界书/不存在.md"}))]))
+        .collect();
+    replies.push(blocks(&[(
+        "read_file",
+        json!({"path":"世界书/另一个不存在.md"}),
+    )]));
+    replies.extend((0..4).map(|_| blocks(&[("read_file", json!({"path":"世界书/不存在.md"}))])));
+    replies.push(Reply::sse(vec![delta("已完成。"), finish("stop")]));
+    let (endpoint, server) = mock(replies).await;
+    let mut request = fixture.request(endpoint, AgentToolProtocol::PromptFallback);
+    request.max_steps = None;
+    let events = run(request).await;
+    assert!(
+        matches!(
+            events.last(),
+            Some(AgentStreamEvent::Done {
+                steps: 10,
+                step_limit_reached: false,
+                ..
+            })
+        ),
+        "{:?}",
+        events.last()
+    );
+    assert_eq!(server.await.unwrap().len(), 10);
 }
 
 #[tokio::test]

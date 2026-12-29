@@ -55,8 +55,7 @@ pub use snapshot::{
     AgentProjectTarget, AgentRollbackResult, AgentTurnChangeSummary,
 };
 
-const DEFAULT_STEPS: u32 = 16;
-const MAX_STEPS: u32 = 32;
+const MAX_CONSECUTIVE_IDENTICAL_TOOL_FAILURES: u32 = 5;
 const MIN_TOOL_OUTPUT: usize = 512;
 const REDACTED: &str = "<redacted>";
 
@@ -883,17 +882,22 @@ impl Dialogue {
         );
         messages
             .push(json!({"role":"user","content":self.secrets.clean(&self.request.user_prompt)}));
-        let max = self
-            .request
-            .max_steps
-            .unwrap_or(DEFAULT_STEPS)
-            .clamp(1, MAX_STEPS);
+        let step_limit: Option<u32> = self.request.max_steps.map(|n| n.max(1));
         let request = model_request(&self.primary, &self.request.run_id, vec![]);
         let mut last_text = String::new();
         let mut calls_executed = 0;
         let mut empty_retries = 0;
+        let mut last_failed_step_sig: Option<String> = None;
+        let mut consecutive_identical_failures = 0u32;
+        let mut step = 0u32;
 
-        for step in 1..=max {
+        let max = loop {
+            if let Some(max) = step_limit {
+                if step >= max {
+                    break max;
+                }
+            }
+            step += 1;
             let mut parser = PromptStream::new();
             let mut pending = String::new();
             let mut answer = String::new();
@@ -1004,7 +1008,7 @@ impl Dialogue {
                 if matches!(response.finish_reason.as_deref(), None | Some("stop"))
                     && calls_executed > 0
                     && empty_retries < 1
-                    && step < max
+                    && step_limit.is_none_or(|max| step < max)
                 {
                     empty_retries += 1;
                     messages.push(json!({
@@ -1028,11 +1032,17 @@ impl Dialogue {
             }
             self.secrets.clean_value(&mut assistant);
             messages.push(assistant);
+            let mut all_failed = true;
+            let mut step_signatures = Vec::new();
             for call in calls {
                 if self.cancel.is_cancelled() {
                     return Err(ChatStreamError::Cancelled);
                 }
-                let (id, name, output) = self.execute(project, tools, call, emit).await;
+                step_signatures.push(call_signature(&call));
+                let (id, name, output, ok) = self.execute(project, tools, call, emit).await;
+                if ok {
+                    all_failed = false;
+                }
                 calls_executed += 1;
                 messages.push(if fallback {
                     prompt_result(&id, &name, &output)
@@ -1040,7 +1050,24 @@ impl Dialogue {
                     json!({"role":"tool","tool_call_id":id,"content":output.to_string()})
                 });
             }
-        }
+            if all_failed {
+                let step_signature = step_signatures.join("\n");
+                if last_failed_step_sig.as_deref() == Some(step_signature.as_str()) {
+                    consecutive_identical_failures += 1;
+                } else {
+                    last_failed_step_sig = Some(step_signature);
+                    consecutive_identical_failures = 1;
+                }
+                if consecutive_identical_failures >= MAX_CONSECUTIVE_IDENTICAL_TOOL_FAILURES {
+                    return Err(ChatStreamError::Failed(
+                        "工具调用连续重复报错，已自动停止。请调整提示或更换模型后重试。".into(),
+                    ));
+                }
+            } else {
+                last_failed_step_sig = None;
+                consecutive_identical_failures = 0;
+            }
+        };
         let note = format!("已达到 {max} 步上限，本轮执行了 {calls_executed} 次工具调用。");
         let summary = if last_text.is_empty() {
             note
@@ -1060,7 +1087,7 @@ impl Dialogue {
         tools: &mut Option<TurnTools>,
         mut call: Call,
         emit: &mut impl FnMut(AgentStreamEvent),
-    ) -> (String, String, Value) {
+    ) -> (String, String, Value, bool) {
         let id = self.secrets.clean(&call.id);
         let name = self.secrets.clean(&call.name);
         emit(AgentStreamEvent::ToolCallStarted {
@@ -1084,6 +1111,7 @@ impl Dialogue {
                         id.clone(),
                         name.clone(),
                         json!({"ok": false, "error": "工具会话状态异常"}),
+                        false,
                     );
                 };
                 let proj = Arc::clone(project);
@@ -1121,7 +1149,7 @@ impl Dialogue {
             ok,
             output_json: result.to_string(),
         });
-        (id, name, result)
+        (id, name, result, ok)
     }
 
     async fn isolated(
@@ -1177,6 +1205,43 @@ impl Dialogue {
         });
         result
     }
+}
+
+fn canonical_json_signature(value: &Value) -> String {
+    match value {
+        Value::Object(map) => {
+            let mut keys: Vec<&String> = map.keys().collect();
+            keys.sort();
+            let fields: Vec<String> = keys
+                .into_iter()
+                .map(|key| {
+                    format!(
+                        "{}:{}",
+                        Value::String(key.clone()),
+                        canonical_json_signature(&map[key])
+                    )
+                })
+                .collect();
+            format!("{{{}}}", fields.join(","))
+        }
+        Value::Array(items) => {
+            let parts: Vec<String> = items.iter().map(canonical_json_signature).collect();
+            format!("[{}]", parts.join(","))
+        }
+        other => other.to_string(),
+    }
+}
+
+fn call_signature(call: &Call) -> String {
+    let arguments = if call.name == "invalid_tool_call" || call.arguments.is_err() {
+        "<invalid_json>".to_owned()
+    } else {
+        call.arguments
+            .as_ref()
+            .map(canonical_json_signature)
+            .unwrap_or_else(|_| "<invalid_json>".to_owned())
+    };
+    format!("{}:{}", call.name, arguments)
 }
 
 fn strip_markdown_json_fence(raw: &str) -> &str {
