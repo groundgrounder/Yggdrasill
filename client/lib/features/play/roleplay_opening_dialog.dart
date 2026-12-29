@@ -12,6 +12,8 @@ import '../../theme/ygg_widgets.dart';
 
 enum RoleplayOpeningMode { roleplay, custom }
 
+enum RoleplayGreetingMode { preset, ai, custom }
+
 /// 扮演开局选择结果（直接对接 Rust `storage_create_save_with_opening`）。
 @immutable
 class RoleplayOpeningResult {
@@ -26,6 +28,9 @@ class RoleplayOpeningResult {
     this.replaceActiveIfUnused = false,
     this.living = true,
     this.preferences,
+    this.openingMode = 'preset',
+    this.openingGreeting = '',
+    this.openingHint = '',
   });
 
   final String playerMode; // 'roleplay' | 'custom'
@@ -38,13 +43,23 @@ class RoleplayOpeningResult {
   final bool replaceActiveIfUnused;
   final bool living;
   final PlayPreferencesModel? preferences;
+  final String openingMode; // 'preset' | 'ai' | 'custom'
+  final String openingGreeting;
+  final String openingHint;
 
   String toOpeningOptionsJson() {
     final map = <String, dynamic>{
       'playerMode': playerMode,
       'replaceActiveIfUnused': replaceActiveIfUnused,
       'living': living,
+      'openingMode': openingMode,
     };
+    if (openingMode == 'custom' && openingGreeting.trim().isNotEmpty) {
+      map['openingGreeting'] = openingGreeting.trim();
+    }
+    if (openingMode == 'ai' && openingHint.trim().isNotEmpty) {
+      map['openingHint'] = openingHint.trim();
+    }
     if (preferences != null) {
       map['preferences'] = preferences!.toJson();
     }
@@ -79,6 +94,7 @@ class RoleplayOpeningDialog extends StatefulWidget {
     required this.characters,
     this.initialPlanId,
     this.defaultRoleId,
+    this.defaultGreeting = '',
     this.initialIdentity,
     this.initialPreferences,
     this.initialLiving = true,
@@ -92,6 +108,7 @@ class RoleplayOpeningDialog extends StatefulWidget {
   final List<WorldCharacterGroup> characters;
   final String? initialPlanId;
   final String? defaultRoleId;
+  final String defaultGreeting;
   final PlayerIdentityModel? initialIdentity;
   final PlayPreferencesModel? initialPreferences;
   final bool initialLiving;
@@ -106,6 +123,7 @@ class RoleplayOpeningDialog extends StatefulWidget {
 
 class _RoleplayOpeningDialogState extends State<RoleplayOpeningDialog> {
   late RoleplayOpeningMode _mode;
+  RoleplayGreetingMode _greetingMode = RoleplayGreetingMode.preset;
   String? _selectedPlanId;
   String? _selectedRoleId;
   String _searchQuery = '';
@@ -120,6 +138,8 @@ class _RoleplayOpeningDialogState extends State<RoleplayOpeningDialog> {
   final TextEditingController _nameCtrl = TextEditingController();
   final TextEditingController _bioCtrl = TextEditingController();
   final TextEditingController _appearanceCtrl = TextEditingController();
+  final TextEditingController _greetingHintCtrl = TextEditingController();
+  final TextEditingController _customGreetingCtrl = TextEditingController();
   final TextEditingController _saveNameCtrl = TextEditingController();
 
   WorldCharacterGroup? _findCharacter(String? roleId) {
@@ -194,8 +214,18 @@ class _RoleplayOpeningDialogState extends State<RoleplayOpeningDialog> {
     _nameCtrl.dispose();
     _bioCtrl.dispose();
     _appearanceCtrl.dispose();
+    _greetingHintCtrl.dispose();
+    _customGreetingCtrl.dispose();
     _saveNameCtrl.dispose();
     super.dispose();
+  }
+
+  String get _effectivePresetGreeting {
+    final plan = _selectedPlan;
+    if (plan != null) {
+      return plan.greeting.trim();
+    }
+    return widget.defaultGreeting.trim();
   }
 
   List<WorldCharacterGroup> get _filteredCharacters {
@@ -240,11 +270,26 @@ class _RoleplayOpeningDialogState extends State<RoleplayOpeningDialog> {
 
   void _submit(AppLocalizations l10n) {
     final prefs = _buildOpeningPreferences();
+    if (_mode == RoleplayOpeningMode.roleplay &&
+        (_selectedRoleId == null || _selectedRoleId!.trim().isEmpty)) {
+      setState(() => _validationError = l10n.playOpeningRoleRequired);
+      return;
+    }
+    final customGreeting = _customGreetingCtrl.text.trim();
+    if (_greetingMode == RoleplayGreetingMode.custom &&
+        customGreeting.isEmpty) {
+      setState(() => _validationError = l10n.playOpeningGreetingCustomRequired);
+      return;
+    }
+    final openingMode = _greetingMode.name;
+    final openingGreeting = _greetingMode == RoleplayGreetingMode.custom
+        ? customGreeting
+        : '';
+    final openingHint = _greetingMode == RoleplayGreetingMode.ai
+        ? _greetingHintCtrl.text.trim()
+        : '';
+
     if (_mode == RoleplayOpeningMode.roleplay) {
-      if (_selectedRoleId == null || _selectedRoleId!.trim().isEmpty) {
-        setState(() => _validationError = l10n.playOpeningRoleRequired);
-        return;
-      }
       Navigator.of(context).pop(
         RoleplayOpeningResult(
           playerMode: 'roleplay',
@@ -254,6 +299,9 @@ class _RoleplayOpeningDialogState extends State<RoleplayOpeningDialog> {
           replaceActiveIfUnused: widget.replaceActiveIfUnused,
           living: _openingLiving,
           preferences: prefs,
+          openingMode: openingMode,
+          openingGreeting: openingGreeting,
+          openingHint: openingHint,
         ),
       );
       return;
@@ -270,6 +318,9 @@ class _RoleplayOpeningDialogState extends State<RoleplayOpeningDialog> {
         replaceActiveIfUnused: widget.replaceActiveIfUnused,
         living: _openingLiving,
         preferences: prefs,
+        openingMode: openingMode,
+        openingGreeting: openingGreeting,
+        openingHint: openingHint,
       ),
     );
   }
@@ -603,6 +654,97 @@ class _RoleplayOpeningDialogState extends State<RoleplayOpeningDialog> {
                     ),
                   ),
                 ],
+                const SizedBox(height: 14),
+                Text(
+                  l10n.playOpeningGreetingSection,
+                  style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                    color: tokens.inkSecondary,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: YggSegmentedControl<RoleplayGreetingMode>(
+                    key: const Key('roleplay-opening-greeting-segmented'),
+                    value: _greetingMode,
+                    onChanged: (RoleplayGreetingMode next) {
+                      setState(() {
+                        _greetingMode = next;
+                        _validationError = null;
+                      });
+                    },
+                    options: <YggSegmentedOption<RoleplayGreetingMode>>[
+                      YggSegmentedOption<RoleplayGreetingMode>(
+                        value: RoleplayGreetingMode.preset,
+                        label: l10n.playOpeningGreetingModePreset,
+                        itemKey: const Key('roleplay-opening-greeting-preset'),
+                      ),
+                      YggSegmentedOption<RoleplayGreetingMode>(
+                        value: RoleplayGreetingMode.ai,
+                        label: l10n.playOpeningGreetingModeAi,
+                        itemKey: const Key('roleplay-opening-greeting-ai'),
+                      ),
+                      YggSegmentedOption<RoleplayGreetingMode>(
+                        value: RoleplayGreetingMode.custom,
+                        label: l10n.playOpeningGreetingModeCustom,
+                        itemKey: const Key('roleplay-opening-greeting-custom'),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 8),
+                if (_greetingMode == RoleplayGreetingMode.preset)
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 11,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: tokens.surfaceSubtle,
+                      borderRadius: BorderRadius.circular(YggRadii.sm),
+                    ),
+                    child: Text(
+                      _effectivePresetGreeting.isNotEmpty
+                          ? _effectivePresetGreeting
+                          : l10n.playOpeningGreetingFallbackNotice,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                        color: tokens.inkSecondary,
+                        height: 1.4,
+                      ),
+                    ),
+                  )
+                else if (_greetingMode == RoleplayGreetingMode.ai)
+                  TextField(
+                    key: const Key('roleplay-opening-ai-hint'),
+                    controller: _greetingHintCtrl,
+                    decoration: InputDecoration(
+                      labelText: l10n.playOpeningGreetingAiHintLabel,
+                      hintText: l10n.playOpeningGreetingAiHintPlaceholder,
+                      border: const OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                  )
+                else
+                  TextField(
+                    key: const Key('roleplay-opening-custom-greeting'),
+                    controller: _customGreetingCtrl,
+                    minLines: 3,
+                    maxLines: 5,
+                    onChanged: (_) {
+                      if (_validationError != null) {
+                        setState(() => _validationError = null);
+                      }
+                    },
+                    decoration: InputDecoration(
+                      labelText: l10n.playOpeningGreetingCustomLabel,
+                      hintText: l10n.playOpeningGreetingCustomHint,
+                      border: const OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                  ),
                 if (!widget.replaceActiveIfUnused) ...<Widget>[
                   const SizedBox(height: 12),
                   TextField(

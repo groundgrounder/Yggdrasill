@@ -243,7 +243,7 @@
   "settingsResponseModeLabel": "后台模型应答格式",
   "settingsResponseModePromptJson": "提示词要求 JSON（推荐）",
   "settingsResponseModeJsonSchema": "结构化输出 json_schema",
-  "settingsTemperatureLabel": "叙事温度（Temperature）",
+  "settingsTemperatureLabel": "采样温度（Temperature）",
   "settingsMaxTokensHint": "留空由模型默认决定",
   "settingsMaxTokensLabel": "最大输出长度（Max Tokens）",
   "settingsSectionReading": "阅读",
@@ -276,7 +276,7 @@
   "playTooltipGrowthInbox": "设定变更",
   "playTooltipStateDrawer": "当前状态",
   "playTooltipWorldViewer": "世界",
-  "playPlayerLabel": "你的行动",
+  "playPlayerLabel": "你",
   "playOpeningTag": "开场白",
   "playFloorTag": "第 {floor} 轮",
   "@playFloorTag": {
@@ -286,15 +286,15 @@
       }
     }
   },
-  "playStreamingStatus": "正在续写叙事…",
-  "playBookkeepingStatus": "正在同步状态…",
-  "playStopGeneration": "停止生成",
-  "playInputHint": "写下你的行动…",
-  "playSendTooltip": "发送行动",
-  "playActionRegenerate": "重生成",
+  "playStreamingStatus": "正在生成…",
+  "playBookkeepingStatus": "正在更新状态…",
+  "playStopGeneration": "停止",
+  "playInputHint": "输入行动或对话…",
+  "playSendTooltip": "发送",
+  "playActionRegenerate": "重新生成",
   "playActionRollback": "回退一轮",
   "playRollbackConfirmTitle": "回退至上一轮？",
-  "playRollbackConfirmBody": "将撤回第 {floor} 轮的叙事正文、世界状态变更与该轮产生的设定变更。",
+  "playRollbackConfirmBody": "将撤回第 {floor} 轮的正文内容、状态更新与设定变更。",
   "@playRollbackConfirmBody": {
     "placeholders": {
       "floor": {
@@ -303,7 +303,19 @@
     }
   },
   "playModelNotConfiguredTitle": "尚未配置模型连接",
-  "playModelNotConfiguredBody": "可以浏览开场白、当前状态与世界设定；如需开始互动叙事，请先填写 API 地址、密钥与模型名称。",
+  "playModelNotConfiguredBody": "可先浏览开场白、当前状态与世界设定；如需开始扮演，请先配置模型。",
+  "playOpeningGreetingSection": "开场白",
+  "playOpeningGreetingModePreset": "预设",
+  "playOpeningGreetingModeAi": "AI 生成",
+  "playOpeningGreetingModeCustom": "自定",
+  "playOpeningGreetingFallbackNotice": "当前方案未配置独立开场白，将展示方案概述；也可切换「AI 生成」创作第一幕。",
+  "playOpeningGreetingAiHintLabel": "开场提示（可选）",
+  "playOpeningGreetingAiHintPlaceholder": "例如：从雨夜入城写起，先描写街巷动静",
+  "playOpeningGreetingCustomLabel": "开场白正文",
+  "playOpeningGreetingCustomHint": "输入第一幕开场白正文…",
+  "playOpeningGreetingCustomRequired": "请输入开场白正文",
+  "playOpeningGenerateAction": "生成开场白",
+  "playOpeningEmptyHint": "当前存档暂无开场白，可点击「生成开场白」或直接输入开始扮演。",
   "playGoConfigureModel": "去配置模型",
   "playBookkeeperWarningPrefix": "正文已保留，状态同步提示：",
   "playSavesSheetTitle": "存档管理",
@@ -509,7 +521,7 @@
       }
     }
   },
-  "novelStreamingRunning": "正在按视角约束续写…",
+  "novelStreamingRunning": "正在续写…",
   "novelStreamingAccept": "追加到正文",
   "novelStreamingDiscard": "丢弃",
   "novelStreamingStop": "停止",
@@ -586,7 +598,7 @@
   "novelCheckAllClearBody": "当前正文未发现未来事件剧透、纪年倒错或角色状态冲突。",
   "novelCheckDeepHeader": "AI 深度校对",
   "novelCheckRunDeepAction": "运行 AI 深度校对",
-  "novelCheckDeepRunning": "正在调用后台模型深度核对…",
+  "novelCheckDeepRunning": "正在深度校对…",
   "novelCheckDeepEmpty": "AI 深度校对未发现明显的口吻走样或视角越界问题。",
   "novelCheckEvidenceLabel": "世界书依据",
   "novelCheckSuggestionLabel": "修改建议",
@@ -616,7 +628,7 @@
   "novelAdaptStyleLabel": "改编文风偏好",
   "novelAdaptStyleHint": "例如：克制细腻、古风白话、紧凑悬疑",
   "novelAdaptPreviewPlanAction": "生成分章草案",
-  "novelAdaptPlanSectionTitle": "推荐分章草案（点选待生成区段）",
+  "novelAdaptPlanSectionTitle": "分章草案",
   "novelAdaptSectionFloorSpan": "第 {from}–{to} 轮 · 共 {count} 轮",
   "@novelAdaptSectionFloorSpan": {
     "placeholders": {
@@ -682,7 +694,7 @@
   "ideToolNewEntity": "新建设定…",
   "ideToolFormatPreview": "批量格式化预览",
   "ideToolMigratePreview": "档案分层迁移预览",
-  "ideToolImportCard": "导入角色卡至当前目录…",
+  "ideToolImportCard": "导入角色卡…",
   "ideToolExportPng": "导出 .png 成品卡",
   "ideToolExportZip": "导出 .zip 世界包",
   "ideExplorerTitle": "文件",

@@ -401,7 +401,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get settingsResponseModeJsonSchema => '结构化输出 json_schema';
 
   @override
-  String get settingsTemperatureLabel => '叙事温度（Temperature）';
+  String get settingsTemperatureLabel => '采样温度（Temperature）';
 
   @override
   String get settingsMaxTokensHint => '留空由模型默认决定';
@@ -463,7 +463,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get playTooltipWorldViewer => '世界';
 
   @override
-  String get playPlayerLabel => '你的行动';
+  String get playPlayerLabel => '你';
 
   @override
   String get playOpeningTag => '开场白';
@@ -474,22 +474,22 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get playStreamingStatus => '正在续写叙事…';
+  String get playStreamingStatus => '正在生成…';
 
   @override
-  String get playBookkeepingStatus => '正在同步状态…';
+  String get playBookkeepingStatus => '正在更新状态…';
 
   @override
-  String get playStopGeneration => '停止生成';
+  String get playStopGeneration => '停止';
 
   @override
-  String get playInputHint => '写下你的行动…';
+  String get playInputHint => '输入行动或对话…';
 
   @override
-  String get playSendTooltip => '发送行动';
+  String get playSendTooltip => '发送';
 
   @override
-  String get playActionRegenerate => '重生成';
+  String get playActionRegenerate => '重新生成';
 
   @override
   String get playActionRollback => '回退一轮';
@@ -499,15 +499,51 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String playRollbackConfirmBody(int floor) {
-    return '将撤回第 $floor 轮的叙事正文、世界状态变更与该轮产生的设定变更。';
+    return '将撤回第 $floor 轮的正文内容、状态更新与设定变更。';
   }
 
   @override
   String get playModelNotConfiguredTitle => '尚未配置模型连接';
 
   @override
-  String get playModelNotConfiguredBody =>
-      '可以浏览开场白、当前状态与世界设定；如需开始互动叙事，请先填写 API 地址、密钥与模型名称。';
+  String get playModelNotConfiguredBody => '可先浏览开场白、当前状态与世界设定；如需开始扮演，请先配置模型。';
+
+  @override
+  String get playOpeningGreetingSection => '开场白';
+
+  @override
+  String get playOpeningGreetingModePreset => '预设';
+
+  @override
+  String get playOpeningGreetingModeAi => 'AI 生成';
+
+  @override
+  String get playOpeningGreetingModeCustom => '自定';
+
+  @override
+  String get playOpeningGreetingFallbackNotice =>
+      '当前方案未配置独立开场白，将展示方案概述；也可切换「AI 生成」创作第一幕。';
+
+  @override
+  String get playOpeningGreetingAiHintLabel => '开场提示（可选）';
+
+  @override
+  String get playOpeningGreetingAiHintPlaceholder => '例如：从雨夜入城写起，先描写街巷动静';
+
+  @override
+  String get playOpeningGreetingCustomLabel => '开场白正文';
+
+  @override
+  String get playOpeningGreetingCustomHint => '输入第一幕开场白正文…';
+
+  @override
+  String get playOpeningGreetingCustomRequired => '请输入开场白正文';
+
+  @override
+  String get playOpeningGenerateAction => '生成开场白';
+
+  @override
+  String get playOpeningEmptyHint => '当前存档暂无开场白，可点击「生成开场白」或直接输入开始扮演。';
 
   @override
   String get playGoConfigureModel => '去配置模型';
@@ -871,7 +907,7 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get novelStreamingRunning => '正在按视角约束续写…';
+  String get novelStreamingRunning => '正在续写…';
 
   @override
   String get novelStreamingAccept => '追加到正文';
@@ -1037,7 +1073,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get novelCheckRunDeepAction => '运行 AI 深度校对';
 
   @override
-  String get novelCheckDeepRunning => '正在调用后台模型深度核对…';
+  String get novelCheckDeepRunning => '正在深度校对…';
 
   @override
   String get novelCheckDeepEmpty => 'AI 深度校对未发现明显的口吻走样或视角越界问题。';
@@ -1108,7 +1144,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get novelAdaptPreviewPlanAction => '生成分章草案';
 
   @override
-  String get novelAdaptPlanSectionTitle => '推荐分章草案（点选待生成区段）';
+  String get novelAdaptPlanSectionTitle => '分章草案';
 
   @override
   String novelAdaptSectionFloorSpan(int from, int to, int count) {
@@ -1194,7 +1230,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get ideToolMigratePreview => '档案分层迁移预览';
 
   @override
-  String get ideToolImportCard => '导入角色卡至当前目录…';
+  String get ideToolImportCard => '导入角色卡…';
 
   @override
   String get ideToolExportPng => '导出 .png 成品卡';

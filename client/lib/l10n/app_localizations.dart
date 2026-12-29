@@ -817,7 +817,7 @@ abstract class AppLocalizations {
   /// No description provided for @settingsTemperatureLabel.
   ///
   /// In zh, this message translates to:
-  /// **'叙事温度（Temperature）'**
+  /// **'采样温度（Temperature）'**
   String get settingsTemperatureLabel;
 
   /// No description provided for @settingsMaxTokensHint.
@@ -931,7 +931,7 @@ abstract class AppLocalizations {
   /// No description provided for @playPlayerLabel.
   ///
   /// In zh, this message translates to:
-  /// **'你的行动'**
+  /// **'你'**
   String get playPlayerLabel;
 
   /// No description provided for @playOpeningTag.
@@ -949,37 +949,37 @@ abstract class AppLocalizations {
   /// No description provided for @playStreamingStatus.
   ///
   /// In zh, this message translates to:
-  /// **'正在续写叙事…'**
+  /// **'正在生成…'**
   String get playStreamingStatus;
 
   /// No description provided for @playBookkeepingStatus.
   ///
   /// In zh, this message translates to:
-  /// **'正在同步状态…'**
+  /// **'正在更新状态…'**
   String get playBookkeepingStatus;
 
   /// No description provided for @playStopGeneration.
   ///
   /// In zh, this message translates to:
-  /// **'停止生成'**
+  /// **'停止'**
   String get playStopGeneration;
 
   /// No description provided for @playInputHint.
   ///
   /// In zh, this message translates to:
-  /// **'写下你的行动…'**
+  /// **'输入行动或对话…'**
   String get playInputHint;
 
   /// No description provided for @playSendTooltip.
   ///
   /// In zh, this message translates to:
-  /// **'发送行动'**
+  /// **'发送'**
   String get playSendTooltip;
 
   /// No description provided for @playActionRegenerate.
   ///
   /// In zh, this message translates to:
-  /// **'重生成'**
+  /// **'重新生成'**
   String get playActionRegenerate;
 
   /// No description provided for @playActionRollback.
@@ -997,7 +997,7 @@ abstract class AppLocalizations {
   /// No description provided for @playRollbackConfirmBody.
   ///
   /// In zh, this message translates to:
-  /// **'将撤回第 {floor} 轮的叙事正文、世界状态变更与该轮产生的设定变更。'**
+  /// **'将撤回第 {floor} 轮的正文内容、状态更新与设定变更。'**
   String playRollbackConfirmBody(int floor);
 
   /// No description provided for @playModelNotConfiguredTitle.
@@ -1009,8 +1009,80 @@ abstract class AppLocalizations {
   /// No description provided for @playModelNotConfiguredBody.
   ///
   /// In zh, this message translates to:
-  /// **'可以浏览开场白、当前状态与世界设定；如需开始互动叙事，请先填写 API 地址、密钥与模型名称。'**
+  /// **'可先浏览开场白、当前状态与世界设定；如需开始扮演，请先配置模型。'**
   String get playModelNotConfiguredBody;
+
+  /// No description provided for @playOpeningGreetingSection.
+  ///
+  /// In zh, this message translates to:
+  /// **'开场白'**
+  String get playOpeningGreetingSection;
+
+  /// No description provided for @playOpeningGreetingModePreset.
+  ///
+  /// In zh, this message translates to:
+  /// **'预设'**
+  String get playOpeningGreetingModePreset;
+
+  /// No description provided for @playOpeningGreetingModeAi.
+  ///
+  /// In zh, this message translates to:
+  /// **'AI 生成'**
+  String get playOpeningGreetingModeAi;
+
+  /// No description provided for @playOpeningGreetingModeCustom.
+  ///
+  /// In zh, this message translates to:
+  /// **'自定'**
+  String get playOpeningGreetingModeCustom;
+
+  /// No description provided for @playOpeningGreetingFallbackNotice.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前方案未配置独立开场白，将展示方案概述；也可切换「AI 生成」创作第一幕。'**
+  String get playOpeningGreetingFallbackNotice;
+
+  /// No description provided for @playOpeningGreetingAiHintLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'开场提示（可选）'**
+  String get playOpeningGreetingAiHintLabel;
+
+  /// No description provided for @playOpeningGreetingAiHintPlaceholder.
+  ///
+  /// In zh, this message translates to:
+  /// **'例如：从雨夜入城写起，先描写街巷动静'**
+  String get playOpeningGreetingAiHintPlaceholder;
+
+  /// No description provided for @playOpeningGreetingCustomLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'开场白正文'**
+  String get playOpeningGreetingCustomLabel;
+
+  /// No description provided for @playOpeningGreetingCustomHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'输入第一幕开场白正文…'**
+  String get playOpeningGreetingCustomHint;
+
+  /// No description provided for @playOpeningGreetingCustomRequired.
+  ///
+  /// In zh, this message translates to:
+  /// **'请输入开场白正文'**
+  String get playOpeningGreetingCustomRequired;
+
+  /// No description provided for @playOpeningGenerateAction.
+  ///
+  /// In zh, this message translates to:
+  /// **'生成开场白'**
+  String get playOpeningGenerateAction;
+
+  /// No description provided for @playOpeningEmptyHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前存档暂无开场白，可点击「生成开场白」或直接输入开始扮演。'**
+  String get playOpeningEmptyHint;
 
   /// No description provided for @playGoConfigureModel.
   ///
@@ -1687,7 +1759,7 @@ abstract class AppLocalizations {
   /// No description provided for @novelStreamingRunning.
   ///
   /// In zh, this message translates to:
-  /// **'正在按视角约束续写…'**
+  /// **'正在续写…'**
   String get novelStreamingRunning;
 
   /// No description provided for @novelStreamingAccept.
@@ -2005,7 +2077,7 @@ abstract class AppLocalizations {
   /// No description provided for @novelCheckDeepRunning.
   ///
   /// In zh, this message translates to:
-  /// **'正在调用后台模型深度核对…'**
+  /// **'正在深度校对…'**
   String get novelCheckDeepRunning;
 
   /// No description provided for @novelCheckDeepEmpty.
@@ -2143,7 +2215,7 @@ abstract class AppLocalizations {
   /// No description provided for @novelAdaptPlanSectionTitle.
   ///
   /// In zh, this message translates to:
-  /// **'推荐分章草案（点选待生成区段）'**
+  /// **'分章草案'**
   String get novelAdaptPlanSectionTitle;
 
   /// No description provided for @novelAdaptSectionFloorSpan.
@@ -2299,7 +2371,7 @@ abstract class AppLocalizations {
   /// No description provided for @ideToolImportCard.
   ///
   /// In zh, this message translates to:
-  /// **'导入角色卡至当前目录…'**
+  /// **'导入角色卡…'**
   String get ideToolImportCard;
 
   /// No description provided for @ideToolExportPng.

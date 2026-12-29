@@ -279,6 +279,7 @@ class _PlayPageState extends State<PlayPage> {
   bool _loading = true;
 
   bool _isStreaming = false;
+  bool _isStreamingOpening = false;
   bool _isBookkeeping = false;
   String _streamingInput = '';
   String _streamingText = '';
@@ -776,7 +777,188 @@ class _PlayPageState extends State<PlayPage> {
       }
       setState(() {
         _isStreaming = false;
+        _isStreamingOpening = false;
         _isBookkeeping = false;
+        _streamingInput = '';
+        _streamingText = '';
+        _turnWarning = err.toString();
+      });
+    }
+  }
+
+  Future<void> _generateOpeningNarration({String hint = ''}) async {
+    final session = _session;
+    if (session == null ||
+        session.currentFloor != 0 ||
+        _isStreaming ||
+        _isBookkeeping) {
+      return;
+    }
+    if (!_isPrimaryModelConfigured) {
+      setState(() => _showConfigPrompt = true);
+      return;
+    }
+
+    final epoch = ++_turnEpoch;
+    final targetSaveId = session.activeSaveId;
+    setState(() {
+      _showConfigPrompt = false;
+      _turnWarning = null;
+      _turnOptionChips = const <String>[];
+      _isStreaming = true;
+      _isStreamingOpening = true;
+      _streamingInput = '';
+      _streamingText = '';
+    });
+    _scrollToBottom();
+
+    try {
+      final promptRaw = await widget.gateway.storagePrepareOpeningPrompt(
+        appDataDir: widget.appDataDir,
+        worldId: widget.worldId,
+        hint: hint,
+      );
+      if (!mounted ||
+          epoch != _turnEpoch ||
+          _session?.activeSaveId != targetSaveId) {
+        return;
+      }
+      final promptMap = jsonDecode(promptRaw) as Map<String, dynamic>;
+      final systemPrompt = (promptMap['system'] as String?) ?? '';
+      final userPrompt = (promptMap['user'] as String?) ?? '';
+
+      final reqId = 'open-${DateTime.now().microsecondsSinceEpoch}';
+      _activeRequestId = reqId;
+      final isDesktop = isCliAgentDesktopContext(context);
+      final completer = Completer<String>();
+      final buffer = StringBuffer();
+      var cancelled = false;
+      String? streamErr;
+
+      _streamSub = widget.gateway
+          .llmStreamChat(
+            buildRoleLlmStreamRequest(
+              requestId: reqId,
+              settings: _settings,
+              cliConfig: _cliConfig,
+              appDataDir: widget.appDataDir,
+              role: CliRoleSlot.primary,
+              isDesktop: isDesktop,
+              messages: <LlmMessage>[
+                LlmMessage(role: 'system', content: systemPrompt),
+                LlmMessage(role: 'user', content: userPrompt),
+              ],
+              responseMode: LlmResponseMode.text,
+            ),
+          )
+          .listen(
+            (LlmStreamEvent ev) {
+              if (!mounted || epoch != _turnEpoch) return;
+              if (ev.kind == LlmStreamEventKind.delta && ev.delta.isNotEmpty) {
+                buffer.write(ev.delta);
+                setState(() => _streamingText = buffer.toString());
+                _scrollToBottom();
+              } else if (ev.kind == LlmStreamEventKind.cancelled) {
+                cancelled = true;
+                if (!completer.isCompleted) {
+                  completer.complete(buffer.toString());
+                }
+              } else if (ev.kind == LlmStreamEventKind.error) {
+                streamErr = ev.error ?? 'Stream error';
+                if (!completer.isCompleted) {
+                  completer.complete(buffer.toString());
+                }
+              } else if (ev.kind == LlmStreamEventKind.done) {
+                if (!completer.isCompleted) {
+                  completer.complete(buffer.toString());
+                }
+              }
+            },
+            onError: (Object err) {
+              streamErr = err.toString();
+              if (!completer.isCompleted) completer.complete(buffer.toString());
+            },
+            onDone: () {
+              if (!completer.isCompleted) completer.complete(buffer.toString());
+            },
+          );
+
+      final narration = (await completer.future).trim();
+      await _streamSub?.cancel();
+      _streamSub = null;
+      if (_activeRequestId == reqId) _activeRequestId = null;
+
+      if (!mounted ||
+          epoch != _turnEpoch ||
+          _session?.activeSaveId != targetSaveId) {
+        return;
+      }
+      if (narration.isEmpty) {
+        setState(() {
+          _isStreaming = false;
+          _isStreamingOpening = false;
+          _streamingInput = '';
+          _streamingText = '';
+          if (streamErr != null) _turnWarning = streamErr;
+        });
+        return;
+      }
+
+      var cleanNarration = narration;
+      var extractedOptions = const <String>[];
+      if (!cancelled &&
+          streamErr == null &&
+          (_session?.preferences.turnOptions ?? true)) {
+        try {
+          final extRaw = await widget.gateway.playExtractTurnOptions(
+            narration: narration,
+          );
+          if (!mounted ||
+              epoch != _turnEpoch ||
+              _session?.activeSaveId != targetSaveId) {
+            return;
+          }
+          final ext = PlayExtractedTurnOptions.parse(extRaw);
+          if (ext.extracted &&
+              ext.cleanNarration.trim().isNotEmpty &&
+              ext.options.isNotEmpty) {
+            cleanNarration = ext.cleanNarration.trim();
+            extractedOptions = ext.options.take(4).toList(growable: false);
+          }
+        } catch (_) {
+          // 剥离异常时保留原正文。
+        }
+      }
+
+      final committedRaw = await widget.gateway.storageCommitOpeningNarration(
+        appDataDir: widget.appDataDir,
+        worldId: widget.worldId,
+        narration: cleanNarration,
+      );
+      if (!mounted ||
+          epoch != _turnEpoch ||
+          _session?.activeSaveId != targetSaveId) {
+        return;
+      }
+      setState(() {
+        _session = WorldSessionBundle.parse(committedRaw);
+        _isStreaming = false;
+        _isStreamingOpening = false;
+        _streamingInput = '';
+        _streamingText = '';
+        _turnOptionChips = extractedOptions;
+        if (streamErr != null) _turnWarning = streamErr;
+      });
+      _emitHeaderState();
+      if (widget.embeddedInIde) {
+        unawaited(_refreshGraphQuietly());
+      }
+      _scrollToBottom();
+    } catch (err) {
+      if (!mounted || epoch != _turnEpoch) return;
+      setState(() {
+        _isStreaming = false;
+        _isStreamingOpening = false;
         _streamingInput = '';
         _streamingText = '';
         _turnWarning = err.toString();
@@ -981,6 +1163,7 @@ class _PlayPageState extends State<PlayPage> {
     setState(() {
       _session = WorldSessionBundle.parse(raw);
       _isStreaming = false;
+      _isStreamingOpening = false;
       _isBookkeeping = false;
       _streamingInput = '';
       _streamingText = '';
@@ -1500,6 +1683,7 @@ class _PlayPageState extends State<PlayPage> {
           characters: characters,
           initialPlanId: session?.openingPlanId,
           defaultRoleId: _graph?.defaultRoleId,
+          defaultGreeting: _graph?.defaultGreeting ?? '',
           initialIdentity: session?.playerIdentity,
           initialPreferences: session?.preferences,
           initialLiving: session?.living ?? true,
@@ -1519,6 +1703,7 @@ class _PlayPageState extends State<PlayPage> {
           characters: characters,
           initialPlanId: session?.openingPlanId,
           defaultRoleId: _graph?.defaultRoleId,
+          defaultGreeting: _graph?.defaultGreeting ?? '',
           initialIdentity: session?.playerIdentity,
           initialPreferences: session?.preferences,
           initialLiving: session?.living ?? true,
@@ -1548,6 +1733,13 @@ class _PlayPageState extends State<PlayPage> {
         unawaited(_refreshGraphQuietly());
       }
       _scrollToBottom();
+      if (result.openingMode == 'ai') {
+        if (!_isPrimaryModelConfigured) {
+          setState(() => _showConfigPrompt = true);
+        } else {
+          unawaited(_generateOpeningNarration(hint: result.openingHint));
+        }
+      }
     } catch (err) {
       if (!mounted) return;
       ScaffoldMessenger.of(
@@ -2547,18 +2739,69 @@ class _PlayPageState extends State<PlayPage> {
                     ),
                     SizedBox(height: tokens.reading.paragraphSpacing),
                   ],
-                  if (floor.floor == 0)
+                  if (floor.floor == 0) ...<Widget>[
                     Padding(
                       padding: const EdgeInsets.only(bottom: YggSpacing.sm),
-                      child: Text(
-                        l10n.playOpeningTag,
-                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                          color: tokens.inkTertiary,
-                          letterSpacing: 0.8,
-                        ),
+                      child: Row(
+                        children: <Widget>[
+                          Text(
+                            l10n.playOpeningTag,
+                            style: Theme.of(context).textTheme.labelSmall
+                                ?.copyWith(
+                                  color: tokens.inkTertiary,
+                                  letterSpacing: 0.8,
+                                ),
+                          ),
+                          const Spacer(),
+                          if (session.currentFloor == 0 &&
+                              !_isStreaming &&
+                              !_isBookkeeping)
+                            TextButton.icon(
+                              key: const Key('play-generate-opening-btn'),
+                              style: TextButton.styleFrom(
+                                foregroundColor: tokens.inkSecondary,
+                                visualDensity: VisualDensity.compact,
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 4,
+                                ),
+                                minimumSize: const Size(0, 28),
+                              ),
+                              onPressed: () => _generateOpeningNarration(),
+                              icon: const Icon(YggIcons.sparkles, size: 13),
+                              label: Text(
+                                floor.narration.trim().isEmpty
+                                    ? l10n.playOpeningGenerateAction
+                                    : l10n.playActionRegenerate,
+                                style: Theme.of(context).textTheme.labelSmall
+                                    ?.copyWith(color: tokens.inkSecondary),
+                              ),
+                            ),
+                        ],
                       ),
                     ),
-                  if (floor.narration.trim().isNotEmpty)
+                    if (_isStreaming && _isStreamingOpening)
+                      _EditorialProseBlock(
+                        text: _streamingText,
+                        style: readingStyle,
+                        paragraphSpacing: tokens.reading.paragraphSpacing,
+                        showCursor: true,
+                      )
+                    else if (floor.narration.trim().isNotEmpty)
+                      _EditorialProseBlock(
+                        text: floor.narration,
+                        style: readingStyle,
+                        paragraphSpacing: tokens.reading.paragraphSpacing,
+                      )
+                    else
+                      Text(
+                        l10n.playOpeningEmptyHint,
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: tokens.inkTertiary,
+                        ),
+                      ),
+                  ] else if (floor.narration.trim().isNotEmpty)
                     _EditorialProseBlock(
                       text: floor.narration,
                       style: readingStyle,
@@ -2574,49 +2817,53 @@ class _PlayPageState extends State<PlayPage> {
                   const SizedBox(height: YggSpacing.lg),
                 ],
                 if (_isStreaming || _isBookkeeping) ...<Widget>[
-                  if (_streamingInput.isNotEmpty) ...<Widget>[
-                    _PlayerActionQuoteBlock(
-                      label: playerQuoteLabel,
-                      text: _streamingInput,
-                    ),
-                    SizedBox(height: tokens.reading.paragraphSpacing),
-                  ],
-                  if (_streamingText.isNotEmpty)
-                    _EditorialProseBlock(
-                      text: _streamingText,
-                      style: readingStyle,
-                      paragraphSpacing: tokens.reading.paragraphSpacing,
-                      showCursor: _isStreaming,
-                    ),
-                  const SizedBox(height: YggSpacing.sm),
-                  Row(
-                    children: <Widget>[
-                      SizedBox(
-                        width: 14,
-                        height: 14,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: tokens.accentPrimary,
-                        ),
+                  if (!_isStreamingOpening) ...<Widget>[
+                    if (_streamingInput.isNotEmpty) ...<Widget>[
+                      _PlayerActionQuoteBlock(
+                        label: playerQuoteLabel,
+                        text: _streamingInput,
                       ),
-                      const SizedBox(width: YggSpacing.sm),
-                      Text(
-                        _isBookkeeping
-                            ? l10n.playBookkeepingStatus
-                            : l10n.playStreamingStatus,
-                        style: Theme.of(context).textTheme.labelMedium
-                            ?.copyWith(color: tokens.inkSecondary),
-                      ),
-                      const Spacer(),
-                      if (_isStreaming || _isBookkeeping)
-                        OutlinedButton.icon(
-                          key: const Key('play-stop-generation-button'),
-                          onPressed: _stopGeneration,
-                          icon: const Icon(YggIcons.stop, size: 15),
-                          label: Text(l10n.playStopGeneration),
-                        ),
+                      SizedBox(height: tokens.reading.paragraphSpacing),
                     ],
-                  ),
+                    if (_streamingText.isNotEmpty)
+                      _EditorialProseBlock(
+                        text: _streamingText,
+                        style: readingStyle,
+                        paragraphSpacing: tokens.reading.paragraphSpacing,
+                        showCursor: _isStreaming,
+                      ),
+                  ],
+                  if (!widget.embeddedInIde) ...<Widget>[
+                    const SizedBox(height: YggSpacing.sm),
+                    Row(
+                      children: <Widget>[
+                        SizedBox(
+                          width: 14,
+                          height: 14,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: tokens.accentPrimary,
+                          ),
+                        ),
+                        const SizedBox(width: YggSpacing.sm),
+                        Text(
+                          _isBookkeeping
+                              ? l10n.playBookkeepingStatus
+                              : l10n.playStreamingStatus,
+                          style: Theme.of(context).textTheme.labelMedium
+                              ?.copyWith(color: tokens.inkSecondary),
+                        ),
+                        const Spacer(),
+                        if (_isStreaming || _isBookkeeping)
+                          OutlinedButton.icon(
+                            key: const Key('play-stop-generation-button'),
+                            onPressed: _stopGeneration,
+                            icon: const Icon(YggIcons.stop, size: 15),
+                            label: Text(l10n.playStopGeneration),
+                          ),
+                      ],
+                    ),
+                  ],
                 ],
                 if (pendingItems.isNotEmpty && !_isStreaming) ...<Widget>[
                   const SizedBox(height: YggSpacing.sm),

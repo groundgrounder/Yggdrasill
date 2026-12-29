@@ -3205,13 +3205,25 @@ class _IdeShellPageState extends State<IdeShellPage> {
     await _reloadDiskSnapshotPreserveTabs();
     await _runInspect();
     if (!mounted) return;
+    final playSession = _playController.session;
+    final shouldSyncLocalPlay =
+        _isLocalProject &&
+        _snapshot != null &&
+        playSession != null &&
+        playSession.currentFloor == 0 &&
+        playSession.pendingGrowthCount == 0;
     setState(() {
       _basemapAssetRevision++;
       _writeReloadGeneration++;
-      _playReloadGeneration++;
+      if (!shouldSyncLocalPlay) {
+        _playReloadGeneration++;
+      }
     });
     if (_visuals != null && !_visualsLoading) {
       unawaited(_loadWorldVisuals());
+    }
+    if (shouldSyncLocalPlay) {
+      unawaited(_ensureEmbeddedWorldSession(reload: true));
     }
   }
 
