@@ -926,13 +926,18 @@ void main() {
           onToggleTheme: () {},
           embeddedInIde: true,
           onHotReloadWorldbook: () {},
-          onOpenWorldTreeTab: () {},
+          onFocusPlaySidebar: () {},
         ),
       );
       expect(find.byKey(const Key('ide-play-pane-header')), findsOneWidget);
-      expect(find.byKey(const Key('play-tool-world-tree')), findsOneWidget);
-      expect(find.byKey(const Key('play-tool-canonize')), findsOneWidget);
-      expect(find.byKey(const Key('play-tool-export')), findsOneWidget);
+      expect(find.byKey(const Key('play-header-save-trigger')), findsOneWidget);
+      expect(find.byKey(const Key('play-header-new-save-btn')), findsOneWidget);
+      expect(find.byKey(const Key('play-tool-growth-inbox')), findsOneWidget);
+      expect(find.byKey(const Key('play-tool-prefs')), findsOneWidget);
+      expect(find.byKey(const Key('play-tool-opening')), findsNothing);
+      expect(find.byKey(const Key('play-tool-world-tree')), findsNothing);
+      expect(find.byKey(const Key('play-tool-canonize')), findsNothing);
+      expect(find.byKey(const Key('play-tool-export')), findsNothing);
       expect(find.byKey(const Key('play-unified-composer')), findsOneWidget);
 
       await tester.pumpWidget(
@@ -952,7 +957,7 @@ void main() {
                   onToggleTheme: () {},
                   embeddedInIde: true,
                   onHotReloadWorldbook: () {},
-                  onOpenWorldTreeTab: () {},
+                  onFocusPlaySidebar: () {},
                 ),
               ),
             ),
@@ -961,6 +966,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('play-desktop-more-menu')), findsOneWidget);
+      expect(tester.takeException(), isNull);
 
       expect(
         errors,

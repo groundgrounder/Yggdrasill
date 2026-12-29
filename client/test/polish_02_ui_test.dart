@@ -587,9 +587,24 @@ void main() {
         findsOneWidget,
       );
 
-      // 从顶栏动作再次打开弹窗，切换「新建角色」填写「林渊」并选择「温明园盛宴」
-      await tester.tap(find.byKey(const Key('play-tool-opening')));
+      // 从身份签再次打开「调整开局」弹窗（第 0 轮原位替换，隐藏存档名输入框），切换「新建角色」填写「林渊」并选择「温明园盛宴」
+      await tester.tap(find.byKey(const Key('play-header-identity-pill')));
       await tester.pumpAndSettle();
+      expect(find.byKey(const Key('roleplay-opening-save-name')), findsNothing);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('roleplay-opening-dialog')),
+          matching: find.text('调整开局'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('roleplay-opening-submit-btn')),
+          matching: find.text('确认开局'),
+        ),
+        findsOneWidget,
+      );
       await tester.tap(find.byKey(const Key('roleplay-opening-plan-温明园盛宴')));
       await tester.tap(find.byKey(const Key('roleplay-opening-tab-custom')));
       await tester.pumpAndSettle();

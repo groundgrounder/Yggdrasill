@@ -526,13 +526,20 @@ void main() {
         final playBarDeco = playBarContainer.decoration! as BoxDecoration;
         expect(playBarDeco.color, expectedSurfaceElevated);
 
-        // 扮演第 2 层上下文条内全部 4 个主控件在视口内且无溢出
+        // 扮演第 2 层上下文条内全部主控件在视口内且无溢出（含 play-save-pill 置首）
+        final savePillFinder = find.byKey(const Key('play-save-pill'));
+        final openingBtnFinder = find.byKey(const Key('play-opening-button'));
+        expect(savePillFinder, findsOneWidget);
+        expect(openingBtnFinder, findsOneWidget);
+        expect(
+          tester.getRect(savePillFinder).left,
+          lessThan(tester.getRect(openingBtnFinder).left),
+        );
         final playContextButtons = <Key>[
           const Key('play-growth-inbox-button'),
           const Key('play-state-drawer-button'),
           const Key('play-world-viewer-button'),
         ];
-        expect(find.byKey(const Key('play-opening-button')), findsOneWidget);
         double prevRight = -1;
         for (final k in playContextButtons) {
           final rect = tester.getRect(find.byKey(k));
@@ -695,21 +702,41 @@ void main() {
         ).pop();
         await tester.pumpAndSettle();
 
-        // 更多菜单包含「扮演开局」及存档/导入/导出入口，点击「扮演开局」可直达开局面板
+        // 存档胶囊可打开移动端存档管理面板（无底部文本框陷阱，提供新建存档按钮）
+        final savePill = find.byKey(const Key('play-save-pill'));
+        expect(savePill, findsOneWidget);
+        await tester.tap(savePill);
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('play-saves-sheet')), findsOneWidget);
+        expect(find.byKey(const Key('play-saves-create-btn')), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('play-saves-sheet')),
+            matching: find.byType(TextField),
+          ),
+          findsNothing,
+        );
+        Navigator.of(
+          tester.element(find.byKey(const Key('play-saves-sheet'))),
+        ).pop();
+        await tester.pumpAndSettle();
+
+        // 更多菜单已移除重复「扮演开局」，保留存档/导入/导出入口
         await tester.tap(find.byKey(const Key('play-more-menu')));
         await tester.pumpAndSettle();
-        expect(find.byKey(const Key('play-menu-opening')), findsOneWidget);
-        expect(find.text('扮演开局'), findsOneWidget);
+        expect(find.byKey(const Key('play-menu-opening')), findsNothing);
+        expect(find.byKey(const Key('play-menu-saves')), findsOneWidget);
+        expect(find.byKey(const Key('play-menu-canonize')), findsOneWidget);
         expect(find.text('存档管理'), findsOneWidget);
         expect(find.text('导入聊天记录'), findsOneWidget);
         expect(find.text('导出 .png 成品卡'), findsOneWidget);
         expect(find.text('导出 .zip 世界包'), findsOneWidget);
-        await tester.tap(find.byKey(const Key('play-menu-opening')));
+        await tester.tap(find.byKey(const Key('play-menu-saves')));
         await tester.pumpAndSettle();
-        expect(find.byKey(const Key('roleplay-opening-dialog')), findsOneWidget);
+        expect(find.byKey(const Key('play-saves-sheet')), findsOneWidget);
         expect(tester.takeException(), isNull);
         Navigator.of(
-          tester.element(find.byKey(const Key('roleplay-opening-dialog'))),
+          tester.element(find.byKey(const Key('play-saves-sheet'))),
         ).pop();
         await tester.pumpAndSettle();
 

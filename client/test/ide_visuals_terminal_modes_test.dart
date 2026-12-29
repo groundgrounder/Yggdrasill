@@ -1247,6 +1247,23 @@ void main() {
     expect(find.text('当前时空'), findsOneWidget);
     expect(find.text('出场角色'), findsOneWidget);
     expect(find.text('存档'), findsOneWidget);
+    // 存档分组必须置顶于「当前身份」上方
+    expect(
+      tester.getTopLeft(
+        find.descendant(
+          of: find.byKey(const Key('wb-drawer-play')),
+          matching: find.text('存档'),
+        ),
+      ).dy,
+      lessThan(
+        tester.getTopLeft(
+          find.descendant(
+            of: find.byKey(const Key('wb-drawer-play')),
+            matching: find.text('当前身份'),
+          ),
+        ).dy,
+      ),
+    );
 
     await tester.tap(find.byKey(const Key('wb-pane-split-menu-pane-1')));
     await tester.pumpAndSettle();
@@ -1259,13 +1276,16 @@ void main() {
     expect(find.byType(AppBar), findsNothing);
     expect(find.byKey(const Key('wb-play-hot-reload-btn')), findsOneWidget);
     expect(find.byKey(const Key('wb-play-growth-inbox-btn')), findsNothing);
+    expect(find.byKey(const Key('play-header-save-trigger')), findsOneWidget);
+    expect(find.byKey(const Key('play-header-new-save-btn')), findsOneWidget);
     expect(find.byKey(const Key('play-tool-growth-inbox')), findsOneWidget);
-    expect(find.byKey(const Key('play-tool-opening')), findsOneWidget);
+    expect(find.byKey(const Key('play-tool-prefs')), findsOneWidget);
+    expect(find.byKey(const Key('play-tool-opening')), findsNothing);
     expect(find.byKey(const Key('ide-novel-toggle-preview-btn')), findsOneWidget);
     expect(find.byKey(const Key('novel-tool-export')), findsOneWidget);
-    expect(find.byKey(const Key('play-tool-world-tree')), findsOneWidget);
-    expect(find.byKey(const Key('play-tool-canonize')), findsOneWidget);
-    expect(find.byKey(const Key('play-tool-export')), findsOneWidget);
+    expect(find.byKey(const Key('play-tool-world-tree')), findsNothing);
+    expect(find.byKey(const Key('play-tool-canonize')), findsNothing);
+    expect(find.byKey(const Key('play-tool-export')), findsNothing);
     expect(gw.prepareLocalReloadFlags, <bool>[false]);
 
     // 左侧扮演面板顶部「重新加载世界书」与扮演窗格 36px 顶栏「设定变更」图标钮打开居中 Dialog
@@ -1279,12 +1299,22 @@ void main() {
     Navigator.of(tester.element(find.byKey(const Key('growth-inbox-dialog')))).pop();
     await tester.pumpAndSettle();
 
-    // 游玩窗格 36px 顶栏「打开事件树」图标钮直接在桌面工作台打开事件树标签页
-    await tester.tap(find.byKey(const Key('play-tool-world-tree')));
+    // 左侧「工具」面板收拢「导入聊天记录」入口
+    await tester.tap(find.byKey(const Key('wb-rail-tools')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('wb-tool-canonize')), findsOneWidget);
+
+    // 左侧「世界」面板打开事件树标签页
+    await tester.tap(find.byKey(const Key('wb-rail-world')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('wb-world-item-worldTree')));
     await tester.pumpAndSettle();
     expect(find.text('事件树'), findsWidgets);
 
-    // 重复点击当前激活的「游玩」左轨项折叠左栏，与其他 4 项行为一致
+    // 切换至「扮演」并重复点击折叠左栏，与其他 4 项行为一致
+    await tester.tap(find.byKey(const Key('wb-rail-play')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('wb-drawer-play')), findsOneWidget);
     await tester.tap(find.byKey(const Key('wb-rail-play')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('wb-drawer-play')), findsNothing);

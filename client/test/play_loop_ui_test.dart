@@ -101,6 +101,18 @@ class _InMemoryPlayGateway with IdeGatewayStubMixin implements YggEngineGateway 
   ];
 
   final List<String> recordedActions = <String>[];
+  final List<Map<String, dynamic>> openingSaveCalls = <Map<String, dynamic>>[];
+  String activeSaveId = 'main';
+  int _saveSeq = 1;
+  final List<Map<String, Object?>> saveSlots = <Map<String, Object?>>[
+    <String, Object?>{
+      'save_id': 'main',
+      'name': '默认存档',
+      'current_floor': 0,
+      'current_time': '中平001年04月02日',
+      'updated_at': '2026-12-06T00:05:00Z',
+    },
+  ];
   Object? prepareContextError;
   String? emptyStreamError;
 
@@ -112,14 +124,20 @@ class _InMemoryPlayGateway with IdeGatewayStubMixin implements YggEngineGateway 
     final pendingCount = growthInbox
         .where((i) => i['status'] == 'pending')
         .length;
+    final activeSlot = saveSlots.firstWhere(
+      (s) => s['save_id'] == activeSaveId,
+      orElse: () => saveSlots.first,
+    );
+    final activeFloor = floors.length - 1;
+    activeSlot['current_floor'] = activeFloor;
     return jsonEncode(<String, Object?>{
       'meta': <String, Object?>{
         'id': w.id,
         'title': w.title,
         'subtitle': w.subtitle,
         'source_type': w.sourceType,
-        'active_save_id': 'main',
-        'current_floor': floors.length - 1,
+        'active_save_id': activeSaveId,
+        'current_floor': activeFloor,
         'current_time': w.currentTime,
         'current_location': w.currentLocation,
         'worldline': '正史线',
@@ -127,24 +145,27 @@ class _InMemoryPlayGateway with IdeGatewayStubMixin implements YggEngineGateway 
         'has_origin_card': w.hasOriginCard,
       },
       'save': <String, Object?>{
-        'save_id': 'main',
-        'name': '默认存档',
-        'session': <String, Object?>{'currentFloor': floors.length - 1},
+        'save_id': activeSaveId,
+        'name': activeSlot['name'],
+        'session': <String, Object?>{'currentFloor': activeFloor},
         'state': floors.last['state'],
         'floors': floors,
         'chat_lines': const <Object>[],
         'growth_inbox': growthInbox,
-        'updated_at': '2026-12-06T00:05:00Z',
+        'updated_at': activeSlot['updated_at'],
       },
       'saves': <Map<String, Object?>>[
-        <String, Object?>{
-          'save_id': 'main',
-          'name': '默认存档',
-          'current_floor': floors.length - 1,
-          'current_time': w.currentTime,
-          'updated_at': '2026-12-06T00:05:00Z',
-          'is_active': true,
-        },
+        for (final slot in saveSlots)
+          <String, Object?>{
+            'save_id': slot['save_id'],
+            'name': slot['name'],
+            'current_floor': slot['save_id'] == activeSaveId
+                ? activeFloor
+                : slot['current_floor'],
+            'current_time': slot['current_time'],
+            'updated_at': slot['updated_at'],
+            'is_active': slot['save_id'] == activeSaveId,
+          },
       ],
     });
   }
@@ -593,21 +614,147 @@ class _InMemoryPlayGateway with IdeGatewayStubMixin implements YggEngineGateway 
   Future<List<SaveSlotSummary>> storageListSaves({
     required String appDataDir,
     required String worldId,
-  }) async => const <SaveSlotSummary>[];
+  }) async => <SaveSlotSummary>[
+    for (final s in saveSlots)
+      SaveSlotSummary(
+        saveId: s['save_id']! as String,
+        name: s['name']! as String,
+        currentFloor: s['current_floor']! as int,
+        currentTime: s['current_time']! as String,
+        updatedAt: s['updated_at']! as String,
+        isActive: s['save_id'] == activeSaveId,
+      ),
+  ];
 
   @override
   Future<String> storageCreateSave({
     required String appDataDir,
     required String worldId,
     required String saveName,
-  }) async => _buildSessionJson(worldId);
+  }) async {
+    final newId = 'save-${++_saveSeq}';
+    final resolved = saveName.trim().isEmpty ? '新存档' : saveName.trim();
+    saveSlots.insert(0, <String, Object?>{
+      'save_id': newId,
+      'name': resolved,
+      'current_floor': 0,
+      'current_time': '中平001年04月02日',
+      'updated_at': '2026-12-06T00:${10 + _saveSeq}:00Z',
+    });
+    activeSaveId = newId;
+    floors = <Map<String, dynamic>>[floors.first];
+    return _buildSessionJson(worldId);
+  }
+
+  @override
+  Future<String> storageCreateSaveWithOpening({
+    required String appDataDir,
+    required String worldId,
+    required String saveName,
+    required String openingOptionsJson,
+  }) async {
+    final opts = jsonDecode(openingOptionsJson) as Map<String, dynamic>;
+    openingSaveCalls.add(<String, dynamic>{
+      'saveName': saveName,
+      'options': opts,
+    });
+    final replace = opts['replaceActiveIfUnused'] == true;
+    if (replace && floors.length - 1 == 0) {
+      if (saveName.trim().isNotEmpty) {
+        final activeSlot = saveSlots.firstWhere(
+          (s) => s['save_id'] == activeSaveId,
+          orElse: () => saveSlots.first,
+        );
+        activeSlot['name'] = saveName.trim();
+      }
+      return _buildSessionJson(worldId);
+    }
+    final newId = 'save-${++_saveSeq}';
+    final resolved = saveName.trim().isEmpty
+        ? (opts['playerMode'] == 'roleplay'
+              ? '扮演：${opts['roleId'] ?? '新角色'}'
+              : '新存档')
+        : saveName.trim();
+    saveSlots.insert(0, <String, Object?>{
+      'save_id': newId,
+      'name': resolved,
+      'current_floor': 0,
+      'current_time': '中平001年04月02日',
+      'updated_at': '2026-12-06T00:${10 + _saveSeq}:00Z',
+    });
+    activeSaveId = newId;
+    floors = <Map<String, dynamic>>[floors.first];
+    return _buildSessionJson(worldId);
+  }
 
   @override
   Future<String> storageSwitchSave({
     required String appDataDir,
     required String worldId,
     required String saveId,
-  }) async => _buildSessionJson(worldId);
+  }) async {
+    activeSaveId = saveId;
+    final slot = saveSlots.firstWhere(
+      (s) => s['save_id'] == saveId,
+      orElse: () => saveSlots.first,
+    );
+    final floorCount = (slot['current_floor'] as int? ?? 0) + 1;
+    while (floors.length < floorCount) {
+      floors.add(<String, dynamic>{
+        'floor': floors.length,
+        'timestamp': '2026-12-06T00:08:00Z',
+        'input': '推进一轮',
+        'narration': '局势演进。',
+        'warnings': const <String>[],
+        'state': floors.first['state'],
+      });
+    }
+    if (floors.length > floorCount) {
+      floors = floors.sublist(0, floorCount);
+    }
+    return _buildSessionJson(worldId);
+  }
+
+  @override
+  Future<String> storageRenameSave({
+    required String appDataDir,
+    required String worldId,
+    required String saveId,
+    required String saveName,
+  }) async {
+    final trimmed = saveName.trim();
+    if (trimmed.isEmpty) throw StateError('存档名称不能为空');
+    final slot = saveSlots.firstWhere((s) => s['save_id'] == saveId);
+    slot['name'] = trimmed;
+    return _buildSessionJson(worldId);
+  }
+
+  @override
+  Future<String> storageDeleteSave({
+    required String appDataDir,
+    required String worldId,
+    required String saveId,
+  }) async {
+    saveSlots.removeWhere((s) => s['save_id'] == saveId);
+    if (saveSlots.isEmpty) {
+      final resetId = 'save-${++_saveSeq}';
+      saveSlots.add(<String, Object?>{
+        'save_id': resetId,
+        'name': '默认存档',
+        'current_floor': 0,
+        'current_time': '中平001年04月02日',
+        'updated_at': '2026-12-06T00:${10 + _saveSeq}:00Z',
+      });
+      activeSaveId = resetId;
+      floors = <Map<String, dynamic>>[floors.first];
+      return _buildSessionJson(worldId);
+    }
+    if (activeSaveId == saveId) {
+      activeSaveId = saveSlots.first['save_id']! as String;
+      floors = <Map<String, dynamic>>[floors.first];
+    }
+    return _buildSessionJson(worldId);
+  }
 
   @override
   Future<WorldMeta> packageImportWorldZip({
@@ -1828,6 +1975,193 @@ void main() {
       expect(res?.customName, '无名旅人');
       expect(res?.customBio, '漂泊海岸的记录者');
       expect(res?.customAppearance, '灰斗篷');
+    },
+  );
+
+  testWidgets(
+    'Desktop play header separates adjust-opening vs new-save and manages saves with rename/delete/reset',
+    (WidgetTester tester) async {
+      await tester.binding.setSurfaceSize(const Size(1280, 860));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final gw = _InMemoryPlayGateway();
+      var focusSidebarCalls = 0;
+
+      await tester.pumpWidget(
+        YggdrasillApp(
+          gateway: gw,
+          appDataDir: '/tmp/ygg-play-ux-01-a',
+          initialSettings: defaultAppSettings(),
+          homeOverride: PlayPage(
+            gateway: gw,
+            appDataDir: '/tmp/ygg-play-ux-01-a',
+            worldId: 'sanguo-bundled',
+            settings: defaultAppSettings(),
+            onSettingsUpdated: (_) {},
+            themeMode: ThemeMode.light,
+            onToggleTheme: () {},
+            embeddedInIde: true,
+            onFocusPlaySidebar: () => focusSidebarCalls++,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // (a) 第 0 轮：身份签打开「调整开局」（replaceActiveIfUnused: true，无存档名框，提交钮「确认开局」）
+      await tester.tap(find.byKey(const Key('play-header-identity-pill')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('roleplay-opening-dialog')), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('roleplay-opening-dialog')),
+          matching: find.text('调整开局'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('roleplay-opening-save-name')), findsNothing);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('roleplay-opening-submit-btn')),
+          matching: find.text('确认开局'),
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const Key('roleplay-opening-close-btn')));
+      await tester.pumpAndSettle();
+
+      // 顶栏 `+` 打开「新建存档」（replaceActiveIfUnused: false，含存档名框，提交钮「创建存档」）
+      await tester.tap(find.byKey(const Key('play-header-new-save-btn')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('roleplay-opening-dialog')), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('roleplay-opening-dialog')),
+          matching: find.text('新建存档'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('roleplay-opening-save-name')), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('roleplay-opening-submit-btn')),
+          matching: find.text('创建存档'),
+        ),
+        findsOneWidget,
+      );
+      await tester.enterText(
+        find.byKey(const Key('roleplay-opening-save-name')),
+        '支线档案',
+      );
+      await tester.tap(find.byKey(const Key('roleplay-opening-submit-btn')));
+      await tester.pumpAndSettle();
+
+      expect(gw.openingSaveCalls, hasLength(1));
+      expect(gw.openingSaveCalls.last['options']['replaceActiveIfUnused'], isFalse);
+      expect(gw.openingSaveCalls.last['saveName'], '支线档案');
+      expect(gw.saveSlots, hasLength(2));
+
+      // (b) 桌面顶栏 play-header-save-trigger 切换存档至 main
+      await tester.tap(find.byKey(const Key('play-header-save-trigger')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('play-save-menu-item-main')), findsOneWidget);
+      expect(find.byKey(const Key('play-save-menu-new')), findsOneWidget);
+      expect(find.byKey(const Key('play-save-menu-manage')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('play-save-menu-item-main')));
+      await tester.pumpAndSettle();
+      expect(gw.activeSaveId, 'main');
+
+      // 从下拉进入「存档管理」弹窗：无文本输入框陷阱，支持新建、重命名（含空校验）与删除
+      await tester.tap(find.byKey(const Key('play-header-save-trigger')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('play-save-menu-manage')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('play-saves-dialog')), findsOneWidget);
+      expect(find.byKey(const Key('play-saves-create-btn')), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('play-saves-dialog')),
+          matching: find.byType(TextField),
+        ),
+        findsNothing,
+      );
+
+      // 重命名「支线档案」（save-2）并校验空名称提示
+      await tester.tap(find.byKey(const Key('play-saves-rename-save-2')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const Key('play-save-rename-input')),
+        '   ',
+      );
+      await tester.tap(find.byKey(const Key('play-save-rename-confirm')));
+      await tester.pumpAndSettle();
+      expect(find.text('请输入存档名称'), findsOneWidget);
+
+      await tester.enterText(
+        find.byKey(const Key('play-save-rename-input')),
+        '改名支线',
+      );
+      await tester.tap(find.byKey(const Key('play-save-rename-confirm')));
+      await tester.pumpAndSettle();
+      expect(find.text('改名支线'), findsOneWidget);
+
+      // 删除非当前存档 save-2
+      await tester.tap(find.byKey(const Key('play-saves-delete-save-2')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('确认删除存档「改名支线」'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('play-save-delete-confirm')));
+      await tester.pumpAndSettle();
+      expect(find.text('改名支线'), findsNothing);
+      expect(gw.saveSlots, hasLength(1));
+
+      // 删除仅存末档 main -> 提示重置为新的默认存档
+      await tester.tap(find.byKey(const Key('play-saves-delete-main')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('是当前仅有的存档'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('play-save-delete-confirm')));
+      await tester.pumpAndSettle();
+      expect(gw.saveSlots, hasLength(1));
+      expect(gw.saveSlots.first['name'], '默认存档');
+      expect(gw.activeSaveId, isNot('main'));
+
+      // 关闭「存档管理」弹窗后，模拟推进到第 1 轮，再点身份签应聚焦左栏而非弹开局窗
+      Navigator.of(
+        tester.element(find.byKey(const Key('play-saves-dialog'))),
+      ).pop();
+      await tester.pumpAndSettle();
+
+      gw.saveSlots.first['current_floor'] = 1;
+      gw.floors.add(<String, dynamic>{
+        'floor': 1,
+        'timestamp': '2026-12-06T00:10:00Z',
+        'input': '上前查看榜文',
+        'narration': '人群低声议论。',
+        'warnings': const <String>[],
+        'state': gw.floors.first['state'],
+      });
+      await tester.pumpWidget(
+        YggdrasillApp(
+          key: const ValueKey('floor1-play'),
+          gateway: gw,
+          appDataDir: '/tmp/ygg-play-ux-01-b',
+          initialSettings: defaultAppSettings(),
+          homeOverride: PlayPage(
+            gateway: gw,
+            appDataDir: '/tmp/ygg-play-ux-01-b',
+            worldId: 'sanguo-bundled',
+            settings: defaultAppSettings(),
+            onSettingsUpdated: (_) {},
+            themeMode: ThemeMode.light,
+            onToggleTheme: () {},
+            embeddedInIde: true,
+            onFocusPlaySidebar: () => focusSidebarCalls++,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('play-header-identity-pill')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('roleplay-opening-dialog')), findsNothing);
+      expect(focusSidebarCalls, 1);
     },
   );
 }
