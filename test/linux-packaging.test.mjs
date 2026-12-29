@@ -637,7 +637,7 @@ test('package-linux.sh preserves executable bit on bundled yggdrasill-mcp when p
     fs.writeFileSync(binPath, '#!/bin/sh\nexit 0\n', 'utf8');
     fs.chmodSync(binPath, 0o755);
     const mcpPath = path.join(bundleDir, 'yggdrasill-mcp');
-    fs.writeFileSync(mcpPath, '#!/bin/sh\necho "yggdrasill-mcp 1.3.5"\n', 'utf8');
+    fs.writeFileSync(mcpPath, '#!/bin/sh\necho "yggdrasill-mcp 1.3.6"\n', 'utf8');
     fs.chmodSync(mcpPath, 0o644);
     fs.writeFileSync(path.join(bundleDir, 'lib', 'libygg_rust_core.so'), 'synthetic-so-payload');
     fs.writeFileSync(path.join(bundleDir, 'data', 'flutter_assets', 'AssetManifest.json'), '{}');
@@ -647,7 +647,7 @@ test('package-linux.sh preserves executable bit on bundled yggdrasill-mcp when p
       [
         SCRIPT_PATH,
         '--version',
-        '1.3.5',
+        '1.3.6',
         '--bundle-dir',
         bundleDir,
         '--out-dir',
