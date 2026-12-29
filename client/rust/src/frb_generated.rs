@@ -4512,6 +4512,7 @@ fn wire__crate__api__storage_rollback_turn_impl(
             let api_app_data_dir = <String>::sse_decode(&mut deserializer);
             let api_world_id = <String>::sse_decode(&mut deserializer);
             let api_target_floor = <u32>::sse_decode(&mut deserializer);
+            let api_rollback_growth = <bool>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
                 transform_result_sse::<_, String>((move || {
@@ -4519,6 +4520,7 @@ fn wire__crate__api__storage_rollback_turn_impl(
                         api_app_data_dir,
                         api_world_id,
                         api_target_floor,
+                        api_rollback_growth,
                     )?;
                     std::result::Result::Ok(output_ok)
                 })())

@@ -1576,3 +1576,220 @@ fn test_install_bundled_world_force_reset_and_atomic_failure() {
     .unwrap();
     assert_eq!(manifest.zip_sha256, sha256_hex(&new_zip));
 }
+
+#[test]
+fn test_rollback_turn_with_options_keep_and_remove_growth() {
+    let make_keep = || {
+        json!({
+            "时间": { "方式": "不变", "日期": "", "事件ID": "" },
+            "地点": { "地标": "灯塔石阶", "场景": "塔门前" },
+            "在场": ["阿澄"],
+            "发生的事件": [],
+            "新情况": [
+                {
+                    "事件ID": "初遇守灯人",
+                    "摘要": "玩家登上灯塔石阶并结识阿澄。",
+                    "实际参与者": ["苏航", "阿澄"],
+                    "变化": [
+                        { "路径": "角色.阿澄.知识", "操作": "新增", "值": "苏航来访" }
+                    ]
+                }
+            ],
+            "动态伏笔": [],
+            "世界扩展": {
+                "新增地点": [
+                    {
+                        "id": "灯塔石阶",
+                        "名称": "灯塔石阶",
+                        "类型": "场所",
+                        "概况": "通往灯塔顶层的石砌阶梯。"
+                    }
+                ],
+                "新增角色": [
+                    {
+                        "id": "阿澄",
+                        "显示名": "守灯人阿澄",
+                        "性别": "女",
+                        "种族": "人类",
+                        "出身": "看守灯塔的守灯人。",
+                        "核心身份": ["守灯人"]
+                    }
+                ],
+                "新增势力": [],
+                "新增装备": []
+            }
+        })
+        .to_string()
+    };
+
+    // 场景 1：rollback_growth = false 保留文件与文件类条目、重锚定 floor 并移除纯 event，随后可正常丢弃保留条目
+    let tmp1 = TempGuard(temp_test_dir("rollback-keep-growth"));
+    let app_dir1 = tmp1.0.to_str().unwrap();
+    let world1 = storage::create_sandbox_world(
+        app_dir1,
+        "回退保留验证".to_string(),
+        "海雾灯塔。".to_string(),
+        "苏航".to_string(),
+        "风声掠过石阶。".to_string(),
+    )
+    .expect("创建沙盒世界 1 失败");
+    let files_root1 = tmp1.0.join("worlds").join(&world1.id).join("files");
+
+    let commit1: Value = serde_json::from_str(
+        &storage::commit_turn(
+            app_dir1,
+            &world1.id,
+            "走向灯塔石阶".to_string(),
+            "阿澄提灯迎出。".to_string(),
+            make_keep(),
+            false,
+        )
+        .expect("提交第 1 轮失败"),
+    )
+    .unwrap();
+    let inbox1 = commit1["new_growth_items"].as_array().unwrap();
+    assert_eq!(inbox1.len(), 3);
+    let role_id1 = inbox1
+        .iter()
+        .find(|i| i["kind"].as_str() == Some("role"))
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    let kept: Value = serde_json::from_str(
+        &storage::rollback_turn_with_options(app_dir1, &world1.id, 0, false)
+            .expect("保留设定回退失败"),
+    )
+    .unwrap();
+    assert_eq!(kept["meta"]["current_floor"].as_u64(), Some(0));
+    assert!(files_root1.join("世界书/角色/阿澄/角色组.yaml").is_file());
+    assert!(files_root1.join("世界书/地点/灯塔石阶.txt").is_file());
+    assert_eq!(
+        kept["save"]["state"]["开局"]["角色组"]["阿澄"]["启用"].as_bool(),
+        Some(true)
+    );
+    assert!(kept["save"]["state"]["事件"]["初遇守灯人"].is_null());
+
+    let kept_inbox = kept["save"]["growth_inbox"].as_array().unwrap();
+    assert_eq!(
+        kept_inbox.len(),
+        2,
+        "纯 event 条目应被移除，保留 2 项文件类条目"
+    );
+    assert!(kept_inbox
+        .iter()
+        .all(|it| it["kind"].as_str() != Some("event")));
+    assert!(kept_inbox.iter().all(|it| it["floor"].as_u64() == Some(0)));
+
+    let floor0 = &kept["save"]["floors"][0];
+    assert!(floor0["expansions"]["新增角色"]
+        .as_array()
+        .is_some_and(|arr| arr.iter().any(|v| v.as_str() == Some("阿澄"))));
+    assert!(floor0["createdFiles"].as_array().is_some_and(|arr| arr
+        .iter()
+        .any(|v| v.as_str() == Some("世界书/地点/灯塔石阶.txt"))));
+    assert_cli_worldbook_is_clean(&files_root1.join("世界书"));
+
+    // 保留下来的角色条目仍可正常丢弃
+    let after_discard: Value = serde_json::from_str(
+        &storage::resolve_growth_item(
+            app_dir1,
+            &world1.id,
+            role_id1,
+            "discard".to_string(),
+            String::new(),
+        )
+        .expect("丢弃保留角色条目失败"),
+    )
+    .unwrap();
+    assert!(!files_root1.join("世界书/角色/阿澄").exists());
+    assert!(files_root1.join("世界书/地点/灯塔石阶.txt").is_file());
+    assert!(after_discard["save"]["state"]["开局"]["角色组"]["阿澄"].is_null());
+    assert_cli_worldbook_is_clean(&files_root1.join("世界书"));
+
+    // 场景 2：已丢弃条目在 rollback_growth = false 时被清理
+    let tmp2 = TempGuard(temp_test_dir("rollback-prune-discarded"));
+    let app_dir2 = tmp2.0.to_str().unwrap();
+    let world2 = storage::create_sandbox_world(
+        app_dir2,
+        "废项清理验证".to_string(),
+        "海雾灯塔。".to_string(),
+        "苏航".to_string(),
+        "风声掠过石阶。".to_string(),
+    )
+    .expect("创建沙盒世界 2 失败");
+    let commit2: Value = serde_json::from_str(
+        &storage::commit_turn(
+            app_dir2,
+            &world2.id,
+            "走向灯塔石阶".to_string(),
+            "阿澄提灯迎出。".to_string(),
+            make_keep(),
+            false,
+        )
+        .expect("提交第 1 轮失败"),
+    )
+    .unwrap();
+    let role_id2 = commit2["new_growth_items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["kind"].as_str() == Some("role"))
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    storage::resolve_growth_item(
+        app_dir2,
+        &world2.id,
+        role_id2,
+        "discard".to_string(),
+        String::new(),
+    )
+    .expect("丢弃角色失败");
+    let kept2: Value = serde_json::from_str(
+        &storage::rollback_turn_with_options(app_dir2, &world2.id, 0, false)
+            .expect("废项清理回退失败"),
+    )
+    .unwrap();
+    let kept2_inbox = kept2["save"]["growth_inbox"].as_array().unwrap();
+    assert_eq!(kept2_inbox.len(), 1);
+    assert_eq!(kept2_inbox[0]["kind"].as_str(), Some("location"));
+    assert_eq!(kept2_inbox[0]["floor"].as_u64(), Some(0));
+
+    // 场景 3：rollback_growth = true 完整删除新增文件与设定变更条目
+    let tmp3 = TempGuard(temp_test_dir("rollback-remove-growth"));
+    let app_dir3 = tmp3.0.to_str().unwrap();
+    let world3 = storage::create_sandbox_world(
+        app_dir3,
+        "全量撤回验证".to_string(),
+        "海雾灯塔。".to_string(),
+        "苏航".to_string(),
+        "风声掠过石阶。".to_string(),
+    )
+    .expect("创建沙盒世界 3 失败");
+    let files_root3 = tmp3.0.join("worlds").join(&world3.id).join("files");
+    storage::commit_turn(
+        app_dir3,
+        &world3.id,
+        "走向灯塔石阶".to_string(),
+        "阿澄提灯迎出。".to_string(),
+        make_keep(),
+        false,
+    )
+    .expect("提交第 1 轮失败");
+    let full_rollback: Value = serde_json::from_str(
+        &storage::rollback_turn_with_options(app_dir3, &world3.id, 0, true)
+            .expect("带设定全量回退失败"),
+    )
+    .unwrap();
+    assert_eq!(full_rollback["meta"]["current_floor"].as_u64(), Some(0));
+    assert!(full_rollback["save"]["growth_inbox"]
+        .as_array()
+        .unwrap()
+        .is_empty());
+    assert!(!files_root3.join("世界书/角色/阿澄").exists());
+    assert!(!files_root3.join("世界书/地点/灯塔石阶.txt").exists());
+    assert_cli_worldbook_is_clean(&files_root3.join("世界书"));
+}

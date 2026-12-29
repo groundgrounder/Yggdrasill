@@ -2774,10 +2774,135 @@ pub fn commit_narration_only(
     serde_json::to_string(&response).map_err(|e| format!("序列化回退落盘失败：{e}"))
 }
 
+fn merge_kept_growth_into_floor(target_rec: &mut Value, kept: &Value, next_state: &Value) {
+    let Some(obj) = target_rec.as_object_mut() else {
+        return;
+    };
+    obj.insert("state".to_string(), next_state.clone());
+
+    let mut created: Vec<String> = obj
+        .get("createdFiles")
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .filter_map(Value::as_str)
+                .map(ToString::to_string)
+                .collect()
+        })
+        .unwrap_or_default();
+    if let Some(kept_created) = kept.get("createdFiles").and_then(Value::as_array) {
+        for path in kept_created.iter().filter_map(Value::as_str) {
+            if !created.iter().any(|existing| existing == path) {
+                created.push(path.to_string());
+            }
+        }
+    }
+
+    let mut moved: Vec<(String, String)> = obj
+        .get("movedFiles")
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|v| {
+                    let from = v.get("from")?.as_str()?;
+                    let to = v.get("to")?.as_str()?;
+                    Some((from.to_string(), to.to_string()))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    if let Some(kept_moved) = kept.get("movedFiles").and_then(Value::as_array) {
+        for entry in kept_moved {
+            let (Some(from), Some(to)) = (
+                entry.get("from").and_then(Value::as_str),
+                entry.get("to").and_then(Value::as_str),
+            ) else {
+                continue;
+            };
+            if let Some(pos) = created.iter().position(|existing| existing == from) {
+                // 若起点路径本就在目标轮次创建，合并后净效应为直接创建终点路径。
+                created.remove(pos);
+                if !created.iter().any(|existing| existing == to) {
+                    created.push(to.to_string());
+                }
+                continue;
+            }
+            if let Some(pos) = moved
+                .iter()
+                .position(|(_, existing_to)| existing_to == from)
+            {
+                if moved[pos].0 == to {
+                    moved.remove(pos);
+                } else {
+                    moved[pos].1 = to.to_string();
+                }
+                continue;
+            }
+            if !moved
+                .iter()
+                .any(|(existing_from, existing_to)| existing_from == from && existing_to == to)
+            {
+                moved.push((from.to_string(), to.to_string()));
+            }
+        }
+    }
+
+    obj.insert("createdFiles".to_string(), json!(created));
+    obj.insert(
+        "movedFiles".to_string(),
+        Value::Array(
+            moved
+                .into_iter()
+                .map(|(from, to)| json!({ "from": from, "to": to }))
+                .collect(),
+        ),
+    );
+
+    if let Some(added_roles) = kept
+        .get("addedRoles")
+        .and_then(Value::as_array)
+        .filter(|arr| !arr.is_empty())
+    {
+        let expansions = obj
+            .entry("expansions".to_string())
+            .or_insert_with(|| json!({}));
+        if !expansions.is_object() {
+            *expansions = json!({});
+        }
+        if let Some(exp_obj) = expansions.as_object_mut() {
+            let roles = exp_obj
+                .entry("新增角色".to_string())
+                .or_insert_with(|| json!([]));
+            if !roles.is_array() {
+                *roles = json!([]);
+            }
+            if let Some(roles_arr) = roles.as_array_mut() {
+                for id in added_roles.iter().filter_map(Value::as_str) {
+                    if !roles_arr
+                        .iter()
+                        .any(|existing| existing.as_str() == Some(id))
+                    {
+                        roles_arr.push(Value::String(id.to_string()));
+                    }
+                }
+            }
+        }
+    }
+}
+
 pub fn rollback_turn(
     app_data_dir: &str,
     world_id: &str,
     target_floor: u32,
+) -> Result<String, String> {
+    rollback_turn_with_options(app_data_dir, world_id, target_floor, true)
+}
+
+pub fn rollback_turn_with_options(
+    app_data_dir: &str,
+    world_id: &str,
+    target_floor: u32,
+    rollback_growth: bool,
 ) -> Result<String, String> {
     let wdir = world_dir(app_data_dir, world_id)?;
     clear_pending_turn_target(&wdir);
@@ -2799,6 +2924,7 @@ pub fn rollback_turn(
         "floors": Value::Object(floors_map),
         "targetFloor": target_floor,
         "chatLines": save.chat_lines,
+        "rollbackGrowth": rollback_growth,
         "nowIso": now,
     });
     let raw = engine::play_rollback(payload.to_string())?;
@@ -2812,13 +2938,15 @@ pub fn rollback_turn(
         return Err(format!("回退楼层失败：{errs}"));
     }
 
-    let next_files: BTreeMap<String, String> = parsed["files"]
-        .as_object()
-        .ok_or_else(|| "play_rollback 未返回 files".to_string())?
-        .iter()
-        .filter_map(|(k, v)| v.as_str().map(|s| (k.clone(), s.to_string())))
-        .collect();
-    sync_engine_files_to_disk(&wdir.join("files"), &next_files)?;
+    if rollback_growth {
+        let next_files: BTreeMap<String, String> = parsed["files"]
+            .as_object()
+            .ok_or_else(|| "play_rollback 未返回 files".to_string())?
+            .iter()
+            .filter_map(|(k, v)| v.as_str().map(|s| (k.clone(), s.to_string())))
+            .collect();
+        sync_engine_files_to_disk(&wdir.join("files"), &next_files)?;
+    }
 
     save.session = parsed["session"].clone();
     save.state = parsed["state"].clone();
@@ -2827,8 +2955,27 @@ pub fn rollback_turn(
             .and_then(Value::as_u64)
             .is_some_and(|f| f <= u64::from(target_floor))
     });
+    if !rollback_growth {
+        if let Some(target_rec) = save.floors.iter_mut().find(|rec| {
+            rec.get("floor")
+                .and_then(Value::as_u64)
+                .is_some_and(|f| f == u64::from(target_floor))
+        }) {
+            let kept = parsed.get("keptGrowth").unwrap_or(&Value::Null);
+            merge_kept_growth_into_floor(target_rec, kept, &save.state);
+        }
+        save.growth_inbox.retain(|item| {
+            item.floor <= target_floor || (item.kind != "event" && item.status != "discarded")
+        });
+        for item in &mut save.growth_inbox {
+            if item.floor > target_floor {
+                item.floor = target_floor;
+            }
+        }
+    } else {
+        save.growth_inbox.retain(|item| item.floor <= target_floor);
+    }
     save.chat_lines = parsed["chatLines"].as_array().cloned().unwrap_or_default();
-    save.growth_inbox.retain(|item| item.floor <= target_floor);
     save.updated_at = now;
 
     write_save_data(&wdir, &save)?;

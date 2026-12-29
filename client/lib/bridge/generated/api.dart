@@ -309,10 +309,12 @@ Future<String> storageRollbackTurn({
   required String appDataDir,
   required String worldId,
   required int targetFloor,
+  required bool rollbackGrowth,
 }) => RustLib.instance.api.crateApiStorageRollbackTurn(
   appDataDir: appDataDir,
   worldId: worldId,
   targetFloor: targetFloor,
+  rollbackGrowth: rollbackGrowth,
 );
 
 Future<String> storageResolveGrowthItem({

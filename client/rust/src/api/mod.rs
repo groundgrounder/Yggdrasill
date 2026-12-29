@@ -304,8 +304,9 @@ pub fn storage_rollback_turn(
     app_data_dir: String,
     world_id: String,
     target_floor: u32,
+    rollback_growth: bool,
 ) -> Result<String, String> {
-    storage::rollback_turn(&app_data_dir, &world_id, target_floor)
+    storage::rollback_turn_with_options(&app_data_dir, &world_id, target_floor, rollback_growth)
 }
 
 pub fn storage_resolve_growth_item(

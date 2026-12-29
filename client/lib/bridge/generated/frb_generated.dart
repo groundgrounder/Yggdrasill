@@ -745,6 +745,7 @@ abstract class RustLibApi extends BaseApi {
     required String appDataDir,
     required String worldId,
     required int targetFloor,
+    required bool rollbackGrowth,
   });
 
   Future<void> crateApiStorageSaveSettings({
@@ -5299,6 +5300,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     required String appDataDir,
     required String worldId,
     required int targetFloor,
+    required bool rollbackGrowth,
   }) {
     return handler.executeNormal(
       NormalTask(
@@ -5307,6 +5309,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_String(appDataDir, serializer);
           sse_encode_String(worldId, serializer);
           sse_encode_u_32(targetFloor, serializer);
+          sse_encode_bool(rollbackGrowth, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -5319,7 +5322,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_String,
         ),
         constMeta: kCrateApiStorageRollbackTurnConstMeta,
-        argValues: [appDataDir, worldId, targetFloor],
+        argValues: [appDataDir, worldId, targetFloor, rollbackGrowth],
         apiImpl: this,
       ),
     );
@@ -5328,7 +5331,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiStorageRollbackTurnConstMeta =>
       const TaskConstMeta(
         debugName: "storage_rollback_turn",
-        argNames: ["appDataDir", "worldId", "targetFloor"],
+        argNames: ["appDataDir", "worldId", "targetFloor", "rollbackGrowth"],
       );
 
   @override

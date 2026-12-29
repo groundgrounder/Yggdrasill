@@ -452,6 +452,7 @@ abstract class YggEngineGateway {
     required String appDataDir,
     required String worldId,
     required int targetFloor,
+    bool rollbackGrowth = false,
   });
 
   Future<String> storageResolveGrowthItem({
@@ -1666,10 +1667,12 @@ class FrbYggEngineGateway implements YggEngineGateway, WebDavGateway {
     required String appDataDir,
     required String worldId,
     required int targetFloor,
+    bool rollbackGrowth = false,
   }) => frb_api.storageRollbackTurn(
     appDataDir: appDataDir,
     worldId: worldId,
     targetFloor: targetFloor,
+    rollbackGrowth: rollbackGrowth,
   );
 
   @override
