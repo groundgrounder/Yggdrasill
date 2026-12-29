@@ -20,6 +20,69 @@ import 'webdav_controls.dart';
 
 enum _AutoSaveState { idle, saving, saved, failed }
 
+enum _SettingsDialogSection { models, appearance, cloud, mcp, about }
+
+class _SettingsNavItem {
+  const _SettingsNavItem({
+    required this.section,
+    required this.navKey,
+    required this.icon,
+    required this.label,
+  });
+
+  final _SettingsDialogSection section;
+  final Key navKey;
+  final IconData icon;
+  final String label;
+}
+
+/// 按当前平台分流打开设置：桌面端以居中分栏模态弹窗打开，移动端保持全屏推页。
+Future<void> openYggSettings(
+  BuildContext context, {
+  required YggEngineGateway gateway,
+  required String appDataDir,
+  required AppSettings initialSettings,
+  required ValueChanged<AppSettings> onSettingsUpdated,
+  required ThemeMode themeMode,
+  required VoidCallback onToggleTheme,
+  VoidCallback? onOpenSampleWorld,
+  bool? cliDesktopOverride,
+}) async {
+  if (isDesktopTargetPlatform(context)) {
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: true,
+      builder: (_) => SettingsPage(
+        gateway: gateway,
+        appDataDir: appDataDir,
+        initialSettings: initialSettings,
+        onSettingsUpdated: onSettingsUpdated,
+        themeMode: themeMode,
+        onToggleTheme: onToggleTheme,
+        onOpenSampleWorld: onOpenSampleWorld,
+        cliDesktopOverride: cliDesktopOverride,
+        asDialog: true,
+      ),
+    );
+    return;
+  }
+  await Navigator.of(context).push(
+    MaterialPageRoute<void>(
+      builder: (_) => SettingsPage(
+        gateway: gateway,
+        appDataDir: appDataDir,
+        initialSettings: initialSettings,
+        onSettingsUpdated: onSettingsUpdated,
+        themeMode: themeMode,
+        onToggleTheme: onToggleTheme,
+        onOpenSampleWorld: onOpenSampleWorld,
+        cliDesktopOverride: cliDesktopOverride,
+        asDialog: false,
+      ),
+    ),
+  );
+}
+
 /// 模型连接、双模型分离、阅读外观与引擎诊断设置页（全部设置项边修改边自动保存）。
 class SettingsPage extends StatefulWidget {
   const SettingsPage({
@@ -32,6 +95,7 @@ class SettingsPage extends StatefulWidget {
     required this.onToggleTheme,
     this.onOpenSampleWorld,
     this.cliDesktopOverride,
+    this.asDialog = false,
   });
 
   final YggEngineGateway gateway;
@@ -42,6 +106,7 @@ class SettingsPage extends StatefulWidget {
   final VoidCallback onToggleTheme;
   final VoidCallback? onOpenSampleWorld;
   final bool? cliDesktopOverride;
+  final bool asDialog;
 
   @override
   State<SettingsPage> createState() => _SettingsPageState();
@@ -127,6 +192,7 @@ class _SettingsPageState extends State<SettingsPage> {
   AppSettings? _seenSyncedSettings;
   bool _watchingCloud = false;
   late List<RecentLocalProject> _latestRecentLocalProjects;
+  _SettingsDialogSection _selectedSection = _SettingsDialogSection.models;
 
   @override
   void initState() {
@@ -1257,6 +1323,333 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
+  List<_SettingsNavItem> _buildDialogNavItems(
+    AppLocalizations l10n, {
+    required bool hasCloud,
+    required bool showCliControls,
+  }) {
+    return <_SettingsNavItem>[
+      _SettingsNavItem(
+        section: _SettingsDialogSection.models,
+        navKey: const Key('settings-nav-models'),
+        icon: YggIcons.bot,
+        label: l10n.settingsSectionPrimary,
+      ),
+      _SettingsNavItem(
+        section: _SettingsDialogSection.appearance,
+        navKey: const Key('settings-nav-appearance'),
+        icon: YggIcons.sun,
+        label: l10n.ideExplorerSectionAppearance,
+      ),
+      if (hasCloud)
+        _SettingsNavItem(
+          section: _SettingsDialogSection.cloud,
+          navKey: const Key('settings-nav-cloud'),
+          icon: YggIcons.cloudSync,
+          label: l10n.webdavTitle,
+        ),
+      if (showCliControls)
+        _SettingsNavItem(
+          section: _SettingsDialogSection.mcp,
+          navKey: const Key('settings-nav-mcp'),
+          icon: YggIcons.terminal,
+          label: l10n.settingsSectionMcp,
+        ),
+      _SettingsNavItem(
+        section: _SettingsDialogSection.about,
+        navKey: const Key('settings-nav-about'),
+        icon: YggIcons.info,
+        label: l10n.settingsSectionAbout,
+      ),
+    ];
+  }
+
+  Widget _buildDialogSectionContent(
+    BuildContext context,
+    AppLocalizations l10n,
+    YggThemeTokens tokens, {
+    required _SettingsDialogSection section,
+    required bool showCliControls,
+    required WebDavController? cloud,
+  }) {
+    switch (section) {
+      case _SettingsDialogSection.models:
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            _buildPrimaryModelCard(context, l10n, tokens, showCliControls),
+            const SizedBox(height: YggSpacing.md),
+            _buildAdvancedCard(context, l10n, tokens, showCliControls),
+          ],
+        );
+      case _SettingsDialogSection.appearance:
+        return _buildReadingAppearanceCard(context, l10n, tokens);
+      case _SettingsDialogSection.cloud:
+        if (cloud == null) {
+          return const SizedBox.shrink();
+        }
+        return WebDavSettingsCard(
+          controller: cloud,
+          beforeSync: _saveSettingsBeforeSync,
+        );
+      case _SettingsDialogSection.mcp:
+        return _buildMcpConfigCard(context, l10n, tokens);
+      case _SettingsDialogSection.about:
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            _buildDiagnosticsCard(context, l10n, tokens),
+            const SizedBox(height: YggSpacing.md),
+            _buildAboutCard(context, l10n, tokens),
+          ],
+        );
+    }
+  }
+
+  Widget _buildDialogNavTile(
+    BuildContext context,
+    YggThemeTokens tokens, {
+    required _SettingsNavItem item,
+    required bool selected,
+    required bool compact,
+  }) {
+    final contentColor = selected ? tokens.inkPrimary : tokens.inkSecondary;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        key: item.navKey,
+        borderRadius: BorderRadius.circular(tokens.radiusSm),
+        hoverColor: tokens.inkPrimary.withValues(alpha: 0.04),
+        splashColor: Colors.transparent,
+        highlightColor: Colors.transparent,
+        onTap: () {
+          if (_selectedSection != item.section) {
+            setState(() => _selectedSection = item.section);
+          }
+        },
+        child: Semantics(
+          selected: selected,
+          button: true,
+          child: Container(
+            padding: EdgeInsets.symmetric(
+              horizontal: compact ? 10 : 12,
+              vertical: compact ? 6 : 8,
+            ),
+            decoration: BoxDecoration(
+              color: selected ? tokens.accentPrimarySoft : Colors.transparent,
+              borderRadius: BorderRadius.circular(tokens.radiusSm),
+            ),
+            child: Row(
+              mainAxisSize: compact ? MainAxisSize.min : MainAxisSize.max,
+              children: <Widget>[
+                Icon(
+                  item.icon,
+                  size: compact ? 14 : 15,
+                  color: contentColor,
+                ),
+                const SizedBox(width: 8),
+                if (compact)
+                  Text(
+                    item.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: contentColor,
+                      fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                    ),
+                  )
+                else
+                  Expanded(
+                    child: Text(
+                      item.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: contentColor,
+                        fontWeight: selected
+                            ? FontWeight.w600
+                            : FontWeight.w400,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDesktopDialog(
+    BuildContext context,
+    AppLocalizations l10n,
+    YggThemeTokens tokens, {
+    required WebDavController? cloud,
+    required bool showCliControls,
+    required Widget statusWidget,
+  }) {
+    final navItems = _buildDialogNavItems(
+      l10n,
+      hasCloud: cloud != null,
+      showCliControls: showCliControls,
+    );
+    final activeSection = navItems.any((i) => i.section == _selectedSection)
+        ? _selectedSection
+        : _SettingsDialogSection.models;
+
+    return Dialog(
+      key: const Key('settings-desktop-dialog'),
+      backgroundColor: tokens.canvas,
+      surfaceTintColor: Colors.transparent,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 28, vertical: 24),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(tokens.radiusLg),
+        side: BorderSide(color: tokens.borderSubtle),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 880, maxHeight: 640),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Container(
+              height: 44,
+              padding: const EdgeInsets.symmetric(horizontal: YggSpacing.md),
+              decoration: BoxDecoration(
+                color: tokens.surfaceElevated,
+                border: Border(
+                  bottom: BorderSide(color: tokens.borderSubtle),
+                ),
+              ),
+              child: Row(
+                children: <Widget>[
+                  Icon(YggIcons.settings, size: 16, color: tokens.inkPrimary),
+                  const SizedBox(width: YggSpacing.sm),
+                  Expanded(
+                    child: Text(
+                      l10n.settingsTitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  statusWidget,
+                  const SizedBox(width: YggSpacing.xs),
+                  YggChromeIconButton(
+                    key: const Key('settings-dialog-close-button'),
+                    icon: YggIcons.close,
+                    tooltip: l10n.wbTabMenuClose,
+                    onPressed: () => Navigator.of(context).pop(),
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: LayoutBuilder(
+                builder: (BuildContext ctx, BoxConstraints constraints) {
+                  final isSplit = constraints.maxWidth >= 600;
+                  final sectionContent = _buildDialogSectionContent(
+                    context,
+                    l10n,
+                    tokens,
+                    section: activeSection,
+                    showCliControls: showCliControls,
+                    cloud: cloud,
+                  );
+
+                  if (isSplit) {
+                    return Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: <Widget>[
+                        Container(
+                          width: 184,
+                          decoration: BoxDecoration(
+                            color: tokens.surfaceSubtle,
+                            border: Border(
+                              right: BorderSide(color: tokens.borderSubtle),
+                            ),
+                          ),
+                          child: ListView.separated(
+                            padding: const EdgeInsets.all(YggSpacing.sm),
+                            itemCount: navItems.length,
+                            separatorBuilder: (_, _) =>
+                                const SizedBox(height: 2),
+                            itemBuilder: (BuildContext ctx, int index) {
+                              final item = navItems[index];
+                              return _buildDialogNavTile(
+                                context,
+                                tokens,
+                                item: item,
+                                selected: item.section == activeSection,
+                                compact: false,
+                              );
+                            },
+                          ),
+                        ),
+                        Expanded(
+                          child: SingleChildScrollView(
+                            key: ValueKey<_SettingsDialogSection>(activeSection),
+                            padding: const EdgeInsets.all(YggSpacing.lg),
+                            child: sectionContent,
+                          ),
+                        ),
+                      ],
+                    );
+                  }
+
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: <Widget>[
+                      Container(
+                        decoration: BoxDecoration(
+                          color: tokens.surfaceSubtle,
+                          border: Border(
+                            bottom: BorderSide(color: tokens.borderSubtle),
+                          ),
+                        ),
+                        child: SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: YggSpacing.sm,
+                            vertical: 6,
+                          ),
+                          child: Row(
+                            children: <Widget>[
+                              for (var i = 0; i < navItems.length; i++) ...<Widget>[
+                                if (i > 0) const SizedBox(width: 4),
+                                _buildDialogNavTile(
+                                  context,
+                                  tokens,
+                                  item: navItems[i],
+                                  selected:
+                                      navItems[i].section == activeSection,
+                                  compact: true,
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ),
+                      Expanded(
+                        child: SingleChildScrollView(
+                          key: ValueKey<_SettingsDialogSection>(activeSection),
+                          padding: const EdgeInsets.all(YggSpacing.md),
+                          child: sectionContent,
+                        ),
+                      ),
+                    ],
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
@@ -1269,6 +1662,18 @@ class _SettingsPageState extends State<SettingsPage> {
       override: widget.cliDesktopOverride,
     );
     final statusWidget = _buildAutoSaveStatus(context, l10n, tokens);
+
+    if (widget.asDialog) {
+      return _buildDesktopDialog(
+        context,
+        l10n,
+        tokens,
+        cloud: cloud,
+        showCliControls: showCliControls,
+        statusWidget: statusWidget,
+      );
+    }
+
     final bodyContent = SingleChildScrollView(
       padding: const EdgeInsets.all(YggSpacing.md),
       child: Center(

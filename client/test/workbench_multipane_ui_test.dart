@@ -701,13 +701,46 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
 
-      // ⌘, 打开设置页
+      // ⌘, 打开设置弹窗（桌面端居中分栏弹窗，背后工作台保持挂载）
       await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
       await tester.sendKeyEvent(LogicalKeyboardKey.comma);
       await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
       await tester.pumpAndSettle();
       expect(find.byType(SettingsPage), findsOneWidget);
-    });
+      expect(find.byKey(const Key('settings-desktop-dialog')), findsOneWidget);
+      expect(find.byKey(const Key('settings-desktop-titlebar')), findsNothing);
+      expect(find.byType(IdeShellPage), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('settings-nav-appearance')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('settings-theme-preset-segmented')),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byKey(const Key('settings-nav-mcp')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('settings-mcp-card')), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('settings-nav-about')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('settings-open-diagnostics-button')),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byKey(const Key('settings-nav-models')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('settings-primary-model-card')),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byKey(const Key('settings-dialog-close-button')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('settings-desktop-dialog')), findsNothing);
+      expect(find.byType(IdeShellPage), findsOneWidget);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
     testWidgets('标签右键上下文菜单支持向右拆分、向下拆分与移至另一窗格，欢迎页一体顶栏焕新', (
       WidgetTester tester,
@@ -738,6 +771,15 @@ void main() {
       expect(find.byKey(const Key('ide-welcome-brand-mark')), findsNothing);
       expect(find.text('Yggdrasill'), findsOneWidget);
       expect(find.text('AI 小说工作台 · 造梦工具'), findsNothing);
+
+      // 欢迎页设置按钮打开桌面居中分栏弹窗，可正常关闭
+      await tester.tap(find.byKey(const Key('ide-welcome-settings-button')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('settings-desktop-dialog')), findsOneWidget);
+      expect(find.byKey(const Key('settings-desktop-titlebar')), findsNothing);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('settings-desktop-dialog')), findsNothing);
 
       // 2. 工作台内右键点击标签页打开上下文菜单 -> 向右拆分 -> 再移至另一窗格自动收拢
       await tester.pumpWidget(
@@ -783,7 +825,7 @@ void main() {
       await tester.tap(find.byKey(const Key('wb-tab-ctx-move-other')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('wb-pane-pane-2')), findsNothing);
-    });
+    }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
   });
 
   group('A3-3: 480px 窄分屏窗格全子视图零 RenderFlex 溢出实证', () {

@@ -807,23 +807,20 @@ class _NovelPageState extends State<NovelPage> {
   }
 
   Future<void> _openSettings() async {
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => SettingsPage(
-          gateway: widget.gateway,
-          appDataDir: widget.appDataDir,
-          initialSettings: _settings,
-          onSettingsUpdated: (AppSettings next) {
-            setState(() {
-              _settings = next;
-              if (_isPrimaryModelConfigured) _showModelPrompt = false;
-            });
-            widget.onSettingsUpdated(next);
-          },
-          themeMode: widget.themeMode,
-          onToggleTheme: widget.onToggleTheme,
-        ),
-      ),
+    await openYggSettings(
+      context,
+      gateway: widget.gateway,
+      appDataDir: widget.appDataDir,
+      initialSettings: _settings,
+      onSettingsUpdated: (AppSettings next) {
+        setState(() {
+          _settings = next;
+          if (_isPrimaryModelConfigured) _showModelPrompt = false;
+        });
+        widget.onSettingsUpdated(next);
+      },
+      themeMode: widget.themeMode,
+      onToggleTheme: widget.onToggleTheme,
     );
   }
 

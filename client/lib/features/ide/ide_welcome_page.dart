@@ -572,18 +572,15 @@ class _IdeWelcomePageState extends State<IdeWelcomePage> {
   }
 
   Future<void> _openSettings() async {
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => SettingsPage(
-          gateway: widget.gateway,
-          appDataDir: widget.appDataDir,
-          initialSettings: _currentSettings,
-          onSettingsUpdated: widget.onSettingsUpdated,
-          themeMode: widget.themeMode,
-          onToggleTheme: widget.onToggleTheme,
-          onOpenSampleWorld: () => unawaited(_openSampleWorld()),
-        ),
-      ),
+    await openYggSettings(
+      context,
+      gateway: widget.gateway,
+      appDataDir: widget.appDataDir,
+      initialSettings: _currentSettings,
+      onSettingsUpdated: widget.onSettingsUpdated,
+      themeMode: widget.themeMode,
+      onToggleTheme: widget.onToggleTheme,
+      onOpenSampleWorld: () => unawaited(_openSampleWorld()),
     );
   }
 

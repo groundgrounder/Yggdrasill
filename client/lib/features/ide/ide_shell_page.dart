@@ -2051,17 +2051,14 @@ class _IdeShellPageState extends State<IdeShellPage> {
   }
 
   Future<void> _openSettings() async {
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => SettingsPage(
-          gateway: widget.gateway,
-          appDataDir: widget.appDataDir,
-          initialSettings: _settings,
-          onSettingsUpdated: _handleSettingsUpdated,
-          themeMode: widget.themeMode,
-          onToggleTheme: widget.onToggleTheme,
-        ),
-      ),
+    await openYggSettings(
+      context,
+      gateway: widget.gateway,
+      appDataDir: widget.appDataDir,
+      initialSettings: _settings,
+      onSettingsUpdated: _handleSettingsUpdated,
+      themeMode: widget.themeMode,
+      onToggleTheme: widget.onToggleTheme,
     );
   }
 

@@ -808,6 +808,12 @@ void main() {
 
         await tester.tap(find.byKey(const Key('ide-welcome-settings-button')));
         await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('settings-desktop-dialog')),
+          findsOneWidget,
+        );
+        await tester.tap(find.byKey(const Key('settings-nav-appearance')));
+        await tester.pumpAndSettle();
         final presetSegmented = find.byKey(
           const Key('settings-theme-preset-segmented'),
         );
@@ -829,7 +835,7 @@ void main() {
           YggThemeTokens.paperLight.canvas,
         );
 
-        await tester.tap(find.byTooltip('返回'));
+        await tester.tap(find.byKey(const Key('settings-dialog-close-button')));
         await tester.pumpAndSettle();
         expect(find.byType(YggParticleTreeMasthead), findsNothing);
 
@@ -847,6 +853,141 @@ void main() {
         expect(find.byType(YggParticleTreeMasthead), findsNothing);
       },
       variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+    );
+
+    testWidgets(
+      'openYggSettings shows split desktop dialog on macOS with zero overflow at 1200x860 and 480x720',
+      (WidgetTester tester) async {
+        await tester.binding.setSurfaceSize(const Size(1200, 860));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        final gw = _FakeBootstrapGateway();
+        await tester.pumpWidget(
+          YggdrasillApp(
+            gateway: gw,
+            appDataDir: '/tmp/ygg-test-open-settings-mac',
+            initialSettings: defaultAppSettings(),
+            homeOverride: Builder(
+              builder: (BuildContext ctx) => Scaffold(
+                body: Center(
+                  child: TextButton(
+                    key: const Key('open-ygg-settings-btn'),
+                    onPressed: () {
+                      openYggSettings(
+                        ctx,
+                        gateway: gw,
+                        appDataDir: '/tmp/ygg-test-open-settings-mac',
+                        initialSettings: defaultAppSettings(),
+                        onSettingsUpdated: (_) {},
+                        themeMode: ThemeMode.light,
+                        onToggleTheme: () {},
+                      );
+                    },
+                    child: const Text('open'),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(const Key('open-ygg-settings-btn')));
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const Key('settings-desktop-dialog')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const Key('settings-desktop-titlebar')),
+          findsNothing,
+        );
+        expect(find.byType(AppBar), findsNothing);
+
+        final navKeys = <Key>[
+          const Key('settings-nav-models'),
+          const Key('settings-nav-appearance'),
+          const Key('settings-nav-cloud'),
+          const Key('settings-nav-mcp'),
+          const Key('settings-nav-about'),
+        ];
+
+        // 1200x860 宽屏双栏态切换全部分类零溢出
+        for (final key in navKeys) {
+          final finder = find.byKey(key);
+          if (finder.evaluate().isEmpty) continue;
+          await tester.tap(finder);
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+        }
+
+        // 480x720 窄窗态自动切换水平胶囊导航，切换全部分类零溢出
+        await tester.binding.setSurfaceSize(const Size(480, 720));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+
+        for (final key in navKeys) {
+          final finder = find.byKey(key);
+          if (finder.evaluate().isEmpty) continue;
+          await tester.ensureVisible(finder);
+          await tester.tap(finder);
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+        }
+
+        await tester.tap(find.byKey(const Key('settings-dialog-close-button')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('settings-desktop-dialog')), findsNothing);
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+    );
+
+    testWidgets(
+      'openYggSettings pushes fullscreen AppBar SettingsPage on Android',
+      (WidgetTester tester) async {
+        await tester.binding.setSurfaceSize(const Size(420, 840));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        final gw = _FakeBootstrapGateway();
+        await tester.pumpWidget(
+          YggdrasillApp(
+            gateway: gw,
+            appDataDir: '/tmp/ygg-test-open-settings-android',
+            initialSettings: defaultAppSettings(),
+            homeOverride: Builder(
+              builder: (BuildContext ctx) => Scaffold(
+                body: Center(
+                  child: TextButton(
+                    key: const Key('open-ygg-settings-btn'),
+                    onPressed: () {
+                      openYggSettings(
+                        ctx,
+                        gateway: gw,
+                        appDataDir: '/tmp/ygg-test-open-settings-android',
+                        initialSettings: defaultAppSettings(),
+                        onSettingsUpdated: (_) {},
+                        themeMode: ThemeMode.light,
+                        onToggleTheme: () {},
+                      );
+                    },
+                    child: const Text('open'),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(const Key('open-ygg-settings-btn')));
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(const Key('settings-desktop-dialog')), findsNothing);
+        expect(find.byType(SettingsPage), findsOneWidget);
+        expect(find.byType(AppBar), findsOneWidget);
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
     );
   });
 }
