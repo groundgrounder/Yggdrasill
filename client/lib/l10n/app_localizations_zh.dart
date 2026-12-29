@@ -528,6 +528,28 @@ class AppLocalizationsZh extends AppLocalizations {
   String get playSavesActiveTag => '当前';
 
   @override
+  String get playSavesRenameAction => '重命名';
+
+  @override
+  String get playSavesRenameDialogTitle => '重命名存档';
+
+  @override
+  String get playSavesNameRequired => '请输入存档名称';
+
+  @override
+  String get playSavesDeleteConfirmTitle => '删除存档';
+
+  @override
+  String playSavesDeleteConfirmBody(String name) {
+    return '确认删除存档「$name」？删除后不可恢复。';
+  }
+
+  @override
+  String playSavesResetConfirmBody(String name) {
+    return '「$name」是当前仅有的存档，删除后将重置为新的默认存档。';
+  }
+
+  @override
   String get growthSheetTitle => '设定变更';
 
   @override
@@ -1945,9 +1967,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get wbDrawerPlaySectionSaves => '存档';
 
   @override
-  String get wbDrawerPlayOpenWorldTree => '打开事件树';
-
-  @override
   String get wbDrawerWorldTitle => '世界';
 
   @override
@@ -2688,7 +2707,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get ideTerminalCloseActive => '关闭当前终端';
 
   @override
-  String get playOpeningDialogTitle => '扮演开局';
+  String get playOpeningDialogTitle => '调整开局';
 
   @override
   String get playOpeningPlanSection => '开局方案';
@@ -2733,13 +2752,16 @@ class AppLocalizationsZh extends AppLocalizations {
   String get playOpeningPreviewSection => '开局预览';
 
   @override
-  String get playOpeningSubmitAction => '开始扮演';
+  String get playOpeningSubmitAction => '创建存档';
+
+  @override
+  String get playOpeningAdjustSubmitAction => '确认开局';
 
   @override
   String get playOpeningRoleRequired => '请选择一位扮演角色';
 
   @override
-  String get playOpeningActionTooltip => '扮演开局';
+  String get playOpeningActionTooltip => '调整开局';
 
   @override
   String get playIdentitySection => '当前身份';

@@ -11,6 +11,7 @@ import '../../bridge/ygg_bridge.dart';
 import '../../l10n/app_localizations.dart';
 import '../../models/ide_models.dart';
 import '../../models/ide_visual_models.dart';
+import '../../models/play_models.dart';
 import '../../theme/ygg_controls.dart';
 import '../../theme/ygg_icons.dart';
 import '../../theme/ygg_tokens.dart';
@@ -20,6 +21,7 @@ import '../../widgets/desktop_title_bar.dart';
 import '../../widgets/ygg_particle_tree.dart';
 import '../agent/agent_assistant_panel.dart';
 import '../novel/novel_page.dart';
+import '../play/canonize_dialog.dart';
 import '../play/play_page.dart';
 import '../settings/settings_page.dart';
 import '../workbench/workbench_pane_tree.dart';
@@ -1984,6 +1986,31 @@ class _IdeShellPageState extends State<IdeShellPage> {
     }
   }
 
+  Future<void> _openIdeCanonizeDialog() async {
+    final l10n = AppLocalizations.of(context)!;
+    if (_embeddedWorldId == null || _embeddedWorldId!.isEmpty) {
+      await _ensureEmbeddedWorldSession(reload: false);
+    }
+    final worldId = _embeddedWorldId;
+    if (!mounted || worldId == null || worldId.isEmpty) {
+      if (mounted && _localWorldError != null) {
+        _showSnack(l10n.ideToastOperationError(_localWorldError!));
+      }
+      return;
+    }
+    final applied = await showDialog<CanonizeResultModel>(
+      context: context,
+      builder: (_) => CanonizeChatDialog(
+        gateway: widget.gateway,
+        appDataDir: widget.appDataDir,
+        worldId: worldId,
+      ),
+    );
+    if (applied == null || !applied.ok || !mounted) return;
+    _showSnack(l10n.canonizeAppliedSuccess(applied.planId ?? ''));
+    await _handleWorkspaceMutatedByAgentOrSync();
+  }
+
   Future<void> _exportLocalProject({required bool asPng}) async {
     final snap = _snapshot;
     if (snap == null) return;
@@ -2140,6 +2167,13 @@ class _IdeShellPageState extends State<IdeShellPage> {
         subtitle: l10n.ideExplorerSectionSourceMaterials,
         icon: YggIcons.importFile,
         onExecute: () => unawaited(_importSourceMaterials()),
+      ),
+      IdePaletteCommand(
+        id: 'canonize_chat',
+        title: l10n.playMenuCanonize,
+        subtitle: l10n.wbDrawerToolsSectionPackage,
+        icon: YggIcons.importFile,
+        onExecute: () => unawaited(_openIdeCanonizeDialog()),
       ),
       if (isDesktopPlatform() || widget.onRevealFolderOverride != null)
         IdePaletteCommand(
@@ -3496,6 +3530,7 @@ class _IdeShellPageState extends State<IdeShellPage> {
           onFormatPreview: _runFullFormatPreview,
           onMigratePreview: _runMigratePreview,
           onImportCard: _importOldCardHere,
+          onCanonizeChat: () => unawaited(_openIdeCanonizeDialog()),
           onExportPng: () => _exportLocalProject(asPng: true),
           onExportZip: () => _exportLocalProject(asPng: false),
           onToggleTerminal: _toggleBottomTerminal,
@@ -3682,7 +3717,12 @@ class _IdeShellPageState extends State<IdeShellPage> {
               onToggleTheme: widget.onToggleTheme,
               embeddedInIde: true,
               controller: _playController,
-              onOpenWorldTreeTab: () => _openVisualTab(IdeVisualTab.worldTree),
+              onFocusPlaySidebar: () {
+                setState(() {
+                  _sidebarExpanded = true;
+                  _sidebarSection = WorkbenchSidebarSection.play;
+                });
+              },
               onHotReloadWorldbook: _isLocalProject
                   ? () => _ensureEmbeddedWorldSession(reload: true)
                   : null,

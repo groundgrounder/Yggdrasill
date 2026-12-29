@@ -1048,6 +1048,42 @@ abstract class AppLocalizations {
   /// **'当前'**
   String get playSavesActiveTag;
 
+  /// No description provided for @playSavesRenameAction.
+  ///
+  /// In zh, this message translates to:
+  /// **'重命名'**
+  String get playSavesRenameAction;
+
+  /// No description provided for @playSavesRenameDialogTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'重命名存档'**
+  String get playSavesRenameDialogTitle;
+
+  /// No description provided for @playSavesNameRequired.
+  ///
+  /// In zh, this message translates to:
+  /// **'请输入存档名称'**
+  String get playSavesNameRequired;
+
+  /// No description provided for @playSavesDeleteConfirmTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'删除存档'**
+  String get playSavesDeleteConfirmTitle;
+
+  /// No description provided for @playSavesDeleteConfirmBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'确认删除存档「{name}」？删除后不可恢复。'**
+  String playSavesDeleteConfirmBody(String name);
+
+  /// No description provided for @playSavesResetConfirmBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'「{name}」是当前仅有的存档，删除后将重置为新的默认存档。'**
+  String playSavesResetConfirmBody(String name);
+
   /// No description provided for @growthSheetTitle.
   ///
   /// In zh, this message translates to:
@@ -3694,12 +3730,6 @@ abstract class AppLocalizations {
   /// **'存档'**
   String get wbDrawerPlaySectionSaves;
 
-  /// No description provided for @wbDrawerPlayOpenWorldTree.
-  ///
-  /// In zh, this message translates to:
-  /// **'打开事件树'**
-  String get wbDrawerPlayOpenWorldTree;
-
   /// No description provided for @wbDrawerWorldTitle.
   ///
   /// In zh, this message translates to:
@@ -5083,7 +5113,7 @@ abstract class AppLocalizations {
   /// No description provided for @playOpeningDialogTitle.
   ///
   /// In zh, this message translates to:
-  /// **'扮演开局'**
+  /// **'调整开局'**
   String get playOpeningDialogTitle;
 
   /// No description provided for @playOpeningPlanSection.
@@ -5173,8 +5203,14 @@ abstract class AppLocalizations {
   /// No description provided for @playOpeningSubmitAction.
   ///
   /// In zh, this message translates to:
-  /// **'开始扮演'**
+  /// **'创建存档'**
   String get playOpeningSubmitAction;
+
+  /// No description provided for @playOpeningAdjustSubmitAction.
+  ///
+  /// In zh, this message translates to:
+  /// **'确认开局'**
+  String get playOpeningAdjustSubmitAction;
 
   /// No description provided for @playOpeningRoleRequired.
   ///
@@ -5185,7 +5221,7 @@ abstract class AppLocalizations {
   /// No description provided for @playOpeningActionTooltip.
   ///
   /// In zh, this message translates to:
-  /// **'扮演开局'**
+  /// **'调整开局'**
   String get playOpeningActionTooltip;
 
   /// No description provided for @playIdentitySection.

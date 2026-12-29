@@ -310,6 +310,26 @@
   "playSavesCreateAction": "新建存档",
   "playSavesCreateHint": "存档名称（例如：分支二）",
   "playSavesActiveTag": "当前",
+  "playSavesRenameAction": "重命名",
+  "playSavesRenameDialogTitle": "重命名存档",
+  "playSavesNameRequired": "请输入存档名称",
+  "playSavesDeleteConfirmTitle": "删除存档",
+  "playSavesDeleteConfirmBody": "确认删除存档「{name}」？删除后不可恢复。",
+  "@playSavesDeleteConfirmBody": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "playSavesResetConfirmBody": "「{name}」是当前仅有的存档，删除后将重置为新的默认存档。",
+  "@playSavesResetConfirmBody": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "growthSheetTitle": "设定变更",
   "growthSheetEmpty": "当前没有待审阅的设定变更。开始互动后，新出场人物与地点会自动汇总于此。",
   "growthPendingCountLabel": "待审阅 {count} 项",
@@ -1121,7 +1141,6 @@
   "wbDrawerNovelTitle": "写作目录",
   "wbDrawerPlayTitle": "扮演",
   "wbDrawerPlaySectionSaves": "存档",
-  "wbDrawerPlayOpenWorldTree": "打开事件树",
   "wbDrawerWorldTitle": "世界",
   "wbDrawerWorldSplitRightTooltip": "在分屏中打开",
   "wbDrawerToolsTitle": "工具",
@@ -1529,7 +1548,7 @@
   "onboardingOpenSampleAction": "打开示例作品",
   "onboardingEnterWorkbenchAction": "进入工作台",
   "ideTerminalCloseActive": "关闭当前终端",
-  "playOpeningDialogTitle": "扮演开局",
+  "playOpeningDialogTitle": "调整开局",
   "playOpeningPlanSection": "开局方案",
   "playOpeningModeRoleplay": "扮演角色",
   "playOpeningModeCustom": "新建角色",
@@ -1544,9 +1563,10 @@
   "playOpeningSaveNameLabel": "存档名称（可选）",
   "playOpeningSaveNameHint": "留空按角色名自动命名",
   "playOpeningPreviewSection": "开局预览",
-  "playOpeningSubmitAction": "开始扮演",
+  "playOpeningSubmitAction": "创建存档",
+  "playOpeningAdjustSubmitAction": "确认开局",
   "playOpeningRoleRequired": "请选择一位扮演角色",
-  "playOpeningActionTooltip": "扮演开局",
+  "playOpeningActionTooltip": "调整开局",
   "playIdentitySection": "当前身份",
   "playIdentityRoleplayTag": "扮演：{name}",
   "@playIdentityRoleplayTag": {

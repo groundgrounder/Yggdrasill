@@ -303,7 +303,9 @@ class _RoleplayOpeningDialogState extends State<RoleplayOpeningDialog> {
             const SizedBox(width: 8),
             Expanded(
               child: Text(
-                l10n.playOpeningDialogTitle,
+                widget.replaceActiveIfUnused
+                    ? l10n.playOpeningDialogTitle
+                    : l10n.playSavesCreateAction,
                 style: Theme.of(context).textTheme.titleMedium?.copyWith(
                   color: tokens.inkPrimary,
                   fontWeight: FontWeight.w600,
@@ -601,7 +603,7 @@ class _RoleplayOpeningDialogState extends State<RoleplayOpeningDialog> {
                     ),
                   ),
                 ],
-                if (widget.showSaveNameField) ...<Widget>[
+                if (!widget.replaceActiveIfUnused) ...<Widget>[
                   const SizedBox(height: 12),
                   TextField(
                     key: const Key('roleplay-opening-save-name'),
@@ -878,7 +880,11 @@ class _RoleplayOpeningDialogState extends State<RoleplayOpeningDialog> {
               key: const Key('roleplay-opening-submit-btn'),
               onPressed: () => _submit(l10n),
               icon: const Icon(YggIcons.play, size: 15),
-              label: Text(l10n.playOpeningSubmitAction),
+              label: Text(
+                widget.replaceActiveIfUnused
+                    ? l10n.playOpeningAdjustSubmitAction
+                    : l10n.playOpeningSubmitAction,
+              ),
             ),
           ],
         ),

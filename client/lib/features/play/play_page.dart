@@ -69,6 +69,8 @@ class PlayPageController extends ChangeNotifier {
   Future<void> Function({bool replaceActiveIfUnused})? _openOpeningDialog;
   Future<void> Function(String saveId)? _switchSave;
   Future<void> Function(String saveName)? _createSave;
+  Future<void> Function(SaveSlotItem slot)? _promptRenameSave;
+  Future<void> Function(SaveSlotItem slot)? _confirmDeleteSave;
   void Function(String text, {bool focus})? _prefillInput;
 
   WorldSessionBundle? _session;
@@ -137,6 +139,10 @@ class PlayPageController extends ChangeNotifier {
       _runOrQueue(() => _switchSave?.call(saveId));
   void createSave(String saveName) =>
       _runOrQueue(() => _createSave?.call(saveName));
+  void promptRenameSave(SaveSlotItem slot) =>
+      _runOrQueue(() => _promptRenameSave?.call(slot));
+  void confirmDeleteSave(SaveSlotItem slot) =>
+      _runOrQueue(() => _confirmDeleteSave?.call(slot));
 
   /// 在扮演输入框预填文本并聚焦，严禁自动发送（将发送权留给用户）。
   void prefillInput(String text, {bool focus = true}) =>
@@ -169,6 +175,8 @@ class PlayPageController extends ChangeNotifier {
     openOpeningDialog,
     required Future<void> Function(String saveId) switchSave,
     required Future<void> Function(String saveName) createSave,
+    required Future<void> Function(SaveSlotItem slot) promptRenameSave,
+    required Future<void> Function(SaveSlotItem slot) confirmDeleteSave,
     required void Function(String text, {bool focus}) prefillInput,
   }) {
     _owner = owner;
@@ -183,6 +191,8 @@ class PlayPageController extends ChangeNotifier {
     _openOpeningDialog = openOpeningDialog;
     _switchSave = switchSave;
     _createSave = createSave;
+    _promptRenameSave = promptRenameSave;
+    _confirmDeleteSave = confirmDeleteSave;
     _prefillInput = prefillInput;
     final pending = _pendingAction;
     _pendingAction = null;
@@ -205,6 +215,8 @@ class PlayPageController extends ChangeNotifier {
     _openOpeningDialog = null;
     _switchSave = null;
     _createSave = null;
+    _promptRenameSave = null;
+    _confirmDeleteSave = null;
     _prefillInput = null;
   }
 }
@@ -231,7 +243,7 @@ class PlayPage extends StatefulWidget {
     this.onHeaderStateChanged,
     this.onHotReloadWorldbook,
     this.onOpenAgentAssistant,
-    this.onOpenWorldTreeTab,
+    this.onFocusPlaySidebar,
   });
 
   final YggEngineGateway gateway;
@@ -249,7 +261,7 @@ class PlayPage extends StatefulWidget {
   final ValueChanged<PlayHeaderState>? onHeaderStateChanged;
   final VoidCallback? onHotReloadWorldbook;
   final VoidCallback? onOpenAgentAssistant;
-  final VoidCallback? onOpenWorldTreeTab;
+  final VoidCallback? onFocusPlaySidebar;
 
   @override
   State<PlayPage> createState() => _PlayPageState();
@@ -446,6 +458,8 @@ class _PlayPageState extends State<PlayPage> {
       openOpeningDialog: _openOpeningDialog,
       switchSave: _switchSaveById,
       createSave: _createSaveByName,
+      promptRenameSave: _promptRenameSave,
+      confirmDeleteSave: _confirmDeleteSave,
       prefillInput: _prefillInput,
     );
   }
@@ -1158,11 +1172,15 @@ class _PlayPageState extends State<PlayPage> {
     }
   }
 
-  Future<void> _openWorldViewer() async {
-    if (widget.embeddedInIde && widget.onOpenWorldTreeTab != null) {
-      widget.onOpenWorldTreeTab!();
+  void _focusPlayStateSurface() {
+    if (widget.embeddedInIde && widget.onFocusPlaySidebar != null) {
+      widget.onFocusPlaySidebar!();
       return;
     }
+    unawaited(_openStateDrawer());
+  }
+
+  Future<void> _openWorldViewer() async {
     final session = _session;
     if (session == null) return;
     await Navigator.of(context).push(
@@ -1291,6 +1309,107 @@ class _PlayPageState extends State<PlayPage> {
       unawaited(_refreshGraphQuietly());
     }
     _scrollToBottom();
+  }
+
+  Future<List<SaveSlotItem>?> _renameSaveById(
+    String saveId,
+    String saveName,
+  ) async {
+    if (_blockSaveSwitchIfBusy()) return null;
+    try {
+      final raw = await widget.gateway.storageRenameSave(
+        appDataDir: widget.appDataDir,
+        worldId: widget.worldId,
+        saveId: saveId,
+        saveName: saveName,
+      );
+      if (!mounted) return null;
+      final next = WorldSessionBundle.parse(raw);
+      setState(() => _session = next);
+      _emitHeaderState();
+      return next.saves;
+    } catch (err) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(err.toString())));
+      }
+      return null;
+    }
+  }
+
+  Future<List<SaveSlotItem>?> _deleteSaveById(String saveId) async {
+    if (_blockSaveSwitchIfBusy()) return null;
+    try {
+      final raw = await widget.gateway.storageDeleteSave(
+        appDataDir: widget.appDataDir,
+        worldId: widget.worldId,
+        saveId: saveId,
+      );
+      if (!mounted) return null;
+      final next = WorldSessionBundle.parse(raw);
+      setState(() {
+        _session = next;
+        _turnOptionChips = const <String>[];
+      });
+      _emitHeaderState();
+      if (widget.embeddedInIde) {
+        unawaited(_refreshGraphQuietly());
+      }
+      _scrollToBottom();
+      return next.saves;
+    } catch (err) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(err.toString())));
+      }
+      return null;
+    }
+  }
+
+  Future<List<SaveSlotItem>?> _promptRenameSave(SaveSlotItem slot) async {
+    if (_blockSaveSwitchIfBusy()) return null;
+    final nextName = await showDialog<String>(
+      context: context,
+      builder: (_) => _RenameSaveDialog(initialName: slot.name),
+    );
+    if (nextName == null || !mounted) return null;
+    return _renameSaveById(slot.saveId, nextName);
+  }
+
+  Future<List<SaveSlotItem>?> _confirmDeleteSave(SaveSlotItem slot) async {
+    if (_blockSaveSwitchIfBusy()) return null;
+    final l10n = AppLocalizations.of(context)!;
+    final tokens = context.yggTokens;
+    final isOnlySave = (_session?.saves.length ?? 0) <= 1;
+    final body = isOnlySave
+        ? l10n.playSavesResetConfirmBody(slot.name)
+        : l10n.playSavesDeleteConfirmBody(slot.name);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext ctx) => AlertDialog(
+        title: Text(l10n.playSavesDeleteConfirmTitle),
+        content: Text(body),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: Text(l10n.commonCancel),
+          ),
+          FilledButton(
+            key: const Key('play-save-delete-confirm'),
+            style: FilledButton.styleFrom(
+              backgroundColor: tokens.semanticError,
+              foregroundColor: Theme.of(ctx).colorScheme.onPrimary,
+            ),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: Text(l10n.commonDelete),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return null;
+    return _deleteSaveById(slot.saveId);
   }
 
   Future<void> _openPreferencesSheet() async {
@@ -1445,7 +1564,8 @@ class _PlayPageState extends State<PlayPage> {
           saves: _session?.saves ?? const <SaveSlotItem>[],
           asDialog: true,
           onSwitchSave: _switchSaveById,
-          onCreateSave: _createSaveByName,
+          onRenameSave: _promptRenameSave,
+          onDeleteSave: _confirmDeleteSave,
           onCreateWithOpening: () =>
               _openOpeningDialog(replaceActiveIfUnused: false),
         ),
@@ -1459,7 +1579,8 @@ class _PlayPageState extends State<PlayPage> {
       builder: (_) => _SavesSheet(
         saves: _session?.saves ?? const <SaveSlotItem>[],
         onSwitchSave: _switchSaveById,
-        onCreateSave: _createSaveByName,
+        onRenameSave: _promptRenameSave,
+        onDeleteSave: _confirmDeleteSave,
         onCreateWithOpening: () =>
             _openOpeningDialog(replaceActiveIfUnused: false),
       ),
@@ -1533,12 +1654,6 @@ class _PlayPageState extends State<PlayPage> {
                   icon: const Icon(YggIcons.more, size: 18),
                   onSelected: (String value) {
                     switch (value) {
-                      case 'opening':
-                        _openOpeningDialog(
-                          replaceActiveIfUnused:
-                              (session?.currentFloor ?? 0) == 0,
-                        );
-                        break;
                       case 'saves':
                         _openSavesSheet();
                         break;
@@ -1555,21 +1670,7 @@ class _PlayPageState extends State<PlayPage> {
                   },
                   itemBuilder: (BuildContext ctx) => <PopupMenuEntry<String>>[
                     PopupMenuItem<String>(
-                      key: const Key('play-menu-opening'),
-                      value: 'opening',
-                      child: Row(
-                        children: <Widget>[
-                          Icon(
-                            YggIcons.character,
-                            size: 14,
-                            color: tokens.inkSecondary,
-                          ),
-                          const SizedBox(width: 8),
-                          Text(l10n.playOpeningActionTooltip),
-                        ],
-                      ),
-                    ),
-                    PopupMenuItem<String>(
+                      key: const Key('play-menu-saves'),
                       value: 'saves',
                       child: Row(
                         children: <Widget>[
@@ -1584,6 +1685,7 @@ class _PlayPageState extends State<PlayPage> {
                       ),
                     ),
                     PopupMenuItem<String>(
+                      key: const Key('play-menu-canonize'),
                       value: 'canonize',
                       child: Row(
                         children: <Widget>[
@@ -1698,6 +1800,11 @@ class _PlayPageState extends State<PlayPage> {
     WorldSessionBundle session, {
     required int pendingCount,
   }) {
+    final activeSave = session.saves.where((s) => s.isActive).firstOrNull;
+    final saveLabel = (activeSave != null && activeSave.name.trim().isNotEmpty)
+        ? activeSave.name.trim()
+        : l10n.playMenuSaves;
+    final isFloorZero = session.currentFloor == 0;
     final identityLabel = session.playerIdentity.configured
         ? _identityLabel(l10n, session.playerIdentity)
         : session.title;
@@ -1721,16 +1828,73 @@ class _PlayPageState extends State<PlayPage> {
               child: Row(
                 children: <Widget>[
                   Tooltip(
-                    message: l10n.playOpeningActionTooltip,
+                    message: l10n.playMenuSaves,
+                    child: Material(
+                      color: tokens.surfaceSubtle,
+                      borderRadius: BorderRadius.circular(tokens.radiusTag),
+                      child: InkWell(
+                        key: const Key('play-save-pill'),
+                        borderRadius: BorderRadius.circular(tokens.radiusTag),
+                        onTap: _openSavesSheet,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 2.5,
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: <Widget>[
+                              Icon(
+                                YggIcons.bookmark,
+                                size: 11,
+                                color: tokens.inkPrimary,
+                              ),
+                              const SizedBox(width: 3),
+                              ConstrainedBox(
+                                constraints: const BoxConstraints(
+                                  maxWidth: 112,
+                                ),
+                                child: Text(
+                                  saveLabel,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: Theme.of(context).textTheme.labelSmall
+                                      ?.copyWith(
+                                        fontSize: 10.5,
+                                        fontWeight: FontWeight.w600,
+                                        color: tokens.inkPrimary,
+                                        height: 1.25,
+                                      ),
+                                ),
+                              ),
+                              const SizedBox(width: 2),
+                              Icon(
+                                YggIcons.chevronDown,
+                                size: 11,
+                                color: tokens.inkSecondary,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Tooltip(
+                    message: isFloorZero
+                        ? l10n.playOpeningActionTooltip
+                        : l10n.playTooltipStateDrawer,
                     child: Material(
                       color: Colors.transparent,
-                      borderRadius: BorderRadius.circular(YggRadii.pill),
+                      borderRadius: BorderRadius.circular(tokens.radiusTag),
                       child: InkWell(
                         key: const Key('play-opening-button'),
-                        borderRadius: BorderRadius.circular(YggRadii.pill),
-                        onTap: () => _openOpeningDialog(
-                          replaceActiveIfUnused: session.currentFloor == 0,
-                        ),
+                        borderRadius: BorderRadius.circular(tokens.radiusTag),
+                        onTap: isFloorZero
+                            ? () => _openOpeningDialog(
+                                replaceActiveIfUnused: true,
+                              )
+                            : _openStateDrawer,
                         child: YggPill(
                           icon: YggIcons.character,
                           label: identityLabel,
@@ -1845,12 +2009,17 @@ class _PlayPageState extends State<PlayPage> {
     required int pendingCount,
   }) {
     final session = _session;
+    final isFloorZero = (session?.currentFloor ?? 0) == 0;
+    final saves = session?.saves ?? const <SaveSlotItem>[];
     final worldlineLabel =
         (session?.worldline != null && session!.worldline!.trim().isNotEmpty)
         ? session.worldline!.trim()
         : l10n.stateLabelWorldlineDefault;
     final currentTime = session?.currentTime.trim() ?? '';
-    final activeSave = session?.saves.where((s) => s.isActive).firstOrNull;
+    final activeSave = saves.where((s) => s.isActive).firstOrNull;
+    final saveLabel = (activeSave != null && activeSave.name.trim().isNotEmpty)
+        ? activeSave.name.trim()
+        : l10n.playMenuSaves;
     final identity = session?.playerIdentity ?? const PlayerIdentityModel();
     final identityText = _identityLabel(l10n, identity);
 
@@ -1864,52 +2033,225 @@ class _PlayPageState extends State<PlayPage> {
       ),
       child: LayoutBuilder(
         builder: (BuildContext ctx, BoxConstraints box) {
-          final collapseToMenu = box.maxWidth < 360;
+          final collapseToMenu = box.maxWidth < 340;
           return Row(
             children: <Widget>[
+              PopupMenuButton<String>(
+                key: const Key('play-header-save-trigger'),
+                tooltip: l10n.playMenuSaves,
+                padding: EdgeInsets.zero,
+                color: tokens.surface,
+                surfaceTintColor: Colors.transparent,
+                elevation: 2,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(YggRadii.md),
+                  side: BorderSide(color: tokens.borderSubtle),
+                ),
+                onSelected: (String value) {
+                  if (value == 'new') {
+                    _openOpeningDialog(replaceActiveIfUnused: false);
+                  } else if (value == 'manage') {
+                    _openSavesSheet();
+                  } else if (value.startsWith('switch:')) {
+                    final targetId = value.substring('switch:'.length);
+                    if (targetId != session?.activeSaveId) {
+                      _switchSaveById(targetId);
+                    }
+                  }
+                },
+                itemBuilder: (BuildContext menuCtx) => <PopupMenuEntry<String>>[
+                  for (final slot in saves)
+                    PopupMenuItem<String>(
+                      key: Key('play-save-menu-item-${slot.saveId}'),
+                      value: 'switch:${slot.saveId}',
+                      child: Row(
+                        children: <Widget>[
+                          SizedBox(
+                            width: 14,
+                            child: slot.isActive
+                                ? Icon(
+                                    YggIcons.check,
+                                    size: 13.5,
+                                    color: tokens.accentPrimary,
+                                  )
+                                : null,
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              slot.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(menuCtx).textTheme.bodySmall
+                                  ?.copyWith(
+                                    color: tokens.inkPrimary,
+                                    fontWeight: slot.isActive
+                                        ? FontWeight.w600
+                                        : FontWeight.w400,
+                                  ),
+                            ),
+                          ),
+                          if (slot.currentFloor > 0) ...<Widget>[
+                            const SizedBox(width: 8),
+                            Text(
+                              l10n.playFloorTag(slot.currentFloor),
+                              style: Theme.of(menuCtx).textTheme.labelSmall
+                                  ?.copyWith(color: tokens.inkTertiary),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  if (saves.isNotEmpty) const PopupMenuDivider(),
+                  PopupMenuItem<String>(
+                    key: const Key('play-save-menu-new'),
+                    value: 'new',
+                    child: Row(
+                      children: <Widget>[
+                        Icon(
+                          YggIcons.plus,
+                          size: 14,
+                          color: tokens.inkSecondary,
+                        ),
+                        const SizedBox(width: 8),
+                        Text(l10n.playSavesCreateAction),
+                      ],
+                    ),
+                  ),
+                  PopupMenuItem<String>(
+                    key: const Key('play-save-menu-manage'),
+                    value: 'manage',
+                    child: Row(
+                      children: <Widget>[
+                        Icon(
+                          YggIcons.sliders,
+                          size: 14,
+                          color: tokens.inkSecondary,
+                        ),
+                        const SizedBox(width: 8),
+                        Text(l10n.playMenuSaves),
+                      ],
+                    ),
+                  ),
+                ],
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 3,
+                  ),
+                  decoration: BoxDecoration(
+                    color: tokens.surfaceSubtle,
+                    borderRadius: BorderRadius.circular(tokens.radiusTag),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      Icon(
+                        YggIcons.bookmark,
+                        size: 12,
+                        color: tokens.inkPrimary,
+                      ),
+                      const SizedBox(width: 4),
+                      ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxWidth: collapseToMenu ? 72 : 120,
+                        ),
+                        child: Text(
+                          saveLabel,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.labelSmall
+                              ?.copyWith(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                                color: tokens.inkPrimary,
+                                height: 1.25,
+                              ),
+                        ),
+                      ),
+                      const SizedBox(width: 2),
+                      Icon(
+                        YggIcons.chevronDown,
+                        size: 12,
+                        color: tokens.inkSecondary,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              if (!collapseToMenu) ...<Widget>[
+                const SizedBox(width: 2),
+                YggChromeIconButton(
+                  key: const Key('play-header-new-save-btn'),
+                  icon: YggIcons.plus,
+                  tooltip: l10n.playSavesCreateAction,
+                  size: 28,
+                  iconSize: 15,
+                  onPressed: () =>
+                      _openOpeningDialog(replaceActiveIfUnused: false),
+                ),
+              ],
+              Container(
+                width: 1,
+                height: 16,
+                margin: const EdgeInsets.symmetric(horizontal: 6),
+                color: tokens.borderSubtle,
+              ),
               Expanded(
                 child: SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
                   child: Row(
                     children: <Widget>[
-                      InkWell(
-                        key: const Key('play-header-identity-pill'),
-                        borderRadius: BorderRadius.circular(YggRadii.pill),
-                        onTap: () => _openOpeningDialog(
-                          replaceActiveIfUnused:
-                              (session?.currentFloor ?? 0) == 0,
-                        ),
-                        child: YggPill(
-                          icon: YggIcons.character,
-                          label: identityText,
-                          foreground: tokens.inkPrimary,
-                          background: tokens.surfaceSubtle,
+                      Tooltip(
+                        message: isFloorZero
+                            ? l10n.playOpeningActionTooltip
+                            : l10n.playTooltipStateDrawer,
+                        child: InkWell(
+                          key: const Key('play-header-identity-pill'),
+                          borderRadius: BorderRadius.circular(tokens.radiusTag),
+                          onTap: isFloorZero
+                              ? () => _openOpeningDialog(
+                                  replaceActiveIfUnused: true,
+                                )
+                              : _focusPlayStateSurface,
+                          child: YggPill(
+                            icon: YggIcons.character,
+                            label: identityText,
+                            foreground: tokens.inkPrimary,
+                            background: tokens.surfaceSubtle,
+                          ),
                         ),
                       ),
                       const SizedBox(width: 6),
-                      YggPill(
-                        icon: YggIcons.whatIf,
-                        label: worldlineLabel,
-                        foreground: tokens.inkPrimary,
-                        background: tokens.surfaceSubtle,
+                      Tooltip(
+                        message: l10n.playTooltipStateDrawer,
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(tokens.radiusTag),
+                          onTap: _focusPlayStateSurface,
+                          child: YggPill(
+                            icon: YggIcons.whatIf,
+                            label: worldlineLabel,
+                            foreground: tokens.inkPrimary,
+                            background: tokens.surfaceSubtle,
+                          ),
+                        ),
                       ),
                       if (currentTime.isNotEmpty) ...<Widget>[
                         const SizedBox(width: 6),
-                        YggPill(
-                          icon: YggIcons.clock,
-                          label: currentTime,
-                          foreground: tokens.inkPrimary,
-                          background: tokens.surfaceSubtle,
-                        ),
-                      ],
-                      if (activeSave != null &&
-                          activeSave.name.trim().isNotEmpty) ...<Widget>[
-                        const SizedBox(width: 6),
-                        YggPill(
-                          icon: YggIcons.bookmark,
-                          label: activeSave.name.trim(),
-                          foreground: tokens.inkSecondary,
-                          background: tokens.surfaceSubtle,
+                        Tooltip(
+                          message: l10n.playTooltipStateDrawer,
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(
+                              tokens.radiusTag,
+                            ),
+                            onTap: _focusPlayStateSurface,
+                            child: YggPill(
+                              icon: YggIcons.clock,
+                              label: currentTime,
+                              foreground: tokens.inkPrimary,
+                              background: tokens.surfaceSubtle,
+                            ),
+                          ),
                         ),
                       ],
                     ],
@@ -1936,11 +2278,14 @@ class _PlayPageState extends State<PlayPage> {
                   ),
                   onSelected: (String value) {
                     switch (value) {
+                      case 'new_save':
+                        _openOpeningDialog(replaceActiveIfUnused: false);
+                        break;
+                      case 'saves':
+                        _openSavesSheet();
+                        break;
                       case 'opening':
-                        _openOpeningDialog(
-                          replaceActiveIfUnused:
-                              (session?.currentFloor ?? 0) == 0,
-                        );
+                        _openOpeningDialog(replaceActiveIfUnused: true);
                         break;
                       case 'growth_inbox':
                         _openGrowthInbox();
@@ -1948,33 +2293,36 @@ class _PlayPageState extends State<PlayPage> {
                       case 'preferences':
                         _openPreferencesSheet();
                         break;
-                      case 'world_tree':
-                        _openWorldViewer();
-                        break;
-                      case 'canonize':
-                        _openCanonizeDialog();
-                        break;
-                      case 'export_png':
-                        _exportPackage(asPng: true);
-                        break;
-                      case 'export_zip':
-                        _exportPackage(asPng: false);
-                        break;
                     }
                   },
                   itemBuilder: (BuildContext ctx) => <PopupMenuEntry<String>>[
                     PopupMenuItem<String>(
-                      key: const Key('play-more-opening'),
-                      value: 'opening',
+                      key: const Key('play-more-new-save'),
+                      value: 'new_save',
                       child: Row(
                         children: <Widget>[
                           Icon(
-                            YggIcons.character,
+                            YggIcons.plus,
                             size: 14,
                             color: tokens.inkSecondary,
                           ),
                           const SizedBox(width: 8),
-                          Text(l10n.playOpeningActionTooltip),
+                          Text(l10n.playSavesCreateAction),
+                        ],
+                      ),
+                    ),
+                    PopupMenuItem<String>(
+                      key: const Key('play-more-saves'),
+                      value: 'saves',
+                      child: Row(
+                        children: <Widget>[
+                          Icon(
+                            YggIcons.sliders,
+                            size: 14,
+                            color: tokens.inkSecondary,
+                          ),
+                          const SizedBox(width: 8),
+                          Text(l10n.playMenuSaves),
                         ],
                       ),
                     ),
@@ -2019,67 +2367,22 @@ class _PlayPageState extends State<PlayPage> {
                         ],
                       ),
                     ),
-                    PopupMenuItem<String>(
-                      key: const Key('play-more-world-tree'),
-                      value: 'world_tree',
-                      child: Row(
-                        children: <Widget>[
-                          Icon(
-                            YggIcons.worldTree,
-                            size: 14,
-                            color: tokens.inkSecondary,
-                          ),
-                          const SizedBox(width: 8),
-                          Text(l10n.wbDrawerPlayOpenWorldTree),
-                        ],
+                    if (isFloorZero)
+                      PopupMenuItem<String>(
+                        key: const Key('play-more-opening'),
+                        value: 'opening',
+                        child: Row(
+                          children: <Widget>[
+                            Icon(
+                              YggIcons.edit,
+                              size: 14,
+                              color: tokens.inkSecondary,
+                            ),
+                            const SizedBox(width: 8),
+                            Text(l10n.playOpeningActionTooltip),
+                          ],
+                        ),
                       ),
-                    ),
-                    PopupMenuItem<String>(
-                      key: const Key('play-more-canonize'),
-                      value: 'canonize',
-                      child: Row(
-                        children: <Widget>[
-                          Icon(
-                            YggIcons.importFile,
-                            size: 14,
-                            color: tokens.inkSecondary,
-                          ),
-                          const SizedBox(width: 8),
-                          Text(l10n.playMenuCanonize),
-                        ],
-                      ),
-                    ),
-                    const PopupMenuDivider(),
-                    PopupMenuItem<String>(
-                      key: const Key('play-more-export-png'),
-                      value: 'export_png',
-                      child: Row(
-                        children: <Widget>[
-                          Icon(
-                            YggIcons.exportPng,
-                            size: 14,
-                            color: tokens.inkSecondary,
-                          ),
-                          const SizedBox(width: 8),
-                          Text(l10n.playMenuExportPng),
-                        ],
-                      ),
-                    ),
-                    PopupMenuItem<String>(
-                      key: const Key('play-more-export-zip'),
-                      value: 'export_zip',
-                      child: Row(
-                        children: <Widget>[
-                          Icon(
-                            YggIcons.exportZip,
-                            size: 14,
-                            color: tokens.inkSecondary,
-                          ),
-                          const SizedBox(width: 8),
-                          Text(l10n.playMenuExportZip),
-                        ],
-                      ),
-                    ),
                   ],
                   child: SizedBox(
                     width: 28,
@@ -2092,15 +2395,11 @@ class _PlayPageState extends State<PlayPage> {
                   ),
                 )
               else ...<Widget>[
-                YggChromeIconButton(
-                  key: const Key('play-tool-opening'),
-                  icon: YggIcons.character,
-                  tooltip: l10n.playOpeningActionTooltip,
-                  size: 28,
-                  iconSize: 15,
-                  onPressed: () => _openOpeningDialog(
-                    replaceActiveIfUnused: (session?.currentFloor ?? 0) == 0,
-                  ),
+                _PlayHeaderGrowthButton(
+                  buttonKey: const Key('play-tool-growth-inbox'),
+                  tooltip: l10n.playTooltipGrowthInbox,
+                  pendingCount: pendingCount,
+                  onPressed: _openGrowthInbox,
                 ),
                 const SizedBox(width: 2),
                 YggChromeIconButton(
@@ -2110,92 +2409,6 @@ class _PlayPageState extends State<PlayPage> {
                   size: 28,
                   iconSize: 15,
                   onPressed: _openPreferencesSheet,
-                ),
-                const SizedBox(width: 2),
-                _PlayHeaderGrowthButton(
-                  buttonKey: const Key('play-tool-growth-inbox'),
-                  tooltip: l10n.playTooltipGrowthInbox,
-                  pendingCount: pendingCount,
-                  onPressed: _openGrowthInbox,
-                ),
-                const SizedBox(width: 2),
-                YggChromeIconButton(
-                  key: const Key('play-tool-world-tree'),
-                  icon: YggIcons.worldTree,
-                  tooltip: l10n.wbDrawerPlayOpenWorldTree,
-                  size: 28,
-                  iconSize: 15,
-                  onPressed: _openWorldViewer,
-                ),
-                const SizedBox(width: 2),
-                YggChromeIconButton(
-                  key: const Key('play-tool-canonize'),
-                  icon: YggIcons.importFile,
-                  tooltip: l10n.playMenuCanonize,
-                  size: 28,
-                  iconSize: 15,
-                  onPressed: _openCanonizeDialog,
-                ),
-                const SizedBox(width: 2),
-                PopupMenuButton<String>(
-                  key: const Key('play-tool-export'),
-                  tooltip: l10n.novelToolExport,
-                  padding: EdgeInsets.zero,
-                  color: tokens.surface,
-                  surfaceTintColor: Colors.transparent,
-                  elevation: 2,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(YggRadii.md),
-                    side: BorderSide(color: tokens.borderSubtle),
-                  ),
-                  onSelected: (String value) {
-                    if (value == 'export_png') {
-                      _exportPackage(asPng: true);
-                    } else if (value == 'export_zip') {
-                      _exportPackage(asPng: false);
-                    }
-                  },
-                  itemBuilder: (BuildContext ctx) => <PopupMenuEntry<String>>[
-                    PopupMenuItem<String>(
-                      key: const Key('play-export-menu-png'),
-                      value: 'export_png',
-                      child: Row(
-                        children: <Widget>[
-                          Icon(
-                            YggIcons.exportPng,
-                            size: 14,
-                            color: tokens.inkSecondary,
-                          ),
-                          const SizedBox(width: 8),
-                          Text(l10n.playMenuExportPng),
-                        ],
-                      ),
-                    ),
-                    PopupMenuItem<String>(
-                      key: const Key('play-export-menu-zip'),
-                      value: 'export_zip',
-                      child: Row(
-                        children: <Widget>[
-                          Icon(
-                            YggIcons.exportZip,
-                            size: 14,
-                            color: tokens.inkSecondary,
-                          ),
-                          const SizedBox(width: 8),
-                          Text(l10n.playMenuExportZip),
-                        ],
-                      ),
-                    ),
-                  ],
-                  child: SizedBox(
-                    width: 28,
-                    height: 28,
-                    child: Icon(
-                      YggIcons.exportFile,
-                      size: 15,
-                      color: tokens.inkSecondary,
-                    ),
-                  ),
                 ),
               ],
             ],
@@ -2317,7 +2530,11 @@ class _PlayPageState extends State<PlayPage> {
                         onPressed: () =>
                             _openOpeningDialog(replaceActiveIfUnused: true),
                         icon: const Icon(YggIcons.character, size: 15),
-                        label: Text(l10n.playOpeningPromptAction),
+                        label: Text(
+                          session.playerIdentity.configured
+                              ? l10n.playOpeningActionTooltip
+                              : l10n.playOpeningPromptAction,
+                        ),
                       ),
                     ),
                   ),
@@ -2919,19 +3136,86 @@ class _PlayHeaderGrowthButton extends StatelessWidget {
   }
 }
 
+class _RenameSaveDialog extends StatefulWidget {
+  const _RenameSaveDialog({required this.initialName});
+
+  final String initialName;
+
+  @override
+  State<_RenameSaveDialog> createState() => _RenameSaveDialogState();
+}
+
+class _RenameSaveDialogState extends State<_RenameSaveDialog> {
+  late final TextEditingController _ctrl = TextEditingController(
+    text: widget.initialName,
+  );
+  String? _error;
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  void _submit(AppLocalizations l10n) {
+    final trimmed = _ctrl.text.trim();
+    if (trimmed.isEmpty) {
+      setState(() => _error = l10n.playSavesNameRequired);
+      return;
+    }
+    Navigator.of(context).pop(trimmed);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    return AlertDialog(
+      title: Text(l10n.playSavesRenameDialogTitle),
+      content: TextField(
+        key: const Key('play-save-rename-input'),
+        controller: _ctrl,
+        autofocus: true,
+        decoration: InputDecoration(
+          hintText: l10n.playSavesCreateHint,
+          errorText: _error,
+          isDense: true,
+          border: const OutlineInputBorder(),
+        ),
+        onChanged: (_) {
+          if (_error != null) setState(() => _error = null);
+        },
+        onSubmitted: (_) => _submit(l10n),
+      ),
+      actions: <Widget>[
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(l10n.commonCancel),
+        ),
+        FilledButton(
+          key: const Key('play-save-rename-confirm'),
+          onPressed: () => _submit(l10n),
+          child: Text(l10n.commonConfirm),
+        ),
+      ],
+    );
+  }
+}
+
 class _SavesSheet extends StatefulWidget {
   const _SavesSheet({
     required this.saves,
     required this.onSwitchSave,
-    required this.onCreateSave,
-    this.onCreateWithOpening,
+    required this.onRenameSave,
+    required this.onDeleteSave,
+    required this.onCreateWithOpening,
     this.asDialog = false,
   });
 
   final List<SaveSlotItem> saves;
   final Future<void> Function(String saveId) onSwitchSave;
-  final Future<void> Function(String saveName) onCreateSave;
-  final Future<void> Function()? onCreateWithOpening;
+  final Future<List<SaveSlotItem>?> Function(SaveSlotItem slot) onRenameSave;
+  final Future<List<SaveSlotItem>?> Function(SaveSlotItem slot) onDeleteSave;
+  final Future<void> Function() onCreateWithOpening;
   final bool asDialog;
 
   @override
@@ -2939,13 +3223,7 @@ class _SavesSheet extends StatefulWidget {
 }
 
 class _SavesSheetState extends State<_SavesSheet> {
-  final TextEditingController _nameCtrl = TextEditingController();
-
-  @override
-  void dispose() {
-    _nameCtrl.dispose();
-    super.dispose();
-  }
+  late List<SaveSlotItem> _saves = List<SaveSlotItem>.from(widget.saves);
 
   @override
   Widget build(BuildContext context) {
@@ -2960,79 +3238,122 @@ class _SavesSheetState extends State<_SavesSheet> {
             Expanded(
               child: Text(
                 l10n.playSavesSheetTitle,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: Theme.of(context).textTheme.titleLarge,
               ),
             ),
-            if (widget.asDialog)
-              IconButton(
+            const SizedBox(width: 8),
+            OutlinedButton.icon(
+              key: const Key('play-saves-create-btn'),
+              onPressed: () async {
+                Navigator.of(context).pop();
+                await widget.onCreateWithOpening();
+              },
+              icon: const Icon(YggIcons.plus, size: 15),
+              label: Text(l10n.playSavesCreateAction),
+            ),
+            if (widget.asDialog) ...<Widget>[
+              const SizedBox(width: 4),
+              YggChromeIconButton(
+                icon: YggIcons.close,
+                tooltip: l10n.commonCancel,
                 onPressed: () => Navigator.of(context).pop(),
-                icon: const Icon(YggIcons.close, size: 18),
               ),
+            ],
           ],
         ),
         const SizedBox(height: YggSpacing.md),
-        Flexible(
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                for (final slot in widget.saves)
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(slot.name),
-                    subtitle: Text(
-                      <String>[
-                        if (slot.currentFloor > 0)
-                          l10n.playFloorTag(slot.currentFloor),
-                        if (slot.currentTime.isNotEmpty) slot.currentTime,
-                      ].join(' · '),
-                    ),
-                    trailing: slot.isActive
-                        ? YggPill(
-                            label: l10n.playSavesActiveTag,
-                            foreground: tokens.inkPrimary,
-                            background: tokens.surfaceSubtle,
-                          )
-                        : null,
-                    onTap: () async {
-                      await widget.onSwitchSave(slot.saveId);
-                      if (context.mounted) Navigator.of(context).pop();
-                    },
-                  ),
-              ],
+        if (_saves.isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: YggSpacing.md),
+            child: Text(
+              l10n.commonEmpty,
+              style: Theme.of(
+                context,
+              ).textTheme.bodySmall?.copyWith(color: tokens.inkTertiary),
             ),
-          ),
-        ),
-        const Divider(),
-        const SizedBox(height: YggSpacing.sm),
-        Row(
-          children: <Widget>[
-            Expanded(
-              child: TextField(
-                controller: _nameCtrl,
-                decoration: InputDecoration(
-                  hintText: l10n.playSavesCreateHint,
-                  isDense: true,
-                  border: const OutlineInputBorder(),
-                ),
+          )
+        else
+          Flexible(
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  for (final slot in _saves)
+                    ListTile(
+                      key: Key('play-saves-item-${slot.saveId}'),
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(
+                        slot.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      subtitle: (slot.currentFloor > 0 ||
+                              slot.currentTime.isNotEmpty)
+                          ? Text(
+                              <String>[
+                                if (slot.currentFloor > 0)
+                                  l10n.playFloorTag(slot.currentFloor),
+                                if (slot.currentTime.isNotEmpty)
+                                  slot.currentTime,
+                              ].join(' · '),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            )
+                          : null,
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          if (slot.isActive) ...<Widget>[
+                            YggPill(
+                              label: l10n.playSavesActiveTag,
+                              foreground: tokens.inkPrimary,
+                              background: tokens.surfaceSubtle,
+                              compact: true,
+                            ),
+                            const SizedBox(width: 4),
+                          ],
+                          YggChromeIconButton(
+                            key: Key('play-saves-rename-${slot.saveId}'),
+                            icon: YggIcons.edit,
+                            tooltip: l10n.playSavesRenameAction,
+                            size: 28,
+                            iconSize: 14,
+                            onPressed: () async {
+                              final next = await widget.onRenameSave(slot);
+                              if (next != null && mounted) {
+                                setState(() => _saves = next);
+                              }
+                            },
+                          ),
+                          const SizedBox(width: 2),
+                          YggChromeIconButton(
+                            key: Key('play-saves-delete-${slot.saveId}'),
+                            icon: YggIcons.trash,
+                            tooltip: l10n.commonDelete,
+                            size: 28,
+                            iconSize: 14,
+                            onPressed: () async {
+                              final next = await widget.onDeleteSave(slot);
+                              if (next != null && mounted) {
+                                setState(() => _saves = next);
+                              }
+                            },
+                          ),
+                        ],
+                      ),
+                      onTap: () async {
+                        if (!slot.isActive) {
+                          await widget.onSwitchSave(slot.saveId);
+                        }
+                        if (context.mounted) Navigator.of(context).pop();
+                      },
+                    ),
+                ],
               ),
             ),
-            const SizedBox(width: YggSpacing.sm),
-            FilledButton(
-              onPressed: () async {
-                final opening = widget.onCreateWithOpening;
-                if (opening != null && _nameCtrl.text.trim().isEmpty) {
-                  Navigator.of(context).pop();
-                  await opening();
-                  return;
-                }
-                await widget.onCreateSave(_nameCtrl.text.trim());
-                if (context.mounted) Navigator.of(context).pop();
-              },
-              child: Text(l10n.playSavesCreateAction),
-            ),
-          ],
-        ),
+          ),
       ],
     );
 
@@ -3056,16 +3377,21 @@ class _SavesSheetState extends State<_SavesSheet> {
     }
 
     return SafeArea(
-      child: Container(
-        padding: const EdgeInsets.all(YggSpacing.md),
-        decoration: BoxDecoration(
-          color: tokens.canvas,
+      child: Material(
+        key: const Key('play-saves-sheet'),
+        color: tokens.canvas,
+        surfaceTintColor: Colors.transparent,
+        clipBehavior: Clip.antiAlias,
+        shape: RoundedRectangleBorder(
           borderRadius: const BorderRadius.vertical(
             top: Radius.circular(YggRadii.lg),
           ),
-          border: Border(top: BorderSide(color: tokens.borderSubtle)),
+          side: BorderSide(color: tokens.borderSubtle),
         ),
-        child: content,
+        child: Padding(
+          padding: const EdgeInsets.all(YggSpacing.md),
+          child: content,
+        ),
       ),
     );
   }

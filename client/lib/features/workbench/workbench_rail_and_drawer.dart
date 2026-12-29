@@ -449,7 +449,176 @@ class WorkbenchPlayDrawer extends StatelessWidget {
     return ListView(
       padding: const EdgeInsets.fromLTRB(8, 10, 8, 16),
       children: <Widget>[
-        // 0. 当前身份
+        // 0. 存档列表与新建存档（置顶）
+        Row(
+          children: <Widget>[
+            Expanded(
+              child: _SectionHeader(label: l10n.wbDrawerPlaySectionSaves),
+            ),
+            YggChromeIconButton(
+              key: const Key('wb-play-new-save-btn'),
+              icon: YggIcons.plus,
+              tooltip: l10n.playSavesCreateAction,
+              size: 24,
+              iconSize: 14,
+              onPressed: () {
+                onEnsurePlayTab();
+                controller.openOpeningDialog(replaceActiveIfUnused: false);
+              },
+            ),
+          ],
+        ),
+        if (session.saves.isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            child: Text(
+              l10n.commonEmpty,
+              style: Theme.of(
+                ctx,
+              ).textTheme.labelSmall?.copyWith(color: tokens.inkTertiary),
+            ),
+          )
+        else
+          for (final slot in session.saves)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 3),
+              child: Material(
+                color: slot.isActive ? tokens.surface : Colors.transparent,
+                borderRadius: BorderRadius.circular(YggRadii.sm),
+                child: InkWell(
+                  key: Key('wb-play-save-${slot.saveId}'),
+                  borderRadius: BorderRadius.circular(YggRadii.sm),
+                  hoverColor: tokens.surfaceElevated,
+                  onTap: slot.isActive
+                      ? onEnsurePlayTab
+                      : () {
+                          onEnsurePlayTab();
+                          controller.switchSave(slot.saveId);
+                        },
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(8, 6, 4, 6),
+                    child: Row(
+                      children: <Widget>[
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: <Widget>[
+                              Text(
+                                slot.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: Theme.of(ctx).textTheme.bodySmall
+                                    ?.copyWith(
+                                      fontSize: 12.5,
+                                      color: tokens.inkPrimary,
+                                      fontWeight: slot.isActive
+                                          ? FontWeight.w600
+                                          : FontWeight.w400,
+                                    ),
+                              ),
+                              if (slot.currentFloor > 0 ||
+                                  slot.currentTime.isNotEmpty)
+                                Text(
+                                  <String>[
+                                    if (slot.currentFloor > 0)
+                                      l10n.playFloorTag(slot.currentFloor),
+                                    if (slot.currentTime.isNotEmpty)
+                                      slot.currentTime,
+                                  ].join(' · '),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: Theme.of(ctx).textTheme.labelSmall
+                                      ?.copyWith(
+                                        fontSize: 10.5,
+                                        color: tokens.inkTertiary,
+                                      ),
+                                ),
+                            ],
+                          ),
+                        ),
+                        if (slot.isActive) ...<Widget>[
+                          const SizedBox(width: 4),
+                          YggPill(
+                            label: l10n.playSavesActiveTag,
+                            foreground: tokens.inkPrimary,
+                            background: tokens.surfaceSubtle,
+                          ),
+                        ],
+                        PopupMenuButton<String>(
+                          key: Key('wb-play-save-menu-${slot.saveId}'),
+                          tooltip: l10n.commonMore,
+                          padding: EdgeInsets.zero,
+                          color: tokens.surface,
+                          surfaceTintColor: Colors.transparent,
+                          elevation: 2,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(YggRadii.md),
+                            side: BorderSide(color: tokens.borderSubtle),
+                          ),
+                          onSelected: (String value) {
+                            onEnsurePlayTab();
+                            if (value == 'rename') {
+                              controller.promptRenameSave(slot);
+                            } else if (value == 'delete') {
+                              controller.confirmDeleteSave(slot);
+                            }
+                          },
+                          itemBuilder: (BuildContext menuCtx) =>
+                              <PopupMenuEntry<String>>[
+                                PopupMenuItem<String>(
+                                  value: 'rename',
+                                  child: Row(
+                                    children: <Widget>[
+                                      Icon(
+                                        YggIcons.edit,
+                                        size: 14,
+                                        color: tokens.inkSecondary,
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Text(l10n.playSavesRenameAction),
+                                    ],
+                                  ),
+                                ),
+                                PopupMenuItem<String>(
+                                  value: 'delete',
+                                  child: Row(
+                                    children: <Widget>[
+                                      Icon(
+                                        YggIcons.trash,
+                                        size: 14,
+                                        color: tokens.semanticError,
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Text(
+                                        l10n.commonDelete,
+                                        style: TextStyle(
+                                          color: tokens.semanticError,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                          child: SizedBox(
+                            width: 24,
+                            height: 24,
+                            child: Icon(
+                              YggIcons.more,
+                              size: 14,
+                              color: tokens.inkSecondary,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        const SizedBox(height: 10),
+        Divider(height: 1, color: tokens.borderSubtle),
+        const SizedBox(height: 12),
+        // 1. 当前身份（仅第 0 轮显示调整开局按钮）
         _SectionHeader(label: l10n.playIdentitySection),
         Container(
           key: const Key('wb-play-section-identity'),
@@ -491,24 +660,23 @@ class WorkbenchPlayDrawer extends StatelessWidget {
                   ],
                 ),
               ),
-              YggChromeIconButton(
-                key: const Key('wb-play-switch-identity-btn'),
-                icon: YggIcons.sliders,
-                tooltip: l10n.playOpeningActionTooltip,
-                size: 24,
-                iconSize: 13.5,
-                onPressed: () {
-                  onEnsurePlayTab();
-                  controller.openOpeningDialog(
-                    replaceActiveIfUnused: session.currentFloor == 0,
-                  );
-                },
-              ),
+              if (session.currentFloor == 0)
+                YggChromeIconButton(
+                  key: const Key('wb-play-switch-identity-btn'),
+                  icon: YggIcons.edit,
+                  tooltip: l10n.playOpeningActionTooltip,
+                  size: 24,
+                  iconSize: 13.5,
+                  onPressed: () {
+                    onEnsurePlayTab();
+                    controller.openOpeningDialog(replaceActiveIfUnused: true);
+                  },
+                ),
             ],
           ),
         ),
         const SizedBox(height: 12),
-        // 1. 当前时空
+        // 2. 当前时空
         _SectionHeader(label: l10n.stateSectionAnchor),
         Container(
           key: const Key('wb-play-section-anchor'),
@@ -717,109 +885,6 @@ class WorkbenchPlayDrawer extends StatelessWidget {
             ),
           ),
         ],
-        const SizedBox(height: 12),
-        // 6. 存档列表与新建存档
-        Row(
-          children: <Widget>[
-            Expanded(
-              child: _SectionHeader(label: l10n.wbDrawerPlaySectionSaves),
-            ),
-            YggChromeIconButton(
-              key: const Key('wb-play-new-save-btn'),
-              icon: YggIcons.plus,
-              tooltip: l10n.playSavesCreateAction,
-              size: 24,
-              iconSize: 14,
-              onPressed: () {
-                onEnsurePlayTab();
-                controller.openOpeningDialog(replaceActiveIfUnused: false);
-              },
-            ),
-          ],
-        ),
-        if (session.saves.isEmpty)
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-            child: Text(
-              l10n.commonEmpty,
-              style: Theme.of(
-                ctx,
-              ).textTheme.labelSmall?.copyWith(color: tokens.inkTertiary),
-            ),
-          )
-        else
-          for (final slot in session.saves)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 3),
-              child: Material(
-                color: slot.isActive ? tokens.surface : Colors.transparent,
-                borderRadius: BorderRadius.circular(YggRadii.sm),
-                child: InkWell(
-                  key: Key('wb-play-save-${slot.saveId}'),
-                  borderRadius: BorderRadius.circular(YggRadii.sm),
-                  hoverColor: tokens.surfaceElevated,
-                  onTap: slot.isActive
-                      ? onEnsurePlayTab
-                      : () {
-                          onEnsurePlayTab();
-                          controller.switchSave(slot.saveId);
-                        },
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 6,
-                    ),
-                    child: Row(
-                      children: <Widget>[
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: <Widget>[
-                              Text(
-                                slot.name,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: Theme.of(ctx).textTheme.bodySmall
-                                    ?.copyWith(
-                                      fontSize: 12.5,
-                                      color: tokens.inkPrimary,
-                                      fontWeight: slot.isActive
-                                          ? FontWeight.w600
-                                          : FontWeight.w400,
-                                    ),
-                              ),
-                              if (slot.currentFloor > 0 ||
-                                  slot.currentTime.isNotEmpty)
-                                Text(
-                                  <String>[
-                                    if (slot.currentFloor > 0)
-                                      l10n.playFloorTag(slot.currentFloor),
-                                    if (slot.currentTime.isNotEmpty)
-                                      slot.currentTime,
-                                  ].join(' · '),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: Theme.of(ctx).textTheme.labelSmall
-                                      ?.copyWith(
-                                        fontSize: 10.5,
-                                        color: tokens.inkTertiary,
-                                      ),
-                                ),
-                            ],
-                          ),
-                        ),
-                        if (slot.isActive)
-                          YggPill(
-                            label: l10n.playSavesActiveTag,
-                            foreground: tokens.inkPrimary,
-                            background: tokens.surfaceSubtle,
-                          ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
       ],
     );
   }
@@ -1090,6 +1155,7 @@ class WorkbenchToolsDrawer extends StatelessWidget {
     required this.onFormatPreview,
     required this.onMigratePreview,
     required this.onImportCard,
+    required this.onCanonizeChat,
     required this.onExportPng,
     required this.onExportZip,
     required this.onToggleTerminal,
@@ -1101,6 +1167,7 @@ class WorkbenchToolsDrawer extends StatelessWidget {
   final VoidCallback onFormatPreview;
   final VoidCallback onMigratePreview;
   final VoidCallback onImportCard;
+  final VoidCallback onCanonizeChat;
   final VoidCallback onExportPng;
   final VoidCallback onExportZip;
   final VoidCallback onToggleTerminal;
@@ -1166,6 +1233,12 @@ class WorkbenchToolsDrawer extends StatelessWidget {
                   icon: YggIcons.importFile,
                   label: l10n.ideToolImportCard,
                   onTap: onImportCard,
+                ),
+                _ToolActionRow(
+                  actionKey: const Key('wb-tool-canonize'),
+                  icon: YggIcons.importFile,
+                  label: l10n.playMenuCanonize,
+                  onTap: onCanonizeChat,
                 ),
                 _ToolActionRow(
                   actionKey: const Key('wb-tool-export-png'),
