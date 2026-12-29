@@ -115,6 +115,13 @@ class _InMemoryPlayGateway with IdeGatewayStubMixin implements YggEngineGateway 
   ];
   Object? prepareContextError;
   String? emptyStreamError;
+  String? customStreamText;
+  Completer<void>? streamGate;
+  String Function(String narration)? extractTurnOptionsHandler;
+  final List<String> openingPromptHints = <String>[];
+  final List<String> committedOpenings = <String>[];
+  String defaultGreeting = '中平元年四月，涿县城中。\n\n招军的榜文贴在榜栏上，墨迹还新。';
+  List<Map<String, Object?>> openingPlans = const <Map<String, Object?>>[];
 
   String _buildSessionJson(String worldId) {
     final w = worlds.firstWhere(
@@ -339,6 +346,8 @@ class _InMemoryPlayGateway with IdeGatewayStubMixin implements YggEngineGateway 
     'currentLocationChain': <String>['幽州', '涿郡', '涿县'],
     'receipt': '（已保存 · 第 1 轮 · 中平001年04月02日 · 幽州·涿郡·涿县）',
     'worldline': '正史线',
+    'defaultGreeting': defaultGreeting,
+    'openingPlans': openingPlans,
     'worldlines': <Map<String, Object?>>[
       <String, Object?>{
         'id': '正史线',
@@ -472,16 +481,29 @@ class _InMemoryPlayGateway with IdeGatewayStubMixin implements YggEngineGateway 
         );
         return;
       }
-      yield LlmStreamEvent(
-        requestId: request.requestId,
-        kind: LlmStreamEventKind.delta,
-        delta: '张飞拍了拍腰间酒囊，朗声笑道：',
-      );
-      yield LlmStreamEvent(
-        requestId: request.requestId,
-        kind: LlmStreamEventKind.delta,
-        delta: '「既怀报国之志，不如同往村店共饮一杯！」',
-      );
+      final gate = streamGate;
+      final text = customStreamText;
+      if (text != null) {
+        yield LlmStreamEvent(
+          requestId: request.requestId,
+          kind: LlmStreamEventKind.delta,
+          delta: text,
+        );
+      } else {
+        yield LlmStreamEvent(
+          requestId: request.requestId,
+          kind: LlmStreamEventKind.delta,
+          delta: '张飞拍了拍腰间酒囊，朗声笑道：',
+        );
+        yield LlmStreamEvent(
+          requestId: request.requestId,
+          kind: LlmStreamEventKind.delta,
+          delta: '「既怀报国之志，不如同往村店共饮一杯！」',
+        );
+      }
+      if (gate != null) {
+        await gate.future;
+      }
       yield LlmStreamEvent(
         requestId: request.requestId,
         kind: LlmStreamEventKind.done,
@@ -658,7 +680,16 @@ class _InMemoryPlayGateway with IdeGatewayStubMixin implements YggEngineGateway 
       'saveName': saveName,
       'options': opts,
     });
+    final openingMode = (opts['openingMode'] as String?) ?? 'preset';
+    final customGreeting = ((opts['openingGreeting'] as String?) ?? '').trim();
     final replace = opts['replaceActiveIfUnused'] == true;
+    Map<String, dynamic> nextFloor0() => <String, dynamic>{
+      ...floors.first,
+      if (openingMode == 'ai')
+        'narration': ''
+      else if (openingMode == 'custom' && customGreeting.isNotEmpty)
+        'narration': customGreeting,
+    };
     if (replace && floors.length - 1 == 0) {
       if (saveName.trim().isNotEmpty) {
         final activeSlot = saveSlots.firstWhere(
@@ -667,6 +698,7 @@ class _InMemoryPlayGateway with IdeGatewayStubMixin implements YggEngineGateway 
         );
         activeSlot['name'] = saveName.trim();
       }
+      floors = <Map<String, dynamic>>[nextFloor0()];
       return _buildSessionJson(worldId);
     }
     final newId = 'save-${++_saveSeq}';
@@ -683,8 +715,45 @@ class _InMemoryPlayGateway with IdeGatewayStubMixin implements YggEngineGateway 
       'updated_at': '2026-12-06T00:${10 + _saveSeq}:00Z',
     });
     activeSaveId = newId;
-    floors = <Map<String, dynamic>>[floors.first];
+    floors = <Map<String, dynamic>>[nextFloor0()];
     return _buildSessionJson(worldId);
+  }
+
+  @override
+  Future<String> storagePrepareOpeningPrompt({
+    required String appDataDir,
+    required String worldId,
+    required String hint,
+  }) async {
+    openingPromptHints.add(hint);
+    return jsonEncode(<String, String>{
+      'system': '<协议>\n开场白系统提示\n</协议>',
+      'user': '请直接描写第一幕开场场景正文。$hint',
+    });
+  }
+
+  @override
+  Future<String> storageCommitOpeningNarration({
+    required String appDataDir,
+    required String worldId,
+    required String narration,
+  }) async {
+    committedOpenings.add(narration);
+    floors = <Map<String, dynamic>>[
+      <String, dynamic>{...floors.first, 'narration': narration.trim()},
+    ];
+    return _buildSessionJson(worldId);
+  }
+
+  @override
+  Future<String> playExtractTurnOptions({required String narration}) async {
+    final handler = extractTurnOptionsHandler;
+    if (handler != null) return handler(narration);
+    return jsonEncode(<String, dynamic>{
+      'cleanNarration': narration,
+      'options': const <String>[],
+      'extracted': false,
+    });
   }
 
   @override
@@ -2162,6 +2231,234 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('roleplay-opening-dialog')), findsNothing);
       expect(focusSidebarCalls, 1);
+    },
+  );
+
+  testWidgets(
+    'Opening dialog supports preset/AI/custom greeting, regenerates floor 0 in place, and creates save from saves dialog',
+    (WidgetTester tester) async {
+      await tester.binding.setSurfaceSize(const Size(1280, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      const configured = AppSettings(
+        themeMode: 'light',
+        themePreset: 'gallery',
+        fontSize: 16.0,
+        lineHeight: 1.75,
+        primaryModel: ModelProfile(
+          baseUrl: 'http://127.0.0.1:9999/v1',
+          apiKey: 'sk-test',
+          model: 'mock-narrator',
+          availableModels: <String>[],
+        ),
+        separateBookkeeper: false,
+        bookkeeperModel: ModelProfile(
+          baseUrl: '',
+          apiKey: '',
+          model: '',
+          availableModels: <String>[],
+        ),
+        bookkeeperResponseMode: 'prompt_json',
+        recentLocalProjects: <RecentLocalProject>[],
+        allowEditBuiltinSkills: false,
+      );
+
+      final gw = _InMemoryPlayGateway(settings: configured);
+      gw.extractTurnOptionsHandler = (String narration) {
+        if (narration.contains('叩门入城')) {
+          return jsonEncode(<String, Object?>{
+            'cleanNarration': '雨夜湿冷，城楼鼓声低沉。',
+            'options': <String>['叩门入城', '绕道南门'],
+            'extracted': true,
+          });
+        }
+        return jsonEncode(<String, Object?>{
+          'cleanNarration': narration,
+          'options': const <String>[],
+          'extracted': false,
+        });
+      };
+
+      await tester.pumpWidget(
+        YggdrasillApp(
+          gateway: gw,
+          appDataDir: '/tmp/ygg-opening-modes',
+          initialSettings: configured,
+          homeOverride: PlayPage(
+            gateway: gw,
+            appDataDir: '/tmp/ygg-opening-modes',
+            worldId: 'sanguo-bundled',
+            settings: configured,
+            onSettingsUpdated: (_) {},
+            themeMode: ThemeMode.light,
+            onToggleTheme: () {},
+            embeddedInIde: true,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 1) 从「存档管理」弹窗直接点击新建存档：应关闭存档管理并打开标题为「新建存档」的开局窗
+      await tester.tap(find.byKey(const Key('play-header-save-trigger')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('play-save-menu-manage')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('play-saves-dialog')), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('play-saves-create-btn')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('play-saves-dialog')), findsNothing);
+      expect(find.byKey(const Key('roleplay-opening-dialog')), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('roleplay-opening-dialog')),
+          matching: find.text('新建存档'),
+        ),
+        findsOneWidget,
+      );
+
+      // 2) 切换「自定」校验空文本，随后提交自定义开场白
+      expect(
+        find.byKey(const Key('roleplay-opening-greeting-segmented')),
+        findsOneWidget,
+      );
+      await tester.ensureVisible(
+        find.byKey(const Key('roleplay-opening-greeting-custom')),
+      );
+      await tester.tap(
+        find.byKey(const Key('roleplay-opening-greeting-custom')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('roleplay-opening-submit-btn')));
+      await tester.pumpAndSettle();
+      expect(find.text('请输入开场白正文'), findsOneWidget);
+
+      await tester.enterText(
+        find.byKey(const Key('roleplay-opening-custom-greeting')),
+        '雪夜城门半掩，火把映红青砖。',
+      );
+      await tester.tap(find.byKey(const Key('roleplay-opening-submit-btn')));
+      await tester.pumpAndSettle();
+
+      expect(gw.openingSaveCalls.last['options']['openingMode'], 'custom');
+      expect(
+        gw.openingSaveCalls.last['options']['openingGreeting'],
+        '雪夜城门半掩，火把映红青砖。',
+      );
+      expect(find.text('雪夜城门半掩，火把映红青砖。'), findsOneWidget);
+
+      // 3) 再次新建存档，切换「AI 生成」并填提示：创建后自动流式生成并剥离行动选项，保持第 0 轮
+      gw.customStreamText = '雨夜湿冷，城楼鼓声低沉。\n\n---\n1. 叩门入城\n2. 绕道南门';
+      await tester.tap(find.byKey(const Key('play-header-new-save-btn')));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(
+        find.byKey(const Key('roleplay-opening-greeting-ai')),
+      );
+      await tester.tap(find.byKey(const Key('roleplay-opening-greeting-ai')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const Key('roleplay-opening-ai-hint')),
+        '从雨夜入城写起',
+      );
+      await tester.tap(find.byKey(const Key('roleplay-opening-submit-btn')));
+      await tester.pumpAndSettle();
+
+      expect(gw.openingSaveCalls.last['options']['openingMode'], 'ai');
+      expect(gw.openingPromptHints, <String>['从雨夜入城写起']);
+      expect(gw.committedOpenings.last, '雨夜湿冷，城楼鼓声低沉。');
+      expect(find.text('雨夜湿冷，城楼鼓声低沉。'), findsOneWidget);
+      expect(find.text('叩门入城'), findsOneWidget);
+      expect(find.text('绕道南门'), findsOneWidget);
+      expect(gw.floors, hasLength(1));
+
+      // 4) 第 0 轮点击「重新生成」按钮原位重绘开场白，不增加轮次
+      gw.customStreamText = '晨钟破雾，城门缓缓启开。';
+      await tester.tap(find.byKey(const Key('play-generate-opening-btn')));
+      await tester.pumpAndSettle();
+      expect(gw.committedOpenings.last, '晨钟破雾，城门缓缓启开。');
+      expect(find.text('晨钟破雾，城门缓缓启开。'), findsOneWidget);
+      expect(gw.floors, hasLength(1));
+    },
+  );
+
+  testWidgets(
+    'Desktop embedded play renders only one stop button and one streaming status while streaming',
+    (WidgetTester tester) async {
+      await tester.binding.setSurfaceSize(const Size(1280, 860));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      const configured = AppSettings(
+        themeMode: 'light',
+        themePreset: 'gallery',
+        fontSize: 16.0,
+        lineHeight: 1.75,
+        primaryModel: ModelProfile(
+          baseUrl: 'http://127.0.0.1:9999/v1',
+          apiKey: 'sk-test',
+          model: 'mock-narrator',
+          availableModels: <String>[],
+        ),
+        separateBookkeeper: false,
+        bookkeeperModel: ModelProfile(
+          baseUrl: '',
+          apiKey: '',
+          model: '',
+          availableModels: <String>[],
+        ),
+        bookkeeperResponseMode: 'prompt_json',
+        recentLocalProjects: <RecentLocalProject>[],
+        allowEditBuiltinSkills: false,
+      );
+
+      final gw = _InMemoryPlayGateway(settings: configured);
+      final gate = Completer<void>();
+      gw.customStreamText = '风卷旗角，人群议论纷纷。';
+      gw.streamGate = gate;
+
+      await tester.pumpWidget(
+        YggdrasillApp(
+          gateway: gw,
+          appDataDir: '/tmp/ygg-desktop-single-spinner',
+          initialSettings: configured,
+          homeOverride: PlayPage(
+            gateway: gw,
+            appDataDir: '/tmp/ygg-desktop-single-spinner',
+            worldId: 'sanguo-bundled',
+            settings: configured,
+            onSettingsUpdated: (_) {},
+            themeMode: ThemeMode.light,
+            onToggleTheme: () {},
+            embeddedInIde: true,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.byKey(const Key('play-input-field')),
+        '查看榜文',
+      );
+      await tester.tap(find.byKey(const Key('play-send-button')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+
+      expect(
+        find.byKey(const Key('play-stop-generation-button')),
+        findsOneWidget,
+      );
+      expect(find.text('正在生成…'), findsOneWidget);
+      expect(
+        find.textContaining('风卷旗角，人群议论纷纷。', findRichText: true),
+        findsOneWidget,
+      );
+
+      gate.complete();
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('play-stop-generation-button')),
+        findsNothing,
+      );
+      expect(find.text('正在生成…'), findsNothing);
     },
   );
 }

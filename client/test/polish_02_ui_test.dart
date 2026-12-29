@@ -757,9 +757,19 @@ void main() {
         reason: '核心语义图标存在 codePoint 撞车：$uniqueSemantics',
       );
 
-      // 源码级回归守卫：杜绝旧撞车写法复燃
+      // 源码级回归守卫：杜绝旧撞车写法复燃（play_page 仅在第 0 轮 AI 生成开场白使用 sparkles，设定变更统一使用 syncSettings）
       final playSrc = File('lib/features/play/play_page.dart').readAsStringSync();
-      expect(playSrc.contains('YggIcons.sparkles'), isFalse);
+      expect(playSrc.contains('YggIcons.syncSettings'), isTrue);
+      expect(
+        RegExp(r'YggIcons\.sparkles').allMatches(playSrc).length,
+        1,
+        reason: 'play_page.dart 仅允许在 AI 生成开场白按钮使用 YggIcons.sparkles',
+      );
+      expect(
+        playSrc.contains("Key('play-generate-opening-btn')") &&
+            playSrc.contains('icon: const Icon(YggIcons.sparkles, size: 13)'),
+        isTrue,
+      );
 
       final drawerSrc = File(
         'lib/features/workbench/workbench_rail_and_drawer.dart',
