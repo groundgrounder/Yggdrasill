@@ -2247,9 +2247,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get agentHistoryBtn => '历史改动';
 
   @override
-  String get agentClearChatTooltip => '清空对话';
-
-  @override
   String get agentCollapseTooltip => '收起面板';
 
   @override

@@ -13,6 +13,7 @@ import 'package:yggdrasill_client/features/ide/ide_shell_page.dart';
 import 'package:yggdrasill_client/features/novel/world_workspace_page.dart';
 import 'package:yggdrasill_client/l10n/app_localizations.dart';
 import 'package:yggdrasill_client/models/ide_models.dart';
+import 'package:yggdrasill_client/theme/ygg_controls.dart';
 import 'package:yggdrasill_client/theme/ygg_icons.dart';
 import 'package:yggdrasill_client/theme/ygg_theme.dart';
 
@@ -550,13 +551,56 @@ void main() {
       expect(find.text('已加载技能：写作'), findsOneWidget);
       expect(find.textContaining('ygg-novel'), findsNothing);
       expect(find.textContaining('已为你起草第一章'), findsOneWidget);
+      // 已有对话轮次仍不存在冗余「清空对话」按钮；顶栏图标语义归位
+      expect(find.byKey(const Key('agent-clear-chat-button')), findsNothing);
+      expect(
+        tester
+            .widget<YggChromeIconButton>(
+              find.byKey(const Key('agent-sessions-button')),
+            )
+            .icon,
+        YggIcons.history,
+      );
+      expect(
+        tester
+            .widget<YggChromeIconButton>(
+              find.byKey(const Key('agent-history-button')),
+            )
+            .icon,
+        YggIcons.diff,
+      );
+
+      // 改动卡片默认单行折叠，展开后再折叠
       expect(
         find.byKey(const Key('agent-change-card-snap-turn-1')),
         findsOneWidget,
       );
-      expect(find.text('小说/正文/001-开篇.md'), findsWidgets);
+      expect(
+        find.byKey(const Key('agent-rollback-btn-snap-turn-1')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const Key('agent-change-file-小说/正文/001-开篇.md')),
+        findsNothing,
+      );
+      await tester.tap(
+        find.byKey(const Key('agent-change-toggle-snap-turn-1')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('agent-change-file-小说/正文/001-开篇.md')),
+        findsOneWidget,
+      );
+      await tester.tap(
+        find.byKey(const Key('agent-change-toggle-snap-turn-1')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('agent-change-file-小说/正文/001-开篇.md')),
+        findsNothing,
+      );
 
-      // 点击撤销本轮改动并确认
+      // 收起态直接点击撤销本轮改动并确认
       await tester.tap(find.byKey(const Key('agent-rollback-btn-snap-turn-1')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('agent-rollback-confirm-btn')));
@@ -564,15 +608,57 @@ void main() {
 
       expect(gw.rolledBackSnapshotIds, contains('snap-turn-1'));
       expect(
+        find.byKey(const Key('agent-rollback-btn-snap-turn-1')),
+        findsNothing,
+      );
+      expect(
         find.byKey(const Key('agent-rolled-back-badge-snap-turn-1')),
         findsOneWidget,
       );
 
-      // 打开历史改动面板验证历史记录展示
+      // 打开历史改动面板验证标题图标、默认展开与折叠
       await tester.tap(find.byKey(const Key('agent-history-button')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('agent-history-sheet')), findsOneWidget);
       expect(find.text('补全涿县地点条目并校准时间线'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('agent-history-sheet')),
+          matching: find.byWidgetPredicate(
+            (Widget w) => w is Icon && w.icon == YggIcons.history,
+          ),
+        ),
+        findsNothing,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('agent-history-sheet')),
+          matching: find.byWidgetPredicate(
+            (Widget w) => w is Icon && w.icon == YggIcons.diff,
+          ),
+        ),
+        findsWidgets,
+      );
+      expect(
+        find.byKey(const Key('agent-change-file-世界书/地点/涿县.txt')),
+        findsOneWidget,
+      );
+      await tester.tap(
+        find.byKey(const Key('agent-change-toggle-snap-hist-1')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('agent-change-file-世界书/地点/涿县.txt')),
+        findsNothing,
+      );
+      await tester.tap(
+        find.byKey(const Key('agent-change-toggle-snap-hist-1')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('agent-change-file-世界书/地点/涿县.txt')),
+        findsOneWidget,
+      );
       Navigator.of(tester.element(find.byKey(const Key('agent-history-sheet')))).pop();
       await tester.pumpAndSettle();
 
@@ -583,6 +669,98 @@ void main() {
       await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('agent-assistant-panel')), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('对话流改动卡片默认折叠，展开后点击文件行触发打开文件', (
+      WidgetTester tester,
+    ) async {
+      tester.view.physicalSize = const Size(480, 720);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final gw = _AgentTestGateway();
+      final openedPaths = <String>[];
+      await tester.pumpWidget(
+        _wrapApp(
+          Scaffold(
+            body: AgentAssistantPanel(
+              gateway: gw,
+              appDataDir: '/tmp/app',
+              target: const AgentProjectTarget.managedWorld(
+                appDataDir: '/tmp/app',
+                worldId: 'w-change-card',
+              ),
+              settings: _configuredSettings(),
+              onOpenSettings: () {},
+              onOpenFile: openedPaths.add,
+              initialTurns: <AgentChatTurn>[
+                AgentChatTurn(
+                  id: 'turn-card',
+                  userPrompt: '写第一章',
+                  assistantText: '已完成。',
+                  changeSummary: const AgentTurnChangeSummary(
+                    snapshotId: 'snap-card',
+                    createdAt: '2026-12-09T11:00:00Z',
+                    userPromptPreview: '写第一章',
+                    files: <AgentFileChange>[
+                      AgentFileChange(
+                        path: '小说/正文/001-开篇.md',
+                        kind: AgentFileChangeKind.created,
+                        linesAdded: 18,
+                        linesRemoved: 0,
+                      ),
+                      AgentFileChange(
+                        path: '世界书/地点/涿县.txt',
+                        kind: AgentFileChangeKind.modified,
+                        linesAdded: 6,
+                        linesRemoved: 1,
+                      ),
+                    ],
+                    rolledBack: false,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('agent-clear-chat-button')), findsNothing);
+      expect(
+        find.byKey(const Key('agent-change-card-snap-card')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const Key('agent-rollback-btn-snap-card')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const Key('agent-change-file-小说/正文/001-开篇.md')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const Key('agent-change-file-世界书/地点/涿县.txt')),
+        findsNothing,
+      );
+      expect(tester.takeException(), isNull);
+
+      await tester.tap(find.byKey(const Key('agent-change-toggle-snap-card')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('agent-change-file-小说/正文/001-开篇.md')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const Key('agent-change-file-世界书/地点/涿县.txt')),
+        findsOneWidget,
+      );
+      await tester.tap(
+        find.byKey(const Key('agent-change-file-小说/正文/001-开篇.md')),
+      );
+      await tester.pumpAndSettle();
+      expect(openedPaths, <String>['小说/正文/001-开篇.md']);
       expect(tester.takeException(), isNull);
     });
 
@@ -716,6 +894,27 @@ void main() {
       await tester.tap(find.byKey(const Key('play-open-agent-button')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('agent-mobile-assistant-page')), findsOneWidget);
+      expect(find.byKey(const Key('agent-clear-chat-button')), findsNothing);
+      expect(
+        (tester
+                    .widget<IconButton>(
+                      find.byKey(const Key('agent-mobile-sessions-btn')),
+                    )
+                    .icon
+                as Icon)
+            .icon,
+        YggIcons.history,
+      );
+      expect(
+        (tester
+                    .widget<IconButton>(
+                      find.byKey(const Key('agent-mobile-history-btn')),
+                    )
+                    .icon
+                as Icon)
+            .icon,
+        YggIcons.diff,
+      );
       expect(tester.takeException(), isNull);
     });
 

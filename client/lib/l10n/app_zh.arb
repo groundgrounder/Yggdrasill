@@ -1275,7 +1275,6 @@
   "agentPanelTitle": "AI 助手",
   "agentSkillsBtn": "技能",
   "agentHistoryBtn": "历史改动",
-  "agentClearChatTooltip": "清空对话",
   "agentCollapseTooltip": "收起面板",
   "agentInputHint": "输入指令…",
   "agentSendTooltip": "发送指令",

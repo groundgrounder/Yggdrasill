@@ -4264,12 +4264,6 @@ abstract class AppLocalizations {
   /// **'历史改动'**
   String get agentHistoryBtn;
 
-  /// No description provided for @agentClearChatTooltip.
-  ///
-  /// In zh, this message translates to:
-  /// **'清空对话'**
-  String get agentClearChatTooltip;
-
   /// No description provided for @agentCollapseTooltip.
   ///
   /// In zh, this message translates to:

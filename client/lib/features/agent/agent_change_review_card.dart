@@ -8,7 +8,7 @@ import '../../theme/ygg_tokens.dart';
 import '../../theme/ygg_widgets.dart';
 
 /// 单轮文件改动审阅与撤销卡片（用于对话流内联展示与历史改动面板复用）。
-class AgentChangeReviewCard extends StatelessWidget {
+class AgentChangeReviewCard extends StatefulWidget {
   const AgentChangeReviewCard({
     super.key,
     required this.summary,
@@ -16,6 +16,8 @@ class AgentChangeReviewCard extends StatelessWidget {
     this.onOpenFile,
     this.rollingBack = false,
     this.showPromptPreview = false,
+    this.collapsible = true,
+    this.initiallyExpanded = false,
   });
 
   final AgentTurnChangeSummary summary;
@@ -23,15 +25,36 @@ class AgentChangeReviewCard extends StatelessWidget {
   final ValueChanged<String>? onOpenFile;
   final bool rollingBack;
   final bool showPromptPreview;
+  final bool collapsible;
+  final bool initiallyExpanded;
+
+  @override
+  State<AgentChangeReviewCard> createState() => _AgentChangeReviewCardState();
+}
+
+class _AgentChangeReviewCardState extends State<AgentChangeReviewCard> {
+  late bool _expanded;
+
+  @override
+  void initState() {
+    super.initState();
+    _expanded = widget.initiallyExpanded;
+  }
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final tokens = context.yggTokens;
+    final summary = widget.summary;
+    final canToggle = widget.collapsible && summary.files.isNotEmpty;
+    final showDetails =
+        (!widget.collapsible || _expanded) && summary.files.isNotEmpty;
+    final showTimestamp =
+        widget.showPromptPreview && summary.createdAt.isNotEmpty;
 
     return Container(
       key: Key('agent-change-card-${summary.snapshotId}'),
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
       decoration: BoxDecoration(
         color: tokens.surface,
         borderRadius: BorderRadius.circular(YggRadii.md),
@@ -42,67 +65,71 @@ class AgentChangeReviewCard extends StatelessWidget {
         children: <Widget>[
           Row(
             children: <Widget>[
-              Icon(
-                YggIcons.diff,
-                size: 14.5,
-                color: tokens.inkSecondary,
-              ),
-              const SizedBox(width: 6),
               Expanded(
-                child: Text(
-                  showPromptPreview && summary.userPromptPreview.trim().isNotEmpty
-                      ? summary.userPromptPreview.trim()
-                      : l10n.agentChangesCardTitle,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w600,
-                    color: tokens.inkPrimary,
+                child: InkWell(
+                  key: Key('agent-change-toggle-${summary.snapshotId}'),
+                  borderRadius: BorderRadius.circular(YggRadii.sm),
+                  onTap: canToggle
+                      ? () => setState(() => _expanded = !_expanded)
+                      : null,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 2),
+                    child: Row(
+                      children: <Widget>[
+                        if (canToggle) ...<Widget>[
+                          Icon(
+                            _expanded
+                                ? YggIcons.chevronDown
+                                : YggIcons.chevronRight,
+                            size: 13.5,
+                            color: tokens.inkTertiary,
+                          ),
+                          const SizedBox(width: 4),
+                        ],
+                        Icon(
+                          YggIcons.diff,
+                          size: 14,
+                          color: tokens.inkSecondary,
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            widget.showPromptPreview &&
+                                    summary.userPromptPreview.trim().isNotEmpty
+                                ? summary.userPromptPreview.trim()
+                                : l10n.agentChangesCardTitle,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context).textTheme.titleSmall
+                                ?.copyWith(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: tokens.inkPrimary,
+                                ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        YggPill(
+                          label: l10n.agentChangesCountBadge(
+                            summary.files.length,
+                          ),
+                          foreground: tokens.inkSecondary,
+                          background: tokens.surfaceSubtle,
+                          compact: true,
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
-              const SizedBox(width: 6),
-              YggPill(
-                label: l10n.agentChangesCountBadge(summary.files.length),
-                foreground: tokens.inkSecondary,
-                background: tokens.surfaceSubtle,
-              ),
-            ],
-          ),
-          if (summary.files.isNotEmpty) ...<Widget>[
-            const SizedBox(height: 8),
-            for (final file in summary.files)
-              _AgentFileChangeRow(
-                file: file,
-                onTap: onOpenFile != null && file.kind != AgentFileChangeKind.deleted
-                    ? () => onOpenFile!(file.path)
-                    : null,
-              ),
-          ],
-          const SizedBox(height: 8),
-          Row(
-            children: <Widget>[
-              if (summary.createdAt.isNotEmpty)
-                Expanded(
-                  child: Text(
-                    _formatShortTimestamp(summary.createdAt),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                      fontSize: 10.5,
-                      color: tokens.inkTertiary,
-                    ),
-                  ),
-                )
-              else
-                const Spacer(),
+              const SizedBox(width: 8),
               if (summary.rolledBack)
                 YggPill(
                   key: Key('agent-rolled-back-badge-${summary.snapshotId}'),
                   label: l10n.agentRolledBackBadge,
                   foreground: tokens.inkTertiary,
                   background: tokens.surfaceSubtle,
+                  compact: true,
                 )
               else
                 TextButton.icon(
@@ -120,8 +147,8 @@ class AgentChangeReviewCard extends StatelessWidget {
                       borderRadius: BorderRadius.circular(YggRadii.sm),
                     ),
                   ),
-                  onPressed: rollingBack ? null : onRollback,
-                  icon: rollingBack
+                  onPressed: widget.rollingBack ? null : widget.onRollback,
+                  icon: widget.rollingBack
                       ? SizedBox(
                           width: 12,
                           height: 12,
@@ -142,6 +169,31 @@ class AgentChangeReviewCard extends StatelessWidget {
                 ),
             ],
           ),
+          if (showDetails) ...<Widget>[
+            const SizedBox(height: 6),
+            Divider(height: 1, color: tokens.borderSubtle),
+            const SizedBox(height: 6),
+            for (final file in summary.files)
+              _AgentFileChangeRow(
+                file: file,
+                onTap: widget.onOpenFile != null &&
+                        file.kind != AgentFileChangeKind.deleted
+                    ? () => widget.onOpenFile!(file.path)
+                    : null,
+              ),
+            if (showTimestamp) ...<Widget>[
+              const SizedBox(height: 4),
+              Text(
+                _formatShortTimestamp(summary.createdAt),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                  fontSize: 10.5,
+                  color: tokens.inkTertiary,
+                ),
+              ),
+            ],
+          ],
         ],
       ),
     );
@@ -398,7 +450,7 @@ class _AgentHistorySheetState extends State<AgentHistorySheet> {
           ),
           child: Row(
             children: <Widget>[
-              Icon(YggIcons.history, size: 18, color: tokens.inkPrimary),
+              Icon(YggIcons.diff, size: 18, color: tokens.inkPrimary),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
@@ -469,6 +521,8 @@ class _AgentHistorySheetState extends State<AgentHistorySheet> {
                         return AgentChangeReviewCard(
                           summary: item,
                           showPromptPreview: true,
+                          collapsible: true,
+                          initiallyExpanded: true,
                           rollingBack: _rollingSnapshotId == item.snapshotId,
                           onOpenFile: widget.onOpenFile != null
                               ? (String path) {

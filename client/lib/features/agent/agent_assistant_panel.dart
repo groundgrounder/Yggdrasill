@@ -1332,13 +1332,6 @@ class _AgentAssistantPanelState extends State<AgentAssistantPanel> {
     );
   }
 
-  void _clearConversation() {
-    _cancelActiveRunSilently();
-    _clearTrackedSelection();
-    setState(() => _turns = <AgentChatTurn>[]);
-    _scheduleScrollToBottom(force: true);
-  }
-
   void _fillQuickPrompt(String text) {
     _inputCtrl.text = text;
     _inputCtrl.selection = TextSelection.collapsed(offset: text.length);
@@ -1500,7 +1493,7 @@ class _AgentAssistantPanelState extends State<AgentAssistantPanel> {
           ),
           YggChromeIconButton(
             key: const Key('agent-sessions-button'),
-            icon: YggIcons.layoutList,
+            icon: YggIcons.history,
             tooltip: l10n.agentSessionsBtn,
             size: 26,
             iconSize: 14.5,
@@ -1516,21 +1509,12 @@ class _AgentAssistantPanelState extends State<AgentAssistantPanel> {
           ),
           YggChromeIconButton(
             key: const Key('agent-history-button'),
-            icon: YggIcons.history,
+            icon: YggIcons.diff,
             tooltip: l10n.agentHistoryBtn,
             size: 26,
             iconSize: 14.5,
             onPressed: _openHistorySheet,
           ),
-          if (_turns.isNotEmpty)
-            YggChromeIconButton(
-              key: const Key('agent-clear-chat-button'),
-              icon: YggIcons.trash,
-              tooltip: l10n.agentClearChatTooltip,
-              size: 26,
-              iconSize: 14,
-              onPressed: _clearConversation,
-            ),
           if (widget.onCollapse != null)
             YggChromeIconButton(
               key: const Key('agent-collapse-button'),
@@ -2550,7 +2534,7 @@ class _AgentMobileAssistantPageState extends State<AgentMobileAssistantPage> {
             key: const Key('agent-mobile-sessions-btn'),
             tooltip: l10n.agentSessionsBtn,
             onPressed: () => unawaited(_assistantCtrl.openSessionsSheet()),
-            icon: const Icon(YggIcons.layoutList, size: 18),
+            icon: const Icon(YggIcons.history, size: 18),
           ),
           IconButton(
             key: const Key('agent-mobile-skills-btn'),
@@ -2580,7 +2564,7 @@ class _AgentMobileAssistantPageState extends State<AgentMobileAssistantPage> {
                 onRolledBack: (_) => widget.onWorkspaceMutated?.call(),
               ),
             ),
-            icon: const Icon(YggIcons.history, size: 18),
+            icon: const Icon(YggIcons.diff, size: 18),
           ),
         ],
       ),
