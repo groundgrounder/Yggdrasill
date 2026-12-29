@@ -471,5 +471,44 @@ void main() {
         reason: '发现 ${cjkHits.length} 处生产 UI 非注释硬编码中文：\n${cjkHits.join('\n')}',
       );
     });
+
+    test('6. Rust 生产字符串字面量不含废弃黑话与旧称', () {
+      final rustTargets = <String>[
+        'rust/src/storage/mod.rs',
+        'rust/src/workspace/mod.rs',
+        'rust/src/cli_agent/mod.rs',
+      ];
+      final bannedTerms = <String>['热生长', '克制温润', 'CLI 握手失败', '本地项目 ·'];
+      final stringLiteral = RegExp(r'"(?:[^"\\]|\\.)*"');
+      final violations = <String>[];
+
+      for (final path in rustTargets) {
+        final file = File(path);
+        expect(file.existsSync(), isTrue, reason: '缺少 $path');
+        final content = file.readAsStringSync();
+        final withoutBlockComments = content.replaceAllMapped(
+          RegExp(r'/\*[\s\S]*?\*/'),
+          (m) => m.group(0)!.replaceAll(RegExp(r'[^\n]'), ''),
+        );
+        final lines = withoutBlockComments.split('\n');
+        for (var i = 0; i < lines.length; i++) {
+          final codeLine = lines[i].replaceFirst(RegExp(r'//.*$'), '');
+          for (final match in stringLiteral.allMatches(codeLine)) {
+            final literal = match.group(0)!;
+            for (final term in bannedTerms) {
+              if (literal.contains(term)) {
+                violations.add('$path:${i + 1}: 命中「$term」 -> ${literal.trim()}');
+              }
+            }
+          }
+        }
+      }
+
+      expect(
+        violations,
+        isEmpty,
+        reason: '发现 ${violations.length} 处 Rust 生产字符串字面量违规：\n${violations.join('\n')}',
+      );
+    });
   });
 }

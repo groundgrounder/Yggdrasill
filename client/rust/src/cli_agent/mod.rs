@@ -129,7 +129,7 @@ pub fn test_cli_connection(
         Ok(session) => session,
         Err(e) => {
             cleanup_temp(owned_temp);
-            return fail(format!("CLI 握手失败：{e}"));
+            return fail(format!("CLI 连接失败：{e}"));
         }
     };
 

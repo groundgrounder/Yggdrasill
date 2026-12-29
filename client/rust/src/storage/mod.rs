@@ -1630,12 +1630,16 @@ pub fn create_sandbox_world(
     };
     let clean_premise = premise.trim();
     let resolved_premise = if clean_premise.is_empty() {
-        format!("{resolved_title}：一段从零生长的长篇交互旅程。")
+        format!("「{resolved_title}」的世界背景尚待补充。")
     } else {
         clean_premise.to_string()
     };
     let resolved_opening = if opening_greeting.trim().is_empty() {
-        format!("初入「{resolved_title}」。{resolved_premise}")
+        if clean_premise.is_empty() {
+            format!("欢迎来到「{resolved_title}」。")
+        } else {
+            format!("欢迎来到「{resolved_title}」。{clean_premise}")
+        }
     } else {
         opening_greeting.trim().to_string()
     };
@@ -1676,19 +1680,18 @@ pub fn create_sandbox_world(
     }
 
     let raw = engine::play_init_sandbox(payload.to_string())?;
-    let parsed: Value =
-        serde_json::from_str(&raw).map_err(|e| format!("解析沙盒开局返回失败：{e}"))?;
+    let parsed: Value = serde_json::from_str(&raw).map_err(|e| format!("解析开局结果失败：{e}"))?;
     if parsed.get("ok").and_then(Value::as_bool) != Some(true) {
         let errs = parsed
             .get("errors")
             .map(Value::to_string)
             .unwrap_or_else(|| raw.clone());
-        return Err(format!("创建热生长世界失败：{errs}"));
+        return Err(format!("创建作品失败：{errs}"));
     }
 
     let mut files_map: BTreeMap<String, String> = parsed["files"]
         .as_object()
-        .ok_or_else(|| "沙盒开局未返回 files 映射".to_string())?
+        .ok_or_else(|| "开局初始化未返回文件列表".to_string())?
         .iter()
         .filter_map(|(k, v)| v.as_str().map(|s| (k.clone(), s.to_string())))
         .collect();
@@ -2479,7 +2482,7 @@ fn extract_growth_items(
                         .and_then(Value::as_str)
                         .or_else(|| r.get("体型或外貌").and_then(Value::as_str))
                 })
-                .unwrap_or("本轮热生长登记的新角色。")
+                .unwrap_or("本轮新增的角色。")
                 .to_string();
             let prefix = format!("世界书/角色/{id}/");
             let files: Vec<String> = created_files
@@ -2541,7 +2544,7 @@ fn extract_growth_items(
                             .iter()
                             .find_map(|k| r.get(*k).and_then(Value::as_str))
                     })
-                    .unwrap_or("本轮热生长登记的新条目。")
+                    .unwrap_or("本轮新增的设定条目。")
                     .to_string();
                 let suffix = format!("/{id}.txt");
                 let files: Vec<String> = created_files
@@ -2850,7 +2853,7 @@ pub fn resolve_growth_item(
         .growth_inbox
         .iter()
         .position(|it| it.id == item_id)
-        .ok_or_else(|| format!("未找到热生长审阅条目：{item_id}"))?;
+        .ok_or_else(|| format!("未找到设定变更条目：{item_id}"))?;
     let target_item = save.growth_inbox[idx].clone();
 
     match action.as_str() {
@@ -2945,7 +2948,7 @@ pub fn resolve_growth_item(
                     .get("errors")
                     .map(Value::to_string)
                     .unwrap_or_else(|| raw.clone());
-                return Err(format!("丢弃热生长条目失败：{errs}"));
+                return Err(format!("丢弃设定变更失败：{errs}"));
             }
             let next_files: BTreeMap<String, String> = parsed["files"]
                 .as_object()

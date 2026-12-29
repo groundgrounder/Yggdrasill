@@ -1338,7 +1338,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('1 节点 · 0 因果边'), findsOneWidget);
+      expect(find.text('1 个事件 · 0 条关联'), findsOneWidget);
       expect(find.textContaining('缩放 '), findsNothing);
     });
 

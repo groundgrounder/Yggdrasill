@@ -577,7 +577,7 @@ abstract class AppLocalizations {
   /// No description provided for @libraryNewCreateAction.
   ///
   /// In zh, this message translates to:
-  /// **'创建并开始'**
+  /// **'创建作品'**
   String get libraryNewCreateAction;
 
   /// No description provided for @libraryNewTitleRequired.
@@ -865,7 +865,7 @@ abstract class AppLocalizations {
   /// No description provided for @settingsReadingPreviewText.
   ///
   /// In zh, this message translates to:
-  /// **'秋雨落在青石巷口，灯笼的光在湿漉漉的瓦檐下微微摇晃。远处传来更鼓声，世界在无声处记下了这一刻的脚步。'**
+  /// **'秋雨落在青石巷口，灯笼的光在湿漉漉的瓦檐下轻轻摇晃。远处传来更鼓声，夜色渐深。'**
   String get settingsReadingPreviewText;
 
   /// No description provided for @settingsSectionDiagnostics.
@@ -1291,7 +1291,7 @@ abstract class AppLocalizations {
   /// No description provided for @stateLabelWorldline.
   ///
   /// In zh, this message translates to:
-  /// **'世界线'**
+  /// **'故事线'**
   String get stateLabelWorldline;
 
   /// No description provided for @stateLabelWorldlineDefault.
@@ -1381,7 +1381,7 @@ abstract class AppLocalizations {
   /// No description provided for @viewerAllWorldlines.
   ///
   /// In zh, this message translates to:
-  /// **'全部世界线'**
+  /// **'全部故事线'**
   String get viewerAllWorldlines;
 
   /// No description provided for @viewerResetZoom.
@@ -1723,7 +1723,7 @@ abstract class AppLocalizations {
   /// No description provided for @novelToolPovContinue.
   ///
   /// In zh, this message translates to:
-  /// **'按视角续写'**
+  /// **'续写'**
   String get novelToolPovContinue;
 
   /// No description provided for @novelToolContinueShort.
@@ -1789,7 +1789,7 @@ abstract class AppLocalizations {
   /// No description provided for @novelModelNotConfiguredBody.
   ///
   /// In zh, this message translates to:
-  /// **'可随时写作、编辑章节设定并运行防吃书检查；如需使用 AI 续写、深度校对或改编成章，请先配置模型。'**
+  /// **'可随时写作、编辑章节设定并运行防吃书检查；如需使用续写、AI 校对或从扮演记录改编，请先配置模型。'**
   String get novelModelNotConfiguredBody;
 
   /// No description provided for @novelDrawerHeaderBookMeta.
@@ -1801,13 +1801,13 @@ abstract class AppLocalizations {
   /// No description provided for @novelDrawerAdaptFromPlay.
   ///
   /// In zh, this message translates to:
-  /// **'从扮演记录改编成章'**
+  /// **'从扮演记录改编'**
   String get novelDrawerAdaptFromPlay;
 
   /// No description provided for @novelDrawerNewChapter.
   ///
   /// In zh, this message translates to:
-  /// **'新建章'**
+  /// **'新建章节'**
   String get novelDrawerNewChapter;
 
   /// No description provided for @novelDrawerNewBranch.
@@ -1921,13 +1921,13 @@ abstract class AppLocalizations {
   /// No description provided for @novelDialogBranchBaseTimeLabel.
   ///
   /// In zh, this message translates to:
-  /// **'派生基准时间'**
+  /// **'分叉时间'**
   String get novelDialogBranchBaseTimeLabel;
 
   /// No description provided for @novelDialogBranchExcludeEventsLabel.
   ///
   /// In zh, this message translates to:
-  /// **'设为「未发生」的历史事件（可选）'**
+  /// **'排除事件（可选）'**
   String get novelDialogBranchExcludeEventsLabel;
 
   /// No description provided for @novelDialogDeleteBranchTitle.
@@ -1975,7 +1975,7 @@ abstract class AppLocalizations {
   /// No description provided for @novelAnchorFieldWorldline.
   ///
   /// In zh, this message translates to:
-  /// **'绑定世界线'**
+  /// **'故事线'**
   String get novelAnchorFieldWorldline;
 
   /// No description provided for @novelAnchorFieldTime.
@@ -1993,19 +1993,19 @@ abstract class AppLocalizations {
   /// No description provided for @novelAnchorFieldPov.
   ///
   /// In zh, this message translates to:
-  /// **'叙事视角'**
+  /// **'视角'**
   String get novelAnchorFieldPov;
 
   /// No description provided for @novelAnchorFieldTargetEvent.
   ///
   /// In zh, this message translates to:
-  /// **'目标铺垫事件（可选）'**
+  /// **'铺垫事件（可选）'**
   String get novelAnchorFieldTargetEvent;
 
   /// No description provided for @novelAnchorFieldOutline.
   ///
   /// In zh, this message translates to:
-  /// **'本章场景大纲'**
+  /// **'场景大纲'**
   String get novelAnchorFieldOutline;
 
   /// No description provided for @novelAnchorFieldOutlineHint.
@@ -2035,13 +2035,13 @@ abstract class AppLocalizations {
   /// No description provided for @novelCheckSheetTitle.
   ///
   /// In zh, this message translates to:
-  /// **'防吃书校对'**
+  /// **'防吃书'**
   String get novelCheckSheetTitle;
 
   /// No description provided for @novelCheckDeterministicHeader.
   ///
   /// In zh, this message translates to:
-  /// **'规则防吃书'**
+  /// **'规则检查'**
   String get novelCheckDeterministicHeader;
 
   /// No description provided for @novelCheckStatsSummary.
@@ -2065,25 +2065,25 @@ abstract class AppLocalizations {
   /// No description provided for @novelCheckDeepHeader.
   ///
   /// In zh, this message translates to:
-  /// **'AI 深度校对'**
+  /// **'AI 校对'**
   String get novelCheckDeepHeader;
 
   /// No description provided for @novelCheckRunDeepAction.
   ///
   /// In zh, this message translates to:
-  /// **'运行 AI 深度校对'**
+  /// **'运行 AI 校对'**
   String get novelCheckRunDeepAction;
 
   /// No description provided for @novelCheckDeepRunning.
   ///
   /// In zh, this message translates to:
-  /// **'正在深度校对…'**
+  /// **'正在校对…'**
   String get novelCheckDeepRunning;
 
   /// No description provided for @novelCheckDeepEmpty.
   ///
   /// In zh, this message translates to:
-  /// **'AI 深度校对未发现明显的口吻走样或视角越界问题。'**
+  /// **'未发现明显的口吻走样或视角越界问题。'**
   String get novelCheckDeepEmpty;
 
   /// No description provided for @novelCheckEvidenceLabel.
@@ -2167,19 +2167,19 @@ abstract class AppLocalizations {
   /// No description provided for @novelAdaptTitle.
   ///
   /// In zh, this message translates to:
-  /// **'从扮演记录改编成章'**
+  /// **'从扮演记录改编'**
   String get novelAdaptTitle;
 
   /// No description provided for @novelAdaptSubtitle.
   ///
   /// In zh, this message translates to:
-  /// **'选择扮演存档与轮次区间，系统将整理分章草案并生成正文。'**
+  /// **'选择扮演存档和轮次区间，整理分章草案后生成章节正文。'**
   String get novelAdaptSubtitle;
 
   /// No description provided for @novelAdaptSaveLabel.
   ///
   /// In zh, this message translates to:
-  /// **'来源扮演存档'**
+  /// **'扮演存档'**
   String get novelAdaptSaveLabel;
 
   /// No description provided for @novelAdaptFromFloor.
@@ -2197,7 +2197,7 @@ abstract class AppLocalizations {
   /// No description provided for @novelAdaptStyleLabel.
   ///
   /// In zh, this message translates to:
-  /// **'改编文风偏好'**
+  /// **'文风要求（可选）'**
   String get novelAdaptStyleLabel;
 
   /// No description provided for @novelAdaptStyleHint.
@@ -2227,7 +2227,7 @@ abstract class AppLocalizations {
   /// No description provided for @novelAdaptGenerateAction.
   ///
   /// In zh, this message translates to:
-  /// **'生成新章节'**
+  /// **'生成章节'**
   String get novelAdaptGenerateAction;
 
   /// No description provided for @novelAdaptGenerating.
@@ -2239,7 +2239,7 @@ abstract class AppLocalizations {
   /// No description provided for @novelAdaptCreatedToast.
   ///
   /// In zh, this message translates to:
-  /// **'已生成新章节：《{title}》'**
+  /// **'已生成章节：《{title}》'**
   String novelAdaptCreatedToast(String title);
 
   /// No description provided for @novelExportDialogTitle.
@@ -2359,13 +2359,13 @@ abstract class AppLocalizations {
   /// No description provided for @ideToolFormatPreview.
   ///
   /// In zh, this message translates to:
-  /// **'批量格式化预览'**
+  /// **'批量格式化'**
   String get ideToolFormatPreview;
 
   /// No description provided for @ideToolMigratePreview.
   ///
   /// In zh, this message translates to:
-  /// **'档案分层迁移预览'**
+  /// **'角色档案迁移'**
   String get ideToolMigratePreview;
 
   /// No description provided for @ideToolImportCard.
@@ -2617,7 +2617,7 @@ abstract class AppLocalizations {
   /// No description provided for @ideDiffTitleDiskVsBuffer.
   ///
   /// In zh, this message translates to:
-  /// **'磁盘原稿对比当前修改'**
+  /// **'已保存内容对比当前修改'**
   String get ideDiffTitleDiskVsBuffer;
 
   /// No description provided for @ideDiffTitleToolPreview.
@@ -2629,7 +2629,7 @@ abstract class AppLocalizations {
   /// No description provided for @ideDiffLeftDisk.
   ///
   /// In zh, this message translates to:
-  /// **'磁盘原稿'**
+  /// **'已保存内容'**
   String get ideDiffLeftDisk;
 
   /// No description provided for @ideDiffRightBuffer.
@@ -2755,7 +2755,7 @@ abstract class AppLocalizations {
   /// No description provided for @ideToolMigrateName.
   ///
   /// In zh, this message translates to:
-  /// **'角色档案分层迁移'**
+  /// **'角色档案迁移'**
   String get ideToolMigrateName;
 
   /// No description provided for @ideToolSummaryLine.
@@ -2875,7 +2875,7 @@ abstract class AppLocalizations {
   /// No description provided for @ideNewEntityCreateAction.
   ///
   /// In zh, this message translates to:
-  /// **'创建并打开'**
+  /// **'创建'**
   String get ideNewEntityCreateAction;
 
   /// No description provided for @ideEntityKindEvent.
@@ -3055,7 +3055,7 @@ abstract class AppLocalizations {
   /// No description provided for @ideVisAllWorldlines.
   ///
   /// In zh, this message translates to:
-  /// **'全部世界线'**
+  /// **'全部故事线'**
   String get ideVisAllWorldlines;
 
   /// No description provided for @ideVisSearchEventsHint.
@@ -3073,7 +3073,7 @@ abstract class AppLocalizations {
   /// No description provided for @ideVisTreeStats.
   ///
   /// In zh, this message translates to:
-  /// **'{nodes} 节点 · {edges} 因果边'**
+  /// **'{nodes} 个事件 · {edges} 条关联'**
   String ideVisTreeStats(int nodes, int edges);
 
   /// No description provided for @ideVisNodeTimeRange.
@@ -3313,7 +3313,7 @@ abstract class AppLocalizations {
   /// No description provided for @ideVisWhatIfWorldline.
   ///
   /// In zh, this message translates to:
-  /// **'世界线'**
+  /// **'故事线'**
   String get ideVisWhatIfWorldline;
 
   /// No description provided for @ideVisWhatIfPlan.
@@ -3511,7 +3511,7 @@ abstract class AppLocalizations {
   /// No description provided for @ideVisCtxBookkeeping.
   ///
   /// In zh, this message translates to:
-  /// **'包含状态同步指令'**
+  /// **'包含状态更新规则'**
   String get ideVisCtxBookkeeping;
 
   /// No description provided for @ideVisCtxRun.
@@ -3559,7 +3559,7 @@ abstract class AppLocalizations {
   /// No description provided for @ideVisCtxHitExperienced.
   ///
   /// In zh, this message translates to:
-  /// **'已发生经历'**
+  /// **'已发生事件'**
   String get ideVisCtxHitExperienced;
 
   /// No description provided for @ideVisCtxHitCandidates.
@@ -4801,7 +4801,7 @@ abstract class AppLocalizations {
   /// No description provided for @agentToolNameStatus.
   ///
   /// In zh, this message translates to:
-  /// **'项目进度盘点'**
+  /// **'检查作品进度'**
   String get agentToolNameStatus;
 
   /// No description provided for @agentToolNameContext.
@@ -4837,7 +4837,7 @@ abstract class AppLocalizations {
   /// No description provided for @agentToolNameNovel.
   ///
   /// In zh, this message translates to:
-  /// **'处理写作引擎'**
+  /// **'操作写作稿件'**
   String get agentToolNameNovel;
 
   /// No description provided for @agentToolNamePack.
@@ -4849,7 +4849,7 @@ abstract class AppLocalizations {
   /// No description provided for @agentToolNameSubcall.
   ///
   /// In zh, this message translates to:
-  /// **'独立模型调用'**
+  /// **'调用辅助模型'**
   String get agentToolNameSubcall;
 
   /// No description provided for @novelToolSync.
@@ -5329,7 +5329,7 @@ abstract class AppLocalizations {
   /// No description provided for @playOpeningPromptBody.
   ///
   /// In zh, this message translates to:
-  /// **'选择一位世界书角色扮演，或新建自建角色重新开局。'**
+  /// **'选择世界书角色扮演，或自建角色开局。'**
   String get playOpeningPromptBody;
 
   /// No description provided for @playOpeningPromptAction.
@@ -6631,13 +6631,13 @@ abstract class AppLocalizations {
   /// No description provided for @agentToolNameMapSlice.
   ///
   /// In zh, this message translates to:
-  /// **'获取周边切片'**
+  /// **'查看周边地点'**
   String get agentToolNameMapSlice;
 
   /// No description provided for @agentToolNameMapCanvas.
   ///
   /// In zh, this message translates to:
-  /// **'获取画布坐标'**
+  /// **'读取地图坐标'**
   String get agentToolNameMapCanvas;
 
   /// No description provided for @agentToolNameMapSaveBasemap.
@@ -7453,7 +7453,7 @@ abstract class AppLocalizations {
   /// No description provided for @stImportEmptyBody.
   ///
   /// In zh, this message translates to:
-  /// **'支持选择最高 16 MB 的预设 JSON 文件，自动剥离 extensions 扩展、解包宏变量并过滤占位噪声。'**
+  /// **'支持导入 16 MB 以内的预设 JSON 文件，自动清理扩展脚本、转换宏变量并过滤无效占位项。'**
   String get stImportEmptyBody;
 
   /// No description provided for @stImportParsingNotice.
@@ -7609,25 +7609,25 @@ abstract class AppLocalizations {
   /// No description provided for @stImportModeAi.
   ///
   /// In zh, this message translates to:
-  /// **'AI 智能整理'**
+  /// **'AI 整理'**
   String get stImportModeAi;
 
   /// No description provided for @stImportModeOffline.
   ///
   /// In zh, this message translates to:
-  /// **'离线直接合并'**
+  /// **'直接合并'**
   String get stImportModeOffline;
 
   /// No description provided for @stImportAiUnconfiguredBody.
   ///
   /// In zh, this message translates to:
-  /// **'尚未配置主力模型，无法发起 AI 智能整理。可先前往设置填写模型，或切换至离线直接合并。'**
+  /// **'尚未配置主力模型，无法发起 AI 整理。可先前往设置配置模型，或改用直接合并。'**
   String get stImportAiUnconfiguredBody;
 
   /// No description provided for @stImportSwitchOfflineBtn.
   ///
   /// In zh, this message translates to:
-  /// **'切换离线合并'**
+  /// **'改用直接合并'**
   String get stImportSwitchOfflineBtn;
 
   /// No description provided for @stImportAiGoalLabel.
@@ -7933,13 +7933,13 @@ abstract class AppLocalizations {
   /// No description provided for @settingsCliTestPassed.
   ///
   /// In zh, this message translates to:
-  /// **'握手成功（{ms} 毫秒，发现 {count} 个模型）'**
+  /// **'连接成功（{ms} 毫秒，可用模型 {count} 个）'**
   String settingsCliTestPassed(int ms, int count);
 
   /// No description provided for @settingsCliTestFailed.
   ///
   /// In zh, this message translates to:
-  /// **'握手失败：{detail}'**
+  /// **'连接失败：{detail}'**
   String settingsCliTestFailed(String detail);
 
   /// No description provided for @settingsSectionMcp.

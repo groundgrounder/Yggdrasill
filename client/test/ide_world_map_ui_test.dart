@@ -5356,7 +5356,7 @@ void main() {
         find.byKey(const Key('ide-tree-file-地图/bay-photo.png')),
         findsOneWidget,
       );
-      expect(find.textContaining('获取画布坐标'), findsOneWidget);
+      expect(find.textContaining('读取地图坐标'), findsOneWidget);
       expect(find.textContaining('保存 SVG 底图'), findsOneWidget);
       expect(find.text('地图/wugang-terrain.svg'), findsWidgets);
 

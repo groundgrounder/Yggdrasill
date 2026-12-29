@@ -765,7 +765,7 @@ pub fn workspace_init_local_project_with_options(
     };
 
     let world_bg_text = if clean_premise.is_empty() {
-        format!("「{clean_title}」是一处等待落笔铺陈的广阔天地，山河风物与世情百态将在此徐徐展开。")
+        format!("「{clean_title}」的世界背景尚待补充。")
     } else {
         clean_premise.to_string()
     };
@@ -776,9 +776,9 @@ pub fn workspace_init_local_project_with_options(
     };
     let face_opening_text = if opening_greeting.trim().is_empty() {
         if clean_premise.is_empty() {
-            format!("初入「{clean_title}」，远山薄雾未散，一段新旅程自此刻启程。")
+            format!("欢迎来到「{clean_title}」。")
         } else {
-            format!("初入「{clean_title}」。{clean_premise}")
+            format!("欢迎来到「{clean_title}」。{clean_premise}")
         }
     } else {
         opening_greeting.trim().to_string()
@@ -893,7 +893,7 @@ pub fn workspace_init_local_project_with_options(
         ),
         (
             "世界书/扮演准则/扮演准则.txt",
-            "叙事口吻: 保持克制温润的白描笔触，着重人物言行神态与环境细节。\n".to_string(),
+            "叙事口吻: 保持克制平实的笔触，着重人物言行与环境细节。\n".to_string(),
         ),
         (
             "卡面.yaml",
@@ -1684,7 +1684,7 @@ pub fn workspace_prepare_local_play_session(
         let mut meta = storage::WorldMeta {
             id: world_id.clone(),
             title: title.clone(),
-            subtitle: format!("本地项目 · {}", engine_files.len()),
+            subtitle: format!("本地目录 · {}", engine_files.len()),
             source_type: "local_ide".to_string(),
             cover_path: None,
             created_at: now.clone(),
@@ -1703,7 +1703,7 @@ pub fn workspace_prepare_local_play_session(
     } else if reload_worldbook {
         let mut meta = storage::read_world_meta(&session_dir)?;
         meta.title = title.clone();
-        meta.subtitle = format!("本地项目 · {}", engine_files.len());
+        meta.subtitle = format!("本地目录 · {}", engine_files.len());
 
         let active_save_id = meta.active_save_id.clone();
         let existing_save = storage::read_save_data(&session_dir, &active_save_id);
