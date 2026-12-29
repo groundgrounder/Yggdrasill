@@ -1038,7 +1038,7 @@ AppSettings _configuredSettings() => const AppSettings(
 );
 
 void main() {
-  testWidgets('扮演偏好面板收拢全部 5 类开关并可即时保存与截暗色 2× 图', (WidgetTester tester) async {
+  testWidgets('扮演偏好面板收拢全部 5 类开关、事务化确认关窗并可截暗色 2× 图', (WidgetTester tester) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(900, 860);
     addTearDown(tester.view.reset);
@@ -1051,37 +1051,53 @@ void main() {
     await tester.pumpWidget(
       _wrapApp(
         Scaffold(
-          body: Center(
-            child: PlayPreferencesSheet(
-              gateway: gw,
-              appDataDir: '/tmp/app',
-              worldId: 'w1',
-              initialSession: initial,
-              onSessionUpdated: (WorldSessionBundle b) => updated = b,
-              asDialog: true,
+          body: Builder(
+            builder: (BuildContext ctx) => ElevatedButton(
+              onPressed: () => showDialog<void>(
+                context: ctx,
+                builder: (_) => PlayPreferencesSheet(
+                  gateway: gw,
+                  appDataDir: '/tmp/app',
+                  worldId: 'w1',
+                  initialSession: updated ?? initial,
+                  onSessionUpdated: (WorldSessionBundle b) => updated = b,
+                  asDialog: true,
+                ),
+              ),
+              child: const Text('open-prefs'),
             ),
           ),
         ),
         brightness: Brightness.dark,
       ),
     );
+    await tester.tap(find.text('open-prefs'));
     await tester.pumpAndSettle();
 
-    // 未滚动首屏截图：完整呈现「文本规范」与文风区。
+    // 未滚动首屏截图：完整呈现「文本规范」、带当前值的跟随默认标签与单一下拉文风区。
     expect(
       find.byKey(const Key('play-prefs-text-norms-dropdown')),
       findsOneWidget,
     );
+    expect(
+      find.byKey(const Key('play-prefs-style-mode-segmented')),
+      findsNothing,
+    );
+    expect(
+      find.byKey(const Key('play-prefs-style-preset-dropdown')),
+      findsOneWidget,
+    );
+    expect(find.text('跟随作品默认（当前：青简）'), findsOneWidget);
+    expect(find.text('跟随作品默认（当前：冷峻简练）'), findsOneWidget);
     await _captureScreenshot(tester, '01-play-prefs-sheet-dark-2x.png');
 
-    // 1. 文本规范下拉切换与「管理预设」直达编辑器。
+    // 1. 文本规范下拉切换（未点确认不写盘）与「管理预设」直达编辑器。
     await _selectDropdown(
       tester,
       const Key('play-prefs-text-norms-dropdown'),
       '青简',
     );
-    expect(gw.lastPrefsPatch?['textNorms'], '青简');
-    expect(updated?.preferences.textNorms, '青简');
+    expect(gw.lastPrefsPatch, isNull);
 
     await _tapVisible(tester, const Key('play-prefs-manage-presets-btn'));
     expect(find.byKey(const Key('norms-preset-editor-dialog')), findsOneWidget);
@@ -1089,15 +1105,12 @@ void main() {
     await _tapVisible(tester, const Key('norms-dialog-close-btn'));
     expect(find.byKey(const Key('play-prefs-sheet')), findsOneWidget);
 
-    // 2. 文风模式切至自定义，切换预设并填写人称与篇幅。
-    await _tapVisible(tester, const Key('play-prefs-style-custom'));
-    expect(updated?.preferences.style.mode, 'custom');
+    // 2. 单一下拉直接选文风预设并填写人称与篇幅。
     await _selectDropdown(
       tester,
       const Key('play-prefs-style-preset-dropdown'),
       '江雨散笔',
     );
-    expect(gw.lastPrefsPatch?['style']?['preset'], '江雨散笔');
     await _enterVisible(
       tester,
       const Key('play-prefs-style-pov-field'),
@@ -1111,13 +1124,11 @@ void main() {
 
     // 3. 旁白预设与称呼、身份、性格立场、口吻四字段。
     await _tapVisible(tester, const Key('play-prefs-narrator-switch'));
-    expect(updated?.preferences.narratorPersona.enabled, isTrue);
     await _selectDropdown(
       tester,
       const Key('play-prefs-narrator-preset-dropdown'),
       '客观史官',
     );
-    expect(gw.lastPrefsPatch?['narratorPersona']?['preset'], '客观史官');
     await _enterVisible(tester, const Key('play-prefs-narrator-name'), '阿史');
     await _enterVisible(tester, const Key('play-prefs-narrator-role'), '史官');
     await _enterVisible(
@@ -1130,23 +1141,128 @@ void main() {
       const Key('play-prefs-narrator-voice'),
       '平实雅正',
     );
+
+    // 4. 动态设定与结尾行动选项开关。
+    await _tapVisible(tester, const Key('play-prefs-living-switch'));
+    await _tapVisible(tester, const Key('play-prefs-turn-options-switch'));
+    expect(gw.lastPrefsPatch, isNull);
+
+    // 5. 点击「确认」一次性落盘并自动关闭弹窗。
     await _tapVisible(tester, const Key('play-prefs-save-btn'));
+    expect(find.byKey(const Key('play-prefs-sheet')), findsNothing);
+    expect(gw.lastPrefsPatch?['textNorms'], '青简');
+    expect(gw.lastPrefsPatch?['style']?['mode'], 'custom');
+    expect(gw.lastPrefsPatch?['style']?['preset'], '江雨散笔');
+    expect(gw.lastPrefsPatch?['narratorPersona']?['preset'], '客观史官');
+    expect(gw.lastPrefsLiving, isFalse);
+    expect(gw.lastPrefsPatch?['turnOptions'], isFalse);
+    expect(updated?.preferences.textNorms, '青简');
     expect(updated?.preferences.style.pov, '第一人称');
     expect(updated?.preferences.style.length, '约 800 字');
     expect(updated?.preferences.narratorPersona.name, '阿史');
     expect(updated?.preferences.narratorPersona.role, '史官');
     expect(updated?.preferences.narratorPersona.traits, '冷静克制');
     expect(updated?.preferences.narratorPersona.voice, '平实雅正');
-
-    // 4. 动态设定开关。
-    await _tapVisible(tester, const Key('play-prefs-living-switch'));
-    expect(gw.lastPrefsLiving, isFalse);
     expect(updated?.living, isFalse);
-
-    // 5. 结尾行动选项开关。
-    await _tapVisible(tester, const Key('play-prefs-turn-options-switch'));
-    expect(gw.lastPrefsPatch?['turnOptions'], isFalse);
     expect(updated?.preferences.turnOptions, isFalse);
+
+    // 6. 回归：再打开切为「不启用」确认后 mode 稳定为 off 不回跳，且「取消」不落盘。
+    await tester.tap(find.text('open-prefs'));
+    await tester.pumpAndSettle();
+    await _selectDropdown(
+      tester,
+      const Key('play-prefs-style-preset-dropdown'),
+      '不启用',
+    );
+    expect(find.byKey(const Key('play-prefs-style-pov-field')), findsNothing);
+    await _tapVisible(tester, const Key('play-prefs-save-btn'));
+    expect(updated?.preferences.style.mode, 'off');
+    expect(updated?.preferences.style.preset, '');
+    expect(updated?.preferences.style.pov, '');
+    expect(updated?.preferences.style.length, '');
+    expect(updated?.preferences.style.custom, '');
+
+    await tester.tap(find.text('open-prefs'));
+    await tester.pumpAndSettle();
+    await _tapVisible(tester, const Key('play-prefs-turn-options-switch'));
+    await _tapVisible(tester, const Key('play-prefs-cancel-btn'));
+    expect(find.byKey(const Key('play-prefs-sheet')), findsNothing);
+    expect(updated?.preferences.turnOptions, isFalse);
+  });
+
+  testWidgets('开局弹窗保留仅补充说明文风且切不启用/跟随默认清空残留字段', (
+    WidgetTester tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(900, 860);
+    addTearDown(tester.view.reset);
+
+    final gw = _NormsTestGateway();
+    final overview = NormsOverviewModel.parse(gw._overviewJson());
+    RoleplayOpeningResult? res;
+    const customOnlyPrefs = PlayPreferencesModel(
+      style: PlayStylePrefsModel(
+        mode: 'custom',
+        preset: '',
+        pov: '第一人称',
+        length: '约 700 字',
+        custom: '多写细节',
+      ),
+    );
+
+    await tester.pumpWidget(
+      _wrapApp(
+        Scaffold(
+          body: Builder(
+            builder: (BuildContext ctx) => ElevatedButton(
+              onPressed: () async {
+                res = await showDialog<RoleplayOpeningResult>(
+                  context: ctx,
+                  builder: (_) => RoleplayOpeningDialog(
+                    openingPlans: const <OpeningPlanItem>[],
+                    characters: const <WorldCharacterGroup>[],
+                    initialPreferences: customOnlyPrefs,
+                    normsOverview: overview,
+                    asDialog: true,
+                  ),
+                );
+              },
+              child: const Text('open-opening'),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    // 1) 未修改偏好直接确认，完整保留 mode=custom, preset='', pov='第一人称'
+    await tester.tap(find.text('open-opening'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('roleplay-opening-prefs-expansion')));
+    await tester.pumpAndSettle();
+    expect(find.text('仅使用补充说明'), findsOneWidget);
+    expect(find.text('跟随作品默认（当前：青简）'), findsOneWidget);
+    await _tapVisible(tester, const Key('roleplay-opening-submit-btn'));
+    expect(res?.preferences?.style.mode, 'custom');
+    expect(res?.preferences?.style.preset, '');
+    expect(res?.preferences?.style.pov, '第一人称');
+    expect(res?.preferences?.style.length, '约 700 字');
+    expect(res?.preferences?.style.custom, '多写细节');
+
+    // 2) 切为「不启用」清空旧 pov / length / custom
+    await tester.tap(find.text('open-opening'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('roleplay-opening-prefs-expansion')));
+    await tester.pumpAndSettle();
+    await _selectDropdown(
+      tester,
+      const Key('opening-prefs-style-preset'),
+      '不启用',
+    );
+    await _tapVisible(tester, const Key('roleplay-opening-submit-btn'));
+    expect(res?.preferences?.style.mode, 'off');
+    expect(res?.preferences?.style.pov, '');
+    expect(res?.preferences?.style.length, '');
+    expect(res?.preferences?.style.custom, '');
   });
 
   testWidgets('开局弹窗「扮演偏好」默认折叠并输出 preferences 与 living', (
@@ -1323,8 +1439,8 @@ void main() {
     expect(find.byKey(const Key('play-turn-options-strip')), findsOneWidget);
     await _tapVisible(tester, const Key('play-tool-prefs'));
     await _tapVisible(tester, const Key('play-prefs-turn-options-switch'));
+    await _tapVisible(tester, const Key('play-prefs-save-btn'));
     expect(gw.preferences['turnOptions'], isFalse);
-    await _tapVisible(tester, const Key('play-prefs-close-btn'));
     expect(find.byKey(const Key('play-turn-options-strip')), findsNothing);
   });
 
@@ -1445,6 +1561,28 @@ void main() {
     await _tapVisible(tester, const Key('book-meta-save-button'));
     expect(gw.lastNovelTextNorms, '内置默认');
     expect(gw.lastNovelStylePreset, '江雨散笔');
+
+    // 验证桌面写作顶栏「写作偏好」按钮打开弹窗、显示跟随作品默认当前值、实时更新「当前生效」摘要并保存
+    await _tapVisible(tester, const Key('novel-tool-prefs'));
+    expect(find.byKey(const Key('novel-prefs-sheet')), findsOneWidget);
+    await _tapVisible(tester, const Key('novel-prefs-book-text-norms-dropdown'));
+    expect(find.text('跟随作品默认（当前：青简）'), findsOneWidget);
+    await tester.tap(find.text('内置默认').last);
+    await tester.pumpAndSettle();
+    await _tapVisible(tester, const Key('novel-prefs-book-style-preset-dropdown'));
+    expect(find.text('跟随作品默认（当前：冷峻简练）'), findsOneWidget);
+    await tester.tap(find.text('江雨散笔').last);
+    await tester.pumpAndSettle();
+    expect(find.text('当前生效：内置默认 · 江雨散笔'), findsOneWidget);
+    await _selectDropdown(
+      tester,
+      const Key('novel-prefs-book-text-norms-dropdown'),
+      '关闭',
+    );
+    expect(find.text('当前生效：关闭 · 江雨散笔'), findsOneWidget);
+    await _tapVisible(tester, const Key('novel-prefs-save-btn'));
+    expect(find.byKey(const Key('novel-prefs-sheet')), findsNothing);
+    expect(gw.lastNovelTextNorms, '关闭');
 
     // 验证故事线编辑弹窗也含规范与文风覆写选择器
     controller.editBranch(
@@ -1631,6 +1769,11 @@ void main() {
       const Key('st-draft-scope-style'),
       '全局',
     );
+    final defaultCb = tester.widget<CheckboxListTile>(
+      find.byKey(const Key('st-set-default-checkbox')),
+    );
+    expect(defaultCb.value, isFalse);
+    await _tapVisible(tester, const Key('st-set-default-checkbox'));
     await _tapVisible(tester, const Key('st-save-drafts-btn'));
 
     expect(
@@ -1693,6 +1836,35 @@ void main() {
 
     await _tapVisible(tester, const Key('st-switch-offline-btn'));
     expect(find.byKey(const Key('st-offline-body-field')), findsOneWidget);
+    final offlineDefaultCb = tester.widget<CheckboxListTile>(
+      find.byKey(const Key('st-offline-set-default-checkbox')),
+    );
+    expect(offlineDefaultCb.value, isFalse);
+    await _enterVisible(
+      tester,
+      const Key('st-offline-body-field'),
+      '用户手改后的合并正文。',
+    );
+    await _selectDropdown(
+      tester,
+      const Key('st-offline-category-dropdown'),
+      '文风',
+    );
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const Key('st-offline-body-field')))
+          .controller
+          ?.text,
+      '用户手改后的合并正文。',
+    );
+    await _tapVisible(tester, const Key('st-offline-preview-btn'));
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const Key('st-offline-body-field')))
+          .controller
+          ?.text,
+      contains('不用破折号与翻案句式。'),
+    );
     await _enterVisible(
       tester,
       const Key('st-offline-name-field'),
@@ -1701,9 +1873,13 @@ void main() {
     await _tapVisible(tester, const Key('st-offline-save-btn'));
 
     expect(
-      gw.savedPresetCalls.any((c) => c['name'] == '离线直合预设'),
+      gw.savedPresetCalls.any(
+        (c) => c['category'] == '文风' && c['name'] == '离线直合预设',
+      ),
       isTrue,
     );
+    expect(gw.projectConfigCalls, isEmpty);
+    await _tapVisible(tester, const Key('norms-cat-文风'));
     expect(find.byKey(const Key('norms-item-project-离线直合预设')), findsOneWidget);
 
     // 2) 模型响应解析失败时展示明确错误横幅

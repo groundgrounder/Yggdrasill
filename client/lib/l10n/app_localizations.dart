@@ -2194,6 +2194,12 @@ abstract class AppLocalizations {
   /// **'结束轮次'**
   String get novelAdaptToFloor;
 
+  /// No description provided for @novelAdaptStylePresetLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'文风预设'**
+  String get novelAdaptStylePresetLabel;
+
   /// No description provided for @novelAdaptStyleLabel.
   ///
   /// In zh, this message translates to:
@@ -7024,6 +7030,12 @@ abstract class AppLocalizations {
   /// **'跟随作品默认'**
   String get normsBindingFollow;
 
+  /// No description provided for @normsBindingFollowWithCurrent.
+  ///
+  /// In zh, this message translates to:
+  /// **'跟随作品默认（当前：{current}）'**
+  String normsBindingFollowWithCurrent(String current);
+
   /// No description provided for @normsBindingOff.
   ///
   /// In zh, this message translates to:
@@ -7246,23 +7258,17 @@ abstract class AppLocalizations {
   /// **'文风'**
   String get playPrefsSectionStyle;
 
-  /// No description provided for @playPrefsStyleModeInherit.
-  ///
-  /// In zh, this message translates to:
-  /// **'跟随默认'**
-  String get playPrefsStyleModeInherit;
-
   /// No description provided for @playPrefsStyleModeOff.
   ///
   /// In zh, this message translates to:
   /// **'不启用'**
   String get playPrefsStyleModeOff;
 
-  /// No description provided for @playPrefsStyleModeCustom.
+  /// No description provided for @playPrefsStyleCustomOnly.
   ///
   /// In zh, this message translates to:
-  /// **'自定义'**
-  String get playPrefsStyleModeCustom;
+  /// **'仅使用补充说明'**
+  String get playPrefsStyleCustomOnly;
 
   /// No description provided for @playPrefsStylePresetLabel.
   ///
@@ -7383,6 +7389,24 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'行动参考'**
   String get playTurnOptionsStripLabel;
+
+  /// No description provided for @novelPrefsTooltip.
+  ///
+  /// In zh, this message translates to:
+  /// **'写作偏好'**
+  String get novelPrefsTooltip;
+
+  /// No description provided for @novelPrefsSheetTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'写作偏好'**
+  String get novelPrefsSheetTitle;
+
+  /// No description provided for @novelPrefsStorylineTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前故事线（{title}）'**
+  String novelPrefsStorylineTitle(String title);
 
   /// No description provided for @novelNormsTextLabel.
   ///

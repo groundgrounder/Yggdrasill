@@ -203,7 +203,11 @@ class _RoleplayOpeningDialogState extends State<RoleplayOpeningDialog> {
     _openingTextNorms = initPrefs.textNorms;
     _openingStylePreset = initPrefs.style.mode == 'off'
         ? '__off__'
-        : (initPrefs.style.mode == 'custom' ? initPrefs.style.preset : '');
+        : (initPrefs.style.mode == 'custom'
+              ? (initPrefs.style.preset.isNotEmpty
+                    ? initPrefs.style.preset
+                    : '__custom_only__')
+              : '');
     _openingLiving = widget.initialLiving;
     _openingTurnOptions = initPrefs.turnOptions;
   }
@@ -250,17 +254,40 @@ class _RoleplayOpeningDialogState extends State<RoleplayOpeningDialog> {
     return widget.characters.where((c) => c.id == _selectedRoleId).firstOrNull;
   }
 
+  String _followTextNormsLabel(AppLocalizations l10n) {
+    final overview = widget.normsOverview;
+    if (overview == null) return l10n.normsBindingFollow;
+    final raw = overview.config.textNorms;
+    final current = raw == kNormsOff
+        ? l10n.normsBindingOff
+        : (raw == kNormsBuiltin ? l10n.normsBindingBuiltin : raw);
+    return l10n.normsBindingFollowWithCurrent(current);
+  }
+
+  String _followStylePresetLabel(AppLocalizations l10n) {
+    final overview = widget.normsOverview;
+    if (overview == null) return l10n.normsBindingFollow;
+    final raw = overview.config.stylePreset;
+    final current = raw == kNormsStyleUnset ? l10n.normsBindingUnset : raw;
+    return l10n.normsBindingFollowWithCurrent(current);
+  }
+
   PlayPreferencesModel? _buildOpeningPreferences() {
-    if (!_prefsDirty && widget.initialPreferences == null) return null;
+    if (!_prefsDirty) return widget.initialPreferences;
     final base = widget.initialPreferences ?? const PlayPreferencesModel();
-    final nextStyle = _openingStylePreset == '__off__'
-        ? base.style.copyWith(mode: 'off', preset: '')
-        : (_openingStylePreset.isEmpty
-              ? base.style.copyWith(mode: 'inherit', preset: '')
-              : base.style.copyWith(
-                  mode: 'custom',
-                  preset: _openingStylePreset,
-                ));
+    final PlayStylePrefsModel nextStyle;
+    if (_openingStylePreset == '__off__') {
+      nextStyle = const PlayStylePrefsModel(mode: 'off');
+    } else if (_openingStylePreset.isEmpty) {
+      nextStyle = const PlayStylePrefsModel(mode: 'inherit');
+    } else if (_openingStylePreset == '__custom_only__') {
+      nextStyle = base.style.copyWith(mode: 'custom', preset: '');
+    } else {
+      nextStyle = base.style.copyWith(
+        mode: 'custom',
+        preset: _openingStylePreset,
+      );
+    }
     return base.copyWith(
       textNorms: _openingTextNorms,
       turnOptions: _openingTurnOptions,
@@ -795,104 +822,119 @@ class _RoleplayOpeningDialogState extends State<RoleplayOpeningDialog> {
                       ),
                       children: <Widget>[
                         const SizedBox(height: 4),
-                        DropdownButtonFormField<String>(
-                          key: const Key('opening-prefs-text-norms'),
-                          initialValue: _openingTextNorms,
-                          isExpanded: true,
-                          decoration: InputDecoration(
-                            labelText: l10n.playPrefsSectionTextNorms,
-                            border: const OutlineInputBorder(),
-                            isDense: true,
+                        KeyedSubtree(
+                          key: ValueKey<String>(
+                            'opening-text-$_openingTextNorms',
                           ),
-                          items: <DropdownMenuItem<String>>[
-                            DropdownMenuItem<String>(
-                              value: 'inherit',
-                              child: Text(l10n.normsBindingFollow),
+                          child: DropdownButtonFormField<String>(
+                            key: const Key('opening-prefs-text-norms'),
+                            initialValue: _openingTextNorms,
+                            isExpanded: true,
+                            decoration: InputDecoration(
+                              labelText: l10n.playPrefsSectionTextNorms,
+                              border: const OutlineInputBorder(),
+                              isDense: true,
                             ),
-                            DropdownMenuItem<String>(
-                              value: 'off',
-                              child: Text(l10n.normsBindingOff),
+                            items: <DropdownMenuItem<String>>[
+                              DropdownMenuItem<String>(
+                                value: 'inherit',
+                                child: Text(_followTextNormsLabel(l10n)),
+                              ),
+                              DropdownMenuItem<String>(
+                                value: 'off',
+                                child: Text(l10n.normsBindingOff),
+                              ),
+                              DropdownMenuItem<String>(
+                                value: 'builtin',
+                                child: Text(l10n.normsBindingBuiltin),
+                              ),
+                              for (final p
+                                  in widget.normsOverview?.textNormsPresets ??
+                                      const <NormPresetModel>[])
+                                if (!p.isBuiltin)
+                                  DropdownMenuItem<String>(
+                                    value: p.name,
+                                    child: Text(p.name),
+                                  ),
+                              if (!const <String>{
+                                    'inherit',
+                                    'off',
+                                    'builtin',
+                                  }.contains(_openingTextNorms) &&
+                                  !(widget.normsOverview?.textNormsPresets.any(
+                                        (p) => p.name == _openingTextNorms,
+                                      ) ??
+                                      false))
+                                DropdownMenuItem<String>(
+                                  value: _openingTextNorms,
+                                  child: Text(_openingTextNorms),
+                                ),
+                            ],
+                            onChanged: (String? next) {
+                              if (next != null) {
+                                setState(() {
+                                  _openingTextNorms = next;
+                                  _prefsDirty = true;
+                                });
+                              }
+                            },
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        KeyedSubtree(
+                          key: ValueKey<String>(
+                            'opening-style-$_openingStylePreset',
+                          ),
+                          child: DropdownButtonFormField<String>(
+                            key: const Key('opening-prefs-style-preset'),
+                            initialValue: _openingStylePreset,
+                            isExpanded: true,
+                            decoration: InputDecoration(
+                              labelText: l10n.playPrefsSectionStyle,
+                              border: const OutlineInputBorder(),
+                              isDense: true,
                             ),
-                            DropdownMenuItem<String>(
-                              value: 'builtin',
-                              child: Text(l10n.normsBindingBuiltin),
-                            ),
-                            for (final p
-                                in widget.normsOverview?.textNormsPresets ??
-                                    const <NormPresetModel>[])
-                              if (!p.isBuiltin)
+                            items: <DropdownMenuItem<String>>[
+                              DropdownMenuItem<String>(
+                                value: '',
+                                child: Text(_followStylePresetLabel(l10n)),
+                              ),
+                              DropdownMenuItem<String>(
+                                value: '__off__',
+                                child: Text(l10n.playPrefsStyleModeOff),
+                              ),
+                              DropdownMenuItem<String>(
+                                value: '__custom_only__',
+                                child: Text(l10n.playPrefsStyleCustomOnly),
+                              ),
+                              for (final p
+                                  in widget.normsOverview?.stylePresets ??
+                                      const <NormPresetModel>[])
                                 DropdownMenuItem<String>(
                                   value: p.name,
                                   child: Text(p.name),
                                 ),
-                            if (!const <String>{
-                                  'inherit',
-                                  'off',
-                                  'builtin',
-                                }.contains(_openingTextNorms) &&
-                                !(widget.normsOverview?.textNormsPresets.any(
-                                      (p) => p.name == _openingTextNorms,
-                                    ) ??
-                                    false))
-                              DropdownMenuItem<String>(
-                                value: _openingTextNorms,
-                                child: Text(_openingTextNorms),
-                              ),
-                          ],
-                          onChanged: (String? next) {
-                            if (next != null) {
-                              setState(() {
-                                _openingTextNorms = next;
-                                _prefsDirty = true;
-                              });
-                            }
-                          },
-                        ),
-                        const SizedBox(height: 8),
-                        DropdownButtonFormField<String>(
-                          key: const Key('opening-prefs-style-preset'),
-                          initialValue: _openingStylePreset,
-                          isExpanded: true,
-                          decoration: InputDecoration(
-                            labelText: l10n.playPrefsSectionStyle,
-                            border: const OutlineInputBorder(),
-                            isDense: true,
+                              if (_openingStylePreset.isNotEmpty &&
+                                  _openingStylePreset != '__off__' &&
+                                  _openingStylePreset != '__custom_only__' &&
+                                  !(widget.normsOverview?.stylePresets.any(
+                                        (p) => p.name == _openingStylePreset,
+                                      ) ??
+                                      false))
+                                DropdownMenuItem<String>(
+                                  value: _openingStylePreset,
+                                  child: Text(_openingStylePreset),
+                                ),
+                            ],
+                            onChanged: (String? next) {
+                              if (next != null) {
+                                setState(() {
+                                  _openingStylePreset = next;
+                                  _prefsDirty = true;
+                                });
+                              }
+                            },
                           ),
-                          items: <DropdownMenuItem<String>>[
-                            DropdownMenuItem<String>(
-                              value: '',
-                              child: Text(l10n.playPrefsStyleModeInherit),
-                            ),
-                            DropdownMenuItem<String>(
-                              value: '__off__',
-                              child: Text(l10n.playPrefsStyleModeOff),
-                            ),
-                            for (final p
-                                in widget.normsOverview?.stylePresets ??
-                                    const <NormPresetModel>[])
-                              DropdownMenuItem<String>(
-                                value: p.name,
-                                child: Text(p.name),
-                              ),
-                            if (_openingStylePreset.isNotEmpty &&
-                                _openingStylePreset != '__off__' &&
-                                !(widget.normsOverview?.stylePresets.any(
-                                      (p) => p.name == _openingStylePreset,
-                                    ) ??
-                                    false))
-                              DropdownMenuItem<String>(
-                                value: _openingStylePreset,
-                                child: Text(_openingStylePreset),
-                              ),
-                          ],
-                          onChanged: (String? next) {
-                            if (next != null) {
-                              setState(() {
-                                _openingStylePreset = next;
-                                _prefsDirty = true;
-                              });
-                            }
-                          },
                         ),
                         const SizedBox(height: 6),
                         SwitchListTile(

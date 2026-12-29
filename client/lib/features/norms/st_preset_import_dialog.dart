@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
+import '../../app.dart';
 import '../../bridge/ygg_bridge.dart';
 import '../../l10n/app_localizations.dart';
 import '../../models/cli_agent_models.dart';
@@ -130,7 +131,9 @@ class _StPresetImportDialogState extends State<StPresetImportDialog> {
   bool _mergingOffline = false;
   bool _disabledExpanded = false;
   bool _filteredExpanded = false;
-  bool _setAsDefault = true;
+  bool _setAsDefault = false;
+  bool _offlineNameEditedByUser = false;
+  bool _offlineBodyEditedByUser = false;
 
   NormsOverviewModel? _overview;
   AppSettings? _settings;
@@ -183,6 +186,17 @@ class _StPresetImportDialogState extends State<StPresetImportDialog> {
         CliAgentsConfigModel.defaults();
     unawaited(_loadCliConfig());
     _bootstrapMetadata();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_settings == null) {
+      final scoped = YggSettingsScope.maybeOf(context);
+      if (scoped != null) {
+        _settings = scoped;
+      }
+    }
   }
 
   void _onCliConfigChanged() {
@@ -310,6 +324,8 @@ class _StPresetImportDialogState extends State<StPresetImportDialog> {
         _expandedEntryIds.clear();
         _disabledExpanded = false;
         _filteredExpanded = false;
+        _offlineNameEditedByUser = false;
+        _offlineBodyEditedByUser = false;
         _offlineNameCtrl.clear();
         _offlineTitleCtrl.text = parsed.summary.sourceName;
         _offlineSummaryCtrl.clear();
@@ -339,7 +355,11 @@ class _StPresetImportDialogState extends State<StPresetImportDialog> {
     }
   }
 
-  Future<void> _buildOfflinePreview(AppLocalizations l10n) async {
+  Future<void> _buildOfflinePreview(
+    AppLocalizations l10n, {
+    bool preserveUserBody = false,
+    bool clearAutoName = false,
+  }) async {
     final parsed = _parsed;
     if (parsed == null || _selectedIds.isEmpty) return;
     setState(() {
@@ -347,13 +367,13 @@ class _StPresetImportDialogState extends State<StPresetImportDialog> {
       _error = null;
     });
     try {
+      final nameInput = clearAutoName ? '' : _offlineNameCtrl.text.trim();
       final payload = jsonEncode(<String, dynamic>{
         'parsed': parsed.toPayloadJson(),
         'options': <String, dynamic>{
           'selectedIds': _selectedIds.toList(),
           'category': _offlineCategory,
-          if (_offlineNameCtrl.text.trim().isNotEmpty)
-            'name': _offlineNameCtrl.text.trim(),
+          if (nameInput.isNotEmpty) 'name': nameInput,
           if (_offlineTitleCtrl.text.trim().isNotEmpty)
             'title': _offlineTitleCtrl.text.trim(),
           if (_offlineSummaryCtrl.text.trim().isNotEmpty)
@@ -367,12 +387,16 @@ class _StPresetImportDialogState extends State<StPresetImportDialog> {
       final merged = StPresetMergeResultModel.parse(raw);
       setState(() {
         _mergingOffline = false;
-        _offlineNameCtrl.text = merged.name;
-        if (_offlineTitleCtrl.text.trim().isEmpty) {
-          _offlineTitleCtrl.text = merged.meta[kNormsMetaTitle]?.toString() ??
-              merged.name;
+        if (clearAutoName || !_offlineNameEditedByUser) {
+          _offlineNameCtrl.text = merged.name;
         }
-        _offlineBodyCtrl.text = merged.body;
+        if (_offlineTitleCtrl.text.trim().isEmpty) {
+          _offlineTitleCtrl.text =
+              merged.meta[kNormsMetaTitle]?.toString() ?? merged.name;
+        }
+        if (!preserveUserBody) {
+          _offlineBodyCtrl.text = merged.body;
+        }
       });
     } catch (err) {
       if (!mounted) return;
@@ -1100,31 +1124,34 @@ class _StPresetImportDialogState extends State<StPresetImportDialog> {
     final effective = _projectScopeAvailable ? value : 'global';
     return SizedBox(
       width: 120,
-      child: DropdownButtonFormField<String>(
-        key: key,
-        initialValue: effective,
-        isExpanded: true,
-        decoration: InputDecoration(
-          labelText: l10n.normsFieldScope,
-          border: const OutlineInputBorder(),
-          isDense: true,
-        ),
-        items: <DropdownMenuItem<String>>[
-          if (_projectScopeAvailable)
-            DropdownMenuItem<String>(
-              value: 'project',
-              child: Text(l10n.normsScopeProject),
-            ),
-          DropdownMenuItem<String>(
-            value: 'global',
-            child: Text(l10n.normsScopeGlobal),
+      child: KeyedSubtree(
+        key: ValueKey<String>('$key-$effective'),
+        child: DropdownButtonFormField<String>(
+          key: key,
+          initialValue: effective,
+          isExpanded: true,
+          decoration: InputDecoration(
+            labelText: l10n.normsFieldScope,
+            border: const OutlineInputBorder(),
+            isDense: true,
           ),
-        ],
-        onChanged: !_projectScopeAvailable || _saving
-            ? null
-            : (String? next) {
-                if (next != null) onChanged(next);
-              },
+          items: <DropdownMenuItem<String>>[
+            if (_projectScopeAvailable)
+              DropdownMenuItem<String>(
+                value: 'project',
+                child: Text(l10n.normsScopeProject),
+              ),
+            DropdownMenuItem<String>(
+              value: 'global',
+              child: Text(l10n.normsScopeGlobal),
+            ),
+          ],
+          onChanged: !_projectScopeAvailable || _saving
+              ? null
+              : (String? next) {
+                  if (next != null) onChanged(next);
+                },
+        ),
       ),
     );
   }
@@ -1521,30 +1548,41 @@ class _StPresetImportDialogState extends State<StPresetImportDialog> {
           children: <Widget>[
             SizedBox(
               width: 150,
-              child: DropdownButtonFormField<String>(
-                key: const Key('st-offline-category-dropdown'),
-                initialValue: _offlineCategory,
-                isExpanded: true,
-                decoration: InputDecoration(
-                  labelText: l10n.stImportOfflineCategoryLabel,
-                  border: const OutlineInputBorder(),
-                  isDense: true,
+              child: KeyedSubtree(
+                key: ValueKey<String>('st-offline-category-$_offlineCategory'),
+                child: DropdownButtonFormField<String>(
+                  key: const Key('st-offline-category-dropdown'),
+                  initialValue: _offlineCategory,
+                  isExpanded: true,
+                  decoration: InputDecoration(
+                    labelText: l10n.stImportOfflineCategoryLabel,
+                    border: const OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                  items: <DropdownMenuItem<String>>[
+                    for (final cat in kNormsCategories)
+                      DropdownMenuItem<String>(
+                        value: cat,
+                        child: Text(_categoryLabel(l10n, cat)),
+                      ),
+                  ],
+                  onChanged: _saving
+                      ? null
+                      : (String? next) {
+                          if (next != null && next != _offlineCategory) {
+                            final clearName = !_offlineNameEditedByUser;
+                            setState(() {
+                              _offlineCategory = next;
+                              if (clearName) _offlineNameCtrl.clear();
+                            });
+                            _buildOfflinePreview(
+                              l10n,
+                              preserveUserBody: _offlineBodyEditedByUser,
+                              clearAutoName: clearName,
+                            );
+                          }
+                        },
                 ),
-                items: <DropdownMenuItem<String>>[
-                  for (final cat in kNormsCategories)
-                    DropdownMenuItem<String>(
-                      value: cat,
-                      child: Text(_categoryLabel(l10n, cat)),
-                    ),
-                ],
-                onChanged: _saving
-                    ? null
-                    : (String? next) {
-                        if (next != null) {
-                          setState(() => _offlineCategory = next);
-                          _buildOfflinePreview(l10n);
-                        }
-                      },
               ),
             ),
             _buildScopeDropdown(
@@ -1557,7 +1595,10 @@ class _StPresetImportDialogState extends State<StPresetImportDialog> {
               key: const Key('st-offline-preview-btn'),
               onPressed: _mergingOffline || _saving
                   ? null
-                  : () => _buildOfflinePreview(l10n),
+                  : () {
+                      _offlineBodyEditedByUser = false;
+                      _buildOfflinePreview(l10n);
+                    },
               icon: const Icon(YggIcons.refresh, size: 14),
               label: Text(l10n.stImportOfflinePreviewBtn),
             ),
@@ -1570,6 +1611,7 @@ class _StPresetImportDialogState extends State<StPresetImportDialog> {
               child: TextField(
                 key: const Key('st-offline-name-field'),
                 controller: _offlineNameCtrl,
+                onChanged: (_) => _offlineNameEditedByUser = true,
                 decoration: InputDecoration(
                   labelText: l10n.normsFieldName,
                   border: const OutlineInputBorder(),
@@ -1605,6 +1647,7 @@ class _StPresetImportDialogState extends State<StPresetImportDialog> {
           controller: _offlineBodyCtrl,
           minLines: 6,
           maxLines: 12,
+          onChanged: (_) => _offlineBodyEditedByUser = true,
           decoration: InputDecoration(
             labelText: l10n.normsFieldBody,
             alignLabelWithHint: true,

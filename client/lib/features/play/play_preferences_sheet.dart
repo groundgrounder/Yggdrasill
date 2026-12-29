@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 
+import '../../app.dart';
 import '../../bridge/ygg_bridge.dart';
 import '../../l10n/app_localizations.dart';
 import '../../models/norms_models.dart';
@@ -11,6 +12,32 @@ import '../../theme/ygg_icons.dart';
 import '../../theme/ygg_tokens.dart';
 import '../../theme/ygg_widgets.dart';
 import '../norms/norms_preset_editor_dialog.dart';
+
+const String _kStyleInheritToken = '__inherit__';
+const String _kStyleOffToken = '__off__';
+const String _kStyleCustomOnlyToken = '__custom_only__';
+
+String _followTextNormsLabel(
+  AppLocalizations l10n,
+  NormsOverviewModel? overview,
+) {
+  if (overview == null) return l10n.normsBindingFollow;
+  final raw = overview.config.textNorms;
+  final current = raw == kNormsOff
+      ? l10n.normsBindingOff
+      : (raw == kNormsBuiltin ? l10n.normsBindingBuiltin : raw);
+  return l10n.normsBindingFollowWithCurrent(current);
+}
+
+String _followStylePresetLabel(
+  AppLocalizations l10n,
+  NormsOverviewModel? overview,
+) {
+  if (overview == null) return l10n.normsBindingFollow;
+  final raw = overview.config.stylePreset;
+  final current = raw == kNormsStyleUnset ? l10n.normsBindingUnset : raw;
+  return l10n.normsBindingFollowWithCurrent(current);
+}
 
 /// 扮演顶栏单一偏好面板（收拢 5 类开关：文本规范、文风/人称/篇幅、旁白角色、动态设定、行动选项）。
 class PlayPreferencesSheet extends StatefulWidget {
@@ -36,8 +63,12 @@ class PlayPreferencesSheet extends StatefulWidget {
 }
 
 class _PlayPreferencesSheetState extends State<PlayPreferencesSheet> {
-  late PlayPreferencesModel _prefs;
+  late String _textNorms;
+  late String _styleSelection;
+  late bool _narratorEnabled;
+  late String _narratorPreset;
   late bool _living;
+  late bool _turnOptions;
   NormsOverviewModel? _overview;
   bool _saving = false;
   String? _error;
@@ -54,21 +85,33 @@ class _PlayPreferencesSheetState extends State<PlayPreferencesSheet> {
   @override
   void initState() {
     super.initState();
-    _prefs = widget.initialSession.preferences;
+    final prefs = widget.initialSession.preferences;
+    _textNorms = prefs.textNorms;
+    _styleSelection = _mapInitialStyleSelection(prefs.style);
+    _narratorEnabled = prefs.narratorPersona.enabled;
+    _narratorPreset = prefs.narratorPersona.preset;
     _living = widget.initialSession.living;
-    _customNormsCtrl = TextEditingController(text: _prefs.textNormsCustom);
-    _styleCustomCtrl = TextEditingController(text: _prefs.style.custom);
-    _stylePovCtrl = TextEditingController(text: _prefs.style.pov);
-    _styleLengthCtrl = TextEditingController(text: _prefs.style.length);
-    _narratorNameCtrl = TextEditingController(text: _prefs.narratorPersona.name);
-    _narratorRoleCtrl = TextEditingController(text: _prefs.narratorPersona.role);
+    _turnOptions = prefs.turnOptions;
+    _customNormsCtrl = TextEditingController(text: prefs.textNormsCustom);
+    _styleCustomCtrl = TextEditingController(text: prefs.style.custom);
+    _stylePovCtrl = TextEditingController(text: prefs.style.pov);
+    _styleLengthCtrl = TextEditingController(text: prefs.style.length);
+    _narratorNameCtrl = TextEditingController(text: prefs.narratorPersona.name);
+    _narratorRoleCtrl = TextEditingController(text: prefs.narratorPersona.role);
     _narratorTraitsCtrl = TextEditingController(
-      text: _prefs.narratorPersona.traits,
+      text: prefs.narratorPersona.traits,
     );
     _narratorVoiceCtrl = TextEditingController(
-      text: _prefs.narratorPersona.voice,
+      text: prefs.narratorPersona.voice,
     );
     _loadOverview();
+  }
+
+  static String _mapInitialStyleSelection(PlayStylePrefsModel style) {
+    if (style.mode == 'off') return _kStyleOffToken;
+    if (style.mode == 'inherit') return _kStyleInheritToken;
+    if (style.preset.isNotEmpty) return style.preset;
+    return _kStyleCustomOnlyToken;
   }
 
   @override
@@ -93,44 +136,12 @@ class _PlayPreferencesSheetState extends State<PlayPreferencesSheet> {
       if (!mounted) return;
       setState(() => _overview = NormsOverviewModel.parse(raw));
     } catch (_) {
-      // 保留既有值，不阻断开关操作。
-    }
-  }
-
-  Future<void> _commitPatch({
-    Map<String, dynamic>? patch,
-    bool? living,
-  }) async {
-    final l10n = AppLocalizations.of(context)!;
-    setState(() {
-      _saving = true;
-      _error = null;
-    });
-    try {
-      final raw = await widget.gateway.storageUpdateSavePreferences(
-        appDataDir: widget.appDataDir,
-        worldId: widget.worldId,
-        patchJson: jsonEncode(patch ?? const <String, dynamic>{}),
-        living: living,
-      );
-      if (!mounted) return;
-      final bundle = WorldSessionBundle.parse(raw);
-      setState(() {
-        _prefs = bundle.preferences;
-        _living = bundle.living;
-        _saving = false;
-      });
-      widget.onSessionUpdated(bundle);
-    } catch (err) {
-      if (!mounted) return;
-      setState(() {
-        _saving = false;
-        _error = l10n.playPrefsSaveFailed(err.toString());
-      });
+      // 保留既有值，不阻断编辑。
     }
   }
 
   Future<void> _openPresetManager(String initialCategory) async {
+    final initialSettings = YggSettingsScope.maybeOf(context);
     if (widget.asDialog) {
       await showDialog<NormsOverviewModel?>(
         context: context,
@@ -140,6 +151,7 @@ class _PlayPreferencesSheetState extends State<PlayPreferencesSheet> {
           worldId: widget.worldId,
           initialCategory: initialCategory,
           initialOverview: _overview,
+          initialSettings: initialSettings,
           onOverviewChanged: (NormsOverviewModel next) {
             if (mounted) setState(() => _overview = next);
           },
@@ -157,6 +169,7 @@ class _PlayPreferencesSheetState extends State<PlayPreferencesSheet> {
           worldId: widget.worldId,
           initialCategory: initialCategory,
           initialOverview: _overview,
+          initialSettings: initialSettings,
           onOverviewChanged: (NormsOverviewModel next) {
             if (mounted) setState(() => _overview = next);
           },
@@ -166,26 +179,87 @@ class _PlayPreferencesSheetState extends State<PlayPreferencesSheet> {
     }
   }
 
-  Future<void> _saveTextFields() async {
-    await _commitPatch(
-      patch: <String, dynamic>{
+  Map<String, dynamic> _buildStylePatch() {
+    if (_styleSelection == _kStyleOffToken) {
+      return <String, dynamic>{
+        'mode': 'off',
+        'preset': '',
+        'custom': '',
+        'pov': '',
+        'length': '',
+      };
+    }
+    final custom = _styleCustomCtrl.text.trim();
+    final pov = _stylePovCtrl.text.trim();
+    final length = _styleLengthCtrl.text.trim();
+    if (_styleSelection == _kStyleInheritToken) {
+      if (custom.isEmpty && pov.isEmpty && length.isEmpty) {
+        return <String, dynamic>{
+          'mode': 'inherit',
+          'preset': '',
+          'custom': '',
+          'pov': '',
+          'length': '',
+        };
+      }
+      final projectDefault = _overview?.config.stylePreset ?? kNormsStyleUnset;
+      return <String, dynamic>{
+        'mode': 'custom',
+        'preset': projectDefault == kNormsStyleUnset ? '' : projectDefault,
+        'custom': custom,
+        'pov': pov,
+        'length': length,
+      };
+    }
+    return <String, dynamic>{
+      'mode': 'custom',
+      'preset': _styleSelection == _kStyleCustomOnlyToken
+          ? ''
+          : _styleSelection,
+      'custom': custom,
+      'pov': pov,
+      'length': length,
+    };
+  }
+
+  Future<void> _confirmAndSave() async {
+    final l10n = AppLocalizations.of(context)!;
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      final patch = <String, dynamic>{
+        'textNorms': _textNorms,
         'textNormsCustom': _customNormsCtrl.text.trim(),
-        'style': <String, dynamic>{
-          'custom': _styleCustomCtrl.text.trim(),
-          'pov': _stylePovCtrl.text.trim(),
-          'length': _styleLengthCtrl.text.trim(),
-        },
+        'style': _buildStylePatch(),
         'narratorPersona': <String, dynamic>{
-          'enabled': _prefs.narratorPersona.enabled,
-          'preset': _prefs.narratorPersona.preset,
+          'enabled': _narratorEnabled,
+          'preset': _narratorPreset,
           'name': _narratorNameCtrl.text.trim(),
           'role': _narratorRoleCtrl.text.trim(),
           'traits': _narratorTraitsCtrl.text.trim(),
           'voice': _narratorVoiceCtrl.text.trim(),
         },
-      },
-      living: _living,
-    );
+        'turnOptions': _turnOptions,
+      };
+      final raw = await widget.gateway.storageUpdateSavePreferences(
+        appDataDir: widget.appDataDir,
+        worldId: widget.worldId,
+        patchJson: jsonEncode(patch),
+        living: _living,
+      );
+      if (!mounted) return;
+      final bundle = WorldSessionBundle.parse(raw);
+      widget.onSessionUpdated(bundle);
+      Navigator.of(context).pop();
+    } catch (err) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _error = l10n.playPrefsSaveFailed(err.toString());
+      });
+    }
   }
 
   Widget _sectionHeader(
@@ -223,7 +297,7 @@ class _PlayPreferencesSheetState extends State<PlayPreferencesSheet> {
       for (final p in overview?.textNormsPresets ?? const <NormPresetModel>[])
         if (!p.isBuiltin) p.name,
     ];
-    final currentTextNorms = _prefs.textNorms;
+    final currentTextNorms = _textNorms;
     final textNormsMissing =
         overview != null &&
         !textOptions.contains(currentTextNorms) &&
@@ -232,18 +306,25 @@ class _PlayPreferencesSheetState extends State<PlayPreferencesSheet> {
       textOptions.add(currentTextNorms);
     }
 
-    final stylePresets = <String>[
-      '',
+    final styleOptions = <String>[
+      _kStyleInheritToken,
+      _kStyleOffToken,
+      _kStyleCustomOnlyToken,
       for (final p in overview?.stylePresets ?? const <NormPresetModel>[])
         p.name,
     ];
-    final curStylePreset = _prefs.style.preset;
+    final curStyleSelection = _styleSelection;
+    final isReservedStyle = const <String>{
+      _kStyleInheritToken,
+      _kStyleOffToken,
+      _kStyleCustomOnlyToken,
+    }.contains(curStyleSelection);
     final stylePresetMissing =
         overview != null &&
-        curStylePreset.isNotEmpty &&
-        !stylePresets.contains(curStylePreset);
-    if (!stylePresets.contains(curStylePreset)) {
-      stylePresets.add(curStylePreset);
+        !isReservedStyle &&
+        !styleOptions.contains(curStyleSelection);
+    if (!styleOptions.contains(curStyleSelection)) {
+      styleOptions.add(curStyleSelection);
     }
 
     final narratorPresets = <String>[
@@ -251,7 +332,7 @@ class _PlayPreferencesSheetState extends State<PlayPreferencesSheet> {
       for (final p in overview?.narratorPresets ?? const <NormPresetModel>[])
         p.name,
     ];
-    final curNarratorPreset = _prefs.narratorPersona.preset;
+    final curNarratorPreset = _narratorPreset;
     if (!narratorPresets.contains(curNarratorPreset)) {
       narratorPresets.add(curNarratorPreset);
     }
@@ -319,52 +400,53 @@ class _PlayPreferencesSheetState extends State<PlayPreferencesSheet> {
                   ),
                 ),
                 const SizedBox(height: 6),
-                DropdownButtonFormField<String>(
-                  key: const Key('play-prefs-text-norms-dropdown'),
-                  initialValue: currentTextNorms,
-                  isExpanded: true,
-                  decoration: const InputDecoration(
-                    border: OutlineInputBorder(),
-                    isDense: true,
-                  ),
-                  items: <DropdownMenuItem<String>>[
-                    for (final val in textOptions)
-                      DropdownMenuItem<String>(
-                        value: val,
-                        child: Row(
-                          children: <Widget>[
-                            Expanded(
-                              child: Text(
-                                val == 'inherit'
-                                    ? l10n.normsBindingFollow
-                                    : (val == 'off'
-                                          ? l10n.normsBindingOff
-                                          : (val == 'builtin'
-                                                ? l10n.normsBindingBuiltin
-                                                : val)),
-                                overflow: TextOverflow.ellipsis,
+                KeyedSubtree(
+                  key: ValueKey<String>('play-prefs-text-$currentTextNorms'),
+                  child: DropdownButtonFormField<String>(
+                    key: const Key('play-prefs-text-norms-dropdown'),
+                    initialValue: currentTextNorms,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                    items: <DropdownMenuItem<String>>[
+                      for (final val in textOptions)
+                        DropdownMenuItem<String>(
+                          value: val,
+                          child: Row(
+                            children: <Widget>[
+                              Expanded(
+                                child: Text(
+                                  val == 'inherit'
+                                      ? _followTextNormsLabel(l10n, overview)
+                                      : (val == 'off'
+                                            ? l10n.normsBindingOff
+                                            : (val == 'builtin'
+                                                  ? l10n.normsBindingBuiltin
+                                                  : val)),
+                                  overflow: TextOverflow.ellipsis,
+                                ),
                               ),
-                            ),
-                            if (val == currentTextNorms && textNormsMissing)
-                              YggPill(
-                                label: l10n.normsMissingPresetBadge,
-                                foreground: tokens.semanticWarning,
-                                background: tokens.semanticWarningSoft,
-                                compact: true,
-                              ),
-                          ],
+                              if (val == currentTextNorms && textNormsMissing)
+                                YggPill(
+                                  label: l10n.normsMissingPresetBadge,
+                                  foreground: tokens.semanticWarning,
+                                  background: tokens.semanticWarningSoft,
+                                  compact: true,
+                                ),
+                            ],
+                          ),
                         ),
-                      ),
-                  ],
-                  onChanged: _saving
-                      ? null
-                      : (String? next) {
-                          if (next != null) {
-                            _commitPatch(
-                              patch: <String, dynamic>{'textNorms': next},
-                            );
-                          }
-                        },
+                    ],
+                    onChanged: _saving
+                        ? null
+                        : (String? next) {
+                            if (next != null) {
+                              setState(() => _textNorms = next);
+                            }
+                          },
+                  ),
                 ),
                 const SizedBox(height: 8),
                 TextField(
@@ -372,7 +454,6 @@ class _PlayPreferencesSheetState extends State<PlayPreferencesSheet> {
                   controller: _customNormsCtrl,
                   minLines: 1,
                   maxLines: 3,
-                  onEditingComplete: _saveTextFields,
                   decoration: InputDecoration(
                     labelText: l10n.playPrefsCustomNormsLabel,
                     hintText: l10n.playPrefsCustomNormsHint,
@@ -394,43 +475,11 @@ class _PlayPreferencesSheetState extends State<PlayPreferencesSheet> {
                   ),
                 ),
                 const SizedBox(height: 6),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: YggSegmentedControl<String>(
-                    key: const Key('play-prefs-style-mode-segmented'),
-                    value: _prefs.style.mode,
-                    onChanged: (String next) {
-                      if (_saving) return;
-                      _commitPatch(
-                        patch: <String, dynamic>{
-                          'style': <String, dynamic>{'mode': next},
-                        },
-                      );
-                    },
-                    options: <YggSegmentedOption<String>>[
-                      YggSegmentedOption<String>(
-                        value: 'inherit',
-                        label: l10n.playPrefsStyleModeInherit,
-                        itemKey: const Key('play-prefs-style-inherit'),
-                      ),
-                      YggSegmentedOption<String>(
-                        value: 'off',
-                        label: l10n.playPrefsStyleModeOff,
-                        itemKey: const Key('play-prefs-style-off'),
-                      ),
-                      YggSegmentedOption<String>(
-                        value: 'custom',
-                        label: l10n.playPrefsStyleModeCustom,
-                        itemKey: const Key('play-prefs-style-custom'),
-                      ),
-                    ],
-                  ),
-                ),
-                if (_prefs.style.mode == 'custom') ...<Widget>[
-                  const SizedBox(height: 8),
-                  DropdownButtonFormField<String>(
+                KeyedSubtree(
+                  key: ValueKey<String>('play-prefs-style-$curStyleSelection'),
+                  child: DropdownButtonFormField<String>(
                     key: const Key('play-prefs-style-preset-dropdown'),
-                    initialValue: curStylePreset,
+                    initialValue: curStyleSelection,
                     isExpanded: true,
                     decoration: InputDecoration(
                       labelText: l10n.playPrefsStylePresetLabel,
@@ -438,18 +487,26 @@ class _PlayPreferencesSheetState extends State<PlayPreferencesSheet> {
                       isDense: true,
                     ),
                     items: <DropdownMenuItem<String>>[
-                      for (final val in stylePresets)
+                      for (final val in styleOptions)
                         DropdownMenuItem<String>(
                           value: val,
                           child: Row(
                             children: <Widget>[
                               Expanded(
                                 child: Text(
-                                  val.isEmpty ? l10n.normsBindingUnset : val,
+                                  val == _kStyleInheritToken
+                                      ? _followStylePresetLabel(l10n, overview)
+                                      : (val == _kStyleOffToken
+                                            ? l10n.playPrefsStyleModeOff
+                                            : (val == _kStyleCustomOnlyToken
+                                                  ? l10n
+                                                        .playPrefsStyleCustomOnly
+                                                  : val)),
                                   overflow: TextOverflow.ellipsis,
                                 ),
                               ),
-                              if (val == curStylePreset && stylePresetMissing)
+                              if (val == curStyleSelection &&
+                                  stylePresetMissing)
                                 YggPill(
                                   label: l10n.normsMissingPresetBadge,
                                   foreground: tokens.semanticWarning,
@@ -464,17 +521,12 @@ class _PlayPreferencesSheetState extends State<PlayPreferencesSheet> {
                         ? null
                         : (String? next) {
                             if (next != null) {
-                              _commitPatch(
-                                patch: <String, dynamic>{
-                                  'style': <String, dynamic>{
-                                    'mode': 'custom',
-                                    'preset': next,
-                                  },
-                                },
-                              );
+                              setState(() => _styleSelection = next);
                             }
                           },
                   ),
+                ),
+                if (curStyleSelection != _kStyleOffToken) ...<Widget>[
                   const SizedBox(height: 8),
                   Row(
                     children: <Widget>[
@@ -482,7 +534,6 @@ class _PlayPreferencesSheetState extends State<PlayPreferencesSheet> {
                         child: TextField(
                           key: const Key('play-prefs-style-pov-field'),
                           controller: _stylePovCtrl,
-                          onEditingComplete: _saveTextFields,
                           decoration: InputDecoration(
                             labelText: l10n.playPrefsStylePovLabel,
                             hintText: l10n.playPrefsStylePovHint,
@@ -496,7 +547,6 @@ class _PlayPreferencesSheetState extends State<PlayPreferencesSheet> {
                         child: TextField(
                           key: const Key('play-prefs-style-length-field'),
                           controller: _styleLengthCtrl,
-                          onEditingComplete: _saveTextFields,
                           decoration: InputDecoration(
                             labelText: l10n.playPrefsStyleLengthLabel,
                             hintText: l10n.playPrefsStyleLengthHint,
@@ -513,7 +563,6 @@ class _PlayPreferencesSheetState extends State<PlayPreferencesSheet> {
                     controller: _styleCustomCtrl,
                     minLines: 1,
                     maxLines: 2,
-                    onEditingComplete: _saveTextFields,
                     decoration: InputDecoration(
                       labelText: l10n.playPrefsStyleCustomLabel,
                       border: const OutlineInputBorder(),
@@ -530,51 +579,43 @@ class _PlayPreferencesSheetState extends State<PlayPreferencesSheet> {
                   contentPadding: EdgeInsets.zero,
                   dense: true,
                   title: Text(l10n.playPrefsNarratorEnable),
-                  value: _prefs.narratorPersona.enabled,
+                  value: _narratorEnabled,
                   onChanged: _saving
                       ? null
-                      : (bool next) => _commitPatch(
-                          patch: <String, dynamic>{
-                            'narratorPersona': <String, dynamic>{
-                              'enabled': next,
-                            },
-                          },
-                        ),
+                      : (bool next) => setState(() => _narratorEnabled = next),
                 ),
-                if (_prefs.narratorPersona.enabled) ...<Widget>[
-                  DropdownButtonFormField<String>(
-                    key: const Key('play-prefs-narrator-preset-dropdown'),
-                    initialValue: curNarratorPreset,
-                    isExpanded: true,
-                    decoration: InputDecoration(
-                      labelText: l10n.playPrefsNarratorPresetLabel,
-                      border: const OutlineInputBorder(),
-                      isDense: true,
+                if (_narratorEnabled) ...<Widget>[
+                  KeyedSubtree(
+                    key: ValueKey<String>(
+                      'play-prefs-narrator-$curNarratorPreset',
                     ),
-                    items: <DropdownMenuItem<String>>[
-                      for (final val in narratorPresets)
-                        DropdownMenuItem<String>(
-                          value: val,
-                          child: Text(
-                            val.isEmpty ? l10n.playPrefsNarratorNone : val,
-                            overflow: TextOverflow.ellipsis,
+                    child: DropdownButtonFormField<String>(
+                      key: const Key('play-prefs-narrator-preset-dropdown'),
+                      initialValue: curNarratorPreset,
+                      isExpanded: true,
+                      decoration: InputDecoration(
+                        labelText: l10n.playPrefsNarratorPresetLabel,
+                        border: const OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                      items: <DropdownMenuItem<String>>[
+                        for (final val in narratorPresets)
+                          DropdownMenuItem<String>(
+                            value: val,
+                            child: Text(
+                              val.isEmpty ? l10n.playPrefsNarratorNone : val,
+                              overflow: TextOverflow.ellipsis,
+                            ),
                           ),
-                        ),
-                    ],
-                    onChanged: _saving
-                        ? null
-                        : (String? next) {
-                            if (next != null) {
-                              _commitPatch(
-                                patch: <String, dynamic>{
-                                  'narratorPersona': <String, dynamic>{
-                                    'enabled': true,
-                                    'preset': next,
-                                  },
-                                },
-                              );
-                            }
-                          },
+                      ],
+                      onChanged: _saving
+                          ? null
+                          : (String? next) {
+                              if (next != null) {
+                                setState(() => _narratorPreset = next);
+                              }
+                            },
+                    ),
                   ),
                   const SizedBox(height: 8),
                   Row(
@@ -583,7 +624,6 @@ class _PlayPreferencesSheetState extends State<PlayPreferencesSheet> {
                         child: TextField(
                           key: const Key('play-prefs-narrator-name'),
                           controller: _narratorNameCtrl,
-                          onEditingComplete: _saveTextFields,
                           decoration: InputDecoration(
                             labelText: l10n.normsFieldNarratorName,
                             border: const OutlineInputBorder(),
@@ -596,7 +636,6 @@ class _PlayPreferencesSheetState extends State<PlayPreferencesSheet> {
                         child: TextField(
                           key: const Key('play-prefs-narrator-role'),
                           controller: _narratorRoleCtrl,
-                          onEditingComplete: _saveTextFields,
                           decoration: InputDecoration(
                             labelText: l10n.normsFieldNarratorRole,
                             border: const OutlineInputBorder(),
@@ -613,7 +652,6 @@ class _PlayPreferencesSheetState extends State<PlayPreferencesSheet> {
                         child: TextField(
                           key: const Key('play-prefs-narrator-traits'),
                           controller: _narratorTraitsCtrl,
-                          onEditingComplete: _saveTextFields,
                           decoration: InputDecoration(
                             labelText: l10n.normsFieldNarratorTraits,
                             border: const OutlineInputBorder(),
@@ -626,7 +664,6 @@ class _PlayPreferencesSheetState extends State<PlayPreferencesSheet> {
                         child: TextField(
                           key: const Key('play-prefs-narrator-voice'),
                           controller: _narratorVoiceCtrl,
-                          onEditingComplete: _saveTextFields,
                           decoration: InputDecoration(
                             labelText: l10n.normsFieldNarratorVoice,
                             border: const OutlineInputBorder(),
@@ -653,7 +690,9 @@ class _PlayPreferencesSheetState extends State<PlayPreferencesSheet> {
                     ),
                   ),
                   value: _living,
-                  onChanged: _saving ? null : (bool next) => _commitPatch(living: next),
+                  onChanged: _saving
+                      ? null
+                      : (bool next) => setState(() => _living = next),
                 ),
                 const SizedBox(height: 8),
 
@@ -674,12 +713,10 @@ class _PlayPreferencesSheetState extends State<PlayPreferencesSheet> {
                       color: tokens.inkSecondary,
                     ),
                   ),
-                  value: _prefs.turnOptions,
+                  value: _turnOptions,
                   onChanged: _saving
                       ? null
-                      : (bool next) => _commitPatch(
-                          patch: <String, dynamic>{'turnOptions': next},
-                        ),
+                      : (bool next) => setState(() => _turnOptions = next),
                 ),
               ],
             ),
@@ -689,11 +726,17 @@ class _PlayPreferencesSheetState extends State<PlayPreferencesSheet> {
         Row(
           mainAxisAlignment: MainAxisAlignment.end,
           children: <Widget>[
+            TextButton(
+              key: const Key('play-prefs-cancel-btn'),
+              onPressed: _saving ? null : () => Navigator.of(context).pop(),
+              child: Text(l10n.commonCancel),
+            ),
+            const SizedBox(width: 8),
             FilledButton.icon(
               key: const Key('play-prefs-save-btn'),
-              onPressed: _saving ? null : _saveTextFields,
-              icon: const Icon(YggIcons.save, size: 15),
-              label: Text(l10n.commonSave),
+              onPressed: _saving ? null : _confirmAndSave,
+              icon: const Icon(YggIcons.check, size: 15),
+              label: Text(l10n.commonConfirm),
             ),
           ],
         ),

@@ -1135,6 +1135,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get novelAdaptToFloor => '结束轮次';
 
   @override
+  String get novelAdaptStylePresetLabel => '文风预设';
+
+  @override
   String get novelAdaptStyleLabel => '文风要求（可选）';
 
   @override
@@ -3776,6 +3779,11 @@ class AppLocalizationsZh extends AppLocalizations {
   String get normsBindingFollow => '跟随作品默认';
 
   @override
+  String normsBindingFollowWithCurrent(String current) {
+    return '跟随作品默认（当前：$current）';
+  }
+
+  @override
   String get normsBindingOff => '关闭';
 
   @override
@@ -3889,13 +3897,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get playPrefsSectionStyle => '文风';
 
   @override
-  String get playPrefsStyleModeInherit => '跟随默认';
-
-  @override
   String get playPrefsStyleModeOff => '不启用';
 
   @override
-  String get playPrefsStyleModeCustom => '自定义';
+  String get playPrefsStyleCustomOnly => '仅使用补充说明';
 
   @override
   String get playPrefsStylePresetLabel => '文风预设';
@@ -3958,6 +3963,17 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get playTurnOptionsStripLabel => '行动参考';
+
+  @override
+  String get novelPrefsTooltip => '写作偏好';
+
+  @override
+  String get novelPrefsSheetTitle => '写作偏好';
+
+  @override
+  String novelPrefsStorylineTitle(String title) {
+    return '当前故事线（$title）';
+  }
 
   @override
   String get novelNormsTextLabel => '文本规范';

@@ -356,6 +356,7 @@ class _NovelPageState extends State<NovelPage> {
   ChangeNotifier? _cliNotifier;
   NovelWorkspaceModel? _workspace;
   WorldGraphModel? _graph;
+  NormsOverviewModel? _normsOverview;
   bool _loading = true;
   String? _error;
 
@@ -1026,6 +1027,10 @@ class _NovelPageState extends State<NovelPage> {
         appDataDir: widget.appDataDir,
         worldId: widget.worldId,
         initialNormsOverview: overview,
+        initialSettings: _settings,
+        onOverviewChanged: (NormsOverviewModel next) {
+          if (mounted) setState(() => _normsOverview = next);
+        },
       ),
     );
     if (result == null || result.title.isEmpty) return;
@@ -1161,6 +1166,7 @@ class _NovelPageState extends State<NovelPage> {
         worldId: widget.worldId,
       );
       overview = NormsOverviewModel.parse(rawOv);
+      if (mounted) _normsOverview = overview;
     } catch (err) {
       if (mounted) _showSnack(err.toString());
       return;
@@ -1179,6 +1185,10 @@ class _NovelPageState extends State<NovelPage> {
         appDataDir: widget.appDataDir,
         worldId: widget.worldId,
         initialNormsOverview: overview,
+        initialSettings: _settings,
+        onOverviewChanged: (NormsOverviewModel next) {
+          if (mounted) setState(() => _normsOverview = next);
+        },
       ),
     );
     if (res == null) return;
@@ -1498,6 +1508,75 @@ class _NovelPageState extends State<NovelPage> {
     }
   }
 
+  Future<void> _openNovelPreferencesSheet() async {
+    final ws = _workspace;
+    if (ws == null) return;
+    NormsOverviewModel? overview;
+    try {
+      final rawOv = await widget.gateway.normsLoadOverview(
+        appDataDir: widget.appDataDir,
+        worldId: widget.worldId,
+      );
+      overview = NormsOverviewModel.parse(rawOv);
+      if (mounted) _normsOverview = overview;
+    } catch (err) {
+      if (mounted) _showSnack(err.toString());
+      return;
+    }
+    if (!mounted) return;
+    final activeBranchId = _activeChapter?.branchId ?? 'main';
+    final activeBranch = activeBranchId != 'main'
+        ? ws.branchById(activeBranchId)
+        : null;
+    if (widget.embeddedInIde) {
+      await showDialog<void>(
+        context: context,
+        builder: (_) => _NovelPreferencesSheet(
+          workspace: ws,
+          activeBranch: activeBranch,
+          gateway: widget.gateway,
+          appDataDir: widget.appDataDir,
+          worldId: widget.worldId,
+          initialNormsOverview: overview,
+          initialSettings: _settings,
+          asDialog: true,
+          onOverviewChanged: (NormsOverviewModel next) {
+            if (mounted) setState(() => _normsOverview = next);
+          },
+          onWorkspaceUpdated: (NovelWorkspaceModel nextWs) {
+            if (!mounted) return;
+            setState(() => _workspace = nextWs);
+            _emitHeaderState();
+          },
+        ),
+      );
+    } else {
+      await showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        backgroundColor: Colors.transparent,
+        builder: (_) => _NovelPreferencesSheet(
+          workspace: ws,
+          activeBranch: activeBranch,
+          gateway: widget.gateway,
+          appDataDir: widget.appDataDir,
+          worldId: widget.worldId,
+          initialNormsOverview: overview,
+          initialSettings: _settings,
+          asDialog: false,
+          onOverviewChanged: (NormsOverviewModel next) {
+            if (mounted) setState(() => _normsOverview = next);
+          },
+          onWorkspaceUpdated: (NovelWorkspaceModel nextWs) {
+            if (!mounted) return;
+            setState(() => _workspace = nextWs);
+            _emitHeaderState();
+          },
+        ),
+      );
+    }
+  }
+
   Future<void> _openPlayAdaptDialog() async {
     final l10n = AppLocalizations.of(context)!;
     _closeDrawerIfOpen();
@@ -1509,6 +1588,7 @@ class _NovelPageState extends State<NovelPage> {
         worldId: widget.worldId,
         settings: _settings,
         targetBranchId: _activeChapter?.branchId ?? 'main',
+        initialNormsOverview: _normsOverview,
         onOpenSettings: _openSettings,
       ),
     );
@@ -1913,6 +1993,14 @@ class _NovelPageState extends State<NovelPage> {
                 icon: YggIcons.worldRef,
                 label: l10n.novelToolWorldRef,
                 onTap: _openWorldRefSheet,
+              ),
+            ),
+            Expanded(
+              child: _NovelToolButton(
+                buttonKey: const Key('novel-tool-prefs'),
+                icon: YggIcons.playPrefs,
+                label: l10n.novelPrefsTooltip,
+                onTap: _workspace == null ? null : _openNovelPreferencesSheet,
               ),
             ),
             Expanded(
@@ -2523,6 +2611,15 @@ class _NovelPageState extends State<NovelPage> {
         onTap: _openWorldRefSheet,
       ),
       _DesktopIconToolbarAction(
+        id: 'prefs',
+        buttonKey: const Key('novel-tool-prefs'),
+        menuItemKey: const Key('novel-more-prefs'),
+        icon: YggIcons.playPrefs,
+        tooltip: l10n.novelPrefsTooltip,
+        menuLabel: l10n.novelPrefsTooltip,
+        onTap: _workspace == null ? null : _openNovelPreferencesSheet,
+      ),
+      _DesktopIconToolbarAction(
         id: 'export',
         buttonKey: const Key('novel-tool-export'),
         menuItemKey: const Key('novel-more-export'),
@@ -3001,6 +3098,8 @@ class _BranchEditorDialog extends StatefulWidget {
     required this.appDataDir,
     required this.worldId,
     this.initialNormsOverview,
+    this.initialSettings,
+    this.onOverviewChanged,
   });
 
   final NovelWhatIfBranchModel? existing;
@@ -3009,6 +3108,8 @@ class _BranchEditorDialog extends StatefulWidget {
   final String appDataDir;
   final String worldId;
   final NormsOverviewModel? initialNormsOverview;
+  final AppSettings? initialSettings;
+  final ValueChanged<NormsOverviewModel>? onOverviewChanged;
 
   @override
   State<_BranchEditorDialog> createState() => _BranchEditorDialogState();
@@ -3104,28 +3205,33 @@ class _BranchEditorDialogState extends State<_BranchEditorDialog> {
               ),
               if (worldlines.isNotEmpty) ...<Widget>[
                 const SizedBox(height: YggSpacing.sm + 4),
-                DropdownButtonFormField<String?>(
-                  initialValue: worldlines.any((w) => w.id == _worldlineId)
-                      ? _worldlineId
-                      : null,
-                  isExpanded: true,
-                  decoration: InputDecoration(
-                    labelText: l10n.novelAnchorFieldWorldline,
-                    border: const OutlineInputBorder(),
-                    isDense: true,
+                KeyedSubtree(
+                  key: ValueKey<String>(
+                    'branch-worldline-${worldlines.any((w) => w.id == _worldlineId) ? _worldlineId : ''}',
                   ),
-                  items: <DropdownMenuItem<String?>>[
-                    DropdownMenuItem<String?>(
-                      value: null,
-                      child: Text(l10n.stateLabelWorldlineDefault),
+                  child: DropdownButtonFormField<String?>(
+                    initialValue: worldlines.any((w) => w.id == _worldlineId)
+                        ? _worldlineId
+                        : null,
+                    isExpanded: true,
+                    decoration: InputDecoration(
+                      labelText: l10n.novelAnchorFieldWorldline,
+                      border: const OutlineInputBorder(),
+                      isDense: true,
                     ),
-                    for (final wl in worldlines)
+                    items: <DropdownMenuItem<String?>>[
                       DropdownMenuItem<String?>(
-                        value: wl.id,
-                        child: Text(wl.name),
+                        value: null,
+                        child: Text(l10n.stateLabelWorldlineDefault),
                       ),
-                  ],
-                  onChanged: (String? v) => setState(() => _worldlineId = v),
+                      for (final wl in worldlines)
+                        DropdownMenuItem<String?>(
+                          value: wl.id,
+                          child: Text(wl.name),
+                        ),
+                    ],
+                    onChanged: (String? v) => setState(() => _worldlineId = v),
+                  ),
                 ),
               ],
               if (events.isNotEmpty) ...<Widget>[
@@ -3173,8 +3279,10 @@ class _BranchEditorDialogState extends State<_BranchEditorDialog> {
                       appDataDir: widget.appDataDir,
                       worldId: widget.worldId,
                       initialOverview: _normsOverview,
+                      initialSettings: widget.initialSettings,
                       onOverviewChanged: (NormsOverviewModel next) {
                         if (mounted) setState(() => _normsOverview = next);
+                        widget.onOverviewChanged?.call(next);
                       },
                     ),
                   );
@@ -3207,6 +3315,75 @@ class _BranchEditorDialogState extends State<_BranchEditorDialog> {
       ],
     );
   }
+}
+
+String _novelFollowTextNormsLabel(
+  AppLocalizations l10n,
+  NormsOverviewModel? overview,
+) {
+  if (overview == null) return l10n.normsBindingFollow;
+  final raw = overview.config.textNorms;
+  final current = raw == kNormsOff
+      ? l10n.normsBindingOff
+      : (raw == kNormsBuiltin ? l10n.normsBindingBuiltin : raw);
+  return l10n.normsBindingFollowWithCurrent(current);
+}
+
+String _novelFollowStylePresetLabel(
+  AppLocalizations l10n,
+  NormsOverviewModel? overview,
+) {
+  if (overview == null) return l10n.normsBindingFollow;
+  final raw = overview.config.stylePreset;
+  final current = raw == kNormsStyleUnset ? l10n.normsBindingUnset : raw;
+  return l10n.normsBindingFollowWithCurrent(current);
+}
+
+({String textLabel, String styleLabel}) _resolveNovelEffectiveNormsLabels(
+  AppLocalizations l10n, {
+  required String bookTextNorms,
+  required String bookStylePreset,
+  String? branchTextNorms,
+  String? branchStylePreset,
+  required NormsOverviewModel? overview,
+  Map<String, dynamic>? fallbackEffective,
+}) {
+  final chosenText =
+      (branchTextNorms != null && branchTextNorms != kNormsFollowProject)
+      ? branchTextNorms
+      : bookTextNorms;
+  final String resolvedText;
+  if (chosenText == kNormsFollowProject) {
+    resolvedText = overview != null
+        ? overview.config.textNorms
+        : (fallbackEffective?['textNorms']?['active']?.toString() ??
+              l10n.normsBindingFollow);
+  } else {
+    resolvedText = chosenText;
+  }
+  final textLabel = resolvedText == kNormsOff
+      ? l10n.normsBindingOff
+      : (resolvedText == kNormsBuiltin
+            ? l10n.normsBindingBuiltin
+            : resolvedText);
+
+  final chosenStyle =
+      (branchStylePreset != null && branchStylePreset != kNormsFollowProject)
+      ? branchStylePreset
+      : bookStylePreset;
+  final String resolvedStyle;
+  if (chosenStyle == kNormsFollowProject) {
+    resolvedStyle = overview != null
+        ? overview.config.stylePreset
+        : (fallbackEffective?['style']?['active']?.toString() ??
+              l10n.normsBindingFollow);
+  } else {
+    resolvedStyle = chosenStyle;
+  }
+  final styleLabel = resolvedStyle == kNormsStyleUnset
+      ? l10n.playPrefsStyleModeOff
+      : resolvedStyle;
+  return (textLabel: textLabel, styleLabel: styleLabel);
 }
 
 class _NovelNormsSelectors extends StatelessWidget {
@@ -3286,90 +3463,459 @@ class _NovelNormsSelectors extends StatelessWidget {
             ),
           ],
         ),
-        DropdownButtonFormField<String>(
-          key: Key('$keyPrefix-text-norms-dropdown'),
-          initialValue: textNorms,
-          isExpanded: true,
-          decoration: InputDecoration(
-            labelText: l10n.novelNormsTextLabel,
-            border: const OutlineInputBorder(),
-            isDense: true,
-          ),
-          items: <DropdownMenuItem<String>>[
-            for (final val in textOptions)
-              DropdownMenuItem<String>(
-                value: val,
-                child: Row(
-                  children: <Widget>[
-                    Expanded(
-                      child: Text(
-                        val == kNormsFollowProject
-                            ? l10n.normsBindingFollow
-                            : (val == kNormsOff
-                                  ? l10n.normsBindingOff
-                                  : (val == kNormsBuiltin
-                                        ? l10n.normsBindingBuiltin
-                                        : val)),
-                        overflow: TextOverflow.ellipsis,
+        KeyedSubtree(
+          key: ValueKey<String>('$keyPrefix-text-$textNorms'),
+          child: DropdownButtonFormField<String>(
+            key: Key('$keyPrefix-text-norms-dropdown'),
+            initialValue: textNorms,
+            isExpanded: true,
+            decoration: InputDecoration(
+              labelText: l10n.novelNormsTextLabel,
+              border: const OutlineInputBorder(),
+              isDense: true,
+            ),
+            items: <DropdownMenuItem<String>>[
+              for (final val in textOptions)
+                DropdownMenuItem<String>(
+                  value: val,
+                  child: Row(
+                    children: <Widget>[
+                      Expanded(
+                        child: Text(
+                          val == kNormsFollowProject
+                              ? _novelFollowTextNormsLabel(l10n, overview)
+                              : (val == kNormsOff
+                                    ? l10n.normsBindingOff
+                                    : (val == kNormsBuiltin
+                                          ? l10n.normsBindingBuiltin
+                                          : val)),
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
-                    ),
-                    if (val == textNorms && textMissing)
-                      YggPill(
-                        label: l10n.normsMissingPresetBadge,
-                        foreground: tokens.semanticWarning,
-                        background: tokens.semanticWarningSoft,
-                        compact: true,
-                      ),
-                  ],
+                      if (val == textNorms && textMissing)
+                        YggPill(
+                          label: l10n.normsMissingPresetBadge,
+                          foreground: tokens.semanticWarning,
+                          background: tokens.semanticWarningSoft,
+                          compact: true,
+                        ),
+                    ],
+                  ),
                 ),
-              ),
-          ],
-          onChanged: (String? next) {
-            if (next != null) onTextNormsChanged(next);
-          },
+            ],
+            onChanged: (String? next) {
+              if (next != null) onTextNormsChanged(next);
+            },
+          ),
         ),
         const SizedBox(height: YggSpacing.sm + 4),
-        DropdownButtonFormField<String>(
-          key: Key('$keyPrefix-style-preset-dropdown'),
-          initialValue: stylePreset,
-          isExpanded: true,
-          decoration: InputDecoration(
-            labelText: l10n.novelNormsStyleLabel,
-            border: const OutlineInputBorder(),
-            isDense: true,
-          ),
-          items: <DropdownMenuItem<String>>[
-            for (final val in styleOptions)
-              DropdownMenuItem<String>(
-                value: val,
-                child: Row(
-                  children: <Widget>[
-                    Expanded(
-                      child: Text(
-                        val == kNormsFollowProject
-                            ? l10n.normsBindingFollow
-                            : (val == kNormsStyleUnset
-                                  ? l10n.normsBindingUnset
-                                  : val),
-                        overflow: TextOverflow.ellipsis,
+        KeyedSubtree(
+          key: ValueKey<String>('$keyPrefix-style-$stylePreset'),
+          child: DropdownButtonFormField<String>(
+            key: Key('$keyPrefix-style-preset-dropdown'),
+            initialValue: stylePreset,
+            isExpanded: true,
+            decoration: InputDecoration(
+              labelText: l10n.novelNormsStyleLabel,
+              border: const OutlineInputBorder(),
+              isDense: true,
+            ),
+            items: <DropdownMenuItem<String>>[
+              for (final val in styleOptions)
+                DropdownMenuItem<String>(
+                  value: val,
+                  child: Row(
+                    children: <Widget>[
+                      Expanded(
+                        child: Text(
+                          val == kNormsFollowProject
+                              ? _novelFollowStylePresetLabel(l10n, overview)
+                              : (val == kNormsStyleUnset
+                                    ? l10n.playPrefsStyleModeOff
+                                    : val),
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
-                    ),
-                    if (val == stylePreset && styleMissing)
-                      YggPill(
-                        label: l10n.normsMissingPresetBadge,
-                        foreground: tokens.semanticWarning,
-                        background: tokens.semanticWarningSoft,
-                        compact: true,
-                      ),
-                  ],
+                      if (val == stylePreset && styleMissing)
+                        YggPill(
+                          label: l10n.normsMissingPresetBadge,
+                          foreground: tokens.semanticWarning,
+                          background: tokens.semanticWarningSoft,
+                          compact: true,
+                        ),
+                    ],
+                  ),
                 ),
-              ),
-          ],
-          onChanged: (String? next) {
-            if (next != null) onStylePresetChanged(next);
-          },
+            ],
+            onChanged: (String? next) {
+              if (next != null) onStylePresetChanged(next);
+            },
+          ),
         ),
       ],
+    );
+  }
+}
+
+class _NovelPreferencesSheet extends StatefulWidget {
+  const _NovelPreferencesSheet({
+    required this.workspace,
+    this.activeBranch,
+    required this.gateway,
+    required this.appDataDir,
+    required this.worldId,
+    this.initialNormsOverview,
+    this.initialSettings,
+    required this.asDialog,
+    required this.onWorkspaceUpdated,
+    this.onOverviewChanged,
+  });
+
+  final NovelWorkspaceModel workspace;
+  final NovelWhatIfBranchModel? activeBranch;
+  final YggEngineGateway gateway;
+  final String appDataDir;
+  final String worldId;
+  final NormsOverviewModel? initialNormsOverview;
+  final AppSettings? initialSettings;
+  final bool asDialog;
+  final ValueChanged<NovelWorkspaceModel> onWorkspaceUpdated;
+  final ValueChanged<NormsOverviewModel>? onOverviewChanged;
+
+  @override
+  State<_NovelPreferencesSheet> createState() => _NovelPreferencesSheetState();
+}
+
+class _NovelPreferencesSheetState extends State<_NovelPreferencesSheet> {
+  late final TextEditingController _defaultStyleCtrl;
+  late String _bookTextNorms;
+  late String _bookStylePreset;
+  late String _branchTextNorms;
+  late String _branchStylePreset;
+  NormsOverviewModel? _normsOverview;
+  bool _saving = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _defaultStyleCtrl = TextEditingController(
+      text: widget.workspace.defaultStyle,
+    );
+    _bookTextNorms = widget.workspace.textNorms;
+    _bookStylePreset = widget.workspace.stylePreset;
+    _branchTextNorms = widget.activeBranch?.textNorms ?? kNormsFollowProject;
+    _branchStylePreset =
+        widget.activeBranch?.stylePreset ?? kNormsFollowProject;
+    _normsOverview = widget.initialNormsOverview;
+  }
+
+  @override
+  void dispose() {
+    _defaultStyleCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _openPresetManager(String initialCategory) async {
+    final settings = widget.initialSettings ?? YggSettingsScope.maybeOf(context);
+    if (widget.asDialog) {
+      await showDialog<NormsOverviewModel?>(
+        context: context,
+        builder: (_) => NormsPresetEditorDialog(
+          gateway: widget.gateway,
+          appDataDir: widget.appDataDir,
+          worldId: widget.worldId,
+          initialCategory: initialCategory,
+          initialOverview: _normsOverview,
+          initialSettings: settings,
+          onOverviewChanged: (NormsOverviewModel next) {
+            if (mounted) setState(() => _normsOverview = next);
+            widget.onOverviewChanged?.call(next);
+          },
+          asDialog: true,
+        ),
+      );
+    } else {
+      await showModalBottomSheet<NormsOverviewModel?>(
+        context: context,
+        isScrollControlled: true,
+        backgroundColor: Colors.transparent,
+        builder: (_) => NormsPresetEditorDialog(
+          gateway: widget.gateway,
+          appDataDir: widget.appDataDir,
+          worldId: widget.worldId,
+          initialCategory: initialCategory,
+          initialOverview: _normsOverview,
+          initialSettings: settings,
+          onOverviewChanged: (NormsOverviewModel next) {
+            if (mounted) setState(() => _normsOverview = next);
+            widget.onOverviewChanged?.call(next);
+          },
+          asDialog: false,
+        ),
+      );
+    }
+  }
+
+  Future<void> _confirmAndSave() async {
+    final l10n = AppLocalizations.of(context)!;
+    final ws = widget.workspace;
+    final activeBranch = widget.activeBranch;
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      var raw = await widget.gateway.novelUpdateBookMeta(
+        appDataDir: widget.appDataDir,
+        worldId: widget.worldId,
+        bookTitle: ws.bookTitle,
+        authorNote: ws.authorNote,
+        defaultStyle: _defaultStyleCtrl.text.trim(),
+      );
+      var parsedWs = NovelWorkspaceModel.parse(raw);
+      if (_bookTextNorms != ws.textNorms ||
+          _bookStylePreset != ws.stylePreset) {
+        try {
+          raw = await widget.gateway.novelUpdateNormsBinding(
+            appDataDir: widget.appDataDir,
+            worldId: widget.worldId,
+            textNorms: _bookTextNorms,
+            stylePreset: _bookStylePreset,
+          );
+          parsedWs = NovelWorkspaceModel.parse(raw);
+        } catch (err) {
+          if (!mounted) return;
+          widget.onWorkspaceUpdated(parsedWs);
+          setState(() {
+            _saving = false;
+            _error = l10n.novelNormsSaveFailed(err.toString());
+          });
+          return;
+        }
+      }
+      if (activeBranch != null &&
+          (_branchTextNorms != activeBranch.textNorms ||
+              _branchStylePreset != activeBranch.stylePreset)) {
+        try {
+          raw = await widget.gateway.novelUpdateNormsBinding(
+            appDataDir: widget.appDataDir,
+            worldId: widget.worldId,
+            branchId: activeBranch.id,
+            textNorms: _branchTextNorms,
+            stylePreset: _branchStylePreset,
+          );
+          parsedWs = NovelWorkspaceModel.parse(raw);
+        } catch (err) {
+          if (!mounted) return;
+          widget.onWorkspaceUpdated(parsedWs);
+          setState(() {
+            _saving = false;
+            _error = l10n.novelNormsSaveFailed(err.toString());
+          });
+          return;
+        }
+      }
+      if (!mounted) return;
+      widget.onWorkspaceUpdated(parsedWs);
+      Navigator.of(context).pop();
+    } catch (err) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _error = err.toString();
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final tokens = context.yggTokens;
+    final activeBranch = widget.activeBranch;
+    final effective = _resolveNovelEffectiveNormsLabels(
+      l10n,
+      bookTextNorms: _bookTextNorms,
+      bookStylePreset: _bookStylePreset,
+      branchTextNorms: activeBranch != null ? _branchTextNorms : null,
+      branchStylePreset: activeBranch != null ? _branchStylePreset : null,
+      overview: _normsOverview,
+      fallbackEffective:
+          activeBranch?.effectiveNorms ?? widget.workspace.effectiveNorms,
+    );
+
+    final body = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Row(
+          children: <Widget>[
+            Icon(YggIcons.playPrefs, size: 18, color: tokens.inkPrimary),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                l10n.novelPrefsSheetTitle,
+                style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                  color: tokens.inkPrimary,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+            YggChromeIconButton(
+              key: const Key('novel-prefs-close-btn'),
+              icon: YggIcons.close,
+              tooltip: l10n.commonCancel,
+              onPressed: () => Navigator.of(context).pop(),
+            ),
+          ],
+        ),
+        if (_error != null) ...<Widget>[
+          const SizedBox(height: 8),
+          Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: tokens.semanticError.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(YggRadii.sm),
+            ),
+            child: Text(
+              _error!,
+              style: Theme.of(
+                context,
+              ).textTheme.bodySmall?.copyWith(color: tokens.semanticError),
+            ),
+          ),
+        ],
+        const SizedBox(height: 8),
+        Divider(height: 1, color: tokens.borderSubtle),
+        const SizedBox(height: 10),
+        Flexible(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.only(top: 4),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                _NovelNormsSelectors(
+                  keyPrefix: 'novel-prefs-book',
+                  textNorms: _bookTextNorms,
+                  stylePreset: _bookStylePreset,
+                  overview: _normsOverview,
+                  onTextNormsChanged: (String v) =>
+                      setState(() => _bookTextNorms = v),
+                  onStylePresetChanged: (String v) =>
+                      setState(() => _bookStylePreset = v),
+                  onManagePresets: () => _openPresetManager(kNormsCategoryText),
+                ),
+                const SizedBox(height: YggSpacing.sm + 4),
+                TextField(
+                  key: const Key('novel-prefs-default-style-field'),
+                  controller: _defaultStyleCtrl,
+                  decoration: InputDecoration(
+                    labelText: l10n.novelDialogDefaultStyleLabel,
+                    border: const OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                ),
+                if (activeBranch != null) ...<Widget>[
+                  const SizedBox(height: YggSpacing.md),
+                  Divider(height: 1, color: tokens.borderSubtle),
+                  const SizedBox(height: YggSpacing.md),
+                  Text(
+                    l10n.novelPrefsStorylineTitle(activeBranch.title),
+                    style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                      color: tokens.inkPrimary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: YggSpacing.sm),
+                  _NovelNormsSelectors(
+                    keyPrefix: 'novel-prefs-branch',
+                    textNorms: _branchTextNorms,
+                    stylePreset: _branchStylePreset,
+                    overview: _normsOverview,
+                    onTextNormsChanged: (String v) =>
+                        setState(() => _branchTextNorms = v),
+                    onStylePresetChanged: (String v) =>
+                        setState(() => _branchStylePreset = v),
+                    onManagePresets: () =>
+                        _openPresetManager(kNormsCategoryText),
+                  ),
+                ],
+                const SizedBox(height: YggSpacing.sm + 4),
+                Text(
+                  l10n.novelNormsEffectiveSummary(
+                    effective.textLabel,
+                    effective.styleLabel,
+                  ),
+                  key: const Key('novel-prefs-effective-summary'),
+                  style: Theme.of(
+                    context,
+                  ).textTheme.labelSmall?.copyWith(color: tokens.inkTertiary),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.end,
+          children: <Widget>[
+            TextButton(
+              key: const Key('novel-prefs-cancel-btn'),
+              onPressed: _saving ? null : () => Navigator.of(context).pop(),
+              child: Text(l10n.commonCancel),
+            ),
+            const SizedBox(width: 8),
+            FilledButton.icon(
+              key: const Key('novel-prefs-save-btn'),
+              onPressed: _saving ? null : _confirmAndSave,
+              icon: const Icon(YggIcons.check, size: 15),
+              label: Text(l10n.commonConfirm),
+            ),
+          ],
+        ),
+      ],
+    );
+
+    if (widget.asDialog) {
+      return Dialog(
+        key: const Key('novel-prefs-sheet'),
+        backgroundColor: tokens.canvas,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(YggRadii.lg),
+          side: BorderSide(color: tokens.borderSubtle),
+        ),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 500, maxHeight: 680),
+          child: Padding(
+            padding: const EdgeInsets.all(YggSpacing.lg),
+            child: body,
+          ),
+        ),
+      );
+    }
+
+    return SafeArea(
+      child: Container(
+        key: const Key('novel-prefs-sheet'),
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * 0.9,
+        ),
+        padding: EdgeInsets.fromLTRB(
+          YggSpacing.md,
+          YggSpacing.md,
+          YggSpacing.md,
+          YggSpacing.md + MediaQuery.viewInsetsOf(context).bottom,
+        ),
+        decoration: BoxDecoration(
+          color: tokens.canvas,
+          borderRadius: const BorderRadius.vertical(
+            top: Radius.circular(YggRadii.lg),
+          ),
+          border: Border(top: BorderSide(color: tokens.borderSubtle)),
+        ),
+        child: body,
+      ),
     );
   }
 }
@@ -3402,6 +3948,8 @@ class _BookMetaDialog extends StatefulWidget {
     required this.appDataDir,
     required this.worldId,
     this.initialNormsOverview,
+    this.initialSettings,
+    this.onOverviewChanged,
   });
 
   final String bookTitle;
@@ -3414,6 +3962,8 @@ class _BookMetaDialog extends StatefulWidget {
   final String appDataDir;
   final String worldId;
   final NormsOverviewModel? initialNormsOverview;
+  final AppSettings? initialSettings;
+  final ValueChanged<NormsOverviewModel>? onOverviewChanged;
 
   @override
   State<_BookMetaDialog> createState() => _BookMetaDialogState();
@@ -3450,11 +4000,13 @@ class _BookMetaDialogState extends State<_BookMetaDialog> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final tokens = context.yggTokens;
-    final effText =
-        (widget.effectiveNorms?['textNorms']?['active'] ?? _textNorms)
-            .toString();
-    final effStyle =
-        (widget.effectiveNorms?['style']?['active'] ?? _stylePreset).toString();
+    final effective = _resolveNovelEffectiveNormsLabels(
+      l10n,
+      bookTextNorms: _textNorms,
+      bookStylePreset: _stylePreset,
+      overview: _normsOverview,
+      fallbackEffective: widget.effectiveNorms,
+    );
     return AlertDialog(
       key: const Key('novel-book-meta-dialog'),
       title: Text(l10n.novelDialogBookMetaTitle),
@@ -3490,8 +4042,10 @@ class _BookMetaDialogState extends State<_BookMetaDialog> {
                       appDataDir: widget.appDataDir,
                       worldId: widget.worldId,
                       initialOverview: _normsOverview,
+                      initialSettings: widget.initialSettings,
                       onOverviewChanged: (NormsOverviewModel next) {
                         if (mounted) setState(() => _normsOverview = next);
+                        widget.onOverviewChanged?.call(next);
                       },
                     ),
                   );
@@ -3499,7 +4053,10 @@ class _BookMetaDialogState extends State<_BookMetaDialog> {
               ),
               const SizedBox(height: 6),
               Text(
-                l10n.novelNormsEffectiveSummary(effText, effStyle),
+                l10n.novelNormsEffectiveSummary(
+                  effective.textLabel,
+                  effective.styleLabel,
+                ),
                 style: Theme.of(
                   context,
                 ).textTheme.labelSmall?.copyWith(color: tokens.inkTertiary),

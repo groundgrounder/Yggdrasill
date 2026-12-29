@@ -64,6 +64,58 @@ class _InMemoryNovelGateway with IdeGatewayStubMixin implements YggEngineGateway
   String bookTitle = '三国演义 · 桃园新编';
   String authorNote = '忠实世界书时间轴的长篇改写。';
   String defaultStyle = '温润古雅';
+  String? lastAdaptStyle;
+
+  @override
+  Future<String> normsLoadOverview({
+    required String appDataDir,
+    String? worldId,
+    String? localRoot,
+  }) async => jsonEncode(<String, dynamic>{
+    'ok': true,
+    'projectConfig': <String, String>{
+      '文本规范': '内置默认',
+      '文风': '冷峻简练',
+    },
+    'hasProjectConfig': true,
+    'hasProjectNormsDir': true,
+    'projectScopeAvailable': true,
+    'globalRoot': '/tmp/app/norms',
+    'presets': <String, dynamic>{
+      '文本规范': <Map<String, dynamic>>[
+        <String, dynamic>{
+          'id': 'builtin',
+          'name': '内置默认',
+          'category': '文本规范',
+          'source': 'builtin',
+          'readonly': true,
+          'meta': <String, dynamic>{'标题': '内置默认'},
+          'body': '不用破折号。',
+        },
+      ],
+      '文风': <Map<String, dynamic>>[
+        <String, dynamic>{
+          'id': '冷峻简练',
+          'name': '冷峻简练',
+          'category': '文风',
+          'source': 'builtin',
+          'readonly': true,
+          'meta': <String, dynamic>{'标题': '冷峻简练'},
+          'body': '短句推进。',
+        },
+        <String, dynamic>{
+          'id': '古风古典',
+          'name': '古风古典',
+          'category': '文风',
+          'source': 'builtin',
+          'readonly': true,
+          'meta': <String, dynamic>{'标题': '古风古典'},
+          'body': '端雅节制。',
+        },
+      ],
+      '旁白': const <dynamic>[],
+    },
+  });
 
   final List<Map<String, dynamic>> chapters = <Map<String, dynamic>>[
     <String, dynamic>{
@@ -592,6 +644,7 @@ class _InMemoryNovelGateway with IdeGatewayStubMixin implements YggEngineGateway
     int? targetSectionIndex,
   }) async {
     actions.add('prepare_adapt:${fromFloor ?? 0}-${toFloor ?? 2}');
+    lastAdaptStyle = style;
     return jsonEncode(<String, Object?>{
       'ok': true,
       'totalFloors': 3,
@@ -1427,14 +1480,26 @@ void main() {
         await tester.pumpAndSettle();
         expect(gw.actions, contains('create_branch:假如关羽独自投军'));
 
-        // 7. 抽屉内触发「从游玩记录改编成章」弹窗 → 预览分章草案 → 流式润色并入库新章
+        // 7. 抽屉内触发「从游玩记录改编成章」弹窗 → 选择文风预设 → 预览分章草案 → 流式润色并入库新章
         await tester.tap(find.byKey(const Key('novel-drawer-adapt-play-button')));
         await tester.pumpAndSettle();
         expect(find.byKey(const Key('novel-adapt-dialog')), findsOneWidget);
+        expect(
+          find.byKey(const Key('adapt-style-preset-dropdown')),
+          findsOneWidget,
+        );
+        await tester.tap(find.byKey(const Key('adapt-style-preset-dropdown')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('古风古典').last);
+        await tester.pumpAndSettle();
 
         await tester.tap(find.byKey(const Key('adapt-preview-plan-button')));
         await tester.pumpAndSettle();
         expect(find.text('第 1 章 · 涿县初会'), findsOneWidget);
+        final adaptPayload =
+            jsonDecode(gw.lastAdaptStyle!) as Map<String, dynamic>;
+        expect(adaptPayload['stylePreset'], '古风古典');
+        expect(adaptPayload['branchId'], 'main');
 
         await tester.tap(find.byKey(const Key('adapt-generate-button')));
         await tester.pumpAndSettle();

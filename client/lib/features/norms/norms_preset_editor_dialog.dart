@@ -498,68 +498,74 @@ class _NormsPresetEditorDialogState extends State<NormsPresetEditorDialog> {
             children: <Widget>[
               SizedBox(
                 width: 220,
-                child: DropdownButtonFormField<String>(
-                  key: const Key('norms-default-text-dropdown'),
-                  initialValue: curText,
-                  isExpanded: true,
-                  decoration: InputDecoration(
-                    labelText: l10n.normsCategoryText,
-                    border: const OutlineInputBorder(),
-                    isDense: true,
-                  ),
-                  items: <DropdownMenuItem<String>>[
-                    for (final val in textOptions)
-                      DropdownMenuItem<String>(
-                        value: val,
-                        child: Text(
-                          val == kNormsOff
-                              ? l10n.normsBindingOff
-                              : (val == kNormsBuiltin
-                                    ? l10n.normsBindingBuiltin
-                                    : val),
-                          overflow: TextOverflow.ellipsis,
+                child: KeyedSubtree(
+                  key: ValueKey<String>('norms-default-text-$curText'),
+                  child: DropdownButtonFormField<String>(
+                    key: const Key('norms-default-text-dropdown'),
+                    initialValue: curText,
+                    isExpanded: true,
+                    decoration: InputDecoration(
+                      labelText: l10n.normsCategoryText,
+                      border: const OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                    items: <DropdownMenuItem<String>>[
+                      for (final val in textOptions)
+                        DropdownMenuItem<String>(
+                          value: val,
+                          child: Text(
+                            val == kNormsOff
+                                ? l10n.normsBindingOff
+                                : (val == kNormsBuiltin
+                                      ? l10n.normsBindingBuiltin
+                                      : val),
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ),
-                      ),
-                  ],
-                  onChanged: _saving
-                      ? null
-                      : (String? next) {
-                          if (next != null) {
-                            _updateProjectDefault(l10n, textNorms: next);
-                          }
-                        },
+                    ],
+                    onChanged: _saving
+                        ? null
+                        : (String? next) {
+                            if (next != null) {
+                              _updateProjectDefault(l10n, textNorms: next);
+                            }
+                          },
+                  ),
                 ),
               ),
               SizedBox(
                 width: 220,
-                child: DropdownButtonFormField<String>(
-                  key: const Key('norms-default-style-dropdown'),
-                  initialValue: curStyle,
-                  isExpanded: true,
-                  decoration: InputDecoration(
-                    labelText: l10n.normsCategoryStyle,
-                    border: const OutlineInputBorder(),
-                    isDense: true,
-                  ),
-                  items: <DropdownMenuItem<String>>[
-                    for (final val in styleOptions)
-                      DropdownMenuItem<String>(
-                        value: val,
-                        child: Text(
-                          val == kNormsStyleUnset
-                              ? l10n.normsBindingUnset
-                              : val,
-                          overflow: TextOverflow.ellipsis,
+                child: KeyedSubtree(
+                  key: ValueKey<String>('norms-default-style-$curStyle'),
+                  child: DropdownButtonFormField<String>(
+                    key: const Key('norms-default-style-dropdown'),
+                    initialValue: curStyle,
+                    isExpanded: true,
+                    decoration: InputDecoration(
+                      labelText: l10n.normsCategoryStyle,
+                      border: const OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                    items: <DropdownMenuItem<String>>[
+                      for (final val in styleOptions)
+                        DropdownMenuItem<String>(
+                          value: val,
+                          child: Text(
+                            val == kNormsStyleUnset
+                                ? l10n.normsBindingUnset
+                                : val,
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ),
-                      ),
-                  ],
-                  onChanged: _saving
-                      ? null
-                      : (String? next) {
-                          if (next != null) {
-                            _updateProjectDefault(l10n, stylePreset: next);
-                          }
-                        },
+                    ],
+                    onChanged: _saving
+                        ? null
+                        : (String? next) {
+                            if (next != null) {
+                              _updateProjectDefault(l10n, stylePreset: next);
+                            }
+                          },
+                  ),
                 ),
               ),
             ],
@@ -598,30 +604,33 @@ class _NormsPresetEditorDialogState extends State<NormsPresetEditorDialog> {
               const SizedBox(width: 10),
               SizedBox(
                 width: 132,
-                child: DropdownButtonFormField<String>(
-                  key: const Key('norms-field-scope'),
-                  initialValue: _editScope,
-                  isExpanded: true,
-                  decoration: InputDecoration(
-                    labelText: l10n.normsFieldScope,
-                    border: const OutlineInputBorder(),
-                    isDense: true,
+                child: KeyedSubtree(
+                  key: ValueKey<String>('norms-field-scope-$_editScope'),
+                  child: DropdownButtonFormField<String>(
+                    key: const Key('norms-field-scope'),
+                    initialValue: _editScope,
+                    isExpanded: true,
+                    decoration: InputDecoration(
+                      labelText: l10n.normsFieldScope,
+                      border: const OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                    items: <DropdownMenuItem<String>>[
+                      DropdownMenuItem<String>(
+                        value: 'project',
+                        child: Text(l10n.normsScopeProject),
+                      ),
+                      DropdownMenuItem<String>(
+                        value: 'global',
+                        child: Text(l10n.normsScopeGlobal),
+                      ),
+                    ],
+                    onChanged: _saving
+                        ? null
+                        : (String? next) {
+                            if (next != null) setState(() => _editScope = next);
+                          },
                   ),
-                  items: <DropdownMenuItem<String>>[
-                    DropdownMenuItem<String>(
-                      value: 'project',
-                      child: Text(l10n.normsScopeProject),
-                    ),
-                    DropdownMenuItem<String>(
-                      value: 'global',
-                      child: Text(l10n.normsScopeGlobal),
-                    ),
-                  ],
-                  onChanged: _saving
-                      ? null
-                      : (String? next) {
-                          if (next != null) setState(() => _editScope = next);
-                        },
                 ),
               ),
             ],

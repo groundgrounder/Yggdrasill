@@ -625,6 +625,7 @@
   "novelAdaptSaveLabel": "扮演存档",
   "novelAdaptFromFloor": "起始轮次",
   "novelAdaptToFloor": "结束轮次",
+  "novelAdaptStylePresetLabel": "文风预设",
   "novelAdaptStyleLabel": "文风要求（可选）",
   "novelAdaptStyleHint": "例如：克制细腻、古风白话、紧凑悬疑",
   "novelAdaptPreviewPlanAction": "生成分章草案",
@@ -2279,6 +2280,14 @@
   "normsScopeGlobal": "全局",
   "normsScopeProject": "作品",
   "normsBindingFollow": "跟随作品默认",
+  "normsBindingFollowWithCurrent": "跟随作品默认（当前：{current}）",
+  "@normsBindingFollowWithCurrent": {
+    "placeholders": {
+      "current": {
+        "type": "String"
+      }
+    }
+  },
   "normsBindingOff": "关闭",
   "normsBindingBuiltin": "内置默认",
   "normsBindingUnset": "不限定",
@@ -2323,9 +2332,8 @@
   "playPrefsCustomNormsLabel": "补充要求",
   "playPrefsCustomNormsHint": "可选，追加到当前文本规范之后",
   "playPrefsSectionStyle": "文风",
-  "playPrefsStyleModeInherit": "跟随默认",
   "playPrefsStyleModeOff": "不启用",
-  "playPrefsStyleModeCustom": "自定义",
+  "playPrefsStyleCustomOnly": "仅使用补充说明",
   "playPrefsStylePresetLabel": "文风预设",
   "playPrefsStyleCustomLabel": "补充说明",
   "playPrefsStylePovLabel": "人称",
@@ -2353,6 +2361,16 @@
     }
   },
   "playTurnOptionsStripLabel": "行动参考",
+  "novelPrefsTooltip": "写作偏好",
+  "novelPrefsSheetTitle": "写作偏好",
+  "novelPrefsStorylineTitle": "当前故事线（{title}）",
+  "@novelPrefsStorylineTitle": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
   "novelNormsTextLabel": "文本规范",
   "novelNormsStyleLabel": "文风预设",
   "novelNormsEffectiveSummary": "当前生效：{textNorms} · {style}",

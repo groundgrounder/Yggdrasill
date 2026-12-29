@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../../bridge/ygg_bridge.dart';
 import '../../l10n/app_localizations.dart';
 import '../../models/cli_agent_models.dart';
+import '../../models/norms_models.dart';
 import '../../models/novel_models.dart';
 import '../../theme/ygg_icons.dart';
 import '../../theme/ygg_tokens.dart';
@@ -22,6 +23,7 @@ class NovelPlayAdaptDialog extends StatefulWidget {
     required this.settings,
     required this.targetBranchId,
     required this.onOpenSettings,
+    this.initialNormsOverview,
   });
 
   final YggEngineGateway gateway;
@@ -30,6 +32,7 @@ class NovelPlayAdaptDialog extends StatefulWidget {
   final AppSettings settings;
   final String targetBranchId;
   final VoidCallback onOpenSettings;
+  final NormsOverviewModel? initialNormsOverview;
 
   @override
   State<NovelPlayAdaptDialog> createState() => _NovelPlayAdaptDialogState();
@@ -42,6 +45,8 @@ class _NovelPlayAdaptDialogState extends State<NovelPlayAdaptDialog> {
 
   List<SaveSlotSummary> _saves = const <SaveSlotSummary>[];
   String? _selectedSaveId;
+  NormsOverviewModel? _normsOverview;
+  String _stylePreset = kNormsFollowProject;
   bool _loadingSaves = true;
   bool _loadingPlan = false;
   bool _generating = false;
@@ -63,7 +68,40 @@ class _NovelPlayAdaptDialogState extends State<NovelPlayAdaptDialog> {
         CliAgentsConfigStore.peek(widget.gateway, widget.appDataDir) ??
         CliAgentsConfigModel.defaults();
     unawaited(_loadCliConfig());
+    _normsOverview = widget.initialNormsOverview;
+    if (_normsOverview == null) {
+      unawaited(_loadNormsOverview());
+    }
     _loadSaves();
+  }
+
+  Future<void> _loadNormsOverview() async {
+    try {
+      final raw = await widget.gateway.normsLoadOverview(
+        appDataDir: widget.appDataDir,
+        worldId: widget.worldId,
+      );
+      if (!mounted) return;
+      setState(() => _normsOverview = NormsOverviewModel.parse(raw));
+    } catch (_) {
+      // 保留回退标签，不阻断改编流程。
+    }
+  }
+
+  String _followStylePresetLabel(AppLocalizations l10n) {
+    final overview = _normsOverview;
+    if (overview == null) return l10n.normsBindingFollow;
+    final raw = overview.config.stylePreset;
+    final current = raw == kNormsStyleUnset ? l10n.normsBindingUnset : raw;
+    return l10n.normsBindingFollowWithCurrent(current);
+  }
+
+  String _encodedStylePayload() {
+    return jsonEncode(<String, dynamic>{
+      'style': _styleCtrl.text.trim(),
+      'stylePreset': _stylePreset,
+      'branchId': widget.targetBranchId,
+    });
   }
 
   void _onCliConfigChanged() {
@@ -143,7 +181,7 @@ class _NovelPlayAdaptDialogState extends State<NovelPlayAdaptDialog> {
         saveId: _selectedSaveId,
         fromFloor: fromFloor,
         toFloor: toFloor,
-        style: _styleCtrl.text.trim(),
+        style: _encodedStylePayload(),
         targetSectionIndex: targetSectionIndex,
       );
       final parsed = NovelPlayAdaptPlanModel.parse(raw);
@@ -188,7 +226,7 @@ class _NovelPlayAdaptDialogState extends State<NovelPlayAdaptDialog> {
         saveId: _selectedSaveId,
         fromFloor: fromFloor,
         toFloor: toFloor,
-        style: _styleCtrl.text.trim(),
+        style: _encodedStylePayload(),
         targetSectionIndex: _plan != null ? _selectedSectionIdx : null,
       );
       final activePlan = NovelPlayAdaptPlanModel.parse(rawPlan);
@@ -300,36 +338,41 @@ class _NovelPlayAdaptDialogState extends State<NovelPlayAdaptDialog> {
                 )
               else ...<Widget>[
                 if (_saves.isNotEmpty) ...<Widget>[
-                  DropdownButtonFormField<String>(
-                    key: const Key('adapt-save-dropdown'),
-                    initialValue: _selectedSaveId,
-                    isExpanded: true,
-                    decoration: InputDecoration(
-                      labelText: l10n.novelAdaptSaveLabel,
-                      border: const OutlineInputBorder(),
-                      isDense: true,
+                  KeyedSubtree(
+                    key: ValueKey<String>(
+                      'adapt-save-${_selectedSaveId ?? ''}',
                     ),
-                    items: <DropdownMenuItem<String>>[
-                      for (final s in _saves)
-                        DropdownMenuItem<String>(
-                          value: s.saveId,
-                          child: Text(
-                            s.currentFloor > 0
-                                ? '${s.name}（${l10n.libraryFloorCount(s.currentFloor)}）'
-                                : s.name,
-                            overflow: TextOverflow.ellipsis,
+                    child: DropdownButtonFormField<String>(
+                      key: const Key('adapt-save-dropdown'),
+                      initialValue: _selectedSaveId,
+                      isExpanded: true,
+                      decoration: InputDecoration(
+                        labelText: l10n.novelAdaptSaveLabel,
+                        border: const OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                      items: <DropdownMenuItem<String>>[
+                        for (final s in _saves)
+                          DropdownMenuItem<String>(
+                            value: s.saveId,
+                            child: Text(
+                              s.currentFloor > 0
+                                  ? '${s.name}（${l10n.libraryFloorCount(s.currentFloor)}）'
+                                  : s.name,
+                              overflow: TextOverflow.ellipsis,
+                            ),
                           ),
-                        ),
-                    ],
-                    onChanged: (String? v) {
-                      if (v == null) return;
-                      final chosen = _saves.firstWhere((s) => s.saveId == v);
-                      setState(() {
-                        _selectedSaveId = v;
-                        _toCtrl.text = chosen.currentFloor.toString();
-                        _plan = null;
-                      });
-                    },
+                      ],
+                      onChanged: (String? v) {
+                        if (v == null) return;
+                        final chosen = _saves.firstWhere((s) => s.saveId == v);
+                        setState(() {
+                          _selectedSaveId = v;
+                          _toCtrl.text = chosen.currentFloor.toString();
+                          _plan = null;
+                        });
+                      },
+                    ),
                   ),
                   const SizedBox(height: YggSpacing.sm + 4),
                 ],
@@ -361,6 +404,59 @@ class _NovelPlayAdaptDialogState extends State<NovelPlayAdaptDialog> {
                       ),
                     ),
                   ],
+                ),
+                const SizedBox(height: YggSpacing.sm + 4),
+                Builder(
+                  builder: (BuildContext ctx) {
+                    final styleOptions = <String>[
+                      kNormsFollowProject,
+                      kNormsStyleUnset,
+                      for (final p
+                          in _normsOverview?.stylePresets ??
+                              const <NormPresetModel>[])
+                        p.name,
+                    ];
+                    if (!styleOptions.contains(_stylePreset)) {
+                      styleOptions.add(_stylePreset);
+                    }
+                    return KeyedSubtree(
+                      key: ValueKey<String>('adapt-style-preset-$_stylePreset'),
+                      child: DropdownButtonFormField<String>(
+                        key: const Key('adapt-style-preset-dropdown'),
+                        initialValue: _stylePreset,
+                        isExpanded: true,
+                        decoration: InputDecoration(
+                          labelText: l10n.novelAdaptStylePresetLabel,
+                          border: const OutlineInputBorder(),
+                          isDense: true,
+                        ),
+                        items: <DropdownMenuItem<String>>[
+                          for (final val in styleOptions)
+                            DropdownMenuItem<String>(
+                              value: val,
+                              child: Text(
+                                val == kNormsFollowProject
+                                    ? _followStylePresetLabel(l10n)
+                                    : (val == kNormsStyleUnset
+                                          ? l10n.playPrefsStyleModeOff
+                                          : val),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                        ],
+                        onChanged: _generating
+                            ? null
+                            : (String? next) {
+                                if (next != null) {
+                                  setState(() {
+                                    _stylePreset = next;
+                                    _plan = null;
+                                  });
+                                }
+                              },
+                      ),
+                    );
+                  },
                 ),
                 const SizedBox(height: YggSpacing.sm + 4),
                 TextField(
