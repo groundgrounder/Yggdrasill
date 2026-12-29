@@ -2487,6 +2487,26 @@ class _IdeShellPageState extends State<IdeShellPage> {
     });
   }
 
+  void _invokeFocusedEditIntent(Intent intent) {
+    bool handled = false;
+    final focusCtx = FocusManager.instance.primaryFocus?.context;
+    if (focusCtx != null) {
+      final action = Actions.maybeFind<Intent>(focusCtx, intent: intent);
+      if (action != null && action.isEnabled(intent)) {
+        Actions.of(focusCtx).invokeAction(action, intent, focusCtx);
+        handled = true;
+      }
+    }
+    if (!handled &&
+        intent is CopySelectionTextIntent &&
+        !intent.collapseSelection) {
+      final fallback = _agentController.selectedPlainText;
+      if (fallback != null && fallback.isNotEmpty) {
+        unawaited(Clipboard.setData(ClipboardData(text: fallback)));
+      }
+    }
+  }
+
   List<PlatformMenuItem> _buildNativeMenus(AppLocalizations l10n) {
     final activeFile = _activeFileBuffer;
     return <PlatformMenuItem>[
@@ -2570,6 +2590,51 @@ class _IdeShellPageState extends State<IdeShellPage> {
       PlatformMenu(
         label: l10n.menuEdit,
         menus: <PlatformMenuItem>[
+          PlatformMenuItemGroup(
+            members: <PlatformMenuItem>[
+              PlatformMenuItem(
+                label: l10n.menuEditCut,
+                shortcut: const SingleActivator(
+                  LogicalKeyboardKey.keyX,
+                  meta: true,
+                ),
+                onSelected: () => _invokeFocusedEditIntent(
+                  const CopySelectionTextIntent.cut(
+                    SelectionChangedCause.keyboard,
+                  ),
+                ),
+              ),
+              PlatformMenuItem(
+                label: l10n.menuEditCopy,
+                shortcut: const SingleActivator(
+                  LogicalKeyboardKey.keyC,
+                  meta: true,
+                ),
+                onSelected: () =>
+                    _invokeFocusedEditIntent(CopySelectionTextIntent.copy),
+              ),
+              PlatformMenuItem(
+                label: l10n.menuEditPaste,
+                shortcut: const SingleActivator(
+                  LogicalKeyboardKey.keyV,
+                  meta: true,
+                ),
+                onSelected: () => _invokeFocusedEditIntent(
+                  const PasteTextIntent(SelectionChangedCause.keyboard),
+                ),
+              ),
+              PlatformMenuItem(
+                label: l10n.menuEditSelectAll,
+                shortcut: const SingleActivator(
+                  LogicalKeyboardKey.keyA,
+                  meta: true,
+                ),
+                onSelected: () => _invokeFocusedEditIntent(
+                  const SelectAllTextIntent(SelectionChangedCause.keyboard),
+                ),
+              ),
+            ],
+          ),
           PlatformMenuItem(
             label: l10n.menuEditCommandPalette,
             shortcut: const SingleActivator(

@@ -170,6 +170,13 @@ abstract final class YggTheme {
       dividerColor: tokens.borderSubtle,
       shadowColor: Colors.transparent,
       textTheme: textTheme,
+      textSelectionTheme: TextSelectionThemeData(
+        cursorColor: tokens.accentPrimary,
+        selectionColor: tokens.semanticInfo.withValues(
+          alpha: isDark ? 0.36 : 0.24,
+        ),
+        selectionHandleColor: tokens.semanticInfo,
+      ),
       extensions: <ThemeExtension<dynamic>>[tokens],
       appBarTheme: AppBarTheme(
         backgroundColor: tokens.canvas,

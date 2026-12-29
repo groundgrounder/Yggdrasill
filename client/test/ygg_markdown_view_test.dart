@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -12,6 +13,7 @@ import 'package:yggdrasill_client/features/play/play_page.dart';
 import 'package:yggdrasill_client/l10n/app_localizations.dart';
 import 'package:yggdrasill_client/theme/ygg_icons.dart';
 import 'package:yggdrasill_client/theme/ygg_theme.dart';
+import 'package:yggdrasill_client/theme/ygg_tokens.dart';
 import 'package:yggdrasill_client/widgets/ygg_markdown_view.dart';
 
 import 'ide_gateway_stub_mixin.dart';
@@ -236,7 +238,18 @@ role: 主角
       );
 
       final codeSpan = _findSpanWithText(tester, '行内代码');
-      expect(codeSpan?.effectiveStyle?.backgroundColor, isNotNull);
+      expect(
+        codeSpan?.effectiveStyle?.backgroundColor,
+        YggThemeTokens.galleryLight.tagBackground,
+      );
+      expect(
+        codeSpan?.effectiveStyle?.backgroundColor,
+        isNot(YggThemeTokens.galleryLight.surfaceSubtle),
+      );
+      expect(
+        codeSpan?.effectiveStyle?.backgroundColor?.a,
+        allOf(greaterThan(0), lessThan(1)),
+      );
 
       final realItalicSpan = _findSpanWithText(tester, '真实斜体');
       expect(realItalicSpan?.effectiveStyle?.fontStyle, FontStyle.italic);
@@ -383,6 +396,91 @@ key: value
         FontStyle.italic,
       );
       expect(_findSpanWithText(tester, 'map'), isNull);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('SelectionArea 下跨段落列表与行内代码拖选产生选区，且单段扩为多块不销毁首段节点', (
+      WidgetTester tester,
+    ) async {
+      const singlePara = '第一段包含 `inline_code` 与说明文字。';
+      const multiBlock = '$singlePara\n\n- 列表条目含 `item_code` 说明\n\n结尾段落。';
+
+      await tester.pumpWidget(
+        _wrapApp(
+          const SelectionArea(
+            child: SingleChildScrollView(
+              child: Padding(
+                padding: EdgeInsets.all(16),
+                child: YggMarkdownView(
+                  text: singlePara,
+                  mode: YggMarkdownMode.agent,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final firstParaBefore = tester.renderObject<RenderParagraph>(
+        find.descendant(
+          of: find.textContaining('第一段包含'),
+          matching: find.byType(RichText),
+        ),
+      );
+
+      await tester.pumpWidget(
+        _wrapApp(
+          const SelectionArea(
+            child: SingleChildScrollView(
+              child: Padding(
+                padding: EdgeInsets.all(16),
+                child: YggMarkdownView(
+                  text: multiBlock,
+                  mode: YggMarkdownMode.agent,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final firstParaAfter = tester.renderObject<RenderParagraph>(
+        find.descendant(
+          of: find.textContaining('第一段包含'),
+          matching: find.byType(RichText),
+        ),
+      );
+      expect(identical(firstParaBefore, firstParaAfter), isTrue);
+
+      final startFinder = find.textContaining('第一段包含');
+      final endFinder = find.textContaining('列表条目含');
+      final startRect = tester.getRect(startFinder);
+      final endRect = tester.getRect(endFinder);
+      final gesture = await tester.startGesture(
+        startRect.topLeft + const Offset(2, 8),
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pump();
+      await gesture.moveTo(endRect.bottomRight - const Offset(2, 4));
+      await tester.pump();
+      await gesture.up();
+      await tester.pumpAndSettle();
+
+      final paragraphs = find
+          .descendant(
+            of: find.byType(YggMarkdownView),
+            matching: find.byType(RichText),
+          )
+          .evaluate()
+          .map((Element e) => e.renderObject)
+          .whereType<RenderParagraph>()
+          .toList();
+      final selectedParagraphs = paragraphs
+          .where((RenderParagraph p) => p.selections.isNotEmpty)
+          .toList();
+      expect(selectedParagraphs.length, greaterThanOrEqualTo(2));
       expect(tester.takeException(), isNull);
     });
 

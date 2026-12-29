@@ -231,18 +231,6 @@ class _YggMarkdownViewState extends State<YggMarkdownView> {
         (isProse ? tokens.reading.paragraphSpacing : 8.0);
     final trailing = widget.trailingInlineSpan;
 
-    // 单个普通段落时直接返回 Text.rich，减少多余 Column 层级。
-    if (_blocks.length == 1 && _blocks.first is _MdParagraphBlock) {
-      final para = _blocks.first as _MdParagraphBlock;
-      return _buildRichText(
-        context: context,
-        inlines: para.inlines,
-        style: baseStyle,
-        tokens: tokens,
-        trailing: trailing,
-      );
-    }
-
     final children = <Widget>[];
     for (var i = 0; i < _blocks.length; i++) {
       final block = _blocks[i];
@@ -496,7 +484,7 @@ class _YggMarkdownViewState extends State<YggMarkdownView> {
                 platform: platform,
                 fontSize: (baseSize - 0.8).clamp(10.0, 22.0),
                 color: tokens.inkPrimary,
-              ).copyWith(backgroundColor: tokens.surfaceSubtle),
+              ).copyWith(backgroundColor: tokens.tagBackground),
             ),
           );
         case _MdStyledInline(:final kind, :final children):

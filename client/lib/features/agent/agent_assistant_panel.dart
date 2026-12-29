@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 
 import '../../app.dart';
 import '../../bridge/ygg_bridge.dart';
@@ -102,8 +104,15 @@ class AgentChatTurn {
 /// 允许宿主工作台向内置 AI 助手输入框预填提示词（仅填入并聚焦，绝不自动发送），或转发多会话操作。
 class AgentAssistantController extends ChangeNotifier {
   String? _pendingPrefill;
+  String? _selectedPlainText;
   Future<void> Function()? _createNewSession;
   Future<void> Function()? _openSessionsSheet;
+
+  String? get selectedPlainText => _selectedPlainText;
+
+  void _setSelectedPlainText(String? text) {
+    _selectedPlainText = (text != null && text.isNotEmpty) ? text : null;
+  }
 
   void _attach({
     required Future<void> Function() createNewSession,
@@ -116,6 +125,7 @@ class AgentAssistantController extends ChangeNotifier {
   void _detach() {
     _createNewSession = null;
     _openSessionsSheet = null;
+    _selectedPlainText = null;
   }
 
   void prefillPrompt(String text) {
@@ -182,7 +192,11 @@ class AgentAssistantPanel extends StatefulWidget {
 class _AgentAssistantPanelState extends State<AgentAssistantPanel> {
   final TextEditingController _inputCtrl = TextEditingController();
   final FocusNode _inputFocus = FocusNode();
+  final GlobalKey<SelectionAreaState> _selectionAreaKey =
+      GlobalKey<SelectionAreaState>();
+  final FocusNode _selectionFocus = FocusNode();
   final ScrollController _scrollCtrl = ScrollController();
+  String? _selectedPlainText;
 
   bool _stickToBottom = true;
   bool _isProgrammaticScroll = false;
@@ -272,6 +286,7 @@ class _AgentAssistantPanelState extends State<AgentAssistantPanel> {
         createNewSession: _createNewSession,
         openSessionsSheet: _openSessionsSheet,
       );
+      widget.controller?._setSelectedPlainText(_selectedPlainText);
       _onControllerUpdated();
     }
     if (oldWidget.settings != widget.settings) {
@@ -282,6 +297,7 @@ class _AgentAssistantPanelState extends State<AgentAssistantPanel> {
     }
     if (!_sameTarget(oldWidget.target, widget.target)) {
       _cancelActiveRunSilently();
+      _clearTrackedSelection();
       _sessionLoadSeq++;
       setState(() {
         _activeSessionId = null;
@@ -351,6 +367,7 @@ class _AgentAssistantPanelState extends State<AgentAssistantPanel> {
       }
       final transcript = AgentSessionTranscriptModel.fromJsonString(raw);
       final restoredTurns = transcript.turns.map(_turnFromSaved).toList();
+      _clearTrackedSelection();
       setState(() {
         _activeSessionId = transcript.session.sessionId;
         _turns = restoredTurns;
@@ -399,6 +416,7 @@ class _AgentAssistantPanelState extends State<AgentAssistantPanel> {
 
   Future<void> _createNewSession() async {
     _cancelActiveRunSilently();
+    _clearTrackedSelection();
     _sessionLoadSeq++;
     setState(() {
       _activeSessionId = null;
@@ -469,6 +487,7 @@ class _AgentAssistantPanelState extends State<AgentAssistantPanel> {
   void _handleSessionsDeleted(List<String> deletedIds) {
     if (_activeSessionId != null && deletedIds.contains(_activeSessionId)) {
       _cancelActiveRunSilently();
+      _clearTrackedSelection();
       _sessionLoadSeq++;
       setState(() {
         _activeSessionId = null;
@@ -507,8 +526,63 @@ class _AgentAssistantPanelState extends State<AgentAssistantPanel> {
     _scrollCtrl.removeListener(_onScrollChanged);
     _inputCtrl.dispose();
     _inputFocus.dispose();
+    _selectionFocus.dispose();
     _scrollCtrl.dispose();
     super.dispose();
+  }
+
+  void _clearTrackedSelection() {
+    _selectedPlainText = null;
+    widget.controller?._setSelectedPlainText(null);
+  }
+
+  void _handleSelectionChanged(SelectedContent? content) {
+    final next = content?.plainText;
+    final normalized = (next != null && next.isNotEmpty) ? next : null;
+    if (_selectedPlainText == normalized) return;
+    if (mounted) {
+      setState(() => _selectedPlainText = normalized);
+    } else {
+      _selectedPlainText = normalized;
+    }
+    widget.controller?._setSelectedPlainText(normalized);
+  }
+
+  Future<void> _handleSelectionSecondaryTapDown(TapDownDetails details) async {
+    final captured = _selectedPlainText;
+    if (captured == null || captured.isEmpty) return;
+    final l10n = AppLocalizations.of(context)!;
+    final overlay =
+        Overlay.of(context).context.findRenderObject() as RenderBox?;
+    if (overlay == null) return;
+    final pos = details.globalPosition;
+    final choice = await showMenu<String>(
+      context: context,
+      position: RelativeRect.fromRect(
+        Rect.fromPoints(pos, pos),
+        Offset.zero & overlay.size,
+      ),
+      items: <PopupMenuEntry<String>>[
+        PopupMenuItem<String>(
+          key: const Key('agent-selection-menu-copy'),
+          value: 'copy',
+          child: Text(l10n.menuEditCopy),
+        ),
+        PopupMenuItem<String>(
+          key: const Key('agent-selection-menu-select-all'),
+          value: 'select_all',
+          child: Text(l10n.menuEditSelectAll),
+        ),
+      ],
+    );
+    if (!mounted || choice == null) return;
+    if (choice == 'copy') {
+      await Clipboard.setData(ClipboardData(text: captured));
+    } else if (choice == 'select_all') {
+      _selectionAreaKey.currentState?.selectableRegion.selectAll(
+        SelectionChangedCause.toolbar,
+      );
+    }
   }
 
   bool _sameTarget(AgentProjectTarget a, AgentProjectTarget b) {
@@ -1260,6 +1334,7 @@ class _AgentAssistantPanelState extends State<AgentAssistantPanel> {
 
   void _clearConversation() {
     _cancelActiveRunSilently();
+    _clearTrackedSelection();
     setState(() => _turns = <AgentChatTurn>[]);
     _scheduleScrollToBottom(force: true);
   }
@@ -1344,26 +1419,37 @@ class _AgentAssistantPanelState extends State<AgentAssistantPanel> {
                   context,
                 ).copyWith(scrollbars: false),
                 child: SelectionArea(
-                  child: SingleChildScrollView(
-                    key: const Key('agent-chat-scroll-view'),
-                    controller: _scrollCtrl,
-                    primary: false,
-                    padding: const EdgeInsets.fromLTRB(12, 12, 12, 16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: <Widget>[
-                        if (!_isPrimaryModelConfigured) ...<Widget>[
-                          _buildModelConfigCard(context, l10n, tokens),
-                          const SizedBox(height: 12),
-                        ],
-                        if (_turns.isEmpty)
-                          _buildQuickStartSection(context, l10n, tokens)
-                        else
-                          for (final turn in _turns) ...<Widget>[
-                            _buildTurnBlock(context, l10n, tokens, turn),
-                            const SizedBox(height: 14),
+                  key: _selectionAreaKey,
+                  focusNode: _selectionFocus,
+                  onSelectionChanged: _handleSelectionChanged,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.translucent,
+                    onSecondaryTapDown:
+                        (_selectedPlainText != null &&
+                            _selectedPlainText!.isNotEmpty)
+                        ? _handleSelectionSecondaryTapDown
+                        : null,
+                    child: SingleChildScrollView(
+                      key: const Key('agent-chat-scroll-view'),
+                      controller: _scrollCtrl,
+                      primary: false,
+                      padding: const EdgeInsets.fromLTRB(12, 12, 12, 16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: <Widget>[
+                          if (!_isPrimaryModelConfigured) ...<Widget>[
+                            _buildModelConfigCard(context, l10n, tokens),
+                            const SizedBox(height: 12),
                           ],
-                      ],
+                          if (_turns.isEmpty)
+                            _buildQuickStartSection(context, l10n, tokens)
+                          else
+                            for (final turn in _turns) ...<Widget>[
+                              _buildTurnBlock(context, l10n, tokens, turn),
+                              const SizedBox(height: 14),
+                            ],
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -1725,32 +1811,60 @@ class _AgentAssistantPanelState extends State<AgentAssistantPanel> {
         ],
         if (turn.cancelled) ...<Widget>[
           const SizedBox(height: 6),
-          Text(
-            l10n.agentCancelledNotice,
-            style: Theme.of(context).textTheme.labelSmall?.copyWith(
-              color: tokens.inkTertiary,
-            ),
-          ),
-        ] else if (!turn.isRunning && turn.steps != null) ...<Widget>[
-          const SizedBox(height: 6),
-          Wrap(
-            spacing: 8,
-            runSpacing: 4,
+          Row(
             children: <Widget>[
-              Text(
-                l10n.agentStepSummary(turn.steps!),
-                style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                  fontSize: 10.5,
-                  color: tokens.inkTertiary,
+              Expanded(
+                child: Text(
+                  l10n.agentCancelledNotice,
+                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                    color: tokens.inkTertiary,
+                  ),
                 ),
               ),
-              if (turn.stepLimitReached)
-                Text(
-                  l10n.agentStepLimitReached,
-                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                    fontSize: 10.5,
-                    color: tokens.semanticWarning,
-                  ),
+              if (turn.assistantText.trim().isNotEmpty)
+                _AgentCopyReplyButton(
+                  buttonKey: Key('agent-copy-turn-${turn.id}'),
+                  text: turn.assistantText,
+                ),
+            ],
+          ),
+        ] else if (!turn.isRunning &&
+            (turn.steps != null || turn.assistantText.trim().isNotEmpty)) ...<Widget>[
+          const SizedBox(height: 6),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: <Widget>[
+              Expanded(
+                child: turn.steps != null
+                    ? Wrap(
+                        spacing: 8,
+                        runSpacing: 4,
+                        children: <Widget>[
+                          Text(
+                            l10n.agentStepSummary(turn.steps!),
+                            style: Theme.of(context).textTheme.labelSmall
+                                ?.copyWith(
+                                  fontSize: 10.5,
+                                  color: tokens.inkTertiary,
+                                ),
+                          ),
+                          if (turn.stepLimitReached)
+                            Text(
+                              l10n.agentStepLimitReached,
+                              style: Theme.of(context).textTheme.labelSmall
+                                  ?.copyWith(
+                                    fontSize: 10.5,
+                                    color: tokens.semanticWarning,
+                                  ),
+                            ),
+                        ],
+                      )
+                    : const SizedBox.shrink(),
+              ),
+              if (turn.assistantText.trim().isNotEmpty)
+                _AgentCopyReplyButton(
+                  buttonKey: Key('agent-copy-turn-${turn.id}'),
+                  text: turn.assistantText,
                 ),
             ],
           ),
@@ -1908,6 +2022,65 @@ class _AgentAssistantPanelState extends State<AgentAssistantPanel> {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _AgentCopyReplyButton extends StatefulWidget {
+  const _AgentCopyReplyButton({
+    required this.buttonKey,
+    required this.text,
+  });
+
+  final Key buttonKey;
+  final String text;
+
+  @override
+  State<_AgentCopyReplyButton> createState() => _AgentCopyReplyButtonState();
+}
+
+class _AgentCopyReplyButtonState extends State<_AgentCopyReplyButton> {
+  bool _copied = false;
+  Timer? _resetTimer;
+
+  @override
+  void dispose() {
+    _resetTimer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _copyReply() async {
+    await Clipboard.setData(ClipboardData(text: widget.text));
+    if (!mounted) return;
+    _resetTimer?.cancel();
+    setState(() => _copied = true);
+    _resetTimer = Timer(const Duration(milliseconds: 1600), () {
+      if (mounted) setState(() => _copied = false);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final tokens = context.yggTokens;
+
+    return Tooltip(
+      message: _copied
+          ? l10n.markdownCodeCopiedTooltip
+          : l10n.agentCopyReplyTooltip,
+      child: InkWell(
+        key: widget.buttonKey,
+        borderRadius: BorderRadius.circular(tokens.radiusXs),
+        onTap: _copyReply,
+        child: Padding(
+          padding: const EdgeInsets.all(3),
+          child: Icon(
+            _copied ? YggIcons.check : YggIcons.copy,
+            size: 13,
+            color: _copied ? tokens.semanticSuccess : tokens.inkSecondary,
+          ),
+        ),
       ),
     );
   }

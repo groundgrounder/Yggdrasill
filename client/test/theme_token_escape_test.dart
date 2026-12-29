@@ -175,6 +175,18 @@ void main() {
               (sheet.shape! as RoundedRectangleBorder).borderRadius,
               BorderRadius.vertical(top: Radius.circular(tokens.radiusLg)),
             );
+
+            final selection = theme.textSelectionTheme;
+            final isDark = theme.brightness == Brightness.dark;
+            expect(selection.cursorColor, tokens.accentPrimary);
+            expect(selection.selectionHandleColor, tokens.semanticInfo);
+            expect(selection.selectionColor, isNotNull);
+            expect(selection.selectionColor!.a, greaterThan(0));
+            expect(selection.selectionColor!.a, lessThan(1));
+            expect(
+              selection.selectionColor,
+              tokens.semanticInfo.withValues(alpha: isDark ? 0.36 : 0.24),
+            );
           }
         }
       },

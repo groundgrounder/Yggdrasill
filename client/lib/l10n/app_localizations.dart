@@ -8266,6 +8266,36 @@ abstract class AppLocalizations {
   /// **'已复制'**
   String get markdownCodeCopiedTooltip;
 
+  /// No description provided for @menuEditCut.
+  ///
+  /// In zh, this message translates to:
+  /// **'剪切'**
+  String get menuEditCut;
+
+  /// No description provided for @menuEditCopy.
+  ///
+  /// In zh, this message translates to:
+  /// **'复制'**
+  String get menuEditCopy;
+
+  /// No description provided for @menuEditPaste.
+  ///
+  /// In zh, this message translates to:
+  /// **'粘贴'**
+  String get menuEditPaste;
+
+  /// No description provided for @menuEditSelectAll.
+  ///
+  /// In zh, this message translates to:
+  /// **'全选'**
+  String get menuEditSelectAll;
+
+  /// No description provided for @agentCopyReplyTooltip.
+  ///
+  /// In zh, this message translates to:
+  /// **'复制回复'**
+  String get agentCopyReplyTooltip;
+
   /// No description provided for @ideExplorerSectionAuthorNotes.
   ///
   /// In zh, this message translates to:

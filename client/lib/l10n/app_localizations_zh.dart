@@ -4459,6 +4459,21 @@ class AppLocalizationsZh extends AppLocalizations {
   String get markdownCodeCopiedTooltip => '已复制';
 
   @override
+  String get menuEditCut => '剪切';
+
+  @override
+  String get menuEditCopy => '复制';
+
+  @override
+  String get menuEditPaste => '粘贴';
+
+  @override
+  String get menuEditSelectAll => '全选';
+
+  @override
+  String get agentCopyReplyTooltip => '复制回复';
+
+  @override
   String get ideExplorerSectionAuthorNotes => '作者资料';
 
   @override

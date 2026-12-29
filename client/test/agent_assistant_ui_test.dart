@@ -1,7 +1,9 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -11,6 +13,7 @@ import 'package:yggdrasill_client/features/ide/ide_shell_page.dart';
 import 'package:yggdrasill_client/features/novel/world_workspace_page.dart';
 import 'package:yggdrasill_client/l10n/app_localizations.dart';
 import 'package:yggdrasill_client/models/ide_models.dart';
+import 'package:yggdrasill_client/theme/ygg_icons.dart';
 import 'package:yggdrasill_client/theme/ygg_theme.dart';
 
 import 'ide_gateway_stub_mixin.dart';
@@ -904,5 +907,207 @@ void main() {
       );
       expect(tester.takeException(), isNull);
     });
+
+    testWidgets(
+      'macOS 下跨行选区支持 ⌘C、原生编辑菜单复制、右键保留多词选区与整段复制按钮',
+      (WidgetTester tester) async {
+        final prevPlatform = debugDefaultTargetPlatformOverride;
+        debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+        addTearDown(() => debugDefaultTargetPlatformOverride = prevPlatform);
+
+        tester.view.physicalSize = const Size(1360, 860);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+
+        String? clipboardText;
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          (MethodCall call) async {
+            if (call.method == 'Clipboard.setData') {
+              final args = call.arguments as Map<dynamic, dynamic>;
+              clipboardText = args['text'] as String?;
+            }
+            return null;
+          },
+        );
+        addTearDown(() {
+          tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+            SystemChannels.platform,
+            null,
+          );
+        });
+
+        try {
+          const fullReply =
+              'Alpha beta gamma delta with `inline_token` marker.\n\n'
+              'Second line confirms copy behavior across blocks.';
+          final gw = _AgentTestGateway();
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: YggTheme.light(platform: TargetPlatform.macOS),
+              darkTheme: YggTheme.dark(platform: TargetPlatform.macOS),
+              themeMode: ThemeMode.light,
+              locale: const Locale('zh'),
+              localizationsDelegates: const <LocalizationsDelegate<dynamic>>[
+                AppLocalizations.delegate,
+                GlobalMaterialLocalizations.delegate,
+                GlobalWidgetsLocalizations.delegate,
+                GlobalCupertinoLocalizations.delegate,
+              ],
+              supportedLocales: const <Locale>[Locale('zh')],
+              home: IdeShellPage(
+                gateway: gw,
+                appDataDir: '/tmp/app',
+                settings: _configuredSettings(),
+                onSettingsUpdated: (_) {},
+                themeMode: ThemeMode.light,
+                onToggleTheme: () {},
+                initialRootPath: '/tmp/sample-world',
+                initialSnapshot: _sampleSnapshot(),
+                initialInspection: IdeInspectionResult.empty(),
+                enableExternalPolling: false,
+                isMacOsOverride: true,
+                initialAgentExpanded: true,
+                initialAgentTurns: <AgentChatTurn>[
+                  AgentChatTurn(
+                    id: 'turn-select-1',
+                    userPrompt: '验证复制',
+                    assistantText: fullReply,
+                    steps: 2,
+                  ),
+                ],
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          final agentPanel = find.byKey(const Key('agent-assistant-panel'));
+          final firstLine = find.descendant(
+            of: agentPanel,
+            matching: find.textContaining('Alpha beta gamma'),
+          );
+          final secondLine = find.descendant(
+            of: agentPanel,
+            matching: find.textContaining('Second line confirms'),
+          );
+          expect(firstLine, findsOneWidget);
+          expect(secondLine, findsOneWidget);
+
+          final startPos = tester.getRect(firstLine).topLeft + const Offset(2, 8);
+          final endPos =
+              tester.getRect(secondLine).bottomRight - const Offset(2, 4);
+
+          final drag = await tester.startGesture(
+            startPos,
+            kind: PointerDeviceKind.mouse,
+          );
+          await tester.pump();
+          await drag.moveTo(endPos);
+          await tester.pump();
+          await drag.up();
+          await tester.pumpAndSettle();
+
+          List<RenderParagraph> selectedParagraphs() => find
+              .descendant(of: agentPanel, matching: find.byType(RichText))
+              .evaluate()
+              .map((Element e) => e.renderObject)
+              .whereType<RenderParagraph>()
+              .where((RenderParagraph p) => p.selections.isNotEmpty)
+              .toList();
+
+          expect(selectedParagraphs().length, greaterThanOrEqualTo(2));
+
+          // 1. ⌘C 复制完整跨行选区
+          await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+          await tester.sendKeyDownEvent(LogicalKeyboardKey.keyC);
+          await tester.sendKeyUpEvent(LogicalKeyboardKey.keyC);
+          await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+          await tester.pump();
+          expect(clipboardText, contains('Alpha beta gamma'));
+          expect(clipboardText, contains('Second line confirms'));
+
+          // 2. 直接触发原生 PlatformMenuBar「编辑 → 复制」菜单项回调
+          clipboardText = null;
+          final menuBar = tester.widget<PlatformMenuBar>(
+            find.byType(PlatformMenuBar),
+          );
+          final editMenu = menuBar.menus
+              .whereType<PlatformMenu>()
+              .firstWhere((PlatformMenu m) => m.label == '编辑');
+          PlatformMenuItem? copyMenuItem;
+          for (final entry in editMenu.menus) {
+            if (entry is PlatformMenuItemGroup) {
+              for (final member in entry.members) {
+                if (member.label == '复制') {
+                  copyMenuItem = member;
+                }
+              }
+            } else if (entry.label == '复制') {
+              copyMenuItem = entry;
+            }
+          }
+          expect(copyMenuItem, isNotNull);
+          expect(copyMenuItem!.onSelected, isNotNull);
+          copyMenuItem.onSelected!();
+          await tester.pump();
+          expect(clipboardText, contains('Alpha beta gamma'));
+          expect(clipboardText, contains('Second line confirms'));
+
+          // 3. macOS 右键不重置多词选区，并通过弹出菜单复制完整选区
+          final selectedBeforeRightClick = selectedParagraphs();
+          expect(selectedBeforeRightClick.length, greaterThanOrEqualTo(2));
+          final rightClickPos =
+              tester.getRect(firstLine).topLeft + const Offset(24, 8);
+          await tester.tapAt(rightClickPos, buttons: kSecondaryMouseButton);
+          await tester.pumpAndSettle();
+
+          expect(selectedParagraphs().length, greaterThanOrEqualTo(2));
+          expect(
+            find.byKey(const Key('agent-selection-menu-copy')),
+            findsOneWidget,
+          );
+          clipboardText = null;
+          await tester.tap(find.byKey(const Key('agent-selection-menu-copy')));
+          await tester.pumpAndSettle();
+          expect(clipboardText, contains('Alpha beta gamma'));
+          expect(clipboardText, contains('Second line confirms'));
+
+          // 4. 点击完成态回复底部「复制回复」按钮写入整段原文并切换图标状态
+          clipboardText = null;
+          final copyTurnBtn = find.byKey(
+            const Key('agent-copy-turn-turn-select-1'),
+          );
+          expect(copyTurnBtn, findsOneWidget);
+          expect(
+            find.descendant(
+              of: copyTurnBtn,
+              matching: find.byIcon(YggIcons.copy),
+            ),
+            findsOneWidget,
+          );
+          await tester.tap(copyTurnBtn);
+          await tester.pump();
+          expect(clipboardText, fullReply);
+          expect(
+            find.descendant(
+              of: copyTurnBtn,
+              matching: find.byIcon(YggIcons.check),
+            ),
+            findsOneWidget,
+          );
+          await tester.pump(const Duration(milliseconds: 1700));
+          expect(
+            find.descendant(
+              of: copyTurnBtn,
+              matching: find.byIcon(YggIcons.copy),
+            ),
+            findsOneWidget,
+          );
+          expect(tester.takeException(), isNull);
+        } finally {
+          debugDefaultTargetPlatformOverride = prevPlatform;
+        }
+      },
+    );
   });
 }
