@@ -280,6 +280,21 @@ mixin IdeGatewayStubMixin implements YggEngineGateway {
   );
 
   @override
+  Future<String> storageRenameSave({
+    required String appDataDir,
+    required String worldId,
+    required String saveId,
+    required String saveName,
+  }) => storageLoadWorldSession(appDataDir: appDataDir, worldId: worldId);
+
+  @override
+  Future<String> storageDeleteSave({
+    required String appDataDir,
+    required String worldId,
+    required String saveId,
+  }) => storageLoadWorldSession(appDataDir: appDataDir, worldId: worldId);
+
+  @override
   Future<String> workspaceInitLocalProject({
     required String appDataDir,
     required String rootPath,

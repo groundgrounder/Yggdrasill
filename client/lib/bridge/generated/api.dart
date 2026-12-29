@@ -211,6 +211,28 @@ Future<String> storageSwitchSave({
   saveId: saveId,
 );
 
+Future<String> storageRenameSave({
+  required String appDataDir,
+  required String worldId,
+  required String saveId,
+  required String saveName,
+}) => RustLib.instance.api.crateApiStorageRenameSave(
+  appDataDir: appDataDir,
+  worldId: worldId,
+  saveId: saveId,
+  saveName: saveName,
+);
+
+Future<String> storageDeleteSave({
+  required String appDataDir,
+  required String worldId,
+  required String saveId,
+}) => RustLib.instance.api.crateApiStorageDeleteSave(
+  appDataDir: appDataDir,
+  worldId: worldId,
+  saveId: saveId,
+);
+
 Future<String> storagePrepareTurnContext({
   required String appDataDir,
   required String worldId,

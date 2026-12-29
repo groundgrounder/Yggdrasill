@@ -222,6 +222,23 @@ pub fn storage_switch_save(
     storage::switch_save(&app_data_dir, &world_id, &save_id)
 }
 
+pub fn storage_rename_save(
+    app_data_dir: String,
+    world_id: String,
+    save_id: String,
+    save_name: String,
+) -> Result<String, String> {
+    storage::rename_save(&app_data_dir, &world_id, &save_id, save_name)
+}
+
+pub fn storage_delete_save(
+    app_data_dir: String,
+    world_id: String,
+    save_id: String,
+) -> Result<String, String> {
+    storage::delete_save(&app_data_dir, &world_id, &save_id)
+}
+
 pub fn storage_prepare_turn_context(
     app_data_dir: String,
     world_id: String,

@@ -1848,6 +1848,63 @@ pub fn switch_save(app_data_dir: &str, world_id: &str, save_id: &str) -> Result<
     load_world_session_json(app_data_dir, world_id)
 }
 
+pub fn rename_save(
+    app_data_dir: &str,
+    world_id: &str,
+    save_id: &str,
+    save_name: String,
+) -> Result<String, String> {
+    let wdir = world_dir(app_data_dir, world_id)?;
+    validate_safe_id(save_id)?;
+    let clean_name = clean_single_line(&save_name);
+    if clean_name.is_empty() {
+        return Err("存档名称不能为空".to_string());
+    }
+    let mut meta = read_world_meta(&wdir)?;
+    let mut save = read_save_data(&wdir, save_id)?;
+    let now = now_iso_utc();
+    save.name = clean_name;
+    save.updated_at = now.clone();
+    write_save_data(&wdir, &save)?;
+    if meta.active_save_id == save.save_id {
+        meta.updated_at = now;
+        write_world_meta(&wdir, &meta)?;
+    }
+    load_world_session_json(app_data_dir, world_id)
+}
+
+pub fn delete_save(app_data_dir: &str, world_id: &str, save_id: &str) -> Result<String, String> {
+    let wdir = world_dir(app_data_dir, world_id)?;
+    let mut meta = read_world_meta(&wdir)?;
+    let _existing = read_save_data(&wdir, save_id)?;
+    let deleted_active = meta.active_save_id == save_id;
+    if deleted_active {
+        clear_pending_turn_target(&wdir);
+    }
+    let saves_dir = wdir.join("saves");
+    fs::remove_file(saves_dir.join(format!("{save_id}.json")))
+        .map_err(|e| format!("删除存档失败：{e}"))?;
+    match fs::remove_file(saves_dir.join(format!("{save_id}.chat.jsonl"))) {
+        Ok(()) => {}
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+        Err(err) => return Err(format!("删除存档聊天记录失败：{err}")),
+    }
+
+    let remaining = list_saves(app_data_dir, world_id)?;
+    if let Some(next_slot) = remaining.first() {
+        if deleted_active {
+            let next = read_save_data(&wdir, &next_slot.save_id)?;
+            update_meta_from_save(&mut meta, &next);
+            write_world_meta(&wdir, &meta)?;
+        }
+        load_world_session_json(app_data_dir, world_id)
+    } else {
+        meta.active_save_id.clear();
+        write_world_meta(&wdir, &meta)?;
+        create_new_save(app_data_dir, world_id, "默认存档".to_string())
+    }
+}
+
 fn turn_target_key(wdir: &Path) -> PathBuf {
     wdir.canonicalize().unwrap_or_else(|_| wdir.to_path_buf())
 }
@@ -2553,4 +2610,162 @@ pub(crate) fn import_sync_snapshot(
     })();
     let _ = fs::remove_dir_all(&temporary);
     result
+}
+
+#[cfg(test)]
+mod unit_tests {
+    use super::*;
+
+    fn temp_app_dir(label: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "ygg-storage-test-{label}-{}-{}",
+            std::process::id(),
+            generate_id("t")
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn test_rename_save_updates_name_and_rejects_empty() {
+        let dir = temp_app_dir("rename");
+        let app_data = dir.to_str().unwrap();
+        let meta = create_sandbox_world(
+            app_data,
+            "重命名测试".to_string(),
+            "测试世界概况".to_string(),
+            "".to_string(),
+            "开场白".to_string(),
+        )
+        .unwrap();
+
+        let err = rename_save(
+            app_data,
+            &meta.id,
+            &meta.active_save_id,
+            "   \n\t ".to_string(),
+        )
+        .expect_err("空名称应被拒绝");
+        assert_eq!(err, "存档名称不能为空");
+
+        // 新建第二存档使其成为激活存档
+        let s2_json: Value = serde_json::from_str(
+            &create_new_save(app_data, &meta.id, "第二存档".to_string()).unwrap(),
+        )
+        .unwrap();
+        let s2_id = s2_json["meta"]["active_save_id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+
+        // 重命名非激活存档（main）
+        let renamed_inactive: Value = serde_json::from_str(
+            &rename_save(app_data, &meta.id, "main", "  主线   分支一  ".to_string()).unwrap(),
+        )
+        .unwrap();
+        let main_slot = renamed_inactive["saves"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["save_id"] == "main")
+            .unwrap();
+        assert_eq!(main_slot["name"], "主线 分支一");
+        assert_eq!(renamed_inactive["meta"]["active_save_id"], s2_id);
+
+        // 重命名当前激活存档并核对 meta.updated_at 同步
+        let wdir = world_dir(app_data, &meta.id).unwrap();
+        let renamed_active: Value = serde_json::from_str(
+            &rename_save(app_data, &meta.id, &s2_id, "当前定稿".to_string()).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(renamed_active["save"]["name"], "当前定稿");
+        let saved_s2 = read_save_data(&wdir, &s2_id).unwrap();
+        let disk_meta = read_world_meta(&wdir).unwrap();
+        assert_eq!(saved_s2.name, "当前定稿");
+        assert_eq!(disk_meta.updated_at, saved_s2.updated_at);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_delete_save_inactive_active_and_last_reset() {
+        let dir = temp_app_dir("delete");
+        let app_data = dir.to_str().unwrap();
+        let meta = create_sandbox_world(
+            app_data,
+            "删除存档测试".to_string(),
+            "测试世界概况".to_string(),
+            "".to_string(),
+            "开场白".to_string(),
+        )
+        .unwrap();
+        let wdir = world_dir(app_data, &meta.id).unwrap();
+
+        // 创建第二、第三存档，并固定各存档更新时间确保 recent 排序确定
+        let s2_json: Value = serde_json::from_str(
+            &create_new_save(app_data, &meta.id, "第二存档".to_string()).unwrap(),
+        )
+        .unwrap();
+        let s2_id = s2_json["meta"]["active_save_id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let mut s2 = read_save_data(&wdir, &s2_id).unwrap();
+        s2.updated_at = "2026-12-29T01:00:00Z".to_string();
+        write_save_data(&wdir, &s2).unwrap();
+
+        let s3_json: Value = serde_json::from_str(
+            &create_new_save(app_data, &meta.id, "第三存档".to_string()).unwrap(),
+        )
+        .unwrap();
+        let s3_id = s3_json["meta"]["active_save_id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let mut s3 = read_save_data(&wdir, &s3_id).unwrap();
+        s3.updated_at = "2026-12-29T02:00:00Z".to_string();
+        write_save_data(&wdir, &s3).unwrap();
+
+        let mut main_save = read_save_data(&wdir, "main").unwrap();
+        main_save.updated_at = "2026-12-29T00:00:00Z".to_string();
+        write_save_data(&wdir, &main_save).unwrap();
+
+        // 1) 删除非激活存档（main）：激活存档不变且 .json/.chat.jsonl 均清理
+        assert!(wdir.join("saves/main.chat.jsonl").exists());
+        let after_del_inactive: Value =
+            serde_json::from_str(&delete_save(app_data, &meta.id, "main").unwrap()).unwrap();
+        assert_eq!(after_del_inactive["meta"]["active_save_id"], s3_id);
+        assert_eq!(after_del_inactive["saves"].as_array().unwrap().len(), 2);
+        assert!(!wdir.join("saves/main.json").exists());
+        assert!(!wdir.join("saves/main.chat.jsonl").exists());
+
+        // 2) 删除当前激活存档（s3）：应切换至剩余最近存档（s2）并清理 s3 的 .chat.jsonl
+        record_pending_turn_target(&wdir, &s3_id, 0);
+        assert!(wdir.join(format!("saves/{s3_id}.chat.jsonl")).exists());
+        let after_del_active: Value =
+            serde_json::from_str(&delete_save(app_data, &meta.id, &s3_id).unwrap()).unwrap();
+        assert_eq!(after_del_active["meta"]["active_save_id"], s2_id);
+        assert_eq!(after_del_active["save"]["name"], "第二存档");
+        assert_eq!(after_del_active["saves"].as_array().unwrap().len(), 1);
+        assert!(!wdir.join(format!("saves/{s3_id}.json")).exists());
+        assert!(!wdir.join(format!("saves/{s3_id}.chat.jsonl")).exists());
+
+        // 3) 删除仅存的最后一个存档（s2）：自动重置为第 0 轮「默认存档」
+        let after_del_last: Value =
+            serde_json::from_str(&delete_save(app_data, &meta.id, &s2_id).unwrap()).unwrap();
+        let new_id = after_del_last["meta"]["active_save_id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert_ne!(new_id, s2_id);
+        assert_eq!(after_del_last["save"]["name"], "默认存档");
+        assert_eq!(after_del_last["meta"]["current_floor"], 0);
+        assert_eq!(after_del_last["saves"].as_array().unwrap().len(), 1);
+        assert!(!wdir.join(format!("saves/{s2_id}.json")).exists());
+        assert!(!wdir.join(format!("saves/{s2_id}.chat.jsonl")).exists());
+        assert!(wdir.join(format!("saves/{new_id}.json")).exists());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

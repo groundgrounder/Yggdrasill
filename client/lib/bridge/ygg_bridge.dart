@@ -322,6 +322,19 @@ abstract class YggEngineGateway {
     required String saveId,
   });
 
+  Future<String> storageRenameSave({
+    required String appDataDir,
+    required String worldId,
+    required String saveId,
+    required String saveName,
+  });
+
+  Future<String> storageDeleteSave({
+    required String appDataDir,
+    required String worldId,
+    required String saveId,
+  });
+
   Future<String> storageUpdateSavePreferences({
     required String appDataDir,
     required String worldId,
@@ -1396,6 +1409,30 @@ class FrbYggEngineGateway implements YggEngineGateway, WebDavGateway {
     required String worldId,
     required String saveId,
   }) => frb_api.storageSwitchSave(
+    appDataDir: appDataDir,
+    worldId: worldId,
+    saveId: saveId,
+  );
+
+  @override
+  Future<String> storageRenameSave({
+    required String appDataDir,
+    required String worldId,
+    required String saveId,
+    required String saveName,
+  }) => frb_api.storageRenameSave(
+    appDataDir: appDataDir,
+    worldId: worldId,
+    saveId: saveId,
+    saveName: saveName,
+  );
+
+  @override
+  Future<String> storageDeleteSave({
+    required String appDataDir,
+    required String worldId,
+    required String saveId,
+  }) => frb_api.storageDeleteSave(
     appDataDir: appDataDir,
     worldId: worldId,
     saveId: saveId,

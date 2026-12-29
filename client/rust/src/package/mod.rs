@@ -977,7 +977,8 @@ pub fn canonize_chat_jsonl(
     let wdir = world_dir(app_data_dir, world_id)?;
     let mut meta = read_world_meta(&wdir)?;
     let save = read_save_data(&wdir, &meta.active_save_id)?;
-    let files = engine_files_subset(&read_world_files_dir(&wdir.join("files"))?);
+    let wb_root = crate::storage::novel_worldbook_root(&wdir);
+    let files = engine_files_subset(&read_world_files_dir(&wb_root)?);
     let files_json = serde_json::to_string(&files).map_err(|e| format!("序列化文件失败：{e}"))?;
 
     let options = json!({
@@ -1000,7 +1001,10 @@ pub fn canonize_chat_jsonl(
                 .iter()
                 .filter_map(|(k, v)| v.as_str().map(|s| (k.clone(), s.to_string())))
                 .collect();
-            sync_engine_files_to_disk(&wdir.join("files"), &next_files)?;
+            sync_engine_files_to_disk(&wb_root, &next_files)?;
+            if crate::storage::local_binding_root(&wdir).is_some() {
+                sync_engine_files_to_disk(&wdir.join("files"), &next_files)?;
+            }
             meta.updated_at = now_iso_utc();
             write_world_meta(&wdir, &meta)?;
         }
@@ -1055,5 +1059,83 @@ mod unit_tests {
         let (kw, text) = parse_png_text_chunk("zTXt", &ok_ztxt).unwrap();
         assert_eq!(kw, "chara");
         assert_eq!(text, "hello-world");
+    }
+
+    #[test]
+    fn test_canonize_chat_local_binding_writes_disk_and_mirror() {
+        let base = std::env::temp_dir().join(format!(
+            "ygg-canonize-local-{}-{}",
+            std::process::id(),
+            storage::generate_id("t")
+        ));
+        let _ = fs::remove_dir_all(&base);
+        let app_dir = base.join("app_data");
+        let local_root = base.join("local_project");
+        fs::create_dir_all(&app_dir).unwrap();
+        fs::create_dir_all(&local_root).unwrap();
+
+        let app_str = app_dir.to_str().unwrap();
+        let local_str = local_root.to_str().unwrap();
+
+        crate::workspace::workspace_init_local_project(app_str, local_str, "本地绑定测试").unwrap();
+        let prepared: Value = serde_json::from_str(
+            &crate::workspace::workspace_prepare_local_play_session(app_str, local_str, false)
+                .unwrap(),
+        )
+        .unwrap();
+        let world_id = prepared["worldId"].as_str().unwrap().to_string();
+        let wdir = world_dir(app_str, &world_id).unwrap();
+        assert!(storage::local_binding_root(&wdir).is_some());
+
+        // 在本地绑定目录新增一份外部编辑的地点文件，验证合流从实时本地目录读取而非旧缓存
+        let loc_dir = local_root.join("世界书/地点");
+        fs::create_dir_all(&loc_dir).unwrap();
+        let loc_rel = "世界书/地点/雨夜茶馆.txt";
+        fs::write(
+            local_root.join(loc_rel),
+            "地点ID: 雨夜茶馆\n类型: 区域\n概况: 城南街角灯影摇曳的老茶馆。\n",
+        )
+        .unwrap();
+
+        let chat_jsonl = [
+            json!({"user_name": "玩家", "character_name": "本地绑定测试"}).to_string(),
+            json!({"is_user": false, "name": "本地绑定测试", "mes": "雨夜入城，灯影摇曳。"})
+                .to_string(),
+        ]
+        .join("\n");
+
+        let res: Value = serde_json::from_str(
+            &canonize_chat_jsonl(
+                app_str,
+                &world_id,
+                chat_jsonl,
+                true,
+                Some("合流测试".to_string()),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(res["ok"], true, "合流应成功，实际响应：{res}");
+        assert_eq!(res["planID"], "合流测试");
+
+        let plan_rel = "世界书/历史/开局方案/合流测试.yaml";
+        let local_plan = local_root.join(plan_rel);
+        let mirror_plan = wdir.join("files").join(plan_rel);
+        assert!(
+            local_plan.is_file(),
+            "本地绑定目录应直写开局方案：{local_plan:?}"
+        );
+        assert!(
+            mirror_plan.is_file(),
+            "会话镜像目录应同步写入开局方案：{mirror_plan:?}"
+        );
+        assert_eq!(
+            fs::read_to_string(&local_plan).unwrap(),
+            fs::read_to_string(&mirror_plan).unwrap()
+        );
+        // 来自本地目录的实时改动应同步保留
+        assert!(wdir.join("files").join(loc_rel).is_file());
+
+        let _ = fs::remove_dir_all(&base);
     }
 }
