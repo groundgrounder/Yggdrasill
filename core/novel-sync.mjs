@@ -1016,13 +1016,20 @@ export function buildPlayToNovelDraft(playSession, chatEntries = [], options = {
 
   const style = isText(options.style) ? options.style.trim() : '克制流畅的长篇文学叙事';
   const hasNormsOption = Boolean(
-    options.normsPool || options.normsFiles || isText(options.textNorms) || isText(options.stylePreset),
+    options.normsPool ||
+      options.normsFiles ||
+      options.globalNormsFiles ||
+      isText(options.textNorms) ||
+      isText(options.stylePreset),
   );
   const resolvedNorms = hasNormsOption
     ? resolveNovelNorms(
         options.novelTree ?? null,
         options.branchId ?? null,
-        options.normsPool ?? (options.normsFiles ? scanNormsPool(options.normsFiles) : scanNormsPool({})),
+        options.normsPool ??
+          ((options.normsFiles || options.globalNormsFiles)
+            ? scanNormsPool(options.normsFiles ?? {}, {globalFiles: options.globalNormsFiles ?? null})
+            : scanNormsPool({})),
         {textNorms: options.textNorms, stylePreset: options.stylePreset, writingStyle: options.style},
       )
     : null;
@@ -1040,8 +1047,15 @@ export function buildPlayToNovelDraft(playSession, chatEntries = [], options = {
     targetStyleLine,
     '5. 直接输出润色后的小说正文，不要附带元说明或系统标签。',
   ];
-  if (resolvedNorms?.style.enabled && resolvedNorms.style.content) {
-    systemLines.push('', `【文风指引：${resolvedNorms.style.active}】`, resolvedNorms.style.content);
+  if (resolvedNorms?.style.enabled) {
+    const styleGuideLines = [
+      !pov && resolvedNorms.style.pov ? `建议叙事人称：${resolvedNorms.style.pov}` : '',
+      resolvedNorms.style.length ? `建议篇幅：${resolvedNorms.style.length}` : '',
+      resolvedNorms.style.content,
+    ].filter(Boolean);
+    if (styleGuideLines.length) {
+      systemLines.push('', `【文风指引：${resolvedNorms.style.active}】`, ...styleGuideLines);
+    }
   }
   if (resolvedNorms?.textNorms.enabled) {
     systemLines.push('', '【文本规范】', resolvedNorms.textNorms.content);

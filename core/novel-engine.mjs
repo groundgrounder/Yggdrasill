@@ -574,6 +574,12 @@ export async function buildNovelContext(worldFiles, novelTree, chapterPath, opti
   }
   if (norms.style.enabled) {
     systemLines.push(`- 推荐文风预设：${norms.style.active}`);
+    if (!povGroupId && norms.style.pov) {
+      systemLines.push(`  - 建议叙事人称：${norms.style.pov}`);
+    }
+    if (norms.style.length) {
+      systemLines.push(`  - 建议篇幅：${norms.style.length}`);
+    }
     if (norms.style.content) {
       for (const line of norms.style.content.split('\n').map(s => s.trim()).filter(Boolean)) {
         systemLines.push(`  - ${line}`);

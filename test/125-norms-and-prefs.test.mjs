@@ -5,8 +5,10 @@ import os from 'node:os';
 import path from 'node:path';
 import {test} from 'node:test';
 import {fileURLToPath} from 'node:url';
+import {collectProgram, digestEntries} from '../adapter/manifest.mjs';
 import {inspectCard} from '../adapter/unpack.mjs';
 import {runCli} from '../cli/ygg.mjs';
+import {buildPlayToNovelDraft} from '../core/novel-sync.mjs';
 import * as pure from '../core/pure.mjs';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
@@ -602,5 +604,103 @@ test('NORMS-7：buildPlayContext 隔离引擎模板与规范/偏好字面文本�
       templates: {扮演准则: '# 扮演准则\n\n非法模板 {{未知}}'},
     }),
     err => err.code === '模板.占位符' && err.message.includes('未知'),
+  );
+});
+
+test('NORMS-8：resolveNovelNorms / buildNovelContext / buildPlayToNovelDraft 透传人称与篇幅、支持 globalNormsFiles 并保持 66 文件指纹不变', async t => {
+  const globalNormsFiles = {
+    '规范/文风/长风散笔.md': '---\n标题: 长风散笔\n人称: 第一人称\n篇幅: 约 1200 字\n---\n多用动作与景物。\n',
+  };
+  const projectFiles = {
+    '规范/配置.yaml': '文本规范: 关闭\n文风: 长风散笔\n',
+  };
+  const pool = pure.scanNormsPool(projectFiles, {globalFiles: globalNormsFiles});
+
+  // 1) resolveNovelNorms 返回人称与篇幅，关闭/缺失时为空串
+  const enabledRes = pure.resolveNovelNorms(null, null, pool);
+  assert.equal(enabledRes.style.enabled, true);
+  assert.equal(enabledRes.style.pov, '第一人称');
+  assert.equal(enabledRes.style.length, '约 1200 字');
+
+  const offRes = pure.resolveNovelNorms(null, null, pool, {stylePreset: '不限定'});
+  assert.equal(offRes.style.enabled, false);
+  assert.equal(offRes.style.pov, '');
+  assert.equal(offRes.style.length, '');
+
+  const missingRes = pure.resolveNovelNorms(null, null, pool, {stylePreset: '已删除文风'});
+  assert.equal(missingRes.style.missing, true);
+  assert.equal(missingRes.style.pov, '');
+  assert.equal(missingRes.style.length, '');
+
+  // 2) buildNovelContext：未锁定角色 POV 时注入建议叙事人称与建议篇幅；锁定角色 POV 时保持角色 POV 优先
+  const cwd = await makeTempDir(t);
+  const project = path.join(cwd, '雾港元数据');
+  await fs.cp(fogFixture, project, {recursive: true});
+  await fs.mkdir(path.join(project, '规范'), {recursive: true});
+  await fs.writeFile(path.join(project, '规范', '配置.yaml'), '文本规范: 关闭\n文风: 长风散笔\n');
+  const worldFiles = await readDirMap(project);
+
+  const noPovChapter = {
+    path: '正文/001-无视点.md',
+    title: '无视点',
+    status: '草稿',
+    branchId: null,
+    volume: '',
+    outline: '码头雨夜。',
+    body: '雨水顺着缆绳滴落。',
+    comments: [],
+    frontmatter: {标题: '无视点', 时间: '潮历071年02月01日', 地点: '码头区'},
+    effectiveFrontmatter: {标题: '无视点', 时间: '潮历071年02月01日', 地点: '码头区'},
+  };
+  const noPovTree = {
+    book: {},
+    branches: [],
+    mainChapters: [noPovChapter],
+    allChapters: [noPovChapter],
+    chaptersByPath: {'正文/001-无视点.md': noPovChapter},
+  };
+  const noPovCtx = await pure.buildNovelContext(worldFiles, noPovTree, '正文/001-无视点.md', {normsPool: pool});
+  assert.match(noPovCtx.messages[0].content, /建议叙事人称：第一人称/u);
+  assert.match(noPovCtx.messages[0].content, /建议篇幅：约 1200 字/u);
+
+  const lockedPovChapter = {
+    ...noPovChapter,
+    frontmatter: {标题: '无视点', 时间: '潮历071年02月01日', 地点: '码头区', 视角: '秦守'},
+    effectiveFrontmatter: {标题: '无视点', 时间: '潮历071年02月01日', 地点: '码头区', 视角: '秦守'},
+  };
+  const lockedPovTree = {
+    ...noPovTree,
+    mainChapters: [lockedPovChapter],
+    allChapters: [lockedPovChapter],
+    chaptersByPath: {'正文/001-无视点.md': lockedPovChapter},
+  };
+  const lockedPovCtx = await pure.buildNovelContext(worldFiles, lockedPovTree, '正文/001-无视点.md', {normsPool: pool});
+  assert.doesNotMatch(lockedPovCtx.messages[0].content, /建议叙事人称：/u);
+  assert.match(lockedPovCtx.messages[0].content, /建议篇幅：约 1200 字/u);
+
+  // 3) buildPlayToNovelDraft 支持仅传 globalNormsFiles 并注入建议篇幅/人称
+  const adaptNoPov = buildPlayToNovelDraft(
+    {floors: [{floor: 0, input: '走进雨幕', narration: '石堤潮湿。', time: '潮历071年02月01日'}]},
+    [],
+    {globalNormsFiles, stylePreset: '长风散笔'},
+  );
+  assert.match(adaptNoPov.messages[0].content, /【文风指引：长风散笔】/u);
+  assert.match(adaptNoPov.messages[0].content, /建议叙事人称：第一人称/u);
+  assert.match(adaptNoPov.messages[0].content, /建议篇幅：约 1200 字/u);
+
+  const adaptWithPov = buildPlayToNovelDraft(
+    {floors: [{floor: 0, input: '走进雨幕', narration: '石堤潮湿。', time: '潮历071年02月01日'}]},
+    [],
+    {globalNormsFiles, stylePreset: '长风散笔', pov: '秦守'},
+  );
+  assert.doesNotMatch(adaptWithPov.messages[0].content, /建议叙事人称：/u);
+  assert.match(adaptWithPov.messages[0].content, /建议篇幅：约 1200 字/u);
+
+  // 4) 66 文件酒馆运行时程序指纹严格守恒
+  const programEntries = await collectProgram(repo);
+  assert.equal(programEntries.length, 66);
+  assert.equal(
+    digestEntries(programEntries),
+    'de5d34d72bea7c7460639f54bc764613c60c75e73bea887d55bdf7550a9cd9fd',
   );
 });

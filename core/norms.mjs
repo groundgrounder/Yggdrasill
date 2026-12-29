@@ -849,6 +849,8 @@ export function resolveNovelNorms(novelTree = null, branchId = null, normsPool =
       source: null,
       preset: null,
       content: '',
+      pov: '',
+      length: '',
       note: styleNote,
       missing: false,
     };
@@ -863,6 +865,8 @@ export function resolveNovelNorms(novelTree = null, branchId = null, normsPool =
         source: null,
         preset: null,
         content: '',
+        pov: '',
+        length: '',
         note: styleNote,
         missing: true,
       };
@@ -874,6 +878,8 @@ export function resolveNovelNorms(novelTree = null, branchId = null, normsPool =
         source: found.source,
         preset: found,
         content: found.body,
+        pov: isText(found.meta?.人称) ? found.meta.人称.trim() : '',
+        length: isText(found.meta?.篇幅) ? found.meta.篇幅.trim() : '',
         note: styleNote,
         missing: false,
       };

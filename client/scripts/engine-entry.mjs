@@ -1832,7 +1832,7 @@ async function buildPlayToNovelPrompt(filesJson, playSessionJson, optionsJson = 
 
   const style = typeof options.style === 'string' && options.style.trim()
     ? options.style.trim()
-    : '温润克制的长篇文学叙事，衔接自然、节奏舒展';
+    : '克制平实的长篇文学叙事，衔接自然、节奏流畅';
   const povGroupId = typeof options.povGroupId === 'string' && options.povGroupId.trim()
     ? options.povGroupId.trim()
     : null;
@@ -1856,7 +1856,7 @@ async function buildPlayToNovelPrompt(filesJson, playSessionJson, optionsJson = 
         },
       )
     : null;
-  const resolvedStyleNote = resolvedNorms?.style?.note || style;
+  const resolvedStyleNote = resolvedNorms?.style?.note || (typeof options.style === 'string' ? options.style.trim() : '');
   const targetStyleLine = resolvedNorms?.style?.enabled
     ? (resolvedStyleNote
       ? `4. 目标文风：${resolvedNorms.style.active}（补充：${resolvedStyleNote}）。`
@@ -1873,8 +1873,15 @@ async function buildPlayToNovelPrompt(filesJson, playSessionJson, optionsJson = 
     '5. 直接输出润色后的章节正文（无需重复输出章节标题，不要附带任何编者注或说明）。',
     overviewText ? `\n【世界背景参考】\n${overviewText}` : '',
   ].filter(Boolean);
-  if (resolvedNorms?.style?.enabled && resolvedNorms.style.content) {
-    systemLines.push('', `【文风指引：${resolvedNorms.style.active}】`, resolvedNorms.style.content);
+  if (resolvedNorms?.style?.enabled) {
+    const styleGuideLines = [
+      !povGroupId && resolvedNorms.style.pov ? `建议叙事人称：${resolvedNorms.style.pov}` : '',
+      resolvedNorms.style.length ? `建议篇幅：${resolvedNorms.style.length}` : '',
+      resolvedNorms.style.content,
+    ].filter(Boolean);
+    if (styleGuideLines.length) {
+      systemLines.push('', `【文风指引：${resolvedNorms.style.active}】`, ...styleGuideLines);
+    }
   }
   if (resolvedNorms?.textNorms?.enabled) {
     systemLines.push('', '【文本规范】', resolvedNorms.textNorms.content);
