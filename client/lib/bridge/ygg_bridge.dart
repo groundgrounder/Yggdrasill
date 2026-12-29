@@ -406,6 +406,18 @@ abstract class YggEngineGateway {
 
   Future<String> playExtractTurnOptions({required String narration});
 
+  Future<String> storagePrepareOpeningPrompt({
+    required String appDataDir,
+    required String worldId,
+    required String hint,
+  });
+
+  Future<String> storageCommitOpeningNarration({
+    required String appDataDir,
+    required String worldId,
+    required String narration,
+  });
+
   Future<String> storagePrepareTurnContext({
     required String appDataDir,
     required String worldId,
@@ -1570,6 +1582,28 @@ class FrbYggEngineGateway implements YggEngineGateway, WebDavGateway {
   @override
   Future<String> playExtractTurnOptions({required String narration}) =>
       frb_api.playExtractTurnOptions(narration: narration);
+
+  @override
+  Future<String> storagePrepareOpeningPrompt({
+    required String appDataDir,
+    required String worldId,
+    required String hint,
+  }) => frb_api.storagePrepareOpeningPrompt(
+    appDataDir: appDataDir,
+    worldId: worldId,
+    hint: hint,
+  );
+
+  @override
+  Future<String> storageCommitOpeningNarration({
+    required String appDataDir,
+    required String worldId,
+    required String narration,
+  }) => frb_api.storageCommitOpeningNarration(
+    appDataDir: appDataDir,
+    worldId: worldId,
+    narration: narration,
+  );
 
   @override
   Future<String> storagePrepareTurnContext({

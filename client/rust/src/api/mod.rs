@@ -239,6 +239,22 @@ pub fn storage_delete_save(
     storage::delete_save(&app_data_dir, &world_id, &save_id)
 }
 
+pub fn storage_prepare_opening_prompt(
+    app_data_dir: String,
+    world_id: String,
+    hint: String,
+) -> Result<String, String> {
+    storage::prepare_opening_prompt(&app_data_dir, &world_id, hint)
+}
+
+pub fn storage_commit_opening_narration(
+    app_data_dir: String,
+    world_id: String,
+    narration: String,
+) -> Result<String, String> {
+    storage::commit_opening_narration(&app_data_dir, &world_id, narration)
+}
+
 pub fn storage_prepare_turn_context(
     app_data_dir: String,
     world_id: String,

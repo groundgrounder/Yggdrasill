@@ -889,16 +889,17 @@ async function inspectWorldGraph(filesJson, stateJson = '', optionsJson = '{}') 
   // 开局方案列表（供客户端扮演开局弹窗读取）
   const faceRaw = mount.table.get(`${PROJECT_ROOT}/卡面.yaml`);
   const face = typeof faceRaw === 'string' ? parseYaml(faceRaw) : null;
-  const defaultPlanId = typeof face?.开局?.方案 === 'string' ? face.开局.方案 : null;
+  const defaultPlanId = typeof face?.开局?.方案 === 'string' && face.开局.方案.trim()
+    ? face.开局.方案.trim()
+    : null;
+  const defaultGreeting = typeof face?.开场白 === 'string' ? face.开场白.trim() : '';
   const openingPlans = (catalog.openingPlans ?? []).map(plan => {
     const content = plan.内容 ?? {};
     const byPlan = face?.按方案?.[plan.id];
     const defaultPlayer = byPlan?.玩家 ?? content.玩家 ?? face?.开局?.玩家 ?? null;
-    const greeting = typeof byPlan?.开场白 === 'string'
-      ? byPlan.开场白
-      : typeof face?.开场白 === 'string'
-        ? face.开场白
-        : '';
+    const planGreeting = typeof byPlan?.开场白 === 'string' ? byPlan.开场白.trim() : '';
+    const greeting = planGreeting
+      || ((!defaultPlanId || defaultPlanId === plan.id) ? defaultGreeting : '');
     return {
       id: plan.id,
       title: typeof content.名称 === 'string' && content.名称.trim() ? content.名称.trim() : plan.id,
@@ -920,6 +921,7 @@ async function inspectWorldGraph(filesJson, stateJson = '', optionsJson = '{}') 
     worldline: activeWorldline,
     worldlines,
     defaultPlayer: face?.开局?.玩家 ?? null,
+    defaultGreeting,
     openingPlans,
     events,
     edges,

@@ -233,6 +233,26 @@ Future<String> storageDeleteSave({
   saveId: saveId,
 );
 
+Future<String> storagePrepareOpeningPrompt({
+  required String appDataDir,
+  required String worldId,
+  required String hint,
+}) => RustLib.instance.api.crateApiStoragePrepareOpeningPrompt(
+  appDataDir: appDataDir,
+  worldId: worldId,
+  hint: hint,
+);
+
+Future<String> storageCommitOpeningNarration({
+  required String appDataDir,
+  required String worldId,
+  required String narration,
+}) => RustLib.instance.api.crateApiStorageCommitOpeningNarration(
+  appDataDir: appDataDir,
+  worldId: worldId,
+  narration: narration,
+);
+
 Future<String> storagePrepareTurnContext({
   required String appDataDir,
   required String worldId,

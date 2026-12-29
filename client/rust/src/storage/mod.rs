@@ -335,6 +335,22 @@ pub fn local_binding_root(wdir: &Path) -> Option<PathBuf> {
     }
 }
 
+/// 当允许同步且会话绑定了本地目录时，实时将本地世界书与 `卡面.yaml` 同步进会话缓存。
+fn refresh_local_bound_files_if_needed(
+    wdir: &Path,
+    allow_sync: bool,
+) -> Result<BTreeMap<String, String>, String> {
+    if allow_sync {
+        if let Some(local_root) = local_binding_root(wdir) {
+            let live = engine_files_subset(&read_world_files_dir(&local_root)?);
+            if !live.is_empty() {
+                sync_engine_files_to_disk(&wdir.join("files"), &live)?;
+            }
+        }
+    }
+    read_world_files_dir(&wdir.join("files"))
+}
+
 /// 解析 NovelWriter 稿件根目录：本地 IDE 项目直连 `<root_path>/小说/`，沙箱世界落在 `worlds/<id>/files/小说/`。
 pub fn novel_dir_for_world(wdir: &Path) -> PathBuf {
     if let Some(local_root) = local_binding_root(wdir) {
@@ -964,6 +980,173 @@ pub fn build_initial_save_from_files_with_opening(
     )
 }
 
+fn extract_first_non_empty_text(value: Option<&Value>) -> Option<String> {
+    let val = value?;
+    match val {
+        Value::String(s) => {
+            let trimmed = s.trim();
+            (!trimmed.is_empty()).then(|| trimmed.to_string())
+        }
+        Value::Object(map) => {
+            for key in ["概况", "简介", "背景概况", "背景", "说明", "描述", "定位"]
+            {
+                if let Some(found) = extract_first_non_empty_text(map.get(key)) {
+                    return Some(found);
+                }
+            }
+            for (key, child) in map {
+                if key.ends_with("ID") || key == "名称" || key == "类型" {
+                    continue;
+                }
+                if let Some(found) = extract_first_non_empty_text(Some(child)) {
+                    return Some(found);
+                }
+            }
+            None
+        }
+        Value::Array(items) => {
+            for child in items {
+                if let Some(found) = extract_first_non_empty_text(Some(child)) {
+                    return Some(found);
+                }
+            }
+            None
+        }
+        _ => None,
+    }
+}
+
+fn inspect_graph_for_opening(
+    files_json: &str,
+    state: &Value,
+    session: &Value,
+    title: &str,
+) -> Result<Value, String> {
+    let state_json =
+        serde_json::to_string(state).map_err(|e| format!("序列化开局状态失败：{e}"))?;
+    let options = json!({
+        "session": session,
+        "title": title,
+        "currentFloor": 0,
+    });
+    let raw = engine::inspect_world_graph(files_json.to_string(), state_json, options.to_string())?;
+    serde_json::from_str(&raw).map_err(|e| format!("解析世界图谱开场白失败：{e}"))
+}
+
+fn resolve_preset_or_fallback_greeting(
+    files_json: &str,
+    state: &Value,
+    session: &Value,
+    title: &str,
+) -> Result<String, String> {
+    let graph = inspect_graph_for_opening(files_json, state, session, title)?;
+    let selected_plan_id = state
+        .pointer("/开局/方案")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+
+    let default_greeting = graph
+        .get("defaultGreeting")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .unwrap_or("");
+
+    let opening_plans = graph
+        .get("openingPlans")
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or(&[]);
+
+    let has_default_plan = opening_plans
+        .iter()
+        .any(|p| p.get("isDefault").and_then(Value::as_bool) == Some(true));
+
+    let selected_plan = selected_plan_id.and_then(|pid| {
+        opening_plans
+            .iter()
+            .find(|p| p.get("id").and_then(Value::as_str) == Some(pid))
+    });
+
+    let matched_preset = if let Some(plan) = selected_plan {
+        plan.get("greeting")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .unwrap_or("")
+    } else if selected_plan_id.is_none() || !has_default_plan {
+        default_greeting
+    } else {
+        ""
+    };
+
+    if !matched_preset.is_empty() {
+        return Ok(matched_preset.to_string());
+    }
+
+    if let Some(plan_summary) = selected_plan
+        .and_then(|p| p.get("summary"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        return Ok(plan_summary.to_string());
+    }
+
+    let active_worldline = state
+        .pointer("/开局/世界线")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+
+    if let Some(world_texts) = graph.get("worldTexts").and_then(Value::as_array) {
+        for item in world_texts {
+            let file = item.get("file").and_then(Value::as_str).unwrap_or("");
+            if file.starts_with("世界概况/") && !file.starts_with("世界概况/世界线/") {
+                if let Some(text) = extract_first_non_empty_text(item.get("content")) {
+                    return Ok(text);
+                }
+            }
+        }
+        if let Some(wl) = active_worldline {
+            let prefix = format!("世界概况/世界线/{wl}/");
+            for item in world_texts {
+                let file = item.get("file").and_then(Value::as_str).unwrap_or("");
+                if file.starts_with(&prefix) {
+                    if let Some(text) = extract_first_non_empty_text(item.get("content")) {
+                        return Ok(text);
+                    }
+                }
+            }
+        }
+    }
+
+    Ok(String::new())
+}
+
+fn apply_floor0_narration(
+    floor0: &mut Value,
+    chat_lines: &mut Vec<Value>,
+    narration: &str,
+    session_title: &str,
+    timestamp: &str,
+) {
+    let clean = narration.trim();
+    if let Some(obj) = floor0.as_object_mut() {
+        obj.insert("narration".to_string(), Value::String(clean.to_string()));
+    }
+    if clean.is_empty() {
+        chat_lines.clear();
+    } else {
+        *chat_lines = vec![json!({
+            "is_user": false,
+            "name": session_title,
+            "mes": clean,
+            "send_date": timestamp,
+            "floor": 0,
+        })];
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn build_initial_save_from_files_with_opening_and_prefs(
     files: &BTreeMap<String, String>,
@@ -989,12 +1172,69 @@ pub fn build_initial_save_from_files_with_opening_and_prefs(
             opts.insert("preferences".to_string(), prefs.clone());
         }
     }
-    if let Some(seal) = seal_options {
-        if seal.as_object().is_some_and(|m| !m.is_empty()) {
-            opts.insert("sealOptions".to_string(), seal.clone());
+    let mut seal_map = seal_options
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default();
+    if !engine_files.contains_key("卡面.yaml") {
+        if let Ok(raw_graph) = engine::inspect_world_graph(
+            files_json.clone(),
+            String::new(),
+            json!({
+                "title": title,
+                "currentFloor": 0,
+            })
+            .to_string(),
+        ) {
+            if let Ok(graph) = serde_json::from_str::<Value>(&raw_graph) {
+                let opening_plans = graph
+                    .get("openingPlans")
+                    .and_then(Value::as_array)
+                    .map(Vec::as_slice)
+                    .unwrap_or(&[]);
+                let selected_plan = match seal_map
+                    .get("方案")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                {
+                    Some(pid) => opening_plans
+                        .iter()
+                        .find(|p| p.get("id").and_then(Value::as_str) == Some(pid)),
+                    None => {
+                        let first = opening_plans.first();
+                        if let Some(pid) = first
+                            .and_then(|p| p.get("id"))
+                            .and_then(Value::as_str)
+                            .map(str::trim)
+                            .filter(|s| !s.is_empty())
+                        {
+                            seal_map.insert("方案".to_string(), Value::String(pid.to_string()));
+                        }
+                        first
+                    }
+                };
+                let plan_has_time = selected_plan
+                    .and_then(|p| p.get("startTime"))
+                    .and_then(Value::as_str)
+                    .is_some_and(|s| !s.trim().is_empty());
+                if !seal_map.contains_key("开局时间") && !plan_has_time {
+                    if let Some(t) = graph
+                        .get("currentTime")
+                        .and_then(Value::as_str)
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                    {
+                        seal_map.insert("开局时间".to_string(), Value::String(t.to_string()));
+                    }
+                }
+            }
         }
     }
-    let raw = engine::play_init_card(files_json, Value::Object(opts).to_string())?;
+    if !seal_map.is_empty() {
+        opts.insert("sealOptions".to_string(), Value::Object(seal_map));
+    }
+    let raw = engine::play_init_card(files_json.clone(), Value::Object(opts).to_string())?;
     let parsed: Value =
         serde_json::from_str(&raw).map_err(|e| format!("解析 play_init_card 返回失败：{e}"))?;
     if parsed.get("ok").and_then(Value::as_bool) != Some(true) {
@@ -1007,28 +1247,27 @@ pub fn build_initial_save_from_files_with_opening_and_prefs(
 
     let mut floor0 = parsed["floorRecord"].clone();
     let mut chat_lines = parsed["chatLines"].as_array().cloned().unwrap_or_default();
-    if let Some(custom_greeting) = opening_greeting_override
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-    {
-        if let Some(obj) = floor0.as_object_mut() {
-            obj.insert(
-                "narration".to_string(),
-                Value::String(custom_greeting.to_string()),
-            );
-        }
-        let session_title = parsed
-            .pointer("/session/title")
-            .and_then(Value::as_str)
-            .unwrap_or(title);
-        chat_lines = vec![json!({
-            "is_user": false,
-            "name": session_title,
-            "mes": custom_greeting,
-            "send_date": now,
-            "floor": 0,
-        })];
-    }
+    let session_title = parsed
+        .pointer("/session/title")
+        .and_then(Value::as_str)
+        .unwrap_or(title);
+
+    let resolved_narration = match opening_greeting_override {
+        Some(raw_override) => raw_override.trim().to_string(),
+        None => resolve_preset_or_fallback_greeting(
+            &files_json,
+            &parsed["state"],
+            &parsed["session"],
+            title,
+        )?,
+    };
+    apply_floor0_narration(
+        &mut floor0,
+        &mut chat_lines,
+        &resolved_narration,
+        session_title,
+        &now,
+    );
 
     Ok(SaveData {
         save_id: save_id.to_string(),
@@ -1611,7 +1850,7 @@ pub fn create_save_with_opening(
 ) -> Result<String, String> {
     let wdir = world_dir(app_data_dir, world_id)?;
     let mut meta = read_world_meta(&wdir)?;
-    let files = read_world_files_dir(&wdir.join("files"))?;
+    let files = refresh_local_bound_files_if_needed(&wdir, true)?;
 
     let opts: Value = if opening_options_json.trim().is_empty() {
         json!({})
@@ -1645,6 +1884,12 @@ pub fn create_save_with_opening(
         .filter(|s| !s.is_empty())
         .map(ToString::to_string);
 
+    let opening_mode_explicit = opts
+        .get("openingMode")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+
     let opening_greeting = opts
         .get("openingGreeting")
         .or_else(|| opts.get("开场白"))
@@ -1652,6 +1897,17 @@ pub fn create_save_with_opening(
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(ToString::to_string);
+
+    let opening_greeting_override: Option<String> = match opening_mode_explicit {
+        Some("ai") => Some(String::new()),
+        Some("custom") => {
+            let text = opening_greeting.ok_or_else(|| "请输入开场白正文".to_string())?;
+            Some(text)
+        }
+        Some("preset") => None,
+        Some(other) => return Err(format!("不支持的开场白模式：{other}")),
+        None => opening_greeting,
+    };
 
     let replace_active_if_unused = opts
         .get("replaceActiveIfUnused")
@@ -1781,7 +2037,7 @@ pub fn create_save_with_opening(
         &display_name,
         living,
         Some(&seal_val),
-        opening_greeting.as_deref(),
+        opening_greeting_override.as_deref(),
         initial_preferences,
     )?;
     write_save_data(&wdir, &save)?;
@@ -1939,6 +2195,165 @@ fn clear_pending_turn_target(wdir: &Path) {
     if let Ok(mut map) = PENDING_TURN_TARGETS.lock() {
         map.remove(&turn_target_key(wdir));
     }
+}
+
+pub fn prepare_opening_prompt(
+    app_data_dir: &str,
+    world_id: &str,
+    hint: String,
+) -> Result<String, String> {
+    let wdir = world_dir(app_data_dir, world_id)?;
+    let meta = read_world_meta(&wdir)?;
+    let save = read_save_data(&wdir, &meta.active_save_id)?;
+    if save_current_floor(&save) != 0 {
+        return Err("仅支持在第 0 轮生成开场白".to_string());
+    }
+    record_pending_turn_target(&wdir, &save.save_id, 0);
+
+    let files = engine_files_subset(&refresh_local_bound_files_if_needed(
+        &wdir,
+        save.growth_inbox.is_empty(),
+    )?);
+    let norms_files = crate::norms::read_world_norms_files(&wdir)?;
+    let global_norms_files = crate::norms::read_global_norms_files(app_data_dir)?;
+    let payload = json!({
+        "files": files,
+        "normsFiles": norms_files,
+        "globalNormsFiles": global_norms_files,
+        "state": save.state,
+        "session": save.session,
+        "recentMessages": [],
+        "input": "",
+        "bookkeeping": false,
+        "preferences": save.session.get("preferences").cloned().unwrap_or(Value::Null),
+    });
+    let ctx_raw = engine::play_build_context(payload.to_string())?;
+    let ctx_parsed: Value =
+        serde_json::from_str(&ctx_raw).map_err(|e| format!("解析开场白上下文失败：{e}"))?;
+    let rendered = ctx_parsed
+        .get("rendered")
+        .and_then(Value::as_str)
+        .filter(|s| !s.trim().is_empty())
+        .ok_or_else(|| "开场白上下文未生成系统提示".to_string())?;
+
+    let files_json =
+        serde_json::to_string(&files).map_err(|e| format!("序列化世界书文件失败：{e}"))?;
+    let plan_summary =
+        inspect_graph_for_opening(&files_json, &save.state, &save.session, &meta.title)
+            .ok()
+            .and_then(|graph| {
+                let pid = save
+                    .state
+                    .pointer("/开局/方案")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())?;
+                graph
+                    .get("openingPlans")
+                    .and_then(Value::as_array)?
+                    .iter()
+                    .find(|p| p.get("id").and_then(Value::as_str) == Some(pid))
+                    .and_then(|p| p.get("summary"))
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(ToString::to_string)
+            });
+
+    let identity = extract_player_identity(&save.state);
+    let identity_line = if identity.get("mode").and_then(Value::as_str) == Some("roleplay") {
+        let role = identity
+            .get("display_name")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        format!("当前玩家身份：扮演角色「{role}」")
+    } else {
+        let name = identity
+            .get("display_name")
+            .and_then(Value::as_str)
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or("未命名旅人");
+        let mut parts = vec![format!("当前玩家身份：自建角色「{name}」")];
+        if let Some(bio) = identity
+            .get("bio")
+            .and_then(Value::as_str)
+            .filter(|s| !s.trim().is_empty())
+        {
+            parts.push(format!("简介：{bio}"));
+        }
+        if let Some(appearance) = identity
+            .get("appearance")
+            .and_then(Value::as_str)
+            .filter(|s| !s.trim().is_empty())
+        {
+            parts.push(format!("外貌：{appearance}"));
+        }
+        parts.join("；")
+    };
+
+    let (time_text, location_text, _) = extract_state_meta_fields(&save.state);
+    let mut lines = vec!["请直接描写第一幕开场场景正文。".to_string(), identity_line];
+    if !time_text.is_empty() {
+        lines.push(format!("当前时间：{time_text}"));
+    }
+    if !location_text.is_empty() {
+        lines.push(format!("当前地点：{location_text}"));
+    }
+    if let Some(summary) = plan_summary {
+        lines.push(format!("所选开局方案概述：{summary}"));
+    }
+    let clean_hint = hint.trim();
+    if !clean_hint.is_empty() {
+        lines.push(format!("创作者开场提示：{clean_hint}"));
+    }
+    lines.push(
+        "要求：贴合当前身份视角、地点、在场人物及已生效的文本规范与文风/行动选项约定，直接呈现场景正文；严禁输出 <命令>、JSON 或场外说明。".to_string(),
+    );
+
+    serde_json::to_string(&json!({
+        "system": rendered,
+        "user": lines.join("\n"),
+    }))
+    .map_err(|e| format!("序列化开场白提示失败：{e}"))
+}
+
+pub fn commit_opening_narration(
+    app_data_dir: &str,
+    world_id: &str,
+    narration: String,
+) -> Result<String, String> {
+    let wdir = world_dir(app_data_dir, world_id)?;
+    let mut meta = read_world_meta(&wdir)?;
+    let mut save = read_save_data(&wdir, &meta.active_save_id)?;
+    if save_current_floor(&save) != 0 {
+        return Err("仅支持在第 0 轮原位写入开场白".to_string());
+    }
+    verify_pending_turn_target(&wdir, &save.save_id, 0)?;
+    clear_pending_turn_target(&wdir);
+
+    if save.floors.is_empty() {
+        return Err("当前存档缺少第 0 轮记录".to_string());
+    }
+    let now = now_iso_utc();
+    let session_title = save
+        .session
+        .get("title")
+        .and_then(Value::as_str)
+        .unwrap_or(&meta.title)
+        .to_string();
+    apply_floor0_narration(
+        &mut save.floors[0],
+        &mut save.chat_lines,
+        &narration,
+        &session_title,
+        &now,
+    );
+    save.updated_at = now;
+
+    write_save_data(&wdir, &save)?;
+    update_meta_from_save(&mut meta, &save);
+    write_world_meta(&wdir, &meta)?;
+    load_world_session_json(app_data_dir, world_id)
 }
 
 pub fn prepare_turn_context(
@@ -2561,7 +2976,8 @@ pub fn inspect_world_graph(app_data_dir: &str, world_id: &str) -> Result<String,
     let wdir = world_dir(app_data_dir, world_id)?;
     let meta = read_world_meta(&wdir)?;
     let save = read_save_data(&wdir, &meta.active_save_id)?;
-    let files = engine_files_subset(&read_world_files_dir(&wdir.join("files"))?);
+    let allow_sync = save_current_floor(&save) == 0 && save.growth_inbox.is_empty();
+    let files = engine_files_subset(&refresh_local_bound_files_if_needed(&wdir, allow_sync)?);
     let files_json =
         serde_json::to_string(&files).map_err(|e| format!("序列化世界书文件失败：{e}"))?;
     let state_json =
@@ -2765,6 +3181,286 @@ mod unit_tests {
         assert!(!wdir.join(format!("saves/{s2_id}.json")).exists());
         assert!(!wdir.join(format!("saves/{s2_id}.chat.jsonl")).exists());
         assert!(wdir.join(format!("saves/{new_id}.json")).exists());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_local_bound_sync_and_no_face_plan_summary_fallback() {
+        let dir = temp_app_dir("local-sync-opening");
+        let app_data = dir.to_str().unwrap();
+        let local_root = dir.join("harbor_world");
+        fs::create_dir_all(&local_root).unwrap();
+        let local_root_str = local_root.to_str().unwrap();
+
+        crate::workspace::workspace_init_local_project_with_options(
+            app_data,
+            local_root_str,
+            "海港纪事",
+            "常年海雾弥漫的群岛港城。",
+            "",
+            "",
+        )
+        .unwrap();
+
+        // 移除 卡面.yaml 并写入带概述的默认开局方案
+        fs::remove_file(local_root.join("卡面.yaml")).unwrap();
+        let plans_dir = local_root.join("世界书/历史/开局方案");
+        fs::create_dir_all(&plans_dir).unwrap();
+        fs::write(
+            plans_dir.join("方案甲.yaml"),
+            "概述: 清晨雾散，灯塔铜钟鸣响。\n开局时间: 纪元0001年01月01日\n",
+        )
+        .unwrap();
+
+        let prepared: Value = serde_json::from_str(
+            &crate::workspace::workspace_prepare_local_play_session(
+                app_data,
+                local_root_str,
+                false,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        let world_id = prepared["worldId"].as_str().unwrap().to_string();
+        assert_eq!(
+            prepared["session"]["save"]["floors"][0]["narration"],
+            "清晨雾散，灯塔铜钟鸣响。"
+        );
+
+        // 在本地项目目录补写 卡面.yaml（不手动调用 reload_worldbook）
+        fs::write(
+            local_root.join("卡面.yaml"),
+            "卡ID: yggdrasill.local.harbor\n卡版本: 1.0.0\n名称: 海港纪事\n描述: 测试\n开局:\n  方案: 方案甲\n  开局时间: 纪元0001年01月01日\n  玩家:\n    模式: 自建\n    档案: {}\n开场白: 潮声拍打木栈道，第一盏铜灯亮起。\n",
+        )
+        .unwrap();
+
+        // 第 0 轮 inspect_world_graph 自动同步磁盘最新 卡面.yaml
+        let graph: Value =
+            serde_json::from_str(&inspect_world_graph(app_data, &world_id).unwrap()).unwrap();
+        assert_eq!(graph["defaultGreeting"], "潮声拍打木栈道，第一盏铜灯亮起。");
+
+        // 再更新 卡面.yaml，create_save_with_opening 实时同步并读取最新开场白
+        fs::write(
+            local_root.join("卡面.yaml"),
+            "卡ID: yggdrasill.local.harbor\n卡版本: 1.0.0\n名称: 海港纪事\n描述: 测试\n开局:\n  方案: 方案甲\n  开局时间: 纪元0001年01月01日\n  玩家:\n    模式: 自建\n    档案: {}\n开场白: 晚潮将至，港务钟楼灯影摇曳。\n",
+        )
+        .unwrap();
+        let created: Value = serde_json::from_str(
+            &create_save_with_opening(
+                app_data,
+                &world_id,
+                "最新开局".to_string(),
+                json!({"openingMode": "preset", "planId": "方案甲"}).to_string(),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            created["save"]["floors"][0]["narration"],
+            "晚潮将至，港务钟楼灯影摇曳。"
+        );
+        assert_eq!(
+            created["save"]["chat_lines"][0]["mes"],
+            "晚潮将至，港务钟楼灯影摇曳。"
+        );
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_multi_plan_non_default_avoids_greeting_leak_and_falls_back() {
+        let dir = temp_app_dir("multi-plan-fallback");
+        let app_data = dir.to_str().unwrap();
+        let local_root = dir.join("multi_plan_world");
+        fs::create_dir_all(&local_root).unwrap();
+        let local_root_str = local_root.to_str().unwrap();
+
+        crate::workspace::workspace_init_local_project_with_options(
+            app_data,
+            local_root_str,
+            "多方案测试",
+            "世界概况兜底描述。",
+            "",
+            "方案甲专属开场白。",
+        )
+        .unwrap();
+
+        let plans_dir = local_root.join("世界书/历史/开局方案");
+        fs::create_dir_all(&plans_dir).unwrap();
+        fs::write(
+            plans_dir.join("方案甲.yaml"),
+            "概述: 方案甲概述。\n开局时间: 纪元0001年01月01日\n",
+        )
+        .unwrap();
+        fs::write(
+            plans_dir.join("方案乙.yaml"),
+            "概述: 方案乙独有概述。\n开局时间: 纪元0001年02月01日\n",
+        )
+        .unwrap();
+        fs::write(
+            local_root.join("卡面.yaml"),
+            "卡ID: yggdrasill.local.multi\n卡版本: 1.0.0\n名称: 多方案测试\n描述: 测试\n开局:\n  方案: 方案甲\n  开局时间: 纪元0001年01月01日\n  玩家:\n    模式: 自建\n    档案: {}\n开场白: 方案甲专属开场白。\n",
+        )
+        .unwrap();
+
+        let prepared: Value = serde_json::from_str(
+            &crate::workspace::workspace_prepare_local_play_session(
+                app_data,
+                local_root_str,
+                false,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        let world_id = prepared["worldId"].as_str().unwrap().to_string();
+
+        let graph: Value =
+            serde_json::from_str(&inspect_world_graph(app_data, &world_id).unwrap()).unwrap();
+        assert_eq!(graph["defaultGreeting"], "方案甲专属开场白。");
+        let plans = graph["openingPlans"].as_array().unwrap();
+        let plan_a = plans.iter().find(|p| p["id"] == "方案甲").unwrap();
+        let plan_b = plans.iter().find(|p| p["id"] == "方案乙").unwrap();
+        assert_eq!(plan_a["greeting"], "方案甲专属开场白。");
+        assert_eq!(plan_b["greeting"], "");
+
+        // 选中未配 按方案 开场白的非默认方案 方案乙：不串用 方案甲 顶层开场白，回退 方案乙 概述
+        let save_b: Value = serde_json::from_str(
+            &create_save_with_opening(
+                app_data,
+                &world_id,
+                "乙线".to_string(),
+                json!({"openingMode": "preset", "planId": "方案乙"}).to_string(),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(save_b["save"]["floors"][0]["narration"], "方案乙独有概述。");
+
+        // 无 卡面.yaml 且无开局方案时，自动回退 世界书/世界概况/* 首个非空文本字段值
+        let bare_root = dir.join("bare_world");
+        fs::create_dir_all(&bare_root).unwrap();
+        let bare_root_str = bare_root.to_str().unwrap();
+        crate::workspace::workspace_init_local_project_with_options(
+            app_data,
+            bare_root_str,
+            "纯概况测试",
+            "世界概况兜底描述。",
+            "",
+            "",
+        )
+        .unwrap();
+        fs::remove_file(bare_root.join("卡面.yaml")).unwrap();
+        let bare_prepared: Value = serde_json::from_str(
+            &crate::workspace::workspace_prepare_local_play_session(app_data, bare_root_str, false)
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            bare_prepared["session"]["save"]["floors"][0]["narration"],
+            "世界概况兜底描述。"
+        );
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_ai_opening_mode_and_custom_greeting_commit_floor0() {
+        let dir = temp_app_dir("ai-opening-commit");
+        let app_data = dir.to_str().unwrap();
+        let meta = create_sandbox_world(
+            app_data,
+            "开场白生成测试".to_string(),
+            "雨夜孤城，灯影摇曳。".to_string(),
+            "".to_string(),
+            "默认预设开场白。".to_string(),
+        )
+        .unwrap();
+
+        // 1) custom 模式空文本应报错
+        assert!(create_save_with_opening(
+            app_data,
+            &meta.id,
+            "空自定".to_string(),
+            json!({"openingMode": "custom", "openingGreeting": "   "}).to_string(),
+        )
+        .is_err());
+
+        // 2) custom 模式非空写入 floor 0 与 chat_lines
+        let custom_save: Value = serde_json::from_str(
+            &create_save_with_opening(
+                app_data,
+                &meta.id,
+                "自定线".to_string(),
+                json!({
+                    "openingMode": "custom",
+                    "openingGreeting": "  雪夜城门半掩，火把映红青砖。  "
+                })
+                .to_string(),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            custom_save["save"]["floors"][0]["narration"],
+            "雪夜城门半掩，火把映红青砖。"
+        );
+        assert_eq!(
+            custom_save["save"]["chat_lines"][0]["mes"],
+            "雪夜城门半掩，火把映红青砖。"
+        );
+
+        // 3) ai 模式置空第 0 轮后，经 prepare_opening_prompt + commit_opening_narration 原位落盘
+        let ai_save: Value = serde_json::from_str(
+            &create_save_with_opening(
+                app_data,
+                &meta.id,
+                "生成线".to_string(),
+                json!({
+                    "openingMode": "ai",
+                    "playerMode": "custom",
+                    "customProfile": {"name": "旅人", "bio": "海边抄录员"}
+                })
+                .to_string(),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(ai_save["save"]["floors"][0]["narration"], "");
+        assert_eq!(ai_save["save"]["chat_lines"].as_array().unwrap().len(), 0);
+        assert_eq!(ai_save["meta"]["current_floor"], 0);
+
+        let prompt: Value = serde_json::from_str(
+            &prepare_opening_prompt(app_data, &meta.id, "从雨夜入城写起".to_string()).unwrap(),
+        )
+        .unwrap();
+        assert!(!prompt["system"].as_str().unwrap().trim().is_empty());
+        let user_text = prompt["user"].as_str().unwrap();
+        assert!(user_text.contains("旅人"));
+        assert!(user_text.contains("海边抄录员"));
+        assert!(user_text.contains("从雨夜入城写起"));
+
+        let committed: Value = serde_json::from_str(
+            &commit_opening_narration(
+                app_data,
+                &meta.id,
+                "  细雨斜打城门石额，提灯人低声呼喝。  ".to_string(),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(committed["meta"]["current_floor"], 0);
+        assert_eq!(committed["save"]["session"]["currentFloor"], 0);
+        assert_eq!(committed["save"]["floors"].as_array().unwrap().len(), 1);
+        assert_eq!(
+            committed["save"]["floors"][0]["narration"],
+            "细雨斜打城门石额，提灯人低声呼喝。"
+        );
+        let chat_lines = committed["save"]["chat_lines"].as_array().unwrap();
+        assert_eq!(chat_lines.len(), 1);
+        assert_eq!(chat_lines[0]["is_user"], false);
+        assert_eq!(chat_lines[0]["floor"], 0);
+        assert_eq!(chat_lines[0]["mes"], "细雨斜打城门石额，提灯人低声呼喝。");
 
         let _ = fs::remove_dir_all(&dir);
     }

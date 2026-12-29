@@ -632,6 +632,20 @@ mixin IdeGatewayStubMixin implements YggEngineGateway {
       '{"ok":true,"drafts":{"textNorms":{"enabled":false,"name":"t","title":"t","summary":"","body":"","markdown":""},"style":{"enabled":false,"name":"s","title":"s","summary":"","pov":"","length":"","body":"","markdown":""},"narrator":{"enabled":false,"name":"n","title":"n","role":"","traits":"","voice":"","body":"","markdown":""}},"droppedNotes":[],"warnings":[]}';
 
   @override
+  Future<String> storagePrepareOpeningPrompt({
+    required String appDataDir,
+    required String worldId,
+    required String hint,
+  }) async => '{"system":"","user":""}';
+
+  @override
+  Future<String> storageCommitOpeningNarration({
+    required String appDataDir,
+    required String worldId,
+    required String narration,
+  }) => storageLoadWorldSession(appDataDir: appDataDir, worldId: worldId);
+
+  @override
   Future<String> playExtractTurnOptions({required String narration}) async =>
       jsonEncode(<String, dynamic>{
         'cleanNarration': narration,

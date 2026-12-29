@@ -590,6 +590,7 @@ class WorldGraphModel {
     required this.worldline,
     required this.worldlines,
     this.defaultRoleId,
+    this.defaultGreeting = '',
     this.openingPlans = const <OpeningPlanItem>[],
     required this.events,
     required this.edges,
@@ -612,6 +613,7 @@ class WorldGraphModel {
   final String? worldline;
   final List<WorldlineItem> worldlines;
   final String? defaultRoleId;
+  final String defaultGreeting;
   final List<OpeningPlanItem> openingPlans;
   final List<WorldEventNode> events;
   final List<WorldEventEdge> edges;
@@ -649,6 +651,7 @@ class WorldGraphModel {
           .map((m) => WorldlineItem.fromJson(Map<String, dynamic>.from(m)))
           .toList(),
       defaultRoleId: _extractDefaultRoleId(map['defaultPlayer']),
+      defaultGreeting: ((map['defaultGreeting'] as String?) ?? '').trim(),
       openingPlans:
           (map['openingPlans'] as List<dynamic>? ?? const <dynamic>[])
               .whereType<Map<dynamic, dynamic>>()
