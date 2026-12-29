@@ -14,6 +14,47 @@ import {
   loadDefaults, loadTemplates, packExport, summarizePending,
 } from './storage.mjs';
 
+function mergeKeptGrowthIntoFloor(targetRecord, keptGrowth, nextState) {
+  targetRecord.state = nextState;
+  const created = Array.isArray(targetRecord.createdFiles) ? [...targetRecord.createdFiles] : [];
+  const moved = Array.isArray(targetRecord.movedFiles) ? [...targetRecord.movedFiles] : [];
+  for (const file of keptGrowth.createdFiles ?? []) {
+    if (!created.includes(file)) created.push(file);
+  }
+  for (const entry of keptGrowth.movedFiles ?? []) {
+    const {from, to} = entry;
+    const createdIdx = created.indexOf(from);
+    if (createdIdx !== -1) {
+      // 若起点路径本就在目标轮次创建，合并后净效应为直接创建终点路径。
+      created.splice(createdIdx, 1);
+      if (!created.includes(to)) created.push(to);
+      continue;
+    }
+    const chainIdx = moved.findIndex(item => item.to === from);
+    if (chainIdx !== -1) {
+      if (moved[chainIdx].from === to) moved.splice(chainIdx, 1);
+      else moved[chainIdx] = {from: moved[chainIdx].from, to};
+      continue;
+    }
+    if (!moved.some(item => item.from === from && item.to === to)) {
+      moved.push({from, to});
+    }
+  }
+  targetRecord.createdFiles = created;
+  targetRecord.movedFiles = moved;
+  if (keptGrowth.addedRoles?.length) {
+    const expansions = targetRecord.expansions && typeof targetRecord.expansions === 'object' && !Array.isArray(targetRecord.expansions)
+      ? {...targetRecord.expansions}
+      : {};
+    const roles = Array.isArray(expansions.新增角色) ? [...expansions.新增角色] : [];
+    for (const id of keptGrowth.addedRoles) {
+      if (!roles.includes(id)) roles.push(id);
+    }
+    expansions.新增角色 = roles;
+    targetRecord.expansions = expansions;
+  }
+}
+
 export async function runAction(action, saveId, flags, io) {
   const {cwd, env, stdout, stderr, fs, path} = io;
   const store = createStorage(fs, path);
@@ -216,17 +257,30 @@ export async function runAction(action, saveId, flags, io) {
         return reject({ok: false, stage: 'undo', errors: [`目标轮次须为 0 至 ${session.currentFloor - 1} 的整数`]});
       const floors = await Promise.all(Array.from({length: session.currentFloor - targetFloor + 1},
         (_, index) => saveRead(floorPath(targetFloor + index))));
-      const result = rollbackPlaySession({files, session, floors, targetFloor, chatLines: await readChat()});
+      const keepGrowth = Boolean(flags['keep-growth']);
+      const result = rollbackPlaySession({files, session, floors, targetFloor, chatLines: await readChat(), rollbackGrowth: !keepGrowth});
       if (!result.ok) return reject(result);
+      const hasKeptGrowth = Boolean(result.keptGrowth && (
+        result.keptGrowth.createdFiles.length ||
+        result.keptGrowth.movedFiles.length ||
+        result.keptGrowth.addedRoles.length
+      ));
       await store.stageDirectory(saveDir, {force: true, copy: true}, async root => {
         await store.applyFiles(root, result.fileOps);
         await writeSnapshot(root, result);
+        if (keepGrowth && hasKeptGrowth) {
+          const targetFile = path.join(root, floorPath(targetFloor));
+          const targetRecord = JSON.parse(await fs.readFile(targetFile, 'utf8'));
+          mergeKeptGrowthIntoFloor(targetRecord, result.keptGrowth, result.state);
+          await store.write(root, floorPath(targetFloor), json(targetRecord));
+        }
         await store.write(root, 'chat.jsonl', jsonLines(result.chatLines));
         for (const floor of result.removedFloors) await fs.unlink(path.join(root, floorPath(floor)));
       });
       const hadPending = Boolean(pending);
       await clearPendingDir(saveId);
       return emit({ok: true, ...summarizePlayState(result.session, result.state), removedFloors: result.removedFloors,
+        ...(keepGrowth ? {keptGrowth: result.keptGrowth} : {}),
         ...(hadPending ? {clearedPending: true} : {})});
     }
     if (action === 'export') {

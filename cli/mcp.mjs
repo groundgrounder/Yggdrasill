@@ -1306,17 +1306,19 @@ function buildTools(runtime) {
     {
       name: 'ygg_play_rollback',
       readOnly: false,
-      description: '将扮演存档回退至上一轮或指定轮次。',
+      description: '将扮演存档回退至上一轮或指定轮次。可选布尔属性 rollbackGrowth（默认 true，传 false 时保留已写入的世界书扩展设定文件）。',
       inputSchema: objSchema({
         project_dir: PROJECT_DIR_PROP,
         save_id: {type: 'string'},
         to: {type: 'integer', minimum: 0},
+        rollbackGrowth: {type: 'boolean', description: '可选，默认 true；传 false 时保留已写入的世界书扩展设定文件。'},
         saves_dir: SAVES_DIR_PROP,
       }, ['save_id']),
       handler: async args => {
         const {projectDir} = resolveDirs(args);
         const cliArgs = ['undo', assertArgString(args.save_id, 'save_id')];
         if (args.to !== undefined) cliArgs.push('--to', String(args.to));
+        if (args.rollbackGrowth === false) cliArgs.push('--keep-growth');
         appendSavesDir(cliArgs, args.saves_dir, projectDir, pathImpl);
         return execCli(runPlay, cliArgs, projectDir);
       },

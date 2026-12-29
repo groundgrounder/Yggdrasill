@@ -397,7 +397,7 @@ export async function commitPlayTurn({files, session, state, input = '', narrati
   } catch (error) { return fromError('worldbook', error); }
 }
 
-export function rollbackPlaySession({files, session, floors, targetFloor, chatLines = [], nowIso}) {
+export function rollbackPlaySession({files, session, floors, targetFloor, chatLines = [], rollbackGrowth = true, nowIso}) {
   if (!Number.isInteger(targetFloor) || targetFloor < 0 || targetFloor >= session.currentFloor) {
     return failure('undo', [`目标轮次须为 0 至 ${session.currentFloor - 1} 的整数`]);
   }
@@ -407,18 +407,67 @@ export function rollbackPlaySession({files, session, floors, targetFloor, chatLi
     const target = byFloor.get(targetFloor);
     if (!isMap(target?.state)) throw new Error(`缺少目标轮次快照：${targetFloor}`);
     const removedFloors = [], moved = [];
-    for (let floor = session.currentFloor; floor > targetFloor; floor--) {
-      const record = byFloor.get(floor);
-      if (!record) throw new Error(`缺少轮次快照：${floor}`);
-      for (const file of record.createdFiles ?? []) delete nextFiles[historyFile(file)];
-      for (const {from, to} of [...(record.movedFiles ?? [])].reverse()) {
-        const oldPath = historyFile(from), newPath = historyFile(to);
-        if (!has(nextFiles, newPath) || has(nextFiles, oldPath)) throw new Error(`无法还原条目移位：${newPath}`);
-        nextFiles[oldPath] = nextFiles[newPath];
-        delete nextFiles[newPath];
-        moved.push({from: newPath, to: oldPath});
+    const keptCreatedFiles = [], keptMovedFiles = [], keptAddedRoles = [];
+    const restoredState = jsonClone(target.state);
+    if (rollbackGrowth !== false) {
+      for (let floor = session.currentFloor; floor > targetFloor; floor--) {
+        const record = byFloor.get(floor);
+        if (!record) throw new Error(`缺少轮次快照：${floor}`);
+        for (const file of record.createdFiles ?? []) delete nextFiles[historyFile(file)];
+        for (const {from, to} of [...(record.movedFiles ?? [])].reverse()) {
+          const oldPath = historyFile(from), newPath = historyFile(to);
+          if (!has(nextFiles, newPath) || has(nextFiles, oldPath)) throw new Error(`无法还原条目移位：${newPath}`);
+          nextFiles[oldPath] = nextFiles[newPath];
+          delete nextFiles[newPath];
+          moved.push({from: newPath, to: oldPath});
+        }
+        removedFloors.push(floor);
       }
-      removedFloors.push(floor);
+    } else {
+      for (let floor = session.currentFloor; floor > targetFloor; floor--) {
+        if (!byFloor.get(floor)) throw new Error(`缺少轮次快照：${floor}`);
+        removedFloors.push(floor);
+      }
+      const seenCreated = new Set(), seenMoved = new Set(), seenRoles = new Set();
+      const fileKeys = Object.keys(nextFiles);
+      for (let floor = targetFloor + 1; floor <= session.currentFloor; floor++) {
+        const record = byFloor.get(floor);
+        for (const file of record.createdFiles ?? []) {
+          const key = historyFile(file);
+          if (has(nextFiles, key) && !seenCreated.has(key)) {
+            seenCreated.add(key);
+            keptCreatedFiles.push(key);
+          }
+        }
+        for (const entry of record.movedFiles ?? []) {
+          const from = historyFile(entry.from), to = historyFile(entry.to);
+          const moveKey = `${from}\0${to}`;
+          if (has(nextFiles, to) && !seenMoved.has(moveKey)) {
+            seenMoved.add(moveKey);
+            keptMovedFiles.push({from, to});
+          }
+        }
+        for (const id of record.expansions?.新增角色 ?? []) {
+          if (typeof id !== 'string' || seenRoles.has(id)) continue;
+          const prefix = `世界书/角色/${id}/`;
+          if (fileKeys.some(p => p.startsWith(prefix))) {
+            seenRoles.add(id);
+            keptAddedRoles.push(id);
+          }
+        }
+      }
+      if (isMap(restoredState.开局?.角色组)) {
+        for (const id of keptAddedRoles) {
+          if (!has(restoredState.开局.角色组, id)) {
+            Object.defineProperty(restoredState.开局.角色组, id, {
+              value: {启用: true, 版本ID: id},
+              enumerable: true,
+              writable: true,
+              configurable: true,
+            });
+          }
+        }
+      }
     }
     const netMoves = moved.filter(({from, to}) => has(before, from) && has(nextFiles, to));
     const nextSession = {...session, currentFloor: targetFloor, updatedAt: timestamp(nowIso)};
@@ -430,8 +479,8 @@ export function rollbackPlaySession({files, session, floors, targetFloor, chatLi
     if (foreshadowMeta && Object.keys(foreshadowMeta).length) nextSession.foreshadowMeta = jsonClone(foreshadowMeta);
     else delete nextSession.foreshadowMeta;
     return {ok: true, files: nextFiles, fileOps: differences(before, nextFiles, netMoves), session: nextSession,
-      state: jsonClone(target.state), chatLines: chatLines.filter(line => (typeof line === 'string' ? JSON.parse(line) : line).floor <= targetFloor),
-      removedFloors};
+      state: restoredState, chatLines: chatLines.filter(line => (typeof line === 'string' ? JSON.parse(line) : line).floor <= targetFloor),
+      removedFloors, keptGrowth: {createdFiles: keptCreatedFiles, movedFiles: keptMovedFiles, addedRoles: keptAddedRoles}};
   } catch (error) { return fromError('undo', error); }
 }
 

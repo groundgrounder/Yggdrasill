@@ -2065,3 +2065,82 @@ test('YG-PROTAG-ROLE-01：无卡面或无开场命令时按开局地点与主角
   assert.notEqual(resFallback.state.角色.白棠?.在场, true);
   assert.notEqual(resFallback.state.角色.秦守?.在场, true);
 });
+
+test('YG-PLAY-ROLLBACK-01：rollbackGrowth=false 与 undo --keep-growth 保留设定变更并保持角色启用与后续可撤回', async t => {
+  // 1. 内核层：rollbackPlaySession({rollbackGrowth: false})
+  const start = success(await play.initSandboxSession({...opening, saveId: 'keep-growth-mem'}, {nowIso: iso}));
+  const turn1Keep = keep({
+    地点: {地标: parent.id, 场景: '码头'},
+    在场: [role.id],
+    世界扩展: extension({新增地点: [parent], 新增角色: [role], 新增势力: [faction]}),
+  });
+  const turn1 = success(await play.commitPlayTurn({...start, narration: '初抵滨城。', input: '进城', keepJson: turn1Keep, nowIso: iso}));
+  const turn2Keep = keep({
+    地点: {地标: child.id, 场景: '石阶'},
+    在场: [role.id],
+    新情况: [structuredClone(event)],
+    动态伏笔: [clue],
+    世界扩展: extension({新增地点: [child], 新增装备: [{...gear}]}),
+  });
+  const turn2 = success(await play.commitPlayTurn({...turn1, narration: '登上旧塔。', input: '上塔', keepJson: turn2Keep, nowIso: iso}));
+
+  const undoKeepMem = success(play.rollbackPlaySession({
+    ...turn2,
+    floors: [start.floorRecord, turn1.floorRecord, turn2.floorRecord],
+    chatLines: [...start.chatLines, ...turn1.chatLines, ...turn2.chatLines],
+    targetFloor: 0,
+    rollbackGrowth: false,
+    nowIso: iso,
+  }));
+  assert.equal(undoKeepMem.session.currentFloor, 0);
+  assert.deepEqual(undoKeepMem.files, turn2.files);
+  assert.deepEqual(undoKeepMem.fileOps.deleted, []);
+  assert.deepEqual(undoKeepMem.fileOps.written, {});
+  assert.deepEqual(undoKeepMem.fileOps.moved, []);
+  assert.deepEqual(undoKeepMem.keptGrowth.addedRoles, [role.id]);
+  assert.ok(undoKeepMem.keptGrowth.createdFiles.includes('世界书/地点/滨城/旧塔.txt'));
+  assert.ok(undoKeepMem.keptGrowth.createdFiles.includes('世界书/装备/器物/铜铃.txt'));
+  assert.deepEqual(undoKeepMem.keptGrowth.movedFiles, [{from: '世界书/地点/滨城.txt', to: '世界书/地点/滨城/滨城.txt'}]);
+  assert.deepEqual(undoKeepMem.state.开局.角色组[role.id], {启用: true, 版本ID: role.id});
+  assert.equal(undoKeepMem.state.事件.约定看塔, undefined);
+  assert.equal(undoKeepMem.chatLines.length, start.chatLines.length);
+
+  // 2. CLI 层：undo --to 1 --keep-growth 保留第 2 轮文件与角色启用，随后不带 --keep-growth 回退至第 0 轮可干净撤回
+  const cwd = await temporary(t);
+  const {worldbookDir} = await sandbox(cwd);
+  const save = path.dirname(worldbookDir);
+  const initial = await tree(save);
+  await firstTurn(cwd);
+  await playFiles(cwd, secondKeep());
+  await command(cwd, 'commit', 'test', ...commitArgs);
+
+  const keptUndo = await command(cwd, 'undo', 'test', '--to', '1', '--keep-growth');
+  assert.equal(keptUndo.ok, true);
+  assert.equal(keptUndo.floor, 1);
+  assert.ok(keptUndo.keptGrowth.createdFiles.includes('世界书/地点/滨城/旧塔.txt'));
+  assert.ok(keptUndo.keptGrowth.createdFiles.includes('世界书/装备/器物/铜铃.txt'));
+  assert.deepEqual(keptUndo.keptGrowth.movedFiles, [{from: '世界书/地点/滨城.txt', to: '世界书/地点/滨城/滨城.txt'}]);
+  assert.equal(await exists(path.join(worldbookDir, '地点/滨城/旧塔.txt')), true);
+  assert.equal(await exists(path.join(worldbookDir, '地点/滨城/滨城.txt')), true);
+  assert.equal(await exists(path.join(worldbookDir, '装备/器物/铜铃.txt')), true);
+  assert.equal(await exists(path.join(worldbookDir, '角色/阿青/角色组.yaml')), true);
+  assert.equal((await readJSON(path.join(save, 'state.json'))).事件.约定看塔, undefined);
+  const floor1AfterKeep = await readJSON(path.join(save, 'floors/0001.json'));
+  assert.ok(floor1AfterKeep.createdFiles.includes('世界书/地点/滨城/滨城.txt'));
+  assert.ok(floor1AfterKeep.createdFiles.includes('世界书/地点/滨城/旧塔.txt'));
+  assert.ok(floor1AfterKeep.createdFiles.includes('世界书/装备/器物/铜铃.txt'));
+  assert.deepEqual(floor1AfterKeep.movedFiles, []);
+
+  // 随后带设定撤回至第 0 轮，此前保留并归并的全部文件须被完整移除
+  const fullUndo = await command(cwd, 'undo', 'test', '--to', '0');
+  assert.equal(fullUndo.floor, 0);
+  assert.deepEqual(
+    (await tree(save)).filter(([key]) => key !== 'session.json'),
+    initial.filter(([key]) => key !== 'session.json'),
+  );
+  assert.equal(await exists(path.join(worldbookDir, '地点/滨城/旧塔.txt')), false);
+  assert.equal(await exists(path.join(worldbookDir, '地点/滨城/滨城.txt')), false);
+  assert.equal(await exists(path.join(worldbookDir, '地点/滨城.txt')), false);
+  assert.equal(await exists(path.join(worldbookDir, '装备/器物/铜铃.txt')), false);
+  assert.equal(await exists(path.join(worldbookDir, '角色/阿青/角色组.yaml')), false);
+});
