@@ -2095,16 +2095,36 @@ pub fn prepare_play_adaptation(
         serde_json::to_string(&engine_files).map_err(|e| format!("序列化世界书失败：{e}"))?;
     let session_json =
         serde_json::to_string(&save).map_err(|e| format!("序列化扮演存档失败：{e}"))?;
-    let options = json!({
+    let mut options = json!({
         "fromFloor": from_floor,
         "toFloor": to_floor,
-        "style": style,
+        "style": "",
         "povGroupId": pov_group_id,
         "targetSectionIndex": target_section_index,
         "normsFiles": norms_files,
         "globalNormsFiles": global_norms_files,
         "novelTree": novel_tree,
     });
+    let trimmed_style = style.trim();
+    if trimmed_style.starts_with('{') {
+        if let Ok(Value::Object(map)) = serde_json::from_str::<Value>(trimmed_style) {
+            if let Some(obj) = options.as_object_mut() {
+                if let Some(note) = map.get("style").and_then(Value::as_str) {
+                    obj.insert("style".into(), json!(note));
+                }
+                if let Some(preset) = map.get("stylePreset").and_then(Value::as_str) {
+                    obj.insert("stylePreset".into(), json!(preset));
+                }
+                if let Some(branch) = map.get("branchId").and_then(Value::as_str) {
+                    obj.insert("branchId".into(), json!(branch));
+                }
+            }
+        } else if let Some(obj) = options.as_object_mut() {
+            obj.insert("style".into(), json!(style));
+        }
+    } else if let Some(obj) = options.as_object_mut() {
+        obj.insert("style".into(), json!(style));
+    }
 
     engine::build_play_to_novel_prompt(files_json, session_json, options.to_string())
 }

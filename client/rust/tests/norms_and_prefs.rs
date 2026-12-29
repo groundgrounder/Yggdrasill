@@ -11,7 +11,7 @@ use ygg_rust_core::api::agent::{
     rollback_turn_snapshot, run_turn, AgentProjectTarget, AgentRunRequest, AgentStreamEvent,
     AgentToolProtocol,
 };
-use ygg_rust_core::{norms, novel, package, storage, workspace};
+use ygg_rust_core::{mcp, norms, novel, package, storage, workspace};
 
 const EXPECTED_FINGERPRINT: &str =
     "de5d34d72bea7c7460639f54bc764613c60c75e73bea887d55bdf7550a9cd9fd";
@@ -1022,4 +1022,189 @@ fn prepare_turn_context_allows_st_macro_literals_and_converts_role_macros() {
         "请尊重 玩家 与 玩家，让 角色 与 角色 自主行动。"
     );
     assert!(!merged["warnings"].as_array().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn agent_and_mcp_ygg_novel_context_read_global_norms_and_adapt_accepts_json_style() {
+    let env = TempEnv::new("global-novel-ctx");
+    let world = storage::create_sandbox_world(
+        env.app_str(),
+        "风涛录".into(),
+        "沿海驿站。".into(),
+        "苏白".into(),
+        "海雾未散。".into(),
+    )
+    .unwrap();
+    let files_dir = storage::world_dir(env.app_str(), &world.id)
+        .unwrap()
+        .join("files");
+
+    // 仅在 global 作用域保存文本规范与文风（含人称与篇幅），作品级 规范/配置.yaml 引用二者
+    norms::save_preset(
+        env.app_str(),
+        "global",
+        None,
+        None,
+        "文本规范",
+        "全局去腔",
+        &json!({"标题": "全局去腔"}).to_string(),
+        "全局硬规：禁用八股感叹与破折号拖腔。",
+    )
+    .unwrap();
+    norms::save_preset(
+        env.app_str(),
+        "global",
+        None,
+        None,
+        "文风",
+        "全局海风",
+        &json!({"标题": "全局海风", "人称": "第三人称限知", "篇幅": "约 900 字"}).to_string(),
+        "全局文风正文：以海风与潮汐声铺底。",
+    )
+    .unwrap();
+    norms::update_project_config(env.app_str(), Some(&world.id), None, "全局去腔", "全局海风")
+        .unwrap();
+
+    // 创建未锁定角色 POV 的章节，验证人称与篇幅同时注入
+    let ch_raw = novel::create_chapter(
+        env.app_str(),
+        &world.id,
+        "main".into(),
+        "雾港初醒".into(),
+        "{}".into(),
+        "码头的木栈道湿漉漉的。".into(),
+        None,
+        None,
+        None,
+    )
+    .unwrap();
+    let ch: Value = serde_json::from_str(&ch_raw).unwrap();
+    let ch_id = ch["active_chapter_id"].as_str().unwrap().to_string();
+
+    // 1) MCP ygg_novel_context 读取全局预设
+    let mut mcp_ctx =
+        mcp::tools::McpToolContext::new(Some(files_dir.clone()), Some(env.app.clone()), false);
+    let mcp_res = mcp_ctx
+        .call("ygg_novel_context", &json!({"chapter_path": ch_id}))
+        .expect("mcp ygg_novel_context");
+    assert_eq!(mcp_res["norms"]["textNorms"]["missing"], false);
+    assert_eq!(mcp_res["norms"]["style"]["missing"], false);
+    let mcp_sys = mcp_res["messages"][0]["content"].as_str().unwrap();
+    assert!(
+        mcp_sys.contains("全局硬规：禁用八股感叹与破折号拖腔。"),
+        "{mcp_sys}"
+    );
+    assert!(
+        mcp_sys.contains("全局文风正文：以海风与潮汐声铺底。"),
+        "{mcp_sys}"
+    );
+    assert!(mcp_sys.contains("建议叙事人称：第三人称限知"), "{mcp_sys}");
+    assert!(mcp_sys.contains("建议篇幅：约 900 字"), "{mcp_sys}");
+
+    // 2) 内置 Agent ygg_novel_context 读取全局预设
+    let server = ScriptedMockLlm::start(vec![
+        tool_call_reply(vec![("ygg_novel_context", json!({"chapter_path": ch_id}))]),
+        final_text_reply("上下文已就绪。"),
+    ])
+    .await;
+    let req = AgentRunRequest {
+        run_id: "run-global-novel-ctx".into(),
+        app_data_dir: env.app_str().into(),
+        target: AgentProjectTarget::ManagedWorld {
+            app_data_dir: env.app_str().into(),
+            world_id: world.id.clone(),
+        },
+        user_prompt: "读取本章上下文。".into(),
+        history: vec![],
+        project_context_summary: None,
+        primary_model: Some(storage::ModelProfile {
+            base_url: server.endpoint.clone(),
+            model: "mock".into(),
+            api_key: "mock-key".into(),
+            ..Default::default()
+        }),
+        bookkeeper_model: None,
+        separate_bookkeeper: None,
+        protocol: Some(AgentToolProtocol::Native),
+        max_steps: Some(4),
+        max_tool_output_bytes: None,
+        session_id: None,
+        backend: None,
+        cli_profile_json: None,
+        permission_mode: None,
+    };
+    let mut events = Vec::new();
+    run_turn(req, |ev| events.push(ev)).await;
+    let agent_out = events
+        .iter()
+        .find_map(|ev| match ev {
+            AgentStreamEvent::ToolCallFinished {
+                name,
+                ok: true,
+                output_json,
+                ..
+            } if name == "ygg_novel_context" => Some(output_json.clone()),
+            _ => None,
+        })
+        .expect("agent ygg_novel_context result");
+    let agent_json: Value = serde_json::from_str(&agent_out).expect("parse agent tool output");
+    assert_eq!(agent_json["norms"]["textNorms"]["missing"], false);
+    assert_eq!(agent_json["norms"]["style"]["missing"], false);
+    let agent_sys = agent_json["messages"][0]["content"].as_str().unwrap();
+    assert!(
+        agent_sys.contains("全局硬规：禁用八股感叹与破折号拖腔。"),
+        "{agent_sys}"
+    );
+    assert!(
+        agent_sys.contains("全局文风正文：以海风与潮汐声铺底。"),
+        "{agent_sys}"
+    );
+    assert!(
+        agent_sys.contains("建议叙事人称：第三人称限知"),
+        "{agent_sys}"
+    );
+    assert!(agent_sys.contains("建议篇幅：约 900 字"), "{agent_sys}");
+
+    // 3) prepare_play_adaptation 支持 JSON style 载荷传入 stylePreset 与 branchId，并兼容纯文本
+    let json_adapt_raw = novel::prepare_play_adaptation(
+        env.app_str(),
+        &world.id,
+        None,
+        None,
+        None,
+        json!({
+            "style": "节奏再紧一点",
+            "stylePreset": "全局海风",
+            "branchId": "main"
+        })
+        .to_string(),
+        None,
+        None,
+    )
+    .unwrap();
+    let json_adapt: Value = serde_json::from_str(&json_adapt_raw).unwrap();
+    let adapt_sys = json_adapt["messages"][0]["content"].as_str().unwrap();
+    assert!(adapt_sys.contains("【文风指引：全局海风】"), "{adapt_sys}");
+    assert!(adapt_sys.contains("建议篇幅：约 900 字"), "{adapt_sys}");
+    assert!(
+        adapt_sys.contains("建议叙事人称：第三人称限知"),
+        "{adapt_sys}"
+    );
+    assert!(adapt_sys.contains("补充：节奏再紧一点"), "{adapt_sys}");
+
+    let plain_adapt_raw = novel::prepare_play_adaptation(
+        env.app_str(),
+        &world.id,
+        None,
+        None,
+        None,
+        "古风白话".into(),
+        None,
+        None,
+    )
+    .unwrap();
+    let plain_adapt: Value = serde_json::from_str(&plain_adapt_raw).unwrap();
+    let plain_sys = plain_adapt["messages"][0]["content"].as_str().unwrap();
+    assert!(plain_sys.contains("补充：古风白话"), "{plain_sys}");
+    assert!(plain_sys.contains("全局海风"), "{plain_sys}");
 }

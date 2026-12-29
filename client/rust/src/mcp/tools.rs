@@ -845,7 +845,23 @@ impl McpToolContext {
             "ygg_format" => engine::ide_format_worldbook(files_json, opts),
             "ygg_migrate" => engine::ide_migrate_profiles(files_json, opts),
             "ygg_novel_list" => engine::novel_scan_tree(files_json),
-            "ygg_novel_context" => engine::novel_build_context_core(files_json, chapter()?, opts),
+            "ygg_novel_context" => {
+                if !options.contains_key("globalNormsFiles") {
+                    if let Some(global_norms) = self
+                        .app_data_str()
+                        .and_then(|dir| norms::read_global_norms_files(dir).ok())
+                    {
+                        if !global_norms.is_empty() {
+                            options.insert("globalNormsFiles".into(), json!(global_norms));
+                        }
+                    }
+                }
+                engine::novel_build_context_core(
+                    files_json,
+                    chapter()?,
+                    Value::Object(options).to_string(),
+                )
+            }
             "ygg_novel_check" => engine::novel_check_consistency_core(
                 files_json,
                 args["chapter_path"].as_str().unwrap_or("").into(),
