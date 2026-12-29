@@ -23,6 +23,8 @@ class IdeBottomPanel extends StatefulWidget {
     required this.onClearToolRun,
     required this.onCollapse,
     this.onSendToTerminal,
+    this.onRefreshDiagnostics,
+    this.isInspecting = false,
     this.showTerminalTab = false,
     this.terminalCount = 0,
     this.terminalChild,
@@ -45,6 +47,12 @@ class IdeBottomPanel extends StatefulWidget {
 
   /// 诊断一键发往内置终端回调。
   final ValueChanged<IdeDiagnostic>? onSendToTerminal;
+
+  /// 诊断页签「重新校验」回调：重扫磁盘并重跑巡检。
+  final VoidCallback? onRefreshDiagnostics;
+
+  /// 巡检进行中时禁用刷新按钮防重入。
+  final bool isInspecting;
   final bool showTerminalTab;
   final int terminalCount;
   final Widget? terminalChild;
@@ -332,6 +340,18 @@ class _IdeBottomPanelState extends State<IdeBottomPanel> {
                       icon: YggIcons.trash,
                     ),
                 ],
+                if (widget.activeTab == IdeBottomTab.diagnostics &&
+                    widget.onRefreshDiagnostics != null)
+                  YggChromeIconButton(
+                    key: const Key('ide-diag-refresh-button'),
+                    tooltip: l10n.ideToolInspectNow,
+                    size: 26,
+                    iconSize: 14,
+                    icon: YggIcons.refresh,
+                    onPressed: widget.isInspecting
+                        ? null
+                        : widget.onRefreshDiagnostics,
+                  ),
                 const SizedBox(width: 4),
                 YggChromeIconButton(
                   key: const Key('ide-bottom-collapse-button'),

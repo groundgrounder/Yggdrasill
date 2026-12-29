@@ -1178,6 +1178,7 @@ class _IdeShellPageState extends State<IdeShellPage> {
   Map<String, String> _effectiveFilesForInspect() {
     final map = Map<String, String>.from(_allFiles);
     for (final buf in _fileBuffers.values) {
+      if (!_allFiles.containsKey(buf.path) && !buf.isDirty) continue;
       map[buf.path] = buf.controller.text;
     }
     map.remove(YggIdeSchema.fileAgentsInstructions);
@@ -1551,23 +1552,46 @@ class _IdeShellPageState extends State<IdeShellPage> {
     }
     final next = IdeWorkspaceSnapshot.parse(raw);
     if (!mounted || epoch != _workspaceEpoch) return;
+    final formRefreshBuffers = <_IdeFileBufferState>[];
     setState(() {
       _applyLoadedSnapshot(next);
-      for (final buf in _fileBuffers.values) {
+      final closedPaths = <String>[];
+      for (final buf in _fileBuffers.values.toList()) {
         final diskText = next.files[buf.path];
-        if (diskText == null) continue;
+        if (diskText == null) {
+          if (!buf.isDirty) {
+            closedPaths.add(buf.path);
+          } else {
+            buf.externalChanged = true;
+            buf.externalDiskPreview = '';
+          }
+          continue;
+        }
         if (!buf.isDirty) {
+          final changed = diskText != buf.diskContent;
           buf.diskContent = diskText;
           buf.controller.text = diskText;
           buf.externalChanged = false;
           buf.externalDiskPreview = null;
+          if (changed && buf.viewMode == IdeEditorViewMode.form) {
+            formRefreshBuffers.add(buf);
+          }
         } else if (diskText != buf.diskContent &&
             diskText != buf.controller.text) {
           buf.externalChanged = true;
           buf.externalDiskPreview = diskText;
         }
       }
+      for (final path in closedPaths) {
+        _layout = _layout.closeTabEverywhere(WorkbenchTab.file(path).id);
+      }
+      if (closedPaths.isNotEmpty) {
+        _pruneUnusedFileBuffers();
+      }
     });
+    for (final buf in formRefreshBuffers) {
+      await _loadFormForBuffer(buf);
+    }
   }
 
   Future<void> _pollExternalChanges() async {
@@ -1585,10 +1609,20 @@ class _IdeShellPageState extends State<IdeShellPage> {
 
       _fingerprints = poll.fingerprints;
       _nodes = poll.nodes;
+      final closedPaths = <String>[];
       for (final deletedPath in poll.deleted) {
         _allFiles.remove(deletedPath);
+        final buf = _fileBuffers[deletedPath];
+        if (buf == null) continue;
+        if (!buf.isDirty) {
+          closedPaths.add(deletedPath);
+        } else {
+          buf.externalChanged = true;
+          buf.externalDiskPreview = '';
+        }
       }
 
+      final formRefreshBuffers = <_IdeFileBufferState>[];
       final mapAssetsChanged = <String>[
         ...poll.created,
         ...poll.modified,
@@ -1612,10 +1646,14 @@ class _IdeShellPageState extends State<IdeShellPage> {
           final buf = _fileBuffers[changedPath];
           if (buf != null) {
             if (!buf.isDirty) {
+              final changed = nextDisk != buf.diskContent;
               buf.diskContent = nextDisk;
               buf.controller.text = nextDisk;
               buf.externalChanged = false;
               buf.externalDiskPreview = null;
+              if (changed && buf.viewMode == IdeEditorViewMode.form) {
+                formRefreshBuffers.add(buf);
+              }
             } else if (nextDisk != buf.controller.text) {
               buf.externalChanged = true;
               buf.externalDiskPreview = nextDisk;
@@ -1627,10 +1665,20 @@ class _IdeShellPageState extends State<IdeShellPage> {
       }
       if (mounted && epoch == _workspaceEpoch) {
         setState(() {
+          if (closedPaths.isNotEmpty) {
+            for (final path in closedPaths) {
+              _layout = _layout.closeTabEverywhere(WorkbenchTab.file(path).id);
+            }
+            _pruneUnusedFileBuffers();
+          }
           if (mapAssetsChanged) {
             _basemapAssetRevision++;
           }
         });
+        for (final buf in formRefreshBuffers) {
+          await _loadFormForBuffer(buf);
+        }
+        if (!mounted || epoch != _workspaceEpoch) return;
         _scheduleInspect();
         if (_visuals != null && !_visualsLoading) {
           unawaited(_loadWorldVisuals());
@@ -3253,6 +3301,12 @@ class _IdeShellPageState extends State<IdeShellPage> {
                         onCollapse: () =>
                             setState(() => _bottomExpanded = false),
                         onSendToTerminal: _handleSendDiagnosticToTerminal,
+                        isInspecting: _inspecting,
+                        onRefreshDiagnostics: () async {
+                          await _reloadDiskSnapshotPreserveTabs();
+                          if (!mounted) return;
+                          await _runInspect();
+                        },
                         showTerminalTab: true,
                         terminalCount: _terminalSessions.length,
                         terminalSessions: _terminalSessions,

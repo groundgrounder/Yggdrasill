@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:yggdrasill_client/app.dart';
 import 'package:yggdrasill_client/bridge/ygg_bridge.dart';
+import 'package:yggdrasill_client/features/ide/ide_bottom_panel.dart';
 import 'package:yggdrasill_client/features/ide/ide_command_palette.dart';
 import 'package:yggdrasill_client/features/ide/ide_diff_viewer.dart';
 import 'package:yggdrasill_client/features/ide/ide_shell_page.dart';
@@ -16,6 +17,8 @@ import 'package:yggdrasill_client/features/novel/novel_world_ref_sheet.dart';
 import 'package:yggdrasill_client/l10n/app_localizations.dart';
 import 'package:yggdrasill_client/models/ide_models.dart';
 import 'package:yggdrasill_client/models/novel_models.dart';
+import 'package:yggdrasill_client/theme/ygg_controls.dart';
+import 'package:yggdrasill_client/theme/ygg_icons.dart';
 import 'package:yggdrasill_client/theme/ygg_theme.dart';
 
 import 'ide_gateway_stub_mixin.dart';
@@ -426,6 +429,285 @@ class _DiskBackedIdeGateway extends _InMemoryIdeGateway {
       optionsJson: optionsJson,
     );
   }
+}
+
+const String _diagPathA = '世界书/历史/事件/桃园结义/事件.txt';
+const String _diagPathB = '世界书/历史/事件/黄巾起义/事件.txt';
+const String _diagPathC = '世界书/历史/事件/赤壁/事件.txt';
+const String _diagPathCInitial =
+    '# 赤壁\n事件ID: 赤壁\n事件标题: 赤壁之战\n事件概要: 江上火光。\n';
+const String _diagPathCRewritten =
+    '# 赤壁\n事件ID: 赤壁\n事件标题: 赤壁新篇\n新增字段: 已刷新\n事件概要: 外部改写。\n';
+
+class _DiagRefreshTestGateway extends _InMemoryIdeGateway {
+  final List<String> inspectedFilesJsons = <String>[];
+  final Set<String> ghostDiagnosticPaths = <String>{};
+  final List<String> parsedFormContents = <String>[];
+  String? _pendingPollJson;
+
+  void queuePollChanges({
+    required List<String> modified,
+    required List<String> deleted,
+  }) {
+    _pendingPollJson = jsonEncode(<String, Object?>{
+      'ok': true,
+      'hasChanges': true,
+      'created': const <String>[],
+      'modified': modified,
+      'deleted': deleted,
+      'fingerprints': <String, String>{
+        for (final e in files.entries) e.key: 'fp:${e.value.length}',
+      },
+      'nodes': const <Object>[],
+    });
+  }
+
+  @override
+  Future<String> ideInspectProject({
+    required String filesJson,
+    String optionsJson = '{}',
+  }) async {
+    inspectedFilesJsons.add(filesJson);
+    final sent = (jsonDecode(filesJson) as Map<String, dynamic>).keys.toSet();
+    final diagnostics = <Map<String, Object?>>[];
+    for (final path in ghostDiagnosticPaths) {
+      if (sent.contains(path)) {
+        diagnostics.add(<String, Object?>{
+          'id': 'ghost-old-error',
+          'severity': 'error',
+          'levelLabel': '错误',
+          'file': path,
+          'line': 1,
+          'rule': '幽灵路径.重复条目',
+          'message': '旧诊断：幽灵缓冲',
+          'snippet': '',
+        });
+      }
+    }
+    return jsonEncode(<String, Object?>{
+      'ok': true,
+      'diagnostics': diagnostics,
+      'symbols': const <Object>[],
+      'references': const <Object>[],
+      'summary': <String, Object?>{
+        'fileCount': sent.length,
+        'errorCount': diagnostics.length,
+        'warningCount': 0,
+        'hintCount': 0,
+        'worldbookHash': 'diag-refresh-test',
+      },
+    });
+  }
+
+  @override
+  Future<String> ideParseEntityForm({
+    required String filePath,
+    required String content,
+    String optionsJson = '{}',
+  }) async {
+    parsedFormContents.add(content);
+    if (filePath == _diagPathC) {
+      final titleLine = content.split('\n').firstWhere(
+        (l) => l.startsWith('事件标题:'),
+        orElse: () => '事件标题: 未命名',
+      );
+      final titleVal = titleLine.replaceFirst('事件标题:', '').trim();
+      return jsonEncode(<String, Object?>{
+        'ok': true,
+        'supported': true,
+        'filePath': filePath,
+        'kind': '事件',
+        'kindLabel': '事件',
+        'headerComment': '',
+        'fields': <Map<String, Object?>>[
+          <String, Object?>{
+            'key': '事件ID',
+            'label': '事件 ID',
+            'section': '基础信息',
+            'fieldType': 'text',
+            'required': true,
+            'present': true,
+            'value': '赤壁',
+          },
+          <String, Object?>{
+            'key': '事件标题',
+            'label': '事件标题',
+            'section': '基础信息',
+            'fieldType': 'text',
+            'required': false,
+            'present': true,
+            'value': titleVal,
+          },
+          if (content.contains('新增字段'))
+            <String, Object?>{
+              'key': '新增字段',
+              'label': '新增字段',
+              'section': '基础信息',
+              'fieldType': 'text',
+              'required': false,
+              'present': true,
+              'value': '已刷新',
+            },
+        ],
+        'extraFields': const <String, Object?>{},
+      });
+    }
+    return super.ideParseEntityForm(
+      filePath: filePath,
+      content: content,
+      optionsJson: optionsJson,
+    );
+  }
+
+  @override
+  Future<String> workspaceReadFile({
+    required String rootPath,
+    required String relPath,
+  }) async {
+    final content = files[relPath];
+    if (content == null) {
+      return jsonEncode(<String, Object?>{
+        'ok': false,
+        'path': relPath,
+        'content': '',
+        'bytes': 0,
+        'fingerprint': '',
+      });
+    }
+    return jsonEncode(<String, Object?>{
+      'ok': true,
+      'path': relPath,
+      'content': content,
+      'bytes': content.length,
+      'fingerprint': 'fp:${content.length}',
+    });
+  }
+
+  @override
+  Future<String> workspacePollChanges({
+    required String rootPath,
+    required String knownFingerprintMapJson,
+  }) async {
+    final pending = _pendingPollJson;
+    _pendingPollJson = null;
+    if (pending != null) return pending;
+    return super.workspacePollChanges(
+      rootPath: rootPath,
+      knownFingerprintMapJson: knownFingerprintMapJson,
+    );
+  }
+}
+
+IdeInspectionResult _diagSeededInspection() {
+  return const IdeInspectionResult(
+    diagnostics: <IdeDiagnostic>[
+      IdeDiagnostic(
+        id: 'ghost-old-error',
+        severity: 'error',
+        levelLabel: '错误',
+        file: _diagPathA,
+        line: 1,
+        rule: '幽灵路径.重复条目',
+        message: '旧诊断：幽灵缓冲',
+        snippet: '',
+      ),
+    ],
+    symbols: <IdeSymbol>[],
+    references: <IdeReference>[],
+    fileCount: 4,
+    errorCount: 1,
+    warningCount: 0,
+    hintCount: 0,
+    worldbookHash: 'old',
+  );
+}
+
+Future<void> _pumpDiagRefreshShell(
+  WidgetTester tester,
+  _DiagRefreshTestGateway gw, {
+  required bool enableExternalPolling,
+}) async {
+  await tester.binding.setSurfaceSize(const Size(1440, 900));
+  addTearDown(() => tester.binding.setSurfaceSize(null));
+  await tester.pumpWidget(
+    YggdrasillApp(
+      gateway: gw,
+      appDataDir: '/tmp/ygg-diag-refresh-test',
+      initialSettings: defaultAppSettings(),
+      homeOverride: IdeShellPage(
+        gateway: gw,
+        appDataDir: '/tmp/ygg-diag-refresh-test',
+        settings: defaultAppSettings(),
+        onSettingsUpdated: (_) {},
+        themeMode: ThemeMode.light,
+        onToggleTheme: () {},
+        initialSnapshot: gw.buildSnapshot(),
+        initialInspection: _diagSeededInspection(),
+        initialOpenFiles: const <String>[_diagPathA, _diagPathB, _diagPathC],
+        initialOpenFile: _diagPathC,
+        initialBottomExpanded: true,
+        enableExternalPolling: enableExternalPolling,
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+Future<void> _prepareDiagRefreshScenario(
+  WidgetTester tester,
+  _DiagRefreshTestGateway gw,
+) async {
+  // C 初始处于激活态，切结构化表单以加载 formModel。
+  await tester.tap(find.byKey(const Key('ide-view-form-btn')));
+  await tester.pumpAndSettle();
+  expect(find.byKey(const Key('ide-entity-form')), findsOneWidget);
+  expect(
+    tester
+        .widget<TextField>(find.byKey(const Key('ide-form-field-事件标题')))
+        .controller!
+        .text,
+    '赤壁之战',
+  );
+
+  // B 写入未保存草稿后切回 C，保持 C 处于表单视图。
+  await tester.tap(find.byKey(const Key('ide-tab-$_diagPathB')));
+  await tester.pumpAndSettle();
+  await tester.enterText(
+    find.byKey(const Key('ide-yaml-textfield')),
+    '${gw.files[_diagPathB]!}\n# 未保存草稿',
+  );
+  await tester.pump();
+  await tester.tap(find.byKey(const Key('ide-tab-$_diagPathC')));
+  await tester.pumpAndSettle();
+  // 冲掉已排定的防抖巡检，确保后续断言只对应外部刷新触发的巡检。
+  await tester.pump(const Duration(milliseconds: 600));
+  await tester.pumpAndSettle();
+}
+
+void _expectDiagRefreshSettled(
+  WidgetTester tester,
+  _DiagRefreshTestGateway gw,
+) {
+  expect(find.byKey(const Key('ide-tab-$_diagPathA')), findsNothing);
+  expect(find.byKey(const Key('ide-tab-$_diagPathB')), findsOneWidget);
+  expect(find.byKey(const Key('ide-diag-row-ghost-old-error')), findsNothing);
+
+  final sent =
+      jsonDecode(gw.inspectedFilesJsons.last) as Map<String, dynamic>;
+  expect(sent.containsKey(_diagPathA), isFalse);
+  expect(sent.containsKey(_diagPathB), isTrue);
+  expect(sent[_diagPathB], contains('未保存草稿'));
+  expect(sent[_diagPathC], _diagPathCRewritten);
+
+  expect(gw.parsedFormContents.last, _diagPathCRewritten);
+  expect(
+    tester
+        .widget<TextField>(find.byKey(const Key('ide-form-field-事件标题')))
+        .controller!
+        .text,
+    '赤壁新篇',
+  );
+  expect(find.byKey(const Key('ide-form-field-新增字段')), findsOneWidget);
 }
 
 void main() {
@@ -1057,6 +1339,136 @@ void main() {
         '未指定本地目录时，作品保存在应用数据目录中；创建后可随时点击「打开所在文件夹」或「导入来源资料」放入文件。',
       ),
       findsOneWidget,
+    );
+  });
+
+  testWidgets('诊断面板重新校验按钮：外部删除收口幽灵标签、保留脏缓冲并同步表单', (
+    WidgetTester tester,
+  ) async {
+    final gw = _DiagRefreshTestGateway()
+      ..files[_diagPathC] = _diagPathCInitial
+      ..ghostDiagnosticPaths.add(_diagPathA);
+    await _pumpDiagRefreshShell(tester, gw, enableExternalPolling: false);
+    await _prepareDiagRefreshScenario(tester, gw);
+    expect(find.byKey(const Key('ide-diag-row-ghost-old-error')), findsOneWidget);
+
+    gw.files.remove(_diagPathA);
+    gw.files.remove(_diagPathB);
+    gw.files[_diagPathC] = _diagPathCRewritten;
+
+    await tester.tap(find.byKey(const Key('ide-diag-refresh-button')));
+    await tester.pumpAndSettle();
+
+    _expectDiagRefreshSettled(tester, gw);
+  });
+
+  testWidgets('外部轮询删除/改写同样收口幽灵标签、保留脏缓冲并同步表单', (
+    WidgetTester tester,
+  ) async {
+    final gw = _DiagRefreshTestGateway()
+      ..files[_diagPathC] = _diagPathCInitial
+      ..ghostDiagnosticPaths.add(_diagPathA);
+    await _pumpDiagRefreshShell(tester, gw, enableExternalPolling: true);
+    await _prepareDiagRefreshScenario(tester, gw);
+    expect(find.byKey(const Key('ide-diag-row-ghost-old-error')), findsOneWidget);
+
+    gw.files.remove(_diagPathA);
+    gw.files.remove(_diagPathB);
+    gw.files[_diagPathC] = _diagPathCRewritten;
+    gw.queuePollChanges(
+      modified: const <String>[_diagPathC],
+      deleted: const <String>[_diagPathA, _diagPathB],
+    );
+
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pumpAndSettle();
+
+    _expectDiagRefreshSettled(tester, gw);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+  });
+
+  testWidgets('底部诊断栏刷新按钮仅在诊断页签显示且巡检中禁用', (
+    WidgetTester tester,
+  ) async {
+    var activeTab = IdeBottomTab.diagnostics;
+    var isInspecting = false;
+    var taps = 0;
+    late StateSetter setPanelState;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: YggTheme.light(),
+        locale: const Locale('zh'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: StatefulBuilder(
+            builder: (BuildContext context, StateSetter setState) {
+              setPanelState = setState;
+              return SizedBox(
+                height: 300,
+                child: IdeBottomPanel(
+                  activeTab: activeTab,
+                  onTabChanged: (IdeBottomTab tab) =>
+                      setState(() => activeTab = tab),
+                  diagnostics: const <IdeDiagnostic>[],
+                  toolRun: null,
+                  onJumpToDiagnostic: (_) {},
+                  onInspectToolDiff: (_) {},
+                  onApplyToolRun: () {},
+                  onClearToolRun: () {},
+                  onCollapse: () {},
+                  onRefreshDiagnostics: () => taps++,
+                  isInspecting: isInspecting,
+                ),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final refreshFinder = find.byKey(const Key('ide-diag-refresh-button'));
+    expect(refreshFinder, findsOneWidget);
+    final button = tester.widget<YggChromeIconButton>(refreshFinder);
+    expect(button.tooltip, '重新校验');
+    expect(button.icon, YggIcons.refresh);
+    expect(button.size, 26);
+    expect(button.iconSize, 14);
+    expect(button.onPressed, isNotNull);
+
+    await tester.tap(refreshFinder);
+    await tester.pumpAndSettle();
+    expect(taps, 1);
+
+    setPanelState(() => isInspecting = true);
+    await tester.pump();
+    expect(
+      tester.widget<YggChromeIconButton>(refreshFinder).onPressed,
+      isNull,
+    );
+    await tester.tap(refreshFinder, warnIfMissed: false);
+    await tester.pumpAndSettle();
+    expect(taps, 1);
+
+    await tester.tap(find.byKey(const Key('ide-bottom-tab-tool-output')));
+    await tester.pumpAndSettle();
+    expect(refreshFinder, findsNothing);
+
+    setPanelState(() {
+      isInspecting = false;
+      activeTab = IdeBottomTab.diagnostics;
+    });
+    await tester.pumpAndSettle();
+    expect(refreshFinder, findsOneWidget);
+    expect(
+      tester.widget<YggChromeIconButton>(refreshFinder).onPressed,
+      isNotNull,
     );
   });
 }
