@@ -704,3 +704,29 @@ test('NORMS-8：resolveNovelNorms / buildNovelContext / buildPlayToNovelDraft �
     'de5d34d72bea7c7460639f54bc764613c60c75e73bea887d55bdf7550a9cd9fd',
   );
 });
+
+test('NORMS-GLOBAL-CONFIG：作品未建 规范/配置.yaml 时自动继承全局默认配置，作品配置优先', () => {
+  const emptyPool = pure.scanNormsPool({});
+  assert.deepEqual(emptyPool.config, {文本规范: '关闭', 文风: '不限定'});
+  assert.deepEqual(emptyPool.globalConfig, {文本规范: '关闭', 文风: '不限定'});
+  assert.equal(emptyPool.hasGlobalConfig, false);
+  assert.equal(emptyPool.hasConfig, false);
+
+  const globalFiles = {
+    '规范/配置.yaml': '文本规范: 内置默认\n文风: 冷峻简练\n',
+  };
+  const inheritedPool = pure.scanNormsPool({}, {globalFiles});
+  assert.equal(inheritedPool.hasGlobalConfig, true);
+  assert.equal(inheritedPool.hasConfig, false);
+  assert.deepEqual(inheritedPool.globalConfig, {文本规范: '内置默认', 文风: '冷峻简练'});
+  assert.deepEqual(inheritedPool.config, {文本规范: '内置默认', 文风: '冷峻简练'});
+
+  const overridePool = pure.scanNormsPool(
+    {'规范/配置.yaml': '文本规范: 关闭\n文风: 古风古典\n'},
+    {globalFiles},
+  );
+  assert.equal(overridePool.hasGlobalConfig, true);
+  assert.equal(overridePool.hasConfig, true);
+  assert.deepEqual(overridePool.globalConfig, {文本规范: '内置默认', 文风: '冷峻简练'});
+  assert.deepEqual(overridePool.config, {文本规范: '关闭', 文风: '古风古典'});
+});

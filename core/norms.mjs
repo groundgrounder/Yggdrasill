@@ -539,12 +539,18 @@ export function scanNormsPool(filesMap = {}, {globalFiles = null} = {}) {
     return collected;
   };
 
-  if (globalFiles) applyLayer(globalFiles, 'global', true);
+  const globalLayer = globalFiles
+    ? applyLayer(globalFiles, 'global', true)
+    : {hasNormsDir: false, configText: null, presetFiles: []};
   const projectLayer = applyLayer(filesMap, 'project', true);
+  const hasGlobalConfig = globalLayer.configText !== null;
+  const globalConfig = hasGlobalConfig
+    ? parseNormsConfig(globalLayer.configText, '规范/配置.yaml')
+    : {...DEFAULT_NORMS_CONFIG};
   const hasConfig = projectLayer.configText !== null;
   const config = hasConfig
     ? parseNormsConfig(projectLayer.configText, '规范/配置.yaml')
-    : {...DEFAULT_NORMS_CONFIG};
+    : {...globalConfig};
 
   const presets = {};
   const byCategory = {};
@@ -565,6 +571,8 @@ export function scanNormsPool(filesMap = {}, {globalFiles = null} = {}) {
   return {
     config,
     hasConfig,
+    globalConfig,
+    hasGlobalConfig,
     hasNormsDir: projectLayer.hasNormsDir,
     presets,
     byCategory,
