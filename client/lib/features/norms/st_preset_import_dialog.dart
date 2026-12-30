@@ -92,6 +92,78 @@ class _DraftCardState {
   }
 }
 
+/// Pick a SillyTavern preset JSON file via optional test hook or OS picker.
+Future<StPresetPickedFile?> pickStPresetJsonFile({
+  Future<StPresetPickedFile?> Function()? overridePicker,
+  String? dialogTitle,
+}) async {
+  if (overridePicker != null) {
+    return overridePicker();
+  }
+  final files = await FilePicker.pickFiles(
+    dialogTitle: dialogTitle,
+    type: FileType.custom,
+    allowedExtensions: const <String>['json'],
+  );
+  if (files.isEmpty) return null;
+  final f = files.first;
+  final path = f.path;
+  final bytes = path == null ? await f.xFile.readAsBytes() : null;
+  return StPresetPickedFile(name: f.name, path: path, bytes: bytes);
+}
+
+/// Pick a SillyTavern preset JSON file first, then open a single-layer import view.
+Future<NormsOverviewModel?> pickAndOpenStPresetImport(
+  BuildContext context, {
+  required YggEngineGateway gateway,
+  required String appDataDir,
+  String? worldId,
+  String? localRoot,
+  NormsOverviewModel? initialOverview,
+  AppSettings? initialSettings,
+  Future<StPresetPickedFile?> Function()? overridePicker,
+  bool asDialog = true,
+}) async {
+  final l10n = AppLocalizations.of(context);
+  final picked = await pickStPresetJsonFile(
+    overridePicker: overridePicker,
+    dialogTitle: l10n?.normsImportStAction,
+  );
+  if (picked == null || !context.mounted) return null;
+  if (asDialog) {
+    return showDialog<NormsOverviewModel>(
+      context: context,
+      builder: (_) => StPresetImportDialog(
+        gateway: gateway,
+        appDataDir: appDataDir,
+        worldId: worldId,
+        localRoot: localRoot,
+        initialOverview: initialOverview,
+        initialSettings: initialSettings,
+        initialPickedFile: picked,
+        pickStPresetFile: overridePicker,
+        asDialog: true,
+      ),
+    );
+  }
+  return showModalBottomSheet<NormsOverviewModel>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: Colors.transparent,
+    builder: (_) => StPresetImportDialog(
+      gateway: gateway,
+      appDataDir: appDataDir,
+      worldId: worldId,
+      localRoot: localRoot,
+      initialOverview: initialOverview,
+      initialSettings: initialSettings,
+      initialPickedFile: picked,
+      pickStPresetFile: overridePicker,
+      asDialog: false,
+    ),
+  );
+}
+
 /// SillyTavern preset dual-mode importer dialog (AI convert / offline merge).
 class StPresetImportDialog extends StatefulWidget {
   const StPresetImportDialog({
@@ -102,8 +174,12 @@ class StPresetImportDialog extends StatefulWidget {
     this.localRoot,
     this.initialOverview,
     this.initialSettings,
+    this.initialPickedFile,
     this.pickStPresetFile,
     this.asDialog = true,
+    this.embedded = false,
+    this.onClose,
+    this.onSaved,
   });
 
   final YggEngineGateway gateway;
@@ -112,9 +188,13 @@ class StPresetImportDialog extends StatefulWidget {
   final String? localRoot;
   final NormsOverviewModel? initialOverview;
   final AppSettings? initialSettings;
+  final StPresetPickedFile? initialPickedFile;
   /// 可选文件选择钩子（由 `NormsPresetEditorDialog` 在测试场景下转发传入）。
   final Future<StPresetPickedFile?> Function()? pickStPresetFile;
   final bool asDialog;
+  final bool embedded;
+  final VoidCallback? onClose;
+  final ValueChanged<NormsOverviewModel>? onSaved;
 
   @override
   State<StPresetImportDialog> createState() => _StPresetImportDialogState();
@@ -126,6 +206,7 @@ class _StPresetImportDialogState extends State<StPresetImportDialog> {
   int _step = 0;
   String _mode = 'ai';
   bool _parsing = false;
+  bool _initialParseStarted = false;
   bool _saving = false;
   bool _streaming = false;
   bool _mergingOffline = false;
@@ -189,6 +270,9 @@ class _StPresetImportDialogState extends State<StPresetImportDialog> {
     _cliConfig =
         CliAgentsConfigStore.peek(widget.gateway, widget.appDataDir) ??
         CliAgentsConfigModel.defaults();
+    if (widget.initialPickedFile != null) {
+      _parsing = true;
+    }
     unawaited(_loadCliConfig());
     _bootstrapMetadata();
   }
@@ -201,6 +285,16 @@ class _StPresetImportDialogState extends State<StPresetImportDialog> {
       if (scoped != null) {
         _settings = scoped;
       }
+    }
+    if (!_initialParseStarted && widget.initialPickedFile != null) {
+      _initialParseStarted = true;
+      unawaited(
+        _parsePickedFile(
+          widget.initialPickedFile!,
+          AppLocalizations.of(context)!,
+          setLoading: false,
+        ),
+      );
     }
   }
 
@@ -430,32 +524,42 @@ class _StPresetImportDialogState extends State<StPresetImportDialog> {
       _error = null;
     });
     try {
-      final StPresetPickedFile? picked;
-      if (widget.pickStPresetFile != null) {
-        picked = await widget.pickStPresetFile!();
-      } else {
-        final files = await FilePicker.pickFiles(
-          type: FileType.custom,
-          allowedExtensions: const <String>['json'],
-        );
-        if (files.isEmpty) {
-          picked = null;
-        } else {
-          final f = files.first;
-          final path = f.path;
-          final bytes = path == null ? await f.xFile.readAsBytes() : null;
-          picked = StPresetPickedFile(name: f.name, path: path, bytes: bytes);
-        }
-      }
+      final picked = await pickStPresetJsonFile(
+        overridePicker: widget.pickStPresetFile,
+        dialogTitle: l10n.normsImportStAction,
+      );
       if (!mounted) return;
       if (picked == null) {
         setState(() => _parsing = false);
         return;
       }
+      await _parsePickedFile(picked, l10n, setLoading: false);
+    } catch (err) {
+      if (!mounted) return;
+      setState(() {
+        _parsing = false;
+        _error = l10n.stImportReadFileFailed(err.toString());
+      });
+    }
+  }
+
+  Future<void> _parsePickedFile(
+    StPresetPickedFile picked,
+    AppLocalizations l10n, {
+    bool setLoading = true,
+  }) async {
+    if (setLoading) {
+      setState(() {
+        _parsing = true;
+        _error = null;
+      });
+    }
+    try {
       final pickedName = picked.name;
       final hasPath = picked.path != null && picked.path!.trim().isNotEmpty;
       final hasBytes = picked.bytes != null && picked.bytes!.isNotEmpty;
       if (!hasPath && !hasBytes) {
+        if (!mounted) return;
         setState(() {
           _parsing = false;
           _error = l10n.stImportPickUnsupportedNotice;
@@ -785,6 +889,28 @@ class _StPresetImportDialogState extends State<StPresetImportDialog> {
     }
   }
 
+  void _handleClose() {
+    unawaited(_cancelActiveStream());
+    if (widget.embedded) {
+      widget.onClose?.call();
+      return;
+    }
+    Navigator.of(context).pop();
+  }
+
+  void _completeSave(NormsOverviewModel? latest) {
+    if (widget.embedded) {
+      setState(() => _saving = false);
+      if (latest != null) {
+        widget.onSaved?.call(latest);
+      } else {
+        widget.onClose?.call();
+      }
+      return;
+    }
+    Navigator.of(context).pop(latest);
+  }
+
   Future<void> _saveDraftCardList(
     List<_DraftCardState> cards,
     AppLocalizations l10n,
@@ -842,7 +968,7 @@ class _StPresetImportDialogState extends State<StPresetImportDialog> {
         latest = NormsOverviewModel.parse(cfgRaw);
       }
       if (!mounted) return;
-      Navigator.of(context).pop(latest);
+      _completeSave(latest);
     } catch (err) {
       if (!mounted) return;
       setState(() {
@@ -909,7 +1035,7 @@ class _StPresetImportDialogState extends State<StPresetImportDialog> {
         latest = NormsOverviewModel.parse(cfgRaw);
       }
       if (!mounted) return;
-      Navigator.of(context).pop(latest);
+      _completeSave(latest);
     } catch (err) {
       if (!mounted) return;
       setState(() {
@@ -2131,6 +2257,15 @@ class _StPresetImportDialogState extends State<StPresetImportDialog> {
       children: <Widget>[
         Row(
           children: <Widget>[
+            if (widget.embedded) ...<Widget>[
+              YggChromeIconButton(
+                key: const Key('st-import-subview-back-btn'),
+                icon: YggIcons.chevronLeft,
+                tooltip: l10n.commonBack,
+                onPressed: _handleClose,
+              ),
+              const SizedBox(width: 4),
+            ],
             Icon(YggIcons.importFile, size: 18, color: tokens.inkPrimary),
             const SizedBox(width: 8),
             Expanded(
@@ -2155,10 +2290,7 @@ class _StPresetImportDialogState extends State<StPresetImportDialog> {
               key: const Key('st-import-close-btn'),
               icon: YggIcons.close,
               tooltip: l10n.commonCancel,
-              onPressed: () {
-                _cancelActiveStream();
-                Navigator.of(context).pop();
-              },
+              onPressed: _handleClose,
             ),
           ],
         ),
@@ -2246,6 +2378,13 @@ class _StPresetImportDialogState extends State<StPresetImportDialog> {
         ),
       ],
     );
+
+    if (widget.embedded) {
+      return KeyedSubtree(
+        key: const Key('st-preset-import-dialog'),
+        child: body,
+      );
+    }
 
     if (widget.asDialog) {
       return Dialog(

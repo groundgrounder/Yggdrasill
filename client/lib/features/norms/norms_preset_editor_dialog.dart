@@ -24,7 +24,10 @@ class NormsPresetEditorDialog extends StatefulWidget {
     this.initialSettings,
     this.pickStPresetFile,
     this.onOverviewChanged,
+    this.onImportViewChanged,
     this.asDialog = true,
+    this.embedded = false,
+    this.onClose,
   });
 
   final YggEngineGateway gateway;
@@ -37,7 +40,10 @@ class NormsPresetEditorDialog extends StatefulWidget {
   @visibleForTesting
   final Future<StPresetPickedFile?> Function()? pickStPresetFile;
   final ValueChanged<NormsOverviewModel>? onOverviewChanged;
+  final ValueChanged<bool>? onImportViewChanged;
   final bool asDialog;
+  final bool embedded;
+  final VoidCallback? onClose;
 
   @override
   State<NormsPresetEditorDialog> createState() =>
@@ -57,6 +63,7 @@ class _NormsPresetEditorDialogState extends State<NormsPresetEditorDialog> {
   bool _isNew = false;
   String _editScope = 'project';
   String? _originalName;
+  StPresetPickedFile? _pendingImportFile;
 
   final TextEditingController _nameCtrl = TextEditingController();
   final TextEditingController _titleCtrl = TextEditingController();
@@ -214,41 +221,37 @@ class _NormsPresetEditorDialogState extends State<NormsPresetEditorDialog> {
   }
 
   Future<void> _openStPresetImport(AppLocalizations l10n) async {
-    final imported = widget.asDialog
-        ? await showDialog<NormsOverviewModel>(
-            context: context,
-            builder: (_) => StPresetImportDialog(
-              gateway: widget.gateway,
-              appDataDir: widget.appDataDir,
-              worldId: widget.worldId,
-              localRoot: widget.localRoot,
-              initialOverview: _overview,
-              initialSettings: widget.initialSettings,
-              pickStPresetFile: widget.pickStPresetFile,
-              asDialog: true,
-            ),
-          )
-        : await showModalBottomSheet<NormsOverviewModel>(
-            context: context,
-            isScrollControlled: true,
-            backgroundColor: Colors.transparent,
-            builder: (_) => StPresetImportDialog(
-              gateway: widget.gateway,
-              appDataDir: widget.appDataDir,
-              worldId: widget.worldId,
-              localRoot: widget.localRoot,
-              initialOverview: _overview,
-              initialSettings: widget.initialSettings,
-              pickStPresetFile: widget.pickStPresetFile,
-              asDialog: false,
-            ),
-          );
-    if (!mounted || imported == null) return;
+    final picked = await pickStPresetJsonFile(
+      overridePicker: widget.pickStPresetFile,
+      dialogTitle: l10n.normsImportStAction,
+    );
+    if (!mounted || picked == null) return;
     setState(() {
+      _pendingImportFile = picked;
+      _error = null;
+      _statusNotice = null;
+    });
+    widget.onImportViewChanged?.call(true);
+  }
+
+  void _closeEmbeddedImport() {
+    if (!mounted) return;
+    setState(() => _pendingImportFile = null);
+    widget.onImportViewChanged?.call(false);
+  }
+
+  void _handleEmbeddedImportSaved(
+    AppLocalizations l10n,
+    NormsOverviewModel imported,
+  ) {
+    if (!mounted) return;
+    setState(() {
+      _pendingImportFile = null;
       _overview = imported;
       _error = null;
       _statusNotice = l10n.normsSavedNotice;
     });
+    widget.onImportViewChanged?.call(false);
     widget.onOverviewChanged?.call(imported);
   }
 
@@ -948,6 +951,15 @@ class _NormsPresetEditorDialogState extends State<NormsPresetEditorDialog> {
       children: <Widget>[
         Row(
           children: <Widget>[
+            if (widget.embedded) ...<Widget>[
+              YggChromeIconButton(
+                key: const Key('norms-subview-back-btn'),
+                icon: YggIcons.chevronLeft,
+                tooltip: l10n.commonBack,
+                onPressed: () => widget.onClose?.call(),
+              ),
+              const SizedBox(width: 4),
+            ],
             Icon(YggIcons.norms, size: 18, color: tokens.inkPrimary),
             const SizedBox(width: 8),
             Expanded(
@@ -979,7 +991,13 @@ class _NormsPresetEditorDialogState extends State<NormsPresetEditorDialog> {
               key: const Key('norms-dialog-close-btn'),
               icon: YggIcons.close,
               tooltip: l10n.commonCancel,
-              onPressed: () => Navigator.of(context).pop(_overview),
+              onPressed: () {
+                if (widget.embedded) {
+                  widget.onClose?.call();
+                } else {
+                  Navigator.of(context).pop(_overview);
+                }
+              },
             ),
           ],
         ),
@@ -1067,6 +1085,31 @@ class _NormsPresetEditorDialogState extends State<NormsPresetEditorDialog> {
       ],
     );
 
+    final pendingImport = _pendingImportFile;
+    final Widget activeBody = pendingImport != null
+        ? StPresetImportDialog(
+            gateway: widget.gateway,
+            appDataDir: widget.appDataDir,
+            worldId: widget.worldId,
+            localRoot: widget.localRoot,
+            initialOverview: _overview,
+            initialSettings: widget.initialSettings,
+            initialPickedFile: pendingImport,
+            pickStPresetFile: widget.pickStPresetFile,
+            embedded: true,
+            onClose: _closeEmbeddedImport,
+            onSaved: (NormsOverviewModel imported) =>
+                _handleEmbeddedImportSaved(l10n, imported),
+          )
+        : content;
+
+    if (widget.embedded) {
+      return KeyedSubtree(
+        key: const Key('norms-preset-editor-dialog'),
+        child: activeBody,
+      );
+    }
+
     if (widget.asDialog) {
       return Dialog(
         key: const Key('norms-preset-editor-dialog'),
@@ -1077,10 +1120,13 @@ class _NormsPresetEditorDialogState extends State<NormsPresetEditorDialog> {
           side: BorderSide(color: tokens.borderSubtle),
         ),
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 620, maxHeight: 720),
+          constraints: BoxConstraints(
+            maxWidth: pendingImport != null ? 740 : 620,
+            maxHeight: pendingImport != null ? 780 : 720,
+          ),
           child: Padding(
             padding: const EdgeInsets.all(YggSpacing.lg),
-            child: content,
+            child: activeBody,
           ),
         ),
       );
@@ -1105,7 +1151,7 @@ class _NormsPresetEditorDialogState extends State<NormsPresetEditorDialog> {
           ),
           border: Border(top: BorderSide(color: tokens.borderSubtle)),
         ),
-        child: content,
+        child: activeBody,
       ),
     );
   }
