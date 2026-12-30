@@ -844,10 +844,14 @@ test('带人称/字数词的文风变体判为 style 且独立分拆，纯专职
   addPrompt('style-pov-3', '第三人称叙事文风', '以古典笔触描写场景。');
   addPrompt('style-len-approx', '文风：约 1500 字', '以清雅笔触描写场景。');
   addPrompt('style-len-plain', '文风：长篇 1500 字', '以冷峻笔触描写场景。');
+  addPrompt('style-emotion', '▪文风2-情感特化', '以冷峻笔触描写场景。');
   addPrompt('pure-pov-2', '👤第二人称视角', '全程采用第二人称叙述。');
   addPrompt('pure-len-loose', '▪字数-宽松', '每轮字数控制在 600-900 字。');
   addPrompt('decor-arrow', '↪️ 古典文风', '以清雅笔触描写场景。', false);
   addPrompt('decor-arrow-2', '➡️ 抢话', '允许抢话并充分扩写玩家输入。', false);
+  addPrompt('decor-arrow-up', '⬆️ 古典文风', '以清雅笔触描写场景。', false);
+  addPrompt('decor-arrow-down', '⬇️ 抢话', '允许抢话并充分扩写玩家输入。', false);
+  addPrompt('decor-arrow-left', '⬅️ 回溯规则', '回溯规则：保持剧情推进。', false);
 
   const parsed = parseSillyTavernPreset({
     name: '文风变体回归预设',
@@ -856,7 +860,7 @@ test('带人称/字数词的文风变体判为 style 且独立分拆，纯专职
   });
   const enabled = id => parsed.enabledEntries.find(e => e.id === id);
 
-  for (const id of ['style-pov-1', 'style-pov-3', 'style-len-approx', 'style-len-plain']) {
+  for (const id of ['style-pov-1', 'style-pov-3', 'style-len-approx', 'style-len-plain', 'style-emotion']) {
     assert.equal(enabled(id).switchGroup, 'style', `expected style for ${id}`);
   }
   assert.equal(enabled('style-pov-1').extractedMeta.pov, '第一人称');
@@ -870,10 +874,13 @@ test('带人称/字数词的文风变体判为 style 且独立分拆，纯专职
 
   assert.equal(parsed.disabledEntries.find(e => e.id === 'decor-arrow').extractedMeta.cleanName, '古典文风');
   assert.equal(parsed.disabledEntries.find(e => e.id === 'decor-arrow-2').extractedMeta.cleanName, '抢话');
+  assert.equal(parsed.disabledEntries.find(e => e.id === 'decor-arrow-up').extractedMeta.cleanName, '古典文风');
+  assert.equal(parsed.disabledEntries.find(e => e.id === 'decor-arrow-down').extractedMeta.cleanName, '抢话');
+  assert.equal(parsed.disabledEntries.find(e => e.id === 'decor-arrow-left').extractedMeta.cleanName, '回溯规则');
 
   const split = splitStPresetEntriesDrafts(parsed);
   const styleDrafts = split.drafts.filter(d => d.category === '文风');
-  assert.equal(styleDrafts.length, 4);
+  assert.equal(styleDrafts.length, 5);
   assert.equal(styleDrafts[0].name, '第一人称文风');
   assert.equal(styleDrafts[0].pov, '第一人称');
   assert.equal(styleDrafts[0].meta['人称'], '第一人称');
@@ -887,6 +894,7 @@ test('带人称/字数词的文风变体判为 style 且独立分拆，纯专职
   assert.equal(styleDrafts[3].name, '文风：长篇 1500 字');
   assert.equal(styleDrafts[3].pov, '第二人称');
   assert.equal(styleDrafts[3].length, '600–900 字');
+  assert.equal(styleDrafts[4].name, '文风2-情感特化');
 
   const baseDraft = split.drafts.find(d => d.category === '文本规范');
   assert.ok(baseDraft);
@@ -894,4 +902,70 @@ test('带人称/字数词的文风变体判为 style 且独立分拆，纯专职
   assert.equal(baseDraft.body.includes('古典笔触'), false);
   assert.equal(baseDraft.body.includes('清雅笔触'), false);
   assert.equal(baseDraft.body.includes('冷峻笔触'), false);
+});
+
+test('文本规范与旁白条目不被文风变体规则误拆，基线预设与合成用例保持原分类', async () => {
+  const raw = await fs.readFile(yggPresetPath, 'utf8');
+  const parsed = parseSillyTavernPreset(raw, {sourceName: 'yggdrasill'});
+  const all = [...parsed.enabledEntries, ...parsed.disabledEntries];
+  for (const [id, name] of [['ygg-no-repeat', '避开重复描写'], ['ygg-cliche-syntax', '去翻案句式']]) {
+    const entry = all.find(e => e.id === id);
+    assert.ok(entry, `missing ${id}`);
+    assert.equal(entry.name, name);
+    assert.equal(entry.categoryHint, '文本规范');
+    assert.equal(entry.switchGroup, null, `expected null switchGroup for ${id}`);
+  }
+  const split = splitStPresetEntriesDrafts(parsed, {
+    selectedIds: ['main', 'ygg-world-truth', 'ygg-no-repeat', 'ygg-cliche-syntax'],
+  });
+  assert.deepEqual(split.drafts.map(d => d.category).sort(), ['文本规范', '旁白']);
+  const baseDraft = split.drafts.find(d => d.category === '文本规范');
+  assert.ok(baseDraft);
+  assert.deepEqual([...baseDraft.sourceIds].sort(), ['ygg-cliche-syntax', 'ygg-no-repeat', 'ygg-world-truth']);
+  const narratorDraft = split.drafts.find(d => d.category === '旁白');
+  assert.ok(narratorDraft);
+  assert.deepEqual(narratorDraft.sourceIds, ['main']);
+
+  const prompts = [];
+  const order = [];
+  const addPrompt = (identifier, name, content) => {
+    prompts.push({identifier, name, role: 'system', content});
+    order.push({identifier, enabled: true});
+  };
+  addPrompt('norm-cliche-desc', '禁用套路化描写', '避免套路化描写，保持具体细节。');
+  addPrompt('norm-bagu-dialogue', '去八股对白规则', '对白简洁自然，不要八股腔。');
+  addPrompt('norm-style-forbidden', '文风禁区', '禁止空洞堆砌与浮夸修辞。');
+  addPrompt('narrator-classical', '古风旁白', '以古风说书人口吻转场。');
+  addPrompt('narrator-realistic', '旁白：写实解说', '以写实口吻解说当前场景。');
+  const synth = parseSillyTavernPreset({
+    name: '分类边界合成预设',
+    prompts,
+    prompt_order: [{character_id: 100001, order}],
+  });
+  const expectedCategory = {
+    'norm-cliche-desc': '文本规范',
+    'norm-bagu-dialogue': '文本规范',
+    'norm-style-forbidden': '文本规范',
+    'narrator-classical': '旁白',
+    'narrator-realistic': '旁白',
+  };
+  for (const [id, category] of Object.entries(expectedCategory)) {
+    const entry = synth.enabledEntries.find(e => e.id === id);
+    assert.ok(entry, `missing ${id}`);
+    assert.equal(entry.categoryHint, category, `categoryHint for ${id}`);
+    assert.equal(entry.switchGroup, null, `expected null switchGroup for ${id}`);
+  }
+  const synthSplit = splitStPresetEntriesDrafts(synth);
+  assert.equal(synthSplit.drafts.some(d => d.category === '文风'), false);
+  const synthBase = synthSplit.drafts.find(d => d.category === '文本规范');
+  const synthNarrator = synthSplit.drafts.find(d => d.category === '旁白');
+  assert.ok(synthBase);
+  assert.ok(synthNarrator);
+  assert.deepEqual([...synthBase.sourceIds].sort(), ['norm-bagu-dialogue', 'norm-cliche-desc', 'norm-style-forbidden']);
+  assert.deepEqual([...synthNarrator.sourceIds].sort(), ['narrator-classical', 'narrator-realistic']);
+  assert.match(synthBase.body, /保持具体细节/u);
+  assert.match(synthBase.body, /不要八股腔/u);
+  assert.match(synthBase.body, /禁止空洞堆砌/u);
+  assert.match(synthNarrator.body, /古风说书人/u);
+  assert.match(synthNarrator.body, /写实口吻/u);
 });
