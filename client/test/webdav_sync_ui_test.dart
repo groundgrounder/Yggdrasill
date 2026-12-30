@@ -509,6 +509,10 @@ Future<void> _mount(
 
 Future<void> _openCard(WidgetTester tester) async {
   await _tap(tester, find.byIcon(YggIcons.settings));
+  final cloudNav = find.byKey(const Key('settings-nav-cloud'));
+  if (cloudNav.evaluate().isNotEmpty) {
+    await _tap(tester, cloudNav);
+  }
   await tester.ensureVisible(find.byKey(const Key('webdav-settings-card')));
   await tester.pumpAndSettle();
 }

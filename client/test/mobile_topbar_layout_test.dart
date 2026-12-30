@@ -6,6 +6,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:yggdrasill_client/bridge/ygg_bridge.dart';
 import 'package:yggdrasill_client/features/novel/world_workspace_page.dart';
+import 'package:yggdrasill_client/features/play/growth_inbox_sheet.dart';
 import 'package:yggdrasill_client/features/world_viewer/world_viewer_page.dart';
 import 'package:yggdrasill_client/l10n/app_localizations.dart';
 import 'package:yggdrasill_client/models/play_models.dart';
@@ -679,7 +680,13 @@ void main() {
         );
         await tester.tap(growthBtn);
         await tester.pumpAndSettle();
-        expect(find.text('设定变更'), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byType(GrowthInboxSheet),
+            matching: find.text('设定变更'),
+          ),
+          findsOneWidget,
+        );
         expect(tester.takeException(), isNull);
         await tester.tap(find.byIcon(YggIcons.close));
         await tester.pumpAndSettle();

@@ -5358,6 +5358,12 @@ void main() {
       );
       expect(find.textContaining('读取地图坐标'), findsOneWidget);
       expect(find.textContaining('保存 SVG 底图'), findsOneWidget);
+      final changeToggle = find.byKey(
+        const Key('agent-change-toggle-snap-map-draw-1'),
+      );
+      await tester.ensureVisible(changeToggle);
+      await tester.tap(changeToggle);
+      await tester.pumpAndSettle();
       expect(find.text('地图/wugang-terrain.svg'), findsWidgets);
 
       // 收起地图自带右侧详情抽屉并自适应画布，让地图底图与右侧内置 AI 助手并排清晰呈现
