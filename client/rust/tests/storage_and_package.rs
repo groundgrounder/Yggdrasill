@@ -466,6 +466,58 @@ fn test_png_card_zero_wasm_export_and_reimport_source_a_and_b() {
     assert_eq!(st_imported.title, "艾琳");
     assert!(!st_imported.has_origin_card);
 
+    // 5. 校验复杂酒馆群像/多开局合成卡经 package::import_card_bytes 导入后落盘与图谱识别
+    let complex_card = json!({
+        "spec": "chara_card_v3",
+        "spec_version": "3.0",
+        "data": {
+            "name": "北港群像模拟",
+            "description": "<故事约束>\n群像多角色主持，负责维护世界秩序与条目变量 ID——严禁越权。",
+            "first_mes": "<cast_opening />",
+            "alternate_greetings": [
+                "<content>\n# 雾灯码头\n晨雾掠过雾灯码头，第一班渡船即将靠岸。\n</content>",
+                "<content>\n# 钟楼广场\n钟楼广场石砖微湿，商队正在集结。\n</content>"
+            ],
+            "character_book": {
+                "entries": [
+                    {"uid": 1, "comment": "主城设施_雾灯码头", "content": "北港的货运渡口。", "enabled": true},
+                    {"uid": 2, "comment": "主城设施_钟楼广场", "content": "城区中央的议事与集市广场。", "enabled": true},
+                    {"uid": 3, "comment": "[mvu_plot]陆望舒", "content": "陆望舒:\n  性别: 女\n  核心身份: [港务官]\n  性格: 常驻雾灯码头，处事周全。", "enabled": true},
+                    {"uid": 4, "comment": "[mvu_plot]沈致远", "content": "沈致远:\n  性别: 男\n  核心身份: [钟表师]\n  出身: 在钟楼广场守着祖传作坊。", "enabled": true},
+                    {"uid": 5, "comment": "[mvu_plot]清简文风", "content": "以白描动作与克制对白推进场景。", "enabled": true},
+                    {"uid": 6, "comment": "[mvu_update]变量更新", "content": "_.set(stat_data, 'flag', true);", "enabled": true}
+                ]
+            }
+        }
+    });
+    let complex_bytes = serde_json::to_vec(&complex_card).unwrap();
+    let complex_meta = package::import_card_bytes(&app_dir, "north_port.json", &complex_bytes)
+        .expect("导入复杂群像多开局合成卡失败");
+    assert_eq!(complex_meta.title, "北港群像模拟");
+    assert!(!complex_meta.has_origin_card);
+    assert!(
+        !complex_meta.subtitle.contains("<故事约束>"),
+        "副标题不应露出原始标签：{}",
+        complex_meta.subtitle
+    );
+    let complex_root = tmp.0.join("worlds").join(&complex_meta.id).join("files");
+    assert!(complex_root.join("世界书").is_dir());
+    assert!(complex_root.join("规范/配置.yaml").is_file());
+    assert!(complex_root
+        .join("来源资料/原卡拆包/manifest.json")
+        .is_file());
+    assert!(!complex_root.join("世界书/角色/北港群像模拟").exists());
+    assert_cli_worldbook_is_clean(&complex_root.join("世界书"));
+
+    let graph_raw = storage::inspect_world_graph(&app_dir, &complex_meta.id)
+        .expect("复杂合成卡世界图谱查询失败");
+    let graph: Value = serde_json::from_str(&graph_raw).unwrap();
+    assert_eq!(graph["openingPlans"].as_array().map(Vec::len), Some(2));
+    assert!(!graph["defaultGreeting"]
+        .as_str()
+        .unwrap_or("")
+        .contains("<cast_opening"));
+
     // 校验 PNG tEXt 读取器可从刚导出的成品卡直接提取合法 JSON
     let png_raw = fs::read(&png_a_path).unwrap();
     let extracted_json = package::extract_png_card_json(&png_raw).expect("解析 PNG chara 区块失败");

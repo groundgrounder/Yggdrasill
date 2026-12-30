@@ -847,3 +847,70 @@ fn source_materials_and_author_notes_scan_preview_permissions_and_export_isolati
 
     let _ = fs::remove_dir_all(&tmp);
 }
+
+#[test]
+fn workspace_import_complex_st_card_writes_worldbook_norms_and_source_archive() {
+    let tmp = make_temp_dir("import_complex_st");
+    let card_path = tmp.join("harbor_sim.json");
+    let target_dir = tmp.join("harbor_workspace");
+    let complex_card = json!({
+        "spec": "chara_card_v3",
+        "spec_version": "3.0",
+        "data": {
+            "name": "北港群像模拟",
+            "description": "<故事约束>\n群像多角色模拟，维护条目与变量 ID——不绑定具体人物。",
+            "first_mes": "<cast_opening />",
+            "alternate_greetings": [
+                "<content>\n# 雾灯码头\n晨雾掠过雾灯码头，第一班渡船即将靠岸。\n</content>",
+                "<content>\n# 钟楼广场\n钟楼广场石砖微湿，商队正在集结。\n</content>"
+            ],
+            "character_book": {
+                "entries": [
+                    {"uid": 1, "comment": "主城设施_雾灯码头", "content": "北港的货运渡口。", "enabled": true},
+                    {"uid": 2, "comment": "主城设施_钟楼广场", "content": "城区中央广场。", "enabled": true},
+                    {"uid": 3, "comment": "[mvu_plot]陆望舒", "content": "陆望舒:\n  性别: 女\n  核心身份: [港务官]\n  性格: 常驻雾灯码头。", "enabled": true},
+                    {"uid": 4, "comment": "[mvu_plot]沈致远", "content": "沈致远:\n  性别: 男\n  核心身份: [钟表师]\n  出身: 守着钟楼广场作坊。", "enabled": true},
+                    {"uid": 5, "comment": "[mvu_plot]清简文风", "content": "以动作白描与克制对话推进。", "enabled": true},
+                    {"uid": 6, "comment": "[mvu_update]变量更新", "content": "_.set(stat_data, 'flag', true);", "enabled": true}
+                ]
+            }
+        }
+    });
+    fs::write(
+        &card_path,
+        serde_json::to_vec_pretty(&complex_card).unwrap(),
+    )
+    .unwrap();
+
+    let raw = workspace::workspace_import_card_into_dir(
+        card_path.to_str().unwrap(),
+        target_dir.to_str().unwrap(),
+    )
+    .expect("本地目录导入复杂酒馆卡失败");
+    let imported: Value = serde_json::from_str(&raw).unwrap();
+    assert_eq!(imported["ok"], Value::Bool(true));
+
+    assert!(target_dir.join("世界书").is_dir());
+    assert!(target_dir.join("规范/配置.yaml").is_file());
+    assert!(target_dir.join("规范/文风/清简文风.md").is_file());
+    assert!(target_dir.join("来源资料/原卡拆包/manifest.json").is_file());
+    assert!(
+        !target_dir.join("世界书/来源资料").exists(),
+        "来源资料/ 不得被误拼进 世界书/ 下"
+    );
+
+    let files = storage::read_world_files_dir(&target_dir).unwrap();
+    let inspected: Value = serde_json::from_str(
+        &engine::ide_inspect_project(serde_json::to_string(&files).unwrap(), "{}".to_string())
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        inspected["summary"]["errorCount"].as_u64(),
+        Some(0),
+        "导入工作区静态检查应 0 错误：{:?}",
+        inspected["diagnostics"]
+    );
+
+    let _ = fs::remove_dir_all(&tmp);
+}
