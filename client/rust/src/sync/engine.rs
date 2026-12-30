@@ -67,6 +67,499 @@ struct Baseline {
     norms_files: Hashes,
     #[serde(default)]
     norms_encryption: Option<bool>,
+    #[serde(default)]
+    legacy_root_cleaned: bool,
+}
+
+const WORK_CONCURRENCY: usize = 4;
+
+enum IndexUpdate {
+    Keep,
+    Upsert(WorkEntry),
+    Remove,
+}
+
+struct LegacyWorkCache {
+    raw_manifest: Option<Vec<u8>>,
+    raw_pending: Option<Vec<u8>>,
+    manifest: Option<Manifest>,
+    pending: Option<Pending>,
+}
+
+type PathValidator = fn(&str) -> Result<(), String>;
+
+struct LegacyScopeCache {
+    name: &'static str,
+    validate: PathValidator,
+    cache: LegacyWorkCache,
+}
+
+struct LegacyRootPlan {
+    parent_dav: WebDav,
+    has_settings: bool,
+    has_index: bool,
+    parent_index: Option<Index>,
+    probed_works: BTreeMap<String, LegacyWorkCache>,
+    migrated_backups: Vec<String>,
+    had_backups_dir: bool,
+    scope_caches: Vec<LegacyScopeCache>,
+}
+
+struct PreScannedWork {
+    id: String,
+    dir: PathBuf,
+    files: Files,
+    local: Hashes,
+    local_is_unmodified_bundled: bool,
+    local_title: Option<String>,
+    index_entry: Option<WorkEntry>,
+    pre_registered: bool,
+    locally_deleted: bool,
+}
+
+struct ParallelProgressState {
+    active: Vec<(String, String)>,
+    completed: u32,
+}
+
+fn merge_report(dst: &mut SyncRunReport, src: SyncRunReport) {
+    dst.uploaded += src.uploaded;
+    dst.downloaded += src.downloaded;
+    dst.deleted += src.deleted;
+    dst.synced_works += src.synced_works;
+    dst.conflicts.extend(src.conflicts);
+}
+
+fn is_parent_auth_error(err: &str) -> bool {
+    matches!(err, "sync_webdav_http:401" | "sync_webdav_http:403")
+}
+
+fn parse_legacy_manifest_and_pending(
+    raw_manifest: Option<&[u8]>,
+    raw_pending: Option<&[u8]>,
+    validate: fn(&str) -> Result<(), String>,
+) -> (Option<Manifest>, Option<Pending>) {
+    let manifest = raw_manifest
+        .and_then(|bytes| serde_json::from_slice::<Manifest>(bytes).ok())
+        .filter(|m| validate_manifest_entries(m, validate).is_ok());
+    let pending = raw_pending
+        .and_then(|bytes| serde_json::from_slice::<Pending>(bytes).ok())
+        .filter(|p| validate_manifest_entries(&p.entries, validate).is_ok());
+    (manifest, pending)
+}
+
+fn collect_legacy_refs(
+    base_dir: &str,
+    manifest: Option<&Manifest>,
+    pending: Option<&Pending>,
+    validate: fn(&str) -> Result<(), String>,
+) -> (BTreeSet<String>, BTreeSet<String>, bool, bool) {
+    let mut object_rels = BTreeSet::new();
+    let mut loose_dirs = BTreeSet::new();
+    let mut has_packs = false;
+    let mut has_loose = false;
+    let files_root = format!("{base_dir}/files");
+    for (path, entry) in manifest
+        .into_iter()
+        .flat_map(|m| m.iter())
+        .chain(pending.into_iter().flat_map(|p| p.entries.iter()))
+    {
+        if entry.deleted || validate(path).is_err() {
+            continue;
+        }
+        if let Some(pack_rel) = entry.pack.as_deref() {
+            if pack::validate_pack_rel(pack_rel).is_ok() {
+                object_rels.insert(format!("{base_dir}/{pack_rel}"));
+                has_packs = true;
+            }
+        } else {
+            has_loose = true;
+            let full = format!("{files_root}/{path}");
+            let mut cur = full.as_str();
+            while let Some((parent, _)) = cur.rsplit_once('/') {
+                if parent.len() <= files_root.len() {
+                    break;
+                }
+                loose_dirs.insert(parent.to_string());
+                cur = parent;
+            }
+            object_rels.insert(full);
+        }
+    }
+    (object_rels, loose_dirs, has_packs, has_loose)
+}
+
+async fn load_legacy_work_cache(
+    parent_dav: &WebDav,
+    base_dir: &str,
+    validate: fn(&str) -> Result<(), String>,
+) -> Result<LegacyWorkCache, String> {
+    let raw_manifest = parent_dav
+        .get_bytes(&format!("{base_dir}/manifest.json"))
+        .await?;
+    let raw_pending = parent_dav
+        .get_bytes(&format!("{base_dir}/pending.json"))
+        .await?;
+    let (manifest, pending) = parse_legacy_manifest_and_pending(
+        raw_manifest.as_deref(),
+        raw_pending.as_deref(),
+        validate,
+    );
+    Ok(LegacyWorkCache {
+        raw_manifest,
+        raw_pending,
+        manifest,
+        pending,
+    })
+}
+
+async fn copy_legacy_objects(
+    parent_dav: &WebDav,
+    dst_dav: &WebDav,
+    base_dir: &str,
+    cache: &LegacyWorkCache,
+    validate: fn(&str) -> Result<(), String>,
+) -> Result<(), String> {
+    let (object_rels, loose_dirs, has_packs, has_loose) = collect_legacy_refs(
+        base_dir,
+        cache.manifest.as_ref(),
+        cache.pending.as_ref(),
+        validate,
+    );
+    let mut dst_dirs = BTreeSet::new();
+    dst_dirs.insert(base_dir.to_string());
+    if has_packs {
+        dst_dirs.insert(format!("{base_dir}/packs"));
+    }
+    if has_loose {
+        dst_dirs.insert(format!("{base_dir}/files"));
+    }
+    for dir in loose_dirs {
+        dst_dirs.insert(dir);
+    }
+    dst_dav.ensure_dirs(dst_dirs).await?;
+
+    let mut st = stream::iter(object_rels.into_iter().map(|rel| async move {
+        if parent_dav.is_cancelled() {
+            return Err("sync_cancelled".to_string());
+        }
+        if let Some(bytes) = parent_dav.get_bytes(&rel).await? {
+            dst_dav.put_bytes(&rel, bytes).await?;
+        }
+        Ok::<_, String>(())
+    }))
+    .buffer_unordered(webdav::CONCURRENCY);
+    while let Some(res) = st.next().await {
+        res?;
+    }
+    if let Some(raw_pending) = &cache.raw_pending {
+        dst_dav
+            .put_bytes(&format!("{base_dir}/pending.json"), raw_pending.clone())
+            .await?;
+    }
+    if let Some(raw_manifest) = &cache.raw_manifest {
+        dst_dav
+            .put_bytes(&format!("{base_dir}/manifest.json"), raw_manifest.clone())
+            .await?;
+    }
+    Ok(())
+}
+
+async fn delete_dir_best_effort(dav: &WebDav, rel: &str) -> Result<(), String> {
+    match dav.delete(rel).await {
+        Ok(()) => Ok(()),
+        Err(err)
+            if matches!(
+                err.as_str(),
+                "sync_webdav_http:403" | "sync_webdav_http:405" | "sync_webdav_http:409"
+            ) =>
+        {
+            Ok(())
+        }
+        Err(err) => Err(err),
+    }
+}
+
+async fn delete_legacy_collection_contents(
+    parent_dav: &WebDav,
+    base_dir: &str,
+    cache: &LegacyWorkCache,
+    validate: fn(&str) -> Result<(), String>,
+) -> Result<(), String> {
+    let (object_rels, loose_dirs, has_packs, has_loose) = collect_legacy_refs(
+        base_dir,
+        cache.manifest.as_ref(),
+        cache.pending.as_ref(),
+        validate,
+    );
+    let mut st = stream::iter(object_rels.into_iter().map(|rel| async move {
+        if parent_dav.is_cancelled() {
+            return Err("sync_cancelled".to_string());
+        }
+        parent_dav.delete(&rel).await
+    }))
+    .buffer_unordered(webdav::CONCURRENCY);
+    while let Some(res) = st.next().await {
+        res?;
+    }
+
+    let mut ordered_dirs: Vec<String> = loose_dirs.into_iter().collect();
+    ordered_dirs.sort_by(|a, b| {
+        b.matches('/')
+            .count()
+            .cmp(&a.matches('/').count())
+            .then_with(|| b.cmp(a))
+    });
+    for dir in ordered_dirs {
+        delete_dir_best_effort(parent_dav, &dir).await?;
+    }
+    if cache.raw_pending.is_some() {
+        parent_dav
+            .delete(&format!("{base_dir}/pending.json"))
+            .await?;
+    }
+    if cache.raw_manifest.is_some() {
+        parent_dav
+            .delete(&format!("{base_dir}/manifest.json"))
+            .await?;
+    }
+    if has_packs {
+        delete_dir_best_effort(parent_dav, &format!("{base_dir}/packs")).await?;
+    }
+    if has_loose {
+        delete_dir_best_effort(parent_dav, &format!("{base_dir}/files")).await?;
+    }
+    delete_dir_best_effort(parent_dav, base_dir).await
+}
+
+async fn maybe_migrate_legacy_root(
+    app_data_dir: &str,
+    dav: &WebDav,
+    state: &mut Baseline,
+    local_world_ids: &BTreeSet<String>,
+    deleted_works: &BTreeSet<String>,
+) -> Result<Option<LegacyRootPlan>, String> {
+    if state.legacy_root_cleaned {
+        return Ok(None);
+    }
+    let Some(parent_dav) = dav.legacy_parent() else {
+        return Ok(None);
+    };
+
+    let raw_settings = match parent_dav.get_bytes("settings.enc.json").await {
+        Ok(bytes) => bytes,
+        Err(err) if is_parent_auth_error(&err) => {
+            state.legacy_root_cleaned = true;
+            config::write_state(app_data_dir, state)?;
+            return Ok(None);
+        }
+        Err(err) => return Err(err),
+    };
+    let valid_settings = raw_settings.filter(|bytes| {
+        serde_json::from_slice::<SettingsDoc>(bytes).is_ok()
+            && serde_json::from_slice::<Value>(bytes).is_ok_and(|doc| {
+                doc.get("envelope")
+                    .and_then(|env| env.get("format"))
+                    .and_then(Value::as_str)
+                    == Some("ygg-enc-v1")
+            })
+    });
+
+    let raw_index = match parent_dav.get_bytes("index.json").await {
+        Ok(bytes) => bytes,
+        Err(err) if is_parent_auth_error(&err) => {
+            state.legacy_root_cleaned = true;
+            config::write_state(app_data_dir, state)?;
+            return Ok(None);
+        }
+        Err(err) => return Err(err),
+    };
+    let parent_index = raw_index.and_then(|bytes| serde_json::from_slice::<Index>(&bytes).ok());
+
+    let mut probed_works: BTreeMap<String, LegacyWorkCache> = BTreeMap::new();
+    let mut confirmed = valid_settings.is_some();
+    if !confirmed {
+        if let Some(ref p_index) = parent_index {
+            for id in p_index.keys() {
+                if validate_work_id(id).is_err() {
+                    continue;
+                }
+                let cache =
+                    load_legacy_work_cache(&parent_dav, &format!("works/{id}"), validate_path)
+                        .await?;
+                let has_valid_work = cache.manifest.is_some() || cache.pending.is_some();
+                probed_works.insert(id.clone(), cache);
+                if has_valid_work {
+                    confirmed = true;
+                    break;
+                }
+            }
+        }
+    }
+    if !confirmed {
+        state.legacy_root_cleaned = true;
+        config::write_state(app_data_dir, state)?;
+        return Ok(None);
+    }
+
+    // 1. Copy settings.enc.json if missing in /Yggdrasill/.
+    let has_settings = valid_settings.is_some();
+    if let Some(settings_bytes) = valid_settings {
+        if dav.get_bytes("settings.enc.json").await?.is_none() {
+            dav.put_bytes("settings.enc.json", settings_bytes).await?;
+        }
+    }
+
+    // 2. Copy missing .zip backups from parent root backups/.
+    let parent_backups: Vec<_> = parent_dav
+        .list_dir("backups")
+        .await
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|b| b.name.ends_with(".zip") && storage::validate_safe_id(&b.name).is_ok())
+        .collect();
+    let had_backups_dir = !parent_backups.is_empty();
+    let mut migrated_backups = Vec::new();
+    if had_backups_dir {
+        let existing_dst: BTreeSet<String> = dav
+            .list_dir("backups")
+            .await
+            .unwrap_or_default()
+            .into_iter()
+            .map(|b| b.name)
+            .collect();
+        let mut ensured_backups_dir = false;
+        for entry in parent_backups {
+            if existing_dst.contains(&entry.name) {
+                migrated_backups.push(entry.name);
+                continue;
+            }
+            if let Some(bytes) = parent_dav
+                .get_bytes(&format!("backups/{}", entry.name))
+                .await?
+            {
+                if !ensured_backups_dir {
+                    dav.ensure_dir("backups").await?;
+                    ensured_backups_dir = true;
+                }
+                dav.put_bytes(&format!("backups/{}", entry.name), bytes)
+                    .await?;
+                migrated_backups.push(entry.name);
+            }
+        }
+    }
+
+    // 3. Copy agent and norms if missing in /Yggdrasill/.
+    let mut scope_caches = Vec::new();
+    for (name, validate_fn) in [
+        ("agent", validate_agent_path as PathValidator),
+        ("norms", validate_global_norms_path as PathValidator),
+    ] {
+        let cache = load_legacy_work_cache(&parent_dav, name, validate_fn).await?;
+        if cache.raw_manifest.is_some() || cache.raw_pending.is_some() {
+            if dav
+                .get_bytes(&format!("{name}/manifest.json"))
+                .await?
+                .is_none()
+            {
+                copy_legacy_objects(&parent_dav, dav, name, &cache, validate_fn).await?;
+            }
+            scope_caches.push(LegacyScopeCache {
+                name,
+                validate: validate_fn,
+                cache,
+            });
+        }
+    }
+
+    // 4. Copy index.json and remote-only works if /Yggdrasill/index.json does not exist yet.
+    let has_index = parent_index.is_some();
+    if let Some(ref p_index) = parent_index {
+        let dst_has_index = dav.get_bytes("index.json").await?.is_some();
+        if !dst_has_index {
+            let mut migrated_index = Index::new();
+            for (id, entry) in p_index {
+                if validate_work_id(id).is_err() {
+                    continue;
+                }
+                migrated_index.insert(id.clone(), entry.clone());
+                if !entry.deleted && !local_world_ids.contains(id) && !deleted_works.contains(id) {
+                    let base_dir = format!("works/{id}");
+                    if !probed_works.contains_key(id) {
+                        let cache =
+                            load_legacy_work_cache(&parent_dav, &base_dir, validate_path).await?;
+                        probed_works.insert(id.clone(), cache);
+                    }
+                    let cache = &probed_works[id];
+                    if cache.raw_manifest.is_some() || cache.raw_pending.is_some() {
+                        copy_legacy_objects(&parent_dav, dav, &base_dir, cache, validate_path)
+                            .await?;
+                    }
+                }
+            }
+            dav.put_json("index.json", &migrated_index).await?;
+        }
+    }
+
+    Ok(Some(LegacyRootPlan {
+        parent_dav,
+        has_settings,
+        has_index,
+        parent_index,
+        probed_works,
+        migrated_backups,
+        had_backups_dir,
+        scope_caches,
+    }))
+}
+
+async fn cleanup_legacy_root(mut plan: LegacyRootPlan) -> Result<(), String> {
+    let parent_dav = &plan.parent_dav;
+    if let Some(p_index) = plan.parent_index {
+        for id in p_index.into_keys() {
+            if validate_work_id(&id).is_err() {
+                continue;
+            }
+            let base_dir = format!("works/{id}");
+            let cache = match plan.probed_works.remove(&id) {
+                Some(cached) => cached,
+                None => load_legacy_work_cache(parent_dav, &base_dir, validate_path).await?,
+            };
+            delete_legacy_collection_contents(parent_dav, &base_dir, &cache, validate_path).await?;
+        }
+        delete_dir_best_effort(parent_dav, "works").await?;
+    }
+
+    for scope in plan.scope_caches {
+        delete_legacy_collection_contents(parent_dav, scope.name, &scope.cache, scope.validate)
+            .await?;
+    }
+
+    if plan.had_backups_dir && !plan.migrated_backups.is_empty() {
+        let mut st = stream::iter(plan.migrated_backups.into_iter().map(|name| async move {
+            if parent_dav.is_cancelled() {
+                return Err("sync_cancelled".to_string());
+            }
+            parent_dav.delete(&format!("backups/{name}")).await
+        }))
+        .buffer_unordered(webdav::CONCURRENCY);
+        while let Some(res) = st.next().await {
+            res?;
+        }
+        delete_dir_best_effort(parent_dav, "backups").await?;
+    }
+
+    parent_dav.delete(webdav::LOCK_LEASE_PATH).await?;
+    delete_dir_best_effort(parent_dav, webdav::LOCK_DIR).await?;
+
+    if plan.has_index {
+        parent_dav.delete("index.json").await?;
+    }
+    // Delete settings.enc.json last so an interrupted cleanup resumes cleanly on the next sync.
+    if plan.has_settings {
+        parent_dav.delete("settings.enc.json").await?;
+    }
+    Ok(())
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -110,11 +603,13 @@ fn compare(local: Option<&str>, base: Option<&str>, remote: Option<&str>) -> Act
 
 pub(super) async fn sync_all(
     app_data_dir: &str,
-    dav: &mut WebDav,
+    dav: &WebDav,
     config: &WebDavConfig,
     on_progress: &(dyn Fn(SyncProgress) + Send + Sync),
 ) -> Result<SyncRunReport, String> {
-    let scope = sha256_bytes_hex(
+    let canonical_scope =
+        sha256_bytes_hex(format!("{}\n{}", dav.canonical_scope_url(), config.username).as_bytes());
+    let raw_scope = sha256_bytes_hex(
         format!(
             "{}\n{}",
             config.endpoint_url.trim().trim_end_matches('/'),
@@ -123,11 +618,38 @@ pub(super) async fn sync_all(
         .as_bytes(),
     );
     let mut state = config::read_state::<Baseline>(app_data_dir)?
-        .filter(|baseline| baseline.scope == scope)
+        .filter(|baseline| baseline.scope == canonical_scope || baseline.scope == raw_scope)
+        .map(|mut baseline| {
+            baseline.scope = canonical_scope.clone();
+            baseline
+        })
         .unwrap_or_else(|| Baseline {
-            scope,
+            scope: canonical_scope,
             ..Baseline::default()
         });
+
+    let app_dir_owned = app_data_dir.to_string();
+    let (root, local_worlds) = tokio::task::spawn_blocking(move || {
+        let root = storage::worlds_root(&app_dir_owned);
+        fs::create_dir_all(&root).map_err(|e| e.to_string())?;
+        let root = root.canonicalize().map_err(|e| e.to_string())?;
+        let local_worlds = storage::list_worlds(&app_dir_owned)?;
+        Ok::<_, String>((root, local_worlds))
+    })
+    .await
+    .map_err(|_| "sync_local_task_failed".to_string())??;
+    let deleted_works = config::read_deleted_works(app_data_dir)?;
+    let local_world_ids: BTreeSet<String> =
+        local_worlds.iter().map(|meta| meta.id.clone()).collect();
+
+    let legacy_plan = maybe_migrate_legacy_root(
+        app_data_dir,
+        dav,
+        &mut state,
+        &local_world_ids,
+        &deleted_works,
+    )
+    .await?;
 
     let mut report = SyncRunReport::default();
     on_progress(SyncProgress {
@@ -159,11 +681,11 @@ pub(super) async fn sync_all(
         total: 0,
     });
     let agent_dir = resolve_contained_target(&canonical_app, "agent")?;
-    let mut agent_sync = AgentSync {
+    let norms_dir = resolve_contained_target(&canonical_app, "norms")?;
+    let agent_sync = AgentSync {
         dav,
         config,
         dir: &agent_dir,
-        report: &mut report,
         encryption_change: match state.agent_encryption {
             Some(previous) if previous != config.encrypt_works => Some(config.encrypt_works),
             None if config.encrypt_works => Some(true),
@@ -171,23 +693,10 @@ pub(super) async fn sync_all(
         },
         on_progress,
     };
-    let agent_hashes = agent_sync.run(&state.agent_files).await?;
-    state.agent_files = agent_hashes;
-    state.agent_encryption = Some(config.encrypt_works);
-    config::write_state(app_data_dir, &state)?;
-
-    on_progress(SyncProgress {
-        phase: "norms".into(),
-        label: None,
-        completed: 0,
-        total: 0,
-    });
-    let norms_dir = resolve_contained_target(&canonical_app, "norms")?;
-    let mut norms_sync = NormsSync {
+    let norms_sync = NormsSync {
         dav,
         config,
         dir: &norms_dir,
-        report: &mut report,
         encryption_change: match state.norms_encryption {
             Some(previous) if previous != config.encrypt_works => Some(config.encrypt_works),
             None if config.encrypt_works => Some(true),
@@ -195,26 +704,22 @@ pub(super) async fn sync_all(
         },
         on_progress,
     };
-    let norms_hashes = norms_sync.run(&state.norms_files).await?;
+    let ((agent_hashes, agent_report), (norms_hashes, norms_report)) = tokio::try_join!(
+        agent_sync.run(&state.agent_files),
+        norms_sync.run(&state.norms_files),
+    )?;
+    merge_report(&mut report, agent_report);
+    merge_report(&mut report, norms_report);
+    state.agent_files = agent_hashes;
+    state.agent_encryption = Some(config.encrypt_works);
     state.norms_files = norms_hashes;
     state.norms_encryption = Some(config.encrypt_works);
     config::write_state(app_data_dir, &state)?;
 
-    let app_dir_owned = app_data_dir.to_string();
-    let (root, local_worlds) = tokio::task::spawn_blocking(move || {
-        let root = storage::worlds_root(&app_dir_owned);
-        fs::create_dir_all(&root).map_err(|e| e.to_string())?;
-        let root = root.canonicalize().map_err(|e| e.to_string())?;
-        let local_worlds = storage::list_worlds(&app_dir_owned)?;
-        Ok::<_, String>((root, local_worlds))
-    })
-    .await
-    .map_err(|_| "sync_local_task_failed".to_string())??;
     let mut index = dav
         .get_json::<Index>("index.json")
         .await?
         .unwrap_or_default();
-    let deleted_works = config::read_deleted_works(app_data_dir)?;
     let ids: BTreeSet<_> = local_worlds
         .into_iter()
         .map(|meta| meta.id)
@@ -223,36 +728,270 @@ pub(super) async fn sync_all(
         .chain(deleted_works.iter().cloned())
         .collect();
 
+    let mut scan_inputs = Vec::with_capacity(ids.len());
     for id in ids {
-        if dav.is_cancelled() {
-            return Err("sync_cancelled".into());
-        }
         validate_work_id(&id)?;
         let dir = resolve_contained_target(&root, &id)?;
         let index_entry = index.get(&id).cloned();
         let locally_deleted = deleted_works.contains(&id);
-        let mut work = WorkSync {
-            dav,
-            config,
-            id: &id,
-            dir: &dir,
-            report: &mut report,
-            index_entry,
-            locally_deleted,
-            encryption_change: match state.works_encryption {
-                Some(previous) if previous != config.encrypt_works => Some(config.encrypt_works),
-                None if config.encrypt_works => Some(true),
-                _ => None,
-            },
-            on_progress,
+        scan_inputs.push((id, dir, index_entry, locally_deleted));
+    }
+
+    let mut scanned = Vec::with_capacity(scan_inputs.len());
+    let mut scan_stream = stream::iter(scan_inputs.into_iter().map(
+        |(id, dir, index_entry, locally_deleted)| async move {
+            let work_dir = dir.clone();
+            let work_id = id.clone();
+            let (files, local, local_is_unmodified_bundled) =
+                tokio::task::spawn_blocking(move || {
+                    let files = local_files(&work_dir)?;
+                    let local = file_hashes(&files);
+                    let local_is_unmodified_bundled = work_id == storage::BUNDLED_WORLD_ID
+                        && local.contains_key("meta.json")
+                        && storage::is_unmodified_bundled_world_dir(&work_dir);
+                    Ok::<_, String>((files, local, local_is_unmodified_bundled))
+                })
+                .await
+                .map_err(|_| "sync_local_task_failed".to_string())??;
+            let local_title = files
+                .get("meta.json")
+                .and_then(|bytes| serde_json::from_slice::<WorldMeta>(bytes).ok())
+                .map(|meta| meta.title)
+                .filter(|t| !t.is_empty());
+            Ok::<_, String>(PreScannedWork {
+                id,
+                dir,
+                files,
+                local,
+                local_is_unmodified_bundled,
+                local_title,
+                index_entry,
+                pre_registered: false,
+                locally_deleted,
+            })
+        },
+    ))
+    .buffer_unordered(WORK_CONCURRENCY);
+    while let Some(res) = scan_stream.next().await {
+        scanned.push(res?);
+    }
+    scanned.sort_by(|a, b| a.id.cmp(&b.id));
+
+    let mut active_works = Vec::new();
+    let mut state_dirty = false;
+    for item in scanned {
+        let have_local = item.local.contains_key("meta.json");
+        let had_world = state
+            .works
+            .get(&item.id)
+            .is_some_and(|base| base.contains_key("meta.json"));
+
+        // Skip unmodified bundled world on empty remote without network requests or progress events.
+        if item.local_is_unmodified_bundled && item.index_entry.is_none() {
+            if state.works.get(&item.id) != Some(&item.local) {
+                state.works.insert(item.id.clone(), item.local);
+                state_dirty = true;
+            }
+            if item.locally_deleted {
+                config::clear_deleted_work(app_data_dir, &item.id)?;
+            }
+            continue;
+        }
+        // Skip archived tombstones with no local files.
+        if !have_local
+            && item.files.is_empty()
+            && item.index_entry.as_ref().is_some_and(|e| e.deleted)
+        {
+            if state.works.remove(&item.id).is_some() {
+                state_dirty = true;
+            }
+            if item.locally_deleted {
+                config::clear_deleted_work(app_data_dir, &item.id)?;
+            }
+            continue;
+        }
+        // Skip empty un-uploaded ids unless a deleted unmodified bundled world needs a tombstone.
+        let needs_bundled_tombstone =
+            item.id == storage::BUNDLED_WORLD_ID && (had_world || item.locally_deleted);
+        if !have_local
+            && item.files.is_empty()
+            && item.index_entry.is_none()
+            && !needs_bundled_tombstone
+        {
+            if state.works.remove(&item.id).is_some() {
+                state_dirty = true;
+            }
+            if item.locally_deleted {
+                config::clear_deleted_work(app_data_dir, &item.id)?;
+            }
+            continue;
+        }
+        active_works.push(item);
+    }
+    if state_dirty {
+        config::write_state(app_data_dir, &state)?;
+    }
+
+    // Batch-register all newly uploaded local works in a single index.json PUT.
+    let now = storage::now_iso_utc();
+    let mut pre_registered_any = false;
+    for item in &mut active_works {
+        if item.local.contains_key("meta.json") && item.index_entry.is_none() {
+            index.insert(
+                item.id.clone(),
+                WorkEntry {
+                    title: item.local_title.clone().unwrap_or_default(),
+                    updated_at: now.clone(),
+                    deleted: false,
+                },
+            );
+            item.pre_registered = true;
+            pre_registered_any = true;
+        }
+    }
+    if pre_registered_any {
+        dav.put_json("index.json", &index).await?;
+    }
+
+    let encryption_change = match state.works_encryption {
+        Some(previous) if previous != config.encrypt_works => Some(config.encrypt_works),
+        None if config.encrypt_works => Some(true),
+        _ => None,
+    };
+    let total_works = active_works.len() as u32;
+    let use_parallel_progress = total_works > 1;
+    let parallel_state = std::sync::Mutex::new(ParallelProgressState {
+        active: Vec::new(),
+        completed: 0,
+    });
+    let noop_progress = |_p: SyncProgress| {};
+    let progress_ref = &parallel_state;
+    let mut index_dirty = false;
+
+    let work_inputs: Vec<(PreScannedWork, Option<Hashes>)> = active_works
+        .into_iter()
+        .map(|item| {
+            let base_snapshot = state.works.get(&item.id).cloned();
+            (item, base_snapshot)
+        })
+        .collect();
+    let mut work_stream = stream::iter(work_inputs.into_iter().map(|(item, base_snapshot)| {
+        let display_title = item
+            .index_entry
+            .as_ref()
+            .map(|e| e.title.clone())
+            .filter(|t| !t.is_empty())
+            .or_else(|| item.local_title.clone())
+            .unwrap_or_else(|| item.id.clone());
+        let child_progress: &(dyn Fn(SyncProgress) + Send + Sync) = if use_parallel_progress {
+            &noop_progress
+        } else {
+            on_progress
         };
-        let (entry, hashes) = work.run(&mut index, state.works.get(&id)).await?;
-        if let Some(entry) = entry {
-            if index.get(&id) != Some(&entry) {
-                index.insert(id.clone(), entry);
-                dav.put_json("index.json", &index).await?;
+        async move {
+            if dav.is_cancelled() {
+                return Err("sync_cancelled".to_string());
+            }
+            if use_parallel_progress {
+                let mut st = progress_ref.lock().unwrap_or_else(|e| e.into_inner());
+                if !st.active.iter().any(|(wid, _)| wid == &item.id) {
+                    st.active.push((item.id.clone(), display_title));
+                }
+                let active_count = st.active.len();
+                let lead_title = st.active[0].1.clone();
+                if active_count >= 2 {
+                    on_progress(SyncProgress {
+                        phase: "works_parallel".into(),
+                        label: Some(format!("{active_count}\n{lead_title}")),
+                        completed: st.completed,
+                        total: total_works,
+                    });
+                } else {
+                    on_progress(SyncProgress {
+                        phase: "work".into(),
+                        label: Some(lead_title),
+                        completed: st.completed,
+                        total: total_works,
+                    });
+                }
+            }
+            let work = WorkSync {
+                dav,
+                config,
+                id: &item.id,
+                dir: &item.dir,
+                index_entry: item.index_entry,
+                pre_registered: item.pre_registered,
+                locally_deleted: item.locally_deleted,
+                encryption_change,
+                on_progress: child_progress,
+            };
+            let (update, hashes, work_report) = work
+                .run(
+                    item.files,
+                    item.local,
+                    item.local_is_unmodified_bundled,
+                    base_snapshot.as_ref(),
+                )
+                .await?;
+            Ok::<_, String>((item.id, item.locally_deleted, update, hashes, work_report))
+        }
+    }))
+    .buffer_unordered(WORK_CONCURRENCY);
+
+    while let Some(res) = work_stream.next().await {
+        let (id, locally_deleted, update, hashes, work_report) = match res {
+            Ok(outcome) => outcome,
+            Err(err) => {
+                if err != "sync_cancelled" && index_dirty {
+                    let _ = dav.put_json("index.json", &index).await;
+                }
+                return Err(err);
+            }
+        };
+        if use_parallel_progress {
+            let mut st = progress_ref.lock().unwrap_or_else(|e| e.into_inner());
+            st.active.retain(|(wid, _)| wid != &id);
+            st.completed += 1;
+            let active_count = st.active.len();
+            if active_count >= 2 {
+                on_progress(SyncProgress {
+                    phase: "works_parallel".into(),
+                    label: Some(format!("{active_count}\n{}", st.active[0].1)),
+                    completed: st.completed,
+                    total: total_works,
+                });
+            } else if active_count == 1 {
+                on_progress(SyncProgress {
+                    phase: "work".into(),
+                    label: Some(st.active[0].1.clone()),
+                    completed: st.completed,
+                    total: total_works,
+                });
+            } else {
+                on_progress(SyncProgress {
+                    phase: "work".into(),
+                    label: None,
+                    completed: st.completed,
+                    total: total_works,
+                });
             }
         }
+        match update {
+            IndexUpdate::Keep => {}
+            IndexUpdate::Upsert(entry) => {
+                if index.get(&id) != Some(&entry) {
+                    index.insert(id.clone(), entry);
+                    index_dirty = true;
+                }
+            }
+            IndexUpdate::Remove => {
+                if index.remove(&id).is_some() {
+                    index_dirty = true;
+                }
+            }
+        }
+        merge_report(&mut report, work_report);
         if hashes.is_empty() {
             state.works.remove(&id);
         } else {
@@ -264,8 +1003,19 @@ pub(super) async fn sync_all(
         }
     }
 
+    if index_dirty {
+        dav.put_json("index.json", &index).await?;
+    }
+
     state.works_encryption = Some(config.encrypt_works);
     config::write_state(app_data_dir, &state)?;
+
+    if let Some(plan) = legacy_plan {
+        cleanup_legacy_root(plan).await?;
+        state.legacy_root_cleaned = true;
+        config::write_state(app_data_dir, &state)?;
+    }
+
     report.completed_at = storage::now_iso_utc();
     report.summary = if report.conflicts.is_empty() {
         "completed"
@@ -761,7 +1511,7 @@ fn plan_pack_publish(
 
 #[allow(clippy::too_many_arguments)]
 async fn publish_packs(
-    dav: &mut WebDav,
+    dav: &WebDav,
     passphrase: &str,
     report: &mut SyncRunReport,
     scope: &SyncScope<'_>,
@@ -1183,12 +1933,12 @@ async fn recover_pending_entries(
 }
 
 struct WorkSync<'a> {
-    dav: &'a mut WebDav,
+    dav: &'a WebDav,
     config: &'a WebDavConfig,
     id: &'a str,
     dir: &'a Path,
-    report: &'a mut SyncRunReport,
     index_entry: Option<WorkEntry>,
+    pre_registered: bool,
     locally_deleted: bool,
     encryption_change: Option<bool>,
     on_progress: &'a (dyn Fn(SyncProgress) + Send + Sync),
@@ -1222,23 +1972,13 @@ impl WorkSync<'_> {
     }
 
     async fn run(
-        &mut self,
-        index: &mut Index,
+        self,
+        files: Files,
+        local: Hashes,
+        local_is_unmodified_bundled: bool,
         baseline: Option<&Hashes>,
-    ) -> Result<(Option<WorkEntry>, Hashes), String> {
-        let work_dir = self.dir.to_path_buf();
-        let work_id = self.id.to_string();
-        let (files, local, local_is_unmodified_bundled) = tokio::task::spawn_blocking(move || {
-            let files = local_files(&work_dir)?;
-            let local = file_hashes(&files);
-            let local_is_unmodified_bundled = work_id == storage::BUNDLED_WORLD_ID
-                && local.contains_key("meta.json")
-                && storage::is_unmodified_bundled_world_dir(&work_dir);
-            Ok::<_, String>((files, local, local_is_unmodified_bundled))
-        })
-        .await
-        .map_err(|_| "sync_local_task_failed".to_string())??;
-
+    ) -> Result<(IndexUpdate, Hashes, SyncRunReport), String> {
+        let mut report = SyncRunReport::default();
         let have_local = local.contains_key("meta.json");
         let empty = Hashes::new();
         let base = baseline.unwrap_or(&empty);
@@ -1246,12 +1986,12 @@ impl WorkSync<'_> {
 
         // 空远端跳过上传未改动的内置示例 sanguo-bundled，仅将本地哈希记入基线
         if local_is_unmodified_bundled && self.index_entry.is_none() {
-            return Ok((None, local));
+            return Ok((IndexUpdate::Keep, local, report));
         }
 
         // 已归档删除墓碑且本地无残余文件时零请求、零进度直接跳过
         if !have_local && files.is_empty() && self.index_entry.as_ref().is_some_and(|e| e.deleted) {
-            return Ok((self.index_entry.clone(), empty));
+            return Ok((IndexUpdate::Keep, empty, report));
         }
 
         // 本地删除了此前跳过上传的未改动内置示例，仅写入轻量删除墓碑供其他设备让位清理
@@ -1279,17 +2019,18 @@ impl WorkSync<'_> {
                 .put_json(&self.work_path("manifest.json"), &tombstone)
                 .await?;
             return Ok((
-                Some(WorkEntry {
+                IndexUpdate::Upsert(WorkEntry {
                     title: String::new(),
                     updated_at: now,
                     deleted: true,
                 }),
                 empty,
+                report,
             ));
         }
 
         if !have_local && files.is_empty() && self.index_entry.is_none() {
-            return Ok((None, empty));
+            return Ok((IndexUpdate::Keep, empty, report));
         }
 
         let local_title = files
@@ -1323,9 +2064,7 @@ impl WorkSync<'_> {
                             return Err(err);
                         }
                     }
-                    index.remove(self.id);
-                    self.dav.put_json("index.json", index).await?;
-                    return Ok((None, local));
+                    return Ok((IndexUpdate::Remove, local, report));
                 }
                 Some(existing) => existing,
             }
@@ -1349,9 +2088,10 @@ impl WorkSync<'_> {
                 }
                 // 情形 1：无基线本地主动删作，直接清理远端残余并写入删除墓碑
                 if self.locally_deleted && !had_world {
-                    return self
-                        .purge_remote_work(&scope, &title, &manifest, pending.as_ref())
-                        .await;
+                    let (entry, hashes) = self
+                        .purge_remote_work(&scope, &title, &manifest, pending.as_ref(), &mut report)
+                        .await?;
+                    return Ok((entry, hashes, report));
                 }
                 // 情形 2：远端从未提交有效 meta.json 的断传半成品，跳过大文件 GET 风暴直接清理
                 if active(manifest.get("meta.json")).is_none()
@@ -1359,9 +2099,10 @@ impl WorkSync<'_> {
                         .has_uploaded_pending_meta(&scope, pending.as_ref())
                         .await?
                 {
-                    return self
-                        .purge_remote_work(&scope, &title, &manifest, pending.as_ref())
-                        .await;
+                    let (entry, hashes) = self
+                        .purge_remote_work(&scope, &title, &manifest, pending.as_ref(), &mut report)
+                        .await?;
+                    return Ok((entry, hashes, report));
                 }
                 self.recover_pending_loaded(&scope, &mut manifest, &files, base, pending)
                     .await?;
@@ -1400,14 +2141,19 @@ impl WorkSync<'_> {
             base
         };
         if !have_local && !have_remote && files.is_empty() {
-            let entry = self.index_entry.clone().map(|mut entry| {
-                if !entry.deleted && manifest.get("meta.json").is_some_and(|meta| meta.deleted) {
+            let update = match self.index_entry {
+                Some(mut entry)
+                    if !entry.deleted
+                        && manifest.get("meta.json").is_some_and(|meta| meta.deleted) =>
+                {
                     entry.deleted = true;
                     entry.updated_at = storage::now_iso_utc();
+                    IndexUpdate::Upsert(entry)
                 }
-                entry
-            });
-            return Ok((entry, empty));
+                _ if self.pre_registered => IndexUpdate::Remove,
+                _ => IndexUpdate::Keep,
+            };
+            return Ok((update, empty, report));
         }
         let mut paths: Vec<_> = local
             .keys()
@@ -1482,7 +2228,7 @@ impl WorkSync<'_> {
                 if path == "meta.json" {
                     let from_disk = bytes.as_ref().ok_or("sync_local_read_failed")?;
                     bytes = Some(merge_meta(from_disk, &from_cloud)?);
-                    self.report.conflicts.push(SyncConflict {
+                    report.conflicts.push(SyncConflict {
                         work_id: Some(self.id.into()),
                         path: path.clone(),
                         copy_path: None,
@@ -1516,7 +2262,7 @@ impl WorkSync<'_> {
                     }
                     final_files.insert(candidate.clone(), copy);
                     resulting.insert(candidate.clone(), hash);
-                    self.report.conflicts.push(SyncConflict {
+                    report.conflicts.push(SyncConflict {
                         work_id: Some(self.id.into()),
                         path: path.clone(),
                         copy_path: Some(candidate),
@@ -1574,11 +2320,11 @@ impl WorkSync<'_> {
                     if let Some(data) = bytes.clone() {
                         final_files.insert(path.clone(), data);
                     }
-                    self.report.downloaded += 1;
+                    report.downloaded += 1;
                 } else {
                     resulting.remove(&path);
                     final_files.remove(&path);
-                    self.report.deleted += 1;
+                    report.deleted += 1;
                 }
             } else if let Some(data) = bytes.clone() {
                 final_files.insert(path.clone(), data);
@@ -1603,16 +2349,6 @@ impl WorkSync<'_> {
             .await
             .map_err(|_| "sync_local_task_failed".to_string())?;
         }
-        if !deleted && self.index_entry.is_none() {
-            let entry = WorkEntry {
-                title: title.clone(),
-                updated_at: storage::now_iso_utc(),
-                deleted: false,
-            };
-            index.insert(self.id.into(), entry.clone());
-            self.dav.put_json("index.json", index).await?;
-            self.index_entry = Some(entry);
-        }
         let publish_label = (!title.is_empty()).then_some(title.as_str());
         let publish_scope = self.scope(publish_label);
         let plan = plan_pack_publish(
@@ -1625,7 +2361,7 @@ impl WorkSync<'_> {
         publish_packs(
             self.dav,
             &self.config.passphrase,
-            self.report,
+            &mut report,
             &publish_scope,
             &mut manifest,
             plan,
@@ -1634,21 +2370,41 @@ impl WorkSync<'_> {
             self.on_progress,
         )
         .await?;
-        let entry = self.index_entry.as_ref().map(|entry| {
-            if entry.title == title && entry.deleted == deleted && !touched {
-                entry.clone()
-            } else {
-                WorkEntry {
+        let update = if deleted && self.pre_registered {
+            IndexUpdate::Remove
+        } else if self.pre_registered {
+            if progress_label.as_deref().unwrap_or("") != title || deleted {
+                IndexUpdate::Upsert(WorkEntry {
                     title,
                     deleted,
                     updated_at: storage::now_iso_utc(),
-                }
+                })
+            } else {
+                IndexUpdate::Keep
             }
-        });
+        } else if let Some(entry) = self.index_entry.as_ref() {
+            if entry.title == title && entry.deleted == deleted && !touched {
+                IndexUpdate::Keep
+            } else {
+                IndexUpdate::Upsert(WorkEntry {
+                    title,
+                    deleted,
+                    updated_at: storage::now_iso_utc(),
+                })
+            }
+        } else if !deleted {
+            IndexUpdate::Upsert(WorkEntry {
+                title,
+                deleted: false,
+                updated_at: storage::now_iso_utc(),
+            })
+        } else {
+            IndexUpdate::Keep
+        };
         if !deleted {
-            self.report.synced_works += 1;
+            report.synced_works += 1;
         }
-        Ok((entry, resulting))
+        Ok((update, resulting, report))
     }
 
     async fn has_uploaded_pending_meta(
@@ -1702,12 +2458,13 @@ impl WorkSync<'_> {
     }
 
     async fn purge_remote_work(
-        &mut self,
+        &self,
         scope: &SyncScope<'_>,
         title: &str,
         manifest: &Manifest,
         pending: Option<&Pending>,
-    ) -> Result<(Option<WorkEntry>, Hashes), String> {
+        report: &mut SyncRunReport,
+    ) -> Result<(IndexUpdate, Hashes), String> {
         let mut meta_targets = BTreeSet::new();
         let mut targets = BTreeSet::new();
         for (path, entry) in manifest
@@ -1738,7 +2495,7 @@ impl WorkSync<'_> {
             }
             self.dav.delete(&meta_remote).await?;
             completed += 1;
-            self.report.deleted += 1;
+            report.deleted += 1;
             emit_progress(self.on_progress, scope, completed, total);
             self.dav.renew_lock_if_needed().await?;
         }
@@ -1754,7 +2511,7 @@ impl WorkSync<'_> {
             while let Some(res) = st.next().await {
                 res?;
                 completed += 1;
-                self.report.deleted += 1;
+                report.deleted += 1;
                 emit_progress(self.on_progress, scope, completed, total);
                 dav_ref.renew_lock_if_needed().await?;
             }
@@ -1784,7 +2541,7 @@ impl WorkSync<'_> {
             self.dav.delete(&self.work_path("pending.json")).await?;
         }
         Ok((
-            Some(WorkEntry {
+            IndexUpdate::Upsert(WorkEntry {
                 title: title.to_string(),
                 updated_at: now,
                 deleted: true,
@@ -2054,10 +2811,9 @@ fn prune_empty_agent_parents(root: &Path, removed: &Path) {
 }
 
 struct AgentSync<'a> {
-    dav: &'a mut WebDav,
+    dav: &'a WebDav,
     config: &'a WebDavConfig,
     dir: &'a Path,
-    report: &'a mut SyncRunReport,
     encryption_change: Option<bool>,
     on_progress: &'a (dyn Fn(SyncProgress) + Send + Sync),
 }
@@ -2080,7 +2836,8 @@ impl AgentSync<'_> {
         format!("agent/{path}")
     }
 
-    async fn run(&mut self, baseline: &Hashes) -> Result<Hashes, String> {
+    async fn run(&self, baseline: &Hashes) -> Result<(Hashes, SyncRunReport), String> {
+        let mut report = SyncRunReport::default();
         let agent_dir = self.dir.to_path_buf();
         let (files, local) = tokio::task::spawn_blocking(move || {
             let files = local_agent_files(&agent_dir)?;
@@ -2109,7 +2866,7 @@ impl AgentSync<'_> {
         }
         let remote = remote_hashes(&manifest);
         if local.is_empty() && remote.is_empty() && baseline.is_empty() {
-            return Ok(Hashes::new());
+            return Ok((Hashes::new(), report));
         }
 
         let paths: Vec<_> = local
@@ -2208,7 +2965,7 @@ impl AgentSync<'_> {
                 }
                 final_files.insert(candidate.clone(), copy);
                 resulting.insert(candidate.clone(), hash);
-                self.report.conflicts.push(SyncConflict {
+                report.conflicts.push(SyncConflict {
                     work_id: None,
                     path: format!("agent/{path}"),
                     copy_path: Some(format!("agent/{candidate}")),
@@ -2243,11 +3000,11 @@ impl AgentSync<'_> {
                     if let Some(data) = bytes.clone() {
                         final_files.insert(path.clone(), data);
                     }
-                    self.report.downloaded += 1;
+                    report.downloaded += 1;
                 } else {
                     resulting.remove(&path);
                     final_files.remove(&path);
-                    self.report.deleted += 1;
+                    report.deleted += 1;
                 }
             } else if let Some(data) = bytes.clone() {
                 final_files.insert(path.clone(), data);
@@ -2267,7 +3024,7 @@ impl AgentSync<'_> {
         publish_packs(
             self.dav,
             &self.config.passphrase,
-            self.report,
+            &mut report,
             &scope,
             &mut manifest,
             plan,
@@ -2276,7 +3033,7 @@ impl AgentSync<'_> {
             self.on_progress,
         )
         .await?;
-        Ok(resulting)
+        Ok((resulting, report))
     }
 
     async fn recover_pending(
@@ -2423,10 +3180,9 @@ fn local_norms_files(dir: &Path) -> Result<Files, String> {
 }
 
 struct NormsSync<'a> {
-    dav: &'a mut WebDav,
+    dav: &'a WebDav,
     config: &'a WebDavConfig,
     dir: &'a Path,
-    report: &'a mut SyncRunReport,
     encryption_change: Option<bool>,
     on_progress: &'a (dyn Fn(SyncProgress) + Send + Sync),
 }
@@ -2449,7 +3205,8 @@ impl NormsSync<'_> {
         format!("norms/{path}")
     }
 
-    async fn run(&mut self, baseline: &Hashes) -> Result<Hashes, String> {
+    async fn run(&self, baseline: &Hashes) -> Result<(Hashes, SyncRunReport), String> {
+        let mut report = SyncRunReport::default();
         let norms_dir = self.dir.to_path_buf();
         let (files, local) = tokio::task::spawn_blocking(move || {
             let files = local_norms_files(&norms_dir)?;
@@ -2478,7 +3235,7 @@ impl NormsSync<'_> {
         }
         let remote = remote_hashes(&manifest);
         if local.is_empty() && remote.is_empty() && baseline.is_empty() {
-            return Ok(Hashes::new());
+            return Ok((Hashes::new(), report));
         }
 
         let paths: Vec<_> = local
@@ -2577,7 +3334,7 @@ impl NormsSync<'_> {
                 }
                 final_files.insert(candidate.clone(), copy);
                 resulting.insert(candidate.clone(), hash);
-                self.report.conflicts.push(SyncConflict {
+                report.conflicts.push(SyncConflict {
                     work_id: None,
                     path: format!("norms/{path}"),
                     copy_path: Some(format!("norms/{candidate}")),
@@ -2612,11 +3369,11 @@ impl NormsSync<'_> {
                     if let Some(data) = bytes.clone() {
                         final_files.insert(path.clone(), data);
                     }
-                    self.report.downloaded += 1;
+                    report.downloaded += 1;
                 } else {
                     resulting.remove(&path);
                     final_files.remove(&path);
-                    self.report.deleted += 1;
+                    report.deleted += 1;
                 }
             } else if let Some(data) = bytes.clone() {
                 final_files.insert(path.clone(), data);
@@ -2636,7 +3393,7 @@ impl NormsSync<'_> {
         publish_packs(
             self.dav,
             &self.config.passphrase,
-            self.report,
+            &mut report,
             &scope,
             &mut manifest,
             plan,
@@ -2645,7 +3402,7 @@ impl NormsSync<'_> {
             self.on_progress,
         )
         .await?;
-        Ok(resulting)
+        Ok((resulting, report))
     }
 
     async fn recover_pending(

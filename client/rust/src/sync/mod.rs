@@ -104,7 +104,7 @@ pub async fn run_with_progress(
     });
     let result = match dav.acquire(force_unlock).await {
         Ok(()) => {
-            let run = engine::sync_all(app_data_dir, &mut dav, &config, &on_progress).await;
+            let run = engine::sync_all(app_data_dir, &dav, &config, &on_progress).await;
             let mut released = dav.release().await;
             for delay_ms in [150u64, 400] {
                 if released.is_ok() {
@@ -144,7 +144,7 @@ pub async fn backup_work(
     if !config.enabled {
         return Err("sync_not_enabled".into());
     }
-    let mut dav = WebDav::new(&config)?;
+    let dav = WebDav::new(&config)?;
     let app_dir = app_data_dir.to_string();
     let work_id = work_id.map(str::to_string);
     let local_root = local_root.map(str::to_string);
@@ -167,6 +167,7 @@ pub async fn backup_work(
     .map_err(|_| "sync_local_task_failed".to_string())??;
     let title = safe_name(&title);
     let stamp = compact_time(&storage::now_iso_utc()).ok_or("sync_local_date_invalid")?;
+    dav.ensure_root_collection().await?;
     dav.ensure_dir("backups").await?;
     for n in 0..1000 {
         let prefix = if n == 0 {
@@ -184,7 +185,19 @@ pub async fn backup_work(
 
 pub async fn list_backups(app_data_dir: &str) -> Result<Vec<BackupEntry>, String> {
     let config = config::load(app_data_dir)?;
-    WebDav::new(&config)?.list_dir("backups").await
+    let dav = WebDav::new(&config)?;
+    let entries = dav.list_dir("backups").await?;
+    if !entries.is_empty() {
+        return Ok(entries);
+    }
+    if let Some(parent) = dav.legacy_parent() {
+        if let Ok(legacy_entries) = parent.list_dir("backups").await {
+            if !legacy_entries.is_empty() {
+                return Ok(legacy_entries);
+            }
+        }
+    }
+    Ok(entries)
 }
 
 pub async fn restore_backup(app_data_dir: &str, name: &str) -> Result<storage::WorldMeta, String> {
@@ -194,10 +207,26 @@ pub async fn restore_backup(app_data_dir: &str, name: &str) -> Result<storage::W
     }
     let config = config::load(app_data_dir)?;
     let dav = WebDav::new(&config)?;
-    let bytes = dav
-        .get_bytes(&format!("backups/{name}"))
-        .await?
-        .ok_or("sync_backup_missing")?;
+    let rel = format!("backups/{name}");
+    let bytes = match dav.get_bytes(&rel).await? {
+        Some(bytes) => bytes,
+        None => match dav.legacy_parent() {
+            Some(parent) => match parent.get_bytes(&rel).await {
+                Ok(Some(bytes)) => bytes,
+                Ok(None) => return Err("sync_backup_missing".into()),
+                Err(err)
+                    if matches!(
+                        err.as_str(),
+                        "sync_webdav_http:401" | "sync_webdav_http:403" | "sync_webdav_http:404"
+                    ) =>
+                {
+                    return Err("sync_backup_missing".into());
+                }
+                Err(err) => return Err(err),
+            },
+            None => return Err("sync_backup_missing".into()),
+        },
+    };
     let app_dir = app_data_dir.to_string();
     tokio::task::spawn_blocking(move || {
         storage::import_sync_snapshot(&app_dir, &bytes, "cloud_backup")

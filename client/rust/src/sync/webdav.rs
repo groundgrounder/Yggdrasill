@@ -13,6 +13,7 @@ use super::config::WebDavConfig;
 
 const MAX_OBJECT_BYTES: usize = 192 * 1024 * 1024;
 const MAX_LIST_BYTES: usize = 8 * 1024 * 1024;
+const APP_SUBDIR: &str = "Yggdrasill";
 pub const LOCK_DIR: &str = "ygg-sync-lock";
 pub const LOCK_LEASE_PATH: &str = "ygg-sync-lock/lock.json";
 pub const DEFAULT_LOCK_TTL_SECS: u64 = 600;
@@ -38,9 +39,11 @@ pub struct BackupEntry {
 pub struct WebDav {
     client: Client,
     endpoint: Url,
+    legacy_parent_endpoint: Option<Url>,
     username: String,
     password: String,
-    dirs: HashSet<String>,
+    dirs: std::sync::Mutex<HashSet<String>>,
+    dir_mkcol_lock: tokio::sync::Mutex<()>,
     lock_owner: Option<String>,
     lock_renewed_at_ms: AtomicU64,
     cancel: CancellationToken,
@@ -80,8 +83,23 @@ impl WebDav {
         {
             return Err("sync_endpoint_invalid".into());
         }
-        let path = endpoint.path().trim_end_matches('/').to_string();
-        endpoint.set_path(&format!("{path}/"));
+        let raw_path = endpoint.path().trim_end_matches('/').to_string();
+        let (parent_prefix, last_seg) =
+            raw_path.rsplit_once('/').unwrap_or(("", raw_path.as_str()));
+        let already_scoped = !last_seg.is_empty()
+            && decode_segment(last_seg)
+                .as_deref()
+                .unwrap_or(last_seg)
+                .eq_ignore_ascii_case(APP_SUBDIR);
+        let legacy_parent_endpoint = if already_scoped {
+            endpoint.set_path(&format!("{parent_prefix}/{APP_SUBDIR}/"));
+            None
+        } else {
+            let mut parent = endpoint.clone();
+            parent.set_path(&format!("{raw_path}/"));
+            endpoint.set_path(&format!("{raw_path}/{APP_SUBDIR}/"));
+            Some(parent)
+        };
         let client = Client::builder()
             .redirect(redirect::Policy::none())
             .connect_timeout(Duration::from_secs(15))
@@ -97,12 +115,34 @@ impl WebDav {
         Ok(Self {
             client,
             endpoint,
+            legacy_parent_endpoint,
             username: config.username.clone(),
             password: config.password.clone(),
-            dirs: HashSet::new(),
+            dirs: std::sync::Mutex::new(HashSet::new()),
+            dir_mkcol_lock: tokio::sync::Mutex::new(()),
             lock_owner: None,
             lock_renewed_at_ms: AtomicU64::new(0),
             cancel: CancellationToken::new(),
+        })
+    }
+
+    pub(super) fn canonical_scope_url(&self) -> String {
+        self.endpoint.as_str().trim_end_matches('/').to_string()
+    }
+
+    pub(super) fn legacy_parent(&self) -> Option<WebDav> {
+        let parent_url = self.legacy_parent_endpoint.clone()?;
+        Some(Self {
+            client: self.client.clone(),
+            endpoint: parent_url,
+            legacy_parent_endpoint: None,
+            username: self.username.clone(),
+            password: self.password.clone(),
+            dirs: std::sync::Mutex::new(HashSet::new()),
+            dir_mkcol_lock: tokio::sync::Mutex::new(()),
+            lock_owner: None,
+            lock_renewed_at_ms: AtomicU64::new(0),
+            cancel: self.cancel.clone(),
         })
     }
 
@@ -210,17 +250,74 @@ impl WebDav {
         }
     }
 
-    async fn mkcol(&self, rel: &str) -> Result<StatusCode, String> {
+    async fn mkcol_url(&self, url: Url) -> Result<StatusCode, String> {
         Ok(self
             .send_request(
-                self.request(
-                    Method::from_bytes(b"MKCOL").expect("static DAV method"),
-                    rel,
-                ),
+                self.client
+                    .request(
+                        Method::from_bytes(b"MKCOL").expect("static DAV method"),
+                        url,
+                    )
+                    .basic_auth(&self.username, Some(&self.password)),
                 true,
             )
             .await?
             .status())
+    }
+
+    async fn mkcol(&self, rel: &str) -> Result<StatusCode, String> {
+        self.mkcol_url(self.url(rel)).await
+    }
+
+    pub(super) async fn ensure_root_collection(&self) -> Result<(), String> {
+        let segments: Vec<String> = self
+            .endpoint
+            .path()
+            .split('/')
+            .filter(|seg| !seg.is_empty())
+            .map(str::to_string)
+            .collect();
+        if segments.is_empty() {
+            return Ok(());
+        }
+        let mut target = self.endpoint.clone();
+        target
+            .path_segments_mut()
+            .map_err(|_| "sync_endpoint_invalid")?
+            .pop_if_empty();
+        let status = self.mkcol_url(target).await?;
+        if is_mkcol_ok(status) {
+            return Ok(());
+        }
+        if status != StatusCode::CONFLICT {
+            return Err(http_error(status));
+        }
+        // 409 Conflict: walk upward only as far as missing ancestors, then create back down.
+        let mut create_from = None;
+        for depth in (1..segments.len()).rev() {
+            let mut ancestor = self.endpoint.clone();
+            ancestor.set_path(&format!("/{}", segments[..depth].join("/")));
+            let st = self.mkcol_url(ancestor).await?;
+            if is_mkcol_ok(st) {
+                create_from = Some(depth + 1);
+                break;
+            }
+            if st != StatusCode::CONFLICT {
+                return Err(http_error(st));
+            }
+        }
+        let Some(start_depth) = create_from else {
+            return Err(http_error(StatusCode::CONFLICT));
+        };
+        for depth in start_depth..=segments.len() {
+            let mut ancestor = self.endpoint.clone();
+            ancestor.set_path(&format!("/{}", segments[..depth].join("/")));
+            let st = self.mkcol_url(ancestor).await?;
+            if !is_mkcol_ok(st) {
+                return Err(http_error(st));
+            }
+        }
+        Ok(())
     }
 
     pub async fn test_connection(&mut self) -> Result<(), String> {
@@ -270,78 +367,66 @@ impl WebDav {
         Err(http_error(response.status()))
     }
 
-    pub(super) fn note_file_parent(&mut self, mut path: &str) {
+    pub(super) fn note_file_parent(&self, mut path: &str) {
+        let mut dirs = self.dirs.lock().unwrap_or_else(|e| e.into_inner());
         while let Some((parent, _)) = path.rsplit_once('/') {
-            if !self.dirs.insert(parent.to_string()) {
+            if !dirs.insert(parent.to_string()) {
                 break;
             }
             path = parent;
         }
     }
 
-    pub async fn ensure_dir(&mut self, rel: &str) -> Result<(), String> {
+    pub async fn ensure_dir(&self, rel: &str) -> Result<(), String> {
         self.ensure_dirs([rel.to_string()]).await
     }
 
     /// 展开全部缺失祖先路径，按深度升序逐层以最多 6 路并发创建目录，保证父目录严格先于子目录完成。
     pub async fn ensure_dirs(
-        &mut self,
+        &self,
         rel_dirs: impl IntoIterator<Item = String>,
     ) -> Result<(), String> {
-        let mut by_depth: BTreeMap<usize, BTreeSet<String>> = BTreeMap::new();
-        for raw in rel_dirs {
-            let trimmed = raw.trim_matches('/');
-            if trimmed.is_empty() {
+        let by_depth = {
+            let known = self.dirs.lock().unwrap_or_else(|e| e.into_inner());
+            collect_missing_by_depth(&known, rel_dirs)
+        };
+        if by_depth.is_empty() {
+            return Ok(());
+        }
+        let _guard = self.dir_mkcol_lock.lock().await;
+        for (_depth, paths) in by_depth {
+            let pending: Vec<String> = {
+                let known = self.dirs.lock().unwrap_or_else(|e| e.into_inner());
+                paths.into_iter().filter(|p| !known.contains(p)).collect()
+            };
+            if pending.is_empty() {
                 continue;
             }
-            let mut path = String::new();
-            let mut depth = 0usize;
-            for segment in trimmed.split('/') {
-                if segment.is_empty() {
-                    continue;
+            let mut st = stream::iter(pending.into_iter().map(|path| async move {
+                let status = self.mkcol(&path).await?;
+                if is_mkcol_ok(status) {
+                    Ok(path)
+                } else {
+                    Err(http_error(status))
                 }
-                depth += 1;
-                if !path.is_empty() {
-                    path.push('/');
-                }
-                path.push_str(segment);
-                if !self.dirs.contains(&path) {
-                    by_depth.entry(depth).or_default().insert(path.clone());
+            }))
+            .buffer_unordered(CONCURRENCY);
+            let mut done = Vec::new();
+            let mut err = None;
+            while let Some(res) = st.next().await {
+                match res {
+                    Ok(path) => done.push(path),
+                    Err(e) => {
+                        err = Some(e);
+                        break;
+                    }
                 }
             }
-        }
-        for (_depth, paths) in by_depth {
-            let created = {
-                let dav_ref: &WebDav = self;
-                let mut st = stream::iter(paths.into_iter().map(|path| async move {
-                    let status = dav_ref.mkcol(&path).await?;
-                    if matches!(
-                        status,
-                        StatusCode::CREATED
-                            | StatusCode::METHOD_NOT_ALLOWED
-                            | StatusCode::MOVED_PERMANENTLY
-                    ) {
-                        Ok(path)
-                    } else {
-                        Err(http_error(status))
-                    }
-                }))
-                .buffer_unordered(CONCURRENCY);
-                let mut done = Vec::new();
-                let mut err = None;
-                while let Some(res) = st.next().await {
-                    match res {
-                        Ok(path) => done.push(path),
-                        Err(e) => {
-                            err = Some(e);
-                            break;
-                        }
-                    }
-                }
-                (done, err)
-            };
-            self.dirs.extend(created.0);
-            if let Some(err) = created.1 {
+            {
+                let mut known = self.dirs.lock().unwrap_or_else(|e| e.into_inner());
+                known.extend(done);
+            }
+            if let Some(err) = err {
                 return Err(err);
             }
         }
@@ -349,6 +434,7 @@ impl WebDav {
     }
 
     pub(super) async fn acquire(&mut self, force_unlock: bool) -> Result<(), String> {
+        self.ensure_root_collection().await?;
         let owner = crate::storage::generate_id("lock");
         let now = now_unix_ms();
         let lease = LockLease {
@@ -738,6 +824,46 @@ fn parse_http_date_unix_secs(raw: &str) -> Option<u64> {
     u64::try_from(total).ok()
 }
 
+fn is_mkcol_ok(status: StatusCode) -> bool {
+    matches!(
+        status,
+        StatusCode::CREATED
+            | StatusCode::METHOD_NOT_ALLOWED
+            | StatusCode::MOVED_PERMANENTLY
+            | StatusCode::OK
+            | StatusCode::NO_CONTENT
+    )
+}
+
+fn collect_missing_by_depth(
+    known: &HashSet<String>,
+    rel_dirs: impl IntoIterator<Item = String>,
+) -> BTreeMap<usize, BTreeSet<String>> {
+    let mut by_depth: BTreeMap<usize, BTreeSet<String>> = BTreeMap::new();
+    for raw in rel_dirs {
+        let trimmed = raw.trim_matches('/');
+        if trimmed.is_empty() {
+            continue;
+        }
+        let mut path = String::new();
+        let mut depth = 0usize;
+        for segment in trimmed.split('/') {
+            if segment.is_empty() {
+                continue;
+            }
+            depth += 1;
+            if !path.is_empty() {
+                path.push('/');
+            }
+            path.push_str(segment);
+            if !known.contains(&path) {
+                by_depth.entry(depth).or_default().insert(path.clone());
+            }
+        }
+    }
+    by_depth
+}
+
 fn http_error(status: StatusCode) -> String {
     format!("sync_webdav_http:{}", status.as_u16())
 }
@@ -1012,7 +1138,7 @@ mod unit_tests {
         dav.lock_renewed_at_ms.store(stale, Ordering::Relaxed);
         dav.renew_lock_if_needed().await.unwrap();
         let (head, lease) = server.await.unwrap();
-        assert!(head.starts_with("PUT /dav/ygg-sync-lock/lock.json "));
+        assert!(head.starts_with("PUT /dav/Yggdrasill/ygg-sync-lock/lock.json "));
         assert_eq!(lease.owner, "lock-test-owner");
         assert_eq!(lease.ttl_secs, DEFAULT_LOCK_TTL_SECS);
         assert!(lease.acquired_at_ms >= now);
