@@ -20,6 +20,7 @@ use ygg_rust_core::{
         self,
         config::{self, WebDavConfig},
         crypto,
+        pack::{self, PackCodec},
     },
     workspace,
 };
@@ -27,8 +28,6 @@ use ygg_rust_core::{
 const CHAPTER: &str = "files/小说/001-涿县 榜文 #1.md";
 const WORLD_FILE: &str = "files/世界书/世界概况/世界概况.txt";
 const SAVE: &str = "saves/main.json";
-const REMOTE_CHAPTER: &str =
-    "files/%E5%B0%8F%E8%AF%B4/001-%E6%B6%BF%E5%8E%BF%20%E6%A6%9C%E6%96%87%20%231.md";
 
 #[derive(Default)]
 struct ServerState {
@@ -218,7 +217,7 @@ async fn respond(mut stream: TcpStream, state: Arc<Mutex<ServerState>>) -> std::
     }
     let parent = path.rsplit_once('/').unwrap().0;
     let depth = header_value("depth");
-    let (drop_now, delay_ms, hold_gate) = {
+    let (drop_now, delay_ms, hold_gate, track_inflight) = {
         let mut st = state.lock().unwrap();
         let drop_key = st
             .drop_once
@@ -231,11 +230,12 @@ async fn respond(mut stream: TcpStream, state: Arc<Mutex<ServerState>>) -> std::
         } else {
             false
         };
-        let delay_ms = if st.delay_files_ms > 0 && path.contains("/files/") {
-            st.delay_files_ms
-        } else {
-            0
-        };
+        let delay_ms =
+            if st.delay_files_ms > 0 && (path.contains("/files/") || path.contains("/packs/")) {
+                st.delay_files_ms
+            } else {
+                0
+            };
         let hold_gate = if method == "PUT"
             && st
                 .hold_put_suffix
@@ -246,17 +246,16 @@ async fn respond(mut stream: TcpStream, state: Arc<Mutex<ServerState>>) -> std::
         } else {
             None
         };
-        if path.contains("/files/") {
+        let track_inflight = path.contains("/files/") || path.contains("/packs/");
+        if track_inflight {
             st.inflight += 1;
             if st.inflight > st.max_inflight {
                 st.max_inflight = st.inflight;
             }
         }
-        (drop_now, delay_ms, hold_gate)
+        (drop_now, delay_ms, hold_gate, track_inflight)
     };
-    let _inflight_guard = path
-        .contains("/files/")
-        .then(|| InflightGuard(state.clone()));
+    let _inflight_guard = track_inflight.then(|| InflightGuard(state.clone()));
     if drop_now {
         state
             .lock()
@@ -474,23 +473,46 @@ async fn increments_both_ways_and_percent_encodes_each_segment() {
     a.sync().await;
     b.sync().await;
     assert_eq!(b.read(&work, CHAPTER), b"first draft");
+    let old_manifest: Value =
+        serde_json::from_slice(&dav.get(&format!("works/{work}/manifest.json"))).unwrap();
+    let old_pack = old_manifest[CHAPTER]["pack"].as_str().unwrap().to_string();
+
     dav.clear_requests();
     b.write(&work, CHAPTER, b"second draft");
     let pushed = b.sync().await;
     let pulled = a.sync().await;
     assert_eq!((pushed.uploaded, pulled.downloaded), (1, 1));
     assert_eq!(a.read(&work, CHAPTER), b"second draft");
+    let new_manifest: Value =
+        serde_json::from_slice(&dav.get(&format!("works/{work}/manifest.json"))).unwrap();
+    let new_pack = new_manifest[CHAPTER]["pack"].as_str().unwrap().to_string();
+    assert_ne!(new_pack, old_pack);
+    assert!(!dav
+        .state
+        .lock()
+        .unwrap()
+        .files
+        .contains_key(&format!("/dav/%E4%BA%91/works/{work}/{old_pack}")));
+    let pack_bytes = dav.get(&format!("works/{work}/{new_pack}"));
+    assert_eq!(&pack_bytes[..8], pack::PACK_MAGIC);
+    assert_eq!(pack_bytes[8], PackCodec::Deflate as u8);
+    let unpacked = pack::decode_pack(&pack_bytes, |_| Ok(())).unwrap();
+    assert_eq!(unpacked[CHAPTER], b"second draft");
+
     let requests = dav.requests();
     let transfers: Vec<_> = requests
         .iter()
         .filter(|(method, path, _)| {
-            matches!(method.as_str(), "GET" | "PUT") && path.contains("/files/")
+            matches!(method.as_str(), "GET" | "PUT") && path.contains("/packs/")
         })
         .collect();
     assert_eq!(transfers.len(), 2);
     assert!(transfers
         .iter()
-        .all(|(_, path, _)| path.ends_with(REMOTE_CHAPTER)));
+        .all(|(_, path, _)| path.ends_with(&format!("/{new_pack}"))));
+    assert!(requests
+        .iter()
+        .all(|(_, path, _)| !path.contains("/files/")));
     assert!(requests.iter().all(|(method, _, _)| method != "PROPFIND"));
 }
 
@@ -500,19 +522,65 @@ async fn works_encryption_roundtrip_and_explicit_rewrite() {
     let a = dav.device();
     let b = dav.device();
     let work = a.work().id;
-    let path = format!("works/{work}/files/{REMOTE_CHAPTER}");
     a.sync().await;
-    assert_eq!(dav.get(&path), b"first draft");
+    let plain_manifest: Value =
+        serde_json::from_slice(&dav.get(&format!("works/{work}/manifest.json"))).unwrap();
+    let plain_pack = plain_manifest[CHAPTER]["pack"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let plain_bytes = dav.get(&format!("works/{work}/{plain_pack}"));
+    assert_eq!(&plain_bytes[..8], pack::PACK_MAGIC);
+    assert_eq!(
+        pack::decode_pack(&plain_bytes, |_| Ok(())).unwrap()[CHAPTER],
+        b"first draft"
+    );
+
     a.update_config(|cfg| cfg.encrypt_works = true);
     a.sync().await;
-    let encrypted = dav.get(&path);
-    assert!(!String::from_utf8_lossy(&encrypted).contains("first draft"));
+    let enc_manifest: Value =
+        serde_json::from_slice(&dav.get(&format!("works/{work}/manifest.json"))).unwrap();
+    let enc_pack = enc_manifest[CHAPTER]["pack"].as_str().unwrap().to_string();
+    assert_ne!(enc_pack, plain_pack);
+    assert!(!dav
+        .state
+        .lock()
+        .unwrap()
+        .files
+        .contains_key(&format!("/dav/%E4%BA%91/works/{work}/{plain_pack}")));
+    let encrypted = dav.get(&format!("works/{work}/{enc_pack}"));
+    let enc_json: Value = serde_json::from_slice(&encrypted).unwrap();
+    assert_eq!(enc_json["format"], "ygg-enc-v1");
+    let enc_text = String::from_utf8_lossy(&encrypted);
+    assert!(!enc_text.contains("first draft"));
+    assert!(!enc_text.contains("涿县"));
+
     b.sync().await;
     assert_eq!(b.read(&work, CHAPTER), b"first draft");
-    assert_eq!(dav.get(&path), encrypted);
+    assert_eq!(dav.get(&format!("works/{work}/{enc_pack}")), encrypted);
+
     a.update_config(|cfg| cfg.encrypt_works = false);
     a.sync().await;
-    assert_eq!(dav.get(&path), b"first draft");
+    let restored_manifest: Value =
+        serde_json::from_slice(&dav.get(&format!("works/{work}/manifest.json"))).unwrap();
+    let restored_pack = restored_manifest[CHAPTER]["pack"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert_eq!(restored_pack, plain_pack);
+    assert!(!dav
+        .state
+        .lock()
+        .unwrap()
+        .files
+        .contains_key(&format!("/dav/%E4%BA%91/works/{work}/{enc_pack}")));
+    assert_eq!(
+        pack::decode_pack(&dav.get(&format!("works/{work}/{restored_pack}")), |_| Ok(
+            ()
+        ))
+        .unwrap()[CHAPTER],
+        b"first draft"
+    );
 }
 
 #[tokio::test]
@@ -734,16 +802,27 @@ async fn agent_extensions_and_project_agents_md_sync_plaintext_encrypted_and_del
 
     // 2. 明文模式双设备同步
     a.sync().await;
-    let remote_agents = dav.get("agent/files/AGENTS.md");
+    let agent_manifest: Value = serde_json::from_slice(&dav.get("agent/manifest.json")).unwrap();
+    let plain_agent_pack = agent_manifest["AGENTS.md"]["pack"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let remote_agent_pack = dav.get(&format!("agent/{plain_agent_pack}"));
+    assert_eq!(&remote_agent_pack[..8], pack::PACK_MAGIC);
+    let unpacked_agent = pack::decode_pack(&remote_agent_pack, |_| Ok(())).unwrap();
     assert_eq!(
-        String::from_utf8_lossy(&remote_agents),
+        String::from_utf8_lossy(&unpacked_agent["AGENTS.md"]),
         "# 全局规则\n叙事保持克制，禁用现代网络用语。\n"
     );
+    assert!(!unpacked_agent.keys().any(|k| k.contains(".DS_Store")));
+    assert!(!unpacked_agent.keys().any(|k| k.contains("bin.png")));
+    assert!(!unpacked_agent.keys().any(|k| k.contains("ygg-evil")));
     {
         let files = dav.state.lock().unwrap().files.clone();
         assert!(!files.keys().any(|k| k.contains(".DS_Store")));
         assert!(!files.keys().any(|k| k.contains("bin.png")));
         assert!(!files.keys().any(|k| k.contains("ygg-evil")));
+        assert!(!files.keys().any(|k| k.contains("/agent/files/")));
     }
 
     b.sync().await;
@@ -774,14 +853,29 @@ async fn agent_extensions_and_project_agents_md_sync_plaintext_encrypted_and_del
         "# 作品指令\n本作品采用汉末编年叙事。\n"
     );
 
-    // 3. 切换加密模式：云端 agent/files/** 改写为 ygg-enc-v1 密文，另一端透明解密
+    // 3. 切换加密模式：云端 agent/packs/*.pack 改写为 ygg-enc-v1 整包密文，另一端透明解密
     a.update_config(|cfg| cfg.encrypt_works = true);
     a.sync().await;
-    let enc_agents = dav.get("agent/files/AGENTS.md");
-    let enc_skill = dav.get("agent/files/skills/my-rhythm/SKILL.md");
-    assert!(!String::from_utf8_lossy(&enc_agents).contains("叙事保持克制"));
-    assert!(!String::from_utf8_lossy(&enc_skill).contains("节奏控制"));
-    let enc_json: Value = serde_json::from_slice(&enc_agents).unwrap();
+    let enc_agent_manifest: Value =
+        serde_json::from_slice(&dav.get("agent/manifest.json")).unwrap();
+    let enc_agent_pack = enc_agent_manifest["AGENTS.md"]["pack"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert_ne!(enc_agent_pack, plain_agent_pack);
+    assert!(!dav
+        .state
+        .lock()
+        .unwrap()
+        .files
+        .contains_key(&format!("/dav/%E4%BA%91/agent/{plain_agent_pack}")));
+    let enc_pack_bytes = dav.get(&format!("agent/{enc_agent_pack}"));
+    let enc_text = String::from_utf8_lossy(&enc_pack_bytes);
+    assert!(!enc_text.contains("叙事保持克制"));
+    assert!(!enc_text.contains("节奏控制"));
+    assert!(!enc_text.contains("AGENTS.md"));
+    assert!(!enc_text.contains("my-rhythm"));
+    let enc_json: Value = serde_json::from_slice(&enc_pack_bytes).unwrap();
     assert_eq!(enc_json["format"], "ygg-enc-v1");
 
     // A 在加密模式下再做增量修改，B 解密拉取
@@ -794,11 +888,22 @@ async fn agent_extensions_and_project_agents_md_sync_plaintext_encrypted_and_del
         "# 全局规则 v2\n已加密同步。\n"
     );
 
-    // 切回明文模式，云端重写回明文
+    // 切回明文模式，云端重写回明文压缩包
     a.update_config(|cfg| cfg.encrypt_works = false);
     a.sync().await;
+    let restored_agent_manifest: Value =
+        serde_json::from_slice(&dav.get("agent/manifest.json")).unwrap();
+    let restored_agent_pack = restored_agent_manifest["AGENTS.md"]["pack"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let restored_unpacked = pack::decode_pack(
+        &dav.get(&format!("agent/{restored_agent_pack}")),
+        |_| Ok(()),
+    )
+    .unwrap();
     assert_eq!(
-        String::from_utf8_lossy(&dav.get("agent/files/AGENTS.md")),
+        String::from_utf8_lossy(&restored_unpacked["AGENTS.md"]),
         "# 全局规则 v2\n已加密同步。\n"
     );
 
@@ -1006,21 +1111,29 @@ async fn maps_dir_plaintext_encrypted_delete_and_conflict_sync() {
     assert_eq!(b.read(&work, "files/地图/world.svg"), svg_v1);
     assert_eq!(b.read(&work, "files/地图/terrain.png"), png_v1);
 
-    // 2. 切换加密模式：云端存储 ygg-enc-v1 密文，B 端透明解密同步增量更新
+    // 2. 切换加密模式：云端存储 ygg-enc-v1 整包密文，B 端透明解密同步增量更新
     a.update_config(|cfg| cfg.encrypt_works = true);
     a.write(&work, "files/地图/world.svg", svg_v2);
     a.write(&work, "files/地图/terrain.png", png_v2);
     a.sync().await;
-    let enc_svg = dav.get(&format!(
-        "works/{work}/files/files/%E5%9C%B0%E5%9B%BE/world.svg"
-    ));
-    let enc_png = dav.get(&format!(
-        "works/{work}/files/files/%E5%9C%B0%E5%9B%BE/terrain.png"
-    ));
-    let enc_svg_json: Value = serde_json::from_slice(&enc_svg).unwrap();
-    let enc_png_json: Value = serde_json::from_slice(&enc_png).unwrap();
-    assert_eq!(enc_svg_json["format"], "ygg-enc-v1");
-    assert_eq!(enc_png_json["format"], "ygg-enc-v1");
+    let enc_manifest: Value =
+        serde_json::from_slice(&dav.get(&format!("works/{work}/manifest.json"))).unwrap();
+    let svg_pack = enc_manifest["files/地图/world.svg"]["pack"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let png_pack = enc_manifest["files/地图/terrain.png"]["pack"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert_eq!(svg_pack, png_pack);
+    let enc_pack = dav.get(&format!("works/{work}/{svg_pack}"));
+    let enc_json: Value = serde_json::from_slice(&enc_pack).unwrap();
+    assert_eq!(enc_json["format"], "ygg-enc-v1");
+    let enc_text = String::from_utf8_lossy(&enc_pack);
+    assert!(!enc_text.contains("world.svg"));
+    assert!(!enc_text.contains("terrain.png"));
+    assert!(!enc_text.contains("#171614"));
 
     b.sync().await;
     assert_eq!(b.read(&work, "files/地图/world.svg"), svg_v2);
@@ -1114,11 +1227,19 @@ async fn syncs_project_and_global_norms_with_encryption_conflicts_and_deletions(
     fs::write(&global_path_a, g_v1).unwrap();
 
     a.sync().await;
-    // 验证云端全局预设已使用 AES-256-GCM 封装
-    let remote_enc = dav.get("norms/files/%E6%96%87%E9%A3%8E/%E5%86%B7%E7%99%BD.md");
+    // 验证云端全局预设已使用整包 AES-256-GCM 封装
+    let norms_manifest: Value = serde_json::from_slice(&dav.get("norms/manifest.json")).unwrap();
+    let norms_pack = norms_manifest[global_rel]["pack"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let remote_enc = dav.get(&format!("norms/{norms_pack}"));
     let enc_json: Value = serde_json::from_slice(&remote_enc).unwrap();
     assert_eq!(enc_json["format"], "ygg-enc-v1");
     assert_eq!(enc_json["kdf"], "pbkdf2-sha256");
+    let enc_text = String::from_utf8_lossy(&remote_enc);
+    assert!(!enc_text.contains("冷白"));
+    assert!(!enc_text.contains("短句先行"));
 
     b.sync().await;
     assert_eq!(b.read(&work, "files/规范/配置.yaml"), proj_cfg);
@@ -1257,10 +1378,20 @@ async fn bundled_sanguo_skips_empty_heals_partial_uploads_on_edit_and_writes_tom
         .join("meta.json")
         .is_file());
 
-    // 3. 微改世界书文件（即使仍为 0 轮）后首次完整上传全部文件
+    // 3. 微改世界书文件（即使仍为 0 轮）后首次完整压缩打包上传全部文件
+    dav.clear_requests();
     let note_path = "files/世界书/世界概况/同步微改.txt";
     a.write(storage::BUNDLED_WORLD_ID, note_path, b"edited");
     a.sync().await;
+    let bundled_puts = dav
+        .requests()
+        .into_iter()
+        .filter(|(m, p, _)| m == "PUT" && p.contains("/works/sanguo-bundled/packs/"))
+        .count();
+    assert!(
+        bundled_puts <= 10,
+        "内置三国 760+ 文件应聚合打包上传，实际 PUT {bundled_puts} 次"
+    );
     let index_after_edit: Value = serde_json::from_slice(&dav.get("index.json")).unwrap();
     assert_eq!(
         index_after_edit[storage::BUNDLED_WORLD_ID]["deleted"],
@@ -1276,6 +1407,14 @@ async fn bundled_sanguo_skips_empty_heals_partial_uploads_on_edit_and_writes_tom
     );
     assert!(manifest_map.contains_key(note_path));
     assert!(manifest_map.contains_key("meta.json"));
+    assert!(manifest_map.values().all(|entry| entry["pack"]
+        .as_str()
+        .is_some_and(|p| p.starts_with("packs/"))));
+    let content_pack = manifest_map[note_path]["pack"].as_str().unwrap();
+    assert_eq!(
+        &dav.get(&format!("works/sanguo-bundled/{content_pack}"))[..8],
+        pack::PACK_MAGIC
+    );
 
     let b = dav.device();
     b.sync().await;
@@ -1326,9 +1465,9 @@ async fn concurrent_subdirs_transient_drop_retry_and_checkpoint_recovery() {
     {
         let mut st = dav.state.lock().unwrap();
         st.delay_files_ms = 20;
-        st.drop_once.insert(("PUT".into(), "/item-0.txt".into()));
-        // 第 1 次 manifest PUT（64 项 Checkpoint）成功，第 2 次最终 manifest PUT 注入 503 且绝不重试
-        st.fail_manifest_on_nth_put = Some(2);
+        st.drop_once.insert(("PUT".into(), ".pack".into()));
+        // 最终 manifest.json PUT 注入 503 且绝不重试
+        st.fail_next_manifest = true;
     }
 
     let err = sync::run(a.path(), false).await.unwrap_err();
@@ -1340,36 +1479,39 @@ async fn concurrent_subdirs_transient_drop_retry_and_checkpoint_recovery() {
     };
     assert!(
         max_inflight >= 2,
-        "多子目录上传应真实并发，观测到 max_inflight={max_inflight}"
+        "多槽压缩包上传应真实并发，观测到 max_inflight={max_inflight}"
     );
-    assert_eq!(manifest_puts, 2, "HTTP 503 不得触发自动重试");
+    assert_eq!(manifest_puts, 1, "HTTP 503 不得触发自动重试");
     assert_eq!(remaining_drops, 0, "单次传输层断连应被触发并重试成功");
 
-    let ckpt_manifest: Value =
-        serde_json::from_slice(&dav.get(&format!("works/{work}/manifest.json"))).unwrap();
     let pending: Value =
         serde_json::from_slice(&dav.get(&format!("works/{work}/pending.json"))).unwrap();
-    let ckpt_len = ckpt_manifest.as_object().unwrap().len();
-    let pending_len = pending["entries"].as_object().unwrap().len();
-    assert_eq!(ckpt_len, 64, "应在第 64 项写入增量 Checkpoint");
-    assert!(pending_len > 64);
+    let pending_packs: BTreeSet<String> = pending["entries"]
+        .as_object()
+        .unwrap()
+        .values()
+        .filter_map(|e| e["pack"].as_str().map(str::to_string))
+        .collect();
+    assert!(pending["entries"].as_object().unwrap().len() > 64);
+    assert_eq!(pending_packs.len(), 3);
 
-    // 恢复时跳过 64 项已 Checkpoint 条目，仅拉取剩余未确认项校验
+    // 恢复时按包去重，每个待确认包仅 GET 1 次，绝不对 70 个文件发起逐文件 GET 风暴
     dav.clear_requests();
     {
         let mut st = dav.state.lock().unwrap();
         st.delay_files_ms = 0;
     }
-    let expected_remaining = pending_len - ckpt_len;
     a.sync().await;
     let recovery_gets = dav
         .requests()
         .into_iter()
-        .filter(|(m, p, _)| m == "GET" && p.contains(&format!("/works/{work}/files/")))
+        .filter(|(m, p, _)| m == "GET" && p.contains(&format!("/works/{work}/packs/")))
         .count();
     assert_eq!(
-        recovery_gets, expected_remaining,
-        "recover_pending 应跳过 64 项已 Checkpoint 文件"
+        recovery_gets,
+        pending_packs.len(),
+        "recover_pending 应按包去重校验，仅 GET {} 次",
+        pending_packs.len()
     );
     assert!(!dav
         .state
@@ -1383,7 +1525,7 @@ async fn concurrent_subdirs_transient_drop_retry_and_checkpoint_recovery() {
         .lock()
         .unwrap()
         .drop_once
-        .insert(("GET".into(), "/item-1.txt".into()));
+        .insert(("GET".into(), ".pack".into()));
     b.sync().await;
     for i in 0..file_count {
         let rel = format!(
@@ -1410,7 +1552,7 @@ async fn active_cancel_aborts_immediately_releases_lock_and_preserves_last_sync(
     let release = Arc::new(Notify::new());
     {
         let mut st = dav.state.lock().unwrap();
-        st.hold_put_suffix = Some("cancel-target.md".into());
+        st.hold_put_suffix = Some(".pack".into());
         st.put_started = Some(started.clone());
         st.release_put = Some(release.clone());
     }
@@ -1454,12 +1596,14 @@ async fn active_cancel_aborts_immediately_releases_lock_and_preserves_last_sync(
     }
     release.notify_waiters();
     a.sync().await;
-    assert_eq!(
-        dav.get(&format!(
-            "works/{work}/files/files/%E5%B0%8F%E8%AF%B4/cancel-target.md"
-        )),
-        b"in-flight"
-    );
+    let final_manifest: Value =
+        serde_json::from_slice(&dav.get(&format!("works/{work}/manifest.json"))).unwrap();
+    let target_pack = final_manifest["files/小说/cancel-target.md"]["pack"]
+        .as_str()
+        .unwrap();
+    let unpacked =
+        pack::decode_pack(&dav.get(&format!("works/{work}/{target_pack}")), |_| Ok(())).unwrap();
+    assert_eq!(unpacked["files/小说/cancel-target.md"], b"in-flight");
 }
 
 fn sha256_hex(bytes: &[u8]) -> String {
@@ -1744,13 +1888,10 @@ async fn local_delete_without_baseline_records_tombstone_and_purges_remote() {
         serde_json::from_slice(&dav.get(&format!("works/{work_id}/manifest.json"))).unwrap();
     assert_eq!(tomb_manifest.as_object().unwrap().len(), 1);
     assert_eq!(tomb_manifest["meta.json"]["deleted"], json!(true));
-    assert!(dav
-        .state
-        .lock()
-        .unwrap()
-        .files
-        .keys()
-        .all(|k| !k.starts_with(&format!("/dav/%E4%BA%91/works/{work_id}/files/"))));
+    assert!(dav.state.lock().unwrap().files.keys().all(|k| {
+        !k.starts_with(&format!("/dav/%E4%BA%91/works/{work_id}/files/"))
+            && !k.starts_with(&format!("/dav/%E4%BA%91/works/{work_id}/packs/"))
+    }));
 
     // 另一设备同步不会复活该作品
     b.sync().await;
@@ -1815,8 +1956,44 @@ async fn active_work_recovery_heals_zero_byte_and_truncated_shards_with_progress
     )
     .unwrap();
 
-    let manifest_now: Value =
+    // 将初始远端转化为历史 v1 散文件布局，完整复现 YG-FIX-WEBDAV-02 中断现场并在恢复后自动升级为 v2 压缩包
+    let v2_manifest_now: Value =
         serde_json::from_slice(&dav.get(&format!("works/{work_id}/manifest.json"))).unwrap();
+    let mut manifest_now = serde_json::Map::new();
+    {
+        let mut st = dav.state.lock().unwrap();
+        st.files
+            .retain(|k, _| !k.starts_with(&format!("{prefix}/packs/")));
+        st.dirs.insert(format!("{prefix}/files"));
+        for (rel, entry) in v2_manifest_now.as_object().unwrap() {
+            manifest_now.insert(
+                rel.clone(),
+                json!({
+                    "plain_sha256": entry["plain_sha256"],
+                    "encrypted": false,
+                    "updated_at": entry["updated_at"],
+                    "deleted": false,
+                }),
+            );
+            if let Ok(local_bytes) = fs::read(a.0.join("worlds").join(&work_id).join(rel)) {
+                let encoded = pct_encode_rel_path(rel);
+                let full_path = format!("{prefix}/files/{encoded}");
+                let mut cur = full_path.as_str();
+                while let Some((parent, _)) = cur.rsplit_once('/') {
+                    if parent.len() < prefix.len() {
+                        break;
+                    }
+                    st.dirs.insert(parent.to_string());
+                    cur = parent;
+                }
+                st.files.insert(full_path, local_bytes);
+            }
+        }
+        st.files.insert(
+            format!("{prefix}/manifest.json"),
+            serde_json::to_vec(&Value::Object(manifest_now.clone())).unwrap(),
+        );
+    }
     let mut pending_entries = serde_json::Map::new();
     pending_entries.insert(ok_ckpt.into(), manifest_now[ok_ckpt].clone());
     pending_entries.insert(
@@ -1909,7 +2086,11 @@ async fn active_work_recovery_heals_zero_byte_and_truncated_shards_with_progress
         1,
         "0 字节孤儿残片应先 DELETE"
     );
-    assert_eq!(count_method("PUT", orphan_zero), 1, "0 字节孤儿残片应重传");
+    assert_eq!(
+        count_method("PUT", orphan_zero),
+        0,
+        "0 字节孤儿残片删除后应由 v2 压缩包统一上传，不再写散文件"
+    );
     assert_eq!(
         count_method("PUT", overwrite_trunc),
         1,
@@ -1942,12 +2123,30 @@ async fn active_work_recovery_heals_zero_byte_and_truncated_shards_with_progress
     let healed_manifest: Value =
         serde_json::from_slice(&dav.get(&format!("works/{work_id}/manifest.json"))).unwrap();
     assert_eq!(healed_manifest[deleted_trunc]["deleted"], json!(true));
+    let orphan_pack = healed_manifest[orphan_zero]["pack"]
+        .as_str()
+        .expect("0 字节孤儿残片修复后应纳入 v2 pack");
+    assert!(orphan_pack.starts_with("packs/"));
+    assert_eq!(
+        pack::decode_pack(&dav.get(&format!("works/{work_id}/{orphan_pack}")), |_| Ok(
+            ()
+        ))
+        .unwrap()[orphan_zero],
+        orphan_bytes
+    );
     assert!(!dav
         .state
         .lock()
         .unwrap()
         .files
         .contains_key(&format!("{prefix}/pending.json")));
+    assert!(dav
+        .state
+        .lock()
+        .unwrap()
+        .files
+        .keys()
+        .all(|k| !k.starts_with(&format!("{prefix}/files/"))));
 
     // 第二台设备完整同步一致
     b.sync().await;
@@ -1960,7 +2159,11 @@ async fn active_work_recovery_heals_zero_byte_and_truncated_shards_with_progress
         .join(deleted_trunc)
         .exists());
 
-    // 第三台无本地副本且无基线的设备遇到已提交远端文件损坏时仍须报 sync_remote_hash_mismatch
+    // 第三台无本地副本且无基线的设备遇到已提交远端包损坏时仍须报 sync_remote_hash_mismatch
+    let committed_pack = healed_manifest[overwrite_trunc]["pack"]
+        .as_str()
+        .unwrap()
+        .to_string();
     let next_hash = sha256_hex(b"unreachable-v3");
     {
         let mut st = dav.state.lock().unwrap();
@@ -1973,18 +2176,477 @@ async fn active_work_recovery_heals_zero_byte_and_truncated_shards_with_progress
                         "encrypted": false,
                         "updated_at": "2026-12-30T02:00:00Z",
                         "deleted": false,
+                        "pack": committed_pack,
                     }
                 }
             }))
             .unwrap(),
         );
-        st.files.insert(
-            format!("{prefix}/files/{}", pct_encode_rel_path(overwrite_trunc)),
-            b"corrupt".to_vec(),
-        );
+        st.files
+            .insert(format!("{prefix}/{committed_pack}"), b"corrupt".to_vec());
     }
     assert_eq!(
         sync::run(c.path(), false).await.unwrap_err(),
         "sync_remote_hash_mismatch"
     );
+}
+
+#[tokio::test]
+async fn legacy_v1_loose_files_migrate_to_compressed_packs_and_clean_up() {
+    let dav = MockDav::start().await;
+    let stamp = "2026-12-20T08:00:00Z";
+    let plain_work = "legacy-plain-work";
+    let enc_work = "legacy-enc-work";
+    let cover_bytes: Vec<u8> = [0x89u8, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]
+        .into_iter()
+        .chain((0u8..=255).cycle().take(1024))
+        .collect();
+    let origin_card = br#"{"name":"legacy-card"}"#.to_vec();
+    let wb_a = "旧版世界书设定条目甲。".repeat(20).into_bytes();
+    let wb_b = "旧版世界书设定条目乙。".repeat(20).into_bytes();
+    let agent_doc = "# 全局规则\n来自 v1 散文件。\n".as_bytes().to_vec();
+    let agent_skill = "---\nname: 旧技能\ndescription: v1 迁移。\n---\n"
+        .as_bytes()
+        .to_vec();
+    let norm_doc = "---\n标题: 素笔\n---\n\n平淡克制。\n".as_bytes().to_vec();
+
+    let make_work_meta = |id: &str, title: &str| {
+        serde_json::to_vec_pretty(&WorldMeta {
+            id: id.into(),
+            title: title.into(),
+            subtitle: String::new(),
+            source_type: "sandbox".into(),
+            cover_path: Some("cover.png".into()),
+            created_at: stamp.into(),
+            updated_at: stamp.into(),
+            active_save_id: "main".into(),
+            current_floor: 0,
+            current_time: String::new(),
+            current_location: String::new(),
+            worldline: None,
+            pending_growth_count: 0,
+            has_origin_card: true,
+            novel_chapter_count: 0,
+        })
+        .unwrap()
+    };
+    let make_save = || {
+        serde_json::to_vec_pretty(&storage::SaveData {
+            save_id: "main".into(),
+            name: "主存档".into(),
+            session: json!({ "saveId": "main" }),
+            state: json!({}),
+            floors: Vec::new(),
+            chat_lines: Vec::new(),
+            growth_inbox: Vec::new(),
+            updated_at: stamp.into(),
+        })
+        .unwrap()
+    };
+
+    let seed_v1_work = |st: &mut ServerState, id: &str, title: &str, encrypted: bool| {
+        let prefix = format!("/dav/%E4%BA%91/works/{id}");
+        st.dirs.insert("/dav/%E4%BA%91/works".into());
+        st.dirs.insert(prefix.clone());
+        st.dirs.insert(format!("{prefix}/files"));
+        let files = vec![
+            ("meta.json", make_work_meta(id, title)),
+            ("cover.png", cover_bytes.clone()),
+            ("origin_card.json", origin_card.clone()),
+            ("saves/main.json", make_save()),
+            ("files/世界书/总览/甲.txt", wb_a.clone()),
+            ("files/世界书/人物/乙.txt", wb_b.clone()),
+        ];
+        let mut manifest = serde_json::Map::new();
+        for (rel, plain) in files {
+            let remote_bytes = if encrypted {
+                let aad = format!("{}:{id}/{rel}", crypto::WORK_FILE);
+                serde_json::to_vec(&crypto::encrypt("fixture-passphrase", &aad, &plain).unwrap())
+                    .unwrap()
+            } else {
+                plain.clone()
+            };
+            st.files.insert(
+                format!("{prefix}/files/{}", pct_encode_rel_path(rel)),
+                remote_bytes,
+            );
+            manifest.insert(
+                rel.into(),
+                json!({
+                    "plain_sha256": sha256_hex(&plain),
+                    "encrypted": encrypted,
+                    "updated_at": stamp,
+                    "deleted": false,
+                }),
+            );
+        }
+        st.files.insert(
+            format!("{prefix}/manifest.json"),
+            serde_json::to_vec(&Value::Object(manifest)).unwrap(),
+        );
+    };
+
+    {
+        let mut st = dav.state.lock().unwrap();
+        seed_v1_work(&mut st, plain_work, "明文旧作", false);
+        seed_v1_work(&mut st, enc_work, "密文旧作", true);
+        st.files.insert(
+            "/dav/%E4%BA%91/index.json".into(),
+            serde_json::to_vec(&json!({
+                plain_work: { "title": "明文旧作", "updated_at": stamp, "deleted": false },
+                enc_work: { "title": "密文旧作", "updated_at": stamp, "deleted": false },
+            }))
+            .unwrap(),
+        );
+
+        st.dirs.insert("/dav/%E4%BA%91/agent".into());
+        st.dirs.insert("/dav/%E4%BA%91/agent/files".into());
+        let mut agent_manifest = serde_json::Map::new();
+        for (rel, plain) in [
+            ("AGENTS.md", agent_doc.clone()),
+            ("skills/my-skill/SKILL.md", agent_skill.clone()),
+        ] {
+            st.files.insert(
+                format!("/dav/%E4%BA%91/agent/files/{}", pct_encode_rel_path(rel)),
+                plain.clone(),
+            );
+            agent_manifest.insert(
+                rel.into(),
+                json!({
+                    "plain_sha256": sha256_hex(&plain),
+                    "encrypted": false,
+                    "updated_at": stamp,
+                    "deleted": false,
+                }),
+            );
+        }
+        st.files.insert(
+            "/dav/%E4%BA%91/agent/manifest.json".into(),
+            serde_json::to_vec(&Value::Object(agent_manifest)).unwrap(),
+        );
+
+        st.dirs.insert("/dav/%E4%BA%91/norms".into());
+        st.dirs.insert("/dav/%E4%BA%91/norms/files".into());
+        let norm_rel = "文风/素笔.md";
+        let norm_aad = format!("{}:{norm_rel}", crypto::NORMS_FILE);
+        let enc_norm = serde_json::to_vec(
+            &crypto::encrypt("fixture-passphrase", &norm_aad, &norm_doc).unwrap(),
+        )
+        .unwrap();
+        st.files.insert(
+            format!(
+                "/dav/%E4%BA%91/norms/files/{}",
+                pct_encode_rel_path(norm_rel)
+            ),
+            enc_norm,
+        );
+        st.files.insert(
+            "/dav/%E4%BA%91/norms/manifest.json".into(),
+            serde_json::to_vec(&json!({
+                norm_rel: {
+                    "plain_sha256": sha256_hex(&norm_doc),
+                    "encrypted": true,
+                    "updated_at": stamp,
+                    "deleted": false,
+                }
+            }))
+            .unwrap(),
+        );
+    }
+
+    // 1. 新设备首次拉取并自动迁移为 v2 分层压缩包，同时清空全部旧版 */files/* 散文件
+    let a = dav.device();
+    let b = dav.device();
+    a.sync().await;
+    for work_id in [plain_work, enc_work] {
+        assert_eq!(a.read(work_id, "cover.png"), cover_bytes);
+        assert_eq!(a.read(work_id, "origin_card.json"), origin_card);
+        assert_eq!(a.read(work_id, "files/世界书/总览/甲.txt"), wb_a);
+        assert_eq!(a.read(work_id, "files/世界书/人物/乙.txt"), wb_b);
+        let manifest: Value =
+            serde_json::from_slice(&dav.get(&format!("works/{work_id}/manifest.json"))).unwrap();
+        assert!(manifest
+            .as_object()
+            .unwrap()
+            .values()
+            .all(|e| e["pack"].as_str().is_some_and(|p| p.starts_with("packs/"))));
+        let cover_pack = manifest["cover.png"]["pack"].as_str().unwrap();
+        if work_id == plain_work {
+            assert_eq!(
+                dav.get(&format!("works/{work_id}/{cover_pack}"))[8],
+                PackCodec::Raw as u8
+            );
+        } else {
+            assert!(manifest["cover.png"]["encrypted"].as_bool().unwrap());
+        }
+    }
+    assert_eq!(fs::read(a.0.join("agent/AGENTS.md")).unwrap(), agent_doc);
+    assert_eq!(
+        fs::read(a.0.join("agent/skills/my-skill/SKILL.md")).unwrap(),
+        agent_skill
+    );
+    assert_eq!(fs::read(a.0.join("norms/文风/素笔.md")).unwrap(), norm_doc);
+    for manifest_path in ["agent/manifest.json", "norms/manifest.json"] {
+        let m: Value = serde_json::from_slice(&dav.get(manifest_path)).unwrap();
+        assert!(m
+            .as_object()
+            .unwrap()
+            .values()
+            .all(|e| e["pack"].as_str().is_some_and(|p| p.starts_with("packs/"))));
+    }
+    let leftover_v1: Vec<_> = dav
+        .state
+        .lock()
+        .unwrap()
+        .files
+        .keys()
+        .filter(|k| k.contains("/files/"))
+        .cloned()
+        .collect();
+    assert!(
+        leftover_v1.is_empty(),
+        "迁移完成后不得残留任何旧版散文件：{leftover_v1:?}"
+    );
+
+    // 第二台设备从升级后的 v2 压缩包完整拉取一致
+    b.sync().await;
+    for work_id in [plain_work, enc_work] {
+        assert_eq!(b.read(work_id, "cover.png"), cover_bytes);
+        assert_eq!(b.read(work_id, "files/世界书/总览/甲.txt"), wb_a);
+        assert_eq!(b.read(work_id, "files/世界书/人物/乙.txt"), wb_b);
+    }
+    assert_eq!(fs::read(b.0.join("agent/AGENTS.md")).unwrap(), agent_doc);
+    assert_eq!(fs::read(b.0.join("norms/文风/素笔.md")).unwrap(), norm_doc);
+
+    // 2. 原设备已有匹配 v1 哈希的本地文件与基线时，纯格式迁移不得虚增 uploaded/downloaded/deleted
+    let dav2 = MockDav::start().await;
+    let orig = dav2.device();
+    let local_work = orig.work().id;
+    orig.write(&local_work, "files/世界书/总览/甲.txt", &wb_a);
+    orig.sync().await;
+    // 将远端降级回 v1 散文件结构，模拟升级前已完成首次同步的既有云端
+    let v2_manifest: Value =
+        serde_json::from_slice(&dav2.get(&format!("works/{local_work}/manifest.json"))).unwrap();
+    {
+        let mut st = dav2.state.lock().unwrap();
+        let prefix = format!("/dav/%E4%BA%91/works/{local_work}");
+        st.files
+            .retain(|k, _| !k.starts_with(&format!("{prefix}/packs/")));
+        st.dirs.insert(format!("{prefix}/files"));
+        let mut v1_manifest = serde_json::Map::new();
+        for (rel, entry) in v2_manifest.as_object().unwrap() {
+            let local_bytes = orig.read(&local_work, rel);
+            st.files.insert(
+                format!("{prefix}/files/{}", pct_encode_rel_path(rel)),
+                local_bytes,
+            );
+            v1_manifest.insert(
+                rel.clone(),
+                json!({
+                    "plain_sha256": entry["plain_sha256"],
+                    "encrypted": false,
+                    "updated_at": entry["updated_at"],
+                    "deleted": false,
+                }),
+            );
+        }
+        st.files.insert(
+            format!("{prefix}/manifest.json"),
+            serde_json::to_vec(&Value::Object(v1_manifest)).unwrap(),
+        );
+    }
+    let migrate_report = orig.sync().await;
+    assert_eq!(
+        (
+            migrate_report.uploaded,
+            migrate_report.downloaded,
+            migrate_report.deleted
+        ),
+        (0, 0, 0),
+        "纯 v1→v2 格式迁移不得虚增逻辑计数：{migrate_report:?}"
+    );
+    let upgraded_manifest: Value =
+        serde_json::from_slice(&dav2.get(&format!("works/{local_work}/manifest.json"))).unwrap();
+    assert!(upgraded_manifest
+        .as_object()
+        .unwrap()
+        .values()
+        .all(|e| e["pack"].as_str().is_some_and(|p| p.starts_with("packs/"))));
+    assert!(dav2
+        .state
+        .lock()
+        .unwrap()
+        .files
+        .keys()
+        .all(|k| !k.contains(&format!("/works/{local_work}/files/"))));
+}
+
+#[tokio::test]
+async fn large_worldbook_2000_files_packs_compactly_and_isolates_save_and_cover_updates() {
+    let dav = MockDav::start().await;
+    let a = dav.device();
+    let b = dav.device();
+    let work = storage::create_sandbox_world(
+        a.path(),
+        "大型世界书测试".into(),
+        String::new(),
+        String::new(),
+        String::new(),
+    )
+    .unwrap()
+    .id;
+
+    let mut plain_total = 0usize;
+    let mut expected_files = Vec::with_capacity(2000);
+    for i in 0..2000usize {
+        let rel = format!(
+            "files/世界书/domain-{}/subdir-{}/entry-{i:04}.txt",
+            i % 10,
+            i % 5
+        );
+        let body = format!(
+            "词条编号：{i:04}\n所属卷目：卷{}\n通用背景：山川河岳、城池关隘、礼制风物与旧史纪年皆按统一体例编排。\n通用背景：商旅往来、赋税漕运、驿道里程、宗族谱系与典籍校勘亦保持前后一致。\n",
+            i % 10
+        )
+        .repeat(4)
+        .into_bytes();
+        plain_total += body.len();
+        a.write(&work, &rel, &body);
+        expected_files.push((rel, body));
+    }
+    assert!(plain_total >= 1_500_000, "plain_total={plain_total}");
+
+    // 128 KB 伪随机不可压缩封面（PNG 头），验证 cover 包采用 Raw 编码
+    let mut cover = vec![0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
+    let mut seed: u64 = 0x9E37_79B9_7F4A_7C15;
+    while cover.len() < 128 * 1024 {
+        seed = seed
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        cover.extend_from_slice(&seed.to_le_bytes());
+    }
+    cover.truncate(128 * 1024);
+    a.write(&work, "cover.png", &cover);
+
+    // 1. 首次同步：高压缩率、cover Raw、总 PUT <= 10、0 次 /files/ 请求
+    dav.clear_requests();
+    let pushed = a.sync().await;
+    assert!(pushed.uploaded >= 2002);
+    let first_reqs = dav.requests();
+    let put_count = first_reqs
+        .iter()
+        .filter(|(m, p, _)| m == "PUT" && p.contains(&format!("/works/{work}/")))
+        .count();
+    assert!(
+        put_count <= 10,
+        "首次同步 PUT 次数应 <= 10，实际 {put_count}"
+    );
+    assert!(first_reqs
+        .iter()
+        .all(|(_, p, _)| !p.contains(&format!("/works/{work}/files/"))));
+
+    let manifest_v1: Value =
+        serde_json::from_slice(&dav.get(&format!("works/{work}/manifest.json"))).unwrap();
+    let content_pack_v1 = manifest_v1[&expected_files[0].0]["pack"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let cover_pack = manifest_v1["cover.png"]["pack"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let save_pack_v1 = manifest_v1[SAVE]["pack"].as_str().unwrap().to_string();
+    let meta_pack_v1 = manifest_v1["meta.json"]["pack"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    let content_pack_bytes = dav.get(&format!("works/{work}/{content_pack_v1}"));
+    assert_eq!(&content_pack_bytes[..8], pack::PACK_MAGIC);
+    assert_eq!(content_pack_bytes[8], PackCodec::Deflate as u8);
+    assert!(
+        content_pack_bytes.len() * 10 < plain_total * 3,
+        "content 包体积 {} 应小于明文总和 {} 的 30%",
+        content_pack_bytes.len(),
+        plain_total
+    );
+    let cover_pack_bytes = dav.get(&format!("works/{work}/{cover_pack}"));
+    assert_eq!(&cover_pack_bytes[..8], pack::PACK_MAGIC);
+    assert_eq!(cover_pack_bytes[8], PackCodec::Raw as u8);
+
+    // 第二台设备一次拉取完整还原全部 2,000+ 文件
+    b.sync().await;
+    assert_eq!(b.read(&work, "cover.png"), cover);
+    for (rel, body) in &expected_files {
+        assert_eq!(b.read(&work, rel), *body);
+    }
+
+    // 2. 增量存档回合更新：仅修改 saves/main.json 与 meta.json，content/cover 包零 PUT/GET
+    let dir = storage::world_dir(a.path(), &work).unwrap();
+    let mut save = storage::read_save_data(&dir, "main").unwrap();
+    save.name = "回合二".into();
+    save.updated_at = "2026-12-30T12:00:00Z".into();
+    save.floors.push(json!({ "floor": 1, "summary": "turn" }));
+    if let Some(session) = save.session.as_object_mut() {
+        session.insert("currentFloor".into(), json!(1));
+    }
+    storage::write_save_data(&dir, &save).unwrap();
+    let mut meta = storage::read_world_meta(&dir).unwrap();
+    storage::update_meta_from_save(&mut meta, &save);
+    storage::write_world_meta(&dir, &meta).unwrap();
+
+    dav.clear_requests();
+    let inc_report = a.sync().await;
+    assert_eq!(inc_report.uploaded, 2);
+    let inc_reqs = dav.requests();
+    assert!(inc_reqs
+        .iter()
+        .all(|(m, p, _)| !(matches!(m.as_str(), "PUT" | "GET")
+            && (p.ends_with(&content_pack_v1) || p.ends_with(&cover_pack)))));
+    let manifest_v2: Value =
+        serde_json::from_slice(&dav.get(&format!("works/{work}/manifest.json"))).unwrap();
+    let save_pack_v2 = manifest_v2[SAVE]["pack"].as_str().unwrap().to_string();
+    let meta_pack_v2 = manifest_v2["meta.json"]["pack"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert_ne!(save_pack_v2, save_pack_v1);
+    assert_ne!(meta_pack_v2, meta_pack_v1);
+    assert_eq!(
+        manifest_v2["cover.png"]["pack"].as_str().unwrap(),
+        cover_pack
+    );
+    assert_eq!(
+        manifest_v2[&expected_files[0].0]["pack"].as_str().unwrap(),
+        content_pack_v1
+    );
+    let server_files = dav.state.lock().unwrap().files.clone();
+    assert!(!server_files.contains_key(&format!("/dav/%E4%BA%91/works/{work}/{save_pack_v1}")));
+    assert!(!server_files.contains_key(&format!("/dav/%E4%BA%91/works/{work}/{meta_pack_v1}")));
+
+    // 3. 整作删除：DELETE 请求 <= 8 即清空远端全部 .pack 并落盘单条 meta.json 墓碑
+    storage::delete_world(a.path(), &work).unwrap();
+    dav.clear_requests();
+    a.sync().await;
+    let delete_count = dav
+        .requests()
+        .into_iter()
+        .filter(|(m, p, _)| m == "DELETE" && p.contains(&format!("/works/{work}/")))
+        .count();
+    assert!(
+        delete_count <= 8,
+        "整作删除 DELETE 请求应 <= 8，实际 {delete_count}"
+    );
+    assert!(dav
+        .state
+        .lock()
+        .unwrap()
+        .files
+        .keys()
+        .all(|k| !k.starts_with(&format!("/dav/%E4%BA%91/works/{work}/packs/"))));
+    let tomb: Value =
+        serde_json::from_slice(&dav.get(&format!("works/{work}/manifest.json"))).unwrap();
+    assert_eq!(tomb.as_object().unwrap().len(), 1);
+    assert_eq!(tomb["meta.json"]["deleted"], json!(true));
+    assert!(tomb["meta.json"].get("pack").is_none());
 }

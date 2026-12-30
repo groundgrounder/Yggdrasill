@@ -877,7 +877,7 @@ async fn test_webdav_whole_work_delete_order_and_interrupted_recovery() {
     let err = sync::run(a.str(), false).await.unwrap_err();
     assert_eq!(err, "sync_webdav_http:503");
 
-    // 核实 DELETE 请求中 meta.json 排在第一位
+    // 核实 DELETE 请求中 meta 包排在第一位
     let deletes: Vec<String> = dav
         .requests()
         .into_iter()
@@ -886,11 +886,11 @@ async fn test_webdav_whole_work_delete_order_and_interrupted_recovery() {
         .collect();
     assert!(!deletes.is_empty());
     assert!(
-        deletes[0].ends_with("/meta.json"),
-        "meta.json must be deleted first, got order: {deletes:?}"
+        deletes[0].contains("/packs/meta-") && deletes[0].ends_with(".pack"),
+        "meta pack must be deleted first, got order: {deletes:?}"
     );
 
-    // 重试同步通过 recover_pending 完成全部剩余删除且另一端不会复生残骸
+    // 重试同步通过 recover_pending 完成全部剩余包清理且另一端不会复生残骸
     sync::run(a.str(), false).await.unwrap();
     sync::run(b.str(), false).await.unwrap();
     assert!(
@@ -899,6 +899,15 @@ async fn test_webdav_whole_work_delete_order_and_interrupted_recovery() {
             .iter()
             .all(|w| w.id != work.id),
         "deleted work must not resurrect on peer device"
+    );
+    assert!(
+        dav.state
+            .lock()
+            .unwrap()
+            .files
+            .keys()
+            .all(|k| !k.contains(&format!("/works/{}/packs/", work.id))),
+        "no stale packs should remain after whole-work delete recovery"
     );
 }
 
@@ -1004,37 +1013,61 @@ async fn test_webdav_encryption_policy_guard_and_cover_path_containment() {
 
     // 先以明文同步一次
     sync::run(a.str(), false).await.unwrap();
-    let remote_rel = format!("works/{}/files/files/%E5%B0%8F%E8%AF%B4/ch1.md", work.id);
-    assert_eq!(dav.get_raw(&remote_rel).unwrap(), secret_text);
+    let plain_manifest: Value = serde_json::from_slice(
+        &dav.get_raw(&format!("works/{}/manifest.json", work.id))
+            .unwrap(),
+    )
+    .unwrap();
+    let plain_pack = plain_manifest["files/小说/ch1.md"]["pack"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let plain_pack_bytes = dav
+        .get_raw(&format!("works/{}/{plain_pack}", work.id))
+        .unwrap();
+    assert_eq!(
+        ygg_rust_core::sync::pack::decode_pack(&plain_pack_bytes, |_| Ok(())).unwrap()
+            ["files/小说/ch1.md"],
+        secret_text
+    );
 
-    // 开启 encrypt_works = true 后再同步，必须重加密为密文，不再残留明文
+    // 开启 encrypt_works = true 后再同步，旧明文包须被移除，新包必须重加密为密文且不泄露文件名
     let mut cfg = config::load(a.str()).unwrap();
     cfg.encrypt_works = true;
     config::save(a.str(), cfg).unwrap();
     sync::run(a.str(), false).await.unwrap();
-    let after_bytes = dav.get_raw(&remote_rel).unwrap();
-    assert_ne!(after_bytes, secret_text);
+    let enc_manifest: Value = serde_json::from_slice(
+        &dav.get_raw(&format!("works/{}/manifest.json", work.id))
+            .unwrap(),
+    )
+    .unwrap();
+    let enc_pack = enc_manifest["files/小说/ch1.md"]["pack"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert_ne!(enc_pack, plain_pack);
+    assert!(dav
+        .get_raw(&format!("works/{}/{plain_pack}", work.id))
+        .is_none());
+    let after_bytes = dav
+        .get_raw(&format!("works/{}/{enc_pack}", work.id))
+        .unwrap();
+    let enc_json: Value = serde_json::from_slice(&after_bytes).unwrap();
+    assert_eq!(enc_json["format"], "ygg-enc-v1");
+    let after_text = String::from_utf8_lossy(&after_bytes);
     assert!(
-        !String::from_utf8_lossy(&after_bytes).contains("PLAINTEXT_SENTINEL"),
-        "remote file must be encrypted once encrypt_works is enabled"
+        !after_text.contains("PLAINTEXT_SENTINEL") && !after_text.contains("ch1.md"),
+        "remote pack must be encrypted without leaking plaintext or file names"
     );
 
-    // 篡改远端 meta.json 注入越界 cover_path，另一端同步必须拒绝
+    // 篡改远端 meta.json 注入越界 cover_path（伪造 YGGPACK1 meta 包），另一端同步必须拒绝
     let b = dav.device("enc-b");
-    let meta_rel = format!("works/{}/files/meta.json", work.id);
     let mut poisoned: WorldMeta = serde_json::from_slice(
         &fs::read(a.path().join("worlds").join(&work.id).join("meta.json")).unwrap(),
     )
     .unwrap();
     poisoned.cover_path = Some("../../secret.txt".into());
     let poisoned_bytes = serde_json::to_vec(&poisoned).unwrap();
-    dav.put_raw(&meta_rel, poisoned_bytes.clone());
-    let mut manifest: Value = serde_json::from_slice(
-        &dav.get_raw(&format!("works/{}/manifest.json", work.id))
-            .unwrap(),
-    )
-    .unwrap();
-    manifest["meta.json"]["encrypted"] = json!(false);
     let poisoned_sha = {
         use sha2::{Digest, Sha256};
         Sha256::digest(&poisoned_bytes)
@@ -1042,7 +1075,24 @@ async fn test_webdav_encryption_policy_guard_and_cover_path_containment() {
             .map(|b| format!("{b:02x}"))
             .collect::<String>()
     };
+    let poisoned_pack_rel = ygg_rust_core::sync::pack::compute_pack_rel(
+        "meta",
+        false,
+        &std::collections::BTreeMap::from([("meta.json".to_string(), poisoned_sha.clone())]),
+    );
+    let poisoned_pack_bytes = ygg_rust_core::sync::pack::encode_pack(
+        ygg_rust_core::sync::pack::PackCodec::Deflate,
+        &std::collections::BTreeMap::from([("meta.json".to_string(), poisoned_bytes)]),
+    )
+    .unwrap();
+    dav.put_raw(
+        &format!("works/{}/{poisoned_pack_rel}", work.id),
+        poisoned_pack_bytes,
+    );
+    let mut manifest = enc_manifest;
+    manifest["meta.json"]["encrypted"] = json!(false);
     manifest["meta.json"]["plain_sha256"] = json!(poisoned_sha);
+    manifest["meta.json"]["pack"] = json!(poisoned_pack_rel);
     dav.put_raw(
         &format!("works/{}/manifest.json", work.id),
         serde_json::to_vec(&manifest).unwrap(),
