@@ -2842,5 +2842,141 @@
       }
     }
   },
-  "libraryNewStorageNote": "未指定本地目录时，作品保存在应用数据目录中；创建后可随时点击「打开所在文件夹」或「导入来源资料」放入文件。"
+  "libraryNewStorageNote": "未指定本地目录时，作品保存在应用数据目录中；创建后可随时点击「打开所在文件夹」或「导入来源资料」放入文件。",
+  "ideActionImportNewWork": "导入新作品…",
+  "cardImportDialogTitle": "导入角色卡",
+  "cardImportCardSubtitle": "待导入角色卡：「{title}」",
+  "@cardImportCardSubtitle": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "cardImportNoticeBoth": "当前作品已有 {saves} 个存档，存在 {conflicts} 项同名冲突。",
+  "@cardImportNoticeBoth": {
+    "placeholders": {
+      "saves": {
+        "type": "int"
+      },
+      "conflicts": {
+        "type": "int"
+      }
+    }
+  },
+  "cardImportNoticeSaves": "当前作品已有 {saves} 个存档，继续写入可能影响既有进度。",
+  "@cardImportNoticeSaves": {
+    "placeholders": {
+      "saves": {
+        "type": "int"
+      }
+    }
+  },
+  "cardImportNoticeConflicts": "检测到 {conflicts} 项同名冲突，请确认处理方式。",
+  "@cardImportNoticeConflicts": {
+    "placeholders": {
+      "conflicts": {
+        "type": "int"
+      }
+    }
+  },
+  "cardImportIncomingSection": "待导入内容",
+  "cardImportConflictsSection": "同名冲突（{count}）",
+  "@cardImportConflictsSection": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "cardImportEmptyIncoming": "未检测到新增内容",
+  "cardImportCountRoles": "角色 {count}",
+  "@cardImportCountRoles": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "cardImportCountEntries": "条目 {count}",
+  "@cardImportCountEntries": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "cardImportCountSettings": "设定 {count}",
+  "@cardImportCountSettings": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "cardImportCountPresets": "预设 {count}",
+  "@cardImportCountPresets": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "cardImportGroupRoles": "角色",
+  "cardImportGroupEntries": "条目",
+  "cardImportGroupSettings": "设定",
+  "cardImportGroupPresets": "规范预设",
+  "cardImportModeNewWorkTitle": "新建独立作品",
+  "cardImportModeNewWorkDesc": "作为新作品创建并切换打开，当前作品保持不变。",
+  "cardImportModeMergeTitle": "并入当前作品",
+  "cardImportModeMergeDesc": "保留当前卡面、基础设定与存档，仅合入新增内容。",
+  "cardImportConflictSkip": "跳过同名项",
+  "cardImportConflictRename": "加后缀共存",
+  "cardImportModeOverwriteTitle": "覆盖同名内容",
+  "cardImportModeOverwriteDesc": "替换列出的同名角色或设定，可能影响已有存档。",
+  "cardImportConfirmNewWork": "新建作品",
+  "cardImportConfirmMerge": "确认并入",
+  "cardImportConfirmOverwrite": "确认覆盖",
+  "cardImportToastMergedSkip": "已并入「{title}」：写入 {written} 项，跳过 {skipped} 项",
+  "@cardImportToastMergedSkip": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      },
+      "written": {
+        "type": "int"
+      },
+      "skipped": {
+        "type": "int"
+      }
+    }
+  },
+  "cardImportToastMergedRename": "已并入「{title}」：写入 {written} 项，改名 {renamed} 项",
+  "@cardImportToastMergedRename": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      },
+      "written": {
+        "type": "int"
+      },
+      "renamed": {
+        "type": "int"
+      }
+    }
+  },
+  "cardImportToastOverwritten": "已导入「{title}」：写入 {written} 项，覆盖 {overwritten} 项",
+  "@cardImportToastOverwritten": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      },
+      "written": {
+        "type": "int"
+      },
+      "overwritten": {
+        "type": "int"
+      }
+    }
+  }
 }

@@ -8541,6 +8541,192 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'未指定本地目录时，作品保存在应用数据目录中；创建后可随时点击「打开所在文件夹」或「导入来源资料」放入文件。'**
   String get libraryNewStorageNote;
+
+  /// No description provided for @ideActionImportNewWork.
+  ///
+  /// In zh, this message translates to:
+  /// **'导入新作品…'**
+  String get ideActionImportNewWork;
+
+  /// No description provided for @cardImportDialogTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'导入角色卡'**
+  String get cardImportDialogTitle;
+
+  /// No description provided for @cardImportCardSubtitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'待导入角色卡：「{title}」'**
+  String cardImportCardSubtitle(String title);
+
+  /// No description provided for @cardImportNoticeBoth.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前作品已有 {saves} 个存档，存在 {conflicts} 项同名冲突。'**
+  String cardImportNoticeBoth(int saves, int conflicts);
+
+  /// No description provided for @cardImportNoticeSaves.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前作品已有 {saves} 个存档，继续写入可能影响既有进度。'**
+  String cardImportNoticeSaves(int saves);
+
+  /// No description provided for @cardImportNoticeConflicts.
+  ///
+  /// In zh, this message translates to:
+  /// **'检测到 {conflicts} 项同名冲突，请确认处理方式。'**
+  String cardImportNoticeConflicts(int conflicts);
+
+  /// No description provided for @cardImportIncomingSection.
+  ///
+  /// In zh, this message translates to:
+  /// **'待导入内容'**
+  String get cardImportIncomingSection;
+
+  /// No description provided for @cardImportConflictsSection.
+  ///
+  /// In zh, this message translates to:
+  /// **'同名冲突（{count}）'**
+  String cardImportConflictsSection(int count);
+
+  /// No description provided for @cardImportEmptyIncoming.
+  ///
+  /// In zh, this message translates to:
+  /// **'未检测到新增内容'**
+  String get cardImportEmptyIncoming;
+
+  /// No description provided for @cardImportCountRoles.
+  ///
+  /// In zh, this message translates to:
+  /// **'角色 {count}'**
+  String cardImportCountRoles(int count);
+
+  /// No description provided for @cardImportCountEntries.
+  ///
+  /// In zh, this message translates to:
+  /// **'条目 {count}'**
+  String cardImportCountEntries(int count);
+
+  /// No description provided for @cardImportCountSettings.
+  ///
+  /// In zh, this message translates to:
+  /// **'设定 {count}'**
+  String cardImportCountSettings(int count);
+
+  /// No description provided for @cardImportCountPresets.
+  ///
+  /// In zh, this message translates to:
+  /// **'预设 {count}'**
+  String cardImportCountPresets(int count);
+
+  /// No description provided for @cardImportGroupRoles.
+  ///
+  /// In zh, this message translates to:
+  /// **'角色'**
+  String get cardImportGroupRoles;
+
+  /// No description provided for @cardImportGroupEntries.
+  ///
+  /// In zh, this message translates to:
+  /// **'条目'**
+  String get cardImportGroupEntries;
+
+  /// No description provided for @cardImportGroupSettings.
+  ///
+  /// In zh, this message translates to:
+  /// **'设定'**
+  String get cardImportGroupSettings;
+
+  /// No description provided for @cardImportGroupPresets.
+  ///
+  /// In zh, this message translates to:
+  /// **'规范预设'**
+  String get cardImportGroupPresets;
+
+  /// No description provided for @cardImportModeNewWorkTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'新建独立作品'**
+  String get cardImportModeNewWorkTitle;
+
+  /// No description provided for @cardImportModeNewWorkDesc.
+  ///
+  /// In zh, this message translates to:
+  /// **'作为新作品创建并切换打开，当前作品保持不变。'**
+  String get cardImportModeNewWorkDesc;
+
+  /// No description provided for @cardImportModeMergeTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'并入当前作品'**
+  String get cardImportModeMergeTitle;
+
+  /// No description provided for @cardImportModeMergeDesc.
+  ///
+  /// In zh, this message translates to:
+  /// **'保留当前卡面、基础设定与存档，仅合入新增内容。'**
+  String get cardImportModeMergeDesc;
+
+  /// No description provided for @cardImportConflictSkip.
+  ///
+  /// In zh, this message translates to:
+  /// **'跳过同名项'**
+  String get cardImportConflictSkip;
+
+  /// No description provided for @cardImportConflictRename.
+  ///
+  /// In zh, this message translates to:
+  /// **'加后缀共存'**
+  String get cardImportConflictRename;
+
+  /// No description provided for @cardImportModeOverwriteTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'覆盖同名内容'**
+  String get cardImportModeOverwriteTitle;
+
+  /// No description provided for @cardImportModeOverwriteDesc.
+  ///
+  /// In zh, this message translates to:
+  /// **'替换列出的同名角色或设定，可能影响已有存档。'**
+  String get cardImportModeOverwriteDesc;
+
+  /// No description provided for @cardImportConfirmNewWork.
+  ///
+  /// In zh, this message translates to:
+  /// **'新建作品'**
+  String get cardImportConfirmNewWork;
+
+  /// No description provided for @cardImportConfirmMerge.
+  ///
+  /// In zh, this message translates to:
+  /// **'确认并入'**
+  String get cardImportConfirmMerge;
+
+  /// No description provided for @cardImportConfirmOverwrite.
+  ///
+  /// In zh, this message translates to:
+  /// **'确认覆盖'**
+  String get cardImportConfirmOverwrite;
+
+  /// No description provided for @cardImportToastMergedSkip.
+  ///
+  /// In zh, this message translates to:
+  /// **'已并入「{title}」：写入 {written} 项，跳过 {skipped} 项'**
+  String cardImportToastMergedSkip(String title, int written, int skipped);
+
+  /// No description provided for @cardImportToastMergedRename.
+  ///
+  /// In zh, this message translates to:
+  /// **'已并入「{title}」：写入 {written} 项，改名 {renamed} 项'**
+  String cardImportToastMergedRename(String title, int written, int renamed);
+
+  /// No description provided for @cardImportToastOverwritten.
+  ///
+  /// In zh, this message translates to:
+  /// **'已导入「{title}」：写入 {written} 项，覆盖 {overwritten} 项'**
+  String cardImportToastOverwritten(String title, int written, int overwritten);
 }
 
 class _AppLocalizationsDelegate

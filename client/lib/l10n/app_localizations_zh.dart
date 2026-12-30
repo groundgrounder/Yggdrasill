@@ -4618,4 +4618,125 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String get libraryNewStorageNote =>
       '未指定本地目录时，作品保存在应用数据目录中；创建后可随时点击「打开所在文件夹」或「导入来源资料」放入文件。';
+
+  @override
+  String get ideActionImportNewWork => '导入新作品…';
+
+  @override
+  String get cardImportDialogTitle => '导入角色卡';
+
+  @override
+  String cardImportCardSubtitle(String title) {
+    return '待导入角色卡：「$title」';
+  }
+
+  @override
+  String cardImportNoticeBoth(int saves, int conflicts) {
+    return '当前作品已有 $saves 个存档，存在 $conflicts 项同名冲突。';
+  }
+
+  @override
+  String cardImportNoticeSaves(int saves) {
+    return '当前作品已有 $saves 个存档，继续写入可能影响既有进度。';
+  }
+
+  @override
+  String cardImportNoticeConflicts(int conflicts) {
+    return '检测到 $conflicts 项同名冲突，请确认处理方式。';
+  }
+
+  @override
+  String get cardImportIncomingSection => '待导入内容';
+
+  @override
+  String cardImportConflictsSection(int count) {
+    return '同名冲突（$count）';
+  }
+
+  @override
+  String get cardImportEmptyIncoming => '未检测到新增内容';
+
+  @override
+  String cardImportCountRoles(int count) {
+    return '角色 $count';
+  }
+
+  @override
+  String cardImportCountEntries(int count) {
+    return '条目 $count';
+  }
+
+  @override
+  String cardImportCountSettings(int count) {
+    return '设定 $count';
+  }
+
+  @override
+  String cardImportCountPresets(int count) {
+    return '预设 $count';
+  }
+
+  @override
+  String get cardImportGroupRoles => '角色';
+
+  @override
+  String get cardImportGroupEntries => '条目';
+
+  @override
+  String get cardImportGroupSettings => '设定';
+
+  @override
+  String get cardImportGroupPresets => '规范预设';
+
+  @override
+  String get cardImportModeNewWorkTitle => '新建独立作品';
+
+  @override
+  String get cardImportModeNewWorkDesc => '作为新作品创建并切换打开，当前作品保持不变。';
+
+  @override
+  String get cardImportModeMergeTitle => '并入当前作品';
+
+  @override
+  String get cardImportModeMergeDesc => '保留当前卡面、基础设定与存档，仅合入新增内容。';
+
+  @override
+  String get cardImportConflictSkip => '跳过同名项';
+
+  @override
+  String get cardImportConflictRename => '加后缀共存';
+
+  @override
+  String get cardImportModeOverwriteTitle => '覆盖同名内容';
+
+  @override
+  String get cardImportModeOverwriteDesc => '替换列出的同名角色或设定，可能影响已有存档。';
+
+  @override
+  String get cardImportConfirmNewWork => '新建作品';
+
+  @override
+  String get cardImportConfirmMerge => '确认并入';
+
+  @override
+  String get cardImportConfirmOverwrite => '确认覆盖';
+
+  @override
+  String cardImportToastMergedSkip(String title, int written, int skipped) {
+    return '已并入「$title」：写入 $written 项，跳过 $skipped 项';
+  }
+
+  @override
+  String cardImportToastMergedRename(String title, int written, int renamed) {
+    return '已并入「$title」：写入 $written 项，改名 $renamed 项';
+  }
+
+  @override
+  String cardImportToastOverwritten(
+    String title,
+    int written,
+    int overwritten,
+  ) {
+    return '已导入「$title」：写入 $written 项，覆盖 $overwritten 项';
+  }
 }

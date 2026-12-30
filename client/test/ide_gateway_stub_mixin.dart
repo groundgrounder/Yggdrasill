@@ -404,6 +404,23 @@ mixin IdeGatewayStubMixin implements YggEngineGateway {
   );
 
   @override
+  Future<String> workspacePreviewCardImport({
+    required String appDataDir,
+    required String cardPath,
+    required String targetDir,
+    String? worldId,
+  }) async =>
+      '{"ok":true,"cardTitle":"","cardForm":"single_character","isEmptyTarget":true,"saveCount":0,"hasProgressSave":false,"archivePrefix":"来源资料/原卡拆包","incoming":{"roles":[],"entries":[],"settings":[],"presets":[],"counts":{"roles":0,"entries":0,"settings":0,"presets":0,"total":0}},"conflicts":{"roles":[],"entries":[],"settings":[],"presets":[],"total":0},"writes":{},"deletes":[],"stats":{"writtenCount":0,"skippedCount":0,"renamedCount":0,"overwrittenCount":0}}';
+
+  @override
+  Future<String> workspaceImportCardWithMode({
+    required String cardPath,
+    required String targetDir,
+    String optionsJson = '{}',
+  }) async =>
+      '{"ok":true,"rootPath":"","title":"","cardForm":"single_character","mode":"merge_skip","archivePrefix":"来源资料/原卡拆包","fileCount":0,"deletedCount":0,"stats":{"writtenCount":0,"skippedCount":0,"renamedCount":0,"overwrittenCount":0}}';
+
+  @override
   Future<String> workspaceImportCardIntoDir({
     required String cardPath,
     required String targetDir,

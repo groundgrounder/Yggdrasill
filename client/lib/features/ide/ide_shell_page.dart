@@ -31,6 +31,7 @@ import '../workbench/workbench_pane_tree.dart';
 import '../workbench/workbench_pane_view.dart';
 import '../workbench/workbench_rail_and_drawer.dart';
 import '../workbench/workbench_status_bar.dart';
+import 'card_import_conflict_dialog.dart';
 import 'ide_bottom_panel.dart';
 import 'ide_command_palette.dart';
 import 'ide_diff_viewer.dart';
@@ -136,6 +137,8 @@ class IdeShellPage extends StatefulWidget {
     this.onRevealFolderOverride,
     this.onPickImportSourcesOverride,
     this.onPickStPresetOverride,
+    this.onPickCardOverride,
+    this.onPickNewWorkOverride,
     this.initialVisuals,
   });
 
@@ -183,6 +186,10 @@ class IdeShellPage extends StatefulWidget {
   final Future<List<String>> Function()? onPickImportSourcesOverride;
   @visibleForTesting
   final Future<StPresetPickedFile?> Function()? onPickStPresetOverride;
+  @visibleForTesting
+  final Future<String?> Function()? onPickCardOverride;
+  @visibleForTesting
+  final Future<String?> Function()? onPickNewWorkOverride;
   @visibleForTesting
   final IdeWorldVisualsModel? initialVisuals;
 
@@ -1964,31 +1971,154 @@ class _IdeShellPageState extends State<IdeShellPage> {
     }
   }
 
+  Future<void> _createNewWorkFromCardPath(String path) async {
+    final l10n = AppLocalizations.of(context)!;
+    final lower = path.toLowerCase();
+    final WorldMeta imported;
+    if (lower.endsWith('.zip')) {
+      imported = await widget.gateway.packageImportWorldZip(
+        appDataDir: widget.appDataDir,
+        zipPath: path,
+      );
+    } else {
+      imported = await widget.gateway.packageImportCard(
+        appDataDir: widget.appDataDir,
+        filePath: path,
+      );
+    }
+    if (!mounted) return;
+    await _loadAvailableWorldsQuietly();
+    if (!mounted) return;
+    _showSnack(l10n.libraryImportSuccess(imported.title));
+    await _switchProject(sandboxWorldId: imported.id);
+  }
+
+  Future<void> _importNewWork() async {
+    final l10n = AppLocalizations.of(context)!;
+    final String? path;
+    final pickerOverride = widget.onPickNewWorkOverride;
+    if (pickerOverride != null) {
+      path = await pickerOverride();
+    } else {
+      final picked = await FilePicker.pickFiles(
+        dialogTitle: l10n.ideActionImportNewWork,
+        type: FileType.custom,
+        allowedExtensions: const <String>['png', 'json', 'zip'],
+      );
+      path = picked.isEmpty ? null : picked.first.path;
+    }
+    if (path == null || path.isEmpty || !mounted) return;
+
+    try {
+      await _createNewWorkFromCardPath(path);
+    } catch (err) {
+      if (mounted) {
+        _showSnack(l10n.libraryImportError(err.toString()));
+      }
+    }
+  }
+
   Future<void> _importOldCardHere() async {
     final snap = _snapshot;
     if (snap == null) return;
     final l10n = AppLocalizations.of(context)!;
-    final picked = await FilePicker.pickFiles(
-      dialogTitle: l10n.ideToolImportCard,
-      type: FileType.custom,
-      allowedExtensions: const <String>['png', 'json'],
-    );
-    if (picked.isEmpty) return;
-    final path = picked.first.path;
-    if (path == null || path.isEmpty) return;
+    final String? path;
+    final pickerOverride = widget.onPickCardOverride;
+    if (pickerOverride != null) {
+      path = await pickerOverride();
+    } else {
+      final picked = await FilePicker.pickFiles(
+        dialogTitle: l10n.ideToolImportCard,
+        type: FileType.custom,
+        allowedExtensions: const <String>['png', 'json'],
+      );
+      path = picked.isEmpty ? null : picked.first.path;
+    }
+    if (path == null || path.isEmpty || !mounted) return;
 
     try {
-      final raw = await widget.gateway.workspaceImportCardIntoDir(
+      final previewRaw = await widget.gateway.workspacePreviewCardImport(
+        appDataDir: widget.appDataDir,
         cardPath: path,
         targetDir: snap.rootPath,
+        worldId: _isLocalProject ? null : _activeSandboxWorldId,
+      );
+      if (!mounted) return;
+      final previewMap = jsonDecode(previewRaw) as Map<String, dynamic>;
+      final preview = CardImportPreview.fromJson(previewMap);
+
+      if (preview.isEmptyTarget) {
+        final raw = await widget.gateway.workspaceImportCardWithMode(
+          cardPath: path,
+          targetDir: snap.rootPath,
+          optionsJson: jsonEncode(const <String, String>{'mode': 'direct'}),
+        );
+        final map = jsonDecode(raw) as Map<String, dynamic>;
+        final count = (map['fileCount'] as num?)?.toInt() ?? 0;
+        await _handleWorkspaceMutatedByAgentOrSync();
+        if (mounted) {
+          _showSnack(l10n.ideToastImportedCard(count));
+        }
+        return;
+      }
+
+      final action = await CardImportConflictDialog.show(
+        context,
+        preview: preview,
+      );
+      if (action == null || !mounted) return;
+
+      if (action == CardImportActionMode.newWork) {
+        await _createNewWorkFromCardPath(path);
+        return;
+      }
+
+      final mode = switch (action) {
+        CardImportActionMode.mergeSkip => 'merge_skip',
+        CardImportActionMode.mergeRename => 'merge_rename',
+        CardImportActionMode.overwrite => 'overwrite',
+        CardImportActionMode.newWork => 'merge_skip',
+      };
+      final raw = await widget.gateway.workspaceImportCardWithMode(
+        cardPath: path,
+        targetDir: snap.rootPath,
+        optionsJson: jsonEncode(<String, String>{'mode': mode}),
       );
       final map = jsonDecode(raw) as Map<String, dynamic>;
-      final count = (map['fileCount'] as num?)?.toInt() ?? 0;
-      await _reloadDiskSnapshotPreserveTabs();
-      await _runInspect();
-      _showSnack(l10n.ideToastImportedCard(count));
+      final stats = map['stats'] as Map<String, dynamic>? ?? const <String, dynamic>{};
+      final written = (stats['writtenCount'] as num?)?.toInt() ??
+          ((map['fileCount'] as num?)?.toInt() ?? 0);
+      final skipped = (stats['skippedCount'] as num?)?.toInt() ?? 0;
+      final renamed = (stats['renamedCount'] as num?)?.toInt() ?? 0;
+      final overwritten = (stats['overwrittenCount'] as num?)?.toInt() ?? 0;
+      final title = (map['title']?.toString() ?? '').trim().isNotEmpty
+          ? map['title'].toString().trim()
+          : preview.cardTitle;
+      await _handleWorkspaceMutatedByAgentOrSync();
+      if (!mounted) return;
+      final toast = switch (action) {
+        CardImportActionMode.mergeSkip => l10n.cardImportToastMergedSkip(
+          title,
+          written,
+          skipped,
+        ),
+        CardImportActionMode.mergeRename => l10n.cardImportToastMergedRename(
+          title,
+          written,
+          renamed,
+        ),
+        CardImportActionMode.overwrite => l10n.cardImportToastOverwritten(
+          title,
+          written,
+          overwritten,
+        ),
+        CardImportActionMode.newWork => l10n.libraryImportSuccess(title),
+      };
+      _showSnack(toast);
     } catch (err) {
-      _showSnack(l10n.ideToastOperationError(err.toString()));
+      if (mounted) {
+        _showSnack(l10n.ideToastOperationError(err.toString()));
+      }
     }
   }
 
@@ -2258,6 +2388,13 @@ class _IdeShellPageState extends State<IdeShellPage> {
         subtitle: l10n.ideExplorerSectionSourceMaterials,
         icon: YggIcons.importFile,
         onExecute: () => unawaited(_importSourceMaterials()),
+      ),
+      IdePaletteCommand(
+        id: 'import_new_work',
+        title: l10n.ideActionImportNewWork,
+        subtitle: l10n.ideWelcomeProjectsTitle,
+        icon: YggIcons.plus,
+        onExecute: () => unawaited(_importNewWork()),
       ),
       IdePaletteCommand(
         id: 'import_st_preset',
@@ -2721,6 +2858,10 @@ class _IdeShellPageState extends State<IdeShellPage> {
                 : null,
           ),
           PlatformMenuItem(
+            label: l10n.ideActionImportNewWork,
+            onSelected: () => unawaited(_importNewWork()),
+          ),
+          PlatformMenuItem(
             label: l10n.normsImportStAction,
             onSelected: () => unawaited(_openImportStPresetFromWorkbench()),
           ),
@@ -3095,6 +3236,8 @@ class _IdeShellPageState extends State<IdeShellPage> {
           unawaited(_handleBackToWelcome());
         } else if (value == '__reveal_folder__') {
           unawaited(_revealWorkspaceFolder());
+        } else if (value == '__import_new_work__') {
+          unawaited(_importNewWork());
         } else if (value == '__open_local__') {
           _pickAndSwitchLocalProject();
         } else if (value.startsWith('local:')) {
@@ -3186,6 +3329,20 @@ class _IdeShellPageState extends State<IdeShellPage> {
             ),
           );
         }
+        entries.add(
+          PopupMenuItem<String>(
+            key: const Key('ide-menu-import-new-work'),
+            value: '__import_new_work__',
+            height: 36,
+            child: Row(
+              children: <Widget>[
+                Icon(YggIcons.importFile, size: 15, color: tokens.inkSecondary),
+                const SizedBox(width: 8),
+                Text(l10n.ideActionImportNewWork),
+              ],
+            ),
+          ),
+        );
         entries.add(
           PopupMenuItem<String>(
             value: '__open_local__',

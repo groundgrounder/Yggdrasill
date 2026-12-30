@@ -14,6 +14,7 @@ import 'package:yggdrasill_client/features/ide/ide_welcome_page.dart';
 import 'package:yggdrasill_client/features/ide/ide_yaml_editor.dart';
 import 'package:yggdrasill_client/features/library/library_page.dart';
 import 'package:yggdrasill_client/features/novel/novel_world_ref_sheet.dart';
+import 'package:yggdrasill_client/features/workbench/workbench_rail_and_drawer.dart';
 import 'package:yggdrasill_client/l10n/app_localizations.dart';
 import 'package:yggdrasill_client/models/ide_models.dart';
 import 'package:yggdrasill_client/models/novel_models.dart';
@@ -1471,4 +1472,251 @@ void main() {
       isNotNull,
     );
   });
+
+  testWidgets('非空有存档作品导入角色卡弹出冲突确认窗并按模式分发，作品切换菜单支持导入新作品', (
+    WidgetTester tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1280, 820));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    final gw = _CardMergeTestGateway();
+    final settings = AppSettings(
+      themeMode: 'light',
+      themePreset: 'gallery',
+      fontSize: 16,
+      lineHeight: 1.75,
+      primaryModel: defaultAppSettings().primaryModel,
+      separateBookkeeper: false,
+      bookkeeperModel: defaultAppSettings().bookkeeperModel,
+      bookkeeperResponseMode: 'prompt_json',
+      recentLocalProjects: const <RecentLocalProject>[],
+      allowEditBuiltinSkills: false,
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: YggTheme.light(),
+        locale: const Locale('zh'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: IdeShellPage(
+          gateway: gw,
+          appDataDir: '/virtual/app_data',
+          settings: settings,
+          onSettingsUpdated: (_) {},
+          themeMode: ThemeMode.light,
+          onToggleTheme: () {},
+          initialRootPath: '/virtual/sanguo',
+          initialSnapshot: gw.buildSnapshot(),
+          initialSidebarExpanded: true,
+          initialSidebarSection: WorkbenchSidebarSection.tools,
+          enableExternalPolling: false,
+          onPickCardOverride: () async => '/virtual/incoming_card.json',
+          onPickNewWorkOverride: () async => '/virtual/new_work_card.png',
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // 1. 点击「工具 -> 导入角色卡…」应先预检并弹窗，绝不静默写入
+    await tester.tap(find.byKey(const Key('wb-tool-import-card')));
+    await tester.pumpAndSettle();
+    expect(gw.previewCalls, 1);
+    expect(gw.importWithModeCalls, isEmpty);
+    expect(find.byKey(const Key('card-import-conflict-dialog')), findsOneWidget);
+    expect(find.byKey(const Key('card-import-notice-banner')), findsOneWidget);
+    expect(find.textContaining('2 个存档'), findsOneWidget);
+    expect(find.textContaining('4 项同名冲突'), findsOneWidget);
+    expect(find.text('苏晚晴'), findsOneWidget);
+    expect(find.text('地点：星图图书馆'), findsOneWidget);
+    expect(find.text('世界背景：校园地理'), findsOneWidget);
+    expect(find.text('文风：现代文风'), findsOneWidget);
+
+    // 取消不写入
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('card-import-conflict-dialog')), findsNothing);
+    expect(gw.importWithModeCalls, isEmpty);
+
+    // 2. 默认选中「并入当前作品」+「跳过同名项」
+    await tester.tap(find.byKey(const Key('wb-tool-import-card')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('card-import-confirm-btn')));
+    await tester.pumpAndSettle();
+    expect(gw.importWithModeCalls, <String>['merge_skip']);
+
+    // 3. 切换「加后缀共存」
+    await tester.tap(find.byKey(const Key('wb-tool-import-card')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('card-import-conflict-rename')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('card-import-confirm-btn')));
+    await tester.pumpAndSettle();
+    expect(gw.importWithModeCalls, <String>['merge_skip', 'merge_rename']);
+
+    // 4. 切换「覆盖同名内容」，确认按钮切换警示文案
+    await tester.tap(find.byKey(const Key('wb-tool-import-card')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('card-import-mode-overwrite')));
+    await tester.pumpAndSettle();
+    expect(find.text('确认覆盖'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('card-import-confirm-btn')));
+    await tester.pumpAndSettle();
+    expect(gw.importWithModeCalls, <String>[
+      'merge_skip',
+      'merge_rename',
+      'overwrite',
+    ]);
+
+    // 5. 切换「新建独立作品」触发 packageImportCard 并切换工作区
+    await tester.tap(find.byKey(const Key('wb-tool-import-card')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('card-import-mode-new-work')));
+    await tester.pumpAndSettle();
+    expect(find.text('新建作品'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('card-import-confirm-btn')));
+    await tester.pumpAndSettle();
+    expect(gw.importedCardPaths, <String>['/virtual/incoming_card.json']);
+    expect(gw.openedSandboxWorldIds, <String>['world-new-1']);
+
+    // 6. 左上角作品切换菜单「导入新作品…」直接导入为新作品并切换
+    await tester.tap(find.byKey(const Key('ide-project-switcher')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('ide-menu-import-new-work')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('ide-menu-import-new-work')));
+    await tester.pumpAndSettle();
+    expect(gw.importedCardPaths, <String>[
+      '/virtual/incoming_card.json',
+      '/virtual/new_work_card.png',
+    ]);
+    expect(gw.openedSandboxWorldIds, <String>['world-new-1', 'world-new-2']);
+  });
+}
+
+class _CardMergeTestGateway extends _InMemoryIdeGateway {
+  int previewCalls = 0;
+  final List<String> importWithModeCalls = <String>[];
+  final List<String> importedCardPaths = <String>[];
+  final List<String> openedSandboxWorldIds = <String>[];
+  int _nextWorldSeq = 1;
+
+  @override
+  Future<String> workspacePreviewCardImport({
+    required String appDataDir,
+    required String cardPath,
+    required String targetDir,
+    String? worldId,
+  }) async {
+    previewCalls++;
+    return jsonEncode(<String, Object?>{
+      'ok': true,
+      'cardTitle': '海雾新篇',
+      'cardForm': 'multi_or_world',
+      'isEmptyTarget': false,
+      'saveCount': 2,
+      'hasProgressSave': true,
+      'incoming': <String, Object?>{
+        'roles': const <String>['苏晚晴', '周明远'],
+        'entries': const <String>['地点：星图图书馆', '地点：观潮长廊'],
+        'settings': const <String>['世界背景：校园地理'],
+        'presets': const <String>['文风：现代文风'],
+        'counts': <String, int>{
+          'roles': 2,
+          'entries': 2,
+          'settings': 1,
+          'presets': 1,
+          'total': 6,
+        },
+      },
+      'conflicts': <String, Object?>{
+        'roles': const <String>['苏晚晴'],
+        'entries': const <String>['地点：星图图书馆'],
+        'settings': const <String>['世界背景：校园地理'],
+        'presets': const <String>['文风：现代文风'],
+        'total': 4,
+      },
+    });
+  }
+
+  @override
+  Future<String> workspaceImportCardWithMode({
+    required String cardPath,
+    required String targetDir,
+    String optionsJson = '{}',
+  }) async {
+    final map = jsonDecode(optionsJson) as Map<String, dynamic>;
+    final mode = (map['mode'] ?? '').toString();
+    importWithModeCalls.add(mode);
+    return jsonEncode(<String, Object?>{
+      'ok': true,
+      'rootPath': targetDir,
+      'title': '海雾新篇',
+      'cardForm': 'multi_or_world',
+      'mode': mode,
+      'fileCount': 8,
+      'deletedCount': mode == 'overwrite' ? 1 : 0,
+      'stats': <String, int>{
+        'writtenCount': 8,
+        'skippedCount': mode == 'merge_skip' ? 4 : 0,
+        'renamedCount': mode == 'merge_rename' ? 4 : 0,
+        'overwrittenCount': mode == 'overwrite' ? 4 : 0,
+      },
+    });
+  }
+
+  @override
+  Future<WorldMeta> packageImportCard({
+    required String appDataDir,
+    required String filePath,
+  }) async {
+    importedCardPaths.add(filePath);
+    final id = 'world-new-${_nextWorldSeq++}';
+    final meta = WorldMeta(
+      id: id,
+      title: '独立新作品',
+      subtitle: '角色卡',
+      sourceType: 'imported_card',
+      createdAt: '2026-12-30T00:00:00Z',
+      updatedAt: '2026-12-30T00:00:00Z',
+      activeSaveId: 'save-1',
+      currentFloor: 0,
+      currentTime: '',
+      currentLocation: '',
+      pendingGrowthCount: 0,
+      hasOriginCard: false,
+      novelChapterCount: 0,
+    );
+    worlds.add(meta);
+    return meta;
+  }
+
+  @override
+  Future<String> workspaceOpenSandboxWorld({
+    required String appDataDir,
+    required String worldId,
+  }) async {
+    openedSandboxWorldIds.add(worldId);
+    final snap = buildSnapshot();
+    return jsonEncode(<String, Object?>{
+      'ok': true,
+      'rootPath': '/virtual/worlds/$worldId/files',
+      'title': '独立新作品',
+      'fileCount': snap.fileCount,
+      'nodes': snap.nodes
+          .map(
+            (n) => <String, Object?>{
+              'path': n.path,
+              'name': n.name,
+              'section': n.section,
+              'is_dir': n.isDir,
+              'size': n.size,
+              'fingerprint': n.fingerprint,
+            },
+          )
+          .toList(),
+      'files': snap.files,
+      'fingerprints': snap.fingerprints,
+      'recentProjects': const <Object>[],
+    });
+  }
 }
