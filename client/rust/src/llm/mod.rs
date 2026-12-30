@@ -6,9 +6,65 @@ use std::time::{Duration, Instant};
 
 use futures_util::StreamExt;
 use reqwest::header::{HeaderMap, HeaderName, HeaderValue, ACCEPT, AUTHORIZATION, CONTENT_TYPE};
+use ring::rand::{SecureRandom, SystemRandom};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
+
+pub const HEADER_SESSION_ID: &str = "x-session-id";
+pub const CLIENT_USER_AGENT: &str = concat!("Yggdrasill/", env!("CARGO_PKG_VERSION"));
+
+fn format_ses_hex16(bytes: [u8; 16]) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut out = String::with_capacity(4 + 32);
+    out.push_str("ses_");
+    for byte in bytes {
+        out.push(HEX[(byte >> 4) as usize] as char);
+        out.push(HEX[(byte & 0x0f) as usize] as char);
+    }
+    out
+}
+
+/// Normalize or generate a privacy-safe ASCII `x-session-id` header value.
+pub fn resolve_session_header_value(raw: Option<&str>) -> String {
+    if let Some(trimmed) = raw
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .filter(|s| !s.eq_ignore_ascii_case("null") && !s.eq_ignore_ascii_case("undefined"))
+    {
+        if trimmed.starts_with("ses_")
+            && (8..=128).contains(&trimmed.len())
+            && trimmed.bytes().all(|b| (0x21..=0x7E).contains(&b))
+        {
+            return trimmed.to_string();
+        }
+        let digest = Sha256::digest(trimmed.as_bytes());
+        let mut prefix = [0u8; 16];
+        prefix.copy_from_slice(&digest[..16]);
+        return format_ses_hex16(prefix);
+    }
+
+    let mut random_bytes = [0u8; 16];
+    if SystemRandom::new().fill(&mut random_bytes).is_ok() {
+        return format_ses_hex16(random_bytes);
+    }
+
+    let mut hasher = Sha256::new();
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    hasher.update(nanos.to_le_bytes());
+    hasher.update(
+        NEXT_INSTANCE_ID
+            .fetch_add(1, Ordering::Relaxed)
+            .to_le_bytes(),
+    );
+    let digest = hasher.finalize();
+    random_bytes.copy_from_slice(&digest[..16]);
+    format_ses_hex16(random_bytes)
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum LlmResponseMode {
@@ -99,11 +155,25 @@ fn apply_request_headers(
         headers.insert(AUTHORIZATION, auth_value);
     }
     for (name, value) in extra_headers {
+        let trimmed_name = name.trim();
+        if trimmed_name.eq_ignore_ascii_case(HEADER_SESSION_ID) {
+            let normalized = resolve_session_header_value(Some(value));
+            let header_val = HeaderValue::from_str(&normalized)
+                .map_err(|e| format!("无效自定义请求头值 {trimmed_name}：{e}"))?;
+            headers.insert(HeaderName::from_static(HEADER_SESSION_ID), header_val);
+            continue;
+        }
         let header_name = HeaderName::from_bytes(name.as_bytes())
             .map_err(|e| format!("无效自定义请求头名称 {name}：{e}"))?;
         let header_val =
             HeaderValue::from_str(value).map_err(|e| format!("无效自定义请求头值 {name}：{e}"))?;
         headers.insert(header_name, header_val);
+    }
+    if !headers.contains_key(HEADER_SESSION_ID) {
+        let generated = resolve_session_header_value(None);
+        let header_val =
+            HeaderValue::from_str(&generated).map_err(|e| format!("生成会话请求头失败：{e}"))?;
+        headers.insert(HeaderName::from_static(HEADER_SESSION_ID), header_val);
     }
     Ok(())
 }
@@ -218,6 +288,7 @@ fn shared_http_client() -> Result<&'static reqwest::Client, String> {
     let client = HTTP_CLIENT.get_or_init(|| {
         reqwest::Client::builder()
             .use_rustls_tls()
+            .user_agent(CLIENT_USER_AGENT)
             .connect_timeout(LLM_CONNECT_TIMEOUT)
             .build()
             .map_err(|e| format!("初始化 rustls HTTP 客户端失败：{e}"))
@@ -1824,6 +1895,142 @@ mod unit_tests {
                 .to_ascii_lowercase()
                 .contains(&format!("x-api-key: {header_secret}")),
             "agent 流式请求未透传 X-API-Key：{raw_headers2}"
+        );
+    }
+
+    fn extract_header_value(raw_headers: &str, target: &str) -> Option<String> {
+        raw_headers.lines().find_map(|line| {
+            let (name, value) = line.split_once(':')?;
+            name.trim()
+                .eq_ignore_ascii_case(target)
+                .then(|| value.trim().to_string())
+        })
+    }
+
+    fn is_hashed_ses_id(value: &str) -> bool {
+        value.len() == 36
+            && value.starts_with("ses_")
+            && value[4..]
+                .bytes()
+                .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+    }
+
+    #[test]
+    fn test_resolve_session_header_value() {
+        let passthrough = "ses_0123456789abcdef_custom-ID";
+        assert_eq!(resolve_session_header_value(Some(passthrough)), passthrough);
+        assert_eq!(
+            resolve_session_header_value(Some(&format!("  {passthrough}  "))),
+            passthrough
+        );
+
+        let too_short = resolve_session_header_value(Some("ses_123"));
+        assert!(is_hashed_ses_id(&too_short));
+        assert_ne!(too_short, "ses_123");
+
+        let structured_key = "novel:雨夜长街:第一章-秘密标题";
+        let hashed_a = resolve_session_header_value(Some(structured_key));
+        let hashed_b = resolve_session_header_value(Some(structured_key));
+        assert_eq!(hashed_a, hashed_b);
+        assert!(is_hashed_ses_id(&hashed_a));
+        assert!(!hashed_a.contains("雨夜长街"));
+        assert!(!hashed_a.contains("秘密标题"));
+        assert!(!hashed_a.contains("novel:"));
+
+        let other_hashed = resolve_session_header_value(Some("novel:雨夜长街:第二章"));
+        assert_ne!(hashed_a, other_hashed);
+
+        for empty in [None, Some(""), Some("   "), Some("null"), Some("UNDEFINED")] {
+            let first = resolve_session_header_value(empty);
+            let second = resolve_session_header_value(empty);
+            assert!(is_hashed_ses_id(&first), "unexpected id: {first}");
+            assert!(is_hashed_ses_id(&second), "unexpected id: {second}");
+            assert_ne!(first, second);
+        }
+    }
+
+    #[tokio::test]
+    async fn test_transport_sends_user_agent_and_session_headers() {
+        // list_models sends User-Agent
+        let (models_ep, models_handle) = mock_http_response(
+            "200 OK",
+            "application/json",
+            r#"{"data":[{"id":"m1"}]}"#.into(),
+        )
+        .await;
+        let models = list_models(&models_ep, "sk-test").await.unwrap();
+        assert_eq!(models, vec!["m1".to_string()]);
+        let models_headers = models_handle.await.unwrap();
+        assert_eq!(
+            extract_header_value(&models_headers, "user-agent").as_deref(),
+            Some(CLIENT_USER_AGENT)
+        );
+
+        // Two test_connection calls send User-Agent and distinct random x-session-id values
+        let ok_sse = format!(
+            "data: {}\r\n\r\ndata: [DONE]\r\n\r\n",
+            json!({"choices":[{"delta":{"content":"OK"}}]})
+        );
+        let (tc_ep1, tc_handle1) =
+            mock_http_response("200 OK", "text/event-stream", ok_sse.clone()).await;
+        let tc1 = test_connection(tc_ep1, "sk-test".into(), "m1".into()).await;
+        assert!(tc1.ok);
+        let tc_headers1 = tc_handle1.await.unwrap();
+
+        let (tc_ep2, tc_handle2) =
+            mock_http_response("200 OK", "text/event-stream", ok_sse.clone()).await;
+        let tc2 = test_connection(tc_ep2, "sk-test".into(), "m1".into()).await;
+        assert!(tc2.ok);
+        let tc_headers2 = tc_handle2.await.unwrap();
+
+        assert_eq!(
+            extract_header_value(&tc_headers1, "user-agent").as_deref(),
+            Some(CLIENT_USER_AGENT)
+        );
+        assert_eq!(
+            extract_header_value(&tc_headers2, "user-agent").as_deref(),
+            Some(CLIENT_USER_AGENT)
+        );
+        let tc_ses1 = extract_header_value(&tc_headers1, HEADER_SESSION_ID).unwrap();
+        let tc_ses2 = extract_header_value(&tc_headers2, HEADER_SESSION_ID).unwrap();
+        assert!(is_hashed_ses_id(&tc_ses1));
+        assert!(is_hashed_ses_id(&tc_ses2));
+        assert_ne!(tc_ses1, tc_ses2);
+
+        // stream_chat_completion and stream_agent_chat normalize structured session keys deterministically
+        let session_key = "play:雾港档案:存档甲";
+        let expected_ses = resolve_session_header_value(Some(session_key));
+        let (s_ep1, s_handle1) =
+            mock_http_response("200 OK", "text/event-stream", ok_sse.clone()).await;
+        let mut req1 = stream_test_request(s_ep1);
+        req1.extra_headers = vec![("X-Session-Id".into(), session_key.into())];
+        stream_chat_completion(req1, |_| Ok(())).await.unwrap();
+        let s_headers1 = s_handle1.await.unwrap();
+
+        let (s_ep2, s_handle2) = mock_http_response("200 OK", "text/event-stream", ok_sse).await;
+        let mut req2 = stream_test_request(s_ep2);
+        req2.extra_headers = vec![(HEADER_SESSION_ID.into(), session_key.into())];
+        let cancel = CancellationToken::new();
+        stream_agent_chat_with_limits(&req2, json!({}), &cancel, |_| {}, StreamLimits::default())
+            .await
+            .unwrap();
+        let s_headers2 = s_handle2.await.unwrap();
+
+        assert_eq!(
+            extract_header_value(&s_headers1, "user-agent").as_deref(),
+            Some(CLIENT_USER_AGENT)
+        );
+        assert_eq!(
+            extract_header_value(&s_headers2, "user-agent").as_deref(),
+            Some(CLIENT_USER_AGENT)
+        );
+        assert_eq!(
+            extract_header_value(&s_headers1, HEADER_SESSION_ID).as_deref(),
+            Some(expected_ses.as_str())
+        );
+        assert_eq!(
+            extract_header_value(&s_headers2, HEADER_SESSION_ID).as_deref(),
+            Some(expected_ses.as_str())
         );
     }
 }
