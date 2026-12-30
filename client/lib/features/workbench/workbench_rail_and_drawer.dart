@@ -1155,6 +1155,8 @@ class WorkbenchToolsDrawer extends StatelessWidget {
     required this.onFormatPreview,
     required this.onMigratePreview,
     required this.onImportCard,
+    this.onImportStPreset,
+    this.onManagePresets,
     required this.onCanonizeChat,
     required this.onExportPng,
     required this.onExportZip,
@@ -1167,6 +1169,8 @@ class WorkbenchToolsDrawer extends StatelessWidget {
   final VoidCallback onFormatPreview;
   final VoidCallback onMigratePreview;
   final VoidCallback onImportCard;
+  final VoidCallback? onImportStPreset;
+  final VoidCallback? onManagePresets;
   final VoidCallback onCanonizeChat;
   final VoidCallback onExportPng;
   final VoidCallback onExportZip;
@@ -1228,6 +1232,20 @@ class WorkbenchToolsDrawer extends StatelessWidget {
                 ),
                 const SizedBox(height: 12),
                 _SectionHeader(label: l10n.wbDrawerToolsSectionPackage),
+                if (onImportStPreset != null)
+                  _ToolActionRow(
+                    actionKey: const Key('wb-tool-import-st-preset'),
+                    icon: YggIcons.importFile,
+                    label: l10n.normsImportStAction,
+                    onTap: onImportStPreset!,
+                  ),
+                if (onManagePresets != null)
+                  _ToolActionRow(
+                    actionKey: const Key('wb-tool-manage-presets'),
+                    icon: YggIcons.norms,
+                    label: l10n.normsManageTitle,
+                    onTap: onManagePresets!,
+                  ),
                 _ToolActionRow(
                   actionKey: const Key('wb-tool-import-card'),
                   icon: YggIcons.importFile,

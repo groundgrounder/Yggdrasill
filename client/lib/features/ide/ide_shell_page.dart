@@ -11,6 +11,7 @@ import '../../bridge/ygg_bridge.dart';
 import '../../l10n/app_localizations.dart';
 import '../../models/ide_models.dart';
 import '../../models/ide_visual_models.dart';
+import '../../models/norms_models.dart';
 import '../../models/play_models.dart';
 import '../../theme/ygg_controls.dart';
 import '../../theme/ygg_icons.dart';
@@ -20,6 +21,8 @@ import '../../utils/filename_utils.dart';
 import '../../widgets/desktop_title_bar.dart';
 import '../../widgets/ygg_particle_tree.dart';
 import '../agent/agent_assistant_panel.dart';
+import '../norms/norms_preset_editor_dialog.dart';
+import '../norms/st_preset_import_dialog.dart';
 import '../novel/novel_page.dart';
 import '../play/canonize_dialog.dart';
 import '../play/play_page.dart';
@@ -132,6 +135,7 @@ class IdeShellPage extends StatefulWidget {
     this.isMacOsOverride,
     this.onRevealFolderOverride,
     this.onPickImportSourcesOverride,
+    this.onPickStPresetOverride,
     this.initialVisuals,
   });
 
@@ -177,6 +181,8 @@ class IdeShellPage extends StatefulWidget {
   final ValueChanged<String>? onRevealFolderOverride;
   @visibleForTesting
   final Future<List<String>> Function()? onPickImportSourcesOverride;
+  @visibleForTesting
+  final Future<StPresetPickedFile?> Function()? onPickStPresetOverride;
   @visibleForTesting
   final IdeWorldVisualsModel? initialVisuals;
 
@@ -1986,6 +1992,94 @@ class _IdeShellPageState extends State<IdeShellPage> {
     }
   }
 
+  ({String? worldId, String? localRoot}) _resolveNormsTarget() {
+    if (!_isLocalProject &&
+        _activeSandboxWorldId != null &&
+        _activeSandboxWorldId!.isNotEmpty) {
+      return (worldId: _activeSandboxWorldId, localRoot: null);
+    }
+    final root = _snapshot?.rootPath ?? _activeRootPath;
+    if (root != null && root.isNotEmpty) {
+      return (worldId: null, localRoot: root);
+    }
+    return (worldId: _embeddedWorldId, localRoot: null);
+  }
+
+  String _normsOverviewSignature(NormsOverviewModel ov) =>
+      jsonEncode(<String, dynamic>{
+        'textNorms': ov.config.textNorms,
+        'stylePreset': ov.config.stylePreset,
+        'text': ov.textNormsPresets
+            .map((p) => '${p.source}:${p.name}:${p.body}')
+            .toList(),
+        'style': ov.stylePresets
+            .map((p) => '${p.source}:${p.name}:${p.body}')
+            .toList(),
+        'narrator': ov.narratorPresets
+            .map((p) => '${p.source}:${p.name}:${p.body}')
+            .toList(),
+      });
+
+  Future<void> _refreshAfterNormsMutation() async {
+    if (_snapshot != null) {
+      try {
+        await _reloadDiskSnapshotPreserveTabs();
+      } catch (_) {
+        // Keep current snapshot if backing storage cannot reload.
+      }
+    }
+    if (!mounted) return;
+    setState(() {
+      _playReloadGeneration++;
+      _writeReloadGeneration++;
+    });
+    _showSnack(AppLocalizations.of(context)!.normsSavedNotice);
+  }
+
+  Future<void> _openImportStPresetFromWorkbench() async {
+    final target = _resolveNormsTarget();
+    final imported = await pickAndOpenStPresetImport(
+      context,
+      gateway: widget.gateway,
+      appDataDir: widget.appDataDir,
+      worldId: target.worldId,
+      localRoot: target.localRoot,
+      initialSettings: _settings,
+      overridePicker: widget.onPickStPresetOverride,
+      asDialog: true,
+    );
+    if (!mounted || imported == null) return;
+    await _refreshAfterNormsMutation();
+  }
+
+  Future<void> _openManagePresetsFromWorkbench() async {
+    final target = _resolveNormsTarget();
+    String? baselineSignature;
+    var changed = false;
+    await showDialog<NormsOverviewModel?>(
+      context: context,
+      builder: (_) => NormsPresetEditorDialog(
+        gateway: widget.gateway,
+        appDataDir: widget.appDataDir,
+        worldId: target.worldId,
+        localRoot: target.localRoot,
+        initialSettings: _settings,
+        pickStPresetFile: widget.onPickStPresetOverride,
+        onOverviewChanged: (NormsOverviewModel next) {
+          final sig = _normsOverviewSignature(next);
+          if (baselineSignature == null) {
+            baselineSignature = sig;
+          } else if (sig != baselineSignature) {
+            changed = true;
+          }
+        },
+        asDialog: true,
+      ),
+    );
+    if (!mounted || !changed) return;
+    await _refreshAfterNormsMutation();
+  }
+
   Future<void> _openIdeCanonizeDialog() async {
     final l10n = AppLocalizations.of(context)!;
     if (_embeddedWorldId == null || _embeddedWorldId!.isEmpty) {
@@ -2164,6 +2258,20 @@ class _IdeShellPageState extends State<IdeShellPage> {
         subtitle: l10n.ideExplorerSectionSourceMaterials,
         icon: YggIcons.importFile,
         onExecute: () => unawaited(_importSourceMaterials()),
+      ),
+      IdePaletteCommand(
+        id: 'import_st_preset',
+        title: l10n.normsImportStAction,
+        subtitle: l10n.wbDrawerToolsSectionPackage,
+        icon: YggIcons.importFile,
+        onExecute: () => unawaited(_openImportStPresetFromWorkbench()),
+      ),
+      IdePaletteCommand(
+        id: 'manage_presets',
+        title: l10n.normsManageTitle,
+        subtitle: l10n.wbDrawerToolsSectionPackage,
+        icon: YggIcons.norms,
+        onExecute: () => unawaited(_openManagePresetsFromWorkbench()),
       ),
       IdePaletteCommand(
         id: 'canonize_chat',
@@ -2611,6 +2719,14 @@ class _IdeShellPageState extends State<IdeShellPage> {
             onSelected: _layout.activeTab != null
                 ? _handleCloseActiveTabShortcut
                 : null,
+          ),
+          PlatformMenuItem(
+            label: l10n.normsImportStAction,
+            onSelected: () => unawaited(_openImportStPresetFromWorkbench()),
+          ),
+          PlatformMenuItem(
+            label: l10n.normsManageTitle,
+            onSelected: () => unawaited(_openManagePresetsFromWorkbench()),
           ),
           PlatformMenuItem(
             label: l10n.menuFileBackWelcome,
@@ -3539,6 +3655,8 @@ class _IdeShellPageState extends State<IdeShellPage> {
           onFormatPreview: _runFullFormatPreview,
           onMigratePreview: _runMigratePreview,
           onImportCard: _importOldCardHere,
+          onImportStPreset: () => unawaited(_openImportStPresetFromWorkbench()),
+          onManagePresets: () => unawaited(_openManagePresetsFromWorkbench()),
           onCanonizeChat: () => unawaited(_openIdeCanonizeDialog()),
           onExportPng: () => _exportLocalProject(asPng: true),
           onExportZip: () => _exportLocalProject(asPng: false),
