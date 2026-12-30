@@ -1653,6 +1653,7 @@ pub fn install_bundled_world(
             }
             return Err(format!("替换示例作品目录失败：{err}"));
         }
+        let _ = crate::sync::config::clear_deleted_work(app_data_dir, &meta.id);
         Ok(meta)
     })();
 
@@ -1807,6 +1808,7 @@ pub fn create_sandbox_world(
     };
     update_meta_from_save(&mut meta, &save);
     write_world_meta(&wdir, &meta)?;
+    let _ = crate::sync::config::clear_deleted_work(app_data_dir, &meta.id);
     Ok(meta)
 }
 
@@ -1821,6 +1823,7 @@ pub fn delete_world(app_data_dir: &str, world_id: &str) -> Result<(), String> {
     if wdir.exists() {
         fs::remove_dir_all(&wdir).map_err(|e| format!("删除世界目录失败：{e}"))?;
     }
+    let _ = crate::sync::config::record_deleted_work(app_data_dir, world_id);
     Ok(())
 }
 
@@ -3278,6 +3281,7 @@ pub(crate) fn import_sync_snapshot(
         }
         let dest = world_dir(app_data_dir, &world_id)?;
         fs::rename(staged, dest).map_err(|e| e.to_string())?;
+        let _ = crate::sync::config::clear_deleted_work(app_data_dir, &meta.id);
         Ok(meta)
     })();
     let _ = fs::remove_dir_all(&temporary);

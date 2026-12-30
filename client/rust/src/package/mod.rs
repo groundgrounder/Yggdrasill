@@ -492,6 +492,7 @@ pub fn import_world_zip_bytes(
             return Err(format!("目标作品目录已存在：{world_id}"));
         }
         fs::rename(&staged_dir, &dest_dir).map_err(|e| format!("提交导入世界目录失败：{e}"))?;
+        let _ = crate::sync::config::clear_deleted_work(app_data_dir, &meta.id);
         Ok(meta)
     })();
 
@@ -902,6 +903,7 @@ pub fn import_card_bytes(
     };
     update_meta_from_save(&mut meta, &save);
     write_world_meta(&wdir, &meta)?;
+    let _ = crate::sync::config::clear_deleted_work(app_data_dir, &meta.id);
     Ok(meta)
 }
 

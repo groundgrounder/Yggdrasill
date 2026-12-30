@@ -1,4 +1,5 @@
 use std::{
+    collections::BTreeSet,
     fmt,
     fs::{self, OpenOptions},
     io::{ErrorKind, Write},
@@ -12,7 +13,9 @@ use crate::{storage::generate_id, workspace};
 
 const CONFIG: &str = "webdav_sync.json";
 const STATE: &str = "webdav_sync_state.json";
+const DELETED_WORKS: &str = "webdav_deleted_works.json";
 static CONFIG_LOCK: Mutex<()> = Mutex::new(());
+static DELETED_WORKS_LOCK: Mutex<()> = Mutex::new(());
 
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -82,6 +85,57 @@ pub(super) fn read_state<T: serde::de::DeserializeOwned>(dir: &str) -> Result<Op
 
 pub(super) fn write_state(dir: &str, data: &impl Serialize) -> Result<(), String> {
     write_private(dir, STATE, data)
+}
+
+pub fn record_deleted_work(app_data_dir: &str, work_id: &str) -> Result<(), String> {
+    if crate::storage::is_local_world_id(work_id)
+        || work_id.starts_with('.')
+        || crate::storage::validate_safe_id(work_id).is_err()
+    {
+        return Ok(());
+    }
+    let _guard = DELETED_WORKS_LOCK
+        .lock()
+        .map_err(|_| "sync_configuration_busy")?;
+    let mut deleted: BTreeSet<String> =
+        read_json(&Path::new(app_data_dir).join(DELETED_WORKS))?.unwrap_or_default();
+    if deleted.insert(work_id.to_string()) {
+        write_private(app_data_dir, DELETED_WORKS, &deleted)?;
+    }
+    Ok(())
+}
+
+pub fn clear_deleted_work(app_data_dir: &str, work_id: &str) -> Result<(), String> {
+    let _guard = DELETED_WORKS_LOCK
+        .lock()
+        .map_err(|_| "sync_configuration_busy")?;
+    let path = Path::new(app_data_dir).join(DELETED_WORKS);
+    let Some(mut deleted): Option<BTreeSet<String>> = read_json(&path)? else {
+        return Ok(());
+    };
+    if !deleted.remove(work_id) {
+        return Ok(());
+    }
+    if deleted.is_empty() {
+        let root = Path::new(app_data_dir)
+            .canonicalize()
+            .map_err(|_| "sync_local_write_failed")?;
+        let target = workspace::resolve_contained_target(&root, DELETED_WORKS)?;
+        match fs::remove_file(target) {
+            Ok(()) => Ok(()),
+            Err(err) if err.kind() == ErrorKind::NotFound => Ok(()),
+            Err(_) => Err("sync_local_write_failed".into()),
+        }
+    } else {
+        write_private(app_data_dir, DELETED_WORKS, &deleted)
+    }
+}
+
+pub(super) fn read_deleted_works(app_data_dir: &str) -> Result<BTreeSet<String>, String> {
+    let _guard = DELETED_WORKS_LOCK
+        .lock()
+        .map_err(|_| "sync_configuration_busy")?;
+    read_json(&Path::new(app_data_dir).join(DELETED_WORKS)).map(Option::unwrap_or_default)
 }
 
 fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<Option<T>, String> {

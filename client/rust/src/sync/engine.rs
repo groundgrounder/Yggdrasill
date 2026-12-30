@@ -213,11 +213,13 @@ pub(super) async fn sync_all(
         .get_json::<Index>("index.json")
         .await?
         .unwrap_or_default();
+    let deleted_works = config::read_deleted_works(app_data_dir)?;
     let ids: BTreeSet<_> = local_worlds
         .into_iter()
         .map(|meta| meta.id)
         .chain(index.keys().cloned())
         .chain(state.works.keys().cloned())
+        .chain(deleted_works.iter().cloned())
         .collect();
 
     for id in ids {
@@ -227,6 +229,7 @@ pub(super) async fn sync_all(
         validate_work_id(&id)?;
         let dir = resolve_contained_target(&root, &id)?;
         let index_entry = index.get(&id).cloned();
+        let locally_deleted = deleted_works.contains(&id);
         let mut work = WorkSync {
             dav,
             config,
@@ -234,6 +237,7 @@ pub(super) async fn sync_all(
             dir: &dir,
             report: &mut report,
             index_entry,
+            locally_deleted,
             encryption_change: match state.works_encryption {
                 Some(previous) if previous != config.encrypt_works => Some(config.encrypt_works),
                 None if config.encrypt_works => Some(true),
@@ -251,9 +255,12 @@ pub(super) async fn sync_all(
         if hashes.is_empty() {
             state.works.remove(&id);
         } else {
-            state.works.insert(id, hashes);
+            state.works.insert(id.clone(), hashes);
         }
         config::write_state(app_data_dir, &state)?;
+        if locally_deleted {
+            config::clear_deleted_work(app_data_dir, &id)?;
+        }
     }
 
     state.works_encryption = Some(config.encrypt_works);
@@ -582,6 +589,7 @@ async fn publish_changes(
     dav.delete(&pending_path).await
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn recover_pending_entries(
     dav: &WebDav,
     passphrase: &str,
@@ -589,7 +597,13 @@ async fn recover_pending_entries(
     manifest: &mut Manifest,
     entries: Manifest,
     pending_path: &str,
+    local_files: &Files,
+    baseline: &Hashes,
+    on_progress: &(dyn Fn(SyncProgress) + Send + Sync),
 ) -> Result<(), String> {
+    for path in entries.keys() {
+        (scope.validate)(path)?;
+    }
     let remaining: Vec<(String, FileEntry, Option<FileEntry>)> = entries
         .into_iter()
         .filter(|(path, next)| manifest.get(path) != Some(next))
@@ -598,8 +612,10 @@ async fn recover_pending_entries(
             (path, next, prev)
         })
         .collect();
-    for (path, _, _) in &remaining {
-        (scope.validate)(path)?;
+    let total = remaining.len() as u32;
+    let mut completed = 0u32;
+    if total > 0 {
+        emit_progress(on_progress, scope, completed, total);
     }
 
     let mut st = stream::iter(remaining.into_iter().map(|(path, next, prev)| {
@@ -607,6 +623,9 @@ async fn recover_pending_entries(
         let aad = scope.aad(&path);
         let passphrase = passphrase.to_string();
         async move {
+            if dav.is_cancelled() {
+                return Err("sync_cancelled".to_string());
+            }
             let bytes = dav.get_bytes(&remote).await?;
             let next_matched = match (bytes.as_deref(), active(Some(&next))) {
                 (None, None) => true,
@@ -622,27 +641,71 @@ async fn recover_pending_entries(
                 _ => false,
             };
             if next_matched {
-                Ok::<_, String>(Some((path, next)))
-            } else {
-                let prev_matched = match (bytes.as_deref(), active(prev.as_ref())) {
-                    (None, None) => true,
-                    (Some(raw), Some(entry)) => check_remote_bytes_async(
-                        passphrase,
-                        aad,
-                        raw.to_vec(),
-                        entry.encrypted,
-                        entry.plain_sha256.clone(),
-                    )
-                    .await
-                    .is_ok(),
-                    _ => false,
-                };
-                if prev_matched {
-                    Ok(None)
-                } else {
-                    Err("sync_remote_hash_mismatch".into())
+                return Ok::<_, String>(Some((path, next)));
+            }
+            let prev_matched = match (bytes.as_deref(), active(prev.as_ref())) {
+                (None, None) => true,
+                (Some(raw), Some(entry)) => check_remote_bytes_async(
+                    passphrase.clone(),
+                    aad.clone(),
+                    raw.to_vec(),
+                    entry.encrypted,
+                    entry.plain_sha256.clone(),
+                )
+                .await
+                .is_ok(),
+                _ => false,
+            };
+            if prev_matched {
+                return Ok(None);
+            }
+            if !next.deleted {
+                if active(prev.as_ref()).is_none() {
+                    if bytes.is_some() {
+                        dav.delete(&remote).await?;
+                    }
+                    return Ok(None);
+                }
+                if let Some(local_raw) = local_files.get(&path) {
+                    let payload = local_raw.clone();
+                    let hash_input = payload.clone();
+                    let local_sha =
+                        tokio::task::spawn_blocking(move || sha256_bytes_hex(&hash_input))
+                            .await
+                            .map_err(|_| "sync_local_task_failed".to_string())?;
+                    let content = if next.encrypted {
+                        serde_json::to_vec(&crypto::encrypt_async(passphrase, aad, payload).await?)
+                            .map_err(|_| "sync_remote_json_invalid")?
+                    } else {
+                        payload
+                    };
+                    dav.put_bytes(&remote, content).await?;
+                    return Ok(Some((
+                        path,
+                        FileEntry {
+                            plain_sha256: local_sha,
+                            encrypted: next.encrypted,
+                            updated_at: storage::now_iso_utc(),
+                            deleted: false,
+                        },
+                    )));
+                }
+                if baseline.contains_key(&path) {
+                    if bytes.is_some() {
+                        dav.delete(&remote).await?;
+                    }
+                    return Ok(Some((
+                        path,
+                        FileEntry {
+                            plain_sha256: String::new(),
+                            encrypted: false,
+                            updated_at: storage::now_iso_utc(),
+                            deleted: true,
+                        },
+                    )));
                 }
             }
+            Err("sync_remote_hash_mismatch".into())
         }
     }))
     .buffer_unordered(webdav::CONCURRENCY);
@@ -651,6 +714,8 @@ async fn recover_pending_entries(
         if let Some((path, next)) = res? {
             manifest.insert(path, next);
         }
+        completed += 1;
+        emit_progress(on_progress, scope, completed, total);
         dav.renew_lock_if_needed().await?;
     }
     dav.put_json(&scope.meta_path("manifest.json"), manifest)
@@ -665,6 +730,7 @@ struct WorkSync<'a> {
     dir: &'a Path,
     report: &'a mut SyncRunReport,
     index_entry: Option<WorkEntry>,
+    locally_deleted: bool,
     encryption_change: Option<bool>,
     on_progress: &'a (dyn Fn(SyncProgress) + Send + Sync),
 }
@@ -728,10 +794,15 @@ impl WorkSync<'_> {
             return Ok((None, local));
         }
 
+        // 已归档删除墓碑且本地无残余文件时零请求、零进度直接跳过
+        if !have_local && files.is_empty() && self.index_entry.as_ref().is_some_and(|e| e.deleted) {
+            return Ok((self.index_entry.clone(), empty));
+        }
+
         // 本地删除了此前跳过上传的未改动内置示例，仅写入轻量删除墓碑供其他设备让位清理
         if self.id == storage::BUNDLED_WORLD_ID
             && !have_local
-            && had_world
+            && (had_world || self.locally_deleted)
             && self.index_entry.is_none()
         {
             let now = storage::now_iso_utc();
@@ -759,6 +830,10 @@ impl WorkSync<'_> {
                 }),
                 empty,
             ));
+        }
+
+        if !have_local && files.is_empty() && self.index_entry.is_none() {
+            return Ok((None, empty));
         }
 
         let local_title = files
@@ -810,7 +885,55 @@ impl WorkSync<'_> {
             validate_path(path)?;
         }
         if self.index_entry.is_some() {
-            self.recover_pending(&mut manifest).await?;
+            if !have_local && files.is_empty() {
+                let pending = self
+                    .dav
+                    .get_json::<Pending>(&self.work_path("pending.json"))
+                    .await?;
+                if let Some(pending) = &pending {
+                    for path in pending.entries.keys() {
+                        validate_path(path)?;
+                    }
+                }
+                // 情形 1：无基线本地主动删作，直接清理远端残余并写入删除墓碑
+                if self.locally_deleted && !had_world {
+                    return self
+                        .purge_remote_work(&scope, &title, &manifest, pending.as_ref())
+                        .await;
+                }
+                // 情形 2：远端从未提交有效 meta.json 的断传半成品，跳过大文件 GET 风暴直接清理
+                if active(manifest.get("meta.json")).is_none() {
+                    let meta_valid = if let Some(meta_entry) = pending
+                        .as_ref()
+                        .and_then(|p| active(p.entries.get("meta.json")))
+                    {
+                        match self.dav.get_bytes(&self.remote_file("meta.json")).await? {
+                            Some(raw) => check_remote_bytes_async(
+                                self.config.passphrase.clone(),
+                                scope.aad("meta.json"),
+                                raw,
+                                meta_entry.encrypted,
+                                meta_entry.plain_sha256.clone(),
+                            )
+                            .await
+                            .is_ok(),
+                            None => false,
+                        }
+                    } else {
+                        false
+                    };
+                    if !meta_valid {
+                        return self
+                            .purge_remote_work(&scope, &title, &manifest, pending.as_ref())
+                            .await;
+                    }
+                }
+                self.recover_pending_loaded(&scope, &mut manifest, &files, base, pending)
+                    .await?;
+            } else {
+                self.recover_pending(&scope, &mut manifest, &files, base)
+                    .await?;
+            }
         }
         if !manifest.is_empty() {
             self.dav.note_file_parent(&self.work_path("manifest.json"));
@@ -1094,11 +1217,118 @@ impl WorkSync<'_> {
         Ok((entry, resulting))
     }
 
-    async fn recover_pending(&self, manifest: &mut Manifest) -> Result<(), String> {
+    async fn purge_remote_work(
+        &mut self,
+        scope: &SyncScope<'_>,
+        title: &str,
+        manifest: &Manifest,
+        pending: Option<&Pending>,
+    ) -> Result<(Option<WorkEntry>, Hashes), String> {
+        let mut paths: BTreeSet<String> = manifest
+            .iter()
+            .chain(pending.into_iter().flat_map(|p| p.entries.iter()))
+            .filter(|(_, entry)| !entry.deleted)
+            .map(|(path, _)| path.clone())
+            .collect();
+        let total = paths.len() as u32;
+        let mut completed = 0u32;
+        if total > 0 {
+            emit_progress(self.on_progress, scope, completed, total);
+        }
+        if paths.remove("meta.json") {
+            if self.dav.is_cancelled() {
+                return Err("sync_cancelled".into());
+            }
+            self.dav.delete(&self.remote_file("meta.json")).await?;
+            completed += 1;
+            self.report.deleted += 1;
+            emit_progress(self.on_progress, scope, completed, total);
+            self.dav.renew_lock_if_needed().await?;
+        }
+        let targets: Vec<String> = paths
+            .into_iter()
+            .map(|path| self.remote_file(&path))
+            .collect();
+        {
+            let dav_ref: &WebDav = self.dav;
+            let mut st = stream::iter(targets.into_iter().map(|target| async move {
+                if dav_ref.is_cancelled() {
+                    return Err("sync_cancelled".to_string());
+                }
+                dav_ref.delete(&target).await
+            }))
+            .buffer_unordered(webdav::CONCURRENCY);
+            while let Some(res) = st.next().await {
+                res?;
+                completed += 1;
+                self.report.deleted += 1;
+                emit_progress(self.on_progress, scope, completed, total);
+                dav_ref.renew_lock_if_needed().await?;
+            }
+        }
+        let now = storage::now_iso_utc();
+        let mut tombstone = Manifest::new();
+        tombstone.insert(
+            "meta.json".to_string(),
+            FileEntry {
+                plain_sha256: String::new(),
+                encrypted: false,
+                updated_at: now.clone(),
+                deleted: true,
+            },
+        );
+        if !manifest.is_empty() || pending.is_some() {
+            self.dav.note_file_parent(&self.work_path("manifest.json"));
+        }
+        self.dav
+            .ensure_dir(self.work_path("").trim_end_matches('/'))
+            .await?;
+        self.dav
+            .put_json(&self.work_path("manifest.json"), &tombstone)
+            .await?;
+        if pending.is_some() {
+            self.dav.delete(&self.work_path("pending.json")).await?;
+        }
+        Ok((
+            Some(WorkEntry {
+                title: title.to_string(),
+                updated_at: now,
+                deleted: true,
+            }),
+            Hashes::new(),
+        ))
+    }
+
+    async fn recover_pending(
+        &self,
+        scope: &SyncScope<'_>,
+        manifest: &mut Manifest,
+        local_files: &Files,
+        baseline: &Hashes,
+    ) -> Result<(), String> {
+        let pending = self
+            .dav
+            .get_json::<Pending>(&self.work_path("pending.json"))
+            .await?;
+        self.recover_pending_loaded(scope, manifest, local_files, baseline, pending)
+            .await
+    }
+
+    async fn recover_pending_loaded(
+        &self,
+        scope: &SyncScope<'_>,
+        manifest: &mut Manifest,
+        local_files: &Files,
+        baseline: &Hashes,
+        pending: Option<Pending>,
+    ) -> Result<(), String> {
         let pending_path = self.work_path("pending.json");
-        let Some(pending) = self.dav.get_json::<Pending>(&pending_path).await? else {
+        let Some(pending) = pending else {
             return Ok(());
         };
+        for path in pending.entries.keys() {
+            validate_path(path)?;
+        }
         if pending
             .entries
             .get("meta.json")
@@ -1111,7 +1341,6 @@ impl WorkSync<'_> {
                 .is_none();
             if !any_deleted_missing {
                 for (path, next) in &pending.entries {
-                    validate_path(path)?;
                     if next.deleted && self.dav.get_bytes(&self.remote_file(path)).await?.is_none()
                     {
                         any_deleted_missing = true;
@@ -1123,7 +1352,6 @@ impl WorkSync<'_> {
                 let mut ordered: Vec<_> = pending.entries.into_iter().collect();
                 ordered.sort_by_key(|(path, _)| path != "meta.json");
                 for (path, next) in ordered {
-                    validate_path(&path)?;
                     if next.deleted {
                         self.dav.delete(&self.remote_file(&path)).await?;
                         manifest.insert(path, next);
@@ -1135,14 +1363,16 @@ impl WorkSync<'_> {
             }
             return self.dav.delete(&pending_path).await;
         }
-        let scope = self.scope(None);
         recover_pending_entries(
             self.dav,
             &self.config.passphrase,
-            &scope,
+            scope,
             manifest,
             pending.entries,
             &pending_path,
+            local_files,
+            baseline,
+            self.on_progress,
         )
         .await
     }
@@ -1338,7 +1568,9 @@ impl AgentSync<'_> {
         for path in manifest.keys() {
             validate_agent_path(path)?;
         }
-        self.recover_pending(&mut manifest).await?;
+        let scope = self.scope();
+        self.recover_pending(&scope, &mut manifest, &files, baseline)
+            .await?;
         if !manifest.is_empty() {
             self.dav.note_file_parent(&self.agent_path("manifest.json"));
             for (path, entry) in &manifest {
@@ -1364,7 +1596,6 @@ impl AgentSync<'_> {
             || manifest
                 .values()
                 .any(|entry| !entry.deleted && entry.encrypted);
-        let scope = self.scope();
 
         let mut to_fetch = Vec::new();
         for path in &paths {
@@ -1528,19 +1759,27 @@ impl AgentSync<'_> {
         Ok(resulting)
     }
 
-    async fn recover_pending(&self, manifest: &mut Manifest) -> Result<(), String> {
+    async fn recover_pending(
+        &self,
+        scope: &SyncScope<'_>,
+        manifest: &mut Manifest,
+        local_files: &Files,
+        baseline: &Hashes,
+    ) -> Result<(), String> {
         let pending_path = self.agent_path("pending.json");
         let Some(pending) = self.dav.get_json::<Pending>(&pending_path).await? else {
             return Ok(());
         };
-        let scope = self.scope();
         recover_pending_entries(
             self.dav,
             &self.config.passphrase,
-            &scope,
+            scope,
             manifest,
             pending.entries,
             &pending_path,
+            local_files,
+            baseline,
+            self.on_progress,
         )
         .await
     }
@@ -1709,7 +1948,9 @@ impl NormsSync<'_> {
         for path in manifest.keys() {
             validate_global_norms_path(path)?;
         }
-        self.recover_pending(&mut manifest).await?;
+        let scope = self.scope();
+        self.recover_pending(&scope, &mut manifest, &files, baseline)
+            .await?;
         if !manifest.is_empty() {
             self.dav.note_file_parent(&self.norms_path("manifest.json"));
             for (path, entry) in &manifest {
@@ -1735,7 +1976,6 @@ impl NormsSync<'_> {
             || manifest
                 .values()
                 .any(|entry| !entry.deleted && entry.encrypted);
-        let scope = self.scope();
 
         let mut to_fetch = Vec::new();
         for path in &paths {
@@ -1899,19 +2139,27 @@ impl NormsSync<'_> {
         Ok(resulting)
     }
 
-    async fn recover_pending(&self, manifest: &mut Manifest) -> Result<(), String> {
+    async fn recover_pending(
+        &self,
+        scope: &SyncScope<'_>,
+        manifest: &mut Manifest,
+        local_files: &Files,
+        baseline: &Hashes,
+    ) -> Result<(), String> {
         let pending_path = self.norms_path("pending.json");
         let Some(pending) = self.dav.get_json::<Pending>(&pending_path).await? else {
             return Ok(());
         };
-        let scope = self.scope();
         recover_pending_entries(
             self.dav,
             &self.config.passphrase,
-            &scope,
+            scope,
             manifest,
             pending.entries,
             &pending_path,
+            local_files,
+            baseline,
+            self.on_progress,
         )
         .await
     }
