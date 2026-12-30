@@ -30,6 +30,7 @@ export * from './novel.mjs';
 export * from './norms.mjs';
 export * from './st-preset.mjs';
 export * from './st-card-import.mjs';
+export * from './st-card-merge.mjs';
 export * from './spatial.mjs';
 export * from './spatial-basemap.mjs';
 export * from './authoring-hints.mjs';

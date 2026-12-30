@@ -40,6 +40,7 @@ import {
   parseNovelMarkdown,
   parseSillyTavernPreset,
   parseStPresetConvertResponse,
+  planWorkspaceCardImport,
   splitStPresetEntriesDrafts,
   renderNovelMarkdown,
   renderNovelText,
@@ -5158,6 +5159,10 @@ function normsParseStConvertResponse(rawText, optionsJson = '{}') {
   return parseStPresetConvertResponse(rawText, options);
 }
 
+function planWorkspaceCardImportJson(payloadJson) {
+  return planWorkspaceCardImport(JSON.parse(payloadJson));
+}
+
 function playUpdatePreferences(payloadJson) {
   const payload = JSON.parse(payloadJson);
   const session = payload.session ?? {};
@@ -5370,6 +5375,7 @@ const METHODS = Object.freeze({
   inspectWorldGraph,
   extractAndCanonizeChat,
   unpackCardJson,
+  planWorkspaceCardImport: planWorkspaceCardImportJson,
   repackCardPng,
   applyGrowthEdit,
   discardGrowthItem,
