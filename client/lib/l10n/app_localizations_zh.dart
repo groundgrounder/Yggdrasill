@@ -4089,6 +4089,49 @@ class AppLocalizationsZh extends AppLocalizations {
   String get stImportNoiseXml => '纯标签壳';
 
   @override
+  String get stImportNoiseSlotWrapper => '槽位壳';
+
+  @override
+  String get stImportNoisePrefillStub => '回复桩';
+
+  @override
+  String stImportShellSkippedNotice(int count) {
+    return '已默认跳过 $count 条酒馆外壳条目，可按需手动勾选。';
+  }
+
+  @override
+  String get stImportConflictTitle => '互斥提示';
+
+  @override
+  String stImportConflictAgency(String names) {
+    return '抢话规则冲突：$names';
+  }
+
+  @override
+  String stImportConflictPov(String values, String names) {
+    return '人称冲突（$values）：$names';
+  }
+
+  @override
+  String stImportConflictLength(String values, String names) {
+    return '篇幅冲突（$values）：$names';
+  }
+
+  @override
+  String stImportConflictMultiStyle(String names) {
+    return '单文件含多套文风：$names';
+  }
+
+  @override
+  String get stImportOfflineSplitTab => '按分类拆分';
+
+  @override
+  String get stImportOfflineSingleTab => '合并单文件';
+
+  @override
+  String get stImportOfflineSplitEmptyNotice => '当前选择未生成可用预设，请返回调整条目。';
+
+  @override
   String stImportDisabledSection(int count) {
     return '未启用可选条目（$count）';
   }

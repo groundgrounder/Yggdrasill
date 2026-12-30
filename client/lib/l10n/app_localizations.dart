@@ -7600,6 +7600,72 @@ abstract class AppLocalizations {
   /// **'纯标签壳'**
   String get stImportNoiseXml;
 
+  /// No description provided for @stImportNoiseSlotWrapper.
+  ///
+  /// In zh, this message translates to:
+  /// **'槽位壳'**
+  String get stImportNoiseSlotWrapper;
+
+  /// No description provided for @stImportNoisePrefillStub.
+  ///
+  /// In zh, this message translates to:
+  /// **'回复桩'**
+  String get stImportNoisePrefillStub;
+
+  /// No description provided for @stImportShellSkippedNotice.
+  ///
+  /// In zh, this message translates to:
+  /// **'已默认跳过 {count} 条酒馆外壳条目，可按需手动勾选。'**
+  String stImportShellSkippedNotice(int count);
+
+  /// No description provided for @stImportConflictTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'互斥提示'**
+  String get stImportConflictTitle;
+
+  /// No description provided for @stImportConflictAgency.
+  ///
+  /// In zh, this message translates to:
+  /// **'抢话规则冲突：{names}'**
+  String stImportConflictAgency(String names);
+
+  /// No description provided for @stImportConflictPov.
+  ///
+  /// In zh, this message translates to:
+  /// **'人称冲突（{values}）：{names}'**
+  String stImportConflictPov(String values, String names);
+
+  /// No description provided for @stImportConflictLength.
+  ///
+  /// In zh, this message translates to:
+  /// **'篇幅冲突（{values}）：{names}'**
+  String stImportConflictLength(String values, String names);
+
+  /// No description provided for @stImportConflictMultiStyle.
+  ///
+  /// In zh, this message translates to:
+  /// **'单文件含多套文风：{names}'**
+  String stImportConflictMultiStyle(String names);
+
+  /// No description provided for @stImportOfflineSplitTab.
+  ///
+  /// In zh, this message translates to:
+  /// **'按分类拆分'**
+  String get stImportOfflineSplitTab;
+
+  /// No description provided for @stImportOfflineSingleTab.
+  ///
+  /// In zh, this message translates to:
+  /// **'合并单文件'**
+  String get stImportOfflineSingleTab;
+
+  /// No description provided for @stImportOfflineSplitEmptyNotice.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前选择未生成可用预设，请返回调整条目。'**
+  String get stImportOfflineSplitEmptyNotice;
+
   /// No description provided for @stImportDisabledSection.
   ///
   /// In zh, this message translates to:

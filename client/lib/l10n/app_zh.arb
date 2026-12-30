@@ -2471,6 +2471,58 @@
   "stImportNoiseVarReset": "变量清零",
   "stImportNoiseRandom": "随机噪声",
   "stImportNoiseXml": "纯标签壳",
+  "stImportNoiseSlotWrapper": "槽位壳",
+  "stImportNoisePrefillStub": "回复桩",
+  "stImportShellSkippedNotice": "已默认跳过 {count} 条酒馆外壳条目，可按需手动勾选。",
+  "@stImportShellSkippedNotice": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "stImportConflictTitle": "互斥提示",
+  "stImportConflictAgency": "抢话规则冲突：{names}",
+  "@stImportConflictAgency": {
+    "placeholders": {
+      "names": {
+        "type": "String"
+      }
+    }
+  },
+  "stImportConflictPov": "人称冲突（{values}）：{names}",
+  "@stImportConflictPov": {
+    "placeholders": {
+      "values": {
+        "type": "String"
+      },
+      "names": {
+        "type": "String"
+      }
+    }
+  },
+  "stImportConflictLength": "篇幅冲突（{values}）：{names}",
+  "@stImportConflictLength": {
+    "placeholders": {
+      "values": {
+        "type": "String"
+      },
+      "names": {
+        "type": "String"
+      }
+    }
+  },
+  "stImportConflictMultiStyle": "单文件含多套文风：{names}",
+  "@stImportConflictMultiStyle": {
+    "placeholders": {
+      "names": {
+        "type": "String"
+      }
+    }
+  },
+  "stImportOfflineSplitTab": "按分类拆分",
+  "stImportOfflineSingleTab": "合并单文件",
+  "stImportOfflineSplitEmptyNotice": "当前选择未生成可用预设，请返回调整条目。",
   "stImportDisabledSection": "未启用可选条目（{count}）",
   "@stImportDisabledSection": {
     "placeholders": {

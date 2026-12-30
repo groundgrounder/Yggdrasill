@@ -159,6 +159,11 @@ class _StPresetImportDialogState extends State<StPresetImportDialog> {
   final TextEditingController _offlineBodyCtrl = TextEditingController();
   String _offlineCategory = kNormsCategoryText;
   String _offlineScope = 'project';
+  String _offlineSubmode = 'single';
+  Set<String> _lastSplitSelection = <String>{};
+  Set<String> _lastSingleSelection = <String>{};
+  bool _offlineSubmodeInitialized = false;
+  final List<_DraftCardState> _offlineSplitCards = <_DraftCardState>[];
 
   bool get _projectScopeAvailable => _overview?.projectScopeAvailable ?? false;
 
@@ -219,6 +224,7 @@ class _StPresetImportDialogState extends State<StPresetImportDialog> {
     _cliNotifier?.removeListener(_onCliConfigChanged);
     _cancelActiveStream();
     _disposeDraftCards();
+    _disposeOfflineSplitCards();
     _aiGoalCtrl.dispose();
     _offlineNameCtrl.dispose();
     _offlineTitleCtrl.dispose();
@@ -232,6 +238,159 @@ class _StPresetImportDialogState extends State<StPresetImportDialog> {
       card.dispose();
     }
     _draftCards.clear();
+  }
+
+  void _disposeOfflineSplitCards() {
+    for (final card in _offlineSplitCards) {
+      card.dispose();
+    }
+    _offlineSplitCards.clear();
+  }
+
+  List<StPresetEntryModel> _selectedEntries() {
+    final parsed = _parsed;
+    if (parsed == null) return const <StPresetEntryModel>[];
+    final items = parsed.allEntries
+        .where((e) => _selectedIds.contains(e.id))
+        .toList();
+    items.sort((a, b) => a.orderIndex.compareTo(b.orderIndex));
+    return items;
+  }
+
+  bool _isStyleSplitEntry(StPresetEntryModel e, bool hasExplicitStyle) {
+    if (e.switchGroup == 'style') return true;
+    if (hasExplicitStyle) return false;
+    final isDedicated =
+        e.switchGroup == 'pov' ||
+        e.switchGroup == 'length' ||
+        e.switchGroup == 'agency_impersonate' ||
+        e.switchGroup == 'agency_strict';
+    return e.categoryHint == kNormsCategoryStyle && !isDedicated;
+  }
+
+  bool _canSplitSelected() {
+    final selected = _selectedEntries()
+        .where((e) => e.cleanedContent.trim().isNotEmpty)
+        .toList();
+    if (selected.length < 2) return false;
+    final hasExplicitStyle = selected.any((e) => e.switchGroup == 'style');
+    final styleEntries = selected
+        .where((e) => _isStyleSplitEntry(e, hasExplicitStyle))
+        .toList();
+    final styleIds = styleEntries.map((e) => e.id).toSet();
+    final narratorCount = selected
+        .where((e) => !styleIds.contains(e.id) && e.categoryHint == kNormsCategoryNarrator)
+        .length;
+    final baseCount = selected
+        .where((e) => !styleIds.contains(e.id) && e.categoryHint != kNormsCategoryNarrator)
+        .length;
+    final draftCount =
+        styleEntries.length +
+        (narratorCount > 0 ? 1 : 0) +
+        (baseCount > 0 ? 1 : 0);
+    return draftCount >= 2;
+  }
+
+  List<StPresetConflictModel> _computeSelectedConflicts({
+    bool singleFileMode = false,
+  }) {
+    final selected = _selectedEntries();
+    final conflicts = <StPresetConflictModel>[];
+    final impersonate = selected
+        .where((e) => e.switchGroup == 'agency_impersonate')
+        .toList();
+    final strict = selected
+        .where((e) => e.switchGroup == 'agency_strict')
+        .toList();
+    if (impersonate.isNotEmpty && strict.isNotEmpty) {
+      final combined = <StPresetEntryModel>[...impersonate, ...strict];
+      conflicts.add(
+        StPresetConflictModel(
+          type: 'agency',
+          values: const <String>['agency_impersonate', 'agency_strict'],
+          entryIds: combined.map((e) => e.id).toList(),
+          entryNames: combined.map((e) => e.name).toList(),
+        ),
+      );
+    }
+    final povMap = <String, List<StPresetEntryModel>>{};
+    final lenMap = <String, List<StPresetEntryModel>>{};
+    for (final e in selected) {
+      final pov = e.extractedMeta?.pov.trim() ?? '';
+      if (pov.isNotEmpty) {
+        povMap.putIfAbsent(pov, () => <StPresetEntryModel>[]).add(e);
+      }
+      final length = e.extractedMeta?.length.trim() ?? '';
+      if (length.isNotEmpty) {
+        lenMap.putIfAbsent(length, () => <StPresetEntryModel>[]).add(e);
+      }
+    }
+    if (povMap.length >= 2) {
+      final unique = <String, StPresetEntryModel>{};
+      for (final group in povMap.values) {
+        for (final e in group) {
+          unique[e.id] = e;
+        }
+      }
+      conflicts.add(
+        StPresetConflictModel(
+          type: 'pov',
+          values: povMap.keys.toList(),
+          entryIds: unique.keys.toList(),
+          entryNames: unique.values.map((e) => e.name).toList(),
+        ),
+      );
+    }
+    if (lenMap.length >= 2) {
+      final unique = <String, StPresetEntryModel>{};
+      for (final group in lenMap.values) {
+        for (final e in group) {
+          unique[e.id] = e;
+        }
+      }
+      conflicts.add(
+        StPresetConflictModel(
+          type: 'length',
+          values: lenMap.keys.toList(),
+          entryIds: unique.keys.toList(),
+          entryNames: unique.values.map((e) => e.name).toList(),
+        ),
+      );
+    }
+    if (singleFileMode) {
+      final styles = selected.where((e) => e.switchGroup == 'style').toList();
+      if (styles.length >= 2) {
+        conflicts.add(
+          StPresetConflictModel(
+            type: 'multi_style_single',
+            values: styles.map((e) => e.name).toList(),
+            entryIds: styles.map((e) => e.id).toList(),
+            entryNames: styles.map((e) => e.name).toList(),
+          ),
+        );
+      }
+    }
+    return conflicts;
+  }
+
+  bool _sameIdSet(Set<String> a, Set<String> b) =>
+      a.length == b.length && a.containsAll(b);
+
+  String _conflictText(AppLocalizations l10n, StPresetConflictModel conflict) {
+    final names = conflict.entryNames.join('、');
+    final values = conflict.values.join('、');
+    switch (conflict.type) {
+      case 'agency':
+        return l10n.stImportConflictAgency(names);
+      case 'pov':
+        return l10n.stImportConflictPov(values, names);
+      case 'length':
+        return l10n.stImportConflictLength(values, names);
+      case 'multi_style_single':
+        return l10n.stImportConflictMultiStyle(names);
+      default:
+        return conflict.message;
+    }
   }
 
   Future<void> _bootstrapMetadata() async {
@@ -311,6 +470,7 @@ class _StPresetImportDialogState extends State<StPresetImportDialog> {
       if (!mounted) return;
       final parsed = StPresetParsedModel.parse(rawJson);
       _disposeDraftCards();
+      _disposeOfflineSplitCards();
       setState(() {
         _parsing = false;
         _fileName = pickedName;
@@ -320,10 +480,17 @@ class _StPresetImportDialogState extends State<StPresetImportDialog> {
         _streamBuffer = '';
         _selectedIds
           ..clear()
-          ..addAll(parsed.enabledEntries.map((e) => e.id));
+          ..addAll(
+            parsed.enabledEntries
+                .where((e) => e.defaultSelected)
+                .map((e) => e.id),
+          );
         _expandedEntryIds.clear();
         _disabledExpanded = false;
         _filteredExpanded = false;
+        _offlineSubmodeInitialized = false;
+        _lastSplitSelection = <String>{};
+        _lastSingleSelection = <String>{};
         _offlineNameEditedByUser = false;
         _offlineBodyEditedByUser = false;
         _offlineNameCtrl.clear();
@@ -340,6 +507,27 @@ class _StPresetImportDialogState extends State<StPresetImportDialog> {
     }
   }
 
+  Future<void> _ensureOfflineSubmodePreview(AppLocalizations l10n) async {
+    if (!_offlineSubmodeInitialized ||
+        (!_sameIdSet(_selectedIds, _lastSplitSelection) &&
+            !_sameIdSet(_selectedIds, _lastSingleSelection))) {
+      setState(() {
+        _offlineSubmode = _canSplitSelected() ? 'split' : 'single';
+        _offlineSubmodeInitialized = true;
+      });
+    }
+    if (_offlineSubmode == 'split') {
+      if (_offlineSplitCards.isEmpty ||
+          !_sameIdSet(_selectedIds, _lastSplitSelection)) {
+        await _buildOfflineSplitPreview(l10n);
+      }
+    } else if (_offlineBodyCtrl.text.trim().isEmpty ||
+        (!_offlineBodyEditedByUser &&
+            !_sameIdSet(_selectedIds, _lastSingleSelection))) {
+      await _buildOfflinePreview(l10n);
+    }
+  }
+
   Future<void> _goToConvertStep(AppLocalizations l10n) async {
     if (_selectedIds.isEmpty) {
       setState(() => _error = l10n.stImportNeedEntriesNotice);
@@ -350,8 +538,46 @@ class _StPresetImportDialogState extends State<StPresetImportDialog> {
       _error = null;
       _aiError = null;
     });
-    if (_mode == 'offline' && _offlineBodyCtrl.text.trim().isEmpty) {
-      await _buildOfflinePreview(l10n);
+    if (_mode == 'offline') {
+      await _ensureOfflineSubmodePreview(l10n);
+    }
+  }
+
+  Future<void> _buildOfflineSplitPreview(AppLocalizations l10n) async {
+    final parsed = _parsed;
+    if (parsed == null || _selectedIds.isEmpty) return;
+    setState(() {
+      _mergingOffline = true;
+      _error = null;
+    });
+    try {
+      final payload = jsonEncode(<String, dynamic>{
+        'parsed': parsed.toPayloadJson(),
+        'options': <String, dynamic>{
+          'selectedIds': _selectedIds.toList(),
+          'splitByCategory': true,
+        },
+      });
+      final raw = await widget.gateway.normsMergeStPresetMarkdown(
+        payloadJson: payload,
+      );
+      if (!mounted) return;
+      final split = StPresetSplitResultModel.parse(raw);
+      final defaultScope = _projectScopeAvailable ? 'project' : 'global';
+      _disposeOfflineSplitCards();
+      for (final d in split.drafts) {
+        _offlineSplitCards.add(_DraftCardState(d, defaultScope));
+      }
+      setState(() {
+        _mergingOffline = false;
+        _lastSplitSelection = Set<String>.from(_selectedIds);
+      });
+    } catch (err) {
+      if (!mounted) return;
+      setState(() {
+        _mergingOffline = false;
+        _error = err.toString();
+      });
     }
   }
 
@@ -387,6 +613,7 @@ class _StPresetImportDialogState extends State<StPresetImportDialog> {
       final merged = StPresetMergeResultModel.parse(raw);
       setState(() {
         _mergingOffline = false;
+        _lastSingleSelection = Set<String>.from(_selectedIds);
         if (clearAutoName || !_offlineNameEditedByUser) {
           _offlineNameCtrl.text = merged.name;
         }
@@ -558,8 +785,11 @@ class _StPresetImportDialogState extends State<StPresetImportDialog> {
     }
   }
 
-  Future<void> _saveAiDrafts(AppLocalizations l10n) async {
-    final enabledCards = _draftCards.where((c) => c.enabled).toList();
+  Future<void> _saveDraftCardList(
+    List<_DraftCardState> cards,
+    AppLocalizations l10n,
+  ) async {
+    final enabledCards = cards.where((c) => c.enabled).toList();
     if (enabledCards.isEmpty) {
       setState(() => _error = l10n.stImportNoDraftSelectedNotice);
       return;
@@ -593,9 +823,9 @@ class _StPresetImportDialogState extends State<StPresetImportDialog> {
         );
         latest = NormsOverviewModel.parse(raw);
         if (card.category == kNormsCategoryText) {
-          defaultTextNorms = safeName;
+          defaultTextNorms ??= safeName;
         } else if (card.category == kNormsCategoryStyle) {
-          defaultStyle = safeName;
+          defaultStyle ??= safeName;
         }
       }
       if (_setAsDefault &&
@@ -622,7 +852,14 @@ class _StPresetImportDialogState extends State<StPresetImportDialog> {
     }
   }
 
+  Future<void> _saveAiDrafts(AppLocalizations l10n) =>
+      _saveDraftCardList(_draftCards, l10n);
+
   Future<void> _saveOfflinePreset(AppLocalizations l10n) async {
+    if (_offlineSubmode == 'split') {
+      await _saveDraftCardList(_offlineSplitCards, l10n);
+      return;
+    }
     final name = _offlineNameCtrl.text.trim();
     if (name.isEmpty) {
       setState(() => _error = l10n.normsNameRequired);
@@ -708,6 +945,10 @@ class _StPresetImportDialogState extends State<StPresetImportDialog> {
         return l10n.stImportNoiseRandom;
       case 'xml_wrapper':
         return l10n.stImportNoiseXml;
+      case 'slot_wrapper':
+        return l10n.stImportNoiseSlotWrapper;
+      case 'prefill_stub':
+        return l10n.stImportNoisePrefillStub;
       default:
         return l10n.stImportNoiseSeparator;
     }
@@ -895,12 +1136,61 @@ class _StPresetImportDialogState extends State<StPresetImportDialog> {
     );
   }
 
+  Widget _buildConflictBanner(
+    BuildContext context,
+    AppLocalizations l10n,
+    YggThemeTokens tokens,
+    List<StPresetConflictModel> conflicts,
+  ) {
+    if (conflicts.isEmpty) return const SizedBox.shrink();
+    return Container(
+      key: const Key('st-conflict-banner'),
+      margin: const EdgeInsets.only(top: 8),
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: tokens.semanticWarning.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(YggRadii.md),
+        border: Border.all(
+          color: tokens.semanticWarning.withValues(alpha: 0.35),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Text(
+            l10n.stImportConflictTitle,
+            style: Theme.of(context).textTheme.labelMedium?.copyWith(
+              color: tokens.semanticWarning,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: 4),
+          for (final conflict in conflicts)
+            Text(
+              '- ${_conflictText(l10n, conflict)}',
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: tokens.inkPrimary,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildPickStep(
     BuildContext context,
     AppLocalizations l10n,
     YggThemeTokens tokens,
   ) {
     final parsed = _parsed;
+    final shellSkippedCount = parsed == null
+        ? 0
+        : parsed.enabledEntries
+              .where((e) => e.categoryHint == kStHintShell)
+              .length;
+    final selectedConflicts = parsed == null
+        ? const <StPresetConflictModel>[]
+        : _computeSelectedConflicts();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
@@ -1014,6 +1304,24 @@ class _StPresetImportDialogState extends State<StPresetImportDialog> {
             const SizedBox(height: 8),
             _buildSamplingStrip(context, l10n, tokens, parsed.sampling),
           ],
+          if (shellSkippedCount > 0)
+            Container(
+              key: const Key('st-shell-skipped-banner'),
+              margin: const EdgeInsets.only(top: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              decoration: BoxDecoration(
+                color: tokens.surfaceSubtle,
+                borderRadius: BorderRadius.circular(YggRadii.md),
+                border: Border.all(color: tokens.borderSubtle),
+              ),
+              child: Text(
+                l10n.stImportShellSkippedNotice(shellSkippedCount),
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: tokens.inkSecondary,
+                ),
+              ),
+            ),
+          _buildConflictBanner(context, l10n, tokens, selectedConflicts),
           const SizedBox(height: 10),
           for (final entry in parsed.enabledEntries)
             _buildEntryTile(context, l10n, tokens, entry),
@@ -1381,9 +1689,7 @@ class _StPresetImportDialogState extends State<StPresetImportDialog> {
                   key: const Key('st-switch-offline-btn'),
                   onPressed: () async {
                     setState(() => _mode = 'offline');
-                    if (_offlineBodyCtrl.text.trim().isEmpty) {
-                      await _buildOfflinePreview(l10n);
-                    }
+                    await _ensureOfflineSubmodePreview(l10n);
                   },
                   child: Text(l10n.stImportSwitchOfflineBtn),
                 ),
@@ -1538,134 +1844,233 @@ class _StPresetImportDialogState extends State<StPresetImportDialog> {
     AppLocalizations l10n,
     YggThemeTokens tokens,
   ) {
+    final splitConflicts = _computeSelectedConflicts(singleFileMode: false);
+    final singleConflicts = _computeSelectedConflicts(singleFileMode: true);
+    final canSplitDefault =
+        _projectScopeAvailable &&
+        _offlineSplitCards.any(
+          (c) => c.enabled && c.category != kNormsCategoryNarrator,
+        );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        Wrap(
-          spacing: 10,
-          runSpacing: 8,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: <Widget>[
-            SizedBox(
-              width: 150,
-              child: KeyedSubtree(
-                key: ValueKey<String>('st-offline-category-$_offlineCategory'),
-                child: DropdownButtonFormField<String>(
-                  key: const Key('st-offline-category-dropdown'),
-                  initialValue: _offlineCategory,
-                  isExpanded: true,
+        Align(
+          alignment: Alignment.centerLeft,
+          child: YggSegmentedControl<String>(
+            key: const Key('st-offline-submode-segmented'),
+            value: _offlineSubmode,
+            onChanged: (String next) async {
+              setState(() {
+                _offlineSubmode = next;
+                _error = null;
+              });
+              if (next == 'split') {
+                if (_offlineSplitCards.isEmpty ||
+                    !_sameIdSet(_selectedIds, _lastSplitSelection)) {
+                  await _buildOfflineSplitPreview(l10n);
+                }
+              } else if (_offlineBodyCtrl.text.trim().isEmpty ||
+                  (!_offlineBodyEditedByUser &&
+                      !_sameIdSet(_selectedIds, _lastSingleSelection))) {
+                await _buildOfflinePreview(l10n);
+              }
+            },
+            options: <YggSegmentedOption<String>>[
+              YggSegmentedOption<String>(
+                value: 'split',
+                label: l10n.stImportOfflineSplitTab,
+                itemKey: const Key('st-offline-submode-split'),
+              ),
+              YggSegmentedOption<String>(
+                value: 'single',
+                label: l10n.stImportOfflineSingleTab,
+                itemKey: const Key('st-offline-submode-single'),
+              ),
+            ],
+          ),
+        ),
+        if (_offlineSubmode == 'split') ...<Widget>[
+          _buildConflictBanner(context, l10n, tokens, splitConflicts),
+          const SizedBox(height: 10),
+          if (_mergingOffline)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              child: Row(
+                children: <Widget>[
+                  SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: tokens.accentPrimary,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Text(l10n.stImportParsingNotice),
+                ],
+              ),
+            )
+          else if (_offlineSplitCards.isEmpty)
+            Text(
+              l10n.stImportOfflineSplitEmptyNotice,
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: tokens.inkSecondary,
+              ),
+            )
+          else ...<Widget>[
+            if (!_projectScopeAvailable)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Text(
+                  l10n.stImportGlobalOnlyHint,
+                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                    color: tokens.inkSecondary,
+                  ),
+                ),
+              ),
+            for (final card in _offlineSplitCards)
+              _buildDraftCard(context, l10n, tokens, card),
+            if (canSplitDefault)
+              CheckboxListTile(
+                key: const Key('st-offline-set-default-checkbox'),
+                value: _setAsDefault,
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                title: Text(l10n.stImportSetProjectDefault),
+                onChanged: _saving
+                    ? null
+                    : (bool? v) => setState(() => _setAsDefault = v == true),
+              ),
+          ],
+        ] else ...<Widget>[
+          _buildConflictBanner(context, l10n, tokens, singleConflicts),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 10,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: <Widget>[
+              SizedBox(
+                width: 150,
+                child: KeyedSubtree(
+                  key: ValueKey<String>('st-offline-category-$_offlineCategory'),
+                  child: DropdownButtonFormField<String>(
+                    key: const Key('st-offline-category-dropdown'),
+                    initialValue: _offlineCategory,
+                    isExpanded: true,
+                    decoration: InputDecoration(
+                      labelText: l10n.stImportOfflineCategoryLabel,
+                      border: const OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                    items: <DropdownMenuItem<String>>[
+                      for (final cat in kNormsCategories)
+                        DropdownMenuItem<String>(
+                          value: cat,
+                          child: Text(_categoryLabel(l10n, cat)),
+                        ),
+                    ],
+                    onChanged: _saving
+                        ? null
+                        : (String? next) {
+                            if (next != null && next != _offlineCategory) {
+                              final clearName = !_offlineNameEditedByUser;
+                              setState(() {
+                                _offlineCategory = next;
+                                if (clearName) _offlineNameCtrl.clear();
+                              });
+                              _buildOfflinePreview(
+                                l10n,
+                                preserveUserBody: _offlineBodyEditedByUser,
+                                clearAutoName: clearName,
+                              );
+                            }
+                          },
+                  ),
+                ),
+              ),
+              _buildScopeDropdown(
+                l10n,
+                key: const Key('st-offline-scope-dropdown'),
+                value: _offlineScope,
+                onChanged: (String next) => setState(() => _offlineScope = next),
+              ),
+              OutlinedButton.icon(
+                key: const Key('st-offline-preview-btn'),
+                onPressed: _mergingOffline || _saving
+                    ? null
+                    : () {
+                        _offlineBodyEditedByUser = false;
+                        _buildOfflinePreview(l10n);
+                      },
+                icon: const Icon(YggIcons.refresh, size: 14),
+                label: Text(l10n.stImportOfflinePreviewBtn),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: <Widget>[
+              Expanded(
+                child: TextField(
+                  key: const Key('st-offline-name-field'),
+                  controller: _offlineNameCtrl,
+                  onChanged: (_) => _offlineNameEditedByUser = true,
                   decoration: InputDecoration(
-                    labelText: l10n.stImportOfflineCategoryLabel,
+                    labelText: l10n.normsFieldName,
                     border: const OutlineInputBorder(),
                     isDense: true,
                   ),
-                  items: <DropdownMenuItem<String>>[
-                    for (final cat in kNormsCategories)
-                      DropdownMenuItem<String>(
-                        value: cat,
-                        child: Text(_categoryLabel(l10n, cat)),
-                      ),
-                  ],
-                  onChanged: _saving
-                      ? null
-                      : (String? next) {
-                          if (next != null && next != _offlineCategory) {
-                            final clearName = !_offlineNameEditedByUser;
-                            setState(() {
-                              _offlineCategory = next;
-                              if (clearName) _offlineNameCtrl.clear();
-                            });
-                            _buildOfflinePreview(
-                              l10n,
-                              preserveUserBody: _offlineBodyEditedByUser,
-                              clearAutoName: clearName,
-                            );
-                          }
-                        },
                 ),
               ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: TextField(
+                  controller: _offlineTitleCtrl,
+                  decoration: InputDecoration(
+                    labelText: l10n.normsFieldTitle,
+                    border: const OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          TextField(
+            controller: _offlineSummaryCtrl,
+            decoration: InputDecoration(
+              labelText: l10n.normsFieldSummary,
+              border: const OutlineInputBorder(),
+              isDense: true,
             ),
-            _buildScopeDropdown(
-              l10n,
-              key: const Key('st-offline-scope-dropdown'),
-              value: _offlineScope,
-              onChanged: (String next) => setState(() => _offlineScope = next),
+          ),
+          const SizedBox(height: 8),
+          TextField(
+            key: const Key('st-offline-body-field'),
+            controller: _offlineBodyCtrl,
+            minLines: 6,
+            maxLines: 12,
+            onChanged: (_) => _offlineBodyEditedByUser = true,
+            decoration: InputDecoration(
+              labelText: l10n.normsFieldBody,
+              alignLabelWithHint: true,
+              border: const OutlineInputBorder(),
             ),
-            OutlinedButton.icon(
-              key: const Key('st-offline-preview-btn'),
-              onPressed: _mergingOffline || _saving
+          ),
+          if (_projectScopeAvailable &&
+              _offlineCategory != kNormsCategoryNarrator)
+            CheckboxListTile(
+              key: const Key('st-offline-set-default-checkbox'),
+              value: _setAsDefault,
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              title: Text(l10n.stImportSetProjectDefault),
+              onChanged: _saving
                   ? null
-                  : () {
-                      _offlineBodyEditedByUser = false;
-                      _buildOfflinePreview(l10n);
-                    },
-              icon: const Icon(YggIcons.refresh, size: 14),
-              label: Text(l10n.stImportOfflinePreviewBtn),
+                  : (bool? v) => setState(() => _setAsDefault = v == true),
             ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        Row(
-          children: <Widget>[
-            Expanded(
-              child: TextField(
-                key: const Key('st-offline-name-field'),
-                controller: _offlineNameCtrl,
-                onChanged: (_) => _offlineNameEditedByUser = true,
-                decoration: InputDecoration(
-                  labelText: l10n.normsFieldName,
-                  border: const OutlineInputBorder(),
-                  isDense: true,
-                ),
-              ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: TextField(
-                controller: _offlineTitleCtrl,
-                decoration: InputDecoration(
-                  labelText: l10n.normsFieldTitle,
-                  border: const OutlineInputBorder(),
-                  isDense: true,
-                ),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        TextField(
-          controller: _offlineSummaryCtrl,
-          decoration: InputDecoration(
-            labelText: l10n.normsFieldSummary,
-            border: const OutlineInputBorder(),
-            isDense: true,
-          ),
-        ),
-        const SizedBox(height: 8),
-        TextField(
-          key: const Key('st-offline-body-field'),
-          controller: _offlineBodyCtrl,
-          minLines: 6,
-          maxLines: 12,
-          onChanged: (_) => _offlineBodyEditedByUser = true,
-          decoration: InputDecoration(
-            labelText: l10n.normsFieldBody,
-            alignLabelWithHint: true,
-            border: const OutlineInputBorder(),
-          ),
-        ),
-        if (_projectScopeAvailable &&
-            _offlineCategory != kNormsCategoryNarrator)
-          CheckboxListTile(
-            key: const Key('st-offline-set-default-checkbox'),
-            value: _setAsDefault,
-            dense: true,
-            contentPadding: EdgeInsets.zero,
-            title: Text(l10n.stImportSetProjectDefault),
-            onChanged: _saving
-                ? null
-                : (bool? v) => setState(() => _setAsDefault = v == true),
-          ),
+        ],
       ],
     );
   }
@@ -1688,8 +2093,8 @@ class _StPresetImportDialogState extends State<StPresetImportDialog> {
                 _mode = next;
                 _error = null;
               });
-              if (next == 'offline' && _offlineBodyCtrl.text.trim().isEmpty) {
-                await _buildOfflinePreview(l10n);
+              if (next == 'offline') {
+                await _ensureOfflineSubmodePreview(l10n);
               }
             },
             options: <YggSegmentedOption<String>>[

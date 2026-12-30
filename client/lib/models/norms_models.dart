@@ -281,6 +281,78 @@ class StPresetEntryFlags {
   };
 }
 
+/// 条目提取出的清洗名称与人称/篇幅元数据。
+@immutable
+class StPresetExtractedMeta {
+  const StPresetExtractedMeta({
+    this.cleanName = '',
+    this.pov = '',
+    this.length = '',
+  });
+
+  final String cleanName;
+  final String pov;
+  final String length;
+
+  factory StPresetExtractedMeta.fromJson(Map<String, dynamic>? json) {
+    if (json == null) return const StPresetExtractedMeta();
+    return StPresetExtractedMeta(
+      cleanName: (json['cleanName'] ?? '').toString(),
+      pov: (json['pov'] ?? '').toString(),
+      length: (json['length'] ?? '').toString(),
+    );
+  }
+
+  Map<String, String> toJson() => <String, String>{
+    'cleanName': cleanName,
+    'pov': pov,
+    'length': length,
+  };
+}
+
+/// 选中条目间的互斥开关或元数据冲突说明。
+@immutable
+class StPresetConflictModel {
+  const StPresetConflictModel({
+    required this.type,
+    this.label = '',
+    this.values = const <String>[],
+    this.entryIds = const <String>[],
+    this.entryNames = const <String>[],
+    this.message = '',
+  });
+
+  final String type; // agency | pov | length | multi_style_single
+  final String label;
+  final List<String> values;
+  final List<String> entryIds;
+  final List<String> entryNames;
+  final String message;
+
+  factory StPresetConflictModel.fromJson(Map<String, dynamic> json) {
+    List<String> strList(Object? raw) => raw is List
+        ? raw.map((e) => e.toString()).where((s) => s.isNotEmpty).toList()
+        : const <String>[];
+    return StPresetConflictModel(
+      type: (json['type'] ?? '').toString(),
+      label: (json['label'] ?? '').toString(),
+      values: strList(json['values']),
+      entryIds: strList(json['entryIds']),
+      entryNames: strList(json['entryNames']),
+      message: (json['message'] ?? '').toString(),
+    );
+  }
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'type': type,
+    'label': label,
+    'values': values,
+    'entryIds': entryIds,
+    'entryNames': entryNames,
+    'message': message,
+  };
+}
+
 /// 解析清洗后的单条 SillyTavern 预设条目。
 @immutable
 class StPresetEntryModel {
@@ -294,6 +366,9 @@ class StPresetEntryModel {
     required this.charCount,
     required this.preview,
     required this.categoryHint,
+    this.defaultSelected = true,
+    this.switchGroup,
+    this.extractedMeta,
     this.rawCharCount = 0,
     this.unwrappedVars = const <String>[],
     this.dedupedVars = const <String>[],
@@ -313,6 +388,9 @@ class StPresetEntryModel {
   final int charCount;
   final String preview;
   final String categoryHint;
+  final bool defaultSelected;
+  final String? switchGroup;
+  final StPresetExtractedMeta? extractedMeta;
   final StPresetEntryFlags flags;
   final String? noiseReason;
 
@@ -320,11 +398,18 @@ class StPresetEntryModel {
     List<String> strList(Object? raw) => raw is List
         ? raw.map((e) => e.toString()).where((s) => s.isNotEmpty).toList()
         : const <String>[];
+    final categoryHint = (json['categoryHint'] ?? kStHintPlayRule).toString();
+    final enabled = json['enabled'] == true;
+    final noiseReason = json['noiseReason'] as String?;
+    final defaultSelected = json['defaultSelected'] is bool
+        ? json['defaultSelected'] as bool
+        : (enabled && noiseReason == null && categoryHint != kStHintShell);
+    final rawGroup = json['switchGroup'];
     return StPresetEntryModel(
       id: (json['id'] ?? '').toString(),
       name: (json['name'] ?? json['id'] ?? '').toString(),
       role: (json['role'] ?? 'system').toString(),
-      enabled: json['enabled'] == true,
+      enabled: enabled,
       orderIndex: (json['orderIndex'] as num?)?.toInt() ?? 0,
       unwrappedVars: strList(json['unwrappedVars']),
       dedupedVars: strList(json['dedupedVars']),
@@ -332,13 +417,20 @@ class StPresetEntryModel {
       cleanedContent: (json['cleanedContent'] ?? '').toString(),
       charCount: (json['charCount'] as num?)?.toInt() ?? 0,
       preview: (json['preview'] ?? '').toString(),
-      categoryHint: (json['categoryHint'] ?? kStHintPlayRule).toString(),
+      categoryHint: categoryHint,
+      defaultSelected: defaultSelected,
+      switchGroup: rawGroup is String && rawGroup.isNotEmpty ? rawGroup : null,
+      extractedMeta: json['extractedMeta'] is Map
+          ? StPresetExtractedMeta.fromJson(
+              Map<String, dynamic>.from(json['extractedMeta'] as Map),
+            )
+          : null,
       flags: json['flags'] is Map
           ? StPresetEntryFlags.fromJson(
               Map<String, dynamic>.from(json['flags'] as Map),
             )
           : const StPresetEntryFlags(),
-      noiseReason: json['noiseReason'] as String?,
+      noiseReason: noiseReason,
     );
   }
 
@@ -355,6 +447,9 @@ class StPresetEntryModel {
     'charCount': charCount,
     'preview': preview,
     'categoryHint': categoryHint,
+    'defaultSelected': defaultSelected,
+    'switchGroup': switchGroup,
+    if (extractedMeta != null) 'extractedMeta': extractedMeta!.toJson(),
     'flags': flags.toJson(),
     if (noiseReason != null) 'noiseReason': noiseReason,
   };
@@ -475,6 +570,7 @@ class StPresetParsedModel {
     this.disabledEntries = const <StPresetEntryModel>[],
     this.filteredEntries = const <StPresetEntryModel>[],
     this.filteredBreakdown = const <String, int>{},
+    this.conflicts = const <StPresetConflictModel>[],
   });
 
   final StPresetSummaryModel summary;
@@ -483,6 +579,13 @@ class StPresetParsedModel {
   final List<StPresetEntryModel> disabledEntries;
   final List<StPresetEntryModel> filteredEntries;
   final Map<String, int> filteredBreakdown;
+  final List<StPresetConflictModel> conflicts;
+
+  List<StPresetEntryModel> get allEntries => <StPresetEntryModel>[
+    ...enabledEntries,
+    ...disabledEntries,
+    ...filteredEntries,
+  ];
 
   Map<String, dynamic> toPayloadJson() => <String, dynamic>{
     'summary': summary.toJson(),
@@ -490,6 +593,7 @@ class StPresetParsedModel {
     'disabledEntries': disabledEntries.map((e) => e.toJson()).toList(),
     'filteredEntries': filteredEntries.map((e) => e.toJson()).toList(),
     'filteredBreakdown': filteredBreakdown,
+    'conflicts': conflicts.map((c) => c.toJson()).toList(),
   };
 
   factory StPresetParsedModel.parse(String rawJson) {
@@ -509,6 +613,16 @@ class StPresetParsedModel {
         breakdown[entry.key.toString()] = (entry.value as num?)?.toInt() ?? 0;
       }
     }
+    final conflicts = map['conflicts'] is List
+        ? (map['conflicts'] as List<dynamic>)
+              .whereType<Map<dynamic, dynamic>>()
+              .map(
+                (m) => StPresetConflictModel.fromJson(
+                  Map<String, dynamic>.from(m),
+                ),
+              )
+              .toList(growable: false)
+        : const <StPresetConflictModel>[];
     return StPresetParsedModel(
       summary: map['summary'] is Map
           ? StPresetSummaryModel.fromJson(
@@ -524,6 +638,56 @@ class StPresetParsedModel {
       disabledEntries: parseList(map['disabledEntries']),
       filteredEntries: parseList(map['filteredEntries']),
       filteredBreakdown: breakdown,
+      conflicts: conflicts,
+    );
+  }
+}
+
+/// 离线按分类拆分结果（`splitByCategory: true`）。
+@immutable
+class StPresetSplitResultModel {
+  const StPresetSplitResultModel({
+    this.drafts = const <StPresetDraftModel>[],
+    this.conflicts = const <StPresetConflictModel>[],
+    this.selectedCount = 0,
+    this.warnings = const <String>[],
+  });
+
+  final List<StPresetDraftModel> drafts;
+  final List<StPresetConflictModel> conflicts;
+  final int selectedCount;
+  final List<String> warnings;
+
+  factory StPresetSplitResultModel.parse(String rawJson) {
+    final map = jsonDecode(rawJson) as Map<String, dynamic>;
+    final drafts = map['drafts'] is List
+        ? (map['drafts'] as List<dynamic>)
+              .whereType<Map<dynamic, dynamic>>()
+              .map((raw) {
+                final m = Map<String, dynamic>.from(raw);
+                final slot = (m['slot'] ?? m['name'] ?? '').toString();
+                final cat = (m['category'] ?? kNormsCategoryText).toString();
+                return StPresetDraftModel.fromJson(slot, cat, m);
+              })
+              .toList(growable: false)
+        : const <StPresetDraftModel>[];
+    final conflicts = map['conflicts'] is List
+        ? (map['conflicts'] as List<dynamic>)
+              .whereType<Map<dynamic, dynamic>>()
+              .map(
+                (m) => StPresetConflictModel.fromJson(
+                  Map<String, dynamic>.from(m),
+                ),
+              )
+              .toList(growable: false)
+        : const <StPresetConflictModel>[];
+    return StPresetSplitResultModel(
+      drafts: drafts,
+      conflicts: conflicts,
+      selectedCount: (map['selectedCount'] as num?)?.toInt() ?? 0,
+      warnings: map['warnings'] is List
+          ? (map['warnings'] as List).map((e) => e.toString()).toList()
+          : const <String>[],
     );
   }
 }
