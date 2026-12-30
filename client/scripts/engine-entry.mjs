@@ -28,6 +28,7 @@ import {
   buildStPresetConvertPrompt,
   checkNovelConsistency as checkNovelConsistencyPure,
   compileNovelWorldbook,
+  convertStCardToWorldbook,
   exportBuiltinPresetMarkdown,
   exportEventTreeMarkdown,
   extractNormsFiles,
@@ -1117,38 +1118,6 @@ function sanitizeCardText(raw) {
     .trim();
 }
 
-function makeSafeRoleId(rawName) {
-  const cleaned = String(rawName ?? '')
-    .replace(/[\x00-\x1f\x7f/\\:*?"<>|.\s]+/gu, '')
-    .trim();
-  if (cleaned && isValidId(cleaned) && cleaned !== '玩家') {
-    return cleaned.slice(0, 24);
-  }
-  return '主角同伴';
-}
-
-function extractStLorebookSummary(cardData) {
-  const book = cardData?.character_book;
-  if (!book || typeof book !== 'object') return '';
-  const rawEntries = Array.isArray(book.entries)
-    ? book.entries
-    : book.entries && typeof book.entries === 'object'
-      ? Object.values(book.entries)
-      : [];
-  const pieces = [];
-  for (const entry of rawEntries) {
-    if (!entry || typeof entry !== 'object') continue;
-    const enabled = typeof entry.enabled === 'boolean' ? entry.enabled : entry.disable !== true;
-    if (!enabled) continue;
-    const content = sanitizeCardText(entry.content);
-    if (!content) continue;
-    const label = sanitizeCardText(entry.comment || entry.name || '');
-    pieces.push(label ? `${label}：${content}` : content);
-    if (pieces.length >= 6) break;
-  }
-  return pieces.join('\n');
-}
-
 /**
  * 纯静态解析酒馆/世界树角色卡 JSON（零 eval、零动态执行）。
  */
@@ -1226,84 +1195,12 @@ async function unpackCardJson(cardJsonText) {
     }
   }
 
-  // 2. 普通 SillyTavern 角色卡（v1 / v2 / v3）纯静态转为最小世界树世界书
-  const data =
-    (card.spec === 'chara_card_v3' || card.spec === 'chara_card_v2') && card.data && typeof card.data === 'object'
-      ? card.data
-      : card.data && typeof card.data === 'object' && typeof card.data.name === 'string'
-        ? card.data
-        : card;
-
-  const title = sanitizeCardText(data.name ?? card.name) || '导入角色卡';
-  const description = sanitizeCardText(data.description ?? card.description);
-  const personality = sanitizeCardText(data.personality ?? card.personality);
-  const scenario = sanitizeCardText(data.scenario ?? card.scenario);
-  const firstMes = sanitizeCardText(data.first_mes ?? card.first_mes);
-  const loreSummary = extractStLorebookSummary(data);
-
-  const overviewParts = [scenario, description, loreSummary].filter(Boolean);
-  const overview = overviewParts.length ? overviewParts.join('\n\n') : `${title}的故事世界。`;
-  const guidelineParts = [personality, sanitizeCardText(data.system_prompt ?? card.system_prompt)].filter(Boolean);
-
-  const singleLine = text => text.replace(/\s+/gu, ' ').trim();
-  const roleTitle = singleLine(title);
-  const roleId = makeSafeRoleId(roleTitle);
+  // 2. 普通 SillyTavern 角色卡（v1 / v2 / v3）纯静态智能分流转换为合规世界树工作区
   const bundled = getBundledDefaults();
-  const spec = {
-    标题: title,
-    开局时间: '纪元0001年01月01日',
-    世界概况: overview,
-    ...(guidelineParts.length ? {扮演准则: guidelineParts.join('\n')} : {}),
-    初始角色: [
-      {
-        id: roleId,
-        显示名: roleTitle,
-        出身: singleLine(description).slice(0, 120).trimEnd() || '来自导入角色卡的主要人物。',
-        核心身份: [roleTitle],
-      },
-    ],
-    初始场景: {
-      在场: [roleId],
-    },
-    开场白: firstMes || `${title}的旅程即将展开。`,
-  };
-
-  const sandbox = await initSandboxSession(spec, {
+  const converted = await convertStCardToWorldbook(card, {
     defaults: bundled.defaults,
   });
-  if (!sandbox.ok) {
-    throw new Error(`普通角色卡转换为世界树失败：${(sandbox.errors ?? []).join('；')}`);
-  }
-
-  const faceObj = {
-    卡ID: `yggdrasill.st.${roleId}`,
-    卡版本: String(data.character_version || '1.0.0'),
-    名称: title,
-    描述: description || `${title}（由普通酒馆角色卡静态导入）。`,
-    开局: {
-      开局时间: '纪元0001年01月01日',
-      玩家: {模式: '自建', 档案: {}},
-    },
-    开场白: firstMes || `${title}的旅程即将展开。`,
-  };
-  const files = {
-    ...sandbox.files,
-    '卡面.yaml': formatAsYaml(faceObj),
-  };
-
-  return JSON.stringify({
-    ok: true,
-    kind: 'sillytavern',
-    title,
-    description: faceObj.描述,
-    openingGreeting: faceObj.开场白,
-    files,
-    originCard: null,
-    manifest: null,
-    worldbookHash: null,
-    programFingerprint: null,
-    sandboxInit: sandbox,
-  });
+  return JSON.stringify(converted);
 }
 
 /**
