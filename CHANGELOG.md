@@ -2,6 +2,37 @@
 
 本文件记录 Yggdrasill（世界树）各版本的公开变更。
 
+## [1.3.9] - 2026-12-31
+
+### 变更
+
+- 客户端直连模型 HTTP 请求默认携带应用版本 `User-Agent` 标识，并在连接测试、内置 AI 助手、扮演和写作请求中自动附带按会话隔离且同一会话内保持稳定的 `x-session-id` 请求头（本地会话标识先经单向哈希处理，不外传作品名、存档名或文件路径），无需手动配置请求头即可连接要求会话标识的模型服务（如 OpenCode Go 和 Command Code）并复用多轮对话缓存。
+- SillyTavern 酒馆适配保持 66 个程序文件，程序指纹维持 `de5d34d72bea7c7460639f54bc764613c60c75e73bea887d55bdf7550a9cd9fd`，与 `v1.1.0` 至 `v1.3.8` 存档兼容；随应用提供的官方技能维持 `v0.3.5`。
+
+### 修复
+
+- 修复客户端在配置要求会话请求头的模型服务商（如 OpenCode Go 和 Command Code）时，因缺少会话标识请求头而在测试连接与生成请求时返回 `HTTP 400` 报错的问题（#1）。
+
+### 发布产物
+
+- `Yggdrasill-1.3.9-macos-arm64.dmg`
+- `Yggdrasill-1.3.9-macos-x64.dmg`
+- `Yggdrasill-1.3.9-windows-x64.zip`
+- `Yggdrasill-1.3.9-windows-x64-setup.exe`
+- `Yggdrasill-1.3.9-windows-arm64.zip`
+- `Yggdrasill-1.3.9-windows-arm64-setup.exe`
+- `Yggdrasill-1.3.9-linux-x64.tar.gz`
+- `Yggdrasill-1.3.9-linux-x64.deb`
+- `Yggdrasill-1.3.9-linux-x64.rpm`
+- `Yggdrasill-1.3.9-linux-arm64.tar.gz`
+- `Yggdrasill-1.3.9-linux-arm64.deb`
+- `Yggdrasill-1.3.9-linux-arm64.rpm`
+- `Yggdrasill-1.3.9-android-arm64.apk`
+- `Yggdrasill-1.3.9-android-x64.apk`
+- `sanguo-yanyi-ch01-03.json`
+- `yggdrasill.json`
+- `SHA256SUMS.txt`
+
 ## [1.3.8] - 2026-12-31
 
 ### 新增
