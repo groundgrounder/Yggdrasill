@@ -946,7 +946,16 @@ fn workspace_import_short_single_and_empty_world_keep_default_plan_summary_in_ra
                     "name": "守灯人",
                     "description": "守灯人。",
                     "first_mes": "你好。",
-                    "character_book": {"entries": []}
+                    "character_book": {
+                        "entries": [
+                            {
+                                "uid": 1,
+                                "comment": "主城设施_灯港",
+                                "content": "# 顶部注释\n位置: 港区东侧\n功能: 夜间引航",
+                                "enabled": true
+                            }
+                        ]
+                    }
                 }
             }),
         ),
@@ -982,6 +991,13 @@ fn workspace_import_short_single_and_empty_world_keep_default_plan_summary_in_ra
             "{label} 卡应落盘默认开局方案"
         );
         assert_default_opening_summary_len(&target_dir, label);
+        if label == "short_single" {
+            let location = fs::read_to_string(target_dir.join("世界书/地点/灯港.txt"))
+                .expect("带 # 注释 的 YAML 地点条目应正常落盘");
+            assert!(location.contains("位置：港区东侧"), "{location}");
+            assert!(location.contains("功能：夜间引航"), "{location}");
+            assert!(!location.contains("顶部注释"), "{location}");
+        }
         assert_cli_worldbook_is_clean(&target_dir.join("世界书"));
     }
 
