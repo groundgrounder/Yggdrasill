@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -12,6 +13,9 @@ import '../../theme/ygg_icons.dart';
 import '../../theme/ygg_tokens.dart';
 import '../../theme/ygg_widgets.dart';
 import '../norms/norms_preset_editor_dialog.dart';
+import '../norms/st_preset_import_dialog.dart';
+
+enum _PlayPrefsSubView { form, managePresets, importSt }
 
 const String _kStyleInheritToken = '__inherit__';
 const String _kStyleOffToken = '__off__';
@@ -49,6 +53,7 @@ class PlayPreferencesSheet extends StatefulWidget {
     required this.initialSession,
     required this.onSessionUpdated,
     this.asDialog = true,
+    this.pickStPresetFile,
   });
 
   final YggEngineGateway gateway;
@@ -57,6 +62,8 @@ class PlayPreferencesSheet extends StatefulWidget {
   final WorldSessionBundle initialSession;
   final ValueChanged<WorldSessionBundle> onSessionUpdated;
   final bool asDialog;
+  @visibleForTesting
+  final Future<StPresetPickedFile?> Function()? pickStPresetFile;
 
   @override
   State<PlayPreferencesSheet> createState() => _PlayPreferencesSheetState();
@@ -72,6 +79,10 @@ class _PlayPreferencesSheetState extends State<PlayPreferencesSheet> {
   NormsOverviewModel? _overview;
   bool _saving = false;
   String? _error;
+  _PlayPrefsSubView _subView = _PlayPrefsSubView.form;
+  String _manageCategory = kNormsCategoryText;
+  bool _manageShowsImport = false;
+  StPresetPickedFile? _pendingImportFile;
 
   late final TextEditingController _customNormsCtrl;
   late final TextEditingController _styleCustomCtrl;
@@ -140,43 +151,35 @@ class _PlayPreferencesSheetState extends State<PlayPreferencesSheet> {
     }
   }
 
-  Future<void> _openPresetManager(String initialCategory) async {
-    final initialSettings = YggSettingsScope.maybeOf(context);
-    if (widget.asDialog) {
-      await showDialog<NormsOverviewModel?>(
-        context: context,
-        builder: (_) => NormsPresetEditorDialog(
-          gateway: widget.gateway,
-          appDataDir: widget.appDataDir,
-          worldId: widget.worldId,
-          initialCategory: initialCategory,
-          initialOverview: _overview,
-          initialSettings: initialSettings,
-          onOverviewChanged: (NormsOverviewModel next) {
-            if (mounted) setState(() => _overview = next);
-          },
-          asDialog: true,
-        ),
-      );
-    } else {
-      await showModalBottomSheet<NormsOverviewModel?>(
-        context: context,
-        isScrollControlled: true,
-        backgroundColor: Colors.transparent,
-        builder: (_) => NormsPresetEditorDialog(
-          gateway: widget.gateway,
-          appDataDir: widget.appDataDir,
-          worldId: widget.worldId,
-          initialCategory: initialCategory,
-          initialOverview: _overview,
-          initialSettings: initialSettings,
-          onOverviewChanged: (NormsOverviewModel next) {
-            if (mounted) setState(() => _overview = next);
-          },
-          asDialog: false,
-        ),
-      );
-    }
+  void _openPresetManager(String initialCategory) {
+    setState(() {
+      _manageCategory = initialCategory;
+      _manageShowsImport = false;
+      _subView = _PlayPrefsSubView.managePresets;
+    });
+  }
+
+  Future<void> _startImportStPreset(AppLocalizations l10n) async {
+    final picked = await pickStPresetJsonFile(
+      overridePicker: widget.pickStPresetFile,
+      dialogTitle: l10n.normsImportStAction,
+    );
+    if (!mounted || picked == null) return;
+    setState(() {
+      _pendingImportFile = picked;
+      _subView = _PlayPrefsSubView.importSt;
+    });
+  }
+
+  void _returnToForm({NormsOverviewModel? imported}) {
+    if (!mounted) return;
+    setState(() {
+      if (imported != null) _overview = imported;
+      _manageShowsImport = false;
+      _pendingImportFile = null;
+      _subView = _PlayPrefsSubView.form;
+    });
+    unawaited(_loadOverview());
   }
 
   Map<String, dynamic> _buildStylePatch() {
@@ -392,11 +395,27 @@ class _PlayPreferencesSheetState extends State<PlayPreferencesSheet> {
                   context,
                   tokens,
                   l10n.playPrefsSectionTextNorms,
-                  trailing: TextButton.icon(
-                    key: const Key('play-prefs-manage-presets-btn'),
-                    onPressed: () => _openPresetManager(kNormsCategoryText),
-                    icon: const Icon(YggIcons.norms, size: 14),
-                    label: Text(l10n.normsManageAction),
+                  trailing: Wrap(
+                    spacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: <Widget>[
+                      TextButton.icon(
+                        key: const Key('play-prefs-import-st-btn'),
+                        onPressed: _saving
+                            ? null
+                            : () => _startImportStPreset(l10n),
+                        icon: const Icon(YggIcons.importFile, size: 14),
+                        label: Text(l10n.normsImportStAction),
+                      ),
+                      TextButton.icon(
+                        key: const Key('play-prefs-manage-presets-btn'),
+                        onPressed: _saving
+                            ? null
+                            : () => _openPresetManager(kNormsCategoryText),
+                        icon: const Icon(YggIcons.norms, size: 14),
+                        label: Text(l10n.normsManageAction),
+                      ),
+                    ],
                   ),
                 ),
                 const SizedBox(height: 6),
@@ -743,6 +762,54 @@ class _PlayPreferencesSheetState extends State<PlayPreferencesSheet> {
       ],
     );
 
+    final initialSettings = YggSettingsScope.maybeOf(context);
+    final Widget activeChild;
+    final double maxWidth;
+    final double maxHeight;
+    switch (_subView) {
+      case _PlayPrefsSubView.form:
+        activeChild = body;
+        maxWidth = 520;
+        maxHeight = 720;
+      case _PlayPrefsSubView.managePresets:
+        activeChild = NormsPresetEditorDialog(
+          gateway: widget.gateway,
+          appDataDir: widget.appDataDir,
+          worldId: widget.worldId,
+          initialCategory: _manageCategory,
+          initialOverview: _overview,
+          initialSettings: initialSettings,
+          pickStPresetFile: widget.pickStPresetFile,
+          embedded: true,
+          onImportViewChanged: (bool importing) {
+            if (!mounted || _manageShowsImport == importing) return;
+            setState(() => _manageShowsImport = importing);
+          },
+          onOverviewChanged: (NormsOverviewModel next) {
+            if (mounted) setState(() => _overview = next);
+          },
+          onClose: _returnToForm,
+        );
+        maxWidth = _manageShowsImport ? 740 : 620;
+        maxHeight = _manageShowsImport ? 780 : 720;
+      case _PlayPrefsSubView.importSt:
+        activeChild = StPresetImportDialog(
+          gateway: widget.gateway,
+          appDataDir: widget.appDataDir,
+          worldId: widget.worldId,
+          initialOverview: _overview,
+          initialSettings: initialSettings,
+          initialPickedFile: _pendingImportFile,
+          pickStPresetFile: widget.pickStPresetFile,
+          embedded: true,
+          onClose: _returnToForm,
+          onSaved: (NormsOverviewModel imported) =>
+              _returnToForm(imported: imported),
+        );
+        maxWidth = 740;
+        maxHeight = 780;
+    }
+
     if (widget.asDialog) {
       return Dialog(
         key: const Key('play-prefs-sheet'),
@@ -753,10 +820,10 @@ class _PlayPreferencesSheetState extends State<PlayPreferencesSheet> {
           side: BorderSide(color: tokens.borderSubtle),
         ),
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 520, maxHeight: 720),
+          constraints: BoxConstraints(maxWidth: maxWidth, maxHeight: maxHeight),
           child: Padding(
             padding: const EdgeInsets.all(YggSpacing.lg),
-            child: body,
+            child: activeChild,
           ),
         ),
       );
@@ -781,7 +848,7 @@ class _PlayPreferencesSheetState extends State<PlayPreferencesSheet> {
           ),
           border: Border(top: BorderSide(color: tokens.borderSubtle)),
         ),
-        child: body,
+        child: activeChild,
       ),
     );
   }

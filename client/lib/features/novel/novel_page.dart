@@ -18,6 +18,7 @@ import '../../theme/ygg_widgets.dart';
 import '../../utils/export_file_helper.dart';
 import '../../utils/filename_utils.dart';
 import '../norms/norms_preset_editor_dialog.dart';
+import '../norms/st_preset_import_dialog.dart';
 import '../settings/settings_page.dart';
 import 'novel_adapt_dialog.dart';
 import 'novel_anchor_sheet.dart';
@@ -323,6 +324,7 @@ class NovelPage extends StatefulWidget {
     this.onStartPlayFromChapter,
     this.onWorldbookMutated,
     this.onOpenAgentAssistant,
+    this.pickStPresetFile,
   });
 
   final YggEngineGateway gateway;
@@ -341,6 +343,8 @@ class NovelPage extends StatefulWidget {
   final ValueChanged<NovelStartPlayResultModel>? onStartPlayFromChapter;
   final VoidCallback? onWorldbookMutated;
   final VoidCallback? onOpenAgentAssistant;
+  @visibleForTesting
+  final Future<StPresetPickedFile?> Function()? pickStPresetFile;
 
   @override
   State<NovelPage> createState() => _NovelPageState();
@@ -1028,6 +1032,7 @@ class _NovelPageState extends State<NovelPage> {
         worldId: widget.worldId,
         initialNormsOverview: overview,
         initialSettings: _settings,
+        pickStPresetFile: widget.pickStPresetFile,
         onOverviewChanged: (NormsOverviewModel next) {
           if (mounted) setState(() => _normsOverview = next);
         },
@@ -1186,6 +1191,7 @@ class _NovelPageState extends State<NovelPage> {
         worldId: widget.worldId,
         initialNormsOverview: overview,
         initialSettings: _settings,
+        pickStPresetFile: widget.pickStPresetFile,
         onOverviewChanged: (NormsOverviewModel next) {
           if (mounted) setState(() => _normsOverview = next);
         },
@@ -1539,6 +1545,7 @@ class _NovelPageState extends State<NovelPage> {
           worldId: widget.worldId,
           initialNormsOverview: overview,
           initialSettings: _settings,
+          pickStPresetFile: widget.pickStPresetFile,
           asDialog: true,
           onOverviewChanged: (NormsOverviewModel next) {
             if (mounted) setState(() => _normsOverview = next);
@@ -1563,6 +1570,7 @@ class _NovelPageState extends State<NovelPage> {
           worldId: widget.worldId,
           initialNormsOverview: overview,
           initialSettings: _settings,
+          pickStPresetFile: widget.pickStPresetFile,
           asDialog: false,
           onOverviewChanged: (NormsOverviewModel next) {
             if (mounted) setState(() => _normsOverview = next);
@@ -3099,6 +3107,7 @@ class _BranchEditorDialog extends StatefulWidget {
     required this.worldId,
     this.initialNormsOverview,
     this.initialSettings,
+    this.pickStPresetFile,
     this.onOverviewChanged,
   });
 
@@ -3109,6 +3118,7 @@ class _BranchEditorDialog extends StatefulWidget {
   final String worldId;
   final NormsOverviewModel? initialNormsOverview;
   final AppSettings? initialSettings;
+  final Future<StPresetPickedFile?> Function()? pickStPresetFile;
   final ValueChanged<NormsOverviewModel>? onOverviewChanged;
 
   @override
@@ -3271,6 +3281,21 @@ class _BranchEditorDialogState extends State<_BranchEditorDialog> {
                 onTextNormsChanged: (String v) => setState(() => _textNorms = v),
                 onStylePresetChanged: (String v) =>
                     setState(() => _stylePreset = v),
+                onImportStPreset: () async {
+                  final imported = await pickAndOpenStPresetImport(
+                    context,
+                    gateway: widget.gateway,
+                    appDataDir: widget.appDataDir,
+                    worldId: widget.worldId,
+                    initialOverview: _normsOverview,
+                    initialSettings: widget.initialSettings,
+                    overridePicker: widget.pickStPresetFile,
+                    asDialog: true,
+                  );
+                  if (!mounted || imported == null) return;
+                  setState(() => _normsOverview = imported);
+                  widget.onOverviewChanged?.call(imported);
+                },
                 onManagePresets: () async {
                   await showDialog<NormsOverviewModel?>(
                     context: context,
@@ -3280,6 +3305,7 @@ class _BranchEditorDialogState extends State<_BranchEditorDialog> {
                       worldId: widget.worldId,
                       initialOverview: _normsOverview,
                       initialSettings: widget.initialSettings,
+                      pickStPresetFile: widget.pickStPresetFile,
                       onOverviewChanged: (NormsOverviewModel next) {
                         if (mounted) setState(() => _normsOverview = next);
                         widget.onOverviewChanged?.call(next);
@@ -3395,6 +3421,7 @@ class _NovelNormsSelectors extends StatelessWidget {
     required this.onTextNormsChanged,
     required this.onStylePresetChanged,
     required this.onManagePresets,
+    this.onImportStPreset,
   });
 
   final String keyPrefix;
@@ -3404,6 +3431,7 @@ class _NovelNormsSelectors extends StatelessWidget {
   final ValueChanged<String> onTextNormsChanged;
   final ValueChanged<String> onStylePresetChanged;
   final VoidCallback onManagePresets;
+  final VoidCallback? onImportStPreset;
 
   @override
   Widget build(BuildContext context) {
@@ -3455,11 +3483,24 @@ class _NovelNormsSelectors extends StatelessWidget {
                 ),
               ),
             ),
-            TextButton.icon(
-              key: Key('$keyPrefix-manage-presets-btn'),
-              onPressed: onManagePresets,
-              icon: const Icon(YggIcons.norms, size: 14),
-              label: Text(l10n.normsManageAction),
+            Wrap(
+              spacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: <Widget>[
+                if (onImportStPreset != null)
+                  TextButton.icon(
+                    key: Key('$keyPrefix-import-st-btn'),
+                    onPressed: onImportStPreset,
+                    icon: const Icon(YggIcons.importFile, size: 14),
+                    label: Text(l10n.normsImportStAction),
+                  ),
+                TextButton.icon(
+                  key: Key('$keyPrefix-manage-presets-btn'),
+                  onPressed: onManagePresets,
+                  icon: const Icon(YggIcons.norms, size: 14),
+                  label: Text(l10n.normsManageAction),
+                ),
+              ],
             ),
           ],
         ),
@@ -3557,6 +3598,8 @@ class _NovelNormsSelectors extends StatelessWidget {
   }
 }
 
+enum _NovelPrefsSubView { form, managePresets, importSt }
+
 class _NovelPreferencesSheet extends StatefulWidget {
   const _NovelPreferencesSheet({
     required this.workspace,
@@ -3566,6 +3609,7 @@ class _NovelPreferencesSheet extends StatefulWidget {
     required this.worldId,
     this.initialNormsOverview,
     this.initialSettings,
+    this.pickStPresetFile,
     required this.asDialog,
     required this.onWorkspaceUpdated,
     this.onOverviewChanged,
@@ -3578,6 +3622,7 @@ class _NovelPreferencesSheet extends StatefulWidget {
   final String worldId;
   final NormsOverviewModel? initialNormsOverview;
   final AppSettings? initialSettings;
+  final Future<StPresetPickedFile?> Function()? pickStPresetFile;
   final bool asDialog;
   final ValueChanged<NovelWorkspaceModel> onWorkspaceUpdated;
   final ValueChanged<NormsOverviewModel>? onOverviewChanged;
@@ -3595,6 +3640,10 @@ class _NovelPreferencesSheetState extends State<_NovelPreferencesSheet> {
   NormsOverviewModel? _normsOverview;
   bool _saving = false;
   String? _error;
+  _NovelPrefsSubView _subView = _NovelPrefsSubView.form;
+  String _manageCategory = kNormsCategoryText;
+  bool _manageShowsImport = false;
+  StPresetPickedFile? _pendingImportFile;
 
   @override
   void initState() {
@@ -3616,45 +3665,53 @@ class _NovelPreferencesSheetState extends State<_NovelPreferencesSheet> {
     super.dispose();
   }
 
-  Future<void> _openPresetManager(String initialCategory) async {
-    final settings = widget.initialSettings ?? YggSettingsScope.maybeOf(context);
-    if (widget.asDialog) {
-      await showDialog<NormsOverviewModel?>(
-        context: context,
-        builder: (_) => NormsPresetEditorDialog(
-          gateway: widget.gateway,
-          appDataDir: widget.appDataDir,
-          worldId: widget.worldId,
-          initialCategory: initialCategory,
-          initialOverview: _normsOverview,
-          initialSettings: settings,
-          onOverviewChanged: (NormsOverviewModel next) {
-            if (mounted) setState(() => _normsOverview = next);
-            widget.onOverviewChanged?.call(next);
-          },
-          asDialog: true,
-        ),
+  Future<void> _refreshOverview() async {
+    try {
+      final raw = await widget.gateway.normsLoadOverview(
+        appDataDir: widget.appDataDir,
+        worldId: widget.worldId,
       );
-    } else {
-      await showModalBottomSheet<NormsOverviewModel?>(
-        context: context,
-        isScrollControlled: true,
-        backgroundColor: Colors.transparent,
-        builder: (_) => NormsPresetEditorDialog(
-          gateway: widget.gateway,
-          appDataDir: widget.appDataDir,
-          worldId: widget.worldId,
-          initialCategory: initialCategory,
-          initialOverview: _normsOverview,
-          initialSettings: settings,
-          onOverviewChanged: (NormsOverviewModel next) {
-            if (mounted) setState(() => _normsOverview = next);
-            widget.onOverviewChanged?.call(next);
-          },
-          asDialog: false,
-        ),
-      );
+      if (!mounted) return;
+      final parsed = NormsOverviewModel.parse(raw);
+      setState(() => _normsOverview = parsed);
+      widget.onOverviewChanged?.call(parsed);
+    } catch (_) {
+      // Keep last known overview.
     }
+  }
+
+  void _openPresetManager(String initialCategory) {
+    setState(() {
+      _manageCategory = initialCategory;
+      _manageShowsImport = false;
+      _subView = _NovelPrefsSubView.managePresets;
+    });
+  }
+
+  Future<void> _startImportStPreset(AppLocalizations l10n) async {
+    final picked = await pickStPresetJsonFile(
+      overridePicker: widget.pickStPresetFile,
+      dialogTitle: l10n.normsImportStAction,
+    );
+    if (!mounted || picked == null) return;
+    setState(() {
+      _pendingImportFile = picked;
+      _subView = _NovelPrefsSubView.importSt;
+    });
+  }
+
+  void _returnToForm({NormsOverviewModel? imported}) {
+    if (!mounted) return;
+    setState(() {
+      if (imported != null) _normsOverview = imported;
+      _manageShowsImport = false;
+      _pendingImportFile = null;
+      _subView = _NovelPrefsSubView.form;
+    });
+    if (imported != null) {
+      widget.onOverviewChanged?.call(imported);
+    }
+    unawaited(_refreshOverview());
   }
 
   Future<void> _confirmAndSave() async {
@@ -3803,6 +3860,8 @@ class _NovelPreferencesSheetState extends State<_NovelPreferencesSheet> {
                       setState(() => _bookTextNorms = v),
                   onStylePresetChanged: (String v) =>
                       setState(() => _bookStylePreset = v),
+                  onImportStPreset: () =>
+                      unawaited(_startImportStPreset(l10n)),
                   onManagePresets: () => _openPresetManager(kNormsCategoryText),
                 ),
                 const SizedBox(height: YggSpacing.sm + 4),
@@ -3836,6 +3895,8 @@ class _NovelPreferencesSheetState extends State<_NovelPreferencesSheet> {
                         setState(() => _branchTextNorms = v),
                     onStylePresetChanged: (String v) =>
                         setState(() => _branchStylePreset = v),
+                    onImportStPreset: () =>
+                        unawaited(_startImportStPreset(l10n)),
                     onManagePresets: () =>
                         _openPresetManager(kNormsCategoryText),
                   ),
@@ -3876,6 +3937,55 @@ class _NovelPreferencesSheetState extends State<_NovelPreferencesSheet> {
       ],
     );
 
+    final settings = widget.initialSettings ?? YggSettingsScope.maybeOf(context);
+    final Widget activeChild;
+    final double maxWidth;
+    final double maxHeight;
+    switch (_subView) {
+      case _NovelPrefsSubView.form:
+        activeChild = body;
+        maxWidth = 500;
+        maxHeight = 680;
+      case _NovelPrefsSubView.managePresets:
+        activeChild = NormsPresetEditorDialog(
+          gateway: widget.gateway,
+          appDataDir: widget.appDataDir,
+          worldId: widget.worldId,
+          initialCategory: _manageCategory,
+          initialOverview: _normsOverview,
+          initialSettings: settings,
+          pickStPresetFile: widget.pickStPresetFile,
+          embedded: true,
+          onImportViewChanged: (bool importing) {
+            if (!mounted || _manageShowsImport == importing) return;
+            setState(() => _manageShowsImport = importing);
+          },
+          onOverviewChanged: (NormsOverviewModel next) {
+            if (mounted) setState(() => _normsOverview = next);
+            widget.onOverviewChanged?.call(next);
+          },
+          onClose: _returnToForm,
+        );
+        maxWidth = _manageShowsImport ? 740 : 620;
+        maxHeight = _manageShowsImport ? 780 : 720;
+      case _NovelPrefsSubView.importSt:
+        activeChild = StPresetImportDialog(
+          gateway: widget.gateway,
+          appDataDir: widget.appDataDir,
+          worldId: widget.worldId,
+          initialOverview: _normsOverview,
+          initialSettings: settings,
+          initialPickedFile: _pendingImportFile,
+          pickStPresetFile: widget.pickStPresetFile,
+          embedded: true,
+          onClose: _returnToForm,
+          onSaved: (NormsOverviewModel imported) =>
+              _returnToForm(imported: imported),
+        );
+        maxWidth = 740;
+        maxHeight = 780;
+    }
+
     if (widget.asDialog) {
       return Dialog(
         key: const Key('novel-prefs-sheet'),
@@ -3886,10 +3996,10 @@ class _NovelPreferencesSheetState extends State<_NovelPreferencesSheet> {
           side: BorderSide(color: tokens.borderSubtle),
         ),
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 500, maxHeight: 680),
+          constraints: BoxConstraints(maxWidth: maxWidth, maxHeight: maxHeight),
           child: Padding(
             padding: const EdgeInsets.all(YggSpacing.lg),
-            child: body,
+            child: activeChild,
           ),
         ),
       );
@@ -3914,7 +4024,7 @@ class _NovelPreferencesSheetState extends State<_NovelPreferencesSheet> {
           ),
           border: Border(top: BorderSide(color: tokens.borderSubtle)),
         ),
-        child: body,
+        child: activeChild,
       ),
     );
   }
@@ -3949,6 +4059,7 @@ class _BookMetaDialog extends StatefulWidget {
     required this.worldId,
     this.initialNormsOverview,
     this.initialSettings,
+    this.pickStPresetFile,
     this.onOverviewChanged,
   });
 
@@ -3963,6 +4074,7 @@ class _BookMetaDialog extends StatefulWidget {
   final String worldId;
   final NormsOverviewModel? initialNormsOverview;
   final AppSettings? initialSettings;
+  final Future<StPresetPickedFile?> Function()? pickStPresetFile;
   final ValueChanged<NormsOverviewModel>? onOverviewChanged;
 
   @override
@@ -4034,6 +4146,21 @@ class _BookMetaDialogState extends State<_BookMetaDialog> {
                 onTextNormsChanged: (String v) => setState(() => _textNorms = v),
                 onStylePresetChanged: (String v) =>
                     setState(() => _stylePreset = v),
+                onImportStPreset: () async {
+                  final imported = await pickAndOpenStPresetImport(
+                    context,
+                    gateway: widget.gateway,
+                    appDataDir: widget.appDataDir,
+                    worldId: widget.worldId,
+                    initialOverview: _normsOverview,
+                    initialSettings: widget.initialSettings,
+                    overridePicker: widget.pickStPresetFile,
+                    asDialog: true,
+                  );
+                  if (!mounted || imported == null) return;
+                  setState(() => _normsOverview = imported);
+                  widget.onOverviewChanged?.call(imported);
+                },
                 onManagePresets: () async {
                   await showDialog<NormsOverviewModel?>(
                     context: context,
@@ -4043,6 +4170,7 @@ class _BookMetaDialogState extends State<_BookMetaDialog> {
                       worldId: widget.worldId,
                       initialOverview: _normsOverview,
                       initialSettings: widget.initialSettings,
+                      pickStPresetFile: widget.pickStPresetFile,
                       onOverviewChanged: (NormsOverviewModel next) {
                         if (mounted) setState(() => _normsOverview = next);
                         widget.onOverviewChanged?.call(next);
