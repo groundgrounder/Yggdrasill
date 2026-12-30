@@ -92,7 +92,7 @@ const ROLE_SUBKEY_NAMES = new Set([
 ]);
 const UI_STUB_WORD_RE = /^(?:主页|首页|菜单|选角|捏人|开场页|选角开场页|标题页|开始界面|欢迎页|loading|start|home|menu|opening|index)$/iu;
 const OFFWORLD_RULE_RE = /(?:<故事约束>|故事约束|扮演\s*gm|本规则|叙事规则|写作约束|AI\s*只负责|禁止代写|\bOOC\b)/iu;
-const MARKDOWN_BLOCK_RE = /(?:^|\n)\s*(?:#{1,6}\s|[-*+]\s+\*\*)/u;
+const MARKDOWN_BLOCK_RE = /(?:^|\n)\s*(?:#{2,6}\s|[-*+]\s+\*)/u;
 
 function utf8ByteLength(text) {
   const s = String(text ?? '');
@@ -1083,14 +1083,21 @@ function summarizeGreetingForPlan(greetingText, charLabel) {
 function summarizeDefaultPlan(greetingText, charLabel, fallbackText) {
   const context = singleLine(sanitizeForWorldbookText(fallbackText || '', {charLabel}));
   let summary = summarizeGreetingForPlan(greetingText, charLabel);
-  const pad = '故事由此展开，新的篇章正等待开启。';
+  const pads = [
+    '故事由此展开，新的篇章正等待开启。',
+    '场中细节与各方动向尚待探明，前路留待来者抉择。',
+    '细微线索隐于日常往来之中，局势随时可能推进。',
+  ];
   const append = (base, addition) => {
     if (!addition || base.includes(addition)) return base;
     const joiner = /[。！？…]$/u.test(base) ? '' : '。';
     return singleLine(`${base}${joiner}${addition}`);
   };
   if ([...summary].length < 40 && context) summary = append(summary, context);
-  for (let i = 0; i < 3 && [...summary].length < 40; i += 1) summary = append(summary, pad);
+  for (const pad of pads) {
+    if ([...summary].length >= 40) break;
+    summary = append(summary, pad);
+  }
   const clipped = clipSentence(summary, 100);
   return [...clipped].length > 100 ? clipChars(clipped, 100) : clipped;
 }

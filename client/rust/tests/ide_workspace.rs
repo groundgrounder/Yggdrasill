@@ -54,6 +54,24 @@ fn assert_cli_worldbook_is_clean(worldbook: &Path) {
     assert_eq!(result["errors"], json!([]), "真实 ygg check 不应有错误");
 }
 
+fn default_opening_summary(target_dir: &Path) -> String {
+    let yaml = fs::read_to_string(target_dir.join("世界书/历史/开局方案/默认开局.yaml"))
+        .expect("读取默认开局.yaml 失败");
+    yaml.lines()
+        .find_map(|line| line.strip_prefix("概述:"))
+        .map(|value| value.trim().trim_matches('"').to_string())
+        .expect("默认开局.yaml 应包含 概述 字段")
+}
+
+fn assert_default_opening_summary_len(target_dir: &Path, label: &str) {
+    let summary = default_opening_summary(target_dir);
+    let len = summary.chars().count();
+    assert!(
+        (40..=100).contains(&len),
+        "{label} 默认开局.yaml 概述须为 40-100 字：{len} -> {summary}"
+    );
+}
+
 fn copy_dir_recursive(src: &Path, dst: &Path) {
     fs::create_dir_all(dst).unwrap();
     for entry in fs::read_dir(src).unwrap() {
@@ -909,7 +927,63 @@ fn workspace_import_zero_greeting_world_card_creates_fixed_roots_and_checks_clea
             .is_file(),
         "零有效开场白卡应落盘默认开局方案"
     );
+    assert_default_opening_summary_len(&target_dir, "星塔群像模拟");
     assert_cli_worldbook_is_clean(&target_dir.join("世界书"));
+
+    let _ = fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn workspace_import_short_single_and_empty_world_keep_default_plan_summary_in_range() {
+    let tmp = make_temp_dir("import_short_single");
+    let cards = [
+        (
+            "short_single",
+            json!({
+                "spec": "chara_card_v3",
+                "spec_version": "3.0",
+                "data": {
+                    "name": "守灯人",
+                    "description": "守灯人。",
+                    "first_mes": "你好。",
+                    "character_book": {"entries": []}
+                }
+            }),
+        ),
+        (
+            "empty_world",
+            json!({
+                "spec": "chara_card_v3",
+                "spec_version": "3.0",
+                "data": {
+                    "name": "空世界测试",
+                    "description": "空世界。",
+                    "first_mes": "<cast_opening />",
+                    "character_book": {"entries": []}
+                }
+            }),
+        ),
+    ];
+    for (label, card) in cards {
+        let card_path = tmp.join(format!("{label}.json"));
+        let target_dir = tmp.join(format!("{label}_workspace"));
+        fs::write(&card_path, serde_json::to_vec_pretty(&card).unwrap()).unwrap();
+        let raw = workspace::workspace_import_card_into_dir(
+            card_path.to_str().unwrap(),
+            target_dir.to_str().unwrap(),
+        )
+        .expect("本地目录导入极短开场白或空世界角色卡失败");
+        let imported: Value = serde_json::from_str(&raw).unwrap();
+        assert_eq!(imported["ok"], Value::Bool(true));
+        assert!(
+            target_dir
+                .join("世界书/历史/开局方案/默认开局.yaml")
+                .is_file(),
+            "{label} 卡应落盘默认开局方案"
+        );
+        assert_default_opening_summary_len(&target_dir, label);
+        assert_cli_worldbook_is_clean(&target_dir.join("世界书"));
+    }
 
     let _ = fs::remove_dir_all(&tmp);
 }

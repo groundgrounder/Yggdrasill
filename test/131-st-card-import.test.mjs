@@ -393,3 +393,68 @@ test('群像卡场外元规则与世界背景隔离、粗体列表零 YAML 告�
   assertDefaultOpeningPlan(result);
   await assertWorldbookClean(result.files);
 });
+
+test('默认开局方案在极短开场白与空世界零开场白卡下仍为 40-100 字', async () => {
+  const shortSingle = await convertStCardToWorldbook({
+    spec: 'chara_card_v3',
+    spec_version: '3.0',
+    data: {
+      name: '守灯人',
+      description: '守灯人。',
+      first_mes: '你好。',
+      character_book: {entries: []},
+    },
+  });
+  assert.equal(shortSingle.ok, true);
+  assert.equal(shortSingle.cardForm, 'single_character');
+  assertDefaultOpeningPlan(shortSingle);
+
+  const zeroGreetingCards = [
+    {
+      name: '星塔群像模拟',
+      description: '群像多角色模拟，你扮演gm主持这场沙盒世界。',
+      first_mes: '<cast_opening />',
+      alternate_greetings: ['【主页】'],
+    },
+    {
+      name: '空世界测试',
+      description: '空世界。',
+      first_mes: '<cast_opening />',
+    },
+  ];
+  for (const data of zeroGreetingCards) {
+    const result = await convertStCardToWorldbook({
+      spec: 'chara_card_v3',
+      spec_version: '3.0',
+      data: {...data, character_book: {entries: []}},
+    });
+    assert.equal(result.ok, true);
+    assertDefaultOpeningPlan(result);
+    const plan = parseYaml(result.files['世界书/历史/开局方案/默认开局.yaml']);
+    assert.equal(FORBIDDEN_TERMS.some(term => plan.概述.includes(term)), false, `${data.name} 概述不得含禁用词`);
+  }
+});
+
+test('带 # 注释 的 YAML 条目仍被结构化解析并渲染为世界书文本', async () => {
+  const result = await convertStCardToWorldbook({
+    spec: 'chara_card_v3',
+    spec_version: '3.0',
+    data: {
+      name: '注释巡游',
+      description: '守灯人。',
+      first_mes: '你好。',
+      character_book: {
+        entries: [
+          {uid: 1, comment: '主城设施_灯港', content: '# 顶部注释\n位置: 港区东侧\n功能: 夜间引航', enabled: true},
+        ],
+      },
+    },
+  });
+  assert.equal(result.ok, true);
+  const location = parseYaml(result.files['世界书/地点/灯港.txt']);
+  assert.ok(location, '带 # 注释 的 YAML 地点条目应正常落盘');
+  assert.match(location.概况, /位置：港区东侧/u);
+  assert.match(location.概况, /功能：夜间引航/u);
+  assert.doesNotMatch(location.概况, /顶部注释/u);
+  await assertWorldbookClean(result.files);
+});
