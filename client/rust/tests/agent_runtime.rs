@@ -1322,6 +1322,149 @@ async fn snapshot_after_model_error_and_conflicting_rollback_are_safe() {
     );
 }
 
+async fn mock_with_headers(replies: Vec<Reply>) -> (String, JoinHandle<Vec<(String, Value)>>) {
+    let server = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let endpoint = format!("http://{}/v1", server.local_addr().unwrap());
+    let job = tokio::spawn(async move {
+        let mut requests = Vec::new();
+        for reply in replies {
+            let (mut socket, _) = tokio::time::timeout(Duration::from_secs(30), server.accept())
+                .await
+                .unwrap()
+                .unwrap();
+            let mut request = Vec::new();
+            let mut buf = [0; 4096];
+            let body_start = loop {
+                let n = socket.read(&mut buf).await.unwrap();
+                assert!(n > 0);
+                request.extend_from_slice(&buf[..n]);
+                if let Some(i) = request.windows(4).position(|part| part == b"\r\n\r\n") {
+                    break i + 4;
+                }
+            };
+            let headers = String::from_utf8_lossy(&request[..body_start]).into_owned();
+            let size: usize = headers
+                .lines()
+                .find_map(|line| {
+                    let (name, value) = line.split_once(':')?;
+                    name.eq_ignore_ascii_case("content-length")
+                        .then(|| value.trim().parse().unwrap())
+                })
+                .unwrap();
+            while request.len() < body_start + size {
+                let n = socket.read(&mut buf).await.unwrap();
+                assert!(n > 0);
+                request.extend_from_slice(&buf[..n]);
+            }
+            let body: Value =
+                serde_json::from_slice(&request[body_start..body_start + size]).unwrap();
+            requests.push((headers, body));
+            let header = format!(
+                "HTTP/1.1 {} Mock\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                reply.status,
+                reply.body.len()
+            );
+            socket.write_all(header.as_bytes()).await.unwrap();
+            for part in reply.body.as_bytes().chunks(reply.chunk_size.max(1)) {
+                socket.write_all(part).await.unwrap();
+            }
+        }
+        requests
+    });
+    (endpoint, job)
+}
+
+fn header_value(raw_headers: &str, target: &str) -> Option<String> {
+    raw_headers.lines().find_map(|line| {
+        let (name, value) = line.split_once(':')?;
+        name.trim()
+            .eq_ignore_ascii_case(target)
+            .then(|| value.trim().to_string())
+    })
+}
+
+fn is_ses_hex32(value: &str) -> bool {
+    value.len() == 36
+        && value.starts_with("ses_")
+        && value[4..]
+            .bytes()
+            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+}
+
+#[tokio::test]
+async fn agent_session_affinity_and_isolated_subcall_headers() {
+    let fixture = Fixture::new(false);
+    let (endpoint, server) = mock_with_headers(vec![
+        // Turn 1, step 1: tool call list_files
+        Reply::sse(vec![
+            native(vec![native_call(0, "call-1", "list_files", "{}")]),
+            finish("tool_calls"),
+        ]),
+        // Turn 1, step 2: trigger isolated subcall
+        Reply::sse(vec![
+            native(vec![native_call(
+                0,
+                "call-2",
+                "run_isolated_subcall",
+                json!({
+                    "system_prompt": "隔离规则",
+                    "user_prompt": "独立材料",
+                    "response_mode": "prompt_json"
+                })
+                .to_string(),
+            )]),
+            finish("tool_calls"),
+        ]),
+        // Turn 1, isolated subcall response
+        Reply::sse(vec![delta(r#"{"ok":true}"#)]),
+        // Turn 1, step 3: final answer
+        Reply::sse(vec![delta("第一轮完成。"), finish("stop")]),
+        // Turn 2, same session_id
+        Reply::sse(vec![delta("第二轮完成。"), finish("stop")]),
+        // Turn 3, different session_id
+        Reply::sse(vec![delta("新会话完成。"), finish("stop")]),
+    ])
+    .await;
+
+    let mut turn1 = fixture.request(endpoint.clone(), AgentToolProtocol::Native);
+    turn1.session_id = Some("sess-affinity-a".into());
+    completed(&run(turn1).await);
+
+    let mut turn2 = fixture.request(endpoint.clone(), AgentToolProtocol::Native);
+    turn2.session_id = Some("sess-affinity-a".into());
+    completed(&run(turn2).await);
+
+    let mut turn3 = fixture.request(endpoint, AgentToolProtocol::Native);
+    turn3.session_id = Some("sess-affinity-b".into());
+    completed(&run(turn3).await);
+
+    let captured = server.await.unwrap();
+    assert_eq!(captured.len(), 6);
+
+    for (raw_headers, _) in &captured {
+        assert_eq!(
+            header_value(raw_headers, "user-agent").as_deref(),
+            Some(ygg_rust_core::llm::CLIENT_USER_AGENT)
+        );
+    }
+
+    let s1 = header_value(&captured[0].0, ygg_rust_core::llm::HEADER_SESSION_ID).unwrap();
+    let s2 = header_value(&captured[1].0, ygg_rust_core::llm::HEADER_SESSION_ID).unwrap();
+    let subcall_ses = header_value(&captured[2].0, ygg_rust_core::llm::HEADER_SESSION_ID).unwrap();
+    let s3 = header_value(&captured[3].0, ygg_rust_core::llm::HEADER_SESSION_ID).unwrap();
+    let turn2_ses = header_value(&captured[4].0, ygg_rust_core::llm::HEADER_SESSION_ID).unwrap();
+    let turn3_ses = header_value(&captured[5].0, ygg_rust_core::llm::HEADER_SESSION_ID).unwrap();
+
+    for sid in [&s1, &s2, &subcall_ses, &s3, &turn2_ses, &turn3_ses] {
+        assert!(is_ses_hex32(sid), "invalid x-session-id: {sid}");
+    }
+    assert_eq!(s1, s2);
+    assert_eq!(s1, s3);
+    assert_eq!(s1, turn2_ses);
+    assert_ne!(subcall_ses, s1);
+    assert_ne!(turn3_ses, s1);
+}
+
 #[tokio::test]
 async fn agent_forwards_reasoning_effort_when_set_and_omits_when_default() {
     let fixture = Fixture::new(false);

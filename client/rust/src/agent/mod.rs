@@ -406,7 +406,20 @@ fn configured(profile: &ModelProfile) -> bool {
     !profile.model.trim().is_empty() && !profile.base_url.trim().is_empty()
 }
 
-fn model_request(profile: &ModelProfile, id: &str, messages: Vec<LlmMessage>) -> LlmStreamRequest {
+fn model_request(
+    profile: &ModelProfile,
+    id: &str,
+    messages: Vec<LlmMessage>,
+    session_key: Option<&str>,
+) -> LlmStreamRequest {
+    let extra_headers = session_key
+        .map(|key| {
+            vec![(
+                llm::HEADER_SESSION_ID.to_string(),
+                llm::resolve_session_header_value(Some(key)),
+            )]
+        })
+        .unwrap_or_default();
     LlmStreamRequest {
         request_id: id.into(),
         endpoint_url: profile.base_url.clone(),
@@ -419,7 +432,7 @@ fn model_request(profile: &ModelProfile, id: &str, messages: Vec<LlmMessage>) ->
         response_mode: LlmResponseMode::Text,
         json_schema_name: None,
         json_schema_json: None,
-        extra_headers: vec![],
+        extra_headers,
     }
 }
 
@@ -883,7 +896,21 @@ impl Dialogue {
         messages
             .push(json!({"role":"user","content":self.secrets.clean(&self.request.user_prompt)}));
         let step_limit: Option<u32> = self.request.max_steps.map(|n| n.max(1));
-        let request = model_request(&self.primary, &self.request.run_id, vec![]);
+        let session_key = format!(
+            "agent:{}",
+            self.request
+                .session_id
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or(&self.request.run_id)
+        );
+        let request = model_request(
+            &self.primary,
+            &self.request.run_id,
+            vec![],
+            Some(&session_key),
+        );
         let mut last_text = String::new();
         let mut calls_executed = 0;
         let mut empty_retries = 0;
@@ -1175,6 +1202,7 @@ impl Dialogue {
                     content: string_arg(args, "user_prompt")?.into(),
                 },
             ],
+            None,
         );
         request.response_mode = match string_arg(args, "response_mode")? {
             "text" => LlmResponseMode::Text,
